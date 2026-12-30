@@ -166,15 +166,10 @@ pub fn prepare<'ctx, 'a>(
         signature_prefix = native.prioritize(|r| synthetic.contains(r));
     }
     let imported = input.memory.resolved.imports.len() as u32;
-    let bald_wasm_memory_types::ProvisionalFunctions {
-        weak_start: old_weak_start,
-        tls_id: old_tls_id,
-        ctors_id: old_ctors_id,
-    } = provisional;
     let prefix = bald_wasm_memory_types::FunctionPrefix {
         imported,
         ctors: emit_ctors,
-        tls: old_tls_id.is_some(),
+        tls: provisional.tls_id.is_some(),
         signature_stubs: signature_prefix,
         weak_stubs: weak_functions.len() as u32,
         data_relocs: emit_data_relocs,
@@ -186,32 +181,8 @@ pub fn prepare<'ctx, 'a>(
     let weak_start = final_functions.weak_start;
     let weak_end = weak_start + weak_functions.len() as u32;
     if moved {
-        let function_ids = native.ids();
-        for &r in symbols {
-            let symbol = &objects[r.0].symbols[r.1];
-            if symbol.kind != 0 {
-                continue;
-            }
-            let Some(&old) = values.get(&r) else {
-                continue;
-            };
-            let new = if !symbol.undefined() {
-                function_ids[r.0][symbol.index as usize - objects[r.0].imports.len()].map(u64::from)
-            } else if old == u64::from(old_ctors_id) && symbol.name == "__wasm_call_ctors" {
-                Some(u64::from(imported))
-            } else if old_tls_id.is_some_and(|id| old == u64::from(id)) && symbol.name == "__wasm_init_tls" {
-                final_functions.tls_id.map(u64::from)
-            } else if (u64::from(old_weak_start)..u64::from(old_weak_start) + weak_functions.len() as u64)
-                .contains(&old)
-            {
-                Some(old - u64::from(old_weak_start) + u64::from(weak_start))
-            } else {
-                None
-            };
-            if let Some(new) = new {
-                values.insert(r, new);
-            }
-        }
+        let stubs = weak_functions.len() as u32;
+        provisional.move_symbols(&final_functions, stubs, objects, symbols, native.ids(), values);
     }
     let wrapper_start = imported + final_functions.function_count;
     let command = !want_ctors && (!constructors.is_empty() || dtors.is_some());
@@ -230,18 +201,14 @@ pub fn prepare<'ctx, 'a>(
                 bald_wasm_export_order::ExportOrder::new(opts, objects, active, Some(&mut targets.iter().map(symbol)));
             targets.sort_by_cached_key(|r| order.rank(symbol(r)));
         }
-        for r in targets {
-            if wrapper_ids.contains_key(&r) {
-                continue;
-            }
+        (wrappers, wrapper_ids) = bald_wasm_linker_code::wrappers(&targets, wrapper_start, |r| -> Result<_> {
             let input_ty = function_type_index(objects, r)?;
             let ty = type_maps[r.0][input_ty as usize];
             let params = objects[r.0].type_info.function(input_ty)?.params().len() as u32;
             let body =
                 bald_wasm_linker_code::command(final_functions.ctors_id, params, values[&r].try_into()?, dtor()?);
-            wrapper_ids.insert(r, wrapper_start + wrappers.len() as u32);
-            wrappers.push((ty, body));
-        }
+            Ok((ty, body))
+        })?;
     }
     final_functions.function_count += wrappers.len() as u32;
     // As in wasm-ld, table slots and GOT entries follow the first reference,

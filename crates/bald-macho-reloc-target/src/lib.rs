@@ -8,7 +8,7 @@ use bald_macho_input::{MachoObject, MachoSection};
 use bald_macho_name_map::NameMap;
 use bald_macho_names::{ObjectNames, diagnostic_symbol};
 use bald_macho_reloc_field::difference::Ends;
-use bald_macho_types::RelocationInfo;
+use bald_macho_types::{MH_SUBSECTIONS_VIA_SYMBOLS, N_ALT_ENTRY, RelocationInfo};
 use bald_par::Once;
 use std::sync::Arc;
 type AddressRanges = Arc<Vec<Once<Vec<(u64, u64, usize)>>>>;
@@ -40,6 +40,18 @@ pub fn section_out_addr(
     Some(out_secs[pl.out_sec.index()].addr + pl.offset)
 }
 
+/// The addresses of the symbols that start an atom, in order.
+fn atom_starts(object: &MachoObject<'_>) -> Vec<u64> {
+    let mut starts = Vec::new();
+    for symbol in &object.symbols {
+        if symbol.is_defined_sect() && !symbol.is_stab() && symbol.n_desc & N_ALT_ENTRY == 0 {
+            starts.push(symbol.n_value);
+        }
+    }
+    starts.sort_unstable();
+    starts
+}
+
 /// Each object's nonempty sections as `(start, end, index)`, by address,
 /// built on the object's first lookup. An object's sections never overlap,
 /// so a value lies in at most one.
@@ -51,6 +63,8 @@ pub struct SectionIndex<'a> {
     thumb: SymbolModes,
     /// For ARM, whose scattered relocations name their target by address.
     atoms: Arc<Vec<AtomLookup<'a>>>,
+    /// The addresses of the symbols that start an atom, in order.
+    starts: Arc<Vec<Once<Vec<u64>>>>,
 }
 
 impl<'a> SectionIndex<'a> {
@@ -61,7 +75,21 @@ impl<'a> SectionIndex<'a> {
             (Vec::new(), Vec::new())
         };
         let ranges = Arc::new(objects.iter().map(|_| Once::new()).collect());
-        Self { objects, ranges, thumb: Arc::new(thumb), atoms: Arc::new(atoms) }
+        let starts = Arc::new(objects.iter().map(|_| Once::new()).collect());
+        Self { objects, ranges, thumb: Arc::new(thumb), atoms: Arc::new(atoms), starts }
+    }
+
+    /// Whether the addresses `start` and `place` of an object, in this order
+    /// in one section, are in the same atom. Without subsections, a section
+    /// is one.
+    pub fn same_atom(&self, object: ObjectId, start: u64, place: u64) -> bool {
+        let parsed = &self.objects[object.index()];
+        if parsed.flags & MH_SUBSECTIONS_VIA_SYMBOLS == 0 {
+            return true;
+        }
+        let starts = self.starts[object.index()].get_or_init(|| atom_starts(parsed));
+        let next = starts.partition_point(|&at| at <= start);
+        starts.get(next).is_none_or(|&at| at > place)
     }
 
     /// An object of an ARM link, to find its atoms by address.

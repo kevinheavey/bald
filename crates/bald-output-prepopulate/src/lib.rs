@@ -410,12 +410,12 @@ impl LayoutPrepopulate {
         self.control.stop();
         if let Some(handle) = self.handle.take() {
             let (file, map) = handle.join().map_err(|_| anyhow::anyhow!("output prepopulate thread panicked"))?;
-            if self.control.failed() {
-                // Unreserved: dropping `self` removes the file for a plain open.
+            let map = bald_output_populate::fit_to_file(&self.control, map);
+            if !self.control.covers_mapping(map.len()) {
+                // A failed reservation or shrink can leave unbacked pages.
+                // Drop this preparation and open at the exact output size.
                 return Ok(None);
             }
-            // Hand the writer a mapping no longer than the file it sizes.
-            let map = bald_output_populate::fit_to_file(&self.control, map);
             let path = self.cleanup_path.as_deref().context("prepopulated output lost its cleanup path")?;
             if bald_output_stage::entry_identity(&self.working)? != self.identity {
                 bail!("prepared output changed before writing");

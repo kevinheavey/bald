@@ -12,14 +12,15 @@ use bald_macho_names::{NameId, ObjectNames};
 use bald_macho_read::pairs::paired_relocations;
 use bald_macho_reloc_field::section::{self, Link, Place, Sites};
 use bald_macho_reloc_field::{Failure, Names, difference::Ends};
+use bald_macho_reloc_target::liveness::{behind, difference_string, other_string, string_symbol, within_own_string};
 use bald_macho_reloc_target::{
     RelocTargetContext, check_literal_target, definition, difference_ends, got_extern, reloc_target, section_in_addr,
     section_out_addr,
 };
 use bald_macho_symbol_errors::places::Overflows;
 use bald_macho_types::{
-    ARM64_RELOC_BRANCH26, ARM64_RELOC_POINTER_TO_GOT, ARM64_RELOC_SUBTRACTOR, CPU_TYPE_ARM64, CPU_TYPE_X86_64,
-    RelocationInfo, X86_64_RELOC_BRANCH, X86_64_RELOC_SUBTRACTOR, X86_64_RELOC_TLV, X86_64_RELOC_UNSIGNED,
+    ARM64_RELOC_BRANCH26, ARM64_RELOC_POINTER_TO_GOT, ARM64_RELOC_SUBTRACTOR, CPU_TYPE_ARM64, RelocationInfo,
+    X86_64_RELOC_BRANCH, X86_64_RELOC_SUBTRACTOR, X86_64_RELOC_TLV, X86_64_RELOC_UNSIGNED,
 };
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
@@ -155,16 +156,45 @@ impl<'a> RelocContext<'a> {
             return None;
         }
         let object = &self.objects[oi.index()];
-        let symbol_id = symbol?;
-        let sym = &object.symbols[symbol_id.index()];
-        if !sym.is_defined_sect() || (sym.is_ext() && (sym.is_weak_def() || object.cputype == CPU_TYPE_X86_64)) {
+        let (own, from) = string_symbol(object, symbol?)?;
+        let value = from.wrapping_add_signed(addend);
+        self.piece_addr(oi, other_string(object, own, from, value)?, value)
+    }
+
+    /// The same for the end `to` of a difference (`difference_string`), whose
+    /// field is in `section`.
+    #[inline]
+    fn symbol_minus(
+        &self,
+        oi: ObjectId,
+        section: InputSectionId,
+        from: RelocationInfo,
+        to: RelocationInfo,
+        addend: i64,
+    ) -> Option<i128> {
+        let object = &self.objects[oi.index()];
+        let (own, value) = string_symbol(object, SymbolId::from_raw(to.symbolnum()))?;
+        if within_own_string(object, &object.sections[own.index()], value, value.wrapping_add_signed(addend)) {
             return None;
         }
-        let value = sym.n_value.wrapping_add_signed(addend);
-        let own = object.sym_sect[symbol_id.index()];
-        let string = bald_macho_reloc_target::liveness::other_string(object, own, sym.n_value, value)?;
-        let start = section_out_addr(self.out_secs, self.placements, oi, string)?;
-        Some(start + (value - object.sections[string.index()].addr))
+        let source = &object.sections[section.index()];
+        let mut distance = behind(object, source, from);
+        let place = source.addr.wrapping_add(from.r_address as u64);
+        if distance != 0 && !self.sections.same_atom(oi, place - distance, place) {
+            distance = 0;
+        }
+        let (string, input, less) = difference_string(object, own, value, addend, distance)?;
+        if string == own {
+            return None;
+        }
+        Some(i128::from(self.piece_addr(oi, string, input)?) - i128::from(less))
+    }
+
+    /// Where an address of a string piece went.
+    #[inline]
+    fn piece_addr(&self, oi: ObjectId, piece: InputSectionId, input: u64) -> Option<u64> {
+        let start = section_out_addr(self.out_secs, self.placements, oi, piece)?;
+        Some(start + (input - self.objects[oi.index()].sections[piece.index()].addr))
     }
 }
 
@@ -332,25 +362,20 @@ impl<'a, 'c, const ARM64: bool> Link<Site<'a, 'c>, anyhow::Error> for SectionLin
         got_extern(Self::ARCH, object, &object.sections[self.section.index()], reloc)
     }
 
-    /// An FDE's pc_begin, for one, is `func - .` against the section-start
-    /// label, the field holding -(offset of the field within the section).
     #[inline(always)]
-    fn ends(self, from: RelocationInfo, to: RelocationInfo) -> Result<(Ends, i128)> {
+    fn ends(self, from: RelocationInfo, to: RelocationInfo) -> Result<Ends> {
         let (context, oi) = (self.context, self.object);
-        let obj = &context.objects[oi.index()];
-        let sec = &obj.sections[self.section.index()];
-        let ends = match known_ends(context, oi, sec, from, to) {
-            Some(ends) => ends,
-            None => {
-                context.thread_local.store(true, Relaxed);
-                difference_ends(&context.target_context(), oi, sec, from, to)?
-            }
-        };
-        let place = i128::from(sec.addr.wrapping_add(from.r_address as u64));
-        let subtrahend = obj.symbols.get(from.symbolnum() as usize).filter(|_| from.is_extern());
-        let behind = subtrahend.map_or(0, |symbol| place - i128::from(symbol.n_value));
-        let behind = if (0..i128::from(sec.size)).contains(&behind) { behind } else { 0 };
-        Ok((ends, behind))
+        let sec = &context.objects[oi.index()].sections[self.section.index()];
+        if let Some(ends) = known_ends(context, oi, sec, from, to) {
+            return Ok(ends);
+        }
+        context.thread_local.store(true, Relaxed);
+        difference_ends(&context.target_context(), oi, sec, from, to)
+    }
+
+    #[inline(always)]
+    fn apart(self, from: RelocationInfo, to: RelocationInfo, addend: i64) -> Option<i128> {
+        self.context.symbol_minus(self.object, self.section, from, to, addend)
     }
 
     #[inline(always)]

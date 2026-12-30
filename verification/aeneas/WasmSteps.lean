@@ -158,18 +158,22 @@ structure Kept (st : state.State) (os0 : List Object) (file : Nat → WasmLink.O
 def Grows (k k' : meet.Known) : Prop :=
   k'.slots = k.slots ∧ k'.learned.duplicate_definitions = k.learned.duplicate_definitions ∧ (Made k.names → Made k'.names ∧ ∀ i z, Spells k.names i z → Spells k'.names i z)
 
-/-- **What a link without bitcode asks of the steps.** The types in Rust say the rest: most steps don't get what they must not change. -/
-structure Native {S Order Done : Type} (steps : Steps S Order Done) : Prop where
+/-- **What a link without bitcode asks of the steps.** `ours s` says that the state `s` of the steps belongs to this link, which each step keeps true.
+The types in Rust say the rest: most steps don't get what they must not change. -/
+structure Native {S Order Done : Type} (steps : Steps S Order Done) (ours : S → Prop) : Prop where
   /-- No group is left to generated code. -/
-  reject : ∀ {s os p os' s'}, steps.reject s os p = ok (os',s') → os' = os
+  reject : ∀ {s os p os' s'}, ours s → steps.reject s os p = ok (os',s') → os' = os ∧ ours s'
+  direct : ∀ {s st s'}, ours s → steps.direct s st = ok (.Ok none,s') → ours s'
   /-- `offers_exact` says of `offers::intern` what these are. -/
-  context : ∀ {s c}, steps.context s = ok c → c.offers.val = rows ∧ WasmWinner.Native c.rules
-  choose : ∀ {s k h r k' s' h'}, steps.choose s k h = ok (r,k',s',h') → Grows k k'
+  context : ∀ {s c}, ours s → steps.context s = ok c → c.offers.val = rows ∧ WasmWinner.Native c.rules
+  choose : ∀ {s k h r k' s' h'}, ours s → steps.choose s k h = ok (.Ok r,k',s',h') → Grows k k' ∧ ours s'
   /-- This is what the reader of objects makes of the member. -/
-  load : ∀ {s m os on k r k' s'}, steps.load s m os on k = ok (.Ok r,k',s') → Grows k k' ∧ ∀ o, r = some o → Stands (member m.val) o ∧ Read (member m.val) o
-  widen : ∀ {s os on k b k' s'}, steps.widen s os on k = ok (b,k',s') → Grows k k'
+  load : ∀ {s m os on k r k' s'}, ours s → steps.load s m os on k = ok (.Ok r,k',s') →
+    Grows k k' ∧ ours s' ∧ ∀ o, r = some o → Stands (member m.val) o ∧ Read (member m.val) o
+  widen : ∀ {s os on k b k' s'}, ours s → steps.widen s os on k = ok (b,k',s') → Grows k k' ∧ ours s'
   /-- There is nothing to compile. -/
-  generate : ∀ {s st r st' s'}, steps.generate s st = ok (.Ok r,st',s') → st' = st ∧ ∀ d, r ≠ .Done d
+  generate : ∀ {s st r st' s'}, ours s → steps.generate s st = ok (.Ok r,st',s') → st' = st ∧ ours s' ∧ ∀ d, r ≠ .Done d
+  order : ∀ {s st s'}, ours s → steps.order s st = ok (.Ok none,s') → ours s'
 end
 
 section
@@ -505,28 +509,28 @@ theorem stopped {β γ δ ε : Type} {e : ε} {y : δ} {r : ControlFlow γ (core
   exact (residual bad).elim
 
 /-- **Whatever the steps choose, the rounds load, decide on groups and record in turn.** -/
-theorem rounds_right {S Order Done : Type} {steps : Steps S Order Done} (sets : Sets has) (native : Native member rows steps)
+theorem rounds_right {S Order Done : Type} {steps : Steps S Order Done} (sets : Sets has) {ours : S → Prop} (native : Native member rows steps ours)
     (scanned : ∀ (m : Nat) l, lazy[m]? = some l → List.Forall₂ Spelled (namesOf l)
       (((WasmReplay.seenOf (member m)).filter WasmReplay.isDefinition).map (·.name)))
     {s s' : S} {st st' : state.State} {done : Done} {os0 file} (kept : Kept has first member eager lazy rows st os0 file st.processed.val st.processed.val)
-    (run : rounds steps s st = ok (core.result.Result.Ok done,st',s')) : Ended (has := has) (first := first) (member := member) (eager := eager) (lazy := lazy) (rows := rows) steps done s' st' := by
+    (mine : ours s) (run : rounds steps s st = ok (core.result.Result.Ok done,st',s')) : Ended (has := has) (first := first) (member := member) (eager := eager) (lazy := lazy) (rows := rows) steps done s' st' := by
   unfold rounds rounds_loop at run
   obtain ⟨⟨_,_,_⟩,loop_,last_⟩ := bind_ok.mp run
   have := same last_
   simp only [Prod.mk.injEq] at this
   obtain ⟨rfl,rfl,rfl⟩ := this
-  refine PartialLoop.returns (inv := fun x : S × state.State => ∃ os0 file, Kept has first member eager lazy rows x.2 os0 file x.2.processed.val x.2.processed.val)
+  refine PartialLoop.returns (inv := fun x : S × state.State => ours x.1 ∧ ∃ os0 file, Kept has first member eager lazy rows x.2 os0 file x.2.processed.val x.2.processed.val)
     (post := fun r : core.result.Result Done anyhow.Error × S × state.State => ∀ done : Done, r.1 = core.result.Result.Ok done → Ended (has := has) (first := first) (member := member) (eager := eager) (lazy := lazy) (rows := rows) steps done r.2.1 r.2.2) ?_
-    ⟨os0,file,kept⟩ loop_ done rfl
-  rintro ⟨s,st⟩ r ⟨os0,file,kept⟩ one
-  simp only at kept one
+    ⟨mine,os0,file,kept⟩ loop_ done rfl
+  rintro ⟨s,st⟩ r ⟨mine,os0,file,kept⟩ one
+  simp only at mine kept one
   unfold rounds_loop.body at one
   obtain ⟨⟨os,back⟩,view,one⟩ := bind_ok.mp one
   have := same view
   simp only [alloc.vec.Vec.deref_mut,Prod.mk.injEq] at this
   obtain ⟨rfl,rfl⟩ := this
   obtain ⟨⟨os1,s1⟩,reject_,one⟩ := bind_ok.mp one
-  cases native.reject reject_
+  obtain ⟨rfl,mine⟩ := native.reject mine reject_
   obtain ⟨st2,select_,one⟩ := bind_ok.mp one
   obtain ⟨kept2,processed_⟩ := Kept.select sets kept select_
   rw [← processed_] at kept2
@@ -541,19 +545,21 @@ theorem rounds_right {S Order Done : Type} {steps : Steps S Order Done} (sets : 
     rintro done ⟨⟩
     exact ⟨st2,os0,file,s1,s1,kept2,.inl ⟨direct_,rfl⟩⟩
   | none =>
+  have mine := native.direct mine direct_
   obtain ⟨c,context_,one⟩ := bind_ok.mp one
   obtain ⟨⟨r2,st3⟩,record_,one⟩ := bind_ok.mp one
   obtain ⟨cf,branch_,one⟩ := bind_ok.mp one
   rcases branched.mp branch_ with ⟨⟨⟩,rfl,rfl⟩ | ⟨e,rfl,rfl⟩
   swap
   · obtain ⟨_,rfl,no⟩ := stopped one; exact fun d e => absurd e (no d)
-  obtain ⟨kept3,all_⟩ := kept2.record (native.context context_).1 (native.context context_).2 scanned (by rw [processed_]; exact kept.within) record_
+  obtain ⟨kept3,all_⟩ := kept2.record (native.context mine context_).1 (native.context mine context_).2 scanned (by rw [processed_]; exact kept.within) record_
   obtain ⟨⟨r3,k,s3,h⟩,choose_,one⟩ := bind_ok.mp one
-  have kept4 := kept3.grow (h := h) (native.choose choose_)
   obtain ⟨cf,branch_,one⟩ := bind_ok.mp one
   rcases branched.mp branch_ with ⟨v,rfl,rfl⟩ | ⟨e,rfl,rfl⟩
   swap
   · obtain ⟨_,rfl,no⟩ := stopped one; exact fun d e => absurd e (no d)
+  obtain ⟨grows,mine⟩ := native.choose mine choose_
+  have kept4 := kept3.grow (h := h) grows
   cases v with
   | some m =>
     obtain ⟨⟨r4,k1,s4⟩,load_,one⟩ := bind_ok.mp one
@@ -561,36 +567,37 @@ theorem rounds_right {S Order Done : Type} {steps : Steps S Order Done} (sets : 
     rcases branched.mp branch_ with ⟨v,rfl,rfl⟩ | ⟨e,rfl,rfl⟩
     swap
     · obtain ⟨_,rfl,no⟩ := stopped one; exact fun d e => absurd e (no d)
-    obtain ⟨grows,object_⟩ := native.load load_
+    obtain ⟨grows,mine,object_⟩ := native.load mine load_
     have kept5 := kept4.grow (h := h) grows
     cases v with
     | none =>
       cases same one
-      exact ⟨os0,file,by simp only [all_]; exact kept5⟩
+      exact ⟨mine,os0,file,by simp only [all_]; exact kept5⟩
     | some o =>
       obtain ⟨st5,place_,one⟩ := bind_ok.mp one
       cases same one
       obtain ⟨a,b⟩ := object_ o rfl
       obtain ⟨file',kept6,e⟩ := kept5.load a b place_
       have e : st5.processed.val = os0.length := by rw [e]; exact all_
-      exact ⟨_,file',by simp only [e]; exact kept6⟩
+      exact ⟨mine,_,file',by simp only [e]; exact kept6⟩
   | none =>
     obtain ⟨⟨b,k1,s4⟩,widen_,one⟩ := bind_ok.mp one
-    have kept5 := kept4.grow (h := h) (native.widen widen_)
+    obtain ⟨grows,mine⟩ := native.widen mine widen_
+    have kept5 := kept4.grow (h := h) grows
     rcases tested one with ⟨_,one⟩ | ⟨_,one⟩
     · cases same one
-      exact ⟨os0,file,by simp only [all_]; exact kept5⟩
+      exact ⟨mine,os0,file,by simp only [all_]; exact kept5⟩
     obtain ⟨⟨r4,st4,s5⟩,generate_,one⟩ := bind_ok.mp one
     obtain ⟨cf,branch_,one⟩ := bind_ok.mp one
     rcases branched.mp branch_ with ⟨v,rfl,rfl⟩ | ⟨e,rfl,rfl⟩
     swap
     · obtain ⟨_,rfl,no⟩ := stopped one; exact fun d e => absurd e (no d)
-    obtain ⟨rfl,no⟩ := native.generate generate_
+    obtain ⟨rfl,mine,no⟩ := native.generate mine generate_
     cases v with
     | Done d => exact absurd rfl (no d)
     | Again =>
       cases same one
-      exact ⟨os0,file,by simp only [all_]; exact kept5⟩
+      exact ⟨mine,os0,file,by simp only [all_]; exact kept5⟩
     | Nothing =>
       obtain ⟨⟨r5,s6⟩,order_,one⟩ := bind_ok.mp one
       obtain ⟨cf,branch_,one⟩ := bind_ok.mp one
@@ -600,7 +607,7 @@ theorem rounds_right {S Order Done : Type} {steps : Steps S Order Done} (sets : 
       cases v with
       | none =>
         cases same one
-        exact ⟨os0,file,by simp only [all_]; exact kept5⟩
+        exact ⟨native.order mine order_,os0,file,by simp only [all_]; exact kept5⟩
       | some order =>
         obtain ⟨⟨r6,st5,s7⟩,finish_,one⟩ := bind_ok.mp one
         cases same one

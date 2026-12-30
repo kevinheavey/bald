@@ -301,13 +301,12 @@ fn set_tls_alignment(
             if !object.has_sections(SectionFamilies::TLS) {
                 return 0;
             }
-            bald_pe_tls_alignment::largest(placements.len().min(object.sections.len()), |index| {
-                let placement = &placements[index];
-                let counts = !placement.dropped()
-                    && !placement.folded
-                    && bald_coff_types::section_family::is_tls(object.section_name_at(index));
-                counts.then(|| object.sections[index].characteristics)
-            })
+            bald_pe_tls_alignment::placed(
+                &object.sections,
+                placements.len(),
+                |index| &placements[index],
+                |index| object.section_name_at(index),
+            )
         })
         .collect();
     if record {

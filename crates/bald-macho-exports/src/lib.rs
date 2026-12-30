@@ -1,3 +1,4 @@
+use bald_macho_aliases::settle::{Meanings, Waiting, settle};
 use bald_macho_core::{Def, MachoPlacements, OutSec, OutputMode};
 use bald_macho_dyld::Export;
 use bald_macho_ids::{AtomId, InputSectionId, InputSymbolId, ObjectId};
@@ -145,7 +146,7 @@ fn collect_exports<'a>(par: &bald_par::Par, input: &ExportInputs<'a, '_>, kept: 
         }
     }
     if aliased {
-        add_aliases(input, &mut exports);
+        exports = add_aliases(input, exports);
         exports.retain(|export| kept.keeps(export));
     }
     exports
@@ -155,83 +156,95 @@ fn collect_exports<'a>(par: &bald_par::Par, input: &ExportInputs<'a, '_>, kept: 
 /// visibility: ld64 makes a command-line alias global (an export list may
 /// still hide it), even of a hidden definition. Resolve chains in either
 /// order.
-fn add_aliases<'a>(input: &ExportInputs<'a, '_>, exports: &mut Vec<Export<'a>>) {
-    let &ExportInputs { objects, globals, names, aliases, base, .. } = input;
-    let capacity = if aliases.len() == 1 { 2 } else { exports.len() + aliases.len() };
-    let mut by_name: FxHashMap<&[u8], usize> = FxHashMap::with_capacity_and_hasher(capacity, Default::default());
+fn add_aliases<'a>(input: &ExportInputs<'a, '_>, exports: Vec<Export<'a>>) -> Vec<Export<'a>> {
+    let aliases: Vec<(&[u8], &[u8])> =
+        input.aliases.iter().map(|(real, alias)| (real.as_bytes(), alias.as_bytes())).collect();
+    let places = places(&aliases, &exports);
+    let mut found = Found { input, exports, places, hidden: FxHashMap::default() };
+    found.exports.reserve(aliases.len());
+    settle(&aliases, (0..aliases.len()).collect(), &mut found, &mut Parked::default());
+    found.exports
+}
+
+/// Where the export of each name is. An alias has none until its target is known.
+fn places<'a>(aliases: &[(&'a [u8], &'a [u8])], exports: &[Export<'a>]) -> FxHashMap<&'a [u8], Option<usize>> {
+    let single = if let [pair] = aliases { Some(*pair) } else { None };
+    let capacity = if single.is_some() { 2 } else { exports.len() + aliases.len() };
+    let mut places = FxHashMap::with_capacity_and_hasher(capacity, Default::default());
+    for &(_, alias) in aliases {
+        places.insert(alias, None);
+    }
     for (index, export) in exports.iter().enumerate() {
-        if let [(real, alias)] = aliases
-            && export.name != real.as_bytes()
-            && export.name != alias.as_bytes()
-        {
-            continue;
+        // Only two names matter then.
+        if single.is_none_or(|(real, alias)| export.name == real || export.name == alias) {
+            places.insert(export.name, Some(index));
         }
-        by_name.insert(export.name, index);
     }
-    exports.reserve(aliases.len());
-    // A worklist, not passes over every alias: an alias waits on its
-    // target's name, and resumes once that resolves. A chain of N_INDR
-    // symbols or `-alias_list` entries can be tens of thousands long.
-    let mut waiting: FxHashMap<&[u8], Vec<usize>> = FxHashMap::default();
-    let mut queue: std::collections::VecDeque<usize> = (0..aliases.len()).collect();
-    let mut hidden: FxHashMap<ObjectId, Definitions<'_>> = FxHashMap::default();
-    while let Some(index) = queue.pop_front() {
-        let (real, alias) = &aliases[index];
-        if by_name.contains_key(alias.as_bytes()) {
-            continue;
+    places
+}
+
+struct Found<'a, 'b> {
+    input: &'b ExportInputs<'a, 'b>,
+    exports: Vec<Export<'a>>,
+    places: FxHashMap<&'a [u8], Option<usize>>,
+    hidden: FxHashMap<ObjectId, Definitions<'a>>,
+}
+
+impl<'a> Meanings<&'a [u8]> for Found<'a, '_> {
+    fn follow(&mut self, alias: &'a [u8], real: &'a [u8]) -> bool {
+        if let Some(Some(_)) = self.places.get(alias) {
+            return true;
         }
-        let export = 'resolve: {
-            if let Some(&index) = by_name.get(real.as_bytes()) {
-                break 'resolve Some(Export { name: alias.as_bytes(), ..exports[index] });
-            }
-            Some({
-                match names.find(real.as_bytes()).and_then(|name| globals.get(&name)) {
-                    // Synthetic header/DSO-handle definitions and hidden
-                    // commons have no input export.
-                    Some(&Def::Common { addr }) => {
-                        let Some(addr) = addr.checked_sub(base) else {
-                            break 'resolve None;
-                        };
-                        Export {
-                            name: alias.as_bytes(),
-                            addr,
-                            weak: false,
-                            kind: bald_macho_dyld::ExportKind::Regular,
-                            reexport: None,
-                        }
-                    }
-                    // A hidden definition, which has no export of its own.
-                    Some(&Def::Section { obj, sect, value }) => {
-                        let object = &objects[obj.index()];
-                        let target = (sect, value, real.as_bytes());
-                        let Some(symbol_index) = hidden.entry(obj).or_default().find(object, target) else {
-                            break 'resolve None;
-                        };
-                        let Some(export) = section_export(input, obj.index(), symbol_index, alias.as_bytes()) else {
-                            break 'resolve None;
-                        };
-                        export
-                    }
-                    // A hidden absolute value: the alias exports it.
-                    Some(&Def::Absolute { value }) => Export {
-                        name: alias.as_bytes(),
-                        addr: value,
-                        weak: false,
-                        kind: bald_macho_dyld::ExportKind::Absolute,
-                        reexport: None,
-                    },
-                    None => break 'resolve None,
-                }
-            })
+        let target = match self.places.get(real) {
+            Some(&Some(index)) => Some(Export { name: alias, ..self.exports[index] }),
+            Some(None) => None,
+            None => unlisted(self.input, &mut self.hidden, real),
         };
-        let Some(export) = export else {
-            waiting.entry(real.as_bytes()).or_default().push(index);
-            continue;
+        let Some(target) = target else {
+            return false;
         };
-        by_name.insert(alias.as_bytes(), exports.len());
-        exports.push(export);
-        queue.extend(waiting.remove(alias.as_bytes()).into_iter().flatten());
+        self.places.insert(alias, Some(self.exports.len()));
+        self.exports.push(Export { name: alias, ..target });
+        true
     }
+}
+
+/// The aliases that wait for each name.
+#[derive(Default)]
+struct Parked<'a>(FxHashMap<&'a [u8], Vec<usize>>);
+
+impl<'a> Waiting<&'a [u8]> for Parked<'a> {
+    fn wait(&mut self, real: &'a [u8], alias: usize) {
+        self.0.entry(real).or_default().push(alias);
+    }
+    fn resume(&mut self, name: &'a [u8], queue: &mut Vec<usize>) {
+        if let Some(aliases) = self.0.remove(name) {
+            queue.extend_from_slice(&aliases);
+        }
+    }
+}
+
+/// What a name without an export stands for: a hidden definition, or one that
+/// the linker makes.
+fn unlisted<'a>(
+    input: &ExportInputs<'a, '_>,
+    hidden: &mut FxHashMap<ObjectId, Definitions<'a>>,
+    name: &'a [u8],
+) -> Option<Export<'a>> {
+    let id = input.names.find(name)?;
+    let (addr, kind) = match *input.globals.get(&id)? {
+        // Synthetic header/DSO-handle definitions and hidden commons have no
+        // input export.
+        Def::Common { addr } => (addr.checked_sub(input.base)?, bald_macho_dyld::ExportKind::Regular),
+        // A hidden absolute value: the alias exports it.
+        Def::Absolute { value } => (value, bald_macho_dyld::ExportKind::Absolute),
+        // A hidden definition, which has no export of its own.
+        Def::Section { obj, sect, value } => {
+            let symbol = hidden.entry(obj).or_default().find(&input.objects[obj.index()], (sect, value, name))?;
+            return section_export(input, obj.index(), symbol, name);
+        }
+    };
+    Some(Export { name, addr, weak: false, kind, reexport: None })
 }
 
 /// What a symbol exports, if it is `kept`, before the command selects names.

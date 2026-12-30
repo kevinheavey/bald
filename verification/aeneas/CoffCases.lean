@@ -165,4 +165,34 @@ def ImportDecorated := imported
 def ImportPrefix := imported
 def ImportCut := imported
 
+/-! ### A library -/
+
+/-- A header of a member. -/
+def header (name_ size : String) : List Std.U8 := spaces name_ 48 ++ spaces size 10 ++ [96#u8,10#u8]
+where spaces (s : String) (n : Nat) : List Std.U8 := letters s s.length ++ List.replicate (n-s.length) 32#u8
+
+/-- A table of long names, and a member of twelve bytes. -/
+def libraryBytes : List Std.U8 := letters "!<arch>\n" 8 ++ header "//" "3" ++ [1#u8,2#u8,3#u8,10#u8] ++ header "a.o/" "12" ++ List.replicate 12 5#u8
+
+def library : Slice Std.U8 := if h : libraryBytes.length ≤ Std.Usize.max then .from libraryBytes h else .from [] (by simp)
+
+/-- Name and size of what is at a place, whether it is a table, and where the next header is. -/
+def member (at_ : Std.Usize) : Option (String × Nat × Bool × Nat) := value do
+  let r ← bald_coff_archive.stored library at_ false
+  let t ← good r
+  let table ← bald_coff_archive.is_linker_member t.«name»
+  ok (text t.«name»,t.body.val.length,table,t.next.val)
+
+def ArchiveTable := member 8#usize
+def ArchiveSize := member 72#usize
+def ArchiveNext := member 72#usize
+
+/-- What an import record is in a library: 1 for an object, 2 for an import record and 3 for neither. -/
+def ArchiveImport : Option Nat := value do
+  let r ← bald_coff_archive.contents record
+  match r with
+  | .Ok (.Coff _) => ok 1
+  | .Ok (.Import _) => ok 2
+  | _ => ok 3
+
 end CoffCases

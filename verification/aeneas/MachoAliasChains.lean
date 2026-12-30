@@ -19,9 +19,21 @@ def Follows (inst : settle.Meanings M κ) (known : M → κ → Option μ) : Pro
   | some m => ∃ w', inst.follow w a r = ok (true,w') ∧ known w' = Function.update (known w) a (some m)
   | none => ∃ w', inst.follow w a r = ok (false,w') ∧ known w' = known w
 
+/-- The same for the aliases of a list, as long as they have no meaning, and for states that are `good`, which stay so. -/
+def Keeps (inst : settle.Meanings M κ) (known : M → κ → Option μ) (good : M → Prop) (pairs : List (κ × κ)) : Prop :=
+  ∀ w a r, (r,a) ∈ pairs → known w a = none → good w → match known w r with
+  | some m => ∃ w', inst.follow w a r = ok (true,w') ∧ known w' = Function.update (known w) a (some m) ∧ good w'
+  | none => ∃ w', inst.follow w a r = ok (false,w') ∧ known w' = known w ∧ good w'
+
+theorem Follows.keeps {inst : settle.Meanings M κ} {known : M → κ → Option μ} (h : Follows inst known) {pairs : List (κ × κ)} :
+    Keeps inst known (fun _ => True) pairs := by
+  intro w a r _ _ _
+  have := h w a r
+  split at this <;> simpa using this
+
 /-- And about the aliases that wait for each name. -/
 structure Parks (inst : settle.Waiting W κ) (parked : W → κ → List Nat) : Prop where
-  wait : ∀ w r (i : Std.Usize), ∃ w', inst.wait w r i = ok w' ∧ parked w' = Function.update (parked w) r (parked w r ++ [i.val])
+  wait : ∀ w r (i : Std.Usize), (parked w r).length < Std.Usize.max → ∃ w', inst.wait w r i = ok w' ∧ parked w' = Function.update (parked w) r (parked w r ++ [i.val])
   resume : ∀ w n (q : alloc.vec.Vec Std.Usize), q.val.length + (parked w n).length ≤ Std.Usize.max → ∃ w' q', inst.resume w n q = ok (w',q') ∧
     parked w' = Function.update (parked w) n [] ∧ q'.val.map (·.val) = q.val.map (·.val) ++ parked w n
 
@@ -183,30 +195,30 @@ theorem Settled.exactly {pairs : List (κ × κ)} {start now : κ → Option μ}
 variable {means_ : settle.Meanings M κ} {waits_ : settle.Waiting W κ} {known : M → κ → Option μ} {parked : W → κ → List Nat}
 
 /-- Each alias enters the queue once at the start, and once more if it had to wait. -/
-theorem loop_is (follows : Follows means_ known) (parks : Parks waits_ parked) {pairs : Slice (κ × κ)} (apart : (pairs.val.map (·.2)).Nodup)
-    (room : 2 * pairs.val.length ≤ Std.Usize.max) {start : κ → Option μ} : ∀ (fuel : Nat) (q : alloc.vec.Vec Std.Usize) (m : M) (w : W) (next : Std.Usize) (idle : List Nat),
+theorem loop_is {good : M → Prop} {pairs : Slice (κ × κ)} (follows : Keeps means_ known good pairs.val) (parks : Parks waits_ parked) (apart : (pairs.val.map (·.2)).Nodup)
+    (room : 2 * pairs.val.length ≤ Std.Usize.max) {start : κ → Option μ} : ∀ (fuel : Nat) (q : alloc.vec.Vec Std.Usize) (m : M) (w : W) (next : Std.Usize) (idle : List Nat), good m →
     State pairs.val start (known m) (parked w) ((q.val.map (·.val)).drop next.val) idle → 2 * pairs.val.length - next.val = fuel → next.val ≤ q.val.length →
     q.val.length + idle.length + (pairs.val.length - next.val) ≤ 2 * pairs.val.length →
     (∀ (j i : Nat), pairs.val.length ≤ j → next.val ≤ j → (q.val.map (·.val))[j]? = some i → ∀ p, pairs.val[i]? = some p → (known m p.1).isSome) →
-    ∃ m' w', settle.settle_loop means_ waits_ pairs q m w next = ok (m',w') ∧ Settled pairs.val start (known m') (parked w') := by
+    ∃ m' w', settle.settle_loop means_ waits_ pairs q m w next = ok (m',w') ∧ Settled pairs.val start (known m') (parked w') ∧ good m' := by
   intro fuel
   induction fuel with
   | zero =>
-    intro q m w next idle h eq le bound _
+    intro q m w next idle fine h eq le bound _
     have : ¬ next < q.len := by
       have : next.val = q.val.length := by omega
       simp [this]
     refine ⟨m,w,?_,?_⟩
     · rw [settle.settle_loop]; exact LoopRounds.last (by simp only [settle.settle_loop.body,this,ite_false])
-    · rw [List.drop_eq_nil_of_le (by simp; omega)] at h; exact h.settled
+    · rw [List.drop_eq_nil_of_le (by simp; omega)] at h; exact ⟨h.settled,fine⟩
   | succ fuel ih =>
-    intro q m w next idle h eq le bound late
+    intro q m w next idle fine h eq le bound late
     by_cases more : next.val < q.val.length
     swap
     · have : ¬ next < q.len := by simpa using more
       refine ⟨m,w,?_,?_⟩
       · rw [settle.settle_loop]; exact LoopRounds.last (by simp only [settle.settle_loop.body,this,ite_false])
-      · rw [List.drop_eq_nil_of_le (by simp; omega)] at h; exact h.settled
+      · rw [List.drop_eq_nil_of_le (by simp; omega)] at h; exact ⟨h.settled,fine⟩
     have lt : next < q.len := by simpa using more
     obtain ⟨next',run,wrap,val⟩ := Straight.plusSize next 1#usize (by simp; omega)
     have val : next'.val = next.val+1 := by simpa using val
@@ -220,15 +232,15 @@ theorem loop_is (follows : Follows means_ known) (parks : Parks waits_ parked) {
     obtain ⟨⟨real,alias_⟩,hp⟩ : ∃ p, pairs.val[index.val]? = some p := ⟨_,List.getElem?_eq_getElem inside⟩
     have get : Slice.index_usize pairs index = ok (real,alias_) := by
       simp only [Slice.index_usize,Slice.getElem?_Usize_eq,hp]
-    have step := follows m alias_ real
+    have step := follows m alias_ real (List.mem_of_getElem? hp) (h.open_ index.val (by simp) _ hp) fine
     cases k : known m real with
     | some x =>
       simp only [k] at step
-      obtain ⟨m1,follow,now⟩ := step
+      obtain ⟨m1,follow,now,fine'⟩ := step
       obtain ⟨s,count⟩ := h.found apart hp k
       obtain ⟨w1,q1,resume,left,more_⟩ := parks.resume w alias_ q (by omega)
       have long : q1.val.length = q.val.length + (parked w alias_).length := by have := congrArg List.length more_; simpa using this
-      obtain ⟨m',w',go,done_⟩ := ih q1 m1 w1 next' _ (by
+      obtain ⟨m',w',go,done_⟩ := ih q1 m1 w1 next' _ fine' (by
           rw [now,left,more_,val,List.drop_append_of_le_length (by simp; omega)]; exact s) (by omega) (by omega) (by omega) (by
         intro j i lj nj hj p pi
         rw [now]
@@ -251,13 +263,15 @@ theorem loop_is (follows : Follows means_ known) (parks : Parks waits_ parked) {
         get,bind_ok,bind_tc_ok,uncurry,follow,resume]
     | none =>
       simp only [k] at step
-      obtain ⟨m1,follow,now⟩ := step
+      obtain ⟨m1,follow,now,fine'⟩ := step
       have early : next.val < pairs.val.length := by
         by_contra c
         have := late next.val index.val (by omega) (Nat.le_refl _) (by simp [at_]) _ hp
         rw [k] at this; cases this
-      obtain ⟨w1,wait,left⟩ := parks.wait w real index
-      obtain ⟨m',w',go,done_⟩ := ih q m1 w1 next' (idle ++ [index.val]) (by rw [now,left,val]; exact h.waits hp k) (by omega) (by omega) (by simp; omega)
+      obtain ⟨w1,wait,left⟩ := parks.wait w real index (by
+        rw [h.lists]
+        exact Nat.lt_of_le_of_lt (List.length_filter_le ..) (by omega))
+      obtain ⟨m',w',go,done_⟩ := ih q m1 w1 next' (idle ++ [index.val]) fine' (by rw [now,left,val]; exact h.waits hp k) (by omega) (by omega) (by simp; omega)
         (by rw [now]; intro j i lj nj; exact late j i lj (by omega))
       refine ⟨m',w',?_,done_⟩
       rw [settle.settle_loop] at go ⊢
@@ -267,13 +281,13 @@ theorem loop_is (follows : Follows means_ known) (parks : Parks waits_ parked) {
         get,bind_ok,bind_tc_ok,uncurry,follow,wait,Bool.false_eq_true,ite_false]
 
 /-- **`settle` gives each alias the meaning of its target,** in whatever order they are listed. -/
-theorem settle_is (copy : core.marker.Copy κ) (follows : Follows means_ known) (parks : Parks waits_ parked) {pairs : Slice (κ × κ)} (apart : (pairs.val.map (·.2)).Nodup)
+theorem settle_keeps {good : M → Prop} (copy : core.marker.Copy κ) {pairs : Slice (κ × κ)} (follows : Keeps means_ known good pairs.val) (parks : Parks waits_ parked) (apart : (pairs.val.map (·.2)).Nodup)
     (room : 2 * pairs.val.length ≤ Std.Usize.max) {q : alloc.vec.Vec Std.Usize} (all : q.val.map (·.val) = List.range pairs.val.length) (m : M) (w : W)
-    (new : ∀ p ∈ pairs.val, known m p.2 = none) (free : ∀ r, parked w r = []) :
-    ∃ m' w', settle.settle copy means_ waits_ pairs q m w = ok (m',w') ∧ Settled pairs.val (known m) (known m') (parked w') := by
+    (new : ∀ p ∈ pairs.val, known m p.2 = none) (free : ∀ r, parked w r = []) (fine : good m) :
+    ∃ m' w', settle.settle copy means_ waits_ pairs q m w = ok (m',w') ∧ Settled pairs.val (known m) (known m') (parked w') ∧ good m' := by
   have long : q.val.length = pairs.val.length := by simpa using congrArg List.length all
   unfold settle.settle
-  refine loop_is follows parks apart room _ q m w 0#usize [] ?_ rfl (by simp) (by simp; omega) ?_
+  refine loop_is follows parks apart room _ q m w 0#usize [] fine ?_ rfl (by simp) (by simp; omega) ?_
   · have zero : (0#usize).val = 0 := rfl
     rw [zero,List.drop_zero,all]
     refine ⟨by simpa using List.nodup_range,by simp,fun i _ p hp => new p (List.mem_of_getElem? hp),fun i p hp out => ?_,by simp,fun r => by simp [free],fun _ _ => rfl,fun x y hy => ?_⟩
@@ -284,7 +298,15 @@ theorem settle_is (copy : core.marker.Copy κ) (follows : Follows means_ known) 
     have := (List.getElem?_eq_some_iff.mp hj).1
     simp at this; omega
 
+theorem settle_is (copy : core.marker.Copy κ) (follows : Follows means_ known) (parks : Parks waits_ parked) {pairs : Slice (κ × κ)} (apart : (pairs.val.map (·.2)).Nodup)
+    (room : 2 * pairs.val.length ≤ Std.Usize.max) {q : alloc.vec.Vec Std.Usize} (all : q.val.map (·.val) = List.range pairs.val.length) (m : M) (w : W)
+    (new : ∀ p ∈ pairs.val, known m p.2 = none) (free : ∀ r, parked w r = []) :
+    ∃ m' w', settle.settle copy means_ waits_ pairs q m w = ok (m',w') ∧ Settled pairs.val (known m) (known m') (parked w') := by
+  obtain ⟨m',w',run,is,_⟩ := settle_keeps copy follows.keeps parks apart room all m w new free trivial
+  exact ⟨m',w',run,is⟩
+
 #print axioms State.found
 #print axioms loop_is
+#print axioms settle_keeps
 #print axioms settle_is
 end MachoAliasChains

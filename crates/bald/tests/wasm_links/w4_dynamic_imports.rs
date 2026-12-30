@@ -237,6 +237,12 @@ fn absolute_relocations_against_dynamic_symbols() {
             "namespace n { extern int d; int f(int); }\nextern \"C\" long get() { return n::d + (long)&n::f; }",
             "c++",
         ),
+        (
+            "dynamic_several_functions",
+            "extern int a, b, c; __attribute__((noinline)) int one(void) { return a; }\n\
+             __attribute__((noinline)) int two(void) { return b; } int get(void) { return two() + one() + c; }",
+            "c",
+        ),
     ];
     for (name, source, language) in cases {
         for target in ["wasm32", "wasm64"] {

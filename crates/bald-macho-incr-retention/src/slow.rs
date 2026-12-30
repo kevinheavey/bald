@@ -94,7 +94,7 @@ pub fn retained(
     }
     // Unusual layouts/autolink need a full replan, never a guessed edge.
     let symbols: Vec<_> = (par.iter(&units))
-        .map(|&(name, data, ..)| bald_macho_input::archive::scan_archive_symbols(name, data).ok().flatten())
+        .map(|&(name, data, ..)| bald_macho_archive_scan::scan_archive_symbols(name, data).ok().flatten())
         .collect();
     graph.providers.reserve(symbols.iter().flatten().map(|symbols| symbols.defined.len()).sum());
     for ((_, _, index, root), symbols) in units.into_iter().zip(symbols) {
@@ -159,7 +159,7 @@ struct Graph<'a> {
 }
 
 impl<'a> Graph<'a> {
-    fn add(&mut self, symbols: bald_macho_input::archive::ArchiveSymbols<'a>, index: Option<usize>) -> Option<()> {
+    fn add(&mut self, symbols: bald_macho_archive_scan::ArchiveSymbols<'a>, index: Option<usize>) -> Option<()> {
         for name in symbols.defined {
             self.providers
                 .entry(name.bytes())

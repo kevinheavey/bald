@@ -2,8 +2,10 @@ use anyhow::Result;
 use bald_args_common::CommonArgs;
 use bald_args_macho::MachoArgs;
 use bald_macho_input as macho_input;
-use bald_macho_object_checks::linkage::{Linkage, linkage};
+use bald_macho_object_checks::linkage::{Names, search};
+use bald_macho_types::Nlist64;
 use std::borrow::Cow;
+use std::convert::Infallible;
 use std::path::PathBuf;
 
 /// A name with its hash, which selection reads for each table that it asks.
@@ -21,27 +23,38 @@ pub struct MemberNames<'a> {
 pub fn macho_archive_symbols<'a>(
     o: &'a macho_input::MachoObject<'_>,
 ) -> bald_archive_providers::Symbols<ArchiveName<'a>> {
-    let mut symbols = bald_archive_providers::Symbols::default();
-    for (index, s) in o.symbols.iter().enumerate() {
-        let kind = linkage(s);
-        match kind {
-            Linkage::Own => {}
-            Linkage::Defined | Linkage::Indirect => {
-                if !o.is_lto_weak_loser(index) {
-                    symbols.defined.push(o.sym_name_hashed(s));
-                }
-                if kind == Linkage::Indirect {
-                    symbols.undefined.push(ArchiveName::new(o.indirect_target(s)));
-                }
-            }
-            Linkage::Undefined => symbols.undefined.push(o.sym_name_hashed(s)),
+    let mut names = FileNames { object: o, symbols: Default::default() };
+    let Ok(()) = search(o.symbols.iter().copied().map(Ok::<_, Infallible>), &mut names);
+    names.symbols
+}
+
+struct FileNames<'a, 'o> {
+    object: &'a macho_input::MachoObject<'o>,
+    symbols: bald_archive_providers::Symbols<ArchiveName<'a>>,
+}
+
+impl Names<Infallible> for FileNames<'_, '_> {
+    // The object finds the hash of a name by the place of its symbol, so a
+    // copy won't do.
+    #[inline]
+    fn define(&mut self, row: usize, _: &Nlist64) {
+        if !self.object.is_lto_weak_loser(row) {
+            self.symbols.defined.push(self.object.sym_name_hashed(&self.object.symbols[row]));
         }
     }
-    symbols
+    #[inline]
+    fn want(&mut self, row: usize, _: &Nlist64) {
+        self.symbols.undefined.push(self.object.sym_name_hashed(&self.object.symbols[row]));
+    }
+    #[inline]
+    fn want_target(&mut self, _: usize, symbol: &Nlist64) -> Result<(), Infallible> {
+        self.symbols.undefined.push(ArchiveName::new(self.object.indirect_target(symbol)));
+        Ok(())
+    }
 }
 
 pub enum ArchiveMember<'link> {
-    Lazy { name: String, data: &'link [u8], symbols: bald_macho_input::archive::ArchiveSymbols<'link> },
+    Lazy { name: String, data: &'link [u8], symbols: bald_macho_archive_scan::ArchiveSymbols<'link> },
     Parsed(macho_input::MachoObject<'link>),
 }
 
@@ -90,9 +103,7 @@ impl<L: Iterator, P: Iterator<Item = L::Item>> Iterator for DefinedNames<L, P> {
 
 impl<'link> ArchiveMember<'link> {
     pub fn scan(name: String, data: &'link [u8]) -> Result<Self> {
-        match bald_macho_input::archive::scan_archive_symbols(&name, data)
-            .map_err(bald_error_core::Error::into_anyhow)?
-        {
+        match bald_macho_archive_scan::scan_archive_symbols(&name, data).map_err(bald_error_core::Error::into_anyhow)? {
             Some(symbols) => Ok(Self::Lazy { name, data, symbols }),
             None => {
                 Ok(Self::Parsed(macho_input::parse_bytes(name, data).map_err(bald_error_core::Error::into_anyhow)?))
@@ -342,7 +353,7 @@ mod archive_hash_tests {
         let member = ArchiveMember::Lazy {
             name: "member".into(),
             data: b"",
-            symbols: macho_input::archive::ArchiveSymbols {
+            symbols: bald_macho_archive_scan::ArchiveSymbols {
                 defined: names.map(macho_input::SymbolName::new).to_vec(),
                 data: vec![false; names.len()],
                 undefined: vec![macho_input::SymbolName::new(b"unused")],

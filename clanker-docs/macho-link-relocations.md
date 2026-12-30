@@ -72,7 +72,10 @@ and turns a refusal into its message.
 | [`symbol_law`, `section_law`](../verification/aeneas/MachoRelocLookups.lean) | `Site` | What a relocation names has the address, stub and cells that Bald's tables have for it |
 | [`home_is`, `answers_is`](../verification/aeneas/MachoRelocWorld.lean) | `definition`, `Site` | What Bald takes for a symbol's definition, stub and cells is what the claim resolves it to, if [Bald's tables](../verification/aeneas/MachoRelocWorld.lean) have the link's names and places (`Tables`, `Cells`) |
 | [`other_is`](../verification/aeneas/MachoRelocStrings.lean), [`plus_is`](../verification/aeneas/MachoRelocApart.lean) | `other_string`, `symbol_plus` | An offset from a symbol leads to another string exactly if it leaves the symbol's own string and a string of that section has the place, which then goes where that string went |
-| [`ends_law`](../verification/aeneas/MachoRelocEnds.lean) | `SectionLink::ends` | Both ends of a difference, and how far the field lies past the first |
+| [`difference_is`](../verification/aeneas/MachoRelocStrings.lean), [`distance_is`, `minus_is`](../verification/aeneas/MachoRelocApart.lean), [`atom_is`](../verification/aeneas/MachoAtomStarts.lean) | `difference_string`, `behind`, `symbol_minus`, `same_atom` | The same for a difference, and when it counts from the field |
+| [`symbol_answers`](../verification/aeneas/MachoRelocRuns.lean), [`minuend_is`, `far_is`](../verification/aeneas/MachoRelocMinus.lean), [`view_same`, `view_covers`](../verification/aeneas/MachoRelocSpots.lean) | all of these | What a relocation of each kind names has the address, cells and stub that the claim gives it, if pieces and tables are right (`Tables`, `Cells`, `Strings`, `Spots`, `Source`) |
+| [`ends_law`](../verification/aeneas/MachoRelocEnds.lean) | `SectionLink::ends` | Both ends of a difference |
+| [`arm_symbol_ready`, `x64_symbol_ready`, `arm_section_ready`, `x64_section_ready`](../verification/aeneas/MachoRelocReady.lean), [`arm_selector_ready`, `x64_selector_ready`](../verification/aeneas/MachoRelocStub.lean), [`symbol_pair_ready`, `section_pair_ready`](../verification/aeneas/MachoRelocPairReady.lean) | all of these | The tables have what `apply_is` needs for each kind of relocation (`Ready`) |
 | [`valid_is`](../verification/aeneas/MachoRelocThreads.lean) | `validate_tlv` | A thread-local load without a cell needs a thread-local definition |
 | [`symbol_is`](../verification/aeneas/MachoTargets.lean) | `reloc_target` | A symbol's address is that of the definition that the reference's `home` finds, and Bald refuses a symbol without one |
 | [`section_is`, `start_is`, `literal_is`, `own_is`, `ends_symbols`](../verification/aeneas/MachoTargets.lean) | `bald-macho-reloc-target` | Where a section went and was, when a place in a divided section is refused, and that an unwind record names its own file's copy |
@@ -109,29 +112,50 @@ Strings are placed one by one, so an offset from a symbol in a section of string
   for all external ones, as in Apple's linker.
 
 In a difference, an assembler states `name - .` as the distance from the last symbol before the field, so the field of a Swift descriptor with a name 8 bytes
-into it holds -8. The object doesn't say whether that or the string 8 bytes earlier is meant. If the offset leads to no other string counted either from that symbol or from the
-field, nobody asked for another one. Else it counts from the field. Bald's pieces can be larger than the claim's, so for an explicit
-difference from a symbol of an earlier piece Bald can take the wrong one of two strings. Compilers don't write that. The same goes
-for `name+8 - .` where the string at that place has no symbol and went into another file's copy. With `-dead_strip` it can also be missing.
+into it holds -8. The object doesn't say whether that or the string 8 bytes earlier is meant. If either reading stays in the symbol's own string, that is it, since
+nobody asked for another one. Else the offset counts from the field, or from the symbol if the field's reading leads to no string. "The last symbol" is one in the same atom. An
+explicit `name+8 - _other` with another symbol in between counts from `name` alone.
+
+ld64.lld doesn't do that for differences: its result can be a place in the wrong string, if the right one has no symbol and went into another file's copy.
 
 A relocation by section number has only the address, so where one string ends and the next starts it means the next. Clang names the symbol whenever there is an offset.
 Offsets from symbols elsewhere (numbers, other constants, variables, functions) always count from the symbol. Bald can keep several strings in one piece if none
-of them has a copy. `Stays` covers that.
+of them has a copy. `Stays` covers that. The pieces that the claim cuts at the same place are proved to be the same strings (`stays_joined` in
+[MachoLinkBaldStrings](../verification/MachoLinkBaldStrings.lean)).
 
 The proofs assume that the pieces of a section are next to each other in the order of their addresses (`Sorted`), and that strings are in the file (`Cut`).
 `apply_covers` in [MachoLinkRelocCovers](../verification/MachoLinkRelocCovers.lean) leads from what Bald's tables say to the claim's `Context`: a relocation means the
-same in both if they agree about each address that it asks for.
+same in both if they agree about each address that it asks for (`Asks`).
+
+### From a section to the claim
+
+`Serves` in [MachoRelocStage](../verification/aeneas/MachoRelocStage.lean) says that Bald's tables have what a fixup of the claim's asks for. [MachoRelocServes](../verification/aeneas/MachoRelocServes.lean)
+proves it for symbols, calls through thunks, selector stubs, sections and differences. Then:
+
+| Theorem | What it says |
+| --- | --- |
+| [`section_done`](../verification/aeneas/MachoRelocStage.lean) | `apply_relocs` fills in each field of one of Bald's sections as the claim computes it |
+| [`atom_fixups`](../verification/MachoLinkBaldFields.lean), [`through_piece`](../verification/MachoLinkInPiece.lean) | A piece of the claim's has the section's fixups in its range, and each gives the same as in the section |
+| [`piece_stage`](../verification/aeneas/MachoRelocStage.lean) | `Fields` and `Bytes` for each such piece, if the file has what `apply_relocs` left, save for pointers and hints |
+| [`cells_stage`](../verification/MachoLinkBaldCells.lean) | `Cells`, if liveness keeps what fields refer to and each stub, thunk and cell leads to its symbol |
+
+A thunk is the stub of its field in the claim (`call_filled`).
+
+The claim asks for offsets in thread-local descriptors at once. Bald relocates them to addresses first, and
+[`offsets`](../crates/bald-macho-reloc-field/src/descriptor.rs) then changes the third word of each. [`descriptors_filled`](../verification/aeneas/MachoDescriptors.lean)
+proves that it leaves the claim's numbers, and [`apply_lowered`](../verification/MachoLinkInThreads.lean) that these are what the claim asks for.
 
 These parts have no theorem:
 
-- That `Ready` holds for each relocation of a link. `answers_is` has the symbols, save where an offset leads to another string. Sections, differences and calls
-  of selector stubs are missing.
+- That the pieces and tables of a link are right, which the other streams prove (`Tables`, `Cells`, `Strings`, `Spots`, `Source`, `Passes`), and that the relocations are what
+  the Lean linker accepts (`Sound`, `Inside`, `Reaches`).
+- That the file has the relocated sections, with nothing changed later but pointers that dyld fills in, words of hints and thread-local descriptors.
 - That `route`, which writes thunks through a raw pointer, answers with a thunk for that target.
 - Who fills in the tables. `KnownAddresses::new` works in threads.
 - `dtrace` follows a rule about names, and `arm::apply` is for 32-bit ARM. The reference has neither.
   [MachoBranch](../verification/aeneas/MachoBranch.lean) covers the ARM branches.
 
-The proofs found five faults, which are fixed:
+The proofs found six faults, which are fixed:
 
 - A difference from a section to a string looked for the string without taking off
   the section's address in the object file, and could reach another string.
@@ -142,6 +166,8 @@ The proofs found five faults, which are fixed:
   offset, not the end of the last one.
 - A thread-local variable that is marked weak but isn't global was refused if another file has a global variable of the same name that isn't
   thread-local. Only a global definition can be another file's. A thread-local reference to the Mach header (`___dso_handle`) wasn't refused.
+- `name+8 - .` could lead to the wrong string. That happened if the string there has no symbol and went into another file's copy, while the one before it stayed with
+  `name`. `-dead_strip` could drop the string. The claim allowed a wrong place too, if the offset less the way to the field was before the section.
 
 ## Not covered by the reference
 

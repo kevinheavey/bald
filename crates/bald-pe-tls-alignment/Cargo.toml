@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-coff-types.workspace = true
+bald-pe-write-plan.workspace = true
 
 [lints]
 workspace = true

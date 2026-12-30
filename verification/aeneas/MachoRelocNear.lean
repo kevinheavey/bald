@@ -100,10 +100,12 @@ theorem arm_store (out : Slice Std.U8) (f : Fixup) (t : Std.U64) (d : Bool) :
   unfold arm64.store
   every exact field_near (n := 4#usize) (by assumption) _
 
-theorem difference_near {find : Names N E} (out : Slice Std.U8) (p w : Std.Usize) (ends : difference.Ends) (a : Std.I64)
-    (b : Std.I128) (names : N) :
-    Every (fun x => Near (Span p.val w.val) out x.2) (difference.store find out p w ends a b names) := by
+theorem difference_near {L : Type} {find : Names N E} {asks : section.Link L N E} {link : L} {one two : bald_macho_types.RelocationInfo}
+    (out : Slice Std.U8) {p w : Std.Usize} (at_ : lift (IScalar.hcast .Usize one.r_address) = ok p)
+    (wide : bald_macho_types.RelocationInfo.field_width one = ok w) (ends : difference.Ends) (a : Std.I64) (names : N) :
+    Every (fun x => Near (Span p.val w.val) out x.2) (difference.store find asks out link one two ends a names) := by
   unfold difference.store
+  simp only [at_,wide,bind_ok]
   split
   · rename_i h; subst h
     every exact field_near (n := 8#usize) (by assumption) _

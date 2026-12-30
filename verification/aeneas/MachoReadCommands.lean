@@ -190,4 +190,5 @@ theorem iter_ok {d : Slice Std.U8} {hdr : bald_macho_types.MachHeader64} {it : b
   rw [LinkFields.bytes_extract] at walk
   exact ⟨size,count,⟨room,taken,by simp,count_⟩,walk⟩
 
+#print axioms next_ok
 end MachoInput

@@ -2,7 +2,9 @@
 """Check that a run of check-crates-aeneas.py never compiles against a crate that an earlier run edited, and that entries
 only take a type from SharedTypes.lean if it is the one of their translation."""
 
+from contextlib import redirect_stdout
 import importlib.util
+import io
 from pathlib import Path
 import subprocess
 import tempfile
@@ -29,7 +31,8 @@ class Sharding(unittest.TestCase):
         self.crates, self.rows = {}, []
 
     def add(self, name, seconds, modules, uses=()):
-        self.crates[name] = {"seconds": seconds, "modules": dict.fromkeys(modules, []), "uses": uses}
+        self.crates[name] = {"seconds": seconds, "modules": dict.fromkeys(modules, []), "uses": uses, "cases": "Cases"}
+        (self.script.SRC / "Cases.lean").touch()
         for module in modules:
             (self.script.SRC / f"{module}.lean").write_text(" " * 1000)
             self.rows.append({"case": module, "crate": name, "module": module})
@@ -60,6 +63,15 @@ class Sharding(unittest.TestCase):
         loads, _ = self.schedule([100, 0])
         for load in loads:
             self.assertAlmostEqual(load, 500)
+
+    def test_split_cases(self):
+        """Each part has the modules that the cases import."""
+        self.add("split", 1600, ["First", "Second", "Named"])
+        self.rows.pop()
+        (self.script.SRC / "Cases.lean").write_text("import Named\n")
+        _, results = self.schedule([0, 0, 0])
+        for _, crates, rows in results:
+            self.assertTrue(not rows or "Named" in crates["split"]["modules"])
 
     def test_split_proofs(self):
         self.add("split", 1600, ["First", "Second", "Unused"])
@@ -277,6 +289,28 @@ class Shared(unittest.TestCase):
         self.assertIn("abbrev names.Bytes := Foreign.Bytes\n", text)
         with self.assertRaisesRegex(ValueError, "no translation defines"):
             self.types.renew([path], ["files.Other"])
+
+
+class Examples(unittest.TestCase):
+    def test_list(self):
+        """A theorem without an example has to be listed, and a listed one has to lack it."""
+        with tempfile.TemporaryDirectory() as temp:
+            script = start(SCRIPT.parents[1])
+            script.SRC, script.LISTED, graph = Path(temp), Path(temp) / "list.tsv", Path(temp) / "graph.tsv"
+            (script.SRC / "M.lean").write_text("#print axioms bare\n#print axioms shown\n")
+            graph.write_text("bare\tM\topen\t\town:P\tEq\t\nshown\tM\topen\t\town:P\tEq\t\n"
+                             "example\tM\tclosed\tM:shown\t\tEq\tM:shown\n")
+
+            def wrong(form, *listed):
+                script.LISTED.write_text("format\tentry\tmodule\ttheorem\tstream\n" + "".join(
+                    f"pe\tentry\tM\t{name}\t1\n" for name in listed))
+                with redirect_stdout(io.StringIO()) as printed:
+                    found = script.check_examples(form, "entry", graph)
+                return [line.split()[0] + (" new" if "has no example" in line else " old") for line in found], printed.getvalue()
+            self.assertEqual(wrong("pe", "bare"), ([], "Example entry: M:example for M:shown\n"))
+            self.assertEqual(wrong("pe", "shown")[0], ["M:bare new", "M:shown old"])
+            # No line names this format.
+            self.assertEqual(wrong("elf", "bare"), ([], ""))
 
 
 if __name__ == "__main__":

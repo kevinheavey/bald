@@ -1,5 +1,4 @@
 import MachoRelocLookups
-import MachoRelocTable
 
 /-! What Bald's tables say of the two ends of a difference. -/
 open Aeneas Aeneas.Std Result
@@ -49,21 +48,15 @@ theorem agree_own (tidy : Tidy C) {i : Std.U32} {y : MachoTargets.Entry} (row : 
 /-- An unwind record is about the code beside it. -/
 def Unwinds (s : MachoTargets.Sect) : Prop := s.sectname = toStr "__eh_frame"
 
-/-- How far the field lies past the symbol that a SUBTRACTOR names, if that is in the same section. -/
-def Behind (x : MachoTargets.Object) (s : MachoTargets.Sect) (from_ : Info) (v : Std.I128) : Prop :=
-  v.val = 0 ∨ ∃ (i : Std.U32) (y : MachoTargets.Entry), external from_ ∧ number from_ = i.val ∧ x.symbols.val[i.val]? = some y ∧
-    v.val = ((s.addr.val + from_.r_address.val.toNat) % 2^64 : Nat) - (y.n_value.val : Int) ∧ v.val < s.size.val
-
 /-- **The ends of a difference.** -/
 theorem ends_law {arm : Bool} {k : bald_macho_ids.InputSectionId} {s : MachoTargets.Sect} (object : C.objects.val[o.val]? = some x)
-    (sect : x.sections.val[k.val]? = some s) {from_ to_ : Info} (low : 0 ≤ from_.r_address.val) {uf ut input : Std.U64}
+    (sect : x.sections.val[k.val]? = some s) {from_ to_ : Info} {uf ut input : Std.U64}
     (second : bald_macho_reloc_target.reloc_target (targets C) o from_ = ok (.Ok uf)) (knows : Agree C o from_)
     (start : bald_macho_reloc_target.section_in_addr C.objects o from_ = ok input)
     (first : (if s.sectname = toStr "__eh_frame" then bald_macho_reloc_target.own_reloc_target (targets C) o to_
       else bald_macho_reloc_target.reloc_target (targets C) o to_) = ok (.Ok ut))
     (knows' : if s.sectname = toStr "__eh_frame" then AgreeOwn C o to_ else Agree C o to_) :
-    ∃ behind, SectionLink.Insts.Bald_macho_reloc_fieldSectionLinkSiteError.ends (⟨C,o,k⟩ : SectionLink arm) from_ to_ = ok (.Ok (⟨ut,uf,input⟩,behind)) ∧
-      0 ≤ behind.val ∧ Behind x s from_ behind := by
+    SectionLink.Insts.Bald_macho_reloc_fieldSectionLinkSiteError.ends (⟨C,o,k⟩ : SectionLink arm) from_ to_ = ok (.Ok ⟨ut,uf,input⟩) := by
   have eh : bald_macho_input.MachoSection.is_section s bald_macho_types.SectionKind.EhFrame = ok (decide (s.sectname = toStr "__eh_frame")) := by
     by_cases h : s.sectname = toStr "__eh_frame" <;>
       simp [bald_macho_input.MachoSection.is_section,bald_macho_types.SectionKind.name,bald_macho_section_name.SectionName.Insts.CoreCmpPartialEqShared0Str.eq,h]
@@ -101,60 +94,11 @@ theorem ends_law {arm : Bool} {k : bald_macho_ids.InputSectionId} {s : MachoTarg
           right; simp [start]
   have whole := MachoTargets.ends_symbols (T := targets C) (sec := s) second start first
   simp only [targets] at whole
-  obtain ⟨n,num,vn⟩ := MachoTargets.number_is from_
-  obtain ⟨b,extern,hb⟩ := MachoTargets.extern_is from_
-  generalize at_ : core.num.U64.wrapping_add s.addr (IScalar.hcast .U64 from_.r_address) = place
-  have vp : place.val = (s.addr.val + from_.r_address.val.toNat) % 2^64 := by
-    rw [← at_]
-    have := UScalar.wrapping_add_val_eq s.addr (IScalar.hcast .U64 from_.r_address)
-    rw [UScalar.size_def,(MachoRelocTable.offset_is from_ low).2] at this
-    exact this
-  obtain ⟨wp,_,_⟩ := WideInts.nat64 place
-  obtain ⟨ws,_,_⟩ := WideInts.nat64 s.size
-  -- The symbol of the SUBTRACTOR, and the distance from it.
-  have far : ∃ sub beh, core.option.Option.filter (LinkSectionLinkSiteError.ends.closure.Insts.CoreOpsFunctionFnOnceTupleShared2Shared0Nlist64Bool arm)
-        x.symbols.val[n.val]? from_ = ok sub ∧
-      core.option.Option.map_or (LinkSectionLinkSiteError.ends.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared0Nlist64I128 arm) sub 0#i128
-        (core.convert.num.FromI128U64.from place) = ok beh ∧
-      (beh.val = 0 ∨ ∃ y, external from_ ∧ x.symbols.val[n.val]? = some y ∧ beh.val = (place.val : Int) - y.n_value.val) := by
-    cases sym : x.symbols.val[n.val]? with
-    | none => exact ⟨none,0#i128,by simp [core.option.Option.filter],by simp [core.option.Option.map_or],.inl rfl⟩
-    | some y =>
-      cases b with
-      | false =>
-        exact ⟨none,0#i128,by simp [core.option.Option.filter,LinkSectionLinkSiteError.ends.closure.Insts.CoreOpsFunctionFnOnceTupleShared2Shared0Nlist64Bool.call_once,extern],
-          by simp [core.option.Option.map_or],.inl rfl⟩
-      | true =>
-        obtain ⟨wy,_,_⟩ := WideInts.nat64 y.n_value
-        obtain ⟨d,run,wraps,vd⟩ := WideInts.minus _ _ wp wy (by omega)
-        refine ⟨some y,d,by simp [core.option.Option.filter,LinkSectionLinkSiteError.ends.closure.Insts.CoreOpsFunctionFnOnceTupleShared2Shared0Nlist64Bool.call_once,extern],
-          ?_,.inr ⟨y,hb.mp rfl,rfl,vd⟩⟩
-        simp only [core.option.Option.map_or,LinkSectionLinkSiteError.ends.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared0Nlist64I128.call_once,lift,bind_ok,run,wraps]
-  obtain ⟨sub,beh,filters,maps,far⟩ := far
-  have got : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice bald_macho_types.Nlist64) (alloc.vec.Vec.deref x.symbols) (UScalar.cast .Usize n) =
-      ok x.symbols.val[n.val]? := by
-    simp only [core.slice.Slice.get,core.slice.index.Usize.get,Slice.getElem?_Usize_eq,MachoTargets.wide,
-      show (alloc.vec.Vec.deref x.symbols).val = x.symbols.val by simp [alloc.vec.Vec.deref]]
   rw [← MachoTargets.wide] at object sect
-  have zero : (0#i128 : Std.I128).val = 0 := rfl
-  refine ⟨if 0 ≤ beh.val ∧ beh.val < s.size.val then beh else 0#i128,?_,?_,?_⟩
-  · unfold SectionLink.Insts.Bald_macho_reloc_fieldSectionLinkSiteError.ends
-    simp only [bald_macho_ids.ObjectId.index,bind_ok,MachoTargets.at_slice object,bald_macho_ids.InputSectionId.index,MachoTargets.at_vec sect]
-    have test := WideInts.window 0#i128 (core.convert.num.FromI128U64.from s.size) beh
-    rw [zero,ws] at test
-    rcases known with h | h <;>
-      simp only [h,bind_ok,core.sync.atomic.AtomicBoolAlign1U8.store,RelocContext.target_context,whole,
-        core.result.Result.Insts.CoreOpsTry.branch,lift,at_,num,got,filters,maps,test] <;>
-      split <;> rename_i t <;> simp only [decide_eq_true_eq] at t <;> simp [t]
-  · split
-    · rename_i h; exact h.1
-    · exact Int.le_refl _
-  · split
-    · rename_i h
-      rcases far with z | ⟨y,ext,sym,is⟩
-      · exact .inl z
-      · exact .inr ⟨n,y,ext,vn.symm,sym,by rw [is,vp],h.2⟩
-    · exact .inl rfl
+  unfold SectionLink.Insts.Bald_macho_reloc_fieldSectionLinkSiteError.ends
+  simp only [bald_macho_ids.ObjectId.index,bind_ok,MachoTargets.at_slice object,bald_macho_ids.InputSectionId.index,MachoTargets.at_vec sect]
+  rcases known with h | h <;>
+    simp only [h,bind_ok,core.sync.atomic.AtomicBoolAlign1U8.store,RelocContext.target_context,whole]
 
 /-- Bald takes a relocation if the claim's shapes allow it. -/
 theorem check_total {arm : Bool} {k : bald_macho_ids.InputSectionId} {s : MachoTargets.Sect} (object : C.objects.val[o.val]? = some x)

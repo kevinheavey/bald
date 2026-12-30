@@ -32,3 +32,33 @@ pub fn linkage(symbol: &Nlist64) -> Linkage {
         _ => Linkage::Own,
     }
 }
+
+/// Takes the names that a file's symbols define and refer to. Each symbol
+/// comes with its row.
+pub trait Names<E> {
+    fn define(&mut self, row: usize, symbol: &Nlist64);
+    fn want(&mut self, row: usize, symbol: &Nlist64);
+    /// The name that this symbol stands for.
+    fn want_target(&mut self, row: usize, symbol: &Nlist64) -> Result<(), E>;
+}
+
+/// Go through the symbols of a file in their order.
+#[expect(clippy::explicit_counter_loop, reason = "the proofs follow the counter")]
+#[inline]
+pub fn search<E, I: Iterator<Item = Result<Nlist64, E>>, S: Names<E>>(symbols: I, names: &mut S) -> Result<(), E> {
+    let mut row = 0;
+    for symbol in symbols {
+        let symbol = symbol?;
+        match linkage(&symbol) {
+            Linkage::Own => {}
+            Linkage::Defined => names.define(row, &symbol),
+            Linkage::Indirect => {
+                names.define(row, &symbol);
+                names.want_target(row, &symbol)?;
+            }
+            Linkage::Undefined => names.want(row, &symbol),
+        }
+        row += 1;
+    }
+    Ok(())
+}

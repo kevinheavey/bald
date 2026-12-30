@@ -56,287 +56,301 @@ pub fn prune_eh_frame(
     is_live: impl Fn(AtomId) -> bool + Copy + Sync,
 ) {
     par.iter_mut(objects).enumerate().for_each(|(oi, obj)| {
-        let Some(si) = obj.sections.iter().position(|s| s.is_section(bald_macho_types::SectionKind::EhFrame)) else {
-            return;
-        };
-        let sym_live = |obj: &MachoObject, symbol_id: SymbolId| -> bool {
-            // Only a symbol DEFINED here can be located in this object's
-            // atoms; `sym_sect` means nothing for anything else, and reading
-            // it anyway condemns frames whose function is alive elsewhere.
-            // The unwinder does not tolerate that: __unwind_info sends it to
-            // an FDE offset that is no longer an FDE.
-            let Some(sym) = obj.symbols.get(symbol_id.index()) else {
-                return true;
-            };
-            if !sym.is_defined_sect() {
-                return true;
-            }
-            let Some(&ts) = obj.sym_sect.get(symbol_id.index()) else {
-                return true;
-            };
-            is_live(AtomId::from_indices_unchecked(oi, ts.index()))
-        };
-        let bytes = obj.section_bytes(&obj.sections[si]).to_vec();
-        let relocs = std::mem::take(&mut obj.sections[si].relocs);
-        let reloc_values = obj.sections[si].reloc_values();
-        let arm32 = obj.cputype == CPU_TYPE_ARM;
-        // 32-bit ARM has no SUBTRACTOR: a field like `pc_begin` is a
-        // scattered SECTDIFF whose PAIR (type 1, as ARM64's SUBTRACTOR is)
-        // names the field's own input address.
-        let companion = match obj.cputype {
-            CPU_TYPE_ARM => Companion::ArmPair,
-            CPU_TYPE_X86_64 => Companion::Subtractor(X86_64_RELOC_SUBTRACTOR),
-            _ => Companion::Subtractor(ARM64_RELOC_SUBTRACTOR),
-        };
-        let scattered = |r: &RelocationInfo| arm32 && !r.is_extern() && r.symbolnum() & ARM_NORMALIZED_SCATTERED != 0;
-        let eh_addr = obj.sections[si].addr;
-
-        // Zeros between records go with a dropped neighbour's bytes; those
-        // after the last stay, as the tail.
-        let Some(entries) = prune::spans(&bytes) else {
-            obj.sections[si].relocs = relocs;
-            return; // leave anything unexpected exactly as it was
-        };
-        let tail = entries[entries.len() - 1].end;
-
-        // Locate each relocation's record once without reordering the source
-        // list: paired relocations must remain adjacent in the final output.
-        // The entry count is the sentinel for terminator/out-of-range bytes.
-        let reloc_entries: Vec<_> = relocs
-            .iter()
-            .map(|r| {
-                let address = r.r_address as usize;
-                entries.partition_point(|entry| entry.end <= address)
-            })
-            .collect();
-        // A field that runs past its record's end would be rewritten where
-        // the next record was: leave such a section exactly as it was.
-        let straddles = relocs
-            .iter()
-            .zip(&reloc_entries)
-            .any(|(r, &k)| entries.get(k).is_some_and(|entry| r.r_address as usize + r.field_width() > entry.end));
-        if straddles {
-            obj.sections[si].relocs = relocs;
-            return;
+        let section = obj.sections.iter().position(|s| s.is_section(bald_macho_types::SectionKind::EhFrame));
+        if let Some(si) = section {
+            prune(obj, oi, si, is_live, false);
         }
-        let mut function_relocs = vec![None; entries.len()];
-        for (index, (r, &entry)) in relocs.iter().zip(&reloc_entries).enumerate() {
-            if let Some(start) = (r.r_address as usize).checked_sub(8)
-                && r.r_type() != companion.encoding()
-            {
-                let k = match entries.get(entry) {
-                    Some(record) if record.start == start => entry,
-                    // An interior offset cannot start a different record.
-                    Some(record) if start > record.start => continue,
-                    // +8 can lie outside an unexpectedly short record, even
-                    // in the terminator. Preserve the exact-field match there.
-                    _ => match prune::starts_at(&entries, start) {
-                        Some(k) => k,
-                        None => continue,
-                    },
-                };
-                // Match the exact field even for a short unexpected record.
-                function_relocs[k].get_or_insert((index, r));
-            }
-        }
-
-        // An FDE lives if the function its first relocation names does.
-        let mut keep: Vec<bool> = Vec::with_capacity(entries.len());
-        let atoms = AtomLookup::new(obj);
-        for (k, entry) in entries.iter().enumerate() {
-            if entry.is_cie {
-                keep.push(false);
-                continue;
-            }
-            // An FDE names its function in `pc_begin`, the field at +8, as a
-            // SUBTRACTOR against the section anchor paired with an UNSIGNED
-            // naming the function. Only the non-SUBTRACTOR relocation at
-            // exactly that offset says whose frame this is; any other (e.g.
-            // the LSDA pointer) would judge it by the wrong symbol.
-            //
-            // With no such relocation the FDE is KEPT: a wrong keep costs
-            // bytes, a wrong drop leaves a DWARF-mode compact-unwind entry
-            // pointing at an FDE that is gone.
-            let mut alive = true;
-            if let Some((index, r)) = function_relocs[k] {
-                if r.is_extern() {
-                    alive = sym_live(obj, SymbolId::from_raw(r.symbolnum()));
-                } else if scattered(r) {
-                    // The function's input address rides in the value; its
-                    // symbolnum is the scattered marker, not a section.
-                    let address = u64::from(reloc_values.get(index).copied().unwrap_or(0) as u32);
-                    if let Some(section) = atoms.section_containing(address) {
-                        alive = is_live(AtomId::new(ObjectId::from_usize_unchecked(oi), section));
-                    }
-                } else if let Some(section_id) = InputSectionId::from_macho_ordinal(r.symbolnum()) {
-                    alive = is_live(AtomId::new(ObjectId::from_usize_unchecked(oi), section_id));
-                }
-            }
-            keep.push(alive);
-        }
-        // Mark CIEs from the live FDE set. Leave malformed back-pointers
-        // untouched so the later decoder can report them deliberately.
-        if !prune::keep_cies(&bytes, &entries, &mut keep) {
-            obj.sections[si].relocs = relocs;
-            return;
-        }
-        if keep.iter().all(|&k| k) {
-            obj.sections[si].relocs = relocs;
-            return; // nothing to do, and no rewrite to pay for
-        }
-
-        // Relocations already identify entries by index. Keep their new offsets
-        // in that same order instead of hashing the old offset for each use.
-        // Dropped entries have a slot too; only kept entries may use it.
-        let (mut out, moved) = prune::pack(&bytes, &entries, &keep);
-        // An assembler pads the section inside its last entry.
-        if let Some(last) = keep.iter().rposition(|&kept| kept) {
-            prune::grow(&mut out, moved[last], 1usize << obj.sections[si].align_pow2.max(2));
-        }
-        // A terminator with no records before it would only end the output
-        // section before later objects' frames.
-        if keep.contains(&true) || bytes[tail..].iter().any(|&byte| byte != 0) {
-            out.extend_from_slice(&bytes[tail..]);
-        }
-
-        // Where a label in this section goes: along with its entry, or to the
-        // one that follows a dropped entry. The section's start stays put.
-        let (old_size, new_size) = (bytes.len() as u64, out.len() as u64);
-        let relocated = |value: u64| -> Option<u64> {
-            let offset = value.checked_sub(eh_addr).filter(|&offset| offset != 0 && offset <= old_size)?;
-            let k = entries.partition_point(|entry| entry.end as u64 <= offset);
-            Some(
-                eh_addr
-                    + entries.get(k).map_or(new_size, |entry| {
-                        // An offset between records goes to the next one.
-                        moved[k] as u64 + if keep[k] { offset.saturating_sub(entry.start as u64) } else { 0 }
-                    }),
-            )
-        };
-        // A SUBTRACTOR field (`func - .` against a label in this section,
-        // the start of the section as assembled or of the entry in `-r`
-        // output) stores the label's distance from the field, so the field
-        // takes up whatever the two do not move by alike.
-        let mut labelled = false;
-        let mut label_delta = |r: &RelocationInfo| -> i64 {
-            let index = r.symbolnum() as usize;
-            let here = r.is_extern() && obj.sym_sect.get(index).is_some_and(|home| home.index() == si);
-            let label = obj.symbols.get(index).filter(|symbol| here && symbol.is_defined_sect());
-            let Some((old, new)) = label.and_then(|label| Some((label.n_value, relocated(label.n_value)?))) else {
-                return 0;
-            };
-            labelled = true;
-            new.wrapping_sub(old) as i64
-        };
-        let mut adjustments: Vec<_> = relocs
-            .iter()
-            .zip(&reloc_entries)
-            // ARM's type 1 is a PAIR, handled with its SECTDIFF below.
-            .filter_map(|(r, k)| {
-                let subtractor = companion.subtractor(r)?;
-                keep.get(*k).copied().unwrap_or(false).then_some((subtractor, k))
-            })
-            .collect();
-        // Write in entry order (stable, so ties keep relocation order) in
-        // case fields overlap.
-        adjustments.sort_by_key(|(_, k)| **k);
-        for (Subtractor(r), &k) in adjustments {
-            let start = entries[k].start;
-            let new_start = moved[k];
-            let delta = new_start as i64 - start as i64 - label_delta(r);
-            if delta == 0 {
-                continue;
-            }
-            let a = r.r_address as usize;
-            let at = new_start + (a - start);
-            match r.field_width() {
-                8 => {
-                    let v = Le::get_at::<i64>(&out, at);
-                    Le::put_at(&mut out, at, v - delta);
-                }
-                4 => {
-                    let v = Le::get_at::<i32>(&out, at);
-                    Le::put_at(&mut out, at, (v as i64 - delta) as i32);
-                }
-                _ => {}
-            }
-        }
-
-        // Only `-r` output labels its entries, so other inputs skip the walk.
-        if labelled {
-            for (symbol, home) in obj.symbols.iter_mut().zip(&obj.sym_sect) {
-                if home.index() == si && symbol.is_defined_sect() {
-                    symbol.n_value = relocated(symbol.n_value).unwrap_or(symbol.n_value);
-                }
-            }
-        }
-
-        // A scattered ARM value naming a byte of this section (a SECTDIFF's
-        // PAIR names its own field) is an input address: it moves with its
-        // entry, and the field, which holds `S - B` as assembled, moves the
-        // other way for B (and with it for S) so the difference stays the
-        // target's.
-        let mut values = reloc_values.to_vec();
-        if arm32 && !values.is_empty() {
-            let old_size = bytes.len() as u64;
-            let remap = |value: i32| -> Option<i64> {
-                let offset = u64::from(value as u32).checked_sub(eh_addr).filter(|&offset| offset < old_size)?;
-                let offset = offset as usize;
-                let k = entries.partition_point(|entry| entry.end <= offset);
-                let entry = entries.get(k).filter(|_| keep[k])?;
-                Some(moved[k] as i64 - entry.start as i64)
-            };
-            for (index, (r, &k)) in relocs.iter().zip(&reloc_entries).enumerate() {
-                if !scattered(r)
-                    || !matches!(r.r_type(), ARM_RELOC_SECTDIFF | ARM_RELOC_LOCAL_SECTDIFF)
-                    || !keep.get(k).copied().unwrap_or(false)
-                {
-                    continue;
-                }
-                let start = entries[k].start;
-                let at = moved[k] + (r.r_address as usize - start);
-                let pair = relocs.get(index + 1).filter(|pair| pair.r_type() == ARM_RELOC_PAIR);
-                let mut field = i64::from(Le::get_at::<i32>(&out, at));
-                if let Some(delta) = remap(values[index]) {
-                    values[index] = (i64::from(values[index]) + delta) as i32;
-                    field += delta;
-                }
-                if pair.is_some()
-                    && let Some(delta) = remap(values[index + 1])
-                {
-                    values[index + 1] = (i64::from(values[index + 1]) + delta) as i32;
-                    field -= delta;
-                }
-                Le::put_at(&mut out, at, field as i32);
-            }
-        }
-
-        // An FDE's back-pointer is the distance from the pointer FIELD to the
-        // start of its CIE, so both ends moving means it must be recomputed.
-        prune::repoint(&bytes, &entries, &keep, &moved, &mut out);
-
-        // Relocations follow their entry to its new place.
-        let mut kept_relocs: Vec<RelocationInfo> = Vec::with_capacity(relocs.len());
-        let mut kept_values = Vec::with_capacity(reloc_values.len());
-        for (index, (mut r, k)) in relocs.into_iter().zip(reloc_entries).enumerate() {
-            if !keep.get(k).copied().unwrap_or(false) {
-                continue;
-            }
-            let start = entries[k].start;
-            let new_start = moved[k];
-            r.r_address = (new_start + (r.r_address as usize - start)) as i32;
-            kept_relocs.push(r);
-            if !values.is_empty() {
-                kept_values.push(values[index]);
-            }
-        }
-
-        let sec = &mut obj.sections[si];
-        sec.size = out.len() as u64;
-        sec.extras_mut().rewritten = Some(out);
-        sec.relocs = kept_relocs;
-        sec.extras_mut().reloc_values = kept_values;
     })
+}
+
+/// Leave out the zero lengths before and between the records of section `index`.
+///
+/// ld64.lld ignores the records after one. Bald reads them, but in the output it would end the
+/// section for a reader that walks it, and hide the frames of every later object.
+#[cold]
+fn leave_out_gaps(object: &mut MachoObject, index: usize) {
+    prune(object, 0, index, |_| true, true);
+}
+
+/// Prune section `si` of object `oi`. It has `gaps` if zero lengths stand before some records.
+fn prune(obj: &mut MachoObject, oi: usize, si: usize, is_live: impl Fn(AtomId) -> bool, gaps: bool) {
+    let sym_live = |obj: &MachoObject, symbol_id: SymbolId| -> bool {
+        // Only a symbol DEFINED here can be located in this object's
+        // atoms; `sym_sect` means nothing for anything else, and reading
+        // it anyway condemns frames whose function is alive elsewhere.
+        // The unwinder does not tolerate that: __unwind_info sends it to
+        // an FDE offset that is no longer an FDE.
+        let Some(sym) = obj.symbols.get(symbol_id.index()) else {
+            return true;
+        };
+        if !sym.is_defined_sect() {
+            return true;
+        }
+        let Some(&ts) = obj.sym_sect.get(symbol_id.index()) else {
+            return true;
+        };
+        is_live(AtomId::from_indices_unchecked(oi, ts.index()))
+    };
+    let bytes = obj.section_bytes(&obj.sections[si]).to_vec();
+    let relocs = std::mem::take(&mut obj.sections[si].relocs);
+    let reloc_values = obj.sections[si].reloc_values();
+    let arm32 = obj.cputype == CPU_TYPE_ARM;
+    // 32-bit ARM has no SUBTRACTOR: a field like `pc_begin` is a
+    // scattered SECTDIFF whose PAIR (type 1, as ARM64's SUBTRACTOR is)
+    // names the field's own input address.
+    let companion = match obj.cputype {
+        CPU_TYPE_ARM => Companion::ArmPair,
+        CPU_TYPE_X86_64 => Companion::Subtractor(X86_64_RELOC_SUBTRACTOR),
+        _ => Companion::Subtractor(ARM64_RELOC_SUBTRACTOR),
+    };
+    let scattered = |r: &RelocationInfo| arm32 && !r.is_extern() && r.symbolnum() & ARM_NORMALIZED_SCATTERED != 0;
+    let eh_addr = obj.sections[si].addr;
+
+    // Zeros between records go with a dropped neighbour's bytes; those
+    // after the last stay, as the tail.
+    let Some(entries) = prune::spans(&bytes) else {
+        obj.sections[si].relocs = relocs;
+        return; // leave anything unexpected exactly as it was
+    };
+    let tail = entries[entries.len() - 1].end;
+
+    // Locate each relocation's record once without reordering the source
+    // list: paired relocations must remain adjacent in the final output.
+    // The entry count is the sentinel for terminator/out-of-range bytes.
+    let reloc_entries: Vec<_> = relocs
+        .iter()
+        .map(|r| {
+            let address = r.r_address as usize;
+            entries.partition_point(|entry| entry.end <= address)
+        })
+        .collect();
+    // A field that runs past its record's end would be rewritten where
+    // the next record was: leave such a section exactly as it was.
+    let straddles = relocs
+        .iter()
+        .zip(&reloc_entries)
+        .any(|(r, &k)| entries.get(k).is_some_and(|entry| r.r_address as usize + r.field_width() > entry.end));
+    if straddles {
+        obj.sections[si].relocs = relocs;
+        return;
+    }
+    let mut function_relocs = vec![None; entries.len()];
+    for (index, (r, &entry)) in relocs.iter().zip(&reloc_entries).enumerate() {
+        if let Some(start) = (r.r_address as usize).checked_sub(8)
+            && r.r_type() != companion.encoding()
+        {
+            let k = match entries.get(entry) {
+                Some(record) if record.start == start => entry,
+                // An interior offset cannot start a different record.
+                Some(record) if start > record.start => continue,
+                // +8 can lie outside an unexpectedly short record, even
+                // in the terminator. Preserve the exact-field match there.
+                _ => match prune::starts_at(&entries, start) {
+                    Some(k) => k,
+                    None => continue,
+                },
+            };
+            // Match the exact field even for a short unexpected record.
+            function_relocs[k].get_or_insert((index, r));
+        }
+    }
+
+    // An FDE lives if the function its first relocation names does.
+    let mut keep: Vec<bool> = Vec::with_capacity(entries.len());
+    let atoms = AtomLookup::new(obj);
+    for (k, entry) in entries.iter().enumerate() {
+        if entry.is_cie {
+            keep.push(false);
+            continue;
+        }
+        // An FDE names its function in `pc_begin`, the field at +8, as a
+        // SUBTRACTOR against the section anchor paired with an UNSIGNED
+        // naming the function. Only the non-SUBTRACTOR relocation at
+        // exactly that offset says whose frame this is; any other (e.g.
+        // the LSDA pointer) would judge it by the wrong symbol.
+        //
+        // With no such relocation the FDE is KEPT: a wrong keep costs
+        // bytes, a wrong drop leaves a DWARF-mode compact-unwind entry
+        // pointing at an FDE that is gone.
+        let mut alive = true;
+        if let Some((index, r)) = function_relocs[k] {
+            if r.is_extern() {
+                alive = sym_live(obj, SymbolId::from_raw(r.symbolnum()));
+            } else if scattered(r) {
+                // The function's input address rides in the value; its
+                // symbolnum is the scattered marker, not a section.
+                let address = u64::from(reloc_values.get(index).copied().unwrap_or(0) as u32);
+                if let Some(section) = atoms.section_containing(address) {
+                    alive = is_live(AtomId::new(ObjectId::from_usize_unchecked(oi), section));
+                }
+            } else if let Some(section_id) = InputSectionId::from_macho_ordinal(r.symbolnum()) {
+                alive = is_live(AtomId::new(ObjectId::from_usize_unchecked(oi), section_id));
+            }
+        }
+        keep.push(alive);
+    }
+    // Mark CIEs from the live FDE set. Leave malformed back-pointers
+    // untouched so the later decoder can report them deliberately.
+    if !prune::keep_cies(&bytes, &entries, &mut keep) {
+        obj.sections[si].relocs = relocs;
+        return;
+    }
+    if !gaps && keep.iter().all(|&k| k) {
+        obj.sections[si].relocs = relocs;
+        return; // nothing to do, and no rewrite to pay for
+    }
+
+    // Relocations already identify entries by index. Keep their new offsets
+    // in that same order instead of hashing the old offset for each use.
+    // Dropped entries have a slot too; only kept entries may use it.
+    let (mut out, moved) = prune::pack(&bytes, &entries, &keep);
+    // An assembler pads the section inside its last entry.
+    if let Some(last) = keep.iter().rposition(|&kept| kept) {
+        prune::grow(&mut out, moved[last], 1usize << obj.sections[si].align_pow2.max(2));
+    }
+    // A terminator with no records before it would only end the output
+    // section before later objects' frames.
+    if keep.contains(&true) || bytes[tail..].iter().any(|&byte| byte != 0) {
+        out.extend_from_slice(&bytes[tail..]);
+    }
+
+    // Where a label in this section goes: along with its entry, or to the
+    // one that follows a dropped entry. The section's start stays put.
+    let (old_size, new_size) = (bytes.len() as u64, out.len() as u64);
+    let relocated = |value: u64| -> Option<u64> {
+        let offset = value.checked_sub(eh_addr).filter(|&offset| offset != 0 && offset <= old_size)?;
+        let k = entries.partition_point(|entry| entry.end as u64 <= offset);
+        Some(
+            eh_addr
+                + entries.get(k).map_or(new_size, |entry| {
+                    // An offset between records goes to the next one.
+                    moved[k] as u64 + if keep[k] { offset.saturating_sub(entry.start as u64) } else { 0 }
+                }),
+        )
+    };
+    // A SUBTRACTOR field (`func - .` against a label in this section,
+    // the start of the section as assembled or of the entry in `-r`
+    // output) stores the label's distance from the field, so the field
+    // takes up whatever the two do not move by alike.
+    let mut labelled = false;
+    let mut label_delta = |r: &RelocationInfo| -> i64 {
+        let index = r.symbolnum() as usize;
+        let here = r.is_extern() && obj.sym_sect.get(index).is_some_and(|home| home.index() == si);
+        let label = obj.symbols.get(index).filter(|symbol| here && symbol.is_defined_sect());
+        let Some((old, new)) = label.and_then(|label| Some((label.n_value, relocated(label.n_value)?))) else {
+            return 0;
+        };
+        labelled = true;
+        new.wrapping_sub(old) as i64
+    };
+    let mut adjustments: Vec<_> = relocs
+        .iter()
+        .zip(&reloc_entries)
+        // ARM's type 1 is a PAIR, handled with its SECTDIFF below.
+        .filter_map(|(r, k)| {
+            let subtractor = companion.subtractor(r)?;
+            keep.get(*k).copied().unwrap_or(false).then_some((subtractor, k))
+        })
+        .collect();
+    // Write in entry order (stable, so ties keep relocation order) in
+    // case fields overlap.
+    adjustments.sort_by_key(|(_, k)| **k);
+    for (Subtractor(r), &k) in adjustments {
+        let start = entries[k].start;
+        let new_start = moved[k];
+        let delta = new_start as i64 - start as i64 - label_delta(r);
+        if delta == 0 {
+            continue;
+        }
+        let a = r.r_address as usize;
+        let at = new_start + (a - start);
+        match r.field_width() {
+            8 => {
+                let v = Le::get_at::<i64>(&out, at);
+                Le::put_at(&mut out, at, v - delta);
+            }
+            4 => {
+                let v = Le::get_at::<i32>(&out, at);
+                Le::put_at(&mut out, at, (v as i64 - delta) as i32);
+            }
+            _ => {}
+        }
+    }
+
+    // Only `-r` output labels its entries, so other inputs skip the walk.
+    if labelled {
+        for (symbol, home) in obj.symbols.iter_mut().zip(&obj.sym_sect) {
+            if home.index() == si && symbol.is_defined_sect() {
+                symbol.n_value = relocated(symbol.n_value).unwrap_or(symbol.n_value);
+            }
+        }
+    }
+
+    // A scattered ARM value naming a byte of this section (a SECTDIFF's
+    // PAIR names its own field) is an input address: it moves with its
+    // entry, and the field, which holds `S - B` as assembled, moves the
+    // other way for B (and with it for S) so the difference stays the
+    // target's.
+    let mut values = reloc_values.to_vec();
+    if arm32 && !values.is_empty() {
+        let old_size = bytes.len() as u64;
+        let remap = |value: i32| -> Option<i64> {
+            let offset = u64::from(value as u32).checked_sub(eh_addr).filter(|&offset| offset < old_size)?;
+            let offset = offset as usize;
+            let k = entries.partition_point(|entry| entry.end <= offset);
+            let entry = entries.get(k).filter(|_| keep[k])?;
+            Some(moved[k] as i64 - entry.start as i64)
+        };
+        for (index, (r, &k)) in relocs.iter().zip(&reloc_entries).enumerate() {
+            if !scattered(r)
+                || !matches!(r.r_type(), ARM_RELOC_SECTDIFF | ARM_RELOC_LOCAL_SECTDIFF)
+                || !keep.get(k).copied().unwrap_or(false)
+            {
+                continue;
+            }
+            let start = entries[k].start;
+            let at = moved[k] + (r.r_address as usize - start);
+            let pair = relocs.get(index + 1).filter(|pair| pair.r_type() == ARM_RELOC_PAIR);
+            let mut field = i64::from(Le::get_at::<i32>(&out, at));
+            if let Some(delta) = remap(values[index]) {
+                values[index] = (i64::from(values[index]) + delta) as i32;
+                field += delta;
+            }
+            if pair.is_some()
+                && let Some(delta) = remap(values[index + 1])
+            {
+                values[index + 1] = (i64::from(values[index + 1]) + delta) as i32;
+                field -= delta;
+            }
+            Le::put_at(&mut out, at, field as i32);
+        }
+    }
+
+    // An FDE's back-pointer is the distance from the pointer FIELD to the
+    // start of its CIE, so both ends moving means it must be recomputed.
+    prune::repoint(&bytes, &entries, &keep, &moved, &mut out);
+
+    // Relocations follow their entry to its new place.
+    let mut kept_relocs: Vec<RelocationInfo> = Vec::with_capacity(relocs.len());
+    let mut kept_values = Vec::with_capacity(reloc_values.len());
+    for (index, (mut r, k)) in relocs.into_iter().zip(reloc_entries).enumerate() {
+        if !keep.get(k).copied().unwrap_or(false) {
+            continue;
+        }
+        let start = entries[k].start;
+        let new_start = moved[k];
+        r.r_address = (new_start + (r.r_address as usize - start)) as i32;
+        kept_relocs.push(r);
+        if !values.is_empty() {
+            kept_values.push(values[index]);
+        }
+    }
+
+    let sec = &mut obj.sections[si];
+    sec.size = out.len() as u64;
+    sec.extras_mut().rewritten = Some(out);
+    sec.relocs = kept_relocs;
+    sec.extras_mut().reloc_values = kept_values;
 }
 
 /// GOT relocations address a pointer slot. The CIE must tell the unwinder to

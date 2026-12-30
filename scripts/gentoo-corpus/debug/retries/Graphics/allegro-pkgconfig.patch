@@ -1,0 +1,10 @@
+Skip pkg-config generation for disabled addons. CMake 4 rejects property
+lookups on absent targets. Leave the library and its link inputs unchanged.
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -963,2 +963,5 @@
+     foreach(name ${PKG_CONFIG_FILES})
++        if(NOT TARGET ${name})
++            continue()
++        endif()
+         set(target ${name})

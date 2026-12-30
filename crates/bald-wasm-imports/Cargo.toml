@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-wasm-asks.workspace = true
 bald-wasm-got-module.workspace = true
 bald-error.workspace = true
 bald-wasm-import-identities.workspace = true

@@ -255,35 +255,49 @@ impl<'a> Selection<'a> {
         {
             return;
         }
-        // Generated GNU auto-import aliases replace a COFF weak default. Replay
-        // them first so GC and final address resolution make the same choice.
         if self.gnu_ld && !self.auto_imports_loaded {
-            self.auto_imports_loaded = true;
-            for (oi, object) in objects
-                .iter()
-                .enumerate()
-                .filter(|(_, object)| bald_coff_types::SyntheticObject::AutoImport.is(&object.name))
-            {
-                for index in 0..object.symbols.len() {
-                    if let Ok(Some(alias)) = Alias::at(object, oi, index) {
-                        self.insert::<ORDERED>(objects, alias, prefer_nonzero);
-                    }
+            self.load_auto_imports::<ORDERED>(objects, prefer_nonzero);
+        }
+        if imports.is_some_and(|imports| self.is_imported(objects, alias, imports)) {
+            return;
+        }
+        self.insert::<ORDERED>(objects, alias, prefer_nonzero);
+    }
+
+    /// Generated GNU auto-import aliases replace a COFF weak default. Replay
+    /// them first so GC and final address resolution make the same choice.
+    fn load_auto_imports<const ORDERED: bool>(&mut self, objects: &'a [CoffObject<'a>], prefer_nonzero: bool) {
+        self.auto_imports_loaded = true;
+        for (oi, object) in objects
+            .iter()
+            .enumerate()
+            .filter(|(_, object)| bald_coff_types::SyntheticObject::AutoImport.is(&object.name))
+        {
+            for index in 0..object.symbols.len() {
+                if let Ok(Some(alias)) = Alias::at(object, oi, index) {
+                    self.insert::<ORDERED>(objects, alias, prefer_nonzero);
                 }
             }
         }
-        if let Some(imports) = imports {
-            let code = self.imports.get_or_init(|| code_imports(imports));
-            if code.get(alias.name).is_some_and(|&direct| {
-                !(self.gnu_ld && direct)
-                    || self.strong.get_or_init(|| strongly_referenced(objects, code)).contains(alias.name)
-            }) || (self.msvc
-                && alias.search == IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY
-                && alias.name.strip_prefix(b"__imp_").is_some_and(|base| code.contains_key(base)))
-            {
-                return;
-            }
+    }
+
+    /// Whether one of `imports` defines the name of `alias`.
+    fn is_imported(
+        &self,
+        objects: &'a [CoffObject<'a>],
+        alias: Alias<'a>,
+        imports: &[bald_coff_archive::ShortImport],
+    ) -> bool {
+        let code = self.imports.get_or_init(|| code_imports(imports));
+        if let Some(&direct) = code.get(alias.name)
+            && (!(self.gnu_ld && direct)
+                || self.strong.get_or_init(|| strongly_referenced(objects, code)).contains(alias.name))
+        {
+            return true;
         }
-        self.insert::<ORDERED>(objects, alias, prefer_nonzero);
+        self.msvc
+            && alias.search == IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY
+            && alias.name.strip_prefix(b"__imp_").is_some_and(|base| code.contains_key(base))
     }
     #[inline]
     pub fn insert<const ORDERED: bool>(
@@ -297,84 +311,16 @@ impl<'a> Selection<'a> {
         let prefer_nonzero = prefer_nonzero || self.gnu_ld && objects[alias.object].lto_generated;
         let target = &objects[alias.object].symbols.at(alias.target.index());
         let zero = target.section_number == IMAGE_SYM_ABSOLUTE && target.value == 0;
-        let position;
-        let mut local_position = usize::MAX;
-        match self.names.entry(alias.name) {
-            std::collections::hash_map::Entry::Vacant(entry) => {
-                entry.insert(alias.fallback);
-                position = if ORDERED { self.ordered.len() } else { 0 };
-                if ORDERED {
-                    self.ordered.push((alias.name, alias.fallback));
-                }
+        let place = if first_default(&mut self.names, alias) {
+            let position = if ORDERED { self.ordered.len() } else { 0 };
+            if ORDERED {
+                self.ordered.push((alias.name, alias.fallback));
             }
-            std::collections::hash_map::Entry::Occupied(mut entry) => {
-                if alias.search == IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY {
-                    // An object that only takes an ARM64EC function's address
-                    // aliases its name to the plain one, and an object that
-                    // calls it to its exit thunk. The plain name can be x64
-                    // code, which ARM64EC code cannot branch to.
-                    let plain = self.anti.get(alias.name).is_some_and(|(old, _, _)| {
-                        old.fallback != alias.fallback
-                            && bald_pe_arm64ec_names::demangled(alias.name).as_deref() == Some(old.fallback)
-                    });
-                    if !plain {
-                        return;
-                    }
-                } else if self.msvc && alias.search != bald_coff_types::IMAGE_WEAK_EXTERN_SEARCH_ALIAS {
-                    return;
-                }
-                let replacement = if !self.anti.is_empty() { self.anti.remove(alias.name) } else { None };
-                let anti = replacement.is_some();
-                // GNU's generated data-import alias supplants an optional
-                // weak default just as a real archive definition does.
-                if self.gnu_ld && alias.fallback.strip_prefix(b"__imp_") == Some(alias.name) {
-                    let changed = entry.insert(alias.fallback) != alias.fallback;
-                    if ORDERED && changed {
-                        for (name, target) in &mut self.ordered {
-                            if *name == alias.name {
-                                *target = alias.fallback;
-                            }
-                        }
-                    }
-                    self.zero.remove(alias.name);
-                    if let Some(index) = self.local.iter().position(|old| old.name == alias.name) {
-                        self.local.remove(index);
-                        for (_, _, local) in self.zero.values_mut().chain(self.anti.values_mut()) {
-                            if *local == index {
-                                *local = usize::MAX;
-                            } else if *local != usize::MAX && *local > index {
-                                *local -= 1;
-                            }
-                        }
-                    }
-                    return;
-                }
-                let replacement = replacement
-                    .or_else(|| (self.last || prefer_nonzero && !zero).then(|| self.zero.remove(alias.name)).flatten());
-                let Some((old, index, local)) = replacement else {
-                    return;
-                };
-                self.zero.remove(alias.name);
-                // Resolve public fallback strength once, lazily, rather than
-                // scanning all input symbols for each optional hook.
-                if !anti
-                    && !self.last
-                    && objects[old.object].symbols.at(old.target.index()).storage_class == IMAGE_SYM_CLASS_EXTERNAL
-                    && self.nonzero.get_or_insert_with(|| nonzero_definitions(objects)).contains(old.fallback)
-                {
-                    return;
-                }
-                entry.insert(alias.fallback);
-                position = index;
-                if ORDERED {
-                    self.ordered[index].1 = alias.fallback;
-                }
-                local_position = local;
-                if local != usize::MAX {
-                    self.local[local] = alias;
-                }
-            }
-        }
+            Some((position, usize::MAX))
+        } else {
+            self.replace::<ORDERED>(objects, alias, prefer_nonzero && !zero)
+        };
+        let Some((position, mut local_position)) = place else { return };
         if target.storage_class != IMAGE_SYM_CLASS_EXTERNAL
             && (target.section_number > 0 || target.section_number == IMAGE_SYM_ABSOLUTE)
             && local_position == usize::MAX
@@ -389,6 +335,112 @@ impl<'a> Selection<'a> {
             self.anti.insert(alias.name, (alias, position, local_position));
         }
     }
+
+    /// Give `alias` the place of the one that its name has, if it is
+    /// preferred: where that is in `ordered` and `local`. `nonzero`: a
+    /// default other than zero is preferred, and `alias` has one.
+    fn replace<const ORDERED: bool>(
+        &mut self,
+        objects: &'a [CoffObject<'a>],
+        alias: Alias<'a>,
+        nonzero: bool,
+    ) -> Option<(usize, usize)> {
+        if !self.may_replace(alias) {
+            return None;
+        }
+        let weakest = if self.anti.is_empty() { None } else { self.anti.remove(alias.name) };
+        // GNU's generated data-import alias supplants an optional
+        // weak default just as a real archive definition does.
+        if self.gnu_ld && alias.fallback.strip_prefix(b"__imp_") == Some(alias.name) {
+            self.supplant::<ORDERED>(alias);
+            return None;
+        }
+        let (index, local) = match weakest {
+            Some((_, index, local)) => {
+                self.zero.remove(alias.name);
+                (index, local)
+            }
+            None => self.replaced_zero(objects, alias, nonzero)?,
+        };
+        self.names.insert(alias.name, alias.fallback);
+        if ORDERED {
+            self.ordered[index].1 = alias.fallback;
+        }
+        if local != usize::MAX {
+            self.local[local] = alias;
+        }
+        Some((index, local))
+    }
+
+    /// Whether `alias` is of a kind that can replace another.
+    fn may_replace(&self, alias: Alias<'a>) -> bool {
+        if alias.search != IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY {
+            return !self.msvc || alias.search == bald_coff_types::IMAGE_WEAK_EXTERN_SEARCH_ALIAS;
+        }
+        // An object that only takes an ARM64EC function's address
+        // aliases its name to the plain one, and an object that
+        // calls it to its exit thunk. The plain name can be x64
+        // code, which ARM64EC code cannot branch to.
+        self.anti.get(alias.name).is_some_and(|(old, _, _)| {
+            old.fallback != alias.fallback
+                && bald_pe_arm64ec_names::demangled(alias.name).as_deref() == Some(old.fallback)
+        })
+    }
+
+    /// The place of the default that `alias` replaces if any later one does
+    /// (`last`), or if that is zero and `alias` is not.
+    fn replaced_zero(
+        &mut self,
+        objects: &'a [CoffObject<'a>],
+        alias: Alias<'a>,
+        nonzero: bool,
+    ) -> Option<(usize, usize)> {
+        if !self.last && !nonzero {
+            return None;
+        }
+        let (old, index, local) = self.zero.remove(alias.name)?;
+        // Resolve public fallback strength once, lazily, rather than
+        // scanning all input symbols for each optional hook.
+        if !self.last
+            && objects[old.object].symbols.at(old.target.index()).storage_class == IMAGE_SYM_CLASS_EXTERNAL
+            && self.nonzero.get_or_insert_with(|| nonzero_definitions(objects)).contains(old.fallback)
+        {
+            return None;
+        }
+        Some((index, local))
+    }
+
+    /// Put GNU's data-import `alias` in the place of its name's default.
+    fn supplant<const ORDERED: bool>(&mut self, alias: Alias<'a>) {
+        let changed = self.names.insert(alias.name, alias.fallback) != Some(alias.fallback);
+        if ORDERED && changed {
+            for (name, target) in &mut self.ordered {
+                if *name == alias.name {
+                    *target = alias.fallback;
+                }
+            }
+        }
+        self.zero.remove(alias.name);
+        if let Some(index) = self.local.iter().position(|old| old.name == alias.name) {
+            self.local.remove(index);
+            for (_, _, local) in self.zero.values_mut().chain(self.anti.values_mut()) {
+                if *local == index {
+                    *local = usize::MAX;
+                } else if *local != usize::MAX && *local > index {
+                    *local -= 1;
+                }
+            }
+        }
+    }
+}
+
+/// Give `alias`'s name its fallback unless it has one. Whether it had none:
+/// one lookup tells, by the size.
+#[inline]
+fn first_default<'a>(names: &mut FxHashMap<&'a [u8], &'a [u8]>, alias: Alias<'a>) -> bool {
+    let known = names.len();
+    names.entry(alias.name).or_insert(alias.fallback);
+    names.len() > known
 }
 
 fn code_imports(imports: &[bald_coff_archive::ShortImport]) -> FxHashMap<Vec<u8>, bool> {

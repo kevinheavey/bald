@@ -26,7 +26,10 @@ theorem name_inj {a b : Slice Std.U8} (h : nameOf a = nameOf b) : a = b := by
 /-- What else the file has to say about exports. Reading the command and the libraries, and writing the header and the tables, owe this. -/
 structure Announced (input : ExportInputs) (out : Exports) (t : Offering) (x : Selected) (l : Link) (seen : Seen) (yes no : String → Bool)
     (passed : List MachoLink.Export) : Prop where
-  picked : ∀ n, MachoLink.Bald.picked l.job.options n = (yes n && !no n)
+  picked : ∀ n, t.concealed n = false → MachoLink.Bald.picked l.job.options n = (yes n && !no n)
+  /-- Bald hides the aliases that an object keeps to this image as if the command named them. -/
+  hides : ∀ n, t.concealed n = true → no n = true
+  shown : ∀ e, t.Lists x e → t.concealed e.name = false
   kind : seen.view.kind = 2 ↔ dylib input.mode = false
   base : seen.view.base = input.base.val
   /-- Exports that are passed on from libraries. -/
@@ -55,11 +58,11 @@ theorem listed {input : ExportInputs} {t : Offering} {x : Selected} {yes no : St
     rcases List.mem_append.mp mem with mem | mem
     · obtain ⟨f,there,rfl⟩ := List.mem_map.mp mem
       obtain ⟨_,y,n,lists | ⟨d,is⟩⟩ := h.own f there
-      · exact .inl ⟨lists,by rw [a.picked]; simp only [MachoOfferSymbol.seen,y,n]; rfl⟩
+      · exact .inl ⟨lists,by rw [a.picked _ (a.shown _ lists)]; simp only [MachoOfferSymbol.seen,y,n]; rfl⟩
       · exact .inr (.inl ⟨by rw [is],a.kind.mpr d,by rw [is,a.base]⟩)
     · exact .inr (.inr (a.passes e mem))
   all e lists pick := by
-    rw [a.picked,Bool.and_eq_true,Bool.not_eq_true'] at pick
+    rw [a.picked _ (a.shown _ lists),Bool.and_eq_true,Bool.not_eq_true'] at pick
     rcases h.all e lists pick.1 pick.2 with ⟨f,mem,called⟩ | ⟨d,rest⟩
     · exact .inl ⟨_,List.mem_append_left _ (List.mem_map_of_mem mem),called⟩
     · exact .inr ⟨a.kind.mpr d,rest⟩

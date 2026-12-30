@@ -134,8 +134,15 @@ def fixup (kind : Std.U8) (width : Std.Usize := 4#usize) (addend : Std.I64 := 0#
 
 def arm (out : Slice Std.U8) (f : Fixup) (find : Names Unit Unit) : Option Nat := filled (do let (x,after,_) ← arm64.apply find direct out f () 0#usize (); ok (x,after))
 def x64 (out : Slice Std.U8) (f : Fixup) (find : Names Unit Unit) : Option Nat := filled (x86_64.apply find out f ())
-def apart (from_ from_input : Std.U64) (stored : Std.U64) (behind : Std.I128) : Option Nat :=
-  filled (difference.store (symbol 0x8000#u64) (eight stored) 0#usize 8#usize ⟨0x8000#u64,from_,from_input⟩ 0#i64 behind ())
+/-- Only a difference asks for this. -/
+def whole : section.Link Unit Unit Unit where
+  coremarkerCopyInst := { cloneInst := { clone := fun _ => ok () } }
+  check _ _ := ok (.Ok ())
+  ends _ _ _ := ok (.Err ())
+  apart _ _ _ _ := ok none
+  second _ _ := ok ()
+  unpaired _ := ok ()
+  refuse _ out _ _ _ := ok (.Err (),out)
 
 def MachoBranchWord := arm (four 0x94000000#u32) (fixup 2#u8) (symbol 0x2000#u64)
 /-- Eight bytes further on is another page. -/
@@ -157,9 +164,9 @@ def MachoLeaOpcode :=
 /-- A field that holds a distance in the object file. -/
 def MachoFieldPlace := x64 (four 0#u32) (fixup 1#u8) (symbol 0x2000#u64 none (some 0x40#u64))
 /-- The second end is a section at 0x30 in the object file. -/
-def MachoSectionEnd := apart 0x7000#u64 0x30#u64 0xffffffffffffffd0#u64 0#i128
-/-- The field is 4 bytes past the second end, and counts from its own place. -/
-def MachoFieldBehind := apart 0x7000#u64 0#u64 8#u64 4#i128
+def MachoSectionEnd :=
+  filled (difference.store (symbol 0x8000#u64) whole (eight 0xffffffffffffffd0#u64) () ⟨0#i32,0x1e000000#u32⟩ ⟨0#i32,0x0e000000#u32⟩
+    ⟨0x8000#u64,0x7000#u64,0x30#u64⟩ 0#i64 ())
 
 /-! Whole sections. Symbol `n` is at `0x1000 * n`. -/
 
@@ -185,7 +192,8 @@ def named (r : bald_macho_types.RelocationInfo) : Std.U64 := UScalar.ofNatCore (
 def link : section.Link Unit Std.U64 Unit where
   coremarkerCopyInst := { cloneInst := { clone := fun _ => ok () } }
   check _ _ := ok (.Ok ())
-  ends _ _ to_ := ok (.Ok (⟨named to_,0x7000#u64,0#u64⟩,0#i128))
+  ends _ _ to_ := ok (.Ok ⟨named to_,0x7000#u64,0#u64⟩)
+  apart _ _ _ _ := ok none
   second _ to_ := ok (named to_)
   unpaired _ := ok ()
   refuse _ out _ _ _ := ok (.Err (),out)
@@ -237,7 +245,7 @@ def context (flags : Std.U32) : Result RelocContext := do
   ok { out_secs := t.out_secs, placements := t.placements, objects := t.objects, object_names := t.object_names, globals := t.globals
        imports := { stub := empty, thumb_tails := empty, interwork := ⟨[]⟩, weak_stub := empty, objc_stub := empty, got := empty, names := ⟨none_,0#usize⟩
                     tlv := empty, local_got := seven 0x5000#u64, local_got_symbol := ⟨[]⟩, tlv_symbol := ⟨[]⟩ }
-       demangle := false, overflows := false, sections := ⟨t.objects,none_,none_,none_⟩, thunks := (fun _ => false,fun _ _ target => .Ok target)
+       demangle := false, overflows := false, sections := ⟨t.objects,none_,none_,none_,none_⟩, thunks := (fun _ => false,fun _ _ target => .Ok target)
        islands := (), known := none, thread_local := false }
 
 def known : bald_macho_known_addresses.KnownAddresses :=
@@ -258,6 +266,12 @@ def MachoSlotName : Option Nat := observed do
   let c ← context 0#u32
   let a ← RelocContext.slot false c 0#u32 0#u32
   ok ((a.map (·.val)).getD 0)
+/-- The stub that passes on a selector. -/
+def MachoSelectorTable : Option Nat := observed do
+  let c ← context 0#u32
+  let c := { c with imports := { c.imports with objc_stub := seven 0x6000#u64 } }
+  let a ← bald_macho_reloc.Site.Insts.Bald_macho_reloc_fieldNamesError.selector_stub ⟨c,0#u32,MachoTargetCases.symbol,⟨some 0#u32,.Nothing⟩⟩
+  ok ((a.map (·.val)).getD 0)
 /-- Bytes of a section of strings from 0x100 on. -/
 def strings (start size : Std.U64) (offset : Std.U32) : bald_macho_input.MachoSection :=
   { piece (toStr "__cstring") 2#u32 with addr := start, size, offset, input_section := 1#u32 }
@@ -272,10 +286,10 @@ def leads (own : Std.U32) (from_ target : Std.U64) : Option (Option Nat) := obse
   let x ← cut
   let a ← bald_macho_reloc_target.liveness.other_string x own from_ target
   ok (a.map (·.val))
-/-- The end of `ab`, where `c` starts. -/
-def MachoStringEnd := leads 0#u32 0x100#u64 0x103#u64
 /-- Two strings further on from `c`, in the next piece. -/
-def MachoStringRun := leads 1#u32 0x103#u64 0x107#u64
+def MachoStringEnd := leads 1#u32 0x103#u64 0x107#u64
+/-- The end of `ab`, where `c` starts. -/
+def MachoStringRun := leads 0#u32 0x100#u64 0x103#u64
 /-- The end of the section. -/
 def MachoStringLast := leads 0#u32 0x100#u64 0x109#u64
 /-- The second byte of `e`, whose piece went to 0x4010. -/
@@ -314,13 +328,45 @@ def MachoSectionPlace : Option Nat := observed do
     symbols := vec 1#usize (Array.make 1#usize [⟨0#u32,0x0f#u8,1#u8,0x80#u16,0x104#u64⟩]) }]) }
   let (_,out) ← apply_relocs true (Array.to_slice (Array.make 4#usize [0#u8,0#u8,0#u8,0x94#u8])) false c 0#u32 0#u32 ⟨0#u32,0x20#u64⟩
   ok (number out.val)
-/-- A field at 0x108, 4 bytes past the symbol. -/
-def MachoFieldDistance : Option Int := observed do
+/-- `cut` with 16 bytes of data at 0x200, where symbol 1 is 2 bytes from the start and symbol 2 follows after 2 more. -/
+def described (flags : Std.U32) : Result bald_macho_input.MachoObject := do
+  let x ← cut
+  ok { x with
+    flags
+    sections := vec 4#usize (Array.make 4#usize [strings 0x100#u64 3#u64 0#u32,strings 0x103#u64 4#u64 3#u32,strings 0x107#u64 2#u64 7#u32,
+      { piece (toStr "__data") 0#u32 with addr := 0x200#u64, input_section := 2#u32 }])
+    symbols := vec 3#usize (Array.make 3#usize [⟨0#u32,0x0e#u8,1#u8,0#u16,0x100#u64⟩,⟨0#u32,0x0f#u8,2#u8,0#u16,0x202#u64⟩,⟨0#u32,0x0f#u8,2#u8,0#u16,0x204#u64⟩])
+    sym_sect := vec 3#usize (Array.make 3#usize [0#u32,3#u32,3#u32]) }
+/-- A SUBTRACTOR at 0x206 that names symbol 1. -/
+def subtractor : bald_macho_types.RelocationInfo := ⟨6#i32,0x1e000001#u32⟩
+def MachoFieldDistance : Option Nat := observed do
+  let x ← described 0#u32
+  let d ← bald_macho_reloc_target.liveness.behind x { piece (toStr "__data") 0#u32 with addr := 0x200#u64, input_section := 2#u32 } subtractor
+  ok d.val
+/-- Symbol 2 is at 0x204 itself. -/
+def MachoAtomPlace : Option Bool := observed do
+  let x ← described 0x2000#u32
+  bald_macho_reloc_target.SectionIndex.same_atom
+    ⟨Array.to_slice (Array.make 1#usize [x]),none_,none_,none_,vec 1#usize (Array.make 1#usize [()])⟩ 0#u32 0x202#u64 0x204#u64
+/-- The second byte of `e`, 4 bytes past the field. -/
+def MachoDifferenceField : Option (Option (Nat × Nat × Nat)) := observed do
+  let x ← cut
+  let a ← bald_macho_reloc_target.liveness.difference_string x 0#u32 0x100#u64 4#i64 4#u64
+  ok (a.map fun a => (a.1.val,a.2.1.val,a.2.2.val))
+def minus (flags : Std.U32) (addend : Std.I64) : Option Int := observed do
+  let x ← described flags
   let c ← context 0#u32
-  let r ← SectionLink.Insts.Bald_macho_reloc_fieldSectionLinkSiteError.ends (⟨c,0#u32,0#u32⟩ : SectionLink true) ⟨8#i32,0x0e000000#u32⟩ MachoTargetCases.symbol
-  match r with
-  | .Ok e => ok e.2.val
-  | .Err _ => ok (-1)
+  let objects := Array.to_slice (Array.make 1#usize [x])
+  let c := { c with
+    objects, sections := ⟨objects,none_,none_,none_,vec 1#usize (Array.make 1#usize [()])⟩
+    placements := ⟨⟨Array.to_slice (Array.make 2#usize [0#usize,4#usize]),
+      vec 4#usize (Array.make 4#usize [some ⟨0#u32,0x20#u64⟩,some ⟨0#u32,0x40#u64⟩,some ⟨0#u32,0x10#u64⟩,some ⟨0#u32,0x50#u64⟩])⟩⟩ }
+  let a ← RelocContext.symbol_minus c 0#u32 3#u32 subtractor ⟨6#i32,0x0e000000#u32⟩ addend
+  ok ((a.map (·.val)).getD 0)
+/-- The second byte of `e` again, which went to 0x4011, less the 4 bytes to the field. -/
+def MachoFieldBehind := minus 0#u32 4#i64
+/-- Symbol 2 is between symbol 1 and the field, so nobody wrote `.`. This is the end of `d`, whose piece went to 0x4040. -/
+def MachoDifferenceAtom := minus 0x2000#u32 6#i64
 /-- The chosen copy is no thread-local variable, but the one here is. -/
 def MachoThreadChoice : Option Bool := observed do
   let c ← context 0x13#u32

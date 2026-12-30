@@ -145,6 +145,58 @@ theorem constructors_ordered {it : Iterator I (Std.Usize × Slice Listed)} {fn :
         simp [listed]
   simpa using go yields ran
 
+/-- **The call of each constructor** is what `call` says of its function, in the same order. -/
+theorem calls_ok {fn : core.ops.function.Fn F Row (core.result.Result (Std.U32 × Std.Usize) E)} {f : F} {s : Slice (Std.U32 × Row)} {v}
+    (ran : calls fn s f = ok (.Ok v)) : List.Forall₂ (fun c r => fn.call f c.2 = ok (.Ok r)) s.val v.val := by
+  have go : ∀ (n i : Nat) (found : alloc.vec.Vec (Std.U32 × Std.Usize)), s.val.length - i = n → calls_loop fn ⟨s,i⟩ f found = ok (.Ok v) →
+      ∃ rest, v.val = found.val ++ rest ∧ List.Forall₂ (fun c r => fn.call f c.2 = ok (.Ok r)) (s.val.drop i) rest := by
+    intro n
+    induction n with
+    | zero =>
+      intro i found left ran
+      have h : ¬ i < s.val.length := by omega
+      rw [calls_loop,loop.eq_def] at ran
+      have next : core.slice.iter.IteratorSliceIter.next (⟨s,i⟩ : core.slice.iter.Iter (Std.U32 × Row)) = ok (none,⟨s,i⟩) := by
+        simp [core.slice.iter.IteratorSliceIter.next,h]
+      simp only [calls_loop.body,next,bind_ok,uncurry] at ran
+      cases equal ran
+      exact ⟨[],by simp,by rw [List.drop_eq_nil_of_le (Nat.le_of_not_lt h)]; exact .nil⟩
+    | succ n ih =>
+      intro i found left ran
+      have h : i < s.val.length := by omega
+      have next : core.slice.iter.IteratorSliceIter.next (⟨s,i⟩ : core.slice.iter.Iter (Std.U32 × Row)) = ok (some s.val[i],⟨s,i+1⟩) := by
+        simp only [core.slice.iter.IteratorSliceIter.next]
+        exact dite_eq_left h
+      rw [calls_loop,loop.eq_def] at ran
+      rw [List.drop_eq_getElem_cons h]
+      generalize s.val[i] = c at next ⊢
+      obtain ⟨p,x⟩ := c
+      obtain ⟨c,body,ran⟩ := unbind ran
+      simp only [calls_loop.body,next,bind_ok] at body
+      obtain ⟨r,called,body⟩ := unbind body
+      cases r with
+      | Err e =>
+        simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual] at body
+        obtain ⟨r1,same,body⟩ := unbind body
+        cases equal body
+        cases equal ran
+        obtain ⟨_,-,same⟩ := unbind same
+        cases equal same
+      | Ok a =>
+        simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok] at body
+        obtain ⟨found1,put,body⟩ := unbind body
+        cases equal body
+        obtain ⟨rest,is,all⟩ := ih (i+1) found1 (by omega) ran
+        rw [pushed put] at is
+        exact ⟨a::rest,by simpa using is,.cons called all⟩
+  have ran : calls_loop fn ⟨s,0⟩ f (alloc.vec.Vec.with_capacity _ s.len) = ok (.Ok v) := by
+    simpa only [calls,SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter,bind_ok] using ran
+  obtain ⟨rest,is,all⟩ := go _ 0 _ rfl ran
+  rw [is]
+  simpa [alloc.vec.Vec.with_capacity] using all
+
+#print axioms calls_ok
 #print axioms constructors_ordered
 
 /-- What a file lists, as numbers. -/

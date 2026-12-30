@@ -20,7 +20,6 @@ use bald_macho_types::{
 
 use bald_macho_section_name::SectionName;
 
-pub mod archive;
 use bald_macho_read::hints::MachoLoh;
 use bald_macho_references::{Holder, References};
 
@@ -152,8 +151,12 @@ impl MachoSection {
     /// Padding needed to preserve this atom's original alignment modulus.
     /// Input exponents have already been checked to be below 32.
     pub fn alignment_padding(&self, address: u64) -> u64 {
-        let modulus = if self.sect_type() == bald_macho_types::S_CSTRING_LITERALS { 0 } else { self.alignment_offset };
-        modulus.wrapping_sub(address) & ((1u64 << self.align_pow2) - 1)
+        self.alignment_modulus().wrapping_sub(address) & ((1u64 << self.align_pow2) - 1)
+    }
+    /// The atom's address has to leave the same remainder as this when divided by the alignment.
+    #[inline]
+    pub fn alignment_modulus(&self) -> u64 {
+        if self.sect_type() == bald_macho_types::S_CSTRING_LITERALS { 0 } else { self.alignment_offset }
     }
 
     /// Legacy compilers mark DWARF frames coalesced; modern compilers use

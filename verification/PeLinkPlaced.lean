@@ -470,7 +470,7 @@ private theorem key_inj {x : Selected} {l : Link} (hx : x.Fits l) (hk : Kinds x 
   | ends => cases h'; exact ⟨rfl,rfl⟩
 
 /-- A section has the address of its key, or is a pointer that a slot replaces. -/
-private theorem key_of {x : Selected} {l : Link} {y : Laid} {need : Key → Need} (hn : Needs x l y need) {f n v : Nat}
+theorem key_of {x : Selected} {l : Link} {y : Laid} {need : Key → Need} (hn : Needs x l y need) {f n v : Nat}
     (h : Stands x l y.assigned (.part f n) v) : (∃ k, k.Is x l f n ∧ y.address k = some v) ∨ ∃ t, l.pointer? f n = some t ∧ Stands x l y.assigned t v := by
   generalize e : Thing.part f n = t at h
   cases h with

@@ -1,6 +1,7 @@
 //! `/ORDER:@file`: lay COMDAT functions out in the order a file lists them.
-use super::{CoffObject, Contribution, FxHashMap, FxHashSet, InputSectionRef};
+use super::{CoffObject, Contribution, InputSectionRef};
 use bald_coff_types::{IMAGE_SCN_LNK_COMDAT, IMAGE_SYM_CLASS_STATIC};
+use rustc_hash::{FxHashMap, FxHashSet};
 
 /// Each COMDAT section's leader: the symbol after its section definition
 /// that names the section, which lld-link and link.exe order by.

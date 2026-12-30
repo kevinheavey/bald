@@ -1,15 +1,37 @@
 import WasmValues
 import PartialLoop
+import WasmCut
 
 /-! `SymbolValues` is a map from symbols to numbers: a symbol has what was last stored for it. The largest number has a mark in a second table,
 as an entry with that number and no mark is empty. -/
 open Aeneas Aeneas.Std Result bald_wasm_values PartialLoop core.iter.traits.iterator
 namespace WasmSymbolMap
 set_option linter.unusedSimpArgs false
+set_option linter.unusedTactic false
+set_option linter.unreachableTactic false
 
 abbrev Key := Std.Usize × Std.Usize
 
 theorem ok_inj {α : Type} {x y : α} (h : (ok x : Result α) = ok y) : x = y := by simpa using h
+
+theorem step_of {α β : Type} {m : Result α} {f : α → Result β} {a : α} {r : Result β} (h : m = ok a) (g : f a = r) : (do let x ← m; f x) = r := by
+  subst h; simpa using g
+
+theorem slice_ok {T : Type} {s : Slice T} {i : Std.Usize} {x : T} (h : Slice.index_usize s i = ok x) : s.val[i.val]? = some x := by
+  unfold Slice.index_usize at h
+  split at h
+  · simp at h
+  next z here => rw [← ok_inj h]; simpa using here
+
+theorem minus {a b c : Std.Usize} (le : b.val ≤ a.val) (h : a - b = ok c ∨ lift (Std.Usize.wrapping_sub a b) = ok c) : c.val = a.val-b.val := by
+  obtain ⟨v, sub, eq⟩ := Wasm.Cut.returned (Std.Usize.sub_spec (x := a) (y := b) le)
+  have eq : v.val = a.val-b.val := by have := eq.1; omega
+  rcases h with h | h
+  · rw [← ok_inj (sub.symm.trans h)]; exact eq
+  · have spec := UScalar.sub_equiv a b
+    rw [sub] at spec
+    have : v = c := ((UScalar.eq_equiv_bv_eq _ _).mpr spec.2.2.symm).symm.trans (ok_inj h)
+    rw [← this]; exact eq
 
 /-- What a table has at a place. -/
 def at_ {T : Type} (t : List (List T)) (k : Key) : Option T := (t[k.1.val]?).bind (·[k.2.val]?)

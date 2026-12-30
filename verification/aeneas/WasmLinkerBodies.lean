@@ -34,7 +34,7 @@ theorem indexed {out : Buffer} {opcode : Std.U8} {n : Std.U32} {o : Op} (code : 
 
 theorem call_put (out : Buffer) (n : Std.U32) : Puts out (codes [.call n.val]) (call out n) := indexed rfl
 
-private theorem step (a hi : Std.Usize) (lt : a.val < hi.val) :
+theorem step (a hi : Std.Usize) (lt : a.val < hi.val) :
     ∃ n : Std.Usize, core.iter.range.IteratorRange.next core.iter.range.StepUsize ⟨a,hi⟩ = ok (some a,⟨n,hi⟩) ∧ n.val = a.val + 1 := by
   have small : a.val < UScalar.max .Usize := by
     have := UScalar.hmax hi

@@ -1,7 +1,8 @@
 mod fixture;
 
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_macho_input::{SymbolName, archive::scan_archive_symbols, parse_bytes};
+use bald_macho_archive_scan::scan_archive_symbols;
+use bald_macho_input::{SymbolName, parse_bytes};
 use bald_macho_types::{LC_LINKER_OPTION, MH_OBJECT, N_ABS, N_EXT, N_UNDF, N_WEAK_REF, Nlist64};
 
 fn object() -> Vec<u8> {

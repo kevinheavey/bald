@@ -126,7 +126,7 @@ structure Handed (g : Setting) (n : Names) (syms : Syms) (objects : List Object)
   positions_ : g.w.positions.length = rows.length
   /-- `first_exact` says so of `IdMemberOrder.first_provider`. -/
   provider_ : ∀ id, g.w.provider id = (List.range rows.length).find? fun m => (g.w.definitions m).contains id
-  /-- Rust's strings are UTF-8, so Lean has them too. -/
+  /-- The names of Bald's strings, letter by letter. -/
   spell_ : ∀ i z, Spells n i z → Spelled z (g.spell i)
   /-- The object of a member has the member's file. -/
   file_ : ∀ m f, g.w.member m = some f → g.file f = g.member m

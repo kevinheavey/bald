@@ -86,6 +86,14 @@ have all passed on a recent `proofs`, fetch and see what changed since:
   Right after the push, run the suites that the script named once more, now with their mutants, on `proofs` with your commits. If one fails, fix it at once,
   or revert your commits if that takes more than about an hour. Tell stream 107 either way.
 
+**Each theorem with hypotheses needs an example.** Otherwise the hypotheses may contradict each other, or ask for what no real link has, and the theorem says nothing.
+An example is a theorem without hypotheses whose proof hands all of them to it. `check-crates-aeneas.py` fails for a new theorem without one ([how it decides](aeneas.md#theorems-without-an-example)).
+
+- The example has at least one of each thing that the theorem speaks of, such as a member that is loaded, a new name, a relocation or a second file. An empty link won't do.
+  One taken from a real link of the corpus is best.
+- [without-example.tsv](../verification/aeneas/without-example.tsv) lists the older theorems without one, by stream. Do yours before you prove new theorems.
+- If there can be no example, withdraw the claim in the documents at once, and tell stream 133 and the roadmap session.
+
 **Mutants run after the push.** The check that a proof fails for deliberately broken code doesn't hold up a push.
 Add `--clean-only` to the commands that `changed-proofs.py` prints to leave the mutants out:
 
@@ -1247,7 +1255,7 @@ Rules for these streams, besides [the ones above](#rules-for-these-streams):
   definition written to match the Rust shows nothing.
 - **Start with one small function** and take it through translation, theorem
   and [mutation check](aeneas.md#small-crates-from-one-catalog) before planning the rest.
-- **Fix what does not translate** in our Aeneas fork, or with a rewrite that costs nothing. The rules are
+- **Fix what does not translate** in our Aeneas fork, not in Bald. The rules are
   [the same as for ELF links](#streams-75-to-95-prove-an-elf-link).
 - **Fix the bugs you find** in a separate commit with a Rust test.
 - **Prove what a function does, not how it was compiled.** An edit that keeps the behavior should need no change in Lean, or a
@@ -1479,8 +1487,10 @@ apply, with `CoreLink*` and `LinkReference*` as the reference.
   lists what Aeneas rejects. `--include` adds bodies from other crates, and `--labels` saves
   memory where conditions are nested.
 - **Fix our Aeneas fork first.** If Aeneas rejects Bald's code, reduce the error to a small
-  program and fix it in the [fork](aeneas.md), with that program as a test. Agree with stream 75, which owns
-  the pin. Restructure Rust instead only if it is as clear as before and costs nothing.
+  program and send it to stream 157, which fixes it in the [fork](aeneas.md) with that program as a test. Go on with
+  something else meanwhile. Don't rewrite Bald to suit Aeneas, even if the rewrite costs nothing. Change the Rust only if
+  you would make the same change without a proof, or if stream 157 says that the fork can't reasonably learn the
+  construct. Then say so in the commit message. Moving a function unchanged to a smaller crate is still fine.
 - **Never slow Bald down for a proof.** Compare the instruction counts of large links before and after
   each change to a hot path. If a change costs any, don't push it. Until the fork can translate
   the faster code, state an assumption and list it in stream 10.
@@ -1498,6 +1508,7 @@ fork now translates most of what they use, including closures that hold borrows.
 | --- | --- | --- | --- |
 | 75 Closures in Aeneas | Translate closures that keep or receive borrows | **Finished.** [What works and four limits](aeneas.md#rust-that-aeneas-rejects). If you change the fork, push to `lean-fixes`, [check Bald](aeneas.md#rust-that-aeneas-rejects) and move the pin | `drain_pre::go` apart from its recursion, `group` and `record_and_dedup` have no error about closures that hold borrows |
 | 75 (second part) The Aeneas fork | Translate what other streams report, in two sessions. One: writes through `&mut [&mut [T]]`, closures that capture `&mut` (83) and small gaps. Two: `ParIteratorExt`, joins of values with nested shared borrows, `Vec::push` of `&mut` slices, and what 84, 86, 93, 94 and 121 to 125 report | [What works and what doesn't](aeneas.md#rust-that-aeneas-rejects). Push fixes to `lean-fixes` with a test each, then [check Bald](aeneas.md#rust-that-aeneas-rejects) and move the pin | The functions that these streams reported translate, or their documents say how to do without |
+| 157 The Aeneas fork, for all formats | Translate Bald's Rust as it is, so that proofs need no rewrites | Take what the PE, WebAssembly and Mach-O streams report, most frequent cause first. Then go through [the rewrites](aeneas.md#rust-that-aeneas-rejects) that Bald has needed so far, and make the fork accept the original shapes. Push to `lean-fixes` with a test each. Stream 133 checks Bald and moves the pin | Each reported construct translates, or the document says why it can't. The table of rewrites has no row that the fork could reasonably handle |
 | 76 Other gaps in Aeneas | The other causes, and memory use | **Finished.** [What the fork fixes and what to rewrite](aeneas.md#rust-that-aeneas-rejects). The pin includes the fixes | Every row is fixed or has a recommended rewrite |
 | 77 Parallel code | Parallel work gives the sequential result | **Finished.** [A model of `bald-par`](aeneas.md#parallel-code) and [what it assumes](#stream-10-rust-equivalence). Add an operation to the model when a proof first needs it | A translated caller of each operation has a proof, and stream 10 lists the assumptions |
 | 78 Stage statements | One Lean statement for each stage below | **Finished.** [The claims and the join](link-reference.md#the-stages-of-bald) | Streams 79 to 90 each have a statement, and the join is proved from them |
@@ -3496,7 +3507,7 @@ the numbers of their names (`met_exact`), the names that each archive member off
 they are what the proof of the order asks for (`good`), and what Bald selects fits the Lean linker's link as far as files go (`selected_right`). The names of
 data that Bald defines itself are among those that the claim lets it define (`bounds_right`). The loop that loads members is a function of its own (`rounds`), which keeps all of this
 [true](wasm-link-claim.md#the-definition-of-each-name) whichever members its steps choose (`rounds_right`), and then Bald arranges the objects and their definitions as the replayed order
-says (`arrange_right`). Open: what those steps do (`Native`), the ways in which
+says (`arrange_right`). [One small link](wasm-link-claim.md#the-definition-of-each-name) meets the hypotheses of all these theorems (`linked`, `ordered`). Open: what those steps do (`Native`), the ways in which
 `archive_resolve` can go around the replay or the table of definitions, that no other definition of the linker's own is added, and the order of the inputs. With that, `Job.Selects`.
 
 **The other stages.** Each needs only its own statement in [WasmLinkStages](../verification/WasmLinkStages.lean). Streams 134 to 140 have the others.
@@ -3542,10 +3553,16 @@ On 2026-12-29 nine proof jobs of CI were red, since changes to Bald had not brou
 catalog passed, in both overflow modes and with the mutants, and so did every other job of both workflows:
 [`aeneas.yml`](https://github.com/kevinheavey/bald/actions/runs/52581631373) on d1ba265237, with the pin 92fc2af12b, and
 [`lean-proofs.yml`](https://github.com/kevinheavey/bald/actions/runs/52565835073) on a89eb597b8. The catalog
-[passed again](https://github.com/kevinheavey/bald/actions/runs/52599099484) on f72b7a000c. No nightly run has passed both workflows since.
+passed again on [f72b7a000c](https://github.com/kevinheavey/bald/actions/runs/52599099484) and on
+[9e7eb99fd9](https://github.com/kevinheavey/bald/actions/runs/52615418724). No nightly run has passed both workflows since.
 
 `scripts/changed-proofs.py` now names each proof that broke that week for the change that broke it. It had missed the WebAssembly suites whose crates only
 their Python script names. In its second list a proof can break too, as `elf-relink` did, so run the comparison that it prints.
+
+Three checks now look for what a green run doesn't show. `check-mutants.py`, before a commit, finds mutants that no longer compile. The runner prints a
+line `Partly` for a theorem that says nothing about some runs, since they reach a function without a model. And it fails for a new theorem
+without an example. This stream owed 26 examples and proved them. One of them showed that `lookup_reads` had assumed too much of an export trie: that it
+reads well from every offset, also in the middle of a node. Now only the nodes that the root leads to count.
 
 **Next:**
 
@@ -3598,8 +3615,8 @@ Stages `Code` and `Data` of [the WebAssembly claim](wasm-link-claim.md#stages): 
    [stream 139](#stream-139-reading-webassembly-links), and its numbers and addresses for [stream 138](#stream-138-webassembly-numbers).
 2. Bodies whose segment indices change (`rewrite_code`). [The claim leaves out such links](wasm-link-claim.md#which-links) until segments have numbers of their own in it.
 3. Every field that the patcher fills has a claim (`Read.claims` in [WasmPatchContents](../verification/aeneas/WasmPatchContents.lean)). `Keeps` doesn't say so.
-   [`wasm_link_fields.py`](../verification/wasm_link_fields.py) checks it for each relocation type and kind of symbol. To prove: if the patcher returns and `Link.referent`
-   gives each used symbol a meaning, the claim exists. The meaning is for `imports::run`, which refuses undefined names.
+   [`wasm_link_fields.py`](../verification/wasm_link_fields.py) checks it for each relocation type and kind of symbol. `claim_exists` proves it from conditions on the symbol, and
+   `WasmAsksFound` proves the checks of addresses in Bald. [Open](wasm-link-claim.md#balds-functions): the steps between these two, and that `imports::run` refuses undefined names.
 
 With shared memory, `__wasm_init_memory` copies the segments. That code is part of [stream 140](#stream-140-webassembly-startup-and-custom-sections).
 Left out so far: `--compress-relocations`, padding for incremental links, and data fields that hold a place in the code section.
@@ -3666,7 +3683,7 @@ gives each fact, and which are left.
 1. Read `Assigned` from what Bald's functions return, and fill in the facts of that table one by one. `Assigned.Lists` in [WasmLinkCounted](../verification/WasmLinkCounted.lean)
    says what lists of kept items have to be. Then `kept` for data, addresses and imports.
 2. The table of functions has the place that `Tables::layout` says, and no other table has it.
-3. For functions: how the numbers get to the symbols of objects, and the wrappers of commands. [Stream 136](#stream-136-webassembly-sections) cuts up `imports::run`, which gives symbols their first numbers.
+3. The rest of [how numbers get to symbols](wasm-link-claim.md#the-numbers-of-symbols): symbols that no object defines, and the wrappers of commands. [Stream 136](#stream-136-webassembly-sections) cuts up `imports::run`, which gives symbols their first numbers.
 4. What the other stages ask of the numbers: `Known` in [WasmDataPlaced](../verification/aeneas/WasmDataPlaced.lean) (addresses are the claim's, aligned, inside
    memory and not zero). Segments with one address come in order, the empty one first. Then `Owed` in
    [WasmLinkFieldsBald](../verification/WasmLinkFieldsBald.lean): what the patcher's tables mean, which `Assigned.Fits` could say.
@@ -3706,7 +3723,8 @@ Stages `Starting` and `Customs` of [the WebAssembly claim](wasm-link-claim.md#st
   [WasmReachRuns](../verification/aeneas/WasmReachRuns.lean) proves that from the marks of the walk.
 - The bytes of `call_constructors` are what `Link.Made` asks of `__wasm_call_ctors` (`call_constructors_made`), if each call has the number and results of
   the constructor in its place.
-- The bytes of `command` are what `Link.IsCommand` asks of a wrapped command (`command_made`), if it gets the numbers of the functions that it calls.
+- The bytes of `command` are what `Link.IsCommand` asks of a wrapped command (`command_made`), if it gets the numbers of the functions that it calls. `wrappers` makes one for each
+  command, at the number that exports use (`wrapped_ok`).
 
 In [bald-wasm-runtime](../crates/bald-wasm-runtime/src/runtime.rs), if the segments, addresses and globals that Bald passes are those of the link:
 
@@ -3729,6 +3747,10 @@ addresses of the segments, except in a section that mixes strings with other dat
 The linker's own globals hold [what the claim asks of their names](../verification/aeneas/WasmGlobalMade.lean). `__tls_base` does so also if the start function sets it
 (`Block.Ready.first`, `Home.Loaded.holds`). `__heap_end` and `__wasm_first_page_end` are the size of memory and of a page (`sizes_named`).
 
+The linker's own functions are in the code section at the numbers that they have (`parts_placed`), and code finds each data segment by its number (`Numbered.data`).
+
+[The addresses that start-up code stores](wasm-link-claim.md#addresses-that-start-up-code-stores) are those that the claim asks for, no more and no fewer (`listed_ok`, `others_ok`, `stores_hold`).
+
 **[All this together is the stage `Starting`](wasm-link-claim.md#from-startup-code-to-the-stage)**, if Bald passes the right numbers (`starting_alone`, `starting_shared`). The table
 there says which.
 
@@ -3738,8 +3760,7 @@ threads and on types held for 114 links, half of them with threads. They are pro
 **Next:**
 
 1. That `image::append` and `layout::prepare` pass the right numbers. What `runs_counted` asks of the reader of objects (`Sources`).
-2. The wrappers of commands, `__dso_handle` and `__heap_base`.
-3. That the rows that `places` and `gather` get are `Link.contributions`, once the reader of objects is described, and that the names are UTF-8.
+2. That the rows that `places` and `gather` get are `Link.contributions`, once the reader of objects is described, and that the names are UTF-8.
 
 **Done when** both stages are proved about Bald, given the numbers.
 
@@ -3757,7 +3778,7 @@ the first of a link: it needs no other stage.
 **Next:** stage A, selection. [Which archive members are loaded, and in what order](macho-link-claim.md#loading-archive-members) is proved for `extract` and `ordered::extract` (`link_is`, `mixed_is`).
 
 1. The driver gives them the names of the files. [What it has to pass is stated in names](macho-link-claim.md#loading-archive-members) (`driver_is`, `driver_line`), and their numbers are proved. So are
-   the names of each file (`names_searched`) and which names libraries hide (`hides_is`). Left are the loops around these functions.
+   the names of each file (`names_searched`) and which names libraries hide (`hides_is`), and the lists made from them (`passes_hold`, `line_holds`).
 2. `load_overrides` loads members for tentative names (`Choosing.improve`). `extract_is` covers its part of `extract`, and links where it finds none are covered (`run_idle`).
 3. `resolve` in `bald-macho-symbol-plan`. [What each name means is proved](macho-link-claim.md#which-definition-a-name-has), from the rows of the objects to `Selected.Fits.names`, and which library a name comes from. So is
    what the table of definitions holds before the aliases (`tables_hold`). Left are the order of libraries in `plan_with_previous`, and aliases in objects (`N_INDR`), which no compiler makes.
@@ -3804,10 +3825,10 @@ what is read and chosen, `Assigned` for addresses. Streams 143 to 149 have the o
 | B. [Imports and exports](#stream-143-pe-imports-and-exports) | `Imported`, `Exported` | `Selected.Fits`, addresses of sections. It gives those of slots and jumps | Import libraries of the older kind, and which definitions a DLL exports if nobody names any. The tables, their plans, the code and the choice between exports are proved | Medium |
 | C. [Contents](#stream-146-pe-contents) | `Contents` | `Selected.Fits`, `Assigned.Fits` | `resolve_target` returns `Assigned.meant`. Each relocation type is proved | Large |
 | D. [Places](#stream-147-pe-places) | `Places` | `Selected.Fits`, the kept sections | [What merges sections or adds to them](pe-link-claim.md#places), then the order of sections in an output section. It gives `Assigned.Fits` | Medium |
-| E. [Liveness](#stream-148-pe-liveness) | `Keeps` | `Selected.Fits` | The walk, its start and its search for names are proved. Left: what the rows of its tables mean (`Lookup.Fits`) | Medium |
+| E. [Liveness](#stream-148-pe-liveness) | `Keeps` | `Selected.Fits` | The walk, its start, its search for names and the COMDAT roles of an object are proved. Left: what the rows of its tables mean (`Lookup.Fits`) | Medium |
 | F. [Selection](#stream-144-pe-selection) | `Call.load`, `Gathered.clashes` | H: what a file says. It gives `Selected.Fits.names` | The order of loading in `bald-pe-extract-queue`, then weak and COMDAT definitions | Large |
 | G. [Tables, exceptions and resources](#stream-149-pe-tables-exceptions-and-resources) | `Tabled`, `Excepted`, `Resourced` | `Selected.Fits`, `Assigned.Fits`, D's order in tables, C's bytes | The rows of `.pdata`, then `_tls_used` and the load configuration | Medium |
-| H. [Reading](#stream-145-reading-pe-links) | Arguments, libraries and objects | Nothing. It gives `Selected.Fits.same` and `Means` of the headers | Header options of `lld-link`, and the sections, symbols, relocations, COMDAT groups and weak names of objects are done, and import records. Next the members of libraries and `.drectve` | Large |
+| H. [Reading](#stream-145-reading-pe-links) | Arguments, libraries and objects | Nothing. It gives `Selected.Fits.same` and `Means` of the headers | Header options of `lld-link`, and the sections, symbols, relocations, COMDAT groups and weak names of objects are done, and so are members of libraries, how `.drectve` is cut into options, and exports. Next the other options of `.drectve`, and definition files | Large |
 
 F and H decide what the records of the others mean. A and B gain most from what is proved.
 
@@ -3846,11 +3867,12 @@ random DLLs test them.
 2. What `imported` takes from the layout. That a table in the file gives the claim's view its imports and exports is proved
    ([ImportLoaded](../verification/aeneas/ImportLoaded.lean), [ExportLoaded](../verification/aeneas/ExportLoaded.lean), with [PeLinkLoaded](../verification/PeLinkLoaded.lean) for any
    linker). Open: that Bald copies the table to that place and sets the directory, and the same for the code.
-3. Import libraries of the older kind: that Bald puts the pieces of a DLL next to each other (`Pieces`, with stream 147). The rows that it adds behind them are proved
-   ([ImportMixed](../verification/aeneas/ImportMixed.lean)), but not the code that makes room for them (`merge_traditional_imports`).
-   Proved: the key that Bald sorts them by keeps a DLL's pieces together, the front first and the end last ([PeImportKey](../verification/aeneas/PeImportKey.lean)), and pieces that
-   follow each other give each entry and its slot the same index ([PeLinkRuns](../verification/PeLinkRuns.lean)). Open: which role and DLL an object has, and the two sorts
-   themselves (`order` and `short_names` in `bald-pe-section-order`).
+3. Import libraries of the older kind. Proved about Bald: which DLL an object belongs to and whether it is the front, an import or the end, by the names it has
+   (`role_ok` in [PeImportRole](../verification/aeneas/PeImportRole.lean)), and that the pieces of a DLL are together in this order after the sort of stream 147, with the
+   imports in the same order in both tables (`pieces` and `same_objects` in [PeImportPieces](../verification/aeneas/PeImportPieces.lean)).
+   Then each entry and its slot have the same index ([PeLinkRuns](../verification/PeLinkRuns.lean)). The rows that Bald adds behind them are proved too
+   ([ImportMixed](../verification/aeneas/ImportMixed.lean)). Open: that `order` reads those names off the objects, that they fit the relocations that `Pieces` asks for, the layout
+   between the sort and the addresses (stream 147), and the code that makes room for the rows (`merge_traditional_imports`).
    Every ordinary MinGW link has such libraries.
 
 **Takes as given** `Selected.Fits` in [PeLinkBald](../verification/PeLinkBald.lean) and the addresses of sections. **It gives** the slot and jump of each import record by the name of its symbol (`Assigned.slot`, `Assigned.jump`).
@@ -3888,10 +3910,28 @@ These can be true together: [all_hold](../verification/aeneas/PeQueueWitness.lea
 
 The Lean linker's selection loads the files of this walk, in the same order ([selects_same](../verification/aeneas/PeQueueJoin.lean)).
 
-**Next:** the loader (`Loads`), the state after the command line itself, from which both start, and the order for GNU `ld`.
-Then weak and alternate names, COMDAT selection and duplicates.
+**Next:** the rest of the weak names below, and alternate names. Then the loader (`Loads`), the state after the command line itself, from which both start, the order for GNU `ld`,
+COMDAT selection and duplicates.
 [The WebAssembly proof of the load order](wasm-link-claim.md#the-order-of-the-files) shows one way. A member that is loaded for a name which a later object defines
 [is left out](pe-link-claim.md#names-of-linkers) (`Resolved.choose`).
+
+**Weak names** (`bald-pe-weak`), for links that aren't called `ld`: [names_chosen](../verification/aeneas/PeWeakAll.lean) says that the table of all files' weak names has the fallback that the Lean linker's
+rules choose, if they don't refuse the name's aliases. Its parts:
+
+- [insert_keeps](../verification/aeneas/PeWeakKept.lean): when an alias takes the place of the one that its name has (`Wins`), and [chooses_same](../verification/aeneas/PeWeakRule.lean): the Lean linker ends with the same fallback.
+- [insert_imported_ok](../verification/aeneas/PeWeakLists.lean): which aliases are left out because an import record defines the name (`Skips`).
+- [objects_ok](../verification/aeneas/PeWeakRead.lean): `add_objects`, which the symbols of the output come from, does this for the weak names of the files' symbol tables. The garbage collector reads them with the same `Alias::at`.
+
+Aliases whose fallback is a file's own symbol are in a second list, which has just the ones that names keep.
+[agreed](../verification/aeneas/PeWeakExample.lean) shows for two files and an import record that the assumptions hold together.
+
+All leave out ARM64EC. For MinGW's `ld.lld` nobody may define a fallback's name differently in another file: Bald asks for that, and the Lean linker goes by the file itself. Left are
+
+- two places that Aeneas doesn't translate yet ([stream 157](#shared-parts)). `distinct` leaves out aliases that only repeat another one, from 4,096 aliases on: `Thins` assumes that it leaves out no others, and
+  `thin_same` proves that this changes nothing. `stop_anti_chains` ends aliases to a name that is only an anti-dependency. Proofs for rewritten versions of both are on the branch `claude/stream-144-waits-for-157`;
+- that `symbol_index`, `weak_external` and `symbol_name` give what is in the file (stream 145 has the last two), and what `nonzero_definitions` finds;
+- the order of the names in `ordered`, which the output's symbols follow;
+- `Lookup.Fits.weak` and `.alternate` for the garbage collector ([stream 148](#stream-148-pe-liveness)).
 
 **The order for GNU `ld`** (`bald_pe_extract_scan`): it reads an archive's index from front to back, and again while the members that it loaded ask for more. So of several members with a name, a member
 gets the next one after itself, and only if there is none an earlier one. Until 2026-12-30 Bald took the first one always, and a static DLL with `std::thread` had 73 objects fewer than GNU `ld`'s. On thousands of random
@@ -3911,9 +3951,9 @@ The other stages take for granted that Bald's records say what is in the command
 **Done:** the header options of `lld-link` and `link.exe`, one by one and as a whole command, and what the driver makes of them together with definition files and `.drectve`.
 [The claim's document](pe-link-claim.md#from-the-command-to-the-headers) says what that takes for granted.
 
-**Done:** [the symbols, sections, contents, relocations, COMDAT groups and weak names of an object](pe-link-claim.md#reading-an-object), and [import records](pe-link-claim.md#reading-a-library), for each file that both accept.
+**Done:** [the symbols, sections, contents, relocations, COMDAT groups and weak names of an object](pe-link-claim.md#reading-an-object), and [import records and the headers of libraries](pe-link-claim.md#reading-a-library), for each file that both accept. [How `.drectve` is cut into options, and what `/export` asks for](pe-link-claim.md#reading-drectve).
 
-**Next:** the members of libraries, and the readers of `.drectve` and definition files.
+**Next:** the other options of `.drectve`, and definition files.
 Then the options of `ld.lld` and GNU ld.
 
 **It gives** `Means` in [PeHeaderStage](../verification/aeneas/PeHeaderStage.lean) and `Selected.Fits.same` in [PeLinkBald](../verification/PeLinkBald.lean): that a file in Bald's list has the sections and symbols of the claim's.
@@ -3930,7 +3970,7 @@ Stage `Contents` of [the PE claim](pe-link-claim.md#contents). [The table of str
 **Next:**
 
 1. What `ready_of` assumes of a real link: that Bald's record of each relocation and symbol is the claim's.
-2. That `target_section` gives the claim's section for SECREL and thread-local variables, and the narrow fields that MinGW's startup code corrects.
+2. The narrow fields that MinGW's startup code corrects, and SECTION and SECREL to a number under the name `ld`.
 3. Stubs for ARM64 branches that are too far, and pointers that the linker makes.
 4. `Landed`: each section is written at its place in the file, and nothing changes it later.
 
@@ -3954,13 +3994,16 @@ Stage `Keeps` of [the PE claim](pe-link-claim.md#stages). [The table of stream 1
 
 **Proved:** [the walk](pe-link-claim.md#what-stays), also with several threads, starts with every root and every name that the command asks for and reaches all that
 they lead to. The stage follows (`walk_keeps`). Its search for a name finds the section that the link means, if each row of its tables is right, and it notes each
-symbol that a live section refers to (`walk_refers`), which stream 143 needs.
+symbol that a live section refers to (`walk_refers`), which stream 143 needs. What a section goes with in the claim, it goes with for Bald (`Right.parent` in
+`PeWalkRoles`).
 
 **Next:**
 
 1. `Lookup.Fits`: what the rows of the walk's tables mean. What it puts there for definitions, imports and dropped pointers is proved (`PeBindRows`). Stream 144
    has the choice between weak and alternate names (`bald_pe_weak::Selection`).
-2. `Roles` and `Sees`: what COMDAT selection says of a section.
+2. `Graded`: that the choice among COMDAT copies leaves roles as they are, except for copies that lost. Stream 144 has that choice (`select_comdats`).
+3. `Read` in `PeWalkRoles`, from what stream 145 proves of the reader. Left there is that a definition without a leader names its group after the section (`led` in
+   `bald-pe-comdat`).
 
 **Done when** the stage is proved about Bald, given `Selected.Fits`.
 
@@ -3970,11 +4013,11 @@ Stages `Tabled`, `Excepted` and `Resourced` of [the PE claim](pe-link-claim.md#s
 
 **Next:**
 
-1. `Clear` for [the table of exception rows](pe-link-claim.md#exception-rows), and `RowsIn` from D and C. From E: a row section stays exactly if its functions do.
-2. Which sections `set_tls_alignment` counts. [The table of the handlers of i386, and the search for their names, are proved](pe-link-claim.md#tables-of-the-c-runtime).
-3. `Link.Follows` for lists of functions, given the order from D.
-4. The rest of `build_inputs` in [bald-pe-resources](../crates/bald-pe-resources/src/resources.rs): the code that joins the parts.
-   [The reader with the data that relocations lead to, the merge, the writer of the trees and the object around them are proved](pe-link-claim.md#resources).
+1. `Holds` for [the table of exception rows](pe-link-claim.md#exception-rows): import slots, corrections and the linker's own functions have places of their own, from A and D. `RowTable` for the same table from D and C: where row sections go, and that their fields are filled like any other.
+2. `Link.Blank`: gaps in lists of functions are zero, from D and C. The order is [proved](pe-link-claim.md#tables-of-the-c-runtime), given D.
+
+[The table of the handlers of i386, the search for their names, the thread-local alignment](pe-link-claim.md#tables-of-the-c-runtime) and [the resources](pe-link-claim.md#resources) are proved.
+[PeLinkShown](../verification/PeLinkShown.lean) has a program by Bald that Lean's kernel takes for a finished file, for examples.
 
 **Done when** the three stages are proved about Bald, given the places and contents.
 
@@ -3998,14 +4041,14 @@ Stages `Cells`, `Fields` and `Bytes` of [the Mach-O claim](macho-link-claim.md#s
 
 **Proved:** Bald finds, reads and stores the words that [optimization hints](macho-link-claim.md#optimization-hints) are about, for a whole object (`object_hints`), given that layout
 puts code sections apart. `apply_relocs` leaves the bytes that the claim computes from the object file (`apply_is`), given
-[what its tables have for each relocation](macho-link-relocations.md#balds-own-code).
+[what its tables have for each relocation](macho-link-relocations.md#balds-own-code). `Fields`, `Bytes` and `Cells` [follow for each piece](macho-link-relocations.md#from-a-section-to-the-claim),
+given the tables and the bytes in the file.
 
 **Next:**
 
-1. From Bald's tables to the claim's context: `Ready` for each relocation. Symbols are done (`answers_is`), on top of the records of streams 150 and 141. Sections,
-   differences, strings and calls of selector stubs are next. How sections are cut into pieces is stream 150's.
-2. That gives `Cells`, `Fields` and `Bytes`. `apply_covers` leads back to the claim's context.
-3. Each stub, thunk and cell leads to its symbol.
+1. The bytes in the file: that nothing but thread-local offsets (proved), hints (proved) and dyld's pointers changes a section after `apply_relocs`.
+2. That each stub, thunk and cell leads to its symbol (`Assigned.Written`, `route`), and that Bald fills in its tables so (`KnownAddresses::new`).
+3. Joining these with the records of streams 141 and 150, for a whole link.
 
 **Done when** the three stages are proved about Bald, given the addresses and the chosen definitions.
 
@@ -4017,15 +4060,14 @@ Stages `Pointers`, `Exports` and `Starting` of [the Mach-O claim](macho-link-cla
 
 - Bald [asks dyld for the pointers that the claim wants](macho-link-claim.md#pointers-for-dyld), each once, and its cells lead to their symbols (`pointers_right`). That
   covers the older tables up to their bytes in the file, and chains up to their rows.
-- [Which names it exports](macho-link-claim.md#exports), with addresses and flags (`listed`, `exports_right`), apart from aliases.
+- [Which names it exports](macho-link-claim.md#exports), with addresses and flags (`listed`, `exports_right`), also under aliases (`MachoOfferChains.added`).
 - [Which initializers it takes](macho-link-claim.md#initializers), in what order, and that dyld runs them so from the offsets that it writes (`initializers_right`).
 
 **Next:**
 
 1. `Holds` for chains: the table of imports in front of them, and all segments together. The older tables are done.
-2. `add_aliases` in `bald-macho-exports`.
-3. `Same` and `Named` from what stream 150 proves about objects.
-4. The entry point in `Starting`, with stream 154.
+2. `Same` and `Named` from what stream 150 proves about objects.
+3. The entry point in `Starting`, with stream 154.
 
 **Done when** the three stages and the cells of `Assigned.Written` are proved about Bald, given what the table lists.
 
@@ -4069,9 +4111,11 @@ Stage `Keeps` of [the Mach-O claim](macho-link-claim.md#stages): everything that
 
 1. **Done:** the walk marks everything that marked atoms refer to, in parallel, and from that follows `Keeps` ([What stays](macho-link-claim.md#what-stays)). The assumptions held in all real links of the corpus.
 2. `UnwindEdges` (`bald_macho_unwind_graph::add_edges`) includes `Link.handlers`: `Starts.handlers`.
-3. `bald_macho_live_roots::collect` has the claim's `Link.root` and `Job.asked`: `Starts.asked` and `Starts.roots`. The claim keeps four rare things that Bald drops if nothing refers to them:
-   sections of the types 0xd and 0x15 (LLD drops the first as well), sections such as `__objc_classrefs` in objects without `MH_SUBSECTIONS_VIA_SYMBOLS`, local symbols with `REFERENCED_DYNAMICALLY`, and the atom
-   of an exported weak definition that lost, if it has another name. Each needs a decision or a fix.
+3. `bald_macho_live_roots::collect` has the claim's `Link.root` and `Job.asked`: `Starts.asked` and `Starts.roots`. Bald dropped an atom
+   whose exported or pinned name lost to another file even if it has a second name. That is corrected. Of three other differences, measured with both of Apple's linkers, Bald is right about unpinned interposing tables and
+   thread-local initializers of objects with `MH_SUBSECTIONS_VIA_SYMBOLS` and about lists such as `__objc_classlist` in objects without, so the claim is being narrowed. It will keep local symbols with
+   `REFERENCED_DYNAMICALLY`.
+   What each object's roots are is proved (`roots_exact`). Left: that they include the claim's, and the names that `collect` looks up.
 4. **Done:** each name leads the walk to the atom with the definition that the link chooses (`leads_is`): `Agrees.leads`.
 5. `Reads` from `CutFrom` and `Held.Means`, and `Agrees.crosses` from `other_is` (stream 151).
 6. Without `-dead_strip`, nothing but weak copies and literals is left out (`bald-macho-coalesce`).
@@ -4083,9 +4127,15 @@ Stage `Keeps` of [the Mach-O claim](macho-link-claim.md#stages): everything that
 Stages `Laid` and `Places` of [the Mach-O claim](macho-link-claim.md#stages): each kept piece has an aligned place of its own in a section that may hold it, and sections and segments lie as the claim asks.
 [The table of stream 141](#stream-141-the-claim-for-mach-o) says what it takes as given. It gives the other streams `Assigned.Fits`.
 
-1. `place_within` and `store` in `bald-macho-section-merge` give each atom an aligned offset after the one before. That is `Laid` within a section. A folded atom gets the place of its representative.
-2. `output_section` puts each atom in a section that `names` and `kindOf` allow.
-3. `layout` in `bald-macho-layout` places sections one after another, aligned and apart. Then `Assigned.Fits` follows from both.
+**Proved:** [atoms get places apart from each other](macho-link-claim.md#addresses) in their sections, and sections in their segments, aligned as they ask (`append_keeps`, `stack_bands`).
+Merging on one thread gives each atom one place, in a section with the names that `section_names` gives, and the table of places agrees (`settle_is`). The claim allows that section (`names_in`, `kind_in`). Folded atoms share the place of another (`folded_is`).
+
+**Next:**
+
+1. The segments of `layout` follow each other, and it only makes sections larger and more aligned than `merge` left them. Then `Assigned.Fits` follows.
+2. The list of atoms that `merge` places has each kept atom once (`bald_macho_order_file::order`).
+3. The merge with many threads, which large links use, gives the same places.
+4. Pieces that unwinding needs: `put`, `goes` and `room` of `Sits`, and `merged` of `Linked`.
 
 **Done when** both stages and `Assigned.Fits` are proved of Bald's Rust from `Selected.Fits` and the kept pieces, and the hypotheses hold on the real links of the Mach-O tests.
 

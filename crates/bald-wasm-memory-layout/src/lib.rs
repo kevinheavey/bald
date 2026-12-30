@@ -148,10 +148,7 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
     // As in wasm-ld, shared memory has an initialization flag only when some
     // data needs initializing.
     let init_flag = if opts.shared_memory() && !(data.is_empty() && commons.is_empty()) {
-        memory_end = AlignmentPower(2).align(memory_end)?;
-        let flag = memory_end;
-        memory_end = memory_end.checked_add(4).context("initialization flag overflow")?;
-        Some(flag)
+        Some(reserve_flag(&mut memory_end)?)
     } else {
         None
     };
@@ -210,6 +207,13 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
         stack_bottom: stack.bottom,
         heap_base,
     })
+}
+
+/// Put the word that says whether shared memory is initialized behind the data.
+fn reserve_flag(memory_end: &mut u64) -> Result<u64> {
+    let flag = AlignmentPower(2).align(*memory_end)?;
+    *memory_end = flag.checked_add(4).context("initialization flag overflow")?;
+    Ok(flag)
 }
 
 // Stack addresses are relative to zero in PIC output, even when the

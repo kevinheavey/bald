@@ -124,6 +124,9 @@ pub fn explicit_frame_pointers(par: &bald_par::Par, objects: &mut [MachoObject])
             inside.store(false, Relaxed);
         }
         object.sections[index].relocs.extend(implicit.pairs);
+        if implicit.gaps && implicit.malformed.is_none() {
+            crate::leave_out_gaps(object, index);
+        }
         anyhow::Ok(())
     })?;
     Ok(inside.into_inner())
@@ -226,6 +229,8 @@ struct Implicit {
     relocated_cie: bool,
     /// Why the records past some point cannot be read.
     malformed: Option<Malformed>,
+    /// A zero length stands before some record: see [`crate::leave_out_gaps`].
+    gaps: bool,
 }
 
 enum Malformed {
@@ -293,6 +298,8 @@ fn implicit_pairs(object: &MachoObject, index: usize) -> Implicit {
         return Implicit::default();
     };
     let mut relocated_cie = false;
+    // Whether a zero length stands before another record.
+    let (mut zero, mut gaps) = (false, false);
     let mut pairs = Vec::new();
     // Returns the target when it lies in no section.
     let mut add = |at: usize, encoding: u8, limit: usize| -> Option<u64> {
@@ -331,7 +338,10 @@ fn implicit_pairs(object: &MachoObject, index: usize) -> Implicit {
     let mut cies: Vec<(usize, bald_macho_unwind::CieEncodings)> = Vec::new();
     for entry in bald_eh_frame_read::records(bytes, Endian::Little) {
         let record = match entry {
-            Ok(bald_eh_frame_read::Entry::Terminator { .. }) => continue,
+            Ok(bald_eh_frame_read::Entry::Terminator { .. }) => {
+                zero = true;
+                continue;
+            }
             Ok(bald_eh_frame_read::Entry::Record(record)) if record.format() == bald_eh_frame_read::Format::Dwarf32 => {
                 record
             }
@@ -344,6 +354,7 @@ fn implicit_pairs(object: &MachoObject, index: usize) -> Implicit {
                 break;
             }
         };
+        gaps |= zero;
         relocated_cie |= relocated.contains(record.id_offset() as i32);
         if record.is_cie() {
             if let Some(&version) = record.body().first().filter(|version| !matches!(version, 1 | 3)) {
@@ -389,7 +400,7 @@ fn implicit_pairs(object: &MachoObject, index: usize) -> Implicit {
             add(at, lsda, end);
         }
     }
-    Implicit { pairs, outside, relocated_cie, malformed }
+    Implicit { pairs, outside, relocated_cie, malformed, gaps }
 }
 
 #[cfg(test)]

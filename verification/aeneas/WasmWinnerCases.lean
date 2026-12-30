@@ -323,4 +323,9 @@ def ArrangeMoves := moved false
 /-- If the name was defined twice, the object that comes first now gets it. -/
 def ArrangeAgain := moved true
 
+/-- The order gives the object's symbols a rank, which is not in another field of it. -/
+def ArrangeInsert : Option (List Nat) :=
+  result (arrange.insert (slice [object 0#u32]) (slice [0#usize]) (slice [⟨vec [],vec [],vec [],vec [],vec [5#usize],none⟩]))
+    fun r => r.1.val.flatMap fun o => o.redirected_imports.val.map (·.val)
+
 end WasmWinnerCases

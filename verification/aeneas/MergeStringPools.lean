@@ -204,9 +204,9 @@ def Pooled (s : strings.Strings) (j : Nat) (g : Group) : Prop :=
     strings.PieceIndex.get s.index key = ok (some at_) ∧ s.pieces.val[at_.val]? = some p ∧ p.pool.val = j ∧ p.size.val = seg.val.length ∧
       RowsOf pool.bytes.val seg.val p.offsets
 
-/-- A pool consists of strings of its group. -/
+/-- A pool consists of strings of its group. It has no address yet. -/
 def Pure (s : strings.Strings) (j : Nat) (g : Group) : Prop :=
-  ∃ pool ns, s.pools.val[j]? = some pool ∧ pool.bytes.val = joined ns ∧ ∀ n ∈ ns, ∃ x ∈ g.2.val, ∃ ts, Split x.2.val ts ∧ n ∈ ts
+  ∃ pool ns, s.pools.val[j]? = some pool ∧ pool.base = none ∧ pool.bytes.val = joined ns ∧ ∀ n ∈ ns, ∃ x ∈ g.2.val, ∃ ts, Split x.2.val ts ∧ n ∈ ts
 
 theorem pools_loop (laid : LaysOut (σ := σ)) {par : Option bald_par.Par} : ∀ (gs : List Group) {v : alloc.vec.Vec strings.Pool}
     {i : strings.PieceIndex} {ps : alloc.vec.Vec strings.Pieces} {s : strings.Strings},
@@ -293,7 +293,7 @@ theorem pools_loop (laid : LaysOut (σ := σ)) {par : Option bald_par.Par} : ∀
         constructor
         rotate_left
         · obtain ⟨ns, is, own⟩ := sources
-          refine ⟨⟨text, bytes, none⟩, ns, by rw [a]; simp, is, fun n mem => ?_⟩
+          refine ⟨⟨text, bytes, none⟩, ns, by rw [a]; simp, rfl, is, fun n mem => ?_⟩
           obtain ⟨_, im, rest⟩ := own n mem
           obtain ⟨x, xm, rfl⟩ := List.mem_map.mp im
           exact ⟨x, xm, rest⟩
@@ -455,7 +455,20 @@ theorem address_ok {s : strings.Strings} {key : Key} {at_ : Std.Usize} {p : stri
   have i3_ := plus64 (by first | exact .inl h11 | exact .inr h11) (by omega)
   exact ⟨target, i3, held, (same run).symm, by omega⟩
 
+/-- **No pool has an address** before anything is placed. -/
+theorem unplaced {s : strings.Strings} {groups : List Group} (count : s.pools.val.length = groups.length) (all : ∀ j g, groups[j]? = some g → Pooled s j g ∧ Pure s j g) :
+    ∀ j : Nat, (s.pools.val[j]?).bind (·.base) = none := by
+  intro j
+  cases e : s.pools.val[j]? with
+  | none => rfl
+  | some pool =>
+    have lt := (List.getElem?_eq_some_iff.mp e).1
+    obtain ⟨pool', _, there, free, _⟩ := (all j _ (List.getElem?_eq_getElem (count ▸ lt))).2
+    cases e.symm.trans there
+    exact free
+
 #print axioms pools_ok
+#print axioms unplaced
 #print axioms start_ok
 #print axioms address_ok
 

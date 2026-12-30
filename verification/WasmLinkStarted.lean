@@ -112,11 +112,13 @@ theorem Quiet.variable {im : Image} {out : Module} {g : Nat} (h : Quiet im out g
 
 /-- The names whose meaning follows from what the start function and `__wasm_init_tls` do, or from `Numbers.marks`. -/
 def settled : List String := ["__tls_base", threadName, "__wasm_init_memory", flagName, "__data_end", "__global_base", "__rodata_start", "__rodata_end",
-  "__stack_high", "__stack_low", tableName]
+  "__stack_high", "__stack_low", tableName, "__heap_base", "__dso_handle"]
 
 /-- What the rest of the linker owes for the stage: it is about its own functions, globals and addresses, apart from the start function. -/
 structure Owned (l : Link) (im : Image) (m : Module) : Prop where
   names : ∀ name n, im.at (.made name) = some n → name ∉ settled → l.Made m im n name
+  /-- The heap begins in memory, and so does the data. `Sized.inside` gives this. -/
+  inside : ∀ name ∈ ["__heap_base", "__dso_handle"], ∀ n, im.at (.made name) = some n → n ≤ memorySize m
   commands : ∀ t n, im.at (.command t) = some n → l.Placed m im n (.command t)
   shared : (memory? m).map (·.shared) = some l.options.shared
   written : isMovable m = false → (importsOf m isMemory).isEmpty = false → ∀ t n x, im.at t = some n → t.file?.isSome = true →
@@ -141,7 +143,7 @@ theorem Owned.made (h : Owned l im out) (num : Numbers l k im)
     by_cases mem : name ∈ settled
     · unfold Link.Marks at marks
       simp only [settled, List.mem_cons, List.not_mem_nil, or_false] at mem
-      rcases mem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+      rcases mem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
       · exact base n at_
       · exact thread n at_
       · exact first n at_
@@ -153,6 +155,8 @@ theorem Owned.made (h : Owned l im out) (num : Numbers l k im)
       · exact marks.2.2.2.2.2.1 rfl
       · exact marks.2.2.2.2.2.2.1 rfl
       · exact marks.2.2.2.2.2.2.2 rfl
+      · exact ⟨h.inside _ (by simp) n at_, (marks.1 rfl).2, (marks.1 rfl).1⟩
+      · exact h.inside _ (by simp) n at_
     · exact h.names name n at_ mem
   | _ => cases which
 

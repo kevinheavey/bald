@@ -86,6 +86,15 @@ def SegmentZeros : Option (List Bool) :=
   | .ok (.Ok (), os) => some (os.val.map (·.runtime.index.isSome))
   | _ => none
 
+/-- Four segments, of which the first is left out and only the third has thread-locals. -/
+def numbers (only_tls : Bool) : Option (List (Option Nat) × Nat) :=
+  let one (stored tls : Bool) : bald_wasm_segments.segments.Output := ⟨"",⟨if stored then some 9#u32 else none,0#u64,0#u32,tls⟩,.Borrowed (slice [])⟩
+  match (number (slice [one false false,one true false,one true true,one true false]) 5#u32 only_tls).match with
+  | .ok (n,os) => some (os.val.map (·.runtime.index.map (·.val)),n.val)
+  | _ => none
+
+def SegmentNumbers := numbers false
+def SegmentTemplates := numbers true
 def SegmentGap := joined
 def SegmentKind := joined
 def DataPooled := joined

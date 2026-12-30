@@ -1,8 +1,6 @@
 //! Adapt COFF symbol-index profiles to the same clustering used for ELF.
 
-use super::{
-    CoffObject, Context, Contribution, FxHashMap, IMAGE_SYM_CLASS_EXTERNAL, InputSectionRef, Placements, Result,
-};
+use super::{CoffObject, Context, Contribution, IMAGE_SYM_CLASS_EXTERNAL, InputSectionRef, Placements, Result};
 use anyhow::ensure;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_call_graph_sort::{Edge, NodeId};
@@ -11,6 +9,7 @@ use bald_coff_index::SectionFamilies;
 use bald_coff_types::{IMAGE_SCN_MEM_EXECUTE, Symbol};
 use bald_pe_icf_types::folds::Folds;
 use rayon::prelude::*;
+use rustc_hash::FxHashMap;
 
 pub(super) fn order(
     par: &bald_par::Par,

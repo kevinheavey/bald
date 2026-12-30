@@ -14,5 +14,8 @@ bald-output-io.workspace = true
 bald-output-prepare.workspace = true
 memmap2.workspace = true
 
+[dev-dependencies]
+tempfile.workspace = true
+
 [lints]
 workspace = true

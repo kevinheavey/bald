@@ -8,13 +8,10 @@ use bald_pe_section_plan::{CallGraphOptions, Contribution};
 
 use bald_pe_write_types::{InputSectionRef, OutputSectionId};
 use rayon::prelude::*;
-use rustc_hash::{FxHashMap, FxHashSet};
 mod call_graph;
 pub mod import_key;
+pub mod import_role;
 pub mod order_file;
-
-/// An object's import group, and its place there (header, member or tail).
-type ImportRole = (Vec<u8>, u8);
 
 /// Sections whose contributions follow GNU import groups (header, members,
 /// tail): the import tables, and binutils 2.46 `dlltool -y`'s delay-import
@@ -122,15 +119,13 @@ pub fn order(
     // through the `.idata$7` member-to-header relocation and the descriptor's
     // header-to-tail relocation before sorting equal-name contributions.
     let mut import_group: Vec<Option<Vec<u8>>> = vec![None; objects.len()];
-    let mut import_role = vec![1u8; objects.len()]; // 0 header, 1 member, 2 tail
-    let mut import_heads: FxHashSet<Vec<u8>> = FxHashSet::default();
-    let mut tail_group: FxHashMap<Vec<u8>, Vec<u8>> = FxHashMap::default();
+    let mut import_role = vec![import_role::MEMBER; objects.len()];
+    let mut import_names = import_role::Names::default();
     // dlltool -y's delay-import header keeps its descriptor in `.text$2`
     // (its `.idata$2` is empty); members name the header's `__tailMerge_`
     // thunk instead of relocating `.idata$7`, and the descriptor's DLL name
     // field (offset 4) is the tail's symbol. GNU ld groups them by member
     // name, which keeps the same header, members, tail order.
-    let mut delay_heads: FxHashMap<Vec<u8>, Vec<u8>> = FxHashMap::default();
     // Few objects are import headers: find them in parallel.
     let delay_descriptors: Vec<(usize, bald_coff_types::Symbol)> = par
         .iter(objects)
@@ -151,7 +146,7 @@ pub fn order(
         let group = object.symbol_name(&descriptor).to_vec();
         for symbol in object.symbols.iter() {
             if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number > 0 {
-                delay_heads.insert(object.symbol_name(&symbol).to_vec(), group.clone());
+                import_names.late.insert(object.symbol_name(&symbol).to_vec(), group.clone());
             }
         }
         let si = descriptor.section_number as usize - 1;
@@ -163,11 +158,11 @@ pub fn order(
                 .symbols
                 .get(relocation.symbol.index())
                 .with_context(|| format!("{}: relocation symbol is outside the symbol table", object.name))?;
-            tail_group.insert(object.symbol_name(&symbol).to_vec(), group.clone());
+            import_names.tails.insert(object.symbol_name(&symbol).to_vec(), group.clone());
         }
-        import_heads.insert(group.clone());
+        import_names.heads.insert(group.clone());
         import_group[oi] = Some(group);
-        import_role[oi] = 0;
+        import_role[oi] = import_role::HEAD;
     }
     let headers: Vec<usize> = par
         .iter(objects)
@@ -195,9 +190,9 @@ pub fn order(
             else {
                 continue;
             };
-            import_heads.insert(group.clone());
+            import_names.heads.insert(group.clone());
             import_group[oi] = Some(group.clone());
-            import_role[oi] = 0;
+            import_role[oi] = import_role::HEAD;
             for relocation in object.relocs(si) {
                 if relocation.virtual_address != 12 {
                     continue;
@@ -206,17 +201,16 @@ pub fn order(
                     .symbols
                     .get(relocation.symbol.index())
                     .with_context(|| format!("{}: relocation symbol is outside the symbol table", object.name))?;
-                tail_group.insert(object.symbol_name(&symbol).to_vec(), group.clone());
+                import_names.tails.insert(object.symbol_name(&symbol).to_vec(), group.clone());
             }
         }
     }
     // Few names are heads or tails: rule out most others by length first.
     let lengths = bald_name_table::Lengths::of(
-        (import_heads.iter().chain(tail_group.keys()).chain(delay_heads.keys())).map(Vec::as_slice),
+        (import_names.heads.iter().chain(import_names.tails.keys()).chain(import_names.late.keys())).map(Vec::as_slice),
     );
-    // A member's group or a tail's, with its role.
-    let find = |object: &CoffObject<'_>| -> Result<Option<ImportRole>> {
-        let mut group = None;
+    let find = |object: &CoffObject<'_>| -> Result<Option<import_role::Role>> {
+        let mut leads = Vec::new();
         for section_index in 0..object.sections.len() {
             if object.section_name_at(section_index) != b".idata$7" {
                 continue;
@@ -226,36 +220,20 @@ pub fn order(
                     .symbols
                     .get(relocation.symbol.index())
                     .with_context(|| format!("{}: relocation symbol is outside the symbol table", object.name))?;
-                let name = object.symbol_name(&symbol);
-                if import_heads.contains(name) {
-                    group = Some((name.to_vec(), 1));
-                    break;
-                }
+                leads.push(object.symbol_name(&symbol));
             }
         }
-        if group.is_some() {
-            return Ok(group);
+        let (mut wanted, mut defined) = (Vec::new(), Vec::new());
+        for symbol in object.symbols.iter().filter(|symbol| symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL) {
+            let name = object.symbol_name(&symbol);
+            if symbol.section_number >= 0 && lengths.admits(name) {
+                if symbol.section_number == 0 { wanted.push(name) } else { defined.push(name) }
+            }
         }
-        // The names of external symbols that are defined here or are not.
-        let names = |defined: bool| {
-            (object.symbols.iter())
-                .filter(move |symbol| {
-                    symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
-                        && if defined { symbol.section_number > 0 } else { symbol.section_number == 0 }
-                })
-                .map(|symbol| object.symbol_name(&symbol))
-                .filter(|name| lengths.admits(name))
-        };
-        let member = names(false)
-            .find_map(|name| import_heads.get(name))
-            .or_else(|| names(false).find_map(|name| delay_heads.get(name)));
-        if let Some(group) = member {
-            return Ok(Some((group.clone(), 1)));
-        }
-        Ok(names(true).find_map(|name| tail_group.get(name)).map(|group| (group.clone(), 2)))
+        Ok(import_role::role(&import_names, &leads, &wanted, &defined))
     };
-    if !import_heads.is_empty() {
-        let found: Vec<Result<Option<ImportRole>>> = (par.iter(objects).zip(&import_group))
+    if !import_names.heads.is_empty() {
+        let found: Vec<Result<Option<import_role::Role>>> = (par.iter(objects).zip(&import_group))
             .map(|(object, group)| if group.is_some() { Ok(None) } else { find(object) })
             .collect();
         for (oi, found) in found.into_iter().enumerate() {
@@ -283,19 +261,7 @@ pub fn order(
 
     phase("pe-section-import-groups");
     // Names compare once, not in each comparison of their objects' sections.
-    let mut names: Vec<_> = import_group.iter().filter_map(Option::as_deref).collect();
-    names.sort_unstable();
-    names.dedup();
-    let ranks: Vec<usize> = if names.is_empty() {
-        Vec::new()
-    } else {
-        (par.iter(&import_group).zip(&import_role))
-            .map(|(group, &role)| {
-                let group = group.as_deref().map_or(0, |name| 1 + names.partition_point(|&other| other < name));
-                group * 3 + usize::from(role)
-            })
-            .collect()
-    };
+    let ranks = import_role::ranks(par, &import_group, &import_role);
     // A `$` suffix controls contribution order whatever the command-line order.
     // The stable sort keeps input order within each block of identical names,
     // except for the GNU import groups above.

@@ -36,8 +36,6 @@ struct Run<'a> {
     frames: u64,
 }
 
-const ATTRIBUTES: u32 = macho::S_ATTR_PURE_INSTRUCTIONS | macho::S_ATTR_SOME_INSTRUCTIONS;
-
 /// What [`super::merge`] places without an order file or a profile. `None`
 /// when the inputs need its one-by-one pass: sections of different types in
 /// one output section, huge ones, or an error to report.
@@ -91,24 +89,19 @@ pub fn merge(
     } else {
         Default::default()
     };
+    let room = super::Room { incremental, bounded, slack };
     par.iter_mut(&mut output).zip(&members).zip(&counts).with_max_len(1).try_for_each(|((out, groups), &count)| {
-        let roomy = incremental && !bounded.contains(&(out.segname.as_str(), out.sectname.as_str()));
+        let roomy = room.grows(out);
         out.parts.reserve_exact(count);
-        let mut end = 0u64;
         for row in groups.iter().flat_map(|group| &group.rows) {
-            let mask = (1u64 << row.align_pow2) - 1;
-            let offset = end.checked_add(u64::from(row.modulus).wrapping_sub(end) & mask)?;
-            let slot = if roomy {
-                bald_macho_core::incremental_atom_slot(&out.segname, &out.sectname, row.flags, row.size, slack)
-            } else {
-                row.size
+            let slot = room.slot(roomy, out, row.flags, row.size);
+            let seat = super::Seat {
+                modulus: u64::from(row.modulus),
+                align_pow2: u32::from(row.align_pow2),
+                flags: row.flags,
             };
-            end = offset.checked_add(slot)?;
-            out.align_pow2 = out.align_pow2.max(u32::from(row.align_pow2));
-            out.flags |= row.flags & ATTRIBUTES;
-            out.parts.push((row.atom, offset));
+            super::append(out, row.atom, seat, slot)?;
         }
-        out.extent = end.into();
         Some(())
     })?;
 
@@ -143,7 +136,7 @@ pub fn merge(
             store(tables, run.folded.iter().zip(places).map(|(&(atom, _), &place)| (atom, place)));
         });
     } else {
-        super::place_folded(&mut placements, folds);
+        super::place_folded(&mut placements, folds.iter());
     }
     super::place_within(&mut placements, offsets);
     par.into_iter(runs).for_each(drop);
@@ -159,9 +152,7 @@ fn gather<'a>(
     routing: &'a Routing,
 ) -> Option<Run<'a>> {
     let mut run = Run { groups: Vec::new(), folded: Vec::new(), frames: 0 };
-    let mut by_input = FxHashMap::default();
-    let mut by_name = FxHashMap::default();
-    let mut previous = None;
+    let mut routes = super::Routes::default();
     for &file in files {
         for (index, section) in objects[file].sections.iter().enumerate() {
             let atom = AtomId::from_indices_unchecked(file, index);
@@ -177,18 +168,11 @@ fn gather<'a>(
             if section.size >= 1 << 30 || section.align_pow2 >= 32 {
                 return None;
             }
-            let key = super::input_key(section);
-            let slot = match previous {
-                Some((prior, slot)) if prior == key => slot,
-                _ => *by_input.entry(key).or_insert_with(|| {
-                    let names = super::section_names(section, separate_cstrings, routing);
-                    *by_name.entry(names).or_insert_with(|| {
-                        run.groups.push(Group { first: section, names, rows: Vec::new() });
-                        run.groups.len() - 1
-                    })
-                }),
-            };
-            previous = Some((key, slot));
+            let slot = routes.find(section, separate_cstrings, routing);
+            if slot == run.groups.len() {
+                let names = super::section_names(section, separate_cstrings, routing);
+                run.groups.push(Group { first: section, names, rows: Vec::new() });
+            }
             let group = &mut run.groups[slot];
             if (group.first.flags ^ section.flags) & macho::SECTION_TYPE != 0 {
                 return None;

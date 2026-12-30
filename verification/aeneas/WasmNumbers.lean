@@ -45,7 +45,7 @@ structure Given (a : Assigned) (x : Selected) (l : Link) (k : Kept) (m : Memory)
       | some (j, _) => ∃ c q, m.base j = some c ∧ n = c+q ∧ q+pieceSize true bytes p ≤ m.rules.length j
   stack : ∀ top, a.stackTop = some top → l.options.stackSize ≤ top ∧ (top ≤ m.low ∨ m.high ≤ top-l.options.stackSize)
   table : ∀ o ∈ l.files, (importsOf o.module isTable).size ≠ 0 → o.symbols.all (·.kind != .table) = true → a.table = 0
-  low : l.options.movable = false → 0 < m.low ∧ ∀ t n, a.slot t = some n → 0 < n
+  low : l.options.movable = false → (m.ks ≠ [] → 0 < m.low) ∧ ∀ t n, a.slot t = some n → 0 < n
 
 theorem piece_room (strings : Bool) (b : ByteArray) (p : Nat) (le : p ≤ b.size) : p+pieceSize strings b p ≤ b.size := by
   unfold pieceSize
@@ -203,7 +203,8 @@ theorem numbers (h : Given a x l k m) (fits : a.Fits x l im) (sel : x.Fits l) (n
         obtain ⟨y, seg, _⟩ := Option.bind_eq_some_iff.mp num
         have := (laid.within at_ (x := ⟨some (.data f s p), n, pieceSize (Segment.strings y.1) y.2.1 p, Segment.strings y.1⟩) (by
           simp [Link.span?, seg])).1
-        exact Nat.lt_of_lt_of_le pos this
+        obtain ⟨i, _, hk, _⟩ := piece h fits at_ seg
+        exact Nat.lt_of_lt_of_le (pos fun none_ => by rw [none_] at hk; simp at hk) this
       | slot u => rw [fits.number] at at_; exact slots _ _ at_
       | _ => cases which
     marks := laid.marks named }

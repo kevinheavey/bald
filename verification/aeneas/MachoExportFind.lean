@@ -183,9 +183,9 @@ theorem walked {b : ByteArray} : ∀ (fuel : Nat) (stack : List (List UInt8 × N
               exact .inr ⟨_,List.mem_append_left _ k,m,via,kids',out⟩
           · exact .inr ⟨n,List.mem_append_right _ i,m,via,kids',out⟩
 
-/-- No edge is empty, and no two edges of a node start with the same byte. -/
-def Clear (b : ByteArray) : Prop := ∀ path p here kids, visit b path p = .ok (here,kids) →
-  (∀ k ∈ kids, path.length < k.1.length) ∧ kids.Pairwise fun a c => a.1[path.length]? ≠ c.1[path.length]?
+/-- Below `root`, no edge is empty, and no two edges of a node start with the same byte. -/
+def Clear (b : ByteArray) (root : List UInt8 × Nat) : Prop := ∀ n here kids, Reach b root n → visit b n.1 n.2 = .ok (here,kids) →
+  (∀ k ∈ kids, n.1.length < k.1.length) ∧ kids.Pairwise fun a c => a.1[n.1.length]? ≠ c.1[n.1.length]?
 
 theorem children_longer {b : ByteArray} {path : List UInt8} : ∀ (k q : Nat) (kids : List (List UInt8 × Nat)),
     children b path k q = .ok kids → ∀ x ∈ kids, path <+: x.1
@@ -228,7 +228,7 @@ theorem visit_start {b : ByteArray} {path : List UInt8} {p : Nat} {here kids} (h
     · cases e
     · cases e; rfl
 
-theorem seek_found {b : ByteArray} (clear : Clear b) (whole : List UInt8) (root : List UInt8 × Nat)
+theorem seek_found {b : ByteArray} (whole : List UInt8) (root : List UInt8 × Nat) (clear : Clear b root)
     (all : ∀ m, Reach b root m → ∃ r, visit b m.1 m.2 = .ok r)
     (plain : ∀ m x kids, Reach b root m → visit b m.1 m.2 = .ok (some x,kids) → leafOf x.1 x.2 ≠ none) :
     ∀ (fuel : Nat) (n : List UInt8 × Nat), Reach b root n → n.1 <+: whole → whole.length - n.1.length < fuel →
@@ -239,7 +239,7 @@ theorem seek_found {b : ByteArray} (clear : Clear b) (whole : List UInt8) (root 
   | fuel+1, n, via, starts, small => by
     obtain ⟨⟨here,kids⟩,read⟩ := all n via
     obtain ⟨q,first,rest,named⟩ := visit_start read fun x e => plain n x kids via (e ▸ read)
-    obtain ⟨long,differ⟩ := clear _ _ _ _ read
+    obtain ⟨long,differ⟩ := clear _ _ _ via read
     simp only [seek,first,Option.bind_some]
     by_cases ends : n.1 = whole
     · rw [ite_eq_left ends]
@@ -291,7 +291,7 @@ theorem seek_found {b : ByteArray} (clear : Clear b) (whole : List UInt8) (root 
         simp only [cut,decide_eq_true_eq] at fits
         have := long k i
         have := fits.2.length_le
-        obtain ⟨o,run,yes,no⟩ := seek_found clear whole root all plain fuel k (via.trans (.step read i (.refl _))) fits.2 (by omega)
+        obtain ⟨o,run,yes,no⟩ := seek_found whole root clear all plain fuel k (via.trans (.step read i (.refl _))) fits.2 (by omega)
         have sole (j) (h : j ∈ kids) (s : j.1 <+: whole) : j = k := by
           obtain ⟨u,hu,rfl⟩ := List.getElem_of_mem h
           obtain ⟨v,hv,rfl⟩ := List.getElem_of_mem i
@@ -310,7 +310,7 @@ theorem seek_found {b : ByteArray} (clear : Clear b) (whole : List UInt8) (root 
 /-- If the reference can read a trie whose exports are plain and whose edges are distinct, the lookup succeeds for every
 name. It gives the export that the reference lists under that name, and none if the reference lists none. -/
 theorem lookup_reads (wide : Wide) (d sought : Slice Std.U8) (some_ : d.val ≠ []) {entries : List (List UInt8 × ByteArray)}
-    (read : MachoLink.Tables.Trie.read (bytes d.val) = .ok entries) (clear : Clear (bytes d.val))
+    (read : MachoLink.Tables.Trie.read (bytes d.val) = .ok entries) (clear : Clear (bytes d.val) ([],0))
     (plain : ∀ x ∈ entries, leafOf x.1 x.2 ≠ none) :
     ∃ o, bald_macho_incr_exports.lookup d sought = ok (some o) ∧
       (∀ leaf, (sought.val.map raw,leaf) ∈ entries → o.map (exported (sought.val.map raw)) = leafOf (sought.val.map raw) leaf) ∧
@@ -318,7 +318,7 @@ theorem lookup_reads (wide : Wide) (d sought : Slice Std.U8) (some_ : d.val ≠ 
   obtain ⟨all,found⟩ := walked _ _ _ _ read
   have found (x) : x ∈ entries ↔ ∃ m, Reach (bytes d.val) ([],0) m ∧ ∃ kids, visit (bytes d.val) m.1 m.2 = .ok (some x,kids) := by
     simpa using found x
-  obtain ⟨o,run,yes,no⟩ := seek_found clear (sought.val.map raw) ([],0) (all _ (by simp))
+  obtain ⟨o,run,yes,no⟩ := seek_found (sought.val.map raw) ([],0) clear (all _ (by simp))
     (fun m x kids r v => plain x ((found x).mpr ⟨m,r,kids,v⟩)) (sought.val.length+1) ([],0) (.refl _) (List.nil_prefix) (by simp)
   obtain ⟨r,go,is⟩ := lookup_seeks wide d sought some_
   rw [run] at is

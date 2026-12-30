@@ -10,7 +10,7 @@ variable {σ : Type} [Foreign σ] [Calls σ]
 abbrev Pair := Std.U32 × Std.U32
 
 /-- What a section with this role goes with. -/
-def parent? : Option (bald_pe_comdat.Comdat (σ := σ)) → Option bald_pe_write_types.InputSectionId
+def parent? : Option bald_pe_comdat.Comdat → Option bald_pe_write_types.InputSectionId
   | some (.Associative p) => some p
   | some (.LocalOnlyAssociative p) => some p
   | _ => none
@@ -69,7 +69,7 @@ theorem next_ok {T : Type} {s : Slice T} {n : Nat} {count : Std.Usize} {o it'}
 
 omit [Calls σ] in
 /-- **The list is sorted and complete.** -/
-theorem rows_exact {kept : Slice Bool} {roles : Slice (Option (bald_pe_comdat.Comdat (σ := σ)))} {rows : alloc.vec.Vec Pair}
+theorem rows_exact {kept : Slice Bool} {roles : Slice (Option bald_pe_comdat.Comdat)} {rows : alloc.vec.Vec Pair}
     (run : walk.children kept roles = ok rows) : Sorted rows.val ∧
       ∀ (i : Nat) role p, roles.val[i]? = some role → parent? role = some p → kept.val[i]? = some true → i < 2^32 → ∃ c : Std.U32, (p, c) ∈ rows.val ∧ c.val = i := by
   unfold walk.children at run

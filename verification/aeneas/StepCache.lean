@@ -203,7 +203,30 @@ theorem start_exact (s : relocations.Slots) (symbols : Std.Usize) (fresh : Fresh
       have := (old p hp).2
       rw [known,ite_eq_right (fun e => by rw [e] at this; omega)]
 
+/-- A symbol with one step in section 3. -/
+private def one : relocations.Pairs := ⟨3#u32,1#u32,Array.make 2#usize [(5#u16,123#u32),(0#u16,0#u32)]⟩
+private theorem one_sound : Sound one := by simp [Sound,one]
+private theorem one_known : known one 3#u32 = [(5#u16,123#u32)] := by simp [known,one,Array.make]
+
+/-- The step is found, a second one goes next to it, and the next section starts with neither. -/
+theorem shared_steps : relocations.Pairs.find one 3#u32 5#u16 = ok (some 123#u32) ∧
+    (∃ q, relocations.Pairs.insert one 3#u32 7#u16 9#u32 = ok (true,q) ∧ known q 3#u32 = [(5#u16,123#u32),(7#u16,9#u32)]) ∧
+    ∃ g t, relocations.Slots.start ⟨3#u32,.from [one] (by simp; scalar_tac),alloc.vec.Vec.new _,alloc.vec.Vec.new _⟩ 2#usize = ok (g,t) ∧
+      t.pairs.val.length = 2 ∧ ∀ p ∈ t.pairs.val, known p g = [] := by
+  refine ⟨?_,?_,?_⟩
+  · rw [find_exact one one_sound,one_known]; rfl
+  · obtain ⟨q,run,_,_,is⟩ := insert_exact one one_sound 3#u32 7#u16 9#u32
+    rw [one_known] at run is
+    exact ⟨q,run,is⟩
+  · have fresh : Fresh ⟨3#u32,.from [one] (by simp; scalar_tac),alloc.vec.Vec.new _,alloc.vec.Vec.new _⟩ := by
+      intro p mem
+      obtain rfl : p = one := by simpa using mem
+      exact ⟨one_sound,by simp [one]⟩
+    obtain ⟨g,t,run,_,_,_,_,_,len,none_⟩ := start_exact _ 2#usize fresh
+    exact ⟨g,t,run,by simpa using len,none_⟩
+
 #print axioms find_exact
 #print axioms insert_exact
 #print axioms start_exact
+#print axioms shared_steps
 end bald_pe_image_relocations

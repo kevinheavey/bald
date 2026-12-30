@@ -346,9 +346,9 @@ pub fn relocate(
             .copy_from_slice(&records);
     }
     if arch.is_64() {
-        rewrite_tls_descriptor_offsets::<{ size_of::<[u64; 3]>() }>(output, sections, objects)?;
+        rewrite_tls_descriptor_offsets::<true>(output, sections, objects)?;
     } else {
-        rewrite_tls_descriptor_offsets::<{ size_of::<[u32; 3]>() }>(output, sections, objects)?;
+        rewrite_tls_descriptor_offsets::<false>(output, sections, objects)?;
     }
     Ok(written)
 }
@@ -400,16 +400,11 @@ fn check_tlv_got(context: &RelocContext<'_>) -> Result<()> {
 
 /// Convert each TLS descriptor's linked address into an offset in the TLS
 /// template, rejecting foreign sections that overlap that template.
-/// The descriptor is three target pointers. Its stride also fixes the field width.
-fn rewrite_tls_descriptor_offsets<const RECORD: usize>(
+fn rewrite_tls_descriptor_offsets<const WIDE: bool>(
     output: &mut [u8],
     sections: &[OutSec],
     objects: &[MachoObject],
 ) -> Result<()> {
-    let pointer = const {
-        assert!(matches!(RECORD, 12 | 24));
-        RECORD / 3
-    };
     if !sections.iter().any(|section| section.flags & SECTION_TYPE == S_THREAD_LOCAL_VARIABLES) {
         return Ok(());
     }
@@ -457,19 +452,7 @@ fn rewrite_tls_descriptor_offsets<const RECORD: usize>(
                 .checked_add(usize::try_from(size)?)
                 .filter(|&end| end <= output.len())
                 .context("Mach-O TLS descriptor section is outside the output")?;
-            let (records, partial) = output[offset..end].as_chunks_mut::<RECORD>();
-            // A tlv_descriptor is { thunk, key, offset }: three pointer-sized words.
-            for record in records {
-                let field = &mut record[2 * pointer..];
-                let mut word = [0u8; 8];
-                word[..pointer].copy_from_slice(field);
-                let value = u64::from_le_bytes(word);
-                // A zero-sized variable may start where the template ends.
-                if value >= tls_base && value <= tls_end {
-                    field.copy_from_slice(&(value - tls_base).to_le_bytes()[..pointer]);
-                }
-            }
-            if !partial.is_empty() {
+            if !bald_macho_reloc_field::descriptor::offsets::<WIDE>(&mut output[offset..end], tls_base, tls_end) {
                 bail!("Mach-O TLS descriptor section has a partial descriptor");
             }
         }

@@ -190,11 +190,14 @@ theorem members_grouped {functions globals tags : Std.Usize} {kept : Bool} {es :
 
 /-! ## What an object discards -/
 
-/-- What Bald's sets of names have to do. LTO refuses no group. -/
-structure Sets (has : hashbrown_1.set.HashSet Str foldhash.fast.RandomState allocator_api2.stable.alloc.global.Global → Str → Prop) : Prop where
-  native : ∀ {s z b}, hashbrown_1.set.HashSet.contains alloc.string.String.Insts.CoreCmpEq alloc.string.String.Insts.CoreHashHash
+/-- Code generation has rejected none of an object's groups. The set for that is empty without bitcode. -/
+def Unrejected (s : hashbrown_1.set.HashSet String foldhash.fast.RandomState allocator_api2.stable.alloc.global.Global) : Prop :=
+  ∀ z b, hashbrown_1.set.HashSet.contains alloc.string.String.Insts.CoreCmpEq alloc.string.String.Insts.CoreHashHash
     foldhash.fast.RandomState.Insts.CoreHashBuildHasherFoldHasher allocator_api2.stable.alloc.global.Global.Insts.Allocator_api2StableAllocAllocator
     Str.Insts.CoreHashHash (equivalent.Equivalent.Blanket Str.Insts.CoreCmpEq alloc.string.String.Insts.CoreBorrowBorrowStr) s z = ok b → b = false
+
+/-- What Bald's sets of names have to do. -/
+structure Sets (has : hashbrown_1.set.HashSet Str foldhash.fast.RandomState allocator_api2.stable.alloc.global.Global → Str → Prop) : Prop where
   insert : ∀ {s z b s'}, hashbrown_1.set.HashSet.insert (Shared0A.Insts.CoreCmpEq Str.Insts.CoreCmpEq) (Shared0T.Insts.CoreHashHash Str.Insts.CoreHashHash)
     foldhash.fast.RandomState.Insts.CoreHashBuildHasherFoldHasher allocator_api2.stable.alloc.global.Global.Insts.Allocator_api2StableAllocAllocator
     s z = ok (b,s') → (b = true ↔ ¬has s z) ∧ ∀ y, has s' y ↔ has s y ∨ y = z
@@ -448,7 +451,7 @@ open Classical in
 def Chooses (s : Str → Prop) (c c' : Comdat) (t : Str → Prop) : Prop :=
   c' = {c with discarded := decide (s c.«name»)} ∧ ∀ y, t y ↔ s y ∨ y = c.«name»
 
-theorem choose_exact {gs gs' : Slice Comdat} {rejected selected selected' b} {has} (sets : Sets has)
+theorem choose_exact {gs gs' : Slice Comdat} {rejected selected selected' b} {has} (sets : Sets has) (none_ : Unrejected rejected)
     (run : comdat.select gs rejected selected = ok (b,gs',selected')) :
     Through Chooses (has selected) gs.val gs'.val (has selected') ∧ (b = false → gs' = gs) := by
   unfold comdat.select at run
@@ -484,7 +487,7 @@ theorem choose_exact {gs gs' : Slice Comdat} {rejected selected selected' b} {ha
     have hc' : gs[k] = c := hc
     simp only [hc'] at one
     obtain ⟨b,no,one⟩ := bind_ok.mp one
-    cases sets.native no
+    cases none_ _ _ no
     simp only [Bool.false_eq_true,ite_false] at one
     obtain ⟨⟨sel',gone,b1⟩,taken,one⟩ := bind_ok.mp one
     obtain ⟨⟨fresh,s2⟩,put,taken⟩ := bind_ok.mp taken
@@ -538,6 +541,7 @@ structure Tidy (o : Object) : Prop where
   names : o.comdats.val.Pairwise (·.«name» ≠ ·.«name»)
   once : o.comdats.val.Pairwise fun c d => ∀ p ∈ members o c, p ∉ members o d
   after : ∀ c ∈ o.comdats.val, ∀ e ∈ c.entries.val, After o.imports.val.length o.globals.val.length o.tag_imports.val.length e
+  unrejected : Unrejected o.rejected_comdats
 
 /-- The members of each group say what was decided about it, and nothing else is lost. -/
 structure Marked (o : Object) : Prop where
@@ -602,10 +606,10 @@ theorem Same.members {o o' : Object} (h : Same o o') (c : Comdat) : members o' c
 
 /-- The groups are decided on and the members are marked. -/
 theorem taken {o o1 o' : Object} {v : alloc.vec.Vec Comdat} {s gs : Slice Comdat} {rejected selected selected' b} {has} (sets : Sets has) (tidy : Tidy o)
-    (run : comdat.select s rejected selected = ok (b,gs,selected')) (s_ : s.val = o.comdats.val) (v_ : v.val = gs.val)
+    (none_ : rejected = o.rejected_comdats) (run : comdat.select s rejected selected = ok (b,gs,selected')) (s_ : s.val = o.comdats.val) (v_ : v.val = gs.val)
     (o1_ : o1 = {o with comdats := v}) (mark : comdat.mark_members o1 = ok o') : Takes (has selected) o o' (has selected') := by
   classical
-  obtain ⟨through,_⟩ := choose_exact sets run
+  obtain ⟨through,_⟩ := choose_exact sets (none_ ▸ tidy.unrejected) run
   rw [s_] at through
   obtain ⟨a,d⟩ := chosen through tidy.names
   have d : o1.comdats.val = o.comdats.val.map (fun c => {c with discarded := decide (has selected c.«name»)}) := by rw [o1_]; exact v_.trans d
@@ -723,9 +727,9 @@ theorem settled {active : List Bool} {l : List Nat} : ∀ {os os' : List Object}
             have : j' ≠ i := by rintro rfl; exact n1 (List.mem_of_getElem? hj')
             exact .inr ⟨k',by omega,j',hj',h,x,by rw [first.2.1 j' (.inl this)]; exact hx,d⟩
 
-theorem next_pair {l : Slice Object} {b : Slice Bool} {k : Nat} (size : b.val.length = l.val.length) {o z' nb}
+theorem next_pair {β : Type} {l : Slice Object} {b : Slice β} {k : Nat} (size : b.val.length = l.val.length) {o z' nb}
     (run : core.iter.adapters.zip.Zip.Insts.CoreIterTraitsIteratorIteratorPair.next_mut (core.iter.traits.iterator.IteratorSliceIterMut Object)
-      (core.iter.traits.iterator.IteratorSliceIter Bool) ⟨⟨l,k⟩,⟨b,k⟩⟩ = ok (o,z',nb)) :
+      (core.iter.traits.iterator.IteratorSliceIter β) ⟨⟨l,k⟩,⟨b,k⟩⟩ = ok (o,z',nb)) :
     (∃ x y, l.val[k]? = some x ∧ b.val[k]? = some y ∧ o = some (x,y) ∧ z' = ⟨⟨l,k+1⟩,⟨b,k+1⟩⟩ ∧
       ∀ later x' y', nb later (some (x',y')) = {later with fst := {later.fst with slice := later.fst.slice.setAtNat k x'}}) ∨
     l.val.length ≤ k ∧ o = none ∧ z' = ⟨⟨l,k⟩,⟨b,k⟩⟩ ∧ ∀ later, nb later none = later := by
@@ -852,7 +856,7 @@ theorem objects_exact {os os' : Slice Object} {active : Slice Bool} {selected se
         obtain ⟨x',mark,one⟩ := bind_ok.mp one
         refine ⟨x',sel',?_,(same one).symm⟩
         rw [ite_eq_left on]
-        exact taken sets (tidy x (List.mem_of_getElem? hx)) choose rfl rfl rfl mark
+        exact taken sets (tidy x (List.mem_of_getElem? hx)) rfl choose rfl rfl rfl mark
     · exact ⟨x,sel,by rw [ite_eq_right off]; exact ⟨rfl,rfl⟩,(same one).symm⟩
   · cases same one
     simp only [put]
@@ -902,11 +906,11 @@ theorem again {o o' : Object} {selected selected' b} {has} (sets : Sets has) (ti
     have := same run
     simp only [Prod.mk.injEq] at this
     obtain ⟨rfl,rfl,rfl⟩ := this
-    exact ⟨taken sets tidy choose rfl rfl rfl mark,fun no => by rw [no] at yes; cases yes⟩
+    exact ⟨taken sets tidy rfl choose rfl rfl rfl mark,fun no => by rw [no] at yes; cases yes⟩
   · have := same run
     simp only [Prod.mk.injEq] at this
     obtain ⟨rfl,rfl,rfl⟩ := this
-    obtain ⟨through,still⟩ := choose_exact sets choose
+    obtain ⟨through,still⟩ := choose_exact sets tidy.unrejected choose
     cases still (by simpa using quiet)
     obtain ⟨a,d⟩ := chosen through tidy.names
     exact ⟨⟨a,rfl,d,before,fun _ _ h => h,fun _ _ _ => rfl⟩,fun _ => rfl⟩
@@ -915,11 +919,12 @@ theorem again {o o' : Object} {selected selected' b} {has} (sets : Sets has) (ti
 theorem regroups_right {os os' : Slice Object} {active : Slice Bool} {parse : Slice Std.Usize} {selected selected' b} {has} (sets : Sets has)
     (run : comdat.reselect_comdats os active parse selected = ok (b,os',selected')) (tidy : ∀ o ∈ os.val, Tidy o)
     (before : ∀ (i : Nat) o, active.val[i]? = some true → os.val[i]? = some o → Marked o) (once : (parse.val.map (·.val)).Nodup)
-    (fresh : ∀ z, ¬has selected z) : Settled active.val os.val os'.val (parse.val.map (·.val)) ∧ (b = false → os' = os) := by
+    (fresh : ∀ z, ¬has selected z) : Settled active.val os.val os'.val (parse.val.map (·.val)) ∧ (b = false → os' = os) ∧
+      ∀ i : Nat, active.val[i]? ≠ some true → os'.val[i]? = os.val[i]? := by
   suffices h : Each (Next active.val) (os.val,has selected) (parse.val.map (·.val)) (os'.val,has selected') ∧ (b = false → os' = os) by
     obtain ⟨h,quiet⟩ := h
-    obtain ⟨a,_,c⟩ := settled h once
-    exact ⟨⟨a,fun hj on ho => by simpa only [fresh,false_or] using c _ _ _ hj on ho⟩,quiet⟩
+    obtain ⟨a,o,c⟩ := settled h once
+    exact ⟨⟨a,fun hj on ho => by simpa only [fresh,false_or] using c _ _ _ hj on ho⟩,quiet,fun i off => o i (.inr off)⟩
   unfold comdat.reselect_comdats at run
   obtain ⟨it,into_,run⟩ := bind_ok.mp run
   have : it = ⟨parse,0⟩ := by simpa [SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter,eq_comm] using into_

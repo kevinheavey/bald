@@ -1,9 +1,9 @@
 use crate::lld_link_fixture::Image;
-use crate::support::header_section_names;
+use crate::support::{bald_as, header_section_names};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_drivers::{CheckedCommand, uncached};
-use bald_test_support_pe::pe::{P, PeCommand, pe_section};
+use bald_test_support_pe::pe::{P, PeCommand, pe_section, readobj, reference_mingw_ld};
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
@@ -515,6 +515,40 @@ fn a34_coffin_13_only_the_last_directive_section_counts() {
     let (rdata, contents) = pe_section(&image, b".rdata");
     let directory = (export_rva - rdata) as usize;
     assert_eq!(Le::get_at::<u32>(&contents, directory + 24), 1, "LLD 23 exports only `bar`");
+}
+
+/// GNU ld finds an object's `.drectve` section by its name, which gives the
+/// first of several. It ignores the others, even if the first is empty.
+#[test]
+fn gnu_ld_obeys_only_the_first_directive_section() {
+    let Some(t) = P::with_llvm("llvm-readobj") else { return };
+    for (parts, exports) in [
+        ([" -export:foo ", " -export:bar "], &["foo"][..]),
+        ([" -exclude-symbols:foo ", " -exclude-symbols:bar "], &["bar", "main"]),
+        (["", " -export:bar "], &["bar", "foo", "main"]),
+    ] {
+        let mut object = Coff::new(AMD64);
+        object.section(".text", TEXT, &[0xc3, 0xc3, 0xc3], &[]);
+        for part in parts {
+            object.section(".drectve", 0x0010_0a00, part.as_bytes(), &[]);
+        }
+        for (at, name) in ["main", "foo", "bar"].into_iter().enumerate() {
+            object.symbol(name, at as u32, 1, 0x20, EXTERNAL, &[]);
+        }
+        let input = object.write(&t, "a.obj");
+        let image = t.path("a.dll");
+        for linker in [Some(bald_as(&t, "x86_64-w64-mingw32-ld")), reference_mingw_ld()].into_iter().flatten() {
+            let mut link = uncached(&linker);
+            link.args(["-m", "i386pep", "--shared", "-e", "main", "-o"]).arg(&image).arg(&input);
+            if parts[0].contains("exclude") {
+                link.arg("--export-all-symbols");
+            }
+            link.checked_output();
+            let text = readobj(&["--coff-exports"], &image);
+            let names = text.lines().filter_map(|line| line.trim().strip_prefix("Name: ")).collect::<Vec<_>>();
+            assert_eq!(names, exports, "{} {parts:?}", linker.display());
+        }
+    }
 }
 
 /// A resolved weak alias is, in LLD, a byte copy of its target's `Defined`

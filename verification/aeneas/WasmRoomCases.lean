@@ -34,4 +34,15 @@ def RoomPlain := written (push_padded false (alloc.vec.Vec.new Std.U8) (image [1
 def RoomCounted := written (push_padded true (alloc.vec.Vec.new Std.U8) (image [11#u8,2#u8,0#u8,7#u8]) data)
 def RoomCopy := written (grow (alloc.vec.Vec.new Std.U8) (image [1#u8,2#u8,0#u8,7#u8]) types true)
 
+/-- Whether something needs an address. -/
+def told : core.ops.function.FnOnce Bool Unit Bool where call_once b _ := ok b
+
+/-- Where data starts after an empty stack: with something to address, without, and at a base that a loader gives. -/
+def starts : List (Option Nat) :=
+  [(none, true), (none, false), (some 0#u64, true)].map fun (base, needs) =>
+    match (data_start told base (some 0#u64) needs).match with
+    | .ok n => some n.val
+    | _ => none
+def StartNull := starts
+
 end WasmRoomCases

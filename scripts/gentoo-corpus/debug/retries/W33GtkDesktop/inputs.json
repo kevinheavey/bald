@@ -1,0 +1,493 @@
+{
+  "base": {
+    "offset": 512,
+    "pack": "data/pack-00004.tar",
+    "sha256": "856d1ed53415d68899494d9f240c66e08892ae1942998cd78337d65631590843",
+    "stored_size": 492624410
+  },
+  "built": {
+    "dev-python/docutils-0.23": "abi_x86_64 amd64 elibc_glibc kernel_linux python_targets_python3_14",
+    "dev-util/gdbus-codegen-2.88.4": "abi_x86_64 amd64 elibc_glibc kernel_linux python_single_target_python3_14",
+    "x11-base/xorg-proto-2025.1": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+    "x11-misc/shared-mime-info-2.5.1": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+  },
+  "common": {
+    "app-accessibility/at-spi2-core-2.60.7": {
+      "build_time": "1796734851",
+      "md5": "75c4b560af8da4ede6ab6a0f02afef23",
+      "offset": 152485376,
+      "pack": "data/pack-00204.tar",
+      "sha256": "cbe9fe824d66868af86d0310e3d7bb025b6cf396b4cbf741c5cc56c52ea45a30",
+      "slot": "2",
+      "stored_size": 584039,
+      "use": "abi_x86_64 amd64 elibc_glibc introspection kernel_linux python_targets_python3_14"
+    },
+    "dev-libs/fribidi-1.0.16": {
+      "build_time": "1796721245",
+      "md5": "19c083042f2e1f36310b1d7565284e03",
+      "offset": 16017408,
+      "pack": "data/pack-00201.tar",
+      "sha256": "1951f026b7b03efce9357cd5a85b9c373c5ec5274d9ae1914c5d6d776ea19a96",
+      "slot": "0",
+      "stored_size": 82897,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "dev-libs/glib-2.88.4-r1": {
+      "build_time": "1796734168",
+      "md5": "53d54e71361346ba1eb0fb1f9b9c97cf",
+      "offset": 249955328,
+      "pack": "data/pack-00204.tar",
+      "sha256": "ebe2235f913e850f7c574df6203d9c0d0e23eda5e708642705f1f1e1367a79e8",
+      "slot": "2",
+      "stored_size": 4072487,
+      "use": "abi_x86_64 amd64 elf elibc_glibc introspection kernel_linux mime xattr"
+    },
+    "media-gfx/graphite2-1.3.14_p20210810-r5": {
+      "build_time": "1773589365",
+      "md5": "7149601b3d082fd3fd12933e65eb34bc",
+      "offset": 7889408,
+      "pack": "data/pack-00201.tar",
+      "sha256": "07734484b45472edce424c6d50aaedff231ded6b8ef30a63bd3d003ab582c61c",
+      "slot": "0",
+      "stored_size": 127166,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "media-libs/fontconfig-2.18.4": {
+      "build_time": "1796721228",
+      "md5": "f28a9cb0218bc307872238d6330be51d",
+      "offset": 339504640,
+      "pack": "data/pack-00201.tar",
+      "sha256": "8940e7cb229cc46acd47a0c743bfab1ddce29638fc27abaef311b63ab45086f4",
+      "slot": "1.0",
+      "stored_size": 535029,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux nls"
+    },
+    "media-libs/freetype-2.15.0": {
+      "build_time": "1794401880",
+      "md5": "8f34125ca2dfa471b8c1d6fe264938a2",
+      "offset": 16359936,
+      "pack": "data/pack-00201.tar",
+      "sha256": "1c807bac8167e9ba91e52c9a11f50c1d3096f0f538327a9f4fc85dbb0fa91b50",
+      "slot": "2",
+      "stored_size": 621466,
+      "use": "abi_x86_64 adobe-cff amd64 bzip2 cleartype-hinting elibc_glibc harfbuzz kernel_linux png"
+    },
+    "media-libs/harfbuzz-12.3.2": {
+      "build_time": "1796734401",
+      "md5": "6ced209deecf057ad724f3ef613695aa",
+      "offset": 19622912,
+      "pack": "data/pack-00201.tar",
+      "sha256": "26a55486748f321ce47d90ff1c2723a324b481e4728d666218e52860a55c3307",
+      "slot": "0/6.0.0",
+      "stored_size": 1302761,
+      "use": "abi_x86_64 amd64 cairo elibc_glibc glib graphite introspection kernel_linux truetype"
+    },
+    "media-libs/libepoxy-1.5.10-r3": {
+      "build_time": "1796721536",
+      "md5": "9228405479bf72a0f92e9b203b889e5c",
+      "offset": 112256512,
+      "pack": "data/pack-00204.tar",
+      "sha256": "bb60ee9370dee596f3fd37712a9cd4caee0d60978b3a6e7d5089f934ff9e9e05",
+      "slot": "0",
+      "stored_size": 331878,
+      "use": "X abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "media-libs/libglvnd-1.7.0": {
+      "build_time": "1796721486",
+      "md5": "276fb008d3cd4923cc16fb95d9565dd3",
+      "offset": 343598592,
+      "pack": "data/pack-00201.tar",
+      "sha256": "8eb76fb37b869a02e61beaaef100e7a3730fc219dcd4a741d4d27cdb4ddf9736",
+      "slot": "0",
+      "stored_size": 356794,
+      "use": "X abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "media-libs/libpng-1.6.59-r1": {
+      "build_time": "1793092319",
+      "md5": "8718d24bb78292be0a06be3791b54335",
+      "offset": 340791808,
+      "pack": "data/pack-00201.tar",
+      "sha256": "8a6e6c8a211a44706186553d195be90b6618993d4f12d709e9e354f4b498c371",
+      "slot": "0/16",
+      "stored_size": 382338,
+      "use": "abi_x86_64 amd64 cpu_flags_x86_sse elibc_glibc kernel_linux"
+    },
+    "sys-apps/dbus-1.16.6": {
+      "build_time": "1796832057",
+      "md5": "473e1407c373ae64057c1298ef94e339",
+      "offset": 211430400,
+      "pack": "data/pack-00204.tar",
+      "sha256": "e6cda45ed481ffdb3876d513a4d67b1fc1f819eb8268f731d609d0ef80111448",
+      "slot": "0",
+      "stored_size": 542224,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "x11-libs/cairo-1.18.4-r1": {
+      "build_time": "1796721953",
+      "md5": "c51fdd9639a726c89c2068c47fd9fdc6",
+      "offset": 343955968,
+      "pack": "data/pack-00201.tar",
+      "sha256": "8f3d6829ad0e9dd5939e12be2efad02e549ae421006c2edaed06d2c76451d966",
+      "slot": "0",
+      "stored_size": 768099,
+      "use": "X abi_x86_64 amd64 elibc_glibc glib kernel_linux"
+    },
+    "x11-libs/gdk-pixbuf-2.44.8": {
+      "build_time": "1796734382",
+      "md5": "8d3acf87fabf975970afcff43063218d",
+      "offset": 180358144,
+      "pack": "data/pack-00204.tar",
+      "sha256": "d2572cc1b91e65acb97c8881a44a3e5d6a18481277885f8b6d37f4e316bd7ce9",
+      "slot": "2",
+      "stored_size": 518326,
+      "use": "abi_x86_64 amd64 elibc_glibc introspection kernel_linux"
+    },
+    "x11-libs/gtk+-3.24.52": {
+      "build_time": "1796734897",
+      "md5": "6b852a48608fc0ae762cf98844893b98",
+      "offset": 21680640,
+      "pack": "data/pack-00201.tar",
+      "sha256": "2b4b4280e764771255cb60c2afeddb9ce7463932de764654497843ae3eca87b3",
+      "slot": "3",
+      "stored_size": 8906366,
+      "use": "X abi_x86_64 amd64 elibc_glibc introspection kernel_linux"
+    },
+    "x11-libs/libX11-1.8.14": {
+      "build_time": "1793006020",
+      "md5": "d242c07dbffd020424a4ed1eed7147d9",
+      "offset": 7102976,
+      "pack": "data/pack-00007.tar",
+      "sha256": "9284d2ace53ef6bb33ab6a014b507b6a772d39cc389b29d6718de15d043c72f3",
+      "slot": "0",
+      "stored_size": 836041,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "x11-libs/libXau-1.0.12": {
+      "build_time": "1773587969",
+      "md5": "75e64da990361b65d09f6b673e1474b7",
+      "offset": 192415232,
+      "pack": "data/pack-00201.tar",
+      "sha256": "5a133862abf3181b63c03794c4845ed28d52818933b7fd32039d69d37db1f820",
+      "slot": "0",
+      "stored_size": 51112,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "x11-libs/libXcomposite-0.4.7": {
+      "build_time": "1796721502",
+      "md5": "215a88d30c3d7613476f0fd3b2faa7a4",
+      "offset": 282029568,
+      "pack": "data/pack-00201.tar",
+      "sha256": "6a0e702f5295feab956da537cefb1544e732012af93a77970e14104dc52c7b44",
+      "slot": "0",
+      "stored_size": 50529,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "x11-libs/libXcursor-1.2.3": {
+      "build_time": "1773597267",
+      "md5": "87023b523c0437546a5e849c6978cbc4",
+      "offset": 125191168,
+      "pack": "data/pack-00201.tar",
+      "sha256": "3894e9cc7cb4219218e6434fe27645ed9a1ea3ae652c3ada66a3a1d9f67d4732",
+      "slot": "0",
+      "stored_size": 66255,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "x11-libs/libXdamage-1.1.7": {
+      "build_time": "1796721507",
+      "md5": "6aac4a7012584803eccdebc138852131",
+      "offset": 346050048,
+      "pack": "data/pack-00201.tar",
+      "sha256": "9358e0f8f18070847560e22a48f5fdefebaa107f269c6c3a9a545840a4874f22",
+      "slot": "0",
+      "stored_size": 49682,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "x11-libs/libXdmcp-1.1.5": {
+      "build_time": "1773593077",
+      "md5": "1c4ccdc91d9616f79b93c3b1ef492dab",
+      "offset": 33083392,
+      "pack": "data/pack-00201.tar",
+      "sha256": "2db4621d726f95167d22599fc70677a9fb635f1e491217fb138f692a32559cbb",
+      "slot": "0",
+      "stored_size": 53780,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "x11-libs/libXext-1.3.7": {
+      "build_time": "1775207611",
+      "md5": "fc5cf4b8d764ac2662462e9ebd4d686a",
+      "offset": 115655680,
+      "pack": "data/pack-00003.tar",
+      "sha256": "7d6bb8b75d2a49f9cef70eeb1a00d2f5451d95eb3d368e24e84d6ec79f19781d",
+      "slot": "0",
+      "stored_size": 84328,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "x11-libs/libXfixes-6.0.2": {
+      "build_time": "1796721460",
+      "md5": "a6e6dcf879d664c84bb15e4c7f63abed",
+      "offset": 73216,
+      "pack": "data/pack-00201.tar",
+      "sha256": "0379054b9abd7f38e717b5a1107ab0d2dc5e0badbdcd9afa6b242138dd9a9898",
+      "slot": "0",
+      "stored_size": 56609,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "x11-libs/libXi-1.8.4": {
+      "build_time": "1793006044",
+      "md5": "2cf80b6a3afbcacb38acdff12a668ea7",
+      "offset": 23618560,
+      "pack": "data/pack-00009.tar",
+      "sha256": "fd8e193f853b4d8ccd5ba861272126f5ebce103cb5d928d40636066ba41c53c0",
+      "slot": "0",
+      "stored_size": 111545,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "x11-libs/libXrandr-1.5.5": {
+      "build_time": "1796721496",
+      "md5": "5a68d3ffc24fd923ac2fbff441a307de",
+      "offset": 17686528,
+      "pack": "data/pack-00202.tar",
+      "sha256": "a90bc7a2a658e6329bef94b4d997260de55c213d49a8693335e46ff95da199cd",
+      "slot": "0",
+      "stored_size": 72271,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "x11-libs/libXrender-0.9.13": {
+      "build_time": "1793006033",
+      "md5": "920e5cf0343e1db5a731e6d36bed15a5",
+      "offset": 303197696,
+      "pack": "data/pack-00007.tar",
+      "sha256": "cc41fea520d8f8464f6e2ea392a19a93202ff7e74c9d87125f8f6d11e843048b",
+      "slot": "0",
+      "stored_size": 67338,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "x11-libs/libxcb-1.17.0": {
+      "build_time": "1780355955",
+      "md5": "1b2c19ca61b05952abdaedf28f940eb8",
+      "offset": 283244544,
+      "pack": "data/pack-00201.tar",
+      "sha256": "6d0298caf4886551811134bd7d21dced28f72bb0212ff145834ececb96df65fa",
+      "slot": "0/1.12",
+      "stored_size": 463964,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux xkb"
+    },
+    "x11-libs/pixman-0.46.4": {
+      "build_time": "1796721255",
+      "md5": "bfaf5bf1d8dc10b844990be7224a96b2",
+      "offset": 335976960,
+      "pack": "data/pack-00201.tar",
+      "sha256": "84112d9e5aab2795c3447c71aaf74a4990343b1a8470248fc6eb9907c80459c2",
+      "slot": "0",
+      "stored_size": 296866,
+      "use": "abi_x86_64 amd64 cpu_flags_x86_mmxext cpu_flags_x86_sse2 elibc_glibc kernel_linux"
+    }
+  },
+  "gtk": {
+    "x11-libs/pango-1.58.2": {
+      "build_time": "1796734862",
+      "md5": "ef3c56f071d6b47aa67fe45d3b92b8cf",
+      "offset": 267899904,
+      "pack": "data/pack-00201.tar",
+      "sha256": "6386f84ba05ac0f682541028704becd31c002bda103475a66df7e4d4c5c38093",
+      "slot": "0",
+      "stored_size": 436059,
+      "use": "abi_x86_64 amd64 elibc_glibc introspection kernel_linux"
+    }
+  },
+  "openbox": {
+    "x11-libs/libICE-1.1.2": {
+      "build_time": "1773593065",
+      "md5": "a69664761671fd0aa1da80856725eccb",
+      "offset": 211973632,
+      "pack": "data/pack-00204.tar",
+      "sha256": "e6d28c0b15d47fdfe84aa0d6934b7d93664507b1074b14fb1fddf2ce4282b73a",
+      "slot": "0",
+      "stored_size": 97132,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "x11-libs/libSM-1.2.6": {
+      "build_time": "1773596997",
+      "md5": "b596a915ddec8a377e341316a660de3a",
+      "offset": 209689600,
+      "pack": "data/pack-00204.tar",
+      "sha256": "e4576457d5017e6abfed586890709790be2a187ccd688b8b7072ed632eadc2c0",
+      "slot": "0",
+      "stored_size": 64122,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux uuid"
+    },
+    "x11-libs/libXft-2.3.9": {
+      "build_time": "1773597280",
+      "md5": "19ab17627930ca5bea505be6c159f67a",
+      "offset": 194395648,
+      "pack": "data/pack-00204.tar",
+      "sha256": "dff8c2671e87607f7ab36d74526f0555aad0233247847c73cf9f2cbaad2f3203",
+      "slot": "0",
+      "stored_size": 91256,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "x11-libs/libXinerama-1.1.6": {
+      "build_time": "1796721524",
+      "md5": "e48c40ee0756c237c797424e8a5f8c36",
+      "offset": 49298432,
+      "pack": "data/pack-00202.tar",
+      "sha256": "b07cc266f77f601f99b2f3619cd745629a34a9167129611666a95ba7240517b3",
+      "slot": "0",
+      "stored_size": 50722,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "x11-libs/pango-1.58.2": {
+      "build_time": "1796722018",
+      "md5": "b289f6fb8f6dd1d6510a97dc23543eff",
+      "offset": 116146176,
+      "pack": "data/pack-00204.tar",
+      "sha256": "bf6713212378fab3d99f2ff70c93c5c22cb970fd41b53916ec89c845c3fd02fa",
+      "slot": "0",
+      "stored_size": 451588,
+      "use": "X abi_x86_64 amd64 elibc_glibc introspection kernel_linux"
+    },
+    "x11-libs/startup-notification-0.12-r2": {
+      "build_time": "1773602992",
+      "md5": "844705c7f2386a48c9b5b5c20fbec356",
+      "offset": 7849472,
+      "pack": "data/pack-00201.tar",
+      "sha256": "072ed78c621adea4be17a0438c9bd605729d2b9cf6d04635698e2ea7adcab1bf",
+      "slot": "0",
+      "stored_size": 39066,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "x11-libs/xcb-util-0.4.1": {
+      "build_time": "1773597413",
+      "md5": "8edd0eb01dcee5837a5c4b0a6abe7b23",
+      "offset": 129448448,
+      "pack": "data/pack-00204.tar",
+      "sha256": "c4c6b9625f826e9fe4fba45a893a58431db890b7f8edfcf5a135192fc8ec7b3c",
+      "slot": "0",
+      "stored_size": 49588,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "x11-wm/openbox-3.6.1-r11": {
+      "build_time": "1797392076",
+      "md5": "d18145ef10fa6688198354293a102336",
+      "offset": 4534784,
+      "pack": "data/pack-00128.tar",
+      "sha256": "785dd21a027f5bff801f626146cbef85f24f1a069522a1a460c5d89a9cb9aa94",
+      "slot": "3",
+      "stored_size": 458923,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux nls python_single_target_python3_14"
+    }
+  },
+  "pilot": "gentoo-debug/recovery-20261230/w001/part-01",
+  "revision": "74401795299e7be1654b8dd0f72a8b41ab0f639e",
+  "sources": "d816a027f196fc4fa25e17e3fa50815deac0e394",
+  "targets": {
+    "app-admin/gtkdiskfree-2.0.4_p20200224-r3": {
+      "archive": "distfiles/ad/gtkdiskfree-bdda379b9109a226a37801505a19da91494144a6.tar.bz2",
+      "ebuild": "app-admin/gtkdiskfree/gtkdiskfree-2.0.4_p20200224-r3.ebuild",
+      "ebuild_sha256": "8e357c75df5aa757b7285f4c0af102f6539693b140c6ee860da91f393f5efc29",
+      "flags": "-O0 -g -pipe",
+      "group": "gtk",
+      "objects": [
+        "configure.o",
+        "dialog.o",
+        "diskfree.o",
+        "interface.o",
+        "main.o",
+        "menus.o",
+        "options.o",
+        "pixmap.o",
+        "utils.o",
+        "widgets.o"
+      ],
+      "output": "gtkdiskfree",
+      "sha256": "aba75eb07f9cfab0d2f5ab616f02fa7b527eaedfd2bc42cb420a8a84e1df20aa",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "x11-misc/cbatticon-1.6.13": {
+      "archive": "distfiles/28/cbatticon-1.6.13.tar.gz",
+      "ebuild": "x11-misc/cbatticon/cbatticon-1.6.13.ebuild",
+      "ebuild_sha256": "1ba0f134d222318e6009a570455d7a71b502ac0981a8336bf6775efd886f44e0",
+      "flags": "-O0 -g -pipe",
+      "group": "gtk",
+      "objects": [
+        "cbatticon.o"
+      ],
+      "output": "cbatticon",
+      "sha256": "87c6dae4a20dcfbf4897b110a7c5105fa8cf10de74b19e128b0cfd6212c55098",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "x11-misc/gigolo-0.6.0-r1": {
+      "archive": "distfiles/ac/gigolo-0.6.0.tar.xz",
+      "ebuild": "x11-misc/gigolo/gigolo-0.6.0-r1.ebuild",
+      "ebuild_sha256": "f987919ce1646eeac321ed5d100ee27607a2e2064f94188383dabc89a98a9dc4",
+      "flags": "-O0 -g -pipe -DGENTOO_GTK_HIDE_X11",
+      "group": "gtk",
+      "objects": [
+        "src/gigolo.p/backendgvfs.c.o",
+        "src/gigolo.p/bookmark.c.o",
+        "src/gigolo.p/bookmarkdialog.c.o",
+        "src/gigolo.p/bookmarkeditdialog.c.o",
+        "src/gigolo.p/bookmarkpanel.c.o",
+        "src/gigolo.p/browsenetworkpanel.c.o",
+        "src/gigolo.p/common.c.o",
+        "src/gigolo.p/main.c.o",
+        "src/gigolo.p/menubuttonaction.c.o",
+        "src/gigolo.p/meson-generated_.._gigolo_ui.c.o",
+        "src/gigolo.p/mountdialog.c.o",
+        "src/gigolo.p/preferencesdialog.c.o",
+        "src/gigolo.p/settings.c.o",
+        "src/gigolo.p/window.c.o"
+      ],
+      "output": "src/gigolo",
+      "sha256": "f27dbb51abe8144c1b981f2d820ad1b279c1bc4623d7333b7d4f5f4777eb45ed",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "x11-misc/notification-daemon-3.20.0-r1": {
+      "archive": "distfiles/cf/notification-daemon-3.20.0.tar.xz",
+      "ebuild": "x11-misc/notification-daemon/notification-daemon-3.20.0-r1.ebuild",
+      "ebuild_sha256": "8cb4b42646a8ae3c0281b413e0f260b2f23f356e814a80141aba5fd7e2823e06",
+      "flags": "-O0 -g -pipe",
+      "group": "gtk",
+      "objects": [
+        "notification_daemon-nd-bubble.o",
+        "notification_daemon-nd-daemon.o",
+        "notification_daemon-nd-fd-notifications.o",
+        "notification_daemon-nd-main.o",
+        "notification_daemon-nd-notification-box.o",
+        "notification_daemon-nd-notification.o",
+        "notification_daemon-nd-queue.o",
+        "notification_daemon-nd-stack.o"
+      ],
+      "output": "notification-daemon",
+      "sha256": "dd13768f35fd8bba9c4920b0f8269f39270e5a3cfed1a34c3b940a492286ece5",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "x11-misc/obconf-2.0.4_p20150213-r2": {
+      "archive": "distfiles/cd/obconf-2.0.4_p20150213.tar.gz",
+      "ebuild": "x11-misc/obconf/obconf-2.0.4_p20150213-r2.ebuild",
+      "ebuild_sha256": "946793c52635d70c4b1d9088b84f9630ebd148eada701a6a2c98196513f44563",
+      "flags": "-O0 -g -pipe",
+      "group": "openbox",
+      "objects": [
+        "src/obconf-about.o",
+        "src/obconf-appearance.o",
+        "src/obconf-archive.o",
+        "src/obconf-desktops.o",
+        "src/obconf-dock.o",
+        "src/obconf-main.o",
+        "src/obconf-margins.o",
+        "src/obconf-mouse.o",
+        "src/obconf-moveresize.o",
+        "src/obconf-preview.o",
+        "src/obconf-preview_update.o",
+        "src/obconf-theme.o",
+        "src/obconf-tree.o",
+        "src/obconf-windows.o"
+      ],
+      "output": "src/obconf",
+      "sha256": "85a53941fb6ef5e45c9216ae04e6a02bc7ca7ff7b14f430e133cc767de6b0a57",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux nls"
+    }
+  },
+  "tree": "57dec8dc002a965c647f8d7acd4ffb459e7a31fc"
+}

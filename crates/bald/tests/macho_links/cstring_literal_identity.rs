@@ -187,6 +187,48 @@ fn the_end_of_a_string_stays_with_it() {
     }
 }
 
+/// A distance to a string without a symbol of its own, which went into
+/// another file's copy. `name+8 - .` holds the offset from the last symbol
+/// before the field, and `name+8 - _before` all of it. LLD takes both for
+/// offsets from `name` in the output. Bald did so for the first one if
+/// another string was between them in the same piece, for the second one if
+/// its symbol was in the same piece, and lost the string with `-dead_strip`.
+/// `_here` is far enough from its fields that neither can mean the end of
+/// `one` counted from there.
+#[test]
+fn differences_find_strings_without_symbols() {
+    let Some(t) = DylibLinks::with_tools() else { return };
+    for arch in ARCHES {
+        let copies = t.cc(arch, ".cstring\n.asciz \"pad\"\nl_copy: .asciz \"shared\"\n.data\n.globl _copy\n_copy: .quad l_copy\n.subsections_via_symbols\n");
+        let source = |more: &str| {
+            format!(
+                ".cstring\nl_one: .asciz \"one\"\n.asciz \"two\"\n.asciz \"shared\"\n.asciz \"tail\"\n\
+                 .data\n.p2align 2\n.globl _here, _before, _after\n_here: .long 0, 0, 0, l_one+8 - ., l_one+5 - .\n\
+                 _before: .long 0\n_after: .long 0, l_one+8 - _before, l_one+15 - _before{more}\n.subsections_via_symbols\n"
+            )
+        };
+        let user = t.cc(arch, &source(""));
+        let check = |path: &Path, what: &str| {
+            let image = Image::read(path);
+            let text = |from: u64, field: u64, expected: &[u8]| {
+                let distance = i64::from(image.u32(field).cast_signed());
+                let at = from.wrapping_add_signed(distance);
+                assert_eq!(image.bytes(at, expected.len()), expected, "{arch} {what} {field:#x}");
+            };
+            let (here, before, after) = (image.value("_here"), image.value("_before"), image.value("_after"));
+            text(here + 12, here + 12, b"shared\0");
+            text(here + 16, here + 16, b"wo\0");
+            text(before, after + 4, b"shared\0");
+            text(before, after + 8, b"tail\0");
+        };
+        check(&t.link(arch, &[&copies, &user], &[], false, false), "fresh");
+        check(&t.link(arch, &[&copies, &user], &["-dead_strip"], false, false), "-dead_strip");
+        check(&t.link(arch, &[&copies, &user], &[], false, true), "first");
+        let edited = t.cc(arch, &source(", 1"));
+        check(&t.link(arch, &[&copies, &edited], &[], false, true), "relinked");
+    }
+}
+
 /// A relative pointer to a C string from inside its atom (a Swift type
 /// descriptor's name, `.long l_name - .` at offset 8): the field holds the
 /// string's addend less the place's offset, which names no other string.

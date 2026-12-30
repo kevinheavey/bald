@@ -204,7 +204,7 @@ pub fn selection_digest(name: &str, data: &[u8], mut providers: Option<&mut Prov
         hash = (hash ^ value).wrapping_mul(0x0000_0100_0000_01B3);
         value
     };
-    match bald_macho_input::archive::scan_archive_symbols(name, data) {
+    match bald_macho_archive_scan::scan_archive_symbols(name, data) {
         Ok(Some(symbols)) => {
             for (defined, data) in symbols.defined.into_iter().zip(symbols.data) {
                 // Only data overrides a common that a loaded object declares.

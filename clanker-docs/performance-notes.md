@@ -4,6 +4,76 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Release an oversized output without leaving its name behind (2026-12-30)
+
+When section GC leaves a tiny image, the linker can start again with
+an empty working file and release the old mapping in parallel. Leaving
+the unlink to that thread made disk usage depend on whether it got to
+run before exit. Create the new file exclusively and rename it over
+the prepared file. Track the new inode for rollback. The thread can
+still release the old file and mapping off the critical path.
+
+On Linux x86-64 at `24f2797ab6`, a fresh full link with a 128 MiB
+discarded section left a 64 MiB file after 22 of 48 runs in GNU and
+LLD modes with one and six workers (`--no-fork --gc-sections`). The
+same runs after the change left none. Across 192 links per build,
+including smaller estimates, all paired images matched and ran.
+
+## Sweep a shared link cache once (2026-12-30)
+
+Two concurrent links on a Linux build host were still walking the same
+user cache after 159 seconds. Both had the same hourly stamp open.
+Checking its age before opening it left time for both to decide to sweep.
+
+Keep the single metadata lookup on a recent stamp. Claim a stale one
+without waiting and check its age again while holding the lock. During
+the size walk, notice any retained output copy. A missing executable
+cannot affect eviction until the whole entry is old enough to expire or
+a retained copy is old enough to drop. Skip reading the output path
+until then. Skip the age sort when all the entries fit.
+
+On ext4, delaying the stamp open on six links made all six walk a
+384-entry cache. With the lock, one walked it. For entries two hours
+old with missing outputs and no retained copies at the top level, the
+walk made 397 opens inside entries, down from 1,165. The other five
+links made none. This is background work on links that fork.
+
+## Keep GNU input remaps out of indirect dependency searches (2026-12-30)
+
+GNU ld applies `--remap-inputs` to an input statement. When the
+selected shared library names another library in DT_NEEDED, ld
+tries the paths on disk. A matching rule for an early candidate
+must neither redirect the search past a wrong provider nor turn a
+missing candidate into a hit. This holds with and without
+`--copy-dt-needed-entries`. An explicit remap of the parent still
+applies.
+
+Use the resolved path loader for that search. Without a chroot or
+preopened inputs it can use the same bounded host directory listings
+as a link with no remaps. On Linux x86-64 an unrelated remap rule
+then cost 636 fewer failed opens on FFmpeg and ffprobe, 470 fewer
+on Surf and 802 fewer on OpenCV's video capture example. With a
+remap selecting an actual object, six-thread GNU links of ffprobe
+and that OpenCV example took 4.6% and 3.8% less time. Both improved
+on all twelve pairs of release executables. These runs used prebuilt
+objects, fresh outputs, no fork and no incremental or cached state.
+
+## Check a needed name before its library's retention (2026-12-29)
+
+For each distinct dependency, check the candidate library's soname
+and command-line name first. With `--copy-dt-needed-entries`, finding
+whether the candidate was kept takes another walk over the inputs.
+Doing that for every unrelated library made a parent followed by
+its N dependencies take cubic work in this part of the link. Two
+name comparisons suffice to skip the walk for an unrelated library.
+
+On Linux x86-64, a parent with 128, 256, 512 and 1,024 small shared
+libraries on the command line took 22%, 49%, 72% and 85% fewer
+user instructions respectively with that option on the parent.
+These are whole one-thread links with caching, forking and incremental
+linking off. Nine application links with the option changed by less
+than 0.3% each. The benefit is for large dependency lists.
+
 ## Include copied libraries in the archive name filter (2026-12-30)
 
 With `--copy-dt-needed-entries`, the GNU scan can append shared

@@ -8,9 +8,11 @@ use bald_macho_types::RelocationInfo;
 pub trait Link<N, E>: Copy {
     /// Refuses a relocation that cannot name what it names.
     fn check(self, reloc: RelocationInfo) -> Result<(), E>;
-    /// The ends of a difference, and how far its field lies past the first,
-    /// if inside the same section.
-    fn ends(self, from: RelocationInfo, to: RelocationInfo) -> Result<(Ends, i128), E>;
+    /// The ends of a difference.
+    fn ends(self, from: RelocationInfo, to: RelocationInfo) -> Result<Ends, E>;
+    /// Where the symbol of the second half plus `addend` went, if not
+    /// `addend` past the symbol.
+    fn apart(self, from: RelocationInfo, to: RelocationInfo, addend: i64) -> Option<i128>;
     /// What the second half of a difference names.
     fn second(self, to: RelocationInfo) -> N;
     /// A SUBTRACTOR without the entry after it.
@@ -107,9 +109,9 @@ fn pair<E, N: Names<Error = E>, L: Link<N, E>>(
     addend: i64,
 ) -> Result<(), E> {
     let Some(to) = to else { return Err(link.unpaired()) };
-    let (ends, behind) = link.ends(from, to)?;
+    let ends = link.ends(from, to)?;
     let names = link.second(to);
-    match difference::store(out, from.r_address as usize, from.field_width(), ends, addend, behind, &names) {
+    match difference::store(out, link, from, to, ends, addend, &names) {
         Ok(()) => Ok(()),
         Err(failure) => link.refuse(out, from, None, failure),
     }

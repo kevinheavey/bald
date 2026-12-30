@@ -85,7 +85,7 @@ theorem Decided.tidy {o0 o1 : Object} (h : Decided o0 o1) (tidy : WasmGroups.Tid
   have members_ : ∀ c b, WasmGroups.members o1 {c with discarded := b} = WasmGroups.members o0 c := fun c b => by rw [s.members]; rfl
   have imports : o1.imports = o0.imports ∧ o1.globals = o0.globals ∧ o1.tag_imports = o0.tag_imports := by
     unfold Same at s; rw [s]; exact ⟨rfl,rfl,rfl⟩
-  refine ⟨?_,?_,?_⟩
+  refine ⟨?_,?_,?_,by rw [show o1.rejected_comdats = o0.rejected_comdats by unfold Same at s; rw [s]]; exact tidy.unrejected⟩
   · rw [f1,List.pairwise_map]; exact tidy.names
   · rw [f1,List.pairwise_map]
     refine tidy.once.imp fun h => ?_
@@ -219,7 +219,9 @@ theorem arrange_right (found : g.Found l parsed listed firsts) (sets : Sets has)
     (others_ : others = (List.range g.w.objects).filter (· ∉ parsed)) (members_ : ∀ m, g.w.member m = (st.members.val[m]?).join.map (·.val))
     (left_ : ∀ m, m ∈ order.unreached.val.map (·.val) ↔ ∃ f, g.w.member m = some f ∧ f ∉ parsed)
     (rows_ : ∀ f ∈ parsed, Rows g.spell g.names (g.file f) (symsOf st.symbols f)) (run : arrange.arrange st order rules = ok (b,st')) :
-    (st'.symbols = st.symbols ∧ st'.members = st.members) ∧ ∀ t, st'.known.slots = some t →
+    (st'.symbols = st.symbols ∧ st'.members = st.members) ∧ st'.objects.val.length = os0.length ∧
+    (∀ (p : Nat) (s : Std.Usize), order.layout.val[p]? = some s → ∃ o0 o1, os0[s.val]? = some o0 ∧ st'.objects.val[p]? = some o1 ∧ Decided o0 o1) ∧
+    ∀ t, st'.known.slots = some t →
       ∃ calls, WasmChosen.Arranged g l parsed listed others (alloc.vec.Vec.deref st'.objects) (order.layout.val.map (·.val)) st.symbols calls (winnerOf t) := by
   have long := kept.length_
   have activity := kept.admitted.size
@@ -254,9 +256,10 @@ theorem arrange_right (found : g.Found l parsed listed firsts) (sets : Sets has)
   -- Bald decides on the groups again.
   have redo : ∀ {v1 : alloc.vec.Vec Bool} {hs rb s5 hs2}, v1.val = act.val → hashbrown_1.set.HashSetTRandomStateGlobal.new Str = ok hs →
       bald_wasm_resolution.comdat.reselect_comdats st.objects.slice (alloc.vec.Vec.deref v1) order.parse hs = ok (rb,s5,hs2) →
-      Settled act.val os0 s5.val (parsed ++ others) ∧ (rb = false → s5.val = st.objects.val) := by
+      Settled act.val os0 s5.val (parsed ++ others) ∧ (rb = false → s5.val = st.objects.val) ∧
+        ∀ (i : Nat) o1, s5.val[i]? = some o1 → ∃ o0, os0[i]? = some o0 ∧ Decided o0 o1 := by
     intro v1 hs rb s5 hs2 e new_ run_
-    obtain ⟨settled,quiet⟩ := WasmGroups.regroups_right sets run_ (fun o m => by
+    obtain ⟨settled,quiet,off⟩ := WasmGroups.regroups_right sets run_ (fun o m => by
         rw [slice_val] at m
         obtain ⟨i,hi⟩ := List.mem_iff_getElem?.mp m
         obtain ⟨o0,h0,d,_⟩ := decided kept hi
@@ -266,10 +269,21 @@ theorem arrange_right (found : g.Found l parsed listed firsts) (sets : Sets has)
     have settled : Settled act.val st.objects.val s5.val (parsed ++ others) := by
       rw [parse_] at settled
       simpa [alloc.vec.Vec.val,alloc.vec.Vec.deref,← e] using settled
-    refine ⟨again long (fun i o1 _ h => ?_) settled,fun n => by rw [quiet n,slice_val]⟩
-    obtain ⟨o0,h0,d,_⟩ := decided kept h
-    exact ⟨o0,h0,d⟩
-  have stage : v1.val = act.val ∧ Settled act.val os0 v.val (parsed ++ others) ∧ (rebound = false → v.val = st.objects.val) := by
+    have settled := again long (fun i o1 _ h => by
+      obtain ⟨o0,h0,d,_⟩ := decided kept h
+      exact ⟨o0,h0,d⟩) settled
+    refine ⟨settled,fun n => by rw [quiet n,slice_val],fun i o1 h => ?_⟩
+    by_cases on1 : act.val[i]? = some true
+    · have lt : i < os0.length := by rw [← settled.length]; exact (List.getElem?_eq_some_iff.mp h).1
+      obtain ⟨k,hk⟩ := List.mem_iff_getElem?.mp (every.mem_iff.mpr (List.mem_range.mpr (size ▸ lt)))
+      obtain ⟨o0,h0,a,_,t,l,f,f1,_⟩ := settled.object hk on1 h
+      exact ⟨o0,h0,a,t,l,f,f1⟩
+    · have := off i (by rw [show (alloc.vec.Vec.deref v1).val = act.val by rw [deref_val]; exact e]; exact on1)
+      rw [h,slice_val] at this
+      obtain ⟨o0,h0,d,_⟩ := decided kept this.symm
+      exact ⟨o0,h0,d⟩
+  have stage : v1.val = act.val ∧ Settled act.val os0 v.val (parsed ++ others) ∧ (rebound = false → v.val = st.objects.val) ∧
+      ∀ (i : Nat) o1, v.val[i]? = some o1 → ∃ o0, os0[i]? = some o0 ∧ Decided o0 o1 := by
     rcases tested groups_ with ⟨k,groups_⟩ | ⟨_,groups_⟩
     · obtain ⟨b1,sorted_,groups_⟩ := bind_ok.mp groups_
       rcases tested groups_ with ⟨yes,groups_⟩ | ⟨_,groups_⟩
@@ -277,7 +291,9 @@ theorem arrange_right (found : g.Found l parsed listed firsts) (sets : Sets has)
         simp only [Prod.mk.injEq] at this
         obtain ⟨rfl,rfl,rfl⟩ := this
         have inplace := in_place (by rw [parse_]; exact every) ((sorted_exact sorted_).mp yes)
-        refine ⟨by simp [alloc.vec.Vec.val],?_,fun _ => rfl⟩
+        refine ⟨by simp [alloc.vec.Vec.val],?_,fun _ => rfl,fun i o1 h => by
+          obtain ⟨o0,h0,d,_⟩ := decided kept h
+          exact ⟨o0,h0,d⟩⟩
         rw [← parse_,inplace,← size,still k]
         exact kept.settled
       · obtain ⟨⟨s3,back1⟩,view1,groups_⟩ := bind_ok.mp groups_
@@ -300,7 +316,7 @@ theorem arrange_right (found : g.Found l parsed listed firsts) (sets : Sets has)
       simp only [Prod.mk.injEq] at this
       obtain ⟨rfl,rfl,rfl⟩ := this
       exact ⟨by simp [alloc.vec.Vec.val],redo (v1 := ⟨act⟩) (by simp [alloc.vec.Vec.val]) new_ run_⟩
-  obtain ⟨v1_,settled,quiet⟩ := stage
+  obtain ⟨v1_,settled,quiet,from_⟩ := stage
   have size1 : v.val.length = os0.length := settled.length
   have layouts : WasmPermute.Layout order.layout.val os0.length := by
     refine ⟨?_,by rw [layout_]; exact every'.nodup_iff.mpr List.nodup_range,fun s m => ?_⟩
@@ -310,7 +326,7 @@ theorem arrange_right (found : g.Found l parsed listed firsts) (sets : Sets has)
       rw [size]; exact List.mem_range.mp this
   have stay : up = true → order.layout.val.map (·.val) = List.range os0.length := fun yes => by
     rw [size]; exact in_place (by rw [layout_]; exact every') ((sorted_exact up_).mp yes)
-  have placed : (∀ (p : Nat) (s : Std.Usize), order.layout.val[p]? = some s → v2.val[p]? = v.val[s.val]? ∧ v3.val[p]? = v1.val[s.val]?) ∧ (up = true → v2 = v ∧ v3 = v1) := by
+  have placed : (∀ (p : Nat) (s : Std.Usize), order.layout.val[p]? = some s → v2.val[p]? = v.val[s.val]? ∧ v3.val[p]? = v1.val[s.val]?) ∧ (up = true → v2 = v ∧ v3 = v1) ∧ v2.val.length = v.val.length := by
     rcases tested moved_ with ⟨no,moved_⟩ | ⟨yes,moved_⟩
     · obtain ⟨⟨s3,back1⟩,view1,moved_⟩ := bind_ok.mp moved_
       have := same view1
@@ -324,15 +340,15 @@ theorem arrange_right (found : g.Found l parsed listed firsts) (sets : Sets has)
       have := same moved_
       simp only [Prod.mk.injEq] at this
       obtain ⟨rfl,rfl⟩ := this
-      obtain ⟨_,_,moved_⟩ := WasmPermute.permute_exact permute_ (by rw [slice_val,size1]; exact layouts)
-      refine ⟨fun p s h => ?_,fun yes => absurd yes no⟩
+      obtain ⟨wide_,_,moved_⟩ := WasmPermute.permute_exact permute_ (by rw [slice_val,size1]; exact layouts)
+      refine ⟨fun p s h => ?_,fun yes => absurd yes no,by simpa [alloc.vec.Vec.val] using wide_⟩
       have := moved_ p s h
       simpa [alloc.vec.Vec.val] using this
     · have := same moved_
       simp only [Prod.mk.injEq] at this
       obtain ⟨rfl,rfl⟩ := this
       have yes : up = true := by simpa using yes
-      refine ⟨fun p s h => ?_,fun _ => ⟨rfl,rfl⟩⟩
+      refine ⟨fun p s h => ?_,fun _ => ⟨rfl,rfl⟩,rfl⟩
       have := congrArg (·[p]?) (stay yes)
       simp only [List.getElem?_map,h,Option.map_some] at this
       have lt : p < os0.length := by
@@ -341,12 +357,16 @@ theorem arrange_right (found : g.Found l parsed listed firsts) (sets : Sets has)
       rw [List.getElem?_range lt] at this
       rw [Option.some.inj this]
       exact ⟨rfl,rfl⟩
-  obtain ⟨placed,unmoved⟩ := placed
+  obtain ⟨placed,unmoved,wide_⟩ := placed
   -- What is left is the table.
-  suffices table : (st'.symbols = st.symbols ∧ st'.members = st.members) ∧ ∀ t, st'.known.slots = some t → st'.objects = v2 ∧
+  suffices table : (st'.symbols = st.symbols ∧ st'.members = st.members) ∧ st'.objects = v2 ∧ ∀ t, st'.known.slots = some t → st'.objects = v2 ∧
       ∃ calls : List Call, Each (WasmWinner.Records (alloc.vec.Vec.deref v2)) (fun _ => none) calls (winnerOf t) ∧ calls.map plain = callsOf st.symbols v3.val (order.layout.val.map (·.val)) by
-    refine ⟨table.1,fun t e => ?_⟩
-    obtain ⟨objects_,calls,a,b⟩ := table.2 t e
+    refine ⟨table.1,by rw [table.2.1,wide_,size1],fun p s h => ?_,fun t e => ?_⟩
+    · have lt := layouts.within s (List.mem_of_getElem? h)
+      have at_ := List.getElem?_eq_getElem (l := v.val) (i := s.val) (by omega)
+      obtain ⟨o0,h0,d⟩ := from_ _ _ at_
+      exact ⟨o0,_,h0,by rw [table.2.1,(placed p s h).1]; exact at_,d⟩
+    obtain ⟨objects_,calls,a,b⟩ := table.2.2 t e
     have fits : os0.length ≤ Std.Usize.max := by rw [← long]; exact st.objects.property
     refine ⟨calls,WasmChosen.arranged (os0 := .from os0 fits) (os1 := alloc.vec.Vec.deref v) (act := act) (act2 := alloc.vec.Vec.deref v3) found (by rw [deref_val]; simpa using settled) on
       (fun f o h => (kept.read_ f o (by simpa using h)).1) (by simpa using size) layout_ layouts.once (fun p s h => ?_) rows_ (by rw [objects_]; exact a) (by rw [deref_val]; exact b)⟩
@@ -359,12 +379,12 @@ theorem arrange_right (found : g.Found l parsed listed firsts) (sets : Sets has)
     obtain ⟨calls,a,b⟩ := kept.table_ t e
     have : alloc.vec.Vec.deref v = alloc.vec.Vec.deref st.objects := Slice.eq_iff _ _ |>.mpr (by rw [deref_val,deref_val]; exact quiet n)
     exact ⟨calls,by rw [this]; exact a,by rw [v1_,still k]; exact b⟩
-  have renewed : ∀ {s : state.State}, keeps = true → arrange.rebind {st with objects := v2, active := v3} order.layout rebound rules = ok s → (s.symbols = st.symbols ∧ s.members = st.members) ∧
+  have renewed : ∀ {s : state.State}, keeps = true → arrange.rebind {st with objects := v2, active := v3} order.layout rebound rules = ok s → (s.symbols = st.symbols ∧ s.members = st.members) ∧ s.objects = v2 ∧
       ∀ t, s.known.slots = some t → s.objects = v2 ∧ ∃ calls : List Call, Each (WasmWinner.Records (alloc.vec.Vec.deref v2)) (fun _ => none) calls (winnerOf t) ∧
         calls.map plain = callsOf st.symbols v3.val (order.layout.val.map (·.val)) := by
     intro s k run_
     obtain ⟨a,b,c,_,e⟩ := rebind_exact run_
-    refine ⟨⟨a,b⟩,fun t h => ⟨c,?_⟩⟩
+    refine ⟨⟨a,b⟩,c,fun t h => ⟨c,?_⟩⟩
     obtain ⟨t0,h0,replay_⟩ := e t h
     simp only at h0 replay_
     cases twice : st.known.learned.duplicate_definitions || rebound with
@@ -393,11 +413,11 @@ theorem arrange_right (found : g.Found l parsed listed firsts) (sets : Sets has)
       · cases same run
         have yes : up = true := by simpa using yes
         obtain ⟨rfl,rfl⟩ := unmoved yes
-        refine ⟨⟨rfl,rfl⟩,fun t e => ⟨rfl,?_⟩⟩
+        refine ⟨⟨rfl,rfl⟩,rfl,fun t e => ⟨rfl,?_⟩⟩
         obtain ⟨calls,a,b⟩ := old t e (by simpa using no) k
         exact ⟨calls,WasmMeet.Each.imp (fun _ _ _ h => h.1) a,by rw [stay yes]; exact b⟩
   · cases same run
-    exact ⟨⟨rfl,rfl⟩,fun t e => by cases e⟩
+    exact ⟨⟨rfl,rfl⟩,rfl,fun t e => by cases e⟩
 
 /-- The recorded rows are those that `arrange_right` asks for. -/
 theorem rows_kept {st : state.State} {os0} (found : g.Found l parsed listed firsts)
@@ -410,6 +430,110 @@ theorem rows_kept {st : state.State} {os0} (found : g.Found l parsed listed firs
   rw [handed.names_]
   exact (List.getElem?_eq_some_iff.mp h).1
 
+/-! What the order says of symbols is written into the objects last. -/
+
+/-- They differ in nothing else. -/
+def Apart (o o' : Object) : Prop :=
+  o' = {o with shared_weak := o'.shared_weak, suspensions := o'.suspensions, lazy_offers := o'.lazy_offers, weak_offers := o'.weak_offers,
+               symbol_ranks := o'.symbol_ranks, symbol_end_rank := o'.symbol_end_rank}
+
+def written (p : Object × bald_wasm_symbol_ranks.Insertion) : Object :=
+  {p.1 with shared_weak := p.2.shared_weak, suspensions := p.2.suspensions, lazy_offers := p.2.lazy_offers, weak_offers := p.2.weak_offers,
+            symbol_ranks := p.2.symbol_ranks, symbol_end_rank := p.2.symbol_end_rank}
+
+/-- **`insert` changes no other field.** -/
+theorem insert_exact {os os' : Slice Object} {layout : Slice Std.Usize} {ins ins'} (run : arrange.insert os layout ins = ok (os',ins'))
+    (size : layout.val.length = os.val.length) : List.Forall₂ Apart os.val os'.val := by
+  unfold arrange.insert at run
+  obtain ⟨⟨im,b0⟩,start,run⟩ := bind_ok.mp run
+  have := same start
+  simp only [Prod.mk.injEq] at this
+  obtain ⟨rfl,rfl⟩ := this
+  obtain ⟨⟨it,b1⟩,zip_,run⟩ := bind_ok.mp run
+  obtain ⟨⟨left_,back⟩,run_,run⟩ := bind_ok.mp run
+  have := same run
+  simp only [Prod.mk.injEq] at this
+  obtain ⟨rfl,rfl⟩ := this
+  have zip_ : it = ⟨⟨os,0⟩,⟨layout,0⟩⟩ ∧ b1 = core.iter.adapters.zip.Zip.fst := by
+    unfold core.iter.traits.iterator.Iterator.zip.trait_default_mut at zip_
+    obtain ⟨b,into_,zip_⟩ := bind_ok.mp zip_
+    have : b = ⟨layout,0⟩ := by simpa [SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter,
+      SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter,eq_comm] using into_
+    subst this
+    have := same zip_
+    simp only [Prod.mk.injEq] at this
+    exact ⟨this.1.symm,this.2.symm⟩
+  obtain ⟨rfl,rfl⟩ := zip_
+  unfold arrange.insert_loop at run_
+  refine PartialLoop.returns (inv := fun x => ∃ k, k ≤ os.val.length ∧ x.1 = ⟨⟨os,k⟩,⟨layout,k⟩⟩ ∧ ∃ made : List Object, List.Forall₂ Apart (os.val.take k) made ∧
+      ∀ im, im.fst.slice.val.length = os.val.length → (x.2.1 im).fst.slice.val = made ++ im.fst.slice.val.drop k)
+    (post := fun r => List.Forall₂ Apart os.val r.2.fst.slice.val) ?_
+    ⟨0,Nat.zero_le _,rfl,[],by simp,fun im _ => by simp⟩ run_
+  rintro ⟨it,back,ins⟩ r ⟨k,le,rfl,made,made_,back_⟩ one
+  simp only at back_ one
+  have long : made.length = k := by rw [← made_.length_eq,List.length_take]; omega
+  unfold arrange.insert_loop.body at one
+  obtain ⟨⟨o,it',nb⟩,next,one⟩ := bind_ok.mp one
+  rcases WasmGroups.next_pair size next with ⟨x,y,hx,hy,rfl,rfl,put⟩ | ⟨full,rfl,rfl,put⟩
+  · have lt := (List.getElem?_eq_some_iff.mp hx).1
+    simp only at one
+    obtain ⟨⟨i1,b2⟩,_,one⟩ := bind_ok.mp one
+    cases same one
+    refine ⟨k+1,lt,rfl,made ++ [(⟨x,i1⟩ : Object × _) |> written],?_,fun im wide => ?_⟩
+    · rw [List.take_add_one,hx]
+      exact List.rel_append made_ (.cons rfl .nil)
+    · simp only [put]
+      rw [back_ _ (by simpa [Slice.setAtNat] using wide)]
+      have lt' : k < im.fst.slice.val.length := by omega
+      have : ∀ z, (im.fst.slice.val.set k z).drop k = z :: im.fst.slice.val.drop (k+1) := fun z => by
+        rw [List.set_eq_take_append_cons_drop,ite_eq_left lt',List.drop_left' (by simp; omega)]
+      simp only [Slice.setAtNat,Slice.from_val,List.append_assoc,this,List.cons_append,List.nil_append]
+      rfl
+  · cases same one
+    simp only [put]
+    rw [back_ _ rfl,List.drop_eq_nil_of_le full,List.append_nil]
+    rwa [List.take_of_length_le full] at made_
+
+theorem Apart.at {os os' : List Object} (h : List.Forall₂ Apart os os') (i : Nat) :
+    os'[i]? = none ∧ os[i]? = none ∨ ∃ o o', os[i]? = some o ∧ os'[i]? = some o' ∧ Apart o o' := by
+  by_cases lt : i < os.length
+  · have lt' : i < os'.length := by rw [← h.length_eq]; exact lt
+    exact .inr ⟨_,_,List.getElem?_eq_getElem lt,List.getElem?_eq_getElem lt',(List.forall₂_iff_get.mp h).2 i lt lt'⟩
+  · exact .inl ⟨List.getElem?_eq_none (by rw [← h.length_eq]; omega),List.getElem?_eq_none (by omega)⟩
+
+theorem Apart.symbols {o o' : Object} (h : Apart o o') : o'.symbols = o.symbols := by unfold Apart at h; rw [h]
+theorem Apart.discarded {o o' : Object} (h : Apart o o') (s : WasmWinner.Symbol) :
+    bald_wasm_object.object.Object.discarded o' s = bald_wasm_object.object.Object.discarded o s := by unfold Apart at h; rw [h]; rfl
+
+theorem Apart.records {os os' : Slice Object} (h : List.Forall₂ Apart os.val os'.val) {t c t'} (one : WasmWinner.Records os t c t') : WasmWinner.Records os' t c t' := by
+  have symbol : ∀ r, WasmWinner.symbol? os'.val r = WasmWinner.symbol? os.val r := by
+    intro r
+    unfold WasmWinner.symbol?
+    rcases Apart.at h r.1 with ⟨a,b⟩ | ⟨o,o',a,b,p⟩ <;> rw [a,b]
+    simp only [Option.bind_some,p.symbols]
+  have counts : WasmWinner.Counts os' c.2 ↔ WasmWinner.Counts os c.2 := by
+    unfold WasmWinner.Counts
+    rcases Apart.at h c.2.1.val with ⟨a,b⟩ | ⟨o,o',a,b,p⟩ <;> rw [a,b]
+    simp only [Option.some.injEq,exists_and_left,exists_eq_left',p.symbols,p.discarded]
+  have learned : WasmWinner.learn os'.val = WasmWinner.learn os.val := by
+    funext t id new i
+    unfold WasmWinner.learn
+    simp only [symbol]
+  unfold WasmWinner.Records at one ⊢
+  rw [counts,learned]; exact one
+
+/-- **So the objects are still arranged.** -/
+theorem Arranged.apart {os os' : Slice Object} {order syms calls tab} (h : WasmChosen.Arranged g l parsed listed others os order syms calls tab)
+    (apart : List.Forall₂ Apart os.val os'.val) : WasmChosen.Arranged g l parsed listed others os' order syms calls tab := by
+  refine ⟨h.order_,h.once,fun {p f} hp m => ?_,h.rows,WasmMeet.Each.imp (fun _ _ _ => Apart.records apart) h.table,h.calls_,h.sorted⟩
+  obtain ⟨o,ho,a,b⟩ := h.object hp m
+  rcases Apart.at apart p with ⟨_,none_⟩ | ⟨o1,o',h1,h2,p1⟩
+  · rw [none_] at ho; cases ho
+  · rw [ho] at h1; cases h1
+    exact ⟨o',h2,by rw [p1.symbols]; exact a,by simp only [p1.symbols,p1.discarded]; exact b⟩
+
+#print axioms insert_exact
+#print axioms Arranged.apart
 #print axioms rows_kept
 #print axioms sorted_exact
 #print axioms rebind_exact

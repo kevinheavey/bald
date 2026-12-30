@@ -3,7 +3,7 @@ use anyhow::Result;
 use bald_input_archive as archive;
 use bald_input_load::InputContext;
 use bald_input_storage::par_collect_ok;
-use bald_macho_driver_selection as selection;
+use bald_macho_driver_selection::{self as selection, lists};
 use bald_macho_input as macho_input;
 use bald_macho_load_types::{ArchiveMember, ArchiveName, LoadedInput};
 use bald_macho_names::diagnostic_symbol;
@@ -128,21 +128,17 @@ pub fn extract_archive_members_in<'link>(
                 })
             };
             let demands: Vec<Vec<usize>> =
-                par.iter(&member_names).map(|names| names.undefined.iter().filter_map(demand_id).collect()).collect();
+                par.iter(&member_names).map(|names| lists::numbers(names.undefined.iter(), demand_id)).collect();
             let object_ids: Vec<(Vec<usize>, Vec<usize>)> = par
                 .iter(objects_view)
                 .map(|object| {
                     let symbols = bald_macho_load_types::macho_archive_symbols(object);
-                    (
-                        symbols.defined.iter().filter_map(id_of).collect(),
-                        symbols.undefined.iter().filter_map(demand_id).collect(),
-                    )
+                    (lists::numbers(symbols.defined.iter(), id_of), lists::numbers(symbols.undefined.iter(), demand_id))
                 })
                 .collect();
-            let mut roots: Vec<usize> =
-                (link_roots.iter()).filter_map(|&root| demand_id(&ArchiveName::new(root))).collect();
+            let mut roots = lists::numbers(link_roots.iter(), |&root| demand_id(&ArchiveName::new(root)));
             if orders.is_none() {
-                roots.extend(object_ids.iter().flat_map(|(_, undefined)| undefined.iter().copied()));
+                lists::join(&mut roots, object_ids.iter().map(|(_, undefined)| undefined.as_slice()));
             }
             let bald_macho_archive_numbers::Numbers { names, definers, defined, .. } = numbers;
             anyhow::Ok((names, definers, (defined, demands), object_ids, roots))
@@ -155,9 +151,7 @@ pub fn extract_archive_members_in<'link>(
         // the dylib's: no member is loaded for it.
         if let Some(Shadow { shadowed, .. }) = shadow {
             par.iter_mut(&mut definers).zip(&names).for_each(|(definer, name)| {
-                if shadowed(*definer, name.bytes()) {
-                    *definer = usize::MAX;
-                }
+                *definer = lists::shown(*definer, shadowed(*definer, name.bytes()));
             });
         }
         let mut causes = Vec::new();
@@ -171,16 +165,14 @@ pub fn extract_archive_members_in<'link>(
                     definers: &definers,
                     defined: &(0..count).map(|m| defined.of(m).collect()).chain(eager_defined).collect::<Vec<_>>(),
                     undefined: &demands.into_iter().chain(eager_undefined).collect::<Vec<_>>(),
-                    order: &(reading.iter())
-                        .map(|&node| node.checked_sub(eager).unwrap_or(node + count))
-                        .collect::<Vec<_>>(),
+                    order: &lists::members_first(&reading, eager, count),
                     eager: &(0..count + eager).map(|file| file >= count).collect::<Vec<_>>(),
                 },
                 &roots,
                 |member, id| causes.extend(id.map(|id| (member, id))),
             );
-            let nodes = files.into_iter().map(|file| file.checked_sub(count).unwrap_or(file + eager)).collect();
-            Selection::Interleaved(nodes, places)
+            // Back to the objects first.
+            Selection::Interleaved(lists::members_first(&files, count, eager), places)
         } else {
             // Other threads parse the members as this one selects them.
             let (view, first) = (&members, &parsed);

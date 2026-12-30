@@ -36,9 +36,8 @@ instance : Calls Unit where
   function9 p s := ok (p.any fun x => x.val = s.val)
   function10 _ := ok 0#u64
   function11 h _ := ok h
-  function12 := ok ()
-  function13 _ := ok ()
-  function14 _ v := ok v
+  -- What is found without an export is the hidden definition.
+  function12 _ c n := ok (if n.val = (text "_private").val then some ⟨n,0x410c#u64,false,.Regular,none⟩ else none,c)
 
 def vec {α : Type} (xs : List α) : alloc.vec.Vec α := if h : xs.length ≤ Std.Usize.max then .from xs h else .from [] (by scalar_tac)
 
@@ -98,5 +97,16 @@ def OfferHeader : Option Bool := (listed (link .Dylib none)).map (·.any (·.1 =
 def OfferStrong : Option Nat := observed do
   let e ← collect .alone (link .DynamicExecutable none)
   ok e.strong_overrides.val.length
+
+/-- The same library with aliases: a chain of two whose end comes last, one of a hidden definition, one of a weak definition, and one of nothing. -/
+def renamed (aliases : List (String × String)) : ExportInputs := { link .Dylib none with aliases := slice aliases }
+def OfferChain : Option (List Nat) := (listed (renamed [("_b","_c"),("_strong","_b"),("_private","_d"),("__ZN3two17h0123456789abcdefE","_e"),
+  ("_missing","_f")])).map fun e => (e.drop 7).map (·.2)
+/-- One alias, which looks at two names only. -/
+def OfferSingle : Option (List Nat) := (listed (renamed [("_number","_b")])).map fun e => (e.drop 7).map (·.2)
+/-- An alias of a weak definition is weak. -/
+def OfferSame : Option Nat := observed do
+  let e ← collect .alone (renamed [("__ZN3two17h0123456789abcdefE","_e"),("_strong","_b")])
+  ok (e.exports.val.filter (·.weak)).length
 
 end MachoOfferCases

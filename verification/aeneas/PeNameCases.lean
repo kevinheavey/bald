@@ -42,4 +42,31 @@ def GroupLong := sorted
 def GroupRank := sorted
 def GroupEither := sorted
 
+private def vec (b : Std.U8) : alloc.vec.Vec Std.U8 := .from [b] (by simp; scalar_tac)
+
+/-- A library with the head `1`, whose DLL ends at `2`, and the symbol `3` of a late DLL with the head `4`. -/
+private def heads : import_role.Names := ⟨⟨[vec 1#u8]⟩,⟨[(vec 2#u8,vec 1#u8)]⟩,⟨[(vec 3#u8,vec 4#u8)]⟩⟩
+
+/-- The DLL and the place of an object with these symbols. -/
+private def role (leads wanted defined : List Std.U8) : List Nat :=
+  let all := fun (l : List Std.U8) => (.from ((l.map byte).take 9) (by simp only [List.length_take]; scalar_tac) : Slice (Slice Std.U8))
+  match (import_role.role heads (all leads) (all wanted) (all defined)).match with
+  | .ok (some (dll,n)) => dll.val.map (·.val) ++ [n.val]
+  | _ => []
+
+/-- An import, an import of a late DLL, and the end of a DLL. -/
+def places := [role [1#u8] [] [],role [] [3#u8] [],role [] [7#u8] [5#u8,2#u8],role [7#u8] [] [1#u8]]
+def RoleTail := places
+def RoleLate := places
+
+/-- The numbers of an object without a key, the end and an import of the DLL `2`, and the end of the DLL `1`. -/
+def numbers : List Nat :=
+  match (import_role.ranks .alone (.from [none,some (vec 2#u8),some (vec 2#u8),some (vec 1#u8)] (by simp; scalar_tac))
+    (.from [1#u8,2#u8,1#u8,2#u8] (by simp; scalar_tac))).match with
+  | .ok v => v.val.map (·.val)
+  | _ => []
+def RankSorted := numbers
+def RankNone := numbers
+def RankApart := numbers
+
 end PeNameCases

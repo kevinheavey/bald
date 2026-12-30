@@ -1,4 +1,4 @@
-import MachoOfferList
+import MachoOfferChains
 
 /-! The assumptions of `collected` can hold together: a library with a weak definition in a section, a number, and tentative storage. -/
 open Aeneas Aeneas.Std Result bald_macho_exports
@@ -32,9 +32,7 @@ instance : Calls Unit where
   function9 _ _ := ok true
   function10 _ := ok 0#u64
   function11 h _ := ok h
-  function12 := ok ()
-  function13 _ := ok ()
-  function14 _ v := ok v
+  function12 _ c n := ok (if n = called 5#u8 then some ⟨n,0x24#u64,false,.Regular,none⟩ else none,c)
 
 def none_ {α : Type} : alloc.vec.Vec α := .from [] (by simp)
 
@@ -235,4 +233,182 @@ theorem chooses : Chooses input (fun _ => true) (fun _ => false) :=
 theorem fits : Tabled input offering selected ∧ Added input offering selected ∧ Chooses input (fun _ => true) (fun _ => false) ∧
     input.mode ≠ .StaticExecutable := ⟨tabled,added,chooses,nofun⟩
 #print axioms fits
+/-! The same library with a chain of two aliases, and one of a hidden definition. -/
+
+/-- A name with one byte, as the command has it. -/
+def written (n : Nat) : String := String.ofList [Char.ofNat n]
+
+def renamed : ExportInputs := { input with aliases := .from [(written 1,written 6),(written 6,written 7),(written 5,written 8)] (by simp; scalar_tac) }
+
+def pairs : List (MachoOfferTable.Name × MachoOfferTable.Name) := [(called 1#u8,called 6#u8),(called 6#u8,called 7#u8),(called 5#u8,called 8#u8)]
+
+def withAliases : Offering := { offering with
+  storage := fun n => if n = nameOf (called 3#u8) then some 0x5000 else if n = nameOf (called 5#u8) then some 0x24 else none
+  aliases := [(nameOf (called 1#u8),nameOf (called 6#u8)),(nameOf (called 1#u8),nameOf (called 7#u8)),(nameOf (called 5#u8),nameOf (called 8#u8))] }
+
+def lookup (n : MachoOfferTable.Name) : Option bald_macho_dyld.Export := if n = called 5#u8 then some ⟨n,0x24#u64,false,.Regular,none⟩ else none
+
+private theorem bytes_of {n : Nat} {b : Std.U8} (h : (written n).toByteArray.data.toList.map (fun b => (⟨b.toBitVec⟩ : Std.U8)) = [b]) :
+    alloc.string.String.as_bytes (written n) = ok (called b) := by
+  unfold alloc.string.String.as_bytes alloc.string.String.Insts.CoreBorrowBorrowStr.borrow
+  simp only [h]
+  split
+  · rfl
+  · rename_i no_; exact absurd (show [b].length ≤ Std.Usize.max by scalar_tac) no_
+
+theorem spelled : MachoOfferChains.Spelled renamed.aliases.val pairs := by
+  unfold MachoOfferChains.Spelled
+  rw [show renamed.aliases.val = _ from Slice.from_val _ _]
+  have h1 : alloc.string.String.as_bytes (written 1) = ok (called 1#u8) := bytes_of (by decide)
+  have h5 : alloc.string.String.as_bytes (written 5) = ok (called 5#u8) := bytes_of (by decide)
+  have h6 : alloc.string.String.as_bytes (written 6) = ok (called 6#u8) := bytes_of (by decide)
+  have h7 : alloc.string.String.as_bytes (written 7) = ok (called 7#u8) := bytes_of (by decide)
+  have h8 : alloc.string.String.as_bytes (written 8) = ok (called 8#u8) := bytes_of (by decide)
+  simp only [List.map,pairs,h1,h5,h6,h7,h8,bind_ok,bind_tc_ok]
+
+private theorem name_inj {a b : Std.U8} (h : nameOf (called a) = nameOf (called b)) : a = b := by
+  have := MachoOfferStage.name_inj h
+  rw [Slice.eq_iff,show (called a).val = [a] from Slice.from_val _ _,show (called b).val = [b] from Slice.from_val _ _] at this
+  simpa using this
+
+private theorem row_is {o k r} (h : withAliases.rows o k = some r) : o = 0 ∧ (k = 0 ∧ r = rowOf (called 1#u8) ⟨0#u32,0x0f#u8,1#u8,0x80#u16,0x104#u64⟩ ∨
+    k = 1 ∧ r = rowOf (called 2#u8) ⟨0#u32,0x03#u8,2#u8,0#u16,0x9000#u64⟩) := by
+  unfold withAliases offering at h
+  dsimp only at h
+  split at h
+  · refine ⟨by assumption,?_⟩
+    match k with
+    | 0 => exact .inl ⟨rfl,(Option.some.inj h).symm⟩
+    | 1 => exact .inr ⟨rfl,(Option.some.inj h).symm⟩
+    | n+2 => simp [rows] at h
+  · cases h
+
+/-- What the names of the library stand for. -/
+def stands (b : Std.U8) (y : MachoLink.ExportTarget × Bool) : Prop :=
+  b = 1#u8 ∧ y = (.regular 0x4024,true) ∨ b = 2#u8 ∧ y = (.absolute 0x9000,false) ∨ b = 3#u8 ∧ y = (.regular 0x5000,false) ∨ b = 5#u8 ∧ y = (.regular 0x24,false)
+
+theorem stands_is {n y} : withAliases.Is selected n y ↔ ∃ b, n = nameOf (called b) ∧ stands b y := by
+  constructor
+  · rintro (⟨o,k,r,row,_,_,rfl,_,meant⟩ | ⟨a,at_,rfl⟩)
+    · obtain ⟨rfl,⟨rfl,rfl⟩ | ⟨rfl,rfl⟩⟩ := row_is row
+      · exact ⟨1#u8,rfl,.inl ⟨rfl,(Option.some.inj meant).symm⟩⟩
+      · exact ⟨2#u8,rfl,.inr (.inl ⟨rfl,(Option.some.inj meant).symm⟩)⟩
+    · unfold withAliases at at_
+      dsimp only at at_
+      split at at_
+      · cases at_; exact ⟨3#u8,by assumption,.inr (.inr (.inl ⟨rfl,rfl⟩))⟩
+      · split at at_
+        · cases at_; exact ⟨5#u8,by assumption,.inr (.inr (.inr ⟨rfl,rfl⟩))⟩
+        · cases at_
+  · rintro ⟨b,rfl,⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩⟩
+    · exact .inl ⟨0,0,_,rfl,by decide,by decide,rfl,fun _ => by decide,rfl⟩
+    · exact .inl ⟨0,1,_,rfl,by decide,by decide,rfl,fun h => absurd h (by decide),rfl⟩
+    · exact .inr ⟨0x5000,by decide,rfl⟩
+    · exact .inr ⟨0x24,by decide,rfl⟩
+
+theorem own_stands {e} (h : Own withAliases selected e) : ∃ b, (b = 1#u8 ∨ b = 2#u8 ∨ b = 3#u8) ∧ e.name = nameOf (called b) ∧ stands b (e.target,e.weak) := by
+  rcases h with ⟨o,k,r,y,row,_,meant,rfl⟩ | ⟨n,a,at_,rfl⟩
+  · obtain ⟨rfl,⟨rfl,rfl⟩ | ⟨rfl,rfl⟩⟩ := row_is row
+    · obtain rfl := Option.some.inj meant; exact ⟨1#u8,by simp,rfl,.inl ⟨rfl,rfl⟩⟩
+    · obtain rfl := Option.some.inj meant; exact ⟨2#u8,by simp,rfl,.inr (.inl ⟨rfl,rfl⟩)⟩
+  · unfold withAliases offering at at_
+    dsimp only at at_
+    split at at_
+    · cases at_; exact ⟨3#u8,by simp,by assumption,.inr (.inr (.inl ⟨rfl,rfl⟩))⟩
+    · cases at_
+
+private theorem steps {s r : MachoOfferTable.Name} : MachoAliasChains.Leads pairs some s r ↔ (∀ p ∈ pairs, p.2 ≠ s) ∧ s = r ∨
+    ∃ real, (real,s) ∈ pairs ∧ MachoAliasChains.Leads pairs some real r := by
+  constructor
+  · intro h
+    cases h with
+    | here own is => exact .inl ⟨own,Option.some.inj is⟩
+    | through mem rest => exact .inr ⟨_,mem,rest⟩
+  · rintro (⟨own,rfl⟩ | ⟨_,mem,rest⟩)
+    · exact .here own rfl
+    · exact .through mem rest
+
+private theorem from_ {r a : MachoOfferTable.Name} : (r,a) ∈ pairs ↔ r = called 1#u8 ∧ a = called 6#u8 ∨ r = called 6#u8 ∧ a = called 7#u8 ∨ r = called 5#u8 ∧ a = called 8#u8 := by
+  simp [pairs]
+
+private theorem tables (n a : String) : (n,a) ∈ withAliases.aliases ↔
+    ∃ r s, (∃ p ∈ pairs, p.2 = s) ∧ MachoAliasChains.Leads pairs some s r ∧ nameOf r = n ∧ nameOf s = a := by
+  have none1 : ∀ p ∈ pairs, p.2 ≠ called 1#u8 := by decide
+  have none5 : ∀ p ∈ pairs, p.2 ≠ called 5#u8 := by decide
+  have at1 {r} : MachoAliasChains.Leads pairs some (called 1#u8) r ↔ called 1#u8 = r := by
+    rw [steps]; exact ⟨fun h => h.elim (·.2) fun ⟨_,m,_⟩ => absurd rfl (none1 _ m),fun h => .inl ⟨none1,h⟩⟩
+  have at5 {r} : MachoAliasChains.Leads pairs some (called 5#u8) r ↔ called 5#u8 = r := by
+    rw [steps]; exact ⟨fun h => h.elim (·.2) fun ⟨_,m,_⟩ => absurd rfl (none5 _ m),fun h => .inl ⟨none5,h⟩⟩
+  have over {s real r : MachoOfferTable.Name} (mem : (real,s) ∈ pairs) (one : ∀ q, (q,s) ∈ pairs → q = real) :
+      MachoAliasChains.Leads pairs some s r ↔ MachoAliasChains.Leads pairs some real r := by
+    rw [steps]
+    exact ⟨fun h => h.elim (fun h => absurd rfl (h.1 _ mem)) fun ⟨q,m,rest⟩ => one q m ▸ rest,fun h => .inr ⟨_,mem,h⟩⟩
+  have at6 {r} : MachoAliasChains.Leads pairs some (called 6#u8) r ↔ called 1#u8 = r := by
+    rw [over (real := called 1#u8) (by simp [pairs]) (fun q m => by
+      rcases from_.mp m with ⟨h,_⟩ | ⟨_,h⟩ | ⟨_,h⟩
+      · exact h
+      · exact absurd h (by decide)
+      · exact absurd h (by decide)),at1]
+  have at7 {r} : MachoAliasChains.Leads pairs some (called 7#u8) r ↔ called 1#u8 = r := by
+    rw [over (real := called 6#u8) (by simp [pairs]) (fun q m => by
+      rcases from_.mp m with ⟨_,h⟩ | ⟨h,_⟩ | ⟨_,h⟩
+      · exact absurd h (by decide)
+      · exact h
+      · exact absurd h (by decide)),at6]
+  have at8 {r} : MachoAliasChains.Leads pairs some (called 8#u8) r ↔ called 5#u8 = r := by
+    rw [over (real := called 5#u8) (by simp [pairs]) (fun q m => by
+      rcases from_.mp m with ⟨_,h⟩ | ⟨_,h⟩ | ⟨h,_⟩
+      · exact absurd h (by decide)
+      · exact absurd h (by decide)
+      · exact h),at5]
+  constructor
+  · intro mem
+    simp only [withAliases,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at mem
+    rcases mem with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩
+    · exact ⟨_,called 6#u8,⟨(called 1#u8,called 6#u8),by simp [pairs],rfl⟩,at6.mpr rfl,rfl,rfl⟩
+    · exact ⟨_,called 7#u8,⟨(called 6#u8,called 7#u8),by simp [pairs],rfl⟩,at7.mpr rfl,rfl,rfl⟩
+    · exact ⟨_,called 8#u8,⟨(called 5#u8,called 8#u8),by simp [pairs],rfl⟩,at8.mpr rfl,rfl,rfl⟩
+  · rintro ⟨r,s,⟨p,mem,rfl⟩,chain,rfl,rfl⟩
+    simp only [pairs,List.mem_cons,List.not_mem_nil,or_false] at mem
+    rcases mem with rfl | rfl | rfl
+    · rw [← at6.mp chain]; simp [withAliases]
+    · rw [← at7.mp chain]; simp [withAliases]
+    · rw [← at8.mp chain]; simp [withAliases]
+
+/-- **All that the search asks can hold.** -/
+theorem renames : MachoOfferChains.Aliased renamed withAliases selected pairs (fun _ => True) lookup where
+  spelled := spelled
+  few := by simp [pairs]; scalar_tac
+  apart := by decide
+  new p mem e own is := by
+    obtain ⟨b,few,name_,_⟩ := own_stands own
+    rw [name_] at is
+    simp only [pairs,List.mem_cons,List.not_mem_nil,or_false] at mem
+    rcases mem with rfl | rfl | rfl <;> obtain rfl := name_inj is <;> revert few <;> decide
+  tabled r s mem chain := (tables _ _).mpr ⟨r,s,mem,chain,rfl,rfl⟩
+  chains n a mem _ := (tables _ _).mp mem
+  own e own := by
+    obtain ⟨b,_,name_,is⟩ := own_stands own
+    exact stands_is.mpr ⟨b,name_,is⟩
+  single n y z hy hz := by
+    obtain ⟨b,rfl,sy⟩ := stands_is.mp hy
+    obtain ⟨c,same_,sz⟩ := stands_is.mp hz
+    obtain rfl := name_inj same_
+    clear hy hz same_
+    rcases sy with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ <;> rcases sz with ⟨h,rfl⟩ | ⟨h,rfl⟩ | ⟨h,rfl⟩ | ⟨h,rfl⟩ <;>
+      first | rfl | exact absurd h (by decide)
+  empty := trivial
+  hidden p mem end_ unexported := by
+    refine ⟨fun c _ => ⟨c,rfl,trivial⟩,?_⟩
+    simp only [pairs,List.mem_cons,List.not_mem_nil,or_false] at mem
+    rcases mem with rfl | rfl | rfl
+    · exact absurd rfl (unexported ⟨nameOf (called 1#u8),.regular 0x4024,true⟩ (.inl ⟨0,0,_,_,rfl,by decide,rfl,rfl⟩))
+    · exact absurd rfl (end_ (called 1#u8,called 6#u8) (by simp [pairs]))
+    · refine ⟨fun e found => ?_,fun _ _ => by decide⟩
+      obtain rfl := Option.some.inj (show some (⟨called 5#u8,0x24#u64,false,.Regular,none⟩ : bald_macho_dyld.Export) = some e from found)
+      exact ⟨rfl,stands_is.mpr ⟨5#u8,rfl,.inr (.inr (.inr ⟨rfl,rfl⟩))⟩⟩
+
+/-- So the search returns what the tables ask for. -/
+theorem fits_aliases : Added renamed withAliases selected := MachoOfferChains.added renames
+#print axioms fits_aliases
 end MachoOfferWitness

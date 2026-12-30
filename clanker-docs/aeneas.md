@@ -103,6 +103,22 @@ equations and predicates of the library. The column `example` says `apply` if th
 values, `partly` if other hypotheses are left, and `missing` with the predicates that no theorem proves. It doesn't see a predicate defined by
 `def` under an `∃`.
 
+**The check.** [without-example.tsv](../verification/aeneas/without-example.tsv) lists the theorems of the PE, Mach-O and WebAssembly catalogs that had none on 2026-12-30,
+each with the stream that owes the example. `check-crates-aeneas.py` compares each entry that it proves with this list, and fails if
+
+- a theorem without an example is not on it. Prove an example in a module of the entry instead of adding a line.
+- a listed theorem has its example, or is gone. Take the line out in the same commit.
+
+It looks at one entry at a time, so an example in another entry doesn't count. It leaves out the modules without translated code, and the catalogs that the list doesn't name.
+A line `Example ENTRY: EXAMPLE for THEOREM` names the examples that it found. What a good one has is in [the rules for streams](lean-linker-roadmap.md#working-on-a-stream):
+the script would also accept an empty link.
+
+**Running translated code in an example.** Most theorems assume that a function returned something, so an example has to run it.
+`forward [definitions]` in [RunForward.lean](../verification/aeneas/RunForward.lean) does that for given numbers and lists, loops, closures and
+iterators included: `lay_out` and the merge of strings take seconds. It works in both overflow modes, and if it gets stuck the goal shows
+where. Copy [WasmStringExample](../verification/aeneas/WasmStringExample.lean). Functions of another crate need an instance of `Calls` with
+an answer for the one input that they get, and sorts an equation from `ParLaws` as in [EndShareExample](../verification/aeneas/EndShareExample.lean).
+
 ### Which proofs a change can break
 
 [`scripts/changed-proofs.py REV`](../scripts/changed-proofs.py) lists them, where REV is a commit on
@@ -2073,8 +2089,8 @@ over `impl Fn(&T) -> usize` has the parameters of its type in the wrong places.
 
 **Rewrites.** Aeneas translates each of these and Lean accepts the result, on a small program with
 the same shape. The first two were also tried on a copy of the function itself.
-They are for code where they cost nothing. Otherwise [fix the fork](lean-linker-roadmap.md#streams-75-to-95-prove-an-elf-link)
-and leave Bald's faster code as it is.
+Use one only where stream 157 has found that the fork can't reasonably learn the construct. Otherwise
+[fix the fork](lean-linker-roadmap.md#streams-75-to-95-prove-an-elf-link) and leave Bald's code as it is.
 
 | Rust that fails | Functions | Write instead |
 | --- | --- | --- |
@@ -3040,7 +3056,11 @@ and memory of the [PE reference](link-pe.md), whose loader then reads what Bald 
   of the table and the headers lead to it, [the claim's view of the file](pe-link-claim.md#stages) has the planned imports and exports.
   `planned_grants` in [ImportGranted](../verification/aeneas/ImportGranted.lean) says it in the words of [the PE claim](pe-link-claim.md#stages).
 - [PeImportKey](../verification/aeneas/PeImportKey.lean): what Bald sorts the pieces of MinGW's older import libraries by. Between two pieces of a DLL are only pieces of
-  the same one, by role: the front, the imports, then the end (`together`). It assumes that no name has a zero byte. The sorts that use the key are not covered.
+  the same one, by role: the front, the imports, then the end (`together`). It assumes that no name has a zero byte.
+- [PeImportRole](../verification/aeneas/PeImportRole.lean): the DLL and the role of an object, by the symbols that it refers to and defines (`role_ok`), and the numbers that stand for the
+  keys in the sort (`ranks_ok`). How `order` collects those symbols is not covered.
+- [PeImportPieces](../verification/aeneas/PeImportPieces.lean): in Bald's order of sections the pieces of a DLL are next to each other, front, imports and end (`pieces`), and the imports have
+  the same order in every table (`same_objects`). It assumes that all pieces come from archives, and that the sections of a table have one name.
 - [ExportTables](../verification/aeneas/ExportTables.lean): a loader reads the DLL's
   name and each export's ordinal, names and address or forwarder back from
   the export table. [ExportRead](../verification/aeneas/ExportRead.lean) adds the planner (`table_reads`):
@@ -3245,8 +3265,8 @@ The entries themselves, from `bald-macho-unwind-write`. These theorems are about
   Each function's record leads to its CIE at the new place, and only the last record grows (`pruned`). This is about the parts in `bald_macho_unwind::prune`:
   [UnwindSpans](../verification/aeneas/UnwindSpans.lean) for the records that Bald finds and [UnwindPrune](../verification/aeneas/UnwindPrune.lean) for the others.
   On 2026-12-30, all 386 sections that Bald pruned in [the corpus](macho-programs.md) with `-dead_strip` met the conditions, but for 54 that kept nothing.
-- [UnwindAccepted](../verification/aeneas/UnwindAccepted.lean): if the Lean linker reads an object's `__eh_frame`, Bald finds the same records there (`spans_read`), provided that only zeros follow the last one.
-  The Lean linker stops at a length of zero, and Bald goes on. [MachoLinkFrameReads](../verification/MachoLinkFrameReads.lean) says how the Lean linker goes from record to record.
+- [UnwindAccepted](../verification/aeneas/UnwindAccepted.lean): if the Lean linker reads an object's `__eh_frame`, Bald finds the same records there (`spans_read`).
+  Both read on after a length of zero. [MachoLinkFrameReads](../verification/MachoLinkFrameReads.lean) says how the Lean linker goes from record to record.
 - [UnwindWhole](../verification/aeneas/UnwindWhole.lean): `unwind_info` returns a table in which a lookup finds each function's own entry: that of its compact record,
   or else one that leads to its record in `__eh_frame` (`whole_run`). An entry without any rules only stands if there is neither.
 - [UnwindFields](../verification/aeneas/UnwindFields.lean) and [UnwindPerson](../verification/aeneas/UnwindPerson.lean): the function, exception table and

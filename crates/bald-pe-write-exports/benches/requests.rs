@@ -60,6 +60,7 @@ fn main() {
         all_symbols: false,
         filter: Default::default(),
         dll_name: b"audit.dll",
+        image_base: 0,
         stdcall: StdcallExports { msvc: parts[1] == "msvc", ..Default::default() },
     };
     let run = |input| {

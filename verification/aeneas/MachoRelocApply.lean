@@ -38,22 +38,22 @@ inductive Ready (arm : Bool) (C : RelocContext) (o : bald_macho_ids.ObjectId) (k
       Ready arm C o k routes place data x (Wanted id c s (fixup f pcrel target))
   /-- A difference to a symbol. -/
   | apart {a : Std.I64} {m : Info} {n : Option bald_macho_ids.SymbolId} {found : Found} {c : Context} {s : Site} {i : Nat} {from_ : MachoLink.Target}
-      {ends : difference.Ends} {behind : Std.I128} {other : Int → Option Int} {p w : Std.Usize} (paired : x.pairing = .Subtrahend (some m))
+      {ends : difference.Ends} {p w : Std.Usize} (paired : x.pairing = .Subtrahend (some m))
       (added : (if arm then PairedRelocation.addend x else ok 0#i64) = ok a) (at_ : lift (IScalar.hcast .Usize x.reloc.r_address) = ok p)
       (wide : bald_macho_types.RelocationInfo.field_width x.reloc = ok w) (named : symbol m = ok n) (finds : seek C o m n = ok found)
-      (known_ : (Link arm).ends ⟨C,o,k⟩ x.reloc m = ok (.Ok (ends,behind)))
+      (known_ : (Link arm).ends ⟨C,o,k⟩ x.reloc m = ok (.Ok ends))
       (legal : MachoLink.Reloc.legal c.arch (MachoRelocDifference.pair p.val w.val from_ (.symbol i) a.val) = true)
       (room : p.val + w.val ≤ data.val.length) (from_is : MachoRelocDifference.Subtrahend c from_ ends.from ends.from_input)
-      (to_is : MachoRelocDifference.Minuend Names ⟨C,o,m,⟨n,found⟩⟩ c i behind.val other ends.to)
+      (to_is : MachoRelocDifference.Minuend Names ⟨C,o,m,⟨n,found⟩⟩ (Link arm) ⟨C,o,k⟩ x.reloc m c i ends.to)
       (near : ∀ h : Std.I64, h.val = MachoRelocDifference.held data p.val w.val →
-        -2 ^ 63 ≤ MachoRelocDifference.sum h a ends ∧ MachoRelocDifference.sum h a ends + behind.val < 2 ^ 63) (back : 0 ≤ behind.val) :
+        -2 ^ 63 ≤ MachoRelocDifference.sum h a ends ∧ MachoRelocDifference.sum h a ends < 2 ^ 63) :
       Ready arm C o k routes place data x (Wanted id c s (MachoRelocDifference.pair p.val w.val from_ (.symbol i) a.val))
   /-- A difference to a place in a section. -/
   | within {a : Std.I64} {m : Info} {n : Option bald_macho_ids.SymbolId} {found : Found} {c : Context} {s : Site} {i : Nat} {base : Std.U64}
-      {from_ : MachoLink.Target} {ends : difference.Ends} {behind : Std.I128} {p w : Std.Usize} (paired : x.pairing = .Subtrahend (some m))
+      {from_ : MachoLink.Target} {ends : difference.Ends} {p w : Std.Usize} (paired : x.pairing = .Subtrahend (some m))
       (added : (if arm then PairedRelocation.addend x else ok 0#i64) = ok a) (at_ : lift (IScalar.hcast .Usize x.reloc.r_address) = ok p)
       (wide : bald_macho_types.RelocationInfo.field_width x.reloc = ok w) (named : symbol m = ok n) (finds : seek C o m n = ok found)
-      (known_ : (Link arm).ends ⟨C,o,k⟩ x.reloc m = ok (.Ok (ends,behind)))
+      (known_ : (Link arm).ends ⟨C,o,k⟩ x.reloc m = ok (.Ok ends))
       (legal : MachoLink.Reloc.legal c.arch (MachoRelocDifference.pair p.val w.val from_ (.section_ i) a.val) = true)
       (room : p.val + w.val ≤ data.val.length) (from_is : MachoRelocDifference.Subtrahend c from_ ends.from ends.from_input)
       (to_is : Section Names ⟨C,o,m,⟨n,found⟩⟩ c i base)
@@ -77,8 +77,8 @@ theorem Ready.item {routes : Bool} {place : section.Place} {data : Slice Std.U8}
       fun call => route_is (sends call)
   | x64 is arch alone named finds placed legal room asked known =>
     exact .x64 is arch alone placed (check_is object sect _) (fun v kept => site_is kept named finds) (refuse_is object quiet _) legal room asked known
-  | apart paired added at_ wide named finds known_ legal room from_is to_is near back =>
-    exact .apart paired added at_ wide (second_is named finds) (refuse_is object quiet _) known_ legal room from_is to_is near back
+  | apart paired added at_ wide named finds known_ legal room from_is to_is near =>
+    exact .apart paired added at_ wide (second_is named finds) (refuse_is object quiet _) known_ legal room from_is to_is near
   | within paired added at_ wide named finds known_ legal room from_is to_is run =>
     exact .within paired added at_ wide (second_is named finds) (refuse_is object quiet _) known_ legal room from_is to_is run
 

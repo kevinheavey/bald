@@ -176,7 +176,7 @@ structure Within (touches : Nat → Prop) (out : Reloc.Output) : Prop where
   patches : ∀ ps, out = .store ps → ∀ p ∈ ps, ∀ j, p.offset ≤ j → j < p.offset+p.width → touches j
   pointer : ∀ p, out = .pointer p → ∀ j, p.offset ≤ j → j < p.offset+8 → touches j
 
-private theorem emit_patches {data : ByteArray} {old : Nat} {form : Form} {a : Aim} {ps : List Patch}
+theorem emit_patches {data : ByteArray} {old : Nat} {form : Form} {a : Aim} {ps : List Patch}
     (h : emit c s f data old form a = .ok (.store ps)) :
     ∀ p ∈ ps, (p.offset = f.offset ∧ p.width = form.width) ∨
       ((∃ t, a = .address t true) ∧ c.arch = .x64 ∧ 3 ≤ f.offset ∧ p = ⟨f.offset-2,1,0x8d⟩) := by

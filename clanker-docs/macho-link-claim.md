@@ -109,7 +109,11 @@ By the claim, some images of LLD 23 are wrong. `macho_link_claim.py` lists them 
 - Tentative definitions are exported although the command hides them.
 - `__init_offsets` always names the image's own copy of a weak constructor, even if another image's definition replaces it.
 - An exported number has the image's address subtracted.
+- With `-dead_strip`, interposing tables (`S_INTERPOSING`) and `S_THREAD_LOCAL_INIT_FUNCTION_POINTERS` go unless something refers to them, although dyld finds them by their type.
+  Of objects with `MH_SUBSECTIONS_VIA_SYMBOLS`, Bald and Apple's linkers drop them as well unless they are pinned. The claim still asks for them there, and is about to be narrowed.
 - A library that only a weak library passes on is loaded strongly, unlike by [Apple's linkers](#libraries).
+- The records of an object's `__eh_frame` after a length of zero are left out, so that their functions do not unwind. Only hand-written assembly has such zeros.
+  Bald and the Lean linker read on. Bald leaves such zeros out, also those before the first record, since they would hide the records of all later objects from who reads `__eh_frame` in order (`zeros`).
 
 ## Checking an image
 
@@ -365,16 +369,20 @@ They assume that archives come in the order of their places, that a name's numbe
 `driver_is` and `driver_line` in [MachoNameDriver](../verification/aeneas/MachoNameDriver.lean) join this with `link_is` and `mixed_is`. What the driver has to pass is there in plain lists of names (`Passes`, `PassesLine`):
 what each file defines and refers to, the names of the command, and the first definers without those that a library hides (`Hides`).
 
-What the driver puts in those lists is proved in two more places:
+What the driver puts in those lists is proved in three more places:
 
 - [MachoLinkage](../verification/aeneas/MachoLinkage.lean): [`linkage`](../crates/bald-macho-object-checks/src/linkage.rs) says what a symbol means to the search. Bald asks it both when it parses a file and when it
-  only scans an archive member. The names that files define and ask for by it are those of the Lean linker (`names_searched`). Undefined symbols have section 0, or else Bald takes no notice of them.
+  only scans an archive member. `search` goes through the symbols of a file for both. The names that it takes as
+  defined and as wanted are those of the Lean linker (`file_is`), if a link has no output of LTO. Undefined symbols have section 0, or else Bald takes no notice of them.
 - [MachoShadow](../verification/aeneas/MachoShadow.lean): [`shadow`](../crates/bald-macho-driver-selection/src/shadow.rs) keeps the first library that exports each name other than weakly. Bald enters the exports that
   several stubs share only once if it can (`firsts_are`). It loads no member for a name just when the Lean linker takes the name from a library before the archive (`hides_is`). That is `Hides`, without `-bundle_loader`.
+- [MachoLists](../verification/aeneas/MachoLists.lean): [`lists`](../crates/bald-macho-driver-selection/src/lists.rs) makes the lists of numbers from these names (`passes_hold` for `extract`, `line_holds` for
+  `ordered::extract`). The driver calls one of its functions for each file, on any thread, and joins the results with iterators of Rust's standard library. It sorts the files by their places on the command line, which
+  gives only one order (`sorted_is`).
 
 Not proved yet:
 
-- that the loops around these functions pass the lists on, with one iterator each. The driver also lets calls that pass on a selector (`_objc_msgSend$`) load an archive's own `_objc_msgSend`, which the proofs leave out;
+- calls that pass on a selector (`_objc_msgSend$`). They can load an archive's own `_objc_msgSend`, which the proofs leave out;
 - that names have the hash of their bytes (`SymbolName`).
 
 ### Which definition a name has
@@ -473,7 +481,20 @@ as the link's. `leads_is` assumes what the proof of the link's table does, and:
 A walk's worker used to take the definitions of a name out of a shared table. Now names have marks as atoms do, which is as fast. Sections marked `S_ATTR_LIVE_SUPPORT` are tried once more at the
 end, and also stay if they use a name that is only used elsewhere, such as tentative storage.
 
-Not proved yet: the start, and links without `-dead_strip`, where only weak copies and literals are left out (`bald-macho-coalesce`).
+**What each object starts the walk with.** `roots_exact` in [MachoLiveRooted](../verification/aeneas/MachoLiveRooted.lean) proves what is among the roots that `object_roots` in
+[bald-macho-live-roots](../crates/bald-macho-live-roots/src/lib.rs) finds (`Rooted`):
+
+- the atom of a definition that is pinned, or that other images may find. For a weak one that is the atom of the definition that the link chose;
+- the atom of a replaced weak definition that is pinned or asked for, if a name that counts is there as well;
+- each section of initializers or terminators, or that has `S_ATTR_NO_DEAD_STRIP` (`forced`), and most sections of an object without `MH_SUBSECTIONS_VIA_SYMBOLS` (`whole`), unless replaced definitions alone
+  name them (`Only`);
+- the name of tentative storage or of a number that is pinned or that other images may find, if no atom defines it.
+
+It assumes that the names have the numbers that the table gives them, and what `collect` tells it of the command: which symbols other images may find, and which are labels (`Inputs`).
+In [an example](../verification/aeneas/MachoLiveRootExample.lean) all of it holds: a replaced definition with a second name, and initializers.
+Tests by a section's name (`root_by_name`, `cut_by_structure`) are not translated. The step from these roots to those of the claim is open.
+
+Not proved yet: that these are all roots of the claim, unwind information, and links without `-dead_strip`, where only weak copies and literals are left out (`bald-macho-coalesce`).
 
 ### Optimization hints
 
@@ -503,6 +524,27 @@ It assumes:
 
 On 2026-12-29 a temporary build of Bald checked this in [the corpus](macho-programs.md) on Linux: 14,956 hints in placed code, 166 slots, no exception.
 An image that meets all of it at once is in [MachoHintExample](../verification/aeneas/MachoHintExample.lean).
+
+### Addresses
+
+[MachoLinkBaldAddresses](../verification/MachoLinkBaldAddresses.lean) says in plain terms how atoms lie in output sections and these in segments (`Packed`, `Stacked`, `Arranged`), and
+proves what follows for the image: an atom's address leaves the remainder that it asks for (`Arranged.seat`), and no two atoms share a byte (`Arranged.apart`). Proved about the Rust:
+
+- `append` in [bald-macho-section-merge](../crates/bald-macho-section-merge/src/lib.rs) puts an atom behind the others in its section (`append_keeps` in
+  [MachoAppend](../verification/aeneas/MachoAppend.lean)). Both ways to merge sections use it, the one for many threads and the other.
+- `settle`, which merges on one thread, gives each atom of its list a place (`settle_is` in [MachoSettle](../verification/aeneas/MachoSettle.lean)). `MachoPlacements` has the same place, and no
+  other atom has one. The output section has the names that `section_names` gives, the same type or one that may share a section with it, and says that it has code if the atom does (`Suits`).
+  The room is at least the atom's size, also in an incremental image.
+- That section is one that the claim allows (`names_in` and `kind_in` in [MachoHouse](../verification/aeneas/MachoHouse.lean)), if no option renames sections.
+- `place_folded` puts a folded atom where its representative is, and `place_within` moves an atom that shares only a part of another ([MachoFolded](../verification/aeneas/MachoFolded.lean)).
+- `stack` in [bald-macho-layout](../crates/bald-macho-layout/src/lib.rs) gives the sections of a segment addresses behind each other (`stack_bands` in
+  [MachoStack](../verification/aeneas/MachoStack.lean)). `__TEXT` and the segments of data use it.
+
+`folded_is` assumes that no representative is folded itself, and `settle_is` that names of sections fit into 16 bytes. In an incremental image, atoms are assumed to be smaller than 2^50 bytes.
+On 2026-12-30, a temporary build of Bald compared this with its tables in all 2,277 links of the Mach-O tests, 168 of them with folds. All fit, and each atom that is kept had a place. With `--icf=all`,
+a function can share the address of one with another distance to an aligned address. The Lean linker doesn't support that option.
+
+Not proved yet: the merge with many threads, that the list has each kept atom, and that the segments follow each other. Then `Laid`, `Places` and `Assigned.Fits` follow.
 
 ### Header and load commands
 
@@ -549,10 +591,13 @@ The conditions fit real links: on 546 images (programs of the corpus and random 
 ### Exports
 
 `listed` in [MachoOfferStage](../verification/aeneas/MachoOfferStage.lean) says which names [bald-macho-exports](../crates/bald-macho-exports/src/lib.rs) exports, with addresses and flags.
-With it, `exports_right` in [MachoLinkExported](../verification/MachoLinkExported.lean) gives the stage `Exports`. Taken as given:
+With it, `exports_right` in [MachoLinkExported](../verification/MachoLinkExported.lean) gives the stage `Exports`. `added` in
+[MachoOfferChains](../verification/aeneas/MachoOfferChains.lean) proves that `add_aliases` exports each alias as what its chain leads to, in whatever order they come. Taken as given:
 
 - Reading and selection owe what the tables hold (`Offering.Fits`, `Announced`), and that the trie reads back, which is proved for the trie itself.
-- `add_aliases` adds a row for each alias of a row and no other (`Added`).
+- Each alias has one target and no definition of its own, and the claim's table has the end of each chain (`Aliased`).
+- An alias of a name without an export, such as a hidden definition, gets what the table of definitions says (`unlisted`). Selection and layout owe that.
+- An alias that an object keeps to the image is among the names that Bald hides (`Announced.hides`).
 - The table of definitions has each number that something uses (`Offering.Fits.numbers`, with `Link.idle`).
 
 [MachoOfferWitness](../verification/aeneas/MachoOfferWitness.lean) has a small link where all of this holds together.

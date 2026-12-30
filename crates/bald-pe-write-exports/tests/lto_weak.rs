@@ -45,6 +45,7 @@ fn only_lld_codegen_weak_definitions_are_auto_exported_with_the_fallback_type() 
                         all_symbols: true,
                         filter: bald_pe_auto_export::filter::AutoExportFilter { lld, ..Default::default() },
                         dll_name: b"test.dll",
+                        image_base: 0,
                         stdcall: Default::default(),
                     };
                     let result = bald_test_support_par::par(|par| {

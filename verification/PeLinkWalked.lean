@@ -227,6 +227,21 @@ structure Link.Bare (l : Link) (x : Selected) (kept : Thing → Bool) (f i : Nat
   loaded : s.dropped = false ∧ s.discardable = false ∧ s.flags &&& 0x20000000 = 0
   used : l.Used kept (tableName l.options.job s.name)
 
+/-- The names of GCC's unwind information for a function, before the name of the function. -/
+def fragments : List String := [".pdata$",".xdata$",".eh_frame$"]
+
+/-- A section in a group whose definition names no leader, or that has no definition. -/
+def Unled (s : Section) : Prop :=
+  s.flags &&& 0x1000 ≠ 0 ∧ ∀ c, s.comdat = some c → c.leader = none ∧ ∀ n, c.selection ≠ .associative n
+
+/-- **How the names of an object say what goes with a function.** Assemblers have no other way to say it for the unwind information that GCC writes. -/
+structure Suffixed (o : ObjectFile) : Prop where
+  /-- The name of a function leads to the first `.text$` section with that suffix. -/
+  first : ∀ (n : Nat) (s : Section), o.sections[n]? = some s → Unled s → ∀ pre ∈ fragments, ∀ name, s.name = pre ++ name → ∀ p : Nat, o.leaders[name]? = some p →
+    (o.sections[p]?.map (·.name)) = some (".text$" ++ name) ∧ ∀ k < p, (o.sections[k]?.map (·.name)) ≠ some (".text$" ++ name)
+  /-- Without a suffix such a section goes with nothing. -/
+  bare : ∀ (n : Nat) (s : Section), o.sections[n]? = some s → Unled s → s.name ∈ [".pdata",".xdata",".eh_frame"] → o.leaders[""]? = none
+
 /-- **What selection tells the walk about such sections.** -/
 structure Walked.Sees (w : Walked) (x : Selected) (l : Link) (kept : Thing → Bool) : Prop where
   chosen : ∀ f i o n s, l.Bare x kept f i o n s → w.chosen i n = true

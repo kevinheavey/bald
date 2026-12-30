@@ -1,9 +1,11 @@
 #![forbid(unsafe_code)]
 use bald_ragged_table::RaggedTable;
+use bald_wasm_binary::Ref;
 use bald_wasm_definitions::definitions::Definitions;
 use bald_wasm_inputs::inputs::ArchivePool;
-use bald_wasm_object::object::Import;
+use bald_wasm_object::object::{Import, Object};
 use bald_wasm_options::{LinkerSymbol, Options};
+use bald_wasm_values::values::SymbolValues;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Resolved input data carried through memory placement and symbol assignment.
@@ -71,6 +73,52 @@ pub struct ProvisionalFunctions {
     pub ctors_id: u32,
     pub tls_id: Option<u32>,
     pub weak_start: u32,
+}
+
+impl ProvisionalFunctions {
+    /// Give symbols the numbers that their functions have in `new`. Imports stay, and `stubs` functions stand for missing ones.
+    pub fn move_symbols(
+        &self,
+        new: &FinalFunctions,
+        stubs: u32,
+        objects: &[Object<'_>],
+        symbols: &[Ref],
+        ids: &RaggedTable<Option<u32>>,
+        values: &mut SymbolValues,
+    ) {
+        for &r in symbols {
+            let o = &objects[r.0];
+            let s = &o.symbols[r.1];
+            if s.kind != 0 {
+                continue;
+            }
+            let Some(&old) = values.get(&r) else {
+                continue;
+            };
+            let number = if s.undefined() {
+                self.moved(new, stubs, s.name, old)
+            } else {
+                ids[r.0][s.index as usize - o.imports.len()].map(u64::from)
+            };
+            if let Some(number) = number {
+                values.insert(r, number);
+            }
+        }
+    }
+
+    /// Where a function of the linker's own went that symbol `name` has under number `old`. None if it didn't move.
+    fn moved(&self, new: &FinalFunctions, stubs: u32, name: &str, old: u64) -> Option<u64> {
+        let stub = u64::from(self.weak_start);
+        if old == u64::from(self.ctors_id) && name == "__wasm_call_ctors" {
+            new.ctors_id.map(u64::from)
+        } else if self.tls_id.is_some_and(|id| old == u64::from(id)) && name == "__wasm_init_tls" {
+            new.tls_id.map(u64::from)
+        } else if stub <= old && old < stub + u64::from(stubs) {
+            Some(old - stub + u64::from(new.weak_start))
+        } else {
+            None
+        }
+    }
 }
 
 /// The finalized function index space shared by the type, code and output sections.

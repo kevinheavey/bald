@@ -57,6 +57,7 @@ pub fn run(par: &bald_par::Par, context: &InputContext<'_>, request: &LinkReques
         all_symbols: false,
         filter: bald_pe_auto_export::filter::AutoExportFilter { lld: true, ..Default::default() },
         dll_name: name,
+        image_base: 0,
         stdcall: StdcallExports { msvc: true, mingw: args.lld_mingw, ..args.stdcall },
     };
     let i386 = machine == bald_coff_types::IMAGE_FILE_MACHINE_I386;

@@ -39,6 +39,11 @@ theorem Sized.limited (h : Sized s used mem) (only : memory? m = some mem) :
 theorem memorySize_fixed (fixed : isMovable m = false) : memorySize m = leastMemory m := by
   cases h : memory? m <;> simp [memorySize, leastMemory, h, fixed]
 
+/-- What has a fixed place is in memory. That goes for the start of the heap. -/
+theorem Sized.inside (h : Sized s used mem) (only : memory? m = some mem) (fixed : isMovable m = false) : used ≤ memorySize m := by
+  rw [memorySize_fixed fixed, h.least_eq only]
+  exact Nat.le_trans (Nat.le_add_right _ _) h.least
+
 /-- What layout and the writers of imports, data, elements and `dylink.0` have to show besides. `used` is where the heap may begin. -/
 structure Below (s : Settings) (l : Link) (used : Nat) (im : Image) (m : Module) : Prop where
   movable : isMovable m = s.options.movable

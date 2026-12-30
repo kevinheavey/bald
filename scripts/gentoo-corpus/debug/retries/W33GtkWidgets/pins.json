@@ -1,0 +1,88 @@
+{
+  "targets": {
+    "app-dicts/kasumi-2.7": {
+      "file": "kasumi-unicode-2.7.tar.xz",
+      "sha256": "53aaa52960de8091227a9b6673ecaa9f84ca2b6a4a60a2de5486ea6bc144edf8",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "output": "kasumi"
+    },
+    "media-gfx/viewnior-1.8_p20210825": {
+      "file": "viewnior-1.8_p20210825.tar.gz",
+      "sha256": "5b2dbb3297df67ec2cf92caf8a474c3b12c292140403204e7e2c7c7f8586f24d",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "output": "viewnior"
+    },
+    "x11-libs/goocanvas-3.0.0": {
+      "file": "goocanvas-3.0.0.tar.xz",
+      "sha256": "670a7557fe185c2703a14a07506156eceb7cea3b4bf75076a573f34ac52b401a",
+      "use": "abi_x86_64 amd64 elibc_glibc introspection kernel_linux",
+      "output": "libgoocanvas-3.0.so.9.3.2"
+    },
+    "x11-libs/libwnck-43.3": {
+      "file": "libwnck-43.3.tar.xz",
+      "sha256": "6af8ac41a8f067ade1d3caaed254a83423b5f61ad3f7a460fcacbac2e192bdf7",
+      "use": "abi_x86_64 amd64 elibc_glibc introspection kernel_linux",
+      "output": "libwnck-3.so.0.3.0"
+    },
+    "x11-misc/xsensors-0.80": {
+      "file": "xsensors-0.80.tar.gz",
+      "sha256": "4f583b72c99be13eb06249d5b28bda2f8f204e07e67049bc00c6c60cfd0c352c",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "output": "xsensors"
+    }
+  },
+  "binaries": {
+    "app-accessibility/at-spi2-core-2.60.7": "cbe9fe824d66868af86d0310e3d7bb025b6cf396b4cbf741c5cc56c52ea45a30",
+    "app-i18n/anthy-unicode-1.0.0.20260213": "a65cb1d00e77395678ede4d6f4dbad6bd1881fd369fc87882e04758a58364063",
+    "dev-libs/fribidi-1.0.16": "1951f026b7b03efce9357cd5a85b9c373c5ec5274d9ae1914c5d6d776ea19a96",
+    "dev-libs/glib-2.88.4-r1": "ebe2235f913e850f7c574df6203d9c0d0e23eda5e708642705f1f1e1367a79e8",
+    "dev-libs/gobject-introspection-1.86.0-r1": "2cec4a913b61bbd537447c3d0e44cf6c4205d88c3f4687ca9c49e4e078485d91",
+    "dev-libs/inih-62": "41efe1147210f98e0126169fd3dee48b15bc15f04a7097d53672271e164939c3",
+    "media-gfx/exiv2-0.28.9": "ad3fca330b82678008fc1d69b0c582dd36a7c6ce91abb36d0f75cd54e4d8c662",
+    "media-gfx/graphite2-1.3.14_p20210810-r5": "07734484b45472edce424c6d50aaedff231ded6b8ef30a63bd3d003ab582c61c",
+    "media-libs/fontconfig-2.18.4": "8940e7cb229cc46acd47a0c743bfab1ddce29638fc27abaef311b63ab45086f4",
+    "media-libs/freetype-2.15.0": "1c807bac8167e9ba91e52c9a11f50c1d3096f0f538327a9f4fc85dbb0fa91b50",
+    "media-libs/harfbuzz-12.3.2": "26a55486748f321ce47d90ff1c2723a324b481e4728d666218e52860a55c3307",
+    "media-libs/libepoxy-1.5.10-r3": "bb60ee9370dee596f3fd37712a9cd4caee0d60978b3a6e7d5089f934ff9e9e05",
+    "media-libs/libglvnd-1.7.0": "8eb76fb37b869a02e61beaaef100e7a3730fc219dcd4a741d4d27cdb4ddf9736",
+    "media-libs/libpng-1.6.59-r1": "8a6e6c8a211a44706186553d195be90b6618993d4f12d709e9e354f4b498c371",
+    "sys-apps/dbus-1.16.6": "e6cda45ed481ffdb3876d513a4d67b1fc1f819eb8268f731d609d0ef80111448",
+    "sys-apps/lm-sensors-3.6.2": "63eb8c43171e9c458e5b60bff05b149091e9920b40bb2c7f6255d9002c36cabe",
+    "x11-libs/cairo-1.18.4-r1": "8f3d6829ad0e9dd5939e12be2efad02e549ae421006c2edaed06d2c76451d966",
+    "x11-libs/gdk-pixbuf-2.44.8": "d2572cc1b91e65acb97c8881a44a3e5d6a18481277885f8b6d37f4e316bd7ce9",
+    "x11-libs/gtk+-3.24.52": "2b4b4280e764771255cb60c2afeddb9ce7463932de764654497843ae3eca87b3",
+    "x11-libs/libX11-1.8.14": "9284d2ace53ef6bb33ab6a014b507b6a772d39cc389b29d6718de15d043c72f3",
+    "x11-libs/libXau-1.0.12": "5a133862abf3181b63c03794c4845ed28d52818933b7fd32039d69d37db1f820",
+    "x11-libs/libXcomposite-0.4.7": "6a0e702f5295feab956da537cefb1544e732012af93a77970e14104dc52c7b44",
+    "x11-libs/libXcursor-1.2.3": "3894e9cc7cb4219218e6434fe27645ed9a1ea3ae652c3ada66a3a1d9f67d4732",
+    "x11-libs/libXdamage-1.1.7": "9358e0f8f18070847560e22a48f5fdefebaa107f269c6c3a9a545840a4874f22",
+    "x11-libs/libXdmcp-1.1.5": "2db4621d726f95167d22599fc70677a9fb635f1e491217fb138f692a32559cbb",
+    "x11-libs/libXext-1.3.7": "7d6bb8b75d2a49f9cef70eeb1a00d2f5451d95eb3d368e24e84d6ec79f19781d",
+    "x11-libs/libXfixes-6.0.2": "0379054b9abd7f38e717b5a1107ab0d2dc5e0badbdcd9afa6b242138dd9a9898",
+    "x11-libs/libXi-1.8.4": "fd8e193f853b4d8ccd5ba861272126f5ebce103cb5d928d40636066ba41c53c0",
+    "x11-libs/libXrandr-1.5.5": "a90bc7a2a658e6329bef94b4d997260de55c213d49a8693335e46ff95da199cd",
+    "x11-libs/libXrender-0.9.13": "cc41fea520d8f8464f6e2ea392a19a93202ff7e74c9d87125f8f6d11e843048b",
+    "x11-libs/libXres-1.2.3": "7698d39d7bacfcf64cd03d40f80c5e4fe81c2e22a2c9ebb6f17653759fe3087c",
+    "x11-libs/libxcb-1.17.0": "6d0298caf4886551811134bd7d21dced28f72bb0212ff145834ececb96df65fa",
+    "x11-libs/pango-1.58.2": "6386f84ba05ac0f682541028704becd31c002bda103475a66df7e4d4c5c38093",
+    "x11-libs/pixman-0.46.4": "84112d9e5aab2795c3447c71aaf74a4990343b1a8470248fc6eb9907c80459c2"
+  },
+  "support": {
+    "x11-base/xorg-proto-2025.1": {
+      "file": "xorgproto-2025.1.tar.xz",
+      "sha256": "56898c716c0578df8a2d828c9c3e5c528277705c0484381a81960fe1a67668e8"
+    },
+    "x11-misc/shared-mime-info-2.5.1": {
+      "file": "shared-mime-info-2.5.1.tar.bz2",
+      "sha256": "b75b420da9b0be9a3d99b1bee6ed87957b56ab54583ac1a97fbd0dc98ddddb25"
+    },
+    "dev-libs/gobject-introspection-common-1.86.0": {
+      "file": "gobject-introspection-1.86.0.tar.xz",
+      "sha256": "920d1a3fcedeadc32acff95c2e203b319039dd4b4a08dd1a2dfd283d19c0b9ae"
+    },
+    "dev-util/glib-utils-2.88.4": {
+      "file": "glib-2.88.4.tar.xz",
+      "sha256": "25fd169f3b2f91fe2391ad297883ce0fcf30c69fc789ffd1c9672d1332b1c5a8"
+    }
+  }
+}

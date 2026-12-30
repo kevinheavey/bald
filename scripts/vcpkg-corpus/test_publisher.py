@@ -1,8 +1,10 @@
 """Run with python3 scripts/vcpkg-corpus/test_publisher.py."""
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -24,6 +26,16 @@ class Copyright(unittest.TestCase):
         copy = 'configure_file("${CURRENT_PORT_DIR}/terms" ${CURRENT_PACKAGES_DIR}/share/%s COPYONLY)'
         self.assertEqual(self.installed(copy % "${PORT}/copyright"), ("the terms", []))
         self.assertEqual(self.installed(copy % "${PORT}/usage"), (None, ["no copyright text"]))
+
+    def test_text_at_the_top_of_the_source(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp, "a.tar.gz")
+            with tarfile.open(path, "w:gz") as tar:
+                for name, data in {"a-1/LICENSE.txt": b"the terms", "a-1/licensed.c": b"int a;", "a-1/sub/COPYING": b"others", "a-1/README": b"read"}.items():
+                    info = tarfile.TarInfo(name)
+                    info.size = len(data)
+                    tar.addfile(info, io.BytesIO(data))
+            self.assertEqual(pub.dataset.licences.top_licences(path), "LICENSE.txt:\n\nthe terms")
 
     def test_unreadable_text(self):
         dataset = pub.dataset

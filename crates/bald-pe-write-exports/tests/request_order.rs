@@ -4,7 +4,14 @@ use bald_pe_write_types::StdcallExports;
 use rustc_hash::FxHashMap;
 
 fn options(requests: &[ExportRequest], stdcall: StdcallExports) -> ExportOptions<'_> {
-    ExportOptions { requests, all_symbols: false, filter: Default::default(), dll_name: b"audit.dll", stdcall }
+    ExportOptions {
+        requests,
+        all_symbols: false,
+        filter: Default::default(),
+        dll_name: b"audit.dll",
+        image_base: 0,
+        stdcall,
+    }
 }
 
 fn request(name: String) -> ExportRequest {

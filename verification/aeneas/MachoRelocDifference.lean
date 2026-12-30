@@ -11,16 +11,16 @@ open MachoRelocX64 (Exact)
 -- Each rewrite below is used in only one of the two overflow modes.
 set_option linter.unusedSimpArgs false
 
-variable {N E : Type} {find : Names N E} {names : N}
+variable {N E L : Type} {find : Names N E} {names : N} {asks : section.Link L N E} {link : L} {one two : bald_macho_types.RelocationInfo}
 
-/-- Bald's answers about the first end, symbol `i`, which is at `address`. `other` is where another string leads that an offset reaches. In a
-difference the offset can also count from the field, which lies `behind` the second end. -/
-structure Minuend (find : Names N E) (names : N) (c : Context) (i : Nat) (behind : Int) (other : Int → Option Int) (address : Std.U64) : Prop where
+/-- Bald's answers about the first end, symbol `i`, which is at `address`. `asks` says where an offset from it leads in this difference. -/
+structure Minuend (find : Names N E) (names : N) (asks : section.Link L N E) (link : L) (one two : bald_macho_types.RelocationInfo) (c : Context) (i : Nat)
+    (address : Std.U64) : Prop where
   plain : find.section names = ok none
   known : ∃ d, c.symbol i = some d ∧ d.descriptor = false ∧ (d.home = .image address.val ∨ d.home = .constant address.val ∧ ∀ a, c.apart i a = none)
-  raw : ∀ a : Std.I64, a ≠ 0#i64 → ∃ o, find.apart names a = ok o ∧ o.map (fun u => (u.val : Int)) = other a.val
-  start : other 0 = none
-  apart : ∀ a, c.apart i a = if (other a).isSome then (other (a+behind)).map (·-behind) else none
+  apart : ∀ a : Std.I64, a ≠ 0#i64 → ∃ o, asks.apart link one two a = ok o ∧ (∀ v ∈ o, -2^65 ≤ v.val ∧ v.val < 2^65) ∧
+    (o.map (·.val)).getD (address.val+a.val) = c.offset i address.val a.val
+  start : c.apart i 0 = none
 
 /-- The second end is at `from_`, and its section, if it names one, is at `input` in the object file. -/
 def Subtrahend (c : Context) (from_ : MachoLink.Target) (address input : Std.U64) : Prop :=
@@ -28,9 +28,10 @@ def Subtrahend (c : Context) (from_ : MachoLink.Target) (address input : Std.U64
   | .symbol j => input = 0#u64 ∧ c.place (.symbol j) 0 = .ok address.val
   | .section_ j => c.start j = input.val ∧ c.place (.section_ j) (c.start j) = .ok address.val
 
-theorem apart_is {c : Context} {i : Nat} {back : Int} {other : Int → Option Int} {address : Std.U64} (to_ : Minuend find names c i back other address) (a : Std.I128)
+theorem apart_is {c : Context} {i : Nat} {address : Std.U64} (to_ : Minuend find names asks link one two c i address) (a : Std.I128)
     (fits : -2 ^ 63 ≤ a.val ∧ a.val < 2 ^ 63) :
-    ∃ o, difference.apart find a names = ok o ∧ o.map (fun u => (u.val : Int)) = other a.val := by
+    ∃ o, difference.apart asks link one two a = ok o ∧ (∀ v ∈ o, -2^65 ≤ v.val ∧ v.val < 2^65) ∧
+      (o.map (·.val)).getD (address.val+a.val) = c.offset i address.val a.val := by
   have lo : (core.convert.num.FromI128I64.from core.num.I64.MIN).val = -9223372036854775808 := by decide
   have hi : (core.convert.num.FromI128I64.from core.num.I64.MAX).val = 9223372036854775807 := by decide
   have below : ¬a < core.convert.num.FromI128I64.from core.num.I64.MIN := by
@@ -39,46 +40,16 @@ theorem apart_is {c : Context} {i : Nat} {back : Int} {other : Int → Option In
     intro h; have : _ < a.val := h; rw [hi] at this; omega
   by_cases zero : a = 0#i128
   · subst zero
-    exact ⟨none,by simp only [difference.apart,ite_true],to_.start.symm⟩
+    refine ⟨none,by simp only [difference.apart,ite_true],by simp,?_⟩
+    rw [Context.offset,show (0#i128 : Std.I128).val = 0 from rfl,to_.start]; rfl
   · have cut : (IScalar.cast .I64 a).val = a.val := by
       change (a.bv.signExtend 64).toInt = a.bv.toInt
       have fits : -2 ^ 63 ≤ a.bv.toInt ∧ a.bv.toInt < 2 ^ 63 := fits
       rw [BitVec.toInt_signExtend,Int.bmod_eq_of_le (by norm_num; omega) (by norm_num; omega)]
-    obtain ⟨o,found,is⟩ := to_.raw (IScalar.cast .I64 a) (fun h => zero (IScalar.eq_of_val_eq (by
+    obtain ⟨o,found,near,is⟩ := to_.apart (IScalar.cast .I64 a) (fun h => zero (IScalar.eq_of_val_eq (by
       have := congrArg IScalar.val h; rw [cut] at this; exact this)))
     rw [cut] at is
-    exact ⟨o,by simp only [difference.apart,zero,below,above,ite_false,lift,bind_ok,found],is⟩
-
-/-- Bald looks in another string only if both readings of the field leave the
-symbol's own. -/
-theorem elsewhere_is {c : Context} {i : Nat} {behind : Std.I128} {other : Int → Option Int} {address : Std.U64}
-    (to_ : Minuend find names c i behind.val other address) (a : Std.I128)
-    (near : -2 ^ 63 ≤ a.val ∧ a.val < 2 ^ 63) (back : 0 ≤ behind.val ∧ a.val + behind.val < 2 ^ 63) :
-    ∃ o, difference.elsewhere find a behind names = ok o ∧ o.map (fun u => (u.val : Int)-behind.val) = c.apart i a.val := by
-  obtain ⟨b,p,p',vb⟩ := WideInts.plus a behind rfl rfl (by omega)
-  obtain ⟨o1,first,is1⟩ := apart_is to_ b (by omega)
-  obtain ⟨o2,second,is2⟩ := apart_is to_ a near
-  rw [vb] at is1
-  rw [to_.apart,← is1,← is2]
-  cases o1 with
-  | none =>
-    exact ⟨none,by follow [difference.elsewhere,p,p',first,core.option.Try.branch,core.option.FromResidual.from_residual],by simp⟩
-  | some v =>
-    by_cases zero : behind = 0#i128
-    · subst zero
-      exact ⟨some v,by follow [difference.elsewhere,p,p',first,core.option.Try.branch,bne_self_eq_false],by
-        have : a = b := IScalar.eq_of_val_eq (by rw [vb]; simp)
-        subst this
-        rw [first] at second
-        have : o2 = some v := by simpa using second.symm
-        subst this
-        simp⟩
-    · have test : (behind != 0#i128) = true := bne_iff_ne.mpr zero
-      cases o2 with
-      | none =>
-        exact ⟨none,by follow [difference.elsewhere,p,p',first,core.option.Try.branch,test,second,core.option.Option.is_none],by simp⟩
-      | some w =>
-        exact ⟨some v,by follow [difference.elsewhere,p,p',first,core.option.Try.branch,test,second,core.option.Option.is_none],by simp⟩
+    exact ⟨o,by simp only [difference.apart,zero,below,above,ite_false,lift,bind_ok,found],near,is⟩
 
 /-- The sum of the field, the ADDEND and the second end's address in the object file. -/
 def sum (stored explicit : Std.I64) (ends : difference.Ends) : Int := stored.val + explicit.val + ends.from_input.val
@@ -87,10 +58,9 @@ private theorem ranges (a : Std.I64) (u : Std.U64) : -2 ^ 63 ≤ a.val ∧ a.val
   exact ⟨a.bv.le_toInt,a.bv.toInt_lt,Int.natCast_nonneg _,small64 u⟩
 
 /-- The claim's difference. -/
-theorem ends_symbol {c : Context} {i : Nat} {behind : Std.I128} {other : Int → Option Int} {ends : difference.Ends}
-    (to_ : Minuend find names c i behind.val other ends.to) (stored explicit : Std.I64) (near : -2 ^ 63 ≤ sum stored explicit ends ∧ sum stored explicit ends < 2 ^ 63)
-    (back : 0 ≤ behind.val ∧ sum stored explicit ends + behind.val < 2 ^ 63) :
-    ∃ y, difference.value find stored ends explicit behind names = ok y ∧
+theorem ends_symbol {c : Context} {i : Nat} {ends : difference.Ends} (to_ : Minuend find names asks link one two c i ends.to) (stored explicit : Std.I64)
+    (near : -2 ^ 63 ≤ sum stored explicit ends ∧ sum stored explicit ends < 2 ^ 63) :
+    ∃ y, difference.value find asks stored link one two ends explicit names = ok y ∧
       Exact y (c.place (.symbol i) (sum stored explicit ends) >>= fun t => .ok (t - ends.from.val)) := by
   obtain ⟨d,known,ordinary,home⟩ := to_.known
   obtain ⟨vt,_,_⟩ := WideInts.nat64 ends.to
@@ -102,31 +72,29 @@ theorem ends_symbol {c : Context} {i : Nat} {behind : Std.I128} {other : Int →
     (a := stored.val) (b := explicit.val) (by simp) (by simp) (by omega)
   obtain ⟨a,p2,p2',va⟩ := WideInts.plus x _ vx vi (by omega)
   change a.val = sum stored explicit ends at va
-  obtain ⟨o,found,is⟩ := elsewhere_is to_ a (va ▸ near) (va ▸ back)
+  obtain ⟨o,found,low,is⟩ := apart_is to_ a (va ▸ near)
   rw [va] at is
-  have placed : c.place (.symbol i) (sum stored explicit ends) = .ok ((c.apart i (sum stored explicit ends)).getD (ends.to.val + sum stored explicit ends)) := by
+  have placed : c.place (.symbol i) (sum stored explicit ends) = .ok (c.offset i ends.to.val (sum stored explicit ends)) := by
     rcases home with home | ⟨home,none_⟩
     · simp only [Context.place,known,ordinary,home]; rfl
-    · simp only [Context.place,known,ordinary,home,none_]; rfl
-  rw [placed]
+    · simp only [Context.place,Context.offset,known,ordinary,home,none_]; rfl
+  rw [placed,← is]
+  obtain ⟨m,p3,p3',vm⟩ := WideInts.plus _ a vt va (by omega)
   cases o with
   | none =>
-    have none_ : c.apart i (sum stored explicit ends) = none := is.symm
-    obtain ⟨m,p3,p3',vm⟩ := WideInts.plus _ a vt va (by omega)
     obtain ⟨n,p4,p4',vn⟩ := WideInts.minus m _ vm vf (by omega)
-    refine ⟨_,by follow [difference.value,p1,p1',p2,p2',to_.plain,found,p3,p3',p4,p4'],⟨n,rfl,?_⟩,?_⟩ <;>
-      rw [none_] <;> simp only [Option.getD_none] <;> omega
+    refine ⟨_,by follow [difference.value,p1,p1',p2,p2',to_.plain,found,p3,p3',core.option.Option.unwrap_or,p4,p4'],⟨n,rfl,?_⟩,?_⟩ <;>
+      simp only [Option.map_none,Option.getD_none] <;> omega
   | some t =>
-    obtain ⟨vs,_,_⟩ := WideInts.nat64 t
-    obtain ⟨m,p3,p3',vm⟩ := WideInts.minus _ behind vs rfl (by omega)
-    obtain ⟨n,p4,p4',vn⟩ := WideInts.minus m _ vm vf (by omega)
-    refine ⟨_,by follow [difference.value,p1,p1',p2,p2',to_.plain,found,p3,p3',p4,p4'],⟨n,rfl,?_⟩,?_⟩ <;>
-      rw [← is] <;> simp only [Option.map_some,Option.getD_some] <;> omega
+    have := low t rfl
+    obtain ⟨n,p4,p4',vn⟩ := WideInts.minus t _ rfl vf (by omega)
+    refine ⟨_,by follow [difference.value,p1,p1',p2,p2',to_.plain,found,p3,p3',core.option.Option.unwrap_or,p4,p4'],⟨n,rfl,?_⟩,?_⟩ <;>
+      simp only [Option.map_some,Option.getD_some] <;> omega
 
 /-- A first end in a section, whose address in the object file is in the field. -/
 theorem ends_section {c : Context} {i : Nat} {base : Std.U64} {ends : difference.Ends} (sec : Section find names c i base)
-    (run : find.address names = ok (.Ok ends.to)) (stored explicit : Std.I64) (behind : Std.I128) :
-    ∃ y, difference.value find stored ends explicit behind names = ok y ∧
+    (run : find.address names = ok (.Ok ends.to)) (stored explicit : Std.I64) :
+    ∃ y, difference.value find asks stored link one two ends explicit names = ok y ∧
       Exact y (c.place (.section_ i) (sum stored explicit ends) >>= fun t => .ok (t - ends.from.val)) := by
   obtain ⟨vt,_,_⟩ := WideInts.nat64 ends.to
   obtain ⟨vf,_,_⟩ := WideInts.nat64 ends.from
@@ -170,12 +138,14 @@ def held (out : Slice Std.U8) (p w : Nat) : Int := (BitVec.ofNat (8 * w) (word o
 def taken (w : Nat) (v : Int) : CoreLink.Result Nat :=
   if w = 8 ∨ MachoLink.Reloc.fits 32 v = true then .ok (BitVec.ofInt (8 * w) v).toNat else .error ""
 
-theorem store_is (out : Slice Std.U8) (p w : Std.Usize) (ends : difference.Ends) (explicit : Std.I64) (behind : Std.I128)
+theorem store_is (out : Slice Std.U8) {p w : Std.Usize} (at_ : lift (IScalar.hcast .Usize one.r_address) = ok p)
+    (wide : bald_macho_types.RelocationInfo.field_width one = ok w) (ends : difference.Ends) (explicit : Std.I64)
     (width : w.val = 4 ∨ w.val = 8) (room : p.val + w.val ≤ out.val.length) (goal : CoreLink.Result Int)
     (value : ∀ a : Std.I64, a.val = held out p.val w.val →
-      ∃ y, difference.value find a ends explicit behind names = ok y ∧ Exact y goal) :
-    ∃ x after, difference.store find out p w ends explicit behind names = ok (x,after) ∧
+      ∃ y, difference.value find asks a link one two ends explicit names = ok y ∧ Exact y goal) :
+    ∃ x after, difference.store find asks out link one two ends explicit names = ok (x,after) ∧
       Fills out after x p.val w.val (goal >>= taken w.val) := by
+  replace at_ : IScalar.hcast .Usize one.r_address = p := by simpa [lift] using at_
   rcases width with v | v
   · have four : w = 4#usize := UScalar.eq_of_val_eq v
     subst four
@@ -187,7 +157,7 @@ theorem store_is (out : Slice Std.U8) (p w : Std.Usize) (ends : difference.Ends)
     cases goal with
     | error _ =>
       obtain ⟨e,rfl⟩ := is
-      exact ⟨_,_,by follow [difference.store,no,yes,run,asked],_,rfl⟩
+      exact ⟨_,_,by follow [difference.store,at_,wide,no,yes,run,asked],_,rfl⟩
     | ok t =>
       obtain ⟨⟨d,rfl,vd⟩,_,_⟩ := is
       obtain ⟨n,made,fine⟩ := MachoRelocWords.signed32_is (E := E) d
@@ -198,11 +168,11 @@ theorem store_is (out : Slice Std.U8) (p w : Std.Usize) (ends : difference.Ends)
       | false =>
         rw [fits] at fine
         obtain ⟨e,rfl⟩ := fine
-        exact ⟨_,_,by follow [difference.store,no,yes,run,asked,made],_,rfl⟩
+        exact ⟨_,_,by follow [difference.store,at_,wide,no,yes,run,asked,made],_,rfl⟩
       | true =>
         rw [fits] at fine
         obtain ⟨m,rfl,vm⟩ := fine
-        refine ⟨_,_,by follow [difference.store,no,yes,run,asked,made],rfl,room,?_⟩
+        refine ⟨_,_,by follow [difference.store,at_,wide,no,yes,run,asked,made],rfl,room,?_⟩
         have := put (core.num.U32.to_le_bytes m)
         rw [LeFields.value32] at this
         exact (show m.val = _ from vm) ▸ this
@@ -213,10 +183,10 @@ theorem store_is (out : Slice Std.U8) (p w : Std.Usize) (ends : difference.Ends)
     cases goal with
     | error _ =>
       obtain ⟨e,rfl⟩ := is
-      exact ⟨_,_,by follow [difference.store,run,asked],_,rfl⟩
+      exact ⟨_,_,by follow [difference.store,at_,wide,run,asked],_,rfl⟩
     | ok t =>
       obtain ⟨⟨d,rfl,vd⟩,_,_⟩ := is
-      refine ⟨_,_,by follow [difference.store,run,asked],rfl,room,?_⟩
+      refine ⟨_,_,by follow [difference.store,at_,wide,run,asked],rfl,room,?_⟩
       have := put (core.num.U64.to_le_bytes (IScalar.hcast .U64 d))
       rwa [LeFields.value64,cut64,vd] at this
 
@@ -225,12 +195,13 @@ def pair (p w : Nat) (from_ target : MachoLink.Target) (explicit : Int) : MachoL
   ⟨p,⟨0,w,false,some from_⟩,target,explicit⟩
 
 theorem follows {c : Context} {s : Site} {out : Slice Std.U8} {p w : Std.Usize} {ends : difference.Ends} {explicit : Std.I64}
-    {behind : Std.I128} {from_ target : MachoLink.Target}
+    {from_ target : MachoLink.Target}
+    (at_ : lift (IScalar.hcast .Usize one.r_address) = ok p) (wide : bald_macho_types.RelocationInfo.field_width one = ok w)
     (legal : MachoLink.Reloc.legal c.arch (pair p.val w.val from_ target explicit.val) = true)
     (room : p.val + w.val ≤ out.val.length) (second : Subtrahend c from_ ends.from ends.from_input)
-    (value : ∀ a : Std.I64, a.val = held out p.val w.val → ∃ y, difference.value find a ends explicit behind names = ok y ∧
+    (value : ∀ a : Std.I64, a.val = held out p.val w.val → ∃ y, difference.value find asks a link one two ends explicit names = ok y ∧
       Exact y (c.place target (sum a explicit ends) >>= fun t => .ok (t - ends.from.val))) :
-    ∃ x after, difference.store find out p w ends explicit behind names = ok (x,after) ∧
+    ∃ x after, difference.store find asks out link one two ends explicit names = ok (x,after) ∧
       Does out after x (MachoLink.Reloc.apply c s (pair p.val w.val from_ target explicit.val) (bytes out.val)) := by
   have width : w.val = 4 ∨ w.val = 8 := by
     have legal := legal
@@ -241,7 +212,7 @@ theorem follows {c : Context} {s : Site} {out : Slice Std.U8} {p w : Std.Usize} 
     cases arch : c.arch <;> rw [arch] at legal <;> simp_all [MachoLink.Reloc.shape]
   have table : rule c.arch (pair p.val w.val from_ target explicit.val).kind = some ⟨.address,.number w.val,false⟩ := by
     cases arch : c.arch <;> rfl
-  obtain ⟨x,after,run,fills⟩ := store_is out p w ends explicit behind width room _ (fun a va => by
+  obtain ⟨x,after,run,fills⟩ := store_is out at_ wide ends explicit width room _ (fun a va => by
     have := value a va
     have e : sum a explicit ends = held out p.val w.val + explicit.val + ends.from_input.val := by unfold sum; rw [va]
     rwa [e] at this)
@@ -317,26 +288,26 @@ theorem follows {c : Context} {s : Site} {out : Slice Std.U8} {p w : Std.Usize} 
 
 /-- The difference from a symbol or a section to a symbol. -/
 theorem difference_symbol {c : Context} {s : Site} {i : Nat} {out : Slice Std.U8} {p w : Std.Usize} {ends : difference.Ends}
-    {explicit : Std.I64} {behind : Std.I128} {other : Int → Option Int} {from_ : MachoLink.Target}
+    {explicit : Std.I64} {from_ : MachoLink.Target}
+    (at_ : lift (IScalar.hcast .Usize one.r_address) = ok p) (wide : bald_macho_types.RelocationInfo.field_width one = ok w)
     (legal : MachoLink.Reloc.legal c.arch (pair p.val w.val from_ (.symbol i) explicit.val) = true)
     (room : p.val + w.val ≤ out.val.length) (second : Subtrahend c from_ ends.from ends.from_input)
-    (first : Minuend find names c i behind.val other ends.to)
-    (near : ∀ a : Std.I64, a.val = held out p.val w.val → -2 ^ 63 ≤ sum a explicit ends ∧ sum a explicit ends + behind.val < 2 ^ 63)
-    (back : 0 ≤ behind.val) :
-    ∃ x after, difference.store find out p w ends explicit behind names = ok (x,after) ∧
+    (first : Minuend find names asks link one two c i ends.to)
+    (near : ∀ a : Std.I64, a.val = held out p.val w.val → -2 ^ 63 ≤ sum a explicit ends ∧ sum a explicit ends < 2 ^ 63) :
+    ∃ x after, difference.store find asks out link one two ends explicit names = ok (x,after) ∧
       Does out after x (MachoLink.Reloc.apply c s (pair p.val w.val from_ (.symbol i) explicit.val) (bytes out.val)) :=
-  follows legal room second fun a va => ends_symbol first a explicit ⟨(near a va).1,by have := (near a va).2; omega⟩
-    ⟨back,(near a va).2⟩
+  follows at_ wide legal room second fun a va => ends_symbol first a explicit (near a va)
 
 /-- The same to a place in a section. -/
 theorem difference_section {c : Context} {s : Site} {i : Nat} {base : Std.U64} {out : Slice Std.U8} {p w : Std.Usize}
-    {ends : difference.Ends} {explicit : Std.I64} {behind : Std.I128} {from_ : MachoLink.Target}
+    {ends : difference.Ends} {explicit : Std.I64} {from_ : MachoLink.Target}
+    (at_ : lift (IScalar.hcast .Usize one.r_address) = ok p) (wide : bald_macho_types.RelocationInfo.field_width one = ok w)
     (legal : MachoLink.Reloc.legal c.arch (pair p.val w.val from_ (.section_ i) explicit.val) = true)
     (room : p.val + w.val ≤ out.val.length) (second : Subtrahend c from_ ends.from ends.from_input)
     (first : Section find names c i base) (run : find.address names = ok (.Ok ends.to)) :
-    ∃ x after, difference.store find out p w ends explicit behind names = ok (x,after) ∧
+    ∃ x after, difference.store find asks out link one two ends explicit names = ok (x,after) ∧
       Does out after x (MachoLink.Reloc.apply c s (pair p.val w.val from_ (.section_ i) explicit.val) (bytes out.val)) :=
-  follows legal room second fun a _ => ends_section first run a explicit behind
+  follows at_ wide legal room second fun a _ => ends_section first run a explicit
 
 #print axioms ends_symbol
 #print axioms difference_symbol

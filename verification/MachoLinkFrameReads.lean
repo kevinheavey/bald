@@ -1,16 +1,17 @@
 import MachoLinkFunctions
 import MachoLinkFrames
 
-/-! How the Lean linker goes through the unwind records of an object: from one to the next, up to a length of zero. -/
+/-! How the Lean linker goes through the unwind records of an object: from one to the next, past lengths of zero. -/
 namespace MachoLink
 open CoreLink
 
 namespace Read
 
-/-- The cuts from `p` on. Less than four bytes at the end are no record. -/
+/-- The cuts from `p` on. -/
 inductive Cuts (b : ByteArray) : Nat → List Nat → Prop
-  | done {p} : p ≤ b.size → b.size < p+4 → Cuts b p []
-  | stop {p} : field b p 4 = .ok 0 → Cuts b p [p]
+  | done : Cuts b b.size []
+  | stop {p} : field b p 4 = .ok 0 → blank b p = true → Cuts b p [p]
+  | skip {p ps} : field b p 4 = .ok 0 → Cuts b (p+4) ps → Cuts b p (p::ps)
   | next {p n ps} : field b p 4 = .ok n → n ≠ 0 → n ≠ 0xffffffff → p+4+n ≤ b.size → Cuts b (p+4+n) ps → Cuts b p (p::ps)
   | wide {p n ps} : field b p 4 = .ok 0xffffffff → field b (p+4) 8 = .ok n → p+12+n ≤ b.size → Cuts b (p+12+n) ps → Cuts b p (p::ps)
 
@@ -26,10 +27,10 @@ theorem frameCuts_ok {b : ByteArray} {cuts : List Nat} (run : frameCuts b = .ok 
   cases run
   rw [Std.Legacy.Range.forIn_eq_forIn_range'] at loop
   simp only [Std.Legacy.Range.size] at loop
-  suffices ∀ (l : List Nat) (p : Nat) (cs : List Nat) last out, p ≤ b.size → b.size < p+4*l.length+4 → (forIn l (p,cs) (fun _ s =>
+  suffices ∀ (l : List Nat) (p : Nat) (cs : List Nat) last out, p ≤ b.size → b.size < p+4*l.length → (forIn l (p,cs) (fun _ s =>
       if (s.1 == b.size) = true then pure (.done (s.1,s.2)) else do
         let short ← field b s.1 4
-        if (short == 0) = true then pure (.done (s.1,s.1 :: s.2)) else
+        if (short == 0) = true then if blank b s.1 = true then pure (.done (s.1,s.1 :: s.2)) else pure (.yield (s.1+4,s.1 :: s.2)) else
           if (short == 4294967295) = true then do
             let long ← field b (s.1+4) 8
             let next ← pure (s.1+12+long)
@@ -46,8 +47,7 @@ theorem frameCuts_ok {b : ByteArray} {cuts : List Nat} (run : frameCuts b = .ok 
   induction l with
   | nil =>
     intro p cs last out le short run
-    cases run
-    exact ⟨[],rfl,.done le (by simpa using short)⟩
+    exact absurd short (by simp only [List.length_nil]; omega)
   | cons a l ih =>
     intro p cs last out le short run
     rw [List.forIn_cons] at run
@@ -56,13 +56,18 @@ theorem frameCuts_ok {b : ByteArray} {cuts : List Nat} (run : frameCuts b = .ok 
     split at one
     · next e =>
       cases one; cases run
-      exact ⟨[],rfl,.done le (by have := eq_of_beq e; omega)⟩
+      have := eq_of_beq e
+      subst this
+      exact ⟨[],rfl,.done⟩
     · obtain ⟨n,size,one⟩ := bind_ok.mp one
       split at one
       · next z =>
-        cases one; cases run
         rw [eq_of_beq z] at size
-        exact ⟨[p],rfl,.stop size⟩
+        split at one
+        · next zeros => cases one; cases run; exact ⟨[p],rfl,.stop size zeros⟩
+        · cases one
+          obtain ⟨ps,is,cut⟩ := ih (p+4) (p::cs) last out (field_fits size) (by simp only [List.length_cons] at short; omega) run
+          exact ⟨p::ps,by rw [is]; simp,.skip size cut⟩
       · next some_ =>
         split at one
         · next w =>
@@ -98,8 +103,9 @@ def State.one (f : ObjectFile) (k : Nat) (fixups : Std.HashMap Nat Fixup) (x : S
 
 /-- The records from `p` on, and what is known after each. -/
 inductive Records (f : ObjectFile) (k : Nat) (fixups : Std.HashMap Nat Fixup) : Nat → State → List (Nat × Nat) → State → Prop
-  | done {p x} : p ≤ (f.sections[k]!).data.size → (f.sections[k]!).data.size < p+4 → Records f k fixups p x [] x
-  | stop {p x} : field (f.sections[k]!).data p 4 = .ok 0 → Records f k fixups p x [] x
+  | done {x} : Records f k fixups (f.sections[k]!).data.size x [] x
+  | stop {p x} : field (f.sections[k]!).data p 4 = .ok 0 → Read.blank (f.sections[k]!).data p = true → Records f k fixups p x [] x
+  | skip {p x y ps} : field (f.sections[k]!).data p 4 = .ok 0 → Records f k fixups (p+4) x ps y → Records f k fixups p x ps y
   | next {p n x y z ps} : field (f.sections[k]!).data p 4 = .ok n → 4 < n → n < 0xfffffff0 → p+4+n ≤ (f.sections[k]!).data.size → x.one f k fixups p = .ok y →
     Records f k fixups (p+4+n) y ps z → Records f k fixups p x ((p,p+4+n)::ps) z
 
@@ -116,13 +122,20 @@ theorem section_ok {f : ObjectFile} {k : Nat} {x y : State} {s : Section} (run :
   clear run
   generalize 0 = p at cut ⊢
   induction cut generalizing u with
-  | done le short => cases loop; exact ⟨[],.done le short⟩
-  | @stop p zero =>
+  | done => cases loop; exact ⟨[],.done⟩
+  | @stop p zero zeros =>
     rw [List.forIn_cons] at loop
     obtain ⟨r,one,loop⟩ := bind_ok.mp loop
     simp only [zero] at one
     cases one; cases loop
-    exact ⟨[],.stop zero⟩
+    exact ⟨[],.stop zero zeros⟩
+  | @skip p ps zero _ ih =>
+    rw [List.forIn_cons] at loop
+    obtain ⟨r,one,loop⟩ := bind_ok.mp loop
+    simp only [zero] at one
+    cases one
+    obtain ⟨qs,rs⟩ := ih u loop
+    exact ⟨qs,.skip zero rs⟩
   | @wide p n ps size _ _ _ _ =>
     rw [List.forIn_cons] at loop
     obtain ⟨r,one,loop⟩ := bind_ok.mp loop
@@ -155,15 +168,6 @@ theorem section_ok {f : ObjectFile} {k : Nat} {x y : State} {s : Section} (run :
     obtain ⟨v,one,rfl⟩ := one
     obtain ⟨qs,rs⟩ := ih v loop
     exact ⟨_,.next size test.1 test.2 fits one rs⟩
-
-/-- Where the last record ends. -/
-def finish (p : Nat) (ps : List (Nat × Nat)) : Nat := ps.getLast?.elim p (·.2)
-
-theorem finish_next (p q r : Nat) (ps : List (Nat × Nat)) : finish p ((q,r)::ps) = finish r ps := by
-  unfold finish
-  cases ps with
-  | nil => rfl
-  | cons a ps => rw [List.getLast?_cons_cons]; cases h : (a::ps).getLast? <;> simp_all
 
 #print axioms section_ok
 end Frames

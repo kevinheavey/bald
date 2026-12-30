@@ -2,8 +2,9 @@ use crate::{
     Options,
     object::{Import, Stub, Symbol},
 };
-use anyhow::{Result, bail, ensure};
+use anyhow::{Result, ensure};
 use bald_input_archive::display_name as member;
+use bald_wasm_asks::{Live, Reach, Refused};
 use bald_wasm_dso::dso::ExportType;
 use bald_wasm_got_module::GotModule;
 use bald_wasm_import_names::synthetic::{Globals, synthetic_global};
@@ -56,6 +57,38 @@ pub struct Imports<'a> {
     pub weak_functions: Vec<Stub>,
     /// Missing functions that share another's stub, with its position.
     pub stub_aliases: Vec<(&'a str, u32)>,
+}
+/// The errors for relocations that ask for addresses nobody knows.
+#[cold]
+fn unknown_addresses(
+    opts: &Options,
+    diagnostics: &bald_args_diagnostics::Diagnostics,
+    objects: &[bald_wasm_object::object::Object<'_>],
+    refused: &[Refused],
+) -> String {
+    let errors = (refused.iter())
+        .map(|r| {
+            let kind = match r.kind {
+                1 => "TABLE_INDEX_SLEB",
+                3 => "MEMORY_ADDR_LEB",
+                4 => "MEMORY_ADDR_SLEB",
+                12 => "TABLE_INDEX_REL_SLEB",
+                14 => "MEMORY_ADDR_LEB64",
+                15 => "MEMORY_ADDR_SLEB64",
+                18 => "TABLE_INDEX_SLEB64",
+                _ => "TABLE_INDEX_REL_SLEB64",
+            };
+            let o = &objects[r.object];
+            let name = display_name(o.symbols[r.symbol].name, opts.diagnostics.demangle);
+            let problem = if matches!(r.kind, 12 | 24) {
+                format!("is not supported against an undefined symbol `{name}`")
+            } else {
+                format!("cannot be used against symbol `{name}`; recompile with -fPIC")
+            };
+            format!("{}: relocation R_WASM_{kind} {problem}", member(&o.name))
+        })
+        .collect();
+    diagnostics.apply_error_limit(errors).join("\n\n")
 }
 pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     let ImportsInputs {
@@ -579,10 +612,24 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     // import-dynamic, get addresses from the loader; the module gives any
     // other imported function a table slot of its own.
     let from_loader = |name: &str| opts.import_dynamic() || shared_definitions.contains_key(output_name(opts, name));
-    // As in wasm-ld, neither PIC output nor a symbol whose address the
-    // loader supplies admits an absolute table index or memory address in a
-    // live chunk, in code or in data.
+    // For output that a loader completes: the live chunks, by object. The
+    // functions of each come before its data, as wasm-ld scans them.
+    let mut live: Vec<Live<'_, '_>> = Vec::new();
     if opts.pic() || opts.import_dynamic() || !libraries.is_empty() {
+        live.extend(live_code.iter().map(|(oi, ci)| (oi, &objects[oi].code[ci])));
+        // Compilers do not put these in code; wasm-ld would write them
+        // without the memory or table base.
+        let words = opts.pic() && bald_wasm_asks::words_in_code(objects, &live);
+        let code = live_code.iter().map(|(oi, ci)| (oi, false, ci));
+        let mut order: Vec<_> = code.chain(live_data.iter().map(|(oi, di)| (oi, true, di))).collect();
+        order.sort_unstable();
+        live.clear();
+        live.extend(
+            order.into_iter().map(|(oi, data, i)| (oi, if data { &objects[oi].data[i] } else { &objects[oi].code[i] })),
+        );
+        // As in wasm-ld, neither PIC output nor a symbol whose address the
+        // loader supplies admits an absolute table index or memory address in
+        // a live chunk, in code or in data.
         let imported = |r: (usize, usize)| {
             let s = &objects[r.0].symbols[r.1];
             s.undefined()
@@ -592,115 +639,59 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                     _ => false,
                 }
         };
-        // wasm-ld scans each object's functions, then its data segments.
-        let mut chunks: Vec<_> = (live_code.iter())
-            .map(|(oi, ci)| (oi, &objects[oi].code[ci]))
-            .chain(live_data.iter().map(|(oi, di)| (oi, &objects[oi].data[di])))
-            .collect();
-        chunks.sort_by_key(|&(oi, _)| oi);
-        let mut errors = Vec::new();
-        for (oi, chunk) in chunks {
-            for rel in objects[oi].relocs(chunk) {
-                let kind = match rel.kind {
-                    1 => "TABLE_INDEX_SLEB",
-                    3 => "MEMORY_ADDR_LEB",
-                    4 => "MEMORY_ADDR_SLEB",
-                    14 => "MEMORY_ADDR_LEB64",
-                    15 => "MEMORY_ADDR_SLEB64",
-                    18 => "TABLE_INDEX_SLEB64",
-                    // Relative to this module's table entries.
-                    12 if !opts.pic() => "TABLE_INDEX_REL_SLEB",
-                    24 if !opts.pic() => "TABLE_INDEX_REL_SLEB64",
-                    _ => continue,
-                };
-                let Some(index) = rel.symbol_index() else { continue };
-                if opts.pic() || imported(resolve(symbol_ref(oi, index))) {
-                    let name = display_name(objects[oi].symbols[index.0 as usize].name, opts.diagnostics.demangle);
-                    let problem = if matches!(rel.kind, 12 | 24) {
-                        format!("is not supported against an undefined symbol `{name}`")
-                    } else {
-                        format!("cannot be used against symbol `{name}`; recompile with -fPIC")
-                    };
-                    errors.push(format!("{}: relocation R_WASM_{kind} {problem}", member(&objects[oi].name)));
-                }
-            }
-        }
-        ensure!(errors.is_empty(), "{}", diagnostics.apply_error_limit(errors).join("\n\n"));
-    }
-    if opts.pic() {
-        // Compilers do not put these in code; wasm-ld would write them
-        // without the memory or table base.
-        for (oi, ci) in live_code.iter() {
-            ensure!(
-                !objects[oi].relocs(&objects[oi].code[ci]).iter().any(|r| matches!(r.kind, 2 | 5 | 16 | 19)),
-                "PIC output requires position-independent code; compile with -fPIC"
-            );
-        }
+        let refused = bald_wasm_asks::unknown_addresses(objects, &live, opts.pic(), |r| imported(resolve(r)));
+        ensure!(refused.is_empty(), "{}", unknown_addresses(opts, diagnostics, objects, &refused));
+        ensure!(!words, "PIC output requires position-independent code; compile with -fPIC");
     }
     aliases.publish(resolution_cache);
     let (mut got_order, mut weak) = (Vec::new(), false);
     if opts.pic() {
-        let mut imported_addresses = Vec::new();
-        let mut seen_addresses = HashSet::new();
-        let mut chunks: Vec<_> = live_code
-            .iter()
-            .map(|(oi, ci)| (oi, false, ci))
-            .chain(live_data.iter().map(|(oi, di)| (oi, true, di)))
-            .collect();
-        chunks.sort_unstable();
-        for (oi, is_data, index) in chunks {
-            let chunk = if is_data { &objects[oi].data[index] } else { &objects[oi].code[index] };
-            for rel in objects[oi].relocs(chunk) {
-                // A self-relative pointer (LOCREL) has no runtime relocation.
-                let relative = matches!(rel.kind, 23 | 27);
-                if !matches!(rel.kind, 2 | 5 | 7 | 13 | 16 | 19) && !relative {
-                    continue;
-                }
-                let Some(index) = rel.symbol_index() else { continue };
-                let r = resolve(symbol_ref(oi, index));
-                let s = &objects[r.0].symbols[r.1];
-                // bald defines these functions itself. As in wasm-ld, the
-                // address of __wasm_init_tls is always the module's own:
-                // each thread runs every module's. __wasm_call_ctors is
-                // like any definition here, which a shared library exports
-                // and the loader may preempt.
-                let init_tls = s.kind == 0 && s.name == "__wasm_init_tls" && opts.multithreaded() && s.undefined();
-                let synthetic = init_tls || (s.kind == 0 && s.name == "__wasm_call_ctors");
-                let preempted = matches!(s.kind, 0 | 1)
-                    && !s.absolute()
-                    && ((s.undefined() && !synthetic && !hidden_undefined.contains(&r) && !hidden(s))
-                        || (opts.shared()
-                            && !opts.symbolic
-                            && !init_tls
-                            && !s.local()
-                            && s.flags & 4 == 0
-                            && !hidden(s)
-                            // Without threads a library's TLS is its own
-                            // data, which no loader convention resolves
-                            // through GOT.mem: use an internal entry.
-                            && (s.flags & 0x100 == 0 || opts.multithreaded())));
-                // The field moves with __memory_base; null and absolute addresses do not.
-                // Each thread has its own copy of a thread-local variable.
-                let per_thread = relative
-                    && opts.shared_memory()
+        let reach = |r: (usize, usize)| {
+            let s = &objects[r.0].symbols[r.1];
+            // bald defines these functions itself. As in wasm-ld, the
+            // address of __wasm_init_tls is always the module's own:
+            // each thread runs every module's. __wasm_call_ctors is
+            // like any definition here, which a shared library exports
+            // and the loader may preempt.
+            let init_tls = s.kind == 0 && s.name == "__wasm_init_tls" && opts.multithreaded() && s.undefined();
+            let synthetic = init_tls || (s.kind == 0 && s.name == "__wasm_call_ctors");
+            let preempted = matches!(s.kind, 0 | 1)
+                && !s.absolute()
+                && ((s.undefined() && !synthetic && !hidden_undefined.contains(&r) && !hidden(s))
+                    || (opts.shared()
+                        && !opts.symbolic
+                        && !init_tls
+                        && !s.local()
+                        && s.flags & 4 == 0
+                        && !hidden(s)
+                        // Without threads a library's TLS is its own
+                        // data, which no loader convention resolves
+                        // through GOT.mem: use an internal entry.
+                        && (s.flags & 0x100 == 0 || opts.multithreaded())));
+            // The rest moves with __memory_base, but not null and absolute
+            // addresses.
+            let nowhere = s.undefined() || s.absolute();
+            let per_thread = || {
+                opts.shared_memory()
                     && s.kind == 1
-                    && !(s.undefined() || s.common() || s.absolute())
-                    && objects[r.0].data[s.index as usize].tls;
-                if relative && (preempted || s.undefined() || s.absolute() || per_thread) {
-                    let why = if per_thread {
-                        "each thread has at another address"
-                    } else if preempted {
-                        "the loader may preempt"
-                    } else {
-                        "has no address in this module"
-                    };
-                    bail!("{}: a relative pointer cannot reach {}, which {why}", objects[oi].name, s.name);
-                }
-                if preempted && !relative && seen_addresses.insert(r) {
-                    imported_addresses.push(r);
-                }
+                    && !nowhere
+                    && !s.common()
+                    && objects[r.0].data[s.index as usize].tls
+            };
+            if preempted {
+                Reach::Preempted
+            } else if nowhere {
+                Reach::Nowhere
+            } else if per_thread() {
+                Reach::PerThread
+            } else {
+                Reach::Here
             }
-        }
+        };
+        let imported_addresses = bald_wasm_asks::from_loader(objects, &live, resolve, reach).map_err(|(oi, r)| {
+            let name = objects[r.0].symbols[r.1].name;
+            anyhow::anyhow!("{}: a relative pointer cannot reach {name}, which {}", objects[oi].name, reach(r).why())
+        })?;
         let renamed: HashSet<_> = objects
             .iter()
             .enumerate()
@@ -735,11 +726,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     // Static import-dynamic output uses the loader's table indices in code
     // and every initializer, including per-thread TLS initializers.
     if (opts.import_dynamic() || !libraries.is_empty()) && !opts.pic() {
-        let code = live_code.iter().map(|(oi, ci)| (oi, false, ci));
-        let mut chunks: Vec<_> = code.chain(live_data.iter().map(|(oi, di)| (oi, true, di))).collect();
-        chunks.sort_unstable();
-        for (oi, is_data, index) in chunks {
-            let chunk = if is_data { &objects[oi].data[index] } else { &objects[oi].code[index] };
+        for &(oi, chunk) in &live {
             for rel in objects[oi].relocs(chunk) {
                 if matches!(rel.kind, 5 | 7 | 16)
                     && let Some(i) = rel.symbol_index()

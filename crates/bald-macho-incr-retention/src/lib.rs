@@ -101,7 +101,7 @@ fn fast(
     let retained = |index: usize| slot[index].is_some() || (!is_gone[index] && !state.object_name(index).is_empty());
     let member = |name: &str| name.ends_with(')') && name.contains('(');
     let scans: Vec<_> = (par.iter(changed))
-        .map(|unit| bald_macho_input::archive::scan_archive_symbols(unit.name, unit.data).ok().flatten())
+        .map(|unit| bald_macho_archive_scan::scan_archive_symbols(unit.name, unit.data).ok().flatten())
         .collect::<Option<_>>()?;
     // What the changed units define now: the first definer, and how many.
     let mut defined: FxHashMap<&[u8], (usize, u32)> = FxHashMap::default();

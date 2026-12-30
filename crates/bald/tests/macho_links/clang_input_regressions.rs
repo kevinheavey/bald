@@ -513,7 +513,8 @@ fn private_extern_weak_copy_stays_hidden_beside_an_auto_hidden_one() {
 /// ld64 dead-strips nothing symbol-delimited from an object without
 /// `MH_SUBSECTIONS_VIA_SYMBOLS`: an `__interpose` table or a data section
 /// read by name has no reference to keep it. `-dead_strip` dropped both, so
-/// the interposition silently stopped happening.
+/// the interposition silently stopped happening. With subsections both go:
+/// both of Xcode 16.4's linkers do so on arm64 and x86-64 Macs.
 #[test]
 fn dead_strip_keeps_whole_objects_without_subsections() {
     let Some(t) = Md::with_tools() else { return };

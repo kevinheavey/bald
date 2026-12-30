@@ -18,7 +18,8 @@ pub const GROWABLE_MIN: usize = 2 << 30;
 pub const GROWABLE_SPAN: usize = 64 << 30;
 
 /// Shrink a growable mapping to the file it maps, in place: the prepared
-/// pages stay mapped. Other mappings are returned as they are.
+/// pages stay mapped. Other mappings are returned as they are. Check
+/// [`Control::covers_mapping`] on the result before handing it to the writer.
 pub fn fit_to_file(control: &Control, map: MmapMut) -> MmapMut {
     #[cfg(target_os = "linux")]
     if let Some(file_len) = control.file_len() {
@@ -339,10 +340,14 @@ mod tests {
         let control = Arc::new(Control::growable(8192, 0, file));
         let receiver = waiter(&control, 0, false);
         assert!(receiver.recv_timeout(Duration::from_millis(20)).is_err());
+        assert!(!control.covers_mapping(8192));
         control.grow_to(|| 8192);
+        assert!(!control.covers_mapping(8192));
         receiver.recv_timeout(Duration::from_secs(2)).unwrap();
         control.extend();
         assert_eq!(control.file_len(), Some(8192));
+        assert!(control.covers_mapping(8192));
+        assert!(!control.covers_mapping(8193));
     }
 
     #[cfg(target_os = "linux")]

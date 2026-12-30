@@ -144,4 +144,32 @@ def PatchBlock := mention 5#u8 3#u32 2#i64
 def PatchEmitted := mention 5#u8 1#u32 1#i64
 def PatchGone := (get (tombstone (toStr "llvm.func_attr.x"))).map (· matches .MinusOne)
 
+/-- What an address counts from: 0 for none, 1 for a base and 2 for a loader's global. Then the global, and the offset. -/
+def parts : bald_wasm_shared.shared.Address → List Nat
+  | .Absolute n => [0, 0, n.val]
+  | .BasePlus g n => [1, g.val, n.val]
+  | .GotPlus g n => [2, g.val, n.val]
+
+/-- The same program as a movable module. Its data is where global 8 says, and its functions where global 9 does. -/
+def movable : Patcher := { link with
+  opts := { link.opts with module := { link.opts.module with kind := .Shared }, threading := .SharedMemory }
+  inputs := ⟨vec [{ file with data := vec [{ chunk with relocs := ⟨5#usize, 7#usize⟩ }, { chunk with relocs := ⟨5#usize, 6#usize⟩, tls := true }] }],
+    slice [vec [9#u32]], vec [true]⟩ }
+def bases : stores.Bases := ⟨8#u32, 9#u32, 3#usize, false⟩
+
+def target (symbol : Std.Usize) : Option (List Nat) :=
+  (get (stores.Patcher.target_address movable bases (0#usize, symbol) 1#i64)).bind fun | .Ok a => some (parts a) | .Err _ => none
+
+def stored (own : Bool) : Option (List (Nat × List Nat)) :=
+  (get (stores.Patcher.stores movable bases (slice [(0#usize, 0#usize), (0#usize, 1#usize)]) own)).bind fun
+    | .Ok l => some (l.val.map fun x => (x.1.val, parts x.2))
+    | .Err _ => none
+
+def StoreMissing := target 0#usize
+def StoreMoves := target 1#usize
+def StoreEntry := target 2#usize
+def StoreGiven := target 5#usize
+def StorePlace := stored false
+def StoreBlock := stored true
+
 end WasmPatchCases

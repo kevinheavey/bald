@@ -191,6 +191,20 @@ impl OutputTransaction {
         self.track(path, Location::Staged { working: working.to_owned() }, file)
     }
 
+    /// Restart a staged executable and move rollback to the replacement.
+    #[cfg(unix)]
+    pub fn restart_prepared(&self, path: &Path, prepared: &std::fs::File) -> Option<std::fs::File> {
+        let key = self.path_key(path).ok()?;
+        self.state.with(|state| {
+            let output = state.touched.iter_mut().find(|output| output.key == key)?;
+            let Location::Staged { working } = &output.location else { return None };
+            if output.rollback != Rollback::Remove {
+                return None;
+            }
+            files::restart_prepared(working, prepared, &mut output.identity)
+        })
+    }
+
     fn track(&self, path: &Path, location: Location, file: &std::fs::File) -> Result<()> {
         let metadata = file
             .metadata()

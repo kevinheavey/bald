@@ -482,6 +482,7 @@ bald-input-largest-first = { path = "crates/bald-input-largest-first", version =
 bald-jobserver = { path = "crates/bald-jobserver", version = "5.0.0" }
 bald-jobserver-unix = { path = "crates/bald-jobserver-unix", version = "3.0.0" }
 bald-macho-archive-numbers = { path = "crates/bald-macho-archive-numbers", version = "2.0.0" }
+bald-macho-archive-scan = { path = "crates/bald-macho-archive-scan", version = "1.0.0" }
 bald-macho-arm = { path = "crates/bald-macho-arm", version = "1.2.0" }
 bald-macho-arm-interwork = { path = "crates/bald-macho-arm-interwork", version = "2.0.0" }
 bald-macho-incr-import-declarations = { path = "crates/bald-macho-incr-import-declarations", version = "3.0.0" }
@@ -1697,6 +1698,7 @@ bald-wasm-archive-prefetch = { path = "crates/bald-wasm-archive-prefetch", versi
 bald-wasm-archive-resolve = { path = "crates/bald-wasm-archive-resolve", version = "3.0.0" }
 bald-wasm-archive-rounds = { path = "crates/bald-wasm-archive-rounds", version = "1.0.0" }
 bald-wasm-args = { path = "crates/bald-wasm-args", version = "10.0.0" }
+bald-wasm-asks = { path = "crates/bald-wasm-asks", version = "1.0.0" }
 bald-wasm-binary = { path = "crates/bald-wasm-binary", version = "8.2.0" }
 bald-wasm-code-relocs = { path = "crates/bald-wasm-code-relocs", version = "14.0.0" }
 bald-wasm-compress = { path = "crates/bald-wasm-compress", version = "16.0.0" }

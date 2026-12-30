@@ -139,6 +139,18 @@ PageMoved	macho-incr-chain-pages	src/grow.rs	} else if info != 0 && info >= end 
 X22	macho-patch-saved	src/lib.rs	while let Some((index, members)) = log.pop() {	while let Some((index, members)) = if log.is_empty() { None } else { Some(log.remove(0)) } {	some "a"	some "b"	MachoSavedRecords	undo_exact
 X23	macho-patch-saved	src/lib.rs	rows.push((member.name.clone(), member.content, sections));	rows.push((member.name.clone(), 0, sections));	some 7	some 0	MachoSavedRecords	saved_exact
 MAC1	macho-linkedit	src/lib.rs	jobs.push((None, file_end - at));	jobs.push((None, file_end - at - 1));	some 8	some 7	MachoLinkeditPlan	plan_exact
+SeatModulus	macho-section-merge	src/lib.rs	seat.modulus.wrapping_sub(end) & mask	0u64.wrapping_sub(end) & mask	some (10, 15, 3)	some (8, 13, 3)	MachoAppend	append_keeps
+SeatRoom	macho-section-merge	src/lib.rs	offset.checked_add(slot)?.into()	end.checked_add(slot)?.into()	some (10, 15, 3)	some (10, 8, 3)	MachoAppend	append_keeps
+SeatAlign	macho-section-merge	src/lib.rs	out.align_pow2 = out.align_pow2.max(seat.align_pow2);	out.align_pow2 = seat.align_pow2.min(out.align_pow2);	some (10, 15, 3)	some (10, 15, 1)	MachoAppend	append_keeps
+RouteNames	macho-section-merge	src/lib.rs	self.by_input.insert(key, index);	self.by_input.insert(key, next);	some [some (0, 0), some (0, 8), some (1, 0), some (0, 12), some (2, 0), some (0, 4)]	some [some (0, 0), some (0, 8), some (1, 0), some (1, 4), some (2, 0), some (0, 4)]	MachoRoutes	look_up_is
+RouteKey	macho-section-merge	src/lib.rs	section.sectname.field(), section.sect_type() == bald_macho_types::S_CSTRING_LITERALS)	section.sectname.field(), false)	some [some (0, 0), some (0, 8), some (1, 0), some (0, 12), some (2, 0), some (0, 4)]	none	MachoRoutes	key_names
+RouteCode	macho-section-merge	src/lib.rs	("__TEXT", "__StaticInit") => ("__TEXT", "__text"),	("__TEXT", "__StaticInit") => ("__TEXT", "__const"),	some [some (0, 0), some (0, 8), some (1, 0), some (0, 12), some (2, 0), some (0, 4)]	some [some (0, 0), some (1, 0), some (1, 4), some (1, 8), some (2, 0), some (0, 4)]	MachoHouse	names_in
+SettleTable	macho-section-merge	src/lib.rs	from_usize_unchecked(index), offset }	from_usize_unchecked(index), offset: offset + 1 }	some [some (0, 0), some (0, 8), some (1, 0), some (0, 12), some (2, 0), some (0, 4)]	some [some (0, 1), some (0, 9), some (1, 1), some (0, 13), some (2, 1), some (0, 5)]	MachoSettle	settle_is
+SettleRoom	macho-section-merge	src/lib.rs	section.flags, section.size);	section.flags, section.size / 2);	some [some (0, 0), some (0, 8), some (1, 0), some (0, 12), some (2, 0), some (0, 4)]	some [some (0, 0), some (0, 4), some (1, 0), some (0, 8), some (2, 0), some (0, 4)]	MachoSettle	settle_is
+FoldPlace	macho-section-merge	src/lib.rs	placements.get(representative)	placements.get(atom)	some [some (0, 0), some (0, 8), some (1, 0), some (0, 12), some (2, 0), some (0, 4)]	some [some (0, 0), some (0, 8), some (1, 0), some (0, 12), some (2, 0), none]	MachoFolded	folded_is
+WithinPlace	macho-section-merge	src/lib.rs	offset: place.offset + within, ..place	offset: place.offset + within / 2, ..place	some [some (0, 0), some (0, 8), some (1, 0), some (0, 12), some (2, 0), some (0, 4)]	some [some (0, 0), some (0, 8), some (1, 0), some (0, 12), some (2, 0), some (0, 2)]	MachoFolded	within_is
+StackBehind	macho-layout	src/lib.rs	end = addr.checked_add(section.extent.allocated()).ok_or(Misfit::End)?;	end = end.checked_add(section.extent.allocated()).ok_or(Misfit::End)?;	some ([4097, 4112, 4116], 4123, 4115)	some ([4097, 4112, 4106], 4112, 4105)	MachoStack	stack_is
+StackFilled	macho-layout	src/lib.rs	if !section.zerofill {	if section.zerofill {	some ([4097, 4112, 4116], 4123, 4115)	some ([4097, 4112, 4116], 4123, 4123)	MachoStack	stack_is
 X101	macho-linkedit	src/lib.rs	let strtab = tail.max(strings_at).checked_next_multiple_of(8).ok_or("string-table")?;	let strtab = tail.max(strings_at);	some 16	some 9	MachoLinkeditPlace	place_exact
 X113	macho-commands	src/lib.rs	section.extent.visible()	section.extent.allocated()	some 7	some 10	MachoSegmentCommand	row_exact
 RpathSize	macho-commands	macho-core:src/lib.rs	checked_next_multiple_of(8)	checked_next_multiple_of(4)	some 24	some 20	MachoRpath	size_exact
@@ -196,16 +208,17 @@ MachoImmediate	macho-reloc	macho-reloc-field:src/x86_64.rs	X86_64_RELOC_SIGNED_4
 MachoLeaOpcode	macho-reloc	macho-reloc-field:src/x86_64.rs	const LEA: u8 = 0x8d;	const LEA: u8 = 0x8c;	some 50695496	some 50695240	MachoRelocX64	relaxes
 MachoFieldPlace	macho-reloc	macho-reloc-field:src/x86_64.rs	i128::from(input) + 4 + i128::from(addend)	i128::from(input) + i128::from(addend)	some 8	some 4	MachoRelocX64Aim	section_exact
 MachoSectionEnd	macho-reloc	macho-reloc-field:src/difference.rs	i128::from(explicit) + i128::from(ends.from_input)	i128::from(explicit)	some 4096	some 4048	MachoRelocDifference	ends_symbol
-MachoFieldBehind	macho-reloc	macho-reloc-field:src/difference.rs	i128::from(target) - behind - from	i128::from(target) - from	some 8192	some 8196	MachoRelocDifference	ends_symbol
+MachoFieldBehind	macho-reloc	src/lib.rs	input)?) - i128::from(less))	input)?))	some 16397	some 16401	MachoRelocApart	minus_is
 MachoTableAddend	macho-reloc	macho-reloc-field:src/section.rs	if ARM64 { paired.addend() } else { 0 }	if ARM64 { 0 } else { paired.addend() }	some 2483028994	some 2483028992	MachoRelocSection	relocates
 MachoTablePlace	macho-reloc	macho-reloc-field:src/section.rs	place: self.output + reloc.r_address as u64	place: self.output	some 10664528313847907328	some 10664528318142874624	MachoRelocTable	placed_is
 MachoTableRefused	macho-reloc	macho-reloc-field:src/section.rs	Err(failure) => link.refuse(out, reloc, Some(fixup.place), failure),	Err(_) => Ok(()),	none	some 2483027968	MachoRelocEach	single_meets
 MachoTableSecond	macho-reloc	macho-reloc-field:src/section.rs	link.ends(from, to)?	link.ends(to, from)?	some 8192	some 0	MachoRelocEach	pair_meets
-MachoTableHalf	macho-reloc	macho-reloc-field:src/section.rs	out, from.r_address as usize,	out, 0,	some 35184372088832	some 8192	MachoRelocEach	pair_meets
+MachoTableHalf	macho-reloc	macho-reloc-field:src/difference.rs	(from.r_address as usize, from.field_width())	(0, from.field_width())	some 35184372088832	some 8192	MachoRelocNear	difference_near
 MachoLastSymbol	macho-reloc	src/lib.rs	symbol.is_none() || last.symbol != symbol	symbol.is_none() || last.symbol.is_none()	some 0	some 1	MachoRelocSites	new_is
 MachoKnownChoice	macho-reloc	macho-known-addresses:src/lib.rs	!(symbol.is_weak_def() && symbol.is_ext())	!(symbol.is_weak_def() && !symbol.is_ext())	some 36864	some 16420	MachoKnown	known_symbol
 MachoSlotName	macho-reloc	src/lib.rs	|| sym.is_absolute()) && !sym.is_ext()	|| sym.is_absolute()) && sym.is_ext()	some 20480	some 0	MachoRelocLookups	symbol_law
-MachoFieldDistance	macho-reloc	src/lib.rs	place - i128::from(symbol.n_value)	i128::from(symbol.n_value) - place	some 4	some 0	MachoRelocEnds	ends_law
+MachoSelectorTable	macho-reloc	src/lib.rs	&self.context.imports.objc_stub	&self.context.imports.local_got	some 24576	some 20480	MachoRelocStub	selector_law
+MachoFieldDistance	macho-reloc	macho-reloc-target:src/liveness.rs	place - symbol.n_value	symbol.n_value - source.addr	some 4	some 2	MachoRelocApart	distance_is
 MachoThreadChoice	macho-reloc	macho-reloc-target:src/lib.rs	        && entry.is_ext()	        && !entry.is_ext()	some false	some true	MachoTargets	definition_is
 MachoThreadHeader	macho-reloc	src/lib.rs	kind == Some(bald_macho_types::S_THREAD_LOCAL_VARIABLES)	kind.is_none_or(|kind| kind == bald_macho_types::S_THREAD_LOCAL_VARIABLES)	some false	some true	MachoRelocThreads	valid_is
 MachoPairAddend	macho-reloc	macho-read:src/pairs.rs	value: reloc.arm64_addend()	value: i64::from(reloc.symbolnum())	some [(1, -16, false)]	some [(1, 16777200, false)]	MachoRelocPairs	pairs_exact
@@ -213,13 +226,18 @@ MachoPairHalf	macho-reloc	macho-read:src/pairs.rs	self.after_subtractor = true;	
 MachoTargetOffset	macho-reloc	macho-reloc-target:src/lib.rs	os.addr + pl.offset + (value - in_sec.addr)	os.addr + (value - in_sec.addr)	some 16420	some 16388	MachoTargets	finals
 MachoLiteralEnd	macho-reloc	macho-reloc-target:src/lib.rs	target > start + i128::from(section.size)	target >= start + i128::from(section.size)	some true	some false	MachoTargets	literal_is
 MachoOwnCopy	macho-reloc	macho-reloc-target:src/lib.rs	own_reloc_target(target_context, oi, to)?	reloc_target(target_context, oi, to)?	some 16420	some 36864	MachoTargets	ends_symbols
-MachoStringEnd	macho-reloc	macho-reloc-target:src/liveness.rs	target - piece.addr > piece.size	target - piece.addr >= piece.size	some none	some (some 1)	MachoRelocStrings	other_is
-MachoStringRun	macho-reloc	macho-reloc-target:src/liveness.rs	end + 1 == rest.len()	end < rest.len()	some (some 2)	some none	MachoRelocStrings	other_is
+MachoStringEnd	macho-reloc	macho-reloc-target:src/liveness.rs	target - piece.addr < piece.size ||	target - piece.addr <= piece.size ||	some (some 2)	some none	MachoRelocStrings	other_is
+MachoStringRun	macho-reloc	macho-reloc-target:src/liveness.rs	(from, target.max(1) - 1)	(from, target)	some none	some (some 1)	MachoRelocStrings	other_is
 MachoStringLast	macho-reloc	macho-reloc-target:src/liveness.rs	target - other.addr > other.size	target - other.addr >= other.size	some (some 2)	some none	MachoRelocStrings	other_is
-MachoStringPlace	macho-reloc	src/lib.rs	Some(start + (value - object.sections[string.index()].addr))	Some(start)	some 16401	some 16400	MachoRelocApart	plus_is
+MachoStringPlace	macho-reloc	src/lib.rs	Some(start + (input - self.objects[oi.index()].sections[piece.index()].addr))	Some(start)	some 16401	some 16400	MachoRelocApart	plus_is
+MachoDifferenceField	macho-reloc	macho-reloc-target:src/liveness.rs	return Some((string, here, behind));	return Some((string, here, 0));	some (some (2, 264, 4))	some (some (2, 264, 0))	MachoRelocStrings	difference_is
+MachoDifferenceAtom	macho-reloc	src/lib.rs	distance = 0;	distance = 1;	some 16451	some 16399	MachoRelocApart	minus_is
+MachoAtomPlace	macho-reloc	macho-reloc-target:src/lib.rs	.is_none_or(|&at| at > place)	.is_none_or(|&at| at >= place)	some false	some true	MachoAtomStarts	atom_is
 MachoRouteUse	macho-reloc	src/lib.rs	if !self.routes {	if self.routes {	some 20480	some 28672	MachoRelocAsks	route_is
 MachoNotedOverflow	macho-reloc	src/lib.rs	context.overflows.add(section, r, what);	let _ = what;	none	some true	MachoRelocAsks	refusal_is
 MachoSectionPlace	macho-reloc	src/lib.rs	.addr + pl.offset, input: sec.addr	.addr, input: sec.addr	some 2483033080	some 2483033088	MachoRelocApply	apply_is
+MachoDescriptorWord	macho-reloc-field	src/descriptor.rs	let mut at = 2 * pointer;	let mut at = pointer;	some 4	some 16388	MachoDescriptors	offsets_is
+MachoDescriptorOffset	macho-reloc-field	src/descriptor.rs	*word = (value - first).to_le_bytes();	*word = (last - value).to_le_bytes();	some 4	some 12	MachoDescriptors	offsets_is
 HintOrder	macho-loh	src/lib.rs	ADRP_ADRP) == pages	ADRP_ADRP) != pages	some 268435456	some 3573751839	MachoHints	pass
 HintStore	macho-loh	src/lib.rs	low != 0 && moves_base	low == 0 && moves_base	some none	some (some 4177527808)	MachoHintWords	fold_is
 HintUnits	macho-loh	src/lib.rs	units > 0xfff	units > 0xffff	some none	some (some 960495616)	MachoHintWords	with_offset_is
@@ -237,9 +255,9 @@ InputAlign	macho-atoms	macho-object-checks:src/lib.rs	S_4BYTE_LITERALS => sc.ali
 InputDebug	macho-atoms	macho-read:src/relocations.rs	if is_dwarf(section) {	if !is_dwarf(section) {	[some 1, some 0]	[some 0, some 1]	MachoInputSections	section_pushed
 InputRecord	macho-atoms	macho-read:src/relocations.rs	start + index * 8, "relocation"	start + index * 8 + 8, "relocation"	some [(0, 754974722)]	none	MachoInputSections	section_pushed
 InputName	macho-atoms	macho-section-name:src/lib.rs	unwrap_or(16)	unwrap_or(15)	some [95, 95, 108, 105, 116, 101, 114, 97, 108, 52, 95, 110, 97, 109, 101, 100]	some [95, 95, 108, 105, 116, 101, 114, 97, 108, 52, 95, 110, 97, 109, 101, 0]	MachoInputNames	name_kept
-InputCommand	macho-atoms	macho-read:src/lib.rs	self.remaining -= 1;	self.remaining -= self.remaining;	some 5	none	MachoInputCommands	commands_ok
+InputCommand	macho-atoms	macho-read:src/lib.rs	self.remaining -= 1;	self.remaining -= self.remaining;	some 5	none	MachoReadCommands	next_ok
 InputStrings	macho-atoms	macho-input:src/lib.rs	tables.strings = (start, size);	tables.strings = (start, size - 1);	some (856, 24)	some (856, 23)	MachoInputTables	command_ok
-InputRow	macho-atoms	macho-read:src/lib.rs	start + i * 16, "symbol"	start + i * 8, "symbol"	some [(0, 100, 1), (1, 15, 1), (4, 1, 0)]	some [(0, 100, 1), (0, 0, 0), (1, 15, 1)]	MachoInputSymbols	symbols_ok
+InputRow	macho-atoms	macho-read:src/lib.rs	start + i * 16, "symbol"	start + i * 8, "symbol"	some [(0, 100, 1), (1, 15, 1), (4, 1, 0)]	some [(0, 100, 1), (0, 0, 0), (1, 15, 1)]	MachoReadRows	rows_next_ok
 InputListed	macho-atoms	macho-indirect-slots:src/lib.rs	object.indirect.0 as usize + index * 4,	object.indirect.0 as usize + index * 4 - 4,	some [(0, 234881025), (8, 234881026), (16, 234881026)]	some [(0, 234881024), (8, 234881025), (16, 234881026)]	MachoInputSlots	relocation_ok
 InputExternal	macho-atoms	macho-indirect-slots:src/lib.rs	(1 << 27) | entry	(1 << 26) | entry	some [(0, 234881025), (8, 234881026), (16, 234881026)]	some [(0, 100663297), (8, 100663298), (16, 100663298)]	MachoInputSlots	relocation_ok
 InputLocal	macho-atoms	macho-indirect-slots:src/lib.rs	(section as u32 + 1)	(section as u32 + 2)	some [(0, 100663297), (8, 234881025)]	some [(0, 100663298), (8, 234881025)]	MachoInputSlots	relocation_ok
@@ -314,6 +332,9 @@ OfferHides	macho-exports	src/lib.rs	exports.retain(|export| !patterns.matches(ex
 OfferPlace	macho-exports	src/lib.rs	addr: address.checked_sub(input.base)?	addr: address	some 16420	some 4294983716	MachoOfferSymbol	symbol_shown
 OfferHeader	macho-exports	src/lib.rs	if !input.mode.is_dylib_like() {	if true {	some false	some true	MachoOfferList	collected
 OfferStrong	macho-exports	src/lib.rs	.filter(|export| !export.weak && overridden.contains(export.name))	.filter(|export| overridden.contains(export.name))	some 1	some 2	MachoOfferList	collected
+OfferSingle	macho-exports	src/lib.rs	export.name == real || export.name == alias	export.name == alias	some [36864]	some []	MachoOfferChains	asked
+OfferChain	macho-exports	src/lib.rs	self.places.insert(alias, Some(self.exports.len()));	self.places.insert(alias, Some(self.exports.len() - 1));	some [16420, 16652, 16436, 16420]	some [16420, 16652, 16436, 20480]	MachoOfferChains	follow_is
+OfferSame	macho-exports	src/lib.rs	Some(&Some(index)) => Some(Export { name: alias, ..self.exports[index] }),	Some(&Some(index)) => Some(Export { name: alias, weak: false, ..self.exports[index] }),	some 3	some 2	MachoOfferChains	follow_is
 PointerShared	macho-link-util	src/lib.rs	if symbol.is_ext() && input.weak_defs.contains(&name) {	if input.weak_defs.contains(&name) {	some 1	some 2	MachoPointerNeeds	need_symbol
 PointerImport	macho-link-util	src/lib.rs	if !own && let Some(&ordinal)	if own && let Some(&ordinal)	some 1	some 0	MachoPointerNeeds	need_symbol
 PointerOnce	macho-link-util	src/lib.rs	Need::Own => pointers.rebases.push(Rebase { seg, seg_off, auth }),	Need::Own => { pointers.rebases.push(Rebase { seg, seg_off, auth }); pointers.rebases.push(Rebase { seg, seg_off, auth }) }	some 3	some 6	MachoPointerFound	found
@@ -358,9 +379,13 @@ TableSorted	macho-dyld	src/lib.rs	strong.sort_unstable();	strong.reverse();	some
 Wanted	macho-object-checks	src/linkage.rs	if symbol.n_value == 0 {	if symbol.n_value != 0 {	some 3	some 1	MachoLinkage	linkage_is
 Standing	macho-object-checks	src/linkage.rs	N_INDR => Linkage::Indirect,	N_INDR => Linkage::Defined,	some 2	some 1	MachoLinkage	linkage_is
 Local	macho-object-checks	src/linkage.rs	symbol.is_stab() || !symbol.is_ext()	symbol.is_stab()	some 0	some 1	MachoLinkage	linkage_is
+Searched	macho-object-checks	src/linkage.rs	Linkage::Undefined => names.want(row, &symbol),	Linkage::Undefined => names.define(row, &symbol),	some ([2, 3], [1, 13])	some ([1, 2, 3], [13])	MachoLinkage	search_from
 HideWeak	macho-driver-selection	src/shadow.rs	if !weak(name)	if weak(name)	some [(7, 4)]	some [(8, 4)]	MachoShadow	firsts_are
 HideMixed	macho-driver-selection	src/shadow.rs	        return true;	        return false;	some (true, 5)	some (false, 5)	MachoShadow	firsts_are
 HideAfter	macho-driver-selection	src/shadow.rs	first < before	first <= before	some false	some true	MachoShadow	hides_is
+ListNumbers	macho-driver-selection	src/lists.rs	numbers.push(number);	numbers.push(number + 1);	some [5, 6]	some [6, 7]	MachoNumberLists	numbers_from
+ListOrder	macho-driver-selection	src/lists.rs	if file < eager	if file <= eager	some [3, 0, 1, 4, 2]	some [3, 5, 1, 4, 2]	MachoNumberLists	members_first_is
+ListHidden	macho-driver-selection	src/lists.rs	if hidden { usize::MAX } else { definer }	if hidden { definer } else { usize::MAX }	some true	some false	MachoNumberLists	shown_is
 MapFind	macho-name-map	src/lib.rs	Some(&slot) => Some(slot as usize - 1),	Some(&slot) => Some(slot as usize),	some (some 10, some 30)	none	MachoNameMaps	get_is
 MapInsert	macho-name-map	src/lib.rs	slots[at] = entries.len() as u32;	slots[at] = 1;	some (some 10, some 30)	some (some 10, some 10)	MachoNameMaps	insert_is
 MapRemove	macho-name-map	src/lib.rs	self.slots[name.index()] = 0;	self.slots[name.index()] = 1;	some (none, some 30)	some (some 30, some 30)	MachoNameMaps	remove_is
@@ -373,3 +398,12 @@ LiveLater	macho-live-definitions	src/lib.rs	{ LATER } else { 0 }	{ 0 } else { LA
 LiveDefines	macho-live-definitions	src/lib.rs	!= N_SECT | N_EXT	== N_SECT | N_EXT	some [(11, 1, 0, 1), (13, 9223372036854775811, 0, 1)]	some [(10, 0, 0, 0), (12, 2, 0, 0)]	MachoLiveNamed	offer_exact
 LiveBetter	macho-live-definitions	src/lib.rs	was && !weak	was || !weak	[some true, some true, some false, some false, some true, some false]	[some true, some true, some true, some false, some true, some true]	MachoLiveNamed	better_exact
 LivePlace	macho-live-definitions	src/lib.rs	position & !LATER	position	some (some ((0, 1), true))	none	MachoLiveNamed	target_exact
+LivePins	macho-live-roots	src/lib.rs	!= 0 || (symbol.is_ext() && symbol.n_desc & REFERENCED_DYNAMICALLY	!= 0 && (symbol.is_ext() && symbol.n_desc & REFERENCED_DYNAMICALLY	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 3), (0, 2)], [5], true)	some ([(5, 7), (0, 4), (0, 2)], [5], true)	MachoLiveRooted	roots_exact
+LiveShown	macho-live-roots	src/lib.rs	names.auto_hidden || !(	names.auto_hidden || (	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 3), (0, 2)], [5], true)	some ([(0, 0), (5, 8), (0, 3), (0, 2)], [5], true)	MachoLiveRooted	roots_exact
+LiveReplaced	macho-live-roots	src/lib.rs	note(losing)	note(!losing)	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 3), (0, 2)], [5], true)	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 1), (0, 3), (0, 1), (0, 2)], [5], true)	MachoLiveRooted	roots_exact
+LiveLabel	macho-live-roots	src/lib.rs	symbol.is_ext() || !(names.label)(index)	symbol.is_ext() && !(names.label)(index)	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 3), (0, 2)], [5], true)	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 2)], [5], true)	MachoLiveRooted	roots_exact
+LiveSecond	macho-live-roots	src/lib.rs	!owners[section].only_marked()	owners[section].only_marked()	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 3), (0, 2)], [5], true)	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 1), (0, 2)], [5], true)	MachoLiveRooted	roots_exact
+LiveTypes	macho-live-roots	src/lib.rs	S_MOD_INIT_FUNC_POINTERS | S_MOD_TERM_FUNC_POINTERS)	S_MOD_INIT_FUNC_POINTERS)	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 3), (0, 2)], [5], true)	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 3)], [5], true)	MachoLiveRooted	forced
+LiveChosen	macho-live-roots	macho-live-definitions:src/lib.rs	*chosen != atom	*chosen == atom	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 3), (0, 2)], [5], true)	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 1), (0, 2)], [5], true)	MachoLiveRooted	roots_exact
+LiveTaken	macho-live-roots	src/lib.rs	leads(name).is_none()	leads(name).is_some()	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 3), (0, 2)], [5], true)	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 3), (0, 2)], [], true)	MachoLiveRooted	roots_exact
+LiveWhole	macho-live-roots	src/lib.rs	&& !cut_by_structure(section)	&& cut_by_structure(section)	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 3), (0, 0), (0, 2), (0, 3), (0, 4), (0, 5)], [5], true)	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 3), (0, 2)], [5], true)	MachoLiveRooted	whole

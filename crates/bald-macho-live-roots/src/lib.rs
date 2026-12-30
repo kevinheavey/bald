@@ -2,12 +2,15 @@
 use bald_macho_ids::{AtomId, InputSymbolId, Naming};
 use bald_macho_input::{MachoObject, MachoSection};
 use bald_macho_live_definitions::Definitions;
-use bald_macho_names::{NameTable, ObjectNames};
+use bald_macho_names::{NameId, NameTable, ObjectNames};
 use bald_macho_types::{
-    MH_SUBSECTIONS_VIA_SYMBOLS, N_NO_DEAD_STRIP, N_WEAK_REF, REFERENCED_DYNAMICALLY, S_ATTR_LIVE_SUPPORT,
+    MH_SUBSECTIONS_VIA_SYMBOLS, N_NO_DEAD_STRIP, N_WEAK_REF, Nlist64, REFERENCED_DYNAMICALLY, S_ATTR_LIVE_SUPPORT,
     S_ATTR_NO_DEAD_STRIP, S_MOD_INIT_FUNC_POINTERS, S_MOD_TERM_FUNC_POINTERS, S_REGULAR, S_THREAD_LOCAL_REGULAR,
     S_THREAD_LOCAL_VARIABLES, S_THREAD_LOCAL_ZEROFILL, S_ZEROFILL,
 };
+
+const S_INTERPOSING: u32 = 0xd;
+const S_THREAD_LOCAL_INIT_FUNCTION_POINTERS: u32 = 0x15;
 
 pub type ExportFilter<'a> = dyn Fn(&[u8]) -> bool + Sync + 'a;
 
@@ -29,97 +32,29 @@ pub fn collect(
     definitions: &Definitions,
     names: &NameTable,
     object_names: &ObjectNames,
-) -> (Vec<AtomId>, Vec<bald_macho_names::NameId>, bool) {
+) -> (Vec<AtomId>, Vec<NameId>, bool) {
     use rayon::prelude::*;
     // Each object's roots depend on it alone; keep object order.
-    let per_object: Vec<(Vec<AtomId>, Vec<bald_macho_names::NameId>, bool)> = par
+    let per_object: Vec<Found> = par
         .iter(objects)
         .enumerate()
-        .map(|(object_index, object)| {
-            let mut roots = Vec::new();
-            // Marked: named only by losing weak definitions.
-            let mut ownership = vec![Naming::Unnamed; object.sections.len()];
-            let mut commons = Vec::new();
-            let mut private_common = false;
-            let weak_anchor = object.lto_weak_anchors();
-            for (symbol_index, symbol) in object.symbols.iter().enumerate() {
-                if symbol.is_stab() {
-                    continue;
-                }
-                if !symbol.is_defined_sect() {
-                    private_common |= symbol.is_common() && symbol.is_private_ext();
-                    // An exported absolute definition has no atom to keep it;
-                    // like a common's, its name is taken.
-                    if (symbol.is_common() || (symbol.is_absolute() && symbol.is_ext()))
-                        && (symbol.n_desc & N_NO_DEAD_STRIP != 0
-                            || (!symbol.is_private_ext()
-                                && (globals.all
-                                    || globals.exported.is_some_and(|exported| exported(object.sym_name(symbol))))))
-                    {
-                        let name = object_names.get(InputSymbolId::from_indices_unchecked(object_index, symbol_index));
-                        if definitions.get(name).is_none_or(|atoms| atoms.is_empty()) {
-                            commons.push(name);
-                        }
-                    }
-                    continue;
-                }
-                let section = object.sym_sect[symbol_index];
-                let atom = AtomId::from_indices_unchecked(object_index, section.index());
-                if let Some(owner) = ownership.get_mut(section.index()) {
-                    let name = object_names.get(InputSymbolId::from_indices_unchecked(object_index, symbol_index));
-                    let losing = symbol.is_ext()
-                        && symbol.is_weak_def()
-                        && definitions.get(name).is_some_and(|selected| !selected.contains(&atom));
-                    if losing || symbol.is_ext() || object.name_start(symbol) != b'l' || weak_anchor(symbol_index) {
-                        owner.note(losing);
-                    }
-                }
-                // ld64 and ld64.lld keep a global marked referenced
-                // dynamically as they keep a no_dead_strip one.
-                let pinned = symbol.n_desc & N_NO_DEAD_STRIP != 0
-                    || (symbol.is_ext() && symbol.n_desc & REFERENCED_DYNAMICALLY != 0);
-                // An auto-hidden copy is exported only if an exported list names it.
-                // If another copy is visible, that one is a root.
-                let auto_hidden = symbol.is_weak_def() && symbol.n_desc & N_WEAK_REF != 0;
-                let exported = symbol.is_ext()
-                    && !symbol.is_private_ext()
-                    && (!auto_hidden || globals.auto_hidden)
-                    && (globals.all || globals.exported.is_some_and(|p| p(object.sym_name(symbol))));
-                let section = object.sym_sect[symbol_index];
-                if symbol.is_weak_def() && (exported || (pinned && symbol.is_ext())) {
-                    // A public losing copy makes the chosen copy public too.
-                    // Root that definition, even if it was private in its input.
-                    // A keep annotation on a losing copy also keeps the winner.
-                    let name = object_names.get(InputSymbolId::from_indices_unchecked(object_index, symbol_index));
-                    // A strong override keeps its own retention policy.
-                    let keep = exported || definitions.is_weak(name);
-                    if keep && let Some(atoms) = definitions.get(name) {
-                        roots.extend_from_slice(atoms);
-                    }
-                }
-                if ((pinned && !(symbol.is_ext() && symbol.is_weak_def())) || (exported && !symbol.is_weak_def()))
-                    && section.index() < object.sections.len()
-                {
-                    roots.push(AtomId::from_indices_unchecked(object_index, section.index()));
-                }
-            }
-            roots.extend(
-                object
-                    .sections
-                    .iter()
-                    .enumerate()
-                    .filter(|(index, section)| !ownership[*index].only_marked() && is_root(object, section))
-                    .map(|(section, _)| AtomId::from_indices_unchecked(object_index, section)),
-            );
-            (roots, commons, private_common)
+        .map(|(at, object)| {
+            let anchor = object.lto_weak_anchors();
+            let asked = |index: usize| {
+                globals.all
+                    || globals.exported.is_some_and(|exported| exported(object.sym_name(&object.symbols[index])))
+            };
+            let label = |index: usize| object.name_start(&object.symbols[index]) == b'l' && !anchor(index);
+            let names = Names { definitions, object_names, auto_hidden: globals.auto_hidden, asked, label };
+            object_roots(object, at, &names)
         })
         .collect();
     let (mut roots, mut commons) = (Vec::new(), Vec::new());
     let mut private_common = false;
-    for (atoms, names, private) in per_object {
-        private_common |= private;
-        roots.extend(atoms);
-        commons.extend(names);
+    for found in per_object {
+        private_common |= found.private_common;
+        roots.extend(found.atoms);
+        commons.extend(found.names);
     }
     for candidate in candidates {
         if let Some(name) = names.find(candidate)
@@ -129,6 +64,162 @@ pub fn collect(
         }
     }
     (roots, commons, private_common)
+}
+
+/// What the link says about the names of an object.
+struct Names<'r, A, L> {
+    definitions: &'r Definitions,
+    object_names: &'r ObjectNames,
+    auto_hidden: bool,
+    /// Whether the command wants other images to find the name of a symbol.
+    asked: A,
+    /// Whether a symbol is a label, which stands for no data of its own.
+    label: L,
+}
+
+/// What an object roots.
+#[derive(Default)]
+struct Found {
+    atoms: Vec<AtomId>,
+    /// Names without an atom that something may look up.
+    names: Vec<NameId>,
+    private_common: bool,
+    /// The weak definitions that another file's replaces.
+    lost: Vec<usize>,
+}
+
+fn object_roots<A: Fn(usize) -> bool, L: Fn(usize) -> bool>(
+    object: &MachoObject,
+    at: usize,
+    names: &Names<A, L>,
+) -> Found {
+    let mut found = Found::default();
+    // Marked: named only by losing weak definitions.
+    let mut owners = vec![Naming::Unnamed; object.sections.len()];
+    for index in 0..object.symbols.len() {
+        symbol(object, at, index, names, &mut found, &mut owners);
+    }
+    for index in 0..found.lost.len() {
+        lost(object, at, found.lost[index], names, &mut found, &owners);
+    }
+    for index in 0..object.sections.len() {
+        if is_root(object, &object.sections[index]) && !owners[index].only_marked() {
+            found.atoms.push(AtomId::from_indices_unchecked(at, index));
+        }
+    }
+    found
+}
+
+/// Whether nothing may drop the data of a symbol. ld64 and ld64.lld keep a
+/// global marked referenced dynamically as they keep a no_dead_strip one.
+#[inline(always)]
+fn pinned(symbol: &Nlist64) -> bool {
+    symbol.n_desc & N_NO_DEAD_STRIP != 0 || (symbol.is_ext() && symbol.n_desc & REFERENCED_DYNAMICALLY != 0)
+}
+
+#[inline(always)]
+fn symbol<A: Fn(usize) -> bool, L: Fn(usize) -> bool>(
+    object: &MachoObject,
+    at: usize,
+    index: usize,
+    names: &Names<A, L>,
+    found: &mut Found,
+    owners: &mut [Naming],
+) {
+    let symbol = &object.symbols[index];
+    if symbol.is_stab() {
+        return;
+    }
+    if !symbol.is_defined_sect() {
+        found.private_common |= symbol.is_common() && symbol.is_private_ext();
+        placeless(symbol, at, index, names, &mut found.names);
+        return;
+    }
+    let section = object.sym_sect[index].index();
+    if section >= object.sections.len() {
+        return;
+    }
+    let atom = AtomId::from_indices_unchecked(at, section);
+    if symbol.is_ext() && symbol.is_weak_def() {
+        let losing = weak(symbol, atom, index, names, &mut found.atoms);
+        owners[section].note(losing);
+        if losing {
+            found.lost.push(index);
+        }
+    } else {
+        if symbol.is_ext() || !(names.label)(index) {
+            owners[section].note(false);
+        }
+        if pinned(symbol) || exported(symbol, index, names) {
+            found.atoms.push(atom);
+        }
+    }
+}
+
+/// An exported absolute definition has no atom to keep it; like a common's, its name is taken.
+#[inline(always)]
+fn placeless<A: Fn(usize) -> bool, L: Fn(usize) -> bool>(
+    symbol: &Nlist64,
+    at: usize,
+    index: usize,
+    names: &Names<A, L>,
+    taken: &mut Vec<NameId>,
+) {
+    if (symbol.is_common() || (symbol.is_absolute() && symbol.is_ext()))
+        && (symbol.n_desc & N_NO_DEAD_STRIP != 0 || (!symbol.is_private_ext() && (names.asked)(index)))
+    {
+        let name = names.object_names.get(InputSymbolId::from_indices_unchecked(at, index));
+        if names.definitions.leads(name).is_none() {
+            taken.push(name);
+        }
+    }
+}
+
+/// A weak definition in `atom`: whether another one replaces it. A public losing copy makes the
+/// chosen copy public too. Root that definition, even if it was private in its input. A keep
+/// annotation on a losing copy also keeps the winner, but a strong override keeps its own
+/// retention policy.
+#[inline(always)]
+fn weak<A: Fn(usize) -> bool, L: Fn(usize) -> bool>(
+    symbol: &Nlist64,
+    atom: AtomId,
+    index: usize,
+    names: &Names<A, L>,
+    atoms: &mut Vec<AtomId>,
+) -> bool {
+    let name = names.object_names.get(InputSymbolId::from_indices_unchecked(atom.object().index(), index));
+    if (exported(symbol, index, names) || (pinned(symbol) && names.definitions.is_weak(name)))
+        && let Some(chosen) = names.definitions.leads(name)
+    {
+        atoms.push(chosen);
+    }
+    names.definitions.loses(name, atom)
+}
+
+/// Whether other images can find a definition. An auto-hidden copy is exported
+/// only if an exported list names it. If another copy is visible, that one is a root.
+#[inline(always)]
+fn exported<A: Fn(usize) -> bool, L: Fn(usize) -> bool>(symbol: &Nlist64, index: usize, names: &Names<A, L>) -> bool {
+    symbol.is_ext()
+        && !symbol.is_private_ext()
+        && (names.auto_hidden || !(symbol.is_weak_def() && symbol.n_desc & N_WEAK_REF != 0))
+        && (names.asked)(index)
+}
+
+/// Of an atom that has another name as well, a losing name still says whether to keep it.
+#[inline(always)]
+fn lost<A: Fn(usize) -> bool, L: Fn(usize) -> bool>(
+    object: &MachoObject,
+    at: usize,
+    index: usize,
+    names: &Names<A, L>,
+    found: &mut Found,
+    owners: &[Naming],
+) {
+    let section = object.sym_sect[index].index();
+    if !owners[section].only_marked() && (pinned(&object.symbols[index]) || (names.asked)(index)) {
+        found.atoms.push(AtomId::from_indices_unchecked(at, section));
+    }
 }
 
 /// The atoms of `live_support` sections, which no root list names: each
@@ -145,22 +236,24 @@ pub fn live_support(par: &bald_par::Par, objects: &[MachoObject]) -> Vec<AtomId>
 }
 
 fn is_root(object: &MachoObject, section: &MachoSection) -> bool {
-    if object.flags & MH_SUBSECTIONS_VIA_SYMBOLS == 0 && whole_without_subsections(section) {
-        return true;
-    }
-    // dyld finds initializer/terminator arrays by type, regardless of name.
-    if matches!(section.sect_type(), S_MOD_INIT_FUNC_POINTERS | S_MOD_TERM_FUNC_POINTERS) {
-        return true;
-    }
-    if section.flags & S_ATTR_NO_DEAD_STRIP != 0 || section.in_segment(bald_macho_types::Segment::Ld) {
-        return true;
-    }
-    (section.is_section(bald_macho_types::SectionKind::ObjcImageInfo) && section.segname == "__DATA")
-        || (section.is_section(bald_macho_types::SectionKind::ModInitFunc)
-            || section.is_section(bald_macho_types::SectionKind::ModTermFunc)
-            || section.is_section(bald_macho_types::SectionKind::InitOffsets)
-            || section.is_section(bald_macho_types::SectionKind::CompactUnwind)
-            || section.is_section(bald_macho_types::SectionKind::EhFrame))
+    // dyld runs these, whatever refers to them. It finds interposing tables
+    // and thread-local initializers by type as well, but Apple's linkers drop
+    // those with subsections unless they are pinned.
+    matches!(section.sect_type(), S_MOD_INIT_FUNC_POINTERS | S_MOD_TERM_FUNC_POINTERS)
+        || section.flags & S_ATTR_NO_DEAD_STRIP != 0
+        || object.flags & MH_SUBSECTIONS_VIA_SYMBOLS == 0 && whole_without_subsections(section)
+        || root_by_name(section)
+}
+
+fn root_by_name(section: &MachoSection) -> bool {
+    use bald_macho_types::{SectionKind, Segment};
+    section.in_segment(Segment::Ld)
+        || section.is_section(SectionKind::ObjcImageInfo) && section.segname == "__DATA"
+        || section.is_section(SectionKind::ModInitFunc)
+        || section.is_section(SectionKind::ModTermFunc)
+        || section.is_section(SectionKind::InitOffsets)
+        || section.is_section(SectionKind::CompactUnwind)
+        || section.is_section(SectionKind::EhFrame)
 }
 
 /// ld64 strips nothing it parses as symbol-delimited content from an object
@@ -171,29 +264,27 @@ fn is_root(object: &MachoObject, section: &MachoSection) -> bool {
 /// own structure, so those still go when unreferenced.
 fn whole_without_subsections(section: &MachoSection) -> bool {
     const S_COALESCED: u32 = 0xb;
-    const S_INTERPOSING: u32 = 0xd;
-    const S_THREAD_LOCAL_INIT_FUNCTION_POINTERS: u32 = 0x15;
-    if section.flags & bald_macho_types::S_ATTR_DEBUG != 0
-        || !matches!(
-            section.sect_type(),
-            S_REGULAR
-                | S_ZEROFILL
-                | S_COALESCED
-                | S_INTERPOSING
-                | S_THREAD_LOCAL_REGULAR
-                | S_THREAD_LOCAL_ZEROFILL
-                | S_THREAD_LOCAL_VARIABLES
-                | S_THREAD_LOCAL_INIT_FUNCTION_POINTERS
-        )
-    {
-        return false;
-    }
+    let whole = matches!(
+        section.sect_type(),
+        S_REGULAR
+            | S_ZEROFILL
+            | S_COALESCED
+            | S_THREAD_LOCAL_REGULAR
+            | S_THREAD_LOCAL_ZEROFILL
+            | S_THREAD_LOCAL_VARIABLES
+            | S_INTERPOSING
+            | S_THREAD_LOCAL_INIT_FUNCTION_POINTERS
+    );
+    whole && section.flags & bald_macho_types::S_ATTR_DEBUG == 0 && !cut_by_structure(section)
+}
+
+fn cut_by_structure(section: &MachoSection) -> bool {
     let (segment, name) = (section.segname.as_ref(), section.sectname.as_ref());
-    !matches!((segment, name), ("__TEXT", "__eh_frame") | ("__DATA", "__cfstring"))
-        && !(segment == "__DATA"
+    matches!((segment, name), ("__TEXT", "__eh_frame") | ("__DATA", "__cfstring"))
+        || segment == "__DATA"
             && ["__objc_classrefs", "__objc_catlist", "__objc_nlcatlist", "__objc_classlist", "__objc_nlclslist"]
                 .iter()
-                .any(|list| name.starts_with(list)))
+                .any(|list| name.starts_with(list))
 }
 
 /// A name, other than a local `l` label at its start, that an atom in `dropped` (by
@@ -230,7 +321,7 @@ pub fn other_name_in_atoms<'o>(
 }
 
 /// Whether a weak copy is hidden: private extern, or auto-hidden.
-pub fn hidden_copy(symbol: &bald_macho_types::Nlist64) -> bool {
+pub fn hidden_copy(symbol: &Nlist64) -> bool {
     symbol.is_private_ext() || symbol.n_desc & N_WEAK_REF != 0
 }
 

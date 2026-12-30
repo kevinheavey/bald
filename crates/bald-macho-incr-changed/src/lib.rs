@@ -115,7 +115,7 @@ pub fn check_archive_imports(
             bald_input_archive::parse_archive_at_path(par, context, path, std::path::Path::new(current), data, thin)
                 .map_err(|_| "an archive's current providers cannot be parsed")?;
         for member in members {
-            let defined = bald_macho_input::archive::scan_archive_symbols(member.name, member.data)
+            let defined = bald_macho_archive_scan::scan_archive_symbols(member.name, member.data)
                 .map_err(|_| "an archive's current symbols cannot be read")?;
             let defines = |name: &[u8]| imports.iter().any(|i| i.as_bytes() == name);
             let found = match defined {
@@ -417,7 +417,7 @@ pub fn changed_objects(
                 if loading.autolink {
                     return Err("a new archive member has autolink commands".into());
                 }
-                let defines: Vec<String> = bald_macho_input::archive::scan_archive_symbols(member.name, member.data)
+                let defines: Vec<String> = bald_macho_archive_scan::scan_archive_symbols(member.name, member.data)
                     .ok()
                     .flatten()
                     .ok_or("an archive's new member cannot be read")?
@@ -491,7 +491,7 @@ pub fn changed_objects(
                     current.providers = providers;
                     current.unlinked = Some(now);
                     if now != *symbols {
-                        let defined = bald_macho_input::archive::scan_archive_symbols(member.name, member.data)
+                        let defined = bald_macho_archive_scan::scan_archive_symbols(member.name, member.data)
                             .ok()
                             .flatten()
                             .ok_or("an archive member the link left out cannot be read")?

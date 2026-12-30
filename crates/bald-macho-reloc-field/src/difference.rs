@@ -1,5 +1,7 @@
 //! `to - from`, which a SUBTRACTOR and the UNSIGNED after it state.
+use crate::section::Link;
 use crate::{Failure, Names, field, signed32};
+use bald_macho_types::RelocationInfo;
 
 /// The output addresses of both ends, each a symbol or the start of a section.
 /// `from_input` is that section's address in the object file, or zero for a
@@ -11,22 +13,23 @@ pub struct Ends {
     pub from_input: u64,
 }
 
-/// Store the difference plus the field and `explicit`. `behind` is how far
-/// the field lies past `from`, if inside the same section, and else zero.
+/// Store the difference plus the field and `explicit` where the first entry,
+/// `from`, says.
 #[inline]
-pub fn store<N: Names>(
+pub fn store<E, N: Names<Error = E>, L: Link<N, E>>(
     out: &mut [u8],
-    at: usize,
-    width: usize,
+    link: L,
+    from: RelocationInfo,
+    to: RelocationInfo,
     ends: Ends,
     explicit: i64,
-    behind: i128,
-    to: &N,
-) -> Result<(), Failure<N::Error>> {
+    names: &N,
+) -> Result<(), Failure<E>> {
+    let (at, width) = (from.r_address as usize, from.field_width());
     if width == 8 {
         let output = field::<8, _>(out, at)?;
         // The field holds it modulo 2^64, as the pair's arithmetic is defined.
-        let value = value(i64::from_le_bytes(*output), ends, explicit, behind, to)?;
+        let value = value(i64::from_le_bytes(*output), link, from, to, ends, explicit, names)?;
         *output = (value as u64).to_le_bytes();
         return Ok(());
     }
@@ -34,49 +37,39 @@ pub fn store<N: Names>(
         return Err(Failure::Width(width));
     }
     let output = field::<4, _>(out, at)?;
-    let value = value(i64::from(i32::from_le_bytes(*output)), ends, explicit, behind, to)?;
+    let value = value(i64::from(i32::from_le_bytes(*output)), link, from, to, ends, explicit, names)?;
     *output = signed32(value)?.to_le_bytes();
     Ok(())
 }
 
 #[inline]
-fn value<N: Names>(stored: i64, ends: Ends, explicit: i64, behind: i128, to: &N) -> Result<i128, Failure<N::Error>> {
+fn value<E, N: Names<Error = E>, L: Link<N, E>>(
+    stored: i64,
+    link: L,
+    from: RelocationInfo,
+    to: RelocationInfo,
+    ends: Ends,
+    explicit: i64,
+    names: &N,
+) -> Result<i128, Failure<E>> {
     let addend = i128::from(stored) + i128::from(explicit) + i128::from(ends.from_input);
-    let from = i128::from(ends.from);
-    if let Some(base) = to.section() {
+    if let Some(base) = names.section() {
         // The field folds in the target's address in the object file.
-        if let Err(error) = to.reachable(addend) {
+        if let Err(error) = names.reachable(addend) {
             return Err(Failure::Name(error));
         }
-        return Ok(i128::from(ends.to) + addend - i128::from(base) - from);
+        return Ok(i128::from(ends.to) + addend - i128::from(base) - i128::from(ends.from));
     }
-    if let Some(target) = elsewhere(addend, behind, to) {
-        return Ok(i128::from(target) - behind - from);
-    }
-    Ok(i128::from(ends.to) + addend - from)
+    let end = apart(link, from, to, addend).unwrap_or(i128::from(ends.to) + addend);
+    Ok(end - i128::from(ends.from))
 }
 
 /// As for a plain pointer, a C string's symbol plus an addend that reaches
-/// another string means a place in that one. The field holds that addend less
-/// `behind` when `.` is written as its atom's symbol plus the offset
-/// (`l_str - .` inside a descriptor), but all of it for an explicit
-/// `l_str - _desc`: the object cannot tell them apart. Either reading that
-/// stays in the string's own atom resolves the same without a retarget, so
-/// retarget only when both leave it, reading the field as relative to its
-/// place.
+/// another string means a place in that one.
 #[inline]
-fn elsewhere<N: Names>(addend: i128, behind: i128, to: &N) -> Option<u64> {
-    let target = apart(addend + behind, to)?;
-    if behind != 0 && apart(addend, to).is_none() {
-        return None;
-    }
-    Some(target)
-}
-
-#[inline]
-fn apart<N: Names>(addend: i128, to: &N) -> Option<u64> {
+fn apart<E, N, L: Link<N, E>>(link: L, from: RelocationInfo, to: RelocationInfo, addend: i128) -> Option<i128> {
     if addend == 0 || addend < i128::from(i64::MIN) || addend > i128::from(i64::MAX) {
         return None;
     }
-    to.apart(addend as i64)
+    link.apart(from, to, addend as i64)
 }

@@ -93,7 +93,7 @@ theorem selected_right {g : Setting} {l : Link} {parsed listed others : List Nat
     exact ⟨f,hb,hi⟩
   -- Bald's symbol for one of the file.
   have there : ∀ {b f i : Nat} {sy}, parsed[b]? = some f → (g.file f).symbols[i]? = some sy → ∃ o s, os.val[x.object b]? = some o ∧
-      o.symbols.val[i]? = some s ∧ Spelled s.«name» sy.name ∧ s.flags.val = sy.flags := by
+      o.symbols.val[i]? = some s ∧ Spelled s.«name» sy.name ∧ WasmChosen.SameFlags s.flags.val sy.flags := by
     intro b f i sy hb hy
     obtain ⟨o,ho,all,_⟩ := h.object (place hb) (List.mem_of_getElem? hb)
     obtain ⟨s,hs,a,b⟩ := all i sy hy
@@ -112,7 +112,7 @@ theorem selected_right {g : Setting} {l : Link} {parsed listed others : List Nat
     refine ⟨s.«name»,a,?_⟩
     show resolved os.val look (x.object b,i) = _
     unfold resolved
-    simp only [symbol?,ho,Option.bind_some,hs,c]
+    simp only [symbol?,ho,Option.bind_some,hs,c.binding]
   -- A name that others see has a number.
   have number : ∀ {b f i : Nat} {sy}, parsed[b]? = some f → (g.file f).symbols[i]? = some sy → sy.kind ≠ .section_ → WasmLink.Meaning.Symbol.isLocal sy = false →
       ∃ id, id < g.names ∧ g.spell id = sy.name := by

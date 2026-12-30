@@ -105,6 +105,9 @@ If options, definition files and objects ask for several exports by one name, on
     library.
   - LLD exports everything that members of `--whole-archive` libraries define, also of the runtime.
   - `--exclude-libs` is GNU `ld`'s alone. It takes exact file names, or `ALL` in upper or lower case. Only GNU `ld` splits `--exclude-symbols` at colons.
+  - **Absolute symbols** are not exported. GNU `ld` exports them, with an address that is their value only if the DLL stays at its base. The claim calls such a file wrong. Bald as `ld`
+    [leaves out those whose value is no address of the DLL](compatibility.md#dlls-and-exports), but exports the others as GNU `ld` does: all on i386, where addresses wrap around, and on x64 those
+    above a base below 4 GiB. The claim calls these files of Bald wrong too.
   - Bald leaves out names like `__os_arm64x_…`, which linkers define for ARM64EC. LLD exports them, so the claim calls its file wrong if a program has such a name.
 
   The claim had the first three wrong until 2026-12-30, and Bald the ones of GNU `ld`. `shared` in pe_link_claim.py now compares GNU `ld`, LLD, Bald and the Lean linker on every name that the rules
@@ -275,6 +278,9 @@ image has no address for it. The layers:
   that and the symbol doesn't lead a copy that was replaced (`define_exact`). Of several definitions the first in a section counts (`add_exact`,
   `section_exact`). The table of imports has the names of all records (`imported_exact`), and an alternate name of a pointer stays only if it leads to
   something that is defined (`drop_exact`, `known_exact`).
+- [PeWalkRoles](../verification/aeneas/PeWalkRoles.lean): the role that `bald_pe_comdat::roles` gives each section of an object (`roles_exact`). One that is no COMDAT
+  has none. One whose definition names a parent goes with that. One without a leader, such as `.pdata$F` from GCC, goes with the first `.text$F`. So what
+  a section goes with in the claim, it goes with for Bald (`Right.parent`).
 
 What it assumes:
 
@@ -287,9 +293,12 @@ What it assumes:
   what it leads to, and the definitions of a name that count have to be in one section, the one that it means (`first_right`). `NameMap` has to add the
   definitions of a name in input order, and a symbol's ID has to stand for its name.
 - **Reading** (`Reads`, `Fits`, `Known`): the objects, symbols and roles are those of the files.
-- **Selection** (`Roles`, `Sees`, `Whole`): which COMDAT copies count, that a section in no group has no role, what goes with what, and that nothing refers
-  to a local symbol of a copy that lost. This is only about lists of the C runtime that are in use and rows of functions that stay: Bald drops others
-  whole, such as the tables of control flow guard.
+- **Roles** (`Read`, `Suffixed`): Bald notes the definitions that the Lean linker reads, which `CoffGroups` proves in most cases. A definition without
+  a leader names its group after the section, and LTO selected nothing. The name of a function leads to its first `.text$` section. In 384 real links that was so for
+  all 113,727 sections in question (2026-12-30).
+- **Selection** (`Graded`, `Whole` and `chosen`, `company`, `functions` of `walk_keeps`): the copies that count are the same, and a copy that lost still goes with the
+  same section. Nothing refers to a local symbol of such a copy. This is only about lists of the C runtime that are in use and rows of functions that
+  stay: Bald drops others whole, such as the tables of control flow guard.
 - **Places for names** (`Planned`): slots, jumps, pointers and tentative storage for the names in use.
 - **Inputs** (`Apart`, `Rowed`, `Means`): no code needs the place of exception rows or resources, rows are written with addresses of sections, and what is
   used is defined. Bald reports undefined names after the walk.
@@ -375,7 +384,29 @@ What is left before `Selected.Fits.same` follows:
 An import library has a short record for each function of its DLL. `import_exact` in [ShortImport](../verification/aeneas/ShortImport.lean) says that Bald reads one as the Lean linker does, if both accept it: machine, library,
 symbol, whether it is code or data, and the name or number that the program asks the DLL for. Bald reads an ARM64EC record by its plain name, which the Lean linker doesn't know.
 
-What is left: that both find the same members in an archive, `.drectve`, and definition files.
+`member_exact` in [ArchiveTables](../verification/aeneas/ArchiveTables.lean) is about one header of an archive that isn't thin: both take it for a table of the archive itself or for a member with the same bytes, and go on
+at the same place. It asks that the header is as tools write it, padded with spaces and without the long names of BSD tools. `contents_exact` in [ArchiveContents](../verification/aeneas/ArchiveContents.lean) says that both
+take a member for an object, or both for an import record.
+
+What is left:
+
+- The loop over the headers in `bald_coff_archive::walk`, which also reads the symbol index, and thin archives.
+- What the options of a `.drectve` section other than exports and those about the headers mean. Definition files.
+- `-export` in the objects of a MinGW link, which Bald reads with other code.
+
+### Reading `.drectve`
+
+An object can ask for exports, libraries and more in the text of a `.drectve` section. `options_exact` in [DirectiveReads](../verification/aeneas/DirectiveReads.lean) says that `bald_coff_directives` finds the options in a text that the
+Lean linker finds, in the same order and each with the same name and value. It asks nothing of the text. [DirectiveTokens](../verification/aeneas/DirectiveTokens.lean) does one word: Bald goes over whole runs of bytes and copies
+a word only if quotation marks need it, and the Lean linker goes one character at a time. The proof is about Bald's plain search for the end of a run. A test compares the one with SSE2 to it.
+
+Bald looks for some kinds of options in every object, so it keeps a table with the kind of each. `kind_exact` in [DirectiveNames](../verification/aeneas/DirectiveNames.lean) says that a name means the option with that name in lower case, as
+in the Lean linker, and `lookup_exact` that a search gives the place and kind of each option that was asked for, in order.
+
+`request_exact` in [ExportWords](../verification/aeneas/ExportWords.lean) is about the value of `/export`: if both take it, they agree on the name, the symbol or the name in another DLL that it stands for, the ordinal, whether it has only that, and
+`DATA`, `CONSTANT` and `PRIVATE`. The Lean linker takes no `EXPORTAS`. Ordinals can have the prefixes of C there, `@010` is 8 ([OrdinalWords](../verification/aeneas/OrdinalWords.lean)). In a definition file that is so for GNU ld, and LLD reads 10.
+
+If an object has several such sections, LLD obeys only the last and GNU ld only the first (`ObjectFile.words`). That Bald does so is tested, not proved.
 
 ### Base relocations
 
@@ -430,6 +461,7 @@ Bald copies the row sections (`.pdata`) next to each other, fills in their field
 - `Rowed`: the table has a row for each function that has an address and a row in its object, with the addresses that the relocations there ask for. Any other row is
   for the code that loads a delayed DLL. Contents, places and liveness owe that together.
 - `Clear`: import slots, corrections, base relocations outside of input fields and the linker's own functions are apart from all sections of the inputs.
+  `Laid.clear` in [PeLinkApart](../verification/PeLinkApart.lean) proves it from the layout if Bald has a place of their own for each of these (`Laid.Holds`).
 - `Link.Ruled`: the inputs relocate rows with the image-relative type only. The Lean linker refuses others.
 - `Handled` for i386, which follows from [the table of handlers](#tables-of-the-c-runtime).
 
@@ -438,14 +470,16 @@ Bald copies the row sections (`.pdata`) next to each other, fills in their field
 it always returns, sorts the rows by address and changes nothing else, whatever the schedule of the sort. The proof is about links that keep no order from an earlier one (`reuse`).
 Reading the headers gives the rest (`Finished`): the directory and the section are where the function was told, and nothing writes to the table later.
 
-**`Rowed`** is proved from two facts about each row section (`rowed` in [PeLinkRowsFilled](../verification/PeLinkRowsFilled.lean), `table_rowed` for the bytes that `exceptions::write` gets):
+**`Rowed`** follows from what Bald keeps, where it puts row sections and what it writes there (`RowTable.rowed` in [PeLinkRowsKept](../verification/PeLinkRowsKept.lean),
+`table_rowed` for the bytes that `exceptions::write` gets). `RowTable` is owed by Bald's code:
 
-- `RowsIn`: the section lies whole in the table, before the sort, and each of its fields got the address that its relocation asks for. The first is owed by the places. The second follows
-  from what [the contents](#contents) say of any field (`gives_row`).
-- A row section with a function that has an address is in the table, and the table has nothing but row sections and the linker's own rows. So a row section stays exactly if its functions do.
-  Liveness owes that.
+- Each row section that stays is somewhere in the table, whole, and nothing else is but the linker's own rows. The places owe it.
+- Each of its fields has the number for what Bald takes it to lead to, as [the contents](#contents) say of any field, and no sum leaves the range of addresses.
 
-`RowsIn` also says what row sections look like: whole rows, one relocation for each number at most, none at another place, and one for the start of each function. All 37,230 row sections of
+A row section stays exactly if one of its functions does: that comes from [what is marked](#what-stays) (`Marked.Roots`, `Marked.Closed`), so rows lead only to what has an address. `strip` can remove the
+symbols that name a COMDAT group, as in Debian's `libstdc++.a`. LLD drops the rows of such groups. Bald and GNU ld keep them, and `loose` asks for that, since the roots don't.
+
+`Link.RowsTidy` says what row sections of the inputs look like: whole rows, one relocation for each number at most, none at another place, and one for the start of each function. All 37,230 row sections of
 the 182,449 objects for x64 and ARM64 on the machine of this proof are like that (MinGW, LLVM-MinGW, Rust and the corpus, 2026-12-29).
 
 On 2026-12-29 a check of the finished files found `Rowed` true for all 186 files of the corpus for x64 and ARM64, 93 with each layout.
@@ -465,7 +499,8 @@ On 2026-12-29 a check of the finished files found `Rowed` true for all 186 files
   [PeLinkMembers](../verification/PeLinkMembers.lean) says which sections are members of a table (`tables_mem`).
 
 - `enough` in [PeTlsStage](../verification/aeneas/PeTlsStage.lean): it is, for each section that [`largest`](../crates/bald-pe-tls-alignment/src/lib.rs) counted, if `characteristics` wrote the
-  field. Full links and relinks use the same two functions. `counted` is left: that `set_tls_alignment` passes each placed thread-local section of each object to them.
+  field. Full links and relinks use the same two functions. In full links [`placed`](../crates/bald-pe-tls-alignment/src/lib.rs) looks for the sections of an object, and `enough_placed` says that it leaves out
+  no thread-local section that is in the image. That each object has its number in the list, and that the flag for objects without such sections (`SectionFamilies::TLS`) is right, is read off the code.
 
 - `registered` in [GuardStage](../verification/aeneas/GuardStage.lean): `Registered` holds for the table that [bald-pe-guard-rows](../crates/bald-pe-guard-rows/src/lib.rs) makes. It has every address
   that the entries of the objects resolved to, in order and once each (`add_all`, `finish_sorts`), and the file stores it (`store_rows`). It assumes that
@@ -571,7 +606,8 @@ has this search (`Finds`), what each row must mean (`Tables.Fits`), and that it 
 
 - Bald's record of the relocation is the claim's (`Fixup`): type, offset and no addend. Its symbol gets a plan, which is for what the symbol means (`meant` in
   [FieldMeant](../verification/aeneas/FieldMeant.lean), from `target_right` above).
-- For the types that depend on an output section, `target_section` gives the section of the claim. SECTION and SECREL to a number have a rule of their own under the name `ld`, and are left out there.
+- For the types that depend on an output section, `target_section` gives the section of the claim, with offsets that count from the thread-local template where the target is in it
+  (`sections_right` in [FieldHome](../verification/aeneas/FieldHome.lean)). It takes from the layout that the file has each section where Bald has it, under its number (`Laid`). SECTION and SECREL to a number have a rule of their own under the name `ld`, and are left out there.
 - The program is for x64 or i386, since ARM64 has thunks for branches that are too far (`unrouted` in [FieldRouted](../verification/aeneas/FieldRouted.lean)).
 - MinGW's startup code corrects no narrow field. Any other error of the writer stays one (`refused_no` in [FieldRefused](../verification/aeneas/FieldRefused.lean)).
 - A call that Bald takes for one that never runs is one.
@@ -606,7 +642,9 @@ The data of a resource are where the relocation of its entry leads. The claim pu
 [`tree::data`](../crates/bald-pe-resources-read/src/tree.rs) takes for an entry are those that the claim finds at its address. It assumes that relocations are for separate fields inside their section
 (`Usual`), and that none of them changes the data. Both hold for the objects that windres makes for x64 and i386, and `llvm-cvtres` for ARM64 too (checked on 2026-12-30).
 
-Not proved: that `read` finds the relocation and the section of each entry, and that `coff::object` hands over all rows and reports each clash.
+[`tree::datas`](../crates/bald-pe-resources-read/src/tree.rs) does that for all entries: `datas_taken` says that each resource gets the data from the relocation at its own entry and from the section of
+the symbol there. [`gather`](../crates/bald-pe-resource-values/src/merge.rs) hands the resources of all inputs to the merge: all of them, in order (`gathers` in
+[ResourceGather](../verification/aeneas/ResourceGather.lean)). What is left are closures that read one row of Bald's records, and the loop that prints a message for each clash.
 A single resource object isn't merged, and is only about contents.
 
 ### Bald's functions

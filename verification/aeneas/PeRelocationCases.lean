@@ -112,6 +112,7 @@ by_name Calls Unit where
   | Shared0T.Insts.CoreBorrowBorrow.borrow := fun x => ok x
   | P.Insts.CoreOpsFunctionFnOnceTupleShared0PlacementBool.call_once := fun f p => f p
   | bald_pe_write_plan.Def.Insts.CoreCloneClone.clone := fun d => ok d
+  | P.Insts.CoreOpsFunctionFnOnceTupleNonZeroT.call_once := fun _ f x => f x
   else by intros; first | (refine ok ?_; blank) | exact fail .panic
 
 def inputs : relocations.RelocationInputs :=
@@ -239,5 +240,23 @@ def listed (n : Name) : Option Nat :=
 /-- `a` leads to the jump of `j`. Only a slot has the name `x`, and that is under `__imp_x`. -/
 def ListedNumber := listed (one 97#u8)
 def ListedThunk := listed (one 120#u8)
+/-! ## The section of a target -/
+
+/-- A section at 4096 with the number one. `/merge` has put the thread-local template into it, 16 bytes at 6144. -/
+def layout : bald_pe_write_prepare.Prepared :=
+  let s : bald_pe_write_plan.OutSec := by blank
+  let one : core.num.nonzero.NonZero Std.U16 core.num.niche_types.NonZeroU16Inner := ⟨⟨1#u16,by decide⟩⟩
+  {inputs.prepared with
+    merged_tls := some 1#u32
+    outsecs := .from [{s with number := some one, rva := 4096#u64, size := 4096#u64},{s with rva := 6144#u64, size := 16#u64}] (by simp; scalar_tac)}
+
+/-- The offset of a variable at 6152 and the number of its section. -/
+def housed : Option (Option Nat × Option Nat) :=
+  match (bald_pe_relocation_routing.target_section ⟨6152#u64,.Image (some 0#u32)⟩ layout 0x8664#u16 11#u16).match with
+  | .ok (.Ok (o,n)) => some (o.map (·.val),n.map (·.val))
+  | _ => none
+
+def HomeTemplate := housed
+def HomeNumber := housed
 end PeRelocationCases
 

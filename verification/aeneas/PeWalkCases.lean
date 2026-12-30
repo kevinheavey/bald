@@ -34,44 +34,67 @@ def PeVisitGives := visited.map fun t => (t.1.length, t.2.map List.length)
 
 /-! ## A section -/
 
-/-- An object is its symbols here, and nothing else of it matters. A table of names is its lookup. -/
+/-- An object is its symbols here, the names of its sections, and those of them that are no COMDATs. -/
+structure Object where
+  symbols : List bald_coff_types.Symbol
+  titles : List (List Std.U8)
+  plain : List Nat := []
+
+/-- A table of names is its lookup. -/
 instance types : Foreign Unit where
   type0 _ := Unit
   type1 _ := Unit
-  type2 := List bald_coff_types.Symbol
+  type2 := Object
   type3 := Unit
-  type4 := Nat
-  type5 := Unit
-  type6 V := List Nat → Option V
+  type4 V := List Nat → Option V
 
-/-- The name of a symbol is its value, a name with an ID leads to that section of object 2, and section 1 has the name `.tls`. Symbol 7
-leads a copy that was replaced. -/
+def title (o : Object) (i : Nat) : Result (Slice Std.U8) :=
+  match o.titles[i]? with
+  | some t => if h : t.length ≤ Std.Usize.max then ok (.from t h) else fail .panic
+  | none => fail .panic
+
+/-- The name of a symbol is its value, or its index without one, and a name with an ID leads to that section of object 2. In a table, 9 is the ID of name 1. A definition with
+an odd symbol after it has a leader of its own. -/
 instance calls : Calls Unit where
-  function0 _ s := ok (slice [⟨BitVec.ofNat 8 s.value.val⟩])
-  function1 _ i := ok (if i.val = 1 then slice [46#u8, 116#u8, 108#u8, 115#u8] else slice [46#u8, 105#u8])
-  function2 _ _ := ok false
-  function3 key _ := ok (slice [⟨BitVec.ofNat 8 key⟩])
-  function4 _ _ i := ok (i.val == 7)
-  function5 _ m n := ok (m (n.val.map (·.val)))
-  function6 d := ok d
-  function7 _ _ _ _ _ := ok none
-  function8 _ m n := ok (m (n.val.map (·.val))).isSome
-  function9 (object : List bald_coff_types.Symbol) i := ok object[i.val]?
-  function10 _ id _ _ := ok (some (ref 2 id.val))
+  function0 _ i := ok (slice [⟨BitVec.ofNat 8 i.val⟩])
+  function1 _ s := ok (slice [⟨BitVec.ofNat 8 s.value.val⟩])
+  function2 o i := title o i.val
+  function3 _ _ := ok false
+  function4 _ _ t := ok (false, t)
+  function5 (o : Object) := ok (⟨BitVec.ofNat _ o.titles.length⟩ : Std.Usize)
+  function6 (o : Object) i := ok (!o.plain.contains i.val)
+  function7 _ _ _ := ok ()
+  function8 _ _ d fallback note := do
+    let key ← bald_pe_comdat.Key.section (UScalar.cast .Usize d.section)
+    ok (.Ok (if d.next.val % 2 = 1 then .Unique else .Leader key ⟨.Any, .repeat _ 0#u8⟩), fallback, note)
+  function9 _ _ := ok none
+  function10 _ _ _ := ok ()
+  function11 _ s := ok s
+  function12 _ _ := ok false
+  function13 _ m n := ok (m (n.val.map (·.val)))
+  function14 d := ok d
+  function15 _ _ m id _ := ok (id.bind fun i => if i.val = 9 then m [1] else none)
+  function16 _ m n := ok (m (n.val.map (·.val))).isSome
+  function17 (object : Object) i := ok object.symbols[i.val]?
+  function18 _ id _ _ := ok (some (ref 2 id.val))
+
+/-- The group that symbol 7 leads. -/
+def led7 : bald_pe_comdat.Comdat := .Leader (number 7) ⟨.Any, .repeat _ 0#u8⟩
 
 def symbol (value place class_ : Nat) : bald_coff_types.Symbol :=
   ⟨.repeat _ 0#u8, 0#u32, number value, ⟨BitVec.ofNat 32 place⟩, 0#u16, ⟨BitVec.ofNat 8 class_⟩, 0#u8⟩
 
 /-- A static symbol in section 1, an external one, a static one without a section, a static one in a copy that lost, whose group is led by
 the name 7, and one with an ID. -/
-def object : bald_coff.CoffObject (σ := Unit) := [symbol 0 2 3, symbol 5 0 2, symbol 6 0 3, symbol 0 3 3, symbol 0 0 2]
+def object : bald_coff.CoffObject (σ := Unit) := Object.mk [symbol 0 2 3, symbol 5 0 2, symbol 6 0 3, symbol 0 3 3, symbol 0 0 2]
+  [[46#u8, 105#u8], [46#u8, 116#u8, 108#u8, 115#u8], [46#u8, 105#u8], [46#u8, 105#u8], [46#u8, 105#u8]] []
 
 def none32 : Std.U32 := number (2^32 - 1)
 
 def graph : walk.Graph (σ := Unit) where
   objects := slice [object]
   kept := slice [vec [true, true, false, true, true]]
-  roles := slice [vec [none, none, some (.Leader (7 : Nat) ()), some (.Associative (number 0)), some (.LocalOnlyAssociative (number 0))]]
+  roles := slice [vec [none, none, some led7, some (.Associative (number 0)), some (.LocalOnlyAssociative (number 0))]]
   bindings := {
     definitions := ⟨fun n => n.head?.map fun b => .Section (ref 1 b) 0#u32, vec [], none⟩
     weak := ⟨[]⟩
@@ -118,8 +141,8 @@ def PeWalkNoted := expanded.map (·.1.noted)
 def PeWalkNamed := expanded.map (·.1.names)
 
 def rows := get (walk.children (slice [true, true, false, true, true])
-  (slice [none, some (.Associative (number 3)), some (.Associative (number 0)), some (.Leader (7 : Nat) ()), some (.LocalOnlyAssociative (number 0))] :
-    Slice (Option (bald_pe_comdat.Comdat (σ := Unit)))))
+  (slice [none, some (.Associative (number 3)), some (.Associative (number 0)), some led7, some (.LocalOnlyAssociative (number 0))] :
+    Slice (Option bald_pe_comdat.Comdat)))
 
 /-- The sections that go with others, by those. -/
 def PeWalkRows := rows.map fun v => v.val.map fun p => (p.1.val, p.2.val)
@@ -133,7 +156,7 @@ def never : core.ops.function.Fn Unit Std.Usize Bool where
 
 /-- Section 0 is in no group, section 1 has the name `.tls`, and selection did not keep section 2. -/
 def begun (gnu : Option Bool) := get (start.sections never 0#usize object (slice [true, true, false, true])
-  (slice [none, some (.Leader (7 : Nat) ()), none, some (.Associative (number 0))] : Slice (Option (bald_pe_comdat.Comdat (σ := Unit)))) gnu ())
+  (slice [none, some led7, none, some (.Associative (number 0))] : Slice (Option bald_pe_comdat.Comdat)) gnu ())
 
 /-- What stays without a reference under the names of LLD. -/
 def PeStartKept := (begun none).map fun v => v.val.map (·.section.val)
@@ -202,7 +225,7 @@ def PeChainKept := (get (bald_pe_names.chains.end (Shared0T.Insts.CoreMarkerCopy
 
 /-- What symbol `i` in section `s` (from one) defines, in an object whose section 2 was not kept: a section, or something else. -/
 def defines (i s : Nat) : Option (Option Nat) := (get (bald_pe_gc_definitions.scan.define 0#usize object ⟨number i, 0#u32, ⟨BitVec.ofNat 32 s⟩, 0#u16⟩
-  (slice [true, false, true]) (slice [none, none, some (.Leader (7 : Nat) ())] : Slice (Option (bald_pe_comdat.Comdat (σ := Unit)))) (slice []))).bind fun r =>
+  (slice [true, false, true]) (slice [none, none, some (.LocalOnly (number 7))] : Slice (Option bald_pe_comdat.Comdat)) (slice []))).bind fun r =>
     match r with
     | .Ok (some (.Section m _)) => some (some m.section.val)
     | .Ok _ => some none
@@ -236,6 +259,38 @@ def PeDropDead := (get (bald_pe_gc_bindings.drop_dead_pointers one ⟨[(pointer 
 /-- A weak name, an imported pointer, the plain name of imported data, and one that nothing defines. -/
 def PeKnownImport := [byte 4, pointer 9, byte 9, byte 40, pointer 40].map fun n =>
   get (bald_pe_gc_bindings.is_known n links.definitions links.weak links.imports)
+
+/-! ## Roles -/
+
+/-- `.text$a`, `.pdata$a`, `.xdata$a`, `.text$a` once more, `.data`, which is no COMDAT, `.eh_frame$b` and `.text$b`. -/
+def grouped : bald_coff.CoffObject (σ := Unit) := Object.mk []
+  [[46#u8, 116#u8, 101#u8, 120#u8, 116#u8, 36#u8, 97#u8], [46#u8, 112#u8, 100#u8, 97#u8, 116#u8, 97#u8, 36#u8, 97#u8],
+    [46#u8, 120#u8, 100#u8, 97#u8, 116#u8, 97#u8, 36#u8, 97#u8], [46#u8, 116#u8, 101#u8, 120#u8, 116#u8, 36#u8, 97#u8], [46#u8, 100#u8, 97#u8, 116#u8, 97#u8],
+    [46#u8, 101#u8, 104#u8, 95#u8, 102#u8, 114#u8, 97#u8, 109#u8, 101#u8, 36#u8, 98#u8], [46#u8, 116#u8, 101#u8, 120#u8, 116#u8, 36#u8, 98#u8]] [4]
+
+/-- The definition of a section, by its selection, its parent, and the symbol after it. -/
+def definition (section_ selection parent next : Nat) : bald_coff_index.comdats.ComdatDefinition :=
+  ⟨number section_, Array.make 4#usize [⟨BitVec.ofNat 8 parent⟩, 0#u8, 0#u8, 0#u8], number next, ⟨BitVec.ofNat 8 selection⟩, .Elsewhere⟩
+
+def noteless : core.ops.function.FnMut Unit (Std.Usize × Std.Usize) Unit where
+  FnOnceInst := { call_once := fun _ _ => ok () }
+  call_mut _ _ := ok ((), ())
+
+/-- 0 for a section without a role, one more than its parent for one that goes with another, and 100 for the rest. The definition of `.xdata$a`
+counts more than its name, and that of `.eh_frame$b` has no leader. `.pdata$a` has none, and goes with the first `.text$a`. -/
+def grades := (get (bald_pe_comdat.roles noteless grouped (slice [definition 0 2 0 1, definition 2 5 4 1, definition 3 2 0 1, definition 5 2 0 0, definition 6 2 0 1]) ())).bind fun r =>
+  match r with
+  | .Ok v => some (v.val.map fun role => match role with
+    | none => 0
+    | some (.Associative p) => p.val + 1
+    | some _ => 100)
+  | .Err _ => none
+def PeRoleParent := grades
+def PeRoleFirst := grades
+def PeRoleDefined := grades
+def PeRolePlain := grades
+def PeRoleSuffix := grades
+def PeRoleNamed := grades
 
 end PeWalkCases
 

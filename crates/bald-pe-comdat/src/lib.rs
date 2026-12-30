@@ -3,7 +3,7 @@
 
 use bald_pe_write_types::InputSectionId;
 
-use anyhow::{Result, bail};
+use anyhow::Result;
 use bald_coff::CoffObject;
 use bald_coff_index::SectionFamilies;
 use bald_coff_index::comdats::{Collector, ComdatDefinition, Leader};
@@ -12,8 +12,7 @@ use bald_coff_types::{
     IMAGE_COMDAT_SELECT_LARGEST, IMAGE_COMDAT_SELECT_NODUPLICATES, IMAGE_COMDAT_SELECT_SAME_SIZE, IMAGE_SCN_LNK_COMDAT,
     IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_STATIC,
 };
-use rustc_hash::FxHashMap;
-use std::borrow::Cow;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 mod autortfm;
 pub mod ec;
@@ -220,214 +219,335 @@ fn definitions(o: &CoffObject<'_>) -> Box<[ComdatDefinition]> {
 
 /// [`comdat_info`], telling `note` of each section with a leader symbol and
 /// that symbol's index.
-pub fn comdat_info_noting(o: &CoffObject<'_>, mut note: impl FnMut(usize, usize)) -> Result<Vec<Option<Comdat>>> {
-    let mut info: Vec<Option<Comdat>> = vec![None; o.sections.len()];
-    // GNU COFF can put all section definitions before all leaders. Build its
-    // per-section fallback index only if the usual adjacent leader is absent.
-    let mut fallback_leaders = None;
-    let noted = o.symbols.comdats().map_or_else(|| Cow::Owned(definitions(o).into()), Cow::Borrowed);
-    for &ComdatDefinition { section, detail, next, selection, leader } in noted.iter() {
-        let sidx = section as usize;
-        if let Some(Some(keep)) = o.selected_comdats.get(sidx) {
-            info[sidx] = Some(if *keep { Comdat::Unique } else { Comdat::Discarded });
-            continue;
-        }
-        if info[sidx].is_some() {
-            bail!("{}: COMDAT section {} has multiple section-definition symbols", o.name, sidx + 1);
-        }
-        if selection == IMAGE_COMDAT_SELECT_ASSOCIATIVE {
-            let parent = u32::from_le_bytes(detail) as usize;
-            if parent == 0 || parent > o.sections.len() || parent - 1 == sidx {
-                bail!("{}: COMDAT section {} has invalid associative parent {}", o.name, sidx + 1, parent);
-            }
-            info[sidx] = Some(Comdat::Associative { parent: InputSectionId::from_usize_unchecked(parent - 1) });
-        } else if let Some(mut selection) = LeaderMode::decode(selection) {
-            if matches!(
-                selection.rule,
-                LeaderSelection::SameSize | LeaderSelection::ExactMatch | LeaderSelection::Largest
-            ) {
-                selection.checksum = detail;
-            }
-            // LLVM/MSVC normally place the external leader immediately after
-            // the section-definition symbol and its aux record. GNU COFF puts
-            // all section definitions in one block and the external leaders
-            // later, so fall back to the first external defined in this same
-            // section. GNU unwind fragments (`.xdata$func`/`.pdata$func`) have
-            // no external symbol at all; for those the unique full section
-            // name is the COMDAT key.
-            let leader_idx = next as usize;
-            let immediate = (leader == Leader::External).then(|| o.symbols.at(leader_idx));
-            // A local symbol right after the definition is the leader, as
-            // lld-link takes it, even if an external one follows: the
-            // section is unique to this object.
-            let local_leader = leader == Leader::Local;
-            if immediate.is_none() && local_leader {
-                info[sidx] = Some(Comdat::Unique);
-                continue;
-            }
-            let leader = if let Some(leader) = immediate {
-                Some((leader_idx, leader))
-            } else {
-                let leaders = fallback_leaders.get_or_insert_with(|| {
-                    // COFF symbol counts are u32; MAX cannot be a valid index.
-                    // Keep the cold per-section fallback compact instead of a
-                    // 24-byte (Option<usize>, bool) tuple for every section.
-                    let mut index = vec![(u32::MAX, false); o.sections.len()];
-                    for (symbol_index, symbol) in o.symbols.iter().enumerate() {
-                        if symbol.section_number <= 0 {
-                            continue;
-                        }
-                        let Some((external, local)) = index.get_mut(symbol.section_number as usize - 1) else {
-                            continue;
-                        };
-                        if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && *external == u32::MAX {
-                            *external = u32::try_from(symbol_index).expect("COFF symbol index fits u32");
-                        } else if matches!(
-                            symbol.storage_class,
-                            IMAGE_SYM_CLASS_STATIC | bald_coff_types::IMAGE_SYM_CLASS_LABEL
-                        ) && (symbol.aux_count == 0 || symbol.value != 0)
-                        {
-                            // Past the start, a symbol with an aux record is
-                            // the definition of another fragment: GNU `ld -r`
-                            // joins the `.debug_frame$...` COMDATs into one.
-                            *local = true;
-                        }
-                    }
-                    index
-                });
-                let at = leaders[sidx].0;
-                (at != u32::MAX).then(|| (at as usize, o.symbols.at(at as usize)))
-            };
-            let (key, selection) = if let Some((index, leader)) = leader {
-                note(sidx, index);
-                let mode = if selection.rule == LeaderSelection::Any && autortfm::has_prefix(o, sidx, &leader) {
-                    LeaderMode::AUTO_RTFM_ANY
-                } else {
-                    selection
-                };
-                // A name that is there is not empty: the first bytes tell.
-                if leader.name_raw == [0; 8] {
-                    bail!("{}: COMDAT section {} has an empty key", o.name, sidx + 1);
-                }
-                (Key::symbol(index), mode)
-            } else if fallback_leaders.as_ref().is_some_and(|index| index[sidx].1) {
-                // Clang private constants and MSVC static functions can have
-                // local leaders; MSVC may place them after all section records.
-                // Their identities cannot collide across objects.
-                info[sidx] = Some(Comdat::Unique);
-                continue;
-            } else if matches!(
-                o.section_name_at(sidx),
-                // GNU's per-function fragments (.pdata$, .xdata$, and the
-                // DWARF .eh_frame$ and .debug_frame$): their suffix names the
-                // function.
-                name if name.starts_with(b".gnu.linkonce.") || name.contains(&b'$') && !name.starts_with(b".text$")
-            ) {
-                (Key::section(sidx), selection)
-            } else if bald_coff_types::section_family::is_dwarf(o.section_name_at(sidx)) {
-                // GNU `ld -r` merges `.debug_frame$f` fragments, which are
-                // COMDATs, with the rest of an object's `.debug_frame` and
-                // keeps the flag: the result belongs to that object alone.
-                info[sidx] = Some(Comdat::Unique);
-                continue;
-            } else {
-                bail!("{}: COMDAT section {} has no external leader symbol", o.name, sidx + 1);
-            };
-            info[sidx] = Some(Comdat::Leader { key, selection });
-        } else {
-            return Err(bald_error::unsupported(format!(
-                "{}: COMDAT section {} has unsupported selection {}",
-                o.name,
-                sidx + 1,
-                selection
-            )));
-        }
+pub fn comdat_info_noting(o: &CoffObject<'_>, note: impl FnMut(usize, usize)) -> Result<Vec<Option<Comdat>>> {
+    match o.symbols.comdats() {
+        Some(noted) => roles(o, noted, note),
+        None => roles(o, &definitions(o), note),
     }
-    // Without a section name that has a suffix, only the check that each
-    // COMDAT section has a definition is left.
-    if !o.has_sections(SectionFamilies::FRAGMENT) && noted.len() == o.comdat_sections() && o.selected_comdats.is_empty()
-    {
-        return Ok(info);
+}
+
+/// The roles of `o`'s sections, if `noted` are the definitions of its COMDATs.
+#[inline(always)]
+fn roles(
+    o: &CoffObject<'_>,
+    noted: &[ComdatDefinition],
+    note: impl FnMut(usize, usize),
+) -> Result<Vec<Option<Comdat>>> {
+    let mut info = defined(o, count(o), noted, note)?;
+    if !are_final(o, noted.len()) {
+        add_fragments(o, &mut info)?;
+        select(o, &mut info);
     }
-    // GNU PE objects do not consistently emit section-definition symbols for
-    // per-function unwind fragments, but their `$` suffix names the owning
-    // `.text$...` COMDAT, so model `.pdata$...`/`.xdata$...` as associative
-    // with it. The suffix index is lazy: rescanning large objects would be
-    // quadratic.
-    let mut text_sections = None;
-    let mut thunk_suffixes = None;
-    for (section, role) in info.iter_mut().enumerate() {
-        if o.sections[section].characteristics & IMAGE_SCN_LNK_COMDAT == 0 {
-            continue;
-        }
-        let name = o.section_name_at(section);
-        // Without a suffix nothing below applies.
-        if !name.contains(&b'$') {
-            continue;
-        }
-        // A suffix is only a GNU fallback. MSVC also uses .xdata$x for
-        // independently keyed RTTI records; never replace their real leader
-        // or an explicit associative parent with a coincidentally named code
-        // section.
-        // Only unkeyed fragments and those keyed by their own name follow a
-        // suffix. A static leader (MSVC's object-local `.xdata$x` throw
-        // information for anonymous-namespace types) is unique to its object:
-        // tying it to an unrelated `.text$x` funclet COMDAT would discard it
-        // with that COMDAT while its own code still refers to it.
-        let follows_suffix = match role {
-            None => true,
-            Some(Comdat::Leader { key, .. }) => key.name(o) == name,
-            Some(_) => false,
-        };
-        if !follows_suffix {
-            continue;
-        }
-        // GNU's DWARF fragments (`.eh_frame$...`, `.debug_frame$...`) follow
-        // their function the same way, and may have no symbol at all.
-        let gnu_fragment = !name.starts_with(b".pdata$")
-            && !name.starts_with(b".xdata$")
-            && !name.starts_with(b".text$")
-            && role.as_ref().is_none_or(|role| matches!(role, Comdat::Leader { key, .. } if key.name(o) == name));
-        let suffix = name
-            .strip_prefix(b".pdata$")
-            .or_else(|| name.strip_prefix(b".xdata$"))
-            .or_else(|| gnu_fragment.then(|| name.iter().position(|&c| c == b'$').map(|at| &name[at + 1..])).flatten());
-        let Some(suffix) = suffix else {
-            continue;
-        };
-        let text_sections = text_sections.get_or_insert_with(|| {
-            let mut sections = FxHashMap::default();
-            for (section, _) in o.sections.iter().enumerate() {
-                if let Some(suffix) = o.section_name_at(section).strip_prefix(b".text$") {
-                    sections.entry(suffix).or_insert(section);
-                }
-            }
-            sections
-        });
-        if let Some(&parent) = text_sections.get(suffix) {
-            *role = Some(Comdat::Associative { parent: InputSectionId::from_usize_unchecked(parent) });
-        } else if !gnu_fragment
-            && bald_coff_types::is_arm64ec(o.header.machine)
-            && thunk_suffixes.get_or_insert_with(|| ec::suffixes(o, 0..o.sections.len())).contains(suffix)
-        {
-            // A shared suffix cannot name a single COMDAT parent.
-            *role = Some(Comdat::ThunkUnwind);
-        } else if role.is_none() && gnu_fragment {
-            // GNU ld's link-once rule: one section of each name survives.
-            *role = Some(Comdat::Leader { key: Key::section(section), selection: LeaderMode::ANY });
-        }
-    }
-    for (section, (header, role)) in o.sections.iter().zip(&info).enumerate() {
-        if header.characteristics & IMAGE_SCN_LNK_COMDAT != 0 && role.is_none() {
-            bail!("{}: COMDAT section {} has no valid section-definition symbol", o.name, section + 1);
-        }
-    }
+    Ok(info)
+}
+
+#[inline(always)]
+fn count(o: &CoffObject<'_>) -> usize {
+    o.sections.len()
+}
+
+/// Whether that many definitions have given all roles. Without a section name
+/// that has a suffix, only the check that each COMDAT section has one is left.
+#[inline(always)]
+fn are_final(o: &CoffObject<'_>, definitions: usize) -> bool {
+    !o.has_sections(SectionFamilies::FRAGMENT) && definitions == o.comdat_sections() && o.selected_comdats.is_empty()
+}
+
+/// Give the sections of an LTO object the roles that LTO selected.
+fn select(o: &CoffObject<'_>, info: &mut [Option<Comdat>]) {
     for (role, selected) in info.iter_mut().zip(&o.selected_comdats) {
         if let Some(keep) = selected {
             *role = Some(if *keep { Comdat::Unique } else { Comdat::Discarded });
         }
     }
+}
+
+/// The roles that the definitions of `o`'s sections give them.
+#[inline(always)]
+fn defined(
+    o: &CoffObject<'_>,
+    sections: usize,
+    noted: &[ComdatDefinition],
+    mut note: impl FnMut(usize, usize),
+) -> Result<Vec<Option<Comdat>>> {
+    let mut info: Vec<Option<Comdat>> = vec![None; sections];
+    let mut fallback = Fallback(None);
+    for definition in noted {
+        let section = definition.section as usize;
+        if let Some(role) = selected(o, section) {
+            info[section] = Some(role);
+            continue;
+        }
+        if info[section].is_some() {
+            return Err(fault(o, section, "multiple section-definition symbols"));
+        }
+        info[section] = Some(if definition.selection == IMAGE_COMDAT_SELECT_ASSOCIATIVE {
+            let parent = u32::from_le_bytes(definition.detail) as usize;
+            if parent == 0 || parent > sections || parent - 1 == section {
+                return Err(no_parent(o, section, parent));
+            }
+            Comdat::Associative { parent: InputSectionId::from_usize_unchecked(parent - 1) }
+        } else {
+            led(o, definition, &mut fallback, &mut note)?
+        });
+    }
     Ok(info)
+}
+
+#[cold]
+fn fault(o: &CoffObject<'_>, section: usize, has: &str) -> anyhow::Error {
+    anyhow::anyhow!("{}: COMDAT section {} has {has}", o.name, section + 1)
+}
+
+#[cold]
+fn no_parent(o: &CoffObject<'_>, section: usize, parent: usize) -> anyhow::Error {
+    fault(o, section, &format!("invalid associative parent {parent}"))
+}
+
+/// The role of a section that LTO already selected.
+#[inline(always)]
+fn selected(o: &CoffObject<'_>, section: usize) -> Option<Comdat> {
+    o.selected_comdats.get(section).copied().flatten().map(|keep| if keep { Comdat::Unique } else { Comdat::Discarded })
+}
+
+/// The first external symbol in each section, and whether a local one leads it.
+///
+/// GNU COFF can put all section definitions before all leaders. This is built
+/// only if the usual adjacent leader is absent.
+struct Fallback(Option<Vec<(u32, bool)>>);
+
+/// The role of a section whose definition does not name a parent.
+#[inline(always)]
+fn led(
+    o: &CoffObject<'_>,
+    definition: &ComdatDefinition,
+    fallback: &mut Fallback,
+    note: &mut impl FnMut(usize, usize),
+) -> Result<Comdat> {
+    let ComdatDefinition { section, detail, next, selection, leader } = *definition;
+    let sidx = section as usize;
+    let Some(mut selection) = LeaderMode::decode(selection) else {
+        return Err(bald_error::unsupported(format!(
+            "{}: COMDAT section {} has unsupported selection {}",
+            o.name,
+            sidx + 1,
+            selection
+        )));
+    };
+    if matches!(selection.rule, LeaderSelection::SameSize | LeaderSelection::ExactMatch | LeaderSelection::Largest) {
+        selection.checksum = detail;
+    }
+    // LLVM/MSVC normally place the external leader immediately after
+    // the section-definition symbol and its aux record. GNU COFF puts
+    // all section definitions in one block and the external leaders
+    // later, so fall back to the first external defined in this same
+    // section. GNU unwind fragments (`.xdata$func`/`.pdata$func`) have
+    // no external symbol at all; for those the unique full section
+    // name is the COMDAT key.
+    let leader_idx = next as usize;
+    let immediate = (leader == Leader::External).then(|| o.symbols.at(leader_idx));
+    // A local symbol right after the definition is the leader, as
+    // lld-link takes it, even if an external one follows: the
+    // section is unique to this object.
+    let local_leader = leader == Leader::Local;
+    if immediate.is_none() && local_leader {
+        return Ok(Comdat::Unique);
+    }
+    let leader = if let Some(leader) = immediate {
+        Some((leader_idx, leader))
+    } else {
+        let leaders = fallback.0.get_or_insert_with(|| {
+            // COFF symbol counts are u32; MAX cannot be a valid index.
+            // Keep the cold per-section fallback compact instead of a
+            // 24-byte (Option<usize>, bool) tuple for every section.
+            let mut index = vec![(u32::MAX, false); o.sections.len()];
+            for (symbol_index, symbol) in o.symbols.iter().enumerate() {
+                if symbol.section_number <= 0 {
+                    continue;
+                }
+                let Some((external, local)) = index.get_mut(symbol.section_number as usize - 1) else {
+                    continue;
+                };
+                if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && *external == u32::MAX {
+                    *external = u32::try_from(symbol_index).expect("COFF symbol index fits u32");
+                } else if matches!(
+                    symbol.storage_class,
+                    IMAGE_SYM_CLASS_STATIC | bald_coff_types::IMAGE_SYM_CLASS_LABEL
+                ) && (symbol.aux_count == 0 || symbol.value != 0)
+                {
+                    // Past the start, a symbol with an aux record is
+                    // the definition of another fragment: GNU `ld -r`
+                    // joins the `.debug_frame$...` COMDATs into one.
+                    *local = true;
+                }
+            }
+            index
+        });
+        let at = leaders[sidx].0;
+        (at != u32::MAX).then(|| (at as usize, o.symbols.at(at as usize)))
+    };
+    let (key, selection) = if let Some((index, leader)) = leader {
+        note(sidx, index);
+        let mode = if selection.rule == LeaderSelection::Any && autortfm::has_prefix(o, sidx, &leader) {
+            LeaderMode::AUTO_RTFM_ANY
+        } else {
+            selection
+        };
+        // A name that is there is not empty: the first bytes tell.
+        if leader.name_raw == [0; 8] {
+            return Err(fault(o, sidx, "an empty key"));
+        }
+        (Key::symbol(index), mode)
+    } else if fallback.0.as_ref().is_some_and(|index| index[sidx].1) {
+        // Clang private constants and MSVC static functions can have
+        // local leaders; MSVC may place them after all section records.
+        // Their identities cannot collide across objects.
+        return Ok(Comdat::Unique);
+    } else if matches!(
+        o.section_name_at(sidx),
+        // GNU's per-function fragments (.pdata$, .xdata$, and the
+        // DWARF .eh_frame$ and .debug_frame$): their suffix names the
+        // function.
+        name if name.starts_with(b".gnu.linkonce.") || name.contains(&b'$') && !name.starts_with(b".text$")
+    ) {
+        (Key::section(sidx), selection)
+    } else if bald_coff_types::section_family::is_dwarf(o.section_name_at(sidx)) {
+        // GNU `ld -r` merges `.debug_frame$f` fragments, which are
+        // COMDATs, with the rest of an object's `.debug_frame` and
+        // keeps the flag: the result belongs to that object alone.
+        return Ok(Comdat::Unique);
+    } else {
+        return Err(fault(o, sidx, "no external leader symbol"));
+    };
+    Ok(Comdat::Leader { key, selection })
+}
+
+/// What fragments of functions look up, once one asks.
+#[derive(Default)]
+struct Suffixes<'a> {
+    /// The first `.text$` section of each suffix.
+    text: Option<FxHashMap<&'a [u8], usize>>,
+    /// The suffixes of the ARM64EC thunks.
+    thunks: Option<FxHashSet<&'a [u8]>>,
+}
+
+/// Give a role to the sections whose definition gives them none of their own.
+///
+/// GNU PE objects do not consistently emit section-definition symbols for
+/// per-function unwind fragments, but their `$` suffix names the owning
+/// `.text$...` COMDAT, so model `.pdata$...`/`.xdata$...` as associative with
+/// it. The suffix index is lazy: rescanning large objects would be quadratic.
+fn add_fragments(o: &CoffObject<'_>, info: &mut [Option<Comdat>]) -> Result<()> {
+    let mut lazy = Suffixes::default();
+    #[expect(clippy::needless_range_loop, reason = "the Lean proof reads the loop by index")]
+    for section in 0..info.len() {
+        if !settle(o, section, &mut info[section], &mut lazy) {
+            return Err(fault(o, section, "no valid section-definition symbol"));
+        }
+    }
+    Ok(())
+}
+
+/// Give a section its last `role`. Returns whether it has one if it needs one.
+#[inline(always)]
+fn settle<'a>(o: &'a CoffObject<'_>, section: usize, role: &mut Option<Comdat>, lazy: &mut Suffixes<'a>) -> bool {
+    if !is_comdat(o, section) {
+        return true;
+    }
+    let name = o.section_name_at(section);
+    // Without a suffix nothing below applies.
+    if !has_suffix(name) || !follows_suffix(o, name, *role) {
+        return role.is_some();
+    }
+    let Some(own) = fragment(o, section, name, *role, lazy) else {
+        return role.is_some();
+    };
+    *role = Some(own);
+    true
+}
+
+#[inline(always)]
+fn is_comdat(o: &CoffObject<'_>, section: usize) -> bool {
+    o.sections[section].characteristics & IMAGE_SCN_LNK_COMDAT != 0
+}
+
+#[inline(always)]
+fn has_suffix(name: &[u8]) -> bool {
+    memchr::memchr(b'$', name).is_some()
+}
+
+/// Whether the suffix of its name can tell a section's role.
+///
+/// A suffix is only a GNU fallback. MSVC also uses .xdata$x for independently
+/// keyed RTTI records; never replace their real leader or an explicit
+/// associative parent with a coincidentally named code section. Only unkeyed
+/// fragments and those keyed by their own name follow a suffix. A static
+/// leader (MSVC's object-local `.xdata$x` throw information for
+/// anonymous-namespace types) is unique to its object: tying it to an
+/// unrelated `.text$x` funclet COMDAT would discard it with that COMDAT while
+/// its own code still refers to it.
+#[inline(always)]
+fn follows_suffix(o: &CoffObject<'_>, name: &[u8], role: Option<Comdat>) -> bool {
+    match role {
+        None => true,
+        Some(Comdat::Leader { key, .. }) => key.name(o) == name,
+        Some(_) => false,
+    }
+}
+
+/// The role that the suffix of its name gives a section, if it has one that does.
+fn fragment<'a>(
+    o: &'a CoffObject<'_>,
+    section: usize,
+    name: &[u8],
+    role: Option<Comdat>,
+    lazy: &mut Suffixes<'a>,
+) -> Option<Comdat> {
+    let (suffix, gnu) = function(name)?;
+    let text = lazy.text.get_or_insert_with(|| text_sections(o, count(o)));
+    if let Some(&parent) = text.get(suffix) {
+        return Some(Comdat::Associative { parent: InputSectionId::from_usize_unchecked(parent) });
+    }
+    if gnu {
+        // GNU ld's link-once rule: one section of each name survives.
+        return role.is_none().then(|| Comdat::Leader { key: Key::section(section), selection: LeaderMode::ANY });
+    }
+    // A shared suffix cannot name a single COMDAT parent.
+    has_thunk(o, suffix, &mut lazy.thunks).then_some(Comdat::ThunkUnwind)
+}
+
+/// The function whose fragment a section with this name is, and whether it is
+/// one of GNU's DWARF fragments (`.eh_frame$...`, `.debug_frame$...`). Those
+/// follow their function the same way, and may have no symbol at all.
+fn function(name: &[u8]) -> Option<(&[u8], bool)> {
+    if let Some(suffix) = name.strip_prefix(b".pdata$") {
+        return Some((suffix, false));
+    }
+    if let Some(suffix) = name.strip_prefix(b".xdata$") {
+        return Some((suffix, false));
+    }
+    if name.starts_with(b".text$") {
+        return None;
+    }
+    let at = memchr::memchr(b'$', name)?;
+    Some((&name[at + 1..], true))
+}
+
+/// The first `.text$` section of each suffix.
+fn text_sections<'a>(o: &'a CoffObject<'_>, sections: usize) -> FxHashMap<&'a [u8], usize> {
+    let mut text = FxHashMap::default();
+    // Backwards, so that the first one stays.
+    for section in (0..sections).rev() {
+        if let Some(suffix) = o.section_name_at(section).strip_prefix(b".text$") {
+            text.insert(suffix, section);
+        }
+    }
+    text
+}
+
+fn has_thunk<'a>(o: &'a CoffObject<'_>, suffix: &[u8], thunks: &mut Option<FxHashSet<&'a [u8]>>) -> bool {
+    bald_coff_types::is_arm64ec(o.header.machine)
+        && thunks.get_or_insert_with(|| ec::suffixes(o, 0..count(o))).contains(suffix)
 }
 
 /// Recognize an AutoRTFM prefix even when LTO already selected the COMDAT.

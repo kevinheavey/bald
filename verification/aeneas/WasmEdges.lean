@@ -109,6 +109,37 @@ theorem heap_ok {F : Type} (inst : core.ops.function.FnOnce F Unit Bool) (s : St
     | true => exact aligned_ok s reserved limit e after
     | false => exact fits_ok s reserved limit e after
 
+/-- **The word that marks shared memory as filled** is behind the data, aligned, and what comes next is behind it. -/
+theorem flag_ok {σ : Type} [Foreign σ] [Calls σ] (memory_end : Std.U64) : Gives (reserve_flag memory_end) fun r => ∀ flag, r.1 = .Ok flag →
+    memory_end.val ≤ flag.val ∧ flag.val%4 = 0 ∧ r.2.val = flag.val+4 := by
+  unfold reserve_flag
+  refine Gives.step fun r run => ?_
+  have up := align_ok (σ := σ) 2#u32 memory_end r run
+  cases r with
+  | Err e =>
+    simp only [bind_ok, core.result.Result.Insts.CoreOpsTry.branch]
+    refine Gives.step fun x back => Gives.ret fun flag e => ?_
+    simp only at e
+    subst e
+    simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual] at back
+  | Ok flag =>
+    simp only [bind_ok, core.result.Result.Insts.CoreOpsTry.branch]
+    obtain ⟨least_, aligned, _⟩ := (up _ rfl).2
+    have sum := Std.U64.checked_add_bv_spec flag 4#u64
+    refine Gives.step fun o plus => ?_
+    rw [show U64.checked_add flag 4#u64 = o from by simpa [lift] using plus] at sum
+    cases o with
+    | none =>
+      simp only [core.option.Option.Insts.AnyhowContextTNever.context, bind_ok, core.result.Result.Insts.CoreOpsTry.branch]
+      refine Gives.step fun x back => Gives.ret fun flag e => ?_
+      simp only at e
+      subst e
+      simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual] at back
+    | some last =>
+      simp only [core.option.Option.Insts.AnyhowContextTNever.context, bind_ok, core.result.Result.Insts.CoreOpsTry.branch]
+      exact Gives.ret fun n e => by cases e; exact ⟨least_, by simpa using aligned, sum.2.1⟩
+
+#print axioms flag_ok
 #print axioms stack_ok
 #print axioms heap_ok
 end WasmPlace
