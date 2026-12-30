@@ -4,6 +4,32 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Resolve runs of x86-64 debug string offsets together (2026-12-30)
+
+Clang often fills a whole `.debug_str_offsets` section with references
+to one local symbol. GCC can put several other relocations in front
+of similar runs in `.debug_info`, with variable gaps between fields.
+
+For a share with at least 128 full relocations and the existing direct
+debug writes enabled, handle ordinary absolute fields as before. On a
+run of 32-bit references to one local merge symbol, hold the prepared
+fragment lookup, symbol value and output base across the run. Resolve
+each addend separately and write only the indicated bytes. Resume the
+ordinary loop at the first unhandled relocation, including an invalid
+offset, a failed lookup or an overflow.
+
+Keep the memo of recently mapped offsets. Without it, repeatedly
+looking up one of many short strings in the same bucket could more
+than double the instruction count. With it, twenty tests of 131,072
+references to merged strings or fixed-size constants saved 18–55%.
+
+In Linux x86-64 release builds, four one-thread driver links per
+case used 5.5% fewer user instructions for Catch2 and 6.6–6.7% fewer
+for GCC Ninja and libqpdf in GNU mode. LLD mode saved 8.4% for Catch2
+and 10.4% for GCC Ninja. These inputs included debug info. The change
+was below 0.1% for FFmpeg. Forking, caching and incremental linking
+were off.
+
 ## Reject shared-library misses at the GNU Bloom filter (2026-12-29)
 
 When a link asks many libraries about one name, most can rule it

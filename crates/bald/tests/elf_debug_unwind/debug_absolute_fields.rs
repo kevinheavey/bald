@@ -70,3 +70,115 @@ fn unsigned_debug_overflow_still_reports_the_field() {
         }
     }
 }
+
+/// Like a DWARF 5 string-offset table. A run can name the same string
+/// more than once, use an interior offset or go backwards.
+#[test]
+fn string_offsets_follow_the_merged_strings() {
+    use std::fmt::Write;
+
+    let Some(links) = AsmLinks::with_tools(&["clang"]) else { return };
+    let mut source = String::from(".section .debug_str,\"MS\",@progbits,1\n");
+    // Use each string's own label. A nonzero addend on the first
+    // label can keep a local symbol that denotes only that one string.
+    for i in 0..289 {
+        writeln!(source, ".Ls{i}: .asciz \"name{:03}\"", i % 73).unwrap();
+    }
+    source.push_str(".section .debug_str_offsets,\"\",@progbits\n.long .Lend-.-4\n.short 5,0\n");
+    let mut expected = Vec::new();
+    for i in 0..289 {
+        let n = if i < 145 { i } else { 288 - i };
+        let skip = usize::from(i == 141);
+        writeln!(source, ".long .Ls{n}+{skip}").unwrap();
+        expected.push(format!("name{:03}\0", n % 73)[skip..].to_owned());
+    }
+    source.push_str(".Lend:\n.section .note.GNU-stack,\"\",@progbits\n");
+    let object = links.obj("offsets", &source);
+    for driver in ["ld.bfd", "ld.lld"] {
+        links.link_to_ok(&links.bald(driver), "out", &["entry.o", &object], false);
+        let image = Image::read(&links.path("out"));
+        let strings = image.contents(image.expect(".debug_str"));
+        let words = image.words(".debug_str_offsets");
+        assert_eq!(words.len(), 2 + expected.len());
+        assert_eq!(&words[..2], &[1160, 5]);
+        for (&word, name) in words[2..].iter().zip(&expected) {
+            assert!(strings[word as usize..].starts_with(name.as_bytes()), "{driver}: {word} for {name}");
+        }
+    }
+}
+
+#[test]
+fn overflow_after_a_run_of_merged_words_keeps_its_offset() {
+    let Some(links) = AsmLinks::with_tools(&["clang"]) else { return };
+    let fields = links.obj(
+        "mixed",
+        r#"
+        .section .debug_str,"MS",@progbits,1
+        .Ltext: .asciz "a"
+        .section .debug_abbrev,"",@progbits
+        .Lzero: .byte 0
+        .section .debug_info,"",@progbits
+        .rept 130
+        .long .Ltext
+        .endr
+        .long .Lzero+0x100000000
+        .quad .Ltext
+        .section .note.GNU-stack,"",@progbits
+        "#,
+    );
+    for driver in ["ld.bfd", "ld.lld"] {
+        let result = links.link(&links.bald(driver), &["entry.o", &fields]);
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(!result.status.success(), "{driver}");
+        for detail in [".debug_info+0x208", ".debug_abbrev", "out of range for R_X86_64_32"] {
+            assert!(error.contains(detail), "{driver} {error}");
+        }
+    }
+}
+
+/// GCC emits variable-length records before and between string fields.
+/// Neither the other relocations nor the gaps belong to the run.
+#[test]
+fn string_fields_between_debug_records_keep_their_gaps() {
+    let Some(links) = AsmLinks::with_tools(&["clang"]) else { return };
+    let object = links.obj(
+        "records",
+        r#"
+        .section .debug_str,"MS",@progbits,1
+        .Ltext: .asciz "brown"
+        .Lother: .asciz "blue"
+        .section .debug_abbrev,"",@progbits
+        .Lzero: .byte 0
+        .section .debug_info,"",@progbits
+        .long .Lzero+7
+        .long _start
+        .rept 6
+        .long .Lzero+9
+        .endr
+        .rept 142
+        .long .Ltext
+        .long 0xdecafbad
+        .long .Lother
+        .long .Ltext+3
+        .endr
+        .quad _start+4
+        .section .note.GNU-stack,"",@progbits
+        "#,
+    );
+    for driver in ["ld.bfd", "ld.lld"] {
+        links.link_to_ok(&links.bald(driver), "out", &["entry.o", &object], false);
+        let image = Image::read(&links.path("out"));
+        let start = u32::try_from(image.symbol("_start")).unwrap();
+        let strings = image.contents(image.expect(".debug_str"));
+        let words = image.words(".debug_info");
+        assert_eq!(&words[..8], &[7, start, 9, 9, 9, 9, 9, 9]);
+        let (fields, last) = words[8..].split_at(142 * 4);
+        for row in fields.as_chunks::<4>().0 {
+            assert!(strings[row[0] as usize..].starts_with(b"brown\0"));
+            assert_eq!(row[1], 0xdecafbad);
+            assert!(strings[row[2] as usize..].starts_with(b"blue\0"));
+            assert!(strings[row[3] as usize..].starts_with(b"wn\0"));
+        }
+        assert_eq!(last, &[start + 4, 0]);
+    }
+}

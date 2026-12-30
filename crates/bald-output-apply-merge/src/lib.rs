@@ -144,6 +144,22 @@ impl<'cache, 'a, 'link, const PREPARED: bool> MergeState<'cache, 'a, 'link, PREP
         self.cache.cached_symbol(sym_idx)
     }
 
+    /// Bind one run of addends to a local merge symbol. A miss leaves
+    /// diagnostics and global symbol resolution to the ordinary path.
+    #[inline]
+    pub fn local_offsets(&mut self, sym: usize, first: i64) -> Option<impl FnMut(i64) -> Option<u64> + '_> {
+        if !PREPARED || sym >= self.obj.first_global {
+            return None;
+        }
+        if !self.cached_symbol(sym) {
+            self.resolve(sym, first).ok()?;
+        }
+        let prepared = self.cache.prepared.as_mut()?;
+        let base = self.cache.last_base;
+        let value = self.cache.last_sym_value;
+        Some(move |addend| base.checked_add(prepared.offset(value.wrapping_add_signed(addend)).ok()?))
+    }
+
     /// Resolve a section symbol using this job's merge placement and layout.
     #[inline(always)]
     pub fn resolve(&mut self, sym_idx: usize, addend: i64) -> Result<u64> {

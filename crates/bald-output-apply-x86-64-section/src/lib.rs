@@ -102,7 +102,15 @@ fn apply_part<'link, const MERGE_FIRST: bool, const LLD: bool, const INSPECT: bo
     let mut slot = MergeSlot::<MERGE_FIRST>::empty();
     let mut caches = Caches { merge: slot.bind(job, obj, &merge_layout), twins: KeptTwinCache::new(obj, layout, job) };
     let section = Section::new::<MERGE_FIRST, LLD>(job, obj, resolution, layout, src, part.base);
-    run::<_, MERGE_FIRST, LLD, INSPECT>(&section, &mut caches, dst, relas, part.first, relas.len().min(part.end))
+    let end = relas.len().min(part.end);
+    let mut first = part.first;
+    if section.direct_words
+        && end.saturating_sub(first) >= 128
+        && let Relocations::Full(rows) = relas
+    {
+        first += section.words(dst, &mut caches.merge, &rows[first..end]);
+    }
+    run::<_, MERGE_FIRST, LLD, INSPECT>(&section, &mut caches, dst, relas, first, end)
 }
 
 /// Answers that a section's relocations need again and again.
