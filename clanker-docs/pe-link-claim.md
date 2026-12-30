@@ -361,7 +361,14 @@ What is left before `Selected.Fits.same` follows:
 An import library has a short record for each function of its DLL. `import_exact` in [ShortImport](../verification/aeneas/ShortImport.lean) says that Bald reads one as the Lean linker does, if both accept it: machine, library,
 symbol, whether it is code or data, and the name or number that the program asks the DLL for. Bald reads an ARM64EC record by its plain name, which the Lean linker doesn't know.
 
-What is left: that both find the same members in an archive, `.drectve`, and definition files.
+`member_exact` in [ArchiveTables](../verification/aeneas/ArchiveTables.lean) is about one header of an archive that isn't thin: both take it for a table of the archive itself or for a member with the same bytes, and go on
+at the same place. It asks that the header is as tools write it, padded with spaces and without the long names of BSD tools. `contents_exact` in [ArchiveContents](../verification/aeneas/ArchiveContents.lean) says that both
+take a member for an object, or both for an import record.
+
+What is left:
+
+- The loop over the headers in `bald_coff_archive::walk`, which also reads the symbol index, and thin archives.
+- `.drectve` and definition files.
 
 ### Base relocations
 

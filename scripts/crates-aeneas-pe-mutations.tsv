@@ -334,3 +334,7 @@ ImportHint	coff	coff-archive:src/lib.rs	let ordinal_or_hint = header.u16_le::<16
 ImportDecorated	coff	coff-archive:src/lib.rs	position(|&b| b == b'@')	position(|&b| b == b'_')	some ("_f@8", "a.dll", "f", 7)	some ("_f@8", "a.dll", "f@8", 7)	ShortImport	import_exact
 ImportPrefix	coff	coff-archive:src/lib.rs	matches!(name[0], b'?' | b'@' | b'_')	matches!(name[0], b'?' | b'@')	some ("_f@8", "a.dll", "f", 7)	some ("_f@8", "a.dll", "_f", 7)	ShortImport	import_exact
 ImportCut	coff	coff-archive:src/lib.rs	&text[end + 1..]	&text[end..]	some ("_f@8", "a.dll", "f", 7)	none	ShortImport	cut_exact
+ArchiveTable	coff	coff-archive:src/lib.rs	            | b"//"	            | b"/x"	some ("//", 3, true, 72)	some ("//", 3, false, 72)	ArchiveTables	linker_member_exact
+ArchiveSize	coff	ar:src/lib.rs	value.checked_mul(10)?	value.checked_mul(8)?	some ("a.o/", 12, false, 144)	some ("a.o/", 10, false, 142)	ArchiveHeader	prefix_run
+ArchiveNext	coff	ar:src/lib.rs	|next| next & !1	|next| next	some ("a.o/", 12, false, 144)	some ("a.o/", 12, false, 145)	ArchiveHeader	even_exact
+ArchiveImport	coff	coff-archive:src/lib.rs	prefix.u16_le::<2>() == 0xffff	prefix.u16_le::<2>() != 0xffff	some 2	some 1	ArchiveContents	contents_exact
