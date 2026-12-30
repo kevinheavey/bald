@@ -3413,6 +3413,7 @@ The same for one stub of an indirect function, if its word has the right relocat
    (`R_X86_64_GLOB_DAT`), and `Packed` of `GotFilled` from the encoder's proof (`RelrLoader`). The loops that write the words are not translated.
    The quick way to write 64 or more addresses (`write_addresses`) is proved on `claude/stream-146-got`: each word gets the number of its entry, and nothing else changes. To land, it waits for
    [stream 157](#shared-parts) to translate `context` on an option with a writable borrow. The rest of `got::write` fails with an internal error of Aeneas, which 157 has too.
+   That it writes nothing if the loader fills the whole table is right ([GotSpan](../verification/aeneas/GotSpan.lean)).
    Of the crates that call `got::write`, `bald-output-content-gate` only counts writes and hashes finished pieces, and `bald-output` maps the file and starts the writers.
    `bald-output-content` decides the order of the writers and copies the input sections, so it needs a proof that no later writer changes a word.
 3. The fields of relocations. It is proved [what a section needs](claim-stages.md#contents), for unchanged and changed instructions, and
@@ -3421,7 +3422,8 @@ The same for one stub of an indirect function, if its word has the right relocat
    [stream 135](#elf-first): [what that still assumes](claim-stages.md#contents), which is mostly that Bald's tables have the right addresses (`Slots.Enough` of 123, places of 125); then sections that Bald
    relocates in parts, and references to discarded sections.
 4. `write_x86_64` in `bald-output-dyn-tables` calls the proved writer of the PLT, and `write_iplt` in `bald-output-synthetic` writes the stubs. Both keep a writable borrow of `ImageMut<'_>` in a
-   structure or closure, which waits for stream 157. Then the hypotheses of `PltCalls.delivers`: the places of the sections (125), the dynamic section and the rows of the symbols (124), and that later writers leave the PLT alone.
+   structure or closure, which waits for stream 157. That the code reaches the words is
+   proved from Bald's own check ([PltReach](../verification/aeneas/PltReach.lean)). Then the hypotheses of `PltCalls.delivers`: the places of the sections (125), the dynamic section and the rows of the symbols (124), and that later writers leave the PLT alone.
 5. More examples. [ContentsExample](../verification/aeneas/ContentsExample.lean) has one small file that meets all that `ContentsClaim` says about a file. `GotStoresExample` and
    `GotFilledExample` have thread-local variables, but only a GOT. None has IBT or indirect functions, and nothing shows yet that Bald writes them.
 6. The other conditions of 126. `LoaderRows` has `written words` and `resolvers`, once each relocation is in order. For `processor features`, `PropertyFold`

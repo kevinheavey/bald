@@ -2769,7 +2769,9 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   of entry it says which of the two words get a number, and which: `address`, `offset`, `negated`, `block`, `pair`, `single` and `left`. The quick ways to write many addresses use `target` and
   `value`. In a program at a fixed address on x86-64, the words then hold what the claim asks for (`address_held`, `offset_held` and `pair_held`). By `example_words` in
   [GotStoresExample](../verification/aeneas/GotStoresExample.lean), a file of 224 bytes has such words. Assumed: no target has a memory tag, and nothing changes these words later (`Put`). Not translated:
-  the loops that put the numbers into the file, the shortcuts that leave out words which the loader fills, and the reserved words at the start of the GOT.
+  the loops that put the numbers into the file, and the reserved words at the start of the GOT.
+- [GotSpan](../verification/aeneas/GotSpan.lean) is about a shortcut of the same writer: if `GotTable::thread_offset_span` finds that the loader fills each entry with a distance from the thread
+  pointer, Bald writes nothing. By `span_left`, `stored` has no number for any of these words either, if the question that `write` asks is right (`right`).
 - [GlobalSets](../verification/aeneas/GlobalSets.lean) is about `GlobalSet` in `bald-layout-types`, by which the writers ask whether a name is in a list: names that the loader binds (`imports` in
   `GotStores`), those with a canonical PLT entry, exported ones. Whether Bald makes a hash set or a table with a byte for each name, the set has exactly the names of the list (`slice_has`, `indices_have`),
   and Bald gets one for every list of names of the link (`slice_made`, `indices_made`). The proofs that use such a set still assume its answers. In the model, `Arc` is the value in it.

@@ -50,4 +50,18 @@ def GotStoreBlock : Option (List Int) := shown (slots 0#u8 none false) (.DtpOff 
 def GotStoreNegated : Option (List Int) := shown (slots 0#u8 none false) (.NegTpOff (.Global 0#u32))
 def GotStoreLibrary : Option (List Int) := shown (slots 0#u8 none true) (.TpOff (.Global 0#u32))
 
+/-- Whether the loader fills these entries, one after another, if it fills each address (`loads`). -/
+def spanned (loads : Bool) (entries : List GotEntry) : Option (Option (Nat × Nat)) :=
+  let asks : core.ops.function.Fn Unit GotTarget Bool := {FnMutInst := ⟨⟨fun _ _ => ok loads⟩,fun u _ => ok (loads,u)⟩, call := fun _ _ => ok loads}
+  let rows : List (GotEntry × Std.U64) := entries.mapIdx fun i e => (e,⟨BitVec.ofNat 64 (8*i)⟩)
+  if h : rows.length ≤ Std.Usize.max then
+    let table := {(by fill : bald_got_types.GotTable (σ := Unit)) with entries := .from rows h, word := 8#u64}
+    match (table.thread_offset_span asks ()).match with
+    | .ok r => some (r.map fun (a,n) => (a.val,n.val))
+    | _ => none
+  else none
+
+def GotSpanBound := spanned false [.TpOff (.Global 0#u32)]
+def GotSpanKind := spanned true [.TpOff (.Global 0#u32),.Addr (.Global 0#u32)]
+
 end GotStoresCases
