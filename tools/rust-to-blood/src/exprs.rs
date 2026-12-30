@@ -433,8 +433,6 @@ fn written<'tcx>(
     cx.part_params(&mut own, span)?;
     cx.read_lent(&mut own);
     cx.count_turns(&mut own);
-    cx.declare_searched(&mut own);
-    cx.open_values_late(&mut own);
     lines.extend(own);
     let parts = cx.holders.iter().any(|h| h.ends_with("rs.Part.none()"));
     if parts && cx.tr.refers(sig.output()) && cx.tr.map_lent.contains(&def.to_def_id()) {
@@ -444,6 +442,9 @@ fn written<'tcx>(
         return no(span, "a function that returns a reference into a cell");
     }
     cx.place_holders(&mut lines);
+    // These split statements into lines, so nothing that looks for whole ones may come after them.
+    cx.declare_searched(&mut lines);
+    cx.open_values_late(&mut lines);
     lines.splice(0..0, std::mem::take(&mut cx.tops));
     let mut hints = tr_inline(cx.tr, def);
     // Blood inlines a function with a closure only if one place calls the closure.
