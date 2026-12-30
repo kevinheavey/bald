@@ -2,7 +2,7 @@ import MachoOpcodeWeak
 
 /-! The names of the weak stream are sorted. dyld needs that, because it
 walks the streams of all images at once. -/
-open Aeneas Aeneas.Std bald_macho_opcodes MachoOpcodeWeak
+open Aeneas Aeneas.Std bald_macho_dyld bald_macho_dyld.bald_macho_opcodes SharedTypes.bald_macho_opcodes MachoOpcodeWeak
 namespace MachoOpcodeSorted
 
 abbrev key (x : Text) : List Nat := x.map (·.val)

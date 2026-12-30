@@ -73,8 +73,9 @@ def Encoded (par : bald_par.Par) (input : DyldInput) (text : bald_macho_ids.Outp
   | .Classic r b w => input.image.layout.chained.isSome = false ∧ ∃ rs bs ws width,
       rs.val = q.rebases.val++(if input.mode.no_pie then [] else q.weak_binds.val.map asRebase) ∧ bs.val = binds ∧
       ws.val = q.weak_binds.val++(binds.filter fun r => decide (input.context.imported_weak_defs.len ≠ 0#usize) && has (coalesced input) r.name).map asWeak ∧
-      bald_macho_dyld.encode_rebase_for_width rs width = ok (.Ok r) ∧ bald_macho_dyld.encode_bind bs = ok (.Ok b) ∧
-      bald_macho_dyld.encode_weak_bind ws input.context.strong_overrides = ok (.Ok w)
+      (bald_macho_core.Arch.is_64 input.mode.arch = ok true → width = .Bits64) ∧
+      bald_macho_finish_dyld.bald_macho_dyld.encode_rebase_for_width rs width = ok (.Ok r) ∧ bald_macho_finish_dyld.bald_macho_dyld.encode_bind bs = ok (.Ok b) ∧
+      bald_macho_finish_dyld.bald_macho_dyld.encode_weak_bind ws input.context.strong_overrides = ok (.Ok w)
 
 /-- An error leaves the function. -/
 macro "stops" h:ident : tactic => `(tactic| (obtain ⟨_,_,$h⟩ := bound $h; cases same $h))
@@ -167,8 +168,8 @@ theorem plan_is {par : bald_par.Par} {input : DyldInput} {out : DyldPlan} (run :
   | false =>
     simp only [show core.option.Option.is_some input.image.layout.chained = false from chained,Bool.false_eq_true,ite_false] at run
     obtain ⟨⟨rs,ws⟩,repeats,run⟩ := bound run
-    obtain ⟨_,_,run⟩ := bound run
-    obtain ⟨width,_,run⟩ := bound run
+    obtain ⟨wide,is64,run⟩ := bound run
+    obtain ⟨width,which,run⟩ := bound run
     obtain ⟨_,e1,run⟩ := bound run
     replace run := tried run
     rcases run with ⟨r,rfl,run⟩ | ⟨e,rfl,run⟩
@@ -183,6 +184,8 @@ theorem plan_is {par : bald_par.Par} {input : DyldInput} {out : DyldPlan} (run :
     swap; · stops run
     cases same run
     obtain ⟨m1,m2⟩ := repeat_is repeats
-    exact ⟨chained,rs,_,ws,width,m1,viewed _,by rw [m2,viewed]; rfl,e1,e2,e3⟩
+    exact ⟨chained,rs,_,ws,width,m1,viewed _,by rw [m2,viewed]; rfl,fun h => by
+      cases same (is64.symm.trans h)
+      exact (same which).symm,e1,e2,e3⟩
 #print axioms plan_is
 end MachoSlotPlan

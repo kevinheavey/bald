@@ -72,17 +72,17 @@ TrieAppend	macho-trie-node	src/lib.rs	{ 5 * edges.len() }	{ 6 * edges.len() }	so
 TrieTerminal	macho-trie-node	src/lib.rs	uleb_size(flags) + uleb_size(value)	uleb_size(flags) + uleb_size(value) + 1	some [4,0]	some [4,0,0]	MachoTrieExport	terminal_bytes
 LebUnsigned	binary-write	src/lib.rs	if value >= 0x80 {	if value > 0x80 {	some [128, 1]	some [128]	LebPut	write_uleb128_put
 LebSigned	binary-write	src/lib.rs	while !(-8192..8192)	while !(-8193..8192)	some [255, 191, 127]	some [255, 63]	SignedLeb	write_sleb128_encodes
-OpcodeRun	macho-opcodes	src/lib.rs	    if count <= 15 {	    if count <= 16 {	some [96,16]	some [80]	MachoOpcodeRebase	put_run
-OpcodeNext	macho-opcodes	src/lib.rs	if count > 15 ||	if count > 16 ||	some [96,16,33,8]	some [80,33,8]	MachoOpcodeRebase	put_next_run
-OpcodeSegment	macho-opcodes	src/lib.rs	if segment > 15 {	if segment > 16 {	none	some [48,8]	MachoOpcodeWrite	refuses
-OpcodePad	macho-opcodes	src/lib.rs	next_multiple_of(8)	next_multiple_of(4)	some [17,0,0,0,0,0,0,0]	some [17,0,0,0]	MachoOpcodeRebase	put_rebases
-OpcodeGap	macho-opcodes	src/lib.rs	!= segment ||	!= segment &&	some [17,33,0,81,34,8,81,0]	some [17,33,0,82,0,0,0,0]	MachoOpcodeRebase	put_rebases
-OpcodeLibrary	macho-opcodes	src/lib.rs	ordinal >= -15	ordinal >= -16	none	some [48]	MachoOpcodeBinds	refuses_library
-OpcodeAddend	macho-opcodes	src/lib.rs	if addend != old {	if addend != old && addend != 0 {	some [96,0,113,8,144]	some [113,8,144]	MachoOpcodeBinds	put_pointer
-OpcodeImports	macho-opcodes	src/lib.rs	if library != Some(ordinal) {	if library.is_none() {	some [81,32,1,65,97,0,113,8,144,32,2,65,97,0,113,8,144,0,0,0,0,0,0,0]	some [81,32,1,65,97,0,113,8,144,65,97,0,113,8,144,0]	MachoOpcodeBinds	put_binds
-OpcodeBefore	macho-opcodes	src/lib.rs	strong[i] < name	!(name < strong[i])	some (1,[72,97,0])	some (2,[72,97,0,72,98,0])	MachoOpcodeWeak	put_strong_before
-OpcodeDefined	macho-opcodes	src/lib.rs	return next + 1;	return next;	some (2,[72,98,0])	some (1,[72,98,0])	MachoOpcodeWeak	put_weak_name
-OpcodeAfter	macho-opcodes	src/lib.rs	while next < strong.len() {	while next + 1 < strong.len() {	some [81,72,97,0,72,98,0,113,8,144,72,99,0,0,0,0]	some [81,72,97,0,72,98,0,113,8,144,0,0,0,0,0,0]	MachoOpcodeWeak	put_weak_binds
+OpcodeRun	macho-dyld	macho-opcodes:src/lib.rs	    if count <= 15 {	    if count <= 16 {	some [96,16]	some [80]	MachoOpcodeRebase	put_run
+OpcodeNext	macho-dyld	macho-opcodes:src/lib.rs	if count > 15 ||	if count > 16 ||	some [96,16,33,8]	some [80,33,8]	MachoOpcodeRebase	put_next_run
+OpcodeSegment	macho-dyld	macho-opcodes:src/lib.rs	if segment > 15 {	if segment > 16 {	none	some [48,8]	MachoOpcodeWrite	refuses
+OpcodePad	macho-dyld	macho-opcodes:src/lib.rs	next_multiple_of(8)	next_multiple_of(4)	some [17,0,0,0,0,0,0,0]	some [17,0,0,0]	MachoOpcodeRebase	put_rebases
+OpcodeGap	macho-dyld	macho-opcodes:src/lib.rs	!= segment ||	!= segment &&	some [17,33,0,81,34,8,81,0]	some [17,33,0,82,0,0,0,0]	MachoOpcodeRebase	put_rebases
+OpcodeLibrary	macho-dyld	macho-opcodes:src/lib.rs	ordinal >= -15	ordinal >= -16	none	some [48]	MachoOpcodeBinds	refuses_library
+OpcodeAddend	macho-dyld	macho-opcodes:src/lib.rs	if addend != old {	if addend != old && addend != 0 {	some [96,0,113,8,144]	some [113,8,144]	MachoOpcodeBinds	put_pointer
+OpcodeImports	macho-dyld	macho-opcodes:src/lib.rs	if library != Some(ordinal) {	if library.is_none() {	some [81,32,1,65,97,0,113,8,144,32,2,65,97,0,113,8,144,0,0,0,0,0,0,0]	some [81,32,1,65,97,0,113,8,144,65,97,0,113,8,144,0]	MachoOpcodeBinds	put_binds
+OpcodeBefore	macho-dyld	macho-opcodes:src/lib.rs	strong[i] < name	!(name < strong[i])	some (1,[72,97,0])	some (2,[72,97,0,72,98,0])	MachoOpcodeWeak	put_strong_before
+OpcodeDefined	macho-dyld	macho-opcodes:src/lib.rs	return next + 1;	return next;	some (2,[72,98,0])	some (1,[72,98,0])	MachoOpcodeWeak	put_weak_name
+OpcodeAfter	macho-dyld	macho-opcodes:src/lib.rs	while next < strong.len() {	while next + 1 < strong.len() {	some [81,72,97,0,72,98,0,113,8,144,72,99,0,0,0,0]	some [81,72,97,0,72,98,0,113,8,144,0,0,0,0,0,0]	MachoOpcodeWeak	put_weak_binds
 FrameStart	macho-eh-prune	src/implicit.rs	start <= target	start < target	some 7	none	FramePair	containing_exact
 FrameEnd	macho-eh-prune	src/implicit.rs	(target < end)	(target <= end)	none	some 7	FramePair	containing_exact
 FrameCount	macho-eh-prune	src/implicit.rs	if count > 0x00ff_ffff {	if count > 0x0100_0000 {	false	true	FramePair	check_ordinals_iff
@@ -346,3 +346,7 @@ LiveEdges	macho-live	src/graph.rs	&self.edges.local[oi][si]	&self.edges.local[oi
 LivePaired	macho-live	macho-read:src/pairs.rs	self.next = index + 1;	self.next = index + 2;	some [1, 2, 3]	some [1, 2]	MachoLiveRecords	next_exact
 LiveJoins	macho-live	src/walk.rs	if !rounds.is_marked(atom) {	if rounds.is_marked(atom) {	some [0, 1, 2, 3]	some [0]	MachoLiveSettle	settle_exact
 LiveWaits	macho-live	src/walk.rs	support = rest;	support = Vec::new();	some [0, 1, 2, 3]	some [0, 1]	MachoLiveSettle	settle_exact
+TableStride	macho-dyld	src/lib.rs	rest, width as u64	rest, width as u64 / 2	some [17, 33, 0, 82, 0, 0, 0, 0]	some [17, 33, 0, 81, 33, 8, 81, 0]	MachoTableReads	rebases_right
+TableOne	macho-dyld	src/lib.rs	    if binds.is_empty() {	    if binds.len() < 2 {	some [81, 32, 1, 65, 97, 0, 113, 8, 144, 0, 0, 0, 0, 0, 0, 0]	some []	MachoTableReads	binds_right
+TableEither	macho-dyld	src/lib.rs	binds.is_empty() && strong_definitions	binds.is_empty() || strong_definitions	some [72, 97, 0, 0, 0, 0, 0, 0]	some []	MachoTableReads	weak_right
+TableSorted	macho-dyld	src/lib.rs	strong.sort_unstable();	strong.reverse();	some [72, 97, 0, 72, 98, 0, 0, 0]	some [72, 98, 0, 72, 97, 0, 0, 0]	MachoTableReads	weak_right

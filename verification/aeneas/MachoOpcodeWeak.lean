@@ -2,8 +2,8 @@ import MachoOpcodeBinds
 
 /-! The stream of opcodes that Bald writes for the pointers which all images
 share, merged with the names that this image defines for the others. -/
-open Aeneas Aeneas.Std Result bald_macho_opcodes LinkBytes MachoOpcodeWrite MachoOpcodeRebase MachoOpcodeBinds
-open core.result.Result (Ok Err)
+open Aeneas Aeneas.Std Result bald_macho_dyld bald_macho_dyld.bald_macho_opcodes SharedTypes.bald_macho_opcodes LinkBytes MachoOpcodeWrite MachoOpcodeRebase MachoOpcodeBinds
+open _root_.Aeneas.Std.core.result.Result (Ok Err)
 namespace MachoOpcodeWeak
 set_option linter.unusedSimpArgs false
 

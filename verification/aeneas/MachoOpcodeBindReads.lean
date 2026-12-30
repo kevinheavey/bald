@@ -2,7 +2,7 @@ import MachoOpcodeReads
 import MachoOpcodeWeak
 
 /-! The reference's reading of the opcodes that Bald writes for the pointers to bind. -/
-open Aeneas Aeneas.Std Result bald_macho_opcodes LinkBytes MachoOpcodeWrite MachoOpcodeRebase MachoOpcodeBinds MachoOpcodeReads
+open Aeneas Aeneas.Std Result bald_macho_dyld bald_macho_dyld.bald_macho_opcodes SharedTypes.bald_macho_opcodes LinkBytes MachoOpcodeWrite MachoOpcodeRebase MachoOpcodeBinds MachoOpcodeReads
 open CoreLink (At single putUnsigned putSigned)
 open MachoLink (View Pointer)
 open MachoLink.Image (Cursor Binder Bindings Stream bindFrom byte uleb sleb string letters seek finished origin)

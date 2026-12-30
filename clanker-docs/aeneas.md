@@ -2945,8 +2945,10 @@ and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations
   the writers were given. For the rebases this holds for 64-bit pointers, the only ones
   that the reference reads, and for the binds from library -3 on.
   [MachoOpcodeSorted](../verification/aeneas/MachoOpcodeSorted.lean): if the pointers and
-  definitions are sorted by name, so are the names in the weak stream. The callers in
-  `bald-macho-dyld` sort them with the standard library, which is not translated.
+  definitions are sorted by name, so are the names in the weak stream.
+  [MachoTableReads](../verification/aeneas/MachoTableReads.lean) is about the callers in
+  `bald-macho-dyld`: a reader finds the rows that they get, in whatever order. This entry has the
+  writers too, since a type can only be shared by entries whose crate doesn't define it.
 - The catalog's model of `<` on byte slices compares the first bytes that differ, then the
   lengths. A loop over the bytes needs no model, but made the weak stream slower to write.
 - `encode_function_starts` in `bald-macho-dyld` is neither a fixup nor part of the trie,

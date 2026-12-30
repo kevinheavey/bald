@@ -1,6 +1,6 @@
 import MachoFinishDyld
 
-/-! A small library with a slot of each kind. The encodings are stand-ins that keep the rows. -/
+/-! A small library with a slot of each kind. The encoding of chains is a stand-in that keeps the rows. -/
 open Aeneas Aeneas.Std Result bald_macho_finish_dyld
 namespace MachoFixupCases
 
@@ -15,59 +15,39 @@ def names : List (Slice Std.U8) := ["_other","_shared_elsewhere","_optional","_o
 /-- The library of each name of another image. -/
 def libraries : bald_macho_name_map.NameMap bald_macho_ids.DylibOrdinal := ⟨vec [1#u32,2#u32,3#u32],vec [(0#u32,1#i64),(1#u32,2#i64),(2#u32,1#i64)]⟩
 
-/-- The place of a row, and what it is for. -/
-abbrev Row := Nat × Nat × String
-
 def spell (v : List Std.U8) : String := String.ofList (v.map fun b => Char.ofNat b.val)
-def ofRebase (r : bald_macho_opcodes.Rebase) : Row := (r.seg.val,r.seg_off.val,"")
-def ofBind (r : bald_macho_opcodes.Bind) : Row := (r.seg.val,r.seg_off.val,s!"{spell r.name.val} {r.dylib_ordinal.val} {r.weak}")
-def ofWeak (r : bald_macho_opcodes.WeakBind) : Row := (r.seg.val,r.seg_off.val,spell r.name.val)
-
-/-- Rows as bytes that `rowsOf` finds again: the place in the segment, by eights, and the segment. -/
-def put (rows : List Row) : alloc.vec.Vec Std.U8 := vec (rows.flatMap fun r => [⟨BitVec.ofNat 8 r.1⟩,⟨BitVec.ofNat 8 (r.2.1/8)⟩])
 
 instance : Foreign Unit where
-  type0 := Unit
-  type1 := Nat
+  type0 := Nat
+  type1 := Unit
   type2 := Unit
-  type3 := Unit
-  type4 := List (Slice Std.U8)
-  type5 := Unit
+  type3 := List (Slice Std.U8)
+  type4 := Unit
 
 def own (seg : bald_macho_ids.OutputSegmentId) (off : Nat) : bald_macho_opcodes.Rebase := ⟨seg,⟨BitVec.ofNat 64 off⟩,none⟩
 
 instance : Calls Unit where
-  function0 _ _ _ := ok .eq
-  function1 _ r _ := match r with | .Ok x => ok (.Ok x) | .Err _ => .fail .panic
-  function2 _ _ _ := ok .eq
-  function3 _ _ _ _ _ := ok none
-  function4 _ _ _ _ := ok .eq
-  function5 _ _ := ok ()
-  function6 _ f := ok (.Ok (),f)
-  function7 _ f := ok (.Ok (),f)
-  function8 _ := ok (some .Arm64)
-  function9 _ _ := ok (.Err ())
-  function10 _ _ := ok (.Err ())
-  function11 _ r rs _ := ok (.Ok (),put ((r :: rs.val).map ofRebase))
-  function12 _ rs := ok (.Ok (),put (rs.val.map ofBind))
-  function13 _ rs _ := ok (.Ok (),put (rs.val.map ofWeak))
+  function0 _ _ := ok ()
+  function1 _ f := ok (.Ok (),f)
+  function2 _ f := ok (.Ok (),f)
+  function3 _ := ok (some .Arm64)
   -- The inputs have a pointer of each kind.
-  function14 _ input := ok (.Ok ⟨vec [⟨0#u32,⟨2#u8,0x100#u64,1#i64,alloc.slice.Slice.into_vec (text "_other"),0#i64,false,none⟩⟩],vec [own 2#u8 0x108],
+  function4 _ _ := ok (.Ok ⟨vec [⟨0#u32,⟨2#u8,0x100#u64,1#i64,alloc.slice.Slice.into_vec (text "_other"),0#i64,false,none⟩⟩],vec [own 2#u8 0x108],
     vec [⟨2#u8,0x110#u64,alloc.slice.Slice.into_vec (text "_weak"),0#i64,none⟩]⟩)
-  function15 _ _ := ok ⟨vec [],vec []⟩
-  function16 := ok ⟨vec [],0#usize⟩
-  function17 _ := ok ()
-  function18 _ := ok (none,())
-  function19 t s := ok ((t.findIdx? fun x => x.val = s.val).map number)
-  function20 t n := ok (t.getD n.val (text ""))
-  function21 := ok ()
-  function22 _ _ _ _ := ok ⟨[]⟩
+  function5 _ _ := ok ⟨vec [],vec []⟩
+  function6 := ok ⟨vec [],0#usize⟩
+  function7 _ := ok ()
+  function8 _ := ok (none,())
+  function9 t s := ok ((t.findIdx? fun x => x.val = s.val).map number)
+  function10 t n := ok (t.getD n.val (text ""))
+  function11 := ok ()
+  function12 _ _ _ _ := ok ⟨[]⟩
   -- Keeps the rows as imports, with their places in the order.
-  function23 _ binds rebases _ _ _ := ok (.Ok ⟨vec [],vec (binds.val.map fun b => ⟨b.name,b.dylib_ordinal,b.weak⟩),rebases,
+  function13 _ binds rebases _ _ _ := ok (.Ok ⟨vec [],vec (binds.val.map fun b => ⟨b.name,b.dylib_ordinal,b.weak⟩),rebases,
     vec (binds.val.map fun b => (b.seg_off,number b.seg.val))⟩)
-  function24 _ _ _ _ _ := ok (vec [])
-  function25 _ _ := ok ()
-  function26 _ := ok true
+  function14 _ _ _ _ _ := ok (vec [])
+  function15 _ _ := ok ()
+  function16 _ := ok true
 
 def set (ns : List Nat) : bald_macho_name_map.NameSet := ⟨vec [⟨BitVec.ofNat 64 (ns.map (2^·)).sum⟩],⟨BitVec.ofNat _ ns.length⟩⟩
 def table (es : List (Nat × Std.U64)) : bald_macho_name_map.NameMap Std.U64 :=
@@ -119,13 +99,31 @@ def blobs (chained pie : Bool) : Option (FixupBlobs (core.result.Result ChainedI
   | .Ok p => some p.fixups
   | .Err _ => none
 
-/-- The rows of one of the older tables, as places. -/
-def places (v : alloc.vec.Vec Std.U8) : List (Nat × Nat) :=
-  let l := v.val.map (·.val)
-  (List.range (l.length/2)).map fun i => (l.getD (2*i) 0,8*l.getD (2*i+1) 0)
-def classic (pie : Bool) (pick : alloc.vec.Vec Std.U8 → alloc.vec.Vec Std.U8 → alloc.vec.Vec Std.U8 → alloc.vec.Vec Std.U8) : Option (List (Nat × Nat)) :=
+/-- A number in parts of seven bits, and what follows. -/
+def part (l : List Nat) : Nat × List Nat :=
+  let more := l.takeWhile (128 ≤ ·)
+  let own := l.take (more.length+1)
+  (own.foldr (fun b n => 128*n+b%128) 0,l.drop own.length)
+
+/-- The places that opcodes name, by segment and offset. -/
+def places (slides : Bool) : Nat → List Nat → Nat × Nat → List (Nat × Nat)
+  | 0, _, _ | _, [], _ => []
+  | fuel+1, b :: l, (seg,off) =>
+    let n := b%16
+    match b/16, slides with
+    | 0, _ => []
+    | 2, true | 7, false => places slides fuel (part l).2 (n,(part l).1)
+    | 5, true => (List.range n).map (fun i => (seg,off+8*i)) ++ places slides fuel l (seg,off+8*n)
+    | 9, false => (seg,off) :: places slides fuel l (seg,off+8)
+    | 4, false => places slides fuel ((l.dropWhile (· != 0)).drop 1) (seg,off)
+    | 2, false | 6, false => places slides fuel (part l).2 (seg,off)
+    | _, _ => places slides fuel l (seg,off)
+
+/-- The rows of the older tables, as places. -/
+def classic (pie : Bool) : Option (List (Nat × Nat) × List (Nat × Nat) × List (Nat × Nat)) :=
+  let read (slides : Bool) (v : alloc.vec.Vec Std.U8) := places slides v.val.length (v.val.map (·.val)) (0,0)
   match blobs false pie with
-  | some (.Classic r b w) => some (places (pick r b w))
+  | some (.Classic r b w) => some (read true r,read false b,read false w)
   | _ => none
 /-- The names of the other form, with their libraries and whether they are optional. -/
 def chains : Option (List (String × Int × Bool)) := match blobs true true with
@@ -133,19 +131,19 @@ def chains : Option (List (String × Int × Bool)) := match blobs true true with
   | _ => none
 
 /-- A slot that dyld binds isn't moved as well. -/
-def SlotSlides : Option Nat := (classic true fun r _ _ => r).map List.length
+def SlotSlides : Option Nat := (classic true).map (·.1.length)
 /-- The slot of the thread's variable has its number. -/
-def SlotThreads : Option Bool := (classic true fun _ b _ => b).map (·.contains (1,0x38))
+def SlotThreads : Option Bool := (classic true).map (·.2.1.contains (1,0x38))
 /-- Others may replace only a weak definition. -/
-def SlotWeak : Option Bool := (classic true fun _ _ w => w).map (·.contains (1,0x28))
+def SlotWeak : Option Bool := (classic true).map (·.2.2.contains (1,0x28))
 /-- A name that may be missing stays so. -/
 def SlotOptional : Option Bool := chains.map (·.contains ("_optional",0,true))
 /-- The segments for data come after that of the code. -/
-def SlotSegment : Option Bool := (classic true fun _ b _ => b).map (·.contains (1,0))
+def SlotSegment : Option Bool := (classic true).map (·.2.1.contains (1,0))
 /-- The older form looks twice for another image's weak definition. -/
-def SlotDefault : Option Bool := (classic true fun _ _ w => w).map (·.contains (1,8))
+def SlotDefault : Option Bool := (classic true).map (·.2.2.contains (1,8))
 /-- The form with chains looks in all images at once. -/
 def SlotEverywhere : Option Bool := chains.map (·.contains ("_shared_elsewhere",-3,false))
 /-- Slots start where layout put them. -/
-def SlotStart : Option Bool := (classic true fun _ b _ => b).map (·.contains (1,0x10))
+def SlotStart : Option Bool := (classic true).map (·.2.1.contains (1,0x10))
 end MachoFixupCases
