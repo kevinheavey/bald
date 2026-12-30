@@ -1,4 +1,5 @@
 import TbdDocument
+import MachoLinkBaldStubFile
 
 /-! A whole text stub: Bald's reader of ordinary ones finds the same libraries as the Lean linker. -/
 open Aeneas Aeneas.Std Result ControlFlow
@@ -111,79 +112,99 @@ theorem series_ok {asked want link} (aimed : Aimed want link) (path : String) : 
 
 /-! The result -/
 
-/-- The part of a list from `i` up to the next library's. -/
-def owned (names : List String) (starts : Library → Std.Usize) (stub : Stub) (i : Nat) (lib : Library) : List String :=
-  part names (starts lib).val ((stub.libraries.val[i+1]?.map fun l => (starts l).val).getD names.length)
-
-/-- Bald and the Lean linker say the same about a library. Bald only keeps the `asked` names. -/
-structure SameLibrary (asked : String → Bool) (stub : Stub) (i : Nat) (lib : Library) (l : MachoLink.Library) : Prop where
-  name_ : CoreLink.named lib.install_name = l.installName
-  current : lib.current_version.val = l.current
-  compatibility : lib.compatibility_version.val = l.compatibility
-  exports : ∀ x, x ∈ owned (names_ stub.lists.exports) (·.exports) stub i lib ↔ asked x = true ∧ ∃ y ∈ l.exports.toList, y.name = x
-  weak : ∀ x, x ∈ owned (names_ stub.lists.weak_exports) (·.weak_exports) stub i lib ↔ ∃ y ∈ l.exports.toList, y.name = x ∧ y.weak = true
-  threads : ∀ x, x ∈ owned (names_ stub.lists.thread_local_exports) (·.thread_local_exports) stub i lib ↔ asked x = true ∧ ∃ y ∈ l.exports.toList, y.name = x ∧ y.threadLocal = true
-  reexports : ∀ x, x ∈ owned (stub.lists.reexported.val.map CoreLink.named) (·.reexported) stub i lib ↔ x ∈ l.reexports
-  clients : l.clients ≠ [] → lib.clients = true
-
-/-- They say the same about a file. The clients and the umbrella are those of its first library. -/
-structure SameFile (asked : String → Bool) (stub : Stub) (ls : List MachoLink.Library) : Prop where
-  count : stub.libraries.val.length = ls.length
-  libraries : ∀ i lib l, stub.libraries.val[i]? = some lib → ls[i]? = some l → SameLibrary asked stub i lib l
-  clients : ∀ l ∈ ls.head?, ∀ x, x ∈ stub.clients.val.map CoreLink.named ↔ x ∈ l.clients
-  umbrella : ∀ l ∈ ls.head?, stub.umbrella.map CoreLink.named = l.umbrella
+/-- Bald's record of a file. -/
+def file (stub : Stub) : Stub.File where
+  exports := names_ stub.lists.exports
+  weak := names_ stub.lists.weak_exports
+  threads := names_ stub.lists.thread_local_exports
+  reexports := stub.lists.reexported.val.map CoreLink.named
+  libraries := stub.libraries.val.map fun l => ⟨CoreLink.named l.install_name,l.current_version.val,l.compatibility_version.val,l.exports.val,l.weak_exports.val,l.thread_local_exports.val,l.reexported.val,l.clients⟩
+  clients := stub.clients.val.map CoreLink.named
+  umbrella := stub.umbrella.map CoreLink.named
 
 theorem part_flat {f : Stub.State → List String} {ss : List Stub.State} {i : Nat} {s} (h : ss[i]? = some s) {j} (e : j = ((ss.take (i+1)).flatMap f).length) :
-    part (ss.flatMap f) ((ss.take i).flatMap f).length j = f s := by
+    Stub.part (ss.flatMap f) ((ss.take i).flatMap f).length j = f s := by
   obtain ⟨lt,hs⟩ := List.getElem?_eq_some_iff.mp h
   subst e
   have t1 : (ss.take (i+1)).flatMap f = (ss.take i).flatMap f++f s := by rw [List.take_succ_eq_append_getElem lt,hs]; simp
   have : ss.flatMap f = (ss.take i).flatMap f++(f s++(ss.drop (i+1)).flatMap f) := by
     rw [← List.append_assoc,← t1,← List.flatMap_append,List.take_append_drop]
   rw [t1,this]
-  unfold part
+  unfold Stub.part
   rw [List.length_append,List.drop_left,Nat.add_sub_cancel_left,List.take_left]
 
+theorem flat_le {f : Stub.State → List String} (ss : List Stub.State) {i j : Nat} (le : i ≤ j) : ((ss.take i).flatMap f).length ≤ ((ss.take j).flatMap f).length := by
+  have : ss.take i = (ss.take j).take i := by rw [List.take_take,Nat.min_eq_left le]
+  rw [this]
+  conv => rhs; rw [← List.take_append_drop i (ss.take j),List.flatMap_append,List.length_append]
+  omega
+
 theorem kept_same {asked want} {stub : Stub} {ss : List Stub.State} (k : Kept stub ss) (r : ∀ s ∈ ss.head?, s.root = true) {ls : List MachoLink.Library}
-    (all : List.Forall₂ (Stub.Agrees (aim want asked)) ss ls) : SameFile asked stub ls := by
-  have next_ {f : Stub.State → List String} {g : Library → Std.Usize} {names : List String} (e : names = ss.flatMap f) (place : ∀ lib before s, Placed lib before s → (g lib).val = (before.flatMap f).length)
-      {i lib s} (h1 : stub.libraries.val[i]? = some lib) (h2 : ss[i]? = some s) : owned names g stub i lib = f s := by
-    unfold owned
-    rw [place lib _ s (k.libraries i lib s h1 h2),e]
+    (all : List.Forall₂ (Stub.Agrees (aim want asked)) ss ls) : Stub.SameFile asked (file stub) ls := by
+  have placed {i : Nat} {p} (h : (file stub).libraries[i]? = some p) : ∃ lib s, stub.libraries.val[i]? = some lib ∧ ss[i]? = some s ∧ Placed lib (ss.take i) s ∧
+      p = ⟨CoreLink.named lib.install_name,lib.current_version.val,lib.compatibility_version.val,lib.exports.val,lib.weak_exports.val,lib.thread_local_exports.val,lib.reexported.val,lib.clients⟩ := by
+    unfold file at h
+    rw [List.getElem?_map] at h
+    obtain ⟨lib,h1,h2⟩ := Option.map_eq_some_iff.mp h
+    have lt : i < ss.length := by rw [← k.count]; exact (List.getElem?_eq_some_iff.mp h1).1
+    exact ⟨lib,ss[i],h1,List.getElem?_eq_getElem lt,k.libraries i lib _ h1 (List.getElem?_eq_getElem lt),h2.symm⟩
+  have next_ {f : Stub.State → List String} {g : Stub.Place → Nat} {names : List String} (e : names = ss.flatMap f)
+      (place : ∀ (i : Nat) p, (file stub).libraries[i]? = some p → g p = ((ss.take i).flatMap f).length) {i p s} (h1 : (file stub).libraries[i]? = some p) (h2 : ss[i]? = some s) :
+      (file stub).owned names g i p = f s := by
+    unfold Stub.File.owned
+    rw [place i p h1,e]
     refine part_flat h2 ?_
-    cases x : stub.libraries.val[i+1]? with
+    cases x : (file stub).libraries[i+1]? with
     | none =>
-      have : ss.length ≤ i+1 := by rw [← k.count]; exact List.getElem?_eq_none_iff.mp x
+      have : ss.length ≤ i+1 := by
+        have := List.getElem?_eq_none_iff.mp x
+        simpa [file,k.count] using this
       rw [List.take_of_length_le this]; rfl
-    | some lib' =>
-      have lt : i+1 < ss.length := by rw [← k.count]; exact (List.getElem?_eq_some_iff.mp x).1
-      exact place lib' _ _ (k.libraries _ lib' _ x (List.getElem?_eq_getElem lt))
-  refine ⟨k.count.trans all.length_eq,?_,?_,?_⟩
-  · intro i lib l h1 h2
-    have lt : i < ss.length := by rw [all.length_eq]; exact (List.getElem?_eq_some_iff.mp h2).1
-    have h3 : ss[i]? = some ss[i] := List.getElem?_eq_getElem lt
-    have p := k.libraries i lib _ h1 h3
-    have ag : Stub.Agrees (aim want asked) ss[i] l := by
-      have := all.get (i := i) lt (by rw [← all.length_eq]; exact lt)
-      rw [show l = ls[i]'(by rw [← all.length_eq]; exact lt) from (List.getElem?_eq_some_iff.mp h2).2.symm]
+    | some q => exact place _ q x
+  have at1 : ∀ (i : Nat) p, (file stub).libraries[i]? = some p → p.exports = ((ss.take i).flatMap (·.exports)).length := fun i p h => by obtain ⟨lib,s,_,_,q,rfl⟩ := placed h; exact q.exports
+  have at2 : ∀ (i : Nat) p, (file stub).libraries[i]? = some p → p.weak = ((ss.take i).flatMap (·.weak)).length := fun i p h => by obtain ⟨lib,s,_,_,q,rfl⟩ := placed h; exact q.weak
+  have at3 : ∀ (i : Nat) p, (file stub).libraries[i]? = some p → p.threads = ((ss.take i).flatMap (·.threads)).length := fun i p h => by obtain ⟨lib,s,_,_,q,rfl⟩ := placed h; exact q.threads
+  have at4 : ∀ (i : Nat) p, (file stub).libraries[i]? = some p → p.reexports = ((ss.take i).flatMap (·.reexports)).length := fun i p h => by obtain ⟨lib,s,_,_,q,rfl⟩ := placed h; exact q.reexports
+  refine ⟨by simpa [file,k.count] using all.length_eq,?_,?_,?_,?_,?_,?_⟩
+  · intro i p l h1 h2
+    obtain ⟨lib,s,_,h3,q,e⟩ := placed h1
+    have ag : Stub.Agrees (aim want asked) s l := by
+      obtain ⟨lt,hs⟩ := List.getElem?_eq_some_iff.mp h3
+      obtain ⟨lt',hl⟩ := List.getElem?_eq_some_iff.mp h2
+      have := all.get (i := i) lt lt'
+      rw [← hs,← hl]
       exact this
     have ver {v : Std.U32} {o n} (a : Version v o) (b : Stub.Given o n) : v.val = n := by
       cases o with
       | none => exact Eq.trans a (Eq.symm b)
       | some w => exact a n b
-    refine ⟨Option.some.inj (p.name_.symm.trans ag.name_),ver p.current ag.current,ver p.compatibility ag.compatibility,?_,?_,?_,?_,fun x => p.limited.trans (ag.limited x)⟩
-    · rw [next_ k.exports (fun _ _ _ p => p.exports) h1 h3]; exact ag.exports
-    · rw [next_ k.weak (fun _ _ _ p => p.weak) h1 h3]; exact ag.weak
-    · rw [next_ k.threads (fun _ _ _ p => p.threads) h1 h3]; exact ag.threads
-    · rw [next_ k.reexports (fun _ _ _ p => p.reexports) h1 h3]; exact ag.reexports
+    refine ⟨?_,?_,?_,⟨?_,?_,?_⟩,?_,fun x => ?_⟩
+    · rw [e]; exact Option.some.inj (q.name_.symm.trans ag.name_)
+    · rw [e]; exact ver q.current ag.current
+    · rw [e]; exact ver q.compatibility ag.compatibility
+    · rw [show (file stub).owned (file stub).exports (·.exports) i p = s.exports from next_ k.exports at1 h1 h3]; exact ag.exports
+    · rw [show (file stub).owned (file stub).weak (·.weak) i p = s.weak from next_ k.weak at2 h1 h3]; exact ag.weak
+    · rw [show (file stub).owned (file stub).threads (·.threads) i p = s.threads from next_ k.threads at3 h1 h3]; exact ag.threads
+    · rw [show (file stub).owned (file stub).reexports (·.reexports) i p = s.reexports from next_ k.reexports at4 h1 h3]; exact ag.reexports
+    · rw [e]; exact q.limited.trans (ag.limited x)
   · intro l m
     cases all with
     | nil => cases m
-    | cons a _ => cases m; rw [k.clients]; exact a.clients (r _ rfl)
+    | cons a _ => cases m; intro x; rw [show (file stub).clients = _ from k.clients]; exact a.clients (r _ rfl) x
   · intro l m
     cases all with
     | nil => cases m
-    | cons a _ => cases m; rw [k.umbrella]; exact a.umbrella (r _ rfl)
+    | cons a _ => cases m; exact k.umbrella.trans (a.umbrella (r _ rfl))
+  · intro p m
+    have m : (file stub).libraries[0]? = some p := by rw [← List.head?_eq_getElem?]; exact m
+    exact ⟨at1 0 p m,at2 0 p m,at3 0 p m,at4 0 p m⟩
+  · intro i j p q le h1 h2
+    rw [at4 i p h1,at4 j q h2]; exact flat_le ss le
+  · intro p m
+    obtain ⟨i,h⟩ := List.mem_iff_getElem?.mp m
+    rw [at4 i p h,show (file stub).reexports = _ from k.reexports]
+    have := flat_le (f := (·.reexports)) ss (Nat.le_add_right i ss.length)
+    rwa [List.take_of_length_le (l := ss) (i := i+ss.length) (by omega)] at this
 
 /-! From the bytes of a file -/
 
@@ -253,7 +274,7 @@ theorem chosen_ok {path : String} {link : MachoLink.Wanted} {b : ByteArray} {imp
 /-- Bald and the Lean linker find the same libraries in a text stub, if Bald's reader of ordinary ones takes it and the Lean linker does too. -/
 theorem stub_ok {K : Type} {keeper : Keep K} {keep : K} {asked rt} (asks : Asks keeper keep asked rt) (quiet : Quiet rt asked) (versions : Versions σ) {want : targets.Want} {link : MachoLink.Wanted}
     (aimed : Aimed want link) {t : Str} {stub : Stub} (run : read (σ := σ) keeper t want keep = ok (.Ok stub)) {b : ByteArray} (text : b.data.toList = raw t.val) (path : String) {libs}
-    (lean : MachoLink.Library.readStub path link b want.implicit = .ok libs) : SameFile asked stub libs.toList := by
+    (lean : MachoLink.Library.readStub path link b want.implicit = .ok libs) : Stub.SameFile asked (file stub) libs.toList := by
   unfold read at run
   peel run with tt et
   obtain rfl : t = tt := ParseRun.same et

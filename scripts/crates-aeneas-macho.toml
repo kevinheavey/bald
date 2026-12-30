@@ -840,8 +840,8 @@ uses = ["binary-read"]
 like = "macho-atoms"
 arbitrary = true
 labels = true
-roots = ["crate::read_dylib", "crate::run_paths"]
-include = ["bald_macho_export_trie::_", "bald_binary_read::_", "bald_macho_types::_", "bald_macho_read::_"]
+roots = ["crate::read_dylib", "crate::run_paths", "crate::yaml::record"]
+include = ["bald_macho_tbd_lines::Stub", "bald_macho_tbd_lines::Library", "bald_macho_tbd_lines::Lists", "bald_macho_tbd_lines::_::default", "bald_macho_tbd_policy::graph::_", "bald_macho_export_trie::_", "bald_binary_read::_", "bald_macho_types::_", "bald_macho_read::_"]
 cases = "MachoDylibReadCases"
 
 [macho-dylib.modules]
@@ -867,8 +867,20 @@ MachoDylibWitness = ["pods"]
 MachoDylibSymbols = ["symbol_export_ok", "symbol_exports_ok"]
 MachoDylibRead = ["read_dylib_ok"]
 MachoDylibPaths = ["run_path_ok", "run_paths_ok"]
+LoopRounds = []
+PartialLoop = []
+LiteralText = []
+CliText = []
+RustText = []
+TbdReach = ["reach_ok"]
+MachoDylibReadCases = []
+Evaluate = []
+TbdReachExample = ["passed"]
+MachoDylibStub = ["record_ok"]
 
 [macho-dylib.models]
+"alloc.string.String.Insts.CoreCmpPartialEqShared0Str.eq" = "fun s t => ok (decide (alloc.string.String.bytes s = t.val))"
+"alloc.vec.Vec.split_off" = "fun v n => if h : n.val ≤ v.val.length then ok (alloc.vec.Vec.from (v.val.drop n.val) (by have := v.property; rw [List.length_drop]; omega), alloc.vec.Vec.from (v.val.take n.val) (by have := v.property; rw [List.length_take]; omega)) else fail .panic"
 "anyhow.Error" = "Unit"
 "Usize.Insts.CoreFmtLowerHex.fmt" = "fun _ f => ok (.Ok (), f)"
 "anyhow.__private.format_err" = "fun _ => ok ()"
@@ -949,8 +961,3 @@ cases = "AutolinkCases"
 
 [macho-autolink.models]
 "alloc.string.String.Insts.CoreCmpPartialEqShared0Str.eq" = "fun s t => ok (decide (alloc.string.String.bytes s = t.val))"
-
-[macho-tbd-policy]
-roots = ["crate::graph::reachable"]
-cases = "TbdGraphCases"
-modules = { LiteralText = [], Straight = [], ParseRun = [], LoopRounds = [], PartialLoop = [], CliText = [], RustText = [], TbdReach = ["reach_ok"], TbdGraphCases = [], Evaluate = [], TbdReachExample = ["passed"] }

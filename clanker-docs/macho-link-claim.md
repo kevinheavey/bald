@@ -370,13 +370,14 @@ Stubs of version 5 are JSON, which [`tree::read`](../crates/bald-macho-tbd-lines
 serde and Lean's JSON parser make the same tree of the file. Its loops go through the same entries as the Lean linker's lists (`walk`), so there is no description in between.
 [TbdTreeExample](../verification/aeneas/TbdTreeExample.lean) applies it to a small tree.
 
-The first library of a file passes some of the others on, directly or through each other. `reach_ok` in [TbdReach](../verification/aeneas/TbdReach.lean) says that Bald finds exactly these, and
-the names of those that lie outside of the file, each once.
+**The driver's record.** The driver keeps a stub as it keeps a dylib, with the other libraries of the file inside (`yaml::record`). `record_ok` in
+[MachoDylibStub](../verification/aeneas/MachoDylibStub.lean) proves that this record says what the libraries of the file do ([`Record.Means`](../verification/MachoLinkBaldStubFile.lean)):
+the names and versions of each, and which exports are whose. The first library passes some of the others on, directly or through each other, and the record marks exactly those (`Passed`).
+It also has the names of the libraries outside of the file that are passed on, each once. Both facts come from `reach_ok` in [TbdReach](../verification/aeneas/TbdReach.lean).
 
 What the theorems leave out:
 
 - stubs of versions 1 to 4 that go to the older reader. It makes a tree like that of JSON, and `tree::read` reads that too, but the theorem is only about version 5.
-- the code that copies the result into the driver's record of a dylib (`yaml.rs` in `bald-macho-dylib`).
 - an empty list of clients. Bald takes it as a rule that nobody may link the library directly unless told to, and the Lean linker as no rule. Apple's tools write none.
 - `parse_deployment_version`, which `Versions` assumes to read versions as the Lean linker does. `deployment` in [MachoWordsRead](../verification/aeneas/MachoWordsRead.lean) proves that for the command line.
 

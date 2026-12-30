@@ -1,4 +1,4 @@
-import MachoTbdPolicy
+import MachoDylib
 import ParseRun
 import LoopRounds
 import PartialLoop
@@ -8,7 +8,7 @@ import RustText
 `reachable` finds all of them, whatever their order, and those that lie outside of the file. -/
 open Aeneas Aeneas.Std Result ControlFlow
 namespace TbdReach
-open bald_macho_tbd_policy RustText
+open bald_macho_dylib bald_macho_dylib.bald_macho_tbd_policy RustText
 
 /-- What library `i` passes on. -/
 def passes (edges : List String) (ranges : List (core.ops.range.Range Std.Usize)) (i : Nat) : List String :=

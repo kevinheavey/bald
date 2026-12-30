@@ -1411,7 +1411,7 @@ theorem tree_loop {K : Type} {keeper : Keep K} {keep : K} {asked rt} (asks : Ask
 theorem tree_ok {K : Type} {keeper : Keep K} {keep : K} {asked rt} (asks : Asks keeper keep asked rt) (quiet : Quiet rt asked) (versions : Versions σ) {want : targets.Want} {link : MachoLink.Wanted}
     (aimed : Aimed want link) {j : Json} {o} (run : tree.read (σ := σ) true keeper j (some want) keep = ok o) (path : String) {st sts l}
     (h : MachoLink.Read.readTree j = .ok (st::sts)) (chosen : st.choose path link want.implicit = some l) :
-    ∃ stub, o = some stub ∧ SameFile asked stub (l::sts.filterMap (·.choose path link true)) := by
+    ∃ stub, o = some stub ∧ Stub.SameFile asked (file stub) (l::sts.filterMap (·.choose path link true)) := by
   unfold MachoLink.Read.readTree at h
   obtain ⟨_,_,h⟩ := Stub.ok_split h
   obtain ⟨n,mk,h⟩ := Stub.ok_split h
@@ -1443,7 +1443,7 @@ theorem tree_ok {K : Type} {keeper : Keep K} {keep : K} {asked rt} (asks : Asks 
   cases c
   peel run with o2 h2
   obtain ⟨b1,b2⟩ := array_ok made (by decide +kernel) h2 l1
-  have done_ {stub more} (k : Kept stub (s::more)) (all : List.Forall₂ (Stub.Agrees (aim want asked)) more (sts.filterMap (·.choose path link true))) : SameFile asked stub (l::sts.filterMap (·.choose path link true)) := by
+  have done_ {stub more} (k : Kept stub (s::more)) (all : List.Forall₂ (Stub.Agrees (aim want asked)) more (sts.filterMap (·.choose path link true))) : Stub.SameFile asked (file stub) (l::sts.filterMap (·.choose path link true)) := by
     exact kept_same k (fun s' m => by cases m; exact root) (.cons ag all)
   cases o2 with
   | none =>
@@ -1465,7 +1465,7 @@ theorem tree_ok {K : Type} {keeper : Keep K} {keep : K} {asked rt} (asks : Asks 
 theorem json_ok {K : Type} {keeper : Keep K} {keep : K} {asked rt} (asks : Asks keeper keep asked rt) (quiet : Quiet rt asked) (versions : Versions σ) {want : targets.Want} {link : MachoLink.Wanted}
     (aimed : Aimed want link) {j : Json} {o} (run : tree.read (σ := σ) true keeper j (some want) keep = ok o) {b : ByteArray} (open_ : MachoLink.Read.opening b = '{')
     (parsed : ∀ t, String.fromUTF8? b = some t → Lean.Json.parse t = .ok j) (path : String) {libs}
-    (lean : MachoLink.Library.readStub path link b want.implicit = .ok libs) : ∃ stub, o = some stub ∧ SameFile asked stub libs.toList := by
+    (lean : MachoLink.Library.readStub path link b want.implicit = .ok libs) : ∃ stub, o = some stub ∧ Stub.SameFile asked (file stub) libs.toList := by
   obtain ⟨st,sts,l,h,chosen,e⟩ := chosen_ok lean
   unfold MachoLink.Read.readStubs at h
   rw [open_] at h

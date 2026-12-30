@@ -42,7 +42,7 @@ theorem versions : Versions Unit := by
 def file : ByteArray := ⟨(raw stub_.val).toArray⟩
 
 /-- **Both find one library in this stub, and say the same about it.** -/
-theorem found_same : ∃ libs, MachoLink.Library.readStub "a" ⟨.arm64,1⟩ file false = .ok libs ∧ libs.size = 1 ∧ SameFile (fun _ => true) found libs.toList := by
+theorem found_same : ∃ libs, MachoLink.Library.readStub "a" ⟨.arm64,1⟩ file false = .ok libs ∧ libs.size = 1 ∧ MachoLink.Bald.Stub.SameFile (fun _ => true) (file found) libs.toList := by
   have some_ : (match MachoLink.Library.readStub "a" ⟨.arm64,1⟩ file false with | .ok _ => true | .error _ => false) = true := by decide +kernel
   cases e : MachoLink.Library.readStub "a" ⟨.arm64,1⟩ file false with
   | error => rw [e] at some_; cases some_

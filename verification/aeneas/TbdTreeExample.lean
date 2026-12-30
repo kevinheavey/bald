@@ -21,7 +21,7 @@ set_option maxHeartbeats 0 in
 run_def found : bald_macho_tbd_lines.tree.read (σ := Unit) true keeper tree (some want) ()
 
 /-- **Both find one library with two names in it, and say the same about it.** -/
-theorem tree_same : ∃ st l, MachoLink.Read.readTree tree = .ok [st] ∧ st.choose "a" ⟨.arm64,1⟩ false = some l ∧ found.lists.exports.val.length = 2 ∧ SameFile (fun _ => true) found [l] := by
+theorem tree_same : ∃ st l, MachoLink.Read.readTree tree = .ok [st] ∧ st.choose "a" ⟨.arm64,1⟩ false = some l ∧ found.lists.exports.val.length = 2 ∧ MachoLink.Bald.Stub.SameFile (fun _ => true) (file found) [l] := by
   have some_ : (match MachoLink.Read.readTree tree with | .ok [st] => (match st.choose "a" ⟨.arm64,1⟩ false with | some _ => true | none => false) | _ => false) = true := by decide +kernel
   split at some_
   · rename_i st e

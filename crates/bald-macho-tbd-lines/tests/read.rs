@@ -90,7 +90,9 @@ fn older_stubs_have_one_platform() {
              re-exports: [ /b ]\n    objc-classes: [ _A ]\n...\n"
         )
     };
-    for (tag, class) in [("", "_OBJC_CLASS_$_A"), (" !tapi-tbd-v2", "_OBJC_CLASS_$_A"), (" !tapi-tbd-v3", "_OBJC_CLASS_$__A")] {
+    for (tag, class) in
+        [("", "_OBJC_CLASS_$_A"), (" !tapi-tbd-v2", "_OBJC_CLASS_$_A"), (" !tapi-tbd-v3", "_OBJC_CLASS_$__A")]
+    {
         for platform in ["macosx", "zippered"] {
             let stub = stub(&text(tag, platform), "macos").ok().unwrap();
             assert_eq!(names(&stub.lists.exports)[0], class);

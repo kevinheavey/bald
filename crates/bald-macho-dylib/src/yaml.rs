@@ -39,10 +39,13 @@ pub(crate) fn record(stub: Stub) -> MachoDylib {
         None => (exports.len(), weak_exports.len(), thread_local_exports.len(), reexported.len()),
     };
     let own = ends(libraries.get(1)).3;
-    let mut children = Vec::with_capacity(libraries.len().saturating_sub(1));
-    let mut edges = Vec::with_capacity(children.capacity());
-    for (index, library) in libraries.iter().enumerate().skip(1) {
-        let (exports, weak_exports, thread_local_exports, reexported) = ends(libraries.get(index + 1));
+    let others = libraries.len().saturating_sub(1);
+    let mut children = Vec::with_capacity(others);
+    let mut edges = Vec::with_capacity(others);
+    let mut index = 1;
+    while let Some(library) = libraries.get(index) {
+        index += 1;
+        let (exports, weak_exports, thread_local_exports, reexported) = ends(libraries.get(index));
         edges.push(library.reexported - own..reexported - own);
         children.push(Inlined {
             install_name: library.install_name.clone(),

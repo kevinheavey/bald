@@ -261,9 +261,7 @@ impl Document {
                 kind @ (SymbolKey::Symbols | SymbolKey::Weak | SymbolKey::Tls) => {
                     symbols(bytes, at, self.live, keep, &mut stub.lists, kind)
                 }
-                kind => {
-                    runtime_names(bytes, at, self.live, keep, &mut stub.lists.exports, kind, self.version)
-                },
+                kind => runtime_names(bytes, at, self.live, keep, &mut stub.lists.exports, kind, self.version),
             },
         }
     }

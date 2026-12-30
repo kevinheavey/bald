@@ -10,8 +10,8 @@ use bald_macho_read::{array_bounds, command_iter, read_at, validate_string_table
 use bald_macho_tbd_json_schema::values::is_json_tbd;
 use bald_macho_types::{
     DyldInfoCommand, DylibCommand, LC_DYLD_EXPORTS_TRIE, LC_DYLD_INFO, LC_DYLD_INFO_ONLY, LC_ID_DYLIB,
-    LC_REEXPORT_DYLIB, LC_RPATH, LC_SUB_CLIENT, LC_SUB_FRAMEWORK, LC_SYMTAB, LinkeditDataCommand, MH_BUNDLE, MH_EXECUTE,
-    MachHeader64, Nlist64, SymtabCommand,
+    LC_REEXPORT_DYLIB, LC_RPATH, LC_SUB_CLIENT, LC_SUB_FRAMEWORK, LC_SYMTAB, LinkeditDataCommand, MH_BUNDLE,
+    MH_EXECUTE, MachHeader64, Nlist64, SymtabCommand,
 };
 /// A shared library on the link line: its install name (recorded as an
 /// `LC_LOAD_DYLIB` dependency) and the set of symbols it exports.

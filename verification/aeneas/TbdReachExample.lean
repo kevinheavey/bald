@@ -1,9 +1,9 @@
 import TbdReach
-import TbdGraphCases
+import MachoDylibReadCases
 import Evaluate
 
-/-! What `reach_ok` says about the small stub of `TbdGraphCases`. -/
-open Aeneas Aeneas.Std Result TbdReach bald_macho_tbd_policy TbdGraphCases RustText
+/-! What `reach_ok` says about the small stub of `MachoDylibReadCases`. -/
+open Aeneas Aeneas.Std Result TbdReach bald_macho_dylib bald_macho_tbd_policy MachoDylibReadCases RustText
 namespace TbdReachExample
 
 def root : Str := (Evaluate.text "r").deref

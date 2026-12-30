@@ -95,4 +95,39 @@ def DylibPath : Option (List (List Nat)) := match (run_paths (σ := Unit) (slice
   | .ok (.Ok ps) => some (octets ps)
   | _ => none
 
+/-! Follow the libraries that a small stub passes on. -/
+
+/-- The file also describes the libraries `b` and `d`. -/
+def find (s : Str) : Result (Option Std.Usize) := ok (if s.val = [98#u8] then some 0#usize else if s.val = [100#u8] then some 1#usize else none)
+def finder : core.ops.function.Fn Unit Str (Option Std.Usize) := { FnMutInst := { FnOnceInst := { call_once := fun _ => find }, call_mut := fun _ s => do let o ← find s; ok (o,()) }, call := fun _ => find }
+
+/-- `b` passes on `c` and the first library, `r`. `d` passes on `e`. -/
+def edges : Slice String := .from ["c","r","e"] (by simp; scalar_tac)
+def ranges : Slice (core.ops.range.Range Std.Usize) := .from [⟨0#usize,2#usize⟩,⟨2#usize,3#usize⟩] (by simp; scalar_tac)
+def pending : alloc.vec.Vec String := ⟨.from ["b"] (by simp; scalar_tac)⟩
+
+/-- `r` passes on `b`, and nobody `d`. -/
+def TbdRoot : Option (List Nat × List String) :=
+  match (bald_macho_tbd_policy.graph.reachable finder (toStr "r") 2#usize () edges ranges pending).match with
+  | .ok ((kept,external),_) => some (kept.val.map (·.val),external.val)
+  | _ => none
+
+/-! The driver's record of a stub. -/
+
+def list {T : Type} (l : List T) : alloc.vec.Vec T := if h : l.length ≤ Std.Usize.max then .from l h else .new T
+
+/-- `a` passes on `b` of the same file, which passes on `c` from outside. Nobody passes on `d`. -/
+def stub : bald_macho_tbd_lines.Stub :=
+  let made (title : String) (own out : Nat) : bald_macho_tbd_lines.Library :=
+    { install_name := title, current_version := 65536#u32, compatibility_version := 65536#u32, exports := ⟨BitVec.ofNat _ own⟩, weak_exports := 0#usize, thread_local_exports := 0#usize,
+      reexported := ⟨BitVec.ofNat _ out⟩, clients := false, app_extension_unsafe := false }
+  { lists := { exports := list [list [97#u8],list [98#u8],list [100#u8]], weak_exports := list [], thread_local_exports := list [], reexported := list ["b","c","e"] },
+    libraries := list [made "a" 0 0,made "b" 1 1,made "d" 2 2], clients := list [], umbrella := none }
+
+/-- The other libraries with their places and whether they are passed on, and what is passed on from outside. -/
+def DylibStubEdges : Option (List (String × Nat × Nat × Bool) × List String) := match (yaml.record stub).match with
+  | .ok d => some (d.inlined.val.map fun i => (i.install_name,i.exports.start.val,i.exports.«end».val,i.reexported),d.reexported.val)
+  | _ => none
+def DylibStubSplit := DylibStubEdges
+
 end MachoDylibReadCases
