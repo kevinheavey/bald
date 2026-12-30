@@ -86,9 +86,9 @@ theorem All.taken {l' l : L} {i : Std.Usize} {count m : Nat} {es : List Effect} 
         simp [this]
 
 /-- What is left for one record: the claim accepts it, with a change in its part of the section, and the rest of that part is as before. The change goes from the field, or some bytes
-before it, to the end of the part. -/
+before it, to the end of the part. Only the marker of a call through a descriptor can have none. -/
 def Right (c : Case) (base file : Nat) (d : Contribution) (start : Option Nat) (keeps : Key → Bool) (old l : List Std.U8) (e : Effect) : Prop :=
-  ∃ change : Case.Change, e.part.1 ≤ change.1 ∧ change.1 ≤ d.relocs[e.record]!.offset ∧ change.1+change.2 = e.part.1+e.part.2 ∧ (∀ q, e.part.1 ≤ q → q < e.part.1+e.part.2 → Outside change q → l[q]? = old[q]?) ∧
+  ∃ change : Case.Change, e.part.1 ≤ change.1 ∧ change.1 ≤ d.relocs[e.record]!.offset ∧ change.1+change.2 ≤ e.part.1+e.part.2 ∧ (d.relocs[e.record]!.code ≠ 35 → change.1+change.2 = e.part.1+e.part.2) ∧ (∀ q, e.part.1 ≤ q → q < e.part.1+e.part.2 → Outside change q → l[q]? = old[q]?) ∧
     SectionMeans.Good c base file d start keeps d.relocs[e.record]! d.relocs[e.record+1]? e.pair change
 
 /-- **Bald's loop leaves a section that the claim accepts.** The file has the bytes that it leaves, the layout gives a place for them, and each record is right (`Right`), which `holds` of its
@@ -104,13 +104,14 @@ theorem All.right {l' l : L} {first : Std.Usize} {es : List Effect} {count : Nat
         ((∀ n < (c.data i).relocs.size, SectionMeans.anchors c c.program.atoms[i]!.file (c.data i).relocs[n]! = false) → start = none) →
         (∀ e ∈ es, Right c base c.program.atoms[i]!.file (c.data i) (SectionMeans.origin c base c.program.atoms[i]!.file (c.data i) start) keeps old u.val e) →
         (∀ w ∈ c.view.writes c.bytes, w.1+w.2 ≤ base ∨ base+(c.data i).size ≤ w.1 ∨
-          ∃ e ∈ es, base+(c.data i).relocs[e.record]!.offset = w.1 ∧ (c.data i).relocs[e.record]!.offset+w.2 ≤ e.part.1+e.part.2) → c.holds i base = true := by
+          ∃ e ∈ es, (c.data i).relocs[e.record]!.code ≠ 35 ∧ base+(c.data i).relocs[e.record]!.offset = w.1 ∧ (c.data i).relocs[e.record]!.offset+w.2 ≤ e.part.1+e.part.2) → c.holds i base = true := by
   obtain ⟨u,run,size,effects,rest⟩ := all.run apart s big copied
   refine ⟨u,run,size,effects,rest,fun c i base p start keeps count wide data placed there starts alone good loader => ?_⟩
   obtain ⟨_,inside,each⟩ := all.records
   have taken := all.taken
   -- The change of each record.
-  have some_ : ∀ n, ∃ change : Case.Change, ∀ e ∈ es, e.record = n → e.part.1 ≤ change.1 ∧ change.1 ≤ (c.data i).relocs[e.record]!.offset ∧ change.1+change.2 = e.part.1+e.part.2 ∧
+  have some_ : ∀ n, ∃ change : Case.Change, ∀ e ∈ es, e.record = n → e.part.1 ≤ change.1 ∧ change.1 ≤ (c.data i).relocs[e.record]!.offset ∧ change.1+change.2 ≤ e.part.1+e.part.2 ∧
+      ((c.data i).relocs[e.record]!.code ≠ 35 → change.1+change.2 = e.part.1+e.part.2) ∧
       (∀ q, e.part.1 ≤ q → q < e.part.1+e.part.2 → Outside change q → u.val[q]? = old[q]?) ∧
       SectionMeans.Good c base c.program.atoms[i]!.file (c.data i) (SectionMeans.origin c base c.program.atoms[i]!.file (c.data i) start) keeps (c.data i).relocs[e.record]! (c.data i).relocs[e.record+1]? e.pair change := by
     intro n
@@ -125,7 +126,7 @@ theorem All.right {l' l : L} {first : Std.Usize} {es : List Effect} {count : Nat
     rcases each n (by omega) (by omega) with ⟨e,mem,is⟩ | ⟨e,mem,pair,is⟩
     · subst is
       rw [(taken e mem).2]
-      exact (fits _ e mem rfl).2.2.2.2
+      exact (fits _ e mem rfl).2.2.2.2.2
     · rw [← is] at free
       change joins es e.record = false at free
       rw [(taken e mem).2,pair] at free; cases free
@@ -137,7 +138,7 @@ theorem All.right {l' l : L} {first : Std.Usize} {es : List Effect} {count : Nat
   · intro q lt
     by_cases covered : ∃ e ∈ es, ¬Outside e.part q
     · obtain ⟨e,mem,in_⟩ := covered
-      obtain ⟨low,-,high,same,-⟩ := fits _ e mem rfl
+      obtain ⟨low,-,high,-,same,-⟩ := fits _ e mem rfl
       by_cases out : Outside (what e.record) q
       · refine .inr ?_
         have := same q (by unfold Outside at in_; omega) (by unfold Outside at in_; omega) out
@@ -154,10 +155,11 @@ theorem All.right {l' l : L} {first : Std.Usize} {es : List Effect} {count : Nat
       rw [List.getElem?_eq_getElem (by omega),List.getElem?_eq_getElem (by omega)] at this
       rw [there q (by omega),data q (by omega),Option.some.inj this]
   · intro w mem
-    rcases loader w mem with h | h | ⟨e,own,at_,le⟩
+    rcases loader w mem with h | h | ⟨e,own,other,at_,le⟩
     · exact .inl h
     · exact .inr (.inl h)
-    · obtain ⟨-,low,high,-⟩ := fits _ e own rfl
+    · obtain ⟨-,low,-,high,-⟩ := fits _ e own rfl
+      have high := high other
       have := (inside e own).2
       exact .inr (.inr ⟨e.record,by omega,at_,e.record,by omega,(taken e own).1,low,by omega⟩)
 

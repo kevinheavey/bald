@@ -1,5 +1,6 @@
 import SectionRight
 import ApplyMerged
+import ApplyGoes
 import GotGoes
 import ThreadWritten
 import FileRows
@@ -27,7 +28,7 @@ theorem direct_no {s : Slice Std.U8} (rec : Apply.Record S r t n k) (wide : t �
   · simp only [row.Section.direct,on_,ite_false,Bool.false_eq_true]
 
 /-- **One turn for a relocation that is not an ordinary field.** `run` says what `apply` does to a section whose bytes in `part` are the ones of the input. -/
-theorem changed {pair : Bool} {part : Nat × Nat} {Q : Slice Std.U8 → Prop} (at_ : bald_reloc_records.Relocations.at relas i = ok r) (p : Apply.Plain M look l S r t n k v a)
+theorem changed {pair : Bool} {part : Nat × Nat} {Q : Slice Std.U8 → Prop} (at_ : bald_reloc_records.Relocations.at relas i = ok r) (p : Apply.Goes M look l S r t n k v a)
     (code : t ≠ bald_elf_types.R_X86_64_64 ∧ t ≠ bald_elf_types.R_X86_64_PC32 ∧ t ≠ bald_elf_types.R_X86_64_PLT32) (narrow : t ≠ bald_elf_types.R_X86_64_32)
     (next : j.val = i.val+1+pair.toNat) (room : part.1+part.2 ≤ old.length) (inside : k.val ≤ old.length)
     (run : ∀ s : Slice Std.U8, Apply.Roomy s → s.val.length = old.length → Same part s.val old →
@@ -38,7 +39,7 @@ theorem changed {pair : Bool} {part : Nat × Nat} {Q : Slice Std.U8 → Prop} (a
   local_ := fun _ size same ⟨t,long,_,is,holds⟩ => ⟨t,long,size,fun q low high => (is q low high).trans (same q low high),holds⟩
   run := fun s big size fresh => by
     obtain ⟨u,go,long,rest,holds⟩ := run s big size fresh
-    exact ⟨r,u,at_,long,rest,⟨u,long,long,fun _ _ _ => rfl,holds⟩,.inr ⟨direct_no p.toRecord code.1 narrow,Apply.row_applied D I false p (by omega) code go⟩⟩
+    exact ⟨r,u,at_,long,rest,⟨u,long,long,fun _ _ _ => rfl,holds⟩,.inr ⟨direct_no p.toRecord code.1 narrow,p.row D I false s u _ (by omega) (Apply.store_applied M I p.toRecord code go)⟩⟩
 
 /-- A part of a section is code in the file for good. -/
 theorem code_in {c : Case} {base p lo m : Nat} {l : List Std.U8} (near : c.near base l.length = some p) (bytes : ∀ q (h : q < l.length), Relr.Elf.bytes c.bytes (p+q) = l[q].val)
@@ -77,7 +78,7 @@ theorem fresh_of {i : ApplyInput (σ := σ)} {s : Slice Std.U8} {m b : Nat} (sam
   exact same _ (by dsimp only; omega) (by dsimp only; omega)
 
 /-- **One turn that relaxes a use of the GOT.** `first` says that Bald does relax it, for a section that is as the input there. -/
-theorem got_step (at_ : bald_reloc_records.Relocations.at relas i = ok r) (p : Apply.Plain M look l S r t n k v a) (kinds : t.val = 9 ∨ t.val = 41 ∨ t.val = 42 ∨ t.val = 43)
+theorem got_step (at_ : bald_reloc_records.Relocations.at relas i = ok r) (p : Apply.Goes M look l S r t n k v a) (kinds : t.val = 9 ∨ t.val = 41 ∨ t.val = 42 ∨ t.val = 43)
     (named : ∃ target, Apply.Named (Apply.input S r t n k v a) target) (next : j.val = i.val+1) (flat : r.r_offset.val = k.val) (start : GotWritten.reach t.val ≤ k.val) (room : k.val+4 ≤ old.length)
     (src : ∀ q ≤ GotWritten.reach t.val, old[k.val-q]? = S.src.val[k.val-q]?) (map : ∀ b, t.val = 43 → GotWritten.old (Apply.input S r t n k v a) 3 = some b → b < 128)
     {s₀ t₀ : Slice Std.U8} (room₀ : k.val+4 ≤ s₀.val.length) (first : Apply.Relaxed s₀ (Apply.input S r t n k v a) true t₀) :
@@ -126,7 +127,8 @@ theorem got_right {c : Case} {base file p Sym : Nat} {d : Contribution} {start_ 
     rcases which with h | h
     · omega
     · exact Nat.le_of_eq h
-  refine ⟨(d.relocs[at']!.offset-back,back+4),?_,Nat.sub_le _ _,?_,?_,?_⟩
+  refine ⟨(d.relocs[at']!.offset-back,back+4),?_,Nat.sub_le _ _,?_,fun _ => ?_,?_,?_⟩
+  · unfold got_part; dsimp only; omega
   · unfold got_part; dsimp only; omega
   · unfold got_part; dsimp only; omega
   · intro q low high out

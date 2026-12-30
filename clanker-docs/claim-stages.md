@@ -684,18 +684,34 @@ relocations is right by itself, its other bytes are those of the input, and the 
   around a GOTPCREL, GOTPCRELX, REX_GOTPCRELX or CODE_4_GOTPCRELX field, and changes nothing else in the section. Assumed: the bytes of the instruction before its field are still those of the input
   (`Fresh`), the file has what Bald wrote (`Filed`), and what the symbol and the output are (`Fine`). [GotExample](../verification/aeneas/GotExample.lean) has a static program that meets all of this.
 - [ThreadMeans](../verification/ThreadMeans.lean): an access to a thread-local variable keeps its form, and the word in the GOT holds what it is for.
-- [ThreadRelax](../verification/ThreadRelax.lean): a program changes such an access into a cheaper one. By [ThreadWritten](../verification/aeneas/ThreadWritten.lean), Bald writes such code in GNU mode
+- [ThreadRelax](../verification/ThreadRelax.lean): a program changes such an access into a cheaper one. [ThreadWholeBlock](../verification/ThreadWholeBlock.lean) has both for
+  the descriptor of the whole block, `_TLS_MODULE_BASE_`. By [ThreadWritten](../verification/aeneas/ThreadWritten.lean), Bald writes such code in GNU mode
   whenever it changes an access, with a number for a variable of the program and through a word of the GOT for one of a library. Assumed is `Filed` as above, that the word of the GOT
   has the distance, that the number leads to the variable (`owns`), and that the next relocation calls `__tls_get_addr` (`Calls`).
   [ThreadLoadExample](../verification/aeneas/ThreadLoadExample.lean) has a static program with one variable. Not done are code for x32, and local dynamic in LLD mode, which subtracts from the thread pointer.
 
 **For a whole section**, `All.right` in [SectionRight](../verification/aeneas/SectionRight.lean) puts these together: Bald's loop over its relocations leaves a section that `Case.holds` accepts, if each turn
-is right by itself (`Right`) and no two turns share a byte. A turn has the bytes of its instruction and field as its part, so what an earlier turn wrote right before the instruction does no harm.
-[SectionKinds](../verification/aeneas/SectionKinds.lean) has the turns that relax a use of the GOT, [SectionThreads](../verification/aeneas/SectionThreads.lean) those that change an access to a thread-local
-variable, and [SectionWords](../verification/aeneas/SectionWords.lean) those that write a field (`word_right`, and `thread_right` for accesses that Bald keeps). [SectionExample](../verification/aeneas/SectionExample.lean)
-runs the loop over a call, a load from the GOT and a load of a thread-local distance right behind each other. Still assumed: that the values in Bald's tables are the addresses of the symbols and slots, that the
-loader writes only to fields of these relocations, and that Bald works through the whole table in one part (`parts::split` can divide long ones). Not covered are sections with erased bytes or flipped branches, and
-references to discarded sections.
+is right by itself (`Right`) and no two turns share a byte. A turn has the bytes of its instruction and field as its part, so what an earlier turn wrote right before the instruction does no harm. Each kind of
+turn has two theorems. The first (`..._step`) is about Bald: it writes nothing but its part. The second (`..._right`) is about the file:
+
+| Relocations | Bald | File |
+|---|---|---|
+| fields, also for a merged section, or a call of a library's function through the PLT | `word_step`, `goes_step` | `word_right` |
+| words of 8 bytes, whatever Bald leaves for the loader | `pointer_step` | `pointer_right`, from the loader's relocation |
+| uses of a word of the GOT that stay | `word_step`, `goes_step` | `address_right`, from what the word holds (`Spots.holds`) |
+| uses of the GOT that Bald makes direct | `got_step` | `got_right` |
+| accesses to a thread-local variable through the GOT that stay | `goes_step` | `slot_right`, from what the word holds |
+| distances of thread-local variables | `goes_step` | `distance_right` |
+| accesses to thread-local variables that Bald makes cheaper, and the calls of descriptors | `thread_step` | `thread_changed` and `call_right` |
+
+The theorems are in [SectionWords](../verification/aeneas/SectionWords.lean), [SectionKinds](../verification/aeneas/SectionKinds.lean), [SectionThreads](../verification/aeneas/SectionThreads.lean) and
+[SectionSlots](../verification/aeneas/SectionSlots.lean). [SectionExample](../verification/aeneas/SectionExample.lean) runs the loop over a call, a load from the GOT and a load of a thread-local distance right behind
+each other, and [AccessExample](../verification/aeneas/AccessExample.lean) over general dynamic, local dynamic,
+a descriptor, and the descriptor of the block (`_TLS_MODULE_BASE_`). [GoesExample](../verification/aeneas/GoesExample.lean) has a call through the PLT,
+[LibraryExample](../verification/aeneas/LibraryExample.lean) the accesses of a shared library, and [SlotsExample](../verification/aeneas/SlotsExample.lean) a file with words of the GOT.
+
+Still assumed: that the values in Bald's tables are the addresses of the symbols and slots, that the loader writes only to fields of these relocations, and that Bald works through the whole table in one part
+(`parts::split` can divide long ones). Not covered are sections with erased bytes or flipped branches, and references to discarded sections.
 
 They assume what the linker's own stage has to give: the new bytes, that the loader leaves them alone, and that the address is one for the symbol. `Fine` leaves out four things that Bald does and the claim doesn't accept, or not always. None of them is a
 wrong link as far as we know: a call with other padding (`-z call-nop`), an operation on 32 bits with an address of 2 GiB or more, and for a relocation of the old kind (GOTPCREL) a load
