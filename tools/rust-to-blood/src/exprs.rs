@@ -557,11 +557,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     pub fn mono<T: TypeFoldable<rustc_middle::ty::TyCtxt<'tcx>>>(&self, value: T) -> T {
-        self.tr.tcx.instantiate_and_normalize_erasing_regions(
+        self.tr.messages(self.tr.tcx.instantiate_and_normalize_erasing_regions(
             self.args,
             self.tr.env(),
             ty::EarlyBinder::bind(self.tr.tcx, value),
-        )
+        ))
     }
 
     pub fn et(&self, e: ExprId) -> Ty<'tcx> {
@@ -2240,6 +2240,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         self.at = span;
         if let Some(number) = self.chosen(e)? {
             return Ok(number);
+        }
+        if self.makes_message(e) {
+            let text = self.format_text(e)?;
+            return Ok(if text.contains("${") { self.temp("message", "str", &text) } else { text });
         }
         let thir = self.thir.clone();
         let t = self.et(e);

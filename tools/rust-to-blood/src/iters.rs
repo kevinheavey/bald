@@ -1839,7 +1839,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         name
                     });
                 }
-                if self.tr.has_boxed_once(of.peel_refs()) && self.is_path(&whole_base) {
+                // A view of a path that leaves the function is one of the list only if the place says so.
+                let leaves = self.tr.named(of) == Some(crate::paths::Named::PathBuf)
+                    && t.is_ref()
+                    && self.output.is_some_and(|t| self.tr.refers(t));
+                if (leaves || self.tr.has_boxed_once(of.peel_refs())) && self.is_path(&whole_base) {
                     // Blood passes such an item to a function only by its place.
                     let i = self.fresh("i");
                     lines!(format!("for {i} in 0..{whole_base}.len()"), |_cx| format!("{whole_base}[{i}]"));

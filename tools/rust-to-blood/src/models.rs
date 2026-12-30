@@ -214,6 +214,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if let Some(place) = self.entry_place(&name, args, span)? {
             return Ok(Some(place));
         }
+        if let Some(place) = self.entered_place(&name, args, span)? {
+            return Ok(Some(place));
+        }
         let (found, found_args) = self.resolve(def, generic, span)?;
         if let Some(place) = self.storage_call(found, found_args, args, span)? {
             return Ok(Some(place));
@@ -1109,6 +1112,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 format!("{}.len() == 0", atom(&a[0]))
             }
             "str::as_bytes" | "String::as_bytes" => format!("rs.bytes({})", a[0]),
+            "memmem::find" => format!("rs.find_bytes({}, {}, 0)", a[0], a[1]),
+            "memmem::rfind" => format!("std.bytes.rfind({}, {})", a[0], a[1]),
+            "Finder::new" => match first.unwrap().kind() {
+                ty::Slice(_) | ty::Array(..) => format!("std.slice.to_vec({})", a[0]),
+                ty::Str => format!("std.slice.to_vec(rs.bytes({}))", a[0]),
+                _ => return no(span, format!("`{name}` of `{}`", ts[0])),
+            },
+            "Finder::into_owned" => a[0].clone(),
+            "Finder::needle" => format!("{}[..]", atom(&a[0])),
+            "Finder::find" => format!("rs.find_bytes({}, {}, 0)", a[1], a[0]),
             "Vec::new" | "Vec::from" if name == "Vec::new" => self.empty(output, span)?,
             "String::new" => "\"\"".into(),
             "Option::is_some" => format!("{} is .Some(_)", atom(&a[0])),

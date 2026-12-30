@@ -1292,3 +1292,20 @@ fn parts_and_captures() {
     assert!(is_there(|n| n == 2, 2));
     assert_eq!([same_part(&[1, 2, 1], 0), same_part(&[1, 2, 1], 1), same_part(&[1, 2, 1], 2)], [Some(true), Some(false), None]);
 }
+
+/// A guard over a part of a list.
+fn kind(bytes: &[u8]) -> u32 {
+    let head = [bytes[1], bytes[2], bytes[3]];
+    match u32::from(bytes[0]) {
+        0 => 1,
+        3 | 4 if head[1..] == [0u8; 2] => 2,
+        n if head[..2] != [1, 1] => n,
+        _ => 3,
+    }
+}
+
+#[test]
+fn parts_in_guards() {
+    let all = [[0, 1, 1, 1], [3, 9, 0, 0], [4, 1, 1, 0], [4, 1, 2, 0], [7, 0, 0, 0]];
+    assert_eq!(all.map(|bytes| kind(&bytes)), [1, 2, 3, 4, 7]);
+}

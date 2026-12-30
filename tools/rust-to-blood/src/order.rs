@@ -577,6 +577,9 @@ impl<'tcx> Cx<'_, 'tcx> {
         if !item.is_ref() && !matches!(item.kind(), ty::Tuple(ts) if ts.iter().all(|t| t.is_ref())) {
             return no(span, format!("taking the items out of `{t}`"));
         }
+        if part != "values" && self.tr.table_key(args.type_at(0), span)?.is_some() {
+            return no(span, format!("reading the keys of `{t}`"));
+        }
         let place = self.steady(table)?;
         let list = |cx: &mut Self, at: usize, call: &str| -> R<Src<'tcx>> {
             let shown = cx.tr.ty(args.type_at(at), span)?;

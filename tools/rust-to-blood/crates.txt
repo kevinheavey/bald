@@ -80,6 +80,7 @@ bald-itanium-demangle-parse
 bald-itanium-demangle-print
 bald-jobserver-tokens
 bald-layout-address-dependence
+bald-layout-assign-finish
 bald-layout-unloaded
 bald-library-target
 bald-llvm-assembly-symbols

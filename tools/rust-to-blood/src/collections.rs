@@ -7,7 +7,7 @@ use crate::exprs::{Clo, Cx, Var, atom, braces, is_literal, split_tuple, thir_of}
 use crate::iters::{Pipe, Src, Stage};
 use crate::models::generic_first;
 use crate::paths::Named;
-use crate::tr::{FnOut, R, Tr, no, unsuffixed};
+use crate::tr::{FnOut, R, Tr, field_name, no, unsuffixed};
 use rustc_hir::def_id::LocalDefId;
 use rustc_middle::thir::{self, ExprId, ExprKind};
 use rustc_middle::ty::consts::ConstExt;
@@ -100,9 +100,14 @@ impl<'tcx> Tr<'tcx> {
                 format!("std.BinaryHeap<{}>", self.ty(first, span)?)
             }
             _ => {
-                let key = self.ty(first, span)?;
+                let made = self.table_key(first, span)?;
+                let hashed = made.is_some();
+                let key = match made {
+                    Some(name) => name,
+                    None => self.ty(first, span)?,
+                };
                 let by_text = name == "HashSet" && self.text_key(first).is_some();
-                if !by_text && !self.has_hash(first, span)? {
+                if !by_text && !hashed && !self.has_hash(first, span)? {
                     return no(span, format!("a hash table of `{first}`"));
                 }
                 if by_text {
@@ -266,6 +271,9 @@ impl<'tcx> Tr<'tcx> {
                 if self.hashed.contains(&name) {
                     return Ok(true);
                 }
+                if self.table_keys.contains_key(&name) || self.hash_by_hand(t, &name, span)? {
+                    return Ok(true);
+                }
                 if !self.derived_eq(t) {
                     return Ok(false);
                 }
@@ -280,6 +288,94 @@ impl<'tcx> Tr<'tcx> {
             }
             _ => false,
         })
+    }
+
+    /// Write `Eq` and `Hash` for a struct in which Blood can't derive them, because of a `&str`
+    /// or an array. Rust's own `Hash` doesn't matter: equal keys hash alike with each.
+    fn hash_by_hand(&mut self, t: Ty<'tcx>, name: &str, span: Span) -> R<bool> {
+        let ty::Adt(def, args) = t.kind() else { return Ok(false) };
+        if !def.is_struct() || !self.same_parts(t) {
+            return Ok(false);
+        }
+        let (mut hashes, mut equal, mut plain) = (Vec::new(), Vec::new(), true);
+        for f in &def.non_enum_variant().fields {
+            let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+            let at = format!("a.{}", field_name(f));
+            let hash = self.part_hash(field, &at);
+            plain &= hash.is_none();
+            hashes.push(match hash {
+                Some(hash) => hash,
+                None if self.has_hash(field, span)? => at.clone(),
+                None => return Ok(false),
+            });
+            equal.push(format!("{at} == b.{}", field_name(f)));
+        }
+        if plain {
+            return Ok(false);
+        }
+        let eq = if self.derived_eq(t) {
+            String::new()
+        } else {
+            format!(
+                "impl std.Eq for {name} {{\nfn eq(a: {name}, b: {name}) -> bool {{ {} }}\n}}\n\n",
+                equal.join(" && ")
+            )
+        };
+        self.write_hash(name, &eq, hashes);
+        self.table_keys.insert(name.to_owned(), name.to_owned());
+        Ok(true)
+    }
+
+    fn write_hash(&mut self, name: &str, eq: &str, mut parts: Vec<String>) {
+        // Blood hashes tuples of up to four.
+        while parts.len() > 4 {
+            let rest = parts.split_off(parts.len() - 4);
+            parts.push(format!("({})", rest.join(", ")));
+        }
+        let of = if parts.len() == 1 { parts.remove(0) } else { format!("({})", parts.join(", ")) };
+        let text =
+            format!("{eq}impl std.Hash for {name} {{\nfn hash(a: {name}) -> u64 {{ std.Hash.hash({of}) }}\n}}\n");
+        self.type_text.get_mut(name).unwrap().push_str(&format!("\n{text}"));
+    }
+
+    /// What to hash for a part that has no `Hash`, or is a text that is lent.
+    fn part_hash(&self, t: Ty<'tcx>, at: &str) -> Option<String> {
+        match t.kind() {
+            ty::Array(of, _)
+                if matches!(of.kind(), ty::Uint(_) | ty::Int(_))
+                    && !matches!(of.kind(), ty::Uint(ty::UintTy::U128) | ty::Int(ty::IntTy::I128)) =>
+            {
+                Some(format!("{at}[..]"))
+            }
+            ty::Ref(_, of, ty::Mutability::Not) if of.is_str() => Some(at.to_owned()),
+            _ => None,
+        }
+    }
+
+    /// The struct that stands for a key of arrays in a hash table, since only a type of the package
+    /// can be given a `Hash`. Going over such keys is refused.
+    pub fn table_key(&mut self, t: Ty<'tcx>, span: Span) -> R<Option<String>> {
+        let hashes: Vec<_> = match t.kind() {
+            ty::Array(..) => self.part_hash(t, "a.key").into_iter().collect(),
+            ty::Tuple(ts) if ts.iter().any(|t| t.is_array()) => {
+                ts.iter().enumerate().filter_map(|(i, t)| self.part_hash(t, &format!("a.key.{i}"))).collect()
+            }
+            _ => return Ok(None),
+        };
+        if hashes.len() != if let ty::Tuple(ts) = t.kind() { ts.len() } else { 1 } {
+            return Ok(None);
+        }
+        let shown = self.ty(t, span)?;
+        let of = format!("key {shown}");
+        if let Some(name) = self.table_keys.get(&of) {
+            return Ok(Some(name.clone()));
+        }
+        let short = self.short(t);
+        let name = self.unique(format!("Key_{short}"));
+        self.table_keys.insert(of, name.clone());
+        self.type_text.insert(name.clone(), format!("@derive(Copy, Eq)\npub struct {name} {{\nkey: {shown}\n}}\n"));
+        self.write_hash(&name, "", hashes);
+        Ok(Some(name))
     }
 
     /// The type that a tree has for its keys or values of type `t`.
@@ -422,6 +518,12 @@ impl<'tcx> Cx<'_, 'tcx> {
             }
             return Ok(self.own_array(x.trim_start_matches("move "), key, span)?.unwrap());
         }
+        if !tree && let Some(name) = self.tr.table_key(key, span)? {
+            if given.peel_refs() != key {
+                return no(span, format!("finding a `{key}` by a `{given}`"));
+            }
+            return Ok(format!("{name} {{ key: {} }}", x.trim_start_matches("move ")));
+        }
         let (given, key) = (given.peel_refs(), key.peel_refs());
         let text = |t: Ty<'tcx>, cx: &Self| t.is_str() || cx.tr.adt_is(t, "String");
         let x = x.trim_start_matches("move ").to_owned();
@@ -488,10 +590,14 @@ impl<'tcx> Cx<'_, 'tcx> {
         if tree { self.own(x, t, span) } else { self.table_item(x, t, span) }
     }
 
-    pub fn key_to_keep(&mut self, tree: bool, x: &str, t: Ty<'tcx>, span: Span) -> R<String> {
-        match if tree { self.own_array(x, t, span)? } else { None } {
+    /// The same for a key.
+    pub fn key_to_keep(&mut self, tree: bool, x: &str, given: Ty<'tcx>, key: Ty<'tcx>, span: Span) -> R<String> {
+        if !tree && self.tr.table_key(key, span)?.is_some() {
+            return self.sought_key(x.to_owned(), given, key, tree, span);
+        }
+        match if tree { self.own_array(x, given, span)? } else { None } {
             Some(text) => Ok(text),
-            None => self.to_keep(tree, x, t, span),
+            None => self.to_keep(tree, x, given, span),
         }
     }
 
@@ -519,7 +625,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             let parts = split_tuple(&x).unwrap_or_else(|| vec![format!("{x}.0"), format!("{x}.1")]);
             // `extend` also takes pairs of references to `Copy` values.
             let side = |given: Ty<'tcx>, wanted: Ty<'tcx>| if wanted.is_ref() { given } else { given.peel_refs() };
-            let mut k = self.key_to_keep(tree, &parts[0], side(ts[0], key), span)?;
+            let mut k = self.key_to_keep(tree, &parts[0], side(ts[0], key), key, span)?;
             let v = self.to_keep(tree, &parts[1], side(ts[1], args.type_at(1)), span)?;
             if last {
                 let shown = self.tr.kept(key, span)?;
@@ -531,7 +637,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             return Ok(true);
         }
         let given = if key.is_ref() { item } else { item.peel_refs() };
-        let mut k = self.key_to_keep(tree, x, given, span)?;
+        let mut k = self.key_to_keep(tree, x, given, key, span)?;
         if last {
             let shown = self.tr.kept(key, span)?;
             k = self.temp("key", &shown, &k);
@@ -926,10 +1032,10 @@ impl<'tcx> Cx<'_, 'tcx> {
             })?;
             for (i, (x, &e)) in texts.iter_mut().zip(args).enumerate().skip(1) {
                 let given = cx.et(e);
-                *x = if !look && i == 1 {
-                    cx.key_to_keep(tree, x, given, span)?
-                } else if look {
+                *x = if look {
                     cx.sought_key(std::mem::take(x), given, key, tree, span)?
+                } else if i == 1 {
+                    cx.key_to_keep(tree, x, given, key, span)?
                 } else {
                     cx.to_keep(tree, x, given, span)?
                 };
@@ -1093,7 +1199,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         let mut texts = self.operands(args, |cx, i, e| if i == 0 { cx.mut_place(e) } else { cx.val(e) })?;
         for (i, (x, &e)) in texts.iter_mut().zip(args).enumerate().skip(1) {
             let given = self.et(e);
-            *x = if i == 1 { self.key_to_keep(true, x, given, span)? } else { self.own(x, given, span)? };
+            *x = if i == 1 { self.key_to_keep(true, x, given, given, span)? } else { self.own(x, given, span)? };
         }
         self.push(format!("std.BTreeMap.insert(mut {}, {}, {})", texts[0], texts[1], texts[2]));
         Ok(())

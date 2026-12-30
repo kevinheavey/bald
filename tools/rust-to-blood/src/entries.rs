@@ -42,8 +42,11 @@ impl<'tcx> Cx<'_, 'tcx> {
         self.tr.ty(of, span)?;
         let texts = self.operands(&args, |cx, i, e| if i == 0 { cx.mut_place(e) } else { cx.val(e) })?;
         let map = self.settled_place(&texts[0])?;
-        let shown = self.tr.ty(key, span)?;
-        let key_name = self.temp("key", &shown, &texts[1]);
+        let (shown, given) = match self.tr.table_key(key, span)? {
+            Some(name) if !tree => (name, self.key_to_keep(tree, &texts[1], key, key, span)?),
+            _ => (self.tr.ty(key, span)?, texts[1].clone()),
+        };
+        let key_name = self.temp("key", &shown, &given);
         let owner = if tree { "std.BTreeMap" } else { "std.Map" };
         let there = self.temp("there", "bool", &format!("{owner}.contains({map}, {key_name})"));
         let entry = Entry { map, key: key_name, of: (key, value), tree };
@@ -139,6 +142,23 @@ impl<'tcx> Cx<'_, 'tcx> {
         Ok(true)
     }
 
+    /// `entry.get_mut()` and `entry.into_mut()`, for an occupied entry.
+    pub fn entered_place(&mut self, name: &str, args: &[ExprId], span: Span) -> R<Option<String>> {
+        if !matches!(name, "OccupiedEntry::get_mut" | "OccupiedEntry::into_mut") {
+            return Ok(None);
+        }
+        let Some(entry) = self.entry_of(args[0]) else { return no(span, "an entry from elsewhere") };
+        if entry.tree || self.tr.refers(entry.of.0) || self.tr.refers(entry.of.1) {
+            return no(span, format!("`{name}` of this map"));
+        }
+        let at = format!("std.Map.index_of_opt({}, {}) ?? std.u64.MAX", entry.map, entry.key);
+        let at = self.temp("at", "u64", &at);
+        self.fixed.insert(at.clone());
+        let values = self.fresh("values");
+        self.push(format!("let {values} = std.Map.values_view_mut(mut {})", entry.map));
+        Ok(Some(format!("{values}[{at}]")))
+    }
+
     pub fn entry_call(&mut self, name: &str, args: &[ExprId], t: Ty<'tcx>, span: Span) -> R<Option<String>> {
         let method = match name.split_once("::") {
             Some(("OccupiedEntry", method)) => method,
@@ -149,6 +169,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         let Entry { map, key, of, tree } = entry;
         let owner = if tree { "std.BTreeMap" } else { "std.Map" };
         Ok(Some(match method {
+            "key" if !tree && self.tr.table_key(of.0, span)?.is_some() => format!("{key}.key"),
             "key" => key,
             "get" => {
                 let found = self.found_at(tree, &map, &key, of.1, t, span)?;

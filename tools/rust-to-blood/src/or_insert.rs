@@ -47,10 +47,14 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
         let given = match by_ref {
             true => self.sought_key(texts[1].clone(), self.et(of[1]), key, false, span)?,
-            false => self.to_keep(tree, &texts[1], key, span)?,
+            false => self.key_to_keep(tree, &texts[1], key, key, span)?,
+        };
+        let key_type = match self.tr.table_key(key, span)? {
+            Some(name) if !tree => name,
+            _ if tree => self.tr.kept(key, span)?,
+            _ => self.tr.ty(key, span)?,
         };
         self.no_array_key(map, "an entry", span)?;
-        let key_type = if tree { self.tr.kept(key, span)? } else { self.tr.ty(key, span)? };
         if in_place && place.starts_with("values") {
             // Blood takes the list of values for a view of the outer map, and changes nothing in it.
             return no(span, "an entry of a map in an entry of a map");
