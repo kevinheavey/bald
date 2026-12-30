@@ -288,7 +288,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             let vars = self.vars.clone();
             let (text, conds, lines) = if mutable {
                 let (text, conds, back, lets, changed) = self.taking(&arm.pattern, &place, t)?;
-                let lines = self.taken_arm(back, lets, changed, false, |cx| {
+                let lines = self.taken_arm(back, lets, changed, false, None, |cx| {
                     cx.buffer(|cx| cx.seek(arm.body, sought)).map(|b| b.0)
                 })?;
                 (text, conds, lines)

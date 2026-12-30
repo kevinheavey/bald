@@ -7,6 +7,7 @@ bald-ar
 bald-archive-extract
 bald-archive-providers
 bald-args-brackets
+bald-args-build-id
 bald-args-gnu-clusters
 bald-args-last-wins
 bald-args-threads
@@ -45,6 +46,7 @@ bald-elf-abi
 bald-elf-amdgpu
 bald-elf-arm-pc
 bald-elf-drift
+bald-elf-error-policy
 bald-elf-hash
 bald-elf-i386
 bald-elf-image-headers
@@ -61,6 +63,7 @@ bald-elf-reloc-names
 bald-elf-relr
 bald-elf-replace-arch
 bald-elf-replace-first-copy
+bald-elf-replace-merged
 bald-elf-replace-pads
 bald-elf-replace-reloc
 bald-elf-replace-reloc-aarch64
@@ -88,6 +91,7 @@ bald-gcc-lto-policy
 bald-gcc-options
 bald-graph-components
 bald-i386-tls
+bald-icf-merge-targets
 bald-icf-relocations
 bald-icf-types
 bald-icf-unwind
@@ -145,6 +149,7 @@ bald-macho-incr-thunks
 bald-macho-indirect-slots
 bald-macho-known-addresses
 bald-macho-live
+bald-macho-profile-chain
 bald-macho-read
 bald-macho-references
 bald-macho-rel
@@ -152,6 +157,7 @@ bald-macho-rel-symbols
 bald-macho-reloc-field
 bald-macho-section-merge
 bald-macho-section-name
+bald-macho-section-renames
 bald-macho-stubs
 bald-macho-types
 bald-macho-unwind
@@ -189,11 +195,13 @@ bald-pe-asan-libs
 bald-pe-definition-types
 bald-pe-fast-reloc
 bald-pe-icf-types
+bald-pe-incr-collected
 bald-pe-incr-dependencies
 bald-pe-incr-load-order
 bald-pe-incr-place-aliases
 bald-pe-incr-placed
 bald-pe-incr-pseudo-patch
+bald-pe-incr-sections
 bald-pe-incr-unwinds
 bald-pe-library-machine
 bald-pe-output-field
@@ -219,6 +227,7 @@ bald-riscv-encoding
 bald-riscv-isa-implications
 bald-script-clause-policy
 bald-script-decls
+bald-script-dot
 bald-script-env
 bald-script-expr
 bald-script-name
