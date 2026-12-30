@@ -2276,7 +2276,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(Some(text));
         }
         if method == "collect"
-            && let Some(text) = self.collected_by_hand(args[0], t, span)?
+            && let Some(text) = self.gathered(e, args[0], t, span)?
         {
             return Ok(Some(text));
         }
@@ -2732,33 +2732,6 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         );
         let list = self.collect(pipe, list, span)?;
         Ok(list.trim_start_matches("move ").to_owned())
-    }
-
-    /// `collect` into a type with its own `from_iter`, which is written out here.
-    fn collected_by_hand(&mut self, list: ExprId, t: Ty<'tcx>, span: Span) -> R<Option<String>> {
-        let tcx = self.tr.tcx;
-        if !matches!(t.kind(), ty::Adt(def, _) if def.did().is_local()) {
-            return Ok(None);
-        }
-        let lists = tcx.get_diagnostic_item(rustc_span::sym::FromIterator).unwrap();
-        let items = tcx.get_diagnostic_item(rustc_span::sym::Iterator).unwrap();
-        let item = tcx.associated_items(items).in_definition_order().find(|i| i.is_type()).unwrap().def_id;
-        let of = self.et(list);
-        let item = tcx.normalize_erasing_regions(
-            self.tr.env(),
-            ty::Unnormalized::new(Ty::new_projection(tcx, ty::IsRigid::No, item, [of])),
-        );
-        let from = tcx.associated_items(lists).in_definition_order().find(|i| i.is_fn()).unwrap().def_id;
-        let (def, args) = self.resolve(from, tcx.mk_args(&[t.into(), item.into(), of.into()]), span)?;
-        if !def.is_local() {
-            return Ok(None);
-        }
-        let output = self.tr.signature(def, args).output();
-        let made = self.expand_call(def, args, &[list], span, |cx, body| {
-            let returns = crate::exprs::has_return(&cx.thir);
-            cx.expanded(body, returns, output, span)
-        })?;
-        Ok(Some(made))
     }
 
     pub fn collect(&mut self, pipe: Pipe<'tcx>, t: Ty<'tcx>, span: Span) -> R<String> {

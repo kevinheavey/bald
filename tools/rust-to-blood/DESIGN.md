@@ -141,7 +141,8 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | An immutable static with a computed value is written with the value that rustc computed; lists of other than bytes behind references inside it are refused | Blood runs no such function at build time, and lets no function return a view of a constant list | R, P |
 | Each question whether the CPU has a feature is answered with no | Blood has no way to call the instructions, and Rust takes the same way on such a CPU. A test that compares the two ways compares one with itself in Blood | B |
 | `serde_json`, `rustc_demangle`, `rustix` and `libc` are refused | They are too large for a helper and rest on traits or raw handles that don't translate. No crate waits for one of them alone | C |
-| `ptr::eq` is refused, and so is a range of `char` around the surrogates | Small values are passed as copies, so addresses differ; Rust skips the surrogates and a range of numbers doesn't | R, P |
+| `ptr::eq(a, b) \|\| a == b` for bytes or texts is `a == b`. A listed `if` with `ptr::eq` that returns early what the rest of its function finds is left out | The address only saves time; `src/same_address.rs` compares the text of that `if` | C |
+| Another `ptr::eq` is refused, and so is a range of `char` around the surrogates | Small values are passed as copies, so addresses differ; Rust skips the surrogates and a range of numbers doesn't | R, P |
 | A thread is translated only if it is joined where it is started: `rs.on_stack` runs a function that gets copies of what the closure captures | Bald uses it for a deep stack. A Blood thread captures nothing and takes and gives nothing that holds a view; with no code beside it, nothing can change what was copied | B, R, P |
 | A `&[T]` field is a `Vec<T>` in a struct that a function pointer may change | Blood lends no struct with a slice in it to a function that it doesn't know | P |
 | A text parameter whose lifetime is nowhere else in the signature is `str`, not `view str` | Rust shows that the function can't store or return it, which Blood asks of the caller otherwise | R, P |
@@ -166,11 +167,17 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | Their fields without a Blood form are left out. Reading one, or giving it anything but its default, is refused. | Most crates only pass the storage on, and nothing they can observe is in these fields. | C, T |
 | What the storage keeps ends with the program, not with its last owner. A value whose end does something, or that can change there, is refused. | Only an effect at its end, a `Weak` or an address could show the difference, and those are refused. | C, P |
 | `ShortBytes`, a slice packed for its size, is a `[u8]`. `nul_len` is a search for the first zero byte. `ObjectFile::section_name` is `c_str` of the header's name. | Each uses raw memory only to say this about a slice, and shows no address. The table above stops if their types change. | C, T |
+| A `HashTable` in `ArenaAlloc` is one like any other. The allocator must be made for the table. | It only says where the table's memory is, which nothing observes. | C |
+| `MachoObject::parsed_index` is `None`. | It finds a symbol by its address, only to look up what the parser found out about its name. Without it the same is worked out from the name, which nothing in Bald changes. This costs a search and a hash per name. | C |
 | An `ObjectFile` with lengths of section names from elsewhere than `bald_input_parse` or another object is refused, unless there are none. | `section_name` looks a length up by the header's address. The parser measured them with `c_str`, and nothing in Bald changes a header's name. | C |
 | A value kept in a loop is refused if a variable from before the loop holds views in something, such as a list. | Blood takes the arena's slices of all rounds for one place, and lets no list with one take another. | P |
 | A parameter that is `&dyn Fn` or `&mut dyn FnMut` is a Blood closure | Every `Fn` parameter is one already | B, P |
 | `&&mut T` is read as `&T` | Nothing changes behind a shared reference | R |
 | `iter_mut().find(f)` as a place, and `and_then` with a lookup in its closure, are loops and `if`s that keep the index | Blood has no `mut` reference as a value | P |
+| A `&mut` that a `match` or `if` gives runs its arms as statements, which keep the indices, if all arms lead to one place but for these. Otherwise it is refused | Then the place has a name, and nothing is copied | P |
+| The index of a `&mut v[i]` in a variable is checked where that is made, unless the next line uses it first | The variable is only a name for the place in Blood; Rust panics there even if it is never used | R, T |
+| An enum can carry structs with a `&mut` field if each struct refers to one place only | The places are known then, whichever variant it is | P |
+| `collect` into a type of the crates is a call of its `from_iter`, written out | That is what Rust calls, and Blood has no type for the iterator | R, P |
 | `f(x)?`, where a function of the crate gives a `Result<&mut T, E>`, is written out in the caller, if both have the same error | The same; the function's early errors become the caller's `return` | P |
 | A parameter `Option<&mut T>` is a `bool` and a `mut T` beside it, which gets an empty value for `None` | Blood has no `mut` reference as a value; the function changes the `T` only if it is there | B, P |
 | `first_chunk_mut` copies the array and puts it back | Blood has no array inside a slice | B, P |

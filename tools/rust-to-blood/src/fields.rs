@@ -18,11 +18,27 @@ use rustc_span::Span;
 use crate::exprs::{Cx, Var};
 use crate::tr::{R, Tr, field_name, no};
 
-/// A struct type, and the places that its `&mut` fields refer to, in their order.
+/// The struct types that a value has or can have in it, each with the places that its `&mut`
+/// fields refer to, in their order.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Places {
-    of: DefId,
-    list: Vec<String>,
+pub struct Places(Vec<(DefId, Vec<String>)>);
+
+impl Places {
+    fn of(&self, def: DefId) -> Option<&Vec<String>> {
+        self.0.iter().find(|p| p.0 == def).map(|p| &p.1)
+    }
+
+    /// With those of another value, unless a struct has others there.
+    fn with(mut self, other: &Places) -> Option<Self> {
+        for (def, list) in &other.0 {
+            match self.of(*def) {
+                Some(known) if known != list => return None,
+                Some(_) => {}
+                None => self.0.push((*def, list.clone())),
+            }
+        }
+        Some(self)
+    }
 }
 
 /// A `&mut` field: its index, its name and what it refers to.
@@ -57,17 +73,23 @@ impl<'tcx> Tr<'tcx> {
 
     /// Whether a value of this type has such a struct in it, or is a closure that returns one.
     pub fn carries(&self, t: Ty<'tcx>) -> bool {
-        self.carries_(t, &mut HashSet::new())
+        self.carries_(t, true, &mut HashSet::new())
     }
 
-    fn carries_(&self, t: Ty<'tcx>, seen: &mut HashSet<Ty<'tcx>>) -> bool {
-        let part = |t: Ty<'tcx>, seen: &mut _| self.is_function_ref(t) || self.carries_(t, seen);
+    /// The same without functions in fields.
+    pub fn carries_lent(&self, t: Ty<'tcx>) -> bool {
+        self.carries_(t, false, &mut HashSet::new())
+    }
+
+    fn carries_(&self, t: Ty<'tcx>, functions: bool, seen: &mut HashSet<Ty<'tcx>>) -> bool {
+        let part =
+            |t: Ty<'tcx>, seen: &mut _| functions && self.is_function_ref(t) || self.carries_(t, functions, seen);
         match t.kind() {
-            ty::Ref(_, t, _) => self.carries_(*t, seen),
-            ty::Dynamic(..) => !self.object_functions(t).is_empty(),
+            ty::Ref(_, t, _) => self.carries_(*t, functions, seen),
+            ty::Dynamic(..) => functions && !self.object_functions(t).is_empty(),
             ty::Slice(t) | ty::Array(t, _) => part(*t, seen),
             ty::Tuple(ts) => ts.iter().any(|t| part(t, seen)),
-            ty::Closure(_, args) => self.carries_(args.as_closure().sig().output().skip_binder(), seen),
+            ty::Closure(_, args) => self.carries_(args.as_closure().sig().output().skip_binder(), functions, seen),
             ty::Adt(def, args) if def.did().is_local() => {
                 seen.insert(t)
                     && (!self.lent_fields(t).is_empty()
@@ -334,7 +356,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             list.push(name);
         }
         if !list.is_empty() {
-            self.beside.insert(shown.to_owned(), Some(Places { of: def.did(), list }));
+            self.beside.insert(shown.to_owned(), Some(Places(vec![(def.did(), list)])));
         }
         Ok(params)
     }
@@ -382,20 +404,20 @@ impl<'tcx> Cx<'_, 'tcx> {
     /// What the `at`th `&mut` field of the struct at `place` refers to.
     fn lent_to(&self, place: &str, t: Ty<'tcx>, at: usize, span: Span) -> R<String> {
         let ty::Adt(def, _) = t.peel_refs().kind() else { unreachable!() };
-        match self.places_of(place) {
-            Some(Some(places)) if places.of == def.did() => Ok(places.list[at].clone()),
+        match &self.places_of(place) {
+            Some(Some(places)) if let Some(list) = places.of(def.did()) => Ok(list[at].clone()),
             _ => no(span, "a struct whose `&mut` field refers to a place that is not known here"),
         }
     }
 
     /// Where the reference in the `Option<&mut T>` that is called `name` leads.
     pub fn lent_perhaps(&self, name: &str) -> Option<String> {
-        self.beside.get(name)?.as_ref().map(|places| places.list[0].clone())
+        self.beside.get(name)?.as_ref().map(|places| places.0[0].1[0].clone())
     }
 
     pub fn lend_perhaps(&mut self, name: &str, t: Ty<'tcx>, place: String) {
         let ty::Adt(def, _) = t.kind() else { return };
-        self.beside.insert(name.to_owned(), Some(Places { of: def.did(), list: vec![place] }));
+        self.beside.insert(name.to_owned(), Some(Places(vec![(def.did(), vec![place])])));
     }
 
     fn places_of(&self, place: &str) -> Option<Option<Places>> {
@@ -413,7 +435,7 @@ impl<'tcx> Cx<'_, 'tcx> {
     /// Note that a struct was made whose `&mut` fields refer to `list`.
     pub fn made_with(&mut self, t: Ty<'tcx>, list: Vec<String>) {
         let ty::Adt(def, _) = t.kind() else { return };
-        self.sources.push(Some(Places { of: def.did(), list }));
+        self.sources.push(Some(Places(vec![(def.did(), list)])));
     }
 
     /// Note that a variable or a part of it is read.
@@ -437,7 +459,7 @@ impl<'tcx> Cx<'_, 'tcx> {
     /// The only places that the value at hand can have come with.
     fn source(&self) -> Option<Places> {
         let first = self.sources.first()?.clone()?;
-        self.sources.iter().all(|s| s.as_ref() == Some(&first)).then_some(first)
+        self.sources.iter().try_fold(first, |all, s| all.with(s.as_ref()?))
     }
 
     /// Note the places of the variables that a pattern has bound.
@@ -469,7 +491,9 @@ impl<'tcx> Cx<'_, 'tcx> {
         let Some(name) = line.split_once(" = .Some(").and_then(|(_, back)| back.strip_suffix(')')) else { return };
         let name = name.trim_start_matches("move ").to_owned();
         let gone = |known: &Option<Places>| {
-            known.as_ref().is_some_and(|p| p.list.iter().any(|at| at.split(['.', '[']).next() == Some(&name)))
+            known
+                .as_ref()
+                .is_some_and(|p| p.0.iter().flat_map(|p| &p.1).any(|at| at.split(['.', '[']).next() == Some(&name)))
         };
         self.sources.iter_mut().filter(|s| gone(s)).for_each(|s| *s = None);
         self.beside.values_mut().filter(|s| gone(s)).for_each(|s| *s = None);

@@ -163,6 +163,12 @@ pub struct Cx<'a, 'tcx> {
     /// Chosen `&mut`s that stay in the first of their places.
     pub staying: HashSet<rustc_hir::HirId>,
     pub choice: Option<crate::lent::Choice<'tcx>>,
+    /// Each `match` or `if` around here whose arms lead to a place.
+    pub landings: Vec<crate::landing::Landing<'tcx>>,
+    /// Whether the place at hand has an index in it.
+    pub indexes: bool,
+    /// Items of lists that a `&mut` in a variable refers to, whose index is not checked yet.
+    pub unchecked: crate::bounds::Unchecked,
     /// Values out of cells: the variable, the cell, their type, and whether there must be one.
     pub holds: Vec<(String, String, String, bool)>,
     /// The buffers around the statement that took each of them out.
@@ -577,6 +583,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             staying: HashSet::new(),
             entries: HashMap::new(),
             choice: None,
+            landings: Vec::new(),
+            indexes: false,
+            unchecked: Vec::new(),
             holds: Vec::new(),
             sure_at: HashMap::new(),
             nest: Vec::new(),
@@ -705,6 +714,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         {
             self.views.insert(name.to_owned());
         }
+        if !self.unchecked.is_empty() {
+            self.check_before(&line);
+        }
         self.out.push(line);
     }
 
@@ -720,10 +732,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     /// Run `f` with an empty buffer; return its statements and result.
     pub fn buffer<T>(&mut self, f: impl FnOnce(&mut Self) -> R<T>) -> R<(Vec<String>, T)> {
+        self.check_now();
         let saved = std::mem::take(&mut self.out);
         self.made += 1;
         self.nest.push(self.made);
         let result = f(self);
+        self.check_now();
         self.nest.pop();
         let lines = std::mem::replace(&mut self.out, saved);
         Ok((lines, result?))
@@ -784,6 +798,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             staying: self.staying.clone(),
             entries: self.entries.clone(),
             choice: self.choice.clone(),
+            landings: self.landings.clone(),
+            indexes: self.indexes,
+            unchecked: self.unchecked.clone(),
             holds: self.holds.clone(),
             sure_at: self.sure_at.clone(),
             nest: self.nest.clone(),
@@ -944,6 +961,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     pub fn discard(&mut self, e: ExprId) -> R<()> {
+        if self.lands(e)? {
+            return Ok(());
+        }
         if self.loose_thread(e)? {
             return Ok(());
         }
@@ -966,6 +986,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
                 self.block(*block, true).map(|_| ())
             }
+            ExprKind::If { .. } if self.is_shortcut(e) => Ok(()),
             ExprKind::If { cond, then, else_opt, .. } => self.if_(*cond, *then, *else_opt, true).map(|_| ()),
             ExprKind::Match { .. } => {
                 let text = self.match_(e, true)?;
@@ -976,6 +997,20 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             ExprKind::Loop { body } => self.loop_(e, *body, true).map(|_| ()),
             ExprKind::Call { .. } if self.fill_entry(e)? => Ok(()),
+            // Nobody writes through what it returns.
+            ExprKind::Call { fun, args, .. }
+                if self.et(e).ref_mutability() == Some(ty::Mutability::Mut)
+                    && matches!(self.et(*fun).kind(), ty::FnDef(def, _) if def.is_local()) =>
+            {
+                let open = self.refills.len();
+                let (place, indexed) =
+                    self.with_indices(|cx| cx.mut_call(*fun, args, span).map(Option::unwrap_or_default))?;
+                if indexed {
+                    self.check_indices(&place);
+                }
+                self.put_back(open);
+                Ok(())
+            }
             // The iterator that it returns is dropped here.
             ExprKind::Call { fun, args, .. } if matches!(self.et(*fun).kind(), ty::FnDef(def, _) if self.std_name(*def) == "Vec::splice") => {
                 self.splice(args, span)
@@ -1629,8 +1664,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
         }
         if t.ref_mutability() == Some(ty::Mutability::Mut) || binding.is_some_and(|b| b.1.0 != rustc_ast::ByRef::No) {
-            let place = if t.is_ref() { self.mut_place(init)? } else { self.place(init)? };
-            return self.bind(pat, &place, t);
+            let (place, indexed) =
+                self.with_indices(|cx| if t.is_ref() { cx.mut_place(init) } else { cx.place(init) })?;
+            self.bind(pat, &place, t)?;
+            if indexed {
+                self.check_bound(pat, &place);
+            }
+            return Ok(());
         }
         // A borrowed temporary is owned by the variable that borrows it.
         if let ExprKind::Borrow { arg, .. } = &self.thir[inner].kind
@@ -2204,6 +2244,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     /// The text of a condition, or `None` if a part after the first needs statements.
     pub fn cond(&mut self, e: ExprId) -> R<Option<String>> {
+        let e = self.without_address(e);
         let inner = self.peel(e);
         match &self.thir.clone()[inner].kind {
             ExprKind::LogicalOp { op, lhs, rhs } => {
@@ -3241,7 +3282,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     return Ok(text);
                 }
                 match &thir[inner].kind {
-                    ExprKind::Call { .. } | ExprKind::Match { .. }
+                    ExprKind::Call { .. } | ExprKind::Match { .. } | ExprKind::If { .. } | ExprKind::Block { .. }
                         if t.ref_mutability() == Some(ty::Mutability::Mut) =>
                     {
                         self.mut_place(inner)
@@ -3293,6 +3334,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     base = self.temp("items", &shown, &base);
                 }
                 let index = self.val(*index)?;
+                self.note_index(self.et(*lhs), &unsuffixed(&index));
                 Ok(format!("{}[{}]", atom(&base), unsuffixed(&index)))
             }
             ExprKind::Block { .. } if self.peel(e) != e => self.place_(self.peel(e)),
@@ -3340,6 +3382,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     if let Some(item) = self.map_item(&base, &index) {
                         return Ok(Some(item));
                     }
+                    self.note_index(container, &unsuffixed(&index));
                     return Ok(Some(format!("{base}[{}]", unsuffixed(&index))));
                 }
                 let (low, high) = self.bounds(args[1], span)?;
@@ -3677,6 +3720,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 Some(place) => Ok(place),
                 None => no(span, "a `&mut` that a function returns"),
             },
+            ExprKind::Match { match_source: rustc_hir::MatchSource::Normal, .. } | ExprKind::If { .. } => {
+                self.landed_place(inner)
+            }
             _ => no(span, "a `&mut` value of this form"),
         }
     }
@@ -3873,7 +3919,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             },
             ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } => self.closure_of(*arg),
             ExprKind::PointerCoercion { source, .. }
-                if self.tr.dyn_signature(self.tr.called_type(self.et(inner))).is_some() =>
+                if self.tr.dyn_signature(self.tr.called_type(self.et(inner))).is_some()
+                    || matches!(self.et(*source).kind(), ty::Closure(..) | ty::FnDef(..)) =>
             {
                 self.closure_of(*source)
             }
