@@ -58,6 +58,7 @@ mod lazy;
 mod left;
 mod lent;
 mod lent_rows;
+mod libm;
 mod locks;
 mod maps;
 mod merge;
@@ -179,7 +180,7 @@ impl Translate {
         let src = out.join("src");
         std::fs::create_dir_all(&src).unwrap();
         let name = &self.package;
-        let symbols = [("rs.Mode", "\"chmod\""), (place::PLACE, "\"memset\"")];
+        let symbols = [("rs.Mode", "\"chmod\""), (place::PLACE, "\"memset\""), (libm::LIBM, "\"pow\", \"log2\"")];
         let symbols: Vec<_> = symbols.into_iter().filter(|s| tr.uses(s.0)).map(|s| s.1).collect();
         let ffi = if !symbols.is_empty() {
             format!(", ffi: Ffi {{ symbols: [{}] }}", symbols.join(", "))

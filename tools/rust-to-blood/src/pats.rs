@@ -438,7 +438,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             PatKind::Wild => {}
             PatKind::Binding { var, ty, subpattern, mode, .. } => {
                 let ty = self.mono(*ty);
-                if is_mut_ref(ty) || mode.1.is_mut() || (!self.tr.is_copy(ty) && !ty.is_ref()) {
+                let moves = !self.tr.is_copy(ty) && !ty.is_ref();
+                let text_only = self.tr.adt_is(ty, "String") && self.only_lent(var.0);
+                if is_mut_ref(ty) || mode.1.is_mut() || moves && !text_only {
                     return no(span, "this binding inside a slice pattern");
                 }
                 let by_ref = mode.0 != ByRef::No;
@@ -925,6 +927,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                             let name = self.temp("found", &shown, &text);
                             if moves && !self.tr.is_copy(t) { format!("move {name}") } else { name }
                         };
+                    let text = self.enum_seen(text, t, self.et(e), arms, span)?;
                     let list = t.is_ref() && t.peel_refs().is_slice() && self.is_path(&text) && text.contains('.');
                     let guards = arms.iter().any(|&a| thir[a].guard.is_some() && binds(&thir[a].pattern));
                     Subject::Value(if list && guards { format!("{text}[..]") } else { text })
@@ -1145,11 +1148,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             ExprKind::LogicalOp { lhs, rhs, .. } | ExprKind::Binary { lhs, rhs, .. } => {
                 self.calls_in(*lhs) || self.calls_in(*rhs)
             }
-            ExprKind::Unary { arg, .. }
-            | ExprKind::Cast { source: arg }
-            | ExprKind::Deref { arg }
-            | ExprKind::Borrow { arg, .. } => self.calls_in(*arg),
+            ExprKind::Unary { arg, .. } | ExprKind::Deref { arg } | ExprKind::Borrow { arg, .. } => self.calls_in(*arg),
             ExprKind::Let { expr, .. } => self.calls_in(*expr),
+            // The number of a variant is what a function gives.
+            ExprKind::Cast { source } => self.et(*source).is_enum() || self.calls_in(*source),
             _ => false,
         }
     }
@@ -1404,6 +1406,36 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let pending: Vec<_> =
             std::mem::take(&mut self.pending_copies).into_iter().map(|(v, n, t)| (v, n, t, true)).collect();
         self.changeable(&pending, span)
+    }
+
+    /// Blood takes a list in a variant of a variable for a variable of the arm, unless it sees the
+    /// whole as a view.
+    fn enum_seen(&mut self, text: String, t: Ty<'tcx>, out: Ty<'tcx>, arms: &[thir::ArmId], span: Span) -> R<String> {
+        let of = t.peel_refs();
+        let own = |name: &String| !self.params.iter().any(|(given, _)| given == name);
+        let list = |p: &Pat<'tcx>| {
+            let mut found = false;
+            p.walk_always(|p| {
+                if let PatKind::Binding { ty, .. } = &p.kind {
+                    found |= ty.is_ref() && self.tr.adt_is(ty.peel_refs(), "Vec");
+                }
+            });
+            found
+        };
+        let lent = matches!(of.kind(), ty::Adt(def, _) if def.is_enum() && def.did().is_local())
+            && matches!(out.kind(), ty::Adt(def, _) if def.did().is_local())
+            && self.tr.holds_view(out)
+            && crate::exprs::is_name(&text)
+            && own(&text)
+            && !self.is_view(&text)
+            && arms.iter().any(|&a| list(&self.thir[a].pattern));
+        if !lent {
+            return Ok(text);
+        }
+        let shown = self.tr.ty(of, span)?;
+        let seen = self.temp("seen", &format!("view {shown}"), &text);
+        self.see_view(&seen);
+        Ok(seen)
     }
 
     /// `if let` on a value that is moved from or changed. `None` if a plain `if` will do.
@@ -1688,9 +1720,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if !option && !self.tr.adt_is(t, "Result") {
             return no(span, format!("`?` on `{t}`"));
         }
-        let ty::Adt(_, out) = output.kind() else { return no(span, "`?` in this function") };
+        // A function that only says which place it finds has no output of its own.
+        let looks = option && output.is_unit() && self.written_out();
+        let fails = output.ty_adt_def().and_then(|_| crate::threads::error_of(output));
+        if output.ty_adt_def().is_none() && !looks {
+            return no(span, "`?` in this function");
+        }
         let same = option && self.tr.adt_is(output, "Option")
-            || !option && self.tr.adt_is(output, "Result") && args.type_at(1) == out.type_at(1);
+            || !option && self.tr.adt_is(output, "Result") && Some(args.type_at(1)) == fails;
         let arms = ["(match ", "match "].iter().any(|m| text.starts_with(m));
         let bare = arms && ["=> .Some(", "=> .None", "=> .Ok(", "=> .Err("].iter().any(|v| text.contains(v));
         if bare || text.starts_with("std.mem.replace(") || crate::models::bare_choice(&text) {
@@ -1704,7 +1741,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let name = self.fresh("value");
             let good = if option { "Some" } else { "Ok" };
             let (bad, lines) = if option {
-                if !self.tr.adt_is(output, "Option") {
+                if !self.tr.adt_is(output, "Option") && !looks {
                     return no(span, "`?` on an `Option` in this function");
                 }
                 (".None".to_owned(), {
@@ -1716,7 +1753,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 })
             } else {
                 let error = self.fresh("error");
-                let (from, to) = (args.type_at(1), out.type_at(1));
+                let (from, to) = (args.type_at(1), fails.unwrap());
                 // A panic stands for the value.
                 let item = self.tr.ty(args.type_at(0), span)?;
                 let never = std::mem::replace(&mut self.never, item);
@@ -1741,12 +1778,6 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if discard {
             return Ok(if args.type_at(0).is_unit() && !same { result } else { format!("let _ = {result}") });
         }
-        if option && self.tr.maybe_signature(t).is_none() && !self.tr.function_places(t).is_empty() {
-            let shown = self.tr.ty(args.type_at(0), span)?;
-            let name = self.temp("asked", &shown, &result);
-            self.same_function(&text, &name);
-            return Ok(name);
-        }
         // `option.ok_or(error)?`
         if !option
             && !self.tr.function_places(args.type_at(0)).is_empty()
@@ -1760,7 +1791,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             self.same_function(&of, &name);
             return Ok(name);
         }
-        Ok(result)
+        self.with_functions(&text, result, args.type_at(0), span)
     }
 
     /// `<to as From<from>>::from`

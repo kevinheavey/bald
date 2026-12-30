@@ -226,3 +226,43 @@ fn five_parts() {
     let same = (other.0, other.1, row.name.len(), 4u64, 5u8) == (1, 2, row.name.len(), 4, 5);
     assert!(same && (1u8, 2u16, 3u32, 4u64, other.1) != (1, 2, 3, 4, 5));
 }
+
+#[test]
+fn pairs_of_atomics() {
+    use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+    let mut counts: Vec<[AtomicU32; 2]> = (1..4).map(|i| [AtomicU32::new(i), AtomicU32::new(10 * i)]).collect();
+    for [left, right] in &mut counts {
+        *right.get_mut() -= *left.get_mut();
+    }
+    let both: Vec<u32> = counts
+        .iter()
+        .map(|count| {
+            let [left, right] = count.each_ref().map(|half| half.load(Relaxed));
+            left * 100 + right
+        })
+        .collect();
+    assert_eq!(both, [109, 218, 327]);
+}
+
+#[test]
+fn sums_of_floats() {
+    let none: [f32; 0] = [];
+    assert_eq!(none.iter().sum::<f32>().to_bits(), (-0.0f32).to_bits());
+    assert_eq!([0.1f64, 0.2, 0.3].iter().sum::<f64>().to_bits(), (0.1f64 + 0.2 + 0.3).to_bits());
+    assert!([1.5f32, -2.0].into_iter().product::<f32>() == -3.0);
+}
+
+#[test]
+fn as_c_computes_it() {
+    let bits: Vec<u64> = (1..40).map(|i| (i as f64).powf(0.3).to_bits() ^ (i as f64).log2().to_bits()).collect();
+    assert_eq!(bits.iter().fold(0u64, |a, b| a.rotate_left(5) ^ b), 1657957048413722952);
+}
+
+#[test]
+fn order_of_floats() {
+    let mut list = [1.5f32, f32::NAN, -0.0, 0.0, f32::NEG_INFINITY, -1.5, -f32::NAN, f32::INFINITY];
+    list.sort_by(|a, b| b.total_cmp(a));
+    let bits = list.map(f32::to_bits);
+    assert_eq!(bits, [0x7fc0_0000, 0x7f80_0000, 0x3fc0_0000, 0, 0x8000_0000, 0xbfc0_0000, 0xff80_0000, 0xffc0_0000]);
+    assert!((-0.0f64).abs().to_bits() == 0 && (-2.5f32).abs() == 2.5);
+}
