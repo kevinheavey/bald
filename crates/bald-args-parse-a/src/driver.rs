@@ -40,7 +40,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         return Ok(ParseAction::Handled);
     }
     let macho = crate::takes_macho_options(state.common, state.macho);
-    if macho && bald_args_parse_macho::library::take(arg, argv, state.input, state.macho)? {
+    if macho && bald_args_macho_settings::library::take(arg, argv, state.input, state.macho)? {
         return Ok(ParseAction::Handled);
     }
     let mut next = |flag: &str| bald_args_values::required_value(argv, flag);

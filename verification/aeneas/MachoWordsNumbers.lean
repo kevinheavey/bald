@@ -6,7 +6,7 @@ import ParseLoops
 open Aeneas Aeneas.Std Result
 namespace bald_args_macho_words
 open MachoLink.Read (decimal fields readVersion)
-open bald_args_values.macho
+open bald_args_macho_numbers
 set_option linter.unusedSimpArgs false
 
 /-- A character of one byte. -/

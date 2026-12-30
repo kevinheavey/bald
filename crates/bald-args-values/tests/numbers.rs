@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use bald_args_diagnostics::Diagnostics;
 use bald_args_state::ZOptions;
-use bald_args_values::{expand_sysroot_path, handle_z, parse_address, parse_c_u64, parse_macho_platform};
+use bald_args_values::{expand_sysroot_path, handle_z, parse_address, parse_c_u64};
 
 fn z(options: &[&str]) -> ZOptions {
     let diagnostics = Diagnostics::default();
@@ -63,13 +63,4 @@ fn sysroot_markers_are_dropped_or_concatenated_literally() {
     assert_eq!(expand_sysroot_path(Path::new("=/dir"), Some(Path::new("/sr"))), PathBuf::from("/sr/dir"));
     assert_eq!(expand_sysroot_path(Path::new("=dir"), Some(Path::new("/sr/"))), PathBuf::from("/sr/dir"));
     assert_eq!(expand_sysroot_path(Path::new("$SYSROOTdir"), Some(Path::new("/sr"))), PathBuf::from("/srdir"));
-}
-
-#[test]
-fn macho_platforms_by_number() {
-    assert_eq!(parse_macho_platform("1").unwrap(), 1);
-    assert_eq!(parse_macho_platform("12").unwrap(), 12);
-    assert_eq!(parse_macho_platform("ios").unwrap(), 2);
-    assert!(parse_macho_platform("0").is_err());
-    assert!(parse_macho_platform("13").is_err());
 }

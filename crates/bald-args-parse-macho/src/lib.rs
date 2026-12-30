@@ -4,19 +4,18 @@
 
 use bald_error::implementation::anyhow_context_message as context_error;
 pub mod dylib_versions;
-pub mod library;
 mod more;
 mod operands;
-pub mod setting;
 
 use anyhow::{Result, bail};
 use bald_args_macho::MachoArgs;
+use bald_args_macho_numbers::parse_deployment_version;
+use bald_args_macho_settings::setting::{hex_size, parse_pattern};
 use bald_args_state::{CommonState, ElfLinkState};
-use bald_args_values::{fnv1a, parse_deployment_version, parse_prot};
+use bald_args_values::{fnv1a, parse_prot};
 use bald_driver_options::macho_arity as arity;
 use bald_error::implementation::io_context_message as io_msg;
 use operands::required_operands;
-use setting::{hex_size, parse_pattern};
 use std::path::PathBuf;
 
 pub struct State<'state, 'arg> {
@@ -26,7 +25,7 @@ pub struct State<'state, 'arg> {
 }
 
 pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut state: State<'_, '_>) -> Result<bool> {
-    if setting::take(arg, argv, state.common, state.macho)? {
+    if bald_args_macho_settings::setting::take(arg, argv, state.common, state.macho)? {
         return Ok(true);
     }
     let mut next = |flag: &str| bald_args_values::required_value(argv, flag);

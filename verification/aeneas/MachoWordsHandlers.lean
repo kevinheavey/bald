@@ -67,7 +67,7 @@ theorem dashed {a : Str} {x : String} (t : Text a ("-" ++ x)) (n : x ≠ "") :
     simp [this,CliText.bytes,v]
 
 theorem word_setting {a : Str} {w : String} (t : Text a w) (e : Option_ w) (h : w ∉ sharedNames) (k : w ∉ versionNames)
-    {i' : I} {c : CommonState (σ := σ)} {m : MachoArgs (σ := σ)} (run : bald_args_parse_macho.setting.take it a i s.common s.macho = ok (.Ok true,i',c,m)) :
+    {i' : I} {c : CommonState (σ := σ)} {m : MachoArgs (σ := σ)} (run : bald_args_macho_settings.setting.take it a i s.common s.macho = ok (.Ok true,i',c,m)) :
     s.on it a i d = ok (.Ok true,s.input,c,s.versions,i',s.link,s.dynamic,m) := by
   obtain ⟨x,n,e⟩ := e
   obtain ⟨p,q,r⟩ := dashed (e ▸ t) n
@@ -86,8 +86,8 @@ theorem word_shared {a : Str} {w : String} (t : Text a w) (e : Option_ w) {s' : 
 
 theorem word_library {a : Str} {w : String} (t : Text a w) (e : Option_ w) (h : w ∉ sharedNames) (k : w ∉ versionNames)
     (l : w ∉ switchNames ++ ownNames ++ minimumNames ++ ignoredNames ++ refusedNames)
-    (no : bald_args_parse_macho.setting.optimize a s.common s.macho = ok (false,s.macho))
-    {i' : I} {j : InputState} {m : MachoArgs (σ := σ)} (run : bald_args_parse_macho.library.take it a i s.input s.macho = ok (.Ok true,j,i',m)) :
+    (no : bald_args_macho_settings.setting.optimize a s.common s.macho = ok (false,s.macho))
+    {i' : I} {j : InputState} {m : MachoArgs (σ := σ)} (run : bald_args_macho_settings.library.take it a i s.input s.macho = ok (.Ok true,j,i',m)) :
     s.on it a i d = ok (.Ok true,j,s.common,s.versions,i',s.link,s.dynamic,m) := by
   obtain ⟨x,n,e⟩ := e
   obtain ⟨p,q,r⟩ := dashed (e ▸ t) n
@@ -100,18 +100,18 @@ theorem word_library {a : Str} {w : String} (t : Text a w) (e : Option_ w) (h : 
 macro "word_is" t:ident : tactic => `(tactic| (have is := ($t).lit (small (by decide +kernel)); subst is))
 
 theorem optimize_skips {a : Str} {w x q : String} (t : Text a w) (e : w = q ++ x) (h : (bytes "-O").isPrefixOf (bytes q) = false) (l : (bytes q).isPrefixOf (bytes "-O") = false)
-    (c : CommonState (σ := σ)) (m : MachoArgs (σ := σ)) : bald_args_parse_macho.setting.optimize a c m = ok (false,m) := by
-  unfold bald_args_parse_macho.setting.optimize
+    (c : CommonState (σ := σ)) (m : MachoArgs (σ := σ)) : bald_args_macho_settings.setting.optimize a c m = ok (false,m) := by
+  unfold bald_args_macho_settings.setting.optimize
   rw [uncut t e h l]
   simp
 
 theorem asBytes (r : Str) : ∃ b : Slice Std.U8, core.str.Str.as_bytes r = ok b ∧ b.val = Slice.val r := ⟨r,rfl,rfl⟩
 
 theorem objc (c : CommonState (σ := σ)) (m : MachoArgs (σ := σ)) (h) :
-    bald_args_parse_macho.setting.optimize (toStr "-ObjC" h) c m = ok (false,m) := by
+    bald_args_macho_settings.setting.optimize (toStr "-ObjC" h) c m = ok (false,m) := by
   obtain ⟨r,e,v⟩ := cut (p := "-O") (h := small (by decide +kernel)) (text_iff.mpr (toStr_bytes "-ObjC" h)) (x := "bjC") rfl
   have l : Slice.val r = [98#u8,106#u8,67#u8] := by rw [text_iff.mp v]; decide +kernel
-  unfold bald_args_parse_macho.setting.optimize
+  unfold bald_args_macho_settings.setting.optimize
   rw [e]
   obtain ⟨b,f,g⟩ := asBytes r
   simp [f,g,core.str.Str.is_empty,l,Slice.len,UScalar.eq_equiv,LiteralText.toStr_inj]
@@ -127,10 +127,10 @@ theorem set_mode (mode : bald_args_output_mode.OutputMode) (b : Bool) :
 
 theorem not_library {a : Str} {w x q : String} (t : Text a w) (e : w = q ++ x)
     (h : ∀ p ∈ ["-weak","-needed","-reexport","-upward","-hidden"], (bytes p).isPrefixOf (bytes q) = false ∧ (bytes q).isPrefixOf (bytes p) = false) :
-    bald_args_parse_macho.library.Use.parse a = ok none := by
+    bald_args_macho_settings.library.Use.parse a = ok none := by
   have no (p : String) (m : p ∈ ["-weak","-needed","-reexport","-upward","-hidden"]) (z) :
       core.str.Str.strip_prefix core.str.pattern.PatternStr a (toStr p z) = ok none := uncut t e (h p m).1 (h p m).2
-  unfold bald_args_parse_macho.library.Use.parse
+  unfold bald_args_macho_settings.library.Use.parse
   simp [no "-weak" (by simp),no "-needed" (by simp),no "-reexport" (by simp),no "-upward" (by simp),no "-hidden" (by simp),core.option.Option.map]
 
 open Lean Parser.Tactic in
@@ -138,7 +138,7 @@ open Lean Parser.Tactic in
 macro "setting_to" m:term : tactic => `(tactic| (
   word_is $(mkIdent `t)
   rw [word_setting $(mkIdent `it) $(mkIdent `i) $(mkIdent `d) $(mkIdent `s) $(mkIdent `t) (option (by decide +kernel)) (by decide) (by decide) (i' := $(mkIdent `i)) (c := $(mkIdent `s).common) (m := $m)
-    (by unfold bald_args_parse_macho.setting.take bald_args_macho_switches.take; walk [])] at $(mkIdent `run):ident
+    (by unfold bald_args_macho_settings.setting.take bald_args_macho_switches.take; walk [])] at $(mkIdent `run):ident
   rw [← given $(mkIdent `run)]))
 
 open Lean Parser.Tactic in
@@ -146,7 +146,7 @@ macro "library_to" m:term : tactic => `(tactic| (
   word_is $(mkIdent `t)
   rw [word_library $(mkIdent `it) $(mkIdent `i) $(mkIdent `d) $(mkIdent `s) $(mkIdent `t) (option (by decide +kernel)) (by decide) (by decide) (by decide)
     (optimize_skips $(mkIdent `t) (String.append_empty).symm (by decide +kernel) (by decide +kernel) _ _) (i' := $(mkIdent `i)) (j := $(mkIdent `s).input) (m := $m)
-    (by unfold bald_args_parse_macho.library.take; walk [])] at $(mkIdent `run):ident
+    (by unfold bald_args_macho_settings.library.take; walk [])] at $(mkIdent `run):ident
   rw [← given $(mkIdent `run)]))
 
 open Lean Parser.Tactic in
@@ -179,7 +179,7 @@ theorem ran_shared {a : Str} {w : String} (t : Text a w) (e : Option_ w) {r : Ou
 
 theorem ran_setting {a : Str} {w : String} (t : Text a w) (e : Option_ w) (h : w ∉ sharedNames) (k : w ∉ versionNames) {r : Out σ I}
     (run : s.on it a i d = ok r) :
-    ∃ q, bald_args_parse_macho.setting.take it a i s.common s.macho = ok q ∧
+    ∃ q, bald_args_macho_settings.setting.take it a i s.common s.macho = ok q ∧
       (q.1 = .Ok true → r = (.Ok true,s.input,q.2.2.1,s.versions,q.2.1,s.link,s.dynamic,q.2.2.2)) ∧ ∀ e, q.1 = .Err e → r.1 = .Err e := by
   obtain ⟨x,n,e⟩ := e
   obtain ⟨p,q,u⟩ := dashed (e ▸ t) n
@@ -198,8 +198,8 @@ theorem ran_setting {a : Str} {w : String} (t : Text a w) (e : Option_ w) (h : w
 
 theorem ran_library {a : Str} {w : String} (t : Text a w) (e : Option_ w) (h : w ∉ sharedNames) (k : w ∉ versionNames)
     (l : w ∉ switchNames ++ ownNames ++ minimumNames ++ ignoredNames ++ refusedNames)
-    (no : bald_args_parse_macho.setting.optimize a s.common s.macho = ok (false,s.macho)) {r : Out σ I} (run : s.on it a i d = ok r) :
-    ∃ q, bald_args_parse_macho.library.take it a i s.input s.macho = ok q ∧
+    (no : bald_args_macho_settings.setting.optimize a s.common s.macho = ok (false,s.macho)) {r : Out σ I} (run : s.on it a i d = ok r) :
+    ∃ q, bald_args_macho_settings.library.take it a i s.input s.macho = ok q ∧
       (q.1 = .Ok true → r = (.Ok true,q.2.1,s.common,s.versions,q.2.2.1,s.link,s.dynamic,q.2.2.2)) ∧ ∀ e, q.1 = .Err e → r.1 = .Err e := by
   obtain ⟨x,n,e⟩ := e
   obtain ⟨p,q,u⟩ := dashed (e ▸ t) n

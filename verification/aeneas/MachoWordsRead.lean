@@ -13,21 +13,21 @@ variable {σ : Type} [Foreign σ]
 variable {I : Type} [Ends I] (it : core.iter.traits.iterator.Iterator I Str) (i : I) (d : bald_args_diagnostics.Diagnostics (σ := σ)) (s : State σ)
 
 theorem deployment {b : Str} {x : String} (u : Text b x) {n : Nat} (h : MachoLink.Read.readVersion x = .ok n) :
-    ∃ v, bald_args_values.macho.parse_deployment_version b = ok (.Ok v) ∧ v.val = n := by
+    ∃ v, bald_args_macho_numbers.parse_deployment_version b = ok (.Ok v) ∧ v.val = n := by
   obtain ⟨b',e1,e2⟩ := asBytes b
   obtain ⟨v,run,vn⟩ := version_ok h (e2.trans (text_iff.mp u)) false
-  exact ⟨v,by simp [bald_args_values.macho.parse_deployment_version,e1,run,core.result.Result.map_err],vn⟩
+  exact ⟨v,by simp [bald_args_macho_numbers.parse_deployment_version,e1,run,core.result.Result.map_err],vn⟩
 
 theorem size_read {w : String} {n : Nat} (h : MachoLink.Options.hexadecimal w = .ok n) {b : Str} (t : Text b w) {o : String} (oo : o ∈ ["-headerpad","-stack_size"]) (z) :
-    ∃ r, bald_args_parse_macho.setting.hex_size (toStr o z) b = ok r ∧ ∀ m, r = .Ok m → m.val = n := by
+    ∃ r, bald_args_macho_settings.setting.hex_size (toStr o z) b = ok r ∧ ∀ m, r = .Ok m → m.val = n := by
   obtain ⟨r,run,rv⟩ := size_ok h t oo z
-  simp only [bald_args_parse_macho.setting.hex_size,run,bind_ok,bind_tc_ok]
+  simp only [bald_args_macho_settings.setting.hex_size,run,bind_ok,bind_tc_ok]
   cases r with
   | some m => exact ⟨.Ok m,by simp [core.option.Option.ok_or_else],fun _ e => by cases e; exact rv m rfl⟩
   | none =>
     refine ⟨.Err (),?_,fun _ e => by cases e⟩
-    simp [core.option.Option.ok_or_else,bald_args_parse_macho.setting.hex_size.closure.Insts.CoreOpsFunctionFnOnceTupleError,
-      bald_args_parse_macho.setting.hex_size.closure.Insts.CoreOpsFunctionFnOnceTupleError.call_once,core.fmt.rt.Argument.new_display,core.fmt.Arguments.new,
+    simp [core.option.Option.ok_or_else,bald_args_macho_settings.setting.hex_size.closure.Insts.CoreOpsFunctionFnOnceTupleError,
+      bald_args_macho_settings.setting.hex_size.closure.Insts.CoreOpsFunctionFnOnceTupleError.call_once,core.fmt.rt.Argument.new_display,core.fmt.Arguments.new,
       anyhow.__private.format_err,anyhow.__private.must_use]
     exact (bind_tc_ok _ _).trans ((bind_tc_ok _ _).trans (bind_tc_ok _ _))
 
@@ -154,9 +154,9 @@ theorem copied {s : Slice Std.U8} {v} (h : alloc.slice.Slice.to_vec core.clone.C
   rw [this]; rfl
 
 theorem pattern_ok {ps : Option (alloc.vec.Vec (bald_symbol_pattern.bytes.BytePattern (σ := σ)))} {ws : List String} (h : Patterns ps ws) {b : Str} {x : String} (u : Text b x) {q}
-    (run : bald_args_parse_macho.setting.add_pattern ps b = ok q) : q.1 = .Ok () ∧ Patterns q.2 (ws ++ [CoreLink.named x]) ∨ ∃ e, q.1 = .Err e := by
+    (run : bald_args_macho_settings.setting.add_pattern ps b = ok q) : q.1 = .Ok () ∧ Patterns q.2 (ws ++ [CoreLink.named x]) ∨ ∃ e, q.1 = .Err e := by
   obtain ⟨b',e1,e2⟩ := asBytes b
-  unfold bald_args_parse_macho.setting.add_pattern at run
+  unfold bald_args_macho_settings.setting.add_pattern at run
   simp only [e1,bind_ok,bind_tc_ok] at run
   peel run with v ve
   peel run with p pe
@@ -170,7 +170,7 @@ theorem pattern_ok {ps : Option (alloc.vec.Vec (bald_symbol_pattern.bytes.BytePa
     refine ⟨rfl,?_⟩
     have vb : v.val = bytes x := by rw [copied ve,e2,text_iff.mp u]
     have parse : bald_symbol_pattern.bytes.BytePattern.parse v = ok (.Ok y) := by
-      unfold bald_args_parse_macho.setting.parse_pattern at pe
+      unfold bald_args_macho_settings.setting.parse_pattern at pe
       peel pe with q' qe
       rw [qe,ParseRun.mapped pe]
     have one : ∃ v b, b.val = bytes v ∧ bald_symbol_pattern.bytes.BytePattern.parse (σ := σ) b = ok (.Ok y) ∧ CoreLink.named x = CoreLink.named v := ⟨x,v,vb,parse,rfl⟩
@@ -293,7 +293,7 @@ theorem parsed_ok {m0 : MachoArgs (σ := σ)} {o o' : MachoLink.Options} (M : Me
     obtain ⟨m',z',v⟩ := reads v
     obtain rfl : m = m' := by rw [z] at z'; cases z'; rfl
     obtain ⟨low,e1,e2⟩ := deployment u z
-    setting_run [bald_args_parse_macho.setting.version_min_platform,e1,core.result.Result.map_err]
+    setting_run [bald_args_macho_settings.setting.version_min_platform,e1,core.result.Result.map_err]
     obtain ⟨q',f1,f2,f3⟩ := platform_legacy (m := { s.macho with ld64_syntax := true }) (id := 1#u32) (low := low) M.platform v rfl e2 e2
     rw [f1] at e
     simp [core.result.Result.Insts.CoreOpsTry.branch] at e
@@ -306,7 +306,7 @@ theorem parsed_ok {m0 : MachoArgs (σ := σ)} {o o' : MachoLink.Options} (M : Me
     obtain ⟨m',z',v⟩ := reads v
     obtain rfl : m = m' := by rw [z] at z'; cases z'; rfl
     obtain ⟨low,e1,e2⟩ := deployment u z
-    setting_run [bald_args_parse_macho.setting.version_min_platform,e1,core.result.Result.map_err]
+    setting_run [bald_args_macho_settings.setting.version_min_platform,e1,core.result.Result.map_err]
     obtain ⟨q',f1,f2,f3⟩ := platform_legacy (m := { s.macho with ld64_syntax := true }) (id := 1#u32) (low := low) M.platform v rfl e2 e2
     rw [f1] at e
     simp [core.result.Result.Insts.CoreOpsTry.branch] at e

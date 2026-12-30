@@ -65,9 +65,9 @@ theorem switches_skip (m : MachoArgs (σ := σ)) (c : IcfRequest) (p : Option Pr
   unfold bald_args_macho_switches.take
   walk [h]
 
-theorem minimum_skips (h : Not a minimumNames) : bald_args_parse_macho.setting.version_min_platform a = ok none := by
+theorem minimum_skips (h : Not a minimumNames) : bald_args_macho_settings.setting.version_min_platform a = ok none := by
   simp only [minimumNames,Not,List.mem_cons,List.not_mem_nil,or_false,forall_eq_or_imp,forall_eq] at h
-  unfold bald_args_parse_macho.setting.version_min_platform
+  unfold bald_args_macho_settings.setting.version_min_platform
   walk [h]
 
 theorem ignored_skips (h : Not a ignoredNames) : bald_args_macho.option_policy.ignored a = ok none := by
@@ -83,8 +83,8 @@ theorem refused_skips (r : bald_args_macho.option_policy.NegatableRefusals) (b :
 
 /-- Only `optimize` is left for a word that no name matches. -/
 theorem setting_skips (c : CommonState (σ := σ)) (m : MachoArgs (σ := σ)) (h : Not a (switchNames ++ ownNames ++ minimumNames ++ ignoredNames ++ refusedNames)) :
-    bald_args_parse_macho.setting.take it a i c m =
-      (do let (b,m) ← bald_args_parse_macho.setting.optimize a c m; ok (.Ok b,i,c,m)) := by
+    bald_args_macho_settings.setting.take it a i c m =
+      (do let (b,m) ← bald_args_macho_settings.setting.optimize a c m; ok (.Ok b,i,c,m)) := by
   have part {xs : List String} (sub : ∀ n ∈ xs, n ∈ switchNames ++ ownNames ++ minimumNames ++ ignoredNames ++ refusedNames) : Not a xs :=
     fun n k => h n (sub n k)
   have t : Not a switchNames := part (by simp +contextual)
@@ -93,14 +93,14 @@ theorem setting_skips (c : CommonState (σ := σ)) (m : MachoArgs (σ := σ)) (h
   have f : Not a ignoredNames := part (by simp +contextual)
   have g : Not a refusedNames := part (by simp +contextual)
   simp only [ownNames,Not,List.mem_cons,List.not_mem_nil,or_false,forall_eq_or_imp,forall_eq] at b
-  unfold bald_args_parse_macho.setting.take
+  unfold bald_args_macho_settings.setting.take
   rw [switches_skip it i a m _ _ t]
   walk [b,minimum_skips a e,ignored_skips a f,refused_skips a _ _ g]
 
-theorem library_skips (s : State σ) (h : Not a libraryNames) (n : bald_args_parse_macho.library.Use.parse a = ok none) :
-    bald_args_parse_macho.library.take it a i s.input s.macho = ok (.Ok false,s.input,i,s.macho) := by
+theorem library_skips (s : State σ) (h : Not a libraryNames) (n : bald_args_macho_settings.library.Use.parse a = ok none) :
+    bald_args_macho_settings.library.take it a i s.input s.macho = ok (.Ok false,s.input,i,s.macho) := by
   simp only [libraryNames,Not,List.mem_cons,List.not_mem_nil,or_false,forall_eq_or_imp,forall_eq] at h
-  unfold bald_args_parse_macho.library.take
+  unfold bald_args_macho_settings.library.take
   walk [h,n]
 
 end bald_args_macho_words

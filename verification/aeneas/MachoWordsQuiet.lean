@@ -15,7 +15,7 @@ open Lean Parser.Tactic in
 macro "setting_ran" "[" xs:simpLemma,* "]" : tactic => `(tactic| (
   obtain ⟨$(mkIdent `q),$(mkIdent `e),$(mkIdent `yes),$(mkIdent `no)⟩ :=
     ran_setting $(mkIdent `it) $(mkIdent `i) $(mkIdent `d) $(mkIdent `s) $(mkIdent `t) (option (by decide +kernel)) (by decide) (by decide) $(mkIdent `run)
-  unfold bald_args_parse_macho.setting.take bald_args_macho_switches.take at $(mkIdent `e):ident
+  unfold bald_args_macho_settings.setting.take bald_args_macho_switches.take at $(mkIdent `e):ident
   simp [↓eq_bind,↓branch_ok,↓branch_err,LiteralText.toStr_inj,$xs,*] at $(mkIdent `e):ident))
 
 open Lean Parser.Tactic in
@@ -30,9 +30,9 @@ theorem ignored_labels (h) : ∃ w, bald_args_macho.option_policy.ignored (toStr
   unfold bald_args_macho.option_policy.ignored
   walk []
 
-theorem none_left (a : Str) : bald_args_parse_macho.setting.leave_out it 0#usize a i = ok (.Ok (),i) := by
-  unfold bald_args_parse_macho.setting.leave_out bald_args_parse_macho.setting.leave_out_loop
-  rw [LoopRounds.last (y := (.Ok (),i)) (by simp only [bald_args_parse_macho.setting.leave_out_loop.body,LoopRounds.noNumber _ _ (Nat.lt_irrefl _),bind_ok,bind_tc_ok]; rfl)]
+theorem none_left (a : Str) : bald_args_macho_settings.setting.leave_out it 0#usize a i = ok (.Ok (),i) := by
+  unfold bald_args_macho_settings.setting.leave_out bald_args_macho_settings.setting.leave_out_loop
+  rw [LoopRounds.last (y := (.Ok (),i)) (by simp only [bald_args_macho_settings.setting.leave_out_loop.body,LoopRounds.noNumber _ _ (Nat.lt_irrefl _),bind_ok,bind_tc_ok]; rfl)]
 
 theorem quiet_word {m0 : MachoArgs (σ := σ)} {o : MachoLink.Options} (M : Means m0 s o) {w : String} (k : w ∈ MachoLink.Options.quiet) {a : Str} (t : Text a w)
     {ws : List String} (c : Sees it i ws) {r : Out σ I} (run : s.on it a i d = ok r) : Reads it m0 o ws r := by

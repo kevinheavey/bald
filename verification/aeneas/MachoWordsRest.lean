@@ -22,11 +22,11 @@ theorem platform_word {m0 : MachoArgs (σ := σ)} {o o' : MachoLink.Options} (M 
   cases h
   obtain ⟨low',e1,e2⟩ := deployment u2 h2
   obtain ⟨sdk',e3,e4⟩ := deployment u3 h3
-  have id_ok : ∀ r, bald_args_values.macho.parse_macho_platform b1 = ok r → ∀ m, r = .Ok m → m.val = id := by
+  have id_ok : ∀ r, bald_args_macho_numbers.parse_macho_platform b1 = ok r → ∀ m, r = .Ok m → m.val = id := by
     intro r e m k
     obtain ⟨b',f1,f2⟩ := asBytes b1
     obtain ⟨r',run,rv⟩ := platform_ok (f2.trans (text_iff.mp u1)) (n := id) h0
-    simp only [bald_args_values.macho.parse_macho_platform,f1,run,bind_ok,bind_tc_ok] at e
+    simp only [bald_args_macho_numbers.parse_macho_platform,f1,run,bind_ok,bind_tc_ok] at e
     subst k
     cases r' with
     | some m' =>

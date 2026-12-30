@@ -1,8 +1,9 @@
 //! Options that change one setting, or add to one list. They read no file.
 use anyhow::{Result, anyhow, bail};
 use bald_args_macho::{MachoArgs, TargetArch, option_policy};
+use bald_args_macho_numbers::{parse_deployment_version, parse_macho_platform};
 use bald_args_state::CommonState;
-use bald_args_values::{parse_deployment_version, parse_macho_platform, required_value};
+use bald_args_values::required_value;
 use bald_error::implementation::{anyhow_context as context_literal, anyhow_context_message as context};
 use bald_symbol_pattern::bytes::BytePattern;
 use std::path::PathBuf;
@@ -158,7 +159,7 @@ fn add_pattern(list: &mut Option<Vec<BytePattern>>, name: &str) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn parse_pattern(bytes: Vec<u8>) -> Result<BytePattern> {
+pub fn parse_pattern(bytes: Vec<u8>) -> Result<BytePattern> {
     BytePattern::parse(bytes).map_err(|error| anyhow!("invalid symbol-name pattern: {error}"))
 }
 
@@ -232,6 +233,6 @@ fn size(option: &str, value: &str) -> Option<u64> {
     if size >> 63 == 0 { Some(size) } else { None }
 }
 
-pub(crate) fn hex_size(option: &str, value: &str) -> Result<u64> {
+pub fn hex_size(option: &str, value: &str) -> Result<u64> {
     size(option, value).ok_or_else(|| anyhow!("{option} {value}: not a hexadecimal size"))
 }

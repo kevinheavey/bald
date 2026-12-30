@@ -1,5 +1,3 @@
-mod macho;
-
 use anyhow::{Context as _, Result};
 use bald_args_diagnostics::Diagnostics;
 use bald_args_elf::{DebugCompress, HashStyle, OrphanHandling, Unresolved};
@@ -7,7 +5,6 @@ use bald_args_state::ElfLayoutState;
 use bald_args_state::{PrintRequest, ZOptions};
 use bald_error::implementation::{literal, message as msg, missing_message as missing_msg};
 use bald_layout_control::{InvalidSectionAddress, SeparateCode};
-pub use macho::{parse_deployment_version, parse_dylib_version, parse_macho_platform};
 use std::path::{Path, PathBuf};
 
 /// Consume the next option value, retaining the flag in missing-value errors.

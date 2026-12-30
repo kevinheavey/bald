@@ -62,7 +62,7 @@ theorem latest (given : List Operand) :
 
 /-- What a version operand is worth. -/
 def Reads (read : Str → Option Std.U32) : Prop :=
-  ∀ word, ∃ r, bald_args_values.parse_dylib_version word = ok r ∧ read word = match r with | .Ok n => some n | .Err _ => none
+  ∀ word, ∃ r, bald_args_macho_numbers.parse_dylib_version word = ok r ∧ read word = match r with | .Ok n => some n | .Err _ => none
 
 /-- The value of one field, or its rejected operand. -/
 def valued (read : Str → Option Std.U32) : Option Operand → Except Operand (Option Std.U32)

@@ -576,6 +576,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-args-macho-numbers"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bald-error",
+]
+
+[[package]]
+name = "bald-args-macho-settings"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bald-args-common",
+ "bald-args-macho",
+ "bald-args-macho-numbers",
+ "bald-args-macho-switches",
+ "bald-args-state",
+ "bald-args-values",
+ "bald-error",
+ "bald-symbol-pattern",
+]
+
+[[package]]
 name = "bald-args-macho-switches"
 version = "18.0.0"
 dependencies = [
@@ -595,6 +618,7 @@ dependencies = [
  "bald-args-diagnostics",
  "bald-args-lto",
  "bald-args-macho",
+ "bald-args-macho-settings",
  "bald-args-parse-macho",
  "bald-args-state",
  "bald-args-threads",
@@ -662,6 +686,7 @@ dependencies = [
  "bald-args-elf",
  "bald-args-exports",
  "bald-args-macho",
+ "bald-args-macho-settings",
  "bald-args-parse-macho",
  "bald-args-pe-values",
  "bald-args-plain",
@@ -754,6 +779,8 @@ dependencies = [
  "bald-args-common",
  "bald-args-elf",
  "bald-args-macho",
+ "bald-args-macho-numbers",
+ "bald-args-macho-settings",
  "bald-args-macho-switches",
  "bald-args-output-mode",
  "bald-args-spelling",

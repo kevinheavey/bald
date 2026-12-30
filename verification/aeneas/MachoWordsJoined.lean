@@ -99,9 +99,9 @@ theorem level_word {m0 : MachoArgs (σ := σ)} {o : MachoLink.Options} (M : Mean
   have other : ¬ a = toStr "-ObjC" (small (by decide +kernel)) := by
     have := t.not (never (names := ["-ObjC"]) (by decide +kernel))
     exact this _ (by simp) _
-  have set : ∃ n, bald_args_parse_macho.setting.optimize a s.common s.macho = ok (true,{ s.macho with optimize := n }) := by
+  have set : ∃ n, bald_args_macho_settings.setting.optimize a s.common s.macho = ok (true,{ s.macho with optimize := n }) := by
     obtain ⟨b,f,g⟩ := asBytes z
-    unfold bald_args_parse_macho.setting.optimize
+    unfold bald_args_macho_settings.setting.optimize
     simp only [c1,f,full,bind_ok,bind_tc_ok,↓eq_bind,other,bald_args_macho.MachoArgs.uses_macho_options,M.syntax_]
     by_cases l : Slice.len b = 1#usize
     · have : ∃ y, Slice.index_usize b 0#usize = ok y := by

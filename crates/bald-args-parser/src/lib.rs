@@ -101,7 +101,7 @@ pub fn parse_options<'arg>(
         gnu: driver == Driver::Gnu,
     };
     let front = if before.gnu { before_ambiguous(before_symbols(before.chroot.as_deref(), words)) } else { words };
-    let read = bald_args_plain::words::start(&mut state, before, front);
+    let mut read = bald_args_plain::words::start(&mut state, before, front);
     let mut empty_soname = state.elf_link.reports.nameless;
     bald_args_parse_a::unresolved_action::settle_front(diagnostics, &mut state)?;
     note_directories(&words[..read], &mut state.common.aux_hash);
@@ -120,11 +120,9 @@ pub fn parse_options<'arg>(
     state.common.lld_macho = selected.lld_macho();
     state.common.llvm_grammar = driver.llvm();
     let mut dylib_versions = Default::default();
-    let read = if driver == Driver::Macho {
-        bald_args_macho_words::front(words, diagnostics, &mut state, &mut dylib_versions)
-    } else {
-        read
-    };
+    if driver == Driver::Macho {
+        read = bald_args_macho_words::front(words, diagnostics, &mut state, &mut dylib_versions);
+    }
     let mut rest = words[read..].iter().copied();
     let argv = &mut bald_args_spelling::JoinedValues::new(&mut rest, syntax);
     // The native driver follows LLD, which reads LLD_REPRODUCE.

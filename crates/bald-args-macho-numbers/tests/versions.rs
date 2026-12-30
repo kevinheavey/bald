@@ -1,4 +1,4 @@
-use bald_args_values::{parse_deployment_version, parse_dylib_version};
+use bald_args_macho_numbers::{parse_deployment_version, parse_dylib_version, parse_macho_platform};
 
 #[test]
 fn dylib_identity_skips_empty_components_without_losing_widths() {
@@ -51,4 +51,13 @@ fn deployment_versions_keep_explicit_component_boundaries() {
     for text in ["65536", "11.256", "11.2.256"] {
         assert!(parse_deployment_version(text).is_err(), "{text}");
     }
+}
+
+#[test]
+fn macho_platforms_by_number() {
+    assert_eq!(parse_macho_platform("1").unwrap(), 1);
+    assert_eq!(parse_macho_platform("12").unwrap(), 12);
+    assert_eq!(parse_macho_platform("ios").unwrap(), 2);
+    assert!(parse_macho_platform("0").is_err());
+    assert!(parse_macho_platform("13").is_err());
 }

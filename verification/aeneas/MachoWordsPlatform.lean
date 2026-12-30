@@ -4,7 +4,7 @@ import MachoWordsHex
 open Aeneas Aeneas.Std Result
 namespace bald_args_macho_words
 open MachoLink.Read (decimal platformNames)
-open bald_args_values.macho bald_args_macho
+open bald_args_macho_numbers bald_args_macho
 set_option linter.unusedSimpArgs false
 set_option maxRecDepth 4000
 

@@ -85,7 +85,7 @@ theorem push_ok {m0 : MachoArgs (σ := σ)} {o : MachoLink.Options} (M : Means m
   · exact ⟨fun k => absurd k (unlisted early.1),fun k => by rcases ll with rfl | rfl <;> cases k⟩
   · exact ⟨fun k => absurd k (unlisted early.2),fun k => by rcases ll with rfl | rfl <;> cases k⟩
 
-open bald_args_parse_macho.library in
+open bald_args_macho_settings.library in
 theorem use_ok {m0 : MachoArgs (σ := σ)} {o : MachoLink.Options} (M : Means m0 s o) {how : Use} {l : MachoLink.Loading}
     (pair : (how,l) ∈ [(Use.Weak,.weak),(Use.Needed,.regular),(Use.Reexport,.reexport),(Use.Upward,.upward)]) {k : InputKind} {r : MachoLink.Request}
     (same : ∀ passed up n x, x.kind = k → Asked passed up n x l false → Same passed up n x r) {q} (run : Use.push how s.input s.macho k = ok q) :
@@ -137,7 +137,7 @@ theorem use_ok {m0 : MachoArgs (σ := σ)} {o : MachoLink.Options} (M : Means m0
     · exact ⟨fun k => absurd k (unlisted early.1),fun k => by cases k⟩
     · exact ⟨fun _ => rfl,fun _ => c⟩
 
-open bald_args_parse_macho.library
+open bald_args_macho_settings.library
 
 /-- Only an ASCII character has its byte first. -/
 theorem first_byte {w : String} {k : Char} (small_ : k.val.toNat < 128) (h : (bytes w).head? = (bytes (String.singleton k)).head?) :
@@ -284,7 +284,7 @@ theorem library_word {m0 : MachoArgs (σ := σ)} {o : MachoLink.Options} (M : Me
   · word_is t
     obtain ⟨q,e,yes,no⟩ := ran_library it i d s t (option (by decide +kernel)) (by decide) (by decide) (by decide)
       (optimize_skips t (String.append_empty).symm (by decide +kernel) (by decide +kernel) _ _) run
-    unfold bald_args_parse_macho.library.take at e
+    unfold bald_args_macho_settings.library.take at e
     simp [↓eq_bind,↓branch_ok,LiteralText.toStr_inj,taken it i n,u.owned] at e
     peel e with y ye
     unfold InputState.push at ye
@@ -310,7 +310,7 @@ theorem library_word {m0 : MachoArgs (σ := σ)} {o : MachoLink.Options} (M : Me
       refine ⟨q,?_,yes⟩
       have h4 := t.not h4
       simp only [libraryNames,Not,List.mem_cons,List.not_mem_nil,or_false,forall_eq_or_imp,forall_eq] at h4
-      unfold bald_args_parse_macho.library.take at f
+      unfold bald_args_macho_settings.library.take at f
       have bare : core.str.Str.strip_prefix core.str.pattern.PatternStr z (toStr "-l" (small (by decide +kernel))) = ok none := by
         rcases yy with rfl | rfl <;> exact uncut c2 (String.append_empty).symm (by decide +kernel) (by decide +kernel)
       have shown : ¬ how = Use.Hidden := by
@@ -347,7 +347,7 @@ theorem force_load {m0 : MachoArgs (σ := σ)} {o : MachoLink.Options} (M : Mean
   word_is t
   obtain ⟨q,e,yes,no⟩ := ran_library it i d s t (option (by decide +kernel)) (by decide) (by decide) (by decide)
     (optimize_skips t (String.append_empty).symm (by decide +kernel) (by decide +kernel) _ _) run
-  unfold bald_args_parse_macho.library.take at e
+  unfold bald_args_macho_settings.library.take at e
   have bare : bald_native_argv.Parse.operand s.input.native_argv b = ok (.Ok none,s.input.native_argv) := by
     simp [bald_native_argv.Parse.operand,bald_native_argv.Parse.word_bytes,M.native,core.result.Result.Insts.CoreOpsTry.branch,core.option.Option.map,core.option.OptionResult.transpose]
   simp [↓eq_bind,↓branch_ok,LiteralText.toStr_inj,taken it i n,bare,core.result.Result.map_err,core.result.Result.Insts.CoreOpsTry.branch,core.convert.IntoFrom.into,alloc.borrow.CowStr.FromStr,alloc.borrow.CowStr.from] at e
@@ -368,8 +368,8 @@ theorem apart {p x : String} {names : List String} (other : p ++ x ∉ MachoLink
 /-- What is left for `joined`. -/
 theorem ran_last {a : Str} {w : String} (t : Text a w) (e : Option_ w) (h : w ∉ sharedNames) (k : w ∉ versionNames)
     (l : w ∉ switchNames ++ ownNames ++ minimumNames ++ ignoredNames ++ refusedNames)
-    (no : bald_args_parse_macho.setting.optimize a s.common s.macho = ok (false,s.macho))
-    (no' : bald_args_parse_macho.library.take it a i s.input s.macho = ok (.Ok false,s.input,i,s.macho))
+    (no : bald_args_macho_settings.setting.optimize a s.common s.macho = ok (false,s.macho))
+    (no' : bald_args_macho_settings.library.take it a i s.input s.macho = ok (.Ok false,s.input,i,s.macho))
     {r : Out σ I} (run : s.on it a i d = ok r) :
     ∃ q, joined a s.input s.common s.dynamic s.macho = ok q ∧ r = (.Ok q.1,q.2.1,q.2.2.1,s.versions,i,s.link,q.2.2.2.1,q.2.2.2.2) := by
   obtain ⟨x,n,e⟩ := e
@@ -382,7 +382,7 @@ theorem ran_last {a : Str} {w : String} (t : Text a w) (e : Option_ w) (h : w �
 
 theorem ran_joined {a : Str} {w : String} (t : Text a w) (e : Option_ w) (h : w ∉ sharedNames) (k : w ∉ versionNames)
     (l : w ∉ switchNames ++ ownNames ++ minimumNames ++ ignoredNames ++ refusedNames) (b : w ∉ libraryNames)
-    (no : bald_args_parse_macho.setting.optimize a s.common s.macho = ok (false,s.macho)) (none_ : Use.parse a = ok none)
+    (no : bald_args_macho_settings.setting.optimize a s.common s.macho = ok (false,s.macho)) (none_ : Use.parse a = ok none)
     {r : Out σ I} (run : s.on it a i d = ok r) :
     ∃ q, joined a s.input s.common s.dynamic s.macho = ok q ∧ r = (.Ok q.1,q.2.1,q.2.2.1,s.versions,i,s.link,q.2.2.2.1,q.2.2.2.2) :=
   ran_last it i d s t e h k l no (library_skips it i a s (t.not b) none_) run
@@ -417,7 +417,7 @@ theorem named_word {m0 : MachoArgs (σ := σ)} {o : MachoLink.Options} (M : Mean
     refine ⟨q,?_,yes⟩
     have h4 := t.not h4
     simp only [libraryNames,Not,List.mem_cons,List.not_mem_nil,or_false,forall_eq_or_imp,forall_eq] at h4
-    unfold bald_args_parse_macho.library.take at e
+    unfold bald_args_macho_settings.library.take at e
     simp [↓eq_bind,↓branch_ok,LiteralText.toStr_inj,h4,c1,c3,c4.owned] at e
     simpa [used] using e
   simp only [MachoLink.Options.joinedLibraries,List.mem_cons,List.not_mem_nil,or_false,Prod.mk.injEq] at k

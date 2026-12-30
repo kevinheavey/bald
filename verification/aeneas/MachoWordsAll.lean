@@ -25,7 +25,7 @@ theorem list_word {w : String} (k : w ∈ listNames) {a : Str} (t : Text a w) {r
   have go (q : String) (e : w = q ++ "") (opt : Option_ w) (h1 : w ∉ sharedNames) (h2 : w ∉ versionNames)
       (h3 : w ∉ switchNames ++ ownNames ++ minimumNames ++ ignoredNames ++ refusedNames)
       (apart_ : ∀ p ∈ ["-O","-L","-F","-lazy","-l","--threads="], (bytes p).isPrefixOf (bytes q) = false ∧ (bytes q).isPrefixOf (bytes p) = false)
-      (z : w ≠ "-load_hidden") (no : bald_args_parse_macho.library.take it a i s.input s.macho = ok (.Ok false,s.input,i,s.macho)) : r.1 = .Ok false := by
+      (z : w ≠ "-load_hidden") (no : bald_args_macho_settings.library.take it a i s.input s.macho = ok (.Ok false,s.input,i,s.macho)) : r.1 = .Ok false := by
     obtain ⟨q',e',rfl⟩ := ran_last it i d s t opt h1 h2 h3 (optimize_skips t e (apart_ _ (by simp)).1 (apart_ _ (by simp)).2 _ _) no run
     have cuts (p : String) (m : p ∈ ["-O","-L","-F","-lazy","-l","--threads="]) (h) :
         core.str.Str.strip_prefix core.str.pattern.PatternStr a (toStr p h) = ok none := uncut t e (apart_ p m).1 (apart_ p m).2
@@ -45,7 +45,7 @@ theorem list_word {w : String} (k : w ∈ listNames) {a : Str} (t : Text a w) {r
     rw [← e']
   have free (q : String) (e : w = q ++ "") (h : w ∉ libraryNames)
       (apart_ : ∀ p ∈ ["-weak","-needed","-reexport","-upward","-hidden"], (bytes p).isPrefixOf (bytes q) = false ∧ (bytes q).isPrefixOf (bytes p) = false) :
-      bald_args_parse_macho.library.take it a i s.input s.macho = ok (.Ok false,s.input,i,s.macho) := library_skips it i a s (t.not h) (not_library t e apart_)
+      bald_args_macho_settings.library.take it a i s.input s.macho = ok (.Ok false,s.input,i,s.macho) := library_skips it i a s (t.not h) (not_library t e apart_)
   rcases k with rfl | rfl | rfl | rfl
   · exact go "-exported_symbols_list" (String.append_empty).symm (option (by decide +kernel)) (by decide) (by decide) (by decide) (by decide +kernel) (by decide)
       (free "-exported_symbols_list" (String.append_empty).symm (by decide) (by decide +kernel))
@@ -56,7 +56,7 @@ theorem list_word {w : String} (k : w ∈ listNames) {a : Str} (t : Text a w) {r
     obtain ⟨z,c1,c2⟩ := parse_use (p := "-reexport") (x := "ed_symbols_list") (how := .Reexport) (by simp) t rfl
     word_is c2
     word_is t
-    unfold bald_args_parse_macho.library.take
+    unfold bald_args_macho_settings.library.take
     have bare : core.str.Str.strip_prefix core.str.pattern.PatternStr (toStr "ed_symbols_list" (small (by decide +kernel))) (toStr "-l" (small (by decide +kernel))) = ok none :=
       uncut c2 (String.append_empty).symm (by decide +kernel) (by decide +kernel)
     simp [↓eq_bind,LiteralText.toStr_inj,c1,bare]

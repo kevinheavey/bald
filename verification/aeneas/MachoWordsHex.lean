@@ -4,11 +4,11 @@ import MachoWordsNumbers
 open Aeneas Aeneas.Std Result
 namespace bald_args_macho_words
 open MachoLink.Options (after)
-open bald_args_parse_macho.setting
+open bald_args_macho_settings.setting
 set_option linter.unusedSimpArgs false
 
 theorem nibble_ok {c : Char} {n : Nat} (h : MachoLink.Options.nibble c = some n) :
-    (48 ≤ c.toNat ∧ c.toNat < 103 ∧ c.toNat ≠ 88) ∧ n < 16 ∧ ∃ d : Std.U8, bald_args_parse_macho.setting.nibble (code c) = ok (some d) ∧ d.val = n := by
+    (48 ≤ c.toNat ∧ c.toNat < 103 ∧ c.toNat ≠ 88) ∧ n < 16 ∧ ∃ d : Std.U8, bald_args_macho_settings.setting.nibble (code c) = ok (some d) ∧ d.val = n := by
   unfold MachoLink.Options.nibble at h
   have big (k : Std.U8) (a : Nat) (e : k.val = a) (hi : 65 ≤ a) (g : a ≤ c.toNat) (t : c.toNat ≤ a+5) (low : c.toNat < 128) :
       ∃ i j : Std.U8, code c - k = ok i ∧ Std.U8.wrapping_sub (code c) k = i ∧ i + 10#u8 = ok j ∧ Std.U8.wrapping_add i 10#u8 = j ∧ j.val = c.toNat - a + 10 := by
@@ -23,7 +23,7 @@ theorem nibble_ok {c : Char} {n : Nat} (h : MachoLink.Options.nibble c = some n)
     obtain ⟨i,i1,i2,i3⟩ := subs (code c) 48#u8 (by rw [v]; exact r.1)
     have i2 : Std.U8.wrapping_sub (code c) 48#u8 = i := i2
     refine ⟨by omega,by omega,i,?_,by rw [i3,v]; rfl⟩
-    simp only [bald_args_parse_macho.setting.nibble,i1,i2,lift,bind_ok,bind_tc_ok]
+    simp only [bald_args_macho_settings.setting.nibble,i1,i2,lift,bind_ok,bind_tc_ok]
     simp [UScalar.le_equiv,v,r.1,r.2]
   split at h
   · rename_i r
@@ -31,7 +31,7 @@ theorem nibble_ok {c : Char} {n : Nat} (h : MachoLink.Options.nibble c = some n)
     obtain ⟨i,j,i1,i2,j1,j2,j3⟩ := big 97#u8 97 rfl (by omega) r.1 (by omega) (by omega)
     have v := code_val (c := c) (by omega)
     refine ⟨by omega,by omega,j,?_,by omega⟩
-    simp only [bald_args_parse_macho.setting.nibble,i1,i2,j1,j2,lift,bind_ok,bind_tc_ok]
+    simp only [bald_args_macho_settings.setting.nibble,i1,i2,j1,j2,lift,bind_ok,bind_tc_ok]
     have n1 : ¬ c.toNat ≤ 57 := by omega
     simp [UScalar.le_equiv,v,r.1,r.2,n1]
   split at h
@@ -40,7 +40,7 @@ theorem nibble_ok {c : Char} {n : Nat} (h : MachoLink.Options.nibble c = some n)
     obtain ⟨i,j,i1,i2,j1,j2,j3⟩ := big 65#u8 65 rfl (by omega) r.1 (by omega) (by omega)
     have v := code_val (c := c) (by omega)
     refine ⟨by omega,by omega,j,?_,by omega⟩
-    simp only [bald_args_parse_macho.setting.nibble,i1,i2,j1,j2,lift,bind_ok,bind_tc_ok]
+    simp only [bald_args_macho_settings.setting.nibble,i1,i2,j1,j2,lift,bind_ok,bind_tc_ok]
     have n1 : ¬ c.toNat ≤ 57 := by omega
     have n2 : ¬ 97 ≤ c.toNat := by omega
     have n3 : 48 ≤ c.toNat := by omega

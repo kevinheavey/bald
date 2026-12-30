@@ -19,7 +19,7 @@ macro "setting_run" "[" xs:simpLemma,* "]" : tactic => `(tactic| (
   word_is $(mkIdent `t)
   obtain ⟨$(mkIdent `q),$(mkIdent `e),$(mkIdent `yes),$(mkIdent `no)⟩ :=
     ran_setting $(mkIdent `it) $(mkIdent `i) $(mkIdent `d) $(mkIdent `s) $(mkIdent `t) (option (by decide +kernel)) (by decide) (by decide) $(mkIdent `run)
-  unfold bald_args_parse_macho.setting.take bald_args_macho_switches.take at $(mkIdent `e):ident
+  unfold bald_args_macho_settings.setting.take bald_args_macho_switches.take at $(mkIdent `e):ident
   simp [↓eq_bind,↓branch_ok,↓branch_err,LiteralText.toStr_inj,taken $(mkIdent `it) $(mkIdent `i) $(mkIdent `n),$xs,*] at $(mkIdent `e):ident))
 
 open Lean Parser.Tactic in

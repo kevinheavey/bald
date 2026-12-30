@@ -18,7 +18,7 @@ macro "output_to" w:str : tactic => `(tactic| (
   rw [word_setting $(mkIdent `it) $(mkIdent `i) $(mkIdent `d) $(mkIdent `s) $(mkIdent `t) (option (by decide +kernel)) (by decide) (by decide) (i' := $(mkIdent `i))
     (c := { $(mkIdent `s).common with mode := $(mkIdent `n) })
     (m := { $(mkIdent `s).macho with bundle := decide ($w = "-bundle"), static_executable := $(mkIdent `s).macho.static_executable && decide ($w = "-execute"), output_option := some (toStr $w) })
-    (by unfold bald_args_parse_macho.setting.take bald_args_macho_switches.take; walk [bald_args_parse_macho.setting.output,e])] at $(mkIdent `run):ident
+    (by unfold bald_args_macho_settings.setting.take bald_args_macho_switches.take; walk [bald_args_macho_settings.setting.output,e])] at $(mkIdent `run):ident
   rw [← given $(mkIdent `run)]))
 
 theorem flag_ok {m0 : MachoArgs (σ := σ)} {o : MachoLink.Options} (M : Means m0 s o) {w : String} {f : MachoLink.Options → MachoLink.Options}
@@ -63,7 +63,7 @@ theorem flag_ok {m0 : MachoArgs (σ := σ)} {o : MachoLink.Options} (M : Means m
     exact .inl ⟨rfl,{ M with offering := rfl },c⟩
   · word_is t
     rw [word_library it i d s t (option (by decide +kernel)) (by decide) (by decide) (by decide) (objc _ _ _) (i' := i) (j := s.input) (m := { s.macho with objc_load := true })
-      (by unfold bald_args_parse_macho.library.take; walk [])] at run
+      (by unfold bald_args_macho_settings.library.take; walk [])] at run
     rw [← given run]
     exact .inl ⟨rfl,{ M with objc := rfl },c⟩
   · setting_to { s.macho with force_load_swift_libs := true }

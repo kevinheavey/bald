@@ -2,9 +2,9 @@
 
 use anyhow::Result;
 use bald_args_macho::MachoArgs;
+use bald_args_macho_numbers::parse_dylib_version;
 use bald_args_output_mode::OutputMode;
 use bald_args_state::ParseState;
-use bald_args_values::parse_dylib_version;
 use bald_driver_options::Driver;
 use bald_input_format::InputFormat;
 use std::fmt;
