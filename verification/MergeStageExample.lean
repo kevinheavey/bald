@@ -35,6 +35,10 @@ def checked (j : Job) : Bool :=
 
 def selected (x : Input × List Part × List Absolute) : Bool :=
   let opt := demand.request.options
+  -- The only file is selected, after the names of the linker.
+  (LinkResolve.select x.1).map LinkResolve.Object.fileSlot == [none,some 0] &&
+  -- No part is a table of constructors, and no script gives one another alignment.
+  (x.2.1.all fun p => (LinkArrays.legacy p.name).isNone && p.inputAlignment.isNone) &&
   (SectionBounds.requests opt x.1 x.2.1).isEmpty && !WeakDynamic.missing opt x.1 &&
     (Boundaries.missing demand.request x.1 x.2.1).isEmpty && (SectionBounds.Absent.find opt x.1 x.2.1 []).isEmpty &&
     ((selectParts false opt .reference x.1 x.2.1 x.2.2).toOption.map checked).getD false
@@ -53,15 +57,18 @@ private theorem job_of {r : Request} {j} (valid : r.options.definitions = []) (m
   have no : Sequence.inspectAll (Packing.ScriptLayout.rules r.options) (selectedMembers r.regular.length [] j.source.input) = .ok () := rfl
   simp only [List.all_nil,Relr.Elf.need,ite_true,Bind.bind,Except.bind,pure,Except.pure,all_,read,no]
 
-theorem ordinary : ∃ j, Named.Resolves demand.request {} j ∧ Sound j.source.input ∧ checked j = true := by
+/-- The program, and what it was selected from. -/
+theorem ordinary_read : ∃ j x, Named.Resolves demand.request {} j ∧ Sound j.source.input ∧ checked j = true ∧ decodeWith [object] [] demand.request.options .reference = .ok x ∧
+    selectParts false demand.request.options .reference x.1 x.2.1 x.2.2 = .ok j ∧ (LinkResolve.select x.1).map LinkResolve.Object.fileSlot = [none,some 0] ∧
+      ∀ p ∈ x.2.1, LinkArrays.legacy p.name = none ∧ p.inputAlignment = none := by
   have h := decoded
   cases read : decodeWith [object] [] demand.request.options .reference with
   | error => rw [read] at h; cases h
   | ok x =>
     rw [read] at h
     have h : selected x = true := Option.some.inj h
-    simp only [selected,Bool.and_eq_true,Bool.not_eq_true',List.isEmpty_iff] at h
-    obtain ⟨⟨⟨⟨none_,static⟩,plain⟩,absent⟩,made⟩ := h
+    simp only [selected,Bool.and_eq_true,Bool.not_eq_true',List.isEmpty_iff,beq_iff_eq] at h
+    obtain ⟨⟨⟨⟨⟨⟨files,usual⟩,none_⟩,static⟩,plain⟩,absent⟩,made⟩ := h
     cases ran : selectParts false demand.request.options .reference x.1 x.2.1 x.2.2 with
     | error => rw [ran] at made; cases made
     | ok j =>
@@ -74,12 +81,20 @@ theorem ordinary : ∃ j, Named.Resolves demand.request {} j ∧ Sound j.source.
       have look : ∀ {ε : Type} {a : Except ε Unit}, a.isOk = true → a = .ok () := by
         intro _ a ok; cases a with | error => cases ok | ok => rfl
       have job : decodedJob demand.request = .ok j := job_of rfl rfl (look inspected) parsed
-      refine ⟨j,?_,plan.sound,made⟩
+      refine ⟨j,x,?_,plan.sound,made,rfl,ran,files,fun p mp => by simpa using List.all_eq_true.mp usual p mp⟩
       have dec : decodeWith [object] [] demand.request.options .reference = .ok (x.1,x.2.1,x.2.2) := read
       refine ⟨rfl,dec,static.symm,?_,rfl,dec,rfl,(fun _ no => nomatch no),plain.symm,job,by rw [input]⟩
       dsimp only
       rw [none_]
       exact ⟨rfl,absent.symm⟩
 
+theorem ordinary : ∃ j, Named.Resolves demand.request {} j ∧ Sound j.source.input ∧ checked j = true :=
+  let ⟨j,_,a,b,c,_⟩ := ordinary_read
+  ⟨j,a,b,c⟩
+
+/-- No edit is needed. -/
+theorem stays : (match (({} : LinkFinish.Options).object "" false object).run {} with | .ok (none,_) => true | _ => false) = true := by decide +kernel
+
 #print axioms ordinary
+#print axioms stays
 end MergeStageExample

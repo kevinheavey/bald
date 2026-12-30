@@ -61,7 +61,7 @@ theorem part_bytes {idx : Nat} {p : Part} {data got : Aeneas.Std.Slice Aeneas.St
     (inside : h.sh_offset.val + h.sh_size.val ≤ data.val.length) (plain : Sharing.eligible p = true) (ran : bald_input_types.stored data h = .ok got) :
     p.block.sites.map Site.addend = (got.val.map fun b => (b.val : Int)) ∧ got.val.length = p.size ∧
       h.sh_flags.val = p.flags ∧ h.sh_entsize.val = p.stride := by
-  obtain ⟨g,s,read',here,id,flags,stride,size,zero,kind,holds,_⟩ := from_
+  obtain ⟨g,s,read',here,id,flags,stride,size,zero,kind,holds,_⟩ := from_.source
   rw [read] at read'
   cases read'
   have same := same s here id
@@ -110,7 +110,7 @@ theorem moved_bare {idx : Nat} {place symbol : Nat → Nat} {p : Part} {b new : 
     (moved : Edited.Moved wrap b new f g place symbol) (read : readInfoAs 8 1 new = .ok g) (from_ : Sourced idx new p) (here : s ∈ f.sections.toList)
     (last : Edited.lasting s = true) (id : p.block.id = place s.index + LinkIndex.stride * idx)
     (alone : ∀ r ∈ f.sections.toList, r.relocations = true → r.info ≠ s.index) : ∀ a ∈ p.block.sites, a.kind = .literal ∧ a.key = none := by
-  obtain ⟨g',u,read',_,id',_,_,_,_,_,_,bare⟩ := from_
+  obtain ⟨g',u,read',_,id',_,_,_,_,_,_,bare⟩ := from_.source
   rw [read] at read'
   cases read'
   refine bare (List.filter_eq_nil_iff.mpr fun r mr both => ?_)
@@ -136,7 +136,7 @@ theorem moved_bytes {idx : Nat} {place symbol : Nat → Nat} {p : Part} {data go
   have mt : t ∈ g.sections.toList := by
     obtain ⟨lt,eq⟩ := Array.getElem?_eq_some_iff.mp there
     rw [← eq]; exact Array.getElem_mem_toList lt
-  obtain ⟨g',u,read',mu,id',flags,stride,size,zero,kind,holds,_⟩ := from_
+  obtain ⟨g',u,read',mu,id',flags,stride,size,zero,kind,holds,_⟩ := from_.source
   rw [read] at read'
   cases read'
   obtain rfl : t = u := Edited.read_single read mt mu (by rw [at_]; omega)
