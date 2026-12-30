@@ -13,6 +13,10 @@ bald-wasm-options.workspace = true
 bald-wasm-memory-types.workspace = true
 bald-wasm-room.workspace = true
 bald-wasm-values.workspace = true
+bald-ragged-table.workspace = true
+bald-wasm-binary.workspace = true
+bald-wasm-object.workspace = true
+bald-wasm-strings.workspace = true
 anyhow.workspace = true
 hashbrown.workspace = true
 
