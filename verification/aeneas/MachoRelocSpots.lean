@@ -12,9 +12,9 @@ set_option linter.unusedSimpArgs false
 
 variable {C : RelocContext} {w : World} {o : bald_macho_ids.ObjectId} {f j : Nat} {x : Object}
 
-/-- **What cutting and layout owe about places in sections**: the claim's image has a place where Bald's piece took it. -/
+/-- **What cutting and layout owe about places in sections**: the claim's image has a place where Bald's piece took it. An empty piece goes where it likes. -/
 def Spots (C : RelocContext) (w : World) (o : bald_macho_ids.ObjectId) (f : Nat) (x : Object) : Prop :=
-  ∀ (q : bald_macho_ids.InputSectionId) (p : Sect) (t : Nat), x.sections.val[q.val]? = some p → MachoRelocStrings.Holds x p t q.val →
+  ∀ (q : bald_macho_ids.InputSectionId) (p : Sect) (t : Nat), x.sections.val[q.val]? = some p → 0 < p.size.val → MachoRelocStrings.Holds x p t q.val →
     ∀ v start, there w f p.input_section.val t = some v → MachoTargets.Went (targets C) o q start → v = start+(t-p.addr.val)
 
 /-- The claim's context, but with what Bald knows about section `j`: its piece `p` went to `start` as a whole. -/
@@ -30,11 +30,11 @@ theorem view_placed {c : Context} {q : bald_macho_ids.InputSectionId} {p : Sect}
 
 /-- **The same place** for each address that the relocation asks for, if it is in the piece and in the image. -/
 theorem view_same {c : MachoLink.Meaning.Choice} {behind : Nat} (spots : Spots C w o f x) {q : bald_macho_ids.InputSectionId} {p : Sect} {start : Nat}
-    (sect : x.sections.val[q.val]? = some p) (went : MachoTargets.Went (targets C) o q start) {a : Int} (positive : 0 ≤ a)
+    (sect : x.sections.val[q.val]? = some p) (went : MachoTargets.Went (targets C) o q start) (some_ : 0 < p.size.val) {a : Int} (positive : 0 ≤ a)
     (holds : MachoRelocStrings.Holds x p a.toNat q.val) (kept : (there w f p.input_section.val a.toNat).isSome = true) :
     (here w f c behind).inside p.input_section.val a = (view (here w f c behind) p.input_section.val p start).inside p.input_section.val a := by
   obtain ⟨v,has⟩ := Option.isSome_iff_exists.mp kept
-  have is := spots q p a.toNat sect holds v start has went
+  have is := spots q p a.toNat sect some_ holds v start has went
   obtain ⟨n,at_,_,low,high,_⟩ := holds
   cases Option.some.inj (sect.symm.trans at_)
   have inside : p.addr.val ≤ a ∧ a ≤ p.addr.val+p.size.val := by omega

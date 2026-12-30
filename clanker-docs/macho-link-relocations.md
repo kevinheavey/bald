@@ -140,6 +140,12 @@ proves it for symbols, calls through thunks, selector stubs, sections and differ
 | [`piece_stage`](../verification/aeneas/MachoRelocStage.lean) | `Fields` and `Bytes` for each such piece, if the file has what `apply_relocs` left, save for pointers and hints |
 | [`cells_stage`](../verification/MachoLinkBaldCells.lean) | `Cells`, if liveness keeps what fields refer to and each stub, thunk and cell leads to its symbol |
 
+What these ask about an object follows from [what reading and cutting prove](macho-link-claim.md#cutting-sections-into-pieces) (`Held.Means`, `CutFrom`), by
+[MachoRelocRead](../verification/aeneas/MachoRelocRead.lean): a row of the symbol table stands for one symbol of the claim's (`named_read`, `row_once`), the pieces are in order and have whole
+strings (`order_is`, `run_is`, `cut_is`), and the records of a piece join to its fixups (`fold_read`). `Owes` lists what the choice of definitions has to add about a name.
+The image has each byte of a piece where Bald's piece went (`spots_is`), given `Parted`: that Bald's placements say where a part of an object went.
+[MachoRelocExample](../verification/aeneas/MachoRelocExample.lean) shows all of this on an object with a call, two strings and a pointer.
+
 A thunk is the stub of its field in the claim (`call_filled`). Bald plans the thunks of an output section in `place_islands`, and `route` writes and uses them:
 
 | Theorem | What it says |
