@@ -146,7 +146,7 @@ sessions move to ELF. Nothing that was begun is dropped:
 | Dynamic tables (124), headers and section table (89) | 143, 136 | 143: symbols, versions and hash tables. 136: the dynamic section, headers and `File.open` |
 | Contents (87, 126) | 135, 146, 151 | 135: fields of input sections, with changed instructions. 146: words of the GOT and PLT. 151: relocations for the loader, RELR and IRELATIVE |
 | Unwinding and startup (88, 127) | 153, 149 | 153: `.eh_frame` and its search table. 149: resolvers and startup code of static programs, and the PLT's records |
-| Arguments (90, 128) | 140 | From the state of the parser to `LinkArgs`, then `PatternClaim` |
+| Arguments (90, 128) | 140, paused | From the state of the parser to `LinkArgs`, then `PatternClaim` |
 | LLD mode ([132](#stream-132-the-claim-in-lld-mode)) | 132 | As it is |
 | Proofs that keep passing ([133](#stream-133-proofs-that-keep-passing)) | 133 | The other formats' last landings, then the count of ELF theorems without an example |
 | [The short description of dynamic output](#stream-158-the-short-description-of-dynamic-output) (158) | 158 | About the Lean linker and the claim, not about Bald |
@@ -2213,9 +2213,18 @@ options of all kinds of x86-64 output (`Settings.Claim`).
 Two sessions shared the stream. Nobody works on `Opens` and `parse_options` now: what is left there is to remove the assumptions about the driver
 that [stream 10](#stream-10-rust-equivalence) lists for command lines. **90b** has the other options of `LinkReferenceOptions`.
 
-**Stream 140, now:** `PatternClaim`, what version scripts and lists of names say about a name. One pattern is [proved](claim-stages.md#arguments) for GNU mode.
-Next are the index over many patterns and the choice between version nodes, then the readers. What the link makes of the answer belongs to stream 131, and the tables
-of versions to stream 143. After that comes `CommandEnd.Ready` (below).
+**Stream 140, paused on 2026-12-30:** `PatternClaim`, what version scripts and lists of names say about a name. One pattern is [proved](claim-stages.md#arguments) for GNU mode. Nothing
+unfinished of this part is on a branch. What the link makes of the answer belongs to stream 131, and the tables of versions to stream 143. The steps from here, in this order:
+
+1. The index over many patterns and the choice between nodes, in one new entry for `bald-version-script`, so that the proofs fit together. `classify_with`, `classify_versioned`, `DynamicList::matches` and
+   the wildcards translate today, if `bald_symbol_pattern::set` (a table for speed) is opaque and `bald_version_wildcards`, `bald_symbol_pattern`, `bald_symbol_class` and the `get` of
+   `bald_version_script_exact` are included. The `Symbol*` proofs would then be about this translation. The entry needs models for `BTreeSet` ranges, `HashMap` indexing, `Once` and the hash table of exact names.
+   To prove: the wildcards answer "some pattern but a bare `*` matches", the index finds an exact name, and with these `classify_with` is `versionOf`. `VersionRuleProofs` and `VersionRuleJoin` already have the
+   choice itself.
+2. `VersionScript::indexed`, which builds the indexes. Aeneas stops with "Could not match the contexts" at the closure in `order` that borrows. [Stream 157](#shared-parts) has it. Until then, assume what it builds.
+3. Patterns that are not UTF-8 (`RawPattern::new::<false>`), then the readers of scripts and lists.
+
+After that comes `CommandEnd.Ready` (below).
 
 **Next**
 - Remove what `Search` assumes about `bald-input` ([stream 10](#stream-10-rust-equivalence)). It reads files in parallel, so
