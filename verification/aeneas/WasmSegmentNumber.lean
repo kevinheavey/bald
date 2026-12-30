@@ -158,21 +158,7 @@ theorem Numbered.data {α : Type} {first : List α} {out : segments.Output → �
   rw [List.getElem?_append_right le,List.getElem?_map,there]
   rfl
 
-/-- No two segments have one number. -/
-theorem Numbered.apart (h : Numbered false n xs ys m) : ys.Pairwise fun a b => ∀ j k, a.runtime.index = some j → b.runtime.index = some k → j.val < k.val := by
-  induction h with
-  | nil => exact .nil
-  | @skip a xs ys n m no _ ih =>
-    have none_ : a.runtime.index = none := by simpa [chosen] using no
-    exact .cons (fun b _ j k is => by rw [none_] at is; cases is) ih
-  | @take a k xs ys n m yes is rest ih =>
-    refine .cons (fun b mem i j at_ at' => ?_) ih
-    obtain rfl : k = i := by simpa [renumber] using at_
-    have := (rest.placed.2 b mem j at').1
-    omega
-
 #print axioms number_ok
 #print axioms Numbered.same
 #print axioms Numbered.data
-#print axioms Numbered.apart
 end WasmSegmentNumber

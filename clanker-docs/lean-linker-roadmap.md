@@ -214,7 +214,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [137](#stream-137-webassembly-liveness) | Prove that Bald keeps everything that a WebAssembly module needs | Now |
 | [138](#stream-138-webassembly-numbers) | Prove that Bald numbers functions, globals and types and places memory as the claim asks | Now |
 | [139](#stream-139-reading-webassembly-links) | Prove that Bald reads the command line, archives and objects of a WebAssembly link as the Lean linker does. Each section of an object and its relocations are proved | Now |
-| [140](#stream-140-webassembly-startup-and-custom-sections) | Prove the startup code and custom sections of a WebAssembly module | After 134, by its session |
+| [140](#stream-140-webassembly-startup-and-custom-sections) | Prove the startup code and custom sections of a WebAssembly module | Now. Part waits for 157 |
 | [141](#stream-141-the-claim-for-mach-o) | Prove that a Mach-O link by Bald is correct. [The claim](macho-link-claim.md) and its stages are stated, and the stage about optimization hints is proved | Now |
 | [142](#stream-142-the-claim-for-pecoff) | Prove that a PE/COFF link by Bald is correct. [The claim](pe-link-claim.md) and its stages are stated, and the headers stage is proved | Now, with base relocations |
 | [143](#stream-143-pe-imports-and-exports) | Prove that Bald writes the imports and exports that a PE link asks for | Now |
@@ -3777,10 +3777,18 @@ there says which.
 All conditions of the theorems about memory and threads held for 130 links of the tests, 69 of them with threads. Those on the relocator, on start functions without
 threads and on types held for 114 links, half of them with threads. They are programs and shared libraries, and the numbers come from a dump of Bald's or from the module.
 
+The theorems about Bald have examples that meet their assumptions, all but `customs_exact`. Most use one of two small links with threads:
+[a program with fixed addresses](../verification/WasmLinkStartedExample.lean) and [a movable library](../verification/WasmLinkLibraryExample.lean), which stores the address of a
+variable in its data and in a thread-local.
+
 **Next:**
 
-1. That `image::append` and `layout::prepare` pass the right numbers. What `runs_counted` asks of the reader of objects (`Sources`).
-2. That the rows that `places` and `gather` get are `Link.contributions`, once the reader of objects is described, and that the names are UTF-8.
+1. The branch `claude/stream-140` has proofs that the inputs' custom sections in the output are those that the claim lists, at the right places, and that the globals for
+   addresses get the right values. It also has the example for `customs_exact`. But its three commits rewrite Rust, partly to suit Aeneas. They wait for stream 157 to
+   say whether the fork can translate the original shapes.
+2. That `image::image` and `layout::prepare` pass on what these theorems are about. Both are too long to translate. What is left between the functions that decide something are
+   the arguments, and the numbers of stream 138.
+3. `Sources`, which `runs_counted` asks of the reader of objects, is for stream 139.
 
 **Done when** both stages are proved about Bald, given the numbers.
 

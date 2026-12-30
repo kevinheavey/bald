@@ -1528,7 +1528,7 @@ def main():
                         print(error, file=sys.stderr, flush=True)
                     failures.setdefault(id(error), (error, {}))[1][label] = None
 
-        first = PARALLEL * any(crate.get("parallel") for crate in selected.values())
+        first = PARALLEL * any(crate.get("parallel") or {*PARALLEL} & {*crate["modules"]} for crate in selected.values())
         first += [TYPES] * any(crate.get("shared") for crate in selected.values())
 
         def check(checks, workers):

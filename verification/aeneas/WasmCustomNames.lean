@@ -12,7 +12,7 @@ def Named (n : String) (label : Str) : Prop := n = CoreLink.spell label.utf8
 theorem Named.valid {n : String} {label : Str} (h : Named n label) (valid : label.utf8.IsValidUTF8) : WasmLink.utf8 (CoreLink.letters n) = true :=
   h ▸ WasmLink.utf8_valid valid
 
-private theorem literal_utf8 (s : String) (h) : (toStr s h).utf8 = s.toByteArray := by
+theorem literal_utf8 (s : String) (h) : (toStr s h).utf8 = s.toByteArray := by
   apply ByteArray.ext
   apply Array.ext'
   have back : ∀ x : UInt8, UInt8.ofNat (⟨x.toBitVec⟩ : Std.U8).val = x := fun x => UInt8.ofNat_toNat
