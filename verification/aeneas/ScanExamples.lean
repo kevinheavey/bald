@@ -36,6 +36,7 @@ where
 
 theorem placed_again : ScanVisits.Placed order (fun _ => 2) spot :=
   ScanSeat.placed_exact order_built laid fun i h => by rcases laid.three_ h with rfl | rfl | rfl <;> decide
+theorem rows_there : ScanGrouped.Rows order := ScanSeat.order_rows order_built laid
 theorem rows_again : ScanVisits.startOf order 2 = ScanVisits.startOf order 1 := ScanSeat.archive_rows order_built (by decide : 1 ≤ 2) (Nat.le_refl 2) (by decide) (first_.2.1.trans first_.2.2.symm)
 theorem seated_again : Seated archives units place :=
   ScanSeat.seated_exact (pl := spot) order_built laid seated.members (built 0#u8 0#u8).within fun i o h => seat.file i o h
