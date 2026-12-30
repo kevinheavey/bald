@@ -47,7 +47,7 @@ structure Frame (w : Want) (now next : Slice Std.U8) : Prop where
 /-- What Bald does for one item, in the section `now` and the state `v`. -/
 def one (arm : Bool) (find : Names N E) (asks : section.Link L N E) (link : L) (sites : section.Sites T N E) (place : section.Place)
     (now : Slice Std.U8) (v : T) (x : PairedRelocation) : Result (core.result.Result Unit E × Slice Std.U8 × T) := do
-  let addend ← if arm then PairedRelocation.addend x else ok 0#i64
+  let addend ← if arm then bald_macho_reloc.bald_macho_read.pairs.PairedRelocation.addend x else ok 0#i64
   match x.pairing with
   | .Single => section.single arm find asks sites now link v x.index x.reloc addend place
   | .Subtrahend other => do
@@ -68,8 +68,8 @@ def Meets (one : Slice Std.U8 → T → PairedRelocation → Result (core.result
     Unreached Noted (one now v x) ∨ ∃ r next v', one now v x = ok (r,next,v') ∧ Kept v' ∧
       (r = .Ok () → (Noted ∧ Frame w now next) ∨ Does (E := E) now next (.Ok ()) (w.out (bytes now.val)))
 
-theorem addend_is (x : PairedRelocation) : ∃ a, PairedRelocation.addend x = ok a ∧ a.val = (x.explicit_addend.map (·.value.val)).getD 0 := by
-  unfold PairedRelocation.addend
+theorem addend_is (x : PairedRelocation) : ∃ a, bald_macho_reloc.bald_macho_read.pairs.PairedRelocation.addend x = ok a ∧ a.val = (x.explicit_addend.map (·.value.val)).getD 0 := by
+  unfold bald_macho_reloc.bald_macho_read.pairs.PairedRelocation.addend
   cases x.explicit_addend <;> exact ⟨_,rfl,rfl⟩
 
 /-- Bald takes the second half of a pair for done. -/
@@ -122,7 +122,7 @@ theorem round {i j : I} {x : PairedRelocation} (step : it.next i = ok (some x,j)
     cases r <;> simp only [bind_ok,bind_tc_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from,goes_on]
   obtain ⟨a,added,_⟩ := addend_is x
-  have adds : (if arm then PairedRelocation.addend x else ok 0#i64) = ok (if arm then a else 0#i64) := by cases arm <;> simp [added]
+  have adds : (if arm then bald_macho_reloc.bald_macho_read.pairs.PairedRelocation.addend x else ok 0#i64) = ok (if arm then a else 0#i64) := by cases arm <;> simp [added]
   unfold one at did
   unfold section.apply_loop.body
   rw [adds] at did
@@ -148,7 +148,7 @@ theorem round_stops {i j : I} {x : PairedRelocation} (step : it.next i = ok (som
     (did : one arm find asks link sites place now v x = fail .undef) :
     section.apply_loop.body arm find asks sites it link place i now v = fail .undef := by
   obtain ⟨a,added,_⟩ := addend_is x
-  have adds : (if arm then PairedRelocation.addend x else ok 0#i64) = ok (if arm then a else 0#i64) := by cases arm <;> simp [added]
+  have adds : (if arm then bald_macho_reloc.bald_macho_read.pairs.PairedRelocation.addend x else ok 0#i64) = ok (if arm then a else 0#i64) := by cases arm <;> simp [added]
   unfold one at did
   unfold section.apply_loop.body
   rw [adds] at did

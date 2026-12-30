@@ -33,9 +33,10 @@ structure Same (input : PointerInputs) (x : Selected) (l : Link) (s : Seen) (im 
   pie : input.no_pie = false
   /-- Offsets aren't negative, and addresses have 64 bits. -/
   sized : ∀ o k j obj sec start p, Place input o k j obj sec start p → spotOf start p < 2^64 ∧ 0 ≤ p.reloc.r_address.val
-  /-- Each pointer that an object asks for is one that Bald finds, among the data. -/
-  found : ∀ z file q y stored, Site l s im places z file q y stored → (x.object file).isSome = true → ∃ o k j obj sec start p, Place input o k j obj sec start p ∧ spotOf start p = z ∧
-    Inside input.data_segments.val z ∧ Read input x l o obj sec start p file q stored
+  /-- Each pointer that an object asks for is one that Bald finds, among the data. Of equal constants in several objects Bald reads one, which asks for the same. -/
+  found : ∀ z file q y stored, Site l s im places z file q y stored → (x.object file).isSome = true → ∃ file' q' y' stored', Site l s im places z file' q' y' stored' ∧
+    order l file' stored' q' = order l file stored q ∧ ∃ o k j obj sec start p, Place input o k j obj sec start p ∧ spotOf start p = z ∧
+      Inside input.data_segments.val z ∧ Read input x l o obj sec start p file' q' stored'
   /-- Bald takes nothing else in a piece for a pointer. -/
   else_ : ∀ o k j obj sec start p r, Place input o k j obj sec start p → Makes input o obj sec start p (some r) → ∀ i a, im.at i = some a →
     a < spotOf start p+8 → spotOf start p < a+l.pieces.all[i]!.size → ∃ file q y stored, Field l s im i (spotOf start p) file q y stored
@@ -114,7 +115,8 @@ theorem table_right {par : bald_par.Par} {input : PointerInputs} {out : DataPoin
   -- The row of a pointer.
   have has {z file q y stored} (field : Site l s im places z file q y stored) (some_ : (x.object file).isSome = true) :
       ∃ e ∈ es, at_ e = z ∧ asOrder e.2 = order l file stored q ∧ ∀ r, e.2 = .bind r → Imported input r := by
-    obtain ⟨o,k,j,obj',sec',start',p',place',rfl,inside,read⟩ := same.found _ _ _ _ _ field some_
+    obtain ⟨file,q,_,stored,field,twin,o,k,j,obj',sec',start',p',place',rfl,inside,read⟩ := same.found _ _ _ _ _ field some_
+    rw [← twin]
     obtain ⟨r,makes',has⟩ := gives.all o k j obj' sec' start' p' trivial place'
     obtain ⟨target,names,is,descriptor⟩ := read.target
     have fits := row_right same.laid makes' names read.arch same.pie read.addend (same.sized _ _ _ _ _ _ _ place').1 (same.sized _ _ _ _ _ _ _ place').2 descriptor

@@ -101,7 +101,7 @@ theorem symbol_pair_ready (known : Known C w o f x) (named : Named C w o f x i j
     (show (here w f (w.given.choice (MachoLink.Bald.key s o.val i.val)) 0).symbol j = some d from res) needs
   obtain ⟨found,name_,finds,-⟩ := symbol_law known.tables.tidy named.row named.called ext is answers
   obtain ⟨legal,room,-,-⟩ := checked
-  have adds : (if arm then PairedRelocation.addend z else ok 0#i64) = ok a := by
+  have adds : (if arm then bald_macho_reloc.bald_macho_read.pairs.PairedRelocation.addend z else ok 0#i64) = ok a := by
     cases arm with
     | true => exact added (arch.mp rfl)
     | false => rw [zero (by simpa using arch)]; rfl
@@ -141,7 +141,7 @@ theorem section_pair_ready (known : Known C w o f x) (told : Says n (alloc.vec.V
     · have := none_ p.addr.val
       simp [view] at this
   obtain ⟨legal,room,-,-⟩ := checked
-  have adds : (if arm then PairedRelocation.addend z else ok 0#i64) = ok a := by
+  have adds : (if arm then bald_macho_reloc.bald_macho_read.pairs.PairedRelocation.addend z else ok 0#i64) = ok a := by
     cases arm with
     | true => exact added (arch.mp rfl)
     | false => rw [zero (by simpa using arch)]; rfl
