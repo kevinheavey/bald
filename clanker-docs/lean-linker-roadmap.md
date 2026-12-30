@@ -214,7 +214,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [137](#stream-137-webassembly-liveness) | Prove that Bald keeps everything that a WebAssembly module needs | Now |
 | [138](#stream-138-webassembly-numbers) | Prove that Bald numbers functions, globals and types and places memory as the claim asks | Now |
 | [139](#stream-139-reading-webassembly-links) | Prove that Bald reads the command line, archives and objects of a WebAssembly link as the Lean linker does. Each section of an object and its relocations are proved | Now |
-| [140](#stream-140-webassembly-startup-and-custom-sections) | Prove the startup code and custom sections of a WebAssembly module | After 134, by its session |
+| [140](#stream-140-webassembly-startup-and-custom-sections) | Prove the startup code and custom sections of a WebAssembly module | Proved, given the numbers. What the drivers pass on is open |
 | [141](#stream-141-the-claim-for-mach-o) | Prove that a Mach-O link by Bald is correct. [The claim](macho-link-claim.md) and its stages are stated, and the stage about optimization hints is proved | Now |
 | [142](#stream-142-the-claim-for-pecoff) | Prove that a PE/COFF link by Bald is correct. [The claim](pe-link-claim.md) and its stages are stated, and the headers stage is proved | Now, with base relocations |
 | [143](#stream-143-pe-imports-and-exports) | Prove that Bald writes the imports and exports that a PE link asks for | Now |
@@ -3520,7 +3520,7 @@ says (`arrange_right`). [One small link](wasm-link-claim.md#the-definition-of-ea
 | D. [Numbers](#stream-138-webassembly-numbers) | `Numbers` | `bald_wasm_memory_layout::layout`, then the index spaces in `imports::run` and `image_layout` | Large |
 | E. [Fields](#stream-135-webassembly-code-and-data) | `Code`, `Data` | Both are proved, given the numbers. Next, `Known` from the shared records | Medium |
 | F. [Sections](#stream-136-webassembly-sections) | `Spaces`, `Exports`, `Limited`, `Encoded` | That Bald's imports are those that the claim wants. `Encoded` is proved up to custom sections, and exports are [those of the claim](../verification/aeneas/WasmExportClaim.lean) if Bald's tables mean what they should | Medium |
-| G. [Startup and custom sections](#stream-140-webassembly-startup-and-custom-sections) | `Starting`, `Customs` | All code of the linker's own is proved up to its records, and valid. So are the places and fields of custom sections | Medium |
+| G. [Startup and custom sections](#stream-140-webassembly-startup-and-custom-sections) | `Starting`, `Customs` | Both are proved, given the numbers and what the drivers pass on | Medium |
 | H. [Reading](#stream-139-reading-webassembly-links) | Arguments, archives and objects | `parse_link` against `Settings.parse`, then the parser of objects against `readObject` | Large |
 
 A and H decide what the records of the others mean, so C and D gain from waiting for the first part of A.
@@ -3762,11 +3762,15 @@ there says which.
 All conditions of the theorems about memory and threads held for 130 links of the tests, 69 of them with threads. Those on the relocator, on start functions without
 threads and on types held for 114 links, half of them with threads. They are programs and shared libraries, and the numbers come from a dump of Bald's or from the module.
 
-**Next:**
+Each theorem about Bald has an example that meets its assumptions. Most use one of two small links with threads:
+[a program with fixed addresses](../verification/WasmLinkStartedExample.lean) and [a movable library](../verification/WasmLinkLibraryExample.lean), which stores the address of a
+variable in its data and in a thread-local.
 
-1. That `image::image` and `layout::prepare` pass on what these theorems are about. Both are too long to translate, so all that decides something is in functions of
-   their own. What is left between them are the arguments, and the numbers of stream 138.
-2. What the theorems ask of the reader of objects: `Sources` for `runs_counted`, and `Reads` for `rows`. That is for stream 139.
+**Open:**
+
+1. `image::image` and `layout::prepare` have to pass on what these theorems are about. Both are too long to translate, so all that decides something is in functions of
+   their own. What is left between them are the arguments, and the numbers of stream 138. This belongs to the proof that joins all stages about Bald.
+2. The theorems ask that the reader of objects gives `Sources` for `runs_counted`, and `Reads` for `rows`. Stream 139 has that.
 
 **Done when** both stages are proved about Bald, given the numbers.
 
