@@ -869,6 +869,31 @@ where
 "std.collections.hash.set.HashSet.Insts.CoreIterTraitsCollectExtend.extend" = "fun s i => do let i ← coreitertraitscollectIntoIteratorInst.into_iter i; loop (fun (i, s) => do let (o, i) ← coreitertraitscollectIntoIteratorInst.iteratorInst.next i; match o with | none => ok (.done s) | some x => do let (_, s) ← std.collections.hash.set.HashSet.insert corecmpEqInst s x; ok (.cont (i, s))) (i, s)"
 
 # Which weak default a name keeps, for links that aren't called `ld`.
+[pe-comdat-select]
+roots = ["crate::resolve_comdat_associations", "crate::merge_comdat"]
+include = ["bald_binary_read::endian::_", "bald_coff::CoffObject", "bald_coff_index::section_headers::SectionHeaders", "bald_coff_types::IMAGE_SYM_CLASS_STATIC", "bald_coff_types::MsvcCodegen", "bald_coff_types::SectionHeader", "bald_coff_types::Symbol", "bald_pe_comdat::Comdat", "bald_pe_comdat::Key", "bald_pe_comdat::LeaderMode", "bald_pe_comdat::LeaderSelection", "bald_pe_comdat::_::checksum", "bald_pe_comdat::_::eq", "bald_pe_write_types::InputSectionId", "bald_pe_write_types::InputSectionRef", "bald_pe_write_types::ObjectId", "bald_pe_write_types::_"]
+labels = true
+arbitrary = true
+parallel = true
+cases = "PeComdatCases"
+modules = { Straight = [], PartialLoop = [], EachMut = [], PeComdatFollow = ["follow_ok"], PeComdatCases = [], WasmRun = [], RunForward = [], RunMore = [], PeComdatExample = ["followed"] }
+
+[pe-comdat-select.models]
+"core.option.Option.get_or_insert_with" = "fun o f => match o with | some x => ok (x, some) | none => do let x ← opsfunctionFnOnceFTupleTInst.call_once f (); ok (x, some)"
+# What is drained goes away at once.
+"alloc.vec.drain.Drain" = "List T"
+"alloc.vec.drain.Drain.Insts.CoreIterTraitsIteratorIterator.next" = "fun l => ok (l.head?, l.tail)"
+"alloc.vec.Vec.drain" = """
+fun v r => do
+  let first ← coreopsrangeRangeBoundsRUsizeInst.start_bound r
+  let last ← coreopsrangeRangeBoundsRUsizeInst.end_bound r
+  let first := match first with | .Included x => x.val | .Excluded x => x.val+1 | .Unbounded => 0
+  let last := match last with | .Included x => x.val+1 | .Excluded x => x.val | .Unbounded => v.val.length
+  if first ≤ last ∧ last ≤ v.val.length then do
+    let rest ← bald_par.vec (v.val.take first ++ v.val.drop last)
+    ok ((v.val.take last).drop first, rest)
+  else fail .panic"""
+
 [pe-weak]
 roots = ["crate::_::insert", "crate::_::insert_groups", "crate::_::add_objects"]
 opaque = ["crate::_::supplant", "crate::nonzero_definitions", "crate::_::load_auto_imports", "crate::strongly_referenced", "crate::distinct::distinct"]
