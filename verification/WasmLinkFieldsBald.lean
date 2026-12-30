@@ -146,9 +146,7 @@ theorem Records.Reads.addresses (reads : r.Reads x a l) (sel : x.Fits l) (num : 
         · rfl
       · rfl
     rw [row, reads.value] at value
-    obtain ⟨m', hm', e⟩ := num.means f i t offset n means (by rw [usual]; exact no) value
-    cases hm.symm.trans hm'
-    exact e
+    exact num.means f i t offset n m means (by rw [usual]; exact no) value hm
   · rcases sel.leads right hs (by rw [kind]; decide) means with ⟨c, d, o, file, hd, same, def_, one, two⟩ | ⟨_, _, none_⟩
     · rcases Link.definition_data (o := o) def_ (same.trans kind) with ⟨seg, p, off, e, held⟩ | ⟨_, e, _⟩
       · cases e
@@ -231,6 +229,14 @@ theorem Link.definition_index {l : Link} {f : Nat} {d : Symbol} {r : Referent} (
   case h_6 k _ => exact absurd k kind
   all_goals first | (cases h; exact ⟨_, rfl⟩) | (cases h; done)
 
+theorem Link.definition_elsewhere {l : Link} {f : Nat} {d : Symbol} {t : Thing} {offset : Nat} (h : l.definition f d = .ok (.thing t offset)) (kind : d.kind ≠ .data) :
+    ∀ g s p, t ≠ .data g s p := by
+  unfold Link.definition at h
+  split at h
+  case h_5 k _ => exact absurd k kind
+  case h_6 k _ => exact absurd k kind
+  all_goals first | (cases h; nofun) | (cases h; done)
+
 /-- What isn't data has no offset, and its number is the value of its symbol. -/
 theorem Records.Reads.number (reads : r.Reads x a l) (sel : x.Fits l) (num : a.Fits x l im) (right : Chosen l) {f i t offset n s}
     (hs : l.symbol? (f, i) = some s) (kind : s.kind ≠ .data) (other : s.kind ≠ .section_) (means : l.referent f i = .ok (.thing t offset))
@@ -245,8 +251,15 @@ theorem Records.Reads.number (reads : r.Reads x a l) (sel : x.Fits l) (num : a.F
   cases t with
   | made name => exact .inr ⟨name, rfl⟩
   | _ =>
-    obtain ⟨m, hm, e⟩ := num.means f i _ offset n means no (by rw [← row, ← reads.value]; exact value)
-    exact .inl (by rw [hm, e, zero]; rfl)
+    have value : a.value (x.to f i) = some n := by rw [← row, ← reads.value]; exact value
+    obtain ⟨m, hm⟩ := Option.isSome_iff_exists.mp (num.there f i _ offset means no (by simp [value]) (by
+      rcases sel.leads right hs other means with ⟨c, d, o, file, hd, same, def_, one, two⟩ | ⟨_, _, none_⟩
+      · exact Link.definition_elsewhere def_ (by rw [same]; exact kind)
+      · rcases Link.undefined_plain none_ with ⟨_, e, no⟩ | ⟨e, _⟩ <;> cases e
+        intro g p q data
+        rw [data] at no
+        cases no))
+    exact .inl (by rw [hm, num.means f i _ offset n m means no value hm, zero]; rfl)
 
 /-- What the shared records leave open about the rest: imports that calls go through, GOT globals, entries of the table, functions that
 trap, types, the options, and what the module stores before the program runs. -/
