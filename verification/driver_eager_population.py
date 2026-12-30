@@ -13,7 +13,8 @@ are inputs, including the closure environment. Timer::exclude runs its
 closure once. Calls fix the other arguments and abstract helper results.
 No proof here of prefix reachability, choice of the loaded wrapper, or
 the implementations of selection, reporting and materialization.
-It compiles DriverEagerPopulation and DriverEagerPopulation{Types,Controls,Intake}.
+It compiles DriverEagerPopulation and DriverEagerPopulation{Types,Controls,Intake},
+then DriverOrderedLoad and DriverOrderedLoadControls.
 """
 import argparse
 import os
@@ -517,16 +518,17 @@ def mutations(mir, patch, checked):
 
 MODULE = "DriverEagerPopulation"
 AUDITS = {
-    "": "recordMembers_disabled recordMembers_enabled noWrite unchanged transfer prepared loaded",
-    "Controls": "inhabited occurrences rejectReports rejectOrdering rejectMaterializer",
-    "Intake": "eagerLoaded eagerPair eagerIntake",
+    MODULE: "recordMembers_disabled recordMembers_enabled noWrite unchanged transfer prepared loaded",
+    MODULE + "Controls": "inhabited occurrences rejectReports rejectOrdering rejectMaterializer",
+    MODULE + "Intake": "eagerLoaded eagerPair eagerIntake",
+    "DriverOrderedLoad": "pair ordered execution",
+    "DriverOrderedLoadControls": "repeated shared",
 }
 
 
-def compile_lean(directory, refs, suffix, negative=False):
-    name = MODULE + suffix
+def compile_lean(directory, refs, name, negative=False):
     source = name + ".lean"
-    if suffix != "Mir":
+    if name != MODULE + "Mir":
         (directory / source).write_bytes((ROOT / "verification" / source).read_bytes())
     result = subprocess.run(["lean", "-DwarningAsError=true", "-o", name + ".olean", source],
                             cwd=directory, env=dict(os.environ, LEAN_PATH=os.pathsep.join(map(str, [directory, refs]))),
@@ -539,7 +541,7 @@ def compile_lean(directory, refs, suffix, negative=False):
         return
     print(output, end="")
     result.check_returncode()
-    for theorem in AUDITS.get(suffix, "").split():
+    for theorem in AUDITS.get(name, "").split():
         found = re.search(r"'[\w.]+\." + theorem +
                           r"' (?:does not depend on any axioms|depends on axioms:\s*\[([^\]]*)\])", output)
         check(found, "missing audit " + theorem)
@@ -557,7 +559,8 @@ def verify(base):
     print(rust, flush=True)
     refs = base / "refs"
     refs.mkdir()
-    subprocess.run(["python3", "../scripts/compile-lean.py", "--deps", "DriverProductionObserveInput"],
+    subprocess.run(["python3", "../scripts/compile-lean.py", "--deps", "DriverProductionObserveInput",
+                    "DriverCallerSelection", "DriverScopeJoinRoute"],
                    cwd=ROOT / "verification", env=dict(os.environ, LEAN_PATH=str(refs)), check=True)
     os.environ.pop("BALD_MIR_DIR", None)
     for mode in ["true", "false"]:
@@ -573,14 +576,16 @@ def verify(base):
         args = (*paths, mode == "true")
         source = MODULE + "Mir.lean"
         (directory / source).write_text(project(*args))
-        for suffix in ("Types", "Mir", *AUDITS):
-            compile_lean(directory, refs, suffix)
+        modules = (MODULE + "Types", MODULE + "Mir", *AUDITS)
+        for name in modules:
+            compile_lean(directory, refs, name)
         bad = directory / "mutation"
         bad.mkdir()
         (bad / source).write_text(mutations(*args))
-        compile_lean(bad, directory, "Mir")
-        compile_lean(bad, directory, "", negative=True)
-        print(f"{mode}: five modules, 15 audits, 17 MIR rejections and nonzero rank proof rejection passed", flush=True)
+        compile_lean(bad, directory, MODULE + "Mir")
+        compile_lean(bad, directory, MODULE, negative=True)
+        audits = sum(len(names.split()) for names in AUDITS.values())
+        print(f"{mode}: {len(modules)} modules, {audits} audits, 17 MIR rejections and nonzero rank proof rejection passed", flush=True)
 
 
 if __name__ == "__main__":

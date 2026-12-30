@@ -123,6 +123,7 @@ def generated_error(missing, fresh, order, graph):
     if modules & EAGER:
         lines.append("python3 verification/driver_eager_population.py")
         covered.update("DriverEagerPopulation" + suffix for suffix in ("", "Controls", "Intake", "Types"))
+        covered.update(("DriverOrderedLoad", "DriverOrderedLoadControls"))
 
     # Only standalone leaves need naming with --deps. Never imply that
     # a new consumer of generated code is covered by an existing replay.
