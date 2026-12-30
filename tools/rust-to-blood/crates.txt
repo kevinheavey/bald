@@ -146,6 +146,7 @@ bald-pe-fast-reloc
 bald-pe-icf-types
 bald-pe-incr-placed
 bald-pe-incr-pseudo-patch
+bald-pe-library-machine
 bald-pe-output-field
 bald-pe-resource-values
 bald-pe-resources
