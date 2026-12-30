@@ -410,6 +410,9 @@ LinkFields = []
 ArchiveFields = ["decimal_ok", "next_ok"]
 ArchiveEntry = ["index_ok"]
 ArchiveMembers = ["short_ok", "member_ok", "members_ok"]
+Evaluate = []
+ArchiveWalkCases = []
+ArchiveMembersExample = ["read", "same"]
 
 [archive-walk.models]
 "core.option.Option.unwrap_or_else" = "fun o f => match o with | some x => ok x | none => opsfunctionFnOnceFTupleTInst.call_once f ()"

@@ -466,20 +466,20 @@ roots = ["crate::find", "crate::directory", "crate::sysroot_marker", "crate::fin
 include = ["bald_args_spelling::_"]
 cases = "InputSelectionCases"
 seconds = 120
-modules = { Straight = [], IteratorStream = [], LibrarySearch = ["search_in_order", "find_with_in_order", "library_name", "find_in_order"], LibraryReference = ["library_eq", "locate_eq", "same_library", "archive_first"], LibraryDirs = ["system_dirs", "directory_order"], ScriptPlaces = ["here_in_order", "places_in_order", "directory_exact"], SysrootMarker = ["marker_exact", "placed"], BinaryScope = ["finish_exact", "option_exact", "keeps_outside", "operand_exact", "static_exact", "markers_exact"] }
+modules = { Straight = [], IteratorStream = [], LibrarySearch = ["search_in_order", "find_with_in_order", "library_name", "find_in_order"], LibraryReference = ["library_eq", "locate_eq", "same_library", "archive_first"], LibraryDirs = ["system_dirs", "directory_order"], ScriptPlaces = ["here_in_order", "places_in_order", "directory_exact"], SysrootMarker = ["marker_exact", "placed"], BinaryScope = ["finish_exact", "option_exact", "keeps_outside", "operand_exact", "static_exact", "markers_exact"], InputSelectionCases = [], InputSelectionExample = ["library_found", "only_archive", "directory", "places", "scopes"] }
 
 [library-script]
 roots = ["crate::read", "crate::gather", "crate::parts::_::new", "crate::parts::_::take", "{impl crate::Gather for crate::parts::Reader<_>}"]
 include = []
 uses = ["input-selection"]
 cases = "LibraryScriptCases"
-modules = { ScriptWords = ["words_run"], ScriptLists = ["list_run", "file_run", "other_run", "read_run"], ScriptResolve = ["resolved"], ScriptGather = ["gathers", "text_read", "Gathers.all_known", "marks_same"], ScriptWalk = ["gather_run", "few_dirs"], ScriptReader = ["all_marks", "keeps", "begins"] }
+modules = { ScriptWords = ["words_run"], ScriptLists = ["list_run", "file_run", "other_run", "read_run"], ScriptResolve = ["resolved"], ScriptGather = ["gathers", "text_read", "Gathers.all_known", "marks_same"], ScriptWalk = ["gather_run", "few_dirs"], ScriptReader = ["all_marks", "keeps", "begins"], LibraryScriptExample = ["walked", "directories", "taken", "opened"] }
 
 [library-target]
 roots = ["crate::takes", "crate::suits", "crate::script_suits", "crate::object_suits"]
 include = []
 cases = "LibraryTargetCases"
-modules = { Straight = [], LibraryFormats = ["formats_exact"], LibraryMember = ["member_run"], LibraryThin = ["thin_run", "nested_run"], LibraryJudge = ["judged", "names_x86", "takes_table"] }
+modules = { Straight = [], LibraryFormats = ["formats_exact"], LibraryMember = ["member_run"], LibraryThin = ["thin_run", "nested_run"], LibraryJudge = ["judged", "names_x86", "takes_table"], LibraryTargetCases = [], LibraryJudgeExample = ["thin", "member"] }
 
 [reproduce]
 roots = ["crate::arguments::next_group", "crate::arguments::_::for_option", "crate::arguments::_::replay"]
@@ -724,7 +724,7 @@ modules = { Straight = [], CliText = [], CommandWords = ["parse_scope", "parse_m
 roots = ["crate::enter_unique", "crate::group", "crate::_::first_provider", "crate::_::first_unselected_provider", "crate::_::select_member", "crate::_::deselect", "crate::_::is_selected"]
 opaque = ["bald_ragged_table::RaggedTable", "crate::empty_rows"]
 cases = "ProviderCases"
-modules = { Straight = [], IteratorStream = [], ProviderLists = ["group_exact", "unique_exact"], ProviderChoice = ["choose_exact", "first_exact", "select_exact", "release_exact", "selected_exact"] }
+modules = { Straight = [], IteratorStream = [], ProviderLists = ["group_exact", "unique_exact"], ProviderChoice = ["choose_exact", "first_exact", "select_exact", "release_exact", "selected_exact"], ProviderListsExample = ["grouped", "unique", "chosen"] }
 
 [section-hints]
 roots = ["crate::hint", "bald_layout_bin_names::default_orphan_name"]
@@ -1257,7 +1257,7 @@ roots = ["crate::scan_for"]
 opaque = ["crate::malformed", "crate::overflow"]
 functions = ["malformed", "overflow"]
 cases = "ScriptNumbersCases"
-modules = { Straight = [], LoopRounds = [], ScriptTokens = ["scaled_longest", "suffix_longest", "apart", "lld_one"], ScriptNumbers = ["leading_exact", "strtoul_exact", "c_exact", "inner_exact", "suffix_exact", "dollar_exact", "gnu_exact", "gnu_dollar", "digits_exact", "lld_exact", "lld_dollar"] }
+modules = { Straight = [], LoopRounds = [], ScriptTokens = ["scaled_longest", "suffix_longest", "apart", "lld_one"], ScriptNumbers = ["leading_exact", "strtoul_exact", "c_exact", "inner_exact", "suffix_exact", "dollar_exact", "gnu_exact", "gnu_dollar", "digits_exact", "lld_exact", "lld_dollar"], ScriptNumbersExample = ["gnu", "gnu_name", "lld", "lld_name"] }
 
 [layout-bin-hinted]
 roots = ["crate::_::section", "crate::_::new"]

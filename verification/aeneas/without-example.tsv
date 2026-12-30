@@ -55,10 +55,6 @@ args	response-bytes	ResponseFiles	CliResponse.Extracted.written_word_reads_back	
 args	response-bytes	ResponseMark	CliResponse.Extracted.mark_is_dropped	140
 args	response-bytes	ResponseReference	CliResponse.Extracted.reads_reference	140
 elf	aarch64-errata	ErrataStub	ErrataStub.write_exact	later
-elf	archive-providers	ProviderChoice	ProviderLists.choose_exact	145
-elf	archive-providers	ProviderChoice	ProviderLists.first_exact	145
-elf	archive-providers	ProviderLists	ProviderLists.group_exact	145
-elf	archive-providers	ProviderLists	ProviderLists.unique_exact	145
 elf	args	BaldStageCommand	BaldStageCommand.archives	140
 elf	args	BaldStageCommand	BaldStageCommand.builds	140
 elf	args	CommandAsked	CommandAsked.agrees	140
@@ -206,11 +202,6 @@ elf	input-parse	ParseReads	bald_input_parse.object_file_reads	139
 elf	input-parse	ReaderFile	bald_input_parse.object_file_relocations	139
 elf	input-parse	RowCheck	bald_input_parse.checked_rows	139
 elf	input-parse	WalkScan	bald_input_parse.member_supplies	139
-elf	input-selection	BinaryScope	BinaryScope.keeps_outside	145
-elf	input-selection	LibraryReference	LibraryReference.archive_first	145
-elf	input-selection	LibraryReference	LibraryReference.same_library	145
-elf	input-selection	ScriptPlaces	ScriptPlaces.directory_exact	145
-elf	input-selection	ScriptPlaces	ScriptPlaces.places_in_order	145
 elf	iplt-table	DriverIpltRelaSites	DriverIpltRela.listed	driver
 elf	layout-assign-symbols	SymbolStage	SymbolStage.address_of_spots	156
 elf	layout-assign-symbols	SymbolStage	SymbolStage.entry_of_tables	156
@@ -330,12 +321,6 @@ elf	layout-symbol-range	RowFollows	RowFollows.row_leads	156
 elf	layout-unwind	FrameRoom	FrameRoom.settle_exact	153
 elf	layout-unwind	FrameRoom	FrameRoom.table_size_exact	153
 elf	layout-unwind	FrameRooms	FrameRooms.rooms	153
-elf	library-script	ScriptGather	ScriptGather.gathers	145
-elf	library-script	ScriptReader	ScriptReader.keeps	145
-elf	library-script	ScriptResolve	ScriptResolve.resolved	145
-elf	library-script	ScriptWalk	ScriptWalk.few_dirs	145
-elf	library-script	ScriptWalk	ScriptWalk.gather_run	145
-elf	library-target	LibraryJudge	LibraryJudge.judged	145
 elf	lto-control	PrefixFields	bald_lto_control.companions_join_their_replacement	133
 elf	output-apply-eh	FrameAdded	FrameAdded.attached	153
 elf	output-apply-eh	FrameAdded	FrameAdded.chosen	153
@@ -500,10 +485,6 @@ elf	resolve-walk	ShardWalk	bald_resolve_walk.walk_named	144
 elf	resolve-walk	WalkKinds	bald_resolve_walk.walk_kinds	144
 elf	resolve-walk	WalkKinds	bald_resolve_walk.walk_own	144
 elf	script-gc-roots	DriverAliasState	bald_script_gc_roots.DriverAliasState.ordinary_section	driver
-elf	script-number	ScriptNumbers	ScriptNumbers.gnu_dollar	145
-elf	script-number	ScriptNumbers	ScriptNumbers.gnu_exact	145
-elf	script-number	ScriptNumbers	ScriptNumbers.lld_dollar	145
-elf	script-number	ScriptNumbers	ScriptNumbers.lld_exact	145
 elf	symbol-insertion-names	DriverPostMaterial	DriverPostMaterial.unchanged	driver
 elf	timing	JsonName	bald_timing.escaped_name_reads_back	133
 elf	undefined-diagnose	DriverDiagnosticRoom	bald_undefined_diagnose.DriverDiagnosticRoom.serialRefused	driver
@@ -646,7 +627,6 @@ relink	size-readers	ReadersOfSize	ReadersOfSize.tables_exact	later
 shared	aarch64-got-relax	GotPairs	GotPairs.general	later
 shared	aarch64-memtag	MemtagRun	MemtagRun.decoded	later
 shared	aarch64-memtag	MemtagRun	MemtagRun.encoded	later
-shared	archive-walk	ArchiveMembers	ArchiveMembers.members_ok	145
 shared	arm-a8	PageBranch	PageBranch.decoded	later
 shared	arm-a8	PageBranch	PageBranch.encoded	later
 shared	arm-a8	PageScan	PageScan.scanned	later
