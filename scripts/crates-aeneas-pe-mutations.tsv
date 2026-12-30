@@ -400,3 +400,5 @@ AskedMarks	pe-export-request	src/lib.rs	attributes.data = true;	attributes.const
 AskedOrdinals	pe-export-request	src/lib.rs	u16::from_str_radix(digits, radix).ok()	u16::from_str_radix(text, 10).ok()	["f=f@8", "f=f#31", "f=f@4", "no"]	["f=f@10", "no", "f=f@4", "no"]	OrdinalWords	ordinal_exact
 AskedForward	pe-export-request	src/lib.rs	if dot.is_some() {	if dot.is_none() {	["f>a.b", "f=g"]	["f=a.b", "f>g"]	ExportWords	request_exact
 AskedMore	pe-export-request	src/lib.rs	{ after } else { None }	{ None } else { after }	["f=f data private"]	["f=f data"]	ExportWords	attributes_exact
+FileWords	pe-definition	src/lib.rs	|| matches!(byte as u8, b'=' | b',' | b';');	|| matches!(byte as u8, b'=' | b',');	[["EXPORTS", "f", "g", "==", "h", "DATA", "k", "=", "'a b"], ["VERSION", "1.2"]]	[["EXPORTS", "f;x", "g", "==", "h", "DATA", "k", "=", "'a b"], ["VERSION", "1.2"]]	DefinitionTokens	line_exact
+FileQuotes	pe-definition	src/lib.rs	!quoted && word == keyword)	word == keyword)	[["NAME", "a\"b"], ["DATA", "'DATA"]]	[["NAME", "a\"b"], ["DATA"], ["'DATA"]]	DefinitionTokens	line_exact

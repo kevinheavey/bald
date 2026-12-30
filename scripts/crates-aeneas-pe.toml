@@ -101,6 +101,29 @@ cases = "DirectiveNameCases"
 "core.slice.ascii.SliceU8.eq_ignore_ascii_case" = "fun s t => ok (decide (s.val.map core.str.lowerAscii = t.val.map core.str.lowerAscii))"
 "core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.size_hint" = "fun _ => fail .undef"
 
+[pe-definition]
+roots = ["crate::statements::read"]
+modules = { Straight = [], StubBytes = [], LoopRounds = [], ByteText = [], DefinitionTokens = ["line_exact"] }
+cases = "DefinitionCases"
+
+[pe-definition.models]
+"bstr.bstr.BStr" = "Slice Std.U8"
+"bstr.bstr.BStr.Insts.CoreCmpPartialEqStr.eq" = "fun s t => ok (decide (Slice.val s = Slice.val t))"
+"bstr.ext_slice.ByteSlice.as_bstr.default" = "fun s => ByteSliceInst.as_bytes s"
+"bstr.ext_slice.ByteSlice.find_byte.default" = "fun s b => do let t ← ByteSliceInst.as_bytes s; ok (if h : t.val.findIdx (· == b) < t.val.length then some (Usize.ofNatCore (t.val.findIdx (· == b)) (by have a := t.property; have b : Std.Usize.max < 2^UScalarTy.Usize.numBits := (by simp [Std.Usize.max, Std.Usize.numBits]); exact (h.trans_le a).trans b)) else none)"
+"SliceU8.Insts.BstrExt_sliceByteSlice.as_bytes" = "fun s => ok s"
+"SliceU8.Insts.BstrExt_sliceByteSlice.as_bytes_mut" = "fun s => ok (s, id)"
+"core.mem.take" = "fun x => do let d ← defaultDefaultInst.default; ok (x, d)"
+"core.iter.adapters.filter.Filter.Insts.CoreIterTraitsIteratorIterator.count" = "fun i => do let l ← alloc.vec.FromIteratorVec.iterToList (core.iter.traits.iterator.IteratorFilter traitsiteratorIteratorInst opsfunctionFnMutPTupleSharedClause0_ItemBoolInst) i []; if h : l.length < 2^UScalarTy.Usize.numBits then ok (Usize.ofNatCore l.length h) else fail .panic"
+"core.iter.traits.iterator.Iterator.count.default" = "fail"
+"core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.count" = "fail"
+"alloc.vec.into_iter.IntoIter.Insts.CoreIterTraitsIteratorIterator.count" = "fail"
+"core.num.U8.is_ascii_alphanumeric" = "fun b => ok (decide ((48 ≤ b.val ∧ b.val ≤ 57) ∨ (65 ≤ b.val ∧ b.val ≤ 90) ∨ (97 ≤ b.val ∧ b.val ≤ 122)))"
+"core.num.U8.is_ascii_whitespace" = "fun b => ok (decide (b.val = 32 ∨ b.val = 9 ∨ b.val = 10 ∨ b.val = 12 ∨ b.val = 13))"
+"core.slice.ascii.SliceU8.trim_ascii" = "fail"
+"anyhow.Error" = "Unit"
+"anyhow.__private.format_err" = "fun _ => ok ()"
+
 [pe-export-request]
 roots = ["crate::parse_export"]
 include = ["bald_args_spelling::auto_radix_digits", "bald_pe_write_types::ExportTarget", "bald_pe_write_types::ExportRenames", "bald_pe_write_types::_"]

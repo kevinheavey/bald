@@ -308,7 +308,7 @@ def gatherGnu [Disk m] (j : Job) : m Gathered := do
 
 def gather [Disk m] (j : Job) : m Gathered := do
   let j ← j.definitions.foldlM (init := j) fun j path => do
-    Disk.lift (define j (← Disk.lift (label path (Definition.parse (← Disk.text path) j.bfd))))
+    Disk.lift (define j (← Disk.lift (label path (Definition.load (← Disk.read path) j.bfd))))
   let j ← Disk.lift (finish j)
   if j.bfd then gatherGnu j else gatherWith ⟨start,directed,openInput j,false⟩ (linker j.style) j
 
