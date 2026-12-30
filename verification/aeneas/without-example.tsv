@@ -210,9 +210,6 @@ elf	input-selection	LibraryReference	LibraryReference.same_library	145
 elf	input-selection	ScriptPlaces	ScriptPlaces.directory_exact	145
 elf	input-selection	ScriptPlaces	ScriptPlaces.places_in_order	145
 elf	iplt-table	DriverIpltRelaSites	DriverIpltRela.listed	driver
-elf	layout-assign-addresses	OrdinaryRoute	OrdinaryRoute.link_route	156
-elf	layout-assign-section-order	NoteRanks	NoteRanks.closure_ranked	156
-elf	layout-assign-section-order	OrdinaryOrder	OrdinaryOrder.sections_route	156
 elf	layout-assign-symbols	SymbolRuns	SymbolRuns.starts_exact	156
 elf	layout-assign-symbols	SymbolRuns	SymbolRuns.taken_in_order	156
 elf	layout-assign-symbols	SymbolStage	SymbolStage.address_of_spots	156
@@ -463,10 +460,6 @@ elf	output-eh-reloc	FrameImage	FrameImage.image_in_any_order	153
 elf	output-eh-reloc	FrameRecords	FrameRecords.records	153
 elf	output-eh-reloc	FrameRecords	FrameRecords.shown_places	153
 elf	output-eh-reloc	FrameTable	FrameTable.tabled	153
-elf	output-header-layout	HeaderHandover	HeaderHandover.fenced	156
-elf	output-header-layout	HeaderHandover	HeaderHandover.handed	156
-elf	output-header-layout	HeaderHandover	HeaderHandover.merged	156
-elf	output-header-layout	HeaderSections	HeaderSections.all	156
 elf	output-notes	DriverWritersStatic	DriverWriters.headerStores	driver
 elf	output-notes	DriverWritersStatic	DriverWriters.staticFacts	driver
 elf	output-notes	HeaderClaims	HeaderClaims.claim	156

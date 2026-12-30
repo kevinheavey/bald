@@ -409,11 +409,12 @@ theorem grouped (r : Grouping) (outsecs : Slice Section) (order : Slice Id) (ss 
           simp only [Bool.false_eq_true,ite_false,ite_true,this,bind_ok]
           rfl
 
-/-- Loaded sections next to each other share a LOAD if they need the same permissions and none is zero-filled memory. -/
-theorem Loads.run {r ss n v} (l : Loads r ss n v) {p : Std.U32} {a b : Nat} (le : a ≤ b) (lt : b < n)
-    (each : ∀ j, a ≤ j → j ≤ b → ∃ x, ss[j]? = some x ∧ allocated x = true ∧ perm x = p ∧ zeroTail x = false) :
+/-- Loaded sections next to each other share a LOAD if they need the same permissions and zero-filled memory comes last. -/
+theorem Loads.joined {r ss n v} (l : Loads r ss n v) {p : Std.U32} {a b : Nat} (le : a ≤ b) (lt : b < n)
+    (each : ∀ j, a ≤ j → j ≤ b → ∃ x, ss[j]? = some x ∧ allocated x = true ∧ perm x = p)
+    (tail : ∀ j x y, a ≤ j → j < b → ss[j]? = some x → ss[j+1]? = some y → zeroTail x = true → zeroTail y = true) :
     ∃ s ∈ v, s.first.val ≤ a ∧ b ≤ s.last.val := by
-  obtain ⟨x,at_,al,_⟩ := each a (Nat.le_refl _) le
+  obtain ⟨x,at_,al,-⟩ := each a (Nat.le_refl _) le
   obtain ⟨s,m,lo,hi⟩ := l.every a x (by omega) at_ al
   refine ⟨s,m,lo,?_⟩
   have go : ∀ d, a + d ≤ b → a + d ≤ s.last.val := by
@@ -422,11 +423,20 @@ theorem Loads.run {r ss n v} (l : Loads r ss n v) {p : Std.U32} {a b : Nat} (le 
     | zero => exact fun _ => hi
     | succ d ih =>
       intro h
-      obtain ⟨y,h1,h2,h3,h4⟩ := each (a+d) (by omega) (by omega)
-      obtain ⟨z,k1,k2,k3,_⟩ := each (a+d+1) (by omega) (by omega)
-      exact l.together (a+d) y z (by omega) h1 k1 h2 k2 (h3.trans k3.symm) (fun z => by rw [h4] at z; cases z) s m (by omega) (ih (by omega))
+      obtain ⟨y,h1,h2,h3⟩ := each (a+d) (by omega) (by omega)
+      obtain ⟨z,k1,k2,k3⟩ := each (a+d+1) (by omega) (by omega)
+      exact l.together (a+d) y z (by omega) h1 k1 h2 k2 (h3.trans k3.symm) (tail (a+d) y z (by omega) (by omega) h1 k1) s m (by omega) (ih (by omega))
   have := go (b-a) (by omega)
   omega
+
+/-- In particular if none is zero-filled memory. -/
+theorem Loads.run {r ss n v} (l : Loads r ss n v) {p : Std.U32} {a b : Nat} (le : a ≤ b) (lt : b < n)
+    (each : ∀ j, a ≤ j → j ≤ b → ∃ x, ss[j]? = some x ∧ allocated x = true ∧ perm x = p ∧ zeroTail x = false) :
+    ∃ s ∈ v, s.first.val ≤ a ∧ b ≤ s.last.val :=
+  l.joined le lt (fun j lo hi => by obtain ⟨x,h1,h2,h3,-⟩ := each j lo hi; exact ⟨x,h1,h2,h3⟩) fun j x y lo hi f _ z => by
+    obtain ⟨x',g,-,-,no⟩ := each j lo (by omega)
+    obtain rfl := Option.some.inj (f.symm.trans g)
+    rw [no] at z; cases z
 
 /-- A bound on the number of LOADs. `phase` numbers the positions, and grows wherever a LOAD ends. -/
 theorem Loads.few {r ss n v} (l : Loads r ss n v) (phase : Nat → Nat) (m : Nat)

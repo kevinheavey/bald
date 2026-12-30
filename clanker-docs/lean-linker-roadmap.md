@@ -3595,7 +3595,7 @@ Prove that Bald's own Rust lays out every kind of x86-64 output as [`LayoutClaim
   and `.eh_frame` with `.eh_frame_hdr`, which `attach_eh_frame` makes ([FrameRooms](../verification/aeneas/FrameRooms.lean)`.rooms`).
 - [LayoutOrdinary](../verification/aeneas/LayoutOrdinary.lean)`.claimed`: for an ordinary GNU link, what `bald_layout_default_order::arrange` and `bald_layout_default_addresses::assign` make of its sections, with the headers of
   `bald_output_program_headers`, satisfies all 17 conditions of the claim about places and headers, for programs, PIEs and shared libraries.
-  - Assumed of the inputs: `Ready` (for example valid alignments, and one `.got.plt`), `Plain` (what RELRO protects has bytes in the file, apart from `.tbss`), `Threaded`, and `Uses` (names like `.ctors` are not for data that
+  - Assumed of the inputs: `Ready` (for example valid alignments, and one `.got.plt`), `Plain` (behind protected zeros, RELRO protects nothing with bytes in the file. A static program without a GOT can end RELRO with such zeros, in `.data.rel.ro`), `Threaded`, and `Uses` (names like `.ctors` are not for data that
     changes later).
   - Assumed of the drivers, as `Passed`: they hand on what these functions, `tls_layout_in`, `has_tls_sections_in`, `note_groups` and `note_segment` return, the special headers are for the sections that the claim names, those are loaded and the one with the
     processor features is a note aligned to 8 bytes, a program with a loader has PT_PHDR, a PIE or library starts at address zero, and there is room for the headers.
