@@ -331,7 +331,8 @@ impl<'a> Selection<'a> {
         if self.last || prefer_nonzero && zero {
             self.zero.insert(alias.name, (alias, position, local_position));
         }
-        if alias.search == IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY {
+        // GNU ld doesn't tell anti-dependencies from other defaults.
+        if alias.search == IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY && !self.gnu_ld {
             self.anti.insert(alias.name, (alias, position, local_position));
         }
     }

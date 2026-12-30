@@ -260,7 +260,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [145](#stream-145-reading-pe-links) | Prove that Bald reads the command line, libraries and objects of a PE link as the Lean linker does | Now |
 | [146](#stream-146-pe-contents) | Prove that Bald fills in the contents of a PE file as the claim asks | Now |
 | [147](#stream-147-pe-places) | Prove that Bald places the sections of a PE file as the claim asks | Now |
-| [148](#stream-148-pe-liveness) | Prove that Bald keeps everything that a PE file needs | Now |
+| [148](#stream-148-pe-liveness) | Prove that Bald keeps everything that a PE file needs | Stopped for [ELF](#elf-first) |
 | [149](#stream-149-pe-tables-exceptions-and-resources) | Prove that a PE file by Bald has the right exception rows, thread-local data, load configuration and resources | Now |
 | [150](#stream-150-reading-mach-o-links) | Prove that Bald reads the command line, archives, objects and stubs of a Mach-O link as the Lean linker does | Now |
 | [151](#stream-151-mach-o-fields) | Prove that Bald fills in the relocated fields, stubs and bytes of a Mach-O image as the claim asks. The words of optimization hints and the loop over a section's relocations are done | Now |
@@ -3931,7 +3931,7 @@ what is read and chosen, `Assigned` for addresses. Streams 143 to 149 have the o
 | B. [Imports and exports](#stream-143-pe-imports-and-exports) | `Imported`, `Exported` | `Selected.Fits`, addresses of sections. It gives those of slots and jumps | Import libraries of the older kind, and which definitions a DLL exports if nobody names any. The tables, their plans, the code and the choice between exports are proved | Medium |
 | C. [Contents](#stream-146-pe-contents) | `Contents` | `Selected.Fits`, `Assigned.Fits` | `resolve_target` returns `Assigned.meant`. Each relocation type is proved | Large |
 | D. [Places](#stream-147-pe-places) | `Places` | `Selected.Fits`, the kept sections | [What merges sections or adds to them](pe-link-claim.md#places), then the order of sections in an output section. It gives `Assigned.Fits` | Medium |
-| E. [Liveness](#stream-148-pe-liveness) | `Keeps` | `Selected.Fits` | The walk, its start, its search for names and the COMDAT roles of an object are proved. Left: what the rows of its tables mean (`Lookup.Fits`) | Medium |
+| E. [Liveness](#stream-148-pe-liveness) | `Keeps` | `Selected.Fits` | The walk, its start, its search for names, its table of weak names and the COMDAT roles of an object are proved. Left: that its tables have what the files say (`Lookup.Hears`) | Medium |
 | F. [Selection](#stream-144-pe-selection) | `Call.load`, `Gathered.clashes` | H: what a file says. It gives `Selected.Fits.names` | The order of loading in `bald-pe-extract-queue`, then weak and COMDAT definitions | Large |
 | G. [Tables, exceptions and resources](#stream-149-pe-tables-exceptions-and-resources) | `Tabled`, `Excepted`, `Resourced` | `Selected.Fits`, `Assigned.Fits`, D's order in tables, C's bytes | The rows of `.pdata`, then `_tls_used` and the load configuration | Medium |
 | H. [Reading](#stream-145-reading-pe-links) | Arguments, libraries and objects | Nothing. It gives `Selected.Fits.same` and `Means` of the headers | Header options of `lld-link`, and the sections, symbols, relocations, COMDAT groups and weak names of objects are done, and so are members of libraries, how `.drectve` is cut into options, exports, `A=B` and `/aligncomm`. Next definition files, and the libraries that `.drectve` asks for | Large |
@@ -4036,6 +4036,7 @@ rules choose, if they don't refuse the name's aliases. Its parts:
 - [insert_keeps](../verification/aeneas/PeWeakKept.lean): when an alias takes the place of the one that its name has (`Wins`), and [chooses_same](../verification/aeneas/PeWeakRule.lean): the Lean linker ends with the same fallback.
 - [insert_imported_ok](../verification/aeneas/PeWeakLists.lean): which aliases are left out because an import record defines the name (`Skips`).
 - [objects_ok](../verification/aeneas/PeWeakRead.lean): `add_objects`, which the symbols of the output come from, does this for the weak names of the files' symbol tables. The garbage collector reads them with the same `Alias::at`.
+- [insert_groups_gnu](../verification/aeneas/PeWeakGnu.lean): in a link called `ld` each name keeps its first alias.
 
 Aliases whose fallback is a file's own symbol are in a second list, which has just the ones that names keep.
 [agreed](../verification/aeneas/PeWeakExample.lean) shows for two files and an import record that the assumptions hold together.
@@ -4046,7 +4047,7 @@ All leave out ARM64EC. For MinGW's `ld.lld` nobody may define a fallback's name 
   `thin_same` proves that this changes nothing. `stop_anti_chains` ends aliases to a name that is only an anti-dependency. Proofs for rewritten versions of both are on the branch `claude/stream-144-waits-for-157`;
 - that `symbol_index`, `weak_external` and `symbol_name` give what is in the file (stream 145 has the last two), and what `nonzero_definitions` finds;
 - the order of the names in `ordered`, which the output's symbols follow;
-- what this means for the garbage collector, alternate names, and weak names in links called `ld` ([stream 148](#stream-148-pe-liveness)).
+- what this means for the garbage collector ([stream 148](#stream-148-pe-liveness)).
 
 **Copies of a COMDAT group** (`bald-pe-comdat-select`):
 
@@ -4124,15 +4125,21 @@ they lead to. The stage follows (`walk_keeps`). Its search for a name finds the 
 symbol that a live section refers to (`walk_refers`), which stream 143 needs. What a section goes with in the claim, it goes with for Bald (`Right.parent` in
 `PeWalkRoles`). `PeWalkExample` shows for a link of two objects that all assumptions of the stage can hold.
 
-**Next:**
+What the rows of the walk's tables mean (`Lookup.Fits`) follows from what Bald reads in the files (`Lookup.Hears.fits` in `PeLinkAlternate`), for weak and alternate names and the
+names that the linker adds. A weak row has the fallback that counts in the link (`weak_table`, and `weak_table_gnu` for links called `ld`).
 
-1. `Lookup.Fits`: what the rows of the walk's tables mean. What it puts there for definitions, imports and dropped pointers is proved (`PeBindRows`), and that a
-   weak row has the fallback that counts in the link (`weak_table` in `PeWeakClaim`), if Bald hears the weak definitions that the claim has. The rest follows from what Bald
-   reads (`Lookup.Hears.fits` in `PeLinkAlternate`), alternate names included. Left are that reading, with the table of `/alternatename` pairs (`alternate_names`), links called `ld`,
-   and `stop_anti_chains` ([stream 157](#shared-parts)).
-2. `Graded`: that the choice among COMDAT copies leaves roles as they are, except for copies that lost. Stream 144 has that choice (`select_comdats`).
-3. `Read` in `PeWalkRoles`, from what stream 145 proves of the reader. That a definition without a leader names its group after the section is proved
+**Stopped on 2026-12-30** for [ELF](#elf-first). Nothing is begun. **Next**, by what is ready:
+
+1. `Lined` in `PeWeakHeard`: Bald has the objects in the order of the link (stream 144) and reads their weak rows as the Lean linker does (stream 145 proves this
+   for the readers, as `weaks` of `Object` in `CoffReads`). `weak_table` takes its result (`heard_tells`).
+2. The other fields of `Lookup.Hears`. `definition` needs the choice among copies of a COMDAT group (stream 144) and `PeBindRows`. `objects` and `records` say that Bald's tables have
+   every name that a file defines. `has` says that they have each `/alternatename` pair: `key_value` is proved (`DirectiveValues`), but Aeneas doesn't translate `alternate_names` and
+   `firsts` yet. `kept` is proved (`keeps_pairs`).
+3. `stop_anti_chains`, which changes the weak table after `weak_table`, for all links but those called `ld`. It waits for Aeneas too. [Stream 157](#shared-parts) has small programs for these.
+4. `Graded`: that the choice among COMDAT copies leaves roles as they are, except for copies that lost. Stream 144 has that choice (`select_comdats`).
+5. `Read` in `PeWalkRoles`, from what stream 145 proves of the reader. That a definition without a leader names its group after the section is proved
    (`PeLed`), if no symbol leads the section (`Alone`).
+6. Weak names in links called `ld` with objects from link-time optimization or with automatic imports, which `insert_groups_gnu` leaves out.
 
 **Done when** the stage is proved about Bald, given `Selected.Fits`.
 

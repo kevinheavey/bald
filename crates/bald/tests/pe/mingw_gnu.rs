@@ -1021,6 +1021,35 @@ fn gnu_calls_to_weak_definitions_after_a_null_reference_link() {
     link("relink");
 }
 
+/// GNU ld keeps the first weak definition of a name, whatever it says of the
+/// search for others. An anti-dependency gives way to a later one only in
+/// Microsoft's and LLD's rules.
+#[test]
+fn gnu_keeps_the_first_weak_definition_also_an_anti_dependency() {
+    let t = P::new();
+    let object = |name: &str, body: &str| t.assemble(name, "x86_64-w64-windows-gnu", body);
+    object(
+        "anti",
+        ".globl start\nstart: call n\nret\n.weak_anti_dep n\n.set n, first\n.globl first\nfirst: movl $1, %eax\nret\n",
+    );
+    object("alias", ".weak n\n.set n, second\n.globl second\nsecond: movl $2, %eax\nret\n");
+    for (objects, value) in [(["anti.obj", "alias.obj"], 1), (["alias.obj", "anti.obj"], 2)] {
+        for gnu in [true, false] {
+            if gnu && !available("x86_64-w64-mingw32-ld") {
+                continue;
+            }
+            let program = if gnu { "x86_64-w64-mingw32-ld".into() } else { bald_executable() };
+            let args = ["-m", "i386pep", "-e", "start", objects[0], objects[1], "-o", "out.exe"];
+            run(command_in(program, t.dir.path()).args(args));
+            let text = bald_test_support_pe::pe::pe_section_bytes(&t.path("out.exe"), b".text");
+            let call = text.windows(6).position(|bytes| bytes[0] == 0xe8 && bytes[5] == 0xc3).expect("the call");
+            let distance = i32::from_le_bytes(text[call + 1..call + 5].try_into().unwrap());
+            let target = (call as i32 + 5 + distance) as usize;
+            assert_eq!(text[target..target + 5], [0xb8, value, 0, 0, 0], "{objects:?}, GNU ld: {gnu}");
+        }
+    }
+}
+
 /// GNU mode retains detailed AMD64 overflow diagnostics. An i386 DISP32
 /// wraps its distance to the target but, as in BFD, GNU mode refuses one
 /// whose addend overflows that distance; ld.lld mode wraps it. x86 SECREL to

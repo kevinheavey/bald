@@ -13,13 +13,15 @@ def symbol (i : Std.Usize) : bald_coff_types.Symbol :=
   { name_raw := Array.make 8#usize [0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8], «at» := 0#u32, value := 0#u32
     section_number := if i.val = 0 then bald_coff_types.IMAGE_SYM_ABSOLUTE else 1#i32, sym_type := 0#u16, storage_class := if i.val = 2 then 3#u8 else 2#u8, aux_count := 0#u8 }
 
-/-- An alias is marked if it isn't the only one of its name. No name is an ARM64EC one, and a file defines `s` as something else than 0. Nothing else runs. -/
+/-- An alias is marked if it isn't the only one of its name. No name is an ARM64EC one, and a file defines `s` as something else than 0 and
+needs it by its plain name. Nothing else runs. -/
 instance : Calls Unit := by
   constructor <;> first
     | (intro (_ : Unit) (i : Std.Usize); exact ok (symbol i))
     | (intro (_ : Slice Std.U8); exact ok none)
     | (intro (_ : Bool) s (_ : Alias); exact ok s)
     | (intro (_ : Slice bald_coff.CoffObject); exact ok ⟨[bytes [115#u8]]⟩)
+    | (intro (_ : Slice bald_coff.CoffObject) (_ : std.collections.hash.map.HashMap (alloc.vec.Vec Std.U8) Bool); exact ok ⟨[bytes [115#u8]]⟩)
     | exact ok 2#u8
     | (intro (i : Std.Usize); exact ok (UScalar.cast .U32 i))
     | (intro (_ : bald_coff.CoffObject (σ := Unit)) (_ : bald_coff_types.SymbolId); exact ok (some (1#u32,3#u32)))
@@ -35,9 +37,9 @@ def object : bald_coff.CoffObject (σ := Unit) :=
     defined_external_count := 0#usize, string_table_off := 0#usize, long_section_names := (), notes := (), directive_kinds := (), name_ids := ⟨none⟩, markers := ⟨none⟩, non_gnu := ⟨none⟩ }
 
 /-- The fallback of the name after these came, each a fallback with its symbol and the way to search. -/
-def keeps (last msvc prefer : Bool) (l : List (Std.U8 × Std.U32 × Std.U32)) : Option (List Nat) :=
+def keeps (last msvc prefer : Bool) (l : List (Std.U8 × Std.U32 × Std.U32)) (gnu_ld := false) : Option (List Nat) :=
   let start : Selection :=
-    { names := ⟨[]⟩, «local» := alloc.vec.Vec.new _, ordered := alloc.vec.Vec.new _, zero := ⟨[]⟩, anti := ⟨[]⟩, nonzero := none, last, msvc, gnu_ld := false
+    { names := ⟨[]⟩, «local» := alloc.vec.Vec.new _, ordered := alloc.vec.Vec.new _, zero := ⟨[]⟩, anti := ⟨[]⟩, nonzero := none, last, msvc, gnu_ld
       auto_imports_loaded := false, imports := none, strong := none }
   let all := l.foldlM (fun s x => Selection.insert false s (.from [object] (by scalar_tac)) ⟨bytes [110#u8],.from [x.1] (by simp; scalar_tac),0#usize,x.2.1,x.2.2⟩ prefer) start
   match all.match with
@@ -45,9 +47,10 @@ def keeps (last msvc prefer : Bool) (l : List (Std.U8 × Std.U32 × Std.U32)) : 
   | _ => none
 
 /-- Whether the alias of the name `x` to `y` is left out where there is a code import `f`. LINK asks as `msvc`. -/
-def left (msvc : Bool) (x y : List Std.U8) (search : Std.U32) (small : x.length ≤ 9 ∧ y.length ≤ 9 := by decide) : Option Bool :=
+def left (msvc : Bool) (x y : List Std.U8) (search : Std.U32) (small : x.length ≤ 9 ∧ y.length ≤ 9 := by decide) (gnu_ld := false) :
+    Option Bool :=
   let start : Selection := { names := ⟨[]⟩, «local» := alloc.vec.Vec.new _, ordered := alloc.vec.Vec.new _, zero := ⟨[]⟩, anti := ⟨[]⟩, nonzero := none, last := false, msvc
-                             gnu_ld := false, auto_imports_loaded := false, imports := some ⟨[(.from [102#u8] (by simp; scalar_tac),false)]⟩, strong := none }
+                             gnu_ld, auto_imports_loaded := gnu_ld, imports := some ⟨[(.from [102#u8] (by simp; scalar_tac),false)]⟩, strong := none }
   match (Selection.insert_imported false start (.from [object] (by scalar_tac)) ⟨bytes x small.1,bytes y small.2,0#usize,1#u32,search⟩ false (some (.from [] (by simp)))).match with
   | .ok s => some s.names.entries.isEmpty
   | _ => none
@@ -88,4 +91,8 @@ def DefaultZero := keeps false false true [(97#u8,0#u32,1#u32),(98#u8,0#u32,1#u3
 def DefaultStrong := keeps false false true [(115#u8,0#u32,1#u32),(98#u8,1#u32,1#u32)]
 /-- An anti-dependency gives way to any other. -/
 def DefaultFirst := keeps true false false [(97#u8,1#u32,4#u32),(98#u8,1#u32,1#u32)]
+/-- For LINK an anti-dependency gives way to an alias, but not for GNU ld. -/
+def DefaultAnti := [false,true].map fun gnu => keeps false (!gnu) false [(97#u8,1#u32,4#u32),(98#u8,1#u32,3#u32)] gnu
+/-- For GNU ld too an import record defines its name, if it isn't from a DLL that was given to the link. -/
+def DefaultDirect := left false [102#u8] [97#u8] 1#u32 (by decide) true
 end PeWeakCases

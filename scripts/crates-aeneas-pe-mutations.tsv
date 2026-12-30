@@ -403,6 +403,8 @@ DefaultSingle	pe-weak	src/lib.rs	&& !several	&& *several	[[97]]	[[98]]	PeWeakAll
 DefaultChoice	pe-weak	src/lib.rs	&& !code.contains_key(alias.name)	&& code.contains_key(alias.name)	[[], [[97]]]	[[[97]], [[97]]]	PeWeakAll	choice_is
 DefaultOwn	pe-weak	src/lib.rs	&& local_position == usize::MAX	&& local_position != usize::MAX	[1, 0]	[0, 0]	PeWeakKept	insert_keeps
 DefaultRead	pe-weak	src/lib.rs	fallback: object.symbol_name(&fallback)	fallback: object.symbol_name(&object.symbols.at(index))	[48, 49]	[48, 48]	PeWeakRead	at_ok
+DefaultAnti	pe-weak	src/lib.rs	if alias.search == IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY && !self.gnu_ld {	if alias.search == IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY && self.gnu_ld {	[some [98], some [97]]	[some [97], some [98]]	PeWeakKept	insert_keeps
+DefaultDirect	pe-weak	src/lib.rs	&& (!(self.gnu_ld && direct)	&& (!(self.gnu_ld && !direct)	some true	some false	PeWeakGnu	insert_groups_gnu
 PeLedKey	pe-comdat	src/lib.rs	(Key::section(sidx), selection)	(Key::symbol(sidx), selection)	some [false, true, false]	some [false, false, false]	PeLed	unled_follows
 PeLedTable	pe-comdat	src/lib.rs	vec![(u32::MAX, false); o.sections.len()]	vec![(u32::MAX, true); o.sections.len()]	some [false, true, false]	some [false, false, false]	PeLed	table_exact
 PeRoleParent	pe-section-gc	pe-comdat:src/lib.rs	from_usize_unchecked(parent - 1) }	from_usize_unchecked(parent) }	some [100, 1, 4, 100, 0, 7, 100]	some [100, 1, 5, 100, 0, 7, 100]	PeWalkRoles	defined_exact
