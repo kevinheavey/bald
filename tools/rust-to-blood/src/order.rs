@@ -144,7 +144,7 @@ impl<'t, 'tcx> Acts<'t, 'tcx> {
             return true;
         }
         match tcx.crate_name(id.krate).as_str() {
-            "core" | "alloc" | "hashbrown" | "bstr" => false,
+            "core" | "alloc" | "hashbrown" | "bstr" | "memchr" => false,
             "std" if path.trim_start_matches('<').starts_with("std::path::") => {
                 // These ask the file system.
                 let last = path.rsplit("::").next().unwrap();

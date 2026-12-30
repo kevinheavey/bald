@@ -131,10 +131,13 @@ const STRUCTS: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     // A slice with a short length. It is the slice itself in Blood.
+    // What was found out about the names of a table, by the table's address. See `classified`.
+    ("bald_version_script::MemoSlots", &[("-0", "std::option::Option<memmap2::MmapRaw>")]),
     (SHORT_BYTES, &[("-start", "std::ptr::NonNull<u8>"), ("-len", "u32"), ("life", "std::marker::PhantomData<&[u8]>")]),
 ];
 
 pub const ARENA_ALLOC: &str = "bald_input_storage::ArenaAlloc";
+const CLASSIFY: &str = "bald_version_script::VersionScript::classify_global";
 const SHORT_BYTES: &str = "bald_global_name::ShortBytes";
 
 /// The functions that are replaced here, with their types. Blood's arena keeps the values of most.
@@ -233,6 +236,14 @@ const FUNCTIONS: &[(&str, &str)] = &[
     (
         "bald_macho_input::MachoObject::parsed_index",
         "for<'a, 'b> fn(&'a bald_macho_input::MachoObject<'link>, &'b bald_macho_types::Nlist64) -> std::option::Option<usize>",
+    ),
+    (
+        "bald_version_script::MemoSlots::slots",
+        "for<'a> fn(&'a bald_version_script::MemoSlots) -> &'a [std::sync::atomic::Atomic<u32>]",
+    ),
+    (
+        CLASSIFY,
+        "for<'a, 'b> fn(&'a bald_version_script::VersionScript, &'b [impl GlobalName], usize) -> std::option::Option<bald_version_script::ExportVersion>",
     ),
 ];
 
@@ -419,6 +430,24 @@ impl<'tcx> Cx<'_, 'tcx> {
         no(self.span(value), "lengths of section names that the parser did not measure")
     }
 
+    /// `VersionScript::classify_global` without its memo, which is found by the address of the table: what the
+    /// function does where there is none. That is a call of the closure that it begins with.
+    fn classified(&mut self, body: ExprId, span: Span) -> R<String> {
+        let thir = self.thir.clone();
+        let gap = "a `classify_global` that doesn't begin with how it classifies a name";
+        let ExprKind::Block { block } = &thir[self.peel(body)].kind else { return no(span, gap) };
+        let Some(&first) = thir[*block].stmts.first() else { return no(span, gap) };
+        let thir::StmtKind::Let { pattern, initializer: Some(init), .. } = &thir[first].kind else {
+            return no(span, gap);
+        };
+        let named = matches!(&pattern.kind, thir::PatKind::Binding { name, .. } if name.as_str() == "classify");
+        if !named || !matches!(thir[self.peel(*init)].kind, ExprKind::Closure(_)) {
+            return no(span, gap);
+        }
+        let clo = self.closure_of(*init)?;
+        self.apply(&clo, Vec::new(), span)
+    }
+
     /// A call of a function that says something about a slice.
     fn slice_call(&mut self, path: &str, args: &[ExprId], span: Span) -> R<Option<String>> {
         let (of, method) = path.rsplit_once("::").unwrap();
@@ -459,6 +488,9 @@ impl<'tcx> Cx<'_, 'tcx> {
     ) -> R<Option<String>> {
         let Some(path) = self.tr.storage_function(def) else { return Ok(None) };
         self.tr.translated.insert(def.expect_local());
+        if path == CLASSIFY {
+            return self.expand_call(def, generic, args, span, |cx, body| cx.classified(body, span)).map(Some);
+        }
         if let Some(text) = self.slice_call(path, args, span)? {
             return Ok(Some(text));
         }

@@ -23,14 +23,15 @@ pub enum Part<'tcx> {
 }
 
 /// The function that the text belongs to.
-struct Frame<'tcx> {
-    thir: Rc<Thir<'tcx>>,
-    args: GenericArgsRef<'tcx>,
-    vars: Env<'tcx>,
-    returns: Option<u32>,
-    in_closure: bool,
-    output: Option<Ty<'tcx>>,
-    never: String,
+#[derive(Clone)]
+pub struct Frame<'tcx> {
+    pub thir: Rc<Thir<'tcx>>,
+    pub args: GenericArgsRef<'tcx>,
+    pub vars: Env<'tcx>,
+    pub returns: Option<u32>,
+    pub in_closure: bool,
+    pub output: Option<Ty<'tcx>>,
+    pub never: String,
 }
 
 const HERE: &str = "an iterator inside a value here";
@@ -66,7 +67,20 @@ fn error_type(t: Ty<'_>) -> Option<Ty<'_>> {
 }
 
 impl<'a, 'tcx> Cx<'a, 'tcx> {
-    fn swap(&mut self, frame: Frame<'tcx>) -> Frame<'tcx> {
+    /// What `swap` needs to come back to the function that is written now.
+    pub fn frame(&self) -> Frame<'tcx> {
+        Frame {
+            thir: self.thir.clone(),
+            args: self.args,
+            vars: self.vars.clone(),
+            returns: self.returns,
+            in_closure: self.in_closure,
+            output: self.output,
+            never: self.never.clone(),
+        }
+    }
+
+    pub fn swap(&mut self, frame: Frame<'tcx>) -> Frame<'tcx> {
         Frame {
             thir: std::mem::replace(&mut self.thir, frame.thir),
             args: std::mem::replace(&mut self.args, frame.args),

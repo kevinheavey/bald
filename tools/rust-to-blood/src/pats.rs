@@ -4,6 +4,7 @@
 //! reference. The first three become guards. For the last, `match move` takes
 //! the value out of its place, and every exit puts it back.
 use crate::exprs::{Cx, Var, atom, braces, is_literal, split_tuple};
+use crate::host::Dropped;
 use crate::regions::tests_inside;
 use crate::tr::{R, no, unsuffixed, variant_name};
 use rustc_ast::ByRef;
@@ -206,7 +207,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 shown
             }
             PatKind::Deref { subpattern, .. } => {
-                let Some(inner) = t.builtin_deref(true) else { return no(span, "a box pattern") };
+                let Some(inner) = self.behind_pattern(pat, t) else { return no(span, "a box pattern") };
                 if let (PatKind::Leaf { .. }, ty::Tuple(_)) = (&subpattern.kind, inner.kind())
                     && !self.tr.is_copy(inner)
                     && binds(subpattern)
@@ -468,7 +469,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
             }
             PatKind::Deref { subpattern, .. } => {
-                let Some(inner) = t.builtin_deref(true) else { return no(span, "a box pattern") };
+                let Some(inner) = self.behind_pattern(pat, t) else { return no(span, "a box pattern") };
                 conds.extend(self.probe(subpattern, text, inner, out)?);
             }
             PatKind::Leaf { subpatterns } => {
@@ -595,6 +596,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         Ok(conds)
     }
 
+    /// What a pattern behind a reference is matched with. The place may be behind it already.
+    fn behind_pattern(&self, pat: &Pat<'tcx>, t: Ty<'tcx>) -> Option<Ty<'tcx>> {
+        let seen = self.mono(pat.ty);
+        t.builtin_deref(true).or_else(|| (seen.is_ref() && seen.builtin_deref(true) == Some(t)).then_some(t))
+    }
+
     /// Whether matching this binds `&mut` into a value that has to be taken out.
     pub fn subject_is_mut(&self, pat: &Pat<'tcx>, scrutinee: ExprId) -> bool {
         // A function in it is only called.
@@ -685,6 +692,40 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         Ok((text, conds, format!("{place} = {back}"), lets, changed))
     }
 
+    /// What a pattern inside another one finds is only a view in Blood, also in a `match move`. So an
+    /// `Option` there gets a name, is tested in the guard, and is opened in the arm.
+    fn rebuild_part(
+        &mut self,
+        pat: &Pat<'tcx>,
+        t: Ty<'tcx>,
+        copy: bool,
+        conds: &mut Vec<String>,
+        lets: &mut Vec<String>,
+        changed: &mut bool,
+    ) -> R<(String, String)> {
+        let (inner, of) = deref(pat, t);
+        let PatKind::Variant { variant_index, subpatterns, .. } = &inner.kind else {
+            return self.rebuild(pat, t, copy, conds, lets, changed);
+        };
+        let [sub] = &subpatterns[..] else { return self.rebuild(pat, t, copy, conds, lets, changed) };
+        if copy || !self.tr.adt_is(of, "Option") || !matches!(sub.pattern.kind, PatKind::Binding { .. }) {
+            return self.rebuild(pat, t, copy, conds, lets, changed);
+        }
+        let whole = self.fresh("whole");
+        let at = lets.len();
+        let mut tests = Vec::new();
+        let item = crate::models::generic_first(of);
+        let (name, back) = self.rebuild(&sub.pattern, item, copy, &mut tests, lets, changed)?;
+        if !tests.is_empty() {
+            return no(pat.span.source_callsite(), "a test inside an `Option` beside a `&mut` binding");
+        }
+        let shown = self.tr.ty(item, pat.span.source_callsite())?;
+        lets.insert(at, format!("let {name}: {shown} = rs.taken(move {whole})"));
+        conds.push(format!("{whole} is .Some(_)"));
+        let back = self.tr.construct(of, *variant_index, vec![(sub.field.as_usize(), back)], pat.span)?;
+        Ok((whole, back))
+    }
+
     fn rebuild(
         &mut self,
         pat: &Pat<'tcx>,
@@ -703,9 +744,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let back = given(self, &name);
                 Ok((name, back))
             }
-            PatKind::Binding { name, mode, var, ty, subpattern: None, .. } => {
+            PatKind::Binding { name, mode, var, ty, subpattern, .. }
+                if !subpattern.as_ref().is_some_and(|sub| binds(sub)) =>
+            {
                 let ty = self.mono(*ty);
                 let shown = self.fresh(name.as_str());
+                if let Some(sub) = subpattern {
+                    let mut out = Tested::default();
+                    conds.extend(self.probe(sub, &shown, t, &mut out)?);
+                }
                 let by_mut = matches!(mode.0, ByRef::Yes(_, ty::Mutability::Mut)) || is_mut_ref(ty);
                 if !by_mut && !self.tr.is_copy(ty) {
                     return no(span, "an owned or shared binding beside a `&mut` one");
@@ -731,7 +778,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let mut parts = Vec::new();
                 for (i, t) in ts.iter().enumerate() {
                     let made = match subpatterns.iter().find(|s| s.field.as_usize() == i) {
-                        Some(sub) => self.rebuild(&sub.pattern, t, copy, conds, lets, changed)?,
+                        Some(sub) => self.rebuild_part(&sub.pattern, t, copy, conds, lets, changed)?,
                         None => {
                             let name = self.fresh("rest");
                             let back = self.passed(&name, t);
@@ -751,7 +798,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 for (i, field) in variant.fields.iter_enumerated() {
                     let t = self.tr.tcx.normalize_erasing_regions(self.tr.env(), field.ty(self.tr.tcx, args));
                     let (text, back) = match subpatterns.iter().find(|s| s.field == i) {
-                        Some(sub) => self.rebuild(&sub.pattern, t, copy, conds, lets, changed)?,
+                        Some(sub) => self.rebuild_part(&sub.pattern, t, copy, conds, lets, changed)?,
                         None => {
                             let name = self.fresh("rest");
                             let back = self.passed(&name, t);
@@ -795,7 +842,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let name = self.fresh("n");
                 let mut out = Tested::default();
                 conds.extend(self.probe(pat, &name, t, &mut out)?);
-                Ok((name.clone(), name))
+                let back = given(self, &name);
+                Ok((name, back))
             }
             _ => no(span, "this pattern beside a `&mut` binding"),
         }
@@ -820,8 +868,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         self.refills.push((self.loops.len(), back.clone()));
         let outer = self.arm_taken.replace((self.refills.len() - 1, self.nest.len() + 1));
+        let outer_next = self.arm_next.take();
         let body = f(self);
         self.arm_taken = outer;
+        if let Some((next, of)) = std::mem::replace(&mut self.arm_next, outer_next) {
+            lines.push(format!("let {next}: Option<{of}> = .None"));
+        }
         // The arm may have given the place another value.
         let back = self.refills.pop().unwrap().1;
         lines.extend(body?);
@@ -852,18 +904,38 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     /// An arm that assigns to what its pattern took apart, which nothing refers to any more.
-    pub fn end_taken(&mut self, lhs: ExprId) -> R<()> {
-        let Some((at, _)) = self.arm_taken.filter(|a| a.1 == self.nest.len()) else { return Ok(()) };
+    /// If only some ways through the arm do so, the variable for the new value.
+    pub fn end_taken(&mut self, lhs: ExprId) -> R<Option<String>> {
+        let Some((at, nest)) = self.arm_taken.filter(|a| a.1 <= self.nest.len()) else { return Ok(None) };
         let (lines, place) = self.buffer(|cx| {
             let taken = std::mem::take(&mut cx.refills[at].1);
+            let open = cx.refills.len();
             let place = cx.place(lhs);
+            cx.refills.truncate(open);
             cx.refills[at].1 = taken;
             place
         })?;
-        if lines.is_empty() && self.refills[at].1.starts_with(&format!("{place} = ")) {
+        let (depth, back) = &self.refills[at];
+        let Some(old) = back.strip_prefix(&format!("{place} = ")).filter(|_| lines.is_empty()) else {
+            return Ok(None);
+        };
+        if nest == self.nest.len() {
             self.refills[at].1.clear();
+            return Ok(None);
         }
-        Ok(())
+        let t = self.et(lhs);
+        if *depth != self.loops.len() || self.drops && self.tr.dropped(t) != Dropped::Never || self.tr.holds_view(t) {
+            return Ok(None);
+        }
+        if let Some((next, _)) = &self.arm_next {
+            return Ok(Some(next.clone()));
+        }
+        let old = old.to_owned();
+        let shown = self.tr.ty(t, self.span(lhs))?;
+        let next = self.fresh("next");
+        self.refills[at].1 = format!("{place} = match move {next} {{\n.Some(given) => given\n.None => {old}\n}}");
+        self.arm_next = Some((next.clone(), shown));
+        Ok(Some(next))
     }
 
     /// `match` and what rustc turns into it.
@@ -988,7 +1060,18 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     };
                     let list = t.is_ref() && t.peel_refs().is_slice() && self.is_path(&text) && text.contains('.');
                     let guards = arms.iter().any(|&a| thir[a].guard.is_some() && binds(&thir[a].pattern));
-                    Subject::Value(if list && guards { format!("{text}[..]") } else { text })
+                    // An owned text would give an arm no view.
+                    let owned = self.et(scrutinee).is_ref()
+                        && self.et(scrutinee).peel_refs().is_str()
+                        && self.is_path(&text)
+                        && !self.is_view(&text);
+                    Subject::Value(match () {
+                        () if owned && !list && arms.iter().any(|&a| binds(&thir[a].pattern)) => {
+                            self.temp("text", "view str", &text)
+                        }
+                        () if list && guards => format!("{text}[..]"),
+                        () => text,
+                    })
                 }
                 changed => changed,
             }
@@ -1002,6 +1085,22 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let of = self.et(e);
             let shown = if discard || of.is_never() { "()".to_owned() } else { self.tr.ty(of, span)? };
             return self.chain(scrutinee, &arms, discard, &shown, span);
+        }
+        if let Subject::Value(text) = &subject
+            && self.tr.is_copy(t)
+            && !self.tr.refers(t)
+            && arms.iter().any(|&a| thir[a].guard.is_some_and(|g| self.asks_given(g)))
+        {
+            let of = self.tr.ty(t, span)?;
+            let name = self.temp("of", &of, text);
+            let arms: Vec<_> = arms.iter().map(|&a| (&*thir[a].pattern, thir[a].guard, thir[a].body)).collect();
+            let of = self.et(e);
+            let shown = if discard || of.is_never() { "()".to_owned() } else { self.tr.ty(of, span)? };
+            let known = (self.thir.clone(), self.peel(scrutinee), name);
+            let outer = self.subject.replace(known);
+            let done = self.chain(scrutinee, &arms, discard, &shown, span);
+            self.subject = outer;
+            return done;
         }
         let split = if moves && !mutable && self.guard_nests(arms) {
             None
@@ -1049,8 +1148,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let text = format!("if {guard} {} else {}", braces(&yes), braces(&no_));
             nested_text = Some(arm(&tested.text, vec![text], value));
         }
-        let mut guarded = false;
-        let mut opens = false;
+        let (mut guarded, mut opens, mut opened) = (false, false, false);
         let mut of_checked_text = false;
         let deep = list.iter().any(|(pat, _)| tests_inside(pat));
         let mut paired = false;
@@ -1146,18 +1244,26 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
             }
             guarded |= !conds.is_empty();
+            opened |= conds.iter().any(|c| c.starts_with("whole") && c.ends_with(" is .Some(_)"));
             let shown = if conds.is_empty() { text } else { format!("{text} if {}", conds.join(" && ")) };
             texts.push(arm(&shown, lines, value));
         }
         texts.extend(nested_text);
         let last = arms.last().map(|&a| &thir[a]);
-        if partly
+        if (partly || opened)
             && tail.is_none()
-            && last.is_some_and(|a| a.guard.is_none() && binds(&a.pattern) && !irrefutable(&a.pattern))
+            && last.is_some_and(|a| a.guard.is_none() && (opened || binds(&a.pattern)) && !irrefutable(&a.pattern))
         {
             let of = self.et(e);
             let shown = if discard || of.is_never() { "()".to_owned() } else { self.tr.ty(of, span)? };
-            texts.push(format!("_ => rs.panic<{shown}>(\"unreachable\")"));
+            let never = format!("rs.panic<{shown}>(\"unreachable\")");
+            texts.push(match &subject {
+                Subject::Mut(place, _) if opened => {
+                    let rest = self.fresh("rest");
+                    arm(&rest, vec![format!("{place} = move {rest}"), never], value)
+                }
+                _ => format!("_ => {never}"),
+            });
         }
         if let Some(tail) = tail {
             texts.push(self.left_arm(&subject, (e, scrutinee), tail, discard)?);
@@ -1231,6 +1337,19 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.asks_beside(*lhs) || self.asks_beside(*rhs)
             }
             ExprKind::Unary { arg, .. } => self.asks_beside(*arg),
+            _ => false,
+        }
+    }
+
+    /// Whether an expression calls a closure that was given, which may do anything.
+    fn asks_given(&self, e: ExprId) -> bool {
+        match &self.thir[self.peel(e)].kind {
+            ExprKind::Call { fun, .. } => matches!(self.et(*fun).kind(), ty::FnDef(def, _)
+                if self.tr.tcx.trait_of_assoc(*def).is_some_and(|t| self.tr.tcx.is_fn_trait(t))),
+            ExprKind::LogicalOp { lhs, rhs, .. } | ExprKind::Binary { lhs, rhs, .. } => {
+                self.asks_given(*lhs) || self.asks_given(*rhs)
+            }
+            ExprKind::Unary { arg, .. } => self.asks_given(*arg),
             _ => false,
         }
     }

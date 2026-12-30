@@ -11,14 +11,17 @@ bald-ar
 bald-archive-extract
 bald-archive-providers
 bald-args-brackets
+bald-args-build-elf
 bald-args-build-id
 bald-args-diagnostics
+bald-args-elf
 bald-args-elf-formats
 bald-args-exports
 bald-args-gnu-clusters
 bald-args-last-wins
 bald-args-macho
 bald-args-macho-switches
+bald-args-parse-pe
 bald-args-pe-gnu
 bald-args-pe-values
 bald-args-targets
@@ -94,6 +97,7 @@ bald-elf-error-policy
 bald-elf-finish-relocatable
 bald-elf-finish-resolution
 bald-elf-gc-backrefs
+bald-elf-gc-report
 bald-elf-hash
 bald-elf-i386
 bald-elf-image-headers
@@ -231,6 +235,7 @@ bald-layout-options
 bald-layout-partial-sections
 bald-layout-script-bounds
 bald-layout-script-groups
+bald-layout-script-imports
 bald-layout-script-phdr-members
 bald-layout-section-overlap
 bald-layout-segment-numbers
@@ -255,6 +260,7 @@ bald-macho-arm
 bald-macho-atom-pieces
 bald-macho-call-graph-order
 bald-macho-chain-encoding
+bald-macho-commands
 bald-macho-copy-shape
 bald-macho-driver-paths
 bald-macho-driver-selection
@@ -321,6 +327,7 @@ bald-output-apply-errors
 bald-output-apply-sh4
 bald-output-apply-util
 bald-output-binary
+bald-output-deleted
 bald-output-dyn-meta
 bald-output-eh-reloc
 bald-output-gdb-pub-reuse
@@ -443,6 +450,7 @@ bald-script-decls
 bald-script-dot
 bald-script-env
 bald-script-expr
+bald-script-fill-eval
 bald-script-fold
 bald-script-linker-made
 bald-script-name
@@ -450,6 +458,9 @@ bald-script-name-lex
 bald-script-number
 bald-script-operators
 bald-script-overwrite
+bald-script-parse-class
+bald-script-parse-directives
+bald-script-parse-expr
 bald-script-parse-overlay
 bald-script-parse-policy
 bald-script-parse-state

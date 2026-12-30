@@ -37,15 +37,21 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
         for of in boxes.into_iter().rev() {
             let (held, rest) = place.split_once(".view()").unwrap();
-            let shown = self.tr.ty(of, span)?;
-            let held = self.settled_place(held)?;
-            let name = self.temp("inner", &shown, &format!("std.Box.take(mut {held})"));
-            let back = format!("std.Box.set(mut {held}, {})", self.passed(&name, of));
-            self.found_in.insert(back.clone(), vec![held]);
-            self.refills.push((self.loops.len(), back));
+            let name = self.unboxed(held, of, span)?;
             place = format!("{name}{rest}");
         }
         Ok(place)
+    }
+
+    /// The variable with what the box in `held` has, until that goes back.
+    pub fn unboxed(&mut self, held: &str, of: Ty<'tcx>, span: Span) -> R<String> {
+        let shown = self.tr.ty(of, span)?;
+        let held = self.settled_place(held)?;
+        let name = self.temp("inner", &shown, &format!("std.Box.take(mut {held})"));
+        let back = format!("std.Box.set(mut {held}, {})", self.passed(&name, of));
+        self.found_in.insert(back.clone(), vec![held]);
+        self.refills.push((self.loops.len(), back));
+        Ok(name)
     }
 
     /// `x.get_mut()` of an atomic. Nothing else can see it, so any order will do.
