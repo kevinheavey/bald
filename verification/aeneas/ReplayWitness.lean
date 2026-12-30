@@ -98,7 +98,7 @@ theorem under (si : Std.Usize) : Under file si where
   reader data _ load := by simp [bald_input_types.ObjectFile.section_bytes,Calls.function26] at load
 
 /-- Tables with room for more than the two sections have. -/
-private def empty : bald_gc_pre.Writers :=
+def empty : bald_gc_pre.Writers :=
   ⟨⟨.from [9#u32,9#u32,9#u32] (by simp; scalar_tac),0#usize⟩,
     ⟨.from [(9#u32 : Std.U32),9#u32,9#u32,9#u32] (by simp; scalar_tac),0#usize⟩,
     ⟨.from [0#u64] (by simp; scalar_tac),4#usize⟩,⟨.from [0#u64] (by simp; scalar_tac),2#usize⟩,.new _,.new _,.new _⟩
