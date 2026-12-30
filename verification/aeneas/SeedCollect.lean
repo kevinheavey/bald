@@ -215,7 +215,7 @@ theorem seeds_exact {R : Type} {names : core.ops.function.Fn R (Slice Std.U8) (O
     obtain ⟨a1, a2⟩ := append_loop rfl loop_
     cases ok_inj run
     refine ⟨a1, ?_⟩
-    have pieces := AppendRuns.each_back (P := fun i (s : Seed) => ∃ qss, s.queue.val = qss.flatten ∧
+    have pieces := RunsCollected.each_back (P := fun i (s : Seed) => ∃ qss, s.queue.val = qss.flatten ∧
         List.Forall₂ (Global t keys obj file (first obj)) (List.range' (i.val * n.val) (min ((i.val + 1) * n.val) g.val - i.val * n.val)) qss)
       (ParLaws.collect_map (ParLaws.gives_numbers par ⟨0#usize, k⟩) _ _ collected) fun i mem s call => by
         first

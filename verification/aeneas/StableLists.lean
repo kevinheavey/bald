@@ -109,6 +109,14 @@ theorem stable_ok {c : T → T → Result Ordering} {s : Slice T} (h : ∀ a ∈
   rw [Std.OrientedCmp.eq_swap (cmp := cmp) (a := b) (b := a)]
   cases cmp a b <;> rfl
 
+/-- The same, if it returns. -/
+theorem stable_run {c : T → T → Result Ordering} {s : Slice T} (h : ∀ a ∈ s.val, ∀ b ∈ s.val, c a b = ok (cmp a b)) :
+    ∀ out, sort.stable c s = ok out → out.val = sorted cmp s.val := by
+  intro out run
+  obtain ⟨out',run',is⟩ := stable_ok h
+  obtain rfl : out = out' := by simpa using run.symm.trans run'
+  exact is
+
 /-- The same for a sort by keys, if it returns. -/
 theorem by_key {K F : Type} {ord : core.cmp.Ord K} {key : core.ops.function.Fn F T K} {par : Par} {s : Slice T} {f : F} {k : T → K} {c : K → K → Ordering}
     [Std.TransCmp fun a b => c (k a) (k b)] (pure_ : ∀ a ∈ s.val, key.call f a = ok (k a)) (keys : ∀ x y, ord.cmp x y = ok (c x y)) :
