@@ -16,7 +16,7 @@ open ProviderPick (number)
 open ScanTwins (Fresh)
 variable {σ : Type} [Foreign σ] [Calls σ]
 variable {M R : Type} {members : core.ops.function.Fn M Std.Usize (Option Member)} {names : core.ops.function.Fn R (Slice Std.U8) (Option (Slice Std.U8))}
-  {lists : Lists (σ := σ)} {m : M} {rename : R} {definitions : Slice bald_resolve_extract_queue.ReadDefinition} {raise : Table → Member → Table → Prop}
+  {lists : Lists} {m : M} {rename : R} {definitions : Slice bald_resolve_extract_queue.ReadDefinition} {raise : Table → Member → Table → Prop}
 variable {a : Archives} {us : List (List Shelf)} {place : Object → Place} {pl : Nat → Place} {start reg told : List Object} {used : Object → Prop}
 
 abbrev Tracking := bald_resolve_group_passes.tracking.GroupTracking (σ := σ)

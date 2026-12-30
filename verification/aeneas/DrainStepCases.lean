@@ -579,6 +579,17 @@ def Grouped : Option (List Bool) :=
   | .ok l => some l
   | _ => none
 
+/-- The list of a member with a strong reference, a weak definition, a weak reference, a common symbol and a strong definition. A definition is 1 if it is weak, 2 if common and 3 if strong. -/
+def Rowed : Option (List (Nat × Nat) × List Nat) :=
+  let fact (flags : Std.U32) : bald_input_facts.member.GsymMeta := ⟨1#u32,flags,0#u64,0#u64⟩
+  let entry (n : Std.Usize) (h : n.val ≠ 0 := by decide) : Option bald_resolve_lazy_table.EntryRef := some ⟨⟨⟨n,by scalar_tac⟩⟩,()⟩
+  let facts : Slice bald_input_facts.member.GsymMeta := Slice.from [fact 0x200000#u32,fact 0x600000#u32,fact 0x400000#u32,fact 0xA00000#u32,fact 0x800000#u32] (by scalar_tac)
+  let entries : Slice (Option bald_resolve_lazy_table.EntryRef) := Slice.from [entry 1#usize,entry 2#usize,none,entry 3#usize,entry 4#usize] (by scalar_tac)
+  match (bald_resolve_extract_walks.lists.list References.table (.Ready (Slice.from [] (by scalar_tac)),facts,entries)
+      ⟨alloc.vec.Vec.from [] (by scalar_tac),alloc.vec.Vec.from [] (by scalar_tac),alloc.vec.Vec.from [] (by scalar_tac)⟩).match with
+  | .ok (true,out) => some (out.rows.val.map fun p => (p.1.ordinal.inner.val,match p.2 with | .None => 0 | .Weak => 1 | .Common => 2 | .Real => 3),out.references.val.map (·.val))
+  | _ => none
+
 /-- The walk that `grouped` returns. -/
 abbrev GroupWalk := core.iter.traits.iterator.IteratorFilter (core.iter.traits.iterator.IteratorChain
     (core.iter.traits.iterator.IteratorMap (std.collections.hash.map.Iter.Insts.CoreIterTraitsIteratorIteratorPairSharedAKSharedAV Std.Usize Std.Usize)
@@ -675,6 +686,8 @@ abbrev SeedAppend := Queue.Chained
 abbrev SeedBehind := Queue.Marked
 abbrev SeedStrong := Queue.Raised
 abbrev ScanGroups := Queue.Grouped
+abbrev ListState := Queue.Rowed
+abbrev ListCommon := Queue.Rowed
 abbrev ShadeLeast := Queue.Written
 abbrev ShadeLane := Queue.Walked
 abbrev EagerWeak := Queue.Heard

@@ -594,7 +594,9 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
   definitions change ([ScanRecord](../verification/aeneas/ScanRecord.lean)): the names of the visit and of the archive, and the providers.
   [ServeScan](../verification/aeneas/ServeScan.lean) proves that `serial_step` does this and queues what the member needs.
   It does the same with the prepared lists of [definitions](../verification/aeneas/ScanListed.lean) and
-  [references](../verification/aeneas/ScanAppend.lean), but no proof covers `MemberLists`, which makes them.
+  [references](../verification/aeneas/ScanAppend.lean). [ListedRows](../verification/aeneas/ListedRows.lean) proves that `list` writes down what the
+  symbols of a member say (`list_exact`), and that what `scan_loads` assumes of the symbols is then enough (`listed`). It assumes that the metadata has the kinds of the symbols or none.
+  The loop of `MemberLists::new` over the members doesn't translate yet: a closure under `is_some_and` changes what it captures. Its proof is on the branch `claude/stream-144-lists` and waits for 157.
   [ScanFirst](../verification/aeneas/ScanFirst.lean) covers `wait_for_first_visits`. Not yet proved are COMMON symbols,
   and that `DensePasses` and `GrowingPasses` do what `tracked_loads` needs.
 - The inputs lie in the order of the command, with their ranks and archive names (`Laid`), from which

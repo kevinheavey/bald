@@ -13,7 +13,7 @@ open SeedNeeds (Table Entry)
 open ServeStep (Member)
 variable {σ : Type} [Foreign σ] [Calls σ]
 variable {a : Archives} {us : List (List Shelf)} {place : Object → Place} {pl : Nat → Place} {start reg told : List Object} {G : GroupShadow.Shaded} {used : Object → Prop}
-variable {M R : Type} {members : core.ops.function.Fn M Std.Usize (Option Member)} {names : core.ops.function.Fn R (Slice Std.U8) (Option (Slice Std.U8))} {lists : Lists (σ := σ)} {m : M} {rename : R}
+variable {M R : Type} {members : core.ops.function.Fn M Std.Usize (Option Member)} {names : core.ops.function.Fn R (Slice Std.U8) (Option (Slice Std.U8))} {lists : Lists} {m : M} {rename : R}
   {definitions : Slice bald_resolve_extract_queue.ReadDefinition} {raise : Table → Member → Table → Prop}
 
 /-- **Bald's scan loads the members that the reference linker loads, in the same order**, if Bald tracks the passes of its groups with `GroupPasses`.

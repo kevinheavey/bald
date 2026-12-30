@@ -52,7 +52,7 @@ end
 variable {a : Archives} {us : List (List Shelf)} {place : Object → Place} {pl : Nat → Place} {start reg told : List Object} {G : Shaded} {used : Object → Prop}
 
 /-- What is assumed about the inputs holds for the replay's table. -/
-theorem whole {M : Type} {members : core.ops.function.Fn M Std.Usize (Option Member)} {lists : Lists (σ := σ)} {m : M} {raise : Table → Member → Table → Prop}
+theorem whole {M : Type} {members : core.ops.function.Fn M Std.Usize (Option Member)} {lists : Lists} {m : M} {raise : Table → Member → Table → Prop}
     (w : Inputs members lists m raise a start reg told us place used) (seat : Placing a start reg us place pl) (command : ∀ ys, (∀ y ∈ ys, Lazy us y) → Line a start us reg ys place) :
     Whole (wide a start reg us place) where
   right ys h := (command ys h).ordered w.seated w.base h

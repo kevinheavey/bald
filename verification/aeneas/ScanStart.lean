@@ -78,7 +78,7 @@ structure Seed (a : Archives) (start reg : List Object) (us : List (List Shelf))
   kept : q.entry.after_provider = true → q.entry.in_group = true
 
 variable {M R : Type} {members : core.ops.function.Fn M Std.Usize (Option Member)} {names : core.ops.function.Fn R (Slice Std.U8) (Option (Slice Std.U8))}
-  {lists : Lists (σ := σ)} {m : M} {rename : R} {definitions : Slice bald_resolve_extract_queue.ReadDefinition} {raise : Table → Member → Table → Prop}
+  {lists : Lists} {m : M} {rename : R} {definitions : Slice bald_resolve_extract_queue.ReadDefinition} {raise : Table → Member → Table → Prop}
 
 /-- **The queue at the start of the loop.** Nothing is loaded, and no name has a provider. -/
 theorem starts (c : Line a start us reg xs place) (w : Inputs members lists m raise a start reg told us place used) (seat : Placing a start reg us place pl) (late : Late members m a start reg told us place pl G used) {t : Table} {flags : Slice Bool}

@@ -17,7 +17,7 @@ section
 variable {M R E : Type} (members : core.ops.function.Fn M Std.Usize (Option Member))
   (names : core.ops.function.Fn R (Slice Std.U8) (Option (Slice Std.U8)))
   (extract : core.ops.function.FnMut E (Std.Usize × Option (Slice Std.U8 × bald_resolve_extract_types.WhyReferrer)) Unit)
-  (lists : Lists (σ := σ)) (m : M) (rename : R) (definitions : Slice bald_resolve_extract_queue.ReadDefinition) (raise : Table → Member → Table → Prop)
+  (lists : Lists) (m : M) (rename : R) (definitions : Slice bald_resolve_extract_queue.ReadDefinition) (raise : Table → Member → Table → Prop)
 
 theorem Rounds.snoc {t s t1 s1 t2 s2} (h : Rounds (σ := σ) members names lists m rename definitions raise t s t1 s1) (g : Round members names lists m rename definitions raise t1 s1 t2 s2) :
     Rounds members names lists m rename definitions raise t s t2 s2 := by

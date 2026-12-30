@@ -27,7 +27,7 @@ variable {σ : Type} [Foreign σ] [Calls σ]
 
 abbrev Scan := bald_resolve_extract_drain.Scan (σ := σ)
 abbrev Walk := bald_resolve_map_walk.MapWalk (σ := σ)
-abbrev Lists := Option (bald_resolve_extract_walks.lists.MemberLists (σ := σ))
+abbrev Lists := Option (bald_resolve_extract_walks.lists.MemberLists)
 
 /-- What the loop changes. -/
 structure State where
@@ -46,7 +46,7 @@ def Written (t : Table) (s : Member) : Option Listed → List (Name × Kind) →
 section
 variable {M R : Type} (members : core.ops.function.Fn M Std.Usize (Option Member))
   (names : core.ops.function.Fn R (Slice Std.U8) (Option (Slice Std.U8)))
-  (lists : Lists (σ := σ)) (m : M) (rename : R) (definitions : Slice bald_resolve_extract_queue.ReadDefinition) (raise : Table → Member → Table → Prop)
+  (lists : Lists) (m : M) (rename : R) (definitions : Slice bald_resolve_extract_queue.ReadDefinition) (raise : Table → Member → Table → Prop)
 
 /-- A reference is taken from the queue, and `has_turn` answers `b`. -/
 structure Turn (t : Table) (s : State (σ := σ)) (v : Visit) (k : Std.U32) (i : Std.Usize) (b : Bool) (s' : State (σ := σ)) : Prop where
@@ -365,7 +365,7 @@ theorem admits_grow {c c' : Chosen (σ := σ)} {t : Table} {q : Entry} {i : Std.
 
 /-- What is assumed about the inputs, and about the calls that no proof covers. The rows of a member name what the file defines
 and needs, whether the scan reads its symbols or its prepared list. `provides` reads the rows too (`defs`). -/
-structure Inputs (members : core.ops.function.Fn M Std.Usize (Option Member)) (lists : Lists (σ := σ)) (m : M) (raise : Table → Member → Table → Prop)
+structure Inputs (members : core.ops.function.Fn M Std.Usize (Option Member)) (lists : Lists) (m : M) (raise : Table → Member → Table → Prop)
     (a : Archives) (start reg told : List Object) (us : List (List Shelf)) (place : Object → Place) (used : Object → Prop) : Prop where
   seated : Seated a us place
   base : Built a a.base
