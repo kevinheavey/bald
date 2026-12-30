@@ -5,7 +5,8 @@ use crate::iters::{Pipe, Src, Stage};
 use crate::tr::{R, Tr, no};
 use rustc_middle::thir::ExprId;
 use rustc_middle::ty::{self, Ty};
-use rustc_span::Span;
+use rustc_span::{Span, Symbol};
+use std::rc::Rc;
 
 impl<'tcx> Tr<'tcx> {
     pub fn is_runs(&self, t: Ty<'tcx>) -> bool {
@@ -22,38 +23,74 @@ impl<'tcx> Cx<'_, 'tcx> {
         if self.closure_acts(&run) || self.closure_acts(&offset) {
             return no(span, "runs from a closure that may do more than give a value");
         }
-        // All lengths are checked before anything is taken, as Rust says nothing of the order.
-        let mut lent = outer.clone();
-        if let Src::Owned { vec } = &outer.src {
-            // One in a variable is taken from its end.
-            lent.src = Src::Slice { base: vec.clone(), lo: String::new(), hi: String::new(), back: outer.live };
-        }
-        lent.live = false;
-        let whole = matches!(&run, Clo::Item { def, .. } if self.std_name(*def) == "IntoIterator::into_iter");
-        if whole && matches!(lent.stages[..], [Stage::Cloned]) {
-            lent.stages.clear();
-            lent.item = lent.from;
-        }
-        if !lent.stages.is_empty() || !matches!(lent.src, Src::Slice { .. }) {
-            return no(span, "runs that are made from other items");
-        }
+        // Each length is checked before the items of its run are taken. Which run is the first to be
+        // wrong is all that Rust leaves open.
         let at = self.temp("run", "u64", "0");
-        let of = self.tr.tcx.types.usize;
-        self.each(lent, Vec::new(), None, "items", span, &mut |cx, x| {
-            let len = if whole {
-                Some(format!("{x}.len()"))
-            } else {
-                let inner = cx.flat_inner(&run, x, outer.item, span)?;
-                cx.length(&inner)?
-            };
-            let Some(len) = len else { return no(span, "runs whose lengths are not known") };
-            let from = cx.apply(&offset, vec![(at.clone(), of)], span)?;
-            let to = cx.apply(&offset, vec![(format!("{at} + 1"), of)], span)?;
-            cx.push(format!("rs.check_run({from}, {to}, {len})"));
-            cx.push(format!("{at} += 1"));
-            Ok(())
-        })?;
-        let src = Src::Flat(Box::new(outer), Some(run));
+        let runs = Clo::Runs { run: Rc::new(run), offset: Rc::new(offset), at };
+        let src = Src::Flat(Box::new(outer), Some(runs));
         Ok(Pipe { src, stages: Vec::new(), item, from: item, live: false })
+    }
+
+    /// The iterator over one of the runs.
+    pub fn checked_run(
+        &mut self,
+        (run, offset, at): (&Clo<'tcx>, &Clo<'tcx>, &str),
+        item: String,
+        t: Ty<'tcx>,
+        span: Span,
+    ) -> R<Pipe<'tcx>> {
+        let inner = self.flat_inner(run, item, t, span)?;
+        let of = self.closure_sig(run, span)?.1;
+        let len = match self.length(&inner)? {
+            Some(len) => len,
+            None => match self.own_length(&inner, of, span)? {
+                Some(len) => len,
+                None => return no(span, "runs whose lengths are not known"),
+            },
+        };
+        let of = self.tr.tcx.types.usize;
+        let from = self.apply(offset, vec![(at.to_owned(), of)], span)?;
+        let to = self.apply(offset, vec![(format!("{at} + 1"), of)], span)?;
+        self.push(format!("rs.check_run({from}, {to}, {len})"));
+        self.push(format!("{at} += 1"));
+        Ok(inner)
+    }
+
+    /// What `len` gives for an iterator that a crate wrote: its own, or Rust's by its `size_hint`.
+    pub fn own_length(&mut self, pipe: &Pipe<'tcx>, t: Ty<'tcx>, span: Span) -> R<Option<String>> {
+        let Src::Local { call } = &pipe.src else { return Ok(None) };
+        let place = call.split_once("(mut ").and_then(|c| c.1.strip_suffix(')')).filter(|p| self.is_path(p));
+        let (Some(place), true, true) = (place, pipe.stages.is_empty(), t.is_adt()) else { return Ok(None) };
+        let place = place.to_owned();
+        self.stated_length(&place, t, span)
+    }
+
+    /// The same for the iterator at a place.
+    pub fn stated_length(&mut self, place: &str, t: Ty<'tcx>, span: Span) -> R<Option<String>> {
+        let tcx = self.tr.tcx;
+        let method = |of: Symbol, name: &str| {
+            let of = tcx
+                .get_diagnostic_item(of)
+                .or_else(|| tcx.all_traits_including_private().find(|&d| tcx.item_name(d) == of))?;
+            tcx.associated_items(of).in_definition_order().find(|i| i.name().as_str() == name).map(|i| i.def_id)
+        };
+        let methods =
+            [method(Symbol::intern("ExactSizeIterator"), "len"), method(rustc_span::sym::Iterator, "size_hint")];
+        for (i, def) in methods.into_iter().enumerate() {
+            let Some(def) = def else { return Ok(None) };
+            let Ok((found, args)) = self.resolve(def, tcx.mk_args(&[t.into()]), span) else { return Ok(None) };
+            if !found.is_local() {
+                continue;
+            }
+            let name = self.tr.lone_instance(found, args, span)?;
+            self.calls.insert(name.clone());
+            let text = format!("{name}({place})");
+            return Ok(Some(if i == 0 {
+                self.temp("len", "u64", &text)
+            } else {
+                self.temp("len", "u64", &format!("rs.exact_len({text})"))
+            }));
+        }
+        Ok(None)
     }
 }

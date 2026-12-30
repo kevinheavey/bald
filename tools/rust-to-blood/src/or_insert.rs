@@ -22,7 +22,9 @@ impl<'tcx> Cx<'_, 'tcx> {
     /// The place that `or_insert`, `or_insert_with` or `or_default` refers to.
     pub fn entry_place(&mut self, name: &str, args: &[ExprId], span: Span) -> R<Option<String>> {
         let Some(how) = name.strip_prefix("Entry::").or(name.strip_prefix("EntryRef::")) else { return Ok(None) };
-        let ("or_insert" | "or_insert_with" | "or_default", Some((made, of))) = (how, self.lookup_call(args[0])) else {
+        let ("or_insert" | "or_insert_with" | "or_insert_with_key" | "or_default", Some((made, of))) =
+            (how, self.lookup_call(args[0]))
+        else {
             return Ok(None);
         };
         let (made, of, modify) = match made.as_str() {
@@ -84,6 +86,11 @@ impl<'tcx> Cx<'_, 'tcx> {
             "or_insert_with" => {
                 let clo = self.closure_of(args[1])?;
                 self.buffer(|cx| cx.apply(&clo, Vec::new(), span))?
+            }
+            "or_insert_with_key" => {
+                let clo = self.closure_of(args[1])?;
+                let of = self.closure_sig(&clo, span)?.0[0];
+                self.buffer(|cx| cx.apply(&clo, vec![(name.clone(), of)], span))?
             }
             _ => self.buffer(|cx| cx.default_of(value, span))?,
         };
@@ -154,6 +161,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let clo = self.closure_of(args[1])?;
                 self.apply(&clo, Vec::new(), span)?
             }
+            "or_insert_with_key" => return no(span, "`or_insert_with_key` after `and_modify`"),
             _ => self.default_of(value, span)?,
         };
         Ok(unsuffixed(&new))

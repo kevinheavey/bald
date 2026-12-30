@@ -1444,7 +1444,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 c.is_by_ref() || c.mutability.is_not() && plain
             }),
             Clo::Item { .. } => true,
-            Clo::Param { .. } => false,
+            Clo::Param { .. } | Clo::Runs { .. } => false,
         };
         let mut found = Vec::new();
         for stage in &mut pipe.stages {

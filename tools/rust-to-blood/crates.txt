@@ -238,6 +238,7 @@ bald-output-section-bits
 bald-output-stat
 bald-output-synthetic
 bald-output-tail-compare
+bald-parallel-reads
 bald-patch-ledger
 bald-pauth-relr
 bald-pdb-incremental-frames

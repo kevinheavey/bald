@@ -128,6 +128,15 @@ impl<'t, 'tcx> Acts<'t, 'tcx> {
         }
         // These have no way to the outside other than through their arguments, of which cells need no `mut`.
         let path = self.tr.path(id);
+        let makes = tcx.item_name(id).as_str() == "new" && !tcx.crate_name(id.krate).as_str().starts_with("rayon");
+        if makes
+            && ["std::sync::", "core::sync::atomic::", "core::cell::", "std::cell::"]
+                .iter()
+                .any(|p| path.starts_with(p))
+        {
+            // A new lock or cell is nobody else's.
+            return false;
+        }
         if ["::cell::", "::atomic::"].iter().any(|part| path.contains(part)) {
             return true;
         }
@@ -397,7 +406,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 tcx.instantiate_and_normalize_erasing_regions(args, self.tr.env(), tcx.type_of(*def))
             }
             Clo::Item { def, args } => Ty::new_fn_def(tcx, *def, ty::Binder::dummy(*args)),
-            Clo::Param { .. } => return true,
+            Clo::Param { .. } | Clo::Runs { .. } => return true,
         };
         self.acts(t)
     }

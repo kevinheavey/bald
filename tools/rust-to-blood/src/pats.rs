@@ -857,6 +857,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             rustc_hir::MatchSource::ForLoopDesugar => return self.for_loop(e).map(|()| String::new()),
             _ => {}
         }
+        if let Some(text) = self.match_caught(e, discard)? {
+            return Ok(text);
+        }
         self.match_arms(e, scrutinee, arms, false, discard)
     }
 

@@ -228,8 +228,20 @@ impl<'tcx> Cx<'_, 'tcx> {
                             {
                                 How::Own
                             }
+                            "Vec::push" => How::Own,
+                            "Extend::extend"
+                                if self.tr.adt_is(self.et(args[0]).peel_refs(), "Vec")
+                                    && self.tr.adt_is(self.et(args[1]), "Vec") =>
+                            {
+                                How::Own
+                            }
                             _ => continue,
                         };
+                        // A list ends in the order of the items unless it is the key's own.
+                        let lists = matches!(name.as_str(), "Vec::push" | "Extend::extend");
+                        if lists && self.entry_way(args[0], key, &mut HashSet::new()).is_none() {
+                            continue;
+                        }
                         if !done.iter().any(|&d| peel(&thir, d) == e) {
                             continue;
                         }
@@ -239,7 +251,13 @@ impl<'tcx> Cx<'_, 'tcx> {
                 _ => continue,
             };
             let (mut on_way, mut beside) = (HashSet::new(), Vec::new());
-            let Some(var) = way(&thir, place, &mut on_way, &mut beside) else { continue };
+            let (mut kind, mut found) = (kind, way(&thir, place, &mut on_way, &mut beside));
+            if found.is_none() {
+                on_way.clear();
+                found = self.entry_way(place, key, &mut on_way);
+                kind = How::Own;
+            }
+            let Some(var) = found else { continue };
             // A body elsewhere in the function has no part in this.
             if made.contains(&var) || !used.contains(&var) {
                 continue;
@@ -267,6 +285,36 @@ impl<'tcx> Cx<'_, 'tcx> {
         walk.visit_pat(pat);
         walk.visit_expr(&thir[body]);
         !walk.found
+    }
+
+    /// The table that a place is in, if it is in the entry of the key at hand: `t.entry(key).or_default().x`.
+    fn entry_way(&mut self, e: ExprId, key: Option<HirId>, steps: &mut HashSet<ExprId>) -> Option<HirId> {
+        let thir = self.thir.clone();
+        steps.insert(e);
+        match &thir[e].kind {
+            ExprKind::Scope { value: of, .. }
+            | ExprKind::Field { lhs: of, .. }
+            | ExprKind::Deref { arg: of }
+            | ExprKind::Borrow { arg: of, .. } => self.entry_way(*of, key, steps),
+            ExprKind::Call { fun, args, .. } => {
+                let ty::FnDef(def, _) = *self.et(*fun).kind() else { return None };
+                match self.std_name(def).as_str() {
+                    "Entry::or_default" | "Entry::or_insert" => {}
+                    "Entry::or_insert_with" if !self.acts(self.et(args[1])) => {}
+                    _ => return None,
+                }
+                let entry = peel(&thir, args[0]);
+                let ExprKind::Call { fun, args, .. } = &thir[entry].kind else { return None };
+                let ty::FnDef(def, _) = *self.et(*fun).kind() else { return None };
+                let of = matches!(self.std_name(def).as_str(), "HashMap::entry" | "BTreeMap::entry");
+                if !of || key.is_none() || variable(&thir, args[1]) != key || !self.tr.exact(self.et(args[1])) {
+                    return None;
+                }
+                steps.insert(entry);
+                way(&thir, args[0], steps, &mut Vec::new())
+            }
+            _ => None,
+        }
     }
 
     /// The body of a function, without translating it.

@@ -1293,6 +1293,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let x = self.hold(&a[0], first.unwrap(), "range", span)?;
                 format!("{x}.start >= {x}.end")
             }
+            "ExactSizeIterator::len"
+                if first.is_some_and(|t| matches!(t.kind(), ty::Adt(def, _) if def.did().is_local())) =>
+            {
+                let place = self.hold(&a[0], first.unwrap(), "iter", span)?;
+                match self.stated_length(&place, first.unwrap(), span)? {
+                    Some(len) => len,
+                    None => return no(span, "the length of this iterator"),
+                }
+            }
             "Range::len" | "ExactSizeIterator::len" if first.is_some_and(|t| self.tr.adt_is(t, "Range")) => {
                 let x = self.hold(&a[0], first.unwrap(), "range", span)?;
                 let t = self.int_name(generic_first(first.unwrap())).unwrap_or("u64".into());

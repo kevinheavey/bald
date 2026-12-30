@@ -2274,6 +2274,24 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     cx.heads(&pipe, done, span)
                 })
             }
+            // Blood ties the views in an item to the list it is popped from, so the loop goes over the list.
+            Src::Zip(a, b)
+                if matches!((&a.src, &b.src), (Src::Slice { .. }, Src::Owned { .. }))
+                    && !b.live
+                    && b.stages.is_empty()
+                    && a.stages.iter().all(|s| matches!(s, Stage::Cloned))
+                    && self.tr.refers(b.item)
+                    && self.tr.dropped(b.item) == crate::host::Dropped::Never =>
+            {
+                let mut a = (**a).clone();
+                self.settle(&mut a)?;
+                self.each((**b).clone(), breaks, Some(skip), "x", span, &mut |cx, item| {
+                    cx.heads(&pipe, done, span)?;
+                    let other = cx.live_item(&a, done, span)?;
+                    let (item, _) = cx.through(&pipe, format!("({other}, {item})"), t, skip, done, hint, span)?;
+                    body(cx, item)
+                })
+            }
             _ => {
                 let mut pipe = pipe.clone();
                 self.settle(&mut pipe)?;
@@ -2289,6 +2307,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     /// The iterator that a `flat_map` closure returns.
     pub fn flat_inner(&mut self, clo: &Clo<'tcx>, item: String, t: Ty<'tcx>, span: Span) -> R<Pipe<'tcx>> {
+        if let Clo::Runs { run, offset, at } = clo {
+            return self.checked_run((run, offset, at), item, t, span);
+        }
         let output = self.closure_sig(clo, span)?.1;
         let whole = self.tr.is_iterator(output) && !self.tr.stored_iterator(output);
         if let Clo::Item { def, .. } = clo
@@ -2551,7 +2572,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "collect" => self.collect(pipe, t, span)?,
             "len" => match self.length(&pipe)? {
                 Some(text) => text,
-                None => return no(span, "the length of this iterator"),
+                None => match self.own_length(&pipe, self.et(args[0]).peel_refs(), span)? {
+                    Some(text) => text,
+                    None => return no(span, "the length of this iterator"),
+                },
             },
             "size_hint" => match self.length(&pipe)? {
                 Some(n) => format!("({n}, Option<u64>.Some({n}))"),

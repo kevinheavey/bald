@@ -262,7 +262,7 @@ impl<'tcx> Tr<'tcx> {
     /// than atomics.
     fn runs_in_task(&self, clo: &Clo<'tcx>) -> bool {
         let (def, args, env) = match clo {
-            Clo::Param { .. } => return false,
+            Clo::Param { .. } | Clo::Runs { .. } => return false,
             Clo::Item { def, .. } => return !self.leads_back(*def),
             Clo::Inline { def, args, env } => (*def, *args, env),
         };

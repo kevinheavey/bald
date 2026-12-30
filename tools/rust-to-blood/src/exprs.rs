@@ -41,6 +41,8 @@ pub enum Clo<'tcx> {
     Item { def: DefId, args: GenericArgsRef<'tcx> },
     /// A closure parameter of the Blood function.
     Param { name: String, inputs: Vec<Ty<'tcx>>, output: Ty<'tcx> },
+    /// What gives the runs of a list, each checked against its place by `offset`. `at` counts them.
+    Runs { run: Rc<Clo<'tcx>>, offset: Rc<Clo<'tcx>>, at: String },
 }
 
 /// Where a `break`, `continue` or `return` goes.
@@ -89,6 +91,8 @@ pub struct Cx<'a, 'tcx> {
     pub tops: Vec<String>,
     /// Whether this is in a guard of a `match`.
     pub in_guard: bool,
+    /// The variables for what `catch_unwind` gave, which have the value itself.
+    pub caught: HashSet<rustc_hir::HirId>,
     /// Parameters and variables that never change.
     pub fixed: HashSet<String>,
     pub loops: Vec<Loop>,
@@ -583,6 +587,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             held: Vec::new(),
             returns: None,
             in_closure: false,
+            caught: HashSet::new(),
             outside: HashSet::new(),
             reading: false,
             found_in: HashMap::new(),
@@ -825,6 +830,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     pub fn trial<T>(&mut self, f: impl FnOnce(&mut Cx<'_, 'tcx>) -> R<T>) -> R<T> {
         let mut tr = self.tr.clone();
         f(&mut Cx {
+            caught: self.caught.clone(),
             tr: &mut tr,
             thir: self.thir.clone(),
             args: self.args,
@@ -1767,6 +1773,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             || self.bind_open_cell(pat, init)?
             || self.bind_lazy(pat, init, pat.span)?
             || self.bind_rows(pat, init)?
+            || self.bind_caught(pat, init)?
             || self.bind_chosen_iter(pat, init)?
             || self.bind_carried(pat, init)?
         {
@@ -2321,6 +2328,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     fn if_else(&mut self, cond: ExprId, then: ExprId, other: Option<ExprId>, discard: bool) -> R<Option<String>> {
+        let cond = other.and_then(|other| self.without_pool(cond, then, other)).unwrap_or(cond);
         if let ExprKind::Let { expr, pat } = &self.thir.clone()[self.peel(cond)].kind
             && self.is_entry(*expr)
         {
@@ -4289,6 +4297,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     pub fn closure_sig(&mut self, clo: &Clo<'tcx>, span: Span) -> R<(Vec<Ty<'tcx>>, Ty<'tcx>)> {
         Ok(match clo {
+            Clo::Runs { run, .. } => return self.closure_sig(run, span),
             Clo::Param { inputs, output, .. } => (inputs.clone(), *output),
             Clo::Item { def, args } => {
                 let sig = self.tr.signature(*def, args);
@@ -4464,6 +4473,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
         }
         match clo {
+            Clo::Runs { .. } => no(span, "a run of a list as a value"),
             Clo::Param { name, .. } => {
                 // Blood lends a slice parameter to a function that it doesn't know only as a part.
                 let part = |a: &str, t: Ty<'tcx>| {

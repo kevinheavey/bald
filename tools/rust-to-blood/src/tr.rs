@@ -192,6 +192,8 @@ pub struct Tr<'tcx> {
     pub linear: std::cell::RefCell<Vec<Ty<'tcx>>>,
     /// The functions that threads of a scope run.
     pub quiet: Vec<(Span, String)>,
+    /// Those of them that only read files at given places.
+    pub reads_at: HashSet<String>,
 }
 
 impl<'tcx> Tr<'tcx> {
@@ -248,6 +250,7 @@ impl<'tcx> Tr<'tcx> {
             wanted: Vec::new(),
             linear: Default::default(),
             quiet: Vec::new(),
+            reads_at: HashSet::new(),
         };
         for id in tcx.hir_crate_items(()).definitions() {
             if tcx.def_kind(id) == DefKind::Fn {
@@ -634,6 +637,9 @@ impl<'tcx> Tr<'tcx> {
                 Some(&raw const b[crate::exprs::inner(b, rhs)])
             })
             .collect();
+        // One that is lent a struct with views, and changes it, can't give a part of them.
+        let inputs = self.tcx.fn_sig(def).instantiate_identity().skip_norm_wip().skip_binder().inputs();
+        let beside = self.stores_views(inputs);
         // Blood lets no view of a constant leave a function, nor one of `&[]` unless that can be `b""`.
         let constant = bodies.iter().flat_map(|b| b.exprs.iter()).any(|e| match &e.kind {
             rustc_middle::thir::ExprKind::NamedConst { .. } | rustc_middle::thir::ExprKind::StaticRef { .. } => {
@@ -643,7 +649,7 @@ impl<'tcx> Tr<'tcx> {
             rustc_middle::thir::ExprKind::Array { fields } => {
                 fields.is_empty()
                     && !ended.contains(&(&raw const *e))
-                    && part(e.ty) != tcx.types.u8
+                    && (part(e.ty) != tcx.types.u8 || beside)
                     && lent.contains(&part(e.ty))
             }
             // So are the groups of `as_chunks`.
