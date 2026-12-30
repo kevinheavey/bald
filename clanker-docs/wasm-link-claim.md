@@ -515,6 +515,24 @@ They assume that each number lies in the range that `assign` passes for its segm
 that C can spell (`name_kept` in [WasmSegmentName](../verification/aeneas/WasmSegmentName.lean)). Not proved yet: the list of live segments is in the order of the files. In all links of the tests in `wasm_links`, segments of such a section without strings were next to each other, in this order and without gaps.
 A section in which only some segments have strings is left out.
 
+### From these numbers to the stage
+
+`numbers` in [WasmNumbers](../verification/aeneas/WasmNumbers.lean) proves stage `Numbers` from `Given`, which has only facts about the plain record `Assigned`. So each
+of them can come from the proof of one function of Bald:
+
+| In `Given` | Where it comes from |
+| --- | --- |
+| `items`: two globals, tables or tags never have one number | `numbered_ok`, and `Placed.distinct` for tables. Left: a loader's globals that the module defines itself |
+| `slots`: nor do two functions have one table entry | `slots_ok`, as functions have different numbers. Left: that no function is in the table's list twice |
+| `placing`, `above`, `flag`, `data`: segments are in order, each at its address | `segments_ok`. Left: `flag`, and that the table of addresses is the one that `Assigned` reads |
+| `string`: a string is in its segment, or in the pool of that | `pools_ok` and `address_ok` |
+| `segment`: sizes and alignments are those of the file | The reader. Bald merges only strings without an alignment (`Object::mergeable`) |
+| `stack` | `stack_ok` |
+| `kept`, `live`: exactly what is kept has a number | Left. Each list of kept items is made once and has an item once ([MarkEnd](../verification/aeneas/MarkEnd.lean), [RaggedOrder](../verification/aeneas/RaggedOrder.lean)) |
+| `table`, `low` | Left. The first is about old objects without table symbols, the second about `--global-base` and `--table-base` |
+
+The names of places are apart from that: `Named`, which `edges_ok` gives.
+
 ## What is assumed
 
 - [What the meaning of a link assumes](wasm-link-meaning.md#what-is-assumed), such as which archive members wasm-ld loads. Tests compare that.

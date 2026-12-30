@@ -520,7 +520,7 @@ include = ["bald_wasm_object::object::_::alignment", "bald_wasm_object::object::
 labels = true
 arbitrary = true
 cases = "WasmPlaceCases"
-modules = { Straight = [], PartialLoop = [], WasmMask = [], WasmArithmetic = [], WasmPlaceSteps = ["align_ok", "sequence_ok"], WasmPlacing = ["ordered", "pools", "fresh", "at_"], WasmPlaceRun = ["run_ok"], WasmPlacePool = ["place_ok", "pooled_ok"], WasmPlaceAll = ["segments_ok"], WasmPlaceWalk = ["Run.walk", "Runs.run"], WasmPlaceLaid = ["laid"], WasmEdges = ["stack_ok", "heap_ok"] }
+modules = { Straight = [], PartialLoop = [], WasmMask = [], WasmArithmetic = [], WasmPlaceSteps = ["align_ok", "sequence_ok"], WasmPlacing = ["ordered", "pools", "fresh", "at_"], WasmPlaceRun = ["run_ok"], WasmPlacePool = ["place_ok", "pooled_ok"], WasmPlaceAll = ["segments_ok"], WasmPlaceWalk = ["Run.walk", "Runs.run"], WasmPlaceLaid = ["laid"], WasmNumbers = ["distinct", "numbers"], WasmEdges = ["stack_ok", "heap_ok"] }
 [wasm-memory-layout.models]
 "anyhow.error.Error.msg" = "fun _ => ok ()"
 "U64.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from" = "fun n => ok (.Ok (UScalar.cast .U64 n))"
