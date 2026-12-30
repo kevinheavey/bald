@@ -91,10 +91,10 @@ cases = "WasmElementCases"
 modules = { WasmElements = ["expression_put", "element_put"] }
 
 [wasm-room]
-roots = ["crate::padded", "crate::reserve"]
+roots = ["crate::padded", "crate::reserve", "crate::data_start"]
 uses = ["binary-write"]
 cases = "WasmRoomCases"
-modules = { OverflowMode = [], WasmDigits = [], WasmRoomSize = ["padded_ok"], RoomRead = ["uleb_reads", "sections_exact"], RoomWrite = ["push_room_exact", "push_plain", "push_counted"], RoomReserve = ["grow_exact", "reserve_exact"] }
+modules = { OverflowMode = [], WasmDigits = [], WasmRoomSize = ["padded_ok"], RoomRead = ["uleb_reads", "sections_exact"], RoomWrite = ["push_room_exact", "push_plain", "push_counted"], RoomReserve = ["grow_exact", "reserve_exact"], PartialLoop = [], WasmRoomStart = ["start_ok"] }
 models = { "core.slice.iter.IterMut.Insts.CoreIterTraitsIteratorIteratorMutAT.position" = "fail", "core.slice.iter.IterMut.Insts.CoreIterTraitsIteratorIteratorMutAT.find" = "fail", "core.slice.iter.IterMut.Insts.CoreIterTraitsIteratorIteratorMutAT.any" = "fail" }
 
 [wasm-linker-code]
@@ -577,12 +577,12 @@ fun ids items key item => do
 
 # Addresses of data segments and of merged strings.
 [wasm-memory-layout]
-roots = ["crate::place::segments", "crate::Stack::place", "crate::_::heap_base"]
+roots = ["crate::place::segments", "crate::Stack::place", "crate::_::heap_base", "crate::reserve_flag"]
 include = ["bald_wasm_object::object::_::alignment", "bald_wasm_object::object::ChunkMeta", "bald_layout_sequence::place", "bald_wasm_select::select::align", "bald_wasm_select::select::checked_align", "bald_arithmetic::_", "bald_wasm_strings::strings::_::place", "bald_wasm_strings::strings::_::pool", "bald_wasm_strings::strings::_::get", "bald_wasm_strings::strings::Strings", "bald_wasm_strings::strings::Pool", "bald_wasm_strings::strings::Pieces", "bald_wasm_strings::strings::PieceIndex", "bald_wasm_strings::strings::Placement"]
 labels = true
 arbitrary = true
 cases = "WasmPlaceCases"
-modules = { Straight = [], PartialLoop = [], WasmMask = [], WasmArithmetic = [], WasmPlaceSteps = ["align_ok", "sequence_ok"], WasmPlacing = ["ordered", "pools", "fresh", "at_"], WasmPlaceRun = ["run_ok"], WasmPlacePool = ["place_ok", "pooled_ok"], WasmPlaceThreads = ["most_ok"], WasmPlaceAll = ["segments_ok"], WasmPlaceWalk = ["Run.walk", "Runs.run"], WasmPlaceBlock = ["Threads.spot", "block_ok"], WasmPlaceLaid = ["laid"], WasmNumbers = ["distinct", "numbers"], WasmEdges = ["stack_ok", "heap_ok"] }
+modules = { Straight = [], PartialLoop = [], WasmMask = [], WasmArithmetic = [], WasmPlaceSteps = ["align_ok", "sequence_ok"], WasmPlacing = ["ordered", "pools", "fresh", "at_"], WasmPlaceRun = ["run_ok"], WasmPlacePool = ["place_ok", "pooled_ok"], WasmPlaceThreads = ["most_ok"], WasmPlaceAll = ["segments_ok"], WasmPlaceWalk = ["Run.walk", "Runs.run"], WasmPlaceBlock = ["Threads.spot", "block_ok"], WasmPlaceLaid = ["laid"], WasmNumbers = ["distinct", "numbers"], WasmEdges = ["flag_ok", "stack_ok", "heap_ok"] }
 [wasm-memory-layout.models]
 "core.iter.traits.iterator.Iterator.max.default" = """
 fun it => core.iter.traits.iterator.Iterator.fold.default IteratorInst

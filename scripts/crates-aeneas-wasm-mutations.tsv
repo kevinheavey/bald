@@ -379,3 +379,5 @@ SymbolStored	wasm-memory-values	src/lib.rs	None => defined(o, s, r.0, function_i
 MoveStub	wasm-memory-types	src/lib.rs	Some(old - stub + u64::from(new.weak_start))	Some(old - stub)	some [0, 4, 7, 20, 9]	some [0, 4, 1, 20, 9]	WasmFunctionMoves	moved_ok
 MoveNamed	wasm-memory-types	src/lib.rs	&& name == "__wasm_call_ctors"	&& name != "__wasm_call_ctors"	some [0, 4, 7, 20, 9]	some [0, 9, 7, 20, 9]	WasmFunctionMoves	moved_ok
 MoveOwn	wasm-memory-types	src/lib.rs	ids[r.0][s.index as usize - o.imports.len()]	ids[r.0][s.index as usize]	some [0, 4, 7, 20, 9]	some [0, 4, 7, 21, 9]	WasmFunctionMoves	moves_ok
+StartNull	wasm-room	src/lib.rs	0 if global_base.is_none() && addressed() => 16	0 if global_base.is_some() && addressed() => 16	[some 16, some 0, some 0]	[some 0, some 0, some 16]	WasmRoomStart	start_ok
+PlaceFlag	wasm-memory-layout	src/lib.rs	*memory_end = flag.checked_add(4)	*memory_end = flag.checked_add(2)	some (12, 16)	some (12, 14)	WasmEdges	flag_ok

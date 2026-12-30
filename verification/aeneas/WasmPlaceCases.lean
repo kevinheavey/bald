@@ -100,4 +100,10 @@ def EdgeStack := edges
 def EdgeHeap := edges
 def EdgeRoom := edges
 
+/-- Where the flag is behind 9 bytes, and what comes next. -/
+def PlaceFlag : Option (Nat × Nat) :=
+  match get (reserve_flag 9#u64) with
+  | some (.Ok flag, next) => some (flag.val, next.val)
+  | _ => none
+
 end WasmPlaceCases
