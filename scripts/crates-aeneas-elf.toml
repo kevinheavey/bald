@@ -1858,7 +1858,7 @@ include = ["bald_input_types::DsoId", "bald_input_types::_::index", "bald_input_
 types = ["bald_dso_definitions.Definitions", "bald_layout_dyn_demand.provided.Provided"]
 functions = ["bald_dynamic.SharedObject.definition", "bald_dynamic.SharedObject.displaces_common", "bald_layout_dyn_demand.provided.DemandState.is_provided"]
 cases = "WantedNamesCases"
-modules = { Straight = [], IteratorStream = [], FindMap = [], MapLooks = [], WantedNames = ["applied"], WantedNamesCases = [], WantedNamesExample = ["Example.applies"] }
+modules = { Straight = [], IteratorStream = [], FindMap = [], MapLooks = [], WantedNames = ["applied"], WantedRule = ["same_rule"], WantedNamesCases = [], WantedNamesExample = ["Example.applies"] }
 
 [layout-dyn-select.models]
 "Shared0T.Insts.CoreBorrowBorrow.borrow" = "fun x => ok x"

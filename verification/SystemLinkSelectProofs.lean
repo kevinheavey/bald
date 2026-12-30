@@ -249,13 +249,13 @@ theorem History.sheltered_iff (h : History base needs c es) (name : String) : c.
 /-- An archive member supplies a missing name. A library has a new SONAME, and
 is either wanted in any case or supplies a missing name that no file wants from
 the same output. That a library asks
-for the name counts only if no library names this one itself. -/
+for the name counts only if the loader does not find this one through the others. -/
 def Reason (base : Summary Claim) (needs : List Demand) (es : List Entered) : Candidate → Prop
   | .object _ always s => always = true ∨ ∃ o ∈ s.offers, Open base needs es o.name
   | .shared lib always s => (∀ l ∈ es.filterMap Entered.library?, l.soname ≠ lib.soname) ∧ (always = true ∨
       ∃ o ∈ s.offers, Open base needs es o.name ∧
         ((∃ d, (d ∈ needs ∨ ∃ e ∈ es, d ∈ e.summary.demands) ∧ d.name = o.name ∧ d.strict = true) ∨
-          ∀ l ∈ es.filterMap Entered.library?, lib.soname ∉ l.needed) ∧ ¬Sheltered es o.name)
+          lib.named (es.filterMap Entered.library?) = false) ∧ ¬Sheltered es o.name)
 
 /-- The offers of one name, and which of them wins. -/
 def Leads (multiple : Bool) (base : Summary Claim) (es : List Entered) (name : String) (claim : Claim) : Prop :=
@@ -263,12 +263,13 @@ def Leads (multiple : Bool) (base : Summary Claim) (es : List Entered) (name : S
 
 /-- In GNU ld's order, an archive member also comes in if it initializes a name
 that only has tentative definitions so far. Its definition is strong, and not a
-function. The same is true of a library, if none of the definitions is hidden. -/
+function. The same is true of a library, if none of the definitions is hidden
+and no file wants the name from the same output. -/
 def Initializes (multiple : Bool) (base : Summary Claim) (es : List Entered) : Candidate → Prop
   | .object f _ s => ∃ o ∈ s.offers, o.claim = .regular false ∧ f.symbols[o.symbol]!.kind ≠ 2 ∧
       ∃ n a h, Leads multiple base es o.name (.common n a h)
   | .shared lib _ s => (∀ l ∈ es.filterMap Entered.library?, l.soname ≠ lib.soname) ∧ ∃ o ∈ s.offers, o.claim = .shared .replaces ∧
-      ∃ n a, Leads multiple base es o.name (.common n a false)
+      (∃ n a, Leads multiple base es o.name (.common n a false)) ∧ ¬Sheltered es o.name
 
 theorem History.open_iff (h : History base needs c es) (n : String) :
     (c.table.find? n).any CoreLink.Global.missing = true ↔ Open base needs es n := by
@@ -291,8 +292,8 @@ theorem History.wants_iff (h : History base needs c es) (x : Candidate) : c.want
     simp only [wants,Bool.and_eq_true,Bool.not_eq_true',← Bool.not_eq_true,libs,Bool.or_eq_true,Array.any_eq_true',Reason]
     refine and_congr (by simp) (or_congr_right (exists_congr fun o => and_congr_right fun _ => ?_))
     rw [← h.open_iff,← strict]
-    have named : (!c.libraries.any (·.needed.contains lib.soname)) = true ↔ ∀ l ∈ es.filterMap Entered.library?, lib.soname ∉ l.needed := by
-      rw [Bool.not_eq_true',← Bool.not_eq_true,libs]; simp
+    have named : (!lib.named c.libraries.toList) = true ↔ ¬lib.named (es.filterMap Entered.library?) = true := by
+      rw [SharedFile.named_perm h.libraries,Bool.not_eq_true',Bool.not_eq_true]
     rw [← named,← h.sheltered_iff,Bool.not_eq_true,← Bool.not_eq_true']
     cases c.table.find? o.name <;> simp only [Option.any_some,Option.any_none,Bool.and_eq_true,Bool.or_eq_true,Bool.false_eq_true,false_and,and_assoc]
 
@@ -314,8 +315,10 @@ theorem History.initializes_iff (h : History base needs c es) (x : Candidate) :
     have fresh : (!c.libraries.any (·.soname == lib.soname)) = true ↔ ∀ l ∈ es.filterMap Entered.library?, l.soname ≠ lib.soname := by
       rw [Bool.not_eq_true',← Bool.not_eq_true,← Array.any_toList,List.any_eq_true]
       simp only [beq_iff_eq,not_exists,not_and,h.libraries.mem_iff,ne_eq]
-    simp only [initializes,Initializes,Array.any_eq_true',Bool.and_eq_true,beq_iff_eq,fresh]
-    exact and_congr_right fun _ => exists_congr fun o => and_congr_right fun _ => and_congr_right fun _ => wins o.name
+    simp only [initializes,Initializes,Array.any_eq_true',Bool.and_eq_true,beq_iff_eq,fresh,Bool.not_eq_true',and_assoc]
+    refine and_congr_right fun _ => exists_congr fun o => and_congr_right fun _ => and_congr_right fun _ => ?_
+    rw [← h.sheltered_iff,Bool.not_eq_true]
+    exact and_congr_left fun _ => wins o.name
   | object f always s =>
     have wins : ∀ n, ((c.table.find? n).bind (·.chosen)).any (·.claim matches .common ..) = true ↔ ∃ m a h, Leads c.multiple base es n (.common m a h) := by
       intro n

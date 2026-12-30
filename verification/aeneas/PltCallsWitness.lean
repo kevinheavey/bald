@@ -70,7 +70,7 @@ theorem opens : ∃ f, File.open bytes none = .ok f ∧ facts f.view = true := b
     · cases h
 
 def function : SharedSymbol := ⟨"f",none,false,1,2,0,true,false,0x1000,1,false,1,false⟩
-def library : SharedFile := ⟨"libf.so",.x86,"libf.so",[],#[function],[],[],none,0,false⟩
+def library : SharedFile := ⟨"libf.so",.x86,"libf.so",[],#[function],[],[],none,0,false,[]⟩
 def asked : Global := ⟨"f",.shared 0 0,false,true,true,false,false,0,false⟩
 /-- `call f@PLT`, `mov f@GOTPCREL(%rip), %rax`, `ret`. -/
 def code : Contribution := ⟨1,".text",1,6,16,16,0,0,⟨#[0xe8,0,0,0,0,0x48,0x8b,0x05,0,0,0,0,0xc3,0x90,0x90,0x90]⟩,

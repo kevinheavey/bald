@@ -20,9 +20,9 @@ structure Look where
 /-- Whether the link uses the library, wherever else its SONAME occurs. -/
 def Look.used (x : Look) : Bool :=
   (x.summary.offers.any fun o => o.claim == .shared .replaces &&
-    ((x.state.table.find? o.name).bind (·.chosen)).any (·.claim matches .common _ _ false)) ||
+    ((x.state.table.find? o.name).bind (·.chosen)).any (·.claim matches .common _ _ false) && !x.state.sheltered o.name) ||
   x.always || x.summary.offers.any fun o => (x.state.table.find? o.name).any fun g =>
-    g.missing && (g.strict || !x.state.libraries.any (·.needed.contains x.lib.soname)) && !x.state.sheltered o.name
+    g.missing && (g.strict || !x.lib.named x.state.libraries.toList) && !x.state.sheltered o.name
 
 def Look.row (x : Look) (i : Nat) : Select.Library := ⟨i,letters x.lib.soname,x.used,[],[],false,false⟩
 

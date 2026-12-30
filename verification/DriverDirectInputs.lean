@@ -66,7 +66,7 @@ private theorem placed (fs : List ObjectFile) :
     Input.placeAll 0 (fs.map Input.object) = (0,fs.map Input.object) := by
   induction fs with
   | nil => rfl
-  | cons _ _ ih => simp only [List.map_cons,Input.placeAll,Input.place,ih]
+  | cons _ _ ih => simp only [List.map_cons,Input.placeAll,Input.place,Input.rows,List.append_nil,ih]
 
 open LinkEvaluate
 reach target pathList from DriverDirectLibPairCommand in LinkReference.Equivalence.DriverDirectLibPair
