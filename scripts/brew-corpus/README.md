@@ -112,7 +112,8 @@ They need Python 3.12 or newer. A finished guest leaves an archive, which this M
 - `capture_here.py` builds LLVM without a guest, which is too small for it. It puts the recorder in front of `ld` for that build alone
   and leaves Homebrew and the Command Line Tools as they are. The links have this Mac's tools, so a guest with another SDK
   does not repeat them: use `replay.py --apple llvm` here.
-- `dataset.py publish` adds to the pinned revision. Earlier packs stay. A formula needs a licence file at the top of
+- `dataset.py publish` adds to the pinned revision. Earlier packs stay. `formulae.json` of any packed directory may
+  describe the version that was built. A formula needs a licence file at the top of
   its source archive, and so does each one whose library it links. `left-out.csv.gz` has the reasons.
 - `dataset.py check` reads every object: its hash and kind, Apple's files and members of archives, tokens, keys, environment
   variables, home directories and mail addresses. What stands in the formulae's public sources is allowed. Anything else is an error.

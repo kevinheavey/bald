@@ -23,6 +23,8 @@ REVIEWED = {
     ("address", b"F@U.TH"): "random bytes of a table",
     ("address", b"0@v.me"): "numbers of a table in libcerf's tests",
     ("environment", b'USERNAME="jeremy"'): "a made-up user in Tor's tests, whose source has it with escaped quotes",
+    ("address", b"drectve@comp.id"): "the end of .drectve and then @comp.id, names in the COFF files that LLVM's code writes",
+    ("address", b"r@i.fmy"): "bytes amid others by chance in debug information of embree",
     ("address", b"7@karen8.jpg"): "an image of leptonica's tests, after another byte",
     ("address", b"o@fish24.jpg"): "an image of leptonica's tests, after another byte",
     ("token", b"sk-Kamtsjatski-simmertiid"): "the end of a time zone's name in ICU's West Frisian data",
