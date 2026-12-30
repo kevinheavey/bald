@@ -409,7 +409,7 @@ roots = ["crate::values::TableIndices::new", "crate::values::_::get", "crate::va
 include = ["bald_ragged_table::_::iter"]
 labels = true
 cases = "WasmSlotCases"
-modules = { Straight = [], OverflowMode = [], PartialLoop = [], WasmCut = [], WasmIntern = ["intern_ok"], WasmSlots = ["slots_ok", "add_ok", "numbered_ok"], WasmOwnAddresses = ["Homes.new", "address_ok", "Homes.apart"], WasmSymbolMap = ["get_ok", "insert_ok"] }
+modules = { Straight = [], OverflowMode = [], PartialLoop = [], WasmCut = [], WasmIntern = ["intern_ok"], WasmSlots = ["slots_ok", "add_ok", "numbered_ok"], WasmOwnAddresses = ["Homes.new", "address_ok", "Homes.apart"], WasmSymbolMap = ["get_ok", "insert_ok"], WasmSlotCases = [], WasmNumberingExample = ["entry", "twice", "numbered", "largest", "addresses", "started"] }
 
 [wasm-values.models]
 "core.option.Option.get_or_insert_with" = "fun o f => match o with | some x => ok (x, some) | none => do let x ← opsfunctionFnOnceFTupleTInst.call_once f (); ok (x, some)"
@@ -518,7 +518,7 @@ labels = true
 arbitrary = true
 parallel = true
 cases = "WasmFunctionCases"
-modules = { WasmCut = [], OverflowMode = [], Straight = [], PartialLoop = [], KeyedSort = [], WasmFunctionSpace = [], WasmFunctionIds = ["renumber_ok", "prioritize_ok", "number_ok", "new_ok", "layout_ok"], WasmNamedEdges = ["edges_ok"], WasmFunctionMoves = ["moved_ok", "moves_ok"] }
+modules = { WasmCut = [], OverflowMode = [], Straight = [], PartialLoop = [], KeyedSort = [], WasmFunctionSpace = [], WasmFunctionIds = ["renumber_ok", "prioritize_ok", "number_ok", "new_ok", "layout_ok"], WasmNamedEdges = ["edges_ok"], WasmFunctionMoves = ["moved_ok", "moves_ok"], WasmFunctionCases = [], WasmFunctionExample = ["numbered", "named", "moved"] }
 
 [wasm-memory-types.models]
 "P.Insts.CoreOpsFunctionFnOnceTupleU32U64.call_once" = ": (Std.U32 → Result Std.U64) → Std.U32 → Result Std.U64 := fun f x => f x"
@@ -554,7 +554,7 @@ include = ["bald_wasm_object::object::_::undefined", "bald_wasm_object::object::
 labels = true
 arbitrary = true
 cases = "WasmTableCases"
-modules = { Straight = [], PartialLoop = [], WasmCut = [], WasmTablePlaces = ["define_ok"], WasmTableImports = ["imports_ok"], WasmTableOld = ["old_ok"], WasmTableLaid = ["symbols_ok", "weak_ok", "named_ok", "name_ok", "layout_ok"] }
+modules = { Straight = [], PartialLoop = [], WasmCut = [], WasmTablePlaces = ["define_ok"], WasmTableImports = ["imports_ok"], WasmTableOld = ["old_ok"], WasmTableLaid = ["symbols_ok", "weak_ok", "named_ok", "name_ok", "layout_ok"], WasmTableCases = [], WasmTableExample = ["defined", "imported", "laid"] }
 
 [wasm-tables.models]
 "Str.Insts.CoreHashHash.hash" = "fail"
@@ -606,7 +606,7 @@ include = ["bald_wasm_object::object::_::alignment", "bald_wasm_object::object::
 labels = true
 arbitrary = true
 cases = "WasmPlaceCases"
-modules = { Straight = [], PartialLoop = [], WasmMask = [], WasmArithmetic = [], WasmPlaceSteps = ["align_ok", "sequence_ok"], WasmPlacing = ["ordered", "pools", "fresh", "at_"], WasmPlaceRun = ["run_ok"], WasmPlacePool = ["place_ok", "pooled_ok"], WasmPlaceThreads = ["most_ok"], WasmPlaceAll = ["segments_ok"], WasmPlaceWalk = ["Run.walk", "Runs.run"], WasmPlaceBlock = ["Threads.spot", "block_ok"], WasmPlaceLaid = ["laid"], WasmNumbers = ["distinct", "numbers"], WasmSegmentNumbers = ["segments_given"], WasmEdges = ["flag_ok", "stack_ok", "heap_ok"] }
+modules = { Straight = [], PartialLoop = [], WasmMask = [], WasmArithmetic = [], WasmPlaceSteps = ["align_ok", "sequence_ok"], WasmPlacing = ["ordered", "pools", "fresh", "at_"], WasmPlaceRun = ["run_ok"], WasmPlacePool = ["place_ok", "pooled_ok"], WasmPlaceThreads = ["most_ok"], WasmPlaceAll = ["segments_ok"], WasmPlaceWalk = ["Run.walk", "Runs.run"], WasmPlaceBlock = ["Threads.spot", "block_ok"], WasmPlaceLaid = ["laid"], WasmNumbers = ["Placed.only", "distinct", "numbers"], WasmSegmentNumbers = ["segments_given"], WasmEdges = ["flag_ok", "stack_ok", "heap_ok"], WasmPlaceCases = [], WasmPlaceExample = ["second", "numbered"], WasmNumbersExample = ["stage", "rest", "asked"] }
 [wasm-memory-layout.models]
 "core.iter.traits.iterator.Iterator.max.default" = """
 fun it => core.iter.traits.iterator.Iterator.fold.default IteratorInst
@@ -636,7 +636,7 @@ uses = ["wasm-values"]
 labels = true
 arbitrary = true
 cases = "WasmRangeCases"
-modules = { Straight = [], WasmCustomNames = [], WasmRange = ["ranges_exact", "bound_exact"], WasmRangeNamed = ["read_only_ok", "bounds_within", "bounds_ends"], WasmCut = [], OverflowMode = [], WasmSymbolNumbers = ["insert_ok", "defined_ok", "symbols_ok", "items_ok"] }
+modules = { Straight = [], WasmCustomNames = [], WasmRange = ["ranges_exact", "bound_exact"], WasmRangeNamed = ["read_only_ok", "bounds_within", "bounds_ends"], WasmCut = [], OverflowMode = [], WasmSymbolNumbers = ["insert_ok", "defined_ok", "symbols_ok", "items_ok"], WasmRangeCases = [], WasmSymbolExample = ["symbols", "global"] }
 
 [wasm-memory-values.models]
 # As in the entry wasm-values.
