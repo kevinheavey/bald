@@ -145,6 +145,12 @@ objects, behind those of the parser. And it gives two members of one archive wit
 parser gave it. Only such inputs are looked up by the parser of a later link: members have no key. A [test](../crates/bald/tests/elf/fast_relink_safety.rs) links an archive with
 two members of one name and edits one of them.
 
+The records added for patching after extraction have no parse key, including
+objects loaded through `--start-lib`. Only a keyed lookup validates a GC
+table or a merge scan. [Recording](../crates/bald-input-cache-records/src/lib.rs)
+therefore omits both for these members. They still count as misses and keep
+their patch data and placements. This uses the usual empty fields on disk.
+
 The notes are bytes in that claim. [NotesImage](../verification/aeneas/NotesImage.lean) says
 what they stand for: the files that a link read, the paths where it found nothing and
 its direct inputs. The bytes store at most one such manifest (`notes_unique`).
