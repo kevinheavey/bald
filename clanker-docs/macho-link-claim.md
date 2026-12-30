@@ -615,7 +615,7 @@ Intel images for simulators before iOS and tvOS 13 and watchOS 6 name the device
 
 | Function | What it does | Theorem |
 | --- | --- | --- |
-| `collect_pointers` | One request for each pointer in the objects, and no other | `found` in [MachoPointerFound](../verification/aeneas/MachoPointerFound.lean), `table_right` in [MachoPointerStage](../verification/aeneas/MachoPointerStage.lean) |
+| `collect_pointers` | One request for each pointer in the objects, and no other | `found` in [MachoPointerFound](../verification/aeneas/MachoPointerFound.lean), `table_right` in [MachoPointerStage](../verification/aeneas/MachoPointerStage.lean). The pointers are the Lean linker's: `finds` and `others` in [MachoPointerPairs](../verification/aeneas/MachoPointerPairs.lean) |
 | `Slots` | One request for each cell of the linker | `share_is`, `slide_is`, `globals_is` and `threads_is` in [MachoSlotNamed](../verification/aeneas/MachoSlotNamed.lean) and [MachoSlotRows](../verification/aeneas/MachoSlotRows.lean) |
 | `Coalesced` | Names that images share get the form that dyld's version needs | `chain_is` and `repeat_is` in [MachoSlotMerge](../verification/aeneas/MachoSlotMerge.lean) |
 | `plan` | All of these reach the encoding, each once | `plan_is` in [MachoSlotPlan](../verification/aeneas/MachoSlotPlan.lean) |
@@ -631,7 +631,8 @@ from there to the claim. Taken as given:
 - For chains, segments follow each other in memory and in the file (`Arranged`). Each pointer is in the file. Relocation has put the address of its definition there (`Told`), and nothing changes it
   after the chains are written.
 - Each name has one number, and a weak definition of this image has no library (`Tables.one`, `Tables.mine`). Only arm64e has signed pointers.
-- Bald's relocations stand for the claim's fields (`Same`), and its tables for the names (`Named`, `Tables`). Reading and selection owe that.
+- Bald's relocations stand for the claim's fields (`Same`), and its tables for the names (`Named`, `Tables`). Reading and selection owe that. Of equal
+  constants in several objects, Bald reads one, and the others ask for the same.
 - Layout says which symbol each cell is for (`Added`). The bytes of pointers are those of the stage `Fields` (`Stored`).
 - A pointer that dyld only moves is for a definition that no other image replaces (`Settled`). Where an alias stands for itself, the explanation of the image has to say so.
 

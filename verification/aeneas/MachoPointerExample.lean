@@ -3,6 +3,7 @@ import MachoPointerCases
 import RunSteps
 import ParFlat
 import MachoTwoPointers
+import MachoPointerPairs
 
 /-! An object with a pointer to a name of a library and one to itself, for which the assumptions of `table_right` hold: Bald collects a row for each. -/
 open Aeneas Aeneas.Std Result ControlFlow bald_macho_link_util
@@ -181,7 +182,7 @@ theorem fixed {r : Info} (kind : bald_macho_types.RelocationInfo.r_type r = ok 0
     is_pointer input 0#usize 0#usize ⟨n,r,none,.Single⟩ = ok (.Ok true) ∧ auth_and_addend source data r = ok (.Ok none) ∧ is_narrow source data r = ok false := by
   have arm : ¬ source.cputype = bald_macho_types.CPU_TYPE_ARM := by unfold bald_macho_types.CPU_TYPE_ARM; decide
   have half : bald_macho_read.pairs.Pairing.Insts.CoreCmpPartialEqPairing.eq .Single .Minuend = ok false := by
-    simp [bald_macho_read.pairs.Pairing.Insts.CoreCmpPartialEqPairing.eq,Aeneas.Std.Discriminant.read_discriminant,bald_macho_read.pairs.Pairing.read_discriminant]
+    simp [bald_macho_read.pairs.Pairing.Insts.CoreCmpPartialEqPairing.eq,Aeneas.Std.Discriminant.read_discriminant,SharedTypes.bald_macho_read.pairs.Pairing.read_discriminant]
   have whole : is_data_pointer source r = ok true := by
     simp only [is_data_pointer,arm,ite_false,kind,bind_ok,width]
     exact (Straight.pass (x := true) rfl _).trans (by simp)
@@ -332,7 +333,7 @@ theorem adds {i : Std.Usize} {info : Info} {n : Std.Usize} {v : Std.I64} (place 
     simp only [show bald_macho_input.MachoObject.section_bytes source data = ok source.data from rfl,bind_ok,lift,place,width]
     rw [ite_eq_right (by decide)]
     simp only [run,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,value]
-  have extra : PairedRelocation.addend ⟨i,info,none,.Single⟩ = ok 0#i64 := rfl
+  have extra : bald_macho_link_util.bald_macho_read.pairs.PairedRelocation.addend ⟨i,info,none,.Single⟩ = ok 0#i64 := rfl
   unfold bind_addend
   simp only [number_,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,extra,lift]
   exact congrArg (fun x => ok (core.result.Result.Ok x)) plus
@@ -483,7 +484,7 @@ theorem added_near {d : DataPointers} (few : d.rebases.val.length < 100) : ∃ v
 theorem counts {r : Info} (kind : bald_macho_types.RelocationInfo.r_type r = ok 0#u8) (width : bald_macho_types.RelocationInfo.field_width r = ok 8#usize)
     (_ : bald_macho_types.RelocationInfo.pcrel r = ok false) (n : Std.Usize) : is_pointer input 0#usize 0#usize ⟨n,r,none,.Single⟩ = ok (.Ok true) := by
   have eq : bald_macho_read.pairs.Pairing.Insts.CoreCmpPartialEqPairing.eq .Single .Minuend = ok false := by
-    simp [bald_macho_read.pairs.Pairing.Insts.CoreCmpPartialEqPairing.eq,Discriminant.read_discriminant,bald_macho_read.pairs.Pairing.read_discriminant]
+    simp [bald_macho_read.pairs.Pairing.Insts.CoreCmpPartialEqPairing.eq,Discriminant.read_discriminant,SharedTypes.bald_macho_read.pairs.Pairing.read_discriminant]
   have no : ¬ (source.cputype = bald_macho_types.CPU_TYPE_ARM) := by unfold bald_macho_types.CPU_TYPE_ARM; decide
   have is : is_data_pointer source r = ok true := by
     unfold is_data_pointer
@@ -595,6 +596,33 @@ theorem place_far : Place input 0#usize 0#usize 0 source data 0x8010#u64 first :
 theorem place_near : Place input 0#usize 0#usize 1 source data 0x8010#u64 second :=
   ⟨by rw [objects_val]; rfl,by rw [sections_val]; rfl,⟨_,_,here_,reads_,rfl⟩,counts kinds.2 widths.2 pcrels.2 _,owned⟩
 
+/-! The same two relocations as the Lean linker reads them. -/
+
+def numbers : MachoLink.Reloc.Numbering := ⟨fun k => if k = 0 then some 0 else none,1⟩
+theorem lean_reads : MachoPointerPairs.Source input .arm64 numbers 16 0#usize 0#usize source data 0x8010#u64 [q0,q1] where
+  object := by rw [objects_val]; rfl
+  part := by rw [sections_val]; rfl
+  cpu := rfl
+  reads := by rw [relocs_val]; with_unfolding_all rfl
+  there := ⟨_,here_⟩
+  owned := owned
+
+/-- Each of them is a pointer for both linkers. -/
+theorem found_both : (∀ f ∈ [q0,q1], ∃ j p, Place input 0#usize 0#usize j source data 0x8010#u64 p ∧ MachoRelocPairs.Says numbers (alloc.vec.Vec.deref data.relocs) p f) ∧
+    ∀ p ∈ [first,second], ∃ f ∈ [q0,q1], MachoRelocPairs.Says numbers (alloc.vec.Vec.deref data.relocs) p f := by
+  constructor
+  · intro f m
+    obtain ⟨j,p,place,_,told⟩ := MachoPointerPairs.finds lean_reads m (by simp at m; rcases m with rfl | rfl <;> exact ⟨.inl rfl,rfl,rfl⟩)
+    exact ⟨j,p,place,told⟩
+  · intro p m
+    simp at m
+    rcases m with rfl | rfl
+    · obtain ⟨_,f,mf,_,told⟩ := MachoPointerPairs.others lean_reads place_far (fixed kinds.1 widths.1 pcrels.1 0#usize).2.2
+      exact ⟨f,mf,told⟩
+    · obtain ⟨_,f,mf,_,told⟩ := MachoPointerPairs.others lean_reads place_near (fixed kinds.2 widths.2 pcrels.2 0#usize).2.2
+      exact ⟨f,mf,told⟩
+#print axioms found_both
+
 theorem called_ : nameOf (text "_other") = "_other" := by
   have v : (text "_other").val = [95#u8,111#u8,116#u8,104#u8,101#u8,114#u8] := (slice_val (by decide)).trans rfl
   unfold nameOf
@@ -670,8 +698,8 @@ theorem same_ : Same input x link seen_ placed places where
     | entry at_ => cases at_
     | field is =>
       obtain ⟨rfl,rfl,⟨rfl,rfl,rfl⟩ | ⟨rfl,rfl,rfl⟩⟩ := field_is is
-      · exact ⟨_,_,_,_,_,_,_,place_far,rfl,inside_ (by decide) (by decide),read_far⟩
-      · exact ⟨_,_,_,_,_,_,_,place_near,rfl,inside_ (by decide) (by decide),read_near⟩
+      · exact ⟨_,_,_,_,.field (far_field _),rfl,_,_,_,_,_,_,_,place_far,rfl,inside_ (by decide) (by decide),read_far⟩
+      · exact ⟨_,_,_,_,.field (near_field _),rfl,_,_,_,_,_,_,_,place_near,rfl,inside_ (by decide) (by decide),read_near⟩
   else_ o k j obj sec start p r h _ i a at_ _ _ := by
     obtain rfl : i = 0 := by
       cases i with

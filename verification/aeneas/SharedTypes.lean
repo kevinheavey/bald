@@ -38,6 +38,7 @@ class Foreign (model : outParam Type) where
 
 variable {σ : Type} [Foreign σ]
 
+
 @[reducible, rust_type "bald_address_domains::Lma"]
 def bald_address_domains.Lma := Std.U64
 
@@ -651,5 +652,44 @@ structure bald_macho_chain_encoding.Encoding where
 structure bald_macho_chain_encoding.Numbered where
   rows : alloc.vec.Vec (bald_macho_chain_encoding.ImportId × Std.I64)
   records : alloc.vec.Vec (Option bald_macho_chain_encoding.ImportRecordId)
+
+@[rust_type "bald_macho_types::RelocationInfo"]
+structure bald_macho_types.RelocationInfo where
+  r_address : Std.I32
+  r_info : Std.U32
+
+@[discriminant isize, rust_type "bald_macho_read::pairs::Pairing"]
+inductive bald_macho_read.pairs.Pairing where
+| Single : bald_macho_read.pairs.Pairing
+| Subtrahend :
+  Option bald_macho_types.RelocationInfo →
+  bald_macho_read.pairs.Pairing
+| Minuend : bald_macho_read.pairs.Pairing
+
+@[rust_type "bald_macho_read::pairs::ExplicitAddend"]
+structure bald_macho_read.pairs.ExplicitAddend where
+  index : Std.Usize
+  value : Std.I64
+
+@[rust_type "bald_macho_read::pairs::PairedRelocation"]
+structure bald_macho_read.pairs.PairedRelocation where
+  index : Std.Usize
+  reloc : bald_macho_types.RelocationInfo
+  explicit_addend : Option bald_macho_read.pairs.ExplicitAddend
+  pairing : bald_macho_read.pairs.Pairing
+
+@[discriminant isize, rust_type "bald_macho_read::pairs::Dialect"]
+inductive bald_macho_read.pairs.Dialect where
+| Arm64 : bald_macho_read.pairs.Dialect
+| Arm : bald_macho_read.pairs.Dialect
+| X86_64 : bald_macho_read.pairs.Dialect
+| Other : bald_macho_read.pairs.Dialect
+
+@[rust_type "bald_macho_read::pairs::PairedRelocations"]
+structure bald_macho_read.pairs.PairedRelocations where
+  relocs : Slice bald_macho_types.RelocationInfo
+  next : Std.Usize
+  dialect : bald_macho_read.pairs.Dialect
+  after_subtractor : Bool
 
 end SharedTypes

@@ -501,6 +501,7 @@ modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFi
 roots = ["crate::apply_relocs_arm64", "crate::apply_relocs_x86_64"]
 opaque = ["crate::probe"]
 include = ["bald_macho_types::_", "bald_macho_core::Def", "bald_macho_core::OutSec", "bald_macho_core::Placement", "bald_macho_core::MachoPlacements", "bald_macho_core::_::get", "bald_macho_core::SectionExtent", "bald_macho_core::{impl core::clone::Clone for bald_macho_core::Placement}::_", "bald_macho_ids::_", "bald_macho_input::MachoObject", "bald_macho_input::MachoSection", "bald_macho_input::_::sect_type", "bald_macho_input::_::section_bytes", "bald_macho_input::_::rewritten", "bald_macho_input::_::is_zerofill", "bald_macho_input::_::is_section", "bald_ragged_table::_", "bald_macho_name_map::NameMap", "bald_macho_name_map::_::get", "bald_macho_name_map::_::find", "bald_macho_names::NameId", "bald_macho_names::_::index", "bald_macho_names::ObjectNames", "bald_macho_names::_::get", "bald_macho_names::{impl core::cmp::PartialEq<_> for bald_macho_names::NameId}::_", "bald_macho_names::{impl core::cmp::Eq for bald_macho_names::NameId}::_", "bald_macho_known_addresses::_", "bald_macho_reloc_target::_", "bald_macho_reloc_field::_", "bald_macho_read::pairs::_", "bald_macho_core::Imports", "bald_macho_core::ImportRef", "bald_macho_core::import_ref_kind", "bald_macho_core::_::allocated", "bald_macho_core::is_tlvp_reloc", "bald_macho_core::Arch", "bald_macho_name_map::_", "bald_aarch64_encoding::_", "bald_macho_chain_encoding::decode_auth", "bald_macho_chain_encoding::Auth"]
+shared = true
 cases = "MachoRelocCases"
 
 [macho-reloc.modules]
@@ -726,14 +727,16 @@ modules = { Straight = [], OrFields = [], MachoOctets = [], PartialLoop = [], Pa
 
 # What dyld has to do for the pointers in the data of the objects. The names of symbols and libraries are parameters.
 [macho-link-util]
+uses = ["macho-reloc"]
 roots = ["crate::collect_pointers"]
 labels = true
 parallel = true
 opaque = ["crate::signed_constant", "crate::unfixable", "crate::unwritable", "crate::half_needs_fixup"]
 include = ["bald_macho_types::_", "bald_macho_core::Def", "bald_macho_core::OutSec", "bald_macho_core::SegOut", "bald_macho_core::Placement", "bald_macho_core::MachoPlacements", "bald_macho_core::MachoPlacements::get", "bald_macho_core::SectionExtent", "bald_macho_ids::_", "bald_macho_input::MachoObject", "bald_macho_input::MachoSection", "bald_macho_input::_::sect_type", "bald_ragged_table::_", "bald_macho_name_map::NameMap", "bald_macho_name_map::NameSet", "bald_macho_name_map::_::get", "bald_macho_name_map::_::find", "bald_macho_name_map::_::contains_key", "bald_macho_name_map::_::contains", "bald_macho_names::NameId", "bald_macho_names::_::index", "bald_macho_names::ObjectNames", "bald_macho_names::ObjectNames::get", "bald_macho_read::pairs::_", "bald_macho_opcodes::Bind", "bald_macho_opcodes::Rebase", "bald_macho_opcodes::WeakBind", "bald_macho_chain_encoding::Auth", "bald_macho_chain_encoding::decode_auth", "bald_binary_read::FixedRecord", "bald_binary_read::_"]
 arbitrary = true
+shared = true
 cases = "MachoPointerCases"
-modules = { Straight = [], OrFields = [], MachoOctets = [], PartialLoop = [], ParLaws = [], ParFold = [], IteratorIndex = [], PartialPicks = [], ParPicks = ["first_place"], MachoPointerFound = ["found"], MachoPointerSpots = ["spot_is"], MachoPointerNeeds = ["need_symbol"], MachoPointerRows = ["row_right"], MachoPointerStage = ["table_right"], MachoPointerCases = [], LoopRounds = [], RunSteps = [], ParFlat = [], MachoTwoPointers = [], MachoPointerExample = ["righted"] }
+modules = { Straight = [], OrFields = [], MachoOctets = [], PartialLoop = [], ParLaws = [], ParFold = [], IteratorIndex = [], PartialPicks = [], ParPicks = ["first_place"], MachoPointerFound = ["found"], MachoPointerSpots = ["spot_is"], MachoPointerNeeds = ["need_symbol"], MachoPointerRows = ["row_right"], MachoPointerStage = ["table_right"], MachoPointerCases = [], LoopRounds = [], RunSteps = [], ParFlat = [], MachoTwoPointers = [], MachoPointerPairs = ["finds", "others"], MachoPointerExample = ["righted", "found_both"] }
 
 [macho-link-util.models]
 "bald_input_copy_hash.Plans" = "Unit"
