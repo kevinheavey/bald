@@ -73,14 +73,6 @@ pub(crate) fn live(
     Ok(())
 }
 
-/// The symbols whose addresses are in globals of this module, by the index of the global.
-fn address_rows(patcher: &Patcher<'_, '_>) -> Vec<(u32, Ref)> {
-    let own = patcher.got.iter().filter(|(r, _)| !patcher.dynamic_got.contains_key(r));
-    let mut rows: Vec<_> = own.map(|(&r, &index)| (index, r)).collect();
-    rows.sort_unstable();
-    rows
-}
-
 /// What the global for the address of a symbol starts with, and whether it changes later.
 fn address(r: Ref, patcher: &Patcher<'_, '_>) -> Result<(u64, bool)> {
     let opts = patcher.opts;
@@ -96,15 +88,14 @@ fn address(r: Ref, patcher: &Patcher<'_, '_>) -> Result<(u64, bool)> {
     Ok((patcher.direct_function(value)?.absolute(), (opts.pic() && !stub) || tls))
 }
 
-/// Make the globals that hold addresses for position-independent code.
-pub(crate) fn addresses(addresses: Addresses, patcher: &Patcher<'_, '_>, globals: &mut Vec<Global>) -> Result<()> {
-    let mut last = None;
-    for (index, r) in address_rows(patcher) {
-        // Undefined references to one symbol share an entry.
-        if last == Some(index) {
-            continue;
-        }
-        last = Some(index);
+/// Make the globals that hold the addresses of these symbols, for position-independent code.
+pub(crate) fn addresses(
+    symbols: &[Ref],
+    addresses: Addresses,
+    patcher: &Patcher<'_, '_>,
+    globals: &mut Vec<Global>,
+) -> Result<()> {
+    for &r in symbols {
         let (value, mutable) = address(r, patcher)?;
         addresses.push(globals, value, mutable)?;
     }

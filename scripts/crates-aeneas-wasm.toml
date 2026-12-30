@@ -410,13 +410,25 @@ modules = { Straight = [], PartialLoop = [], WasmCut = [], WasmPlaces = ["places
 
 # Table entries, and the numbers of the module's own globals and tags.
 [wasm-values]
-roots = ["crate::values::TableIndices::new", "crate::values::_::get", "crate::values::_::numbered", "crate::numbers::intern", "crate::numbers::_::add"]
+roots = ["crate::values::TableIndices::new", "crate::values::_::get", "crate::values::_::numbered", "crate::numbers::intern", "crate::numbers::_::add", "crate::numbers::_::new", "crate::numbers::_::finish"]
 include = []
 labels = true
 cases = "WasmSlotCases"
-modules = { Straight = [], OverflowMode = [], PartialLoop = [], WasmCut = [], WasmIntern = ["intern_ok"], WasmSlots = ["slots_ok", "add_ok", "numbered_ok"] }
+modules = { Straight = [], OverflowMode = [], PartialLoop = [], WasmCut = [], WasmIntern = ["intern_ok"], WasmSlots = ["slots_ok", "add_ok", "numbered_ok"], WasmOwnAddresses = ["Homes.new", "address_ok", "Homes.apart"] }
 
 [wasm-values.models]
+# An entry of a sorted map is its place: what comes before and after it.
+"alloc.collections.btree.map.entry.OccupiedEntry" = "List (K × V) × (K × V) × List (K × V)"
+# And the value once there is one.
+"alloc.collections.btree.map.entry.VacantEntry" = "List (K × V) × K × List (K × V) × Option V"
+"alloc.collections.btree.map.entry.VacantEntry.insert" = "fun (l, k, r, _) v => ok (v, fun v => (l, k, r, some v))"
+"alloc.collections.btree.map.BTreeMap.entry" = """
+fun m key => do
+    let (l, hit, r) ← alloc.collections.btree.map.split (core.borrow.Borrow.Blanket K) corecmpOrdInst key m.entries
+    ok (match hit with | some e => .Occupied (l, e, r) | none => .Vacant (l, key, r, none), fun e => match e with
+      | .Occupied (l, e, r) => ⟨l ++ e :: r, true⟩
+      | .Vacant (l, k, r, some v) => ⟨l ++ (k, v) :: r, true⟩
+      | .Vacant (l, _, r, none) => ⟨l ++ r, m.allocated⟩)"""
 "hashbrown_1.set.HashSet" = "List T"
 "hashbrown_1.set.HashSet.insert" = """
 fun m x => do
@@ -426,6 +438,10 @@ fun m x => do
     ok (!known, if known then m else x :: m)"""
 # A hash table is the list of its insertions, latest first. Hashing never runs.
 "U64.Insts.CoreHashHash.hash" = "fail"
+"core.option.Option.Insts.CoreHashHash.hash" = "fail"
+"Shared0T.Insts.CoreHashHash.hash" = "fail"
+"TupleTBC.Insts.CoreHashHash.hash" = "fail"
+"Str.Insts.CoreHashHash.hash" = "fail"
 "foldhash.fast.FoldHasher" = "Unit"
 "foldhash.fast.RandomState" = "Unit"
 "foldhash.fast.FoldHasher.Insts.CoreHashHasher.finish" = "fail"
@@ -433,6 +449,7 @@ fun m x => do
 "foldhash.fast.RandomState.Insts.CoreHashBuildHasherFoldHasher.build_hasher" = "fail"
 "equivalent.Equivalent.Blanket.equivalent" = "fun q k => do let k ← coreborrowBorrowInst.borrow k; corecmpEqInst.partialEqInst.eq q k"
 "hashbrown_1.map.HashMap" = "List (K × V)"
+"hashbrown_1.map.HashMapKVRandomStateGlobal.new" = "ok []"
 "hashbrown_1.map.HashMapKVRandomStateGlobal.with_capacity" = "fun _ => ok []"
 "hashbrown_1.map.HashMap.get" = """
 fun m q => m.foldr (fun (k, v) rest => do
