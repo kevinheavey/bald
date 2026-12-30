@@ -328,6 +328,33 @@ def FramePart : Option (List (Nat × Nat × Nat)) :=
   match (part_frames (data (cie ++ fdeOf 20 ++ cie ++ fdeOf 20)) 0#u64 (many [0#usize,40#usize,80#usize]) 0#usize).match with
   | .ok v => some (triples v.val)
   | _ => none
+
+/-- A CIE of 16 bytes and two functions, of which the first goes. -/
+def three : List Nat := cie ++ fdeOf 20 ++ fdeOf 44
+def spans3 : List prune.Span := [⟨0#usize,16#usize,true⟩,⟨16#usize,40#usize,false⟩,⟨40#usize,64#usize,false⟩]
+def bytesOf (l : List Std.U8) : List Nat := l.map (·.val)
+
+/-- Where the records end. -/
+def PruneSpans : Option (List Nat) := match (prune.spans (data three)).match with
+  | .ok (some v) => some (v.val.map (·.end.val))
+  | _ => none
+/-- The CIE of the last record stays. -/
+def PruneCies : Option (List Bool) := match (prune.keep_cies (data three) (many spans3) (many [false,false,true])).match with
+  | .ok (_,k) => some k.val
+  | _ => none
+/-- Where the records go. -/
+def PrunePack : Option (List Nat) := match (prune.pack (data three) (many spans3) (many [true,false,true])).match with
+  | .ok (_,m) => some (m.val.map (·.val))
+  | _ => none
+/-- A record of 4 bytes after its length, in a section that has to be a multiple of 16. -/
+def PruneGrow : Option (List Nat) := match (prune.grow ⟨data [4,0,0,0, 9,9,9,9]⟩ 0#usize 16#usize).match with
+  | .ok o => some (bytesOf (o.val.take 5))
+  | _ => none
+/-- The second function, right after the CIE. -/
+def PruneBack : Option (List Nat) :=
+  match (prune.repoint (data three) (many spans3) (many [true,false,true]) (many [0#usize,16#usize,16#usize]) (data (cie ++ fdeOf 44))).match with
+  | .ok o => some (bytesOf ((o.val.drop 20).take 4))
+  | _ => none
 end
 
 end MachoUnwindCases

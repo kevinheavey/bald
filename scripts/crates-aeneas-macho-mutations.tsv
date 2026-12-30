@@ -116,6 +116,11 @@ FrameOlder	macho-unwind-write	macho-unwind:src/lib.rs	Some(cies[index].1)	Some(c
 FrameOnce	macho-unwind-write	macho-unwind:src/lib.rs	frames[last].address != frame.address	frames[last].offset != frame.offset	some [(1,8,4),(5,16,4),(9,20,4)]	some [(1,8,4),(5,12,4),(5,16,4),(9,20,4)]	UnwindListed	frames_run
 FrameOrder	macho-unwind-write	macho-unwind:src/lib.rs	starts.sort_unstable();	let _ = starts.len();	some [0,4,8]	some [0,8,4]	UnwindListed	frames_run
 FramePart	macho-unwind-write	macho-unwind:src/lib.rs	starts.get(part + 1)	starts.get(part + 2)	some [(5,16,3)]	some [(5,16,3),(5,56,3)]	UnwindListed	frames_run
+PruneSpans	macho-unwind-write	macho-unwind:src/prune.rs	end: record.end(),	end: record.offset() + 8,	some [16,40,64]	some [8,24,48]	UnwindSpans	spans_run
+PruneCies	macho-unwind-write	macho-unwind:src/prune.rs	keep[cie] = true;	keep[k] = true;	some [true,false,true]	some [false,false,true]	UnwindPrune	keep_cies_run
+PrunePack	macho-unwind-write	macho-unwind:src/prune.rs	moved.push(out.len());	moved.push(spans[k].start);	some [0,16,16]	some [0,16,40]	UnwindPrune	pack_run
+PruneGrow	macho-unwind-write	macho-unwind:src/prune.rs	(length + pad as u32)	(length | pad as u32 & 0)	some [12,0,0,0,9]	some [4,0,0,0,9]	UnwindPrune	grow_run
+PruneBack	macho-unwind-write	macho-unwind:src/prune.rs	(field - moved[cie])	(field - spans[cie].end)	some [20,0,0,0]	some [4,0,0,0]	UnwindPrune	repoint_run
 LebTooLarge	binary-read	src/leb128.rs	shift == 63 && payload > 1	shift == 63 && payload > 3	some none	some (some 0)	LebUnsigned	read_uleb128_decodes
 MAC4	macho-incr-exports	src/lib.rs	!label.is_empty() && rest.starts_with(label)	!label.is_empty() && rest.len() >= label.len()	some none	some (some 2)	MachoExportEdges	edges_read
 ExportWeak	macho-incr-exports	src/lib.rs	flags & !(3 | WEAK_DEFINITION) != 0	flags & !7 & !8 != 0	none	some (some 2)	MachoExportNode	decode_read

@@ -3226,6 +3226,10 @@ The entries themselves, from `bald-macho-unwind-write`. These theorems are about
 - [UnwindListed](../verification/aeneas/UnwindListed.lean): `frames` returns one record of `__eh_frame` for each address of a function, with its offset and length,
   if the reference can read the section, and each object's part by itself. For one part, [UnwindFrames](../verification/aeneas/UnwindFrames.lean) shows that
   `fde_offsets` lists what the reference reads there. [UnwindCommon](../verification/aeneas/UnwindCommon.lean) does the CIEs.
+- [UnwindPruned](../verification/aeneas/UnwindPruned.lean): when Bald drops the records of dead functions from an object's `__eh_frame`, the section still consists of whole records.
+  Each function's record leads to its CIE at the new place, and only the last record grows (`pruned`). This is about the parts in `bald_macho_unwind::prune`:
+  [UnwindSpans](../verification/aeneas/UnwindSpans.lean) for the records that Bald finds and [UnwindPrune](../verification/aeneas/UnwindPrune.lean) for the others.
+  On 2026-12-30, all 386 sections that Bald pruned in [the corpus](macho-programs.md) with `-dead_strip` met the conditions, but for 54 that kept nothing.
 - [UnwindWhole](../verification/aeneas/UnwindWhole.lean): `unwind_info` returns a table in which a lookup finds each function's own entry: that of its compact record,
   or else one that leads to its record in `__eh_frame` (`whole_run`). An entry without any rules only stands if there is neither.
 - [UnwindFields](../verification/aeneas/UnwindFields.lean) and [UnwindPerson](../verification/aeneas/UnwindPerson.lean): the function, exception table and
@@ -3274,10 +3278,9 @@ These functions of the same part have no theorem yet. Tests cover them:
   `bald-macho-eh-prune` adds for a resolved frame pointer: the section that holds
   the target, for any number of sorted atoms, and every bit of
   the pair. The reference has no such relocations.
-- `prune_eh_frame` and `resolve_cie_pointers` in `bald-macho-eh-prune` rewrite an
-  input's `__eh_frame`. The reference has no definition of that yet, because it
-  does not link DWARF frames before stream 45. They also change whole `MachoObject`s
-  through closures and iterators.
+- `prune_eh_frame` in `bald-macho-eh-prune` decides which functions are alive, corrects the fields that have relocations
+  and moves these. `resolve_cie_pointers` there gives distances relocations. They change whole `MachoObject`s
+  through closures and iterators. The bytes and records are proved (`UnwindPruned`).
 
 ### Option tables and response files
 

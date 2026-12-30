@@ -6,6 +6,7 @@ use bald_macho_types::{
     ARM_NORMALIZED_SCATTERED, ARM_RELOC_LOCAL_SECTDIFF, ARM_RELOC_PAIR, ARM_RELOC_SECTDIFF, ARM64_RELOC_SUBTRACTOR,
     CPU_TYPE_ARM, CPU_TYPE_X86_64, RelocationInfo, X86_64_RELOC_SUBTRACTOR,
 };
+use bald_macho_unwind::prune;
 use rayon::prelude::*;
 
 pub mod implicit;
@@ -90,32 +91,13 @@ pub fn prune_eh_frame(
         let scattered = |r: &RelocationInfo| arm32 && !r.is_extern() && r.symbolnum() & ARM_NORMALIZED_SCATTERED != 0;
         let eh_addr = obj.sections[si].addr;
 
-        // Entry boundaries, and for each whether it is a CIE.
-        let mut entries: Vec<(usize, usize, bool)> = Vec::new();
-        let mut tail = 0usize;
-        let mut malformed = false;
-        for entry in bald_eh_frame_read::records(&bytes, Endian::Little) {
-            let record = match entry {
-                // One between records goes with a dropped neighbour's bytes;
-                // those after the last stay, as the tail.
-                Ok(bald_eh_frame_read::Entry::Terminator { .. }) => continue,
-                Ok(bald_eh_frame_read::Entry::Record(record))
-                    if record.format() == bald_eh_frame_read::Format::Dwarf32 =>
-                {
-                    record
-                }
-                _ => {
-                    malformed = true;
-                    break;
-                }
-            };
-            entries.push((record.offset(), record.end(), record.is_cie()));
-            tail = record.end();
-        }
-        if malformed || entries.is_empty() {
+        // Zeros between records go with a dropped neighbour's bytes; those
+        // after the last stay, as the tail.
+        let Some(entries) = prune::spans(&bytes) else {
             obj.sections[si].relocs = relocs;
             return; // leave anything unexpected exactly as it was
-        }
+        };
+        let tail = entries[entries.len() - 1].end;
 
         // Locate each relocation's record once without reordering the source
         // list: paired relocations must remain adjacent in the final output.
@@ -124,7 +106,7 @@ pub fn prune_eh_frame(
             .iter()
             .map(|r| {
                 let address = r.r_address as usize;
-                entries.partition_point(|&(_, end, _)| end <= address)
+                entries.partition_point(|entry| entry.end <= address)
             })
             .collect();
         // A field that runs past its record's end would be rewritten where
@@ -132,7 +114,7 @@ pub fn prune_eh_frame(
         let straddles = relocs
             .iter()
             .zip(&reloc_entries)
-            .any(|(r, &k)| entries.get(k).is_some_and(|&(_, end, _)| r.r_address as usize + r.field_width() > end));
+            .any(|(r, &k)| entries.get(k).is_some_and(|entry| r.r_address as usize + r.field_width() > entry.end));
         if straddles {
             obj.sections[si].relocs = relocs;
             return;
@@ -143,14 +125,14 @@ pub fn prune_eh_frame(
                 && r.r_type() != companion.encoding()
             {
                 let k = match entries.get(entry) {
-                    Some(&(record_start, _, _)) if record_start == start => entry,
+                    Some(record) if record.start == start => entry,
                     // An interior offset cannot start a different record.
-                    Some(&(record_start, _, _)) if start > record_start => continue,
+                    Some(record) if start > record.start => continue,
                     // +8 can lie outside an unexpectedly short record, even
                     // in the terminator. Preserve the exact-field match there.
-                    _ => match entries.binary_search_by_key(&start, |&(start, _, _)| start) {
-                        Ok(k) => k,
-                        Err(_) => continue,
+                    _ => match prune::starts_at(&entries, start) {
+                        Some(k) => k,
+                        None => continue,
                     },
                 };
                 // Match the exact field even for a short unexpected record.
@@ -161,8 +143,8 @@ pub fn prune_eh_frame(
         // An FDE lives if the function its first relocation names does.
         let mut keep: Vec<bool> = Vec::with_capacity(entries.len());
         let atoms = AtomLookup::new(obj);
-        for (k, &(_, _, is_cie)) in entries.iter().enumerate() {
-            if is_cie {
+        for (k, entry) in entries.iter().enumerate() {
+            if entry.is_cie {
                 keep.push(false);
                 continue;
             }
@@ -194,56 +176,22 @@ pub fn prune_eh_frame(
         }
         // Mark CIEs from the live FDE set. Leave malformed back-pointers
         // untouched so the later decoder can report them deliberately.
-        for (k, &(start, _, is_cie)) in entries.iter().enumerate() {
-            if is_cie || !keep[k] {
-                continue;
-            }
-            let pointer = Le::get_at::<u32>(&bytes, start + 4);
-            let Some(cie_start) = (start + 4).checked_sub(pointer as usize) else {
-                obj.sections[si].relocs = relocs;
-                return;
-            };
-            let Ok(cie) = entries.binary_search_by_key(&cie_start, |&(start, _, _)| start) else {
-                obj.sections[si].relocs = relocs;
-                return;
-            };
-            if !entries[cie].2 {
-                obj.sections[si].relocs = relocs;
-                return;
-            }
-            keep[cie] = true;
+        if !prune::keep_cies(&bytes, &entries, &mut keep) {
+            obj.sections[si].relocs = relocs;
+            return;
         }
         if keep.iter().all(|&k| k) {
             obj.sections[si].relocs = relocs;
             return; // nothing to do, and no rewrite to pay for
         }
 
-        let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
         // Relocations already identify entries by index. Keep their new offsets
         // in that same order instead of hashing the old offset for each use.
         // Dropped entries have a slot too; only kept entries may use it.
-        let mut moved = Vec::with_capacity(entries.len());
-        for (k, &(start, end, _)) in entries.iter().enumerate() {
-            moved.push(out.len());
-            if !keep[k] {
-                continue;
-            }
-            out.extend_from_slice(&bytes[start..end]);
-        }
-        // Layout padding after a section whose size is no longer aligned
-        // would read as a zero-length terminator and truncate the table. As
-        // an assembler does, keep the padding INSIDE the last entry by growing
-        // its length; trailing zeros there are DW_CFA_nop.
-        let align = 1usize << obj.sections[si].align_pow2.max(2);
-        let pad = (align - out.len() % align) % align;
-        if pad != 0
-            && let Some(last) = keep.iter().rposition(|&kept| kept)
-        {
-            let new_start = moved[last];
-            let len = Le::get_at::<u32>(&out, new_start);
-            let grown = len + pad as u32;
-            Le::put_at::<u32>(&mut out, new_start, grown);
-            out.resize(out.len() + pad, 0);
+        let (mut out, moved) = prune::pack(&bytes, &entries, &keep);
+        // An assembler pads the section inside its last entry.
+        if let Some(last) = keep.iter().rposition(|&kept| kept) {
+            prune::grow(&mut out, moved[last], 1usize << obj.sections[si].align_pow2.max(2));
         }
         // A terminator with no records before it would only end the output
         // section before later objects' frames.
@@ -256,12 +204,12 @@ pub fn prune_eh_frame(
         let (old_size, new_size) = (bytes.len() as u64, out.len() as u64);
         let relocated = |value: u64| -> Option<u64> {
             let offset = value.checked_sub(eh_addr).filter(|&offset| offset != 0 && offset <= old_size)?;
-            let k = entries.partition_point(|&(_, end, _)| end as u64 <= offset);
+            let k = entries.partition_point(|entry| entry.end as u64 <= offset);
             Some(
                 eh_addr
-                    + entries.get(k).map_or(new_size, |&(start, _, _)| {
+                    + entries.get(k).map_or(new_size, |entry| {
                         // An offset between records goes to the next one.
-                        moved[k] as u64 + if keep[k] { offset.saturating_sub(start as u64) } else { 0 }
+                        moved[k] as u64 + if keep[k] { offset.saturating_sub(entry.start as u64) } else { 0 }
                     }),
             )
         };
@@ -293,7 +241,7 @@ pub fn prune_eh_frame(
         // case fields overlap.
         adjustments.sort_by_key(|(_, k)| **k);
         for (Subtractor(r), &k) in adjustments {
-            let (start, _, _) = entries[k];
+            let start = entries[k].start;
             let new_start = moved[k];
             let delta = new_start as i64 - start as i64 - label_delta(r);
             if delta == 0 {
@@ -334,9 +282,9 @@ pub fn prune_eh_frame(
             let remap = |value: i32| -> Option<i64> {
                 let offset = u64::from(value as u32).checked_sub(eh_addr).filter(|&offset| offset < old_size)?;
                 let offset = offset as usize;
-                let k = entries.partition_point(|&(_, end, _)| end <= offset);
-                let &(start, _, _) = entries.get(k).filter(|_| keep[k])?;
-                Some(moved[k] as i64 - start as i64)
+                let k = entries.partition_point(|entry| entry.end <= offset);
+                let entry = entries.get(k).filter(|_| keep[k])?;
+                Some(moved[k] as i64 - entry.start as i64)
             };
             for (index, (r, &k)) in relocs.iter().zip(&reloc_entries).enumerate() {
                 if !scattered(r)
@@ -345,7 +293,7 @@ pub fn prune_eh_frame(
                 {
                     continue;
                 }
-                let (start, _, _) = entries[k];
+                let start = entries[k].start;
                 let at = moved[k] + (r.r_address as usize - start);
                 let pair = relocs.get(index + 1).filter(|pair| pair.r_type() == ARM_RELOC_PAIR);
                 let mut field = i64::from(Le::get_at::<i32>(&out, at));
@@ -365,25 +313,7 @@ pub fn prune_eh_frame(
 
         // An FDE's back-pointer is the distance from the pointer FIELD to the
         // start of its CIE, so both ends moving means it must be recomputed.
-        for (k, &(start, _, is_cie)) in entries.iter().enumerate() {
-            if is_cie || !keep[k] {
-                continue;
-            }
-            let new_start = moved[k];
-            let old_ptr = Le::get_at::<u32>(&bytes, start + 4);
-            let Some(old_cie) = (start + 4).checked_sub(old_ptr as usize) else {
-                continue;
-            };
-            let Ok(cie) = entries.binary_search_by_key(&old_cie, |&(start, _, _)| start) else {
-                continue;
-            };
-            if !keep[cie] {
-                continue;
-            }
-            let new_cie = moved[cie];
-            let new_ptr = ((new_start + 4) - new_cie) as u32;
-            Le::put_at::<u32>(&mut out, new_start + 4, new_ptr);
-        }
+        prune::repoint(&bytes, &entries, &keep, &moved, &mut out);
 
         // Relocations follow their entry to its new place.
         let mut kept_relocs: Vec<RelocationInfo> = Vec::with_capacity(relocs.len());
@@ -392,7 +322,7 @@ pub fn prune_eh_frame(
             if !keep.get(k).copied().unwrap_or(false) {
                 continue;
             }
-            let (start, _, _) = entries[k];
+            let start = entries[k].start;
             let new_start = moved[k];
             r.r_address = (new_start + (r.r_address as usize - start)) as i32;
             kept_relocs.push(r);

@@ -4030,6 +4030,8 @@ compact records (`UnwindSuits.suits`), given [how it cuts sections and a few fac
 **Next:**
 
 1. The records of `__eh_frame`: relocating, pruning and padding keep the ones that functions need (`Framed`), and each object's part can be read by itself (`Apart`).
+   Dropping records is proved for one object's bytes ([`UnwindPruned.pruned`](aeneas.md#mach-o-unwind-tables-and-frames)). Left are which functions count as alive,
+   the fields with relocations, and the claim's reading of the object (`ObjectFile.explicit`).
 2. Give `UnwindSuits.Linked` from `Selected.Fits` and `Assigned.Fits`: where cut sections went, that a merged function's twin keeps its record, and the cells of personality functions.
 
 **Done when** the stage is proved about Bald, given what the table lists.

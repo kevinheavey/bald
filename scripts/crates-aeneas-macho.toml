@@ -43,7 +43,7 @@ modules = { Straight = [], LebDigits = [], LebRead = [], LebUnsigned = ["read_ul
 uses = ["binary-read"]
 parallel = true
 opaque = ["crate::_::unnamed_personality", "crate::_::undefined_lsda", "crate::_::no_frame"]
-roots = ["crate::unwind_info", "bald_macho_unwind::frames", "bald_macho_unwind_table::regular_size", "bald_macho_unwind::pad_contribution_gaps", "bald_macho_unwind::encoded_size", "bald_macho_unwind::read_encoded", "bald_macho_unwind::symbol_offset"]
+roots = ["crate::unwind_info", "bald_macho_unwind::frames", "bald_macho_unwind::prune::spans", "bald_macho_unwind::prune::keep_cies", "bald_macho_unwind::prune::pack", "bald_macho_unwind::prune::grow", "bald_macho_unwind::prune::repoint", "bald_macho_unwind_table::regular_size", "bald_macho_unwind::pad_contribution_gaps", "bald_macho_unwind::encoded_size", "bald_macho_unwind::read_encoded", "bald_macho_unwind::symbol_offset"]
 include = ["bald_eh_frame_read::Entry", "bald_eh_frame_read::Record", "bald_eh_frame_read::Records", "bald_eh_frame_read::Format", "bald_eh_frame_read::Error", "bald_eh_frame_read::ErrorKind", "bald_eh_frame_read::records", "bald_eh_frame_read::_", "bald_macho_types::_", "bald_macho_unwind::_", "bald_macho_unwind_table::_", "bald_macho_reloc_target::section_out_addr", "bald_macho_core::OutSec", "bald_macho_core::Def", "bald_macho_core::Arch64", "bald_macho_core::{impl core::cmp::PartialEq<_> for bald_macho_core::Arch64}::eq", "bald_macho_core::Imports", "bald_macho_core::Placement", "bald_macho_core::MachoPlacements", "bald_macho_core::_::get", "bald_macho_core::SectionExtent", "bald_macho_core::_::allocated", "bald_macho_core::{impl core::clone::Clone for bald_macho_core::Placement}::_", "bald_macho_ids::_", "bald_macho_input::MachoObject", "bald_macho_input::MachoSection", "bald_macho_input::PointerSymbols", "bald_macho_input::_::default", "bald_macho_input::_::find", "bald_macho_input::_::known", "bald_macho_input::_::pointed", "bald_macho_input::_::section_bytes", "bald_macho_input::_::is_section", "bald_macho_input::_::rewritten", "bald_macho_input::_::is_zerofill", "bald_macho_input::_::sect_type", "bald_ragged_table::_", "bald_binary_read::_", "bald_macho_names::SymbolKey", "bald_macho_names::NameId", "bald_macho_names::_::new", "bald_macho_names::{impl core::cmp::PartialEq<_> for bald_macho_names::SymbolKey}::eq", "bald_macho_names::{impl core::cmp::Eq for bald_macho_names::SymbolKey}::_", "bald_macho_names::{impl core::cmp::PartialEq<_> for bald_macho_names::NameId}::eq", "bald_macho_names::{impl core::cmp::Eq for bald_macho_names::NameId}::_"]
 cases = "MachoUnwindCases"
 functions = ["bald_macho_input.MachoObject.symbol_at"]
@@ -155,6 +155,9 @@ UnwindFrames = ["frames_read"]
 ParFold = []
 UnwindListed = ["frames_run"]
 UnwindImage = ["unwinding"]
+UnwindSpans = ["spans_run"]
+UnwindPrune = ["keep_cies_run", "pack_run", "grow_run", "repoint_run"]
+UnwindPruned = ["pruned"]
 UnwindHeld = ["leads_iff"]
 UnwindSuits = ["suits"]
 
