@@ -100,7 +100,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         let output = tcx.fn_sig(def).skip_binder().skip_binder().output();
         let owns = |var: HirId| {
             let t = tcx.typeck(var.owner.def_id).node_type_opt(var);
-            t.is_some_and(|t| !t.is_ref() && !self.tr.is_copy(t))
+            t.is_some_and(|t| !self.tr.refers(t) && !self.tr.is_copy(t))
         };
         output.walk().all(|part| part.as_region().is_none_or(|region| region.is_static()))
             && args.iter().zip(sig.inputs()).any(|(&arg, t)| {
