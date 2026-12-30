@@ -3587,7 +3587,7 @@ Stages `Code` and `Data` of [the WebAssembly claim](wasm-link-claim.md#stages): 
 - `Records.Fits` follows from the shared records `Selected` and `Assigned` (`Records.Reads.fits`). `Owed` lists what they don't say yet, mostly table entries,
   GOT globals and imports, which are for [stream 138](#stream-138-webassembly-numbers).
 - `bald_wasm_strings::merge` puts every string of a pool where it says, and `Strings::address` finds it there (`merge_ok`, `pools_ok`, `address_ok`).
-  [These assume](wasm-link-claim.md#balds-functions) that the index of the segments is a map.
+  [These assume](wasm-link-claim.md#balds-functions) that each segment is in one group.
 
 **Next:**
 
@@ -3669,8 +3669,7 @@ gives each fact, and which are left.
 4. What the other stages ask of the numbers: `Known` in [WasmDataPlaced](../verification/aeneas/WasmDataPlaced.lean) (addresses are the claim's, aligned, inside
    memory and not zero). Segments with one address come in order, the empty one first. Then `Owed` in
    [WasmLinkFieldsBald](../verification/WasmLinkFieldsBald.lean): what the patcher's tables mean, which `Assigned.Fits` could say.
-5. `segments_ok` assumes that the list has existing segments, each once, and that merged strings start inside their pool. The second follows from
-   [`pools_ok`](wasm-link-claim.md#balds-functions).
+5. `segments_ok` assumes that the list has existing segments, each with an alignment below 2^64. The reader and the marks of live segments give that.
 
 **Done when** the stage is proved about Bald, given the kept things.
 

@@ -10,7 +10,6 @@ macro "small" : tactic => `(tactic| first | (simp; done) | (simp; scalar_tac))
 def slice {α : Type} (l : List α) (h : l.length ≤ Std.Usize.max := by small) : Slice α := .from l h
 
 instance foreign : Foreign Unit where
-  type0 := List ((Std.Usize × Std.Usize) × Std.Usize)
 
 def number (n : Nat) : Std.U64 := ⟨BitVec.ofNat _ n⟩
 
@@ -24,9 +23,7 @@ instance calls : Calls Unit where
   function1 _ names _ :=
     let (bytes, offsets) := lay names.val
     if h : bytes.length ≤ Std.Usize.max ∧ offsets.length ≤ Std.Usize.max then ok (.from bytes h.1, .from offsets h.2) else fail .panic
-  function2 _ := ok []
-  function3 index key value := ok ((key, value) :: index)
-  function4 index key := ok (index.lookup key)
+  function2 _ := ok (.Sparse [])
 
 /-- `a`, `b` and `a`, nothing, then `b` and an empty one. -/
 def inputs : Slice (Slice Std.U8) := slice [slice [97#u8, 0#u8, 98#u8, 0#u8, 97#u8, 0#u8], slice [], slice [98#u8, 0#u8, 0#u8]]
@@ -55,6 +52,15 @@ def pooled : Option (List (List Nat) × List (Option Nat)) :=
     else none
   | _ => none
 
+/-- What each form of the index has for a segment and for another one, after 5 is stored for the first. -/
+def indexed : List (Option (List (Option Nat))) :=
+  [.Dense ⟨[[none, none], [none, none]]⟩, .Sparse []].map fun (index : strings.PieceIndex) =>
+    match (strings.PieceIndex.insert index (0#usize, 1#usize) 5#usize).match with
+    | .ok index => some ([(0#usize, 1#usize), (1#usize, 1#usize)].map fun key => match (strings.PieceIndex.get index key).match with | .ok x => x.map (·.val) | _ => none)
+    | _ => none
+
+def IndexDense := indexed
+def IndexSparse := indexed
 def PoolNumber := pooled
 def PoolSize := pooled
 def PoolOffset := pooled

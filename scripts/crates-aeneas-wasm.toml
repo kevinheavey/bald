@@ -660,13 +660,37 @@ modules = { Straight = [], ParLaws = [], RangeSteps = [], WasmRun = [], ParseRun
 [wasm-strings]
 roots = ["crate::merge::merge", "crate::strings::_::merge", "crate::strings::_::address"]
 uses = ["string-tail"]
-opaque = ["crate::strings::PieceIndex", "crate::strings::_::new", "crate::strings::_::insert", "crate::strings::_::get"]
+opaque = ["crate::strings::_::new"]
+include = ["bald_wasm_values::values::IndexedValues", "bald_wasm_values::values::_::insert", "bald_wasm_values::values::_::get"]
 labels = true
 arbitrary = true
 parallel = true
 cases = "MergeStringCases"
-modules = { Straight = [], ParLaws = [], WasmRun = [], ParseRun = [], CollectOnce = [], CollectRuns = [], MergeStringParts = ["find_ok", "number_ok"], MergeStringAll = ["merge_ok"], MergeStringPools = ["pools_ok", "address_ok"] }
+modules = { Straight = [], PartialLoop = [], ParLaws = [], WasmRun = [], ParseRun = [], CollectOnce = [], CollectRuns = [], MergeStringParts = ["find_ok", "number_ok"], MergeStringAll = ["merge_ok"], MergeStringIndex = ["index_ok"], MergeStringPools = ["pools_ok", "start_ok", "address_ok"] }
 [wasm-strings.models]
+# As in wasm-values.
+"Usize.Insts.CoreHashHash.hash" = "fail"
+"Pair.Insts.CoreHashHash.hash" = "fail"
+"bald_ragged_table.RaggedTable" = "List (List T)"
+"bald_ragged_table.RaggedTable.Insts.CoreOpsIndexIndexMutUsizeSlice.index_mut" = "fun t i => match t[i.val]? with | some r => if h : r.length ≤ Usize.max then ok (Slice.from r h, fun s => t.set i.val s.val) else fail .panic | none => fail .panic"
+"bald_ragged_table.RaggedTable.get" = "fun t i => ok ((t[i.val]?).bind fun r => if h : r.length ≤ Usize.max then some (Slice.from r h) else none)"
+"foldhash.fast.FoldHasher" = "Unit"
+"foldhash.fast.RandomState" = "Unit"
+"foldhash.fast.FoldHasher.Insts.CoreHashHasher.finish" = "fail"
+"foldhash.fast.FoldHasher.Insts.CoreHashHasher.write" = "fail"
+"foldhash.fast.RandomState.Insts.CoreHashBuildHasherFoldHasher.build_hasher" = "fail"
+"equivalent.Equivalent.Blanket.equivalent" = "fun q k => do let k ← coreborrowBorrowInst.borrow k; corecmpEqInst.partialEqInst.eq q k"
+"hashbrown_1.map.HashMap" = "List (K × V)"
+"hashbrown_1.map.HashMap.get" = """
+fun m q => m.foldr (fun (k, v) rest => do
+    let same ← equivalentEquivalentInst.equivalent q k
+    if same then ok (some v) else rest) (ok none)"""
+"hashbrown_1.map.HashMap.insert" = """
+fun m k v => do
+    let old ← m.foldr (fun (l, w) rest => do
+      let same ← corecmpEqInst.partialEqInst.eq k l
+      if same then ok (some w) else rest) (ok none)
+    ok (old, (k, v) :: m)"""
 "alloc.collections.btree.map.IntoIter" = "List (K × V)"
 "alloc.collections.btree.map.BTreeMap.Insts.CoreIterTraitsCollectIntoIteratorPairIntoIter.into_iter" = "fun m => ok m.entries"
 "alloc.collections.btree.map.IntoIter.Insts.CoreIterTraitsIteratorIteratorPair.next" = "fun l => ok (l.head?, l.tail)"
