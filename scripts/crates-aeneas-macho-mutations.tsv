@@ -210,6 +210,7 @@ MachoTableHalf	macho-reloc	macho-reloc-field:src/difference.rs	(from.r_address a
 MachoLastSymbol	macho-reloc	src/lib.rs	symbol.is_none() || last.symbol != symbol	symbol.is_none() || last.symbol.is_none()	some 0	some 1	MachoRelocSites	new_is
 MachoKnownChoice	macho-reloc	macho-known-addresses:src/lib.rs	!(symbol.is_weak_def() && symbol.is_ext())	!(symbol.is_weak_def() && !symbol.is_ext())	some 36864	some 16420	MachoKnown	known_symbol
 MachoSlotName	macho-reloc	src/lib.rs	|| sym.is_absolute()) && !sym.is_ext()	|| sym.is_absolute()) && sym.is_ext()	some 20480	some 0	MachoRelocLookups	symbol_law
+MachoSelectorTable	macho-reloc	src/lib.rs	&self.context.imports.objc_stub	&self.context.imports.local_got	some 24576	some 20480	MachoRelocStub	selector_law
 MachoFieldDistance	macho-reloc	macho-reloc-target:src/liveness.rs	place - symbol.n_value	symbol.n_value - source.addr	some 4	some 2	MachoRelocApart	distance_is
 MachoThreadChoice	macho-reloc	macho-reloc-target:src/lib.rs	        && entry.is_ext()	        && !entry.is_ext()	some false	some true	MachoTargets	definition_is
 MachoThreadHeader	macho-reloc	src/lib.rs	kind == Some(bald_macho_types::S_THREAD_LOCAL_VARIABLES)	kind.is_none_or(|kind| kind == bald_macho_types::S_THREAD_LOCAL_VARIABLES)	some false	some true	MachoRelocThreads	valid_is
