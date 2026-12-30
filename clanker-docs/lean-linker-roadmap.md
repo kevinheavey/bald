@@ -521,9 +521,11 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
 
   - An object is to put a definition into the table of names exactly if it defines the name and comes before the first member that has it, and as strong as its symbol is
     ([raises_exact](../verification/aeneas/SeedNames.lean), also without default versions). `apply` then raises the byte of the name, which the translation doesn't show.
+    [SeedTable](../verification/aeneas/SeedTable.lean) says what that makes for a whole link: with those definitions the table is the one that the replay asks for (`named_exact`), and the strongest definition
+    of a name that the objects put there is the strongest that belongs there (`told_strongest`, `object_raises`).
 
   Still to prove: that `dso_shadows` makes the table of first files from the notes (`SeedShadows` on the branch `claude/stream-144-shadows` proves it for a translation corrected by hand, and waits for 157), what a
-  library notes and defines, that `Named` follows for a whole link, `hides` for libraries that may still go, and that `resolve_filtered` applies it to each row of
+  library notes and puts into the table, `hides` for libraries that may still go, and that `resolve_filtered` applies it to each row of
   a member, which does not translate yet (157). The second example below has such a library, but Bald leaves nothing out there. That something is left out is only shown for the replay (`between_replay`).
 - The Lean linker's own search (`Request.choose`) loads what `Links` loads, also in links with shared libraries: [Request.loads](../verification/SystemLoads.lean), with
   [what it leaves out](link-resolve.md). So `scan_loads` is about the linker of the claim, once Bald's record of each file is shown to say the same as the Lean linker's (`Says`).

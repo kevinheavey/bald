@@ -132,6 +132,11 @@ theorem made_built : DrainRun.Built archives (table 0#u8 0#u8) :=
   built_exact made order_built rfl rfl rfl (built 0#u8 0#u8).within (built 0#u8 0#u8).sub
 #print axioms made_built
 
+/-- The member that the table has for name 1 defines it. -/
+theorem first_member_gives : DrainRun.Gives archives 1 (ProviderPick.number (metadata ⟨at_ 3#u32, some (at_ 3#u32)⟩).any_member) :=
+  first_gives made (e := ⟨ordinal 4#usize, ()⟩) rfl rfl
+#print axioms first_member_gives
+
 /-- The same table with its shard of names, and a filter that has every hash of zero. -/
 def searched : bald_resolve_extract_pipeline.bald_resolve_lazy_table.LazyTable :=
   { table 0#u8 0#u8 with shards := vec [part.shard.names.map TableLookup.moved], bloom := vec [1#u64], shard_mask := 0#usize }
