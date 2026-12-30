@@ -157,7 +157,7 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A list with a named constant that leaves its function has the constant's value written in | Blood keeps only a list of literals after the call | P |
 | What Blood rejects is listed by `check.py` with the Rust function's place, and the crate stays `build` | The translator needs no Blood to run; `origins.tsv` says what each Blood function was written for | T |
 | `check.py` builds with `--symbols` | Rust's test programs keep their symbols, and one test reads its own file | B, C |
-| `remove` on a hash map or set that holds references is refused, and so is pushing a part of a popped reference back to its list | Blood's `std` doesn't compile with views there, and Blood ties what was popped to the list | P |
+| `remove` on a hash table with references as keys is `shift_remove`. A `&mut` to a list or text there puts an empty one in its place until it ends. It is refused on a hash map with references as values, and so is pushing a part of a popped reference back to its list | Blood's `std` doesn't compile with views there, and Blood ties what was popped to the list | P |
 | A function that takes a closure says with `from` which arguments its result refers to, by Rust's lifetimes | Else Blood ties the result to whatever the function may change | R, P |
 | A loop counts through a list of structs, and takes `list[i]`, if views of the items are kept | Blood ties those to the variable of `for x in list`; with texts it is the other way around | P |
 | A text that `find` gives from a list in an item of a list is a copy, unless it can leave the function | Blood ties a view of it to the loop | P |

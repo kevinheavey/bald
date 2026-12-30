@@ -559,6 +559,32 @@ impl<'tcx> Cx<'_, 'tcx> {
         Ok(name)
     }
 
+    /// The only field of a struct whose `Borrow` lends all of that, as in `struct Name(Vec<u8>)`.
+    fn lent_whole(&mut self, key: Ty<'tcx>, given: Ty<'tcx>) -> Option<Ty<'tcx>> {
+        let ty::Adt(def, args) = key.kind() else { return None };
+        if !def.is_struct() || !def.did().is_local() || def.all_fields().count() != 1 || !self.tr.same_parts(key) {
+            return None;
+        }
+        let tcx = self.tr.tcx;
+        let found = self.tr.trait_impl(key, tcx.get_diagnostic_item(rustc_span::sym::Borrow), Some(given))?;
+        let lend = tcx.associated_items(found).in_definition_order().find(|i| i.is_fn())?.def_id;
+        let (thir, mut e) = crate::exprs::thir_of(self.tr, lend.as_local()?).ok()?;
+        loop {
+            e = match &thir[e].kind {
+                ExprKind::Scope { value, .. } => *value,
+                ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } => *arg,
+                ExprKind::Block { block } if thir[*block].stmts.is_empty() => thir[*block].expr?,
+                ExprKind::Call { ty, args, .. } if matches!(ty.kind(), ty::FnDef(def, _) if self.std_name(*def) == "Deref::deref") => {
+                    args[0]
+                }
+                ExprKind::Field { .. } => break,
+                _ => return None,
+            }
+        }
+        let field = def.all_fields().next()?;
+        Some(tcx.normalize_erasing_regions(self.tr.env(), field.ty(tcx, args)))
+    }
+
     /// A key to look for in a collection of `key`s.
     pub fn sought_key(&mut self, x: String, given: Ty<'tcx>, key: Ty<'tcx>, tree: bool, span: Span) -> R<String> {
         if !tree && let Some(name) = self.tr.table_key(key, span)? {
@@ -574,6 +600,12 @@ impl<'tcx> Cx<'_, 'tcx> {
             return Ok(self.own_array(x.trim_start_matches("move "), key, span)?.unwrap());
         }
         let (given, key) = (given.peel_refs(), key.peel_refs());
+        if given != key
+            && let Some(part) = self.lent_whole(key, given)
+        {
+            let part = self.sought_key(x, given, part, tree, span)?;
+            return self.tr.construct(key, rustc_abi::FIRST_VARIANT, vec![(0, part)], span);
+        }
         let text = |t: Ty<'tcx>, cx: &Self| t.is_str() || cx.tr.adt_is(t, "String");
         let x = x.trim_start_matches("move ").to_owned();
         if text(given, self) && (text(key, self) || self.tr.adt_is(key, "Box") && generic_first(key).is_str()) {
@@ -631,7 +663,8 @@ impl<'tcx> Cx<'_, 'tcx> {
             let parts = parts.iter().zip(ts.iter()).map(|(x, t)| self.table_item(x, t, span)).collect::<R<Vec<_>>>()?;
             return Ok(format!("({})", parts.join(", ")));
         }
-        if t.is_ref() && self.tr.is_record(t.peel_refs()) && self.is_path(x) {
+        let whole = |of: Ty<'tcx>| self.tr.is_record(of) || self.tr.adt_is(of, "String");
+        if t.is_ref() && whole(t.peel_refs()) && self.is_path(x) {
             // The table has a value of its own.
             return Ok(format!("{x}.clone()"));
         }
@@ -1117,6 +1150,8 @@ impl<'tcx> Cx<'_, 'tcx> {
         ) {
             self.no_array_key(of, name, span)?;
         }
+        // Blood can't compile `remove` on a table with references as keys.
+        let removes = if !tree && self.tr.refers(key) { "shift_remove" } else { "remove" };
         Ok(Some(match (method, kind) {
             ("len" | "is_empty", _) => format!("{owner}.{method}({})", self.place(first)?),
             ("is_disjoint", "HashSet") if !by_text => {
@@ -1148,7 +1183,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let a = read(self, false)?;
                 format!("{owner}.replace(mut {}, {}, ()).is_none()", a[0], a[1])
             }
-            ("remove", "HashMap" | "HashSet") if kinds.types().take(2).any(|t| self.tr.refers(t)) => {
+            ("remove", "HashMap") if self.tr.refers(kinds.type_at(1)) => {
                 return no(span, format!("`{name}` on a table that holds references, which Blood can't compile"));
             }
             ("remove", "HashSet") if by_text => {
@@ -1161,12 +1196,12 @@ impl<'tcx> Cx<'_, 'tcx> {
             }
             ("remove", "BTreeMap" | "HashMap") => {
                 let a = read(self, true)?;
-                let call = format!("{owner}.remove(mut {}, {})", a[0], a[1]);
+                let call = format!("{owner}.{removes}(mut {}, {})", a[0], a[1]);
                 self.taken_out(tree, &call, kinds.type_at(1), t, span)?
             }
             ("remove", "BTreeSet" | "HashSet") => {
                 let a = read(self, true)?;
-                format!("{owner}.remove(mut {}, {})", a[0], a[1])
+                format!("{owner}.{removes}(mut {}, {})", a[0], a[1])
             }
             ("contains_key", _) | ("contains", "BTreeSet" | "HashSet") => {
                 let a = read(self, true)?;
