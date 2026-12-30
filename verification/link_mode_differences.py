@@ -3,7 +3,7 @@
 Each case links a few small files with GNU ld, LLD, and Bald and the Lean linker in both modes. `gnu` and `lld` say what comes
 out in each mode, `REFUSED` or what `look` reads from the file. `other` names the linkers that differ from their mode, with a reason.
 
-About 1,000 generated links ask only for the claim (`EquivalenceFor`): that Bald links what the Lean linker links, that its file means what the command
+About 1,100 generated links ask only for the claim (`EquivalenceFor`): that Bald links what the Lean linker links, that its file means what the command
 says, and that it refuses what the claim calls a contradiction.
 """
 

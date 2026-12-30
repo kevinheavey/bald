@@ -130,7 +130,7 @@ Bald follows LLD by default, so these decide what the claim says about most of i
 Bald differs from LLD on purpose in three of these cases. It keeps a section for its `__start_x`, as with `-z nostart-stop-gc`, drops a section with `SHF_LINK_ORDER` whose owner lost its group, and
 orders the members that one file brings in [by their place in the command](output-order-policy.md#requirements). The claim allows either order.
 
-**Is the claim true in LLD mode?** About 1,000 generated links look for a counterexample: each kind of section with a `__start_x`, each name of a linker, each pair of definitions of one name, in several kinds of output,
+**Is the claim true in LLD mode?** About 1,100 generated links look for a counterexample: each kind of section with a `__start_x`, each name of a linker, each pair of definitions of one name, in several kinds of output,
 and definitions that leave with a lost COMDAT group.
 On 2026-12-29 the first run found six kinds in LLD mode, where Bald did what LLD does and the claim asked for something else. Now there is none:
 

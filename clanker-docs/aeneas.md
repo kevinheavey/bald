@@ -897,6 +897,11 @@ The following properties are checked by the suite.
     [SystemGroupsExample](../verification/aeneas/SystemGroupsExample.lean) are small links that meet all assumptions, the last two with real object files.
 
   [What these assume](claim-stages.md#winners-common-and-comdat-groups).
+- [GrownAll](../verification/aeneas/GrownAll.lean): what `lld::grow` in bald-resolve-dso-commons does to each name after that walk, in LLD mode (`grow_exact`). Tentative storage gets the greatest size of
+  the libraries' definitions and at least their alignments, or gives way to the first library, and the name is noted as an import. If a weak definition stood before the storage, its
+  size is that of the events in the order of the command (`replay`). What a library defines is any function here, and nothing compares the result with the Lean linker yet.
+  [GrownStorage](../verification/aeneas/GrownStorage.lean) has the loops over the libraries, [GrownNames](../verification/aeneas/GrownNames.lean) one name, [GrownWalk](../verification/aeneas/GrownWalk.lean) all names,
+  [GrownReplay](../verification/aeneas/GrownReplay.lean) the events, and [GrownExample](../verification/aeneas/GrownExample.lean) a link that meets all assumptions.
 - [BoundOptions](../verification/aeneas/BoundOptions.lean): if stage 81's claim (`Bound`) holds for the options of the request, it
   holds for all others that the reference can end up with (`Bound.offers`, which has no example yet). These only add names of the linker itself. Each must be
   one that Bald defines too, or have the value zero and no definition in an input. The added names must not change which archive
