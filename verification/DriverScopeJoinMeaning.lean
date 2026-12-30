@@ -39,8 +39,8 @@ theorem Image.shows {b} (h : Image b) : Shows PC.program b := by
     ⟨h.kind,h.interp,h.count,by simp [DriverStaticTableJoin.records],ctors⟩
   have traces := (DriverTraceOwes.delivers PC.bfd.1 regularPair h.extra
     (w := h.places) (by rw [h.empty]; rfl) h.bare read).2.2
-  exact ⟨b,.inl rfl,h.extra,h.places,f,h.allowed,read,delivered (assemble layout.delivers
-    tables (contents.delivers read h.empty) (anyOutput h.allowed h.places f) traces)⟩
+  exact ⟨b,.inl rfl,Means.tells h.allowed read (delivered (assemble layout.delivers
+    tables (contents.delivers read h.empty) (anyOutput h.allowed h.places f) traces)) (by rw [h.empty]; rfl)⟩
 
 #print axioms Image.shows
 end LinkReference.Equivalence.DriverScopeJoin

@@ -83,7 +83,7 @@ theorem agreement {strip : Bool} {paths : List String} {out : ByteArray}
         (report disk s c).libraries.map (fun n => some (SystemLink.letters n)) ∧
       p.link.source.loads ((Case.mk (p.grown extra) w f).strings 1) = true := by
   obtain ⟨b,ext,ok⟩ := shows
-  obtain ⟨w,f,read,dir,none_,test⟩ := means domain ask ok
+  obtain ⟨w,f,read,dir,none_,test⟩ := means domain ask ok.means
   obtain ⟨_,_,_,s,o,xs,ran,_,_,_,empty,_,files,libs,row⟩ :=
     DriverDirectInputs.selectionRows domain (runOfAsk domain ask) c extra
   refine ⟨s,o,xs,b,w,f,ran,(opened domain ran).1,empty,ext,read,dir,files,libs,row,?_,test⟩

@@ -27,7 +27,7 @@ The original `Equivalence` takes GNU arguments after driver selection (`.gnu`). 
 
 The claim (`SystemEquivalentIfFor`) says three things. Bald **accepts** what the Lean linker links, with a list of exceptions. It **refuses** inputs that contradict each
 other. The files of both **agree** with the command: each is what the command asks for, at addresses of the linker's own choice (`Means` in
-[SystemLinkMeaning](../verification/SystemLinkMeaning.lean)).
+[SystemLinkMeaning](../verification/SystemLinkMeaning.lean), with [one more condition](#what-a-file-has-to-mean)).
 
 [Equivalent](link-reference.md#equivalence-with-bald) is an older claim, only about freestanding static programs, in other and longer words. [Streams 79 to 90](lean-linker-roadmap.md#stages-of-a-fresh-link) prove
 it for Bald, so it stays as an intermediate form of these proofs. It compares Bald with the freestanding stages of the Lean linker (`linkFreestanding`), which are now only used
@@ -88,6 +88,10 @@ Code that nothing reaches is not checked.
   The loader or startup code can write each word that it fills in. A static program at a fixed address only has relocations for resolvers.
   The tables of versions end where a loader stops, each number of a version has a record, symbol 0 is local, the first DT_RELACOUNT relocations are relative ones, and there is no tag that neither the claim nor the
   command knows. glibc 2.39 crashes or stops at files that break one of these rules, except perhaps for a number without a record.
+- **Limits of the image that a file exports.** `_end`, `_edata`, `__start_x` and the like have the right address in the dynamic symbol table. If the command exports such a name, for example because a library of the
+  link refers to it, this follows from the conditions `exports` and `names of the linker`. A file can also export one that the command does not ask for, and a library that the program loads later can use it. `Means` accepts
+  any address there, so the claim asks for more than `Means`: `Tells` in [SystemLinkMeaningLimits](../verification/SystemLinkMeaningLimits.lean) has the condition `Case.bounded` too, at the same places. The checker calls it
+  `exported limits`. This is not checked for links with a script, which can put `_end` anywhere.
 - **Unwinding.** A search of `.eh_frame_hdr` finds for each function its own record from the input, with its personality routine and
   exception table. The list of records that the startup code of a static program registers is right too, since the unwinder looks there first.
   Every other row of the table leads to a record for the code that it names.
@@ -158,18 +162,6 @@ The short form of the claim refuses two definitions of a name even if they are t
 - That a linker merges equal strings, or how much it relaxes.
 - Links with `--icf`, a placement script or another machine. The system stages take them, and the comparison checks them.
   For scripts there is [a statement of its own](#with-a-linker-script), which no stage of Bald has to meet yet.
-- **Too weak:** whether an exported `_end`, `_edata`, `__bss_start` or another limit of the image has the right address if no object of the link refers to it. `Case.edges` checks the names in `Places.edge`, and `Means`
-  lets us choose the places, so that list can leave the name out. `Case.incidental` then accepts the row of `.dynsym` by its name alone. It accepts rows of kind 0 named `__start_*` and `__stop_*` in the same way.
-  Example, with GNU ld 2.42:
-
-  ```
-  e.c: extern char _end[]; int inside(void *p) { return (char *)p < _end; }
-  m.c: int inside(void *); int g[100]; int main(void) { return inside(&g[50]) ? 7 : 1; }
-  gcc -shared -fPIC e.c -o libe.so; gcc -c -fPIE m.c; gcc -pie m.o ./libe.so -Wl,-E -o x
-  ```
-
-  `x` returns 7. With 300 less in the value of `_end` in `.dynsym` it returns 1. The checker lists all exported limits itself, so it refuses that file. That `Means` allows it follows from reading the definitions, and is not
-  proved in Lean. [The repair that we would choose](lean-linker-roadmap.md#stream-126-contents) is not made yet.
 - What stands in `System.beyond`, five kinds of links. Real commands hardly have four of them, which [the roadmap](lean-linker-roadmap.md#stream-129-the-limits-of-the-reference)
   explains. The others are links with a version script or dynamic list that has patterns in [`extern "C++"`](link-options.md#patterns-for-c-names). Some libraries have one.
 

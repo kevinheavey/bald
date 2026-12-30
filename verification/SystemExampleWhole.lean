@@ -24,7 +24,7 @@ theorem no_failures {p : Selection} {w : Places} {b : ByteArray} {f : File} (o :
   rw [none_]; rfl
 theorem emits_fine {x : SystemLink.Image} {named : List Nat} {b : ByteArray} {v : SystemLink.View} (e : x.emit = .ok b)
     (r : SystemLink.View.read b x.machine x.startup = .ok v)
-    (f : failures (Selection.ofPlan x.plan named) (ofLayout x (Selection.ofPlan x.plan named) v b) b = .ok []) : SystemLink.Meaning.emit x named = .ok b := by
+    (f : faults (Selection.ofPlan x.plan named) (ofLayout x (Selection.ofPlan x.plan named) v b) b = .ok []) : SystemLink.Meaning.emit x named = .ok b := by
   unfold SystemLink.Meaning.emit SystemLink.Meaning.checked
   rw [e]
   by_cases c : SystemLink.Meaning.Covers x.plan.options = true
@@ -37,7 +37,8 @@ theorem opens_own : File.open own places.startup = .ok opened := by rw [startup_
 theorem emits_means : SystemLink.Meaning.emit image (System.named inputs image.plan.link) = .ok own := by
   refine emits_fine emits_ (v := view) (by rw [image_machine,← file_is]; exact views) ?_
   rw [image_program,layout_same]
-  exact no_failures opens_own (by rw [case_is]; exact all_right)
+  exact no_faults (no_failures opens_own (by rw [case_is]; exact all_right)) opens_own
+    (by rw [case_is]; exact Case.bounded_unloaded (by decide_cbv))
 theorem kept_job : go j1.retained files = .ok j1 := by
   unfold Command.Job.retained
   have : (!j1.given.contains "--retain-symbols-file") = true := by kernel_rfl

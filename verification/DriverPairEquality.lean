@@ -142,7 +142,7 @@ theorem necessary {b : ByteArray} (h : Means PC.program b) :
 
 theorem shows (h : Shows PC.program out) : Exposes out := by
   obtain ⟨b,ext,right⟩ := h
-  obtain ⟨w,f,s,t,p,q,read,bytes,text⟩ := audited right
+  obtain ⟨w,f,s,t,p,q,read,bytes,text⟩ := audited right.means
   rw [← bytes] at ext
   exact ⟨w,f,s,t,p,q,read,ext,text,text.probe_eq read,text.noStale,
     fun safe => (text.finished read ext safe).1⟩

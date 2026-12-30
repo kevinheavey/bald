@@ -145,9 +145,9 @@ theorem extendsOwn : LinkFinish.Extends own symtab.result := by
   rw [eq] at lt
   exact (preserved lt other).trans (congrArg (fun b : ByteArray => b.data[i]?) strippedResult)
 
-theorem meansOwn : SystemLink.Meaning.Means program own := by
-  refine ⟨[],DriverPositiveExample.PC.places,DriverPositiveExample.PC.opened,
-    by kernel_rfl,DriverPositiveExample.PC.opens_own,?_⟩
+theorem meansOwn : SystemLink.Meaning.Tells program own := by
+  refine SystemLink.Meaning.Means.tells (extra := []) (w := DriverPositiveExample.PC.places)
+    (by kernel_rfl) DriverPositiveExample.PC.opens_own ?_ rfl
   rw [DriverPositiveExample.PC.case_is]
   exact DriverPositiveExample.PC.all_right
 

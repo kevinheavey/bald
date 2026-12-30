@@ -32,7 +32,7 @@ theorem PC.mustExtendStatic {bald} (eqv : SystemEquivalentIfFor inv Domain bald)
       Means PC.program b ∧ NoInterp b := by
   obtain ⟨out,returned,b,extended,means⟩ := DriverGnuDomain.mustLink eqv
   have static := program_static PC.staticOutput.executable PC.staticOutput.selected
-  exact ⟨out,b,returned,extended,means,staticMeans static means⟩
+  exact ⟨out,b,returned,extended,means.means,staticMeans static means.means⟩
 
 #print axioms PC.mustExtendStatic
 end LinkReference.Equivalence.DriverPositiveExample

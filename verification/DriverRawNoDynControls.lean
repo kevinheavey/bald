@@ -27,7 +27,7 @@ theorem positive :
   obtain ⟨d,a,ref,required⟩ := DriverGnuDomain.positive
   have h := DriverRawNoDyn.asked d a
   obtain ⟨b,ext,ok⟩ := reference_shows a ref
-  obtain ⟨w,f,read,dir,none_,_⟩ := means d a ok
+  obtain ⟨w,f,read,dir,none_,_⟩ := means d a ok.means
   refine ⟨d,a,required,ref,h,(loads h.libraries []).mpr rfl,?_,?_,b,w,f,ext,read,dir,none_⟩
   all_goals
     apply Bool.eq_false_iff.mpr

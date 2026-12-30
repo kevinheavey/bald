@@ -81,7 +81,8 @@ theorem link (options : i.Settings → Settings) (bytes : i.Settings → Nat →
     (File.open_bytes opened) opened
   have means : Means p b := ⟨extra,m.places t l,f,ready.chose.allowed,opened,delivered all⟩
   exact ⟨finish b,(DriverFinishTrace.lastCall chosen ready.scanned ready.placed written).trans
-    (finish b),equal,means,b,.inl rfl,means⟩
+    (finish b),equal,means,b,.inl rfl,
+    SystemLink.Meaning.Means.tells ready.chose.allowed opened (delivered all) (fields.started ready written)⟩
 
 #print axioms last
 #print axioms afterSelect
