@@ -190,6 +190,8 @@ HeaderStored	pe-write-headers	src/lib.rs	put32(file, sh + 20, encoded.file_offse
 HeaderPlace	pe-write-headers	src/lib.rs	stub.len().next_multiple_of(8)	stub.len().next_multiple_of(16)	some [72, 17744]	some [80, 0]	HeaderEncode	offset_run
 FlagsSize	pe-write-headers	src/lib.rs	size as usize >= offset + 2	size as usize >= offset	some (true, [])	some (false, [(55, 1), (56, 2)])	LoadFlags	flags_exact
 FlagsPlace	pe-write-headers	src/lib.rs	if pe32 { 0x36 } else { 0x4e }	if pe32 { 0x36 } else { 0x4c }	some (false, [(79, 1), (80, 2)])	some (false, [(77, 1), (78, 2)])	LoadFlags	flags_exact
+TrapCode	pe-write-image	src/lib.rs	section.chars & IMAGE_SCN_CNT_CODE == 0 || prepared.arm64ec	prepared.arm64ec	some [4, 5, 6, 7]	some [0, 1, 2, 3, 4, 5, 6, 7]	TrapFill	trapped
+TrapWidth	pe-write-image	src/lib.rs	section.file_off, width, "code section")	section.file_off, width + 1, "code section")	some [4, 5, 6, 7]	some [4, 5, 6, 7, 8]	TrapFill	trapped
 IndexStale	codeview-reindex	src/lib.rs	scratch[..words].fill(0);	scratch[..words / 2].fill(0);	some true	some false	IndexCheck	check_exact
 IndexRange	codeview-reindex	src/lib.rs	if at >= count {	if at > count {	some false	some true	IndexCheck	check_exact
 IndexWord	codeview-reindex	src/lib.rs	1u32 << (at % 32)	1u32 << (at % 31)	some true	some false	IndexCheck	check_exact
