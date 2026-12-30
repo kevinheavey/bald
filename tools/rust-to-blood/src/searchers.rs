@@ -12,8 +12,6 @@ use rustc_span::Span;
 pub fn searcher_type(path: &str) -> Option<&'static str> {
     Some(match path {
         "aho_corasick::packed::Searcher" => "rs.Searcher",
-        "aho_corasick::Match" => "rs.SearcherMatch",
-        "aho_corasick::PatternID" => "u64",
         _ => return None,
     })
 }
@@ -51,10 +49,6 @@ impl<'tcx> Cx<'_, 'tcx> {
                 format!("rs.Searcher.find({}, {})", given[0], given[1])
             }
             "memory_usage" if is(self, "Searcher") => format!("rs.Searcher.memory_usage({})", self.place(args[0])?),
-            "pattern" | "start" | "end" if is(self, "Match") => {
-                format!("rs.SearcherMatch.{method}({})", self.place(args[0])?)
-            }
-            "as_usize" if is(self, "PatternID") => self.val(args[0])?,
             _ => return no(span, format!("`{path}`")),
         })
     }

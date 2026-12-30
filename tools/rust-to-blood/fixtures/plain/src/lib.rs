@@ -132,6 +132,25 @@ fn values() {
     assert_eq!(long, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
 }
 
+/// Rows that may leave a rest.
+fn rows(bytes: &[u8]) -> Option<&[Tight]> {
+    bytemuck::try_cast_slice(bytes).ok()
+}
+fn last(bytes: &[u8]) -> Option<u32> {
+    let rows = rows(bytes)?;
+    Some(rows.last()?.b)
+}
+#[test]
+fn rows_and_a_rest() {
+    let bytes = [1, 3, 4, 5, 6, 7, 8, 2, 1, 0, 0, 1, 9, 9, 7];
+    assert_eq!(rows(&bytes[..14]).map(|rows| rows.len()), Some(2));
+    assert_eq!((last(&bytes[..14]), last(&bytes), last(&[])), (Some(0x0100_0001), None, None));
+    let fours = bytemuck::try_cast_slice::<u8, [u8; 4]>(&bytes);
+    assert_eq!(fours, Err(bytemuck::PodCastError::OutputSliceWouldHaveSlop));
+    let halves = bytemuck::try_cast_slice::<[u8; 2], [u8; 4]>(&[[1, 2], [3, 4], [5, 6]]);
+    assert!(halves.is_err());
+}
+
 /// Whether the bytes are aligned depends on where they are.
 pub fn aligned(bytes: &[u8]) -> bool {
     bytemuck::try_cast_slice::<u8, u32>(bytes).is_ok()

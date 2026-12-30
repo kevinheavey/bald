@@ -248,11 +248,16 @@ impl<'tcx> Cx<'_, 'tcx> {
         });
         let (tuple, array) = (inits.next(), inits.next());
         let mut values: Vec<(String, Ty<'tcx>)> = Vec::new();
+        let mut acting = false;
         let mut messages = Vec::new();
         if let Some(tuple) = tuple {
             let ExprKind::Tuple { fields } = &thir[self.peel(tuple)].kind else { return no(span, "format arguments") };
-            let texts = self.operands(fields, |cx, _, e| cx.view(cx.borrowed(e)))?;
-            for (e, text) in fields.iter().zip(texts) {
+            let texts = self.operands_in_order(fields, |cx, _, e| cx.view(cx.borrowed(e)))?;
+            acting = fields.iter().zip(&texts).any(|(&e, text)| self.acts_in(e, text));
+            for (i, (e, mut text)) in fields.iter().zip(texts.clone()).enumerate() {
+                if self.lent_copy(*e).is_some() && (i + 1..texts.len()).any(|j| self.acts_in(fields[j], &texts[j])) {
+                    self.settle_operand(*e, &mut text)?;
+                }
                 let t = self.et(*e).builtin_deref(true).unwrap();
                 messages.push(self.tr.is_message(thir[*e].ty.peel_refs()));
                 values.push((text, t));
@@ -298,9 +303,27 @@ impl<'tcx> Cx<'_, 'tcx> {
             }
         }
         // One that is used twice or takes statements to show is evaluated once.
-        for (i, (text, t)) in values.iter_mut().enumerate() {
+        let shown_at = pieces.iter().filter_map(|p| match p {
+            Piece::Value { arg, width_at: None, precision_at: None, .. } => Some(list[*arg].1),
+            Piece::Value { .. } => Some(usize::MAX),
+            Piece::Text(_) => None,
+        });
+        let in_order = shown_at.eq(0..values.len());
+        let named = |cx: &Self, i: usize, (text, t): &(String, Ty<'tcx>)| {
             let uses = list.iter().filter(|l| l.1 == i).count();
-            if !self.is_path(text) && !is_literal(text) && (uses > 1 || !self.simple_shown(*t)) || text.contains('{') {
+            !cx.is_path(text) && !is_literal(text) && (uses > 1 || !cx.simple_shown(*t)) || text.contains('{')
+        };
+        // Those before one that is evaluated here, too.
+        let last = if acting {
+            let last = (0..values.len()).rev().find(|&i| !in_order || named(self, i, &values[i]));
+            last.map_or(0, |i| i + 1)
+        } else {
+            0
+        };
+        for (i, value) in values.iter_mut().enumerate() {
+            let named = named(self, i, value);
+            let (text, t) = value;
+            if named || i < last && !self.is_path(text) && !is_literal(text) {
                 let of = if t.is_ref() || self.tr.by_value(*t) || t.is_str() || t.is_slice() {
                     Ty::new_imm_ref(self.tr.tcx, self.tr.tcx.lifetimes.re_erased, *t)
                 } else {
@@ -527,6 +550,10 @@ impl<'tcx> Cx<'_, 'tcx> {
             if !matches!(t.kind(), ty::Str | ty::Char | ty::Bool) {
                 return no(span, "a width or precision for a structure");
             }
+            // Rust pads no text or char in quotes.
+            if !t.is_bool() {
+                return self.debug_onto(x, t, "false", out, span);
+            }
             let piece = self.temp("piece", "str", "\"\"");
             self.debug_onto(x, t, "false", &piece, span)?;
             self.push(format!("rs.push_padded(mut {out}, {piece}, {})", spec.text()));
@@ -692,21 +719,26 @@ impl<'tcx> Cx<'_, 'tcx> {
             ty::Adt(..) if self.tr.adt_is(t, "ThreadPoolBuildError") => {
                 format!("std.text.push(mut {out}, \"ThreadPoolBuildError\")")
             }
-            ty::Adt(..) if self.tr.adt_is(t, "ParseIntError") => format!("rs.ParseIntError.debug(mut {out}, {x})"),
+            ty::Adt(..) if self.tr.adt_is(t, "ParseIntError") => {
+                format!("rs.ParseIntError.debug(mut {out}, {x}, {alternate})")
+            }
             ty::Adt(..) if self.tr.adt_is(t, "PodCastError") => {
                 format!("std.text.push(mut {out}, rs.PodCastError.text({x}))")
             }
             ty::Adt(..) if self.tr.adt_is(t, "TryFromIntError") => {
-                format!("rs.TryFromIntError.debug(mut {out}, {x}, {alternate})")
+                format!("std.text.push(mut {out}, rs.TryFromIntError.debug({x}, {alternate}))")
             }
             ty::Adt(..) if self.tr.adt_is(t, "TryFromSliceError") => {
-                format!("std.text.push(mut {out}, \"TryFromSliceError(())\")")
+                let pretty = "TryFromSliceError(\\n    (),\\n)";
+                format!(
+                    "std.text.push(mut {out}, if {alternate} {{ \"{pretty}\" }} else {{ \"TryFromSliceError(())\" }})"
+                )
             }
             ty::Adt(def, _) if self.tr.path(def.did()) == "std::fmt::Error" => {
                 format!("std.text.push(mut {out}, \"Error\")")
             }
             ty::Adt(..) if self.tr.adt_is(t, "Utf8Error") => {
-                format!("std.text.push(mut {out}, rs.Utf8Error.debug({x}))")
+                format!("std.text.push(mut {out}, rs.Utf8Error.debug({x}, {alternate}))")
             }
             ty::Adt(..) if self.tr.adt_is(t, "FromUtf8Error") => {
                 format!("rs.FromUtf8Error.debug(mut {out}, {x}, {alternate})")
@@ -734,7 +766,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         let shown = self.tr.ty(t, span)?;
         let failing = self.tr.failing && self.tr.has_table(t);
         let mark = format!("{}{}", self.hex_mark(), if failing { "_failing" } else { "" });
-        let key = format!("debug{mark} {shown}");
+        let key = format!("debug{mark} {shown}{}", self.tr.marks(t));
         let short = self.tr.short(t);
         if let Some(known) = self.tr.known_helper(&key) {
             return Ok(known);

@@ -40,19 +40,17 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     /// The place in `match &mut x { A(y) => y, _ => unreachable!() }`.
-    pub fn only_arm(&mut self, subject: ExprId, arms: &[ArmId], span: Span) -> R<String> {
+    pub fn only_arm(&mut self, subject: ExprId, arms: &[ArmId], span: Span) -> R<Option<String>> {
         let thir = self.thir.clone();
-        let form = "a `&mut` value of this form";
         let (never, some): (Vec<ArmId>, Vec<ArmId>) =
             arms.iter().partition(|&&a| self.et(self.bare(thir[a].body)).is_never());
-        let ([some], [other]) = (&some[..], &never[..]) else { return no(span, form) };
+        let ([some], [other]) = (&some[..], &never[..]) else { return Ok(None) };
         if [some, other].iter().any(|&&a| thir[a].guard.is_some()) || self.reading {
-            return no(span, form);
+            return Ok(None);
         }
-        let (place, t) = self.mut_subject(subject)?;
-        let place = self.settled_place(&place)?;
+        let t = self.et(subject).peel_refs();
         let ((pat, t), (rest, _)) = (behind(&thir[*some].pattern, t), behind(&thir[*other].pattern, t));
-        let PatKind::Variant { variant_index, subpatterns, .. } = &pat.kind else { return no(span, form) };
+        let PatKind::Variant { variant_index, subpatterns, .. } = &pat.kind else { return Ok(None) };
         // Which arm is taken must not depend on their order, and the other one gets nothing.
         let apart = match &rest.kind {
             PatKind::Wild => arms[0] == *some,
@@ -61,11 +59,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             _ => false,
         };
-        let (ty::Adt(def, args), [sub], true) = (*t.kind(), &subpatterns[..], apart) else { return no(span, form) };
+        let (ty::Adt(def, args), [sub], true) = (*t.kind(), &subpatterns[..], apart) else { return Ok(None) };
         let variant = def.variant(*variant_index);
         if variant.fields.len() != 1 || self.tr.is_copy(t) {
-            return no(span, form);
+            return Ok(None);
         }
+        let (place, _) = self.mut_subject(subject)?;
+        let place = self.settled_place(&place)?;
         let of = variant.fields[sub.field].ty(self.tr.tcx, args);
         let of = self.tr.tcx.normalize_erasing_regions(self.tr.env(), of);
         let shown = self.tr.ty(of, span)?;
@@ -114,7 +114,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let back = self.tr.construct(t, *variant_index, vec![(sub.field.as_usize(), back)], span)?;
         self.refills.push((self.loops.len(), format!("{place} = {back}")));
         self.bind(&sub.pattern, &taken, of)?;
-        self.mut_place(thir[*some].body)
+        self.mut_place(thir[*some].body).map(Some)
     }
 
     /// An expression without what makes it another type because it never ends.

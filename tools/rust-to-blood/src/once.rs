@@ -6,6 +6,7 @@
 //! would end the program, so code that could is refused. A function that returns a reference
 //! out of a cell is written out where it is called.
 use crate::exprs::{Cx, Target, braces};
+use crate::once_refs::path;
 use crate::tr::{R, Tr, no};
 use rustc_hir::def::DefKind;
 use rustc_hir::def_id::DefId;
@@ -148,30 +149,54 @@ impl<'tcx> Tr<'tcx> {
         t.walk().any(|a| a.as_region().is_some())
     }
 
+    /// A text without the arguments that the functions there do nothing with.
+    fn without_unused(&self, text: &str) -> String {
+        let mut out = text.to_owned();
+        let called: BTreeSet<&str> = words(text).collect();
+        for f in self.fns.iter().filter(|f| called.contains(f.name.as_str())) {
+            let Some((_, params)) = f.head.split_once(&format!("fn {}(", f.name)) else { continue };
+            let names = split_args(params).into_iter().map(|p| p.split(": ").next().unwrap().to_owned());
+            let unused: Vec<bool> = names.map(|name| !words(&f.body).any(|w| root(w) == name)).collect();
+            let call = format!("{}(", f.name);
+            let mut at = 0;
+            while let Some(found) = out[at..].find(&call) {
+                at += found + call.len();
+                let args = split_args(&out[at..]);
+                let end = at + args.iter().map(|a| a.len()).sum::<usize>() + args.len() - 1;
+                let kept: Vec<&str> = (args.iter().zip(&unused)).filter(|(_, u)| !**u).map(|(a, _)| *a).collect();
+                if args.len() == unused.len() {
+                    out = format!("{}{}{}", &out[..at], kept.join(","), &out[end..]);
+                }
+            }
+        }
+        out
+    }
+
     /// Refuse a function that calls, while it has a value out of a cell, what could look into a
     /// cell with the same type of value. The generated text shows both.
     pub fn check_held(&mut self) {
         let mut found = Vec::new();
         for f in &self.fns {
-            let taken = f.body.match_indices("rs.hold<").chain(f.body.match_indices("rs.held<"));
-            for (at, _) in taken {
+            let taken = ["rs.hold<", "rs.held<", "rs.hold_beside<"].map(|call| f.body.match_indices(call));
+            for (at, call) in taken.into_iter().flatten() {
                 // `rs.hold<T>(mut name, cell)`, or `let name = rs.held<T>(cell)`.
                 let (kind, given) = f.body[at..].split_once(">(").unwrap();
                 let name = match given.strip_prefix("mut ") {
                     Some(given) => given.split(',').next().unwrap(),
                     None => f.body[..at].trim_end_matches(" = ").rsplit(' ').next().unwrap(),
                 };
-                let kind = &kind["rs.hold<".len()..];
+                let kind = &kind[call.len()..];
                 let end = f.body.rfind(&format!("{BACK}{name})"));
                 let end = end.or_else(|| f.body.rfind(&crate::ref_cells::back(name))).unwrap_or(f.body.len());
                 let span = given.get(..end.saturating_sub(f.body.len() - given.len())).unwrap_or("");
                 let mut seen: BTreeSet<&str> = words(span).filter(|w| f.calls.contains(*w)).collect();
                 // A closure that is given to it comes from a caller.
-                if words(span).any(|w| f.head.contains(&format!("{w}: (")) || f.head.contains(&format!("{w}: fn("))) {
+                let given = |w: &str| f.head.contains(&format!("{w}: (")) || f.head.contains(&format!("{w}: fn("));
+                if words(&self.without_unused(span)).any(given) {
                     let callers = self.fns.iter().filter(|g| g.calls.contains(&f.name));
                     seen.extend(callers.map(|g| g.name.as_str()));
                 }
-                let marks = [format!("rs.hold<{kind}>("), format!("rs.held<{kind}>(")];
+                let marks = ["hold", "held", "hold_beside"].map(|call| format!("rs.{call}<{kind}>("));
                 loop {
                     let known = seen.len();
                     let more = self.fns.iter().filter(|g| seen.contains(g.name.as_str()));
@@ -199,34 +224,133 @@ impl<'tcx> Tr<'tcx> {
     }
 }
 
+/// The variable of a path.
+fn root(path: &str) -> &str {
+    path.split('.').next().unwrap()
+}
+
+/// What stands between the commas up to the parenthesis that closes this list.
+fn split_args(text: &str) -> Vec<&str> {
+    let (mut parts, mut from, mut depth) = (Vec::new(), 0, 0);
+    let mut quoted = false;
+    let mut before = ' ';
+    for (at, c) in text.char_indices() {
+        match c {
+            '"' if before != '\\' => quoted = !quoted,
+            _ if quoted => {}
+            '(' | '[' | '{' => depth += 1,
+            ')' if depth == 0 => {
+                parts.push(&text[from..at]);
+                return parts;
+            }
+            ')' | ']' | '}' => depth -= 1,
+            ',' if depth == 0 => {
+                parts.push(&text[from..at]);
+                from = at + 1;
+            }
+            _ => {}
+        }
+        before = if before == '\\' { ' ' } else { c };
+    }
+    Vec::new()
+}
+
 pub fn words(text: &str) -> impl Iterator<Item = &str> {
     text.split(|c: char| !c.is_alphanumeric() && c != '_' && c != '.').filter(|w| !w.is_empty())
 }
 
+/// Whether a text is a variable or fields of one.
+pub fn is_plain(text: &str) -> bool {
+    text.starts_with(|c: char| c.is_alphabetic() || c == '_')
+        && text.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '.')
+}
+
+/// Whether two places are different fields of one value.
+fn apart(a: &str, b: &str) -> bool {
+    let (mut a, mut b) = (a.split('.'), b.split('.'));
+    a.next() == b.next() && a.zip(b).any(|(a, b)| a != b)
+}
+
 impl<'tcx> Cx<'_, 'tcx> {
+    /// The place of a cell without the views on the way to it, if none of its variables changes.
+    fn origin(&self, cell: &str) -> Option<String> {
+        let mut cell = cell.to_owned();
+        while is_plain(&cell) {
+            let (root, rest) = cell.split_once('.').unwrap_or((&cell, ""));
+            if !self.fixed.contains(root) && !self.cell_roots.contains(root) {
+                return None;
+            }
+            let Some(of) = self.viewed.get(root) else { return Some(cell) };
+            cell = format!("{of}.{rest}");
+        }
+        None
+    }
+
+    /// The variable that has the value of this cell out already, with whether the cell is full
+    /// surely, and those of other cells that may be this one.
+    fn holds_near(&self, cell: &str, shown: &str) -> (Option<(String, bool)>, Vec<String>) {
+        let origin = self.origin(cell);
+        let (mut known, mut others) = (None, Vec::new());
+        for (name, of, kind, sure) in &self.holds {
+            if kind != shown || !self.refills.iter().any(|r| holds(&r.1) == Some(name)) {
+                continue;
+            }
+            let other = self.origin(of);
+            if let (Some(a), Some(b)) = (&origin, &other)
+                && apart(a, b)
+            {
+                continue;
+            }
+            if of == cell || origin.is_some() && origin == other {
+                known = known.or(Some((name.clone(), *sure)));
+            } else {
+                others.push(name.clone());
+            }
+        }
+        (known, others)
+    }
+
+    /// The variable to look at for a value that `take_held` gave, if it is in another one.
+    pub fn beside(&self, name: &str) -> Option<String> {
+        let (_, of, kind, _) = self.holds.iter().find(|h| h.0 == name)?;
+        self.holds_near(of, kind).1.pop()
+    }
+
+    /// A view of the value that is out of its cell, which is full.
+    pub fn view_held(&self, name: &str) -> String {
+        match self.beside(name) {
+            Some(other) => format!("rs.Held.either({name}, {other})"),
+            None => format!("{name}.view()"),
+        }
+    }
+
     /// Take the value out of a cell, if it has one, into a variable that puts it back.
     fn take_held(&mut self, cell: &str, inner: Ty<'tcx>, full: bool, brief: bool, span: Span) -> R<String> {
         if self.reading {
             return no(span, "a cell that is filled once in a lookup that is done twice");
         }
         let shown = self.tr.boxed_kind(inner, span)?;
-        for (name, of, kind, sure) in self.holds.clone() {
-            if kind != shown || !self.refills.iter().any(|r| holds(&r.1) == Some(&name)) {
-                continue;
-            }
-            if of != cell {
-                return no(span, format!("two cells whose values are in use at once: `{inner}`"));
-            }
+        let (known, others) = self.holds_near(cell, &shown);
+        if others.len() > 1 {
+            return no(span, format!("three cells whose values are in use at once: `{inner}`"));
+        }
+        // The other cell may be this one, whose value is out then.
+        let hold = |name: &str| match others.first() {
+            Some(other) => format!("rs.hold_beside<{shown}>(mut {name}, {cell}, {other})"),
+            None => format!("rs.hold<{shown}>(mut {name}, {cell})"),
+        };
+        if let Some((name, sure)) = known {
             // A variable may refer to another cell by now.
-            let stays = self.fixed.contains(cell.split(['.', '[']).next().unwrap());
+            let root = cell.split(['.', '[']).next().unwrap();
+            let stays = self.fixed.contains(root) || self.cell_roots.contains(root) && !cell.contains('[');
             if !sure || !stays || !self.sure_at.get(&name).is_some_and(|at| self.nest.starts_with(at)) {
-                self.push(format!("rs.hold<{shown}>(mut {name}, {cell})"));
+                self.push(hold(&name));
             }
             return Ok(name);
         }
         let name = self.fresh("held");
         self.holders.push(format!("let {name}: rs.Held<{shown}> = rs.Held.none<{shown}>()"));
-        self.push(format!("rs.hold<{shown}>(mut {name}, {cell})"));
+        self.push(hold(&name));
         self.holds.push((name.clone(), cell.to_owned(), shown, full));
         self.sure_at.insert(name.clone(), self.nest.clone());
         let back = if brief { crate::ref_cells::back(&name) } else { format!("{BACK}{name})") };
@@ -235,9 +359,21 @@ impl<'tcx> Cx<'_, 'tcx> {
         Ok(name)
     }
 
+    /// The statements of this buffer run whenever those here do, and so do its holds.
+    pub fn always_run(&mut self, part: u32) {
+        for at in self.sure_at.values_mut() {
+            if at.len() == self.nest.len() + 1 && at.last() == Some(&part) {
+                at.pop();
+            }
+        }
+    }
+
     /// The place of a cell, which no statement after this changes.
     pub fn cell_place(&mut self, e: ExprId, span: Span) -> R<String> {
         let place = self.place(e)?;
+        if path(&self.thir, e).is_some_and(|(var, _)| !self.is_mutable(var)) {
+            self.cell_roots.insert(place.split(['.', '[']).next().unwrap().to_owned());
+        }
         if place.ends_with(')') || place.contains('{') {
             return no(span, "a cell that is filled once and is no place");
         }
@@ -251,7 +387,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             return self.lent_out(&name, inner, true, span);
         }
         let shown = self.tr.ty(inner, span)?;
-        let found = self.temp("found", &format!("view {shown}"), &format!("{name}.view()"));
+        let found = self.temp("found", &format!("view {shown}"), &self.view_held(&name));
         self.fixed.insert(found.clone());
         Ok(found)
     }
@@ -309,7 +445,14 @@ impl<'tcx> Cx<'_, 'tcx> {
                 if self.tr.owns_copy(inner) {
                     return self.lent_out(&name, inner, false, span);
                 }
-                self.temp("found", &format!("Option<view {shown}>"), &format!("{name}.look()"))
+                self.temp(
+                    "found",
+                    &format!("Option<view {shown}>"),
+                    &match self.beside(&name) {
+                        Some(other) => format!("rs.Held.look_either({name}, {other})"),
+                        None => format!("{name}.look()"),
+                    },
+                )
             }
             "set" if self.tr.owns_copy(inner) => {
                 let value = self.val(args[0])?;

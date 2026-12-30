@@ -57,6 +57,7 @@ pub enum ParseIntError {
 
 @derive(Copy, Eq)
 pub struct TryFromIntError {
+    /// Whether the number is below the least one, and not above the most.
     below: bool
 }
 
@@ -2234,50 +2235,52 @@ pub fn drain<T>(mut v: Vec<T>, from: u64, to: u64) -> Vec<T> {
     out
 }
 
-/// The state of a `split` by a closure, which finds one piece at a time.
+/// The state of a `split` by a closure, which finds the ends of one piece at a time.
 pub struct Pieces {
     from: u64
     /// How many pieces are still allowed.
     left: u64
 }
 
-pub fn slice_piece<T>(mut p: Pieces, xs: [T], separator: T -> bool) -> Option<[T]> {
-    if p.left == 0 { return .None }
+/// `split`: `left` is where the last piece ends, and `from` is the greatest number after it.
+pub fn slice_piece<T>(mut p: Pieces, xs: [T], separator: T -> bool) -> Option<(u64, u64)> {
+    if p.from == std.u64.MAX { return .None }
     let start = p.from
-    for i in start..xs.len() {
+    for i in start..p.left {
         if separator(xs[i]) {
             p.from = i + 1
-            return .Some(xs[start..i])
+            return .Some((start, i))
         }
     }
-    p.left = 0
-    .Some(xs[start..xs.len()])
+    p.from = std.u64.MAX
+    .Some((start, p.left))
+}
+
+/// The last of those pieces, and the first of an `rsplit`.
+pub fn slice_piece_back<T>(mut p: Pieces, xs: [T], separator: T -> bool) -> Option<(u64, u64)> {
+    if p.from == std.u64.MAX { return .None }
+    let start = p.from
+    let end = p.left
+    let i = end
+    while i > start {
+        i -= 1
+        if separator(xs[i]) {
+            p.left = i
+            return .Some((i + 1, end))
+        }
+    }
+    p.from = std.u64.MAX
+    .Some((start, end))
 }
 
 /// `chunk_by`.
-pub fn slice_group<T>(mut p: Pieces, xs: [T], same: (T, T) -> bool) -> Option<[T]> {
+pub fn slice_group<T>(mut p: Pieces, xs: [T], same: (T, T) -> bool) -> Option<(u64, u64)> {
     let start = p.from
     if start >= xs.len() { return .None }
     let end = start + 1
     while end < xs.len() && same(xs[end - 1], xs[end]) { end += 1 }
     p.from = end
-    .Some(xs[start..end])
-}
-
-/// `rsplit`: `left` starts as the length, and `from` is 1 after the last piece.
-pub fn slice_piece_back<T>(mut p: Pieces, xs: [T], separator: T -> bool) -> Option<[T]> {
-    if p.from == 1 { return .None }
-    let end = p.left
-    let i = end
-    while i > 0 {
-        i -= 1
-        if separator(xs[i]) {
-            p.left = i
-            return .Some(xs[i + 1..end])
-        }
-    }
-    p.from = 1
-    .Some(xs[0..end])
+    .Some((start, end))
 }
 
 pub fn text_piece(mut p: Pieces, s: view str, separator: u32 -> bool) -> Option<view str> {
@@ -2440,9 +2443,27 @@ pub fn ascii_words(s: view str) -> Vec<view str> {
     out
 }
 
-/// `split` by a text that is not empty.
+/// The pieces around an empty text: it is found before every char, and at the end.
+fn split_chars(s: view str, limit: u64) -> Vec<view str> {
+    let out: Vec<view str> = []
+    if limit == 0 { return out }
+    let from: u64 = 0
+    let at: u64 = 0
+    while out.len() + 1 < limit && from <= s.len() {
+        let part: view str = s[from..at]
+        out.push(part)
+        from = at
+        if at == s.len() { break }
+        at += char_len(std.text.scalar_at(s, at))
+    }
+    let part: view str = s[from..s.len()]
+    out.push(part)
+    out
+}
+
+/// `split` by a text.
 pub fn split(s: view str, separator: str, limit: u64) -> Vec<view str> {
-    if separator.len() == 0 { panic<()>("splitting by an empty text is not translated") }
+    if separator.len() == 0 { return split_chars(s, limit) }
     let out: Vec<view str> = []
     if limit == 0 { return out }
     let from: u64 = 0
@@ -2553,16 +2574,7 @@ pub fn TryFromIntError.text(e: TryFromIntError) -> str {
     if e.below { "number too small to fit in target type" } else { "number too large to fit in target type" }
 }
 
-pub fn TryFromIntError.debug(mut out: str, e: TryFromIntError, alternate: bool) {
-    let kind: view str = if e.below { "NegOverflow" } else { "PosOverflow" }
-    std.text.push(mut out, "TryFromIntError(")
-    if alternate { std.text.push(mut out, "\n    ") }
-    std.text.push(mut out, kind)
-    if alternate { std.text.push(mut out, ",\n") }
-    std.text.push(mut out, ")")
-}
-
-pub fn ParseIntError.debug(mut out: str, e: ParseIntError) {
+pub fn ParseIntError.debug(mut out: str, e: ParseIntError, alternate: bool) {
     let kind = match e {
         .Empty => "Empty"
         .InvalidDigit => "InvalidDigit"
@@ -2570,9 +2582,15 @@ pub fn ParseIntError.debug(mut out: str, e: ParseIntError) {
         .NegOverflow => "NegOverflow"
         .Zero => "Zero"
     }
+    if alternate { return std.text.push(mut out, "ParseIntError {\n    kind: ${kind},\n}") }
     std.text.push(mut out, "ParseIntError { kind: ")
     std.text.push(mut out, kind)
     std.text.push(mut out, " }")
+}
+
+pub fn TryFromIntError.debug(e: TryFromIntError, alternate: bool) -> str {
+    let kind = if e.below { "NegOverflow" } else { "PosOverflow" }
+    if alternate { "TryFromIntError(\n    ${kind},\n)" } else { "TryFromIntError(${kind})" }
 }
 
 @overflow(wrap)
@@ -2960,6 +2978,35 @@ pub fn repeat<T: std.Copy>(xs: [T], n: u64) -> Vec<T> {
     out
 }
 
+/// `str::rsplit` by a text, which is looked for from the end.
+pub fn rsplit(s: view str, separator: str) -> Vec<view str> {
+    if separator.len() == 0 { return reversed(split_chars(s, std.u64.MAX)) }
+    let parts: Vec<view str> = []
+    let end = s.len()
+    while (try std.text.rfind(s[0..end], separator)).ok() is .Some(at) {
+        let part: view str = s[at + separator.len()..end]
+        parts.push(part)
+        end = at
+    }
+    let first: view str = s[0..end]
+    parts.push(first)
+    parts
+}
+
+/// `str::replace`, which finds an empty text before every char and at the end.
+pub fn replace(s: str, from: str, to: str) -> str {
+    if from.len() > 0 { return std.text.replace(s, from, to) }
+    let out: str = to.clone()
+    let at: u64 = 0
+    while at < s.len() {
+        let next = at + char_len(std.text.scalar_at(s, at))
+        std.text.push(mut out, s[at..next])
+        std.text.push(mut out, to)
+        at = next
+    }
+    move out
+}
+
 pub fn reversed(move parts: Vec<view str>) -> Vec<view str> {
     parts.reverse()
     parts
@@ -3070,6 +3117,10 @@ pub fn span_u8(a: u8, b: u8) -> u64 { if a < b { (b - a).to_u64() } else { 0 } }
 pub fn span_i64(a: i64, b: i64) -> u64 { if a < b { b.to_u64().wrapping_sub(a.to_u64()) } else { 0 } }
 @inline
 pub fn span_i32(a: i32, b: i32) -> u64 { if a < b { (b.to_i64() - a.to_i64()).to_u64() } else { 0 } }
+@inline
+pub fn span_i16(a: i16, b: i16) -> u64 { if a < b { (b.to_i64() - a.to_i64()).to_u64() } else { 0 } }
+@inline
+pub fn span_i8(a: i8, b: i8) -> u64 { if a < b { (b.to_i64() - a.to_i64()).to_u64() } else { 0 } }
 
 /// The arguments, after the name of the test or benchmark in the place of the program's.
 pub fn args() -> Vec<str> needs { std.sys.Env } {
@@ -3215,7 +3266,11 @@ pub fn Utf8Error.text(e: Utf8Error) -> str {
     "invalid utf-8 sequence of ${e.len} bytes from index ${e.valid}"
 }
 
-pub fn Utf8Error.debug(e: Utf8Error) -> str {
+pub fn Utf8Error.debug(e: Utf8Error, alternate: bool) -> str {
+    if alternate {
+        let len = if e.len == 0 { "None" } else { "Some(\n        ${e.len},\n    )" }
+        return "Utf8Error {\n    valid_up_to: ${e.valid},\n    error_len: ${len},\n}"
+    }
     let len = if e.len == 0 { "None" } else { "Some(${e.len})" }
     "Utf8Error { valid_up_to: ${e.valid}, error_len: ${len} }"
 }
@@ -3486,7 +3541,7 @@ pub fn FromUtf8Error.debug(mut out: str, e: FromUtf8Error, alternate: bool) {
         std.text.push_u64(mut out, e.bytes[i].to_u64())
     }
     std.text.push(mut out, "], error: ")
-    std.text.push(mut out, Utf8Error.debug(e.error))
+    std.text.push(mut out, Utf8Error.debug(e.error, false))
     std.text.push(mut out, " }")
 }
 
@@ -4512,6 +4567,31 @@ pub fn Held.look<T>(h: Held<T>) -> Option<view T> from { h } {
     }
 }
 
+/// `hold` of a cell that may be the one whose value `other` has, which then stays there.
+pub fn hold_beside<T: std.Storable>(mut h: Held<T>, cell: Once<T>, other: Held<T>) {
+    let raw = cell.raw.get()
+    if h.value is .Some(_) && h.raw == raw { return }
+    Held.back<T>(mut h)
+    h.raw = raw
+    if raw == 0 || other.value is .Some(_) && other.raw == raw { return }
+    h.value = .Some(std.hot.box_take<T>(raw))
+}
+
+/// The value of a full cell after `hold_beside`.
+pub fn Held.either<T>(h: Held<T>, other: Held<T>) -> view T from { h, other } {
+    match h.value {
+        .Some(v) => v
+        .None => other.view()
+    }
+}
+
+pub fn Held.look_either<T>(h: Held<T>, other: Held<T>) -> Option<view T> from { h, other } {
+    match h.value {
+        .Some(v) => .Some(v)
+        .None => if h.raw != 0 && h.raw == other.raw { other.look() } else { .None }
+    }
+}
+
 /// The text of an item in a list, for as long as the list.
 pub fn item_text(x: str) -> view str from { x } { x }
 
@@ -4542,6 +4622,20 @@ pub fn look<T>(x: Option<T>) -> Option<view T> from { x } {
         .Some(v) => .Some(v)
         .None => .None
     }
+}
+
+/// `Option::as_deref` of an `Option<Box<T>>`.
+pub fn lent_box<T>(x: Option<Box<T>>) -> Option<view T> from { x } {
+    if x is .None { return .None }
+    let own: view Box<T> = payload<Box<T>>(x)
+    .Some(own.view())
+}
+
+/// `Option::as_deref` of an `Option<Arc<T>>`.
+pub fn Arc.lent<T>(x: Option<Arc<T>>) -> Option<view T> from { x } {
+    if x is .None { return .None }
+    let own: view Arc<T> = payload<Arc<T>>(x)
+    .Some(own.value.view())
 }
 
 /// A `RefCell` that changes through a reference, or that an `Rc` shares: the number of a `std.hot` box with
@@ -4773,7 +4867,7 @@ pub struct Searcher {
 
 /// Which text was found, and where.
 @derive(Copy)
-pub struct SearcherMatch {
+pub struct AhoMatch {
     pattern: u64,
     start: u64,
     end: u64
@@ -4792,12 +4886,12 @@ pub fn Searcher.new(texts: [[u8]]) -> Option<Searcher> {
 }
 
 /// The first place where any text is, and the first text that is there.
-pub fn Searcher.find(s: Searcher, b: [u8]) -> Option<SearcherMatch> {
+pub fn Searcher.find(s: Searcher, b: [u8]) -> Option<AhoMatch> {
     for at in 0..b.len() {
         for i in 0..s.texts.len() {
             let end = at + s.texts[i].len()
             if end <= b.len() && std.bytes.eq(b[at..end], s.texts[i][..]) {
-                return .Some(SearcherMatch { pattern: i, start: at, end: end })
+                return .Some(AhoMatch { pattern: i, start: at, end: end })
             }
         }
     }
@@ -4812,9 +4906,6 @@ pub fn Searcher.memory_usage(s: Searcher) -> u64 {
     total
 }
 
-pub fn SearcherMatch.pattern(m: SearcherMatch) -> u64 { m.pattern }
-pub fn SearcherMatch.start(m: SearcherMatch) -> u64 { m.start }
-pub fn SearcherMatch.end(m: SearcherMatch) -> u64 { m.end }
 
 /// `isatty`: whether the request for the settings of a terminal succeeds. The number is Linux's `TCGETS`.
 pub fn is_terminal(fd: i32) -> bool needs { std.os.Libc } {
@@ -4852,4 +4943,86 @@ pub fn total_cmp(a: f64, b: f64) -> Ordering {
     if x < 0 { x = x ^ std.i64.MAX }
     if y < 0 { y = y ^ std.i64.MAX }
     if x < y { .Less } else if x > y { .Greater } else { .Equal }
+}
+
+// `aho-corasick`: finds many patterns at once
+
+/// Node 0 is the start. A pattern has a node for each of its bytes.
+pub struct AhoCorasick {
+    /// The node that byte `b` leads to from node `n`, for `n * 256 + b`.
+    next: std.Map<u64, u64>,
+    /// The node of the longest other pattern start that this one ends with.
+    fail: Vec<u64>,
+    /// The patterns that end here, the longest first.
+    found: Vec<Vec<u64>>,
+    lens: Vec<u64>,
+}
+
+/// The place of a search. `i` counts the patterns that were given for the node.
+pub struct AhoSearch { at: u64, node: u64, i: u64 }
+
+
+/// A pattern's nodes are made after those of all shorter starts, which `fail` refers to.
+pub fn AhoCorasick.new(patterns: [[u8]]) -> AhoCorasick {
+    let a = AhoCorasick { next: std.Map.new(), fail: [0], found: [[]], lens: [] }
+    let nodes: Vec<u64> = []
+    let left: Vec<u64> = []
+    for p in 0..patterns.len() {
+        let len = patterns[p].len()
+        a.lens.push(len)
+        nodes.push(0)
+        if len == 0 { a.found[0].push(p) } else { left.push(p) }
+    }
+    let depth: u64 = 0
+    while !left.is_empty() {
+        let first = a.fail.len()
+        let longer: Vec<u64> = []
+        for p in left {
+            let b = patterns[p][depth]
+            let node = match std.Map.get_cloned(a.next, nodes[p] * 256 + b.to_u64()) {
+                .Some(n) => n
+                .None => {
+                    let made = a.fail.len()
+                    let fail = if depth == 0 { 0 } else { AhoCorasick.step(a, a.fail[nodes[p]], b) }
+                    std.Map.insert(mut a.next, nodes[p] * 256 + b.to_u64(), made)
+                    a.fail.push(fail)
+                    a.found.push([])
+                    made
+                }
+            }
+            nodes[p] = node
+            if depth + 1 == a.lens[p] { a.found[node].push(p) } else { longer.push(p) }
+        }
+        for node in first..a.fail.len() {
+            for i in 0..a.found[a.fail[node]].len() {
+                let p = a.found[a.fail[node]][i]
+                a.found[node].push(p)
+            }
+        }
+        left = move longer
+        depth += 1
+    }
+    move a
+}
+
+fn AhoCorasick.step(a: AhoCorasick, from_: u64, b: u8) -> u64 {
+    let node = from_
+    loop {
+        if std.Map.get_cloned(a.next, node * 256 + b.to_u64()) is .Some(n) { return n }
+        if node == 0 { return 0 }
+        node = a.fail[node]
+    }
+}
+
+/// `find_overlapping_iter`
+pub fn AhoCorasick.next_overlapping(mut s: AhoSearch, a: AhoCorasick, text: [u8]) -> Option<AhoMatch> {
+    while s.i == a.found[s.node].len() {
+        if s.at == text.len() { return .None }
+        s.node = AhoCorasick.step(a, s.node, text[s.at])
+        s.at += 1
+        s.i = 0
+    }
+    let p = a.found[s.node][s.i]
+    s.i += 1
+    .Some(AhoMatch { pattern: p, start: s.at - a.lens[p], end: s.at })
 }

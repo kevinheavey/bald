@@ -406,6 +406,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 Ok(())
             }
             (_, Part::Text(text, t)) => self.bind(pat, &text, t),
+            (PatKind::Wild, Part::Pipe(mut pipe)) => self.found_now(&mut pipe, pat.span),
             (PatKind::Wild, _) => Ok(()),
             _ => no(span, "this pattern for an iterator inside a value"),
         }

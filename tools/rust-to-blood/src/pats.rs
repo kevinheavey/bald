@@ -933,7 +933,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
         };
         if let (Subject::Value(_), false) = (&subject, self.effects(scrutinee))
-            && arms.iter().any(|&a| thir[a].guard.is_some_and(|g| self.calls_in(g) || self.guard_binds(g)))
+            && arms
+                .iter()
+                .any(|&a| thir[a].guard.is_some_and(|g| self.calls_in(g) || self.narrows(g) || self.guard_binds(g)))
         {
             let arms: Vec<_> = arms.iter().map(|&a| (&*thir[a].pattern, thir[a].guard, thir[a].body)).collect();
             let of = self.et(e);
@@ -987,6 +989,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             nested_text = Some(arm(&tested.text, vec![text], value));
         }
         let mut guarded = false;
+        let mut of_checked_text = false;
         let deep = list.iter().any(|(pat, _)| tests_inside(pat));
         for (i, (pat, a)) in list.into_iter().enumerate() {
             let last = i + 1 == count && a.guard.is_none() && tail.is_none();
@@ -1037,8 +1040,18 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let mut lines = lines;
             if value {
                 self.say_slice(&mut lines, a.body);
-                if let Some(last) = lines.last().filter(|l| l.starts_with("rs.text_view(checked")).cloned() {
+                let checked = ["rs.text_view(checked", "match rs.utf8_view(checked"];
+                if let Some(last) = lines.last().filter(|l| checked.iter().any(|c| l.starts_with(c))).cloned() {
                     self.checked_before(&mut lines, &last);
+                }
+                // The text that a checked one holds, or a panic.
+                let of_checked = |l: &&String| l.starts_with("match rs.utf8_view(checked");
+                if self.et(a.body).is_ref()
+                    && let Some(last) = lines.last().filter(of_checked).cloned()
+                {
+                    of_checked_text = self.et(e).peel_refs().is_str();
+                    self.checked_before(&mut lines, &last);
+                    *lines.last_mut().unwrap() = last.replacen(".Ok(v) => v.clone()", ".Ok(v) => v", 1);
                 }
             }
             guarded |= !conds.is_empty();
@@ -1062,7 +1075,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             Subject::Value(text) => header(text),
             Subject::Mut(place, t) => self.taken_whole(place, *t, span)?,
         };
-        Ok(format!("match {head} {{\n{}\n}}", texts.join("\n")))
+        let text = format!("match {head} {{\n{}\n}}", texts.join("\n"));
+        // The other arms may give texts that are lent, which only a type makes views of.
+        Ok(if of_checked_text { self.temp("found", "view str", &text) } else { text })
     }
 
     /// See `nested_last`.
@@ -1130,7 +1145,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             ExprKind::LogicalOp { lhs, rhs, .. } | ExprKind::Binary { lhs, rhs, .. } => {
                 self.calls_in(*lhs) || self.calls_in(*rhs)
             }
-            ExprKind::Unary { arg, .. } | ExprKind::Deref { arg } | ExprKind::Borrow { arg, .. } => self.calls_in(*arg),
+            ExprKind::Unary { arg, .. }
+            | ExprKind::Cast { source: arg }
+            | ExprKind::Deref { arg }
+            | ExprKind::Borrow { arg, .. } => self.calls_in(*arg),
             ExprKind::Let { expr, .. } => self.calls_in(*expr),
             _ => false,
         }
@@ -1199,7 +1217,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             && self.thir.exprs.iter().any(|e| {
                 matches!(&e.kind, ExprKind::VarRef { id } if !self.tr.refers(e.ty) && matches!(self.vars.get(&id.0), Some(Var::Text(text)) if *text == name))
             });
-        !owned && varies(place) || bounds.into_iter().any(varies)
+        !owned && varies(place) || bounds.into_iter().any(|text| varies(text) || crate::effects::calls(text))
     }
 
     /// Copies of the bindings that Rust declares `mut`, and of those whose place can change.
@@ -1333,7 +1351,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 atom(&header(&text))
             };
             let held = if self.is_place(self.peel(e)) { stored_refs(pat) } else { HashSet::new() };
-            let all = self.is_view(&format!("{subject}?"));
+            // What a function gives in an `Option<&T>`.
+            let lent =
+                subject.ends_with(')') && self.tr.adt_is(t, "Option") && crate::models::generic_first(t).is_ref();
+            let all = lent || self.is_view(&format!("{subject}?"));
             if all || !held.is_empty() {
                 for (var, name, t, _) in &tested.binds {
                     let is = all || held.contains(var);
@@ -1473,11 +1494,34 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         Ok(format!("match {head} {{\n{first}\n{second}\n}}"))
     }
 
+    /// The parts of `(Some(a), Some(b)) = (x.get(i), y.get_mut(j))`, if they can be looked at one after another:
+    /// nobody sees whether the later ones were looked up.
+    fn lookups_apart<'p>(&self, pat: &'p Pat<'tcx>, init: ExprId) -> Option<Vec<(&'p Pat<'tcx>, ExprId)>> {
+        let (ExprKind::Tuple { fields }, PatKind::Leaf { subpatterns }) = (&self.thir[self.peel(init)].kind, &pat.kind)
+        else {
+            return None;
+        };
+        let simple = |e: ExprId| match self.lookup_call(e) {
+            Some((name, args)) => {
+                matches!(name.as_str(), "slice::get" | "slice::get_mut") && args.iter().all(|&a| !self.effects(a))
+            }
+            None => false,
+        };
+        let lent = fields.iter().any(|&e| self.is_mut_lookup(e));
+        if !lent || subpatterns.len() != fields.len() || !fields.iter().all(|&e| simple(e)) {
+            return None;
+        }
+        Some(subpatterns.iter().map(|p| (&p.pattern, fields[p.field.as_usize()])).collect())
+    }
+
     pub fn let_else(&mut self, pat: &Pat<'tcx>, init: ExprId, other: thir::BlockId) -> R<()> {
         let span = pat.span.source_callsite();
         let t = self.et(init);
         if self.let_else_carried(pat, init, other)? {
             return Ok(());
+        }
+        if let Some(parts) = self.lookups_apart(pat, init) {
+            return parts.into_iter().try_for_each(|(pat, init)| self.let_else(pat, init, other));
         }
         if let Some((cond, place)) = self.mut_lookup(init)? {
             let (pat, t) = deref(pat, t);

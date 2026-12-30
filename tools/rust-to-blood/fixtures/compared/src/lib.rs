@@ -67,13 +67,14 @@ fn methods_without_bodies() {
     counts(3u32, |n| sum += n);
     assert_eq!(sum, 16);
 }
-/// Refused: Blood has no hash for five parts.
+/// Blood has no hash for five parts, so the key is a struct.
 fn by_five(map: &HashMap<Five, u32>, key: Five) -> Option<u32> {
     map.get(&key).copied()
 }
 #[test]
 fn hashed_five() {
-    assert_eq!(by_five(&HashMap::from([((1, 2, 3, 4, 5), 6)]), (1, 2, 3, 4, 5)), Some(6));
+    let map = HashMap::from([((1, 2, 3, 4, 5), 6)]);
+    assert_eq!((by_five(&map, (1, 2, 3, 4, 5)), by_five(&map, (1, 2, 3, 4, 6))), (Some(6), None));
 }
 
 #[derive(Debug, PartialEq)]
