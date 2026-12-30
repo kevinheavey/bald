@@ -4111,20 +4111,30 @@ Then the options of `ld.lld` and GNU ld.
 
 ## Stream 146: PE contents
 
-Stage `Contents` of [the PE claim](pe-link-claim.md#contents). [The table of stream 142](#stream-142-the-claim-for-pecoff) says what it takes as given.
+Stage `Contents` of [the PE claim](pe-link-claim.md#contents). [The table of stream 142](#stream-142-the-claim-for-pecoff) says what it takes as given. Its session has moved to
+[the GOT and the PLT of ELF links](#elf-first).
 
 **Proved:** the stage follows from what the writers do for each part (`Wrote`), `resolve_target` returns what a relocation means (`target_right`), and
 [one field](pe-link-claim.md#one-field) gets the number of its rule and the list its base relocation (`field_fills`). A whole section is filled, and its list grows, as the claim asks (`section_filled`), if each relocation is `Ready`.
 [Its place in the file is its own](pe-link-claim.md#a-section-in-the-file) (`job_placed`), which gives `Landed` for what the layout and the other writers owe (`Owed`).
 
-**Next:**
+**Waits for [stream 157](#shared-parts):**
 
-1. What `ready_of` assumes of a real link: that Bald's record of each relocation and symbol is the claim's.
-2. The narrow fields that MinGW's startup code corrects, and SECTION and SECREL to a number under the name `ld`.
-3. Stubs for ARM64 branches that are too far, and pointers that the linker makes.
-4. `Owed`: `apply` goes through every section in the file (stream 142), the places don't overlap (with stream 147), and later writers stay out of them.
-5. `apply_section` copies the bytes and runs the loop over the fields. Lean rejects its translation because of a closure in `is_some_and` that writes to a borrowed slice, which
-   stream 157 has as a small program. The proof for the same code in separate functions is on `claude/stream-146-fill`.
+- `apply_section` copies the bytes and runs the loop over the fields. The proof for the code as it is (`apply_wrote`, `filled`), with an example, is finished on `claude/stream-146-fill`. Aeneas
+  takes the closure in `is_some_and` that writes to a borrowed slice for one that can't. Translating the body of `is_some_and` instead fails too, since the closure's argument has
+  borrows ("Nested borrows are not supported yet"). On the branch, `someAndState` stands for the right translation. To land it: use the real name, run
+  `pe-image-relocations` in both modes, add mutants, and delete the last three lines of this stream in [without-example.tsv](../verification/aeneas/without-example.tsv), whose theorems the example covers.
+- `named` in bald-pe-resolve-target has a condition inside a branch that was a guard, for the proof's sake. `claude/stream-146-guard` takes that back. Aeneas rejects a guard after `Err(_)` in the code of
+  another crate ("There should be no bottoms in the value").
+
+**Next**, in this order:
+
+1. Bald writes only inside a section's own range (`Edited` in [PeLinkEdited](../verification/PeLinkEdited.lean)), which [the bytes that no section covers](pe-link-claim.md#bytes-that-no-section-covers) need. It
+   follows from `Leaves` in `apply_wrote`, except for ARM64's thunks.
+2. `Owed`: `apply` goes through every section in the file (stream 142), the places don't overlap (with stream 147), and later writers stay out of them.
+3. What `ready_of` assumes of a real link: that Bald's record of each relocation and symbol is the claim's.
+4. The narrow fields that MinGW's startup code corrects, and SECTION and SECREL to a number under the name `ld`.
+5. Stubs for ARM64 branches that are too far, and pointers that the linker makes.
 
 **Done when** the stage is proved about Bald, given `Selected.Fits` and `Assigned.Fits`.
 
