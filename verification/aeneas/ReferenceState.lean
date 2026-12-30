@@ -143,6 +143,16 @@ theorem references_exact (types : UndefinedTypes) (index : bald_resolve_shard_st
       refine (strong_only _ _ rfl).trans (next.trans ?_)
       cases reference <;> cases weak : d.weak <;> simp [List.find?_cons,weak]
 
+/-- An example: a weak reference in file 4 asks for nothing, and the strong one in file 5 leaves its demand. -/
+theorem demanded (types : UndefinedTypes) (index : bald_resolve_shard_state.ShardGlobalId) (g : Global) (touched : alloc.vec.Vec Std.U32) :
+    ∃ h, observeAll types index { g with strong := 0#u32 } touched [⟨4#u32,0#u8,true⟩,⟨5#u32,0#u8,false⟩] = ok (types,h,touched) ∧
+      Global.strong_ref h = ok (some (.File 5#u32)) := by
+  obtain ⟨strong,run,reads⟩ := references_exact types index { g with strong := 0#u32 } touched [⟨4#u32,0#u8,true⟩,⟨5#u32,0#u8,false⟩]
+    (by intro d m; rcases List.mem_cons.mp m with rfl | m
+        · exact ⟨rfl,by scalar_tac⟩
+        · rw [List.mem_singleton.mp m]; exact ⟨rfl,by scalar_tac⟩)
+  exact ⟨_,run,reads none (by unfold Global.strong_ref; rfl)⟩
+
 /-- The global before any reference or definition. -/
 theorem undefined_exact (text : Slice Std.U8) (short : bald_global_name.ShortBytes)
     (made : bald_global_name.ShortBytes.new text = ok short) (value : bald_input_types.SymbolValue) :
@@ -163,5 +173,6 @@ theorem undefined_exact (text : Slice Std.U8) (short : bald_global_name.ShortByt
 
 #print axioms observe_exact
 #print axioms references_exact
+#print axioms demanded
 #print axioms undefined_exact
 end bald_resolve_binding

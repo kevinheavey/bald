@@ -363,7 +363,7 @@ include = ["bald_resolve_types::_", "bald_resolve_shard_state::_", "bald_input_t
 types = ["bald_global_name.ShortBytes"]
 functions = ["bald_global_name.ShortBytes.new"]
 cases = "ReferenceStateCases"
-modules = { Straight = [], ReferenceState = ["observe_exact", "references_exact", "undefined_exact"] }
+modules = { Straight = [], ReferenceState = ["observe_exact", "references_exact", "demanded", "undefined_exact"] }
 
 [jobserver-tokens]
 roots = ["crate::State::record", "crate::State::detach", "crate::State::drain", "crate::send_tokens"]
