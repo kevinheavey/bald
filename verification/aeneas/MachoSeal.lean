@@ -245,7 +245,7 @@ private theorem unfolded (ident : Slice Std.U8) (limit base size : Std.U64) (mai
   simp only [each]
   rfl
 
-private theorem written (ident : Slice Std.U8) (limit base size : Std.U64) (main : Bool)
+theorem written (ident : Slice Std.U8) (limit base size : Std.U64) (main : Bool)
     (hashes : Slice (Array Std.U8 32#usize)) (count : hashes.val.length = pageCount limit.val 4096)
     (clean : 0 ∉ raw ident.val) (small : limit.val < 2 ^ 32)
     (room : 109 + ident.val.length + 32 * hashes.val.length < 2 ^ 32) :

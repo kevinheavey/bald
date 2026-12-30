@@ -205,6 +205,22 @@ theorem place_follows {start : Std.U32} {sizes : Array Std.U32 9#usize} {least s
       simp only [behind,List.take,List.mem_cons,List.not_mem_nil,or_false] at hx
       omega
 
+/-- An example: only 8 bytes of strings, and a signature of 48. -/
+theorem follows : ∃ (at_ : List Nat) (names last : Nat), at_.length = 9 ∧ last%16 = 0 ∧
+    MachoLink.Loads.Follow 0x4000 (at_.zip (List.replicate 9 0) ++ [(names,8),(last,48)]) (last+48) := by
+  let none_ : Array Std.U32 9#usize := Array.make 9#usize (List.replicate 9 0#u32) (by simp)
+  have zeros : none_.val.map (·.val) = List.replicate 9 0 := by simp [none_]
+  obtain ⟨r,run,is⟩ := place_exact 0x4000#u32 none_ 0#u32 8#u32 true
+  rw [zeros] at is
+  cases r with
+  | Err _ =>
+    have is : 2^32 ≤ end_ 0x4000 (List.replicate 9 0) 0 8 true := is
+    exact absurd is (by decide)
+  | Ok a =>
+    obtain ⟨at_,names,last,_,long,aligned,f,_⟩ := place_follows run (signature := 48) (fun h => absurd h (by decide))
+    rw [zeros] at f
+    exact ⟨at_,names,last,long,aligned rfl,by simpa using f⟩
+
 /-- The tables that are written are the payload's, each at its own offset. -/
 theorem pieces_exact (l : LinkeditLayout) (p : LinkeditPayload) : ∃ a, LinkeditLayout.pieces l p = ok a ∧
     a.val.map (fun x => (x.1.val,x.2)) = (l.places.val.map (·.val)).zip [p.rebase,p.bind,p.weak_bind,p.chained,p.export,p.function_starts,p.data_in_code,p.symtab,
@@ -223,6 +239,7 @@ theorem pieces_exact (l : LinkeditLayout) (p : LinkeditPayload) : ∃ a, Linkedi
 
 #print axioms place_exact
 #print axioms place_follows
+#print axioms follows
 #print axioms pieces_exact
 
 end MachoLinkeditPlace

@@ -4055,7 +4055,7 @@ Stages `Asked`, `Libraries` and `Readable` of [the Mach-O claim](macho-link-clai
 - [The file can be read](macho-link-claim.md#reading-the-file), as `Readable` wants (`header_readable`), given what the stages for addresses and tables owe. The kernel accepts the
   signature (`signature_accepted`).
 
-[That `emit_parts` passes the numbers on](macho-link-claim.md#reading-the-file) is checked by reading.
+**Open:** [that `emit_parts` and `with_strings` pass the numbers on](macho-link-claim.md#reading-the-file) is checked by reading only.
 
 **Done when** the three stages and the libraries of `Assigned.Written` are proved about Bald, given what the table lists.
 

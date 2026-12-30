@@ -245,7 +245,7 @@ include = ["bald_macho_types::_"]
 functions = ["bald_sha256.sha256", "bald_sha256.sha256_pair"]
 parallel = true
 cases = "MachoSealCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], MachoBytes = [], MachoSeal = ["encode_signs", "encode_beyond"], MachoSealAccepted = ["signature_accepted"], MachoZeroPage = ["zero_page"], MachoPageHash = ["page_hash", "rehash", "all_pages"], LoopRounds = [], LoopInverse = [], IteratorStream = [], MachoPagePairs = ["pairs_are", "paired_are"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], MachoBytes = [], MachoSeal = ["encode_signs", "encode_beyond"], MachoSealAccepted = ["signature_accepted"], MachoZeroPage = ["zero_page"], MachoPageHash = ["page_hash", "rehash", "all_pages"], LoopRounds = [], LoopInverse = [], IteratorStream = [], MachoPagePairs = ["pairs_are", "paired_are"], MachoPageExample = ["accepted", "hashed_file"] }
 
 [macho-chained]
 uses = ["macho-chain-encoding"]
@@ -322,7 +322,7 @@ modules = { Straight = [], MachoSavedRecords = ["saved_exact", "undo_exact"] }
 [macho-linkedit]
 roots = ["crate::place", "crate::LinkeditLayout::pieces", "crate::plan_append"]
 cases = "MachoLinkeditCases"
-modules = { Straight = [], MachoLinkeditPlace = ["place_exact", "place_follows", "pieces_exact"], MachoLinkeditPlan = ["plan_exact", "tile_exact"] }
+modules = { Straight = [], MachoLinkeditPlace = ["place_exact", "place_follows", "follows", "pieces_exact"], MachoLinkeditPlan = ["plan_exact", "tile_exact"] }
 
 [macho-fat]
 include = ["bald_binary_read::_", "bald_macho_types::_"]
@@ -334,7 +334,7 @@ modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFi
 include = ["bald_macho_core::DylibUse", "bald_macho_core::{impl core::clone::Clone for bald_macho_core::DylibUse}::_", "bald_macho_core::{impl core::default::Default for bald_macho_core::DylibUse}::_", "bald_macho_dylib::MachoDylib", "bald_macho_dylib::{impl core::default::Default for bald_macho_dylib::MachoDylib}::_", "bald_macho_ids::_", "bald_macho_name_map::NameMap", "bald_macho_name_map::NameSet", "bald_macho_name_map::_::get", "bald_macho_name_map::_::find", "bald_macho_name_map::_::contains", "bald_macho_names::NameId", "bald_macho_names::_::index", "bald_macho_types::PreviousDylib"]
 roots = ["crate::combine", "crate::spread_weak", "crate::unused", "crate::weaken_optional", "crate::fulfil", "crate::leaving", "crate::renumber", "crate::remove", "crate::provide::offer"]
 cases = "MachoDylibCases"
-modules = { Straight = [], LoopRounds = [], LoopInverse = [], IteratorStream = [], MachoDylibKeep = ["drops_exact", "keep_exact", "renumber_exact", "aligned"], MachoDylibCombine = ["combine_is"], MachoDylibSpread = ["spread_is"], MachoDylibUses = ["from_is", "unused_is", "weaken_is"], MachoDylibReach = ["spread_all"], MachoDylibHomes = ["provides_is", "fulfil_is"], MachoDylibLeave = ["leaving_is", "remove_is"], MachoProvide = ["offer_is", "offers_are", "library_is"], MachoLibraryStage = ["spread_rows", "list_is", "libraries_right", "places_right"] }
+modules = { Straight = [], LoopRounds = [], LoopInverse = [], IteratorStream = [], MachoDylibKeep = ["drops_exact", "keep_exact", "renumber_exact", "aligned"], MachoDylibCombine = ["combine_is"], MachoDylibSpread = ["spread_is"], MachoDylibUses = ["from_is", "unused_is", "weaken_is"], MachoDylibReach = ["spread_all"], MachoDylibHomes = ["provides_is", "fulfil_is"], MachoDylibLeave = ["leaving_is", "remove_is"], MachoProvide = ["offer_is", "offers_are", "library_is"], MachoLibraryStage = ["spread_rows", "list_is", "libraries_right", "places_right"], MachoDylibCases = [], MachoDylibExample = ["right"] }
 arbitrary = true
 
 [macho-dylib-plan.models]
@@ -351,7 +351,7 @@ arbitrary = true
 include = ["bald_macho_types::_", "bald_macho_core::_", "bald_macho_ids::_"]
 roots = ["crate::put_segment_with_sects", "crate::write_commands", "crate::put_uuid", "crate::CommandLinkedit::new"]
 cases = "MachoCommandCases"
-modules = { Straight = [], OrFields = [], MachoOctets = [], MachoWriteAt = [], StubBytes = [], LoopRounds = [], LoopInverse = [], MachoRpath = ["size_exact", "rpath_exact", "rpath_reference"], MachoSegmentWords = [], MachoSegmentCommand = ["row_exact", "segment_exact", "segment_reference"], IteratorStream = [], MachoCommandPuts = ["library_did", "runpath_did", "name_did"], MachoCommandSegments = ["section_did", "page_zero_did", "segments_did"], MachoCommandWriter = ["present_is", "table_did", "dyld_did", "symbols_did", "identity_did", "libraries_did", "dependencies_did", "version_did", "uuid_did", "program_did"], MachoCommandHeader = ["flags_say", "count_is", "header_did"], MachoCommandWhole = ["count_loads", "commands_written"], MachoHeaderStage = ["good", "target_is", "stamp", "uuid_put", "header_asked"], MachoReadableStage = ["tables_follow", "text_found", "header_readable"] }
+modules = { Straight = [], OrFields = [], MachoOctets = [], MachoWriteAt = [], StubBytes = [], LoopRounds = [], LoopInverse = [], MachoRpath = ["size_exact", "rpath_exact", "rpath_reference"], MachoSegmentWords = [], MachoSegmentCommand = ["row_exact", "segment_exact", "segment_reference"], IteratorStream = [], MachoCommandPuts = ["library_did", "runpath_did", "name_did"], MachoCommandSegments = ["section_did", "page_zero_did", "segments_did"], MachoCommandWriter = ["present_is", "table_did", "dyld_did", "symbols_did", "identity_did", "libraries_did", "dependencies_did", "version_did", "uuid_did", "program_did"], MachoCommandHeader = ["flags_say", "count_is", "header_did"], MachoCommandWhole = ["count_loads", "commands_written"], MachoHeaderStage = ["good", "target_is", "stamp", "uuid_put", "header_asked"], MachoReadableStage = ["tables_follow", "text_found", "header_readable"], MachoCommandCases = [], MachoCommandExample = ["asked", "readable", "follow"] }
 
 [macho-commands.models]
 "bald_symbol_pattern.bytes.BytePattern" = "Unit"
