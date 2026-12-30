@@ -1975,11 +1975,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     // ties what a function finds in an enum to the variable of the loop, and holds all of a
                     // struct with views while it reads a list in it.
                     let i = self.fresh("i");
-                    let mode = if self.tr.by_value(of) { "" } else { "view " };
                     let shown = self.tr.ty(of, span)?;
+                    let mode = if self.tr.by_value(of) || shown.starts_with("view ") { "" } else { "view " };
                     lines!(format!("for {i} in 0..{whole_base}.len()"), |cx| {
-                        let of = shown.strip_prefix("view ").unwrap_or(&shown);
-                        cx.push(format!("let {name}: {mode}{of} = {whole_base}[{i}]"));
+                        cx.push(format!("let {name}: {mode}{shown} = {whole_base}[{i}]"));
                         cx.items.insert(name.clone());
                         name
                     });
