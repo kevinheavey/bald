@@ -3691,7 +3691,7 @@ For an x86-64 link in GNU mode without a linker script, options that sort sectio
 | `configure_dynamic_sections` | `DynSteps.tables`: the 16 kinds of tables are new sections, and the others stay as they were |
 | `attach_eh_frame`, `trim` | `OwnSeats.frames` and `index` with `DynSteps.makes`, for the two sections. No theorem about the rest of these functions as a step |
 | `place_after`, which puts the inputs behind the linker's bytes | Assumed (`SectionCourse.After`). Aeneas can't translate it, since `Bin` holds a table of mutable borrows. `SectionCourse.hosted` proves that everything from `set_aside` to here is one step |
-| `special_text`, which takes the write permission from `.text` | No theorem. `Later` leaves out links with a writable `.text` |
+| `special_text`, which takes the write permission from `.text` | [SpecialText](../verification/aeneas/SpecialText.lean): `text_exact` finds the first `.text`, and `text_step` proves that nothing changes if it isn't writable. [TextReadOnly](../verification/aeneas/TextReadOnly.lean)`.text_quiet`: in a link that the claim covers it never is |
 | `store_relro_zeros` | [OrdinaryOrder](../verification/aeneas/OrdinaryOrder.lean)`.stored` with [StoredZeros](../verification/aeneas/StoredZeros.lean)`.zeros_step` |
 
 In LLD mode `.bss` isn't set aside, so the copies lie behind its inputs. `LayoutRooms.Stored` allows both.

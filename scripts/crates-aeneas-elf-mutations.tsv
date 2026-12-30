@@ -602,6 +602,7 @@ HostedSize	layout-bin-hosted	src/lib.rs	        osec.size = 0;	        osec.size
 HostedAlign	layout-bin-hosted	src/lib.rs	align: osec.align.max(1)	align: osec.align	some [(8, 1), (12, 4)]	some [(8, 0), (12, 4)]	HostedAside	set_aside_ok
 CommonStep	layout-common-storage	src/lib.rs	offsets.push((global, offset));	offsets.push((global, end));	some ([64, 128, 172], 174, 128)	some ([17, 95, 171], 174, 128)	CommonPack	pack_exact
 CommonAlign	layout-common-storage	src/lib.rs	max_align = max_align.max(align);	max_align = align;	some ([64, 128, 172], 174, 128)	some ([64, 128, 172], 174, 4)	CommonPack	pack_exact
+SpecialText	layout-script-flags	src/lib.rs	filter(|(_, section)| section.name.as_ref() == b".text");	filter(|(_, section)| section.name.as_ref() != b".text");	some 1	some 0	SpecialText	text_exact
 CommonBlock	layout-common-storage	src/lib.rs	pack(commons, output.size, offsets)?;	pack(commons, 0, offsets)?;	some ([64, 128, 172], 174, 128)	some ([0, 128, 172], 174, 128)	CommonBlock	block_exact
 NameOrder	layout-default-names	src/lib.rs	section_prefix(name, &OUTPUT.data_rel_ro)	section_prefix(name, &OUTPUT.bss)	[".data.rel.ro", ".data", ".datax"]	[".data", ".data", ".datax"]	OutputNames	collector_exact
 NameKind	layout-default-names	src/lib.rs	b"tb" => Some(Collected::Tbss)	b"tb" => Some(Collected::Tdata)	[".tbss", ".text", ".gnu.linkonce.q.x"]	[".tdata", ".text", ".gnu.linkonce.q.x"]	OutputNames	collector_exact
