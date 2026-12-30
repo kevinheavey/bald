@@ -161,6 +161,13 @@ impl Control {
         self.failed.load(Ordering::Acquire)
     }
 
+    /// Can the writer treat the whole mapping as backed by the file?
+    /// After a failed shrink the virtual range can still extend beyond
+    /// the last successful reservation.
+    pub fn covers_mapping(&self, len: usize) -> bool {
+        !self.failed() && len <= self.end.load(Ordering::Acquire)
+    }
+
     pub fn stop(&self) {
         self.stop.store(true, Ordering::Release);
         self.notify_progress();

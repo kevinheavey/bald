@@ -109,6 +109,7 @@ fn a_failed_reservation_prepares_nothing() {
     let (address, join) = start(Initial::Fresh(8 * MIB), &control, 2, false);
     let _map = join();
     assert!(control.failed());
+    assert!(!control.covers_mapping(8 * MIB));
     assert_eq!(resident_pages(address, 8 * MIB), 0, "prepared without a reservation");
 }
 
