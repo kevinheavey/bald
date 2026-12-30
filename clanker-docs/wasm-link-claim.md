@@ -496,8 +496,19 @@ Given, but not proved yet: every segment in the list exists and has an alignment
 the data and the room that is kept for more data (`heap_ok`). [WasmNamedEdges](../verification/aeneas/WasmNamedEdges.lean) says which address each of the linker's own names
 stands for (`edges_ok`). If memory is full to its last address, then the heap starts at 0, and `edges_ok` doesn't cover that.
 
-`Laid.marks` in [WasmLinkNumbered](../verification/WasmLinkNumbered.lean) derives `marks` of `Numbers` from this, without Rust. Left are `__rodata_start` and
-`__rodata_end`, which depend on the data.
+`Laid.marks` in [WasmLinkNumbered](../verification/WasmLinkNumbered.lean) derives `marks` of `Numbers` from this, without Rust. `__rodata_start` and
+`__rodata_end` depend on the data.
+
+**The bounds of sections.** [`ranges`](../crates/bald-wasm-memory-values/src/range.rs) finds the first start and the last end of the live segments of each section that has
+such names (`ranges_exact` in [WasmRange](../verification/aeneas/WasmRange.lean)). [WasmRangeNamed](../verification/aeneas/WasmRangeNamed.lean) gives what this means for the claim:
+
+- `__rodata_start` and `__rodata_end` are around all read-only data (`read_only_ok`), which are the last two fields of `Named`.
+- Nothing of a section `x` is outside `__start_x` and `__stop_x` (`bounds_within`).
+- For a section without strings, `Run.walk` in [WasmPlaceWalk](../verification/aeneas/WasmPlaceWalk.lean) gives the claim's `Walk`, so there are no gaps. `segments_ok` says that
+  each output segment without strings is such a run (`Runs`).
+
+They assume that each number lies in the range that `assign` passes for its segment (`Placed`), and that a section is one output segment, in the order of the files.
+For strings, it isn't proved yet that the section holds each of them and nothing else.
 
 ## What is assumed
 

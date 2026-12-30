@@ -318,3 +318,6 @@ MeetName	wasm-archive-resolve	src/meet.rs	known.names.intern(symbol.name);	known
 MeetOffered	wasm-archive-resolve	src/meet.rs	provided.get(known.provided)	provided.first()	some [5, 6]	some [5, 5]	WasmMeet	met_exact
 MadeName	wasm-gc-roots	src/made.rs	*byte != b'_'	*byte != b'.'	some false	some true	WasmMade	identifier_exact
 MadeKind	wasm-gc-roots	src/made.rs	L::RodataEnd => !shared	L::RodataEnd => !shared && !pic	some true	some false	WasmMade	defines_exact
+RangeAround	wasm-memory-values	src/range.rs	if last > end {	if last < end {	some (some (8, 20))	some (some (8, 12))	WasmRange	ranges_exact
+RangeSection	wasm-memory-values	src/range.rs	|| name.is_empty() || tls {	|| name.is_empty() {	some (some (8, 20))	some (some (8, 28))	WasmRange	ranges_exact
+RangeBound	wasm-memory-values	src/range.rs	            if first {	            if !first {	some 3	some 5	WasmRange	bound_exact

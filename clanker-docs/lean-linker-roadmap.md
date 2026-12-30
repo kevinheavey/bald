@@ -3662,7 +3662,8 @@ tags](wasm-link-claim.md#table-entries-and-the-modules-own-globals-and-tags).
 1. What `segments_ok` still assumes: merged strings start inside their pool, which follows from [what stream 135 proved of `Strings::merge`](wasm-link-claim.md#stages),
    and the list has existing segments, each once.
 2. The numbers of [`Assigned`](../verification/WasmLinkBald.lean) for data and strings, read from `data_addrs` and the pools. [Where the stack and the heap
-   are](wasm-link-claim.md#the-stack-the-heap-and-the-names-of-these-places) is proved, and `marks` follows from it but for `__rodata_start` and `__rodata_end`.
+   are](wasm-link-claim.md#the-stack-the-heap-and-the-names-of-these-places) is proved, and `marks` follows
+   from it with `read_only_ok`, which has the two names of read-only data.
 3. The other index spaces: the table of functions and imported tables (`Tables::layout`; [the rest of it](wasm-link-claim.md#which-numbers-tables-have) is proved), a loader's globals that the module has itself (`got` in `prepare`), and which functions get a table entry.
    The functions around them are too long to translate, so give each kind of number a function of its own. If each number is a place in a list,
    `Listed.distinct` gives `Numbers.distinct`.
@@ -3725,10 +3726,12 @@ threads and on types held for 114 links, half of them with threads. They are pro
 
 **Next:**
 
-1. The rest of `Begins`: memory that is imported, and where thread-locals lie, with [stream 138](#stream-138-webassembly-numbers).
-2. That `image::append` and `layout::prepare` pass the right numbers. What `runs_counted` asks of the reader of objects (`Sources`).
-3. The linker's own names.
-4. That the rows that `places` and `gather` get are `Link.contributions`, once the reader of objects is described, and that the names are UTF-8.
+1. That a section with `__start_` and `__stop_` is one output segment (from `by_output_segment`), and that its strings are all there
+   (from [`Strings::merge`](wasm-link-claim.md#stages)). [The rest of `Bounds`](wasm-link-claim.md#the-stack-the-heap-and-the-names-of-these-places) is proved.
+2. The rest of `Begins`: memory that is imported, and where thread-locals lie, with [stream 138](#stream-138-webassembly-numbers).
+3. That `image::append` and `layout::prepare` pass the right numbers. What `runs_counted` asks of the reader of objects (`Sources`).
+4. The linker's own names.
+5. That the rows that `places` and `gather` get are `Link.contributions`, once the reader of objects is described, and that the names are UTF-8.
 
 **Done when** both stages are proved about Bald, given the numbers.
 

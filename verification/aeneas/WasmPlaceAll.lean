@@ -73,6 +73,32 @@ theorem all_yes {T P : Type} {pred : core.ops.function.FnMut P T Bool} {v : Slic
         have : y = x := by simpa using mem
         exact this ▸ call
 
+/-- If `all` says no, so did the test for some element. -/
+theorem all_no {T P : Type} {pred : core.ops.function.FnMut P T Bool} {v : Slice T} {p : P} (keeps : ∀ x b p', pred.call_mut p x = ok (b, p') → p' = p) :
+    Gives (core.slice.iter.IteratorSliceIter.all pred ⟨v, 0⟩ p) fun r => r.1 = false → ∃ x ∈ v.val, pred.call_mut p x = ok (false, p) := by
+  unfold core.slice.iter.IteratorSliceIter.all Iterator.all.default
+  refine Gives.step fun ⟨bad, rest⟩ run => Gives.ret fun no => ?_
+  have some_ : bad ≠ none := by rintro rfl; simp at no
+  unfold Iterator.find.default at run
+  refine Gives.loops (post := fun r => r.1 ≠ none → ∃ x ∈ v.val, pred.call_mut p x = ok (false, p))
+    (inv := fun y : core.slice.iter.Iter T × P => y.1.slice = v ∧ y.2 = p) ?_ ⟨rfl, rfl⟩ _ run some_
+  rintro ⟨it, q⟩ ⟨same, rfl⟩
+  refine Gives.step fun ⟨o, it'⟩ next => ?_
+  obtain ⟨slice, ends, more⟩ := next_element _ next
+  cases o with
+  | none => exact Gives.ret fun h => absurd rfl h
+  | some x =>
+    obtain ⟨here, moved⟩ := more _ rfl
+    refine Gives.step fun ⟨b, q'⟩ call => ?_
+    obtain ⟨⟨b', q1⟩, call, eq⟩ := bound call
+    have eq := ok_inj eq
+    cases eq
+    have kept := keeps _ _ _ call
+    subst kept
+    cases b' with
+    | false => exact Gives.ret fun _ => ⟨x, same ▸ List.mem_of_getElem? here, call⟩
+    | true => exact Gives.ret ⟨slice.trans same, rfl⟩
+
 theorem pool_none {s : bald_wasm_strings.strings.Strings (σ := σ)} {k : Key} {o} (h : bald_wasm_strings.strings.Strings.pool s k = ok o) (none_ : o = none) :
     hit s k = none := by
   unfold bald_wasm_strings.strings.Strings.pool at h
@@ -116,6 +142,34 @@ theorem ordinary_ok {objects : Slice (bald_wasm_object.object.Object (σ := σ))
     have := (Prod.mk.inj (ok_inj h)).1
     exact pool_none h1 (by simpa using this)
 
+/-- Whether an object marks a segment as one of strings. -/
+def stringy (objects : Slice (bald_wasm_object.object.Object (σ := σ))) (k : Key) : Bool := ((objects.val[k.1.val]?).bind (·.data_strings.val[k.2.val]?)).getD false
+
+/-- Only a segment of strings isn't ordinary. -/
+theorem merged_ok {objects : Slice (bald_wasm_object.object.Object (σ := σ))} {s : bald_wasm_strings.strings.Strings (σ := σ)} {k : Key}
+    (h : place.segments.closure_2.Insts.CoreOpsFunctionFnMutTupleShared6PairUsizeUsizeBool.call_mut (objects, s) k = ok (false, (objects, s))) :
+    stringy objects k = true := by
+  obtain ⟨oi, di⟩ := k
+  unfold place.segments.closure_2.Insts.CoreOpsFunctionFnMutTupleShared6PairUsizeUsizeBool.call_mut at h
+  have h : (do
+    let o ← Slice.index_usize objects oi
+    let b ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Bool) o.data_strings di
+    if b then do
+      let o1 ← bald_wasm_strings.strings.Strings.pool s (oi, di)
+      ok (core.option.Option.is_none o1, (objects, s))
+    else ok (true, (objects, s))) = ok (false, (objects, s)) := h
+  obtain ⟨o, ho, h⟩ := bound h
+  obtain ⟨b, hb, h⟩ := bound h
+  have flag := got _ hb
+  have there : objects.val[oi.val]? = some o := by
+    unfold Slice.index_usize at ho
+    split at ho
+    · simp at ho
+    next y hy => have := ok_inj ho; subst this; simpa using hy
+  cases b with
+  | false => simp at h
+  | true => simp [stringy, there, flag]
+
 theorem ordinary_keeps {c : place.segments.closure_2 (σ := σ)} {k : Key} {b c'}
     (h : place.segments.closure_2.Insts.CoreOpsFunctionFnMutTupleShared6PairUsizeUsizeBool.call_mut c k = ok (b, c')) : c' = c := by
   obtain ⟨os, s⟩ := c
@@ -138,6 +192,13 @@ theorem ordinary_keeps {c : place.segments.closure_2 (σ := σ)} {k : Key} {b c'
 /-- What is known of the ends of the output segments in the list of all data. -/
 def Cuts (starts : List Nat) (n : Nat) : Prop := starts.head? = some 0 ∧ starts.getLast? = some n
 
+/-- The addresses `xs` of the segments from the first of `starts` on, for each output segment without strings: one after another, with no gaps
+but for alignment. -/
+def Runs (r : Rules Key) (strings : Key → Bool) (data : List Key) : List Nat → List Nat → Prop
+  | a :: b :: more, xs => ((∀ k ∈ (data.drop a).take (b-a), strings k = false) →
+      ∃ n e, Run n (((data.drop a).take (b-a)).map fun k => (2^r.align k, r.size k)) (xs.take (b-a)) e) ∧ Runs r strings data (b :: more) (xs.drop (b-a))
+  | _, _ => True
+
 /-- **Data placement.** On a fresh link, the live segments are placed as `Placing` says, from the given address on, and the table has the
 address of each. No other segment has one. -/
 theorem segments_ok {objects : Slice (bald_wasm_object.object.Object (σ := σ))} {data : Slice Key} {starts : Slice Std.Usize}
@@ -145,7 +206,7 @@ theorem segments_ok {objects : Slice (bald_wasm_object.object.Object (σ := σ))
     (sound : Sound s) (from_ : Std.U64) :
     Gives (place.segments objects data starts s none from_) fun r => ∀ p, r.1 = .Ok p → Alike s r.2 ∧ Sound r.2 ∧
       ∃ xs rows t0, Placing (rules objects s) from_.val (based s) data.val xs p.«end».val (based r.2) rows ∧
-        Puts t0 data.val xs p.addresses ∧ ∀ k a, look t0 k ≠ some (some a) := by
+        Puts t0 data.val xs p.addresses ∧ (∀ k a, look t0 k ≠ some (some a)) ∧ Runs (rules objects s) (stringy objects) data.val (starts.val.map (·.val)) xs := by
   unfold place.segments
   refine Gives.step fun i _ => Gives.step fun m _ => Gives.step fun t0 made => Gives.step fun it hit_ => ?_
   have empty := filled_ok _ made
@@ -161,14 +222,17 @@ theorem segments_ok {objects : Slice (bald_wasm_object.object.Object (σ := σ))
     (post := fun r : core.result.Result place.Placed anyhow.Error × bald_wasm_strings.strings.Strings (σ := σ) =>
       ∀ p, r.1 = .Ok p → Alike s r.2 ∧ Sound r.2 ∧
       ∃ xs rows t0, Placing (rules objects s) from_.val (based s) data.val xs p.«end».val (based r.2) rows ∧
-        Puts t0 data.val xs p.addresses ∧ ∀ k a, look t0 k ≠ some (some a))
+        Puts t0 data.val xs p.addresses ∧ (∀ k a, look t0 k ≠ some (some a)) ∧ Runs (rules objects s) (stringy objects) data.val (starts.val.map (·.val)) xs)
     (inv := fun x : core.slice.iter.Windows Std.Usize × bald_wasm_strings.strings.Strings (σ := σ) × Table × Std.U64 × Option (Std.U64 × Std.U64 × Std.U32) =>
       x.1.width = 2#usize ∧ Alike s x.2.1 ∧ Sound x.2.1 ∧ (x.1.rest.val.map (·.val)).getLast? = some data.val.length ∧
       ∃ a, (x.1.rest.val.map (·.val)).head? = some a ∧ ∀ xs e base rows t',
         Placing (rules objects s) x.2.2.2.1.val (based x.2.1) (data.val.drop a) xs e base rows → Puts x.2.2.1 (data.val.drop a) xs t' →
-          ∃ xs' rows', Placing (rules objects s) from_.val (based s) data.val xs' e base rows' ∧ Puts t0 data.val xs' t') ?_
-    ⟨begins.2, .rfl', sound, by rw [begins.1]; exact cuts.2, 0, by rw [begins.1]; exact cuts.1,
-      fun xs e base rows t' h g => ⟨xs, rows, by simpa using h, by simpa using g⟩⟩
+          Runs (rules objects s) (stringy objects) data.val (x.1.rest.val.map (·.val)) xs →
+          ∃ xs' rows', Placing (rules objects s) from_.val (based s) data.val xs' e base rows' ∧ Puts t0 data.val xs' t' ∧
+            Runs (rules objects s) (stringy objects) data.val (starts.val.map (·.val)) xs') ?step ?start
+  case start =>
+    exact ⟨begins.2, .rfl', sound, by rw [begins.1]; exact cuts.2, 0, by rw [begins.1]; exact cuts.1,
+      fun xs e base rows t' h g w => ⟨xs, rows, by simpa using h, by simpa using g, by simpa only [begins.1] using w⟩⟩
   rintro ⟨⟨rest, width, positive⟩, s1, t1, n, tls⟩ ⟨wide, alike, sound1, last, a, first, later⟩
   simp only at wide alike sound1 last first later
   subst wide
@@ -229,14 +293,26 @@ theorem segments_ok {objects : Slice (bald_wasm_object.object.Object (σ := σ))
       have gap := (up val rfl).2.1
       -- What the loop knows after this segment, however it was placed.
       have joined : ∀ (s2 : bald_wasm_strings.strings.Strings (σ := σ)) (t2 : Table) (e1 : Std.U64), Alike s1 s2 → Sound s2 →
-          (∃ xs rows, Placing (rules objects s) val.val (based s1) segment.val xs e1.val (based s2) rows ∧ Puts t1 segment.val xs t2) →
+          (∃ xs rows, Placing (rules objects s) val.val (based s1) segment.val xs e1.val (based s2) rows ∧ Puts t1 segment.val xs t2 ∧
+            ((∀ k ∈ segment.val, stringy objects k = false) →
+              ∃ n e, Run n (segment.val.map fun k => (2^(rules objects s).align k, (rules objects s).size k)) xs e)) →
           Alike s s2 ∧ Sound s2 ∧ ((rest.val.drop 1).map (·.val)).getLast? = some data.val.length ∧
           ∃ a, ((rest.val.drop 1).map (·.val)).head? = some a ∧ ∀ xs e base rows t',
             Placing (rules objects s) e1.val (based s2) (data.val.drop a) xs e base rows → Puts t2 (data.val.drop a) xs t' →
-              ∃ xs' rows', Placing (rules objects s) from_.val (based s) data.val xs' e base rows' ∧ Puts t0 data.val xs' t' := by
-        rintro s2 t2 e1 like2 sound2 ⟨xs1, rows1, one, two⟩
-        refine ⟨alike.trans like2, sound2, by rw [full] at last ⊢; simpa using last, i1.val, by simp [full], fun xs e base rows t' h g => ?_⟩
-        exact later (xs1 ++ xs) e base (rows1 ++ rows) t' (by rw [parts]; exact .gap gap (one.append h)) (by rw [parts]; exact two.append g)
+              Runs (rules objects s) (stringy objects) data.val ((rest.val.drop 1).map (·.val)) xs →
+              ∃ xs' rows', Placing (rules objects s) from_.val (based s) data.val xs' e base rows' ∧ Puts t0 data.val xs' t' ∧
+                Runs (rules objects s) (stringy objects) data.val (starts.val.map (·.val)) xs' := by
+        rintro s2 t2 e1 like2 sound2 ⟨xs1, rows1, one, two, three⟩
+        refine ⟨alike.trans like2, sound2, by rw [full] at last ⊢; simpa using last, i1.val, by simp [full], fun xs e base rows t' h g w => ?_⟩
+        refine later (xs1 ++ xs) e base (rows1 ++ rows) t' (by rw [parts]; exact .gap gap (one.append h)) (by rw [parts]; exact two.append g) ?_
+        have many : i1.val-i.val = xs1.length := by
+          rw [← one.length, part, List.length_take, List.length_drop]; omega
+        rw [full] at w ⊢
+        simp only [List.map_cons, List.drop_succ_cons, List.drop_zero] at w ⊢
+        refine ⟨fun free => ?_, ?_⟩
+        · rw [← part, many, List.take_left]
+          exact three (part ▸ free)
+        · rw [many, List.drop_left]; exact w
       refine Gives.step fun ⟨ordinary, _⟩ h9 => ?_
       cases ordinary with
       | true =>
@@ -258,12 +334,14 @@ theorem segments_ok {objects : Slice (bald_wasm_object.object.Object (σ := σ))
           have hcf : core.ops.control_flow.ControlFlow.Continue e1 = cf := ok_inj hcf
           subst hcf
           obtain ⟨xs1, one, two⟩ := ran e1 rfl
+          have tight := one
           obtain ⟨rows1, one⟩ := Run.placing (r := rules objects s) (base := based s1) one fun k mem => by
             rw [← alike.rules]; exact ordinary_ok (free k mem)
-          have done_ := joined s1 t2 e1 .rfl' sound1 ⟨xs1, rows1, one, two⟩
+          have done_ := joined s1 t2 e1 .rfl' sound1 ⟨xs1, rows1, one, two, fun _ => ⟨_, _, tight⟩⟩
           refine Gives.step fun _ _ => Gives.step fun b _ => ?_
           cases b <;> exact Gives.ret ⟨rfl, by simpa only [Slice.from_val] using done_⟩
       | false =>
+        obtain ⟨_, mem, bad⟩ := all_no (fun k b p' h => ordinary_keeps h) _ h9 rfl
         change Gives (if (false : Bool) = true then _ else _) _
         rw [ite_eq_right Bool.false_ne_true]
         refine Gives.step fun ⟨r1, s2, t2⟩ h10 => ?_
@@ -281,7 +359,7 @@ theorem segments_ok {objects : Slice (bald_wasm_object.object.Object (σ := σ))
           have hcf : core.ops.control_flow.ControlFlow.Continue e1 = cf := ok_inj hcf
           subst hcf
           obtain ⟨like2, sound2, xs1, rows1, one, two⟩ := ran e1 rfl
-          have done_ := joined s2 t2 e1 like2 sound2 ⟨xs1, rows1, alike.rules ▸ one, two⟩
+          have done_ := joined s2 t2 e1 like2 sound2 ⟨xs1, rows1, alike.rules ▸ one, two, fun free => absurd (free _ mem) (by simp [merged_ok bad])⟩
           refine Gives.step fun _ _ => Gives.step fun b _ => ?_
           cases b <;> exact Gives.ret ⟨rfl, by simpa only [Slice.from_val] using done_⟩
   next short =>
@@ -297,8 +375,12 @@ theorem segments_ok {objects : Slice (bald_wasm_object.object.Object (σ := σ))
         simp at first last
         exact List.drop_eq_nil_of_le (by omega)
       · rw [h] at short; simp at short
-    obtain ⟨xs, rows, one, two⟩ := later [] _ _ _ _ (by rw [over]; exact .nil) (by rw [over]; exact .nil)
-    exact ⟨alike, sound1, xs, rows, t0, one, two, empty⟩
+    obtain ⟨xs, rows, one, two, runs⟩ := later [] _ _ _ _ (by rw [over]; exact .nil) (by rw [over]; exact .nil) (by
+      rcases h : rest.val with _ | ⟨x, _ | ⟨y, z⟩⟩
+      · trivial
+      · trivial
+      · rw [h] at short; simp at short)
+    exact ⟨alike, sound1, xs, rows, t0, one, two, empty, runs⟩
 
 #print axioms segments_ok
 end WasmPlace

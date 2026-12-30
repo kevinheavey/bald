@@ -513,7 +513,7 @@ include = ["bald_wasm_object::object::_::alignment", "bald_wasm_object::object::
 labels = true
 arbitrary = true
 cases = "WasmPlaceCases"
-modules = { Straight = [], PartialLoop = [], WasmMask = [], WasmArithmetic = [], WasmPlaceSteps = ["align_ok", "sequence_ok"], WasmPlacing = ["ordered", "pools", "fresh", "at_"], WasmPlaceRun = ["run_ok"], WasmPlacePool = ["place_ok", "pooled_ok"], WasmPlaceAll = ["segments_ok"], WasmPlaceLaid = ["laid"], WasmEdges = ["stack_ok", "heap_ok"] }
+modules = { Straight = [], PartialLoop = [], WasmMask = [], WasmArithmetic = [], WasmPlaceSteps = ["align_ok", "sequence_ok"], WasmPlacing = ["ordered", "pools", "fresh", "at_"], WasmPlaceRun = ["run_ok"], WasmPlacePool = ["place_ok", "pooled_ok"], WasmPlaceAll = ["segments_ok"], WasmPlaceWalk = ["Run.walk"], WasmPlaceLaid = ["laid"], WasmEdges = ["stack_ok", "heap_ok"] }
 [wasm-memory-layout.models]
 "anyhow.error.Error.msg" = "fun _ => ok ()"
 "U64.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from" = "fun n => ok (.Ok (UScalar.cast .U64 n))"
@@ -525,6 +525,37 @@ fun lengths value => do
     let sizes ← alloc.vec.FromIteratorVec.iterToList coreitertraitscollectIntoIteratorT1UsizeClause1_IntoIterInst.iteratorInst it []
     ok (sizes.map fun n => List.replicate n.val value)"""
 "bald_ragged_table.RaggedTable.Insts.CoreOpsIndexIndexMutUsizeSlice.index_mut" = "fun t i => match t[i.val]? with | some r => if h : r.length ≤ Usize.max then ok (Slice.from r h, fun s => t.set i.val s.val) else fail .panic | none => fail .panic"
+
+[wasm-memory-values]
+roots = ["crate::range::ranges", "crate::range::bound"]
+labels = true
+arbitrary = true
+cases = "WasmRangeCases"
+modules = { Straight = [], WasmCustomNames = [], WasmRange = ["ranges_exact", "bound_exact"], WasmRangeNamed = ["read_only_ok", "bounds_within", "bounds_ends"] }
+
+[wasm-memory-values.models]
+"Shared0T.Insts.CoreBorrowBorrow.borrow" = "fun x => ok x"
+# A hash table is the list of its entries. Hashing never runs.
+"Str.Insts.CoreHashHash.hash" = "fail"
+"Shared0T.Insts.CoreHashHash.hash" = "fail"
+"foldhash.fast.FoldHasher" = "Unit"
+"foldhash.fast.RandomState" = "Unit"
+"foldhash.fast.FoldHasher.Insts.CoreHashHasher.finish" = "fail"
+"foldhash.fast.FoldHasher.Insts.CoreHashHasher.write" = "fail"
+"foldhash.fast.RandomState.Insts.CoreHashBuildHasherFoldHasher.build_hasher" = "fail"
+"equivalent.Equivalent.Blanket.equivalent" = "fun q k => do let k ← coreborrowBorrowInst.borrow k; corecmpEqInst.partialEqInst.eq q k"
+"hashbrown_1.map.HashMap" = "List (K × V)"
+"hashbrown_1.map.HashMapKVRandomStateGlobal.new" = "ok []"
+"hashbrown_1.map.HashMap.get" = """
+fun m q => m.foldr (fun (k, v) rest => do
+    let same ← equivalentEquivalentInst.equivalent q k
+    if same then ok (some v) else rest) (ok none)"""
+"hashbrown_1.map.HashMap.insert" = """
+fun m k v => do
+    let old ← m.foldr (fun (l, w) rest => do
+      let same ← corecmpEqInst.partialEqInst.eq k l
+      if same then ok (some w) else rest) (ok none)
+    ok (old, (k, v) :: m)"""
 
 # How archive resolution selects: groups, definitions, the replay's rows, numbers of names, and the members that become objects.
 [wasm-archive-resolve]

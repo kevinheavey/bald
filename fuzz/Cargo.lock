@@ -7844,6 +7844,7 @@ dependencies = [
  "bald-wasm-options",
  "bald-wasm-room",
  "bald-wasm-values",
+ "hashbrown 0.15.5",
 ]
 
 [[package]]
