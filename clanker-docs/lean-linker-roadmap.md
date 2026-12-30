@@ -3453,6 +3453,8 @@ exactly the records that the Lean linker reads, for any headers and relocations 
 | `write` and `write_plan` in `bald-plt-unwind` | Translated, with theorems (`FramePlans`) |
 | `attach_one` in `bald-plt-unwind`, which adds the records to the layout | Translated, with theorems (`FrameAdded`, `FrameBooked`) |
 | `attach` and `prepare` in `bald-plt-unwind`, which call it | Translated, with theorems for x86-64 (`FramePrepared`) |
+| `static_ifunc_words` in `bald-layout-dyn-got`, which counts the rows for address words in a static program | Translated, with a theorem (`StaticIfunc`) |
+| `static_ifunc::write` in `bald-output-dyn`, which writes them | "Could not compute a loop fixed point". 157 has a reduced program |
 | `bald-reloc-scan-eh` | "Nested borrows are not supported yet" |
 
 A zero word in the middle of an input `.eh_frame` hides the records after it from the unwinder. `ld.lld -r` writes such a file if `crtend.o` is not the last input. No
@@ -3468,7 +3470,7 @@ linker makes that code unwindable. The Lean linker and Bald in GNU mode drop the
    (`plan.hints`) sees to that. It is in the middle of a long function, and has to become one of its own to be translated.
 3. The functions in the table above, first with rewrites that cost nothing.
 4. Static programs at a fixed address (149): prove `StartupTable.Calls` for the rows that Bald writes. `write_iplt` in `bald-output-synthetic` writes one for each stub, and
-   `static_ifunc::write` those of address words behind them. Also prove that each `iplt_resolvers` entry is the resolver of an indirect function of the inputs, which links with a loader need, too
+   `static_ifunc::write` those of address words behind them. By `StaticIfunc.counted`, the layout has room for one row for each such word. Also prove that each `iplt_resolvers` entry is the resolver of an indirect function of the inputs, which links with a loader need, too
    (151 has their rows). Aeneas translates none of the three yet, and 157 has reduced programs: a closure for SPARC that borrows the image, a nested loop that borrows a field of a field, and
    a closure in the middle of `finish` in `bald-layout-assign-finish`, which needs more memory than the machine has.
 
