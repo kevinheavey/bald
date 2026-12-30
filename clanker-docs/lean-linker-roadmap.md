@@ -254,7 +254,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [139](#stream-139-reading-webassembly-links) | Prove that Bald reads the command line, archives and objects of a WebAssembly link as the Lean linker does. Each section of an object and its relocations are proved | Paused for [ELF](#elf-first). The whole object and the scan of archive members wait for 157 |
 | [140](#stream-140-webassembly-startup-and-custom-sections) | Prove the startup code and custom sections of a WebAssembly module | Stopped for [ELF](#elf-first). Custom sections wait for 157 |
 | [141](#stream-141-the-claim-for-mach-o) | Prove that a Mach-O link by Bald is correct. [The claim](macho-link-claim.md) and its stages are stated. The stage about optimization hints is proved, and selection from the files to the names | Paused for ELF |
-| [142](#stream-142-the-claim-for-pecoff) | Prove that a PE/COFF link by Bald is correct. [The claim](pe-link-claim.md) and its stages are stated, and the headers stage is proved | Paused. Base relocations wait for 157, and the session helps there |
+| [142](#stream-142-the-claim-for-pecoff) | Prove that a PE/COFF link by Bald is correct. [The claim](pe-link-claim.md) and its stages are stated, and the headers stage is proved | Paused. Base relocations wait for 157. A fix for the fork is ready to be merged |
 | [143](#stream-143-pe-imports-and-exports) | Prove that Bald writes the imports and exports that a PE link asks for | Now |
 | [144](#stream-144-pe-selection) | Prove that Bald loads the library members that GNU ld loads, with libraries in between, for [ELF](#elf-first). [Where it stands](#stream-10-rust-equivalence) ("Assumptions about the archive drain"). Before that, the members and definitions that the PE claim asks for | ELF first. Parts for PE wait for 157 |
 | [145](#stream-145-reading-pe-links) | Prove that Bald reads the command line, libraries and objects of a PE link as the Lean linker does | Now |
@@ -4087,7 +4087,11 @@ every command (`reference_equivalent`). [Its stages](pe-link-claim.md#stages) to
 
 [Its records](pe-link-claim.md#balds-records) are read in one way by all streams (`PeLinkBald`), and real links fit that reading.
 
-**Paused since 2026-12-30.** This stream's session helps [stream 157](#shared-parts) with the Aeneas fork. What is left here is stage A, base relocations and corrections, and most of it waits for that fork.
+**Paused since 2026-12-30.** What is left here is stage A, base relocations and corrections, and most of it waits for the Aeneas fork ([stream 157](#shared-parts)). A fix for the most common
+reason, `get_mut(..).context(..)?`, is finished but not in the fork yet: `held/fork/borrowed-params.patch` on `claude/stream-142-writers`. `held/README.md` there says what it does, how it was
+tested and how to apply it.
+
+**Start here:** take that patch into `lean-fixes`, move the pin, and prove `write_imports` from its draft. The other rows below each need one more fix.
 
 **Proved of stage A**, all described in [Base relocations](pe-link-claim.md#base-relocations) and [Corrections](pe-link-claim.md#corrections):
 
@@ -4102,7 +4106,7 @@ every command (`reference_equivalent`). [Its stages](pe-link-claim.md#stages) to
 | Function | To prove | Waits for | Draft |
 | --- | --- | --- | --- |
 | `relocations::apply` in `bald-pe-image-relocations` | `Sweeps` and the hypothesis `list` of `swept_collected`, from the three parts above | A closure that lends `&mut work` with two lifetimes. Also [stream 146](#stream-146-pe-contents)'s theorem about `apply_section`, which waits too | None. The parts are on `main` |
-| `write_imports` (jumps of i386) | The list grows by the address in each jump | `get_mut(..).context(..)?` beside a plain `.context(..)?` | `verification/aeneas/ImageJumps.lean` on `claude/stream-142-writers`, for the Rust as it is. `loop_jumps` there is general. Its examples are in `held/new` |
+| `write_imports` (jumps of i386) | The list grows by the address in each jump | `get_mut(..).context(..)?` beside a plain `.context(..)?`: the patch above | `verification/aeneas/ImageJumps.lean` on `claude/stream-142-writers`, for the Rust as it is. `loop_jumps` there is general. Its examples are in `held/new` |
 | `LocalImports::write` (pointers for `__imp_NAME`) | It adds what `cell_adds` says | The same, and an associated constant of a type with a lifetime (`Locals::NONE`) | `held/LocalPointers.lean` on that branch is finished, but for a split-up version of the Rust that must not land. Move it to the original |
 | `follow_aliases` in `bald-pe-pseudo-reloc` | The imported name that an alias leads to, which `reserve` needs | `HashMap::entry` with a borrowed key in a loop | None |
 | `reserve` in `bald-pe-pseudo-reloc` | `Corrects`: each use once | An error about ending a borrow ("non-endable"), not reduced yet | None |
