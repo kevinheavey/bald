@@ -3687,6 +3687,11 @@ theorem that says nothing about some runs, since they reach a function without a
 without an example. This stream owed 26 examples and proved them. One of them showed that `lookup_reads` had assumed too much of an export trie: that it
 reads well from every offset, also in the middle of a node. Now only the nodes that the root leads to count.
 
+On 2026-12-30 all ELF theorems were counted: 3,858 are audited, 3,170 have hypotheses, and 995 had no example in their entry, 51 of these named in the documents of the claim.
+The list goes to the streams in the table under "ELF first". That night `lean-proofs.yml` was green. In `aeneas.yml` one job failed, since two modules had the same name.
+
+1,122 modules of `verification/aeneas/` are in no catalog, so nothing checks them: 1,019 `Driver*` and 103 others.
+
 **Next:**
 
 1. Start and follow the proof workflows as [stream 107](#stream-107-merging-and-ci) describes, and repair what they report until two nightly runs in a row pass.
@@ -3697,6 +3702,10 @@ reads well from every offset, also in the middle of a node. Now only the nodes t
    the two revision numbers, since only they reject the mutant that swaps them. `PatchHeader` proves its field reader once, for any position.
 
 Someone else's unfinished proof isn't yours to repair: tell them if you can, and look again later.
+
+3. Compile the modules without a catalog on `main`. Put those that still hold into one, starting with those that documents cite as proofs. For the others,
+   say in the documents that nothing checks them. Then let the check before a commit fail for a module that is neither in a catalog nor on a list that only shrinks.
+4. Find a reason or a model for each line without a reason in [without-meaning.tsv](../verification/aeneas/without-meaning.tsv).
 
 **Done when** the whole catalog and two nightly runs in a row have passed.
 
