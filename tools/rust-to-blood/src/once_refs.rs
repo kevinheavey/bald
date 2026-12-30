@@ -447,8 +447,12 @@ impl<'tcx> Cx<'_, 'tcx> {
                 format!("move {set}")
             }
             _ => {
-                let (mut lines, value) = self.first_value(cell, args[0], span)?;
-                lines.push(format!("{cell} = .Some({})", unsuffixed(&value)));
+                let mut lines = vec!["rs.never_set<()>()".to_owned()];
+                if method != "wait" {
+                    let value;
+                    (lines, value) = self.first_value(cell, args[0], span)?;
+                    lines.push(format!("{cell} = .Some({})", unsuffixed(&value)));
+                }
                 self.push(format!("if {cell} is .None {}", braces(&lines)));
                 let found = self.temp("found", &lent, &format!("rs.payload<{shown}>({cell})"));
                 self.fixed.insert(found.clone());

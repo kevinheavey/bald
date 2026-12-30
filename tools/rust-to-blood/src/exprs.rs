@@ -2564,7 +2564,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             None => self.val(*first)?,
         };
         let starts = self.copies(self.span(*first))?;
-        let (mut lines, ()) = self.buffer(|cx| cx.steps(rest, then, value))?;
+        let (mut lines, ()) = self.buffer(|cx| {
+            let open = cx.refills.len();
+            cx.steps(rest, then, value)?;
+            // What a later part took out goes back where that part did not hold: only this block knows of it.
+            cx.put_back(open);
+            Ok(())
+        })?;
         lines.splice(0..0, starts);
         self.push(format!("if {text} {}", braces(&lines)));
         Ok(())
@@ -3810,6 +3816,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             ExprKind::Field { lhs, .. } if self.tr.adt_is(self.et(*lhs), "Wrapping") => {
                 let text = self.place_(*lhs)?;
                 Ok(atom(&text))
+            }
+            ExprKind::Field { lhs, name, .. }
+                if let Some(crate::kept_iters::Kept::Place(text)) = self.kept_field(*lhs, name.as_usize()) =>
+            {
+                Ok(text)
             }
             ExprKind::Field { lhs, name, variant_index } => {
                 let t = self.et(*lhs);

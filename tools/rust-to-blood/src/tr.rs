@@ -521,6 +521,7 @@ impl<'tcx> Tr<'tcx> {
     /// Whether a function takes or returns an iterator, or returns a closure.
     pub fn expands(&self, sig: &ty::FnSig<'tcx>) -> bool {
         sig.inputs().iter().chain([&sig.output()]).any(|&t| self.is_iterator(t) && !self.stored_iterator(t))
+            || sig.inputs().iter().any(|t| self.keeps_iterator(t.peel_refs()))
             || self.holds_pipe(sig.output())
             || self.lends_table(sig)
             || matches!(sig.output().kind(), ty::Closure(..) | ty::FnDef(..))
@@ -789,6 +790,7 @@ impl<'tcx> Tr<'tcx> {
                         && !path.ends_with("TryReserveError")
                         && !path.ends_with("ParseBoolError")
             }
+            ty::Adt(..) => self.keeps_iterator(t),
             _ => false,
         }
     }

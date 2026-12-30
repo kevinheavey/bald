@@ -92,6 +92,9 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `Command` runs with `std.sys.run_bytes_batch` or `run_raw_inherit`; other uses of its streams, and a changed `PATH` for a bare name, stop the program | Exit codes, signals, missing programs and 30 MB of output agree with Rust. Blood searches the parent's `PATH` | B, P |
 | An `io::Error` made from a value holds a chain, as `anyhow::Error` does | Bald looks for a typed value in one | B, P |
 | `RefCell<T>` is `T`, and `Arc<[T]>` a copied `Vec` | Blood refuses a change through a view | B, P |
+| A struct with an iterator in a field that is itself an iterator is a set of variables, and its methods are written out where they are called | Its type would need one for the iterator, which Blood has not | B, P |
+| A `flat_map` that is kept has its outer item in a variable, and makes the inner iterator of it at each step. A closure that does more than give a value is refused there | Blood ties an item to the variable of the list it is read from, so that can't point at the next list while the item is in use | B, P |
+| `wait` for a cell that nothing filled is a panic | Rust waits for ever, for only one thread has the cell | R, P |
 | A value with a `Clone` written by hand or a filled cell in it is cloned by a function made for its type, part by part | Blood's `clone` copies the structure, and takes no cells | B, P |
 | A `RefCell` that changes through a reference, or that an `Rc` shares, is the number of a `std.hot` box. A borrow takes the value out and puts it back where Rust ends the borrow | Two `borrow_mut`s end the program in both. Two `borrow`s at once would do so only in Blood, and are refused | B, P |
 | A `RefCell` borrow is refused where another one could conflict before it ends, by the scope that rustc gives its temporary | Rust panics there, Blood has no count of borrows | R, P |

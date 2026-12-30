@@ -207,6 +207,7 @@ bald-layout-input-placement
 bald-layout-mbind
 bald-layout-options
 bald-layout-partial-sections
+bald-layout-script-bounds
 bald-layout-script-groups
 bald-layout-script-phdr-members
 bald-layout-section-overlap
@@ -394,6 +395,7 @@ bald-riscv-emit-relocs
 bald-riscv-encoding
 bald-riscv-isa-implications
 bald-rustc-unit-name
+bald-script-assignments
 bald-script-bytes
 bald-script-class-spill-types
 bald-script-class-state
@@ -417,6 +419,7 @@ bald-script-sections
 bald-script-sort-kind
 bald-script-sort-policy
 bald-script-targets
+bald-script-type-choices
 bald-script-types
 bald-sha256
 bald-shared-prefix
