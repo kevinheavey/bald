@@ -636,7 +636,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             } else {
                 (a.to_owned(), unsuffixed(b))
             };
-            if a.starts_with('.') && !b.starts_with('.') {
+            // Blood takes the type of texts in a tuple from the left side.
+            let texts = matches!(ta.kind(), ty::Tuple(ts) if ts.iter().any(|t| t.peel_refs().is_str()));
+            let made = texts && a.starts_with('(') && !a.contains("mut ") && self.is_path(&b);
+            if made || a.starts_with('.') && !b.starts_with('.') {
                 return Ok(format!("{} == {}", side(&b), side(&a)));
             }
             return Ok(format!("{} == {}", side(&a), side(&b)));
@@ -2400,6 +2403,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 return Ok(Some(self.kept("found", &shown, &text, output)));
             }
             _ => {}
+        }
+        if method == "map_or"
+            && let Some(value) = self.each_way(args, output, span)?
+        {
+            return Ok(Some(value));
         }
         if wants_mut || self.has_mut(whole) && !self.tr.all_beside(whole) {
             return no(span, format!("`{method}` on `{whole}`"));

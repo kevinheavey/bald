@@ -161,3 +161,19 @@ fn with_other_types() {
     keep("ab", &mut words);
     assert_eq!(words, ["ab", "ab"]);
 }
+
+fn route<'a>(a: &'a str, b: &'a str) -> (&'a str, &'a str) {
+    if a == "x" { (b, a) } else { (a, b) }
+}
+
+/// A pair made of texts that are owned, against one of lent texts.
+pub fn has_pair(names: &[(String, String)], a: &str, b: &str) -> bool {
+    let wanted = route(a, b);
+    names.iter().any(|n| (n.0.as_str(), n.1.as_str()) == wanted)
+}
+
+#[test]
+fn pairs_of_texts() {
+    let names = [("a".to_owned(), "x".to_owned())];
+    assert_eq!((has_pair(&names, "x", "a"), has_pair(&names, "x", "b")), (true, false));
+}

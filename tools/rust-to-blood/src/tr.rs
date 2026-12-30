@@ -998,6 +998,10 @@ impl<'tcx> Tr<'tcx> {
         let fields = |tr: &mut Self, variant: &ty::VariantDef, sep: &str| -> R<String> {
             let mut out = Vec::new();
             for (i, field) in variant.fields.iter().enumerate() {
+                if tr.is_perhaps_field(this, i) {
+                    out.push(format!("{}: bool", field_name(field)));
+                    continue;
+                }
                 if lent.iter().any(|l| l.0 == i) || tr.is_left_out(field) {
                     continue;
                 }

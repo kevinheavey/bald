@@ -128,7 +128,14 @@ impl<'tcx> Cx<'_, 'tcx> {
                 subpatterns.iter().map(|s| (s.field.as_usize(), &s.pattern)).collect()
             }
             _ if !whole => vec![(0, pat)],
+            PatKind::Binding { mode, subpattern: None, .. } if mode.0 == ByRef::No && mode.1.is_not() => {
+                (0..parts.len()).map(|i| (i, pat)).collect()
+            }
             _ => return no(span, "a tuple with a `&mut` in a variable"),
+        };
+        // The variable for the whole tuple, whose parts are used one by one.
+        let all = |i: usize, var: rustc_hir::HirId| {
+            (whole && matches!(pat.kind, PatKind::Binding { .. })).then_some((var, i))
         };
         let mut options = HashMap::new();
         self.options(inner, whole, &mut options)?;
@@ -170,8 +177,15 @@ impl<'tcx> Cx<'_, 'tcx> {
         for place in &mut choice.places {
             *place = self.with_fixed_indices(place);
         }
+        let kept = self.refills.len();
         for (i, sub) in subs {
             let part = if whole { format!("{chosen}.{i}") } else { chosen.clone() };
+            if let (PatKind::Binding { var, .. }, false) = (&sub.kind, is_mut_ref(parts[i]))
+                && let Some(at) = all(i, var.0)
+            {
+                self.tuple_parts.insert(at, part);
+                continue;
+            }
             if !is_mut_ref(parts[i]) {
                 let owned = !self.tr.is_copy(parts[i]) && self.moves(sub);
                 let part = if owned { format!("move {part}") } else { part };
@@ -212,13 +226,13 @@ impl<'tcx> Cx<'_, 'tcx> {
                 }
                 if !first.contains('.') {
                     // It can stay there. Blood lets no closure move it out.
-                    self.vars.insert(var, Var::Text(first));
                     self.staying.insert(var);
+                    self.set_chosen(var, all(i, var), first);
                     continue;
                 }
                 let lent = self.temp(name.as_str(), &shown, &format!("move {first}"));
                 self.keep_lent(format!("{first} = move {lent}"));
-                self.vars.insert(var, Var::Text(lent));
+                self.set_chosen(var, all(i, var), lent);
                 continue;
             }
             let last = places.len() - 1;
@@ -235,7 +249,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             if turned {
                 self.fixed.insert(lent.clone());
                 self.see_view(&lent);
-                self.vars.insert(var, Var::Text(lent));
+                self.set_chosen(var, all(i, var), lent);
                 self.turned.insert(var, (part, places));
                 continue;
             }
@@ -246,9 +260,26 @@ impl<'tcx> Cx<'_, 'tcx> {
                     format!("if {part} == {n} {{ {place} = {} }}", atom(&lent))
                 });
             }
-            self.vars.insert(var, Var::Text(lent));
+            self.set_chosen(var, all(i, var), lent);
         }
+        self.keep_group(kept);
         Ok(true)
+    }
+
+    /// The text for a variable, or for a part of the tuple in it.
+    fn set_chosen(&mut self, var: rustc_hir::HirId, part: Option<(rustc_hir::HirId, usize)>, text: String) {
+        match part {
+            Some(at) => _ = self.tuple_parts.insert(at, text),
+            None => _ = self.vars.insert(var, Var::Text(text)),
+        }
+    }
+
+    pub fn tuple_part(&self, of: ExprId, i: usize) -> Option<String> {
+        let (ExprKind::VarRef { id } | ExprKind::UpvarRef { var_hir_id: id, .. }) = &self.thir[self.peel(of)].kind
+        else {
+            return None;
+        };
+        self.tuple_parts.get(&(id.0, i)).cloned()
     }
 
     /// Whether a `&mut &T` is read, and then only written: to the place that was chosen, as Blood takes

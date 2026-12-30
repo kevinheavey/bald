@@ -372,7 +372,9 @@ impl<'tcx> Cx<'_, 'tcx> {
     pub fn put_back(&mut self, open: usize) {
         while self.refills.len() > open {
             let (_, line) = self.refills.pop().unwrap();
-            self.push(line);
+            if !line.is_empty() {
+                self.push(line);
+            }
         }
     }
 

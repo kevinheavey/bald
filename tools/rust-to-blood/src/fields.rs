@@ -63,12 +63,25 @@ impl<'tcx> Tr<'tcx> {
         fields
             .filter_map(|(i, f)| {
                 let t = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+                if let Some(of) = self.perhaps(t) {
+                    return Some((i, field_name(f), of));
+                }
                 let ty::Ref(_, of, ty::Mutability::Mut) = t.kind() else { return None };
                 let plain =
                     !of.is_ref() && !self.is_iterator(*of) && !matches!(of.kind(), ty::Closure(..) | ty::Dynamic(..));
                 plain.then(|| (i, field_name(f), *of))
             })
             .collect()
+    }
+
+    /// Whether such a field is an `Option<&mut T>`: whether there is one stays in the struct.
+    pub fn is_perhaps_field(&self, t: Ty<'tcx>, index: usize) -> bool {
+        let ty::Adt(def, args) = t.peel_refs().kind() else { return false };
+        def.did().is_local()
+            && def.is_struct()
+            && def.non_enum_variant().fields.iter().nth(index).is_some_and(|f| {
+                self.perhaps(self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args))).is_some()
+            })
     }
 
     /// Whether a value of this type has such a struct in it, or is a closure that returns one.
@@ -500,6 +513,14 @@ impl<'tcx> Cx<'_, 'tcx> {
 
     /// Where the reference in the `Option<&mut T>` that is called `name` leads.
     pub fn lent_perhaps(&self, name: &str) -> Option<String> {
+        if let Some((base, field)) = name.rsplit_once('.') {
+            // A field of a struct.
+            let places = self.beside.get(base)?.as_ref()?;
+            let [(def, list)] = &places.0[..] else { return None };
+            let t = self.tr.tcx.type_of(*def).instantiate_identity().skip_norm_wip();
+            let at = self.tr.lent_fields(t).iter().position(|f| f.1 == field)?;
+            return list.get(at).cloned();
+        }
         self.beside.get(name)?.as_ref().map(|places| places.0[0].1[0].clone())
     }
 
@@ -517,7 +538,39 @@ impl<'tcx> Cx<'_, 'tcx> {
     /// The place that `value.field` stands for, if it is a `&mut` field.
     pub fn lent_field(&mut self, value: &str, t: Ty<'tcx>, index: usize, span: Span) -> R<Option<String>> {
         let Some(at) = self.tr.lent_fields(t).iter().position(|f| f.0 == index) else { return Ok(None) };
+        if self.tr.is_perhaps_field(t, index) {
+            return no(span, "an `Option<&mut T>` field in this position");
+        }
         self.lent_to(value, t, at, span).map(Some)
+    }
+
+    /// Bind a part of a pattern for the struct at `base` that is for a `&mut` field.
+    pub fn bind_lent_field(&mut self, pat: &thir::Pat<'tcx>, base: &str, t: Ty<'tcx>, index: usize) -> R<bool> {
+        let span = pat.span.source_callsite();
+        let lent = self.tr.lent_fields(t);
+        let Some(at) = lent.iter().position(|f| f.0 == index).filter(|_| self.tr.names_local(t)) else {
+            return Ok(false);
+        };
+        if matches!(pat.kind, thir::PatKind::Wild) {
+            return Ok(true);
+        }
+        let place = self.lent_to(base, t, at, span)?;
+        let of = self.mono(pat.ty);
+        if !self.tr.is_perhaps_field(t, index) {
+            self.bind(pat, &place, of)?;
+            return Ok(true);
+        }
+        let thir::PatKind::Binding { name, mode, var, subpattern: None, .. } = &pat.kind else {
+            return no(span, "this pattern for an `Option<&mut T>` field");
+        };
+        if mode.0 != rustc_ast::ByRef::No {
+            return no(span, "a reference to an `Option<&mut T>` field");
+        }
+        let there = self.temp(name.as_str(), "bool", &format!("{base}.{}", lent[at].1));
+        self.fixed.insert(there.clone());
+        self.lend_perhaps(&there, of, place);
+        self.vars.insert(var.0, Var::Text(there));
+        Ok(true)
     }
 
     /// Note that a struct was made whose `&mut` fields refer to `list`.

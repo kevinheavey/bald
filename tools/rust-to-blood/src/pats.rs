@@ -752,6 +752,24 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let back = self.tr.construct(t, *variant_index, backs, span)?;
                 Ok((text, back))
             }
+            PatKind::Or { pats } if !binds(pat) => {
+                let name = self.fresh("rest");
+                let mut any = Vec::new();
+                for p in pats {
+                    let mut p = p;
+                    // The place is already behind the reference.
+                    while let (PatKind::Deref { subpattern, .. }, false) = (&p.kind, t.is_ref()) {
+                        p = subpattern;
+                    }
+                    let mut part = self.probe(p, &name, t, &mut Tested::default())?;
+                    any.push(if part.len() == 1 { part.remove(0) } else { format!("({})", part.join(" && ")) });
+                }
+                if !any.iter().any(|part| part == "()") {
+                    conds.push(format!("({})", any.join(" || ")));
+                }
+                let back = given(self, &name);
+                Ok((name, back))
+            }
             PatKind::Constant { .. } | PatKind::Range(_) => {
                 let name = self.fresh("n");
                 let mut out = Tested::default();
@@ -994,7 +1012,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let mut guarded = false;
         let mut of_checked_text = false;
         let deep = list.iter().any(|(pat, _)| tests_inside(pat));
-        for (i, (pat, a)) in list.into_iter().enumerate() {
+        let mut paired = false;
+        for (i, &(pat, a)) in list.iter().enumerate() {
+            if std::mem::take(&mut paired) {
+                continue;
+            }
             let last = i + 1 == count && a.guard.is_none() && tail.is_none();
             let vars = self.vars.clone();
             let (mut text, mut conds, lines);
@@ -1025,6 +1047,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 Subject::Mut(place, t) => {
                     let (shown, c, back, lets, changed) = self.taking(pat, place, *t)?;
                     (text, conds) = (shown, c);
+                    let pair = self.guarded_pair(&list, i).filter(|_| lets.is_empty() && conds.is_empty());
                     if last {
                         conds.clear();
                     }
@@ -1036,7 +1059,24 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     }
                     let of = self.et(a.body);
                     let shown = if value && !of.is_never() { Some(self.tr.ty(of, span)?) } else { None };
-                    lines = self.taken_arm(back, lets, changed, value, shown, |cx| cx.body(a.body, discard))?;
+                    let other = back.clone();
+                    let yes = self.taken_arm(back, lets, changed, value, shown, |cx| cx.body(a.body, discard))?;
+                    if let Some(names) = pair {
+                        paired = true;
+                        for (from, to) in names {
+                            let var = self.vars[&from].clone();
+                            self.vars.insert(to, var);
+                        }
+                        let (_, next) = list[i + 1];
+                        let of = self.et(next.body);
+                        let shown = if value && !of.is_never() { Some(self.tr.ty(of, span)?) } else { None };
+                        let rest =
+                            self.taken_arm(other, Vec::new(), changed, value, shown, |cx| cx.body(next.body, discard))?;
+                        lines = vec![format!("if {} {} else {}", conds.join(" && "), braces(&yes), braces(&rest))];
+                        conds.clear();
+                    } else {
+                        lines = yes;
+                    }
                 }
             }
             self.vars = vars;

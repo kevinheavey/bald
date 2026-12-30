@@ -70,11 +70,7 @@ impl<'tcx> Cx<'_, 'tcx> {
     pub fn frees_place(&mut self, e: ExprId) -> Option<usize> {
         let (at, level) = self.arm_taken?;
         let thir = self.thir.clone();
-        let branches = match &thir[e].kind {
-            ExprKind::If { else_opt, .. } => else_opt.is_some(),
-            ExprKind::Match { .. } => true,
-            _ => false,
-        };
+        let branches = matches!(thir[e].kind, ExprKind::If { .. } | ExprKind::Match { .. });
         if !branches
             || level != self.nest.len()
             || self.exits.contains(&e)
