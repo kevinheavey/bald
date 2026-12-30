@@ -3709,7 +3709,8 @@ asks for, and that the bytes decode to the module. New theorems about these sect
    gives these numbers (with stream 138).
    For `Limited`, [the memory's limits](../verification/aeneas/LimitClaim.lean) are those of the claim, and segments fit in a table that is large enough. [The table of functions](../verification/aeneas/WasmTableExtent.lean)
    is large enough, also if a loader makes room for it (`table_room`). [Data](../verification/aeneas/WasmDataLands.lean) and
-   [the stack](../verification/aeneas/WasmStackRoom.lean) end where the heap may begin, and [`dylink.0` asks for enough alignment](../verification/aeneas/WasmLoaderAlign.lean). Left is what `dylink.0` says about weak imports and
+   [the stack](../verification/aeneas/WasmStackRoom.lean) end where the heap may begin, and [`dylink.0` asks for enough alignment](../verification/aeneas/WasmLoaderAlign.lean). [A loader also learns](../verification/aeneas/WasmPrefixTold.lean)
+   the size of memory, the libraries and the paths. Left is what `dylink.0` says about weak imports and
    thread-local exports (`Described`), and to join all of this to `Sized.all`.
 3. `Encoded` is [proved](../verification/aeneas/WasmFileWhole.lean) (`file_encoded`), given what the code and data sections read as (stream 135). Left are
    custom sections after them: that Bald appends each as a section (stream 140).

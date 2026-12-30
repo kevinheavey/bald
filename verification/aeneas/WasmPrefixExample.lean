@@ -139,6 +139,14 @@ def asks : WasmLink.Dylink where
   runpaths := []
 def told : WasmLink.Custom := ⟨"dylink.0",WasmLink.Tables.dylink.put asks⟩
 
+theorem asks_ : WasmPrefixLoader.meant input 64#u32 4#u32 3#u32 tls.val weak.val = asks := by
+  unfold WasmPrefixLoader.meant
+  rw [libraries,paths,show tls.val = _ from Slice.from_val _ _,show weak.val = _ from Slice.from_val _ _]
+  simp only [List.map_cons,List.map_nil,show CoreLink.named "c" = "c" by decide +kernel,show WasmBytes.named variable_ = "t" by decide +kernel,
+    show WasmBytes.named env = "e" by decide +kernel,show WasmBytes.named function = "f" by decide +kernel]
+  rfl
+theorem told_ : described input 64#u32 4#u32 3#u32 tls.val weak.val = told := by unfold described; rw [asks_]; rfl
+
 /-- **The start of the library**, as `loader_laid` has it. -/
 theorem laid : ∃ o p, dylink.write input header (alloc.vec.Vec.new Std.U8) = ok (.Ok (),o,p) ∧ Laid (bytes o.val) (customParts [told]) := by
   obtain ⟨p,run,small⟩ := said
@@ -163,14 +171,7 @@ theorem laid : ∃ o p, dylink.write input header (alloc.vec.Vec.new Std.U8) = o
     obtain rfl := Result.ok_injective (show ok weak = ok w from d)
     obtain rfl : size = 64#u32 := UScalar.eq_of_val_eq sizes.1
     obtain rfl : entries = 3#u32 := UScalar.eq_of_val_eq sizes.2
-    have is : WasmPrefixLoader.meant input 64#u32 4#u32 3#u32 tls.val weak.val = asks := by
-      unfold WasmPrefixLoader.meant
-      rw [libraries,paths,show tls.val = _ from Slice.from_val _ _,show weak.val = _ from Slice.from_val _ _]
-      simp only [List.map_cons,List.map_nil,show CoreLink.named "c" = "c" by decide +kernel,show WasmBytes.named variable_ = "t" by decide +kernel,
-        show WasmBytes.named env = "e" by decide +kernel,show WasmBytes.named function = "f" by decide +kernel]
-      rfl
-    have is' : described input 64#u32 4#u32 3#u32 tls.val weak.val = told := by unfold described; rw [is]; rfl
-    rw [is',is] at h
+    rw [told_,asks_] at h
     refine h ?_ ?_ ?_ ?_ ?_ (by decide +kernel) ?_
     · rw [libraries]; simp; decide +kernel
     · rw [show tls.val = _ from Slice.from_val _ _]; simp [variable_,slice]

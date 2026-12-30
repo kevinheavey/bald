@@ -2575,6 +2575,9 @@ and is left out if it would be empty:
 - [WasmLoaderAlign](../verification/aeneas/WasmLoaderAlign.lean)`.alignment_enough`: the alignment that `dylink.0` asks for is enough for each live data segment, for each
   common symbol of an object in the link, and for the word that marks shared memory as filled.
   [IterEnds](../verification/aeneas/IterEnds.lean) has the steps for chains of iterators: if a run came to the end of a chain, it came to the end of each part of it.
+- [WasmPrefixTold](../verification/aeneas/WasmPrefixTold.lean): the same in the words of the claim, for a module with these sections. It counts as movable exactly if it imports
+  `__memory_base` (`movable_ok`), its memory has the name that the options give (`memory_imported`), and a loader learns the libraries, the paths, the size of memory and enough
+  alignment (`loader_told`).
 - [WasmPrefixSteps](../verification/aeneas/WasmPrefixSteps.lean): when `dylink.0` is written, and the order of all of these after the header.
   By `emit_laid`, these bytes start a file that decodes to exactly these sections.
 - [WasmImportSpaces](../verification/aeneas/WasmImportSpaces.lean): a module counts its imports of each kind apart. By `spaces`, those of one kind are Bald's list of it, if the
