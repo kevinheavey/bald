@@ -121,7 +121,7 @@ theorem asks_key {event : Std.U64} {pass : Std.Usize} {a : Std.Usize × Std.U64}
 theorem Inv.load (fine : w.Fine) (firsts : Firsts w s0 when_) (right : Right x w when_ ri) (inv : Inv x w when_ s0 log st r l m now last) (perm : (waits m).Perm (e :: waits n)) (good : Good q)
     (first : ∀ e' ∈ waits n, ¬Below e' e) (files : ∀ f, w.named[now.read]? = some f → e.1.val < f.event)
     (keys : ∀ p, p ∈ q.pulled.keys ↔ p = target e ∨ p ∈ m.pulled.keys) (count : q.pulled.keys.length = m.pulled.keys.length + 1)
-    (open_ : isDefined st e.2.2.2.2.val = false) (new : target e ∉ m.pulled.keys) {ds us : List Std.Usize} {su sv : bald_archive_extract.IdState}
+    (open_ : isDefined st e.2.2.2.2.val = false) (new : target e ∉ m.pulled.keys) {ds us : List Std.Usize} {su : bald_archive_extract.IdState}
     (defines : names ds = w.defines now.loaded (plain (target e))) (needs : names us = w.needs now.loaded (plain (target e))) (noted : log l' = now.loaded ++ [plain (target e)])
     (marked : Marked st.bits.val su.bits.val (names ds)) (ask : Asked su t us) {es retried : List Entry} (placed : Placed su us (asks x e.1 e.2.1 (target e)) (fun id => (x.pick id).isSome) es)
     (perm' : (waits q).Perm ((waits n ++ retried) ++ es))

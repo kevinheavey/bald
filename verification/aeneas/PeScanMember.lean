@@ -73,6 +73,46 @@ theorem gives_iter : Gives (core.slice.iter.IteratorSliceIter.next (T := Std.Usi
 def asks (x : Answers) (event : Std.U64) (pass : Std.Usize) (m : Std.Usize × Std.U64) (id : Std.Usize) (e : Entry) : Prop :=
   ∃ n, x.pick id = some n ∧ placed event pass m (x.arrival n id) (n.1 = m.1) (x.next event m id n) id e
 
+theorem member_loop_pulled {event : Std.U64} {pass : Std.Usize} {m : Std.Usize × Std.U64} {it : core.slice.iter.Iter Std.Usize} {a a' : A} {s t : bald_archive_extract.IdState} {d d' : D} {c c' : C} {b early}
+    {q r : bald_archive_extract.member_order.ScheduledMembers}
+    (h : walk.extend_with_retry_loop0_loop0 di ci ai it a q s d c event pass m.1 m.2 = ok (a',b,r,t,d',c',early)) : r.pulled = q.pulled := by
+  unfold walk.extend_with_retry_loop0_loop0 at h
+  refine PartialLoop.returns_any
+    (fun y : core.slice.iter.Iter Std.Usize × A × bald_archive_extract.member_order.ScheduledMembers × bald_archive_extract.IdState × D × C => y.2.2.1.pulled = q.pulled)
+    (fun r : A × core.result.Result Bool anyhow.Error × bald_archive_extract.member_order.ScheduledMembers × bald_archive_extract.IdState × D × C × Bool => r.2.2.1.pulled = q.pulled) ?_ rfl h
+  rintro ⟨i,a1,q1,s1,d1,c1⟩ out pulled one
+  dsimp only at one pulled
+  unfold walk.extend_with_retry_loop0_loop0.body at one
+  obtain ⟨⟨o,i'⟩,_,one⟩ := bind_ok.mp one
+  cases o with
+  | none => cases same one; exact pulled
+  | some id =>
+    obtain ⟨⟨r,s2⟩,_,one⟩ := bind_ok.mp one
+    cases r with
+    | Err e =>
+      obtain ⟨_,b,one⟩ := bind_ok.mp one
+      cases same b
+      obtain ⟨_,_,one⟩ := bind_ok.mp one
+      cases same one; exact pulled
+    | Ok b =>
+      obtain ⟨_,go,one⟩ := bind_ok.mp one
+      cases same go
+      dsimp only at one
+      split at one
+      · obtain ⟨b1,_,one⟩ := bind_ok.mp one
+        split at one
+        · cases same one; exact pulled
+        · obtain ⟨⟨o1,d2⟩,_,one⟩ := bind_ok.mp one
+          cases o1 with
+          | none => cases same one; exact pulled
+          | some n =>
+            obtain ⟨_,_,one⟩ := bind_ok.mp one
+            obtain ⟨_,_,one⟩ := bind_ok.mp one
+            obtain ⟨_,_,one⟩ := bind_ok.mp one
+            obtain ⟨_,_,one⟩ := bind_ok.mp one
+            cases same one; exact pulled
+      · cases same one; exact pulled
+
 theorem member_loop_ok (x : Answers) (of : x.Of di ci) (then_ : ∀ a id m o a', ai.call_mut a (id,m) = ok (o,a') → o = x.after id m)
     {event : Std.U64} {pass : Std.Usize} {m : Std.Usize × Std.U64} (wide : System.Platform.numBits = 64) (few : pass.val + 1 < 2^64) {it : core.slice.iter.Iter Std.Usize} {a a' : A} {s t : bald_archive_extract.IdState} {d d' : D} {c c' : C} {b early}
     {q r : bald_archive_extract.member_order.ScheduledMembers} (good : Good q)
@@ -202,6 +242,21 @@ theorem member_loop_ok (x : Answers) (of : x.Of di ci) (then_ : ∀ a id m o a',
 /-- What the closures say of a name that `m` was loaded for and doesn't define. `again` finds the next file for it. -/
 def again (x : Answers) (event : Std.U64) (pass : Std.Usize) (m : Std.Usize × Std.U64) (n : Option (Std.Usize × Std.U64)) (id : Std.Usize) (e : Entry) : Prop :=
   ∃ k, n = some k ∧ placed event pass m (x.arrival k id) (k.1 = m.1) k id e
+
+theorem retry_pulled {event : Std.U64} {pass : Std.Usize} {m : Std.Usize × Std.U64}
+    {q r : bald_archive_extract.member_order.ScheduledMembers} {s t : bald_archive_extract.IdState} {id : Std.Usize} {c c' : C} {f f' : R}
+    (h : bald_archive_extract.member_order.ScheduledMembers.claim_or_retry ri ci q s id m (event,pass) f c = ok (r,t,f',c')) : r.pulled = q.pulled := by
+  unfold bald_archive_extract.member_order.ScheduledMembers.claim_or_retry at h
+  obtain ⟨⟨o,f1⟩,_,h⟩ := bind_ok.mp h
+  cases o with
+  | none =>
+    obtain ⟨_,_,h⟩ := bind_ok.mp h
+    cases same h; rfl
+  | some n =>
+    obtain ⟨_,_,h⟩ := bind_ok.mp h
+    obtain ⟨_,_,h⟩ := bind_ok.mp h
+    obtain ⟨_,_,h⟩ := bind_ok.mp h
+    cases same h; rfl
 
 /-- **`claim_or_retry`** -/
 theorem retry_ok (x : Answers) (of : x.Of di ci) (wide : System.Platform.numBits = 64) {event : Std.U64} {pass : Std.Usize} {m : Std.Usize × Std.U64} (few : pass.val + 1 < 2^64)

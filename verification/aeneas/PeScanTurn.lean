@@ -30,7 +30,7 @@ private theorem heap_event {o : Option Entry} {r : Option Std.U64} (h : core.opt
 /-- **`next_event`** is the first visit that an entry waits for. -/
 theorem next_event_ok {m : bald_archive_extract.member_order.ScheduledMembers} {o : Option Std.U64} (good : Good m)
     (h : bald_archive_extract.member_order.ScheduledMembers.next_event m = ok o) :
-    (o = none → waits m = []) ∧ ∀ v, o = some v → ∀ e ∈ waits m, v.val ≤ e.1.val := by
+    (o = none → waits m = []) ∧ ∀ v, o = some v → (∀ e ∈ waits m, v.val ≤ e.1.val) ∧ ∃ e ∈ waits m, e.1.val = v.val := by
   have heap (y : Entry) (l) (e : (m.queue : List Entry) = y::l) : ∀ e ∈ (m.queue : List Entry), y.1.val ≤ e.1.val := by
     have up := good.heap
     rw [e] at up ⊢
@@ -65,7 +65,7 @@ theorem next_event_ok {m : bald_archive_extract.member_order.ScheduledMembers} {
     | nil => rw [eq] at q; cases heap_event q; cases same h; exact ⟨fun _ => rfl,nofun⟩
     | cons y l =>
       rw [eq] at q; cases heap_event q; cases same h
-      exact ⟨nofun,fun v e => by cases e; rw [← eq]; exact heap y l eq⟩
+      exact ⟨nofun,fun v e => by cases e; rw [← eq]; exact ⟨heap y l eq,y,by rw [eq]; exact List.mem_cons_self,rfl⟩⟩
   | some z =>
     have el' : (alloc.vec.Vec.deref m.roots).val.getLast? = some z := by simpa [alloc.vec.Vec.deref] using el
     rw [el'] at r
@@ -75,7 +75,7 @@ theorem next_event_ok {m : bald_archive_extract.member_order.ScheduledMembers} {
     cases eq : (m.queue : List Entry) with
     | nil =>
       rw [eq] at q; cases heap_event q; cases same h
-      exact ⟨nofun,fun v e => by cases e; simpa using lower⟩
+      exact ⟨nofun,fun v e => by cases e; exact ⟨by simpa using lower,z,by rw [ez]; simp,rfl⟩⟩
     | cons y l =>
       rw [eq] at q; cases heap_event q
       obtain ⟨i,mn,h⟩ := bind_ok.mp h
@@ -83,6 +83,13 @@ theorem next_event_ok {m : bald_archive_extract.member_order.ScheduledMembers} {
       refine ⟨nofun,fun v e => ?_⟩
       cases e
       rw [← eq]
+      refine ⟨?_,?_⟩
+      rotate_left
+      · rw [min_u64]
+        dsimp only
+        rcases Nat.le_total y.1.val z.1.val with le | le
+        · exact ⟨y,List.mem_append_left _ (by rw [eq]; exact List.mem_cons_self),(Nat.min_eq_right le).symm⟩
+        · exact ⟨z,List.mem_append_right _ (by rw [ez]; simp),(Nat.min_eq_left le).symm⟩
       intro w hw
       rw [min_u64]
       dsimp only

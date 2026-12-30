@@ -250,6 +250,17 @@ theorem drain_all {T : Type} {v w : alloc.vec.Vec T} {d : List T}
     exact ⟨by simp,by simpa using vec_ok rest⟩
   · simp at h
 
+theorem add_roots_pulled {T I : Type} {inst : core.iter.traits.collect.IntoIterator T Std.Usize I} {it : T} {it' : I}
+    {m n : bald_archive_extract.member_order.ScheduledMembers} {s t : bald_archive_extract.IdState} {d d' : D} {c c' : C} {b}
+    (h : bald_archive_extract.member_order.ScheduledMembers.add_roots inst di ci m s it d c = ok (b,n,t,d',c',it')) : n.pulled = m.pulled := by
+  unfold bald_archive_extract.member_order.ScheduledMembers.add_roots at h
+  obtain ⟨_,_,h⟩ := bind_ok.mp h
+  obtain ⟨_,_,h⟩ := bind_ok.mp h
+  obtain ⟨_,_,h⟩ := bind_ok.mp h
+  obtain ⟨_,_,h⟩ := bind_ok.mp h
+  obtain ⟨_,_,h⟩ := bind_ok.mp h
+  cases same h; rfl
+
 /-- **`add_roots`** puts an entry for each new name in the queue. -/
 theorem add_roots_ok (x : Answers) (of : x.Of di ci) {T I : Type} {inst : core.iter.traits.collect.IntoIterator T Std.Usize I} {it : T} {it' : I}
     {m n : bald_archive_extract.member_order.ScheduledMembers} {s t : bald_archive_extract.IdState} {d d' : D} {c c' : C} (good : Good m)
