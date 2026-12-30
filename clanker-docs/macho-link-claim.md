@@ -465,6 +465,19 @@ It assumes:
 On 2026-12-29 a temporary build of Bald checked this in [the corpus](macho-programs.md) on Linux: 14,956 hints in placed code, 166 slots, no exception.
 An image that meets all of it at once is in [MachoHintExample](../verification/aeneas/MachoHintExample.lean).
 
+### Addresses
+
+[MachoLinkBaldAddresses](../verification/MachoLinkBaldAddresses.lean) says in plain terms how atoms lie in output sections and these in segments (`Packed`, `Stacked`, `Arranged`), and
+proves what follows for the image: an atom's address leaves the remainder that it asks for (`Arranged.seat`), and no two atoms share a byte (`Arranged.apart`). Proved about the Rust:
+
+- `append` in [bald-macho-section-merge](../crates/bald-macho-section-merge/src/lib.rs) puts an atom behind the others in its section (`append_keeps` in
+  [MachoAppend](../verification/aeneas/MachoAppend.lean)). Both ways to merge sections use it, the one for many threads and the other.
+- `stack` in [bald-macho-layout](../crates/bald-macho-layout/src/lib.rs) gives the sections of a segment addresses behind each other (`stack_bands` in
+  [MachoStack](../verification/aeneas/MachoStack.lean)). `__TEXT` and the segments of data use it.
+
+Not proved yet: that the loops around them reach each kept atom once, that `MachoPlacements` has the same places, folded atoms, that a section may hold its atoms (`names`, `kindOf`), and that
+the segments follow each other. Then `Laid`, `Places` and `Assigned.Fits` follow.
+
 ### Header and load commands
 
 `header_asked` in [MachoHeaderStage](../verification/aeneas/MachoHeaderStage.lean) proves the stage `Asked` about `write_commands` in

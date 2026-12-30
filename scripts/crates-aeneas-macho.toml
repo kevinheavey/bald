@@ -344,6 +344,18 @@ roots = ["crate::saved", "crate::undo"]
 cases = "MachoSavedCases"
 modules = { Straight = [], MachoSavedRecords = ["saved_exact", "undo_exact"] }
 
+[macho-section-merge]
+include = ["bald_macho_types::_", "bald_macho_core::_", "bald_macho_ids::_"]
+roots = ["crate::append"]
+cases = "MachoAppendCases"
+modules = { Straight = [], LoopRounds = [], LoopInverse = [], MachoAppend = ["append_keeps", "two_atoms"] }
+
+[macho-layout]
+include = ["bald_macho_types::_", "bald_macho_core::_", "bald_macho_ids::_", "bald_arithmetic::_"]
+roots = ["crate::stack"]
+cases = "MachoStackCases"
+modules = { Straight = [], LoopRounds = [], LoopInverse = [], RunPacking = [], AlignUp = [], MachoStack = ["stack_is", "stack_bands", "two_sections"] }
+
 [macho-linkedit]
 roots = ["crate::place", "crate::LinkeditLayout::pieces", "crate::plan_append"]
 cases = "MachoLinkeditCases"

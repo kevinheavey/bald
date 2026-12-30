@@ -99,6 +99,41 @@ fn layout_reserve(section: &OutSec, arch: Arch) -> u64 {
     reserve.min(cap)
 }
 
+/// Why sections don't fit behind each other.
+enum Misfit {
+    Exponent,
+    Start,
+    End,
+}
+
+impl Misfit {
+    fn error(self, segment: &str) -> anyhow::Error {
+        match self {
+            Self::Exponent => anyhow::anyhow!("Mach-O section alignment exponent is too large"),
+            Self::Start => anyhow::anyhow!("Mach-O {segment}-section address overflows while aligning"),
+            Self::End => anyhow::anyhow!("Mach-O {segment}-section addresses exceed u64"),
+        }
+    }
+}
+
+/// Give the sections `members` addresses from `start` on, each aligned and
+/// behind the one before. Returns the end of the last one, and of the last one
+/// that has bytes in the file.
+fn stack(out_secs: &mut [OutSec], members: &[OutputSectionId], start: u64) -> Result<(u64, u64), Misfit> {
+    let (mut end, mut filled) = (start, start);
+    for &id in members {
+        let section = &mut out_secs[id.index()];
+        let align = 1u64.checked_shl(section.align_pow2).ok_or(Misfit::Exponent)?;
+        let addr = bald_arithmetic::checked_align_up_pow2(end, align).ok_or(Misfit::Start)?;
+        end = addr.checked_add(section.extent.allocated()).ok_or(Misfit::End)?;
+        section.addr = addr;
+        if !section.zerofill {
+            filled = end;
+        }
+    }
+    Ok((end, filled))
+}
+
 /// Lay out the output sections and compute the image segment boundaries.
 pub fn layout(request: LayoutRequest<'_>) -> Result<ImageLayout> {
     let LayoutRequest { output, options: opts, objects, dylibs, out_secs, arch, page, mode } = request;
@@ -404,43 +439,21 @@ pub fn layout(request: LayoutRequest<'_>) -> Result<ImageLayout> {
     } else {
         header_and_cmds
     };
-    let mut addr = base.checked_add(header_and_cmds).context("Mach-O image base plus header size exceeds u64")?;
-    for &i in &text_out {
-        let i = i.index();
-        let align =
-            1u64.checked_shl(out_secs[i].align_pow2).context("Mach-O section alignment exponent is too large")?;
-        let start = checked_align_up(addr, align, "text-section address")?;
-        addr = start.checked_add(out_secs[i].extent.allocated()).context("Mach-O text-section addresses exceed u64")?;
-        out_secs[i].addr = start;
-    }
-    let text_size = addr.checked_sub(base).context("Mach-O text section precedes the image base")?;
+    let text_start = base.checked_add(header_and_cmds).context("Mach-O image base plus header size exceeds u64")?;
+    let (text_end, _) = stack(out_secs, &text_out, text_start).map_err(|misfit| misfit.error("text"))?;
+    let text_size = text_end.checked_sub(base).context("Mach-O text section precedes the image base")?;
     let text_vmsize = checked_align_up(text_size, page, "text-segment size")?;
     let text_filesize = text_vmsize; // header+cmds+code all file-backed
 
     // The data segments follow __TEXT, each starting on a page.
     let data_vmaddr = base.checked_add(text_vmsize).context("Mach-O data-segment address exceeds u64")?;
     let mut seg_spans: Vec<(u64, u64, u64)> = Vec::new(); // (vmaddr, vmsize, filesz)
-    addr = data_vmaddr;
+    let mut addr = data_vmaddr;
     for g in &data_groups {
         let seg_start = checked_align_up(addr, page, "data-segment address")?;
-        addr = seg_start;
-        let mut filesz = 0u64;
-        for &i in g {
-            let i = i.index();
-            let align =
-                1u64.checked_shl(out_secs[i].align_pow2).context("Mach-O section alignment exponent is too large")?;
-            addr = checked_align_up(addr, align, "data-section address")?;
-            let end =
-                addr.checked_add(out_secs[i].extent.allocated()).context("Mach-O data-section addresses exceed u64")?;
-            out_secs[i].addr = addr;
-            if !out_secs[i].zerofill {
-                filesz = addr
-                    .checked_sub(seg_start)
-                    .and_then(|size| size.checked_add(out_secs[i].extent.allocated()))
-                    .context("Mach-O data-segment file size exceeds u64")?;
-            }
-            addr = end;
-        }
+        let filled;
+        (addr, filled) = stack(out_secs, g, seg_start).map_err(|misfit| misfit.error("data"))?;
+        let filesz = filled.checked_sub(seg_start).context("Mach-O data segment ends before it starts")?;
         let segment_size = addr.checked_sub(seg_start).context("Mach-O data segment ends before it starts")?;
         seg_spans.push((seg_start, checked_align_up(segment_size, page, "data-segment size")?, filesz));
     }

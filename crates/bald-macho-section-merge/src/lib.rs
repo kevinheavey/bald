@@ -141,17 +141,7 @@ pub fn merge(
                 flags & bald_macho_types::SECTION_TYPE,
             );
         }
-        out.align_pow2 = out.align_pow2.max(align_pow2);
-        out.flags |= flags & (bald_macho_types::S_ATTR_PURE_INSTRUCTIONS | bald_macho_types::S_ATTR_SOME_INSTRUCTIONS);
-        let alignment = 1u64.checked_shl(align_pow2).context("Mach-O input-section alignment exponent is too large")?;
-        out.extent = out
-            .extent
-            .allocated()
-            .checked_add(align_modulus.wrapping_sub(out.extent.allocated()) & (alignment - 1))
-            .context("merged Mach-O output section exceeds u64")?
-            .into();
-        let offset = out.extent.allocated();
-        out.parts.push((atom, offset));
+        anyhow::ensure!(align_pow2 < u64::BITS, "Mach-O input-section alignment exponent is too large");
         // An incremental image gives atoms a slot to grow into, except in a
         // section whose `section$` bounds would then span the gaps.
         let slot = if incremental && !bounded.contains(&(out.segname.as_str(), out.sectname.as_str())) {
@@ -159,13 +149,37 @@ pub fn merge(
         } else {
             size
         };
-        out.extent =
-            out.extent.allocated().checked_add(slot).context("merged Mach-O output section exceeds u64")?.into();
+        let offset = append(out, atom, Seat { modulus: align_modulus, align_pow2, flags }, slot)
+            .context("merged Mach-O output section exceeds u64")?;
         placements.set(atom, Some(Placement { out_sec: OutputSectionId::from_usize_unchecked(index), offset }));
     }
     place_folded(&mut placements, folds);
     place_within(&mut placements, offsets);
     Ok(Plan { output, placements, symbol_order })
+}
+
+const ATTRIBUTES: u32 = bald_macho_types::S_ATTR_PURE_INSTRUCTIONS | bald_macho_types::S_ATTR_SOME_INSTRUCTIONS;
+
+/// What an atom asks of its place: an address that leaves the same remainder
+/// as `modulus`, and the section's attributes.
+struct Seat {
+    modulus: u64,
+    align_pow2: u32,
+    flags: u32,
+}
+
+/// Give `atom` the next place in `out` that suits it, with `slot` bytes of
+/// room, and return its offset. `None` if the section outgrows `u64`.
+#[inline]
+fn append(out: &mut OutSec, atom: AtomId, seat: Seat, slot: u64) -> Option<u64> {
+    let end = out.extent.allocated();
+    let mask = 1u64.checked_shl(seat.align_pow2)? - 1;
+    let offset = end.checked_add(seat.modulus.wrapping_sub(end) & mask)?;
+    out.extent = offset.checked_add(slot)?.into();
+    out.align_pow2 = out.align_pow2.max(seat.align_pow2);
+    out.flags |= seat.flags & ATTRIBUTES;
+    out.parts.push((atom, offset));
+    Some(offset)
 }
 
 /// Input sections from which threads repay starting them.
