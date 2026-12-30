@@ -354,7 +354,7 @@ ManyOnce	pe-extract-queue	src/lib.rs	if pulled.insert(member) {	if !pulled.inser
 ManyCut	pe-extract-queue	src/lib.rs	pulled.remove(member);	_ = member;	some ([40, 50], 4, [50, 40, 30], 3, [40, 30])	some ([40, 50], 4, [50, 40, 30], 3, [50, 40, 30])	PeQueueGroup	cut_ok
 ManyOrder	pe-extract-queue	src/lib.rs	for &(member, _) in &run.members {	for &(member, _) in &run.members[..0] {	some ([[1], [0, 30, 3], [1]], [40, 50])	some ([[1], [0, 30, 3], [1]], [])	PeQueueMembers	take_run_ok
 ManyTasks	pe-extract-queue	src/lib.rs	queue.tasks.drain(..run.tasks);	queue.tasks.drain(..run.members.len());	some ([[1], [0, 30, 3], [1]], [40, 50])	some ([[0, 40, 5], [0, 50, 6], [1], [0, 30, 3], [1]], [40, 50])	PeQueueMembers	take_run_ok
-ManyEnds	pe-extract-queue	src/lib.rs	&& place < end	&& place > end	some ([[1], [0, 30, 3], [1]], [40, 50])	some ([[1], [1], [0, 30, 3]], [40, 50])	PeQueueTurns	take_turns_ok
+ManyEnds	pe-extract-queue	src/lib.rs	&& place < end	&& end < place	some ([[1], [0, 30, 3], [1]], [40, 50])	some ([[1], [1], [0, 30, 3]], [40, 50])	PeQueueTurns	take_turns_ok
 LevelDefine	pe-extract-queue	pe-extract-level:src/lib.rs	What::Define => state.define(at),	What::Define => {}	some ([[1], [1]], [40, 50])	some ([[1], [0, 30, 3], [1]], [40, 50])	PeQueuePart	go_ok
 ShelvesStarts	pe-extract-queue	src/lib.rs	starts.push(total);	starts.push(0);	some [0, 1]	some [0, 0]	PeQueueLarge	entries_ok
 ShelvesPlaces	pe-extract-queue	src/lib.rs	let start = starts[at];	let start = starts[0];	some [[1, 10, 6], [2, 30, 5]]	some [[1, 10, 6]]	PeQueueShelves	queue_fetches_ok
