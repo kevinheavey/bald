@@ -21,7 +21,8 @@ theorem chosen : ∃ r, choose data .Fat32 2#usize ⟨1#i32,2#i32⟩ = ok (.Ok (
   | ok all =>
     rw [e] at checks
     simp only [Bool.and_eq_true,decide_eq_true_eq] at checks
-    obtain ⟨r,run,same⟩ := MachoFatChoice.choose_reference data .Fat32 2#usize ⟨1#i32,2#i32⟩ (all := all) (by rw [data_]; decide +kernel) (by rw [data_]; decide +kernel) (by rw [data_]; decide +kernel)
+    obtain ⟨r,run,same⟩ := MachoFatChoice.choose_reference data .Fat32 2#usize ⟨1#i32,2#i32⟩ (all := all)
+      (by rw [data_]; exact ⟨fun e => absurd e (by decide +kernel),fun e => by cases e⟩) (by rw [data_]; decide +kernel) (by rw [data_]; decide +kernel)
       (by rw [data_]; exact e) fun s m => by simpa using List.all_eq_true.mp checks.1 s m
     have same := same.trans checks.2
     cases r with

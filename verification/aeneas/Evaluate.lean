@@ -73,6 +73,15 @@ theorem sub_ (x y : Usize) (a b n : Nat) (one : x.val = a) (two : y.val = b) (is
   change (2^UScalarTy.Usize.numBits-b+a)%2^UScalarTy.Usize.numBits = n
   rw [show 2^UScalarTy.Usize.numBits-b+a = n+2^UScalarTy.Usize.numBits by omega,Nat.add_mod_right,Nat.mod_eq_of_lt small]
 
+/-- A shift to the right, which counts modulo the size of a `usize`. -/
+theorem shift_ (x : Usize) (y : U32) (a b n : Nat) (one : x.val = a) (two : y.val = b) (few : b < 32) (is : a/2^b = n) (small : n < 2^UScalarTy.Usize.numBits) :
+    UScalar.wrapping_shr x y = UScalar.ofNatCore n small := by
+  apply UScalar.eq_of_val_eq
+  change (x.bv.ushiftRight (y.val % UScalarTy.Usize.numBits)).toNat = n
+  rw [two,Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le few bits32)]
+  change x.val >>> b = n
+  rw [one,Nat.shiftRight_eq_div_pow,is]
+
 /-- A difference that is checked. -/
 theorem less_ (x y : Usize) (a b n : Nat) (one : x.val = a) (two : y.val = b) (is : a = b+n) (small : n < 2^UScalarTy.Usize.numBits) :
     (⟨BitVec.ofNat _ (x.val-y.val)⟩ : Usize) = ⟨⟨n,small⟩⟩ := by
@@ -304,6 +313,7 @@ def sized? (e : Expr) : Option (Name × Array Expr) := do
     | .str _ "wrapping_add" => some ``add_
     | .str _ "wrapping_sub" => some ``sub_
     | .str _ "wrapping_mul" => some ``mul_
+    | .str _ "wrapping_shr" => some ``shift_
     | _ => none
   let last := args.extract (args.size-2) args.size
   if fn.getPrefix.getString! == "Usize" && args.size == 2 then return (rule,last)
@@ -382,6 +392,17 @@ partial def uncast (e : Expr) : MetaM (Expr × Option Expr) := do
           let below ← reduced (mkApp (mkConst ``Int.toNat) (mkApp (mkConst ``Int.neg) val))
           unless below.rawNatLit? == some 0 do throwError "a negative number has no fixed value as a usize:{indentExpr x}"
           pure (mkAppN (mkConst ``signed_) #[from_,x,n,← mkExpectedTypeHint (← mkEqRefl whole) (← mkEq val whole),← aside (← bound to_ n)])
+        else if rule == ``shift_ then do
+          let #[x,y] := args | unreachable!
+          let (a,one) ← number (mkConst ``UScalarTy.Usize) x
+          let (b,two) ← number (mkConst ``UScalarTy.U32) y
+          let some a' := a.nat? | unreachable!
+          let some b' := b.nat? | unreachable!
+          unless b' < 32 do throwError "a shift by {b'} depends on the size of a usize:{indentExpr c}"
+          let n := mkNatLit (a'/2^b')
+          let few ← mkDecideProof (← mkAppM ``LT.lt #[b,mkNatLit 32])
+          let is ← mkDecideProof (← mkEq (← mkAppM ``HDiv.hDiv #[a,← mkAppM ``HPow.hPow #[mkNatLit 2,b]]) n)
+          pure (mkAppN (mkConst rule) #[x,y,a,b,n,one,two,← aside few,← aside is,← aside (← bound (mkConst ``UScalarTy.Usize) n)])
         else do
           let #[x,y] := args | unreachable!
           let size := mkConst ``UScalarTy.Usize
