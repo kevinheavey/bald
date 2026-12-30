@@ -29,16 +29,16 @@ private theorem cloned {α : Type} {c : core.clone.Clone α} (same : ∀ x, c.cl
   rw [← result_same ran]
 
 /-- For the inputs that `scan` took. -/
-theorem dedup_grouped_sound (hashable : Hashable (σ := σ)) (par : bald_par.Par) (storage : bald_input_storage.LinkStorage)
+theorem dedup_grouped_sound (hashable : Hashable (σ := σ)) (par1 par2 : bald_par.Par) (storage : bald_input_storage.LinkStorage)
     (files : Slice (bald_input_types.ObjectFile (σ := σ))) (ids : Slice bald_input_types.InputSectionId) (names : MergeNames) (representatives : alloc.vec.Vec MergeInputId)
     (index : Slice Std.U32) (same : index.val.map (·.val) = names.sec_ni.val.map (·.val)) (every : representatives.val.length = ids.val.length)
     (scans : Nat → List FragStage) (size : Nat → Nat) (m : Merging files ids ⟨index,names.sec_align.deref,names.merge_data.deref⟩ scans size) (few : bytesFrom size 0 ids.val.length < 2^27)
     (low : ∀ al ∈ names.sec_align.val, al.val < 2^32)
     (counts : names.representative_frags_by_name.val.length = names.names.val.length) :
-    Gives (scan par files ids) fun r => ∀ grouped, r = .Ok (some grouped) → Gives (dedup_grouped par storage grouped names representatives) fun r => ∀ d, r = some d →
+    Gives (scan par1 files ids) fun r => ∀ grouped, r = .Ok (some grouped) → Gives (dedup_grouped par2 storage grouped names representatives) fun r => ∀ d, r = some d →
       OfGroups ⟨index,names.sec_align.deref,names.merge_data.deref⟩ scans names representatives.val d := by
   intro r scanned grouped eq
-  have made (capacity) (keep) := dedup_sound hashable par storage files ids _ capacity keep scans size m few (by simpa only [read_vec] using low) r scanned grouped eq
+  have made (capacity) (keep) := dedup_sound hashable par1 par2 storage files ids _ capacity keep scans size m few (by simpa only [read_vec] using low) r scanned grouped eq
   have short := m.short
   unfold dedup_grouped
   refine Gives.step fun _ _ => Gives.step fun total _ => Gives.step fun _ _ => Gives.step fun policy _ => Gives.step fun b _ => ?_

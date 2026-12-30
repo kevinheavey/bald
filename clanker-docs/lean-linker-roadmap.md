@@ -978,7 +978,7 @@ are about single functions. Stream 84 should remove the last of these:
     slot `frag_start[input] + fragment`, and by `places_apart` no two fragments have the same slot. The slots are inside the table, since `frag_start` ends with its length;
   - no shard reads the table, so it does not matter in which order they run, and Rayon's join makes all writes visible to what follows.
 
-  The model (`bald_par.settled`) therefore returns any table and shards such that every shard's `place` returns the shard, and each row that it wrote is still in
+  The model therefore returns any table and shards such that every shard's `place` returns the shard, and each row that it wrote is still in
   its slot. It says nothing of slots that no shard wrote. By `SharedWrites.settles` ([SharedWrites](../verification/aeneas/SharedWrites.lean)), every
   interleaving of writes to separate slots leaves such a table, the same one each time, so this holds for the real one, too. It remains assumed that threads without conflicting
   accesses behave like some interleaving, as Rust's memory model says. The Rust test `shards_share_a_table` and the case `ShardPlaced` compare it with one run of four threads.
@@ -2153,11 +2153,13 @@ The code of the scan should not get slower to suit Aeneas, so the fork changes i
   reference on a command and its files, which nobody has evaluated in the kernel.
 
 **Stream 84, now** (session of stream 138): `merged_of_calls` in [MergeStageCalls](../verification/aeneas/MergeStageCalls.lean) proves `Merged` from the calls of
-`merge_names`, `dedup_named` and `finish_merge_dedup`, one after another, whether Bald compares the bytes of strings or their hashes.
-[MergeCallsExample](../verification/aeneas/MergeCallsExample.lean) meets all its assumptions with [an object](../verification/MergeStageExample.lean) of two equal constants, and the checker runs the calls.
-What it assumes besides:
+`merge_names`, `dedup_named` and `finish_merge_dedup`, one after another, whether Bald compares the bytes of strings or their hashes. `merged_of_grouped_calls` does the same for
+the route of giant links, with `scan` and `dedup_grouped` in place of `dedup_named`. [MergeCallsExample](../verification/aeneas/MergeCallsExample.lean) and
+[MergeGroupedExample](../verification/aeneas/MergeGroupedExample.lean) meet all their assumptions with [an object](../verification/MergeStageExample.lean) of two equal constants, and the checker runs the calls.
+What they assume besides:
 
-- of the scans, that they cut each section into its strings or constants (`Scanned_`), and that a section that shares a table has the bytes, name and alignment of its representative,
+- of the scans, that they cut each section into its strings or constants (`Scanned_`), and that a section that shares a table has the bytes, name and alignment of its representative.
+  On the route of giant links the scan is proved, and `Grouped_` only asks that the headers are those of the sections, that these can be divided, and that they have less than 128 MiB together,
 - of the parts of the reference, that they have the bytes, alignment and permissions of Bald's sections (`PartAt`, `cut_of_scan`),
 - of the driver, that it places the merge inputs as listed and keeps the finished sections or makes them larger (`Collected`, `laid`),
 - that no table is left for later, as in a giant link with debug strings (`now`), and that no section is GNU MBIND,
@@ -2172,7 +2174,7 @@ and have equal bytes, and that a relocation is given the place of the fragment i
   [MergeSplit](../verification/aeneas/MergeSplit.lean) to [MergeParallel](../verification/aeneas/MergeParallel.lean) and [MergeEqual](../verification/aeneas/MergeEqual.lean) have its parts.
 - Prove `PartAt` and `once` from the reader, with `cut_of_scan` and `read_header_ends`.
 - Tables that are left for later: `finish_merge_dedup` expands those itself.
-- Then the grouped route in the same way, with `dedup_grouped_sound` and `handed_of_grouped`.
+- Prove `Grouped_` from the reader, which is most of the same work as `PartAt`.
 - How the pieces lead there: `rests_of_names` in [MergeStageNames](../verification/aeneas/MergeStageNames.lean) proves `rests` for a whole link
   and both routes. For the ordinary route, `section_rests`, `hashed_row`, `exact_row` and `rested_of_section` lead there from
   `merge_shard_sound`, and `exact_named` and `hashed_named` in [MergeNamedRows](../verification/aeneas/MergeNamedRows.lean) give the rows

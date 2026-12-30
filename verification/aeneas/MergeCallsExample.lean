@@ -142,6 +142,122 @@ theorem constant {st : List FragStage} {k : Nat} {f : FragStage} (one : f.len.va
 theorem output_flags (t) : (output t).flags.val = 2 := rfl
 theorem output_type (t) : (output t).sh_type.val = 1 := rfl
 
+/-! ## What holds after both routes -/
+
+/-- The link of the reference, as in `Constants.ordinary_merged`, and what the calls of `finish_merge_dedup` need and leave. -/
+structure Rest (SHARDS : Std.Usize) {n : Std.Usize} (pd : bald_layout_bin_merge_finish.bald_layout_bin_merge_dedup.PreDedupN n) (merge : bald_layout_placement.merge.MergeRows)
+    (out : bald_layout_script_types.OutSecs) (t : Target) : Prop where
+  sel : Selects demand t
+  scanned : Scanned t
+  tidy : ¬Strays (sections merge out) matching t
+  accepted : AcceptedInputs context.merge_inputs.val matching t (fun _ => 18)
+  mixes : Mixes t []
+  fine : Aligned before.secs.val
+  small : ∀ x ∈ before.secs.val, x.size.val ≤ 1
+  ready : Routes SHARDS pd context.merge_inputs.val.length → Ready SHARDS .alone pd context places
+  laid : ∀ osec (regions : Nat → Array Region SHARDS) (bases : Nat → Array Std.U64 SHARDS) (first size : Nat → Nat), Whole pd before.secs.val out.secs.val merge.maps.val osec regions bases first size →
+    (∀ (i : Nat) (o : bald_layout_merge_types.OutputSectionId) (x : bald_layout_merge_types.OutputSection), osec[i]? = some o → out.secs.val[o.val]? = some x → ∃ q, (sections merge out).outputs[o.val]? = some q ∧ x.size.val ≤ q.size.val ∧
+      q.align.val = x.align.val ∧ q.sh_type.val ≠ 8 ∧ (x.flags.val.testBit 1 = true → q.flags.val.testBit 1 = true) ∧ LinkObjects.isTls q.flags.val = false) ∧
+    ∀ i o, osec[i]? = some o → ∃ r ∈ (sections merge out).pools o.val, r.1 ≤ first i ∧ size i ≤ r.1 + r.2
+  once : ∀ (j j' : Nat) (x x' : bald_input_types.InputSectionId), context.merge_inputs.val[j]? = some x → context.merge_inputs.val[j']? = some x' → x.file.val < matching.slots.length → x'.file.val < matching.slots.length →
+    matching.section x.file.val x.section.val = matching.section x'.file.val x'.section.val → j = j'
+  parts : ∀ (j : Nat) (x : bald_input_types.InputSectionId), context.merge_inputs.val[j]? = some x → x.file.val < matching.slots.length → ∀ p ∈ t.job.parts, p.block.id = matching.section x.file.val x.section.val →
+    PartAt [self] [header] shape j p ∧ ∀ (a : bald_layout_merge_types.FragMap) q, merge.maps.val[j]? = some a → (sections merge out).outputs[a.1.val]? = some q → Shown t.job.parts p q.flags.val
+
+theorem inputs_ : context.merge_inputs.val = [Constants.input] := list_vec [Constants.input] (by decide)
+theorem places_ : places.val = Constants.places := by simp only [places,list_slice]; rfl
+
+theorem rest (SHARDS : Std.Usize) {n : Std.Usize} (wide : n.val = SHARDS.val + 1) (pd : bald_layout_bin_merge_finish.bald_layout_bin_merge_dedup.PreDedupN n) (merge out) : ∃ t, Rest SHARDS pd merge out t := by
+  obtain ⟨j,resolves,sound,check⟩ := MergeStageExample.ordinary
+  let t : Target := ⟨Named.unframed j,none,fun l ps => Named.Placed {} j l ps ∧ ∀ p ∈ j.parts, p.block.unwind = true → ∀ y ∈ l, y.id ≠ p.block.id⟩
+  simp only [MergeStageExample.checked,Bool.and_eq_true,List.any_eq_true,List.all_eq_true,beq_iff_eq] at check
+  obtain ⟨⟨cover,_⟩,all_⟩ := check
+  have shaped (p : Part) (mp : p ∈ t.job.parts) (id : p.block.id = 3) : matchesPart p = true := by
+    simpa [id] using (all_ p mp).2
+  refine ⟨t,.ordinary rfl resolves,⟨sound,cover,fun _ no => nomatch no⟩,?_,?_,(fun _ _ no => nomatch no),?_,?_,?_,?_,?_,?_⟩
+  · rintro ⟨p,mp,a,ma,_,found,_⟩
+    have mp : p ∈ t.job.parts := by simpa [t,Target.tls] using mp
+    have none_ := (all_ p mp).1 a ma
+    rw [Option.isNone_iff_eq_none.mp none_] at found
+    cases found
+  · rw [inputs_]
+    refine ⟨fun _ _ => ⟨1,[42,42],by decide,by decide,by decide,by decide,fun no => absurd rfl no⟩,?_⟩
+    intro x mx _ p mp id
+    cases List.mem_singleton.mp mx
+    have h := shaped p (by simpa [t,Target.tls] using mp) id
+    simp only [matchesPart,Bool.and_eq_true,beq_iff_eq] at h
+    exact h.1.1.1.1.1
+  · intro x mx
+    rw [show before.secs.val = [FinishSample.section_ FinishSample.r 1#u64 6#u64] from list_vec [_] (by decide)] at mx
+    rw [List.mem_singleton.mp mx]; exact ⟨0,rfl⟩
+  · intro x mx
+    rw [show before.secs.val = [FinishSample.section_ FinishSample.r 1#u64 6#u64] from list_vec [_] (by decide)] at mx
+    rw [List.mem_singleton.mp mx]; decide
+  · intro routes
+    refine ⟨wide,.ret (fun _ no => (by cases no)),fun _ _ => ⟨_,rfl⟩,⟨_,rfl⟩,fun _ _ => ⟨_,rfl⟩,fun _ _ _ _ _ => ⟨_,rfl⟩,routes,?_,?_⟩
+    · rw [inputs_,places_]; exact Constants.delivery.listed
+    · intro file mf p mp
+      rw [places_] at mf
+      rw [List.mem_singleton.mp mf] at mp
+      simp only [list_slice,List.mem_cons,List.not_mem_nil,or_false] at mp
+      rcases mp with rfl | rfl | rfl | rfl <;> decide
+  · intro osec regions bases first size whole
+    refine ⟨fun i o x io hx => ⟨output x,by simp [sections,hx],Nat.le_refl _,rfl,by rw [output_type]; decide,fun _ => by rw [output_flags]; rfl,by rw [output_flags]; rfl⟩,fun i o io => ?_⟩
+    have lt : i < pd.names.val.length := by rw [← whole.count]; exact (List.getElem?_eq_some_iff.mp io).1
+    obtain ⟨o',x,_,_,h1,h2,_,_,_,_,_,h3⟩ := whole.found i _ (List.getElem?_eq_getElem lt)
+    rw [io] at h1
+    cases h1
+    exact ⟨(0,x.size.val),by simp [sections,h2],Nat.zero_le _,by simpa using h3⟩
+  · intro j j' x x' h h' _ _ _
+    rw [inputs_] at h h'
+    have := (List.getElem?_eq_some_iff.mp h).1
+    have := (List.getElem?_eq_some_iff.mp h').1
+    simp only [List.length_singleton] at *
+    omega
+  · intro i x hx _ p mp id
+    rw [inputs_] at hx
+    match i, hx with
+    | 0, hx =>
+    cases hx
+    have h := shaped p mp id
+    simp only [matchesPart,Bool.and_eq_true,beq_iff_eq] at h
+    obtain ⟨⟨⟨⟨⟨flags,align⟩,size⟩,stride⟩,plain⟩,sites⟩ := h
+    refine ⟨⟨plain,self,header,header,rfl,rfl,rfl,by decide,by rw [align]; rfl,by rw [sites]; rfl,by rw [size]; rfl,by rw [flags,stride]; rfl⟩,fun a q ha hq => .inl ?_⟩
+    simp only [sections,List.getElem?_map,Option.map_eq_some_iff] at hq
+    obtain ⟨_,_,rfl⟩ := hq
+    unfold partPermissions
+    rw [flags,output_flags]
+    rfl
+
+/-! ## `merge_names` -/
+
+theorem headers : ∀ hs, hs.length = names_in.merge_inputs.val.length → Reads names_in 0 hs → hs = [header] := fun _ => sole
+
+/-- `n` is the number of constants that `merge_names` is told of. -/
+theorem room (n : Std.Usize) (_ : n.val < 2^20) : Room { names_in with fragments := slice [n] (by rw [List.length_singleton]; scalar_tac) } 0 1 := by
+  intro hs few reads
+  match hs, few with
+  | [], _ => exact ⟨Nat.zero_le _,Nat.zero_lt_succ _⟩
+  | [h], _ =>
+    obtain rfl : h = header := by have := sole (hs := [h]) rfl reads; simpa using this
+    have : n.val ≤ Std.Usize.max := by scalar_tac
+    exact ⟨this,show 2 < 2^64 by decide⟩
+
+/-- Every constant of the link is 42. -/
+theorem fortytwo {n1 : _root_.bald_layout_bin_merge_names.MergeNames} (bytes : n1.merge_data.val = [data]) {hash2 : Nat → Bool} {owners : List MergeInputId} :
+    ∀ b, Used (τ := Unit) (names_out n1) shape hash2 owners b → b = [42#u8] := by
+  rintro b ⟨id,_,st,k,f,c,hf,rfl⟩
+  obtain ⟨⟨some_,inside,_,_,one⟩,_⟩ := c.pieces k f hf
+  have one : f.len.val = 1 := one
+  unfold _root_.bald_layout_bin_merge_dedup.bytesIn at inside ⊢
+  rw [_root_.bald_layout_bin_merge_dedup.read_vec,show (names_out n1).merge_data.val = [data] from bytes] at inside ⊢
+  generalize place id = n at inside ⊢
+  match n, inside with
+  | 0, inside => exact constant one inside
+  | _+1, inside =>
+    have : startOf st k + f.len.val ≤ 0 := inside
+    omega
+
 /-- **From the bytes of the object to `Merged`.** The three functions run on its merge input, and what they return places the entries of the reference. -/
 theorem merged {merge out} (run : calls = ok (merge,out)) : ∃ t g, Selects demand t ∧ Scanned t ∧ Merged (sections merge out) matching binding t g ∧
     Seated (sections merge out) matching t g := by
@@ -164,102 +280,16 @@ theorem merged {merge out} (run : calls = ok (merge,out)) : ∃ t g, Selects dem
     split at ok4
     · assumption
     · simp at ok4
-  -- The link of the reference, as in `Constants.ordinary_merged`.
-  obtain ⟨j,resolves,sound,check⟩ := MergeStageExample.ordinary
-  let t : Target := ⟨Named.unframed j,none,fun l ps => Named.Placed {} j l ps ∧ ∀ p ∈ j.parts, p.block.unwind = true → ∀ y ∈ l, y.id ≠ p.block.id⟩
-  have sel : Selects demand t := .ordinary rfl resolves
-  simp only [MergeStageExample.checked,Bool.and_eq_true,List.any_eq_true,List.all_eq_true,beq_iff_eq] at check
-  obtain ⟨⟨cover,_⟩,all_⟩ := check
-  have scanned : Scanned t := ⟨sound,cover,fun _ no => nomatch no⟩
-  have tidy : ¬Strays (sections merge' out') matching t := by
-    rintro ⟨p,mp,a,ma,_,found,_⟩
-    have mp : p ∈ t.job.parts := by simpa [t,Target.tls] using mp
-    have none_ := (all_ p mp).1 a ma
-    rw [Option.isNone_iff_eq_none.mp none_] at found
-    cases found
-  have shaped (p : Part) (mp : p ∈ t.job.parts) (id : p.block.id = 3) : matchesPart p = true := by
-    simpa [id] using (all_ p mp).2
-  have inputs_ : context.merge_inputs.val = [Constants.input] := list_vec [Constants.input] (by decide)
-  have places_ : places.val = Constants.places := by simp only [places,list_slice]; rfl
-  have acc : AcceptedInputs context.merge_inputs.val matching t (fun _ => 18) := by
-    rw [inputs_]
-    refine ⟨fun _ _ => ⟨1,[42,42],by decide,by decide,by decide,by decide,fun no => absurd rfl no⟩,?_⟩
-    intro x mx _ p mp id
-    cases List.mem_singleton.mp mx
-    have h := shaped p (by simpa [t,Target.tls] using mp) id
-    simp only [matchesPart,Bool.and_eq_true,beq_iff_eq] at h
-    exact h.1.1.1.1.1
-  have mixes : Mixes t [] := fun _ _ no => nomatch no
-  have headers : ∀ hs, hs.length = names_in.merge_inputs.val.length → Reads names_in 0 hs → hs = [header] := fun _ => sole
-  have room : Room names_in 0 names_in.merge_inputs.val.length := by
-    intro hs few reads
-    match hs, few with
-    | [], _ => exact ⟨Nat.zero_le _,by decide⟩
-    | [h], _ =>
-      obtain rfl : h = header := by have := sole (hs := [h]) rfl reads; simpa using this
-      have : (2#usize : Std.Usize).val ≤ Std.Usize.max := by scalar_tac
-      exact ⟨this,by decide⟩
-  refine Exists.elim (merged_of_calls (τ := Unit) (d := demand) (T := fun _ => True) (most := 1) (g := shard) (shape := shape) (hash2 := fun _ => false) sel scanned tidy
-    (inp := names_in) run1 (by decide) room (by decide) (names_same _) run2 (fun hs long reads => by rw [headers hs long reads]; exact scanned_) (fun starts _ => free _ _ ?_)
+  obtain ⟨t,h⟩ := rest 2#usize rfl (dedup_out d1) merge' out'
+  have room : Room names_in 0 names_in.merge_inputs.val.length := room 2#usize (by decide)
+  refine Exists.elim (merged_of_calls (τ := Unit) (d := demand) (T := fun _ => True) (most := 1) (g := shard) (shape := shape) (hash2 := fun _ => false) h.sel h.scanned h.tidy
+    (inp := names_in) run1 (by decide) room (by decide) (names_same _) run2 (fun hs long reads => by rw [headers hs long reads]; exact scanned_) (fun starts _ => free _ _ (fortytwo ?_))
     (dedup_same _) context (placements := places) look_finds look_finds (fun _ _ => .ret rfl)
-    (fun x mx => by have := List.all_eq_true.mp finished.1 x mx; simpa using this) finished.2 trivial (by decide) ?_ ?_ (by decide) (by rw [inputs_]; rfl) ?_ run3
-    (by rw [inputs_,places_]; exact ⟨Constants.delivery.members,Constants.delivery.saved⟩) rfl acc ?_ ?_ ?_ binding mixes [] (fun _ => (1,0))) fun g ⟨_,_,merged,seated⟩ => ⟨t,g,sel,scanned,merged,seated⟩
-  · rintro b ⟨id,_,st,k,f,c,hf,rfl⟩
-    obtain ⟨hs,rows,named⟩ := _root_.bald_layout_bin_merge_names.names_read .alone names_in.storage names_in.files names_in.merge_inputs names_in.naming names_in.representatives names_in.fragments (by decide) room _ run1 _ rfl
-    have bytes := named.merge_data
-    rw [headers hs named.size named.reads] at bytes
-    obtain ⟨⟨some_,inside,_,_,one⟩,_⟩ := c.pieces k f hf
-    have one : f.len.val = 1 := one
-    unfold _root_.bald_layout_bin_merge_dedup.bytesIn at inside ⊢
-    rw [_root_.bald_layout_bin_merge_dedup.read_vec,show (names_out n1).merge_data.val = [data] from bytes] at inside ⊢
-    generalize place id = n at inside ⊢
-    match n, inside with
-    | 0, inside => exact constant one inside
-    | _+1, inside =>
-      have : startOf st k + f.len.val ≤ 0 := inside
-      omega
-  · intro x mx
-    rw [show before.secs.val = [FinishSample.section_ FinishSample.r 1#u64 6#u64] from list_vec [_] (by decide)] at mx
-    rw [List.mem_singleton.mp mx]; exact ⟨0,rfl⟩
-  · intro x mx
-    rw [show before.secs.val = [FinishSample.section_ FinishSample.r 1#u64 6#u64] from list_vec [_] (by decide)] at mx
-    rw [List.mem_singleton.mp mx]; decide
-  · intro routes
-    refine ⟨rfl,.ret (fun _ no => (by cases no)),fun _ _ => ⟨_,rfl⟩,⟨_,rfl⟩,fun _ _ => ⟨_,rfl⟩,fun _ _ _ _ _ => ⟨_,rfl⟩,routes,?_,?_⟩
-    · rw [inputs_,places_]; exact Constants.delivery.listed
-    · intro file mf p mp
-      rw [places_] at mf
-      rw [List.mem_singleton.mp mf] at mp
-      simp only [list_slice,List.mem_cons,List.not_mem_nil,or_false] at mp
-      rcases mp with rfl | rfl | rfl | rfl <;> decide
-  · intro osec regions bases first size whole
-    refine ⟨fun i o x io hx => ⟨output x,by simp [sections,hx],Nat.le_refl _,rfl,by rw [output_type]; decide,fun _ => by rw [output_flags]; rfl,by rw [output_flags]; rfl⟩,fun i o io => ?_⟩
-    have lt : i < (dedup_out d1).names.val.length := by rw [← whole.count]; exact (List.getElem?_eq_some_iff.mp io).1
-    obtain ⟨o',x,_,_,h1,h2,_,_,_,_,_,h3⟩ := whole.found i _ (List.getElem?_eq_getElem lt)
-    rw [io] at h1
-    cases h1
-    exact ⟨(0,x.size.val),by simp [sections,h2],Nat.zero_le _,by simpa using h3⟩
-  · intro j j' x x' h h' _ _ _
-    rw [inputs_] at h h'
-    have := (List.getElem?_eq_some_iff.mp h).1
-    have := (List.getElem?_eq_some_iff.mp h').1
-    simp only [List.length_singleton] at *
-    omega
-  · intro hs long reads i x hx _ p mp id
-    rw [headers hs long reads]
-    rw [inputs_] at hx
-    match i, hx with
-    | 0, hx =>
-    cases hx
-    have h := shaped p mp id
-    simp only [matchesPart,Bool.and_eq_true,beq_iff_eq] at h
-    obtain ⟨⟨⟨⟨⟨flags,align⟩,size⟩,stride⟩,plain⟩,sites⟩ := h
-    refine ⟨⟨plain,self,header,header,rfl,rfl,rfl,by decide,by rw [align]; rfl,by rw [sites]; rfl,by rw [size]; rfl,by rw [flags,stride]; rfl⟩,fun a q ha hq => .inl ?_⟩
-    simp only [sections,List.getElem?_map,Option.map_eq_some_iff] at hq
-    obtain ⟨_,_,rfl⟩ := hq
-    unfold partPermissions
-    rw [flags,output_flags]
-    rfl
+    (fun x mx => by have := List.all_eq_true.mp finished.1 x mx; simpa using this) finished.2 trivial (by decide) h.fine h.small (by decide) (by rw [inputs_]; rfl) h.ready run3
+    (by rw [inputs_,places_]; exact ⟨Constants.delivery.members,Constants.delivery.saved⟩) rfl h.accepted h.laid h.once
+    (fun hs long reads => by rw [headers hs long reads,reps]; exact h.parts) binding h.mixes [] (fun _ => (1,0))) fun g ⟨_,_,merged,seated⟩ => ⟨t,g,h.sel,h.scanned,merged,seated⟩
+  obtain ⟨hs,rows,named⟩ := _root_.bald_layout_bin_merge_names.names_read .alone names_in.storage names_in.files names_in.merge_inputs names_in.naming names_in.representatives names_in.fragments (by decide) room _ run1 _ rfl
+  rw [named.merge_data,headers hs named.size named.reads]; rfl
 
 #print axioms merged
 end bald_layout_bin_merge_finish.Together

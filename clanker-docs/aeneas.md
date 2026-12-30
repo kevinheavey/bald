@@ -4021,12 +4021,15 @@ functions of nine crates together, since one table passes through all of them.
 - [MergeStageCut](../verification/aeneas/MergeStageCut.lean): the reference may divide each section that `is_mergeable` accepts, and the
   scan of Bald's file cuts the part in the reference's edited copy.
 - [MergeStageRuns](../verification/aeneas/MergeStageRuns.lean) goes from the results of `merge_names`, `dedup_named` and `finish_merge_dedup` to
-  `Merged`, on both ways to compare strings (`merged_of_results`). What the shards keep and where the rows lead comes from `rows_rest` in
-  [MergeHandedRows](../verification/aeneas/MergeHandedRows.lean). If Bald compares hashes, no two strings of the link may share them (`NoCollision`).
+  `Merged`, for every route that leaves what `RouteLeaves` says (`merged_of_results`). `leaves_of_deduped` in
+  [MergeHandedRows](../verification/aeneas/MergeHandedRows.lean) proves that of the ordinary route, on both ways to compare strings, and `leaves_of_groups` in
+  [MergeGroupedRows](../verification/aeneas/MergeGroupedRows.lean) of the route for giant links. If Bald compares hashes, no two strings of the link may share them (`NoCollision`).
   Until 2026-12-30, `rows_inside` and `handed_of_deduped` assumed that every list of fragments that fits a scan has the hashes of its strings.
   No link meets that: the records drop 11 bits of the second hash, so other lists fit, too. Now one list for each table is enough (`Cuts_`).
 - [MergeStageCalls](../verification/aeneas/MergeStageCalls.lean): the same from the calls of the three functions (`merged_of_calls`). It assumes of the scans only what `Scanned_` says about the
   headers that `read_header` returns, and of the parts of the reference what `PartAt` says. [MergeCallsExample](../verification/aeneas/MergeCallsExample.lean) meets all of it with an object of two equal constants.
+  `merged_of_grouped_calls` has the calls of a giant link, and [MergeGroupedExample](../verification/aeneas/MergeGroupedExample.lean) meets its assumptions.
+  [MergeStageHeaders](../verification/aeneas/MergeStageHeaders.lean) has what both need of `merge_names`.
 - [MergeShard](../verification/aeneas/MergeShard.lean): `merge_shard` goes through all sections of a shard. In the end the
   table of each output name has every fragment where its result says. This holds for any table whose steps are
   `Honest`. [MergeReal](../verification/aeneas/MergeReal.lean): the two that Bald uses, `ExactMerge` and `HashedMerge`, are. The model of

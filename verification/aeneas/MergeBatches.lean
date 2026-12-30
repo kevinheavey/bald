@@ -3,7 +3,7 @@ import MergeTables
 import MergeLimits
 
 /-! The grouped route from its inputs to its tables: `dedup_in_batches` scans and places one batch after the other,
-and `Stocked` holds for its shards at the end. That threads share the table of a batch is in the model of `place_shards`. -/
+and `Stocked` holds for its shards at the end. That threads share the table of a batch is in the model of `place_shards`, in which `par` says what the table holds in the end. -/
 open Aeneas Aeneas.Std Result ControlFlow PartialLoop
 namespace bald_layout_bin_merge_dedup
 set_option linter.unusedSimpArgs false
@@ -18,7 +18,14 @@ private theorem slice_val {T : Type} (v : alloc.vec.Vec T) : v.slice.val = v.val
 private theorem made_val {T : Type} (s : Slice T) : (⟨s⟩ : alloc.vec.Vec T).val = s.val := rfl
 
 /-- What the writer of `place_shards` says: a row that was written is in the table after the join. -/
-noncomputable def writerOf (final : List MergeFrag) : bald_parallel_write.SharedMut MergeFrag := fun slot row => open Classical in decide (final[slot.val]? = some row)
+def writerOf (final : List MergeFrag) : bald_parallel_write.SharedMut MergeFrag := fun slot row => (final[slot.val]?).any (place_shards.same row)
+
+theorem same_row {a b : MergeFrag} (h : place_shards.same a b = true) : a = b := by
+  obtain ⟨a1,a2,a3,a4,a5⟩ := a
+  obtain ⟨b1,b2,b3,b4,b5⟩ := b
+  simp only [place_shards.same,Bool.and_eq_true,beq_iff_eq] at h
+  obtain ⟨⟨⟨⟨h1,h2⟩,h3⟩,rfl⟩,h5⟩ := h
+  rw [UScalar.eq_of_val_eq h1,UScalar.eq_of_val_eq h2,UScalar.eq_of_val_eq h3,UScalar.eq_of_val_eq h5]
 
 theorem writer_stores (final : List MergeFrag) :
     Stores bald_parallel_write.SharedMut0MergeFrag.Insts.Bald_layout_bin_merge_groupedRows (writerOf final) final := by
@@ -26,7 +33,10 @@ theorem writer_stores (final : List MergeFrag) :
   have ran : (if writerOf final slot row then ok () else fail .undef) = ok u := ran
   split at ran
   · rename_i yes
-    simpa [writerOf] using yes
+    unfold writerOf at yes
+    cases at_ : final[slot.val]? with
+    | none => rw [at_] at yes; cases yes
+    | some x => rw [at_] at yes; rw [same_row yes]
   · simp at ran
 
 /-- One shard's part of a batch. -/
@@ -49,13 +59,39 @@ theorem place_sound (shard : Shard) (sh : Std.Usize) (small_ : sh.val < 32) (gro
   simp only [made_val]
   exact h
 
-theorem settled_fits {α : Type} {Fits : α → Prop} : Gives (bald_par.settled Fits) Fits := by
-  intro r ran
-  unfold bald_par.settled at ran
-  split at ran
-  · rename_i h
-    exact result_same ran ▸ h.choose_spec
-  · simp at ran
+/-- The shards, one after another -/
+theorem shards_placed (grouped : Grouped) (inputs : Inputs) (final) : ∀ (shards : List Shard) (k : Nat), Gives (place_shards.go grouped inputs final k shards) fun r => r.length = shards.length ∧
+    ∀ (j : Nat) (shard : Shard) (sh : Std.Usize), shards[j]? = some shard → sh.val = k + j → ∃ after, r[j]? = some after ∧ Shard.place shard sh grouped inputs final = ok after
+  | [], k => Gives.ret ⟨rfl,fun _ _ _ no => by simp at no⟩
+  | shard :: rest, k => by
+    refine Gives.step fun sh index_ => Gives.step fun after placed => Gives.step fun more others => Gives.ret ?_
+    obtain ⟨size,all⟩ := shards_placed grouped inputs final rest (k+1) more others
+    have is : sh.val = k := by
+      unfold bald_par.index at index_
+      split at index_
+      · rw [← result_same index_]; simp
+      · simp at index_
+    refine ⟨by simp [size],fun j s u at_ eq => ?_⟩
+    match j, at_ with
+    | 0, at_ =>
+      cases at_
+      obtain rfl : sh = u := UScalar.eq_of_val_eq (by omega)
+      exact ⟨after,rfl,placed⟩
+    | j+1, at_ => exact all j s u at_ (by omega)
+
+theorem place_shards_sound (par : bald_par.Par) (shards : Slice Shard) (grouped : Grouped) (inputs : Inputs) (frags : Slice MergeFrag) :
+    Gives (place_shards par shards grouped inputs frags) fun r => r.1.val.length = shards.val.length ∧ r.2.val.length = frags.val.length ∧
+      ∀ (sh : Std.Usize) (shard : Shard), shards.val[sh.val]? = some shard → ∃ after, r.1.val[sh.val]? = some after ∧ Shard.place shard sh grouped inputs (writerOf r.2.val) = ok after := by
+  unfold place_shards
+  refine Gives.step fun after placed => ?_
+  obtain ⟨size,all⟩ := shards_placed grouped inputs _ shards.val 0 after placed
+  split
+  · rename_i fits
+    have made {α : Type} (l : List α) (h) : (Slice.from l h).val = l := by simp
+    refine Gives.ret ⟨by rw [made]; exact size,by rw [made,List.length_map,List.length_range],fun sh shard at_ => ?_⟩
+    obtain ⟨after,h1,h2⟩ := all sh.val shard sh at_ (by omega)
+    exact ⟨after,by rw [made]; exact h1,h2⟩
+  · exact fun _ no => by simp at no
 
 /-- A batch: every shard places its fragments, and each section gets its table. -/
 theorem place_all_sound (par : bald_par.Par) (storage : bald_input_storage.LinkStorage) (shards : Slice Shard) (grouped : Grouped) (inputs : Inputs)
@@ -89,7 +125,7 @@ theorem place_all_sound (par : bald_par.Par) (storage : bald_input_storage.LinkS
     simp
   refine Gives.step fun p placed_ => ?_
   obtain ⟨shards1,frags1⟩ := p
-  obtain ⟨many,long_,each⟩ := settled_fits _ placed_
+  obtain ⟨many,long_,each⟩ := place_shards_sound _ _ _ _ _ _ placed_
   dsimp only at many long_ each
   have inside : ∀ s ∈ grouped.frag_start.val, s.val ≤ frags1.val.length := by
     intro s ms
@@ -106,5 +142,6 @@ theorem place_all_sound (par : bald_par.Par) (storage : bald_input_storage.LinkS
   exact Gives.ret ⟨frags1.val,new,many,each,all_,by omega,tables_⟩
 
 #print axioms place_sound
+#print axioms place_shards_sound
 #print axioms place_all_sound
 end bald_layout_bin_merge_dedup

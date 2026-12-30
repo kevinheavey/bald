@@ -95,6 +95,9 @@ def NamesFound := FinishSample.shown
 /-- `merge_names`, `dedup_named` and `finish_merge_dedup` for two equal constants. -/
 def CallsRun := Together.shown
 
+/-- The same with `dedup_grouped`, as in a giant link. -/
+def GroupedRun := Together.grouped_shown
+
 /-- Ten bytes of the first section go behind the 26 merged ones. The placements are in the first section, in the second and in none. -/
 def TailMoved : Option (List Nat × List (List Nat)) :=
   match (append_tails none (FinishSample.slice [(0#u32,10#u64,4#u64)]) (FinishSample.slice [FinishSample.section_ FinishSample.r 26#u64 2#u64,FinishSample.section_ FinishSample.s 6#u64 2#u64])
