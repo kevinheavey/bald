@@ -244,7 +244,7 @@ Three kinds of body are left out: those that name data or element segments, whos
 
 These proofs about strings assume:
 
-- `LaysOut` in `merge_ok` is what `lay_out_wide` proves for a 64-bit host. Each translation has its own copy of the types.
+- `LaysOut` in `merge_ok` is what `lay_out_wide` and `lay_out_only` prove for a 64-bit host. Each translation has its own copy of the types.
 - `Mapped`: `PieceIndex` is a map. It stores them in two ways, and neither is proved.
 - Each segment is in one group, once.
 - `Honest`: the workers of `lay_out` leave in the table what they wrote there. `UninitVec` is unsafe Rust, which Aeneas doesn't translate.
@@ -486,7 +486,7 @@ from it, and `numbers_of` in [WasmLinkNumbered](../verification/WasmLinkNumbered
 hypotheses.
 
 `grouped` in [WasmDataGroups](../verification/aeneas/WasmDataGroups.lean) is about `by_output_segment`, which orders the list first. It only moves the segments, its
-boundaries span the list, and the segments between two boundaries have one name and are all thread-local or all not.
+boundaries span the list, and the segments between two boundaries are all those with one name that are thread-local, or all that are not, in the order of the list.
 
 Given, but not proved yet: every segment in the list exists and has an alignment below 2^64, and strings start inside their pool. Links with a saved plan (`replan`) are left out.
 
@@ -505,10 +505,13 @@ such names (`ranges_exact` in [WasmRange](../verification/aeneas/WasmRange.lean)
 - `__rodata_start` and `__rodata_end` are around all read-only data (`read_only_ok`), which are the last two fields of `Named`.
 - Nothing of a section `x` is outside `__start_x` and `__stop_x` (`bounds_within`).
 - For a section without strings, `Run.walk` in [WasmPlaceWalk](../verification/aeneas/WasmPlaceWalk.lean) gives the claim's `Walk`, so there are no gaps. `segments_ok` says that
-  each output segment without strings is such a run (`Runs`).
+  each output segment without strings is such a run (`Runs`), and `grouped` that it has all segments of its name, in the order of the list.
+- For merged strings, `encloses_strings` in [WasmLinkEnclosed](../verification/WasmLinkEnclosed.lean) gives the claim's `Encloses`. `pools_ok` in
+  [MergeStringPools](../verification/aeneas/MergeStringPools.lean) says that a pool has all strings of its segments (`Pooled`) and nothing else (`Pure`).
 
-They assume that each number lies in the range that `assign` passes for its segment (`Placed`), and that a section is one output segment, in the order of the files.
-For strings, it isn't proved yet that the section holds each of them and nothing else.
+They assume that each number lies in the range that `assign` passes for its segment (`Placed`). Not proved yet: `Names::get` keeps a name that C can spell, and the list of live
+segments is in the order of the files. In all links of the tests in `wasm_links`, segments of such a section without strings were next to each other, in this order and without gaps.
+A section in which only some segments have strings is left out.
 
 ## What is assumed
 

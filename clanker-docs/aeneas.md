@@ -2396,6 +2396,9 @@ and [LeFields](../verification/aeneas/LeFields.lean).
   give it, and fails only past a million types.
 - [WasmPlaceAll](../verification/aeneas/WasmPlaceAll.lean): Bald's data segments are aligned, one after another and apart, with merged
   strings in pools. [More](wasm-link-claim.md#where-bald-places-data).
+- [WasmRange](../verification/aeneas/WasmRange.lean): `__start_x` and `__stop_x` are the first start and the last end of the section's segments. `ranges` takes
+  the segments as an iterator and where each one is as a closure, so the proof needs nothing about objects or pools.
+  [More](wasm-link-claim.md#the-stack-the-heap-and-the-names-of-these-places).
 - [WasmReplayMeaning](../verification/aeneas/WasmReplayMeaning.lean): Bald reads files, and loads archive members, in the
   Lean linker's order. [What it says and assumes](wasm-link-claim.md#the-order-of-the-files). A structure that holds a `dyn Fn` lives in a
   higher universe, so [WasmReplay](../verification/aeneas/WasmReplay.lean) has its own `bind_ok`, and `folds` and `walks` for loops over slices.

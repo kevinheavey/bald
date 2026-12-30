@@ -3726,8 +3726,7 @@ threads and on types held for 114 links, half of them with threads. They are pro
 
 **Next:**
 
-1. That a section with `__start_` and `__stop_` is one output segment (from `by_output_segment`), and that its strings are all there
-   (from [`Strings::merge`](wasm-link-claim.md#stages)). [The rest of `Bounds`](wasm-link-claim.md#the-stack-the-heap-and-the-names-of-these-places) is proved.
+1. That `Names::get` keeps the names of sections that C can spell. [The rest of `Bounds`](wasm-link-claim.md#the-stack-the-heap-and-the-names-of-these-places) is proved.
 2. The rest of `Begins`: memory that is imported, and where thread-locals lie, with [stream 138](#stream-138-webassembly-numbers).
 3. That `image::append` and `layout::prepare` pass the right numbers. What `runs_counted` asks of the reader of objects (`Sources`).
 4. The linker's own names.

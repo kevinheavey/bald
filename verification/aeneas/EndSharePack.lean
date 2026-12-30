@@ -133,7 +133,8 @@ theorem rooms_ok : ∀ (sizes : List Std.Usize) {iter : alloc.vec.into_iter.Into
       (∀ (i : Nat) (b : Std.Usize), bs[i]? = some b → b.val = base.val+((rs.take i).map (·.val.length)).sum) ∧
       (∀ (s : Room) (w : alloc.vec.Vec Room) (olds ws : List Room), w.val = olds ++ ws → s.val.length = room'.val.length →
         ws.map (·.val.length) = rs.map (·.val.length) →
-        ∃ (s' : Room) (w' : alloc.vec.Vec Room), back' s w = back s' w' ∧ s'.val = (ws.map (·.val)).flatten ++ s.val ∧ w'.val = olds) := by
+        ∃ (s' : Room) (w' : alloc.vec.Vec Room), back' s w = back s' w' ∧ s'.val = (ws.map (·.val)).flatten ++ s.val ∧ w'.val = olds) ∧
+      rs.map (·.val.length) = sizes.map (·.val) := by
   intro sizes
   induction sizes with
   | nil =>
@@ -151,7 +152,7 @@ theorem rooms_ok : ∀ (sizes : List Std.Usize) {iter : alloc.vec.into_iter.Into
     subst none_
     cases same hx
     cases same run
-    refine ⟨[], [], by simp, by simp, rfl, rfl, by simp, by simp, fun s w olds ws all len map_ => ⟨s, w, rfl, ?_, ?_⟩⟩
+    refine ⟨[], [], by simp, by simp, rfl, rfl, by simp, by simp, fun s w olds ws all len map_ => ⟨s, w, rfl, ?_, ?_⟩, rfl⟩
     · rw [List.map_eq_nil_iff.mp map_]; rfl
     · rw [all, List.map_eq_nil_iff.mp map_, List.append_nil]
   | cons size sizes ih =>
@@ -191,8 +192,8 @@ theorem rooms_ok : ∀ (sizes : List Std.Usize) {iter : alloc.vec.into_iter.Into
     have next_ := plus (by first | exact .inl h6 | exact .inr h6) (by omega)
     have wide : r.val.length = size.val := by rw [front]; simp; omega
     have left : room1.val.length = room.val.length-size.val := by rw [rear]; simp
-    obtain ⟨rs, bs, a, b, c, d, total, e, f⟩ := ih tail run (by omega)
-    refine ⟨r :: rs, base :: bs, by simp [a, grown], by simp [b, pushed h5], by simp [c], by simp [d], by simp [wide]; omega, ?_, ?_⟩
+    obtain ⟨rs, bs, a, b, c, d, total, e, f, g⟩ := ih tail run (by omega)
+    refine ⟨r :: rs, base :: bs, by simp [a, grown], by simp [b, pushed h5], by simp [c], by simp [d], by simp [wide]; omega, ?_, ?_, by simp [wide, g]⟩
     · intro i v at_
       cases i with
       | zero => cases at_; simp
@@ -452,11 +453,11 @@ theorem assumed {T : Type} {v : bald_parallel_write.UninitVec T} {out : alloc.ve
 def Honest : Prop := ∀ (v : bald_parallel_write.UninitVec Std.U64) final back, bald_parallel_write.UninitVec.writer v = ok (final, back) →
   ∀ slot o, final slot o = true → (back final).val[slot.val]? = some (some o)
 
-/-- **The table:** `start` bytes, then the names that own their bytes. Each name is where its entry says. -/
+/-- **The table:** `start` bytes, then the names that own their bytes, and no more. Each name is where its entry says. -/
 theorem pack_ok (honest : Honest (σ := σ)) {par : Option bald_par.Par} {names : Slice (Slice Std.U8)} {sorted : Slice Key} {start : Std.Usize}
     (small : sorted.val.length+2^14 ≤ Std.Usize.max)
     {bytes : alloc.vec.Vec Std.U8} {offsets : alloc.vec.Vec Std.U64} (run : pack par names sorted start = ok (bytes, offsets)) :
-    ∃ front rest, front.length = start.val ∧ bytes.val = front ++ packed 0#u8 none (lines names sorted) ++ rest ∧
+    ∃ front, front.length = start.val ∧ bytes.val = front ++ packed 0#u8 none (lines names sorted) ∧
       ∀ j, j < sorted.val.length → ∃ (k : Key) (n : Name) (o : Std.U64), sorted.val[j]? = some k ∧ (lines names sorted)[j]? = some n ∧
         offsets.val[k.2.val]? = some o ∧ o.val = start.val+(packed 0#u8 none ((lines names sorted).take (j+1))).length-1-n.length := by
   unfold pack at run
@@ -519,7 +520,26 @@ theorem pack_ok (honest : Honest (σ := σ)) {par : Option bald_par.Par} {names 
     simp
   obtain ⟨le, head_, room_, join⟩ := cut_
   have cap := strings.property
-  obtain ⟨rs, bs, a, b, c, d, total, base_, final_⟩ := rooms_ok sizes.val rfl h18 (by omega)
+  obtain ⟨rs, bs, a, b, c, d, total, base_, final_, widths⟩ := rooms_ok sizes.val rfl h18 (by omega)
+  -- The table is as long as its parts.
+  have none_ : room1.val = [] := by
+    have all_ := core.iter.traits.iterator.Iterator.Yields.ofSlice (alloc.vec.Vec.deref sizes) 0
+    rw [List.drop_zero, show (alloc.vec.Vec.deref sizes).val = sizes.val from Slice.from_val _ _] at all_
+    cases same h7
+    obtain ⟨sum, one, two, value⟩ := all_.sumUsize (by rw [← widths]; omega)
+    have sum_ : i3 = sum := by first | exact same (h8.symm.trans one) | exact same (h8.symm.trans two)
+    have most : i4.val ≤ start.val+i3.val := by
+      first
+        | (have both := UScalar.add_equiv start i3
+           rw [h9] at both
+           exact Nat.le_of_eq both.2.1)
+        | (cases lifted h9
+           exact Nat.le_trans (Nat.le_of_eq (Std.Usize.wrapping_add_val_eq start i3)) (Nat.mod_le _ _))
+    have long : strings.val.length = i4.val := by
+      have := same h10
+      rw [← this]; simp
+    rw [← widths] at value
+    exact List.eq_nil_of_length_eq_zero (by rw [sum_, value] at most; omega)
   have empty : ∀ (T : Type) (n : Std.Usize), (alloc.vec.Vec.with_capacity T n).val = [] := fun T n => by simp [alloc.vec.Vec.with_capacity]
   rw [empty, List.nil_append] at a b
   have head1_ : head1.val.length = start.val := by
@@ -601,12 +621,12 @@ theorem pack_ok (honest : Honest (σ := σ)) {par : Option bald_par.Par} {names 
   have joined := join head1 s2 head1_ (by rw [s2_, List.length_append, List.length_map]; omega)
   obtain ⟨all_, is⟩ := assumed done_
   rw [joined, s2_] at all_ is
-  refine ⟨head1.val.filterMap id, room1.val.filterMap id, ?_, ?_, fun j lt => ?_⟩
+  refine ⟨head1.val.filterMap id, ?_, ?_, fun j lt => ?_⟩
   · have ready : head1.val.all (·.isSome) = true := by
       rw [List.all_append, Bool.and_eq_true] at all_; exact all_.1
     rw [← head1_]
     exact kept_length ready
-  · rw [is, List.filterMap_append, List.filterMap_append, List.append_assoc]
+  · rw [is, none_, List.append_nil, List.filterMap_append]
     simp [List.filterMap_map]
   · obtain ⟨i, c, at_, lo, hi⟩ := covers.at_ j (Nat.zero_le _) lt
     obtain ⟨r, room_at⟩ : ∃ r, rs[i]? = some r := ⟨_, List.getElem?_eq_getElem (by rw [many]; exact (List.getElem?_eq_some_iff.mp at_).1)⟩

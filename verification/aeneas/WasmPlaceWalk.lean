@@ -81,5 +81,41 @@ theorem Run.walk {l : Link} {im : Image} {n e : Nat} {rows : List (Nat × Nat)} 
       have start : Run x ((m, k) :: rest) (x :: xs) e := .cons ⟨Nat.le_refl _, least.2.1, by have := least.2.2; have := least.1; omega⟩ more
       exact (start.walk' (.cons one others)).1
 
+/-- What `Runs` says of one output segment. `grouped` in [WasmDataGroups](WasmDataGroups.lean) says which segments that is. -/
+theorem Runs.run {r : Rules Key} {strings : Key → Bool} {data : List Key} : ∀ {starts : List Nat} {xs : List Nat} {s : Nat}, Runs r strings data starts xs →
+    starts.head? = some s → starts.Pairwise (· ≤ ·) → ∀ {k a b : Nat}, starts[k]? = some a → starts[k+1]? = some b →
+    (∀ k ∈ (data.drop a).take (b-a), strings k = false) →
+    ∃ n e, Run n (((data.drop a).take (b-a)).map fun k => (2^r.align k, r.size k)) ((xs.drop (a-s)).take (b-a)) e := by
+  intro starts
+  induction starts with
+  | nil => intro _ _ _ h; cases h
+  | cons c rest ih =>
+    intro xs s h head sorted k a b ha hb free
+    have : c = s := by simpa using head
+    subst this
+    cases rest with
+    | nil => simp at hb
+    | cons d rest =>
+      have order := List.pairwise_cons.mp sorted
+      cases k with
+      | zero =>
+        have : c = a := by simpa using ha
+        subst this
+        have : d = b := by simpa using hb
+        subst this
+        simpa using h.1 free
+      | succ k =>
+        have ha : (d :: rest)[k]? = some a := by simpa using ha
+        have hb : (d :: rest)[k+1]? = some b := by simpa using hb
+        obtain ⟨n, e, run⟩ := ih h.2 rfl order.2 ha hb free
+        have le : d ≤ a := by
+          rcases List.mem_cons.mp (List.mem_of_getElem? ha) with rfl | mem
+          · exact Nat.le_refl _
+          · exact (List.pairwise_cons.mp order.2).1 a mem
+        have := order.1 d List.mem_cons_self
+        rw [List.drop_drop, show d-c+(a-d) = a-c by omega] at run
+        exact ⟨n, e, run⟩
+
 #print axioms Run.walk
+#print axioms Runs.run
 end WasmPlace

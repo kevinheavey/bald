@@ -1,6 +1,7 @@
 import WasmRange
 import WasmCustomNames
 import WasmLinkNumbered
+import WasmLinkEnclosed
 
 /-! The names of read-only data and of the ends of sections, in terms of the claim. -/
 open Aeneas Aeneas.Std Result bald_wasm_memory_values
@@ -148,7 +149,7 @@ theorem bounds_within {empty : Std.U64} {l : Link} {im : Image} {rows : List Row
   · cases mem
 
 /-- **`__start_` and `__stop_`** are the first start and the last end of the section's segments. `Run.walk` in
-[WasmPlaceWalk](WasmPlaceWalk.lean) goes on from here. -/
+[WasmPlaceWalk](WasmPlaceWalk.lean) goes on from here, and `encloses_strings` in [WasmLinkEnclosed](../WasmLinkEnclosed.lean) if there are strings. -/
 theorem bounds_ends {v : Table} {q : Str} {empty : Std.U64} {spans : List (Nat × Nat)} (right : ∀ r, look v q = some r → Around r spans) {a b : Nat}
     (start : Gives v q empty true a) (stop : Gives v q empty false b) :
     spans = [] ∧ a = b ∨ (∀ s ∈ spans, a ≤ s.1) ∧ (∃ s ∈ spans, s.1 = a) ∧ (∀ s ∈ spans, s.2 ≤ b) ∧ ∃ s ∈ spans, s.2 = b := by
