@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Translate crates, build them with Blood and compare every test with Rust.
 
-    check.py [--json FILE] CRATE...
+    check.py [--stage] [--json FILE] CRATE...
 
 A crate passes when it translates without a refusal, Blood builds it, both
 sides have the same tests, and every test has the same outcome. A crate with
@@ -9,6 +9,14 @@ refusals can only be `partial`: what does not reach them is built and tested
 too, to find wrong translations early, but the crate does not count. Each Blood
 test runs in a process of its own. Nothing here is taken as equal because it
 could not be run.
+
+Blood builds only what the tests reach. With --stage, `blood check` also looks
+at every function that no test reaches: a crate with one that Blood rejects is
+`rejected`, whatever its tests say. A crate without tests then `builds`,
+which is no pass: nothing was compared. Bald's test programs are not built for
+such crates.
+
+Blood's store and Bald's test program are deleted once a crate is judged.
 """
 import argparse
 import concurrent.futures
@@ -49,14 +57,27 @@ def tool_environment():
 ENV = tool_environment()
 
 
-def rust_binaries(crates):
-    """Build the Rust tests of all crates.
+def blood(command, out):
+    """Run Blood on one crate, with a store that is deleted afterwards: they take 90 MB each."""
+    with tempfile.TemporaryDirectory() as store:
+        return run(["blood", *command, "--db", store], env=ENV, cwd=out)
+
+
+def has_tests(crate):
+    """Whether a crate's text has a test. The translator lists the tests too, so a wrong no is seen."""
+    files = (f for d in ("src", "tests") for f in (BALD / "crates" / crate / d).rglob("*.rs"))
+    return any(re.search(r"\btest\b", f.read_text()) for f in files)
+
+
+def rust_binaries(crates, tests=True):
+    """Build the Rust tests of all crates, or only what the crates need.
 
     By crate: the paths of the test programs, the translator's arguments, and
     the arguments and environment for rustc.
     """
-    command = ["cargo", "test", "--profile", "ci-test", "--no-run", "--lib", "--tests", "--message-format=json", "--no-fail-fast"]
-    done = run(command + [f"-p={c}" for c in crates], 3600, cwd=BALD)
+    command = ["test", "--no-run", "--lib", "--tests", "--no-fail-fast"] if tests else ["build", "--lib"]
+    command = ["cargo", *command, "--profile", "ci-test", "--message-format=json", *(f"-p={c}" for c in crates)]
+    done = run(command, 3600, cwd=BALD, env=dict(os.environ, CARGO_INCREMENTAL="0"))
     if done.returncode:
         sys.exit(done.stderr[-4000:])
     found, libraries, builds, programs = {}, {}, {}, {}
@@ -225,7 +246,15 @@ def rejections(output, out):
     return list(dict.fromkeys(found))
 
 
-def check(crate, binaries, libraries):
+def check(crate, binaries, libraries, stage=False):
+    try:
+        return judged(crate, binaries, libraries, stage)
+    finally:
+        for _, binary in binaries:
+            Path(binary).unlink(missing_ok=True)
+
+
+def judged(crate, binaries, libraries, stage):
     source, out = BALD / "crates" / crate, OUT / crate
     out.mkdir(parents=True, exist_ok=True)
     (out / "externs.txt").write_text(" ".join(libraries))
@@ -244,12 +273,15 @@ def check(crate, binaries, libraries):
     package = crate.replace("-", "_")
     program = out / "program"
     program.unlink(missing_ok=True)
-    done = run(["blood", "build", f"{package}.main", "--release", "--symbols", "-o", program], env=ENV, cwd=out)
+    done = blood(["build", f"{package}.main", "--release", "--symbols", "-o", program], out)
     if done.returncode or not program.exists():
         said = done.stdout + done.stderr
         result["rejected"] = rejections(said, out)
         result["detail"] = "\n".join([*result["rejected"][:20], refusals[:3000], said[:3000]])
         return result
+    if stage:
+        done = blood(["check", "--all-errors"], out)
+        result["unreached"] = rejections(done.stdout + done.stderr, out) or [done.stderr[-600:]] if done.returncode else []
     result["stage"] = "test"
     rust = rust_outcomes(crate, binaries)
     listed = [line.split("\t") for line in (out / "tests.tsv").read_text().splitlines()]
@@ -275,23 +307,35 @@ def check(crate, binaries, libraries):
     if not problems:
         result["reached"] = (out / "reached.txt").read_text().splitlines()
         result["stage"] = {1: "partial", 4: "uncalled"}.get(status, "pass" if result["tests"] else "untested")
+    if stage and result["stage"] == "untested":
+        result["stage"] = "unbuilt" if result["unreached"] else "builds"
     return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--json", type=Path)
+    parser.add_argument("--stage", action="store_true", help="also check what no test reaches, and crates without tests")
     parser.add_argument("crates", nargs="+")
     args = parser.parse_args()
+    if args.json:
+        # A run that is cut off leaves no older answer behind.
+        args.json.unlink(missing_ok=True)
     version = run(["blood", "--version"], env=ENV).stdout
     if BLOOD not in version:
         sys.exit(f"Blood {BLOOD} is needed, found {version!r}")
-    built = run(["cargo", "build", "--release"], 1200, cwd=HERE)
+    built = run(["cargo", "build", "--release"], 1200, cwd=HERE, env=dict(os.environ, CARGO_INCREMENTAL="0"))
     if built.returncode:
         sys.exit(built.stderr)
-    binaries, libraries, _ = rust_binaries(args.crates)
+    binaries, libraries = {}, {}
+    untested = {c for c in args.crates if args.stage and not has_tests(c)}
+    for crates, tests in (([c for c in args.crates if c not in untested], True), (sorted(untested), False)):
+        if crates:
+            found, given, _ = rust_binaries(crates, tests)
+            binaries |= found
+            libraries |= given
     with concurrent.futures.ThreadPoolExecutor(max(1, (os.cpu_count() or 2) - 1)) as pool:
-        results = list(pool.map(lambda c: check(c, binaries.get(c, []), libraries[c]), args.crates))
+        results = list(pool.map(lambda c: check(c, binaries.get(c, []), libraries[c], args.stage), args.crates))
     # A function that depends on its caller is translated with the crate that has one.
     reached = {}
     for r in results:
@@ -303,10 +347,14 @@ def main():
             if all(place in reached for place in places):
                 r["stage"] = "pass"
                 r["callers"] = sorted({reached[place] for place in places})
+        if r["stage"] == "pass" and r.get("unreached"):
+            r["stage"] = "rejected"
     for r in results:
         print(f"{r['stage']:9} {r['agree']:3}/{r['tests']:<3} {r['crate']}")
         if r["stage"] != "pass":
             print("    " + r["detail"][:1500].replace("\n", "\n    "))
+        for said in r.get("unreached", []):
+            print(f"    no test reaches it: {said}")
     passed = [r for r in results if r["stage"] == "pass"]
     tests = sum(r["tests"] for r in passed)
     part = [r for r in results if r["stage"] == "partial"]
@@ -314,12 +362,22 @@ def main():
     lonely = [r for r in results if r["stage"] == "uncalled"]
     print(f"{len(lonely)} have functions without a caller to translate them for; their {sum(r['tests'] for r in lonely)} tests agree")
     print(f"{len(passed)} of {len(results)} crates pass; their {tests} tests agree")
+    if args.stage:
+        print(f"{sum(r['stage'] == 'rejected' for r in results)} would pass, but have functions that Blood rejects and no test reaches")
+        builds = [r for r in results if r["stage"] == "builds"]
+        bare = len(builds) + sum(r["stage"] == "unbuilt" for r in results)
+        print(f"{len(builds)} of {bare} crates without tests build; these are no passes")
+        whole = sum(r.get("unreached") == [] for r in lonely)
+        print(f"{whole} of the {len(lonely)} with functions without a caller build, apart from those functions")
+        print(f"{sum(bool(r.get('unreached')) for r in results)} in all have functions that Blood rejects and no test reaches")
     for r in results:
         if r.get("fail"):
             print(f"{r['crate']}: these agree because they fail in Rust too: {', '.join(r['fail'])}")
     if args.json:
-        args.json.write_text(json.dumps(results, indent=1) + "\n")
-    sys.exit(len(passed) != len(results))
+        partly = args.json.with_name(f"{args.json.name}.part")
+        partly.write_text(json.dumps(results, indent=1) + "\n")
+        partly.replace(args.json)
+    sys.exit(any(r["stage"] not in ("pass", "builds") for r in results))
 
 
 if __name__ == "__main__":

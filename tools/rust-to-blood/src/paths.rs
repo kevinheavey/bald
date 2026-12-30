@@ -31,8 +31,14 @@ impl Named {
 
 impl<'tcx> Tr<'tcx> {
     pub fn named(&self, t: Ty<'tcx>) -> Option<Named> {
-        let ty::Adt(def, _) = t.kind() else { return None };
+        let ty::Adt(def, args) = t.kind() else { return None };
         Some(match self.path(def.did()).as_str() {
+            // An owned name, since shared ones never change.
+            "std::boxed::Box" | "std::sync::Arc" | "std::rc::Rc" => match self.named(args.type_at(0))? {
+                Named::Path => Named::PathBuf,
+                Named::OsStr => Named::OsString,
+                _ => return None,
+            },
             "std::path::Path" => Named::Path,
             "std::path::PathBuf" => Named::PathBuf,
             "std::ffi::OsStr" => Named::OsStr,
@@ -63,7 +69,8 @@ impl<'tcx> Tr<'tcx> {
     pub fn file_type(&self, path: &str) -> Option<&'static str> {
         Some(match path {
             "std::path::PathBuf" => "rs.PathBuf",
-            "std::ffi::OsString" | "bstr::BString" => "Vec<u8>",
+            // A finder is what it looks for.
+            "std::ffi::OsString" | "bstr::BString" | "memchr::memmem::Finder" => "Vec<u8>",
             "std::path::Component" => "rs.Component",
             "std::path::PrefixComponent" => "rs.PrefixComponent",
             "std::path::Prefix" => "rs.Prefix",
@@ -76,7 +83,7 @@ impl<'tcx> Tr<'tcx> {
             "std::fs::FileType" => "std.sys.FileKind",
             "std::fs::DirEntry" => "rs.DirEntry",
             "std::fs::ReadDir" => "rs.IntoIter<Result<rs.DirEntry, rs.IoError>>",
-            _ => return None,
+            _ => return crate::outside::outside_type(path),
         })
     }
 }
@@ -280,7 +287,6 @@ impl<'tcx> Cx<'_, 'tcx> {
         let ty::Adt(def, _) = t.kind() else { return None };
         match self.tr.path(def.did()).as_str() {
             "std::path::Display" | "std::ffi::os_str::Display" => Some(format!("rs.lossy({x})")),
-            "bstr::BStr" | "bstr::BString" => Some(format!("rs.lossy({x})")),
             "std::io::Error" => Some(format!("rs.IoError.text({x})")),
             "std::env::JoinPathsError" => Some("\"path segment contains separator `:`\"".into()),
             "std::process::ExitStatus" => Some(format!("rs.ExitStatus.text({x})")),
@@ -326,8 +332,6 @@ impl<'tcx> Cx<'_, 'tcx> {
                 }
                 self.name_arg(args[0])?
             }
-            ("ByteSlice", "as_bstr" | "as_bytes") => self.name_arg(args[0])?,
-            ("BStr", "new") => self.name_arg(args[0])?,
             ("BString", "new") | ("Default", "default") if self.tr.named(output) == Some(Named::BString) => "[]".into(),
             ("BString", "from") => {
                 let x = self.val(args[0])?;

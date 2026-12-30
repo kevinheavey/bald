@@ -15,20 +15,25 @@ extern crate rustc_lexer;
 extern crate rustc_middle;
 extern crate rustc_span;
 
+mod any;
 mod arena;
 mod array_keys;
 mod behind;
+mod carried;
 mod collections;
+mod commutes;
+mod dynamic;
 mod entries;
 mod errors;
 mod exprs;
 mod fallible;
+mod features;
 mod fields;
 mod fmt;
 mod found;
-mod functions;
 mod gaps;
 mod guards;
+mod hash_items;
 mod hashing;
 mod host;
 mod ints;
@@ -45,28 +50,34 @@ mod moved;
 mod once;
 mod or_insert;
 mod order;
+mod outside;
 mod parallel;
 mod parts;
 mod paths;
 mod pats;
 mod perhaps;
+mod pieces;
 mod pod;
 mod regions;
 mod replaced;
+mod room;
 mod scopes;
 mod searched;
 mod shared;
+mod statics;
+mod tables;
 mod threads;
 mod times;
 mod tr;
 mod turns;
 mod twins;
 mod utf16;
+mod writers;
 
 use rustc_attr_ir::AttributeKind;
 use rustc_driver::{Callbacks, Compilation};
 use rustc_hir::def::DefKind;
-use rustc_middle::ty::TyCtxt;
+use rustc_middle::ty::{self, TyCtxt};
 use std::path::{Path, PathBuf};
 
 const RUNTIME: &str = include_str!("../runtime/rs.blood");
@@ -89,9 +100,14 @@ struct Test {
     ignored: bool,
 }
 
-impl Callbacks for Translate {
-    fn after_analysis<'tcx>(&mut self, _: &rustc_interface::interface::Compiler, tcx: TyCtxt<'tcx>) -> Compilation {
-        let mut tr = tr::Tr::new(tcx, self.package.clone(), self.merged.clone());
+impl Translate {
+    /// Translate everything, with the locks of `cells` as cells.
+    fn translated<'tcx>(
+        &self,
+        tcx: TyCtxt<'tcx>,
+        cells: Vec<ty::Ty<'tcx>>,
+    ) -> (tr::Tr<'tcx>, Vec<Test>, Vec<(String, String)>) {
+        let mut tr = tr::Tr::new(tcx, self.package.clone(), self.merged.clone(), cells);
         tr.check_storage();
         let mut tests = Vec::new();
         let mut benches = Vec::new();
@@ -109,13 +125,45 @@ impl Callbacks for Translate {
             let ignored = rustc_attr_ir::find_attr!(tcx, id, AttributeKind::Ignore { .. });
             tests.push(Test { path, function: tr.root(id), expected, ignored });
         }
-        let mut benches: Vec<_> = benches.into_iter().map(|(path, id)| (path, tr.root(id))).collect();
+        let benches: Vec<_> = benches.into_iter().map(|(path, id)| (path, tr.root(id))).collect();
         tr.public_roots();
         tr.run();
         tr.check_trapped();
         tr.check_quiet();
         tr.check_held();
         tr.check_blocked();
+        (tr, tests, benches)
+    }
+}
+
+impl Callbacks for Translate {
+    fn after_analysis<'tcx>(&mut self, _: &rustc_interface::interface::Compiler, tcx: TyCtxt<'tcx>) -> Compilation {
+        let (mut tr, tests, mut benches) = self.translated(tcx, Vec::new());
+        // See `locks`: some locks may have to be cells.
+        let gained =
+            |tr: &tr::Tr<'tcx>| (tests.iter().filter(|t| !tr.failed.contains(&t.function)).count(), tr.fns.len());
+        let (mut cells, mut wanted) = (Vec::new(), tr.wanted.clone());
+        // What is refused behind the locks, where cells alone are no gain.
+        let mut behind = Vec::new();
+        loop {
+            wanted.retain(|of| !cells.contains(of));
+            if wanted.is_empty() {
+                break;
+            }
+            for of in wanted.drain(..) {
+                if !cells.contains(&of) {
+                    cells.push(of);
+                }
+            }
+            let again = self.translated(tcx, cells.clone());
+            wanted = again.0.wanted.clone();
+            if gained(&again.0) > gained(&tr) {
+                (tr, _, benches) = again;
+                behind.clear();
+            } else {
+                behind = again.0.errors;
+            }
+        }
         let known = tr.errors.len();
         self.uncalled = tr.report_uncalled() > 0;
         self.refused = tr.errors.len();
@@ -128,6 +176,13 @@ impl Callbacks for Translate {
             let at = tcx.sess.source_map().span_to_diagnostic_string(*span);
             if seen.insert(format!("{at}: unsupported: {message}")) {
                 eprintln!("{at}: unsupported: {message}");
+            }
+        }
+        for (span, message) in behind {
+            let at = tcx.sess.source_map().span_to_diagnostic_string(span);
+            let line = format!("{at}: unsupported: {message}");
+            if !seen.contains(&line) {
+                eprintln!("{line} (seen with the locks as cells)");
             }
         }
         let library = tr.finish();

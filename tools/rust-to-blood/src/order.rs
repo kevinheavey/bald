@@ -4,7 +4,7 @@
 //! collection with an order of its own, or a list that is sorted, cleared or made
 //! into a heap before anything else reads it. Values that compare as equal must
 //! be the same. If a closure panics for several items, which comes first can differ.
-use crate::exprs::{Clo, Cx, thir_of};
+use crate::exprs::{Clo, Cx, Target, thir_of};
 use crate::iters::{Pipe, Src, Stage};
 use crate::models::generic_first;
 use crate::paths::Named;
@@ -23,7 +23,7 @@ impl<'tcx> Tr<'tcx> {
     /// Whether values that compare as equal are the same in every way.
     pub fn exact(&self, t: Ty<'tcx>) -> bool {
         // Paths are equal by their parts.
-        let path = |t| self.named(t).is_some_and(|n| !matches!(n, Named::BStr | Named::BString));
+        let path = |t| matches!(self.named(t), Some(Named::Path | Named::PathBuf));
         self.has_order(t) && !t.walk().any(|a| a.as_type().is_some_and(path))
     }
 }
@@ -59,7 +59,7 @@ impl<'tcx> Tr<'tcx> {
 }
 
 /// Looks for what a function does besides giving a value.
-struct Acts<'t, 'tcx> {
+pub struct Acts<'t, 'tcx> {
     tr: &'t mut Tr<'tcx>,
     seen: HashSet<(DefId, GenericArgsRef<'tcx>)>,
     /// What the closure in question captures.
@@ -68,7 +68,11 @@ struct Acts<'t, 'tcx> {
     bodies: Vec<DefId>,
 }
 
-impl<'tcx> Acts<'_, 'tcx> {
+impl<'t, 'tcx> Acts<'t, 'tcx> {
+    pub fn new(tr: &'t mut Tr<'tcx>, outside: Vec<HirId>, bodies: Vec<DefId>) -> Self {
+        Acts { tr, seen: HashSet::new(), outside, bodies }
+    }
+
     /// Whether calling a closure or function of this type acts.
     fn callable(&mut self, t: Ty<'tcx>) -> bool {
         match t.peel_refs().kind() {
@@ -178,7 +182,7 @@ impl<'tcx> Acts<'_, 'tcx> {
         }
         let Ok((thir, body)) = found else { return true };
         self.bodies.push(def);
-        let mut walk = Walk { thir: &thir, acts: self, args, found: false };
+        let mut walk = Walk::new(&thir, self, args);
         walk.visit_expr(&thir[body]);
         let found = walk.found;
         self.bodies.pop();
@@ -186,11 +190,13 @@ impl<'tcx> Acts<'_, 'tcx> {
     }
 }
 
-struct Walk<'w, 't, 'tcx> {
+pub struct Walk<'w, 't, 'tcx> {
     thir: &'w Thir<'tcx>,
     acts: &'w mut Acts<'t, 'tcx>,
     args: GenericArgsRef<'tcx>,
-    found: bool,
+    /// What may act, as something else saw to it.
+    allowed: HashSet<*const Expr<'tcx>>,
+    pub found: bool,
 }
 
 /// The variable that a place is in.
@@ -210,7 +216,15 @@ pub fn root(thir: &Thir<'_>, e: ExprId) -> Option<HirId> {
     }
 }
 
-impl<'w, 'tcx> Walk<'w, '_, 'tcx> {
+impl<'w, 't, 'tcx> Walk<'w, 't, 'tcx> {
+    pub fn new(thir: &'w Thir<'tcx>, acts: &'w mut Acts<'t, 'tcx>, args: GenericArgsRef<'tcx>) -> Self {
+        Walk { thir, acts, args, allowed: HashSet::new(), found: false }
+    }
+
+    pub fn allow(&mut self, these: impl Iterator<Item = &'w Expr<'tcx>>) {
+        self.allowed.extend(these.map(std::ptr::from_ref));
+    }
+
     fn mono(&self, t: Ty<'tcx>) -> Ty<'tcx> {
         let tr = &self.acts.tr;
         tr.tcx.instantiate_and_normalize_erasing_regions(self.args, tr.env(), ty::EarlyBinder::bind(tr.tcx, t))
@@ -229,6 +243,9 @@ impl<'w, 'tcx> Visitor<'w, 'tcx> for Walk<'w, '_, 'tcx> {
     fn visit_expr(&mut self, e: &'w Expr<'tcx>) {
         if self.found {
             return;
+        }
+        if self.allowed.contains(&std::ptr::from_ref(e)) {
+            return visit::walk_expr(self, e);
         }
         if let ExprKind::Deref { arg } = &e.kind
             && matches!(self.thir[*arg].kind, ExprKind::VarRef { .. } | ExprKind::UpvarRef { .. })
@@ -283,6 +300,16 @@ fn holds_mut(t: Ty<'_>) -> bool {
     t.walk().filter_map(|a| a.as_type()).any(|t| t.ref_mutability() == Some(ty::Mutability::Mut))
 }
 
+/// Whether what an iterator starts from has the order of a hash table.
+fn unordered(src: &Src<'_>) -> bool {
+    match src {
+        Src::Table(_) => true,
+        Src::Chain(a, b) => unordered(&a.src) || unordered(&b.src),
+        Src::Flat(inner, _) => unordered(&inner.src),
+        _ => false,
+    }
+}
+
 /// Uses of a list that could tell the order of its items.
 struct Uses<'w, 'b, 'tcx> {
     thir: &'w Thir<'tcx>,
@@ -307,6 +334,14 @@ impl<'w, 'tcx> Visitor<'w, 'tcx> for Uses<'w, '_, 'tcx> {
                     && self.cx.hides(*fun, args, e.ty, self.exact) =>
             {
                 args[1..].iter().for_each(|&e| self.visit_expr(&self.thir[e]));
+            }
+            ExprKind::Match { scrutinee, .. }
+                if let ExprKind::Call { args, .. } = &self.thir[self.cx.peel(*scrutinee)].kind
+                    && args.first().is_some_and(|&a| names(self.thir, a) == Some(self.list))
+                    && let Some((_, pat, body, scopes)) = self.cx.loop_parts(e) =>
+            {
+                self.seen |= !self.cx.loop_hides(&pat, body, &scopes, None);
+                self.visit_expr(&self.thir[body]);
             }
             _ => visit::walk_expr(self, e),
         }
@@ -349,8 +384,8 @@ impl<'tcx> Cx<'_, 'tcx> {
     }
 
     /// Whether calling this could do anything besides giving a value.
-    fn acts(&mut self, t: Ty<'tcx>) -> bool {
-        Acts { tr: self.tr, seen: HashSet::new(), outside: Vec::new(), bodies: Vec::new() }.callable(t)
+    pub fn acts(&mut self, t: Ty<'tcx>) -> bool {
+        Acts::new(self.tr, Vec::new(), Vec::new()).callable(t)
     }
 
     pub fn closure_acts(&mut self, clo: &Clo<'tcx>) -> bool {
@@ -434,7 +469,9 @@ impl<'tcx> Cx<'_, 'tcx> {
 
     /// The items of a hash table, in Blood's order, if `end` hides it.
     fn opened(&mut self, mut pipe: Pipe<'tcx>, hides: bool, span: Span) -> R<Pipe<'tcx>> {
-        let Src::Table(inside) = pipe.src else { return Ok(pipe) };
+        if !unordered(&pipe.src) {
+            return Ok(pipe);
+        }
         if !hides {
             return no(span, SEEN);
         }
@@ -449,18 +486,64 @@ impl<'tcx> Cx<'_, 'tcx> {
                 _ => return no(span, SEEN),
             }
         }
-        pipe.src = *inside;
+        pipe.src = match pipe.src {
+            Src::Table(inside) => *inside,
+            Src::Chain(a, b) => {
+                Src::Chain(Box::new(self.opened(*a, true, span)?), Box::new(self.opened(*b, true, span)?))
+            }
+            Src::Flat(inner, clo) => {
+                if clo.as_ref().is_some_and(|clo| self.closure_acts(clo)) {
+                    return no(span, format!("{SEEN}, by a closure that may act"));
+                }
+                Src::Flat(Box::new(self.opened(*inner, true, span)?), clo)
+            }
+            other => other,
+        };
         Ok(pipe)
+    }
+
+    /// The items for a loop.
+    pub fn looped(
+        &mut self,
+        pipe: Pipe<'tcx>,
+        from: ExprId,
+        pat: &rustc_middle::thir::Pat<'tcx>,
+        body: ExprId,
+        scopes: &[Target],
+        span: Span,
+    ) -> R<Pipe<'tcx>> {
+        if !unordered(&pipe.src) {
+            return Ok(pipe);
+        }
+        // The keys of one table differ.
+        let call = self.lookup_call(from).map(|(name, _)| name);
+        let of = self.et(from).peel_refs();
+        let pairs = match call.as_deref() {
+            Some("HashMap::iter" | "HashMap::iter_mut") => Some(true),
+            Some("HashMap::keys" | "HashMap::into_keys" | "HashSet::iter") => Some(false),
+            _ if self.tr.adt_is(of, "HashMap") => Some(true),
+            _ if self.tr.adt_is(of, "HashSet") => Some(false),
+            _ => None,
+        };
+        let keys = pairs.filter(|_| pipe.stages.is_empty());
+        let hides = self.marks(body) || self.loop_hides(pat, body, scopes, keys);
+        self.opened(pipe, hides, span)
     }
 
     /// An iterator that a method of `Iterator` ends.
     pub fn ended(&mut self, pipe: Pipe<'tcx>, method: &str, e: ExprId, span: Span) -> R<Pipe<'tcx>> {
-        if !matches!(pipe.src, Src::Table(_)) {
+        if !unordered(&pipe.src) {
             return Ok(pipe);
         }
         let t = self.et(e);
+        let asked = match &self.thir[self.peel(e)].kind {
+            ExprKind::Call { args, .. } => args.last().copied(),
+            _ => None,
+        };
         let hides = match method {
             "count" => true,
+            "all" | "any" => asked.is_some_and(|clo| self.asks_only(clo)),
+            "fold" => asked.is_some_and(|clo| self.fold_hides(clo)),
             "sum" | "product" => matches!(t.kind(), ty::Int(_) | ty::Uint(_)),
             "min" | "max" => self.tr.exact(pipe.item),
             "collect" if self.tr.adt_is(t, "Vec") => {
@@ -474,15 +557,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         self.opened(pipe, hides, span)
     }
 
-    /// The iterator of a `for` loop, whose body may only write the same into items of a list.
-    pub fn marked(&mut self, pipe: Pipe<'tcx>, body: ExprId, span: Span) -> R<Pipe<'tcx>> {
-        if !matches!(pipe.src, Src::Table(_)) {
-            return Ok(pipe);
-        }
-        let hides = self.marks(body);
-        self.opened(pipe, hides, span)
-    }
-
+    /// Whether the body of a loop only writes the same into items of a list.
     fn marks(&mut self, body: ExprId) -> bool {
         let thir = self.thir.clone();
         let mut e = self.peel(body);
@@ -541,7 +616,7 @@ impl<'tcx> Cx<'_, 'tcx> {
 
     /// An iterator that extends a collection.
     pub fn added(&mut self, pipe: Pipe<'tcx>, into: ExprId, span: Span) -> R<Pipe<'tcx>> {
-        if !matches!(pipe.src, Src::Table(_)) {
+        if !unordered(&pipe.src) {
             return Ok(pipe);
         }
         let t = self.et(into).peel_refs();
@@ -577,6 +652,9 @@ impl<'tcx> Cx<'_, 'tcx> {
         if !item.is_ref() && !matches!(item.kind(), ty::Tuple(ts) if ts.iter().all(|t| t.is_ref())) {
             return no(span, format!("taking the items out of `{t}`"));
         }
+        if part != "values" && self.tr.table_key(args.type_at(0), span)?.is_some() {
+            return no(span, format!("reading the keys of `{t}`"));
+        }
         let place = self.steady(table)?;
         let list = |cx: &mut Self, at: usize, call: &str| -> R<Src<'tcx>> {
             let shown = cx.tr.ty(args.type_at(at), span)?;
@@ -597,5 +675,20 @@ impl<'tcx> Cx<'_, 'tcx> {
             }
         };
         Ok(Pipe { src: Src::Table(Box::new(src)), stages: Vec::new(), item, from: item, live: false })
+    }
+}
+
+impl<'tcx> Cx<'_, 'tcx> {
+    /// Whether a variable is assigned after this expression, or a `Copy` one is changed in another way.
+    pub fn assigned_after(&self, var: HirId, e: ExprId, copy: bool) -> bool {
+        self.thir.exprs.iter_enumerated().any(|(id, found)| {
+            let place = match found.kind {
+                ExprKind::Assign { lhs, .. } => lhs,
+                ExprKind::AssignOp { lhs, .. } if copy => lhs,
+                ExprKind::Borrow { borrow_kind: rustc_middle::mir::BorrowKind::Mut { .. }, arg } if copy => arg,
+                _ => return false,
+            };
+            id.as_usize() > e.as_usize() && root(&self.thir, place) == Some(var)
+        })
     }
 }
