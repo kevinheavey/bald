@@ -1967,7 +1967,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let place = self.mut_place(args[0])?;
                 let new = if method == "take" { ".None".to_owned() } else { format!(".Some({})", self.val(args[1])?) };
                 let of = self.et(args[0]).peel_refs();
-                if generic_first(of).is_ref() {
+                let item = generic_first(of);
+                if item.is_ref() || self.tr.is_copy(item) && self.tr.holds_view(item) {
                     // A generic function takes no views.
                     let shown = self.tr.ty(of, span)?;
                     let old = self.temp("old", &shown, &place);
@@ -3440,7 +3441,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             "mem::replace" => {
                 let a = texts!();
-                if t.is_ref() {
+                if t.is_ref() || self.tr.is_copy(t) && self.tr.holds_view(t) {
                     // A view can be copied, and `replace` takes none.
                     let shown = self.tr.ty(t, span)?;
                     let old = self.temp("old", &shown, &a[0]);

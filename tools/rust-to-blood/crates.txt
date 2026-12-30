@@ -2,6 +2,7 @@ bald-aarch64-encoding
 bald-aarch64-got-relax
 bald-aarch64-pauth
 bald-address-domains
+bald-ar
 bald-archive-extract
 bald-archive-providers
 bald-args-gnu-clusters
@@ -94,6 +95,7 @@ bald-llvm-locate
 bald-llvm-string-set
 bald-lto-control
 bald-macho-atom-pieces
+bald-macho-copy-shape
 bald-macho-driver-selection
 bald-macho-export-trie
 bald-macho-ids
@@ -103,6 +105,7 @@ bald-macho-incr-symtab-stale
 bald-macho-incr-tables
 bald-macho-known-addresses
 bald-macho-live
+bald-macho-read
 bald-macho-references
 bald-macho-rel
 bald-macho-rel-symbols
@@ -141,7 +144,6 @@ bald-pe-fast-reloc
 bald-pe-icf-types
 bald-pe-incr-placed
 bald-pe-incr-pseudo-patch
-bald-pe-library-machine
 bald-pe-output-field
 bald-pe-resource-values
 bald-pe-resources
