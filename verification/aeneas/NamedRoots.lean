@@ -1,8 +1,8 @@
-import GcClosure
+import GcMark
 import PartialLoop
 
 /-! The sections that the names in a link's options keep. -/
-open Aeneas Aeneas.Std Result bald_gc_closure
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure
 open bald_input_types (InputSectionId)
 open bald_gc_unwind.roots
 open PartialLoop

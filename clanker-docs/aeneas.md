@@ -1764,7 +1764,7 @@ the entry. Two entries that translate the same function now agree by `rfl`:
   differ. It can't be told to skip that. The proofs are still about what Aeneas made of this Rust.
 - `Foreign` in that file has the types that Aeneas gets no definition of. They stay arbitrary. An entry with a model or a
   definition of one of them can't use the file, since the type would mean two things. These would have to change first:
-  `gc-closure`, `elf-stack-policy` and `gc-start-stop` define the three types of `bald-section-class`, and `input-parse` defines these and three
+  `gc-mark`, `elf-stack-policy` and `gc-start-stop` define the three types of `bald-section-class`, and `input-parse` defines these and three
   more. `layout-ifunc-aliases`, `layout-dyn`, `layout-dyn-imports`, `reloc`, `layout-bin-merge-dedup` and
   `layout-bin-merge-finish` have models.
 - An entry takes all of the declarations that it has. If it leaves one without a definition, the script asks for it: add it to `include`.
@@ -1830,6 +1830,8 @@ the compiler. Proofs of these functions show how to use the model:
 | Unstable sort | `header` in `bald-elf-replace-eh` | [EhHeaderSort](../verification/aeneas/EhHeaderSort.lean) |
 | `enumerate` over `&mut` slices that `into_iter` consumes, and `for_each` | `fill` in `bald-string-tail` | [EndShareLines](../verification/aeneas/EndShareLines.lean) |
 | `any` with `enumerate` and `with_min_len` | `validate_jobs` in `bald-output-content-validate` | [ContentRanges](../verification/aeneas/ContentRanges.lean) |
+| `join` whose second job writes to what its closure captures by `&mut` | `gc_drain` in `bald-gc-mark` | [DrainedGroups](../verification/aeneas/DrainedGroups.lean) |
+| `extend` with `enumerate` and `filter_map` | `append_link_order_edges` in `bald-gc-unwind` | [DrainedGroups](../verification/aeneas/DrainedGroups.lean) |
 | `join` | `join` in `bald-join` | [PhaseJoin](../verification/aeneas/PhaseJoin.lean) |
 | `install_in` | `on_drain_pool` in `bald-resolve-extract-speculate` | [DrainPool](../verification/aeneas/DrainPool.lean) |
 | `enumerate`, `filter_map`, `map`, `collect` and `install_in` | `speculate` in `bald-resolve-extract-speculate`, where a segment of references claims its members | [SpeculateRun](../verification/aeneas/SpeculateRun.lean) |
@@ -1874,10 +1876,9 @@ These have no model, since no proof has needed them:
 - `yield_now` and `yield_local`, which run unrelated work.
 - The locks and `Once` cells of `bald-par`. Aeneas does not show what they hold.
 
-These parallel functions do not translate: `has_version`, `matches_parts`, `alongside_image`,
-`append_link_order_edges` and `group` in `bald-stable-buckets`, whose closures keep or receive
-borrows, and `sweep_pre` and `bald_join::ordered`, which are internal errors of Aeneas. A function
-of another crate used directly as a closure, such as `.reduce(|| 0, u64::saturating_add)`, gives a
+These parallel functions do not translate: `has_version`, `matches_parts`, `alongside_image` and
+`group` in `bald-stable-buckets`, whose closures keep or receive borrows, and `bald_join::ordered`, which is
+an internal error of Aeneas. A function of another crate used directly as a closure, such as `.reduce(|| 0, u64::saturating_add)`, gives a
 type that Lean cannot parse. Write `|a, b| a.saturating_add(b)`.
 
 ### Rust that Aeneas rejects

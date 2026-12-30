@@ -1,7 +1,7 @@
 import ArmedRecords
 
 /-! How the unwind records of a file are cut into groups, to arm them in parallel. -/
-open Aeneas Aeneas.Std Result bald_gc_closure
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure
 open bald_gc_pre (FdeGroup)
 open PartialLoop ArmedRecords
 namespace RecordGroups

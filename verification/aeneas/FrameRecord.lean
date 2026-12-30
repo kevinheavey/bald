@@ -2,7 +2,7 @@ import CieSymbols
 import QuietScan
 
 /-! What GC's scan notes for one record of .eh_frame. -/
-open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_section_scan
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure bald_gc_section_scan
 open ScanRows ScanFrames CieSymbols QuietScan
 namespace FrameRecord
 set_option linter.unusedSimpArgs false

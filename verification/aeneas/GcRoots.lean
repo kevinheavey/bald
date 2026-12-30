@@ -102,10 +102,10 @@ theorem Worded.origin (h : Worded raw us b words defined selected) (only_ : ∀ 
   · obtain ⟨old,f,s,called,stop,shows,lasts,spelled⟩ := h.picks w (only_ w mw) t mem
     exact .asked shows lasts spelled
 
-open bald_gc_closure (GcGraphView)
-open bald_gc_closure.bald_gc_unwind (ArmedFdeGroup)
+open bald_gc_mark.bald_gc_closure (GcGraphView)
+open bald_gc_mark.bald_gc_unwind (ArmedFdeGroup)
 open ChaseWaiting (Kept)
-variable {τ : Type} [bald_gc_closure.Foreign τ] [bald_gc_closure.Calls τ] {graph : GcGraphView}
+variable {τ : Type} [bald_gc_mark.Foreign τ] [bald_gc_mark.Calls τ] {graph : GcGraphView}
 
 /-- The tables of a program are as `Marking` says if the marks are the least set over the roots that the driver passes: functions of unwind records
 (`frames`), the pinned sections, and those of the command's words. The entry point is among the words, so that `entry` adds nothing. -/

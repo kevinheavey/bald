@@ -5,7 +5,7 @@ import LinkOrderSweep
 namespace BaldStage
 open LinkObjects LinkReference Relr.Elf Relr.Elf.Objects
 open LinkOrderSweep (Has Goes)
-variable {τ : Type} [bald_gc_closure.Foreign τ] {raw : List ByteArray} {dropped collectable marked : Place → Prop}
+variable {τ : Type} [bald_gc_mark.Foreign τ] {raw : List ByteArray} {dropped collectable marked : Place → Prop}
 
 /-- A loaded section with this number. -/
 def LoadedAt (f : FileInfo) (n : Nat) : Prop := ∃ s, f.sections[n]? = some s ∧ s.flags &&& 2 ≠ 0

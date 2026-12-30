@@ -2,7 +2,7 @@ import ConditionalEdges
 import NamedRoots
 
 /-! The conditional edges of `__start_x` markers: a section that refers to one keeps what the marker selects. -/
-open Aeneas Aeneas.Std Result bald_gc_closure
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure
 open bald_input_types (InputSectionId)
 open bald_gc_unwind (ArmedFdeGroup Fde marker_group marker_group_loop0 marker_group_loop1)
 open PartialLoop NamedRoots

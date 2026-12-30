@@ -52,30 +52,30 @@ private structure Rest where
   (named link info : Std.U32)
   (start size align stride : Std.U64)
 
-private def shdr (kind : Std.U32) (flags : Std.U64) (r : Rest) : bald_gc_closure.bald_elf_abi.Shdr :=
+private def shdr (kind : Std.U32) (flags : Std.U64) (r : Rest) : bald_gc_mark.bald_elf_abi.Shdr :=
   ⟨r.named,kind,flags,0#u64,r.start,r.size,r.link,r.info,r.align,r.stride⟩
 
-private theorem bitAlloc : bald_gc_closure.bald_elf_types.SHF_ALLOC = ok 2#u64 := by rw [bald_gc_closure.bald_elf_types.SHF_ALLOC,Straight.shl _ _ (by decide)]; rfl
-private theorem bitMerge : bald_gc_closure.bald_elf_types.SHF_MERGE = ok 16#u64 := by rw [bald_gc_closure.bald_elf_types.SHF_MERGE,Straight.shl _ _ (by decide)]; rfl
-private theorem bitRetain : bald_gc_closure.bald_section_class.SHF_GNU_RETAIN = ok 2097152#u64 := by
-  rw [bald_gc_closure.bald_section_class.SHF_GNU_RETAIN,bald_gc_closure.bald_elf_types.SHF_GNU_RETAIN,Straight.shl _ _ (by decide)]; rfl
-open bald_gc_closure.bald_section_class in
+private theorem bitAlloc : bald_gc_mark.bald_elf_types.SHF_ALLOC = ok 2#u64 := by rw [bald_gc_mark.bald_elf_types.SHF_ALLOC,Straight.shl _ _ (by decide)]; rfl
+private theorem bitMerge : bald_gc_mark.bald_elf_types.SHF_MERGE = ok 16#u64 := by rw [bald_gc_mark.bald_elf_types.SHF_MERGE,Straight.shl _ _ (by decide)]; rfl
+private theorem bitRetain : bald_gc_mark.bald_section_class.SHF_GNU_RETAIN = ok 2097152#u64 := by
+  rw [bald_gc_mark.bald_section_class.SHF_GNU_RETAIN,bald_gc_mark.bald_elf_types.SHF_GNU_RETAIN,Straight.shl _ _ (by decide)]; rfl
+open bald_gc_mark.bald_section_class in
 private theorem of_loaded (r : Rest) : ∀ f ∈ [2#u64,3#u64,6#u64], SectionClass.of (shdr 1#u32 f r) = ok 7#u8 := by
   intro f mf
   simp only [List.mem_cons,List.not_mem_nil,or_false] at mf
   rcases mf with rfl | rfl | rfl
   all_goals
     simp +decide only [SectionClass.of,bitAlloc,bitMerge,bitRetain,lift,bind_ok,shdr,ite_false,ite_true,SectionClass.ALLOC,SectionClass.MERGE,
-      SectionClass.COPIED,SectionClass.NAMED,SectionClass.GC_PINNED,bald_gc_closure.bald_elf_types.SHT_PROGBITS,bald_gc_closure.bald_elf_types.SHT_NOTE]
+      SectionClass.COPIED,SectionClass.NAMED,SectionClass.GC_PINNED,bald_gc_mark.bald_elf_types.SHT_PROGBITS,bald_gc_mark.bald_elf_types.SHT_NOTE]
     rfl
-open bald_gc_closure.bald_section_class in
+open bald_gc_mark.bald_section_class in
 private theorem of_table (r : Rest) : ∀ k ∈ [0#u32,2#u32,3#u32,4#u32], SectionClass.of (shdr k 0#u64 r) = ok 0#u8 := by
   intro f mf
   simp only [List.mem_cons,List.not_mem_nil,or_false] at mf
   rcases mf with rfl | rfl | rfl | rfl
   all_goals
     simp +decide only [SectionClass.of,bitAlloc,bitMerge,bitRetain,lift,bind_ok,shdr,ite_false,ite_true,SectionClass.ALLOC,SectionClass.MERGE,
-      SectionClass.COPIED,SectionClass.NAMED,SectionClass.GC_PINNED,bald_gc_closure.bald_elf_types.SHT_PROGBITS,bald_gc_closure.bald_elf_types.SHT_NOTE]
+      SectionClass.COPIED,SectionClass.NAMED,SectionClass.GC_PINNED,bald_gc_mark.bald_elf_types.SHT_PROGBITS,bald_gc_mark.bald_elf_types.SHT_NOTE]
     refine Eq.trans (congrArg (Bind.bind · _) (show _ = ok true from rfl)) ?_
     simp +decide
 
@@ -92,20 +92,20 @@ local macro "unpinned" : tactic => `(tactic| (
   simp only [List.forall_mem_cons,List.not_mem_nil,false_implies,implies_true,and_true]
   and_intros
   all_goals
-    simp +decide only [bald_gc_closure.bald_section_class.is_pinned,bitRetain,Straight.shl,lift,shdr,bind_ok,ite_true,ite_false,core.slice.Slice.first,letters,dots]
-    simp +decide [bald_gc_closure.bald_section_class.unlinked_patchable_entries,bald_gc_closure.bald_elf_types.SHF_LINK_ORDER,Straight.shl,lift,text,
+    simp +decide only [bald_gc_mark.bald_section_class.is_pinned,bitRetain,Straight.shl,lift,shdr,bind_ok,ite_true,ite_false,core.slice.Slice.first,letters,dots]
+    simp +decide [bald_gc_mark.bald_section_class.unlinked_patchable_entries,bald_gc_mark.bald_elf_types.SHF_LINK_ORDER,Straight.shl,lift,text,
       core.array.equality.SliceArray.eq]))
 
 /-- None of them is pinned. -/
-private theorem free (r : Rest) : ∀ f ∈ [2#u64,3#u64,6#u64], ∀ n ∈ [97#u8,98#u8,99#u8], bald_gc_closure.bald_section_class.is_pinned (text n) (shdr 1#u32 f r) = ok false := by
+private theorem free (r : Rest) : ∀ f ∈ [2#u64,3#u64,6#u64], ∀ n ∈ [97#u8,98#u8,99#u8], bald_gc_mark.bald_section_class.is_pinned (text n) (shdr 1#u32 f r) = ok false := by
   unpinned
 
-open bald_gc_closure.bald_section_class in
+open bald_gc_mark.bald_section_class in
 private theorem plain_name : SectionClass.with_plain_gc_name 7#u8 = ok 23#u8 := by
   unfold SectionClass.with_plain_gc_name
   simp +decide [ClassFacts.alloc_is,massert,lift,SectionClass.GC_NAMED,ClassFacts.has]
 
-open bald_gc_closure.bald_section_class in
+open bald_gc_mark.bald_section_class in
 private theorem unread (r : Rest) : ∀ k ∈ [0#u32,2#u32,3#u32,4#u32], SectionClass.gc_candidate 0#u8 (shdr k 0#u64 r) = ok false := by
   intro f mf
   simp only [List.mem_cons,List.not_mem_nil,or_false] at mf
@@ -113,13 +113,13 @@ private theorem unread (r : Rest) : ∀ k ∈ [0#u32,2#u32,3#u32,4#u32], Section
   rw [ClassFacts.alloc_is]
   rcases mf with rfl | rfl | rfl | rfl
   all_goals
-    simp +decide [bald_gc_closure.bald_section_class.gc_source_header,ClassFacts.has,bitAlloc,bitRetain,bald_gc_closure.bald_elf_types.SHF_LINK_ORDER,
-      Straight.shl,lift,shdr,bald_gc_closure.bald_elf_types.SHT_NOTE]
+    simp +decide [bald_gc_mark.bald_section_class.gc_source_header,ClassFacts.has,bitAlloc,bitRetain,bald_gc_mark.bald_elf_types.SHF_LINK_ORDER,
+      Straight.shl,lift,shdr,bald_gc_mark.bald_elf_types.SHT_NOTE]
 
 /-! Bald's tables for it. -/
 
 instance : bald_output_apply_types.Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,fun _ => ok (.new _)⟩
-private instance : bald_gc_closure.Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
+private instance : bald_gc_mark.Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
 private instance : bald_gc_start_stop.Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
 private instance : bald_gc_start_stop.Calls Unit := ⟨fun _ => ok (.new _),fun s _ => ok s⟩
 
@@ -152,18 +152,20 @@ private def obj : GcFile Unit :=
     0#u64,(),0#u64,false,(),false,false,false,false,.new _,.new _,.new _,none⟩
 
 /-- The tables of relocations. The other functions that this translation leaves out are not needed. -/
-private instance : bald_gc_closure.Calls Unit where
-  function0 := ok
-  function1 _ _ _ _ := ok (.Ok ())
-  function2 _ t _ := ok (t,(0#u32,0#u64))
-  function3 _ i := ok (.Ok (.Full (if i = 1#usize then .from [⟨0#u64,4294967297#u64,0#i64⟩,⟨8#u64,8589934593#u64,0#i64⟩] (by simp; scalar_tac) else .new _)))
-  function4 _ := ok true
-  function5 _ _ := fail .undef
-  function6 _ _ := fail .undef
-  function7 _ := ok false -- LinkStorage.lld_input_validation
-  function8 s _ := ok s
-  function9 _ _ := ok none
-  function10 _ _ _ := ok ()
+private instance : bald_gc_mark.Calls Unit where
+  function0 _ _ _ _ := ok (.new _) -- drain_pre
+  function1 _ _ _ _ := ok ()
+  function2 _ _ := ok none
+  function3 _ _ _ := ok ()
+  function4 := ok
+  function5 _ _ _ _ := ok (.Ok ())
+  function6 _ t _ := ok (t,(0#u32,0#u64))
+  function7 _ i := ok (.Ok (.Full (if i = 1#usize then .from [⟨0#u64,4294967297#u64,0#i64⟩,⟨8#u64,8589934593#u64,0#i64⟩] (by simp; scalar_tac) else .new _)))
+  function8 _ := ok true
+  function9 _ _ := fail .undef
+  function10 _ _ := fail .undef
+  function11 _ := ok false -- LinkStorage.lld_input_validation
+  function12 s _ := ok s
 
 private def bound : Binding Unit where
   globals := [⟨(),0#u32,.Section ⟨0#u32,2#u32⟩,0#u8,0#u8,0#u8,0#u8,.None,false,false,default⟩]
@@ -174,13 +176,13 @@ private def sec (n : Std.U32) : GcSection := ⟨0#u32,n⟩
 
 private def goes (sym : Nat) : Option GcSection := if sym = 2 then some (sec 1#u32) else none
 
-private def graph (ring : bald_gc_closure.bald_gc_state.GroupRing) : bald_gc_closure.GcGraphView where
+private def graph (ring : bald_gc_mark.bald_gc_state.GroupRing) : bald_gc_mark.bald_gc_closure.GcGraphView where
   files := .from [⟨.from [(2#u32 : Std.U32),2147483648#u32] (by simp; scalar_tac),
     .from [0#u32,0#u32,2#u32,2#u32,2#u32,2#u32,2#u32,2#u32] (by simp; scalar_tac)⟩] (by simp; scalar_tac)
   targets := .from [.from [(2#u64 : Std.U64)] (by simp; scalar_tac)] (by simp; scalar_tac)
   rings := .from [ring] (by simp; scalar_tac)
 
-private def chunk : bald_gc_closure.bald_gc_section_scan.Chunk where
+private def chunk : bald_gc_mark.bald_gc_section_scan.Chunk where
   starts := .from [0#u32,0#u32,2#u32,2#u32,2#u32,2#u32,2#u32] (by simp; scalar_tac)
   edges := .from [(2#u32 : Std.U32),2147483650#u32] (by simp; scalar_tac)
   referenced := .from [2#u32] (by simp; scalar_tac)
@@ -189,7 +191,7 @@ private def chunk : bald_gc_closure.bald_gc_section_scan.Chunk where
   fdes := .new _
   personalities := .new _
 
-open bald_gc_closure.bald_section_class in
+open bald_gc_mark.bald_section_class in
 private theorem noted_loaded {f : Std.U64} (mf : f ∈ [2#u64,3#u64,6#u64]) {n : Std.U8} (mn : n ∈ [97#u8,98#u8,99#u8]) (r : Rest) :
     ClassFacts.Noted (shdr 1#u32 f r) (text n) 23#u8 := by
   refine .common ?_ (of_loaded r f mf) plain_name (free r f mf n mn) ?_ ?_
@@ -251,7 +253,7 @@ private theorem sound : ScanRows.Sound obj where
     rcases i with _ | _ | _ | i <;> simp at this
   sections i n mem := by have := (homes i n).mp mem; omega
 
-open bald_gc_closure
+open bald_gc_mark bald_gc_mark.bald_gc_closure
 open ScanRows ScanSection FileScan ChunkTables SymbolEdge
 
 private def pairs : List bald_elf_abi.Rela := [⟨0#u64,4294967297#u64,0#i64⟩,⟨8#u64,8589934593#u64,0#i64⟩]
@@ -283,8 +285,8 @@ private theorem named_by (n : Nat) : (rowsAt n).map symbolOf = if n = 1 then [1,
 
 private theorem before_two : DenseRank.before [4#u64] 2 = 0 := by decide
 
-open bald_gc_closure.bald_gc_pre (Writers)
-open bald_gc_closure.bald_gc_section_scan
+open bald_gc_mark.bald_gc_pre (Writers)
+open bald_gc_mark.bald_gc_section_scan
 open WriterTables PreparedScan
 /-- The rest of the rows of a section, from here. -/
 private abbrev rowsFrom {S σ : Type} [Foreign σ] (sink : Sink S) (o : bald_input_types.ObjectFile (σ := σ)) (iter : core.slice.iter.Iter bald_elf_abi.Rela) (s : S)

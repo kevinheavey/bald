@@ -2,7 +2,7 @@ import ChunkTables
 import DenseRank
 
 /-! The serial scan of a file fills the file's own tables with what the theorem about the scan says. -/
-open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_section_scan
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure bald_gc_section_scan
 open ScanRows ScanSection FileScan SinkSimulation ChunkTables
 open bald_gc_pre (Writers PackedBitmapMut)
 namespace WriterTables

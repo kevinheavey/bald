@@ -6,39 +6,39 @@ namespace BaldStage
 open Aeneas Aeneas.Std Result
 
 /-- A header in the other translation. -/
-def twinHeader (h : bald_gc_closure.bald_elf_abi.Shdr) : bald_section_class.bald_elf_abi.Shdr :=
+def twinHeader (h : bald_gc_mark.bald_elf_abi.Shdr) : bald_section_class.bald_elf_abi.Shdr :=
   ⟨h.sh_name,h.sh_type,h.sh_flags,h.sh_addr,h.sh_offset,h.sh_size,h.sh_link,h.sh_info,h.sh_addralign,h.sh_entsize⟩
 
-private theorem retain : bald_section_class.SHF_GNU_RETAIN = bald_gc_closure.bald_section_class.SHF_GNU_RETAIN := by
-  unfold bald_section_class.SHF_GNU_RETAIN bald_gc_closure.bald_section_class.SHF_GNU_RETAIN bald_section_class.bald_elf_types.SHF_GNU_RETAIN
-    bald_gc_closure.bald_elf_types.SHF_GNU_RETAIN; rfl
-private theorem group : bald_section_class.bald_elf_types.SHF_GROUP = bald_gc_closure.bald_elf_types.SHF_GROUP := by
-  unfold bald_section_class.bald_elf_types.SHF_GROUP bald_gc_closure.bald_elf_types.SHF_GROUP; rfl
-private theorem order : bald_section_class.bald_elf_types.SHF_LINK_ORDER = bald_gc_closure.bald_elf_types.SHF_LINK_ORDER := by
-  unfold bald_section_class.bald_elf_types.SHF_LINK_ORDER bald_gc_closure.bald_elf_types.SHF_LINK_ORDER; rfl
-private theorem dotted (a b : Slice Std.U8) : bald_section_class.dotted a b = bald_gc_closure.bald_section_class.dotted a b := by
-  unfold bald_section_class.dotted bald_gc_closure.bald_section_class.dotted; rfl
-private theorem named (n : Slice Std.U8) : bald_section_class.pinned_name n = bald_gc_closure.bald_section_class.pinned_name n := by
-  unfold bald_section_class.pinned_name bald_gc_closure.bald_section_class.pinned_name
+private theorem retain : bald_section_class.SHF_GNU_RETAIN = bald_gc_mark.bald_section_class.SHF_GNU_RETAIN := by
+  unfold bald_section_class.SHF_GNU_RETAIN bald_gc_mark.bald_section_class.SHF_GNU_RETAIN bald_section_class.bald_elf_types.SHF_GNU_RETAIN
+    bald_gc_mark.bald_elf_types.SHF_GNU_RETAIN; rfl
+private theorem group : bald_section_class.bald_elf_types.SHF_GROUP = bald_gc_mark.bald_elf_types.SHF_GROUP := by
+  unfold bald_section_class.bald_elf_types.SHF_GROUP bald_gc_mark.bald_elf_types.SHF_GROUP; rfl
+private theorem order : bald_section_class.bald_elf_types.SHF_LINK_ORDER = bald_gc_mark.bald_elf_types.SHF_LINK_ORDER := by
+  unfold bald_section_class.bald_elf_types.SHF_LINK_ORDER bald_gc_mark.bald_elf_types.SHF_LINK_ORDER; rfl
+private theorem dotted (a b : Slice Std.U8) : bald_section_class.dotted a b = bald_gc_mark.bald_section_class.dotted a b := by
+  unfold bald_section_class.dotted bald_gc_mark.bald_section_class.dotted; rfl
+private theorem named (n : Slice Std.U8) : bald_section_class.pinned_name n = bald_gc_mark.bald_section_class.pinned_name n := by
+  unfold bald_section_class.pinned_name bald_gc_mark.bald_section_class.pinned_name
   simp only [dotted]
   refine congrArg _ (funext fun o => ?_)
   cases o with
   | none => rfl
   | some i => dsimp only; split <;> first | rfl | (split <;> first | rfl | (exfalso; simp_all))
-private theorem patchable (n : Slice Std.U8) (h : bald_gc_closure.bald_elf_abi.Shdr) :
-    bald_section_class.unlinked_patchable_entries n (twinHeader h) = bald_gc_closure.bald_section_class.unlinked_patchable_entries n h := by
-  unfold bald_section_class.unlinked_patchable_entries bald_gc_closure.bald_section_class.unlinked_patchable_entries
+private theorem patchable (n : Slice Std.U8) (h : bald_gc_mark.bald_elf_abi.Shdr) :
+    bald_section_class.unlinked_patchable_entries n (twinHeader h) = bald_gc_mark.bald_section_class.unlinked_patchable_entries n h := by
+  unfold bald_section_class.unlinked_patchable_entries bald_gc_mark.bald_section_class.unlinked_patchable_entries
   simp only [order,twinHeader]
 
-theorem pinned_twin (n : Slice Std.U8) (h : bald_gc_closure.bald_elf_abi.Shdr) :
-    bald_section_class.is_pinned n (twinHeader h) = bald_gc_closure.bald_section_class.is_pinned n h := by
-  unfold bald_section_class.is_pinned bald_gc_closure.bald_section_class.is_pinned
+theorem pinned_twin (n : Slice Std.U8) (h : bald_gc_mark.bald_elf_abi.Shdr) :
+    bald_section_class.is_pinned n (twinHeader h) = bald_gc_mark.bald_section_class.is_pinned n h := by
+  unfold bald_section_class.is_pinned bald_gc_mark.bald_section_class.is_pinned
   simp only [retain,group,named,patchable]
   rfl
 
-open bald_gc_closure GraphEdges ScanSection FileScan ChunkTables
+open bald_gc_mark bald_gc_mark.bald_gc_closure GraphEdges ScanSection FileScan ChunkTables
 open LinkObjects LinkReference Relr.Elf Relr.Elf.Objects
-variable {τ : Type} [bald_gc_closure.Foreign τ] [bald_gc_closure.Calls τ]
+variable {τ : Type} [bald_gc_mark.Foreign τ] [bald_gc_mark.Calls τ]
 
 /-- The scan reads this section, and its name or its flags pin it. -/
 def PinnedAt (obj : GcFile τ) (si : Std.Usize) : Prop :=

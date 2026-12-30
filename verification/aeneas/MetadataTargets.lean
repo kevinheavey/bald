@@ -3,7 +3,7 @@ import ScanSection
 import PartialLoop
 
 /-! What kept metadata names, in the last marking of a GNU link: the section of each symbol that its relocations use. -/
-open Aeneas Aeneas.Std Result bald_gc_closure SymbolEdge
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure SymbolEdge
 open PartialLoop
 namespace MetadataTargets
 set_option linter.unusedSimpArgs false

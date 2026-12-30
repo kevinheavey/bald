@@ -3,7 +3,7 @@ import SymbolEdge
 import LoopRounds
 
 /-! GC's scan of one relocation table notes the edge of each relocation, and no other. -/
-open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_section_scan
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure bald_gc_section_scan
 open GcEdgeWord SymbolEdge EdgeFilterProofs
 namespace ScanRows
 set_option linter.unusedSimpArgs false
