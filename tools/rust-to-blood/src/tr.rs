@@ -229,7 +229,11 @@ impl<'tcx> Tr<'tcx> {
 
     /// The path of an item, the same with and without `no_std`.
     pub fn path(&self, id: DefId) -> String {
-        let path = self.tcx.def_path_str(id);
+        let mut path = self.tcx.def_path_str(id);
+        // `bytemuck` exports `core` again, which can be the way that rustc shows.
+        if let Some(rest) = path.strip_prefix("bytemuck::core::") {
+            path = format!("std::{rest}");
+        }
         match path.split_once("::") {
             Some(("core" | "alloc", rest)) if !id.is_local() => format!("std::{rest}"),
             _ => path,
@@ -610,10 +614,13 @@ impl<'tcx> Tr<'tcx> {
             if d.is_local() {
                 self.copies_text(d)
             } else {
-                deep && matches!(
-                    self.path(d).as_str(),
-                    "std::str::from_utf8" | "std::ffi::OsStr::to_str" | "std::path::Path::to_str"
-                )
+                // The bytes of values are a copy too.
+                !lent.is_empty() && self.path(d).starts_with("bytemuck::")
+                    || deep
+                        && matches!(
+                            self.path(d).as_str(),
+                            "std::str::from_utf8" | "std::ffi::OsStr::to_str" | "std::path::Path::to_str"
+                        )
             }
         });
         self.copies.insert(def, copies);
@@ -672,6 +679,7 @@ impl<'tcx> Tr<'tcx> {
                     || path.contains("::btree_map::")
                     || path.contains("::btree_set::")
                     || path.contains("::hash_set::")
+                    || path.contains("::hash_table::")
                     || path.contains("::vec_deque::")
                     || path.starts_with("std::option::") && !path.ends_with("::Option")
                     || crate::host::is_host_iterator(&path)
@@ -680,14 +688,8 @@ impl<'tcx> Tr<'tcx> {
                         path.as_str(),
                         "anyhow::Chain" | "std::path::Components" | "std::path::Ancestors" | "std::fs::ReadDir"
                     )
-                    || matches!(
-                        path.as_str(),
-                        "std::char::ToUppercase"
-                            | "std::char::ToLowercase"
-                            | "memchr::Memchr"
-                            | "memchr::Memchr2"
-                            | "memchr::memmem::FindIter"
-                    );
+                    || matches!(path.as_str(), "std::char::ToUppercase" | "std::char::ToLowercase")
+                    || path.starts_with("memchr::") && !path.ends_with("Finder");
                 path.contains("::iter::")
                     || known
                         && !path.ends_with("Map")
@@ -797,9 +799,9 @@ impl<'tcx> Tr<'tcx> {
             "std::num::ParseIntError" => "rs.ParseIntError".into(),
             "std::num::TryFromIntError" => "rs.TryFromIntError".into(),
             "std::collections::TryReserveError" => "rs.TryReserveError".into(),
+            "bytemuck::PodCastError" => "rs.PodCastError".into(),
             "rustc_hash::FxHasher" => "rs.FxHasher".into(),
             path if path.starts_with("twox_hash::") && path.ends_with("::OneshotWithSecretError") => "()".into(),
-            "twox_hash::XxHash3_64" | "twox_hash::XxHash3_128" => "rs.Xxh3".into(),
             "std::str::Utf8Error" => "rs.Utf8Error".into(),
             "std::string::FromUtf8Error" => "rs.FromUtf8Error".into(),
             "std::string::FromUtf16Error" => "rs.FromUtf16Error".into(),
@@ -829,6 +831,7 @@ impl<'tcx> Tr<'tcx> {
             "std::convert::Infallible" => "rs.Infallible".into(),
             "std::cmp::Reverse" => format!("std.Reverse<{}>", one(self)?),
             _ if let Some(shown) = self.collection_type(t, span)? => shown,
+            _ if let Some(shown) = self.table_type(t, span)? => shown,
             _ if let Some(shown) = self.rayon_type(&path) => shown.into(),
             _ if let Some(shown) = self.writer_type(t, span)? => shown,
             _ => match self.file_type(&path).or_else(|| crate::host::host_type(&path)) {
@@ -1094,7 +1097,7 @@ impl<'tcx> Tr<'tcx> {
                 match path.as_str() {
                     "std::string::String" | "std::cmp::Ordering" => two || path.ends_with("Ordering"),
                     "std::path::PathBuf" | "std::ffi::OsString" | "std::ffi::OsStr" | "std::io::ErrorKind" => two,
-                    "bstr::BString" | "bstr::BStr" => two,
+                    "bstr::BString" | "bstr::BStr" | "bytemuck::PodCastError" => two,
                     "std::option::Option"
                     | "std::result::Result"
                     | "std::ops::ControlFlow"
@@ -1357,6 +1360,9 @@ impl<'tcx> Tr<'tcx> {
                 return self.valtree(ty::Value { ty: *inner, valtree: value.valtree }, span);
             }
             ty::Ref(_, inner, _) => {
+                if let Some(text) = self.lent_bytes(*inner, value.valtree) {
+                    return Ok(text);
+                }
                 return self.valtree(ty::Value { ty: *inner, valtree: value.valtree }, span);
             }
             _ => {}

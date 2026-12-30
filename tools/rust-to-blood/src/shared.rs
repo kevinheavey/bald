@@ -26,6 +26,7 @@ const PLAIN: &[&str] = &[
     "std::collections::HashSet",
     "std::path::PathBuf",
     "std::ffi::OsString",
+    "bstr::BString",
     "std::borrow::Cow",
     "std::ops::Range",
     "std::ops::RangeInclusive",

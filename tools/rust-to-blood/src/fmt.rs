@@ -27,6 +27,11 @@ impl Spec {
     fn plain(&self) -> bool {
         self.flags == DEFAULT
     }
+    /// The digits after the point, if that is all that is asked for. Blood has up to 18.
+    fn digits(&self) -> Option<u8> {
+        let only = self.flags & !(1 << 28) == DEFAULT && self.width.is_none();
+        self.precision.as_ref().filter(|_| only)?.parse().ok().filter(|n| *n <= 18)
+    }
     fn alternate(&self) -> bool {
         self.flags >> 23 & 1 == 1
     }
@@ -461,11 +466,20 @@ impl<'tcx> Cx<'_, 'tcx> {
                 ty::Adt(..) if spec.plain() && self.tr.adt_is(t, "EscapeAscii") => Some(x.to_owned()),
                 ty::Bool => Some(format!("rs.bool_text({x})")),
                 ty::Char => Some(format!("std.text.from_scalar({x})")),
+                ty::Float(ty::FloatTy::F64) if spec.digits().is_some() => {
+                    let text = format!("std.text.push_f64_ties_even(mut {out}, {x}, {})", spec.digits().unwrap());
+                    self.push(text);
+                    return Ok(());
+                }
                 ty::Adt(..)
                     if self.tr.adt_is(t, "String")
                         || self.tr.adt_is(t, "Box") && t.walk().nth(1).is_some_and(|a| a.expect_ty().is_str()) =>
                 {
                     Some(x.to_owned())
+                }
+                // It ignores a width that has no alignment.
+                ty::Adt(..) if self.tr.is_byte_text(t) && spec.plain() => {
+                    Some(format!("rs.lossy({})", self.name_bytes(x, t, span)?))
                 }
                 ty::Adt(..) if self.file_text(x, t).is_some() => self.file_text(x, t),
                 ty::Adt(..) if self.tr.cow_of(t).is_some_and(|t| t.is_str()) => Some(format!("rs.CowStr.view({x})")),
@@ -477,6 +491,10 @@ impl<'tcx> Cx<'_, 'tcx> {
                 }
                 ty::Adt(..) if self.tr.adt_is(t, "FromUtf16Error") => {
                     Some("\"invalid utf-16: lone surrogate found\"".into())
+                }
+                // It ignores a width.
+                ty::Adt(..) if self.tr.adt_is(t, "PodCastError") && spec.plain() => {
+                    Some(format!("rs.PodCastError.text({x})"))
                 }
                 ty::Adt(..) if self.tr.adt_is(t, "TryFromIntError") => {
                     Some("\"out of range integral type conversion attempted\"".into())
@@ -669,6 +687,9 @@ impl<'tcx> Cx<'_, 'tcx> {
                 format!("std.text.push(mut {out}, \"ThreadPoolBuildError\")")
             }
             ty::Adt(..) if self.tr.adt_is(t, "ParseIntError") => format!("rs.ParseIntError.debug(mut {out}, {x})"),
+            ty::Adt(..) if self.tr.adt_is(t, "PodCastError") => {
+                format!("std.text.push(mut {out}, rs.PodCastError.text({x}))")
+            }
             ty::Adt(..) if self.tr.adt_is(t, "TryFromIntError") => {
                 format!("std.text.push(mut {out}, \"TryFromIntError(())\")")
             }

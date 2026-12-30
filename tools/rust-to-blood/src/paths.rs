@@ -83,7 +83,7 @@ impl<'tcx> Tr<'tcx> {
             "std::fs::FileType" => "std.sys.FileKind",
             "std::fs::DirEntry" => "rs.DirEntry",
             "std::fs::ReadDir" => "rs.IntoIter<Result<rs.DirEntry, rs.IoError>>",
-            _ => return None,
+            _ => return crate::outside::outside_type(path),
         })
     }
 }
@@ -287,7 +287,6 @@ impl<'tcx> Cx<'_, 'tcx> {
         let ty::Adt(def, _) = t.kind() else { return None };
         match self.tr.path(def.did()).as_str() {
             "std::path::Display" | "std::ffi::os_str::Display" => Some(format!("rs.lossy({x})")),
-            "bstr::BStr" | "bstr::BString" => Some(format!("rs.lossy({x})")),
             "std::io::Error" => Some(format!("rs.IoError.text({x})")),
             "std::env::JoinPathsError" => Some("\"path segment contains separator `:`\"".into()),
             "std::process::ExitStatus" => Some(format!("rs.ExitStatus.text({x})")),
@@ -333,8 +332,6 @@ impl<'tcx> Cx<'_, 'tcx> {
                 }
                 self.name_arg(args[0])?
             }
-            ("ByteSlice", "as_bstr" | "as_bytes") => self.name_arg(args[0])?,
-            ("BStr", "new") => self.name_arg(args[0])?,
             ("BString", "new") | ("Default", "default") if self.tr.named(output) == Some(Named::BString) => "[]".into(),
             ("BString", "from") => {
                 let x = self.val(args[0])?;

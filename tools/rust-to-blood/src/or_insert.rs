@@ -34,9 +34,10 @@ impl<'tcx> Cx<'_, 'tcx> {
         let (key, value) = (kinds.type_at(0), kinds.type_at(1));
         let tree = self.tr.is_tree(map);
         let lent_key = self.tr.refers(key);
-        let in_place = !tree && !lent_key && !self.holds_entered(value);
+        let in_place = !tree && !lent_key && !self.tr.refers(value) && !self.holds_entered(value);
         let owner = if tree { "std.BTreeMap" } else { "std.Map" };
-        if self.tr.refers(value) {
+        // Blood takes no list of references out of a table.
+        if self.tr.refers(value) && (tree || !self.tr.is_copy(value)) {
             return no(span, format!("an entry of `{map}`"));
         }
         let shown = self.tr.ty(value, span)?;
