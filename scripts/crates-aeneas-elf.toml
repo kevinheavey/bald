@@ -1637,6 +1637,36 @@ modules = { Straight = [], LoopRounds = [], NameBytes = [], OwnNames = ["image_o
 "Slice.Insts.CoreCmpPartialOrdSlice.partial_cmp" = "fun a b => do let first ← (a.val.zip b.val).foldlM (fun (known : Option Ordering) (p : T × T) => if known = some .eq then cmpPartialOrdInst.partial_cmp p.1 p.2 else ok known) (some .eq); ok (if first = some .eq then some (compare a.val.length b.val.length) else first)"
 "Slice.Insts.CoreCmpOrd.cmp" = "fun a b => do let first ← (a.val.zip b.val).foldlM (fun (known : Ordering) (p : T × T) => if known = .eq then cmpOrdInst.cmp p.1 p.2 else ok known) .eq; ok (if first = .eq then compare a.val.length b.val.length else first)"
 
+# In LLD mode, tentative storage grows to the size of a library's variable of the name, or gives way to it. What a library defines, `definition`, is any
+# function: the entry `dynamic` has its body.
+[resolve-dso-commons]
+roots = ["crate::lld::grow"]
+arbitrary = true
+parallel = true
+include = ["bald_resolve_types::_", "bald_elf_types::_", "bald_elf_abi::_", "bald_input_types::_", "bald_dso_definitions::DsoSym", "bald_dso_definitions::_::import_type", "bald_dso_definitions::_::is_common", "bald_dso_definitions::_::location", "bald_dynamic::SharedObject", "bald_dynamic::_::displaces_common", "bald_dynamic::_::enlarges_common", "bald_dynamic::_::copy_alignment", "bald_layout_dyn_demand::ranks::_"]
+cases = "GrownStorageCases"
+modules = { Straight = [], PartialLoop = [], ForLoops = [], ParLaws = [], GrownEvents = ["opened", "found"], GrownStorage = ["sizes_exact", "aligns_exact", "library_events", "interrupted_exact"], GrownNames = ["round_exact"], GrownWalk = ["walk_exact"], GrownReplay = ["symbols_exact", "files_exact", "reacts_exact", "sorted_exact", "replayed_exact"], GrownAll = ["commons_exact", "recorded_exact", "grow_exact"], WasmRun = [], RunForward = [], GrownStorageCases = [], GrownExample = ["outcomes"] }
+
+[resolve-dso-commons.models]
+"std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+"std.collections.hash.map.EntryAKVGlobal.or_default" = "fun e => do let v ← coredefaultDefaultInst.default; std.collections.hash.map.Entry.or_insert e v"
+"std.collections.hash.map.HashMap.get_mut" = """
+fun m q => do
+  let (o, back) ← go q m.entries
+  ok (o, fun x => ⟨back x⟩)
+where
+  go (q : Q) : List (K × V) → Result (Option V × (Option V → List (K × V)))
+  | [] => ok (none, fun _ => [])
+  | (k, v) :: es => do
+    let j ← coreborrowBorrowInst.borrow k
+    let b ← corecmpEqInst1.partialEqInst.eq q j
+    if b then ok (some v, fun x => (k, x.getD v) :: es) else do
+      let (o, back) ← go q es
+      ok (o, fun x => (k, v) :: back x)"""
+"std.collections.hash.map.IntoIter" = "List (K × V)"
+"std.collections.hash.map.HashMap.Insts.CoreIterTraitsCollectIntoIteratorPairIntoIter.into_iter" = "fun m => ok (core.slice.Slice.ties m.entries).val"
+"std.collections.hash.map.IntoIter.Insts.CoreIterTraitsIteratorIteratorPair.next" = "fun h => ok (h.head?, h.tail)"
+
 [layout-bin-constructors]
 roots = ["crate::sort_gnu_inits", "crate::add_inputs"]
 include = ["bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::_::eq", "bald_layout_bin_names::InitPriority", "bald_layout_bin_names::_::gnu_compare", "bald_layout_bin_names::_::cmp", "bald_layout_bin_names::_::eq", "bald_layout_bin_names::_::clone", "bald_layout_bin_names::_::GNU_DEFAULT", "bald_input_types::InputSectionId", "bald_input_types::FileId", "bald_input_types::SectionId", "bald_input_types::_::cmp", "bald_input_types::_::clone"]

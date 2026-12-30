@@ -606,7 +606,8 @@ which the Lean linker's `Selection` starts from. What they assume:
   `--wrap`, and no global name in an excluded section of split debug information (`excluded` of `System.beyond`).
 - The shards list the names of the objects (`Occurs`, proved for the numbering in [NamesOccur](../verification/aeneas/NamesOccur.lean)), and no two signatures of groups have the same hash and length.
 - In LLD mode, no GNU unique definition meets a weak one or is there with `--allow-multiple-definition` (`Plain`). `Lazy.strange` refuses the first.
-- No library's definition changes tentative storage of the name (`quiet`), unless an object defines it strongly. This is the subject of bald-resolve-dso-commons, after the walk.
+- No library's definition changes tentative storage of the name (`quiet`), unless an object defines it strongly. This is the subject of bald-resolve-dso-commons, after the walk. For LLD mode it is proved
+  what Bald does there (`grow_exact` in [GrownAll](../verification/aeneas/GrownAll.lean)), but not yet that the Lean linker does the same. For GNU mode nothing is proved.
 
 The visibility that a name has after the walk is proved, too (`noted_exact` in [WalkNoted](../verification/aeneas/WalkNoted.lean)). What follows the walk is open: definitions of libraries for the names that it leaves open, and the steps up to `Chosen.home`.
 

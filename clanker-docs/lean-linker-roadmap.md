@@ -3194,7 +3194,7 @@ group loads them in another order, `effective_dynamic` asks `first_definition` i
 | Exports | `scan_exports`, `exported_spelling` | `scan_prepare`, `lookup_export`, `preemptible_export_general`, and `export_candidate_names`, which needs `Definitions::keys`. The next pin translates that |
 
 `select_needed` and `fold_versions` were tried without the types of other crates, so part of their errors may come from that. The same holds for
-`simple` in `bald-resolve-dso-commons`, about tentative storage that meets a library's definition. The rest of that crate has not been tried.
+`simple` in `bald-resolve-dso-commons`, about tentative storage that meets a library's definition. [Stream 148](#elf-winners-common-and-comdat-groups) has that crate now.
 
 **Where the claim is false today.** A library in the link defines a name that the linker can make itself. Bald does what GNU ld does. Proofs leave these links out until the changes land:
 - `end`, `edata`, `etext`, `_etext`, `__etext` and `__executable_start` are exported, which `incidental` does not allow. Stream 120 changes it.
@@ -4397,7 +4397,13 @@ Since 2026-12-30 this stream works on [ELF names](#elf-first). Visibility and ve
 
 **Next:**
 
-1. Tentative storage that meets a library's definition (`bald-resolve-dso-commons`), so that `quiet` goes away. For a weak variable of a library before the object [the claim is false](claim-stages.md#selection).
+1. Tentative storage that meets a library's definition (`bald-resolve-dso-commons`), so that `quiet` goes away.
+   - LLD mode: `grow_exact` says what Bald does. Left: that `Claim.join` with the libraries behind the objects gives the same (`marked` in [SystemLinkLazy](../verification/SystemLinkLazy.lean) says which
+     storage gives way). For hidden storage Bald's size can be greater, which the claim allows. Names that also have a weak definition in an object are outside the claim (`overtaken`).
+   - GNU mode waits for the [Aeneas fork](#shared-parts). Stream 157 has a reduced program for functions that take `&mut Resolution`, such as `simple::bind`: a mutable and a shared borrow with one lifetime,
+     the shared one inside a type argument. `replay::bind` doesn't finish in 400 seconds, `late::enlarge` has nested borrows and compares addresses, and `references::after_gc` has mutable borrows inside shared ones.
+   - The step of the Lean linker after the collection of sections, for which [the claim is false](claim-stages.md#selection) until then, with a theorem about `references::after_gc`. Check first that nothing before it uses the
+     old winner (exports, `--as-needed`, sizes), and that it doesn't change what the collection keeps. Then add the links to `link_mode_differences.py`, and tell streams 158, 132 and 141.
 2. The names that the walk leaves open: which library defines them. Stream 141 has which libraries stay.
    Aeneas translates all of `bald_resolve_bind_undefined::classify` since the pin e9982048, so what `Handled` ([BindFinish](../verification/aeneas/BindFinish.lean)) assumes about `pending`, `bind_all` and the uses of lost definitions can be proved now.
 3. From the finished table to `Chosen.home` in [SelectionStage](../verification/SelectionStage.lean), with the names that the linker defines.
