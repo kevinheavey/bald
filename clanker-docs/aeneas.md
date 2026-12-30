@@ -2572,6 +2572,9 @@ and is left out if it would be empty:
   functions, then wrappers of commands. Also the types of tags.
 - [WasmPrefixLoader](../verification/aeneas/WasmPrefixLoader.lean)`.describe_exact`: `dylink.0` has the sizes, the needed libraries, the run paths, and whatever flags
   `tls_exports` and `weak_imports` give.
+- [WasmLoaderAlign](../verification/aeneas/WasmLoaderAlign.lean)`.alignment_enough`: the alignment that `dylink.0` asks for is enough for each live data segment, for each
+  common symbol of an object in the link, and for the word that marks shared memory as filled.
+  [IterEnds](../verification/aeneas/IterEnds.lean) has the steps for chains of iterators: if a run came to the end of a chain, it came to the end of each part of it.
 - [WasmPrefixSteps](../verification/aeneas/WasmPrefixSteps.lean): when `dylink.0` is written, and the order of all of these after the header.
   By `emit_laid`, these bytes start a file that decodes to exactly these sections.
 - [WasmImportSpaces](../verification/aeneas/WasmImportSpaces.lean): a module counts its imports of each kind apart. By `spaces`, those of one kind are Bald's list of it, if the
@@ -2579,7 +2582,7 @@ and is left out if it would be empty:
   Bald chooses, whatever ranks it gives to the names. So the place in the list is the number that the claim asks for, and
   tables, tags and globals of the module's own come after.
 
-Nothing says yet that these lists have the imports that the claim wants. No mutant is about the last three modules, since a run of them needs all options of a link.
+Nothing says yet that these lists have the imports that the claim wants. No mutant is about `WasmPrefixLoader`, `WasmPrefixSteps` and `WasmImportSpaces`, since a run of them needs all options of a link.
 `bald-wasm-partial-emit` has no theorem. Aeneas
 stopped on both `emit` functions with "Not implemented", where it joins the two sides of a branch that hold shared borrows (`InterpJoin.ml`).
 Cutting the first into functions was enough. The [linker comparison](link-wasm.md#linking) and the proved
