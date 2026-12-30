@@ -1189,7 +1189,7 @@ impl<'tcx> Tr<'tcx> {
         {
             return false;
         }
-        let Some(body) = def.as_local().map(|def| self.tcx.hir_body_owned_by(def)) else { return false };
+        let Some(body) = def.as_local().and_then(|def| self.tcx.hir_maybe_body_owned_by(def)) else { return false };
         let mut changed = false;
         body.params[i].pat.walk_always(|p| {
             changed |= matches!(p.kind, rustc_hir::PatKind::Binding(mode, ..) if mode.1.is_mut());
