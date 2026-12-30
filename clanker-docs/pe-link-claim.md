@@ -586,7 +586,12 @@ It assumes that the image has the tree (`Placed`) and that numbers have 16 bits 
 [ResourceObject](../verification/aeneas/ResourceObject.lean): the Lean linker reads that object as one section `.rsrc` with exactly the tree, and an image-relative relocation for each word that leads to data.
 [PeLinkWrapped](../verification/PeLinkWrapped.lean) has its bytes (`wrapped_reads`). So `Placed` follows from the places and contents of an ordinary section.
 
-Not proved: that Bald takes the data of a resource from where its relocation leads, and that `coff::object` hands over all rows and reports each clash.
+The data of a resource are where the relocation of its entry leads. The claim puts the resource sections of an object at places of their own and does their relocations; `collected` in
+[PeLinkCollected](../verification/PeLinkCollected.lean) says what each byte is then. `data_right` in [ResourceTake](../verification/aeneas/ResourceTake.lean): the bytes that
+[`tree::data`](../crates/bald-pe-resources-read/src/tree.rs) takes for an entry are those that the claim finds at its address. It assumes that relocations are for separate fields inside their section
+(`Usual`), and that none of them changes the data. Both hold for the objects that windres makes for x64 and i386, and `llvm-cvtres` for ARM64 too (checked on 2026-12-30).
+
+Not proved: that `read` finds the relocation and the section of each entry, and that `coff::object` hands over all rows and reports each clash.
 A single resource object isn't merged, and is only about contents.
 
 ### Bald's functions

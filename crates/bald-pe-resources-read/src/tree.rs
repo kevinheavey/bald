@@ -15,6 +15,13 @@ pub(crate) struct Row {
     pub(crate) codepage: u32,
 }
 
+/// The `size` bytes that an entry with this `addend` leads to by a symbol
+/// that is at `value` in `section`.
+pub(crate) fn data(section: &[u8], value: u32, addend: u32, size: u32) -> Option<&[u8]> {
+    let start = (value as usize).checked_add(addend as usize)?;
+    section.get(start..start.checked_add(size as usize)?)
+}
+
 /// An entry of a directory: its name and its offset field.
 struct Entry {
     name: Name,

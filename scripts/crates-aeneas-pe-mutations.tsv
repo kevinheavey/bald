@@ -270,6 +270,7 @@ ObjectType	pe-resource-values	src/object.rs	0x14c => 7,	0x14c => 3,	some [1, 7]	
 ObjectPlaces	pe-resource-values	src/object.rs	word(&mut out, u32::try_from(reloc_table).ok()?);	word(&mut out, u32::try_from(symbols).ok()?);	some [62, 72]	some [72, 72]	ResourceObject	wrap_writes
 RowsNamed	pe-resources-read	src/tree.rs	0..usize::from(named) + usize::from(ids)	0..usize::from(named) * usize::from(ids)	some [[5, 1033, 96, 2, 1252, 72]]	some []	ResourceRows	rows_run
 RowsSize	pe-resources-read	src/tree.rs	size: u32_at(tree, leaf + 4)	size: u32_at(tree, leaf + 8)	some [[5, 1033, 96, 2, 1252, 72]]	some [[5, 1033, 96, 1252, 1252, 72]]	ResourceRows	rows_run
+TakeAddend	pe-resources-read	src/tree.rs	let start = (value as usize).checked_add(addend as usize)?;	let start = value as usize;	some [13, 14]	some [12, 13]	ResourceTake	data_right
 PeVisitGives	pe-section-gc	src/walk.rs	worker.spawn(std::mem::replace(&mut stack, rest));	worker.spawn(Vec::new()); stack = rest;	some (25, [16])	some (25, [0])	PeWalkVisit	visit_exact
 PeWalkReached	pe-section-gc	src/walk.rs	if kept {	if !kept {	some [(0, 1), (1, 5), (1, 6), (1, 7), (2, 9), (0, 3), (0, 4)]	some [(1, 5), (1, 6), (0, 2), (2, 9), (0, 3), (0, 4)]	PeWalkStep	follow_exact
 PeWalkNamed	pe-section-gc	src/walk.rs	if external || symbol.section_number <= 0 {	if external {	some [(false, 1), (false, 2), (true, 9)]	none	PeWalkStep	follow_exact

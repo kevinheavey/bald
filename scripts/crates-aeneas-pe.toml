@@ -562,10 +562,10 @@ cases = "ResourceCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], PeBytes = [], PeStore = [], ResourceStore = [], ResourceSteps = ["directory_step", "entry_step"], ResourceDirs = ["names_run"], ResourceTypes = ["directories_run"], ResourceFill = ["data_run", "write_reads"], ResourceRead = ["tree_read"], ResourceKeys = ["by_key_says", "order_sorts"], ResourceStrings = ["merge_joins"], ResourceKept = ["repeat_ok", "first_run"], ResourceNested = ["types_run"], ResourceMerge = ["merge_reads"], ResourceObject = ["wrap_writes", "wrap_reads"] }
 
 [pe-resources-read]
-roots = ["crate::tree::rows"]
+roots = ["crate::tree::rows", "crate::tree::data"]
 include = ["bald_binary_read::_", "bald_pe_resource_values::names::Name", "bald_pe_resource_values::names::_::clone"]
 cases = "ResourceRowCases"
-modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], ResourceStore = [], ResourceRows = ["rows_run"], ResourceMatch = ["rows_match"] }
+modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], ResourceStore = [], ResourceRows = ["rows_run"], ResourceMatch = ["rows_match"], ResourceTake = ["data_right"] }
 
 [pe-resources-read.models]
 "std.hash.random.RandomState" = "Unit"

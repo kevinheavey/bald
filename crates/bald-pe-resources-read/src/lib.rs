@@ -59,10 +59,7 @@ fn read<'a>(object: &CoffObject<'a>, section: usize) -> Result<Vec<Resource<'a>>
             .ok()
             .and_then(|number| object.sections.get(number.checked_sub(1)?))
             .context("resource data is not in a section")?;
-        let start = symbol.value as usize + row.addend as usize;
-        let data = object
-            .section_data(target)
-            .get(start..start.saturating_add(row.size as usize))
+        let data = tree::data(object.section_data(target), symbol.value, row.addend, row.size)
             .context("resource data is outside its section")?;
         resources.push(Resource { typ: row.typ, name: row.name, language: row.language, data, codepage: row.codepage });
     }

@@ -21,4 +21,10 @@ def rows : Option (List (List Nat)) :=
 def RowsNamed := rows
 def RowsSize := rows
 
+/-- Two bytes, one after the symbol at byte 2. -/
+def TakeAddend : Option (List Nat) :=
+  match (tree.data (.from ([10,11,12,13,14,15].map fun n : Nat => (⟨BitVec.ofNat 8 n⟩ : Std.U8)) (by simp; scalar_tac)) 2#u32 1#u32 2#u32).match with
+  | .ok (some d) => some (d.val.map (·.val))
+  | _ => none
+
 end ResourceRowCases
