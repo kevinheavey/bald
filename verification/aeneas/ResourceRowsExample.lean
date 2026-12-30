@@ -42,6 +42,10 @@ theorem found : ∃ t, (held bytes.val).resourcesAt 0 98 = .ok t ∧ (flat t).ma
   rw [show bytes.val = _ from Slice.from_val ..]
   exact ⟨_,rfl,by decide +kernel⟩
 
+#guard match (tree.rows bytes).match with
+  | .ok (.Ok _) => true
+  | _ => false
+
 /-- Bald finds one row, and it is that one. -/
 theorem matched {rows : alloc.vec.Vec tree.Row} (run : tree.rows bytes = ok (.Ok rows)) : rows.val.map (·.size.val) = [2] := by
   obtain ⟨t,read,are⟩ := found

@@ -50,6 +50,10 @@ theorem means : Means link image PeHeadersExample.inputs where
     simp [PeHeadersExample.inputs] at m
     rcases m with rfl | rfl | rfl <;> exact absurd w (by decide)
 
+#guard match (write_headers_inner PeHeadersExample.blank PeHeadersExample.inputs).match with
+  | .ok (.Ok (),file) => file.val == PeHeadersExample.written.val
+  | _ => false
+
 /-- The headers of that file say what the command asks for. -/
 theorem fronted (run : write_headers_inner PeHeadersExample.blank PeHeadersExample.inputs = ok (.Ok (),PeHeadersExample.written)) : Fronted link Shown.output image :=
   headers_stage means run PeHeadersExample.finished Shown.formed
