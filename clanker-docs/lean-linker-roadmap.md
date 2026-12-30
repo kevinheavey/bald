@@ -256,7 +256,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [141](#stream-141-the-claim-for-mach-o) | Prove that a Mach-O link by Bald is correct. [The claim](macho-link-claim.md) and its stages are stated, and the stage about optimization hints is proved | Now |
 | [142](#stream-142-the-claim-for-pecoff) | Prove that a PE/COFF link by Bald is correct. [The claim](pe-link-claim.md) and its stages are stated, and the headers stage is proved | Paused. Base relocations wait for 157, and the session helps there |
 | [143](#stream-143-pe-imports-and-exports) | Prove that Bald writes the imports and exports that a PE link asks for | Now |
-| [144](#stream-144-pe-selection) | Prove that Bald loads the library members and chooses the definitions that the PE claim asks for | Now |
+| [144](#stream-144-pe-selection) | Prove that Bald loads the library members and chooses the definitions that the PE claim asks for | Paused. Parts wait for 157 |
 | [145](#stream-145-reading-pe-links) | Prove that Bald reads the command line, libraries and objects of a PE link as the Lean linker does | Now |
 | [146](#stream-146-pe-contents) | Prove that Bald fills in the contents of a PE file as the claim asks | Now |
 | [147](#stream-147-pe-places) | Prove that Bald places the sections of a PE file as the claim asks | Now |
@@ -4051,8 +4051,12 @@ On 2026-12-30 a build of Bald that checks what `World.True` and
 
 The Lean linker's selection loads the files of this walk, in the same order ([selects_same](../verification/aeneas/PeQueueJoin.lean)).
 
-**Next:** the rest of the weak names and COMDAT copies below, and alternate names. Then the loader (`Loads`), the state after the command line itself, from which both start, the order for GNU `ld`,
-and duplicates.
+**Next**, when the work on PE links goes on:
+
+1. The rest of the choice between COMDAT copies, and the order for GNU `ld`, both below. They wait for fixes in the Aeneas fork.
+2. The loader (`Loads`), and the state after the command line itself, from which both start.
+3. Duplicates, and then `Selected.Fits` as a whole. [Stream 148](#stream-148-pe-liveness) has the alternate names and what weak names mean in the link.
+
 [The WebAssembly proof of the load order](wasm-link-claim.md#the-order-of-the-files) shows one way. A member that is loaded for a name which a later object defines
 [is left out](pe-link-claim.md#names-of-linkers) (`Resolved.choose`).
 
@@ -4086,10 +4090,25 @@ ARM64EC and links with Microsoft's code generator (`msvc_ltcg`) are left out. Le
 
 **The order for GNU `ld`** (`bald_pe_extract_scan`): it reads an archive's index from front to back, and again while the members that it loaded ask for more. So of several members with a name, a member
 gets the next one after itself, and only if there is none an earlier one. Until 2026-12-30 Bald took the first one always, and a static DLL with `std::thread` had 73 objects fewer than GNU `ld`'s. On thousands of random
-links Bald now loads what GNU `ld` loads, except where an ordinary object defines an `__imp_` name:
+links Bald now loads what GNU `ld` loads, except where an ordinary object defines an `__imp_` name. If only weak
+definitions lie behind the member that asks, GNU `ld` goes back to the front of the archive for a strong one. Until 2026-12-30 Bald didn't, and used the weak one. What is different:
 
 - GNU `ld` passes over `__imp_x` for the rest of the visit if `x` is defined when it comes to the entry, though a later member asks for `__imp_x` itself. Outside a group such a link fails. Bald loads the member.
 - Bald walks once more for automatic imports, and asks for their `__imp_` names at the start of the command line. The order of the objects can differ then.
+
+The proof waits on the branch `claude/stream-144-scan`. Its `PeScan*` modules say what GNU `ld` does as a row of looks at files (`Passes`). It is proved there that
+
+- the Lean linker's search loads what such a row of looks says (`run_passes` in `PeScanRun`);
+- Bald's loop (`walk::extend_with_retry`) does so too, in the same order (`walk_ok` in `PeScanWalk`), if its closures give the right next member for each name (`Right`), its lists hold what the files of the
+  command line say (`Lists`), and the loader says what a member defines and asks for (`Loads`).
+
+It waits for two fixes in the Aeneas fork ([stream 157](#shared-parts)): an iterator with a mutable borrow that is handed to a generic function, and a closure with a reference among its parameters that is handed on by `&mut`.
+The branch has the correction for the translation (`stream-144/translation.diff`), and its loop is from before a retry was told which members were read (`Right.retry` needs that one more argument). When both are fixed:
+
+1. Fill the entry `pe-extract-scan` in the catalog, which is on the branch, and give it mutants.
+2. Prove `Right` of `Providers` (`resolve`, `arrival`, `after` and `after_weak` in `providers.rs`), which needs a third fix. [`Due.next_first`](../verification/LinkResolveReplay.lean) proves the same of the ELF scan.
+3. Join the two: the Lean linker wants a member for a name that is asked for, or for its `__imp_` name. Links with automatic imports need the second.
+4. Show with a small link that the assumptions hold together.
 
 **Takes as given** what stream 145 says of each file. **It gives** `Selected.Fits` in [PeLinkBald](../verification/PeLinkBald.lean): the list of objects, and what each name means.
 
