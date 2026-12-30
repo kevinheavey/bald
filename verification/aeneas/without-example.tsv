@@ -404,16 +404,6 @@ elf	output-apply-types	ScannedRows	BaldStage.scan_complete_of	135
 elf	output-apply-types	TlsParts	BaldStage.Selects.unthreaded	see layout-bin-serial
 elf	output-apply-x86-64-section	ApplyClaims	ApplyClaims.claim	135
 elf	output-apply-x86-64-section	DriverFieldTransfer	DriverFieldTransfer.transfer	driver
-elf	output-dyn-records	GotRecords	GotRecords.moved	151
-elf	output-dyn-records	TlsRecords	TlsRecords.block	151
-elf	output-dyn-records	TlsRecords	TlsRecords.descriptor	151
-elf	output-dyn-records	TlsRecords	TlsRecords.later	151
-elf	output-dyn-records	TlsRecords	TlsRecords.negated	151
-elf	output-dyn-records	TlsRecords	TlsRecords.nothing	151
-elf	output-dyn-records	TlsRecords	TlsRecords.offset	151
-elf	output-dyn-records	TlsRecords	TlsRecords.pair	151
-elf	output-dyn-records	TlsRecords	TlsRecords.signed	151
-elf	output-dyn-records	TlsRecords	TlsRecords.single	151
 elf	output-dyn-symbols	DynamicPayload	DynamicPayload.stored	143
 elf	output-dyn-symbols	SeatedRows	SeatedRows.met	143
 elf	output-dyn-symbols	SeatedRows	SeatedRows.selected_common	143
