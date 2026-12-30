@@ -1,4 +1,5 @@
 import MachoWordsText
+import ParseRun
 
 /-! How Bald reads one word, once it is known which handler takes it. -/
 open Aeneas Aeneas.Std Result
@@ -151,4 +152,108 @@ macro "shared_to" m:term : tactic => `(tactic| (
     (by unfold shared; walk [])] at $(mkIdent `run):ident
   rw [← given $(mkIdent `run)]))
 
+/-! The same for a run, which may also have failed in the handler. -/
+
+theorem ran_shared {a : Str} {w : String} (t : Text a w) (e : Option_ w) {r : Out σ I} (run : s.on it a i d = ok r) :
+    ∃ q, shared it a i d s.input s.common s.link s.dynamic s.macho = ok q ∧
+      (q.1 = .Ok true → r = (.Ok true,q.2.1,q.2.2.1,s.versions,q.2.2.2.1,q.2.2.2.2.1,q.2.2.2.2.2.1,q.2.2.2.2.2.2)) ∧
+      ∀ e, q.1 = .Err e → r.1 = .Err e := by
+  obtain ⟨x,n,e⟩ := e
+  obtain ⟨p,q,u⟩ := dashed (e ▸ t) n
+  simp only [State.on,word] at run
+  simp only [p,q,u,bind_ok,bind_tc_ok] at run
+  simp only [Bool.false_eq_true,↓reduceIte] at run
+  peel run with z ze
+  obtain ⟨z,z1,z2,z3,z4,z5,z6⟩ := z
+  refine ⟨_,ze,?_,?_⟩
+  · rintro rfl
+    simp [core.result.Result.Insts.CoreOpsTry.branch] at run
+    exact run.symm
+  · rintro e rfl
+    simp [core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame] at run
+    rw [← run]
+
+theorem ran_setting {a : Str} {w : String} (t : Text a w) (e : Option_ w) (h : w ∉ sharedNames) (k : w ∉ versionNames) {r : Out σ I}
+    (run : s.on it a i d = ok r) :
+    ∃ q, bald_args_parse_macho.setting.take it a i s.common s.macho = ok q ∧
+      (q.1 = .Ok true → r = (.Ok true,s.input,q.2.2.1,s.versions,q.2.1,s.link,s.dynamic,q.2.2.2)) ∧ ∀ e, q.1 = .Err e → r.1 = .Err e := by
+  obtain ⟨x,n,e⟩ := e
+  obtain ⟨p,q,u⟩ := dashed (e ▸ t) n
+  simp only [State.on,word] at run
+  simp only [p,q,u,bind_ok,bind_tc_ok,shared_skips it i a d s (t.not h)] at run
+  simp [core.result.Result.Insts.CoreOpsTry.branch,versions_skip it i a s.versions (t.not k)] at run
+  peel run with z ze
+  obtain ⟨z,z1,z2,z3⟩ := z
+  refine ⟨_,ze,?_,?_⟩
+  · rintro rfl
+    simp at run
+    exact run.symm
+  · rintro e rfl
+    simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame] at run
+    rw [← run]
+
+theorem ran_library {a : Str} {w : String} (t : Text a w) (e : Option_ w) (h : w ∉ sharedNames) (k : w ∉ versionNames)
+    (l : w ∉ switchNames ++ ownNames ++ minimumNames ++ ignoredNames ++ refusedNames)
+    (no : bald_args_parse_macho.setting.optimize a s.common s.macho = ok (false,s.macho)) {r : Out σ I} (run : s.on it a i d = ok r) :
+    ∃ q, bald_args_parse_macho.library.take it a i s.input s.macho = ok q ∧
+      (q.1 = .Ok true → r = (.Ok true,q.2.1,s.common,s.versions,q.2.2.1,s.link,s.dynamic,q.2.2.2)) ∧ ∀ e, q.1 = .Err e → r.1 = .Err e := by
+  obtain ⟨x,n,e⟩ := e
+  obtain ⟨p,q,u⟩ := dashed (e ▸ t) n
+  simp only [State.on,word] at run
+  simp only [p,q,u,bind_ok,bind_tc_ok,shared_skips it i a d s (t.not h)] at run
+  simp [core.result.Result.Insts.CoreOpsTry.branch,versions_skip it i a s.versions (t.not k),setting_skips it i a s.common s.macho (t.not l),no] at run
+  peel run with z ze
+  obtain ⟨z,z1,z2,z3⟩ := z
+  refine ⟨_,ze,?_,?_⟩
+  · rintro rfl
+    simp at run
+    exact run.symm
+  · rintro e rfl
+    simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame] at run
+    rw [← run]
+
+/-! The value of an option. -/
+
+theorem taken {b flag : Str} {j : I} (n : it.next i = ok (some b,j)) : bald_args_values.required_value it i flag = ok (.Ok b,j) := by
+  simp [bald_args_values.required_value,n,core.option.Option.ok_or_else]
+
+theorem Text.owned {a : Str} {w : String} (t : Text a w) : Str.Insts.AllocBorrowToOwnedString.to_owned a = ok w := t
+
+theorem Text.path {a : Str} {w : String} (t : Text a w) :
+    std.path.PathBuf.Insts.CoreConvertFromShared0T.from Str.Insts.CoreConvertAsRefOsStr a = ok (bytes w) := by
+  simp [std.path.PathBuf.Insts.CoreConvertFromShared0T.from,Str.Insts.CoreConvertAsRefOsStr.as_ref,text_iff.mp t]
+
+theorem pushed {α : Type} {v w : alloc.vec.Vec α} {x : α} (h : alloc.vec.Vec.push v x = ok w) : w.val = v.val ++ [x] := by
+  unfold alloc.vec.Vec.push at h
+  simp only at h
+  split at h
+  · simp only [ok.injEq] at h
+    subst h
+    simp
+  · simp at h
+
+theorem Text.full {a : Str} {w : String} (t : Text a w) (n : w ≠ "") : core.str.Str.is_empty a = ok false := by
+  have : Slice.val a ≠ [] := fun e => n (bytes_inj ((text_iff.mp t).symm.trans e))
+  simp only [core.str.Str.is_empty,ok.injEq]
+  simpa using this
+
+/-- `frameworks` adds one folder. What it keeps for ELF is not in question here. -/
+theorem frameworks_ok {a : Str} {x : String} (u : Text a x) {c : CommonState (σ := σ)} {y : ElfDynamicState (σ := σ)} {m : MachoArgs (σ := σ)} {q}
+    (run : frameworks a c y m = ok q) : ∃ v, v.val = m.framework_dirs.val ++ [bytes x] ∧ q.2 = { m with framework_dirs := v } ∧ q.1.args.undefined = y.args.undefined := by
+  unfold frameworks at run
+  simp only [u.path,bind_ok,bind_tc_ok] at run
+  peel run with v p
+  peel run with b e
+  peel run with z f
+  rw [← given run]
+  refine ⟨v,pushed p,rfl,?_⟩
+  unfold ElfDynamicState.push_filter at f
+  cases b <;> simp at f
+  · peel f with s1 e1
+    peel f with s2 e2
+    peel f with s3 e3
+    rw [← given f]
+  · peel f with s1 e1
+    peel f with s2 e2
+    rw [← given f]
 end bald_args_macho_words
