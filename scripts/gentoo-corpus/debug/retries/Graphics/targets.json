@@ -1,0 +1,42 @@
+{
+  "media-gfx/jp2a-1.3.2": {
+    "ebuild": "gentoo/media-gfx/jp2a/jp2a-1.3.2.ebuild",
+    "ebuild_sha256": "df55200ca613d559fe1f07bb7066df1ab08da834c369f99af23ee9ee2f6010ea",
+    "archive": "distfiles/17/jp2a-1.3.2.tar.bz2",
+    "archive_sha256": "e2aabc4df8f003035059996f0768b4543fd483ab8cffa5f62286a1d00ddb0439",
+    "recipe_sha256": "ca1feeacdf5b96854dab0997564b0cfdea587e7dd8bc896bfdda98a354c13014",
+    "output": "jp2a"
+  },
+  "media-gfx/pdf2svg-0.2.3-r2": {
+    "ebuild": "gentoo/media-gfx/pdf2svg/pdf2svg-0.2.3-r2.ebuild",
+    "ebuild_sha256": "c1f9fe4f788f17b9097faa01d26964170d1d5e03293482da072a409c7c069c74",
+    "archive": "distfiles/13/pdf2svg-0.2.3.tar.gz",
+    "archive_sha256": "4fb186070b3e7d33a51821e3307dce57300a062570d028feccd4e628d50dea8a",
+    "recipe_sha256": "9225ec0eafd83ebbd36a51fcbd8fb3e7b70981cce07f8661862f9ff757e3ec24",
+    "output": "pdf2svg"
+  },
+  "media-gfx/viewer-0.8.0-r2": {
+    "ebuild": "gentoo/media-gfx/viewer/viewer-0.8.0-r2.ebuild",
+    "ebuild_sha256": "736795096648b08537d4400afcdddf28ee290accd62c562fb02075cbb72b7649",
+    "archive": "distfiles/ef/viewer-0.8.0.tar.gz",
+    "archive_sha256": "c8f553b26b0ce0f875339dbddba7b36d23f47468d121780e7eb18e1bcbbff2ce",
+    "recipe_sha256": "05f6f4b58907dee21b84fe4328451f125978a3ea91256440b42c7430a93be5fb",
+    "output": "viewer"
+  },
+  "media-libs/allegro-4.4.3.1-r1": {
+    "ebuild": "gentoo/media-libs/allegro/allegro-4.4.3.1-r1.ebuild",
+    "ebuild_sha256": "28dbc27e406ea3bc777d2c0726f50b83663437a03eb10f128ae7858fa90cefc6",
+    "archive": "distfiles/75/allegro-4.4.3.1.tar.gz",
+    "archive_sha256": "ec19dbc9a021244582b4819b3583ee594b50141f9fcf6944a4ed8069cbf8d4d4",
+    "recipe_sha256": "8b8bdbaf42c02704a66060ca7abe04b091ede3f3c29ae52223dbf7b86778b6e7",
+    "output": "liballeg.so.4.4.3"
+  },
+  "media-libs/urt-3.2_rc1_p20250101": {
+    "ebuild": "gentoo/media-libs/urt/urt-3.2_rc1_p20250101.ebuild",
+    "ebuild_sha256": "c2fb9ceec57f151c5dd99b8ff76c942f3663db7d7bb540ca1a4eb5bceeef0299",
+    "archive": "distfiles/13/urt-3.2_rc1_p20250101.tar.gz",
+    "archive_sha256": "5e0f69ae884036327d0cba8fc347fa0ae23e106e54ca2296adf1cd0e5d15726d",
+    "recipe_sha256": "e575fdd045a4fe90ff639e693156d76c70e7bd13dae7cad4d73c6fe2f2a5f297",
+    "output": "librle.so.3.1.0"
+  }
+}
