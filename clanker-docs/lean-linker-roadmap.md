@@ -148,7 +148,7 @@ sessions move to ELF. Nothing that was begun is dropped:
 | Unwinding and startup (88, 127) | 153, 149 | 153: `.eh_frame` and its search table. 149: resolvers and startup code of static programs, and the PLT's records |
 | Arguments (90, 128) | 140 | From the state of the parser to `LinkArgs`, then `PatternClaim` |
 | LLD mode ([132](#stream-132-the-claim-in-lld-mode)) | 132 | As it is |
-| Proofs that keep passing ([133](#stream-133-proofs-that-keep-passing)) | 133 | The other formats' last landings, then the count of ELF theorems without an example |
+| Proofs that keep passing ([133](#stream-133-proofs-that-keep-passing)) | 133 | Failures on `main`, and the modules that no job compiles |
 | [The short description of dynamic output](#stream-158-the-short-description-of-dynamic-output) (158) | 158 | About the Lean linker and the claim, not about Bald |
 | [The Aeneas fork](#shared-parts) (157) | 157, 142 | First what finished proofs of any format wait for, then what ELF parts report |
 
@@ -1943,7 +1943,7 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [IncrementalElfCoverage](../verification/aeneas/IncrementalElfCoverage.lean) traces moved file occurrences and archive owners through the ordered replacement passes. [The cases](../verification/aeneas/IncrementalElfCoverageCases.lean) cover duplicate paths and owner changes. The callback, aligned masks and ordered execution remain assumptions.
 
-[IncrementalElfNames](../verification/aeneas/IncrementalElfNames.lean) proves clear and found for ordinary strong definitions, including promotion across files. [IncrementalElfLeadsCases](../verification/aeneas/IncrementalElfLeadsCases.lean) follows repeated direct PC32 calls through rewritten fields and forwarding jumps. The proofs assume scan and reference inventory correspondence, placement, disjoint fixups and installed thunk bytes. Physical publication remains open.
+[IncrementalElfNames](../verification/aeneas/IncrementalElfNames.lean) proves clear and found for ordinary strong definitions, including promotion across files. [IncrementalElfLeadsCases](../verification/aeneas/IncrementalElfLeadsCases.lean) follows repeated direct PC32 calls through rewritten fields and forwarding jumps. The proofs assume scan and reference inventory correspondence, placement, disjoint fixups and installed thunk bytes. Physical publication remains open. No CI job compiles `IncrementalElfNamesFound`, `IncrementalElfLeads`, `IncrementalElfLeadsCases` and what they need for the second and third step ([list](../verification/aeneas/unchecked.txt)). They last held on 2026-12-30.
 
 [IncrementalElfRetained](../verification/aeneas/IncrementalElfRetained.lean) and [its example](../verification/aeneas/IncrementalElfRetainedExample.lean) supply roots, own, names, spare and there for direct strong work-list owners without GC. The table projections, scans, binding, callbacks and settled-to-laid bit comparison remain assumptions. Composition of all Checked fields for one concrete linker run remains open.
 
@@ -1963,7 +1963,7 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverReadJoin](../verification/aeneas/DriverReadJoin.lean) derives ordered GNU reads from the reference interpretation and carries the same parsed files through origin stamping, indexed RELA lookup and live traversal. [The snapshots](../verification/aeneas/DriverReadJoinSnapshots.lean) cover success, missing and duplicate cases. The caller still supplies the ordinary input restrictions, validation, storage and matching live mask.
 
-[IncrementalElfJoined](../verification/aeneas/IncrementalElfJoined.lean) connects the strict detector, promotion scan, no-GC inventory and ordinary direct PC32 buffers for one command. [The live example](../verification/aeneas/IncrementalElfJoinedCases.lean) checks two retained calls through a forwarding jump. [IncrementalElfApply](../verification/aeneas/IncrementalElfApply.lean) derives ordered put traces from the freed-room and plain-section MIR paths, including early errors. The byte plan, external state, inventory and writer contracts remain conditional. These results do not prove persistent OS writes.
+[IncrementalElfJoined](../verification/aeneas/IncrementalElfJoined.lean) connects the strict detector, promotion scan, no-GC inventory and ordinary direct PC32 buffers for one command. [The live example](../verification/aeneas/IncrementalElfJoinedCases.lean) checks two retained calls through a forwarding jump. [IncrementalElfApply](../verification/aeneas/IncrementalElfApply.lean) derives ordered put traces from the freed-room and plain-section MIR paths, including early errors. The byte plan, external state, inventory and writer contracts remain conditional. These results do not prove persistent OS writes. No CI job compiles the `IncrementalElfJoined` modules ([list](../verification/aeneas/unchecked.txt)). They last held on 2026-12-30.
 
 [DriverProductionRetry](../verification/aeneas/DriverProductionRetry.lean) derives first-round termination for an ordinary scriptless static GNU PC32 route under the scan, GOT and absent RELR conditions. The joined result uses low allocated sections and no unwind header. The caller projections and returned address remain assumptions.
 
@@ -1973,7 +1973,7 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverPrepareLoaded](../verification/DriverPrepareLoaded.lean) follows direct objects through the production cutoff and the prepare_loaded call. [DriverEagerPopulation](../verification/DriverEagerPopulation.lean) preserves file order and indices under the aligned eager selector and report contracts. [DriverIndexedBodies](../verification/aeneas/DriverIndexedBodies.lean) derives the eager keep loop and sequential collection through the returned index vectors. The projections assume normal completion of library calls and exclude lazy resolution and parallel collection.
 
-[IncrementalElfWritten](../verification/aeneas/IncrementalElfWrittenStep.lean) joins the plain-section puts and forwarding jump to one published logical queue and the retained PC32 observations. [The live case](../verification/aeneas/IncrementalElfWrittenCases.lean) covers two callers and a moved body. It requires the saved revision, layout, manifest, room and delivery projections. Physical persistence remains open.
+[IncrementalElfWritten](../verification/aeneas/IncrementalElfWrittenStep.lean) joins the plain-section puts and forwarding jump to one published logical queue and the retained PC32 observations. [The live case](../verification/aeneas/IncrementalElfWrittenCases.lean) covers two callers and a moved body. It requires the saved revision, layout, manifest, room and delivery projections. Physical persistence remains open. No CI job compiles the `IncrementalElfWritten` modules ([list](../verification/aeneas/unchecked.txt)). They last held on 2026-12-30.
 
 [DriverClashesBridge](../verification/aeneas/DriverClashesBridgeJoint.lean) connects the GNU symbol walk and duplicate reporter when they see matching inputs. The joint sample checks the duplicate diagnostic and both file positions. [DriverDiagClosed](../verification/aeneas/DriverDiagClosed.lean) derives empty candidates and serial diagnostic success from the reached GNU job and strong providers, with separate bounds and reader contracts. Slot assignment and the subsequent scan remain open.
 
@@ -3773,7 +3773,12 @@ reads well from every offset, also in the middle of a node. Now only the nodes t
 On 2026-12-30 all ELF theorems were counted: 3,858 are audited, 3,170 have hypotheses, and 995 had no example in their entry, 51 of these named in the documents of the claim.
 The list goes to the streams in the table under "ELF first". That night `lean-proofs.yml` was green. In `aeneas.yml` one job failed, since two modules had the same name.
 
-1,122 modules of `verification/aeneas/` are in no catalog, so nothing checks them: 1,019 `Driver*` and 103 others.
+No job compiled 103 modules that aren't the driver's. All but one of those tried on 2026-12-30 still held, and that one was left over from a proof that is gone.
+Most are in a catalog now, in entries that only join the proofs of others. [unchecked.txt](../verification/aeneas/unchecked.txt) lists the rest, among them
+the last steps of the incremental links, which need the translations of `check-aeneas.sh --reference` as well as those of the `relink` catalog. It also has 1,088 modules of
+the driver (`Driver*`). [check-proof-modules.py](../scripts/check-proof-modules.py) keeps new modules off it.
+
+An example now has to prove that its functions return, or run them in a `#guard`. A witness for the PLT had only assumed it, for a function that always failed.
 
 **Next:**
 
@@ -3786,8 +3791,7 @@ The list goes to the streams in the table under "ELF first". That night `lean-pr
 
 Someone else's unfinished proof isn't yours to repair: tell them if you can, and look again later.
 
-3. Compile the modules without a catalog on `main`. Put those that still hold into one, starting with those that documents cite as proofs. For the others,
-   say in the documents that nothing checks them. Then let the check before a commit fail for a module that is neither in a catalog nor on a list that only shrinks.
+3. Give the modules of `unchecked.txt` a job, first those of the incremental links. Compile the driver's once to see how many still hold.
 4. Find a reason or a model for each line without a reason in [without-meaning.tsv](../verification/aeneas/without-meaning.tsv).
 
 **Ongoing** as long as others change `main`: failures there are repaired quickly, every module is in a catalog, and the lists of theorems without an example or without a meaning are empty.

@@ -96,6 +96,9 @@ that have none, over all catalogs and the modules of `verification/` outside of 
   Such hypotheses fail together only if the function never returns, and `check-crates-aeneas.py` refuses functions that a model stops.
 - An example may assume 64 bits, and what the list `accepted` in [aeneas-chain.lean](../scripts/aeneas-chain.lean) has, with a reason for each. Now that is
   only `Different`, which says that types declared separately are different. Stream 121 replaces it after the next pin of Aeneas.
+- A theorem that assumes a run of fixed values, as `f 1 = ok y`, isn't left out. It is mostly an example itself, and `f` may well fail there: a model made up for
+  the example can lack an answer. Prove that `f 1` returns, in the example or in a theorem that applies it. The reason in the list is `run`.
+  If a `#guard` in the module runs `f 1` instead, Lean has seen it return, though without a proof. Then the line can say `guard` in place of the stream.
 - Theorems without hypotheses that prove something only if a function returns are in a list of their own. They need a proof that it returns.
 
 Priority 1 and 2 are for modules that these two documents name, 1 with the theorem. 3 has a predicate, a quantifier or data that carries proofs, and 4 only
@@ -154,6 +157,17 @@ function returns then says nothing about them, though it reads as if it did. [wi
 happens: the entry, the item without a meaning, the stream that looks after it, and the reason why the runs may stay open, such as a link that the claim leaves
 out, or runs that the theorem's hypotheses rule out, which the runner can't see. No reason means that nobody has found one yet. The runner fails for an
 item that isn't listed, and for a listed one that no theorem's function reaches any more. So give it a meaning, and add a line only with a reason.
+
+### Modules that no job compiles
+
+A proof that no job compiles stops holding without anyone noticing. [check-proof-modules.py](../scripts/check-proof-modules.py) finds these modules: no
+catalog lists them, no script or workflow names them, and no compiled module imports them. [unchecked.txt](../verification/aeneas/unchecked.txt) lists the
+ones that there are, mostly the driver's, and may only shrink. The check before a commit fails if you add or edit such a module that isn't on the list, and
+`lean-proofs.yml` compares all. A document that rests on a listed module must say that nothing checks it.
+
+Proofs that only join those of several entries need no translation of their own. Give them an entry without `roots` and `cases`, just `uses` and `modules`.
+Such an entry has no mutations, as the entries that it uses have them. It can also use an entry of another catalog, as `relink/input-cache-store`, whose
+proofs are then checked in this one again, so put the joining entry where the slower ones are.
 
 ### Which proofs a change can break
 

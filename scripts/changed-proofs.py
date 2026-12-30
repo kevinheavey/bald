@@ -514,10 +514,10 @@ def catalogs_for(known, crates):
         for name, entry in catalog.items():
             if entry.get("shared") or reading & set(entry.get("uses", [])):
                 reading.add(name)
-            paths = [*entry["roots"], *entry.get("include", []), *entry.get("types", []), *entry.get("functions", [])]
-            own = {f"bald-{part}" for part in [name, *entry.get("uses", [])]}
+            paths = [*entry.get("roots", []), *entry.get("include", []), *entry.get("types", []), *entry.get("functions", [])]
+            own = {f"bald-{part}" for part in [name, *(used.rpartition("/")[2] for used in entry.get("uses", []))]}
             some = {found.replace("_", "-") for path in paths for found in re.findall(r"\bbald_\w+", path)}
-            files = closure([*entry["modules"], entry["cases"]], known)
+            files = closure([*entry["modules"], *filter(None, [entry.get("cases")])], known)
             entries.append((name, entry, own & crates, some & crates - own, files))
         yield form or "shared", stem, models, rows, reading, entries
 

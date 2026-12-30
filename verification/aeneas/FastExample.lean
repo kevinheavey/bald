@@ -57,6 +57,10 @@ theorem finished : ∃ kept spans out, discard_rewritten sites again = ok (kept,
   · exact is 0#usize (by simp [sites])
   · exact is 2#usize (by simp [sites])
 
+#guard match (finish_absolute_sections fields (.from [0#usize] (by simp; scalar_tac)) true).match with
+  | .ok _ => true
+  | _ => false
+
 /-- Bytes behind a field with a section's number stay. -/
 theorem beside {out} (run : finish_absolute_sections fields (.from [0#usize] (by simp; scalar_tac)) true = ok out) : (LinkBytes.bytes out.val).data[2]? = (LinkBytes.bytes fields.val).data[2]? := by
   have lone (k : Std.Usize) (h : k ∈ (.from [0#usize] (by simp; scalar_tac) : Slice Std.Usize).val) : k = 0#usize := by simpa using h
