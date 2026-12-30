@@ -458,6 +458,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(x.to_owned());
         }
         match t.kind() {
+            ty::Adt(..) if self.tr.is_weak(t) => Ok("()".into()),
             ty::Str if x.starts_with('"') => Ok(x.to_owned()),
             ty::Str if x.trim_start_matches('(').starts_with("match ") && x.contains("=> \"") => {
                 // Blood gives the arms one type only for a variable.
@@ -470,6 +471,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             _ => {
                 if let Err(refused) = self.cloneable(t, span) {
                     return self.clone_parts(x, t, span)?.ok_or(refused);
+                }
+                if self.tr.copies_iter(t) {
+                    return Ok(x.to_owned());
                 }
                 if x.trim_start_matches('(').starts_with("match (if ") && x.contains("{ Option<view ") {
                     // What a lookup finds. The clone of a view is a view.
@@ -984,6 +988,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             if self.expands(&sig)
                 || self.tr.copies_text(found)
                 || self.tr.moves_lent(found)
+                || self.in_lazy && self.tr.tcx.item_name(found).as_str() == "next" && self.tr.refers(sig.output())
                 || self.tr.carries(sig.output())
             {
                 if self.tr.is_iterator(sig.output()) {
@@ -1235,7 +1240,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     self.hidden(&a[0], ts[0], span)?
                 }
             }
-            "convert::identity" => a[0].clone(),
+            "convert::identity" | "ManuallyDrop::new" | "ManuallyDrop::into_inner" => a[0].clone(),
             "path::is_separator" => format!("{} == 47", a[0]),
             "OsStrExt::from_bytes" => a[0].clone(),
             "intrinsics::unreachable" => self.panic("\"entered unreachable code\""),
@@ -1249,7 +1254,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             | "str::as_ref" | "array::as_slice" => {
                 let t = first.unwrap();
                 let plain = matches!(t.kind(), ty::Slice(_) | ty::Array(..) | ty::Str)
-                    || ["Vec", "String", "Box", "Arc", "Rc", "Mmap"].iter().any(|n| self.tr.adt_is(t, n));
+                    || ["Vec", "String", "Box", "Arc", "Rc", "Mmap", "ManuallyDrop"]
+                        .iter()
+                        .any(|n| self.tr.adt_is(t, n));
                 let out = output.peel_refs();
                 if let Some(inner) = self.tr.cow_of(t) {
                     let x = self.hold(&a[0], t, "cow", span)?;
@@ -2449,6 +2456,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             Some(place) if matches!(method, "is_some_and" | "and_then") && item.peel_refs().is_box() => {
                 self.val(place)?
             }
+            // Nor of a list.
+            Some(place) if method == "is_some_and" && self.tr.adt_is(item.peel_refs(), "Vec") => self.val(place)?,
             _ => self.val(args[0])?,
         };
         // The place of what is looked at, if it is one.

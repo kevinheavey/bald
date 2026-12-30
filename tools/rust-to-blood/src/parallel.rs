@@ -1099,7 +1099,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let lone = matches!(pipe.src, Src::Slice { .. } | Src::Pieces { exact: false, .. });
         let Some(count) = self.count_of(pipe)? else { return Ok(false) };
         self.needs.insert(TASKS);
-        let shown = self.tr.ty(of, span)?;
+        // A list of `&mut [T]` owns its parts in Blood.
+        let parts = list.from.builtin_deref(true).filter(|t| is_mut(*t)).and_then(|t| t.peel_refs().builtin_index());
+        let shown = match parts.filter(|_| !pieces) {
+            Some(item) => format!("Vec<{}>", self.tr.ty(item, span)?),
+            None => self.tr.ty(of, span)?,
+        };
         let count = self.temp("count", "u64", crate::exprs::in_parentheses(&count).unwrap_or(&count));
         let run_len = match &size {
             Some(size) => size.clone(),

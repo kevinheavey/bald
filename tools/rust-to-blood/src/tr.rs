@@ -762,6 +762,39 @@ impl<'tcx> Tr<'tcx> {
             if matches!(self.path(def.did()).as_str(), "std::vec::IntoIter" | "std::fs::ReadDir"))
     }
 
+    /// An iterator over a slice, which only has a Blood type inside another value: `slice::Iter`, or one
+    /// that gives copies of the items.
+    pub fn kept_iter(&self, t: Ty<'tcx>) -> bool {
+        self.kept_items(t).is_some()
+    }
+
+    /// The type of the items in the slice.
+    fn kept_items(&self, t: Ty<'tcx>) -> Option<Ty<'tcx>> {
+        let ty::Adt(def, args) = t.kind() else { return None };
+        let first = args.types().next();
+        match self.path(def.did()).as_str() {
+            "std::slice::Iter" => first,
+            "std::array::IntoIter" | "std::iter::Empty" => first.filter(|t| self.is_copy(*t)),
+            "std::iter::Copied" => {
+                let ty::Adt(def, args) = first?.kind() else { return None };
+                (self.path(def.did()) == "std::slice::Iter").then(|| args.types().next()).flatten()
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether only a `slice::Iter` in it keeps a type of the crate from being `Copy`. It is in Blood,
+    /// which else ties a clone to what was cloned.
+    pub fn copies_iter(&self, t: Ty<'tcx>) -> bool {
+        let ty::Adt(def, args) = t.kind() else { return false };
+        if !def.did().is_local() || def.is_union() || self.is_copy(t) || self.owns_text(t) {
+            return false;
+        }
+        let types = def.all_fields().map(|f| self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args)));
+        let types: Vec<_> = types.collect();
+        types.iter().any(|t| self.kept_iter(*t)) && types.iter().all(|t| self.kept_iter(*t) || self.is_copy(*t))
+    }
+
     pub fn lends(&self, t: Ty<'tcx>) -> bool {
         t.walk().any(|a| a.as_type().is_some_and(|t| t.ref_mutability() == Some(ty::Mutability::Mut)))
     }
@@ -929,6 +962,7 @@ impl<'tcx> Tr<'tcx> {
             "std::string::FromUtf16Error" => "rs.FromUtf16Error".into(),
             "std::char::DecodeUtf16Error" => "rs.DecodeUtf16Error".into(),
             "std::vec::IntoIter" => format!("rs.IntoIter<{}>", one(self)?),
+            _ if let Some(item) = self.kept_items(t) => format!("rs.SliceIter<{}>", self.ty(item, span)?),
             "std::cell::RefCell" if let Some(inner) = self.ref_cell(t) => self.ref_cell_type(t, inner, span)?,
             "std::cell::RefCell" => one(self)?,
             // Only a list that is iterated over gives one, and that has joined them all.
@@ -939,6 +973,11 @@ impl<'tcx> Tr<'tcx> {
                 format!("Vec<{}>", self.ty(args.type_at(0).builtin_index().unwrap(), span)?)
             }
             "std::sync::Arc" | "std::rc::Rc" if self.is_keeper(t) => "()".into(),
+            _ if self.is_weak(t) => "()".into(),
+            // It would not be dropped either without this.
+            "std::mem::ManuallyDrop" if self.dropped(args.type_at(0)) == crate::host::Dropped::Never => {
+                self.ty(args.type_at(0), span)?
+            }
             "std::sync::Arc" | "std::rc::Rc" if self.is_shared_bytes(t) => "Vec<u8>".into(),
             "std::ffi::FromBytesUntilNulError" => "rs.FromBytesUntilNulError".into(),
             "std::array::TryFromSliceError" => "rs.TryFromSliceError".into(),
@@ -997,7 +1036,7 @@ impl<'tcx> Tr<'tcx> {
         let item_span = tcx.def_span(def.did());
         let mut derives = Vec::new();
         let this = Ty::new_adt(tcx, def, args);
-        if self.is_copy(this) && !self.owns_text(this) {
+        if self.is_copy(this) && !self.owns_text(this) || self.copies_iter(this) {
             derives.push("Copy");
         }
         if self.derived_eq(this) {
@@ -1157,9 +1196,10 @@ impl<'tcx> Tr<'tcx> {
                 }
                 // A tree holds copies, and a writer to a lent file its number.
                 ty::Adt(_, args) => {
-                    !self.is_tree(t)
-                        && !self.is_writer(t)
-                        && args.types().any(|t| t.is_ref() || self.holds_view_(t, seen))
+                    self.kept_iter(t)
+                        || !self.is_tree(t)
+                            && !self.is_writer(t)
+                            && args.types().any(|t| t.is_ref() || self.holds_view_(t, seen))
                 }
                 _ => false,
             }
@@ -1271,6 +1311,11 @@ impl<'tcx> Tr<'tcx> {
                 if self.carries_lent(t) { "a struct in it that has a `&mut` field" } else { "a function deep in it" };
             return no(span, format!("a parameter with {what}"));
         }
+        self.param_shape(t, span)
+    }
+
+    /// The same for one of a function that is called by its name, with all that goes beside it.
+    pub fn param_shape(&mut self, t: Ty<'tcx>, span: Span) -> R<(&'static str, String)> {
         Ok(match t.kind() {
             // Blood refuses a change of such a parameter, so none is lost.
             ty::Ref(_, inner, ty::Mutability::Mut) if inner.ref_mutability() == Some(ty::Mutability::Not) => {

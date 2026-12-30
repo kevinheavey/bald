@@ -734,6 +734,11 @@ impl<'tcx> Cx<'_, 'tcx> {
             }
             _ if self.shows_as_file(t) => return self.show_file(x, t, alternate, out, span),
             ty::Adt(..) if self.tr.adt_is(t, "PhantomData") => format!("std.text.push(mut {out}, \"PhantomData\")"),
+            ty::Adt(..) if self.tr.is_weak(t) => format!("std.text.push(mut {out}, \"(Weak)\")"),
+            // There is no such error on Unix.
+            ty::Adt(..) if self.tr.adt_is(t, "PathPersistError") => {
+                format!("std.text.push(mut {out}, \"PathPersistError\")")
+            }
             // No thread pool is refused.
             ty::Adt(..) if self.tr.adt_is(t, "ThreadPoolBuildError") => {
                 format!("std.text.push(mut {out}, \"ThreadPoolBuildError\")")

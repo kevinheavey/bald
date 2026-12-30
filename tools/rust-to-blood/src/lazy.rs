@@ -39,7 +39,10 @@ impl<'tcx> Cx<'_, 'tcx> {
             return Ok(None);
         };
         let Some(Var::Lazy(Lazy { slot, make, of })) = self.vars.get(&id.0).cloned() else { return Ok(None) };
-        let (mut lines, value) = self.buffer(|cx| cx.apply(&make, Vec::new(), span))?;
+        let outer = std::mem::replace(&mut self.in_lazy, self.tr.refers(of));
+        let made = self.buffer(|cx| cx.apply(&make, Vec::new(), span));
+        self.in_lazy = outer;
+        let (mut lines, value) = made?;
         lines.push(format!("{slot} = .Some({})", self.passed(&value, of)));
         self.push(format!("if {slot} is .None {}", braces(&lines)));
         let lent = Ty::new_imm_ref(self.tr.tcx, self.tr.tcx.lifetimes.re_erased, of);

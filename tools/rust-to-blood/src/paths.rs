@@ -119,6 +119,13 @@ impl<'tcx> Cx<'_, 'tcx> {
             let x = self.named_value(x, of, span)?;
             return Ok(format!("rs.Component.view({x})"));
         }
+        if ["TempDir", "TempPath", "NamedTempFile"].iter().any(|n| self.tr.adt_is(of, n)) {
+            // It would be gone before its name is used.
+            if !self.is_path(x) {
+                return no(span, format!("the name of a `{of}` that is made here"));
+            }
+            return Ok(format!("rs.PathBuf.view({x}.path)"));
+        }
         match self.tr.named(of) {
             Some(Named::Path | Named::OsStr | Named::BStr) => Ok(x.to_owned()),
             Some(Named::PathBuf) => {
