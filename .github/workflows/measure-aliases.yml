@@ -1,0 +1,18 @@
+name: Measure aliases
+on:
+  push:
+    branches: [claude/stream-150-measure]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          export SDK="$(xcrun --show-sdk-path)" RUN=1
+          LD="$(xcrun -f ld)"; "$LD" -v 2>&1 | head -3; ls "$(dirname "$LD")" | grep -i ld
+          brew install -q lld >/dev/null 2>&1 || true
+          L="$(brew --prefix lld)/bin/ld64.lld"; "$L" --version
+          python3 tmp-alias/cases.py out "new=$LD" "classic=$LD -ld_classic" "lld=$L"
