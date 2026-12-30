@@ -171,7 +171,8 @@ theorem shapes (e : Record) (m : e ∈ fileRecords) (l : List Std.U8) (long : l.
   rcases m with rfl | rfl | rfl | rfl | rfl
   · obtain ⟨a,a_⟩ := word (ty := .U16) l 16 2 rfl
     obtain ⟨b,b_⟩ := word (ty := .U16) l 18 2 rfl
-    exact ⟨⟨Array.make 16#usize (field l 0 16) (by simp [field]; change l.length = 64 at long; omega),a,b,0#u32,0#u64,0#u64,0#u64,0#u32,0#u16,0#u16,0#u16,0#u16,0#u16,0#u16⟩,⟨by simp,a_,b_⟩⟩
+    obtain ⟨c,c_⟩ := word (ty := .U32) l 48 4 rfl
+    exact ⟨⟨Array.make 16#usize (field l 0 16) (by simp [field]; change l.length = 64 at long; omega),a,b,0#u32,0#u64,0#u64,0#u64,c,0#u16,0#u16,0#u16,0#u16,0#u16,0#u16⟩,⟨by simp,a_,b_,c_⟩⟩
   · obtain ⟨a,a_⟩ := word (ty := .U32) l 0 4 rfl
     obtain ⟨b,b_⟩ := word (ty := .U32) l 4 4 rfl
     obtain ⟨c,c_⟩ := word (ty := .U64) l 8 8 rfl

@@ -20,12 +20,12 @@ private instance (hs : List SystemLink.ReaderFlags.Header) : Decidable (Ordinary
   unfold Ordinary
   infer_instance
 
-private def accepts (b : ByteArray) : Bool :=
+def accepts (b : ByteArray) : Bool :=
   match readInfoAs 8 1 b with
   | .ok f => sectionNames b != 0 && DriverProductionParse.ordinary b f && decide (Ordinary (headers b f))
   | .error _ => false
 
-private theorem eligible {b} (h : accepts b = true) : EligibleBytes b := by
+theorem eligible {b} (h : accepts b = true) : EligibleBytes b := by
   unfold accepts at h
   split at h
   · rename_i f old

@@ -86,7 +86,7 @@ elab "numbered_file " own:ident n:num : command => do
   elabCommand (← `(attribute [cbv_eval] file_size file_bytes file_extract file_get))
 open Lean Elab Command Term Meta in
 /-- `without_lets y of x` defines `y` as the function `x` without its local names, and `y_is` says so. The kernel rejects some proofs of `cbv` about them. -/
-elab "without_lets " id:ident " of " f:ident : command => liftTermElabM do
+elab "without_lets " id:ident &" of " f:ident : command => liftTermElabM do
   let name := (← getCurrNamespace) ++ id.getId
   let f ← realizeGlobalConstNoOverload f
   let c ← getConstInfo f

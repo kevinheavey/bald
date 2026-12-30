@@ -226,7 +226,7 @@ private theorem walk_exit {storage} {nm : Str} {headers policy w} (gnu : policy.
     · rintro ⟨it,back,s,ns⟩ y ⟨k,at_⟩ run
       obtain ⟨it',back',s',ns',e,lt,at',_⟩ | ⟨_,e,_⟩ :=
         step_bit (bit := fun _ _ => false) (reason := Gcc)
-          (fun _ _ yes => by cases yes) gnu at_ (fun yes => by cases yes) run
+          (fun _ _ yes => by cases yes) at_ (fun yes => by cases yes) run
       · cases e
         refine ⟨⟨k+1,at'⟩,?_⟩
         dsimp only at at_ ⊢

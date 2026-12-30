@@ -4155,6 +4155,18 @@ Beyond that:
 
 **Done when** Bald's records of each input agree with the Lean linker's, for every file that both accept.
 
+### Reading ELF objects
+
+The [ELF part](#elf-first) of this stream (79). [What is proved and what is assumed](claim-stages.md#objects-as-inputs):
+
+- `parsed_means` in [ReaderWhole](../verification/aeneas/ReaderWhole.lean): Bald parses each object that the command selects, and its record is the object that `Means` reads. This is for GNU mode without a relink cache, and for objects without
+  GCC's intermediate code.
+- `object_means` in [ObjectMeans](../verification/aeneas/ObjectMeans.lean): the step from the older words (`Reads`, `Indexed`) to those of the claim. Stages that still use the older words can take it from here.
+
+**Next:** GNU properties (`features` and `markers` of the claim's object), the origin that callers add, LLD mode (`object_accepts_any` is there), then the assumptions that are left: `CacheHolds`, `Brought` and the decoders.
+
+Paused on 2026-12-30. These theorems of `input-parse` have no example yet: `cache_holds`, `object_gives`, `loaded_kept`, `sharded`, `object_file_reads`, `object_file_relocations`, `checked_rows` and `member_supplies`.
+
 ## Stream 140: WebAssembly startup and custom sections
 
 Stages `Starting` and `Customs` of [the WebAssembly claim](wasm-link-claim.md#stages).

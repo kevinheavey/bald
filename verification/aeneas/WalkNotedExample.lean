@@ -47,7 +47,7 @@ private theorem row_ {i : Nat} {s} (h : info.symbols[i]? = some s) (glob : s.bin
 
 theorem reads : BaldStage.ReadsTables parsed SystemExample.Hidden.bytes info := by
   have agree : ReadsCheck.agree parsed SystemExample.Hidden.bytes info = true := by decide +kernel
-  exact (ReadsCheck.reads SystemExample.Hidden.old (SharedObjects.bytes_same ..) (fun _ => rfl) agree).toReadsTables
+  exact (ReadsCheck.reads SystemExample.Hidden.old (SharedObjects.bytes_same ..) agree).toReadsTables
 
 theorem read_ {l : Std.HashSet Nat} (lost : ∀ n, l.contains n = false) : ReadBoth second parsed SystemExample.Hidden.bytes info SystemHiddenLink.hidden none false l where
   carried := ⟨by simp [parsed,SharedObjects.object,second,list,sym,none_,hidden_,SharedObjects.null],rfl⟩

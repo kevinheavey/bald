@@ -59,7 +59,11 @@ private theorem read : ReadGroups look copy parsed SystemGroupsLink.bytes info w
         change (list [2#u32]).val.map _ = _
         rw [this]; kernel_rfl
       · cases Option.some.inj hs
-        cases (Except.ok.inj hn : [102] = n)
+        have named : n = [102] := by
+          rcases hn with ⟨_,own⟩ | ⟨blank,_⟩
+          · exact own
+          · exact absurd blank (by decide)
+        subst named
         exact ⟨rfl,rfl,rfl⟩
     order := by
       intro sh lt

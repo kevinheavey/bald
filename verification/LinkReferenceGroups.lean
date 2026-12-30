@@ -42,6 +42,31 @@ theorem groupName_source {sym : Symbol} {name} (ok : groupName b f sym = .ok nam
   simp at fields
   exact .inr ⟨by simpa using empty,fields.1.1.1.1,sec,strings,index,table,string_iff.mp read⟩
 
+/-- This name signs a group: that of its symbol or, if an unnamed symbol of a section signs it, that of the section. The value and
+size of such a symbol do not matter, though assemblers leave them zero and `groupName` asks for that. -/
+inductive Signs (b : ByteArray) (f : FileInfo) (sym : Symbol) (n : List Nat) : Prop
+  | own : sym.name ≠ [] → n = sym.name → Signs b f sym n
+  | place {s names : Section} : sym.name = [] → sym.info = 3 → f.sections[sym.sect]? = some s → f.sections[sectionNames b]? = some names →
+      names.kind = 3 → nameAt b names (number b (number b 40 8 + 64*s.index) 4) = .ok n → Signs b f sym n
+
+theorem groupName_signs {sym : Symbol} {n} (ok : groupName b f sym = .ok n) : Signs b f sym n := by
+  unfold groupName at ok
+  split at ok
+  · rename_i some_
+    exact .own (by simpa using some_) (Except.ok.inj ok).symm
+  · rename_i none_
+    obtain ⟨_,shape,ok⟩ := bind_read ok
+    have shape := checked shape
+    simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at shape
+    split at ok <;> try contradiction
+    rename_i s sect
+    split at ok <;> try contradiction
+    rename_i names table
+    obtain ⟨_,good,ok⟩ := bind_read ok
+    have good := checked good
+    simp only [Bool.and_eq_true,beq_iff_eq] at good
+    exact .place (by simpa using none_) shape.1.1.1.1 sect table good.1 ok
+
 theorem groupName_small {sym : Symbol} {i : Nat} {name : List Nat} (table : Tables b f)
     (row : f.symbols[i]? = some sym) (ok : groupName b f sym = .ok name) :
     ∀ c ∈ name, c < 256 := by

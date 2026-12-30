@@ -17,6 +17,11 @@ variable {σ : Type} [Foreign σ] [Calls σ]
 def FlagCast (σ : Type) [Foreign σ] [Calls σ] :=
   Casts σ bald_elf_abi.Ehdr.Insts.BytemuckPodPod 64 fun l h => h.e_flags.val = unsigned (field l 48 4)
 
+/-- The layout of the ELF header gives it. -/
+theorem Layouts.flags {σ : Type} [Foreign σ] [Calls σ] (h : Layouts σ) : FlagCast σ :=
+  ⟨h.ehdr.size,fun s t run => ⟨(h.ehdr.tried s t run).1,fun i x at_ => ((h.ehdr.tried s t run).2 i x at_).flags⟩,
+    fun s t run => ⟨(h.ehdr.cast s t run).1,fun i x at_ => ((h.ehdr.cast s t run).2 i x at_).flags⟩⟩
+
 private theorem cell {l : List Std.U8} {p k n : Nat} (fits : p+64 ≤ l.length) (room : k+n ≤ 64) :
     unsigned (field (field l p 64) k n) = number (bytes l) (p+k) n := by
   rw [field_field _ _ _ _ _ room,LinkFields.number_unsigned _ _ _ (by omega)]
