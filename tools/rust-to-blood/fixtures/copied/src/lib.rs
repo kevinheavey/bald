@@ -400,3 +400,29 @@ pub fn beside_a_part() -> u32 {
 fn a_part_beside_a_reference() {
     assert_eq!(beside_a_part(), 8);
 }
+
+impl Seen<'_> {
+    /// The closure is gone before the list changes.
+    fn turn(&mut self) -> bool {
+        let ends = [1u32, 3].iter().any(|x| self.list.last() == Some(x));
+        self.list = &self.list[1..];
+        self.turns += 1;
+        ends
+    }
+}
+
+#[test]
+fn a_closure_that_is_used_up() {
+    let mut seen = Seen { list: &[1, 2, 3], turns: 0 };
+    assert_eq!((seen.turn(), seen.turn(), seen.list, seen.turns), (true, true, &[3][..], 2));
+}
+
+#[test]
+fn a_kept_look_ahead() {
+    let (one, two) = (vec![1u32, 2], vec![3u32, 4, 5]);
+    let mut list = &one;
+    let mut items = list.iter().map(|x| x * 10).peekable();
+    assert_eq!(items.peek(), Some(&10));
+    list = &two;
+    assert_eq!((items.sum::<u32>(), list.len()), (30, 3));
+}

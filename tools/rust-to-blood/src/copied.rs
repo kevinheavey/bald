@@ -135,7 +135,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         let derefs = |i: &usize| matches!(place.projections[*i].kind, ProjectionKind::Deref);
         let Some(at) = (0..place.projections.len()).filter(derefs).find(|&i| shared(i)) else { return Ok(None) };
         let var = capture.get_root_variable();
-        if !capture.is_by_ref() || !self.assigned_after(var, closure, true) {
+        if !capture.is_by_ref() || !self.assigned_after(var, closure, true) || !self.sees_changes(closure, var) {
             return Ok(None);
         }
         let span = self.span(closure);
@@ -156,5 +156,32 @@ impl<'tcx> Cx<'_, 'tcx> {
         };
         let shown = self.tr.ty(self.mono(place.base_ty), span)?;
         Ok(Some(self.temp("kept", &shown, &text)))
+    }
+
+    /// Whether a closure may still be there when a variable changes: it is in a variable, or the call
+    /// that it is for changes that one too.
+    fn sees_changes(&self, closure: ExprId, var: HirId) -> bool {
+        let ExprKind::Closure(made) = &self.thir[self.peel(closure)].kind else { return true };
+        let def = made.closure_id.to_def_id();
+        let has = |t: Ty<'tcx>| {
+            t.walk().any(|part| matches!(part.as_type().map(|t| t.kind()), Some(ty::Closure(of, _)) if *of == def))
+        };
+        let kept = self.thir.exprs.iter().any(|e| match &e.kind {
+            ExprKind::VarRef { .. } | ExprKind::UpvarRef { .. } => has(e.ty),
+            ExprKind::PointerCoercion { source, .. } => has(self.thir[*source].ty),
+            _ => false,
+        });
+        let at = self.span(closure).source_callsite();
+        let around = self.thir.exprs.iter().filter(|e| matches!(e.kind, ExprKind::Call { .. }) && !has(e.ty));
+        let user = around.map(|e| e.span.source_callsite()).filter(|s| s.contains(at)).min_by_key(|s| s.hi() - s.lo());
+        let Some(user) = user.filter(|_| !kept) else { return true };
+        self.thir.exprs.iter().any(|e| {
+            let place = match e.kind {
+                ExprKind::Assign { lhs, .. } | ExprKind::AssignOp { lhs, .. } => lhs,
+                ExprKind::Borrow { borrow_kind, arg } if borrow_kind.mutability().is_mut() => arg,
+                _ => return false,
+            };
+            user.contains(e.span.source_callsite()) && crate::order::root(&self.thir, place) == Some(var)
+        })
     }
 }
