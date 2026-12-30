@@ -262,7 +262,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [147](#stream-147-pe-places) | Prove that Bald places the sections of a PE file as the claim asks | Stopped for [ELF](#elf-first) |
 | [148](#stream-148-pe-liveness) | Prove that Bald keeps everything that a PE file needs | Stopped for ELF: [winners of names and COMDAT groups](#elf-winners-common-and-comdat-groups) |
 | [149](#stream-149-pe-tables-exceptions-and-resources) | Prove that a PE file by Bald has the right exception rows, thread-local data, load configuration and resources | Paused. The finished proof for PE on `claude/stream-149-families` waits for 157 |
-| [150](#stream-150-reading-mach-o-links) | Prove that Bald reads the command line, archives, objects and stubs of a Mach-O link as the Lean linker does | Now |
+| [150](#stream-150-reading-mach-o-links) | Prove that Bald reads the command line, archives, objects and stubs of a Mach-O link as the Lean linker does. Archives, objects and dylibs are done | Paused. Finished proofs about rewritten readers of options and stubs are on `claude/stream-150-record` |
 | [151](#stream-151-mach-o-fields) | Prove that Bald fills in the relocated fields, stubs and bytes of a Mach-O image as the claim asks. The words of optimization hints and the loop over a section's relocations are done | Paused for ELF. Three finished commits wait for 157 |
 | [152](#stream-152-mach-o-pointers-exports-and-startup) | Prove that a Mach-O image by Bald has the pointers, exports and initializers that the claim asks for | Stopped for [ELF](#elf-first) |
 | [153](#stream-153-mach-o-unwinding) | Prove that the unwinder finds the right record of each function in a Mach-O image by Bald | Stopped for [ELF](#elf-first) |
@@ -4438,10 +4438,38 @@ The other stages take for granted that Bald's records say what is in the command
 **Proved:** what Bald reads from an object stands for what the Lean linker reads: [sections, relocations and symbols](macho-link-claim.md#reading-objects) (`parse_ok`), and
 options, hints, data in code and platforms (`parse_rest_ok`). Bald
 [cuts sections](macho-link-claim.md#cutting-sections-into-pieces) only where the Lean linker does, and the pieces keep their contents, fixups and symbols (`read_split_ok`).
-Both find the same members in an [archive](macho-link-claim.md#reading-archives) (`members_ok`), which streams 139 and 145 can use as it is.
-Bald's record of a [dylib](macho-link-claim.md#reading-dylibs) stands for the Lean linker's too (`read_dylib_ok`).
+Both find the same members in an [archive](macho-link-claim.md#reading-archives), also a thin one (`members_ok`, `thin_ok`), for every format.
+Bald's record of a [dylib](macho-link-claim.md#reading-dylibs) stands for the Lean linker's too (`read_dylib_ok`). Each of these theorems has an example.
 
-**Next:** `.tbd` stubs, and the options, with those that objects ask for (`LC_LINKER_OPTION`).
+**Paused since 2026-12-30.** Not proved on `main`: the command line, options in objects (`LC_LINKER_OPTION`), `.tbd` stubs, and which image `dylib_slice` takes from a universal file.
+Finished proofs of these are on the branch [`claude/stream-150-record`](https://github.com/kevinheavey/bald/tree/claude/stream-150-record), but not about the Rust on `main`. They are about rewrites made for
+them, which are not to land:
+
+| On the branch | Theorems | In place of, on `main` |
+| --- | --- | --- |
+| `bald-args-macho-words` with `-settings` and `-numbers`, a reader for the start of an ld64 command | `parsed_command_ok` | `handle` in `bald-args-parse-macho` and the loop of `bald-args-parser` |
+| `bald-macho-tbd-lines`, one reader for YAML and JSON stubs | `stub_ok`, `tree_ok` | `yaml::parse_records` and `tbd_v5::parse_value` in `bald-macho-dylib` |
+| `yaml::record` in `bald-macho-dylib`, and a loop of `graph::reachable` in `bald-macho-tbd-policy` | `record_ok`, `reach_ok` | `yaml::parse_records`, and `reachable` as it is |
+| `bald-macho-autolink` | `requests_ok` | `autolinked_names` in `bald-macho-library-search` |
+| `run_paths` in `bald-macho-dylib` | `run_paths_ok` | `binary_rpaths` in `bald-macho-tbd-policy` |
+| `dylib_slice` in `bald-macho-fat` without `map_err` | `dylib_slice_ok` | `dylib_slice` as it is |
+
+REFUSED
+
+**Next**, each for someone who takes this up:
+
+1. Move the proofs over to the functions on `main`, `run_paths_ok` and `dylib_slice_ok` first. The Lean side of the branch, which describes the lexer and tree of stubs and the options, stays as it is.
+   [The branch's documents](https://github.com/kevinheavey/bald/blob/claude/stream-150-record/clanker-docs/macho-link-claim.md#reading-the-command-line) describe each theorem. `claude/stream-150-settle` has the command line alone.
+2. Three fixes that are only on the branch, since they are in the rewrites or their proofs: `-alias_list` with bytes in a comment that are not UTF-8, which Bald refuses. The Lean linker's reader of stubs: an
+   architecture with a dash and an entry without architectures are errors in versions 1 to 3, the clients of any target may link, and Mac Catalyst takes what is for macOS only from libraries that
+   the command doesn't name (`implicit`).
+3. For stream 151: `input_section` of section `n` after `split_object` is the `k` whose `pieces[k]` has `n`, and `section_bytes` of a section of strings returns `size` bytes of `held`. `read_split_ok` says neither yet.
+4. Needed libraries (`-needed-l`, `-needed_library`, `-needed_framework`) stay with `-dead_strip_dylibs`. Bald and LLD keep them, but the claim (`loads` in MachoLinkMeaning) allows leaving them out.
+   `Options` and `Request` need to say which requests are needed.
+
+**ELF: not begun.** This stream was to go on with [shared libraries as inputs](claim-stages.md#shared-libraries-as-inputs), and changed nothing there. First come the five theorems that
+[without-example.tsv](../verification/aeneas/without-example.tsv) lists for 150, of which `Read.keys`, `exact_gives` and `map_keys` are named in the claim's documents. Then what is still assumed about
+`Records`, `MapCell`, `join_runs`, `Concats`, `Arena` and `Casts`, and the join with the choice of names (122).
 
 **Done when** Bald's records of each input agree with the Lean linker's, for every file and command that both accept.
 

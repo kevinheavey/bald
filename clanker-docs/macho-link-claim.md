@@ -271,11 +271,22 @@ Things to know:
 - A merged function or string has the address of the one that stays.
 - The ordinals of imports change when `-dead_strip_dylibs` leaves out libraries. `Origin.library` counts those of the command, `Assigned.library` leads to the place in the image.
 
+### Options of the Lean linker
+
+No theorem compares Bald's options with those of the Lean linker yet ([stream 150](lean-linker-roadmap.md#stream-150-reading-mach-o-links)). Work on one led to these corrections:
+
+- Bald: if a `.tbd` file names several parent umbrellas, it takes the first one for the target. It took the first of a JSON stub and the last of a YAML stub, for any target.
+- The Lean linker: `-noall_load` and `-search_paths_first` undo `-all_load` and `-search_dylibs_first`. A command for two platforms, an empty word, an empty name of the output or entry point, and a
+  number of more than 64 bits are errors. `-syslibroot /` at the end takes back all roots. A folder like `MacOSX.sdk` names no version, and only the names of Apple's SDKs count.
+  `-lazy...` and `-load_hidden` are not libraries. With `-macos_version_min`, the SDK is the one in the name of the root. In a list of symbols, form feeds and vertical tabs are space too, as in LLVM.
+  `-no_weak_imports_warning` and `-ignore_auto_link_option_errors` are unknown, as in Bald and LLD. An object may only ask for libraries with `-l` and `-framework`.
+
 ### Reading objects
 
 `parse_ok` in [MachoInputWhole](../verification/aeneas/MachoInputWhole.lean) says about the Rust: if `parse_bytes_impl` and the Lean linker's `ObjectFile.parse` both
 accept a file, Bald's record stands for the Lean linker's (`Held.Means`). [`Held`](../verification/MachoLinkBaldFile.lean) is Bald's record in plain types, and `held` in
-[MachoInputHeld](../verification/aeneas/MachoInputHeld.lean) makes it from the Rust structure. The two differ in four ways:
+[MachoInputHeld](../verification/aeneas/MachoInputHeld.lean) makes it from the Rust structure.
+[MachoObjectExample](../verification/aeneas/MachoObjectExample.lean) runs the Rust on a small object in the kernel, reads and cuts it, and applies the theorems to the result. The two records differ in four ways:
 
 - **Symbols.** Bald keeps the rows for debuggers, so its numbers count them. `Held.number` gives the Lean linker's number.
 - **Relocations.** Bald keeps the records of the file. `joined` puts pairs together, and the result has to be the same fixups in the same order. `Held.Means.fold`
@@ -310,8 +321,10 @@ whether an unused one may be dropped, and the names that it exports, with those 
   `decode_ok` in [MachoDylibTrie](../verification/aeneas/MachoDylibTrie.lean) proves that Bald's walk, which has a stack and one buffer for the name, gives the names of the tree in the file's order.
   Bald also accepts tries that share nodes. The Lean linker refuses them.
 - **Old dylibs.** One without a trie exports what its symbol table defines for others.
-- **Not covered.** The claim has run paths and platforms, which Bald reads elsewhere, and universal files, from which `dylib_slice` takes one part. Several commands
-  that each name an umbrella are left out: Bald takes the last name, and the Lean linker the first.
+- **Umbrellas.** If several commands name one, the last counts, as in ld64. The Lean linker took the first.
+- **Not covered.** The claim has run paths and platforms, which Bald reads elsewhere, and universal files, from which `dylib_slice` takes one part.
+
+[MachoDylibFileExample](../verification/aeneas/MachoDylibFileExample.lean) runs the Rust on a small dylib in the kernel and applies `read_dylib_ok` to the result.
 
 The assumptions about records are those for objects, for two more commands. [MachoDylibWitness](../verification/aeneas/MachoDylibWitness.lean) shows that they can hold.
 
@@ -325,12 +338,14 @@ On 2026-12-30 both readers agreed about 48 dylibs for both processors: some that
 [bald-archive-walk](../crates/bald-archive-walk/src/lib.rs) finds the members of an archive for all formats, and `bald-input-archive` reads each one through it. `members_ok` in
 [ArchiveMembers](../verification/aeneas/ArchiveMembers.lean) proves about the Rust: where Bald and the Lean linker's `Archive.read` both accept a regular archive, they find the same members, at the
 same places in the same order, with the same contents. The names agree too if they stand in front of the contents, as Apple's `ar` writes long ones, or in the header itself.
+They also agree if they stand in the table of a GNU archive, as long as there is one table and each line ends with a slash and a newline, as `ar` writes them.
+[ArchiveWalkExample](../verification/aeneas/ArchiveWalkExample.lean) applies the theorem to such an archive.
 
-The theorem leaves out:
+`thin_ok` in [ArchiveOrigin](../verification/aeneas/ArchiveOrigin.lean) proves the same about thin archives, which have paths instead of contents: both linkers find the same members in the same order,
+with the same paths if the lines of the table end as `ar` writes them, and the same place in another archive for a member that comes from one (`/POSITION:PLACE`).
+[ArchiveThinExample](../verification/aeneas/ArchiveThinExample.lean) has one of each. The first name must not start with `__.SYMDEF`, since no tool writes the index of BSD into a thin archive.
 
-- names that a GNU archive keeps in a table. Bald and the Lean linker end them differently if a line of the table has no slash. The members and contents are the same.
-- thin archives.
-- the code around it, which slices the contents out on several threads and makes the names for messages.
+The theorems leave out the code around them, which slices the contents out on several threads, opens the files of thin archives and makes the names for messages.
 
 Its conditions are true of ordinary files. If the first name is written into the header and starts with `__.SYMDEF`, it has to be one of the three that tools write for an index, and
 Bald must not imitate LLD, which takes it for a member. Every member's name has to be readable, or Bald refuses the archive.
