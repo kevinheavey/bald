@@ -38,7 +38,6 @@ impl<'tcx> Tr<'tcx> {
         Ok(Some(format!("rs.HashTable<{}>", self.ty(item, span)?)))
     }
 
-    /// Whether this takes memory from the storage of the link, which a table's user can't see.
     /// Whether this is an entry of a `HashTable`.
     fn is_slot(&self, t: Ty<'tcx>) -> bool {
         matches!(t.kind(), ty::Adt(def, _) if !def.did().is_local()
