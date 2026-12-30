@@ -76,13 +76,13 @@ for arch in ("arm64", "x86_64"):
     d = WORK / arch; d.mkdir(exist_ok=True)
     print(f"== {arch}: " + " ".join(n for n, _ in LINKERS))
     for stem, files, marker in objects(arch, d):
-        row = []
+        row, notes = [], []
         for name, path in LINKERS:
             out = d / f"{stem}.{name}.out"
             r = sh(*path.split(), "-arch", arch, "-platform_version", "macos", "13.0", sdk_version, "-syslibroot", SDK, "-dead_strip", "main.o", *files, "-lSystem", "-o", out, cwd=d)
-            if r.returncode: row.append("REFUSED:" + (r.stderr.strip().splitlines() or ["?"])[0][:90]); continue
+            if r.returncode: row.append("REFUSED"); notes.append(f"  {stem} {name}: " + " | ".join(l for l in r.stderr.strip().splitlines() if "deprecated" not in l)[:260]); continue
             row.append("kept" if marker in must(NM, out).split() else "dropped")
-        print(f"{stem:28} " + " ".join(f"{x:8}" for x in row), flush=True)
+        print(f"{stem:28} " + " ".join(f"{x:8}" for x in row), *notes, sep="\n" if notes else " ", flush=True)
 
 # Real classes: does the runtime find a class and a category from an old object?
 SOURCES = {
@@ -99,7 +99,7 @@ int main(void) {
 }
 """,
 }
-for arch in ("arm64", "x86_64") if MAC else ():
+for arch in (platform.machine(),) if MAC else ():
     d = WORK / f"{arch}-classes"; d.mkdir(exist_ok=True)
     cc = ["clang", "-w", "-arch", arch, "-mmacosx-version-min=13.0", "-isysroot", SDK]
     for name, text in SOURCES.items(): (d / name).write_text(text)
@@ -109,13 +109,15 @@ for arch in ("arm64", "x86_64") if MAC else ():
             files = []
             for stem in ("quiet", "extra"):
                 text = must(*cc, "-S", f"{stem}.m", "-o", "-", cwd=d)
-                if sub == "old": text = text.replace(".subsections_via_symbols", "")
                 if pinned == "unpinned": text = text.replace(",no_dead_strip", "")
                 out = f"{stem}-{sub}-{pinned}"
                 (d / f"{out}.s").write_text(text); must(*cc, "-c", f"{out}.s", "-o", f"{out}.o", cwd=d); files.append(f"{out}.o")
+                if sub == "old":
+                    # As an older compiler left it: no promise that the sections may be cut.
+                    o = d / f"{out}.o"; b = bytearray(o.read_bytes()); struct.pack_into("<I", b, 24, struct.unpack_from("<I", b, 24)[0] & ~0x2000); o.write_bytes(b)
             for name, path in LINKERS:
                 out = d / f"{sub}-{pinned}.{name}.out"
                 r = sh(*path.split(), "-arch", arch, "-platform_version", "macos", "13.0", sdk_version, "-syslibroot", SDK, "-dead_strip", "classes.o", "loud.o", *files, "-lobjc", "-lSystem", "-o", out, cwd=d)
-                if r.returncode: print("classes", arch, sub, pinned, name, "REFUSED", r.stderr[:200]); continue
+                if r.returncode: print("classes", arch, sub, pinned, name, "REFUSED", ' | '.join(l for l in r.stderr.strip().splitlines() if 'deprecated' not in l)[:700]); continue
                 sh("codesign", "-s", "-", out)
                 r = sh(out); print("classes", arch, sub, pinned, name, r.returncode, r.stdout.strip(), r.stderr[-200:], flush=True)
