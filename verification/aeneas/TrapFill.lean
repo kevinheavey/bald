@@ -113,7 +113,7 @@ theorem chunks_length {t : Slice Std.U8} {c} {back : Slice (Std.Array Std.U8 4#u
     omega
   · rfl
 
-private theorem index_is {id : bald_pe_write_types.OutputSectionId} {k : Std.Usize} (run : bald_pe_write_types.OutputSectionId.index id = ok k) : k.val = UScalar.val (ty := .U32) id := by
+theorem index_is {id : bald_pe_write_types.OutputSectionId} {k : Std.Usize} (run : bald_pe_write_types.OutputSectionId.index id = ok k) : k.val = UScalar.val (ty := .U32) id := by
   unfold bald_pe_write_types.OutputSectionId.index at run
   have run : UScalar.cast .Usize id = k := by simpa using run
   rw [← run,UScalar.cast_val_eq]

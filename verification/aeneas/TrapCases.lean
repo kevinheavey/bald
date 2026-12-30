@@ -29,4 +29,25 @@ def traps : Option (List Nat) :=
 def TrapCode := traps
 def TrapWidth := traps
 
+/-! ### A list of constructors -/
+
+/-- A section of 24 bytes, whose list begins at 2. Its first pointer is there, and its last one ends with the section. -/
+def listed : bald_pe_write_prepare.Prepared :=
+  let lists := {prepared.symbols with ctor_list := some ⟨0#u32,2#u64⟩, dtor_list := none}
+  let outs : alloc.vec.Vec bald_pe_write_plan.OutSec := .from [part 64#u32 24#u64 0#u64] (by simp; scalar_tac)
+  {prepared with outsecs := outs, symbols := lists, reserves := alloc.vec.Vec.new _, original_sizes := alloc.vec.Vec.new _}
+
+def ones : Slice Std.U8 := .from (List.replicate 32 1#u8) (by simp; scalar_tac)
+
+def ended := write_list_sentinels ones listed
+
+/-- The file with both. -/
+def ends : Option (List Nat) :=
+  match ended.match with
+  | .ok (.Ok _,out) => some (out.val.map (·.val))
+  | _ => none
+
+def ListStart := ends
+def ListEnd := ends
+
 end TrapCases

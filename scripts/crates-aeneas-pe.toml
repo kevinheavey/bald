@@ -673,12 +673,12 @@ cases = "ResourceJoinCases"
 modules = { Straight = [], PartialLoop = [], IteratorIndex = [], YieldLoop = [], ResourceJoin = ["joined", "pieces_run"], ByName = [], ResourceJoinCases = [], ResourceJoinExample = ["all_three"] }
 
 [pe-write-image]
-roots = ["crate::fill_code_padding"]
-include = ["bald_pe_write_prepare::Prepared", "bald_pe_write_plan::OutSec", "bald_pe_write_plan::_::raw_size", "bald_pe_write_plan::output_range", "bald_pe_write_plan::aligned_size", "bald_arithmetic::checked_align_up", "bald_pe_write_types::OutputSectionId", "bald_pe_write_types::_::index", "bald_coff_types::IMAGE_SCN_CNT_CODE"]
+roots = ["crate::fill_code_padding", "crate::write_list_sentinels"]
+include = ["bald_pe_write_prepare::Prepared", "bald_pe_write_plan::OutSec", "bald_pe_write_plan::_::raw_size", "bald_pe_write_plan::output_range", "bald_pe_write_plan::aligned_size", "bald_arithmetic::checked_align_up", "bald_pe_write_types::OutputSectionId", "bald_pe_write_types::_::index", "bald_coff_types::IMAGE_SCN_CNT_CODE", "bald_pe_write_prepare::_::original_size"]
 arbitrary = true
 parallel = true
 cases = "TrapCases"
-modules = { Straight = [], IteratorIndex = [], PartialLoop = [], YieldLoop = [], LinkBytes = [], TrapFill = ["trapped"], ByName = [], TrapCases = [], TrapExample = ["rest_zero"] }
+modules = { Straight = [], IteratorIndex = [], PartialLoop = [], YieldLoop = [], LinkBytes = [], TrapFill = ["trapped"], SentinelFill = ["pointers"], ByName = [], TrapCases = [], TrapExample = ["rest_zero"], SentinelExample = ["between"] }
 
 [pe-section-gc]
 roots = ["crate::walk::visit", "crate::walk::_::expand", "crate::walk::children", "crate::start::fixed", "crate::start::sections", "crate::start::queue", "bald_pe_gc_bindings::_::resolve_at", "bald_pe_gc_bindings::drop_dead_pointers", "bald_pe_gc_bindings::is_known", "bald_pe_gc_bindings::imported", "bald_pe_gc_definitions::scan::define", "bald_pe_gc_definitions::_::add", "bald_pe_comdat::roles"]
