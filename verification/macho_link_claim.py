@@ -386,6 +386,45 @@ def aliases(work):
                         ERRORS.append(f"{arch} {minimum}, {name}, {made} as {asked}: {found}")
 
 
+def object_aliases(work):
+    """An alias in an object that competes with another definition of its name. Apple's linkers (ld-1167.5 and its ld_classic) take it for a strong
+    definition. To LLD (18 and 23.1.7) it is as weak as its target, and comes after all definitions. Bald goes by its name, and the Lean linker by LLD."""
+    where = work / "object-aliases"
+    where.mkdir()
+    function = ".text\n.globl {0}\n{1}{0}:\n mov w0, #{2}\n ret\n.subsections_via_symbols\n"
+    for name, source in (("user", ".text\n.globl _main\n_main: b _a\n.subsections_via_symbols\n"), ("target", function.format("_t", "", 1)),
+                         ("weak_target", function.format("_t", ".weak_definition _t\n", 1)), ("other", function.format("_a", "", 2)),
+                         ("weak_other", function.format("_a", ".weak_definition _a\n", 2)), ("common", ".comm _a,8,3\n"),
+                         ("alias", ".globl _a\n_a = _t\n"), ("again", ".globl _a\n_a = _t\n.text\n nop\n")):
+        (where / f"{name}.s").write_text(source)
+        must("clang", "--target=arm64-apple-macos13.0", "-c", f"{name}.s", cwd=where)
+    named = where / "ld64"
+    named.symlink_to(BALD)
+    linkers = {"Bald as ld64": (named, 0), "Bald as ld64.lld": (LINKERS["bald"], 1), "the Lean linker": (LINKERS["lean"], 1), "LLD": (LINKERS["lld"], 1)}
+    # Whether the name means the target, for Apple's linkers and for LLD, or None if they refuse this.
+    for target, other, expected in (("target", "other", (None, None)), ("weak_target", "other", (None, False)), ("target", "weak_other", (True, True)),
+                                    ("weak_target", "weak_other", (True, False)), ("target", "common", (True, True)), ("weak_target", "common", (True, True)),
+                                    ("target", "again", (None, None)), ("weak_target", "again", (None, True))):
+        for order in ((target, "alias", other), (other, target, "alias"), ("alias", other, target), (other, "alias", target)):
+            args = ["-arch", "arm64", "-platform_version", "macos", "13.0", "13.0", "-syslibroot", SDK, "-dylib", "user.o", *(f"{f}.o" for f in order), "-lSystem", "-o", "out"]
+            for name, (linker, rule) in linkers.items():
+                r = run(linker, *args, cwd=where)
+                what = f"{name}, {' '.join(order)}"
+                if expected[rule] is None or r.returncode:
+                    if expected[rule] is not None or not r.returncode or "duplicate symbol" not in r.stdout:
+                        ERRORS.append(f"{what}: {r.stdout or 'no error'}")
+                    continue
+                found = verdict("out", args, where, "bald" if name.startswith("Bald") else name)
+                # With an alias that gives way, LLD also leaves out the code of the weak target.
+                if name == "LLD" and not expected[rule]:
+                    if "(ltmp0, _a) overlap" not in found and "(ltmp0, _t) overlap" not in found:
+                        ERRORS.append(f"{what}: {found}")
+                    continue
+                addresses = {symbol: address for address, symbol in re.findall(r"^([0-9a-f]+) \w (_[at])$", must("llvm-nm", "out", cwd=where), re.M)}
+                if (addresses["_a"] == addresses["_t"]) != expected[rule] or found != "right":
+                    ERRORS.append(f"{what}: {'the target' if addresses['_a'] == addresses['_t'] else 'not the target'}, {found}")
+
+
 def numbers(work):
     """With -dead_strip a program need not export numbers that nothing uses. Weak ones can have names of Rust's, which it need not export either."""
     where = work / "numbers"
@@ -627,6 +666,7 @@ def main():
         merging(Path(directory))
         tentative(Path(directory))
         aliases(Path(directory))
+        object_aliases(Path(directory))
         numbers(Path(directory))
         uncut(Path(directory))
         providers(Path(directory))

@@ -11,8 +11,8 @@ open CoreLink
 
 /-- Every way to select files, beginning with that of the Lean linker. -/
 def ways (passedLast : Bool) : List Rules :=
-  [false,true].flatMap fun overrides => [false,true].flatMap fun byPlace => [false,true].map fun aliasFirst =>
-    { lax := true, overrides, byPlace, aliasFirst, passedLast }
+  [false,true].flatMap fun overrides => [false,true].flatMap fun byPlace => [false,true].flatMap fun aliasFirst => [false,true].map fun aliasStrong =>
+    { lax := true, overrides, byPlace, aliasFirst, aliasStrong, passedLast }
 
 def report (passedLast : Bool) (path : String) (args : List String) : IO Unit := do
   let b ← IO.FS.readBinFile path

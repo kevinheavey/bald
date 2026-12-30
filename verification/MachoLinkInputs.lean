@@ -487,13 +487,55 @@ def named (o : Options) (rules : Rules) : m Named := do
     inputs := { inputs with pools := if rules.aliasFirst then #[own] ++ inputs.pools else inputs.pools.push own }
   return ⟨o,arch,platform,loader,inputs⟩
 
-/-- Find and read everything that a command asks for. -/
-def read (o : Options) (rules : Rules := {}) : m Job := do
-  let n ← named o rules
-  let (x,done) ← n.inputs.close.eager n.options n.platform n.want rules.passedLast 256 {}
+/-- An object's alias of `name` in the file at `path` gives way. The file only refers to the name then. -/
+def gives (gone : List (String × String)) (path : String) (s : Symbol) : Symbol :=
+  match s.location with
+  | .alias _ => if gone.contains (path,s.name) then { s with location := .undefined } else s
+  | _ => s
+
+def _root_.MachoLink.Candidate.without (gone : List (String × String)) (c : Candidate) : Candidate :=
+  let file := c.file.map fun f => { f with symbols := f.symbols.map (gives gone f.path) }
+  { c with file, summary := match file with | .ok f => f.summary | .error _ => c.summary }
+
+/-- Choose definitions among what a command names, without the aliases in `gone`. -/
+def Named.choose (n : Named) (rules : Rules) (gone : List (String × String)) : m Job := do
+  let inputs := if gone.isEmpty then n.inputs else { n.inputs with pools := n.inputs.pools.map fun p => (p.1,p.2.map (·.without gone)) }
+  let (x,done) ← inputs.close.eager n.options n.platform n.want rules.passedLast 256 {}
   let (x,resolved) ← x.settle n.options n.platform n.want n.loader (roots n.options) rules 256 done {}
   let files ← Disk.lift (resolved.files.mapM ObjectFile.explicit)
   return ⟨n.options,n.arch,n.platform,x.linked,{ resolved with files }⟩
+
+/-- What the link would be if aliases in objects were strong definitions, and the first of several strong definitions stood. -/
+def Named.strongly (n : Named) (rules : Rules) : m Job := n.choose { rules with lax := true } []
+
+/-- Whether an object has an alias. -/
+def Named.renames (n : Named) : Bool := n.inputs.pools.any fun p => p.2.any fun c => c.path != "-alias" && (c.file.toOption.any fun f => f.symbols.any fun s => s.external && s.location matches .alias _)
+
+/-- The aliases in objects that LLD passes over: to it they are as weak as their targets, and come after all other definitions. Another
+definition of the name counts then, or a strong alias, or else the first one. `r` has them all as strong definitions. -/
+def yields (r : Resolved) : List (String × String) :=
+  let weak := fun target => match r.named target with
+    | .global name => (r.chosen name).any fun c => c.claim.weak && c.claim.common.isNone
+    | _ => false
+  let external := r.files.toList.flatMap fun f => f.symbols.toList.filterMap fun s => if s.external then some (f.path,s) else none
+  let aliases := external.filterMap fun (path,s) => match s.location with
+    | .alias target => some (path,s.name,weak target)
+    | _ => none
+  -- Those of the command come first.
+  let aliases := aliases.filter (·.1 == "-alias") ++ aliases.filter (·.1 != "-alias")
+  let defined := external.filterMap fun (_,s) => match s.location with
+    | .inside _ | .absolute => if aliases.any (·.2.1 == s.name) then some s.name else none
+    | _ => none
+  aliases.zipIdx.filterMap fun ((path,name,soft),i) =>
+    let beaten := defined.contains name || (aliases.zipIdx.any fun ((_,other,soft'),k) => other == name && k != i && (!soft' || k < i))
+    if soft && path != "-alias" && beaten then some (path,name) else none
+
+/-- Find and read everything that a command asks for. To Apple's linkers, an alias in an object is a strong definition. -/
+def read (o : Options) (rules : Rules := {}) : m Job := do
+  let n ← named o rules
+  if rules.aliasStrong || !n.renames then n.choose rules [] else do
+    let j ← n.strongly rules
+    n.choose rules (yields j.resolved)
 
 end Job
 end MachoLink

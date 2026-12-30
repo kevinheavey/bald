@@ -225,6 +225,8 @@ pub struct MachoArgs {
     /// command line is ld64's, so an unknown single-dash option is an error
     /// rather than a GNU option with a joined value.
     pub ld64_syntax: bool,
+    /// The program is called ld64.lld, so LLD's choices count where it and Apple's linkers differ.
+    pub lld: bool,
     /// `-no_pie`: an x86-64 executable loaded where it was linked.
     pub no_pie: bool,
     /// `-pie` was the last of `-pie` and `-no_pie`.

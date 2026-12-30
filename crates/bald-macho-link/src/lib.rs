@@ -18,6 +18,7 @@ use bald_macho_patch_snapshot::record::{IncrementalSource, PatchSource};
 use bald_macho_prepare::{Prepared, prepare};
 use bald_macho_tls_check as tls;
 
+use bald_macho_aliases::strength::{Rule, select};
 use bald_macho_core::{Arch, MachoOpts};
 
 use bald_macho_link_image::addresses::{AddressImage, AddressImports, AddressOptions, AddressRequest, AddressSymbols};
@@ -102,10 +103,11 @@ fn link_unique<'link>(
     let mut effective = *opts;
     if !aliases.is_empty() {
         let definitions = bald_macho_aliases::definitions(par, &aliases, &objects);
-        let selected = bald_macho_aliases::strength::select(
+        let selected = select(
             &aliases,
             &alias_positions,
             |name| definitions.get(name.as_bytes()).copied(),
+            if args.lld { Rule::Lld } else { Rule::Apple },
             args.demangle,
         )?;
         explicit_alias_roots.extend(
