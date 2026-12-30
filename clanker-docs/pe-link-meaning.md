@@ -77,6 +77,9 @@ Neither reads symbol tables or debug information, so stripped files are no diffe
 
 ## Behavior worth knowing
 
+- `/order` moves the sections of a table whose group it names ahead of the others of the same name, also across files (`rankOf`). LLD 23.1.5 and Bald agree on what counts: a
+  symbol that leads no group is skipped with a warning, a name that is listed twice counts where it is last, and the name after it can share its place. LLD then sorts `.CRT$X...` once more with
+  a comparison that is no order (`sortCRTSectionChunks` compares only sections of one file). With `b2` and `a2` listed it writes `b2`, `a1`, `a2`, `b1`. Bald keeps to the file, and the claim calls LLD's file wrong there.
 - GNU ld goes through libraries in the order of the command, and through a group until nothing more is needed. LLD
   asks libraries as each name comes up. They choose different members of `libstdc++.a`, so the checker has
   both ways. Bald does as the linker does whose name it is called by.

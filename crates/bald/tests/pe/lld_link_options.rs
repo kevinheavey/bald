@@ -1413,6 +1413,53 @@ fn order_file_lays_out_listed_comdats_first() {
     assert!(error.contains("'@' missing"), "{error}");
 }
 
+/// An order file ranks the sections of one name in tables too, whichever file
+/// they are from. As in lld-link, a name takes the place of its last line, and
+/// a section that goes with another isn't ranked by the symbols it defines.
+#[test]
+fn order_file_ranks_the_leaders_of_a_table() {
+    let Some(t) = fixture(&[]) else { return };
+    let member = |name: &str, value: u8, group: &str| {
+        format!(".section .fuzz$b,\"dr\",{group}\n.globl {name}\n{name}: .byte {value}\n")
+    };
+    let a = t.assemble(
+        "a",
+        "x86_64-pc-windows-msvc",
+        &[
+            ".text\n.globl main\nmain: ret\n",
+            &member("a1", 0x11, "discard,a1"),
+            &member("a2", 0x12, "discard,a2"),
+            &member("goes_along", 0x13, "associative,a2"),
+        ]
+        .concat(),
+    );
+    let b = t.assemble(
+        "b",
+        "x86_64-pc-windows-msvc",
+        &[member("b1", 0x21, "discard,b1"), member("b2", 0x22, "discard,b2")].concat(),
+    );
+    for (listed, bytes, missing) in [
+        ("b2\na2\n", [0x22, 0x12, 0x11, 0x13, 0x21], None),
+        ("b2\na2\nb2\na1\n", [0x12, 0x11, 0x22, 0x13, 0x21], None),
+        ("goes_along\nb1\n", [0x21, 0x11, 0x12, 0x13, 0x22], Some("goes_along")),
+    ] {
+        let order = t.path("order.txt");
+        fs::write(&order, listed).unwrap();
+        let image = t.path("table.exe");
+        let output = t
+            .as_lld_link()
+            .args(["/entry:main", "/nodefaultlib", "/opt:noref"])
+            .arg(format!("/order:@{}", order.display()))
+            .path_arg("/out", &image)
+            .args([&a, &b])
+            .output()
+            .unwrap();
+        assert_ok(&output);
+        assert_eq!(missing.is_some(), stderr(&output).contains("missing symbol"), "{}", stderr(&output));
+        assert_eq!(pe_section_bytes(&image, b".fuzz")[..5], bytes, "{listed:?}");
+    }
+}
+
 /// Options the parser does not know fail as options, not as missing files;
 /// absolute paths that exist stay inputs. Options Bald recognises but
 /// cannot honour say so by name.
