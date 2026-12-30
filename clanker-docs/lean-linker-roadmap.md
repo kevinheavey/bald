@@ -3518,7 +3518,7 @@ says (`arrange_right`). [One small link](wasm-link-claim.md#the-definition-of-ea
 | B. [Validity](#stream-134-valid-webassembly-modules) | `Sane` | Function bodies are done. `Agrees` for kept functions, then the rest of `Tidy` with stage F | Small |
 | C. [Liveness](#stream-137-webassembly-liveness) | `Keeps` | `bald_wasm_gc_walk::walk`, on top of the proved bitmaps | Medium |
 | D. [Numbers](#stream-138-webassembly-numbers) | `Numbers` | `bald_wasm_memory_layout::layout`, then the index spaces in `imports::run` and `image_layout` | Large |
-| E. [Fields](#stream-135-webassembly-code-and-data) | `Code`, `Data` | Both are proved, given the numbers. Next, `Known` from the shared records | Medium |
+| E. [Fields](#stream-135-webassembly-code-and-data) | `Code`, `Data` | Both are proved for whole links, given facts about the files and numbers. Next, those facts | Medium |
 | F. [Sections](#stream-136-webassembly-sections) | `Spaces`, `Exports`, `Limited`, `Encoded` | That Bald's imports are those that the claim wants. `Encoded` is proved up to custom sections, and exports are [those of the claim](../verification/aeneas/WasmExportClaim.lean) if Bald's tables mean what they should | Medium |
 | G. [Startup and custom sections](#stream-140-webassembly-startup-and-custom-sections) | `Starting`, `Customs` | All code of the linker's own is proved up to its records, and valid. So are the places and fields of custom sections | Medium |
 | H. [Reading](#stream-139-reading-webassembly-links) | Arguments, archives and objects | `parse_link` against `Settings.parse`, then the parser of objects against `readObject` | Large |
@@ -3604,6 +3604,8 @@ Stages `Code` and `Data` of [the WebAssembly claim](wasm-link-claim.md#stages): 
 
 - `bald_wasm_image_data::join` gathers all data into output segments, `emit_data` writes them, and movable modules get one segment for all (`emit_movable`).
   When the module starts, each kept segment has its address and the claim's bytes (`data_placed`). That is stage `Data`, given the numbers.
+- Both stages hold for a whole link (`code_stage`, `data_stage`), [given facts about the files and the earlier stages](wasm-link-claim.md#balds-functions).
+  What a field leads to has a number because of `Keeps` and `Numbers` (`Keeps.found`).
 - `Records.Fits` follows from the shared records `Selected` and `Assigned` (`Records.Reads.fits`). `Owed` lists what they don't say yet, mostly table entries,
   GOT globals and imports, which are for [stream 138](#stream-138-webassembly-numbers).
 - `bald_wasm_strings::merge` puts every string of a pool where it says, and `Strings::address` finds it there (`merge_ok`, `pools_ok`, `address_ok`).
@@ -3612,12 +3614,13 @@ Stages `Code` and `Data` of [the WebAssembly claim](wasm-link-claim.md#stages): 
 
 **Next:**
 
-1. Derive `Known` from the shared records `Selected` and `Assigned`, so that the stages can be joined. What it says about files is for
-   [stream 139](#stream-139-reading-webassembly-links), and its numbers and addresses for [stream 138](#stream-138-webassembly-numbers).
+1. Take apart the assumptions of the two stages with their owners: `Files` and `Fillable` ([stream 139](#stream-139-reading-webassembly-links)), and
+   `Listed`, `Found` and `Bounded` ([stream 138](#stream-138-webassembly-numbers)).
 2. Bodies whose segment indices change (`rewrite_code`). [The claim leaves out such links](wasm-link-claim.md#which-links) until segments have numbers of their own in it.
 3. Every field that the patcher fills has a claim (`Read.claims` in [WasmPatchContents](../verification/aeneas/WasmPatchContents.lean)). `Keeps` doesn't say so.
-   [`wasm_link_fields.py`](../verification/wasm_link_fields.py) checks it for each relocation type and kind of symbol. `claim_exists` proves it from conditions on the symbol, and
-   `WasmAsksFound` proves the checks of addresses in Bald. [Open](wasm-link-claim.md#balds-functions): the steps between these two, and that `imports::run` refuses undefined names.
+   [`wasm_link_fields.py`](../verification/wasm_link_fields.py) checks it for each relocation type and kind of symbol. `Link.claimed` proves it from the files, types that
+   agree and `Answers`: what is left to ask of each reference. `WasmAsksFound` proves Bald's checks of addresses. [Open](wasm-link-claim.md#balds-functions): the steps from those to
+   `Answers`, and that `imports::run` refuses undefined names.
 
 With shared memory, `__wasm_init_memory` copies the segments. That code is part of [stream 140](#stream-140-webassembly-startup-and-custom-sections).
 Left out so far: `--compress-relocations`, padding for incremental links, and data fields that hold a place in the code section.
@@ -3684,8 +3687,8 @@ gives each fact, and which are left.
 1. Read `Assigned` from what Bald's functions return, and fill in the facts of that table one by one. `Assigned.Lists` in [WasmLinkCounted](../verification/WasmLinkCounted.lean)
    says what lists of kept items have to be, and `Covers` in [WasmLinkAsked](../verification/WasmLinkAsked.lean) what else has to have a number.
 2. The rest of [how numbers get to symbols](wasm-link-claim.md#the-numbers-of-symbols): symbols that no object defines, and the wrappers of commands. [Stream 136](#stream-136-webassembly-sections) cuts up `imports::run`, which gives symbols their first numbers.
-3. What the other stages ask of the numbers: `Known` in [WasmDataPlaced](../verification/aeneas/WasmDataPlaced.lean) (addresses are the claim's, aligned, inside
-   memory and not zero). Segments with one address come in order, the empty one first. Then `Owed` in
+3. What the other stages ask of the numbers: `Found` in [WasmDataStage](../verification/aeneas/WasmDataStage.lean), `Listed` in
+   [WasmCodeStage](../verification/aeneas/WasmCodeStage.lean), and `Bounded` and `Roomy` in [WasmLinkFilled](../verification/WasmLinkFilled.lean). Segments with one address come in order, the empty one first. Then `Owed` in
    [WasmLinkFieldsBald](../verification/WasmLinkFieldsBald.lean): what the patcher's tables mean, which `Assigned.Fits` could say.
 4. `segments_ok` assumes that the list has existing segments, each with an alignment below 2^64. The reader and the marks of live segments give that.
 

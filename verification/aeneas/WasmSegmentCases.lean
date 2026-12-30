@@ -29,7 +29,7 @@ instance types : Foreign Unit where
   type20 := Unit
   type21 := Unit
   type22 := Unit
-  type23 := List bald_wasm_strings.strings.Pool
+  type23 := List bald_wasm_image_data.bald_wasm_strings.strings.Pool
   type24 := Unit
 
 /-- Some value of a type, field by field. -/
@@ -51,12 +51,12 @@ instance calls : Calls Unit where
   function5 l := ok (.from (l.take 1) (by have := l.length_take_le 1; scalar_tac))
   function6 _ _ := ok (some 0#usize)
 
-def object : bald_wasm_object.object.Object := by any
-def chunk : bald_wasm_object.object.Chunk := by any
-def patcher : bald_wasm_patch.Patcher := by any
+def object : bald_wasm_image_data.bald_wasm_object.object.Object := by any
+def chunk : bald_wasm_image_data.bald_wasm_object.object.Chunk := by any
+def patcher : bald_wasm_image_data.bald_wasm_patch.Patcher := by any
 
 /-- Bytes 1 and 2 at 8, a patched one at 13, and strings that are in the pool. -/
-def file : bald_wasm_object.object.Object := { object with
+def file : bald_wasm_image_data.bald_wasm_object.object.Object := { object with
   data := vec [{ chunk with bytes := slice [1#u8, 2#u8] }, { chunk with bytes := slice [0#u8], relocs := ⟨0#usize, 1#usize⟩ }, { chunk with bytes := slice [5#u8] }]
   data_strings := vec [false, false, true] }
 
@@ -88,7 +88,7 @@ def SegmentZeros : Option (List Bool) :=
 
 /-- Four segments, of which the first is left out and only the third has thread-locals. -/
 def numbers (only_tls : Bool) : Option (List (Option Nat) × Nat) :=
-  let one (stored tls : Bool) : bald_wasm_segments.segments.Output := ⟨"",⟨if stored then some 9#u32 else none,0#u64,0#u32,tls⟩,.Borrowed (slice [])⟩
+  let one (stored tls : Bool) : bald_wasm_image_data.bald_wasm_segments.segments.Output := ⟨"",⟨if stored then some 9#u32 else none,0#u64,0#u32,tls⟩,.Borrowed (slice [])⟩
   match (number (slice [one false false,one true false,one true true,one true false]) 5#u32 only_tls).match with
   | .ok (n,os) => some (os.val.map (·.runtime.index.map (·.val)),n.val)
   | _ => none

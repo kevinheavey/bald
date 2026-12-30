@@ -1,7 +1,7 @@
 import RunForward
 import WasmLinkSmall
 import WasmPatchCases
-import WasmPatchContents
+import WasmPatchFiles
 
 /-! What the patcher writes for the program of WasmLinkSmall.lean. -/
 open Aeneas Aeneas.Std Result ControlFlow bald_wasm_patch RunForward
@@ -134,8 +134,8 @@ theorem tables : WasmLink.Small.Tables (records p id) := by
       ok x)).map (·.val) = _
     rw [zero, one, places_ 1#usize 1032#u64 (.inr ⟨rfl, rfl⟩)]; rfl
 
-theorem laid : Laid p id link out image WasmLink.Small.fields where
-  fits := WasmLink.Small.fits tables
+theorem laid : Laid p id link out image (link.Uses image) where
+  fits := WasmLink.Small.uses ▸ WasmLink.Small.fits tables
   limit := ⟨false, by unfold WasmField.Limit; rfl⟩
   types := by
     intro o n t h
@@ -167,44 +167,36 @@ theorem listed : fields file first_ = some [⟨5#u8, 0#usize, 1#u32, 4#i64⟩] �
   rw [one, two, three]
   exact ⟨congrArg some (Slice.from_val _ _), congrArg some (Slice.from_val _ _), congrArg some (Slice.from_val _ _)⟩
 
-/-- What the file reader has to say of the data segment and of the function. -/
-theorem read_variable : Read p id link image WasmLink.Small.fields 0 0#usize first_ (some 1024) [WasmLink.Small.points] where
-  file := rfl
-  list := ⟨file, _, by rw [file_]; rfl, listed.1, rfl⟩
-  whole := by rw [show first_.bytes = variable_ from rfl, show variable_.val = _ from Slice.from_val _ _]; exact ⟨_, _, _, _, rfl, rfl, by decide, by decide, rfl, trivial⟩
-  plain := by intro fx mem format role known h; cases List.mem_singleton.mp mem; cases known; rcases h with h | h <;> cases h
-  mine := by intro fx mem; cases List.mem_singleton.mp mem; exact ⟨rfl, by simp [WasmLink.Small.points]⟩
-  claims := by
-    intro fx mem
-    cases List.mem_singleton.mp mem
-    refine ⟨_, WasmLink.Small.claim_points, ?_⟩
-    rintro t ⟨⟩
-    rw [WasmLink.Small.at_]; rfl
+theorem variable_same : WasmField.bytes first_.bytes.val = WasmLink.Small.variable_.toList := by
+  rw [show first_.bytes = variable_ from rfl, show variable_.val = _ from Slice.from_val _ _]; decide +kernel
+theorem string_same : WasmField.bytes second_.bytes.val = WasmLink.Small.string.toList := by
+  rw [show second_.bytes = string from rfl, show string.val = _ from Slice.from_val _ _]; decide +kernel
+theorem function_same : WasmField.bytes function.bytes.val = WasmLink.Small.body.toList := by
+  rw [show function.bytes = body from rfl, show body.val = _ from Slice.from_val _ _]; decide +kernel
 
-theorem read_function : Read p id link image WasmLink.Small.fields 0 0#usize function none [WasmLink.Small.pushes, WasmLink.Small.calls] where
-  file := rfl
-  list := ⟨file, _, by rw [file_]; rfl, listed.2.2, rfl⟩
-  whole := by
-    rw [show function.bytes = body from rfl, show body.val = _ from Slice.from_val _ _]
-    exact ⟨_, _, _, 0, rfl, rfl, by decide, by decide, by decide +kernel, _, _, _, 0, rfl, rfl, by decide, by decide, by decide +kernel, trivial⟩
-  plain := by
-    intro fx mem format role known h
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
-    rcases mem with rfl | rfl <;> (cases known; rcases h with h | h <;> cases h)
-  mine := by
-    intro fx mem
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
-    exact ⟨rfl, by rcases mem with rfl | rfl <;> simp⟩
-  claims := by
-    intro fx mem
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
-    rcases mem with rfl | rfl
-    · refine ⟨_, WasmLink.Small.claim_pushes, ?_⟩
-      rintro t ⟨⟩
-      rw [WasmLink.Small.at_]; rfl
-    · refine ⟨_, WasmLink.Small.claim_calls, ?_⟩
-      rintro t ⟨⟩
-      rw [WasmLink.Small.at_]; rfl
+/-- The object holds what the file does. -/
+theorem files : Files p id link where
+  code := by
+    intro f i j file_ g fixups hf _ own hg hx
+    obtain ⟨rfl, rfl, rfl, rfl⟩ := WasmLink.Small.function_cases hf hg
+    cases (show WasmLink.Small.object.own .func 0 = some 0 by with_unfolding_all rfl).symm.trans own
+    cases (show WasmLink.Meaning.defined? WasmLink.Small.object.module WasmLink.Meaning.isFunc WasmLink.Small.object.code 0 =
+      some #[WasmLink.Small.pushes, WasmLink.Small.calls] by with_unfolding_all rfl).symm.trans hx
+    exact ⟨file, function, by rw [WasmPatchExample.file_]; rfl, by rw [show file.code.val = [function] from Slice.from_val _ _]; rfl, function_same, _, listed.2.2, rfl⟩
+  data := by
+    intro f s info body fixups h
+    obtain ⟨rfl, ⟨rfl, e⟩ | ⟨rfl, e⟩⟩ := WasmLink.Small.segment_cases h <;> cases e
+    · exact ⟨file, first_, by rw [file_]; rfl, by rw [datas]; rfl, variable_same, _, listed.1, rfl⟩
+    · exact ⟨file, second_, by rw [file_]; rfl, by rw [datas]; rfl, string_same, _, listed.2.1, rfl⟩
+
+/-- **What the patcher has to know of both follows from what the object and the earlier stages say.** -/
+theorem read : (∃ o c, p.inputs.objects.val[0]? = some o ∧ o.data.val[0]? = some c ∧ WasmField.bytes c.bytes.val = WasmLink.Small.variable_.toList ∧
+      Read p id link image (link.Uses image) 0 0#usize c (some 1024) [WasmLink.Small.points]) ∧
+    ∃ o c, p.inputs.objects.val[0]? = some o ∧ o.code.val[0]? = some c ∧ WasmField.bytes c.bytes.val = WasmLink.Small.body.toList ∧
+      Read p id link image (link.Uses image) 0 0#usize c none [WasmLink.Small.pushes, WasmLink.Small.calls] :=
+  ⟨files.segment (oi := 0#usize) (s := 0) (n := 1024) WasmLink.Small.filling (by rw [WasmLink.Small.at_]; rfl) WasmLink.Small.segment rfl,
+    files.body (oi := 0#usize) (f := 0) (i := 0) (g := ⟨0, WasmLink.Small.body⟩) WasmLink.Small.filling (n := 0) (by rw [WasmLink.Small.at_]; rfl) rfl (by with_unfolding_all rfl) (by with_unfolding_all rfl) (by with_unfolding_all rfl)
+      (by with_unfolding_all rfl) rfl⟩
 
 /-- **The data segment and the function have the contents that the claim asks for.** -/
 theorem written : (∃ v offs, Patcher.patch_data p 0#usize 0#usize places ⟨.new _⟩ = ok (.Ok v, offs) ∧
@@ -213,10 +205,21 @@ theorem written : (∃ v offs, Patcher.patch_data p 0#usize 0#usize places ⟨.n
       link.Contents out image true 0 0 (WasmField.bytes body.val) [WasmLink.Small.pushes, WasmLink.Small.calls] (WasmField.bytes t.val) := by
   refine ⟨⟨_, _, data_run, ?_⟩, _, code_run fifteen, ?_⟩
   · refine (data_ok (f := 0) (n := 1024) (oi := 0#usize) (di := 0#usize) laid (by rw [file_]; rfl) (by rw [datas]; rfl) ?_ (by rw [WasmLink.Small.at_]; rfl) WasmLink.Small.segment data_run).2.1
-    exact read_variable
+    obtain ⟨o, c, ho, hc, -, read⟩ := read.1
+    rw [file_] at ho
+    cases ho
+    rw [datas] at hc
+    cases hc
+    exact read
   · refine write_ok (f := 0) laid (source := ⟨p, 0#usize, function⟩) rfl ?_ (code_run (fifteen (h := by simp; scalar_tac)))
-    exact read_function
+    obtain ⟨o, c, ho, hc, -, read⟩ := read.2
+    rw [file_] at ho
+    cases ho
+    rw [show file.code.val = [function] from Slice.from_val _ _] at hc
+    cases hc
+    exact read
 
 #print axioms written
+#print axioms read
 
 end WasmPatchExample

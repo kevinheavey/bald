@@ -235,24 +235,44 @@ Three kinds of body are left out: those that name data or element segments, whos
 **An example.** [WasmLinkSmall](../verification/WasmLinkSmall.lean) is a program of one file, with a function, a variable and a string: the `Link`, the module and
 the numbers of its things, with a proof of `Records.Fits`. [WasmPatchExample](../verification/aeneas/WasmPatchExample.lean) has the same program as Bald's
 `Patcher` and proves `Laid`. `patch_data` and `write` run on it, and so do `join` and `emit` in [WasmDataExample](../verification/aeneas/WasmDataExample.lean) and
-[WasmCodeExample](../verification/aeneas/WasmCodeExample.lean). So the function, the variable and the string are proved to be placed. Use it for other
+[WasmCodeExample](../verification/aeneas/WasmCodeExample.lean). So both stages are proved for this program, from all that they assume (below). Use it for other
 theorems about whole links too.
+
+**Both stages for a whole link.** `code_stage` in [WasmCodeStage](../verification/aeneas/WasmCodeStage.lean) proves `Code`, and `data_stage` in
+[WasmDataStage](../verification/aeneas/WasmDataStage.lean) proves `Data`. These are their assumptions about the other stages and the files:
+
+| Assumption | What it says | Who owes it |
+| --- | --- | --- |
+| `Filling` ([WasmLinkFilled](../verification/WasmLinkFilled.lean)) | `Keeps` and `Numbers` hold, the files are `Fillable`, each field has a claim, and `Bounded` | Liveness, numbers, reading; the claims are open (below) |
+| `Files` ([WasmPatchFiles](../verification/aeneas/WasmPatchFiles.lean)), `Copies` | Bald's objects have the bodies and segments of the files, with their relocations | Reading |
+| `Laid` | The patcher's tables mean what `Records.Fits` says | Selection and numbers (`Records.Reads.fits`) |
+| `Listed`, `Typed` | A function's number is its place in `emit`'s list. The file has the function and its type, and so does the module | Numbers, sections |
+| `Found` | `join` looks up the addresses of the claim, and has each kept segment, or the pool with its string | Numbers, and `merge_ok` for pools |
+| `Roomy` | Data lies inside memory, and a movable module's memory has the alignment of its segments | Limits and numbers |
+
+- `Fillable`: the number in a field takes up all of its bytes, and a record for a table entry has no addend. On 2026-12-30 that held for all 27,138 fields of code and data
+  in 2,039 object files of the Rust standard library and wasi-libc. Bald refuses other files, except that it doesn't look whether an index is below 2^32.
+- `Bounded`: a movable module leaves `__start_foo` to the loader only if it has nothing of section `foo`. `Keeps` can't say this, since it doesn't know the numbers.
+- `Keeps.found`: what a field leads to has a number. `Keeps` speaks of the field's claim under some numbers. `claim_twice` shows that it is about the same thing under all,
+  but for such bounds.
 
 **Which fields have a claim.** `Contents` asks for one for each field, and `Read.claims` assumes it. `Link.claim_exists` in
 [WasmLinkClaimed](../verification/WasmLinkClaimed.lean) proves it from `Link.Allows`: conditions on the symbol that a field names, one for each way to have no claim.
+`Link.claimed` in [WasmLinkAllowed](../verification/WasmLinkAllowed.lean) proves it for all fields of a link, from the files and `Answers`, which has the conditions that are left.
 Bald refuses links that don't meet them, or the claim leaves them out:
 
 | Conditions of `Allows` | Where they come from | Proof |
 | --- | --- | --- |
-| `symbol`, `takes`, `typed`, `tagged`, `place` | Reading: a relocation names a symbol of a kind that fits its type | Open |
+| `symbol`, `takes`, `typed` | Reading: a relocation names a symbol of a kind that fits its type, and functions have types that name no others by number (`Expressible`) | `Link.claimed` |
+| `untrapped`, `global` | Files that agree on types (`Link.beyond`), and on those of the linker's own functions | `Link.claimed` |
+| `tagged`, `place` | Tags with the same type, and pointers from their own place only in data | Open |
 | `means`, `there` | `imports::run` refuses undefined names | Open |
 | `stored` | `unknown_addresses` and `words_in_code` in [`bald-wasm-asks`](../crates/bald-wasm-asks/src/lib.rs) | [`unknown_ok`, `words_ok`](../verification/aeneas/WasmAsksFound.lean) |
 | `reaches`, `fixed` | For pointers from their own place, `from_loader` in movable modules and `Link.stretched` in others. For table entries, `unknown_addresses`. For the rest, `Patcher::value` | [`loaded_ok`](../verification/aeneas/WasmAsksFound.lean), `unknown_ok`, `value_ok` |
 | `thread` | `Patcher::value` refuses missing thread-locals | `value_ok` |
-| `untrapped`, `global` | Files that agree on types (`Link.beyond`) | Open |
 
 What the three functions of `bald-wasm-asks` get from their caller, which symbols are imported and what may be preempted, is not proved. Nor are the steps from these theorems to
-`Allows`. [`wasm_link_fields.py`](../verification/wasm_link_fields.py) checks the whole on links with one field each.
+`Answers`. All 4,352 types in the object files above are `Expressible`. [`wasm_link_fields.py`](../verification/wasm_link_fields.py) checks the whole on links with one field each.
 
 **Where data goes.** `data_placed` in [WasmDataPlaced](../verification/aeneas/WasmDataPlaced.lean) proves stage `Data` for each segment, given its address:
 
@@ -279,7 +299,7 @@ These proofs about strings assume:
 - `Honest`: the workers of `lay_out` leave in the table what they wrote there. `UninitVec` is unsafe Rust, which Aeneas doesn't translate.
 
 They assume that layout gives segments disjoint addresses. An empty segment may share the address of the next one, but has to come first. Otherwise joining the two would drop the
-bytes of the other. `Known` has the rest: which segment of Bald's belongs to a file's, and that there is room for it.
+bytes of the other.
 
 Tried with the Aeneas pin 189389ad97 on 2026-12-29:
 

@@ -1,0 +1,269 @@
+import WasmLinkFilled
+import WasmLinkClaimed
+import WasmLinkExportRows
+
+/-! Each field of a kept thing has a claim (`Filling.claimed`), if the link answers what its relocations ask. `Link.Allows` has the conditions for
+one field. Those that are about the files alone follow here from what the reader checks, and those about types from `Link.beyond`. `Answers`
+has the rest, which different steps of a linker check. See clanker-docs/wasm-link-claim.md. -/
+namespace WasmLink.Meaning
+open CoreLink
+
+/-- The types that a file's fields and symbols name are ones that the claim can express. They mention no other types by number. -/
+structure Expressible (o : ObjectFile) : Prop where
+  types : ∀ n, n < o.module.types.size → (typeAt o.module n).isSome = true
+  functions : ∀ f ∈ o.module.functions, f.type < o.module.types.size
+  imports : ∀ i ∈ o.module.imports, ∀ t, i.item = .func t → t < o.module.types.size
+
+/-- A relocation names a type, or a symbol of a kind that its type can take. -/
+def Aims (o : ObjectFile) (fx : Fixup) : Prop := ∃ format role, field? fx.kind = some (format, role) ∧ match fx.target with
+  | .type n => role = .type ∧ n < o.module.types.size
+  | .symbol i => ∃ s, o.symbols[i]? = some s ∧ role.takes s.kind = true
+
+private theorem rule_takes {k : Nat} {format : Format} {role : Role} {r : Rule} (known : field? k = some (format, role)) (hr : rule k = some r) :
+    (r.accepts none = true → role = .type) ∧ ∀ kind, r.accepts (some kind) = true → role.takes kind = true := by
+  have small : k < 28 := by
+    refine Decidable.byContradiction fun big => ?_
+    obtain ⟨n, rfl⟩ : ∃ n, k = n+28 := ⟨k-28, by omega⟩
+    cases known
+  have all : ∀ k < 28, ∀ x ∈ (field? k).toList, ∀ r ∈ (rule k).toList, (r.accepts none = true → x.2 = .type) ∧
+      ∀ kind ∈ [SymbolKind.func, .data, .global, .section_, .tag, .table], r.accepts (some kind) = true → x.2.takes kind = true := by decide +kernel
+  obtain ⟨a, b⟩ := all k small (format, role) (by simp [known]) r (by simp [hr])
+  exact ⟨a, fun kind => b kind (by cases kind <;> simp)⟩
+
+theorem aims_of {o : ObjectFile} {b : Bytes} {size : Nat} {fs : List Fixup} (takes : ∀ fx ∈ fs, Takes b fx) :
+    ∀ {p}, Fields o size p fs → ∀ fx ∈ fs, Aims o fx := by
+  induction fs with
+  | nil => intros; contradiction
+  | cons fx fs ih =>
+    intro p ⟨r, known, _, _, target, rest⟩ x mem
+    rcases List.mem_cons.mp mem with rfl | mem
+    · obtain ⟨format, role, r', _, kind, known', _⟩ := takes x (by simp)
+      cases known.symm.trans known'
+      obtain ⟨type, symbol⟩ := rule_takes kind known
+      refine ⟨format, role, kind, ?_⟩
+      unfold targetOk at target
+      split at target
+      · simp only [Bool.and_eq_true, decide_eq_true_eq] at target
+        rename_i e; rw [e]
+        exact ⟨type target.1, target.2⟩
+      · rename_i i e; rw [e]
+        obtain ⟨s, hs, ok⟩ := (Option.any_eq_true _ _).mp target
+        exact ⟨s, hs, symbol _ ok⟩
+    · exact ih (fun x h => takes x (by simp [h])) rest x mem
+
+/-- The fields of a function or segment of a file do. -/
+theorem Fillable.aims {l : Link} (h : ∀ o ∈ l.files, Fillable o) {t f fixups} (fields : l.fields? t = some (f, fixups)) :
+    ∃ o, l.files[f]? = some o ∧ ∀ fx ∈ fixups, Aims o fx := by
+  cases t with
+  | func g i =>
+    simp only [Link.fields?, Option.bind_eq_bind, Option.bind_eq_some_iff] at fields
+    obtain ⟨o, ho, o', ho', x, hx, e⟩ := fields
+    cases e
+    cases ho.symm.trans ho'
+    have good := h o (Array.mem_of_getElem? ho)
+    refine ⟨o, ho, ?_⟩
+    have at_ : ∃ b, (b, x) ∈ o.module.functions.toList.zip o.code.toList := by
+      unfold defined? at hx
+      dsimp only at hx
+      split at hx
+      · cases hx
+      · have lt := (Array.getElem?_eq_some_iff.mp hx).1
+        rw [good.formed.code] at lt
+        refine ⟨o.module.functions[i-(importsOf o.module isFunc).size], List.mem_of_getElem? (i := i-(importsOf o.module isFunc).size) ?_⟩
+        rw [List.getElem?_zip_eq_some]
+        exact ⟨by rw [Array.getElem?_toList]; exact Array.getElem?_eq_getElem lt, by simpa using hx⟩
+    obtain ⟨b, mem⟩ := at_
+    exact aims_of (good.code _ mem) (good.formed.codeFields _ mem)
+  | data g s p =>
+    simp only [Link.fields?, Option.bind_eq_bind, Option.bind_eq_some_iff] at fields
+    obtain ⟨⟨info, bytes, xs⟩, hs, e⟩ := fields
+    cases e
+    unfold Link.segment? at hs
+    obtain ⟨o, ho, hs⟩ := Option.bind_eq_some_iff.mp hs
+    split at hs
+    · obtain ⟨_, _, hs⟩ := Option.bind_eq_some_iff.mp hs
+      obtain ⟨d, hd, hs⟩ := Option.bind_eq_some_iff.mp hs
+      obtain ⟨x, hx, hs⟩ := Option.bind_eq_some_iff.mp hs
+      cases hs
+      have good := h o (Array.mem_of_getElem? ho)
+      have mem : (d, x) ∈ o.module.data.toList.zip o.data.toList := by
+        refine List.mem_of_getElem? (i := s) ?_
+        rw [List.getElem?_zip_eq_some]
+        exact ⟨by simpa using hd, by simpa using hx⟩
+      exact ⟨o, ho, aims_of (good.data _ mem) (good.formed.dataFields _ mem)⟩
+    · cases hs
+  | _ => cases fields
+
+/-- A function symbol has a type. -/
+theorem Expressible.declared {l : Link} {f i : Nat} {o : ObjectFile} {s : Symbol} (h : Expressible o) (formed : WellFormed o) (ho : l.files[f]? = some o)
+    (hs : o.symbols[i]? = some s) (kind : s.kind = .func) : (l.declared f i).isSome = true := by
+  have ok := formed.symbols s (Array.mem_of_getElem? hs)
+  unfold symbolOk at ok
+  unfold Link.declared
+  simp only [ho, hs, Option.bind_eq_bind, Option.bind_some]
+  split at ok
+  · next d =>
+    rw [d]
+    split at ok
+    · next space k hk hi =>
+      rw [kind] at hk
+      cases hk
+      obtain ⟨imp, himp, same⟩ := (Option.any_eq_true _ _).mp ok
+      simp only [hi, himp, Option.bind_some]
+      cases item : imp.item with
+      | func t => exact h.types t (h.imports imp (Array.mem_of_getElem? himp) t item)
+      | _ => rw [item] at same; cases same
+    · next a b => rw [kind] at a; cases a
+    · cases ok
+  · next n d =>
+    rw [d]
+    simp only [Bool.and_eq_true, kind, SymbolKind.space, Option.any_some, decide_eq_true_eq] at ok
+    obtain ⟨_, low, high⟩ := ok
+    have count : o.module.imported .func = (importsOf o.module isFunc).size := by
+      unfold Module.imported importsOf
+      rw [← Array.countP_eq_size_filter]
+      congr 1
+      funext x
+      cases x.item <;> rfl
+    rw [count] at low high
+    have inside : n-(importsOf o.module isFunc).size < o.module.functions.size := by
+      change n < _+o.module.functions.size at high; omega
+    have found : defined? o.module isFunc o.module.functions n = some o.module.functions[n-(importsOf o.module isFunc).size] := by
+      unfold defined?
+      dsimp only
+      rw [ite_eq_right (by omega)]
+      exact Array.getElem?_eq_getElem inside
+    simp only [found, Option.bind_some]
+    exact h.types _ (h.functions _ (Array.getElem_mem inside))
+  all_goals (rw [kind] at ok; simp at ok)
+
+/-! ## Types that agree -/
+
+/-- A symbol that refers to a function of a file leads to the row that defines it. -/
+theorem Link.function_row {l : Link} {f i g j offset : Nat} (means : l.referent f i = .ok (.thing (.func g j) offset)) :
+    ∃ (r : Row) (o : ObjectFile) (d : Symbol), r.1 = g ∧ l.files[g]? = some o ∧ o.symbols[r.2]? = some d ∧ d.kind = .func ∧ d.definition = .index j := by
+  unfold Link.referent at means
+  obtain ⟨o, file, means⟩ := bind_ok means
+  obtain ⟨s, sym, means⟩ := bind_ok means
+  dsimp only at means
+  split at means
+  · obtain ⟨_, _, means⟩ := bind_ok means
+    obtain ⟨k, d, rfl⟩ := definition_func means
+    exact ⟨(f, i), o, s, rfl, must_ok file, must_ok sym, k, d⟩
+  split at means
+  · next r _ =>
+    obtain ⟨d, at_, means⟩ := bind_ok means
+    obtain ⟨_, _, means⟩ := bind_ok means
+    obtain ⟨k, hd, rfl⟩ := definition_func means
+    obtain ⟨o', file', sym'⟩ := Option.bind_eq_some_iff.mp (must_ok at_)
+    exact ⟨r, o', d, rfl, file', sym', k, hd⟩
+  · exact absurd (undefined_file means) (by simp [Thing.file?])
+
+/-- **An address is no trap** if files agree on types, and call the linker's own functions with the types that these have. -/
+theorem Link.untrapped {l : Link} (agree : l.beyond = none) (right : Chosen l) (files : ∀ o ∈ l.files, Expressible o ∧ WellFormed o)
+    (own : ∀ f i name offset, l.referent f i = .ok (.thing (.made name) offset) → l.calls f i = true → l.typeOf (.made name) = l.declared f i)
+    {f i : Nat} {near : Bool} {type : FuncType} : l.address f i near ≠ .ok (.trap type) := by
+  intro h
+  unfold Link.address at h
+  obtain ⟨s, hs, h⟩ := bind_ok h
+  have hs := must_ok hs
+  dsimp only at h
+  split at h
+  · cases h
+  split at h
+  rotate_left
+  · obtain ⟨_, _, h⟩ := bind_ok h
+    exact (referent_usual hs h).2 _ rfl
+  next kind =>
+  obtain ⟨r, means, h⟩ := bind_ok h
+  have suits := referent_suits hs means
+  rw [kind] at suits
+  split at h
+  · cases h
+  · rename_i t offset no
+    obtain ⟨c, called, h⟩ := bind_ok h
+    split at h
+    · split at h
+      · next calls =>
+        cases h
+        -- The callee would only trap if its type were another.
+        unfold Link.callee at called
+        obtain ⟨declared, hd, called⟩ := bind_ok called
+        have hd := must_ok hd
+        rw [means] at called
+        change (Except.ok _ : Result Referent) = _ at called
+        split at called
+        · cases called
+        · next other =>
+          refine other ?_
+          cases t with
+          | func g j =>
+            obtain ⟨r, o, d, rfl, file, sym, k, index⟩ := Link.function_row means
+            have good := files o (Array.mem_of_getElem? file)
+            obtain ⟨found, there⟩ := Option.isSome_iff_exists.mp (good.1.declared good.2 file sym k)
+            have there : l.typeOf (.func r.1 j) = some found := by
+              rw [← there]; simp [typeOf, Link.declared, file, sym, index]
+            rw [there, Link.callee_file agree right hs kind calls hd means there]
+          | made name => rw [own f i name offset means calls, hd]
+          | outside => exact absurd rfl (no _ _ _)
+          | slot | command => exact absurd (referent_plain means) (by simp [Thing.plain])
+          | _ => simp [Suits] at suits
+      · cases h
+    · cases h
+  · exact (referent_usual hs means).2 _ (Except.ok.inj h)
+
+/-! ## What is left -/
+
+/-- A field of something in the module names symbol `i` of file `f`, which is `s`. `here` is the place of its segment if it is in data. -/
+def Link.Refers (l : Link) (im : Image) (f i : Nat) (role : Role) (here : Option Nat) (s : Symbol) : Prop :=
+  ∃ t n fixups fx format, im.at t = some n ∧ l.fields? t = some (f, fixups) ∧ fx ∈ fixups ∧ fx.target = .symbol i ∧
+    field? fx.kind = some (format, role) ∧ here = t.here n ∧ l.symbol? (f, i) = some s ∧ role.takes s.kind = true
+
+/-- **What neither the files nor their types say of a reference:** these conditions of `Allows` depend on the options and on what the names mean. -/
+structure Link.Answers (l : Link) (f i : Nat) (role : Role) (here : Option Nat) (s : Symbol) : Prop where
+  means : ∃ x, l.referent f i = .ok x
+  there : s.kind = .global ∨ s.kind = .table → l.referent f i ≠ .ok .null
+  tagged : s.kind = .tag → ∃ t, l.tag f i = .ok t
+  stored : role.far = true → here = none → l.options.movable = false ∧
+    ∀ t offset, l.address f i false = .ok (.thing t offset) → t.isLoaderAddress = false
+  reaches : role.near = true → ∀ t offset, l.address f i true = .ok (.thing t offset) → t.isLoaderAddress = false ∧
+    (role = .fromHere → l.yields s = false) ∧
+    (l.options.shared = true → (role = .fromThread → l.threadLocal t = true) ∧ (role = .fromHere → l.threadLocal t = false))
+  fixed : role.near = true → l.options.movable = true → ∀ x, l.address f i true = .ok x → ∃ t offset, x = .thing t offset
+  thread : role = .fromThread → l.address f i true ≠ .ok .null
+  place : role = .fromHere → here.isSome = true
+
+/-- **Each field of what is in the module has a claim.** -/
+theorem Link.claimed {l : Link} {im : Image} (files : ∀ o ∈ l.files, Fillable o ∧ Expressible o) (agree : l.beyond = none) (right : Chosen l)
+    (own : ∀ f i name offset, l.referent f i = .ok (.thing (.made name) offset) → l.calls f i = true → l.typeOf (.made name) = l.declared f i)
+    (answers : ∀ f i role here s, l.Refers im f i role here s → l.Answers f i role here s) :
+    ∀ t n f fixups fx, im.at t = some n → l.fields? t = some (f, fixups) → fx ∈ fixups → ∃ c, l.claim im f (t.here n) fx = .ok c := by
+  intro t n f fixups fx at_ fields mem
+  obtain ⟨o, file, aims⟩ := Fillable.aims (fun o h => (files o h).1) fields
+  obtain ⟨format, role, known, target⟩ := aims fx mem
+  have good := files o (Array.mem_of_getElem? file)
+  cases aim : fx.target with
+  | type k =>
+    rw [aim] at target
+    obtain ⟨rfl, lt⟩ := target
+    obtain ⟨type, ht⟩ := Option.isSome_iff_exists.mp (good.2.types k lt)
+    refine ⟨.type type, ?_⟩
+    unfold Link.claim
+    simp only [known, aim, file, ht, must, bind, Except.bind]
+  | symbol i =>
+    rw [aim] at target
+    obtain ⟨s, sym, takes⟩ := target
+    have hs : l.symbol? (f, i) = some s := by simp [Link.symbol?, file, sym]
+    have a := answers f i role (t.here n) s ⟨t, n, fixups, fx, format, at_, fields, mem, aim, known, rfl, hs, takes⟩
+    have untrapped : ∀ near type, l.address f i near ≠ .ok (.trap type) := fun _ _ =>
+      Link.untrapped agree right (fun o h => ⟨(files o h).2, (files o h).1.formed⟩) own
+    exact Link.claim_exists known aim {
+      symbol := hs, takes, typed := good.2.declared good.1.formed file sym, means := a.means, there := a.there, tagged := a.tagged
+      stored := a.stored, reaches := a.reaches, fixed := a.fixed, thread := a.thread, place := a.place
+      untrapped := fun _ _ => untrapped, global := fun _ type h => absurd h (untrapped false type) }
+
+#print axioms Link.untrapped
+#print axioms Link.claimed
+#print axioms Fillable.aims
+#print axioms Expressible.declared
+end WasmLink.Meaning

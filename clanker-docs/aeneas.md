@@ -2398,15 +2398,17 @@ and [LeFields](../verification/aeneas/LeFields.lean).
   [WasmBodyCode](../verification/aeneas/WasmBodyCode.lean) and
   [WasmBodySection](../verification/aeneas/WasmBodySection.lean): the code section, with its
   bodies where layout planned them, whether one thread or several write them.
-  [WasmCodePlaced](../verification/aeneas/WasmCodePlaced.lean) concludes that each kept
-  function has the body that the claim wants.
+  [WasmCodePlaced](../verification/aeneas/WasmCodePlaced.lean) and
+  [WasmCodeStage](../verification/aeneas/WasmCodeStage.lean) conclude that each kept function
+  has the body that the claim wants.
 - [WasmSegmentJoin](../verification/aeneas/WasmSegmentJoin.lean) and
   [WasmSegmentGather](../verification/aeneas/WasmSegmentGather.lean): which data shares a
   segment, with each byte at its address.
   [WasmSegmentWrite](../verification/aeneas/WasmSegmentWrite.lean) and
   [WasmSegmentMove](../verification/aeneas/WasmSegmentMove.lean): the data section, with one
   segment for all data if the module is movable.
-  [WasmDataPlaced](../verification/aeneas/WasmDataPlaced.lean) concludes that memory has what
+  [WasmDataPlaced](../verification/aeneas/WasmDataPlaced.lean) and
+  [WasmDataStage](../verification/aeneas/WasmDataStage.lean) conclude that memory has what
   the claim wants when the module starts.
 - [WasmLocations](../verification/aeneas/WasmLocations.lean): where each function's body went. The
   compact table, in which zero means that there is none, and the general one act as the same

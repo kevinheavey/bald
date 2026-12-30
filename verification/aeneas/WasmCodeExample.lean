@@ -1,6 +1,6 @@
 import RunForward
 import WasmPatchExample
-import WasmCodePlaced
+import WasmCodeStage
 
 /-! The code section of the program of WasmLinkSmall.lean: its function, and an empty one of the linker's own. -/
 open Aeneas Aeneas.Std Result ControlFlow bald_wasm_image_code RunForward
@@ -111,22 +111,23 @@ theorem around : Around input [] [] [[0#u8, 11#u8]] where
   count := by rw [show input.functions.val = [(0#usize, 0#usize)] from Slice.from_val _ _]; rfl
   short := by decide
 
-/-- What the earlier steps say of the function. -/
-theorem known : Known WasmPatchExample.p id link out image WasmLink.Small.fields 0 0 1 [(0#usize, 0#usize)] 0 0 0 where
-  file := by
-    refine ⟨WasmLink.Small.object, ⟨0, WasmLink.Small.body⟩, ⟨[], []⟩, #[WasmLink.Small.pushes, WasmLink.Small.calls], rfl, by with_unfolding_all rfl,
-      by with_unfolding_all rfl, by with_unfolding_all rfl, by with_unfolding_all rfl, ?_, 0, 0#usize, 0#usize, rfl, by decide +kernel, ?_⟩
-    · intro h is
-      cases (show WasmLink.Meaning.defined? out WasmLink.Meaning.isFunc out.functions 0 = some ⟨0, WasmLink.Small.body'⟩ by with_unfolding_all rfl).symm.trans is
-      with_unfolding_all rfl
-    · intro s run
-      obtain rfl := Result.ok_injective (source.symm.trans run)
-      refine ⟨?_, WasmPatchExample.read_function⟩
-      rw [show WasmPatchExample.function.bytes = WasmPatchExample.body from rfl, show WasmPatchExample.body.val = _ from Slice.from_val _ _]
-      decide +kernel
+/-- The function is the first of the module. -/
+theorem listed : Listed input.functions.val 0 0 input.signature_prefix.val id link image out := by
+  intro f i n h
+  rcases WasmLink.Small.at_cases h with ⟨e, -⟩ | ⟨e, -⟩ | ⟨e, rfl⟩ <;> cases e
+  refine ⟨WasmLink.Small.object, 0, rfl, by with_unfolding_all rfl, 0, (0#usize, 0#usize), ?_, rfl, rfl, by decide +kernel⟩
+  rw [show input.functions.val = [(0#usize, 0#usize)] from Slice.from_val _ _]; rfl
 
-/-- **The code section is written, and the function is placed as the claim asks.** -/
-theorem placed (bits : 2^34 ≤ Std.Usize.max) : ∃ code p, emit .alone input (vec []) (vec []) = ok (.Ok (), code, p) ∧ link.Placed out image 0 (.func 0 0) := by
+theorem typed : Typed link image out := by
+  intro f i n file h hf
+  rcases WasmLink.Small.at_cases h with ⟨e, -⟩ | ⟨e, -⟩ | ⟨e, rfl⟩ <;> cases e
+  cases hf
+  refine ⟨by with_unfolding_all rfl, ⟨0, WasmLink.Small.body⟩, ⟨[], []⟩, by with_unfolding_all rfl, by with_unfolding_all rfl, fun h is => ?_⟩
+  cases (show WasmLink.Meaning.defined? out WasmLink.Meaning.isFunc out.functions 0 = some ⟨0, WasmLink.Small.body'⟩ by with_unfolding_all rfl).symm.trans is
+  with_unfolding_all rfl
+
+/-- **The code section is written, and stage `Code` holds.** -/
+theorem placed (bits : 2^34 ≤ Std.Usize.max) : ∃ code p, emit .alone input (vec []) (vec []) = ok (.Ok (), code, p) ∧ WasmLink.Meaning.Code link image out := by
   refine ⟨_, _, emitted, ?_⟩
   have section_ := emit_ok lengths rfl (by
     rw [show input.code_tail.val = [2#u8, 0#u8, 11#u8] from Slice.from_val _ _, show (vec ([] : List Std.U8)).val = [] from Slice.from_val _ _]; decide) emitted
@@ -142,8 +143,8 @@ theorem placed (bits : 2^34 ≤ Std.Usize.max) : ∃ code p, emit .alone input (
     change _ = CoreLink.single 10 ++ (CoreLink.Codec.u32.put c.size ++ c) at is
     rw [head, ← ByteArray.append_assoc, show LinkBytes.bytes (10#u8 :: 20#u8 :: contents_) = (CoreLink.single 10 ++ CoreLink.single 20) ++ LinkBytes.bytes contents_ by decide +kernel] at is
     exact ((ByteArray.append_right_inj _).mp is).symm
-  have files : (input.functions).val = [(0#usize, 0#usize)] := Slice.from_val _ _
-  refine code_placed linked lengths contents around (table := table) rfl (fun v run => ?_) bits low (fun _ _ => rfl) WasmPatchExample.laid ?_ (by rw [files]; exact known)
+  refine code_stage linked lengths contents around (table := table) rfl (fun v run => ?_) bits low (fun _ _ => rfl) WasmLink.Small.filling WasmPatchExample.laid
+    WasmPatchExample.files listed typed ?_
   · obtain rfl := Result.ok_injective (show ok (⟨.new _⟩ : alloc.vec.Vec Bool) = _ from run)
     rfl
   · rw [bytes, show LinkBytes.bytes contents_ = WasmLink.Tables.codeSection.put (out.functions.map (·.body)) by decide +kernel]
