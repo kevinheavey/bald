@@ -33,6 +33,9 @@ structure Knows (hs : List Header) (names : _root_.bald_layout_bin_merge_dedup.b
   most : ∀ (i : Nat) (h : Header), hs[i]? = some h → ∃ ni most, names.sec_ni.val[i]? = some ni ∧ names.name_align.val[ni.val]? = some most ∧ h.align.val ≤ most.val
   /-- It is loaded if one of them is. -/
   loaded : ∀ (i : Nat) (h : Header), hs[i]? = some h → h.meta.flags.val.testBit 1 = true → ∀ ni mt, names.sec_ni.val[i]? = some ni → names.name_meta.val[ni.val]? = some mt → mt.flags.val.testBit 1 = true
+  /-- `dedup_named` reads this from a separate list. -/
+  alloc : ∀ (i : Nat) (h : Header), hs[i]? = some h → h.meta.flags.val.testBit 1 = true → ∀ ni : _root_.bald_layout_bin_merge_dedup.bald_layout_bin_merge_names.MergeNameId,
+    names.sec_ni.val[i]? = some ni → names.name_alloc.val[ni.val]? = some true
 
 theorem Knows.header {hs : List Header} {names} (k : Knows hs names) {j : Nat} {h : Header} (at_ : hs[j]? = some h) : bytesIn names.merge_data.deref j = h.data ∧ names.sec_align.val[j]? = some h.align := by
   refine ⟨?_,by rw [k.sec_align,List.getElem?_map,at_]; rfl⟩
@@ -60,7 +63,7 @@ theorem knows_of_named {inp : NameInputs (σ := ν)} {hs : List Header} {rows} {
   have count : names.names.val.length = rows.length := by rw [same1.names,named.names,List.length_map]
   refine ⟨by rw [same1.names,metadata]; simpa using (congrArg List.length same1.meta_).symm,by rw [same1.names,same1.name_align]; exact aligns,by rw [same1.names]; exact differ,fun q mq => ?_,fun a ma => ?_,
     by rw [count]; exact named.few,by rw [count,same1.frags]; simpa using congrArg List.length named.frags,by rw [same1.merge_data,named.merge_data],by rw [same1.sec_align,named.sec_align],
-    by rw [same1.sec_ni,named.numbered],fun q mq => ?_,fun i j h h' hi hj key => ?_,fun i h hi => ?_,fun j h hj on ni mt n1_ n2_ => ?_⟩
+    by rw [same1.sec_ni,named.numbered],fun q mq => ?_,fun i j h h' hi hj key => ?_,fun i h hi => ?_,fun j h hj on ni mt n1_ n2_ => ?_,fun j h hj on ni n1_ => ?_⟩
   · obtain ⟨i,hi⟩ := List.mem_iff_getElem?.mp mq
     obtain ⟨q',h1,h2⟩ := mapped_at same1.meta_ hi
     simp only [Prod.mk.injEq] at h2
@@ -104,7 +107,12 @@ theorem knows_of_named {inp : NameInputs (σ := ν)} {hs : List Header} {rows} {
     rw [List.getElem?_map,g1] at this
     have this : mt'.flags.val = x.flags := Option.some.inj this
     rw [g2.1,this]
-    exact h3.2 1 on
+    exact h3.2.1 1 on
+  · obtain ⟨a,x,_,h1,h2,h3⟩ := named.each j h hj
+    rw [same1.sec_ni,h1] at n1_
+    cases n1_
+    rw [same1.name_alloc,named.alloc,List.getElem?_map,h2]
+    exact congrArg some (h3.2.2 on)
 
 #print axioms knows_of_named
 end bald_layout_bin_merge_finish

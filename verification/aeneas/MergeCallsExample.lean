@@ -25,7 +25,7 @@ theorem all_val {α β : Type} (f : α → β) (v : alloc.vec.Vec α) : (all_ f 
 theorem all_slice_val {α β : Type} (f : α → β) (v : Slice α) : (all_slice f v).val = v.val.map f := by simp [all_slice]
 
 theorem names_same (n : _root_.bald_layout_bin_merge_names.MergeNames) : _root_.bald_layout_bin_merge_names.SameNames n (names_out n) :=
-  ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,by simp [names_out,all_val]⟩
+  ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,by simp [names_out,all_val]⟩
 
 theorem dedup_same {n : Std.Usize} (d : _root_.bald_layout_bin_merge_dedup.PreDedupN n) : SameHanded d (dedup_out d) := by
   refine ⟨rfl,?_,rfl,rfl,?_,rfl,rfl,rfl,rfl,?_⟩ <;> simp [dedup_out,all_val,all_slice_val,Function.comp_def]
@@ -287,7 +287,6 @@ theorem merged {merge out} (run : calls = ok (merge,out)) : ∃ t g, Selects dem
   obtain ⟨n1,ok1,run⟩ := bind_ok_ run
   obtain ⟨d0,run2,run⟩ := bind_ok_ run
   obtain ⟨d1,ok2,run⟩ := bind_ok_ run
-  obtain ⟨_,ok4,run⟩ := bind_ok_ run
   obtain ⟨⟨r,x,y,out'⟩,run3,run⟩ := bind_ok_ run
   obtain ⟨⟨merge',many,plan⟩,ok3,run⟩ := bind_ok_ run
   cases Result.ok_injective run
@@ -295,18 +294,13 @@ theorem merged {merge out} (run : calls = ok (merge,out)) : ∃ t g, Selects dem
   obtain rfl := right_ok ok2
   obtain rfl := right_ok ok3
   clear run ok1 ok2 ok3
-  clear * - run1 run2 ok4 run3
-  have finished : d1.deferred.val.all (!·) = true ∧ d1.frag_tables.val.length ≤ d1.deferred.val.length := by
-    unfold massert at ok4
-    split at ok4
-    · assumption
-    · simp at ok4
+  clear * - run1 run2 run3
   obtain ⟨t,h⟩ := rest 2#usize rfl (dedup_out d1) merge' out'
   have room : Room names_in 0 names_in.merge_inputs.val.length := room 2#usize (by decide)
   refine Exists.elim (merged_of_calls (τ := Unit) (d := demand) (T := fun _ => True) (most := 1) (g := shard) (shape := shape) (hash2 := fun _ => false) h.sel h.scanned h.tidy
     (inp := names_in) run1 (by decide) room (by decide) (names_same _) run2 (fun hs long reads => by rw [headers hs long reads]; exact scanned_) (fun starts _ => free _ _ (fortytwo ?_))
     (dedup_same _) context (placements := places) look_finds look_finds (fun _ _ => .ret rfl)
-    (fun x mx => by have := List.all_eq_true.mp finished.1 x mx; simpa using this) finished.2 trivial (by decide) h.fine h.small (by decide) (by rw [inputs_]; rfl) h.ready run3
+    trivial (by decide) h.fine h.small (by decide) (by rw [inputs_]; rfl) h.ready run3
     (by rw [inputs_,places_]; exact ⟨Constants.delivery.members,Constants.delivery.saved⟩) rfl h.accepted h.laid h.once
     (fun hs long reads => by rw [headers hs long reads,reps]; exact h.parts) binding h.mixes [] (fun _ => (1,0))) fun g ⟨_,_,merged,seated⟩ => ⟨t,g,h.sel,h.scanned,merged,seated⟩
   obtain ⟨hs,rows,named⟩ := _root_.bald_layout_bin_merge_names.names_read .alone names_in.storage names_in.files names_in.merge_inputs names_in.naming names_in.representatives names_in.fragments (by decide) room _ run1 _ rfl

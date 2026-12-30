@@ -4059,6 +4059,9 @@ functions of nine crates together, since one table passes through all of them.
   [MergeGroupedRows](../verification/aeneas/MergeGroupedRows.lean) of the route for giant links. If Bald compares hashes, no two strings of the link may share them (`NoCollision`).
   Until 2026-12-30, `rows_inside` and `handed_of_deduped` assumed that every list of fragments that fits a scan has the hashes of its strings.
   No link meets that: the records drop 11 bits of the second hash, so other lists fit, too. Now one list for each table is enough (`Cuts_`).
+  Until the same day, all theorems from `finish_ends` to `merged_of_calls` assumed that no table is left for later. From 65536 strings on, Bald leaves the tables
+  of sections that are not loaded for later, and almost every object has such a section, `.comment`. Now the names say which tables are ready: `merge_names` notes
+  whether a section of the name is loaded, and `dedup_named` makes the tables of those names (`RouteLeaves.ready`).
 - [MergeStageCalls](../verification/aeneas/MergeStageCalls.lean): the same from the calls of the three functions (`merged_of_calls`). It assumes of the scans only what `Scanned_` says about the
   headers that `read_header` returns, and of the parts of the reference what `PartAt` says. [MergeCallsExample](../verification/aeneas/MergeCallsExample.lean) meets all of it with an object of two equal constants.
   `merged_of_grouped_calls` has the calls of a giant link, and [MergeGroupedExample](../verification/aeneas/MergeGroupedExample.lean) meets its assumptions.

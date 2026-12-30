@@ -19,6 +19,7 @@ structure SameNames (n : MergeNames) (d : _root_.bald_layout_bin_merge_dedup.bal
   frags : d.representative_frags_by_name.val = n.representative_frags_by_name.val
   bytes : d.representative_bytes = n.representative_bytes
   sec_ni : d.sec_ni.val = n.sec_ni.val
+  name_alloc : d.name_alloc.val = n.name_alloc.val
   meta_ : d.name_meta.val.map (fun m => (m.flags,m.kind,m.mbind)) = n.name_meta.val.map (fun m => (m.flags,m.kind,m.mbind))
 
 theorem sum_distinct {F : Nat → Nat} {l : List Nat} {n : Nat} (nodup : l.Nodup) (below : ∀ x ∈ l, x < n) : (l.map F).sum ≤ ((List.range n).map F).sum := by

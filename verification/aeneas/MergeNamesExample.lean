@@ -73,7 +73,7 @@ def every {α β : Type} (f : α → β) (v : alloc.vec.Vec α) : alloc.vec.Vec 
 /-- The same names in the translation of `dedup_named` -/
 def out (n : MergeNames) : _root_.bald_layout_bin_merge_dedup.bald_layout_bin_merge_names.MergeNames :=
   ⟨n.sec_align,n.merge_data,n.names,every (fun m => ⟨m.flags,m.kind,m.mbind⟩) n.name_meta,n.name_align,n.representative_frags_by_name,n.name_alloc,n.representative_bytes,n.sec_ni⟩
-theorem same (n : MergeNames) : SameNames n (out n) := ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,by simp [out,every]⟩
+theorem same (n : MergeNames) : SameNames n (out n) := ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,by simp [out,every]⟩
 
 /-- **What it returns fits the scans**, for the one table that both sections share. -/
 theorem fits {par : bald_par.Par} {n : MergeNames} (run : merge_names par inp.storage inp.files inp.merge_inputs inp.naming inp.representatives inp.fragments = ok (.Ok n)) :

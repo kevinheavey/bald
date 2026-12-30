@@ -105,6 +105,19 @@ def MergeNamed : Option (List (List (Nat × Nat × Nat × Bool)) × List (List N
     | .Err _ => fail .panic
   else fail .panic)
 
+/-- With so many strings, a table is made later if its name isn't loaded: the rows of both tables, whether they are left for later, and the ends of the two shards. -/
+def TablesLater : Option (List (List (Nat × Nat × Nat × Bool)) × List Bool × List (List Nat)) := got (do
+  let a ← bald_layout_bin_merge_scan.bucket_by_shard 3#usize () (slice [⟨one,0#u64,2#u32⟩]) (Array.make 2#usize [0#u32,1#u32])
+  let b ← bald_layout_bin_merge_scan.bucket_by_shard 3#usize () (slice [⟨one,0#u64,2#u32⟩,⟨one,0#u64,2#u32⟩]) (Array.make 2#usize [0#u32,2#u32])
+  let l ← ids [0#usize,1#usize]
+  if h : l.length ≤ Std.Usize.max then do
+    let r ← dedup_named 2#usize (.mk (fun _ => .whole) (fun k => [2^31,2^31].getD k 0) fun _ => .alone) () ⟨vec [a,b],vec l h,none,true⟩
+      ⟨vec [1#u64,1#u64],vec [slice [97#u8,0#u8],slice [98#u8,0#u8,97#u8,0#u8]],vec [slice [120#u8],slice [121#u8]],vec [],vec [1#u64,1#u64],vec [65536#usize,2#usize],vec [true,false],6#u64,vec [0#u32,1#u32]⟩
+    match r with
+    | .Ok d => ok (d.frag_tables.val.map fun t => t.val.map rows,d.deferred.val,d.shards.val.map fun s => s.sizes.val.map (·.val))
+    | .Err _ => fail .panic
+  else fail .panic)
+
 def MergeRebased : Option (Nat × Nat × Nat × Bool) := got (do
   let r ← rebased ⟨1#usize,0#usize,7#u32,3#u32⟩ 0x80000005#u32 (Array.make 2#usize [10#u32,20#u32])
   ok (rows r))

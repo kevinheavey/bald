@@ -38,13 +38,15 @@ theorem leaves_of_groups {files : Slice (bald_input_types.ObjectFile (σ := σ))
     obtain ⟨lt,eq⟩ := List.getElem?_eq_some_iff.mp here.symm
     rw [List.getElem_range] at eq
     exact ⟨eq.symm,by simpa using lt⟩
-  refine ⟨groups.names_,groups.meta_,groups.aligns,groups.sec_ni,⟨many,steady⟩,by simpa using congrArg List.length groups.own,fun i r t hr ht => ?_,fun id mo => ?_,fun tops => ?_⟩
+  refine ⟨groups.names_,groups.meta_,groups.aligns,groups.sec_ni,⟨many,steady⟩,by simpa using congrArg List.length groups.own,fun i r t hr ht => ?_,fun id mo => ?_,by rw [groups.now,routed.many,List.length_replicate],fun t id ni own _ _ => ?_,fun tops => ?_⟩
   · refine ⟨r,?_,rfl⟩
     rw [groups.sections,(own i t ht).1]; exact hr
   · rw [groups.sections] at mo
     obtain ⟨i,hi⟩ := List.mem_iff_getElem?.mp mo
     rw [self i id hi]
     exact most i (by rw [← every]; exact (List.getElem?_eq_some_iff.mp hi).1)
+  · rw [groups.sections] at own
+    rw [groups.now,List.getElem?_replicate,ite_eq_left (List.getElem?_eq_some_iff.mp own).1]
   obtain ⟨batches,each,rows⟩ := routed.batches
   -- What shard `sh` keeps
   have shelf (sh : Nat) : ∃ kept : Nat → List (Owned (Hashes × Nat)), ∀ out, outs[sh]? = some out → (∀ (v : Nat) (sz : Std.U64), out.sizes.val[v]? = some sz → Book (kept v) sz.val) ∧ ∀ b ∈ batches,

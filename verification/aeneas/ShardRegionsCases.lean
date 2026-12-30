@@ -89,6 +89,7 @@ def TablesRebased : Option (List (List Nat)) :=
 
 /-- The whole of `finish_merge_dedup` for a small link. -/
 def WholeFinished := FinishSample.shown
+def TablesOpen := FinishSample.shown
 def InputsRouted := FinishSample.shown
 def NamesFound := FinishSample.shown
 
