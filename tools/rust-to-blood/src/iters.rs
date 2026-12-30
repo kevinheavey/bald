@@ -2356,7 +2356,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let shown = if self.tr.is_unsized_name(of) { "[u8]".into() } else { self.tr.ty(of, span)? };
                     self.note_turn(&name, t, shown);
                 }
-                lines!(format!("for {name} in {whole_base}"), |_cx| name)
+                // Blood takes a loop over the list itself for one that could move its items.
+                let part = if whole && self.referred.contains(base) { "[..]" } else { "" };
+                lines!(format!("for {name} in {whole_base}{part}"), |_cx| name)
             }
             Src::Range { lo, hi, inclusive, t: shown, back, .. } => {
                 let start =
@@ -3272,6 +3274,19 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     pub fn collect(&mut self, pipe: Pipe<'tcx>, t: Ty<'tcx>, span: Span) -> R<String> {
+        let item = pipe_element(self.source_item(&pipe));
+        let referred = match &pipe.src {
+            Src::Slice { base, .. } if self.tr.refers(t) && !item.is_str() && !self.tr.is_copy(item) => {
+                Some(base.clone()).filter(|base| self.is_path(base))
+            }
+            _ => None,
+        };
+        let list = self.collect_all(pipe, t, span)?;
+        self.referred.extend(referred);
+        Ok(list)
+    }
+
+    fn collect_all(&mut self, pipe: Pipe<'tcx>, t: Ty<'tcx>, span: Span) -> R<String> {
         let ty::Adt(def, args) = t.kind() else { return no(span, format!("collecting into `{t}`")) };
         let name = self.tr.tcx.item_name(def.did()).to_string();
         let item = pipe.item;

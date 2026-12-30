@@ -117,6 +117,8 @@ pub struct Cx<'a, 'tcx> {
     pub cell_roots: HashSet<String>,
     /// The places that views were made of.
     pub viewed: HashMap<String, String>,
+    /// Lists whose items a list made here refers to.
+    pub referred: HashSet<String>,
     /// Where the errors go of functions that give an iterator inside a value.
     pub failures: Vec<(u32, crate::carried::Fail<'tcx>)>,
     pub in_closure: bool,
@@ -365,6 +367,7 @@ fn written<'tcx>(
         }
         let (mode, mut text) = match cx.tr.perhaps(t) {
             Some(_) => ("", "bool".to_owned()),
+            None if cx.tr.lent_within(t).is_some() => cx.tr.param_shape(t, span)?,
             None => cx.param(t, span)?,
         };
         if stores && cx.copies_list(def.to_def_id(), sig.inputs(), i) {
@@ -415,7 +418,12 @@ fn written<'tcx>(
         }
     }
     for (pat, shown, t) in starts {
-        cx.bind(&pat, &shown, t)?;
+        cx.with_sources(|cx| {
+            cx.read_lender(&shown, t);
+            cx.bind(&pat, &shown, t)?;
+            cx.note_places(&pat);
+            Ok(())
+        })?;
     }
     let result = if sig.output().is_unit() || sig.output().is_never() {
         String::new()
@@ -683,6 +691,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             later: HashMap::new(),
             cell_roots: HashSet::new(),
             viewed: HashMap::new(),
+            referred: HashSet::new(),
             failures: Vec::new(),
         }
     }
@@ -823,6 +832,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if !self.unchecked.is_empty() {
             self.check_before(&line);
         }
+        self.end_block(&line);
         self.out.push(line);
     }
 
@@ -948,6 +958,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             later: self.later.clone(),
             cell_roots: self.cell_roots.clone(),
             viewed: self.viewed.clone(),
+            referred: self.referred.clone(),
             failures: self.failures.clone(),
         })
     }
@@ -2242,7 +2253,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let shown = self.tr.ty(t, span)?;
                     self.temp("whole", &shown, text)
                 };
+                self.sourced(&base, t);
                 for sub in subpatterns {
+                    if let Some(place) = self.lent_field(&base, t, sub.field.as_usize(), span)? {
+                        self.bind(&sub.pattern, &place, self.mono(sub.pattern.ty))?;
+                        continue;
+                    }
                     let (field, t) = self.field(t, sub.field.as_usize(), span)?;
                     let mut place = format!("{base}.{field}");
                     if owned && matches!(sub.pattern.kind, thir::PatKind::Wild) {
@@ -2485,10 +2501,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if let (Some(other), false) = (other, discard) {
             self.say_slice(&mut yes, then);
             self.say_slice(&mut no_, other);
-            if self.in_closure && self.et(then).is_adt() | matches!(self.et(then).kind(), ty::Tuple(_)) {
-                // Blood lets no view of a checked text out of a branch in a closure.
+            // Blood lets no view of a checked text out of a branch in a closure.
+            let inside = self.in_closure && (self.et(then).is_adt() || matches!(self.et(then).kind(), ty::Tuple(_)));
+            if inside || self.tr.refers(self.et(then)) || self.tr.refers(self.et(other)) {
+                // The text that a branch checked lasts as long as the views of it.
                 for lines in [&mut yes, &mut no_] {
-                    let value = lines.last().cloned().unwrap_or_default();
+                    let value = lines.last().filter(|_| inside).cloned().unwrap_or_default();
                     self.checked_before(lines, &value);
                 }
             }

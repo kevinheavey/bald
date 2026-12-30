@@ -458,6 +458,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(x.to_owned());
         }
         match t.kind() {
+            ty::Adt(..) if self.tr.is_weak(t) => Ok("()".into()),
             ty::Str if x.starts_with('"') => Ok(x.to_owned()),
             ty::Str if x.trim_start_matches('(').starts_with("match ") && x.contains("=> \"") => {
                 // Blood gives the arms one type only for a variable.
@@ -1239,7 +1240,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     self.hidden(&a[0], ts[0], span)?
                 }
             }
-            "convert::identity" => a[0].clone(),
+            "convert::identity" | "ManuallyDrop::new" | "ManuallyDrop::into_inner" => a[0].clone(),
             "path::is_separator" => format!("{} == 47", a[0]),
             "OsStrExt::from_bytes" => a[0].clone(),
             "intrinsics::unreachable" => self.panic("\"entered unreachable code\""),
@@ -1253,7 +1254,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             | "str::as_ref" | "array::as_slice" => {
                 let t = first.unwrap();
                 let plain = matches!(t.kind(), ty::Slice(_) | ty::Array(..) | ty::Str)
-                    || ["Vec", "String", "Box", "Arc", "Rc", "Mmap"].iter().any(|n| self.tr.adt_is(t, n));
+                    || ["Vec", "String", "Box", "Arc", "Rc", "Mmap", "ManuallyDrop"]
+                        .iter()
+                        .any(|n| self.tr.adt_is(t, n));
                 let out = output.peel_refs();
                 if let Some(inner) = self.tr.cow_of(t) {
                     let x = self.hold(&a[0], t, "cow", span)?;

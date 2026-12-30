@@ -1715,15 +1715,19 @@ pub struct TempDir { path: PathBuf }
 
 pub struct NamedTempFile { path: PathBuf, file: File }
 
-/// The next name to try, as `tempfile` makes them: `.tmp` and six letters or digits.
-fn temp_name(dir: [u8], seed: u64) -> PathBuf {
-    let name = std.slice.to_vec(b".tmp")
+/// `tempfile::TempPath`, or no path once it has moved away or is gone.
+pub struct TempPath { path: PathBuf, keep: bool }
+
+/// The next name to try, as `tempfile` makes them: six letters or digits after `prefix`.
+fn temp_name(dir: [u8], prefix: [u8], suffix: [u8], seed: u64) -> PathBuf {
+    let name = std.slice.to_vec(prefix)
     let left = seed
     for _i in 0..6 {
         let d = (left % 62).to_u8()
         name.push(if d < 10 { d + 48 } else if d < 36 { d + 55 } else { d + 61 })
         left = left / 62
     }
+    name.push_bytes(suffix)
     Path.join(dir, name[..])
 }
 
@@ -1735,11 +1739,14 @@ fn temp_place(dir: [u8]) -> PathBuf needs { std.sys.Fs } {
     }
 }
 
-pub fn TempDir.new_in(dir: [u8]) -> Result<TempDir, IoError> needs { std.sys.Fs } {
+pub fn TempDir.new_in(dir: [u8]) -> Result<TempDir, IoError> needs { std.sys.Fs } { TempDir.named_in(dir, b".tmp", b"") }
+
+/// `tempfile::Builder`, with a prefix and suffix.
+pub fn TempDir.named_in(dir: [u8], prefix: [u8], suffix: [u8]) -> Result<TempDir, IoError> needs { std.sys.Fs } {
     let place = temp_place(dir)
     let (_, seed) = std.sys.Fs.temp_seed("tmp")
     for i in 0..65536 {
-        let p = temp_name(PathBuf.view(place), seed.wrapping_add(i))
+        let p = temp_name(PathBuf.view(place), prefix, suffix, seed.wrapping_add(i))
         let r: Result<(), std.sys.IoError> = try std.sys.Fs.create_dir_mode_os(os_path(PathBuf.view(p)), 448)
         match r {
             .Ok(_) => { return .Ok(TempDir { path: move p }) }
@@ -1749,11 +1756,13 @@ pub fn TempDir.new_in(dir: [u8]) -> Result<TempDir, IoError> needs { std.sys.Fs 
     panic<Result<TempDir, IoError>>("too many temporary directories exist")
 }
 
-pub fn NamedTempFile.new_in(dir: [u8]) -> Result<NamedTempFile, IoError> needs { std.sys.Fs } {
+pub fn NamedTempFile.new_in(dir: [u8]) -> Result<NamedTempFile, IoError> needs { std.sys.Fs } { NamedTempFile.named_in(dir, b".tmp", b"") }
+
+pub fn NamedTempFile.named_in(dir: [u8], prefix: [u8], suffix: [u8]) -> Result<NamedTempFile, IoError> needs { std.sys.Fs } {
     let place = temp_place(dir)
     let (_, seed) = std.sys.Fs.temp_seed("tmp")
     for i in 0..65536 {
-        let p = temp_name(PathBuf.view(place), seed.wrapping_add(i))
+        let p = temp_name(PathBuf.view(place), prefix, suffix, seed.wrapping_add(i))
         match move open(PathBuf.view(p), .ReadWriteCreateNew, 384) {
             .Ok(f) => { return .Ok(NamedTempFile { path: move p, file: move f }) }
             .Err(e) => { if !(IoError.kind(e) is .AlreadyExists) { panic<()>("no temporary file: ${IoError.text(e)}") } }
@@ -1783,6 +1792,27 @@ pub fn NamedTempFile.drop(mut t: NamedTempFile) needs { std.sys.Fs } {
     t.path = PathBuf.new([])
     File.drop(mut t.file)
 }
+
+pub fn TempPath.take(mut t: TempPath) -> TempPath { TempPath { path: std.mem.replace(mut t.path, PathBuf.new([])), keep: t.keep } }
+
+pub fn TempPath.drop(mut t: TempPath) needs { std.sys.Fs } {
+    if !t.keep && PathBuf.view(t.path).len() > 0 { let _ = remove_file(PathBuf.view(t.path)) }
+    t.path = PathBuf.new([])
+}
+
+/// `NamedTempFile::into_temp_path`, which closes the file.
+pub fn NamedTempFile.into_temp_path(move t: NamedTempFile) -> TempPath needs { std.sys.Fs } {
+    File.drop(mut t.file)
+    TempPath { path: std.mem.replace(mut t.path, PathBuf.new([])), keep: false }
+}
+
+/// `TempPath::keep`, which can't fail on Unix.
+pub fn TempPath.keep(move t: TempPath) -> Result<PathBuf, PathPersistError> { .Ok(std.mem.replace(mut t.path, PathBuf.new([]))) }
+
+pub struct PathPersistError {}
+
+/// `TempDir::keep`
+pub fn TempDir.keep(move t: TempDir) -> PathBuf { std.mem.replace(mut t.path, PathBuf.new([])) }
 
 /// `TempDir::close`, which says whether the directory could be removed.
 pub fn TempDir.close(move t: TempDir) -> Result<(), IoError> needs { std.sys.Fs } { remove_dir_all(PathBuf.view(t.path)) }

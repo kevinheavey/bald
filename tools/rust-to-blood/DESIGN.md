@@ -104,6 +104,9 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A function that is written out in its caller is refused if a value with a `Drop` is left at its end | Its drop would come after more of the caller | R, P |
 | A closure that `std` sorts or searches with is refused if it holds a cell or a `&mut` | Blood compares other pairs, and another number of them | P |
 | `Arc` and `Rc` are a box and an id: a clone copies the box and keeps the id, which `ptr_eq` compares | Blood's `Shared` is linear, so whatever holds one would have to be used up on every path. A copy differs only if owners are counted, which is refused, or if the content can change, for which only a clone is refused | B, P |
+| A `Weak<T>` is `()`; making one, looking through one and counting are refused | Then nothing can show what is in it. Many structs only carry one | R |
+| `ManuallyDrop<T>` is `T` if dropping a `T` does nothing, and is refused otherwise | The two differ only in the drop | R |
+| A `tempfile::Builder` is only a prefix and a suffix, in one chain up to what it makes. `TempPath::keep` never fails | It can fail only on Windows | C |
 | An `Arc<T>` or `Rc<T>` of what must be closed is a `T`, and a clone of one is refused | With one owner, it ends when its content does | B, P |
 | An atomic is `std.sync.Atomic`; through a view, its operations are called in a small function | Blood refuses them on a view, but takes the view as a parameter | B, P |
 | `OnceCell` and `OnceLock` of a small `Copy` value are a `Cell` of an `Option`; of another value, a `Cell` with the number of a `std.hot` box | Blood's cells take only `Copy` values, and `Shared` must be released by hand | B, P |
@@ -214,6 +217,10 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A `&mut` that a `match` or `if` gives runs its arms as statements, which keep the indices, if all arms lead to one place but for these. Otherwise it is refused | Then the place has a name, and nothing is copied | P |
 | The index of a `&mut v[i]` in a variable, a value or for a closure is checked where that is made, unless the next line uses it first | The variable is only a name for the place in Blood; Rust panics there even if it is never used | R, T |
 | An enum can carry structs with a `&mut` field if each struct refers to one place only | The places are known then, whichever variant it is | P |
+| A parameter with such structs deeper in it takes the places of all of them beside it. One that can hold two of a type at once, as a list or two fields do, is refused | The places are known by the struct's type, and two `&mut` never refer to the same one. Only one variant of an enum is there at a time | P, R |
+| A pattern that takes a `&mut` field out of a struct gives the place that the field refers to | Nothing is copied, and a write reaches the original | P |
+| Text that a branch of an `if` checks is kept in a variable before the `if`, if the value can refer to it | Blood lets no view leave the block of what it is of | P |
+| A loop over a list whose items another list refers to goes over `list[..]` | Blood takes a loop over the list itself for one that could move its items | P |
 | `collect` into a type of the crates is a call of its `from_iter`, written out | That is what Rust calls, and Blood has no type for the iterator | R, P |
 | `f(x)?`, where a function of the crate gives a `Result<&mut T, E>`, is written out in the caller, if both have the same error | The same; the function's early errors become the caller's `return` | P |
 | A parameter `Option<&mut T>` is a `bool` and a `mut T` beside it, which gets an empty value for `None` | Blood has no `mut` reference as a value; the function changes the `T` only if it is there | B, P |

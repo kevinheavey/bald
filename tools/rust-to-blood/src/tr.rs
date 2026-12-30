@@ -973,6 +973,11 @@ impl<'tcx> Tr<'tcx> {
                 format!("Vec<{}>", self.ty(args.type_at(0).builtin_index().unwrap(), span)?)
             }
             "std::sync::Arc" | "std::rc::Rc" if self.is_keeper(t) => "()".into(),
+            _ if self.is_weak(t) => "()".into(),
+            // It would not be dropped either without this.
+            "std::mem::ManuallyDrop" if self.dropped(args.type_at(0)) == crate::host::Dropped::Never => {
+                self.ty(args.type_at(0), span)?
+            }
             "std::sync::Arc" | "std::rc::Rc" if self.is_shared_bytes(t) => "Vec<u8>".into(),
             "std::ffi::FromBytesUntilNulError" => "rs.FromBytesUntilNulError".into(),
             "std::array::TryFromSliceError" => "rs.TryFromSliceError".into(),
@@ -1306,6 +1311,11 @@ impl<'tcx> Tr<'tcx> {
                 if self.carries_lent(t) { "a struct in it that has a `&mut` field" } else { "a function deep in it" };
             return no(span, format!("a parameter with {what}"));
         }
+        self.param_shape(t, span)
+    }
+
+    /// The same for one of a function that is called by its name, with all that goes beside it.
+    pub fn param_shape(&mut self, t: Ty<'tcx>, span: Span) -> R<(&'static str, String)> {
         Ok(match t.kind() {
             // Blood refuses a change of such a parameter, so none is lost.
             ty::Ref(_, inner, ty::Mutability::Mut) if inner.ref_mutability() == Some(ty::Mutability::Not) => {
