@@ -250,22 +250,23 @@ def Stub.choose (path : String) (want : Wanted) (implicit : Bool) (s : Stub) : O
 /-- The first character that isn't a space. -/
 def opening (b : ByteArray) : Char := ((b.data.toList.map fun c => Char.ofNat c.toNat).dropWhile Char.isWhitespace).headD '\x00'
 
+/-- What the document with this tag describes. -/
+def readTagged : String × Node → Result Stub
+  | ("",n) | ("!tapi-tbd-v1",n) => readOld 1 n
+  | ("!tapi-tbd-v2",n) => readOld 2 n
+  | ("!tapi-tbd-v3",n) => readOld 3 n
+  | ("!tapi-tbd",n) => do
+    let some (.text "4") := n.get? "tbd-version" | throw "expected version 4 of a stub"
+    readFour n
+  | (tag,_) => throw s!"unknown kind of stub {tag}"
+
 def readStubs (b : ByteArray) : Result (List Stub) := do
   if opening b == '{' then
     let root ← readJson b
     let some (.text "5") := root.get? "tapi_tbd_version" | throw "expected version 5 of a JSON stub"
     let some main := root.get? "main_library" | throw "missing main_library"
     (main :: (← root.items "libraries")).mapM readFive
-  else
-    (← readDocuments b).mapM fun (tag,n) => do
-      match tag with
-      | "" | "!tapi-tbd-v1" => readOld 1 n
-      | "!tapi-tbd-v2" => readOld 2 n
-      | "!tapi-tbd-v3" => readOld 3 n
-      | "!tapi-tbd" =>
-        let some (.text "4") := n.get? "tbd-version" | throw "expected version 4 of a stub"
-        readFour n
-      | _ => throw s!"unknown kind of stub {tag}"
+  else (← readDocuments b).mapM readTagged
 
 /-- Whether a file looks like a stub: JSON, a comment or a YAML document. -/
 def isStub (b : ByteArray) : Bool :=
