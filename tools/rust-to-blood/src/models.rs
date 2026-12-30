@@ -208,19 +208,6 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }))
     }
 
-    /// Whether a type is an iterator of this program that says its size, but not its length.
-    fn hints_size(&self, t: Ty<'tcx>) -> bool {
-        let tcx = self.tr.tcx;
-        let iterator = tcx.get_diagnostic_item(rustc_span::sym::Iterator);
-        let has = |of, name: &str| {
-            self.tr.trait_impl(t, of, None).is_some_and(|found| {
-                found.is_local() && tcx.associated_items(found).in_definition_order().any(|i| i.name().as_str() == name)
-            })
-        };
-        let exact = tcx.all_traits_including_private().find(|&t| self.tr.path(t).ends_with("::ExactSizeIterator"));
-        has(iterator, "size_hint") && !has(exact, "len")
-    }
-
     /// Whether this calls something that returns an iterator.
     fn makes_iterator(&self, e: ExprId) -> bool {
         self.tr.is_iterator(self.et(e)) && matches!(self.thir[self.peel(e)].kind, ExprKind::Call { .. })
@@ -487,10 +474,29 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if self.tr.copies_iter(t) {
                     return Ok(x.to_owned());
                 }
+                if x.trim_start_matches('(').starts_with("match (if ") && x.contains("{ Option<view ") {
+                    // What a lookup finds. The clone of a view is a view.
+                    let shown = self.tr.ty(t, span)?;
+                    let found = self.temp("found", &format!("view {shown}"), x);
+                    return Ok(format!("{found}.to_owned()"));
+                }
                 self.copied_items.insert(x.to_owned());
                 Ok(self.copy_of(x))
             }
         }
+    }
+
+    /// Copies of items with views in them, one by one: Blood ties those that a helper adds to the
+    /// list that they come from.
+    fn extend_views(&mut self, to: &str, from: &str, item: Ty<'tcx>, span: Span) -> R<()> {
+        let shown = self.tr.ty(item, span)?;
+        let from = if self.is_path(from) { from.to_owned() } else { self.temp("part", &format!("[{shown}]"), from) };
+        let (x, value) = (self.fresh("x"), self.fresh("value"));
+        self.push(format!(
+            "for {x} in {from} {}",
+            braces(&[format!("let {value}: {shown} = {x}"), format!("{to}.push({value})")])
+        ));
+        Ok(())
     }
 
     /// Blood clones by structure, so a `Clone` written by hand must be called.
@@ -1343,6 +1349,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "Range::is_empty" => {
                 let x = self.hold(&a[0], first.unwrap(), "range", span)?;
                 format!("{x}.start >= {x}.end")
+            }
+            "ExactSizeIterator::len"
+                if first.is_some_and(|t| matches!(t.kind(), ty::Adt(def, _) if def.did().is_local())) =>
+            {
+                let place = self.hold(&a[0], first.unwrap(), "iter", span)?;
+                match self.stated_length(&place, first.unwrap(), span)? {
+                    Some(len) => len,
+                    None => return no(span, "the length of this iterator"),
+                }
             }
             "Range::len" | "ExactSizeIterator::len" if first.is_some_and(|t| self.tr.adt_is(t, "Range")) => {
                 let x = self.hold(&a[0], first.unwrap(), "range", span)?;
@@ -3005,20 +3020,6 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(text);
         }
         match owner {
-            "ExactSizeIterator" if method == "len" && self.hints_size(self.et(args[0]).peel_refs()) => {
-                let of = self.et(args[0]).peel_refs();
-                let tcx = self.tr.tcx;
-                let trait_ = tcx.get_diagnostic_item(rustc_span::sym::Iterator).unwrap();
-                let items = tcx.associated_items(trait_);
-                let hint = items.in_definition_order().find(|i| i.name().as_str() == "size_hint").unwrap().def_id;
-                let (def, generic) = self.resolve(hint, tcx.mk_args(&[of.into()]), span)?;
-                let text = self.call_local(def, generic, args, span)?;
-                let sizes = self.temp("sizes", "(u64, Option<u64>)", &text);
-                self.push(format!(
-                    "if !({sizes}.1 == .Some({sizes}.0)) {{ rs.panic<()>(\"the size hint is not exact\") }}"
-                ));
-                return Ok(format!("{sizes}.0"));
-            }
             "Iterator" | "DoubleEndedIterator" | "ExactSizeIterator"
                 if self.tr.is_iterator(self.et(args[0]).peel_refs())
                     || !matches!(method.as_str(), "len" | "is_empty")
@@ -3056,6 +3057,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     if self.tr.is_copy(item) {
                         let text = if source.is_ref() { self.val(args[1])? } else { self.place(args[1])? };
                         let bytes = item == self.tr.tcx.types.u8;
+                        if self.tr.refers(item) {
+                            self.extend_views(&place, &text, item, span)?;
+                            return Ok("()".into());
+                        }
                         return Ok(extend(bytes, &place, &self.sliced(bytes, &text)));
                     }
                 }
@@ -3304,6 +3309,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             "Vec::append" => {
                 let a = texts!();
+                let of = item(self, args[0]);
+                if self.tr.is_copy(of) && self.tr.refers(of) {
+                    // Blood swaps no value with a view in it.
+                    self.extend_views(&a[0], &a[1], of, span)?;
+                    return unit(self, format!("{} = []", a[1]));
+                }
                 return unit(self, format!("{}.append_move(std.mem.replace(mut {}, []))", a[0], a[1]));
             }
             "Vec::extend_from_within" => {
@@ -3325,6 +3336,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         // Literals of different lengths are one type only where it is said.
                         a[1] = self.temp("bytes", "[u8]", &a[1]);
                     }
+                }
+                let of = item(self, args[0]);
+                if self.tr.is_copy(of) && self.tr.refers(of) {
+                    self.extend_views(&a[0], &a[1], of, span)?;
+                    return Ok(Some("()".into()));
                 }
                 return unit(self, extend(bytes, &a[0], &self.sliced(bytes, &a[1])));
             }

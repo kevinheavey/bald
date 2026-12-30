@@ -17,6 +17,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 const TASKS: &str = "std.tasks.Tasks";
+const FILES: &str = "std.sys.Fs";
 
 /// How a value that threads share can change.
 #[derive(Clone, Copy, PartialEq, PartialOrd)]
@@ -32,6 +33,8 @@ enum Shares {
 pub struct Scope<'tcx> {
     /// Whether its threads may share something that changes.
     may_change: bool,
+    /// Whether all that is done to files here is to read them at a given place.
+    reads_at: bool,
     /// Tasks and lists of tasks that no `join` has used up: the name, and what a thread gives.
     live: HashMap<HirId, (String, Ty<'tcx>)>,
     /// The list for threads that nothing in the program joins, if one may start several times.
@@ -71,7 +74,8 @@ impl<'tcx> Tr<'tcx> {
                 }
             }
             let reached = self.fns.iter().filter(|f| seen.contains(&f.name));
-            let loud = reached.flat_map(|f| &f.needs).find(|n| **n != TASKS).copied();
+            let still = |n: &str| n == TASKS || n == FILES && self.reads_at.contains(&thread);
+            let loud = reached.flat_map(|f| &f.needs).find(|n| !still(n)).copied();
             if let Some(service) = loud {
                 self.errors.push((span, format!("a thread that uses `{service}`, whose effects could show its order")));
                 self.failed.insert(thread);
@@ -123,6 +127,8 @@ impl<'tcx> Tr<'tcx> {
                     let plain = ["Global", "FxBuildHasher", "RandomState", "BuildHasherDefault"];
                     parts.extend(args.types().filter(|t| !plain.iter().any(|n| self.adt_is(*t, n))));
                 }
+                // `thread` looks at what is done to it.
+                "std::fs::File" => {}
                 _ if known || !t.is_freeze(self.tcx, self.env()) => return Shares::Unknown,
                 // Such as an iterator, which shows in its type what it goes over.
                 _ => parts.extend(args.types()),
@@ -217,6 +223,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         let mut kind = None;
         let mut scope = Scope {
             may_change: alone || self.commutes(&thir, self.args, &mut kind, &mut Vec::new()),
+            reads_at: self.reads_at(&thir, self.args, &mut Vec::new()),
             ..Default::default()
         };
         // Only a thread that nothing joins needs the list.
@@ -367,6 +374,53 @@ impl<'tcx> Cx<'_, 'tcx> {
             }
             _ => true,
         })
+    }
+
+    /// Whether this code, and all it can reach, asks nothing of the system but to read files at places
+    /// that it gives. The order of such reads can't be seen.
+    fn reads_at(
+        &self,
+        thir: &Thir<'tcx>,
+        args: GenericArgsRef<'tcx>,
+        seen: &mut Vec<(DefId, GenericArgsRef<'tcx>)>,
+    ) -> bool {
+        let tcx = self.tr.tcx;
+        thir.exprs.iter().all(|e| {
+            if let ExprKind::Closure(clo) = &e.kind {
+                return tcx
+                    .thir_body(clo.closure_id)
+                    .is_ok_and(|(inner, _)| self.reads_at(&inner.borrow(), args, seen));
+            }
+            let t =
+                tcx.instantiate_and_normalize_erasing_regions(args, self.tr.env(), ty::EarlyBinder::bind(tcx, e.ty));
+            let ty::FnDef(def, generic) = *t.kind() else {
+                return !matches!(t.kind(), ty::FnPtr(..) | ty::Dynamic(..) | ty::RawPtr(..));
+            };
+            let Ok((def, generic)) = self.resolve(def, generic.no_bound_vars().unwrap(), e.span) else { return false };
+            if let Some(local) = def.as_local() {
+                if seen.contains(&(def, generic)) || tcx.is_constructor(def) {
+                    return true;
+                }
+                seen.push((def, generic));
+                return tcx.thir_body(local).is_ok_and(|(inner, _)| self.reads_at(&inner.borrow(), generic, seen));
+            }
+            if generic.types().any(|t| t.is_fn() || t.is_closure() && !self.reads_closure(t, seen)) {
+                return false;
+            }
+            let path = self.tr.path(def);
+            let asks = ["std::fs", "std::io", "std::os", "std::sys", "std::net", "std::env", "std::process"];
+            let place = ["::read_at", "::read_exact_at"].iter().any(|n| path.ends_with(n));
+            place
+                || path.contains("io::error::")
+                || path.contains("io::Error")
+                || !asks.iter().any(|a| path.contains(a))
+        })
+    }
+
+    fn reads_closure(&self, t: Ty<'tcx>, seen: &mut Vec<(DefId, GenericArgsRef<'tcx>)>) -> bool {
+        let ty::Closure(def, args) = t.kind() else { return false };
+        let body = def.as_local().and_then(|def| self.tr.tcx.thir_body(def).ok());
+        body.is_some_and(|(inner, _)| self.reads_at(&inner.borrow(), args, seen))
     }
 
     /// Whether this statement or value starts a thread that nothing joins; it is started here.
@@ -521,7 +575,12 @@ impl<'tcx> Cx<'_, 'tcx> {
                 _ if self.tr.is_copy(own) => {}
                 _ => return no(span, format!("a thread that takes a `{own}`, which Blood lets it only borrow")),
             }
-            let shares = self.tr.shares(t, true, &mut HashSet::new());
+            let mut parts = HashSet::new();
+            let shares = self.tr.shares(t, true, &mut parts);
+            let reads = self.scope.as_ref().is_some_and(|s| s.reads_at);
+            if !reads && parts.iter().any(|&t| self.tr.adt_is(t, "File")) {
+                return no(span, "threads that share a file and don't only read it at given places");
+            }
             if shares == Shares::Unknown {
                 return no(span, format!("a thread that captures a `{t}`"));
             }
@@ -536,6 +595,9 @@ impl<'tcx> Cx<'_, 'tcx> {
         let made = self.thread_function(def, args, output, &captures, span)?;
         self.calls.insert(made.clone());
         self.tr.quiet.push((span, made.clone()));
+        if self.scope.as_ref().is_some_and(|s| s.reads_at) {
+            self.tr.reads_at.insert(made.clone());
+        }
         Ok((format!("{made}({})", texts.join(", ")), output))
     }
 

@@ -298,3 +298,25 @@ fn temp_views() {
     say!(out, "{:?} {:?} {:?}", f(&v, Some(1)), f(&v, Some(2)), f(&v, None));
     assert_eq!(out, "Some(\"y\") None None");
 }
+
+/// The number of each path, by its first use.
+fn numbered(paths: &[&str]) -> (Vec<usize>, Vec<String>) {
+    let mut names = Vec::new();
+    let mut seen = HashMap::new();
+    let ids = paths.iter().map(|path| {
+        *seen.entry(path.trim_matches('/').to_owned()).or_insert_with_key(|name: &String| {
+            names.push(name.clone());
+            names.len() - 1
+        })
+    });
+    let ids = ids.collect();
+    drop(seen);
+    (ids, names)
+}
+
+#[test]
+fn by_key() {
+    let (ids, names) = numbered(&["b", "a", "/b", "c", "a/"]);
+    assert_eq!(ids, [0, 1, 0, 2, 1]);
+    assert_eq!(names, ["b", "a", "c"]);
+}

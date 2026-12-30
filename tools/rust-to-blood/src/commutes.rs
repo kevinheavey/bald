@@ -82,20 +82,6 @@ fn peel(thir: &Thir<'_>, mut e: ExprId) -> ExprId {
     }
 }
 
-/// What is lent, without the borrows around it, and those.
-fn lent(thir: &Thir<'_>, mut e: ExprId) -> (ExprId, Vec<ExprId>) {
-    let mut around = Vec::new();
-    loop {
-        let of = match &thir[e].kind {
-            ExprKind::Scope { value, .. } => *value,
-            ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } => *arg,
-            _ => return (e, around),
-        };
-        around.push(e);
-        e = of;
-    }
-}
-
 /// The variable that an expression is, or reads through references.
 fn variable(thir: &Thir<'_>, e: ExprId) -> Option<HirId> {
     match &thir[peel(thir, e)].kind {
@@ -229,16 +215,6 @@ impl<'tcx> Cx<'_, 'tcx> {
                     if let Some(kind) = traits(&name).filter(|_| name.ends_with("_assign")) {
                         let whole = matches!(self.et(args[0]).peel_refs().kind(), ty::Int(_) | ty::Uint(_));
                         (args[0], if whole { kind } else { continue })
-                    } else if name == "Extend::extend" {
-                        // `table.entry(key).or_default().extend(items)`, for the list of the key at hand
-                        let Some((made, entry, table, own)) = self.entered(&thir, args[0]) else { continue };
-                        let known = key.is_some() && variable(&thir, own) == key && self.tr.exact(self.et(own));
-                        if !known || !done.iter().any(|&d| peel(&thir, d) == e) {
-                            continue;
-                        }
-                        calls.extend([made, entry]);
-                        steps.extend(lent(&thir, args[0]).1);
-                        (table, How::Own)
                     } else {
                         let kind = match name.as_str() {
                             "HashSet::insert" | "BTreeSet::insert" if self.tr.exact(self.et(args[1])) => How::Insert,
@@ -252,8 +228,15 @@ impl<'tcx> Cx<'_, 'tcx> {
                             {
                                 How::Own
                             }
+                            "Vec::push" => How::Own,
+                            "Extend::extend" if self.tr.adt_is(self.et(args[0]).peel_refs(), "Vec") => How::Own,
                             _ => continue,
                         };
+                        // A list ends in the order of the items unless it is the key's own.
+                        let lists = matches!(name.as_str(), "Vec::push" | "Extend::extend");
+                        if lists && self.entry_way(args[0], key, &mut HashSet::new()).is_none() {
+                            continue;
+                        }
                         if !done.iter().any(|&d| peel(&thir, d) == e) {
                             continue;
                         }
@@ -263,7 +246,13 @@ impl<'tcx> Cx<'_, 'tcx> {
                 _ => continue,
             };
             let (mut on_way, mut beside) = (HashSet::new(), Vec::new());
-            let Some(var) = way(&thir, place, &mut on_way, &mut beside) else { continue };
+            let (mut kind, mut found) = (kind, way(&thir, place, &mut on_way, &mut beside));
+            if found.is_none() {
+                on_way.clear();
+                found = self.entry_way(place, key, &mut on_way);
+                kind = How::Own;
+            }
+            let Some(var) = found else { continue };
             // A body elsewhere in the function has no part in this.
             if made.contains(&var) || !used.contains(&var) {
                 continue;
@@ -293,19 +282,34 @@ impl<'tcx> Cx<'_, 'tcx> {
         !walk.found
     }
 
-    /// The two calls in `table.entry(key).or_default()`, a list there, the table and the key.
-    fn entered(&self, thir: &Thir<'tcx>, e: ExprId) -> Option<(ExprId, ExprId, ExprId, ExprId)> {
-        let call = |e: ExprId, names: &[&str]| match &thir[e].kind {
-            ExprKind::Call { fun, args, .. } => match *self.et(*fun).kind() {
-                ty::FnDef(def, _) if names.contains(&self.std_name(def).as_str()) => Some(args.to_vec()),
-                _ => None,
-            },
+    /// The table that a place is in, if it is in the entry of the key at hand: `t.entry(key).or_default().x`.
+    fn entry_way(&mut self, e: ExprId, key: Option<HirId>, steps: &mut HashSet<ExprId>) -> Option<HirId> {
+        let thir = self.thir.clone();
+        steps.insert(e);
+        match &thir[e].kind {
+            ExprKind::Scope { value: of, .. }
+            | ExprKind::Field { lhs: of, .. }
+            | ExprKind::Deref { arg: of }
+            | ExprKind::Borrow { arg: of, .. } => self.entry_way(*of, key, steps),
+            ExprKind::Call { fun, args, .. } => {
+                let ty::FnDef(def, _) = *self.et(*fun).kind() else { return None };
+                match self.std_name(def).as_str() {
+                    "Entry::or_default" | "Entry::or_insert" => {}
+                    "Entry::or_insert_with" if !self.acts(self.et(args[1])) => {}
+                    _ => return None,
+                }
+                let entry = peel(&thir, args[0]);
+                let ExprKind::Call { fun, args, .. } = &thir[entry].kind else { return None };
+                let ty::FnDef(def, _) = *self.et(*fun).kind() else { return None };
+                let of = matches!(self.std_name(def).as_str(), "HashMap::entry" | "BTreeMap::entry");
+                if !of || key.is_none() || variable(&thir, args[1]) != key || !self.tr.exact(self.et(args[1])) {
+                    return None;
+                }
+                steps.insert(entry);
+                way(&thir, args[0], steps, &mut Vec::new())
+            }
             _ => None,
-        };
-        let made = lent(thir, e).0;
-        let entry = lent(thir, call(made, &["Entry::or_default"])?[0]).0;
-        let of = call(entry, &["HashMap::entry", "BTreeMap::entry"])?;
-        self.tr.adt_is(self.et(made).peel_refs(), "Vec").then_some((made, entry, of[0], of[1]))
+        }
     }
 
     /// The body of a function, without translating it.

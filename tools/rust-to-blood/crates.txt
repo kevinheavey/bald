@@ -311,6 +311,7 @@ bald-output-stat
 bald-output-synthetic
 bald-output-tail-compare
 bald-output-windows-map
+bald-parallel-reads
 bald-patch-ledger
 bald-pauth-relr
 bald-pdb-incremental-frames

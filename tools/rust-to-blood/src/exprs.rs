@@ -41,6 +41,8 @@ pub enum Clo<'tcx> {
     Item { def: DefId, args: GenericArgsRef<'tcx> },
     /// A closure parameter of the Blood function.
     Param { name: String, inputs: Vec<Ty<'tcx>>, output: Ty<'tcx> },
+    /// What gives the runs of a list, each checked against its place by `offset`. `at` counts them.
+    Runs { run: Rc<Clo<'tcx>>, offset: Rc<Clo<'tcx>>, at: String },
 }
 
 /// Where a `break`, `continue` or `return` goes.
@@ -96,6 +98,8 @@ pub struct Cx<'a, 'tcx> {
     pub in_guard: bool,
     /// Whether this makes the value of a `LazyCell`, which outlasts what the closure makes.
     pub in_lazy: bool,
+    /// The variables for what `catch_unwind` gave, which have the value itself.
+    pub caught: HashSet<rustc_hir::HirId>,
     /// Parameters and variables that never change.
     pub fixed: HashSet<String>,
     pub loops: Vec<Loop>,
@@ -614,6 +618,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             held: Vec::new(),
             returns: None,
             in_closure: false,
+            caught: HashSet::new(),
             outside: HashSet::new(),
             reading: false,
             found_in: HashMap::new(),
@@ -858,6 +863,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     pub fn trial<T>(&mut self, f: impl FnOnce(&mut Cx<'_, 'tcx>) -> R<T>) -> R<T> {
         let mut tr = self.tr.clone();
         f(&mut Cx {
+            caught: self.caught.clone(),
             tr: &mut tr,
             thir: self.thir.clone(),
             args: self.args,
@@ -1851,6 +1857,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             || self.bind_open_cell(pat, init)?
             || self.bind_lazy(pat, init, pat.span)?
             || self.bind_rows(pat, init)?
+            || self.bind_caught(pat, init)?
             || self.bind_chosen_iter(pat, init)?
             || self.bind_carried(pat, init)?
         {
@@ -2421,6 +2428,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     fn if_else(&mut self, cond: ExprId, then: ExprId, other: Option<ExprId>, discard: bool) -> R<Option<String>> {
+        let cond = other.and_then(|other| self.without_pool(cond, then, other)).unwrap_or(cond);
         if let ExprKind::Let { expr, pat } = &self.thir.clone()[self.peel(cond)].kind
             && self.is_entry(*expr)
         {
@@ -2477,6 +2485,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if let (Some(other), false) = (other, discard) {
             self.say_slice(&mut yes, then);
             self.say_slice(&mut no_, other);
+            if self.in_closure && self.et(then).is_adt() | matches!(self.et(then).kind(), ty::Tuple(_)) {
+                // Blood lets no view of a checked text out of a branch in a closure.
+                for lines in [&mut yes, &mut no_] {
+                    let value = lines.last().cloned().unwrap_or_default();
+                    self.checked_before(lines, &value);
+                }
+            }
         }
         Ok(self.finish_if(text, yes, no_, discard))
     }
@@ -3347,6 +3362,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if self.tr.adt_is(t, "Option") && !self.tr.function_places(t).is_empty() {
             return self.maybe_function(adt.fields.iter().next().map(|f| f.expr), t, span);
         }
+        if let (Some(side), Some((single, _))) = (self.tr.side, self.tr.two_ways(t)) {
+            return self.side_of(adt, single, side, span);
+        }
         if self.tr.adt_is(t, "FxBuildHasher") {
             return Ok("()".into());
         }
@@ -3355,7 +3373,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         let given = self.given_fields(adt)?;
         let ids: Vec<_> = given.iter().map(|f| f.expr).collect();
-        let lent: Vec<usize> = self.tr.lent_fields(t).into_iter().map(|f| f.0).collect();
+        let mut lent: Vec<usize> = self.tr.lent_fields(t).into_iter().map(|f| f.0).collect();
+        if !lent.is_empty()
+            && adt.adt_def.did().is_local()
+            && self.tr.lent_variant(adt.adt_def) != Some(adt.variant_index)
+        {
+            self.no_places(t, span)?;
+            lent.clear();
+        }
         let functions = !self.tr.function_places(t).is_empty();
         let texts = self.operands_in_order(&ids, |cx, i, e| {
             if functions && cx.tr.is_callable(cx.et(e)) {
@@ -4288,7 +4313,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             },
             ExprKind::Match { match_source: rustc_hir::MatchSource::Normal, .. } | ExprKind::If { .. } => {
                 if let ExprKind::Match { scrutinee, arms, .. } = &self.thir.clone()[inner].kind
-                    && let Ok((lines, place)) = self.buffer(|cx| cx.only_arm(*scrutinee, arms, span))
+                    && let Ok((lines, Some(place))) = self.buffer(|cx| cx.only_arm(*scrutinee, arms, span))
                 {
                     self.out.extend(lines);
                     return Ok(place);
@@ -4435,6 +4460,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     pub fn closure_sig(&mut self, clo: &Clo<'tcx>, span: Span) -> R<(Vec<Ty<'tcx>>, Ty<'tcx>)> {
         Ok(match clo {
+            Clo::Runs { run, .. } => return self.closure_sig(run, span),
             Clo::Param { inputs, output, .. } => (inputs.clone(), *output),
             Clo::Item { def, args } => {
                 let sig = self.tr.signature(*def, args);
@@ -4619,6 +4645,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             _ => false,
         };
         match clo {
+            Clo::Runs { .. } => no(span, "a run of a list as a value"),
             Clo::Param { name, .. } => {
                 // Blood lends a slice parameter to a function that it doesn't know only as a part.
                 let part = |a: &str, t: Ty<'tcx>| {
@@ -4861,7 +4888,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         {
             return self.object_call(found, found_args, args, span);
         }
-        if found.is_local() && !self.derived(found) {
+        let forwards =
+            Some(def) == self.tr.tcx.lang_items().next_fn() && self.tr.two_ways(generic.type_at(0)).is_some();
+        if found.is_local() && !self.derived(found) && !forwards {
             return self.with_payloads(e, args, |cx| cx.call_local(found, found_args, args, span));
         }
         let outer = std::mem::take(&mut self.takes_payloads);
@@ -4904,7 +4933,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             || self.tr.runs_thread(def, sig.inputs())
             || self.tr.lends_locked(def, generic)
             || self.tr.stores_given(&sig) && !self.tr.recurs(def);
-        let bound = bound || self.wants_expansion(def, &sig);
+        let bound = bound || self.wants_expansion(def, &sig) || self.picks_apart(def, &sig);
         let bound = bound
             || !self.tr.recurs(def)
                 && (self.seems_lent(def, &sig, args, span)

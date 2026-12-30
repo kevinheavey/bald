@@ -208,9 +208,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let crate::carried::Part::Pipe(pipe) = part else { return no(span, "an iterator") };
                 return Ok(pipe);
             }
+            ExprKind::Match { .. } if self.tr.two_ways(t).is_some() => return self.two_ways_pipe(e, span),
             // To a `dyn Iterator`.
             ExprKind::PointerCoercion { source, .. } if self.tr.dyn_item(t.peel_refs()).is_some() => {
                 return self.pipeline(*source);
+            }
+            ExprKind::Adt(adt) if self.tr.is_runs(t) => {
+                let [runs, offset] = &adt.fields[..] else { return no(span, "an iterator") };
+                let item = self.item_of(t);
+                return self.runs_pipe(runs.expr, offset.expr, item, span);
             }
             ExprKind::Block { block } => {
                 let b = &thir[*block];
@@ -406,6 +412,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let span = self.span(e);
         let t = self.et(e);
         if let Some(pipe) = self.joined_list(e)? {
+            return Ok(pipe);
+        }
+        if let Some(pipe) = self.lent_list_pipe(e) {
             return Ok(pipe);
         }
         if let Some((call, size)) = self.chunk_groups(e) {
@@ -2286,7 +2295,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let of_refs = self.tr.adt_is(of, "Vec") && crate::models::generic_first(of).is_ref();
                 let cells = t.is_ref() && self.tr.holds_cell(of, &mut std::collections::HashSet::new());
                 let cows = t.is_ref()
-                    && matches!(of.kind(), ty::Tuple(ts) if ts.iter().any(|t| self.tr.holds_cow(t)))
+                    && (self.tr.cow_of(of).is_some()
+                        || self.tr.keeps_cow(of)
+                        || matches!(of.kind(), ty::Tuple(ts) if ts.iter().any(|t| self.tr.holds_cow(t))))
                     && self.tr.refers(pipe.item);
                 let beside = whole && t.is_ref() && self.changes_beside(&whole_base);
                 if whole && (of_refs || cells || cows || beside) && self.is_path(&whole_base) {
@@ -2296,9 +2307,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let i = self.fresh("i");
                     let shown = self.tr.ty(of, span)?;
                     // It would copy an item of a slice of a slice, too.
-                    let whole_base = match cells && whole_base.contains("..") {
-                        true => self.temp("part", &format!("[{shown}]"), &whole_base),
-                        false => whole_base,
+                    let whole_base = if cells && whole_base.contains("..") || cows && whole_base.ends_with("..]") {
+                        self.temp("part", &format!("[{shown}]"), &whole_base)
+                    } else {
+                        whole_base
                     };
                     let mode = if self.tr.by_value(of) || shown.starts_with("view ") { "" } else { "view " };
                     lines!(format!("for {i} in 0..{whole_base}.len()"), |cx| {
@@ -2513,6 +2525,24 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     body(cx, item)
                 })
             }
+            // Blood ties the views in an item to the list it is popped from, so the loop goes over the list.
+            Src::Zip(a, b)
+                if matches!((&a.src, &b.src), (Src::Slice { .. }, Src::Owned { .. }))
+                    && !b.live
+                    && b.stages.is_empty()
+                    && a.stages.iter().all(|s| matches!(s, Stage::Cloned))
+                    && self.tr.refers(b.item)
+                    && self.tr.dropped(b.item) == crate::host::Dropped::Never =>
+            {
+                let mut a = (**a).clone();
+                self.settle(&mut a)?;
+                self.each((**b).clone(), breaks, Some(skip), "x", span, &mut |cx, item| {
+                    cx.heads(&pipe, done, span)?;
+                    let other = cx.live_item(&a, done, span)?;
+                    let (item, _) = cx.through(&pipe, format!("({other}, {item})"), t, skip, done, hint, span)?;
+                    body(cx, item)
+                })
+            }
             _ => {
                 let mut pipe = pipe.clone();
                 self.settle(&mut pipe)?;
@@ -2528,6 +2558,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     /// The iterator that a `flat_map` closure returns.
     pub fn flat_inner(&mut self, clo: &Clo<'tcx>, item: String, t: Ty<'tcx>, span: Span) -> R<Pipe<'tcx>> {
+        if let Clo::Runs { run, offset, at } = clo {
+            return self.checked_run((run, offset, at), item, t, span);
+        }
         let output = self.closure_sig(clo, span)?.1;
         let whole = self.tr.is_iterator(output) && !self.tr.stored_iterator(output);
         if let Clo::Item { def, .. } = clo
@@ -2537,6 +2570,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let base = self.temp("parts", "Vec<view str>", &format!("{make}({item})"));
             let src = Src::Slice { base, lo: String::new(), hi: String::new(), back: false };
             return Ok(Pipe { src, stages: Vec::new(), item: given, from: given, live: false });
+        }
+        if matches!(clo, Clo::Item { def, .. } if self.std_name(*def) == "IntoIterator::into_iter") && t.is_adt() {
+            return self.item_pipe(item, t, span);
         }
         if matches!(clo, Clo::Inline { .. }) || whole && matches!(clo, Clo::Item { .. }) {
             return self.apply_with(clo, vec![(item, t)], span, |cx, body| cx.into_pipe_any(body));
@@ -2806,7 +2842,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "collect" => self.collect(pipe, t, span)?,
             "len" => match self.length(&pipe)? {
                 Some(text) => text,
-                None => return no(span, "the length of this iterator"),
+                None => match self.own_length(&pipe, self.et(args[0]).peel_refs(), span)? {
+                    Some(text) => text,
+                    None => return no(span, "the length of this iterator"),
+                },
             },
             "size_hint" => match self.length(&pipe)? {
                 Some(n) => format!("({n}, Option<u64>.Some({n}))"),
