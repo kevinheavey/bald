@@ -326,16 +326,20 @@ They assume that archives come in the order of their places, that a name's numbe
 `driver_is` and `driver_line` in [MachoNameDriver](../verification/aeneas/MachoNameDriver.lean) join this with `link_is` and `mixed_is`. What the driver has to pass is there in plain lists of names (`Passes`, `PassesLine`):
 what each file defines and refers to, the names of the command, and the first definers without those that a library hides (`Hides`).
 
-What the driver puts in those lists is proved in two more places:
+What the driver puts in those lists is proved in three more places:
 
 - [MachoLinkage](../verification/aeneas/MachoLinkage.lean): [`linkage`](../crates/bald-macho-object-checks/src/linkage.rs) says what a symbol means to the search. Bald asks it both when it parses a file and when it
-  only scans an archive member. The names that files define and ask for by it are those of the Lean linker (`names_searched`). Undefined symbols have section 0, or else Bald takes no notice of them.
+  only scans an archive member. `search` goes through the symbols of a file for both. The names that it takes as
+  defined and as wanted are those of the Lean linker (`file_is`), if a link has no output of LTO. Undefined symbols have section 0, or else Bald takes no notice of them.
 - [MachoShadow](../verification/aeneas/MachoShadow.lean): [`shadow`](../crates/bald-macho-driver-selection/src/shadow.rs) keeps the first library that exports each name other than weakly. Bald enters the exports that
   several stubs share only once if it can (`firsts_are`). It loads no member for a name just when the Lean linker takes the name from a library before the archive (`hides_is`). That is `Hides`, without `-bundle_loader`.
+- [MachoLists](../verification/aeneas/MachoLists.lean): [`lists`](../crates/bald-macho-driver-selection/src/lists.rs) makes the lists of numbers from these names (`passes_hold` for `extract`, `line_holds` for
+  `ordered::extract`). The driver calls one of its functions for each file, on any thread, and joins the results with iterators of Rust's standard library. It sorts the files by their places on the command line, which
+  gives only one order (`sorted_is`).
 
 Not proved yet:
 
-- that the loops around these functions pass the lists on, with one iterator each. The driver also lets calls that pass on a selector (`_objc_msgSend$`) load an archive's own `_objc_msgSend`, which the proofs leave out;
+- calls that pass on a selector (`_objc_msgSend$`). They can load an archive's own `_objc_msgSend`, which the proofs leave out;
 - that names have the hash of their bytes (`SymbolName`).
 
 ### Which definition a name has

@@ -1,10 +1,10 @@
 //! Symbol-only archive analysis. Selected members still use the full parser.
 
-use crate::SymbolName;
 use anyhow::{Result, bail};
 use bald_error::ResultExt as _;
 use bald_error_core::ErrorKind;
-use bald_macho_object_checks::linkage::{Linkage, linkage};
+use bald_macho_input::SymbolName;
+use bald_macho_object_checks::linkage::{Names, search};
 use bald_macho_read::{array_bounds, command_iter, is_macho, read_at, section_headers, validate_string_table};
 use bald_macho_types::{
     LC_LINKER_OPTION, LC_SEGMENT, LC_SEGMENT_64, LC_SYMTAB, MH_MAGIC, MH_OBJECT, Nlist, Nlist64,
@@ -70,9 +70,14 @@ fn scan<'data>(name: &str, data: &'data [u8]) -> Result<Option<ArchiveSymbols<'d
     let strings_end = array_bounds::<1>(data, table.stroff as usize, table.strsize as usize, "string table")?;
     let strings = &data[table.stroff as usize..strings_end];
     validate_string_table(name, strings, "string table")?;
-    let mut result = ArchiveSymbols { defined: Vec::new(), data: Vec::new(), undefined: Vec::new() };
+    let mut scanned = Scanned {
+        member: name,
+        strings,
+        code: &code,
+        symbols: ArchiveSymbols { defined: Vec::new(), data: Vec::new(), undefined: Vec::new() },
+    };
     let records = &data[table.symoff as usize..symbols_end];
-    for chunk in records.chunks(entry_size) {
+    let symbols = records.chunks(entry_size).map(|chunk| {
         let symbol: Nlist64 = if is32 {
             Nlist64::from(&bytemuck::pod_read_unaligned::<Nlist>(chunk))
         } else {
@@ -82,30 +87,50 @@ fn scan<'data>(name: &str, data: &'data [u8]) -> Result<Option<ArchiveSymbols<'d
         if offset >= strings.len() {
             bail!("{name}: symbol name offset {offset} is outside its string table");
         }
-        let kind = linkage(&symbol);
-        if kind == Linkage::Own {
-            continue;
-        }
-        let symbol_name = if offset == 0 {
-            &strings[..0]
-        } else {
-            let rest = &strings[offset..];
-            &rest[..memchr::memchr(0, rest).unwrap()]
-        };
-        if kind == Linkage::Undefined {
-            result.undefined.push(SymbolName::new(symbol_name));
-        } else {
-            result.defined.push(SymbolName::new(symbol_name));
-            result.data.push(symbol.is_defined_sect() && code.get(usize::from(symbol.n_sect)) == Some(&false));
-            if kind == Linkage::Indirect {
-                let target = usize::try_from(symbol.n_value)
-                    .ok()
-                    .filter(|&offset| offset != 0 && offset < strings.len())
-                    .ok_or_else(|| anyhow::anyhow!("{name}: indirect symbol target is outside its string table"))?;
-                let rest = &strings[target..];
-                result.undefined.push(SymbolName::new(&rest[..memchr::memchr(0, rest).unwrap()]));
-            }
-        }
+        Ok(symbol)
+    });
+    search(symbols, &mut scanned)?;
+    Ok(Some(scanned.symbols))
+}
+
+struct Scanned<'s, 'data> {
+    member: &'s str,
+    strings: &'data [u8],
+    /// Whether each section has code. Section 0 is none.
+    code: &'s [bool],
+    symbols: ArchiveSymbols<'data>,
+}
+
+impl<'data> Scanned<'_, 'data> {
+    #[inline]
+    fn name(&self, symbol: &Nlist64) -> SymbolName<'data> {
+        let offset = symbol.n_strx as usize;
+        SymbolName::new(if offset == 0 { &self.strings[..0] } else { self.string(offset) })
     }
-    Ok(Some(result))
+
+    #[inline]
+    fn string(&self, offset: usize) -> &'data [u8] {
+        let rest = &self.strings[offset..];
+        &rest[..memchr::memchr(0, rest).unwrap()]
+    }
+}
+
+impl Names<anyhow::Error> for Scanned<'_, '_> {
+    #[inline]
+    fn define(&mut self, _: usize, symbol: &Nlist64) {
+        self.symbols.defined.push(self.name(symbol));
+        self.symbols.data.push(symbol.is_defined_sect() && self.code.get(usize::from(symbol.n_sect)) == Some(&false));
+    }
+    #[inline]
+    fn want(&mut self, _: usize, symbol: &Nlist64) {
+        self.symbols.undefined.push(self.name(symbol));
+    }
+    fn want_target(&mut self, _: usize, symbol: &Nlist64) -> Result<()> {
+        let target = usize::try_from(symbol.n_value)
+            .ok()
+            .filter(|&offset| offset != 0 && offset < self.strings.len())
+            .ok_or_else(|| anyhow::anyhow!("{}: indirect symbol target is outside its string table", self.member))?;
+        self.symbols.undefined.push(SymbolName::new(self.string(target)));
+        Ok(())
+    }
 }

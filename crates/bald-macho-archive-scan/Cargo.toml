@@ -1,0 +1,23 @@
+[package]
+name = "bald-macho-archive-scan"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bald-error.workspace = true
+bald-error-core.workspace = true
+bald-macho-input.workspace = true
+bald-macho-object-checks.workspace = true
+bald-macho-read.workspace = true
+bald-macho-types.workspace = true
+bytemuck.workspace = true
+memchr.workspace = true
+
+[lints]
+workspace = true

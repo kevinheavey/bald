@@ -187,7 +187,7 @@ modules = { Straight = [], WideInts = [], LoopRounds = [], MachoHintWords = ["sa
 "bald_macho_section_name.SectionName" = "Str"
 
 [macho-driver-selection]
-roots = ["crate::extract", "crate::ordered::extract", "crate::shadow::enter", "crate::shadow::again", "crate::shadow::hides"]
+roots = ["crate::extract", "crate::ordered::extract", "crate::shadow::enter", "crate::shadow::again", "crate::shadow::hides", "crate::lists::numbers", "crate::lists::join", "crate::lists::shown", "crate::lists::members_first"]
 cases = "MachoLoadCases"
 
 [macho-driver-selection.modules]
@@ -207,6 +207,7 @@ MachoLoadRun = ["files_are"]
 MachoLoadMixed = ["run_is"]
 MachoLoadLink = ["link_is", "mixed_is"]
 MachoShadow = ["firsts_are", "hides_is"]
+MachoNumberLists = ["numbers_from", "join_is", "shown_is", "members_first_is"]
 
 [macho-archive-numbers]
 roots = ["crate::table::number_all", "crate::table::insert", "crate::table::find"]
@@ -219,6 +220,7 @@ MachoNameNumbers = ["contract", "step_is", "number_all_is", "find_is", "fits_fin
 MachoNameThreads = ["test_is", "passes_are"]
 MachoNameWorld = ["names_are", "definers_are", "defines_are"]
 MachoNameDriver = ["driver_is", "driver_line"]
+MachoLists = ["numbers_are", "passes_hold", "line_holds"]
 
 # Bald's table from names to anything else.
 [macho-name-map]
@@ -234,10 +236,10 @@ modules = { Straight = [], MachoNameMaps = ["get_is", "contains_is", "insert_is"
 # Which symbols of an object the search of archives looks at.
 [macho-object-checks]
 include = ["bald_macho_types::_"]
-roots = ["crate::linkage::linkage"]
+roots = ["crate::linkage::linkage", "crate::linkage::search"]
 cases = "MachoLinkageCases"
 uses = ["macho-archive-numbers"]
-modules = { Straight = [], MachoLinkage = ["linkage_is", "names_searched"] }
+modules = { Straight = [], MachoLinkage = ["linkage_is", "names_searched", "search_from", "file_is"] }
 
 [macho-aliases]
 roots = ["crate::settle::settle"]

@@ -20,7 +20,6 @@ use bald_macho_types::{
 
 use bald_macho_section_name::SectionName;
 
-pub mod archive;
 use bald_macho_read::hints::MachoLoh;
 use bald_macho_references::{Holder, References};
 

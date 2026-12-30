@@ -4645,7 +4645,6 @@ dependencies = [
  "bald-macho-types",
  "bald-name-table",
  "bald-parallel-write",
- "bytemuck",
  "memchr",
 ]
 

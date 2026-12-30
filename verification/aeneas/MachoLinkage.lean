@@ -1,5 +1,6 @@
 import MachoObjectChecks
 import MachoLinkReadObject
+import IteratorStream
 import MachoNameDriver
 
 /-! Which names of an object the search of archives looks at, as defined and as wanted, are what the claim says of them (`ObjectFile.summary`). -/
@@ -172,6 +173,144 @@ theorem names_searched {f : String → T} {rows : List (linkage.Linkage × T × 
       · cases e; rfl
       · cases e
 
+/-! ## The loop over a file's symbols -/
+
+open IteratorStream (Reads)
+open Aeneas.Std (core.result.Result)
+
+/-- What `search` relies on. `out w` has the names that `w` took, as defined and as wanted. Row `i` has the name `called i` and may stand for `stands i`. -/
+structure Takes {S E : Type} (inst : linkage.Names S E) (out : S → List T × List T) (called stands : Nat → T) : Prop where
+  define : ∀ w (i : Std.Usize) y, ∃ w', inst.define w i y = ok w' ∧ out w' = ((out w).1 ++ [called i.val],(out w).2)
+  want : ∀ w (i : Std.Usize) y, ∃ w', inst.want w i y = ok w' ∧ out w' = ((out w).1,(out w).2 ++ [called i.val])
+  want_target : ∀ w (i : Std.Usize) y, ∃ w', inst.want_target w i y = ok (.Ok (),w') ∧ out w' = ((out w).1,(out w).2 ++ [stands i.val])
+
+/-- The rows from number `k` on, as `names_searched` has them. -/
+def rowsFrom (called stands : Nat → T) (k : Nat) (ks : List linkage.Linkage) : List (linkage.Linkage × T × T) := (ks.zipIdx k).map fun (l,i) => (l,called i,stands i)
+
+/-- **The names that Bald takes from a file** are those of its symbols, in their order. -/
+theorem search_from {S E I : Type} {iter : core.iter.traits.iterator.Iterator I (core.result.Result Nlist64 E)} {inst : linkage.Names S E} {out : S → List T × List T} {called stands : Nat → T}
+    (takes : Takes inst out called stands) : ∀ (ys : List Nlist64) (ks : List linkage.Linkage) (it : I) (w : S) (row : Std.Usize), Reads iter.next it (ys.map .Ok) →
+      List.Forall₂ (fun y k => linkage.linkage y = ok k) ys ks → row.val + ys.length ≤ Std.Usize.max →
+      ∃ w', linkage.search_loop iter inst it w row = ok (.Ok (),w') ∧
+        out w' = ((out w).1 ++ (rowsFrom called stands row.val ks).filterMap defined,(out w).2 ++ (rowsFrom called stands row.val ks).filterMap wanted)
+  | [], _, it, w, row, read, kinds, _ => by
+    cases kinds
+    cases read with
+    | nil stop =>
+      refine ⟨w,?_,by simp [rowsFrom]⟩
+      rw [linkage.search_loop,loop.eq_def]
+      simp only [linkage.search_loop.body,stop,bind_ok,bind_tc_ok,uncurry]
+  | y :: ys, _, it, w, row, read, kinds, small => by
+    cases kinds with
+    | @cons _ k _ ks kind kinds =>
+    cases read with
+    | @cons _ j _ _ step read =>
+    obtain ⟨next,add,add',nv⟩ := Straight.plusSize row 1#usize (by simp only [List.length_cons] at small; scalar_tac)
+    have nv : next.val = row.val + 1 := nv
+    have small : next.val + ys.length ≤ Std.Usize.max := by simp only [List.length_cons] at small; omega
+    have go : ∀ w1, (linkage.search_loop.body iter inst it w row = ok (.cont (j,w1,next))) → linkage.search_loop iter inst it w row = linkage.search_loop iter inst j w1 next := by
+      intro w1 h
+      rw [linkage.search_loop,loop.eq_def]
+      simp only [h,bind_ok]; rfl
+    have head : rowsFrom called stands row.val (k :: ks) = (k,called row.val,stands row.val) :: rowsFrom called stands next.val ks := by simp [rowsFrom,nv]
+    rw [head]
+    cases k with
+    | Own =>
+      obtain ⟨w',run,eq⟩ := search_from takes ys ks j w next read kinds small
+      exact ⟨w',(go w (by simp only [linkage.search_loop.body,step,kind,lift,add,add',core.result.Result.Insts.CoreOpsTry.branch,bind_ok,bind_tc_ok,uncurry])).trans run,by simpa [List.filterMap_cons,defined,wanted] using eq⟩
+    | Defined =>
+      obtain ⟨w1,one,e1⟩ := takes.define w row y
+      obtain ⟨w',run,eq⟩ := search_from takes ys ks j w1 next read kinds small
+      exact ⟨w',(go w1 (by simp only [linkage.search_loop.body,step,kind,one,lift,add,add',core.result.Result.Insts.CoreOpsTry.branch,bind_ok,bind_tc_ok,uncurry])).trans run,by rw [eq,e1]; simp [List.filterMap_cons,defined,wanted]⟩
+    | Undefined =>
+      obtain ⟨w1,one,e1⟩ := takes.want w row y
+      obtain ⟨w',run,eq⟩ := search_from takes ys ks j w1 next read kinds small
+      exact ⟨w',(go w1 (by simp only [linkage.search_loop.body,step,kind,one,lift,add,add',core.result.Result.Insts.CoreOpsTry.branch,bind_ok,bind_tc_ok,uncurry])).trans run,by rw [eq,e1]; simp [List.filterMap_cons,defined,wanted]⟩
+    | Indirect =>
+      obtain ⟨w1,one,e1⟩ := takes.define w row y
+      obtain ⟨w2,two,e2⟩ := takes.want_target w1 row y
+      obtain ⟨w',run,eq⟩ := search_from takes ys ks j w2 next read kinds small
+      exact ⟨w',(go w2 (by simp only [linkage.search_loop.body,step,kind,one,two,lift,add,add',core.result.Result.Insts.CoreOpsTry.branch,bind_ok,bind_tc_ok,uncurry])).trans run,by rw [eq,e2,e1]; simp [List.filterMap_cons,defined,wanted]⟩
+
+/-- One row of a symbol table, as Bald has it and as the Lean linker reads it. That drops the rows for debuggers. -/
+structure Row_ (f : String → T) (sections : _root_.Array MachoLink.Section) (called stands : Nat → T) (i : Nat) (y : Nlist64) (r : Row) (s : Symbol) : Prop where
+  same : Same y r
+  read : readSymbol r sections = .ok s
+  called : called i = f r.name
+  stands : r.kind = 0xa → stands i = f (r.other.getD "")
+  /-- Only a name that other files see is an alias. -/
+  visible : r.stab = false → r.kind = 0xa → r.external = true
+
+/-- **What Bald takes from a file is what the Lean linker searches for.** The file has the rows `rs`, whose symbols are `ss`. -/
+theorem file_is {S E I : Type} {iter : core.iter.traits.iterator.Iterator I (core.result.Result Nlist64 E)} {inst : linkage.Names S E} {out : S → List T × List T} {called stands : Nat → T}
+    (takes : Takes inst out called stands) {f : String → T} {sections : _root_.Array MachoLink.Section} {ys : List Nlist64} {rs : List (Row × Symbol)} (size : ys.length = rs.length)
+    (rows : ∀ (i : Nat) y r s, ys[i]? = some y → rs[i]? = some (r,s) → Row_ f sections called stands i y r s) {o : ObjectFile}
+    (symbols : (rs.filter fun x => !x.1.stab).map (·.2) = o.symbols.toList) (few : ys.length ≤ Std.Usize.max) {it : I} (read : Reads iter.next it (ys.map .Ok)) {w : S} (empty : out w = ([],[]))
+    {path : String} {always : Bool} {position : Nat} :
+    let c := Candidate.new path (.ok o) always position
+    ∃ w', linkage.search iter inst it w = ok (.Ok (),w') ∧ out w' = (MachoNameDriver.defs f c,MachoNameDriver.asks f c) := by
+  intro c
+  let kind := fun x : Row × Symbol => if x.1.stab then linkage.Linkage.Own else means x.2
+  obtain ⟨w',run,eq⟩ := search_from takes ys (rs.map kind) it w 0#usize read (by
+    rw [List.forall₂_iff_get]
+    refine ⟨by simpa using size,fun i h1 h2 => ?_⟩
+    have h2 : i < rs.length := by simpa using h2
+    have := rows i _ _ _ (List.getElem?_eq_getElem h1) (List.getElem?_eq_getElem h2)
+    simpa [kind] using linkage_is this.same this.read) (by simpa using few)
+  refine ⟨w',run,?_⟩
+  rw [eq,empty,List.nil_append,List.nil_append]
+  have seen : ∀ i r s, rs[i]? = some (r,s) → ∃ y, ys[i]? = some y ∧ Row_ f sections called stands i y r s := fun i r s h => by
+    have lt := (List.getElem?_eq_some_iff.mp h).1
+    exact ⟨_,List.getElem?_eq_getElem (by omega),rows i _ r s (List.getElem?_eq_getElem (by omega)) h⟩
+  have place : ∀ {r s}, readSymbol r sections = .ok s → s.name = r.name ∧ s.external = r.external ∧ ∀ t, s.location = .alias t → r.kind = 0xa ∧ t = r.other.getD "" := fun {r s} read => by
+    unfold readSymbol at read
+    obtain ⟨location,at_,read⟩ := CoreLink.bind_ok.mp read
+    obtain ⟨_,_,read⟩ := CoreLink.bind_ok.mp read
+    obtain ⟨_,_,read⟩ := CoreLink.bind_ok.mp read
+    cases read
+    refine ⟨rfl,rfl,fun t h => ?_⟩
+    dsimp only at h; subst h
+    unfold symbolLocation at at_
+    split at at_
+    · split at at_ <;> cases at_
+    · cases at_
+    · rename_i k; cases at_; exact ⟨k,rfl⟩
+    · split at at_
+      · obtain ⟨_,_,at_⟩ := CoreLink.bind_ok.mp at_
+        obtain ⟨_,_,at_⟩ := CoreLink.bind_ok.mp at_
+        cases at_
+      · cases at_
+    · cases at_
+  obtain ⟨d,a⟩ := names_searched (f := f) (rows := rowsFrom called stands 0 (rs.map kind)) (read := rs.map fun x => if x.1.stab then none else some x.2) (o := o) (by
+    rw [List.forall₂_iff_get]
+    refine ⟨by simp [rowsFrom],fun i h1 h2 => ?_⟩
+    have h2 : i < rs.length := by simpa using h2
+    obtain ⟨y,_,row⟩ := seen i rs[i].1 rs[i].2 (List.getElem?_eq_getElem h2)
+    obtain ⟨n,_,al⟩ := place row.read
+    simp only [rowsFrom,List.get_eq_getElem,List.getElem_map,List.getElem_zipIdx,Nat.zero_add,kind]
+    cases st : rs[i].1.stab with
+    | true => simp [Seen]
+    | false =>
+      simp only [Bool.false_eq_true,ite_false,Seen]
+      refine ⟨trivial,by rw [row.called,n],fun t h => ?_⟩
+      obtain ⟨k,rfl⟩ := al t h
+      exact row.stands k) (by
+    rw [← symbols]
+    generalize rs = l
+    induction l with
+    | nil => rfl
+    | cons x l ih => rw [List.filterMap_map] at ih ⊢; cases h : x.1.stab <;> simp [List.filterMap_cons,List.filter_cons,h] <;> simpa [Function.comp_def] using ih) (fun s hs t h => by
+    rw [← symbols] at hs
+    obtain ⟨⟨r,s'⟩,hx,rfl⟩ := List.mem_map.mp hs
+    obtain ⟨mem,st⟩ := List.mem_filter.mp hx
+    obtain ⟨i,at_⟩ := List.mem_iff_getElem?.mp mem
+    obtain ⟨y,_,row⟩ := seen i r s' at_
+    obtain ⟨_,ex,al⟩ := place row.read
+    rw [ex]; exact row.visible (by simpa using st) (al t h).1) (path := path) (always := always) (position := position)
+  exact Prod.ext d a
+
 #print axioms linkage_is
 #print axioms names_searched
+#print axioms search_from
+#print axioms file_is
 end MachoLinkage

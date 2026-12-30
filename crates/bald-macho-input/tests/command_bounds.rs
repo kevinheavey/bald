@@ -1,7 +1,8 @@
 mod fixture;
 
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_macho_input::{archive::scan_archive_symbols, parse_bytes};
+use bald_macho_archive_scan::scan_archive_symbols;
+use bald_macho_input::parse_bytes;
 use bald_macho_types::{LC_DATA_IN_CODE, LC_SEGMENT_64, MH_OBJECT, N_ABS, N_EXT, Nlist64, SegmentCommand64};
 
 fn header(ncmds: u32, sizeofcmds: u32) -> Vec<u8> {

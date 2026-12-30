@@ -19,7 +19,6 @@ bald-macho-object-checks.workspace = true
 bald-macho-read.workspace = true
 bald-macho-references.workspace = true
 bald-parallel-write.workspace = true
-bytemuck.workspace = true
 anyhow.workspace = true
 bald-error.workspace = true
 bald-macho-types.workspace = true
@@ -30,6 +29,8 @@ memchr.workspace = true
 workspace = true
 
 [dev-dependencies]
+bytemuck.workspace = true
+bald-macho-archive-scan = { path = "../bald-macho-archive-scan" }
 bald-macho-names = { path = "../bald-macho-names" }
 bald-macho-fat = { path = "../bald-macho-fat" }
 bald-macho-dylib = { path = "../bald-macho-dylib" }

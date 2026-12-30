@@ -1,4 +1,5 @@
 //! Register lazy names in input order and resolve loaded members immediately.
+pub mod lists;
 pub mod ordered;
 pub mod shadow;
 

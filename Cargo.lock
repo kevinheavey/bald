@@ -12894,6 +12894,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-macho-archive-scan"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-error",
+ "bald-error-core",
+ "bald-macho-input",
+ "bald-macho-object-checks",
+ "bald-macho-read",
+ "bald-macho-types",
+ "bytemuck",
+ "memchr",
+]
+
+[[package]]
 name = "bald-macho-archive-tentative"
 version = "4.0.0"
 dependencies = [
@@ -13903,6 +13918,7 @@ dependencies = [
  "bald-input-archive",
  "bald-input-fingerprint",
  "bald-input-load",
+ "bald-macho-archive-scan",
  "bald-macho-driver-ld64",
  "bald-macho-dylib-interface",
  "bald-macho-incr-retention",
@@ -14288,6 +14304,7 @@ dependencies = [
  "bald-input-archive",
  "bald-input-fingerprint",
  "bald-input-load",
+ "bald-macho-archive-scan",
  "bald-macho-incr-state",
  "bald-macho-input",
  "bald-macho-patch-snapshot",
@@ -14500,6 +14517,7 @@ dependencies = [
  "bald-error",
  "bald-error-core",
  "bald-input-copy-hash",
+ "bald-macho-archive-scan",
  "bald-macho-dylib",
  "bald-macho-fat",
  "bald-macho-ids",
@@ -14784,6 +14802,7 @@ dependencies = [
  "bald-error-core",
  "bald-input-file-name",
  "bald-llvm-lto",
+ "bald-macho-archive-scan",
  "bald-macho-core",
  "bald-macho-input",
  "bald-macho-object-checks",
@@ -15105,6 +15124,7 @@ dependencies = [
  "bald-input-cache-io",
  "bald-input-cache-notes",
  "bald-input-fingerprint",
+ "bald-macho-archive-scan",
  "bald-macho-atoms",
  "bald-macho-core",
  "bald-macho-debug",

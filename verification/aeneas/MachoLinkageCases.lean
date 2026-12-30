@@ -21,4 +21,21 @@ def Tentative := of 1#u8 0#u8 8#u64
 def Standing := of 11#u8 0#u8 9#u64
 def Number := of 3#u8 0#u8 5#u64
 def Local := of 14#u8 1#u8 5#u64
+
+/-- The rows of the names that are defined and wanted. A target counts from 10. -/
+def rows : linkage.Names (List Nat × List Nat) Unit where
+  define w i _ := ok (w.1 ++ [i.val],w.2)
+  want w i _ := ok (w.1,w.2 ++ [i.val])
+  want_target w i _ := ok (.Ok (),(w.1,w.2 ++ [10+i.val]))
+
+abbrev symbols := core.iter.traits.iterator.IteratorSliceIter (core.result.Result bald_macho_types.Nlist64 Unit)
+
+/-- A local symbol, an undefined one, a definition and one that stands for another name. -/
+def file : Slice (core.result.Result bald_macho_types.Nlist64 Unit) :=
+  .from ([(14#u8,1#u8,5#u64),(1#u8,0#u8,0#u64),(15#u8,1#u8,5#u64),(11#u8,0#u8,9#u64)].map fun (t,s,v) => .Ok { n_strx := 1#u32, n_type := t, n_sect := s, n_desc := 0#u16, n_value := v }) (by simp; scalar_tac)
+
+def Searched : Option (List Nat × List Nat) :=
+  match (linkage.search symbols rows ⟨file,0⟩ ([],[])).match with
+  | .ok (_,w) => some w
+  | _ => none
 end MachoLinkageCases

@@ -80,4 +80,27 @@ def HideAfter : Option Bool :=
   match (shadow.hides (some 1#usize) (some 1#usize)).match with
   | .ok b => some b
   | _ => none
+
+/-! The lists of the driver. -/
+
+def half : core.ops.function.Fn Unit Std.Usize (Option Std.Usize) where
+  FnMutInst := { FnOnceInst := { call_once := fun _ n => ok (if n = 7#usize then none else some n) }, call_mut := fun _ n => ok (if n = 7#usize then none else some n,()) }
+  call _ n := ok (if n = 7#usize then none else some n)
+
+/-- No member defines name 7. -/
+def ListNumbers : Option (List Nat) :=
+  match (lists.numbers (core.iter.traits.iterator.IteratorSliceIter Std.Usize) half ⟨few [5#usize,7#usize,6#usize],0⟩ ()).match with
+  | .ok v => some (v.val.map (·.val))
+  | _ => none
+
+/-- Two objects and three members, in the order of the command. -/
+def ListOrder : Option (List Nat) :=
+  match (lists.members_first (few [0#usize,2#usize,3#usize,1#usize,4#usize]) 2#usize 3#usize).match with
+  | .ok v => some (v.val.map (·.val))
+  | _ => none
+
+def ListHidden : Option Bool :=
+  match (lists.shown 4#usize true).match with
+  | .ok v => some (v = core.num.Usize.MAX)
+  | _ => none
 end MachoLoadCases
