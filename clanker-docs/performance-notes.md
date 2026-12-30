@@ -14394,3 +14394,7 @@ A relink whose inputs all have new names or times but the old contents, as after
 checkout, wrote each recorded field with a `pwrite` of its own. Only relinks that patched the output mapped the cache for many
 fields. Null relinks, the repairs before a PE edit, and patches of few inputs with many repairs now do so from 64 inputs, too. With 32,000 objects renamed, an ELF relink
 went from 2.08 to 0.30 s (full link 0.4) and a Wasm one from 1.34 to 0.28 (0.7). With 30,000 touched, ELF went from 0.6 to 0.18 s.
+
+A Mach-O relink compared every renamed or touched object by mapping it, since the hash without debug sections could not be taken
+piece by piece (`bald-fast-relink-rehash`). The threads then waited for each other to map and unmap: 32,000 renamed objects took
+2.07 s, a full link 0.36 to 0.43. Objects of up to 256 KB are now read whole into the storage that each thread keeps: 0.33 s.
