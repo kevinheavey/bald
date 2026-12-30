@@ -63,13 +63,17 @@ def object : bald_macho_input.MachoObject where
 
 /-- Relocations of 32-bit ARM don't occur, and the others come in order. -/
 instance calls : Calls Unit where
-  function0 _ := fail .panic
-  function1 _ _ := fail .panic
-  function2 _ _ := fail .panic
-  function3 _ := ok object
-  function4 s kind := ok (match kind with | .CompactUnwind => decide (s.flags = 1#u32) | _ => decide (s.flags = 2#u32))
-  function5 _ _ := ok ⟨[]⟩
-  function6 relocs := if relocs.val.Pairwise (fun a b => (IScalar.hcast .U64 a.r_address : Std.U64).val ≤ (IScalar.hcast .U64 b.r_address : Std.U64).val) then ok (.Borrowed relocs) else fail .panic
+  function0 _ _ _ := fail .panic
+  function1 _ _ _ := fail .panic
+  function2 _ := fail .panic
+  function3 _ _ := fail .panic
+  function4 _ _ := fail .panic
+  function5 _ := ok object
+  function6 s kind := ok (match kind with | .CompactUnwind => decide (s.flags = 1#u32) | _ => decide (s.flags = 2#u32))
+  function7 _ _ := fail .panic
+  function8 _ _ := fail .panic
+  function9 _ _ := ok ⟨[]⟩
+  function10 relocs := if relocs.val.Pairwise (fun a b => (IScalar.hcast .U64 a.r_address : Std.U64).val ≤ (IScalar.hcast .U64 b.r_address : Std.U64).val) then ok (.Borrowed relocs) else fail .panic
 
 /-- No function needs anything yet. -/
 def rows : Slice (alloc.vec.Vec bald_macho_ids.AtomId) := slice [vec [], vec [], vec [], vec [], vec [], vec [], vec []]

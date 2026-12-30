@@ -873,15 +873,19 @@ modules = { Straight = [], PartialLoop = [], MachoLiveRootCases = [], MachoLiveR
 # What a function needs besides what its code refers to, by the compact records.
 [macho-unwind-graph]
 arbitrary = true
-roots = ["crate::add_compact_unwind_edges"]
-opaque = ["crate::scattered_targets", "crate::ordered_relocations", "bald_macho_input::_::is_section"]
-include = ["bald_macho_types::_", "bald_macho_ids::_", "bald_macho_input::MachoObject", "bald_macho_input::MachoSection", "bald_macho_input::SectionExtras"]
+roots = ["crate::add_compact_unwind_edges", "crate::index_eh_frame"]
+opaque = ["crate::scattered_targets", "crate::ordered_relocations", "bald_macho_input::_::is_section", "bald_macho_input::_::section_bytes"]
+include = ["bald_macho_types::_", "bald_macho_ids::_", "bald_macho_input::MachoObject", "bald_macho_input::MachoSection", "bald_macho_input::SectionExtras", "bald_eh_frame_read::_", "bald_binary_read::_"]
 cases = "MachoUnwindEdgeCases"
 modules = { Straight = [], PartialLoop = [], WasmRun = [], RunForward = [], MachoUnwindEdgeCases = [], MachoUnwindEdges = ["edges_exact"], MachoUnwindEdgesExample = ["kept"], MachoUnwindEdged = ["edged"], MachoUnwindEdgedExample = ["made"] }
 
 [macho-unwind-graph.models]
 "alloc.borrow.Cow.Insts.CoreConvertAsRef.as_ref" = "fun c => match c with | .Borrowed b => ok b | .Owned o => ToOwnedInst.coreborrowBorrowInst.borrow o"
 "core.iter.traits.iterator.Iterator.count.default" = "fun i => do let l ← alloc.vec.FromIteratorVec.iterToList IteratorInst i []; if h : l.length < 2^UScalarTy.Usize.numBits then ok (Usize.ofNatCore l.length h) else fail .panic"
+"P.Insts.CoreOpsFunctionFnOnceTupleU32U64.call_once" = "fun f x => f x"
+"core.option.Option.get_or_insert_with" = "fun o f => match o with | some x => ok (x, some) | none => do let x ← opsfunctionFnOnceFTupleTInst.call_once f (); ok (x, some)"
+"core.option.OptionShared0T.cloned" = "fun o => match o with | some x => do let y ← cloneCloneInst.clone x; ok (some y) | none => ok none"
+"core.ops.range.Range.Insts.CoreCmpPartialEqRange.eq" = "fun a b => do let x ← cmpPartialEqInst.eq a.start b.start; if x then cmpPartialEqInst.eq a.«end» b.«end» else ok false"
 
 # Everything that the roots of a link lead to stays.
 [macho-live]
