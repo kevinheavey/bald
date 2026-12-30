@@ -18,9 +18,12 @@ instance calls : Calls Unit where
   function0 _ f := ok (.Ok (), f)
   function1 _ _ _ := ok ()
   function2 s := ok (.Borrowed s)
-  function3 _ _ _ _ := ok ()
-  function4 x _ := ok (.Ok x)
-  function5 _ := ok (.Ok false)
+  function3 _ := ok false
+  function4 _ := ok false
+  function5 _ _ _ _ := ok ()
+  function6 x _ := ok (.Ok x)
+  function7 _ := ok (.Ok false)
+  function8 _ _ _ := ok (.Ok false)
 
 /-- Some value of a type, field by field. -/
 macro "any" : tactic => `(tactic| repeat' first | exact () | exact default | exact false | exact none | exact 0#usize | exact Slice.new _ | exact Nat.zero_le _ | constructor!)
@@ -72,6 +75,24 @@ def olds : List (Option Bool) :=
     | .ok (.Err _) => some false
     | _ => none
 
+/-- An object that defines a table and refers to the table of functions. -/
+def both : bald_wasm_object.object.Object := { object with
+  symbols := vec [{ symbol with kind := 5#u8, index := 1#u32 }, { symbol with «name» := toStr "__indirect_function_table", kind := 5#u8, flags := 16#u32 }]
+  tables := vec [import_ (toStr "__indirect_function_table")]
+  table_types := vec [table, table] }
+
+/-- The numbers of its two symbols and of the table of functions, which the linker makes or imports. -/
+def laid : List (Option (List (Option Nat))) :=
+  let refs : List (Std.Usize × Std.Usize) := [(0#usize, 0#usize), (0#usize, 1#usize)]
+  [false, true].map fun imported =>
+    match (tables.Tables.layout (.from [both] (by simp; scalar_tac)) (.from refs (by simp [refs]; scalar_tac)) (.from [vec [] (by simp)] (by simp; scalar_tac)) none
+        (some (imported, table)) false).match with
+    | .ok (.Ok t) => some ((refs.map fun r => ((t.values : List ((Std.Usize × Std.Usize) × Std.U32)).find? (·.1 = r)).map (·.2.val)) ++ [t.indirect.map (·.val)])
+    | _ => none
+
+def WAS2 := laid
+def TableFunctionsImported := laid
+def TableFunctionsNamed := laid
 def TableOldNumber := olds
 def TableOldLive := olds
 def TableSymbol := imported

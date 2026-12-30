@@ -563,7 +563,11 @@ place (`Numbered.shapes`). Later references must agree on the kind of elements a
 An old object calls through table 0 without a relocation, so that must be the table of functions. `old_ok` in [WasmTableOld](../verification/aeneas/WasmTableOld.lean) says that
 a link has no object that imports this table without a symbol for any table, unless the table of functions is table 0. The reader refuses other imported tables without a symbol.
 
-Given, but not proved yet: `Tables::layout` gives the table of functions the place that `indirect` says, and no other table has that.
+`Tables::layout` puts these together. `layout_ok` in [WasmTableLaid](../verification/aeneas/WasmTableLaid.lean) says for its result that
+
+- defined tables come after all imports, and two of them have one number only if they are one table;
+- another table that nothing defines is an import with its elements and width, and all symbols of one name have one number;
+- the table of functions is import 0, or it is the definition at the place that `indirect` says. Its symbols have this number and no other table does.
 
 ### Where Bald places data
 
@@ -625,7 +629,7 @@ of them can come from the proof of one function of Bald:
 
 | In `Given` | Where it comes from |
 | --- | --- |
-| `items`: two globals, tables or tags never have one number | `Lists.items` in [WasmLinkCounted](../verification/WasmLinkCounted.lean), as `numbered_ok` gives places in a list, and `Placed.distinct` says it of tables |
+| `items`: two globals, tables or tags never have one number | `Lists.items` in [WasmLinkCounted](../verification/WasmLinkCounted.lean), as `numbered_ok` gives places in a list, and `layout_ok` in [WasmTableLaid](../verification/aeneas/WasmTableLaid.lean) says it of tables |
 | `slots`: nor do two functions have one table entry | `slots_ok` and `add_ok`: an entry goes by the function's number, and no two numbers have one. [WasmLinkSlots](../verification/WasmLinkSlots.lean) concludes this (`Entered.apart`), if functions have different numbers. It also gives stream 135 the entry that a field holds (`Records.Reads.entry`), for functions that no loader replaces |
 | `placing`, `once`, `above`, `flag`, `data`: segments are in order, each at its address | `segments_ok`, and `segments_given` in [WasmSegmentNumbers](../verification/aeneas/WasmSegmentNumbers.lean) for the table of addresses. `flag_ok` in [WasmEdges](../verification/aeneas/WasmEdges.lean) is about the word behind the data that shared memory has. No pool has an address before (`unplaced`). Left: that common symbols lie in between |
 | `string`: a string is in its segment, or in the pool of that | `pools_ok`, and `piece_ok` in [MergeStringPieces](../verification/aeneas/MergeStringPieces.lean): the string is in the pool up to its zero |
