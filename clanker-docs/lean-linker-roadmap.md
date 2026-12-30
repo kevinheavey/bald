@@ -3721,16 +3721,18 @@ Custom sections other than debug information, whose places the claim has in `Lin
   (`customs_exact`). They get the inputs' sections as rows, in the order of the link.
 - `CustomSections::patch` in [bald-wasm-patch](../crates/bald-wasm-patch/src/lib.rs) fills in the fields of a part as the claim asks, given the numbers (`patch_ok`).
 
+`__start_x`, `__stop_x`, `__rodata_start` and `__rodata_end` are [where the claim wants them](wasm-link-claim.md#the-stack-the-heap-and-the-names-of-these-places), given the
+addresses of the segments, except in a section that mixes strings with other data.
+
 All conditions of the theorems about memory and threads held for 130 links of the tests, 69 of them with threads. Those on the relocator, on start functions without
 threads and on types held for 114 links, half of them with threads. They are programs and shared libraries, and the numbers come from a dump of Bald's or from the module.
 
 **Next:**
 
-1. That `Names::get` keeps the names of sections that C can spell. [The rest of `Bounds`](wasm-link-claim.md#the-stack-the-heap-and-the-names-of-these-places) is proved.
-2. The rest of `Begins`: memory that is imported, and where thread-locals lie, with [stream 138](#stream-138-webassembly-numbers).
-3. That `image::append` and `layout::prepare` pass the right numbers. What `runs_counted` asks of the reader of objects (`Sources`).
-4. The linker's own names.
-5. That the rows that `places` and `gather` get are `Link.contributions`, once the reader of objects is described, and that the names are UTF-8.
+1. The rest of `Begins`: memory that is imported, and where thread-locals lie, with [stream 138](#stream-138-webassembly-numbers).
+2. That `image::append` and `layout::prepare` pass the right numbers. What `runs_counted` asks of the reader of objects (`Sources`).
+3. The linker's own names.
+4. That the rows that `places` and `gather` get are `Link.contributions`, once the reader of objects is described, and that the names are UTF-8.
 
 **Done when** both stages are proved about Bald, given the numbers.
 

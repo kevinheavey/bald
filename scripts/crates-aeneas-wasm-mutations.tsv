@@ -321,3 +321,4 @@ MadeKind	wasm-gc-roots	src/made.rs	L::RodataEnd => !shared	L::RodataEnd => !shar
 RangeAround	wasm-memory-values	src/range.rs	if last > end {	if last < end {	some (some (8, 20))	some (some (8, 12))	WasmRange	ranges_exact
 RangeSection	wasm-memory-values	src/range.rs	|| name.is_empty() || tls {	|| name.is_empty() {	some (some (8, 20))	some (some (8, 28))	WasmRange	ranges_exact
 RangeBound	wasm-memory-values	src/range.rs	            if first {	            if !first {	some 3	some 5	WasmRange	bound_exact
+SegmentName	wasm-segments	src/segments.rs	is_some_and(|s| s.starts_with('.'))	is_some_and(|s| s.starts_with('_'))	some [46, 100, 97, 116, 97]	some [46, 100, 97, 116, 97, 46, 120]	WasmSegmentName	name_ok

@@ -42,4 +42,9 @@ def MovedZero := moved
 def MovedBase := moved
 def MovedPlace := moved
 
+/-- The name of the output segment, as numbers. -/
+def SegmentName : Option (List Nat) := match (segments.name (toStr ".data.x") false true).match with
+  | .ok label => some (label.val.map (·.val))
+  | _ => none
+
 end WasmDataCases

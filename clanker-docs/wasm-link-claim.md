@@ -509,8 +509,8 @@ such names (`ranges_exact` in [WasmRange](../verification/aeneas/WasmRange.lean)
 - For merged strings, `encloses_strings` in [WasmLinkEnclosed](../verification/WasmLinkEnclosed.lean) gives the claim's `Encloses`. `pools_ok` in
   [MergeStringPools](../verification/aeneas/MergeStringPools.lean) says that a pool has all strings of its segments (`Pooled`) and nothing else (`Pure`).
 
-They assume that each number lies in the range that `assign` passes for its segment (`Placed`). Not proved yet: `Names::get` keeps a name that C can spell, and the list of live
-segments is in the order of the files. In all links of the tests in `wasm_links`, segments of such a section without strings were next to each other, in this order and without gaps.
+They assume that each number lies in the range that `assign` passes for its segment (`Placed`). The output segment keeps a name
+that C can spell (`name_kept` in [WasmSegmentName](../verification/aeneas/WasmSegmentName.lean)). Not proved yet: the list of live segments is in the order of the files. In all links of the tests in `wasm_links`, segments of such a section without strings were next to each other, in this order and without gaps.
 A section in which only some segments have strings is left out.
 
 ## What is assumed
