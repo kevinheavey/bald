@@ -243,7 +243,7 @@ theorems about whole links too.
 
 | Assumption | What it says | Who owes it |
 | --- | --- | --- |
-| `Filling` ([WasmLinkFilled](../verification/WasmLinkFilled.lean)) | `Keeps` and `Numbers` hold, the files are `Fillable`, each field has a claim, and `Bounded` | Liveness, numbers, reading; the claims are open (below) |
+| `Filling` ([WasmLinkFilled](../verification/WasmLinkFilled.lean)) | `Keeps` and `Numbers` hold, the files are `Fillable`, each field that the patcher finds a number for has a claim, and `Bounded` | Liveness, numbers, reading; the claims are open (below) |
 | `Files` ([WasmPatchFiles](../verification/aeneas/WasmPatchFiles.lean)), `Copies` | Bald's objects have the bodies and segments of the files, with their relocations | Reading |
 | `Laid` | The patcher's tables mean what `Records.Fits` says | Selection and numbers (`Records.Reads.fits`) |
 | `Listed`, `Typed` | A function's number is its place in `emit`'s list. The file has the function and its type, and so does the module | Numbers, sections |
@@ -251,7 +251,8 @@ theorems about whole links too.
 | `Roomy` | Data lies inside memory, and a movable module's memory has the alignment of its segments | Limits and numbers |
 
 - `Fillable`: the number in a field takes up all of its bytes, and a record for a table entry has no addend. On 2026-12-30 that held for all 27,138 fields of code and data
-  in 2,039 object files of the Rust standard library and wasi-libc. Bald refuses other files, except that it doesn't look whether an index is below 2^32.
+  in 2,039 object files of the Rust standard library and wasi-libc. `object_fillable` in [WasmLinkFillable](../verification/WasmLinkFillable.lean) proves the part about addends, so only the numbers are left. Bald refuses other files, except that it
+  doesn't look whether an index is below 2^32.
 - `Bounded`: a movable module leaves `__start_foo` to the loader only if it has nothing of section `foo`. `Keeps` can't say this, since it doesn't know the numbers.
 - `Keeps.found`: what a field leads to has a number. `Keeps` speaks of the field's claim under some numbers. `claim_twice` shows that it is about the same thing under all,
   but for such bounds.
@@ -267,12 +268,12 @@ Bald refuses links that don't meet them, or the claim leaves them out:
 | `untrapped`, `global` | Files that agree on types (`Link.beyond`), and on those of the linker's own functions | `Link.claimed` |
 | `tagged`, `place` | Tags with the same type, and pointers from their own place only in data | Open |
 | `means`, `there` | `imports::run` refuses undefined names | Open |
-| `stored` | `unknown_addresses` and `words_in_code` in [`bald-wasm-asks`](../crates/bald-wasm-asks/src/lib.rs) | [`unknown_ok`, `words_ok`](../verification/aeneas/WasmAsksFound.lean) |
-| `reaches`, `fixed` | For pointers from their own place, `from_loader` in movable modules and `Link.stretched` in others. For table entries, `unknown_addresses`. For the rest, `Patcher::value` | [`loaded_ok`](../verification/aeneas/WasmAsksFound.lean), `unknown_ok`, `value_ok` |
-| `thread` | `Patcher::value` refuses missing thread-locals | `value_ok` |
+| `stored` | `unknown_addresses` and `words_in_code` in [`bald-wasm-asks`](../crates/bald-wasm-asks/src/lib.rs) | [`stored_ok`](../verification/aeneas/WasmAsksAnswers.lean), but for words in code of a module with a fixed place, which `Patcher::value` refuses |
+| `reaches`, `fixed` | For pointers from their own place, `from_loader` in movable modules and `Link.stretched` in others. For table entries, `unknown_addresses`. For the rest, `Patcher::value` | [`loaded_ok`](../verification/aeneas/WasmAsksFound.lean), [`reaches_ok`](../verification/aeneas/WasmAsksAnswers.lean) for table entries, `value_ok` |
+| `thread`, and `fixed` for missing data | `Patcher::value` refuses such fields | `Records.Fits.null` |
 
-What the three functions of `bald-wasm-asks` get from their caller, which symbols are imported and what may be preempted, is not proved. Nor are the steps from these theorems to
-`Answers`. All 4,352 types in the object files above are `Expressible`. [`wasm_link_fields.py`](../verification/wasm_link_fields.py) checks the whole on links with one field each.
+What the three functions of `bald-wasm-asks` get from their caller, which symbols are imported (`Tells`) and what may be preempted, is not proved. Nor are the steps from
+`loaded_ok` and `value_ok` to `Answers`. All 4,352 types in the object files above are `Expressible`. [`wasm_link_fields.py`](../verification/wasm_link_fields.py) checks the whole on links with one field each.
 
 **Where data goes.** `data_placed` in [WasmDataPlaced](../verification/aeneas/WasmDataPlaced.lean) proves stage `Data` for each segment, given its address:
 

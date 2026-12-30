@@ -326,13 +326,13 @@ theorem placed : WasmLink.Meaning.Data link image out ∧ WasmLink.Meaning.Data 
   obtain ⟨a, b, es, ga, gb, ma, mb, sorted, joined⟩ := joined_alone
   obtain ⟨c, d, fs, gc, gd, mc, md, sorted', joined'⟩ := joined_pooled
   constructor
-  · refine data_stage linked WasmLink.Small.filling WasmPatchExample.laid WasmLink.Small.roomy WasmPatchExample.files copies found_alone (holds true)
+  · refine data_stage linked (WasmLink.Small.filling WasmPatchExample.tables) WasmPatchExample.laid WasmLink.Small.roomy WasmPatchExample.files copies found_alone (holds true)
       joined sorted (fun k mem => ?_) nofun fun _ _ _ _ => WasmLink.Small.numbered
     simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
     rcases mem with rfl | rfl
     · exact ⟨a, ma, ga⟩
     · exact ⟨b, mb, gb⟩
-  · refine data_stage linked WasmLink.Small.filling WasmPatchExample.laid WasmLink.Small.roomy WasmPatchExample.files copies found_pooled (holds false)
+  · refine data_stage linked (WasmLink.Small.filling WasmPatchExample.tables) WasmPatchExample.laid WasmLink.Small.roomy WasmPatchExample.files copies found_pooled (holds false)
       joined' sorted' (fun k mem => ?_) (fun q mem => ?_) fun _ _ _ _ => WasmLink.Small.numbered
     · cases List.mem_singleton.mp mem; exact ⟨c, mc, gc⟩
     · cases List.mem_singleton.mp mem; exact ⟨d, md, gd⟩

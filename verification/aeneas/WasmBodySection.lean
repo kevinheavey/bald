@@ -14,7 +14,7 @@ abbrev natives : bodies.Bodies Native := Native.Insts.Bald_wasm_image_codeBodies
 
 /-- What Rust's types say of the functions that stay foreign here: none changes the length of the bytes that it is lent. -/
 structure Lengths : Prop where
-  write : ∀ (p : bald_wasm_patch.PatchSource) offsets s r t, bald_wasm_patch.PatchSource.write p offsets s = ok (r, t) → t.val.length = s.val.length
+  write : ∀ (p : bald_wasm_image_code.bald_wasm_patch.PatchSource) offsets s r t, bald_wasm_image_code.bald_wasm_patch.PatchSource.write p offsets s = ok (r, t) → t.val.length = s.val.length
   rewrite : ∀ (n : Native) k s r t, Native.rewrite n k s = ok (r, t) → t.val.length = s.val.length
   slot : ∀ s n t, bald_wasm_incr_fingerprint.fill_slot s n = ok t → t.val.length = s.val.length
 
@@ -41,10 +41,10 @@ theorem index_to {s : Slice Std.U8} {n : Std.Usize} {x} {back}
 theorem native_write {n : Native} {oi ci : Std.Usize} {s t : Slice Std.U8} {r}
     (run : natives.write n (oi, ci) s = ok (r, t)) :
     (Native.names_segments n (oi, ci) = ok true ∧ Native.rewrite n (oi, ci) s = ok (r, t)) ∨
-    Native.names_segments n (oi, ci) = ok false ∧ ∃ source size, bald_wasm_patch.Patcher.code n.patcher oi ci = ok source ∧
-      bald_wasm_patch.PatchSource.size source = ok size ∧
+    Native.names_segments n (oi, ci) = ok false ∧ ∃ source size, bald_wasm_image_code.bald_wasm_patch.Patcher.code n.patcher oi ci = ok source ∧
+      bald_wasm_image_code.bald_wasm_patch.PatchSource.size source = ok size ∧
       ((∃ e, r = .Err e ∧ t = s) ∨ size.val ≤ s.val.length ∧ ∃ (x x' : Slice Std.U8) (r' : _) (t' : Slice Std.U8), x.val = s.val.take size.val ∧
-        bald_wasm_patch.PatchSource.write source n.code_offsets x = ok (r', x') ∧
+        bald_wasm_image_code.bald_wasm_patch.PatchSource.write source n.code_offsets x = ok (r', x') ∧
         (x'.val.length = size.val → t'.val = x'.val ++ s.val.drop size.val) ∧
         ((∃ e, r = .Err e ∧ t = t') ∨ r' = .Ok () ∧ (t = t' ∧ (r = .Ok () → t'.val.length ≤ size.val) ∨
           r = .Ok () ∧ bald_wasm_incr_fingerprint.fill_slot t' size = ok t ∧ size.val < t'.val.length))) := by

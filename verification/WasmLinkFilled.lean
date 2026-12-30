@@ -238,22 +238,28 @@ def Thing.here (n : Nat) : Thing → Option Nat
   | .data .. => some n
   | _ => none
 
-/-- **What `Code` and `Data` need of the files and of the earlier stages.** That each field has a claim is still open: see `Link.Allows` for
-what it takes. -/
-structure Filling (l : Link) (k : Kept) (im : Image) : Prop where
+/-- The patcher finds a number for this field of file `f`. It refuses the link if there is none. `here` is as for `Link.claim`. -/
+def Records.Fills (r : Records) (f : Nat) (here : Option Nat) (fx : Fixup) : Prop :=
+  ∃ data v, data.isSome = here.isSome ∧ r.field (r.object f) data fx = some v
+
+/-- **What `Code` and `Data` need of the files and of the earlier stages.** Each field that the patcher can fill in has a claim: `Link.claimed` proves
+that from what the earlier stages check. -/
+structure Filling (l : Link) (k : Kept) (im : Image) (r : Records) : Prop where
   files : ∀ o ∈ l.files, Fillable o
   keeps : Keeps l k
   numbers : Numbers l k im
   bounded : l.Bounded im
-  claimed : ∀ t n f fixups fx, im.at t = some n → l.fields? t = some (f, fixups) → fx ∈ fixups → ∃ c, l.claim im f (t.here n) fx = .ok c
+  claimed : ∀ t n f fixups fx, im.at t = some n → l.fields? t = some (f, fixups) → fx ∈ fixups → r.Fills f (t.here n) fx →
+    ∃ c, l.claim im f (t.here n) fx = .ok c
 
-variable {l : Link} {k : Kept} {im : Image}
+variable {l : Link} {k : Kept} {im : Image} {r : Records}
 
-theorem Filling.field (h : Filling l k im) {t n f fixups} (at_ : im.at t = some n) (fields : l.fields? t = some (f, fixups)) :
-    ∀ fx ∈ fixups, l.Uses im f fx ∧ ∃ c, l.claim im f (t.here n) fx = .ok c ∧ ∀ u, c.thing? = some u → (im.at u).isSome = true := by
+theorem Filling.field (h : Filling l k im r) {t n f fixups} (at_ : im.at t = some n) (fields : l.fields? t = some (f, fixups)) :
+    ∀ fx ∈ fixups, l.Uses im f fx ∧ (r.Fills f (t.here n) fx → ∃ c, l.claim im f (t.here n) fx = .ok c ∧ ∀ u, c.thing? = some u → (im.at u).isSome = true) := by
   intro fx mem
-  obtain ⟨c, claim⟩ := h.claimed t n f fixups fx at_ fields mem
-  exact ⟨⟨t, n, fixups, at_, fields, mem⟩, c, claim, h.keeps.found h.numbers.all h.bounded at_ fields mem claim⟩
+  refine ⟨⟨t, n, fixups, at_, fields, mem⟩, fun fills => ?_⟩
+  obtain ⟨c, claim⟩ := h.claimed t n f fixups fx at_ fields mem fills
+  exact ⟨c, claim, h.keeps.found h.numbers.all h.bounded at_ fields mem claim⟩
 
 /-- **What `Data` needs of the module's memory.** That is for `Limited` and layout. -/
 structure Roomy (l : Link) (im : Image) (m : Module) : Prop where

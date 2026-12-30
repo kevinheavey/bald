@@ -229,16 +229,44 @@ structure Link.Answers (l : Link) (f i : Nat) (role : Role) (here : Option Nat) 
   reaches : role.near = true → ∀ t offset, l.address f i true = .ok (.thing t offset) → t.isLoaderAddress = false ∧
     (role = .fromHere → l.yields s = false) ∧
     (l.options.shared = true → (role = .fromThread → l.threadLocal t = true) ∧ (role = .fromHere → l.threadLocal t = false))
-  fixed : role.near = true → l.options.movable = true → ∀ x, l.address f i true = .ok x → ∃ t offset, x = .thing t offset
-  thread : role = .fromThread → l.address f i true ≠ .ok .null
+  fixed : role.near = true → l.options.movable = true → ∀ x, l.address f i true = .ok x → (∃ t offset, x = .thing t offset) ∨ x = .null ∧ s.kind = .data
   place : role = .fromHere → here.isSome = true
 
-/-- **Each field of what is in the module has a claim.** -/
-theorem Link.claimed {l : Link} {im : Image} (files : ∀ o ∈ l.files, Fillable o ∧ Expressible o) (agree : l.beyond = none) (right : Chosen l)
+/-- **The patcher fills in no offset to missing data,** neither from the base of thread-locals nor in a movable module. -/
+theorem Records.Fits.null {r : Records} {l : Link} {out : Module} {im : Image} {fields : Nat → Fixup → Prop} (fits : r.Fits l out im fields)
+    {f i : Nat} {fx : Fixup} {format : Format} {role : Role} {s : Symbol} {data : Option Nat} {v : Int} (mine : fields f fx) (target : fx.target = .symbol i)
+    (known : field? fx.kind = some (format, role)) (hs : l.symbol? (f, i) = some s) (kind : s.kind = .data) (takes : role.takes s.kind = true)
+    (near : role.near = true) (missing : l.address f i true = .ok .null) (run : r.field (r.object f) data fx = some v) :
+    role ≠ .fromThread ∧ l.options.movable = false := by
+  have which : role = .fromBase ∨ role = .fromThread ∨ role = .fromHere := by
+    rw [kind] at takes
+    cases role <;> first | (cases near; done) | (cases takes; done) | simp
+  have run : r.addressField (r.object f) (r.at_ f i) format role data fx.offset fx.addend = some v := by
+    unfold Records.field at run
+    rw [known] at run
+    simp only [Option.bind_some, target] at run
+    rcases which with rfl | rfl | rfl <;> exact run
+  have away : role ≠ .address ∧ role ≠ .slot := by rcases which with rfl | rfl | rfl <;> decide
+  unfold Records.addressField at run
+  simp only [Records.loaded, away.1, away.2, and_false, false_and, ite_false, decide_false, Bool.or_false, Bool.false_and, Bool.and_false, Bool.false_eq_true] at run
+  split at run
+  · cases run
+  next defined =>
+  obtain ⟨n, value, _⟩ := Option.bind_eq_some_iff.mp run
+  obtain ⟨-, -, undefined, whole⟩ := fits.absent f i true n s fx format role mine target known hs kind missing value
+  refine ⟨fun e => defined ⟨e, undefined⟩, ?_⟩
+  rw [← fits.movable]
+  cases p : r.pic with
+  | false => rfl
+  | true => exact absurd (whole p).1 away.1
+
+/-- **Each field of what is in the module has a claim,** if the patcher finds a number for it. -/
+theorem Link.claimed {l : Link} {im : Image} {r : Records} {out : Module} (fits : r.Fits l out im (l.Uses im)) (files : ∀ o ∈ l.files, Fillable o ∧ Expressible o) (agree : l.beyond = none) (right : Chosen l)
     (own : ∀ f i name offset, l.referent f i = .ok (.thing (.made name) offset) → l.calls f i = true → l.typeOf (.made name) = l.declared f i)
     (answers : ∀ f i role here s, l.Refers im f i role here s → l.Answers f i role here s) :
-    ∀ t n f fixups fx, im.at t = some n → l.fields? t = some (f, fixups) → fx ∈ fixups → ∃ c, l.claim im f (t.here n) fx = .ok c := by
-  intro t n f fixups fx at_ fields mem
+    ∀ t n f fixups fx, im.at t = some n → l.fields? t = some (f, fixups) → fx ∈ fixups → r.Fills f (t.here n) fx →
+      ∃ c, l.claim im f (t.here n) fx = .ok c := by
+  intro t n f fixups fx at_ fields mem ⟨data, v, _, run⟩
   obtain ⟨o, file, aims⟩ := Fillable.aims (fun o h => (files o h).1) fields
   obtain ⟨format, role, known, target⟩ := aims fx mem
   have good := files o (Array.mem_of_getElem? file)
@@ -257,11 +285,19 @@ theorem Link.claimed {l : Link} {im : Image} (files : ∀ o ∈ l.files, Fillabl
     have a := answers f i role (t.here n) s ⟨t, n, fixups, fx, format, at_, fields, mem, aim, known, rfl, hs, takes⟩
     have untrapped : ∀ near type, l.address f i near ≠ .ok (.trap type) := fun _ _ =>
       Link.untrapped agree right (fun o h => ⟨(files o h).2, (files o h).1.formed⟩) own
+    have null : role.near = true → s.kind = .data → l.address f i true = .ok .null → role ≠ .fromThread ∧ l.options.movable = false := fun near kind missing =>
+      fits.null ⟨t, n, fixups, at_, fields, mem⟩ aim known hs kind takes near missing run
     exact Link.claim_exists known aim {
       symbol := hs, takes, typed := good.2.declared good.1.formed file sym, means := a.means, there := a.there, tagged := a.tagged
-      stored := a.stored, reaches := a.reaches, fixed := a.fixed, thread := a.thread, place := a.place
+      stored := a.stored, reaches := a.reaches, place := a.place
+      fixed := fun near movable x hx => (a.fixed near movable x hx).resolve_right fun ⟨e, kind⟩ => by
+        rw [(null near kind (e ▸ hx)).2] at movable; cases movable
+      thread := by
+        rintro rfl missing
+        exact (null rfl (by cases k : s.kind <;> rw [k] at takes <;> first | rfl | cases takes) missing).1 rfl
       untrapped := fun _ _ => untrapped, global := fun _ type h => absurd h (untrapped false type) }
 
+#print axioms Records.Fits.null
 #print axioms Link.untrapped
 #print axioms Link.claimed
 #print axioms Fillable.aims

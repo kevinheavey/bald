@@ -58,7 +58,7 @@ theorem code_stage (linked : Linked patcher source offsets) (lengths : Lengths) 
     (bits : 2^34 ≤ Std.Usize.max) (low : base.val < 2^32)
     (whole : ∀ padded k, bald_wasm_image_code.Native.names_segments (host input padded base) k = ok false)
     {object : Nat → Nat} {l : Link} {k : Kept} {out : WasmLink.Module} {im : Image}
-    (fill : Filling l k im) (laid : WasmPatch.Laid (patcher input.patcher) object l out im (l.Uses im))
+    (fill : Filling l k im (WasmPatch.records (patcher input.patcher) object)) (laid : WasmPatch.Laid (patcher input.patcher) object l out im (l.Uses im))
     (files : WasmPatch.Files (patcher input.patcher) object l)
     (listed : Listed input.functions.val first.length middle.length input.signature_prefix.val object l im out) (typed : Typed l im out)
     (read : WasmLink.Tables.codeSection.get c = .ok (out.functions.map (·.body))) : Code l im out := by

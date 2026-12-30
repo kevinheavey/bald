@@ -837,7 +837,7 @@ include = ["bald_wasm_object::_", "bald_wasm_reloc_field::_"]
 labels = true
 arbitrary = true
 cases = "WasmAsksCases"
-modules = { Straight = [], WasmRun = [], WasmAsksFound = ["unknown_ok", "words_ok", "loaded_ok"], WasmAsksCases = [], WasmAsksExample = ["passes"] }
+modules = { Straight = [], WasmRun = [], WasmAsksFound = ["unknown_ok", "words_ok", "loaded_ok"], WasmAsksAnswers = ["stored_ok", "reaches_ok"], WasmAsksCases = [], WasmAsksExample = ["passes"], WasmAsksAnswersExample = ["answered"] }
 [wasm-asks.models]
 "hashbrown_1.set.HashSet" = "List T"
 "hashbrown_1.set.HashSetTRandomStateGlobal.new" = "ok []"

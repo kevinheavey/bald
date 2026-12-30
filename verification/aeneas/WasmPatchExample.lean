@@ -194,8 +194,8 @@ theorem read : (∃ o c, p.inputs.objects.val[0]? = some o ∧ o.data.val[0]? = 
       Read p id link image (link.Uses image) 0 0#usize c (some 1024) [WasmLink.Small.points]) ∧
     ∃ o c, p.inputs.objects.val[0]? = some o ∧ o.code.val[0]? = some c ∧ WasmField.bytes c.bytes.val = WasmLink.Small.body.toList ∧
       Read p id link image (link.Uses image) 0 0#usize c none [WasmLink.Small.pushes, WasmLink.Small.calls] :=
-  ⟨files.segment (oi := 0#usize) (s := 0) (n := 1024) WasmLink.Small.filling (by rw [WasmLink.Small.at_]; rfl) WasmLink.Small.segment rfl,
-    files.body (oi := 0#usize) (f := 0) (i := 0) (g := ⟨0, WasmLink.Small.body⟩) WasmLink.Small.filling (n := 0) (by rw [WasmLink.Small.at_]; rfl) rfl (by with_unfolding_all rfl) (by with_unfolding_all rfl) (by with_unfolding_all rfl)
+  ⟨files.segment (oi := 0#usize) (s := 0) (n := 1024) (WasmLink.Small.filling WasmPatchExample.tables) (by rw [WasmLink.Small.at_]; rfl) WasmLink.Small.segment rfl,
+    files.body (oi := 0#usize) (f := 0) (i := 0) (g := ⟨0, WasmLink.Small.body⟩) (WasmLink.Small.filling WasmPatchExample.tables) (n := 0) (by rw [WasmLink.Small.at_]; rfl) rfl (by with_unfolding_all rfl) (by with_unfolding_all rfl) (by with_unfolding_all rfl)
       (by with_unfolding_all rfl) rfl⟩
 
 /-- **The data segment and the function have the contents that the claim asks for.** -/

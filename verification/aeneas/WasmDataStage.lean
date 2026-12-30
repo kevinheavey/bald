@@ -44,7 +44,7 @@ private theorem piece_room (strings : Bool) (b : ByteArray) (p : Nat) (le : p �
 /-- **Stage `Data`.** If memory has what the output segments of `join` say, then every piece of data is as the claim asks. -/
 theorem data_stage {patcher : bald_wasm_image_data.bald_wasm_patch.Patcher → bald_wasm_patch.Patcher} (linked : Linked patcher)
     {input : bald_wasm_image_data.Input} {object : Nat → Nat} {l : Link} {k : Kept} {m : WasmLink.Module} {im : Image}
-    (fill : Filling l k im) (laid : WasmPatch.Laid (patcher input.patcher) object l m im (l.Uses im)) (roomy : Roomy l im m)
+    (fill : Filling l k im (WasmPatch.records (patcher input.patcher) object)) (laid : WasmPatch.Laid (patcher input.patcher) object l m im (l.Uses im)) (roomy : Roomy l im m)
     (files : WasmPatch.Files (patcher input.patcher) object l) (copies : Copies input object l)
     {own : List Key} {pools : List bald_wasm_image_data.bald_wasm_strings.strings.Pool} (found : Found input object l im own pools)
     {os : List Output} (reads_ : ∀ a, byteAt m a = memory os a) {es : List Entry} (joined : Joined es os) (order : es.Pairwise Before)

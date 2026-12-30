@@ -24,16 +24,16 @@ abbrev Key := Std.Usize × Std.Usize
 /-- Whether the strings of a segment are in a pool. -/
 def Pooled (input : Input) (k : Key) (b : Bool) : Prop :=
   ∃ o flag, input.patcher.inputs.objects.val[k.1.val]? = some o ∧ o.data_strings.val[k.2.val]? = some flag ∧
-    if flag then ∃ p, bald_wasm_strings.strings.Strings.pool input.strings k = ok p ∧ b = p.isSome else b = false
+    if flag then ∃ p, bald_wasm_image_data.bald_wasm_strings.strings.Strings.pool input.strings k = ok p ∧ b = p.isSome else b = false
 
 /-- What is pushed for a segment: its bytes as they are if it has no fields, or patched ones. -/
 structure Given (input : Input) (k : Key) (e : Entry) : Prop where
-  address : ∃ s, bald_ragged_table.RaggedTable.Insts.CoreOpsIndexIndexUsizeSlice.index input.patcher.data_addrs k.1 = ok s ∧
+  address : ∃ s, bald_wasm_image_data.bald_ragged_table.RaggedTable.Insts.CoreOpsIndexIndexUsizeSlice.index input.patcher.data_addrs k.1 = ok s ∧
     s.val[k.2.val]? = some (some e.2.1)
   bytes : ∃ o c, input.patcher.inputs.objects.val[k.1.val]? = some o ∧ o.data.val[k.2.val]? = some c ∧ e.2.2.2.1 = c.tls ∧
     (e.2.2.1 = .Borrowed c.bytes ∧ core.ops.range.Range.is_empty core.cmp.PartialOrdUsize core.cmp.PartialOrdUsize c.relocs = ok true ∨
       core.ops.range.Range.is_empty core.cmp.PartialOrdUsize core.cmp.PartialOrdUsize c.relocs = ok false ∧ ∃ v before after, e.2.2.1 = .Owned v ∧
-        bald_wasm_patch.Patcher.patch_data input.patcher k.1 k.2 input.code_offsets before = ok (.Ok v, after))
+        bald_wasm_image_data.bald_wasm_patch.Patcher.patch_data input.patcher k.1 k.2 input.code_offsets before = ok (.Ok v, after))
 
 theorem patched_loop_ok {input : Input} {b : Bool} {ks : List Key} {i : Iter Key} (all : (IteratorSliceIter _).Yields i ks) {p q : pending.Pending}
     {offs offs'} (run : patched_loop input i b p offs input.patcher.inputs.objects = ok (.Ok (q, offs'))) {es : List Entry} (h : Holds p es) :
@@ -135,10 +135,10 @@ theorem patched_loop_ok {input : Input} {b : Bool} {ks : List Key} {i : Iter Key
 def IsCommon (c : Std.U64 × Std.U64) (e : Entry) : Prop := e.chunk = (c.1.val, List.replicate c.2.val 0#u8)
 
 /-- A pool that has a place. -/
-def IsPool (p : bald_wasm_strings.strings.Pool) (e : Entry) : Prop :=
+def IsPool (p : bald_wasm_image_data.bald_wasm_strings.strings.Pool) (e : Entry) : Prop :=
   p.base = some e.2.1 ∧ ∃ s, alloc.vec.Vec.as_slice alloc.alloc.Global p.bytes = ok s ∧ e.2.2.1 = .Borrowed s
 
-theorem pool_loop {ps : List bald_wasm_strings.strings.Pool} {i : Iter bald_wasm_strings.strings.Pool} (all : (IteratorSliceIter _).Yields i ps)
+theorem pool_loop {ps : List bald_wasm_image_data.bald_wasm_strings.strings.Pool} {i : Iter bald_wasm_image_data.bald_wasm_strings.strings.Pool} (all : (IteratorSliceIter _).Yields i ps)
     {p q : pending.Pending} (run : join_loop0_loop0 i p = ok q) {es : List Entry} (h : Holds p es) :
     ∃ new, List.Forall₂ IsPool ps new ∧ Holds q (es ++ new) ∧ InOrder q = InOrder p := by
   induction ps generalizing i p es with
@@ -179,7 +179,7 @@ theorem pool_loop {ps : List bald_wasm_strings.strings.Pool} {i : Iter bald_wasm
     | some b => rw [base] at h2; cases same (show ok b = ok a from h2); rfl
 
 theorem common_loop {I : Type} {it : Iterator I (Std.U64 × Std.U64)} {cs : List (Std.U64 × Std.U64)} {i : I} (all : it.Yields i cs)
-    {pools : Slice bald_wasm_strings.strings.Pool} {b : Bool} {p : pending.Pending} {offs r done_}
+    {pools : Slice bald_wasm_image_data.bald_wasm_strings.strings.Pool} {b : Bool} {p : pending.Pending} {offs r done_}
     (run : join_loop0 it i b pools p offs = ok (.Ok r, done_)) {es : List Entry} (h : Holds p es) :
     ∃ (new more : List Entry) (q : pending.Pending), List.Forall₂ IsCommon cs new ∧ List.Forall₂ IsPool pools.val more ∧
       Holds q (es ++ new ++ more) ∧ InOrder q = InOrder p ∧ pending.Pending.finish q = ok (.Ok r.1) ∧ r.2 = offs := by
@@ -240,8 +240,8 @@ theorem common_loop {I : Type} {it : Iterator I (Std.U64 × Std.U64)} {cs : List
 /-- **What `join` returns has the bytes of all data at their addresses.** Of the segments, only those of strings that a pool has are left out. -/
 theorem join_ok {I : Type} {it : Iterator I (Std.U64 × Std.U64)} {cs : List (Std.U64 × Std.U64)} {i : I} (all : it.Yields i cs)
     {input : Input} (count : input.commons.val = cs.length) {os offs} (run : join it input i = ok (.Ok (os, offs))) :
-    ∃ (own : List Key) (one two three : List Entry) (pools : Slice bald_wasm_strings.strings.Pool),
-      bald_wasm_strings.strings.Strings.pools input.strings = ok pools ∧
+    ∃ (own : List Key) (one two three : List Entry) (pools : Slice bald_wasm_image_data.bald_wasm_strings.strings.Pool),
+      bald_wasm_image_data.bald_wasm_strings.strings.Strings.pools input.strings = ok pools ∧
       List.Forall₂ (Given input) own one ∧ List.Forall₂ IsCommon cs two ∧ List.Forall₂ IsPool pools.val three ∧
       own.Sublist input.data.val ∧ (∀ k ∈ input.data.val, ∃ b, Pooled input k b ∧ (b = false → k ∈ own)) ∧
       (∀ k ∈ own, Pooled input k false) ∧
@@ -289,7 +289,7 @@ theorem join_ok {I : Type} {it : Iterator I (Std.U64 × Std.U64)} {cs : List (St
   unbind h5 with it', h8
   cases same h8
   have objects_ : objects = input.patcher.inputs.objects := by
-    simpa [bald_wasm_object.numbering.FinalInputs.impl.objects, eq_comm] using h7
+    simpa [bald_wasm_image_data.bald_wasm_object.numbering.FinalInputs.impl.objects, eq_comm] using h7
   subst objects_
   obtain ⟨own, one, given, sub, holds, kind, every, others⟩ := patched_loop_ok (by simpa using Iterator.Yields.ofSlice input.data 0) h5 start.1
   obtain ⟨two, three, q, given', given'', holds', kind', fin, _⟩ := common_loop all h6 holds

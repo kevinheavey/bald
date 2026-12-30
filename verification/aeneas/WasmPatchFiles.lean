@@ -20,9 +20,8 @@ structure Files (p : Patcher) (object : Nat → Nat) (l : Link) : Prop where
   data : ∀ f s info body fixups, l.segment? f s = some (info, body, fixups) →
     ∃ o c, p.inputs.objects.val[object f]? = some o ∧ o.data.val[s]? = some c ∧ Has o c body fixups
 
-omit [Calls σ] in
 /-- What is to be read of a data segment. -/
-theorem Files.segment (files : Files p object l) (fill : Filling l k im) {f s n info body fixups} (at_ : im.at (.data f s 0) = some n)
+theorem Files.segment (files : Files p object l) (fill : Filling l k im (records p object)) {f s n info body fixups} (at_ : im.at (.data f s 0) = some n)
     (segment : l.segment? f s = some (info, body, fixups)) {oi : Std.Usize} (same : object f = oi.val) :
     ∃ o c, p.inputs.objects.val[oi.val]? = some o ∧ o.data.val[s]? = some c ∧ WasmField.bytes c.bytes.val = body.toList ∧
       Read p object l im (l.Uses im) f oi c (some n) fixups := by
@@ -34,9 +33,8 @@ theorem Files.segment (files : Files p object l) (fill : Filling l k im) {f s n 
   exact ⟨o, c, ho, hc, bytes, same, ⟨o, relocs, ho, list, is⟩, by rw [bytes]; exact whole, plain, fun fx mem => (each fx mem).1,
     fun fx mem => (each fx mem).2⟩
 
-omit [Calls σ] in
 /-- What is to be read of a function body. -/
-theorem Files.body (files : Files p object l) (fill : Filling l k im) {f i j n file g fixups} (at_ : im.at (.func f i) = some n)
+theorem Files.body (files : Files p object l) (fill : Filling l k im (records p object)) {f i j n file g fixups} (at_ : im.at (.func f i) = some n)
     (hf : l.files[f]? = some file) (keep : l.keeps f (.func i) = true) (own : file.own .func i = some j)
     (hg : defined? file.module isFunc file.module.functions i = some g) (hx : defined? file.module isFunc file.code i = some fixups)
     {oi : Std.Usize} (same : object f = oi.val) :

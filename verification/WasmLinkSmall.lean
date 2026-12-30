@@ -361,8 +361,9 @@ theorem refers {f i role here s} (h : link.Refers image f i role here s) :
   · exact .inr ⟨rfl, rfl, rfl⟩
 
 /-- **Each of its fields has a claim.** -/
-theorem claimed : ∀ t n f fixups fx, image.at t = some n → link.fields? t = some (f, fixups) → fx ∈ fixups → ∃ c, link.claim image f (t.here n) fx = .ok c := by
-  refine Link.claimed (fun o h => by cases Array.mem_singleton.mp h; exact ⟨fillable, expressible⟩) agree chosen ?_ ?_
+theorem claimed {r : Records} (h : Tables r) : ∀ t n f fixups fx, image.at t = some n → link.fields? t = some (f, fixups) → fx ∈ fixups → r.Fills f (t.here n) fx →
+    ∃ c, link.claim image f (t.here n) fx = .ok c := by
+  refine Link.claimed (out := out) (uses ▸ fits h) (fun o h => by cases Array.mem_singleton.mp h; exact ⟨fillable, expressible⟩) agree chosen ?_ ?_
   · intro f i name offset means
     obtain ⟨o, file, rest⟩ := bind_ok means
     obtain ⟨s, sym, _⟩ := bind_ok rest
@@ -381,18 +382,18 @@ theorem claimed : ∀ t n f fixups fx, image.at t = some n → link.fields? t = 
     obtain ⟨rfl, ⟨rfl, rfl, k⟩ | ⟨rfl, rfl, k⟩⟩ := refers h
     · exact {
         means := ⟨_, referent_function⟩, there := by rw [referent_function]; nofun, tagged := by rw [k]; nofun
-        stored := nofun, reaches := nofun, fixed := nofun, thread := nofun, place := nofun }
+        stored := nofun, reaches := nofun, fixed := nofun, place := nofun }
     · exact {
         means := ⟨_, referent_variable⟩, there := by rw [referent_variable]; nofun, tagged := by rw [k]; nofun
         stored := fun _ _ => ⟨rfl, fun t offset h => by cases address_variable.symm.trans h; rfl⟩
-        reaches := nofun, fixed := nofun, thread := nofun, place := nofun }
+        reaches := nofun, fixed := nofun, place := nofun }
 
-theorem filling : Filling link kept image where
+theorem filling {r : Records} (h : Tables r) : Filling link kept image r where
   files := by intro o mem; cases Array.mem_singleton.mp mem; exact fillable
   keeps := keeps
   numbers := numbers
   bounded := fun _ _ _ _ _ _ movable => by cases movable
-  claimed := claimed
+  claimed := claimed h
 
 theorem roomy : Roomy link image out where
   movable := by with_unfolding_all rfl

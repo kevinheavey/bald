@@ -143,7 +143,7 @@ theorem placed (bits : 2^34 ≤ Std.Usize.max) : ∃ code p, emit .alone input (
     change _ = CoreLink.single 10 ++ (CoreLink.Codec.u32.put c.size ++ c) at is
     rw [head, ← ByteArray.append_assoc, show LinkBytes.bytes (10#u8 :: 20#u8 :: contents_) = (CoreLink.single 10 ++ CoreLink.single 20) ++ LinkBytes.bytes contents_ by decide +kernel] at is
     exact ((ByteArray.append_right_inj _).mp is).symm
-  refine code_stage linked lengths contents around (table := table) rfl (fun v run => ?_) bits low (fun _ _ => rfl) WasmLink.Small.filling WasmPatchExample.laid
+  refine code_stage linked lengths contents around (table := table) rfl (fun v run => ?_) bits low (fun _ _ => rfl) (WasmLink.Small.filling WasmPatchExample.tables) WasmPatchExample.laid
     WasmPatchExample.files listed typed ?_
   · obtain rfl := Result.ok_injective (show ok (⟨.new _⟩ : alloc.vec.Vec Bool) = _ from run)
     rfl
