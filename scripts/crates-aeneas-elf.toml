@@ -2506,13 +2506,17 @@ cases = "GotRecordsCases"
 modules = { Straight = [], FileRows = [], GotWords = [], GotRecords = ["recorded", "other", "moved"], TlsRecords = ["offset", "negated", "block", "pair", "single", "descriptor", "signed", "nothing", "later"] }
 
 [output-content-tables]
-roots = ["crate::got::_::stored", "bald_got_types::_::thread_offset_span"]
-include = ["bald_got_types::GotTable", "bald_got_types::GotAddends", "bald_got_types::_::address_entry", "bald_got_types::_::thread_offset_span", "bald_got_types::_::entry_target", "bald_got_types::_::tpoff_entry", "bald_got_types::_::dtpoff_entry", "bald_got_types::words::_", "bald_layout_types::GlobalSet", "bald_layout_types::_::contains", "bald_resolve_types::GlobalValues", "bald_resolve_types::_::get", "bald_id::_", "bald_got_key::_", "bald_elf_types::_", "bald_elf_abi::_", "bald_input_types::_", "bald_reloc_scan::GF_BASE_REL", "bald_reloc_scan::GF_INTERPOSABLE", "bald_resolve_types::Resolution", "bald_resolve_types::Global", "bald_resolve_types::Definition", "bald_resolve_types::_::value"]
+roots = ["crate::got::_::stored", "crate::got::write_addresses", "bald_got_types::_::thread_offset_span"]
+include = ["bald_parallel_write::image::ImageMut", "bald_parallel_write::SharedMut", "bald_got_types::GotTable", "bald_got_types::GotAddends", "bald_got_types::_::address_entry", "bald_got_types::_::thread_offset_span", "bald_got_types::_::entry_target", "bald_got_types::_::tpoff_entry", "bald_got_types::_::dtpoff_entry", "bald_got_types::words::_", "bald_layout_types::GlobalSet", "bald_layout_types::_::contains", "bald_resolve_types::GlobalValues", "bald_resolve_types::_::get", "bald_id::_", "bald_got_key::_", "bald_elf_types::_", "bald_elf_abi::_", "bald_input_types::_", "bald_reloc_scan::GF_BASE_REL", "bald_reloc_scan::GF_INTERPOSABLE", "bald_resolve_types::Resolution", "bald_resolve_types::Global", "bald_resolve_types::Definition", "bald_resolve_types::_::value"]
 opaque = ["crate::got::undefined"]
 uses = ["output-dyn-records"]
+labels = true
 arbitrary = true
 cases = "GotStoresCases"
-modules = { Straight = [], FileRows = [], GotWords = [], GotStores = ["value", "target", "address", "offset", "negated", "block", "pair", "single", "left", "address_held", "offset_held", "pair_held"], GotStoresExample = ["example_words", "example_apart"], GotFilled = ["address_filled", "offset_filled", "pair_filled", "single_filled", "descriptor_filled"], GotFilledExample = ["example_filled"], PartialLoop = [], ParseRun = [], LoopRounds = [], MapRun = [], NumberedAll = ["every"], GotSpan = ["span_says", "span_left"], GotSpanExample = ["skipped"], DescriptorExample = ["descriptor_right", "words_apart", "numbers_stored"] }
+modules = { Straight = [], FileRows = [], GotWords = [], GotStores = ["value", "target", "address", "offset", "negated", "block", "pair", "single", "left", "address_held", "offset_held", "pair_held"], GotStoresExample = ["example_words", "example_apart"], GotFilled = ["address_filled", "offset_filled", "pair_filled", "single_filled", "descriptor_filled"], GotFilledExample = ["example_filled"], PartialLoop = [], ParseRun = [], LoopRounds = [], MapRun = [], NumberedAll = ["every"], GotSpan = ["span_says", "span_left"], GotSpanExample = ["skipped"], DescriptorExample = ["descriptor_right", "words_apart", "numbers_stored"], MutWalk = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], GotAddresses = ["quick_written", "quick_other", "quick_put"] }
+
+[output-content-tables.models]
+"bald_parallel_write.image.ImageMut.get_mut" = "fun out range => do let (bytes,back) ← core.slice.index.SliceIndexRangeUsizeSlice.get_mut range out.bytes.ptr; ok (bytes,fun bytes => { bytes := { out.bytes with ptr := back bytes } })"
 
 # Which words of the GOT the packed table of relocations has. The others are in `output-dyn-records`.
 [relr-collect]
