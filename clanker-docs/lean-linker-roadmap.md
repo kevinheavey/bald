@@ -3758,7 +3758,7 @@ the first of a link: it needs no other stage.
 
 1. The driver gives them the names of the files. [What it has to pass is stated in names](macho-link-claim.md#loading-archive-members) (`driver_is`, `driver_line`), and their numbers are proved. So are
    the names of each file (`names_searched`) and which names libraries hide (`hides_is`). Left are the loops around these functions, and the threads' last passes.
-2. `load_overrides` loads members for tentative names (`Choosing.improve`). `extract_is` covers its part of `extract`.
+2. `load_overrides` loads members for tentative names (`Choosing.improve`). `extract_is` covers its part of `extract`, and links where it finds none are covered (`run_idle`).
 3. `resolve` in `bald-macho-symbol-plan`. [What each name means is proved](macho-link-claim.md#which-definition-a-name-has), from the rows of the objects to `Selected.Fits.names`, and which library a name comes from. So is
    what the table of definitions holds before the aliases (`tables_hold`). Left are the threads that fill it, and the order of libraries in `plan_with_previous`.
 
