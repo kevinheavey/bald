@@ -441,6 +441,7 @@ impl<'tcx> Tr<'tcx> {
     /// Whether a function takes or returns an iterator, or returns a closure.
     pub fn expands(&self, sig: &ty::FnSig<'tcx>) -> bool {
         sig.inputs().iter().chain([&sig.output()]).any(|&t| self.is_iterator(t) && !self.stored_iterator(t))
+            || self.holds_pipe(sig.output())
             || matches!(sig.output().kind(), ty::Closure(..) | ty::FnDef(..))
             || sig.inputs().iter().any(|&t| self.closure_lends(t) || self.closure_takes_lent(t) || moves_view(t))
     }

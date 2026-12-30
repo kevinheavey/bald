@@ -154,6 +154,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } if self.tr.is_iterator(t.peel_refs()) => {
                 return self.pipeline(*arg);
             }
+            ExprKind::Match { .. } | ExprKind::Call { .. } if let Some(part) = self.unwrapped(inner)? => {
+                let crate::carried::Part::Pipe(pipe) = part else { return no(span, "an iterator") };
+                return Ok(pipe);
+            }
             ExprKind::Block { block } => {
                 let b = &thir[*block];
                 for stmt in &b.stmts {
@@ -292,6 +296,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return self.chunks(call, size, span);
         }
         if let Some(pipe) = self.pipe_place(e) {
+            return Ok(pipe);
+        }
+        if let Some(crate::carried::Part::Pipe(pipe)) = self.unwrapped(e)? {
             return Ok(pipe);
         }
         let from = self.tr.adt_is(t, "RangeFrom") && matches!(self.thir[self.peel(e)].kind, ExprKind::Adt(_));
@@ -2075,16 +2082,22 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let PatKind::Variant { subpatterns, .. } = &some.pattern.kind else { unreachable!() };
         let pat = &subpatterns[0].pattern;
         let scopes = self.scopes_of(whole);
-        let pipe = self.into_pipe_any(args[0])?;
-        let item = pipe.item;
         let hint = name_of(pat);
+        let turns = |cx: &mut Self, pipe: Pipe<'tcx>| {
+            let item = pipe.item;
+            cx.each(pipe, scopes.clone(), scopes.first().copied(), &hint, span, &mut |cx, text| {
+                cx.bind(pat, &text, item)?;
+                let lines = cx.body(some.body, true)?;
+                cx.out.extend(lines);
+                Ok(())
+            })
+        };
+        if let Some(perhaps) = self.flattened(args[0]) {
+            return self.each_carried(perhaps, span, turns);
+        }
+        let pipe = self.into_pipe_any(args[0])?;
         let vars = self.vars.clone();
-        self.each(pipe, scopes.clone(), scopes.first().copied(), &hint, span, &mut |cx, text| {
-            cx.bind(pat, &text, item)?;
-            let lines = cx.body(some.body, true)?;
-            cx.out.extend(lines);
-            Ok(())
-        })?;
+        turns(self, pipe)?;
         self.vars = vars;
         Ok(())
     }
