@@ -4,6 +4,7 @@ use bald_args_diagnostics::input_errors::{self, fail_on_all};
 use bald_input_load::{InputContext, mmap_input_meta};
 use bald_input_storage::par_collect_ok;
 use bald_llvm_lto::native::NativeInput;
+use bald_macho_archive_tentative::line::Line;
 use bald_macho_archive_tentative::{ROUNDS, load_overrides};
 use bald_macho_core::Arch;
 use bald_macho_driver_archive::{extract_archive_members_in, load_archive};
@@ -149,6 +150,7 @@ pub fn load<'link>(
         }
     }
     let flat_imports: FxHashSet<&[u8]> = roots[own_roots..].iter().copied().collect();
+    let mut line = Line::default();
     loop {
         let native_only = state.bitcode.is_empty() && state.bitcode_members.is_empty();
         run_lto(
@@ -273,8 +275,10 @@ pub fn load<'link>(
                 ),
             )
         };
-        let remaining = extract(objects, std::mem::take(&mut state.archive_members), &[])?;
-        state.archive_members = load_overrides(par, objects, remaining, (order, ROUNDS), &mut extract)?;
+        let first = objects.len();
+        let (remaining, places) = extract(objects, std::mem::take(&mut state.archive_members), &[])?;
+        line.note(first, places);
+        state.archive_members = load_overrides(par, objects, remaining, (order, ROUNDS), &mut line, &mut extract)?;
         // The members just loaded may name libraries of their own. What
         // those archives or force-loaded objects add is then resolved too.
         let before =

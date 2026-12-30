@@ -165,45 +165,51 @@ fn the_first_member_read_supplies_a_weak_definition() {
     }
 }
 
-/// A member that is loaded because it has data for a name that is only
-/// tentative storage so far, which ld64 does and ld64.lld doesn't. It is placed
-/// as any member that is loaded once all archives are known: after those that
-/// it loads itself, as ld64.lld does if the archive comes before the object
-/// that refers to the name.
+/// ld64.lld leaves out a member that has data for a name which is only
+/// tentative storage. Apple's linkers load it, and the new one places all files
+/// as on the command line, whichever loads which. Initializers run in that order.
 #[test]
-fn a_member_loaded_for_a_tentative_name_follows_those_it_loads() {
+fn a_member_loaded_for_a_tentative_name_has_its_place_on_the_command_line() {
     let Some(t) = Md::with_tools() else { return };
     let root = crate::support::puts_sdk(&t);
     for arch in ["arm64", "x86_64"] {
         let target = format!("{arch}-apple-macos11");
         let cc = |name: &str, src: &str| {
-            t.compile(&["clang", "-target", &target], &format!("{name}_{arch}.c"), src, &["-O1", "-fcommon"])
+            let source = format!(
+                "int puts(const char *);\n__attribute__((constructor)) void ctor_{name}(void) {{ puts(\"{name}\"); }}\n{src}"
+            );
+            t.compile(&["clang", "-target", &target], &format!("{name}_{arch}.c"), &source, &["-O1", "-fcommon"])
         };
-        let main = "__attribute__((weak)) int pick = 1;\nint main(void) { return value; }\n";
-        let tentative = cc("tentative", &format!("int value;\n{main}"));
-        let named = cc("named", &format!("extern int value;\n{main}"));
-        let initializer = |name: &str| {
-            format!(
-                "int puts(const char *);\n__attribute__((constructor)) void ctor_{name}(void) {{ puts(\"{name}\"); }}\n"
-            )
-        };
-        let data =
-            cc("data", &format!("int need(void);\nint value = 5;\nint (*use)(void) = need;\n{}", initializer("data")));
-        let need = cc("need", &format!("int need(void) {{ return 3; }}\n{}", initializer("need")));
-        for (tag, members) in [("before", [&need, &data]), ("after", [&data, &need])] {
-            // Without an index of symbols, ld64.lld loads every member.
-            let archive = t.path(&format!("lib{tag}_{arch}.a"));
-            crate::support::llvm_archive(&archive, &members.map(|m| m.as_path()));
-            let archive = archive.display().to_string();
-            let (tentative, named) = (tentative.display().to_string(), named.display().to_string());
+        let main = cc("main", "__attribute__((weak)) int pick = 1;\nint value;\nint main(void) { return value; }\n");
+        let members = [
+            ("data", cc("data", "int need(void);\nint value = 5;\nint (*use)(void) = need;\n")),
+            ("need", cc("need", "int more(void);\nint need(void) { return more(); }\n")),
+            ("more", cc("more", "int more(void) { return 3; }\n")),
+        ];
+        for (tag, archives) in [
+            ("needed_last", vec![vec![0, 1, 2]]),
+            ("needed_first", vec![vec![2, 1, 0]]),
+            ("mixed", vec![vec![1, 0, 2]]),
+            ("two", vec![vec![0], vec![2, 1]]),
+            ("three", vec![vec![1], vec![0], vec![2]]),
+        ] {
+            let mut inputs = vec![main.display().to_string()];
+            for (at, archive) in archives.iter().enumerate() {
+                let objects: Vec<_> = archive.iter().map(|&member: &usize| members[member].1.as_path()).collect();
+                inputs.push(t.archive(&format!("lib{tag}{at}_{arch}.a"), &objects).display().to_string());
+            }
+            let inputs: Vec<&str> = inputs.iter().map(String::as_str).collect();
             let reference = t.path(&format!("ref_{tag}_{arch}"));
-            let out = link(&reference_lld_path(Flavor::Ld64Lld), arch, &root, &reference, &[&archive, &named], false);
+            let out = link(&reference_lld_path(Flavor::Ld64Lld), arch, &root, &reference, &inputs, false);
             assert_success(&out, "reference ld64.lld");
-            let expected = observe(&reference).0;
-            assert_eq!(expected, ["_ctor_need", "_ctor_data"], "{arch} {tag}");
+            assert_eq!(observe(&reference).0, ["_ctor_main"], "{arch} {tag}");
+            let expected: Vec<_> = std::iter::once("main")
+                .chain(archives.iter().flatten().map(|&member| members[member].0))
+                .map(|name| format!("_ctor_{name}"))
+                .collect();
             let bald = t.path(&format!("bald_{tag}_{arch}"));
             for relink in [false, true] {
-                let out = link(&bald_executable(), arch, &root, &bald, &[&tentative, &archive], true);
+                let out = link(&bald_executable(), arch, &root, &bald, &inputs, true);
                 assert_success(&out, "bald");
                 assert_eq!(observe(&bald).0, expected, "{arch} {tag}, relink: {relink}");
             }

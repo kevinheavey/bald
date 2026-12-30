@@ -55,12 +55,15 @@ So a program that needs a name which nothing defines has no right image, and a l
 
 Linkers for macOS differ on what some commands select (`Rules`):
 
-| Rule | The Lean linker and LLD | Apple's linker | Bald |
+| Rule | The Lean linker and LLD | Apple's new linker | Bald |
 | --- | --- | --- | --- |
 | An archive member has data for a name that is only tentative storage so far | Stays out | Loaded | Loaded |
-| Contents and initializers of archive members | In the order of loading | As on the command line | As on the command line if an object follows an archive, else in the order of loading |
+| Contents and initializers of archive members | In the order of loading | As on the command line | As on the command line if an object follows an archive, or if the first rule loaded a member. Else in the order of loading |
 | Names that `-alias` renames load archive members | After the files | | Before them |
 | Public libraries that others only pass on are searched (`passedLast`) | Together with the first library that passes them on | [After the whole command line](#which-library-a-name-comes-from) | As Apple's |
+
+Bald ran the initializers of 35 small links in the same order as Apple's new linker (Xcode 26.6, 2026-12-30). In 33 of them a member replaces tentative storage. `ld-classic` also loads these
+members, but places all archive members after the objects, in the order in which it reads them.
 
 `Selects` allows each way for the first three. The last one could give a program another library than its command asks for, so the claim names the order: Bald has to follow Apple's,
 and `EquivalentIf false` and `MachoLinkClaimMain --lld` judge LLD and the Lean linker by theirs. The Lean linker can follow either (`reference_equivalent`).
@@ -97,15 +100,11 @@ The fixes:
 
 - Bald: tentative storage that replaces the weak definition of a library which `-dead_strip_dylibs` leaves out was not announced to dyld.
 - Bald: the order in which members were loaded for an alias in an object (`N_INDR`) and its other references depended on whether Bald had parsed the member or only scanned its symbols.
-- Bald: an archive member that is loaded for its data under a tentative name came before those that it needs, unlike any other member, and so did its initializers.
+- Bald: an archive member that is loaded for its data under a tentative name came before all others that were loaded then, and so did its initializers (random link 21096). Now such a link has the
+  order of the command line, as with Apple's new linker. LLD loads no such member.
 - The Lean linker: a name that several libraries define came from the first, even if its definition is weak there and a later library has a strong one. Bald and LLD take the strong one.
 - The Lean linker: with `-undefined dynamic_lookup`, a pattern of `-exported_symbol` counted as a name, and exporting a name of no library was an error.
 - The Lean linker: a name on the command line now counts as needed, even if all files can do without it. Bald and LLD already did that.
-
-### Open
-
-Bald runs initializers in an order that no other linker has if an archive member is loaded for its data under a tentative name, and then loads others itself: that
-member comes before those that it needs. The claim refuses this. Random link 21096 shows it.
 
 ### Where LLD differs
 
