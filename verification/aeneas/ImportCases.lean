@@ -82,6 +82,8 @@ def moved_plan := shown (do
     ok (.Ok u)
   | .Err e => ok (.Err e))
 
+/-- Rows from 40 on, slots from 100 and the rest from 200, in a table that has others. -/
+def ImportMixed := (shown (plan_mixed_inner sample 40#u64 100#u64 200#u64 8#u64 false)).map fun p => p.2.2.2.2.map fun d => (d.2.1,d.2.2.1)
 def ImportLibraries := plan.map fun p => p.2.2.2.2.map fun d => (d.1,d.2.2.2.2.2.map (·.1))
 def ImportEnds := plan.map fun p => (p.2.1,p.2.2.2.2.map fun d => (d.2.1,d.2.2.1))
 def ImportFirst := plan.map fun p => (p.2.2.1,p.2.2.2.2.map fun d => d.2.2.2.1)

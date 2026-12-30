@@ -57,9 +57,9 @@ theorem string_cells : ∀ {ds : List DllPlan} {a b : Nat}, Strung a ds b → �
 /-- Where the parts of a library are: its row, its tables, its hints from `h` on, and its name. -/
 structure Own (w : Nat) (d : DllPlan) (h : Nat → Nat) (hints last : Nat) : Prop where
   up : Monotone h
-  tables : d.ilt_off.val+(d.imports.val.length+1)*w ≤ d.iat_off.val
-  row : d.descriptor_off.val+20 ≤ d.ilt_off.val
-  text : d.iat_off.val+(d.imports.val.length+1)*w ≤ h 0
+  tables : d.ilt_off.val+(d.imports.val.length+1)*w ≤ d.iat_off.val ∨ d.iat_off.val+(d.imports.val.length+1)*w ≤ d.ilt_off.val
+  row : d.descriptor_off.val+20 ≤ d.ilt_off.val ∧ d.descriptor_off.val+20 ≤ d.iat_off.val
+  text : d.iat_off.val+(d.imports.val.length+1)*w ≤ h 0 ∧ d.ilt_off.val+(d.imports.val.length+1)*w ≤ h 0
   hints_end : h d.imports.val.length = hints
   label : hints ≤ d.name_rva_off.val
   room : d.name_rva_off.val+d.name.bytes.val.length+1 ≤ last
@@ -242,9 +242,9 @@ private theorem import_at {ds : List DllPlan} {j k : Nat} {d : DllPlan} {p : Imp
   rw [this,List.getElem?_append_left (List.getElem?_eq_some_iff.mp there).1]
   exact there
 
-/-- **An arranged table has its parts apart, and room for all.** The lookup tables come after the rows, and the address tables after those. -/
-theorem table_clear {size ilt iat w : Nat} {gs : List Library} {t : Idata} (h : Arranged 0 size ilt iat w gs t) (rows : 20*gs.length+20 ≤ ilt)
-    (addresses : ilt+room w gs ≤ iat) (rva iatRva : Nat) :
+/-- **An arranged table has its parts apart, and room for all.** The tables come after the rows, in either order. -/
+theorem table_clear {dir_ size ilt iat w : Nat} {gs : List Library} {t : Idata} (h : Arranged dir_ size ilt iat w gs t)
+    (rows : dir_+(20*gs.length+20) ≤ ilt ∧ dir_+(20*gs.length+20) ≤ iat) (addresses : ilt+room w gs ≤ iat ∨ iat+room w gs ≤ ilt) (rva iatRva : Nat) :
     (table w rva iatRva t).Pairwise Clear ∧ ∀ p ∈ table w rva iatRva t, p.off+p.bytes.length ≤ t.size.val := by
   obtain ⟨first,second,f1,f2,f3,hinted,strung⟩ := h.texts
   obtain ⟨H,hup,h0,hn,heach⟩ := hint_cells hinted
@@ -253,7 +253,7 @@ theorem table_clear {size ilt iat w : Nat} {gs : List Library} {t : Idata} (h : 
   have dir := h.directory
   have whole : room w (gs.take gs.length) = room w gs := by rw [List.take_length]
   have total : before t.dlls.val t.dlls.val.length = (t.dlls.val.flatMap fun d => d.imports.val).length := by unfold before; rw [List.take_length]
-  have cells : Cells (fun j => 20*j) (fun j => ilt+room w (gs.take j)) (fun j => iat+room w (gs.take j)) (fun j => H (before t.dlls.val j)) N gs.length t.size.val := by
+  have cells : Cells (fun j => dir_+20*j) (fun j => ilt+room w (gs.take j)) (fun j => iat+room w (gs.take j)) (fun j => H (before t.dlls.val j)) N gs.length t.size.val := by
     refine ⟨fun a b le => by omega,fun a b le => by have := room_up gs w le; dsimp only at this ⊢; omega,
       fun a b le => by have := room_up gs w le; dsimp only at this ⊢; omega,fun a b le => hup (before_up _ le),nup,?_,?_,?_,?_,?_⟩
     · omega
@@ -263,7 +263,7 @@ theorem table_clear {size ilt iat w : Nat} {gs : List Library} {t : Idata} (h : 
     · rw [← count,total,hn,n0]
     · rw [← count,nn]
   have own (j : Nat) (d : DllPlan) (at_ : t.dlls.val[j]? = some d) : Own w d (fun k => H (before t.dlls.val j+k)) (H (before t.dlls.val (j+1))) (N (j+1)) ∧
-      ∀ p ∈ dllParts w rva iatRva d, Inside (fun j => 20*j) (fun j => ilt+room w (gs.take j)) (fun j => iat+room w (gs.take j)) (fun j => H (before t.dlls.val j)) N j p := by
+      ∀ p ∈ dllParts w rva iatRva d, Inside (fun j => dir_+20*j) (fun j => ilt+room w (gs.take j)) (fun j => iat+room w (gs.take j)) (fun j => H (before t.dlls.val j)) N j p := by
     have small : j < gs.length := by rw [← count]; exact (List.getElem?_eq_some_iff.mp at_).1
     obtain ⟨e,there,fits⟩ := h.placed j _ (List.getElem?_eq_getElem small)
     cases Option.some.inj (at_.symm.trans there)
@@ -280,8 +280,8 @@ theorem table_clear {size ilt iat w : Nat} {gs : List Library} {t : Idata} (h : 
     have own : Own w d (fun k => H (before t.dlls.val j+k)) (H (before t.dlls.val (j+1))) (N (j+1)) := by
       refine ⟨fun a b le => hup (by omega),?_,?_,?_,by rw [before_next at_],by omega,by omega,fun k p at' no => heach _ p (import_at at_ at') no⟩
       · rw [fits.ilt,fits.iat,len]; omega
-      · rw [fits.row,fits.ilt]; omega
-      · rw [fits.iat,len]; omega
+      · rw [fits.row,fits.ilt,fits.iat]; omega
+      · rw [fits.iat,fits.ilt,len]; omega
     refine ⟨own,fun p mem => ?_⟩
     have := own_in own mem
     rw [fits.row,fits.ilt,fits.iat,len,label.1] at this
@@ -290,7 +290,7 @@ theorem table_clear {size ilt iat w : Nat} {gs : List Library} {t : Idata} (h : 
     rw [next]
     simp only [Nat.add_zero] at this
     omega
-  have null_in : Inside (fun j => 20*j) (fun j => ilt+room w (gs.take j)) (fun j => iat+room w (gs.take j)) (fun j => H (before t.dlls.val j)) N gs.length (nullPart t) := by
+  have null_in : Inside (fun j => dir_+20*j) (fun j => ilt+room w (gs.take j)) (fun j => iat+room w (gs.take j)) (fun j => H (before t.dlls.val j)) N gs.length (nullPart t) := by
     left
     simp only [nullPart,List.length_replicate,dir,count]
     omega

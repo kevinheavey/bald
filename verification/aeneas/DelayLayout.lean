@@ -356,8 +356,8 @@ theorem tables_laid (h : Arranged machine gs t) (some_ : gs.length ≠ 0) (place
     refine ⟨fun a b le => by omega,fun a b le => by have := room_up gs (width machine) le; dsimp only at this ⊢; omega,
       fun a b le => Nat.le_refl _,fun a b le => hup (before_up _ le),nup,?_,?_,?_,?_,?_⟩
     · omega
-    · rw [whole]
-    · rw [start,h0]
+    · rw [whole]; exact .inl (Nat.le_refl _)
+    · rw [start,h0,whole]; exact ⟨Nat.le_refl _,Nat.le_refl _⟩
     · rw [← count,total,hn,n0]
     · rw [← count,nn]
   have owns {j : Nat} {d : Dll} (at' : t.dlls.val[j]? = some d) : Own (width machine) d (fun k => H (before t.dlls.val j+k)) (H (before t.dlls.val (j+1))) (N (j+1)) ∧

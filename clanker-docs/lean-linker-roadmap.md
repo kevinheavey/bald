@@ -3836,7 +3836,8 @@ random DLLs test them.
 
 1. Which definitions `--export-all-symbols` exports (`add_all_symbols`, and the filter in `bald-pe-auto-export`), `--kill-at`, and the decorated names of targets (`stdcall_names`, `decorate_targets` in `bald-pe-write-exports`).
 2. What `imported` takes from the layout: the bytes of tables and code are at the addresses that they were made for.
-3. Import libraries of the older kind: that Bald puts the pieces of a DLL next to each other (`Pieces`, with stream 147), and the rows that it adds between them (`plan_mixed`).
+3. Import libraries of the older kind: that Bald puts the pieces of a DLL next to each other (`Pieces`, with stream 147). The rows that it adds behind them are proved
+   ([ImportMixed](../verification/aeneas/ImportMixed.lean)), but not the code that makes room for them (`merge_traditional_imports`).
    Proved: the key that Bald sorts them by keeps a DLL's pieces together, the front first and the end last ([PeImportKey](../verification/aeneas/PeImportKey.lean)), and pieces that
    follow each other give each entry and its slot the same index ([PeLinkRuns](../verification/PeLinkRuns.lean)). Open: which role and DLL an object has, and the two sorts
    themselves (`order` and `short_names` in `bald-pe-section-order`).
