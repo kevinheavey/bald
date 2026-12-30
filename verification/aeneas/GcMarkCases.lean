@@ -120,37 +120,40 @@ private def frameBytes : Slice Std.U8 :=
 /-- Section 0 refers to symbols 1 and 3. Section 1 holds `frameBytes`, whose CIE refers to symbol 2 and whose FDE to symbol 3, but
 its table is in the wrong order: the sort turns a table around. The cache of targets is always empty. -/
 instance : Calls Unit where
-  function0 := by intros; exact fail .undef -- fmt
-  function1 := by intros; exact fail .undef -- fmt
-  function2 := by intros; exact fail .undef -- ext_context
-  function3 := by intros; exact fail .undef -- ext_context
-  function4 := by intros; exact fail .undef -- with_context
-  function5 := by intros; exact fail .undef -- decode_for
-  function6 _ _ _ _ := ok (.new _) -- drain_pre, which empties the worklist
-  function7 _ _ _ fdes := if fdes.groups.val.length = 0 then fail .panic else ok () -- fde_fixpoint
-  function8 _ _ := ok none
-  function9 _ _ _ := ok ()
-  function10 := by intros; exact ok (.new _) -- cast_slice
-  function11 := ok false -- has_popcnt
-  function12 _ := ok false -- LinkStorage.lld_input_validation
-  function13 := by intros; exact fail .undef -- section_name
-  function14 := ok
-  function15 _ _ _ _ := ok (.Ok ())
-  function16 _ t _ := ok (t,(0#u32,0#u64))
-  function17 := by intros; exact fail .undef -- get
-  function18 _ := ok true
-  function19 := ok 2#usize -- current_num_threads
-  function20 _ i := ok (.Ok (.Full (if i = 0#usize then .from [⟨0#u64,4294967297#u64,0#i64⟩,⟨8#u64,12884901889#u64,0#i64⟩] (by simp; scalar_tac)
+  function0 _ := ok 1#usize -- align_of
+  function1 _ := ok true -- needs_drop
+  function2 := by intros; exact fail .undef -- fmt
+  function3 := by intros; exact fail .undef -- fmt
+  function4 b := ok (b,id) -- new
+  function5 _ := ok false -- into_inner
+  function6 _ _ _ := ok () -- store
+  function7 := by intros; exact fail .undef -- ext_context
+  function8 := by intros; exact fail .undef -- ext_context
+  function9 := by intros; exact fail .undef -- decode_for
+  function10 _ _ _ _ := ok (.new _) -- drain_pre, which empties the worklist
+  function11 _ _ _ fdes := if fdes.groups.val.length = 0 then fail .panic else ok () -- fde_fixpoint
+  function12 _ _ := ok none
+  function13 _ _ _ := ok ()
+  function14 := by intros; exact ok (.new _) -- cast_slice
+  function15 := ok false -- has_popcnt
+  function16 _ := ok false -- LinkStorage.lld_input_validation
+  function17 := by intros; exact fail .undef -- section_name
+  function18 := ok
+  function19 _ _ _ _ := ok (.Ok ())
+  function20 _ t _ := ok (t,(0#u32,0#u64))
+  function21 := by intros; exact fail .undef -- get
+  function22 _ := ok true
+  function23 := ok 2#usize -- current_num_threads
+  function24 _ i := ok (.Ok (.Full (if i = 0#usize then .from [⟨0#u64,4294967297#u64,0#i64⟩,⟨8#u64,12884901889#u64,0#i64⟩] (by simp; scalar_tac)
     else .from [⟨20#u64,12884901889#u64,0#i64⟩,⟨8#u64,8589934593#u64,0#i64⟩] (by simp; scalar_tac))))
-  function21 t v := match t with
+  function25 t v := match t with
     | .Full rows => ok (.Full (.from rows.val.reverse (by simp)),v)
     | t => ok (t,v)
-  function22 _ _ := ok (.Ok frameBytes)
-  function23 s _ := ok s
-  function24 _ _ _ _ := ok () -- record_gcpre
-  function25 _ _ := ok none -- gcpre
-  function26 _ := ok () -- read
-  function27 := by intros; exact fail .undef -- par_collect_ok
+  function26 _ _ := ok (.Ok frameBytes)
+  function27 s _ := ok s
+  function28 _ _ _ _ := ok () -- record_gcpre
+  function29 _ _ := ok none -- gcpre
+  function30 _ := ok () -- read
 
 private def symbol (section_ : Std.U16) : bald_elf_abi.Sym := ⟨0#u32,0#u8,0#u8,section_,0#u64,0#u64⟩
 
@@ -563,5 +566,16 @@ private def loaded : bald_input_types.ObjectFile := { scanned with
 def FileTables : Option (List Nat × List Nat) := tables loaded
 
 def FileTables.end := FileTables
+
+/-- Two files, of which the second has an `.eh_frame`: their edges, the pinned sections, and the groups of unwind records with their files. -/
+def AllTables : Option (List (List Nat) × List (Nat × Nat) × List (Nat × Nat × Nat)) :=
+  match (bald_gc_pre.precompute .alone () () (.from [loaded,{loaded with sec_class := .from [(49#u8 : Std.U8),81#u8] (by simp; scalar_tac)}] (by simp; scalar_tac))).match with
+  | .ok (.Ok p) => some (p.per_file.val.map (fun g : bald_gc_edges.GcFileEdges => g.edges.val.map (UScalar.val (ty := .U32))),
+      p.pinned.val.map (fun s : bald_input_types.InputSectionId => (UScalar.val (ty := .U32) s.file,UScalar.val (ty := .U32) s.section)),
+      p.fde_groups.val.map (fun g : bald_gc_pre.FdeGroup => (UScalar.val (ty := .U32) g.file,UScalar.val (ty := .U32) g.start,UScalar.val (ty := .U32) g.end)))
+  | _ => none
+
+def AllTables.pins := AllTables
+def AllTables.groups := AllTables
 
 end GcMarkCases

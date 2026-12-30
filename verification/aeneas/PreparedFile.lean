@@ -202,6 +202,12 @@ private theorem closed_of {w : Writers} {c c' : directory.Complete} {b} {rank ra
   rw [same,offsets,← count,List.set_eq_take_append_cons_drop,ite_eq_left (by omega),List.drop_of_length_le (by omega)]
   simp
 
+private theorem Closed.ranked {w : Writers} {f : FilePre} (closed : Closed w f) (room : 64 * w.referenced.words.val.length < 2^32) :
+    DenseRank.Ranked f.referenced.val f.rank.val := by
+  obtain ⟨edges,rank,rank',_,size,run,is⟩ := closed.renumber
+  rw [closed.referenced,is]
+  exact DenseRank.rank_exact size room run
+
 private theorem made_of {obj : bald_input_types.ObjectFile (σ := σ)} (sound : ScanRows.Sound obj)
     (under : ∀ si : Std.Usize, si.val < obj.sections.val.length → Under (σ := σ) obj si) {w0 w : Writers} (fresh : Fresh w0)
     (scan : scan_sections writers obj ⟨0#usize,Slice.len obj.sections⟩ w0 = ok (.Ok (),w) ∨ ReplayTables.Replayed (σ := σ) obj 0#usize w0 (Slice.len obj.sections) w)
@@ -244,7 +250,7 @@ private theorem rounds {I T E : Type} {it : core.iter.traits.iterator.Iterator I
       cases ok_injective run
 
 /-- If no result is an error, `collect` gives all values in order. -/
-private theorem collected {T : Type} {v : alloc.vec.Vec (core.result.Result T anyhow.Error)} {out : alloc.vec.Vec T}
+theorem collected {T : Type} {v : alloc.vec.Vec (core.result.Result T anyhow.Error)} {out : alloc.vec.Vec T}
     (run : core.iter.traits.iterator.Iterator.collect.default (core.iter.traits.iterator.IteratorVecIntoIter _)
       (core.result.Result.Insts.CoreIterTraitsCollectFromIteratorResult anyhow.Error (core.iter.traits.collect.FromIteratorVec T)) v = ok (.Ok out)) :
     v.val = out.val.map .Ok := by
@@ -415,11 +421,12 @@ local macro "closing" w:term "," scan:term : tactic => `(tactic| (
     have zero := (Prod.mk.inj (ok_injective zero)).1
     rw [← zero,Slice.from_val,List.length_replicate]
     have room : (Slice.len (Writers.referenced $w).words).val < Std.Usize.max :=
-      Nat.lt_of_lt_of_le (m := 2^25 + 1) (Nat.lt_of_le_of_lt (Nat.le_of_eq (congrArg Prod.fst kept_)) words.1) (by scalar_tac)
+      Nat.lt_of_lt_of_le (m := 2^25 + 1) (Nat.lt_of_le_of_lt (Nat.le_of_eq (congrArg Prod.fst kept_)) words.1.1) (by scalar_tac)
     exact next_up room (by first | exact .inl up | exact .inr (ok_injective up))
   have closed := closed_of ends grown ranks (f := ⟨g,(Writers.referenced $w).words,rank',flat_,flatq,flatp,col⟩) rfl rfl rfl (by rw [← flat2.1]; simp [alloc.vec.Vec.deref])
     (by rw [← flat1.1]; simp [alloc.vec.Vec.deref])
-  exact ⟨$w,made_of sound under fresh.1 $scan few.1 kept_ words closed,rfl,closed.pinned,closed.fdes,companions⟩))
+  exact ⟨$w,made_of sound under fresh.1 $scan few.1 kept_ words.1 closed,rfl,closed.pinned,closed.fdes,companions,closed.ranked (by have := congrArg Prod.fst kept_; have := words.1.1; simp only [sizes] at *; omega),
+    Nat.le_trans words.2 (Nat.le_of_eq (congrArg (64 * ·) (congrArg Prod.fst kept_).symm))⟩))
 
 set_option hygiene false in
 /-- One scan of all sections. -/
@@ -443,10 +450,20 @@ local macro "serially" : tactic => `(tactic| (
   have kept_ := serial scan
   closing w,(.inl scan)))
 
+/-- What `file_pre` hands on of a file, if `w` is what its scan left. -/
+structure Prepared (obj : bald_input_types.ObjectFile (σ := σ)) (f : FilePre) (w : Writers) : Prop where
+  made : PreparedScan.Made obj w f.edges
+  referenced : f.referenced = w.referenced.words
+  pinned : f.pinned.val = w.pinned.val
+  fdes : f.fdes.val = w.fdes.val
+  companions : group_companions obj w.collectable.words = ok f.collectable
+  ranked : DenseRank.Ranked f.referenced.val f.rank.val
+  /-- Each symbol of the file has a bit. -/
+  room : obj.symbols.val.length ≤ 64 * f.referenced.val.length
+
 theorem made {par : Par} {storage : bald_input_storage.LinkStorage (σ := σ)} {cache : bald_input_cache_state.CacheRecorder} {obj : bald_input_types.ObjectFile} {f : FilePre}
     (cold : Uncached cache obj) (sound : ScanRows.Sound obj) (under : ∀ si : Std.Usize, si.val < obj.sections.val.length → Under (σ := σ) obj si)
-    (run : file_pre par storage cache obj = ok (.Ok f)) : ∃ w, PreparedScan.Made obj w f.edges ∧ f.referenced = w.referenced.words ∧
-      f.pinned.val = w.pinned.val ∧ f.fdes.val = w.fdes.val ∧ group_companions obj w.collectable.words = ok f.collectable := by
+    (run : file_pre par storage cache obj = ok (.Ok f)) : ∃ w, Prepared obj f w := by
   unfold file_pre at run
   replace run := split run
   obtain ⟨lld,_,run⟩ := run
@@ -540,7 +557,7 @@ theorem made {par : Par} {storage : bald_input_storage.LinkStorage (σ := σ)} {
     · intro x mem
       rw [Slice.from_val] at mem
       exact List.eq_of_mem_replicate mem
-  have words : n2.val < 2^25 + 1 ∧ n4.val < 2^25 + 1 := by
+  have words : (n2.val < 2^25 + 1 ∧ n4.val < 2^25 + 1) ∧ obj.symbols.val.length ≤ 64 * n2.val := by
     obtain ⟨a,run1,is1⟩ := Straight.result (core.num.Usize.div_ceil.spec_bounds (Slice.len obj.symbols) 64#usize (by decide))
     obtain ⟨b,run2,is2⟩ := Straight.result (core.num.Usize.div_ceil.spec_bounds (Slice.len obj.sections) 64#usize (by decide))
     rw [n2_] at run1
