@@ -146,56 +146,6 @@ fn define(
     Ok(())
 }
 
-/// The symbols of `refs` that are tables, in their order.
-fn table_symbols(objects: &[Object<'_>], refs: &[Ref]) -> Vec<Ref> {
-    let mut tables = vec![];
-    for &r in refs {
-        if objects[r.0].symbols[r.1].kind == 5 {
-            tables.push(r);
-        }
-    }
-    tables
-}
-
-/// As in wasm-ld, a shared library also imports its public weak tables, for the loader to override, while code uses its own.
-fn import_weak<'a>(
-    objects: &[Object<'a>],
-    type_maps: &[Vec<u32>],
-    tables: &[Ref],
-    imports: &mut Vec<(Import<'a>, TableType)>,
-) -> Result<()> {
-    for &r in tables {
-        let s = &objects[r.0].symbols[r.1];
-        if !s.undefined() && s.weak() && !s.local() && s.flags & 4 == 0 && s.name != INDIRECT {
-            let ty = output_type(objects, type_maps, r, s.index)?;
-            imports.push((Import { module: "env", name: s.name, ty: 0 }, ty));
-        }
-    }
-    Ok(())
-}
-
-/// Whether the table of functions comes before tables that objects define. Legacy MVP objects pin it to index zero. Explicit table symbols
-/// permit input tables to come first.
-fn functions_first(objects: &[Object<'_>], tables: &[Ref], imports: u32) -> Result<bool> {
-    if imports == 0 && tables.iter().any(|r| !objects[r.0].symbols[r.1].undefined()) {
-        for o in objects {
-            if pins_indirect(o)? {
-                return Ok(true);
-            }
-        }
-    }
-    Ok(false)
-}
-
-/// Give the number of the table of functions to the symbols that name it.
-fn name_indirect(objects: &[Object<'_>], tables: &[Ref], index: u32, values: &mut HashMap<Ref, u32>) {
-    for &r in tables {
-        if objects[r.0].symbols[r.1].name == INDIRECT {
-            values.insert(r, index);
-        }
-    }
-}
-
 impl<'a> Tables<'a> {
     pub fn layout(
         objects: &[Object<'a>],
@@ -206,21 +156,37 @@ impl<'a> Tables<'a> {
         shared: bool,
     ) -> Result<Self> {
         let mut out = Self { imports: vec![], definitions: vec![], values: HashMap::new(), indirect: None };
-        let mut own = None;
-        match indirect {
-            Some((true, ty)) => {
-                out.imports.push((Import { module: "env", name: INDIRECT, ty: 0 }, ty));
-                out.indirect = Some(0);
-            }
-            Some((false, ty)) => own = Some(ty),
-            None => {}
+        if let Some((true, ty)) = &indirect {
+            out.imports.push((Import { module: "env", name: INDIRECT, ty: 0 }, ty.clone()));
+            out.indirect = Some(0);
         }
         // Few symbols are tables, so look for them once.
-        let tables = table_symbols(objects, refs);
+        let tables: Vec<Ref> = refs.iter().copied().filter(|r| objects[r.0].symbols[r.1].kind == 5).collect();
         define_imports(objects, type_maps, &tables, names, &mut out.imports, &mut out.values)?;
-        import_weak(objects, type_maps, if shared { &tables } else { &[] }, &mut out.imports)?;
+        // As in wasm-ld, a shared library also imports its public weak
+        // tables, for the loader to override, while code uses its own.
+        for &r in tables.iter().filter(|_| shared) {
+            let s = &objects[r.0].symbols[r.1];
+            if !s.undefined() && s.weak() && !s.local() && s.flags & 4 == 0 && s.name != INDIRECT {
+                out.imports.push((
+                    Import { module: "env", name: s.name, ty: 0 },
+                    output_type(objects, type_maps, r, s.index)?,
+                ));
+            }
+        }
+        // Legacy MVP objects pin the function table to index zero.
+        // Explicit table symbols permit input tables to come first.
         let base = out.imports.len() as u32;
-        let first = functions_first(objects, &tables, base)?;
+        let own = indirect.filter(|(import, _)| !import).map(|(_, ty)| ty);
+        let mut first = false;
+        if own.is_some() && base == 0 && tables.iter().any(|r| !objects[r.0].symbols[r.1].undefined()) {
+            for o in objects {
+                if pins_indirect(o)? {
+                    first = true;
+                    break;
+                }
+            }
+        }
         let (before, after) = if first { (own, None) } else { (None, own) };
         if let Some(ty) = before {
             out.indirect = Some(base);
@@ -232,7 +198,11 @@ impl<'a> Tables<'a> {
             out.definitions.push(ty);
         }
         if let Some(index) = out.indirect {
-            name_indirect(objects, &tables, index, &mut out.values);
+            for r in tables {
+                if objects[r.0].symbols[r.1].name == INDIRECT {
+                    out.values.insert(r, index);
+                }
+            }
         }
         Ok(out)
     }

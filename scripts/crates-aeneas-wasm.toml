@@ -549,14 +549,15 @@ fun lengths value => do
 # The numbers of tables that objects define.
 [wasm-tables]
 roots = ["crate::tables::_::layout", "crate::tables::check_old"]
-opaque = ["crate::tables::uses_first_table", "crate::tables::functions_first"]
+opaque = ["crate::tables::uses_first_table"]
 include = ["bald_wasm_object::object::_::undefined", "bald_wasm_object::object::_::clone", "bald_wasm_import_names::spelling", "bald_wasm_types::table_type::INDIRECT", "bald_wasm_types::table_type::_::clone", "bald_wasm_types::table_type::_::eq"]
 labels = true
 arbitrary = true
 cases = "WasmTableCases"
-modules = { Straight = [], PartialLoop = [], WasmCut = [], WasmTablePlaces = ["define_ok"], WasmTableImports = ["imports_ok"], WasmTableOld = ["old_ok"], WasmTableLaid = ["symbols_ok", "weak_ok", "named_ok", "name_ok", "layout_ok"], WasmTableCases = [], WasmTableExample = ["defined", "imported", "laid"] }
+modules = { Straight = [], PartialLoop = [], WasmCut = [], WasmTablePlaces = ["define_ok"], WasmTableImports = ["imports_ok"], WasmTableOld = ["old_ok"], WasmRun = [], WasmTableLaid = ["symbols_ok", "named_ok", "name_ok", "layout_ok"], WasmTableCases = [], WasmTableExample = ["defined", "imported", "laid"] }
 
 [wasm-tables.models]
+"Shared0Bool.Insts.CoreOpsBitNotBool.not" = "fun b => ok (!b)"
 "Str.Insts.CoreHashHash.hash" = "fail"
 "TupleTBC.Insts.CoreHashHash.hash" = "fail"
 "Shared0T.Insts.CoreHashHash.hash" = "fail"
