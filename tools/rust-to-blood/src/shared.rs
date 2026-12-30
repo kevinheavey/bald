@@ -95,7 +95,9 @@ impl<'tcx> Tr<'tcx> {
     /// `T` of a `OnceCell<T>` or `OnceLock<T>`.
     pub fn once_of(&self, t: Ty<'tcx>) -> Option<Ty<'tcx>> {
         let ty::Adt(def, args) = t.kind() else { return None };
-        matches!(self.path(def.did()).as_str(), "std::cell::OnceCell" | "std::sync::OnceLock").then(|| args.type_at(0))
+        matches!(self.path(def.did()).as_str(), "std::cell::OnceCell" | "std::sync::OnceLock")
+            .then(|| args.type_at(0))
+            .or_else(|| self.seeded_of(t))
     }
 
     /// Whether a value is only data: its end has no effect, and what can change in it
@@ -159,6 +161,9 @@ impl<'tcx> Tr<'tcx> {
 
     /// Whether Blood can copy a value, which it can't if a cell is in it.
     pub fn holds_cell(&self, t: Ty<'tcx>, seen: &mut HashSet<Ty<'tcx>>) -> bool {
+        if self.seeded_of(t).is_some() {
+            return true;
+        }
         if !seen.insert(t) {
             return false;
         }
@@ -402,6 +407,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let texts = self.operands(args, |cx, i, e| if i == 0 { cx.place(e) } else { cx.val(e) })?;
                 format!("rs.once_set({}, {})", texts[0], texts[1])
             }
+            "wait" => format!("rs.once_ready({}.get())", atom(&self.place(args[0])?)),
             "take" => format!("{}.replace(.None)", atom(&self.mut_place(args[0])?)),
             "into_inner" => format!("std.cell.Cell.into_inner({})", self.val(args[0])?),
             "get_or_init" => {

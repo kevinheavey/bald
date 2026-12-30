@@ -75,7 +75,7 @@ impl<'tcx> Tr<'tcx> {
         };
         let ty::Adt(owner, _) = tcx.type_of(parent).instantiate_identity().skip_norm_wip().kind() else { return false };
         matches!(self.path(owner.did()).as_str(), "std::cell::OnceCell" | "std::sync::OnceLock")
-            && matches!(tcx.item_name(def).as_str(), "get" | "get_or_init")
+            && matches!(tcx.item_name(def).as_str(), "get" | "get_or_init" | "wait")
     }
 
     /// Look at the body of a function and those of the closures in it.
@@ -106,7 +106,10 @@ impl<'tcx> Tr<'tcx> {
         let output = self.tcx.fn_sig(def).instantiate_identity().skip_norm_wip().skip_binder().output();
         // One that is a number or the like is a copy.
         let small = |t: Ty<'tcx>| t.is_ref() && (t.peel_refs().is_scalar());
-        let refers = |t: Ty<'tcx>| t.is_ref() && !small(t) || t.is_adt() && self.may_refer(t);
+        let refers = |t: Ty<'tcx>| {
+            // What is given for a type parameter can refer to something.
+            t.is_ref() && !small(t) || t.is_adt() && self.may_refer(t) || matches!(t.kind(), ty::Param(_))
+        };
         if !output.walk().any(|a| a.as_type().is_some_and(refers)) {
             return false;
         }
@@ -123,6 +126,12 @@ impl<'tcx> Tr<'tcx> {
                     let found = ty::Instance::try_resolve(self.tcx, env, callee, generic.skip_binder());
                     let found = found.ok().flatten().map_or(callee, |f| f.def_id());
                     called.push((found, e.ty, shared));
+                    // `.map(Self::get)`
+                    for &arg in args.iter() {
+                        if let ty::FnDef(passed, _) = *thir[arg].ty.kind() {
+                            called.push((passed, e.ty, false));
+                        }
+                    }
                 }
             }
         });
@@ -130,6 +139,9 @@ impl<'tcx> Tr<'tcx> {
             if shared && self.path(callee).ends_with("deref") {
                 self.map_lent.insert(def);
                 return true;
+            }
+            if self.lends_seeded(callee) {
+                return self.may_refer(given);
             }
             if self.borrows_once(callee) {
                 let of = given.walk().filter_map(|a| a.as_type()).find(|t| t.is_ref());
@@ -325,7 +337,7 @@ impl<'tcx> Cx<'_, 'tcx> {
     }
 
     /// Take the value out of a cell, if it has one, into a variable that puts it back.
-    fn take_held(&mut self, cell: &str, inner: Ty<'tcx>, full: bool, brief: bool, span: Span) -> R<String> {
+    pub fn take_held(&mut self, cell: &str, inner: Ty<'tcx>, full: bool, brief: bool, span: Span) -> R<String> {
         if self.reading {
             return no(span, "a cell that is filled once in a lookup that is done twice");
         }
@@ -426,7 +438,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let cell = self.mut_place(args[0])?;
                 format!("rs.Once.take<{shown}>(mut {})", cell.trim_start_matches("mut "))
             }
-            "get" | "set" | "get_or_init" => {
+            "get" | "set" | "get_or_init" | "wait" => {
                 let cell = self.cell_place(args[0], span)?;
                 return self.with_cell(method, cell, &args[1..], inner, span).map(Some);
             }
@@ -459,16 +471,32 @@ impl<'tcx> Cx<'_, 'tcx> {
                 self.set_copy(&cell, &value, inner, span)?
             }
             "set" => format!("rs.Once.set<{shown}>({cell}, {})", self.val(args[0])?),
-            _ => {
-                let clo = self.closure_of(args[0])?;
-                let fill = format!("rs.Once.fill<{shown}>({cell}, {{}})");
-                self.fill_cell(&cell, &shown, &fill, |cx| {
-                    let value = cx.apply(&clo, Vec::new(), span)?;
-                    cx.keep_value(&value, inner, span)
-                })?;
+            "wait" => {
+                self.push(format!("if !rs.Once.is_full({cell}) {{ rs.never_set<()>() }}"));
                 self.held_view(&cell, inner, false, span)?
             }
+            _ => {
+                let clo = self.closure_of(args[0])?;
+                self.fill_and_look(&cell, inner, span, |cx| cx.apply(&clo, Vec::new(), span))?
+            }
         })
+    }
+
+    /// `get_or_init` of a cell with a box.
+    pub fn fill_and_look(
+        &mut self,
+        cell: &str,
+        inner: Ty<'tcx>,
+        span: Span,
+        first: impl FnOnce(&mut Self) -> R<String>,
+    ) -> R<String> {
+        let shown = self.tr.boxed_kind(inner, span)?;
+        let fill = format!("rs.Once.fill<{shown}>({cell}, {{}})");
+        self.fill_cell(cell, &shown, &fill, |cx| {
+            let value = first(cx)?;
+            cx.keep_value(&value, inner, span)
+        })?;
+        self.held_view(cell, inner, false, span)
     }
 
     /// Take the holds from the refills since `open` that outlive the block there. A block that a

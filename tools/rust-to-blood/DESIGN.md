@@ -92,6 +92,9 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `Command` runs with `std.sys.run_bytes_batch` or `run_raw_inherit`; other uses of its streams, and a changed `PATH` for a bare name, stop the program | Exit codes, signals, missing programs and 30 MB of output agree with Rust. Blood searches the parent's `PATH` | B, P |
 | An `io::Error` made from a value holds a chain, as `anyhow::Error` does | Bald looks for a typed value in one | B, P |
 | `RefCell<T>` is `T`, and `Arc<[T]>` a copied `Vec` | Blood refuses a change through a view | B, P |
+| A struct with an iterator in a field that is itself an iterator is a set of variables, and its methods are written out where they are called | Its type would need one for the iterator, which Blood has not | B, P |
+| A `flat_map` that is kept has its outer item in a variable, and makes the inner iterator of it at each step. A closure that does more than give a value is refused there | Blood ties an item to the variable of the list it is read from, so that can't point at the next list while the item is in use | B, P |
+| `wait` for a cell that nothing filled is a panic | Rust waits for ever, for only one thread has the cell | R, P |
 | A value with a `Clone` written by hand or a filled cell in it is cloned by a function made for its type, part by part | Blood's `clone` copies the structure, and takes no cells | B, P |
 | A `RefCell` that changes through a reference, or that an `Rc` shares, is the number of a `std.hot` box. A borrow takes the value out and puts it back where Rust ends the borrow | Two `borrow_mut`s end the program in both. Two `borrow`s at once would do so only in Blood, and are refused | B, P |
 | A `RefCell` borrow is refused where another one could conflict before it ends, by the scope that rustc gives its temporary | Rust panics there, Blood has no count of borrows | R, P |
@@ -177,6 +180,10 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | The functions for `Debug`, equality and order are made per Rust type if a `char` or path is in it | Blood has the same type for a `u32` or list, which looks and compares differently | P |
 | `collect`, `sum` and so on of a `zip` whose first part changes something or can panic is refused, unless both parts are read by position | Whether Rust evaluates one item more of it depends on what uses the `zip` | R, P |
 | Where both parts of a `zip` have `TrustedRandomAccess`, which rustc tells, the first one ends before the item that the second one lacks | `std` reads them by position, and evaluates no item more | R, P |
+| Such a `zip` is refused if items that show are skipped in a part | `std` evaluates them with the first pair, so not at all if there is none | R, P |
+| `fuse` is refused after `scan`, `map_while` or an iterator of one's own, or if a `zip` in it still evaluates items | Those can go on after their end | P |
+| A kept `chain` is refused if its first part can go on after its end, and `skip` of such a `flat_map` | Rust never asks that part again; `nth(0)` of a `flat_map` does | R, P |
+| A reversed `zip` of slices ends at the shorter one; other parts of unequal lengths panic | Rust evaluates the surplus of the longer one first | R, P |
 | `eq` of two iterators with `TrustedLen` compares the lengths before any item, where evaluating the items shows or can panic | `std` does | R, P |
 | `next_back` of an iterator that skips, takes or steps with a count is refused | The count is for items from the front | P |
 | `mem::swap` and `mem::replace` of `&mut` variables are refused | Such a name is a place in Blood, so the values would be swapped | P |
@@ -190,9 +197,11 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | It lists these crates' structs and functions with their types, and stops if Bald's differ. | A replacement by name would hide a change in Bald. | A |
 | Their fields without a Blood form are left out. Reading one, or giving it anything but its default, is refused. | Most crates only pass the storage on, and nothing they can observe is in these fields. | C, T |
 | So are the fields of two other structs in which a link records its inputs. | Few crates record or take any; the rest only pass the structs on. | C, T |
-| So are the catalog of archive indexes, the reservation of an output and the memory of a `SeededOnce`. A value given to such a field may only be empty, or have no effects. | Many crates have them in their structs, and only a few functions look into them. | C, T |
+| So are the catalog of archive indexes and the reservation of an output. A value given to such a field may only be empty, or have no effects. | Many crates have them in their structs, and only a few functions look into them. | C, T |
 | A field with a lock of references, or of what must be dropped, is left out of its struct. It may only be given an empty value without effects, and what looks into it is refused. | Blood's locks can't hold these, and most crates only pass the structs on. | B, T |
-| So are the reservation of an output, whose `Drop` was checked by hand, and the memory of a `SeededOnce`. | As above. | C, T |
+| So are the reservation of an output, whose `Drop` was checked by hand, and a cell that is filled once with a value that has a cell and references, or must be dropped. | As above. | C, T |
+| A `SeededOnce` of a storage is a cell that is filled once, without its seed. What fills it may only ask the storage for memory, and is refused otherwise. | The cell keeps a copy of its value, and the storage only owns the memory that the value refers to. | C, T |
+| A static cell that is filled once, starts empty and is only ever looked at reads as an empty one. A function that fills it counts if anything that the crate shows leads to it; one of a dependency that the crate neither uses nor shows does not. | No user of the package can run such a function. | R, T |
 | What the storage keeps ends with the program, not with its last owner. A value whose end does something, or that can change there, is refused. | Only an effect at its end, a `Weak` or an address could show the difference, and those are refused. | C, P |
 | `ShortBytes`, a slice packed for its size, is a `[u8]`. `nul_len` is a search for the first zero byte. `ObjectFile::section_name` is `c_str` of the header's name. | Each uses raw memory only to say this about a slice, and shows no address. The table above stops if their types change. | C, T |
 | A `HashTable` in `ArenaAlloc` is one like any other. The allocator must be made for the table. | It only says where the table's memory is, which nothing observes. | C |
@@ -279,6 +288,9 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A `&mut &T` chosen by a `match` is a number: it is read by a copy of the view, and the one write goes to the place itself. Other uses are refused | Blood takes the view for one of the struct with the places | P |
 | `if c { (Some(a), None) } else { (None, Some(b)) }` with iterators is both iterators, one of which stops at once | Blood has no type for either, and nothing shows until an item is asked for | B, P |
 | The `simd` feature of `bald-coff-directives` is left off | It needs `fearless_simd`; the crate has the plain path for this, with the same result | C |
+| Numbers that the closure of a search reads are declared at the start of a function that is given a closure itself | Blood takes one that is declared in a loop for unset at a later call of the given closure | P |
+| In a function that returns references in a list or tuple, a function written for each variant gives the part of an enum that an arm finds | Blood ties a view from an arm to the variable of the arm, but not one that a function returns `from` the enum | P |
+| The values of a map are opened for a change after the last line that reads another field beside the map | Blood takes the open values for all of the struct; until then the same list is only read | P |
 
 ## Rejected alternatives
 

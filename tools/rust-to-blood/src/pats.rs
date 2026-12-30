@@ -938,7 +938,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                             let name = self.temp("found", &shown, &text);
                             if moves && !self.tr.is_copy(t) { format!("move {name}") } else { name }
                         };
-                    let text = self.enum_seen(text, t, self.et(e), arms, span)?;
+                    let found = !moves && self.finds_parts(t, arms.iter().map(|&a| &*thir[a].pattern));
+                    let text = if found && !crate::exprs::is_name(&text) {
+                        let shown = self.tr.ty(t.peel_refs(), span)?;
+                        self.temp("found", &format!("view {shown}"), &text)
+                    } else {
+                        self.enum_seen(text, t, self.et(e), arms, span)?
+                    };
                     let list = t.is_ref() && t.peel_refs().is_slice() && self.is_path(&text) && text.contains('.');
                     let guards = arms.iter().any(|&a| thir[a].guard.is_some() && binds(&thir[a].pattern));
                     Subject::Value(if list && guards { format!("{text}[..]") } else { text })
@@ -1014,8 +1020,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 Subject::Value(whole) => {
                     let (pat, t) = deref(pat, t);
                     let mut tested = self.pattern_for(pat, t, whole)?;
-                    let whole =
+                    let parts = if a.guard.is_none() {
+                        self.found_by_function(pat, t, whole, &mut tested, a.span)?
+                    } else {
+                        Vec::new()
+                    };
+                    let mut whole =
                         if a.guard.is_none() && deep { self.in_parts(&mut tested, a.span)? } else { Vec::new() };
+                    whole.extend(parts);
                     (text, conds) = (tested.text, tested.conds);
                     if last {
                         // Rust has shown that whatever comes here matches.

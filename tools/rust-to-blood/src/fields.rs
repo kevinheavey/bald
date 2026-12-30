@@ -417,9 +417,9 @@ impl<'tcx> Cx<'_, 'tcx> {
     /// What to bind to a text that `gives_static_text` is about: a view of a copy if it is in an `Option`.
     pub fn kept_text(&mut self, value: &str, t: Ty<'tcx>) -> Option<String> {
         if t.is_ref() {
-            return Some(value.to_owned());
+            return t.peel_refs().is_str().then(|| value.to_owned());
         }
-        if !self.tr.adt_is(t, "Option") || !crate::models::generic_first(t).is_ref() {
+        if !self.tr.adt_is(t, "Option") || !crate::models::generic_first(t).peel_refs().is_str() {
             return None;
         }
         let found = self.temp("found", "Option<view str>", value);

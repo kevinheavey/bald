@@ -23,9 +23,9 @@ pub struct Pipe<'tcx> {
 
 impl Pipe<'_> {
     /// Whether it gives nothing more after its first `None`.
-    fn is_fused(&self) -> bool {
+    pub fn is_fused(&self) -> bool {
         let source = match &self.src {
-            Src::Local { .. } => false,
+            Src::Local { .. } | Src::Fields { .. } => false,
             Src::Zip(a, b) | Src::Chain(a, b) => a.is_fused() && b.is_fused(),
             Src::Peek { inner, .. } => inner.is_fused(),
             _ => true,
@@ -109,6 +109,14 @@ pub enum Src<'tcx> {
         call: String,
         base: String,
     },
+    /// A kept `flat_map`: the outer iterator, and the place in the inner one.
+    Within(Box<Pipe<'tcx>>, Box<crate::kept_iters::Within<'tcx>>),
+    /// A struct of the crate with an iterator in it, and its `next`.
+    Fields {
+        fields: std::rc::Rc<Vec<crate::kept_iters::Kept<'tcx>>>,
+        def: rustc_hir::def_id::DefId,
+        args: ty::GenericArgsRef<'tcx>,
+    },
     /// The items of a hash table, whose order must not be seen.
     Table(Box<Src<'tcx>>),
 }
@@ -129,6 +137,8 @@ pub enum Stage<'tcx> {
     /// The first part of a `zip`, which ends before an item that the second one lacks. No name if
     /// that is so without a count of what is left: a parallel iterator goes by the numbers of both.
     Together(String),
+    /// Ends the parts of a `chain` or `flat_map` where this holds, before an item is evaluated.
+    Until(String),
     TakeWhile(Clo<'tcx>, String),
     SkipWhile(Clo<'tcx>, String),
     MapWhile(Clo<'tcx>, Ty<'tcx>),
@@ -189,6 +199,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 return self.pipeline(*arg);
             }
             ExprKind::Call { .. } if let Some(pipe) = self.perhaps_pipe(inner) => return Ok(pipe),
+            ExprKind::Adt(_) if self.tr.keeps_iterator(t) => return self.struct_pipe(inner),
             ExprKind::Match { .. } | ExprKind::Call { .. } if let Some(part) = self.unwrapped(inner)? => {
                 let crate::carried::Part::Pipe(pipe) = part else { return no(span, "an iterator") };
                 return Ok(pipe);
@@ -333,6 +344,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             ExprKind::VarRef { id } => id.0,
             ExprKind::UpvarRef { var_hir_id, .. } => var_hir_id.0,
             ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } => return self.pipe_place(*arg),
+            ExprKind::Field { lhs, name, .. } => {
+                let (lhs, name) = (*lhs, name.as_usize());
+                return match self.kept_field(lhs, name)? {
+                    crate::kept_iters::Kept::Pipe(pipe) => Some(pipe),
+                    crate::kept_iters::Kept::Place(_) => None,
+                };
+            }
             _ => return None,
         };
         match self.vars.get(&id) {
@@ -363,6 +381,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             if !matches!(
                 self.thir[inner].kind,
                 ExprKind::Call { .. }
+                    | ExprKind::Adt(_)
                     | ExprKind::Block { .. }
                     | ExprKind::VarRef { .. }
                     | ExprKind::UpvarRef { .. }
@@ -567,12 +586,24 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
         }
         let shown = self.tr.ty(t, span)?;
+        // `x?.as_deref()`, where `x` has a reference.
+        let mut of = self.peel(e);
+        while let ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } = self.thir[of].kind {
+            of = self.peel(arg);
+        }
+        let asked = self.et(of).is_ref() && text.starts_with("match ");
         let shown = match shown.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
-            Some(item) if t.is_ref() => list_of(item, &text),
+            Some(item) if t.is_ref() => {
+                // What a box holds is a `Vec`.
+                if text.strip_suffix(".view()").is_some_and(|x| self.is_path(x)) {
+                    return Ok(self.temp("items", &shown, &format!("{text}[..]")));
+                }
+                list_of(item, &text)
+            }
             // A part of what a box holds, or a match whose arms are views.
             _ if !t.is_ref()
                 && !self.tr.is_copy(t)
-                && (text.contains(".view().") || text.contains("rs.panic<view ")) =>
+                && (asked || text.contains(".view().") || text.contains("rs.panic<view ")) =>
             {
                 format!("view {shown}")
             }
@@ -955,6 +986,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 first || self.zip_acts(b)
             }
             Src::Chain(a, b) => self.zip_acts(a) || self.zip_acts(b),
+            Src::Peek { inner, .. } | Src::Flat(inner, _) => self.zip_acts(inner),
             _ => false,
         }
     }
@@ -967,6 +999,36 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }) || match &pipe.src {
             Src::Zip(a, b) | Src::Chain(a, b) => self.items_act(a, panics) || self.items_act(b, panics),
             Src::Peek { inner, .. } | Src::Flat(inner, _) => self.items_act(inner, panics),
+            _ => false,
+        }
+    }
+
+    /// Whether asking for an item changes something or can panic, also where that gives none.
+    fn looks(&mut self, pipe: &Pipe<'tcx>) -> bool {
+        self.items_act(pipe, true)
+            || pipe.stages.iter().any(|s| match s {
+                Stage::Filter(clo)
+                | Stage::FilterMap(clo, _)
+                | Stage::TakeWhile(clo, _)
+                | Stage::SkipWhile(clo, _)
+                | Stage::MapWhile(clo, _)
+                | Stage::Scan(clo, ..) => self.closure_acts(clo) || self.closure_can_panic(clo),
+                _ => false,
+            })
+            || match &pipe.src {
+                Src::Zip(a, b) | Src::Chain(a, b) => self.looks(a) || self.looks(b),
+                Src::Peek { inner, .. } => self.looks(inner),
+                Src::Flat(..) => true,
+                _ => false,
+            }
+    }
+
+    /// Whether `next` can still evaluate items of the first part of a `zip` after the second one ended.
+    fn goes_on(&mut self, pipe: &Pipe<'tcx>) -> bool {
+        match &pipe.src {
+            Src::Zip(a, b) => self.looks(a) || self.goes_on(a) || self.goes_on(b),
+            Src::Chain(a, b) => self.goes_on(a) || self.goes_on(b),
+            Src::Peek { inner, .. } | Src::Flat(inner, _) => self.goes_on(inner),
             _ => false,
         }
     }
@@ -1034,7 +1096,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "copied" => return Ok(Some(Pipe { item, ..pipe })),
             "cloned" if self.tr.is_copy(item) => return Ok(Some(Pipe { item, ..pipe })),
             "cloned" => Stage::Cloned,
+            "fuse" if !pipe.is_fused() || self.goes_on(&pipe) => {
+                return no(span, "`fuse` of an iterator that can go on after its end");
+            }
             "fuse" => return Ok(Some(pipe)),
+            "skip" if matches!(pipe.src, Src::Flat(..)) && self.goes_on(&pipe) => {
+                // `nth(0)` of a `flat_map` goes to the end twice.
+                return no(span, "`skip` of a `flat_map` that can go on after its end");
+            }
             "skip" | "take" => {
                 let count = self.val(args[1])?;
                 if let (true, false, Src::Slice { base, lo, hi, back }) = (pipe.stages.is_empty(), pipe.live, &pipe.src)
@@ -1229,8 +1298,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let (x, y) = (self.length(a)?, self.length(b)?);
                 let (Some(x), Some(y)) = (x, y) else { return no(span, "reversing this `zip`") };
                 if x != y {
-                    // Rust drops the surplus of the longer one first.
-                    self.push(format!("if {x} != {y} {{ rs.panic<()>(\"unequal lengths in a reversed zip\") }}"));
+                    self.same_length([(a, x), (b, y)]);
                 }
                 let first = self.reversed((**a).clone(), span)?;
                 let second = self.reversed((**b).clone(), span)?;
@@ -1239,6 +1307,28 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             _ => return no(span, "reversing this iterator"),
         }
         Ok(pipe)
+    }
+
+    /// Drop the surplus of the longer part of a `zip` from its end, as Rust does before it goes back.
+    fn same_length(&mut self, parts: [(&mut Pipe<'tcx>, String); 2]) {
+        let least = self.temp("least", "u64", &format!("rs.min_u64({}, {})", parts[0].1, parts[1].1));
+        for (part, length) in parts {
+            let acts = self.items_act(part, true);
+            match &mut part.src {
+                Src::Slice { lo, hi, back, .. } if !acts => {
+                    // No text for an end of the whole list.
+                    let low = if lo.is_empty() { String::new() } else { format!("{lo} + ") };
+                    if *back {
+                        *lo = self.temp("from", "u64", &format!("{low}({length} - {least})"));
+                    } else {
+                        *hi = self.temp("until", "u64", &format!("{low}{least}"));
+                    }
+                }
+                // Its last items would have to be evaluated, or it has no end to move.
+                _ => self
+                    .push(format!("if {length} > {least} {{ rs.panic<()>(\"unequal lengths in a reversed zip\") }}")),
+            }
+        }
     }
 
     /// The number of items, if it is known without running anything.
@@ -1413,6 +1503,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     self.settle(a)?;
                     self.settle(b)?;
                 }
+                Src::Flat(outer, _) => {
+                    self.settle(outer)?;
+                    self.settle_flat(pipe)?;
+                }
                 Src::Calls { .. }
                 | Src::Successors { .. }
                 | Src::Peek { .. }
@@ -1537,6 +1631,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     item = self.hold(&item, t, hint, span)?;
                     self.push(format!("if {left} > 0 {}", braces(&lines)));
                 }
+                Stage::Until(_) => {}
                 Stage::Together(left) if left.is_empty() => {}
                 Stage::Take(left) | Stage::Together(left) => self.push(format!("{left} -= 1")),
                 Stage::TakeWhile(clo, ended) => {
@@ -1616,16 +1711,23 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         Ok(())
     }
 
+    /// Where these stages have ended, so has each part of their source.
+    fn untils(pipe: &Pipe<'tcx>) -> impl Iterator<Item = Stage<'tcx>> {
+        pipe.stages
+            .iter()
+            .filter_map(|stage| match stage {
+                Stage::Take(left) | Stage::Together(left) if !left.is_empty() => Some(format!("{left} == 0")),
+                Stage::TakeWhile(_, ended) | Stage::Until(ended) if !ended.is_empty() => Some(ended.clone()),
+                _ => None,
+            })
+            .map(Stage::Until)
+    }
+
     /// Checks at the start of every turn, before the next item is asked for.
     fn heads(&mut self, pipe: &Pipe<'tcx>, done: Target, span: Span) -> R<()> {
-        for stage in &pipe.stages {
-            match stage {
-                Stage::Together(left) if left.is_empty() => {}
-                Stage::Take(left) | Stage::Together(left) => {
-                    self.leave_if(&format!("{left} == 0"), done, false, span)?
-                }
-                Stage::TakeWhile(_, ended) if !ended.is_empty() => self.leave_if(ended, done, false, span)?,
-                _ => {}
+        for stage in Self::untils(pipe) {
+            if let Stage::Until(ended) = stage {
+                self.leave_if(&ended, done, false, span)?;
             }
         }
         Ok(())
@@ -1761,6 +1863,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.push(format!("{state} = {next}"));
                 Ok(name)
             }
+            Src::Within(outer, within) if !from_back => {
+                let found = self.next_within(outer, within, t, span)?;
+                self.taken(&found, done, span)
+            }
+            Src::Fields { .. } if !from_back => {
+                let next = self.next_of_fields(pipe, span)?;
+                self.taken(&next, done, span)
+            }
             Src::Calls { step, given } if !from_back => {
                 let text = self.apply(step, given.clone(), span)?;
                 if let Some(next) =
@@ -1814,7 +1924,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             Src::Chain(a, b) => {
                 let shown = self.tr.ty(t, span)?;
                 let (first, second) = if from_back { (b, a) } else { (a, b) };
-                if !first.is_fused() {
+                if !first.is_fused() || self.goes_on(first) {
                     // Rust never asks it again after its first `None`.
                     return no(span, "keeping a `chain` whose first part can go on after its end");
                 }
@@ -2079,6 +2189,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     // struct with views while it reads a list in it.
                     let i = self.fresh("i");
                     let shown = self.tr.ty(of, span)?;
+                    // It would copy an item of a slice of a slice, too.
+                    let whole_base = match cells && whole_base.contains("..") {
+                        true => self.temp("part", &format!("[{shown}]"), &whole_base),
+                        false => whole_base,
+                    };
                     let mode = if self.tr.by_value(of) || shown.starts_with("view ") { "" } else { "view " };
                     lines!(format!("for {i} in 0..{whole_base}.len()"), |cx| {
                         cx.push(format!("let {name}: {mode}{shown} = {whole_base}[{i}]"));
@@ -2215,6 +2330,17 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                             let shown = cx.tr.ty(t, span)?;
                             cx.push(format!("let {name}: {shown} = {v}"));
                         }
+                        None if t.is_ref()
+                            && crate::arm_parts::is_local(t.peel_refs())
+                            && value.contains('.')
+                            && cx.is_path(&value)
+                            && (cx.result_keeps() || cx.adds_references()) =>
+                        {
+                            // What such a pattern finds is a view of the variable alone.
+                            let shown = cx.tr.ty(t.peel_refs(), span)?;
+                            cx.push(format!("if {value} is .None {{ break }}"));
+                            cx.push(format!("let {name}: view {shown} = rs.payload({value})"));
+                        }
                         None => cx.push(format!("let .Some({name}) = {value} else {{ break }}")),
                     }
                     cx.heads(&pipe, done, span)?;
@@ -2238,11 +2364,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             Src::Chain(a, b) => {
                 let text = self.enclosed("loop", breaks, None, None, |cx| {
                     for part in [a, b] {
-                        cx.heads(&pipe, done, span)?;
-                        cx.each((**part).clone(), Vec::new(), Some(skip), hint_, span, &mut |cx, item| {
+                        let mut part = (**part).clone();
+                        part.stages.extend(Self::untils(&pipe));
+                        cx.each(part, Vec::new(), Some(skip), hint_, span, &mut |cx, item| {
                             let (item, _) = cx.through(&pipe, item, t, skip, done, hint, span)?;
-                            body(cx, item)?;
-                            cx.heads(&pipe, done, span)
+                            body(cx, item)
                         })?;
                     }
                     cx.push("break");
@@ -2251,31 +2377,34 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.push(single_turn(text));
                 Ok(())
             }
-            Src::Flat(outer, clo) => self.each((**outer).clone(), breaks, None, "x", span, &mut |cx, item| {
-                cx.heads(&pipe, done, span)?;
-                let inner = match clo {
-                    Some(clo) => cx.flat_inner(clo, item, outer.item, span)?,
-                    None => cx.item_pipe(item, outer.item, span)?,
-                };
-                if folds && cx.zip_acts(&inner) {
-                    return no(span, "a `zip` whose first part changes something for each item");
-                }
-                cx.each(inner, Vec::new(), Some(skip), hint_, span, &mut |cx, item| {
-                    let (item, _) = cx.through(&pipe, item, t, skip, done, hint, span)?;
-                    body(cx, item)?;
-                    cx.heads(&pipe, done, span)
+            Src::Flat(outer, clo) => {
+                let mut whole = (**outer).clone();
+                whole.stages.extend(Self::untils(&pipe));
+                self.each(whole, breaks, None, "x", span, &mut |cx, item| {
+                    let mut inner = match clo {
+                        Some(clo) => cx.flat_inner(clo, item, outer.item, span)?,
+                        None => cx.item_pipe(item, outer.item, span)?,
+                    };
+                    if folds && cx.zip_acts(&inner) {
+                        return no(span, "a `zip` whose first part changes something for each item");
+                    }
+                    inner.stages.extend(Self::untils(&pipe));
+                    cx.each(inner, Vec::new(), Some(skip), hint_, span, &mut |cx, item| {
+                        let (item, _) = cx.through(&pipe, item, t, skip, done, hint, span)?;
+                        body(cx, item)
+                    })
                 })
-            }),
+            }
             // Its place is one in loops, which can't be kept: the other side goes along.
             Src::Zip(a, b) if matches!(a.src, Src::Flat(..)) => {
                 let mut b = (**b).clone();
                 self.settle(&mut b)?;
-                self.each((**a).clone(), breaks, Some(skip), "x", span, &mut |cx, item| {
-                    cx.heads(&pipe, done, span)?;
+                let mut a = (**a).clone();
+                a.stages.extend(Self::untils(&pipe));
+                self.each(a, breaks, Some(skip), "x", span, &mut |cx, item| {
                     let other = cx.live_item(&b, done, span)?;
                     let (item, _) = cx.through(&pipe, format!("({item}, {other})"), t, skip, done, hint, span)?;
-                    body(cx, item)?;
-                    cx.heads(&pipe, done, span)
+                    body(cx, item)
                 })
             }
             _ => {
@@ -2320,6 +2449,28 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let item = self.item_of(t);
             let src = Src::Local { call: format!("rs.IntoIter.next(mut {place})") };
             return Ok(Pipe { src, stages: Vec::new(), item, from: item, live: false });
+        }
+        if let ty::Adt(def, _) = of.kind()
+            && def.did().is_local()
+        {
+            // The crate's own `into_iter` says what its items are.
+            let into = tcx.lang_items().into_iter_fn().unwrap();
+            let (def, args) = self.resolve(into, tcx.mk_args(&[t.into()]), span)?;
+            if !def.is_local() {
+                return no(span, format!("flattening `{t}`"));
+            }
+            let text = self.hold(&text, t, "whole", span)?;
+            return self.apply_with(&Clo::Item { def, args }, vec![(text, t)], span, |cx, body| cx.into_pipe_any(body));
+        }
+        if let ty::Adt(_, args) = of.kind()
+            && self.tr.adt_is(of, "Range")
+            && !args.type_at(0).is_char()
+            && let Some(number) = self.int_name(args.type_at(0))
+        {
+            let range = self.hold(&text, t, "range", span)?;
+            let (lo, hi) = (format!("{range}.start"), format!("{range}.end"));
+            let src = Src::Range { lo, hi, inclusive: false, t: number, back: false, open: String::new() };
+            return Ok(Pipe { src, stages: Vec::new(), item: args.type_at(0), from: args.type_at(0), live: false });
         }
         let item = match of.kind() {
             ty::Array(item, _) | ty::Slice(item) => *item,
