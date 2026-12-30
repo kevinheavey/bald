@@ -71,21 +71,27 @@ theorem puts : Puts [[none, none]] [(0#usize, 0#usize), (0#usize, 1#usize)] [102
   .cons (set_put (t := [[none, none]]) (k := (0#usize, 0#usize)) (a := 1024#u64) rfl (by decide))
     (.cons (set_put (t := [[some 1024#u64, none]]) (k := (0#usize, 1#usize)) (a := 1032#u64) rfl (by decide)) .nil)
 
-/-- **The table has the address of the second segment and of no third one.** -/
-theorem numbered : ∃ i : Nat, ([(0, 0), (0, 1)] : List (Nat × Nat))[i]? = some (0, 1) ∧ [1024, 1032][i]? = some 1032 := by
-  refine (segments_given placed puts ?_ (by decide) ?_).2.2 (0, 1) 1032 rfl
-  · intro k a h
-    unfold look at h
-    generalize k.1.val = i, k.2.val = j at h
-    match i, j with
-    | 0, 0 | 0, 1 => cases h
-    | 0, j+2 => simp at h
-    | i+1, _ => simp at h
-  · intro o i a h
-    match o, i with
-    | 0, 0 | 0, 1 => exact ⟨Nat.zero_le _, by scalar_tac⟩
-    | 0, i+2 => simp at h
-    | o+1, _ => simp at h
+theorem fresh (k : Key) (a : Std.U64) : look [[none, none]] k ≠ some (some a) := by
+  intro h
+  unfold look at h
+  generalize k.1.val = i, k.2.val = j at h
+  match i, j with
+  | 0, 0 | 0, 1 => cases h
+  | 0, j+2 => simp at h
+  | i+1, _ => simp at h
+
+theorem short (o i : Nat) (a : Std.U64) (h : (([[some 1024#u64, some 1032#u64]] : Table)[o]?).bind (·[i]?) = some (some a)) : o ≤ Std.Usize.max ∧ i ≤ Std.Usize.max := by
+  match o, i with
+  | 0, 0 | 0, 1 => exact ⟨Nat.zero_le _, by scalar_tac⟩
+  | 0, i+2 => simp at h
+  | o+1, _ => simp at h
+
+/-- **The table has the address of the second segment,** and a third one has none. -/
+theorem numbered : (∃ i : Nat, ([(0, 0), (0, 1)] : List (Nat × Nat))[i]? = some (0, 1) ∧ [1024, 1032][i]? = some 1032) ∧
+    (address [[some 1024#u64, some 1032#u64]] (0, 2)).isSome = false := by
+  refine ⟨(segments_given placed puts fresh (by decide) short).2.2 (0, 1) 1032 rfl, ?_⟩
+  have := mt (segments_marked puts fresh (by decide) short (0, 2)).mp (by simp [rowOf])
+  simpa using this
 
 #print axioms second
 #print axioms numbered
