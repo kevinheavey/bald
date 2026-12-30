@@ -24,8 +24,11 @@ def cpp : VersionPattern → Bool
   | .cppLiteral _ | .cppGlob _ => true
   | _ => false
 
-/-- The C++ spelling of a name. A link with such patterns refuses the names that have none here (`System.spellings`). -/
-def spelled (n : Name) : Name := (CppDemangle.spelling n).getD n
+/-- The C++ spelling of a name. A link with such patterns refuses the names that have none here (`System.spellings`).
+A version behind `@` stays as it is. -/
+def spelled (n : Name) : Name :=
+  let base := n.takeWhile (· != 64)
+  (CppDemangle.spelling base).getD base ++ n.drop base.length
 
 /-- Whether a name with this C++ spelling matches. -/
 def testWith (n spelled : Name) : VersionPattern → Bool

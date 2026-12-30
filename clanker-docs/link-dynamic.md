@@ -342,6 +342,11 @@ echo 'COUNT_1 { global: count; local: *; };' > count.map
 - GNU ld leaves other patterns to glibc's `fnmatch`, in the C locale. In a broken class, only members before the break can match: `[[-` is a name, but `[a-` matches nothing.
   Both linkers follow this, except that glibc reads the rest of a class differently after a match if it contains `[=`, or a named class right after a dash. A GNU version script cannot contain `=`.
 - If every wildcard of a pattern is escaped, it is a name for GNU ld, and comes before all wildcards.
+- GNU ld refuses a pattern that is global in one node and local in another, but takes both within one node. LLD takes both.
+- Brackets don't hold a word together: `[b; c]` is `[b` and `c]`.
+- A dynamic list with `foo` has `foo@@V` too, but not `foo@V`. GNU ld forgets the former (PR ld/34958). Its wildcards see the whole name: `*V` lists `foo@@V`. LLD's never list `foo@@V`.
+- LLD reads a quoted wildcard as a name only within `extern`.
+- [VersionScriptCases](../verification/VersionScriptCases.lean) has examples.
 - GNU ld writes the parents of a version in reverse order and marks an empty version as weak. LLD allows one parent and
   does not write it. No loader reads parents.
 

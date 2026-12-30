@@ -24,7 +24,7 @@ private def checkJob (args : List String) (expected : Bool) : Bool :=
 #guard checkJob ["--version-exports-section=V","a.o"] false
 
 private def listed (name : String) : SystemLink.Options :=
-  {patterns := [.literal (SystemLink.letters (SystemLink.splitVersion name).1)]}
+  {patterns := [.literal (SystemLink.letters name)]}
 
 #guard SystemLink.listed (listed "api") "api@@V"
 #guard !SystemLink.listed (listed "api") "other"
@@ -34,12 +34,10 @@ private def hidden : SystemLink.Options :=
 
 example : ({} : Settings).Patterns {} := matches_all ⟨rfl,rfl⟩ (fun _ => rfl) (fun _ => rfl)
 
-example (name : String) : ¬ ({} : Settings).Patterns (listed name) := by
+example : ¬ ({} : Settings).Patterns (listed "api") := by
   intro h
-  have bad := h.listed name
-  change false = ((SystemLink.letters (SystemLink.splitVersion name).1 ==
-    SystemLink.letters (SystemLink.splitVersion name).1) || false) at bad
-  simp at bad
+  have yes : SystemLink.listed (listed "api") "api" = true := by decide +kernel
+  exact Bool.false_ne_true ((h.listed "api").trans yes)
 
 example : ¬ ({} : Settings).Patterns hidden := by
   intro h

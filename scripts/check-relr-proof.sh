@@ -159,6 +159,7 @@ compile_modules() {
         DriverDirectLibPairControls DriverRelaDestControls DriverBssPairGNU DriverBssPairWitness DriverExitPairControls DriverStripPair \
         DriverFramesPairExample DriverFramesPairControls \
         EmptyPatternsCases \
+        VersionScriptCases \
         DriverPairDirectory DriverPairHeadersControls DriverPairHeadersReplay DriverScanSelectRows DriverTwiceBindStages DriverUseHome DriverNoExcuseAccept DriverPairAddresses DriverWriteJoinPair DriverOpenSelect DriverPairFinishStrip DriverPatchReadPair DriverPairClashDomainRoute DriverContentsOwes DriverDataSplitLayout DriverFinishComplete \
         DriverApartFaithReplay DriverLayoutOwes DriverMapFinishExample DriverNoUnwindHeaderExample DriverRouteGuardsExecution DriverTablesOwes DriverUnifiedScopeBinding DriverUnifiedScopeMeaning DriverDirectInputsControls DriverDiskStableControls DriverMarksFaith \
         DriverTraceOwesControl \

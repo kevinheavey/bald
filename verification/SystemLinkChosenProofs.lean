@@ -211,7 +211,7 @@ theorem exported_program (program : o.kind ≠ .shared) (quiet : o.exportDynamic
       (g.name.contains '@' = true → ∀ d, link.definition k = some d → d.2.name = g.name) ∧
       ((∃ n, (n = g.name ∨ o.lazy = false ∧ ∃ d, link.definition k = some d ∧ n ∈ definedNames d.2.name) ∧
           link.source.Known o.lazy n) ∨
-        listed o g.name = true) := by
+        listed o (written link k) = true) := by
   intro g
   have kind : (o.kind == .shared) = false := by simpa using program
   unfold exported

@@ -589,26 +589,27 @@ theorem same_rules {text : String} {s : VersionScript} {rs : List Rule} (ok : Ve
   rw [← words] at ok2
   clear words
   obtain ⟨_,_,ok⟩ := bind_ok.mp ok'
-  obtain ⟨⟨last,nodes,rls⟩,loop,ok⟩ := bind_ok.mp ok
+  obtain ⟨⟨last,nodes,rls,texts⟩,loop,ok⟩ := bind_ok.mp ok
   obtain ⟨_,done,ok⟩ := bind_ok.mp ok
+  obtain ⟨_,_,ok⟩ := bind_ok.mp ok
   have ok := Except.ok.inj ok
   subst ok
   refine ⟨?_,rfl,rfl⟩
-  let I : Nat → (List String × List VersionNode × List (List VersionRule)) → Prop := fun _ s => (∀ w ∈ s.1, PlainWord w) ∧
-    ∃ here more fuel, rs = here ++ more ∧ rules fuel s.1 = some more ∧ s.2.2.reverse.flatten = here.map ruleOf
-  have inv : I (us.count "}") (last,nodes,rls) := by
+  let I : Nat → (List String × List VersionNode × List (List VersionRule) × List (List VersionRule × List String)) → Prop := fun _ s => (∀ w ∈ s.1, PlainWord w) ∧
+    ∃ here more fuel, rs = here ++ more ∧ rules fuel s.1 = some more ∧ s.2.2.1.reverse.flatten = here.map ruleOf
+  have inv : I (us.count "}") (last,nodes,rls,texts) := by
     refine loop_ok (I := I) (stop := us.count "}") ?_ (us.count "}") 0 _ _ (Nat.zero_add _) ⟨simple,[],rs,us.length,rfl,ok2,rfl⟩ loop
-    rintro i ⟨toks,ns,acc⟩ res _ ⟨simple,here,more,fuel,rfl,left,kept⟩ ok
+    rintro i ⟨toks,ns,acc,seen⟩ res _ ⟨simple,here,more,fuel,rfl,left,kept⟩ ok
     dsimp only at simple left kept ok
     -- One part, whatever its name is.
-    have step : ∀ {v : Name} {rest tail after : List String} {es : List VersionRule} {f : Nat} (ns' : List VersionNode), (∀ w ∈ rest, PlainWord w) →
+    have step : ∀ {v : Name} {rest tail after : List String} {es : List VersionRule} {f : Nat} (ns' : List VersionNode) (seen' : List (List VersionRule × List String)), (∀ w ∈ rest, PlainWord w) →
         (do
           let body := rest.takeWhile (· != "}")
           return (← rulesIn v false body) ++ (← rules f (((rest.drop body.length).dropWhile (· != ";")).drop 1))) = some more →
         rest.drop (rest.takeWhile (· != "}")).length = "}" :: tail → tail.drop (tail.takeWhile (· != ";")).length = ";" :: after →
         VersionScript.body false v false (rest.takeWhile (· != "}")) = .ok es →
-        I (i+1) (after,ns',((es.partition VersionRule.hidden).2 ++ (es.partition VersionRule.hidden).1) :: acc) := by
-      intro v rest tail after es f ns' simple left close stop ok
+        I (i+1) (after,ns',((es.partition VersionRule.hidden).2 ++ (es.partition VersionRule.hidden).1) :: acc,seen') := by
+      intro v rest tail after es f ns' seen' simple left close stop ok
       obtain ⟨now,later,rfl,left,same⟩ := part_same simple close stop ok left
       refine ⟨fun w mem => simple w ?_,here ++ now,later,f,by simp,left,?_⟩
       · refine List.drop_subset _ _ (by rw [close]; exact List.mem_cons_of_mem _ (List.drop_subset _ _ (by rw [stop]; exact List.mem_cons_of_mem _ mem)))
@@ -633,7 +634,7 @@ theorem same_rules {text : String} {s : VersionScript} {rs : List Rule} (ok : Ve
             obtain ⟨es,lines,ok⟩ := bind_ok.mp ok
             obtain ⟨_,_,ok⟩ := bind_ok.mp ok
             cases ok
-            exact ⟨_,rfl,step _ (fun w mem => simple w (List.mem_cons_of_mem _ mem)) left close stop lines⟩
+            exact ⟨_,rfl,step _ _ (fun w mem => simple w (List.mem_cons_of_mem _ mem)) left close stop lines⟩
           · cases ok
         · cases ok
     · rename_i name rest no
@@ -655,17 +656,17 @@ theorem same_rules {text : String} {s : VersionScript} {rs : List Rule} (ok : Ve
             obtain ⟨_,_,ok⟩ := bind_ok.mp ok
             obtain ⟨es,lines,ok⟩ := bind_ok.mp ok
             rw [named] at lines
-            have done : ∀ ns', I (i+1) (after,ns',((es.partition VersionRule.hidden).2 ++ (es.partition VersionRule.hidden).1) :: acc) := fun ns' =>
-              step ns' (fun w mem => simple w (by simp [mem])) left close stop lines
+            have done : ∀ ns' seen', I (i+1) (after,ns',((es.partition VersionRule.hidden).2 ++ (es.partition VersionRule.hidden).1) :: acc,seen') := fun ns' seen' =>
+              step ns' seen' (fun w mem => simple w (by simp [mem])) left close stop lines
             split at ok
             · obtain ⟨_,_,ok⟩ := bind_ok.mp ok
               cases ok
-              exact ⟨_,rfl,done _⟩
+              exact ⟨_,rfl,done _ _⟩
             · obtain ⟨_,_,ok⟩ := bind_ok.mp ok
               obtain ⟨_,_,ok⟩ := bind_ok.mp ok
               obtain ⟨_,_,ok⟩ := bind_ok.mp ok
               cases ok
-              exact ⟨_,rfl,done _⟩
+              exact ⟨_,rfl,done _ _⟩
           · cases ok
         · cases ok
     · cases ok
