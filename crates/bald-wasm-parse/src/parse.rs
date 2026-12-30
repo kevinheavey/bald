@@ -321,6 +321,10 @@ fn check_tables(o: &mut Object<'_>, mut table_symbols: usize) -> Result<()> {
         }
     }
     ensure!(
+        table_symbols != 0 || o.table_types.len() == o.tables.len(),
+        "unexpected table definition(s) without corresponding symbol-table entries."
+    );
+    ensure!(
         table_symbols == o.table_types.len() || (table_symbols == 0 && o.table_types.len() <= 1),
         "expected one symbol table entry for each of the {} table(s) present, but got {} symbol(s) instead",
         o.table_types.len(),

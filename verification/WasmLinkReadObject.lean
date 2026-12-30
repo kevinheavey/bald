@@ -52,6 +52,14 @@ def partOk (m : Module) (imported : Space → Nat) : Part → Bool
   | .data i => decide (i < m.data.size)
   | .custom i => decide (i < m.customs.size)
 
+/-- Every table has a symbol, except the imported table of functions of old files. So code that has a table's number without a relocation
+can only mean that one. -/
+def tablesOk (file : ObjectFile) : Bool :=
+  (file.module.imports.toList.zipIdx.all fun (i, k) => i.item.space != .table || i.name == "__indirect_function_table" ||
+    file.symbols.any fun s => s.kind == .table && s.import_ == some k) &&
+  (List.range file.module.tables.size).all fun k =>
+    file.symbols.any fun s => s.kind == .table && s.definition == .index (file.module.imported .table+k)
+
 /-- The relocation's target exists and suits its type. -/
 def targetOk (file : ObjectFile) (f : Fixup) (r : Rule) : Bool :=
   match f.target with
@@ -72,6 +80,7 @@ structure WellFormed (file : ObjectFile) : Prop where
   symbols : ∀ s ∈ file.symbols, symbolOk file.module file.module.imported s = true
   /-- Only local symbols can share a name. -/
   names : ((file.symbols.toList.filter (!local_ ·)).map (·.name)).Nodup
+  tables : tablesOk file = true
   segments : file.segments.size = file.module.data.size
   code : file.code.size = file.module.functions.size
   data : file.data.size = file.module.data.size
@@ -122,6 +131,7 @@ def audit (file : ObjectFile) : Result Unit := do
   each file.symbols.toList fun s => require (symbolOk m imported s) s!"symbol {s.name} has an invalid definition"
   require (repeated ((file.symbols.toList.filter (!local_ ·)).map (·.name)) ∅).isNone
     "two symbols that are not local share a name"
+  require (tablesOk file) "a table has no symbol"
   require (file.segments.size == m.data.size) "wrong number of segment names"
   require (file.code.size == m.functions.size && file.data.size == m.data.size &&
     file.custom.size == m.customs.size) "relocations do not match the contents"
@@ -173,6 +183,7 @@ theorem audit_ok {file : ObjectFile} (h : audit file = .ok ()) : WellFormed file
   simp only [audit, importCounts_eq] at h
   obtain ⟨_, symbols, h⟩ := bind_ok.1 h
   obtain ⟨_, names, h⟩ := bind_ok.1 h
+  obtain ⟨_, tables, h⟩ := bind_ok.1 h
   obtain ⟨_, segments, h⟩ := bind_ok.1 h
   obtain ⟨_, sizes, h⟩ := bind_ok.1 h
   obtain ⟨_, code, h⟩ := bind_ok.1 h
@@ -185,6 +196,7 @@ theorem audit_ok {file : ObjectFile} (h : audit file = .ok ()) : WellFormed file
   exact {
     symbols := fun s mem => require_ok.1 (each_ok symbols s (Array.mem_toList_iff.2 mem))
     names := (repeated_none (Option.isNone_iff_eq_none.1 (require_ok.1 names))).1
+    tables := require_ok.1 tables
     segments := by simpa using require_ok.1 segments
     code := sizes.1.1
     data := sizes.1.2

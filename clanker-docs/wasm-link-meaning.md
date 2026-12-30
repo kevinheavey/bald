@@ -198,7 +198,8 @@ and on the flag becoming 2 after everything else is written. A thread that runs 
   goes for which missing names have a strong reference, and for what stub libraries say.
 - The [readers](link-wasm.md#reading-files) of objects and modules, as far as they are not proved.
 - Every index in an input's code has a relocation, except memory 0 and table 0. `Related` in [the claim](wasm-link-claim.md#what-it-says)
-  states this, and LLVM's objects meet it.
+  states this, and LLVM's objects meet it. Table 0 has to be the table of functions if a file imports a table and has no table symbols
+  (`Preserves.table`). `readObject` refuses a file with any other table that has no symbol, as LLD does (`WellFormed.tables`).
 - The module is valid, which is stream 21's subject.
 - Debug sections are not compared.
 

@@ -412,6 +412,20 @@ def tabled(work):
         run(path, own, data, "-o", output)
         if linker != "lean" and "function addresses in table 0" not in (found := verdict(output, [own, data, old])):
             ERRORS.append(f"{linker}, an old file with another table 0: {found}")
+    # `look` returns the size of table 0 of its file, by number. Nothing says so but the file, which every linker refuses.
+    part = lambda id_, contents: bytes([id_, len(contents)]) + contents
+    text = lambda name: bytes([len(name)]) + name
+    look = work / "look.o"
+    look.write_bytes(b"\0asm\1\0\0\0" + part(1, b"\1\x60\0\1\x7f") + part(3, b"\1\0") + part(4, b"\1\x70\0\3") + part(10, b"\1\5\0\xfc\x10\0\x0b")
+                     + part(0, text(b"linking") + b"\2" + part(8, b"\1\0\0\0" + text(b"look"))))
+    args = [look, "--no-entry", "--export=look"]
+    for linker, path in ALL.items():
+        if subprocess.run([path, *args, "-o", work / "look.wasm"], capture_output=True).returncode == 0:
+            ERRORS.append(f"{linker} links a table without a symbol")
+    # A module with a table of that size is as wrong.
+    run(LINKERS["bald"], own, data, "-o", work / "look.wasm")
+    if "a table has no symbol" not in (found := verdict(work / "look.wasm", args)):
+        ERRORS.append(f"a table without a symbol: {found}")
 
 
 DESCRIBED = """
