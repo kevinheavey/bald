@@ -909,10 +909,10 @@ shows. It has a copy of the conditions, so change both together:
 - LLD mode is open for the whole stage: `ArrangeClaims` is about GNU mode.
 - **Links with two empty sections of one name at the same offset are left out**, for example two objects that each have an empty `.data`. Most objects of an assembler have one, so this is most ordinary links.
   `BinDelivers.Kept.once` asks that all stored inputs are different parts, but `StoreInput.Place` doesn't say which file an input is from, so the two are equal. `ArrangeWitness` has no such pair.
-  The branch `claude/stream-147-source` repairs it: `StoreInput.Item` gets the file and the section (`source`), and `EmptyTwins` is an example. All 48 modules outside `Driver*` that build on
-  `StoreInput` compile there with overflow checks. Left to do: give the field a value in `DriverClassifiedFeeds`, `DriverNoInterpreterPair` and `DriverPcHostsFiles`, where items are written out (the roadmap session agreed to
-  these one-line edits), and compile the 111 `Driver*` modules that build on `StoreInput` before and after. No catalog has them, and they need about 1,000 other modules, among them the translations of
-  `check-aeneas.sh --control`. Then run the entries `layout-bin-serial` and `layout-note-groups` with their mutants.
+  The branch `claude/stream-147-source` repairs it: `StoreInput.Item` gets the file and the section (`source`), and `EmptyTwins` is an example. The entries `layout-bin-serial` and `layout-note-groups` are proved
+  there in both overflow modes. Their mutants haven't run with it. Left to do: give the field a value in `DriverClassifiedFeeds`, `DriverNoInterpreterPair` and `DriverPcHostsFiles`, where items are
+  written out (the roadmap session agreed to these one-line edits), and compile the 111 `Driver*` modules that build on `StoreInput` before and after. No catalog has them, and they need about 1,000 other modules, among
+  them the translations of `check-aeneas.sh --control`.
 - Merged sections and the note for a build ID go to the output section where GNU ld puts them (`others`, `near`, `added`). A section of the binners gets
   `SHF_ALLOC` or `SHF_TLS` later only from such a part (`Made.marks`). One without inputs of the binners has both as its part has them (`added`).
 - COMMON symbols go to the output section called `.bss` (`commons`). This is `common_output` in
