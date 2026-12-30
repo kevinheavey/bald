@@ -6,9 +6,17 @@
 uses = ["elf/args"]
 modules = { DriverProductionCommand = [], DriverProductionCommandOpen = [], DriverProductionRootBald = [], DriverCommandRoot = [], DriverCommandRootGNU = ["selection", "materialize", "gnu"] }
 
+[driver-committed-field-read]
+uses = ["elf/output-notes", "elf/output-apply-x86-64-section"]
+modules = { ParModel = [], SharedWrites = [], DriverSharedDispatch = [], DriverProductionPublish = [], DriverProductionPublishField = [], DriverFieldTransferSection = [], DriverFieldTransferControls = [], DriverProductionPublishLive = [], DriverProductionPublishStatic = [], DriverCommittedFieldRead = ["rowStores", "readback"] }
+
 [driver-diag-closed]
 uses = ["elf/resolve-shard-state", "elf/resolve-bind-undefined", "elf/undefined-diagnose"]
 modules = { ParModel = [], ParLaws = [], DriverDiagLive = [], DriverDiagLiveUse = [], DriverPositiveDiagCandidates = [], DriverPositiveDiag = [], DriverProductionRefusalRun = [], DriverProductionRefusal = [], DriverProductionRefusalRoot = [], DriverProductionEligibilityTables = [], DriverDiagClosedGate = [], DriverResolvedHomeSlots = [], DriverResolvedHomeWalk = [], DriverResolvedHomeSettle = [], DriverResolvedHomeSources = [], DriverResolvedHome = [], DriverResolvedStrongWalk = [], DriverResolvedStrongVisits = [], DriverResolvedStrongFinish = [], DriverResolvedStrongOwner = [], DriverResolvedStrongHomes = [], DriverResolvedStrong = [], DriverProductionEligibilityDomain = [], DriverDiagClosedWalk = [], DriverDiagClosed = ["transport", "diagnose", "driver"] }
+
+[driver-field-transfer-controls]
+uses = ["elf/output-apply-x86-64-section"]
+modules = { DriverFieldTransferSection = [], DriverFieldTransferControls = ["input", "live", "short", "bounds", "wrongTarget", "stale"] }
 
 [driver-pc-hosts]
 uses = ["elf/elf-stack-policy", "elf/layout-assign-addresses", "elf/layout-note-groups"]
