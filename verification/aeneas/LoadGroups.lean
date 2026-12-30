@@ -433,7 +433,7 @@ theorem Loads.joined {r ss n v} (l : Loads r ss n v) {p : Std.U32} {a b : Nat} (
 theorem Loads.run {r ss n v} (l : Loads r ss n v) {p : Std.U32} {a b : Nat} (le : a ≤ b) (lt : b < n)
     (each : ∀ j, a ≤ j → j ≤ b → ∃ x, ss[j]? = some x ∧ allocated x = true ∧ perm x = p ∧ zeroTail x = false) :
     ∃ s ∈ v, s.first.val ≤ a ∧ b ≤ s.last.val :=
-  l.joined le lt (fun j lo hi => by obtain ⟨x,h1,h2,h3,-⟩ := each j lo hi; exact ⟨x,h1,h2,h3⟩) fun j x y lo hi f _ z => by
+  l.joined (p := p) le lt (fun j lo hi => by obtain ⟨x,h1,h2,h3,-⟩ := each j lo hi; exact ⟨x,h1,h2,h3⟩) fun j x y lo hi f _ z => by
     obtain ⟨x',g,-,-,no⟩ := each j lo (by omega)
     obtain rfl := Option.some.inj (f.symm.trans g)
     rw [no] at z; cases z
