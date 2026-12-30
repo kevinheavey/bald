@@ -75,12 +75,17 @@ def Ask.number (a : Ask) (read : String → Result Nat) (s : String) : Result As
   require (!a.nameless) s!"an ordinal after NONAME for export {a.name}"
   return {a with ordinal := some (← ordinalOf s (← read s))}
 
-/-- `NAME[=TARGET]`. A target with a dot is in another DLL. -/
-def readTarget (s : String) : Ask :=
-  match fields s '=' with
-  | [name,target] =>
-    ⟨name,if target.contains '.' then .inl (.forward target) else .inr target,none,false,false,[],false⟩
-  | _ => ⟨s,.inr s,none,false,false,[],false⟩
+/-- `NAME[=TARGET]`. A target with a dot is in another DLL. LLD takes `=NAME` for `NAME`. -/
+def readTarget (s : String) : Result Ask := do
+  let (name,rest) := s.toList.span (· != '=')
+  let ask : Ask := match rest with
+    | [] => ⟨s,.inr s,none,false,false,[],false⟩
+    | _::target =>
+      let t := String.ofList target
+      if name.isEmpty && !target.contains '.' then ⟨t,.inr t,none,false,false,[],false⟩
+      else ⟨String.ofList name,if target.contains '.' then .inl (.forward t) else .inr t,none,false,false,[],false⟩
+  require (!ask.name.isEmpty && ask.target != .inr "") "an export without a name"
+  return ask
 
 /-- A word after the name in `/export`. -/
 def exportWord (whole : String) (ask : Ask) (w : String) : Result Ask :=
@@ -95,7 +100,7 @@ def exportWord (whole : String) (ask : Ask) (w : String) : Result Ask :=
 def readExport (s : String) : Result (Option Ask) :=
   match fields s ',' with
   | [] => .ok none
-  | first::rest => do return some (← rest.foldlM (exportWord s) {readTarget first with decorated := true})
+  | first::rest => do return some (← rest.foldlM (exportWord s) {← readTarget first with decorated := true})
 
 /-- Words of a line, where `=` and a quoted name are words too. -/
 private def wordsOf (line : String) : List String :=
@@ -113,9 +118,9 @@ private def wordsOf (line : String) : List String :=
 
 private def exportLine (style : Style) (bfd : Bool) : List String → Result Ask
   | name::rest => do
-    let (ask,rest) := match rest with
-      | "="::target::rest => (readTarget s!"{name}={target}",rest)
-      | rest => (readTarget name,rest)
+    let (ask,rest) ← match rest with
+      | "="::target::rest => do pure (← readTarget s!"{name}={target}",rest)
+      | rest => do pure (← readTarget name,rest)
     let rec flags (ask : Ask) : List String → Result Ask
       | [] => .ok ask
       -- Only GNU ld's DLL has the other name.

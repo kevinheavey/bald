@@ -1,14 +1,14 @@
 import CoffDirectiveOption
 import LoopRounds
+import ByteText
 import Straight
 
 /-! **Bald knows the options of a `.drectve` text by their names in any case, and finds all of a kind.** An object keeps
 a table with the kind of each option, so that a search for some of them doesn't read names again. -/
 open Aeneas Aeneas.Std Result bald_coff_directive_option
+open ByteText (text)
 namespace DirectiveNames
 set_option linter.unusedSimpArgs false
-
-def text (l : List Std.U8) : String := String.ofList (l.map fun b => Char.ofNat b.val)
 
 /-- The name by which the Lean linker knows an option. -/
 def called : DirectiveOption → String
@@ -55,28 +55,6 @@ theorem known_exact (word : String) (k : DirectiveOption) : known word = some k 
     rw [h,listed]
     cases k <;> simp [called]
 
-set_option maxRecDepth 100000 in
-private theorem lower_char : ∀ n : Fin 256, (Char.ofNat n.val).toLower = Char.ofNat (if 65 ≤ n.val ∧ n.val ≤ 90 then n.val+32 else n.val) := by decide
-
-private theorem lower_low (b : Std.U8) : core.str.lowerAscii b < 256 := by
-  have : b.val < 256 := by scalar_tac
-  unfold core.str.lowerAscii; split <;> omega
-
-private theorem char_inj {a b : Nat} (ha : a < 256) (hb : b < 256) (h : Char.ofNat a = Char.ofNat b) : a = b := by
-  have is : ∀ n, n < 256 → (Char.ofNat n).toNat = n := fun n lt => by
-    have valid : Nat.isValidChar n := .inl (by omega)
-    unfold Char.ofNat; rw [dite_eq_left valid]; rfl
-  rw [← is a ha,h,is b hb]
-
-private theorem text_lower (l : List Std.U8) : (text l).toLower = String.ofList ((l.map core.str.lowerAscii).map Char.ofNat) := by
-  unfold text String.toLower
-  apply String.toList_injective
-  rw [String.toList_map,String.toList_ofList,String.toList_ofList,List.map_map,List.map_map]
-  apply List.map_congr_left
-  intro b _
-  have : b.val < 256 := by scalar_tac
-  exact lower_char ⟨b.val,this⟩
-
 private theorem named (k : DirectiveOption) : ∃ s, DirectiveOption.name k = ok s ∧ String.ofList ((s.val.map core.str.lowerAscii).map Char.ofNat) = called k := by
   cases k <;> exact ⟨_,rfl,rfl⟩
 
@@ -85,26 +63,8 @@ private theorem is_exact (t : Slice Std.U8) (k : DirectiveOption) : DirectiveOpt
   unfold DirectiveOption.is core.slice.ascii.SliceU8.eq_ignore_ascii_case
   simp only [name_,bind_ok,bind_tc_ok]
   congr 1
-  rw [decide_eq_decide,text_lower,← spelled]
-  constructor
-  · intro h; rw [h]
-  · intro h
-    have h := String.ofList_injective h
-    have : ∀ (a b : List Nat), (∀ x ∈ a, x < 256) → (∀ x ∈ b, x < 256) → a.map Char.ofNat = b.map Char.ofNat → a = b := by
-      intro a
-      induction a with
-      | nil => intro b _ _ e; cases b <;> simp_all
-      | cons x a ih =>
-        intro b la lb e
-        cases b with
-        | nil => simp at e
-        | cons y b =>
-          simp only [List.map_cons,List.cons.injEq] at e
-          rw [char_inj (la x List.mem_cons_self) (lb y List.mem_cons_self) e.1,ih b (fun z m => la z (List.mem_cons_of_mem _ m)) (fun z m => lb z (List.mem_cons_of_mem _ m)) e.2]
-    refine this _ _ ?_ ?_ h <;>
-    · intro x mem
-      obtain ⟨b,_,rfl⟩ := List.mem_map.mp mem
-      exact lower_low b
+  rw [decide_eq_decide]
+  exact ByteText.ignoring _ _ spelled
 
 /-- Bald takes a name for the option that the Lean linker takes it for. -/
 theorem kind_exact (t : Slice Std.U8) : DirectiveOption.of t = ok (known (text t.val)) := by

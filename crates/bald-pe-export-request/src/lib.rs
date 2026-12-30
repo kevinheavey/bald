@@ -215,19 +215,25 @@ struct Names<'a> {
     rest: Option<&'a [u8]>,
 }
 
-/// Cut a request into its names and its attributes.
+/// Where the first comma is, or the end, and an equals sign before it.
 #[inline]
-fn names(value: &[u8]) -> Names<'_> {
+fn delimiters(value: &[u8]) -> (usize, Option<usize>) {
     // Ordinary names have neither delimiter. Scan them once; for an alias,
     // resume at its target rather than scanning the public name again.
-    let (spec_end, equal) = match memchr::memchr2(b',', b'=', value) {
+    match memchr::memchr2(b',', b'=', value) {
         Some(at) if value[at] == b'=' => {
             let end = memchr::memchr(b',', &value[at + 1..]).map_or(value.len(), |end| at + 1 + end);
             (end, Some(at))
         }
         Some(at) => (at, None),
         None => (value.len(), None),
-    };
+    }
+}
+
+/// Cut a request into its names and its attributes.
+#[inline]
+fn names(value: &[u8]) -> Names<'_> {
+    let (spec_end, equal) = delimiters(value);
     let spec = &value[..spec_end];
     let (name, target, aliased) = match equal {
         // lld-link exports `=sym` under the internal name, as `sym`.
