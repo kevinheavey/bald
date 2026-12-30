@@ -370,11 +370,6 @@ wasm	wasm-segments	WasmSegmentMove	WasmData.combined_ok	135
 wasm	wasm-segments	WasmSegmentMove	WasmData.emit_movable_ok	135
 wasm	wasm-segments	WasmSegmentName	WasmSegmentName.name_kept	140
 wasm	wasm-segments	WasmSegmentWrite	WasmData.emit_ok	135
-wasm	wasm-strings	MergeStringPools	MergeStrings.address_ok	135
-wasm	wasm-strings	MergeStringPools	MergeStrings.pools_ok	135
-wasm	wasm-strings	MergeStringPools	MergeStrings.start_ok	138
-wasm	wasm-tables	WasmTableImports	WasmTableImports.Numbered.shapes	138
-wasm	wasm-tables	WasmTablePlaces	WasmTablePlaces.Placed.distinct	138
 wasm	wasm-types	WasmTypeMerge	WasmTypeMerge.group_new_holds	136
 wasm	wasm-types	WasmTypeMerge	WasmTypeMerge.intern_input_merges	136
 wasm	wasm-types	WasmTypeMerge	WasmTypeMerge.intern_stands	136
