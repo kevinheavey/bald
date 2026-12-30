@@ -97,6 +97,8 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | rustc-hash's hasher and twox-hash's 128-bit XXH3 (its scalar form) are copied line by line | Its results are stored and compared, unlike those of a table's own hashing | C |
 | A failed assertion may show a `HashSet` that has `RandomState`; every other `Debug` of a hash table is refused | Rust itself shows such a set in a random order, so Blood's order is one that Rust could give | R, B |
 | `decode_utf16` is translated only up to a `String`, over a list whose items come by plain conversions | Blood decodes all units at once, and Rust asks for none after a wrong one | B, R |
+| A function is written out where it is called if it takes a closure that changes a reader, moves a reader made here and returns what that reads, or is lent an array that is a part of a list | Blood lends no value with a view in it to a function that it doesn't know, ties what a reader gives to the reader, and has no array inside a slice | P |
+| `Vec::capacity` is refused, unless it only decides whether to `shrink_to_fit` | Blood's `Vec` has no such number | B |
 | A tree with arrays as keys keeps each key in a type of its own with an order. Ranges, entries and the first or last key are refused | Blood's arrays have no order | B, P |
 | A loop doesn't take a shared map out of its box to save the copy that each read of a name makes (about 55 ns) | What the loop calls reads the same map, and would not find it | P, C |
 | A hash table whose keys have an array in them is refused, unless the type's own `hash` hashes the text that it borrows as; then that text is hashed | Blood's arrays have no `Hash` | P |

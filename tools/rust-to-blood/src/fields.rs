@@ -193,16 +193,28 @@ impl<'tcx> Tr<'tcx> {
     /// Whether this is a closure or function that takes such a struct. With the closure written
     /// out too, the places are known in it.
     pub fn closure_takes_lent(&self, t: Ty<'tcx>) -> bool {
+        self.closure_takes(t, &|t| self.carries(t))
+    }
+
+    /// Whether this is a closure or function that changes a value with a view in it. Blood lends such
+    /// a value to a function that it knows, but not to one that is an argument.
+    pub fn closure_changes_view(&self, t: Ty<'tcx>) -> bool {
+        self.closure_takes(t, &|t| {
+            t.ref_mutability() == Some(ty::Mutability::Mut) && t.peel_refs().is_adt() && self.holds_view(t.peel_refs())
+        })
+    }
+
+    fn closure_takes(&self, t: Ty<'tcx>, is: &dyn Fn(Ty<'tcx>) -> bool) -> bool {
         match t.peel_refs().kind() {
             ty::Closure(_, args) => {
                 let inputs = args.as_closure().sig().inputs().skip_binder()[0];
-                inputs.tuple_fields().iter().any(|t| self.carries(t))
+                inputs.tuple_fields().iter().any(is)
             }
             ty::FnDef(def, args) if self.tcx.is_mir_available(*def) => {
                 let sig = self.signature(*def, args.no_bound_vars().unwrap());
-                sig.inputs().iter().any(|&t| self.carries(t))
+                sig.inputs().iter().any(|&t| is(t))
             }
-            ty::Dynamic(..) => self.dyn_fn(t).is_some_and(|f| f.0.iter().any(|&t| self.carries(t))),
+            ty::Dynamic(..) => self.dyn_fn(t).is_some_and(|f| f.0.iter().any(|&t| is(t))),
             _ => false,
         }
     }
