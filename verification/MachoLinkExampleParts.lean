@@ -72,6 +72,9 @@ theorem uncut {h : Held} {home : List Nat} (records : h.records.length = h.secti
     rw [hs] at hs'; cases hs'
     rw [homes.2 i r n hr stab kind sect hn]
     exact ⟨0,s.size,List.mem_singleton.mpr rfl,Nat.zero_le _,.inr rfl⟩⟩
+  empty k s ps _ hps _ := by
+    obtain ⟨_,_,rfl⟩ := whole_at hps
+    rfl
 
 def heldOf (f : ObjectFile) (records : List (List Reloc.Record)) (rows : List Row) : Held := ⟨f.arch,f.atoms,f.sections.toList.map fun s => { s with fixups := #[] },records,rows⟩
 def mainRecords : List (List Reloc.Record) := [[⟨10,2,true,2,true,2⟩,⟨5,3,true,2,true,2⟩],[⟨32,1,false,3,false,0⟩,⟨0,1,false,3,false,0⟩],[]]

@@ -1,4 +1,4 @@
-import RunForward
+import MachoLiveStageExample
 import MachoLiveUnwinds
 import MachoLinkUnwindLink
 
@@ -6,11 +6,8 @@ import MachoLinkUnwindLink
 open Aeneas Aeneas.Std Result ControlFlow bald_macho_live RunForward MachoLiveStep MachoLiveRun MachoLiveStage MachoLiveUnwinds
 open MachoLink.Bald (Parts Edged Walked)
 open MachoLink (UnwindLink.parts)
+open MachoLiveStageExample (slice vec)
 namespace MachoLiveUnwindsExample
-
-local macro "small" : tactic => `(tactic| first | (simp; done) | (simp; scalar_tac))
-def slice {α : Type} (l : List α) (h : l.length ≤ Std.Usize.max := by small) : Slice α := .from l h
-def vec {α : Type} (l : List α) (h : l.length ≤ Std.Usize.max := by small) : alloc.vec.Vec α := ⟨.from l h⟩
 
 abbrev types : Foreign Unit where
   type0 := Unit
