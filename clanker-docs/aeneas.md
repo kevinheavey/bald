@@ -2295,6 +2295,11 @@ One of them proves the whole crate as shipped. The others prove only the modules
 - `uses` names earlier entries of the same catalog, whose translations and
   proofs the entry's modules can import. Two translations of one function are
   equal by `rfl`, unless its types are generated structures.
+- `like = "OTHER"` names an earlier entry whose proof modules this entry lists too. Where they
+  name the other entry's translation, they are checked about this one instead. So lemmas about
+  a crate that both translate are written once: `macho-dylib` takes those about
+  `bald-macho-read` and `bald-binary-read` from `macho-atoms` (`MachoRead*`). Such a module can only
+  open namespaces that both entries have.
 - `[models]` defines foreign items. All `anyhow` errors are the same value.
   `"fail"` marks an item that no proof reaches. The script refuses a theorem whose statement mentions a function that fails on
   every path because of such a model: "if it returns" would be true of nothing. It also prints a line `Partly` for each audited theorem about
