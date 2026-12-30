@@ -1,5 +1,5 @@
 import GotStores
-import CoreLinkSplit
+import GotLibrary
 import GotApart
 
 /-! A program with all that the theorems of `GotStores` about whole files ask for. It has 224 bytes, one segment with data and one for the block of thread-local variables. The GOT starts
@@ -7,7 +7,7 @@ at 0x10b8: the address of the number `x`, the distance of the variable `t` from 
 open Aeneas Aeneas.Std Result bald_output_content_tables bald_output_content_tables.bald_got_key
 open SystemLink SystemLink.Meaning SystemLink.Stages GotStores
 namespace GotStoresExample
-open private parse from SystemLinkAudit
+open GotLibrary (opened data)
 
 def stored : List Nat := [
   127,69,76,70,2,1,1,0,0,0,0,0,0,0,0,0,2,0,62,0,1,0,0,0,0,0,0,0,0,0,0,0,64,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,64,0,56,0,2,0,0,0,0,0,0,0,1,0,0,0,6,0,0,0,0,0,0,0,0,0,
@@ -50,7 +50,6 @@ theorem t_is : Is slots (.Own 0x10b0#u64) (.Global 1#u32) := ⟨0#u8,by simp [sl
 
 /-! ## The program and its file -/
 
-def data (index : Nat) (title : String) (flags first : Nat) : Contribution := ⟨index,title,1,flags,8,8,0,0,⟨#[first.toUInt8,0,0,0,0,0,0,0]⟩,#[]⟩
 def object : ObjectFile := {path := "a.o", machine := .x86, flags := 0, sections := #[default,data 1 ".data" 3 9,data 2 ".tdata" 0x403 7], symbols := #[default,⟨"x",1,1,0,.inside 1,0,8,0⟩,⟨"t",1,6,0,.inside 2,0,8,0⟩],
                             comdats := [], groups := [], features := 0, markers := default, execStack := false, bytes := .empty, cuts := #[]}
 def resolved : Resolved := {files := #[object], names := #[#[none,some 0,some 1]], globals := #[{«name» := "x", owner := .regular 0 1},{«name» := "t", owner := .regular 0 2}], libraries := #[]}
@@ -62,35 +61,6 @@ def case (f : File) : Case := ⟨program,places,f⟩
 def facts (v : View) : Bool :=
   v.machine == .x86 && v.kind == 2 && v.entries == [] && v.writes bytes == [] && v.template == some (0x10b0,8,8,8) &&
     v.offset bytes 0x10b8 8 == some 184 && v.offset bytes 0x10c0 8 == some 192 && v.offset bytes 0x10c8 8 == some 200 && v.offset bytes 0x10d0 8 == some 208
-
-/-- The kernel reads the file. Only the order of the places that the loader writes is left. -/
-theorem opened {b : ByteArray} {startup : Option (Nat × Nat)} {facts : View → Bool} {ws : List (Nat × Nat)}
-    (reads : (match parse b .x86 startup with
-      | .error _ => false
-      | .ok w => w.writes b == ws && (Relr.Mapping.layoutOk w.segments b.size && w.machine == .x86) && facts {w with sites := w.entries.foldl (fun m e => m.insert e.site e) {}}) = true)
-    (order : ∀ w : View, w.writes b = ws → Compare.ordered (w.spans b) = true) : ∃ f, File.open b startup = .ok f ∧ f.bytes = b ∧ facts f.view = true := by
-  obtain ⟨w,ok,writes,tests,all⟩ : ∃ w, parse b .x86 startup = .ok w ∧ w.writes b = ws ∧ (Relr.Mapping.layoutOk w.segments b.size && w.machine == .x86) = true ∧
-      facts {w with sites := w.entries.foldl (fun m e => m.insert e.site e) {}} = true := by
-    split at reads
-    · cases reads
-    · rename_i w ok
-      simp only [Bool.and_eq_true,beq_iff_eq] at reads
-      exact ⟨w,ok,reads.1.1,by simp [reads.1.2],reads.2⟩
-  have read : View.read b .x86 startup = .ok {w with sites := w.entries.foldl (fun m e => m.insert e.site e) {}} := by
-    unfold View.read
-    exact CoreLink.bind_ok.mpr ⟨w,ok,by rw [tests,order w writes]; rfl⟩
-  cases h : File.open b startup with
-  | error =>
-    unfold File.open at h
-    split at h
-    · cases h
-    · rename_i e; rw [read] at e; cases e
-  | ok f =>
-    refine ⟨f,rfl,?_⟩
-    unfold File.open at h
-    split at h
-    · rename_i e; rw [read] at e; cases e; cases h; exact ⟨rfl,all⟩
-    · cases h
 
 theorem opens : ∃ f, File.open bytes (some (0,0)) = .ok f ∧ f.bytes = bytes ∧ facts f.view = true :=
   opened (ws := []) (by decide +kernel) fun w none_ => by
@@ -166,6 +136,12 @@ theorem example_apart (f : File) : ∀ w, 0x10b8 ≤ w ∧ w+8 ≤ 0x10d8 → (c
       · split <;> rfl
     exact .inl (by rw [size])
 
+/-- The same for the file of this example. -/
+theorem example_apart_here : ∃ c : Case, File.open c.bytes (some (0,0)) = .ok c.file ∧ ∀ w, 0x10b8 ≤ w ∧ w+8 ≤ 0x10d8 → c.foreign w = true := by
+  obtain ⟨f,opened,own,_⟩ := opens
+  exact ⟨case f,by rw [show (case f).bytes = bytes from own]; exact opened,example_apart f⟩
+
 #print axioms example_words
 #print axioms example_apart
+#print axioms example_apart_here
 end GotStoresExample

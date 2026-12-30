@@ -2503,7 +2503,7 @@ include = ["bald_got_types::GotTable", "bald_got_types::GotAddends", "bald_got_t
 opaque = ["bald_resolve_types::Resolution"]
 arbitrary = true
 cases = "GotRecordsCases"
-modules = { Straight = [], FileRows = [], GotWords = [], GotRecords = ["recorded", "other", "moved"], TlsRecords = ["offset", "negated", "block", "pair", "single", "descriptor", "signed", "nothing", "later"] }
+modules = { Straight = [], FileRows = [], GotWords = [], GotLibrary = [], GotRecords = ["recorded", "other", "moved"], GotRecordsExample = ["example_moved"], TlsRecords = ["offset", "negated", "block", "pair", "single", "descriptor", "signed", "nothing", "later"], TlsRecordsExample = ["example_distances", "example_pairs", "example_descriptors"] }
 
 [output-content-tables]
 roots = ["crate::got::_::stored", "bald_got_types::_::thread_offset_span"]
@@ -2512,7 +2512,7 @@ opaque = ["crate::got::undefined"]
 uses = ["output-dyn-records"]
 arbitrary = true
 cases = "GotStoresCases"
-modules = { Straight = [], FileRows = [], GotWords = [], GotStores = ["value", "target", "address", "offset", "negated", "block", "pair", "single", "left", "address_held", "offset_held", "pair_held"], GotStoresExample = ["example_words", "example_apart"], GotFilled = ["address_filled", "offset_filled", "pair_filled", "single_filled", "descriptor_filled"], GotFilledExample = ["example_filled"], PartialLoop = [], ParseRun = [], LoopRounds = [], MapRun = [], NumberedAll = ["every"], GotSpan = ["span_says", "span_left"], GotSpanExample = ["skipped"], DescriptorExample = ["descriptor_right", "words_apart", "numbers_stored"] }
+modules = { Straight = [], FileRows = [], GotWords = [], GotLibrary = [], GotStores = ["value", "target", "address", "offset", "negated", "block", "pair", "single", "left", "address_held", "offset_held", "pair_held"], GotStoresExample = ["example_words", "example_apart", "example_apart_here"], GotFilled = ["address_filled", "offset_filled", "pair_filled", "single_filled", "descriptor_filled"], GotFilledExample = ["example_filled"], PartialLoop = [], ParseRun = [], LoopRounds = [], MapRun = [], NumberedAll = ["every"], GotSpan = ["span_says", "span_left"], GotSpanExample = ["skipped"], DescriptorExample = ["descriptor_right", "words_apart", "numbers_stored"] }
 
 # Which words of the GOT the packed table of relocations has. The others are in `output-dyn-records`.
 [relr-collect]
