@@ -537,7 +537,8 @@ On 2026-12-29 a check of the finished files found `Rowed` true for all 186 files
 
 - `enough` in [PeTlsStage](../verification/aeneas/PeTlsStage.lean): it is, for each section that [`largest`](../crates/bald-pe-tls-alignment/src/lib.rs) counted, if `characteristics` wrote the
   field. Full links and relinks use the same two functions. In full links [`placed`](../crates/bald-pe-tls-alignment/src/lib.rs) looks for the sections of an object, and `enough_placed` says that it leaves out
-  no thread-local section that is in the image. That each object has its number in the list, and that the flag for objects without such sections (`SectionFamilies::TLS`) is right, is read off the code.
+  no thread-local section that is in the image. `enough_written` in [ThreadEnough](../verification/aeneas/ThreadEnough.lean) says it for the writer itself, `set_tls_alignment`, and all objects. It assumes that the
+  directory is inside the initialized bytes of its section (`Room`), which `tls_directory` checks first. That the flag for objects with such sections (`SectionFamilies::TLS`) is right is read off the code.
 
 - `registered` in [GuardStage](../verification/aeneas/GuardStage.lean): `Registered` holds for the table that [bald-pe-guard-rows](../crates/bald-pe-guard-rows/src/lib.rs) makes. It has every address
   that the entries of the objects resolved to, in order and once each (`add_all`, `finish_sorts`), and the file stores it (`store_rows`). It assumes that
@@ -654,11 +655,12 @@ has this search (`Finds`), what each row must mean (`Tables.Fits`), and that it 
 Gaps between sections, and the storage at the end of one, have to be zero in the file. [PeLinkEdited](../verification/PeLinkEdited.lean) derives that from the ranges that the writers touch (`Edited`): any other byte
 is as the file began, so a gap holds zeros (`shows_zeros`). Bald's file begins with zeros, and traps in the code sections and nowhere else (`trapped` in [TrapFill](../verification/aeneas/TrapFill.lean)).
 Around a list of constructors it writes one pointer at each end (`pointers` in [SentinelFill](../verification/aeneas/SentinelFill.lean)), and the debug directory only gets its own bytes and those of its record (`directory` in
-[DebugFill](../verification/aeneas/DebugFill.lean)), if the entries come first in its plan. The sort of the exception rows only changes the table (`table_edited`).
+[DebugFill](../verification/aeneas/DebugFill.lean)), if the entries come first in its plan. The sort of the exception rows only changes the table (`table_edited`), and in the thread-local
+directory Bald only writes the word with the alignment (`alone` in [ThreadFill](../verification/aeneas/ThreadFill.lean)).
 Open:
 
 - The other writers, in their order: `zero_storage` in bald-pe-directory-merge, `zero_code_storage`, `apply_section` (stream 146), `write_imports` and `write_delay_imports`, local import pointers, base relocations with `finish_absolute_sections`, the tables in
-  bald-pe-security, corrections for MinGW, exports, the thread-local directory, the headers, and `finish`. ARM64 also has thunks, and ARM64EC its own image. Each needs `Edited` with its own range.
+  bald-pe-security, corrections for MinGW, exports, the headers, and `finish`. ARM64 also has thunks, and ARM64EC its own image. Each needs `Edited` with its own range.
 - That these ranges are the places that the layout gave.
 
 A patched Bald printed the rows of its tables on 2026-12-29. They held in 430 random links and all links of the corpus, except for debug information, which the claim doesn't cover.
@@ -726,7 +728,7 @@ The driver is `link_inner` in [bald-pe-driver](../crates/bald-pe-driver/src/lib.
 | Base relocations | `apply_section`, `bald_pe_write_reloc::build_reloc` | [A loader finds exactly the places in the list](../verification/aeneas/BaseBlocks.lean). [What the list has to be](#base-relocations) |
 | Corrections | `bald_pe_pseudo_reloc::Table` | [The rows in the file](../verification/aeneas/CorrectionRows.lean), not their choice. [The range of a field](../verification/aeneas/PseudoField.lean) |
 | Imports | `bald_pe_import::plan` and `write`, `bald_pe_delay_import::plan_for` and `write` | [The tables from the needed imports](../verification/aeneas/ImportGranted.lean), also for [delayed DLLs](../verification/aeneas/DelayGranted.lean), [which there are](../verification/aeneas/NeededGranted.lean), [what the jumps](../verification/aeneas/ThunkJumps.lean) and [the code for delayed DLLs](../verification/aeneas/LateCode.lean) do, and [how the stage follows](../verification/PeLinkImported.lean) (`imported`), also [for MinGW's older libraries](../verification/PeLinkOlder.lean) (`older_imported`). None for the uses that lead to an import |
-| Exceptions, tables | `exceptions::write` and `tls` in [bald-pe-image-metadata](../crates/bald-pe-image-metadata/src/metadata.rs) | [The order of the rows](#exception-rows). [Rows of delayed DLLs](../verification/aeneas/DelayLists.lean) |
+| Exceptions, tables | `exceptions::write` and `tls` in [bald-pe-image-metadata](../crates/bald-pe-image-metadata/src/metadata.rs) | [The order of the rows](#exception-rows). [Rows of delayed DLLs](../verification/aeneas/DelayLists.lean). [The thread-local directory](#tables-of-the-c-runtime) |
 | Exports | `bald_pe_write_exports::plan`, `bald_pe_export::encode` | [The table from its entries](../verification/aeneas/ExportRead.lean), and [which entries there are](../verification/aeneas/ChosenExports.lean), also with [definitions that nobody named](../verification/aeneas/ChosenAutomatic.lean) and [with `--kill-at`](../verification/aeneas/ChosenKillAt.lean). Not yet which definitions these are, and how targets are spelled |
 | Resources | [`build_inputs`](../crates/bald-pe-resources/src/resources.rs), `tree::write` | [Reading the trees, merging them and writing the result](#resources). Not yet the code between |
 | Headers | [`write_headers`](../crates/bald-pe-write-headers/src/lib.rs) | [The stage](../verification/aeneas/PeHeaderStage.lean) |

@@ -646,14 +646,15 @@ cases = "GuardRowsCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], PeBytes = [], PeStore = [], GuardRows = ["add_all", "finish_sorts", "store_rows"], GuardStage = ["registered"], GuardExample = ["listed"] }
 
 [pe-image-metadata]
-roots = ["crate::exceptions::write"]
-include = ["bald_binary_read::endian::_"]
+roots = ["crate::exceptions::write", "crate::metadata::set_tls_alignment"]
+include = ["bald_binary_read::endian::_", "bald_pe_write_prepare::Prepared", "bald_pe_write_plan::OutSec", "bald_pe_write_plan::_::raw_size", "bald_pe_write_plan::Placement", "bald_pe_write_plan::Disposition", "bald_pe_write_plan::_::dropped", "bald_pe_write_plan::_::eq", "bald_pe_write_plan::Def", "bald_pe_write_types::OutputSectionId", "bald_pe_write_types::_::index", "bald_coff_types::_", "bald_coff_index::SectionFamilies", "bald_pe_tls_alignment::_", "bald_coff::CoffObject"]
+arbitrary = true
+uses = ["pe-tls-alignment"]
 parallel = true
 opaque = ["crate::exceptions::reuse_or_sort"]
-types = ["bald_relink_reuse.Session"]
-functions = ["exceptions.reuse_or_sort"]
+models = { "Array.Insts.CoreConvertTryFromMut0SliceTryFromSliceError.try_from" = "fun s => do let r ← core.array.TryFromArrayCopySlice.try_from N markerCopyInst s; ok (r,s)" }
 cases = "ExceptionCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], ExceptionSort = ["write_sorts"], LinkBytes = [], EditedBytes = [], PeExceptionStage = ["exceptions_stage", "table_rowed", "table_edited"], ExceptionCases = [], PeExceptionExample = ["rowed", "right", "around"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], ByName = [], IteratorIndex = [], PartialLoop = [], YieldLoop = [], ExceptionSort = ["write_sorts"], LinkBytes = [], EditedBytes = [], PeExceptionStage = ["exceptions_stage", "table_rowed", "table_edited"], ExceptionCases = [], PeExceptionExample = ["rowed", "right", "around"], ThreadFill = ["written", "alone"], ThreadEnough = ["enough_written"], ThreadExample = ["copies", "fields"] }
 
 [pe-resource-values]
 roots = ["crate::merge::merge", "crate::tree::write", "crate::object::wrap"]
