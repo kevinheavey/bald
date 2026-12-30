@@ -35,5 +35,5 @@ fn latest_and_older_cies_use_their_own_encodings() {
     cie(&mut bytes, 0xff);
     expected.push(fde(&mut bytes, first, 0, 0x4000));
     expected.push(fde(&mut bytes, second, 0x1b, 0x5000));
-    assert_eq!(fde_offsets(&bytes, 0), expected);
+    assert_eq!(fde_offsets(&bytes, 0, 0), expected);
 }

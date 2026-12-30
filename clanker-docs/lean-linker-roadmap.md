@@ -3995,15 +3995,15 @@ Stages `Pointers`, `Exports` and `Starting` of [the Mach-O claim](macho-link-cla
 
 ## Stream 153: Mach-O unwinding
 
-Stage `Unwinding` of [the Mach-O claim](macho-link-claim.md#stages). [The table of stream 141](#stream-141-the-claim-for-mach-o) says what is taken as given. The crates are `bald-macho-unwind-write` and `bald-macho-unwind-table`.
+Stage `Unwinding` of [the Mach-O claim](macho-link-claim.md#stages). [The table of stream 141](#stream-141-the-claim-for-mach-o) says what is taken as given. The crates are `bald-macho-unwind-write`, `bald-macho-unwind-table` and `bald-macho-unwind`.
 
-**Proved:** [the whole stage](macho-link-claim.md#unwinding) for the table that `unwind_info` returns (`UnwindFits.unwinding`), given `Fits`: what the objects' records say, where Bald put
-sections and cells, and what the finished `__eh_frame` has.
+**Proved:** [the whole stage](macho-link-claim.md#unwinding) for the table that `unwind_info` returns (`UnwindImage.unwinding`), given what the objects' compact records say, where Bald put
+sections and cells, and what the finished `__eh_frame` has. Bald's list of the records in that section is proved (`UnwindListed.frames_run`).
 
 **Next:**
 
-1. Give the part of `Fits` about compact records from [what reading proves](macho-link-claim.md#reading-objects), `Selected.Fits` and `Assigned.Fits`.
-2. The records of `__eh_frame`: `fde_offsets` lists those in the file, and pruning and padding keep the ones that functions need.
+1. Give `Suits`, the part about compact records, from [what reading proves](macho-link-claim.md#reading-objects), `Selected.Fits` and `Assigned.Fits`.
+2. The records of `__eh_frame`: relocating, pruning and padding keep the ones that functions need (`Framed`), and each object's part can be read by itself (`Apart`).
 
 **Done when** the stage is proved about Bald, given what the table lists.
 

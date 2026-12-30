@@ -93,12 +93,7 @@ pub fn rewrite(
         })
         .map_or(0, |section| section.addr);
     let mut fde_offsets: Vec<Fde> = (frames.iter())
-        .flat_map(|(address, bytes)| {
-            let shift = (address - eh_frame) as u32;
-            bald_macho_unwind::fde_offsets(bytes, *address)
-                .into_iter()
-                .map(move |fde| Fde { offset: fde.offset + shift, ..fde })
-        })
+        .flat_map(|(address, bytes)| bald_macho_unwind::fde_offsets(bytes, *address, (address - eh_frame) as usize))
         .collect();
     fde_offsets.sort_by_key(|fde| (fde.address, fde.length == 0));
     fde_offsets.dedup_by_key(|fde| fde.address);

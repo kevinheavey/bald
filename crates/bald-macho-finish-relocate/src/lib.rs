@@ -11,7 +11,6 @@ use bald_macho_name_map::{NameMap, NameSet};
 use bald_macho_names::{ObjectNames, SymbolKey};
 use bald_macho_reloc::{RelocContext, apply_relocs_arm64, apply_relocs_x86_64};
 use bald_macho_types::{S_THREAD_LOCAL_REGULAR, S_THREAD_LOCAL_VARIABLES, S_THREAD_LOCAL_ZEROFILL, SECTION_TYPE};
-use bald_macho_unwind::Fde;
 use bald_macho_unwind_write::Room;
 use bald_parallel_write::image::ImageMut;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -487,36 +486,6 @@ pub struct UnwindInput<'a> {
     pub compressed: bool,
 }
 
-/// Each FDE in the output `__eh_frame`, by function address, the last FDE
-/// winning for an address. Every input's part starts a run of whole
-/// records, so the parts are read in parallel.
-fn fde_offsets(par: &bald_par::Par, bytes: &[u8], section: &OutSec) -> Vec<Fde> {
-    use rayon::prelude::*;
-    let mut starts: Vec<usize> =
-        (section.parts.iter()).map(|&(_, offset)| offset as usize).filter(|&offset| offset < bytes.len()).collect();
-    starts.sort_unstable();
-    starts.dedup();
-    if starts.first() != Some(&0) {
-        starts.insert(0, 0);
-    }
-    let mut all: Vec<Fde> = par
-        .into_iter(0..starts.len())
-        .flat_map_iter(|run| {
-            let start = starts[run];
-            let end = starts.get(run + 1).copied().unwrap_or(bytes.len());
-            bald_macho_unwind::fde_offsets(&bytes[start..end], section.addr + start as u64)
-                .into_iter()
-                .map(move |fde| Fde { offset: fde.offset + start as u32, ..fde })
-        })
-        .collect();
-    // A larger offset is later in section order. Sort it first at equal
-    // addresses so deduplication keeps each address's last FDE, and one of
-    // a function with code over an empty function's.
-    par.sort_unstable_by_key(&mut all, |fde| (fde.address, fde.length == 0, std::cmp::Reverse(fde.offset)));
-    all.dedup_by_key(|fde| fde.address);
-    all
-}
-
 /// An incremental image leaves slack after each object's frames: pad it so
 /// walking the section reaches the frames past it.
 fn pad_frames(bytes: &mut [u8], section: &OutSec) {
@@ -539,7 +508,7 @@ fn unwind_info(
     let Some(UnwindInput { section, personality_indices, base, compressed }) = input.unwind else {
         return Ok(None);
     };
-    let fde_offsets = eh_frame.map_or_else(Vec::new, |section| fde_offsets(par, frames, section));
+    let fde_offsets = eh_frame.map_or_else(Vec::new, |section| bald_macho_unwind::frames(par, frames, section));
     // An incremental image keeps room after each function: up to the next
     // atom, but for the branch thunks right after some.
     let islands: FxHashSet<AtomId> = input.thunks.islands().collect();

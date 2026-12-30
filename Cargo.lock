@@ -15662,7 +15662,10 @@ version = "5.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-eh-frame-read",
+ "bald-macho-core",
  "bald-macho-types",
+ "bald-par",
+ "bald-rayon",
 ]
 
 [[package]]

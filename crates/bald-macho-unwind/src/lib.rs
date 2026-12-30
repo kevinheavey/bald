@@ -4,6 +4,9 @@
 //! compact entries themselves.
 
 use bald_binary_read::endian::Endian;
+use bald_eh_frame_read::Record;
+use bald_macho_core::OutSec;
+use rayon::prelude::*;
 
 /// An external UNSIGNED field holds an addend. A section definition needs
 /// both its output placement and the input address it is relative to.
@@ -44,15 +47,13 @@ pub struct Fde {
 /// leaves that field zero — it cannot know where the FDEs will land. The
 /// linker has to fill it in.
 ///
-/// `eh` is the relocated section content and `eh_addr` its virtual address.
+/// `eh` is relocated content of the section, `eh_addr` its virtual address
+/// and `start` its offset in the section.
 /// Malformed input is skipped rather than reported: this augments unwind data
 /// that is already optional, so a section we cannot parse should cost missing
 /// entries, not the link.
-pub fn fde_offsets(eh: &[u8], eh_addr: u64) -> Vec<Fde> {
-    // FDE pointer encoding per CIE, by the CIE's offset in the section, in
-    // section order. Mach-O keeps one CIE per object, so a large link has
-    // thousands: FDEs find theirs by binary search.
-    let mut cie_enc: Vec<(usize, u8)> = Vec::new();
+pub fn fde_offsets(eh: &[u8], eh_addr: u64, start: usize) -> Vec<Fde> {
+    let mut cies: Vec<(usize, u8)> = Vec::new();
     let mut out: Vec<Fde> = Vec::new();
     for entry in bald_eh_frame_read::records(eh, Endian::Little) {
         // Each input __eh_frame section may carry its own zero terminator,
@@ -69,46 +70,109 @@ pub fn fde_offsets(eh: &[u8], eh_addr: u64) -> Vec<Fde> {
             break;
         }
         if record.is_cie() {
-            if let Some(enc) = parse_cie_fde_encoding(record.body()) {
-                cie_enc.push((record.offset(), enc));
+            if let Some(encoding) = fde_encoding(record.body()) {
+                cies.push((record.offset(), encoding));
             }
-        } else {
-            // The CIE pointer is the distance back from this field.
-            let cie_distance = usize::try_from(record.id()).ok();
-            let cie_at = cie_distance.and_then(|distance| record.id_offset().checked_sub(distance));
-            if let Some(cie_at) = cie_at
-                // Contributions normally put a CIE directly before its FDEs.
-                // Older CIE references remain valid and use the full lookup.
-                && let Some(&(_, enc)) = cie_enc
-                    .last()
-                    .filter(|&&(offset, _)| offset == cie_at)
-                    .or_else(|| {
-                        cie_enc.binary_search_by_key(&cie_at, |&(o, _)| o)
-                            .ok().map(|index| &cie_enc[index])
-                    })
-            {
-                let at = record.id_offset() + 4;
-                if let Some(address) = read_encoded(eh, at, enc, eh_addr) {
-                    let Ok(offset) = u32::try_from(record.offset()) else {
-                        break;
-                    };
-                    // `pc_range` has `pc_begin`'s format, as a plain value.
-                    let length = encoded_size(enc)
-                        .and_then(|size| read_encoded(eh, at + size, enc & 0x0f, eh_addr))
-                        .unwrap_or(0);
-                    out.push(Fde { address, offset, length });
-                }
-            }
+        } else if let Some(fde) = fde(eh, eh_addr, start, &cies, record) {
+            out.push(fde);
         }
     }
     out
 }
 
-/// The `R` augmentation byte of a CIE: how its FDEs encode `pc_begin`.
-/// `body` starts at the version byte. Returns None unless the CIE has a `z`
-/// augmentation, which is the only form that describes its own encodings.
-fn parse_cie_fde_encoding(body: &[u8]) -> Option<u8> {
-    cie_encodings(body)?.fde
+/// Each FDE in the output `__eh_frame`, by function address, the last FDE
+/// winning for an address. Every input's part starts a run of whole
+/// records, so the parts are read in parallel.
+pub fn frames(par: &bald_par::Par, bytes: &[u8], section: &OutSec) -> Vec<Fde> {
+    let starts = part_starts(section, bytes.len());
+    let mut all: Vec<Fde> =
+        par.into_iter(0..starts.len()).flat_map_iter(|part| part_frames(bytes, section.addr, &starts, part)).collect();
+    par.sort_unstable_by_key(&mut all, |fde| fde.address);
+    let kept = one_of_each(&mut all);
+    all.truncate(kept);
+    all
+}
+
+/// Where the parts of a section of `size` bytes start, in order. The first starts at zero.
+fn part_starts(section: &OutSec, size: usize) -> Vec<usize> {
+    let mut starts = Vec::new();
+    starts.push(0);
+    for &(_, offset) in &section.parts {
+        let offset = offset as usize;
+        if offset < size {
+            starts.push(offset);
+        }
+    }
+    starts.sort_unstable();
+    starts
+}
+
+/// The FDEs of one part, at their offsets in the section.
+fn part_frames(bytes: &[u8], address: u64, starts: &[usize], part: usize) -> Vec<Fde> {
+    let start = starts[part];
+    let end = starts.get(part + 1).copied().unwrap_or(bytes.len());
+    fde_offsets(&bytes[start..end], address + start as u64, start)
+}
+
+/// Move one FDE of each address in the sorted `frames` to the front, and return how many there are.
+fn one_of_each(frames: &mut [Fde]) -> usize {
+    if frames.is_empty() {
+        return 0;
+    }
+    let mut last = 0;
+    for next in 1..frames.len() {
+        let frame = frames[next];
+        if frames[last].address != frame.address {
+            last += 1;
+            frames[last] = frame;
+        } else if is_over(&frame, &frames[last]) {
+            frames[last] = frame;
+        }
+    }
+    last + 1
+}
+
+/// Whether `frame` counts, and not `other` at the same address: the last in the section does, but one of a function
+/// with code before an empty function's.
+fn is_over(frame: &Fde, other: &Fde) -> bool {
+    if (frame.length == 0) == (other.length == 0) { frame.offset > other.offset } else { other.length == 0 }
+}
+
+/// What an FDE says, if its CIE is one of `cies`.
+fn fde(eh: &[u8], eh_addr: u64, start: usize, cies: &[(usize, u8)], record: Record<'_>) -> Option<Fde> {
+    let encoding = cie_encoding(cies, record)?;
+    let at = record.id_offset() + 4;
+    let address = read_encoded(eh, at, encoding, eh_addr)?;
+    let offset = u32::try_from(start + record.offset()).ok()?;
+    // `pc_range` is as wide as `pc_begin`, but a plain number without a sign.
+    let size = encoded_size(encoding)?;
+    let length = read_encoded(eh, at + size, encoding & 0x07, eh_addr).unwrap_or(0);
+    Some(Fde { address, offset, length })
+}
+
+/// How an FDE's CIE encodes pointers. `cies` has the offset of each CIE so
+/// far and its encoding, in section order. Mach-O keeps one CIE per object,
+/// so a large link has thousands.
+fn cie_encoding(cies: &[(usize, u8)], record: Record<'_>) -> Option<u8> {
+    // The CIE pointer is the distance back from this field.
+    let cie = record.id_offset().checked_sub(usize::try_from(record.id()).ok()?)?;
+    // Contributions normally put a CIE directly before its FDEs.
+    // Older CIE references remain valid and use the full lookup.
+    let &(offset, encoding) = cies.last()?;
+    if offset == cie {
+        return Some(encoding);
+    }
+    let index = cies.binary_search_by_key(&cie, |&(offset, _)| offset).ok()?;
+    Some(cies[index].1)
+}
+
+/// How a CIE's FDEs encode `pc_begin`: absolute, unless the augmentation has
+/// an `R`. `body` starts at the version byte.
+fn fde_encoding(body: &[u8]) -> Option<u8> {
+    if *body.get(1)? == 0 {
+        return Some(0);
+    }
+    Some(cie_encodings(body)?.fde.unwrap_or(0))
 }
 
 /// How a CIE's FDEs encode their pointers.
@@ -125,48 +189,60 @@ pub struct CieEncodings {
 /// Returns None unless the CIE has a `z` augmentation, which is the only
 /// form that describes its own encodings.
 pub fn cie_encodings(body: &[u8]) -> Option<CieEncodings> {
-    let mut i = 0usize;
     let version = *body.first()?;
-    i += 1;
-    let aug_start = i;
-    while *body.get(i)? != 0 {
-        i += 1;
-    }
-    let aug = &body[aug_start..i];
-    i += 1;
-    if !aug.starts_with(b"z") {
+    let end = text_end(body, 1)?;
+    let letters = &body[1..end];
+    if letters.first() != Some(&b'z') {
         return None;
     }
-    uleb(body, &mut i)?; // code alignment factor
-    sleb(body, &mut i)?; // data alignment factor
-    if version == 1 {
-        i += 1; // return address register, one byte in version 1
-    } else {
-        uleb(body, &mut i)?;
+    let mut at = number_end(body, end + 1)?; // code alignment factor
+    at = number_end(body, at)?; // data alignment factor
+    // The return address register takes one byte in version 1.
+    at = if version == 1 { at + 1 } else { number_end(body, at)? };
+    let length = usize::try_from(uleb(body, &mut at)?).ok()?;
+    let end = at.checked_add(length)?;
+    read_letters(body, &letters[1..], at, end)
+}
+
+/// Where the text at `at` has its zero.
+fn text_end(body: &[u8], mut at: usize) -> Option<usize> {
+    while *body.get(at)? != 0 {
+        at += 1;
     }
-    let aug_len = usize::try_from(uleb(body, &mut i)?).ok()?;
-    let aug_end = i.checked_add(aug_len)?;
+    Some(at)
+}
+
+/// Where the LEB128 number at `at` ends.
+fn number_end(body: &[u8], mut at: usize) -> Option<usize> {
+    while *body.get(at)? >= 0x80 {
+        at += 1;
+    }
+    Some(at + 1)
+}
+
+/// The data of each of an augmentation's `letters`, from `at` to `end`.
+fn read_letters(body: &[u8], letters: &[u8], mut at: usize, end: usize) -> Option<CieEncodings> {
     let mut encodings = CieEncodings { personality: None, fde: None, lsda: None };
-    for c in &aug[1..] {
-        match c {
+    for letter in letters {
+        match letter {
             b'L' => {
-                encodings.lsda = Some(*body.get(i)?);
-                i += 1;
+                encodings.lsda = Some(*body.get(at)?);
+                at += 1;
             }
             b'R' => {
-                encodings.fde = Some(*body.get(i)?);
-                i += 1;
+                encodings.fde = Some(*body.get(at)?);
+                at += 1;
             }
             b'P' => {
-                let enc = *body.get(i)?;
-                i += 1;
-                encodings.personality = Some((i, enc));
-                i += encoded_size(enc)?;
+                let encoding = *body.get(at)?;
+                at += 1;
+                encodings.personality = Some((at, encoding));
+                at += encoded_size(encoding)?;
             }
             b'S' | b'B' | b'G' => {}
             _ => break,
         }
-        if i > aug_end {
+        if at > end {
             return None;
         }
     }
@@ -209,10 +285,6 @@ fn read_number(d: &[u8], at: usize, enc: u8) -> Option<i64> {
 
 fn uleb(d: &[u8], i: &mut usize) -> Option<u64> {
     bald_binary_read::leb128::read_uleb128(d, i).ok()
-}
-
-fn sleb(d: &[u8], i: &mut usize) -> Option<i64> {
-    bald_binary_read::leb128::read_sleb128(d, i).ok()
 }
 
 /// The fewest bytes [`padding_cie`] can fill.
@@ -327,6 +399,24 @@ mod tests {
     }
 
     #[test]
+    fn the_last_frame_with_code_counts_for_an_address() {
+        let fde = |address, offset, length| Fde { address, offset, length };
+        let mut frames = [
+            fde(1, 8, 4),
+            fde(1, 16, 4),
+            fde(1, 12, 4),
+            fde(1, 20, 0),
+            fde(5, 32, 0),
+            fde(5, 28, 0),
+            fde(9, 40, 0),
+            fde(9, 36, 4),
+        ];
+        let kept = one_of_each(&mut frames);
+        assert_eq!(frames[..kept], [fde(1, 16, 4), fde(5, 32, 0), fde(9, 36, 4)]);
+        assert_eq!(one_of_each(&mut []), 0);
+    }
+
+    #[test]
     fn a_contribution_of_only_a_terminator_hides_no_later_record() {
         let mut eh = Vec::new();
         append_cie_and_fde(&mut eh, 0x1000);
@@ -361,7 +451,7 @@ mod tests {
         eh.extend_from_slice(&0u32.to_le_bytes());
 
         assert_eq!(
-            fde_offsets(&eh, section_addr),
+            fde_offsets(&eh, section_addr, 0),
             vec![
                 Fde { address: section_addr + 0x1000, offset: first, length: 4 },
                 Fde { address: section_addr + 0x2000, offset: second, length: 4 }

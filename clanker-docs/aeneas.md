@@ -3209,9 +3209,12 @@ within the end of the code.
 
 The entries themselves, from `bald-macho-unwind-write`. These theorems are about any link that Bald accepts:
 
-- [UnwindFits](../verification/aeneas/UnwindFits.lean): the unwinder finds the record of each function in the finished image, as the stage `Unwinding` of
-  [the claim](macho-link-claim.md#unwinding) asks (`unwinding`). `Fits` is what the steps before owe: where sections and cells are, what the compact records of the
-  objects say, and the records of the finished `__eh_frame`. It holds on [real links](macho-link-claim.md#unwinding).
+- [UnwindImage](../verification/aeneas/UnwindImage.lean): the unwinder finds the record of each function in the finished image, as the stage `Unwinding` of
+  [the claim](macho-link-claim.md#unwinding) asks (`unwinding`). The steps before owe where sections and cells are and what the compact records of the
+  objects say (`Suits`, in [UnwindFits](../verification/aeneas/UnwindFits.lean)), and the records of the finished `__eh_frame` (`Framed`). Both hold on [real links](macho-link-claim.md#unwinding).
+- [UnwindListed](../verification/aeneas/UnwindListed.lean): `frames` returns one record of `__eh_frame` for each address of a function, with its offset and length,
+  if the reference can read the section, and each object's part by itself. For one part, [UnwindFrames](../verification/aeneas/UnwindFrames.lean) shows that
+  `fde_offsets` lists what the reference reads there. [UnwindCommon](../verification/aeneas/UnwindCommon.lean) does the CIEs.
 - [UnwindWhole](../verification/aeneas/UnwindWhole.lean): `unwind_info` returns a table in which a lookup finds each function's own entry: that of its compact record,
   or else one that leads to its record in `__eh_frame` (`whole_run`). An entry without any rules only stands if there is neither.
 - [UnwindFields](../verification/aeneas/UnwindFields.lean) and [UnwindPerson](../verification/aeneas/UnwindPerson.lean): the function, exception table and

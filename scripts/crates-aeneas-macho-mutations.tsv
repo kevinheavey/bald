@@ -104,6 +104,15 @@ UnwindPersonNumber	macho-unwind-write	src/lib.rs	Ok(index + 1)	Ok(index)	some 1	
 UnwindRebase	macho-unwind-write	src/lib.rs	field_val.checked_sub(in_sec.addr)?	field_val.checked_sub(in_sec.addr & 0)?	some 22	some 26	UnwindFields	resolve_run
 UnwindTableField	macho-unwind-write	src/lib.rs	match self.resolve(at + 24) {	match self.resolve(at) {	some 22	some 0	UnwindFields	lsda_run
 UnwindRoom	macho-unwind-write	src/lib.rs	Ok(room) => end.max(room),	Ok(room) => room,	some [20,28]	some [20,24]	UnwindWhole	whole_run
+FrameFactor	macho-unwind-write	macho-unwind:src/lib.rs	*body.get(at)? >= 0x80	*body.get(at)? > 0x80	some 27	some 1	UnwindDigits	number_end_run
+FramePerson	macho-unwind-write	macho-unwind:src/lib.rs	at += encoded_size(encoding)?;	at += encoded_size(encoding)? & 1;	some 27	some 0	UnwindCommon	encoding_read
+FrameRegister	macho-unwind-write	macho-unwind:src/lib.rs	at = if version == 1 {	at = if version != 0 {	some 27	some 1	UnwindCommon	encoding_read
+FrameZeros	macho-unwind-write	macho-unwind:src/lib.rs	Ok(bald_eh_frame_read::Entry::Terminator { .. }) => continue	Ok(bald_eh_frame_read::Entry::Terminator { .. }) => break	some [(5,20,3)]	some []	UnwindFrames	frames_read
+FrameFrom	macho-unwind-write	macho-unwind:src/lib.rs	u32::try_from(start + record.offset())	u32::try_from((start & 0) + record.offset())	some [(5,116,3)]	some [(5,16,3)]	UnwindFrames	frames_read
+FrameOlder	macho-unwind-write	macho-unwind:src/lib.rs	Some(cies[index].1)	Some(cies[index | 1].1)	some [(5,36,3)]	some [(49,36,0)]	UnwindFrames	frames_read
+FrameOnce	macho-unwind-write	macho-unwind:src/lib.rs	frames[last].address != frame.address	frames[last].offset != frame.offset	some [(1,8,4),(5,16,4),(9,20,4)]	some [(1,8,4),(5,12,4),(5,16,4),(9,20,4)]	UnwindListed	frames_run
+FrameOrder	macho-unwind-write	macho-unwind:src/lib.rs	starts.sort_unstable();	let _ = starts.len();	some [0,4,8]	some [0,8,4]	UnwindListed	frames_run
+FramePart	macho-unwind-write	macho-unwind:src/lib.rs	starts.get(part + 1)	starts.get(part + 2)	some [(5,16,3)]	some [(5,16,3),(5,56,3)]	UnwindListed	frames_run
 LebTooLarge	binary-read	src/leb128.rs	shift == 63 && payload > 1	shift == 63 && payload > 3	some none	some (some 0)	LebUnsigned	read_uleb128_decodes
 MAC4	macho-incr-exports	src/lib.rs	!label.is_empty() && rest.starts_with(label)	!label.is_empty() && rest.len() >= label.len()	some none	some (some 2)	MachoExportEdges	edges_read
 ExportWeak	macho-incr-exports	src/lib.rs	flags & !(3 | WEAK_DEFINITION) != 0	flags & !7 & !8 != 0	none	some (some 2)	MachoExportNode	decode_read
