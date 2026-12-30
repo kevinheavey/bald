@@ -27,7 +27,6 @@ macho	macho-driver-selection	MachoShadow	MachoShadow.hides_is	141
 macho	macho-dylib	MachoDylibRead	MachoDylibRead.read_dylib_ok	150
 macho	macho-fat	MachoFatChoice	MachoFatChoice.choose_reference	150
 macho	macho-finish-dyld	MachoSlotStage	MachoSlotStage.pointers_right	152
-macho	macho-init-offsets	MachoStartStage	MachoStartStage.initializers_right	152
 macho	macho-input	MachoInputWhole	MachoInput.parse_ok	150
 macho	macho-link-util	MachoPointerStage	MachoPointerStage.table_right	152
 macho	macho-linkedit	MachoLinkeditPlan	MachoLinkeditPlan.plan_exact	154

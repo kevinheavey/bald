@@ -805,7 +805,7 @@ opaque = ["crate::_::error", "crate::check_foreign_references", "crate::check_re
 include = ["bald_macho_types::_", "bald_macho_core::Def", "bald_macho_core::OutSec", "bald_macho_core::Placement", "bald_macho_core::MachoPlacements", "bald_macho_core::SectionExtent", "bald_macho_core::Imports", "bald_macho_ids::_", "bald_macho_input::MachoObject", "bald_macho_input::MachoSection", "bald_macho_input::SectionExtras", "bald_macho_input::_::sect_type", "bald_macho_input::_::extras_mut", "bald_ragged_table::_", "bald_macho_name_map::NameMap", "bald_macho_name_map::NameSet", "bald_macho_name_map::_::get", "bald_macho_name_map::_::find", "bald_macho_names::NameId", "bald_macho_names::_::index", "bald_macho_names::ObjectNames", "bald_macho_names::ObjectNames::get", "bald_macho_reloc_target::RelocTargetContext"]
 arbitrary = true
 cases = "MachoStartCases"
-modules = { Straight = [], PartialLoop = [], ParLaws = [], ParFold = [], IteratorIndex = [], PartialPicks = [], ParPicks = [], MachoStartRead = ["functions_is"], MachoStartOrder = ["convert_is"], MachoStartWrite = ["write_is"], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], MachoStartStage = ["initializers_right"] }
+modules = { Straight = [], PartialLoop = [], ParLaws = [], ParFold = [], IteratorIndex = [], PartialPicks = [], ParPicks = [], MachoStartRead = ["functions_is"], MachoStartOrder = ["convert_is"], MachoStartWrite = ["write_is"], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], MachoStartStage = ["initializers_right"], MachoStartCases = [], LoopRounds = [], RunSteps = [], ParFlat = [], MachoStartExample = ["called"] }
 
 [macho-init-offsets.models]
 "bald_input_copy_hash.Plans" = "Unit"

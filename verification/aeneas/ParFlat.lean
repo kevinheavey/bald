@@ -31,6 +31,16 @@ theorem flat_gives {Self Item F T SI Iter : Type} {inst : rayon.iter.ParallelIte
     simp only [bind_ok]
   · change r'.items = _; rw [items,List.flatMap_def]
 
+/-- The collected vector has the items. -/
+theorem collects {Self Item : Type} {inst : rayon.iter.ParallelIterator Self Item} {i : Self} {xs : List Item} (h : ParLaws.Gives inst i xs) (fits : xs.length ≤ Std.Usize.max) :
+    rayon.iter.ParallelIterator.collect.default inst (alloc.vec.Vec.Insts.RayonIterFromParallelIterator Item) i = ok (.from xs fits) := by
+  obtain ⟨r,drive,rfl⟩ := h
+  unfold rayon.iter.ParallelIterator.collect.default
+  refine (Straight.pass drive _).trans ?_
+  change bald_par.vec r.all = _
+  unfold bald_par.vec
+  rw [dite_eq_left fits]
+
 /-- `ParPicks.picks_all`, the other way round: if each call returns, the whole does. -/
 theorem picks_run {O T U F G : Type} {par : bald_par.Par} {items : Slice O} {fn : core.ops.function.Fn F (Std.Usize × O)
       (core.iter.adapters.filter_map.FilterMap (core.iter.adapters.enumerate.Enumerate (core.slice.iter.Iter T)) G)}
@@ -60,18 +70,12 @@ theorem picks_run {O T U F G : Type} {par : bald_par.Par} {items : Slice O} {fn 
       have := congrArg (·[n]?) places
       simpa [hn,show n < items.val.length by omega] using this
     rw [first,← at_]; simp [hn]
-  obtain ⟨r,drive,all⟩ := flat_gives (fn := fn) (f := f) (into := core.iter.traits.collect.IntoIterator.Blanket (IteratorFilterMap (IteratorEnumerate (IteratorSliceIter T)) inner))
+  have gives := flat_gives (fn := fn) (f := f) (into := core.iter.traits.collect.IntoIterator.Blanket (IteratorFilterMap (IteratorEnumerate (IteratorSliceIter T)) inner))
     (ParLaws.gives_enumerate (ParLaws.gives_iter par items) num) (fun p => (ks p.2).filterMap (value p.1 p.2)) (fun p m =>
       ⟨_,_,turn p.1 p.2,rfl,(yields p.2).filterMap inner (g p.1 p.2) (value p.1 p.2) fun q mq => calls _ _ _ _ (member p m) (are _ q mq)⟩)
-  have short : r.all.length ≤ (items.val.map fun x => (part x).val.length).sum := by
-    rw [all,List.length_flatMap,← at_,List.map_map]
+  have short : (ys.flatMap fun p => (ks p.2).filterMap (value p.1 p.2)).length ≤ (items.val.map fun x => (part x).val.length).sum := by
+    rw [List.length_flatMap,← at_,List.map_map]
     refine List.sum_le_sum fun p _ => ?_
     exact Nat.le_trans (List.length_filterMap_le ..) (Nat.le_of_eq (sizes _))
-  have fits := Nat.le_trans short few
-  refine ⟨.from r.all fits,?_,by simpa using short⟩
-  unfold rayon.iter.ParallelIterator.collect.default
-  refine (Straight.pass drive _).trans ?_
-  change bald_par.vec r.all = _
-  unfold bald_par.vec
-  rw [dite_eq_left fits]
+  exact ⟨_,collects gives (Nat.le_trans short few),by simpa using short⟩
 end ParFlat
