@@ -3636,6 +3636,10 @@ For `Encoded`, [WasmLinkFrames](../verification/WasmLinkFrames.lean) says when a
 (`decode_file`, `located_file`), and Bald's room for edits [is proved](../verification/aeneas/RoomReserve.lean) to change neither.
 Stream 135 proves what the code and data sections hold, and this stream all others, their order and the data count.
 
+**Examples.** All theorems of this stream have one. [WasmModuleRun](../verification/aeneas/WasmModuleRun.lean) runs `emit` on a module of one file, with a
+function, a variable, a global and a table. [WasmModuleExample](../verification/aeneas/WasmModuleExample.lean) proves that its exports are those that the claim
+asks for, and that the bytes decode to the module. New theorems about these sections can use it.
+
 **Next:**
 
 1. `Exports` is [proved](../verification/aeneas/WasmExportClaim.lean), and the rows go into the section, if `Stands` and `Asks` hold for Bald's tables. Selection and
@@ -3644,13 +3648,13 @@ Stream 135 proves what the code and data sections hold, and this stream all othe
    [each table entry](../verification/aeneas/WasmTableEntries.lean) the function of its place. [A global of an input](../verification/aeneas/WasmGlobalSpace.lean)
    is that of its file, if the reader of objects is right. `Based` holds for elements. Next: that Bald imports only what the claim wants (`Wanted`), and that layout
    gives these numbers (with stream 138).
-   For `Limited`, [the memory's limits](../verification/aeneas/LimitClaim.lean) are those of the claim, and segments fit in a table that is large enough. Data and the stack
-   are left, and that layout makes the table large enough.
+   For `Limited`, [the memory's limits](../verification/aeneas/LimitClaim.lean) are those of the claim, and segments fit in a table that is large enough. [The table of functions](../verification/aeneas/WasmTableExtent.lean)
+   is large enough, also if a loader makes room for it (`table_room`). Data and the stack are left.
 3. `Encoded` is [proved](../verification/aeneas/WasmFileWhole.lean) (`file_encoded`), given what the code and data sections read as (stream 135). Left are
    custom sections after them: that Bald appends each as a section (stream 140).
 4. What validity (`Tidy`) asks of these sections, by agreement with stream 134. Proved: [exports are in range](../verification/WasmLinkTidyExports.lean)
    if those of the linker's own are, for every linker, and Bald's [own globals and segments](../verification/aeneas/WasmSectionTidy.lean) are well typed.
-   So is [a memory](../verification/aeneas/LimitClaim.lean) (`limits_valid`). Left: types, imports, tables and tags, globals and segments of the inputs, and that names are UTF-8 and those of exports distinct.
+   So are [a memory](../verification/aeneas/LimitClaim.lean) (`limits_valid`) and the table of functions (`type_valid`). Left: types, imports, tables of the inputs and tags, globals and segments of the inputs, and that names are UTF-8 and those of exports distinct.
 
 **Done when** the four stages are proved about Bald, given the numbers and the kept names.
 
