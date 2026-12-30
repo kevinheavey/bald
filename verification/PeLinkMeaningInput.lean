@@ -288,6 +288,7 @@ def parseOptions (style : Style) (bfd visual : Bool) (args : List String) : Resu
 
 /-- One word of a `.drectve` section. -/
 def Options.directive (o : Options) (arg : String) : Result Options := do
+  heard o.bfd arg
   let (name,value) := splitOption arg
   match name, value with
   | "export", some v => do

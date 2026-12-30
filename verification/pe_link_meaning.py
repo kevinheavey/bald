@@ -597,6 +597,15 @@ def directives(root):
         result = subprocess.run([REPLAY, "app.dll", "lld-link", *lld], cwd=work, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         if result.returncode != 1 or reason not in result.stdout:
             ERRORS.append(f"the Lean linker reads {text}: {result.stdout}")
+    # GNU ld warns of these and goes on, or reads the size as 0.
+    for text in "-stack:0x20000", "/stack:0x20000", "-heap 5", "/include:f", "/export:f", "-EXPORT:f", "-merge:.a=.b":
+        (work / "main.o").write_bytes(coff(f" {text} "))
+        for called, path, args in calls:
+            if called == "ld":
+                run(path, *args, where=work, env={**os.environ, "BALD_CACHE": "0"})
+        result = subprocess.run([REPLAY, "app.dll", "ld", *gnu], cwd=work, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        if result.returncode != 1 or "unsupported directive" not in result.stdout:
+            ERRORS.append(f"the Lean linker reads {text} for GNU ld: {result.stdout}")
     # Ordinals are written as in C in `/export`, and in definition files for GNU ld but not for LLD.
     accepted = len(calls)
     for called, path, args in calls:

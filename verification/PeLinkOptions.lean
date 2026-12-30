@@ -558,8 +558,14 @@ def define (j : Job) (d : Definition) : Result Job := do
       | some v => (nonzero j.image.1 v.1,nonzero j.image.2 v.2)
       | none => j.image }
 
+/-- GNU ld obeys only these in objects, with a dash and in lower case. It warns of others and goes on, and reads the sizes of `-stack:` and `-heap:` as 0.
+Only `/defaultlib` of the others is so common that we ignore it, too. -/
+def heard (bfd : Bool) (arg : String) : Result Unit :=
+  require (!bfd || ["-export:","-aligncomm:","-exclude-symbols:"].any (arg.startsWith ·) || (splitOption arg).1 == "defaultlib") s!"unsupported directive {arg}"
+
 /-- One option of a `.drectve` section. MinGW compilers write these too. -/
 def directive (j : Job) (arg : String) : Result Job := do
+  heard j.bfd arg
   let (name,value) := splitOption arg
   -- The files chosen already contain what `/include` names.
   if name == "include" then return j
