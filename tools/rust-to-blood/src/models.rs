@@ -2425,19 +2425,21 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let message = if method == "expect" { Some(self.view(args[1])?) } else { None };
                 // In a loop, Blood takes views that come out of a function for some that leave the turn.
                 if !item.is_ref() && !(!self.loops.is_empty() && self.tr.holds_view(item)) {
-                    return Ok(Some(match message {
+                    let text = match message {
                         Some(m) => format!("rs.expect({subject}, {m})"),
                         None => format!("rs.unwrap({subject})"),
-                    }));
+                    };
+                    return self.with_functions(&subject, text, item, span).map(Some);
                 }
                 let message = message.unwrap_or("\"called `Option::unwrap()` on a `None` value\"".into());
-                self.fork(
+                let text = self.fork(
                     &subject,
                     ("Some", "v"),
                     |_, v| Ok(v.to_owned()),
                     bad,
                     |_, _| Ok(format!("rs.panic<{shown}>({message})")),
-                )?
+                )?;
+                self.with_functions(&subject, text, item, span)?
             }
             "unwrap" | "expect" | "expect_err" | "unwrap_err" => {
                 let message = if method.starts_with("expect") {
@@ -2452,7 +2454,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let (yes, no_) =
                     if method.ends_with("_err") { (("Err", "e"), ("Ok", "v")) } else { (("Ok", "v"), ("Err", "e")) };
                 let shown_t = if method.ends_with("_err") { item } else { error };
-                self.fork(
+                let text = self.fork(
                     &subject,
                     yes,
                     |cx, v| alone(cx, v),
@@ -2463,7 +2465,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         cx.show_plain("debug", e, shown_t, &text, span)?;
                         Ok(format!("rs.panic<{shown}>({text})"))
                     },
-                )?
+                )?;
+                if method.ends_with("_err") { text } else { self.with_functions(&subject, text, item, span)? }
             }
             "unwrap_or" => {
                 let other = self.second(&mut subject, args)?;

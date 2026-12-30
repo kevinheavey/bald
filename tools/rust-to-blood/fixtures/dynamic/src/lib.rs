@@ -675,3 +675,130 @@ fn a_field_beside_a_function() {
     let twice = |x| x * 2;
     assert_eq!(seen(&Lens { plain: plain(), find: Some(&twice) }, &[1, 4]), (27, 2));
 }
+
+/// Functions that leave a function on several ways.
+pub struct Picture<'a> {
+    find: Option<&'a dyn Fn(u32) -> u32>,
+    base: u32,
+}
+impl Picture<'_> {
+    fn has(&self, x: u32) -> bool {
+        self.find.map_or(self.base, |f| f(x)) == x
+    }
+}
+fn some_picture(base: u32) -> Option<Picture<'static>> {
+    Some(Picture { find: None, base })
+}
+fn early_picture(base: u32) -> Option<Picture<'static>> {
+    if base == 0 {
+        return None;
+    }
+    Some(Picture { find: None, base })
+}
+fn plain_picture(base: u32) -> Picture<'static> {
+    Picture { find: None, base }
+}
+#[test]
+fn from_a_plain_call() {
+    let i = plain_picture(3);
+    assert!(i.has(3));
+}
+#[test]
+fn lent_from_unwrap() {
+    let i = some_picture(3);
+    assert!(i.unwrap().has(3));
+}
+#[test]
+fn from_unwrap() {
+    let i = some_picture(3).unwrap();
+    assert!(i.has(3));
+}
+#[test]
+fn from_if_let() {
+    if let Some(i) = some_picture(3) {
+        assert!(i.has(3));
+    }
+}
+#[test]
+fn from_an_early_way_out() {
+    let i = early_picture(3).unwrap();
+    assert!(i.has(3));
+}
+#[test]
+fn from_let_else() {
+    let Some(i) = early_picture(3) else { return };
+    assert!(i.has(3));
+}
+fn checked(base: u32) -> Result<Picture<'static>, String> {
+    let b = base.checked_sub(1).ok_or("low")?;
+    if b > 9 {
+        return Err("high".into());
+    }
+    Ok(Picture { find: None, base })
+}
+fn over(base: u32) -> Result<Picture<'static>, String> {
+    let i = checked(base)?;
+    if i.has(5) {
+        return Err("five".into());
+    }
+    Ok(i)
+}
+#[test]
+fn from_a_result() {
+    let i = checked(3).unwrap();
+    assert!(i.has(3) && !i.has(4));
+    assert!(checked(0).is_err() && checked(11).is_err());
+}
+#[test]
+fn through_two_functions() {
+    let i = over(4).unwrap();
+    assert!(i.has(4));
+    assert!(matches!(over(5), Err(e) if e == "five"));
+}
+fn with<'a>(base: u32, f: &'a dyn Fn(u32) -> u32) -> Option<Picture<'a>> {
+    if base == 7 {
+        return Some(Picture { find: None, base });
+    }
+    if base == 0 {
+        return None;
+    }
+    Some(Picture { find: Some(f), base })
+}
+fn both(base: u32, f: &dyn Fn(u32) -> u32) -> bool {
+    let i = with(base, f).unwrap();
+    i.has(base)
+}
+#[test]
+fn the_same_function_or_none() {
+    let k = 1;
+    let f = |x: u32| x + k;
+    assert!(both(7, &f));
+    assert!(!both(3, &f));
+}
+
+struct Cut<'a> {
+    all: &'a [u8],
+    rest: &'a [u8],
+    find: Option<&'a dyn Fn(u8) -> u8>,
+}
+fn cut(data: &[u8]) -> Option<Cut<'_>> {
+    if data.len() < 2 {
+        return None;
+    }
+    let rest = data.get(1..)?;
+    Some(Cut { all: data, rest, find: None })
+}
+fn ends_of_cut(cut: &Cut<'_>) -> (usize, u8) {
+    let last = cut.rest[cut.rest.len() - 1];
+    (cut.all.len(), cut.find.map_or(last, |f| f(last)))
+}
+fn change(data: &mut [u8]) -> (usize, u8) {
+    data[1] = 9;
+    let cut = cut(data).unwrap();
+    ends_of_cut(&cut)
+}
+#[test]
+fn two_views_of_what_was_changed() {
+    assert_eq!(change(&mut [1, 2]), (2, 9));
+    assert_eq!(change(&mut [1, 2, 3]), (3, 3));
+}
