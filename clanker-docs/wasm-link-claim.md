@@ -506,6 +506,11 @@ each symbol in the list `own`, in its order (`addresses_exact` in [WasmGlobalsAd
 
 Given, but not proved yet: each global and tag is in its list once.
 
+### The numbers of symbols
+
+All numbers of symbols go into one table, `SymbolValues`. [WasmSymbolMap](../verification/aeneas/WasmSymbolMap.lean) says that it is a map: `get` finds what was last stored for a symbol
+(`get_ok`), and `insert` changes no other one (`insert_ok`). That holds for all 64-bit numbers, though the largest one also stands for no number.
+
 ### Which numbers tables have
 
 `define` in [WasmTablePlaces](../verification/aeneas/WasmTablePlaces.lean) numbers the tables that objects define. `define_ok` says that each has one number, after those of the

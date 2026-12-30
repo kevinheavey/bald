@@ -24,6 +24,15 @@ def entries : Option (List Nat) := do
   return e.functions.val.map (·.val)
 def EntryTwice := entries
 
+/-- What three symbols of two objects have, once the second has the largest number and the third has 5. -/
+def symbols : Option (List (Option Nat)) := do
+  let empty := core.num.U64.MAX
+  let v ← [((0#usize, 1#usize), empty), ((1#usize, 0#usize), 5#u64)].foldlM (init := (⟨[[empty, empty], [empty]], none⟩ : values.SymbolValues)) fun v (k, x) =>
+    (get (values.SymbolValues.insert v k x)).map Prod.snd
+  [(0#usize, 0#usize), (0#usize, 1#usize), (1#usize, 0#usize)].mapM fun k => (get (values.SymbolValues.get v k)).map (·.map (·.val))
+def MarkSet := symbols
+def MarkRead := symbols
+
 def lengths : alloc.vec.Vec Std.Usize := ⟨.from [3#usize, 2#usize] (by simp; scalar_tac)⟩
 def items : alloc.vec.Vec (Std.Usize × Std.Usize) := ⟨.from [(0#usize, 0#usize), (0#usize, 2#usize), (1#usize, 1#usize)] (by simp; scalar_tac)⟩
 
