@@ -1,4 +1,5 @@
 import FinalSections
+import FinalEdited
 
 /-! A call in x64 code and two fields with the number of a section, for which the assumptions of the fast writers hold. -/
 open Aeneas Aeneas.Std Result bald_pe_fast_reloc
@@ -56,6 +57,15 @@ theorem finished : ∃ kept spans out, discard_rewritten sites again = ok (kept,
   · exact is 0#usize (by simp [sites])
   · exact is 2#usize (by simp [sites])
 
+/-- Bytes behind a field with a section's number stay. -/
+theorem beside {out} (run : finish_absolute_sections fields (.from [0#usize] (by simp; scalar_tac)) true = ok out) : (LinkBytes.bytes out.val).data[2]? = (LinkBytes.bytes fields.val).data[2]? := by
+  have lone (k : Std.Usize) (h : k ∈ (.from [0#usize] (by simp; scalar_tac) : Slice Std.Usize).val) : k = 0#usize := by simpa using h
+  refine (FinalEdited.sections_alone run (fun k h => by rw [lone k h]; simp [fields]) (by simp)).others 2 fun e mem => ?_
+  obtain ⟨k,h,rfl⟩ := List.mem_map.mp mem
+  rw [lone k h]
+  simp
+
+#print axioms beside
 #print axioms called
 #print axioms numbered
 #print axioms finished
