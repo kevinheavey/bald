@@ -533,6 +533,34 @@ fn exit_code(t: &P, image: &str) -> Option<i32> {
     out.status.code()
 }
 
+/// `strip --strip-unneeded` removes the symbols of `.pdata$F`, so that nothing names its group. Debian's `libstdc++.a` is like that.
+/// GNU ld keeps the unwind row of `F`. LLD drops it, and an exception through `F` ends the program. Bald keeps it under every name.
+#[test]
+fn exceptions_pass_functions_whose_unwind_group_has_no_symbol() {
+    let gxx = "x86_64-w64-mingw32-g++";
+    bald_test_support_host_tools::skip_unless!(have(gxx) && has("x86_64-w64-mingw32-strip"));
+    let t = P::new();
+    let library = "template <class F> __attribute__((noinline)) int through(F f) { return f() + 1; }\n\
+                   int call(int (*f)()) { return through(f); }\n";
+    compile(&t, gxx, "lib.cpp", library, &["-O1"]);
+    run(command_in("x86_64-w64-mingw32-strip", t.dir.path()).args(["--strip-unneeded", "lib.o"]));
+    let main = "int call(int (*f)());\nstatic int thrower() { throw 7; }\n\
+                int main() { try { return call(thrower); } catch (int n) { return n; } }\n";
+    compile(&t, gxx, "main.cpp", main, &["-O1"]);
+    for (index, (name, options)) in
+        [("ld", &[][..]), ("ld", &["--gc-sections"]), ("ld.lld", &[]), ("ld.lld", &["--gc-sections"])]
+            .into_iter()
+            .enumerate()
+    {
+        let image = format!("m{index}.exe");
+        let mut command = gcc_bald(gxx, t.dir.path(), &["-static", "main.o", "lib.o", "-o", &image]);
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::arg0(&mut command, name);
+        run(command.args(options));
+        assert_eq!(exit_code(&t, &image), Some(7), "{name} {options:?}");
+    }
+}
+
 /// Without `-e`, GNU ld enters a DLL at `DllMainCRTStartup`
 /// (`_DllMainCRTStartup@12` on x86) and an executable at the startup its
 /// subsystem names, never the wide one a `wmain` or `wWinMain` suggests

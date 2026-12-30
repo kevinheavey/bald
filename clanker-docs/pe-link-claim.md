@@ -667,9 +667,11 @@ The data of a resource are where the relocation of its entry leads. The claim pu
 [`tree::data`](../crates/bald-pe-resources-read/src/tree.rs) takes for an entry are those that the claim finds at its address. It assumes that relocations are for separate fields inside their section
 (`Usual`), and that none of them changes the data. Both hold for the objects that windres makes for x64 and i386, and `llvm-cvtres` for ARM64 too (checked on 2026-12-30).
 
-[`tree::datas`](../crates/bald-pe-resources-read/src/tree.rs) does that for all entries: `datas_taken` says that each resource gets the data from the relocation at its own entry and from the section of
-the symbol there. [`gather`](../crates/bald-pe-resource-values/src/merge.rs) hands the resources of all inputs to the merge: all of them, in order (`gathers` in
-[ResourceGather](../verification/aeneas/ResourceGather.lean)). What is left are closures that read one row of Bald's records, and the loop that prints a message for each clash.
+`joined` in [ResourceJoin](../verification/aeneas/ResourceJoin.lean) is about [`coff::object`](../crates/bald-pe-resources/src/resources/coff.rs), which joins these parts: the merge gets every resource
+of every input, in order and with its own data, and `object::wrap` gets its tree. There is one message for each clash, and the link stops if there is any, unless `/force:multipleres` is given.
+
+Open: that `read` in [bald-pe-resources-read](../crates/bald-pe-resources-read/src/lib.rs) takes the relocation at each entry and the section of its symbol. Aeneas refuses its lookup so far:
+an `impl Trait` around another one whose type has a closure in it.
 A single resource object isn't merged, and is only about contents.
 
 ### Bald's functions

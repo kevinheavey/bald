@@ -7,7 +7,7 @@ open Aeneas Aeneas.Std Result
 open Lean Elab Command Meta in
 /-- `by_name C Unit where | X := t … else d` is an instance of `C` for the translation. It fills in `t` for what the translation calls `X`, and `d` for all others,
 so it doesn't depend on their numbers. -/
-elab "by_name " cls:ident model:term " where " xs:(ppLine "| " ident " := " term)+ " else " other:term : command => do
+elab "by_name " cls:ident model:term " where " xs:(ppLine "| " ident " := " term)* " else " other:term : command => do
   let cname ← liftCoreM <| realizeGlobalConstNoOverload cls
   let ns := cname.getPrefix
   let mut given : Std.HashMap Name (TSyntax `term) := {}
