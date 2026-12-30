@@ -96,7 +96,7 @@ worker() {
     local check
     for check in check-proof-plan check-path-attributes check-include-macros check-publish-deps \
         check-skip-messages check-pub-use check-test-runners check-lean-sorry check-wildcard-imports check-git-size \
-        check-env-reads check-rayon-in-once check-crate-size; do
+        check-env-reads check-rayon-in-once check-crate-size check-proof-modules; do
         # mkdir is atomic even on systems with Bash 3 (no wait -n).
         [[ -d $jobs/$check ]] && continue
         if ! mkdir "$jobs/$check" 2>/dev/null; then

@@ -70,6 +70,21 @@ FAILS = re.compile(r"\bfail\b")
 FORBIDDEN = re.compile(r"(?:^|\s)(?:axiom|opaque|sorry|admit|native_decide|bv_decide)\b", re.M)
 
 
+def borrow(crates):
+    """Put the entries that these use from other catalogs, written FORMAT/ENTRY, in front of them."""
+    found = {}
+    for name, crate in crates.items():
+        for used in crate.get("uses", []):
+            form, _, entry = used.rpartition("/")
+            if form:
+                others = catalog(None if form == "shared" else form)[0]
+                for other in [*others[entry]["uses"], entry]:
+                    if other in crates or found.setdefault(other, others[other] | {"borrowed": form})["borrowed"] != form:
+                        raise ValueError(f"{name} uses {used}, but two catalogs have an entry {other}")
+        crate["uses"] = [used.rpartition("/")[2] for used in crate.get("uses", [])]
+    return found | crates
+
+
 def catalog(form):
     stem = f"crates-aeneas-{form}" if form else "crates-aeneas"
     mutations = ROOT / f"scripts/{stem}-mutations.tsv"
@@ -80,7 +95,10 @@ def catalog(form):
         rows = list(reader)
     if reader.fieldnames != FIELDS or len({row["case"] for row in rows}) != len(rows):
         raise ValueError(f"unexpected columns or duplicate cases in {mutations.name}")
+    crates = borrow(crates)
     for i, (name, crate) in enumerate(crates.items()):
+        if "borrowed" in crate:
+            continue
         # An entry can replace a shared model, or leave the item arbitrary.
         own = models | crate.get("models", {})
         crate["models"] = {item: body for item, body in own.items() if body != "arbitrary"}
@@ -89,12 +107,15 @@ def catalog(form):
         # The proofs of a used crate import those of the crates it uses itself.
         crate["uses"] = list(dict.fromkeys(deep for used in crate["uses"] for deep in [*crates[used]["uses"], used]))
         if set(crate) - {"include", "exclude", "types", "functions", "uses", "models", "parallel", "opaque", "labels", "arbitrary", "zeroed", "seconds", "shared", "like"} != {"roots", "cases", "modules"}:
-            raise ValueError(f"unexpected keys for {name}")
+            # An entry can also just join the proofs of others, whose edits cover the code.
+            if set(crate) != {"uses", "models", "modules"} or not crate["uses"]:
+                raise ValueError(f"unexpected keys for {name}")
+            crate["roots"], crate["cases"] = [], None
         if (like := crate.get("like")) and like not in list(crates)[:i]:
             raise ValueError(f"{name} is like a crate without an earlier entry")
         crate["name"] = name
-        if not any(row["crate"] == name for row in rows):
-            raise ValueError(f"no mutation for {name}")
+        if any(row["crate"] == name for row in rows) != bool(crate["roots"]):
+            raise ValueError(f"no mutation for {name}" if crate["roots"] else f"a mutation for {name}, which has no code")
         there = {module for other in crate["uses"] for module in crates[other]["modules"]} | {
             generated_name(other) for other in [name, *crate["uses"]]} | {*PARALLEL, TYPES}
         # The report about the axioms finds a theorem by its name alone.
@@ -193,6 +214,8 @@ def shard(crates, rows, index, parts):
     # Pieces can share some proof modules. A dependent always needs the full crate.
     jobs = []
     for name, crate in crates.items():
+        if "borrowed" in crate:
+            continue
         dependencies_cost = {(used, m): cost for used in crate["uses"] for m, cost in costs[used].items()}
         for modules, mutations, seconds in divide(name):
             required = dependencies_cost | {(name, m): costs[name][m] for m in modules}
@@ -981,6 +1004,8 @@ class Mode:
         return path
 
     def translate(self, name, crate, cwd):
+        if not crate["roots"]:
+            return "", tuple(self.clean[used].result() for used in crate["uses"])
         path, module = self.generate(name, crate, cwd), generated_name(name)
         if crate.get("parallel"):
             bind_parallel(cwd / f"{module}.lean")
@@ -1054,7 +1079,7 @@ class Mode:
             # The entry's own models, and those of the translations that it uses.
             entries = [crate, *(self.shared.crates[used] for used in crate["uses"])]
             models = dict.fromkeys(item for entry in entries for item, body in entry["models"].items() if FAILS.search(body))
-            generated = [file.rstrip("!") for file in files[:1]] + [generated_name(used) for used in crate["uses"]]
+            generated = [file.rstrip("!") for file in files[:1] if crate["roots"]] + [generated_name(used) for used in crate["uses"]]
             report += f" #returns{quoted(generated)} #models{quoted(models)}"
         if theorems is not None:
             report += ' #graph "graph.tsv"'
@@ -1105,8 +1130,11 @@ class Mode:
     def baseline(self, name, crate, rows, edited, pool):
         """Translate a crate as shipped. The returned job checks its proofs."""
         cwd = self.out / name / "clean"
-        self.finish_compiling(name)
-        self.extract(name, crate, cwd)
+        if crate["roots"]:
+            self.finish_compiling(name)
+            self.extract(name, crate, cwd)
+        else:
+            cwd.mkdir(parents=True)
         # Jobs wait only for ones that were submitted, and so started, before them.
         self.clean[name] = pool.submit(self.settle, name, crate, rows, edited, cwd)
         return self.clean[name]
@@ -1139,18 +1167,19 @@ class Mode:
         """Check the proofs of a crate as shipped. Return the directory of its compiled
         modules, the theorems that each edited one does not use, and whether its files
         need a Lean process each."""
-        generated = generated_name(name)
-        self.observe(cwd, crate, "".join(f"#guard {row['case']} == {row['clean']}\n" for row in rows))
+        translation = [generated_name(name)] * bool(crate["roots"])
+        if translation:
+            self.observe(cwd, crate, "".join(f"#guard {row['case']} == {row['clean']}\n" for row in rows))
         own = [module for module in crate["modules"] if self.shared.reads_code(module)]
         compiled = name in self.shared.compiled
         # A standalone translation imports the prelude, not the proofs. Keep the
         # very same verdict and diagnostics, and leave combined checks intact.
-        early = compiled and not edited and self.shared.build is not None
+        early = translation and compiled and not edited and self.shared.build is not None
         prefix = ""
         if early:
-            if self.shared.references.intersection(imports(cwd / f"{generated}.lean")):
+            if self.shared.references.intersection(imports(cwd / f"{translation[0]}.lean")):
                 self.shared.join()
-            code, prefix = self.apart(cwd, crate, [generated])
+            code, prefix = self.apart(cwd, crate, translation)
             if code:
                 raise ValueError(f"the proofs of {name} failed\n{prefix}")
         if self.shared.build:
@@ -1160,7 +1189,7 @@ class Mode:
         for module in own:
             self.copy(cwd, crate, module)
         unused = {f"{row['module']}:{row['theorem']}": {} for row in rows if edited}
-        files = [generated, "Observe?", *own]
+        files = [*translation, *["Observe?"] * len(translation), *own]
         if compiled and not edited:
             # Only the proofs of other crates need this one here, so one check that leaves its modules will do.
             code, found = 0, ""
@@ -1179,7 +1208,7 @@ class Mode:
             if alone or not edited:
                 found = separate
             if not code and (alone or not edited):
-                code, lines = self.together(cwd, crate, [f"{file}!" for file in [generated, *own]], unused)
+                code, lines = self.together(cwd, crate, [f"{file}!" for file in [*translation, *own]], unused)
                 found += lines
             if code:
                 raise ValueError(f"the proofs of {name} failed\n{found if separate in found else separate}")
@@ -1288,6 +1317,20 @@ class Mode:
             raise ValueError(f"expected {case} to invalidate {module}.{theorem}\n{report}")
 
 
+def stray_lines(form, crates):
+    """The lines about this catalog that no run would look at, since an entry of that name isn't in it."""
+    own = {name: crate for name, crate in crates.items() if "borrowed" not in crate}
+    rows = [(path.name, line.split("\t")) for path in (LISTED, OPEN_RUNS) for line in path.read_text().splitlines()[1:]]
+    wrong = [f"{file}: {form} has no entry {row[1]}" for file, row in rows if row[0] == form and row[1] not in own]
+    for file, row in rows:
+        other = row[4].removeprefix("see ")
+        if file == LISTED.name and row[0] == form and row[1] in own and other != row[4] and row[1] not in own.get(other, {"uses": []})["uses"]:
+            wrong.append(f"{file}: {row[2]}:{row[3]} says `see {other}`, which is no entry that uses {row[1]}")
+        if file == LISTED.name and row[0] == form and other == "guard" and "\n#guard " not in (SRC / f"{row[2]}.lean").read_text():
+            wrong.append(f"{file}: {row[2]}:{row[3]} says `guard`, but {row[2]} has no #guard that runs its function")
+    return list(dict.fromkeys(wrong))
+
+
 def check_examples(form, name, path):
     """Compare the theorems of an entry that have no example with those listed. Return what is wrong."""
     listed = [line.split("\t") for line in LISTED.read_text().splitlines()[1:]]
@@ -1306,7 +1349,9 @@ def check_examples(form, name, path):
     for key in sorted(unshown.audited(graph, texts) - set(now)):
         if graph.kind[key] == "open" and graph.why[key] and (examples := graph.examples(key)):
             print(f"Example {name}: {', '.join(examples[:3])} for {key}", flush=True)
-    wrong = [f"{key} has no example, which would show that its hypotheses hold together: {now[key]}" for key in sorted(set(now) - known)]
+    wrong = [f"{key} has no example, which would show that its hypotheses hold together: {now[key]}"
+             + (". `run` is a function that it assumes to return for fixed values. Prove that it does" if "run" in now[key].split() else "")
+             for key in sorted(set(now) - known)]
     wrong += [f"{LISTED.name} says that {name} has an example for {key}, but it has none" for key in lost]
     return wrong + [f"{key} has an example now, or is gone or used by another theorem. Take its line out of {LISTED.name}" for key in sorted(known - set(now))]
 
@@ -1479,6 +1524,8 @@ def main():
     formats = list(dict.fromkeys(args.format or (["shared", *FORMATS] if args.check else ["shared"])))
     catalogs = [catalog(None if name == "shared" else name) for name in formats]
     if args.check:
+        if stray := [line for name, (crates, _) in zip(formats, catalogs) for line in stray_lines(name, crates)]:
+            sys.exit("\n".join(stray))
         # CI compiles what all catalogs import into one directory.
         references([crate for crates, _ in catalogs for crate in crates.values()])
         return
@@ -1488,7 +1535,7 @@ def main():
         parser.error("name crates of one catalog at a time")
     if args.shard and args.crates:
         parser.error("--shard selects the crates itself")
-    if unknown := set(args.crates) - set(catalogs[0][0]):
+    if unknown := set(args.crates) - {name for name, crate in catalogs[0][0].items() if "borrowed" not in crate}:
         parser.error(f"unknown crates {sorted(unknown)}")
     found = tools(args.fork)
     if args.graph:
@@ -1501,7 +1548,9 @@ def main():
         if len(catalogs) > 1:
             parser.error("--compare takes one catalog at a time")
         with tempfile.TemporaryDirectory() as temp:
-            differ = compare(found, Path(temp), catalogs[0][0], args.crates or list(catalogs[0][0]), args.compare)
+            differ = compare(found, Path(temp), catalogs[0][0], [
+                name for name, crate in catalogs[0][0].items()
+                if crate["roots"] and (name in args.crates if args.crates else "borrowed" not in crate)], args.compare)
         if differ:
             print(f"\nProve these again: {' '.join(differ)}")
         sys.exit(bool(differ))
@@ -1525,7 +1574,9 @@ def main():
         return failed
 
     def run(home, out, crates, rows):
-        wanted, whole = set(args.crates or crates), {name: set(crate["modules"]) for name, crate in crates.items()}
+        # The catalog that has a borrowed entry checks it.
+        whole = {name: set(crate["modules"]) for name, crate in crates.items() if "borrowed" not in crate}
+        wanted = set(args.crates or whole)
         if args.shard:
             wanted, crates, rows = shard(crates, rows, args.shard[0], parts)
         # The proofs of a wanted crate import those of the crates it uses.

@@ -406,6 +406,7 @@ theorem i64_reads (r : Reader) : Reads r (Codec.signed 64).get SameI64 (bald_was
     refine of_option (x := .Err ()) (q := q) ?_ is
     simp only [miss_i64,bind_ok,bind_tc_ok,uncurry]
 
+#print axioms take_reads
 #print axioms u32_reads
 #print axioms i64_reads
 end WasmParse

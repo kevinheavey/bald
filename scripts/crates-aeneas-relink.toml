@@ -429,3 +429,35 @@ opaque = ["bald_input_cache_format::load"]
 arbitrary = true
 cases = "DriverCacheOpenCases"
 modules = { DriverCacheOpen = ["constructed", "disabled", "noDefault", "opened", "noNamespace"] }
+
+# Entries without roots join the proofs of the entries that they use. They have no code of their own, so no mutations.
+
+# What a move of a section in place writes, and that the reference applies the same.
+[incremental-elf-moves]
+uses = ["elf-replace-elf", "elf-replace-placed", "elf-replace-spans"]
+modules = { IncrementalElfMovePlan = ["Plan.bounds", "did"], IncrementalElfMove = ["noCopies", "finished", "scheduled", "move"], IncrementalElfMoveDirect = ["refused", "enqueue", "submit"], IncrementalElfApply = ["Located.home", "sent", "rejected", "plain", "filled", "produced"], IncrementalElfApplyMove = ["apart", "writes", "stops", "unmapped"], IncrementalElfApplyOffset = ["mapped", "direct", "missing", "fromMir"], IncrementalElfMoveExample = ["original", "placed", "moves", "free", "plan", "matched", "ran", "moved", "unmapped_target", "short"], IncrementalElfApplyExample = ["applied_plan", "oldInput", "newInput", "succeeds", "applied_move", "boundary", "denied", "tooWide"] }
+
+# That a relink sees every edited member.
+[incremental-elf-coverage]
+uses = ["elf-replace-population", "fast-relink-cache"]
+modules = { IncrementalElfCoverage = ["changes_exact", "membership"], IncrementalElfCoverageInputs = ["inputs"], IncrementalElfCoverageDispatch = ["dispatch"], IncrementalElfCoverageEdited = ["detected", "edited"], RelinkRecordCases = [], IncrementalElfCoverageCases = ["exchange"] }
+
+# What the cache records of a link, over a series of edits.
+[incremental-elf-history]
+uses = ["input-cache-writer"]
+modules = { IncrementalElfHistoryRead = ["determined", "reopened", "bad_seal"], IncrementalElfHistoryImage = ["image", "recorded"], IncrementalElfHistoryEdits = ["readback", "wrong_owner", "withheld_patch", "fields", "edits", "two_edits", "no_second_patch"], IncrementalElfHistoryWhole = ["static_agrees"], IncrementalElfHistoryStores = ["history", "stores_agree"], IncrementalElfHistoryStoresCases = ["mixed", "mixed_ready", "recovery", "stale"] }
+
+# What a relink keeps of the old output: winners, targets and layout.
+[incremental-elf-retained]
+uses = ["size-readers", "elf-replace-copies", "elf-replace-references", "elf-replace-plan", "elf-replace-settle"]
+modules = { IncrementalElfRetained = ["inventory", "gone", "there", "roots", "reached"], IncrementalElfRetainedTargets = ["winner", "walked", "validated", "own", "names", "checked"], IncrementalElfRetainedSettle = ["settled"], IncrementalElfRetainedLayout = ["addressed", "layout", "carried"], IncrementalElfRetainedExample = ["follows", "grows", "seeded", "outside", "badSection", "image", "bits", "selected", "transcript", "positive", "removed", "stale", "lost"] }
+
+# Names and jumps of a relink.
+[incremental-elf-leads]
+uses = ["elf-replace-copies", "elf-replace-references", "elf-replace-arch"]
+modules = { IncrementalElfNames = ["accepted", "binding", "lost"], IncrementalElfNamesClear = ["lost_refused", "reused", "promoted", "winner", "retained", "clear"], IncrementalElfNamesReferences = ["walk_exact", "reported"], IncrementalElfLeadsBytes = [], IncrementalElfLeadsBatch = ["frame", "each_call"], IncrementalElfLeadsJump = ["forwarded", "refused"], IncrementalElfLeadsLayout = ["located", "arrives"], IncrementalElfLeadsRead = ["agreement", "read_back"] }
+
+# That the patched file is the one that the plan asks for.
+[incremental-elf-writes]
+uses = ["shared/output-patch-windows"]
+modules = { IncrementalElfWrites = ["pack_bytes", "mends", "inplace"], IncrementalElfWritesWindow = ["window", "rejected"], IncrementalElfWritesExample = ["packed", "edit", "changed", "stamped_edit", "edge"] }

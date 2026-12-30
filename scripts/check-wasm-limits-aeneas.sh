@@ -175,6 +175,7 @@ check_mode() (
     for group in Limit Operand; do
         cp "$src/${group}Cases.lean" .
         "$lean" -DwarningAsError=true -o "${group}Cases.olean" "${group}Cases.lean"
+        # LimitExamples and OperandExamples.
         cp "$src/${group}Examples.lean" Baseline.lean
         awk -F '\t' -v group="$group" '
             ($1 ~ /^Arg/) == (group == "Operand") && NR > 1 { print "#guard " $1 " == " $5 }

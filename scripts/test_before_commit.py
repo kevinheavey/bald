@@ -9,9 +9,10 @@ import unittest
 
 GATE = Path(__file__).resolve().with_name("check-before-commit.sh")
 GUARDS = """crate-size wildcard-imports path-attributes include-macros env-reads pub-use
-rayon-in-once publish-deps git-size lockfiles skip-messages test-runners lean-sorry format""".split()
+rayon-in-once publish-deps git-size lockfiles skip-messages test-runners lean-sorry proof-modules format""".split()
 QUICK = [f"scripts/check-{name}.py" for name in GUARDS] + [
     "scripts/check-proof-plan.sh", "scripts/check-crates-aeneas.py --check",
+    "scripts/check-lean-formats.py --imports",
     "scripts/test_crates_aeneas.py", "scripts/test_changed_proofs.py", "scripts/test_unshown.py",
 ]
 STUB = """#!/bin/bash
@@ -80,8 +81,9 @@ class Gate(unittest.TestCase):
     def test_modes(self):
         self.assertCountEqual(self.gate("--quick"), QUICK + [self.copied])
         calls = self.gate("--test", "sample", "-p", "one", "-p", "two")
-        self.assertCountEqual(calls[:-3], QUICK + [self.copied])
-        self.assertEqual(calls[-3:], ["scripts/check-release.sh",
+        self.assertCountEqual(calls[:-5], QUICK + [self.copied])
+        self.assertEqual(calls[-5:], ["scripts/check-release.sh",
+                         "scripts/test_check_mutants.py", "scripts/check-mutants.py",
                          "cargo test --profile ci-test -p bald --test sample",
                          "cargo test --profile ci-test -p one -p two"])
         self.assertEqual(self.gate("--lean-only", status=1), [])

@@ -16,7 +16,7 @@
 "core.slice.SliceArray.as_flattened" = "fun s => if h : (s.val.flatMap (·.val)).length ≤ Std.Usize.max then ok (.from _ h) else fail .panic"
 "U32.Insts.CoreHashHash.hash" = "fail"
 "core.intrinsics.size_of" = "fail .undef"
-"anyhow.error.Error.msg" = "fail"
+"anyhow.error.Error.msg" = "fun _ => ok ()"
 "bald_par.Once" = "T"
 "bald_output_apply_merge.undefined" = "fail"
 "I64.Insts.CoreConvertFromU8.from" = "fun x => ok (IScalar.mk (x.bv.setWidth 64))"
@@ -2807,3 +2807,35 @@ modules = { Straight = [], DriverHeaderPolicy = ["ordinary"] }
 "bald_layout_merge_types.OutputSectionId.index" = "fail"
 "SliceOutputSection.Insts.CoreOpsIndexIndexOutputSectionIdOutputSection.index" = "fail"
 "bald_layout_builtin_segments.orphan_placement" = "fail"
+
+# Entries without roots join the proofs of the entries that they use. They have no code of their own, so no mutations.
+
+# That an answer of the relink cache is what a fresh read of the file gives.
+[cache-answers]
+uses = ["input-parse", "relink/input-cache-store"]
+modules = { CacheAnswersLookup = ["source"], CacheAnswers = ["request_of_handed", "hit", "provenance", "answers", "fit"], CacheAnswersObject = ["object_step"], CacheLookupCases = [], CacheAnswersCases = ["indexed"] }
+
+# The link-order groups of indexed files, up to a schedule of the iterator.
+[gc-link-order]
+uses = ["gc-edges"]
+modules = { GcLinkOrder = ["singleton", "Scheduled.append", "kept", "orders", "total"], GcLinkOrderDriver = ["Inputs.sized", "Inputs.orders", "Inputs.link", "Run.driven", "Drives.drives", "Drives.sound"], GcLinkOrderWitness = ["reject", "marks", "two", "controls"] }
+
+# Direct definitions that the walk to the winner leaves out.
+[resolve-leaves]
+uses = ["output-apply-types", "resolve-walk"]
+modules = { BindLeavesParts = ["absent"], BindLeavesRows = ["membership", "Direct.rows"], BindLeaves = ["file_bits", "DirectHeaders.bits", "DirectHeaders.leaves", "walk_mask"], BindLeavesWalk = ["DirectHeaders.skips", "DirectHeaders.winner"], BindLeavesCases = ["nonempty", "empty_wrong"] }
+
+# That a command without patterns gives none.
+[args-empty-patterns]
+uses = ["args"]
+modules = { EmptyPatternsAsked = ["sound", "claim"], EmptyPatternsWitness = ["witnessed"] }
+
+# That the program headers fit in front of the first section.
+[header-fits]
+uses = ["output-header-layout", "layout-dyn", "layout-note-groups"]
+modules = { HeaderFits125Sections = ["identity"], HeaderFits125Finished = ["fits", "delivered", "special"], HeaderFits125Driver = ["pie", "driver", "fromDriver"], HeaderHandoverCases = [], DriverHeaderRowsBase = [], HeaderFits125Example = ["wrongSeat", "lostLoad", "wrongNote", "emptyTable", "absent", "accepted", "finished", "written", "reject"] }
+
+# The same over a history of edits, as long as the checksums tell the versions of a file apart.
+[cache-history]
+uses = ["cache-answers"]
+modules = { CacheAnswersHistory = ["immutable_sound", "epochs_sound", "source", "observed_of_request", "Trace.history", "provenance", "fit"], CacheAnswersHistoryObject = ["cache_holds", "object_step"], CacheAnswersHistoryCases = ["earlier_snapshot", "repeated", "invalidated", "silent"] }

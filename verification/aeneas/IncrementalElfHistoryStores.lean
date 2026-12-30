@@ -41,7 +41,7 @@ theorem history (run : History m a (entries.map Entry.source) modes)
 /-- The static and fresh obligations are on the source revisions alone.
 No job is needed for the initial file, and an initial fallback can start
 from arbitrary bytes. -/
-theorem static_agrees (run : History m a (entries.map Entry.source) modes)
+theorem stores_agree (run : History m a (entries.map Entry.source) modes)
     (start : modes.head? = some .patch → Ready m a ∧ ∃ s : Store f project a, wire = pack s.data)
     (jobs : ∀ b ∈ entries.map Entry.source, ∃ p ref, Static inv b p ref ∧ Fresh inv b p) :
     ∀ b ∈ entries.map Entry.stored, Ready (m.reopen (reopen f project)) b ∧
@@ -60,5 +60,5 @@ theorem static_agrees (run : History m a (entries.map Entry.source) modes)
   | checked ok => exact .checked ok
 
 #print axioms history
-#print axioms static_agrees
+#print axioms stores_agree
 end IncrementalElf.Persisted.Stores

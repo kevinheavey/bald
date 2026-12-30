@@ -10,14 +10,14 @@ open Aeneas Aeneas.Std Result bald_input_cache_store CacheLookupCases
 namespace CacheAnswersCases
 open bald_input_cache_format (Key EntryView Loaded)
 
-local instance : Foreign Bool :=
+local instance foreign : Foreign Bool :=
   ⟨fun _ => Unit,fun _ _ => Unit,Unit,Unit,Unit,Unit,Unit,Unit,fun _ => Unit,Unit,Unit,Option,Unit,Std.U32,Unit,Unit,fun _ => Unit,Unit⟩
 
 theorem lengths : bald_input_parse.CacheAnswers.Lengths Bool := rfl
 
 def key : Key := ⟨false,toStr "a.o",2#u64,3#u32⟩
 
-local instance : Calls Bool :=
+local instance calls : Calls Bool :=
   ⟨fun _ _ => ok false,fun _ _ _ => ok (),fun _ => ok none,fun e _ => ok (decide (e.table_check = 0#u32)),
     fun view index k => do
       let p ← view.as_ref k

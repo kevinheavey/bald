@@ -66,7 +66,7 @@ python3 verification/dyn_select_native.py --linker target/debug/bald-elf
 
 The [text replay](../verification/DynRustReplay.lean) reads 105 blocks
 from 14 freshly compiled bodies and rejects 228 instruction and edge
-changes. The [native replay](../verification/DynSelectReplay.lean)
+changes. No CI job runs it. The [native replay](../verification/DynSelectReplay.lean)
 executes the checked graphs on 2,560 Rust decisions. It also checks
 16 linked images and rejects 32 changes. These finite checks compare the
 models with production behavior. The quantified statements are conditional
