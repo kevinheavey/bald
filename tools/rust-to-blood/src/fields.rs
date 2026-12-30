@@ -61,19 +61,21 @@ impl<'tcx> Tr<'tcx> {
     }
 
     fn carries_(&self, t: Ty<'tcx>, seen: &mut HashSet<Ty<'tcx>>) -> bool {
+        let part = |t: Ty<'tcx>, seen: &mut _| self.is_function_ref(t) || self.carries_(t, seen);
         match t.kind() {
-            ty::Ref(_, t, _) | ty::Slice(t) | ty::Array(t, _) => self.carries_(*t, seen),
-            ty::Tuple(ts) => ts.iter().any(|t| self.carries_(t, seen)),
+            ty::Ref(_, t, _) => self.carries_(*t, seen),
+            ty::Slice(t) | ty::Array(t, _) => part(*t, seen),
+            ty::Tuple(ts) => ts.iter().any(|t| part(t, seen)),
             ty::Closure(_, args) => self.carries_(args.as_closure().sig().output().skip_binder(), seen),
             ty::Adt(def, args) if def.did().is_local() => {
                 seen.insert(t)
                     && (!self.lent_fields(t).is_empty()
-                        || def.all_fields().any(|f| {
+                        || self.kept_fields(*def).any(|f| {
                             let t = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
-                            self.carries_(t, seen)
+                            part(t, seen)
                         }))
             }
-            ty::Adt(_, args) => args.types().any(|t| self.carries_(t, seen)),
+            ty::Adt(_, args) => args.types().any(|t| part(t, seen)),
             _ => false,
         }
     }
@@ -214,7 +216,7 @@ impl<'tcx> Tr<'tcx> {
                 let sig = self.signature(*def, args.no_bound_vars().unwrap());
                 sig.inputs().iter().any(|&t| is(t))
             }
-            ty::Dynamic(..) => self.dyn_fn(t).is_some_and(|f| f.0.iter().any(|&t| is(t))),
+            ty::Dynamic(..) => self.dyn_signature(self.called_type(t)).is_some_and(|f| f.0.iter().any(|&t| is(t))),
             _ => false,
         }
     }
@@ -297,11 +299,12 @@ impl<'tcx> Cx<'_, 'tcx> {
     /// The parameters beside one that is called `shown` and has the type `t`.
     pub fn beside_params(&mut self, shown: &str, t: Ty<'tcx>, span: Span) -> R<Vec<String>> {
         let lent = self.tr.lent_fields(t);
-        let ty::Adt(def, _) = t.peel_refs().kind() else { return Ok(Vec::new()) };
-        let (mut params, mut list) = (Vec::new(), Vec::new());
+        let mut params = self.function_params(shown, t, span)?;
+        let ty::Adt(def, _) = t.peel_refs().kind() else { return Ok(params) };
+        let mut list = Vec::new();
         for (_, name, of) in lent {
-            let (mode, text) = self.tr.beside_type(t, of, span)?;
             let name = self.fresh(&name);
+            let (mode, text) = self.tr.beside_type(t, of, span)?;
             params.push(format!("{mode}{name}: {text}"));
             list.push(name);
         }
@@ -311,6 +314,26 @@ impl<'tcx> Cx<'_, 'tcx> {
         Ok(params)
     }
 
+    /// An argument; a struct that is made for the call is put into a variable, to know what its fields refer to.
+    pub fn struct_arg(&mut self, e: ExprId, t: Ty<'tcx>) -> R<String> {
+        if self.tr.lent_fields(t).is_empty() {
+            return self.arg(e, t);
+        }
+        self.with_sources(|cx| {
+            let text = cx.arg(e, t)?;
+            let Some(source) = cx.source().filter(|_| !cx.is_path(&text) && cx.places_of(&text).is_none()) else {
+                return Ok(text);
+            };
+            if text.starts_with("mut ") || text.starts_with("move ") {
+                return Ok(text);
+            }
+            let shown = cx.tr.ty(t.peel_refs(), cx.span(e))?;
+            let name = cx.temp("made", &shown, &text);
+            cx.beside.insert(name.clone(), Some(source));
+            Ok(if t.is_ref() || cx.tr.is_copy(t) { name } else { format!("move {name}") })
+        })
+    }
+
     /// The arguments with those for the `&mut` fields put beside their structs.
     pub fn beside_args(&mut self, texts: Vec<String>, inputs: &[Ty<'tcx>], span: Span) -> R<Vec<String>> {
         let mut out = Vec::new();
@@ -318,12 +341,14 @@ impl<'tcx> Cx<'_, 'tcx> {
             let lent = self.tr.lent_fields(t);
             let place = text.trim_start_matches("mut ").trim_start_matches("move ").to_owned();
             out.push(text);
+            out.extend(self.function_args(&place, t, span)?);
             if lent.is_empty() {
                 continue;
             }
             for (at, (_, _, of)) in lent.into_iter().enumerate() {
+                let lent = self.lent_to(&place, t, at, span)?;
                 let (mode, _) = self.tr.beside_type(t, of, span)?;
-                out.push(format!("{mode}{}", self.lent_to(&place, t, at, span)?));
+                out.push(format!("{mode}{lent}"));
             }
         }
         Ok(out)
@@ -370,7 +395,7 @@ impl<'tcx> Cx<'_, 'tcx> {
     pub fn read_lender(&mut self, text: &str, t: Ty<'tcx>) {
         if let Some(known) = self.places_of(text) {
             self.sources.push(known);
-        } else if self.tr.carries(t) {
+        } else if self.tr.carries(t) && self.tr.function_places(t).is_empty() {
             self.sources.push(None);
         }
     }

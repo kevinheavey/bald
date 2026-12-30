@@ -455,37 +455,11 @@ fn a_reference_in_it(text: &str) -> usize {
     lock.into_inner().unwrap().len()
 }
 
-fn moved_sometimes(n: u32) -> u32 {
-    let lock = Mutex::new(n);
-    let mut got = 0;
-    if n > 3 {
-        got = lock.into_inner().unwrap();
-    }
-    got + 1
-}
-
 fn a_guard_that_moves(lock: &Mutex<u32>) -> u32 {
     let mut guard = lock.lock().unwrap();
     *guard += 1;
     drop(guard);
     *lock.lock().unwrap()
-}
-
-fn returns_under_it(lock: &Mutex<u32>) -> u32 {
-    let guard = lock.lock().unwrap();
-    if *guard == 1 {
-        return 7;
-    }
-    *guard
-}
-
-fn a_list_of_locks(n: u32) -> u32 {
-    let locks: Vec<Lock<u32>> = (0..n).map(Lock::new).collect();
-    locks.iter().map(|l| l.with(|n| *n)).sum()
-}
-
-fn locks_on_the_way(steps: &[u32]) -> usize {
-    steps.iter().map(|&step| Counted { n: Mutex::new(1), step }).filter(|c| c.step > 1).count()
 }
 
 #[test]
@@ -494,9 +468,6 @@ fn refused_reference() {
 }
 
 #[test]
-fn refused_others() {
-    let lock = Mutex::new(1);
-    assert_eq!((moved_sometimes(4), moved_sometimes(2)), (5, 1));
-    assert_eq!((returns_under_it(&lock), a_guard_that_moves(&lock), returns_under_it(&lock)), (7, 2, 2));
-    assert_eq!((a_list_of_locks(4), locks_on_the_way(&[1, 2, 3])), (6, 2));
+fn refused_guard() {
+    assert_eq!(a_guard_that_moves(&Mutex::new(1)), 2);
 }

@@ -31,7 +31,7 @@ impl<'tcx> Tr<'tcx> {
         self.once_of(t).filter(|&inner| !self.by_value(inner) || inner.is_ref() || self.holds_view(inner))
     }
 
-    /// Whether such a cell is in a value itself, or in a part of it.
+    /// Whether such a cell, or a lock that is one, is in a value itself, or in a part of it.
     pub fn has_boxed_once(&self, t: Ty<'tcx>) -> bool {
         self.part_boxed_once(t, &mut Vec::new())
     }
@@ -42,10 +42,11 @@ impl<'tcx> Tr<'tcx> {
         }
         seen.push(t);
         self.boxed_once(t).is_some()
+            || self.cell_lock(t).is_some()
             || match t.kind() {
                 ty::Ref(_, t, _) | ty::Slice(t) | ty::Array(t, _) => self.part_boxed_once(*t, seen),
                 ty::Tuple(ts) => ts.iter().any(|t| self.part_boxed_once(t, seen)),
-                ty::Adt(def, args) if def.did().is_local() => def.all_fields().any(|f| {
+                ty::Adt(def, args) if def.did().is_local() => self.kept_fields(*def).any(|f| {
                     let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
                     self.part_boxed_once(field, seen)
                 }),
