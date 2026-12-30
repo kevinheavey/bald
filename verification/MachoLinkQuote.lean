@@ -93,10 +93,10 @@ instance {α : Type} [ToExpr α] : ToExpr (CoreLink.Result α) where
     | .error e => mkApp3 (Lean.mkConst ``Except.error [.zero,.zero]) (Lean.mkConst ``String) (toTypeExpr α) (toExpr e)
   toTypeExpr := mkApp2 (Lean.mkConst ``Except [.zero,.zero]) (Lean.mkConst ``String) (toTypeExpr α)
 
-/-- `written x : T := t` defines `x` as what compiled code computes for `t`, and proves nothing about that. -/
-syntax "written " ident " : " term " := " term : command
+/-- `run_code x : T := t` defines `x` as what compiled code computes for `t`, and proves nothing about that. -/
+syntax "run_code " ident " : " term " := " term : command
 elab_rules : command
-  | `(written $x : $type := $t) => liftTermElabM do
+  | `(run_code $x : $type := $t) => liftTermElabM do
     let ty ← instantiateMVars (← elabType type)
     let e ← elabTermEnsuringType t ty
     synthesizeSyntheticMVarsNoPostponing

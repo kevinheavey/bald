@@ -56,7 +56,7 @@ Ltable: .byte 255,255,1,0
 .subsections_via_symbols
 ```
 
-`written` runs compiled code and only defines its result. What theorems need of that is proved below by evaluation, without compiled code: which pieces
+`run_code` runs compiled code and only defines its result. What theorems need of that is proved below by evaluation, without compiled code: which pieces
 there are and where they are. Nothing says that the objects are what the bytes stand for, since the kernel needs too much memory for that. -/
 
 open MachoLink CoreLink MachoLink.Meaning
@@ -64,7 +64,7 @@ set_option maxRecDepth 100000
 set_option maxHeartbeats 0
 set_option cbv.maxSteps 100000000
 namespace MachoLink.Small
-/-- What a computation gives. Only `written` uses it. -/
+/-- What a computation gives. Only `run_code` uses it. -/
 def value {α : Type} [Inhabited α] : CoreLink.Result α → α | .ok f => f | .error e => panic! e
 
 /-! ## The files -/
@@ -84,23 +84,23 @@ local instance : Disk (ReaderT CoreLink.Files CoreLink.Result) where
 def result : CoreLink.Result Job := (readJob {} args : ReaderT CoreLink.Files CoreLink.Result Job).run disk
 
 /-! ## What the Lean linker makes of them -/
-written job : Job := value result
-written pieces : Pieces := value (do Pieces.make (← result).resolved)
-written view : View := value (MachoLink.check image)
+run_code job : Job := value result
+run_code pieces : Pieces := value (do Pieces.make (← result).resolved)
+run_code view : View := value (MachoLink.check image)
 def contents_ : CoreLink.Result Runtime.Contents := do
   let v ← MachoLink.check image
   let ⟨c,_⟩ ← Runtime.check image (v.pointers.toList.filter (·.stage == .start))
   return c
-written contents : Runtime.Contents := value contents_
-written found : Meaning.Image := value (do
+run_code contents : Runtime.Contents := value contents_
+run_code found : Meaning.Image := value (do
   let v ← MachoLink.check image; let ⟨c,_⟩ ← Runtime.check image (v.pointers.toList.filter (·.stage == .start))
   return (← Link.make (← result)).find (seen image v c))
 -- Lookups by name go through the list.
 attribute [cbv_opaque] Quote.named
 attribute [cbv_eval] Quote.named_get
 /-! The objects as they were read, before their unwind records got relocations. -/
-written mainFile : ObjectFile := value (ObjectFile.parse "main.o" mainBytes)
-written workFile : ObjectFile := value (ObjectFile.parse "work.o" workBytes)
+run_code mainFile : ObjectFile := value (ObjectFile.parse "main.o" mainBytes)
+run_code workFile : ObjectFile := value (ObjectFile.parse "work.o" workBytes)
 theorem made : Pieces.make job.resolved = .ok pieces := by cbv
 #print axioms made
 

@@ -24,8 +24,8 @@ def workPlaces : Places := ⟨fun i => if i = 4 then 4294968507 else 4294968704,
 
 noncomputable def mainEh : ByteArray := (mainFile.sections[2]!).data
 noncomputable def workEh : ByteArray := (workFile.sections[3]!).data
-written mainCie : Runtime.Frames.Common := value (do Runtime.Frames.common ((← ObjectFile.parse "main.o" mainBytes).sections[2]!).data ⟨0,0,96⟩ 8 24)
-written workCie : Runtime.Frames.Common := value (do Runtime.Frames.common ((← ObjectFile.parse "work.o" workBytes).sections[3]!).data ⟨0,0,80⟩ 8 32)
+run_code mainCie : Runtime.Frames.Common := value (do Runtime.Frames.common ((← ObjectFile.parse "main.o" mainBytes).sections[2]!).data ⟨0,0,96⟩ 8 24)
+run_code workCie : Runtime.Frames.Common := value (do Runtime.Frames.common ((← ObjectFile.parse "work.o" workBytes).sections[3]!).data ⟨0,0,80⟩ 8 32)
 theorem mainCie_ : Runtime.Frames.common mainEh ⟨0,0,mainEh.size⟩ 8 24 = .ok mainCie := by by_kernel
 theorem workCie_ : Runtime.Frames.common workEh ⟨0,0,workEh.size⟩ 8 32 = .ok workCie := by by_kernel
 theorem workPersonAt : Runtime.Frames.personAt workEh 8 32 = some 19 := by by_kernel

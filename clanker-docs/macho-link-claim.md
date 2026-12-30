@@ -237,7 +237,7 @@ It has no translated code, so each entry of the catalog can import it.
 - [MachoLinkExampleParts](../verification/MachoLinkExampleParts.lean) has Bald's records of both objects in plain types (`mainStands`, `workStands`), what their compact records say, and the cell of the personality function.
 - [MachoLinkExampleUnwind](../verification/MachoLinkExampleUnwind.lean) has what the unwinder reads, and [MachoLinkExampleFrames](../verification/MachoLinkExampleFrames.lean) where the records in `__eh_frame` come from.
 
-`written` computes a value with compiled code, but proves nothing. So nothing says that the image is right or that `job` comes from the files; `MachoLinkClaimMain` confirms that outside of the proofs.
+`run_code` computes a value with compiled code, but proves nothing. So nothing says that the image is right or that `job` comes from the files; `MachoLinkClaimMain` confirms that outside of the proofs.
 To prove more about these values, use `cbv`. It takes seconds where the kernel alone (`decide +kernel`, `by_kernel`) takes gigabytes or gets stuck in a hash map. Lookups by name work. For other maps,
 add lemmas such as `Std.HashMap.getD_insert`, as MachoLinkExampleParts does.
 

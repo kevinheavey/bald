@@ -10,13 +10,13 @@ namespace MachoLink.Small
 /-- `__eh_frame` in the file. -/
 def ehTable : Runtime.Table := ⟨1232,4294968528,176⟩
 def frames_ : CoreLink.Result (List Frames.Record) := do return (← Tables.read image (← contents_).header).frames
-written frames : List Frames.Record := value frames_
+run_code frames : List Frames.Record := value frames_
 /-- What the unwinder reads. -/
 noncomputable def tables : Tables := ⟨some ⟨image,⟨1412,4294968708,116⟩,4294967296,28,3,40,1,44,2⟩,frames,4⟩
 theorem table : Tables.read image contents.header = .ok tables := by by_kernel
 
-written walkMain : Array Frames.Record := value (Frames.walk image ehTable 1328 1232 [] #[])
-written walkWork : Array Frames.Record := value (Frames.walk image ehTable 1408 1328 [] #[])
+run_code walkMain : Array Frames.Record := value (Frames.walk image ehTable 1328 1232 [] #[])
+run_code walkWork : Array Frames.Record := value (Frames.walk image ehTable 1408 1328 [] #[])
 theorem walkedMain : Frames.walk image ehTable 1328 1232 [] #[] = .ok walkMain := by by_kernel
 theorem walkedWork : Frames.walk image ehTable 1408 1328 [] #[] = .ok walkWork := by by_kernel
 
