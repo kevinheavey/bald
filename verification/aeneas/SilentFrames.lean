@@ -326,10 +326,10 @@ groups are those of the sections with SHF_LINK_ORDER. -/
 theorem silent (casts : ArmedRecords.Casts (σ := σ)) {par : bald_par.Par} {pre : bald_gc_pre.GcPre} {targets : Slice (Slice bald_gc_closure.GcTarget)}
     {files : Slice (bald_input_types.ObjectFile (σ := σ))} {out : bald_gc_unwind.ArmedFdes} (few : files.val.length < 2^32) (kept : AssembledTables.Kept pre files.val)
     (accepted : ∀ obj ∈ files.val, AllAccepted obj) (tables : targets.val.length = files.val.length) (run : arm par pre targets files = ok out) :
-    ∃ frames orders : List bald_gc_unwind.ArmedFdeGroup, out.groups.val = frames ++ orders ∧ (∀ G ∈ frames, ∀ a t, ¬UnwindPass.Keeps G a t) ∧
+    ∃ frames orders : List bald_gc_unwind.ArmedFdeGroup, out.groups.val = frames ++ orders ∧ frames.length = pre.fde_groups.val.length ∧ (∀ G ∈ frames, ∀ a t, ¬UnwindPass.Keeps G a t) ∧
       ∀ G, G ∈ orders ↔ ∃ (fi : Std.Usize) (obj : _), files.val[fi.val]? = some obj ∧ bald_gc_unwind.link_order_group fi obj = ok (some G) := by
   obtain ⟨_,frames,orders,all,count,frame,rest⟩ := DrainedGroups.armed_groups casts run
-  refine ⟨frames,orders,all,fun G mem a t keeps => ?_,rest⟩
+  refine ⟨frames,orders,all,count,fun G mem a t keeps => ?_,rest⟩
   obtain ⟨k,low,rfl⟩ := List.mem_iff_getElem.mp mem
   obtain ⟨g,hg⟩ : ∃ g, pre.fde_groups.val[k]? = some g := ⟨_,List.getElem?_eq_getElem (by omega)⟩
   obtain ⟨ws,len,known,_,groups,flat,count',cuts⟩ := kept
