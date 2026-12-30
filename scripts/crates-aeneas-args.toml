@@ -211,7 +211,7 @@ modules = { Straight = [], PeSettle = ["settled", "asked_for"] }
 
 [pe-driver-lld-options]
 roots = ["crate::file_characteristics", "crate::dll_characteristics", "crate::function_padding"]
-include = ["bald_args_pe::_", "bald_pe_write_types::_", "bald_coff::CoffObject", "bald_coff_directive_option::DirectiveKinds", "bald_coff_types::_", "bald_coff_index::_"]
+include = ["bald_args_pe::_", "bald_pe_write_types::_", "bald_coff::CoffObject", "bald_coff::SectionNotes", "bald_coff_directive_option::DirectiveKinds", "bald_coff_types::_", "bald_coff_index::_"]
 opaque = ["bald_coff_index::ahead::Ahead"]
 cases = "PeHeaderCases"
 modules = { Straight = [], PeCharacteristics = ["file_exact", "dll_exact", "dll_plain"], PeFunctionPadding = ["padding_exact"] }

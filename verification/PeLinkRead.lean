@@ -123,7 +123,7 @@ def relocations (b : ByteArray) (p flags : Nat) : Result (Nat × Nat) := do
   let start ← field b (p+24) 4
   let count ← field b (p+32) 2
   if hasFlag flags 0x1000000 then
-    require (count == 0xffff) "bad extended relocation count"
+    require (count == 0xffff && start != 0) "bad extended relocation count"
     let all ← field b start 4
     require (0xffff < all) "bad extended relocation count"
     return (start+10,all-1)
@@ -201,11 +201,12 @@ def symbolOf (rows : Array Row) (numbers : Array Nat) (place : Nat) : Result Nat
 an empty one. Its value holds the flags. -/
 def Row.declares (r : Row) : Bool := r.storage == 104 && r.sect == 0
 
-/-- LLD keeps eight bytes of the name and gives four-byte alignment. -/
+/-- LLD keeps eight bytes of the name, and adds the flag for four-byte alignment to those that are there. The mark for many
+relocations means nothing here. -/
 def declared (r : Row) : Section where
   name := String.ofList (r.name.toList.take 8)
-  flags := if r.value == 0 then 0xc0000040 else withoutAlign r.value
-  align := some 4
+  flags := if r.value == 0 then 0xc0000040 else r.value &&& 0xfe0fffff
+  align := some (if hasFlag r.value 8 then 1 else 2^((r.value/2^20%16 ||| 3)-1))
   size := 0
   data := .empty
   fixups := #[]
@@ -343,6 +344,9 @@ def importKind : Nat → Result ImportKind
   | 2 => .ok .const
   | n => .error s!"unknown import type {n}"
 
+/-- The parts between the zero bytes. -/
+def pieces (b : ByteArray) : List String := (b.data.toList.splitOn 0).map fun part => spell ⟨part.toArray⟩
+
 def readImport (path : String) (b : ByteArray) : Result ImportFile := do
   let machine ← machineOf (← field b 6 2)
   let names ← slice b 20 (← field b 12 4)
@@ -351,7 +355,7 @@ def readImport (path : String) (b : ByteArray) : Result ImportFile := do
   require (type < 32) "unknown import record flags"
   let kind ← importKind (type % 4)
   -- Every name ends in a zero byte, so the last part is empty.
-  let symbol :: library :: rest := (spell names).splitOn "\x00" | .error "truncated import record"
+  let symbol :: library :: rest := pieces names | .error "truncated import record"
   require (!rest.isEmpty && rest.getLast? == some "") "unterminated import record"
   require (!symbol.isEmpty && !library.isEmpty) "empty name in import record"
   let source ← if type/4 == 0 then pure (.ordinal hint) else do

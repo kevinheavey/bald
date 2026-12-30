@@ -325,6 +325,39 @@ What it takes for granted, so what is left:
 [pe_link_headers.py](../verification/pe_link_headers.py) tests all of it with random options, definition files and directives for all four names. LLD, GNU ld, Bald and the Lean linker have to take
 the same commands, and the checker has to accept each file. It found rules that the Lean linker or the checker had wrong, such as which of a definition file, `.drectve` and the command wins, and none in Bald.
 
+### Reading an object
+
+`object_exact` in [CoffReads](../verification/aeneas/CoffReads.lean) is about the three steps of [`CoffObject::parse`](../crates/bald-coff/src/lib.rs), for ordinary objects and for those with 32-bit section
+numbers (`/bigobj`): if both Bald and `readObject` accept a file of less than 4 GiB, they have read the same (`Object`).
+
+- **Header:** the same machine and number of sections.
+- **Symbols** (`Known`): each symbol of the Lean linker is at its row in Bald's table, with the same name, value, section and storage class. The rows between them are marked as auxiliary.
+  [PeLinkChain](../verification/PeLinkChain.lean) has the rows as a list.
+- **Sections** (`Section`): the same name, also a long one from the string table, flags, alignment, size and contents, and Bald's iterator gives the relocations of the Lean linker in order.
+- **Declared sections:** a symbol of class 104 without a section gets an empty one after those of the file, in both. The proof showed that the Lean linker gave all of them four-byte alignment. LLD and Bald only
+  add the bits for that to the flags, so `0xc0400040` gives 64 bytes. The Lean linker does this now, and `declarations` in [pe_link_meaning.py](../verification/pe_link_meaning.py) tests it.
+
+- **COMDAT groups** ([CoffGroups](../verification/aeneas/CoffGroups.lean)): Bald's list of definitions has an entry for each section with a group, in the order of the file, with the same selection and the same
+  checksum or parent (`Says`). If the next symbol is in the section, it leads the group in both. Otherwise Bald looks for a leader when it chooses, which is not part of this.
+  [PeLinkGroups](../verification/PeLinkGroups.lean) says which row the Lean linker takes.
+- **Weak symbols** ([CoffWeak](../verification/aeneas/CoffWeak.lean)): the same fallback and the same way to look for the name.
+
+Bald counts a definition only if its value and type are zero, as compilers write it, and the Lean linker doesn't look at either. `groups` says so.
+
+What is left before `Selected.Fits.same` follows:
+
+- `@feat.00` and the lists of exception handlers, which [bald-pe-security](../crates/bald-pe-security/src/lib.rs) reads for its tables.
+- The second list of COMDAT definitions, which `bald_pe_comdat::definitions` makes for an object that declares a section.
+- The name of a declared section that starts with a slash, which Bald looks up in the string table and the Lean linker doesn't.
+- Files of 4 GiB and more, which the proof leaves out.
+
+### Reading a library
+
+An import library has a short record for each function of its DLL. `import_exact` in [ShortImport](../verification/aeneas/ShortImport.lean) says that Bald reads one as the Lean linker does, if both accept it: machine, library,
+symbol, whether it is code or data, and the name or number that the program asks the DLL for. Bald reads an ARM64EC record by its plain name, which the Lean linker doesn't know.
+
+What is left: that both find the same members in an archive, `.drectve`, and definition files.
+
 ### Base relocations
 
 [PeLinkRebase](../verification/PeLinkRebase.lean) reduces the stage to the list of places that Bald collects while it writes the file. `rebased` says that the stage holds if:
@@ -524,7 +557,7 @@ The driver is `link_inner` in [bald-pe-driver](../crates/bald-pe-driver/src/lib.
 
 | Stage | Functions of Bald | Theorems |
 | --- | --- | --- |
-| Selection | `bald_pe_driver_load::load`, which calls [`walk_with_optional`](../crates/bald-pe-extract-queue/src/lib.rs), `bald_pe_weak::Selection` and `bald_pe_comdat_select::select_comdats` | [Options](aeneas.md) one by one (`Pe*` in [the catalog of arguments](../scripts/crates-aeneas-args.toml)). [Header options](#from-the-command-to-the-headers) as the Lean linker reads them. None for the choice of files or definitions |
+| Selection | `bald_pe_driver_load::load`, which calls [`walk_with_optional`](../crates/bald-pe-extract-queue/src/lib.rs), `bald_pe_weak::Selection` and `bald_pe_comdat_select::select_comdats` | [Options](aeneas.md) one by one (`Pe*` in [the catalog of arguments](../scripts/crates-aeneas-args.toml)). [Header options](#from-the-command-to-the-headers) and [objects](#reading-an-object) as the Lean linker reads them. None for the choice of files or definitions |
 | Places | `bald_pe_section_placement::place`, [`offsets_by_output`](../crates/bald-pe-section-offsets/src/lib.rs), [`place_in_order`](../crates/bald-pe-image-section-layout/src/addresses.rs) | [Offsets](../verification/aeneas/PeOffsetsSound.lean), [addresses](../verification/aeneas/PeAddresses.lean) and [what is left](#places). [Numbers of sections](../verification/aeneas/SectionNumbers.lean) and [the section at an address](../verification/aeneas/SectionAt.lean) |
 | Liveness | [`retain_reachable`](../crates/bald-pe-section-gc/src/gc.rs) and [the walk](../crates/bald-pe-section-gc/src/walk.rs) | [The walk](#what-stays), in parallel, and what it starts with |
 | Contents | [`apply_section`](../crates/bald-pe-image-relocations/src/relocations.rs), `bald_pe_resolve_target::resolve_target`, `bald_pe_reloc_field::apply` | [Each relocation type](../verification/aeneas/PeRelocApply.lean): formula, range and bytes. [Fast forms](../verification/aeneas/FastRelocs.lean) and [jumps](../verification/aeneas/FastThunks.lean) |

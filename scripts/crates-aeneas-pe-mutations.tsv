@@ -295,3 +295,27 @@ ChainWaits	pe-extract-queue	src/lib.rs	|| queue.selection.lazy.provides(from)	||
 FillRead	pe-extract-queue	src/lib.rs	queue.selection.read.insert(slot);	_ = slot;	some [2, 0]	some [0]	PeQueueFill	fill_ok
 StageLibraries	pe-extract-queue	src/lib.rs	queue.queue_libraries(deferred_libraries);	_ = deferred_libraries;	some [2, 0]	some [0]	PeQueueWalk	walk_ok
 StageLate	pe-extract-queue	src/lib.rs	queue.references(stage_two.iter().copied())?;	_ = stage_two;	some [0, 2, 1, 0, 0, 0, 0, 2]	some [0, 2, 1, 0, 0, 0, 0, 0]	PeQueueWalk	walk_ok
+RecordPlace	coff	coff-index:src/symbols.rs	SymbolRecord(record).decode(self.start + at as u32)	SymbolRecord(record).decode(self.start + at as u32 + 1)	some ([513, -255, 32, 2, 1, 3], false)	some ([513, -255, 32, 2, 1, 4], false)	CoffRecords	decode_exact
+BigSection	coff	coff-index:src/symbols.rs	section_number: word(12) as i32,	section_number: word(11) as i32,	some ([513, -255, 32, 2, 1, 3], false)	some ([513, -65280, 32, 2, 1, 3], false)	CoffRecords	decode_exact
+AuxiliaryRecord	coff	coff-index:src/symbols.rs	1 << (at % 64)	0 << (at % 64)	some ([513, -255, 32, 2, 1, 3], false)	some ([513, -255, 32, 2, 1, 3], true)	CoffRecords	marks_exact
+HeaderRows	coff	src/lib.rs	number_of_symbols: h.u32_le::<12>(),	number_of_symbols: h.u32_le::<8>(),	some (2, 1, 2)	none	CoffHeader	header_exact
+DeclaredSection	coff	src/lib.rs	symbol.section_number = i32::try_from(sections.len())?;	symbol.section_number = i32::try_from(sections.len() - 1)?;	some (2, 1, 2)	some (2, 1, 1)	CoffDeclare	declare_exact
+AuxiliarySkip	coff	src/lib.rs	i.checked_add(1 + naux)	i.checked_add(1 + naux + naux)	some (2, 1, 2)	some (2, 1, 0)	CoffSymbols	end_exact
+DeclaredFlags	coff	coff-types:src/lib.rs	(characteristics | 0x0030_0000)	(characteristics | 0x0010_0000)	some (".text$long", ".data$b", [1, 2, 3, 4], 3228565568)	some (".text$long", ".data$b", [1, 2, 3, 4], 3226468416)	CoffDeclare	declare_exact
+LongStart	coff	src/lib.rs	let start = strings.start + offset;	let start = strings.start + offset - 1;	some (".text$long", ".data$b", [1, 2, 3, 4], 3228565568)	some ("\x00.text$lon", ".data$b", [1, 2, 3, 4], 3228565568)	CoffTitles	titled_exact
+LongRank	coff	coff-index:src/long_names.rs	before as usize + (long & (bit - 1))	before as usize + (long & bit)	some (".text$long", ".data$b", [1, 2, 3, 4], 3228565568)	none	CoffLong	rank_exact
+InlineEnd	coff	coff-index:src/lib.rs	raw.wrapping_sub(ONES)	raw.wrapping_add(ONES)	some (".text$long", ".data$b", [1, 2, 3, 4], 3228565568)	some (".text$long", ".data$b\x00", [1, 2, 3, 4], 3228565568)	CoffInline	inline_exact
+VirtualData	coff	src/lib.rs	if section.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0 ||	if section.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA == 0 ||	some (".text$long", ".data$b", [1, 2, 3, 4], 3228565568)	some (".text$long", ".data$b", [], 3228565568)	CoffSections	data_exact
+RelocationType	coff	coff-types:src/lib.rs	rtype: self.0.u16_le::<8>(),	rtype: self.0.u16_le::<4>(),	some (1, 2, 4)	some (1, 2, 2)	CoffSections	record_exact
+Base64Digit	coff	coff-types:src/sections.rs	digit - b'a' + 26	digit - b'a' + 25	some (some 27)	some (some 26)	CoffDigits	digit_exact
+StringEnd	coff	src/lib.rs	.map(|at| at + 4)	.map(|at| at)	some (some 5)	some (some 1)	CoffStrings	last_zero
+ComdatSelection	coff	coff-index:src/comdats.rs	let selection = aux[14];	let selection = aux[13];	some [[0, 67305985, 2, 2, 1], [1, 1, 5, 5, 3]]	some [[0, 67305985, 2, 0, 1], [1, 0, 5, 0, 3]]	CoffComdats	note_exact
+ComdatParent	coff	coff-index:src/comdats.rs	[aux[12], aux[13], high[0], high[1]]	[aux[13], aux[12], high[0], high[1]]	some [[0, 67305985, 2, 2, 1], [1, 1, 5, 5, 3]]	some [[0, 67305985, 2, 2, 1], [1, 256, 5, 5, 3]]	CoffComdats	note_exact
+ComdatLeader	coff	coff-index:src/comdats.rs	last.next == at && last.section == section	last.next == at && last.section != section	some [[0, 67305985, 2, 2, 1], [1, 1, 5, 5, 3]]	some [[0, 67305985, 2, 2, 3], [1, 1, 5, 5, 3]]	CoffComdats	note_exact
+ComdatStart	coff	coff-index:src/comdats.rs	symbol.value == 0	symbol.value != 0	some [[0, 67305985, 2, 2, 1], [1, 1, 5, 5, 3]]	some []	CoffComdats	note_exact
+WeakSearch	coff	src/lib.rs	u32::from_le_bytes([aux[4], aux[5], aux[6], aux[7]]),	u32::from_le_bytes([aux[0], aux[1], aux[2], aux[3]]),	some (some (2, 3))	some (some (2, 2))	CoffWeak	weak_exact
+WeakRecord	coff	src/lib.rs	index.checked_add(1)?	index.checked_add(0)?	some (some (2, 3))	some (some (119, 0))	CoffWeak	first_exact
+ImportHint	coff	coff-archive:src/lib.rs	let ordinal_or_hint = header.u16_le::<16>();	let ordinal_or_hint = header.u16_le::<14>();	some ("_f@8", "a.dll", "f", 7)	some ("_f@8", "a.dll", "f", 0)	ShortImport	import_exact
+ImportDecorated	coff	coff-archive:src/lib.rs	position(|&b| b == b'@')	position(|&b| b == b'_')	some ("_f@8", "a.dll", "f", 7)	some ("_f@8", "a.dll", "f@8", 7)	ShortImport	import_exact
+ImportPrefix	coff	coff-archive:src/lib.rs	matches!(name[0], b'?' | b'@' | b'_')	matches!(name[0], b'?' | b'@')	some ("_f@8", "a.dll", "f", 7)	some ("_f@8", "a.dll", "_f", 7)	ShortImport	import_exact
+ImportCut	coff	coff-archive:src/lib.rs	&text[end + 1..]	&text[end..]	some ("_f@8", "a.dll", "f", 7)	none	ShortImport	cut_exact
