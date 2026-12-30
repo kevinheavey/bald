@@ -318,8 +318,10 @@ whether an unused one may be dropped, and the names that it exports, with those 
   `decode_ok` in [MachoDylibTrie](../verification/aeneas/MachoDylibTrie.lean) proves that Bald's walk, which has a stack and one buffer for the name, gives the names of the tree in the file's order.
   Bald also accepts tries that share nodes. The Lean linker refuses them.
 - **Old dylibs.** One without a trie exports what its symbol table defines for others.
-- **Not covered.** The claim has run paths and platforms, which Bald reads elsewhere, and universal files, from which `dylib_slice` takes one part. Several commands
-  that each name an umbrella are left out: Bald takes the last name, and the Lean linker the first.
+- **Run paths.** Bald reads them only when it looks for a library that a dylib passes on. `run_paths_ok` in [MachoDylibPaths](../verification/aeneas/MachoDylibPaths.lean) proves that
+  it finds the Lean linker's, in the same order.
+- **Umbrellas.** If several commands name one, the last counts, as in ld64. The Lean linker took the first.
+- **Not covered.** The claim has platforms, which Bald reads elsewhere, and universal files, from which `dylib_slice` takes one part.
 
 The assumptions about records are those for objects, for two more commands. [MachoDylibWitness](../verification/aeneas/MachoDylibWitness.lean) shows that they can hold.
 
@@ -364,24 +366,28 @@ The proof goes through three descriptions of the text:
 3. **Meaning.** `run_says` in [MachoLinkBaldStubMeans](../verification/MachoLinkBaldStubMeans.lean) says what Bald has found, as a function of the tree. `choose_four` and `choose_old` in
    [MachoLinkBaldStubFour](../verification/MachoLinkBaldStubFour.lean) and [MachoLinkBaldStubOld](../verification/MachoLinkBaldStubOld.lean) compare that with the Lean linker's library.
 
+Stubs of version 5 are JSON, which [`tree::read`](../crates/bald-macho-tbd-lines/src/tree.rs) reads from serde's tree. `json_ok` in [TbdTree](../verification/aeneas/TbdTree.lean) says the same about them, if
+serde and Lean's JSON parser make the same tree of the file. Its loops go through the same entries as the Lean linker's lists (`walk`), so there is no description in between.
+[TbdTreeExample](../verification/aeneas/TbdTreeExample.lean) applies it to a small tree.
+
 The first library of a file passes some of the others on, directly or through each other. `reach_ok` in [TbdReach](../verification/aeneas/TbdReach.lean) says that Bald finds exactly these, and
 the names of those that lie outside of the file, each once.
 
 What the theorems leave out:
 
-- stubs that go to the older reader, and those of version 5, which are JSON.
+- stubs of versions 1 to 4 that go to the older reader. It makes a tree like that of JSON, and `tree::read` reads that too, but the theorem is only about version 5.
 - the code that copies the result into the driver's record of a dylib (`yaml.rs` in `bald-macho-dylib`).
 - an empty list of clients. Bald takes it as a rule that nobody may link the library directly unless told to, and the Lean linker as no rule. Apple's tools write none.
 - `parse_deployment_version`, which `Versions` assumes to read versions as the Lean linker does. `deployment` in [MachoWordsRead](../verification/aeneas/MachoWordsRead.lean) proves that for the command line.
 
 The proof led to these corrections:
 
-- Bald: if an older stub names a parent umbrella, or one of version 4 names them for some targets only, Bald takes the right one. It ignored the first and the targets of the second.
+- Bald: if an older stub names a parent umbrella, or one of version 4 or 5 names them for some targets only, Bald takes the right one. It ignored the first and the targets of the second.
 - The Lean linker: an architecture with a dash and an entry without architectures are errors in versions 1 to 3, as in LLVM. The clients of any target may link the library, and Mac Catalyst takes what is for
   macOS only from libraries that the command doesn't name.
 
-The new reader needs 31 % fewer instructions for a stub of 2.7 MB, and 38 % fewer for one with 300 documents. On 2026-12-30 both linkers agreed about 400 random stubs of all versions for three targets,
-wherever both accept them.
+The new reader needs 31 % fewer instructions for a stub of 2.7 MB, and 38 % fewer for one with 300 documents. JSON takes 15 % fewer for three large stubs, and 5 % fewer for 300 small ones. On 2026-12-30 both linkers agreed about 400 random stubs of
+versions 1 to 4 and 300 of version 5, for three targets, wherever both accept them.
 
 ### Cutting sections into pieces
 

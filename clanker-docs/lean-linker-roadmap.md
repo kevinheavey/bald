@@ -4055,14 +4055,14 @@ The other stages take for granted that Bald's records say what is in the command
 options, hints, data in code and platforms (`parse_rest_ok`). Bald
 [cuts sections](macho-link-claim.md#cutting-sections-into-pieces) only where the Lean linker does, and the pieces keep their contents, fixups and symbols (`read_split_ok`).
 Both find the same members in an [archive](macho-link-claim.md#reading-archives) (`members_ok`), which streams 139 and 145 can use as it is.
-Bald's record of a [dylib](macho-link-claim.md#reading-dylibs) stands for the Lean linker's too (`read_dylib_ok`), and so does what it reads from a
+Bald's record of a [dylib](macho-link-claim.md#reading-dylibs) stands for the Lean linker's too (`read_dylib_ok`, `run_paths_ok`), and so does what it reads from a
 [command line](macho-link-claim.md#reading-the-command-line) (`parsed_command_ok`) and from the options of an object (`requests_ok`).
-Both find the same libraries in a [text stub](macho-link-claim.md#reading-text-stubs) of versions 1 to 4 in the layout that Apple's tools write (`stub_ok`, `reach_ok`).
+Both find the same libraries in a [text stub](macho-link-claim.md#reading-text-stubs) in the layout that Apple's tools write (`stub_ok`, `json_ok`, `reach_ok`).
 
 **Next:**
 
-1. Stubs of version 5 (JSON), and the copy of a stub's libraries into the driver's record.
-2. What the theorems about dylibs and archives leave out: run paths, platforms, universal files, thin archives and names in GNU tables.
+1. The copy of a stub's libraries into the driver's record of a dylib.
+2. What the theorems about dylibs and archives leave out: platforms, universal files, thin archives and names in GNU tables.
 
 **Done when** Bald's records of each input agree with the Lean linker's, for every file and command that both accept.
 
