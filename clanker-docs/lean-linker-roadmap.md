@@ -3580,8 +3580,9 @@ Prove that Bald's own Rust lays out every kind of x86-64 output as [`LayoutClaim
   [LayoutImages](../verification/aeneas/LayoutImages.lean) the headers.
 - [BinRooms](../verification/aeneas/BinRooms.lean): the rooms of `LayoutOrdinary` hold the inputs as `LayoutContents` and `LayoutKinds` ask (`finished`, `styled`), if the steps between the binners and `arrange` keep
   the inputs together (`Later`). They can move them all by one distance. That happens in `.bss` when a program copies a library's variable such as `stdout`, since GNU ld and Bald put the copies first.
-- [SectionCourse](../verification/SectionCourse.lean) says in plain numbers what such a step is (`Step`), and that steps follow each other (`Step.trans`). `BinRooms.stepped` takes what they come to, and `BinRooms.free` says that the
-  names of Bald's own tables stay free for them. Every entry of the catalog can state its functions this way, so the parts join. [The table below](#the-steps-between-the-binners-and-arrange) says which functions are done.
+- [SectionCourse](../verification/SectionCourse.lean) says in plain numbers what such a step is (`Step`), and that steps follow each other (`Step.trans`). `Course` lists what Bald's driver does from the binners to the order of
+  the sections, and `Course.whole` proves that all of it is one step. `Course.free` proves that the names of Bald's own tables are free when Bald makes them. `BinRooms.stepped` and `BinRooms.free` take this back to
+  the inputs. Every entry of the catalog can state its functions this way, so the parts join. [The table below](#the-steps-between-the-binners-and-arrange) says which functions are done.
 - [LayoutEnds](../verification/aeneas/LayoutEnds.lean): the code of such an image is one run, whichever notes it has, and no data with bytes in the file follows `.bss`. The proofs about `_etext`, `_edata` and `__bss_start` assume this.
 
 Still to be joined: the notes, the unwind tables and an image without large data.

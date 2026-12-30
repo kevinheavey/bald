@@ -164,6 +164,43 @@ theorem hosted {a b c d : List Sec} {h : List Hosted} {f : Nat → Nat} {l : Lis
       omega
     exact mid.new k u (by rw [aside.length]; exact le) ((after.other k out).symm.trans at_)
 
+/-- A name that no section has stays free while the inputs wait. -/
+theorem Aside.fresh {a b : List Sec} {h : List Hosted} (aside : Aside a b h) {n : List Nat} (free : ∀ s ∈ a, s.name ≠ n) : ∀ t ∈ b, t.name ≠ n := by
+  intro t m
+  obtain ⟨k,at_⟩ := List.mem_iff_getElem?.mp m
+  by_cases mem : ∃ x ∈ h, x.at_ = k
+  · obtain ⟨x,mx,rfl⟩ := mem
+    obtain ⟨s,there,-,-,now⟩ := aside.held x mx
+    obtain rfl := Option.some.inj (now.symm.trans at_)
+    exact free s (List.mem_of_getElem? there)
+  · rw [aside.other k fun x mx e => mem ⟨x,mx,e⟩] at at_
+    exact free t (List.mem_of_getElem? at_)
+
+/-! ## All steps of an ordinary link -/
+
+/-- What Bald's driver does to the output sections of a link in GNU mode without a linker script, from the binners to the order of the sections. The linker first adds merged
+sections and tentative definitions (`early`). Then the inputs in `held` wait while it makes its own tables, notes, unwind records and copies (`made`). Last, it stores some zeros. -/
+structure Course (binned early emptied made shown final : List Sec) (held : List Hosted) (f g u : Nat → Nat) (new own : List (List Nat)) : Prop where
+  first : Step binned early f new
+  aside : Aside early emptied held
+  tables : Step emptied made g own
+  after : After made shown held
+  zeros : Step shown final u []
+  power : (∀ s ∈ early, ∃ i, s.align = 2^i) ∧ ∀ t ∈ made, ∃ i, t.align = 2^i
+  notes : ∀ x ∈ held, ∀ s u, early[x.at_]? = some s → shown[x.at_]? = some u → s.type = 7 → u.type = 7
+
+variable {binned early emptied made shown final : List Sec} {held : List Hosted} {f g u : Nat → Nat} {new own : List (List Nat)}
+
+/-- **The whole course is one step.** The inputs of each section stay together, and each new section is one that the linker makes. -/
+theorem Course.whole (c : Course binned early emptied made shown final held f g u new own) :
+    Step binned final (fun k => u k + ((if held.any (·.at_ == k) then behind held made k else g k) + f k)) (new++own) := by
+  have h := (c.first.trans (hosted c.aside c.tables c.after c.power.1 c.power.2 c.notes)).trans c.zeros
+  rwa [List.append_nil] at h
+
+/-- **The tables find their names free**, if no section of the binners has them and nothing earlier makes such a section. -/
+theorem Course.free (c : Course binned early emptied made shown final held f g u new own) {n : List Nat} (free : ∀ s ∈ binned, s.name ≠ n) (other : n ∉ new) :
+    ∀ s ∈ emptied, s.name ≠ n := c.aside.fresh (c.first.fresh free other)
+
 /-! ## An example
 
 A program with 12 bytes of zeros of its own and a copy of a variable of 20 bytes, with a new section `.got`. -/
@@ -171,9 +208,15 @@ A program with 12 bytes of zeros of its own and a copy of a variable of 20 bytes
 private def bss (size : Nat) : Sec := ⟨[46,98,115,115],size,4,3,8⟩
 private def got : Sec := ⟨[46,103,111,116],8,8,3,1⟩
 
-/-- The input of `.bss` moves behind the copy, to offset 20. -/
-theorem copied : Step [bss 12] [{bss 32 with align := 32},got] (fun k => if k = 0 then 20 else 0) [got.name] := by
-  have mid : Step [bss 0] [{bss 20 with align := 32},got] (fun _ => 0) [got.name] := by
+/-- The input of `.bss` waits, the copy and `.got` are made, and the input goes behind the copy, to offset 20. Nothing comes earlier, and no zeros are stored. -/
+theorem course : Course [bss 12] [bss 12] [bss 0] [{bss 20 with align := 32},got] [{bss 32 with align := 32},got] [{bss 32 with align := 32},got] [⟨0,12,4⟩]
+    (fun _ => 0) (fun _ => 0) (fun _ => 0) [] [got.name] where
+  first := .same _
+  aside := ⟨rfl,by intro x m; cases List.mem_singleton.mp m; exact ⟨_,rfl,rfl,rfl,rfl⟩,fun k o => by
+    match k with
+    | 0 => exact absurd rfl (o _ (List.mem_singleton.mpr rfl))
+    | k+1 => rfl⟩
+  tables := by
     refine ⟨fun k s h => ?_,fun k t le h => ?_⟩
     · match k with
       | 0 => cases h; exact ⟨_,rfl,rfl,by decide,by decide,by decide,by decide,by decide,by decide⟩
@@ -182,26 +225,28 @@ theorem copied : Step [bss 12] [{bss 32 with align := 32},got] (fun k => if k = 
       | 0 => simp at le
       | 1 => cases h; simp
       | k+2 => cases h
-  have h := hosted (a := [bss 12]) (b := [bss 0]) (c := [{bss 20 with align := 32},got]) (d := [{bss 32 with align := 32},got]) (h := [⟨0,12,4⟩])
-    ⟨rfl,by intro x m; cases List.mem_singleton.mp m; exact ⟨_,rfl,rfl,rfl,rfl⟩,fun k o => by
-      match k with
-      | 0 => exact absurd rfl (o _ (List.mem_singleton.mpr rfl))
-      | k+1 => rfl⟩ mid
-    ⟨rfl,by intro x m t at_; cases List.mem_singleton.mp m; cases at_; exact ⟨_,rfl,rfl,rfl,rfl,rfl,.inl rfl⟩,fun k o => by
-      match k with
-      | 0 => exact absurd rfl (o _ (List.mem_singleton.mpr rfl))
-      | k+1 => rfl⟩
-    (by intro s m; cases List.mem_singleton.mp m; exact ⟨2,rfl⟩)
-    (by intro s m; rcases List.mem_cons.mp m with rfl|m; exact ⟨5,rfl⟩; cases List.mem_singleton.mp m; exact ⟨3,rfl⟩)
-    (by intro x m s u hs _ n; cases List.mem_singleton.mp m; cases hs; cases n)
-  refine ⟨fun k s at_ => ?_,h.new⟩
-  match k with
-  | 0 => simpa [behind,up,bss] using h.kept 0 s at_
-  | k+1 => cases at_
+  after := ⟨rfl,by intro x m t at_; cases List.mem_singleton.mp m; cases at_; exact ⟨_,rfl,rfl,rfl,rfl,rfl,.inl rfl⟩,fun k o => by
+    match k with
+    | 0 => exact absurd rfl (o _ (List.mem_singleton.mpr rfl))
+    | k+1 => rfl⟩
+  zeros := .same _
+  power := ⟨by intro s m; cases List.mem_singleton.mp m; exact ⟨2,rfl⟩,
+    by intro s m; rcases List.mem_cons.mp m with rfl|m; exact ⟨5,rfl⟩; cases List.mem_singleton.mp m; exact ⟨3,rfl⟩⟩
+  notes := by intro x m s u hs _ n; cases List.mem_singleton.mp m; cases hs; cases n
 
+/-- So the input of `.bss` moves by 20 bytes, and no section was called `.got` before Bald made one. -/
+theorem copied : Grown (bss 12) {bss 32 with align := 32} 20 ∧ ∀ s ∈ [bss 0], s.name ≠ got.name := by
+  refine ⟨?_,course.free (by intro s m; cases List.mem_singleton.mp m; decide) (by simp)⟩
+  obtain ⟨t,is,g⟩ := course.whole.kept 0 _ rfl
+  cases is
+  simpa [behind,up,bss] using g
+
+#print axioms course
 #print axioms copied
 #print axioms up_ge
 #print axioms Step.trans
 #print axioms Step.fresh
 #print axioms hosted
+#print axioms Course.whole
+#print axioms Course.free
 end SectionCourse
