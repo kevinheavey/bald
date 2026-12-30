@@ -2741,7 +2741,7 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   without. By `written`, it stores the start of the PLT and the pieces of each entry, for any number of entries, and changes nothing else. By `present`, all of them are there at the end.
   By `called_exact` and `waits`, the claim's own tests (`Case.entry`, `Case.lazily`) then find the word of each entry, and that this word leads to the loader until the first call. By
   `contract`, these are the bytes of `DynPltX86`, whose theorems follow a call through them. The writer stores through a trait, `Image`. The proof assumes that `put` stores its bytes, as for a
-  slice (`stores_slice`). Assumed too: the sections do not overlap in the file, and all code reaches all words, which `check_x86_64_reach` tests. By `witness`, the conditions on places can hold together. `written` and `present` hold for x32 too, with its smaller relocations. The rest is
+  slice (`stores_slice`). Assumed too: the sections do not overlap in the file, and all code reaches all words, which `check_x86_64_reach` tests (`PltReach` below). By `witness`, the conditions on places can hold together. `written` and `present` hold for x32 too, with its smaller relocations. The rest is
   about x86-64. Not translated: `write_x86_64` in `bald-output-dyn-tables`, which reads the places from the layout, and its test that x32's numbers fit in 32 bits (see `four_value`).
 - [PltCalls](../verification/aeneas/PltCalls.lean): by `delivers`, after `bald_x86_retpoline::plt::write` each call through the PLT of x86-64 runs the function whose dynamic symbol the entry has, as
   the claim about whole links says it (`Case.calls`), in every file that keeps these bytes. Assumed: the sections are mapped at their addresses, and the code is read-only and
@@ -2749,6 +2749,8 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   [PltCallsWitness](../verification/aeneas/PltCallsWitness.lean), a small program with lazy binding meets all of this. [FileRows](../verification/aeneas/FileRows.lean) is about the claim's reader: by `tables`,
   it finds exactly the rows of the tables that the dynamic section names, and by `last`, a row of the PLT's table decides what the loader writes to its word.
   By `stub`, a call to a stub of `.iplt` runs the indirect function whose resolver the relocation of its word names.
+- [PltReach](../verification/aeneas/PltReach.lean) is about that test, in `bald-output-dyn-tables`. If Bald goes on, the distances from both ends of the code to both ends of the words fit in
+  32 bits, for `.plt` and for `.plt.sec` (`check_fits`), and it refuses no other link (`check_passes`). By `reaches`, this is what `PltWriter` assumes, if the sections have room for the entries.
 - [PropertyFold](../verification/aeneas/PropertyFold.lean) is about the processor features, such as IBT, that a program promises to support (`bald-gnu-property-fold`). By `shared`, it has
   a bit exactly if each input has it in one of its notes. By `claimed`, with the bits that the command forces these are the features that the claim asks for (`SystemLink.features`).
   Assumed: the notes come in the order of their files, and say what the claim reads in each file. Not translated: `merge` in `bald-gnu-properties`, which reads and sorts the notes and

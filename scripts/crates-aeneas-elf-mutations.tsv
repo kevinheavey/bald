@@ -817,6 +817,10 @@ PltEntryLazy	x86-retpoline	src/plt.rs	at.wrapping_add(14)	at.wrapping_add(10)	[(
 PltEntryWord	x86-retpoline	src/plt.rs	(at + 6, at)	(at + 7, at)	[(800, [38, 16])]	[(800, [39, 16])]	PltWriter	round
 PltEntryRow	x86-retpoline	src/plt.rs	u64::from(symbols(index)) << 32	u64::from(symbols(index)) << 31	[(1048, [12320, 8589934599, 0])]	[(1048, [12320, 4294967303, 0])]	PltWriter	round
 PltEntryNarrow	x86-retpoline	src/plt.rs	index * 12	index * 16	[(1036, [12320, 519, 4128])]	[(1040, [12320, 519, 4128])]	PltWriter	round
+ReachLow	output-dyn-tables	src/plt.rs	let low = i128::from(got_plt.addr) - i128::from(code.addr) - i128::from(code.size);	let low = i128::from(got_plt.addr) - i128::from(code.addr);	false	true	PltReach	check_fits
+ReachHigh	output-dyn-tables	src/plt.rs	let high = i128::from(got_plt.addr) + i128::from(got_plt.size) - i128::from(code.addr);	let high = i128::from(got_plt.addr) - i128::from(code.addr);	false	true	PltReach	check_fits
+ReachLazy	output-dyn-tables	src/plt.rs	std::iter::once(plt).chain(lazy)	std::iter::once(plt).chain(lazy.filter(|_| false))	false	true	PltReach	check_fits
+ReachEdge	output-dyn-tables	src/plt.rs	if low < i128::from(i32::MIN)	if low <= i128::from(i32::MIN)	true	false	PltReach	check_passes
 StubReachBack	output-plt	src/reach.rs	- i128::from(code.addr) - i128::from(code.size);	- i128::from(code.addr);	some false	some true	StubReach	disp32_exact
 StubReachOn	output-plt	src/reach.rs	high <= i128::from(i32::MAX)	high <= i128::from(i32::MAX) + 1	some false	some true	StubReach	disp32_exact
 IpltSlotsNumber	iplt-table	src/lib.rs	self.keys.len()) else	self.keys.len() + 1) else	[0, 1, 0]	[1, 2, 1]	IpltSlots	try_add_exact
