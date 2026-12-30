@@ -69,4 +69,24 @@ theorem lent {α : Type} {v : alloc.vec.Vec α} {m : Slice α} {back} (run : lif
   obtain ⟨rfl,rfl⟩ : _ = m ∧ _ = back := by simpa using run
   exact ⟨rfl,fun s => rfl⟩
 
+/-- Two lists that agree do so at each place. -/
+theorem both_at {α β : Type} {R : α → β → Prop} {l : List α} {m : List β} (h : List.Forall₂ R l m) : ∀ {i : Nat} {a b}, l[i]? = some a → m[i]? = some b → R a b := by
+  induction h with
+  | nil => simp
+  | cons r _ ih =>
+    intro i a b a_ b_
+    cases i with
+    | zero => simp only [List.getElem?_cons_zero,Option.some.injEq] at a_ b_; rw [← a_,← b_]; exact r
+    | succ i => exact ih a_ b_
+
+/-- They still agree if one changes, and the new element does. -/
+theorem both_set {α β : Type} {R : α → β → Prop} {l : List α} {m : List β} (h : List.Forall₂ R l m) : ∀ {i : Nat} {b}, (∀ a, l[i]? = some a → R a b) → List.Forall₂ R l (m.set i b) := by
+  induction h with
+  | nil => simp
+  | cons r rest ih =>
+    intro i b new
+    cases i with
+    | zero => exact .cons (new _ rfl) rest
+    | succ i => exact .cons r (ih fun a a_ => new a a_)
+
 end MachoSteps

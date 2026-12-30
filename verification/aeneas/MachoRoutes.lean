@@ -106,9 +106,9 @@ theorem field_is {s t : Str} (hs : Fits s) (ht : Fits t) {a : Std.Array Std.U8 1
 /-- An input section whose names fit. -/
 def Named (s : bald_macho_input.MachoSection) : Prop := Fits s.segname ∧ Fits s.sectname
 
-/-- **The key of an input section decides its names in the output.** -/
-theorem key_names {s t : bald_macho_input.MachoSection} (hs : Named s) (ht : Named t) {k} (x : input_key s = ok k) (y : input_key t = ok k) (separate : Bool)
-    (routing : bald_macho_section_renames.Routing) : section_names s separate routing = section_names t separate routing := by
+theorem key_fields {s t : bald_macho_input.MachoSection} (hs : Named s) (ht : Named t) {k} (x : input_key s = ok k) (y : input_key t = ok k) :
+    s.segname = t.segname ∧ s.sectname = t.sectname ∧ ∃ c d, bald_macho_input.MachoSection.sect_type s = ok c ∧ bald_macho_input.MachoSection.sect_type t = ok d ∧
+      (c = bald_macho_types.S_CSTRING_LITERALS ↔ d = bald_macho_types.S_CSTRING_LITERALS) := by
   unfold input_key at x y
   obtain ⟨a,xa,x⟩ := step x
   obtain ⟨b,xb,x⟩ := step x
@@ -119,8 +119,12 @@ theorem key_names {s t : bald_macho_input.MachoSection} (hs : Named s) (ht : Nam
   have := (got x).trans (got y).symm
   simp only [Prod.mk.injEq,decide_eq_decide] at this
   obtain ⟨rfl,rfl,same⟩ := this
-  have one := field_is hs.1 ht.1 xa ya
-  have two := field_is hs.2 ht.2 xb yb
+  exact ⟨field_is hs.1 ht.1 xa ya,field_is hs.2 ht.2 xb yb,c,c',xc,yc,same⟩
+
+/-- **The key of an input section decides its names in the output.** -/
+theorem key_names {s t : bald_macho_input.MachoSection} (hs : Named s) (ht : Named t) {k} (x : input_key s = ok k) (y : input_key t = ok k) (separate : Bool)
+    (routing : bald_macho_section_renames.Routing) : section_names s separate routing = section_names t separate routing := by
+  obtain ⟨one,two,c,d,xc,yc,same⟩ := key_fields hs ht x y
   unfold section_names
   simp only [xc,yc,one,two,bind_ok,same]
 
