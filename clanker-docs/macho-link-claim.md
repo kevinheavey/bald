@@ -359,6 +359,10 @@ The steps:
 2. `go_is` in [MachoLoadWalk](../verification/aeneas/MachoLoadWalk.lean) proves that this walk and `Choosing.walk` load the same files step by step.
 3. [MachoLoadRun](../verification/aeneas/MachoLoadRun.lean) and [MachoLoadMixed](../verification/aeneas/MachoLoadMixed.lean) apply that to command lines.
 
+Objects can ask for more archives (`LC_LINKER_OPTION`). Then the driver calls `extract` again, with the files that it has read, the archive members that are left, and those of the new archives. The Lean linker begins from
+the start with all archives. [MachoLoadRounds](../verification/aeneas/MachoLoadRounds.lean) proves that both give the same files (`round_by_round`), if no object follows an archive. Any number of rounds follows from that, since the files after a
+round are again those of one run. The loop itself, in `bald-macho-driver-load`, is not proved.
+
 They assume that archives come in the order of their places, that a name's number leads to the first member that defines it, unless an earlier library has the name, and that no member replaces a tentative name
 (`Rules.overrides`). Links where no name is left with only tentative storage never have one, so `driver_is` and `driver_line` below hold for them under these rules too (`run_idle` in [MachoLinkIdle](../verification/MachoLinkIdle.lean)).
 
@@ -394,6 +398,7 @@ Names are compared by their hashes first. When Bald parses an object, it keeps t
 
 Not proved yet:
 
+- later rounds if an object follows an archive;
 - calls that pass on a selector (`_objc_msgSend$`). They can load an archive's own `_objc_msgSend`, which the proofs leave out;
 - that `sym_name_hashed` finds the hash of a symbol by its address in the object's table.
 
