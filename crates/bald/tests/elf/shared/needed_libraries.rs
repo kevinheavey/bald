@@ -1004,13 +1004,17 @@ fn a_needed_entry_naming_a_path_is_kept() {
 #[test]
 fn a_dropped_librarys_entries_do_not_decide_a_kept_ones() {
     let Some(t) = setup() else { return };
-    for variant in ["a", "d"] {
+    for (dir, variant) in [("var_a", "a"), ("var_d", "d"), ("other/var_d", "a")] {
         let source = format!("extern int cb_{variant}(void);\nint lfun(void) {{ return cb_{variant}(); }}\n");
-        library(&t, &format!("var_{variant}"), "l", &source, &[]);
+        library(&t, dir, "l", &source, &[]);
     }
     let xfun = "extern int lfun(void);\nint xfun(void) { return lfun(); }\n";
     library(&t, "x", "x", xfun, &["-Lvar_a", "-ll", "-Wl,-rpath,$ORIGIN/../var_a"]);
     library(&t, "y", "x", xfun, &["-Lvar_a", "-ll"]);
+    // A discarded parent can share either its directory or its runpath
+    // with the retained one, while finding a different libl.so.
+    library(&t, "a", "x", xfun, &["-Lvar_a", "-ll", "-Wl,-rpath,$ORIGIN/../var_a"]);
+    library(&t, "other/x", "x", xfun, &["-Lvar_a", "-ll", "-Wl,-rpath,$ORIGIN/../var_d"]);
     library(&t, "a", "a", LIBA, &["-Lvar_a", "-ll", "-Wl,-rpath,$ORIGIN/../var_d"]);
     t.write(
         "main.c",
@@ -1019,7 +1023,7 @@ fn a_dropped_librarys_entries_do_not_decide_a_kept_ones() {
          int main(void) { return afun(); }\n",
     );
     for linker in gnu_linkers() {
-        for dropped in ["-Lx", "-Ly"] {
+        for dropped in ["-Lx", "-Ly", "-La", "-Lother/x"] {
             let args = ["main.c", "-o", "out", "-Wl,--as-needed", dropped, "-lx", "-La", "-la"];
             let out = link(&t, linker, &args, &[]);
             assert!(out.status.success(), "{linker:?} {dropped}: {}", stderr(&out));
