@@ -1,6 +1,5 @@
-//! Rare YAML node-property route; ordinary SDK records keep the streaming path.
+//! The full YAML parser, for stubs that `bald-macho-tbd-lines` gives up on.
 use crate::schema::Section;
-use crate::{Lexical, Quote};
 use anyhow::{Context, Result, bail, ensure};
 use bald_llvm_yaml::{NodeId, NodeKind, Stream};
 use serde_json::{Value, json};
@@ -144,92 +143,6 @@ fn tree<'a>(
     Some(tree)
 }
 
-/// Node properties only start after YAML separation or flow punctuation.
-/// A single vectorized scan handles SDK lists; their only `!` is the header.
-pub fn has_properties(text: &str) -> bool {
-    let bytes = text.as_bytes();
-    // The usual document tag cannot be a scalar property. Skip its known
-    // spelling without running the candidate-only context scanner over it.
-    let header = b"--- !tapi-tbd";
-    let begin = if bytes.starts_with(header) && bytes.get(header.len()).is_some_and(u8::is_ascii_whitespace) {
-        header.len()
-    } else {
-        0
-    };
-    // Only blanks are read back: a line can hold many candidates.
-    let trim = |line: &str| line.trim_end_matches([' ', '\t', '\x0c']).len();
-    let header_tag = |at: usize| {
-        let starts = |line: &str| matches!(line[..trim(line)].bytes().last(), None | Some(b'\n' | b'\r'));
-        text[at..].starts_with("!tapi-tbd") && text[..trim(&text[..at])].strip_suffix("---").is_some_and(starts)
-    };
-    // Only a candidate that is not a document tag can answer true; the
-    // lexical state matters for nothing else. Multi-document SDK stubs have
-    // no other candidate, so they skip the context scan entirely.
-    if memchr::memchr3_iter(b'&', b'*', b'!', &bytes[begin..]).all(|relative| header_tag(begin + relative)) {
-        return false;
-    }
-    let (mut start, mut checked, mut lexical, mut scalar_start) = (begin, begin, Lexical::Plain, true);
-    let mut flow = 0usize;
-    while let Some(relative) = memchr::memchr3(b'&', b'*', b'!', &bytes[start..]) {
-        let at = start + relative;
-        // Only inspect lexical context when the vector scan finds a candidate.
-        // Ordinary SDK symbol lists therefore do not pay a byte-at-a-time pass.
-        while checked < at {
-            let byte = bytes[checked];
-            if lexical == Lexical::Comment {
-                if matches!(byte, b'\n' | b'\r') {
-                    lexical = Lexical::Plain;
-                    scalar_start = true;
-                }
-            } else if let Lexical::Quoted(quote) = lexical {
-                let (after, closed) = quote.step(bytes, checked);
-                if closed {
-                    lexical = Lexical::Plain;
-                    scalar_start = false;
-                }
-                checked = after;
-                continue;
-            } else {
-                match byte {
-                    b'#' if checked == 0 || bytes[checked - 1].is_ascii_whitespace() => lexical = Lexical::Comment,
-                    b'\'' if scalar_start => lexical = Lexical::Quoted(Quote::Single),
-                    b'"' if scalar_start => lexical = Lexical::Quoted(Quote::Double),
-                    b' ' | b'\t' => {}
-                    b'[' | b'{' => {
-                        flow += 1;
-                        scalar_start = true;
-                    }
-                    b']' | b'}' => {
-                        flow = flow.saturating_sub(1);
-                        scalar_start = false;
-                    }
-                    b',' if flow != 0 => scalar_start = true,
-                    b':' | b'\n' | b'\r' => scalar_start = true,
-                    b'-' if scalar_start => {}
-                    _ => scalar_start = false,
-                }
-            }
-            checked += 1;
-        }
-        let header_tag = header_tag(at);
-        if lexical == Lexical::Plain
-            && scalar_start
-            && (at == 0 || bytes[at - 1].is_ascii_whitespace() || b"[,{".contains(&bytes[at - 1]))
-            && !header_tag
-        {
-            return true;
-        }
-        if lexical == Lexical::Plain && scalar_start && header_tag {
-            // Document tags are properties too; a following anchor still
-            // precedes the root mapping rather than continuing a plain scalar.
-            checked = at + text[at..].find(char::is_whitespace).unwrap_or(text.len() - at);
-            scalar_start = true;
-        }
-        start = at + 1;
-    }
-    false
-}
-
 fn strings(node: Option<&Node>) -> Result<Vec<Value>> {
     node.map_or_else(
         || Ok(Vec::new()),
@@ -298,9 +211,21 @@ pub fn as_json_with_policy(
             }
         }
         library["flags"] = json!([{ "attributes": strings(node.get("flags"))? }]);
-        let umbrellas = node.get("parent-umbrella").and_then(|list| list.sequence().ok()).unwrap_or_default();
-        let umbrellas = umbrellas.iter().filter_map(|entry| entry.get("umbrella")?.scalar().ok());
-        library["parent_umbrellas"] = umbrellas.map(|umbrella| json!({ "umbrella": umbrella })).collect();
+        let mut parents = Vec::new();
+        match node.get("parent-umbrella") {
+            Some(Node::Scalar(umbrella)) => parents.push(json!({ "umbrella": umbrella })),
+            umbrellas => {
+                for entry in entries(umbrellas)? {
+                    let umbrella = entry.get("umbrella").context("a parent umbrella without a name")?.scalar()?;
+                    let mut parent = json!({ "umbrella": umbrella });
+                    if entry.get("targets").is_some() {
+                        parent["targets"] = json!(targets(entry)?);
+                    }
+                    parents.push(parent);
+                }
+            }
+        }
+        library["parent_umbrellas"] = json!(parents);
         let mut symbols = Vec::new();
         let mut clients = Vec::new();
         let mut client_policy = false;

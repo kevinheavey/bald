@@ -322,11 +322,18 @@ fn parse_tbd_text_impl<const EXPORTS: bool>(
     if is_json_tbd(text.as_bytes()) {
         return tbd_v5::parse::<EXPORTS>(text, arch, keep, implicit);
     }
-    if !bald_macho_tbd_syntax::properties::has_properties(text)
-        && let Some(dylib) = yaml::parse_records::<EXPORTS>(text, arch, keep, implicit)?
-    {
-        return Ok(dylib);
-    }
-    let value = bald_macho_tbd_policy::property_json(text, arch, implicit)?;
-    tbd_v5::parse_value::<EXPORTS, false>(value, arch, keep, implicit)
+    let unusual = match arch.map(|arch| yaml::parse::<EXPORTS>(text, arch, keep, implicit)) {
+        Some(Ok(dylib)) => return Ok(dylib),
+        Some(Err(at)) => Some(at),
+        None => None,
+    };
+    let parse = || {
+        let value = bald_macho_tbd_policy::property_json(text, arch, implicit)?;
+        tbd_v5::parse_value::<EXPORTS, false>(value, arch, keep, implicit)
+    };
+    parse().map_err(|error| match unusual {
+        // At a `---`, the document as a whole is wrong.
+        Some(at) if !text[at..].starts_with("---") => error.context(format!("line {}", yaml::line(text, at))),
+        _ => error,
+    })
 }

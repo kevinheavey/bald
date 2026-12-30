@@ -1,9 +1,7 @@
 //! ld64 text-stub platform exemptions retain architecture compatibility.
 
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_macho_tbd_syntax::documents::Documents;
-use bald_macho_tbd_syntax::{matches_platform, matches_target, tbd_list, tbd_records, tbd_unquote};
-use std::cell::OnceCell;
+use bald_macho_tbd_syntax::{matches_platform, matches_target};
 
 fn exempt(install: &str, platform: &str, implicit: bool, other: &str) -> bool {
     matches!(
@@ -23,61 +21,6 @@ pub fn target(requested: &str, candidate: &str, install: &str, implicit: bool) -
     };
     matches_target(arch, candidate)
         && exempt(install, platform, implicit, candidate.split_once('-').map_or("", |(_, p)| p))
-}
-
-/// Ordinary matching needs no second scan or allocation. Only an exempt
-/// platform mismatch materializes the document install-name index.
-pub struct Yaml<'a> {
-    text: &'a str,
-    arch: Option<&'a str>,
-    implicit: bool,
-    names: OnceCell<Vec<String>>,
-    exemptions: OnceCell<bool>,
-}
-impl<'a> Yaml<'a> {
-    pub fn new(text: &'a str, arch: Option<&'a str>, implicit: bool) -> Self {
-        Self { text, arch, implicit, names: OnceCell::new(), exemptions: OnceCell::new() }
-    }
-    fn install(&self, index: usize) -> &str {
-        self.names
-            .get_or_init(|| {
-                let mut names = Vec::new();
-                let mut documents = Documents::default();
-                for raw in tbd_records(self.text) {
-                    let line = raw.trim_end_matches([' ', '\t']);
-                    documents.advance(line);
-                    if let Some(index) = documents.current()
-                        && let Some(name) = line.strip_prefix("install-name:")
-                    {
-                        names.resize(index + 1, String::new());
-                        names[index] = tbd_unquote(name).to_owned();
-                    }
-                }
-                names
-            })
-            .get(index)
-            .map_or("", String::as_str)
-    }
-    /// Whether `entries` name the requested target in document `index`.
-    pub fn matches(&self, entries: &str, index: usize) -> bool {
-        self.arch.is_none_or(|arch| {
-            tbd_list(entries).any(|candidate| {
-                matches_target(arch, candidate)
-                    || matches_target(arch.split_once('-').map_or(arch, |(cpu, _)| cpu), candidate)
-                        && *self.exemptions.get_or_init(|| {
-                            arch.ends_with("-maccatalyst") || self.text.contains("/usr/lib/system/libsystem_")
-                        })
-                        && target(arch, candidate, self.install(index), self.implicit || index > 0)
-            })
-        })
-    }
-    pub fn platform(&self, candidate: &str, index: usize) -> bool {
-        let Some((_, platform)) = self.arch.and_then(|arch| arch.split_once('-')) else {
-            return true;
-        };
-        bald_macho_tbd_syntax::matches_legacy_platform(self.arch.unwrap(), candidate)
-            || exempt(self.install(index), platform, self.implicit || index > 0, candidate)
-    }
 }
 
 pub mod graph;
@@ -118,41 +61,8 @@ pub fn ensure_whole(text: &str, json: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The value of an exports `key` is a list, or empty. Block-style lists
-/// arrive in flow style.
-#[inline]
-pub fn ensure_list(version: u32, key: &str, value: &str) -> anyhow::Result<()> {
-    let value = value.trim_ascii();
-    if value.is_empty() || value.starts_with('[') {
-        return Ok(());
-    }
-    anyhow::bail!("`{}` is not a list in TBD v{version} exports", key.trim());
-}
-
 pub fn property_json(text: &str, arch: Option<&str>, implicit: bool) -> anyhow::Result<serde_json::Value> {
     bald_macho_tbd_syntax::properties::as_json_with_policy(text, arch, |index, name, candidate| {
         arch.is_some_and(|arch| target(arch, candidate, name, implicit || index > 0))
     })
-}
-
-/// A list or quoted string nothing closes, which would otherwise take in
-/// the records after it and drop them.
-pub fn unterminated(value: &str) -> Option<&'static str> {
-    let value = value.trim_ascii();
-    let open = |quote| value.starts_with(quote) && (value.len() < 2 || !value.ends_with(quote));
-    if value.starts_with('[') && !value.ends_with(']') {
-        Some("unterminated list")
-    } else if open('\'') || open('"') {
-        Some("unterminated quoted string")
-    } else {
-        None
-    }
-}
-
-/// The line of `text` that a record borrowed from it at `address` starts on;
-/// None for a record put together from several lines, which is not in it.
-#[cold]
-pub fn line_at(text: &str, address: usize) -> Option<usize> {
-    let before = text.as_bytes().get(..address.checked_sub(text.as_ptr().addr())?)?;
-    Some(before.iter().filter(|&&byte| byte == b'\n').count() + 1)
 }

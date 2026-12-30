@@ -13491,6 +13491,7 @@ dependencies = [
  "bald-macho-fat",
  "bald-macho-read",
  "bald-macho-tbd-json-schema",
+ "bald-macho-tbd-lines",
  "bald-macho-tbd-policy",
  "bald-macho-tbd-syntax",
  "bald-macho-types",

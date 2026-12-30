@@ -61,7 +61,7 @@ fn escaped_quotes_and_comment_brackets_keep_record_boundaries() {
     let library = parse("--- !tapi-tbd\n# [ ignored ' comment\ninstall-name: /root\nexports:\n  - symbols: [ '_one',\n      \"_comma,\\\"quoted\", '_doubled''quote', '_line\nbreak' ]\n").unwrap();
     assert_eq!(
         library.exports,
-        [b"_one".to_vec(), b"_comma,\\\"quoted".to_vec(), b"_doubled''quote".to_vec(), b"_line\nbreak".to_vec()]
+        [b"_one".to_vec(), b"_comma,\"quoted".to_vec(), b"_doubled'quote".to_vec(), b"_line break".to_vec()]
     );
 }
 
@@ -270,7 +270,8 @@ fn flow_style_entries_are_read() {
 }
 
 /// A list or string nothing closes used to swallow the records after it, so
-/// the stub was accepted without their exports. Errors name their line.
+/// the stub was accepted without their exports. Errors name the line that
+/// the fast reader stopped at.
 #[test]
 fn malformed_stubs_are_refused_at_their_line() {
     let stub = |install: &str, targets: &str, version: &str| {
@@ -285,8 +286,8 @@ fn malformed_stubs_are_refused_at_their_line() {
     };
     assert_eq!(parse(&stub("'/a.dylib'", "[ arm64-macos ]", "1")).ok().unwrap().exports, [b"_a".to_vec()]);
     for (text, message) in [
-        (stub("'/a.dylib", "[ arm64-macos ]", "1"), "line 4: unterminated quoted string"),
-        (stub("'/a.dylib'", "[ arm64-macos", "1"), "line 7: unterminated list"),
+        (stub("'/a.dylib", "[ arm64-macos ]", "1"), "line 4: invalid text stub YAML: "),
+        (stub("'/a.dylib'", "[ arm64-macos", "1"), "line 7: invalid text stub YAML: "),
         (stub("'/a.dylib'", "[ arm64-macos ]", "a.b"), "line 5: invalid current-version"),
     ] {
         let error = parse(&text).err().expect("the stub parsed");
