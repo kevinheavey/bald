@@ -1072,6 +1072,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             "mem::drop" => {
                 if self.tr.is_copy(ts[0]) {
+                    if !ts[0].is_ref() || a[0].contains('(') {
+                        self.hold(&a[0], ts[0], "dropped", span)?;
+                    }
                     "()".into()
                 } else {
                     self.push(format!("let _ = {}", a[0]));
@@ -1666,6 +1669,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         Ok(match of.kind() {
             ty::Char => {
                 let c = self.val(e)?;
+                let c = if self.acts_in(e, &c) { self.hold(&c, of, "c", span)? } else { c };
                 match unsuffixed(&c).parse::<u32>().ok().and_then(char::from_u32) {
                     Some(c) => Needle::Text(quote(&c.to_string())),
                     None => Needle::Text(format!("std.text.from_scalar({c})")),
@@ -1838,7 +1842,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             ("replace", Needle::Text(n)) => {
                 let to = self.view(args[2])?;
                 let s = self.no_view(s);
-                format!("std.text.replace({s}, {n}, {to})")
+                // Blood finds nothing by an empty text.
+                let found = n.starts_with("std.text.from") || is_literal(&n) && n != "\"\"";
+                format!("{}.replace({s}, {n}, {to})", if found { "std.text" } else { "rs" })
             }
             ("split_once" | "rsplit_once", Needle::Test(n)) => {
                 let find = if method == "split_once" {
@@ -2201,7 +2207,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 } else {
                     other
                 };
-                let text = if is_literal(&other) || self.is_path(&other) {
+                // Rust reads an item of a list in any case.
+                let text = if is_literal(&other) || self.is_path(&other) && !other.contains('[') {
                     self.fork(
                         &subject,
                         (good, "v"),
@@ -2292,7 +2299,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let slice = list && output.is_ref() && output.peel_refs().is_slice();
                 let other = if method == "map_or" {
                     let other = self.second(&mut subject, args)?;
-                    Ok(if is_literal(&other) || self.is_path(&other) {
+                    Ok(if is_literal(&other) || self.is_path(&other) && !other.contains('[') {
                         unsuffixed(&other)
                     } else {
                         self.hold(&other, output, "other", span)?
@@ -3037,6 +3044,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             | "slice::sort_unstable_by_key"
             | "slice::sort_by_cached_key" => {
                 let v = self.mut_place(args[0])?;
+                self.only_compares(args[1])?;
                 let clo = self.closure_of(args[1])?;
                 let sort = if name.contains("unstable") { "sort_unstable_by" } else { "sort_by" };
                 let of = item(self, args[0]);
@@ -3264,7 +3272,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     _ => None,
                 };
                 let clo = match args.last() {
-                    Some(&last) if self.is_function(last) => Some(self.closure_of(last)?),
+                    Some(&last) if self.is_function(last) => {
+                        self.only_compares(last)?;
+                        Some(self.closure_of(last)?)
+                    }
                     _ => None,
                 };
                 let (mut lines, text) = self.buffer(|cx| match (&wanted, &clo) {
@@ -3293,6 +3304,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 format!("rs.is_sorted_by({base}, {{ (a: {shown}, b: {shown}) -> bool => !({less}) }})")
             }
             "slice::is_sorted_by_key" | "slice::is_sorted_by" => {
+                self.only_compares(args[1])?;
                 let base = self.place(args[0])?;
                 let of = item(self, args[0]);
                 let shown = self.tr.ty(of, span)?;

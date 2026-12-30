@@ -21,6 +21,19 @@ pub struct Pipe<'tcx> {
     pub live: bool,
 }
 
+impl Pipe<'_> {
+    /// Whether it gives nothing more after its first `None`.
+    fn is_fused(&self) -> bool {
+        let source = match &self.src {
+            Src::Local { .. } => false,
+            Src::Zip(a, b) | Src::Chain(a, b) => a.is_fused() && b.is_fused(),
+            Src::Peek { inner, .. } => inner.is_fused(),
+            _ => true,
+        };
+        source && !self.stages.iter().any(|s| matches!(s, Stage::MapWhile(..) | Stage::Scan(..)))
+    }
+}
+
 #[derive(Clone)]
 pub enum Src<'tcx> {
     /// `base[lo..hi]`. The items are references, or places if they are changed.
@@ -728,6 +741,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let limited = kind.ends_with('n');
                 let limit = if limited { Some(self.val(args[1])?) } else { None };
                 let pattern = args[if limited { 2 } else { 1 }];
+                let limit = limit.map(|n| if crate::effects::calls(&n) { self.temp("count", "u64", &n) } else { n });
                 if self.is_function(pattern) {
                     // The closure runs only as far as the pieces are asked for.
                     if !matches!(kind, "split" | "splitn") {
@@ -769,7 +783,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let shown = self.tr.ty(item, span)?;
                 let value = if is_literal(&value) { value } else { self.temp("value", &shown, &value) };
                 let left = match args.get(1) {
-                    Some(n) => Some(self.val(*n)?),
+                    Some(n) => {
+                        let left = self.val(*n)?;
+                        Some(if crate::effects::calls(&left) { self.temp("count", "u64", &left) } else { left })
+                    }
                     None => None,
                 };
                 with(Src::Repeat { value, left })
@@ -978,7 +995,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 Stage::StepBy(wait, unsuffixed(&step))
             }
             "chain" => {
-                let second = self.into_pipe_any(args[1])?;
+                let mut second = self.into_pipe_any(args[1])?;
+                self.found_now(&mut second, span)?;
                 return Ok(Some(Pipe {
                     src: Src::Chain(Box::new(pipe), Box::new(second)),
                     stages: Vec::new(),
@@ -1200,10 +1218,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     /// Give an iterator that is kept its own position.
     pub fn settle(&mut self, pipe: &mut Pipe<'tcx>) -> R<()> {
         if !pipe.live {
+            if let Src::Pieces { .. } = pipe.src {
+                self.found_now(pipe, rustc_span::DUMMY_SP)?;
+            }
             match &mut pipe.src {
                 Src::Slice { base, lo, hi, .. } => {
                     if !self.is_path(base) && !base.ends_with(']') || base.starts_with("rs.") {
-                        let item = pipe_element(pipe.item);
+                        let item = pipe_element(pipe.from);
                         let shown = self.tr.ty(item, rustc_span::DUMMY_SP)?;
                         *base = self.temp("items", &list_of(&shown, base), base);
                     }
@@ -1641,6 +1662,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             Src::Chain(a, b) => {
                 let shown = self.tr.ty(t, span)?;
                 let (first, second) = if from_back { (b, a) } else { (a, b) };
+                if !first.is_fused() {
+                    // Rust never asks it again after its first `None`.
+                    return no(span, "keeping a `chain` whose first part can go on after its end");
+                }
                 let text = self.pull(first, from_back, span)?;
                 let found = self.temp("found", &format!("Option<{shown}>"), &text);
                 let (mut lines, text) = self.buffer(|cx| cx.pull(second, from_back, span))?;
@@ -2371,13 +2396,22 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if !copy {
                     return no(span, "`reduce` of values that are not `Copy`");
                 }
-                self.each(pipe, Vec::new(), None, "x", span, &mut |cx, x| {
-                    let before = cx.fresh("before");
-                    cx.push(format!("let .Some({before}) = {acc} else {{ break }}"));
-                    let text = cx.apply(&clo, vec![(before, item), (x, item)], span)?;
-                    cx.push(format!("{acc} = .Some({text})"));
-                    Ok(())
+                let fused = pipe.is_fused();
+                let (lines, ()) = self.buffer(|cx| {
+                    cx.each(pipe, Vec::new(), None, "x", span, &mut |cx, x| {
+                        let before = cx.fresh("before");
+                        cx.push(format!("let .Some({before}) = {acc} else {{ break }}"));
+                        let text = cx.apply(&clo, vec![(before, item), (x, item)], span)?;
+                        cx.push(format!("{acc} = .Some({text})"));
+                        Ok(())
+                    })
                 })?;
+                if fused {
+                    self.out.extend(lines);
+                } else {
+                    // Rust asks for no more after a first `None`.
+                    self.push(format!("if {acc} is .Some(_) {}", braces(&lines)));
+                }
                 acc
             }
             "any" | "all" => {

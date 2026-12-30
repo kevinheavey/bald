@@ -1027,15 +1027,23 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
                 Ok(())
             }
-            _ if self.is_place(e) => Ok(()),
+            _ if self.is_place(e) => {
+                // The place itself can be missing.
+                if self.effects(e) && self.tr.is_copy(self.et(e)) {
+                    let shown = self.tr.ty(self.et(e), span)?;
+                    let place = self.place(e)?;
+                    self.temp("looked", &shown, &place);
+                }
+                Ok(())
+            }
             _ => {
                 if let Some(text) = self.only_put(e, span)? {
                     self.push(format!("let _ = {text}"));
                     return Ok(());
                 }
                 if self.tr.is_iterator(self.et(e)) {
-                    self.pipeline(e)?;
-                    return Ok(());
+                    let mut pipe = self.pipeline(e)?;
+                    return self.found_now(&mut pipe, span);
                 }
                 let text = self.val(e)?;
                 if !is_literal(&text) && !is_name(&text) && text != ".Ok(())" {
@@ -1384,7 +1392,17 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(());
         };
         if let Some(other) = other {
-            return self.let_else(pat, init, other);
+            let open = self.refills.len();
+            self.let_else(pat, init, other)?;
+            // Rust drops what it made for the value before the `else`.
+            let made = |line: &str| {
+                let of = line.split_once("(mut ").or(line.split_once("(move ")).map_or("", |r| r.1);
+                self.temporaries.contains(of.split(['.', ')']).next().unwrap())
+            };
+            if self.refills.iter().skip(open).any(|r| made(&r.1)) {
+                return no(span, "a temporary value that must be dropped before an `else`");
+            }
+            return Ok(());
         }
         if self.let_thread(pat, init)? {
             return Ok(());
@@ -1652,6 +1670,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if text == ".Ok(())" {
                     return Ok(());
                 }
+                if let Some(mut pipe) = self.iterators.get(text).cloned() {
+                    return self.found_now(&mut pipe, pat.span);
+                }
                 if !is_literal(text) && !is_name(text) && text.contains('(') {
                     self.push(format!("let _ = {text}"));
                 }
@@ -1918,6 +1939,26 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     // Control flow
 
     pub fn if_(&mut self, cond: ExprId, then: ExprId, other: Option<ExprId>, discard: bool) -> R<Option<String>> {
+        let open = self.refills.len();
+        let done = self.if_else(cond, then, other, discard)?;
+        self.none_before_else(cond, other, open)?;
+        Ok(done)
+    }
+
+    /// Rust drops what it made for an `if let` before the `else`.
+    fn none_before_else(&self, cond: ExprId, other: Option<ExprId>, open: usize) -> R<()> {
+        let mut parts = Vec::new();
+        self.conjuncts(cond, &mut parts);
+        if other.is_some()
+            && parts.iter().any(|&p| matches!(self.thir[self.peel(p)].kind, ExprKind::Let { .. }))
+            && self.refills.iter().skip(open).any(|r| crate::host::is_drop(&r.1))
+        {
+            return no(self.span(cond), "a temporary value that must be dropped before an `else`");
+        }
+        Ok(())
+    }
+
+    fn if_else(&mut self, cond: ExprId, then: ExprId, other: Option<ExprId>, discard: bool) -> R<Option<String>> {
         if let ExprKind::Let { expr, pat } = &self.thir.clone()[self.peel(cond)].kind
             && self.is_entry(*expr)
         {
@@ -1994,15 +2035,20 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let shown = if value { Some(self.tr.ty(t, self.span(cond))?) } else { None };
         let mut parts = Vec::new();
         self.conjuncts(cond, &mut parts);
-        self.one_turn(shown.as_deref(), t, |cx| {
+        let open = self.refills.len();
+        let done = self.one_turn(shown.as_deref(), t, |cx| {
             cx.steps(&parts, then, value)?;
+            cx.none_before_else(cond, other, open)?;
             let lines = match other {
                 Some(e) => cx.body(e, !value)?,
                 None => Vec::new(),
             };
             cx.finish_turn(lines, value);
             Ok(())
-        })
+        });
+        // What the turn made ended with it.
+        self.refills.truncate(open);
+        done
     }
 
     pub fn finish_turn(&mut self, mut lines: Vec<String>, value: bool) {
@@ -2089,6 +2135,19 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     /// The text of a condition, or `None` if a part after the first needs statements.
     pub fn cond(&mut self, e: ExprId) -> R<Option<String>> {
+        let (before, held) = (self.out.len(), self.held.len());
+        let (vars, refills) = (self.vars.clone(), self.refills.clone());
+        let text = self.cond_(e)?;
+        if text.is_none() {
+            // The parts are evaluated in another way.
+            self.out.truncate(before);
+            self.held.truncate(held);
+            (self.vars, self.refills) = (vars, refills);
+        }
+        Ok(text)
+    }
+
+    fn cond_(&mut self, e: ExprId) -> R<Option<String>> {
         let inner = self.peel(e);
         match &self.thir.clone()[inner].kind {
             ExprKind::LogicalOp { op, lhs, rhs } => {
@@ -2622,7 +2681,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let text = self.val(*value)?;
                 let count = self.mono(*count);
                 let Some(n) = count.try_to_target_usize(self.tr.tcx) else { return no(span, "a repeat count") };
-                if n == 0 && !self.effects(*value) {
+                if n == 0 {
+                    if self.effects(*value) {
+                        let of = self.et(*value);
+                        if !self.tr.is_copy(of) {
+                            return no(span, "an empty array of a value that is made and dropped");
+                        }
+                        self.hold(&text, of, "unused", span)?;
+                    }
                     return Ok("[]".into());
                 }
                 if self.tr.owns_text(self.et(*value)) {
@@ -4069,7 +4135,19 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return self.call_pointer(fun, args, span);
         };
         let generic = generic.no_bound_vars().unwrap();
-        if let Some((clo, given)) = self.called(fun, args, span)? {
+        if let Some((clo, mut given)) = self.called(fun, args, span)? {
+            // Rust reads the item of a list even for a parameter without a name, after what stands before it.
+            let plain = |cx: &Self, t: Ty<'tcx>| cx.tr.is_copy(t) && !t.is_ref();
+            let last = given.iter().rposition(|(text, t)| plain(self, *t) && text.contains('['));
+            if let (Clo::Inline { .. }, Some(last)) = (&clo, last) {
+                for (text, t) in &mut given[..=last] {
+                    if plain(self, *t) {
+                        *text = self.hold(text, *t, "given", span)?;
+                    } else if text.contains('(') {
+                        return no(span, "a call before an item of a list as arguments of a closure");
+                    }
+                }
+            }
             return self.apply(&clo, given, span);
         }
         if let Some(text) = self.ask_carried(e, args, span)? {
