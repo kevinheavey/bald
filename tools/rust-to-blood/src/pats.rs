@@ -1037,7 +1037,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let mut lines = lines;
             if value {
                 self.say_slice(&mut lines, a.body);
-                if let Some(last) = lines.last().filter(|l| l.starts_with("rs.text_view(checked")).cloned() {
+                let checked = ["rs.text_view(checked", "match rs.utf8_view(checked"];
+                if let Some(last) = lines.last().filter(|l| checked.iter().any(|c| l.starts_with(c))).cloned() {
                     self.checked_before(&mut lines, &last);
                 }
             }
@@ -1473,11 +1474,34 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         Ok(format!("match {head} {{\n{first}\n{second}\n}}"))
     }
 
+    /// The parts of `(Some(a), Some(b)) = (x.get(i), y.get_mut(j))`, if they can be looked at one after another:
+    /// nobody sees whether the later ones were looked up.
+    fn lookups_apart<'p>(&self, pat: &'p Pat<'tcx>, init: ExprId) -> Option<Vec<(&'p Pat<'tcx>, ExprId)>> {
+        let (ExprKind::Tuple { fields }, PatKind::Leaf { subpatterns }) = (&self.thir[self.peel(init)].kind, &pat.kind)
+        else {
+            return None;
+        };
+        let simple = |e: ExprId| match self.lookup_call(e) {
+            Some((name, args)) => {
+                matches!(name.as_str(), "slice::get" | "slice::get_mut") && args.iter().all(|&a| !self.effects(a))
+            }
+            None => false,
+        };
+        let lent = fields.iter().any(|&e| self.is_mut_lookup(e));
+        if !lent || subpatterns.len() != fields.len() || !fields.iter().all(|&e| simple(e)) {
+            return None;
+        }
+        Some(subpatterns.iter().map(|p| (&p.pattern, fields[p.field.as_usize()])).collect())
+    }
+
     pub fn let_else(&mut self, pat: &Pat<'tcx>, init: ExprId, other: thir::BlockId) -> R<()> {
         let span = pat.span.source_callsite();
         let t = self.et(init);
         if self.let_else_carried(pat, init, other)? {
             return Ok(());
+        }
+        if let Some(parts) = self.lookups_apart(pat, init) {
+            return parts.into_iter().try_for_each(|(pat, init)| self.let_else(pat, init, other));
         }
         if let Some((cond, place)) = self.mut_lookup(init)? {
             let (pat, t) = deref(pat, t);

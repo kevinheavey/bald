@@ -2717,7 +2717,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.function_tuple(fields, t, span)
             }
             ExprKind::Tuple { fields } => {
-                let texts = self.operands(fields, |cx, _, e| cx.val(e))?;
+                let texts = self.operands(fields, |cx, _, e| cx.val(e).map(|text| cx.whole_list(text, cx.et(e))))?;
                 if texts.len() == 1 {
                     return no(span, "a tuple of one element");
                 }
@@ -3302,6 +3302,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     if let Some(item) = self.map_item(&base, &index) {
                         return Ok(Some(item));
                     }
+                    if self.tr.adt_is(container, "Vec")
+                        && base.ends_with(')')
+                        && !base.starts_with('(')
+                        && self.output.is_some_and(|t| self.tr.refers(t))
+                    {
+                        // Blood lets no item of a `view Vec` that a function gives leave this one.
+                        return Ok(Some(format!("{base}[..][{}]", unsuffixed(&index))));
+                    }
                     return Ok(Some(format!("{base}[{}]", unsuffixed(&index))));
                 }
                 let (low, high) = self.bounds(args[1], span)?;
@@ -3839,6 +3847,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             {
                 self.closure_of(*source)
             }
+            ExprKind::PointerCoercion {
+                source,
+                cast:
+                    ty::adjustment::PointerCoercion::ClosureFnPointer(_)
+                    | ty::adjustment::PointerCoercion::ReifyFnPointer(_),
+                ..
+            } => self.closure_of(*source),
             ExprKind::Field { .. } if self.tr.dyn_signature(self.tr.called_type(self.et(inner))).is_some() => {
                 // The struct that it is read from is no part of the value at hand.
                 let read = self.sources.len();

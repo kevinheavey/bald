@@ -594,10 +594,12 @@ impl<'tcx> Cx<'_, 'tcx> {
         self.var_text(var).is_some_and(|name| self.is_view(&name) || self.is_param(&name)).then_some(of)
     }
 
-    /// A `view Vec` for a parameter of type `[T]`, which Blood doesn't make of it by itself.
+    /// A `view Vec` for a parameter or part of a tuple of type `[T]`, which Blood doesn't make of it by itself.
+    /// A `deref` to a slice may give one.
     pub fn whole_list(&self, text: String, t: Ty<'tcx>) -> String {
         let slice = t.is_ref() && t.peel_refs().is_slice();
-        if slice && self.views.contains(&text) { format!("{text}[..]") } else { text }
+        let deref = text.ends_with(')') && text.split('(').next().is_some_and(|name| name.ends_with(".deref"));
+        if slice && (deref || self.views.contains(&text)) { format!("{text}[..]") } else { text }
     }
 
     pub fn uncoerced(&self, e: ExprId) -> ExprId {
@@ -628,12 +630,32 @@ impl<'tcx> Cx<'_, 'tcx> {
         let map = self.et(args[0]).peel_refs();
         let ty::Adt(_, kinds) = map.kind() else { return no(span, "a `&mut` into this map") };
         let (key, value) = (kinds.type_at(0), kinds.type_at(1));
-        if self.tr.refers(key) || self.tr.refers(value) {
+        let lent_key = self.tr.refers(key);
+        if self.tr.refers(value) || lent_key && !self.tr.has_empty(value) && !self.tr.is_copy(value) {
             return no(span, format!("a `&mut` to a value in `{map}`"));
         }
         let texts = self.operands(args, |cx, i, e| if i == 0 { cx.mut_place(e) } else { cx.val(e) })?;
         let place = self.settled_place(&texts[0])?;
         let sought = self.sought_key(texts[1].clone(), self.et(args[1]), key, false, span)?;
+        if lent_key {
+            // Blood takes no value out by a key with references in it, so an empty one replaces it.
+            let (key_type, shown) = (self.tr.ty(key, span)?, self.tr.ty(value, span)?);
+            let name = self.temp("key", &key_type, &sought);
+            let empty = self.default_of(value, span)?;
+            let there = self.temp("there", "bool", &format!("std.Map.contains({place}, {name})"));
+            let taken = if self.tr.is_copy(value) {
+                format!("std.Map.get_cloned({place}, {name}) ?? {empty}")
+            } else {
+                let taken = format!("std.Map.replace(mut {place}, {name}.clone(), {empty}) ?? {empty}");
+                format!("if {there} {{ {taken} }} else {{ {empty} }}")
+            };
+            let found = self.temp("value", &shown, &taken);
+            let given = self.passed(&found, value);
+            let back = format!("if {there} {{ std.Map.insert(mut {place}, {name}.clone(), {given}) }}");
+            self.found_in.insert(back.clone(), vec![place]);
+            self.refills.push((self.loops.len(), back));
+            return Ok((there, found));
+        }
         let at = format!("std.Map.index_of_opt({place}, {}) ?? std.u64.MAX", unsuffixed(&sought));
         let at = self.temp("at", "u64", &at);
         self.fixed.insert(at.clone());
@@ -959,6 +981,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let texts = texts!();
                 format!("rs.U128.div_ceil({}, {})", texts[0], texts[1])
             }
+            "hint::cold_path" => "()".into(),
             "hint::select_unpredictable" => {
                 let texts = texts!();
                 let cond = self.temp("first", "bool", &texts[0]);

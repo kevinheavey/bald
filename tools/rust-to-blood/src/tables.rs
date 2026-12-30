@@ -29,13 +29,18 @@ impl<'tcx> Tr<'tcx> {
     pub fn table_type(&mut self, t: Ty<'tcx>, span: Span) -> R<Option<String>> {
         let Some(item) = self.table_item_type(t) else { return Ok(None) };
         let ty::Adt(_, args) = t.kind() else { unreachable!() };
-        if args.types().nth(1).is_some_and(|a| !self.adt_is(a, "Global")) {
+        if args.types().nth(1).is_some_and(|a| !self.adt_is(a, "Global") && !self.is_arena_memory(a)) {
             return no(span, "a hash table with an allocator of its own");
         }
         if self.dropped(item) != Dropped::Never {
             return no(span, format!("a hash table of `{item}`"));
         }
         Ok(Some(format!("rs.HashTable<{}>", self.ty(item, span)?)))
+    }
+
+    /// Whether this takes memory from the storage of the link, which a table's user can't see.
+    fn is_arena_memory(&self, t: Ty<'tcx>) -> bool {
+        matches!(t.kind(), ty::Adt(def, _) if self.full_path(def.did()) == "bald_input_storage::ArenaAlloc")
     }
 
     /// Whether this is an entry of a `HashTable`.
@@ -268,10 +273,25 @@ impl<'tcx> Cx<'_, 'tcx> {
     /// Calls on tables and their entries.
     pub fn table_call(&mut self, name: &str, args: &[ExprId], t: Ty<'tcx>, span: Span) -> R<Option<String>> {
         if self.tr.table_item_type(t).is_some()
-            && matches!(name, "HashTable::new" | "HashTable::with_capacity" | "Default::default")
+            && matches!(
+                name,
+                "HashTable::new"
+                    | "HashTable::new_in"
+                    | "HashTable::with_capacity"
+                    | "HashTable::with_capacity_in"
+                    | "Default::default"
+            )
         {
             self.tr.ty(t, span)?;
             for &arg in args {
+                if self.tr.is_arena_memory(self.et(arg)) {
+                    // Made of a storage that is there already, it does nothing but copy it.
+                    let made = self.thir[self.peel(arg)].kind.clone();
+                    if matches!(&made, ExprKind::Call { args, .. } if args.iter().all(|&a| !self.effects(a))) {
+                        continue;
+                    }
+                    return no(span, "this allocator for a hash table");
+                }
                 if self.effects(arg) {
                     let size = self.val(arg)?;
                     self.push(format!("let _ = {size}"));

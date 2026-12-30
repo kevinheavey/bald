@@ -172,7 +172,7 @@ const ARENA: &str = "std.mem.Arena";
 
 impl<'tcx> Tr<'tcx> {
     /// The path of an item with its crate, which rustc leaves out for the crate it compiles.
-    fn full_path(&self, def: DefId) -> String {
+    pub fn full_path(&self, def: DefId) -> String {
         let path = self.path(def);
         let of = path.split("::").next().unwrap();
         let known = STRUCTS.iter().map(|s| s.0).chain(FUNCTIONS.iter().map(|f| f.0));

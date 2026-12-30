@@ -103,6 +103,7 @@ bald-input-expansion-units
 bald-input-file-name
 bald-input-fingerprint-branches
 bald-input-generation-note
+bald-input-section-classify
 bald-input-window-proof
 bald-iplt-table
 bald-itanium-context
@@ -119,9 +120,12 @@ bald-layout-bin-constructors
 bald-layout-builtin-order
 bald-layout-control
 bald-layout-default-addresses
+bald-layout-default-names
 bald-layout-file-overlap
 bald-layout-gnu-notes
 bald-layout-script-groups
+bald-layout-script-phdr-members
+bald-layout-section-overlap
 bald-layout-unloaded
 bald-library-target
 bald-link-isolate
@@ -202,6 +206,7 @@ bald-pe-incr-sections
 bald-pe-incr-unwinds
 bald-pe-library-machine
 bald-pe-output-field
+bald-pe-placements
 bald-pe-reloc-field
 bald-pe-resource-values
 bald-pe-resources
@@ -221,6 +226,7 @@ bald-resolve-symver-order
 bald-riscv-eflags
 bald-riscv-encoding
 bald-riscv-isa-implications
+bald-rustc-unit-name
 bald-script-clause-policy
 bald-script-decls
 bald-script-dot
