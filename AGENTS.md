@@ -1,3 +1,5 @@
+Do not edit `AGENTS.md` without explicit human approval.
+
 Keep raw logs, profiles, archives and other bulk output out of Git, and do not split archives to fit.
 
 Before committing, run `scripts/check-before-commit.sh` and tests for the change. Repeat after rebasing or resolving conflicts. Release Clippy must pass without warnings for all workspace targets.
