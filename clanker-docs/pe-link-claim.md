@@ -432,9 +432,15 @@ The caller is `Fields` in [relocations.rs](../crates/bald-pe-image-relocations/s
 [stream 146](lean-linker-roadmap.md#stream-146-pe-contents):
 
 - `apply` adds the base relocation of its field, [as is proved](#one-field) (`moves`), unless the name is discarded or the target needs a thunk.
-- The writers of slots, jumps and pointers add only their own places. For DLLs that are loaded late [that is proved](../verification/aeneas/DelayLists.lean) (`moved_adds`). For i386 jumps and
-  local pointers it is not.
 - `apply` in relocations.rs goes through exactly the sections that are in the file, at their addresses, and joins their lists.
+
+**What else is in the list:**
+
+- For DLLs that are loaded late, [their own places](../verification/aeneas/DelayLists.lean) (`moved_adds`).
+- The address in each i386 jump (`write_imports`), and pointers of local imports that hold an address in the image (`LocalImports::write`). Neither is proved. Both wait for
+  [stream 157](lean-linker-roadmap.md), since Aeneas can't translate all of these functions yet. The claim counts such pointers as fields, and `cell_adds` in PeLinkRebase says what they need.
+
+`aside_elsewhere` in PeLinkRebase gives what `swept_collected` asks of the rest of the list, if no section of an input lies where the layout puts jumps, slots and tables.
 
 A patched Bald printed its list on 2026-12-29. `Collected`, `Covered` and `Lone` held for all programs of the corpus and 381 random links, and the loader found the same places.
 

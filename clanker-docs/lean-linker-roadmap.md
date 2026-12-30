@@ -3813,7 +3813,7 @@ every command (`reference_equivalent`). [Its stages](pe-link-claim.md#stages) to
 order (`fields_moves`).
 
 1. The list of a section [is proved](pe-link-claim.md#one-field) (`section_filled`), if each relocation is `Ready`. [Stream 146](#stream-146-pe-contents) goes on with that.
-2. [The lists of the sections make the whole list](pe-link-claim.md#base-relocations) (`swept_collected`), if `Sweeps` holds. Still open: `relocations::apply` goes through exactly the sections that are in the file, and the writers of i386 jumps and local pointers add only their own places. For DLLs that are loaded late that is proved.
+2. [The lists of the sections make the whole list](pe-link-claim.md#base-relocations) (`swept_collected`), if `Sweeps` holds. Still open: `relocations::apply` goes through exactly the sections that are in the file (stream 146 proves it of one section, and this stream of the loop over them), and [what the writers of i386 jumps and local pointers add](pe-link-claim.md#base-relocations). Drafts for the latter are on `claude/stream-142-writers`. They wait for stream 157.
 3. `reserve` in `bald_pe_pseudo_reloc` lists each use of a DLL's data once. Its rows are proved to reach the startup code (`corrections_written`, `corrections_read`), so `Corrected` is left with that.
 
 **The other stages.** Each needs only its own statement in [PeLinkStages](../verification/PeLinkStages.lean). They meet in the records of [PeLinkBald](../verification/PeLinkBald.lean): `Selected` for
