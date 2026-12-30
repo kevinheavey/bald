@@ -160,6 +160,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let crate::carried::Part::Pipe(pipe) = part else { return no(span, "an iterator") };
                 return Ok(pipe);
             }
+            // To a `dyn Iterator`.
+            ExprKind::PointerCoercion { source, .. } if self.tr.dyn_item(t.peel_refs()).is_some() => {
+                return self.pipeline(*source);
+            }
             ExprKind::Block { block } => {
                 let b = &thir[*block];
                 for stmt in &b.stmts {

@@ -123,3 +123,40 @@ fn a_type_and_a_text() {
     assert!(texts.map(|t| *t != ab) == [false, true, true, true]);
     assert!(ab != Tag(*b"ac"));
 }
+
+/// A derived comparison beside others, which refer to each other.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Label(Vec<u8>);
+
+impl PartialEq<str> for Label {
+    fn eq(&self, other: &str) -> bool {
+        self.0[1..] == *other.as_bytes()
+    }
+}
+
+impl PartialEq<&str> for Label {
+    fn eq(&self, other: &&str) -> bool {
+        self == *other
+    }
+}
+
+impl PartialEq<String> for Label {
+    fn eq(&self, other: &String) -> bool {
+        self == other.as_str()
+    }
+}
+
+fn keep(word: &str, words: &mut Vec<String>) {
+    words.push(word.into());
+    words.push(String::from(word));
+}
+
+#[test]
+fn with_other_types() {
+    let label = Label(b"~a".to_vec());
+    assert!(label == *"a" && label == "a" && label == "a".to_owned());
+    assert!(label != *"~a" && label == label.clone() && label != Label(b"a".to_vec()));
+    let mut words = Vec::new();
+    keep("ab", &mut words);
+    assert_eq!(words, ["ab", "ab"]);
+}
