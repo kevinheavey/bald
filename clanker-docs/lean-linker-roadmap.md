@@ -260,7 +260,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [145](#stream-145-reading-pe-links) | Prove that Bald reads the command line, libraries and objects of a PE link as the Lean linker does | Now |
 | [146](#stream-146-pe-contents) | Prove that Bald fills in the contents of a PE file as the claim asks | Now |
 | [147](#stream-147-pe-places) | Prove that Bald places the sections of a PE file as the claim asks | Stopped for [ELF](#elf-first) |
-| [148](#stream-148-pe-liveness) | Prove that Bald keeps everything that a PE file needs | Stopped for ELF: [winners of names and COMDAT groups](#elf-winners-common-and-comdat-groups) |
+| [148](#stream-148-pe-liveness) | Prove that Bald keeps everything that a PE file needs | Paused. For ELF: [winners of names, COMMON and COMDAT groups](#elf-winners-common-and-comdat-groups) |
 | [149](#stream-149-pe-tables-exceptions-and-resources) | Prove that a PE file by Bald has the right exception rows, thread-local data, load configuration and resources | Paused. The finished proof for PE on `claude/stream-149-families` waits for 157 |
 | [150](#stream-150-reading-mach-o-links) | Prove that Bald reads the command line, archives, objects and stubs of a Mach-O link as the Lean linker does | Now |
 | [151](#stream-151-mach-o-fields) | Prove that Bald fills in the relocated fields, stubs and bytes of a Mach-O image as the claim asks. The words of optimization hints and the loop over a section's relocations are done | Paused for ELF. Three finished commits wait for 157 |
@@ -4390,7 +4390,7 @@ names that the linker adds. A weak row has the fallback that counts in the link 
 
 ### ELF: winners, COMMON and COMDAT groups
 
-Since 2026-12-30 this stream works on [ELF names](#elf-first). Visibility and versions belong to stream 131.
+This is the part of stream 148 in [ELF names](#elf-first). Visibility and versions belong to stream 131. **Paused on 2026-12-30.** Nothing is begun beyond what is on `main`.
 
 **Proved** for every kind of output, in both modes: after the walk over the objects each name has the definition that the Lean linker picks, and both drop the same sections with COMDAT groups.
 [What this assumes](claim-stages.md#winners-common-and-comdat-groups).
