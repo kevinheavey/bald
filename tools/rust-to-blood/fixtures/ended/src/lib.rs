@@ -183,3 +183,76 @@ fn more_iterators() {
     trace.set(0);
     assert_eq!((without_repeats(&trace, vec![2, 3, 4]), trace.get()), (vec![2, 4], 3242));
 }
+
+/// Rust evaluates the skipped items with the first pair, so not at all here.
+pub fn skipped_all(trace: &Cell<u32>, v: &[u32], w: &[u32]) -> usize {
+    v.iter().map(|x| noted(trace, *x)).skip(3).zip(w).count()
+}
+
+pub fn back_from_the_shorter(v: &[u32], w: &[u32]) -> Vec<(u32, u32)> {
+    v.iter().copied().zip(w[1..].iter().rev().copied()).rev().collect()
+}
+
+#[test]
+fn unequal_parts() {
+    assert_eq!(back_from_the_shorter(&[1, 2, 3], &[7, 8, 9]), [(2, 8), (1, 9)]);
+    assert_eq!(back_from_the_shorter(&[1], &[7, 8, 9]), [(1, 9)]);
+    assert_eq!(back_from_the_shorter(&[], &[7, 8]), []);
+}
+
+/// `fold` evaluates no item without a partner, but `next` does.
+pub fn summed_behind_peekable(trace: &Cell<u32>, v: &[u32], w: &[u32]) -> u32 {
+    v.iter().map(|x| noted(trace, *x)).zip(w.iter().take(1)).map(|(x, y)| x + y).peekable().sum()
+}
+
+/// `scan` can go on after its end.
+pub fn fused(trace: &Cell<u32>, v: &[u32]) -> [Option<u32>; 2] {
+    let mut items = v.iter().map(|x| noted(trace, *x)).map_while(|x| (x < 5).then_some(x)).fuse();
+    [items.next(), items.next()]
+}
+
+/// A `continue` must not go past the check of what `take` has left.
+pub fn first_odd(v: &[u32], w: &[u32], count: usize) -> Vec<u32> {
+    let mut odd = Vec::new();
+    for x in v.iter().chain(w).take(count) {
+        if x % 2 == 0 {
+            continue;
+        }
+        odd.push(*x);
+    }
+    for x in v.iter().flat_map(|x| 0..*x).take(count) {
+        if x % 2 == 0 {
+            continue;
+        }
+        odd.push(x + 100);
+    }
+    odd
+}
+
+pub fn none_of_them(trace: &Cell<u32>, v: &[u32]) -> usize {
+    v.iter().map(|x| noted(trace, *x)).flat_map(|x| 0..x).take(0).count()
+}
+
+/// A `chain` never asks its first part again.
+pub fn chained(trace: &Cell<u32>, v: &[u32], w: &[u32]) -> [Option<u32>; 2] {
+    let pairs = v.iter().map(|x| noted(trace, *x)).zip(w.iter().filter(|x| **x > 5));
+    let mut items = pairs.map(|(x, y)| x + y).chain([7, 8]);
+    [items.next(), items.next()]
+}
+
+#[test]
+fn limits() {
+    assert_eq!(first_odd(&[1, 2, 3], &[4, 5], 2), [1]);
+    assert_eq!(first_odd(&[1, 2, 3], &[4, 5], 4), [1, 3, 101]);
+    assert_eq!(first_odd(&[2, 4], &[6, 5], 1), Vec::<u32>::new());
+    let trace = Cell::new(0);
+    assert_eq!((none_of_them(&trace, &[2, 3]), trace.get()), (0, 0));
+}
+
+/// Both need a helper that can't be written.
+pub fn unfinished(a: Option<f64>, b: Option<f64>) -> bool {
+    a == b
+}
+pub fn unfinished_too(a: Option<f64>) -> bool {
+    a == Some(1.5)
+}

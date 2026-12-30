@@ -66,6 +66,12 @@ impl<'tcx> Tr<'tcx> {
 impl<'tcx> Cx<'_, 'tcx> {
     /// End the first part of a `zip` where the second one ends, before an item of it is evaluated.
     pub fn end_together(&mut self, a: &mut Pipe<'tcx>, b: &mut Pipe<'tcx>, types: [Ty<'tcx>; 2], span: Span) -> R<()> {
+        let by_place =
+            |cx: &Self| types.iter().all(|&t| !cx.tr.is_parallel(t) && cx.tr.iterates_as(t, "TrustedRandomAccess"));
+        if (self.skips_acting(a) || self.skips_acting(b)) && by_place(self) {
+            // They are evaluated with the first pair, so never if there is none.
+            return no(span, "a `zip` with skipped items that change something or can panic");
+        }
         if !self.items_act(a, true) {
             return Ok(());
         }
@@ -73,7 +79,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             a.stages.push(Stage::Together(String::new()));
             return Ok(());
         }
-        if !types.iter().all(|&t| self.tr.iterates_as(t, "TrustedRandomAccess")) {
+        if !by_place(self) {
             return Ok(());
         }
         self.ends_once(b);
@@ -83,6 +89,19 @@ impl<'tcx> Cx<'_, 'tcx> {
         let left = self.temp("left", "u64", &count);
         a.stages.push(Stage::Together(left));
         Ok(())
+    }
+
+    /// Whether an item that is skipped was made by code that changes something or can panic.
+    fn skips_acting(&mut self, pipe: &Pipe<'tcx>) -> bool {
+        let skip = pipe.stages.iter().rposition(|s| matches!(s, Stage::Skip(_)));
+        let mut before = pipe.clone();
+        before.stages.truncate(skip.unwrap_or(0));
+        skip.is_some() && self.items_act(&before, true)
+            || match &pipe.src {
+                Src::Zip(a, b) | Src::Chain(a, b) => self.skips_acting(a) || self.skips_acting(b),
+                Src::Peek { inner, .. } | Src::Flat(inner, _) => self.skips_acting(inner),
+                _ => false,
+            }
     }
 
     /// `eq` of two iterators whose lengths Rust knows compares those first, and evaluates nothing if they

@@ -180,6 +180,10 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | The functions for `Debug`, equality and order are made per Rust type if a `char` or path is in it | Blood has the same type for a `u32` or list, which looks and compares differently | P |
 | `collect`, `sum` and so on of a `zip` whose first part changes something or can panic is refused, unless both parts are read by position | Whether Rust evaluates one item more of it depends on what uses the `zip` | R, P |
 | Where both parts of a `zip` have `TrustedRandomAccess`, which rustc tells, the first one ends before the item that the second one lacks | `std` reads them by position, and evaluates no item more | R, P |
+| Such a `zip` is refused if items that show are skipped in a part | `std` evaluates them with the first pair, so not at all if there is none | R, P |
+| `fuse` is refused after `scan`, `map_while` or an iterator of one's own, or if a `zip` in it still evaluates items | Those can go on after their end | P |
+| A kept `chain` is refused if its first part can go on after its end, and `skip` of such a `flat_map` | Rust never asks that part again; `nth(0)` of a `flat_map` does | R, P |
+| A reversed `zip` of slices ends at the shorter one; other parts of unequal lengths panic | Rust evaluates the surplus of the longer one first | R, P |
 | `eq` of two iterators with `TrustedLen` compares the lengths before any item, where evaluating the items shows or can panic | `std` does | R, P |
 | `next_back` of an iterator that skips, takes or steps with a count is refused | The count is for items from the front | P |
 | `mem::swap` and `mem::replace` of `&mut` variables are refused | Such a name is a place in Blood, so the values would be swapped | P |

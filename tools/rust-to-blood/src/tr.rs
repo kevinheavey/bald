@@ -172,6 +172,8 @@ pub struct Tr<'tcx> {
     /// Whether what a failed assertion says is being written.
     pub failing: bool,
     helpers: HashMap<String, String>,
+    /// The keys of helpers that the function in work began.
+    begun: Vec<String>,
     /// The types that are keys of a hash table.
     pub hashed: HashSet<String>,
     /// The keys that are being looked into.
@@ -236,6 +238,7 @@ impl<'tcx> Tr<'tcx> {
             spelled_out: HashMap::new(),
             failing: false,
             helpers: HashMap::new(),
+            begun: Vec::new(),
             hashed: HashSet::new(),
             hashing: HashSet::new(),
             table_keys: HashMap::new(),
@@ -1337,7 +1340,8 @@ impl<'tcx> Tr<'tcx> {
     /// Name a helper before its body is written, so that it can call itself.
     pub fn reserve_helper(&mut self, key: String, name: String) -> String {
         let name = self.unique(name);
-        self.helpers.insert(key, name.clone());
+        self.helpers.insert(key.clone(), name.clone());
+        self.begun.push(key);
         name
     }
 
@@ -1355,8 +1359,15 @@ impl<'tcx> Tr<'tcx> {
                     self.refused_locks(&error.1);
                     self.errors.push(error);
                     self.failed.insert(name);
+                    // A helper that was not finished is begun again where it is needed next.
+                    for key in std::mem::take(&mut self.begun) {
+                        if self.fns.iter().all(|f| f.name != self.helpers[&key]) {
+                            self.helpers.remove(&key);
+                        }
+                    }
                 }
             }
+            self.begun.clear();
             self.written_for.extend(self.fns.iter().skip(known).map(|f| (f.name.clone(), def.to_def_id())));
         }
         self.write_objects();
