@@ -237,7 +237,10 @@ its inputs share a length and a hash (`Clear`, which also asks that every object
 random keys for each link, and never the name itself. Streams
 [79 to 90](lean-linker-roadmap.md#stages-of-a-fresh-link) prove the claims.
 
-[driver_equivalent](../verification/aeneas/BaldDriver.lean) replaces `Stages.link` by Bald's own driver, which
+This is the older claim, for freestanding links. Today's is [the one claim](link-claim.md), whose join (`driver_system`) uses none of the theorems here that
+are marked "no example yet": nothing shows that their hypotheses hold together.
+
+[driver_equivalent](../verification/aeneas/BaldDriver.lean) (no example yet) replaces `Stages.link` by Bald's own driver, which
 mixes the stages. [The driver](aeneas.md#the-elf-driver) gives the same result on every route.
 
 | Stream | Claim | What it says |
@@ -393,7 +396,7 @@ versions were wrong, and the same cases can come up in the proofs:
   The ID went over the input's note. The reference's note now has a longer name than any of these, and in Bald's
   file only `.note.gnu.build-id` counts. If a script joins notes, the last one with an ID of zeros is the linker's.
 
-[merged_of_tables](../verification/aeneas/BaldStageEntries.lean) proves `Merged` for every target
+[merged_of_tables](../verification/aeneas/BaldStageEntries.lean) (no example yet) proves `Merged` for every target
 from one assumption. `MergeTables` says what Bald's tables contain: rows that cut each merged section
 into its strings or constants, equal places only for equal bytes, and room in the output section.
 Strings that share an output section with writable data become writable, as with GNU ld.
@@ -401,12 +404,12 @@ Strings that share an output section with writable data become writable, as with
 and a list of what the callers of that code have to do, which is still assumed.
 [sited](../verification/aeneas/BaldStageSited.lean) proves that the parts of a target keep the form in which the
 reference reads them, for ordinary links and for those with a runtime.
-[part_bytes](../verification/aeneas/BaldStageBytes.lean) proves that a part without relocations has the bytes, flags
+[part_bytes](../verification/aeneas/BaldStageBytes.lean) (no example yet) proves that a part without relocations has the bytes, flags
 and entry size of the section that Bald reads, if both read the same file and the section is not compressed.
 
 ### Live sections
 
-Claim 82 is not proved yet. [live_sound](../verification/aeneas/LiveJoin.lean) derives it from facts
+Claim 82 is not proved yet. [live_sound](../verification/aeneas/LiveJoin.lean) (no example yet) derives it from facts
 about the tables of section GC (`Marking`): which roots and edges they hold at least and at most, and what the sweep drops. It holds
 whatever names the reference defines itself, but leaves out some links (`Aside`). The parts of the proof are:
 
@@ -464,9 +467,9 @@ These functions of Bald have a theorem, for any input:
 | `sweeps`, for each global in `dead_globals` and `recorded_dead_globals` | [sweeps_exact](../verification/aeneas/SweepFile.lean) | A global counts as swept exactly if the section of its definition is a candidate without a mark. That the two loops ask this for the global's own section is by reading |
 | `drop_followers`, for each file in `sweep_link_order` | [drop_followers_exact](../verification/aeneas/LinkOrderSweep.lean) | A section with `SHF_LINK_ORDER` is dropped exactly if its chain of owners reaches a dropped section |
 
-Layout gives no value to a swept global. [Linking.unswept_uses](../verification/aeneas/LiveGlobals.lean) shows that no name in a field of the
+Layout gives no value to a swept global. [Linking.unswept_uses](../verification/aeneas/LiveGlobals.lean) (no example yet) shows that no name in a field of the
 program is one, if claim 82 holds and GC sweeps only globals of dropped sections (`SweepsGlobals`).
-[SweepsGlobals.stays](../verification/aeneas/LiveGlobals.lean) says the same of any symbol whose section stays, for every kind of output.
+[SweepsGlobals.stays](../verification/aeneas/LiveGlobals.lean) (no example yet) says the same of any symbol whose section stays, for every kind of output.
 
 [The drain itself](aeneas.md#parallel-code) reaches the closure of these edges in any interleaving. Still missing:
 
@@ -672,9 +675,9 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
 
 ### Relocated contents
 
-[ApplyClaims.claim](../verification/aeneas/ApplyClaims.lean) proves claim 87 from `Supplied`, which lists
+[ApplyClaims.claim](../verification/aeneas/ApplyClaims.lean) (no example yet) proves claim 87 from `Supplied`, which lists
 [what is assumed](lean-linker-roadmap.md#stream-10-rust-equivalence). `sound` holds because the loop refuses every value that
-does not fit, and `complete` because it refuses no other. [applied](../verification/aeneas/BaldStageFields.lean) derives `Applied` from what
+does not fit, and `complete` because it refuses no other. [applied](../verification/aeneas/BaldStageFields.lean) (no example yet) derives `Applied` from what
 the writer does. `Fillings` says that each section was copied and then took the reference's step for each of its
 relocations, that every value fits, and that the fields of a section lie inside it, apart from each other. `Padded` says that no-ops
 fill the gaps in `.init` and `.fini`. `Touches` says that nothing else changed. Its assumption `Sited` is proved above.

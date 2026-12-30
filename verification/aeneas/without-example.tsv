@@ -210,41 +210,41 @@ elf	output-apply-i386	Got32Write	Got32Write.slot_exact	later
 elf	output-apply-merge	MergeLookup	MergeLookup.merged_address	138
 elf	output-apply-merge	MergeLookup	MergeLookup.resolve_exact	138
 elf	output-apply-types	ArrangeRows	BaldStage.binned_of_rows	see layout-bin-serial
-elf	output-apply-types	ArrangeStage	BaldStage.whole_of_bins	135
-elf	output-apply-types	BaldDriver	BaldStage.driver_equivalent	135
-elf	output-apply-types	BaldStageBytes	BaldStage.moved_bare	135
-elf	output-apply-types	BaldStageBytes	BaldStage.moved_bytes	135
-elf	output-apply-types	BaldStageBytes	BaldStage.part_bytes	135
-elf	output-apply-types	BaldStageEntries	BaldStage.merged_of_tables	135
-elf	output-apply-types	BaldStageFields	BaldStage.applied	135
+elf	output-apply-types	ArrangeStage	BaldStage.whole_of_bins	later
+elf	output-apply-types	BaldDriver	BaldStage.driver_equivalent	later
+elf	output-apply-types	BaldStageBytes	BaldStage.moved_bare	later
+elf	output-apply-types	BaldStageBytes	BaldStage.moved_bytes	later
+elf	output-apply-types	BaldStageBytes	BaldStage.part_bytes	later
+elf	output-apply-types	BaldStageEntries	BaldStage.merged_of_tables	later
+elf	output-apply-types	BaldStageFields	BaldStage.applied	later
 elf	output-apply-types	BaldStageFields	BaldStage.places_apart	see layout-bin-serial
-elf	output-apply-types	BaldStageSited	BaldStage.sourced	135
-elf	output-apply-types	BaldStageSpots	BaldStage.Merged.alone	135
-elf	output-apply-types	BaldStageSpots	BaldStage.Merged.whole	135
+elf	output-apply-types	BaldStageSited	BaldStage.sourced	later
+elf	output-apply-types	BaldStageSpots	BaldStage.Merged.alone	later
+elf	output-apply-types	BaldStageSpots	BaldStage.Merged.whole	later
 elf	output-apply-types	BaldStageSpots	BaldStage.Spot.of_common	see layout-bin-serial
-elf	output-apply-types	BaldStageSpots	BaldStage.Spot.of_entry	135
+elf	output-apply-types	BaldStageSpots	BaldStage.Spot.of_entry	later
 elf	output-apply-types	BaldStageSpots	BaldStage.Spot.of_section	see layout-bin-serial
 elf	output-apply-types	BaldStageSpots	BaldStage.whole_part	see layout-bin-serial
-elf	output-apply-types	BaldStageUses	BaldStage.Scanned.ordinary	135
-elf	output-apply-types	BaldStageUses	BaldStage.address_constant	135
-elf	output-apply-types	BaldStageUses	BaldStage.usable	135
-elf	output-apply-types	BoundOptions	BaldStage.Bound.offers	135
+elf	output-apply-types	BaldStageUses	BaldStage.Scanned.ordinary	later
+elf	output-apply-types	BaldStageUses	BaldStage.address_constant	later
+elf	output-apply-types	BaldStageUses	BaldStage.usable	later
+elf	output-apply-types	BoundOptions	BaldStage.Bound.offers	later
 elf	output-apply-types	CommandOrder	BaldStage.in_order	see layout-bin-serial
 elf	output-apply-types	FrameStages	FrameStages.planned	see layout-bin-serial
-elf	output-apply-types	LinkedOrder	LinkedOrder.climbs_addressed	135
-elf	output-apply-types	LinkedOrder	LinkedOrder.climbs_alone	135
-elf	output-apply-types	LinkedOrder	LinkedOrder.linked	135
-elf	output-apply-types	LinkedOrder	LinkedOrder.sorted	135
+elf	output-apply-types	LinkedOrder	LinkedOrder.climbs_addressed	later
+elf	output-apply-types	LinkedOrder	LinkedOrder.climbs_alone	later
+elf	output-apply-types	LinkedOrder	LinkedOrder.linked	later
+elf	output-apply-types	LinkedOrder	LinkedOrder.sorted	later
 elf	output-apply-types	LiveExtra	BaldStage.Linking.fixed	see layout-bin-serial
-elf	output-apply-types	LiveGlobals	BaldStage.Linking.unswept_uses	135
-elf	output-apply-types	LiveGlobals	BaldStage.SweepsGlobals.stays	135
-elf	output-apply-types	LiveJoin	BaldStage.live_sound	135
+elf	output-apply-types	LiveGlobals	BaldStage.Linking.unswept_uses	later
+elf	output-apply-types	LiveGlobals	BaldStage.SweepsGlobals.stays	later
+elf	output-apply-types	LiveJoin	BaldStage.live_sound	later
 elf	output-apply-types	LiveTables	BaldStage.owned_of_select	see layout-bin-serial
 elf	output-apply-types	NumberedRows	BaldStage.numbered_of_rows	see layout-bin-serial
-elf	output-apply-types	RefusedUses	BaldStage.refuses_of	135
-elf	output-apply-types	ScannedRows	BaldStage.scan_complete_of	135
+elf	output-apply-types	RefusedUses	BaldStage.refuses_of	later
+elf	output-apply-types	ScannedRows	BaldStage.scan_complete_of	later
 elf	output-apply-types	TlsParts	BaldStage.Selects.unthreaded	see layout-bin-serial
-elf	output-apply-x86-64-section	ApplyClaims	ApplyClaims.claim	135
+elf	output-apply-x86-64-section	ApplyClaims	ApplyClaims.claim	later
 elf	output-apply-x86-64-section	DriverFieldTransfer	DriverFieldTransfer.transfer	driver
 elf	output-dyn-symbols	SeatedRows	SeatedRows.met	143
 elf	output-dyn-symbols	SeatedRows	SeatedRows.tables_claim	143

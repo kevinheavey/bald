@@ -650,7 +650,7 @@ about the shipped `scan_sections` for the x86-64 target:
 - `dynamic_links`, `relations` and `add_property` return. The first two choose fields that loaders ignore, and
   `add_property` adds as many bytes as the property has.
 
-**Assumptions about relocated contents.** [ApplyClaims](../verification/aeneas/ApplyClaims.lean) proves `ApplyClaim` from
+**Assumptions about relocated contents.** [ApplyClaims](../verification/aeneas/ApplyClaims.lean) (no example yet) proves `ApplyClaim` from
 `Supplied`:
 
 - The writer (`writer`). `JobWriter::run` writes through a raw pointer, which Aeneas cannot translate. For each section with
@@ -694,7 +694,7 @@ given. Stream 85 should prove the first three:
   `SymbolLayout::values` then finds a value by the number of the global. Before the loop, `prepare_globals` gives each COMMON symbol
   in the table `commons` the address of its place. Stream 85.
 - `Live`: section GC sweeps no global that a field or the entry uses. `Linking.unswept_uses` in
-  [LiveGlobals](../verification/aeneas/LiveGlobals.lean) proves it for static links, from the claim of stage 82 and `SweepsGlobals`.
+  [LiveGlobals](../verification/aeneas/LiveGlobals.lean) (no example yet) proves it for static links, from the claim of stage 82 and `SweepsGlobals`.
 - `Interned`: no two globals share a name, and each symbol of a file has the global of its name. `Whole.single` and `Whole.names` in
   [BindNames](../verification/aeneas/BindNames.lean) prove it. Stream 81.
 - `Numbered`: section numbers fit in 32 bits, no two sections with contents share a new number (`Moved.own`), and the
@@ -2131,7 +2131,7 @@ The code of the scan should not get slower to suit Aeneas, so the fork changes i
   [notes](aeneas.md#small-crates-from-one-catalog), and `file_notes` what a whole file does. If the tables of the link hold
   these notes, the slots are [enough for the link](claim-stages.md#slots) (`link_enough`). That they do (which slots relocations
   share, copies, dynamic relocations) belongs to stream 123. `frame_notes` says what `.eh_frame` notes.
-- Prove `ScanClaim`. `refuses_of` in [RefusedUses](../verification/aeneas/RefusedUses.lean) derives `refuses` from stages 79 to 82 and one fact about Bald (`reports`):
+- Prove `ScanClaim`. `refuses_of` in [RefusedUses](../verification/aeneas/RefusedUses.lean) (no example yet) derives `refuses` from stages 79 to 82 and one fact about Bald (`reports`):
   it refuses a link if a relocation of a loaded section that it keeps uses a name without a definition (`Unmet`). `diagnose_live_undefined` in `bald-undefined-diagnose` does so
   before the scan, and in GNU mode it is proved [that the link then ends with an error](aeneas.md#small-crates-from-one-catalog) (`undefined_refused`). These steps lead from there to `reports`:
   - The global of such a name has `WeakUndef`, rank 0 and a strong reference (`strong`), and its number is in the list `undefined` or past its end. `weakOnly` in `Unmet` says that
@@ -2146,7 +2146,7 @@ The code of the scan should not get slower to suit Aeneas, so the fork changes i
   symbol with the flag `DEFERRED` (`section_deferred` in [ApplyDeferred](../verification/aeneas/ApplyDeferred.lean)), and that `global_slot`
   gives a `DeferredUndef` name of value zero this flag (`deferred` in [LinkSlotDeferred](../verification/aeneas/LinkSlotDeferred.lean), without
   the `MIXED_TLS` variant).
-- `scan_complete_of` in [ScannedRows](../verification/aeneas/ScannedRows.lean) derives `ScanClaim.complete` from `Scans`: the scan refuses no link whose files
+- `scan_complete_of` in [ScannedRows](../verification/aeneas/ScannedRows.lean) (no example yet) derives `ScanClaim.complete` from `Scans`: the scan refuses no link whose files
   are `Scannable`. `Linking.scannable` proves that all files of a link are: each relocation of a loaded section has an ordinary type or belongs to a thread-local access
   that the reference makes shorter. This is about the files as Bald reads them, not the edited copies (`prepared_served` in
   [LinkPreparedRows](../verification/LinkPreparedRows.lean)). It leaves out links with `--wrap`, `.eh_frame`, and sections that no linker copies. The reference
@@ -2360,7 +2360,7 @@ These parts have no proof about Rust yet:
   `link_reference_tls.py` tests both cases with real links.
 - **The entry.** `GlobalStage.entry` derives the field `entry` from the value of the entry's global, under
   [assumptions about symbol values](#stream-10-rust-equivalence).
-- **Records in the order of what they describe.** `LinkedOrder` derives `linked` from `Packed`, and [LinkedRows](../verification/aeneas/LinkedRows.lean)
+- **Records in the order of what they describe.** `LinkedOrder` (no example yet) derives `linked` from `Packed`, and [LinkedRows](../verification/aeneas/LinkedRows.lean)
   derives `Packed` from the three functions that `apply_link_order` in `bald-layout-bin-ordering` calls for each output section: `sort_linked`
   ([LinkedSort](../verification/aeneas/LinkedSort.lean)), `offsets::assign` and `store`. Open: that `apply_link_order` gives them the right rows
   (`Rows`, `rooms`) and stores what they return. Records that describe several output sections go by address, as with GNU ld
@@ -3916,8 +3916,9 @@ the section. That covers plain fields, merged constants, calls, uses of the GOT,
 3. References to discarded sections (`absent` in `row.rs`), sections that lose bytes or have a flipped branch, and `apply` itself, which reads the relocations and makes the caches around the loop.
 4. LLD mode: [what it changes](claim-stages.md#contents). `Whole.gnu` is where the theorems assume GNU mode.
 
-25 theorems of this stream have no example yet ([without-example.tsv](../verification/aeneas/without-example.tsv)). They belong to the older, intermediate form for freestanding links, not to this one,
-and are left for later: they need an example of a whole freestanding link, or go away with that form.
+25 theorems of this stream have no example and are marked `later` in [without-example.tsv](../verification/aeneas/without-example.tsv). They belong to
+[the older claim for freestanding links](link-reference.md), and the join of today's claim (`driver_system`) uses none of them. A few are steps in other proofs: `address_constant` in `GlobalStage` and `LocalStage`,
+`Bound.offers` in `BindNames`, and `linked` and `sorted` of `LinkedOrder` in `AddressedStage`. An example needs a whole freestanding link. Decide whether they are still needed once the new theorems cover the same ground.
 
 ## Stream 136: WebAssembly sections
 
