@@ -1,4 +1,5 @@
 import MergeCallsExample
+import MergeStageFiles
 import MergeSmallExamples
 
 /-! The object of MergeStageExample on the route of a giant link. Everything that `merged_of_grouped_calls` assumes holds for it, given that the calls return, which
@@ -66,6 +67,50 @@ theorem grouped_ : Grouped_ (τ := Unit) [header] (slice [object]) taken (fun _ 
   each := first ⟨_,_,_,rfl,mergeable,rfl,cut_twice,2#u64,sized,by decide⟩
   bytes := by decide
 
+/-- The whole object, as `scan` reads it -/
+def whole_file : _root_.bald_layout_bin_merge_dedup.bald_input_types.ObjectFile (σ := Unit) :=
+  { object with data := Files.object.file.data, sections := .from (Files.object.file.sections.val.map header_of) (by rw [List.length_map]; exact Files.object.file.sections.property) }
+
+theorem same_whole : SameFile whole_file Files.object := ⟨rfl,Slice.from_val _ _,rfl⟩
+
+/-- `read_header` gives the header of the section. -/
+theorem header_read : ∃ H, _root_.bald_layout_bin_merge_dedup.bald_layout_bin_merge_names.read_header (σ := Unit) () (slice [whole_file]) ⟨0#u32,3#u32⟩ ⟨true,false,false,false,false,false,true⟩ = ok (.Ok H) ∧ SameHeader header H := by
+  obtain ⟨got,ran,is⟩ := Files.bytes_read
+  have here : whole_file.sections.val[(3#usize : Std.Usize).val]? = some (header_of Files.constants) := by rw [same_whole.sections]; rfl
+  obtain ⟨align,geo,most⟩ := _root_.bald_layout_bin_merge_dedup.geometry_plain rfl here
+  have bytes := bytes_same (i := 3#usize) same_whole (h := Files.constants) (by rfl) ran
+  have a : (slice [whole_file]).index_usize 0#usize = ok whole_file := by simp [Slice.index_usize,slice]
+  have b : whole_file.sections.index_usize 3#usize = ok (header_of Files.constants) := by
+    unfold Slice.index_usize
+    rw [show whole_file.sections[3#usize]? = some (header_of Files.constants) from here]
+  have none_ : (((header_of Files.constants).sh_flags &&& _root_.bald_layout_bin_merge_dedup.bald_layout_mbind.FLAG) != 0#u64) = false := by decide +kernel
+  refine ⟨⟨slice [],⟨18#u64,1#u32,0#u32⟩,align,2#u64,got⟩,?_,⟨rfl,rfl,UScalar.eq_of_val_eq (by rw [most]; rfl),rfl,Slice.ext _ _ (by rw [is]; exact list_slice [42#u8,42#u8] (by decide))⟩⟩
+  unfold _root_.bald_layout_bin_merge_dedup.bald_layout_bin_merge_names.read_header
+  simp only [_root_.bald_layout_bin_merge_dedup.bald_input_types.InputSectionId.impl.file,_root_.bald_layout_bin_merge_dedup.bald_input_types.FileId.index,
+    _root_.bald_layout_bin_merge_dedup.bald_input_types.InputSectionId.impl.section,_root_.bald_layout_bin_merge_dedup.bald_input_types.SectionId.index,bind_ok,lift,Bool.false_eq_true,ite_false,
+    small32 0#u32 0#usize rfl,small32 3#u32 3#usize rfl,a,b,none_,geo,bytes,_root_.bald_layout_bin_merge_dedup.bald_layout_bin_merge_names.name_of,core.result.Result.Insts.CoreOpsTry.branch]
+  rfl
+
+/-- The merge input is a section of the file, and its header is the one that Bald reads. -/
+theorem read_whole : ReadHeaders [Files.object] [MergeStageExample.object] (slice [whole_file]) context.merge_inputs.val [header] := by
+  rw [inputs_]
+  refine ⟨by simp,rfl,fun x mx => ?_,first ⟨whole_file,rfl,same_whole⟩,fun j x H hx hH => ?_⟩
+  · rw [List.mem_singleton.mp mx]
+    obtain ⟨f,s,got,is,merges,_⟩ := Files.is_section
+    exact ⟨f,s,_,_,got,is,rfl,merges,by decide +kernel⟩
+  · match j, hx, hH with
+    | 0, hx, hH =>
+      cases hx; cases hH
+      obtain ⟨H,ran,same⟩ := header_read
+      exact ⟨(),_,H,ran,same⟩
+
+/-- What the routes assume of the merge input follows from the file. -/
+theorem from_whole : (∃ scans, Grouped_ (τ := Unit) [header] (slice [whole_file]) taken scans shape) ∧ FromFiles [Files.object] [MergeStageExample.object] context.merge_inputs.val [header] [self] (shapeOf [Files.object] context.merge_inputs.val) := by
+  refine ⟨grouped_of_files hashable from_file (by rw [inputs_]; rfl) (by rw [inputs_]; exact list_slice _ _) (first ⟨whole_file,rfl,same_whole⟩) (fun h mh => ⟨fit_of_headers read_whole h mh,(grouped_.headers h mh).2⟩) grouped_.bytes,
+    files_of_headers read_whole fun j r H hr hH => ?_⟩
+  match j, hr, hH with
+  | 0, hr, hH => cases hr; cases hH; exact ⟨header,rfl,rfl,rfl,rfl⟩
+
 /-- **From the bytes of the object to `Merged`, on the route of a giant link.** -/
 theorem grouped_merged {merge out} (run : grouped_calls = ok (merge,out)) : ∃ t g, Selects demand t ∧ Scanned t ∧ Merged (sections merge out) matching binding t g ∧
     Seated (sections merge out) matching t g := by
@@ -93,8 +138,8 @@ theorem grouped_merged {merge out} (run : grouped_calls = ok (merge,out)) : ∃ 
   obtain ⟨t,h⟩ := rest 32#usize rfl (dedup_out d1) merge' out'
   have room : Room many_in 0 many_in.merge_inputs.val.length := room 65536#usize (by decide)
   have mine : (vec [self]).val = [self] := list_vec [self] (by decide)
-  refine Exists.elim (merged_of_grouped_calls (τ := Unit) (d := demand) (T := fun _ => True) (most := 1) (scans := fun _ => [stage,stage]) (shape := shape) h.sel h.scanned h.tidy
-    (inp := many_in) run1 (by decide) room hashable run2 (names_same _) rfl (by rw [mine]; exact first place_self) run3 (fun hs long reads => by rw [headers hs long reads]; exact grouped_)
+  refine Exists.elim (merged_of_grouped_calls (τ := Unit) (d := demand) (T := fun _ => True) (most := 1) (shape := shape) h.sel h.scanned h.tidy
+    (inp := many_in) run1 (by decide) room hashable run2 (names_same _) rfl (by rw [mine]; exact first place_self) run3 (fun hs long reads => by rw [headers hs long reads]; exact ⟨_,grouped_⟩)
     (fun _ a b ha hb => (fortytwo ?_ a ha.2).trans (fortytwo ?_ b hb.2).symm) rfl (dedup_same _) context (placements := places) look_finds look_finds (fun _ _ => .ret rfl)
     trivial (by decide) h.fine h.small (by decide) (by rw [inputs_]; rfl) h.ready run4
     (by rw [inputs_,places_]; exact ⟨Constants.delivery.members,Constants.delivery.saved⟩) rfl h.accepted h.laid h.once
@@ -103,5 +148,7 @@ theorem grouped_merged {merge out} (run : grouped_calls = ok (merge,out)) : ∃ 
     obtain ⟨hs,rows,named⟩ := _root_.bald_layout_bin_merge_names.names_read .alone many_in.storage many_in.files many_in.merge_inputs many_in.naming many_in.representatives many_in.fragments (by decide) room _ run1 _ rfl
     rw [named.merge_data,headers hs named.size named.reads]; rfl
 
+#print axioms read_whole
+#print axioms from_whole
 #print axioms grouped_merged
 end bald_layout_bin_merge_finish.Together

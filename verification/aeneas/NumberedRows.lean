@@ -34,6 +34,18 @@ theorem Decoded.readable (decoded : Decoded d opt i ps) : ∃ files, LinkReferen
   obtain ⟨g,_,info,_⟩ := input_facts one
   exact ⟨g,info⟩
 
+/-- Both linkers have the same files, and the program's parts are some that the reference read. This is the part of `Knows` that is needed here. -/
+structure Sees (x : Settings) (d : Demand) (raw : List ByteArray) (m : Match) (t : Target) : Prop where
+  world : ∃ opt i ps, Decoded d opt i ps ∧ SameFiles x d raw m i ∧ ∀ p ∈ t.job.parts ++ t.tls, p ∈ ps ∧ p.block.unwind = false
+
+/-- ArrangeWitness has an example, `seen`. -/
+theorem Knows.sees {b : Binding σ} {live : Nat → Nat → Bool} (knows : Knows x d raw us m b live t) : Sees x d raw m t := by
+  obtain ⟨opt,i,ps,_,decoded,_,same,_,_,start,_,_,kept⟩ := knows.world
+  refine ⟨opt,i,ps,decoded,same,fun p mp => ⟨?_,(kept p mp).2⟩⟩
+  have := (kept p mp).1
+  unfold alive keptBy at this
+  exact (List.mem_filter.mp (List.mem_filter.mp this).1).1
+
 /-- What the tables hold. -/
 structure Rowed (s : Sections) (m : Match) (b : Binding σ) (us : List (Parsed σ)) (raw : List ByteArray) (i : Input) (ps : List Part) : Prop where
   few : ∀ file sec p, s.placements file sec = some p → sec < 2^32

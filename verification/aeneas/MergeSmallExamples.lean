@@ -11,6 +11,7 @@ import MergeShelfEnds
 import MergeHeader
 import MergeFollowsExact
 import MergeReal
+import MergeCutExists
 
 /-! Small links and sections that meet the hypotheses of the theorems about `bald-layout-bin-merge-*`. -/
 open Aeneas Aeneas.Std Result ControlFlow PartialLoop
@@ -146,6 +147,10 @@ theorem text_cut : Cut (σ := Unit) text true 1 true stages text.length := by
   · exact ⟨piece (s := 0) (len := 1) (by decide) (by decide) (by decide),slice [97#u8,0#u8],by rw [slice_val]; rfl,by rfl,by rfl⟩
   · exact ⟨piece (s := 2) (len := 0) (by decide) (by decide) (by decide),slice [0#u8],by rw [slice_val]; rfl,by rfl,by rfl⟩
   · exact ⟨piece (s := 3) (len := 1) (by decide) (by decide) (by decide),slice [98#u8,0#u8],by rw [slice_val]; rfl,by rfl,by rfl⟩
+
+/-- The text has a scan without one given. -/
+theorem scanned : ∃ st, Cut (σ := Unit) text true 1 true st text.length :=
+  cut_exists hashable true Nat.one_pos rfl (by decide) fun _ j lt => by obtain rfl : j = 0 := Nat.lt_one_iff.mp lt; rfl
 
 /-! ## One section with that text, in two shards -/
 

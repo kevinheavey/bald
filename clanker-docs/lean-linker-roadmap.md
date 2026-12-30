@@ -2168,8 +2168,10 @@ the route of giant links, with `scan` and `dedup_grouped` in place of `dedup_nam
 What they assume besides:
 
 - of the scans, that they cut each section into its strings or constants (`Scanned_`), and that a section that shares a table has the bytes, name and alignment of its representative.
-  On the route of giant links the scan is proved, and `Grouped_` only asks that the headers are those of the sections, that these can be divided, and that they have less than 128 MiB together,
-- of the parts of the reference, that they have the bytes, alignment and permissions of Bald's sections (`PartAt`, `cut_of_scan`),
+  On the route of giant links the scan is proved. What it needs (`Grouped_`) follows from the same facts about the files as the parts below, if the inputs have less than 128 MiB together
+  (`grouped_of_files` in [MergeStageGiant](../verification/aeneas/MergeStageGiant.lean)),
+- of the parts of the reference, that they have the permissions of the output sections (`Shown`). That they are Bald's sections, with the same bytes and alignment, and one for each,
+  follows from `parts_of_files` and `once_of_files` in [MergeStageInputs](../verification/aeneas/MergeStageInputs.lean), if `is_mergeable` accepted them (`Merges`),
 - of the driver, that it places the merge inputs as listed and keeps the finished sections or makes them larger (`Collected`, `laid`),
 - that no table is left for later, as in a giant link with debug strings (`now`), and that no section is GNU MBIND,
 - that no two strings of the link have the same hashes, if Bald compares those.
@@ -2181,9 +2183,9 @@ and have equal bytes, and that a relocation is given the place of the fragment i
 **Next**
 - Prove `Scanned_` from the scans: `scan_merge_sections_dispatch` in `bald-layout-bin-merge-scan` cuts each section, finds equal ones (`group_equal`) and counts the fragments.
   [MergeSplit](../verification/aeneas/MergeSplit.lean) to [MergeParallel](../verification/aeneas/MergeParallel.lean) and [MergeEqual](../verification/aeneas/MergeEqual.lean) have its parts.
-- Prove `PartAt` and `once` from the reader, with `cut_of_scan` and `read_header_ends`.
+- Prove `ReadHeaders` in [MergeStageFiles](../verification/aeneas/MergeStageFiles.lean) from the driver: `mergeable_exact` gives `Merges`, and `collect_merge_inputs` should list each section once.
+  That the headers are those of the sections is proved (`read_header_sound`).
 - Tables that are left for later: `finish_merge_dedup` expands those itself.
-- Prove `Grouped_` from the reader, which is most of the same work as `PartAt`.
 - How the pieces lead there: `rests_of_names` in [MergeStageNames](../verification/aeneas/MergeStageNames.lean) proves `rests` for a whole link
   and both routes. For the ordinary route, `section_rests`, `hashed_row`, `exact_row` and `rested_of_section` lead there from
   `merge_shard_sound`, and `exact_named` and `hashed_named` in [MergeNamedRows](../verification/aeneas/MergeNamedRows.lean) give the rows

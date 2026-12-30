@@ -45,6 +45,11 @@ structure Sourced (idx : Nat) (b : ByteArray) (p : Part) : Prop where
       p.block.sites.map Site.addend = (List.range s.size).map fun i => (literal b s 0 i).addend) ∧
     -- Without a table of relocations it only has such fields.
     (tablesFor f s = [] → ∀ a ∈ p.block.sites, a.kind = .literal ∧ a.key = none)
+  /-- The reference links no other sections. -/
+  loaded : p.flags &&& 2 ≠ 0
+  /-- It has the alignment of the section, except for the tables of constructors. A script with SUBALIGN sets another one, and then `inputAlignment` has this. -/
+  aligned : ∃ f s, readInfoAs 8 1 b = .ok f ∧ s ∈ f.sections.toList ∧ p.block.id = s.index + LinkIndex.stride * idx ∧
+    (LinkArrays.isArray s.kind = false → LinkArrays.legacy p.name = none → p.inputAlignment.getD p.alignment = number b (number b 40 8 + 64*s.index + 48) 8)
 
 private theorem kind_moves {code k} (ok : kindOf code = .ok k) : k ≠ .literal := by
   unfold kindOf at ok
@@ -209,6 +214,8 @@ theorem part_shape {mode idx b f md s p} (known : mode = .reference ∨ mode = .
   unfold readPart partFrom at ok
   split at ok
   · simp [pure,Except.pure] at ok
+  rename_i taken
+  have loaded : s.flags &&& 2 ≠ 0 := fun no => taken (by simp [no])
   obtain ⟨name,_,next⟩ := bind_read ok
   split at next
   · obtain ⟨_,_,bad⟩ := bind_read next
@@ -224,7 +231,11 @@ theorem part_shape {mode idx b f md s p} (known : mode = .reference ∨ mode = .
   obtain ⟨rfl,rfl⟩ := h
   obtain ⟨owners,bytes⟩ := sites_shape (spelled whole) known read
   exact ⟨⟨fun a ma => (owners a ma).1,fun a ma => (owners a ma).2,fun full plain => (bytes (by simpa using full) plain).1⟩,
-    ⟨f,s,whole,here,rfl,rfl,rfl,rfl,rfl,known_,fun full plain => (bytes (by simpa using full) plain).2,sites_bare read⟩⟩
+    ⟨f,s,whole,here,rfl,rfl,rfl,rfl,rfl,known_,fun full plain => (bytes (by simpa using full) plain).2,sites_bare read⟩,loaded,
+    ⟨f,s,whole,here,rfl,fun plain none_ => by
+      have none_ : LinkArrays.legacy name = none := none_
+      simp only [plain,none_,Option.isSome_none,Bool.and_false,Bool.or_false,Option.getD_none]
+      rw [Nat.mul_comm 64]; rfl⟩⟩
 
 theorem unit_shape {mode idx b u} (known : mode = .reference ∨ mode = .runtime) (ok : unitFile idx b mode = .ok u) :
     ∀ p ∈ u.parts, Shaped p ∧ Sourced idx b p := by
@@ -247,29 +258,18 @@ theorem unit_shape {mode idx b u} (known : mode = .reference ∨ mode = .runtime
   obtain ⟨s,here,read⟩ := (read_map mapped _).mp (by simpa using m : some (p,[]) ∈ rows)
   exact part_shape known whole here read
 
-/-- Every part of a program is one that it selected, and has such fields. It is COMMON data
-or a section of an input. -/
-theorem parse_source {reg arc gc opt mode j} (known : mode = .reference ∨ mode = .runtime)
-    (ok : parseWith reg arc gc opt mode = .ok j) : ∀ p ∈ j.parts, belongs j.source p.block = true ∧ Shaped p ∧
-      (p.zeroFill = true ∨ ∃ idx b, (idx,b) ∈ (reg ++ arc).indexed ∧ Sourced idx b p) := by
-  obtain ⟨⟨i,parts,absolute⟩,read,rest⟩ := bind_read ok
+/-- Every part that the reference reads is COMMON data or a section of an input. -/
+theorem decode_source {reg arc opt mode i parts absolute} (known : mode = .reference ∨ mode = .runtime)
+    (read : decodeWith reg arc opt mode = .ok (i,parts,absolute)) : ∀ p ∈ parts, Shaped p ∧
+      ((p.zeroFill = true ∧ p.block.id % LinkIndex.stride = LinkIndex.inputCommon) ∨ ∃ idx b, (idx,b) ∈ (reg ++ arc).indexed ∧ Sourced idx b p) := by
   obtain ⟨units,loaded,more⟩ := bind_read read
   obtain ⟨live,mapped,_⟩ := loaded_units loaded
   obtain ⟨_,_,assembled⟩ := bind_read more
   simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at assembled
   have eq := assembled.2.1
   subst parts
-  dsimp only [selectParts,LinkResolve.winners,keptBy] at rest
-  split at rest <;> try contradiction
-  obtain ⟨_,_,next⟩ := bind_read rest
-  obtain ⟨_,_,extra⟩ := bind_read next
-  obtain ⟨_,_,h⟩ := bind_read extra
-  simp only [pure,Except.pure,Except.ok.injEq] at h
-  subst j
-  intro p m
-  have inner := List.mem_filter.mp (List.mem_filter.mp m).1
-  refine ⟨inner.2,?_⟩
-  rcases List.mem_append.mp inner.1 with orig | common
+  intro p inner
+  rcases List.mem_append.mp inner with orig | common
   · obtain ⟨q,origin,rfl⟩ := List.mem_map.mp orig
     obtain ⟨u,um,present⟩ := List.mem_flatMap.mp origin
     obtain ⟨⟨idx,b⟩,file,parsed⟩ := (read_map mapped _).mp um
@@ -279,15 +279,37 @@ theorem parse_source {reg arc gc opt mode j} (known : mode = .reference ∨ mode
       | false => rw [empty h] at present; contradiction
       | true => rfl
     obtain ⟨shaped,sourced⟩ := unit_shape known (full take) q present
-    exact ⟨⟨shaped.owners,shaped.weakly,shaped.bytes⟩,.inr ⟨idx,b,file,⟨sourced.source⟩⟩⟩
+    refine ⟨⟨shaped.owners,shaped.weakly,shaped.bytes⟩,.inr ⟨idx,b,file,sourced.source,sourced.loaded,?_⟩⟩
+    obtain ⟨f,s,one,two,three,al⟩ := sourced.aligned
+    refine ⟨f,s,one,two,three,fun plain none_ => ?_⟩
+    rw [← al plain none_]
+    unfold Part.realign
+    cases Part.subAlignment (opt.subRules (unitInput reg.length opt mode units)) q <;> rfl
   · obtain ⟨c,_,rfl⟩ := List.mem_map.mp common
-    exact ⟨⟨by simp [commonPart],by simp [commonPart],fun no => by simp [commonPart] at no⟩,.inl rfl⟩
+    exact ⟨⟨by simp [commonPart],by simp [commonPart],fun no => by simp [commonPart] at no⟩,.inl ⟨rfl,(LinkIndex.split (by decide)).2⟩⟩
+
+/-- Every part of a program is one that it selected, and has such fields. -/
+theorem parse_source {reg arc gc opt mode j} (known : mode = .reference ∨ mode = .runtime)
+    (ok : parseWith reg arc gc opt mode = .ok j) : ∀ p ∈ j.parts, belongs j.source p.block = true ∧ Shaped p ∧
+      (p.zeroFill = true ∨ ∃ idx b, (idx,b) ∈ (reg ++ arc).indexed ∧ Sourced idx b p) := by
+  obtain ⟨⟨i,parts,absolute⟩,read,rest⟩ := bind_read ok
+  dsimp only [selectParts,LinkResolve.winners,keptBy] at rest
+  split at rest <;> try contradiction
+  obtain ⟨_,_,next⟩ := bind_read rest
+  obtain ⟨_,_,extra⟩ := bind_read next
+  obtain ⟨_,_,h⟩ := bind_read extra
+  simp only [pure,Except.pure,Except.ok.injEq] at h
+  subst j
+  intro p m
+  have inner := List.mem_filter.mp (List.mem_filter.mp m).1
+  exact ⟨inner.2,(decode_source known read p inner.1).imp_right fun h => h.imp_left And.left⟩
 
 theorem parse_shape {reg arc gc opt mode j} (known : mode = .reference ∨ mode = .runtime)
     (ok : parseWith reg arc gc opt mode = .ok j) : ∀ p ∈ j.parts, belongs j.source p.block = true ∧ Shaped p := fun p m =>
   let h := parse_source known ok p m
   ⟨h.1,h.2.1⟩
 
+#print axioms decode_source
 #print axioms parse_source
 #print axioms parse_shape
 end LinkObjects
