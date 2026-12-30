@@ -151,7 +151,9 @@ pub struct Tr<'tcx> {
     /// Whether a function shares out work.
     pub sharing: std::cell::RefCell<HashMap<DefId, bool>>,
     pub pointed: Rc<OnceCell<HashSet<DefId>>>,
-    /// Whether a field has a lock without a Blood form in it.
+    /// See `unset`.
+    pub mentions: Option<Rc<crate::unset::Mentions>>,
+    /// Whether a field has a lock or cell without a Blood form in it.
     pub closed: std::cell::RefCell<HashMap<DefId, bool>>,
     /// The functions that cells and lists of structs keep.
     pub stored: Rc<OnceCell<Vec<Ty<'tcx>>>>,
@@ -219,6 +221,7 @@ impl<'tcx> Tr<'tcx> {
             map_lent: Default::default(),
             pointed: Rc::default(),
             closed: Default::default(),
+            mentions: None,
             stored: Rc::default(),
             taken: HashSet::new(),
             instances: HashMap::new(),
@@ -846,6 +849,7 @@ impl<'tcx> Tr<'tcx> {
             ty::Dynamic(..) if self.is_any(t) => self.any_name(),
             ty::Dynamic(..) if self.is_dyn_error(t) => format!("[rs.Link<{}>]", self.cause()),
             ty::Adt(..) if self.is_anyhow(t) => format!("rs.Error<{}>", self.cause()),
+            ty::Adt(..) if let Some(inner) = self.seeded_of(t) => self.once_type(t, inner, span)?,
             ty::Adt(def, args) if def.did().is_local() => self.local_adt(*def, args)?,
             ty::Adt(def, args) => self.std_adt(t, *def, args, span)?,
             ty::FnPtr(..) => self.fn_pointer_type(t, span)?,
@@ -1395,7 +1399,7 @@ impl<'tcx> Tr<'tcx> {
     }
 
     /// Whether an item is from a dependency, of which only what is used counts.
-    fn is_merged(&self, id: LocalDefId) -> bool {
+    pub fn is_merged(&self, id: LocalDefId) -> bool {
         match self.tcx.def_path(id.to_def_id()).data.first().map(|d| d.data) {
             Some(rustc_hir::definitions::DefPathData::TypeNs(name)) => self.merged.iter().any(|m| m == name.as_str()),
             _ => false,
