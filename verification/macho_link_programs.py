@@ -154,6 +154,7 @@ def programs():
     ]:
         yield Program(f"c-basic{name}", "c_basic", [f"{basic} {options}"], BASIC, 3, minimum=minimum)
     yield Program("c-common", "c_common", ["cc -fcommon one.c two.c -o out"], "42 1 5 0\n")
+    yield Program("c-common-hidden", "c_common_hidden", ["cc -fcommon one.c two.c -o out"], "0 1 1 0 1 0\n", linux=NOTHING)
 
     for name, options in [("", ""), ("-dead-strip", "-Wl,-dead_strip")]:
         yield Program(f"c-instructions{name}", "c_instructions", [f"cc -O1 {options} main.c -o out"],
