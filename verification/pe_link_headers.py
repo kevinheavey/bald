@@ -115,12 +115,12 @@ def attempt(seed, root, inputs):
         if not directive and not any("subsystem" in a.lower() for a in args):
             args.append("/subsystem:console")
         args = [name, "/entry:start", *args, *([f"/def:{seed}.def"] if asked else [])]
-        programs = {"lld": [LLD / "lld-link"], "bald": [BALD / "lld-link"], "lean": [LEAN / "lld-link"]}
+        programs = {"lld": [LLD / "lld-link"], "bald": [BALD / "lld-link"], "lean": [root / "lean/lld-link"]}
         called, out = "lld-link", "/out:"
     else:
         args = [w for _ in range(count) for w in gnu(rnd, machine, style == "ld")]
         args = ["-m", emulation, "-e", ("_" if machine == "x86" else "") + "start", *args, *(["--shared"] if dll else []), name, *([f"{seed}.def"] if asked else [])]
-        programs = {"lld": [LLD / "ld.lld"] if style == "ld.lld" else [bfd], "bald": [BALD / style], "lean": [LEAN / style]}
+        programs = {"lld": [LLD / "ld.lld"] if style == "ld.lld" else [bfd], "bald": [BALD / style], "lean": [root / "lean" / style]}
         called, out = style, "-o"
     faults, linked = [], {}
     for who, program in programs.items():
@@ -148,6 +148,9 @@ def main():
     count, first = int(sys.argv[1]) if len(sys.argv) > 1 else 300, int(sys.argv[2]) if len(sys.argv) > 2 else 1
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
+        (root / "lean").mkdir()
+        for name in ("lld-link", "ld.lld", "ld"):
+            (root / "lean" / name).symlink_to((LEAN / "PeLinkMain").resolve())
         inputs = {(m, s): objects(root, m, s) for m in TARGETS for s in ("microsoft", "gnu")}
         with ThreadPoolExecutor(os.cpu_count()) as pool:
             results = list(pool.map(lambda seed: attempt(seed, root, inputs), range(first, first + count)))
