@@ -4187,6 +4187,21 @@ proofs than their size suggests need it. `--shard` estimates the others from the
 `zeroed` in a catalog entry lists structures that Rust can allocate zeroed. The script derives `Inhabited` for them, so that
 a model of the allocation can fill it.
 
+### Patterns for symbol names
+
+The entry `symbol-pattern` of the `elf` catalog proves that Bald reads and matches a pattern of GNU ld as the Lean linker does, for version scripts, dynamic lists and options that name symbols.
+Both follow glibc's `fnmatch` in the C locale, also where a class is broken.
+
+- [SymbolClass](../verification/aeneas/SymbolClass.lean) and [SymbolClassStep](../verification/aeneas/SymbolClassStep.lean) read one member of a class: a range, `[=a=]`, `[.a.]` or a name such as `[:alpha:]`.
+  [SymbolClassLoop](../verification/aeneas/SymbolClassLoop.lean) puts them together. The Lean linker reads a class once, while Bald reads it again for each character. `class_read` says that the answers are the same.
+- [SymbolGlob](../verification/aeneas/SymbolGlob.lean) and [SymbolGlobLoop](../verification/aeneas/SymbolGlobLoop.lean): `glob_match` goes back only to the last star. `glob_exact` says that it finds a match exactly if there is one.
+- [SymbolStars](../verification/aeneas/SymbolStars.lean) and [SymbolStarSplit](../verification/aeneas/SymbolStarSplit.lean): for patterns with only stars, Bald looks for the first place of each text between them.
+- [SymbolUnescape](../verification/aeneas/SymbolUnescape.lean): a pattern whose wildcards are all escaped is a name. Removing the backslashes keeps it valid UTF-8, which `String::from_utf8` needs.
+- [SymbolPatternRead](../verification/aeneas/SymbolPatternRead.lean) has the results (`pattern_exact`, `owned_stands`, `quoted_stands`). They say what `Pattern::parse` and `Pattern::matches` answer if they return.
+
+The models of `str::from_utf8`, `slice::split`, `memchr3`, `memmem::Finder` and the ASCII classes are in the catalog. They are assumed. `slice::split` runs its test on the whole slice first, so a test that changes its
+state would need another model.
+
 ### Command lines of an ordinary ELF link
 
 The entry `args` of the `elf` catalog proves part of stream 90's

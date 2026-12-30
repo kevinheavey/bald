@@ -936,7 +936,20 @@ joins the undefined names and how the options for all formats are put together. 
 crate `bald-args-finish`, in the order in which Bald takes them, keep the options that `told` reads, for a command without a script. So
 `CommandEnd.end_agrees` ([CommandEnd](../verification/aeneas/CommandEnd.lean)) ends at the `LinkArgs` that the link gets. It starts at `Ready`, a state with the options of the words. That Bald's parser
 gets there is assumed for two pieces of code, `settle_front` and the start of `parse_with_diagnostics_inner`, which aren't translated. What `--trace`, `--trace-symbol`, `--cref`, `--print-gc-sections`, `--print-memory-usage`, `--error-execstack` and `--error-rwx-segments`
-ask for is in `Reported` ([CommandState](../verification/aeneas/CommandState.lean)). It is about the parser's state too, before `settle_reports` puts it into `LinkArgs`. `PatternClaim` is open.
+ask for is in `Reported` ([CommandState](../verification/aeneas/CommandState.lean)). It is about the parser's state too, before `settle_reports` puts it into `LinkArgs`.
+
+`PatternClaim` is open. Its first layer is proved: a single pattern of GNU ld. `pattern_exact` ([SymbolPatternRead](../verification/aeneas/SymbolPatternRead.lean)) says that `Pattern::parse` of
+`bald-symbol-pattern` reads a pattern as `VersionPattern.parse` does, and that `Pattern::matches` then answers as `VersionPattern.test` does, for every nonempty pattern without a NUL byte and every name.
+It also says which patterns are names and which is a bare `*`, because these have a rank of their own. `owned_stands` is about the entry point that keeps the text, and `quoted_stands` about quoted patterns.
+Left for GNU mode, in this order:
+
+1. patterns that are not UTF-8 (`RawPattern::new::<false>`);
+2. `Wildcards` of `bald-version-wildcards`, which finds the first of many patterns, and `ExactIndex` of `bald-version-script-exact`, which finds names;
+3. `classify_full` of `bald-version-script` against `versionOf`, `classify_versioned`, `classify_with` and `indexed`, and `DynamicList::matches` against `SystemLink.listed`. The decisions between the
+   candidates are already proved ([VersionRuleProofs](../verification/aeneas/VersionRuleProofs.lean));
+4. the readers of version scripts and dynamic lists.
+
+LLD mode has another grammar (`bald_llvm_glob::normalize`), but the same matcher: `glob_exact` ([SymbolGlobLoop](../verification/aeneas/SymbolGlobLoop.lean)) is about `glob_match` alone and covers what that function passes to it.
 
 Bald takes 459 option names in GNU mode (measured on 2026-12-25 with GNU ld 2.42, Bald and the Lean linker, one link for each name and value). 265 are covered.
 The claims leave out a command with one of the other 194. Of these, Bald and the Lean linker read `--package-metadata`, `--copy-dt-needed-entries`, `--add-needed`, `-n`, `-N`,

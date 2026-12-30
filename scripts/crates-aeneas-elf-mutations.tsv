@@ -1256,3 +1256,13 @@ LoaderImportsKind	output-dyn-relocs	src/lib.rs	(symbol << 32) | r_copy(layout.ar
 LoaderPackedPad	output-dyn-relocs	src/lib.rs	if index < self.count { word(index) } else { 1 }	if index < self.count { word(index) } else { 2 }	some [(0, 17), (64, 1), (0, 6), (3, 1), (0, 7), (1, 1), (0, 127)]	some [(0, 17), (64, 1), (0, 6), (3, 1), (0, 7), (2, 1), (0, 127)]	LoaderPacked	packed
 LoaderPackedNext	output-dyn-relocs	src/lib.rs	let start = self.offset + index * self.size;	let start = self.offset + (index / 2) * self.size;	some [(0, 17), (64, 1), (0, 6), (3, 1), (0, 135)]	some [(0, 16), (3, 1), (0, 143)]	LoaderPacked	packed
 LoaderPackedRoom	output-dyn-relocs	src/lib.rs	count > slots	count >= slots	some [(0, 17), (64, 1), (0, 6), (3, 1), (0, 135)]	none	LoaderPacked	packed
+ClassRange	symbol-pattern	symbol-class:src/lib.rs	matched |= first <= c && c <= last;	matched |= first <= c || c <= last;	[some true, some false]	[some true, some true]	SymbolClassStep	step_ok
+ClassOpen	symbol-pattern	symbol-class:src/lib.rs	ClassMember::Open(first) if matched || first == c	ClassMember::Open(first) if first == c	[some true]	[some false]	SymbolClassStep	step_ok
+ClassName	symbol-pattern	symbol-class:src/lib.rs	matches!(b, b'a'..=b'y')	matches!(b, b'a'..=b'z')	[some true]	[some false]	SymbolClass	small_ok
+ClassSymbol	symbol-pattern	symbol-class:src/lib.rs	.map(|len| len + 4)	.map(|len| len + 3)	[some true]	[some false]	SymbolClass	symbol_ok
+StarBack	symbol-pattern	src/lib.rs	star_s = si;	star_s = si + 1;	[some true]	[some false]	SymbolGlobLoop	glob_exact
+PatternPrefix	symbol-pattern	src/lib.rs	Pattern::Prefix(p) => name.starts_with(p.as_bytes())	Pattern::Prefix(p) => name.ends_with(p.as_bytes())	[some true]	[some false]	SymbolPatternRead	pattern_exact
+StarSearch	symbol-pattern	src/lib.rs	remaining = &remaining[at + piece.needle().len()..];	remaining = &remaining[at..];	[some false]	[some true]	SymbolStarSplit	stars_ok
+PatternEscape	symbol-pattern	src/lib.rs	escaped = c == b'\\';	escaped = false;	[some true]	[some false]	SymbolUnescape	escaped_ok
+PatternOwned	symbol-pattern	src/lib.rs	Pattern::Exact(s.into()) } else { Self::parse_impl::<false>(&s) }	Pattern::Exact(s.into()) } else { Self::parse_impl::<true>(&s) }	some true	some false	SymbolPatternRead	owned_stands
+PatternQuoted	symbol-pattern	src/lib.rs	Ok(text) => Self::Exact(text.into())	Ok(text) => Self::parse(text)	some false	some true	SymbolPatternRead	quoted_stands
