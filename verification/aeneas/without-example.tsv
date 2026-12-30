@@ -331,14 +331,10 @@ wasm	wasm-load-order	WasmReplayMeaning	WasmReplay.order_layout	131
 wasm	wasm-load-order	WasmReplayMeaning	WasmReplay.order_right	131
 wasm	wasm-load-order	WasmWins	WasmReplay.Setting.Found.wins	131
 wasm	wasm-load-order	WasmWins	WasmReplay.definitions_right	131
-wasm	wasm-memory-layout	WasmNumbers	WasmNumbers.numbers	138
-wasm	wasm-memory-layout	WasmPlaceAll	WasmPlace.segments_ok	138
 wasm	wasm-memory-layout	WasmPlaceBlock	WasmPlace.Threads.spot	140
 wasm	wasm-memory-layout	WasmPlaceBlock	WasmPlace.block_ok	140
 wasm	wasm-memory-layout	WasmPlaceWalk	WasmPlace.Run.walk	140
 wasm	wasm-memory-layout	WasmPlaceWalk	WasmPlace.Runs.run	140
-wasm	wasm-memory-types	WasmFunctionIds	WasmFunctionIds.layout_ok	138
-wasm	wasm-memory-types	WasmNamedEdges	WasmNamedEdges.edges_ok	138
 wasm	wasm-memory-values	WasmRange	WasmRange.ranges_exact	140
 wasm	wasm-memory-values	WasmRangeNamed	WasmRange.bounds_ends	140
 wasm	wasm-memory-values	WasmRangeNamed	WasmRange.bounds_within	140
