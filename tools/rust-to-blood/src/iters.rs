@@ -2002,7 +2002,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let shown = self.tr.ty(of, span)?;
                     self.note_turn(&name, t, shown);
                 }
-                lines!(format!("for {name} in {whole_base}"), |_cx| name)
+                // Blood takes a loop over the list itself for one that could move its items.
+                let part = if whole && self.referred.contains(base) { "[..]" } else { "" };
+                lines!(format!("for {name} in {whole_base}{part}"), |_cx| name)
             }
             Src::Range { lo, hi, inclusive, t: shown, back, .. } => {
                 let start =
@@ -2866,6 +2868,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let _ = good_text;
             failure = format!("match move {failure} {{\n.Some(f) => f\n.None => .{some}(move {result})\n}}");
             return Ok(format!("move {}", self.temp("collected", &shown, &failure)));
+        }
+        if let Src::Slice { base, .. } = &pipe.src
+            && self.tr.refers(t)
+            && !self.tr.is_copy(pipe_element(self.source_item(&pipe)))
+            && self.is_path(base)
+        {
+            self.referred.insert(base.clone());
         }
         if name == "Vec"
             && pipe.stages.is_empty()

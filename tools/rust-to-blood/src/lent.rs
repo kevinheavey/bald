@@ -168,6 +168,10 @@ impl<'tcx> Cx<'_, 'tcx> {
                 _ => return no(span, "this pattern for a chosen `&mut`"),
             };
             let item = parts[i].builtin_deref(true).unwrap();
+            if self.tr.carries(item) {
+                // What its field refers to would not change with it.
+                return no(span, "a choice between structs with a `&mut` field");
+            }
             // A view can be copied out of a variable and back, unlike out of what is lent.
             let views = self.tr.holds_view(item)
                 && !(self.tr.is_copy(item) && choice.places.iter().all(|p| is_name(p) && !self.in_param(p)));

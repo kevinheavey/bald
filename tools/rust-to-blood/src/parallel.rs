@@ -805,6 +805,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.see_view(&x);
             }
             let call = if gives { "par_map" } else { "par_for" };
+            // Blood turns a list into a slice for the call, and not a view of one.
+            let list = if self.views.contains(&list) { format!("{list}[..]") } else { list };
             return Ok(Some((format!("std.tasks.{call}({list}, "), format!("{x}: {shown}"), x, true)));
         }
         let Some(count) = self.count_of(pipe)? else { return Ok(None) };

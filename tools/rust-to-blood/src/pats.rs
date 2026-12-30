@@ -798,7 +798,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             } else {
                 let name = self.fresh("result");
                 // Blood takes the type of a bare variant from the variable.
-                let shown = shown.filter(|_| result.starts_with('.')).map_or(String::new(), |t| format!(": {t}"));
+                let bare = |line: &str| line.trim_start().starts_with('.');
+                let shown = shown.filter(|_| result.lines().any(bare)).map_or(String::new(), |t| format!(": {t}"));
                 lines.push(format!("let {name}{shown} = {result}"));
                 lines.push(back);
                 lines.push(format!("move {name}"));

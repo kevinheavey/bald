@@ -189,6 +189,10 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A `&mut` that a `match` or `if` gives runs its arms as statements, which keep the indices, if all arms lead to one place but for these. Otherwise it is refused | Then the place has a name, and nothing is copied | P |
 | The index of a `&mut v[i]` in a variable is checked where that is made, unless the next line uses it first | The variable is only a name for the place in Blood; Rust panics there even if it is never used | R, T |
 | An enum can carry structs with a `&mut` field if each struct refers to one place only | The places are known then, whichever variant it is | P |
+| A parameter with such structs deeper in it takes the places of all of them beside it. One that can hold two of a type at once, as a list or two fields do, is refused | The places are known by the struct's type, and two `&mut` never refer to the same one. Only one variant of an enum is there at a time | P, R |
+| A pattern that takes a `&mut` field out of a struct gives the place that the field refers to | Nothing is copied, and a write reaches the original | P |
+| Text that a branch of an `if` checks is kept in a variable before the `if`, if the value can refer to it | Blood lets no view leave the block of what it is of | P |
+| A loop over a list whose items another list refers to goes over `list[..]` | Blood takes a loop over the list itself for one that could move its items | P |
 | `collect` into a type of the crates is a call of its `from_iter`, written out | That is what Rust calls, and Blood has no type for the iterator | R, P |
 | `f(x)?`, where a function of the crate gives a `Result<&mut T, E>`, is written out in the caller, if both have the same error | The same; the function's early errors become the caller's `return` | P |
 | A parameter `Option<&mut T>` is a `bool` and a `mut T` beside it, which gets an empty value for `None` | Blood has no `mut` reference as a value; the function changes the `T` only if it is there | B, P |
