@@ -46,21 +46,22 @@ theorem Chain.aligned {n stop : Nat} {ps : List Piece} (h : Chain n ps stop) : �
     · rw [e]; unfold alignUp; rw [ite_eq_right z]; exact Nat.mul_mod_left ..
     · exact ih q m z
 
-/-- What the link stores in its rooms. `mine k` has the parts of room `k` in their order. -/
-structure Packed (rooms : Array LayoutRoom) (ps : List Piece) (mine : Nat → List Piece) : Prop where
+/-- What the link stores in its rooms. `mine k` has the parts of room `k` in their order. They start at `front k`, behind what the linker puts first, such as copies of variables. -/
+structure Packed (rooms : Array LayoutRoom) (ps : List Piece) (mine : Nat → List Piece) (front : Nat → Nat := fun _ => 0) : Prop where
   perm : ∀ k, (ps.filter (·.room == k)).Perm (mine k)
   /-- Each part has a room, with room for more behind the parts. -/
   homes : ∀ p ∈ ps, ∃ r, rooms[p.room]? = some r
-  chain : ∀ k r, rooms[k]? = some r → ∃ stop ≤ r.size, Chain 0 (mine k) stop
+  /-- They come one after the other. -/
+  chain : ∀ k r, rooms[k]? = some r → ∃ stop ≤ r.size, Chain (front k) (mine k) stop
   /-- The alignment of a room covers those of its parts. -/
   align : ∀ p ∈ ps, ∀ r, rooms[p.room]? = some r → p.align ≠ 0 ∧ r.align % p.align = 0
 
-variable {rooms : Array LayoutRoom} {ps : List Piece} {mine : Nat → List Piece}
+variable {rooms : Array LayoutRoom} {ps : List Piece} {mine : Nat → List Piece} {front : Nat → Nat}
 
-theorem Packed.member (h : Packed rooms ps mine) {p : Piece} {k : Nat} : p ∈ mine k ↔ p ∈ ps ∧ p.room = k := by
+theorem Packed.member (h : Packed rooms ps mine front) {p : Piece} {k : Nat} : p ∈ mine k ↔ p ∈ ps ∧ p.room = k := by
   rw [← (h.perm k).mem_iff,List.mem_filter,beq_iff_eq]
 
-theorem Packed.fits (h : Packed rooms ps mine) : fits rooms ps = true := by
+theorem Packed.fits (h : Packed rooms ps mine front) : fits rooms ps = true := by
   refine List.all_eq_true.mpr fun p m => ?_
   obtain ⟨r,is⟩ := h.homes p m
   obtain ⟨stop,le,c⟩ := h.chain p.room r is
@@ -71,7 +72,7 @@ theorem Packed.fits (h : Packed rooms ps mine) : fits rooms ps = true := by
   exact ⟨⟨⟨z,d⟩,c.aligned p own z⟩,Nat.le_trans this.2 le⟩
 
 /-- The parts of a room as `row` finds them. -/
-theorem Packed.row (h : Packed rooms ps mine) {k : Nat} {r : LayoutRoom} (is : rooms[k]? = some r) :
+theorem Packed.row (h : Packed rooms ps mine front) {k : Nat} {r : LayoutRoom} (is : rooms[k]? = some r) :
     row ps k = (mine k).filter (·.size != 0) := by
   obtain ⟨stop,-,c⟩ := h.chain k r is
   unfold LayoutRooms.row
@@ -98,7 +99,7 @@ theorem Packed.row (h : Packed rooms ps mine) {k : Nat} {r : LayoutRoom} (is : r
   · rfl
   · exact False.elim (Nat.not_lt_of_ge h₁ (List.pairwise_iff_getElem.mp strict y x hy hx l))
 
-theorem Packed.separate (h : Packed rooms ps mine) {es : List (Extra × Nat × Nat)} (own : ∀ e ∈ es, ∀ p ∈ ps, p.room = e.2.1 → p.offset+p.size ≤ e.2.2)
+theorem Packed.separate (h : Packed rooms ps mine front) {es : List (Extra × Nat × Nat)} (own : ∀ e ∈ es, ∀ p ∈ ps, p.room = e.2.1 → p.offset+p.size ≤ e.2.2 ∨ e.2.2+e.1.size ≤ p.offset)
     (one : es.Pairwise fun d e => d.2.1 = e.2.1 → d.2.2+d.1.size ≤ e.2.2 ∨ e.2.2+e.1.size ≤ d.2.2) : separate rooms ps es = true := by
   refine List.all_eq_true.mpr fun k mk => LayoutImage.pairs_apart ?_
   have is := Array.getElem?_eq_getElem (List.mem_range.mp mk)
@@ -121,7 +122,7 @@ theorem Packed.separate (h : Packed rooms ps mine) {es : List (Extra × Nat × N
     simp only [Option.ite_none_right_eq_some,beq_iff_eq,Option.some.injEq] at ey
     have := h.member.mp (List.mem_filter.mp mp).1
     rw [← ey.2]
-    exact .inl (own _ me p this.1 (this.2.trans ey.1.symm))
+    exact (own _ me p this.1 (this.2.trans ey.1.symm)).imp_right .inl
 
 /-- An empty part takes no place, not even for its alignment. -/
 def calm : Nat → List Piece → Prop
@@ -163,7 +164,7 @@ theorem Chain.even {a n stop : Nat} {ps : List Piece} (h : Chain n ps stop) (sta
     exact ⟨fun _ => on,ih (by rw [on]; exact Nat.dvd_add start m) fun q mq => all q (by simp [mq])⟩
 
 /-- A room with one name for exactly the parts with that name. -/
-theorem Packed.whole (h : Packed rooms ps mine) {name : String} {holds : List Piece → LayoutRoom → Bool} {k : Nat} {r : LayoutRoom} (is : rooms[k]? = some r)
+theorem Packed.whole (h : Packed rooms ps mine front) {name : String} {holds : List Piece → LayoutRoom → Bool} {k : Nat} {r : LayoutRoom} (is : rooms[k]? = some r)
     (called : r.name = name) (single : (rooms.toList.filter (·.name == name)).length ≤ 1)
     (parts : ∀ p ∈ ps, p.size ≠ 0 → (outputName p.name = name ↔ p.room = k)) (good : (mine k).filter (·.size != 0) ≠ [] → holds ((mine k).filter (·.size != 0)) r = true) :
     whole rooms ps name holds = true := by
@@ -261,7 +262,7 @@ structure Table (rooms : Array LayoutRoom) (ps : List Piece) (name : String) (k 
 def Kept (rooms : Array LayoutRoom) (ps : List Piece) (name : String) (good : Nat → LayoutRoom → Prop) : Prop :=
   (∀ p ∈ ps, p.size ≠ 0 → outputName p.name ≠ name) ∨ ∃ k r, Table rooms ps name k r ∧ good k r
 
-theorem Packed.kept (h : Packed rooms ps mine) {name : String} {holds : List Piece → LayoutRoom → Bool}
+theorem Packed.kept (h : Packed rooms ps mine front) {name : String} {holds : List Piece → LayoutRoom → Bool}
     (k : Kept rooms ps name fun k r => (mine k).filter (·.size != 0) ≠ [] → holds ((mine k).filter (·.size != 0)) r = true) : LayoutRooms.whole rooms ps name holds = true := by
   rcases k with none_|⟨k,r,t,good⟩
   · unfold LayoutRooms.whole
@@ -277,7 +278,7 @@ def sooner (p s : Piece) : Bool := priority p.name < priority s.name ||
   priority p.name == priority s.name && (p.name == s.name || priority s.name == 65536) && ordered p s
 
 /-- **Constructors**: the arrays are full, and in order. -/
-theorem Packed.constructors (h : Packed rooms ps mine) (all : ∀ name ∈ [".preinit_array",".init_array",".fini_array"],
+theorem Packed.constructors (h : Packed rooms ps mine front) (all : ∀ name ∈ [".preinit_array",".init_array",".fini_array"],
     Kept rooms ps name fun k r => Chain 0 (mine k) r.size ∧ calm 0 (mine k) ∧ (mine k).Pairwise fun p q => p.size ≠ 0 → q.size ≠ 0 → sooner q p = false) :
     LayoutRooms.constructors rooms ps = true := by
   refine List.all_eq_true.mpr fun name m => h.kept ?_
@@ -286,7 +287,7 @@ theorem Packed.constructors (h : Packed rooms ps mine) (all : ∀ name ∈ [".pr
   · exact .inr ⟨k,r,t,fun _ => (Bool.and_eq_true _ _).mpr ⟨c.fills q,inTurn_filter o⟩⟩
 
 /-- **Startup routines** come in the order of the command. -/
-theorem Packed.routines (h : Packed rooms ps mine) (all : ∀ name ∈ [".init",".fini"],
+theorem Packed.routines (h : Packed rooms ps mine front) (all : ∀ name ∈ [".init",".fini"],
     Kept rooms ps name fun k _ => (mine k).Pairwise fun p q => p.size ≠ 0 → q.size ≠ 0 → ordered q p = false) : LayoutRooms.routines rooms ps = true := by
   refine List.all_eq_true.mpr fun name m => h.kept ?_
   rcases all name m with none_|⟨k,r,t,o⟩
@@ -325,7 +326,7 @@ theorem Chain.last {n stop : Nat} {ps : List Piece} (h : Chain n ps stop) : ∀ 
     | cons q ps => exact ih s (by rwa [List.getLast?_cons_cons] at l)
 
 /-- **Tables of the startup files** lie together: a room has these parts, one after the other in the order of the link. -/
-theorem Packed.walked (h : Packed rooms ps mine) (all : ∀ name ∈ [".tm_clone_table",".ctors",".dtors",".jcr"],
+theorem Packed.walked (h : Packed rooms ps mine front) (all : ∀ name ∈ [".tm_clone_table",".ctors",".dtors",".jcr"],
     (∀ p ∈ ps, p.name ≠ name) ∨ ∃ k before after, (∃ r, rooms[k]? = some r) ∧ mine k = before ++ (ps.filter (·.name == name) ++ after)) :
     LayoutRooms.walked ps = true := by
   refine List.all_eq_true.mpr fun name m => ?_
@@ -399,12 +400,12 @@ theorem seated_of {q : Setting} {es : List (Extra × Nat × Nat)} (all : ∀ e �
     | some _ => exact .inr (s.whole (by rw [h]; rfl))
 
 /-- What the binners, the sort of constructors and the linker's own sections give, for the contents of all rooms. -/
-structure Stored (q : Setting) (rooms : Array LayoutRoom) (ps : List Piece) (es : List (Extra × Nat × Nat)) (mine : Nat → List Piece) : Prop where
-  packed : Packed rooms ps mine
+structure Stored (q : Setting) (rooms : Array LayoutRoom) (ps : List Piece) (es : List (Extra × Nat × Nat)) (mine : Nat → List Piece) (front : Nat → Nat := fun _ => 0) : Prop where
+  packed : Packed rooms ps mine front
   toned : ∀ p ∈ ps, p.size ≠ 0 → ∃ r, rooms[p.room]? = some r ∧ Toned ps p r
   seats : ∀ e ∈ es, ∃ r, Seat q rooms e.1 e.2.1 e.2.2 r
-  /-- Most slots and tables have a room for themselves. Copies lie behind the inputs of their room, one after the other. -/
-  own : ∀ e ∈ es, ∀ p ∈ ps, p.room = e.2.1 → p.offset+p.size ≤ e.2.2
+  /-- Most slots and tables have a room for themselves. GNU ld and Bald put copies before the inputs of their room, one after the other, and LLD puts them behind. -/
+  own : ∀ e ∈ es, ∀ p ∈ ps, p.room = e.2.1 → p.offset+p.size ≤ e.2.2 ∨ e.2.2+e.1.size ≤ p.offset
   one : es.Pairwise fun d e => d.2.1 = e.2.1 → d.2.2+d.1.size ≤ e.2.2 ∨ e.2.2+e.1.size ≤ d.2.2
   sorted : ∀ name ∈ [".preinit_array",".init_array",".fini_array"],
     Kept rooms ps name fun k r => Chain 0 (mine k) r.size ∧ calm 0 (mine k) ∧ (mine k).Pairwise fun p q => p.size ≠ 0 → q.size ≠ 0 → sooner q p = false
@@ -413,7 +414,7 @@ structure Stored (q : Setting) (rooms : Array LayoutRoom) (ps : List Piece) (es 
     (∀ p ∈ ps, p.name ≠ name) ∨ ∃ k before after, (∃ r, rooms[k]? = some r) ∧ mine k = before ++ (ps.filter (·.name == name) ++ after)
 
 /-- **The contents of the rooms** are right. -/
-theorem Stored.parts {q : Setting} {es : List (Extra × Nat × Nat)} (h : Stored q rooms ps es mine) : ∀ c ∈ LayoutRooms.parts q rooms ps es, c.2 = true := by
+theorem Stored.parts {q : Setting} {es : List (Extra × Nat × Nat)} (h : Stored q rooms ps es mine front) : ∀ c ∈ LayoutRooms.parts q rooms ps es, c.2 = true := by
   unfold LayoutRooms.parts
   simp only [List.forall_mem_cons,List.not_mem_nil,false_implies,implies_true,and_true]
   exact ⟨h.packed.fits,alike_of h.toned,seated_of h.seats,h.packed.separate h.own h.one,h.packed.constructors h.sorted,h.packed.routines h.startup,
@@ -425,7 +426,7 @@ end SystemLink.Stages.LayoutRooms
 
 namespace SystemLink.Stages.LayoutResult
 open LayoutRooms
-variable {l : LayoutResult} {mine : Nat → List Piece}
+variable {l : LayoutResult} {mine : Nat → List Piece} {front : Nat → Nat}
 
 /-- What the rooms that C can name need. A room with merged constants can also have parts, but nobody walks it. -/
 structure Named (l : LayoutResult) (mine : Nat → List Piece) (k : Nat) (r : LayoutRoom) : Prop where
@@ -439,7 +440,7 @@ structure Named (l : LayoutResult) (mine : Nat → List Piece) (k : Nat) (r : La
     row.any (fun s => (l.owner s).isSome) = true ∧ ∀ e ∈ row.zip (row.drop 1), (l.owner e.1).getD 0 ≤ (l.owner e.2).getD (2^64)
 
 /-- **Section ranges**: `__start_x` and `__stop_x` enclose the parts that C puts into `x`, in order. -/
-theorem ranges_of (h : Packed l.rooms l.pieces mine)
+theorem ranges_of (h : Packed l.rooms l.pieces mine front)
     (all : ∀ p ∈ l.pieces, p.size ≠ 0 → spoken (outputName p.name) = true →
       ∃ k r, LayoutRooms.Table l.rooms l.pieces (outputName p.name) k r ∧ (r.pool = true ∨ Named l mine k r))
     (rest : ∀ (k : Nat) r p, (l.image.all l.rooms)[k]? = some (r,p) → p.size ≠ 0 → r.pool = false → spoken r.name = true →
