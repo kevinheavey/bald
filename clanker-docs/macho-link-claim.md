@@ -111,6 +111,8 @@ By the claim, some images of LLD 23 are wrong. `macho_link_claim.py` lists them 
 - An exported number has the image's address subtracted.
 - With `-dead_strip`, interposing tables (`S_INTERPOSING`) and `S_THREAD_LOCAL_INIT_FUNCTION_POINTERS` go unless something refers to them, although dyld finds them by their type.
 - A library that only a weak library passes on is loaded strongly, unlike by [Apple's linkers](#libraries).
+- The records of an object's `__eh_frame` after a length of zero are left out, so that their functions do not unwind. Only hand-written assembly has such zeros.
+  Bald and the Lean linker read on. Bald leaves such zeros out, also those before the first record, since they would hide the records of all later objects from who reads `__eh_frame` in order (`zeros`).
 
 ## Checking an image
 

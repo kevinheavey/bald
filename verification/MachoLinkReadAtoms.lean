@@ -94,16 +94,21 @@ def recordSize (s : Section) : Option Nat :=
 
 def isFrames (s : Section) : Bool := s.segment == "__TEXT" && s.name == "__eh_frame"
 
-/-- Where unwind records start. Four zero bytes end them, and anything
-after that belongs to the last piece. -/
+/-- Only zeros from `p` on. -/
+def blank (b : ByteArray) (p : Nat) : Bool := (List.range (b.size-p)).all fun i => b.get! (p+i) == 0
+
+/-- Where unwind records start. A length of zero is no record, and others can follow it. Zeros at the end are one piece. -/
 def frameCuts (b : ByteArray) : Result (List Nat) := do
   let mut p := 0
   let mut cuts := []
-  for _ in [:b.size/4] do
+  for _ in [:b.size/4+1] do
     if p == b.size then break
     cuts := p :: cuts
     let short ← field b p 4
-    if short == 0 then break
+    if short == 0 then
+      if blank b p then break
+      p := p+4
+      continue
     let next ← if short == 0xffffffff then pure (p+12+(← field b (p+4) 8)) else pure (p+4+short)
     require (next ≤ b.size) s!"truncated unwind record at {p}"
     p := next

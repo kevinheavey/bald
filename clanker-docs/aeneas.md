@@ -3259,8 +3259,8 @@ The entries themselves, from `bald-macho-unwind-write`. These theorems are about
   Each function's record leads to its CIE at the new place, and only the last record grows (`pruned`). This is about the parts in `bald_macho_unwind::prune`:
   [UnwindSpans](../verification/aeneas/UnwindSpans.lean) for the records that Bald finds and [UnwindPrune](../verification/aeneas/UnwindPrune.lean) for the others.
   On 2026-12-30, all 386 sections that Bald pruned in [the corpus](macho-programs.md) with `-dead_strip` met the conditions, but for 54 that kept nothing.
-- [UnwindAccepted](../verification/aeneas/UnwindAccepted.lean): if the Lean linker reads an object's `__eh_frame`, Bald finds the same records there (`spans_read`), provided that only zeros follow the last one.
-  The Lean linker stops at a length of zero, and Bald goes on. [MachoLinkFrameReads](../verification/MachoLinkFrameReads.lean) says how the Lean linker goes from record to record.
+- [UnwindAccepted](../verification/aeneas/UnwindAccepted.lean): if the Lean linker reads an object's `__eh_frame`, Bald finds the same records there (`spans_read`).
+  Both read on after a length of zero. [MachoLinkFrameReads](../verification/MachoLinkFrameReads.lean) says how the Lean linker goes from record to record.
 - [UnwindWhole](../verification/aeneas/UnwindWhole.lean): `unwind_info` returns a table in which a lookup finds each function's own entry: that of its compact record,
   or else one that leads to its record in `__eh_frame` (`whole_run`). An entry without any rules only stands if there is neither.
 - [UnwindFields](../verification/aeneas/UnwindFields.lean) and [UnwindPerson](../verification/aeneas/UnwindPerson.lean): the function, exception table and
