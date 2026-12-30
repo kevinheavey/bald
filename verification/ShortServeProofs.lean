@@ -1,3 +1,4 @@
+import ShortExportAgree
 import ShortRowProofs
 
 /-! The detailed description of a static program implies the short one. This part is about the names that the linker defines. -/
@@ -39,20 +40,33 @@ theorem bounds_of {before after : SystemLink.Contribution → Bool} {a : Nat}
   simp only [whole,Bool.or_eq_true,Bool.and_eq_true,beq_iff_eq,some_,Bool.not_true,Bool.false_eq_true,false_or,Bool.not_eq_true',decide_eq_true_eq] at this
   exact ⟨fun yes => this.1.resolve_left (by simp [yes]),fun yes => this.2.resolve_left (by simp [yes])⟩
 
-theorem serves_code (ok : c.edges = true) {origin : Nat → (Nat × Nat) ⊕ Name} (p : Placed x l c origin) {name : String}
-    (which : name = "_etext" ∨ name = "etext" ∨ name = "__etext") {a : Nat} (at_ : c.places.edge[name]? = some a)
-    (plain : ∀ q ∈ l.kept, (x.at_ q).code = true → (x.at_ q).merges = false ∧ (x.at_ q).frames = false) {g : Image} : Serves x g l (some a) .codeEnd := by
+/-- What `Case.edges` says about the limits of the image. -/
+theorem limited_code (ok : c.edges = true) {name : String} (which : name = "_etext" ∨ name = "etext" ∨ name = "__etext") {a : Nat} (at_ : c.places.edge[name]? = some a) :
+    Agree.limited c (·.code) (fun _ => false) a = true := by
   have mine := List.all_eq_true.mp (by unfold Case.edges at ok; exact ok) _ (edge_of at_)
+  rcases which with rfl | rfl | rfl <;> exact mine
+
+theorem limited_data (ok : c.edges = true) {name : String} (which : name = "_edata" ∨ name = "edata" ∨ name = "__bss_start") {a : Nat} (at_ : c.places.edge[name]? = some a) :
+    Agree.limited c Agree.filled Agree.cleared a = true := by
+  have mine := List.all_eq_true.mp (by unfold Case.edges at ok; exact ok) _ (edge_of at_)
+  rcases which with rfl | rfl | rfl <;> exact mine
+
+theorem limited_end (ok : c.edges = true) {name : String} (which : name = "_end" ∨ name = "end") {a : Nat} (at_ : c.places.edge[name]? = some a) :
+    Agree.limited c (fun d => !(d.zero && d.tls)) (fun _ => false) a = true := by
+  have mine := List.all_eq_true.mp (by unfold Case.edges at ok; exact ok) _ (edge_of at_)
+  rcases which with rfl | rfl <;> exact mine
+
+theorem serves_code {origin : Nat → (Nat × Nat) ⊕ Name} (p : Placed x l c origin) {a : Nat} (mine : Agree.limited c (·.code) (fun _ => false) a = true)
+    (plain : ∀ q ∈ l.kept, (x.at_ q).code = true → (x.at_ q).merges = false ∧ (x.at_ q).frames = false) {g : Image} : Serves x g l (some a) .codeEnd := by
   refine ⟨a,rfl,fun q mq code some_ => ?_⟩
   obtain ⟨i,mem,_,w,whole⟩ := p.section_ q mq (plain q mq code).1 (plain q mq code).2
-  have := (bounds_of (before := (·.code)) (after := fun _ => false) (a := a) (by rcases which with rfl | rfl | rfl <;> exact mine) mem (by rw [w.size]; exact some_) whole).1
+  have := (bounds_of (before := (·.code)) (after := fun _ => false) (a := a) mine mem (by rw [w.size]; exact some_) whole).1
     (w.code.trans code)
   rwa [w.size] at this
 
-theorem serves_end (ok : c.edges = true) {origin : Nat → (Nat × Nat) ⊕ Name} (p : Placed x l c origin) {name : String}
-    (which : name = "_end" ∨ name = "end") {a : Nat} (at_ : c.places.edge[name]? = some a) {g : Image} : Serves x g l (some a) .end_ := by
-  have mine := List.all_eq_true.mp (by unfold Case.edges at ok; exact ok) _ (edge_of at_)
-  have bound := @bounds_of c (fun d => !(d.zero && d.tls)) (fun _ => false) a (by rcases which with rfl | rfl <;> exact mine)
+theorem serves_end {origin : Nat → (Nat × Nat) ⊕ Name} (p : Placed x l c origin) {a : Nat} (mine : Agree.limited c (fun d => !(d.zero && d.tls)) (fun _ => false) a = true)
+    {g : Image} : Serves x g l (some a) .end_ := by
+  have bound := @bounds_of c (fun d => !(d.zero && d.tls)) (fun _ => false) a mine
   refine ⟨a,rfl,fun d mem => ?_⟩
   unfold Layout.data at mem
   rcases List.mem_append.mp mem with mem | mem
@@ -112,12 +126,10 @@ theorem cleared_output {o : Object} {s : Nat} {d : SystemLink.Contribution} (k :
   rw [found]
   rfl
 
-theorem serves_data (ok : c.edges = true) {origin : Nat → (Nat × Nat) ⊕ Name} (p : Placed x l c origin) {name : String}
-    (which : name = "_edata" ∨ name = "edata" ∨ name = "__bss_start") {a : Nat} (at_ : c.places.edge[name]? = some a)
+theorem serves_data {origin : Nat → (Nat × Nat) ⊕ Name} (p : Placed x l c origin) {a : Nat} (mine : Agree.limited c Agree.filled Agree.cleared a = true)
     (plain : ∀ q ∈ l.kept, (x.at_ q).writes = true → (x.at_ q).merges = false ∧ (x.at_ q).frames = false) {g : Image} : Serves x g l (some a) .dataEnd := by
-  have mine := List.all_eq_true.mp (by unfold Case.edges at ok; exact ok) _ (edge_of at_)
   have bound := @bounds_of c (fun d => d.writes && !d.zero && !d.tls && d.flags &&& 0x10000000 == 0) (fun d => d.writes && d.zero && !d.tls && SystemLink.outputName d.name == ".bss") a
-    (by rcases which with rfl | rfl | rfl <;> exact mine)
+    mine
   refine ⟨a,rfl,fun q mq => ?_,fun n mn some_ => ?_⟩
   · dsimp only
     intro writes tls some_

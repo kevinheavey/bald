@@ -3267,15 +3267,13 @@ Prove that the detailed description ([`Means`](link-claim.md#what-a-file-has-to-
 and for shared libraries, as [`Short.links`](short-program.md#the-output-file) does for programs without one. This finishes a part of
 [stream 119](#stream-119-a-short-description-of-a-correct-program), whose rules apply here too.
 
-`Requests` and `Orders` are proved for a file, from the settled names on (`requests_`, `orders_checked`). What they assume besides `Means`
-[can be tested](short-dynamic.md#what-the-proof-assumes), and `ShortLoaderExample` meets all of it. Left are:
+`Requests`, `Orders` and `Exports` are proved for a file (`requests_`, `orders_checked`, `exports_checked`). What they assume besides `Means`
+[can be tested](short-dynamic.md#what-the-proof-assumes), and `ShortLoaderExample` and `ShortExportExample` meet all of it. Left are:
 
-1. The exports: that every name that has to be exported is, and that no other is. What one row says is proved (`Loaded.presents`, `complete_row`, `complete_explicit`). Missing are:
-   - which definition wins in a link with libraries: `Wins (objects x)` against the owner that the search chose. `owner_same` and `joined` have this for links without libraries, and
-     COMMON storage that gives way to a library (`yields`) is new. `SuppliedAlike` has the names that no object defines.
-   - `offers` and `wantedOutside` against `SystemLink.exported`, for `complete`. The version script part is `tagged_same`.
-   - every other defined row, for `honest`: `mine`, `alias` and `incidental` in `Case.requests` against the four cases of the clause.
-2. Copied variables, then the step to `runs`, and one theorem that joins all parts for a whole file.
+1. Copied variables, then the step to `runs`, and one theorem that joins all parts for a whole file. The layout is there for files with a loader too (`LaidCase.laidout`). The proofs about references
+   (`ShortNameProofs` to `ShortFileProofs`) are for programs without a loader (`Alone`). They need `Loaded` instead, and `bound` for the names that the loader finds.
+2. Fewer tests, where a proof is within reach: which definition wins in a link with libraries. `owner_same` and `joined` have this for links without libraries. The search goes by the same rules if
+   no library has the name of a COMMON variable.
 3. The step from the words of a command, as `asked_correct` has it for programs without a loader. LLD's rules after GNU ld's.
 
 If the proof shows that the detailed description accepts a file that doesn't run, repair the description, with a file in the tests that only the

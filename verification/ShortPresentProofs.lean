@@ -295,13 +295,13 @@ exports what the short description asks for is a premise. -/
 theorem Loaded.complete_row (h : Loaded c moves) (hash : c.hashed = true) (tagged : tags c.bytes ≠ []) (readable : ∀ i < c.places.count, (c.view.symbol c.bytes i).isSome = true)
     (ok : c.exports = true) (loaded : c.loaded = true) {k : Nat} (listed : k ∈ SystemLink.exported c.options c.link)
     (inside : ∀ j ∈ c.places.row[k]?, j < c.places.count) {r : Request} {o i : Nat} {base : Name}
-    (presents : ∀ j, c.exportsName k j = true → Presents x r c.bytes l o i (nameRow c.bytes j) ∧ (nameRow c.bytes j).name = base) :
+    (presents : ∀ j, c.places.row[k]? = some j → c.exportsName k j = true → Presents x r c.bytes l o i (nameRow c.bytes j) ∧ (nameRow c.bytes j).name = base) :
     ∃ t ∈ tables c.bytes, ∃ j ∈ t base, Presents x r c.bytes l o i (nameRow c.bytes j) := by
   unfold Case.exports at ok
   rw [loaded] at ok
   simp only [Bool.not_true,Bool.false_or,List.all_eq_true] at ok
   obtain ⟨j,at_,shown⟩ := any_some (ok k listed)
-  obtain ⟨says,name⟩ := presents j shown
+  obtain ⟨says,name⟩ := presents j at_ shown
   have place := (h.exported_row shown).1.place
   obtain ⟨t,mt,there⟩ := h.defined_found hash tagged readable (inside j at_) place
   exact ⟨t,mt,j,name ▸ there,says⟩

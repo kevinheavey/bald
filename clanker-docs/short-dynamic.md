@@ -63,7 +63,14 @@ It reaches 1,543 lines of code and 500 of comments, static programs included.
 - [ShortRequestExamples](../verification/ShortRequestExamples.lean) checks a strong input reference to `f@P1` in both directions
   and two exports of one provider, `f@P1` and `f@@P2`. The axiom audit imports the examples and both proofs.
 
-Still open are the choice of every required export and exclusion of other exports, copies, the step from there to `runs`, and the step from the words of a command.
+- [ShortCompleteProofs](../verification/ShortCompleteProofs.lean) has all clauses of `Exports`: the hash tables lead to the same rows, others find every definition that they have to (`Loaded.complete`)
+  and nothing else (`Loaded.honest`), and no name that the file asks for is hidden.
+- [ShortLaidProofs](../verification/ShortLaidProofs.lean) gives these rows the layout of the detailed description (`LaidCase.laidout`), and derives `Exports` from tests (`Loaded.exports_checked`).
+  For that, [ShortLayoutProofs](../verification/ShortLayoutProofs.lean) only needs that both read the same sections, since the names of a link with libraries can have versions.
+- [ShortExportExample](../verification/ShortExportExample.lean) has a real file that meets all premises of `exports_checked` at once: a shared library with a version script, a function that others
+  find, one that they don't, a thread-local variable and a constructor.
+
+Still open are copies, the step from there to `runs`, and the step from the words of a command.
 
 ### What the proof assumes
 
@@ -72,11 +79,15 @@ These are the conditions besides the detailed description. A file that breaks on
 | Condition | What it says | Why usual files meet it |
 | --- | --- | --- |
 | `known parts` | The dynamic section only has tags that the short description knows, and no DF_TEXTREL. Headers that the loader ignores are in memory too, and not larger in the file. | Linkers write no others for x86-64. |
-| `plain rows` | There is a table of names whose first row can be read. No name that the file asks for has an `@`. | Linkers put the version into its own table. |
-| `plain versions` | Each version has a number of its own, from 2 on, and the name of a version that the file defines is right behind its record. | Linkers count from 2, and write the records so. |
+| `plain rows` | There is a table of names whose first row can be read, and a hash table. No name that the file asks for has an `@` or is hidden. | Linkers put the version into its own table, and mark only definitions as hidden. |
+| `plain versions` | Each version has a number of its own, from 2 on. The name of a version that the file defines isn't empty and is right behind its record. | Linkers count from 2, and write the records so. |
 | `optional names` | If the file has an optional request for a name, and an input insists on another version of this name, then no object defines that one. At most one library has it, and the layout gives it no address. | Few programs use two versions of one name. |
 | `Agree.dynamicSettings` and `sameVersions` | The loader, soname, run paths and `-z` settings are those of the command, and the short rules know them. The libraries have the same names and versions. | Both read them from the same words and bytes. |
 | `objects`, `libraries` and others of `Agree.parts` | The Lean linker and the short rules have the same objects, libraries, names of `-u`, `-shared` and `-z defs`. A command can name a library twice. | Both read them from the same bytes. |
+| `Agree.exported` | The Lean linker exports each definition that the short description wants others to find. Both have the same definition, name, version and visibility for it. | Both follow the same rules. A pattern in `extern "C++"` is the exception. |
+| `Agree.honest` | Each row that defines a name is for such a definition, for one in a section that takes no memory, for another name of a copied variable, for a limit of the image such as `_end` with the right address, or for a version. | Linkers export nothing else. |
+| `Agree.sources` | Both have the same sections of the objects, with the same contents, relocations and groups, and COMMON storage has the size that the objects ask for. The proof leaves out old lists of constructors (`.ctors`). | Both read them from the same bytes, and compilers write `.init_array`. |
+| `Agree.addresses` | The conditions `flat`, `complete`, `entries` and `low` of [ShortConditions](../verification/ShortConditions.lean) for programs without a loader. Constants are never written or run, and only the inputs have thread-local data. | The same as there. |
 
 The checker of the detailed description prints the first three as `unusual`, and [ShortAgreeMain](../verification/ShortAgreeMain.lean) tests the others with `--file`.
 For the 535 compiler commands of `link_reference_covered.py --dynamic`, in C, C++ and Rust, the checker accepts 1,441 files of GNU ld, LLD and Bald in GNU mode, and none breaks one of the
@@ -103,7 +114,10 @@ The work on the proof shows where the detailed description is too weak. It accep
   exists; or no file of the command has the name, and a library only needs it once it calls it;
 - the row of an indirect function that a library binds to itself, if it has SHN_ABS: glibc then calls the resolver without the load address.
 
-The detailed description refuses all of these now. It also refused right files: one object has a weak reference to an old version `f@P1`, and another needs the default
+One gap is only in the statement. `Means` has a list of the names that the layout defines, with their addresses, and lets it leave out `_end` if no object refers to it, although the file can export it.
+The checker lists all exported ones and refuses a wrong address, and so does `Agree.honest`.
+
+The detailed description refuses all others of these now. It also refused right files: one object has a weak reference to an old version `f@P1`, and another needs the default
 one of `f`. All linkers then write a weak row for `f@P1`, which it now accepts. The same
 holds for a library that exports a constant in a section which linkers divide, as with `-fmerge-all-constants`.
 The part `faults` has files for each kind of unused entry that the clause `names` accepts, and glibc opens them.

@@ -173,13 +173,13 @@ theorem sound_at (src : Sources x c common) (def_ : Defined x c common) (k : Che
           ∀ j, ch.1 ≤ j ∧ j < ch.1+ch.2 → coversAt x[q.1]! q.2 (l.gap q.1 q.2) (pick n) r j) ∧
       ∀ n r, x[q.1]!.relocs[q.2]![n]? = some r → r.kind ∈ [34,35,45] → (pick n).isSome = true := by
   obtain ⟨merges,frames,zeros,some_⟩ := coded
-  obtain ⟨i,mem,rfl,w,one⟩ := whole_at (common := common) (changed := changed) src k.complete k.listed k.sections k.stems mq merges frames
+  obtain ⟨i,mem,rfl,w,one⟩ := whole_at (common := common) (changed := changed) src.toParts k.complete k.listed k.sections k.stems mq merges frames
   obtain ⟨li,at_⟩ := mem_present.mp mem
   have hf := (mem_kept.mp mq).1
   obtain ⟨replaces,counts⟩ := replaces_of k mem one
-  have pl := places (changed := changed) src k.complete k.listed k.sections k.stems
-  have ad := addressed (changed := changed) src k.flat k.complete k.listed k.entries k.bounds
-  have plain := fun q mq (yes : (x.at_ q).writes = true) => plain_of (q := q) src k mq (.inl yes)
+  have pl := places (changed := changed) src.toParts k.complete k.listed k.sections k.stems
+  have ad := addressed (changed := changed) src.toParts k.flat k.complete k.listed k.entries k.bounds
+  have plain := fun q mq (yes : (x.at_ q).writes = true) => plain_of (q := q) src.toParts k mq (.inl yes)
   obtain ⟨all,starts,from_all,names⟩ := counts_of counts
   -- The start of the block for this section.
   have count : countOf c (from_ c i) = all.headD none := by

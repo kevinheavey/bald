@@ -167,7 +167,7 @@ class Links:
         if self.test.agree and words[0] == "ld.bfd":
             answer = run(self.test.agree, "--file", path, *words, cwd=self.d, ok=False).stdout.strip()
             # The description has the names of --defsym in a file of their own, and the proof leaves them out.
-            assert answer == ("otherwise: objects" if any("defsym" in w for w in words) else "alike") or answer.startswith("unknown"), (path, answer, words)
+            assert (answer.startswith("otherwise: objects") if any("defsym" in w for w in words) else answer == "alike") or answer.startswith("unknown"), (path, answer, words)
             self.answers[answer.split(":")[0]] += 1
 
     def provider(self, *options, directory="lib", flags=()):
