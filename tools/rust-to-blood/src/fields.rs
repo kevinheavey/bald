@@ -188,7 +188,7 @@ impl<'tcx> Tr<'tcx> {
                     && (!self.lent_fields(t).is_empty()
                         || self.kept_fields(*def).any(|f| {
                             let t = self.messages(self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args)));
-                            part(t, seen)
+                            functions && self.field_function(t).is_some() || part(t, seen)
                         }))
             }
             ty::Adt(_, args) => args.types().any(|t| part(t, seen)),

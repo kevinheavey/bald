@@ -46,7 +46,7 @@ impl<'tcx> Tr<'tcx> {
     /// `T` of a `Mutex<T>` of `std`.
     pub fn lock_of(&self, t: Ty<'tcx>) -> Option<Ty<'tcx>> {
         let ty::Adt(def, args) = t.kind() else { return None };
-        (self.path(def.did()) == "std::sync::Mutex").then(|| args.type_at(0))
+        (self.path(def.did()) == "std::sync::Mutex" && !self.is_receiver_lock(t)).then(|| args.type_at(0))
     }
 
     /// `T` of a lock that is a cell.
@@ -61,7 +61,7 @@ impl<'tcx> Tr<'tcx> {
         *self.linear.borrow_mut() = found;
     }
 
-    fn locks_in(&self, t: Ty<'tcx>, seen: &mut Vec<Ty<'tcx>>, found: &mut Vec<Ty<'tcx>>) {
+    pub fn locks_in(&self, t: Ty<'tcx>, seen: &mut Vec<Ty<'tcx>>, found: &mut Vec<Ty<'tcx>>) {
         if seen.contains(&t) {
             return;
         }
@@ -186,6 +186,13 @@ impl<'tcx> Cx<'_, 'tcx> {
     /// `lock` or `into_inner` of a lock whose `Result` is taken apart at once, and the lock.
     /// Only a panic poisons a lock. Here one ends the process, so no lock is ever poisoned.
     fn unpoisoned(&self, e: ExprId) -> Option<(String, ExprId)> {
+        let (name, of) = self.without_poison(e)?;
+        self.tr.lock_of(self.et(*of.first()?).peel_refs())?;
+        Some((name.strip_prefix("Mutex::")?.to_owned(), of[0]))
+    }
+
+    /// The call whose error, that the lock is poisoned, this takes away.
+    pub fn without_poison(&self, e: ExprId) -> Option<(String, Vec<ExprId>)> {
         let (name, args) = self.lookup_call(e)?;
         match name.as_str() {
             "Result::unwrap" | "Result::expect" => {}
@@ -197,9 +204,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             }
             _ => return None,
         }
-        let (name, of) = self.lookup_call(args[0])?;
-        self.tr.lock_of(self.et(*of.first()?).peel_refs())?;
-        Some((name.strip_prefix("Mutex::")?.to_owned(), of[0]))
+        self.lookup_call(args[0]).map(|(name, args)| (name, args.to_vec()))
     }
 
     pub fn lock_call(&mut self, e: ExprId, name: &str, args: &[ExprId], span: Span) -> R<Option<String>> {
@@ -215,6 +220,12 @@ impl<'tcx> Cx<'_, 'tcx> {
                 }
                 _ => no(span, format!("`Mutex::{method}`, but for a guard that a `let` keeps or that is used at once")),
             };
+        }
+        if let Some(text) = self.receiver_call(e, name, args, span)? {
+            return Ok(Some(text));
+        }
+        if let Some(text) = self.condvar_call(name, span)? {
+            return Ok(Some(text));
         }
         if name == "Mutex::new"
             && let Some(inner) = self.tr.lock_of(self.et(e))
@@ -325,8 +336,19 @@ impl<'tcx> Cx<'_, 'tcx> {
 
     /// The place of a lock that is a cell, which no statement after this changes.
     fn lock_cell(&mut self, lock: ExprId) -> R<String> {
+        let of = crate::exprs::inner(&self.thir, lock);
         let place = self.place(lock)?;
-        if !self.is_place(crate::exprs::inner(&self.thir, lock)) || place.ends_with(')') || place.contains('{') {
+        if self.et(of).is_ref()
+            && (matches!(self.thir[self.peel(of)].kind, ExprKind::Call { .. })
+                || self.is_place(of) && place.ends_with(')') && !place.contains('{'))
+        {
+            // It lasts as long as this reference, which a function gives.
+            let shown = self.tr.ty(self.et(lock).peel_refs(), self.span(lock))?;
+            let name = self.temp("lock", &format!("view {shown}"), &place);
+            self.see_view(&name);
+            return Ok(name);
+        }
+        if !self.is_place(of) || place.ends_with(')') || place.contains('{') {
             return no(self.span(lock), "a lock that no variable holds");
         }
         self.settled_place(&place)
@@ -417,13 +439,9 @@ impl<'tcx> Cx<'_, 'tcx> {
         (method == "lock").then(|| (lock, var.0, name.to_string()))
     }
 
-    /// If this statement takes a guard of a Blood lock, this translates the rest of its block too, which
-    /// has `after` more statements and the value `tail`.
-    pub fn locked(&mut self, stmt: thir::StmtId, after: &[thir::StmtId], tail: Option<ExprId>) -> R<Locked> {
-        let Some((lock, var, hint)) = self.guard_of(stmt) else { return Ok(Locked::No) };
-        let span = self.span(lock);
-        let thir = self.thir.clone();
-        // A guard that is moved ends early, or late.
+    /// A guard that is moved ends early, or late.
+    pub fn check_unmoved(&self, var: HirId) -> R<()> {
+        let thir = &self.thir;
         let mut borrowed = Vec::new();
         for expr in &thir.exprs {
             if let ExprKind::Borrow { arg, .. } = expr.kind {
@@ -431,15 +449,32 @@ impl<'tcx> Cx<'_, 'tcx> {
             }
         }
         let is_guard = |e: ExprId| matches!(thir[e].kind, ExprKind::VarRef { id } | ExprKind::UpvarRef { var_hir_id: id, .. } if id.0 == var);
-        if let Some(e) = thir.exprs.indices().find(|&e| is_guard(e) && !borrowed.contains(&e)) {
-            return no(self.span(e), "moving the guard of a lock");
+        let moved = |&e: &ExprId| is_guard(e) && !borrowed.contains(&e) && !self.waits_with(e);
+        match thir.exprs.indices().find(moved) {
+            Some(e) => no(self.span(e), "moving the guard of a lock"),
+            None => Ok(()),
         }
+    }
+
+    /// If this statement takes a guard of a Blood lock, this translates the rest of its block too, which
+    /// has `after` more statements and the value `tail`.
+    pub fn locked(&mut self, stmt: thir::StmtId, after: &[thir::StmtId], tail: Option<ExprId>) -> R<Locked> {
+        if self.waited(stmt)? || self.locked_receiver(stmt)? {
+            return Ok(Locked::Cell);
+        }
+        let Some((lock, var, hint)) = self.guard_of(stmt) else { return Ok(Locked::No) };
+        let span = self.span(lock);
+        let thir = self.thir.clone();
+        self.check_unmoved(var)?;
         let place = {
             let of = crate::exprs::inner(&thir, lock);
-            if !self.is_place(of) {
+            if self.tr.cell_lock(self.et(lock).peel_refs()).is_some() {
+                String::new()
+            } else if !self.is_place(of) {
                 return no(span, "a lock that no variable holds");
+            } else {
+                self.place(lock)?
             }
-            self.place(lock)?
         };
         let t = tail.map(|e| self.et(e)).filter(|t| !t.is_unit() && !t.is_never());
         let name = self.fresh(&hint);

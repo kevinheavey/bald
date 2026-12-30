@@ -5148,6 +5148,22 @@ pub fn image_at(at: u64, len: u64) -> u64 {
     at
 }
 
+// Enums with a cell in them
+
+/// A part that is copied, or that is a view itself, out of the view of it.
+pub fn given<T: std.Copy>(x: T) -> T from { x } { x }
+
+// Rows that stay, which references in a list name
+
+pub fn row_views<T>(rows: [T]) -> Vec<view T> from { rows } {
+    let made: Vec<view T> = []
+    for i in 0..rows.len() {
+        let row: view T = rows[i]
+        made.push(move row)
+    }
+    move made
+}
+
 /// `ExactSizeIterator::len` by a `size_hint`.
 pub fn exact_len(hint: (u64, Option<u64>)) -> u64 {
     if !(hint.1 == .Some(hint.0)) {

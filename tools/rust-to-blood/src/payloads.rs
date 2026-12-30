@@ -29,7 +29,7 @@ impl<'tcx> Cx<'_, 'tcx> {
     }
 
     /// Whether a place is a field of a variable that always refers to the same.
-    fn is_field_path(&self, e: ExprId) -> bool {
+    pub fn is_field_path(&self, e: ExprId) -> bool {
         match &self.thir[self.peel(e)].kind {
             ExprKind::VarRef { id } => {
                 !self.is_mutable(id.0) || self.et(e).ref_mutability().is_none() && !self.et(e).is_ref()

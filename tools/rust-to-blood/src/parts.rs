@@ -239,12 +239,13 @@ impl<'tcx> Cx<'_, 'tcx> {
     /// The fields on the way to what the body `&self.a.b` lends.
     fn given_field(&self, id: LocalDefId) -> Option<Vec<usize>> {
         let (thir, body) = self.tr.tcx.thir_body(id).ok()?;
-        let thir = thir.borrow();
+        let mut thir = thir.borrow().clone();
+        crate::lifetimes::without_lifetimes(self.tr.tcx, &mut thir);
         let mut fields = Vec::new();
         let mut e = body;
         loop {
             e = match &thir[e].kind {
-                ExprKind::Scope { value, .. } => *value,
+                ExprKind::Scope { value, .. } | ExprKind::ValueExpr { source: value } => *value,
                 ExprKind::Block { block } if thir[*block].stmts.is_empty() => thir[*block].expr?,
                 ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } => *arg,
                 ExprKind::Field { lhs, name, .. } if thir[*lhs].ty.is_adt() => {

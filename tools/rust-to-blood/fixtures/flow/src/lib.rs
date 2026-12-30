@@ -63,8 +63,37 @@ fn asked() {
     assert!(matches!(all(&[3, -1, 4], &mut seen), ControlFlow::Break(())));
     assert_eq!(seen, [1, 2, 2, 4, 3, 6]);
     assert!(both(0, 1).is_continue() && both(0, 2).is_break());
-    assert_eq!((text(1).continue_value(), text(2).continue_value(), text(2).break_value()), (Some(1), None, Some("bigbig".into())));
+    assert_eq!(
+        (text(1).continue_value(), text(2).continue_value(), text(2).break_value()),
+        (Some(1), None, Some("bigbig".into()))
+    );
     assert_eq!(parse(&["c"]).unwrap().continue_value().unwrap().names, ["c"]);
     let ControlFlow::Break(found) = both(1, 1) else { return };
     assert_eq!(found, "bigbig");
+}
+
+/// The second part of the condition needs statements before it.
+fn read_until<'a>(files: &[&'a str], seen: &mut Vec<&'a str>, name: &str) -> Option<usize> {
+    let mut read = 0;
+    while !seen.contains(&name)
+        && let Some(mut file) = files.get(read).copied()
+    {
+        while let Some((first, rest)) = file.split_once(' ') {
+            seen.push(first);
+            file = rest;
+        }
+        seen.push(file);
+        read += 1;
+    }
+    seen.iter().position(|own| *own == name)
+}
+
+#[test]
+fn a_changing_part_of_a_condition() {
+    let files = ["a b", "c", "d e"];
+    let mut seen = Vec::new();
+    assert_eq!(read_until(&files, &mut seen, "c"), Some(2));
+    assert_eq!(seen, ["a", "b", "c"]);
+    assert_eq!(read_until(&files, &mut seen, "x"), None);
+    assert_eq!(seen.len(), 8);
 }

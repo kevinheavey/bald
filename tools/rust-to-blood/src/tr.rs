@@ -449,7 +449,9 @@ impl<'tcx> Tr<'tcx> {
 
     fn adt_name(&mut self, t: Ty<'tcx>) -> Option<String> {
         match t.kind() {
-            ty::Adt(def, _) if def.did().is_local() => self.ty(t, DUMMY_SP).ok(),
+            ty::Adt(def, _) if def.did().is_local() => {
+                self.ty(t, DUMMY_SP).ok().map(|n| Self::bare_name(&n).to_owned())
+            }
             ty::Ref(_, t, _) => self.adt_name(*t),
             _ => None,
         }
@@ -981,6 +983,10 @@ impl<'tcx> Tr<'tcx> {
             "std::sync::Arc" | "std::rc::Rc" if self.is_shared_bytes(t) => "Vec<u8>".into(),
             "std::ffi::FromBytesUntilNulError" => "rs.FromBytesUntilNulError".into(),
             "std::array::TryFromSliceError" => "rs.TryFromSliceError".into(),
+            "std::sync::Condvar" | "std::sync::mpmc::RecvError" => "()".into(),
+            "std::sync::mpsc::Receiver" => self.receiver_type(),
+            // What it is printed as.
+            "std::panic::Location" => "str".into(),
             "std::time::Instant" | "std::time::Duration" | "std::mem::Discriminant" => "u64".into(),
             "std::borrow::Cow" => match args.types().next().unwrap() {
                 inner if inner.is_str() => "rs.CowStr".into(),
@@ -1065,7 +1071,7 @@ impl<'tcx> Tr<'tcx> {
                 }
                 let t = field.ty(tcx, args);
                 let t = tcx.normalize_erasing_regions(tr.env(), t);
-                if def.is_struct() && tr.is_function_ref(t) {
+                if def.is_struct() && tr.field_function(t).is_some() {
                     continue;
                 }
                 let shown = if tr.owned_text(def, field) {
@@ -1083,22 +1089,49 @@ impl<'tcx> Tr<'tcx> {
             Ok(out.join(sep))
         };
         if def.is_enum() {
-            text.push_str(&format!("pub enum {name} {{\n"));
+            let open: Option<Vec<_>> = self.open_parts(this).map(|p| p.into_iter().flatten().collect());
+            let names = |n: usize| (0..n).map(|i| format!("T{i}")).collect::<Vec<_>>();
+            let shown = match &open {
+                Some(parts) => format!("{name}<{}>", names(parts.len()).join(", ")),
+                None => name.clone(),
+            };
+            text.push_str(&format!("pub enum {shown} {{\n"));
+            let mut at = 0;
             for variant in def.variants() {
                 let variant_name = variant_name(variant);
                 match variant.ctor_kind() {
                     Some(CtorKind::Const) => text.push_str(&format!("{variant_name}\n")),
                     Some(CtorKind::Fn) => {
                         let list = fields(self, variant, "\u{1}")?;
-                        let types: Vec<_> =
+                        let mut types: Vec<_> =
                             list.split('\u{1}').map(|f| f.split_once(": ").unwrap().1.to_owned()).collect();
+                        if open.is_some() {
+                            types = names(at + types.len()).split_off(at);
+                        }
                         text.push_str(&format!("{variant_name}({})\n", types.join(", ")));
+                    }
+                    None if open.is_some() => {
+                        let given = variant.fields.iter().enumerate();
+                        let list: Vec<_> = given.map(|(i, f)| format!("{}: T{}", field_name(f), at + i)).collect();
+                        text.push_str(&format!("{variant_name} {{ {} }}\n", list.join(", ")));
                     }
                     None => text.push_str(&format!("{variant_name} {{ {} }}\n", fields(self, variant, ", ")?)),
                 }
+                at += variant.fields.len();
             }
             if def.variants().is_empty() {
                 return no(item_span, "an enum without variants");
+            }
+            if let Some(parts) = open {
+                // A part that has the enum in it would need a type without an end.
+                let whole = (def.did(), args);
+                self.types.insert(whole, no(item_span, "an enum with a cell, which holds itself"));
+                let parts = parts.into_iter().map(|t| self.ty(t, item_span)).collect::<R<Vec<_>>>()?;
+                text.push_str("}\n");
+                self.type_text.insert(name.clone(), text);
+                let shown = format!("{name}<{}>", parts.join(", "));
+                self.types.insert(whole, Ok(shown.clone()));
+                return Ok(shown);
             }
         } else {
             text.push_str(&format!("pub struct {name} {{\n"));
@@ -1186,8 +1219,8 @@ impl<'tcx> Tr<'tcx> {
                     seen.insert(t)
                         && self.kept_fields(*def).any(|f| {
                             let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
-                            let lent =
-                                field.ref_mutability() == Some(ty::Mutability::Mut) || self.is_function_ref(field);
+                            let lent = field.ref_mutability() == Some(ty::Mutability::Mut)
+                                || self.field_function(field).is_some();
                             !self.holds(field, *def)
                                 && !lent
                                 && !self.owned_list(*def, f)

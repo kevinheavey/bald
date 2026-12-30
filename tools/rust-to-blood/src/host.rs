@@ -239,6 +239,7 @@ impl<'tcx> Tr<'tcx> {
                 "std::sync::Arc" | "std::rc::Rc" if self.shared_of(t).is_some() => {
                     self.dropped_in(args.type_at(0), around)
                 }
+                "std::sync::Mutex" if self.is_receiver_lock(t) => Dropped::Never,
                 "std::sync::Mutex" if self.dropped_in(args.type_at(0), around) == Dropped::Never => {
                     Dropped::Fields(vec![(String::new(), How::Lock)])
                 }

@@ -20,7 +20,7 @@ fn bare(text: &str) -> String {
 }
 
 /// The parameters and result of a function.
-type Signature<'tcx> = (Vec<Ty<'tcx>>, Ty<'tcx>);
+pub type Signature<'tcx> = (Vec<Ty<'tcx>>, Ty<'tcx>);
 
 fn is_missing(clo: &Clo<'_>) -> bool {
     matches!(clo, Clo::Param { name, .. } if name.starts_with(MISSING))
@@ -63,7 +63,7 @@ impl<'tcx> Tr<'tcx> {
     }
 
     /// The parameters and result of the function that this is a reference to, or a `Box` of.
-    fn function_ref(&self, t: Ty<'tcx>) -> Option<Signature<'tcx>> {
+    pub fn function_ref(&self, t: Ty<'tcx>) -> Option<Signature<'tcx>> {
         if !t.is_ref() && t.boxed_ty().is_none() {
             return None;
         }
@@ -140,6 +140,10 @@ impl<'tcx> Tr<'tcx> {
                 around.push(t);
                 for f in &def.non_enum_variant().fields {
                     let of = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+                    if let Some(sig) = self.field_function(of) {
+                        found.push((format!("{part}.{}", crate::tr::field_name(f)), sig));
+                        continue;
+                    }
                     self.function_places_(of, &format!("{part}.{}", crate::tr::field_name(f)), around, found);
                 }
                 around.pop();
@@ -167,7 +171,7 @@ impl<'tcx> Tr<'tcx> {
                 let all = self.lent_fields(t).is_empty()
                     && def.all_fields().all(|f| {
                         let of = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
-                        self.all_beside_(of, around)
+                        self.field_function(of).is_some() || self.all_beside_(of, around)
                     });
                 around.pop();
                 all

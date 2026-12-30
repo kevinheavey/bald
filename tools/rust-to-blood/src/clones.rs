@@ -99,7 +99,8 @@ impl<'tcx> Cx<'_, 'tcx> {
             }
             ty::Adt(def, args) if def.did().is_local() && def.is_enum() => {
                 let mut arms = Vec::new();
-                for variant in def.variants() {
+                let open = self.tr.open_parts(t).is_some();
+                for (index, variant) in def.variants().iter_enumerated() {
                     let name = crate::tr::variant_name(variant);
                     let mut given = Vec::new();
                     let (mut lines, made) = self.buffer(|cx| {
@@ -107,7 +108,15 @@ impl<'tcx> Cx<'_, 'tcx> {
                         for (i, f) in variant.fields.iter().enumerate() {
                             let of = tcx.normalize_erasing_regions(cx.tr.env(), f.ty(tcx, args));
                             let (part, field) = (format!("part_{i}"), crate::tr::field_name(f));
-                            let value = cx.clone_found(&part, of, span)?;
+                            let value = if open {
+                                let lent = Ty::new_imm_ref(tcx, tcx.lifetimes.re_erased, of);
+                                let shown = cx.tr.ty(if cx.tr.is_copy(of) || of.is_ref() { of } else { lent }, span)?;
+                                let from = cx.open_part("x", t, index, i, span)?;
+                                cx.push(format!("let {part}: {shown} = {from}"));
+                                cx.clone_text(&part, of, span)?
+                            } else {
+                                cx.clone_found(&part, of, span)?
+                            };
                             let named = variant.ctor_kind().is_none();
                             given.push(if named { format!("{field}: {part}") } else { part });
                             made.push(if named { format!("{field}: {value}") } else { value });
@@ -120,7 +129,12 @@ impl<'tcx> Cx<'_, 'tcx> {
                         None => format!(".{name} {{ {} }}", list.join(", ")),
                     };
                     lines.push(of(&made));
-                    arms.push(format!("{} => {}", of(&given), braces(&lines)));
+                    if open {
+                        given = vec!["_".to_owned(); given.len()];
+                    }
+                    let taken =
+                        if open && variant.ctor_kind().is_none() { format!(".{name} {{ .. }}") } else { of(&given) };
+                    arms.push(format!("{taken} => {}", braces(&lines)));
                 }
                 Ok(format!("match x {{\n{}\n}}", arms.join("\n")))
             }

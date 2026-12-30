@@ -62,6 +62,9 @@ impl<'tcx> Tr<'tcx> {
 
     pub fn once_type(&mut self, t: Ty<'tcx>, inner: Ty<'tcx>, span: Span) -> R<String> {
         if self.dropped(inner) != crate::host::Dropped::Never {
+            let mut locks = Vec::new();
+            self.locks_in(inner, &mut Vec::new(), &mut locks);
+            self.wanted.extend(locks);
             return no(span, format!("a cell that is filled once with a value that must be dropped: `{t}`"));
         }
         Ok(format!("rs.Once<{}>", self.boxed_kind(inner, span)?))
@@ -382,7 +385,21 @@ impl<'tcx> Cx<'_, 'tcx> {
 
     /// The place of a cell, which no statement after this changes.
     pub fn cell_place(&mut self, e: ExprId, span: Span) -> R<String> {
-        let place = self.place(e)?;
+        let mut of = self.peel(e);
+        while let ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } = &self.thir[of].kind {
+            of = self.peel(*arg);
+        }
+        let given = match &self.thir[of].kind {
+            // `self.cell()`, which only names a field.
+            ExprKind::Call { fun, args, .. } if args.len() == 1 && self.is_field_path(args[0]) => {
+                self.field_of_deref(*fun, args[0], span)?
+            }
+            _ => None,
+        };
+        let place = match given {
+            Some(place) => place,
+            None => self.place(e)?,
+        };
         if path(&self.thir, e).is_some_and(|(var, _)| !self.is_mutable(var)) {
             self.cell_roots.insert(place.split(['.', '[']).next().unwrap().to_owned());
         }

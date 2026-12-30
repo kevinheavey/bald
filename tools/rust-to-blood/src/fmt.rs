@@ -377,6 +377,12 @@ impl<'tcx> Cx<'_, 'tcx> {
         if let Some((x, t)) = self.shared_content(x, t) {
             return self.show(kind, &x, t, spec, out, span);
         }
+        if self.tr.adt_is(t, "Location") {
+            if kind != "display" {
+                return no(span, "this format of a `Location`");
+            }
+            return self.show(kind, x, self.tr.tcx.types.str_, spec, out, span);
+        }
         if self.tr.is_anyhow(t) {
             // It ignores a width.
             return self.show_error(kind, x, spec.alternate(), out, span);

@@ -34,6 +34,9 @@ pub struct Choice<'tcx> {
     index: Option<String>,
 }
 
+/// Stands for an empty list of bytes in a function value.
+const NO_BYTES: &str = "b\"\"";
+
 impl<'tcx> Cx<'_, 'tcx> {
     /// `let Variant(x) = place else { … }` for an `x` that is `&mut`.
     pub fn let_else_mut(&mut self, pat: &Pat<'tcx>, init: ExprId, other: thir::BlockId) -> R<()> {
@@ -865,6 +868,11 @@ impl<'tcx> Cx<'_, 'tcx> {
         self.pointer_text(&clo, t, span)
     }
 
+    /// Whether this is in the text of a function value, which has no variables to refer to.
+    pub fn in_function_value(&self) -> bool {
+        self.tables.get("no bytes").is_some_and(|name| name == NO_BYTES)
+    }
+
     fn pointer_text(&mut self, clo: &Clo<'tcx>, t: Ty<'tcx>, span: Span) -> R<String> {
         let (inputs, output) = self.closure_sig(clo, span)?;
         if inputs.iter().chain([&output]).any(|t| self.tr.is_iterator(*t)) || self.tr.lends(output) {
@@ -887,7 +895,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             return no(span, "a closure that takes a struct with a `&mut` field");
         }
         // It captures nothing, so this can't be a variable of the function.
-        let outside = self.tables.insert("no bytes".into(), "b\"\"".into());
+        let outside = self.tables.insert("no bytes".into(), NO_BYTES.into());
         let text = self.closure_text(clo, span);
         self.tables.remove("no bytes");
         self.tables.extend(outside.map(|name| ("no bytes".to_owned(), name)));
@@ -950,18 +958,6 @@ impl<'tcx> Cx<'_, 'tcx> {
 }
 
 impl<'tcx> Cx<'_, 'tcx> {
-    /// A function pointer in a variable, where it is called as it stands.
-    pub fn pointer_function(&mut self, name: String, t: Ty<'tcx>, span: Span) -> R<Clo<'tcx>> {
-        let ty::FnPtr(..) = t.kind() else { return no(span, "a function in a variable") };
-        let sig = self.tr.tcx.instantiate_bound_regions_with_erased(t.fn_sig(self.tr.tcx));
-        let inputs = sig.inputs().to_vec();
-        let changes = |(i, of): (usize, &Ty<'tcx>)| self.tr.pointer_looks(t, i) || self.tr.pointer_moves(&inputs, *of);
-        if inputs.iter().enumerate().any(changes) || self.tr.refers(sig.output()) {
-            return no(span, "a function pointer that takes its arguments in another way");
-        }
-        Ok(Clo::Param { name, inputs, output: sig.output() })
-    }
-
     /// `match` on an `Option<&mut T>` from a container: the lookup is made once, and then one `if` follows the other.
     pub fn match_lookup(
         &mut self,
