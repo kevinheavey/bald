@@ -10,9 +10,9 @@ mod operands;
 use anyhow::{Result, bail};
 use bald_args_macho::MachoArgs;
 use bald_args_macho_numbers::parse_deployment_version;
-use bald_args_macho_settings::setting::{hex_size, parse_pattern};
+use bald_args_macho_settings::{lists, setting::hex_size};
 use bald_args_state::{CommonState, ElfLinkState};
-use bald_args_values::{fnv1a, parse_prot};
+use bald_args_values::parse_prot;
 use bald_driver_options::macho_arity as arity;
 use bald_error::implementation::io_context_message as io_msg;
 use operands::required_operands;
@@ -25,7 +25,9 @@ pub struct State<'state, 'arg> {
 }
 
 pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut state: State<'_, '_>) -> Result<bool> {
-    if bald_args_macho_settings::setting::take(arg, argv, state.common, state.macho)? {
+    if bald_args_macho_settings::setting::take(arg, argv, state.common, state.macho)?
+        || lists::take(arg, argv, state.common, state.macho)?
+    {
         return Ok(true);
     }
     let mut next = |flag: &str| bald_args_values::required_value(argv, flag);
@@ -114,16 +116,6 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
             }
             state.macho.sectalign.push((seg.to_owned(), sect.to_owned(), n.trailing_zeros()));
         }
-        // The same pairs from a file, one `<symbol> <alias>` per line.
-        "-alias_list" => {
-            for line in read_name_list(state.common, arg, next(arg)?)? {
-                let mut fields = line.split_whitespace();
-                let (Some(real), Some(alias), None) = (fields.next(), fields.next(), fields.next()) else {
-                    bail!("-alias_list: expected `<symbol> <alias>`, got `{line}`");
-                };
-                state.macho.aliases.push((real.to_string(), alias.to_string()));
-            }
-        }
         // -segprot <segment> <maxprot> <initprot>: override a segment's
         // protections, each spelled with lowercase "rwx" and optional dashes.
         "-segprot" => {
@@ -157,18 +149,6 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
             state.macho.sectcreate_paths.push(path.clone());
             state.common.args.aux_files.push(path);
             state.macho.sectcreate.push((seg, sect, bytes));
-        }
-        "-exported_symbols_list" => {
-            let names = read_pattern_list::<9>(state.common, arg, next(arg)?)?;
-            if state.macho.no_exported_symbols && !names.is_empty() {
-                bail!("cannot use both -exported_symbol* and -no_exported_symbols");
-            }
-            state.macho.exported_symbols.get_or_insert_default().extend(names);
-        }
-        // The names that must not be external.
-        "-unexported_symbols_list" => {
-            let names = read_pattern_list::<11>(state.common, arg, next(arg)?)?;
-            state.macho.unexported_symbols.get_or_insert_default().extend(names);
         }
         // Symbol layout order. Each line names a symbol, optionally prefixed
         // with an architecture and/or the object it came from
@@ -234,20 +214,6 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
     Ok(true)
 }
 
-/// The non-empty, `#`-comment-stripped lines of a symbol list file. Its
-/// content is folded into the aux hash so edits relink.
-fn read_name_list(common: &mut CommonState<'_>, option: &str, path: &str) -> Result<Vec<String>> {
-    common.args.aux_files.push(path.into());
-    let text = std::fs::read_to_string(path).map_err(|error| io_msg(error, format!("cannot read {option} {path}")))?;
-    common.aux_hash = common.aux_hash.rotate_left(15) ^ fnv1a(text.as_bytes());
-    Ok(text
-        .lines()
-        .map(|l| l.split('#').next().unwrap_or("").trim_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c']))
-        .filter(|l| !l.is_empty())
-        .map(str::to_string)
-        .collect())
-}
-
 /// Only files that contributed to the final order affect the cache key.
 pub fn finish_order(common: &mut CommonState<'_>, macho: &mut MachoArgs) -> Result<()> {
     use bald_args_state::ordering::MachOrder;
@@ -267,24 +233,15 @@ fn read_symbol_list(
     file: &str,
     rotate: u32,
 ) -> Result<Vec<bald_symbol_pattern::bytes::BytePattern>> {
-    let path = PathBuf::from(file);
-    common.args.aux_files.push(path.clone());
-    let bytes = std::fs::read(&path).map_err(|error| io_msg(error, format!("cannot read {flag} {file}")))?;
-    common.aux_hash = common.aux_hash.rotate_left(rotate) ^ bald_args_values::content_hash(&bytes);
-    Ok(bytes
-        .split(|&b| b == b'\n')
-        .filter_map(|line| {
-            let name = line.split(|&b| b == b'#').next().unwrap_or_default();
-            let name = bald_symbol_pattern::bytes::trim_list_space(name);
-            (!name.is_empty()).then(|| bald_symbol_pattern::bytes::BytePattern::new(name.to_vec()))
-        })
-        .collect())
-}
-
-fn read_pattern_list<const ROTATE: u32>(
-    common: &mut CommonState<'_>,
-    flag: &str,
-    file: &str,
-) -> Result<Vec<bald_symbol_pattern::bytes::BytePattern>> {
-    read_symbol_list(common, flag, file, ROTATE)?.into_iter().map(|name| parse_pattern(name.into_bytes())).collect()
+    let text = lists::read(common, flag, file, rotate)?;
+    let mut names = Vec::new();
+    let mut at = 0;
+    while at < text.len() {
+        let (name, next) = lists::name_at(&text, at);
+        if !name.is_empty() {
+            names.push(bald_symbol_pattern::bytes::BytePattern::new(name.to_vec()));
+        }
+        at = next;
+    }
+    Ok(names)
 }

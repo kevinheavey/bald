@@ -79,9 +79,9 @@ pub fn take<'arg, I: Iterator<Item = &'arg str>>(
             if macho.no_exported_symbols {
                 bail!("cannot use both -exported_symbol* and -no_exported_symbols");
             }
-            add_pattern(&mut macho.exported_symbols, name)?;
+            add_pattern(&mut macho.exported_symbols, name.as_bytes())?;
         }
-        "-unexported_symbol" => add_pattern(&mut macho.unexported_symbols, required_value(argv, arg)?)?,
+        "-unexported_symbol" => add_pattern(&mut macho.unexported_symbols, required_value(argv, arg)?.as_bytes())?,
         // Only version 2 exists on 64-bit targets; nothing to choose.
         "-objc_abi_version" => {
             let version = required_value(argv, arg)?;
@@ -153,13 +153,13 @@ fn optimize(arg: &str, common: &CommonState<'_>, macho: &mut MachoArgs) -> bool 
     true
 }
 
-fn add_pattern(list: &mut Option<Vec<BytePattern>>, name: &str) -> Result<()> {
-    let pattern = parse_pattern(name.as_bytes().to_vec())?;
+pub(crate) fn add_pattern(list: &mut Option<Vec<BytePattern>>, name: &[u8]) -> Result<()> {
+    let pattern = parse_pattern(name.to_vec())?;
     list.get_or_insert_default().push(pattern);
     Ok(())
 }
 
-pub fn parse_pattern(bytes: Vec<u8>) -> Result<BytePattern> {
+fn parse_pattern(bytes: Vec<u8>) -> Result<BytePattern> {
     BytePattern::parse(bytes).map_err(|error| anyhow!("invalid symbol-name pattern: {error}"))
 }
 

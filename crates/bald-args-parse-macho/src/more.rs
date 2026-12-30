@@ -4,6 +4,7 @@ use bald_driver_options::macho_arity as arity;
 
 use crate::State;
 use bald_args_macho::option_policy::{already, unsupported};
+use bald_args_macho_settings::lists;
 use bald_args_macho_switches::UNKNOWN_ICF;
 
 pub(crate) fn handle<'arg, I: Iterator<Item = &'arg str>>(
@@ -164,18 +165,15 @@ pub(crate) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         "-non_global_symbols_strip_list" | "-non_global_symbols_no_strip_list" => {
             state.common.args.discard_locals = false;
             let keep = name == "-non_global_symbols_no_strip_list";
-            let patterns = crate::read_pattern_list::<19>(state.common, name, &value(name)?)?;
+            let mut patterns = None;
+            let text = lists::read(state.common, name, &value(name)?, 19)?;
+            lists::add_patterns(&mut patterns, &text)?;
             if macho.local_symbols.as_ref().is_some_and(|(k, _)| *k != keep) {
                 bail!("-non_global_symbols_strip_list and -non_global_symbols_no_strip_list cannot both be given");
             }
-            (macho.local_symbols.get_or_insert_with(|| (keep, Vec::new())).1).extend(patterns);
+            (macho.local_symbols.get_or_insert_with(|| (keep, Vec::new())).1).extend(patterns.into_iter().flatten());
         }
         "-arch_errors_fatal" => macho.arch_errors_fatal = true,
-        // Dylib symbols to re-export, one name or pattern per line.
-        "-reexported_symbols_list" => {
-            let names = crate::read_pattern_list::<21>(state.common, name, &value(name)?)?;
-            (macho.reexported_symbols.get_or_insert_default()).extend(names);
-        }
         "-allow_sub_type_mismatches" => macho.allow_sub_type_mismatches = true,
         "-no_weak_imports" => macho.no_weak_imports = true,
         "-no_inits" => macho.no_inits = true,

@@ -5,7 +5,7 @@ use anyhow::Result;
 use bald_args_common::InputKind;
 use bald_args_diagnostics::Diagnostics;
 use bald_args_macho::MachoArgs;
-use bald_args_macho_settings::{library, setting};
+use bald_args_macho_settings::{library, lists, setting};
 use bald_args_parse_macho::dylib_versions::DylibVersions;
 use bald_args_state::{CommonState, ElfDynamicState, ElfLinkState, InputState, ParseState};
 use bald_args_threads::{Grammar, Request};
@@ -151,6 +151,7 @@ fn word<'arg, I: Iterator<Item = &'arg str>>(
     Ok(shared(arg, argv, diagnostics, input, common, link, dynamic, macho)?
         || versions.take_option(arg, argv)
         || setting::take(arg, argv, common, macho)?
+        || lists::take(arg, argv, common, macho)?
         || library::take(arg, argv, input, macho)?
         || joined(arg, input, common, dynamic, macho))
 }
