@@ -1,0 +1,47 @@
+Use GNU17 for the old callback declarations and remove the late -O2.
+Keep configure checks link-only to avoid accessing audio devices.
+Name these outputs conftest so the capture gate recognizes the probes.
+--- a/src/Makefile
++++ b/src/Makefile
+@@ -70,2 +70,2 @@
+-FLAGS = -O2 -Wall -fPIC $(GTK_INCLUDE) $(SD_INCLUDE)
++FLAGS = -std=gnu17 -Wall -fPIC $(GTK_INCLUDE) $(SD_INCLUDE)
+ LIBS = $(GTK_LIB) $(SD_LIB) $(FFTW_LIB) -lm
+--- a/src/configure
++++ b/src/configure
+@@ -55,5 +55,3 @@
+-$CC ${PKG_INCLUDE} -c test.c -o test.o 2>& 5
+-$CC test.o -o test ${PKG_LIBS} -lfftw3 -lm 2>& 5
+-
+-if [ -e ./test ] && ./test
++if $CC ${PKG_INCLUDE} -c test.c -o test.o 2>& 5 &&
++   $CC test.o -o conftest ${PKG_LIBS} -lfftw3 -lm 2>& 5
+ then
+@@ -88,5 +86,3 @@
+-$CC ${PKG_INCLUDE} -c test.c -o test.o 2>& 5
+-$CC test.o -o test ${PKG_LIBS} -lrfftw -lfftw -lm 2>& 5
+-
+-if [ -e ./test ] && ./test
++if $CC ${PKG_INCLUDE} -c test.c -o test.o 2>& 5 &&
++   $CC test.o -o conftest ${PKG_LIBS} -lrfftw -lfftw -lm 2>& 5
+ then
+@@ -149,5 +145,3 @@
+-$CC ${PKG_INCLUDE} -c test.c -o test.o 2>& 5
+-$CC test.o -o test ${PKG_LIBS} -lasound 2>& 5
+-
+-if [ -e ./test ] && ./test 2>& 5
++if $CC ${PKG_INCLUDE} -c test.c -o test.o 2>& 5 &&
++   $CC test.o -o conftest ${PKG_LIBS} -lasound 2>& 5
+ then
+@@ -188,5 +182,3 @@
+-$CC ${PKG_INCLUDE} `esd-config --cflags` -c test.c -o test.o 2>& 5
+-$CC test.o -o test ${PKG_LIBS} `esd-config --libs` 2>& 5
+-
+-if [ -e ./test ] && ./test 2>& 5
++if $CC ${PKG_INCLUDE} `esd-config --cflags` -c test.c -o test.o 2>& 5 &&
++   $CC test.o -o conftest ${PKG_LIBS} `esd-config --libs` 2>& 5
+ then
+@@ -207,2 +199,2 @@
+-rm -f test test.o test.c
++rm -f conftest test.o test.c
+ exit 0
