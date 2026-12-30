@@ -158,87 +158,6 @@ theorem dynamic_ok (a : Aligned d e hs f) (t : Tidy (bytes d) f) {x : Shdr} (mem
 
 /-! # The needed versions -/
 
-/-- What the reference makes of the records of one library: each index that they list, with a name from the string table. -/
-theorem asks_are {strtab : List Std.U8} {s : Section} (is : strtab = field d s.start s.size) {stop : Nat} : ∀ (count q : Nat) {out out' : List (Nat × String)},
-    versionAsksFrom number (bytes d) s stop count q out = .ok out' →
-      (∀ p ∈ out', p ∈ out ∨ ∃ at_, p.2 = letters (spelled strtab at_)) ∧ (∀ p ∈ out, p ∈ out') ∧
-        ∀ k ∈ SystemLink.Stages.listed (bytes d) stop count q, ∃ n, (k,n) ∈ out'
-  | 0, _, _, _, run => by cases run; exact ⟨fun p h => .inl h,fun p h => h,fun k h => by simp [SystemLink.Stages.listed] at h⟩
-  | count+1, q, out, out', run => by
-    unfold versionAsksFrom at run
-    obtain ⟨_,_,run⟩ := CoreLink.bind_ok.mp run
-    obtain ⟨n,named,run⟩ := CoreLink.bind_ok.mp run
-    have name_ := (text_ok is named).2
-    dsimp only at run
-    unfold SystemLink.Stages.listed
-    dsimp only
-    split at run
-    · rename_i last
-      cases run
-      refine ⟨fun p h => ?_,fun p h => List.mem_cons_of_mem _ h,fun k h => ?_⟩
-      · rcases List.mem_cons.mp h with rfl | h
-        · exact .inr ⟨_,name_⟩
-        · exact .inl h
-      · split at h
-        · cases h
-        · rw [List.mem_singleton] at h
-          subst h; exact ⟨n,List.mem_cons_self⟩
-    · rename_i more
-      obtain ⟨a,b,c⟩ := asks_are is count _ run
-      refine ⟨fun p h => ?_,fun p h => b p (List.mem_cons_of_mem _ h),fun k h => ?_⟩
-      · rcases a p h with h | h
-        · rcases List.mem_cons.mp h with rfl | h
-          · exact .inr ⟨_,name_⟩
-          · exact .inl h
-        · exact .inr h
-      · split at h
-        · cases h
-        · rcases List.mem_cons.mp h with rfl | h
-          · exact ⟨n,b _ List.mem_cons_self⟩
-          · exact c k h
-
-/-- The same for the records of all libraries. -/
-theorem needs_are {strtab : List Std.U8} {s : Section} (is : strtab = field d s.start s.size) {stop : Nat} : ∀ (count p : Nat) {out out' : List (Nat × String)},
-    versionNeedsFrom number (bytes d) s stop count p out = .ok out' →
-      (∀ p ∈ out', p ∈ out ∨ ∃ at_, p.2 = letters (spelled strtab at_)) ∧ (∀ p ∈ out, p ∈ out') ∧
-        ∀ k ∈ SystemLink.Stages.asked (bytes d) stop count p, ∃ n, (k,n) ∈ out'
-  | 0, _, _, _, run => by cases run; exact ⟨fun p h => .inl h,fun p h => h,fun k h => by simp [SystemLink.Stages.asked] at h⟩
-  | count+1, p, out, out', run => by
-    unfold versionNeedsFrom at run
-    obtain ⟨_,_,run⟩ := CoreLink.bind_ok.mp run
-    obtain ⟨out1,asks,run⟩ := CoreLink.bind_ok.mp run
-    obtain ⟨a1,b1,c1⟩ := asks_are is _ _ asks
-    unfold SystemLink.Stages.asked
-    dsimp only
-    split at run
-    · rename_i last
-      cases run
-      refine ⟨a1,b1,fun k h => ?_⟩
-      split at h
-      · cases h
-      · rw [List.append_nil] at h; exact c1 k h
-    · rename_i more
-      obtain ⟨a,b,c⟩ := needs_are is count _ run
-      refine ⟨fun p h => ?_,fun p h => b p (b1 p h),fun k h => ?_⟩
-      · rcases a p h with h | h
-        · exact a1 p h
-        · exact .inr h
-      · split at h
-        · cases h
-        · rcases List.mem_append.mp h with h | h
-          · obtain ⟨n,h⟩ := c1 k h; exact ⟨n,b _ h⟩
-          · exact c k h
-
-theorem mem_lookup {β : Type} {k : Nat} : ∀ {l : List (Nat × β)} {n : β}, (k,n) ∈ l → ∃ m, l.lookup k = some m ∧ (k,m) ∈ l
-  | (j,x) :: l, n, h => by
-    rw [List.lookup_cons]
-    by_cases e : k = j
-    · subst e; exact ⟨x,by simp,List.mem_cons_self⟩
-    · rcases List.mem_cons.mp h with h | h
-      · exact absurd (congrArg Prod.fst h) e
-      · obtain ⟨m,a,b⟩ := mem_lookup h
-        exact ⟨m,by rw [show (k == j) = false by simpa using e]; exact a,List.mem_cons_of_mem _ b⟩
-
 /-- Bald can read the needed versions, and has a name for each index in them. -/
 theorem needs_read (host : Host σ) {d : Slice Std.U8} {hs : Slice Shdr} (layouts : NeededLayouts σ d.val) (at_ : NeededAt σ d.val)
     (a : Aligned d.val e hs.val f) (t : Tidy (bytes d.val) f) {dyn table : Section} (isDyn : f.sections.toList.find? (·.kind == 6) = some dyn)
@@ -383,11 +302,28 @@ theorem same_kinds (k : Nat) (g : Nat → Shdr → Section) (kinds : ∀ i h, (g
     have := ih (fun i => g (i+1)) fun i h => kinds (i+1) h
     by_cases e : x.sh_type.val = k <;> simp [e] at this ⊢ <;> exact this
 
-/-- Bald can read each table of a library that is tidy and that the reference reads. -/
+/-- LLD's check of the version tables accepts them. -/
+theorem checked_ok (a : Aligned d e hs f) (t : Tidy (bytes d) f) (s : Strict (bytes d) f) : Checked d hs := by
+  refine ⟨fun x mem kind => ?_,fun x mem kind => ?_⟩
+  · obtain ⟨i,m⟩ := a.mem mem
+    obtain ⟨⟨u,at_,eleven⟩,_⟩ := s.index _ m kind
+    rw [a.get] at at_
+    obtain ⟨y,hy,rfl⟩ := Option.map_eq_some_iff.mp at_
+    exact ⟨y,hy,eleven⟩
+  · obtain ⟨i,m⟩ := a.mem mem
+    have room := t.inside _ m (by show x.sh_type.val ≠ 8; omega)
+    rw [bytes_size] at room
+    obtain ⟨u,hu,strings,same_⟩ := a.text (t.needed _ m kind).1
+    have whole := s.needed _ m kind
+    rw [same_] at whole
+    exact ⟨room,u,hu,strings,whole⟩
+
+/-- Bald can read each table of a library that is tidy and that the reference reads. LLD mode asks for a bit more. -/
 theorem good_ok (host : Host σ) (defined_ : DefinedLayouts σ) (half : Casts σ U16.Insts.BytemuckPodPod 2 fun l x => x.val = unsigned l) {d : Slice Std.U8} {hs : Slice Shdr}
     (layouts : NeededLayouts σ d.val) (at_ : NeededAt σ d.val) (a : Aligned d.val e hs.val f) (t : Tidy (bytes d.val) f)
     (info : (Machine.format .x86).readInfo 3 62 (bytes d.val) 11 = .ok f) {symbols versions}
     (contents : SharedFile.contents .x86 (bytes d.val) f = .ok (symbols,versions)) {l : Library (σ := σ)} {names} (data : l.data = d) (sections : l.sections = hs)
+    (strict : l.lld = true → Strict (bytes d.val) f)
     (defs_ : parse_verdef (σ := σ) l.name d hs = ok (.Ok names)) (isNames : l.versions.val = names.val) (marks_ : parse_versym (σ := σ) l.name d hs = ok (.Ok l.versym)) :
     Good l := by
   have small := t.small
@@ -433,7 +369,7 @@ theorem good_ok (host : Host σ) (defined_ : DefinedLayouts σ) (half : Casts σ
   have only_ {x : Shdr} (mem : x ∈ l.sections.val) (kind : x.sh_type.val = 11) : x = h := by
     have : x ∈ l.sections.val.filter (fun h => h.sh_type.val = 11) := List.mem_filter.mpr ⟨mem,by simpa using kind⟩
     rw [one] at this; exact List.mem_singleton.mp this
-  refine ⟨fun x mem kind => ?_,fun x mem kind => dynamic_ok a t mem kind,fun x mem kind => ?_,⟨needed,parsed⟩,by rw [one]; exact Nat.le_refl 1,?_⟩
+  refine ⟨fun x mem kind => ?_,fun x mem kind yes => ((strict yes).symbols _ (a.mem mem).choose_spec kind).1,fun x mem kind => dynamic_ok a t mem kind,fun x mem kind => ?_,⟨needed,parsed⟩,by rw [one]; exact Nat.le_refl 1,?_⟩
   · obtain rfl := only_ mem kind
     obtain ⟨i,m⟩ := a.mem mem
     obtain ⟨h1,h2,h3,h4,text⟩ := t.symbols _ m kind
@@ -460,7 +396,7 @@ theorem good_ok (host : Host σ) (defined_ : DefinedLayouts σ) (half : Casts σ
       | succ n => rw [List.range'_succ,List.tail_cons,List.mem_range'_1]; omega
     obtain ⟨z,run⟩ := each j at_j
     have binding : f.symbols[j]!.binding = tb.syms.val[j].st_info.val / 16 := by unfold Relr.Elf.Objects.Symbol.binding; rw [row.info]
-    refine ⟨?_,fun n hn own there open_ big => ?_,fun n hn own none_ big => ?_⟩
+    refine ⟨?_,fun n hn own there open_ big => ?_,fun n hn own none_ big => ?_,fun yes low => ⟨?_,fun there open_ marked => ?_⟩⟩
     · obtain ⟨name_,named_,_⟩ := theirs.rows j (by rw [← theirs.count,size]; exact inside)
       have cell_ := found.rows.row j tb.syms.val[j] (List.getElem?_eq_getElem inside)
       have fits := found.rows.fits
@@ -497,6 +433,23 @@ theorem good_ok (host : Host σ) (defined_ : DefinedLayouts σ) (half : Casts σ
       rw [← n_] at asks_
       obtain ⟨w,hw,short⟩ := asks q hq _ asks_
       exact ⟨w,by show held (needsOf l).val _ = _; rw [← needsOf_ok parsed]; exact hw,short⟩
+    · rw [← binding]
+      have low : (UScalar.cast .Usize x.sh_info : Std.Usize).val ≤ j := low
+      rw [ParseRun.widened] at low
+      exact ((strict yes).symbols _ m kind).2 j (by rw [size]; exact inside) low
+    · obtain ⟨v,hv⟩ := Option.isSome_iff_exists.mp marked
+      have hv : l.versym = some v := hv
+      have long := count (Slice.len v) (by rw [hv]; rfl)
+      have here : j < v.val.length := by have : (Slice.len v).val = v.val.length := by simp
+                                         omega
+      have hn : l.versym.bind (·.val[j]?) = some v.val[j] := by rw [hv]; exact List.getElem?_eq_getElem here
+      obtain ⟨w,isW,n_⟩ := index j _ hn
+      refine ⟨_,hn,?_⟩
+      rw [n_]
+      have low : (UScalar.cast .Usize x.sh_info : Std.Usize).val ≤ j := low
+      rw [ParseRun.widened] at low
+      exact ((strict yes).index w (List.mem_of_find?_eq_some isW) (by simpa using List.find?_some isW)).2 j (by rw [size]; exact inside)
+        (((strict yes).symbols _ m kind).2 j (by rw [size]; exact inside) low) (by rw [row.sect]; exact fun h => there (UScalar.eq_of_val_eq h)) (by rw [row.other]; exact open_)
   · obtain ⟨i,m⟩ := a.mem mem
     have room := t.inside _ m kind
     rw [bytes_size] at room; exact room
@@ -513,13 +466,13 @@ structure Returning (σ : Type) [Foreign σ] [Calls σ] (d : List Std.U8) : Prop
   needed : NeededAt σ d
   raw : Casts σ U8.Insts.BytemuckPodPod 1 fun _ _ => True
 
-/-- Bald accepts a library in GNU mode if the reference reads it and its tables are as the ELF specification says. -/
-theorem complete {content : bald_dso_definitions.cell.MapCell (σ := σ) → Option bald_dso_definitions.Map} {d : Slice Std.U8} (assumed : Assumed σ d.val content)
+/-- Bald accepts a library if the reference reads it and its tables are as the ELF specification says. In LLD mode, they also have to be `strict`. -/
+theorem complete_any {content : bald_dso_definitions.cell.MapCell (σ := σ) → Option bald_dso_definitions.Map} {d : Slice Std.U8} (assumed : Assumed σ d.val content)
     (joins : Joins σ) (arena : Arena σ) (layouts : Layouts σ) (allocates : Allocates σ content) (returning : Returning σ d.val)
     (held : ∀ {T : Type} {copy : core.marker.Copy T} {o v s}, bald_arena_core.StorageOwner.retain_copy_slice (σ := σ) copy o v = ok s → s.val = v.val)
     {path own : String} {file : SharedFile} (reference : SharedFile.read path own (bytes d.val) = .ok file) (x86 : file.machine = .x86)
-    (tidy_ : SystemLink.Stages.tidy (bytes d.val) = true) (par storage) {nm : String} (named : nm.toByteArray.size ≤ Std.Usize.max) (fallback as_needed) :
-    ∃ u, SharedObject.parse_with_policy (σ := σ) par storage nm fallback d as_needed false = ok (.Ok u) := by
+    (tidy_ : SystemLink.Stages.tidy (bytes d.val) = true) {lld : Bool} (more : lld = true → SystemLink.Stages.strict (bytes d.val) = true) (par storage) {nm : String} (named : nm.toByteArray.size ≤ Std.Usize.max) (fallback as_needed) :
+    ∃ u, SharedObject.parse_with_policy (σ := σ) par storage nm fallback d as_needed lld = ok (.Ok u) := by
   unfold SharedFile.read at reference
   have run := unlabelled reference
   cases machine : Machine.ofFile (bytes d.val) with
@@ -537,8 +490,21 @@ theorem complete {content : bald_dso_definitions.cell.MapCell (σ := σ) → Opt
     returning.raw returning.file returning.defined_ (by have := t.small; rwa [bytes_size] at this) (headed_ok info t.even) (fun e hs headers_ => ?_) held par storage
     named fallback as_needed
   have a : Aligned d.val e hs.val f := ⟨headers_,sections_same headers_ theirs⟩
-  exact ⟨loaded_ok a t,versioned_ok a t,fun l names data sections _ defs_ isNames marks =>
-    good_ok assumed.host assumed.defined_ assumed.half assumed.needed returning.needed a t info contents data sections defs_ isNames marks⟩
+  have room := t.small
+  rw [bytes_size] at room
+  have wide : 2^63 ≤ Std.Usize.max := by
+    simp only [Usize.max,Usize.numBits_def,UScalarTy.numBits,assumed.host.wide]; decide
+  exact ⟨loaded_ok a t,versioned_ok a t,fun yes nm => check_accepts assumed.host room wide (checked_ok a t (strict_ok info (more yes))) nm,fun l names data sections isLld defs_ isNames marks =>
+    good_ok assumed.host assumed.defined_ assumed.half assumed.needed returning.needed a t info contents data sections (fun yes => strict_ok info (more (isLld.symm.trans yes))) defs_ isNames marks⟩
+
+/-- Bald accepts a library in GNU mode if the reference reads it and its tables are as the ELF specification says. -/
+theorem complete {content : bald_dso_definitions.cell.MapCell (σ := σ) → Option bald_dso_definitions.Map} {d : Slice Std.U8} (assumed : Assumed σ d.val content)
+    (joins : Joins σ) (arena : Arena σ) (layouts : Layouts σ) (allocates : Allocates σ content) (returning : Returning σ d.val)
+    (held : ∀ {T : Type} {copy : core.marker.Copy T} {o v s}, bald_arena_core.StorageOwner.retain_copy_slice (σ := σ) copy o v = ok s → s.val = v.val)
+    {path own : String} {file : SharedFile} (reference : SharedFile.read path own (bytes d.val) = .ok file) (x86 : file.machine = .x86)
+    (tidy_ : SystemLink.Stages.tidy (bytes d.val) = true) (par storage) {nm : String} (named : nm.toByteArray.size ≤ Std.Usize.max) (fallback as_needed) :
+    ∃ u, SharedObject.parse_with_policy (σ := σ) par storage nm fallback d as_needed false = ok (.Ok u) :=
+  complete_any (lld := false) assumed joins arena layouts allocates returning held reference x86 tidy_ (fun h => Bool.noConfusion h) par storage named fallback as_needed
 
 /-! # The claim -/
 
@@ -588,34 +554,40 @@ theorem filed (b : ByteArray) (small : b.size < 2^32) : ∃ d : Slice Std.U8, by
 
 open Classical in
 /-- What Bald knows about a library after its parser read this file. It returns nothing if the parser refuses the file. -/
-noncomputable def libraryOf (par : bald_par.Par) (storage : bald_input_storage.LinkStorage (σ := σ)) (path own : String) (b : ByteArray) :
+noncomputable def libraryIn (lld : Bool) (par : bald_par.Par) (storage : bald_input_storage.LinkStorage (σ := σ)) (path own : String) (b : ByteArray) :
     Option SystemLink.Stages.Library :=
   if h : ∃ (u : SharedObject (σ := σ)) (fallback d : Slice Std.U8), letters fallback.val = own ∧ bytes d.val = b ∧
-    SharedObject.parse_with_policy (σ := σ) par storage path fallback d false false = ok (.Ok u) then some (known h.choose) else none
+    SharedObject.parse_with_policy (σ := σ) par storage path fallback d false lld = ok (.Ok u) then some (known h.choose) else none
 
 /-- The hash table that Bald finds in this file leads to each visible definition. -/
-def Tables (par : bald_par.Par) (storage : bald_input_storage.LinkStorage (σ := σ)) (b : ByteArray) : Prop :=
+def TablesIn (lld : Bool) (par : bald_par.Par) (storage : bald_input_storage.LinkStorage (σ := σ)) (b : ByteArray) : Prop :=
   ∀ (path : String) (u : SharedObject (σ := σ)) (fallback d : Slice Std.U8), bytes d.val = b →
-    SharedObject.parse_with_policy (σ := σ) par storage path fallback d false false = ok (.Ok u) →
+    SharedObject.parse_with_policy (σ := σ) par storage path fallback d false lld = ok (.Ok u) →
     ∀ s : Source (σ := σ), u.defs.source = some s → Covers σ s.lookup
 
-/-- Bald's parser reads shared libraries as the claim about whole links says. -/
-theorem claim {content : bald_dso_definitions.cell.MapCell (σ := σ) → Option bald_dso_definitions.Map}
+/-- The same in GNU mode. -/
+noncomputable def libraryOf (par : bald_par.Par) (storage : bald_input_storage.LinkStorage (σ := σ)) : String → String → ByteArray → Option SystemLink.Stages.Library :=
+  libraryIn false par storage
+
+def Tables (par : bald_par.Par) (storage : bald_input_storage.LinkStorage (σ := σ)) : ByteArray → Prop := TablesIn false par storage
+
+/-- Bald's parser reads shared libraries as the claim about whole links says, in both modes. -/
+theorem claim_any {content : bald_dso_definitions.cell.MapCell (σ := σ) → Option bald_dso_definitions.Map}
     (assumed : ∀ d : Slice Std.U8, Assumed σ d.val content) (returning : ∀ d : Slice Std.U8, Returning σ d.val)
     (joins : Joins σ) (arena : Arena σ) (layouts : Layouts σ) (allocates : Allocates σ content)
     (held : ∀ {T : Type} {copy : core.marker.Copy T} {o v s}, bald_arena_core.StorageOwner.retain_copy_slice (σ := σ) copy o v = ok s → s.val = v.val)
-    (par storage) : SystemLink.Stages.LibraryClaim (libraryOf (σ := σ) par storage) (Tables (σ := σ) par storage) where
-  sound path own b f l reference x86 intact_ tables run := by
-    unfold libraryOf at run
+    (lld par storage) : SystemLink.Stages.LibraryClaimIn lld (libraryIn (σ := σ) lld par storage) (TablesIn (σ := σ) lld par storage) where
+  sound path own b f l reference x86 intact_ named tables run := by
+    unfold libraryIn at run
     split at run
     · rename_i h
       cases run
       obtain ⟨fallback,d,rfl,rfl,parsed⟩ := h.choose_spec
       have small := intact_small intact_
       rw [bytes_size] at small
-      exact sound (assumed d) joins arena layouts allocates held (by omega) parsed (tables _ _ _ _ rfl parsed) reference x86 intact_
+      exact sound_any (assumed d) joins arena layouts allocates held (by omega) parsed (tables _ _ _ _ rfl parsed) reference x86 intact_ named
     · cases run
-  complete path own b f p o reference x86 tidy_ := by
+  complete path own b f p o reference x86 tidy_ more := by
     obtain ⟨fallback,rfl⟩ := lettered o
     have small : b.size < 2^32 := by
       unfold SystemLink.Stages.tidy at tidy_
@@ -631,10 +603,21 @@ theorem claim {content : bald_dso_definitions.cell.MapCell (σ := σ) → Option
       have wide := (assumed d).host.wide
       simp only [Usize.max,Usize.numBits_def,UScalarTy.numBits,wide]
       omega
-    obtain ⟨u,run⟩ := complete (assumed d) joins arena layouts allocates (returning d) held reference x86 tidy_ par storage named fallback false
-    unfold libraryOf
+    obtain ⟨u,run⟩ := complete_any (assumed d) joins arena layouts allocates (returning d) held reference x86 tidy_ more par storage named fallback false
+    unfold libraryIn
     rw [dite_eq_left ⟨u,fallback,d,rfl,rfl,run⟩]; rfl
 
+/-- Bald's parser reads shared libraries as the claim about whole links says. -/
+theorem claim {content : bald_dso_definitions.cell.MapCell (σ := σ) → Option bald_dso_definitions.Map}
+    (assumed : ∀ d : Slice Std.U8, Assumed σ d.val content) (returning : ∀ d : Slice Std.U8, Returning σ d.val)
+    (joins : Joins σ) (arena : Arena σ) (layouts : Layouts σ) (allocates : Allocates σ content)
+    (held : ∀ {T : Type} {copy : core.marker.Copy T} {o v s}, bald_arena_core.StorageOwner.retain_copy_slice (σ := σ) copy o v = ok s → s.val = v.val)
+    (par storage) : SystemLink.Stages.LibraryClaim (libraryOf (σ := σ) par storage) (Tables (σ := σ) par storage) :=
+  SystemLink.Stages.libraryClaim_gnu.mp (claim_any assumed returning joins arena layouts allocates held false par storage)
+
+#print axioms claim_any
+#print axioms complete_any
+#print axioms checked_ok
 #print axioms claim
 #print axioms complete
 #print axioms defs_read

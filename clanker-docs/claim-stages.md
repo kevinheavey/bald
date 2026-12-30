@@ -287,7 +287,7 @@ The theorems about Bald's Rust mostly assume GNU mode (`lld = false`). On 2026-1
 | --- | --- | --- |
 | Options (128) | | all of `CommandClaim`, through `Plain` (`More.flavor`) |
 | Objects (79) | [sections, symbols and names](../verification/aeneas/ParseReads.lean) (`object_file_reads_any`, `object_file_names_any`), [relocations](../verification/aeneas/ReaderFile.lean) (`object_file_relocations_any`) and [groups](../verification/aeneas/GroupTables.lean) (`object_file_groups_any`), [under two conditions](#objects-in-lld-mode). [What the parser accepts](../verification/aeneas/ObjectParses.lean) (`object_accepts_any`) | |
-| Libraries (121) | the definitions of a library (`Read` in `DsoLibrary`) | the names that it needs, and so `sound` and `complete` |
+| Libraries (121) | all of `LibraryClaimIn` ([claim](../verification/aeneas/DsoComplete.lean), `claim_any`), [under two more conditions](#shared-libraries-in-lld-mode) | |
 | Selection (122) | version rules for a finite family of scripts (`VersionRuleJoin`) | archives (`scan_loads`), the library of a name (`same_library`), names of the linker (`MarkedNames`) |
 | Slots (123) | names of one resolver (`one_slot_lld`) | which undefined names are reported (`CollectedUses`) |
 | Tables (124) | hash and version tables | the list of tags (`DynamicTags`) |
@@ -412,7 +412,7 @@ is read-only once loaded, and how it meets a tentative definition of the program
 - `complete`: Bald reads what the Lean linker reads, if the tables have the form of the ELF specification (`tidy`). The path and the recorded name have to be
   `Spelt`: each letter stands for a byte, and there are fewer than 2^32 of them. A Lean `String` could hold others, but no command or file can.
 
-Both are proved ([claim](../verification/aeneas/DsoComplete.lean)) for the parser as Bald ships it, in GNU mode. The end-to-end claim has to carry the
+Both are proved ([claim](../verification/aeneas/DsoComplete.lean)) for the parser as Bald ships it, in GNU mode and [in LLD mode](#shared-libraries-in-lld-mode). The end-to-end claim has to carry the
 assumption that every shared library of the command is `intact` and `tidy`: no linker writes others, unless they have 4 GiB or more.
 
 `complete` also has to know that the code outside of the translation returns, which is one structure, `Returning`:
@@ -444,6 +444,18 @@ test runs, takes the names from `Definitions::keys`. If no name has two definiti
 Otherwise `keys` walks the map, and gives the same names once each, in an order about which nothing is proved (`map_keys`). `Definitions` fills its records lazily through atomics and raw
 pointers, for which the proof has a model ([assumptions](lean-linker-roadmap.md#stream-121-shared-libraries-as-inputs)).
 Which libraries Bald keeps depends on the definitions of all inputs. `Resolved.loads` states it, and it belongs to the stage that selects files (122).
+
+### Shared libraries in LLD mode
+
+`LibraryClaimIn lld` is the same claim for either mode, and `claim_any` proves it. As LLD, Bald reads a library a little differently, so the claim asks more of the file:
+
+- `sound` also needs `wellNamed`. Bald as LLD keeps an own name that is empty, where the Lean linker takes the name of the file. And if a symbol asks for a version whose number is
+  left out in the table of needed versions, but isn't behind its end, Bald as LLD asks for an empty version. In GNU mode it refuses the library.
+- `complete` also needs `strict`, which has LLD's own checks: there is a local symbol, and none after the first global one. No definition is local by its version.
+  The version indexes belong to a table of dynamic symbols. And the records of needed versions are as many as the table says, one behind the other.
+  LLD's check of these records (`bald_input_policy::versions::check`) is translated and proved, too, so LLD mode assumes nothing more about Bald.
+
+All 686 libraries of an Ubuntu 24.04 system meet both conditions, and so do those that [the test](../verification/library_stage.py) links. The test compares both modes with the Lean linker.
 
 ### Definitions in libraries
 

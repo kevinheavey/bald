@@ -236,8 +236,8 @@ theorem texts_accepts (host : Host σ) (calls : FileCalls σ) (raw : Casts σ U8
 
 theorem sections_accepts (host : Host σ) (calls : FileCalls σ) (arena : Arena σ) (raw : Casts σ U8.Insts.BytemuckPodPod 1 fun _ _ => True) {d : Slice Std.U8}
     (byte : CastsAt σ U8.Insts.BytemuckPodPod 1 1 d.val) {hs : Slice Shdr}
-    (inside : ∀ h ∈ hs.val, h.sh_type.val ≠ 8 → h.sh_offset.val + h.sh_size.val ≤ d.val.length) (st) {e : Ehdr} (other : e.e_machine ≠ bald_elf_types.EM_PPC) (common) :
-    Gives (warnings.sections (σ := σ) st d hs e false common) fun r => ∃ v, r = .Ok v := by
+    (inside : ∀ h ∈ hs.val, h.sh_type.val ≠ 8 → h.sh_offset.val + h.sh_size.val ≤ d.val.length) (st) {e : Ehdr} (other : e.e_machine ≠ bald_elf_types.EM_PPC) (lld common) :
+    Gives (warnings.sections (σ := σ) st d hs e lld common) fun r => ∃ v, r = .Ok v := by
   have leaf (g : Slice Std.U8) (w : alloc.vec.Vec (Slice Std.U8 × Slice Std.U8)) : Gives (do
       let s ← bald_input_storage.LinkStorage.with_arena (σ := σ)
         warnings.sections.closure_3.Insts.CoreOpsFunctionFnOnceTupleMut11LinkArenaShared2Sections st (w,hs,g,e,common)
@@ -265,23 +265,25 @@ theorem sections_accepts (host : Host σ) (calls : FileCalls σ) (arena : Arena 
       refine .plain (.plain (.plain (.maybe .nothing fun z _ => ?_)))
       simp only [core.slice.Slice.get,core.slice.index.SliceIndexRangeUsizeSlice.get]
       split <;> exact ⟨_,rfl,trivial⟩) fun strings _ _ => ?_
+  refine .either (fun _ => .plain (.either (fun _ => leaf _ _) fun _ => leaf _ _)) fun _ => ?_
   cases strings with
-  | none => exact .plain (leaf _ _)
+  | none => exact .plain (.either (fun _ => leaf _ _) fun _ => leaf _ _)
   | some t =>
     refine .plain ?_
     obtain ⟨o,found⟩ := calls.search t _
     refine .next ⟨_,found,trivial⟩ fun o _ (_ : True) => ?_
-    refine .either (fun _ => ?_) fun _ => .plain (leaf _ _)
+    refine .either (fun _ => ?_) fun _ => .plain (.either (fun _ => leaf _ _) fun _ => leaf _ _)
     obtain ⟨w,read,_⟩ := texts_accepts host calls raw byte inside t
     refine .next ⟨_,read,rfl⟩ fun x _ (x_ : _ = _) => ?_
     subst x_
-    exact .plain (.plain (leaf _ _))
+    exact .plain (.plain (.either (fun _ => leaf _ _) fun _ => leaf _ _))
 
 /-- What the tables of a tidy library look like to Bald. -/
 structure Good (l : Library (σ := σ)) : Prop where
   symbols : ∀ x ∈ l.sections.val, x.sh_type.val = 11 → Symbols_ l.data.val l.sections.val (l.versym.map Slice.len) x ∧
     ∀ t : Tables, Found (σ := σ) l.data.val l.ehdr l.sections.val x (l.versym.map Slice.len) t →
       ∀ i (h : i < t.syms.val.length), 1 ≤ i → Readable (σ := σ) ⟨l,t.syms,t.strtab,UScalar.cast .Usize x.sh_info⟩ i t.syms.val[i]
+  starts : ∀ x ∈ l.sections.val, x.sh_type.val = 11 → l.lld = true → x.sh_info.val ≠ 0
   dynamic : ∀ x ∈ l.sections.val, x.sh_type.val = 6 → Dynamic_ l.data.val l.sections.val x
   inside : ∀ h ∈ l.sections.val, h.sh_type.val ≠ 8 → h.sh_offset.val + h.sh_size.val ≤ l.data.val.length
   needs : ∃ names, parse_verneed (σ := σ) l.data l.sections = ok names
@@ -297,7 +299,7 @@ structure TablesAt (σ : Type) [Foreign σ] [Calls σ] (d : List Std.U8) : Prop 
 open bald_dso_gnu_hash (TableCalls) in
 theorem tables_accept (host : Host σ) (joins : Joins σ) (calls : FileCalls σ)
     {content : bald_dso_definitions.cell.MapCell (σ := σ) → Option bald_dso_definitions.Map} (cells : bald_dso_definitions.Cells σ content) (allocates : Allocates σ content) (tables : TableCalls σ) (layouts : Layouts σ)
-    (raw : Casts σ U8.Insts.BytemuckPodPod 1 fun _ _ => True) {r : FileTables (σ := σ)} (gnu : r.library.lld = false) (small : r.library.data.val.length < 2^32)
+    (raw : Casts σ U8.Insts.BytemuckPodPod 1 fun _ _ => True) {r : FileTables (σ := σ)} (small : r.library.data.val.length < 2^32)
     (wide : 2^63 ≤ Std.Usize.max) (at_ : TablesAt σ r.library.data.val) (good : Good r.library) {symbols dynamic}
     (few : symbols.strong_undefs.val.length = 0) (within : dynamic.Within 0) :
     ∃ symbols' dynamic', read_tables (σ := σ) FileTables.Insts.Bald_dynamicReadTables r.library.sections r symbols dynamic = ok (.Ok (),symbols',dynamic') := by
@@ -344,7 +346,7 @@ theorem tables_accept (host : Host σ) (joins : Joins σ) (calls : FileCalls σ)
         rw [ite_eq_right (by omega)] at n6
         obtain ⟨table,readable⟩ := good.symbols h mem kind
         have refs := within.refs
-        obtain ⟨sy',refs',run,refs'_⟩ := read_symbols_accepts host joins calls.toScanCalls cells allocates tables layouts.sym raw gnu small wide at_.sym at_.byte table
+        obtain ⟨sy',refs',run,refs'_⟩ := read_symbols_accepts host joins calls.toScanCalls cells allocates tables layouts.sym raw small wide at_.sym at_.byte table (good.starts h mem kind)
           (fun g mem kind => good.inside g mem (by omega)) good.needs readable r.par (few.resolve_left (by omega)) (refs := dy.refs) (by omega)
         have run : FileTables.Insts.Bald_dynamicReadTables.symbols (σ := σ) r h sy dy.refs = ok (.Ok (),sy',refs') := run
         simp only [run,Std.bind_ok,uncurry]
@@ -354,7 +356,7 @@ theorem tables_accept (host : Host σ) (joins : Joins σ) (calls : FileCalls σ)
         have kind : h.sh_type.val = 6 := by rw [kind]; rfl
         rw [ite_eq_right (by omega)] at n11
         rw [ite_eq_left kind] at n6
-        obtain ⟨dy',run,w⟩ := read_dynamic_accepts host calls.scans layouts.dyn gnu at_.dyn small wide (good.dynamic h mem kind) within (by omega)
+        obtain ⟨dy',run,w⟩ := read_dynamic_accepts host calls.scans layouts.dyn at_.dyn small wide (good.dynamic h mem kind) within (by omega)
         have run : FileTables.Insts.Bald_dynamicReadTables.dynamic (σ := σ) r h dy = ok (.Ok (),dy') := run
         simp only [run,Std.bind_ok,uncurry]
         exact ⟨_,_,rfl,few.imp (by omega) id,w.more (by omega)⟩

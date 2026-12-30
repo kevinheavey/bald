@@ -118,8 +118,8 @@ theorem lengths {T : Type} {v : Option (Slice T)} {o}
 theorem read_symbols_ok (host : Host σ) (joins : Joins σ) (layout : Casts σ bald_elf_abi.Sym.Insts.BytemuckPodPod 24 SymOf) {content}
     (allocates : Allocates σ content) {l : Library (σ := σ)} (small : l.data.val.length < 24 * 2^32) {par h symbols refs symbols' refs'}
     (run : l.read_symbols (σ := σ) par h symbols refs = ok (.Ok (),symbols',refs')) :
-    ∃ t s, Read content l h t symbols'.defs s ∧ (l.lld = false → ∃ asks, named_refs refs' = named_refs refs ++ asks ∧
-      Asked s.lookup (needsOf l).val (List.range' 1 (t.syms.val.length - 1)) asks) := by
+    ∃ t s, Read content l h t symbols'.defs s ∧ (∃ asks, named_refs refs' = named_refs refs ++ asks ∧
+      Asked l.lld s.lookup (needsOf l).val (List.range' 1 (t.syms.val.length - 1)) asks) := by
   unfold Library.read_symbols at run
   peel run with o lens
   peel run with r tables
@@ -181,9 +181,9 @@ theorem read_symbols_ok (host : Host σ) (joins : Joins σ) (layout : Casts σ b
       rw [again] at finished
       exact listed_ok joins ⟨by rw [a2]; exact last,by rw [a1]; exact zero⟩ finished collected.sound collected.names collected.written
   refine ⟨t,s,?_⟩
-  have asks_ : l.lld = false → ∃ asks, named_refs refs1 = named_refs refs ++ asks ∧
-      Asked s.lookup (needsOf l).val (List.range' 1 (t.syms.val.length - 1)) asks := fun gnu =>
-    ⟨_,by rw [named_refs,extend_ok more2,List.map_append]; rfl,by rw [b3,← a1]; exact collected.asks gnu⟩
+  have asks_ : ∃ asks, named_refs refs1 = named_refs refs ++ asks ∧
+      Asked l.lld s.lookup (needsOf l).val (List.range' 1 (t.syms.val.length - 1)) asks :=
+    ⟨_,by rw [named_refs,extend_ok more2,List.map_append]; rfl,by rw [b3,← a1]; exact collected.asks⟩
   rcases tested run with ⟨_,run⟩ | ⟨_,run⟩
   · rcases tested run with ⟨_,run⟩ | ⟨_,run⟩
     · peel run with w any_

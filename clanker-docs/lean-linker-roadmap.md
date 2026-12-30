@@ -3661,10 +3661,11 @@ describes. Leave their modules (`Driver*` and those that the inventory names) to
   That the Lean linker writes a file for it is only tested.
 - [What each stage lacks](claim-stages.md#lld-mode). The first, reading objects, is proved for [all but two rare kinds of objects](claim-stages.md#objects-in-lld-mode): sections, symbols, names, relocations and groups.
   Bald [accepts every object](claim-stages.md#objects-in-lld-mode) that the Lean linker reads and that isn't on a list (`object_accepts_any`).
+- [The claim about shared libraries as inputs](claim-stages.md#shared-libraries-in-lld-mode) holds in LLD mode, too, for libraries as linkers write them (`claim_any`).
 
 **Next:**
 
-1. Shared libraries (`DsoClaim.sound`) and the choice of definitions (`same_library`) in LLD mode.
+1. The choice of definitions (`same_library`) in LLD mode.
 2. Let the Lean linker link what it refuses only in LLD mode: two unwind records for one function, and optional limits of removed sections in a shared object.
 
 **Done when** the claim covers the default mode, and the list says what each stage still lacks there.

@@ -1,4 +1,5 @@
 import DsoIntact
+import DsoNamed
 import DsoHashTable
 
 /-! What Bald knows about a library after it read it, and that this is what the reference reads. -/
@@ -251,10 +252,10 @@ def Looks (u : SharedObject (σ := σ)) (file : SharedFile) : Prop := ∀ k : Sl
 
 /-- What the parser returned is what the reference reads from the same file. -/
 theorem known_reads {content : cell.MapCell (σ := σ) → Option Map} {d fallback : Slice Std.U8} (assumed : Assumed σ d.val content)
-    {u : SharedObject (σ := σ)} {e : Ehdr} {hs : Slice Shdr} {names index} (comes : Comes content d fallback u e hs names index)
+    {u : SharedObject (σ := σ)} {e : Ehdr} {hs : Slice Shdr} {names index lld} (comes : Comes lld content d fallback u e hs names index)
     (small : d.val.length < 24 * 2^32) (tables : ∀ s : Source (σ := σ), u.defs.source = some s → Covers σ s.lookup)
     {path : String} {file : SharedFile} (run : SharedFile.read path (letters fallback.val) (bytes d.val) = .ok file) (x86 : file.machine = .x86)
-    (ok_ : intact (bytes d.val) file = true) : (known u).Reads file ∧ Looks u file := by
+    (ok_ : intact (bytes d.val) file = true) (strict : lld = true → SystemLink.Stages.wellNamed (bytes d.val) = true) : (known u).Reads file ∧ Looks u file := by
   unfold SharedFile.read at run
   have run := unlabelled run
   cases machine : Machine.ofFile (bytes d.val) with
@@ -293,6 +294,10 @@ theorem known_reads {content : cell.MapCell (σ := σ) → Option Map} {d fallba
   have identity_ := identity_ok (fallback := fallback.val) isDyn' linked a2 a3 a6 (few) identity
   have bare : ∀ (y : Says), y.bare.soname = y.soname ∧ y.bare.needed = y.needed ∧ y.bare.runpath = y.runpath ∧ y.bare.rpath = y.rpath := fun _ => ⟨rfl,rfl,rfl,rfl⟩
   rw [isLld] at a8
+  have a8 : x = (Says.nothing.all false strs xs).bare := by
+    cases lld with
+    | false => exact a8
+    | true => rwa [Says.all_same ((wellNamed_ok info (strict rfl)).spelt isDyn' linked a2 a3 a5 a6)] at a8
   obtain ⟨b1,b2,b3,b4⟩ := bare (Says.nothing.all false strs xs)
   rw [← a8] at b1 b2 b3 b4
   dsimp only at identity_
@@ -303,6 +308,7 @@ theorem known_reads {content : cell.MapCell (σ := σ) → Option Map} {d fallba
     obtain rfl : y = section_ n g := Option.some.inj (hy.symm.trans isDyn')
     obtain rfl : t = section_ g.sh_link.val t6 := Option.some.inj (ht.symm.trans linked)
     rw [bytes_size]; exact a5⟩ isData isSections isDyn' linked isNeeds same_ each are (by rw [read.syms]; exact asked_)
+    (fun yes _ h => (wellNamed_ok info (strict yes)).listed same_ isNeeds h)
   have syms : s.lookup.syms.val.length = f.symbols.size := same_.count.symm
   have rest : (List.range f.symbols.size).tail = List.range' 1 (t.syms.val.length - 1) := by
     rw [same_.count,read.syms,List.range_eq_range']
@@ -544,6 +550,33 @@ theorem known_reads {content : cell.MapCell (σ := σ) → Option Map} {d fallba
     · rw [eq] at mem; exact List.contains_iff_mem.mpr mem
     · rw [eq]; exact List.contains_iff_mem.mpr mem
 
+/-- If Bald accepts a library and the reference reads the same file, both read the same from it. The library has to be as
+linkers write it, and its hash table has to lead to its definitions. In LLD mode, its names also have to be `wellNamed`. -/
+theorem sound_any {content : cell.MapCell (σ := σ) → Option Map} {par storage nm} {fallback d : Slice Std.U8} {as_needed lld : Bool}
+    (assumed : Assumed σ d.val content) (joins : Joins σ) (arena : Arena σ) (layouts : Layouts σ) (allocates : Allocates σ content)
+    (held : ∀ {T : Type} {copy : core.marker.Copy T} {o v s}, bald_arena_core.StorageOwner.retain_copy_slice (σ := σ) copy o v = ok s → s.val = v.val)
+    (small : d.val.length < 24 * 2^32) {u : SharedObject (σ := σ)}
+    (parsed : SharedObject.parse_with_policy (σ := σ) par storage nm fallback d as_needed lld = ok (.Ok u))
+    (tables : ∀ s : Source (σ := σ), u.defs.source = some s → Covers σ s.lookup) {path : String} {file : SharedFile}
+    (reference : SharedFile.read path (letters fallback.val) (bytes d.val) = .ok file) (x86 : file.machine = .x86)
+    (tidy_ : intact (bytes d.val) file = true)
+    (strict : lld = true → SystemLink.Stages.wellNamed (bytes d.val) = true) : (known u).Reads file := by
+  obtain ⟨_,_,_,_,comes⟩ := parse_ok assumed.host joins arena layouts allocates held small parsed
+  exact (known_reads assumed comes small tables reference x86 tidy_ strict).1
+
+/-- Under the same conditions, each lookup in the library gives what the reference has. -/
+theorem looked_any {content : cell.MapCell (σ := σ) → Option Map} {par storage nm} {fallback d : Slice Std.U8} {as_needed lld : Bool}
+    (assumed : Assumed σ d.val content) (joins : Joins σ) (arena : Arena σ) (layouts : Layouts σ) (allocates : Allocates σ content)
+    (held : ∀ {T : Type} {copy : core.marker.Copy T} {o v s}, bald_arena_core.StorageOwner.retain_copy_slice (σ := σ) copy o v = ok s → s.val = v.val)
+    (small : d.val.length < 24 * 2^32) {u : SharedObject (σ := σ)}
+    (parsed : SharedObject.parse_with_policy (σ := σ) par storage nm fallback d as_needed lld = ok (.Ok u))
+    (tables : ∀ s : Source (σ := σ), u.defs.source = some s → Covers σ s.lookup) {path : String} {file : SharedFile}
+    (reference : SharedFile.read path (letters fallback.val) (bytes d.val) = .ok file) (x86 : file.machine = .x86)
+    (tidy_ : intact (bytes d.val) file = true)
+    (strict : lld = true → SystemLink.Stages.wellNamed (bytes d.val) = true) : Looks u file := by
+  obtain ⟨_,_,_,_,comes⟩ := parse_ok assumed.host joins arena layouts allocates held small parsed
+  exact (known_reads assumed comes small tables reference x86 tidy_ strict).2
+
 /-- If Bald accepts a library in GNU mode and the reference reads the same file, both read the same from it. The library has to be as
 linkers write it, and its hash table has to lead to its definitions. -/
 theorem sound {content : cell.MapCell (σ := σ) → Option Map} {par storage nm} {fallback d : Slice Std.U8} {as_needed : Bool}
@@ -553,9 +586,8 @@ theorem sound {content : cell.MapCell (σ := σ) → Option Map} {par storage nm
     (parsed : SharedObject.parse_with_policy (σ := σ) par storage nm fallback d as_needed false = ok (.Ok u))
     (tables : ∀ s : Source (σ := σ), u.defs.source = some s → Covers σ s.lookup) {path : String} {file : SharedFile}
     (reference : SharedFile.read path (letters fallback.val) (bytes d.val) = .ok file) (x86 : file.machine = .x86)
-    (tidy_ : intact (bytes d.val) file = true) : (known u).Reads file := by
-  obtain ⟨_,_,_,_,comes⟩ := parse_ok assumed.host joins arena layouts allocates held small parsed
-  exact (known_reads assumed comes small tables reference x86 tidy_).1
+    (tidy_ : intact (bytes d.val) file = true) : (known u).Reads file :=
+  sound_any assumed joins arena layouts allocates held small parsed tables reference x86 tidy_ nofun
 
 /-- Under the same conditions, each lookup in the library gives what the reference has. -/
 theorem looked {content : cell.MapCell (σ := σ) → Option Map} {par storage nm} {fallback d : Slice Std.U8} {as_needed : Bool}
@@ -565,10 +597,11 @@ theorem looked {content : cell.MapCell (σ := σ) → Option Map} {par storage n
     (parsed : SharedObject.parse_with_policy (σ := σ) par storage nm fallback d as_needed false = ok (.Ok u))
     (tables : ∀ s : Source (σ := σ), u.defs.source = some s → Covers σ s.lookup) {path : String} {file : SharedFile}
     (reference : SharedFile.read path (letters fallback.val) (bytes d.val) = .ok file) (x86 : file.machine = .x86)
-    (tidy_ : intact (bytes d.val) file = true) : Looks u file := by
-  obtain ⟨_,_,_,_,comes⟩ := parse_ok assumed.host joins arena layouts allocates held small parsed
-  exact (known_reads assumed comes small tables reference x86 tidy_).2
+    (tidy_ : intact (bytes d.val) file = true) : Looks u file :=
+  looked_any assumed joins arena layouts allocates held small parsed tables reference x86 tidy_ nofun
 
+#print axioms sound_any
+#print axioms looked_any
 #print axioms sound
 #print axioms looked
 #print axioms about_ok

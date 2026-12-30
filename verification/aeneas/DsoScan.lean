@@ -10,12 +10,12 @@ open bald_dso_gnu_hash (Lookup)
 open bald_dso_definitions bald_dso_tables
 variable {σ : Type} [Foreign σ] [Calls σ]
 
-/-- This part has the names of these symbols, in order. In GNU mode, it also has the names that they ask others for. -/
+/-- This part has the names of these symbols, in order, and the names that they ask others for. -/
 structure Collected (d : Dynsyms (σ := σ)) (l : Lookup) (is : List Nat) (part : DynsymPart) : Prop where
   sound : ∀ r ∈ part.keys.runs, r.Sound
   names : part.keys.runs.flatMap KeyListBuilder.names = is.flatMap (plainAt l)
   written : part.keys.runs.flatMap KeyListBuilder.written = is.flatMap (versionedAt l)
-  asks : d.library.lld = false → Asked l (needsOf d.library).val is (named_refs part.refs)
+  asks : Asked d.library.lld l (needsOf d.library).val is (named_refs part.refs)
 
 /-- The versions that a scan has kept are those of the library. -/
 def Kept (d : Dynsyms (σ := σ)) (part : DynsymPart) : Prop := part.verneed_names = none ∨ part.verneed_names = some (needsOf d.library)
@@ -37,14 +37,14 @@ theorem new_ok {n total bytes : Std.Usize} {versioned : Bool} {keys : KeyListBui
 theorem read_ok (host : Host σ) (joins : Joins σ) {d : Dynsyms (σ := σ)} {l : Lookup} (tables : Matches d l) {i : Std.Usize} (here : i.val < d.syms.val.length)
     (small : i.val < 2^32) {part part' : DynsymPart} (sound : part.keys.Sound)
     (run : Dynsyms.Insts.Bald_dynamicReadSymbol.read d i part = ok (.Ok (),part')) : Adds l i.val d.syms.val[i.val] part.keys part'.keys ∧
-      (d.library.lld = false → Kept d part → Refs (needsOf d.library) (asksOf l (needsOf d.library).val i.val d.syms.val[i.val]) part part' ∧
-        (Wants l i.val d.syms.val[i.val] → 1 < versionOf l i.val → held (needsOf d.library).val (versionOf l i.val) ≠ none)) := by
+      (Kept d part → Refs (needsOf d.library) (asksOf d.library.lld l (needsOf d.library).val i.val d.syms.val[i.val]) part part' ∧
+        (Wants l i.val d.syms.val[i.val] → 1 < versionOf l i.val → meant d.library.lld (needsOf d.library).val (versionOf l i.val) ≠ none)) := by
   unfold Dynsyms.Insts.Bald_dynamicReadSymbol.read at run
   simp only [again] at run
   peel run with y got
   obtain ⟨y',at_,isY⟩ := Straight.result (Slice.index_usize_spec d.syms i here)
   rw [← isY,← same (got.symm.trans at_)]
-  exact ⟨symbol_ok host tables run small sound,fun gnu kept => refs_ok host joins tables gnu (fun _ => needsOf_ok) run kept⟩
+  exact ⟨symbol_ok host tables run small sound,fun kept => refs_ok host joins tables (fun _ => needsOf_ok) run kept⟩
 
 theorem scan_into_ok (host : Host σ) (joins : Joins σ) {d : Dynsyms (σ := σ)} {l : Lookup} (tables : Matches d l) (syms : l.syms = d.syms)
     (small : d.syms.val.length < 2^32) {range : core.ops.range.Range Std.Usize} (inside : range.end.val ≤ d.syms.val.length)
@@ -53,7 +53,7 @@ theorem scan_into_ok (host : Host σ) (joins : Joins σ) {d : Dynsyms (σ := σ)
     part'.keys.Sound ∧ part'.keys.later = part.keys.later ∧
       part'.keys.names = part.keys.names ++ (spanned range).flatMap (plainAt l) ∧
       part'.keys.written = part.keys.written ++ (spanned range).flatMap (versionedAt l) ∧
-      (d.library.lld = false → Kept d part → named_refs part.refs = [] → Asked l (needsOf d.library).val (spanned range) (named_refs part'.refs)) := by
+      (Kept d part → named_refs part.refs = [] → Asked d.library.lld l (needsOf d.library).val (spanned range) (named_refs part'.refs)) := by
   unfold scan_into at run
   simp only [again] at run
   peel run with r looped
@@ -63,14 +63,14 @@ theorem scan_into_ok (host : Host σ) (joins : Joins σ) {d : Dynsyms (σ := σ)
   refine loop_ok (fun x : core.ops.range.Range Std.Usize × DynsymPart => x.1.end = range.end ∧ x.2.keys.Sound ∧ x.2.keys.later = part.keys.later ∧
       x.2.keys.names ++ (spanned x.1).flatMap (plainAt l) = part.keys.names ++ (spanned range).flatMap (plainAt l) ∧
       x.2.keys.written ++ (spanned x.1).flatMap (versionedAt l) = part.keys.written ++ (spanned range).flatMap (versionedAt l) ∧
-      (d.library.lld = false → Kept d part → named_refs part.refs = [] → Kept d x.2 ∧
-        ∃ done_, spanned range = done_ ++ spanned x.1 ∧ Asked l (needsOf d.library).val done_ (named_refs x.2.refs)))
+      (Kept d part → named_refs part.refs = [] → Kept d x.2 ∧
+        ∃ done_, spanned range = done_ ++ spanned x.1 ∧ Asked d.library.lld l (needsOf d.library).val done_ (named_refs x.2.refs)))
     (fun x => x.1.end.val - x.1.start.val)
     (fun u => u.1 = .Ok () → u.2.keys.Sound ∧ u.2.keys.later = part.keys.later ∧
       u.2.keys.names = part.keys.names ++ (spanned range).flatMap (plainAt l) ∧
       u.2.keys.written = part.keys.written ++ (spanned range).flatMap (versionedAt l) ∧
-      (d.library.lld = false → Kept d part → named_refs part.refs = [] → Asked l (needsOf d.library).val (spanned range) (named_refs u.2.refs)))
-    ?_ ?_ _ _ ⟨rfl,sound,rfl,rfl,rfl,fun _ kept none_ => ⟨kept,[],rfl,by dsimp only; rw [none_]; exact .none _ _⟩⟩ looped rfl
+      (Kept d part → named_refs part.refs = [] → Asked d.library.lld l (needsOf d.library).val (spanned range) (named_refs u.2.refs)))
+    ?_ ?_ _ _ ⟨rfl,sound,rfl,rfl,rfl,fun kept none_ => ⟨kept,[],rfl,by dsimp only; rw [none_]; exact .none _ _ _⟩⟩ looped rfl
   · rintro ⟨⟨a,z⟩,p⟩ y ⟨ends,ok_,later,names,written,asks⟩ step
     unfold scan_into_loop.body at step
     simp only [again] at step
@@ -95,9 +95,9 @@ theorem scan_into_ok (host : Host σ) (joins : Joins σ) {d : Dynsyms (σ := σ)
         refine ⟨⟨ends,b1,b2.trans later,?_,?_,?_⟩,by dsimp only; omega⟩
         · dsimp only; rw [b3,← names,split,List.flatMap_cons,at1,List.append_assoc]
         · dsimp only; rw [b4,← written,split,List.flatMap_cons,at2,List.append_assoc]
-        · intro gnu kept none_
-          obtain ⟨kept,done_,all,have_⟩ := asks gnu kept none_
-          obtain ⟨⟨c1,c2⟩,c3⟩ := b5 gnu kept
+        · intro kept none_
+          obtain ⟨kept,done_,all,have_⟩ := asks kept none_
+          obtain ⟨⟨c1,c2⟩,c3⟩ := b5 kept
           have at3 : l.syms.val[a.val]? = some d.syms.val[a.val] := by rw [syms]; exact List.getElem?_eq_getElem here
           refine ⟨c1,done_ ++ [a.val],by rw [all,split]; simp,?_⟩
           dsimp only
@@ -135,8 +135,8 @@ theorem scan_into_ok (host : Host σ) (joins : Joins σ) {d : Dynsyms (σ := σ)
       have none_ : spanned ⟨a,z⟩ = [] := by
         unfold spanned; dsimp only; rw [Nat.sub_eq_zero_of_le (Nat.not_lt.mp more)]; rfl
       rw [none_,List.flatMap_nil,List.append_nil] at names written
-      refine ⟨ok_,later,names,written,fun gnu kept none' => ?_⟩
-      obtain ⟨_,done_,all,have_⟩ := asks gnu kept none'
+      refine ⟨ok_,later,names,written,fun kept none' => ?_⟩
+      obtain ⟨_,done_,all,have_⟩ := asks kept none'
       rw [none_,List.append_nil] at all
       rw [all]; exact have_
 
@@ -161,7 +161,7 @@ theorem scan_ok (host : Host σ) (joins : Joins σ) {d : Dynsyms (σ := σ)} {l 
     obtain ⟨a',b',c',e',f'⟩ := scan_into_ok host joins tables syms small inside a into
     have runs : p.keys.runs = [p.keys.alone] := by
       unfold KeyListBuilder.runs; rw [b',e]
-    refine ⟨?_,?_,?_,fun gnu => f' gnu (.inl g) f⟩
+    refine ⟨?_,?_,?_,f' (.inl g) f⟩
     · intro r mem
       rw [runs,List.mem_singleton] at mem
       subst mem; exact ⟨a'.paired,a'.inside,a'.prefixes⟩
@@ -173,13 +173,13 @@ theorem scan_ok (host : Host σ) (joins : Joins σ) {d : Dynsyms (σ := σ)} {l 
 
 theorem Collected.append {d : Dynsyms (σ := σ)} {l : Lookup} {is js : List Nat} {x y z : DynsymPart} (a : Collected d l is x) (b : Collected d l js y)
     (runs : z.keys.runs = x.keys.runs ++ y.keys.runs) (refs : z.refs.val = x.refs.val ++ y.refs.val) : Collected d l (is ++ js) z := by
-  refine ⟨?_,?_,?_,fun gnu => ?_⟩
+  refine ⟨?_,?_,?_,?_⟩
   · intro r mem
     rw [runs] at mem
     exact (List.mem_append.mp mem).elim (a.sound r) (b.sound r)
   · rw [runs,List.flatMap_append,List.flatMap_append,a.names,b.names]
   · rw [runs,List.flatMap_append,List.flatMap_append,a.written,b.written]
-  · have := (a.asks gnu).append (b.asks gnu)
+  · have := a.asks.append b.asks
     rwa [named_refs,refs,List.map_append]
 
 /-- The parts of the runs, joined. -/
@@ -202,7 +202,7 @@ theorem joined_ok {d : Dynsyms (σ := σ)} {l : Lookup} {parts : alloc.vec.Vec (
     rw [is] at each
     cases each
     have runs : p.keys.runs = [p.keys.alone] := by unfold KeyListBuilder.runs; rw [e]
-    refine ⟨fun r mem => ?_,?_,?_,fun _ => by show Asked _ _ _ (named_refs p.refs); rw [f]; exact .none _ _⟩
+    refine ⟨fun r mem => ?_,?_,?_,by show Asked _ _ _ _ (named_refs p.refs); rw [f]; exact .none _ _ _⟩
     · change r ∈ p.keys.runs at mem
       rw [runs] at mem
       obtain rfl := List.mem_singleton.mp mem
