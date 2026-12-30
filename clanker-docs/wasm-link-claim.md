@@ -411,7 +411,7 @@ name belongs to one member, as `active_right` and `Setting.Good` ask.
 **All rounds.** `archive_resolve::run` chooses members, records what it loaded, calls `order`, and starts again while `order` asks for more. It is too large to translate whole, so
 [WasmRounds](../verification/aeneas/WasmRounds.lean) has a theorem for each step of a round. New objects get their COMDAT groups decided on (`decided`) and are recorded one after the
 other (`Recorded.next`), if need be with the numbers of their archive members (`offered_right`). What this keeps true gives `Setting.Good`, which `order_right` asks for (`good`). That
-`run` takes these steps and no others can be read off its code. It is not a theorem. The reader of archives owes that the names which it finds in a member are those that the file defines
+`run` takes just these steps is **open**. So far one has to read its code for that. The reader of archives owes that the names which it finds in a member are those that the file defines
 for others (`scanned`).
 
 **For the later stages.** `selected` in [WasmSelected](../verification/aeneas/WasmSelected.lean) reads Bald's objects, table of definitions and `resolve` as a `Selected`, and
@@ -423,7 +423,8 @@ chooses them. [WasmMade](../verification/aeneas/WasmMade.lean) proves that the f
 that names for bounds belong to sections of active objects that C code can name (`bounded_exact`, `identifier_exact`). So the claim lets the linker define all of them
 (`fixed_made`, `bounds_right`), as `Fits.rest` asks. The reader owes that a data segment has the name that it has in its file.
 
-**Next:** that `prepare` adds just these names, so `Fits.rest` and `Fits.made`. And how the inputs come in their order (`Lists`, `Placed`), from `bald_wasm_load::load::run`.
+**Next:** a theorem that `run` takes just the steps above, in their order. For that, the loop has to leave the steps to a type of its own (as `Numbers` does for `record`), so
+that Aeneas can translate it. Then that `prepare` adds just these names, so `Fits.rest` and `Fits.made`. And how the inputs come in their order (`Lists`, `Placed`), from `bald_wasm_load::load::run`.
 
 Incremental links are not part of the claim. They need an argument of their own, as [for ELF](lean-linker-roadmap.md#stream-11-incremental-equivalence).
 
