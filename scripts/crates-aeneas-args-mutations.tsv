@@ -179,3 +179,4 @@ MachineName	args-pe-header	src/lib.rs	"x86" | "i386" => 0x14c,	"x86" | "i386" =>
 StackField	args-pe-header	src/lib.rs	errors.set_llvm(pe, SizeField::Stack,	errors.set_llvm(pe, SizeField::Heap,	some (32, 4096)	some (0, 0)	PeOptions	option_exact
 AlignField	args-pe-header	src/lib.rs	pe.header.section_alignment = u32::try_from	pe.header.file_alignment = u32::try_from	some (8192, 0)	some (0, 8192)	PeOptions	option_exact
 SwitchAware	args-pe-header	src/lib.rs	pe.terminal_server_aware = Some(flag(arg, value)?);	pe.terminal_server_aware = Some(!flag(arg, value)?);	some (false, some true)	some (false, some false)	PeOptions	choice_exact
+WordsFlag	args-macho-words	args-parse-macho:src/setting.rs	"-Z" => macho.no_default_search = true	"-Z" => macho.no_default_search = false	1	2	MachoWords	words_ok

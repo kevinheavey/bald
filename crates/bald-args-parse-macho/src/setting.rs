@@ -135,7 +135,7 @@ fn output(common: &mut CommonState<'_>, macho: &mut MachoArgs, option: &'static 
 fn optimize(arg: &str, common: &CommonState<'_>, macho: &mut MachoArgs) -> bool {
     let Some(level) = arg.strip_prefix("-O") else { return false };
     if let [digit @ b'0'..=b'9'] = level.as_bytes() {
-        macho.optimize = digit - b'0';
+        macho.optimize = *digit - b'0';
         return true;
     }
     // A bare `-O` has no value there, but ld64.lld reads one, which the shared handler does.
@@ -174,22 +174,53 @@ fn version_min_platform(option: &str) -> Option<u32> {
     })
 }
 
+/// The value of hexadecimal digits, if there are any and 64 bits hold it.
+fn hexadecimal(digits: &[u8]) -> Option<u64> {
+    if digits.is_empty() {
+        return None;
+    }
+    let mut value = 0u64;
+    let mut at = 0;
+    while at < digits.len() {
+        let digit = match digits[at] {
+            byte @ b'0'..=b'9' => byte - b'0',
+            byte @ b'a'..=b'f' => byte - b'a' + 10,
+            byte @ b'A'..=b'F' => byte - b'A' + 10,
+            _ => return None,
+        };
+        if value >> 60 != 0 {
+            return None;
+        }
+        value = value << 4 | u64::from(digit);
+        at += 1;
+    }
+    Some(value)
+}
+
 /// ld64 reads sizes as hexadecimal, with or without an 0x prefix.
-pub(crate) fn hex_size(option: &str, value: &str) -> Result<u64> {
-    let digits = value.strip_prefix("0x").or_else(|| value.strip_prefix("0X")).unwrap_or(value);
+fn size(option: &str, value: &str) -> Option<u64> {
+    let digits = match value.strip_prefix("0x") {
+        Some(digits) => digits,
+        None => value.strip_prefix("0X").unwrap_or(value),
+    };
+    if option == "-stack_size" {
+        // Keep its existing grammar: LLD does not implement it.
+        return hexadecimal(digits.strip_prefix('+').unwrap_or(digits).as_bytes());
+    }
+    if !matches!(option, "-headerpad" | "-pagezero_size") {
+        return hexadecimal(digits.as_bytes());
+    }
     // LLD strips the radix prefix before reading these two options as signed
     // 64-bit integers. Preserve their bit patterns for checked layout arithmetic;
     // in particular, negative zero is an ordinary zero-sized request.
-    if matches!(option, "-headerpad" | "-pagezero_size") {
-        return i64::from_str_radix(digits, 16)
-            .ok()
-            .filter(|_| !digits.starts_with('+'))
-            .map(|size| size as u64)
-            .ok_or_else(|| anyhow!("{option} {value}: not a hexadecimal size"));
+    if let Some(digits) = digits.strip_prefix('-') {
+        let size = hexadecimal(digits.as_bytes())?;
+        return if size <= 1 << 63 { Some(size.wrapping_neg()) } else { None };
     }
-    // Keep -stack_size's existing grammar: LLD does not implement it.
-    if option != "-stack_size" && digits.starts_with('+') {
-        bail!("{option} {value}: not a hexadecimal size");
-    }
-    u64::from_str_radix(digits, 16).map_err(|_| anyhow!("{option} {value}: not a hexadecimal size"))
+    let size = hexadecimal(digits.as_bytes())?;
+    if size >> 63 == 0 { Some(size) } else { None }
+}
+
+pub(crate) fn hex_size(option: &str, value: &str) -> Result<u64> {
+    size(option, value).ok_or_else(|| anyhow!("{option} {value}: not a hexadecimal size"))
 }

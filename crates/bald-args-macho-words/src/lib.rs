@@ -32,6 +32,17 @@ impl<'arg> Iterator for Rest<'_, 'arg> {
     }
 }
 
+/// How many words an iterator has gone past. The proofs need a type that hides the slice.
+trait Place {
+    fn place(&self) -> usize;
+}
+
+impl Place for Rest<'_, '_> {
+    fn place(&self) -> usize {
+        self.at
+    }
+}
+
 /// Options that other formats have too, as ld64 reads them.
 #[expect(clippy::too_many_arguments, reason = "the parts of the parser state that these options change")]
 fn shared<'arg, I: Iterator<Item = &'arg str>>(
@@ -145,8 +156,8 @@ fn word<'arg, I: Iterator<Item = &'arg str>>(
 
 /// Read words from the front, and count those that are done.
 #[expect(clippy::too_many_arguments, reason = "the parts of the parser state that these options change")]
-fn read<'arg>(
-    words: &[&'arg str],
+fn read<'arg, I: Iterator<Item = &'arg str> + Place>(
+    mut rest: I,
     diagnostics: &Diagnostics,
     input: &mut InputState<'arg>,
     common: &mut CommonState<'arg>,
@@ -155,11 +166,10 @@ fn read<'arg>(
     macho: &mut MachoArgs,
     versions: &mut DylibVersions<'arg>,
 ) -> usize {
-    let mut rest = Rest { words, at: 0 };
     let mut done = 0;
     while let Some(arg) = rest.next() {
         match word(arg, &mut rest, diagnostics, input, common, link, dynamic, macho, versions) {
-            Ok(true) => done = rest.at,
+            Ok(true) => done = rest.place(),
             Ok(false) | Err(_) => break,
         }
     }
@@ -177,7 +187,7 @@ pub fn front<'arg>(
         return 0;
     }
     read(
-        words,
+        Rest { words, at: 0 },
         diagnostics,
         &mut state.input,
         &mut state.common,

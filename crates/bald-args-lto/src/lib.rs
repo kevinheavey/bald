@@ -1,4 +1,4 @@
-use anyhow::{Result, ensure};
+use anyhow::{Result, bail, ensure};
 use bald_args_state::ParseState;
 
 /// Take an LLVM LTO option every format shares: `-mllvm` (and lld-link's
@@ -6,9 +6,13 @@ use bald_args_state::ParseState;
 /// LLVMgold plugin options.
 /// Pass on the value of `-mllvm`, spelled `arg` here, to LLVM.
 pub fn backend_option(arg: &str, option: &str, llvm: &mut Vec<String>, plugin: &mut Vec<String>) -> Result<()> {
-    ensure!(!option.is_empty() && !option.as_bytes().contains(&0), "{arg}: empty or invalid LLVM option");
+    if option.is_empty() || option.as_bytes().contains(&0) {
+        bail!("{arg}: empty or invalid LLVM option");
+    }
     // LLVM's options start with `-`; lld rejects anything else, IR or not.
-    ensure!(option.starts_with('-'), "{arg}: Unknown command line argument '{option}'");
+    if !option.starts_with('-') {
+        bail!("{arg}: Unknown command line argument '{option}'");
+    }
     llvm.push(option.to_owned());
     // ELF uses the linker-plugin interface; native Mach-O/PE LTO uses
     // common.llvm_options. Keep ELF aliases interleaved with -plugin-opt.

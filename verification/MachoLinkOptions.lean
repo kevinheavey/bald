@@ -27,6 +27,8 @@ inductive Request where
 structure Options where
   arch : Option Arch := none
   platform : Option Platform := none
+  /-- From `-platform_version`, not an older option, which names no SDK. -/
+  exact : Bool := false
   kind : Kind := .program
   output : String := "a.out"
   requests : Array Request := #[]
@@ -104,122 +106,156 @@ def readPlatform (name minimum sdk : String) : Result Platform := do
     | _, _ => throw s!"unknown platform {name}"
   return ⟨id,← readVersion minimum,← readVersion sdk⟩
 
-/-- How each prefix of an option for a library loads it. -/
-def loadings : List (String × Loading) :=
-  [("",.regular),("needed",.regular),("weak",.weak),("reexport",.reexport),("upward",.upward)]
+def request (o : Options) (r : Request) : Options := { o with requests := o.requests.push r }
+
+/-- What follows a prefix. -/
+def after (prefix_ s : String) : Option String :=
+  if prefix_.toList.isPrefixOf s.toList then some (String.ofList (s.toList.drop prefix_.toList.length)) else none
+
+/-- Options for a library or framework that take its name or path as an argument. -/
+def libraries_ : List (String × (String → Request)) := [
+  ("-framework",(.framework · .regular)),
+  ("-needed_library",(.path · false .regular)), ("-needed_framework",(.framework · .regular)),
+  ("-weak_library",(.path · false .weak)), ("-weak_framework",(.framework · .weak)),
+  ("-reexport_library",(.path · false .reexport)), ("-reexport_framework",(.framework · .reexport)),
+  ("-upward_library",(.path · false .upward)), ("-upward_framework",(.framework · .upward))]
+
+/-- Options that a library's name follows in the same word. -/
+def joinedLibraries : List (String × Loading) :=
+  [("-needed-l",.regular),("-weak-l",.weak),("-reexport-l",.reexport),("-upward-l",.upward),("-l",.regular)]
+
+/-- An option for a library or framework, if it is one. -/
+def libraryOption (o : Options) (arg : String) (rest : List String) : Result (Option (Options × List String)) :=
+  match libraries_.lookup arg, rest with
+  | some f, x::rest => .ok (some (o.request (f x),rest))
+  | some _, [] => .error s!"missing argument of {arg}"
+  | none, _ =>
+    -- Three old options start with `-l` too.
+    if (after "-lazy" arg).isSome || arg == "-load_hidden" then .ok none
+    else .ok (joinedLibraries.findSome? fun (word,loading) => (after word arg).map fun x => (o.request (.named x false loading),rest))
 
 /-- Options without an argument that make no difference to what the output
 does. `-dynamic` is the default. The others are for messages,
 for speed, or for smaller outputs. -/
 def quiet : List String := [
-  "-demangle","-dynamic","-w","-no_deduplicate","-deduplicate","-search_paths_first","-no_eh_labels",
-  "-function_starts","-data_in_code_info","-no_weak_imports_warning","-no_warn_duplicate_libraries",
-  "-noall_load","-ignore_auto_link_option_errors",
+  "-demangle","-dynamic","-w","-no_deduplicate","-deduplicate","-no_eh_labels",
+  "-function_starts","-data_in_code_info","-no_warn_duplicate_libraries",
   "-objc_category_merging","-no_objc_category_merging","-objc_relative_method_lists","-no_objc_relative_method_lists"]
 
 /-- The same, with one argument. Two configure LLVM, which only compiles LTO input. The
 last names a Swift module for debuggers. -/
 def quietPair : List String := ["-mllvm","-lto_library","-add_ast_path"]
 
-def request (o : Options) (r : Request) : Options := { o with requests := o.requests.push r }
+/-- What each option without an argument changes. The last of a pair counts. -/
+def flags : List (String × (Options → Options)) := [
+  ("-Z",fun o => { o with bare := true }),
+  ("-execute",fun o => { o with kind := .program }),
+  ("-dylib",fun o => { o with kind := .library }),
+  ("-bundle",fun o => { o with kind := .bundle }),
+  ("-all_load",fun o => { o with all := true }),
+  ("-noall_load",fun o => { o with all := false }),
+  ("-dead_strip",fun o => { o with collect := true }),
+  ("-dead_strip_dylibs",fun o => { o with collectLibraries := true }),
+  ("-S",fun o => { o with stripDebug := true }),
+  ("-x",fun o => { o with stripLocals := true }),
+  ("-headerpad_max_install_names",fun o => { o with longNames := true }),
+  ("-fixup_chains",fun o => { o with chains := some true }),
+  ("-no_fixup_chains",fun o => { o with chains := some false }),
+  ("-adhoc_codesign",fun o => { o with signed := some true }),
+  ("-no_adhoc_codesign",fun o => { o with signed := some false }),
+  ("-mark_dead_strippable_dylib",fun o => { o with strippable := true }),
+  ("-export_dynamic",fun o => { o with offering := true }),
+  ("-ObjC",fun o => { o with objc := true }),
+  ("-force_load_swift_libs",fun o => { o with swift := true }),
+  ("-no_implicit_dylibs",fun o => { o with umbrellas := true }),
+  ("-objc_stubs_small",fun o => { o with smallStubs := true }),
+  ("-objc_stubs_fast",fun o => { o with smallStubs := false }),
+  ("-search_dylibs_first",fun o => { o with dylibsFirst := true }),
+  ("-search_paths_first",fun o => { o with dylibsFirst := false })]
 
-/-- An option for a library or framework, if it is one. -/
-def libraryOption (o : Options) (arg : String) (rest : List String) : Result (Option (Options × List String)) := do
-  if let some name := arg.dropPrefix? "-l" then
-    if arg != "-lto_library" then return some (o.request (.named name.toString false .regular),rest)
-  for (word,loading) in loadings do
-    if word != "" then
-      if let some name := arg.dropPrefix? s!"-{word}-l" then
-        return some (o.request (.named name.toString false loading),rest)
-      if arg == s!"-{word}_library" then
-        let path::rest := rest | throw s!"missing argument of {arg}"
-        return some (o.request (.path path false loading),rest)
-    if arg == (if word == "" then "-framework" else s!"-{word}_framework") then
-      let name::rest := rest | throw s!"missing argument of {arg}"
-      return some (o.request (.framework name loading),rest)
-  return none
+/-- Take a version for a platform. An option of the older kind doesn't count beside `-platform_version`. -/
+def target (o : Options) (p : Platform) (exact : Bool) : Result Options := do
+  if o.exact && !exact then return o
+  require (o.platform.all (·.id == p.id)) "an output for two platforms is unsupported"
+  return { o with platform := some p, exact }
 
-/-- Take in the first arguments. -/
-def step (o : Options) (arg : String) (rest : List String) : Result (Options × List String) := do
-  if let some r ← o.libraryOption arg rest then return r
-  let flag := fun (o : Options) => (return (o,rest) : Result (Options × List String))
-  let value := fun (f : String → Result Options) => do
-    let x::rest := rest | throw s!"missing argument of {arg}"
-    return (← f x,rest)
-  -- `-Ldir`, or `-L dir`.
-  let joined := fun (length : Nat) (f : String → Options) =>
-    if arg.length > length then flag (f (arg.drop length).toString) else value fun x => return f x
-  if !arg.startsWith "-" then return (o.request (.path arg false .regular),rest)
-  if arg.startsWith "-L" then return ← joined 2 fun x => { o with libraries := o.libraries ++ [x] }
-  if arg.startsWith "-F" then return ← joined 2 fun x => { o with frameworks := o.frameworks ++ [x] }
-  if quiet.contains arg || arg.startsWith "--threads=" then return (o,rest)
-  if quietPair.contains arg then return ← value fun _ => return o
-  -- How hard to try for a small output. Clang passes its own level.
-  if let some level := arg.dropPrefix? "-O" then
-    if level.toString.isNat then return (o,rest)
-  match arg with
-  | "-arch" => value fun x => do
+/-- What each option with one argument changes. -/
+def values : List (String × (Options → String → Result Options)) := [
+  ("-arch",fun o x => do
     let some a := [("arm64",Arch.arm64),("x86_64",.x64),("arm64e",.arm64e)].lookup x | throw s!"unsupported architecture {x}"
-    return { o with arch := some a }
-  | "-platform_version" => match rest with
-    | name::minimum::sdk::rest => return ({ o with platform := some (← readPlatform name minimum sdk) },rest)
-    | _ => throw "missing argument of -platform_version"
-  | "-macosx_version_min" | "-macos_version_min" => value fun x => do
-    return { o with platform := some ⟨1,← readVersion x,← readVersion x⟩ }
-  | "-syslibroot" => value fun x => return { o with roots := o.roots ++ (if x == "/" then [] else [(x.dropEndWhile '/').toString]) }
-  | "-Z" => flag { o with bare := true }
-  | "-o" => value fun x => return { o with output := x }
-  | "-execute" => flag { o with kind := .program }
-  | "-dylib" => flag { o with kind := .library }
-  | "-bundle" => flag { o with kind := .bundle }
-  | "-bundle_loader" => value fun x => return { o with loader := some x }
-  | "-dylib_install_name" | "-install_name" => value fun x => return { o with install := some x }
-  | "-dylib_current_version" | "-current_version" => value fun x => return { o with current := ← readVersion x }
-  | "-dylib_compatibility_version" | "-compatibility_version" => value fun x =>
-    return { o with compatibility := ← readVersion x }
-  | "-client_name" => value fun x => return { o with client := some x }
-  | "-rpath" => value fun x => return { o with runpaths := o.runpaths ++ [x] }
-  | "-force_load" => value fun x => return o.request (.path x true .regular)
-  | "-all_load" => flag { o with all := true }
-  | "-e" => value fun x => return { o with entry := named x }
-  | "-u" => value fun x => return { o with wanted := o.wanted ++ [named x] }
-  | "-U" => value fun x => return { o with dynamic := o.dynamic ++ [named x] }
-  | "-undefined" => value fun
+    return { o with arch := some a }),
+  ("-macosx_version_min",fun o x => do o.target ⟨1,← readVersion x,← readVersion x⟩ false),
+  ("-macos_version_min",fun o x => do o.target ⟨1,← readVersion x,← readVersion x⟩ false),
+  ("-syslibroot",fun o x => return { o with roots := o.roots ++ [x] }),
+  ("-L",fun o x => return { o with libraries := o.libraries ++ [x] }),
+  ("-F",fun o x => return { o with frameworks := o.frameworks ++ [x] }),
+  ("-o",fun o x => do
+    require (x != "") "empty name of the output"
+    return { o with output := x }),
+  ("-bundle_loader",fun o x => return { o with loader := some x }),
+  ("-dylib_install_name",fun o x => return { o with install := some x }),
+  ("-install_name",fun o x => return { o with install := some x }),
+  ("-dylib_current_version",fun o x => return { o with current := ← readVersion x }),
+  ("-current_version",fun o x => return { o with current := ← readVersion x }),
+  ("-dylib_compatibility_version",fun o x => return { o with compatibility := ← readVersion x }),
+  ("-compatibility_version",fun o x => return { o with compatibility := ← readVersion x }),
+  ("-client_name",fun o x => return { o with client := some x }),
+  ("-rpath",fun o x => return { o with runpaths := o.runpaths ++ [x] }),
+  ("-force_load",fun o x => return o.request (.path x true .regular)),
+  ("-e",fun o x => do
+    require (x != "") "empty name of the entry point"
+    return { o with entry := named x }),
+  ("-u",fun o x => return { o with wanted := o.wanted ++ [named x] }),
+  ("-U",fun o x => return { o with dynamic := o.dynamic ++ [named x] }),
+  ("-undefined",fun o x => match x with
     | "error" => return { o with lookup := false }
     | "dynamic_lookup" => return { o with lookup := true }
-    | x => throw s!"unsupported option -undefined {x}"
-  | "-dead_strip" => flag { o with collect := true }
-  | "-dead_strip_dylibs" => flag { o with collectLibraries := true }
-  | "-S" => flag { o with stripDebug := true }
-  | "-x" => flag { o with stripLocals := true }
-  | "-exported_symbol" => value fun x => return { o with exported := o.exported ++ [named x] }
-  | "-exported_symbols_list" => value fun x => return { o with exportedFiles := o.exportedFiles ++ [x] }
-  | "-unexported_symbol" => value fun x => return { o with unexported := o.unexported ++ [named x] }
-  | "-unexported_symbols_list" => value fun x => return { o with unexportedFiles := o.unexportedFiles ++ [x] }
-  | "-reexported_symbols_list" => value fun x => return { o with reexportedFiles := o.reexportedFiles ++ [x] }
-  | "-alias" => match rest with
-    | target::name::rest => return ({ o with aliases := o.aliases ++ [(named target,named name)] },rest)
-    | _ => throw "missing argument of -alias"
-  | "-alias_list" => value fun x => return { o with aliasFiles := o.aliasFiles ++ [x] }
-  | "-headerpad" => value fun x => return { o with padding := ← hexadecimal x }
-  | "-headerpad_max_install_names" => flag { o with longNames := true }
-  | "-fixup_chains" => flag { o with chains := some true }
-  | "-no_fixup_chains" => flag { o with chains := some false }
-  | "-adhoc_codesign" => flag { o with signed := some true }
-  | "-no_adhoc_codesign" => flag { o with signed := some false }
-  | "-stack_size" => value fun x => return { o with stack := ← hexadecimal x }
-  | "-mark_dead_strippable_dylib" => flag { o with strippable := true }
-  | "-export_dynamic" => flag { o with offering := true }
-  | "-ObjC" => flag { o with objc := true }
-  | "-force_load_swift_libs" => flag { o with swift := true }
-  | "-no_implicit_dylibs" => flag { o with umbrellas := true }
-  | "-objc_stubs_small" => flag { o with smallStubs := true }
-  | "-objc_stubs_fast" => flag { o with smallStubs := false }
-  | "-objc_abi_version" => value fun x => do
+    | x => throw s!"unsupported option -undefined {x}"),
+  ("-exported_symbol",fun o x => return { o with exported := o.exported ++ [named x] }),
+  ("-exported_symbols_list",fun o x => return { o with exportedFiles := o.exportedFiles ++ [x] }),
+  ("-unexported_symbol",fun o x => return { o with unexported := o.unexported ++ [named x] }),
+  ("-unexported_symbols_list",fun o x => return { o with unexportedFiles := o.unexportedFiles ++ [x] }),
+  ("-reexported_symbols_list",fun o x => return { o with reexportedFiles := o.reexportedFiles ++ [x] }),
+  ("-alias_list",fun o x => return { o with aliasFiles := o.aliasFiles ++ [x] }),
+  ("-headerpad",fun o x => return { o with padding := ← hexadecimal x }),
+  ("-stack_size",fun o x => return { o with stack := ← hexadecimal x }),
+  ("-objc_abi_version",fun o x => do
     require (x == "2") s!"unsupported version {x} of the Objective-C ABI"
-    return o
-  | "-search_dylibs_first" => flag { o with dylibsFirst := true }
-  | _ => throw s!"unsupported option {arg}"
+    return o)]
+
+/-- An option with its value in the same word, or for a library. -/
+def joined (o : Options) (arg : String) (rest : List String) : Result (Options × List String) :=
+  match o.libraryOption arg rest with
+  | .error e => .error e
+  | .ok (some r) => .ok r
+  | .ok none =>
+    match after "-L" arg, after "-F" arg with
+    | some x, _ => .ok ({ o with libraries := o.libraries ++ [x] },rest)
+    | none, some x => .ok ({ o with frameworks := o.frameworks ++ [x] },rest)
+    | none, none =>
+      -- How hard to try for a small output. Clang passes its own level.
+      if (after "-O" arg).any (·.isNat) || (after "--threads=" arg).isSome then .ok (o,rest)
+      else .error s!"unsupported option {arg}"
+
+/-- Take in the first arguments. -/
+def step (o : Options) (arg : String) (rest : List String) : Result (Options × List String) :=
+  if arg = "" then .error "empty argument"
+  else if !"-".toList.isPrefixOf arg.toList then .ok (o.request (.path arg false .regular),rest)
+  else if arg ∈ quiet then .ok (o,rest)
+  else match flags.lookup arg, values.lookup arg, rest with
+    | some f, _, _ => .ok (f o,rest)
+    | none, some f, x::rest => (f o x).map (·,rest)
+    | none, some _, [] => .error s!"missing argument of {arg}"
+    | none, none, _ =>
+      if arg ∈ quietPair ∨ arg = "-platform_version" ∨ arg = "-alias" then
+        match arg, rest with
+        | "-platform_version", name::minimum::sdk::rest => do return (← o.target (← readPlatform name minimum sdk) true,rest)
+        | "-platform_version", _ => .error s!"missing argument of {arg}"
+        | "-alias", target::name::rest => .ok ({ o with aliases := o.aliases ++ [(named target,named name)] },rest)
+        | "-alias", _ => .error s!"missing argument of {arg}"
+        | _, _::rest => .ok (o,rest)
+        | _, [] => .error s!"missing argument of {arg}"
+      else o.joined arg rest
 
 /-- `fuel` is the number of arguments, of which each step takes one or more. -/
 def from_ (o : Options) : Nat → List String → Result Options
@@ -229,11 +265,25 @@ def from_ (o : Options) : Nat → List String → Result Options
     let (o,rest) ← o.step arg rest
     o.from_ fuel rest
 
+/-- What precedes a suffix. -/
+def before (suffix s : String) : Option String :=
+  if suffix.toList.isSuffixOf s.toList then some (String.ofList (s.toList.take (s.toList.length-suffix.toList.length))) else none
+
+/-- The version in the name of an SDK such as `MacOSX15.2.sdk`. -/
+def sdkVersion (root : String) : Option Nat := do
+  let name ← ((root.splitOn "/").filter (!·.isEmpty)).getLast?
+  let version ← before ".sdk" (String.ofList (name.toList.dropWhile Char.isAlpha))
+  (readVersion ((before ".Internal" version).getD version)).toOption
+
 /-- Reject options that contradict each other or the kind of the output. -/
 def settle (o : Options) : Result Options := do
   let some arch := o.arch | throw "missing -arch"
+  -- A final root of `/` takes back all of them.
+  let roots := if o.roots.getLast? == some "/" then [] else o.roots
+  let some platform := o.platform | throw "missing -platform_version"
+  let platform := if o.exact then platform else { platform with sdk := (roots.head?.bind sdkVersion).getD platform.sdk }
+  let o := { o with platform := some platform, roots := roots.map fun root => (root.dropEndWhile '/').toString }
   require (arch != .arm64e) s!"linking for {archName arch} is unsupported"
-  require o.platform.isSome "missing -platform_version"
   require (o.exported.isEmpty && o.exportedFiles.isEmpty || o.unexported.isEmpty && o.unexportedFiles.isEmpty)
     "names can be exported or unexported, not both"
   require (o.kind == .library || o.reexportedFiles.isEmpty) "only a dylib can pass on symbols of other libraries"

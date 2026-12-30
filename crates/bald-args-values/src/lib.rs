@@ -1,3 +1,5 @@
+mod macho;
+
 use anyhow::{Context as _, Result};
 use bald_args_diagnostics::Diagnostics;
 use bald_args_elf::{DebugCompress, HashStyle, OrphanHandling, Unresolved};
@@ -5,6 +7,7 @@ use bald_args_state::ElfLayoutState;
 use bald_args_state::{PrintRequest, ZOptions};
 use bald_error::implementation::{literal, message as msg, missing_message as missing_msg};
 use bald_layout_control::{InvalidSectionAddress, SeparateCode};
+pub use macho::{parse_deployment_version, parse_dylib_version, parse_macho_platform};
 use std::path::{Path, PathBuf};
 
 /// Consume the next option value, retaining the flag in missing-value errors.
@@ -395,75 +398,9 @@ pub fn parse_prot(v: &str) -> Result<i32> {
     }
     Ok(p)
 }
-/// A platform by name, or by its `PLATFORM_*` number as ld64 and lld take it.
-pub fn parse_macho_platform(platform: &str) -> Result<u32> {
-    if let Ok(number @ 1..=12) = platform.parse::<u32>() {
-        return Ok(number);
-    }
-    Ok(match platform.to_ascii_lowercase().replace(' ', "-").as_str() {
-        "macos" => 1,
-        "ios" => 2,
-        "tvos" => 3,
-        "watchos" => 4,
-        "bridgeos" => 5,
-        "maccatalyst" | "mac-catalyst" | "ios-macabi" => 6,
-        "iossimulator" | "ios-simulator" => 7,
-        "tvossimulator" | "tvos-simulator" => 8,
-        "watchossimulator" | "watchos-simulator" => 9,
-        "driverkit" => 10,
-        "xros" | "visionos" => 11,
-        "xrsimulator" | "xros-simulator" | "visionos-simulator" => 12,
-        other => return Err(msg(format!("unknown Mach-O platform {other:?}"))),
-    })
-}
 /// The path of a `-L` directory or an input. `=` or `$SYSROOT` in front stands for the sysroot.
 pub fn expand_sysroot_path(path: &Path, sysroot: Option<&Path>) -> PathBuf {
     bald_script_text::expand_sysroot(sysroot, path).unwrap_or_else(|| path.to_path_buf())
-}
-/// Parse a Mach-O dylib/version (`x[.y[.z]]`) into its packed form.
-///
-/// The encoding is 16 bits of major and 8 each of minor and patch, so the
-/// ranges are not the same and a value that overflows its field would silently
-/// corrupt the next one — `1.0.256` must be rejected, not wrapped.
-pub fn parse_dylib_version(v: &str) -> Result<u32> {
-    parse_version("dylib", v)
-}
-fn parse_version(kind: &str, v: &str) -> Result<u32> {
-    if v.bytes().all(|b| b == b'.') {
-        return Err(msg(format!("bad {kind} version \"{v}\": expected a decimal component")));
-    }
-    // ld64 skips empty components in dylib identities, unlike deployments.
-    let mut parts = v.split('.').filter(|part| !part.is_empty());
-    let mut field = |max: u32, what: &str| -> Result<u32> {
-        match parts.next() {
-            None | Some("") => Ok(0),
-            Some(t) => {
-                if !t.bytes().all(|b| b.is_ascii_digit()) {
-                    return Err(msg(format!("bad {kind} version \"{v}\": {what} is not unsigned decimal")));
-                }
-                let n: u32 =
-                    t.parse().map_err(|_| msg(format!("bad {kind} version \"{v}\": {what} is not a number")))?;
-                if n > max {
-                    return Err(msg(format!("bad {kind} version \"{v}\": {what} must be 0..={max}")));
-                }
-                Ok(n)
-            }
-        }
-    };
-    let major = field(0xffff, "major")?;
-    let minor = field(0xff, "minor")?;
-    let patch = field(0xff, "patch")?;
-    if parts.next().is_some() {
-        return Err(msg(format!("bad {kind} version \"{v}\": expected at most x.y.z")));
-    }
-    Ok((major << 16) | (minor << 8) | patch)
-}
-/// Deployment versions require every explicitly spelled component to be present.
-pub fn parse_deployment_version(v: &str) -> Result<u32> {
-    if v.split('.').any(str::is_empty) {
-        return Err(msg(format!("bad deployment version \"{v}\": empty component")));
-    }
-    parse_version("deployment", v)
 }
 /// Validate an emulation and retain its complete ELF target identity.
 /// PE emulations use their frontend's machine selection instead.
