@@ -234,6 +234,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     /// Bind the whole value and test it in the guard.
     fn guarded(&mut self, pat: &Pat<'tcx>, t: Ty<'tcx>, out: &mut Tested<'tcx>) -> R<String> {
         let name = self.fresh(if matches!(t.kind(), ty::Slice(_) | ty::Array(..)) { "items" } else { "n" });
+        self.fixed.insert(name.clone());
         let before = out.binds.len();
         let conds = self.probe(pat, &name, t, out)?;
         if out.binds[before..]
@@ -258,7 +259,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if is_mut_ref(ty) || mode.1.is_mut() || (!self.tr.is_copy(ty) && !ty.is_ref()) {
                     return no(span, "this binding inside a slice pattern");
                 }
-                let copied = self.tr.is_copy(ty) && self.can_change(text, mode.0 == ByRef::No && ty.is_ref());
+                let by_ref = mode.0 != ByRef::No;
+                let copied = (by_ref || self.tr.is_copy(ty)) && self.can_change(text, ty, by_ref);
                 out.binds.push((var.0, text.to_owned(), ty, copied));
                 if let Some(sub) = subpattern {
                     conds.extend(self.probe(sub, text, t, out)?);
@@ -396,7 +398,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         && !self.is_mut_lookup(*expr)
                         && !self.is_local_lookup(*expr)
                         && !irrefutable(deref(pat, self.et(*expr)).0)
-                    || self.moves(pat) && self.is_place(self.peel(*expr))
+                    || self.moves(pat) && (self.is_place(self.peel(*expr)) || self.drops && self.takes_dropped(pat))
             }
             _ => false,
         }
@@ -648,7 +650,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         // A `&mut` that no arm keeps is only read.
         let mutable = mutable && (!is_mut_ref(t) || arms.iter().any(|&a| self.lends_mut(&thir[a].pattern)));
         let moves = arms.iter().any(|&a| self.moves(&thir[a].pattern));
-        if !mutable && self.wants_steps(scrutinee, arms, moves) {
+        let dropped = self.drops && moves && arms.iter().any(|&a| self.takes_dropped(&thir[a].pattern));
+        if !mutable && !dropped && self.wants_steps(scrutinee, arms, moves) {
             return self.stepped_match(e, scrutinee, arms, moves, discard);
         }
         let subject = if !mutable && is_mut_ref(t) {
@@ -692,7 +695,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 _ => list.push((&arm.pattern, arm)),
             }
         }
-        let nested = if moves { self.nested_last(&list) } else { None };
+        let nested = if moves && !dropped { self.nested_last(&list) } else { None };
         let mut count = list.len();
         let mut texts = Vec::new();
         // Blood cannot leave a value whole in one arm and take it apart in the next.
@@ -741,6 +744,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         conds.push(self.guard(guard)?);
                     }
                     let starts = self.changeable(&tested.binds, a.span)?;
+                    self.given_found(&tested.binds);
                     let mut all = whole;
                     all.extend(starts);
                     all.extend(self.body(a.body, discard)?);
@@ -876,10 +880,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
     }
 
-    /// Whether a place that a slice pattern names can get another value while the name is used. What a
-    /// reference is to can't, but the index that the place is found by can. So can a variable that is
-    /// itself a reference: a name for a part of what it refers to stays when it goes on.
-    fn can_change(&self, place: &str, lent: bool) -> bool {
+    /// Whether a place that a pattern names can get another value while the name is used. What a reference
+    /// is to can't, but the variable or index that the place is found by can.
+    fn can_change(&self, place: &str, ty: Ty<'tcx>, by_ref: bool) -> bool {
         let root = |text: &str| {
             text.trim_start_matches('(').split(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap().to_owned()
         };
@@ -887,11 +890,17 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let name = root(text);
             !name.is_empty() && !is_literal(&name) && !self.fixed.contains(&name) && !self.items.contains(&name)
         };
-        if !place.contains('[') || place.starts_with('[') {
+        if place.starts_with(['[', '"']) || is_literal(place) || is_mut_ref(ty) {
             return false;
         }
         let bounds = place.split('[').skip(1).flat_map(|part| part.split(']').next().unwrap().split(".."));
-        !lent && varies(place) || bounds.into_iter().any(varies)
+        // A place in what a variable owns stays, but one behind a reference is lost with that.
+        let name = root(place);
+        let owned = by_ref
+            && self.thir.exprs.iter().any(|e| {
+                matches!(&e.kind, ExprKind::VarRef { id } if !self.tr.refers(e.ty) && matches!(self.vars.get(&id.0), Some(Var::Text(text)) if *text == name))
+            });
+        !owned && varies(place) || bounds.into_iter().any(varies)
     }
 
     /// Copies of the bindings that Rust declares `mut`, and of those whose place can change.
@@ -903,7 +912,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let base =
                     if crate::exprs::is_name(name) { name.clone() } else { self.tr.tcx.hir_name(*var).to_string() };
                 let local = self.fresh(&base);
-                lines.push(format!("let {local}: {shown} = {}", self.passed(name, *t)));
+                let lent = t.is_ref() && shown.starts_with(['[', 'v']) && self.is_path(name) && !t.peel_refs().is_str();
+                let value = if lent { name.clone() } else { self.passed(name, *t) };
+                lines.push(format!("let {local}: {shown} = {value}"));
                 self.same_places(name, &local);
                 self.vars.insert(*var, Var::Text(local));
             }
@@ -913,6 +924,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     /// Bindings into a place that is there only if a condition holds. The body copies what they copy.
     fn bind_found(&mut self, pat: &Pat<'tcx>, place: &str, t: Ty<'tcx>) -> R<()> {
+        if crate::fallible::ends(place).is_some() {
+            return self.bind(pat, place, t);
+        }
         match &pat.kind {
             PatKind::Deref { subpattern, .. } if t.is_ref() => {
                 self.bind_found(subpattern, place, t.builtin_deref(true).unwrap())
@@ -940,6 +954,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let span = pat.span.source_callsite();
         let t = self.et(e);
         if let Some((cond, place)) = self.mut_lookup(e)? {
+            let (pat, t) = deref(pat, t);
             let PatKind::Variant { subpatterns, .. } = &pat.kind else { return no(span, "this pattern on a lookup") };
             let Some(sub) = subpatterns.first() else { return Ok(format!("!({cond})")) };
             let item = option_item(t);
@@ -990,6 +1005,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(if conds.is_empty() { "true".into() } else { conds.join(" && ") });
         }
         let moves = self.moves(pat);
+        if self.drops && self.takes_dropped(pat) {
+            return no(span, "a pattern for a value that must be dropped");
+        }
         if moves && self.is_place(inner) {
             return no(span, "moving out of a place in this condition");
         }
@@ -1112,6 +1130,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     format!("{} if {}", tested.text, tested.conds.join(" && "))
                 };
                 let mut lines = self.changeable(&tested.binds, pat.span)?;
+                self.given_found(&tested.binds);
                 lines.extend(yes(self)?);
                 first = arm(&shown, lines, value);
                 self.vars = vars;
@@ -1138,6 +1157,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let span = pat.span.source_callsite();
         let t = self.et(init);
         if let Some((cond, place)) = self.mut_lookup(init)? {
+            let (pat, t) = deref(pat, t);
             let PatKind::Variant { subpatterns, .. } = &pat.kind else { return no(span, "this pattern on a lookup") };
             let (lines, _) = self.buffer(|cx| cx.block(other, true))?;
             self.push(format!("if !({cond}) {}", braces(&lines)));
@@ -1246,11 +1266,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     }
                 }
             }
-            return Ok(());
+            return self.drop_found(&tested.binds, span);
         }
         let starts = self.changeable(&tested.binds, span)?;
         self.out.extend(starts);
-        Ok(())
+        self.drop_found(&tested.binds, span)
     }
 
     /// `e?`

@@ -389,6 +389,8 @@ impl<'tcx> Cx<'_, 'tcx> {
         if kind == "display" {
             let text = match t.kind() {
                 ty::Str => Some(x.to_owned()),
+                // Rust ignores a width here.
+                ty::Adt(..) if spec.plain() && self.tr.adt_is(t, "EscapeAscii") => Some(x.to_owned()),
                 ty::Bool => Some(format!("rs.bool_text({x})")),
                 ty::Char => Some(format!("std.text.from_scalar({x})")),
                 ty::Adt(..)
@@ -594,6 +596,10 @@ impl<'tcx> Cx<'_, 'tcx> {
             }
             _ if self.shows_as_file(t) => return self.show_file(x, t, alternate, out, span),
             ty::Adt(..) if self.tr.adt_is(t, "PhantomData") => format!("std.text.push(mut {out}, \"PhantomData\")"),
+            // No thread pool is refused.
+            ty::Adt(..) if self.tr.adt_is(t, "ThreadPoolBuildError") => {
+                format!("std.text.push(mut {out}, \"ThreadPoolBuildError\")")
+            }
             ty::Adt(..) if self.tr.adt_is(t, "ParseIntError") => format!("rs.ParseIntError.debug(mut {out}, {x})"),
             ty::Adt(..) if self.tr.adt_is(t, "TryFromIntError") => {
                 format!("std.text.push(mut {out}, \"TryFromIntError(())\")")
@@ -706,6 +712,9 @@ impl<'tcx> Cx<'_, 'tcx> {
             let id = tcx.get_diagnostic_item(rustc_span::sym::Debug).unwrap();
             let spec = Spec::plain_spec().text().replace("alternate: false", "alternate: alternate");
             return self.show_by_hand(id, "x", t, &spec, "out", span);
+        }
+        if let Some(inner) = self.tr.lock_of(t) {
+            return self.debug_lock(inner, span);
         }
         let item = match t.kind() {
             ty::Slice(item) | ty::Array(item, _) => Some(*item),

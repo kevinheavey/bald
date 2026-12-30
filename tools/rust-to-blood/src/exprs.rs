@@ -65,6 +65,13 @@ pub struct Loop {
     pub collects: bool,
 }
 
+impl Loop {
+    /// Whether a `break` or `continue` to `target` means this loop, which has a scope or more.
+    fn names(&self, target: Target, again: bool) -> bool {
+        if again { self.continues == Some(target) } else { self.breaks.contains(&target) }
+    }
+}
+
 pub struct Cx<'a, 'tcx> {
     pub tr: &'a mut Tr<'tcx>,
     pub thir: Rc<Thir<'tcx>>,
@@ -86,6 +93,8 @@ pub struct Cx<'a, 'tcx> {
     /// Set while a closure or function is expanded in place.
     pub returns: Option<u32>,
     pub in_closure: bool,
+    /// What a closure captures, while its text is made: Blood moves nothing out of it.
+    outside: HashSet<String>,
     pub made: u32,
     /// Whether a `&mut` in a pattern is only read here, whatever Rust does with it.
     pub reading: bool,
@@ -95,6 +104,8 @@ pub struct Cx<'a, 'tcx> {
     pub calls: BTreeSet<String>,
     pub needs: BTreeSet<&'static str>,
     pub expanding: Vec<DefId>,
+    /// Functions that expanded closures were given as arguments.
+    pub lent_functions: Vec<Clo<'tcx>>,
     pub output: Option<Ty<'tcx>>,
     /// `mut` bindings of a condition; its body starts with copies of them.
     pub pending_copies: Vec<(rustc_hir::HirId, String, Ty<'tcx>)>,
@@ -116,7 +127,15 @@ pub struct Cx<'a, 'tcx> {
     pub drops: bool,
     pub temporaries: HashSet<String>,
     /// Parameters that the body drops.
-    given: Vec<(String, Ty<'tcx>)>,
+    pub given: Vec<(String, Ty<'tcx>)>,
+    /// When the uses of variables are reached, and the exits that are under way.
+    pub uses: crate::guards::Uses,
+    pub exits: Vec<ExprId>,
+    /// Whether a pattern is bound to a variable, which keeps what the pattern leaves.
+    pub in_place: bool,
+    /// The arguments of the closure that is entered next.
+    pub entering: Vec<(Box<thir::Pat<'tcx>>, String, Ty<'tcx>)>,
+    pub splits: Vec<crate::guards::Split>,
     /// The parameters of the function, by their Blood names.
     pub params: Vec<(String, Ty<'tcx>)>,
     /// Variables that may be views out of a reader, with the name of that.
@@ -142,6 +161,8 @@ pub struct Cx<'a, 'tcx> {
     pub beside: HashMap<String, Option<crate::fields::Places>>,
     /// The same for the structs that the expression at hand was made from.
     pub sources: Vec<Option<crate::fields::Places>>,
+    /// The ends of locks that have moved, which their old places don't need.
+    pub scope: Option<crate::scopes::Scope<'tcx>>,
 }
 
 pub fn thir_of<'tcx>(tr: &mut Tr<'tcx>, def: LocalDefId) -> R<(Rc<Thir<'tcx>>, ExprId)> {
@@ -207,7 +228,9 @@ fn closure_inputs_refer<'tcx>(cx: &Cx<'_, 'tcx>, clo: &Clo<'tcx>) -> bool {
 pub fn function<'tcx>(tr: &mut Tr<'tcx>, def: LocalDefId, args: GenericArgsRef<'tcx>, name: &str) -> R<FnOut> {
     let (thir, body) = thir_of(tr, def)?;
     let mut cx = Cx::new(tr, thir, args);
+    let before = cx.tr.writing.replace((def.to_def_id(), name.to_owned()));
     let made = written(&mut cx, def, args, name, body);
+    cx.tr.writing = before;
     // A refusal without a place of its own is in the last expression seen.
     made.map_err(|(span, message)| if span.is_dummy() { (cx.at, message) } else { (span, message) })
 }
@@ -231,7 +254,7 @@ fn written<'tcx>(
     let mut names = Vec::new();
     for (i, (param, &t)) in cx.thir.clone().params.iter().zip(sig.inputs()).enumerate() {
         let hint = param.pat.as_ref().and_then(|p| p.simple_ident()).map_or("arg".to_owned(), |s| s.to_string());
-        if let ty::Closure(..) | ty::FnDef(..) = t.peel_refs().kind() {
+        if cx.tr.is_fn(t) {
             let shown = cx.fresh(&hint);
             let clo = cx.closure_type(t.peel_refs(), shown.clone(), span)?;
             let Clo::Param { inputs, output, .. } = &clo else { unreachable!() };
@@ -252,7 +275,10 @@ fn written<'tcx>(
             continue;
         }
         let shown = cx.fresh(&hint);
-        let (mode, mut text) = cx.param(t, span)?;
+        let (mode, mut text) = match cx.tr.perhaps(t) {
+            Some(_) => ("", "bool".to_owned()),
+            None => cx.param(t, span)?,
+        };
         if stores && text == "view str" && cx.tr.only_looked_at(def.to_def_id(), i) {
             // Blood would take it that a `view` gets into what the function was lent.
             text = "str".into();
@@ -275,13 +301,20 @@ fn written<'tcx>(
         }
         params.push(format!("{mode}{shown}: {text}"));
         params.extend(cx.beside_params(&shown, t, span)?);
-        cx.given.push((shown.clone(), t));
         cx.params.push((shown.clone(), t));
         names.push(shown.clone());
+        if let Some(pat) = &param.pat
+            && cx.tr.dropped(t) != crate::host::Dropped::Never
+            && !matches!(pat.kind, thir::PatKind::Binding { .. })
+        {
+            cx.given_parts(pat, &shown, t)?;
+            continue;
+        }
+        cx.given.push((shown.clone(), t));
         if let Some(pat) = &param.pat {
             // A read parameter cannot be written, so a `mut` one starts as a copy.
             if let thir::PatKind::Binding { mode: b, var, subpattern: None, .. } = &pat.kind
-                && (b.1.is_not() || mode == "move ")
+                && (b.1.is_not() || mode == "move " || cx.tr.perhaps(t).is_some())
             {
                 cx.vars.insert(var.0, Var::Text(shown));
             } else {
@@ -448,6 +481,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             held: Vec::new(),
             returns: None,
             in_closure: false,
+            outside: HashSet::new(),
             reading: false,
             found_in: HashMap::new(),
             made: 0,
@@ -455,6 +489,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             calls: BTreeSet::new(),
             needs: BTreeSet::new(),
             expanding: Vec::new(),
+            lent_functions: Vec::new(),
             output: None,
             pending_copies: Vec::new(),
             windows: HashMap::new(),
@@ -467,6 +502,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             drops: false,
             temporaries: HashSet::new(),
             given: Vec::new(),
+            uses: Default::default(),
+            exits: Vec::new(),
+            in_place: false,
+            entering: Vec::new(),
+            splits: Vec::new(),
             params: Vec::new(),
             lent: Vec::new(),
             cutting: Vec::new(),
@@ -481,6 +521,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             outlives: false,
             beside: HashMap::new(),
             sources: Vec::new(),
+            scope: None,
         }
     }
 
@@ -599,6 +640,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             held: self.held.clone(),
             returns: self.returns,
             in_closure: self.in_closure,
+            outside: self.outside.clone(),
             reading: self.reading,
             found_in: self.found_in.clone(),
             made: self.made,
@@ -606,6 +648,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             calls: self.calls.clone(),
             needs: self.needs.clone(),
             expanding: self.expanding.clone(),
+            lent_functions: self.lent_functions.clone(),
             output: self.output,
             pending_copies: self.pending_copies.clone(),
             windows: self.windows.clone(),
@@ -618,6 +661,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             drops: self.drops,
             temporaries: self.temporaries.clone(),
             given: self.given.clone(),
+            uses: self.uses.clone(),
+            exits: self.exits.clone(),
+            in_place: self.in_place,
+            entering: self.entering.clone(),
+            splits: self.splits.clone(),
             params: self.params.clone(),
             lent: self.lent.clone(),
             cutting: self.cutting.clone(),
@@ -632,6 +680,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             outlives: self.outlives,
             beside: self.beside.clone(),
             sources: self.sources.clone(),
+            scope: self.scope.clone(),
         })
     }
 
@@ -645,12 +694,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         self.tr.param_type(t, span)
     }
 
-    fn closure_type(&mut self, t: Ty<'tcx>, name: String, span: Span) -> R<Clo<'tcx>> {
+    pub fn closure_type(&mut self, t: Ty<'tcx>, name: String, span: Span) -> R<Clo<'tcx>> {
         let sig = match t.kind() {
             ty::Closure(_, args) => args.as_closure().sig(),
             ty::FnDef(def, args) => {
                 let sig = self.tr.signature(*def, args.no_bound_vars().unwrap());
                 return Ok(Clo::Param { name, inputs: sig.inputs().to_vec(), output: sig.output() });
+            }
+            ty::Dynamic(..) => {
+                let Some((inputs, output)) = self.tr.dyn_fn(t) else { return no(span, "a function value") };
+                return Ok(Clo::Param { name, inputs, output });
             }
             _ => return no(span, "a function value"),
         };
@@ -737,13 +790,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let given = std::mem::take(&mut self.given);
         let first = self.refills.len();
         for (name, t) in given {
-            self.drop_later(&name, t);
+            self.drop_later(&name, t, self.span(e))?;
         }
         let dropped = self.refills.split_off(first);
+        let before = self.refills.clone();
+        let end = self.arm_end(e);
         let (lines, ()) = self.buffer(|cx| {
             if discard || t.is_unit() || never {
                 let shown = if never && !discard { cx.never_type(t, cx.span(e))? } else { "()".into() };
-                let (open, held) = (cx.refills.len(), cx.held.len());
+                let (open, held) = (end.unwrap_or(cx.refills.len()), cx.held.len());
                 cx.refills.extend(dropped);
                 let saved = std::mem::replace(&mut cx.never, shown);
                 let done = cx.discard(inner);
@@ -751,17 +806,27 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 done?;
                 return cx.close(open, held, None).map(|_| ());
             }
-            let (open, held) = (cx.refills.len(), cx.held.len());
+            let (open, held) = (end.unwrap_or(cx.refills.len()), cx.held.len());
             cx.refills.extend(dropped);
             let value = cx.val(e)?;
             let value = cx.close(open, held, Some((value, e)))?.unwrap();
             cx.push(value);
             Ok(())
         })?;
+        if end.is_some() {
+            // The other arms have them too.
+            self.refills = before;
+        }
         Ok(lines)
     }
 
     pub fn discard(&mut self, e: ExprId) -> R<()> {
+        if self.loose_thread(e)? {
+            return Ok(());
+        }
+        if self.begins_exit(e) {
+            return self.in_exit(e, |cx| cx.discard(e));
+        }
         let span = self.span(e);
         if self.drops && self.tr.dropped(self.et(e)) != crate::host::Dropped::Never {
             return self.drop_now(e);
@@ -841,6 +906,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     value
                 };
                 let (more, place) = self.buffer(|cx| cx.place(*lhs))?;
+                if self.drops && self.tr.dropped(self.et(*lhs)) != crate::host::Dropped::Never {
+                    return self.replace_dropped(*lhs, &place, more, &value, span);
+                }
                 let boxed = place.contains(".view()") && !is_literal(&value);
                 let value = if more.is_empty() && !boxed && !(place.contains('[') && self.effects(*rhs)) {
                     value
@@ -881,6 +949,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             ExprKind::Continue { label } => self.leave(Target::Scope(*label), true, None, span),
             ExprKind::Return { value } => {
                 let value = match value {
+                    Some(v) if let Some(error) = self.error_for_place(*v) => {
+                        let error = self.val(error)?;
+                        Some(format!(".Err({})", unsuffixed(&error)))
+                    }
                     Some(v) if !self.et(*v).is_unit() => Some(self.val(*v)?),
                     Some(v) => {
                         self.discard(*v)?;
@@ -939,7 +1011,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         jump: impl FnOnce(Option<String>) -> String,
     ) -> R<()> {
         let outlives = std::mem::take(&mut self.outlives);
-        let mut refills: Vec<_> = self.refills.iter().rev().filter(|r| r.0 >= depth).map(|r| r.1.clone()).collect();
+        // One that is empty was moved for good.
+        let mut refills: Vec<_> =
+            self.refills.iter().rev().filter(|r| r.0 >= depth && !r.1.is_empty()).map(|r| r.1.clone()).collect();
         if outlives {
             self.leaving.extend(refills.extract_if(.., |r| crate::once::is_hold(r)));
         }
@@ -962,7 +1036,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     /// A Blood `break` or `continue`, through other loops if necessary.
     pub fn leave(&mut self, target: Target, again: bool, value: Option<String>, span: Span) -> R<()> {
-        let hit = |l: &Loop| if again { l.continues == Some(target) } else { l.breaks.contains(&target) };
+        let hit = |l: &Loop| l.names(target, again);
         let Some(at) = self.loops.iter().rposition(hit) else {
             // A loop of one turn has no next one.
             if again && self.loops.iter().any(|l| l.breaks.contains(&target)) {
@@ -1041,10 +1115,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             if !self.loops.iter().any(|l| l.through.iter().any(|t| t.0 == flag)) {
                 self.push(format!("let {flag} = false"));
             }
-            let here = self
-                .loops
-                .last()
-                .is_some_and(|l| if again { l.continues == Some(target) } else { l.breaks.contains(&target) });
+            let here = self.loops.last().is_some_and(|l| l.names(target, again));
             let slot = self.loops.last().and_then(|l| l.slot.clone());
             let valued = self.loops.last().is_some_and(|l| l.valued.is_some());
             let jump = match (here, again) {
@@ -1100,15 +1171,24 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let (open, held) = (self.refills.len(), self.held.len());
         let never = std::mem::replace(&mut self.never, "()".into());
         let mut loans = Vec::new();
+        let mut section = None;
         for (i, stmt) in block.stmts.iter().enumerate() {
             if i + 1 == block.stmts.len() && block.expr.is_none() {
                 self.never = never.clone();
+            }
+            if let Some(value) = self.locked(*stmt, &block.stmts[i + 1..], block.expr)? {
+                self.never = never;
+                return self.close(open, held, value.zip(block.expr));
             }
             match &thir[*stmt].kind {
                 thir::StmtKind::Expr { expr, .. } => {
                     let (open, held) = (self.refills.len(), self.held.len());
                     self.discard(*expr)?;
                     self.close(open, held, None)?;
+                }
+                thir::StmtKind::Let { initializer, .. } if self.opens_section(*initializer)? => {
+                    let outer = std::mem::take(&mut self.calls);
+                    section.get_or_insert_with(BTreeSet::new).extend(outer);
                 }
                 thir::StmtKind::Let { pattern, initializer, else_block, .. } => {
                     let (open, held) = (self.refills.len(), self.held.len());
@@ -1132,17 +1212,21 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             Some(e) => Some((self.val(e)?, e)),
         };
+        if let Some(outer) = section {
+            self.end_section(outer, block.span);
+        }
         self.close(open, held, value)
     }
 
     /// Put back what `lend` took out since there were `open` refills.
-    fn close(&mut self, open: usize, held: usize, value: Option<(String, ExprId)>) -> R<Option<String>> {
+    pub fn close(&mut self, open: usize, held: usize, value: Option<(String, ExprId)>) -> R<Option<String>> {
         self.held.truncate(held);
         let last = self.out.last().and_then(|l| l.lines().last()).unwrap_or("").to_owned();
         let left = ["return", "break", "continue"].iter().any(|k| last.starts_with(k));
         let lasting = value.as_ref().is_some_and(|v| self.tr.refers(self.et(v.1)));
         let outliving = self.outliving(open, lasting, left);
-        if self.refills.len() == open {
+        if self.refills.iter().skip(open).all(|r| r.1.is_empty()) {
+            self.refills.truncate(open);
             self.refills.extend(outliving);
             return Ok(value.map(|v| v.0));
         }
@@ -1158,7 +1242,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         while self.refills.len() > open {
             let (_, line) = self.refills.pop().unwrap();
             self.end_places(&line);
-            if !left {
+            if !left && !line.is_empty() {
                 self.push(line);
             }
         }
@@ -1197,7 +1281,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let whole = match copy {
             true => place.clone(),
             // Blood does not move out of an element of a list.
-            false if place.contains('[') => {
+            false if place.contains('[') || self.outside.contains(place.split('.').next().unwrap()) => {
                 self.temp("whole", &format!("Option<{shown}>"), &format!("std.mem.replace(mut {place}, .None)"))
             }
             false if replaced => format!("std.mem.replace(mut {place}, .None)"),
@@ -1231,6 +1315,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         };
         if let Some(other) = other {
             return self.let_else(pat, init, other);
+        }
+        if self.let_thread(pat, init)? {
+            return Ok(());
         }
         self.bind_expr(pat, init)?;
         self.note_lent(pat, init);
@@ -1307,6 +1394,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             return Ok(());
         }
+        if self.split_end_call(init) {
+            let place = self.mut_place(init)?;
+            return self.bind(pat, &place, self.et(init));
+        }
+        if self.bind_perhaps(pat, init)? {
+            return Ok(());
+        }
         if self.bind_choice(pat, init)? || self.bind_lent_tuple(pat, init)? || self.bind_pointer(pat, init)? {
             return Ok(());
         }
@@ -1328,7 +1422,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let simple = |p: &thir::Pat<'tcx>| {
                 matches!(p.kind, thir::PatKind::Binding { subpattern: None, .. } | thir::PatKind::Wild)
             };
-            if subpatterns.len() == fields.len() && subpatterns.iter().all(|p| simple(&p.pattern)) {
+            // What `_` leaves in the tuple is dropped with it.
+            let held = self.drops && self.tr.dropped(t) != crate::host::Dropped::Never;
+            if !held && subpatterns.len() == fields.len() && subpatterns.iter().all(|p| simple(&p.pattern)) {
                 for sub in subpatterns {
                     self.bind_expr(&sub.pattern, fields[sub.field.as_usize()])?;
                 }
@@ -1353,7 +1449,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.vars.insert(var, Var::Pipe(pipe));
                 return Ok(());
             }
-            if let ty::Closure(..) | ty::FnDef(..) = t.peel_refs().kind() {
+            if self.tr.is_fn(t) {
                 let clo = self.closure_of(init)?;
                 self.vars.insert(var, Var::Closure(clo));
                 return Ok(());
@@ -1380,7 +1476,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.fixed.insert(name.clone());
             }
             let owned = self.et(arg);
-            self.drop_later(&name, owned);
+            self.drop_later(&name, owned, span)?;
             self.vars.insert(var, Var::Text(name));
             return Ok(());
         }
@@ -1390,6 +1486,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         if t.is_never() {
             return self.discard(init);
+        }
+        if self.drops
+            && matches!(pat.kind, thir::PatKind::Leaf { .. })
+            && self.is_place(inner)
+            && !t.is_ref()
+            && !self.takes_all(pat)
+        {
+            return self.take_parts(pat, init);
         }
         let value = self.val(init)?;
         if let Some((name, mode, var)) = binding
@@ -1424,6 +1528,20 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     pub fn bind(&mut self, pat: &thir::Pat<'tcx>, text: &str, t: Ty<'tcx>) -> R<()> {
         let span = pat.span.source_callsite();
         match &pat.kind {
+            thir::PatKind::Leaf { subpatterns } if let Some((whole, first)) = crate::fallible::ends(text) => {
+                let (base, low, high) = self.window(whole)?;
+                for part in subpatterns {
+                    let half = match (part.field.as_usize(), first) {
+                        (0, true) => format!("{base}[{low}]"),
+                        (0, false) => format!("{base}[{high} - 1]"),
+                        // An `if let` makes these before it knows that there is an item.
+                        (_, true) => format!("{base}[rs.min_u64({low} + 1, {high})..{high}]"),
+                        (_, false) => format!("{base}[{low}..rs.max_u64({low} + 1, {high}) - 1]"),
+                    };
+                    self.bind(&part.pattern, &half, part.pattern.ty)?;
+                }
+                Ok(())
+            }
             thir::PatKind::Wild => {
                 if text == ".Ok(())" {
                     return Ok(());
@@ -1432,6 +1550,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     self.push(format!("let _ = {text}"));
                 }
                 Ok(())
+            }
+            thir::PatKind::Binding { var, subpattern: None, .. } if self.tr.is_fn(t) => {
+                self.bind_function(var.0, text, t, span)
             }
             thir::PatKind::Binding { name, mode, var, subpattern: None, .. } => {
                 let by_ref_mut = matches!(mode.0, rustc_ast::ByRef::Yes(_, ty::Mutability::Mut));
@@ -1499,7 +1620,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     self.fixed.insert(name.clone());
                 }
                 if mode.0 == rustc_ast::ByRef::No {
-                    self.drop_later(&name, t);
+                    self.drop_later(&name, t, span)?;
                 }
                 self.vars.insert(var.0, Var::Text(name));
                 self.note_places(pat);
@@ -1526,7 +1647,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if let thir::PatKind::Variant { .. } = &pat.kind {
                     return no(span, "an enum pattern in a `let`");
                 }
-                if let Some(parts) = split_tuple(text)
+                let owned = self.drops && self.tr.dropped(t) != crate::host::Dropped::Never;
+                if !owned
+                    && let Some(parts) = split_tuple(text)
                     && matches!(t.kind(), ty::Tuple(ts) if ts.len() == parts.len())
                 {
                     // The parts are at hand, so no tuple is made.
@@ -1543,7 +1666,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     return Ok(());
                 }
                 let whole = text.strip_prefix("move ").unwrap_or(text);
-                let base = if is_name(whole) || self.is_path(whole) {
+                let base = if owned && !self.in_place {
+                    self.temporary(text, t, span)?
+                } else if is_name(whole) || self.is_path(whole) {
                     whole.to_owned()
                 } else if lends_mut(pat) {
                     // A copy would be changed instead.
@@ -1555,7 +1680,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 for sub in subpatterns {
                     let (field, t) = self.field(t, sub.field.as_usize(), span)?;
                     let mut place = format!("{base}.{field}");
-                    if !self.tr.is_copy(t) && self.moves(&sub.pattern) {
+                    if owned && matches!(sub.pattern.kind, thir::PatKind::Wild) {
+                        continue;
+                    }
+                    if owned && let Some(text) = self.moved_out(&place, t, None, span)? {
+                        place = text;
+                    } else if !self.tr.is_copy(t) && self.moves(&sub.pattern) {
                         place = format!("move {place}");
                     }
                     self.bind(&sub.pattern, &place, t)?;
@@ -1623,7 +1753,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             if is_literal(index) || !indexes {
                 out.push_str(index);
             } else {
-                let parts: Vec<_> = index.split("..").map(str::to_owned).collect();
+                let parts =
+                    split_slice(&format!("x[{index}]")).map_or_else(|| vec![index.to_owned()], |p| vec![p.1, p.2]);
                 let parts: Vec<_> = parts
                     .into_iter()
                     .map(|p| {
@@ -1796,7 +1927,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 pat,
                 *expr,
                 false,
-                |cx| Ok(cx.buffer(|cx| cx.steps(rest, then, value))?.0),
+                |cx| Ok(cx.buffer(|cx| cx.with_given(|cx| cx.steps(rest, then, value)))?.0),
                 |_| Ok(Vec::new()),
             )?;
             self.push(text);
@@ -1811,6 +1942,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         lines.splice(0..0, starts);
         self.push(format!("if {text} {}", braces(&lines)));
         Ok(())
+    }
+
+    /// Statements that end with the drops of what the pattern before them took.
+    fn with_given(&mut self, f: impl FnOnce(&mut Self) -> R<()>) -> R<()> {
+        let (open, held) = (self.refills.len(), self.held.len());
+        for (name, t) in std::mem::take(&mut self.given) {
+            self.drop_later(&name, t, self.at)?;
+        }
+        f(self)?;
+        self.close(open, held, None).map(|_| ())
     }
 
     pub fn conjuncts(&self, e: ExprId, parts: &mut Vec<ExprId>) {
@@ -1843,7 +1984,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             ExprKind::Let { expr, pat } => self.test(pat, *expr).map(Some),
             _ => {
-                let text = self.val(e)?;
+                let text = self.settled(e)?;
                 // Braces would end the condition.
                 Ok(Some(if text.contains('{') && atom(&text) == text && !text.starts_with('(') {
                     format!("({text})")
@@ -1852,6 +1993,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }))
             }
         }
+    }
+
+    /// The value of a condition, after which what was made for it is dropped.
+    fn settled(&mut self, e: ExprId) -> R<String> {
+        let (open, held) = (self.refills.len(), self.held.len());
+        let text = self.val(e)?;
+        if !self.drops || self.refills.len() == open {
+            return Ok(text);
+        }
+        Ok(self.close(open, held, Some((text, e)))?.unwrap())
     }
 
     fn loop_(&mut self, e: ExprId, body: ExprId, discard: bool) -> R<Option<String>> {
@@ -1922,6 +2073,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     }
                     match &self.thir[at].kind {
                         ExprKind::Scope { value, .. } => at = *value,
+                        // A loop that only returns.
+                        ExprKind::NeverToAny { source } => at = *source,
                         _ => break,
                     }
                 }
@@ -1986,6 +2139,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     pub fn operands(&mut self, es: &[ExprId], f: impl Fn(&mut Self, usize, ExprId) -> R<String>) -> R<Vec<String>> {
         let mut texts: Vec<String> = Vec::new();
         let mut kept = false;
+        let mut leaving = Vec::new();
         for (i, &e) in es.iter().enumerate() {
             let (lines, text) = self.buffer(|cx| f(cx, i, e))?;
             if !lines.is_empty() {
@@ -2008,7 +2162,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     if fixed
                         || mutable
                         || borrowed && self.is_path(earlier)
-                        || matches!(t.kind(), ty::Closure(..) | ty::FnDef(..))
+                        || self.tr.is_fn(t)
+                        || self.tr.perhaps(t).is_some()
                     {
                         continue;
                     }
@@ -2020,14 +2175,20 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             self.out.extend(lines);
             texts.push(text);
             if self.drops {
-                self.keep_operand(es, i, &mut kept, &mut texts)?;
+                self.keep_operand(es, i, &mut kept, &mut texts, &mut leaving)?;
             }
+        }
+        for (name, t) in leaving {
+            self.moved_for_good(&name, t, None, self.at)?;
         }
         Ok(texts)
     }
 
     /// An owned value; a place is copied or moved from.
     pub fn val(&mut self, e: ExprId) -> R<String> {
+        if self.begins_exit(e) {
+            return self.in_exit(e, |cx| cx.val(e));
+        }
         let span = self.span(e);
         self.at = span;
         if let Some(number) = self.chosen(e)? {
@@ -2067,7 +2228,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 {
                     return Ok(format!("{boxed}.get()"));
                 }
-                if let Some(text) = self.moved_out(&text, t, span)? {
+                if let Some(text) = self.moved_out(&text, t, Some(e), span)? {
                     return Ok(text);
                 }
                 if let ty::Array(_, n) = t.kind()
@@ -2167,9 +2328,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
                 self.vars = vars;
                 let name = self.fresh("holds");
-                let left = self.val(*lhs)?;
+                let left = self.settled(*lhs)?;
                 self.push(format!("let {name}: bool = {left}"));
-                let (mut lines, right) = self.buffer(|cx| cx.val(*rhs))?;
+                let (mut lines, right) = self.buffer(|cx| cx.settled(*rhs))?;
                 lines.push(format!("{name} = {right}"));
                 let test = if matches!(op, LogicalOp::And) { name.clone() } else { format!("!{name}") };
                 self.push(format!("if {test} {}", braces(&lines)));
@@ -2278,6 +2439,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
                 Ok(format!("[{text}; {n}]"))
             }
+            ExprKind::Array { .. }
+                if t.builtin_index().is_some_and(|t| t.ref_mutability() == Some(ty::Mutability::Mut)) =>
+            {
+                no(span, "a list of `&mut`")
+            }
             ExprKind::Array { fields } => {
                 if let Some(spelled) = self.spelled(fields, t)? {
                     return Ok(spelled);
@@ -2338,6 +2504,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     fn adt(&mut self, e: ExprId, adt: &thir::AdtExpr<'tcx>, t: Ty<'tcx>, span: Span) -> R<String> {
         let _ = e;
+        if self.tr.adt_is(t, "Wrapping") {
+            return self.val(adt.fields[0].expr);
+        }
         let given = self.given_fields(adt)?;
         let ids: Vec<_> = given.iter().map(|f| f.expr).collect();
         let lent: Vec<usize> = self.tr.lent_fields(t).into_iter().map(|f| f.0).collect();
@@ -2401,7 +2570,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let thir = std::mem::replace(&mut self.thir, thir);
         let args = std::mem::replace(&mut self.args, args);
         let vars = std::mem::replace(&mut self.vars, vars);
+        let (uses, exits) = (std::mem::take(&mut self.uses), std::mem::take(&mut self.exits));
+        let splits = std::mem::take(&mut self.splits);
         let done = self.check_drops(false).and_then(|()| f(self));
+        (self.uses, self.exits, self.splits) = (uses, exits, splits);
         self.thir = thir;
         self.args = args;
         self.vars = vars;
@@ -2769,6 +2941,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let (field, _) = self.field(t, name.as_usize(), span)?;
                 Ok(format!("{base}.{field}"))
             }
+            ExprKind::Field { lhs, .. } if self.tr.adt_is(self.et(*lhs), "Wrapping") => {
+                let text = self.place_(*lhs)?;
+                Ok(atom(&text))
+            }
             ExprKind::Field { lhs, name, variant_index } => {
                 let t = self.et(*lhs);
                 if t.is_enum() {
@@ -2794,7 +2970,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 Ok(format!("{}[{}]", atom(&base), unsuffixed(&index)))
             }
             ExprKind::Block { .. } if self.peel(e) != e => self.place_(self.peel(e)),
-            _ => self.val(e),
+            _ => match self.lent_value(e)? {
+                Some(name) => Ok(name),
+                None => self.val(e),
+            },
         }
     }
 
@@ -2857,6 +3036,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let vector = self.is_view(&place) && self.tr.adt_is(t, "Vec");
                     return Ok(Some(if vector { format!("{place}[..]") } else { place }));
                 }
+                if self.tr.adt_is(t, "MutexGuard") {
+                    return self.place(args[0]).map(Some);
+                }
                 if self.tr.is_anyhow(t) {
                     return Ok(Some(format!("{}.links[..]", atom(&self.place(args[0])?))));
                 }
@@ -2887,7 +3069,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         };
         let (base, low, high) = of;
         let index = place[at + 1..rest].to_owned();
-        if index.contains("..") || base.starts_with("rs.") {
+        let part = split_slice(&place[..=rest]).is_some();
+        if part && !base.starts_with("rs.") && rest + 1 < place.len() {
+            // A part of a part, with something in it.
+            return match self.window(&place[..=rest]) {
+                Ok((base, low, high)) => self.flat(format!("{base}[{low}..{high}]{}", &place[rest + 1..])),
+                Err(_) => place,
+            };
+        }
+        if part || base.starts_with("rs.") {
             return place;
         }
         let low = if low.is_empty() { "0".to_owned() } else { self.temp("low", "u64", &low) };
@@ -2903,6 +3093,17 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     /// The list that a `&mut [T]` is part of, and its checked bounds in variables or numbers.
     pub fn window(&mut self, place: &str) -> R<(String, String, String)> {
         let (base, low, high) = split_slice(place).unwrap_or((place.to_owned(), String::new(), String::new()));
+        if split_slice(&base).is_some() && !base.starts_with("rs.") {
+            let (of, from, to) = self.window(&base)?;
+            let size = self.temp("size", "u64", &format!("{to} - {from}"));
+            let low = self.temp("low", "u64", if low.is_empty() { "0" } else { &low });
+            let high = self.temp("high", "u64", if high.is_empty() { &size } else { &high });
+            self.push(format!("rs.check_range({low}, {high}, {size})"));
+            let (low, high) = (format!("{from} + {low}"), format!("{from} + {high}"));
+            let (low, high) = (self.temp("from", "u64", &low), self.temp("to", "u64", &high));
+            self.fixed.extend([low.clone(), high.clone()]);
+            return Ok((of, low, high));
+        }
         let whole = low.is_empty() && high.is_empty();
         let end = |cx: &mut Self, text: String, name: &str| {
             if is_literal(&text) || is_name(&text) && cx.fixed.contains(&text) {
@@ -3040,6 +3241,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if self.is_overloaded_place(arg) || self.tr.owns_text(self.et(arg)) {
             return self.place(arg);
         }
+        if let Some(name) = self.lent_value(arg)? {
+            return Ok(name);
+        }
         let text = self.val(arg)?;
         Ok(text)
     }
@@ -3061,6 +3265,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let place = self.place(arg)?;
                     let place = self.out_of_box(arg, place, span)?;
                     return Ok(self.flat(place));
+                }
+                if let Some(name) = self.lent_value(arg)? {
+                    return Ok(name);
                 }
                 let value = self.val(arg)?;
                 let t = self.et(arg);
@@ -3092,6 +3299,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let place = self.mut_place(arg)?;
                     return self.lend(&place, item, lines, span);
                 }
+                if let Some(place) = self.place_or_error(args[0], span)? {
+                    return Ok(place);
+                }
                 match self.mut_or_error(args[0], span)? {
                     Some(place) => Ok(place),
                     None => no(span, "`?` on this `Option<&mut T>`"),
@@ -3122,7 +3332,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     pub fn arg(&mut self, e: ExprId, t: Ty<'tcx>) -> R<String> {
         let span = self.span(e);
         if t.ref_mutability() == Some(ty::Mutability::Mut) {
-            if let ty::Closure(..) | ty::FnDef(..) = t.peel_refs().kind() {
+            if self.tr.is_fn(t) {
                 return self.closure_arg(e);
             }
             let place = self.mut_place(e)?;
@@ -3136,8 +3346,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             return Ok(format!("mut {place}"));
         }
-        if let ty::Closure(..) | ty::FnDef(..) = t.peel_refs().kind() {
+        if self.tr.is_fn(t) {
             return self.closure_arg(e);
+        }
+        if self.tr.perhaps(t).is_some() {
+            return match self.perhaps_value(e, "there")? {
+                Some(name) => Ok(name),
+                None => no(span, "this `Option<&mut T>` as an argument"),
+            };
         }
         let mut text = self.val(e)?;
         if self.tr.is_copy(t)
@@ -3175,6 +3391,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     pub fn apply_apart(&mut self, clo: &Clo<'tcx>, args: Vec<(String, Ty<'tcx>)>, span: Span) -> R<String> {
         let loops = std::mem::take(&mut self.loops);
         let refills = std::mem::take(&mut self.refills);
+        let ahead = self.ahead.take();
         let output = self.closure_sig(clo, span)?.1;
         let done = self.within_closure(|cx| Ok((cx.apply(clo, args, span)?, output))).and_then(|text| {
             // They would be written after the closure, or never.
@@ -3183,6 +3400,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         });
         self.loops = loops;
         self.refills = refills;
+        self.ahead = ahead;
         done
     }
 
@@ -3198,6 +3416,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
         }
         let (inputs, output) = self.closure_sig(clo, span)?;
+        let outside = self.names();
         let mut names = Vec::new();
         let mut args = Vec::new();
         for t in &inputs {
@@ -3206,7 +3425,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             names.push(format!("{mode}{name}: {shown}"));
             args.push((name, *t));
         }
-        let (mut lines, value) = self.buffer(|cx| cx.apply_apart(clo, args, span))?;
+        let outside = std::mem::replace(&mut self.outside, outside);
+        let made = self.buffer(|cx| cx.apply_apart(clo, args, span));
+        self.outside = outside;
+        let (mut lines, value) = made?;
         if !output.is_unit() || value != "()" {
             lines.push(value);
         }
@@ -3267,6 +3489,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 _ => no(span, "a function value"),
             },
             ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } => self.closure_of(*arg),
+            ExprKind::PointerCoercion { source, .. } if self.tr.is_fn(self.et(inner)) => self.closure_of(*source),
             ExprKind::VarRef { id } => self.closure_var(id.0, span),
             ExprKind::UpvarRef { var_hir_id, .. } => self.closure_var(var_hir_id.0, span),
             ExprKind::NamedConst { .. } => no(span, "a constant function"),
@@ -3327,7 +3550,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return no(span, "a call with a tuple");
         };
         let inputs = self.closure_sig(&clo, span)?.0;
-        let texts = self.operands(fields, |cx, i, e| cx.arg(e, inputs[i]))?;
+        let inline = matches!(clo, Clo::Inline { .. });
+        let texts = self.operands(fields, |cx, i, e| match inline && cx.tr.is_fn(inputs[i]) {
+            true => cx.lent_function(e),
+            false => cx.arg(e, inputs[i]),
+        })?;
         let texts = texts.into_iter().map(|t| t.strip_prefix("mut ").map(str::to_owned).unwrap_or(t));
         Ok(Some((clo, texts.zip(inputs).collect())))
     }
@@ -3361,6 +3588,26 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let texts: Vec<_> = args.iter().map(|(a, t)| given(a, *t)).collect();
                 Ok(format!("{name}({})", texts.join(", ")))
             }
+            // Blood ties a part of a constant text to the turn of the loop when a function gives it back.
+            Clo::Item { def, args: generic }
+                if def.is_local()
+                    && self.tr.gives_static(*def)
+                    && self.passes_on_text(&self.tr.signature(*def, generic))
+                    && !self.tr.recurs(*def) =>
+            {
+                let (thir, body) = thir_of(self.tr, def.expect_local())?;
+                let output = self.tr.signature(*def, generic).output();
+                let returns = has_return(&thir);
+                self.inside(thir, generic, HashMap::new(), |cx| {
+                    let params: Vec<_> = cx.thir.params.iter().map(|p| p.pat.clone()).collect();
+                    for (pat, (text, t)) in params.iter().zip(&args) {
+                        if let Some(pat) = pat {
+                            cx.bind(pat, text, *t)?;
+                        }
+                    }
+                    cx.expanded(body, returns, output, span)
+                })
+            }
             Clo::Item { def, args: generic } => self.apply_item(*def, generic, args, span),
             Clo::Inline { def, args: generic, env } => {
                 let (thir, body) = thir_of(self.tr, *def)?;
@@ -3377,6 +3624,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let params: Vec<_> = cx.thir.params.iter().skip(1).map(|p| p.pat.clone()).collect();
                     for (pat, (text, t)) in params.iter().zip(&args) {
                         if let Some(pat) = pat {
+                            if cx.drops && cx.tr.dropped(*t) != crate::host::Dropped::Never {
+                                // Each way out of the body drops it.
+                                cx.entering.push((pat.clone(), text.clone(), *t));
+                                continue;
+                            }
                             cx.bind(pat, text, *t)?;
                         }
                     }
@@ -3397,11 +3649,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let old = self.output.replace(output);
         let (open, held) = (self.refills.len(), self.held.len());
         let leaving = self.leaving.clone();
+        let entering = std::mem::take(&mut self.entering);
+        let enter = |cx: &mut Self| entering.iter().try_for_each(|(pat, text, t)| cx.bind(pat, text, *t));
         let done = if returns {
             let shown =
                 if output.is_unit() || output.is_never() { Ok(None) } else { self.tr.ty(output, span).map(Some) };
             shown.and_then(|shown| {
                 self.with_ahead(vec![Target::Return(id)], shown, |cx| {
+                    enter(cx)?;
                     if output.is_unit() {
                         cx.discard(body)?;
                         cx.close(open, held, None)?;
@@ -3409,15 +3664,21 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         return Ok(None);
                     }
                     let text = cx.val(body)?;
-                    if cx.tr.refers(output) { Ok(Some(text)) } else { cx.close(open, held, Some((text, body))) }
+                    if cx.tr.refers(output) && !cx.drops {
+                        Ok(Some(text))
+                    } else {
+                        cx.close(open, held, Some((text, body)))
+                    }
                 })
             })
         } else if output.is_unit() {
-            self.discard(body).and_then(|()| self.close(open, held, None)).map(|_| "()".to_owned())
-        } else if self.tr.refers(output) {
+            let done = enter(self).and_then(|()| self.discard(body));
+            done.and_then(|()| self.close(open, held, None)).map(|_| "()".to_owned())
+        } else if self.tr.refers(output) && !self.drops {
             self.val(body)
         } else {
-            self.val(body).and_then(|text| self.close(open, held, Some((text, body)))).map(Option::unwrap)
+            let done = enter(self).and_then(|()| self.val(body));
+            done.and_then(|text| self.close(open, held, Some((text, body)))).map(Option::unwrap)
         };
         self.returns = saved;
         self.in_closure = closure;
@@ -3532,8 +3793,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         let bound = !self.loops.is_empty() && self.tr.binds_view(&sig) || self.tr.captures_beside(&sig);
         let made = self.tr.carries(sig.output());
-        let bound =
-            bound || self.tr.runs_thread(def, sig.inputs()) || self.tr.stores_given(&sig) && !self.tr.recurs(def);
+        let bound = bound
+            || self.tr.runs_thread(def, sig.inputs())
+            || self.tr.lends_locked(def, generic)
+            || self.tr.stores_given(&sig) && !self.tr.recurs(def);
         let bound = bound || self.wants_expansion(def, &sig);
         let bound = bound || !self.tr.recurs(def) && self.seems_lent(def, &sig, args, span);
         if self.expands(&sig) || self.tr.copies_text(def) || made || bound || self.lends_literal(&sig, args) {
@@ -3620,6 +3883,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(self.checked_text("str", "\"\"", &format!("rs.own_text({made})")));
         }
         Ok(made)
+    }
+
+    /// Whether a function makes a text from numbers.
+    fn passes_on_text(&self, sig: &ty::FnSig<'tcx>) -> bool {
+        sig.output().is_ref() && sig.output().peel_refs().is_str() && sig.inputs().iter().all(|&t| self.tr.is_copy(t))
     }
 
     /// Whether a function takes or returns an iterator, and so has no Blood form.

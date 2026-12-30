@@ -91,21 +91,36 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     /// Whether this makes an `Option<&mut T>` from a container.
     pub fn is_mut_lookup(&self, e: ExprId) -> bool {
+        if self.split_end(e).is_some() || self.perhaps_found(e).is_some() {
+            return true;
+        }
         let ty::Adt(_, args) = self.et(e).kind() else { return false };
         self.tr.adt_is(self.et(e), "Option")
             && args.type_at(0).ref_mutability() == Some(ty::Mutability::Mut)
             && (self.is_split_off(e)
-                || matches!(self.lookup_call(e), Some((name, _)) if matches!(name.as_str(), "slice::get_mut" | "slice::first_mut" | "slice::last_mut" | "HashMap::get_mut")))
+                || self.is_search(e)
+                || matches!(self.lookup_call(e), Some((name, _)) if matches!(name.as_str(), "slice::get_mut" | "slice::first_mut" | "slice::last_mut" | "slice::first_chunk_mut" | "HashMap::get_mut")))
     }
 
     /// The condition under which a lookup finds something, and its place.
     pub fn mut_lookup(&mut self, e: ExprId) -> R<Option<(String, String)>> {
+        if let Some(found) = self.perhaps_found(e) {
+            return Ok(Some(found));
+        }
+        if let Some(end) = self.split_end(e) {
+            let base = self.mut_place(self.lookup_call(e).unwrap().1[0])?;
+            let base = self.settled_place(&base)?;
+            return Ok(Some((format!("{base}.len() > 0"), format!("{base}{end}"))));
+        }
         if !self.is_mut_lookup(e) {
             return if self.is_local_lookup(e) { self.local_lookup(e).map(Some) } else { Ok(None) };
         }
         let span = self.span(e);
         if self.is_split_off(e) {
             return self.split_off(e, span).map(Some);
+        }
+        if self.is_search(e) {
+            return self.sought_place(e, span).map(Some);
         }
         let (name, args) = self.lookup_call(e).unwrap();
         if name == "HashMap::get_mut" {
@@ -126,7 +141,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         self.temp("high", "u64", &high)
                     };
                     let low = if low.is_empty() { "0".to_owned() } else { low };
-                    return Ok(Some((in_range(&low, &high, &base), format!("{base}[{low}..{high}]"))));
+                    return Ok(Some((
+                        in_range(&low, &high, &format!("{base}.len()")),
+                        format!("{base}[{low}..{high}]"),
+                    )));
                 }
                 let index = self.val(args[1])?;
                 let index = if is_literal(&index) || self.is_path(&index) && !index.contains(['.', '[']) {
@@ -136,6 +154,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 };
                 (format!("{index} < {base}.len()"), format!("{base}[{index}]"))
             }
+            "slice::first_chunk_mut" => self.lent_chunk(e, &base, span)?,
             "slice::first_mut" => (format!("{base}.len() > 0"), format!("{base}[0]")),
             "slice::last_mut" => (format!("{base}.len() > 0"), format!("{base}[{base}.len() - 1]")),
             _ => unreachable!(),
@@ -582,6 +601,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let (Some(ia), Some(ib)) = (item(self, ta), item(self, tb)) else { return Ok(None) };
         let (sa, sb) = (self.tr.ty(ia, span)?, self.tr.ty(ib, span)?);
         if sa == sb && self.tr.derived_eq(ia) && self.tr.derived_eq(ib) {
+            // Blood compares an array with a slice only if it is a slice too.
+            let whole = |x: &str, other: &str, t: Ty<'tcx>, u: Ty<'tcx>| {
+                t.is_array() && u.is_slice() && other.ends_with('?') && !x.starts_with('[')
+            };
+            if whole(a, b, ta, tb) {
+                return Ok(Some(format!("{}[..] == {b}", atom(a))));
+            }
+            if whole(b, a, tb, ta) {
+                return Ok(Some(format!("{a} == {}[..]", atom(b))));
+            }
             return Ok(None);
         }
         let key = format!("equal {sa} {sb}");
@@ -835,6 +864,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(text);
         }
         if let Some(text) = self.gap_item(&name, &args, output, span)? {
+            return Ok(text);
+        }
+        if let [(x, t)] = &args[..]
+            && let Some(text) = self.changing_item(&name, x, *t, span)?
+        {
             return Ok(text);
         }
         if let [(x, t)] = &args[..]
@@ -1126,6 +1160,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 format!("rs.CowStr.into_owned({})", self.passed(&a[0], ts[0]))
             }
             "Cow::into_owned" => format!("rs.Cow.into_owned({})", self.passed(&a[0], ts[0])),
+            "slice::escape_ascii" => format!("rs.escape_ascii({})", a[0]),
             "slice::is_ascii" => format!("std.slice.all({}, {{ (x: u8) -> bool => x < 128 }})", a[0]),
             "str::is_ascii" => format!("std.text.is_ascii({})", a[0]),
             "str::eq_ignore_ascii_case" => format!("std.text.eq_ignore_ascii_case({}, {})", a[0], a[1]),
@@ -1143,8 +1178,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 // The value may take what the condition looks at.
                 let cond = if made.is_empty() { a[0].clone() } else { self.temp("holds", "bool", &a[0]) };
                 self.out.extend(made);
+                let mut otherwise = String::new();
+                if self.tr.dropped(ts[1]) != crate::host::Dropped::Never {
+                    for line in self.drops(&x, ts[1], span)? {
+                        otherwise.push_str(&line);
+                        otherwise.push('\n');
+                    }
+                }
                 let x = self.passed(&x, ts[1]);
-                self.temp("chosen", &shown, &format!("if {cond} {{ .Some({x}) }} else {{ .None }}"))
+                self.temp("chosen", &shown, &format!("if {cond} {{ .Some({x}) }} else {{ {otherwise}.None }}"))
             }
             "Not::not" => {
                 if ts[0].peel_refs().is_bool() {
@@ -1177,14 +1219,21 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     "Shr::shr" => BinOp::Shr,
                     _ => return no(span, format!("`{name}`")),
                 };
-                let (l, r) = (ts[0].peel_refs(), ts[1].peel_refs());
+                let (mut l, mut r) = (ts[0].peel_refs(), ts[1].peel_refs());
+                if self.tr.adt_is(l, "Wrapping") {
+                    if matches!(op, BinOp::Shl | BinOp::Shr) {
+                        return no(span, format!("`{name}` on `{l}`"));
+                    }
+                    (l, r) = (generic_first(l), generic_first(r));
+                }
                 if self.tr.adt_is(l, "String") {
                     let text = self.temp("text", "str", &a[0]);
                     self.push(format!("std.text.push(mut {text}, {})", a[1]));
                     return Ok(format!("move {text}"));
                 }
-                if self.tr.adt_is(l, "Duration") || self.tr.adt_is(l, "Instant") {
-                    return no(span, format!("`{name}` on time"));
+                if self.tr.is_time(l) || self.tr.is_time(r) {
+                    let given = [(&*a[0], l), (&*a[1], r)];
+                    return self.time_sum(name, given, output, span);
                 }
                 self.binary(op, l, r, &a[0], &a[1], span)?
             }
@@ -1247,6 +1296,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(x.to_owned());
         }
         if (self.int_name(from).is_some() || from.is_bool()) && (self.int_name(to).is_some() || self.is_wide(to)) {
+            // A `NonZero` is its number.
+            let from = if self.tr.adt_is(from, "NonZero") { generic_first(from) } else { from };
             return self.cast(from, to, x, span);
         }
         if self.tr.is_anyhow(to) {
@@ -1310,6 +1361,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if self.tr.adt_is(to, "NonZero") || self.tr.adt_is(from, "NonZero") {
             return Ok(x.to_owned());
         }
+        // An array and a tuple of its items.
+        if let (ty::Array(item, _), ty::Tuple(ts)) | (ty::Tuple(ts), ty::Array(item, _)) = (from.kind(), to.kind())
+            && self.tr.is_copy(*item)
+        {
+            let x = self.hold(x, from, "items", span)?;
+            let parts: Vec<_> =
+                (0..ts.len()).map(|i| if from.is_array() { format!("{x}[{i}]") } else { format!("{x}.{i}") }).collect();
+            let list = parts.join(", ");
+            return Ok(if from.is_array() { format!("({list})") } else { format!("[{list}]") });
+        }
         self.convert(x, from, to, span)
     }
 
@@ -1367,6 +1428,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     "PhantomData" => "()".into(),
                     "OsString" => "[]".into(),
                     "PathBuf" => "rs.PathBuf.new([])".into(),
+                    "Duration" => "0u64".into(),
                     "Box" | "Arc" | "Rc" if args.type_at(0).is_slice() => "[]".into(),
                     "Box" | "Arc" | "Rc" if args.type_at(0).is_str() => "\"\"".into(),
                     _ => return no(span, format!("the default of `{t}`")),
@@ -1710,8 +1772,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     }
                     Needle::Text(_) => return no(span, format!("`{method}` with a text")),
                 };
-                if method == "trim_start_matches" && test.contains("(set") {
-                    // Blood takes the text for a view of the list too.
+                if method == "trim_start_matches" && (test.contains("(set") || !self.loops.is_empty()) {
+                    // Blood takes the text for a view of the list too, or of the test, which ends in this turn.
                     let s = if self.is_path(&s) { s } else { self.temp("text", "view str", &s) };
                     let at = self.temp("at", "u64", &format!("rs.trim_start_at({s}, {test})"));
                     return Ok(Some(format!("{s}[{at}..]")));
@@ -1724,6 +1786,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let viewed = self.is_view(&s) || self.is_view(&format!("{s}: str"));
                 let s = if viewed { format!("{s}.to_owned()") } else { s };
                 format!("std.text.replace({s}, {n}, {to})")
+            }
+            ("split_once" | "rsplit_once", Needle::Test(n)) => {
+                let find = if method == "split_once" {
+                    format!("rs.find_char({s}, 0, {n})")
+                } else {
+                    format!("rs.rfind_char({s}, {n})")
+                };
+                let at = self.fresh("at");
+                let after = format!("{at} + rs.char_len(std.text.scalar_at({s}, {at}))");
+                self.temp("parts", &shown, &format!("match {find} {{\n.Some({at}) => .Some(({s}[0..{at}], {s}[{after}..{s}.len()]))\n.None => .None\n}}"))
             }
             _ => return no(span, format!("`str::{method}` with this pattern")),
         }))
@@ -1856,6 +1928,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let shown = self.tr.ty(of, span)?;
                     let old = self.temp("old", &shown, &place);
                     self.push(format!("{place} = {new}"));
+                    return Ok(Some(old));
+                }
+                if let Some(old) = self.swapped(&place, &new, self.et(args[0]).peel_refs(), span)? {
                     return Ok(Some(old));
                 }
                 return Ok(Some(format!("std.mem.replace(mut {place}, {new})")));
@@ -2252,6 +2327,18 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 )?;
                 self.kept("pair", &shown, &text, output)
             }
+            "transpose" => {
+                let (inner, outer) = if result { (item, "Ok") } else { (item, "Some") };
+                let (wanted, within) = if result { ("Option", "Some") } else { ("Result", "Ok") };
+                if !self.tr.adt_is(inner, wanted) || self.tr.holds_view(whole) && !self.tr.is_copy(whole) {
+                    return no(span, format!("`transpose` of `{whole}`"));
+                }
+                let other = if result { ".None => .None" } else { ".Err(e) => .Err(e)" };
+                let last = if result { ".Err(e) => .Some(.Err(e))" } else { ".None => .Ok(.None)" };
+                let swapped = format!("match v {{\n.{within}(w) => .{within}(.{outer}(w))\n{other}\n}}");
+                let text = format!("match {subject} {{\n.{outer}(v) => {swapped}\n{last}\n}}");
+                self.kept("turned", &shown, &text, output)
+            }
             "flatten" => {
                 let text = self.fork(
                     &subject,
@@ -2287,7 +2374,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     // Everything else
 
     pub fn is_function(&self, e: ExprId) -> bool {
-        matches!(self.et(e).peel_refs().kind(), ty::Closure(..) | ty::FnDef(..))
+        self.tr.is_fn(self.et(e))
     }
 
     /// Text for a slot that keeps it: a slice needs a name first.
@@ -2337,6 +2424,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let span = self.span(e);
         let t = self.et(e);
         let name = self.std_name(def);
+        if let Some(text) = self.rayon_call(&name, def, args, t, span)? {
+            return Ok(text);
+        }
+        let name = crate::parallel::serial_name(&name);
         let (owner, method) = name.split_once("::").unwrap_or(("", &name));
         let method = method.to_owned();
         self.clones(def, generic, span)?;
@@ -2353,6 +2444,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if let Some(text) = self.tried(span, |cx| cx.file_call(def, args, t, span))? {
             return Ok(text);
         }
+        if let Some(text) = self.lock_call(e, &name, args, span)? {
+            return Ok(text);
+        }
         if let Some(text) = self.thread_call(&name, args, span)? {
             return Ok(text);
         }
@@ -2361,6 +2455,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         if let Some(text) = self.entry_call(&name, args, t, span)? {
             return Ok(text);
+        }
+        let of_rows = |t: Ty<'tcx>| self.tr.is_rows(t.peel_refs());
+        if of_rows(t) || args.iter().any(|&a| of_rows(self.et(a))) {
+            // Nothing may put a `&mut` in, or take one out.
+            let plain = ["new", "default", "with_capacity", "len", "is_empty", "iter", "index", "index_mut", "deref"];
+            if !plain.contains(&method.as_str()) {
+                return no(span, format!("`{name}` on a list of `&mut`"));
+            }
         }
         if let Some(text) = self.hash_call(&name, args, t, span)? {
             return Ok(text);
@@ -2390,7 +2492,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             "Extend" | "FromIterator" => {
                 if owner == "FromIterator" {
-                    return no(span, "`from_iter`");
+                    let pipe = self.into_pipe_any(args[0])?;
+                    return self.collect(pipe, t, span);
                 }
                 let place = self.mut_place(args[0])?;
                 let into = self.et(args[0]).peel_refs();
@@ -2583,7 +2686,17 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         return no(span, format!("{what} kept in what a function is lent"));
                     }
                 }
-                let x = self.stored(&a[1], of, span)?;
+                let list = of.is_ref() && (of.peel_refs().is_str() || of.peel_refs().is_slice());
+                // `&x.name[..]`
+                let field = a[1].split_once("[..").filter(|(field, end)| *end == format!("{field}.len()]"));
+                let field = field.map_or(a[1].as_str(), |(field, _)| field);
+                let x = if list && field.contains('.') && self.is_path(field) {
+                    // Blood takes a field for what it owns, not for a view of that.
+                    let shown = self.tr.ty(of, span)?;
+                    self.temp("part", &shown, field)
+                } else {
+                    self.stored(&a[1], of, span)?
+                };
                 let x = self.passed(&x, of);
                 return unit(self, format!("{}.push({x})", a[0]));
             }
@@ -2629,6 +2742,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "Vec::append" => {
                 let a = texts!();
                 return unit(self, format!("{}.append_move(std.mem.replace(mut {}, []))", a[0], a[1]));
+            }
+            "Vec::extend_from_within" => {
+                let v = self.mut_place(args[0])?;
+                let of = item(self, args[0]);
+                self.cloneable(of, span)?;
+                let (low, high) = self.bounds(args[1], span)?;
+                let shown = self.tr.ty(of, span)?;
+                let part =
+                    self.temp("part", &format!("Vec<{shown}>"), &format!("std.slice.to_vec({v}[{low}..{high}])"));
+                return unit(self, extend(of == self.tr.tcx.types.u8, &v, &part));
             }
             "Vec::extend_from_slice" => {
                 let mut a = texts!();
@@ -2851,6 +2974,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     self.hold(&base, t, "items", span)?
                 };
                 let shown = self.tr.ty(t, span)?;
+                // Blood doesn't always count the items behind a view of an array.
+                let size = match self.et(self.uncoerced(args[0])).peel_refs().kind() {
+                    ty::Array(_, n) => n.try_to_target_usize(self.tr.tcx).map(|n| format!("{n}u64")),
+                    _ => None,
+                };
+                let size = size.unwrap_or_else(|| format!("{base}.len()"));
                 if self.et(args[1]).is_usize() {
                     let index = self.val(args[1])?;
                     let index = if is_literal(&index) || self.is_path(&index) && !index.contains('[') {
@@ -2859,7 +2988,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         self.temp("at", "u64", &index)
                     };
                     return Ok(Some(format!(
-                        "(if {index} < {base}.len() {{ {shown}.Some({base}[{index}]) }} else {{ {shown}.None }})"
+                        "(if {index} < {size} {{ {shown}.Some({base}[{index}]) }} else {{ {shown}.None }})"
                     )));
                 }
                 let (low, high) = self.bounds(args[1], span)?;
@@ -2871,13 +3000,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     self.temp("low", "u64", &low)
                 };
                 let high = if high.is_empty() {
-                    format!("{base}.len()")
+                    size.clone()
                 } else if is_literal(&high) {
                     high
                 } else {
                     self.temp("high", "u64", &high)
                 };
-                let test = in_range(&low, &high, &base);
+                let test = in_range(&low, &high, &size);
                 self.temp("range", &shown, &format!("if {test} {{ .Some({base}[{low}..{high}]) }} else {{ .None }}"))
             }
             "slice::first_chunk" => {
@@ -3099,6 +3228,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let value = self.vec_items(args[0], span)?;
                 self.val(value)?
             }
+            "array::each_ref" => {
+                let xs = self.place(args[0])?;
+                let ty::Array(item, n) = t.kind() else { unreachable!() };
+                let n = n.try_to_target_usize(self.tr.tcx).filter(|n| *n <= 64);
+                let shown = self.tr.ty(*item, span)?;
+                let (Some(n), true) = (n, shown == "view str" || !shown.starts_with("view ")) else {
+                    return no(span, format!("`each_ref` that gives `{t}`"));
+                };
+                format!("[{}]", (0..n).map(|i| format!("{xs}[{i}]")).collect::<Vec<_>>().join(", "))
+            }
             "array::map" => {
                 let xs = self.val(args[0])?;
                 let of = self.et(args[0]);
@@ -3156,12 +3295,18 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     self.push(format!("{} = {}", a[0], a[1]));
                     return Ok(Some(old));
                 }
+                if let Some(old) = self.swapped(&a[0], &a[1], t, span)? {
+                    return Ok(Some(old));
+                }
                 format!("std.mem.replace(mut {}, {})", a[0], unsuffixed(&a[1]))
             }
             "mem::take" => {
                 let place = self.mut_place(args[0])?;
                 let of = self.et(args[0]).peel_refs();
                 let empty = self.default_of(of, span)?;
+                if let Some(old) = self.swapped(&place, &empty, of, span)? {
+                    return Ok(Some(old));
+                }
                 format!("std.mem.replace(mut {place}, {})", unsuffixed(&empty))
             }
             "mem::size_of" => {
@@ -3353,7 +3498,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if self.tr.adt_is(l, "String") {
                     return unit(self, format!("std.text.push(mut {place}, {value})"));
                 }
-                let text = self.binary(op, l, r, &place, &value, span)?;
+                let text = if self.tr.is_time(l) {
+                    self.time_sum(name, [(&place, l), (&value, r)], l, span)?
+                } else {
+                    self.binary(op, l, r, &place, &value, span)?
+                };
                 return unit(self, format!("{place} = {text}"));
             }
             "PartialEq::eq" | "PartialEq::ne" => {
@@ -3368,7 +3517,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     /// The array inside the expansion of `vec![..]`.
-    fn vec_items(&self, e: ExprId, span: Span) -> R<ExprId> {
+    pub fn vec_items(&self, e: ExprId, span: Span) -> R<ExprId> {
         let mut e = self.peel(e);
         loop {
             match &self.thir[e].kind {
@@ -3466,12 +3615,12 @@ pub fn generic_first(t: Ty<'_>) -> Ty<'_> {
     }
 }
 
-/// Whether `base[low..high]` is there. Two literals have no type to compare in.
-fn in_range(low: &str, high: &str, base: &str) -> String {
+/// Whether `low..high` is there in `size` items. Two literals have no type to compare in.
+fn in_range(low: &str, high: &str, size: &str) -> String {
     match (low.parse::<u64>(), high.parse::<u64>()) {
-        (Ok(low), Ok(high)) if low <= high => format!("{high} <= {base}.len()"),
+        (Ok(low), Ok(high)) if low <= high => format!("{high} <= {size}"),
         (Ok(_), Ok(_)) => "false".to_owned(),
-        _ => format!("{low} <= {high} && {high} <= {base}.len()"),
+        _ => format!("{low} <= {high} && {high} <= {size}"),
     }
 }
 

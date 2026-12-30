@@ -813,11 +813,18 @@ pub struct Metadata {
     size: u64
     modified: i64
     mode: u32
+    changed: i64
+    inode: u64
+    device: u64
+    links: u64
 }
 
 fn metadata_of(move r: Result<std.sys.Stat, std.sys.IoError>) -> Result<Metadata, IoError> {
     match r {
-        .Ok(s) => .Ok(Metadata { kind: s.kind, size: s.len, modified: s.modified.ns, mode: s.mode.to_u32() })
+        .Ok(s) => .Ok(Metadata {
+            kind: s.kind, size: s.len, modified: s.modified.ns, mode: s.mode.to_u32()
+            changed: s.changed.ns, inode: s.inode, device: s.dev, links: s.nlink
+        })
         .Err(e) => .Err(io_error(e))
     }
 }
@@ -965,6 +972,17 @@ pub fn IoError.code(e: IoError) -> Option<i32> {
 }
 
 pub enum VarError { NotPresent, NotUnicode(Vec<u8>) }
+
+pub fn VarError.debug(mut out: str, e: VarError) {
+    match e {
+        .NotPresent => std.text.push(mut out, "NotPresent")
+        .NotUnicode(b) => {
+            std.text.push(mut out, "NotUnicode(")
+            push_debug_name(mut out, b)
+            std.text.push(mut out, ")")
+        }
+    }
+}
 
 pub fn env_var(name: str) -> Result<str, VarError> needs { std.sys.Env } {
     match var_os(name) {
@@ -1617,6 +1635,290 @@ pub fn NamedTempFile.drop(mut t: NamedTempFile) needs { std.sys.Fs } {
 /// `TempDir::close`, which says whether the directory could be removed.
 pub fn TempDir.close(move t: TempDir) -> Result<(), IoError> needs { std.sys.Fs } { remove_dir_all(PathBuf.view(t.path)) }
 
+// Times and more about files
+
+/// `t.duration_since(from)`, which fails with the time that `from` is later.
+pub fn duration_since(t: i64, from: i64) -> Result<u64, SystemTimeError> {
+    if t >= from { .Ok(t.wrapping_sub(from).to_u64()) } else { .Err(SystemTimeError { ahead: from.wrapping_sub(t).to_u64() }) }
+}
+
+@derive(Copy, Eq)
+pub struct SystemTimeError { ahead: u64 }
+
+pub fn SystemTimeError.debug(mut out: str, e: SystemTimeError) {
+    std.text.push(mut out, "SystemTimeError(")
+    push_duration(mut out, e.ahead)
+    std.text.push(mut out, ")")
+}
+
+/// `{:?}` of a duration.
+pub fn push_duration(mut out: str, ns: u64) {
+    let (each, unit): (u64, str) = if ns >= 1000000000 {
+        (1000000000, "s")
+    } else if ns >= 1000000 {
+        (1000000, "ms")
+    } else if ns >= 1000 {
+        (1000, "µs")
+    } else {
+        (1, "ns")
+    }
+    std.text.push_u64(mut out, ns / each)
+    let rest = ns % each
+    if rest > 0 { std.text.push(mut out, ".") }
+    let digit = each / 10
+    while rest > 0 {
+        std.text.push_u64(mut out, rest / digit)
+        rest = rest % digit
+        digit = digit / 10
+    }
+    std.text.push(mut out, unit)
+}
+
+/// `{:?}` of a `SystemTime`.
+pub fn push_time(mut out: str, t: i64) {
+    std.text.push(mut out, "SystemTime { tv_sec: ${t.div_floor(1000000000)}, tv_nsec: ${t.rem_floor(1000000000)} }")
+}
+
+pub fn Metadata.debug(mut _out: str, _m: Metadata) { panic<()>("the text of a file's metadata is not translated") }
+
+fn time_out_of_range<T>() -> T { panic<T>("a time outside the years 1677 to 2262 is not translated") }
+
+/// `t + by`
+pub fn later(t: i64, by: u64) -> i64 {
+    if by > std.i64.MAX.to_u64() || t > std.i64.MAX - by.to_i64() { return time_out_of_range<i64>() }
+    t + by.to_i64()
+}
+
+/// `t - by`
+pub fn earlier(t: i64, by: u64) -> i64 {
+    if by > std.i64.MAX.to_u64() || t < std.i64.MIN + by.to_i64() { return time_out_of_range<i64>() }
+    t - by.to_i64()
+}
+
+fn too_long() -> u64 { panic<u64>("a duration of over 584 years is not translated") }
+
+/// `a + b` of durations
+pub fn duration_sum(a: u64, b: u64) -> u64 { if a > std.u64.MAX - b { too_long() } else { a + b } }
+
+/// `a * b` of a duration
+pub fn duration_times(a: u64, b: u32) -> u64 { if b > 0 && a > std.u64.MAX / b.to_u64() { too_long() } else { a * b.to_u64() } }
+
+/// `a - b` of durations
+pub fn duration_less(a: u64, b: u64) -> u64 {
+    if a < b { panic<()>("overflow when subtracting durations") }
+    a - b
+}
+
+/// `a / b` of a duration
+pub fn duration_part(a: u64, b: u32) -> u64 {
+    if b == 0 { panic<()>("divide by zero error when dividing duration by scalar") }
+    a / b.to_u64()
+}
+
+/// `Duration::new`
+pub fn duration(seconds: u64, more: u32) -> u64 {
+    duration_sum(nanoseconds(seconds, 1000000000), more.to_u64())
+}
+
+pub fn symlink_metadata(p: [u8]) -> Result<Metadata, IoError> needs { std.sys.Fs } {
+    if has_nul(p) { return nul_in_name<Metadata>() }
+    let r: Result<std.sys.Stat, std.sys.IoError> = try std.sys.Fs.stat_os(os_path(p))
+    metadata_of(move r)
+}
+
+pub fn hard_link(from: [u8], to: [u8]) -> Result<(), IoError> needs { std.sys.Fs } {
+    if has_nul(from) || has_nul(to) { return nul_in_name<()>() }
+    let r: Result<(), std.sys.IoError> = try std.sys.Fs.link_os(os_path(from), os_path(to))
+    io_result(move r)
+}
+
+pub fn File.set_modified(f: File, t: i64) -> Result<(), IoError> needs { std.sys.Fs } {
+    let fd = std.os.from_raw(f.fd)
+    let r: Result<(), std.sys.IoError> = try std.sys.Fs.set_times_fd(fd, .Omit, .At { value: std.time.Timestamp { ns: t } })
+    let _ = std.os.into_raw(move fd)
+    io_result(move r)
+}
+
+@derive(Copy)
+pub struct FileTimes {
+    accessed: std.sys.FileTime = .Omit
+    modified: std.sys.FileTime = .Omit
+}
+
+pub fn File.set_times(f: File, times: FileTimes) -> Result<(), IoError> needs { std.sys.Fs } {
+    let fd = std.os.from_raw(f.fd)
+    let r: Result<(), std.sys.IoError> = try std.sys.Fs.set_times_fd(fd, times.accessed, times.modified)
+    let _ = std.os.into_raw(move fd)
+    io_result(move r)
+}
+
+pub fn File.set_permissions(f: File, mode: u32) -> Result<(), IoError> needs { std.os.Libc } {
+    let r: Result<(), std.os.Errno> = try std.os.fchmod(f.fd, mode)
+    match r {
+        .Ok(_) => .Ok(())
+        .Err(e) => .Err(.Os(e.code))
+    }
+}
+
+pub fn File.sync_all(f: File) -> Result<(), IoError> needs { std.sys.Fs } {
+    let fd = std.os.from_raw(f.fd)
+    let r: Result<(), std.sys.IoError> = try std.sys.Fs.sync(fd, .Stable)
+    let _ = std.os.into_raw(move fd)
+    io_result(move r)
+}
+
+/// One read, which may stop short.
+pub fn File.read_at(f: File, mut out: [u8], at: u64) -> Result<u64, IoError> needs { std.sys.Fs } {
+    let fd = std.os.from_raw(f.fd)
+    let some = std.bytes.Bytes.new()
+    let r: Result<u64, std.sys.IoError> = try std.sys.Fs.read_at(fd, at, out.len(), mut some)
+    let _ = std.os.into_raw(move fd)
+    match r {
+        .Ok(n) => {
+            let got = std.bytes.Bytes.into_vec(move some)
+            for i in 0..n { out[i] = got[i] }
+            .Ok(n)
+        }
+        .Err(e) => .Err(io_error(e))
+    }
+}
+
+/// One read from the cursor, which may stop short.
+pub fn File.read(f: File, mut out: [u8]) -> Result<u64, IoError> needs { std.sys.Fs } {
+    if out.len() == 0 { return .Ok(0) }
+    let fd = std.os.from_raw(f.fd)
+    let some = std.bytes.Bytes.new()
+    let r: Result<u64, std.sys.IoError> = try std.sys.Fs.read_some_max(fd, mut some, out.len())
+    let _ = std.os.into_raw(move fd)
+    match r {
+        .Ok(n) => {
+            let got = std.bytes.Bytes.into_vec(move some)
+            for i in 0..n { out[i] = got[i] }
+            .Ok(n)
+        }
+        .Err(e) => .Err(io_error(e))
+    }
+}
+
+/// `tempfile::tempfile`: a file that has lost its name.
+pub fn unnamed_file() -> Result<File, IoError> needs { std.sys.Fs, std.sys.Env } {
+    let made = NamedTempFile.new()
+    match move made {
+        .Ok(t) => {
+            let gone = remove_file(PathBuf.view(t.path))
+            if gone is .Err(e) {
+                let e = e.clone()
+                NamedTempFile.drop(mut t)
+                return .Err(move e)
+            }
+            t.path = PathBuf.new([])
+            .Ok(move t.file)
+        }
+        .Err(e) => .Err(move e)
+    }
+}
+
+pub struct OpenOptions {
+    read: bool = false
+    write: bool = false
+    append: bool = false
+    truncate: bool = false
+    create: bool = false
+    create_new: bool = false
+    mode: u32 = 438
+    custom_flags: i32 = 0
+}
+
+pub fn OpenOptions.open(o: OpenOptions, p: [u8]) -> Result<File, IoError> needs { std.os.Libc } {
+    if has_nul(p) { return nul_in_name<File>() }
+    let makes = o.truncate || o.create || o.create_new
+    if !(o.read || o.write || o.append) || makes && !(o.write || o.append) || o.append && o.truncate && !o.create_new {
+        panic<()>("options that Rust refuses to open a file with are not translated")
+    }
+    let flags: i32 = if o.write || o.append {
+        if o.read { std.os.O_RDWR } else { std.os.O_WRONLY }
+    } else {
+        std.os.O_RDONLY
+    }
+    if o.append { flags = flags | std.os.O_APPEND }
+    if o.create_new {
+        flags = flags | std.os.O_CREAT | std.os.O_EXCL
+    } else {
+        if o.create { flags = flags | std.os.O_CREAT }
+        if o.truncate { flags = flags | std.os.O_TRUNC }
+    }
+    // Without the bits of the access mode, as in Rust.
+    let r: Result<std.os.Fd, std.os.Errno> = try std.os.open_bytes(p, flags | (o.custom_flags & ~3), o.mode)
+    match move r {
+        .Ok(fd) => .Ok(File { fd: std.os.into_raw(move fd) })
+        .Err(e) => .Err(.Os(e.code))
+    }
+}
+
+/// `std::path::absolute`, which looks at no file.
+pub fn absolute(p: [u8]) -> Result<PathBuf, IoError> needs { std.sys.Fs } {
+    if p.len() == 0 { return .Err(.Message(.InvalidInput, "cannot make an empty path absolute")) }
+    let out = PathBuf.new([])
+    if !Path.has_root(p) {
+        match current_dir() {
+            .Ok(d) => { out = d }
+            .Err(e) => { return .Err(e.clone()) }
+        }
+    } else if p.len() > 1 && p[1] == '/' && (p.len() == 2 || p[2] != '/') {
+        // POSIX leaves the meaning of two slashes open, so they stay.
+        out = PathBuf.new(b"//")
+    } else {
+        out = PathBuf.new(b"/")
+    }
+    let at: u64 = 0
+    while Path.next(mut at, p) is .Some(c) {
+        match c {
+            .ParentDir => PathBuf.push(mut out, b"..")
+            .Normal(name) => PathBuf.push(mut out, name)
+            _ => {}
+        }
+    }
+    if p[p.len() - 1] == '/' { PathBuf.push(mut out, []) }
+    .Ok(out)
+}
+
+/// `{:?}` of a command: a line for a shell.
+pub fn Command.debug(mut out: str, c: Command) {
+    if c.dir is .Some(d) {
+        std.text.push(mut out, "cd ")
+        push_debug_name(mut out, PathBuf.view(d))
+        std.text.push(mut out, " && ")
+    }
+    let vars: std.BTreeMap<Vec<u8>, Option<Vec<u8>>> = std.BTreeMap.new()
+    for (key, value) in c.vars { let _ = vars.insert(key.clone(), value.clone()) }
+    if c.clear {
+        std.text.push(mut out, "env -i ")
+    } else {
+        let any = false
+        for (key, value) in vars.entries_cloned() {
+            if value is .None {
+                if !any { std.text.push(mut out, "env ") }
+                any = true
+                std.text.push(mut out, "-u ")
+                std.text.push(mut out, lossy(key))
+                std.text.push(mut out, " ")
+            }
+        }
+    }
+    for (key, value) in vars.entries_cloned() {
+        if value is .Some(v) {
+            std.text.push(mut out, lossy(key))
+            std.text.push(mut out, "=")
+            push_debug_name(mut out, v)
+            std.text.push(mut out, " ")
+        }
+    }
+    for i in 0..c.argv.len() {
+        if i > 0 { std.text.push(mut out, " ") }
+        push_debug_name(mut out, c.argv[i])
+    }
+}
+
 // Slices and vectors
 
 @inline
@@ -1723,6 +2025,32 @@ pub fn slice_piece<T>(mut p: Pieces, xs: [T], separator: T -> bool) -> Option<[T
     }
     p.left = 0
     .Some(xs[start..xs.len()])
+}
+
+/// `chunk_by`.
+pub fn slice_group<T>(mut p: Pieces, xs: [T], same: (T, T) -> bool) -> Option<[T]> {
+    let start = p.from
+    if start >= xs.len() { return .None }
+    let end = start + 1
+    while end < xs.len() && same(xs[end - 1], xs[end]) { end += 1 }
+    p.from = end
+    .Some(xs[start..end])
+}
+
+/// `rsplit`: `left` starts as the length, and `from` is 1 after the last piece.
+pub fn slice_piece_back<T>(mut p: Pieces, xs: [T], separator: T -> bool) -> Option<[T]> {
+    if p.from == 1 { return .None }
+    let end = p.left
+    let i = end
+    while i > 0 {
+        i -= 1
+        if separator(xs[i]) {
+            p.left = i
+            return .Some(xs[i + 1..end])
+        }
+    }
+    p.from = 1
+    .Some(xs[0..end])
 }
 
 pub fn text_piece(mut p: Pieces, s: view str, separator: u32 -> bool) -> Option<view str> {
@@ -2100,6 +2428,29 @@ pub fn push_number(mut out: str, minus: bool, digits: str, prefix: str, spec: Sp
     push_aligned(mut out, head, spec, 1)
 }
 
+/// `[u8]::escape_ascii`.
+pub fn escape_ascii(bytes: [u8]) -> str {
+    let out: str = ""
+    for b in bytes {
+        if b == 9 {
+            std.text.push(mut out, "\\t")
+        } else if b == 10 {
+            std.text.push(mut out, "\\n")
+        } else if b == 13 {
+            std.text.push(mut out, "\\r")
+        } else if b == 34 || b == 39 || b == 92 {
+            std.text.push(mut out, "\\")
+            std.text.push_scalar(mut out, b.to_u32())
+        } else if b >= 32 && b < 127 {
+            std.text.push_scalar(mut out, b.to_u32())
+        } else {
+            std.text.push(mut out, if b < 16 { "\\x0" } else { "\\x" })
+            std.text.push(mut out, digits(b.to_u64(), 16, false))
+        }
+    }
+    out
+}
+
 fn push_escaped(mut out: str, c: u32, quote: u32) {
     if c == 9 {
         std.text.push(mut out, "\\t")
@@ -2182,6 +2533,10 @@ pub fn eprint(s: str) needs { std.sys.Stdio } {
 pub struct U128 {
     hi: u64
     lo: u64
+}
+
+impl std.Hash for U128 {
+    fn hash(x: U128) -> u64 { std.Hash.hash((x.hi, x.lo)) }
 }
 
 @inline
@@ -2767,6 +3122,10 @@ pub struct I128 {
     lo: u64
 }
 
+impl std.Hash for I128 {
+    fn hash(x: I128) -> u64 { std.Hash.hash((x.hi, x.lo)) }
+}
+
 @inline
 @overflow(wrap)
 pub fn I128.bits(hi: u64, lo: u64) -> I128 {
@@ -3120,6 +3479,25 @@ pub fn to_uppercase(c: u32) -> Vec<u32> {
     for i in row + 1..row + 4 {
         if UPPER[i] != 0 { out.push(UPPER[i]) }
     }
+    out
+}
+
+/// Only one char has two for its lower case.
+pub fn to_lowercase(c: u32) -> Vec<u32> {
+    if c == 0x130 { return [0x69, 0x307] }
+    let one: u32 = std.text.lower_char(std.text.Char(c))
+    [one]
+}
+
+pub fn lower_bytes(bytes: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for b in bytes { out.push(std.text.ascii_lower(b)) }
+    out
+}
+
+pub fn upper_bytes(bytes: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for b in bytes { out.push(std.text.ascii_upper(b)) }
     out
 }
 
@@ -3631,4 +4009,77 @@ pub fn Held.look<T>(h: Held<T>) -> Option<view T> from { h } {
         .Some(v) => .Some(v)
         .None => .None
     }
+}
+
+/// The hashers of `twox_hash`, which give the same for all that was written as for its parts.
+pub struct Xxh3 {
+    seed: u64
+    data: Vec<u8>
+}
+
+/// `XxHash3_64::oneshot_with_seed`; `oneshot` has the seed 0.
+@overflow(wrap)
+pub fn xxh3_64(seed: u64, input: [u8]) -> u64 {
+    let len: u64 = input.len()
+    // Only the 64-bit hash of a short input is no half of the other.
+    if len > 240 { return xxh3_128(seed, input).lo }
+    if len > 16 {
+        let acc: u64 = len * 0x9e3779b185ebca87
+        if len > 128 {
+            for i in 0..len / 16 {
+                if i == 8 { acc = xxh3_avalanche(acc) }
+                let secret: u64 = if i < 8 { 16 * i } else { 3 + 16 * (i - 8) }
+                acc += xxh3_mix_step(input, 16 * i, secret, seed)
+            }
+            if len / 16 == 8 { acc = xxh3_avalanche(acc) }
+            return xxh3_avalanche(acc + xxh3_mix_step(input, len - 16, 119, seed))
+        }
+        for i in 0..4 {
+            if len > 32 * i {
+                acc += xxh3_mix_step(input, 16 * i, 32 * i, seed)
+                acc += xxh3_mix_step(input, len - 16 * (i + 1), 32 * i + 16, seed)
+            }
+        }
+        return xxh3_avalanche(acc)
+    }
+    if len > 8 {
+        let low: u64 = std.bytes.load_u64_le(input, 0) ^ ((xxh3_word(24) ^ xxh3_word(32)) + seed)
+        let high: u64 = std.bytes.load_u64_le(input, len - 8) ^ ((xxh3_word(40) ^ xxh3_word(48)) - seed)
+        return xxh3_avalanche(len + low.swap_bytes() + high + std.hash.wymix(low, high))
+    }
+    if len > 3 {
+        let changed: u64 = seed ^ ((seed & 0xffffffff).to_u32().swap_bytes().to_u64() << 32)
+        let combined: u64 = fx_word(input, len - 4, 4) + (fx_word(input, 0, 4) << 32)
+        let x: u64 = combined ^ ((xxh3_word(8) ^ xxh3_word(16)) - changed)
+        x = (x ^ x.rotate_left(49) ^ x.rotate_left(24)) * 0x9fb21c651e98df25
+        x = (x ^ ((x >> 35) + len)) * 0x9fb21c651e98df25
+        return x ^ (x >> 28)
+    }
+    if len == 0 { return xxh64_avalanche(seed ^ xxh3_word(56) ^ xxh3_word(64)) }
+    let combined: u32 = input[len - 1].to_u32() | (len.to_u32() << 8) | (input[0].to_u32() << 16) | (input[len / 2].to_u32() << 24)
+    xxh64_avalanche(combined.to_u64() ^ ((fx_word(XXH3_SECRET, 0, 4) ^ fx_word(XXH3_SECRET, 4, 4)) + seed))
+}
+
+// Rayon: a pool only says how many threads there are
+
+@derive(Copy)
+pub struct ThreadPool {
+    threads: u64
+}
+
+pub struct ThreadPoolBuildError {}
+
+/// No number means as many as there are outside.
+pub fn ThreadPool.new(threads: u64) -> ThreadPool needs { std.tasks.Tasks } {
+    ThreadPool { threads: if threads == 0 { std.tasks.Tasks.width() } else { threads } }
+}
+
+pub layer Threads(threads: u64): std.tasks.Tasks needs { std.tasks.Tasks } {
+    fn width() -> u64 { threads }
+    ..
+}
+
+/// How many items of a list a task changes, so that each thread gets several of those.
+pub fn run_length(count: u64) -> u64 needs { std.tasks.Tasks } {
+    max_u64(chunk_count(count, std.tasks.Tasks.width() * 4), 1)
 }

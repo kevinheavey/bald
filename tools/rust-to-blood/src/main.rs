@@ -21,30 +21,40 @@ mod collections;
 mod entries;
 mod errors;
 mod exprs;
+mod fallible;
 mod fields;
 mod fmt;
 mod found;
+mod functions;
 mod gaps;
+mod guards;
 mod hashing;
 mod host;
 mod ints;
 mod iters;
 mod lent;
+mod locks;
 mod merge;
 mod models;
 mod moved;
 mod once;
 mod or_insert;
 mod order;
+mod parallel;
 mod parts;
 mod paths;
 mod pats;
+mod perhaps;
 mod regions;
 mod replaced;
+mod scopes;
+mod searched;
 mod shared;
 mod threads;
+mod times;
 mod tr;
 mod turns;
+mod twins;
 mod utf16;
 
 use rustc_attr_ir::AttributeKind;
@@ -97,7 +107,9 @@ impl Callbacks for Translate {
         tr.public_roots();
         tr.run();
         tr.check_trapped();
+        tr.check_quiet();
         tr.check_held();
+        tr.check_blocked();
         let known = tr.errors.len();
         self.uncalled = tr.report_uncalled() > 0;
         self.refused = tr.errors.len();
@@ -116,7 +128,13 @@ impl Callbacks for Translate {
         let src = self.out.join("src");
         std::fs::create_dir_all(&src).unwrap();
         let name = self.package.clone();
-        let ffi = if tr.runs_children() || tr.uses("std.os.Libc") { ", ffi: Ffi {}" } else { "" };
+        let ffi = if tr.uses("rs.Mode") {
+            ", ffi: Ffi { symbols: [\"chmod\"] }"
+        } else if tr.runs_children() || tr.uses("std.os.Libc") {
+            ", ffi: Ffi {}"
+        } else {
+            ""
+        };
         write(
             &self.out.join("package.blood"),
             &format!("Package {{ name: \"{name}\", entry: \"{name}.main\"{ffi} }}\n"),
