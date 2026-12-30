@@ -9,12 +9,15 @@ import tempfile
 from msvc_profile_tools import environments
 
 
-def check(bald, tools, env, work, native, helper=None):
+def check(bald, tools, env, work, native, helper=None, runtime=None):
     env = dict(env, PATH=str(tools) + ";" + env["PATH"], BALD_INTERNAL_USER_CACHE=str(work / "cache"))
     env.pop("BALD_CACHE", None)
     env["BALD_C2_DLL"] = str(tools / "c2.dll")
     env["LIB"] = ";".join(str(p.with_name("arm64") if p.name.lower() == "x64" else p)
                           for p in map(Path, env["LIB"].split(";")) if p.name)
+
+    if runtime:
+        env["LIB"] = runtime
 
     def run(*args, expected=0):
         result = subprocess.run(args, cwd=work, env=env, capture_output=True, timeout=90)
@@ -25,11 +28,11 @@ def check(bald, tools, env, work, native, helper=None):
 
     source = work / "main.c"
     source.write_text("int main(void) { return 42; }")
-    run(tools / "cl.exe", "/nologo", "/arm64EC", "/GL", "/O2", "/c", "main.c")
+    run(tools / "cl.exe", "/nologo", "/arm64EC", *(["/MD"] if runtime else []), "/GL", "/O2", "/c", "main.c")
     if (work / "main.obj").read_bytes()[:8] != bytes.fromhex("0000ffff010041a6"):
         raise RuntimeError("expected ARM64EC IR")
     exe = work / "app.exe"
-    common = ["/nologo", "/machine:arm64ec", "/subsystem:console", "/out:app.exe", "main.obj"]
+    common = ["/nologo", "/machine:arm64ec", "/opt:ref", "/subsystem:console", "/out:app.exe", "main.obj"]
     driver = [bald, "--flavor", "lld-link", *common, "/time"]
     run(tools / "link.exe", *common, "/ltcg")
     if native:
@@ -75,7 +78,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bald", type=Path)
     parser.add_argument("--validate", type=Path, help="validate this pinned worker with the active ARM64 tools")
-    parser.add_argument("--older", action="store_true", help="also stage MSVC 14.40 through 14.43 on x64")
+    parser.add_argument("--older", action="store_true", help="also stage archived MSVC toolsets on x64")
     args = parser.parse_args()
     bald = args.bald.resolve()
     if args.validate:
@@ -99,16 +102,31 @@ def main():
         tested.append(root.name)
     if args.older:
         import runpy
-        stage = runpy.run_path(str(Path(__file__).with_name("msvc-ltcg-tools.py")))["stage"]
-        for minor in (40, 41, 42, 43):
-            # MSVC can keep a telemetry DLL loaded until the runner exits.
-            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
-                tools = Path(directory) / "tools"
-                stage(tools, f"arm64-14.{minor}")
-                work = Path(directory) / "work"
-                work.mkdir()
-                check(bald, tools, os.environ.copy(), work, False)
-                print("Verified ARM64EC with Hostx64 14." + str(minor), flush=True)
+        packages = runpy.run_path(str(Path(__file__).with_name("msvc-ltcg-tools.py")))
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
+            sdk = Path(directory) / "sdk"
+            packages["arm_sdk"](sdk)
+            failures = []
+            for minor in range(29, 44):
+                print("Testing archived ARM64EC", minor, flush=True)
+                try:
+                    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as stage:
+                        tools = Path(stage) / "tools"
+                        packages["stage"](tools, f"arm64-14.{minor}")
+                        runtime = None
+                        if minor in packages["ARM_CRT"]:
+                            crt = Path(stage) / "crt"
+                            packages["arm_runtime"](crt, minor)
+                            runtime = f"{crt};{sdk}"
+                        work = Path(stage) / "work"
+                        work.mkdir()
+                        check(bald, tools, os.environ.copy(), work, False, runtime=runtime)
+                        print("Verified ARM64EC with Hostx64 14." + str(minor), flush=True)
+                except Exception as error:
+                    print(f"::error::ARM64EC 14.{minor}: {error}", flush=True)
+                    failures.append(minor)
+            if failures:
+                raise RuntimeError(f"failed archived ARM64EC toolsets: {failures}")
     if not tested:
         raise RuntimeError("missing ARM64EC compiler")
 

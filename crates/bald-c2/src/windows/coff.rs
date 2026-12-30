@@ -1,8 +1,8 @@
-//! Preserve section, symbol and auxiliary indices verbatim. Both CodeView
-//! and relocations refer to them. Use explicit little-endian field offsets
-//! rather than casting potentially unaligned COFF records to Rust types.
+//! Preserve all COFF indices for CodeView and relocations. Access the
+//! unaligned symbol fields by little-endian byte offset.
 use super::{Interface, Ptr};
 use anyhow::{Context, Result, bail, ensure};
+use bald_c2_coff::auxiliary;
 const HEADER: usize = 40;
 
 fn put(bytes: &mut [u8], at: usize, n: u32) {
@@ -11,14 +11,13 @@ fn put(bytes: &mut [u8], at: usize, n: u32) {
 fn short(bytes: &mut [u8], at: usize, n: u16) {
     bytes[at..at + 2].copy_from_slice(&n.to_le_bytes());
 }
-// Keep the indexed section interface alive, never a borrowed C2 span.
-// This lets us size the entire object before copying any section payload.
+// Retain indexed section handles for sizing, never borrowed C2 spans.
 struct Section {
     handle: Interface,
     raw: usize,
     aux_size: u32,
     directives: bool,
-    comdat: bool,
+    flags: u32,
     relocations: usize,
 }
 
@@ -34,7 +33,7 @@ fn append(section: Ptr, slot: usize, bytes: &mut Vec<u8>, expected: usize) -> Re
 }
 
 pub(super) enum Directives<'a> {
-    Append(&'a [u8]),
+    Append(&'a [u8], bool),
     Separate(&'a [u8]),
 }
 
@@ -50,9 +49,9 @@ pub(super) fn write(
     let symbols = image.value(7)?;
     // CVTCIL leaves the input directives with the module. Append a
     // section at the end so all compiler section numbers stay valid.
-    let (directives, separate) = match options {
-        Directives::Append(d) => (d, &[][..]),
-        Directives::Separate(d) => (&[][..], d),
+    let (directives, separate, partition) = match options {
+        Directives::Append(d, full) => (d, &[][..], full && omit_types),
+        Directives::Separate(d) => (&[][..], d, false),
     };
     let section_count = count.checked_add(u32::from(!separate.is_empty())).context("too many C2 sections")?;
     let big = section_count > 0xfeff;
@@ -72,7 +71,7 @@ pub(super) fn write(
     for i in 0..count {
         let handle = image.indexed(10, i + 1)?;
         let s = *handle;
-        let mut section = Section { handle, raw: 0, aux_size: 0, directives: false, comdat: false, relocations: 0 };
+        let mut section = Section { handle, raw: 0, aux_size: 0, directives: false, flags: 0, relocations: 0 };
         let at = header + i as usize * HEADER;
         let is_directive = s.get(14)?.bytes(|data| {
             let name = super::trim(data);
@@ -87,7 +86,7 @@ pub(super) fn write(
             name == b".drectve"
         })?;
         let flags = s.value(4)?;
-        section.comdat = flags & bald_coff_types::IMAGE_SCN_LNK_COMDAT != 0;
+        section.flags = flags;
         put(&mut headers, at + 36, flags);
         let mut size = s.value(3)?;
         let n = s.value(6)?;
@@ -157,13 +156,14 @@ pub(super) fn write(
         ensure!(section <= count || section >= u32::MAX - 1, "invalid COFF symbol section");
         symbol.get(8)?.bytes(|data| {
             let name = super::trim(data);
-            if owners.active()
-                && aux == 0
-                && matches!(storage, 2 | 3)
-                && (1..=count).contains(&section)
-                && sections[section as usize - 1].comdat
-            {
-                owners.comdat(section, storage == 3, name);
+            if owners.active() && aux == 0 && matches!(storage, 2 | 3) && (1..=count).contains(&section) {
+                let flags = sections[section as usize - 1].flags;
+                if flags & bald_coff_types::IMAGE_SCN_LNK_COMDAT != 0 {
+                    owners.comdat(section, storage == 3, name);
+                }
+                if flags & bald_coff_types::IMAGE_SCN_MEM_EXECUTE != 0 {
+                    owners.function(section, storage == 3, name);
+                }
             }
             let prefix = rec.first_chunk_mut::<18>().unwrap();
             bald_coff_types::symbol_encoding::write_name(prefix, &mut strings, name)?;
@@ -175,23 +175,24 @@ pub(super) fn write(
         put(&mut rec, 12, section);
         short(&mut rec, width - 4, symbol.value(10)? as u16);
         rec[width - 2] = storage;
-        ensure!(aux <= 1 && aux < symbols - i, "unsupported C2 auxiliary count {aux} for COFF class {storage}");
-        rec[width - 1] = aux as u8;
+        let strip = auxiliary::metadata(&mut rec[..width], section, symbols - i, aux, partition)?;
         symtab.extend_from_slice(&rec[..width]);
-        if aux != 0 {
+        if strip {
+            symtab.resize(symtab.len() + width * aux as usize, 0);
+        } else if aux != 0 {
             let items = symbol.get(12)?;
             let Some(extra) = items.next()? else { bail!("missing auxiliary symbol") };
             let mut record = [0; 20];
             if matches!(storage, 3 | 104) && section != 0 && section <= count {
                 let at = header + (section - 1) as usize * HEADER;
-                put(&mut record, 0, sections[section as usize - 1].aux_size);
-                record[4..6].copy_from_slice(&headers[at + 32..at + 34]);
-                put(&mut record, 8, extra.value(8)?);
-                let associated = extra.value(9)?;
-                short(&mut record, 12, associated as u16);
-                short(&mut record, 16, (associated >> 16) as u16);
-                record[14] = extra.value(10)? as u8;
-                ensure!(record[14] != 5 || (1..=count).contains(&associated), "invalid associative COMDAT");
+                record = auxiliary::section(
+                    sections[section as usize - 1].aux_size,
+                    headers[at + 32..at + 34].try_into()?,
+                    extra.value(8)?,
+                    extra.value(9)?,
+                    extra.value(10)?,
+                    count,
+                )?;
             } else if storage == 105 {
                 put(&mut record, 0, extra.value(11)?);
                 put(&mut record, 4, extra.value(14)?);
@@ -204,7 +205,7 @@ pub(super) fn write(
     }
     let size = u32::try_from(strings.len())?;
     put(&mut strings, 0, size);
-    bald_coff_types::layout::emit(
+    bald_c2_coff::emit(
         &mut headers,
         header,
         offset,
@@ -233,5 +234,6 @@ pub(super) fn write(
             }
             Ok(())
         },
+        partition,
     )
 }

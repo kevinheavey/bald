@@ -36,10 +36,19 @@ impl Drives {
     }
 
     pub fn host(&self, path: &Path) -> Option<PathBuf> {
+        let path = self.map(path)?;
+        if path.exists() {
+            return Some(path);
+        }
+        spelling(&path).ok()
+    }
+
+    fn map(&self, path: &Path) -> Option<PathBuf> {
         if path.is_absolute() {
             return Some(path.to_owned());
         }
         let name = path.to_str()?;
+        let name = name.strip_prefix(r"\\?\").unwrap_or(name);
         let [letter, b':', b'/' | b'\\', ..] = *name.as_bytes() else { return None };
         if !letter.is_ascii_alphabetic() {
             return None;
@@ -78,48 +87,83 @@ impl Drives {
     }
 }
 
-/// Wine's verbose LINK output can use the spelling in a /DEFAULTLIB
-/// directive even when the host filename has different case. Replay
-/// that exact host spelling, then verify its search order as usual.
-/// Resolve the reported drive in the current Wine prefix.
+// Windows uses simple case mappings. Do not match multi-character
+// expansions (e.g. sharp-s against "ss") or choose between aliases.
+fn fold(name: &str) -> impl Iterator<Item = char> + '_ {
+    name.chars().map(|ch| {
+        let mut upper = ch.to_uppercase();
+        let first = upper.next().unwrap_or(ch);
+        if upper.next().is_some() { ch } else { first }
+    })
+}
+
+fn spelling(path: &Path) -> Result<PathBuf> {
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        let candidate = out.join(part);
+        if candidate.try_exists()? || !out.is_dir() {
+            out = candidate;
+            continue;
+        }
+        let name = part.as_os_str().to_str().context("invalid Wine path")?;
+        let mut found = None;
+        for entry in fs::read_dir(&out)? {
+            let item = entry?.file_name();
+            if item.to_str().is_some_and(|s| fold(s).eq(fold(name))) {
+                ensure!(found.is_none(), "ambiguous Wine spelling for {}", path.display());
+                found = Some(item);
+            }
+        }
+        out.push(found.as_deref().unwrap_or(part.as_os_str()));
+    }
+    Ok(out)
+}
+
+/// Match the exact host spelling, including parent directories. Retain
+/// the reported drive even when several drives share the same root.
 #[cfg(unix)]
-pub fn normalize_wine_search(log: &mut [u8]) -> Result<()> {
+pub fn normalize_wine_search(log: &mut Vec<u8>) -> Result<()> {
     let drives = Drives::current();
-    let mut seen = std::collections::HashMap::<Vec<u8>, std::ffi::OsString>::new();
-    for line in log.split_mut(|&b| b == b'\n') {
+    let mut seen = std::collections::HashMap::<Vec<u8>, Vec<u8>>::new();
+    let mut result = Vec::new();
+    let (mut at, mut copied) = (0, 0);
+    for line in log.split_inclusive(|&b| b == b'\n') {
+        let start = at;
+        at += line.len();
         let Some(raw) = line.trim_ascii().strip_prefix(b"Searching ").and_then(|s| s.strip_suffix(b":")) else {
             continue;
         };
-        if !matches!(raw, [_, b':', b'\\' | b'/', ..])
+        let drive = raw.strip_prefix(br"\\?\").unwrap_or(raw);
+        if !matches!(drive, [_, b':', b'\\' | b'/', ..])
             || !raw.last_chunk::<4>().is_some_and(|ext| ext.eq_ignore_ascii_case(b".lib"))
         {
             continue;
         }
-        let end = line.trim_ascii_end().len() - 1;
-        if let Some(spelling) = seen.get(raw) {
-            if !spelling.is_empty() {
-                line[end - spelling.len()..end].copy_from_slice(spelling.as_encoded_bytes());
-            }
-            continue;
+        let replacement = if let Some(name) = seen.get(raw) {
+            name
+        } else {
+            let path = drives.map(Path::new(std::str::from_utf8(raw)?)).context("unmapped Wine library drive")?;
+            let replacement = if path.try_exists()? && drive.len() == raw.len() {
+                Vec::new()
+            } else {
+                let host = spelling(&path)?;
+                ensure!(host.is_file(), "cannot resolve Wine library {}", host.display());
+                let root = drives.root(drive[0].to_ascii_lowercase()).context("unmapped Wine drive")?;
+                let name = host.strip_prefix(root)?.to_str().context("invalid Wine path")?;
+                format!("{}:\\{}", char::from(drive[0]), name.replace('/', "\\")).into_bytes()
+            };
+            seen.entry(raw.to_vec()).or_insert(replacement)
+        };
+        if !replacement.is_empty() {
+            let end = start + line.trim_ascii_end().len() - 1;
+            result.extend_from_slice(&log[copied..end - raw.len()]);
+            result.extend_from_slice(replacement);
+            copied = end;
         }
-        let path = drives.host(Path::new(std::str::from_utf8(raw)?)).context("unmapped Wine library drive")?;
-        if path.try_exists()? {
-            seen.insert(raw.to_vec(), Default::default());
-            continue;
-        }
-        let dir = path.parent().context("missing Wine library directory")?;
-        let name = path.file_name().context("missing Wine library name")?;
-        let mut spelling = None;
-        for entry in fs::read_dir(dir).with_context(|| format!("reading library directory {}", dir.display()))? {
-            let candidate = entry?.file_name();
-            if candidate.eq_ignore_ascii_case(name) {
-                ensure!(spelling.is_none(), "ambiguous Wine library spelling for {}", path.display());
-                spelling = Some(candidate);
-            }
-        }
-        let spelling = spelling.with_context(|| format!("cannot resolve Wine library {}", path.display()))?;
-        seen.insert(raw.to_vec(), spelling.clone());
-        line[end - name.len()..end].copy_from_slice(spelling.as_encoded_bytes());
+    }
+    if copied != 0 {
+        result.extend_from_slice(&log[copied..]);
+        *log = result;
     }
     Ok(())
 }
@@ -139,6 +183,10 @@ mod tests {
         symlink("..", devices.join("r:")).unwrap();
         symlink("../dosdevices", devices.join("z:")).unwrap();
         let file = root.join("λ and space.pgd");
+        fs::create_dir(root.join("Ünicode")).unwrap();
+        let lib = root.join("Ünicode/λ.LIB");
+        fs::write(&lib, []).unwrap();
+        assert_eq!(drives.host(Path::new(r"\\?\R:\ünicode\Λ.lib")).unwrap(), lib);
         let path = drives.windows(&file).unwrap();
         assert_eq!(path, Path::new(r"R:\λ and space.pgd"));
         assert_eq!(drives.host(&path).unwrap(), file);

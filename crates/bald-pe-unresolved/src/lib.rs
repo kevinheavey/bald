@@ -447,6 +447,7 @@ fn unresolved<'a>(
                 .filter_map(|&(name, target)| {
                     (!seen.contains(name)
                         && !collected_names.contains(target)
+                        && !discarded_exit(prepared, name, target, &collected_names)
                         && !collected_names.contains(name)
                         && resolve_name(name, &context, || None).is_err())
                     .then_some(name)
@@ -470,6 +471,19 @@ fn unresolved<'a>(
     missing
 }
 
+// Early ARM64EC CRTs describe a call by two anti-dependencies:
+// f -> #f -> #f$exit_thunk. Only the exit stub needs the guest
+// address. If the stub was collected, its own reference must not
+// keep f unresolved. A live relocation still has to resolve normally.
+fn discarded_exit(prepared: &Prepared<'_>, name: &[u8], target: &[u8], collected: &NameSet<'_>) -> bool {
+    prepared.arm64ec
+        && target.strip_prefix(b"#") == Some(name)
+        && prepared
+            .symbols
+            .alias_target(target)
+            .is_some_and(|exit| exit.strip_suffix(b"$exit_thunk") == Some(target) && collected.contains(exit))
+}
+
 /// Whether `name`, which nothing live defines, still resolves in lld-link's
 /// symbol table: to a collected COMDAT's definition directly, through a
 /// weak external's default or `/ALTERNATENAME` chain, or as `__imp_X` with
@@ -487,7 +501,9 @@ fn reaches_collected(original: &[u8], prepared: &Prepared<'_>, collected_names: 
         }
         // An anti-dependency chain stops at a target nothing live defines;
         // a collected COMDAT's definition of it still resolves it.
-        if prepared.symbols.blocked_anti_aliases.iter().any(|&(from, target)| from == name && defined(target)) {
+        if prepared.symbols.blocked_anti_aliases.iter().any(|&(from, target)| {
+            from == name && (defined(target) || discarded_exit(prepared, from, target, collected_names))
+        }) {
             return true;
         }
         match prepared.symbols.alias_target(name) {

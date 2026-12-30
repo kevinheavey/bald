@@ -3,6 +3,7 @@
 //! trailer is outside the COFF string table and is stripped before reuse.
 pub mod debug;
 pub mod image;
+pub mod staged;
 use anyhow::{Context, Result, ensure};
 use bald_pe_driver_types::LinkRequest;
 use bald_pe_msvc_inputs::pair::{Candidate, Snapshot, Trailer};

@@ -53,11 +53,20 @@ host. Even for the same ARM64 output and toolset, changing the compiler
 host triggers a fresh incremental build.
 
 The ARM64 compiler also accepts `/arm64EC /GL` with C2 **19.44.35230.0**
-and **19.52.37032.0** on both hosts. Hostx64 also accepts **19.40.33821.0**,
-**19.41.34123.0**, **19.42.34444.0**
-and **19.43.34810.0** for ARM64EC. Use `/machine:arm64ec` at link
+and **19.52.37032.0** on both hosts. Hostx64 also accepts the listed builds
+from 19.29 through 19.43 for ARM64EC. The historical tests use
+`/MD`, the matching ARM64 CRT and SDK 10.0.22000.194 for 19.29–38.
+With those SDK libraries Microsoft LINK itself fails some static CRT links. Use `/machine:arm64ec` at link
 time and select the ARM64 CRT and SDK libraries with EC indexes.
 The compiler's profile database identifies this target as ARM64X.
+
+On pushes affecting MSVC support and weekly, the
+[compiler inventory](../scripts/ci/msvc-compat.py) probes the installed
+x86, x64 and ARM64 targets for the native host, even when a matching CRT
+is absent. It checks full and incremental links against LINK, records IPDB
+table descriptors and runs images on compatible hosts. For a new patch it
+runs the validation script against a private copy of Bald. The job never
+installs a worker into a release or changes the built-in compiler list.
 
 VS 2017 C2 19.16.27054.0 rejected the generator interface. Use the LINK
 backend with its matching toolset instead. Keep the toolset's
@@ -384,8 +393,10 @@ automatic backend
 [converts C2's section records](../crates/bald-c2-symbols/src/owners.rs)
 from opaque input tokens to module numbers. It uses the original symbol
 definitions for COMDATs such as vftables that are absent from those
-records. A local name shared by multiple compilands cannot identify an
-owner. The Wine companion sends only the numbered table through the
+records. For repeated local names, Bald also checks that each source
+module has exactly one emitted code section in order and that the explicit
+C2 section assignments agree. Missing, duplicate or contradictory evidence
+leaves the assignment to the other CodeView and IPDB checks. The Wine companion sends only the numbered table through the
 private link directory. The public IOBJ stays a normal COFF object.
 The automatic BC26 companion must understand full debug generation and
 the release fingerprint request and native `LARGEST` records. Rebuild
@@ -581,11 +592,19 @@ accepts bigobj input and can generate bigobj debug objects per module.
   most extensive on x64.
 - The COFF writer stores long section and symbol names in one string
   table. The final PE truncates mapped section names to eight bytes.
-  A generated object can exceed 4 GiB when its file offsets fit in 32
-  bits. If necessary Bald places the largest section or relocation block
-  after the symbol and string tables. The writer accepts legacy undefined
-  weak externals and section class 104. It rejects unknown C2 auxiliary
-  records and symbols that require multiple auxiliary slots.
+  When offsets grow past 32 bits, Bald first tries placing the largest
+  section or relocation block last. A full release link can also separate
+  independent trailing `.data` and `.rdata` contributions into extra COFF
+  objects. References to their external symbols remain relocations.
+  Local edges, associative sections, code and COMDATs stay together.
+  An inseparable object, a single oversized section and an oversized
+  debug or incremental object still have to fit COFF's field widths.
+  PE image limits are unchanged.
+- The writer accepts legacy undefined weak externals and section class
+  104. Full release generation can omit line metadata for function
+  definitions, `.bf`, `.ef` and multi-slot `.file` records, preserving
+  all symbol indices. Use LINK when those payloads must be preserved.
+  Unrecognized auxiliary layouts are rejected.
 - Use `--direct-c2` in the probe below to test automatic selection. The
   probe runs LINK for independent comparison builds and sets `BALD_C2_DLL`
   to the matching compiler for its staged-toolset tests.
@@ -620,9 +639,21 @@ keeps the native inputs, rebuilds mixed archives with only their native
 members and writes the requested PE image, import library and PDB. The
 temporary image and any temporary PDB are discarded.
 
-Only an explicit `--msvc-ltcg=<absolute path>` selects Microsoft LINK.
-The option disables Bald's relink cache and uses fresh LINK state on every
-invocation. A link with only ordinary inputs skips LINK.
+The explicit `--msvc-ltcg=<absolute path>` backend disables final image
+replay. A link with only ordinary inputs skips LINK. On Windows an explicit
+named cache can reuse LINK's generated object on deterministic, CRT-free
+release executable links with only direct `/GL` inputs. For example,
+
+```powershell
+bald-pe --flavor lld-link "--msvc-ltcg=$link" --cache=stage /brepro /nodefaultlib /entry:start /subsystem:console /time /out:app.exe start.obj
+```
+
+Bald checks the command, response, inputs, compiler PDBs, LINK, C2 and
+MSPDBCore before using `stage.mslinkobj`. On a hit `/time` reports
+`codegen_passes=0`. Bald still links the native image. Missing or damaged
+entries, changed keys and `--cache=0` require fresh generation. Archives,
+debug or incremental output, PGD updates and implicit library search
+stay on the ordinary path.
 
 ### Profile-guided LTCG
 
@@ -702,8 +733,18 @@ Bald reads the MSF directory and the 288-byte profile header in stream 6.
 Training always runs C2 and reads the stream 9 counter table directly
 into the COFF object. Both paths check the version 44 format and target
 machine. A version or machine mismatch reports the actual value before
-Bald writes any changes. An older BC26 companion may reject the profile record. Update
-it together with Bald.
+Bald writes any changes. Update an older BC26 companion together with Bald.
+
+For a project that may receive a different PGD version, pass
+`"--msvc-ltcg=pgd-fallback:$link"` with the absolute path to a trusted Microsoft
+LINK in the matching toolset. With automatic profile use or update,
+Bald reads the MSF stream 6 signature and version before merging counts.
+For a recognizable POGO header with a different nonzero version, LINK
+owns the entire invocation and decides whether it supports that database.
+Training, missing headers, invalid signatures and version 44 stay with
+Bald. There is no retry after a failed link. The flag cannot be combined
+with an explicit backend. Omit it to retain the direct error on unknown
+versions.
 
 On an automatic link using an existing profile, Bald can reuse
 the generated object after selecting the current inputs. The selection
@@ -869,28 +910,34 @@ Sections with neither symbols nor an associated parent stay with the IOBJ.
   x64 layouts 0x41b (19.16.27054), 0x41f (19.29–19.44, 19.50 and 19.51)
   and 0x420 (19.52–19.53). Format 0x41f has three x64 record layouts.
   The reader checks table spans against target-specific record sizes.
-  ARM64EC uses 56-byte module records in 19.40, 60 in 19.41–44 and 64
-  in 19.52. For an unknown layout, a separate C2 owner map can supply
+  ARM64EC uses 56-byte module records in 19.29–40, 60 in 19.41–44 and 64
+  in 19.52. On newer 0x420 producers Bald can recognize an existing
+  layout if the counts and 16-byte alignment of all three tables imply
+  unique, supported record widths for the target. For an unknown layout, a separate C2 owner map can supply
   module assignments without interpreting the tables. Bald excludes
   these assignments from IPDB replay. LINK needs a known layout when
   there is no separate owner map.
-- Discovery accepts English LINK search records, UTF-8 and BOM-marked
-  UTF-16 logs, and selected German, French, Spanish, Italian, Chinese
-  and Japanese prefixes. Other localized diagnostics can still fail.
+- Discovery recognizes the 14 LINK search messages in the VS 2022
+  14.44 language packs, including forms with the filename first.
+  Use UTF-8 or BOM-marked UTF-16. Bald also detects unmarked UTF-16LE
+  starting with six ASCII characters. Legacy code pages and new message
+  formats may still require English output.
   Bald checks for conflicting basenames and verifies the resolved path
   against LINK's search. Keep the search paths in sync. Under Wine use
-  host paths for Bald's library directories. If a filename on a mapped
-  drive is missing, Bald accepts a single ASCII case match in the directory
-  and verifies that the new spelling resolves to the same library. Several
+  host paths for Bald's library directories. For mapped paths Bald prefers
+  exact spelling and accepts a unique simple Unicode case match for
+  each directory or filename. It verifies the resulting library path. Several
   matches without an exact spelling are ambiguous.
 - Explicit LINK requires ordinary private archives. On Windows with a
   standalone `/GL` input and a complete multi-member thin index, Bald
   asks LINK which slots it needs. Temporary objects advertise each
   member's indexed names and request distinct unresolved symbols.
   Bald replaces selected slots with their real bodies and repeats the
-  search while new dependencies or roots remain. A native member with
-  no unresolved or weak references and no new library requests can end
-  the search immediately. Long dependency chains stay selective.
+  search while new dependencies or roots remain. A chain of ordinary
+  undefined references with unique providers in the same archive can
+  be staged in one search pass. The members remain lazy during the
+  final link. Duplicates, weak references, common symbols, new defaults
+  and missing candidates can require more searches.
   No search object reaches the real link. Selecting a missing member
   fails. Other complete indexes use eager packaging and tolerate absent
   unused members. Incomplete indexes and `/wholearchive` require every

@@ -3,6 +3,8 @@
 //! An old companion must reject new combinations, never silently drop flags.
 pub mod history;
 
+pub const PGD_VERSION: u32 = 44;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Mode {
     Train(Training),

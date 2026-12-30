@@ -234,6 +234,40 @@ fn size_field(field: &mut [u8], mut size: usize) -> Result<()> {
     Ok(())
 }
 
+// Absolute symbols satisfy references during the search only. The one
+// .drectve section makes LINK report the member even for an /include.
+pub fn search_member(machine: u16, marker: &str, symbols: &[&[u8]]) -> Result<Vec<u8>> {
+    let directive = format!(" /include:{marker} ");
+    let mut bytes = vec![0; 60];
+    bytes[..2].copy_from_slice(&machine.to_le_bytes());
+    bytes[2] = 1;
+    bytes[8..12].copy_from_slice(&u32::try_from(60 + directive.len())?.to_le_bytes());
+    bytes[12..16].copy_from_slice(&u32::try_from(symbols.len())?.to_le_bytes());
+    bytes[20..28].copy_from_slice(b".drectve");
+    bytes[36..40].copy_from_slice(&u32::try_from(directive.len())?.to_le_bytes());
+    bytes[40] = 60;
+    bytes[56..60].copy_from_slice(&0x00100a00u32.to_le_bytes());
+    bytes.extend_from_slice(directive.as_bytes());
+    let mut strings = vec![0; 4];
+    for &name in symbols {
+        let mut symbol = [0; 18];
+        if name.len() <= 8 {
+            symbol[..name.len()].copy_from_slice(name);
+        } else {
+            symbol[4..8].copy_from_slice(&u32::try_from(strings.len())?.to_le_bytes());
+            strings.extend_from_slice(name);
+            strings.push(0);
+        }
+        symbol[12..14].copy_from_slice(&(-1i16).to_le_bytes());
+        symbol[16] = 2;
+        bytes.extend_from_slice(&symbol);
+    }
+    let len = u32::try_from(strings.len())?;
+    strings[..4].copy_from_slice(&len.to_le_bytes());
+    bytes.extend(strings);
+    Ok(bytes)
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

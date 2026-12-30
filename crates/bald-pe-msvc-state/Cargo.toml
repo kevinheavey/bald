@@ -12,6 +12,8 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+bald-c2-symbols.workspace = true
+bald-coff-archive.workspace = true
 bald-coff-types.workspace = true
 bald-c2-toolset.workspace = true
 bald-pdb-type-server.workspace = true

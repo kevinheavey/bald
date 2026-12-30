@@ -120,13 +120,45 @@ pub fn lto_process_hint(parsed: &Args<'_>, target: Option<InputFormat>, bitcode_
         })
 }
 
+/// Choose before opening any outputs or merging counts. Only a version
+/// mismatch in a recognizable PGD can opt into the configured vendor link.
+/// Missing, corrupt and same-version databases keep direct diagnostics.
+pub fn profile_link<'a>(parsed: &'a Args<'_>) -> Option<&'a std::path::Path> {
+    use bald_file_ranges::{FileRanges, Ranges};
+    use bald_pdb_msf::msf::Reader;
+    let pe = &parsed.pe;
+    pe.msvc_profile.as_ref()?;
+    if !pe.msvc_c2 {
+        return pe.msvc_ltcg.as_deref();
+    }
+    let link = pe.msvc_pgd_link.as_deref()?;
+    let (options, db) = pe.direct_profile(&parsed.common.output)?;
+    if options.mode.training() {
+        return None;
+    }
+    let file = FileRanges::open(&db).ok()?;
+    let reader = Reader::from_ranges(&file).ok()?;
+    let runs = reader.stream_runs(6)?;
+    let &(offset, len) = runs.first()?;
+    if len < 8 {
+        return None;
+    }
+    let head = file.array::<8>(offset)?;
+    let version = u32::from_le_bytes(head[4..].try_into().ok()?);
+    (&head[..4] == b"POGO" && version != 0 && version != bald_msvc_profile::PGD_VERSION).then_some(link)
+}
+
 /// A PGO link updates a persistent .pgd and names it in the instrumented
 /// program. Do not stage the image or reuse the incremental object cache.
-pub fn msvc_profile(parsed: &Args<'_>, target: Option<InputFormat>, argv: &[&str]) -> Result<(), String> {
+pub fn msvc_profile(
+    link: &std::path::Path,
+    parsed: &Args<'_>,
+    target: Option<InputFormat>,
+    argv: &[&str],
+) -> Result<(), String> {
     if target != Some(InputFormat::Coff) {
         return Err("MSVC PGO requires a PE link".into());
     }
-    let link = parsed.pe.msvc_ltcg.as_deref().ok_or("missing Microsoft LINK path")?;
     let mut command = std::process::Command::new(link);
     command.env_remove("LINK").env_remove("_LINK_");
     // The driver has already expanded response files. Preserve spelling,
