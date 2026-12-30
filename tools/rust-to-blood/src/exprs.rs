@@ -87,6 +87,9 @@ pub struct Cx<'a, 'tcx> {
     /// Constants in variables, and the statements that make those.
     pub tables: HashMap<String, String>,
     pub tops: Vec<String>,
+    /// See `payloads`: the variables that wait for their call, and whether this is an argument of one.
+    pub payloads: HashMap<rustc_hir::HirId, ExprId>,
+    pub takes_payloads: bool,
     /// The values that leave each function that is written out: the functions known for them.
     pub ways_out: HashMap<u32, Vec<Option<Vec<(String, Clo<'tcx>)>>>>,
     /// Whether this is in a guard of a `match`.
@@ -154,6 +157,8 @@ pub struct Cx<'a, 'tcx> {
     pub gathered: HashSet<String>,
     /// Whether something here is dropped by a call, and what is only for one statement.
     pub drops: bool,
+    /// Whether this is what fills a cell with a copy: see `seeded`.
+    pub seeding: bool,
     pub temporaries: HashSet<String>,
     /// Parameters that the body drops.
     pub given: Vec<(String, Ty<'tcx>)>,
@@ -594,6 +599,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             tables: HashMap::new(),
             tops: Vec::new(),
             ways_out: HashMap::new(),
+            payloads: HashMap::new(),
+            takes_payloads: false,
             in_guard: false,
             in_lazy: false,
             fixed: HashSet::new(),
@@ -625,6 +632,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             ahead_lists: None,
             gathered: HashSet::new(),
             drops: false,
+            seeding: false,
             temporaries: HashSet::new(),
             given: Vec::new(),
             uses: Default::default(),
@@ -854,6 +862,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             tables: self.tables.clone(),
             tops: self.tops.clone(),
             ways_out: self.ways_out.clone(),
+            payloads: self.payloads.clone(),
+            takes_payloads: self.takes_payloads,
             in_guard: self.in_guard,
             in_lazy: self.in_lazy,
             fixed: self.fixed.clone(),
@@ -885,6 +895,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             ahead_lists: self.ahead_lists.clone(),
             gathered: self.gathered.clone(),
             drops: self.drops,
+            seeding: self.seeding,
             temporaries: self.temporaries.clone(),
             given: self.given.clone(),
             uses: self.uses.clone(),
@@ -1420,7 +1431,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         value: Option<&str>,
         f: impl FnOnce(&mut Self) -> R<()>,
     ) -> R<String> {
+        // One that nothing continues runs once.
+        let once = self.seeding && continues.is_none();
         let collects = !breaks.iter().any(|b| matches!(b, Target::Scope(_))) || value.is_some() || self.can_collect();
+        let collects = collects && !once;
         self.loops.push(Loop {
             collects,
             breaks: breaks.clone(),
@@ -1825,7 +1839,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let place = self.mut_place(init)?;
             return self.bind(pat, &place, self.et(init));
         }
-        if self.bind_perhaps(pat, init)?
+        if self.bind_payload(pat, init)
+            || self.bind_perhaps(pat, init)?
             || self.bind_open_cell(pat, init)?
             || self.bind_lazy(pat, init, pat.span)?
             || self.bind_rows(pat, init)?
@@ -3185,6 +3200,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
                 let of = t.builtin_deref(true).unwrap_or(t);
                 if !of.is_freeze(self.tr.tcx, self.tr.env()) {
+                    if let Some(text) = self.unset_static(body, of, span)? {
+                        return Ok(text);
+                    }
                     return no(span, "a static that can change");
                 }
                 let text = static_name(self.tr, body, of, span)?;
@@ -3373,7 +3391,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     self.temp("base", &shown, &value)
                 };
                 for (i, &field) in base.field_types.iter().enumerate() {
-                    if fields.iter().any(|f| f.0 == i) {
+                    // What is left out is empty in the base too.
+                    let left = adt.adt_def.is_struct()
+                        && self
+                            .tr
+                            .is_left_out(&adt.adt_def.non_enum_variant().fields[rustc_abi::FieldIdx::from_usize(i)]);
+                    if left || fields.iter().any(|f| f.0 == i) {
                         continue;
                     }
                     let (name, _) = self.field(t, i, span)?;
@@ -3414,7 +3437,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         Ok(if self.tr.is_copy(t) { name } else { format!("move {name}") })
     }
 
-    fn expand_const(&mut self, def: DefId, args: GenericArgsRef<'tcx>) -> R<String> {
+    pub fn expand_const(&mut self, def: DefId, args: GenericArgsRef<'tcx>) -> R<String> {
         let (thir, body) = thir_of(self.tr, def.expect_local())?;
         self.inside(thir, args, HashMap::new(), |cx| cx.val(body))
     }
@@ -4567,6 +4590,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 *text = self.function_text(text, span)?;
             }
         }
+        // One that returns a reference out of a cell is written out here, as where it is called.
+        let lent = match clo {
+            Clo::Item { def, args: generic } if def.is_local() && self.tr.tcx.trait_of_assoc(*def).is_none() => {
+                let sig = self.tr.signature(*def, generic);
+                self.wants_expansion(*def, &sig)
+                    && args.iter().all(|(_, t)| self.tr.dropped(*t) == crate::host::Dropped::Never)
+            }
+            _ => false,
+        };
         match clo {
             Clo::Param { name, .. } => {
                 // Blood lends a slice parameter to a function that it doesn't know only as a part.
@@ -4581,8 +4613,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             // Blood ties a part of a constant text to the turn of the loop when a function gives it back.
             Clo::Item { def, args: generic }
                 if def.is_local()
-                    && self.tr.gives_static(*def)
-                    && self.passes_on_text(&self.tr.signature(*def, generic))
+                    && (lent
+                        || self.tr.gives_static(*def) && self.passes_on_text(&self.tr.signature(*def, generic)))
                     && !self.tr.recurs(*def) =>
             {
                 let (thir, body) = thir_of(self.tr, def.expect_local())?;
@@ -4811,9 +4843,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return self.object_call(found, found_args, args, span);
         }
         if found.is_local() && !self.derived(found) {
-            return self.call_local(found, found_args, args, span);
+            return self.with_payloads(e, args, |cx| cx.call_local(found, found_args, args, span));
         }
-        self.std_call(e, def, generic, args)
+        let outer = std::mem::take(&mut self.takes_payloads);
+        let done = self.std_call(e, def, generic, args);
+        self.takes_payloads = outer;
+        done
     }
 
     /// Whether a method was written by `#[derive]` and Blood derives it too.
@@ -4832,6 +4867,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(text);
         }
         if let Some(text) = self.storage_call(def, generic, args, span)? {
+            return Ok(text);
+        }
+        if let Some(text) = self.seeded_call(def, generic, args, span)? {
             return Ok(text);
         }
         let sig = self.known_callables(self.tr.signature(def, generic), args);

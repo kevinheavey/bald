@@ -612,12 +612,18 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
         }
         let shown = self.tr.ty(t, span)?;
+        // `x?.as_deref()`, where `x` has a reference.
+        let mut of = self.peel(e);
+        while let ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } = self.thir[of].kind {
+            of = self.peel(arg);
+        }
+        let asked = self.et(of).is_ref() && text.starts_with("match ");
         let shown = match shown.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
             Some(item) if t.is_ref() => list_of(item, &text),
             // A part of what a box holds, or a match whose arms are views.
             _ if !t.is_ref()
                 && !self.tr.is_copy(t)
-                && (text.contains(".view().") || text.contains("rs.panic<view ")) =>
+                && (asked || text.contains(".view().") || text.contains("rs.panic<view ")) =>
             {
                 format!("view {shown}")
             }
@@ -2180,6 +2186,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     // struct with views while it reads a list in it.
                     let i = self.fresh("i");
                     let shown = self.tr.ty(of, span)?;
+                    // It would copy an item of a slice of a slice, too.
+                    let whole_base = match cells && whole_base.contains("..") {
+                        true => self.temp("part", &format!("[{shown}]"), &whole_base),
+                        false => whole_base,
+                    };
                     let mode = if self.tr.by_value(of) || shown.starts_with("view ") { "" } else { "view " };
                     lines!(format!("for {i} in 0..{whole_base}.len()"), |cx| {
                         cx.push(format!("let {name}: {mode}{shown} = {whole_base}[{i}]"));

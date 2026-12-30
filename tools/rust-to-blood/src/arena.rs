@@ -71,13 +71,10 @@ const STRUCTS: &[(&str, &[(&str, &str)])] = &[
         "bald_output_reservation::Reservation",
         &[("-0", "bald_par::Mutex<std::option::Option<bald_output_reservation::Held>>")],
     ),
-    // Its value takes the memory of its seed.
+    // Its value takes the memory of its seed. See `seeded`.
     (
         "bald_parallel_write::SeededOnce",
-        &[
-            ("-once", "bald_par::OnceFlag"),
-            ("-slot", "std::cell::UnsafeCell<bald_parallel_write::SeededOnceSlot<S, T>>"),
-        ],
+        &[("once", "bald_par::OnceFlag"), ("slot", "std::cell::UnsafeCell<bald_parallel_write::SeededOnceSlot<S, T>>")],
     ),
     // Where a table has its memory can't be observed.
     (ARENA_ALLOC, &[("-storage", "bald_input_storage::LinkStorage")]),

@@ -665,7 +665,9 @@ impl<'tcx> Cx<'_, 'tcx> {
         let of = *args.first().filter(|_| self.std_name(def) == "Option::as_ref")?;
         let place = self.borrowed_arg(of);
         let var = crate::order::root(&self.thir, place).filter(|_| self.is_place(place))?;
-        self.var_text(var).is_some_and(|name| self.is_view(&name) || self.is_param(&name)).then_some(of)
+        // A cell is looked at in its place, see `part_with_cell`.
+        let cell = || self.tr.has_boxed_once(self.et(place));
+        self.var_text(var).is_some_and(|name| self.is_view(&name) || self.is_param(&name) || cell()).then_some(of)
     }
 
     /// A `view Vec` for a parameter or part of a tuple of type `[T]`, which Blood doesn't make of it by itself.
