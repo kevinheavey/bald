@@ -11,7 +11,8 @@
 #![forbid(unsafe_code)]
 
 use bald_input_cache_state::CacheRecorder;
-use bald_macho_dylib::{ExternalStub, MachoDylib};
+use bald_macho_dylib::MachoDylib;
+use bald_macho_dylib_search::ExternalStub;
 use bald_par::Mutex;
 use rustc_hash::FxHashMap;
 use std::hash::Hash;

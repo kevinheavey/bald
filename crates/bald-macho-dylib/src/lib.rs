@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, bail};
 use bald_error::ResultExt as _;
 use bald_error_core::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 mod reexports;
 mod tbd_v5;
 mod yaml;
@@ -41,30 +41,6 @@ pub struct MachoDylib {
     /// Exports taken from dependencies `-flat_namespace` loads, not re-exports.
     pub flat_inherited: Vec<Vec<u8>>,
 }
-/// Search result for a library inlined in a stub. Only a hit through
-/// an explicit library or framework directory overrides that document.
-#[derive(Debug, PartialEq, Eq)]
-pub enum ExternalStub {
-    Missing,
-    UserDirectory(PathBuf),
-    Fallback(PathBuf),
-}
-
-impl ExternalStub {
-    #[inline]
-    pub fn path(&self) -> Option<&Path> {
-        match self {
-            Self::Missing => None,
-            Self::UserDirectory(path) | Self::Fallback(path) => Some(path),
-        }
-    }
-
-    #[inline]
-    pub fn overrides_inline(&self) -> bool {
-        matches!(self, Self::UserDirectory(_))
-    }
-}
-
 /// A library inlined in a later stub document.
 #[derive(Clone, Debug, Default)]
 pub struct Inlined {
@@ -102,14 +78,6 @@ pub fn parse_loader_bytes(
     dylib_slice::<true>(name, whole, cputype, subtype)
         .and_then(|data| parse_dylib_bytes_impl(name, data, cputype))
         .with_kind(ErrorKind::InvalidInput)
-}
-/// Binary LC_RPATH or target-filtered v5 stub paths, unexpanded. Only a re-export that is not found otherwise
-/// needs them, so they are read on that miss rather than with the exports.
-pub fn rpaths(whole: &[u8], cputype: i32, subtype: Option<i32>, arch: Option<&str>) -> Vec<Vec<u8>> {
-    if is_json_tbd(whole) {
-        return bald_macho_tbd_json_schema::rpaths(whole, arch).into_iter().map(String::into_bytes).collect();
-    }
-    bald_macho_tbd_policy::binary_rpaths(whole, cputype, subtype)
 }
 fn parse_dylib_bytes_impl(name: &str, data: &[u8], cputype: i32) -> Result<MachoDylib> {
     read_dylib(name, data, cputype).map_err(|error| bald_macho_read::error_in(name, error))

@@ -13494,9 +13494,10 @@ dependencies = [
  "anyhow",
  "bald-input-cache-state",
  "bald-macho-driver-paths",
- "bald-macho-dylib",
  "bald-macho-fat",
  "bald-macho-read",
+ "bald-macho-tbd-json-schema",
+ "bald-macho-tbd-policy",
  "bald-macho-types",
 ]
 
@@ -15211,6 +15212,7 @@ version = "16.0.0"
 dependencies = [
  "bald-input-cache-state",
  "bald-macho-dylib",
+ "bald-macho-dylib-search",
  "bald-par",
  "rustc-hash",
 ]
