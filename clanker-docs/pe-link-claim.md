@@ -421,7 +421,7 @@ An import library has a short record for each function of its DLL. `import_exact
 symbol, whether it is code or data, and the name or number that the program asks the DLL for. Bald reads an ARM64EC record by its plain name, which the Lean linker doesn't know.
 
 `member_exact` in [ArchiveTables](../verification/aeneas/ArchiveTables.lean) is about one header of an archive that isn't thin: both take it for a table of the archive itself or for a member with the same bytes, and go on
-at the same place. It asks that the header is as tools write it, padded with spaces and without the long names of BSD tools. `contents_exact` in [ArchiveContents](../verification/aeneas/ArchiveContents.lean) says that both
+at the same place. It asks that the header is as tools write it, padded with spaces and without the long names of BSD tools. It says nothing of a size that isn't plain digits with spaces behind them, which `spelled_size` reads. `contents_exact` in [ArchiveContents](../verification/aeneas/ArchiveContents.lean) says that both
 take a member for an object, or both for an import record.
 
 What is left:

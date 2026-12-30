@@ -257,7 +257,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [142](#stream-142-the-claim-for-pecoff) | Prove that a PE/COFF link by Bald is correct. [The claim](pe-link-claim.md) and its stages are stated, and the headers stage is proved | Paused. Base relocations wait for 157. A fix for the fork is ready to be merged |
 | [143](#stream-143-pe-imports-and-exports) | Prove that Bald writes the imports and exports that a PE link asks for | Now |
 | [144](#stream-144-pe-selection) | Prove that Bald loads the library members that GNU ld loads, with libraries in between, for [ELF](#elf-first). [Where it stands](#stream-10-rust-equivalence) ("Assumptions about the archive drain"). Before that, the members and definitions that the PE claim asks for | ELF first. Parts for PE wait for 157 |
-| [145](#stream-145-reading-pe-links) | Prove that Bald reads the command line, libraries and objects of a PE link as the Lean linker does | Now |
+| [145](#stream-145-reading-pe-links) | Prove that Bald reads the command line, libraries and objects of a PE link as the Lean linker does. Objects, options in objects and the header options of `lld-link` are proved | Stopped for [ELF](#elf-first): the archive reader and its indexes. Parts wait for 157 |
 | [146](#stream-146-pe-contents) | Prove that Bald fills in the contents of a PE file as the claim asks | Now |
 | [147](#stream-147-pe-places) | Prove that Bald places the sections of a PE file as the claim asks | Stopped for [ELF](#elf-first) |
 | [148](#stream-148-pe-liveness) | Prove that Bald keeps everything that a PE file needs | Stopped for ELF: [winners of names and COMDAT groups](#elf-winners-common-and-comdat-groups) |
@@ -4151,7 +4151,7 @@ what is read and chosen, `Assigned` for addresses. Streams 143 to 149 have the o
 | E. [Liveness](#stream-148-pe-liveness) | `Keeps` | `Selected.Fits` | The walk, its start, its search for names, its table of weak names and the COMDAT roles of an object are proved. Left: that its tables have what the files say (`Lookup.Hears`) | Medium |
 | F. [Selection](#stream-144-pe-selection) | `Call.load`, `Gathered.clashes` | H: what a file says. It gives `Selected.Fits.names` | The order of loading in `bald-pe-extract-queue`, then weak and COMDAT definitions | Large |
 | G. [Tables, exceptions and resources](#stream-149-pe-tables-exceptions-and-resources) | `Tabled`, `Excepted`, `Resourced` | `Selected.Fits`, `Assigned.Fits`, D's order in tables, C's bytes | The rows of `.pdata`, then `_tls_used` and the load configuration | Medium |
-| H. [Reading](#stream-145-reading-pe-links) | Arguments, libraries and objects | Nothing. It gives `Selected.Fits.same` and `Means` of the headers | Header options of `lld-link`, and the sections, symbols, relocations, COMDAT groups and weak names of objects are done, and so are members of libraries, how `.drectve` is cut into options, exports, `A=B` and `/aligncomm`, and which options count. Next definition files, and the libraries that `.drectve` asks for | Large |
+| H. [Reading](#stream-145-reading-pe-links) | Arguments, libraries and objects | Nothing. It gives `Selected.Fits.same` and `Means` of the headers | Header options of `lld-link`, and the sections, symbols, relocations, COMDAT groups and weak names of objects are done, and so are members of libraries, how `.drectve` is cut into options, exports, `A=B` and `/aligncomm`, and which options count. The rest waits for stream 157 | Large |
 
 F and H decide what the records of the others mean. A and B gain most from what is proved.
 
@@ -4324,8 +4324,35 @@ The other stages take for granted that Bald's records say what is in the command
 
 **Done:** [the symbols, sections, contents, relocations, COMDAT groups and weak names of an object](pe-link-claim.md#reading-an-object), and [import records and the headers of libraries](pe-link-claim.md#reading-a-library), for each file that both accept. [How `.drectve` is cut into options, which of them count, what `/export` asks for, `A=B` and `/aligncomm`](pe-link-claim.md#reading-drectve).
 
-**Next:** definition files, whose first proofs (words and statements, on `claude/stream-145-definitions`) wait for Aeneas to take `map_or` and `export_spec` (stream 157), the libraries that `.drectve` asks for, and the walk over a library. Those two wait for Aeneas as well.
-Then the options of `ld.lld` and GNU ld.
+**Done:** which value `@feat.00` gives an object, and the name of each symbol. If a symbol declares a section, Bald makes the index and the list of COMDAT definitions a second time. Those are proved too.
+
+**Stopped for [ELF](#elf-first) on 2026-12-30.** These parts wait for fixes in the Aeneas fork (stream 157 has a small program for each):
+
+- **Definition files.** The proofs about words and statements are finished on `claude/stream-145-definitions` (entry `pe-definition`). They wait for a name clash that `map_or` causes.
+  After that: sizes, versions, and `parse_module_definition` as a whole.
+- **`/export`.** What it asks for is proved for the parts of the parser. Aeneas makes too much code of `export_spec`, which joins them.
+- **The walk over a library** (`bald_coff_archive::walk`), which borrows inside a borrow. The headers of its members are proved. [ELF's walk](macho-link-claim.md#reading-archives) has its own proof.
+- **Default libraries** (`next_pe_default_library`), whose value stands for a loop that might not end.
+- **The options of `ld.lld` and GNU ld** (`handle_option` in [bald-args-parse-pe](../crates/bald-args-parse-pe/src/lib.rs)). A closure there has a mutable borrow and returns a string.
+  `chain_exact` in [PeHeaderSwitch](../verification/aeneas/PeHeaderSwitch.lean) has GNU ld's switches already. What is missing for them on the side of the Lean linker is `Stands` in
+  [PeLinkHeadings](../verification/PeLinkHeadings.lean) for jobs in GNU style.
+
+Two things are left that don't wait: the lists of exception handlers and of `/guard:cf`, which `bald_pe_security::reserve` reads in a loop over threads, and the loop in `bald-args-pe-options` that
+cuts an argument into name and value. Files of 4 GiB and more are left out.
+
+**The ELF part (archives) has only begun.** The theorems about finding inputs, library scripts, script numbers, the machine of a library and the members of an archive all have examples now.
+[Stream 144](#stream-144-pe-selection) needs the following from the reader and the indexes, the most useful first:
+
+1. `Made` in [TableBuilt](../verification/aeneas/TableBuilt.lean), above all `gives` and `inside`: each definition that an index lists is in one part of the table, with the number of its member, and
+   the entry of its name is there. `built_exact` makes `Built` from that, which every theorem about the scan takes for granted. The first step is `Routes::new` in
+   [bald-resolve-extract-types](../crates/bald-resolve-extract-types/src/lib.rs). It waits for Aeneas: a constant with a lifetime, an empty array of borrowed values as a fallback, and a match on what a
+   trait method returns. Then `add_default_version_aliases` and `build_table`.
+2. Fields of `Inputs` in [ScanReplay](../verification/aeneas/ScanReplay.lean) about the rows of a member: `just`, `defs`, `writes` and `rows`. For `rows` it is enough that a row is a strong reference for
+   each demand in order, with the entry of its name. What `resolve_filtered` takes away is stream 144's part.
+3. `Spelled` in [GroupTells](../verification/aeneas/GroupTells.lean): how each row spells its name.
+4. `listOf` in [ServeScan](../verification/aeneas/ServeScan.lean) gives a list with the same definitions and references as the rows of the member.
+
+`ScanWitness.inputs`, `PairWitness.inputs` and `TableWitness.made` are examples that meet all of this.
 
 **It gives** `Means` in [PeHeaderStage](../verification/aeneas/PeHeaderStage.lean) and `Selected.Fits.same` in [PeLinkBald](../verification/PeLinkBald.lean): that a file in Bald's list has the sections and symbols of the claim's.
 
