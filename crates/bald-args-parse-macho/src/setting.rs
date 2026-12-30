@@ -174,6 +174,16 @@ fn version_min_platform(option: &str) -> Option<u32> {
     })
 }
 
+/// The value of a hexadecimal digit.
+fn nibble(digit: u8) -> Option<u8> {
+    match digit {
+        b'0'..=b'9' => Some(digit - b'0'),
+        b'a'..=b'f' => Some(digit - b'a' + 10),
+        b'A'..=b'F' => Some(digit - b'A' + 10),
+        _ => None,
+    }
+}
+
 /// The value of hexadecimal digits, if there are any and 64 bits hold it.
 fn hexadecimal(digits: &[u8]) -> Option<u64> {
     if digits.is_empty() {
@@ -182,12 +192,7 @@ fn hexadecimal(digits: &[u8]) -> Option<u64> {
     let mut value = 0u64;
     let mut at = 0;
     while at < digits.len() {
-        let digit = match digits[at] {
-            byte @ b'0'..=b'9' => byte - b'0',
-            byte @ b'a'..=b'f' => byte - b'a' + 10,
-            byte @ b'A'..=b'F' => byte - b'A' + 10,
-            _ => return None,
-        };
+        let digit = nibble(digits[at])?;
         if value >> 60 != 0 {
             return None;
         }
