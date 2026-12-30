@@ -16,6 +16,11 @@ theorem State.Before.trans {x y z : State} (a : x.Before y) (b : y.Before z) : x
   obtain ⟨m,is',own'⟩ := b
   exact ⟨l ++ m,by rw [is',is,List.append_assoc],fun s h => (List.mem_append.mp h).elim (own s) (own' s)⟩
 
+theorem State.Before.at_ {x y : State} (h : x.Before y) (i : Nat) (s : Symbol) (at_ : x.symbols[i]? = some s) : y.symbols[i]? = some s := by
+  obtain ⟨l,is,_⟩ := h
+  rw [← Array.getElem?_toList] at at_ ⊢
+  rw [is,List.getElem?_append_left (List.getElem?_eq_some_iff.mp at_).1]; exact at_
+
 theorem State.name_before {x : State} {k a : Nat} : x.Before (x.name k a).1 := ⟨[mark k a],by simp [State.name],by simp [mark]⟩
 
 theorem State.find_before {x : State} {f : ObjectFile} {a : Int} {r : State × Nat} (run : x.find f a = .ok r) : x.Before r.1 := by
