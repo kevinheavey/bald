@@ -86,6 +86,14 @@ def SegmentZeros : Option (List Bool) :=
   | .ok (.Ok (), os) => some (os.val.map (·.runtime.index.isSome))
   | _ => none
 
+/-- The sizes of what a thread-local and other data after it become. -/
+def SegmentLocal : Option (List Nat) :=
+  match (do
+    let (_, os) ← pending.append (alloc.vec.Vec.new _) (toStr ".data") 16#u64 (.Borrowed (slice [1#u8, 2#u8])) true false
+    pending.append os (toStr ".data") 18#u64 (.Borrowed (slice [3#u8])) false false).match with
+  | .ok (.Ok (), os) => some (os.val.map (·.runtime.size.val))
+  | _ => none
+
 /-- Four segments, of which the first is left out and only the third has thread-locals. -/
 def numbers (only_tls : Bool) : Option (List (Option Nat) × Nat) :=
   let one (stored tls : Bool) : bald_wasm_image_data.bald_wasm_segments.segments.Output := ⟨"",⟨if stored then some 9#u32 else none,0#u64,0#u32,tls⟩,.Borrowed (slice [])⟩

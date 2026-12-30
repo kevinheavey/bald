@@ -301,6 +301,7 @@ MovedBase	wasm-segments	src/segments.rs	&[0, 0x23]	&[0, 0x41]	some (some [9, 11,
 SegmentGap	wasm-image-data	src/pending.rs	resize(offset, 0);	resize(offset, 1);	some (some [(8, 6, [1, 2, 0, 0, 0, 7]), (16, 2, []), (20, 2, [9, 0])])	some (some [(8, 6, [1, 2, 1, 1, 1, 7]), (16, 2, []), (20, 2, [9, 0])])	WasmSegmentJoin	finish_ok
 SegmentKind	wasm-image-data	src/pending.rs	index.is_none() == zero	index.is_none() != zero	some (some [(8, 6, [1, 2, 0, 0, 0, 7]), (16, 2, []), (20, 2, [9, 0])])	some (some [(8, 2, [1, 2]), (13, 5, [7]), (20, 2, [9, 0])])	WasmSegmentJoin	finish_ok
 SegmentZeros	wasm-image-data	src/pending.rs	let zero = omit_zero && bytes	let zero = bytes	some [true]	some [false]	WasmSegmentJoin	finish_ok
+SegmentLocal	wasm-image-data	src/pending.rs	&& last.runtime.tls == tls	&& (last.runtime.tls || !tls)	some [2, 1]	some [3]	WasmSegmentJoin	finish_ok
 SegmentNumbers	wasm-image-data	src/lib.rs	segment.index = Some(next);	segment.index = Some(next ^ 1);	some ([none, some 5, some 6, some 7], 8)	some ([none, some 4, some 7, some 6], 8)	WasmSegmentNumber	number_ok
 SegmentTemplates	wasm-image-data	src/lib.rs	(segment.tls || !only_tls)	(segment.tls || only_tls)	some ([none, some 9, some 5, some 9], 6)	some ([none, some 5, some 6, some 7], 8)	WasmSegmentNumber	number_ok
 DataPooled	wasm-image-data	src/lib.rs	if pooled {	if !pooled {	some (some [(8, 6, [1, 2, 0, 0, 0, 7]), (16, 2, []), (20, 2, [9, 0])])	some (some [(16, 2, []), (20, 2, [9, 0])])	WasmSegmentGather	join_ok

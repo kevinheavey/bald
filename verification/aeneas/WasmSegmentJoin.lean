@@ -39,6 +39,12 @@ theorem Sized.stop {o : segments.Output} (h : Sized o) : (chunk o).stop = o.runt
   · simp [n]
   · simp [n, h.bytes n]
 
+/-- An output segment is made of these inputs, one after another. All of them are thread-local, or none is. -/
+structure Run (o : segments.Output) (g : List Entry) : Prop where
+  local_ : ∀ e ∈ g, e.2.2.2.1 = o.runtime.tls
+  first : ∃ e, g.head? = some e ∧ e.chunk.1 = (chunk o).1
+  last : ∃ e, g.getLast? = some e ∧ e.chunk.stop = (chunk o).stop
+
 /-- **These output segments have the bytes of these inputs**, are in the order of their addresses, and don't overlap. -/
 structure Joined (es : List Entry) (os : List segments.Output) : Prop where
   sized : ∀ o ∈ os, Sized o
@@ -48,6 +54,7 @@ structure Joined (es : List Entry) (os : List segments.Output) : Prop where
   stop : ∀ n, (∀ e ∈ es, e.chunk.stop ≤ n) → ∀ o ∈ os, (chunk o).stop ≤ n
   /-- Each input is in one of them, which is stored unless zeros may be left out. -/
   covers : ∀ e ∈ es, ∃ o ∈ os, (chunk o).1 ≤ e.chunk.1 ∧ e.chunk.stop ≤ (chunk o).stop ∧ (e.2.2.2.2 = false → o.runtime.index ≠ none)
+  runs : ∃ gs : List (List Entry), gs.flatten = es ∧ List.Forall₂ Run os gs
 
 theorem deref_text (b : Bytes) {s : Slice Std.U8}
     (h : alloc.borrow.Cow.deref (Slice.Insts.AllocBorrowToOwnedVec core.clone.CloneU8) b = ok s) : s.val = text b := by
@@ -73,9 +80,10 @@ theorem zeros_ok {b : Bytes} {s : Slice Std.U8} {z : Bool} (hs : s.val = text b)
 
 /-- A segment of its own. -/
 theorem Joined.fresh {es : List Entry} {os : List segments.Output} (h : Joined es os) {e : Entry} (order : ∀ x ∈ es, x.chunk.stop ≤ e.2.1.val)
-    {o : segments.Output} (sized : Sized o) (is : chunk o = e.chunk) (kept : e.2.2.2.2 = false → o.runtime.index ≠ none) : Joined (es ++ [e]) (os ++ [o]) := by
+    {o : segments.Output} (sized : Sized o) (is : chunk o = e.chunk) (kept : e.2.2.2.2 = false → o.runtime.index ≠ none) (own : e.2.2.2.1 = o.runtime.tls) :
+    Joined (es ++ [e]) (os ++ [o]) := by
   have before := h.stop _ order
-  refine ⟨?_, ?_, fun a => ?_, fun n le o' mem => ?_, fun x mem => ?_⟩
+  refine ⟨?_, ?_, fun a => ?_, fun n le o' mem => ?_, fun x mem => ?_, ?_⟩
   · simpa [or_imp, forall_and] using ⟨h.sized, sized⟩
   · refine List.pairwise_append.mpr ⟨h.apart, List.pairwise_singleton _ _, fun a ha b hb => ?_⟩
     cases List.mem_singleton.mp hb
@@ -91,12 +99,23 @@ theorem Joined.fresh {es : List Entry} {os : List segments.Output} (h : Joined e
       exact ⟨o', List.mem_append_left _ om, rest⟩
     · cases List.mem_singleton.mp mem
       exact ⟨o, by simp, by rw [is], by rw [is], kept⟩
+  · obtain ⟨gs, flat, runs⟩ := h.runs
+    refine ⟨gs ++ [[e]], by simp [flat], List.rel_append runs (.cons ⟨fun x mem => ?_, ⟨e, rfl, by rw [is]⟩, ⟨e, rfl, by rw [is]⟩⟩ .nil)⟩
+    cases List.mem_singleton.mp mem; exact own
+
+private theorem split_last {α β : Type} {R : α → β → Prop} {x : α} : ∀ {xs : List α} {ys : List β}, List.Forall₂ R (xs ++ [x]) ys →
+    ∃ zs y, ys = zs ++ [y] ∧ List.Forall₂ R xs zs ∧ R x y
+  | [], _, .cons one .nil => ⟨[], _, rfl, .nil, one⟩
+  | _ :: _, _, .cons one rest => by
+    obtain ⟨zs, y, rfl, more, last⟩ := split_last rest
+    exact ⟨_ :: zs, y, rfl, .cons one more, last⟩
 
 /-- The last segment takes the next input. -/
 theorem Joined.extend {es : List Entry} {os : List segments.Output} {o o' : segments.Output} (h : Joined es (os ++ [o])) {e : Entry}
     (order : ∀ x ∈ es, x.chunk.stop ≤ e.2.1.val) (sized : Sized o') (start : (chunk o').1 = (chunk o).1)
     (is : (chunk o').2 = (chunk o).2 ++ List.replicate (e.2.1.val-(chunk o).stop) 0#u8 ++ e.chunk.2)
-    (index : o'.runtime.index = o.runtime.index) (kept : e.2.2.2.2 = false → o'.runtime.index ≠ none) :
+    (index : o'.runtime.index = o.runtime.index) (kept : e.2.2.2.2 = false → o'.runtime.index ≠ none)
+    (same : o'.runtime.tls = o.runtime.tls) (own : e.2.2.2.1 = o.runtime.tls) :
     Joined (es ++ [e]) (os ++ [o']) := by
   have before := h.stop _ order
   have last := before o (by simp)
@@ -107,7 +126,7 @@ theorem Joined.extend {es : List Entry} {os : List segments.Output} {o o' : segm
     simp only [Chunk.stop, Entry.chunk, List.length_append, List.length_replicate] at last ⊢
     omega
   obtain ⟨apart, -, one⟩ := List.pairwise_append.mp h.apart
-  refine ⟨?_, ?_, fun a => ?_, fun n le o'' mem => ?_, fun x mem => ?_⟩
+  refine ⟨?_, ?_, fun a => ?_, fun n le o'' mem => ?_, fun x mem => ?_, ?_⟩
   · intro x mem
     rcases List.mem_append.mp mem with mem | mem
     · exact h.sized x (by simp [mem])
@@ -132,6 +151,15 @@ theorem Joined.extend {es : List Entry} {os : List segments.Output} {o o' : segm
         exact ⟨o', by simp, by rw [start]; exact one, by rw [stop]; omega, by rw [index]; exact three⟩
     · cases List.mem_singleton.mp mem
       exact ⟨o', by simp, by rw [start]; exact Nat.le_trans low last, by rw [stop], kept⟩
+  · obtain ⟨gs, flat, runs⟩ := h.runs
+    obtain ⟨before_, g, rfl, one_, run⟩ := split_last runs
+    refine ⟨before_ ++ [g ++ [e]], by rw [← flat]; simp, List.rel_append one_ (.cons ⟨fun x mem => ?_, ?_, ⟨e, by simp, stop.symm⟩⟩ .nil)⟩
+    · rw [same]
+      rcases List.mem_append.mp mem with mem | mem
+      · exact run.local_ x mem
+      · cases List.mem_singleton.mp mem; exact own
+    · obtain ⟨x, head, at_⟩ := run.first
+      exact ⟨x, by simp [List.head?_append, head], by rw [at_, start]⟩
 
 theorem set_last {α : Type} {xs : List α} {x y : α} (h : xs.getLast? = some x) :
     ∃ pre, xs = pre ++ [x] ∧ xs.set (xs.length-1) y = pre ++ [y] := by
@@ -217,7 +245,7 @@ macro "fresh " run:ident " with " zeros:ident ", " kept:ident ", " h:ident ", " 
     have len := deref_text _ hs3
     have size : x.val = _ := hx.trans (congrArg List.length len)
     rw [(pushed push).trans (congrArg (· ++ [_]) $old:term)]
-    refine Joined.fresh $h $order ?_ ?_ ?_
+    refine Joined.fresh $h $order ?_ ?_ ?_ rfl
     · exact (fresh_fits $zeros size hi hc).1
     · exact (fresh_fits $zeros size hi hc).2.1
     · exact fun no => (fresh_fits (m := "") (address := 0#u64) (tls := false) $zeros size hi hc).2.2 ($kept no)
@@ -267,6 +295,7 @@ theorem append_ok {os os' : alloc.vec.Vec segments.Output} {n : Str} {address : 
     split at run
     rotate_left
     · fresh run with zeros, kept_, h, order, (kept _)
+    rename_i own
     split at run
     rotate_left
     · fresh run with zeros, kept_, h, order, (kept _)
@@ -324,23 +353,23 @@ theorem append_ok {os os' : alloc.vec.Vec segments.Output} {n : Str} {address : 
     have total : size.val = address.val-o.runtime.address.val+(text bytes).length := by
       rw [hsize, sum.2.1, hat, hi, ← len]; rfl
     have joined : ∀ o' : segments.Output, Sized o' → o'.runtime.address = o.runtime.address →
-        (chunk o').2 = (chunk o).2 ++ List.replicate (address.val-(chunk o).stop) 0#u8 ++ text bytes → o'.runtime.index = o.runtime.index → ∀ p,
+        (chunk o').2 = (chunk o).2 ++ List.replicate (address.val-(chunk o).stop) 0#u8 ++ text bytes → o'.runtime.index = o.runtime.index → o'.runtime.tls = o.runtime.tls → ∀ p,
         Joined (es ++ [(n, address, bytes, tls, omit_)]) (Slice.from (os.val.set (os.val.length-1) o') p).val := by
-      intro o' sized' start is index p
+      intro o' sized' start is index alike p
       obtain ⟨pre', eq', set⟩ := set_last (y := o') last
       cases List.append_inj_left' (eq.symm.trans eq') rfl
       rw [Slice.from_val, set]
-      exact h.extend (e := (n, address, bytes, tls, omit_)) order sized' (congrArg (·.val) start) is index fun no => by
+      exact h.extend (e := (n, address, bytes, tls, omit_)) order sized' (congrArg (·.val) start) is index (fun no => by
         rw [index]
         intro none_
         rw [kept_ no, none_] at same_
-        simp at same_
+        simp at same_) alike own.symm
     split at run
     next yes =>
       cases same run
       have none_ : o.runtime.index = none := by simpa [yes] using same_
       refine joined ⟨o.name, ⟨o.runtime.index, o.runtime.address, size, o.runtime.tls⟩, o.bytes⟩
-        ⟨fun some_ => absurd none_ some_, sized.zeros, sized.index⟩ rfl ?_ rfl _
+        ⟨fun some_ => absurd none_ some_, sized.zeros, sized.index⟩ rfl ?_ rfl rfl _
       rw [stop]
       simp only [chunk, none_, ite_true]
       rw [zeros yes, List.replicate_append_replicate, List.replicate_append_replicate]
@@ -362,7 +391,7 @@ theorem append_ok {os os' : alloc.vec.Vec segments.Output} {n : Str} {address : 
       have bytes_ : text (back2 v3) = text o.bytes ++ List.replicate (address.val-(chunk o).stop) 0#u8 ++ text bytes := by
         rw [new, len, show at_.val-(text o.bytes).length = address.val-(chunk o).stop by omega]
       refine joined ⟨o.name, ⟨o.runtime.index, o.runtime.address, size, o.runtime.tls⟩, back2 v3⟩
-        ⟨fun _ => ?_, fun none_ => absurd none_ some_, sized.index⟩ rfl ?_ rfl _
+        ⟨fun _ => ?_, fun none_ => absurd none_ some_, sized.index⟩ rfl ?_ rfl rfl _
       · rw [bytes_]; simp only [List.length_append, List.length_replicate]; omega
       · simpa only [chunk, some_, ite_false] using bytes_
 
@@ -542,11 +571,11 @@ theorem finish_ok {p : pending.Pending} {os : alloc.vec.Vec segments.Output} (ru
     cases o with
     | some r =>
       cases same run
-      obtain ⟨_, eq⟩ := (finish_loop_ok _ sorted hy (es := []) ⟨by simp, by simp, fun _ => rfl, by simp, by simp⟩ pairs).2 _ rfl
+      obtain ⟨_, eq⟩ := (finish_loop_ok _ sorted hy (es := []) ⟨by simp, by simp, fun _ => rfl, by simp, by simp, [], rfl, .nil⟩ pairs).2 _ rfl
       cases eq
     | none =>
     cases same run
-    exact ⟨_, List.mergeSort_perm _ _, pairs, (finish_loop_ok _ sorted hy (es := []) ⟨by simp, by simp, fun _ => rfl, by simp, by simp⟩ pairs).1 rfl⟩
+    exact ⟨_, List.mergeSort_perm _ _, pairs, (finish_loop_ok _ sorted hy (es := []) ⟨by simp, by simp, fun _ => rfl, by simp, by simp, [], rfl, .nil⟩ pairs).1 rfl⟩
 
 theorem Joined.at_ {es : List Entry} {os : List segments.Output} (h : Joined es os) (order : es.Pairwise Before) {e : Entry} (mem : e ∈ es)
     {i : Nat} (lt : i < e.chunk.2.length) : WasmSegment.reads (os.map chunk) (e.chunk.1+i) = e.chunk.2[i] := by
