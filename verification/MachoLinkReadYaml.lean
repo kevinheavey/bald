@@ -153,6 +153,10 @@ def readWhole (size : Nat) (b : Bytes) : Result (Node × Bytes) := do
   let some r := ends r | throw s!"unexpected text after a value: {spelled (r.take 40)}"
   return (value,r)
 
+def Line.isDash : Line → Bool
+  | dash _ => true
+  | _ => false
+
 /-- What follows the dashes of a line, and the next line. -/
 def readContent (size indent : Nat) (b : Bytes) : Result (Line × Bytes) := do
   match ← readKey b with
@@ -237,7 +241,7 @@ def readTable : (fuel n : Nat) → List (String × Node) → List Line → Resul
     else match value with
       | some value => readTable fuel n ((key,value)::rows) lines
       | none =>
-        if lines.head?.any (fun l => l.indent > n || l matches .dash _ && l.indent == n) then do
+        if lines.head?.any (fun l => l.indent > n || l.isDash && l.indent == n) then do
           let (value,lines) ← readBlock fuel lines
           readTable fuel n ((key,value)::rows) lines
         else readTable fuel n ((key,.text "")::rows) lines
@@ -253,7 +257,7 @@ def readDocuments_ (size : Nat) : (fuel : Nat) → (tag : Option String) → Lis
         require (tag == none) "empty document"
         pure documents
       else do
-        let (node,left) ← readBlock (2*lines.length+2) lines
+        let (node,left) ← readBlock (6*lines.length+6) lines
         require left.isEmpty "unexpected indentation"
         pure ((tag.getD "",node)::documents)
     match r with
