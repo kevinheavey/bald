@@ -40,6 +40,11 @@ ThunkPage	macho-thunks	src/lib.rs	(i128::from(target & !0xfff) - i128::from(at &
 ThunkRange	macho-thunks	src/lib.rs	(-(1 << 20)..(1 << 20)).contains(&pages)	(-(1 << 20)..=(1 << 20)).contains(&pages)	some none	some (some 2424307728)	MachoThunk	thunk
 ThunkReach	macho-thunks	src/lib.rs	(-i128::from(REACH)..i128::from(REACH)).contains(&distance)	(-i128::from(REACH)..=i128::from(REACH)).contains(&distance)	some false	some true	MachoThunk	direct_iff
 ThunkAlign	macho-thunks	src/lib.rs	(place ^ target) & 3 == 0	(place ^ target) & 1 == 0	some false	some true	MachoThunk	direct_iff
+ThunkIsland	macho-thunks	src/lib.rs	align_up(used, alignment)?	align_up(used / 2, alignment)?	some [(16, true), (16, false), (44, true), (44, false)]	some [(16, true), (16, false), (40, true), (40, false)]	MachoThunkPlaces	outer_step
+MAC3	macho-thunks	src/lib.rs	writes: offset == next }	writes: true }	some [(16, true), (16, false), (16, false), (16, false)]	some [(16, true), (16, true), (16, false), (16, false)]	MachoThunkPlaces	assign_is
+ThunkField	macho-thunks	src/lib.rs	u64::from(section.offset) + slot.offset	u64::from(section.offset)	some false	some true	MachoThunkRoutes	route_is
+ThunkAddend	macho-thunks	src/lib.rs	relocation.is_extern() && nlist.is_ext() && addend == 0	relocation.is_extern() && nlist.is_ext()	some false	some true	MachoThunkRoutes	site_is
+ThunkShift	macho-thunks	src/lib.rs	end <= offset)	end < offset)	some 12	some 0	MachoThunkRoutes	shift_is
 SignOffset	macho-sign	src/lib.rs	CD_HEADER as u32 + ident.len() as u32 + 1;	CD_HEADER as u32 + ident.len() as u32;	some (some 90)	some (some 89)	MachoSeal	encode_signs
 SignName	macho-sign	src/lib.rs	if ident.contains(&0) {	if ident.contains(&0) && n_slots == 0 {	some none	some (some 90)	MachoSeal	encode_signs
 SignLimit	macho-sign	src/lib.rs	if code_limit > file_len as u64 {	if code_limit != file_len as u64 {	some (some 90)	some none	MachoSeal	encode_signs
@@ -216,6 +221,8 @@ MachoTableSecond	macho-reloc	macho-reloc-field:src/section.rs	link.ends(from, to
 MachoTableHalf	macho-reloc	macho-reloc-field:src/difference.rs	(from.r_address as usize, from.field_width())	(0, from.field_width())	some 35184372088832	some 8192	MachoRelocNear	difference_near
 MachoLastSymbol	macho-reloc	src/lib.rs	symbol.is_none() || last.symbol != symbol	symbol.is_none() || last.symbol.is_none()	some 0	some 1	MachoRelocSites	new_is
 MachoKnownChoice	macho-reloc	macho-known-addresses:src/lib.rs	!(symbol.is_weak_def() && symbol.is_ext())	!(symbol.is_weak_def() && !symbol.is_ext())	some 36864	some 16420	MachoKnown	known_symbol
+MachoMoves	macho-reloc	macho-known-addresses:src/lib.rs	*moved = address.wrapping_sub(section.addr);	*moved = address;	some [16160]	some [16416]	MachoKnownTables	moves_are
+MachoFound	macho-reloc	macho-known-addresses:src/lib.rs	moved_to(atoms, obj, sect, value).unwrap_or(UNKNOWN)	moved_to(atoms, obj, sect, value).unwrap_or(value)	some 18446744073709551615	some 260	MachoKnownTables	tells
 MachoSlotName	macho-reloc	src/lib.rs	|| sym.is_absolute()) && !sym.is_ext()	|| sym.is_absolute()) && sym.is_ext()	some 20480	some 0	MachoRelocLookups	symbol_law
 MachoSelectorTable	macho-reloc	src/lib.rs	&self.context.imports.objc_stub	&self.context.imports.local_got	some 24576	some 20480	MachoRelocStub	selector_law
 MachoFieldDistance	macho-reloc	macho-reloc-target:src/liveness.rs	place - symbol.n_value	symbol.n_value - source.addr	some 4	some 2	MachoRelocApart	distance_is

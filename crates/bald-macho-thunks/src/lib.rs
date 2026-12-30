@@ -332,6 +332,57 @@ fn reaches(place: u64, target: u64) -> bool {
     (-i128::from(REACH)..i128::from(REACH)).contains(&distance)
 }
 
+/// The islands of a section, whose code atoms with branches `parts` lists by
+/// offset: the original end of each such atom, and the bytes inserted there
+/// and before it. The code atoms are disjoint, so their ends are sorted.
+fn place_islands(
+    thunks: &mut BranchThunks,
+    parts: Vec<(u64, AtomId, Vec<Site>)>,
+    objects: &[MachoObject],
+    (out_sec, alignment): (OutputSectionId, u64),
+    incremental: bool,
+) -> Result<(Vec<(u64, u64)>, u64)> {
+    // The latest thunk for each target, by final offset.
+    let mut latest: FxHashMap<Target, u64> = FxHashMap::default();
+    let mut islands: Vec<(u64, u64)> = Vec::new();
+    let mut shift = 0u64;
+    for (offset, atom, sites) in parts {
+        let size = objects[atom.object().index()].sections[atom.section().index()].size;
+        let end = offset + size;
+        let island = align_up(end + shift, 4)?;
+        let mut slots: FxHashMap<Target, u64> = FxHashMap::default();
+        for site in sites {
+            let at = offset + shift + site.offset;
+            // Keep a margin for the islands this one's reuse cannot see.
+            let reach = REACH - (REACH >> 3);
+            if let Some(&slot) = latest.get(&site.target)
+                && at - slot < reach
+                && !slots.contains_key(&site.target)
+            {
+                let writes = false;
+                let offset = slot;
+                thunks.insert(atom, site.relocation, Slot { out_sec, offset, writes });
+                continue;
+            }
+            let next = island + slots.len() as u64 * THUNK_SIZE;
+            thunks.assign(atom, out_sec, site, next, &mut slots);
+        }
+        if slots.is_empty() {
+            continue;
+        }
+        let used = island - (end + shift) + slots.len() as u64 * THUNK_SIZE;
+        let inserted = align_up(used, alignment)?;
+        if incremental {
+            thunks.growth.insert(atom, inserted);
+        } else {
+            latest.extend(slots);
+        }
+        shift = (shift.checked_add(inserted)).context("ARM64 branch thunks overflow")?;
+        islands.push((end, shift));
+    }
+    Ok((islands, shift))
+}
+
 impl Planner {
     pub fn finish(self) -> BranchThunks {
         self.thunks
@@ -470,46 +521,7 @@ impl Planner {
                 .checked_shl(out_secs[index].align_pow2)
                 .context("Mach-O section alignment exponent is too large")?
                 .max(4);
-            // The latest thunk for each target, by final offset.
-            let mut latest: FxHashMap<Target, u64> = FxHashMap::default();
-            // (original end of a code atom, cumulative bytes inserted there and before it).
-            // The code atoms are disjoint and visited in offset order, so their ends are sorted.
-            let mut islands: Vec<(u64, u64)> = Vec::new();
-            let mut shift = 0u64;
-            for (offset, atom, sites) in parts {
-                let size = objects[atom.object().index()].sections[atom.section().index()].size;
-                let end = offset + size;
-                let island = align_up(end + shift, 4)?;
-                let mut slots: FxHashMap<Target, u64> = FxHashMap::default();
-                for site in sites {
-                    let at = offset + shift + site.offset;
-                    // Keep a margin for the islands this one's reuse cannot see.
-                    let reach = REACH - (REACH >> 3);
-                    if let Some(&slot) = latest.get(&site.target)
-                        && at - slot < reach
-                        && !slots.contains_key(&site.target)
-                    {
-                        let writes = false;
-                        let offset = slot;
-                        thunks.insert(atom, site.relocation, Slot { out_sec, offset, writes });
-                        continue;
-                    }
-                    let next = island + slots.len() as u64 * THUNK_SIZE;
-                    thunks.assign(atom, out_sec, site, next, &mut slots);
-                }
-                if slots.is_empty() {
-                    continue;
-                }
-                let used = island - (end + shift) + slots.len() as u64 * THUNK_SIZE;
-                let inserted = align_up(used, alignment)?;
-                if incremental {
-                    thunks.growth.insert(atom, inserted);
-                } else {
-                    latest.extend(slots);
-                }
-                shift = (shift.checked_add(inserted)).context("ARM64 branch thunks overflow")?;
-                islands.push((end, shift));
-            }
+            let (islands, shift) = place_islands(&mut thunks, parts, objects, (out_sec, alignment), incremental)?;
             self.shifts[index] = shift;
             let moved = |offset| island_shift(&islands, offset);
             // Folded atoms share their representative's placement, so every
@@ -571,6 +583,15 @@ impl<'a> Islands<'a> {
     }
 }
 
+/// Write the thunk at `at` to `target`, which lies at `field` in the file.
+fn write(image: &mut ImageMut<'_>, field: usize, at: u64, target: u64) -> Result<()> {
+    let Some(bytes) = image.get_mut(field..field + THUNK_SIZE as usize) else {
+        bail!("an ARM64 branch thunk lies outside the image");
+    };
+    bytes.copy_from_slice(&code(at, target)?);
+    Ok(())
+}
+
 /// The address the branch at `place` in `atom` (relocation `relocation`)
 /// to `target` goes to: the target when in reach, else its thunk. The
 /// branch that writes a thunk writes it even when it reaches the target.
@@ -591,9 +612,7 @@ pub fn route(
         let field = usize::try_from(u64::from(section.offset) + slot.offset)?;
         // SAFETY: only this branch writes the thunk, as `Islands` promises.
         let mut image = unsafe { ImageMut::from_shared(image.0) };
-        let bytes = (image.get_mut(field..field + THUNK_SIZE as usize))
-            .context("an ARM64 branch thunk lies outside the image")?;
-        bytes.copy_from_slice(&code(thunk, target)?);
+        write(&mut image, field, thunk, target)?;
     }
     Ok(if direct(place, target) { target } else { thunk })
 }

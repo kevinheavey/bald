@@ -3004,7 +3004,8 @@ relocations store.
   thunks either. At any address, the words of a thunk are what the reference's
   branch or page relocations store, and `encode` refuses a thunk exactly when
   they do. A branch goes straight to its target exactly when its own relocation
-  fits.
+  fits. [MachoThunkPlaces](../verification/aeneas/MachoThunkPlaces.lean) and [MachoThunkRoutes](../verification/aeneas/MachoThunkRoutes.lean) are about
+  [who shares a thunk and where it lies](macho-link-relocations.md#from-a-section-to-the-claim).
 - [MachoSeal](../verification/aeneas/MachoSeal.lean): `encode` writes the bytes of
   `MachoLink.Tables.writeSignature`, and refuses what it refuses. It also refuses
   a limit past the end of the file.

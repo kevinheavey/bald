@@ -166,10 +166,40 @@ UnwindHeld = ["leads_iff"]
 UnwindSuits = ["suits"]
 
 [macho-thunks]
-roots = ["crate::encode", "crate::direct"]
-include = ["bald_aarch64_encoding::_", "bald_binary_read::endian::_"]
+roots = ["crate::encode", "crate::direct", "crate::sites", "crate::place_islands", "crate::island_shift", "crate::write", "crate::route"]
+include = ["bald_aarch64_encoding::_", "bald_binary_read::endian::_", "bald_macho_types::_", "bald_macho_core::OutSec", "bald_macho_core::SectionExtent", "bald_macho_ids::_", "bald_macho_input::MachoObject", "bald_macho_input::MachoSection", "bald_ragged_table::_", "bald_macho_names::NameId", "bald_macho_names::ObjectNames", "bald_macho_names::_::get", "bald_macho_names::_::index", "bald_macho_names::{impl core::cmp::PartialEq<_> for bald_macho_names::NameId}::_", "bald_macho_names::{impl core::cmp::Eq for bald_macho_names::NameId}::_", "bald_parallel_write::image::ImageMut", "bald_parallel_write::SharedMut", "bald_parallel_write::image::_::from_shared"]
 cases = "MachoThunkCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], MachoBytes = [], MachoWords = [], MachoThunk = ["direct_iff", "thunk"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], MachoBytes = [], MachoWords = [], MachoThunk = ["direct_iff", "thunk"], ParseRun = [], PartialLoop = [], MachoThunkPlaces = ["insert_is", "assign_is", "inner_done", "outer_step", "islands_are"], MachoThunkRoutes = ["write_is", "route_is", "site_is", "shift_is", "thunk_beside", "thunks_arrive"], WasmRun = [], RunForward = [], MachoThunkExample = ["arrived"] }
+
+# `ImageMut` is a view of the whole image, whose bytes the model has as one slice.
+[macho-thunks.models]
+"anyhow.Error" = "Unit"
+"anyhow.__private.format_err" = "fun _ => ok ()"
+"anyhow.Error.Insts.CoreConvertFrom.from" = "fun _ => ok ()"
+"core.option.Option.Insts.AnyhowContextTNever.context" = "fun o _ => ok (match o with | some x => .Ok x | none => .Err ())"
+"core.num.error.TryFromIntError.Insts.CoreFmtDisplay.fmt" = "fail"
+"bald_input_copy_hash.Plans" = "Unit"
+"bald_macho_references.References" = "Unit"
+"bald_macho_section_name.SectionName" = "Str"
+"bald_parallel_write.image.ImageMut.get_mut" = "fun out range => if range.start ≤ range.end ∧ range.end ≤ out.bytes.ptr.len then do let (bytes, back) ← core.slice.index.SliceIndexRangeUsizeSlice.index_mut range out.bytes.ptr; ok (some bytes, fun bytes => match bytes with | some bytes => { bytes := { out.bytes with ptr := back bytes } } | none => out) else ok (none, fun _ => out)"
+# A map keeps its entries by key, and hashes no key.
+"rustc_hash.FxHasher" = "Unit"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.finish" = "fail"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.write" = "fail"
+"rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault.default" = "ok ()"
+"rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher.build_hasher" = "fail"
+"U32.Insts.CoreHashHash.hash" = "fail"
+"Isize.Insts.CoreHashHash.hash" = "fail"
+"I64.Insts.CoreHashHash.hash" = "fail"
+"Pair.Insts.CoreHashHash.hash" = "fail"
+"bald_macho_names.NameId.Insts.CoreHashHash.hash" = "fail"
+"std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+"std.collections.hash.map.IntoIter" = "List (K × V)"
+"std.collections.hash.map.HashMap.Insts.CoreIterTraitsCollectIntoIteratorPairIntoIter.into_iter" = "fun m => ok (core.slice.Slice.ties m.entries).val"
+"std.collections.hash.map.IntoIter.Insts.CoreIterTraitsIteratorIteratorPair.next" = "fun h => ok (h.head?, h.tail)"
+# The newest entry of a key comes first, and that is the one that `get` finds.
+"std.collections.hash.map.HashMap.insert" = "fun m k v => do let old ← std.collections.hash.map.search (core.borrow.Borrow.Blanket K) corecmpEqInst k m.entries; ok (old, ⟨(k, v) :: m.entries⟩)"
+"std.collections.hash.map.HashMap.Insts.CoreIterTraitsCollectExtendPair.extend" = "fun m i => do let i ← coreitertraitscollectIntoIteratorIPairClause3_IntoIterInst.into_iter i; loop (fun (i, m) => do let (o, i) ← coreitertraitscollectIntoIteratorIPairClause3_IntoIterInst.iteratorInst.next i; match o with | none => ok (.done m) | some (k, v) => do let (_, m) ← std.collections.hash.map.HashMap.insert corecmpEqInst corehashHashInst corehashBuildHasherInst m k v; ok (.cont (i, m))) (i, m)"
 
 [macho-loh]
 roots = ["crate::carry_out_all", "crate::object_code", "crate::apply_object"]
@@ -447,7 +477,7 @@ cases = "MachoDescriptorCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], LoopRounds = [], MachoDescriptors = ["offsets_is", "descriptors_filled"] }
 
 [macho-reloc]
-roots = ["crate::apply_relocs_arm64", "crate::apply_relocs_x86_64"]
+roots = ["crate::apply_relocs_arm64", "crate::apply_relocs_x86_64", "bald_macho_known_addresses::find_moves", "bald_macho_known_addresses::find_address"]
 opaque = ["crate::probe"]
 include = ["bald_macho_types::_", "bald_macho_core::Def", "bald_macho_core::OutSec", "bald_macho_core::Placement", "bald_macho_core::MachoPlacements", "bald_macho_core::_::get", "bald_macho_core::SectionExtent", "bald_macho_core::{impl core::clone::Clone for bald_macho_core::Placement}::_", "bald_macho_ids::_", "bald_macho_input::MachoObject", "bald_macho_input::MachoSection", "bald_macho_input::_::sect_type", "bald_macho_input::_::section_bytes", "bald_macho_input::_::rewritten", "bald_macho_input::_::is_zerofill", "bald_macho_input::_::is_section", "bald_ragged_table::_", "bald_macho_name_map::NameMap", "bald_macho_name_map::_::get", "bald_macho_name_map::_::find", "bald_macho_names::NameId", "bald_macho_names::_::index", "bald_macho_names::ObjectNames", "bald_macho_names::_::get", "bald_macho_names::{impl core::cmp::PartialEq<_> for bald_macho_names::NameId}::_", "bald_macho_names::{impl core::cmp::Eq for bald_macho_names::NameId}::_", "bald_macho_known_addresses::_", "bald_macho_reloc_target::_", "bald_macho_reloc_field::_", "bald_macho_read::pairs::_", "bald_macho_core::Imports", "bald_macho_core::ImportRef", "bald_macho_core::import_ref_kind", "bald_macho_core::_::allocated", "bald_macho_core::is_tlvp_reloc", "bald_macho_core::Arch", "bald_macho_name_map::_", "bald_aarch64_encoding::_", "bald_macho_chain_encoding::decode_auth", "bald_macho_chain_encoding::Auth"]
 cases = "MachoRelocCases"
@@ -487,6 +517,13 @@ MachoAtomStarts = ["starts_are", "atom_is"]
 MachoRelocStrings = ["stays_is", "other_is", "difference_is"]
 MachoRelocSites = ["new_is"]
 MachoKnown = ["known_symbol", "known_section", "known_own"]
+ParseRun = []
+PartialLoop = []
+MutWalk = []
+MachoKnownTables = ["moves_are", "tells"]
+WasmRun = []
+RunForward = []
+MachoKnownExample = ["told"]
 MachoRelocLookups = ["symbol_law", "section_law"]
 MachoRelocApart = ["plus_is", "distance_is", "minus_is"]
 MachoRelocEnds = ["ends_law", "check_total"]

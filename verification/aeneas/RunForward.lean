@@ -1,6 +1,4 @@
-import ParLaws
 import WasmRun
-import ParModel
 import Lean
 
 /-! What translated code returns for given numbers and lists. `forward` runs it, for the examples in clanker-docs/aeneas.md.
@@ -52,9 +50,9 @@ theorem next_ok {α : Type} (it : alloc.vec.into_iter.IntoIter α) : alloc.vec.i
     · rw [e]; rfl
     · exact alloc.vec.Vec.ext _ _ ((alloc.vec.Vec.from_val _ _).trans (by rw [vec_val, Slice.from_val]; simp [e]))
 
-/-- What is left as it is. The rest is arithmetic, which the lemmas below do, and `loop`. -/
+/-- What is left as it is. The rest is arithmetic, which the lemmas below do, and `loop`. Only entries with `parallel = true` have the sorts. -/
 def keeps : List Lean.Name := [``Aeneas.Std.Result.ok, ``Aeneas.Std.Result.fail, ``Aeneas.Std.Result.vis, ``Aeneas.Std.Result.div, ``Aeneas.Std.bind, ``Bind.bind, ``ite, ``dite, ``loop, ``lift,
-  ``bald_par.sort.stable, ``bald_par.sort.unstable,
+  `bald_par.sort.stable, `bald_par.sort.unstable,
   ``HAdd.hAdd, ``HSub.hSub, ``HMul.hMul, ``HDiv.hDiv, ``HMod.hMod, ``HShiftLeft.hShiftLeft, ``HShiftRight.hShiftRight, ``Pure.pure]
 
 open Lean Meta Simp in

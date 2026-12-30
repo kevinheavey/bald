@@ -252,6 +252,19 @@ def known : bald_macho_known_addresses.KnownAddresses :=
   ⟨vec 8#usize (Array.make 8#usize [0#u64,0#u64,0#u64,0#u64,0#u64,0#u64,0#u64,0x9000#u64]),
     ⟨Array.to_slice (Array.make 2#usize [0#usize,1#usize]),vec 1#usize (Array.make 1#usize [0x3f20#u64])⟩⟩
 
+/-- A section at 0x100 goes to 0x4020. -/
+def MachoMoves : Option (List Nat) := observed do
+  let t ← MachoTargetCases.link (piece (toStr "__text") 0#u32)
+  let r ← bald_macho_known_addresses.find_moves (Array.to_slice (Array.make 1#usize [bald_macho_known_addresses.UNKNOWN]))
+    (Array.to_slice (Array.make 1#usize [piece (toStr "__text") 0#u32])) (Array.to_slice (Array.make 1#usize [some ⟨0#u32,0x20#u64⟩])) t.out_secs
+  ok (r.val.map (·.val))
+/-- A name in a section that went nowhere. -/
+def MachoFound : Option Nat := observed do
+  let a ← bald_macho_known_addresses.find_address
+    ⟨Array.to_slice (Array.make 2#usize [0#usize,1#usize]),vec 1#usize (Array.make 1#usize [bald_macho_known_addresses.UNKNOWN])⟩
+    (.from [] (by simp)) (.Section 0#u32 0#u32 0x104#u64)
+  ok a.val
+
 /-- Another symbol came before. -/
 def MachoLastSymbol : Option Nat := observed do
   let c ← context 0#u32
