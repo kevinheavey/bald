@@ -88,6 +88,9 @@ Neither reads symbol tables or debug information, so stripped files are no diffe
 - A section with a name of its own, such as `.fuzz` or `.CRT$XCU`, is a table: its parts are in order and next to each
   other. With `/incremental` or `--incremental` there may be zeros in between, and library members may be in any order
   unless the C runtime uses the table. Bald's patches leave both, and Microsoft's linker pads such tables too.
+- LLD makes an output section for each name and set of attributes, and moves each as a whole for `/merge`. So the parts of a table with one set of attributes are next to each other, and a writable
+  part of a read-only `.fuzz` is elsewhere (`Link.kind`). GNU ld goes by the name alone, so executable and discardable parts are in between there. The claim asks for those only if something refers to
+  them. `.CRT` is one table everywhere. So are `.tls`, `.ctors` and `.dtors` in the claim and in Bald, since threads and startup code only look in one place. LLD splits those too, and the claim calls such files wrong.
 - LLD aligns common symbols by their size, up to 32 bytes. GNU ld stops at 16 for x64 and 4 for i386. An `-aligncomm`
   directive can ask for more.
 - The name `link` stands for Microsoft's linker, whose defaults Bald has under its own name. Its `/incremental` keeps

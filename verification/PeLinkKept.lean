@@ -332,8 +332,8 @@ private theorem member {t : String × List Member} (mem : t ∈ (l.tablesOf kept
   split
   · exact ok
   rename_i no
-  simp only [Bool.or_eq_true,not_or,Bool.not_eq_true,Bool.not_eq_true',Bool.not_eq_false,bne_iff_ne,ne_eq,Decidable.not_not] at no
-  obtain ⟨⟨⟨⟨dropped,discardable⟩,code⟩,isListed⟩,chosen⟩ := no
+  simp only [Bool.or_eq_true,not_or,Bool.not_eq_true,Bool.not_eq_true',Bool.not_eq_false] at no
+  obtain ⟨⟨⟨dropped,_⟩,isListed⟩,chosen⟩ := no
   split <;> rename_i parent <;> split
   · exact ok
   · rename_i needed
@@ -341,16 +341,16 @@ private theorem member {t : String × List Member} (mem : t ∈ (l.tablesOf kept
     cases stays : kept (.part f n) with
     | true => exact .inl rfl
     | false =>
-      simp only [stays,Bool.not_false,Bool.and_true,Bool.not_eq_true',Bool.not_eq_false,Bool.and_eq_true,bne_iff_ne] at needed
-      exact .inr ⟨o,ho,hs,isListed,⟨dropped,discardable,code⟩,chosen,needed.1,by rw [parent]; exact needed.2⟩
+      simp only [stays,Bool.not_false,Bool.and_true,Bool.not_eq_true',Bool.not_eq_false,Bool.and_eq_true,Bool.or_eq_false_iff,bne_iff_ne,bne_eq_false_iff_eq] at needed
+      exact .inr ⟨o,ho,hs,isListed,⟨dropped,needed.1.2⟩,chosen,needed.1.1,by rw [parent]; exact needed.2⟩
   · exact ok
   · rename_i needed
     refine insert_good ok ⟨?_,by simp [Link.section?,ho,hs],isListed,rfl⟩
     cases stays : kept (.part f n) with
     | true => exact .inl rfl
     | false =>
-      simp only [stays,Bool.not_false,Bool.and_true,Bool.not_eq_true',Bool.not_eq_false,Bool.and_eq_true,bne_iff_ne] at needed
-      exact .inr ⟨o,ho,hs,isListed,⟨dropped,discardable,code⟩,chosen,needed.1,by rw [parent]; exact needed.2⟩
+      simp only [stays,Bool.not_false,Bool.and_true,Bool.not_eq_true',Bool.not_eq_false,Bool.and_eq_true,Bool.or_eq_false_iff,bne_iff_ne,bne_eq_false_iff_eq] at needed
+      exact .inr ⟨o,ho,hs,isListed,⟨dropped,needed.1.2⟩,chosen,needed.1.1,by rw [parent]; exact needed.2⟩
 
 private theorem tables (hm : m.Fits x l kept) (known : l.Known x) (hx : x.Fits l) (roots : m.Roots x l kept) :
     ∀ t ∈ (l.tablesOf kept).toList, (∃ m ∈ t.2, kept (.part m.file m.number) = true) → ∀ p ∈ t.2, kept (.part p.file p.number) = true := by
