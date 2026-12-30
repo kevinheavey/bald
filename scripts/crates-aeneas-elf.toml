@@ -426,7 +426,7 @@ include = ["bald_resolve_types::_", "bald_elf_types::_", "bald_elf_abi::_", "bal
 arbitrary = true
 cases = "SelectionCases"
 models = { "std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩" }
-modules = { Straight = [], LoopRounds = [], PartialLoop = [], DefinedMarker = ["marker_exact", "plain"], MarkerTable = ["add_exact", "markers_exact", "number_exact"], SelectedSections = ["candidate_exact", "wanted_exact", "advance_exact", "start_exact", "walk_exact", "chosen"] }
+modules = { Straight = [], LoopRounds = [], PartialLoop = [], DefinedMarker = ["marker_exact", "plain"], MarkerTable = ["add_exact", "markers_exact", "number_exact"], SelectedSections = ["candidate_exact", "wanted_exact", "advance_exact", "start_exact", "walk_exact", "chosen"], WasmRun = [], RunForward = [], SelectionExample = ["selected", "numbered", "itself"] }
 
 [section-class]
 roots = ["crate::is_pinned", "crate::keeps_pin", "crate::pin_is_root"]
@@ -1265,7 +1265,7 @@ modules = { Straight = [], StubBytes = [], LeFields = [], ErrataWords = [], Erra
 roots = ["crate::targets_equal", "bald_icf_types::target_record::CompactTarget::from_view", "bald_icf_types::target_record::starts"]
 include = ["bald_icf_types::_", "bald_input_types::_"]
 cases = "TargetRecordsCases"
-modules = { Straight = [], LoopRounds = [], TargetRecords = ["starts_exact", "view_exact", "packed_back", "pool_exact", "equal_exact"] }
+modules = { Straight = [], LoopRounds = [], TargetRecords = ["starts_exact", "view_exact", "packed_back", "pool_exact", "equal_exact"], TargetRecordsExample = ["counted", "stored", "compared"] }
 
 [script-number]
 roots = ["crate::scan_for"]
