@@ -52,7 +52,8 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | In a `let` of a tuple from a `match`, a `slice::Iter` that nothing has read is an `Option` of the slice, and `[].iter()` is `None` | Blood would tie what the items are put into to an empty list that is made there | B, P |
 | Of a function that calls itself, an `Option<&T>` that it gives its own variable is an owned copy, and so are the items of a second `&mut Vec<&[u8]>` that it only adds to, cuts and searches | Rust's lifetimes say that these get into nothing the function is lent. Blood can't say it, and refuses the call | B, P |
 | Alternatives that bind and can match the same value are refused under a guard | Rust tries the next one if the guard says no | B |
-| An `Arc<dyn Send + Sync>` is `()` | Nothing can be done with it but to drop it, and one of what must be closed is refused | B |
+| A `Box<dyn Fn>` that a cell or list of a struct keeps has a type without a value, so its call is a panic that nothing reaches. Making one is refused | Blood stores no function. Most crates only pass such a struct on; all functions that could be there are known when the crate is translated | B, P |
+| An `Arc<dyn Send + Sync>` or `Box<dyn Send>` is `()` | Nothing can be done with it but to drop it, and one of what must be closed is refused | B |
 | An `Arc<dyn AsRef<[u8]>>` is a `Vec<u8>`, as an `Arc<[u8]>` is | Bald only reads the bytes. One made from a type of Bald's own is refused | B |
 | A `dyn Any` is an enum of the types that become one in the package. Two that are one type in Blood, or one that must be dropped, are refused | Blood has no `dyn`, and an enum tells the types apart as `TypeId` does | B |
 | A `&mut` field is left out of its struct and passed beside it as a `mut` parameter. A function that returns such a struct is written out | Writes go straight to the original, so no way out can lose one. Moving the value in and back fails if it holds a view | P |

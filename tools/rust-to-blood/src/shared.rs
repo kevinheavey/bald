@@ -67,10 +67,10 @@ impl<'tcx> Tr<'tcx> {
         matches!(t.kind(), ty::Dynamic(list, _) if list.principal().is_none())
     }
 
-    /// Whether this is an `Arc<dyn Send + Sync>`, which only keeps something alive. It is `()`.
+    /// Whether this is an `Arc` or `Box` of a `dyn Send`, which only keeps something alive. It is `()`.
     pub fn is_keeper(&self, t: Ty<'tcx>) -> bool {
         let ty::Adt(_, args) = t.kind() else { return false };
-        ["Arc", "Rc"].iter().any(|n| self.adt_is(t, n)) && self.is_unknown(args.type_at(0))
+        ["Arc", "Rc", "Box"].iter().any(|n| self.adt_is(t, n)) && self.is_unknown(args.type_at(0))
     }
 
     /// `T` of an `Arc<T>` or `Rc<T>` of what must be dropped. No clone of one is translated, so it
@@ -483,7 +483,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         }))
     }
 
-    /// An `Arc<T>` as an `Arc<dyn Send + Sync>`.
+    /// An `Arc<T>` as an `Arc<dyn Send + Sync>`, or a `Box` as one.
     pub fn keeper(&mut self, source: ExprId, span: Span) -> R<String> {
         let from = self.et(source);
         self.tr.ty(from, span)?;
