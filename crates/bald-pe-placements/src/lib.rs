@@ -144,6 +144,16 @@ impl From<&[Placement]> for Placements {
     }
 }
 
+/// The output section that now holds what was in `id`, and how much further on
+/// it begins there. `moves` has the one that each went into, if any.
+pub fn destination(moves: &[Option<(OutputSectionId, u64)>], mut id: OutputSectionId) -> (OutputSectionId, u64) {
+    let mut offset = 0u64;
+    while let Some(&(next, by)) = moves[id.index()].as_ref() {
+        (id, offset) = (next, offset.saturating_add(by));
+    }
+    (id, offset)
+}
+
 impl Placements {
     /// Those of an object without sections.
     pub const NONE: &'static Self =
@@ -207,6 +217,18 @@ impl Placements {
         for placement in &mut self.stored {
             if !placement.dropped() && placement.out == from {
                 placement.out = to;
+                placement.off = placement.off.checked_add(by)?;
+            }
+        }
+        Some(())
+    }
+    /// Sends all that is in each output section to another: `moved` has the
+    /// section and how much further on. None if an offset overflows.
+    pub fn send(&mut self, moved: &[(OutputSectionId, u64)]) -> Option<()> {
+        for placement in &mut self.stored {
+            if !placement.dropped() {
+                let (out, by) = moved[placement.out.index()];
+                placement.out = out;
                 placement.off = placement.off.checked_add(by)?;
             }
         }
