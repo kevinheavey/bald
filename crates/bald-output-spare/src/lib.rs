@@ -150,18 +150,24 @@ pub fn mend(
             let end = len.min(start + piece);
             let first = extents.partition_point(|&(_, stop)| stop <= start);
             let held = || extents[first..].iter().take_while(|&&(from, _)| from < end);
-            if held().next().is_none() {
+            let Some(&(from, stop)) = held().next() else {
                 continue; // Zeros, in both.
-            }
+            };
             let bytes = &mut buffer[..(end - start) as usize];
-            spare.read_exact_at(bytes, start)?;
-            if !same(k, bytes) {
-                for &(from, stop) in held() {
-                    let (from, stop) = (from.max(start), stop.min(end));
-                    let bytes = &mut bytes[..(stop - from) as usize];
-                    source.read_exact_at(bytes, from)?;
-                    spare.write_all_at(bytes, from)?;
+            // Most pieces move on a full link. A mismatch near the front
+            // saves reading and hashing the rest of the old MiB. Only the
+            // original check on the entire piece can authorize skipping it.
+            if !differs(source, spare, from.max(start), stop.min(end))? {
+                spare.read_exact_at(bytes, start)?;
+                if same(k, bytes) {
+                    continue;
                 }
+            }
+            for &(from, stop) in held() {
+                let (from, stop) = (from.max(start), stop.min(end));
+                let bytes = &mut bytes[..(stop - from) as usize];
+                source.read_exact_at(bytes, from)?;
+                spare.write_all_at(bytes, from)?;
             }
         }
     };
@@ -169,6 +175,16 @@ pub fn mend(
         let workers: Vec<_> = (0..threads).map(|_| bald_execution::threads::spawn_scoped(scope, check)).collect();
         workers.into_iter().try_for_each(|worker| worker.join().unwrap_or_else(|_| Err(io::Error::other("copy"))))
     })
+}
+
+fn differs(source: &File, spare: &File, from: u64, stop: u64) -> io::Result<bool> {
+    if stop - from < 64 << 10 {
+        return Ok(false);
+    }
+    let (mut new, mut old) = ([0; 128], [0; 128]);
+    source.read_exact_at(&mut new, from)?;
+    spare.read_exact_at(&mut old, from)?;
+    Ok(new != old)
 }
 
 /// Free what `file`, of `len` bytes, holds outside `extents`.
@@ -219,6 +235,32 @@ mod tests {
     use std::fs::File;
     use std::os::unix::fs::{FileExt as _, MetadataExt as _};
     use std::time::Duration;
+
+    #[test]
+    fn a_sample_can_reject_a_piece_but_only_the_whole_check_can_keep_one() {
+        use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
+        const N: usize = 256 << 10;
+        let expected = vec![5; 3 * N + 7];
+        let source = tempfile::tempfile().unwrap();
+        let spare = tempfile::tempfile().unwrap();
+        source.write_all_at(&expected, 0).unwrap();
+        spare.write_all_at(&expected, 0).unwrap();
+        for byte in [0, 2 * N - 1, 3 * N + 6] {
+            spare.write_all_at(&[4], byte as u64).unwrap();
+        }
+        let visited = AtomicUsize::new(0);
+        let same = |k: usize, bytes: &[u8]| {
+            visited.fetch_or(1 << k, Relaxed);
+            bytes == &expected[k * N..][..bytes.len()]
+        };
+        let len = expected.len() as u64;
+        super::mend(&source, &spare, (&[(0, len)], len), N as u64, &same).unwrap();
+        assert_eq!(visited.into_inner(), 0b1110);
+        let mut received = vec![0; expected.len()];
+        spare.read_exact_at(&mut received, 0).unwrap();
+        assert_eq!(received, expected);
+    }
 
     #[test]
     fn a_file_with_one_name_that_nobody_has_open_is_written_over() {
