@@ -256,7 +256,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [141](#stream-141-the-claim-for-mach-o) | Prove that a Mach-O link by Bald is correct. [The claim](macho-link-claim.md) and its stages are stated. The stage about optimization hints is proved, and selection from the files to the names | Paused for ELF |
 | [142](#stream-142-the-claim-for-pecoff) | Prove that a PE/COFF link by Bald is correct. [The claim](pe-link-claim.md) and its stages are stated, and the headers stage is proved | Paused. Base relocations wait for 157. A fix for the fork is ready to be merged |
 | [143](#stream-143-pe-imports-and-exports) | Prove that Bald writes the imports and exports that a PE link asks for | Now |
-| [144](#stream-144-pe-selection) | Prove that Bald loads the library members that GNU ld loads, with libraries in between, for [ELF](#elf-first). [Where it stands](#stream-10-rust-equivalence) ("Assumptions about the archive drain"). Before that, the members and definitions that the PE claim asks for | ELF first. Parts for PE wait for 157 |
+| [144](#stream-144-pe-selection) | Prove that Bald loads the library members that GNU ld loads, with libraries in between, for [ELF](#elf-first). [Where it stands](#stream-10-rust-equivalence) ("Assumptions about the archive drain"). Before that, the members and definitions that the PE claim asks for | [Paused](#where-stream-144-stopped) on 30 December 2026. Parts wait for 157 |
 | [145](#stream-145-reading-pe-links) | Prove that Bald reads the command line, libraries and objects of a PE link as the Lean linker does. Objects, options in objects and the header options of `lld-link` are proved | Stopped for [ELF](#elf-first): the archive reader and its indexes. Parts wait for 157 |
 | [146](#stream-146-pe-contents) | Prove that Bald fills in the contents of a PE file as the claim asks | Now |
 | [147](#stream-147-pe-places) | Prove that Bald places the sections of a PE file as the claim asks | Stopped for [ELF](#elf-first) |
@@ -594,7 +594,8 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
   definitions change ([ScanRecord](../verification/aeneas/ScanRecord.lean)): the names of the visit and of the archive, and the providers.
   [ServeScan](../verification/aeneas/ServeScan.lean) proves that `serial_step` does this and queues what the member needs.
   It does the same with the prepared lists of [definitions](../verification/aeneas/ScanListed.lean) and
-  [references](../verification/aeneas/ScanAppend.lean), but no proof covers `MemberLists`, which makes them.
+  [references](../verification/aeneas/ScanAppend.lean), but no proof on `main` covers `MemberLists`, which makes them
+  ([the branch `claude/stream-144-lists`](#where-stream-144-stopped) has the part about one member).
   [ScanFirst](../verification/aeneas/ScanFirst.lean) covers `wait_for_first_visits`. Not yet proved are COMMON symbols,
   and that `DensePasses` and `GrowingPasses` do what `tracked_loads` needs.
 - The inputs lie in the order of the command, with their ranks and archive names (`Laid`), from which
@@ -4395,6 +4396,33 @@ The branch has the correction for the translation (`stream-144/translation.diff`
 2. Prove `Right` of `Providers` (`resolve`, `arrival`, `after` and `after_weak` in `providers.rs`), which needs a third fix. [`Due.next_first`](../verification/LinkResolveReplay.lean) proves the same of the ELF scan.
 3. Join the two: the Lean linker wants a member for a name that is asked for, or for its `__imp_` name. Links with automatic imports need the second.
 4. Show with a small link that the assumptions hold together.
+
+### Where stream 144 stopped
+
+The work was paused on 30 December 2026. What has landed for ELF, with all assumptions, is under [stream 10](#stream-10-rust-equivalence), "Assumptions about the archive drain". In short: for a link in GNU mode without a linker
+script or COMMON symbols, Bald's scan (`settle_in_scan_order`) loads the members that the Lean linker's own search loads, in the same order. That takes for granted what the parts below still owe, so it isn't a proof about a whole link yet.
+
+What `scan_loads` and `tracked_loads` still take for granted, the most useful first:
+
+1. The table of archive names (`Made`) and the rows of the members (`Inputs`, `Spelled`). [Stream 145](#stream-145-reading-pe-links) has the list.
+2. `resolve_filtered` in [bald-resolve-extract-members](../crates/bald-resolve-extract-members/src/lib.rs) takes the entries away for which `DsoShadows::hides` says yes. [hides_exact](../verification/aeneas/ShadowHides.lean) proves
+   what `hides` answers, also for `--as-needed`. But `resolve_filtered` doesn't translate (157).
+3. The tables behind `hides`. `collect_dso_definitions` (what a library notes) and `dso_shadows` (the first file with each name) wait for 157, too. That a library of `--as-needed` which `hides` counts is one that GNU ld keeps
+   belongs with [stream 141](#stream-141-the-claim-for-mach-o)'s ELF part.
+4. That each record of Bald says what the Lean linker reads in the file (`Says` in [SystemLoads](../verification/SystemLoads.lean)). Stream 139 has objects, stream 150 libraries.
+5. COMMON symbols, in the scan and in `Firm` of `SystemLoads`.
+6. The trackers for tables with several shards, `DensePasses` and `GrowingPasses`. No link of the survey used one. The functions `allows` and `extracted` of `GrowingPasses` translate, and `tracks` in
+   [GroupTells](../verification/aeneas/GroupTells.lean) is what to prove of them.
+7. `Chosen.sameFiles` in [SelectionStage](../verification/SelectionStage.lean), the statement about files that the claim needs. It should follow from `scan_loads` and `Request.loads` once 1 to 4 are there.
+
+For LLD mode, no statement covers `onepass::decide`, which decides the usual links.
+
+| Branch | What is on it | What it waits for, and what comes next |
+| --- | --- | --- |
+| `claude/stream-144-lists` | `ListedRows`: the prepared list of one member says what its symbols say, and then the assumptions of `scan_loads` about symbols are enough (`list_exact`, `listed`), with examples and two mutants. The clean proofs compile with overflow checks. The official check hasn't run | Run it for `resolve-extract-pipeline`, then land the commit before the last. The last commit begins the loop over all members (`ListedChunks`). It has a `sorry`, was never compiled, and waits for 157: `is_some_and` with a closure that changes what it captures |
+| `claude/stream-144-shadows` | `SeedShadows`: `dso_shadows` makes the table of first files. Its other commits have landed | Two fixes of 157. The proof is for a translation corrected by hand (`resolve-extract-seeds` in the catalog) |
+| `claude/stream-144-scan` | The order of GNU `ld` for PE, described above | Three fixes of 157 |
+| `claude/stream-144-waits-for-157` | The table of a PE link's weak names (`names_chosen` in `PeWeakAll`) | It is for a version of `bald-pe-weak` that was rewritten for Aeneas. Don't land the Rust. Move the proofs to the code on `main` when 157 translates `distinct` and `stop_anti_chains` |
 
 **Takes as given** what stream 145 says of each file. **It gives** `Selected.Fits` in [PeLinkBald](../verification/PeLinkBald.lean): the list of objects, and what each name means.
 
