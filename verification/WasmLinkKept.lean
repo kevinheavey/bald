@@ -193,8 +193,10 @@ theorem claim_follows {l : Link} {im f here fx c u} (h : l.claim im f here fx = 
     · split at h
       · cases h; rw [constant] at hu; cases hu
       · obtain ⟨_, _, h⟩ := bind_ok h
-        obtain ⟨_, _, h⟩ := bind_ok h
-        cases h; cases hu
+        split at h
+        · cases h; cases hu
+        · obtain ⟨_, _, h⟩ := bind_ok h
+          cases h; cases hu
   dsimp only at h
   split at h
   · obtain ⟨o, _, h⟩ := bind_ok h

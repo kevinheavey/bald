@@ -86,7 +86,8 @@ fn address(r: Ref, patcher: &Patcher<'_, '_>) -> Result<(u64, bool)> {
     let opts = patcher.opts;
     let symbol = &patcher.inputs.objects()[r.0].symbols[r.1];
     let value = patcher.values[&r];
-    let tls = opts.shared_memory() && symbol.flags & 0x100 != 0;
+    // Each thread sets its own copy's address. A missing one stays null.
+    let tls = opts.shared_memory() && symbol.flags & 0x100 != 0 && !symbol.undefined();
     if symbol.kind != 0 {
         return Ok((value, opts.pic() || tls));
     }

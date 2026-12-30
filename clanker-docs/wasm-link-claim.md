@@ -62,7 +62,14 @@ wasm64, from object files, archives, shared libraries and stub libraries. `Link.
   doesn't count, as it need not know the type. An undefined function is imported with the type of a file that calls it (`Link.callers`).
   Under `--wrap`, a definition counts for its own name and for the one that references to it go to.
 - Files that import one name from different modules or under different names.
-- In a module that a loader places, a hidden name that nothing defines.
+- In a module that a loader places, a hidden name that nothing defines. With `--unresolved-symbols=import-dynamic` at a fixed address, a hidden function:
+  Bald and LLD import it and use its own table entry as the address, and the claim wants the loader's.
+- Data that one file takes for thread-local and another doesn't (`Link.disputed`). Bald refuses these links, and LLD and the Lean linker go by the definition.
+- A symbol marked as thread-local that is a function or in an ordinary segment (`Link.mismarked`). `@TLSREL` and `@GOT@TLS` in assembly do that. Bald and LLD then
+  export the address without `__tls_base`, and with threads they add that to the address in a global.
+- In a module at a fixed address, a pointer that counts from its own place (R_WASM_MEMORY_ADDR_LOCREL_I32) to what has no fixed distance from it
+  (`Link.stretched`): data that a loader supplies, for which Bald and LLD store 0, or a thread-local variable in shared memory, of which each thread has a copy.
+  The Lean linker refuses both.
 - Code that names a data or element segment by its number (`memory.init`, `data.drop`, `table.init`, `elem.drop`), in a file that is linked. No relocation type is for
   these numbers, so compilers don't write such code, and `Related` below holds for none of it. Bald changes the numbers with the segments, and `Contents` allows no
   change outside of relocated fields. On 2026-12-29, two assembly files with a passive segment each gave a valid module from Bald, in which one number had become 1.
@@ -79,6 +86,7 @@ Measured on 2026-12-29 with LLD 23.1.5, Bald and the Lean linker:
 | [The corpus](link-wasm.md#programs): C, C++, Rust, threads, shared modules and components, 80 modules for each linker | 79 right for all three, one outside (`c-mismatch`, made for it) |
 | 1,200 random links of `wasm_link_claim.py`, with archives, weak names, COMDAT groups and constructors | 963 right for all three, 237 refused by all three |
 | Links that `wasm_link_meaning.py`, `wasm_link_basic.py`, `wasm_link_exceptions.py` and `wasm_link_shared.py` make | All of Bald's right, with incremental relinks |
+| 1,512 links of `wasm_link_fields.py` with one relocated field each, of all types against all kinds of symbol, on 2026-12-30 | 281 of Bald's right, 4 outside, 1,142 refused. For 85 the checker finds no numbers for the Lean linker's module either, or the module doesn't say what `__tls_base` is |
 | 300 links of `difftest-wasm-resolution.py`, whose files contradict each other on purpose, with native code only | 292 outside |
 
 In all of these the object files and archive members that were linked are valid. `Related` holds for them too, and for all 21,751 functions of wasi-libc, libc++, Clang's

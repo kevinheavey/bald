@@ -141,12 +141,12 @@ def Link.split [DecidableEq α] (l : Link) (f : Row → Option α) : Option Stri
     | some y => (known, if x = y then found else found <|> some name)
     | none => (known.insert name x, found)).2
 
-/-- A hidden name that nothing defines, though a loader is to supply other names. -/
+/-- A hidden name that nothing defines, though a loader is to supply other names. At a fixed address, only functions are left out. -/
 def Link.hides (l : Link) : Option String :=
-  if !l.options.movable then none else
+  if !l.options.movable && !l.options.dynamic then none else
   (l.rows.filterMap l.symbol?).findSome? fun s =>
     let name := l.options.means s.name
-    if s.definition = .undefined ∧ Symbol.hidden s = true ∧ !l.chosen.contains name ∧ !l.makes s.kind name ∧
+    if (l.options.movable = true ∨ s.kind = .func) ∧ s.definition = .undefined ∧ Symbol.hidden s = true ∧ !l.chosen.contains name ∧ !l.makes s.kind name ∧
         !(s.kind = .global ∧ loaderGlobals.contains name) then some name else none
 
 /-- The instruction names a data or element segment by its number. No relocation type is for these. -/
@@ -171,6 +171,50 @@ def numbersSegment (b : ByteArray) : Bool := match readLocals b with
 def Link.numbered (l : Link) : Option String :=
   (l.files.find? fun o => o.module.functions.any (numbersSegment ·.body)).map (·.path)
 
+/-- The fields of a file's code and data. -/
+def _root_.WasmLink.ObjectFile.fields (o : ObjectFile) : List Fixup := (o.code.toList ++ o.data.toList).flatMap (·.toList)
+
+/-- Whether a file takes some data for thread-local. For a variable that it defines, that is up to the segment, as LLVM leaves the mark off
+some of the names. -/
+def Link.perThread (l : Link) (r : Row) : Option Bool := do
+  let s ← l.symbol? r
+  guard (s.kind = .data)
+  match s.definition with
+  | .data segment _ _ => some (l.threadLocal (.data r.1 segment 0))
+  | .undefined => some (Symbol.threadLocal s)
+  | _ => none
+
+/-- A name that files disagree on. A file that only reads the address of another's variable from a global need not know what it is. -/
+def Link.disputed (l : Link) : Option String := do
+  let _ ← l.split l.perThread
+  l.split fun r => do
+    let thread ← l.perThread r
+    let o ← l.files[r.1]?
+    let s ← o.symbols[r.2]?
+    guard (thread || s.definition != .undefined ||
+      o.fields.any fun fx => fx.target = .symbol r.2 && fx.kind != 7 && fx.kind != 13)
+    return thread
+
+/-- A symbol that is marked as thread-local, but is a function or in a segment that isn't. -/
+def Link.mismarked (l : Link) : Option String :=
+  l.rows.findSome? fun r => do
+    let s ← l.symbol? r
+    guard (Symbol.threadLocal s = true ∧ (s.kind = .func ∨ l.perThread r = some false))
+    return s.name
+
+/-- A pointer that counts from its own place to what isn't at a fixed distance: to what a loader supplies, or in shared memory to a
+thread-local. Modules that a loader places are not left out. -/
+def Link.stretched (l : Link) : Option String :=
+  if l.options.movable then none else
+  (List.range l.files.size).findSome? fun f => do
+    let o ← l.files[f]?
+    o.fields.findSome? fun fx => do
+      let (_, .fromHere) ← field? fx.kind | none
+      let .symbol i := fx.target | none
+      let .ok (.thing t _) := l.referent f i | none
+      guard (t.isLoaderAddress = true ∨ l.options.shared = true ∧ l.threadLocal t = true)
+      return (← l.symbol? (f, i)).name
+
 /-- Why the claim is not about a link, if it is not. Files that disagree on what a name is have no single right
 module. As wasm-ld does, Bald goes by the first type, and the Lean linker by the definition's. Segments get new numbers,
 and `Contents` can't say yet that a changed number names the same segment. -/
@@ -178,7 +222,10 @@ def Link.beyond (l : Link) : Option String :=
   (l.split l.signature).map (s!"files use {·} with different types") <|>
   (l.split l.imports).map (s!"files import {·} from different places") <|>
   l.hides.map (s!"nothing defines the hidden {·}") <|>
-  l.numbered.map (s!"code in {·} names a segment by its number")
+  l.numbered.map (s!"code in {·} names a segment by its number") <|>
+  l.disputed.map (s!"files disagree on whether {·} is thread-local") <|>
+  l.mismarked.map (s!"{·} is marked as thread-local, but isn't") <|>
+  l.stretched.map (s!"a relative pointer to {·}, which has no fixed place")
 
 /-- In a link that the claim is about, no function names a segment by its number. -/
 theorem Link.no_numbers {l : Link} (h : l.beyond = none) {o : ObjectFile} (ho : o ∈ l.files) {g : Function} (hg : g ∈ o.module.functions) :

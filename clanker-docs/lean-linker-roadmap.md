@@ -3598,7 +3598,8 @@ Stages `Code` and `Data` of [the WebAssembly claim](wasm-link-claim.md#stages): 
    [stream 139](#stream-139-reading-webassembly-links), and its numbers and addresses for [stream 138](#stream-138-webassembly-numbers).
 2. Bodies whose segment indices change (`rewrite_code`). [The claim leaves out such links](wasm-link-claim.md#which-links) until segments have numbers of their own in it.
 3. Every field that the patcher fills has a claim (`Read.claims` in [WasmPatchContents](../verification/aeneas/WasmPatchContents.lean)). `Keeps` doesn't say so.
-   For undefined names it follows from what `imports::run` refuses, and for the rest from what the files hold and the patcher refuses.
+   [`wasm_link_fields.py`](../verification/wasm_link_fields.py) checks it for each relocation type and kind of symbol. To prove: if the patcher returns and `Link.referent`
+   gives each used symbol a meaning, the claim exists. The meaning is for `imports::run`, which refuses undefined names.
 
 With shared memory, `__wasm_init_memory` copies the segments. That code is part of [stream 140](#stream-140-webassembly-startup-and-custom-sections).
 Left out so far: `--compress-relocations`, padding for incremental links, and data fields that hold a place in the code section.

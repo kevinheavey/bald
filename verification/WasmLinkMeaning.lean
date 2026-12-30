@@ -467,6 +467,8 @@ where
       -- An offset from null stays, as it does for a missing address that a loader supplies.
       if !near then return constant (if l.options.movable then fx.addend else 0)
       require (!l.options.movable) s!"relative address of missing {s.name}"
+      -- Zero is null in a pointer that counts from its own place.
+      if role = .fromHere then return .number 0
       -- Code adds `__table_base` to a relative slot, and must then find null.
       require (base = 0 ∧ (!l.options.shared ∨ role ≠ .fromThread) ∨ kind = .func) s!"relative address of missing {s.name}"
       .ok (.number (-base))
