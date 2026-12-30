@@ -642,3 +642,36 @@ mod early {
         assert_eq!(ends_early(&at, &[5, 2, 4, 1]), [17, 100, 17, 100]);
     }
 }
+
+/// `deref` gives one field of a struct that has a function too.
+pub struct Lens<'a> {
+    plain: Plain,
+    find: Option<&'a dyn Fn(u32) -> u32>,
+}
+pub struct Plain {
+    rows: Vec<u32>,
+    last: Option<Vec<u8>>,
+}
+impl std::ops::Deref for Lens<'_> {
+    type Target = Plain;
+    fn deref(&self) -> &Plain {
+        &self.plain
+    }
+}
+fn seen(lens: &Lens<'_>, of: &[u32]) -> (u32, usize) {
+    let mut sum = lens.last.as_ref().map_or(0, |last| last.len() as u32);
+    for (i, x) in of.iter().enumerate() {
+        sum += lens.rows.get(i).copied().unwrap_or(100) * x;
+        if let Some(find) = lens.find {
+            sum += find(*x);
+        }
+    }
+    (sum, lens.rows.len())
+}
+#[test]
+fn a_field_beside_a_function() {
+    let plain = || Plain { rows: vec![2, 3], last: Some(vec![1, 2, 3]) };
+    assert_eq!(seen(&Lens { plain: plain(), find: None }, &[1, 1, 1]), (108, 2));
+    let twice = |x| x * 2;
+    assert_eq!(seen(&Lens { plain: plain(), find: Some(&twice) }, &[1, 4]), (27, 2));
+}

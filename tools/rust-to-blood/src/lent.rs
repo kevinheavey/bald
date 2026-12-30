@@ -521,7 +521,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         match &self.thir.clone()[e].kind {
             ExprKind::Block { block } => {
                 let block = &self.thir.clone()[*block];
-                self.statements(&block.stmts)?;
+                self.statements(&block.stmts, block.span)?;
                 match block.expr {
                     Some(e) => self.seek(e, sought),
                     None => no(span, "a block without a value"),
@@ -553,11 +553,11 @@ impl<'tcx> Cx<'_, 'tcx> {
             },
             ExprKind::Adt(adt) if adt.fields.is_empty() => Ok(()),
             ExprKind::Adt(adt) => {
-                let place = self.mut_place(adt.fields[0].expr)?;
+                let place = self.lent_item(adt.fields[0].expr)?;
                 self.sought(&place, sought, span)
             }
             ExprKind::Call { args, .. } if args.len() == 1 && self.is_some(e) => {
-                let place = self.mut_place(args[0])?;
+                let place = self.lent_item(args[0])?;
                 self.sought(&place, sought, span)
             }
             _ => no(span, "this way to make an `Option<&mut T>`"),
@@ -791,7 +791,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         match &self.thir.clone()[e].kind {
             ExprKind::Block { block } => {
                 let block = &self.thir.clone()[*block];
-                self.statements(&block.stmts)?;
+                self.statements(&block.stmts, block.span)?;
                 match block.expr {
                     Some(e) => self.lent_parts(e),
                     None => no(span, "a block without a value"),
@@ -802,7 +802,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 for &field in fields {
                     let t = self.et(field);
                     if is_mut_ref(t) {
-                        let place = self.mut_place(field)?;
+                        let place = self.lent_item(field)?;
                         parts.push(self.settled_place(&place)?);
                     } else {
                         let text = self.val(field)?;

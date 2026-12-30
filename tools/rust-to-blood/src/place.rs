@@ -3,9 +3,11 @@
 //! which the distance notices.
 use crate::exprs::Cx;
 use crate::tr::{R, no};
+use rustc_hir::HirId;
 use rustc_middle::mir::BinOp;
 use rustc_middle::thir::{ExprId, ExprKind};
 use rustc_middle::ty;
+use rustc_span::Span;
 
 pub const PLACE: &str = "rs.Place";
 
@@ -28,6 +30,60 @@ impl<'tcx> Cx<'_, 'tcx> {
         let list = self.tr.adt_is(of, "Vec") && crate::models::generic_first(of) == u8;
         let bytes = list || of.is_str() || matches!(of.kind(), ty::Slice(t) if *t == u8);
         (bytes && self.calls_std(e, "::as_ptr")).then(|| args[0])
+    }
+
+    /// The variable that owns all that an expression lends.
+    fn owning_var(&self, e: ExprId) -> Option<HirId> {
+        match &self.thir[self.peel(e)].kind {
+            ExprKind::Borrow { arg, .. } | ExprKind::RawBorrow { arg, .. } | ExprKind::Deref { arg } => {
+                self.owning_var(*arg)
+            }
+            ExprKind::PointerCoercion { source, .. } => self.owning_var(*source),
+            ExprKind::VarRef { id } => {
+                let t = self.et(e);
+                (self.tr.adt_is(t, "Vec") || self.tr.adt_is(t, "String")).then_some(id.0)
+            }
+            ExprKind::Call { args, .. }
+                if ["::as_str", "::as_slice", "::as_bytes", "::deref"].iter().any(|f| self.calls_std(e, f)) =>
+            {
+                self.owning_var(args[0])
+            }
+            _ => None,
+        }
+    }
+
+    /// `ptr::eq` of two slices of bytes, in tests: what Rust shares may be a copy here, and then the
+    /// program stops. That is no answer for a program, but a test just fails.
+    pub fn same_place(&mut self, args: &[ExprId], span: Span) -> R<String> {
+        let seen = |cx: &Self, mut e: ExprId| {
+            while let ExprKind::RawBorrow { arg, .. }
+            | ExprKind::Deref { arg }
+            | ExprKind::PointerCoercion { source: arg, .. } = cx.thir[cx.peel(e)].kind
+            {
+                e = arg;
+            }
+            e
+        };
+        let given = [seen(self, args[0]), seen(self, args[1])];
+        let u8 = self.tr.tcx.types.u8;
+        for e in given {
+            let of = self.et(e);
+            let bytes = of.is_ref() && (of.peel_refs().is_str() || of.peel_refs().builtin_index() == Some(u8));
+            if !bytes || of.peel_refs().is_array() {
+                return no(span, format!("`ptr::eq` of `{of}`"));
+            }
+        }
+        let file = self.tr.tcx.sess.source_map().span_to_filename(span).prefer_local_unconditionally().to_string();
+        if !file.contains("/tests/") && !file.ends_with("/tests.rs") {
+            return no(span, "`ptr::eq` outside of tests");
+        }
+        let apart = match (self.owning_var(given[0]), self.owning_var(given[1])) {
+            (Some(a), Some(b)) => a != b,
+            _ => false,
+        };
+        let texts = self.operands(&given, |cx, _, e| cx.seen_bytes(e))?;
+        self.needs.insert(PLACE);
+        Ok(format!("rs.same_place({}, {}, {apart})", texts[0], texts[1]))
     }
 
     /// Whether an expression is a call of a function of `core` whose path ends so.

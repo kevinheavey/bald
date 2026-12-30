@@ -123,8 +123,10 @@ pub fn given_back(lines: &mut [String]) {
         !line.is_empty() && !["b\"", "}", "let ", "return", "break", "rs."].iter().any(|v| line.starts_with(v))
     };
     let mut rest = last.lines().skip(1);
+    let choice = last.split_once(" = ").is_some_and(|l| l.1.starts_with("match ") || l.1.starts_with("if "));
     let said = !last.starts_with("let ")
         || !last.contains('\n')
+        || last.contains(": [u8] = ") && choice
         || if last.contains(" => ") { rest.any(other) } else { rest.any(bare) };
     if said && last.contains("\"[..]") {
         *last = last.split('\n').map(whole).collect::<Vec<_>>().join("\n");
@@ -574,6 +576,30 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
     }
 
+    /// `[a, b].map(f)` for values that are not `Copy`: each has a name until `f` takes it.
+    pub fn map_made_array(&mut self, args: &[ExprId], t: Ty<'tcx>, span: Span) -> R<Option<String>> {
+        let (ty::Array(item, _), ty::Array(to, _)) = (self.et(args[0]).kind(), t.kind()) else { return Ok(None) };
+        let (item, to) = (*item, *to);
+        let ExprKind::Array { fields } = &self.thir.clone()[self.peel(args[0])].kind else { return Ok(None) };
+        if self.tr.is_copy(item) || self.tr.dropped(item) != Dropped::Never || self.tr.dropped(to) != Dropped::Never {
+            return Ok(None);
+        }
+        let shown = self.tr.ty(item, span)?;
+        let mut names = Vec::new();
+        for &e in fields {
+            let text = self.val(e)?;
+            names.push(self.temp("item", &shown, &text));
+        }
+        let clo = self.closure_of(args[1])?;
+        let mut list = Vec::new();
+        for name in names {
+            let text = self.apply(&clo, vec![(name, item)], span)?;
+            let held = self.hold(&text, to, "x", span)?;
+            list.push(self.passed(&held, to));
+        }
+        Ok(Some(format!("[{}]", list.join(", "))))
+    }
+
     /// A field that is moved out of a box, as the last use of the box: Blood takes the whole value out.
     pub fn taken_from_box(&self, e: ExprId, text: &str) -> Option<String> {
         let ExprKind::Field { lhs, .. } = &self.thir[e].kind else { return None };
@@ -746,7 +772,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
         let open = self.refills.len();
         for block in blocks {
-            self.statements(&thir[block].stmts)?;
+            self.statements(&thir[block].stmts, thir[block].span)?;
         }
         let found = self.mut_lookup(last)?;
         if self.refills.len() != open {

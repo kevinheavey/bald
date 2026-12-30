@@ -507,6 +507,18 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if self.tr.derived_both(ta, tb) {
             return Ok(None);
         }
+        let (mut a, mut b) = (a.to_owned(), b.to_owned());
+        if let (ty::Tuple(ts), ty::Tuple(us)) = (ta.kind(), tb.kind())
+            && ts.iter().chain(us.iter()).all(|t| self.tr.by_value(t))
+        {
+            for (text, t) in [(&mut a, ta), (&mut b, tb)] {
+                if !self.is_path(text) {
+                    let shown = self.tr.ty(t, span)?;
+                    *text = self.temp("parts", &shown, text);
+                }
+            }
+        }
+        let (a, b) = (a.as_str(), b.as_str());
         if let (true, ty::Tuple(ts), ty::Tuple(us)) = (self.is_path(a) && self.is_path(b), ta.kind(), tb.kind()) {
             let mut out = Vec::new();
             for (i, (t, u)) in ts.iter().zip(us.iter()).enumerate() {
@@ -565,6 +577,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     /// `a == b`
     pub fn equal(&mut self, ta: Ty<'tcx>, tb: Ty<'tcx>, a: &str, b: &str, span: Span) -> R<String> {
+        let (a, b) = (&*self.typed_arms(a, ta, span)?, &*self.typed_arms(b, tb, span)?);
         let (ta, tb) = (ta.peel_refs(), tb.peel_refs());
         let b = &match b.trim_start_matches('(').starts_with("match ") && tb.is_str() && b.contains("=> \"") {
             // Blood gives the arms one type only for a variable.
@@ -1217,15 +1230,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "slice::is_empty" | "Vec::is_empty" | "str::is_empty" | "String::is_empty" | "VecDeque::is_empty" => {
                 format!("{}.len() == 0", atom(&a[0]))
             }
-            "HashTable::len" => format!("rs.HashTable.len({})", a[0]),
+            "str::as_bytes" | "String::as_bytes" => {
+                // Blood takes the type of the arms from a variable.
+                let arms = a[0].starts_with("match ") && a[0].contains('\n');
+                let text = if arms { self.temp("text", "view str", &a[0]) } else { a[0].clone() };
+                format!("rs.bytes({text})")
+            }
             "BTreeMap::is_empty" | "BTreeSet::is_empty" => {
                 format!("{}({})", name.replace("BTree", "std.BTree").replace("::", "."), a[0])
             }
-            // The arms may be a view and a text of a field, which only a variable takes.
-            "str::as_bytes" if a[0].starts_with("match ") && a[0].contains("rs.panic<view str>(") => {
-                format!("rs.bytes({})", self.temp("text", "view str", &a[0]))
-            }
-            "str::as_bytes" | "String::as_bytes" => format!("rs.bytes({})", a[0]),
+            "HashTable::len" => format!("rs.HashTable.len({})", a[0]),
             // As a value; `outside.rs` has the calls.
             "Finder::new" => match first.unwrap().kind() {
                 ty::Slice(_) | ty::Array(..) => format!("std.slice.to_vec({})", a[0]),
@@ -2232,11 +2246,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     text
                 };
                 let root = text.split('.').next().unwrap_or("");
+                let given = self.is_param(root);
+                let kept = !given
+                    && (self.items.contains(root)
+                        || text.contains(").")
+                        || self.output().is_some_and(|t| self.tr.refers(t)));
                 if method == "as_ref"
                     && !result
-                    && text.contains('.')
-                    && !self.is_param(root)
-                    && (self.items.contains(root) || self.output().is_some_and(|t| self.tr.refers(t)))
+                    && (text.contains('.')
+                        && (kept || !self.loops.is_empty() || self.is_path(&text) && text.matches('.').count() > 1)
+                        || !given && self.returns.is_some())
                     && !self.tr.holds_view(item)
                 {
                     // Blood takes what an arm finds in a part of a view for the arm's own.
@@ -2311,7 +2330,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let mut subject = match self.lent_option(args[0]) {
             Some(place) if matches!(method, "map" | "map_or" | "map_or_else") => self.val(place)?,
             // Blood gives no view of a box out of an arm.
-            Some(place) if method == "is_some_and" && item.peel_refs().is_box() => self.val(place)?,
+            Some(place) if matches!(method, "is_some_and" | "and_then") && item.peel_refs().is_box() => {
+                self.val(place)?
+            }
             _ => self.val(args[0])?,
         };
         if subject.starts_with('.') {
@@ -2391,8 +2412,18 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 } else {
                     other
                 };
-                // Rust reads an item of a list in any case.
-                let text = if is_literal(&other) || self.is_path(&other) && !other.contains('[') {
+                let kept = self.tr.dropped(output) == crate::host::Dropped::Never;
+                let given = other.strip_prefix("move ").filter(|x| kept && self.is_path(x));
+                let text = if let Some(given) = given.map(str::to_owned) {
+                    // It is moved only where it is the value.
+                    self.fork(
+                        &subject,
+                        (good, "v"),
+                        |cx, v| alone(cx, v),
+                        (bad.0, if result { "_" } else { "" }),
+                        |_, _| Ok(format!("move {given}")),
+                    )?
+                } else if is_literal(&other) || self.is_path(&other) && !other.contains('[') {
                     self.fork(
                         &subject,
                         (good, "v"),
@@ -3275,12 +3306,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let sig = self.closure_sig(&clo, span)?;
                 let key = name.ends_with("key");
                 let (mut lines, text) = self.buffer(|cx| {
+                    // Rust passes the later item first.
                     if key {
-                        let l = cx.apply(&clo, vec![(x.clone(), sig.0[0])], span)?;
-                        let r = cx.apply(&clo, vec![(y.clone(), sig.0[0])], span)?;
+                        let l = cx.apply(&clo, vec![(y.clone(), sig.0[0])], span)?;
+                        let r = cx.apply(&clo, vec![(x.clone(), sig.0[0])], span)?;
                         return cx.equal(sig.1, sig.1, &l, &r, span);
                     }
-                    // Rust passes the later item first.
                     cx.apply(&clo, vec![(y.clone(), sig.0[0]), (x.clone(), sig.0[1])], span)
                 })?;
                 lines.push(text);
@@ -3691,7 +3722,29 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let base = self.place(args[0])?;
                 let of = item(self, args[0]).peel_refs();
                 if !(of.is_str() || self.tr.adt_is(of, "String")) {
-                    return no(span, "`join` of slices");
+                    // Between lists of numbers: `join(&x)` with one, or `join(&[x, y][..])` with more.
+                    let number = generic_first(t);
+                    if !matches!(number.kind(), ty::Uint(_) | ty::Int(_)) || !self.is_path(&base) {
+                        return no(span, "`join` of slices");
+                    }
+                    let separator = self.et(args[1]).peel_refs();
+                    let list = separator.is_slice();
+                    if !list && separator != number {
+                        return no(span, "`join` of slices");
+                    }
+                    let given = if list { self.place(args[1])? } else { self.val(args[1])? };
+                    let shown = self.tr.ty(number, span)?;
+                    let kind = if list { format!("[{shown}]") } else { shown.clone() };
+                    let given = self.temp("separator", &kind, &unsuffixed(&given));
+                    let bytes = number == self.tr.tcx.types.u8;
+                    let out = self.temp("list", &format!("Vec<{shown}>"), "[]");
+                    let first = self.temp("first", "bool", "true");
+                    let between = if list { extend(bytes, &out, &given) } else { format!("{out}.push({given})") };
+                    let part = extend(bytes, &out, "part");
+                    self.push(format!(
+                        "for part in {base} {{\nif !{first} {{ {between} }}\n{first} = false\n{part}\n}}"
+                    ));
+                    return Ok(Some(format!("move {out}")));
                 }
                 let separator = self.val(args[1])?;
                 let out = self.temp("text", "str", "\"\"");
@@ -3740,6 +3793,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 format!("[{}]", (0..n).map(|i| format!("{xs}[{i}]")).collect::<Vec<_>>().join(", "))
             }
             "array::map" => {
+                if let Some(text) = self.map_made_array(args, t, span)? {
+                    return Ok(Some(text));
+                }
                 let xs = self.val(args[0])?;
                 let of = self.et(args[0]);
                 let (ty::Array(item, n), ty::Array(to, _)) = (of.kind(), t.kind()) else {
@@ -3818,6 +3874,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
                 format!("std.mem.replace(mut {place}, {})", unsuffixed(&empty))
             }
+            "ptr::eq" => self.same_place(args, span)?,
+            "mem::needs_drop" => generic.type_at(0).needs_drop(self.tr.tcx, self.tr.env()).to_string(),
             "mem::size_of" | "mem::size_of_val" => {
                 let whole = generic.type_at(0);
                 let list = whole.is_slice() || whole.is_str();

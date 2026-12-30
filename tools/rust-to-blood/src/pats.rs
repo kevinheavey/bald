@@ -1200,7 +1200,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     pub fn guard(&mut self, guard: ExprId) -> R<String> {
-        let (lines, text) = self.buffer(|cx| cx.cond(guard))?;
+        let outer = std::mem::replace(&mut self.in_guard, true);
+        let done = self.buffer(|cx| cx.cond(guard));
+        self.in_guard = outer;
+        let (lines, text) = done?;
         match text {
             Some(text) if lines.is_empty() => Ok(if text.contains("||") { format!("({text})") } else { text }),
             _ => no(self.span(guard), "a guard that takes statements"),
@@ -1752,6 +1755,19 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let shown = self.tr.ty(args.type_at(0), span)?;
             let name = self.temp("asked", &shown, &result);
             self.same_function(&text, &name);
+            return Ok(name);
+        }
+        // `option.ok_or(error)?`
+        if !option
+            && !self.tr.function_places(args.type_at(0)).is_empty()
+            && let Some((name, given)) = self.lookup_call(e)
+            && matches!(name.as_str(), "Option::ok_or" | "Option::ok_or_else")
+            && self.is_place(given[0])
+        {
+            let of = self.place(given[0])?;
+            let shown = self.tr.ty(args.type_at(0), span)?;
+            let name = self.temp("asked", &shown, &result);
+            self.same_function(&of, &name);
             return Ok(name);
         }
         Ok(result)

@@ -2577,10 +2577,6 @@ pub fn ParseIntError.text(e: ParseIntError) -> str {
     }
 }
 
-pub fn TryFromIntError.text(e: TryFromIntError) -> str {
-    if e.below { "number too small to fit in target type" } else { "number too large to fit in target type" }
-}
-
 pub fn ParseIntError.debug(mut out: str, e: ParseIntError, alternate: bool) {
     let kind = match e {
         .Empty => "Empty"
@@ -2593,6 +2589,10 @@ pub fn ParseIntError.debug(mut out: str, e: ParseIntError, alternate: bool) {
     std.text.push(mut out, "ParseIntError { kind: ")
     std.text.push(mut out, kind)
     std.text.push(mut out, " }")
+}
+
+pub fn TryFromIntError.text(e: TryFromIntError) -> str {
+    if e.below { "number too small to fit in target type" } else { "number too large to fit in target type" }
 }
 
 pub fn TryFromIntError.debug(e: TryFromIntError, alternate: bool) -> str {

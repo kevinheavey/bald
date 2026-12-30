@@ -380,3 +380,42 @@ impl<'a> Names<'a> {
         self.names.get().is_some()
     }
 }
+
+/// Small arrays of what refers to something, in a cell.
+pub struct FewSets<'a> {
+    added: &'a [Vec<u8>],
+    other: &'a [Vec<u8>],
+    made: Cell<u32>,
+    all: OnceCell<[HashSet<&'a [u8]>; 2]>,
+    ends: OnceCell<Ends<'a>>,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ends<'a> {
+    pair: [&'a [u8]; 2],
+    maybe: [Option<&'a str>; 3],
+}
+impl<'a> FewSets<'a> {
+    pub fn has(&self, name: &[u8]) -> bool {
+        let sets = || {
+            self.made.set(self.made.get() + 1);
+            [self.added.iter().map(Vec::as_slice).collect(), self.other.iter().map(Vec::as_slice).collect()]
+        };
+        self.all.get_or_init(sets).iter().any(|names| names.contains(name))
+    }
+    pub fn known(&self) -> Option<usize> {
+        self.all.get().map(|[a, b]| a.len() * 10 + b.len())
+    }
+    pub fn ends(&self) -> &Ends<'a> {
+        self.ends.get_or_init(|| Ends { pair: [&self.added[0], &self.other[1]], maybe: [None, Some("x"), None] })
+    }
+}
+#[test]
+fn small_arrays() {
+    let (a, b) = (vec![b"a".to_vec()], vec![b"b".to_vec(), b"cc".to_vec()]);
+    let names = FewSets { added: &a, other: &b, made: Cell::new(0), all: OnceCell::new(), ends: OnceCell::new() };
+    assert_eq!(names.known(), None);
+    assert_eq!([&b"a"[..], b"b", b"cc", b"c"].map(|x| names.has(x)), [true, true, true, false]);
+    assert_eq!((names.known(), names.made.get()), (Some(12), 1));
+    assert_eq!(names.ends().pair, [&b"a"[..], b"cc"]);
+    assert_eq!(names.ends().maybe[1], Some("x"));
+}

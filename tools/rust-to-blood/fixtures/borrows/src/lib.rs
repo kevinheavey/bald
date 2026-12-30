@@ -58,6 +58,14 @@ fn apart() {
     assert_eq!(one_by_one(), (vec![1, 2, 5, 3, 4, 3], vec![3, 1, 2, 5, 3, 4, 3], 13));
 }
 
+pub fn if_let_here() -> i64 {
+    let c = RefCell::new(vec![1i64, 2]);
+    if let Some(x) = c.borrow().first().copied() {
+        c.borrow_mut().push(x);
+    }
+    c.into_inner()[0]
+}
+
 #[test]
 #[should_panic]
 fn in_conflict() {

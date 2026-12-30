@@ -11,6 +11,9 @@ fn begins(data: &[u8]) -> usize {
     base + inner.len()
 }
 
+#[cfg(test)]
+mod tests;
+
 #[test]
 fn inside() {
     assert_eq!(begins(b"wrap__abcd_"), 10);
@@ -94,4 +97,65 @@ fn of_a_cow() {
     let bytes = b"abc";
     let part = std::borrow::Cow::Borrowed(&bytes[1..]);
     assert_eq!(part.as_ptr() as usize - bytes.as_ptr() as usize, 1);
+}
+
+struct Lists {
+    here: Option<Vec<(u8, u32)>>,
+    count: u32,
+}
+
+fn doubled(lists: &mut Lists) {
+    lists.here.iter_mut().flatten().for_each(|entry| entry.1 *= 2);
+    lists.count += 1;
+}
+
+#[test]
+fn inside_an_option() {
+    let mut lists = Lists { here: Some(vec![(1, 2), (3, 4)]), count: 0 };
+    doubled(&mut lists);
+    doubled(&mut lists);
+    assert_eq!((lists.here, lists.count), (Some(vec![(1, 8), (3, 16)]), 2));
+    let mut none = Lists { here: None, count: 0 };
+    doubled(&mut none);
+    assert_eq!((none.here, none.count), (None, 1));
+}
+
+struct Name(Vec<u8>, usize);
+
+impl From<String> for Name {
+    fn from(text: String) -> Self {
+        Self(text.into_bytes(), 1)
+    }
+}
+
+#[test]
+fn made_arrays() {
+    let mut names: Vec<Name> = Vec::new();
+    names.extend(["-".repeat(3) + "*", "a".to_owned()].map(Name::from));
+    let mut n = 0;
+    let [first, second] = [String::from("x"), "yz".into()].map(|text| {
+        n += 1;
+        Name(text.into_bytes(), n)
+    });
+    names.extend([first, second]);
+    let seen: Vec<_> = names.iter().map(|name| (&name.0[..], name.1)).collect();
+    assert_eq!(seen, [(&b"---*"[..], 1), (b"a", 1), (b"x", 1), (b"yz", 2)]);
+    assert_eq!([0u64, 1, 9, 10, 99, 100].map(u64::checked_ilog10), [None, Some(0), Some(0), Some(1), Some(1), Some(2)]);
+}
+
+type Slot = Option<(u8, u32)>;
+type Filled<'a> = std::iter::FilterMap<std::slice::Iter<'a, Slot>, fn(&'a Slot) -> Option<(&'a u8, &'a u32)>>;
+
+struct Slots(Vec<Slot>);
+
+impl Slots {
+    fn iter(&self) -> Filled<'_> {
+        self.0.iter().filter_map(|slot| slot.as_ref().map(|(k, v)| (k, v)))
+    }
+}
+
+#[test]
+fn a_pointer_to_a_closure() {
+    let slots = Slots(vec![Some((1, 10)), None, Some((2, 20))]);
+    assert_eq!(slots.iter().map(|(k, v)| u32::from(*k) + v).sum::<u32>(), 33);
 }

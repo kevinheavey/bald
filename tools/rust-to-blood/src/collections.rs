@@ -15,7 +15,7 @@ use rustc_middle::ty::{self, Ty};
 use rustc_span::Span;
 
 /// Without scopes, borrows and blocks that hold only a value.
-fn bare(thir: &thir::Thir<'_>, e: ExprId) -> ExprId {
+pub fn bare(thir: &thir::Thir<'_>, e: ExprId) -> ExprId {
     match &thir[e].kind {
         ExprKind::Scope { value, .. } => bare(thir, *value),
         ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } => bare(thir, *arg),
@@ -63,6 +63,19 @@ impl<'tcx> Tr<'tcx> {
 
     pub fn refers(&self, t: Ty<'tcx>) -> bool {
         t.is_ref() || self.holds_view(t)
+    }
+
+    /// Whether a function lends a constant table of lists or of large arrays, given nothing that it
+    /// could be of. No view of a constant leaves a function in Blood, except of texts and bytes.
+    pub fn lends_table(&self, sig: &ty::FnSig<'tcx>) -> bool {
+        let output = sig.output();
+        let of = output.peel_refs();
+        let lists = of.builtin_index().is_some_and(|item| {
+            let mut parts = item.walk().filter_map(|part| part.as_type());
+            parts.any(|t| t.is_ref() && t.peel_refs().builtin_index().is_some())
+        });
+        let given = |t: &Ty<'tcx>| t.is_ref() || self.holds_view(*t);
+        output.is_ref() && (lists || of.is_array() && !self.by_value(of)) && !sig.inputs().iter().any(given)
     }
 
     /// Whether a function lists references into a tree. Blood gives a tree's items as copies, of which
@@ -1438,9 +1451,12 @@ impl<'tcx> Cx<'_, 'tcx> {
             match stage {
                 Stage::Map(clo, _) | Stage::Filter(clo) | Stage::FilterMap(clo, _) | Stage::MapWhile(clo, _)
                     if copied(clo, self) => {}
-                Stage::Enumerate(at, _) | Stage::Skip(at) | Stage::Take(at) | Stage::StepBy(at, _) => {
-                    found.push((at, "u64".to_owned()))
-                }
+                Stage::Together(left) if left.is_empty() => {}
+                Stage::Enumerate(at, _)
+                | Stage::Skip(at)
+                | Stage::Take(at)
+                | Stage::Together(at)
+                | Stage::StepBy(at, _) => found.push((at, "u64".to_owned())),
                 Stage::TakeWhile(clo, is) | Stage::SkipWhile(clo, is) if copied(clo, self) => {
                     found.push((is, "bool".to_owned()))
                 }
@@ -1574,6 +1590,7 @@ fn same_items<'tcx>(a: &Pipe<'tcx>, b: &Pipe<'tcx>) -> bool {
             (Stage::Wide, Stage::Wide)
             | (Stage::Cloned, Stage::Cloned)
             | (Stage::Lent, Stage::Lent)
+            | (Stage::Together(_), Stage::Together(_))
             | (Stage::Present(_), Stage::Present(_)) => true,
             _ => false,
         });

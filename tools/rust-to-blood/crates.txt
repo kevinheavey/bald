@@ -19,6 +19,7 @@ bald-args-z-switches
 bald-arithmetic
 bald-arm-exidx-walk
 bald-available-memory
+bald-balanced-order-types
 bald-balanced-partition
 bald-binary-write
 bald-build-runtime
@@ -54,6 +55,7 @@ bald-eh-frame-runs
 bald-eh-personality
 bald-elf-abi
 bald-elf-amdgpu
+bald-elf-arm
 bald-elf-arm-pc
 bald-elf-drift
 bald-elf-eflags
@@ -75,6 +77,7 @@ bald-elf-property-read
 bald-elf-reloc-names
 bald-elf-relr
 bald-elf-replace-arch
+bald-elf-replace-arrays
 bald-elf-replace-first-copy
 bald-elf-replace-imports-naming
 bald-elf-replace-localized
@@ -237,6 +240,7 @@ bald-output-synthetic
 bald-output-tail-compare
 bald-patch-ledger
 bald-pauth-relr
+bald-pdb-incremental-frames
 bald-pdb-msf-write
 bald-pdb-sections
 bald-pdb-symbols
@@ -246,12 +250,14 @@ bald-pe-arm64ec-aliases
 bald-pe-arm64ec-archive
 bald-pe-arm64ec-names
 bald-pe-asan-libs
+bald-pe-comdat
 bald-pe-common-chunks
 bald-pe-definition-types
 bald-pe-fast-reloc
 bald-pe-icf-refine
 bald-pe-icf-types
 bald-pe-implib-names
+bald-pe-incr-budget
 bald-pe-incr-collected
 bald-pe-incr-dependencies
 bald-pe-incr-load-order
@@ -266,6 +272,7 @@ bald-pe-incr-unwinds
 bald-pe-lib
 bald-pe-library-machine
 bald-pe-output-field
+bald-pe-pdb-chunks
 bald-pe-placements
 bald-pe-reloc-field
 bald-pe-resource-values
@@ -289,6 +296,7 @@ bald-reloc-ifunc-address
 bald-reloc-recovery-records
 bald-reloc-scan-ppc64-calls
 bald-reloc-scan-tls-rescan
+bald-reloc-scan-x86-64-classes
 bald-repeats
 bald-resolve-extract-pipeline
 bald-resolve-group-libraries

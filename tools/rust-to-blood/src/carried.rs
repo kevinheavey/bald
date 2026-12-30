@@ -109,6 +109,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         Ok(true)
     }
 
+    /// Rust makes an error that nobody looks at too.
+    fn error_unused(&mut self, error: Option<String>) {
+        if let Some(error) = error.filter(|e| !is_name(e.trim_start_matches("move ")) && !is_literal(e)) {
+            self.push(format!("let _ = {error}"));
+        }
+    }
+
     /// The value of a `return` of such a type.
     pub fn returned_failure(&mut self, e: ExprId, span: Span) -> R<Option<String>> {
         if !self.tr.holds_pipe(self.et(e)) {
@@ -133,7 +140,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         match &thir[e].kind {
             ExprKind::Block { block } => {
-                self.statements(&thir[*block].stmts)?;
+                self.statements(&thir[*block].stmts, thir[*block].span)?;
                 match thir[*block].expr {
                     Some(e) => self.carried(e, fail),
                     None => no(span, HERE),
@@ -186,9 +193,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         match name.as_str() {
             "Result::ok" => {
                 let fail = self.failure(move |cx, error| {
-                    if let Some(error) = error.filter(|e| !is_name(e.trim_start_matches("move ")) && !is_literal(e)) {
-                        cx.push(format!("let _ = {error}"));
-                    }
+                    cx.error_unused(error);
                     next(cx, None)
                 });
                 self.carried(given, &fail)
@@ -310,7 +315,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             ExprKind::Tuple { fields } => fields.iter().map(|&f| self.part(f)).collect::<R<_>>().map(Part::Tuple),
             ExprKind::If { cond, then, else_opt: Some(other), .. } => self.either(*cond, [*then, *other], span),
             ExprKind::Block { block } => {
-                self.statements(&thir[*block].stmts)?;
+                self.statements(&thir[*block].stmts, thir[*block].span)?;
                 match thir[*block].expr {
                     Some(e) => self.part(e),
                     None => no(span, HERE),
@@ -433,7 +438,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if !matches!(adt_def.variant(*variant_index).name.as_str(), "Ok" | "Some") {
             return no(pat.span, "this pattern for an iterator inside a value");
         }
-        let fail = self.failure(move |cx, _| cx.block(other, true).map(|_| ()));
+        let fail = self.failure(move |cx, error| {
+            cx.error_unused(error);
+            cx.block(other, true).map(|_| ())
+        });
         let part = self.carried(init, &fail)?;
         if let Some(sub) = subpatterns.first() {
             self.bind_part(&sub.pattern, part)?;
@@ -542,7 +550,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             Part::Pipe(pipe) => turns(cx, pipe).map(|()| None),
             _ => no(span, HERE),
         };
-        let text = self.looked_at(e, None, span, good, |_, _| Ok(None))?;
+        let text = self.looked_at(e, None, span, good, |cx, error| {
+            cx.error_unused(error);
+            Ok(None)
+        })?;
         self.push(text);
         Ok(())
     }
@@ -593,9 +604,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 run(cx, yes)
             },
             move |cx, error| {
-                if let (Some(pat), Some(error), Some(t)) = (&bad, error, error_type(of)) {
-                    let error = cx.hold(&error, t, "error", span)?;
-                    cx.bind(pat, &cx.passed(&error, t), t)?;
+                match (&bad, error, error_type(of)) {
+                    (Some(pat), Some(error), Some(t)) => {
+                        let error = cx.hold(&error, t, "error", span)?;
+                        cx.bind(pat, &cx.passed(&error, t), t)?;
+                    }
+                    (_, error, _) => cx.error_unused(error),
                 }
                 run(cx, other)
             },
@@ -633,11 +647,29 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "is_some" | "is_ok" | "is_none" | "is_err" => {
                 let good = matches!(method, "is_some" | "is_ok");
                 let of = |is: bool| Ok(Some(is.to_string()));
-                (self.looked_at(given, Some(&shown), span, |_, _| of(good), move |_, _| of(!good))?, "is")
+                (
+                    self.looked_at(
+                        given,
+                        Some(&shown),
+                        span,
+                        |_, _| of(good),
+                        move |cx, error| {
+                            cx.error_unused(error);
+                            of(!good)
+                        },
+                    )?,
+                    "is",
+                )
             }
             "is_some_and" | "is_ok_and" => {
                 let good = |cx: &mut Self, part| closed(cx, part, t).map(Some);
-                (self.looked_at(given, Some(&shown), span, good, |_, _| Ok(Some("false".into())))?, "holds")
+                (
+                    self.looked_at(given, Some(&shown), span, good, |cx, error| {
+                        cx.error_unused(error);
+                        Ok(Some("false".into()))
+                    })?,
+                    "holds",
+                )
             }
             "map" => {
                 let of = crate::models::generic_first(t);

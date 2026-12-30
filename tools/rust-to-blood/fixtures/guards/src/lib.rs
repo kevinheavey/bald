@@ -415,3 +415,49 @@ mod tests {
         File::open(&p).unwrap().lock().unwrap();
     }
 }
+
+struct Heads {
+    short: [u8; 2],
+    long: [u8; 5],
+}
+static HEADS: Heads = Heads { short: *b".a", long: *b".long" };
+#[derive(Clone, Copy)]
+enum Head {
+    Short,
+    Long,
+    Other,
+}
+/// Its items lie in another static.
+static NAMES: [&[u8]; 3] = [&HEADS.short, &HEADS.long, b".other"];
+impl Head {
+    fn name(self) -> &'static [u8] {
+        NAMES[self as usize]
+    }
+}
+fn starts(name: &[u8], with: &[u8]) -> bool {
+    name.starts_with(with)
+}
+fn head(name: &[u8]) -> Option<Head> {
+    match name.get(1) {
+        Some(b'a') if starts(name, &HEADS.short) => Some(Head::Short),
+        Some(b'l') if starts(name, &HEADS.long) => Some(Head::Long),
+        Some(b'o') => Some(Head::Other),
+        _ => None,
+    }
+}
+fn sooner(name: &[u8], long: bool) -> Option<&[u8]> {
+    if name.is_empty() {
+        return Some(if long { b"none" } else { b"no" });
+    }
+    let rest = name.strip_prefix(b"x")?;
+    Some(rest)
+}
+#[test]
+fn items_in_another_static() {
+    let name = |x: &[u8]| head(x).map(Head::name).map(<[u8]>::to_vec);
+    assert_eq!(name(b".abc"), Some(b".a".to_vec()));
+    assert_eq!(name(b".longer"), Some(b".long".to_vec()));
+    assert_eq!((name(b".o"), name(b".lon"), name(b"")), (Some(b".other".to_vec()), None, None));
+    assert_eq!((sooner(b"", true), sooner(b"", false)), (Some(&b"none"[..]), Some(&b"no"[..])));
+    assert_eq!((sooner(b"xy", true), sooner(b"y", true)), (Some(&b"y"[..]), None));
+}

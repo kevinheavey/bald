@@ -33,6 +33,15 @@ pub fn end(place: &str) -> String {
     format!("{END}move {place})")
 }
 
+/// What a statement was found to do with a lock.
+pub enum Locked {
+    No,
+    /// It takes the value out of a cell until the end of the block.
+    Cell,
+    /// The rest of the block, and what it gives, unless that is nothing.
+    Rest(Option<String>),
+}
+
 impl<'tcx> Tr<'tcx> {
     /// `T` of a `Mutex<T>` of `std`.
     pub fn lock_of(&self, t: Ty<'tcx>) -> Option<Ty<'tcx>> {
@@ -149,6 +158,7 @@ impl<'tcx> Tr<'tcx> {
             return false;
         }
         seen.push(def);
+        // A trait's method may have none.
         if self.tcx.hir_maybe_body_owned_by(id).is_none() {
             return false;
         }
@@ -407,15 +417,10 @@ impl<'tcx> Cx<'_, 'tcx> {
         (method == "lock").then(|| (lock, var.0, name.to_string()))
     }
 
-    /// If this statement takes a guard, the rest of its block, which has `after` more statements
-    /// and the value `tail`: what the block gives, unless that is nothing.
-    pub fn locked(
-        &mut self,
-        stmt: thir::StmtId,
-        after: &[thir::StmtId],
-        tail: Option<ExprId>,
-    ) -> R<Option<Option<String>>> {
-        let Some((lock, var, hint)) = self.guard_of(stmt) else { return Ok(None) };
+    /// If this statement takes a guard of a Blood lock, this translates the rest of its block too, which
+    /// has `after` more statements and the value `tail`.
+    pub fn locked(&mut self, stmt: thir::StmtId, after: &[thir::StmtId], tail: Option<ExprId>) -> R<Locked> {
+        let Some((lock, var, hint)) = self.guard_of(stmt) else { return Ok(Locked::No) };
         let span = self.span(lock);
         let thir = self.thir.clone();
         // A guard that is moved ends early, or late.
@@ -437,9 +442,6 @@ impl<'tcx> Cx<'_, 'tcx> {
             self.place(lock)?
         };
         let t = tail.map(|e| self.et(e)).filter(|t| !t.is_unit() && !t.is_never());
-        if t.is_some_and(|t| self.tr.refers(t)) {
-            return no(span, format!("a `{}` from under a lock", t.unwrap()));
-        }
         let name = self.fresh(&hint);
         self.vars.insert(var, Var::Text(name.clone()));
         if let Some(inner) = self.tr.cell_lock(self.et(lock).peel_refs()) {
@@ -447,15 +449,15 @@ impl<'tcx> Cx<'_, 'tcx> {
             let (taken, back) = self.lock_lent(&cell, &name, inner, span)?;
             self.push(taken);
             self.refills.push((self.loops.len(), back));
-            self.statements(after)?;
-            return Ok(Some(match tail {
-                Some(e) if t.is_none() => {
-                    self.discard(e)?;
-                    None
-                }
-                Some(e) => Some(self.val(e)?),
-                None => None,
-            }));
+            return Ok(Locked::Cell);
+        }
+        if let Some(t) = t.filter(|&t| self.tr.refers(t)) {
+            // Blood takes it for something in the locked value. A cell lends its value to no block.
+            let inner = self.tr.lock_of(self.et(lock).peel_refs()).unwrap();
+            self.tr.lock_type(inner, span)?;
+            let inner = self.tr.tcx.erase_and_anonymize_regions(inner);
+            self.tr.wanted.push(inner);
+            return no(span, format!("a `{t}` from under a lock that threads may share"));
         }
         let loops = std::mem::take(&mut self.loops);
         let refills = std::mem::take(&mut self.refills);
@@ -465,18 +467,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         let done = if let Some(e) = thir.exprs.iter().find(|e| left(e)) {
             no(e.span, "a `return` while a lock is held")
         } else {
-            self.buffer(|cx| {
-                cx.statements(after)?;
-                let value = match tail {
-                    Some(e) if t.is_none() => {
-                        cx.discard(e)?;
-                        None
-                    }
-                    Some(e) => Some(cx.val(e)?),
-                    None => None,
-                };
-                cx.close(0, 0, value.zip(tail))
-            })
+            self.buffer(|cx| cx.stretch(after, tail, t.is_none(), span))
         };
         self.loops = loops;
         self.refills = refills;
@@ -486,10 +477,10 @@ impl<'tcx> Cx<'_, 'tcx> {
         let text = format!("{place}.with {{ mut {name} => {} }}", braces(&lines));
         let Some(t) = t else {
             self.push(text);
-            return Ok(Some(None));
+            return Ok(Locked::Rest(None));
         };
         let shown = self.tr.ty(t, span)?;
         let result = self.temp("locked", &shown, &text);
-        Ok(Some(Some(self.passed(&result, t))))
+        Ok(Locked::Rest(Some(self.passed(&result, t))))
     }
 }
