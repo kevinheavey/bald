@@ -80,7 +80,10 @@ Bald takes after the linker whose name it has.
 
 **Names that the linker defines.** For LLD and Bald these don't count as defined while files are loaded, so a library is asked for `__CTOR_LIST__` or `__ImageBase`
 too. Its member can bring other things, such as a constructor. A definition in a file is no duplicate and counts instead of the linker's. Only the lists that
-`ld.lld` makes (`Resolved.lists`) always mean its own. `owned` in [pe_link_claim.py](../verification/pe_link_claim.py) checks this. For `ld`, the linker's file is an ordinary first one.
+`ld.lld` makes (`Resolved.lists`) always mean its own. `owned` in [pe_link_claim.py](../verification/pe_link_claim.py) checks this.
+
+GNU `ld` asks libraries for its lists too, and its own count, but not for `__ImageBase` and what else its script defines (`ownBfd`). A file that defines `__ImageBase` for `ld` is refused as a
+duplicate, where GNU `ld` lets its own count without a word. Bald, called as `ld`, asks libraries for these names too and lets the file's definition count, so the claim refuses such a link.
 
 **Default libraries.** A `/nodefaultlib:NAME` in an object counts from where it stands: a library that an earlier file or word has asked for is read all the same
 (`ObjectFile.libraries`, checked by `banned` in [pe_link_claim.py](../verification/pe_link_claim.py)). On the command line it counts for the whole link.

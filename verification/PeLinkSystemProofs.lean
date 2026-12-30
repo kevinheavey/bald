@@ -64,14 +64,29 @@ private theorem added_built {files : List ObjectFile} {r t : Resolved} (h : r.Bu
     obtain ⟨_,one,ok⟩ := bind_ok.mp ok
     exact ih (.load h one) ok
 
+private theorem own_built {r t : Resolved} (h : r.Built) (ok : finishOwn r = .ok t) : t.Built := by
+  unfold finishOwn at ok
+  split at ok
+  · next first =>
+    split at ok
+    · exact .finish h first ok
+    · cases ok; exact h
+  · cases ok; exact h
+
 private theorem choose_built {j lax added names files r} (h : chooseBfd j lax added names files = .ok r) : r.Built := by
   unfold chooseBfd at h
   obtain ⟨_,one,h⟩ := bind_ok.mp h
   obtain ⟨_,two,h⟩ := bind_ok.mp h
   obtain ⟨_,three,h⟩ := bind_ok.mp h
+  obtain ⟨_,own,h⟩ := bind_ok.mp h
   obtain ⟨⟨_,_⟩,four,h⟩ := bind_ok.mp h
   cases h
-  exact substitute_built (search_built (.ask (added_built (.start _ _) one) two) three) four
+  suffices start : _ from substitute_built (own_built (search_built (.ask start two) three) own) four
+  match added with
+  | [] => cases one; exact .start _ _
+  | o::more =>
+    obtain ⟨_,first,one⟩ := bind_ok.mp one
+    exact added_built (.begin (.start _ _) first) one
 
 private theorem bfd_built {files : Files} {rules : Rules Snapshot} {added j g}
     (h : (gatherBfd rules added j : Snapshot Gathered).run files = .ok g) : g.resolved.Built := by
