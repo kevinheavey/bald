@@ -499,7 +499,7 @@ What it assumes:
 - **Rayon and atomics** (`Runs`, `Logged`): a scope runs each of its jobs to the end, and of those that set a mark, one alone hears that it is new. `Walk`, `Shared`, `Spawner` and `Waking` connect the
   proved functions with them, and are read, not proved.
 - **The start** (`Starts`): the walk starts with the claim's roots and what the command asks for, which is mostly proved, see below. `UnwindEdges` has the personality function and exception table of each
-  function, which is not.
+  function, which is proved for functions with compact records.
 - **Names** (`Agrees`): an alias of tentative storage has to use its name, and an offset that leads from one string to another has to be known (`additional_target`). That each name leads
   to the atom with its definition (`Agrees.leads`) is proved, see below.
 - **Reading and cutting** (`Reads`, `Knows`): the atoms, records and symbols are those of the files. `reads_of` in [MachoLinkWalkedReads](../verification/MachoLinkWalkedReads.lean) proves for each object
