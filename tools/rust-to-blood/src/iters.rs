@@ -1969,7 +1969,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.taken(&found, done, span)
             }
             Src::Fields { .. } if !from_back => {
-                let next = self.next_of_fields(pipe, span)?;
+                let mut next = self.next_of_fields(pipe, span)?;
+                if next.starts_with("if ") {
+                    // Blood knows the type of such branches only from a variable.
+                    let shown = self.tr.ty(t, span)?;
+                    next = self.temp("next", &format!("Option<{shown}>"), &next);
+                }
                 self.taken(&next, done, span)
             }
             Src::Calls { step, given } if !from_back => {
