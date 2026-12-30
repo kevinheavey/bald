@@ -530,9 +530,9 @@ fn dead_strip_keeps_whole_objects_without_subsections() {
             name,
         );
         let headers = objdump(&["--macho", "--section-headers"], &out);
-        for section in ["__interpose", "__data"] {
-            assert_eq!(headers.contains(section), !subsections, "{name}: {headers}");
-        }
+        // dyld finds the table by its type, whatever the object promises.
+        assert!(headers.contains("__interpose"), "{name}: {headers}");
+        assert_eq!(headers.contains("__data"), !subsections, "{name}: {headers}");
         assert!(!headers.contains("__cstring"), "{name}: {headers}");
     }
 }

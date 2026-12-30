@@ -9,6 +9,9 @@ use bald_macho_types::{
     S_THREAD_LOCAL_VARIABLES, S_THREAD_LOCAL_ZEROFILL, S_ZEROFILL,
 };
 
+const S_INTERPOSING: u32 = 0xd;
+const S_THREAD_LOCAL_INIT_FUNCTION_POINTERS: u32 = 0x15;
+
 pub type ExportFilter<'a> = dyn Fn(&[u8]) -> bool + Sync + 'a;
 
 /// Which public definitions root the image, filtered during the symbol scan.
@@ -39,6 +42,7 @@ pub fn collect(
             let mut roots = Vec::new();
             // Marked: named only by losing weak definitions.
             let mut ownership = vec![Naming::Unnamed; object.sections.len()];
+            let mut lost = Vec::new();
             let mut commons = Vec::new();
             let mut private_common = false;
             let weak_anchor = object.lto_weak_anchors();
@@ -70,6 +74,9 @@ pub fn collect(
                     let losing = symbol.is_ext()
                         && symbol.is_weak_def()
                         && definitions.get(name).is_some_and(|selected| !selected.contains(&atom));
+                    if losing {
+                        lost.push(symbol_index);
+                    }
                     if losing || symbol.is_ext() || object.name_start(symbol) != b'l' || weak_anchor(symbol_index) {
                         owner.note(losing);
                     }
@@ -103,6 +110,15 @@ pub fn collect(
                     roots.push(AtomId::from_indices_unchecked(object_index, section.index()));
                 }
             }
+            // Of an atom that has another name as well, a losing name
+            // still says whether to keep it.
+            roots.extend(lost.into_iter().filter_map(|index| {
+                let (symbol, section) = (&object.symbols[index], object.sym_sect[index].index());
+                let shown = || globals.all || globals.exported.is_some_and(|p| p(object.sym_name(symbol)));
+                (!ownership[section].only_marked()
+                    && (symbol.n_desc & (N_NO_DEAD_STRIP | REFERENCED_DYNAMICALLY) != 0 || shown()))
+                .then(|| AtomId::from_indices_unchecked(object_index, section))
+            }));
             roots.extend(
                 object
                     .sections
@@ -148,8 +164,12 @@ fn is_root(object: &MachoObject, section: &MachoSection) -> bool {
     if object.flags & MH_SUBSECTIONS_VIA_SYMBOLS == 0 && whole_without_subsections(section) {
         return true;
     }
-    // dyld finds initializer/terminator arrays by type, regardless of name.
-    if matches!(section.sect_type(), S_MOD_INIT_FUNC_POINTERS | S_MOD_TERM_FUNC_POINTERS) {
+    // dyld acts on these by their type, whatever refers to them: it runs
+    // initializers and terminators, and replaces functions of other images.
+    if matches!(
+        section.sect_type(),
+        S_MOD_INIT_FUNC_POINTERS | S_MOD_TERM_FUNC_POINTERS | S_INTERPOSING | S_THREAD_LOCAL_INIT_FUNCTION_POINTERS
+    ) {
         return true;
     }
     if section.flags & S_ATTR_NO_DEAD_STRIP != 0 || section.in_segment(bald_macho_types::Segment::Ld) {
@@ -171,19 +191,15 @@ fn is_root(object: &MachoObject, section: &MachoSection) -> bool {
 /// own structure, so those still go when unreferenced.
 fn whole_without_subsections(section: &MachoSection) -> bool {
     const S_COALESCED: u32 = 0xb;
-    const S_INTERPOSING: u32 = 0xd;
-    const S_THREAD_LOCAL_INIT_FUNCTION_POINTERS: u32 = 0x15;
     if section.flags & bald_macho_types::S_ATTR_DEBUG != 0
         || !matches!(
             section.sect_type(),
             S_REGULAR
                 | S_ZEROFILL
                 | S_COALESCED
-                | S_INTERPOSING
                 | S_THREAD_LOCAL_REGULAR
                 | S_THREAD_LOCAL_ZEROFILL
                 | S_THREAD_LOCAL_VARIABLES
-                | S_THREAD_LOCAL_INIT_FUNCTION_POINTERS
         )
     {
         return false;

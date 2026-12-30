@@ -109,6 +109,7 @@ By the claim, some images of LLD 23 are wrong. `macho_link_claim.py` lists them 
 - Tentative definitions are exported although the command hides them.
 - `__init_offsets` always names the image's own copy of a weak constructor, even if another image's definition replaces it.
 - An exported number has the image's address subtracted.
+- With `-dead_strip`, interposing tables (`S_INTERPOSING`) and `S_THREAD_LOCAL_INIT_FUNCTION_POINTERS` go unless something refers to them, although dyld finds them by their type.
 - A library that only a weak library passes on is loaded strongly, unlike by [Apple's linkers](#libraries).
 
 ## Checking an image

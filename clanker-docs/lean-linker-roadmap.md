@@ -4067,9 +4067,9 @@ Stage `Keeps` of [the Mach-O claim](macho-link-claim.md#stages): everything that
 
 1. **Done:** the walk marks everything that marked atoms refer to, in parallel, and from that follows `Keeps` ([What stays](macho-link-claim.md#what-stays)). The assumptions held in all real links of the corpus.
 2. `UnwindEdges` (`bald_macho_unwind_graph::add_edges`) includes `Link.handlers`: `Starts.handlers`.
-3. `bald_macho_live_roots::collect` has the claim's `Link.root` and `Job.asked`: `Starts.asked` and `Starts.roots`. The claim keeps four rare things that Bald drops if nothing refers to them:
-   sections of the types 0xd and 0x15 (LLD drops the first as well), sections such as `__objc_classrefs` in objects without `MH_SUBSECTIONS_VIA_SYMBOLS`, local symbols with `REFERENCED_DYNAMICALLY`, and the atom
-   of an exported weak definition that lost, if it has another name. Each needs a decision or a fix.
+3. `bald_macho_live_roots::collect` has the claim's `Link.root` and `Job.asked`: `Starts.asked` and `Starts.roots`. Of four rare differences, two were mistakes of Bald and are corrected: it keeps interposing
+   tables and thread-local initializers, which dyld finds by their type, and an atom whose exported or pinned name lost to another file if it has a second name. Two are being measured with Apple's linkers:
+   lists such as `__objc_classlist` in objects without `MH_SUBSECTIONS_VIA_SYMBOLS`, and local symbols with `REFERENCED_DYNAMICALLY`. The claim keeps both.
 4. **Done:** each name leads the walk to the atom with the definition that the link chooses (`leads_is`): `Agrees.leads`.
 5. `Reads` from `CutFrom` and `Held.Means`, and `Agrees.crosses` from `other_is` (stream 151).
 6. Without `-dead_strip`, nothing but weak copies and literals is left out (`bald-macho-coalesce`).
