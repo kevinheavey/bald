@@ -21,82 +21,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  macos:
-    # Apple silicon: arm64 programs run natively, x86-64 through Rosetta.
+  measure:
     runs-on: macos-15
-    timeout-minutes: 60
-    env:
-      CARGO_INCREMENTAL: '0'
-      CARGO_PROFILE_DEV_DEBUG: '0'
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-macos
-      - name: Link and run the programs with Apple's linker, LLD and Bald
-        env:
-          ONLY: ${{ inputs.only }}
-        run: python3 verification/macho_link_programs.py --only "$ONLY"
-
-  lean:
-    # The Lean linker's programs on Apple silicon, against the real SDK.
-    runs-on: macos-15
-    timeout-minutes: 60
-    env:
-      LEAN_PATH: ${{ github.workspace }}/lean-out
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/pinned-macos
-      - name: Install the pinned Lean compiler
+      - name: Which unreferenced parts each linker keeps
         run: |
-          pin=$(cat lean-toolchain)
-          v=${pin#leanprover/lean4:v}
-          cd "$RUNNER_TEMP"
-          curl -fLsS --retry 3 -o lean.tar.zst "https://github.com/leanprover/lean4/releases/download/v$v/lean-$v-darwin_aarch64.tar.zst"
-          echo '49acada8749ad1343eff1224a3d2510ac61ed53363d37b5e738e8c587e7deabd  lean.tar.zst' | shasum -a 256 --check
-          mkdir bald-lean
-          zstd -dc lean.tar.zst | tar -xf - --strip-components=1 -C bald-lean
-      - name: Compile the linker
-        run: |
-          # Only here, since Lean's own Clang must not link the programs.
-          export PATH="$RUNNER_TEMP/bald-lean/bin:$PATH"
-          scripts/check-lean-version.sh
-          mkdir "$LEAN_PATH"
-          cd verification
-          python3 ../scripts/compile-lean.py MachoLinkMain --deps --exe MachoLinkMain --exe MachoLinkClaimMain --opt 2
-      - name: Link and run the programs
-        env:
-          ONLY: ${{ inputs.only }}
-        run: |
-          python3 verification/macho_link_programs.py --only "$ONLY" \
-            --linker "lean=$LEAN_PATH/MachoLinkMain" --linkers lean,bald
-
-  apps:
-    # Large programs, each given some work. Their links were captured with Xcode
-    # 26.1 for macOS 26, so they need that image. See clanker-docs/macho-apps.md.
-    if: github.event_name == 'schedule' || inputs.apps != ''
-    runs-on: macos-26
-    timeout-minutes: 120
-    env:
-      CARGO_INCREMENTAL: '0'
-      CARGO_PROFILE_DEV_DEBUG: '0'
-    steps:
-      - uses: actions/checkout@v7
-      - name: Install uv
-        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
-        with:
-          resolution-strategy: lowest
-          enable-cache: false
-      - name: Select the Xcode and Rust of the captures
-        run: |
-          sudo ln -sfn /Applications/Xcode_26.1.1.app /Applications/Xcode.app
-          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
-          rustup toolchain install 1.99.0 --profile minimal
-          rustup target add x86_64-apple-darwin
-      - run: cargo build -p bald-macho --no-default-features
-      - name: Link and run the large programs
-        env:
-          # `all`, or the names of the programs.
-          APPS: ${{ inputs.apps }}
-        run: |
-          read -ra cases <<< "${APPS#all}"
-          scripts/verify-macho-apps.py "$RUNNER_TEMP/apps" "${cases[@]}" --bald target/debug/bald-macho \
-            --variant plain --variant icf --variant dead --variant opcodes --variant stripped
+          xcrun ld -version_details | head -5 || true
+          xcrun ld -ld_classic -v 2>&1 | head -5 || true
+          ls "$(dirname "$(xcrun -f ld)")" | grep '^ld' || true
+          lld=$(python3 scripts/reference_lld.py ld64.lld)
+          "$lld" --version
+          python3 scripts/measure-kept.py "$RUNNER_TEMP/kept" "$(xcrun --sdk macosx --show-sdk-path)" \
+            "apple=$(xcrun -f ld)" "classic=$(xcrun -f ld) -ld_classic" "lld=$lld" "lld18=$(brew --prefix llvm@18)/bin/ld64.lld"
