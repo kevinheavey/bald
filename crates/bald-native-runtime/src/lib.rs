@@ -100,7 +100,7 @@ fn run(
                 |probe| backend.wasm(par, argv, invocation, probe),
                 |banner| {
                     bald_driver_reports::print_version_banner(banner);
-                    let command = bald_driver_reports::CommandLine { program, frontend, argv, piped: &[] };
+                    let command = bald_driver_reports::CommandLine { program, frontend, argv, inputs: None };
                     bald_driver_reports::unparsed::reproduce(par, &diagnostics, command);
                     let error = match rejected {
                         Some(inputs) if inputs.applies_to(par, target) => {
@@ -673,7 +673,7 @@ fn run(
         if bald_driver_reports::reports_reading_inputs(&parsed) {
             bald_input_cache_state::veto_null(cache_handles.recorder());
         }
-        let input_context = bald_input_load::InputContext::new(
+        let mut input_context = bald_input_load::InputContext::new(
             link_storage,
             cache_handles.recorder(),
             record_dependencies,
@@ -726,6 +726,7 @@ fn run(
             full_input_bytes.or(giant.then_some(every_core)),
             initial_pool.as_ref().map(rayon::ThreadPool::current_num_threads),
         );
+        input_context.raw_libraries = (elf_input && parsed.common.reproduce.is_some()).then(Box::default);
         let output_transaction =
             bald_driver_reports::protection::transaction::<true>(&parsed, &input_context, record_dependencies);
         let execution = LinkExecution {
@@ -814,7 +815,7 @@ fn run(
                     &output_transaction,
                     &parsed,
                     &named_output,
-                    bald_driver_reports::CommandLine { program, frontend, argv, piped: &input_context.piped.all() },
+                    bald_driver_reports::CommandLine { program, frontend, argv, inputs: Some(&input_context) },
                     dependencies.as_deref().unwrap_or_default(),
                     timer.samples(),
                     done,
@@ -915,7 +916,7 @@ fn run(
                     &diagnostics,
                     &report_transaction,
                     &parsed,
-                    bald_driver_reports::CommandLine { program, frontend, argv, piped: &input_context.piped.all() },
+                    bald_driver_reports::CommandLine { program, frontend, argv, inputs: Some(&input_context) },
                     &dependencies,
                     timer.samples(),
                     elf_input,

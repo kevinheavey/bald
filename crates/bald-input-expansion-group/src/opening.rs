@@ -69,3 +69,55 @@ impl GroupEnds {
         }
     }
 }
+
+/// A positional script changes the format of subsequent inputs until the
+/// next command-line format option. A binary file cannot change the format.
+#[derive(Clone, Copy)]
+pub struct InputModes<'a> {
+    resets: &'a [(usize, bool)],
+    target: Option<bool>,
+}
+
+impl<'a> InputModes<'a> {
+    pub fn new(resets: &'a [(usize, bool)]) -> Self {
+        Self { resets, target: None }
+    }
+
+    pub fn binary(&mut self, index: usize, input: &Input<'_>) -> bool {
+        while let Some((event, rest)) = self.resets.split_first()
+            && event.0 <= index
+        {
+            self.resets = rest;
+            self.target = None;
+        }
+        self.target.unwrap_or(input.binary)
+    }
+
+    pub fn observe(&mut self, group: &anyhow::Result<RawGroup<'_>>) {
+        if let Ok(group) = group {
+            self.target = group.input_target().or(self.target);
+        }
+    }
+
+    /// The initial parallel opens can mistake an embedded file's ELF
+    /// header for the link's architecture. Recompute target evidence only
+    /// when a script actually changes a directly named file's format.
+    pub fn target_inputs<'arg>(
+        mut self,
+        inputs: &[Input<'arg>],
+        groups: &[anyhow::Result<RawGroup<'_>>],
+    ) -> Option<Vec<Input<'arg>>> {
+        use bald_args_common::InputKind;
+        let mut changed = None;
+        for (index, (input, group)) in inputs.iter().zip(groups).enumerate() {
+            let binary = self.binary(index, input);
+            if binary != input.binary && matches!(input.kind, InputKind::File(_) | InputKind::NativeFile(_)) {
+                changed.get_or_insert_with(|| inputs.to_vec())[index].binary = binary;
+            }
+            if !binary || input.script_applied {
+                self.observe(group);
+            }
+        }
+        changed
+    }
+}

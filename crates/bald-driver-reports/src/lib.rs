@@ -196,12 +196,12 @@ fn check_text_reports(args: &Args<'_>) -> bald_error_core::Result<()> {
 }
 
 #[derive(Clone, Copy)]
-pub struct CommandLine<'a> {
+pub struct CommandLine<'a, 'link> {
     pub program: Option<&'a std::ffi::OsStr>,
     pub frontend: Option<InputFormat>,
     pub argv: &'a [&'a str],
-    /// What the inputs held that only the link could read: those from pipes.
-    pub piped: &'a [(std::path::PathBuf, &'a [u8])],
+    /// Read pipe contents and selected library spellings only for a reproduction.
+    pub inputs: Option<&'a bald_input_load::InputContext<'link>>,
 }
 
 /// The failed image has already been rolled back. Only errors reached
@@ -213,7 +213,7 @@ pub fn write_failure_reports(
     diagnostics: &Diagnostics,
     transaction: &OutputTransaction,
     args: &Args<'_>,
-    command: CommandLine<'_>,
+    command: CommandLine<'_, '_>,
     dependencies: &[std::path::PathBuf],
     phases: &[bald_timing::PhaseSample],
     elf: bool,
@@ -255,7 +255,7 @@ pub fn write_side_reports(
     diagnostics: &Diagnostics,
     output_transaction: &OutputTransaction,
     args: &Args<'_>,
-    command: CommandLine<'_>,
+    command: CommandLine<'_, '_>,
     dependencies: &[std::path::PathBuf],
     phases: &[bald_timing::PhaseSample],
     elf: bool,
@@ -279,35 +279,61 @@ fn write_reproduction(
     diagnostics: &Diagnostics,
     output_transaction: &OutputTransaction,
     args: &Args<'_>,
-    command: CommandLine<'_>,
+    command: CommandLine<'_, '_>,
     dependencies: &[std::path::PathBuf],
     elf: bool,
     path: &std::path::Path,
 ) -> AnyResult<()> {
+    use bald_args_common::InputKind;
     let remap = args.elf.optimization.input_remap();
-    let binary_inputs: Vec<_> = args
-        .common
-        .inputs
+    let mapped =
+        |path: &std::path::Path, at| remap.as_ref().and_then(|f| f(path, at)).unwrap_or_else(|| path.to_owned());
+    let inputs = &args.common.inputs;
+    let mut binary_inputs: Vec<_> = inputs
         .iter()
         .enumerate()
         .filter(|(_, input)| elf && input.binary)
-        .filter_map(|(position, input)| match &input.kind {
-            bald_args_common::InputKind::File(name) => {
-                let source = std::path::Path::new(name.as_ref());
-                Some((
-                    name.as_ref(),
-                    remap.as_ref().and_then(|f| f(source, position)).unwrap_or_else(|| source.to_owned()),
-                ))
-            }
-            bald_args_common::InputKind::ScriptFile(file) => file.path.to_str().map(|name| {
-                (name, remap.as_ref().and_then(|f| f(&file.path, position)).unwrap_or_else(|| file.path.clone()))
-            }),
-            bald_args_common::InputKind::NativeFile(_)
-            | bald_args_common::InputKind::Lib(_)
-            | bald_args_common::InputKind::Framework(_) => None,
+        .filter_map(|(position, input)| {
+            let path = match &input.kind {
+                InputKind::File(name) => std::path::Path::new(name.as_ref()),
+                InputKind::ScriptFile(file) => &file.path,
+                InputKind::NativeFile(_) | InputKind::Lib(_) | InputKind::Framework(_) => return None,
+            };
+            Some((path.to_str()?, mapped(path, position)))
         })
         .collect();
-    let mut replay_args: Vec<String> = command.argv.iter().map(|arg| (*arg).to_owned()).collect();
+    let syntax =
+        bald_reproduce::ResponseSyntax::Linker { driver: args.driver.grammar(), coff_output: args.pe.lld_link };
+    let found = command
+        .inputs
+        .and_then(|c| c.raw_libraries.as_deref())
+        .map(|found| found.with(|paths| paths.clone()))
+        .unwrap_or_default();
+    let mut replay_args = if !elf || found.is_empty() {
+        command.argv.iter().map(|arg| (*arg).to_owned()).collect()
+    } else {
+        let mut libraries = inputs
+            .iter()
+            .enumerate()
+            .filter_map(|(i, input)| {
+                let InputKind::Lib(name) = &input.kind else { return None };
+                Some((i, name.as_str()))
+            })
+            .peekable();
+        syntax.pin_inputs(command.argv, args.elf.linking.ld_lld, |name| {
+            let (index, _) = libraries.next_if(|(_, expected)| name == *expected)?;
+            let path = found.get(&index)?;
+            let spelling = path.to_str()?;
+            // Leave a search intact if its result could become an option or a response file.
+            if spelling.starts_with(['-', '@']) {
+                return None;
+            }
+            // GNU remaps the library request, LLD remaps the selected file.
+            let source = if args.elf.linking.ld_lld { mapped(path, index) } else { path.clone() };
+            binary_inputs.push((spelling, source));
+            Some(spelling.to_owned())
+        })
+    };
     if args.pe.lld_link {
         let mut directories = args.common.lib_dirs.clone();
         if !args.pe.lld_mingw
@@ -337,9 +363,9 @@ fn write_reproduction(
             output_transaction,
             args.common.chroot.as_deref(),
             elf,
-            bald_reproduce::ResponseSyntax::Linker { driver: args.driver.grammar(), coff_output: args.pe.lld_link },
+            syntax,
             &binary_inputs,
-            command.piped,
+            &command.inputs.map(|c| c.piped.all()).unwrap_or_default(),
             |file, error| {
                 diagnostics.warn(format_args!("--reproduce: cannot read {}: {error}", file.display()));
             },

@@ -16,7 +16,7 @@ pub fn complete_link(
     output_transaction: &OutputTransaction,
     args: &Args<'_>,
     named_output: &std::path::Path,
-    command: bald_driver_reports::CommandLine<'_>,
+    command: bald_driver_reports::CommandLine<'_, '_>,
     dependencies: &[std::path::PathBuf],
     phases: &[bald_timing::PhaseSample],
     done: Option<subprocess::Completion>,
