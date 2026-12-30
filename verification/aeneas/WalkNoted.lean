@@ -22,9 +22,9 @@ private theorem stricter_strict (a b : Nat) : stricter a b = SystemLink.strict a
 
 /-- If the linker listens to every symbol, the visibility is the strictest of all. -/
 theorem visible_strictest {policy : bald_resolve_binding.DefinitionPolicy} (all : policy.lld_duplicates = true ∨ policy.allow_multiple_def = false)
-    (os : List (Visit σ × Bool)) : Strictest (fun w => ∃ o ∈ os, told policy o.2 o.1.sym = w) (visible policy os) := by
+    (os : List (Visit σ × Bool)) : Strictest (fun w => ∃ o ∈ os, spoken policy o.2 o.1.sym = w) (visible policy os) := by
   have plain : ∀ (os : List (Visit σ × Bool)) (s : Nat × Bool), (os.foldl (hear policy) s).1 =
-      os.foldl (fun v o => SystemLink.strict v (told policy o.2 o.1.sym)) s.1 := by
+      os.foldl (fun v o => SystemLink.strict v (spoken policy o.2 o.1.sym)) s.1 := by
     intro os
     induction os with
     | nil => intro _; rfl
@@ -34,8 +34,8 @@ theorem visible_strictest {policy : bald_resolve_binding.DefinitionPolicy} (all 
       congr 1
       rcases all with h | h <;> simp [hear,h,stricter_strict]
   rw [visible,plain]
-  refine (strictest_fold (asks := fun (o : Visit σ × Bool) w => told policy o.2 o.1.sym = w) (fun o h => ?_) _ strictest_none).congr fun w _ => ?_
-  · exact (h.add (told policy o.2 o.1.sym)).congr fun u _ => by rw [eq_comm (a := u)]
+  refine (strictest_fold (asks := fun (o : Visit σ × Bool) w => spoken policy o.2 o.1.sym = w) (fun o h => ?_) _ strictest_none).congr fun w _ => ?_
+  · exact (h.add (spoken policy o.2 o.1.sym)).congr fun u _ => by rw [eq_comm (a := u)]
   · simp
 
 /-- File `f` of the Lean linker is this object. -/
@@ -123,7 +123,7 @@ theorem noted_exact (occurs : Occurs inputs on infos route sh) (same : SameObjec
     subst eq unw
     obtain ⟨x,there'⟩ : ∃ x, inputs.files.val[a].symbols.val[i]? = some x := ⟨_,List.getElem?_eq_getElem (by rw [occurs.sizes a _ file]; exact li)⟩
     rw [← v,seen,← same.others a i _ x _ file there' at_]
-    simp [told,look,there']
+    simp [spoken,look,there']
   · rintro ⟨⟨o,wrapped⟩,mo,v⟩
     have unw : wrapped = false := by
       obtain ⟨q,mq,made⟩ := List.mem_filterMap.mp mo
@@ -150,7 +150,7 @@ theorem noted_exact (occurs : Occurs inputs on infos route sh) (same : SameObjec
     obtain ⟨x,there'⟩ : ∃ x, inputs.files.val[a].symbols.val[i]? = some x :=
       ⟨_,List.getElem?_eq_getElem (by rw [occurs.sizes a _ file]; exact (Array.getElem?_eq_some_iff.mp mem).1)⟩
     rw [← v,seen,← same.others a i _ x z file there' mem]
-    simp [told,look,there']
+    simp [spoken,look,there']
 
 #print axioms noted_exact
 end bald_resolve_walk
