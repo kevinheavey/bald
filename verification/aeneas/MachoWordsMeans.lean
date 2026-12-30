@@ -66,12 +66,18 @@ def Patterns (ps : Option (alloc.vec.Vec (bald_symbol_pattern.bytes.BytePattern 
   | none => ws = []
   | some ps => ws ≠ [] ∧ List.Forall₂ (fun p w => ∃ v b, b.val = bytes v ∧ bald_symbol_pattern.bytes.BytePattern.parse b = ok (.Ok p) ∧ w = CoreLink.named v) ps.val ws
 
+/-- The platform. -/
+def Aimed (q : PlatformOptions) (o : MachoLink.Options) : Prop :=
+  q.variant = none ∧ q.sdk_version = none ∧ match o.platform with
+    | none => q.source = .Default ∧ o.exact = false
+    | some p => q.source = (if o.exact then .Explicit else .Legacy) ∧ (q.version.1.val,q.version.2.1.val,q.version.2.2.val) = (p.id,p.minimum,p.sdk)
+
 /-- Every setting that these options don't change keeps its value. -/
 def unchanged (m : MachoArgs (σ := σ)) : MachoArgs (σ := σ) :=
   { m with
     framework_dirs := .new _, arch := none, dead_strip := false, bundle := false, static_executable := false, objc_load := false, objc_stubs_small := false
     undefined := .Error, syslibroot := .new _, platform := ⟨(0#u32,0#u32,0#u32),none,none,.Default⟩, fixup_chains := none
-    exported_symbols := none, unexported_symbols := none, search_dylibs_first := false, dead_strippable_dylib := false
+    exported_symbols := none, no_exported_symbols := false, unexported_symbols := none, search_dylibs_first := false, dead_strippable_dylib := false
     stack_size := none, dynamic_lookup := .new _, dead_strip_dylibs := false, reexport_inputs := .new _, upward_inputs := .new _
     bundle_loader := none, no_adhoc_codesign := none, all_load := false, no_default_search := false, client_name := none
     force_load_swift_libs := false, export_dynamic := false, no_implicit_dylibs := false, headerpad := none, headerpad_max := false
@@ -89,10 +95,7 @@ structure Means (m : MachoArgs (σ := σ)) (s : State σ) (o : MachoLink.Options
   syntax_ : s.macho.ld64_syntax = true
   rest : unchanged s.macho = unchanged m
   arch : s.macho.arch = o.arch.map arch
-  platform : s.macho.platform.variant = none ∧ s.macho.platform.sdk_version = none ∧ match o.platform with
-    | none => s.macho.platform.source = .Default ∧ o.exact = false
-    | some p => s.macho.platform.source = (if o.exact then .Explicit else .Legacy) ∧
-      (s.macho.platform.version.1.val,s.macho.platform.version.2.1.val,s.macho.platform.version.2.2.val) = (p.id,p.minimum,p.sdk)
+  platform : Aimed s.macho.platform o
   kind : kind (requests s.common.mode).1 s.macho.bundle = o.kind ∧ (requests s.common.mode).2.2 = false ∧
     (s.macho.bundle = true → (requests s.common.mode).1 = true) ∧ s.macho.static_executable = false
   output : s.common.args.output = bytes o.output

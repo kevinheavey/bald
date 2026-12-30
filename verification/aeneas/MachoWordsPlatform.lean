@@ -133,8 +133,9 @@ theorem letter (text : Slice Std.U8) (limit : Std.U32) {x : Std.U8} {xs : List S
   rfl
 
 theorem platform_ok {w : String} {b : Slice Std.U8} (t : b.val = bytes w) {n : Nat}
-    (h : (match decimal w.toList, platformNames.lookup w with | some n, _ | none, some n => .ok n | _, _ => .error "") = (.ok n : CoreLink.Result Nat)) :
+    (h : MachoLink.Options.platformId w = .ok n) :
     ∃ r, platform_number b = ok r ∧ ∀ m, r = some m → m.val = n := by
+  unfold MachoLink.Options.platformId at h
   have full : ¬ b.val = [] := by
     intro e
     have : w = "" := bytes_inj (t.symm.trans e)

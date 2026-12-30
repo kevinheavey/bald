@@ -109,11 +109,14 @@ def hexadecimal (s : String) : Result Nat := do
   require (!digits.isEmpty && n < 2^64) s!"invalid number {s}"
   return n
 
-def readPlatform (name minimum sdk : String) : Result Platform := do
-  let id ← match decimal name.toList, platformNames.lookup name with
-    | some n, _ | none, some n => pure n
-    | _, _ => throw s!"unknown platform {name}"
-  return ⟨id,← readVersion minimum,← readVersion sdk⟩
+/-- The number of a platform, which may be spelled as one. -/
+def platformId (spelled : String) : Result Nat :=
+  match decimal spelled.toList, platformNames.lookup spelled with
+  | some n, _ | none, some n => .ok n
+  | none, none => .error s!"unknown platform {spelled}"
+
+def readPlatform (platform minimum sdk : String) : Result Platform := do
+  return ⟨← platformId platform,← readVersion minimum,← readVersion sdk⟩
 
 def request (o : Options) (r : Request) : Options := { o with requests := o.requests.push r }
 
