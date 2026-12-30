@@ -236,13 +236,10 @@ pub fn live_support(par: &bald_par::Par, objects: &[MachoObject]) -> Vec<AtomId>
 }
 
 fn is_root(object: &MachoObject, section: &MachoSection) -> bool {
-    // dyld acts on these by their type, whatever refers to them: it runs
-    // initializers and terminators, and replaces functions of other images.
-    let found = matches!(
-        section.sect_type(),
-        S_MOD_INIT_FUNC_POINTERS | S_MOD_TERM_FUNC_POINTERS | S_INTERPOSING | S_THREAD_LOCAL_INIT_FUNCTION_POINTERS
-    );
-    found
+    // dyld runs these, whatever refers to them. It finds interposing tables
+    // and thread-local initializers by type as well, but Apple's linkers drop
+    // those with subsections unless they are pinned.
+    matches!(section.sect_type(), S_MOD_INIT_FUNC_POINTERS | S_MOD_TERM_FUNC_POINTERS)
         || section.flags & S_ATTR_NO_DEAD_STRIP != 0
         || object.flags & MH_SUBSECTIONS_VIA_SYMBOLS == 0 && whole_without_subsections(section)
         || root_by_name(section)
@@ -262,7 +259,7 @@ fn root_by_name(section: &MachoSection) -> bool {
 /// ld64 strips nothing it parses as symbol-delimited content from an object
 /// without `MH_SUBSECTIONS_VIA_SYMBOLS` (`SymboledSection::dontDeadStrip`):
 /// without that promise it cannot know what an unreferenced piece is for,
-/// such as a section read by name at run time.
+/// such as an `__interpose` table or a section read by name at run time.
 /// Literal, pointer, string, unwind and ObjC list sections it splits by their
 /// own structure, so those still go when unreferenced.
 fn whole_without_subsections(section: &MachoSection) -> bool {
@@ -275,6 +272,8 @@ fn whole_without_subsections(section: &MachoSection) -> bool {
             | S_THREAD_LOCAL_REGULAR
             | S_THREAD_LOCAL_ZEROFILL
             | S_THREAD_LOCAL_VARIABLES
+            | S_INTERPOSING
+            | S_THREAD_LOCAL_INIT_FUNCTION_POINTERS
     );
     whole && section.flags & bald_macho_types::S_ATTR_DEBUG == 0 && !cut_by_structure(section)
 }

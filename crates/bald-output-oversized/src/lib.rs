@@ -25,35 +25,22 @@ pub fn oversized(prepared: u64, image: u64) -> bool {
     prepared >= image.saturating_mul(16) && prepared - image >= 32 << 20
 }
 
-/// Swap `opened`'s fresh, oversized working file for a new empty one under
-/// the same name; the old one is renamed aside (a `.bald-<pid>-` name the
-/// leftover sweep knows) and removed, with its mapping, on a thread of its own.
+/// Swap `opened`'s fresh, oversized working file for an empty one under
+/// the same name. Only releasing the mapping and closing the now unlinked
+/// file can be left to a thread the process might never run.
 /// Leaves `opened` as it was if any step fails.
 #[cfg(unix)]
 pub fn replace(opened: &mut OpenedOutput, transaction: &OutputTransaction, path: &Path) -> bool {
-    use std::os::unix::fs::OpenOptionsExt as _;
-    let Some(working) = transaction.staging().working_path(path) else {
-        return false;
-    };
-    let mut discard = working.clone().into_os_string();
-    discard.push("-discard");
-    let discard = std::path::PathBuf::from(discard);
-    if std::fs::rename(&working, &discard).is_err() {
-        return false;
-    }
-    let fresh = std::fs::OpenOptions::new().read(true).write(true).create_new(true).mode(0o777).open(&working);
-    let Ok(fresh) = fresh else {
-        let _ = std::fs::rename(&discard, &working);
+    let Some(fresh) = transaction.restart_prepared(path, &opened.file) else {
         return false;
     };
     let old = std::mem::replace(&mut opened.file, fresh);
     let map = opened.prepared_map.take();
     let free = move || {
-        let _ = std::fs::remove_file(&discard);
         drop(map);
         drop(old);
     };
-    // Without a thread, free it here.
+    // A failed spawn drops the closure and both handles here.
     let _ = std::thread::Builder::new().name("bald-discard".into()).spawn(free);
     true
 }

@@ -114,14 +114,14 @@ def State.frame (x : State) (f : ObjectFile) (k : Nat) (fixups : Std.HashMap Nat
   let program := c.contents.program ++ b.extract rest next
   return { x with records := x.records.push ⟨k,p,function,c.personality,lsda,length,program⟩ }
 
-/-- All records of section `k`. A length of zero ends them. -/
+/-- All records of section `k`. A length of zero is none. -/
 def section_ (f : ObjectFile) (k : Nat) (x : State) : Result (State × Section) := do
   let s := f.sections[k]!
   let fixups := s.fixups.foldl (fun (m : Std.HashMap Nat Fixup) q => m.insert q.offset q) {}
   let mut x := { x with commons := {}, added := #[] }
   for p in ← Read.frameCuts s.data do
     let size ← field s.data p 4
-    if size == 0 then break
+    if size == 0 then continue
     require (4 < size && size < 0xfffffff0) s!"unsupported size of the unwind record at {p}"
     let next := p+4+size
     if !fixups.contains (p+4) && (← field s.data (p+4) 4) == 0 then x ← x.common f k p next

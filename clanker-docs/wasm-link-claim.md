@@ -450,11 +450,13 @@ that it can change, so Rust's types say what the others would have to be read fo
 It holds from the state that `State::new` makes (`started`). If no archive or library is there, `direct` ends the first round before anything is recorded (`Ended`).
 
 What it asks of the steps is `Native`, for links without bitcode: they load what the reader of objects makes of the member, only add to the names, leave the table of definitions alone, reject no group, and compile nothing.
+`Native` is about the states of the steps that this link can have (`ours`), which each step has to keep: in a state with a rejected group, `reject` does more.
 **None of this is proved yet.** To see it in the code, read [steps.rs](../crates/bald-wasm-archive-resolve/src/archive_resolve/steps.rs): `reject` and `generate` do nothing without bitcode,
 and names are only ever added with `Names::intern`. The reader of archives owes that the names which it finds in a member are those that the file defines for others (`scanned`).
 
 Two premises are about files, and hold for what compilers make: no file has two COMDAT groups of one name (`Tidy.names`), and Bald adds no symbol of its own to an object (`Read.size`). It adds one if a
 file has several tables but no symbol for `__indirect_function_table`, which LLVM leaves out in some links with LTO and assembly. **Open:** that this reference does no harm.
+The reader also owes that a new object has no rejected groups (`Tidy.unrejected`). Only the choice of COMDAT groups for bitcode adds some.
 
 **Arranging the objects.** [`arrange`](../crates/bald-wasm-archive-rounds/src/arrange.rs) takes the replayed order and leaves out the objects of unreached members, decides on the COMDAT groups again
 if that can change one, and moves the objects and the table of definitions. `arrange_right` in [WasmArrange](../verification/aeneas/WasmArrange.lean) proves that this ends in `Arranged`, which `chosen_right` and
@@ -463,6 +465,11 @@ if that can change one, and moves the objects and the table of definitions. `arr
 
 - If the rounds end without a table of definitions, Bald looks for each definition once more (`select::definitions`). The theorems about [the winner](#the-definition-of-each-name) are not joined with that.
 - `archive_resolve` skips the replay if nothing can depend on it (`order` in [steps.rs](../crates/bald-wasm-archive-resolve/src/archive_resolve/steps.rs)): no member is loaded, no shared library is there, and so on. That the order is then the one on the command line is not proved.
+
+**An example.** [WasmSmallLink](../verification/aeneas/WasmSmallLink.lean) and [WasmSmallOrder](../verification/aeneas/WasmSmallOrder.lean) take one link through all of this: `main` calls `f`, which a member of an archive defines, and a second
+object has a COMDAT group. Every hypothesis of the theorems above is proved for it, given only that Bald's functions return, and running them in Lean shows that they do (`#guard`). [WasmModel](../verification/aeneas/WasmModel.lean) has the
+sets and maps for that. The example ends with `linked`: the call goes to the function of the member. `ordered` says that Bald's replay finds the link that the Lean linker selects.
+Looking for it showed that two hypotheses were wrong: `Sets` held for no set, and `Native` was about all states of the steps.
 
 **For the later stages.** `selected` in [WasmSelected](../verification/aeneas/WasmSelected.lean) reads Bald's objects, table of definitions and `resolve` as a `Selected`, and
 `selected_right` proves what `Selected.Fits` says about files, for links without `--wrap`: which symbol stands for which, and what it is. The reader of objects owes that a symbol of

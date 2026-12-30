@@ -383,3 +383,20 @@ PeRoleDefined	pe-section-gc	pe-comdat:src/lib.rs	Some(_) => false,	Some(_) => tr
 PeRoleSuffix	pe-section-gc	pe-comdat:src/lib.rs	Some((&name[at + 1..], true))	Some((&name[at..], true))	some [100, 1, 4, 100, 0, 7, 100]	some [100, 1, 4, 100, 0, 100, 100]	PeWalkRoles	function_exact
 PeRolePlain	pe-section-gc	pe-comdat:src/lib.rs	if !is_comdat(o, section) {	if is_comdat(o, section) {	some [100, 1, 4, 100, 0, 7, 100]	none	PeWalkRoles	settle_exact
 PeRoleNamed	pe-section-gc	pe-comdat:src/lib.rs	if !are_final(o, noted.len()) {	if are_final(o, noted.len()) {	some [100, 1, 4, 100, 0, 7, 100]	some [100, 0, 4, 100, 0, 100, 100]	PeWalkRoles	roles_exact
+ArchiveTable	coff	coff-archive:src/lib.rs	            | b"//"	            | b"/x"	some ("//", 3, true, 72)	some ("//", 3, false, 72)	ArchiveTables	linker_member_exact
+ArchiveSize	coff	ar:src/lib.rs	value.checked_mul(10)?	value.checked_mul(8)?	some ("a.o/", 12, false, 144)	some ("a.o/", 10, false, 142)	ArchiveHeader	prefix_run
+ArchiveNext	coff	ar:src/lib.rs	|next| next & !1	|next| next	some ("a.o/", 12, false, 144)	some ("a.o/", 12, false, 145)	ArchiveHeader	even_exact
+ArchiveImport	coff	coff-archive:src/lib.rs	prefix.u16_le::<2>() == 0xffff	prefix.u16_le::<2>() != 0xffff	some 2	some 1	ArchiveContents	contents_exact
+DirectivePlain	coff-directives	src/lib.rs	Some(colon) => (&rest[..colon], Some(&rest[colon + 1..])),	Some(colon) => (&rest[..colon], Some(&rest[colon..])),	"export=f,DATA|merge=.a=.b:c|=lib|x"	"export=:f,DATA|merge=:.a=.b:c|=lib|x"	DirectiveReads	options_exact
+DirectiveZero	coff-directives	src/lib.rs	b' ' | b'\t' | b'\r' | b'\n' | 0)	b' ' | b'\t' | b'\r' | b'\n')	"a|b"	"a\x00/b"	DirectiveRuns	separator_exact
+DirectiveQuoted	coff-directives	src/lib.rs	if token.is_empty() {	if token.len() == 1 {	"a=b c|d=e|f=g h"	"a=b c|=|d=e|f=g h"	DirectiveReads	options_exact
+DirectiveMarks	coff-directives	src/lib.rs	at += 2;	at += 1;	"a=b\"c d|e"	"a=b\"c|=d /e"	DirectiveTokens	quoted_token
+DirectiveEven	coff-directives	src/lib.rs	while end < data.len() && data[end] == b'\\' {	while end < data.len() && data[end] == b'\\' && end == at {	"a=\\\\b c|d"	"a=\\\\\\\"b|=c /d"	DirectiveRuns	backslashes_exact
+DirectiveInside	coff-directives	src/lib.rs	byte == b'\\' as usize || byte == b'"' as usize;	byte == b'\\' as usize;	"a=\\\\b \\\"c|d"	"=\"/a:\\\\b|=\\\"c\"|d"	DirectiveRuns	table_exact
+KindName	coff-directive-option	src/lib.rs	Self::Merge => b"merge",	Self::Merge => b"exports",	[some 2, some 256, none, none]	[some 2, none, some 256, none]	DirectiveNames	kind_exact
+KindPlaces	coff-directive-option	src/lib.rs	if self.mask & options != 0 { &self.kinds[..] }	if self.mask & options == options { &self.kinds[1..] }	[[2, 3], [0, 4], [2, 3, 5], []]	[[1, 2], [3], [1, 2, 4], []]	DirectiveNames	lookup_exact
+AskedNames	pe-export-request	src/lib.rs	Some(0) if !spec[1..].contains(&b'.') => (&spec[1..], &spec[1..], false),	Some(0) => (&spec[1..], &spec[1..], false),	["f=f", "f=g", "f>a.b.c", "f=f", "no", "no", "f=a=b", "no"]	["f=f", "f=g", "f>a.b.c", "f=f", "a.b=a.b", "no", "f=a=b", "no"]	ExportWords	names_exact
+AskedMarks	pe-export-request	src/lib.rs	attributes.data = true;	attributes.constant = true;	["f=f data", "f=f@3 data private", "no", "f=f constant", "no"]	["f=f constant", "f=f@3 private constant", "no", "f=f constant", "no"]	ExportWords	attribute_exact
+AskedOrdinals	pe-export-request	src/lib.rs	u16::from_str_radix(digits, radix).ok()	u16::from_str_radix(text, 10).ok()	["f=f@8", "f=f#31", "f=f@4", "no"]	["f=f@10", "no", "f=f@4", "no"]	OrdinalWords	ordinal_exact
+AskedForward	pe-export-request	src/lib.rs	if dot.is_some() {	if dot.is_none() {	["f>a.b", "f=g"]	["f=a.b", "f>g"]	ExportWords	request_exact
+AskedMore	pe-export-request	src/lib.rs	{ after } else { None }	{ None } else { after }	["f=f data private"]	["f=f data"]	ExportWords	attributes_exact

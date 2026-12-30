@@ -28,13 +28,16 @@
 "alloc.vec.Vec.append" = "fun x y => if h : x.val.length + y.val.length ≤ Std.Usize.max then ok (.from (x.val ++ y.val) (by simpa using h), alloc.vec.Vec.new _) else fail .undef"
 
 [coff]
-roots = ["crate::ParsedHeaders::read", "crate::ParsedHeaders::decode_symbols", "crate::CoffObject::weak_external", "crate::CoffObject::symbol_name", "crate::CoffObject::relocs", "crate::ParsedHeaders::finish", "crate::CoffObject::section_name_at", "crate::CoffObject::section_data", "bald_coff_archive::parse_short_import_ref"]
-include = ["bald_binary_read::_", "bald_coff_types::_", "bald_coff_index::_", "bald_coff_archive::is_bigobj", "bald_coff_archive::is_msvc_gl", "bald_coff_archive::MSVC_GL_CLASS", "bald_coff_archive::parse_short_import_ref", "bald_coff_archive::ShortImportRef", "bald_coff_archive::nul_terminated", "bald_coff_archive::IMPORT_TYPE_CONST", "bald_coff_archive::IMPORT_NAME_ORDINAL", "bald_coff_archive::IMPORT_NAME_EXPORTAS"]
-opaque = ["bald_coff_index::section_headers::_::read", "bald_coff_index::ahead::_", "crate::_::note"]
+roots = ["crate::ParsedHeaders::read", "crate::ParsedHeaders::decode_symbols", "crate::CoffObject::weak_external", "crate::CoffObject::symbol_name", "crate::CoffObject::relocs", "crate::ParsedHeaders::finish", "crate::CoffObject::section_name_at", "crate::CoffObject::section_data", "bald_coff_archive::parse_short_import_ref", "bald_coff_archive::stored", "bald_coff_archive::contents", "bald_coff_archive::is_linker_member"]
+include = ["bald_binary_read::_", "bald_coff_types::_", "bald_coff_index::_", "bald_coff_archive::is_bigobj", "bald_coff_archive::is_msvc_gl", "bald_coff_archive::MSVC_GL_CLASS", "bald_coff_archive::parse_short_import_ref", "bald_coff_archive::ShortImportRef", "bald_coff_archive::nul_terminated", "bald_coff_archive::stored", "bald_coff_archive::contents", "bald_coff_archive::is_linker_member", "bald_coff_archive::Stored", "bald_coff_archive::Member", "bald_coff_archive::IMAGE_FILE_MACHINE_ARM64X", "bald_ar::_", "bald_coff_archive::IMPORT_TYPE_CONST", "bald_coff_archive::IMPORT_NAME_ORDINAL", "bald_coff_archive::IMPORT_NAME_EXPORTAS"]
+opaque = ["bald_coff_index::section_headers::_::read", "bald_coff_index::ahead::_", "crate::_::note", "bald_coff_archive::spelled_size"]
 cases = "CoffCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], LoopRounds = [], CoffRecords = ["row_exact", "decode_exact", "at_exact", "marks_exact", "new_exact"], CoffRelocs = ["parse_exact"], CoffSymbols = ["end_exact"], CoffNames = ["title_exact"], CoffDeclare = ["declare_exact"], CoffComdats = ["note_exact"], CoffLoop = [], CoffWalk = ["all_rounds"], CoffTable = ["finished"], CoffDecode = ["symbols_exact"], CoffHeader = ["header_exact"], CoffStrings = ["strings_exact", "last_zero"], CoffOpen = ["open_exact"], MarkHot = [], CoffLong = ["set_exact", "get_exact", "rank_exact"], CoffDigits = ["digits_exact", "digit_exact"], CoffInline = ["inline_exact"], CoffTitles = ["titled_exact", "spelled_exact"], CoffNamed = ["finish_exact", "name_exact"], CoffSections = ["headers_exact", "data_exact", "relocs_exact", "record_exact"], CoffGroups = ["all_entries", "group_exact"], CoffWeak = ["weak_exact", "first_exact"], CoffReads = ["section_exact", "object_exact"], ShortImport = ["cut_exact", "import_exact"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], LoopRounds = [], CoffRecords = ["row_exact", "decode_exact", "at_exact", "marks_exact", "new_exact"], CoffRelocs = ["parse_exact"], CoffSymbols = ["end_exact"], CoffNames = ["title_exact"], CoffDeclare = ["declare_exact"], CoffComdats = ["note_exact"], CoffLoop = [], CoffWalk = ["all_rounds"], CoffTable = ["finished"], CoffDecode = ["symbols_exact"], CoffHeader = ["header_exact"], CoffStrings = ["strings_exact", "last_zero"], CoffOpen = ["open_exact"], MarkHot = [], CoffLong = ["set_exact", "get_exact", "rank_exact"], CoffDigits = ["digits_exact", "digit_exact"], CoffInline = ["inline_exact"], CoffTitles = ["titled_exact", "spelled_exact"], CoffNamed = ["finish_exact", "name_exact"], CoffSections = ["headers_exact", "data_exact", "relocs_exact", "record_exact"], CoffGroups = ["all_entries", "group_exact"], CoffWeak = ["weak_exact", "first_exact"], CoffReads = ["section_exact", "object_exact"], ShortImport = ["cut_exact", "import_exact"], ArchiveHeader = ["prefix_run", "decimal_exact", "marked_exact", "even_exact", "stored_exact"], NameTests = [], ArchiveTables = ["linker_member_exact", "known", "member_exact"], ArchiveContents = ["contents_exact"], ArchiveExample = ["taken", "found"] }
 
 [coff.models]
+"bald_coff_archive.spelled_size" = "fun _ _ => fail .panic"
+"std.path.Path" = "Unit"
+"core.slice.ascii.SliceU8.trim_ascii_end" = "fun s => ok (.from (s.val.reverse.dropWhile fun b => decide (b.val = 32 ∨ b.val = 9 ∨ b.val = 10 ∨ b.val = 12 ∨ b.val = 13)).reverse (by rw [List.length_reverse]; exact (List.dropWhile_sublist _).length_le.trans (by rw [List.length_reverse]; exact s.property)))"
 "core.slice.Slice.last" = "fun s => ok s.val.getLast?"
 "I32.Insts.CoreConvertFromU16.from" = "fun x => ok (UScalar.hcast .I32 x)"
 "I32.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from" = "fun x => ok (if x.val < 2^31 then .Ok (UScalar.hcast .I32 x) else .Err ())"
@@ -74,6 +77,55 @@ modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFi
 "memchr_1.memchr.memchr" = "fun x s => ok (if h : s.val.findIdx (· == x) < s.val.length then some (Usize.ofNatCore (s.val.findIdx (· == x)) (by have := h.le.trans s.property; scalar_tac)) else none)"
 "memchr_1.memchr.memrchr" = "fun x s => ok (if h : s.val.reverse.findIdx (· == x) < s.val.length then some (Usize.ofNatCore (s.val.length - 1 - s.val.reverse.findIdx (· == x)) (by have := s.property; scalar_tac)) else none)"
 "bald_coff_index.section_headers.SectionHeaders.read" = "fun data offset count => ok (if h : offset.val + 40*count.val ≤ data.val.length then some (.Borrowed (.from ((List.range count.val).map fun i => let b := fun k => data.val.getD (offset.val + 40*i + k) 0#u8; let half := fun k => core.num.U16.from_le_bytes (Array.make 2#usize [b k, b (k+1)]); let word := fun k => core.num.U32.from_le_bytes (Array.make 4#usize [b k, b (k+1), b (k+2), b (k+3)]); { «name» := Array.make 8#usize [b 0, b 1, b 2, b 3, b 4, b 5, b 6, b 7], virtual_size := word 8, virtual_address := word 12, size_of_raw_data := word 16, pointer_to_raw_data := word 20, pointer_to_relocations := word 24, pointer_to_line_numbers := word 28, number_of_relocations := half 32, number_of_line_numbers := half 34, characteristics := word 36 }) (by simp; have := data.property; scalar_tac))) else none)"
+
+[coff-directives]
+roots = ["crate::directives", "{impl core::iter::traits::iterator::Iterator for crate::Directives<_>}::next"]
+modules = { Straight = [], StubBytes = [], LinkBytes = [], LoopRounds = [], DirectiveWords = [], DirectiveRuns = ["separator_exact", "table_exact", "backslashes_exact"], DirectiveTokens = ["quoted_token", "token_exact"], DirectiveReads = ["options_exact"] }
+cases = "DirectiveCases"
+
+[coff-directives.models]
+"core.option.Option.get_or_insert_with" = "fun o f => match o with | some x => ok (x, some) | none => do let x ← opsfunctionFnOnceFTupleTInst.call_once f (); ok (x, some)"
+"alloc.borrow.Cow.Borrowed.constructor" = "fun x => ok (.Borrowed x)"
+"P.Insts.CoreOpsFunctionFnOnceTupleSharedABCow.call_once" = "fun f x => f x"
+"memchr_1.memchr.memchr2" = "fun x y s => ok (if h : s.val.findIdx (fun b => b == x || b == y) < s.val.length then some (Usize.ofNatCore (s.val.findIdx fun b => b == x || b == y) (by have := h.le.trans s.property; scalar_tac)) else none)"
+
+[coff-directive-option]
+roots = ["crate::DirectiveOption::of", "crate::DirectiveOption::mask", "crate::DirectiveKinds::of", "crate::DirectiveKinds::positions"]
+modules = { Straight = [], LoopRounds = [], ByteText = [], DirectiveNames = ["known_exact", "kind_exact", "lookup_exact"], DirectiveNameExample = ["third"] }
+cases = "DirectiveNameCases"
+
+[coff-directive-option.models]
+"core.slice.ascii.SliceU8.eq_ignore_ascii_case" = "fun s t => ok (decide (s.val.map core.str.lowerAscii = t.val.map core.str.lowerAscii))"
+"core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.size_hint" = "fun _ => fail .undef"
+
+[pe-export-request]
+roots = ["crate::parse_export"]
+include = ["bald_args_spelling::auto_radix_digits", "bald_pe_write_types::ExportTarget", "bald_pe_write_types::ExportRenames", "bald_pe_write_types::_"]
+modules = { Straight = [], StubBytes = [], ByteText = [], CliText = [], LiteralText = [], WordText = [], OwnedText = [], OrdinalWords = ["ordinal_exact"], ExportWords = ["names_exact", "attribute_exact", "attributes_exact", "request_exact"], LoopRounds = [], ExportWordExample = ["exported"] }
+cases = "ExportWordCases"
+
+[pe-export-request.models]
+"core.num.U16.from_str_radix" = "fun s r => do let v ← core.num.U64.from_str_radix s r; ok (match v with | .Ok n => if h : n.val < 2^16 then .Ok (.ofNatCore n.val h) else .Err ⟨.PosOverflow⟩ | .Err e => .Err e)"
+"bstr.bstring.BString" = "alloc.vec.Vec Std.U8"
+"bald_pe_export_request.ExportRequest" = "arbitrary"
+"bstr.bstring.BString.Insts.CoreConvertFromSharedASliceU8.from" = "fun s => alloc.slice.Slice.to_vec core.clone.CloneU8 s"
+"bstr.bstring.BString.Insts.CoreCloneClone.clone" = "fun v => ok v"
+"bstr.bstring.BString.Insts.CoreFmtDisplay.fmt" = "fail"
+"alloc.string.String.Insts.CoreFmtDebug.fmt" = "fail"
+"anyhow.error.Error.msg" = "fun _ => ok ()"
+"anyhow.context.ext.StdError.Blanket.ext_context" = "fun _ _ => ok ()"
+"anyhow.Error.Insts.AnyhowContextExtStdError.ext_context" = "fun _ _ => ok ()"
+"core.result.Result.Insts.AnyhowContext.with_context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())"
+"bald_error.unsupported" = "fun _ => ok ()"
+"core.str.converts.from_utf8" = "fun s => ok (if (Str.utf8 s).validateUTF8 then .Ok s else .Err ())"
+"core.str.error.Utf8Error" = "Unit"
+"core.str.error.Utf8Error.Insts.CoreFmtDebug.fmt" = "fail"
+"core.str.error.Utf8Error.Insts.CoreFmtDisplay.fmt" = "fail"
+"Shared0Slice.Insts.CoreDefaultDefault.default" = "ok (Slice.new T)"
+"core.slice.ascii.SliceU8.eq_ignore_ascii_case" = "fun s t => ok (decide (s.val.map core.str.lowerAscii = t.val.map core.str.lowerAscii))"
+"memchr_1.memchr.memchr" = "fun x s => ok (if h : s.val.findIdx (· == x) < s.val.length then some (Usize.ofNatCore (s.val.findIdx (· == x)) (by have := h.le.trans s.property; scalar_tac)) else none)"
+"memchr_1.memchr.memrchr" = "fun x s => ok (if h : s.val.reverse.findIdx (· == x) < s.val.length then some (Usize.ofNatCore (s.val.length - 1 - s.val.reverse.findIdx (· == x)) (by have := s.property; scalar_tac)) else none)"
+"memchr_1.memchr.memchr2" = "fun x y s => ok (if h : s.val.findIdx (fun b => b == x || b == y) < s.val.length then some (Usize.ofNatCore (s.val.findIdx fun b => b == x || b == y) (by have := h.le.trans s.property; scalar_tac)) else none)"
 
 [pe-directory-merge]
 roots = ["crate::place_alias", "crate::pack"]
@@ -636,7 +688,7 @@ include = ["bald_pe_write_types::_", "bald_pe_gnu_reach::keep::section", "bald_p
 labels = true
 arbitrary = true
 cases = "PeWalkCases"
-modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], PartialLoop = [], SpelledOrder = [], PeKeepNames = ["keeps"], PeNameChains = ["chain_end", "chain_follow"], PeBindSearch = ["step_says", "resolve_finds", "resolve_at_finds"], PeWalkMarks = ["closed"], PeWalkVisit = ["visit_exact"], PeWalkStep = ["follow_exact"], PeBindRows = ["add_exact", "section_exact", "define_exact", "first_right", "known_exact", "imported_exact", "drop_exact"], PeWalkExpand = ["children_exact", "expand_exact"], PeWalkRun = ["scope_exact"], PeWalkRows = ["rows_exact"], PeWalkStart = ["sections_exact", "fixed_exact", "queue_exact"], SplitDollar = ["split_first"], PeWalkRoles = ["function_exact", "texts_exact", "settle_exact", "fragments_exact", "defined_exact", "roles_exact", "Right.none_", "Right.parent"], PeWalkStage = ["walk_closed", "walk_refers", "Began.section", "Graded.roles", "fixed_starts", "Asks.wanted", "walk_keeps"], PeWalkCases = [] }
+modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], PartialLoop = [], SpelledOrder = [], PeKeepNames = ["keeps"], PeNameChains = ["chain_end", "chain_follow"], PeBindSearch = ["step_says", "resolve_finds", "resolve_at_finds"], PeWalkMarks = ["closed"], PeWalkVisit = ["visit_exact"], PeWalkStep = ["follow_exact"], PeBindRows = ["add_exact", "section_exact", "define_exact", "first_right", "known_exact", "imported_exact", "drop_exact"], PeWalkExpand = ["children_exact", "expand_exact"], PeWalkRun = ["scope_exact"], PeWalkRows = ["rows_exact"], PeWalkStart = ["sections_exact", "fixed_exact", "queue_exact"], SplitDollar = ["split_first"], PeWalkRoles = ["function_exact", "texts_exact", "settle_exact", "fragments_exact", "defined_exact", "roles_exact", "Right.none_", "Right.parent"], PeWalkStage = ["walk_closed", "walk_refers", "Began.section", "Graded.roles", "fixed_starts", "Asks.wanted", "walk_keeps"], PeWalkCases = [], PeBindExamples = ["first", "added", "chosen", "imports", "defined", "dropped", "by_id"] }
 
 [pe-section-gc.models]
 "core.option.Option.get_or_insert_with" = "fun o f => match o with | some x => ok (x, some) | none => do let x ← opsfunctionFnOnceFTupleTInst.call_once f (); ok (x, some)"

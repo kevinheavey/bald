@@ -384,7 +384,29 @@ What is left before `Selected.Fits.same` follows:
 An import library has a short record for each function of its DLL. `import_exact` in [ShortImport](../verification/aeneas/ShortImport.lean) says that Bald reads one as the Lean linker does, if both accept it: machine, library,
 symbol, whether it is code or data, and the name or number that the program asks the DLL for. Bald reads an ARM64EC record by its plain name, which the Lean linker doesn't know.
 
-What is left: that both find the same members in an archive, `.drectve`, and definition files.
+`member_exact` in [ArchiveTables](../verification/aeneas/ArchiveTables.lean) is about one header of an archive that isn't thin: both take it for a table of the archive itself or for a member with the same bytes, and go on
+at the same place. It asks that the header is as tools write it, padded with spaces and without the long names of BSD tools. `contents_exact` in [ArchiveContents](../verification/aeneas/ArchiveContents.lean) says that both
+take a member for an object, or both for an import record.
+
+What is left:
+
+- The loop over the headers in `bald_coff_archive::walk`, which also reads the symbol index, and thin archives.
+- What the options of a `.drectve` section other than exports and those about the headers mean. Definition files.
+- `-export` in the objects of a MinGW link, which Bald reads with other code.
+
+### Reading `.drectve`
+
+An object can ask for exports, libraries and more in the text of a `.drectve` section. `options_exact` in [DirectiveReads](../verification/aeneas/DirectiveReads.lean) says that `bald_coff_directives` finds the options in a text that the
+Lean linker finds, in the same order and each with the same name and value. It asks nothing of the text. [DirectiveTokens](../verification/aeneas/DirectiveTokens.lean) does one word: Bald goes over whole runs of bytes and copies
+a word only if quotation marks need it, and the Lean linker goes one character at a time. The proof is about Bald's plain search for the end of a run. A test compares the one with SSE2 to it.
+
+Bald looks for some kinds of options in every object, so it keeps a table with the kind of each. `kind_exact` in [DirectiveNames](../verification/aeneas/DirectiveNames.lean) says that a name means the option with that name in lower case, as
+in the Lean linker, and `lookup_exact` that a search gives the place and kind of each option that was asked for, in order.
+
+`request_exact` in [ExportWords](../verification/aeneas/ExportWords.lean) is about the value of `/export`: if both take it, they agree on the name, the symbol or the name in another DLL that it stands for, the ordinal, whether it has only that, and
+`DATA`, `CONSTANT` and `PRIVATE`. The Lean linker takes no `EXPORTAS`. Ordinals can have the prefixes of C there, `@010` is 8 ([OrdinalWords](../verification/aeneas/OrdinalWords.lean)). In a definition file that is so for GNU ld, and LLD reads 10.
+
+If an object has several such sections, LLD obeys only the last and GNU ld only the first (`ObjectFile.words`). That Bald does so is tested, not proved.
 
 ### Base relocations
 

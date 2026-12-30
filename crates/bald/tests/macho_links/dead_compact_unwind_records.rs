@@ -163,6 +163,93 @@ fn eh_frame_inputs_leave_no_terminator_between_them() {
     }
 }
 
+/// Zeros before or between the records of one object do not hide what follows, its own
+/// frames or a later object's, in a final link or `-r`. ld64.lld drops the
+/// records after them, so that their functions do not unwind.
+#[test]
+fn zeros_among_an_objects_frames_hide_no_later_frame() {
+    let Some(t) = Md::with_tools() else { return };
+    let cie = |k: u32| {
+        format!(
+            "Lcie{k}: .long 20\n.long 0\n.byte 1\n.asciz \"zR\"\n.byte 1, 0x78, 30, 1, 0x10, 0xc, 31, 0\n\
+             .p2align 3\n"
+        )
+    };
+    let fde = |name: &str, k: u32| {
+        format!(".long 28\nLp{k}: .long Lp{k}-Lcie{k}\n.quad {name}-.\n.quad 8\n.byte 0, 0x44, 0xe, 16\n.p2align 3\n")
+    };
+    let object = |file: &str, names: [&str; 2], before: &str, between: &str| {
+        let mut source = String::from(".text\n");
+        for name in names {
+            source += &format!(".globl {name}\n.p2align 2\n{name}: nop\nret\n");
+        }
+        source += ".section __TEXT,__eh_frame,coalesced,no_toc+strip_static_syms+live_support\n.p2align 3\n";
+        source += &(before.to_owned() + &cie(0) + &fde(names[0], 0) + between + &cie(1) + &fde(names[1], 1));
+        t.cc(file, &(source + ".subsections_via_symbols\n"))
+    };
+    let inputs = [
+        object("split.s", ["_a", "_b"], "", ".quad 0\n"),
+        object("late.s", ["_c", "_d"], ".quad 0\n", ""),
+        object("both.s", ["_e", "_f"], ".quad 0\n", ".quad 0\n"),
+        object("plain.s", ["_g", "_h"], "", ""),
+    ];
+    let inputs: Vec<&std::path::Path> = inputs.iter().map(|path| path.as_path()).collect();
+    let base = ["-arch", "arm64", "-platform_version", "macos", "11.0", "11.0"];
+    let image = t.link_to_ok("split.dylib", &inputs, &[&base[..], &["-dylib"]].concat());
+    let split = t.link_to_ok("alone.dylib", &inputs[..1], &[&base[..], &["-dylib"]].concat());
+    let late = t.link_to_ok("late.dylib", &inputs[1..], &[&base[..], &["-dylib"]].concat());
+    let partial = t.link_to_ok("split.o", &inputs, &[&base[..], &["-r"]].concat());
+    for (output, functions) in [(&image, 8), (&split, 2), (&late, 6), (&partial, 8)] {
+        let bytes = std::fs::read(output).unwrap();
+        let eh = macho_sections(&bytes).1.into_iter().find(|s| s.name == "__eh_frame").unwrap();
+        let section = &bytes[eh.file_offset as usize..][..eh.size as usize];
+        let (mut at, mut found) = (0, 0);
+        while at + 4 <= section.len() {
+            let length = Le::get_at::<u32>(section, at) as usize;
+            assert_ne!(length, 0, "{}: a zero word at {at:#x}", output.display());
+            found += usize::from(Le::get_at::<u32>(section, at + 4) != 0);
+            at += 4 + length;
+        }
+        assert_eq!(found, functions, "{}", output.display());
+    }
+    let entries = unwind_entries(&image);
+    for name in ["_a", "_b", "_c", "_d", "_e", "_f", "_g", "_h"] {
+        let at = sym_addr(&image, name);
+        assert!(entries.iter().any(|&(offset, encoding)| offset == at && encoding >> 24 == 3), "{name}: {entries:x?}");
+    }
+}
+
+/// An assembler can leave a function's length (here because of the alignment
+/// after it) in `__eh_frame` to the linker,
+/// as the distance between two symbols. The room for `__unwind_info` must not
+/// depend on the field before that.
+#[test]
+fn an_unwind_record_can_have_a_relocated_length() {
+    let Some(t) = Md::with_tools() else { return };
+    let object = |file: &str, [first, second]: [&str; 2]| {
+        t.cc(
+            file,
+            &format!(
+                ".text\n.globl {first}\n.p2align 2\n{first}: nop\nret\n.globl {second}\n.p2align 2\n{second}: nop\nret\nLend:\n\
+                 .section __TEXT,__eh_frame,coalesced,no_toc+strip_static_syms+live_support\n.p2align 3\n\
+                 Lcie: .long 20\n.long 0\n.byte 1\n.asciz \"zR\"\n.byte 1, 0x78, 30, 1, 0x10, 0xc, 31, 0\n.p2align 3\n\
+                 .long 28\nLp0: .long Lp0-Lcie\n.quad {first}-.\n.quad {second}-{first}\n.byte 0, 0x44, 0xe, 16\n.p2align 3\n\
+                 .long 28\nLp1: .long Lp1-Lcie\n.quad {second}-.\n.quad Lend-{second}\n.byte 0, 0x44, 0xe, 16\n.p2align 3\n\
+                 .subsections_via_symbols\n"
+            ),
+        )
+    };
+    let inputs = [object("one.s", ["_a", "_b"]), object("two.s", ["_c", "_d"])];
+    let inputs: Vec<&std::path::Path> = inputs.iter().map(|path| path.as_path()).collect();
+    let base = ["-arch", "arm64", "-platform_version", "macos", "11.0", "11.0", "-dylib"];
+    let image = t.link_to_ok("lengths.dylib", &inputs, &base);
+    let entries = unwind_entries(&image);
+    for name in ["_a", "_b", "_c", "_d"] {
+        let at = sym_addr(&image, name);
+        assert!(entries.iter().any(|&(offset, encoding)| offset == at && encoding >> 24 == 3), "{name}: {entries:x?}");
+    }
+}
+
 /// `ld -r` output names a global function's record by symbol. Merging two
 /// such objects, the losing weak copy's record must go with its body: kept,
 /// it named the winner, and its shorter extent cut the winner's unwind

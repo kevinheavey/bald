@@ -153,13 +153,22 @@ fn quoted_run(data: &[u8]) -> usize {
     prefix + memchr::memchr2(b'\\', b'"', &data[prefix..]).unwrap_or(data.len() - prefix)
 }
 
+/// How many backslashes follow each other from `at` on.
+const fn backslashes(data: &[u8], at: usize) -> usize {
+    let mut end = at;
+    while end < data.len() && data[end] == b'\\' {
+        end += 1;
+    }
+    end - at
+}
+
 // Keep quote-state work out of the common borrowed-token scan.
 #[inline(never)]
 fn quoted(data: &[u8], mut at: usize, out: &mut Vec<u8>) -> usize {
     while at < data.len() {
         let byte = data[at];
         if byte == b'\\' {
-            let run = data[at..].iter().take_while(|&&b| b == b'\\').count();
+            let run = backslashes(data, at);
             if data.get(at + run) == Some(&b'"') {
                 out.resize(out.len() + run / 2, b'\\');
                 at += run;
@@ -218,7 +227,7 @@ fn token(data: &[u8], start: usize) -> (usize, Cow<'_, [u8]>) {
             break;
         }
         if byte == b'\\' {
-            let run = data[at..].iter().take_while(|&&b| b == b'\\').count();
+            let run = backslashes(data, at);
             if data.get(at + run) == Some(&b'"') {
                 let out = out.get_or_insert_with(|| data[start..at].to_vec());
                 out.resize(out.len() + run / 2, b'\\');

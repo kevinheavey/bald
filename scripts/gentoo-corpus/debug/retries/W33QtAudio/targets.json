@@ -1,0 +1,32 @@
+{
+  "media-sound/kmetronome-1.4.1": {
+    "output": "kmetronome",
+    "archive": "kmetronome-1.4.1.tar.bz2",
+    "sha256": "14956648cbb4283a2af031d1c711b21d041f94f0af1f587e59db15f7070f00f0",
+    "plan_sha256": "9512daf65895d784b5d97394c38d9bcecc13069b34153c7f5d8c30f3ba5ce3c4"
+  },
+  "media-sound/qjackctl-1.0.4": {
+    "output": "qjackctl",
+    "archive": "qjackctl-1.0.4.tar.gz",
+    "sha256": "e3eb6f989d947dcd97b4fe774294347106a0a6829c0480a965393ebca97514ae",
+    "plan_sha256": "ac93b02757bb8777cc61bdd5422fca5c1b674c64a4376569ea90f0b6bbaffa3d"
+  },
+  "media-sound/qmidiarp-0.7.2": {
+    "output": "qmidiarp",
+    "archive": "qmidiarp-0.7.2.tar.gz",
+    "sha256": "686dbdb0d0fc5bd9a113f3530ace7a0c4e899992953710562a80071fc506cc36",
+    "plan_sha256": "ef70846fa5a5c8a4e70bd6217fdeb6217feeaf2a080801ad3069eb56f766b417"
+  },
+  "media-sound/qsynth-1.0.2-r1": {
+    "output": "qsynth",
+    "archive": "qsynth-1.0.2.tar.gz",
+    "sha256": "48730f999300942f4be4401e71a64d074a569ead2179e0fc6dc6e129e23e60ea",
+    "plan_sha256": "f0c408dc23b10b9a8f756554bfa69045a689a95cb79ade0571c5c594494a4a0c"
+  },
+  "media-sound/vmpk-0.9.1-r1": {
+    "output": "vmpk",
+    "archive": "vmpk-0.9.1.tar.bz2",
+    "sha256": "3bfb888355aae87c2dec9e409285d0b21061acaad075f5536dbf2aafbb6d48dc",
+    "plan_sha256": "bbec3e21bee61559dddd1889ff85819a568829d9fc0734d2619cc4c5abd5b046"
+  }
+}

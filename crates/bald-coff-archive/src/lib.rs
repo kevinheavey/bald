@@ -416,62 +416,27 @@ fn walk<'a, const LEADING: bool>(
     let mut names = Vec::new();
     let mut at_eof = false;
     while off < stop {
-        let header = bald_ar::Header::at(data, off).map_err(|error| match error {
-            bald_ar::HeaderError::Truncated => {
-                anyhow::anyhow!("truncated archive member header at {off:#x}")
-            }
-            bald_ar::HeaderError::InvalidTrailer => {
-                anyhow::anyhow!("invalid archive member header at {off:#x}")
-            }
-        })?;
-        let name_bytes = header.name_field().trim_ascii_end();
-        let name = std::str::from_utf8(name_bytes).unwrap_or("<native-name>");
-        // Digits then spaces, as every archiver writes, without UTF-8
-        // checks; anything else takes the general parse and its errors.
-        let size = match bald_ar::decimal_field(header.size_field()) {
-            Some(size) => size,
-            None => {
-                let size_text =
-                    std::str::from_utf8(header.size_field()).context("archive member size is not ASCII")?.trim();
-                size_text.parse().with_context(|| format!("invalid archive member size `{size_text}` at {off:#x}"))?
-            }
-        };
-        let body_off = header.body_start();
-        let external = thin && !matches!(name, "/" | "//" | "/SYM64/" | "/<ECSYMBOLS>/" | "");
-        let stored_size = if external { 0 } else { size };
-        let body = bald_ar::member_body(data, body_off, stored_size)
-            .with_context(|| format!("archive member at {off:#x} extends past end of file"))?;
-        let (name, name_bytes, body) = if name.starts_with("#1/") && !thin {
-            let member = header.regular_member(data, long_names).context("invalid BSD archive inline member name")?;
-            let bytes = member.name.unwrap_or_default();
-            let name = std::str::from_utf8(bytes).unwrap_or("<native-name>");
-            (name, bytes, member.data)
-        } else {
-            (name, name_bytes, body)
-        };
-        let leading_member = matches!(
-            name,
-            "__.SYMDEF" | "__.SYMDEF SORTED" | "__.SYMDEF_64" | "__.SYMDEF_64 SORTED" | "/" | "/SYM64/" | "" | "//"
-        ) || name == "/<ECSYMBOLS>/";
+        let Stored { name, body, external, at_eof: last, next } = stored(data, off, thin)?;
+        let leading_member = is_linker_member(name);
         if LEADING && !leading_member {
             break;
         }
         let member = if leading_member {
             let Linker::Read { par, named, index, seen, sorted } = linker else { return Ok(None) };
-            if matches!(name, "__.SYMDEF" | "__.SYMDEF SORTED" | "__.SYMDEF_64" | "__.SYMDEF_64 SORTED") {
+            if matches!(name, b"__.SYMDEF" | b"__.SYMDEF SORTED" | b"__.SYMDEF_64" | b"__.SYMDEF_64 SORTED") {
                 if !**seen {
-                    parse_bsd_linker_member(body, index, name.contains("_64"))?;
+                    parse_bsd_linker_member(body, index, name.starts_with(b"__.SYMDEF_64"))?;
                 }
                 **seen = true;
-            } else if matches!(name, "/" | "/SYM64/" | "") {
-                if **seen && name == "/" {
+            } else if matches!(name, b"/" | b"/SYM64/" | b"") {
+                if **seen && name == b"/" {
                     **sorted = Traversal::NameOrder;
                 }
                 if !**seen {
-                    parse_first_linker_member((*par, *named), body, index, name == "/SYM64/")?;
+                    parse_first_linker_member((*par, *named), body, index, name == b"/SYM64/")?;
                 }
                 **seen = true;
-            } else if name == "//" {
+            } else if name == b"//" {
                 *long_names = body;
             }
             // `/<ECSYMBOLS>/`: an ARM64X library's index of its ARM64EC
@@ -480,57 +445,129 @@ fn walk<'a, const LEADING: bool>(
             // `bald_pe_arm64ec_archive::ec_view`, whose one index is the EC one.
             Member::Meta
         } else if external {
-            let path = if let Some(offset) = name.strip_prefix('/') {
+            let digits = name.strip_prefix(b"/").and_then(|digits| std::str::from_utf8(digits).ok());
+            let path = if let Some(offset) = digits {
                 let offset: usize =
                     offset.trim_end_matches('/').trim().parse().context("invalid thin archive name offset")?;
                 let entry = long_names.get(offset..).context("thin archive name offset is out of bounds")?;
                 let end = bald_ar::long_name_end::<0>(entry).context("unterminated thin archive member name")?;
                 &entry[..end]
             } else {
-                let field = header.name_field().trim_ascii_end();
-                field.strip_suffix(b"/").unwrap_or(field)
+                name.strip_suffix(b"/").unwrap_or(name)
             };
             if path.is_empty() {
                 bail!("empty thin archive member path");
             }
             Member::Thin(thin_path(path)?)
-        } else if !is_bigobj(body)
-            && FixedRecord::<4>::at(body, 0)
-                .is_some_and(|prefix| prefix.u16_le::<0>() == 0 && prefix.u16_le::<2>() == 0xffff)
-        {
-            if FixedRecord::<8>::at(body, 0).map(|header| header.u16_le::<6>()) == Some(IMAGE_FILE_MACHINE_ARM64X) {
-                Member::Meta
-            } else if FixedRecord::<6>::at(body, 0).is_some_and(|h| h.u16_le::<4>() != 0) {
-                // An anonymous object, not an import (version 0): MSVC's
-                // /GL objects. As in lld-link, it is refused only if
-                // extraction selects it, not for being in the library.
-                Member::Coff(body)
-            } else {
-                // Validate every member eagerly, but retain the borrowed
-                // record and allocate its strings only if archive
-                // extraction actually selects it.
-                parse_short_import_ref(body)?;
-                Member::Import(body)
-            }
         } else {
-            Member::Coff(body)
+            contents(body)?
         };
         names.push(match member {
             Member::Meta => "".into(),
             Member::Thin(path) => path_identity(path),
             Member::Coff(_) | Member::Import(_) => {
-                stable_name(member_name(name_bytes, long_names).context("invalid or unterminated archive member name")?)
+                stable_name(member_name(name, long_names).context("invalid or unterminated archive member name")?)
             }
         });
         members.push((off as u64, member));
-        off = bald_ar::next_member(body_off, stored_size).context("archive member alignment overflow")?;
-        // The final odd-sized member may end at EOF without a pad.
-        if body_off + stored_size == data.len() {
+        off = next;
+        if last {
             at_eof = true;
             break;
         }
     }
     Ok(Some(Walked { members, names, next: off, at_eof }))
+}
+
+/// A member as its header has it. It may be a table of the archive itself.
+struct Stored<'a> {
+    /// Without padding. BSD tools put a long one before the contents.
+    name: &'a [u8],
+    body: &'a [u8],
+    /// The contents are in a file of that name, and `body` is empty.
+    external: bool,
+    /// Whether it ends where the file does. The last one has no pad there.
+    at_eof: bool,
+    /// Where the next header is, if it isn't the last.
+    next: usize,
+}
+
+/// The member whose header is at `off`.
+#[inline]
+fn stored(data: &[u8], off: usize, thin: bool) -> Result<Stored<'_>> {
+    let header = match bald_ar::Header::at(data, off) {
+        Ok(header) => header,
+        Err(bald_ar::HeaderError::Truncated) => bail!("truncated archive member header at {off:#x}"),
+        Err(bald_ar::HeaderError::InvalidTrailer) => bail!("invalid archive member header at {off:#x}"),
+    };
+    let name = header.name_field().trim_ascii_end();
+    // Digits then spaces, as every archiver writes, without UTF-8
+    // checks; anything else takes the general parse and its errors.
+    let size = match bald_ar::decimal_field(header.size_field()) {
+        Some(size) => size,
+        None => spelled_size(header.size_field(), off)?,
+    };
+    let start = header.body_start();
+    let external = thin && !matches!(name, b"/" | b"//" | b"/SYM64/" | b"/<ECSYMBOLS>/" | b"");
+    let size = if external { 0 } else { size };
+    let body = bald_ar::member_body(data, start, size)
+        .with_context(|| format!("archive member at {off:#x} extends past end of file"))?;
+    let end = start + size;
+    let next = bald_ar::align2(end).context("archive member alignment overflow")?;
+    let (name, body) = match name.strip_prefix(b"#1/") {
+        Some(length) if !thin => {
+            bald_ar::inline_name(length, body).context("invalid BSD archive inline member name")?
+        }
+        _ => (name, body),
+    };
+    Ok(Stored { name, body, external, at_eof: end == data.len(), next })
+}
+
+#[cold]
+fn spelled_size(field: &[u8], off: usize) -> Result<usize> {
+    let text = std::str::from_utf8(field).context("archive member size is not ASCII")?.trim();
+    text.parse().with_context(|| format!("invalid archive member size `{text}` at {off:#x}"))
+}
+
+/// Whether a member is a table of the archive.
+#[inline]
+fn is_linker_member(name: &[u8]) -> bool {
+    matches!(
+        name,
+        b"" | b"/"
+            | b"//"
+            | b"/SYM64/"
+            | b"/<ECSYMBOLS>/"
+            | b"__.SYMDEF"
+            | b"__.SYMDEF SORTED"
+            | b"__.SYMDEF_64"
+            | b"__.SYMDEF_64 SORTED"
+    )
+}
+
+/// What a member of a regular archive is, by its first bytes.
+#[inline]
+fn contents(body: &[u8]) -> Result<Member<'_>> {
+    let anonymous = !is_bigobj(body)
+        && FixedRecord::<4>::at(body, 0)
+            .is_some_and(|prefix| prefix.u16_le::<0>() == 0 && prefix.u16_le::<2>() == 0xffff);
+    if !anonymous {
+        return Ok(Member::Coff(body));
+    }
+    if FixedRecord::<8>::at(body, 0).is_some_and(|header| header.u16_le::<6>() == IMAGE_FILE_MACHINE_ARM64X) {
+        return Ok(Member::Meta);
+    }
+    if FixedRecord::<6>::at(body, 0).is_some_and(|header| header.u16_le::<4>() != 0) {
+        // An anonymous object, not an import (version 0): MSVC's
+        // /GL objects. As in lld-link, it is refused only if
+        // extraction selects it, not for being in the library.
+        return Ok(Member::Coff(body));
+    }
+    // Validate every member eagerly, but retain the borrowed
+    // record and allocate its strings only if archive
+    // extraction actually selects it.
+    parse_short_import_ref(body)?;
+    Ok(Member::Import(body))
 }
 
 /// Whether a thin archive's member file is a short import object, read as

@@ -427,7 +427,11 @@ impl Reader<'_, '_, '_> {
                     _ => {}
                 }
             }
-            match pair.0.zip(pair.1).and_then(|pair| self.frame(section, bytes, at, pair)) {
+            // Before relocation, a length that is the distance between two
+            // symbols is not in the field.
+            let next = pointers.peek().map(|&(pointer, _)| pointer);
+            let pair = pair.0.zip(pair.1).filter(|(_, plus)| next != Some(at + plus.field_width()));
+            match pair.and_then(|pair| self.frame(section, bytes, at, pair)) {
                 Some(Frame::Placed(atom, within, length)) => {
                     if length != 0 && covered.binary_search(&(atom, within)).is_err() {
                         object.functions.push(Function { atom, kind: Kind::Unique, encoding: 0, within, length });

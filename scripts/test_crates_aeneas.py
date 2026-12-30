@@ -31,7 +31,8 @@ class Sharding(unittest.TestCase):
         self.crates, self.rows = {}, []
 
     def add(self, name, seconds, modules, uses=()):
-        self.crates[name] = {"seconds": seconds, "modules": dict.fromkeys(modules, []), "uses": uses}
+        self.crates[name] = {"seconds": seconds, "modules": dict.fromkeys(modules, []), "uses": uses, "cases": "Cases"}
+        (self.script.SRC / "Cases.lean").touch()
         for module in modules:
             (self.script.SRC / f"{module}.lean").write_text(" " * 1000)
             self.rows.append({"case": module, "crate": name, "module": module})
@@ -62,6 +63,15 @@ class Sharding(unittest.TestCase):
         loads, _ = self.schedule([100, 0])
         for load in loads:
             self.assertAlmostEqual(load, 500)
+
+    def test_split_cases(self):
+        """Each part has the modules that the cases import."""
+        self.add("split", 1600, ["First", "Second", "Named"])
+        self.rows.pop()
+        (self.script.SRC / "Cases.lean").write_text("import Named\n")
+        _, results = self.schedule([0, 0, 0])
+        for _, crates, rows in results:
+            self.assertTrue(not rows or "Named" in crates["split"]["modules"])
 
     def test_split_proofs(self):
         self.add("split", 1600, ["First", "Second", "Unused"])

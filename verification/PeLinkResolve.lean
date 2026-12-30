@@ -122,6 +122,11 @@ def ObjectFile.summary (o : ObjectFile) (lost : HashSet Nat) : Summary Claim :=
   ⟨o.path,(rows.filterMap (o.offer lost)).toArray,(rows.filterMap fun k =>
     (o.symbols[k]?.filter Symbol.needs).map fun s => ⟨s.name,k,true,true⟩).toArray⟩
 
+/-- The words of the object's `.drectve` section. LLD obeys only the last of several and GNU ld only the first.
+LLD skips empty words, which quotation marks can give. -/
+def ObjectFile.words (o : ObjectFile) (bfd : Bool := false) : List String :=
+  (((if bfd then o.directives.head? else o.directives.getLast?).map Command.splitWindows).getD []).filter (· != "")
+
 /-- What a word of a `.drectve` text gives for an option. -/
 def valueOf (option arg : String) : Option String :=
   let size := option.length+2
@@ -129,7 +134,7 @@ def valueOf (option arg : String) : Option String :=
 
 /-- What the object's `.drectve` text gives for an option. -/
 def ObjectFile.values (o : ObjectFile) (option : String) : List String :=
-  (o.directives.flatMap Command.splitWindows).filterMap (valueOf option)
+  o.words.filterMap (valueOf option)
 
 /-- Give a library name from a directive its extension. -/
 def withLib (name : String) : String := if (name.splitOn ".").length > 1 then name else name ++ ".lib"
@@ -146,7 +151,7 @@ def askLibrary (s : List String × List (Option String)) (arg : String) : List S
 
 /-- The libraries that an object asks for, and what is banned after it. -/
 def ObjectFile.libraries (o : ObjectFile) (banned : List (Option String)) : List String × List (Option String) :=
-  (o.directives.flatMap Command.splitWindows).foldl askLibrary ([],banned)
+  o.words.foldl askLibrary ([],banned)
 
 /-- Row 0 is the address slot and row 1 the function or constant itself. -/
 def ImportFile.summary (i : ImportFile) : Summary Claim :=

@@ -4,18 +4,25 @@ use crate::dylib_link_fixture::{ARCHES, DylibLinks};
 use bald_test_support_macho::lld_pairs::Image;
 
 /// dyld replaces functions by a table of the type S_INTERPOSING, and runs
-/// S_THREAD_LOCAL_INIT_FUNCTION_POINTERS, whatever their names are.
-/// ld64.lld drops both.
+/// S_THREAD_LOCAL_INIT_FUNCTION_POINTERS, whatever their names are. Both of
+/// Apple's linkers keep the tables of an object without subsections, but of
+/// another one only what is pinned. ld64.lld drops all that isn't pinned.
 #[test]
-fn tables_that_dyld_finds_by_type_stay() {
+fn tables_that_dyld_finds_by_type_stay_without_subsections() {
     let Some(t) = DylibLinks::with_tools() else { return };
     for arch in ARCHES {
         for (kind, name) in [("interposing", "__swap"), ("thread_local_init_function_pointers", "__begin")] {
-            for subsections in ["", ".subsections_via_symbols\n"] {
+            for (subsections, pin, kept) in [
+                ("", "", true),
+                (".subsections_via_symbols\n", "", false),
+                (".subsections_via_symbols\n", ".no_dead_strip _table\n", true),
+            ] {
                 let used = t.cc(arch, ".data\n.globl _entry\n_entry:.quad 1\n.subsections_via_symbols\n");
                 let table = t.cc(
                     arch,
-                    &format!(".section __DATA,{name},{kind}\n.p2align 3\n.quad _ours\n.quad _ours\n{subsections}"),
+                    &format!(
+                        ".section __DATA,{name},{kind}\n.p2align 3\n{pin}_table:.quad _ours\n.quad _ours\n{subsections}"
+                    ),
                 );
                 let target = t.cc(
                     arch,
@@ -23,8 +30,10 @@ fn tables_that_dyld_finds_by_type_stay() {
                 );
                 let flags = ["-dead_strip", "-exported_symbol", "_entry"];
                 let image = Image::read(&t.link(arch, &[&used, &table, &target], &flags, false, false));
-                assert_eq!(image.section("__DATA", name).unwrap().size, 16, "{arch} {kind} {subsections:?}");
-                assert!(image.has("_ours") && !image.has("_unused"), "{arch} {kind} {subsections:?}");
+                let size = image.section("__DATA", name).map(|section| section.size);
+                assert_eq!(size, kept.then_some(16), "{arch} {kind} {subsections:?} {pin:?}");
+                assert_eq!(image.has("_ours"), kept, "{arch} {kind} {subsections:?} {pin:?}");
+                assert!(!image.has("_unused"), "{arch} {kind} {subsections:?} {pin:?}");
             }
         }
     }

@@ -30,7 +30,8 @@ theorem below (s : Nat) : ∀ l : List Span, (l.Pairwise fun a b => a.start.val 
       | zero => exact absurd small lt
       | succ i => have := first _ (List.getElem_mem (by simpa using h : i < l.length)); simp only [List.getElem_cons_succ] at small; omega
 
-theorem starts_at_run {v : Slice Span} (order : v.val.Pairwise fun a b => a.start.val < b.start.val) {s : Std.Usize} {o} (run : prune.starts_at v s = ok o) : match o with
+/-- **The search finds the record that starts at `s`**, if there is one. -/
+theorem starts_at_is {v : Slice Span} (order : v.val.Pairwise fun a b => a.start.val < b.start.val) (s : Std.Usize) : ∃ o, prune.starts_at v s = ok o ∧ match o with
     | some j => ∃ x, v.val[j.val]? = some x ∧ x.start = s
     | none => ∀ x ∈ v.val, x.start ≠ s := by
   have cap := v.property
@@ -71,17 +72,16 @@ theorem starts_at_run {v : Slice Span} (order : v.val.Pairwise fun a b => a.star
           omega
   have found := core.slice.Slice.binary_search_by.eq cmp v () n m high.1 high.2 ordered
   have found : core.slice.Slice.binary_search_by_key prune.starts_at.closure.Insts.CoreOpsFunctionFnMutTupleShared1SpanUsize core.cmp.OrdUsize v s () = _ := found
-  unfold prune.starts_at at run
-  rw [found] at run
+  unfold prune.starts_at
+  rw [found]
   by_cases h : ∃ h : n < v.val.length, v.val[n].start = s
   · have ms : m = n+1 := by simp only [m]; rw [dite_eq_left h]
     obtain ⟨lt,e⟩ := h
-    simp only [core.slice.Slice.binary_search_by.answer,ms,Nat.lt_succ_self,ite_true,step_eq,bind_ok,core.result.Result.ok,Nat.add_sub_cancel] at run
-    cases ParFold.same run
-    exact ⟨v.val[n],by simp,e⟩
+    simp only [core.slice.Slice.binary_search_by.answer,ms,Nat.lt_succ_self,ite_true,step_eq,bind_ok,core.result.Result.ok,Nat.add_sub_cancel]
+    exact ⟨_,rfl,v.val[n],by simp,e⟩
   · have ms : m = n := by simp only [m]; rw [dite_eq_right h]
-    simp only [core.slice.Slice.binary_search_by.answer,ms,Nat.lt_irrefl,ite_false,step_eq,bind_ok,core.result.Result.ok] at run
-    cases ParFold.same run
+    simp only [core.slice.Slice.binary_search_by.answer,ms,Nat.lt_irrefl,ite_false,step_eq,bind_ok,core.result.Result.ok]
+    refine ⟨_,rfl,?_⟩
     intro x mx e
     obtain ⟨i,hi,rfl⟩ := List.mem_iff_getElem.mp mx
     have low := mt (is i hi).mp (by rw [e]; exact Nat.lt_irrefl _)
@@ -91,6 +91,14 @@ theorem starts_at_run {v : Slice Span} (order : v.val.Pairwise fun a b => a.star
       rw [e] at a; omega
     · obtain rfl : i = n := by omega
       exact h ⟨hi,e⟩
+
+theorem starts_at_run {v : Slice Span} (order : v.val.Pairwise fun a b => a.start.val < b.start.val) {s : Std.Usize} {o} (run : prune.starts_at v s = ok o) : match o with
+    | some j => ∃ x, v.val[j.val]? = some x ∧ x.start = s
+    | none => ∀ x ∈ v.val, x.start ≠ s := by
+  obtain ⟨o',ran,is⟩ := starts_at_is order s
+  rw [run] at ran
+  cases ParFold.same ran
+  cases o <;> exact is
 
 /-- **The CIE of a function's record** is the one that its second word leads back to. -/
 theorem cie_of_run {d : Slice Std.U8} {v : Slice Span} (order : v.val.Pairwise fun a b => a.start.val < b.start.val) {x : Span} (fits : x.start.val+8 ≤ d.val.length) {j : Std.Usize}

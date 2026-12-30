@@ -1255,7 +1255,7 @@ Rules for these streams, besides [the ones above](#rules-for-these-streams):
   definition written to match the Rust shows nothing.
 - **Start with one small function** and take it through translation, theorem
   and [mutation check](aeneas.md#small-crates-from-one-catalog) before planning the rest.
-- **Fix what does not translate** in our Aeneas fork, or with a rewrite that costs nothing. The rules are
+- **Fix what does not translate** in our Aeneas fork, not in Bald. The rules are
   [the same as for ELF links](#streams-75-to-95-prove-an-elf-link).
 - **Fix the bugs you find** in a separate commit with a Rust test.
 - **Prove what a function does, not how it was compiled.** An edit that keeps the behavior should need no change in Lean, or a
@@ -1487,8 +1487,10 @@ apply, with `CoreLink*` and `LinkReference*` as the reference.
   lists what Aeneas rejects. `--include` adds bodies from other crates, and `--labels` saves
   memory where conditions are nested.
 - **Fix our Aeneas fork first.** If Aeneas rejects Bald's code, reduce the error to a small
-  program and fix it in the [fork](aeneas.md), with that program as a test. Agree with stream 75, which owns
-  the pin. Restructure Rust instead only if it is as clear as before and costs nothing.
+  program and send it to stream 157, which fixes it in the [fork](aeneas.md) with that program as a test. Go on with
+  something else meanwhile. Don't rewrite Bald to suit Aeneas, even if the rewrite costs nothing. Change the Rust only if
+  you would make the same change without a proof, or if stream 157 says that the fork can't reasonably learn the
+  construct. Then say so in the commit message. Moving a function unchanged to a smaller crate is still fine.
 - **Never slow Bald down for a proof.** Compare the instruction counts of large links before and after
   each change to a hot path. If a change costs any, don't push it. Until the fork can translate
   the faster code, state an assumption and list it in stream 10.
@@ -1506,6 +1508,7 @@ fork now translates most of what they use, including closures that hold borrows.
 | --- | --- | --- | --- |
 | 75 Closures in Aeneas | Translate closures that keep or receive borrows | **Finished.** [What works and four limits](aeneas.md#rust-that-aeneas-rejects). If you change the fork, push to `lean-fixes`, [check Bald](aeneas.md#rust-that-aeneas-rejects) and move the pin | `drain_pre::go` apart from its recursion, `group` and `record_and_dedup` have no error about closures that hold borrows |
 | 75 (second part) The Aeneas fork | Translate what other streams report, in two sessions. One: writes through `&mut [&mut [T]]`, closures that capture `&mut` (83) and small gaps. Two: `ParIteratorExt`, joins of values with nested shared borrows, `Vec::push` of `&mut` slices, and what 84, 86, 93, 94 and 121 to 125 report | [What works and what doesn't](aeneas.md#rust-that-aeneas-rejects). Push fixes to `lean-fixes` with a test each, then [check Bald](aeneas.md#rust-that-aeneas-rejects) and move the pin | The functions that these streams reported translate, or their documents say how to do without |
+| 157 The Aeneas fork, for all formats | Translate Bald's Rust as it is, so that proofs need no rewrites | Take what the PE, WebAssembly and Mach-O streams report, most frequent cause first. Then go through [the rewrites](aeneas.md#rust-that-aeneas-rejects) that Bald has needed so far, and make the fork accept the original shapes. Push to `lean-fixes` with a test each. Stream 133 checks Bald and moves the pin | Each reported construct translates, or the document says why it can't. The table of rewrites has no row that the fork could reasonably handle |
 | 76 Other gaps in Aeneas | The other causes, and memory use | **Finished.** [What the fork fixes and what to rewrite](aeneas.md#rust-that-aeneas-rejects). The pin includes the fixes | Every row is fixed or has a recommended rewrite |
 | 77 Parallel code | Parallel work gives the sequential result | **Finished.** [A model of `bald-par`](aeneas.md#parallel-code) and [what it assumes](#stream-10-rust-equivalence). Add an operation to the model when a proof first needs it | A translated caller of each operation has a proof, and stream 10 lists the assumptions |
 | 78 Stage statements | One Lean statement for each stage below | **Finished.** [The claims and the join](link-reference.md#the-stages-of-bald) | Streams 79 to 90 each have a statement, and the join is proved from them |
@@ -3504,7 +3507,7 @@ the numbers of their names (`met_exact`), the names that each archive member off
 they are what the proof of the order asks for (`good`), and what Bald selects fits the Lean linker's link as far as files go (`selected_right`). The names of
 data that Bald defines itself are among those that the claim lets it define (`bounds_right`). The loop that loads members is a function of its own (`rounds`), which keeps all of this
 [true](wasm-link-claim.md#the-definition-of-each-name) whichever members its steps choose (`rounds_right`), and then Bald arranges the objects and their definitions as the replayed order
-says (`arrange_right`). Open: what those steps do (`Native`), the ways in which
+says (`arrange_right`). [One small link](wasm-link-claim.md#the-definition-of-each-name) meets the hypotheses of all these theorems (`linked`, `ordered`). Open: what those steps do (`Native`), the ways in which
 `archive_resolve` can go around the replay or the table of definitions, that no other definition of the linker's own is added, and the order of the inputs. With that, `Job.Selects`.
 
 **The other stages.** Each needs only its own statement in [WasmLinkStages](../verification/WasmLinkStages.lean). Streams 134 to 140 have the others.
@@ -3825,7 +3828,7 @@ what is read and chosen, `Assigned` for addresses. Streams 143 to 149 have the o
 | E. [Liveness](#stream-148-pe-liveness) | `Keeps` | `Selected.Fits` | The walk, its start, its search for names and the COMDAT roles of an object are proved. Left: what the rows of its tables mean (`Lookup.Fits`) | Medium |
 | F. [Selection](#stream-144-pe-selection) | `Call.load`, `Gathered.clashes` | H: what a file says. It gives `Selected.Fits.names` | The order of loading in `bald-pe-extract-queue`, then weak and COMDAT definitions | Large |
 | G. [Tables, exceptions and resources](#stream-149-pe-tables-exceptions-and-resources) | `Tabled`, `Excepted`, `Resourced` | `Selected.Fits`, `Assigned.Fits`, D's order in tables, C's bytes | The rows of `.pdata`, then `_tls_used` and the load configuration | Medium |
-| H. [Reading](#stream-145-reading-pe-links) | Arguments, libraries and objects | Nothing. It gives `Selected.Fits.same` and `Means` of the headers | Header options of `lld-link`, and the sections, symbols, relocations, COMDAT groups and weak names of objects are done, and import records. Next the members of libraries and `.drectve` | Large |
+| H. [Reading](#stream-145-reading-pe-links) | Arguments, libraries and objects | Nothing. It gives `Selected.Fits.same` and `Means` of the headers | Header options of `lld-link`, and the sections, symbols, relocations, COMDAT groups and weak names of objects are done, and so are members of libraries, how `.drectve` is cut into options, and exports. Next the other options of `.drectve`, and definition files | Large |
 
 F and H decide what the records of the others mean. A and B gain most from what is proved.
 
@@ -3938,9 +3941,9 @@ The other stages take for granted that Bald's records say what is in the command
 **Done:** the header options of `lld-link` and `link.exe`, one by one and as a whole command, and what the driver makes of them together with definition files and `.drectve`.
 [The claim's document](pe-link-claim.md#from-the-command-to-the-headers) says what that takes for granted.
 
-**Done:** [the symbols, sections, contents, relocations, COMDAT groups and weak names of an object](pe-link-claim.md#reading-an-object), and [import records](pe-link-claim.md#reading-a-library), for each file that both accept.
+**Done:** [the symbols, sections, contents, relocations, COMDAT groups and weak names of an object](pe-link-claim.md#reading-an-object), and [import records and the headers of libraries](pe-link-claim.md#reading-a-library), for each file that both accept. [How `.drectve` is cut into options, and what `/export` asks for](pe-link-claim.md#reading-drectve).
 
-**Next:** the members of libraries, and the readers of `.drectve` and definition files.
+**Next:** the other options of `.drectve`, and definition files.
 Then the options of `ld.lld` and GNU ld.
 
 **It gives** `Means` in [PeHeaderStage](../verification/aeneas/PeHeaderStage.lean) and `Selected.Fits.same` in [PeLinkBald](../verification/PeLinkBald.lean): that a file in Bald's list has the sections and symbols of the claim's.
@@ -4098,9 +4101,10 @@ Stage `Keeps` of [the Mach-O claim](macho-link-claim.md#stages): everything that
 
 1. **Done:** the walk marks everything that marked atoms refer to, in parallel, and from that follows `Keeps` ([What stays](macho-link-claim.md#what-stays)). The assumptions held in all real links of the corpus.
 2. `UnwindEdges` (`bald_macho_unwind_graph::add_edges`) includes `Link.handlers`: `Starts.handlers`.
-3. `bald_macho_live_roots::collect` has the claim's `Link.root` and `Job.asked`: `Starts.asked` and `Starts.roots`. Of four rare differences, two were mistakes of Bald and are corrected: it keeps interposing
-   tables and thread-local initializers, which dyld finds by their type, and an atom whose exported or pinned name lost to another file if it has a second name. Two are being measured with Apple's linkers:
-   lists such as `__objc_classlist` in objects without `MH_SUBSECTIONS_VIA_SYMBOLS`, and local symbols with `REFERENCED_DYNAMICALLY`. The claim keeps both.
+3. `bald_macho_live_roots::collect` has the claim's `Link.root` and `Job.asked`: `Starts.asked` and `Starts.roots`. Bald dropped an atom
+   whose exported or pinned name lost to another file even if it has a second name. That is corrected. Of three other differences, measured with both of Apple's linkers, Bald is right about unpinned interposing tables and
+   thread-local initializers of objects with `MH_SUBSECTIONS_VIA_SYMBOLS` and about lists such as `__objc_classlist` in objects without, so the claim is being narrowed. It will keep local symbols with
+   `REFERENCED_DYNAMICALLY`.
    What each object's roots are is proved (`roots_exact`). Left: that they include the claim's, and the names that `collect` looks up.
 4. **Done:** each name leads the walk to the atom with the definition that the link chooses (`leads_is`): `Agrees.leads`.
 5. `Reads` from `CutFrom` and `Held.Means`, and `Agrees.crosses` from `other_is` (stream 151).

@@ -4,6 +4,21 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Release an oversized output without leaving its name behind (2026-12-30)
+
+When section GC leaves a tiny image, the linker can start again with
+an empty working file and release the old mapping in parallel. Leaving
+the unlink to that thread made disk usage depend on whether it got to
+run before exit. Create the new file exclusively and rename it over
+the prepared file. Track the new inode for rollback. The thread can
+still release the old file and mapping off the critical path.
+
+On Linux x86-64 at `24f2797ab6`, a fresh full link with a 128 MiB
+discarded section left a 64 MiB file after 22 of 48 runs in GNU and
+LLD modes with one and six workers (`--no-fork --gc-sections`). The
+same runs after the change left none. Across 192 links per build,
+including smaller estimates, all paired images matched and ran.
+
 ## Sweep a shared link cache once (2026-12-30)
 
 Two concurrent links on a Linux build host were still walking the same

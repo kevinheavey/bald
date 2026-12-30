@@ -310,6 +310,29 @@ theorem bounds_right {os : Aeneas.Std.Slice bald_wasm_object.object.Object} {act
   obtain ⟨p,o,a,b,i,c,hn,hc,t,_⟩ := (bounded_exact run z).mp m
   obtain ⟨x,e,there⟩ := reads p i o c z a b hn hc t
   exact ⟨x,e,bounds_made there⟩
+
+/-! An example of both: a program with a segment in the section `x`. -/
+
+def segment_link : Link := {(default : Link) with files := #[{(default : WasmLink.ObjectFile) with segments := #[⟨"x",0,0⟩]}], listed := [0]}
+
+/-- The program may name the start of its heap. -/
+theorem heap_named : segment_link.makes .data "__heap_base" = true := fixed_made (by decide +kernel) (by decide +kernel)
+
+/-- And the bounds of its section, whatever else its object has. -/
+theorem section_named {o : bald_wasm_object.object.Object} {c : bald_wasm_object.object.Chunk} {out}
+    (run : made.bounded (.from [{o with data_names := .from [toStr "x"] (by simp; scalar_tac), data := .from [c] (by simp; scalar_tac)}] (by simp; scalar_tac))
+      (.from [true] (by simp; scalar_tac)) = Aeneas.Std.Result.ok out)
+    {z : Str} (m : z ∈ out.val) : ∃ x : String, z.val.map (·.val) = x.toByteArray.toList.map UInt8.toNat ∧
+      segment_link.makes .data ("__start_" ++ x) = true ∧ segment_link.makes .data ("__stop_" ++ x) = true := by
+  refine bounds_right run (fun p i o' c' z hp _ hn _ _ => ⟨"x",?_,by simp [Link.section_,segment_link,Link.keeps,show (default : WasmLink.ObjectFile).comdats = [] from rfl]⟩) m
+  match p with
+  | 0 =>
+    simp at hp
+    subst hp
+    match i with
+    | 0 => simp at hn; subst hn; decide +kernel
+    | _+1 => simp at hn
+  | _+1 => simp at hp
 end
 
 #print axioms identifier_exact
@@ -318,4 +341,6 @@ end
 #print axioms defines_exact
 #print axioms bounds_right
 #print axioms fixed_made
+#print axioms heap_named
+#print axioms section_named
 end WasmMade

@@ -1535,11 +1535,11 @@ theorem Named.ready {s : State} {c : Choosing} (h : Named g s c.resolved.table c
 /-- The file that stands for a fallback. -/
 theorem alternate_describes {a b : Nat} (sa : a < g.names) (sb : b < g.names) :
     g.Describes L libs (.object (alternate (g.spell a,g.spell b))) ⟨[a],[b],[],[],[]⟩ := by
-  refine .object (by simpa using ⟨sa,sb⟩) (fun n => ?_) ?_ ?_ (by simp) ?_ (by simp [alternatesOf,alternate,ObjectFile.values]) (by simp)
+  refine .object (by simpa using ⟨sa,sb⟩) (fun n => ?_) ?_ ?_ (by simp) ?_ (by simp [alternatesOf,alternate,ObjectFile.values,ObjectFile.words]) (by simp)
   · simp [ObjectFile.summary,alternate,List.range_succ,ObjectFile.offer,Symbol.isGlobal]
-  · simp [needsOf,alternate,Symbol.needs,Symbol.isGlobal,ObjectFile.values]
-  · simp [alternate,ObjectFile.libraries]
-  · simp [alternate,ObjectFile.libraries,leavesOut]
+  · simp [needsOf,alternate,Symbol.needs,Symbol.isGlobal,ObjectFile.values,ObjectFile.words]
+  · simp [alternate,ObjectFile.libraries,ObjectFile.words]
+  · simp [alternate,ObjectFile.libraries,ObjectFile.words,leavesOut]
 
 /-- **A name gets its fallback.** For the Lean linker that is one more file, which has the name. -/
 theorem Sim.alias (placed : g.Placed) (spells : ∀ a < g.names, ∀ b < g.names, g.spell a = g.spell b → a = b) {s : State} {c d : Choosing}
@@ -1678,7 +1678,7 @@ theorem Sim.pass (placed : g.Placed) (spells : ∀ a < g.names, ∀ b < g.names,
         exact mem
       obtain ⟨x,as_,files,filed'⟩ := filed.load sim.named.exact_ (fun o e => by cases e; exact stands _ sa _ sb) kept loads
       obtain ⟨⟨w,is⟩,alts⟩ : (∃ w, e.resolved = {r with wanted := w}) ∧ e.alternates = c.alternates := by
-        cases rest'; exact ⟨⟨_,rfl⟩,by simp [alternate,ObjectFile.values]⟩
+        cases rest'; exact ⟨⟨_,rfl⟩,by simp [alternate,ObjectFile.values,ObjectFile.words]⟩
       cases as_
       obtain ⟨a,b,e',more,same,which,_,_⟩ := rest (keeps inv p List.mem_cons_self ready alts) sim' (is ▸ ⟨filed'.size,filed'.led,filed'.has,filed'.among⟩) two
       refine ⟨?_,b,e'.trans alts,.object (alternate (g.spell p.1,g.spell p.2)) :: more,?_,?_,by simp [State.passes,ready],by simp⟩

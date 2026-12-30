@@ -517,6 +517,28 @@ def libraries(work):
                     ERRORS.append(f"{arch}, {name} {args} as {other}: expected {why}, got {found}")
 
 
+def zeros(work):
+    """An assembler file can have a length of zero before or between the records of its __eh_frame. What follows must still unwind."""
+    where = work / "zeros"
+    where.mkdir()
+    cie = "Lc{0}: .long 20\n.long 0\n.byte 1\n.asciz \"zR\"\n.byte 1, 0x78, 30, 1, 0x10, 0xc, 31, 0\n.p2align 3\n"
+    fde = ".long 28\nLp{0}: .long Lp{0}-Lc{0}\n.quad {1}-.\n.quad 8\n.byte 0, 0x44, 0xe, 16\n.p2align 3\n"
+    for file, names, before, between in ("late.s", "ab", ".quad 0\n", ""), ("split.s", "cd", "", ".quad 0\n"), ("plain.s", "ef", "", ""):
+        code = "".join(f".globl _{name}\n.p2align 2\n_{name}: nop\nret\n" for name in names)
+        frames = between.join(cie.format(i) + fde.format(i, f"_{name}") for i, name in enumerate(names))
+        (where / file).write_text(f"{code}.section __TEXT,__eh_frame,coalesced,no_toc+strip_static_syms+live_support\n.p2align 3\n"
+                                  f"{before}{frames}.subsections_via_symbols\n")
+    (where / "main.c").write_text("void a(void), b(void), c(void), d(void), e(void), f(void); int main(void) { a(); b(); c(); d(); e(); f(); return 0; }")
+    for name in "late.s", "split.s", "plain.s", "main.c":
+        must("clang", "--target=arm64-apple-macos13.0", "-O1", "-c", name, cwd=where)
+    args = ["-arch", "arm64", "-platform_version", "macos", "13.0", "13.0", "-syslibroot", SDK, "main.o", "late.o", "split.o", "plain.o", "-lSystem", "-o", "out"]
+    # LLD leaves out the records after the zeros.
+    for name, wanted in ("bald", "right"), ("lean", "right"), ("lld", "unwind"):
+        must(LINKERS[name], *args, cwd=where)
+        if wanted not in (found := verdict("out", args, where)):
+            ERRORS.append(f"{name}, zeros among unwind records: {found}")
+
+
 def main():
     count, first = [*map(int, sys.argv[1:]), *(150, 0)[len(sys.argv) - 1:]][:2]
     with tempfile.TemporaryDirectory() as directory:
@@ -531,6 +553,7 @@ def main():
         providers(Path(directory))
         simulator(Path(directory))
         libraries(Path(directory))
+        zeros(Path(directory))
         with ThreadPoolExecutor(os.cpu_count()) as pool:
             found = list(pool.map(one, ((root, seed) for seed in range(first, first + count))))
     print(f"random links: {dict(Counter(r for r, _ in found))}")
