@@ -743,8 +743,8 @@ theorem lost_exact (fine : Inputs instA instL N called asked label) {at_ k : Std
 /-- The code always keeps such a section. -/
 def Forced (x : Object (σ := σ)) (p : bald_macho_input.MachoSection (σ := σ)) : Prop := ∀ b, is_root x p = ok b → b = true
 
-/-- dyld finds these by their type, or the assembler was told to keep them. -/
-theorem forced (p : bald_macho_input.MachoSection (σ := σ)) (h : [9, 10, 13, 21].contains (p.flags.val &&& 255) = true ∨ p.flags.val &&& 0x10000000 ≠ 0) : Forced x p := by
+/-- dyld runs these, or the assembler was told to keep them. -/
+theorem forced (p : bald_macho_input.MachoSection (σ := σ)) (h : [9, 10].contains (p.flags.val &&& 255) = true ∨ p.flags.val &&& 0x10000000 ≠ 0) : Forced x p := by
   intro b run
   unfold is_root bald_macho_input.MachoSection.sect_type at run
   have type : (p.flags &&& bald_macho_types.SECTION_TYPE).val = p.flags.val &&& 255 := by rw [UScalar.val_and]; unfold bald_macho_types.SECTION_TYPE; rfl
@@ -754,12 +754,12 @@ theorem forced (p : bald_macho_input.MachoSection (σ := σ)) (h : [9, 10, 13, 2
   rw [← type] at h
   generalize p.flags &&& bald_macho_types.SECTION_TYPE = v at run h
   rcases h with h | h
-  · have : v = 9#u32 ∨ v = 10#u32 ∨ v = 13#u32 ∨ v = 21#u32 := by
+  · have : v = 9#u32 ∨ v = 10#u32 := by
       simp only [UScalar.eq_equiv]
       simpa using h
     obtain ⟨c, hc, run⟩ := bound run
     have : c = true := by
-      rcases this with rfl | rfl | rfl | rfl <;> exact (ok_injective (show ok true = ok c from hc)).symm
+      rcases this with rfl | rfl <;> exact (ok_injective (show ok true = ok c from hc)).symm
     subst this
     simpa using run.symm
   · obtain ⟨c, _, run⟩ := bound run
@@ -767,7 +767,7 @@ theorem forced (p : bald_macho_input.MachoSection (σ := σ)) (h : [9, 10, 13, 2
     cases c <;> simpa using run.symm
 
 /-- An object that doesn't promise that its sections may be cut keeps the ones that Bald doesn't cut either. -/
-theorem whole {p : bald_macho_input.MachoSection (σ := σ)} (old : x.flags.val &&& 0x2000 = 0) (type : [0, 1, 11, 17, 18, 19].contains (p.flags.val &&& 255) = true)
+theorem whole {p : bald_macho_input.MachoSection (σ := σ)} (old : x.flags.val &&& 0x2000 = 0) (type : [0, 1, 11, 13, 17, 18, 19, 21].contains (p.flags.val &&& 255) = true)
     (code : p.flags.val &&& 0x2000000 = 0) (no : ∀ b, cut_by_structure p = ok b → b = false) : Forced x p := by
   intro b run
   unfold is_root bald_macho_input.MachoSection.sect_type at run
@@ -782,12 +782,12 @@ theorem whole {p : bald_macho_input.MachoSection (σ := σ)} (old : x.flags.val 
     simp only [lift, bind_ok, bind_tc_ok, plain, ite_true] at h
     rw [← kind] at type
     generalize p.flags &&& bald_macho_types.SECTION_TYPE = v at type h
-    have : v = 0#u32 ∨ v = 1#u32 ∨ v = 11#u32 ∨ v = 17#u32 ∨ v = 18#u32 ∨ v = 19#u32 := by
+    have : v = 0#u32 ∨ v = 1#u32 ∨ v = 11#u32 ∨ v = 13#u32 ∨ v = 17#u32 ∨ v = 18#u32 ∨ v = 19#u32 ∨ v = 21#u32 := by
       simp only [UScalar.eq_equiv]
       simpa using type
     obtain ⟨d, hd, h⟩ := bound h
     have : d = true := by
-      rcases this with rfl | rfl | rfl | rfl | rfl | rfl <;> exact (ok_injective (show ok true = ok d from hd)).symm
+      rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> exact (ok_injective (show ok true = ok d from hd)).symm
     subst this
     simp only [ite_true] at h
     obtain ⟨e, he, h⟩ := bound h

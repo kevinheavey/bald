@@ -110,6 +110,7 @@ By the claim, some images of LLD 23 are wrong. `macho_link_claim.py` lists them 
 - `__init_offsets` always names the image's own copy of a weak constructor, even if another image's definition replaces it.
 - An exported number has the image's address subtracted.
 - With `-dead_strip`, interposing tables (`S_INTERPOSING`) and `S_THREAD_LOCAL_INIT_FUNCTION_POINTERS` go unless something refers to them, although dyld finds them by their type.
+  Of objects with `MH_SUBSECTIONS_VIA_SYMBOLS`, Bald and Apple's linkers drop them as well unless they are pinned. The claim still asks for them there, and is about to be narrowed.
 - A library that only a weak library passes on is loaded strongly, unlike by [Apple's linkers](#libraries).
 - The records of an object's `__eh_frame` after a length of zero are left out, so that their functions do not unwind. Only hand-written assembly has such zeros.
   Bald and the Lean linker read on. Bald leaves such zeros out, also those before the first record, since they would hide the records of all later objects from who reads `__eh_frame` in order (`zeros`).
@@ -485,11 +486,12 @@ end, and also stay if they use a name that is only used elsewhere, such as tenta
 
 - the atom of a definition that is pinned, or that other images may find. For a weak one that is the atom of the definition that the link chose;
 - the atom of a replaced weak definition that is pinned or asked for, if a name that counts is there as well;
-- each section that dyld finds by its type or that has `S_ATTR_NO_DEAD_STRIP` (`forced`), and most sections of an object without `MH_SUBSECTIONS_VIA_SYMBOLS` (`whole`), unless replaced definitions alone
+- each section of initializers or terminators, or that has `S_ATTR_NO_DEAD_STRIP` (`forced`), and most sections of an object without `MH_SUBSECTIONS_VIA_SYMBOLS` (`whole`), unless replaced definitions alone
   name them (`Only`);
 - the name of tentative storage or of a number that is pinned or that other images may find, if no atom defines it.
 
 It assumes that the names have the numbers that the table gives them, and what `collect` tells it of the command: which symbols other images may find, and which are labels (`Inputs`).
+In [an example](../verification/aeneas/MachoLiveRootExample.lean) all of it holds: a replaced definition with a second name, and initializers.
 Tests by a section's name (`root_by_name`, `cut_by_structure`) are not translated. The step from these roots to those of the claim is open.
 
 Not proved yet: that these are all roots of the claim, unwind information, and links without `-dead_strip`, where only weak copies and literals are left out (`bald-macho-coalesce`).

@@ -28,7 +28,7 @@ def tells (l : List Nat) : core.ops.function.Fn Unit Std.Usize Bool := ⟨⟨⟨
 def symbol (type desc value : Nat) : bald_macho_types.Nlist64 := ⟨0#u32, ⟨BitVec.ofNat 8 type⟩, 0#u8, ⟨BitVec.ofNat 16 desc⟩, ⟨BitVec.ofNat 64 value⟩⟩
 def part (flags : Nat) : bald_macho_input.MachoSection (σ := Unit) := ⟨(), (), 0#u64, 64#u64, 0#u32, 0#u32, 0#u64, ⟨BitVec.ofNat 32 flags⟩, 0#u32, vec [], none⟩
 
-/-- Section 1 has initializers, 2 replaces functions, and 5 is plain. The symbols are
+/-- Section 1 has initializers, 2 has terminators, and 5 replaces functions. The symbols are
 0. a local one in section 0, pinned,
 1. a weak one in 1 that others may see, but another file's replaces it,
 2. a weak one in 3, pinned, that is replaced too,
@@ -51,7 +51,7 @@ def object (flags : Std.U32) : bald_macho_input.MachoObject (σ := Unit) where
   lto_generated := false
   lto_mtime := 0#u32
   lto_weak_losers := none
-  sections := vec [part 0, part 9, part 13, part 0, part 0, part 0]
+  sections := vec [part 0, part 9, part 10, part 0, part 0, part 13]
   symbols := vec [symbol 14 0x20 0, symbol 15 0x80 0, symbol 15 0xa0 0, symbol 14 0 0, symbol 0x11 0 8, symbol 1 0 8, symbol 14 0 0, symbol 15 0 0]
   references := ()
   has_indirect_symbols := false
@@ -94,7 +94,7 @@ def LiveTypes := cut
 def LiveChosen := cut
 /-- Something may look up the storage. -/
 def LiveTaken := cut
-/-- It promises nothing, so all plain sections stay. -/
+/-- It promises nothing, so all these sections stay. -/
 def LiveWhole := found 0#u32
 
 end MachoLiveRootCases
