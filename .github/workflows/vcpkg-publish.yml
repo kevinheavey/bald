@@ -39,7 +39,16 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - run: sudo apt-get update && sudo apt-get install -y ripgrep zstd
+      - run: sudo apt-get update && sudo apt-get install -y btrfs-progs ripgrep zstd
+      # The captures of one run can be over 100 GB when unpacked, more than the disk has. They compress about seven times.
+      - name: Make a compressed place for the captures
+        run: |
+          truncate -s 400G "$RUNNER_TEMP/corpus.img"
+          mkfs.btrfs -q "$RUNNER_TEMP/corpus.img"
+          mkdir "$VCPKG_CORPUS"
+          sudo mount -o loop,noatime,compress-force=zstd:3 "$RUNNER_TEMP/corpus.img" "$VCPKG_CORPUS"
+          sudo chown "$USER" "$VCPKG_CORPUS"
+          df -h "$RUNNER_TEMP" "$VCPKG_CORPUS"
       - name: Collect main captures and system inventories
         env:
           GH_TOKEN: ${{ github.token }}
@@ -47,6 +56,8 @@ jobs:
         run: python3 scripts/vcpkg-corpus/publisher.py collect
       - id: prepare
         run: python3 scripts/vcpkg-corpus/publisher.py prepare
+      - if: always()
+        run: df -h "$RUNNER_TEMP" "$VCPKG_CORPUS"
       - id: bundle
         if: steps.prepare.outputs.base
         uses: actions/upload-artifact@v7
