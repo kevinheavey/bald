@@ -196,6 +196,16 @@ theorem quiet {x y : SystemLink.ObjectFile} {l m : Std.HashSet Nat} (n : String)
   | 2 => cases at_; exact object _ _ o mo
   | n+3 => cases at_
 
+/-- For `_start`, the two readers agree on the first
+object and the walk sees the same definitions in both files. -/
+theorem start_files : ∃ x y l m,
+    SameObject one none false SystemObjectsLink.one l ∧
+    SameFiles inputs on (nameAt on (0,0)) (CoreLink.ofLetters (spelling infos on (0,0)))
+      [.object SystemObjectsLink.one x l,.object SystemObjectsLink.two y m] id := by
+  obtain ⟨x,y,l,m,_,left,right⟩ := SystemObjectsLink.history
+  have here : (0,0) ∈ places on inputs.files.val.length := by rw [count]; decide
+  exact ⟨x,y,l,m,(both1 left).same,(all left right).files occurs here⟩
+
 /-- **`ReadAll.winners` for this link.** Bald's table has for each of the names `_start`, `c` and `f` what the Lean linker picked, which `owners` lists. -/
 theorem agrees_files : ∃ out ids, walk_shard (shardTable on spans) reports inputs (fun _ => none) (list []) notes [] = ok out ∧ Heard reports [] ids out.2.2.2 ∧
     ∀ p ∈ names, nameAt on p ∉ ids ∧ ∃ g ch, out.1 (nameAt on p) = some g ∧ Holds g ch ∧
