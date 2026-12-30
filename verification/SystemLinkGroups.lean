@@ -57,7 +57,7 @@ theorem comdats_exact (r : Reader.Retained path b o f) (names : Accepted.Names b
     obtain ⟨m,p⟩ := List.mem_filter.mp ms
     simp only [Bool.and_eq_true,beq_iff_eq] at p
     exact ⟨Array.mem_toList_iff.mp m,p.1⟩
-  obtain ⟨_,_,some_⟩ := d.groups s mem.1 mem.2
+  obtain ⟨_,_,some_,_⟩ := d.groups s mem.1 mem.2
   simp only [Function.comp,title_,listed,Short.num_eq]
   congr 1
   have spelt : o.symbols[s.info]!.name = ofLetters sym.name := by
@@ -82,8 +82,11 @@ theorem comdats_exact (r : Reader.Retained path b o f) (names : Accepted.Names b
     rw [blank] at some_ ⊢
     cases loc : o.symbols[s.info]!.location with
     | inside k =>
+      have three : o.symbols[s.info]!.kind = 3 := Classical.byContradiction fun no => by
+        rw [loc] at some_
+        simp [no] at some_
       dsimp only
-      rw [ite_eq_left (show ("" : String).isEmpty = true from rfl)]
+      rw [three,ite_eq_left (show (("" : String).isEmpty && 3 == 3) = true from rfl)]
       have nz : s.info ≠ 0 := fun zero => by
         rw [zero] at at_ loc
         rw [(d.empty sym at_).2] at loc; cases loc

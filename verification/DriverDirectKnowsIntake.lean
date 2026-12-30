@@ -23,8 +23,7 @@ private theorem visible {b : ByteArray} {f : ObjectFile}
   obtain ⟨_,_,ok⟩ := bind_ok.mp ok
   split at ok
   case h_2 => cases ok
-  obtain ⟨_,_,ok⟩ := bind_ok.mp ok
-  obtain ⟨_,_,ok⟩ := bind_ok.mp ok
+  iterate 3 obtain ⟨_,_,ok⟩ := bind_ok.mp ok
   split at ok
   · obtain ⟨_,_,ok⟩ := bind_ok.mp ok
     obtain ⟨_,_,ok⟩ := bind_ok.mp ok

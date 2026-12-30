@@ -237,6 +237,7 @@ def ObjectFile.decode (b : ByteArray) : Result ObjectFile := do
   let number := machine.read
   let f ← machine.format.readInfo 1 machine.code b
   let some names := f.sections[machine.format.sectionNames b]? | throw "missing section names"
+  require (names.kind == 3) "expected section name table"
   let sections ← f.sections.mapM (readSection machine b f (relocTables f) names)
   let symbols ← (Array.range f.symbols.size).mapM fun i => readSymbol' machine sections i f.symbols[i]!
   if sections.any (·.name.startsWith ".gnu.lto_") then
@@ -253,9 +254,9 @@ def ObjectFile.decode (b : ByteArray) : Result ObjectFile := do
     require (members.all (· < sections.size)) "invalid section group member"
     groups := members :: groups
     let some sym := symbols[s.info]? | throw "invalid section group signature"
-    -- An assembler can sign a group with the symbol of a section.
+    -- An assembler can sign a group with the symbol of a section. No other symbol stands for a name.
     let signature := match sym.location with
-      | .inside k => if sym.name.isEmpty then sections[k]!.name else sym.name
+      | .inside k => if sym.name.isEmpty && sym.kind == 3 then sections[k]!.name else sym.name
       | _ => sym.name
     require (!signature.isEmpty) "unnamed section group"
     if word == 1 then comdats := ⟨signature,members⟩ :: comdats

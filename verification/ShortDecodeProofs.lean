@@ -18,7 +18,7 @@ def placed (n : Nat) : Location :=
 /-- The name of a group, from its symbol. -/
 def signature (sections : Array SystemLink.Contribution) (y : InputSymbol) : String :=
   match y.location with
-  | .inside k => if y.name.isEmpty then sections[k]!.name else y.name
+  | .inside k => if y.name.isEmpty && y.kind == 3 then sections[k]!.name else y.name
   | _ => y.name
 
 /-- What decoding establishes, in terms of the tables. -/
@@ -34,14 +34,14 @@ structure Decoded (b : ByteArray) (f : ObjectFile) (i : FileInfo) : Prop where
   comdats : f.comdats = (i.sections.toList.filter fun s => s.kind == 17 && num b s.start 4 == 1).map fun s =>
     ⟨signature f.sections f.symbols[s.info]!,
       SystemLink.follow (SystemLink.linkedSections i.sections.toList) ((List.range (s.size/4-1)).map fun j => num b (s.start+4+4*j) 4)⟩
-  groups : ∀ s ∈ i.sections, s.kind = 17 → s.info < f.symbols.size ∧ num b s.start 4 ≤ 1 ∧ (signature f.sections f.symbols[s.info]!).isEmpty = false
+  groups : ∀ s ∈ i.sections, s.kind = 17 → s.info < f.symbols.size ∧ num b s.start 4 ≤ 1 ∧ (signature f.sections f.symbols[s.info]!).isEmpty = false ∧ 4 ≤ s.size
 
 /-- What the loop over the groups has made of the first sections. -/
 def Grouped (b : ByteArray) (sections : Array SystemLink.Contribution) (symbols : Array InputSymbol) (before : List Relr.Elf.Objects.Section)
     (st : List SystemLink.Comdat × List (List Nat)) : Prop :=
   st.1.reverse = (before.filter fun s => s.kind == 17 && num b s.start 4 == 1).map (fun s =>
     (⟨signature sections symbols[s.info]!,(List.range (s.size/4-1)).map fun j => num b (s.start+4+4*j) 4⟩ : SystemLink.Comdat)) ∧
-  ∀ s ∈ before, s.kind = 17 → s.info < symbols.size ∧ num b s.start 4 ≤ 1 ∧ (signature sections symbols[s.info]!).isEmpty = false
+  ∀ s ∈ before, s.kind = 17 → s.info < symbols.size ∧ num b s.start 4 ≤ 1 ∧ (signature sections symbols[s.info]!).isEmpty = false ∧ 4 ≤ s.size
 
 /-- One turn of the Lean linker's loop over the groups, as it is written there. -/
 theorem group_step {b : ByteArray} {i : FileInfo} {sections : Array SystemLink.Contribution} {symbols : Array InputSymbol} {before : List Relr.Elf.Objects.Section}
@@ -64,7 +64,11 @@ theorem group_step {b : ByteArray} {i : FileInfo} {sections : Array SystemLink.C
   obtain ⟨same,small⟩ := h
   by_cases other : a.kind = 17
   · rw [ite_eq_right (by simp [other])] at step
-    obtain ⟨_,_,step⟩ := bind_ok.mp step
+    obtain ⟨_,shape,step⟩ := bind_ok.mp step
+    have long : 4 ≤ a.size := by
+      have := CoreLink.require_ok.mp shape
+      simp only [Bool.and_eq_true,decide_eq_true_eq] at this
+      exact this.1.1
     obtain ⟨_,flags,step⟩ := bind_ok.mp step
     have flags := CoreLink.require_ok.mp flags
     rw [machine_read,decide_eq_true_eq] at flags
@@ -76,10 +80,10 @@ theorem group_step {b : ByteArray} {i : FileInfo} {sections : Array SystemLink.C
       have lt := (Array.getElem?_eq_some_iff.mp at_).1
       have sym_ : symbols[a.info]! = sym := by rw [getElem!_def,at_]
       have small' : ∀ s ∈ before++[a], s.kind = 17 → s.info < symbols.size ∧ num b s.start 4 ≤ 1 ∧
-          (signature sections symbols[s.info]!).isEmpty = false := fun s hs k => by
+          (signature sections symbols[s.info]!).isEmpty = false ∧ 4 ≤ s.size := fun s hs k => by
         rcases List.mem_append.mp hs with hs | hs
         · exact small s hs k
-        · cases List.mem_singleton.mp hs; exact ⟨lt,flags,by rw [sym_]; simpa using named⟩
+        · cases List.mem_singleton.mp hs; exact ⟨lt,flags,by rw [sym_]; simpa using named,long⟩
       simp only [machine_read] at step
       split at step
       · rename_i one
@@ -113,6 +117,7 @@ theorem decoded {b : ByteArray} {f : ObjectFile} (ok : ObjectFile.decode b = .ok
   split at ok
   case h_2 => cases ok
   rename_i names named
+  obtain ⟨_,_,ok⟩ := bind_ok.mp ok
   obtain ⟨sections,ss,ok⟩ := bind_ok.mp ok
   obtain ⟨symbols,ys,ok⟩ := bind_ok.mp ok
   have mx : m = .x86 := by
@@ -306,7 +311,7 @@ theorem decoded_same {b : ByteArray} {f : ObjectFile} (ok : ObjectFile.decode b 
     intro s hs
     obtain ⟨mem,k⟩ := List.mem_filter.mp hs
     simp only [Bool.and_eq_true,beq_iff_eq] at k
-    obtain ⟨lt,_,named⟩ := d.groups s (Array.mem_toList_iff.mp mem) k.1
+    obtain ⟨lt,_,named,_⟩ := d.groups s (Array.mem_toList_iff.mp mem) k.1
     have lt' : s.info < (readSymbols b (readSections b)).size := by rw [size,← d.count]; exact lt
     obtain ⟨u,hs'⟩ : ∃ u, (readSymbols b (readSections b))[s.info]? = some u := ⟨_,Array.getElem?_eq_getElem lt'⟩
     obtain ⟨z,hz,row⟩ := both _ _ hs'
@@ -343,8 +348,11 @@ theorem decoded_same {b : ByteArray} {f : ObjectFile} (ok : ObjectFile.decode b 
         · rw [loc] at named; simp [placed,zero,none_] at named
         · have x : z.sect ≠ 0x10000fff1 ∧ z.sect ≠ 0x10000fff2 ∧ z.sect ≠ 0x10000ff02 := by omega
           have inside : f.symbols[s.info]!.location = .inside z.sect := by rw [loc]; simp [placed,zero,x]
+          have section_ : f.symbols[s.info]!.kind = 3 := Classical.byContradiction fun other => by
+            rw [inside] at named
+            simp [other,String.isEmpty_iff.mp none_] at named
           rw [inside]
-          simp only [none_,ite_true]
+          simp only [none_,section_,beq_self_eq_true,Bool.and_self,ite_true]
           rw [p]
           have lt := sect_inside d.tables hz small
           obtain ⟨v,hv,match_⟩ := d.sections.2 z.sect (by rw [d.tables.sections]; simpa using lt)

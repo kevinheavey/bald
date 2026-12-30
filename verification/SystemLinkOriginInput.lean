@@ -281,6 +281,7 @@ theorem ObjectFile.read_reads {path : String} {b : ByteArray} {o : ObjectFile} (
   split at ok
   case h_2 => cases ok
   rename_i names _
+  obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
   obtain ⟨sections,ss,ok⟩ := CoreLink.bind_ok.mp ok
   obtain ⟨symbols,ys,ok⟩ := CoreLink.bind_ok.mp ok
   have done_ : ∀ {α : Type} {x : Result α} {g : α → ObjectFile}, (∀ a, (g a).path = "" ∧ (g a).bytes = b ∧ (g a).machine = m ∧

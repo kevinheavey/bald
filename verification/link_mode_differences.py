@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 import os
 from pathlib import Path
 import re
+import struct
 import subprocess
 import tempfile
 
@@ -145,6 +146,11 @@ def ctor(mark, name, body=""):
     return (f".globl {name}\n{name}: {body}; ret\n.section .init_array,\"aw\",@init_array\n.globl in_{mark}\nin_{mark}: .quad {name}\n")
 
 
+def group(name, signature):
+    label = f".local {signature}\n{signature}: " if signature == "nameless" else ""
+    return f'.section .text.{name},"axG",@progbits,{signature},comdat\n.globl {name}\n{label}{name}: ret\n'
+
+
 FRAME = ".cfi_startproc\nret\n.cfi_endproc\n"
 KEPT = '.section kept,"a"\n.globl in_kept\nin_kept: .quad 5\n'
 
@@ -263,6 +269,12 @@ CASES = {
         {"m": start("call f")+'.section .text.f,"axG",@progbits,f,comdat\n.weak f\nf: ret\n',
          "a": '.section .text.f,"axG",@progbits,f,comdat\n.weak f\nf: ret\n.section tab,"ao",@progbits,.text.f\n.globl in_t\nin_t: .quad 5\n'}, "-static m.o a.o", marks, "none", REFUSED,
         other={who: ("none", "drops the section with its owner, like GNU ld") for who in ("bald", "lean")}),
+    "groups signed by their sections": Case(
+        {"m": start("call f; call g"), "a": group("f", ".text.f"), "b": group("g", ".text.g")}, "-static m.o a.o b.o", linked, "linked", REFUSED,
+        other={who: ("linked", "takes the names of the sections, like GNU ld") for who in ("bald", "lean")}),
+    "groups signed by labels without names": Case(
+        {"m": start("call f; call g"), "a": group("f", "nameless"), "b": group("g", "nameless")}, "-static m.o a.o b.o", linked, REFUSED, REFUSED,
+        files={"nameless": ["a.o", "b.o"]}),
     # Options and defaults
     "loader of a PIE": Case({"m": start()}, "-pie m.o", interpreter, "a loader", "none",
                             other={"bald gnu": ("none", "compilers always name the loader")}),
@@ -331,6 +343,20 @@ EXCUSED = {"writable strings to merge"}
 LINKS = CASES | {n: c for some in (limits_of_sections, names_of_linkers, pairs_of_definitions) for n, c in some()}
 
 
+def unname(file):
+    """Take the name of the label `nameless` away. No assembler writes such a symbol."""
+    data = bytearray(file.read_bytes())
+    table, = struct.unpack_from("<Q", data, 40)
+    count, = struct.unpack_from("<H", data, 60)
+    heads = [struct.unpack_from("<IIQQQQIIQQ", data, table+64*i) for i in range(count)]
+    symbols = next(h for h in heads if h[1] == 2)
+    strings = heads[symbols[6]][4]
+    row = next(p for p in range(symbols[4], symbols[4]+symbols[5], 24)
+               if data[strings+struct.unpack_from("<I", data, p)[0]:].startswith(b"nameless\0"))
+    struct.pack_into("<I", data, row, 0)
+    file.write_bytes(data)
+
+
 def make(root, case):
     """The inputs of a case. All objects say that they need no executable stack, unless the case is about that."""
     for name, text in case.sources.items():
@@ -339,12 +365,14 @@ def make(root, case):
         assert not done.returncode, (name, done.stderr)
     if "rename" in case.files:
         run(root, "objcopy", "--rename-section", ".eh_frame=.eh_frame.extra", case.files["rename"]).check_returncode()
+    for name in case.files.get("nameless", []):
+        unname(root/name)
     for name, members in case.archives.items():
         run(root, "ar", "rcs", name+".a", *(x+".o" for x in members)).check_returncode()
     for name, members in case.libraries.items():
         run(root, "ld.bfd", "-shared", "-soname", name+".so", "-z", "noexecstack", "-o", name+".so", *(x+".o" for x in members)).check_returncode()
     for name, text in case.files.items():
-        if name not in ("bare", "rename"):
+        if name not in ("bare", "rename", "nameless"):
             (root/name).write_text(text)
 
 

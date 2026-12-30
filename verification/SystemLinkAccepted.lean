@@ -88,6 +88,7 @@ private theorem decoded {b : ByteArray} {o : ObjectFile} (ok : ObjectFile.decode
   split at ok
   case h_2 => cases ok
   rename_i t loc
+  obtain ⟨_,ok⟩ := need_ok ok
   obtain ⟨sections,ss,ok⟩ := bind_ok.mp ok
   obtain ⟨symbols,ys,ok⟩ := bind_ok.mp ok
   have mx : m = .x86 ∧ o.sections = sections ∧ o.symbols = symbols := by

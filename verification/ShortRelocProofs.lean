@@ -496,6 +496,7 @@ theorem decoded_relocs {b : ByteArray} {f : ObjectFile} (ok : ObjectFile.decode 
   split at ok
   case h_2 => cases ok
   rename_i names named
+  obtain ⟨_,_,ok⟩ := bind_ok.mp ok
   obtain ⟨sections,ss,ok⟩ := bind_ok.mp ok
   obtain ⟨symbols,ys,ok⟩ := bind_ok.mp ok
   have both : m = .x86 ∧ f.sections = sections := by
