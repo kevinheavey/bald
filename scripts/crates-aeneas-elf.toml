@@ -809,12 +809,6 @@ roots = ["crate::output::dispatch_parts"]
 cases = "MapDispatchCases"
 modules = { LoopRounds = [], MapDispatch = ["unrequested", "unwritten", "requested"] }
 
-[gc-edges]
-uses = ["gc-mark", "gc-start-stop", "section-class", "output-apply-types"]
-roots = ["crate::walk::expand", "crate::walk::_::reach"]
-cases = "WalkCases"
-modules = { Straight = [], Walk = ["closure", "refused"], GcStage = ["Graphed.uses", "Graphed.edge", "Graphed.marking"], ClassStage = ["Classed.readable", "Classed.facts"], GcRings = ["waits_exact", "Orders.ordered", "Orders.edge", "Listed.ring", "Listed.pairs", "Ringed.sibling", "Ringed.rings"], GcMarkers = ["Referrers.referred"], GcRows = ["rows_symbols", "Reads.uses"], GcObject = ["Twin.home", "Twin.listed", "Twins.found", "Twins.leads"], GcSelected = ["Walked.exact", "Selected.picks", "Selected.picked"], GcCalled = ["numbered_answers", "Started.called"], GcSwept = ["Masked.dead"], GcRoots = ["Pinned.first", "Pinned.origin", "Worded.first", "Worded.origin", "Graphed.rooted"], GcPins = ["scanned_pins", "Classed.pinned"], LiveWitness = ["Linking.solid", "Linking.marking", "marks_met"], GcTargets = ["GcTargeted.goes"], GcDriven = ["GcDriven.graphed", "GcDriven.marking", "GcDrives.marks", "GcDrives.sound"], GcDrivenWitness = ["driven", "marked", "follows"] }
-
 [dso-selection-policy]
 roots = ["crate::required::visit_missing", "crate::required::satisfied", "crate::selected_metadata", "crate::settled_metadata"]
 include = ["bald_resolve_types::_", "bald_input_types::_", "bald_elf_types::_", "bald_dso_definitions::DsoSym", "bald_dso_definitions::_::import_type", "bald_dynamic::SharedObject", "bald_dynamic::DsoRef", "bald_dynamic::DsoRefKind", "bald_dynamic::_::eq"]
@@ -1245,6 +1239,12 @@ roots = ["crate::augmentation::fde_encoding", "crate::augmentation::replacement_
 include = ["bald_binary_read::_", "core::convert::num::{impl core::convert::From<_> for _}::{impl core::ops::function::FnOnce<_> for _}::call_once"]
 cases = "CieReadCases"
 modules = { Straight = [], IteratorStream = [], ScanOn = [], CieNumber = ["unsigned_exact", "signed_exact"], CieReader = ["alignment_exact"], CieRead = ["parse_exact", "encoding_exact", "replacement_agrees", "version_four"], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], EhFrameWords = [], EhFrameRecords = ["step", "contents", "final", "start"], EhFrameWalk = ["walks", "ordered"], CieAgrees = ["agree"], CieAccepts = ["accepts"], EhFrameExample = ["contents_example", "final_example", "accepts_example", "replacement_example", "four_example", "walks_example"] }
+
+[gc-edges]
+uses = ["gc-mark", "gc-start-stop", "section-class", "output-apply-types", "eh-frame-read"]
+roots = ["crate::walk::expand", "crate::walk::_::reach"]
+cases = "WalkCases"
+modules = { Straight = [], Walk = ["closure", "refused"], GcStage = ["Graphed.uses", "Graphed.edge", "Graphed.marking"], ClassStage = ["Classed.readable", "Classed.facts"], GcRings = ["waits_exact", "Orders.ordered", "Orders.edge", "Listed.ring", "Listed.pairs", "Ringed.sibling", "Ringed.rings"], GcMarkers = ["Referrers.referred"], GcRows = ["rows_symbols", "Reads.uses"], GcObject = ["Twin.home", "Twin.listed", "Twins.found", "Twins.leads"], GcSelected = ["Walked.exact", "Selected.picks", "Selected.picked"], GcCalled = ["numbered_answers", "Started.called"], GcSwept = ["Masked.dead"], GcRoots = ["Pinned.first", "Pinned.origin", "Worded.first", "Worded.origin", "Graphed.rooted"], GcPins = ["scanned_pins", "Classed.pinned"], LiveWitness = ["Linking.solid", "Linking.marking", "marks_met"], GcTargets = ["GcTargeted.goes"], GcDriven = ["GcDriven.graphed", "GcDriven.marking", "GcDrives.marks", "GcDrives.sound"], GcDrivenWitness = ["driven", "marked", "follows"], ReaderCopies = ["next_same"], SilentFrames = ["silent"], SilentExample = ["nothing_kept"] }
 
 [eh-frame-rewrite]
 uses = ["binary-read"]
