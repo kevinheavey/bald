@@ -171,6 +171,7 @@ theorem row_keeps {s s' : State} {k : String} {v : Node} (h : s.row k v = some s
   all_goals first
     | (cases h; done)
     | (cases h; exact ⟨rfl,rfl⟩)
+    | (cases h; unfold State.cover; split <;> exact ⟨rfl,rfl⟩)
     | (obtain ⟨x,_,rfl⟩ := Option.map_eq_some_iff.mp h; exact ⟨rfl,rfl⟩)
     | skip
 
@@ -250,8 +251,14 @@ theorem grow_ok {a : Aim} : ∀ (es : List Event) (s s' : State) (t : Tree) (f1 
       exact go f (6*es.length+6) (6*es.length+6) (by omega) (by omega) (by omega) (row_keeps step) ⟨List.nodup_cons.mpr ⟨no,d'⟩,trivial⟩ h
     | start k =>
       obtain ⟨⟨f,big,h⟩,d'⟩ := top h
-      cases step
-      exact go f (6*es.length+6) (6*es.length+6) (by omega) (by omega) (by omega) ⟨rfl,rfl⟩ (And.intro d' (And.intro (fun x m => by cases m) (fun e m => by cases m))) h
+      unfold State.step at step
+      dsimp only at step
+      by_cases known : k ∈ sections
+      · rw [ite_eq_left known] at step
+        cases step
+        exact go f (6*es.length+6) (6*es.length+6) (by omega) (by omega) (by omega) ⟨rfl,rfl⟩ (And.intro d' (And.intro (fun x m => by cases m) (fun e m => by cases m))) h
+      · rw [ite_eq_right known] at step
+        cases step
     | item dash column k v =>
       have less_ : dash < column := fine _ List.mem_cons_self
       obtain ⟨sec,e1,step⟩ := Option.bind_eq_some_iff.mp step

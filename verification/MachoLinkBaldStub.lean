@@ -129,7 +129,13 @@ theorem texts_list (ws : List String) : texts (.list (ws.map .text)) = some ws :
   | nil => rfl
   | cons w ws ih => simp only [List.map_cons,List.mapM_cons]; simp only at ih; rw [ih]; rfl
 
+/-- The keys that have a list of entries. -/
+def sections : List String := ["exports","reexports","undefineds","allowable-clients","reexported-libraries","parent-umbrella","uuids"]
+
 def ignored : List String := ["flags","uuids","undefineds","objc-constraint","swift-version","swift-abi-version"]
+
+/-- The first umbrella of the library itself counts. -/
+def State.cover (s : State) (w : String) : State := if s.root && s.umbrella.isNone then { s with umbrella := some w } else s
 
 def State.row (s : State) (k : String) (v : Node) : Option State :=
   let s := { s with section_ := none, opened := false }
@@ -142,7 +148,7 @@ def State.row (s : State) (k : String) (v : Node) : Option State :=
       else if k = "install-name" then if s.fixed || s.name.isSome then none else some { s with name := some w }
       else if k = "current-version" then some { s with current := some w }
       else if k = "compatibility-version" then some { s with compatibility := some w }
-      else if k = "parent-umbrella" then some (if s.root then { s with umbrella := some w } else s)
+      else if k = "parent-umbrella" then if w = "" then none else some (s.cover w)
       else none
     | _ => none
 
@@ -175,7 +181,7 @@ def State.field (a : Aim) (s : State) (sec k : String) (v : Node) : Option State
 
 def State.step (a : Aim) (s : State) : Event → Option State
   | .row k v => s.row k v
-  | .start k => some { s with section_ := some k, opened := false, fixed := true }
+  | .start k => if k ∈ sections then some { s with section_ := some k, opened := false, fixed := true } else none
   | .item d c k v => do
     let sec ← s.section_
     if s.opened && d != s.dash then none

@@ -131,8 +131,8 @@ def readOld (v : Nat) (n : Node) : Result Stub := do
     allowed := ⟨some slices,← e.strings clients⟩ :: allowed
   let some install := n.get? "install-name" | throw "missing install-name"
   let umbrella ← match n.get? "parent-umbrella" with
+    | none | some (.text "") => pure []
     | some u => pure [⟨none,[← u.string "parent-umbrella"]⟩]
-    | none => pure []
   return {
     installName := ← install.string "install-name", current := ← version n "current-version"
     compatibility := ← version n "compatibility-version", targets := (← targets n).map (·,0)

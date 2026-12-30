@@ -247,7 +247,7 @@ theorem matches_ok {t : Str} (clean : Clean t.val) {i : Std.Usize} (le : i.val �
         | false =>
           simp only [Bool.false_eq_true,ite_false] at hx
           peel hx with s1 h1
-          have a1 := c3 s1 (cut_ok h1).2
+          have a1 := c3 s1 (cut_ok h1).2.1
           obtain ⟨f1,g1,g2⟩ := family_ok s1
           obtain ⟨f2,g3,g4⟩ := family_ok want.cpu
           simp only [g1,g3,bind_ok,bind_tc_ok,is_same,g2,g4,a1] at hx
@@ -278,7 +278,7 @@ theorem matches_ok {t : Str} (clean : Clean t.val) {i : Std.Usize} (le : i.val �
           · exact done_ true (by simp only [isExact,k,c4.mp ce]; simp) (ParseRun.same hx).symm
           peel hx with j hj
           peel hx with s2 h2
-          have a2 := c5 j s2 (one (t := t) hj (by have := Nat.lt_of_le_of_ne c2 (fun e => ce (UScalar.eq_of_val_eq e)); omega)) (cut_ok h2).2 ce
+          have a2 := c5 j s2 (one (t := t) hj (by have := Nat.lt_of_le_of_ne c2 (fun e => ce (UScalar.eq_of_val_eq e)); omega)) (cut_ok h2).2.1 ce
           have dashed : (word t p).toList.contains '-' = true := by
             cases d : (word t p).toList.contains '-' with
             | true => rfl

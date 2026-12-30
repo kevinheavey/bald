@@ -261,7 +261,7 @@ theorem field_ok {K : Type} {keeper : Keep K} {keep : K} {asked rt} (asks : Asks
   refine ⟨c,k,?_⟩
   suffices ∃ v s', Whole t j v n ∧ s.field (aim want asked) (sectionName sec) (S k) v = some s' ∧ Stands want b d' stub' s' by
     obtain ⟨v,s',w,f,st⟩ := this
-    exact ⟨v,s',got,by unfold S; rw [(cut_ok hk).2],fun j' e => by rw [UScalar.eq_of_val_eq (e.trans j1.symm)]; exact w,f,st⟩
+    exact ⟨v,s',got,by unfold S; rw [(cut_ok hk).2.1],fun j' e => by rw [UScalar.eq_of_val_eq (e.trans j1.symm)]; exact w,f,st⟩
   peel run with kn hkn
   rcases ParseRun.tested run with ⟨_,run⟩ | ⟨_,run⟩
   swap; · simp at run
@@ -368,7 +368,7 @@ theorem field_ok {K : Type} {keeper : Keep K} {keep : K} {asked rt} (asks : Asks
     refine ⟨_,{ s with first := false, umbrella := some (word t p) },w,?_,{ h1 with umbrella := ?_ }⟩
     · rw [model,ite_eq_left (by rw [← h.root,← h.live,r1,r2,this]; rfl)]
     simp only [← h.root,r1,ite_true,Option.map_some]
-    rw [owned_ok e2,(cut_ok e1).2]
+    rw [owned_ok e2,(cut_ok e1).2.1]
     rfl
   | false =>
   have no : sectionName sec ≠ "parent-umbrella" := by simpa using o2

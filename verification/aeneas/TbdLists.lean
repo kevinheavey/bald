@@ -53,11 +53,17 @@ theorem list_walk {t : Slice Std.U8} (clean : Clean t.val) {S R : Type} {body : 
 
 theorem cut_ok {text s : Str} {a b : Std.Usize}
     (h : core.str.traits.Str.index core.ops.range.RangeUsize.Insts.CoreSliceIndexSliceIndexStrStr text { start := a, «end» := b } = ok s) :
-    a.val ≤ b.val ∧ s.val = part text.val a.val b.val := by
+    a.val ≤ b.val ∧ s.val = part text.val a.val b.val ∧ b.val ≤ text.val.length := by
   simp only [core.str.traits.Str.index,core.ops.range.RangeUsize.Insts.CoreSliceIndexSliceIndexStrStr.index] at h
   split at h
   · rename_i le
-    exact ⟨le.1,by rw [← ParseRun.same h,Slice.from_val]; rfl⟩
+    refine ⟨le.1,by rw [← ParseRun.same h,Slice.from_val]; rfl,?_⟩
+    have := le.2.2
+    unfold Str.boundary at this
+    by_contra big
+    rw [List.getElem?_eq_none (by omega)] at this
+    simp at this
+    omega
   · simp at h
 
 theorem bytes_named (w : String) : spelled (raw (bytes w)) = CoreLink.named w := by
@@ -144,7 +150,7 @@ theorem strings_ok {t : Str} (clean : Clean t.val) {i : Std.Usize} (le : i.val �
           peel hx with s3 h3
           refine ⟨_,(ParseRun.same hx).symm,rfl,?_⟩
           simp only [ite_true]
-          rw [pushed_ok h3,List.map_append,List.map_singleton,owned_ok h2,(cut_ok h1).2]
+          rw [pushed_ok h3,List.map_append,List.map_singleton,owned_ok h2,(cut_ok h1).2.1]
           rfl) le got h rfl
   simp only [Prod.mk.injEq,Option.some.injEq] at f2
   obtain ⟨rfl,rfl⟩ := f2

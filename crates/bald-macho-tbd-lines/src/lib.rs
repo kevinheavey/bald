@@ -202,7 +202,7 @@ impl Document {
                 self.library.compatibility_version = bald_args_macho_numbers::parse_deployment_version(value).ok()?;
             }
             "parent-umbrella" => {
-                if self.root {
+                if self.root && stub.umbrella.is_none() {
                     stub.umbrella = Some(value.to_owned());
                 }
             }

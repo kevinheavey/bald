@@ -474,8 +474,8 @@ theorem line_ok {K : Type} {keeper : Keep K} {keep : K} {asked rt} (asks : Asks 
   obtain ⟨c',k,hk,name_,more_⟩ := row_ok versions h clean m2 run
   have cl : c'.val < t.val.length := (key_ok m2 hk).2.1
   obtain ⟨j,hj⟩ := next_ cl
-  rcases more_ with ⟨l,st⟩ | ⟨v,s',w,row_,st⟩
-  · refine ⟨[.start (S k)],_,?_,rfl,st,by simp [Stub.Event.fine]⟩
+  rcases more_ with ⟨l,sec_,st⟩ | ⟨v,s',w,row_,st⟩
+  · refine ⟨[.start (S k)],_,?_,by simp only [Stub.State.run,List.foldlM_cons,List.foldlM_nil,Stub.State.step,sec_,ite_true]; rfl,st,by simp [Stub.Event.fine]⟩
     obtain ⟨l1,l2,_⟩ := content_none (size := 0) clean m2 hk hj (l j hj) 0
     obtain ⟨b',r',e,kb⟩ := key_start m2 hk
     have before_ := (key_ok m2 hk).1
