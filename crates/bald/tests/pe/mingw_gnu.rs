@@ -405,6 +405,89 @@ fn members_with_weak_definitions_do_not_end_the_archive_search() {
     }
 }
 
+/// GNU ld reads an archive from front to back, and again while members ask
+/// for more. So of several members with a name, it loads the next one after
+/// the member that asks, or the first one for an object. `libstdc++.a` has
+/// hundreds of such names.
+#[test]
+fn a_member_takes_the_next_definition_in_its_archive() {
+    let (gcc, ar) = ("x86_64-w64-mingw32-gcc", mingw_tool("x86_64", "ar"));
+    bald_test_support_host_tools::skip_unless!(have(gcc) && have(&ar));
+    let t = P::new();
+    let object = |name: &str, source: &str| compile(&t, gcc, name, source, &[]);
+    for value in 1..=3 {
+        object(&format!("chosen{value}.c"), &format!("int chosen(void) {{ return {value}; }}\n"));
+    }
+    object("ask.c", "int chosen(void); int ask(void) { return 10 * chosen(); }\n");
+    let main = |calls: &str| {
+        format!(
+            "#include <stdio.h>\nint ask(void); int chosen(void);\n\
+             int main() {{ printf(\"%d\\n\", {calls}); return 0; }}\n"
+        )
+    };
+    object("member.c", &main("ask()"));
+    object("object.c", &main("ask() + chosen()"));
+    for (name, members) in [
+        ("libnext.a", &["chosen1.o", "ask.o", "chosen2.o", "chosen3.o"][..]),
+        ("libback.a", &["chosen1.o", "chosen2.o", "ask.o"]),
+    ] {
+        run(command_in(&ar, t.dir.path()).args(["rcs", name]).args(members));
+    }
+    for (inputs, expected) in [
+        (&["member.o", "-lnext"][..], "20\r\n"),
+        (&["object.o", "-lnext"], "11\r\n"),
+        (&["member.o", "-lback"], "10\r\n"),
+        (&["member.o", "-Wl,--start-group", "-lnext", "-lback", "-Wl,--end-group"], "20\r\n"),
+        (&["member.o", "-lnext", "-lnext"], "20\r\n"),
+    ] {
+        let args = |out| [&["-L.", "-o", out], inputs].concat();
+        run(command_in(gcc, t.dir.path()).args(args("gnu.exe")));
+        assert_eq!(output(&t, "gnu.exe"), expected, "GNU ld with {inputs:?}");
+        run(&mut gcc_bald(gcc, t.dir.path(), &args("bald.exe")));
+        assert_eq!(output(&t, "bald.exe"), expected, "{inputs:?}");
+    }
+    // Relinks too, though each edit only changes which names an object asks for.
+    for (object, expected) in [("member.o", "20\r\n"), ("object.o", "11\r\n"), ("member.o", "20\r\n")] {
+        std::fs::copy(t.path(object), t.path("edited.o")).unwrap();
+        run(&mut gcc_bald(
+            gcc,
+            t.dir.path(),
+            &["edited.o", "-L.", "-lnext", "-Wl,--no-fork,--incremental", "-o", "edited.exe"],
+        ));
+        assert_eq!(output(&t, "edited.exe"), expected, "relinked with {object}");
+    }
+}
+
+/// A library member can define a name before an object further on in the
+/// command line does. The name is then settled when the next library is read.
+#[test]
+fn a_member_settles_a_name_that_a_later_object_defines() {
+    let (gcc, ar) = ("x86_64-w64-mingw32-gcc", mingw_tool("x86_64", "ar"));
+    bald_test_support_host_tools::skip_unless!(have(gcc) && have(&ar));
+    let t = P::new();
+    for (name, source) in [
+        ("main.c", "#include <stdio.h>\nint f(void); int two(void);\nint main() { printf(\"%d\\n\", f() + two()); }\n"),
+        ("first.c", "int f(void) { return 1; }\nint x(void) { return 1; }\n"),
+        ("two.c", "int x(void); int two(void) { return 2 * x(); }\n"),
+        (
+            "side.c",
+            "#include <stdio.h>\n__attribute__((constructor)) static void run(void) { puts(\"side\"); }\nint x(void) { return 5; }\n",
+        ),
+        ("last.c", "int x(void) { return 9; }\n"),
+    ] {
+        compile(&t, gcc, name, source, &[]);
+    }
+    for (name, member) in [("libfirst.a", "first.o"), ("libside.a", "side.o")] {
+        run(command_in(&ar, t.dir.path()).args(["rcs", name, member]));
+    }
+    let args =
+        |out| ["main.o", "-L.", "-lfirst", "two.o", "-lside", "last.o", "-Wl,--allow-multiple-definition", "-o", out];
+    run(command_in(gcc, t.dir.path()).args(args("gnu.exe")));
+    assert_eq!(output(&t, "gnu.exe"), "3\r\n", "GNU ld");
+    run(&mut gcc_bald(gcc, t.dir.path(), &args("bald.exe")));
+    assert_eq!(output(&t, "bald.exe"), "3\r\n");
+}
+
 /// GNU ld walks an archive's index when it reaches the archive and loads
 /// each still-undefined name's member in index order, so that member's
 /// `selectany` copy wins whatever order `main` references the names in.

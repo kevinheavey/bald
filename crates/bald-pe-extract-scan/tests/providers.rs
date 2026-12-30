@@ -109,7 +109,7 @@ fn a_repeated_archive_joins_only_its_later_group_occurrence() {
 #[test]
 fn live_and_cached_candidate_ranges_expand_repeats_after_direct_providers() {
     let first = common::archive(vec![(b"g", 8), (b"f", 9)], vec![0, 2]);
-    // A second definition of f in one library must not become a second candidate.
+    // This library has f twice.
     let second = common::archive(vec![(b"f", 10), (b"f", 20)], vec![2, 2]);
     let repeat = |archive: &CachedArchive<'static>| CachedArchive {
         index: archive.index.clone(),
@@ -129,17 +129,18 @@ fn live_and_cached_candidate_ranges_expand_repeats_after_direct_providers() {
     .collect();
     let fallback = [Some((0, 8)), None, Some((0, 9))];
     let live = Providers::candidates(&archives, &fallback);
-    let entries = vec![(2, (1, 10)), (0, (2, 11)), (2, (3, 12))];
+    let entries = vec![(2, (1, 10)), (2, (1, 20)), (0, (2, 11)), (2, (3, 12))];
     let repeats = [(0, vec![4]), (1, vec![5, 6])].into_iter().collect();
-    let recorded = (entries, vec![2, usize::MAX, 3], repeats);
+    let recorded = (entries, repeats);
     let mut cache = None;
-    let cached = Providers::cached_candidates(&mut cache, archives.len(), &recorded);
-    let reused = Providers::cached_candidates(&mut cache, archives.len(), &recorded);
+    let cached = Providers::cached_candidates(&mut cache, archives.len(), &recorded, 4);
+    let reused = Providers::cached_candidates(&mut cache, archives.len(), &recorded, 4);
     assert!(Arc::ptr_eq(&cached, &reused));
     for rows in [&live, cached.as_ref()] {
         assert_eq!(rows.providers(0, fallback[0]).collect::<Vec<_>>(), [(2, 11), (4, 8)]);
         assert_eq!(rows.providers(1, None).next(), None);
-        assert_eq!(rows.providers(2, fallback[2]).collect::<Vec<_>>(), [(1, 10), (3, 12), (4, 9), (5, 10), (6, 10)]);
+        let all = [(1, 10), (1, 20), (3, 12), (4, 9), (5, 10), (6, 10), (5, 20), (6, 20)];
+        assert_eq!(rows.providers(2, fallback[2]).collect::<Vec<_>>(), all);
         assert_eq!(rows.providers(3, None).next(), None);
     }
 }
@@ -179,7 +180,7 @@ fn shared_repeats_provide_as_copied_ones() {
         })
     };
     assert_eq!(providers(true), providers(false));
-    assert_eq!(providers(true)[0], [(3, 10), (5, 10)]);
+    assert_eq!(providers(true)[0], [(0, 30), (3, 10), (3, 30), (5, 10), (5, 30)]);
     assert_eq!(providers(true)[1], [(1, 40), (3, 20), (4, 40), (5, 20)]);
 }
 

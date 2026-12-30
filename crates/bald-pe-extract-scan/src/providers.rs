@@ -5,7 +5,8 @@ use bald_pe_extract_types::{ArchiveSymbols, CachedArchive, ParsedCoff, ProviderR
 use rustc_hash::FxHashMap;
 use std::{cell::RefCell, path::PathBuf, sync::Arc};
 type Member = (usize, u64);
-/// Each name's providers beyond its first definer, in archive order.
+/// Each name's providers beyond its first definer, in archive order, those
+/// of one archive in the order of its index.
 pub type Candidates = bald_pe_extract_types::ProviderCandidates;
 
 /// A one-based object load order. Zero is reserved for natural command order.
@@ -102,30 +103,6 @@ pub struct Providers {
     ranks: Vec<usize>,
     group_ends: Option<Vec<usize>>,
     events: RefCell<Vec<u64>>,
-    /// By archive slot, for `after_weak`.
-    listings: RefCell<FxHashMap<usize, Listings>>,
-}
-/// Finds a name's entries in an archive index, sorting them by ID once
-/// enough names were looked up.
-#[derive(Default)]
-struct Listings {
-    lookups: u32,
-    by_id: Vec<u32>,
-}
-impl Listings {
-    fn positions(&mut self, ids: &[usize], id: usize) -> Vec<usize> {
-        self.lookups = self.lookups.saturating_add(1);
-        if self.lookups <= 8 || u32::try_from(ids.len()).is_err() {
-            return (0..ids.len()).filter(|&at| ids[at] == id).collect();
-        }
-        if self.by_id.is_empty() {
-            self.by_id = (0..ids.len() as u32).collect();
-            self.by_id.sort_unstable_by_key(|&at| (ids[at as usize], at));
-        }
-        let start = self.by_id.partition_point(|&at| ids[at as usize] < id);
-        let listed = self.by_id[start..].iter().map(|&at| at as usize);
-        listed.take_while(|&at| ids[at] == id).collect()
-    }
 }
 /// A finished walk's providers and references, kept to continue the walk.
 pub struct State {
@@ -144,7 +121,7 @@ impl Providers {
     pub fn from_state(state: State) -> Self {
         let State { candidates, auto_imports, references, ranks, group_ends } = state;
         let (references, events) = (RefCell::new(references), RefCell::default());
-        Self { candidates, auto_imports, references, ranks, group_ends, events, listings: RefCell::default() }
+        Self { candidates, auto_imports, references, ranks, group_ends, events }
     }
     /// Add input `slot`, the next, outside any group. Whether it was the next.
     pub fn add_input(&mut self, slot: usize) -> bool {
@@ -168,20 +145,18 @@ impl Providers {
     pub fn cached_candidates(
         cached: &mut Option<(usize, Arc<Candidates>)>,
         archives: usize,
-        (entries, last, repeats): &bald_pe_extract_types::ProviderEntries,
+        (entries, repeats): &bald_pe_extract_types::ProviderEntries,
+        size: usize,
     ) -> Arc<Candidates> {
         match cached {
             Some((count, candidates)) if *count == archives => candidates.clone(),
             _ => {
-                cached.insert((archives, Arc::new(Self::from_entries(entries, last.len(), repeats.clone())))).1.clone()
+                let candidates = Candidates::from_entries(entries, size, repeats.clone());
+                cached.insert((archives, Arc::new(candidates))).1.clone()
             }
         }
     }
 
-    /// `entries` (ID, provider), in slot order, as candidates by ID.
-    pub fn from_entries(entries: &[(usize, Member)], size: usize, repeats: FxHashMap<usize, Vec<usize>>) -> Candidates {
-        Candidates::from_entries(entries, size, repeats)
-    }
     /// `cached`'s auto-import aliases when built from as many `__imp_` names.
     pub fn cached_aliases<'c>(
         par: &bald_par::Par,
@@ -218,14 +193,12 @@ impl Providers {
         // Counted by ID, then placed: a flat array, not a vector per name.
         let size =
             ordered.iter().flat_map(|(_, archive)| archive.index_ids.iter().map(|&id| id + 1)).max().unwrap_or(0);
-        let (mut last, mut accepted) = (vec![usize::MAX; size], ProviderRows::new(size));
+        let mut accepted = ProviderRows::new(size);
         for (&slot, archive) in ordered {
             for (&(_, offset), &id) in archive.index.iter().zip(archive.index_ids.iter()) {
-                if last[id] == slot || fallback.get(id).copied().flatten().is_some_and(|m| m.0 == slot) {
-                    continue;
+                if fallback.get(id).copied().flatten() != Some((slot, offset)) {
+                    accepted.push(id, (slot, offset));
                 }
-                last[id] = slot;
-                accepted.push(id, (slot, offset));
             }
         }
         accepted.finish(repeats)
@@ -263,7 +236,6 @@ impl Providers {
             ranks,
             group_ends,
             events: RefCell::new(Vec::new()),
-            listings: RefCell::default(),
         };
         for (symbols, &slot) in summaries.iter().zip(slots) {
             this.references(symbols, slot);
@@ -292,6 +264,14 @@ impl Providers {
             }
             references[id] = references[id].min(arrival);
         }
+    }
+    /// Each of `ids` once, with its earliest reference.
+    pub fn first_references<'i>(&self, ids: impl Iterator<Item = &'i usize>) -> Vec<(u64, usize)> {
+        let known = self.references.borrow();
+        let mut seen = vec![false; known.len()];
+        ids.filter(|&&id| seen.get_mut(id).is_none_or(|seen| !std::mem::replace(seen, true)))
+            .map(|&id| (known.get(id).copied().filter(|&event| event != u64::MAX).unwrap_or(0), id))
+            .collect()
     }
     pub fn reference(&self, id: usize) -> u64 {
         self.referenced(id).unwrap_or(0)
@@ -357,7 +337,9 @@ impl Providers {
         let imported = self.resolve_provider(id, indirect, fallback);
         match (direct, imported) {
             (Some(direct), Some(imported)) => {
-                Some(if self.arrival(id, imported.0) < self.arrival(id, direct.0) { imported } else { direct })
+                // Of one archive, GNU ld takes the member it comes to first.
+                let at = |member: Member| (self.arrival(id, member.0), member);
+                Some(if at(imported) < at(direct) { imported } else { direct })
             }
             (direct, imported) => direct.or(imported),
         }
@@ -369,24 +351,42 @@ impl Providers {
         if self.auto_imports.is_empty() || !self.auto_imports.contains_key(&id) {
             return None;
         }
+        if self.listed(id, loaded.0, fallback).any(|offset| offset == loaded.1) {
+            return None;
+        }
         let direct = self.resolve_provider(id, id, fallback)?;
-        (self.arrival(id, loaded.0) < self.arrival(id, direct.0)).then_some(direct)
+        let at = |member: Member| (self.arrival(id, member.0), member);
+        if at(loaded) < at(direct) {
+            return Some(direct);
+        }
+        // A member before `loaded` in its archive asked for `id`, so GNU ld
+        // reads the archive again, and comes to `direct` then.
+        let next = self.listed(id, loaded.0, fallback).find(|&offset| offset > loaded.1);
+        (direct.0 == loaded.0).then(|| next.map_or(direct, |offset| (loaded.0, offset)))
+    }
+
+    /// The members that archive `slot` lists for the name `id`, in order.
+    fn listed(&self, id: usize, slot: usize, fallback: &[Option<Member>]) -> impl Iterator<Item = u64> + '_ {
+        let first = fallback.get(id).copied().flatten();
+        let all = first.into_iter().chain(self.candidates.providers(id, first));
+        all.filter(move |member| member.0 == slot).map(|member| member.1)
+    }
+
+    /// GNU ld reads an archive's index from front to back, and again while
+    /// members ask for more. So a name that a member asks for comes from the
+    /// next member that has it, and only if there is none from an earlier
+    /// one. That next member of `reader`'s archive, if any.
+    pub fn after(&self, id: usize, reader: Member, fallback: &[Option<Member>]) -> Option<Member> {
+        let indirect = self.auto_imports.get(&id).copied();
+        let listed = [Some(id), indirect].into_iter().flatten().flat_map(|id| self.listed(id, reader.0, fallback));
+        listed.filter(|&offset| offset > reader.1).min().map(|offset| (reader.0, offset))
     }
 
     /// The provider of `id` after `loaded`, which left it undefined: a member
     /// that only defines it weakly does not end GNU ld's search. `None` if
     /// `loaded` was not found by this name.
-    pub fn after_weak(
-        &self,
-        id: usize,
-        loaded: Member,
-        fallback: &[Option<Member>],
-        archives: &FxHashMap<usize, CachedArchive<'_>>,
-    ) -> Option<Member> {
-        let archive = archives.get(&loaded.0)?;
-        let mut listings = self.listings.borrow_mut();
-        let listed = listings.entry(loaded.0).or_default().positions(&archive.index_ids, id);
-        let mut listed = listed.into_iter().map(|at| archive.index[at].1).skip_while(|&offset| offset != loaded.1);
+    pub fn after_weak(&self, id: usize, loaded: Member, fallback: &[Option<Member>]) -> Option<Member> {
+        let mut listed = self.listed(id, loaded.0, fallback).skip_while(|&offset| offset != loaded.1);
         listed.next()?;
         if let Some(offset) = listed.find(|&offset| offset != loaded.1) {
             return Some((loaded.0, offset));
@@ -419,9 +419,8 @@ impl Providers {
         let Some(&indirect) = self.auto_imports.get(&id) else {
             return false;
         };
-        defined(indirect)
-            && self.resolve_provider(id, id, fallback) != Some(loc)
-            && self.resolve_provider(id, indirect, fallback) == Some(loc)
+        let lists = |id| self.listed(id, loc.0, fallback).any(|offset| offset == loc.1);
+        defined(indirect) && !lists(id) && lists(indirect)
     }
 
     fn resolve_provider(&self, reference: usize, provider: usize, fallback: &[Option<Member>]) -> Option<Member> {
@@ -472,17 +471,4 @@ fn load_order_requires_a_matching_restored_event() {
     let next = LoadOrder::append(&mut events, u64::MAX).unwrap();
     assert_eq!(next.event(&events[..1]), None);
     assert_eq!(next.event(&events), Some(&u64::MAX));
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn listings_are_the_same_sorted_or_not() {
-        let ids: Vec<usize> = (0..200).map(|at| at * at % 37).collect();
-        let mut listings = super::Listings::default();
-        for id in (0..40).chain(0..40) {
-            let expected: Vec<_> = (0..ids.len()).filter(|&at| ids[at] == id).collect();
-            assert_eq!(listings.positions(&ids, id), expected);
-        }
-    }
 }

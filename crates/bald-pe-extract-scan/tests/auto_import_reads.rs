@@ -30,7 +30,6 @@ fn selected(local_slot: usize, enabled: bool) -> Vec<u64> {
         (&slots, &[], &bald_pe_extract_types::DefinitionSlots::derive(&slots, paths.len(), |_| false).unwrap(), 2),
         &Symbols::default(),
         &[],
-        &[(public, false)],
         &[],
     )
     .unwrap();
@@ -91,7 +90,6 @@ fn archive_providers(import_slot: usize, direct_slot: usize, reference_slot: usi
         (&slots, &[], &bald_pe_extract_types::DefinitionSlots::derive(&slots, paths.len(), |_| false).unwrap(), 1),
         &Symbols::default(),
         &[],
-        &[(public, false)],
         &[],
     )
     .unwrap();
@@ -106,6 +104,7 @@ fn archive_providers(import_slot: usize, direct_slot: usize, reference_slot: usi
         },
         |member, id| providers.arrival(id, member.0),
         |id, member| providers.direct_after_import(id, member, &index),
+        |id, reader| providers.after(id, reader, &index),
     )
     .unwrap();
     selected
@@ -122,8 +121,10 @@ fn an_earlier_regular_archive_precedes_an_import_library() {
 }
 
 #[test]
-fn a_direct_definition_in_the_same_archive_precedes_auto_import() {
-    assert_eq!(archive_providers(2, 2, 0), [(2, 20)]);
+fn of_one_archive_the_first_member_is_loaded_for_either_name() {
+    // GNU ld loads the import first, and then the definition, which the
+    // import leaves open.
+    assert_eq!(archive_providers(2, 2, 0), [(2, 10), (2, 20)]);
 }
 
 #[test]
