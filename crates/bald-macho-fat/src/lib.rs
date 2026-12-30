@@ -75,7 +75,10 @@ pub fn fat_slice<'a>(name: &str, data: &'a [u8], cputype: i32) -> Result<&'a [u8
 /// the link targets a non-baseline ABI: an arm64e link takes an archive's
 /// arm64e objects, falling back to arm64 only if the file has none.
 pub fn fat_slice_for<'a>(name: &str, data: &'a [u8], cputype: i32, cpusubtype: Option<i32>) -> Result<&'a [u8]> {
-    select_slice(name, data, cputype, cpusubtype)?.map_err(anyhow::Error::msg)
+    match select_slice(name, data, cputype, cpusubtype)? {
+        Ok(slice) => Ok(slice),
+        Err(why) => bail!("{why}"),
+    }
 }
 
 /// [`fat_slice_for`], with a universal file that has no slice for the target
@@ -105,14 +108,20 @@ pub fn select_slice<'a>(
     if let Some((start, end)) = found {
         return Ok(Ok(&data[start..end]));
     }
+    Ok(Err(missing(name, data, format, nfat, cputype)?))
+}
+
+/// The message for a file without a slice for the target.
+#[cold]
+fn missing(name: &str, data: &[u8], format: IndexFormat, nfat: usize, cputype: i32) -> Result<String> {
     let present = (0..nfat)
         .map(|index| Ok(cputype_name(be32(data, 8 + index * format.stride())? as i32)))
         .collect::<Result<Vec<_>>>()?;
-    Ok(Err(format!(
+    Ok(format!(
         "{name}: ignoring file because it is universal ({}) but does not contain the {} architecture",
         if present.is_empty() { "none".to_string() } else { present.join(", ") },
         cputype_name(cputype),
-    )))
+    ))
 }
 
 /// The subtype whose slice a link takes first.

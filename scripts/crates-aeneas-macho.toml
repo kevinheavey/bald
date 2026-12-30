@@ -88,7 +88,6 @@ where
     ok (some (if o = .gt then b else x))"""
 "std.collections.hash.map.Entry.or_insert_with" = "fun e f => match e with | .Vacant e => do let v ← coreopsfunctionFnOnceFTupleVInst.call_once f (); ok (v, fun v => .Occupied ⟨(e.key, v) :: e.entries, 0⟩) | .Occupied e => match e.entries[e.place]? with | none => fail .panic | some (k, v) => ok (v, fun v => .Occupied ⟨e.entries.set e.place (k, v), e.place⟩)"
 "anyhow.Error" = "Unit"
-"anyhow.error.Error.msg" = "fun _ => ok ()"
 "anyhow.__private.format_err" = "fun _ => ok ()"
 "rustc_hash.FxHasher" = "Unit"
 "rustc_hash.FxHasher.Insts.CoreHashHasher.finish" = "fail"
@@ -430,10 +429,23 @@ cases = "MachoLinkeditCases"
 modules = { Straight = [], MachoLinkeditPlace = ["place_exact", "place_follows", "follows", "pieces_exact"], MachoLinkeditPlan = ["plan_exact", "tile_exact"] }
 
 [macho-fat]
-include = ["bald_binary_read::_", "bald_macho_types::_"]
-roots = ["crate::choose", "crate::wanted_subtype"]
+labels = true
+include = ["bald_binary_read::_", "bald_macho_types::_", "bald_macho_read::filetype", "bald_macho_read::is_macho"]
+roots = ["crate::choose", "crate::wanted_subtype", "crate::dylib_slice"]
+opaque = ["crate::missing"]
 cases = "MachoFatCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], MachoFatWords = [], MachoFatChoice = ["choose_exact", "choose_reference", "wanted_exact"] }
+
+[macho-fat.models]
+# Only for the message of a file without a slice for the target.
+"missing" = "fun _ _ _ _ _ => ok (.Ok \"\")"
+"anyhow.error.Error.msg" = "fun _ => ok ()"
+"alloc.string.String.Insts.CoreFmtDebug.fmt" = "fun _ f => ok (.Ok (), f)"
+"anyhow.Error" = "Unit"
+"Usize.Insts.CoreFmtLowerHex.fmt" = "fun _ f => ok (.Ok (), f)"
+"anyhow.__private.format_err" = "fun _ => ok ()"
+"anyhow.__private.must_use" = "fun e => ok e"
+"core.option.Option.Insts.AnyhowContextTNever.with_context" = "fun o _ => ok (match o with | some x => .Ok x | none => .Err ())"
 
 [macho-dylib-plan]
 include = ["bald_macho_core::DylibUse", "bald_macho_core::{impl core::clone::Clone for bald_macho_core::DylibUse}::_", "bald_macho_core::{impl core::default::Default for bald_macho_core::DylibUse}::_", "bald_macho_dylib::MachoDylib", "bald_macho_dylib::{impl core::default::Default for bald_macho_dylib::MachoDylib}::_", "bald_macho_ids::_", "bald_macho_name_map::NameMap", "bald_macho_name_map::NameSet", "bald_macho_name_map::_::get", "bald_macho_name_map::_::find", "bald_macho_name_map::_::contains", "bald_macho_names::NameId", "bald_macho_names::_::index", "bald_macho_types::PreviousDylib"]
@@ -540,7 +552,6 @@ MachoRelocServes = ["symbol_serves", "thunk_serves", "selector_serves", "section
 "anyhow.Error" = "Unit"
 "anyhow.__private.format_err" = "fun _ => ok ()"
 "anyhow.__private.must_use" = "ok"
-"anyhow.error.Error.msg" = "fun _ => ok ()"
 "bald_error.resolution" = "fun _ => ok ()"
 "bald_macho_names.diagnostic_symbol" = "fun s _ => alloc.string.String.from_utf8_lossy s"
 "bald_macho_input.MachoObject.sym_name" = "fun o _ => ok o.data"
