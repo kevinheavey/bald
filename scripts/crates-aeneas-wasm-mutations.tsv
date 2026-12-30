@@ -355,7 +355,7 @@ RowsLocal	wasm-archive-rounds	wasm-resolution:src/rows.rs	!symbol.local() && sym
 RowsUndefined	wasm-archive-rounds	wasm-resolution:src/rows.rs	Row::new(id, index, false)	Row::new(id, index, true)	some [(0, false)]	some [(0, true)]	WasmRows	rows_exact
 GroupsMember	wasm-archive-rounds	wasm-resolution:src/comdat.rs	(true, !kept);	(false, !kept);	some [true, false]	some [false, false]	WasmGroups	grouped_right
 GroupedChunk	wasm-archive-rounds	wasm-object:src/object.rs	.is_some_and(|chunk| chunk.grouped)	.is_some_and(|chunk| chunk.discarded)	some false	some true	WasmChosen	grouped_is
-NamesTwice	wasm-archive-rounds	wasm-names:src/names.rs	*self.values[entry.id] == *name	*self.values[entry.id] != *name	some [0, 0]	some [0, 1]	WasmNamed	input_exact
+NamesTwice	wasm-archive-rounds	wasm-names:src/names.rs	if let Some(entry) = table.find(hash, |entry| *self.values[entry.id] == *name	if let Some(entry) = table.find(hash, |entry| *self.values[entry.id] != *name	some [0, 0]	some [0, 1]	WasmNamed	input_exact
 NamesNumber	wasm-archive-rounds	wasm-names:src/names.rs	let id = self.values.len();	let id = 0;	some [0, 1]	some [0, 0]	WasmNamed	input_exact
 OffersLength	wasm-archive-rounds	src/offers.rs	lengths.push(ids.len() - start);	lengths.push(start);	some [1, 1]	some [0, 1]	WasmOffers	number_exact
 OffersCut	wasm-archive-rounds	src/offers.rs	        start = end;	        start = length;	some [[1, 2], [3, 4], [5, 6]]	none	WasmOffers	cut_exact
