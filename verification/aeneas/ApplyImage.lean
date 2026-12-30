@@ -120,12 +120,10 @@ theorem named_symbol {S : Section (σ := σ)} (r : bald_elf_abi.Rela) (t n : Std
   refine ⟨⟨S.job.section.file, n⟩, S.job.section.file, n, rfl, ?_, rfl⟩
   simp only [input, bald_input_types.SymbolId.from_usize_unchecked, lift, massert, small, back, bind_ok, bind_tc_ok, ite_true]
 
-/-- The state of a section of any executable without deleted bytes: static or not, and at a fixed place or not. -/
-structure Steady (S : Section (σ := σ)) : Prop where
-  shared : S.layout.shared = false
+/-- The state of a section of any output without deleted bytes, in GNU mode. -/
+structure Whole (S : Section (σ := σ)) : Prop where
   gnu : S.layout.lld = false
   whole : bald_layout_placement.Deletions.is_empty S.layout.deletions = ok true
-  preempted : S.shared_dyn = none
   routes : S.branch_routes = none
   tls : S.tls_offsets = false
   live : S.debug = none
@@ -133,10 +131,15 @@ structure Steady (S : Section (σ := σ)) : Prop where
   flip : S.jump_flip = none
   guard : S.values.val.length = S.symbol_flags.val.length
 
-theorem Settled.steady {S : Section (σ := σ)} (h : Settled S) : Steady S := ⟨h.shared,h.gnu,h.whole,h.preempted,h.routes,h.tls,h.live,h.kept,h.flip,h.guard⟩
+/-- The same for an executable: static or not, and at a fixed place or not. -/
+structure Steady (S : Section (σ := σ)) : Prop extends Whole S where
+  shared : S.layout.shared = false
+  preempted : S.shared_dyn = none
 
-/-- In an executable, a symbol with an address of its own needs nothing else, also if it is thread-local. -/
-theorem steady_plain {S : Section (σ := σ)} {look : Lookups L} {l : L} {n : Std.U32} {w : Std.U64} (M : Bool) (settled : Steady S) {r : bald_elf_abi.Rela} {t : Std.U32} {k : Std.Usize}
+theorem Settled.steady {S : Section (σ := σ)} (h : Settled S) : Steady S := ⟨⟨h.gnu,h.whole,h.routes,h.tls,h.live,h.kept,h.flip,h.guard⟩,h.shared,h.preempted⟩
+
+/-- A symbol with an address of its own needs nothing else, also if it is thread-local. -/
+theorem whole_plain {S : Section (σ := σ)} {look : Lookups L} {l : L} {n : Std.U32} {w : Std.U64} (M : Bool) (settled : Whole S) {r : bald_elf_abi.Rela} {t : Std.U32} {k : Std.Usize}
     (rec : Record S r t n k) (kind : t ≠ bald_elf_types.R_X86_64_NONE) (value : S.values.val[n.val]? = some w) (nonzero : w ≠ 0#u64) (own : look.merges l (UScalar.cast .Usize n) = ok false)
     {f : Std.U8} (flag : S.symbol_flags.val[n.val]? = some f) (merge : f &&& bald_input_types.symbol_flags.MERGE = 0#u8) (deferred : f &&& bald_input_types.symbol_flags.DEFERRED = 0#u8) :
     Plain M look l S r t n k (UScalar.hcast .I64 w) r.r_addend := by
@@ -161,7 +164,7 @@ theorem steady_plain {S : Section (σ := σ)} {look : Lookups L} {l : L} {n : St
 theorem settled_plain {S : Section (σ := σ)} {look : Lookups L} {l : L} {n : Std.U32} {w : Std.U64} (M : Bool) (settled : Settled S) {r : bald_elf_abi.Rela} {t : Std.U32} {k : Std.Usize}
     (rec : Record S r t n k) (kind : t ≠ bald_elf_types.R_X86_64_NONE) (value : S.values.val[n.val]? = some w) (nonzero : w ≠ 0#u64) (own : look.merges l (UScalar.cast .Usize n) = ok false)
     {f : Std.U8} (flag : S.symbol_flags.val[n.val]? = some f) (merge : f &&& bald_input_types.symbol_flags.MERGE = 0#u8) (deferred : f &&& bald_input_types.symbol_flags.DEFERRED = 0#u8) :
-    Plain M look l S r t n k (UScalar.hcast .I64 w) r.r_addend := steady_plain M settled.steady rec kind value nonzero own flag merge deferred
+    Plain M look l S r t n k (UScalar.hcast .I64 w) r.r_addend := whole_plain M settled.steady.toWhole rec kind value nonzero own flag merge deferred
 
 /-- In a static executable the section theorem's conditions on such a symbol's relocations are the reference's own ones. -/
 theorem static_known {S : Section (σ := σ)} {look : Lookups L} {l : L} {n : Std.U32} {w : Std.U64} (M : Bool) (settled : Settled S)

@@ -1,4 +1,4 @@
-import ExecutableThreads
+import WholeThreads
 import AccessExample
 
 /-! `Steps.program_section` for the code of `AccessProgram`, which has all accesses to thread-local variables that need more than a load: by calls, by an offset in the block, and by descriptors.
@@ -29,11 +29,11 @@ theorem within : Steps.Within lookups () bald before ⟨35#u64,0x200000015#u64,0
 theorem descriptor : Steps.Descriptor lookups () bald before ⟨42#u64,0x200000022#u64,(-4)#i64⟩ 34#u32 2#u32 42#usize 0x4000f0#u64 number :=
   { near_x _ _ _ with info := by decide, offset := by decide, room := by decide, symbol := .own <| valued (.inl ⟨rfl,rfl⟩), wide := rfl, kind := .inl rfl, addend := rfl, form := by decide +kernel, start := by decide, more := by decide }
 theorem through : Steps.Through lookups () bald before ⟨46#u64,0x200000023#u64,0#i64⟩ 35#u32 2#u32 46#usize 0x4000f0#u64 :=
-  { info := by decide, offset := by decide, room := by decide, symbol := .own <| valued (.inl ⟨rfl,rfl⟩), wide := rfl, kind := rfl, call := by decide }
+  { info := by decide, offset := by decide, room := by decide, symbol := .own <| valued (.inl ⟨rfl,rfl⟩), wide := rfl, kind := rfl, gone := .inl rfl, call := by decide }
 theorem descriptor_base : Steps.Descriptor lookups () bald before ⟨51#u64,0x300000022#u64,(-4)#i64⟩ 34#u32 3#u32 51#usize 0x4000f8#u64 number :=
   { near_base _ _ _ with info := by decide, offset := by decide, room := by decide, symbol := .own <| valued (.inr ⟨rfl,rfl⟩), wide := rfl, kind := .inl rfl, addend := rfl, form := by decide +kernel, start := by decide, more := by decide }
 theorem through_base : Steps.Through lookups () bald before ⟨55#u64,0x300000023#u64,0#i64⟩ 35#u32 3#u32 55#usize 0x4000f8#u64 :=
-  { info := by decide, offset := by decide, room := by decide, symbol := .own <| valued (.inr ⟨rfl,rfl⟩), wide := rfl, kind := rfl, call := by decide }
+  { info := by decide, offset := by decide, room := by decide, symbol := .own <| valued (.inr ⟨rfl,rfl⟩), wide := rfl, kind := rfl, gone := .inl rfl, call := by decide }
 
 /-- The records in the table. -/
 theorem table (i : Std.Usize) (r) (at_ : rows[i.val]? = some r) : bald_reloc_records.Relocations.at relas i = ok r := by
@@ -60,7 +60,7 @@ theorem ranks : ∀ j < 9, Steps.rank rows j = j := by decide +kernel
 
 variable (D I : Bool)
 
-/-- The assumptions of the theorems in `ExecutableThreads` hold together. -/
+/-- The assumptions of the theorems in `WholeThreads` hold together. -/
 theorem general_handled : Steps.Handled false D I lookups bald relas before () rows 0 ⟨8#u64,0x200000013#u64,(-4)#i64⟩ (effect I 0) := by
   have := general.handled (M := false) (D := D) (I := I) (relas := relas) settled.steady rfl src rfl fun i is => table i _ (by rw [is]; rfl)
   rw [ranks 0 (by decide)] at this; exact this
@@ -68,21 +68,21 @@ theorem block_handled : Steps.Handled false D I lookups bald relas before () row
   have := block.handled (M := false) (D := D) (I := I) (relas := relas) settled.steady rfl src rfl fun i is => table i _ (by rw [is]; rfl)
   rw [ranks 2 (by decide)] at this; exact this
 theorem within_handled : Steps.Handled false D I lookups bald relas before () rows 4 ⟨35#u64,0x200000015#u64,0#i64⟩ (effect I 4) := by
-  have := within.handled (M := false) (D := D) (I := I) (relas := relas) (rs := rows) (j := 4) settled.steady rfl rfl fun i is => table i _ (by rw [is]; rfl)
+  have := within.handled (M := false) (D := D) (I := I) (relas := relas) (rs := rows) (j := 4) settled.steady.toWhole rfl rfl fun i is => table i _ (by rw [is]; rfl)
   rw [ranks 4 (by decide)] at this; exact this
 theorem descriptor_handled : Steps.Handled false D I lookups bald relas before () rows 5 ⟨42#u64,0x200000022#u64,(-4)#i64⟩ (effect I 5) := by
   have := descriptor.handled (M := false) (D := D) (I := I) (relas := relas) (rs := rows) (j := 5) settled.steady rfl src rfl fun i is => table i _ (by rw [is]; rfl)
   rw [ranks 5 (by decide)] at this; exact this
 theorem through_handled : Steps.Handled false D I lookups bald relas before () rows 6 ⟨46#u64,0x200000023#u64,0#i64⟩ (effect I 6) := by
-  have := through.handled (M := false) (D := D) (I := I) (relas := relas) (rs := rows) (j := 6) settled.steady rfl src rfl fun i is => table i _ (by rw [is]; rfl)
+  have := through.handled (M := false) (D := D) (I := I) (relas := relas) (rs := rows) (j := 6) settled.steady.toWhole rfl src rfl fun i is => table i _ (by rw [is]; rfl)
   rw [ranks 6 (by decide)] at this; exact this
 
-theorem each (j : Nat) (r) (at_ : rows[j]? = some r) (alone : Steps.behind rows j = false) : Apply.Quiet bald r before.length ∧ Steps.loud r = false ∨ Steps.Handled false D I lookups bald relas before () rows j r (effect I j) := by
+theorem each (j : Nat) (r) (at_ : rows[j]? = some r) (alone : Steps.behind rows (effect I) j = false) : Apply.Quiet bald r before.length ∧ Steps.loud r = false ∨ Steps.Handled false D I lookups bald relas before () rows j r (effect I j) := by
   match j with
   | 0 => cases at_; exact .inr (general_handled D I)
-  | 1 => exact absurd alone (by decide +kernel)
+  | 1 => exact (Bool.false_ne_true (alone.symm.trans rfl)).elim
   | 2 => cases at_; exact .inr (block_handled D I)
-  | 3 => exact absurd alone (by decide +kernel)
+  | 3 => exact (Bool.false_ne_true (alone.symm.trans rfl)).elim
   | 4 => cases at_; exact .inr (within_handled D I)
   | 5 => cases at_; exact .inr (descriptor_handled D I)
   | 6 => cases at_; exact .inr (through_handled D I)
@@ -92,7 +92,7 @@ theorem each (j : Nat) (r) (at_ : rows[j]? = some r) (alone : Steps.behind rows 
     rw [ranks 7 (by decide)] at this; exact .inr this
   | 8 =>
     cases at_
-    have := through_base.handled (M := false) (D := D) (I := I) (relas := relas) (rs := rows) (j := 8) settled.steady rfl src rfl fun i is => table i _ (by rw [is]; rfl)
+    have := through_base.handled (M := false) (D := D) (I := I) (relas := relas) (rs := rows) (j := 8) settled.steady.toWhole rfl src rfl fun i is => table i _ (by rw [is]; rfl)
     rw [ranks 8 (by decide)] at this; exact .inr this
   | j + 9 => simp [rows] at at_
 
@@ -124,17 +124,18 @@ theorem threads_right : ∃ (c : Case) (u : Slice Std.U8), File.open c.bytes (so
       unfold effects at mem
       simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
       rcases mem with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-      · exact fields 0 _ rfl (by decide) (by decide)
-      · exact fields 2 _ rfl (by decide) (by decide +kernel)
-      · exact fields 4 _ rfl (by decide) (by decide +kernel)
-      · exact fields 5 _ rfl (by decide) (by decide +kernel)
-      · exact fields 6 _ rfl (by decide) (by decide +kernel)
-      · exact fields 7 _ rfl (by decide) (by decide +kernel)
-      · exact fields 8 _ rfl (by decide) (by decide +kernel))
+      · exact fields 0 _ rfl (by decide) rfl
+      · exact fields 2 _ rfl (by decide) rfl
+      · exact fields 4 _ rfl (by decide) rfl
+      · exact fields 5 _ rfl (by decide) rfl
+      · exact fields 6 _ rfl (by decide) rfl
+      · exact fields 7 _ rfl (by decide) rfl
+      · exact fields 8 _ rfl (by decide) rfl)
     fun q out => rest q fun j r at_ _ alone => by
       have lj : j < 9 := (List.getElem?_eq_some_iff.mp at_).1
       match j with
-      | 1 | 3 => exact absurd alone (by decide +kernel)
+      | 1 => exact (Bool.false_ne_true (alone.symm.trans rfl)).elim
+      | 3 => exact (Bool.false_ne_true (alone.symm.trans rfl)).elim
       | 0 => exact out ⟨0,true,(4,16),Pair I⟩ (by simp [effects])
       | 2 => exact out ⟨2,true,(20,12),Module I⟩ (by simp [effects])
       | 4 => exact out ⟨4,false,(35,4),Steps.Field offset 0 before⟩ (by simp [effects])
@@ -156,13 +157,15 @@ theorem threads_right : ∃ (c : Case) (u : Slice Std.U8), File.open c.bytes (so
     | k + 4 => rw [e] at value; simp [values] at value
   obtain ⟨name_f,name_x,name_base⟩ := there_.named
   obtain ⟨here_f,here_x⟩ := AccessProgram.here f
-  refine ⟨AccessProgram.case f,u,by rw [show (AccessProgram.case f).bytes = f.bytes from rfl,own]; exact opened,run,is,right (AccessProgram.case f) 0 176
-    { rows := by rw [is']; decide +kernel, size := by rw [is']; rfl, data := fun q h => ?_, placed := by rw [is']; exact there_.placed, same := size, bytes := fun q h => ?_, fixed := ⟨fun _ => rfl,fun _ => there_.kind⟩, alone := rfl
+  refine ⟨AccessProgram.case f,u,by rw [show (AccessProgram.case f).bytes = f.bytes from rfl,own]; exact opened,run,is,right (AccessProgram.case f) (fun _ => false) 0 176
+    { rows := by rw [is']; decide +kernel, size := by rw [is']; rfl, data := fun q h => ?_, placed := by rw [is']; exact there_.placed, same := size, bytes := fun q h => ?_, fixed := ⟨fun _ => ⟨rfl,rfl⟩,fun _ => there_.kind⟩, shared := rfl
       machine := there_.machine, entries := by rw [there_.entries]; simp, writes := by rw [there_.writes]; simp, pointers := fun r mem filled _ => absurd (⟨r,mem,filled⟩ : ∃ r ∈ rows, (Steps.row r).code = 1) (by decide +kernel),
       moves := fun _ _ _ => FieldPlaces.mobile there_.kind, calls := fun r mem four => ⟨.inl (FieldPlaces.mobile there_.kind),fun _ _ _ _ => calls_four r mem four⟩, constant := fun _ => there_.constant, here := fun n w valued used other => ?_
-      thread := fun _ => ⟨by rw [there_.template]; rfl,by unfold Case.block; rw [there_.template]; rfl⟩, inside := fun n w _ _ ⟨r,mem,thread,_,_,num⟩ other => ⟨0,2,0,?_⟩, block := fun n w valued named => ?_
-      words := fun n a _ ⟨r,mem,_,used⟩ => absurd (⟨r,mem,used⟩ : ∃ r ∈ rows, [9,41,42,43].contains (Steps.row r).code = true) (by decide +kernel), threads := fun n a ⟨_,_,_,_,_,_,_,_,_,imported,_⟩ ⟨r,mem,num,used⟩ => absurd ((AccessExample.own _ _ _ _ (by have := list_symbols r mem; omega)).symm.trans imported) (by simp)
+      thread := fun _ => ⟨by rw [there_.template]; rfl,by unfold Case.block; rw [there_.template]; rfl,by unfold Case.block; rw [there_.template]; rfl⟩, inside := fun n w _ _ ⟨r,mem,thread,_,_,_,num⟩ other => ⟨0,2,0,?_⟩, block := fun n w valued named => ?_
+      words := fun n a _ ⟨r,mem,_,used⟩ => absurd (⟨r,mem,used⟩ : ∃ r ∈ rows, [9,41,42,43].contains (Steps.row r).code = true) (by decide +kernel), threads := fun n a ⟨_,_,_,_,_,_,_,_,_,imported,_⟩ ⟨r,mem,num,used⟩ => imported.elim (fun imported => absurd ((AccessExample.own _ _ _ _ (by have := list_symbols r mem; omega)).symm.trans imported) (by simp)) fun no => absurd no (by decide)
+      filled := fun _ _ _ _ ⟨_,no,_⟩ => absurd no (by decide), sent := fun no => absurd no (by decide)
       entry := fun n a library some_ _ => absurd (library.none rfl) some_, named := fun n a library ⟨r,mem,used,num⟩ => ?_
+      together := fun _ _ _ b ⟨_,_,_,_,_,_,_,_,is⟩ => is.symm
       call := fun j r r' at_ two next => ?_, within := fun _ => by rw [is']; exact ⟨rfl,2,by decide,rfl⟩ }⟩
   · have all : ∀ q < 64, some (Relr.Elf.bytes AccessProgram.code.data q) = (before[q]?).map (·.val) := by decide +kernel
     have := all q (h.trans_eq long)

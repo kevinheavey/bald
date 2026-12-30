@@ -1,4 +1,4 @@
-import ExecutableKinds
+import WholeKinds
 import MovedProgram
 import FieldsExample
 import ForeignFields
@@ -61,7 +61,7 @@ theorem known_f : Steps.Valued lookups () bald 1#u32 0xe8#u64 where
   empty := fun e => absurd e (by decide)
 
 theorem word : Steps.Pointer lookups () bald before.length ⟨0#u64,0x100000001#u64,0#i64⟩ 1#u32 0#usize 0xe8#u64 false :=
-  ⟨by decide,by decide,by decide,.own known_f,.inl rfl,by
+  ⟨by decide,by decide,by decide,.own known_f,.inl (.inl rfl),by
     simp only [bald_output_apply_types.RelocationLayout.applied_symbolic_word,show bald.layout.unapplied = none from rfl,core.option.Option.is_some_and,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false]⟩
 theorem far : Steps.Plainfield lookups () bald before.length ⟨8#u64,0x100000002#u64,0#i64⟩ 2#u32 1#u32 8#usize 0xe8#u64 (.whole .relative 4 .signed) :=
   ⟨by decide,by decide,by decide,rfl,by decide,known_f,fun which => absurd which (by decide),fun _ => by decide,by decide +kernel⟩
@@ -76,7 +76,7 @@ theorem ranks : Steps.rank rows 0 = 0 ∧ Steps.rank rows 1 = 1 := by decide +ke
 
 /-- The assumptions of `Steps.Pointer.handled` hold together. -/
 theorem word_handled (M D I : Bool) : Steps.Handled M D I lookups bald relas before () rows 0 ⟨0#u64,0x100000001#u64,0#i64⟩ (effect 0) := by
-  have := word.handled (M := M) (D := D) (I := I) (relas := relas) (rs := rows) (j := 0) steady rfl rfl fun i is => table i _ (by rw [is]; rfl)
+  have := word.handled (M := M) (D := D) (I := I) (relas := relas) (rs := rows) (j := 0) steady.toWhole rfl rfl fun i is => table i _ (by rw [is]; rfl)
   rw [ranks.1] at this; exact this
 
 theorem each (M D I : Bool) (j : Nat) (r) (at_ : rows[j]? = some r) : Steps.Handled M D I lookups bald relas before () rows j r (effect j) := by
@@ -88,7 +88,7 @@ theorem each (M D I : Bool) (j : Nat) (r) (at_ : rows[j]? = some r) : Steps.Hand
     rw [ranks.2] at this; exact this
   | j + 2 => simp [rows] at at_
 
-theorem apart : ∀ j j' r r', rows[j]? = some r → rows[j']? = some r' → Steps.loud r = true → Steps.loud r' = true → Steps.behind rows j = false → Steps.behind rows j' = false → j ≠ j' → Steps.Apart (effect j).part (effect j').part := by
+theorem apart : ∀ j j' r r', rows[j]? = some r → rows[j']? = some r' → Steps.loud r = true → Steps.loud r' = true → Steps.behind rows effect j = false → Steps.behind rows effect j' = false → j ≠ j' → Steps.Apart (effect j).part (effect j').part := by
   intro j j' r r' a b _ _ _ _ ne q
   have la : j < 2 := (List.getElem?_eq_some_iff.mp a).1
   have lb : j' < 2 := (List.getElem?_eq_some_iff.mp b).1
@@ -139,16 +139,17 @@ theorem moved_right (M D I : Bool) : ∃ (c : Case) (u : Slice Std.U8), File.ope
   have called : MovedProgram.program.link.name (MovedProgram.program.link.key 0 1) ≠ Case.moduleBase := by decide +kernel
   have moving : ¬(MovedProgram.case f).view.kind = 2 := by rw [there_.kind]; decide
   have filled : Steps.Filled (MovedProgram.case f) 0 ⟨0#u64,0x100000001#u64,0#i64⟩ := ⟨by decide,fun h => moving h.1⟩
-  refine ⟨MovedProgram.case f,u,by rw [show (MovedProgram.case f).bytes = f.bytes from rfl,own]; exact opened,run,is,right (MovedProgram.case f) 0 0x198
+  refine ⟨MovedProgram.case f,u,by rw [show (MovedProgram.case f).bytes = f.bytes from rfl,own]; exact opened,run,is,right (MovedProgram.case f) (fun _ => false) 0 0x198
     { rows := by rw [is']; decide +kernel, size := by rw [is']; rfl, data := fun q h => ?_, placed := by rw [is']; exact there_.placed, same := size, bytes := fun q h => ?_, machine := there_.machine
-      fixed := ⟨fun two => absurd two moving,fun no => absurd no (by decide)⟩, alone := rfl
+      fixed := ⟨fun two => absurd two moving,fun no => absurd no (by decide)⟩, shared := rfl
       entries := fun e mem => ?_, writes := fun w mem => ?_, pointers := fun r mem one => ?_, moves := fun r mem _ => ?_, calls := fun r mem four => absurd (⟨r,mem,four⟩ : ∃ r ∈ rows, (Steps.row r).code = 4) (by decide +kernel)
       constant := fun which => absurd which (by decide +kernel), here := fun n w valued used _ => ?_
       thread := fun h => (by obtain ⟨_,_,_,_,r,mem,used,_⟩ := h; exact absurd (⟨r,mem,used⟩ : ∃ r ∈ rows, Case.threadCode (Steps.row r).code = true) (by decide +kernel)), inside := fun n w _ _ ⟨r,mem,used,_⟩ => absurd (⟨r,mem,used⟩ : ∃ r ∈ rows, Case.threadCode (Steps.row r).code = true) (by decide +kernel)
       block := fun n w valued is => ?_, words := fun n a _ ⟨r,mem,_,used⟩ => absurd (⟨r,mem,used⟩ : ∃ r ∈ rows, [9,41,42,43].contains (Steps.row r).code = true) (by decide +kernel)
       threads := fun n a _ ⟨r,mem,_,used⟩ => absurd (⟨r,mem,used⟩ : ∃ r ∈ rows, Case.threadCode (Steps.row r).code = true) (by decide +kernel)
+      filled := fun _ _ _ _ ⟨_,no,_⟩ => absurd no (by decide), sent := fun no => absurd no (by decide)
       entry := fun n a library some_ _ => absurd (library.none rfl) some_, named := fun n a _ ⟨r,mem,used,_⟩ => absurd (⟨r,mem,used⟩ : ∃ r ∈ rows, Case.threadCode (Steps.row r).code = true) (by decide +kernel)
-      call := fun j r r' at_ two => absurd (⟨r,List.mem_of_getElem? at_,two⟩ : ∃ r ∈ rows, Steps.pairs (Steps.row r).code = true) (by decide +kernel), within := fun used => absurd used (by decide +kernel) }⟩
+      together := fun r mem used => absurd (⟨r,mem,used⟩ : ∃ r ∈ rows, [34,35,45].contains (Steps.row r).code = true) (by decide +kernel), call := fun j r r' at_ two => absurd (⟨r,List.mem_of_getElem? at_,two⟩ : ∃ r ∈ rows, Steps.pairs (Steps.row r).code = true) (by decide +kernel), within := fun used => absurd used (by decide +kernel) }⟩
   · have all : ∀ q < 16, some (Relr.Elf.bytes MovedProgram.table.data q) = (before[q]?).map (·.val) := by decide +kernel
     have := all q (h.trans_eq long)
     rw [List.getElem?_eq_getElem h] at this
@@ -156,9 +157,9 @@ theorem moved_right (M D I : Bool) : ∃ (c : Case) (u : Slice Std.U8), File.ope
   · rw [there_.bytes q ((h.trans_eq wide).trans_eq (by decide : 16 = MovedProgram.loaded.length))]
     simp only [← is,List.getElem_map]
   · rw [there_.writes,List.mem_singleton] at mem
-    exact .inr (.inr ⟨0,_,rfl,rfl,filled,by rw [mem]; rfl,by rw [mem]⟩)
+    exact .inr (.inr ⟨0,_,rfl,filled,by rw [mem]; rfl,by rw [mem]⟩)
   · rw [there_.entries,List.mem_singleton] at mem
-    exact .inr (.inr ⟨0,_,rfl,rfl,filled,by rw [mem]; rfl⟩)
+    exact .inr (.inr ⟨0,_,rfl,filled,by rw [mem]; rfl⟩)
   · have only_ : ∀ r ∈ rows, (Steps.row r).code = 1 → (Steps.row r).offset = 0 ∧ (Steps.row r).addend = 0 := by decide +kernel
     obtain ⟨offset,addend⟩ := only_ r mem one
     rw [symbols r mem,offset,addend]

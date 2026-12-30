@@ -1,4 +1,4 @@
-import ExecutableThreads
+import WholeThreads
 import BorrowedProgram
 import FieldsExample
 import ForeignFields
@@ -175,7 +175,7 @@ theorem place (r : bald_elf_abi.Rela) (t n : Std.U32) (k : Std.Usize) (v a : Std
   rw [Int.bmod_def]; push_cast; split <;> omega
 
 theorem offset_x (r : bald_elf_abi.Rela) (t : Std.U32) (k : Std.Usize) (x : tls.TlsSlot) (which : x = .TpOff ∨ x = .RelaxedTpOff) (info : r.r_info.val = 2^32*2+t.val) (off : r.r_offset.val = k.val) :
-    Steps.Slotwise bald r t 2#u32 k 0#u64 x 0x1218 := ⟨imported r t k _ _,holds_x (record (n := 2#u32) info off).symbol x which,by decide⟩
+    Steps.Slotwise bald r t 2#u32 k 0#u64 x 0x1218 := ⟨.inl (imported r t k _ _),holds_x (record (n := 2#u32) info off).symbol x which,by decide⟩
 
 theorem operand {t : Std.U32} (other : t ≠ 4#u32) : Steps.Operand lookups () bald 2#u32 t 0#u64 := by
   have := Steps.Operand.library (t := t) (lent (.inr ⟨rfl,rfl⟩))
@@ -191,12 +191,12 @@ theorem load : Steps.Loaded lookups () bald before ⟨8#u64,0x200000016#u64,(-4)
   { slot with info := by decide, offset := by decide, room := by decide, symbol := operand (by decide), wide := rfl, addend := rfl, lead := .inl ⟨rfl,by decide⟩, fits := by decide +kernel }
 theorem general : Steps.GeneralLoaded lookups () bald before rows 2 ⟨16#u64,0x200000013#u64,(-4)#i64⟩ 19#u32 2#u32 16#usize 0#u64 pair_ ⟨8,[2,4],2^64-4⟩ 0x1218 :=
   have slot := offset_x _ _ _ .RelaxedTpOff (.inr rfl) (by decide) (by decide)
-  { slot with info := by decide, offset := by decide, room := by decide, symbol := operand (by decide), wide := rfl, kind := rfl, exec := rfl, form := by decide +kernel, start := by decide, inside := by decide, more := by decide, call := ⟨_,rfl,by decide,by decide⟩, fits := by rw [place _ _ _ _ _ _ (by decide)]; decide }
+  { slot with info := by decide, offset := by decide, room := by decide, symbol := operand (by decide), wide := rfl, kind := rfl, through := .inl ⟨rfl,rfl,imported ..⟩, form := by decide +kernel, start := by decide, inside := by decide, more := by decide, call := ⟨_,rfl,by decide,by decide⟩, fits := by rw [place _ _ _ _ _ _ (by decide)]; decide }
 theorem descriptor : Steps.DescriptorLoaded lookups () bald before ⟨31#u64,0x200000022#u64,(-4)#i64⟩ 34#u32 2#u32 31#usize 0#u64 number 0x1218 :=
   have slot := offset_x _ _ _ .RelaxedTpOff (.inr rfl) (by decide) (by decide)
-  { slot with info := by decide, offset := by decide, room := by decide, symbol := operand (by decide), wide := rfl, kind := .inl rfl, library := ⟨_,lent (.inr ⟨rfl,rfl⟩)⟩, exec := rfl, addend := rfl, form := by decide +kernel, start := by decide, more := by decide, fits := by rw [place _ _ _ _ _ _ (by decide)]; decide }
+  { slot with info := by decide, offset := by decide, room := by decide, symbol := operand (by decide), wide := rfl, kind := .inl rfl, named := .inl ⟨_,lent (.inr ⟨rfl,rfl⟩)⟩, through := .inl ⟨rfl,rfl,imported ..⟩, addend := rfl, form := by decide +kernel, start := by decide, more := by decide, fits := by rw [place _ _ _ _ _ _ (by decide)]; decide }
 theorem through : Steps.Through lookups () bald before ⟨35#u64,0x200000023#u64,0#i64⟩ 35#u32 2#u32 35#usize 0#u64 :=
-  { info := by decide, offset := by decide, room := by decide, symbol := operand (by decide), wide := rfl, kind := rfl, call := by decide }
+  { info := by decide, offset := by decide, room := by decide, symbol := operand (by decide), wide := rfl, kind := rfl, gone := .inl rfl, call := by decide }
 
 /-- The effects of the records. The call behind the second access has none. -/
 noncomputable def effect (I : Bool) : Nat → Steps.Effect
@@ -216,25 +216,25 @@ theorem borrowed_call : Steps.Handled M D I lookups bald relas before () rows 0 
   have := call.handled (M := M) (D := D) (I := I) (relas := relas) (rs := rows) (j := 0) steady rfl rfl fun i is => table i _ (by rw [is]; rfl)
   rw [ranks 0 (by decide)] at this; exact this
 theorem borrowed_load : Steps.Handled M D I lookups bald relas before () rows 1 ⟨8#u64,0x200000016#u64,(-4)#i64⟩ (effect I 1) := by
-  have := load.handled (M := M) (D := D) (I := I) (relas := relas) (rs := rows) (j := 1) steady rfl rfl fun i is => table i _ (by rw [is]; rfl)
+  have := load.handled (M := M) (D := D) (I := I) (relas := relas) (rs := rows) (j := 1) steady.toWhole rfl rfl fun i is => table i _ (by rw [is]; rfl)
   rw [ranks 1 (by decide)] at this; exact this
 theorem borrowed_general : Steps.Handled M D I lookups bald relas before () rows 2 ⟨16#u64,0x200000013#u64,(-4)#i64⟩ (effect I 2) := by
-  have := general.handled (M := M) (D := D) (I := I) (relas := relas) steady rfl src rfl fun i is => table i _ (by rw [is]; rfl)
+  have := general.handled (M := M) (D := D) (I := I) (relas := relas) steady.toWhole rfl src rfl fun i is => table i _ (by rw [is]; rfl)
   rw [ranks 2 (by decide)] at this; exact this
 theorem borrowed_descriptor : Steps.Handled M D I lookups bald relas before () rows 4 ⟨31#u64,0x200000022#u64,(-4)#i64⟩ (effect I 4) := by
-  have := descriptor.handled (M := M) (D := D) (I := I) (relas := relas) (rs := rows) (j := 4) steady rfl src rfl fun i is => table i _ (by rw [is]; rfl)
+  have := descriptor.handled (M := M) (D := D) (I := I) (relas := relas) (rs := rows) (j := 4) steady.toWhole rfl src rfl fun i is => table i _ (by rw [is]; rfl)
   rw [ranks 4 (by decide)] at this; exact this
 
-theorem each (j : Nat) (r) (at_ : rows[j]? = some r) (alone : Steps.behind rows j = false) : Apply.Quiet bald r before.length ∧ Steps.loud r = false ∨ Steps.Handled M D I lookups bald relas before () rows j r (effect I j) := by
+theorem each (j : Nat) (r) (at_ : rows[j]? = some r) (alone : Steps.behind rows (effect I) j = false) : Apply.Quiet bald r before.length ∧ Steps.loud r = false ∨ Steps.Handled M D I lookups bald relas before () rows j r (effect I j) := by
   match j with
   | 0 => cases at_; exact .inr (borrowed_call M D I)
   | 1 => cases at_; exact .inr (borrowed_load M D I)
   | 2 => cases at_; exact .inr (borrowed_general M D I)
-  | 3 => exact absurd alone (by decide +kernel)
+  | 3 => exact (Bool.false_ne_true (alone.symm.trans rfl)).elim
   | 4 => cases at_; exact .inr (borrowed_descriptor M D I)
   | 5 =>
     cases at_
-    have := through.handled (M := M) (D := D) (I := I) (relas := relas) (rs := rows) (j := 5) steady rfl src rfl fun i is => table i _ (by rw [is]; rfl)
+    have := through.handled (M := M) (D := D) (I := I) (relas := relas) (rs := rows) (j := 5) steady.toWhole rfl src rfl fun i is => table i _ (by rw [is]; rfl)
     rw [ranks 5 (by decide)] at this; exact .inr this
   | j + 6 => simp [rows] at at_
 
@@ -260,7 +260,7 @@ noncomputable abbrev described : ApplyInput (σ := Lent) := Steps.given bald ⟨
 theorem general_bytes {u : List Std.U8} (holds : (effect I 2).holds u) : ((u.drop 12).take 16).map (·.val) = [0x64,0x48,0x8b,0x04,0x25,0,0,0,0,0x48,0x03,0x05,0x8c,0x10,0,0] := by
   obtain ⟨t,_,_,same,s,_,size,_,run⟩ := holds
   have wide : s.val.length = 48 := size.trans long
-  obtain ⟨t',run',is⟩ := Apply.general_dynamic_slot I s paired (.inl ⟨rfl,rfl,general.imported⟩) general.word rfl (f := pair_) (c := ⟨8,[2,4],2^64-4⟩) (by rw [show paired.src.val = before from was]; decide +kernel)
+  obtain ⟨t',run',is⟩ := Apply.general_dynamic_slot I s paired general.through general.word rfl (f := pair_) (c := ⟨8,[2,4],2^64-4⟩) (by rw [show paired.src.val = before from was]; decide +kernel)
     (by rw [show paired.src.val = before from was]; decide) (by rw [wide]; decide) (by decide) general.fits
   cases ParseRun.same (run.symm.trans run')
   rw [← Steps.window same (lo := 12) (k := 16) (by decide) (by decide),is,show paired.place.val = _ from place _ _ _ _ _ _ (by decide)]
@@ -277,7 +277,7 @@ theorem descriptor_bytes {u : List Std.U8} (holds : (effect I 4).holds u) : ((u.
     have := Apply.descriptor_scan (n := 34) (src := described.src) (at_ := described.rela.r_offset) (.inl rfl) (f := number) (by rw [show described.src.val = before from was]; decide +kernel)
       (by rw [show described.src.val = before from was]; decide)
     exact (by simpa only [which] using this : bald_reloc_scan.tlsdesc_relaxable described.src described.rela.r_offset (described.rtype = bald_elf_types.R_X86_64_CODE_4_GOTPC32_TLSDESC) false = ok true)
-  obtain ⟨t',run',is⟩ := Apply.descriptor_slot I s described (.inl ⟨rfl,rfl,descriptor.imported⟩) descriptor.word scan (by decide) (by rw [wide]; decide) descriptor.fits
+  obtain ⟨t',run',is⟩ := Apply.descriptor_slot I s described descriptor.through descriptor.word scan (by decide) (by rw [wide]; decide) descriptor.fits
   cases ParseRun.same (run.symm.trans run')
   rw [show described.place.val = _ from place _ _ _ _ _ _ (by decide)] at is
   change t.val = (s.val.setSlice! 29 (Apply.codes [0x8b])).setSlice! 31 _ at is
@@ -338,12 +338,12 @@ theorem borrowed_right : ∃ (c : Case) (u : Slice Std.U8), File.open c.bytes no
     (each M D I) (fun j j' r r' a b _ _ _ _ ne q => by
       have := apart I j (List.getElem?_eq_some_iff.mp a).1 j' (List.getElem?_eq_some_iff.mp b).1 ne
       unfold Steps.Outside; omega) section_ (by unfold Apply.Roomy; rw [was,long]; scalar_tac) was
-  have e1 := fields 1 _ rfl (by decide) (by decide +kernel)
-  have w0 : ((u.val.drop 1).take 4).map (·.val) = [0xf3,0xff,0xff,0xff] := (congrArg _ (fields 0 _ rfl (by decide) (by decide)).2.1).trans (by decide +kernel)
+  have e1 := fields 1 _ rfl (by decide) rfl
+  have w0 : ((u.val.drop 1).take 4).map (·.val) = [0xf3,0xff,0xff,0xff] := (congrArg _ (fields 0 _ rfl (by decide) rfl).2.1).trans (by decide +kernel)
   have w1 : ((u.val.drop 8).take 4).map (·.val) = [0x9c,0x10,0,0] := (congrArg _ e1.2.1).trans (by decide +kernel)
-  have w2 := general_bytes I (fields 2 _ rfl (by decide) (by decide +kernel))
-  have w4 := descriptor_bytes I (fields 4 _ rfl (by decide) (by decide +kernel))
-  have w5 := through_bytes I (fields 5 _ rfl (by decide) (by decide +kernel))
+  have w2 := general_bytes I (fields 2 _ rfl (by decide) rfl)
+  have w4 := descriptor_bytes I (fields 4 _ rfl (by decide) rfl)
+  have w5 := through_bytes I (fields 5 _ rfl (by decide) rfl)
   have wide : u.val.length = 48 := size.trans long
   have is : u.val.map (·.val) = BorrowedProgram.loaded := by
     apply List.ext_getElem?
@@ -393,14 +393,16 @@ theorem borrowed_right : ∃ (c : Case) (u : Slice Std.U8), File.open c.bytes no
     rw [weak_is (by decide)] at this
     exact absurd (ParseRun.same this) (by decide)
   have link (n : Nat) : (BorrowedProgram.case f).link.key (BorrowedProgram.case f).program.atoms[0]!.file n = BorrowedProgram.program.link.key 0 n := rfl
-  refine ⟨BorrowedProgram.case f,u,by rw [show (BorrowedProgram.case f).bytes = f.bytes from rfl,own]; exact opened,run,is,right (BorrowedProgram.case f) 0 0x170
+  refine ⟨BorrowedProgram.case f,u,by rw [show (BorrowedProgram.case f).bytes = f.bytes from rfl,own]; exact opened,run,is,right (BorrowedProgram.case f) (fun _ => false) 0 0x170
     { rows := by rw [is']; decide +kernel, size := by rw [is']; rfl, data := fun q h => ?_, placed := by rw [is']; exact there_.placed, same := size, bytes := fun q h => ?_, machine := there_.machine
-      fixed := ⟨fun two => absurd two moving,fun no => absurd no (by decide)⟩, alone := rfl, entries := fun e mem => .inr (.inl ?_), writes := fun w mem => .inr (.inl ?_)
+      fixed := ⟨fun two => absurd two moving,fun no => absurd no (by decide)⟩, shared := rfl, entries := fun e mem => .inr (.inl ?_), writes := fun w mem => .inr (.inl ?_)
       pointers := fun r mem one _ => absurd (⟨r,mem,one⟩ : ∃ r ∈ rows, (Steps.row r).code = 1) (by decide +kernel), constant := fun _ => there_.constant, here := fun n w valued used _ => ?_
       moves := fun r mem which => ?_, calls := fun r mem four => ?_, thread := fun ⟨_,_,valued,some_,_⟩ => absurd (few_ valued) some_, inside := fun n w valued some_ _ _ => absurd (few_ valued) some_
       block := fun n w valued named => ?_, within := fun used => absurd used (by decide +kernel)
       words := fun n a _ ⟨r,mem,_,used⟩ => absurd (⟨r,mem,used⟩ : ∃ r ∈ rows, [9,41,42,43].contains (Steps.row r).code = true) (by decide +kernel), threads := fun n a word used => ?_
-      entry := fun n a library some_ used => ?_, named := fun n a library used => ?_, call := fun j r r' at_ two next => ?_ }⟩
+      filled := fun _ _ _ _ ⟨_,no,_⟩ => absurd no (by decide), sent := fun no => absurd no (by decide)
+      entry := fun n a library some_ used => ?_, named := fun n a library used => ?_, together := fun _ _ _ b ⟨_,_,_,_,_,_,_,_,is⟩ => is.symm
+      call := fun j r r' at_ two next => ?_ }⟩
   · have all : ∀ q < 48, some (Relr.Elf.bytes BorrowedProgram.code.data q) = (before[q]?).map (·.val) := by decide +kernel
     have := all q (h.trans_eq long)
     rw [List.getElem?_eq_getElem h] at this
@@ -417,7 +419,7 @@ theorem borrowed_right : ∃ (c : Case) (u : Slice Std.U8), File.open c.bytes no
     obtain rfl := few_ valued
     have four : (Steps.row r).code = 4 := by
       have all : ∀ r ∈ rows, Steps.needs (Steps.row r).code = true ∨ [9,41,42,43].contains (Steps.row r).code = true → (Steps.row r).code = 4 := by decide +kernel
-      exact all r mem (why.elim (fun no => absurd rfl no) fun h => h.imp_right (·.1))
+      exact all r mem (why.elim (fun h => .inr h.1) fun h => .inl (Or.resolve_left (show 0#u64 ≠ 0#u64 ∨ _ from h) fun no => no rfl))
     rcases symbols r mem with ⟨e,_⟩ | ⟨_,no⟩ | ⟨e,_⟩
     · exact (not_f valued (num.symm.trans e)).elim
     · exact absurd four no

@@ -1,4 +1,4 @@
-import ExecutableThreads
+import WholeThreads
 import SectionExample
 
 /-! `Steps.program_section` for the code of `SectionProgram`, whose three relocations are a call, a use of the GOT that Bald makes direct, and a load of an offset from the thread pointer.
@@ -69,7 +69,7 @@ theorem jump_handled (M D I : Bool) : Steps.Handled M D I lookups bald relas bef
 
 /-- The assumptions of `Steps.Direct.handled` hold together. -/
 theorem address_handled (M D I : Bool) : Steps.Handled M D I lookups bald relas before () rows 1 ⟨12#u64,0x10000002a#u64,(-4)#i64⟩ (effect I 1) := by
-  have := address.handled (M := M) (D := D) (I := I) (relas := relas) (rs := rows) (j := 1) settled.steady rfl src rfl fun i is => table i _ (by rw [is]; rfl)
+  have := address.handled (M := M) (D := D) (I := I) (relas := relas) (rs := rows) (j := 1) settled.steady.toWhole rfl src rfl fun i is => table i _ (by rw [is]; rfl)
   rw [ranks.2.1] at this; exact this
 
 /-- The assumptions of `Steps.Offset.handled` hold together. -/
@@ -127,7 +127,7 @@ theorem kinds_right (M D I : Bool) : ∃ (c : Case) (u : Slice Std.U8), File.ope
     run M D I lookups bald () section_ relas 0#usize 3#usize = ok (.Ok false,(),u) ∧ u.val = after ∧ c.holds 0 0x4000b0 = true := by
   obtain ⟨f,opened,own,facts⟩ := SectionProgram.opens
   have there_ := SectionProgram.there own facts
-  have apart : ∀ j j' r r', rows[j]? = some r → rows[j']? = some r' → Steps.loud r = true → Steps.loud r' = true → Steps.behind rows j = false → Steps.behind rows j' = false → j ≠ j' → Steps.Apart (effect I j).part (effect I j').part := by
+  have apart : ∀ j j' r r', rows[j]? = some r → rows[j']? = some r' → Steps.loud r = true → Steps.loud r' = true → Steps.behind rows (effect I) j = false → Steps.behind rows (effect I) j' = false → j ≠ j' → Steps.Apart (effect I j).part (effect I j').part := by
     intro j j' r r' a b _ _ _ _ ne q
     have la : j < 3 := (List.getElem?_eq_some_iff.mp a).1
     have lb : j' < 3 := (List.getElem?_eq_some_iff.mp b).1
@@ -149,9 +149,9 @@ theorem kinds_right (M D I : Bool) : ∃ (c : Case) (u : Slice Std.U8), File.ope
       unfold effects at mem
       simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
       rcases mem with rfl | rfl | rfl
-      · exact fields 0 _ rfl (by decide) (by decide)
-      · exact fields 1 _ rfl (by decide) (by decide)
-      · exact fields 2 _ rfl (by decide) (by decide))
+      · exact fields 0 _ rfl (by decide) rfl
+      · exact fields 1 _ rfl (by decide) rfl
+      · exact fields 2 _ rfl (by decide) rfl)
     fun q out => rest q fun j r at_ _ _ => by
       have lj : j < 3 := (List.getElem?_eq_some_iff.mp at_).1
       match j with
@@ -161,14 +161,15 @@ theorem kinds_right (M D I : Bool) : ∃ (c : Case) (u : Slice Std.U8), File.ope
       | j + 3 => omega
   have long : u.val.length = 32 := size
   have is' := SectionProgram.data f
-  refine ⟨SectionProgram.case f,u,by rw [show (SectionProgram.case f).bytes = f.bytes from rfl,own]; exact opened,run,is,right (SectionProgram.case f) 0 176
-    { rows := by rw [is']; decide +kernel, size := by rw [is']; rfl, data := fun q h => ?_, placed := by rw [is']; exact there_.placed, same := size, bytes := fun q h => ?_, fixed := ⟨fun _ => rfl,fun _ => there_.kind⟩, alone := rfl
+  refine ⟨SectionProgram.case f,u,by rw [show (SectionProgram.case f).bytes = f.bytes from rfl,own]; exact opened,run,is,right (SectionProgram.case f) (fun _ => false) 0 176
+    { rows := by rw [is']; decide +kernel, size := by rw [is']; rfl, data := fun q h => ?_, placed := by rw [is']; exact there_.placed, same := size, bytes := fun q h => ?_, fixed := ⟨fun _ => ⟨rfl,rfl⟩,fun _ => there_.kind⟩, shared := rfl
       machine := there_.machine, entries := by rw [there_.entries]; simp, writes := by rw [there_.writes]; simp, pointers := fun r mem filled _ => absurd (⟨r,mem,filled⟩ : ∃ r ∈ rows, (Steps.row r).code = 1) (by decide +kernel),
       moves := fun _ _ _ => FieldPlaces.mobile there_.kind, calls := fun r mem four => ⟨.inl (FieldPlaces.mobile there_.kind),fun _ _ _ _ => calls_four r mem four⟩, constant := fun _ => there_.constant, here := fun n w valued used _ => ?_
-      thread := fun _ => ⟨by rw [there_.thread]; rfl,by unfold Case.block; rw [there_.thread]; rfl⟩, inside := fun n w _ _ ⟨r,mem,used,_,_,num⟩ _ => ⟨0,2,0,?_⟩
-      block := fun n w valued is => absurd is (names n.val (valued_low valued)), words := fun n a word used => absurd word (no_word n a used), threads := fun n a ⟨_,_,_,_,_,_,_,_,_,imported,_⟩ ⟨r,mem,num,used⟩ => absurd ((own_symbol (by have := (list_symbols r mem).2; omega)).symm.trans imported) (by simp)
+      thread := fun _ => ⟨by rw [there_.thread]; rfl,by unfold Case.block; rw [there_.thread]; rfl,by unfold Case.block; rw [there_.thread]; rfl⟩, inside := fun n w _ _ ⟨r,mem,used,_,_,_,num⟩ _ => ⟨0,2,0,?_⟩
+      block := fun n w valued is => absurd is (names n.val (valued_low valued)), words := fun n a word used => absurd word (no_word n a used), threads := fun n a ⟨_,_,_,_,_,_,_,_,_,imported,_⟩ ⟨r,mem,num,used⟩ => imported.elim (fun imported => absurd ((own_symbol (by have := (list_symbols r mem).2; omega)).symm.trans imported) (by simp)) fun no => absurd no (by decide)
+      filled := fun _ _ _ _ ⟨_,no,_⟩ => absurd no (by decide), sent := fun no => absurd no (by decide)
       entry := fun n a library some_ _ => absurd (library.none rfl) some_, named := fun n a _ ⟨r,mem,_,num⟩ => names n.val (by have := (list_symbols r mem).2; omega)
-      call := fun j r r' at_ two => absurd (⟨r,List.mem_of_getElem? at_,two⟩ : ∃ r ∈ rows, Steps.pairs (Steps.row r).code = true) (by decide +kernel)
+      together := fun r mem used => absurd (⟨r,mem,used⟩ : ∃ r ∈ rows, [34,35,45].contains (Steps.row r).code = true) (by decide +kernel), call := fun j r r' at_ two => absurd (⟨r,List.mem_of_getElem? at_,two⟩ : ∃ r ∈ rows, Steps.pairs (Steps.row r).code = true) (by decide +kernel)
       within := fun used => absurd used (by decide +kernel) }⟩
   · have all : ∀ q (h : q < before.length), Relr.Elf.bytes SectionProgram.code.data q = before[q].val := by decide +kernel
     rw [is']; exact all q h

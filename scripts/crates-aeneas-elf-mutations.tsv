@@ -626,6 +626,9 @@ GotDistance	output-apply-x86-64-section	output-apply-x86-64:src/got.rs	sap(s, a,
 ThreadBias	output-apply-x86-64-section	output-apply-x86-64:src/tls.rs	if lld { addend.wrapping_add(4) } else { 0 }	if !lld { addend.wrapping_add(4) } else { 0 }	some 0	some 1	ThreadWritten	distance
 SectionCall	output-apply-x86-64-section	output-apply-util:src/lib.rs	R_X86_64_TLSDESC_CALL | R_X86_64_16 | R_X86_64_PC16 => 2	R_X86_64_16 | R_X86_64_PC16 => 2, R_X86_64_TLSDESC_CALL => 4	some 2	some 4	SectionThreads	call_kind
 SectionCallee	output-apply-x86-64-section	src/row.rs	Operands { symbol: self.weak_call(rtype, symbol), addend }	Operands { symbol: self.weak_call(rtype, symbol), addend: 0 }	some (4144, -4)	some (4144, 0)	ApplyGoes	Imported.taken
+LibraryCall	output-apply-x86-64-section	output-apply-x86-64:src/tls.rs	|| shared_initial_exec(input) {	|| !shared_initial_exec(input) {	some [255, 16]	some [102, 144]	ApplyTlsWritten	descriptor_call_kept
+LibraryBranch	output-apply-x86-64-section	output-apply-x86-64:src/basic.rs	|| input.rtype != bald_elf_types::R_X86_64_PC32	|| input.rtype == bald_elf_types::R_X86_64_PC32	some false	none	LibraryKinds	Sent.handled
+LibraryBlock	output-apply-x86-64-section	output-apply-x86-64:src/tls.rs	&& counts_from_thread_pointer(input)	|| counts_from_thread_pointer(input)	some 1	none	SharedExample	shared_right
 ApplySlot	output-apply-x86-64-section	output-apply-x86-64:src/tls.rs	(0x03, 0x05)	(0x03, 0x80)	some [100, 72, 139, 4, 37, 0, 0, 0, 0, 72, 3, 5]	some [100, 72, 139, 4, 37, 0, 0, 0, 0, 72, 3, 128]	ApplyTls	gd_small
 ApplyLarge	output-apply-x86-64-section	output-apply-x86-64:src/tls.rs	dst[off + 13..off + 19]	dst[off + 12..off + 18]	some [204, 204, 204, 204, 102, 15, 31, 68, 0, 0, 204]	some [204, 204, 204, 102, 15, 31, 68, 0, 0, 204, 204]	ApplyTls	gd_large
 ApplyFits	output-apply-x86-64-section	src/row.rs	    end <= dst.len()	    end < dst.len()	some [true, false]	some [false, false]	ApplyRow	store_written

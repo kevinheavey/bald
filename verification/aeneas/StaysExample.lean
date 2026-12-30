@@ -1,4 +1,4 @@
-import ExecutableKinds
+import WholeKinds
 import KeptProgram
 import FieldsExample
 import ForeignFields
@@ -192,7 +192,7 @@ theorem ranks : Steps.rank rows 0 = 0 ∧ Steps.rank rows 1 = 1 ∧ Steps.rank r
 
 /-- The assumptions of `Steps.Kept.handled` hold together. -/
 theorem load_handled (M D I : Bool) : Steps.Handled M D I lookups bald relas before () rows 0 ⟨7#u64,0x10000002a#u64,(-4)#i64⟩ (effect 0) := by
-  have := load_f.handled (M := M) (D := D) (I := I) (relas := relas) (rs := rows) (j := 0) settled.steady rfl rfl fun i is => table i _ (by rw [is]; rfl)
+  have := load_f.handled (M := M) (D := D) (I := I) (relas := relas) (rs := rows) (j := 0) settled.steady.toWhole rfl rfl fun i is => table i _ (by rw [is]; rfl)
   rw [ranks.1] at this; exact this
 
 theorem each (M D I : Bool) (j : Nat) (r) (at_ : rows[j]? = some r) : Steps.Handled M D I lookups bald relas before () rows j r (effect j) := by
@@ -200,7 +200,7 @@ theorem each (M D I : Bool) (j : Nat) (r) (at_ : rows[j]? = some r) : Steps.Hand
   | 0 => cases at_; exact load_handled M D I
   | 1 =>
     cases at_
-    have := load_g.handled (M := M) (D := D) (I := I) (relas := relas) (rs := rows) (j := 1) settled.steady rfl rfl fun i is => table i _ (by rw [is]; rfl)
+    have := load_g.handled (M := M) (D := D) (I := I) (relas := relas) (rs := rows) (j := 1) settled.steady.toWhole rfl rfl fun i is => table i _ (by rw [is]; rfl)
     rw [ranks.2.1] at this; exact this
   | 2 =>
     cases at_
@@ -227,7 +227,7 @@ theorem stays_right (M D I : Bool) : ∃ (c : Case) (u : Slice Std.U8), File.ope
     run M D I lookups bald () section_ relas 0#usize 3#usize = ok (.Ok false,(),u) ∧ u.val.map (·.val) = KeptProgram.loaded ∧ c.holds 0 0x4000b0 = true := by
   obtain ⟨f,opened,own,facts⟩ := KeptProgram.opens
   have there_ := KeptProgram.there own facts
-  have apart : ∀ j j' r r', rows[j]? = some r → rows[j']? = some r' → Steps.loud r = true → Steps.loud r' = true → Steps.behind rows j = false → Steps.behind rows j' = false → j ≠ j' → Steps.Apart (effect j).part (effect j').part := by
+  have apart : ∀ j j' r r', rows[j]? = some r → rows[j']? = some r' → Steps.loud r = true → Steps.loud r' = true → Steps.behind rows effect j = false → Steps.behind rows effect j' = false → j ≠ j' → Steps.Apart (effect j).part (effect j').part := by
     intro j j' r r' a b _ _ _ _ ne q
     have la : j < 3 := (List.getElem?_eq_some_iff.mp a).1
     have lb : j' < 3 := (List.getElem?_eq_some_iff.mp b).1
@@ -273,14 +273,15 @@ theorem stays_right (M D I : Bool) : ∃ (c : Case) (u : Slice Std.U8), File.ope
     exact same q lt (by omega)
   obtain ⟨here_f,here_g⟩ := KeptProgram.here f
   have is' := KeptProgram.data f
-  refine ⟨KeptProgram.case f,u,by rw [show (KeptProgram.case f).bytes = f.bytes from rfl,own]; exact opened,run,is,right (KeptProgram.case f) 0 176
-    { rows := by rw [is']; decide +kernel, size := by rw [is']; rfl, data := fun q h => ?_, placed := by rw [is']; exact there_.placed, same := size, bytes := fun q h => ?_, fixed := ⟨fun _ => rfl,fun _ => there_.kind⟩, alone := rfl, machine := there_.machine
+  refine ⟨KeptProgram.case f,u,by rw [show (KeptProgram.case f).bytes = f.bytes from rfl,own]; exact opened,run,is,right (KeptProgram.case f) (fun _ => false) 0 176
+    { rows := by rw [is']; decide +kernel, size := by rw [is']; rfl, data := fun q h => ?_, placed := by rw [is']; exact there_.placed, same := size, bytes := fun q h => ?_, fixed := ⟨fun _ => ⟨rfl,rfl⟩,fun _ => there_.kind⟩, shared := rfl, machine := there_.machine
       entries := by rw [there_.entries]; simp, writes := by rw [there_.writes]; simp, pointers := fun r mem filled _ => absurd (⟨r,mem,filled⟩ : ∃ r ∈ rows, (Steps.row r).code = 1) (by decide +kernel),
       moves := fun _ _ _ => FieldPlaces.mobile there_.kind, calls := fun r mem four => ⟨.inl (FieldPlaces.mobile there_.kind),fun _ _ _ _ => calls_four r mem four⟩, constant := fun _ => there_.constant, here := fun n w valued used _ => ?_
       thread := fun h => (by obtain ⟨_,_,_,_,r,mem,used,_⟩ := h; exact absurd (⟨r,mem,used⟩ : ∃ r ∈ rows, Case.threadCode (Steps.row r).code = true) (by decide +kernel)), inside := fun n w _ _ ⟨r,mem,used,_⟩ => absurd (⟨r,mem,used⟩ : ∃ r ∈ rows, Case.threadCode (Steps.row r).code = true) (by decide +kernel)
       block := fun n w valued is => absurd is (names n.val ?_), words := fun n a word used => ?_, threads := fun n a _ ⟨r,mem,_,used⟩ => absurd (⟨r,mem,used⟩ : ∃ r ∈ rows, Case.threadCode (Steps.row r).code = true) (by decide +kernel)
+      filled := fun _ _ _ _ ⟨_,no,_⟩ => absurd no (by decide), sent := fun no => absurd no (by decide)
       entry := fun n a library some_ _ => absurd (library.none rfl) some_, named := fun n a _ ⟨r,mem,used,_⟩ => absurd (⟨r,mem,used⟩ : ∃ r ∈ rows, Case.threadCode (Steps.row r).code = true) (by decide +kernel)
-      call := fun j r r' at_ two => absurd (⟨r,List.mem_of_getElem? at_,two⟩ : ∃ r ∈ rows, Steps.pairs (Steps.row r).code = true) (by decide +kernel)
+      together := fun r mem used => absurd (⟨r,mem,used⟩ : ∃ r ∈ rows, [34,35,45].contains (Steps.row r).code = true) (by decide +kernel), call := fun j r r' at_ two => absurd (⟨r,List.mem_of_getElem? at_,two⟩ : ∃ r ∈ rows, Steps.pairs (Steps.row r).code = true) (by decide +kernel)
       within := fun used => absurd used (by decide +kernel) }⟩
   · have all : ∀ q < 32, some (Relr.Elf.bytes KeptProgram.code.data q) = (before[q]?).map (·.val) := by decide +kernel
     have := all q (h.trans_eq long)

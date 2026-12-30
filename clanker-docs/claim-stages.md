@@ -732,16 +732,18 @@ a descriptor, and the descriptor of the block (`_TLS_MODULE_BASE_`). [GoesExampl
 
 **From Bald's tables.** [SectionTable](../verification/aeneas/SectionTable.lean) builds the turns from the relocations as Bald reads them, with records of type 0 and pairs, so `table_right` needs one statement
 for each record. [FieldPlaces](../verification/FieldPlaces.lean) proves for any linker that the address of a symbol in the layout (`Here`) is one that the claim allows, for every kind of plain field.
-By `program_section` in [ExecutableSection](../verification/aeneas/ExecutableSection.lean), this settles sections of executables, at a fixed place or not: Bald relocates them, and `Case.holds` accepts them, if
+By `program_section` in [WholeSection](../verification/aeneas/WholeSection.lean), this settles sections of programs, at a fixed place or not, and of shared libraries: Bald relocates them, and `Case.holds` accepts them, if
 the symbols in Bald's table have the addresses of the layout, the loader only fills words that have an address (`Filled`), and each record is of a known kind.
-[ExecutableKinds](../verification/aeneas/ExecutableKinds.lean) has plain fields whose values fit, including `R_X86_64_TPOFF32` (`Plainfield`), calls through the PLT (`Called`), uses of the GOT that Bald makes
+[WholeKinds](../verification/aeneas/WholeKinds.lean) has plain fields whose values fit, including `R_X86_64_TPOFF32` (`Plainfield`), calls through the PLT (`Called`), uses of the GOT that Bald makes
 direct (`Direct`), uses that keep their word (`Kept`), and words for the loader (`Pointer`), if the entries and words do what they are for. A symbol can be a weak one that is missing, or a library can have it.
-[ExecutableThreads](../verification/aeneas/ExecutableThreads.lean) has the accesses to thread-local variables: loads of an offset (`Offset`), general and local dynamic with the calls behind them (`General`,
+[WholeThreads](../verification/aeneas/WholeThreads.lean) has the accesses to thread-local variables: loads of an offset (`Offset`), general and local dynamic with the calls behind them (`General`,
 `Block`), offsets in the block (`Within`), descriptors with their calls (`Descriptor`, `Through`), and the same by a word of the GOT for variables of libraries (`Loaded`, `GeneralLoaded`, `DescriptorLoaded`).
+[LibraryKinds](../verification/aeneas/LibraryKinds.lean) has what a shared library adds: calls of a function that another file could replace (`Sent`), distances to its own symbols (`Far`), and accesses to
+thread-local variables that stay and ask the loader (`Asks`, `Asked`).
 The examples together have each kind: [StaticExample](../verification/aeneas/StaticExample.lean), [KindsExample](../verification/aeneas/KindsExample.lean),
 [ThreadsExample](../verification/aeneas/ThreadsExample.lean), [StaysExample](../verification/aeneas/StaysExample.lean), [MovedExample](../verification/aeneas/MovedExample.lean) for a file that the loader can
-move, and [BorrowedExample](../verification/aeneas/BorrowedExample.lean) for a library. Bald's table has zero both for a missing symbol and for one of a library without a call, so the layout only has to have
-symbols whose address a field needs. An access to a thread-local variable can't be the last code of its section, as the claim reads on behind it. Next are shared libraries, merged constants, and that Bald refuses
+move, [BorrowedExample](../verification/aeneas/BorrowedExample.lean) for a program that uses a library, and [SharedExample](../verification/aeneas/SharedExample.lean) for a library. Bald's table has zero both for a missing symbol and for one of a library without a call, so the layout only has to have
+symbols whose address a field needs. An access to a thread-local variable can't be the last code of its section, as the claim reads on behind it. Next are merged constants, and that Bald refuses
 values that don't fit.
 
 Still assumed: that the values in Bald's tables are the addresses of the symbols and slots, that the loader writes only to fields of these relocations, and that Bald works through the whole table in one part

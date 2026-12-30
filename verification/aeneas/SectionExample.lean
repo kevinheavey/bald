@@ -33,7 +33,7 @@ noncomputable def sections : List bald_elf_abi.Shdr := [by fill,{(by fill : bald
 noncomputable def object : bald_input_types.ObjectFile := {(by fill : bald_input_types.ObjectFile) with
   symbols := .from symbols (by simp [symbols]; scalar_tac), sections := .from sections (by simp [sections]; scalar_tac), first_global := 3#usize, elf32 := false}
 noncomputable def layout : bald_output_apply_types.RelocationLayout (σ := Bare) := {(by fill : bald_output_apply_types.RelocationLayout (σ := Bare)) with
-  arch := .X86_64, shared := false, pie := false, lld := false, unapplied := none, x86_relax := true, x86_call_nop := {byte := 103#u8, suffix := false}, tp_addr := 0x4000d8#u64}
+  arch := .X86_64, shared := false, pie := false, lld := false, unapplied := none, x86_relax := true, x86_call_nop := {byte := 103#u8, suffix := false}, tp_addr := 0x4000d8#u64, tls_vaddr := 0x4000d0#u64}
 
 def values : List Std.U64 := [0#u64,0x4000b0#u64,0x4000d0#u64]
 /-- The symbols of the object by their flags: the last is thread-local. -/
