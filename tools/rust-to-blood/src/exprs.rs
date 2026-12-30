@@ -566,6 +566,12 @@ pub fn is_name(text: &str) -> bool {
         && !text.starts_with(|c: char| c.is_ascii_digit())
 }
 
+/// `-300i32.to_u8()` would be a negative number and a call of it.
+pub fn negated(text: &str) -> String {
+    let called = text.starts_with(|c: char| c.is_ascii_digit()) && text.contains('(');
+    if called { format!("-({text})") } else { format!("-{}", atom(text)) }
+}
+
 pub fn is_literal(text: &str) -> bool {
     let t = text.trim_start_matches('-');
     t.starts_with(|c: char| c.is_ascii_digit()) && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
@@ -3103,7 +3109,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     UnOp::Not if self.is_wide(t) => Ok(format!("{}.not({text})", wide(t))),
                     UnOp::Neg if self.is_wide(t) => Ok(format!("rs.I128.neg({text})")),
                     UnOp::Not => Ok(format!("~{}", atom(&text))),
-                    UnOp::Neg => Ok(format!("-{}", atom(&text))),
+                    UnOp::Neg => Ok(negated(&text)),
                     _ => no(span, "this unary operator"),
                 }
             }
