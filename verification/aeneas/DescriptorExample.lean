@@ -1,11 +1,12 @@
 import GotFilledExample
 
-/-! The library of `GotFilledExample` with other words in its GOT: a descriptor of the variable `t`, which the loader writes, and a pair for the whole block, of which it writes
+/-! The library of `GotLibrary` with other words in its GOT: a descriptor of the variable `t`, which the loader writes, and a pair for the whole block, of which it writes
 the module. The place in the block stays zero. Then two numbers of thread-local entries that Bald stores in a program. -/
 open Aeneas Aeneas.Std Result
 open SystemLink SystemLink.Meaning SystemLink.Stages GotFilled
 namespace DescriptorExample
-open GotFilledExample (slots records case t_is t_at)
+open GotFilledExample (slots records t_is t_at)
+open GotLibrary (case)
 
 def stored : List Nat := [
   127,69,76,70,2,1,1,0,0,0,0,0,0,0,0,0,3,0,62,0,1,0,0,0,0,0,0,0,0,0,0,0,64,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,64,0,56,0,3,0,0,0,0,0,0,0,1,0,0,0,6,0,0,0,0,0,0,0,0,0,0,0,0,16,0,0,
@@ -22,7 +23,7 @@ def facts (v : View) : Bool :=
   v.machine == .x86 && v.entries == [⟨0x11e8,36,0,8⟩,⟨0x11f8,16,0,0⟩] && v.writes bytes == [(0x11e8,16),(0x11f8,8)] && v.template == some (0x11d8,16,16,8) && v.offset bytes 0x1200 8 == some 512
 
 theorem opens : ∃ f, File.open bytes none = .ok f ∧ f.bytes = bytes ∧ facts f.view = true :=
-  GotStoresExample.opened (ws := [(0x11e8,16),(0x11f8,8)]) (by decide +kernel) fun w is => by
+  GotLibrary.opened (ws := [(0x11e8,16),(0x11f8,8)]) (by decide +kernel) fun w is => by
     have : w.spans bytes = #[(0x11e8,16),(0x11f8,8)] := by unfold View.spans; rw [is]; simp
     rw [this]; decide
 
@@ -50,12 +51,12 @@ theorem descriptor_right : ∃ c : Case, File.open c.bytes none = .ok c.file ∧
   have owns : (case f).owns 0 0x11e0 0 = true := by
     unfold Case.owns
     rw [show (case f).place 0 = .inside 0 1 8 from rfl,show (case f).view.template = _ from block]
-    have fixed : GotFilledExample.program.plan.dynamic 0 = false ∧ GotFilledExample.program.plan.kind 0 ≠ 10 ∧ Case.mergeable GotFilledExample.resolved.files[0]!.sections[1]! = false := by decide +kernel
-    have home : (case f).home (0,1) 8 = some 0x11e0 := by simp [Case.home,case,GotFilledExample.places,Std.HashMap.getElem_insert]
+    have fixed : GotLibrary.program.plan.dynamic 0 = false ∧ GotLibrary.program.plan.kind 0 ≠ 10 ∧ Case.mergeable GotLibrary.resolved.files[0]!.sections[1]! = false := by decide +kernel
+    have home : (case f).home (0,1) 8 = some 0x11e0 := by simp [Case.home,case,GotLibrary.places,Std.HashMap.getElem_insert]
     change (case f).stands 0 0x11e0 0 true = true
     unfold Case.stands Case.dynamic Case.indirect
     rw [show (case f).place 0 = .inside 0 1 8 from rfl,show (case f).plan.dynamic 0 = false from fixed.1]
-    simp only [show (case f).link.source.files[0]! = GotFilledExample.resolved.files[0]! from rfl,fixed.2.2,home,show ((case f).plan.kind 0 == 10) = false from beq_eq_false_iff_ne.mpr fixed.2.1]
+    simp only [show (case f).link.source.files[0]! = GotLibrary.resolved.files[0]! from rfl,fixed.2.2,home,show ((case f).plan.kind 0 == 10) = false from beq_eq_false_iff_ne.mpr fixed.2.1]
     simp
   have meant : Meant slots records (case f) 0 (.Global 0#u32) (.Global 0#u32) := .inr (.inl ⟨0x11e0#u64,by rw [show (0x11e0#u64 : Std.U64).val = 0x11e0 from rfl]; exact owns,t_is,t_at⟩)
   have one : Listed records (case f) (.TlsDesc (.Global 0#u32)) 0x11e8 :=
