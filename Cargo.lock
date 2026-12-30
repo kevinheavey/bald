@@ -14571,7 +14571,6 @@ name = "bald-macho-layout"
 version = "7.0.0"
 dependencies = [
  "anyhow",
- "bald-arithmetic",
  "bald-bumpalloc",
  "bald-error",
  "bald-macho-core",

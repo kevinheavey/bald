@@ -99,110 +99,107 @@ fn layout_reserve(section: &OutSec, arch: Arch) -> u64 {
     reserve.min(cap)
 }
 
-/// Give the sections that merging left their final names and alignments. Explicit placement, without `data_const`,
-/// overrides automatic `__DATA_CONST` classification.
-///
-/// `-sectalign` sets a section's alignment, the last one given for it winning as in ld64.lld. ld64.lld can set it
-/// below what the section's inputs need, misaligning them; Bald keeps their alignment. It goes by output names.
-fn adjust(out_secs: &mut [OutSec], data_const: Option<(Option<bool>, bool)>, sectalign: &[(String, String, u32)]) {
-    for section in out_secs {
-        adjust_one(section, data_const, sectalign);
-    }
-}
-
-fn adjust_one(section: &mut OutSec, data_const: Option<(Option<bool>, bool)>, sectalign: &[(String, String, u32)]) {
-    if section.flags & SECTION_TYPE == S_THREAD_LOCAL_VARIABLES {
-        section.align_pow2 = section.align_pow2.max(3);
-    }
-    if let Some((option, by_default)) = data_const
-        && section.segname != "__TEXT"
-        && bald_macho_section_renames::const_data(option, by_default, &section.segname, &section.sectname)
-    {
-        section.segname = "__DATA_CONST".to_owned();
-    }
-    let mut asked = 0;
-    for (segment, name, align) in sectalign {
-        if *segment == section.segname && *name == section.sectname {
-            asked = *align;
+/// Lay out the output sections and compute the image segment boundaries.
+pub fn layout(request: LayoutRequest<'_>) -> Result<ImageLayout> {
+    let LayoutRequest { output, options: opts, objects, dylibs, out_secs, arch, page, mode } = request;
+    let base = opts.header.base_for(mode, arch);
+    let dylib = mode.is_dylib_like();
+    let bundle = mode.is_bundle();
+    let dynamic_exe = mode.is_dynamic_executable();
+    let routed = !opts.header.section_renames.is_empty() || !opts.header.segment_renames.is_empty();
+    let mut tlv_align = 0;
+    for sec in out_secs.iter_mut() {
+        if sec.flags & SECTION_TYPE == S_THREAD_LOCAL_VARIABLES {
+            sec.align_pow2 = sec.align_pow2.max(3);
+        }
+        if matches!(sec.flags & SECTION_TYPE, S_THREAD_LOCAL_REGULAR | S_THREAD_LOCAL_ZEROFILL) {
+            tlv_align = tlv_align.max(sec.align_pow2);
+        }
+        // Explicit placement overrides automatic DATA_CONST classification.
+        if !routed
+            && !sec.in_segment(bald_macho_types::Segment::Text)
+            && bald_macho_section_renames::const_data(
+                opts.header.data_const,
+                opts.header.data_const_default,
+                &sec.segname,
+                &sec.sectname,
+            )
+        {
+            sec.segname = "__DATA_CONST".to_string();
         }
     }
-    section.align_pow2 = section.align_pow2.max(asked);
-}
-
-fn is_thread_data(section: &OutSec) -> bool {
-    matches!(section.flags & SECTION_TYPE, S_THREAD_LOCAL_REGULAR | S_THREAD_LOCAL_ZEROFILL)
-}
-
-/// dyld copies one TLV template; offsets are relative to its first byte. So its sections have the same alignment.
-fn align_threads(out_secs: &mut [OutSec]) {
-    let mut align = 0;
-    for section in out_secs.iter() {
-        if is_thread_data(section) {
-            align = align.max(section.align_pow2);
+    // -sectalign sets a section's alignment, the last one given for it
+    // winning as in ld64.lld. ld64.lld can set it below what the section's
+    // inputs need, misaligning them; Bald keeps their alignment. It is
+    // applied after every section has its output name, before reserves and
+    // addresses are assigned.
+    if !opts.sectalign.is_empty() {
+        for os in out_secs.iter_mut() {
+            let last = opts.sectalign.iter().rev().find(|(seg, sect, _)| *seg == os.segname && *sect == os.sectname);
+            if let Some((_, _, align)) = last {
+                os.align_pow2 = os.align_pow2.max(*align);
+                if matches!(os.flags & SECTION_TYPE, S_THREAD_LOCAL_REGULAR | S_THREAD_LOCAL_ZEROFILL) {
+                    tlv_align = tlv_align.max(os.align_pow2);
+                }
+            }
         }
     }
-    for section in out_secs {
-        if is_thread_data(section) {
-            section.align_pow2 = align;
+    // dyld copies one TLV template; offsets are relative to its first byte.
+    if tlv_align != 0 {
+        for sec in out_secs
+            .iter_mut()
+            .filter(|sec| matches!(sec.flags & SECTION_TYPE, S_THREAD_LOCAL_REGULAR | S_THREAD_LOCAL_ZEROFILL))
+        {
+            sec.align_pow2 = tlv_align;
         }
     }
-}
-
-/// An incremental image keeps room at the end of the sections a later link may write into.
-fn reserve(
-    out_secs: &mut [OutSec],
-    bounded: &[OutputSectionId],
-    room: impl Fn(&OutSec) -> u64,
-) -> std::result::Result<(), &'static str> {
-    let mut selectors = 3;
-    for section in out_secs.iter() {
-        if section.sectname == "__objc_selrefs" {
-            selectors = selectors.max(section.align_pow2);
+    // An incremental image keeps room at the end of the sections a later
+    // link may write into.
+    if opts.header.incremental {
+        let selector_align =
+            out_secs.iter().filter(|s| s.sectname == "__objc_selrefs").map(|s| s.align_pow2).max().unwrap_or(3).max(3);
+        for (index, os) in out_secs.iter_mut().enumerate() {
+            if opts.bounded.contains(&OutputSectionId::from_usize_unchecked(index)) {
+                continue;
+            }
+            let reserve = layout_reserve(os, arch);
+            let exact = bald_macho_core::section_policy(&os.segname, &os.sectname, os.flags).exact();
+            os.extent = os.extent.with_reserve(reserve, exact).context("section reserve exceeds u64")?;
+            if os.segname == "__DATA" && os.sectname == "__data" {
+                os.align_pow2 = os.align_pow2.max(selector_align);
+                os.extent = checked_align_up(
+                    os.extent.allocated(),
+                    1u64.checked_shl(selector_align).context("selector alignment exceeds u64")?,
+                    "selector reserve",
+                )?
+                .into();
+            }
         }
     }
-    for (index, section) in out_secs.iter_mut().enumerate() {
-        if !bounded.contains(&OutputSectionId::from_usize_unchecked(index)) {
-            let room = room(section);
-            reserve_one(section, room, selectors)?;
-        }
-    }
-    Ok(())
-}
 
-fn reserve_one(section: &mut OutSec, room: u64, selectors: u32) -> std::result::Result<(), &'static str> {
-    let exact = bald_macho_core::section_policy(&section.segname, &section.sectname, section.flags).exact();
-    section.extent = section.extent.with_reserve(room, exact).ok_or("section reserve exceeds u64")?;
-    if section.segname == "__DATA" && section.sectname == "__data" {
-        section.align_pow2 = section.align_pow2.max(selectors);
-        let align = 1u64.checked_shl(selectors).ok_or("selector alignment exceeds u64")?;
-        section.extent = bald_arithmetic::checked_align_up_pow2(section.extent.allocated(), align)
-            .ok_or("Mach-O selector reserve overflows while aligning")?
-            .into();
-    }
-    Ok(())
-}
-
-/// Order output sections: by segment, then code/data/zerofill within.
-///
-/// The thread-local DATA sections are kept adjacent, initialised part
-/// first: dyld copies the single span from the first to the last of them
-/// into each thread's TLS block, so anything sorted in between (e.g.
-/// __thread_ptrs, a neighbour by name) would shift every later variable.
-///
-/// Preserve input order within these groups, as ld64.lld does for
-/// unranked sections; a name sort can push a valid n_sect beyond u8.
-/// Every zerofill section still follows every non-zerofill one, as the
-/// file-size computation requires: the only zerofill section in the
-/// thread-local group is its last member.
-fn order(out_secs: &[OutSec], incremental: bool) -> Vec<OutputSectionId> {
-    let selector_anchor =
-        incremental.then(|| out_secs.iter().rposition(|s| s.segname == "__DATA" && s.sectname == "__data")).flatten();
+    // Order output sections: by segment, then code/data/zerofill within.
+    //
+    // The thread-local DATA sections are kept adjacent, initialised part
+    // first: dyld copies the single span from the first to the last of them
+    // into each thread's TLS block, so anything sorted in between (e.g.
+    // __thread_ptrs, a neighbour by name) would shift every later variable.
+    //
+    // Preserve input order within these groups, as ld64.lld does for
+    // unranked sections; a name sort can push a valid n_sect beyond u8.
+    // Every zerofill section still follows every non-zerofill one, as the
+    // file-size computation requires: the only zerofill section in the
+    // thread-local group is its last member.
+    let selector_anchor = opts
+        .header
+        .incremental
+        .then(|| out_secs.iter().rposition(|s| s.segname == "__DATA" && s.sectname == "__data"))
+        .flatten();
     let mut order: Vec<OutputSectionId> = (0..out_secs.len()).map(OutputSectionId::from_usize_unchecked).collect();
     order.sort_by_key(|&i| {
         let s = &out_secs[i.index()];
         let is_code = s.flags & S_ATTR_PURE_INSTRUCTIONS != 0;
         let ty = s.flags & SECTION_TYPE;
-        let tls_data = is_thread_data(s);
+        let tls_data = matches!(ty, S_THREAD_LOCAL_REGULAR | S_THREAD_LOCAL_ZEROFILL);
         let group = if is_code {
             0u32 // code first within __TEXT
         } else if tls_data {
@@ -216,160 +213,51 @@ fn order(out_secs: &[OutSec], incremental: bool) -> Vec<OutputSectionId> {
             seg_rank(&s.segname),
             group,
             u32::from(ty == S_THREAD_LOCAL_ZEROFILL), // initialised before zerofill
-            if incremental && s.sectname == "__objc_selrefs" {
+            if opts.header.incremental && s.sectname == "__objc_selrefs" {
                 (selector_anchor.unwrap_or(i.index()), 1u8)
             } else {
                 (i.index(), 0)
             },
         )
     });
-    order
-}
-
-/// The output sections of each segment, in the order of their addresses.
-struct Groups {
-    text: Vec<OutputSectionId>,
-    names: Vec<String>,
-    /// Those of each segment in `names`.
-    data: Vec<Vec<OutputSectionId>>,
-}
-
-/// Group the sections in `order` by segment. Segments that are `asked` for can be empty. An error is a section
-/// in a segment that the linker alone writes, which would become a second one of the same name.
-fn groups(
-    out_secs: &[OutSec],
-    order: &[OutputSectionId],
-    asked: &[String],
-) -> std::result::Result<Groups, OutputSectionId> {
-    let mut names: Vec<String> = Vec::new();
-    for &i in order {
-        let name = &out_secs[i.index()].segname;
-        if matches!(name.as_str(), "__LINKEDIT" | "__PAGEZERO") {
-            return Err(i);
-        }
-        if name != "__TEXT" && !names.contains(name) {
-            names.push(name.clone());
-        }
-    }
-    for name in asked {
-        if !matches!(name.as_str(), "__TEXT" | "__PAGEZERO") && !names.contains(name) {
-            names.push(name.clone());
-        }
-    }
-    names.sort_by_key(|name| seg_rank(name));
-    let text = of_segment(out_secs, order, "__TEXT");
-    let data = names.iter().map(|name| of_segment(out_secs, order, name)).collect();
-    Ok(Groups { text, names, data })
-}
-
-fn of_segment(out_secs: &[OutSec], order: &[OutputSectionId], name: &str) -> Vec<OutputSectionId> {
-    order.iter().copied().filter(|&i| out_secs[i.index()].segname == name).collect()
-}
-
-/// Why sections don't fit behind each other.
-enum Misfit {
-    Exponent,
-    Start,
-    End,
-    Page,
-}
-
-impl Misfit {
-    fn error(self, segment: &str) -> anyhow::Error {
-        match self {
-            Self::Exponent => anyhow::anyhow!("Mach-O section alignment exponent is too large"),
-            Self::Start => anyhow::anyhow!("Mach-O {segment}-section address overflows while aligning"),
-            Self::End => anyhow::anyhow!("Mach-O {segment}-section addresses exceed u64"),
-            Self::Page => anyhow::anyhow!("Mach-O {segment}-segment address exceeds u64"),
-        }
-    }
-}
-
-/// Give the sections `members` addresses from `start` on, each aligned and
-/// behind the one before. Returns the end of the last one, and of the last one
-/// that has bytes in the file.
-fn stack(out_secs: &mut [OutSec], members: &[OutputSectionId], start: u64) -> Result<(u64, u64), Misfit> {
-    let (mut end, mut filled) = (start, start);
-    for &id in members {
-        let section = &mut out_secs[id.index()];
-        let align = 1u64.checked_shl(section.align_pow2).ok_or(Misfit::Exponent)?;
-        let addr = bald_arithmetic::checked_align_up_pow2(end, align).ok_or(Misfit::Start)?;
-        end = addr.checked_add(section.extent.allocated()).ok_or(Misfit::End)?;
-        section.addr = addr;
-        if !section.zerofill {
-            filled = end;
-        }
-    }
-    Ok((end, filled))
-}
-
-/// A segment's address, its size, and how many bytes of it the file has.
-type Span = (u64, u64, u64);
-
-/// Give the sections of the segments after `__TEXT` addresses from `start` on, each segment on a page of its own.
-fn place_data(
-    out_secs: &mut [OutSec],
-    segments: &[Vec<OutputSectionId>],
-    start: u64,
-    page: u64,
-) -> std::result::Result<Vec<Span>, Misfit> {
-    let align = |address| bald_arithmetic::checked_align_up_pow2(address, page).ok_or(Misfit::Page);
-    let mut spans = Vec::with_capacity(segments.len());
-    let mut end = start;
-    for members in segments {
-        let first = align(end)?;
-        let filled;
-        (end, filled) = stack(out_secs, members, first)?;
-        spans.push((first, align(end - first)?, filled - first));
-    }
-    Ok(spans)
-}
-
-/// Give all sections addresses: those of `__TEXT` behind the `header` bytes at `base`, and then the other segments.
-/// Returns the size of `__TEXT`, and the spans of the others. An error comes with the segment's kind.
-fn place(
-    out_secs: &mut [OutSec],
-    text: &[OutputSectionId],
-    data: &[Vec<OutputSectionId>],
-    (base, header): (u64, u64),
-    page: u64,
-) -> std::result::Result<(u64, Vec<Span>), (&'static str, Misfit)> {
-    let start = base.checked_add(header).ok_or(("text", Misfit::Page))?;
-    let (end, _) = stack(out_secs, text, start).map_err(|misfit| ("text", misfit))?;
-    let size = bald_arithmetic::checked_align_up_pow2(end - base, page).ok_or(("text", Misfit::Page))?;
-    let next = base.checked_add(size).ok_or(("data", Misfit::Page))?;
-    let spans = place_data(out_secs, data, next, page).map_err(|misfit| ("data", misfit))?;
-    Ok((size, spans))
-}
-
-/// Lay out the output sections and compute the image segment boundaries.
-pub fn layout(request: LayoutRequest<'_>) -> Result<ImageLayout> {
-    let LayoutRequest { output, options: opts, objects, dylibs, out_secs, arch, page, mode } = request;
-    let base = opts.header.base_for(mode, arch);
-    let dylib = mode.is_dylib_like();
-    let bundle = mode.is_bundle();
-    let dynamic_exe = mode.is_dynamic_executable();
-    let routed = !opts.header.section_renames.is_empty() || !opts.header.segment_renames.is_empty();
-    let data_const = (!routed).then_some((opts.header.data_const, opts.header.data_const_default));
-    adjust(out_secs, data_const, opts.sectalign);
-    align_threads(out_secs);
-    if opts.header.incremental {
-        reserve(out_secs, opts.bounded, |section| layout_reserve(section, arch)).map_err(anyhow::Error::msg)?;
-    }
-
-    let order = order(out_secs, opts.header.incremental);
-    // __DATA_CONST holds what only dyld writes, at load time; it then makes
-    // the segment read-only (SG_READ_ONLY below). Membership follows the
-    // section's name, which the compiler assigns for exactly this purpose.
-    let Groups { text: text_out, names: data_seg_names, data: data_groups } = groups(out_secs, &order, opts.segments)
-        .map_err(|i| {
-        let OutSec { segname, sectname, .. } = &out_secs[i.index()];
-        anyhow::anyhow!("section {segname},{sectname} cannot be placed in the {segname} segment")
-    })?;
-    let data_out: Vec<OutputSectionId> = data_groups.iter().flatten().copied().collect();
 
     // __TEXT begins at the image base with the header and load commands at
     // its front, so the commands are sized first to know where code starts.
+    let text_out: Vec<OutputSectionId> =
+        order.iter().copied().filter(|&i| out_secs[i.index()].in_segment(bald_macho_types::Segment::Text)).collect();
+    // Everything that is not __TEXT, grouped into the segments it will be
+    // emitted as, in address order.
+    //
+    // __DATA_CONST holds what only dyld writes, at load time; it then makes
+    // the segment read-only (SG_READ_ONLY below). Membership follows the
+    // section's name, which the compiler assigns for exactly this purpose.
+    let data_seg_names: Vec<String> = {
+        let mut names: Vec<String> = Vec::new();
+        for &i in &order {
+            let n = &out_secs[i.index()].segname;
+            // Both are written by the linker alone: a section placed in
+            // either would become a second segment of the same name.
+            if matches!(n.as_str(), "__LINKEDIT" | "__PAGEZERO") {
+                anyhow::bail!("section {n},{} cannot be placed in the {n} segment", out_secs[i.index()].sectname);
+            }
+            if n != "__TEXT" && !names.iter().any(|x| x == n) {
+                names.push(n.clone());
+            }
+        }
+        for n in opts.segments {
+            if !matches!(n.as_str(), "__TEXT" | "__PAGEZERO") && !names.contains(n) {
+                names.push(n.clone());
+            }
+        }
+        names.sort_by_key(|n| seg_rank(n));
+        names
+    };
+    let data_groups: Vec<Vec<OutputSectionId>> = data_seg_names
+        .iter()
+        .map(|n| order.iter().copied().filter(|&i| &out_secs[i.index()].segname == n).collect())
+        .collect();
+    let data_out: Vec<OutputSectionId> = data_groups.iter().flatten().copied().collect();
+
     let text_segment_size = segment_command_size(arch, text_out.len())?;
     let install_name = opts.install_name.map(|s| s.to_string()).unwrap_or_else(|| output.display().to_string());
     let id_dylib_size = command_string_size::<24>(install_name.len(), "install name")?;
@@ -516,10 +404,46 @@ pub fn layout(request: LayoutRequest<'_>) -> Result<ImageLayout> {
     } else {
         header_and_cmds
     };
-    let (text_vmsize, seg_spans) = place(out_secs, &text_out, &data_groups, (base, header_and_cmds), page)
-        .map_err(|(segment, misfit)| misfit.error(segment))?;
+    let mut addr = base.checked_add(header_and_cmds).context("Mach-O image base plus header size exceeds u64")?;
+    for &i in &text_out {
+        let i = i.index();
+        let align =
+            1u64.checked_shl(out_secs[i].align_pow2).context("Mach-O section alignment exponent is too large")?;
+        let start = checked_align_up(addr, align, "text-section address")?;
+        addr = start.checked_add(out_secs[i].extent.allocated()).context("Mach-O text-section addresses exceed u64")?;
+        out_secs[i].addr = start;
+    }
+    let text_size = addr.checked_sub(base).context("Mach-O text section precedes the image base")?;
+    let text_vmsize = checked_align_up(text_size, page, "text-segment size")?;
     let text_filesize = text_vmsize; // header+cmds+code all file-backed
+
+    // The data segments follow __TEXT, each starting on a page.
     let data_vmaddr = base.checked_add(text_vmsize).context("Mach-O data-segment address exceeds u64")?;
+    let mut seg_spans: Vec<(u64, u64, u64)> = Vec::new(); // (vmaddr, vmsize, filesz)
+    addr = data_vmaddr;
+    for g in &data_groups {
+        let seg_start = checked_align_up(addr, page, "data-segment address")?;
+        addr = seg_start;
+        let mut filesz = 0u64;
+        for &i in g {
+            let i = i.index();
+            let align =
+                1u64.checked_shl(out_secs[i].align_pow2).context("Mach-O section alignment exponent is too large")?;
+            addr = checked_align_up(addr, align, "data-section address")?;
+            let end =
+                addr.checked_add(out_secs[i].extent.allocated()).context("Mach-O data-section addresses exceed u64")?;
+            out_secs[i].addr = addr;
+            if !out_secs[i].zerofill {
+                filesz = addr
+                    .checked_sub(seg_start)
+                    .and_then(|size| size.checked_add(out_secs[i].extent.allocated()))
+                    .context("Mach-O data-segment file size exceeds u64")?;
+            }
+            addr = end;
+        }
+        let segment_size = addr.checked_sub(seg_start).context("Mach-O data segment ends before it starts")?;
+        seg_spans.push((seg_start, checked_align_up(segment_size, page, "data-segment size")?, filesz));
+    }
     let data_vmsize = seg_spans
         .iter()
         .try_fold(0u64, |total, span| total.checked_add(span.1).context("Mach-O data-segment sizes exceed u64"))?;
