@@ -2141,6 +2141,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "as_deref" if !result && self.tr.shared_of(item).is_some() && self.tr.sole_of(item).is_none() => {
                 return Ok(Some(format!("rs.Arc.lent({})", self.steady(args[0])?)));
             }
+            "as_deref"
+                if !result
+                    && self.tr.adt_is(item, "Box")
+                    && matches!(generic_first(item).kind(), ty::Adt(def, _) if def.did().is_local())
+                    && !self.tr.by_value(generic_first(item))
+                    && !self.tr.refers(generic_first(item)) =>
+            {
+                return Ok(Some(format!("rs.lent_box({})", self.steady(args[0])?)));
+            }
             "as_ref" | "as_deref" | "copied" | "cloned" | "as_slice" => {
                 let text = self.val(args[0])?;
                 if method == "as_slice" {

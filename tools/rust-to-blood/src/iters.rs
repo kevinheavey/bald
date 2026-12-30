@@ -2224,6 +2224,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let span = self.span(e);
         let Some((from, pat, body, scopes)) = self.loop_parts(&self.thir[e]) else { return no(span, "a `for` loop") };
         let pat = &pat;
+        // What follows the places is a loop of its own.
+        let mut from = from;
+        if let Some((name, args)) = self.lookup_call(from)
+            && name == "Iterator::chain"
+            && self.loop_over_places(args[0], pat, body, &scopes, span)?
+        {
+            from = args[1];
+        }
         if self.loop_over_places(from, pat, body, &scopes, span)? {
             return Ok(());
         }

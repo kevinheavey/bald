@@ -638,7 +638,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let whole = matches!(&pipe.src, Src::Table(inside) if matches!(**inside, Src::Zip(..)));
                 let key = args.type_at(0);
                 whole
-                    && pipe.stages.is_empty()
+                    && self.keeps_keys(pipe)
                     && if kind == "HashMap" { self.tr.alike(key) } else { self.tr.exact(key) }
             }
             "HashSet" => self.tr.alike(args.type_at(0)),

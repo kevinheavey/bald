@@ -67,6 +67,27 @@ const STRUCTS: &[(&str, &[(&str, &str)])] = &[
     ),
     // Where a table has its memory can't be observed.
     (ARENA_ALLOC, &[("-storage", "bald_input_storage::LinkStorage")]),
+    // Two functions look into it: one copies all of an input's records, the other gives them away.
+    (
+        "bald_relink_lazy_layout::Capture",
+        &[("-pending", "bald_par::Once<bald_par::Mutex<std::vec::Vec<bald_relink_lazy_layout::Captured<'_>>>>")],
+    ),
+    // The functions that record an input add to these lists, and the end of a link takes them.
+    (
+        "bald_input_cache_state::CacheRecording",
+        &[
+            ("generation", "bald_par::Once<bald_input_cache_format::Generation>"),
+            ("code_root", "bald_par::Once<bald_input_cache_format::CodeRoot>"),
+            ("-pending_records", "bald_par::Mutex<bald_input_cache_records::PendingRecords<'_>>"),
+            ("-notes", "bald_par::Mutex<std::vec::Vec<bald_input_note::Note<'_>>>"),
+            ("-copy_hashes", "bald_par::Once<bald_input_copy_hash::Plans<'_>>"),
+            ("-small_inputs", "bald_par::Once<std::option::Option<bald_input_snapshots::Snapshots<'_>>>"),
+            ("misses", "bald_par::Mutex<std::vec::Vec<std::string::String>>"),
+            ("output", "bald_cache_output_metadata::OutputMetadata"),
+            ("invariant_error", "bald_par::Mutex<std::option::Option<bald_cache_metadata_types::CacheInvariantError>>"),
+            ("finished", "std::sync::atomic::Atomic<bool>"),
+        ],
+    ),
     // The decoded rows are kept in the storage, at an address.
     (
         "bald_input_relocations::lazy::LazyRelocations",
@@ -312,14 +333,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 kept.push(given);
                 continue;
             }
-            let empty = match &self.thir[self.peel(given.expr)].kind {
-                ExprKind::Call { fun, args, .. } if args.is_empty() => match self.et(*fun).kind() {
-                    ty::FnDef(def, _) => self.tr.tcx.item_name(*def).as_str() == "default",
-                    _ => false,
-                },
-                _ => false,
-            };
-            if !empty {
+            if !self.is_empty_value(given.expr) {
                 self.tr.kept_field(field, self.span(given.expr))?;
             }
         }
@@ -386,6 +400,17 @@ impl<'tcx> Cx<'_, 'tcx> {
             }
             _ => return no(span, "this function"),
         }))
+    }
+
+    /// Whether this is what `Default` or `new` give without arguments, in a lock or not.
+    fn is_empty_value(&self, e: ExprId) -> bool {
+        let ExprKind::Call { fun, args, .. } = &self.thir[self.peel(e)].kind else { return false };
+        let ty::FnDef(def, _) = self.et(*fun).kind() else { return false };
+        match (&**args, self.tr.tcx.item_name(*def).as_str()) {
+            ([], "default" | "new") => true,
+            ([inner], "new") => self.tr.path(*def).starts_with("bald_par::Mutex") && self.is_empty_value(*inner),
+            _ => false,
+        }
     }
 
     /// A call that Blood's arena answers: the place of what the storage keeps, or a value.

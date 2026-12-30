@@ -95,8 +95,12 @@ pub struct Cx<'a, 'tcx> {
     pub returns: Option<u32>,
     /// Cells that are an `Option` here.
     pub open_cells: HashSet<String>,
+    /// See `later`.
+    pub later: HashMap<rustc_hir::HirId, String>,
     /// The variables with cells in them that always refer to the same.
     pub cell_roots: HashSet<String>,
+    /// The places that views were made of.
+    pub viewed: HashMap<String, String>,
     /// Where the errors go of functions that give an iterator inside a value.
     pub failures: Vec<(u32, crate::carried::Fail<'tcx>)>,
     pub in_closure: bool,
@@ -609,7 +613,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             asked: String::new(),
             scope: None,
             open_cells: HashSet::new(),
+            later: HashMap::new(),
             cell_roots: HashSet::new(),
+            viewed: HashMap::new(),
             failures: Vec::new(),
         }
     }
@@ -728,6 +734,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     /// `let name: type = value`, returning the name.
     pub fn temp(&mut self, base: &str, t: &str, value: &str) -> String {
         let name = self.fresh(base);
+        if t.starts_with("view ") && crate::once::is_plain(value) {
+            self.viewed.insert(name.clone(), value.to_owned());
+        }
         // Blood makes lists of `[1]` only in an array that the variable owns.
         let owned = t.strip_prefix("view ").filter(|t| t.starts_with("[Vec<") && value.starts_with("[["));
         let t = owned.unwrap_or(t);
@@ -824,7 +833,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             asked: self.asked.clone(),
             scope: self.scope.clone(),
             open_cells: self.open_cells.clone(),
+            later: self.later.clone(),
             cell_roots: self.cell_roots.clone(),
+            viewed: self.viewed.clone(),
             failures: self.failures.clone(),
         })
     }
@@ -1027,6 +1038,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.mut_call(*fun, args, span).map(|_| ())
             }
             ExprKind::Assign { lhs, rhs } => {
+                if self.assign_later(*lhs, *rhs, span)? {
+                    return Ok(());
+                }
                 if self.et(*lhs).is_ref() && self.et(*lhs).ref_mutability() == Some(ty::Mutability::Mut) {
                     let place = self.place(*lhs)?;
                     if let Some((from, to)) = self.windows.get(&place).cloned() {
@@ -1513,6 +1527,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 return no(span, "a pattern without a value");
             };
             let t = self.mono(pat.ty);
+            let copy = self.tr.is_copy(t) || self.is_mutable(var.0);
+            if let (ty::Adt(def, _), false) = (t.kind(), copy)
+                && def.did().is_local()
+                && self.tr.dropped(t) == crate::host::Dropped::Never
+            {
+                return self.declare_later(var.0, name.as_str(), t, span);
+            }
             let zero = self.zero(t, span)?;
             let t = self.tr.ty(t, span)?;
             let name = self.temp(name.as_str(), &t, &zero);
@@ -2685,6 +2706,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if !owned && !t.is_ref() && self.tr.owns_text(t) {
                     let lent = matches!(thir[e].kind, ExprKind::Deref { .. }) && text.contains('(');
                     return Ok(if lent { format!("{}.to_owned()", atom(&text)) } else { self.copy_of(&text) });
+                }
+                // What `?` and the like find is a view of a struct that is not small.
+                if !owned
+                    && matches!(thir[e].kind, ExprKind::Deref { arg } if self.et(arg).is_ref())
+                    && t.is_adt()
+                    && !self.tr.by_value(t)
+                    && !self.tr.refers(t)
+                    && (text.ends_with('?') || text.starts_with("match "))
+                {
+                    return Ok(format!("{}.to_owned()", atom(&text)));
                 }
                 Ok(if owned && self.is_path(&text) { format!("move {text}") } else { text })
             }

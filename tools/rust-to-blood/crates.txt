@@ -23,6 +23,7 @@ bald-balanced-partition
 bald-binary-write
 bald-build-runtime
 bald-bumpalloc-classes
+bald-c2
 bald-cache-output-identity
 bald-cache-output-metadata
 bald-call-graph-types
@@ -87,6 +88,7 @@ bald-elf-replace-relr
 bald-elf-replace-replan
 bald-elf-replace-settle
 bald-elf-replace-spans
+bald-elf-replace-stage
 bald-elf-replace-state-words
 bald-elf-replace-symtab-rows
 bald-elf-s390x
@@ -238,6 +240,7 @@ bald-pe-arm64ec-archive
 bald-pe-arm64ec-names
 bald-pe-asan-libs
 bald-pe-common-chunks
+bald-pe-definition-types
 bald-pe-fast-reloc
 bald-pe-icf-refine
 bald-pe-icf-types
@@ -268,6 +271,7 @@ bald-performance-policy
 bald-pool-policy
 bald-ppc64-toc-setup
 bald-pressure-stall
+bald-previous-output
 bald-ragged-table
 bald-range-index
 bald-relink-cost

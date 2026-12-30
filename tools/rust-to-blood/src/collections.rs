@@ -274,7 +274,7 @@ impl<'tcx> Tr<'tcx> {
             ty::Adt(_, args) if self.adt_is(t, "NonZero") => self.has_hash(args.type_at(0), span)?,
             ty::Adt(..) if self.adt_is(t, "String") || self.adt_is(t, "Discriminant") => true,
             ty::Adt(..) if matches!(self.named(t), Some(Named::PathBuf | Named::OsString | Named::BString)) => true,
-            ty::Adt(def, args) if def.did().is_local() => {
+            ty::Adt(def, _) if def.did().is_local() => {
                 let name = self.ty(t, span)?;
                 if self.text_key(t).is_some() {
                     self.key_text(t, span)?;
@@ -283,25 +283,36 @@ impl<'tcx> Tr<'tcx> {
                 if self.hashed.contains(&name) {
                     return Ok(true);
                 }
-                if self.table_keys.contains_key(&name) || self.hash_by_hand(t, &name, span)? {
-                    return Ok(true);
-                }
-                if !self.derived_eq(t) {
+                // One that holds itself is refused.
+                if !self.hashing.insert(name.clone()) {
                     return Ok(false);
                 }
-                for f in def.all_fields() {
-                    let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
-                    // A derived `Hash` goes through an array itself.
-                    let field = if let ty::Array(item, _) = *field.kind() { item } else { field };
-                    if !self.has_hash(field, span)? {
-                        return Ok(false);
-                    }
-                }
-                self.hashed.insert(name);
-                true
+                let found = self.parts_have_hash(t, &name, span);
+                self.hashing.remove(&name);
+                found?
             }
             _ => false,
         })
+    }
+
+    fn parts_have_hash(&mut self, t: Ty<'tcx>, name: &str, span: Span) -> R<bool> {
+        let ty::Adt(def, args) = t.kind() else { return Ok(false) };
+        if self.table_keys.contains_key(name) || self.hash_by_hand(t, name, span)? {
+            return Ok(true);
+        }
+        if !self.derived_eq(t) {
+            return Ok(false);
+        }
+        for f in def.all_fields() {
+            let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+            // A derived `Hash` goes through an array itself.
+            let field = if let ty::Array(item, _) = *field.kind() { item } else { field };
+            if !self.has_hash(field, span)? {
+                return Ok(false);
+            }
+        }
+        self.hashed.insert(name.to_owned());
+        Ok(true)
     }
 
     /// Write `Eq` and `Hash` for a struct in which Blood can't derive them, because of a `&str`
@@ -366,13 +377,26 @@ impl<'tcx> Tr<'tcx> {
         }
     }
 
-    /// The struct that stands for a key of arrays in a hash table, since only a type of the package
-    /// can be given a `Hash`. Going over such keys is refused.
+    /// The struct that stands for a key of arrays or of many parts in a hash table, since only a
+    /// type of the package can be given a `Hash`. Going over such keys is refused.
     pub fn table_key(&mut self, t: Ty<'tcx>, span: Span) -> R<Option<String>> {
         let hashes: Vec<_> = match t.kind() {
             ty::Array(..) => self.part_hash(t, "a.key").into_iter().collect(),
             ty::Tuple(ts) if ts.iter().any(|t| t.is_array()) => {
                 ts.iter().enumerate().filter_map(|(i, t)| self.part_hash(t, &format!("a.key.{i}"))).collect()
+            }
+            // Blood has `Eq` and `Hash` for tuples of up to four.
+            ty::Tuple(ts) if ts.len() > 4 && self.is_copy(t) => {
+                let mut hashes = Vec::new();
+                for (i, t) in ts.iter().enumerate() {
+                    let at = format!("a.key.{i}");
+                    match self.part_hash(t, &at) {
+                        Some(hash) if t.peel_refs().is_str() => hashes.push(hash),
+                        None if self.has_hash(t, span)? => hashes.push(at),
+                        _ => return Ok(None),
+                    }
+                }
+                hashes
             }
             _ => return Ok(None),
         };
@@ -387,8 +411,19 @@ impl<'tcx> Tr<'tcx> {
         let short = self.short(t);
         let name = self.unique(format!("Key_{short}"));
         self.table_keys.insert(of, name.clone());
-        self.type_text.insert(name.clone(), format!("@derive(Copy, Eq)\npub struct {name} {{\nkey: {shown}\n}}\n"));
-        self.write_hash(&name, "", hashes);
+        let (mut derived, mut eq) = ("Copy, Eq", String::new());
+        if let ty::Tuple(ts) = t.kind()
+            && ts.len() > 4
+        {
+            let parts: Vec<_> = (0..ts.len()).map(|i| format!("a.key.{i} == b.key.{i}")).collect();
+            derived = "Copy";
+            eq = format!(
+                "impl std.Eq for {name} {{\nfn eq(a: {name}, b: {name}) -> bool {{ {} }}\n}}\n\n",
+                parts.join(" && ")
+            );
+        }
+        self.type_text.insert(name.clone(), format!("@derive({derived})\npub struct {name} {{\nkey: {shown}\n}}\n"));
+        self.write_hash(&name, &eq, hashes);
         Ok(Some(name))
     }
 
