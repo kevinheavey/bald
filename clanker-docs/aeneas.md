@@ -404,6 +404,7 @@ The following properties are checked by the suite.
   back every byte that it read, in order, for any number of tokens, and after a passing failure offers the same byte again.
 - [DynamicFlags](../verification/aeneas/DynamicFlags.lean): `DT_FLAGS` and
   `DT_FLAGS_1` for every architecture, any requested bits and a GOT of any size.
+  [ToldFlags](../verification/aeneas/ToldFlags.lean) says what a loader learns from them: when to bind, where to look first, and each bit that the command asked for.
 - [LebUnsigned](../verification/aeneas/LebUnsigned.lean) and
   [LebSigned](../verification/aeneas/LebSigned.lean): the LEB128 readers give the sum
   of the digits, or the right error, and stop after the right byte, for any bytes. [LebShort](../verification/aeneas/LebShort.lean): the short reader
