@@ -105,6 +105,22 @@ def Strictest : List (Option Nat) :=
     seen false false [⟨1#u32,0x10#u8,2#u8,0#u16,0#u64,0#u64⟩,⟨1#u32,0x10#u8,1#u8,1#u16,0#u64,0#u64⟩],seen false true two,seen true true two]
 def SecondIgnored := Strictest
 
+/-- The strong definition wins over a weak one that comes first. -/
+def StrongWins := OneStrong
+
+/-- COMMON storage for two files gets the larger size and the larger alignment. -/
+def CommonSizes : Option (Nat × Option (Nat × Nat)) :=
+  let common (align size : Std.U64) := { symbol 0x11#u8 with st_shndx := 0xfff2#u16, st_value := align, st_size := size }
+  let files := list [file 1#u32 (common 4#u64 24#u64),file 2#u32 (common 16#u64 8#u64)]
+  let step (state : Option (bald_resolve_types.Global (σ := Unit))) (at_ : Std.Usize) := do
+    let g ← state
+    match (do
+        let f ← Slice.index_usize files at_
+        resolve_symbol files ⟨false,false⟩ (at_,f) 0#usize none false false g 0#u32 (list []) ⟨⟨alloc.vec.Vec.new _⟩,alloc.vec.Vec.new _,alloc.vec.Vec.new _,false⟩ : Result _).match with
+    | .ok (_,g,_,_) => some g
+    | _ => none
+  ([0#usize,1#usize].foldl step (some fresh)).map fun g => (g.rank.val,match g.def with | .Common size align => some (size.val,align.val) | _ => none)
+
 /-- A shard with one name, which every file has as its only symbol. -/
 def table : Table (σ := Unit) (Option (bald_resolve_types.Global (σ := Unit))) where
   enter t _ := ok ((0#usize,1#usize),t)

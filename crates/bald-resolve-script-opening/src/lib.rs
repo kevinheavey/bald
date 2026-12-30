@@ -6,42 +6,11 @@ use bald_resolve_extract_types::expressions::{Provide, Read};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 use bald_resolve_lazy_table::{EntryRef, LazyTable};
 use bald_resolve_scan_order::{ScanOrder, Visit};
+use bald_resolve_script_facts::facts::{FactTable, Operand};
+use bald_resolve_script_facts::settle::Settling;
+use bald_resolve_script_facts::{Key, earlier};
 use bald_script_name::Name;
 use rustc_hash::{FxHashMap, FxHashSet};
-mod facts;
-use facts::{FactTable, Operand};
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum Key {
-    Table(usize),
-    Missing(usize),
-}
-#[derive(Default)]
-struct Facts {
-    late_common: bool,
-    reference: Option<usize>,
-    definition: Option<usize>,
-    weak_reference: Option<usize>,
-    member_weak_reference: Option<Visit>,
-    external_reference: Option<usize>,
-    member_reference: Option<Visit>,
-    member_definition: Option<Visit>,
-}
-impl Facts {
-    #[inline]
-    fn extracted(&mut self, visit: Visit, symbol: &LazySym<'_>) {
-        earlier(
-            match symbol {
-                LazySym::StrongUndef(_) => &mut self.member_reference,
-                LazySym::WeakUndef(_) => &mut self.member_weak_reference,
-                LazySym::Def(_) | LazySym::StrongDef(_) | LazySym::Common(_) => &mut self.member_definition,
-            },
-            visit,
-        );
-    }
-}
-fn earlier<T: Ord + Copy>(slot: &mut Option<T>, at: T) {
-    *slot = Some(slot.map_or(at, |old| old.min(at)));
-}
 struct Provider {
     key: Key,
     operands: Vec<Operand>,
@@ -76,7 +45,7 @@ pub struct Commands<'a> {
 pub struct State {
     libraries: Vec<(usize, Option<usize>)>,
     end: usize,
-    pending: FxHashSet<usize>,
+    settling: Settling,
     providers: Vec<Provider>,
     facts: FactTable,
     active: FxHashMap<Key, usize>,
@@ -86,6 +55,7 @@ pub struct State {
     changed: FxHashSet<(u32, u32)>,
     sources: FxHashMap<usize, (usize, Option<usize>)>,
     undefined: Vec<Name>,
+    undefined_names: FxHashSet<Name>,
     next: usize,
 }
 impl State {
@@ -199,8 +169,13 @@ impl State {
             return None;
         }
         state.providers.sort_by_key(|p| (p.at, p.position, p.order, p.external.is_none()));
-        for (index, provider) in state.providers.iter().enumerate().filter(|(_, p)| p.provide) {
-            state.defaults.entry(provider.key).or_insert(index);
+        for (index, provider) in state.providers.iter().enumerate() {
+            if provider.provide {
+                state.defaults.entry(provider.key).or_insert(index);
+            }
+            if provider.group {
+                state.settling.group(provider.key, index);
+            }
         }
         for name in roots {
             if let Some(key) = lazy
@@ -342,6 +317,7 @@ impl State {
                 };
                 if matched {
                     fact.extracted(visit, &symbols[index]);
+                    self.settling.touch(*key);
                 }
             }
             return;
@@ -349,8 +325,11 @@ impl State {
         for (index, entry) in entries.iter().take(symbols.len()).enumerate() {
             let key =
                 entry.map(|entry| Key::Table(entry.key())).or_else(|| self.names.get(symbols[index].name()).copied());
-            if let Some(fact) = key.and_then(|key| self.facts.get_mut(&key)) {
+            if let Some(key) = key
+                && let Some(fact) = self.facts.get_mut(&key)
+            {
                 fact.extracted(visit, &symbols[index]);
+                self.settling.touch(key);
             }
         }
     }
@@ -430,41 +409,43 @@ impl State {
                     }
                     earlier(&mut self.facts.get_mut(&provider.key).unwrap().external_reference, provider.position);
                 }
-                if !provider.expression && (strong || defined || !weak) && !self.undefined.contains(name) {
+                if !provider.expression && (strong || defined || !weak) && self.undefined_names.insert(name.clone()) {
                     self.undefined.push(name.clone());
                 }
             } else if (!provider.provide || (strong || weak) && !defined) && ready {
-                self.active.entry(provider.key).or_insert(provider.position);
+                let (key, position) = (provider.key, provider.position);
+                self.activate(key, position);
             } else if provider.provide && provider.group && (strong || weak) && !defined {
-                self.pending.insert(self.next);
+                self.settling.wait(self.next, &provider.operands, &self.names);
             }
             self.next += 1;
         }
         self.settle_pending();
     }
     fn settle_pending(&mut self) {
-        let ready: Vec<_> = self
-            .pending
-            .iter()
-            .copied()
-            .filter(|&index| {
-                let provider = &self.providers[index];
-                provider.operands.iter().all(|operand| {
-                    operand.ready(&self.names, |key| {
-                        let fact = self.facts.get(&key).unwrap();
-                        fact.definition.is_some_and(|position| position < provider.group_end)
-                            || fact
-                                .member_definition
-                                .is_some_and(|read| read.group_pass().0 <= provider.at.group_pass().0)
-                            || self.active.get(&key).is_some_and(|&position| position <= provider.group_end)
-                    })
+        // Whether a provider is ready depends on the names it waits for alone.
+        let mut ready = self.settling.touched();
+        ready.retain(|&index| {
+            let provider = &self.providers[index];
+            provider.operands.iter().all(|operand| {
+                operand.ready(&self.names, |key| {
+                    let fact = self.facts.get(&key).unwrap();
+                    fact.definition.is_some_and(|position| position < provider.group_end)
+                        || fact.member_definition.is_some_and(|read| read.group_pass().0 <= provider.at.group_pass().0)
+                        || self.active.get(&key).is_some_and(|&position| position <= provider.group_end)
                 })
             })
-            .collect();
+        });
         for index in ready {
-            let provider = &self.providers[index];
-            self.active.entry(provider.key).or_insert(provider.group_end);
-            self.pending.remove(&index);
+            let Provider { key, group_end, .. } = self.providers[index];
+            self.settling.settle(index);
+            self.activate(key, group_end);
+        }
+    }
+    fn activate(&mut self, key: Key, position: usize) {
+        if let std::collections::hash_map::Entry::Vacant(slot) = self.active.entry(key) {
+            slot.insert(position);
+            self.settling.activated(key);
         }
     }
     pub fn group_allows(&self, visit: Visit) -> bool {
@@ -496,17 +477,20 @@ impl State {
     #[inline]
     pub fn advance(&mut self, order: &ScanOrder, visit: Visit) {
         if visit.group_pass().1 != 0 {
-            for provider in self.providers.iter().filter(|p| p.group && visit.group_pass() > p.at.group_pass()) {
+            for index in self.settling.passed(|index| visit.group_pass() > self.providers[index].at.group_pass()) {
+                let provider = &self.providers[index];
                 if let Some(position) = self.active.get_mut(&provider.key)
                     && *position == provider.group_end
+                    && provider.group_end != provider.position
                 {
                     *position = provider.position;
+                    self.settling.activated(provider.key);
                 }
             }
         }
         if self.providers.get(self.next).is_some_and(|provider| provider.at <= visit) {
             self.process::<false>(order, visit);
-        } else if !self.pending.is_empty() {
+        } else {
             self.settle_pending();
         }
     }
@@ -538,7 +522,7 @@ impl State {
                     })
                 {
                     self.providers[index].accepted = true;
-                    self.active.entry(key).or_insert(self.end);
+                    self.activate(key, self.end);
                 }
             }
         }

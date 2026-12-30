@@ -537,7 +537,7 @@ roots = ["crate::gnu_allows"]
 exclude = ["core::str::pattern::ReverseSearcher", "core::str::pattern::DoubleEndedSearcher", "core::str::pattern::Searcher"]
 labels = true
 cases = "AutoFilterCases"
-modules = { Straight = [], ParseRun = [], PartialLoop = [], IteratorStream = [], ScanOn = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], SpelledOrder = [], SplitChar = [], AutoFilter = ["split_"], AutoOrigin = [], AutoShares = ["runtime_ok"], AutoGnu = ["gnu_ok"], ParLaws = [], Evaluate = [], AutoExample = ["shared", "agreed", "hidden"] }
+modules = { Straight = [], ParseRun = [], PartialLoop = [], IteratorStream = [], ScanOn = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], SpelledOrder = [], SplitChar = [], SameBytes = [], AutoFilter = ["split_"], AutoOrigin = [], AutoShares = ["runtime_ok"], AutoGnu = ["gnu_ok"], ParLaws = [], Evaluate = [], AutoExample = ["shared", "agreed", "hidden"] }
 
 # The patterns are characters, so a match has at least one byte, and the last one begins where the last character does.
 [pe-auto-export.models]

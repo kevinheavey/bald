@@ -395,10 +395,8 @@ elf	layout-default-addresses	StageOrderInputs	StageOrderInputs.readyFromStages	1
 elf	layout-default-names	OutputNames	OutputNames.output_name_exact	147
 elf	layout-default-order	DefaultOrder	DefaultOrder.arranged	147
 elf	layout-default-order	DefaultOrder	DefaultOrder.usable	147
-elf	layout-dyn	DynDriver	DynDriver.named	143
 elf	layout-dyn	LayoutSeats	LayoutSeats.Makes.seats	143
 elf	layout-dyn	LayoutSeats	LayoutSeats.copies	143
-elf	layout-dyn	LayoutSeats	LayoutSeats.got	143
 elf	layout-dyn	LayoutSeats	LayoutSeats.ifuncs	143
 elf	layout-dyn	OwnSeats	OwnSeats.frames	143
 elf	layout-dyn	OwnSeats	OwnSeats.identity	143
@@ -439,9 +437,6 @@ elf	layout-linker-names	ImageNames	ImageNames.value_exact	147
 elf	layout-linker-names	LayoutEdges	LayoutEdges.sides	147
 elf	layout-linker-names	PlacedNames	PlacedNames.placed	147
 elf	layout-local-value	LocalStage	LocalStage.value	156
-elf	layout-note-groups	BinRooms	BinRooms.finished	147
-elf	layout-note-groups	BinRooms	BinRooms.linked	147
-elf	layout-note-groups	BinRooms	BinRooms.styled	147
 elf	layout-note-groups	LayoutFinished	LayoutFinished.carried	147
 elf	layout-note-groups	LayoutHanded	LayoutHanded.notes_on	147
 elf	layout-note-groups	LayoutHanded	LayoutHanded.paged	147

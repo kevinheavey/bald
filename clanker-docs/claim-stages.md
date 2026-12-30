@@ -288,7 +288,7 @@ The theorems about Bald's Rust mostly assume GNU mode (`lld = false`). On 2026-1
 | Options (128) | | all of `CommandClaim`, through `Plain` (`More.flavor`) |
 | Objects (79) | [sections, symbols and names](../verification/aeneas/ParseReads.lean) (`object_file_reads_any`, `object_file_names_any`), [relocations](../verification/aeneas/ReaderFile.lean) (`object_file_relocations_any`) and [groups](../verification/aeneas/GroupTables.lean) (`object_file_groups_any`), [under two conditions](#objects-in-lld-mode). [What the parser accepts](../verification/aeneas/ObjectParses.lean) (`object_accepts_any`) | |
 | Libraries (121) | all of `LibraryClaimIn` ([claim](../verification/aeneas/DsoComplete.lean), `claim_any`), [under two more conditions](#shared-libraries-in-lld-mode) | |
-| Selection (122) | version rules for a finite family of scripts (`VersionRuleJoin`) | archives (`scan_loads`), the library of a name (`same_library`), names of the linker (`MarkedNames`) |
+| Selection (122) | [winners and COMDAT groups](#winners-common-and-comdat-groups), version rules for a finite family of scripts (`VersionRuleJoin`) | archives (`scan_loads`), the library of a name (`same_library`), names of the linker (`MarkedNames`) |
 | Slots (123) | names of one resolver (`one_slot_lld`) | which undefined names are reported (`CollectedUses`) |
 | Tables (124) | hash and version tables | the list of tags (`DynamicTags`) |
 | Layout (125) | program headers (`HeaderKinds`) | the order and addresses (`LayoutOrdinary`). LLD mode takes `bald_layout_builtin_segments::layout`, which Aeneas doesn't finish |
@@ -552,8 +552,13 @@ already open. That Bald opens the same files with the same options belongs to 12
 that stores the address of an optional name in its data and also reads it from the GOT or calls it, while nothing in the link defines the name (`divided`). GNU ld, LLD and Bald put zero into the
 data and leave the GOT to the loader. `Means` wants one answer for the whole program, so the claim would be wrong there.
 
-Open: a section with `SHF_LINK_ORDER` whose owner lost its COMDAT group. Bald drops it with its owner, the Lean linker keeps it and its definitions, GNU ld refuses code that uses them, and LLD refuses the section.
-So the claim is false for such inputs until `compete` in [SystemLinkResolve](../verification/SystemLinkResolve.lean) drops them, too (129). Definitions in sections with `SHF_EXCLUDE` are no problem: here both linkers skip them.
+Open: a section with `SHF_LINK_ORDER` whose owner lost its COMDAT group goes with it, for Bald and the Lean linker, and its definitions, too (`system_masks`). But GNU ld, LLD and Bald still count a strong
+definition there as a second one of its name and refuse the link, while the Lean linker accepts it (tested on 2026-12-30). So the claim asks Bald to link such inputs, and is false for them. GCC 10 and older make such sections
+for `-fpatchable-function-entry`, but without a definition. Definitions in sections with `SHF_EXCLUDE` are no problem: here both linkers skip them.
+
+Open too: a library that the command names before an object, with a weak variable that the object has as tentative storage and accesses directly (`int v;` compiled with `-fcommon -fno-pic`, linked with
+`ld ./lib.so main.o`). GNU ld and Bald in GNU mode use the library's variable with its initial value, if it has no version, and copy it. The Lean linker gives the program storage of its own with zeros, and the claim calls the other
+files wrong (tested on 2026-12-30). LLD does what the Lean linker does.
 
 Of the two theorems that connect Bald's archive drains to the Lean linker, `members_exact` (the drain in queue order) said nothing before commit
 5b482e8132: no link could meet its assumptions. Since then an example meets all of them, and one meets those of `scan_loads` (the scan in GNU ld's order).
@@ -563,9 +568,25 @@ Now a [second example](../verification/aeneas/PairLoads.lean), with such a name 
 [tracked_loads](lean-linker-roadmap.md) no longer assumes when `GroupPasses::allows` skips a pass, and
 `eager::collect` is proved to list the symbols of the named files for it. `members_exact` no longer assumes what functions of `speculate` do.
 
-The proofs of 80 to 82 cover the search in archives, the competition of ordinary definitions and the collection of sections. Missing are definitions in libraries, tentative
-storage that meets one, versions, visibility and exports.
+The proofs of 80 to 82 cover the search in archives, the competition of ordinary definitions and the collection of sections, for freestanding links. Missing are
+versions and exports, and tentative storage that meets a library's definition.
 The proof about the archive drains also leaves out links in which only the command line asks for a name, by `-u` or as the entry point, and an archive has it (`Command.quiet`).
+
+### Winners, COMMON and COMDAT groups
+
+These are proved for every kind of output, in both modes ([list](aeneas.md#small-crates-from-one-catalog)). `ReadAll.winners` in [SystemObjects](../verification/aeneas/SystemObjects.lean) says which definition each
+name has after Bald's walk over the objects (`walk_shard` in bald-resolve-walk), and `system_masks` in [SystemGroups](../verification/aeneas/SystemGroups.lean) which sections COMDAT groups drop. They speak of `Choosing.owner`,
+which the Lean linker's `Selection` starts from. What they assume:
+
+- The Lean linker loaded the objects that Bald has (80), and Bald's load ranks order the files where two weak definitions, or two strong ones with `--allow-multiple-definition`, compete (`Ranked`).
+  The walk over the groups takes the files with groups in the order of loading (`turns` in `AllGroups`).
+- Both read the same object: `ReadsTables` for symbols and `Indexed` for groups, which 79 proves of the parser. `ReadBoth` and `ReadGroups` list what else they need of the file: no symbol version in a global name, no
+  `--wrap`, and no global name in an excluded section of split debug information (`excluded` of `System.beyond`).
+- The shards list the names of the objects (`Occurs`, proved for the numbering in [NamesOccur](../verification/aeneas/NamesOccur.lean)), and no two signatures of groups have the same hash and length.
+- In LLD mode, no GNU unique definition meets a weak one or is there with `--allow-multiple-definition` (`Plain`). `Lazy.strange` refuses the first.
+- No library's definition changes tentative storage of the name (`quiet`), unless an object defines it strongly. This is the subject of bald-resolve-dso-commons, after the walk.
+
+The visibility that a name has after the walk is proved, too (`noted_exact` in [WalkNoted](../verification/aeneas/WalkNoted.lean)). What follows the walk is open: definitions of libraries for the names that it leaves open, and the steps up to `Chosen.home`.
 
 [The test](../verification/selection_stage.py) takes the choice from Bald's own reports: the files from `--trace`, the removed sections from
 `--print-gc-sections`, and the definition of a name from its address in the symbol table and the section that `-Map` has there. `--cref` is no help, because it ranks the definitions again

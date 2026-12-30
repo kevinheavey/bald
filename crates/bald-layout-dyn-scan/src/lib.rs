@@ -466,7 +466,10 @@ pub fn scan_prepare(
                 let Some(version) = script.classify_global::<false>(&resolution.globals, gidx.index()) else {
                     return;
                 };
-                if let bald_version_script::ExportVersion::Node(node) = version {
+                // As above, only a definition has one of the script's versions.
+                if let bald_version_script::ExportVersion::Node(node) = version
+                    && !matches!(g.def, Definition::WeakUndef)
+                {
                     export_node.insert(resolution.globals.len(), gidx.index(), node);
                 }
             }

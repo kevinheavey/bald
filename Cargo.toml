@@ -1545,6 +1545,7 @@ bald-resolve-map-walk = { path = "crates/bald-resolve-map-walk", version = "17.0
 bald-resolve-queries = { path = "crates/bald-resolve-queries", version = "24.0.0" }
 bald-resolve-run = { path = "crates/bald-resolve-run", version = "4.0.0" }
 bald-resolve-scan-order = { path = "crates/bald-resolve-scan-order", version = "24.0.0" }
+bald-resolve-script-facts = { path = "crates/bald-resolve-script-facts", version = "1.0.0" }
 bald-resolve-script-opening = { path = "crates/bald-resolve-script-opening", version = "18.0.0" }
 bald-resolve-section-names = { path = "crates/bald-resolve-section-names", version = "15.0.0" }
 bald-resolve-binding = { path = "crates/bald-resolve-binding", version = "17.0.0" }

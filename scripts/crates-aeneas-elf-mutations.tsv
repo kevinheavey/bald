@@ -594,6 +594,8 @@ InputGeometry	layout-bin-order	input-types:src/lib.rs	shdr.sh_addralign.max(1)	s
 TextInputs	layout-bin-order	src/lib.rs	place.out_sec.output_section() == Some(output)	place.out_sec.output_section() != Some(output)	some [(0, 0, 2), (16, 1, 0), (32, 0, 0)]	some [(0, 0, 1)]	GnuTextSort	inputs_exact
 AssignOffset	layout-bin-serial	arithmetic:src/offsets.rs	input.0 = offset;	input.0 = offset + input.0;	some ([0, 8, 8, 13], 14)	some ([3, 8, 13, 14], 14)	OffsetAssign	assign_exact
 SortedNames	layout-bin-ordering	src/gnu_text.rs	|(_, offset, section)| (offset, section)	|(_, offset, section)| (offset | 1, section)	some [(1, 4), (0, 0), (2, 8)]	some [(1, 5), (0, 1), (2, 9)]	TextNames	names_exact
+HostedSize	layout-bin-hosted	src/lib.rs	        osec.size = 0;	        osec.size = 1;	some [0, 0]	some [1, 1]	HostedAside	set_aside_ok
+HostedAlign	layout-bin-hosted	src/lib.rs	align: osec.align.max(1)	align: osec.align	some [(8, 1), (12, 4)]	some [(8, 0), (12, 4)]	HostedAside	set_aside_ok
 CommonStep	layout-common-storage	src/lib.rs	offsets.push((global, offset));	offsets.push((global, end));	some ([64, 128, 172], 174, 128)	some ([17, 95, 171], 174, 128)	CommonPack	pack_exact
 CommonAlign	layout-common-storage	src/lib.rs	max_align = max_align.max(align);	max_align = align;	some ([64, 128, 172], 174, 128)	some ([64, 128, 172], 174, 4)	CommonPack	pack_exact
 CommonBlock	layout-common-storage	src/lib.rs	pack(commons, output.size, offsets)?;	pack(commons, 0, offsets)?;	some ([64, 128, 172], 174, 128)	some ([0, 128, 172], 174, 128)	CommonBlock	block_exact
@@ -713,6 +715,8 @@ RangeApart	output-content-validate	src/lib.rs	job.output.start() < consumed	job.
 RangePlaced	output-content-validate	src/lib.rs	job.output.start() < section_start	job.output.start() + 1 < section_start	[some true, some false, some false]	[some true, some true, some false]	ContentRanges	outside
 FirstLoaded	resolve-walk	src/lib.rs	obj.origin.loaded_before(files[previous.file.index()].origin)	files[previous.file.index()].origin.loaded_before(obj.origin)	[some (1, some 1, 0), some (1, some 1, 0), some (3, some 3, 0), some (3, some 3, 0), some (3, some 3, 1)]	[some (1, some 0, 0), some (1, some 0, 0), some (3, some 2, 0), some (3, some 2, 0), some (3, some 3, 1)]	SymbolStep	step_exact
 OneStrong	resolve-walk	src/lib.rs	bald_elf_types::SHF_EXCLUDE != 0	bald_elf_types::SHF_EXCLUDE == 0	[some (3, some 2, 0), some (0, none, 0)]	[some (3, some 2, 0), some (3, some 2, 0)]	SymbolStep	step_exact
+StrongWins	resolve-walk	resolve-binding:src/lib.rs	if rank > g.rank || earlier	if rank < g.rank || earlier	[some (3, some 2, 0), some (0, none, 0)]	[some (1, some 1, 0), some (0, none, 0)]	SymbolStep	step_exact
+CommonSizes	resolve-walk	resolve-binding:src/lib.rs	previous.0.max(size)	previous.0.min(size)	some (2, some (24, 16))	some (2, some (0, 16))	SymbolStep	step_exact
 WholeShard	resolve-walk	src/lib.rs	for at in start..end {	for at in start..end - 1 {	some (some (3, some 1), [3])	some (none, [])	ShardWalk	walk_exact
 Strictest	resolve-walk	resolve-types:src/lib.rs	2 => 2, // STV_HIDDEN	2 => 4, // STV_HIDDEN	[some 2, some 1, some 2, some 1]	[some 2, some 2, some 2, some 2]	WalkVisible	merged_exact
 SecondIgnored	resolve-walk	src/lib.rs	&& (allow_multiple_def || same_absolute(	&& (!allow_multiple_def || same_absolute(	[some 2, some 1, some 2, some 1]	[some 2, some 1, some 1, some 1]	WalkVisible	visible_exact
@@ -1071,6 +1075,7 @@ SkippedLibrary	dso-selection-policy	src/lib.rs	|&first| first != id)	|&first| fi
 LoadedLibrary	dso-selection-policy	src/lib.rs	    if reordered && matches!(	    if !reordered && matches!(	some 2	some 1	SkippedLibraries	settles
 CopyShared	layout-dyn	layout-dyn-copies:src/lib.rs	if size > self.size {	if size < self.size {	[some 12, some 8]	[some 8, some 4]	CopyRooms	assigned
 InterpreterNamed	layout-dyn	layout-dyn-sections:src/lib.rs	outsecs.by_name.get(b".interp".as_slice())	outsecs.by_name.get(b".init".as_slice())	some 5	none	DynDriver	header
+RelativeNamed	layout-dyn	layout-dyn-sections:src/lib.rs	(b".relr.dyn".as_slice()	(b".text.dyn".as_slice()	some [46, 114, 101, 108, 114, 46, 100, 121, 110]	some [46, 116, 101, 120, 116, 46, 100, 121, 110]	DynNames	relative
 PropertySeat	layout-dyn	layout-script-types:src/own_sections.rs	if elf32 { 4 } else { 8 }	if elf32 { 8 } else { 4 }	some (32, 8)	some (32, 4)	OwnSeats	properties
 IdentitySeat	layout-dyn	layout-script-types:src/own_sections.rs	section.size += NOTE_HEADER + size;	section.size += size;	some (36, 4)	some (20, 4)	OwnSeats	identity
 SequencedSymbols	layout-dyn-info	src/dynsym.rs	append_where(&mut order, exports, true, &unhashed);	append_where(&mut order, exports, false, &unhashed);	some [1, 5, 2, 4]	some [1, 4, 2, 4]	SymbolOrder	sequence

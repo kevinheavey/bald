@@ -696,6 +696,9 @@ The following properties are checked by the suite.
     with the size that the number of symbols, versions and relocations needs. It leaves out Android's packed relocations.
     `configure_interpreter` and `configure_dynamic_table` do the same for `.interp` and `.dynamic`.
     [DynTablesWitness](../verification/aeneas/DynTablesWitness.lean) has a small program for which all of these functions return, one after the other, and gives the tables that they make.
+    [DynDriver](../verification/aeneas/DynDriver.lean)`.named` and [DynSteps](../verification/aeneas/DynSteps.lean)`.tables`: `configure_dynamic_sections` adds these tables and leaves every section alone that has
+    another name, whichever tables the link needs.
+  - [HostedAside](../verification/aeneas/HostedAside.lean): `set_aside` empties the sections where the linker puts its own bytes before those of the inputs, such as `.bss` with copies, and notes what the inputs take.
 
   [AllPaths](../verification/aeneas/AllPaths.lean) has `Every` and the tactic `every_path` for functions with many ends, without a translation.
   [MapLooks](../verification/aeneas/MapLooks.lean) says what a hash map holds after an insertion or a removal.
@@ -858,6 +861,19 @@ The following properties are checked by the suite.
   [Followers](../verification/aeneas/Followers.lean): `drop_followers` then drops exactly the sections that follow a lost one
   (`SHF_LINK_ORDER`), in any order and through other followers (`followers_exact`), if the sizes of the sections of a file add up
   to less than 2^64. All of them are lost for the reference too (`groups_dropped` in BindLost).
+- The same for every kind of output, against the Lean linker's own choice of definitions ([SystemLinkResolve](../verification/SystemLinkResolve.lean)), in GNU and LLD mode:
+  - [SystemWinner](../verification/aeneas/SystemWinner.lean): the walk over the symbols of a name ends with the definition that the Lean linker picks, with its file, kind, size and alignment (`system_exact`).
+    A name that only a library defines stays open.
+  - [SystemNames](../verification/aeneas/SystemNames.lean): so after the walk over a shard every name has the Lean linker's definition (`system_names`), and without
+    `--allow-multiple-definition` Bald reports a name exactly if objects have two strong definitions of it. Bald takes the files in the order of the command, and the Lean linker as they are loaded, with libraries in between.
+  - [SystemObjects](../verification/aeneas/SystemObjects.lean): both linkers have the same symbols of an object, from what their readers find in its bytes (`ReadBoth.same`), so the theorem holds
+    for all objects of a link (`ReadAll.winners`).
+  - [SystemGroups](../verification/aeneas/SystemGroups.lean): a file's mask marks exactly the sections that the Lean linker drops from it, those of the COMDAT groups that lost and those that follow them
+    (`system_masks`).
+  - [SystemNamesExample](../verification/aeneas/SystemNamesExample.lean), [SystemObjectsExample](../verification/aeneas/SystemObjectsExample.lean) and
+    [SystemGroupsExample](../verification/aeneas/SystemGroupsExample.lean) are small links that meet all assumptions, the last two with real object files.
+
+  [What these assume](claim-stages.md#winners-common-and-comdat-groups).
 - [BoundOptions](../verification/aeneas/BoundOptions.lean): if stage 81's claim (`Bound`) holds for the options of the request, it
   holds for all others that the reference can end up with (`Bound.offers`). These only add names of the linker itself. Each must be
   one that Bald defines too, or have the value zero and no definition in an input. The added names must not change which archive

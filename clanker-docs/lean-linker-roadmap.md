@@ -260,7 +260,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [145](#stream-145-reading-pe-links) | Prove that Bald reads the command line, libraries and objects of a PE link as the Lean linker does | Now |
 | [146](#stream-146-pe-contents) | Prove that Bald fills in the contents of a PE file as the claim asks | Now |
 | [147](#stream-147-pe-places) | Prove that Bald places the sections of a PE file as the claim asks | Stopped for [ELF](#elf-first) |
-| [148](#stream-148-pe-liveness) | Prove that Bald keeps everything that a PE file needs | Stopped for [ELF](#elf-first) |
+| [148](#stream-148-pe-liveness) | Prove that Bald keeps everything that a PE file needs | Stopped for ELF: [winners of names and COMDAT groups](#elf-winners-common-and-comdat-groups) |
 | [149](#stream-149-pe-tables-exceptions-and-resources) | Prove that a PE file by Bald has the right exception rows, thread-local data, load configuration and resources | Now |
 | [150](#stream-150-reading-mach-o-links) | Prove that Bald reads the command line, archives, objects and stubs of a Mach-O link as the Lean linker does | Now |
 | [151](#stream-151-mach-o-fields) | Prove that Bald fills in the relocated fields, stubs and bytes of a Mach-O image as the claim asks. The words of optimization hints and the loop over a section's relocations are done | Paused for ELF. Three finished commits wait for 157 |
@@ -3578,8 +3578,11 @@ Prove that Bald's own Rust lays out every kind of x86-64 output as [`LayoutClaim
     ([StatementOrder](../verification/aeneas/StatementOrder.lean)`.tie_exact`). Lean takes too long to read this one as Aeneas writes it, with one `let` for each name.
 - [OrdinaryStage](../verification/aeneas/OrdinaryStage.lean)`.placed` has the parts about RELRO, the thread-local block and the LOADs, [LayoutUse](../verification/aeneas/LayoutUse.lean) the names that RELRO protects, and
   [LayoutImages](../verification/aeneas/LayoutImages.lean) the headers.
-- [BinRooms](../verification/aeneas/BinRooms.lean): the rooms of `LayoutOrdinary` hold the inputs as `LayoutContents` and `LayoutKinds` ask (`finished`, `styled`), if the steps between the binners and `arrange` only add to a
-  section (`Later`).
+- [BinRooms](../verification/aeneas/BinRooms.lean): the rooms of `LayoutOrdinary` hold the inputs as `LayoutContents` and `LayoutKinds` ask (`finished`, `styled`), if the steps between the binners and `arrange` keep
+  the inputs together (`Later`). They can move them all by one distance. That happens in `.bss` when a program copies a library's variable such as `stdout`, since GNU ld and Bald put the copies first.
+- [SectionCourse](../verification/SectionCourse.lean) says in plain numbers what such a step is (`Step`), and that steps follow each other (`Step.trans`). `Course` lists what Bald's driver does from the binners to the order of
+  the sections, and `Course.whole` proves that all of it is one step. `Course.free` proves that the names of Bald's own tables are free when Bald makes them. `BinRooms.stepped` and `BinRooms.free` take this back to
+  the inputs. Every entry of the catalog can state its functions this way, so the parts join. [The table below](#the-steps-between-the-binners-and-arrange) says which functions are done.
 - [LayoutEnds](../verification/aeneas/LayoutEnds.lean): the code of such an image is one run, whichever notes it has, and no data with bytes in the file follows `.bss`. The proofs about `_etext`, `_edata` and `__bss_start` assume this.
 
 Still to be joined: the notes, the unwind tables and an image without large data.
@@ -3591,13 +3594,33 @@ Still to be joined: the notes, the unwind tables and an image without large data
   scripts turn it on) and that counts stay far below 2^32. [DynDriverExample](../verification/aeneas/DynDriverExample.lean) proves
   these assumptions for a small PIE with a loader and one function of a library, and runs the function on it, which succeeds. What the later drivers make of them is still open.
   `claimed` proves the rest ([LayoutLeads](../verification/aeneas/LayoutLeads.lean)`.leads`): each of these headers has the place of its section, and a PT_NOTE with the right alignment holds the processor features.
-- To join `Fresh`, which the theorems about Bald's own tables assume, with [RoomNames](../verification/aeneas/RoomNames.lean)`.unclaimed`: the binners give no section the name of such a table unless an input has it. `.plt` with a TLS descriptor (`bald-tlsdesc` changes it later), and that the steps between the binners and `arrange` only add to a section (`BinRooms.Later`).
+- [The steps between the binners and `arrange`](#the-steps-between-the-binners-and-arrange) that nobody has proved yet, and then one theorem that puts them behind each other. Stream 147 does this.
 - The drivers. Aeneas translates `ordinary::options` and `ordinary::addresses` of `bald-layout-assign-addresses`, the path of ordinary GNU links, and `has_relro` of `bald-layout-builtin-segments`. It also translates `build_load_segments` of
   `bald-layout-segments` and `empty_starts_with_cursor`, which `headers_apart` calls for `--section-start`, since the pin of 25 December. It rejects `prepare` of `bald-layout-assign-sections` (types without
   `include` first, then an internal error) and `assign_addresses` of `bald-layout-assign` (nested mutable borrows). It does not finish `bald_layout_builtin_segments::layout` in 14 minutes, nor `finish` of
   `bald-layout-assign-finish` in 6.
 - Other layouts. LLD mode and chosen addresses take `bald_layout_builtin_segments::layout`, which Aeneas does not finish. With `-z noseparate-code` constants share a LOAD with code, but `BaldStage.Carries` asks for
   exactly the permissions of each section.
+
+### The steps between the binners and `arrange`
+
+For an x86-64 link in GNU mode without a linker script, options that sort sections, `--emit-relocs` or an incremental state, these functions change output sections, in this order. Each needs a `SectionCourse.Step`.
+
+| Function | State |
+| --- | --- |
+| `sort_init_priority`, `gnu_text::sort`, `apply_link_order`, `sort_small_data` in `bald-layout-bin-ordering` | They give the inputs of a section another order. `lay_out` packs them (`LaidOut.lay_out_exact`), which is the `sorted` and `packed` of `BinRooms.stepped`. Not joined |
+| `finish_merge_dedup` | [Stream 84](#stream-84-merged-sections) has `finish_ends`. Not stated as a step |
+| Tentative definitions: `common_output`, `allocate_block`, `pack` | `CommonBlock.block_exact` and `CommonPack.pack_exact`. Not stated as a step |
+| `set_aside`, which empties the sections where the linker's own bytes come first | [HostedAside](../verification/aeneas/HostedAside.lean)`.set_aside_ok` |
+| `properties_note`, `build_id_note` | [OwnSeats](../verification/aeneas/OwnSeats.lean) with [DynSteps](../verification/aeneas/DynSteps.lean)`.makes` |
+| `configure_got_section`, `configure_ifunc_sections`, `make_rooms` for copies | `GotSizes` with `DynSteps.makes`, and `CopyPlaces.rooms` with `DynSteps.copy_rooms` |
+| `configure_dynamic_sections` | `DynSteps.tables`: the 16 kinds of tables are new sections, and the others stay as they were |
+| `attach_eh_frame`, `trim` | `OwnSeats.frames` and `index` with `DynSteps.makes`, for the two sections. No theorem about the rest of these functions as a step |
+| `place_after`, which puts the inputs behind the linker's bytes | Assumed (`SectionCourse.After`). Aeneas can't translate it, since `Bin` holds a table of mutable borrows. `SectionCourse.hosted` proves that everything from `set_aside` to here is one step |
+| `special_text`, which takes the write permission from `.text` | No theorem. `Later` leaves out links with a writable `.text` |
+| `store_relro_zeros` | [OrdinaryOrder](../verification/aeneas/OrdinaryOrder.lean)`.stored`. Not stated as a step |
+
+In LLD mode `.bss` isn't set aside, so the copies lie behind its inputs. `LayoutRooms.Stored` allows both.
 
 **Done when** `LayoutClaim` is proved for the shipped code, for all kinds of output and the options that the claim covers.
 
@@ -4275,7 +4298,7 @@ Stage `Contents` of [the PE claim](pe-link-claim.md#contents). [The table of str
 ## Stream 147: PE places
 
 Stage `Places` of [the PE claim](pe-link-claim.md#stages). [The table of stream 142](#stream-142-the-claim-for-pecoff) says what it takes as given.
-Paused on 2026-12-30 [for ELF](#elf-first), with everything finished on `main`.
+Paused on 2026-12-30 [for ELF](#elf-first), with everything finished on `main`. The session goes on with [the output sections of ELF links](#the-steps-between-the-binners-and-arrange).
 
 **Proved.** `Packed.placed` in [PeLinkRoom](../verification/PeLinkRoom.lean) gives the stage from: first offsets that don't overlap, any number of steps, and addresses. [The table](pe-link-claim.md#places) names the
 theorem for each function of Bald that gives offsets, takes a step or gives addresses. All of them are about Bald's own code. The table is the place to start.
@@ -4285,8 +4308,8 @@ theorem for each function of Bald that gives offsets, takes a step or gives addr
 1. `destination` and `shift_but` in [bald-pe-placements](../crates/bald-pe-placements/src/lib.rs). They wait for the Aeneas fork (stream 157): a `match` on an element of a table of options, and a loop over `zip` whose
    second side is mutable. The branch `claude/stream-147-held` has proofs of both for loops written another way, `destination_ok` in PeMoves and `shift_but_ok` in PeStays. Adapt them to Bald's loops.
 2. `runs::collect` in [bald-parallel-write](../crates/bald-parallel-write/src/lib.rs), which joins the lists of the objects, and `regroup` in
-   [merge.rs](../crates/bald-pe-section-placement/src/merge.rs), which keeps neighbors together when sections merge. They wait for the next pin of the fork. The branch `claude/stream-147-regroup` proves
-   `regroup`. With both, `all_ordered` and `once` say that no section is listed twice, and `Rows` follows for tables such as `.CRT`.
+   [merge.rs](../crates/bald-pe-section-placement/src/merge.rs), which keeps neighbors together when sections merge. `regroup` waits for the fork (stream 157), which gives a closure of `Iterator::scan` ill-typed Lean. The branch `claude/stream-147-regroup` proves
+   it for blocks cut by hand. Everything else in Bald's own version translates since the pin of 2026-12-30. With both, `all_ordered` and `once` say that no section is listed twice, and `Rows` follows for tables such as `.CRT`.
 3. One theorem for the calls in `place_with_roots`, `merge::apply` and the driver after them: that they are these steps in this order, that the sizes of output sections change along with the placements
    (`Behind.merge` and `Between.put` in [PeAppend](../verification/aeneas/PeAppend.lean) with `join_step` and `shift_step` in [PeSteps](../verification/aeneas/PeSteps.lean)), and that nothing else moves a section.
 4. A `Key.own` for each thing that the linker adds, with its offset and size: import slots, jumps, tentative storage, corrections, moved pointers, handlers. That is `Laid.Holds` in
@@ -4323,6 +4346,21 @@ names that the linker adds. A weak row has the fallback that counts in the link 
 6. Weak names in links called `ld` with objects from link-time optimization or with automatic imports, which `insert_groups_gnu` leaves out.
 
 **Done when** the stage is proved about Bald, given `Selected.Fits`.
+
+### ELF: winners, COMMON and COMDAT groups
+
+Since 2026-12-30 this stream works on [ELF names](#elf-first). Visibility and versions belong to stream 131.
+
+**Proved** for every kind of output, in both modes: after the walk over the objects each name has the definition that the Lean linker picks, and both drop the same sections with COMDAT groups.
+[What this assumes](claim-stages.md#winners-common-and-comdat-groups).
+
+**Next:**
+
+1. Tentative storage that meets a library's definition (`bald-resolve-dso-commons`), so that `quiet` goes away. For a weak variable of a library before the object [the claim is false](claim-stages.md#selection).
+2. The names that the walk leaves open: which library defines them. Stream 141 has which libraries stay.
+3. From the finished table to `Chosen.home` in [SelectionStage](../verification/SelectionStage.lean), with the names that the linker defines.
+4. Definitions in sections that follow a dropped COMDAT copy, for which [the claim is false](claim-stages.md#selection): the Lean linker should refuse two strong ones.
+   Also, a name that a linker script assigns and two objects define strongly, which GNU ld, LLD and Bald refuse. The claim leaves scripts out.
 
 ## Stream 149: PE tables, exceptions and resources
 

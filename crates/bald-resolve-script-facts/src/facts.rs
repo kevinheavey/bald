@@ -2,14 +2,14 @@
 use super::{Facts, Key};
 use rustc_hash::FxHashMap;
 #[derive(Default)]
-pub(super) enum FactTable {
+pub enum FactTable {
     #[default]
     Empty,
     One(Key, Facts),
     Many(FxHashMap<Key, Facts>),
 }
 impl FactTable {
-    pub(super) fn ensure(&mut self, key: Key) -> &mut Facts {
+    pub fn ensure(&mut self, key: Key) -> &mut Facts {
         if matches!(self, Self::Empty) {
             *self = Self::One(key, Facts::default());
         }
@@ -26,7 +26,7 @@ impl FactTable {
         }
     }
     #[inline]
-    pub(super) fn get(&self, key: &Key) -> Option<&Facts> {
+    pub fn get(&self, key: &Key) -> Option<&Facts> {
         match self {
             Self::Empty => None,
             Self::One(old, fact) => (old == key).then_some(fact),
@@ -34,14 +34,14 @@ impl FactTable {
         }
     }
     #[inline]
-    pub(super) fn get_mut(&mut self, key: &Key) -> Option<&mut Facts> {
+    pub fn get_mut(&mut self, key: &Key) -> Option<&mut Facts> {
         match self {
             Self::Empty => None,
             Self::One(old, fact) => (old == key).then_some(fact),
             Self::Many(facts) => facts.get_mut(key),
         }
     }
-    pub(super) fn retain(&mut self, keep: impl Fn(Key) -> bool) {
+    pub fn retain(&mut self, keep: impl Fn(Key) -> bool) {
         match self {
             Self::Empty => {}
             Self::One(key, _) if !keep(*key) => *self = Self::Empty,
@@ -58,7 +58,7 @@ impl FactTable {
 }
 
 /// An operand may be unavailable only in a branch the script never takes.
-pub(super) struct Operand {
+pub struct Operand {
     pub key: Key,
     pub guard: Option<Box<bald_script_expr::Expr>>,
 }
