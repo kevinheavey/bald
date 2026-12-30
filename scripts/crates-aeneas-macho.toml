@@ -866,6 +866,7 @@ MachoReadWitness = []
 MachoDylibWitness = ["pods"]
 MachoDylibSymbols = ["symbol_export_ok", "symbol_exports_ok"]
 MachoDylibRead = ["read_dylib_ok"]
+MachoDylibPaths = ["run_path_ok", "run_paths_ok"]
 
 [macho-dylib.models]
 "anyhow.Error" = "Unit"
@@ -933,8 +934,11 @@ TbdLines = []
 TbdHeads = []
 TbdDocument = ["new_ok"]
 TbdRead = ["stub_ok"]
+PartialLoop = []
+TbdTree = ["tree_applies", "tree_exports", "tree_ok", "json_ok"]
 Evaluate = []
 TbdExample = ["found_same"]
+TbdTreeExample = ["tree_same"]
 
 [macho-autolink]
 # For RunForward, which runs parallel code too.

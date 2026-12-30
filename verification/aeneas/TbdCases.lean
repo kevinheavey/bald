@@ -43,4 +43,16 @@ def TbdLate := stub late
 def both := "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos ]\ninstall-name: /a\nexports:\n  - symbols: [ _a ]\n--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos ]\ninstall-name: /b\nexports:\n  - symbols: [ _b ]\n...\n"
 /-- Where their names start. -/
 def TbdStarts : Option (List Nat) := (found both).map fun s => s.libraries.val.map (·.exports.val)
+
+/-- A JSON stub for macOS on arm64 that exports what `what` says. -/
+def tree (what : List (String × Lean.Json)) : Option (List String × List String × Nat) :=
+  let root : Lean.Json := .mkObj [("main_library",.mkObj [("target_info",.arr #[.mkObj [("target",.str "arm64-macos")]]),
+    ("install_names",.arr #[.mkObj [("name",.str "/a")]]),("exported_symbols",.arr #[.mkObj what])])]
+  match (bald_macho_tbd_lines.tree.read (σ := Unit) true all root (some { cpu := toStr "arm64" (by decide +kernel), platform := toStr "macos" (by decide +kernel), implicit := false }) ()).match with
+  | .ok (.some s) => some (s.lists.exports.val.map fun n => text n.val,s.lists.weak_exports.val.map fun n => text n.val,s.libraries.val.length)
+  | _ => none
+
+/-- What has no targets is for all of them. -/
+def TbdTreeTargets := tree [("data",.mkObj [("global",.arr #[.str "_a"])])]
+def TbdTreeText := tree [("text",.mkObj [("global",.arr #[.str "_a"]),("weak",.arr #[.str "_w"])])]
 end TbdCases

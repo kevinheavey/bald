@@ -1457,6 +1457,8 @@ theorem tree_ok {K : Type} {keeper : Keep K} {keep : K} {asked rt} (asks : Asks 
     peel run with stub2 h3
     obtain ⟨more,k,all⟩ := tree_loop asks quiet versions aimed (v := alloc.vec.Vec.deref w) (each_ (show List.Forall₂ Made (alloc.vec.Vec.deref w).val ys by simpa [alloc.vec.Vec.deref] using (b2 w rfl).1) e2) k h3 path
     exact ⟨_,(ParseRun.same run).symm,done_ k all⟩
+#print axioms tree_applies
+#print axioms tree_exports
 #print axioms tree_ok
 
 /-- The same for a file, if the libraries that Bald and the Lean linker use for JSON make the same tree of it. -/

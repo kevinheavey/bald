@@ -89,4 +89,10 @@ def DylibPasses := run
 def DylibOldWeak := run
 def DylibThread := run
 
+
+/-- Two run paths, `d` and `e`. -/
+def DylibPath : Option (List (List Nat)) := match (run_paths (σ := Unit) (slice (word 0xfeedfacf ++ word 0x0100000c ++ word 0 ++ word 6 ++ word 2 ++ word 192 ++ word 0 ++ word 0 ++ called 0x8000001c 100 ++ called 0x8000001c 101 ++ zeros 80))).match with
+  | .ok (.Ok ps) => some (octets ps)
+  | _ => none
+
 end MachoDylibReadCases

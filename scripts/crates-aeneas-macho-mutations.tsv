@@ -384,6 +384,7 @@ TriePrefix	macho-dylib	macho-export-trie:src/lib.rs	prefix.truncate(frame.prefix
 DylibPasses	macho-dylib	src/lib.rs	if flags & bald_macho_types::MH_NO_REEXPORTED_DYLIBS == 0 {	if flags & bald_macho_types::MH_NO_REEXPORTED_DYLIBS != 0 {	some (["a", "b", "c"], [[[95, 116], [95, 119]], [[95, 119]], [[95, 116]]])	some (["a", "c"], [[[95, 116], [95, 119]], [[95, 119]], [[95, 116]]])	MachoDylibCommands	read_command_ok
 DylibOldWeak	macho-dylib	src/lib.rs	if sym.n_desc & bald_macho_types::N_WEAK_DEF != 0 {	if sym.n_desc & bald_macho_types::N_WEAK_DEF == 0 {	some (["a", "b", "c"], [[[95, 116], [95, 119]], [[95, 119]], [[95, 116]]])	some (["a", "b", "c"], [[[95, 116], [95, 119]], [[95, 116]], [[95, 116]]])	MachoDylibSymbols	symbol_export_ok
 DylibThread	macho-dylib	src/lib.rs	kinds.get(usize::from(sym.n_sect) - 1)	kinds.get(usize::from(sym.n_sect))	some (["a", "b", "c"], [[[95, 116], [95, 119]], [[95, 119]], [[95, 116]]])	some (["a", "b", "c"], [[[95, 116], [95, 119]], [[95, 119]], []])	MachoDylibSymbols	symbol_export_ok
+DylibPath	macho-dylib	src/lib.rs	read_at::<u32>(command, 8, "LC_RPATH")	read_at::<u32>(command, 12, "LC_RPATH")	some [[100], [101]]	some [[28], [28]]	MachoDylibPaths	run_path_ok
 TableStride	macho-dyld	src/lib.rs	rest, width as u64	rest, width as u64 / 2	some [17, 33, 0, 82, 0, 0, 0, 0]	some [17, 33, 0, 81, 33, 8, 81, 0]	MachoTableReads	rebases_right
 TableOne	macho-dyld	src/lib.rs	    if binds.is_empty() {	    if binds.len() < 2 {	some [81, 32, 1, 65, 97, 0, 113, 8, 144, 0, 0, 0, 0, 0, 0, 0]	some []	MachoTableReads	binds_right
 TableEither	macho-dyld	src/lib.rs	binds.is_empty() && strong_definitions	binds.is_empty() || strong_definitions	some [72, 97, 0, 0, 0, 0, 0, 0]	some []	MachoTableReads	weak_right
@@ -425,5 +426,7 @@ TbdTrim	macho-tbd-lines	src/scan.rs	text[end - 1] == b' '	text[end - 1] == b'_'	
 TbdPlatform	macho-tbd-lines	src/targets.rs	"macos" => mac,	"macos" => mac || value == "iosmac",	some (["_a"], [], 1)	some (["_a", "_b"], [], 2)	TbdWords	platform_ok
 TbdTargets	macho-tbd-lines	src/lib.rs	self.live = self.live && self.applies(found)?;	self.live = self.live && (self.applies(found)? || !found.any);	some (["_a"], [], 1)	some (["_a", "_b"], [], 1)	TbdFields	field_ok
 TbdLate	macho-tbd-lines	src/lib.rs	            if !first {	            if false && !first {	none	some (["_a"], [], 1)	TbdFields	field_ok
+TbdTreeTargets	macho-tbd-lines	src/tree.rs	else { return JSON || entry.get("targets").is_none() };	else { return false };	some (["_a"], [], 1)	some ([], [], 1)	TbdTree	tree_applies
+TbdTreeText	macho-tbd-lines	src/tree.rs	if let Some(section) = entry.get("text") {	if let Some(section) = entry.get("text_") {	some (["_a", "_w"], ["_w"], 1)	some ([], [], 1)	TbdTree	tree_exports
 TbdStarts	macho-tbd-lines	src/lib.rs	exports: lists.exports.len(),	exports: lists.weak_exports.len(),	some [0, 1]	some [0, 0]	TbdDocument	new_ok
 TbdRoot	macho-tbd-policy	src/graph.rs	if name != root {	if name != root || cursor > 0 {	some ([0], ["c"])	some ([0], ["c", "r"])	TbdReach	reach_ok
