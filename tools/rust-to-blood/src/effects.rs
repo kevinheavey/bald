@@ -385,7 +385,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     /// The text of a variable or of a field of one.
-    fn path_of(&mut self, e: ExprId) -> Option<String> {
+    pub fn path_of(&mut self, e: ExprId) -> Option<String> {
         match self.thir.clone()[self.peel(e)].kind {
             ExprKind::VarRef { id } => self.path_of_var(id.0),
             ExprKind::UpvarRef { var_hir_id, .. } => self.path_of_var(var_hir_id.0),
@@ -415,14 +415,14 @@ pub fn calls(text: &str) -> bool {
 }
 
 /// The variables in a text, with their fields.
-fn paths(text: &str) -> impl Iterator<Item = &str> {
+pub fn paths(text: &str) -> impl Iterator<Item = &str> {
     text.split(|c: char| !c.is_alphanumeric() && c != '_' && c != '.')
         .flat_map(|p| p.split(".."))
         .filter(|p| !p.is_empty())
 }
 
 /// Whether one of these places is the other one or a part of it.
-fn within(a: &str, b: &str) -> bool {
+pub fn within(a: &str, b: &str) -> bool {
     let part = |a: &str, b: &str| a.strip_prefix(b).is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '[']));
     part(a, b) || part(b, a)
 }

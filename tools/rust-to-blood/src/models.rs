@@ -3894,8 +3894,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         names
                     }
                     _ => {
-                        let xs = self.val(args[0])?;
-                        let xs = self.hold(&xs, of, "items", span)?;
+                        let xs = if self.tr.is_copy(of) && self.is_place(self.peel(args[0])) {
+                            self.taken_list(args[0])?
+                        } else {
+                            let xs = self.val(args[0])?;
+                            self.hold(&xs, of, "items", span)?
+                        };
                         (0..n).map(|i| format!("{xs}[{i}]")).collect()
                     }
                 };

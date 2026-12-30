@@ -4506,11 +4506,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return no(span, "a call with a tuple");
         };
         let inputs = self.closure_sig(&clo, span)?.0;
-        let texts = self.operands_in_order(fields, |cx, i, e| match inputs[i] {
+        let mut texts = self.operands_in_order(fields, |cx, i, e| match inputs[i] {
             t if cx.tr.is_callable(t) => cx.function_token(e),
             t if cx.tr.dyn_item(t.peel_refs()).is_some() => cx.iterator_token(e),
             t => cx.arg(e, t),
         })?;
+        if !matches!(clo, Clo::Inline { .. }) {
+            self.copied_beside(fields, &mut texts, &inputs);
+        }
         let texts = texts.into_iter().map(|t| t.strip_prefix("mut ").map(str::to_owned).unwrap_or(t));
         let mut given: Vec<_> = texts.zip(inputs).collect();
         for (place, _) in given.iter_mut().filter(|(place, t)| crate::pats::is_mut_ref(*t) && place.ends_with(']')) {
@@ -4869,6 +4872,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let written = self.out.len();
         let mut texts = self.operands_in_order(args, |cx, i, e| cx.struct_arg(e, inputs[i]))?;
         self.read_before_lent(&mut texts, &inputs, span)?;
+        self.copied_beside(args, &mut texts, &inputs);
         for (i, text) in texts.iter_mut().enumerate() {
             if let Some(of) = self.tr.owned_option(def, &sig, i) {
                 *text = self.owned_argument(text, of, span)?;

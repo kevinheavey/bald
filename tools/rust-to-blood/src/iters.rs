@@ -414,7 +414,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 return Ok(slice(Ty::new_imm_ref(tcx, tcx.lifetimes.re_erased, item), place));
             }
             if self.tr.is_copy(item) {
-                let place = self.steady(e)?;
+                let place = self.taken_list(e)?;
                 return Ok(slice(item, place));
             }
             let value = self.val(e)?;
@@ -442,7 +442,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     return Ok(slice(Ty::new_imm_ref(tcx, tcx.lifetimes.re_erased, item), place));
                 }
                 if self.tr.is_copy(item) {
-                    let place = self.steady(e)?;
+                    let place = self.taken_list(e)?;
                     return Ok(slice(item, place));
                 }
                 let value = self.val(e)?;

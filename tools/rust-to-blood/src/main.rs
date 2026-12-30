@@ -31,6 +31,7 @@ mod clones;
 mod closed_locks;
 mod collections;
 mod commutes;
+mod copied;
 mod copied_list;
 mod dynamic;
 mod effects;

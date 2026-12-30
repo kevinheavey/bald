@@ -181,6 +181,8 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `fuse` is refused after `scan`, `map_while` or an iterator of one's own, or if a `zip` in it still evaluates items | Those can go on after their end | P |
 | A kept `chain` is refused if its first part can go on after its end, and `skip` of such a `flat_map` | Rust never asks that part again; `nth(0)` of a `flat_map` does | R, P |
 | A reversed `zip` of slices ends at the shorter one; other parts of unequal lengths panic | Rust evaluates the surplus of the longer one first | R, P |
+| An argument that Rust copies is copied if another argument is lent the place that it is in, or changes it | Blood lends a function every struct, list and tuple | P |
+| An array or list that an iterator takes by value is copied if its place changes after that | Rust has taken it by then, and Blood would look at the place | P |
 | `eq` of two iterators with `TrustedLen` compares the lengths before any item, where evaluating the items shows or can panic | `std` does | R, P |
 | `next_back` of an iterator that skips, takes or steps with a count is refused | The count is for items from the front | P |
 | `mem::swap` and `mem::replace` of `&mut` variables are refused | Such a name is a place in Blood, so the values would be swapped | P |
