@@ -55,6 +55,7 @@ bald-elf-x86-64
 bald-elf64-view
 bald-env
 bald-error
+bald-error-core
 bald-file-ranges
 bald-folded-sections
 bald-gcc-lto-policy

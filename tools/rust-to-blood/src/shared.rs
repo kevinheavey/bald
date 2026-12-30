@@ -4,6 +4,7 @@
 //! value, so one that can change is refused a second owner. Blood's `Shared` must be released by hand on every
 //! path, and so must each type that holds one.
 use crate::exprs::{Cx, atom, braces};
+use crate::host::Dropped;
 use crate::tr::{FnOut, R, Tr, no, unsuffixed};
 use rustc_hir::def_id::DefId;
 use rustc_middle::thir::{self, ExprId, ExprKind};
@@ -39,7 +40,8 @@ const PLAIN: &[&str] = &[
 ];
 
 /// Those that change through a shared reference, and that Blood doesn't copy.
-const CELLS: &[&str] = &["std::cell::Cell", "std::cell::OnceCell", "std::sync::OnceLock", "std::sync::atomic::Atomic"];
+const CELLS: &[&str] =
+    &["std::cell::Cell", "std::cell::OnceCell", "std::sync::OnceLock", "std::sync::atomic::Atomic", "std::sync::Mutex"];
 
 impl<'tcx> Tr<'tcx> {
     /// `T` of an `Arc<T>` or `Rc<T>` that has a Blood type of its own. One of a
@@ -50,7 +52,19 @@ impl<'tcx> Tr<'tcx> {
         if !shared {
             return None;
         }
-        Some(args.type_at(0)).filter(|t| !t.is_slice() && !t.is_str() && !self.is_map(*t))
+        Some(args.type_at(0)).filter(|t| !t.is_slice() && !t.is_str() && !self.is_bytes_object(*t) && !self.is_map(*t))
+    }
+
+    /// `T` of an `Arc<T>` or `Rc<T>` of what must be dropped. No clone of one is translated, so it
+    /// has one owner, and Blood's type for it is the one of `T`: it ends when `T` does.
+    pub fn sole_of(&self, t: Ty<'tcx>) -> Option<Ty<'tcx>> {
+        self.shared_of(t).filter(|inner| self.dropped(*inner) != Dropped::Never)
+    }
+
+    /// Whether this is an `Arc<dyn AsRef<[u8]>>`, which is a `Vec<u8>` as an `Arc<[u8]>` is.
+    pub fn is_shared_bytes(&self, t: Ty<'tcx>) -> bool {
+        let ty::Adt(_, args) = t.kind() else { return false };
+        ["Arc", "Rc"].iter().any(|n| self.adt_is(t, n)) && self.is_bytes_object(args.type_at(0))
     }
 
     /// `T` of a `OnceCell<T>` or `OnceLock<T>`.
@@ -86,8 +100,18 @@ impl<'tcx> Tr<'tcx> {
                 (PLAIN.contains(&path.as_str()) || CELLS.contains(&path.as_str()))
                     && args.types().filter(|t| !helper(*t)).all(|t| self.is_plain(t, seen))
             }
-            _ => false,
+            _ => self.is_bytes_object(t) || self.is_any(t),
         }
+    }
+
+    /// Whether this is `dyn AsRef<[u8]>`.
+    fn is_bytes_object(&self, t: Ty<'tcx>) -> bool {
+        let ty::Dynamic(list, _) = t.kind() else { return false };
+        list.principal().is_some_and(|of| {
+            let of = self.tcx.instantiate_bound_regions_with_erased(of);
+            self.path(of.def_id) == "std::convert::AsRef"
+                && of.args.type_at(0).builtin_index() == Some(self.tcx.types.u8)
+        })
     }
 
     /// Whether Blood can copy a value, which it can't if a cell is in it.
@@ -106,7 +130,8 @@ impl<'tcx> Tr<'tcx> {
                 ["Cell", "OnceCell", "OnceLock", "Atomic", "Mutex"].iter().any(|n| self.adt_is(t, n))
                     || args.types().any(|t| self.holds_cell(t, seen))
             }
-            _ => false,
+            // Rust copies none, and what is in it is not known.
+            _ => self.is_any(t),
         }
     }
 
@@ -120,6 +145,9 @@ impl<'tcx> Tr<'tcx> {
     ) -> R<Option<String>> {
         if let Some(name) = self.map_type(t, path) {
             return Ok(Some(name.into()));
+        }
+        if let Some(inner) = self.sole_of(t) {
+            return self.ty(inner, span).map(Some);
         }
         if let Some(inner) = self.shared_of(t) {
             if !self.is_plain(inner, &mut HashSet::new()) {
@@ -200,6 +228,9 @@ impl<'tcx> Cx<'_, 'tcx> {
     /// The same for an expression.
     pub fn shared_place(&mut self, e: ExprId, span: Span) -> R<String> {
         let x = self.steady(e)?;
+        if self.tr.sole_of(self.et(e).peel_refs()).is_some() {
+            return Ok(x);
+        }
         let text = self.shared_view(&x);
         let inner = self.tr.shared_of(self.et(e).peel_refs()).unwrap();
         if !self.tr.adt_is(inner, "Vec") && !self.tr.holds_cell(inner, &mut HashSet::new()) {
@@ -369,6 +400,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             "Atomic::new" => format!("std.sync.Atomic.new({x})"),
             "Atomic::into_inner" => format!("std.sync.Atomic.into_inner({x})"),
             "Cell::into_inner" => format!("std.cell.Cell.into_inner({x})"),
+            _ if self.tr.sole_of(output).is_some() => x.to_owned(),
             _ => format!("rs.Arc.new({x})"),
         }))
     }
@@ -389,6 +421,15 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let Some(inner) = self.tr.once_of(cell) else { return Ok(None) };
                 return self.once_call(method, args, cell, inner, span);
             }
+            "Arc" | "Rc" if self.tr.sole_of(of).is_some() => match method {
+                // Blood has no option of a lock.
+                "try_unwrap" | "into_inner" if self.tr.dropped(output) != Dropped::Inside => {
+                    let shown = self.tr.ty(output, span)?;
+                    let good = if method == "into_inner" { "Some" } else { "Ok" };
+                    format!("{shown}.{good}({})", self.val(args[0])?)
+                }
+                _ => return no(span, format!("`{name}` of what must be dropped")),
+            },
             "Arc" | "Rc" if self.tr.shared_of(of).is_some() => match method {
                 "ptr_eq" => {
                     let texts = self.operands(args, |cx, _, e| cx.place(e))?;
@@ -409,12 +450,30 @@ impl<'tcx> Cx<'_, 'tcx> {
             {
                 self.shared_place(args[0], span)?
             }
+            "AsRef" if self.tr.is_bytes_object(of) => format!("{}[..]", atom(&self.place(args[0])?)),
             "Clone" if self.tr.once_of(of).is_some() && self.tr.boxed_once(of).is_none() => {
                 self.tr.ty(of, span)?;
                 format!("std.cell.Cell.new({}.get())", atom(&self.place(args[0])?))
             }
             _ => return Ok(None),
         }))
+    }
+
+    /// An `Arc<T>` as an `Arc<dyn AsRef<[u8]>>`.
+    pub fn bytes_object(&mut self, source: ExprId, span: Span) -> R<String> {
+        let from = self.et(source);
+        self.tr.ty(from, span)?;
+        if self.tr.is_shared_bytes(from) {
+            return self.val(source);
+        }
+        let of = self.tr.shared_of(from);
+        if of.is_some_and(|t| t.to_string() == "std::vec::Vec<u8>") {
+            return Ok(format!("rs.Arc.into_value({})", self.val(source)?));
+        }
+        if self.tr.is_shared_map(from) {
+            return Ok(format!("rs.SharedMap.to_vec({})", self.val(source)?));
+        }
+        no(span, format!("`{from}` as bytes that are shared"))
     }
 
     /// `Default::default` and `From::from` for the types of this module.
@@ -425,7 +484,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 Some(value) => value.to_owned(),
                 None => self.default_of(inner, span)?,
             };
-            return Ok(Some(format!("rs.Arc.new({value})")));
+            return Ok(Some(if self.tr.sole_of(t).is_some() { value } else { format!("rs.Arc.new({value})") }));
         }
         if let Some(inner) = self.tr.once_of(t) {
             self.tr.ty(t, span)?;
@@ -457,7 +516,8 @@ impl<'tcx> Cx<'_, 'tcx> {
 
     /// What `==`, `{:?}` and `{}` of a shared pointer or a cell filled once look at.
     pub fn shared_content(&self, x: &str, t: Ty<'tcx>) -> Option<(String, Ty<'tcx>)> {
-        self.tr.shared_of(t).map(|inner| (self.shared_view(x), inner))
+        let inner = self.tr.shared_of(t)?;
+        Some((if self.tr.sole_of(t).is_some() { x.to_owned() } else { self.shared_view(x) }, inner))
     }
 
     // Views that outlive a change of what they came from
