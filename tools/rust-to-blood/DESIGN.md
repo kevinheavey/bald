@@ -99,6 +99,9 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | What an iterator goes over is evaluated where it is made if that could panic and its items could stay unread | Rust evaluates it there, a Blood loop only when it starts | R, P |
 | A closure that `std` sorts or searches with is refused if it holds a cell or a `&mut` | Blood compares other pairs, and another number of them | P |
 | `Arc` and `Rc` are a box and an id: a clone copies the box and keeps the id, which `ptr_eq` compares | Blood's `Shared` is linear, so whatever holds one would have to be used up on every path. A copy differs only if owners are counted, which is refused, or if the content can change, for which only a clone is refused | B, P |
+| A `Weak<T>` is `()`; making one, looking through one and counting are refused | Then nothing can show what is in it. Many structs only carry one | R |
+| `ManuallyDrop<T>` is `T` if dropping a `T` does nothing, and is refused otherwise | The two differ only in the drop | R |
+| A `tempfile::Builder` is only a prefix and a suffix, in one chain up to what it makes. `TempPath::keep` never fails | It can fail only on Windows | C |
 | An `Arc<T>` or `Rc<T>` of what must be closed is a `T`, and a clone of one is refused | With one owner, it ends when its content does | B, P |
 | An atomic is `std.sync.Atomic`; through a view, its operations are called in a small function | Blood refuses them on a view, but takes the view as a parameter | B, P |
 | `OnceCell` and `OnceLock` of a small `Copy` value are a `Cell` of an `Option`; of another value, a `Cell` with the number of a `std.hot` box | Blood's cells take only `Copy` values, and `Shared` must be released by hand | B, P |

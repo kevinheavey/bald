@@ -74,6 +74,11 @@ impl<'tcx> Tr<'tcx> {
         ["Arc", "Rc", "Box"].iter().any(|n| self.adt_is(t, n)) && self.is_unknown(args.type_at(0))
     }
 
+    /// Whether this is a `Weak`, which is `()`: making one and looking through one are refused.
+    pub fn is_weak(&self, t: Ty<'tcx>) -> bool {
+        self.adt_is(t, "Weak")
+    }
+
     /// `T` of an `Arc<T>` or `Rc<T>` of what must be dropped. No clone of one is translated, so it
     /// has one owner, and Blood's type for it is the one of `T`: it ends when `T` does.
     pub fn sole_of(&self, t: Ty<'tcx>) -> Option<Ty<'tcx>> {
