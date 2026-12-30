@@ -3716,7 +3716,23 @@ asks for, and that the bytes decode to the module. New theorems about these sect
    custom sections after them: that Bald appends each as a section (stream 140).
 4. What validity (`Tidy`) asks of these sections, by agreement with stream 134. Proved: [exports are in range](../verification/WasmLinkTidyExports.lean)
    if those of the linker's own are, for every linker, and Bald's [own globals and segments](../verification/aeneas/WasmSectionTidy.lean) are well typed.
-   So are [a memory](../verification/aeneas/LimitClaim.lean) (`limits_valid`) and the table of functions (`type_valid`). Left: types, imports, tables of the inputs and tags, globals and segments of the inputs, and that names are UTF-8 and those of exports distinct.
+   So are [a memory](../verification/aeneas/LimitClaim.lean) (`limits_valid`) and the table of functions (`type_valid`). Left: types, imports, tables of the inputs and tags, globals and segments of the inputs, and that names are UTF-8 and those of exports distinct (see below).
+
+**On hold since the focus is on ELF.** This is what to go on with, in this order:
+
+- `Spaces`, imports: branch `claude/stream-136-prefix` proves which symbol each import stands for (`WasmImportAll`, with an example and 11 mutants). There, `imports::run` is cut into
+  functions of a new crate, `bald-wasm-import-rows`, since Aeneas can't translate the whole. Stream 157 fixes that. Then prove it about the original function, or land the cut without two of its
+  changes, which the present Aeneas doesn't need: `FunctionImports` without the list of symbols, and a copy of `bases`.
+- `Described`, weak imports: Aeneas can't translate `dylink::weak_imports` yet, because its loop conditionally puts pairs of borrowed strings into a map. Stream 157 has a small
+  program for that. [IterEnds](../verification/aeneas/IterEnds.lean) has the steps for its chains of iterators.
+- `Described`, thread-local exports: Aeneas stops at the `if` in `dylink::tls_exports` with `-strict-joins`, which the runner uses (an internal error in `InterpReduceCollapse.ml`). It is with
+  stream 157. Branch `claude/stream-136-tls` has the model of the sort and the lemmas for it (`SortedPerm`). What is left is to show that the rows are the thread-local exports with their flags,
+  in some order.
+- `Tidy`, distinct export names: `choose_exports` takes the names of symbols from a sorted map, and refuses an export of its own if a symbol or the memory has the name. Only the exports for
+  the runtime of threads (`Runtime::export`) are added without a check. They are safe because `bald_wasm_gc_roots::prepare` refuses programs that define these names, which it didn't until the search
+  for this proof found it. So the proof needs as its premise that no exported symbol has the name of a runtime export. It also needs models of `contains` of `BTreeSet` and of hashbrown's map, and
+  `export_exact` and `runtime_exact` have to say which names they add, not only that each has a reason.
+- `Limited`: join what is proved to `Below` in [WasmLinkLimited](../verification/WasmLinkLimited.lean).
 
 **Done when** the four stages are proved about Bald, given the numbers and the kept names.
 
