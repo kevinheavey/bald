@@ -274,6 +274,9 @@ image has no address for it. The layers:
 - [PeLinkLookup](../verification/PeLinkLookup.lean), plain Lean: the search for a name in the walk's tables (`Lookup.Finds`). It finds the section that the
   link means (`Lookup.agrees`) if each row is right. [PeBindSearch](../verification/aeneas/PeBindSearch.lean) proves that `Bindings::resolve` does this
   search, and [PeNameChains](../verification/aeneas/PeNameChains.lean) that it finds the end of any chain of names, also of a long one, whose ends it remembers.
+- [PeLinkFallback](../verification/PeLinkFallback.lean), plain Lean: a weak name means what its fallback means (`Weakly.means`). So the rows for weak names are right if
+  each has the fallback of the definition that counts (`Lookup.weak_rows`), which [PeWeakAll](../verification/aeneas/PeWeakAll.lean) proves of `bald_pe_weak::Selection`
+  up to the assumptions there.
 - [PeBindRows](../verification/aeneas/PeBindRows.lean): what `retain_reachable` puts in those tables. A symbol defines its name in a section only if selection kept
   that and the symbol doesn't lead a copy that was replaced (`define_exact`). Of several definitions the first in a section counts (`add_exact`,
   `section_exact`). The table of imports has the names of all records (`imported_exact`), and an alternate name of a pointer stays only if it leads to
@@ -286,8 +289,8 @@ image has no address for it. The layers:
   number of definitions, with the table of leaders that `led` makes once (`table_exact`).
 
 [PeWalkExample](../verification/aeneas/PeWalkExample.lean) shows that all assumptions hold together: it runs the translated code for the link of two objects in
-[PeWalkLink](../verification/aeneas/PeWalkLink.lean), with an entry point, a call into the other object, a function in a group with its exception row and unwind data,
-and a list of the C runtime in both. [PeWalkTotal](../verification/aeneas/PeWalkTotal.lean) gives the scope for any small graph, with one worker.
+[PeWalkLink](../verification/aeneas/PeWalkLink.lean), with an entry point, a call into the other object, a weak name, a function in a group with its exception row and
+unwind data, and a list of the C runtime in both. [PeWalkTotal](../verification/aeneas/PeWalkTotal.lean) gives the scope for any small graph, with one worker.
 
 What it assumes:
 

@@ -4029,8 +4029,9 @@ symbol that a live section refers to (`walk_refers`), which stream 143 needs. Wh
 
 **Next:**
 
-1. `Lookup.Fits`: what the rows of the walk's tables mean. What it puts there for definitions, imports and dropped pointers is proved (`PeBindRows`). Stream 144
-   has the choice between weak and alternate names (`bald_pe_weak::Selection`).
+1. `Lookup.Fits`: what the rows of the walk's tables mean. What it puts there for definitions, imports and dropped pointers is proved (`PeBindRows`), and so is what a
+   weak row means if it has the fallback that counts (`Lookup.weak_rows` in `PeLinkFallback`). Stream 144 proves which fallback `bald_pe_weak::Selection` chooses. Left are the
+   aliases of all files as the claim's table has them, `stop_anti_chains` ([stream 157](#shared-parts)), and alternate names.
 2. `Graded`: that the choice among COMDAT copies leaves roles as they are, except for copies that lost. Stream 144 has that choice (`select_comdats`).
 3. `Read` in `PeWalkRoles`, from what stream 145 proves of the reader. That a definition without a leader names its group after the section is proved
    (`PeLed`), if no symbol leads the section (`Alone`).
