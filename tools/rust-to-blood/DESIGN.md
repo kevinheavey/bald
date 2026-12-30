@@ -250,6 +250,11 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `AhoCorasick::find_overlapping_iter` is the usual automaton in the runtime, with its matches in the crate's order: by end, then the longest | Blood's std searches for one text at a time | B, C, P |
 | `try_cast_slice(bytes).map_or_else(\|_\| copy, Cow::Borrowed)` always takes the copy; other casts that must be aligned are refused | Rust doesn't say where bytes lie, so the program is right either way. Only whether it is borrowed can tell | B, C, P |
 | The distance between the addresses of two slices of bytes is asked of C, and stops the program if the one doesn't begin in the other. An address by itself is refused | Blood shows no address, and what Rust shares may be a copy here | B, P |
+| A part of an enum that is changed in place is moved out by a function and put back at every exit; so is what `Cow::to_mut` lends. Refused in a list if the enum holds references | Blood lends no part of an enum, and swaps no value with a view in it | B, P |
+| A function that changes one field of a struct it is lent, while it has views out of others, is written out where it is called | Blood takes those views for views of the whole struct, unless the struct is a variable there | P |
+| A `&mut &T` chosen by a `match` is a number: it is read by a copy of the view, and the one write goes to the place itself. Other uses are refused | Blood takes the view for one of the struct with the places | P |
+| `if c { (Some(a), None) } else { (None, Some(b)) }` with iterators is both iterators, one of which stops at once | Blood has no type for either, and nothing shows until an item is asked for | B, P |
+| The `simd` feature of `bald-coff-directives` is left off | It needs `fearless_simd`; the crate has the plain path for this, with the same result | C |
 
 ## Rejected alternatives
 

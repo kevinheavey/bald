@@ -51,6 +51,65 @@ fn sizes(data: &[u8], least: usize) -> Option<impl Iterator<Item = usize> + '_> 
     }))
 }
 
+/// One of two iterators, as `Option`s of which one is `None`.
+struct Marked {
+    all: Vec<u32>,
+    odd: Vec<usize>,
+    even: Vec<usize>,
+    whole: bool,
+}
+
+impl Marked {
+    fn rest(&self) -> impl ExactSizeIterator<Item = (u32, bool)> + '_ {
+        self.all[1..].iter().map(|&x| (x, self.whole))
+    }
+    fn items(&self) -> impl Iterator<Item = u32> + '_ {
+        (0..self.all.len()).map(|at| self.all[at])
+    }
+    fn marked(&self) -> impl Iterator<Item = u32> + '_ {
+        let named = self.odd.iter().filter(|&&at| at < 9).map(|at| *at).chain(self.even.iter().copied());
+        let (all, named) = if self.whole { (Some(self.items()), None) } else { (None, Some(named)) };
+        let named = named.into_iter().flatten().map(|at| self.all[at] + 100);
+        all.into_iter().flatten().chain(named).filter(|x| x % 5 != 0)
+    }
+}
+
+#[test]
+fn one_of_two() {
+    let mut marked = Marked { all: vec![1, 2, 5, 6], odd: vec![1, 20, 3], even: vec![0, 2], whole: true };
+    assert_eq!(marked.marked().collect::<Vec<_>>(), [1, 2, 6]);
+    assert!(marked.marked().any(|x| x == 6) && !marked.marked().any(|x| x > 100));
+    assert_eq!((marked.rest().len(), marked.rest().next()), (3, Some((2, true))));
+    marked.whole = false;
+    assert_eq!(marked.marked().collect::<Vec<_>>(), [102, 106, 101]);
+    assert_eq!((marked.marked().next(), marked.marked().count()), (Some(102), 3));
+}
+
+struct Word<'a> {
+    text: &'a [u8],
+}
+
+impl<'a> Word<'a> {
+    fn first(&self) -> Option<&'a u8> {
+        self.text.first()
+    }
+}
+
+#[test]
+fn iterators_of_parts() {
+    let words = |start: usize| -> (Vec<u8>, usize) {
+        let mut words = Vec::new();
+        words.extend([b"ab".as_slice(), b"", b"cd"].map(|text| Word { text }));
+        let mut left = words[start..].iter();
+        let mut firsts = Vec::new();
+        while let Some(word) = left.next() {
+            firsts.extend(word.first());
+        }
+        (firsts, words[start..].iter().filter_map(|w| w.first()).peekable().count())
+    };
+    assert_eq!((words(0), words(1), words(3)), ((b"ac".to_vec(), 2), (b"c".to_vec(), 1), (vec![], 0)));
+}
+
 const GOOD: [u8; 8] = [3, 3, 7, 8, 1, 3, 9, 9];
 const SHORT: [u8; 4] = [2, 1, 4, 0];
 const ZERO: [u8; 4] = [2, 1, 0, 0];
