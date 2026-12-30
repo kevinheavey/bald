@@ -37,7 +37,7 @@ theorem reading : SameReading [object] [MergeStageExample.object] := by
   refine .cons (fun f read => ?_) .nil
   have h : (readInfoAs 8 1 MergeStageExample.object).toOption.map (ReadsCheck.agree object MergeStageExample.object) = some true := by decide +kernel
   rw [read] at h
-  exact ReadsCheck.reads read bytes_same (fun _ => rfl) (Option.some.inj h)
+  exact ReadsCheck.reads read bytes_same (Option.some.inj h)
 
 theorem same_files {i} (files : (LinkResolve.select i).map LinkResolve.Object.fileSlot = [none,some 0]) : SameFiles settings demand [MergeStageExample.object] matching i where
   length := rfl
