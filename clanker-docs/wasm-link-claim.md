@@ -503,7 +503,11 @@ Given, but not proved yet: each global and tag is in its list once.
 `define` in [WasmTablePlaces](../verification/aeneas/WasmTablePlaces.lean) numbers the tables that objects define. `define_ok` says that each has one number, after those of the
 imports and of the table of functions if that comes first. `Placed.distinct` says that two symbols have one number only if they name one table.
 
-Given, but not proved yet: `Tables::layout` numbers imported tables with `intern`, like other imports. The table of functions is first, last or imported.
+`define_imports` numbers the tables that objects import. `imports_ok` in [WasmTableImports](../verification/aeneas/WasmTableImports.lean) says that all references to one
+symbol have one number. It is the place of an import with the module, the name and the type that the first reference asks for. Two imports with all of these the same have one
+place (`Numbered.shapes`). Later references must agree on the kind of elements and the width, but not on the limits, as in wasm-ld.
+
+Given, but not proved yet: the table of functions is first, last or imported (`Tables::layout`).
 
 ### Where Bald places data
 

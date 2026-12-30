@@ -508,14 +508,25 @@ fun lengths f => do
 
 # The numbers of tables that objects define.
 [wasm-tables]
-roots = ["crate::tables::define"]
-include = ["bald_wasm_object::object::_::undefined"]
+roots = ["crate::tables::define", "crate::tables::define_imports"]
+include = ["bald_wasm_object::object::_::undefined", "bald_wasm_object::object::_::clone", "bald_wasm_import_names::spelling", "bald_wasm_types::table_type::INDIRECT", "bald_wasm_types::table_type::_::clone", "bald_wasm_types::table_type::_::eq"]
 labels = true
 arbitrary = true
 cases = "WasmTableCases"
-modules = { Straight = [], PartialLoop = [], WasmCut = [], WasmTablePlaces = ["define_ok"] }
+modules = { Straight = [], PartialLoop = [], WasmCut = [], WasmTablePlaces = ["define_ok"], WasmTableImports = ["imports_ok"] }
 
 [wasm-tables.models]
+"Str.Insts.CoreHashHash.hash" = "fail"
+"TupleTBC.Insts.CoreHashHash.hash" = "fail"
+"Shared0T.Insts.CoreHashHash.hash" = "fail"
+"bald_wasm_types.table_type.TableType.Insts.CoreHashHash.hash" = "fail"
+"Shared0T.Insts.CoreBorrowBorrow.borrow" = "ok"
+"equivalent.Equivalent.Blanket.equivalent" = "fun q k => do let k ← coreborrowBorrowInst.borrow k; corecmpEqInst.partialEqInst.eq q k"
+"core.option.Option.map_or_else" = "fun o d f => match o with | some x => opsfunctionFnOnceFTupleTUInst.call_once f x | none => opsfunctionFnOnceDTupleUInst.call_once d ()"
+"hashbrown_1.map.HashMap.get" = """
+fun m q => m.foldr (fun (k, v) rest => do
+    let same ← equivalentEquivalentInst.equivalent q k
+    if same then ok (some v) else rest) (ok none)"""
 "Usize.Insts.CoreHashHash.hash" = "fail"
 "U32.Insts.CoreHashHash.hash" = "fail"
 "Pair.Insts.CoreHashHash.hash" = "fail"
