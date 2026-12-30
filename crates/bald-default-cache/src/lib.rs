@@ -4,7 +4,7 @@
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 /// Whether a relink cache may live at `path`. A device or FIFO
 /// (`BALD_CACHE=/dev/null`, `mkfifo out.bald-cache`) holds none: reading a
@@ -347,6 +347,9 @@ const RECENT: Duration = Duration::from_secs(60 * 60);
 /// An entry whose output is gone stays this long (a clean build removes
 /// the output and links it again soon after).
 const ORPHANED: Duration = Duration::from_secs(24 * 60 * 60);
+/// How long one sweep may take: a link that does not fork waits for it, and a
+/// cold disk reads only some thousands of entries a second.
+const SWEEP_TIME: Duration = Duration::from_secs(1);
 
 /// Keep the common case to a single metadata lookup. When two links
 /// see an old stamp, only the one that claims it should walk the cache.
@@ -383,21 +386,36 @@ fn claim_sweep(links: &Path, now: SystemTime) -> Option<std::fs::File> {
 /// and never `keep` or an entry used within [`RECENT`]. The copy of an
 /// output that has been gone for longer than that goes too: the build that
 /// deletes it before each link makes it again at once, so this one was
-/// cleaned, or its directory deleted.
+/// cleaned, or its directory deleted. A sweep that runs out of [`SWEEP_TIME`]
+/// leaves the rest to later ones.
 fn sweep(links: &Path, keep: &Path, now: SystemTime) {
     let Some(stamp) = claim_sweep(links, now) else { return };
-    sweep_entries(links, keep, now);
+    let started = Instant::now();
+    sweep_entries(links, keep, now, || started.elapsed() >= SWEEP_TIME);
     // A concurrent fork may still have the open file until exec.
     let _ = stamp.unlock();
 }
 
-fn sweep_entries(links: &Path, keep: &Path, now: SystemTime) {
+fn sweep_entries(links: &Path, keep: &Path, now: SystemTime, mut out_of_time: impl FnMut() -> bool) {
     let Ok(entries) = std::fs::read_dir(links) else {
         return;
     };
+    let mut entries: Vec<_> = entries.flatten().collect();
+    if entries.is_empty() {
+        return;
+    }
+    // Start elsewhere each time, so that sweeps cut short reach every entry.
+    let start = now.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_micros() % entries.len() as u128;
+    entries.rotate_left(start as usize);
+    let all = entries.len() as u64;
+    let mut seen = 0;
     let age = |used: SystemTime| now.duration_since(used).unwrap_or_default();
     let mut kept = Vec::new();
-    for entry in entries.flatten() {
+    for entry in entries {
+        if out_of_time() {
+            break;
+        }
+        seen += 1;
         let path = entry.path();
         if path == keep || !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
             continue;
@@ -419,12 +437,16 @@ fn sweep_entries(links: &Path, keep: &Path, now: SystemTime) {
         kept.push((used, bytes, path));
     }
     let mut total: u64 = kept.iter().map(|(_, bytes, _)| bytes).sum::<u64>() + usage(keep).0;
-    if total <= BUDGET / 4 * 3 {
+    // The entries seen may take their share of the budget, but one large entry
+    // among a few seen says little about the rest.
+    let share = (u128::from(BUDGET / 4 * 3) * u128::from(seen) / u128::from(all)) as u64;
+    let budget = if seen == all { share } else { share.max(BUDGET / 2) };
+    if total <= budget {
         return;
     }
     kept.sort_unstable_by_key(|(used, ..)| *used);
     for (used, bytes, path) in kept {
-        if total <= BUDGET / 4 * 3 || age(used) <= RECENT {
+        if total <= budget || age(used) <= RECENT || out_of_time() {
             break;
         }
         if std::fs::remove_dir_all(&path).is_ok() {
@@ -709,6 +731,42 @@ mod tests {
         assert!(again.exists());
         sweep(&links, &new, now);
         assert!(!again.exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn sweeps_cut_short_reach_every_entry_in_turn() {
+        let root = tempfile_directory("bald-user-cache-short-sweep");
+        let links = root.join("links");
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(400 * 24 * 60 * 60);
+        for index in 0..50 {
+            let directory = links.join(format!("entry{index}"));
+            std::fs::create_dir_all(&directory).unwrap();
+            std::fs::write(directory.join(OUTPUT_NOTE), root.join("gone").to_str().unwrap()).unwrap();
+            let note = std::fs::File::options().write(true).open(directory.join(OUTPUT_NOTE)).unwrap();
+            note.set_modified(SystemTime::UNIX_EPOCH).unwrap();
+        }
+        let left = || std::fs::read_dir(&links).unwrap().count();
+        let sweep_some = |micros, some: u32| {
+            let mut asked = 0;
+            sweep_entries(&links, &links.join("keep"), now + Duration::from_micros(micros), || {
+                asked += 1;
+                asked > some
+            });
+        };
+        sweep_some(0, 0);
+        assert_eq!(left(), 50);
+        // Each short sweep looks at the entries from its own start on.
+        sweep_some(7, 5);
+        assert_eq!(left(), 45);
+        // What stays at the front does not hide the rest.
+        for entry in std::fs::read_dir(&links).unwrap().take(10) {
+            std::fs::write(entry.unwrap().path().join(OUTPUT_NOTE), root.to_str().unwrap()).unwrap();
+        }
+        for micros in 0..200 {
+            sweep_some(micros, 5);
+        }
+        assert_eq!(left(), 10);
         std::fs::remove_dir_all(root).unwrap();
     }
 
