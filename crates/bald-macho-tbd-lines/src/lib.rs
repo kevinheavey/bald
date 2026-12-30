@@ -1,9 +1,11 @@
 //! Reads YAML text stubs that are laid out as TAPI writes them: a line for each key, lists in brackets, entries that
-//! start with their targets, and no comments or escapes. It gives up on everything else, which another reader takes.
+//! start with their targets, and no comments or escapes. It gives up on everything else, which another reader makes into
+//! a tree. Stubs in JSON are such trees too, and `tree` finds the same in one.
 
 mod names;
 mod scan;
 mod targets;
+pub mod tree;
 
 use bald_macho_tbd_syntax::schema::{self, Section, SymbolKey};
 use names::{runtime_names, strings, symbols};

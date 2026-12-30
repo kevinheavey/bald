@@ -306,14 +306,14 @@ theorem entry_either {v : Nat} {rows : List (String × Node)} {st : Read.Stub} {
     obtain ⟨ys,m,i⟩ := (mem_items d f.items).mp mn
     exact ⟨ys,e,m,i,entry_at neat (by decide) m i,hz⟩
 
-theorem small_keys {v : Nat} (small : v = 1 ∨ v = 2 ∨ v = 3) : (∀ k ∈ ["targets","global","thread_local","objc_class","objc_eh_type","objc_ivar"], k ∉ entryKeys v) ∧ (v < 3 → "objc-eh-types" ∉ entryKeys v) ∧
+theorem small_keys {v : Nat} (small : v = 1 ∨ v = 2 ∨ v = 3) : "targets" ∉ entryKeys v ∧ (v < 3 → "objc-eh-types" ∉ entryKeys v) ∧
     (∀ k ∈ entryKeys v, isLibraries k = true → k = "re-exports") ∧ (∀ k ∈ entryKeys v, isClients k = true → k = clientKey v) ∧ isClients (clientKey v) = true ∧ weakKey v = "weak-def-symbols" ∧ v ≤ 4 := by
   rcases small with rfl | rfl | rfl <;> decide
 
 theorem symbols_old {v : Nat} (small : v = 1 ∨ v = 2 ∨ v = 3) {rows : List (String × Node)} {st : Read.Stub} {p ps ts xs es} (f : Old v rows st p ps ts xs es) (d : Distinct rows) (neat : ∀ r ∈ rows, Neat r)
     {on : Option (List String) → Bool} {w : Read.Slice → Bool} (same : ∀ e ts, readArchs ps (.table e) = .ok ts → (∀ v, ("targets",v) ∉ e) → on (aims e) = ts.any w)
     {N : Kind → String → List String} {Q : LibraryExport → Prop} {x : String}
-    (rel : ∀ e xs sec, Distinct e → names (.table e) (weakKey v) (bare v) = .ok xs → (∀ k ∈ ["global","thread_local","objc_class","objc_eh_type","objc_ivar"], e.lookup k = none) → (v < 3 → e.lookup "objc-eh-types" = none) →
+    (rel : ∀ e xs sec, Distinct e → names (.table e) (weakKey v) (bare v) = .ok xs → (v < 3 → e.lookup "objc-eh-types" = none) →
       sec ∉ ignored → sec ≠ "parent-umbrella" → ((∃ y ∈ xs, Q y) ↔ x ∈ e.flatMap fun (k,v') => symbols_ v N sec k v')) :
     x ∈ gather on (symbols_ v N) nothing rows ↔ ∃ y ∈ pick w st.exports, Q y := by
   obtain ⟨to_,back⟩ := entry_either f d neat
@@ -324,8 +324,8 @@ theorem symbols_old {v : Nat} (small : v = 1 ∨ v = 2 ∨ v = 3) {rows : List (
       cases x : e.lookup k' with
       | none => rfl
       | some v => exact absurd (k _ _ (lookup_mem x)) m
-    refine ⟨by rw [r3,same e _ r1 fun v m => s1 _ (by decide) (k _ _ m)]; rfl,?_⟩
-    exact rel e _ "exports" de (by rw [s6]; exact r2) (fun k m => no (s1 k (List.mem_cons_of_mem _ m))) (fun l => no (s2 l)) (by decide) (by decide)
+    refine ⟨by rw [r3,same e _ r1 fun v m => s1 (k _ _ m)]; rfl,?_⟩
+    exact rel e _ "exports" de (by rw [s6]; exact r2) (fun l => no (s2 l)) (by decide) (by decide)
   rw [mem_gather,f.exports]
   constructor
   · rintro ⟨sec,items,e,m,i,o,h⟩
@@ -362,14 +362,14 @@ theorem entries_old {v : Nat} (small : v = 1 ∨ v = 2 ∨ v = 3) {rows : List (
     obtain rfl := g2 _ (k' _ _ mk) gk
     refine ⟨_,List.mem_map_of_mem mz,?_⟩
     rw [got e z ts hz r1]
-    exact ⟨by rw [same e _ r1 fun v m => s1 _ (by decide) (k' _ _ m)] at o; exact o,(mem_words de).mpr ⟨w,ws,mk,t,mw⟩⟩
+    exact ⟨by rw [same e _ r1 fun v m => s1 (k' _ _ m)] at o; exact o,(mem_words de).mpr ⟨w,ws,mk,t,mw⟩⟩
   · rintro ⟨z1,mz1,o,i⟩
     obtain ⟨z,mz,rfl⟩ := List.mem_map.mp mz1
     obtain ⟨items,e,m,i',de,hz⟩ := back z mz
     obtain ⟨ts,r1,_,_,_,_,k'⟩ := old_entry hz
     rw [got e z ts hz r1] at o i
     obtain ⟨v',ws,mv,t,mw⟩ := (mem_words de).mp i
-    exact ⟨_,items,e,m,i',by rw [same e _ r1 fun v m => s1 _ (by decide) (k' _ _ m)]; exact o,List.mem_flatMap.mpr ⟨_,mv,l.all (by decide) (by decide) g1 t mw⟩⟩
+    exact ⟨_,items,e,m,i',by rw [same e _ r1 fun v m => s1 (k' _ _ m)]; exact o,List.mem_flatMap.mpr ⟨_,mv,l.all (by decide) (by decide) g1 t mw⟩⟩
 
 theorem umbrella_old {v : Nat} {rows : List (String × Node)} {st : Read.Stub} {p ps ts xs es} (f : Old v rows st p ps ts xs es) (d : Distinct rows) {on : Option (List String) → Bool} {w : Read.Slice → Bool} :
     gather on umbrella_ covers rows = pick w st.umbrella := by
@@ -445,12 +445,12 @@ theorem choose_old {want a} (fit : Fitting want a) {s : State} {t : Tree} (h : S
     · rintro ⟨z,m,o,i⟩; exact ⟨z,List.mem_filter.mpr ⟨m,o⟩,i⟩
     · rintro ⟨z,m,i⟩; exact ⟨z,(List.mem_filter.mp m).1,(List.mem_filter.mp m).2,i⟩
   refine ⟨named,given f.current h.current,given f.compatibility h.compatibility,fun x => ?_,fun x => ?_,fun x => ?_,fun x => ?_,fun r x => ?_,fun l => ?_,fun r => ?_⟩
-  · rw [h.exports,List.mem_filter,symbols_old small f d neat on_ (Q := fun y => y.name = x) fun e xs sec de n o eh n1 n2 => (entry_names de s7 n o eh n1 n2).1 x]
+  · rw [h.exports,List.mem_filter,symbols_old small f d neat on_ (Q := fun y => y.name = x) fun e xs sec de n eh n1 n2 => (entry_names de s7 n eh n1 n2).1 x]
     simp only [mem_distinct]
     exact And.comm
-  · rw [h.weak,symbols_old small f d neat on_ (Q := fun y => y.name = x ∧ y.weak = true) fun e xs sec de n o eh n1 n2 => (entry_names de s7 n o eh n1 n2).2.1 x]
+  · rw [h.weak,symbols_old small f d neat on_ (Q := fun y => y.name = x ∧ y.weak = true) fun e xs sec de n eh n1 n2 => (entry_names de s7 n eh n1 n2).2.1 x]
     simp only [mem_distinct]
-  · rw [h.threads,List.mem_filter,symbols_old small f d neat on_ (Q := fun y => y.name = x ∧ y.threadLocal = true) fun e xs sec de n o eh n1 n2 => (entry_names de s7 n o eh n1 n2).2.2 x]
+  · rw [h.threads,List.mem_filter,symbols_old small f d neat on_ (Q := fun y => y.name = x ∧ y.threadLocal = true) fun e xs sec de n eh n1 n2 => (entry_names de s7 n eh n1 n2).2.2 x]
     simp only [mem_distinct]
     exact And.comm
   · rw [h.reexports,entries_old small f d neat (P := (·.any (st.runs want s.implicit))) on_ listed_libraries (what := "re-exports") (get := (·.2.1)) (by decide) s3 (fun e z ts hz r => by

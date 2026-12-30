@@ -57,7 +57,8 @@ pub(crate) fn symbols<K: Keep>(
     }
 }
 
-fn symbol<K: Keep>(name: &[u8], keep: &K, lists: &mut Lists, kind: SymbolKey) {
+/// Add a name as it is.
+pub(crate) fn symbol<K: Keep>(name: &[u8], keep: &K, lists: &mut Lists, kind: SymbolKey) {
     // Whether the library has weak names matters even if none is asked for.
     if matches!(kind, SymbolKey::Weak) {
         lists.weak_exports.push(name.to_vec());
@@ -104,7 +105,8 @@ pub(crate) fn runtime_names<K: Keep>(
     }
 }
 
-fn runtime_name<K: Keep>(prefix: &[u8], name: &[u8], keep: &K, exports: &mut Vec<Vec<u8>>) {
+/// Add a name of the Objective-C runtime.
+pub(crate) fn runtime_name<K: Keep>(prefix: &[u8], name: &[u8], keep: &K, exports: &mut Vec<Vec<u8>>) {
     let mut whole = Vec::with_capacity(prefix.len() + name.len());
     whole.extend_from_slice(prefix);
     whole.extend_from_slice(name);

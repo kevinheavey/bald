@@ -281,21 +281,15 @@ def readDocuments (b : ByteArray) : Result (List (String × Node)) := do
   require (!b.contains 13) "carriage return inside a line"
   readDocuments_ (b.length+1) (b.length+1) none [] b
 
-/-- Strings become bytes here too. -/
+/-- Strings become bytes here too. A stub needs no other values and no empty string, which are empty tables here. -/
 def ofJson : Nat → Lean.Json → Result Node
   | 0, _ => throw "JSON is nested too deeply"
   | depth+1, j => do
     match j with
-    | .null => return .text ""
-    | .bool b => return .text (toString b)
-    | .num n => return .text (toString n)
-    | .str s => return .text (named s)
+    | .str s => return if s.isEmpty then .table [] else .text (named s)
     | .arr xs => return .list (← xs.toList.mapM (ofJson depth))
     | .obj rows => return .table (← rows.toList.mapM fun (k,v) => do return (named k,← ofJson depth v))
-
-def readJson (b : ByteArray) : Result Node := do
-  let some s := String.fromUTF8? b | throw "JSON is not UTF-8"
-  ofJson 16 (← Lean.Json.parse s)
+    | _ => return .table []
 
 namespace Node
 

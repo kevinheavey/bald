@@ -329,11 +329,15 @@ fn dependencies_with_minimum(
     Ok((dependencies, children, minimum))
 }
 
-/// Binary LC_RPATH or target-filtered v5 stub paths, unexpanded. Only a re-export that is not found otherwise
-/// needs them, so they are read on that miss rather than with the exports.
+/// Binary LC_RPATH or target-filtered v5 stub paths, unexpanded.
 fn rpaths(whole: &[u8], cputype: i32, subtype: Option<i32>, arch: Option<&str>) -> Vec<Vec<u8>> {
     if bald_macho_tbd_json_schema::values::is_json_tbd(whole) {
         return bald_macho_tbd_json_schema::rpaths(whole, arch).into_iter().map(String::into_bytes).collect();
     }
-    bald_macho_tbd_policy::binary_rpaths(whole, cputype, subtype)
+    let data = if bald_macho_fat::is_fat(whole) {
+        bald_macho_fat::fat_slice_for("", whole, cputype, subtype).unwrap_or(&[])
+    } else {
+        whole
+    };
+    if bald_macho_read::is_macho(data) { bald_macho_dylib::run_paths(data).unwrap_or_default() } else { Vec::new() }
 }

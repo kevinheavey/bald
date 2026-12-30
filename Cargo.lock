@@ -13565,10 +13565,10 @@ dependencies = [
  "anyhow",
  "bald-input-cache-state",
  "bald-macho-driver-paths",
+ "bald-macho-dylib",
  "bald-macho-fat",
  "bald-macho-read",
  "bald-macho-tbd-json-schema",
- "bald-macho-tbd-policy",
  "bald-macho-types",
 ]
 
@@ -15703,6 +15703,7 @@ dependencies = [
  "bald-args-macho-numbers",
  "bald-macho-tbd-syntax",
  "memchr",
+ "serde_json",
 ]
 
 [[package]]
@@ -15710,11 +15711,7 @@ name = "bald-macho-tbd-policy"
 version = "2.1.0"
 dependencies = [
  "anyhow",
- "bald-binary-read",
- "bald-macho-fat",
- "bald-macho-read",
  "bald-macho-tbd-syntax",
- "bald-macho-types",
  "serde_json",
 ]
 

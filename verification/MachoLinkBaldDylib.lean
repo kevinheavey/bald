@@ -227,8 +227,9 @@ structure Read (b : ByteArray) (h : Header) (l : Library) : Prop where
     l.exports.toList.Perm ((h.commands.toList.flatMap g).map Exported.library)
   reexports : if h.flags.testBit 20 then l.reexports = [] else texts 0x8000001f 24 h.commands.toList l.reexports
   clients : texts 0x14 12 h.commands.toList l.clients
-  umbrella : (of 0x12 h.commands.toList).head?.mapM (·.text 12) = .ok l.umbrella
+  umbrella : (of 0x12 h.commands.toList).getLast?.mapM (·.text 12) = .ok l.umbrella
   deadStrippable : l.deadStrippable = h.flags.testBit 22
+  runpaths : texts 0x8000001c 12 h.commands.toList l.runpaths
 
 /-- What is left once the exports are known. -/
 def rest (path : String) (h : Header) (id : Command) (exports : Array LibraryExport) : Result Library :=
@@ -237,22 +238,22 @@ def rest (path : String) (h : Header) (id : Command) (exports : Array LibraryExp
     path, installName := ← id.text 24, current := ← field id.data 16 4, compatibility := ← field id.data 20 4
     platforms := ← h.platforms, exports, reexports
     runpaths := ← (of 0x8000001c h.commands.toList).mapM (·.text 12), clients := ← (of 0x14 h.commands.toList).mapM (·.text 12)
-    umbrella := ← (of 0x12 h.commands.toList).head?.mapM (·.text 12), deadStrippable := h.flags.testBit 22 }
+    umbrella := ← (of 0x12 h.commands.toList).getLast?.mapM (·.text 12), deadStrippable := h.flags.testBit 22 }
 
 theorem rest_read {path h id exports l} (ok : rest path h id exports = .ok l) : l.exports = exports ∧ id.text 24 = .ok l.installName ∧ field id.data 16 4 = .ok l.current ∧
     field id.data 20 4 = .ok l.compatibility ∧ (if h.flags.testBit 20 then l.reexports = [] else texts 0x8000001f 24 h.commands.toList l.reexports) ∧
-    texts 0x14 12 h.commands.toList l.clients ∧ (of 0x12 h.commands.toList).head?.mapM (·.text 12) = .ok l.umbrella ∧ l.deadStrippable = h.flags.testBit 22 := by
+    texts 0x14 12 h.commands.toList l.clients ∧ (of 0x12 h.commands.toList).getLast?.mapM (·.text 12) = .ok l.umbrella ∧ l.deadStrippable = h.flags.testBit 22 ∧ texts 0x8000001c 12 h.commands.toList l.runpaths := by
   unfold rest at ok
   obtain ⟨re,hre,ok⟩ := bind_ok.mp ok
   obtain ⟨_,h1,ok⟩ := bind_ok.mp ok
   obtain ⟨_,h2,ok⟩ := bind_ok.mp ok
   obtain ⟨_,h3,ok⟩ := bind_ok.mp ok
   obtain ⟨_,_,ok⟩ := bind_ok.mp ok
-  obtain ⟨_,_,ok⟩ := bind_ok.mp ok
+  obtain ⟨_,h6,ok⟩ := bind_ok.mp ok
   obtain ⟨_,h4,ok⟩ := bind_ok.mp ok
   obtain ⟨_,h5,ok⟩ := bind_ok.mp ok
   cases ok
-  refine ⟨rfl,h1,h2,h3,?_,h4,h5,rfl⟩
+  refine ⟨rfl,h1,h2,h3,?_,h4,h5,rfl,h6⟩
   dsimp only
   split at hre
   · rename_i yes; rw [ite_eq_left yes]; cases hre; rfl
@@ -366,12 +367,12 @@ theorem library_read {path : String} {b : ByteArray} {l : Library} (ok : Library
   split at ok
   · rename_i none_
     obtain ⟨exports,rows,ok⟩ := bind_ok.mp ok
-    obtain ⟨rfl,h1,h2,h3,h4,h5,h6,h7⟩ := rest_read (id := id) (path := path) (h := h) (l := l) (exports := exports) (by
+    obtain ⟨rfl,h1,h2,h3,h4,h5,h6,h7,h8⟩ := rest_read (id := id) (path := path) (h := h) (l := l) (exports := exports) (by
       unfold rest
       split at ok
       · rename_i yes; rw [ite_eq_left yes]; exact ok
       · rename_i no; rw [ite_eq_right no]; exact ok)
-    refine ⟨kind,⟨id,only_ _ rfl,h1,h2,h3⟩,fun _ => rows,fun some_ => ?_,h4,h5,h6,h7⟩
+    refine ⟨kind,⟨id,only_ _ rfl,h1,h2,h3⟩,fun _ => rows,fun some_ => ?_,h4,h5,h6,h7,h8⟩
     exfalso
     obtain ⟨c,m,t⟩ := some_
     simp only [List.append_eq_nil_iff,List.map_eq_nil_iff] at none_
@@ -383,13 +384,13 @@ theorem library_read {path : String} {b : ByteArray} {l : Library} (ok : Library
     simp_all
   · rename_i some_
     obtain ⟨out,loop,ok⟩ := bind_ok.mp ok
-    obtain ⟨rfl,h1,h2,h3,h4,h5,h6,h7⟩ := rest_read (id := id) (path := path) (h := h) (l := l) (exports := out) (by
+    obtain ⟨rfl,h1,h2,h3,h4,h5,h6,h7,h8⟩ := rest_read (id := id) (path := path) (h := h) (l := l) (exports := out) (by
       unfold rest
       split at ok
       · rename_i yes; rw [ite_eq_left yes]; exact ok
       · rename_i no; rw [ite_eq_right no]; exact ok)
     obtain ⟨parts,all,same⟩ := tries_read (b := b) _ _ _ loop
-    refine ⟨kind,⟨id,only_ _ rfl,h1,h2,h3⟩,fun none_ => ?_,fun _ => ?_,h4,h5,h6,h7⟩
+    refine ⟨kind,⟨id,only_ _ rfl,h1,h2,h3⟩,fun none_ => ?_,fun _ => ?_,h4,h5,h6,h7,h8⟩
     · exfalso
       refine some_ ?_
       have gone (k : Nat) (same : ∀ c : Command, c.code = k → isTrie c = true) : of k h.commands.toList = [] := by

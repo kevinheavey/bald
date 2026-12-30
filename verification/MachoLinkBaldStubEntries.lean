@@ -247,17 +247,11 @@ theorem mem_symbols {rows : List (String × Node)} (d : Distinct rows) {ver N se
 def weakKey (ver : Nat) : String := if ver = 4 then "weak-symbols" else "weak-def-symbols"
 
 /-- The names that the Lean linker finds in an entry. -/
-theorem names_is {rows : List (String × Node)} {weak : String} {objc : String → String} {xs} (h : names (.table rows) weak objc = .ok xs)
-    (old : ∀ k ∈ ["global","thread_local","objc_class","objc_eh_type","objc_ivar"], rows.lookup k = none) :
+theorem names_is {rows : List (String × Node)} {weak : String} {objc : String → String} {xs} (h : names (.table rows) weak objc = .ok xs) :
     let L := fun k => wordsOf (rows.lookup k)
     xs = (L "symbols"++(L "objc-classes").map ("_OBJC_CLASS_$_"++objc ·)++(L "objc-classes").map ("_OBJC_METACLASS_$_"++objc ·)++(L "objc-eh-types").map ("_OBJC_EHTYPE_$_"++objc ·)++
       (L "objc-ivars").map ("_OBJC_IVAR_$_"++objc ·)).map (⟨·,false,false⟩)++(L weak).map (⟨·,true,false⟩)++(L "thread-local-symbols").map (⟨·,false,true⟩) := by
-  unfold names at h
-  have two {k k' : String} {z} (n : rows.lookup k' = none) (e : [k,k'].mapM (Node.table rows).strings = .ok z) : z.flatten = wordsOf (rows.lookup k) := by
-    obtain ⟨y,zs,e1,e2,rfl⟩ := mapM_cons_ok e
-    obtain ⟨y',zs',e3,e4,rfl⟩ := mapM_cons_ok e2
-    cases e4
-    rw [strings_is e1,strings_is e3,n]; simp [wordsOf]
+  unfold names namesOf at h
   obtain ⟨z1,h1,h⟩ := ok_split h
   obtain ⟨z2,h2,h⟩ := ok_split h
   obtain ⟨z3,h3,h⟩ := ok_split h
@@ -266,7 +260,7 @@ theorem names_is {rows : List (String × Node)} {weak : String} {objc : String �
   obtain ⟨z6,h6,h⟩ := ok_split h
   cases h
   dsimp only
-  rw [two (old _ (by simp)) h1,two (old _ (by simp)) h2,two (old _ (by simp)) h3,two (old _ (by simp)) h4,two (old _ (by simp)) h5,strings_is h6]
+  rw [strings_is h1,strings_is h2,strings_is h3,strings_is h4,strings_is h5,strings_is h6]
 
 theorem kinds {ver : Nat} (small : ver ≤ 4) {L : String → List String} (eh : ver < 3 → L "objc-eh-types" = []) {P : Kind → String → Prop} :
     (∃ k kind w, kindOf ver k = some kind ∧ w ∈ L k ∧ P kind w) ↔
@@ -318,12 +312,12 @@ theorem kinds {ver : Nat} (small : ver ≤ 4) {L : String → List String} (eh :
 
 /-- An entry's names are the same for both. -/
 theorem entry_names {rows : List (String × Node)} (d : Distinct rows) {ver : Nat} (small : ver ≤ 4) {xs} (h : names (.table rows) (weakKey ver) (bare ver) = .ok xs)
-    (old : ∀ k ∈ ["global","thread_local","objc_class","objc_eh_type","objc_ivar"], rows.lookup k = none) (eh : ver < 3 → rows.lookup "objc-eh-types" = none)
+    (eh : ver < 3 → rows.lookup "objc-eh-types" = none)
     {sec} (n1 : sec ∉ ignored) (n2 : sec ≠ "parent-umbrella") :
     (∀ x, (∃ y ∈ xs, y.name = x) ↔ x ∈ rows.flatMap fun (k,v) => symbols_ ver (·.names ver) sec k v) ∧
     (∀ x, (∃ y ∈ xs, y.name = x ∧ y.weak = true) ↔ x ∈ rows.flatMap fun (k,v) => symbols_ ver (only .weak) sec k v) ∧
     (∀ x, (∃ y ∈ xs, y.name = x ∧ y.threadLocal = true) ↔ x ∈ rows.flatMap fun (k,v) => symbols_ ver (only .thread) sec k v) := by
-  have xs_ := names_is h old
+  have xs_ := names_is h
   have eh' : ver < 3 → wordsOf (rows.lookup "objc-eh-types") = [] := fun v => by rw [eh v]; rfl
   refine ⟨fun x => ?_,fun x => ?_,fun x => ?_⟩
   all_goals

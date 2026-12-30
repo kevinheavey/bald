@@ -82,18 +82,31 @@ def bare (v : Nat) (s : String) : String :=
   | '_'::cs => if v ≤ 2 then String.ofList cs else s
   | _ => s
 
+/-- What the lists of names are called. -/
+structure Keys where
+  plain : String
+  threads : String
+  classes : String
+  types : String
+  variables : String
+  weak : String
+
 /-- Every name that a set of symbols defines. The runtime names of
 Objective-C classes and variables are built from what the source calls them. -/
-def names (n : Node) (weak : String) (objc : String → String) : Result (List LibraryExport) := do
-  let plain ← (["symbols","global"].mapM n.strings)
-  let threads ← (["thread-local-symbols","thread_local"].mapM n.strings)
-  let classes ← (["objc-classes","objc_class"].mapM n.strings)
-  let types ← (["objc-eh-types","objc_eh_type"].mapM n.strings)
-  let variables ← (["objc-ivars","objc_ivar"].mapM n.strings)
-  let build := fun prefix_ (found : List (List String)) => found.flatten.map fun s => prefix_++objc s
-  return (plain.flatten++build "_OBJC_CLASS_$_" classes++build "_OBJC_METACLASS_$_" classes++
+def namesOf (k : Keys) (n : Node) (objc : String → String) : Result (List LibraryExport) := do
+  let plain ← n.strings k.plain
+  let threads ← n.strings k.threads
+  let classes ← n.strings k.classes
+  let types ← n.strings k.types
+  let variables ← n.strings k.variables
+  let build := fun prefix_ (found : List String) => found.map fun s => prefix_++objc s
+  return (plain++build "_OBJC_CLASS_$_" classes++build "_OBJC_METACLASS_$_" classes++
       build "_OBJC_EHTYPE_$_" types++build "_OBJC_IVAR_$_" variables).map (⟨·,false,false⟩)++
-    (← n.strings weak).map (⟨·,true,false⟩)++threads.flatten.map (⟨·,false,true⟩)
+    (← n.strings k.weak).map (⟨·,true,false⟩)++threads.map (⟨·,false,true⟩)
+
+/-- The names in versions 1 to 4. -/
+def names (n : Node) (weak : String) (objc : String → String) : Result (List LibraryExport) :=
+  namesOf ⟨"symbols","thread-local-symbols","objc-classes","objc-eh-types","objc-ivars",weak⟩ n objc
 
 /-- An unknown key could change what the stub means. -/
 def known (n : Node) (allowed : List String) : Result Unit := do
@@ -192,7 +205,7 @@ def readFive (n : Node) : Result Stub := do
     return (← readTarget (← t.string "target"),minimum)
   let exports ← (← ["exported_symbols","reexported_symbols"].mapM n.items).flatten.mapM fun e => do
     let sets := ["data","text"].filterMap e.get?
-    return ⟨← readTargets e,(← sets.mapM (names · "weak" id)).flatten⟩
+    return ⟨← readTargets e,(← sets.mapM (namesOf ⟨"global","thread_local","objc_class","objc_eh_type","objc_ivar","weak"⟩ · id)).flatten⟩
   let umbrella ← (← n.items "parent_umbrellas").mapM fun e => do
     let some u := e.get? "umbrella" | throw "missing umbrella"
     return ⟨← readTargets e,[← u.string "umbrella"]⟩
@@ -262,8 +275,10 @@ def readTagged : String × Node → Result Stub
 
 def readStubs (b : ByteArray) : Result (List Stub) := do
   if opening b == '{' then
-    let root ← readJson b
-    let some (.text "5") := root.get? "tapi_tbd_version" | throw "expected version 5 of a JSON stub"
+    let some text := String.fromUTF8? b | throw "JSON is not UTF-8"
+    let tree ← Lean.Json.parse text
+    require (match tree.getObjValD "tapi_tbd_version" with | .num n => n == 5 | _ => false) "expected version 5 of a JSON stub"
+    let root ← ofJson 16 tree
     let some main := root.get? "main_library" | throw "missing main_library"
     (main :: (← root.items "libraries")).mapM readFive
   else (← readDocuments b).mapM readTagged

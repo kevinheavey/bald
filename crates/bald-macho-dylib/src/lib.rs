@@ -10,7 +10,7 @@ use bald_macho_read::{array_bounds, command_iter, read_at, validate_string_table
 use bald_macho_tbd_json_schema::values::is_json_tbd;
 use bald_macho_types::{
     DyldInfoCommand, DylibCommand, LC_DYLD_EXPORTS_TRIE, LC_DYLD_INFO, LC_DYLD_INFO_ONLY, LC_ID_DYLIB,
-    LC_REEXPORT_DYLIB, LC_SUB_CLIENT, LC_SUB_FRAMEWORK, LC_SYMTAB, LinkeditDataCommand, MH_BUNDLE, MH_EXECUTE,
+    LC_REEXPORT_DYLIB, LC_RPATH, LC_SUB_CLIENT, LC_SUB_FRAMEWORK, LC_SYMTAB, LinkeditDataCommand, MH_BUNDLE, MH_EXECUTE,
     MachHeader64, Nlist64, SymtabCommand,
 };
 /// A shared library on the link line: its install name (recorded as an
@@ -162,6 +162,28 @@ fn command_text(command: &[u8], fixed: usize, what: &str) -> Result<String> {
     let end = memchr::memchr(0, rest).with_context(|| format!("unterminated {what}"))?;
     let text = std::str::from_utf8(&rest[..end]).with_context(|| format!("{what} name is not UTF-8"))?;
     Ok(text.to_owned())
+}
+
+/// The run paths of a dylib, unexpanded. Only a re-export that is not found otherwise needs them, so they are read
+/// on that miss rather than with the exports.
+pub fn run_paths(data: &[u8]) -> Result<Vec<Vec<u8>>> {
+    let hdr = bald_macho_read::read_header(data)?;
+    let mut paths = Vec::new();
+    for (_, lc, command) in command_iter(data, &hdr)? {
+        if lc.cmd == LC_RPATH
+            && let Some(path) = run_path(command)
+        {
+            paths.push(path);
+        }
+    }
+    Ok(paths)
+}
+
+fn run_path(command: &[u8]) -> Option<Vec<u8>> {
+    let start = read_at::<u32>(command, 8, "LC_RPATH").ok()? as usize;
+    let rest = command.get(start..)?;
+    let end = memchr::memchr(0, rest).unwrap_or(rest.len());
+    Some(rest[..end].to_vec())
 }
 
 fn trie_exports(name: &str, data: &[u8], start: u32, size: u32, found: &mut Found) -> Result<()> {
@@ -329,7 +351,7 @@ fn parse_tbd_text_impl<const EXPORTS: bool>(
     };
     let parse = || {
         let value = bald_macho_tbd_policy::property_json(text, arch, implicit)?;
-        tbd_v5::parse_value::<EXPORTS, false>(value, arch, keep, implicit)
+        tbd_v5::parse_value::<EXPORTS, false>(&value, arch, keep, implicit)
     };
     parse().map_err(|error| match unusual {
         // At a `---`, the document as a whole is wrong.

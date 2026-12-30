@@ -3,7 +3,7 @@
 use crate::{Inlined, MachoDylib, reexports};
 use bald_macho_tbd_lines::{Keep, Library, Lists, Stub, Want};
 
-struct Names<'a, const EXPORTS: bool>(&'a dyn Fn(&[u8]) -> bool);
+pub(crate) struct Names<'a, const EXPORTS: bool>(pub(crate) &'a dyn Fn(&[u8]) -> bool);
 
 impl<const EXPORTS: bool> Keep for Names<'_, EXPORTS> {
     fn keep(&self, name: &[u8]) -> bool {
@@ -14,6 +14,11 @@ impl<const EXPORTS: bool> Keep for Names<'_, EXPORTS> {
     }
 }
 
+pub(crate) fn target(arch: &str, implicit: bool) -> Want<'_> {
+    let (cpu, platform) = arch.split_once('-').unwrap_or((arch, ""));
+    Want { cpu, platform, implicit }
+}
+
 /// The stub, or where it has something unusual that needs a full parser.
 pub(crate) fn parse<const EXPORTS: bool>(
     text: &str,
@@ -21,9 +26,13 @@ pub(crate) fn parse<const EXPORTS: bool>(
     keep: &dyn Fn(&[u8]) -> bool,
     implicit: bool,
 ) -> Result<MachoDylib, usize> {
-    let (cpu, platform) = arch.split_once('-').unwrap_or((arch, ""));
-    let Stub { lists, libraries, clients, umbrella } =
-        bald_macho_tbd_lines::read(text, &Want { cpu, platform, implicit }, &Names::<EXPORTS>(keep))?;
+    let stub = bald_macho_tbd_lines::read(text, &target(arch, implicit), &Names::<EXPORTS>(keep))?;
+    if stub.libraries.is_empty() { Err(0) } else { Ok(record(stub)) }
+}
+
+/// The driver's record of a stub, which has a library.
+pub(crate) fn record(stub: Stub) -> MachoDylib {
+    let Stub { lists, libraries, clients, umbrella } = stub;
     let Lists { exports, weak_exports, thread_local_exports, mut reexported } = lists;
     let ends = |next: Option<&Library>| match next {
         Some(next) => (next.exports, next.weak_exports, next.thread_local_exports, next.reexported),
@@ -47,7 +56,7 @@ pub(crate) fn parse<const EXPORTS: bool>(
             app_extension_unsafe: library.app_extension_unsafe,
         });
     }
-    let root = libraries.into_iter().next().ok_or(0_usize)?;
+    let root = libraries.into_iter().next().unwrap_or_default();
     let mut external = reexported.split_off(own);
     let mut dylib = MachoDylib {
         app_extension_unsafe: root.app_extension_unsafe,
@@ -65,7 +74,7 @@ pub(crate) fn parse<const EXPORTS: bool>(
         ..MachoDylib::default()
     };
     reexports::resolve(&mut dylib, &mut external, &edges);
-    Ok(dylib)
+    dylib
 }
 
 /// The line of `text` that has the byte `at`.

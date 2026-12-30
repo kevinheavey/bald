@@ -545,4 +545,5 @@ theorem field_ok {K : Type} {keeper : Keep K} {keep : K} {asked rt} (asks : Asks
   | Symbols => exact symbol_ rfl (by simp [kindOf]) run
   | Tls => exact symbol_ rfl (by simp [isTls]) run
   | _ => exact runtime_ rfl (by simp [isWeak,isTls,kindOf]) run
+#print axioms field_ok
 end bald_macho_tbd_lines

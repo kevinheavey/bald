@@ -68,6 +68,25 @@ pub(crate) fn matches(text: &str, at: usize, want: &Want<'_>, implicit: bool) ->
     }
 }
 
+/// Whether a target such as `arm64-macos` names a platform.
+pub(crate) fn has_platform(name: &str) -> bool {
+    dash(name.as_bytes(), 0, name.len()) < name.len()
+}
+
+/// Compare one target, such as `arm64-macos`, with that of the link. One without a platform is for all.
+pub(crate) fn compare(name: &str, want: &Want<'_>, implicit: bool) -> Match {
+    let end = name.len();
+    let cpu = dash(name.as_bytes(), 0, end);
+    if family(&name[..cpu]) != family(want.cpu) {
+        return Match { any: true, cpu: false, exact: false };
+    }
+    let exact = want.platform.is_empty() || cpu == end || {
+        let platform = &name[cpu + 1..];
+        platform == want.platform || (implicit && platform == "macos" && want.platform == "maccatalyst")
+    };
+    Match { any: true, cpu: true, exact }
+}
+
 /// Whether the one platform that older stubs have is that of the link.
 pub(crate) fn platform(value: &str, want: &Want<'_>, implicit: bool) -> bool {
     // These stubs name the platforms of simulators only by the CPU.

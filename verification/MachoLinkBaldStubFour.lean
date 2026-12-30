@@ -373,26 +373,21 @@ theorem choose_four {want a} (fit : Fitting want a) {s : State} {t : Tree} (h : 
   cases e
   have on_ : ∀ e o, readTargets (.table e) = .ok o → (∀ v, ("archs",v) ∉ e) → s.on a (aims e) = o.all (·.any (st.runs want s.implicit)) := fun e o r n => on_four fit named r n here
   have any1 : ∀ e o, readTargets (.table e) = .ok o → (∀ v, ("archs",v) ∉ e) → anyone (aims e) = o.all (!·.isEmpty) := fun e o r n => anyone_four r n
-  have names_ {e xs sec} (de : Distinct e) (n : names (.table e) "weak-symbols" id = .ok xs) (k : ∀ k v, (k,v) ∈ e → k ∈ symbolKeys) (n1 : sec ∉ ignored) (n2 : sec ≠ "parent-umbrella") :=
+  have names_ {e xs sec} (de : Distinct e) (n : names (.table e) "weak-symbols" id = .ok xs) (n1 : sec ∉ ignored) (n2 : sec ≠ "parent-umbrella") :=
     entry_names de (ver := 4) (by decide) (show names (.table e) (weakKey 4) (bare 4) = .ok xs by rw [bare_four]; exact n)
-      (fun k' m => by
-        cases x : e.lookup k' with
-        | none => rfl
-        | some v =>
-          have : ∀ k ∈ ["global","thread_local","objc_class","objc_eh_type","objc_ivar"], k ∉ symbolKeys := by decide
-          exact absurd (k _ _ (lookup_mem x)) (this _ m)) (fun l => absurd l (by decide)) n1 n2
+      (fun l => absurd l (by decide)) n1 n2
   have clients_ {x} : x ∈ gather anyone Stub.clients_ nothing t.rows ↔ x ∈ Read.distinct ((st.clients.filter fun x => x.targets.all (!·.isEmpty)).flatMap (·.items)) := by
     rw [entries_four f d neat tag any1 listed_clients f.clients (by decide) (by decide) (by decide) (by decide) (.inl ⟨rfl,by decide⟩),mem_distinct,List.mem_flatMap]
     constructor
     · rintro ⟨z,m,o,i⟩; exact ⟨z,List.mem_filter.mpr ⟨m,o⟩,i⟩
     · rintro ⟨z,m,i⟩; exact ⟨z,(List.mem_filter.mp m).1,(List.mem_filter.mp m).2,i⟩
   refine ⟨named,given f.current h.current,given f.compatibility h.compatibility,fun x => ?_,fun x => ?_,fun x => ?_,fun x => ?_,fun r x => ?_,fun l => ?_,fun r => ?_⟩
-  · rw [h.exports,List.mem_filter,four,symbols_four f d neat tag on_ (Q := fun y => y.name = x) fun e xs sec de n k n1 n2 => (names_ de n k n1 n2).1 x]
+  · rw [h.exports,List.mem_filter,four,symbols_four f d neat tag on_ (Q := fun y => y.name = x) fun e xs sec de n _ n1 n2 => (names_ de n n1 n2).1 x]
     simp only [mem_distinct]
     exact And.comm
-  · rw [h.weak,four,symbols_four f d neat tag on_ (Q := fun y => y.name = x ∧ y.weak = true) fun e xs sec de n k n1 n2 => (names_ de n k n1 n2).2.1 x]
+  · rw [h.weak,four,symbols_four f d neat tag on_ (Q := fun y => y.name = x ∧ y.weak = true) fun e xs sec de n _ n1 n2 => (names_ de n n1 n2).2.1 x]
     simp only [mem_distinct]
-  · rw [h.threads,List.mem_filter,four,symbols_four f d neat tag on_ (Q := fun y => y.name = x ∧ y.threadLocal = true) fun e xs sec de n k n1 n2 => (names_ de n k n1 n2).2.2 x]
+  · rw [h.threads,List.mem_filter,four,symbols_four f d neat tag on_ (Q := fun y => y.name = x ∧ y.threadLocal = true) fun e xs sec de n _ n1 n2 => (names_ de n n1 n2).2.2 x]
     simp only [mem_distinct]
     exact And.comm
   · rw [h.reexports,entries_four f d neat tag on_ listed_libraries f.reexports (by decide) (by decide) (by decide) (by decide) (.inr ⟨rfl,by decide⟩)]

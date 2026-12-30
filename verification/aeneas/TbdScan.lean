@@ -747,4 +747,5 @@ theorem items_ok {t : Slice Std.U8} (clean : Clean t.val) {d : Nat} {S R : Type}
           simp only [show sep 93#u8 = false from by decide,Bool.false_eq_true,ite_false,raw_cons,u93] at lean
           simp only [List.reverse_cons,List.append_assoc,List.singleton_append] at lean ⊢
           exact lean
+#print axioms item_ok
 end bald_macho_tbd_lines

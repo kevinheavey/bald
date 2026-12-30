@@ -1,6 +1,5 @@
 //! ld64 text-stub platform exemptions retain architecture compatibility.
 
-use bald_binary_read::endian::{ByteOrder, Le};
 use bald_macho_tbd_syntax::{matches_platform, matches_target};
 
 fn exempt(install: &str, platform: &str, implicit: bool, other: &str) -> bool {
@@ -24,32 +23,6 @@ pub fn target(requested: &str, candidate: &str, install: &str, implicit: bool) -
 }
 
 pub mod graph;
-
-/// Binary dylib runtime search paths, read only after an external lookup miss.
-pub fn binary_rpaths(whole: &[u8], cputype: i32, subtype: Option<i32>) -> Vec<Vec<u8>> {
-    use bald_macho_fat::{fat_slice_for, is_fat};
-    use bald_macho_read::{command_iter, read_header};
-    use bald_macho_types::LC_RPATH;
-    let data = if is_fat(whole) { fat_slice_for("", whole, cputype, subtype).unwrap_or(&[]) } else { whole };
-    if !bald_macho_read::is_macho(data) {
-        return Vec::new();
-    }
-    let Ok(hdr) = read_header(data) else {
-        return Vec::new();
-    };
-    let Ok(commands) = command_iter(data, &hdr) else {
-        return Vec::new();
-    };
-    commands
-        .filter(|(_, lc, _)| lc.cmd == LC_RPATH)
-        .filter_map(|(_, _, command)| {
-            let offset = Le::read::<u32>(command, 8)? as usize;
-            let rest = command.get(offset..)?;
-            let end = rest.iter().position(|&byte| byte == 0).unwrap_or(rest.len());
-            Some(rest[..end].to_vec())
-        })
-        .collect()
-}
 
 /// As TAPI does, take a YAML stub's `...` as the sign that it is whole: one
 /// cut short would link without the exports and libraries it lost.

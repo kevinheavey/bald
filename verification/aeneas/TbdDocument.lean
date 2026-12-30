@@ -412,4 +412,5 @@ theorem document_ok {K : Type} {keeper : Keep K} {keep : K} {asked rt} (asks : A
     · rw [x] at y; cases y
     · rw [root_] at r0; rintro rfl; cases r0
 
+#print axioms new_ok
 end bald_macho_tbd_lines

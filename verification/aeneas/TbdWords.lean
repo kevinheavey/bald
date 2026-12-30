@@ -509,4 +509,5 @@ theorem runtime_ok {K : Type} {keeper : Keep K} {keep : K} {asked rt} (asks : As
       cases w1 <;> simp
   rw [all st,hw]
 
+#print axioms platform_ok
 end bald_macho_tbd_lines

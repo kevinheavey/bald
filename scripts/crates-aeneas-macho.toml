@@ -840,7 +840,7 @@ uses = ["binary-read"]
 like = "macho-atoms"
 arbitrary = true
 labels = true
-roots = ["crate::read_dylib"]
+roots = ["crate::read_dylib", "crate::run_paths"]
 include = ["bald_macho_export_trie::_", "bald_binary_read::_", "bald_macho_types::_", "bald_macho_read::_"]
 cases = "MachoDylibReadCases"
 
@@ -883,13 +883,24 @@ MachoDylibRead = ["read_dylib_ok"]
 "memchr_1.memchr.memchr" = "fun x s => ok (if h : s.val.findIdx (· == x) < s.val.length then some (Usize.ofNatCore (s.val.findIdx (· == x)) (by have := h.le.trans s.property; scalar_tac)) else none)"
 
 [macho-tbd-lines]
-roots = ["crate::read"]
+roots = ["crate::read", "crate::tree::read"]
 include = ["bald_macho_tbd_syntax::schema::known", "bald_macho_tbd_syntax::schema::symbol", "bald_macho_tbd_syntax::schema::Section", "bald_macho_tbd_syntax::schema::_::of", "bald_macho_tbd_syntax::schema::SymbolKey"]
-opaque = ["bald_args_macho_numbers::parse_deployment_version"]
+opaque = ["bald_args_macho_numbers::parse_deployment_version", "serde_json::value::Value"]
 functions = ["bald_args_macho_numbers.parse_deployment_version"]
 cases = "TbdCases"
 
 [macho-tbd-lines.models]
+# The Lean linker's parser gives trees of the same type. A key leads to its entry.
+"serde_json.value.Value" = "Lean.Json"
+"serde_json.value.Value.get" = "fun v k => indexIndexInst.index_into k v"
+"serde_json.value.Value.as_array" = "fun v => match v with | .arr xs => if h : xs.toList.length ≤ Usize.max then ok (some ⟨Slice.from xs.toList h⟩) else fail .panic | _ => ok none"
+"serde_json.value.Value.as_str" = "fun v => match v with | .str s => do let t ← alloc.string.String.Insts.CoreBorrowBorrowStr.borrow s; ok (some t) | _ => ok none"
+"Str.Insts.Serde_jsonValueIndexIndex.index_into" = "fun k v => ok (match v with | .obj rows => (rows.toList.find? fun row => alloc.string.String.bytes row.1 == k.val).map (·.2) | _ => none)"
+"Shared0T.Insts.Serde_jsonValueIndexIndex.index_into" = "fun k v => IndexInst.index_into k v"
+"Str.Insts.Serde_jsonValueIndexIndex.index_into_mut" = "fail"
+"Str.Insts.Serde_jsonValueIndexIndex.index_or_insert" = "fail"
+"Shared0T.Insts.Serde_jsonValueIndexIndex.index_into_mut" = "fail"
+"Shared0T.Insts.Serde_jsonValueIndexIndex.index_or_insert" = "fail"
 "anyhow.Error" = "Unit"
 "alloc.string.String.new" = "ok \"\""
 "core.num.U8.is_ascii_lowercase" = "fun b => ok (97 ≤ b.val && b.val ≤ 122)"
@@ -913,14 +924,14 @@ RustText = []
 LoopRounds = []
 SliceScan = []
 RustLines = []
-TbdScan = []
+TbdScan = ["item_ok"]
 TbdLists = []
-TbdWords = []
-TbdFields = []
+TbdWords = ["platform_ok"]
+TbdFields = ["field_ok"]
 TbdRows = []
 TbdLines = []
 TbdHeads = []
-TbdDocument = []
+TbdDocument = ["new_ok"]
 TbdRead = ["stub_ok"]
 Evaluate = []
 TbdExample = ["found_same"]
