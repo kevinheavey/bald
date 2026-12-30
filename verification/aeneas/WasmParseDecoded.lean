@@ -20,6 +20,7 @@ variable {T : Type}
 structure Filled (means : T → Std.U8 → Std.U32 → Std.U32 → Std.I64 → Prop) (records : alloc.vec.Vec T) (ys : List Fixup) (c c' : Part) : Prop where
   chunk : ∃ s, c' = { flagged ((ys.filter (placed c).item.holds).any (tabled ·.kind)) c with relocs := s }
   entries : List.Forall₂ (Entry means) (records_of records c'.relocs) ((placed c).item.share ys)
+  longest : Longest c ys
   ending : Ending records.val.length c'.relocs
 
 theorem flagged_place (b : Bool) (c : Part) (s : Span) : placed { flagged b c with relocs := s } = placed c := by cases b <;> rfl
@@ -36,7 +37,7 @@ theorem Filled.place (h : Filled means records ys c c') : placed c' = placed c :
 theorem Filled.more (h : Filled means records ys c c') (le : records.val <+: records'.val) : Filled means records' ys c c' := by
   obtain ⟨more,is⟩ := le
   have in_ := h.ending
-  refine ⟨h.chunk,?_,in_.1,?_⟩
+  refine ⟨h.chunk,?_,h.longest,in_.1,?_⟩
   · suffices same : records_of records' c'.relocs = records_of records c'.relocs by rw [same]; exact h.entries
     unfold records_of
     unfold Ending at in_
@@ -56,15 +57,15 @@ theorem Filled.empty (h : Filled means records [] c c') : (∃ s, c' = { c with 
 def Blank (c : Part) : Prop := c.relocs = { start := 0#usize, «end» := 0#usize }
 
 theorem Filled.start (blank : Blank c) : Filled means records [] c c := by
-  refine ⟨⟨c.relocs,rfl⟩,?_,by rw [blank]; exact ⟨Nat.le_refl 0,Nat.zero_le _⟩⟩
+  refine ⟨⟨c.relocs,rfl⟩,?_,by simp [Longest,WasmLink.Parse.Item.share],by rw [blank]; exact ⟨Nat.le_refl 0,Nat.zero_le _⟩⟩
   unfold records_of
   rw [blank]
   exact .nil
 
 theorem Filled.then (h : Filled means records [] c c') (k : Filled means records' ys c' c2) : Filled means records' ys c c2 := by
   obtain ⟨⟨s,rfl⟩,-⟩ := h.empty
-  obtain ⟨⟨s2,rfl⟩,b,d⟩ := k
-  refine ⟨⟨s2,?_⟩,b,d⟩
+  obtain ⟨⟨s2,rfl⟩,b,w,d⟩ := k
+  refine ⟨⟨s2,?_⟩,b,w,d⟩
   generalize e : ((ys.filter (placed c).item.holds).any (tabled ·.kind)) = yes
   have : ((ys.filter (placed { c with relocs := s }).item.holds).any (tabled ·.kind)) = yes := e
   rw [this]
@@ -138,10 +139,10 @@ theorem AllFilled.held {number : Std.U8} {l l1 l2 : Slice Part} {out out' : Deco
   refine forall₂_places (by omega) fun i c c2 at_ at2 => ?_
   have lt : i < l1.val.length := by have := (List.getElem?_eq_some_iff.mp at_).1; omega
   have at1 := List.getElem?_eq_getElem lt
-  obtain ⟨a,b,d⟩ := k.each_ i _ _ at1 at2
+  obtain ⟨a,b,w,d⟩ := k.each_ i _ _ at1 at2
   have h := (List.forall₂_iff_get.mp h).2 i (by omega) lt
   simp only [List.get_eq_getElem,(List.getElem?_eq_some_iff.mp at_).2] at h
-  exact h.then ⟨a,b,d (same ▸ h.ending)⟩
+  exact h.then ⟨a,b,w,d (same ▸ h.ending)⟩
 
 def single (c : Part) : Slice Part := .from [c] (by simp; scalar_tac)
 
