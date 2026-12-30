@@ -32,11 +32,12 @@ pub fn undef_overrides(
 }
 
 /// Preserve earlier GNU DSO metadata for zero-sized or weak native exports.
+/// Libraries that `--as-needed` left out have no say.
 #[inline]
 pub fn gnu_export_overrides(
     par: &bald_par::Par,
     files: &[bald_input_types::FileRef<'_>],
-    dsos: &[bald_dynamic::SharedObject<'_>],
+    (dsos, retained): (&[bald_dynamic::SharedObject<'_>], &[bald_input_types::DsoId]),
     resolution: &Resolution<'_>,
     exports: &[GlobalId],
     overrides: &mut FxHashMap<GlobalId, (u16, u64)>,
@@ -51,13 +52,24 @@ pub fn gnu_export_overrides(
         if symbol.st_size != 0 && !weak {
             return None;
         }
-        let prior = dsos
+        let prior = retained
             .iter()
+            .map(|id| &dsos[id.index()])
             .filter(|dso| dso.rank != 0 && dso.rank < file.origin.rank())
             .find_map(|dso| dso.defs.get(global.name()))?;
-        let functions = [bald_elf_types::STT_FUNC, bald_elf_types::STT_GNU_IFUNC];
-        let both = functions.contains(&symbol.sym_type()) && functions.contains(&prior.sym_type);
-        let kind = if weak && !both { prior.sym_type } else { symbol.sym_type() };
+        // The library's resolver is not here: the loader would call this definition instead.
+        let theirs = match prior.sym_type {
+            bald_elf_types::STT_GNU_IFUNC => bald_elf_types::STT_FUNC,
+            other => other,
+        };
+        let own = symbol.sym_type();
+        let kept = match theirs {
+            bald_elf_types::STT_NOTYPE => true,
+            bald_elf_types::STT_FUNC => matches!(own, bald_elf_types::STT_FUNC | bald_elf_types::STT_GNU_IFUNC),
+            // Its address is that of a resolver, which only this type makes the loader call.
+            _ => own == bald_elf_types::STT_GNU_IFUNC,
+        };
+        let kind = if weak && !kept { theirs } else { own };
         Some((id, (u16::from(kind), if symbol.st_size == 0 { prior.size } else { symbol.st_size })))
     };
     // Each export is listed once, so the order of insertion does not matter.
