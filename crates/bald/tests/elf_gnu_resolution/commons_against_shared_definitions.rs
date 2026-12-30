@@ -106,6 +106,31 @@ fn a_common_is_replaced_only_by_the_library_data_in_force() {
     check(&[&weak, &first, &common], true);
 }
 
+/// Once a library's data has replaced a COMMON, nothing in the output defines
+/// the name for an object that wants it hidden.
+#[test]
+fn a_hidden_reference_after_the_library_misses_the_replaced_common() {
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
+    let library =
+        t.dso(&gnu_ld(), "provider", ".data\n.globl value\n.type value,@object\n.size value,4\nvalue: .long 7\n");
+    let common = t.obj("common", ".comm value,4,4\n");
+    for visibility in ["hidden", "protected"] {
+        let user = t.obj("user", &format!(".{visibility} value\n.data\n.quad value\n"));
+        let wants = format!("{visibility} symbol `value' isn't defined");
+        for linker in [gnu_ld(), t.bald("ld.bfd")] {
+            for mode in ["-no-pie", "-shared"] {
+                t.link_fails(&linker, &[mode, "entry.o", &library, &common, &user], &wants);
+                t.link_fails(&linker, &[mode, "entry.o", &common, &library, &user], &wants);
+                t.link_ok(&linker, &[mode, "entry.o", &user, &library, &common]);
+                t.link_ok(&linker, &[mode, "entry.o", &library, &common, &user, &common]);
+                // Such a reference before the library keeps it out.
+                t.link_ok(&linker, &[mode, "entry.o", &common, &user, "--as-needed", &library]);
+                assert!(!t.needs("provider.so"), "{} {mode} {visibility}", linker.display());
+            }
+        }
+    }
+}
+
 #[test]
 fn a_non_default_visibility_common_is_sized_as_the_references_do() {
     let Some(t) = AsmLinks::ready(&[], true) else { return };
