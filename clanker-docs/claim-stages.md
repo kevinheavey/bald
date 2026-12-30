@@ -712,7 +712,8 @@ loader can write, a resolver of this file) and the dynamic section names the tab
 [StartupTable](../verification/StartupTable.lean) is about static programs at a fixed address, which have no loader. If `.rela.iplt` has only `R_X86_64_IRELATIVE` rows from
 `__rela_iplt_start` to `__rela_iplt_end`, each for a writable word and with a resolver of the inputs (`Calls`), the conditions `startup relocations`, `written words` and `resolvers` hold, and the
 startup code gets exactly these rows (`delivers`). For an empty table, `DriverStartupApplied.empty` has the first one. A static program that can be loaded anywhere has its rows in `.rela.dyn`, so
-`LoaderRows` applies. [The example](../verification/StartupTableExample.lean) is a program with one indirect function.
+`LoaderRows` applies. [The example](../verification/StartupTableExample.lean) is a program with one indirect function. By `own` in [ResolverHome](../verification/aeneas/ResolverHome.lean), the address
+that Bald's `section_sym_value` computes for an indirect function is such a resolver (`Own`), if Bald put its section where the claim has it.
 
 [The test](../verification/contents_stage.py) looks at every word of the GOT and every PLT entry of a file and asks for a name of the program that explains it, and it does the same for the symbols that relocations name. On 2026-12-24 it
 explained all of them in 583 files of Bald. It also noticed each of 73 changed words. GNU ld leaves unused jump slots, so its files are not part of the test.
