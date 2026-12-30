@@ -384,3 +384,14 @@ mod tests {
         assert!(std::env::join_paths(["a:b"]).is_err());
     }
 }
+
+#[test]
+fn a_file_without_a_name() {
+    use std::io::{Read, Seek, SeekFrom, Write};
+    let mut file = tempfile::tempfile().unwrap();
+    file.write_all(b"some bytes").unwrap();
+    file.seek(SeekFrom::Start(5)).unwrap();
+    let mut rest = Vec::new();
+    file.read_to_end(&mut rest).unwrap();
+    assert_eq!((rest.as_slice(), file.metadata().unwrap().len()), (&b"bytes"[..], 10));
+}

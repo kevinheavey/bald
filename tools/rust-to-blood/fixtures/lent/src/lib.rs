@@ -364,6 +364,66 @@ fn take_if_makes_another_of_its_kind() {
     assert_eq!(wrap(7), "<7>");
 }
 
+#[derive(Default)]
+struct Header {
+    head: [u8; 8],
+    tail: [u8; 4],
+    used: usize,
+}
+
+impl Header {
+    /// Fill the two parts from any number of pieces.
+    fn feed(&mut self, mut bytes: &[u8]) -> bool {
+        while !bytes.is_empty() {
+            if self.used == 12 {
+                return false;
+            }
+            let target = if self.used < 8 { &mut self.head[self.used..] } else { &mut self.tail[self.used - 8..] };
+            let n = target.len().min(bytes.len());
+            target[..n].copy_from_slice(&bytes[..n]);
+            self.used += n;
+            bytes = &bytes[n..];
+        }
+        true
+    }
+}
+
+#[test]
+fn chosen_slice() {
+    for size in [1, 3, 5, 20] {
+        let mut header = Header::default();
+        let bytes: Vec<u8> = (1..13).collect();
+        for part in bytes.chunks(size) {
+            assert!(header.feed(part));
+        }
+        assert_eq!((header.head, header.tail), ([1, 2, 3, 4, 5, 6, 7, 8], [9, 10, 11, 12]));
+        assert!(!header.feed(&[1]) && header.feed(&[]));
+    }
+}
+
+/// Insert each item into a binary tree of indices.
+fn tree(items: &[u32]) -> Vec<(usize, usize)> {
+    let mut children = vec![(9, 9); items.len()];
+    for i in 1..items.len() {
+        let mut node = 0;
+        loop {
+            let less = items[i] < items[node];
+            let next = if less { &mut children[node].0 } else { &mut children[node].1 };
+            if *next == 9 {
+                *next = i;
+                break;
+            }
+            node = *next;
+        }
+    }
+    children
+}
+
+#[test]
+fn chosen_item() {
+    assert_eq!(tree(&[5, 3, 8, 4, 1]), [(1, 2), (4, 3), (9, 9), (9, 9), (9, 9)]);
+}
+
 struct Grid {
     rows: Vec<Vec<i32>>,
 }

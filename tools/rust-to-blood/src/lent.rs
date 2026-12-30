@@ -144,9 +144,13 @@ impl<'tcx> Cx<'_, 'tcx> {
         };
         let outer = self.choice.replace(choice);
         let done = self.val(init);
-        let choice = std::mem::replace(&mut self.choice, outer).unwrap();
+        let mut choice = std::mem::replace(&mut self.choice, outer).unwrap();
         let text = done?;
         let chosen = self.temp("chosen", &shown, &text);
+        // The variables in an index may change before the value is put back.
+        for place in &mut choice.places {
+            *place = self.with_fixed_indices(place);
+        }
         for (i, sub) in subs {
             let part = if whole { format!("{chosen}.{i}") } else { chosen.clone() };
             if !is_mut_ref(parts[i]) {
@@ -164,13 +168,15 @@ impl<'tcx> Cx<'_, 'tcx> {
             // A view can be copied out of a variable and back, unlike out of what is lent.
             let views = self.tr.holds_view(item)
                 && !(self.tr.is_copy(item) && choice.places.iter().all(|p| is_name(p) && !self.in_param(p)));
-            if item.is_ref() || views || !item.is_sized(self.tr.tcx, self.tr.env()) {
+            let copies = item.is_slice() && self.tr.is_copy(item.builtin_index().unwrap());
+            if item.is_ref() || views || !item.is_sized(self.tr.tcx, self.tr.env()) && !copies {
                 return no(span, format!("a choice between places of type `{item}`"));
             }
             let shown = self.tr.ty(item, span)?;
+            let slices = shown.starts_with('[');
             let places: Vec<(usize, String)> =
                 choice.places.iter().cloned().enumerate().filter(|(n, _)| choice.of_part.contains(&(i, *n))).collect();
-            if !self.tr.is_copy(item) {
+            if !self.tr.is_copy(item) && !slices {
                 if choice.of_part.iter().any(|(part, n)| *part != i && choice.of_part.contains(&(i, *n))) {
                     return no(span, "two choices between the same places");
                 }
@@ -196,12 +202,22 @@ impl<'tcx> Cx<'_, 'tcx> {
                 continue;
             }
             let last = places.len() - 1;
+            let shown = if slices { format!("Vec<{}>", &shown[1..shown.len() - 1]) } else { shown };
+            let value = |place: &str| if slices { format!("std.slice.to_vec({place})") } else { place.to_owned() };
             let arms: Vec<_> = (places.iter().enumerate())
-                .map(|(at, (n, place))| if at == last { format!("_ => {place}") } else { format!("{n} => {place}") })
+                .map(
+                    |(at, (n, place))| {
+                        if at == last { format!("_ => {}", value(place)) } else { format!("{n} => {}", value(place)) }
+                    },
+                )
                 .collect();
             let lent = self.temp(name.as_str(), &shown, &format!("match {part} {{\n{}\n}}", arms.join("\n")));
             for (n, place) in &places {
-                self.keep_lent(format!("if {part} == {n} {{ {place} = {} }}", atom(&lent)));
+                self.keep_lent(if slices {
+                    format!("if {part} == {n} {{ std.slice.copy_from(mut {place}, {lent}) }}")
+                } else {
+                    format!("if {part} == {n} {{ {place} = {} }}", atom(&lent))
+                });
             }
             self.vars.insert(var, Var::Text(lent));
         }
@@ -262,9 +278,12 @@ impl<'tcx> Cx<'_, 'tcx> {
         let place = self.mut_place(e);
         let made = place.and_then(|place| {
             let root = place.split(['.', '[']).next().unwrap_or("");
-            let steady = place.split('[').skip(1).all(|p| p.split(']').next().is_some_and(is_literal));
-            if !self.is_path(&place) || !steady || !choice.known.contains(root) || self.refills.len() != choice.refills
-            {
+            let steady = place
+                .split('[')
+                .skip(1)
+                .all(|p| p.split_once(']').is_some_and(|(at, _)| is_literal(at) || is_plain_index(at, &choice.known)));
+            let whole = place.split_once('[').map_or(&place[..], |p| p.0);
+            if !self.is_path(whole) || !steady || !choice.known.contains(root) || self.refills.len() != choice.refills {
                 return no(span, "a choice of a `&mut` that is made here");
             }
             let n = choice.places.iter().position(|p| *p == place).unwrap_or_else(|| {
@@ -279,12 +298,59 @@ impl<'tcx> Cx<'_, 'tcx> {
     }
 }
 
-/// The places that a statement puts a value back into.
+/// Whether an index or range is a sum of numbers and variables that are known before the choice.
+fn is_plain_index(at: &str, known: &HashSet<String>) -> bool {
+    // A name before a parenthesis would be a call.
+    let calls = at.match_indices('(').any(|(i, _)| at[..i].ends_with(|c: char| c.is_alphanumeric() || c == '_'));
+    !calls
+        && at.chars().all(|c| c.is_alphanumeric() || "_. +-()".contains(c))
+        && at.split([' ', '+', '-', '(', ')']).flat_map(|p| p.split("..")).all(|word| {
+            let root = word.split('.').next().unwrap();
+            root.is_empty() || is_literal(root) || known.contains(root)
+        })
+}
+
+impl Cx<'_, '_> {
+    fn with_fixed_indices(&mut self, place: &str) -> String {
+        let mut out = String::new();
+        let mut rest = place;
+        while let Some((head, (at, tail))) = rest.split_once('[').and_then(|(h, t)| Some((h, t.split_once(']')?))) {
+            let ends = match at.split_once("..") {
+                Some((a, b)) => vec![a, b],
+                None => vec![at],
+            };
+            let mut fixed = Vec::new();
+            for end in ends {
+                fixed.push(if end.is_empty() || is_literal(end) {
+                    end.to_owned()
+                } else {
+                    let name = self.temp("at", "u64", end);
+                    self.fixed.insert(name.clone());
+                    name
+                });
+            }
+            out.push_str(&format!("{head}[{}]", fixed.join("..")));
+            rest = tail;
+        }
+        out + rest
+    }
+}
+
+/// The places that a statement puts a value back into. For an item or part of a list at an index
+/// that is not a number, it may be any of the list.
 pub fn refilled(line: &str) -> Vec<&str> {
+    let chosen = line.starts_with("if ");
     let line = line.split_once("{ ").filter(|_| line.starts_with("if ")).map_or(line, |l| l.1);
     match line.strip_prefix("std.mem.swap(mut ").and_then(|l| l.strip_suffix(") }")) {
         Some(both) => both.split(", mut ").collect(),
-        None => vec![line.split(" = ").next().unwrap()],
+        None => {
+            let place = line.strip_prefix("std.slice.copy_from(mut ").and_then(|l| l.split_once(", "));
+            let place = place.map_or_else(|| line.split(" = ").next().unwrap(), |p| p.0);
+            let any = place
+                .match_indices('[')
+                .find(|(at, _)| chosen && !place[at + 1..].split_once(']').is_some_and(|(index, _)| is_literal(index)));
+            vec![&place[..any.map_or(place.len(), |a| a.0)]]
+        }
     }
 }
 
@@ -408,6 +474,12 @@ impl<'tcx> Cx<'_, 'tcx> {
             ExprKind::Match { match_source: rustc_hir::MatchSource::Normal, .. } => self.seek_match(e, sought),
             ExprKind::Call { args, .. } if self.lookup_call(e).is_some_and(|(name, _)| name == "Option::filter") => {
                 self.seek_filter(args, sought, span)
+            }
+            ExprKind::Call { args, .. }
+                if self.lookup_call(e).is_some_and(|(name, _)| name == "Option::map")
+                    && self.is_mut_lookup(args[0]) =>
+            {
+                self.seek_map(args, sought, span)
             }
             ExprKind::Call { args, .. } if self.is_search(e) => match self.lookup_call(e).unwrap().0.as_str() {
                 "Iterator::find" => self.seek_first(args, sought, span),
@@ -700,7 +772,12 @@ impl<'tcx> Cx<'_, 'tcx> {
         if inputs.iter().any(|&t| self.tr.carries(t)) {
             return no(span, "a closure that takes a struct with a `&mut` field");
         }
-        self.closure_text(clo, span)
+        // It captures nothing, so this can't be a variable of the function.
+        let outside = self.tables.insert("no bytes".into(), "b\"\"".into());
+        let text = self.closure_text(clo, span);
+        self.tables.remove("no bytes");
+        self.tables.extend(outside.map(|name| ("no bytes".to_owned(), name)));
+        text
     }
 
     /// The function that a variable stands for, as a value.

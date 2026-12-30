@@ -26,6 +26,7 @@ const PLAIN: &[&str] = &[
     "std::collections::HashSet",
     "std::path::PathBuf",
     "std::ffi::OsString",
+    "bstr::BString",
     "std::borrow::Cow",
     "std::ops::Range",
     "std::ops::RangeInclusive",
@@ -37,6 +38,8 @@ const PLAIN: &[&str] = &[
     "std::sync::Arc",
     "std::rc::Rc",
     "memmap2::Mmap",
+    "memchr::memmem::Finder",
+    "bstr::BString",
 ];
 
 /// Those that change through a shared reference, and that Blood doesn't copy.
@@ -52,7 +55,9 @@ impl<'tcx> Tr<'tcx> {
         if !shared {
             return None;
         }
-        Some(args.type_at(0)).filter(|t| !t.is_slice() && !t.is_str() && !self.is_bytes_object(*t) && !self.is_map(*t))
+        Some(args.type_at(0)).filter(|t| {
+            !t.is_slice() && !t.is_str() && !self.is_bytes_object(*t) && !self.is_unsized_name(*t) && !self.is_map(*t)
+        })
     }
 
     /// `T` of an `Arc<T>` or `Rc<T>` of what must be dropped. No clone of one is translated, so it
