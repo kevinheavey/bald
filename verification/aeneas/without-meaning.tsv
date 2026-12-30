@@ -70,8 +70,4 @@ relink	elf-replace-arch	bald_elf_replace_arch.bald_elf_replace_reloc_riscv64.cod
 relink	elf-replace-arch	bald_elf_replace_arch.bald_elf_replace_reloc_riscv64.code.entry_slot	133	Only for AArch64 and RISC-V. The entry proves x86-64.
 relink	elf-replace-arch	bald_elf_replace_arch.bald_elf_replace_reloc_riscv64.code.stub	133	Only for AArch64 and RISC-V. The entry proves x86-64.
 relink	elf-replace-arch	bald_elf_replace_arch.bald_elf_replace_reloc_riscv64.code.thunk	133	Only for AArch64 and RISC-V. The entry proves x86-64.
-shared	layout-segments	bald_layout_segments.bald_args_diagnostics.Diagnostics.warn	133	
-shared	layout-segments	bald_layout_segments.bald_layout_builtin_segments.empty_rodata_start_ignored	133	
-shared	layout-segments	bald_layout_segments.core.iter.traits.iterator.Iterator.cloned.default	133	
-shared	layout-segments	bald_layout_segments.placed_segments	133	
 wasm	wasm-parse	bald_wasm_parse.bald_wasm_input_relocs.input_relocs.settle	139	Only for lists out of order, which the Lean linker refuses.

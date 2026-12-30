@@ -620,7 +620,7 @@ roots = ["crate::place"]
 include = ["bald_arithmetic::_", "bald_address_domains::_", "bald_layout_merge_types::_", "bald_elf_types::_", "bald_output_section_bits::_"]
 labels = true
 cases = "FilePlaceCases"
-modules = { Straight = [], LoopRun = [], FilePlaces = ["placed"] }
+modules = { Straight = [], LoopRun = [], FilePlaces = ["placed"], FilePlaceCases = [], FilePlaceExample = ["behind"] }
 
 [output-notes]
 roots = ["crate::notes", "crate::note_offset"]
@@ -651,7 +651,7 @@ types = ["anyhow.Error", "bald_input_decompress.sections.Overrides", "bald_input
 functions = ["bald_layout_merge_types.FragMap.fragment_count", "bald_layout_merge_types.FragMap.first_fragment", "bald_layout_merge_types.FragMap.fragments", "bald_layout_merge_types.FragMap.map_offset", "bald_layout_placement.Deletions.remap", "unsupported_section_index", "discarded_section"]
 cases = "SymbolRunsCases"
 uses = ["output-apply-types"]
-modules = { Straight = [], LoopRun = [], LoopRounds = [], SymbolValues = ["last_exact", "absolute", "placed", "merged"], ResolverHome = ["own"], ResolverHomeExample = ["resolver"], SymbolStage = ["whole", "entry", "whole_of_spots", "address_of_spots", "rows_of_tables", "entry_of_tables"], SymbolRuns = ["count_exact", "starts_exact", "run_exact", "take_exact", "taken_in_order", "all_chunks"] }
+modules = { Straight = [], LoopRun = [], LoopRounds = [], SymbolValues = ["last_exact", "absolute", "placed", "merged"], ResolverHome = ["own"], ResolverHomeExample = ["resolver"], SymbolStage = ["whole", "entry", "whole_of_spots", "address_of_spots", "rows_of_tables", "entry_of_tables"], SymbolRuns = ["count_exact", "starts_exact", "run_exact", "take_exact", "taken_in_order", "all_chunks"], SymbolRunsExample = ["starts", "last", "absolute_value"] }
 
 [layout-local-value]
 roots = ["crate::eager::visit"]
@@ -669,7 +669,7 @@ opaque = ["crate::array_fallback", "crate::edges::described"]
 arbitrary = true
 cases = "NamedBoundsCases"
 uses = ["output-apply-types"]
-modules = { Straight = [], RunPacking = ["placeAll_exact"], AlignUp = [], LoopRounds = [], ImageSections = ["image_exact", "placed_exact", "rows"], ImageEnds = ["code_exact", "data_exact", "end_exact", "stocked_exact", "proved_exact", "proved_stored"], NamedBounds = ["present", "absent", "array", "no_array", "packed", "spans"], RowFollows = ["follows_row", "c_name", "requested", "row_leads"] }
+modules = { Straight = [], RunPacking = ["placeAll_exact"], AlignUp = [], LoopRounds = [], ImageSections = ["image_exact", "placed_exact", "rows"], ImageEnds = ["code_exact", "data_exact", "end_exact", "stocked_exact", "proved_exact", "proved_stored"], NamedBounds = ["present", "absent", "array", "no_array", "packed", "spans"], RowFollows = ["follows_row", "c_name", "requested", "row_leads"], NamedBoundsCases = [], EdgeExample = ["ends", "taken", "general", "placed_two", "same", "array_there", "array_empty", "bounds_absent", "kept"] }
 
 [layout-user-placement]
 roots = ["crate::empty_data::_::empty"]
@@ -917,7 +917,7 @@ types = [
     "bald_input_storage.LinkStorage",
 ]
 cases = "StackPolicyCases"
-modules = { Straight = [], LoopRounds = [], StackPolicy = ["verdict_exact", "note_exact", "default_exact"] }
+modules = { Straight = [], LoopRounds = [], StackPolicy = ["verdict_exact", "note_exact", "default_exact"], StackPolicyExample = ["blamed"] }
 
 [resolve-scan-order]
 roots = ["crate::_::key", "crate::_::backward", "crate::_::blocks", "crate::complete_ranks", "crate::archive_starts"]
@@ -1378,7 +1378,7 @@ include = ["bald_elf_types::_", "bald_layout_placement::Segment", "bald_layout_p
 opaque = ["crate::check_ranges", "crate::settle_elf32", "crate::overlapping"]
 arbitrary = true
 cases = "AddressedCases"
-modules = { Straight = [], Addressed = ["room_kept", "check_kept", "table_mapped", "loader_kept"] }
+modules = { Straight = [], Addressed = ["room_kept", "check_kept", "table_mapped", "loader_kept"], AddressedExample = ["held", "dropped"] }
 
 [layout-segment-numbers]
 roots = ["crate::drop_empty", "crate::renumber_segments", "crate::note_ends", "crate::renumber_notes"]
@@ -2495,7 +2495,7 @@ modules = { Straight = [], FileRows = [], GotWords = ["row_listed", "unlisted", 
 [gnu-property-fold]
 roots = ["crate::_::new", "crate::_::add", "crate::_::finish"]
 cases = "PropertyFoldCases"
-modules = { Straight = [], PropertyFold = ["shared", "claimed", "example_shared"] }
+modules = { Straight = [], PropertyFold = ["shared", "claimed", "example_shared"], PropertyFoldExample = ["promised"] }
 
 [output-dyn-records]
 roots = ["crate::got::_::recorded", "crate::tls::_::records"]

@@ -268,7 +268,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [153](#stream-153-mach-o-unwinding) | Prove that the unwinder finds the right record of each function in a Mach-O image by Bald | Stopped for [ELF](#elf-first) |
 | [154](#stream-154-mach-o-header-and-libraries) | Prove that Bald writes the header, libraries and load commands that a Mach-O link asks for | Finished |
 | [155](#stream-155-mach-o-liveness) | Prove that Bald keeps everything that a Mach-O image needs | Now |
-| [156](#stream-156-mach-o-addresses) | Prove that Bald gives the pieces and sections of a Mach-O image the addresses that the claim allows | Now |
+| [156](#stream-156-mach-o-addresses) | Prove that Bald gives the pieces and sections of a Mach-O image the addresses that the claim allows | Stopped for [ELF](#elf-first) |
 
 Streams 10 and 11 join
 the proofs of 75 to 95, so they finish last. Keep the existing proofs passing.
@@ -4597,12 +4597,26 @@ translate whole. Stream 157 has a small program for each of these but the last:
 **Next:**
 
 1. The original code with these proofs moved over to it, as soon as Aeneas takes it.
-2. The list of atoms that `merge` places has each kept atom once (`bald_macho_order_file::order`).
-3. The merge with many threads, which large links use, gives the same places.
+2. The list of atoms that `merge` places has each kept atom once. That is proved (`MachoOrder`, `MachoList`) for a version of `bald_macho_order_file::order` and `merge` that was rewritten for the proof, on branch
+   `claude/stream-156-list`. Move the proofs to the original code. Orders from a profile are open.
+3. The merge with many threads, which large links use, gives the same places. Branch `claude/stream-156-threads` has a rewritten `parallel.rs` and proofs of its first steps (`gather_is` in `MachoGather`, most of
+   `MachoJoin`). For the original, Aeneas needs vectors of `(usize, &mut [T])` in closures ("Nested mutable borrows are not supported yet").
 4. What the linker adds between merging and layout, such as stubs and common symbols, leaves the atoms where they are. Then `Assigned.Fits` follows.
 5. Pieces that unwinding needs: `put`, `goes` and `room` of `Sits`, and `merged` of `Linked`.
 
 **Done when** both stages and `Assigned.Fits` are proved of Bald's Rust from `Selected.Fits` and the kept pieces, and the hypotheses hold on the real links of the Mach-O tests.
+
+### The ELF part
+
+Since 2026-12-30: segments, RELRO, the thread-local block and the values of symbols. [Stream 125](#stream-125-layout-for-all-kinds) says what is proved.
+
+- 51 of the 68 theorems about them without an example have one now. The other 17 speak of a whole link (`BaldStage.Arranged`, `Rows`, `GlobalStage`, `LayoutImages.good`), so they need one example of a link that meets
+  all stages up to the addresses. They are in [without-example.tsv](../verification/aeneas/without-example.tsv) under 156.
+- `OrdinaryStage.Plain` was false for a static program without a GOT whose `.data.rel.ro` has only zeros. It now says just that no protected bytes come behind protected zeros. Bald sees to that with
+  `store_relro_zeros` (`OrdinaryOrder.stored`), but the proof that this gives `Plain` is open: it needs the order of `.data.rel.ro`, `.dynamic`, `.got` and `.got.plt` in the table of GNU ld's script.
+
+**Next:** that example, then `Carried` in [LayoutFinished](../verification/aeneas/LayoutFinished.lean) from the driver: `OrdinaryRoute.link_route` gives the addresses and RELRO, and `LayoutHanded` the LOADs, headers and
+notes. `finish` in bald-layout-assign-finish ran out of 15 GB of memory in Aeneas with the pin e9982048.
 
 ## Not planned
 
