@@ -1,10 +1,17 @@
 //! `FxHasher` and XXH3, whose results Bald keeps and compares.
 use crate::exprs::Cx;
-use crate::tr::{R, no};
+use crate::tr::{R, Tr, no};
 use rustc_middle::thir::ExprId;
 use rustc_middle::ty::consts::ConstExt;
 use rustc_middle::ty::{self, Ty};
 use rustc_span::Span;
+
+impl<'tcx> Tr<'tcx> {
+    /// The hasher that `hashbrown` has by default.
+    pub fn is_foldhash(&self, t: Ty<'tcx>) -> bool {
+        matches!(t.kind(), ty::Adt(def, _) if self.path(def.did()) == "foldhash::fast::RandomState")
+    }
+}
 
 impl<'a, 'tcx> Cx<'a, 'tcx> {
     pub fn hash_call(&mut self, name: &str, args: &[ExprId], output: Ty<'tcx>, span: Span) -> R<Option<String>> {
@@ -23,8 +30,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 &format!("if {input}.len() <= 240 {{ .Ok({hash}) }} else {{ .Err(()) }}"),
             )));
         }
+        // `foldhash` has other numbers in each run, so these are as good.
         if matches!(name, "BuildHasher::hash_one" | "BuildHasher::build_hasher")
-            && self.tr.adt_is(self.et(args[0]).peel_refs(), "FxBuildHasher")
+            && (self.tr.adt_is(self.et(args[0]).peel_refs(), "FxBuildHasher")
+                || name.ends_with("hash_one") && self.tr.is_foldhash(self.et(args[0]).peel_refs()))
         {
             let hasher = self.temp("hasher", "rs.FxHasher", "rs.FxHasher.new()");
             if name == "BuildHasher::build_hasher" {

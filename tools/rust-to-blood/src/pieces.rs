@@ -3,6 +3,7 @@
 //! Blood has no array inside a slice, so a function can't be lent one. It is written out where it
 //! is called, with the part of the slice in the place of its parameter.
 use crate::exprs::Cx;
+use crate::tr::Tr;
 use rustc_middle::thir::ExprId;
 use rustc_middle::ty::{self, Ty};
 
@@ -30,4 +31,22 @@ fn last_index(place: &str) -> &str {
         depth == 0
     });
     open.map_or("", |(at, _)| &place[at..])
+}
+
+impl Tr<'_> {
+    /// Whether a text is a call of a function that gives a whole list, not a slice of it.
+    pub fn lends_list(&self, text: &str) -> bool {
+        let Some((name, rest)) = text.split_once('(') else { return false };
+        let mut depth = 1;
+        let end = rest.find(|c: char| {
+            depth += i32::from(c == '(') - i32::from(c == ')');
+            depth == 0
+        });
+        if end != Some(rest.len() - 1) {
+            return false;
+        }
+        let found =
+            self.instances.iter().find(|i| i.1 == name).map(|(&(def, args), _)| self.signature(def, args).output());
+        found.is_some_and(|t| t.is_ref() && t.peel_refs().is_adt())
+    }
 }

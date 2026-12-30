@@ -39,6 +39,8 @@ const PLAIN: &[&str] = &[
     "std::rc::Rc",
     "memmap2::Mmap",
     "memchr::memmem::Finder",
+    "aho_corasick::packed::Searcher",
+    "hashbrown::HashTable",
     "bstr::BString",
 ];
 
@@ -521,13 +523,15 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
         if let Some(inner) = self.tr.once_of(t) {
             self.tr.ty(t, span)?;
-            let shown = self.tr.ty(inner, span)?;
             if self.tr.boxed_once(t).is_some() {
-                return Ok(Some(match value {
+                let shown = self.tr.boxed_kind(inner, span)?;
+                let kept = value.map(|v| self.keep_value(v, inner, span)).transpose()?;
+                return Ok(Some(match kept {
                     Some(v) => format!("rs.Once.full<{shown}>({v})"),
                     None => format!("rs.Once.new<{shown}>()"),
                 }));
             }
+            let shown = self.tr.ty(inner, span)?;
             let value = value.map_or(".None".to_owned(), |v| format!(".Some({v})"));
             return Ok(Some(format!("std.cell.Cell.new(Option<{shown}>{value})")));
         }

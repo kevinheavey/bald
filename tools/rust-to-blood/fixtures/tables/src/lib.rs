@@ -167,6 +167,42 @@ fn views() {
     assert_eq!(firsts("a b a c b a"), [(0, "a"), (1, "b"), (0, "a")]);
 }
 
+/// Clones share their tables until one of them gets new ones.
+#[derive(Clone, Default)]
+struct Nodes {
+    nodes: std::sync::Arc<Vec<Index>>,
+}
+#[derive(Clone, Default)]
+struct Index {
+    table: HashTable<u32>,
+    longest: usize,
+}
+impl Nodes {
+    fn add(&mut self, node: usize, x: u32) {
+        let mut nodes = (*self.nodes).clone();
+        while nodes.len() <= node {
+            nodes.push(Index::default());
+        }
+        nodes[node].longest += 1;
+        nodes[node].table.insert_unique(u64::from(x % 3), x, |x| u64::from(x % 3));
+        self.nodes = std::sync::Arc::new(nodes);
+    }
+    fn has(&self, node: usize, x: u32) -> bool {
+        self.nodes.get(node).is_some_and(|n| n.table.find(u64::from(x % 3), |&y| y == x).is_some())
+    }
+}
+#[test]
+fn shared_tables() {
+    let mut nodes = Nodes::default();
+    nodes.add(1, 7);
+    let old = nodes.clone();
+    nodes.add(1, 10);
+    nodes.add(2, 4);
+    assert!(nodes.has(1, 7) && nodes.has(1, 10) && nodes.has(2, 4));
+    assert!(old.has(1, 7) && !old.has(1, 10) && !old.has(2, 4) && !old.has(0, 7));
+    assert_eq!((nodes.nodes[1].longest, old.nodes[1].longest), (2, 1));
+}
+
 /// The order of the items would show.
 pub fn listed(table: &HashTable<u32>) -> Vec<u32> {
     table.iter().copied().collect()
