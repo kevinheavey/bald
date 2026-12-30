@@ -161,7 +161,7 @@ def reexportPaths (o : Options) (from_ : Library) (name : String) : List String 
 
 /-- Read a library and the ones that its stub describes too. -/
 def readLibrary (want : Wanted) (path : String) : m (Array Library) := do
-  match ← Disk.lift (readFile path want (← Disk.read path)) with
+  match ← Disk.lift (readFile path want (← Disk.read path) true) with
   | .libraries ls => return ls
   | _ => Disk.fail s!"{path}: not a library"
 

@@ -39,19 +39,18 @@ structure Stub where
   umbrella : List (For String) := []
 
 def platformNames := [
-  ("macos",1),("macosx",1),("ios",2),("tvos",3),("watchos",4),("bridgeos",5),("maccatalyst",6),("iosmac",6),
-  ("ios-simulator",7),("tvos-simulator",8),("watchos-simulator",9),("driverkit",10),("xros",11),("visionos",11),
-  ("xros-simulator",12),("visionos-simulator",12)]
+  ("macos",1),("ios",2),("tvos",3),("watchos",4),("bridgeos",5),("maccatalyst",6),("ios-simulator",7),
+  ("tvos-simulator",8),("watchos-simulator",9),("driverkit",10),("xros",11),("xros-simulator",12)]
 
 /-- A target such as `arm64-ios-simulator`. Unknown platforms are kept as
 zero, which nothing asks for. -/
 def readTarget (s : String) : Result Slice := do
-  let arch :: rest := s.splitOn "-" | throw "missing target"
-  require (!arch.isEmpty && !rest.isEmpty) s!"invalid target {s}"
-  let platform := String.intercalate "-" rest
-  let number := (platform.toList.drop 1).dropLast
-  if platform == "<"++String.ofList number++">" then return (arch,(String.ofList number).toNat?.getD 0)
-  return (arch,(platformNames.lookup platform).getD 0)
+  let arch := s.toList.takeWhile (· != '-')
+  let platform := s.toList.drop (arch.length+1)
+  require (!arch.isEmpty && !platform.isEmpty) s!"invalid target {s}"
+  -- Such a number stands for a platform that the writer of the stub had no name for.
+  require (platform.head? != some '<') "a platform by its number"
+  return (String.ofList arch,(platformNames.lookup (String.ofList platform)).getD 0)
 
 /-- The number that decimal digits stand for. -/
 def decimal (digits : List Char) : Option Nat :=
@@ -103,6 +102,8 @@ def readOld (v : Nat) (n : Node) : Result Stub := do
   let platform ← platform.string "platform"
   let platforms ← match platform with
     | "zippered" => pure [1,6]
+    | "macosx" => pure [1]
+    | "iosmac" => pure [6]
     | _ => match platformNames.lookup platform with
       | some id => pure [id]
       | none => throw s!"unknown platform {platform}"
@@ -110,7 +111,7 @@ def readOld (v : Nat) (n : Node) : Result Stub := do
     let archs ← n.strings "archs"
     return archs.flatMap fun arch => platforms.map fun p =>
       -- These versions never name simulators, which only these architectures used.
-      (arch,if ["i386","x86_64"].contains arch && 2 ≤ p && p ≤ 4 then p+5 else p)
+      (arch,if ["i386","x86_64","x86_64h"].contains arch && 2 ≤ p && p ≤ 4 then p+5 else p)
   -- The first versions put the underscore of C names before Objective-C names.
   let objc := fun (s : String) => if v ≤ 2 && s.startsWith "_" then String.ofList (s.toList.drop 1) else s
   let clients := if v == 1 then "allowed-clients" else "allowable-clients"
@@ -216,10 +217,16 @@ def distinct [BEq α] [Hashable α] (xs : List α) : List α := Id.run do
       out := x :: out
   return out.reverse
 
-/-- What a stub says about one target, if it has it. Linkers sort the libraries that it passes on. -/
-def Stub.choose (path : String) (want : Wanted) (s : Stub) : Option Library :=
-  let runs := fun (t : Slice) =>
-    (family want.arch).contains t.1 && (t.2 == want.platform || anyPlatform.contains s.installName)
+/-- Whether `s` has something for a slice that a link for `want` can use. For Mac Catalyst, that includes what is for
+macOS, but not in the first library of a file that the command names. -/
+def Stub.runs (want : Wanted) (implicit : Bool) (s : Stub) (t : Slice) : Bool :=
+  (family want.arch).contains t.1 &&
+    (t.2 == want.platform || implicit && want.platform == 6 && t.2 == 1 || anyPlatform.contains s.installName)
+
+/-- What a stub says about one target, if it has it. Linkers sort the libraries that it passes on. Clients of one
+target may link the library for every target. -/
+def Stub.choose (path : String) (want : Wanted) (implicit : Bool) (s : Stub) : Option Library :=
+  let runs := s.runs want implicit
   let mine := s.targets.filter (runs ·.1)
   if mine.isEmpty then none
   else
@@ -228,8 +235,10 @@ def Stub.choose (path : String) (want : Wanted) (s : Stub) : Option Library :=
       path, installName := s.installName, current := s.current, compatibility := s.compatibility
       platforms := (distinct versions).map fun (id,minimum) => ⟨id,minimum,0⟩
       exports := (distinct (pick runs s.exports)).toArray, reexports := (distinct (pick runs s.reexports)).mergeSort fun a b => decide (a ≤ b)
-      runpaths := distinct (pick runs s.runpaths), clients := distinct (pick runs s.clients)
+      runpaths := distinct (pick runs s.runpaths), clients := distinct ((s.clients.filter fun x => x.targets.all (!·.isEmpty)).flatMap (·.items))
       umbrella := (pick runs s.umbrella).head?, deadStrippable := false }
+
+def ascii (b : ByteArray) (p : Nat) : Char := if p < b.size then Char.ofNat (b.get! p).toNat else '\x00'
 
 def readStubs (b : ByteArray) : Result (List Stub) := do
   if ascii b (stopSpace b) == '{' then
@@ -262,10 +271,10 @@ end Read
 
 /-- The library that a `.tbd` file describes, followed by the libraries
 that later documents describe for the same target. -/
-def Library.readStub (path : String) (want : Wanted) (b : ByteArray) : Result (Array Library) := label path do
+def Library.readStub (path : String) (want : Wanted) (b : ByteArray) (implicit : Bool := false) : Result (Array Library) := label path do
   let main :: others ← readStubs b | throw "empty stub"
-  let some main := main.choose path want
+  let some main := main.choose path want implicit
     | throw s!"{main.installName} is not for {archName want.arch} on platform {want.platform}"
-  return #[main]++(others.filterMap (·.choose path want)).toArray
+  return #[main]++(others.filterMap (·.choose path want true)).toArray
 
 end MachoLink
