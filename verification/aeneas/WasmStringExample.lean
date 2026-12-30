@@ -60,24 +60,25 @@ theorem laid : LaysOut (σ := Unit) := by
   · simp at run
 
 /-- Both segments are in the pool, which has no address yet. The loader finds the second one's string at 1025 once the pool is at 1024. -/
-theorem found : (∀ j : Nat, ((strings_ none).pools.val[j]?).bind (·.base) = none) ∧ ∃ (a : Std.U64) (q : Nat),
+theorem found : (∀ j : Nat, ((strings_ none).pools.val[j]?).bind (·.base) = none) ∧
+    (∃ row : Std.U64 × Std.U64, two.offsets.val[0]? = some row ∧ row.2.val < 3) ∧ ∃ (a : Std.U64) (q : Nat),
     strings.Strings.address (strings_ (some 1024#u64)) (1#usize, 0#usize) 0#u64 = ok (some a) ∧ a.val = 1024+q ∧
       q+WasmLink.Meaning.pieceSize true (LinkBytes.bytes [98#u8, 0#u8]) 0 ≤ 3 := by
   obtain ⟨count, all⟩ := pools_ok laid merged (by decide)
-  refine ⟨unplaced count all, ?_⟩
   have pools_ (base : Option Std.U64) : (strings_ base).pools.val = [pool base] := Slice.from_val _ _
   have pieces_ (base : Option Std.U64) : (strings_ base).pieces.val = [one, two] := Slice.from_val _ _
   have bytes_ (base : Option Std.U64) : (pool base).bytes.val = [97#u8, 98#u8, 0#u8] := Slice.from_val _ _
   have segment : (slice [98#u8, 0#u8]).val = [98#u8, 0#u8] := Slice.from_val _ _
   have index (base : Option Std.U64) : strings.PieceIndex.get (strings_ base).index (1#usize, 0#usize) = ok (some 1#usize) := by forward [strings_]
+  have second : ((1#usize, 0#usize), slice [98#u8, 0#u8]) ∈ (groups.entries[0]'(by decide)).2.val := by
+    refine (congrArg (_ ∈ ·) (Slice.from_val [((0#usize, 0#usize), slice [97#u8, 98#u8, 0#u8]), ((1#usize, 0#usize), slice [98#u8, 0#u8])] (by small))).mpr ?_
+    exact .tail _ (.head _)
   -- What the merge says of the second segment.
   have rows : RowsOf (pool none).bytes.val [98#u8, 0#u8] two.offsets := by
     obtain ⟨p, there, -, held⟩ := (all 0 _ rfl).1
     rw [pools_] at there
     obtain rfl := Option.some.inj there
-    obtain ⟨at_, q, found, piece, -, -, rows⟩ := held (1#usize, 0#usize) (slice [98#u8, 0#u8]) (by
-      refine (congrArg (_ ∈ ·) (Slice.from_val [((0#usize, 0#usize), slice [97#u8, 98#u8, 0#u8]), ((1#usize, 0#usize), slice [98#u8, 0#u8])] (by small))).mpr ?_
-      exact .tail _ (.head _))
+    obtain ⟨at_, q, found, piece, -, -, rows⟩ := held (1#usize, 0#usize) (slice [98#u8, 0#u8]) second
     rw [index] at found
     obtain rfl := Option.some.inj (Result.ok_injective found)
     rw [pieces_] at piece
@@ -88,7 +89,15 @@ theorem found : (∀ j : Nat, ((strings_ none).pools.val[j]?).bind (·.base) = n
     forward [strings_, pool, one, two, slice]
   obtain ⟨a, q, is, a_, le⟩ := piece_ok (index _) (by rw [pieces_]; rfl) (by rw [pools_]; rfl) rfl (by rw [bytes_, Std.U64.max_eq]; decide) rfl
     (by rw [bytes_]; exact rows) (segment := [98#u8, 0#u8]) (by decide) run
-  exact ⟨a, q, is ▸ run, a_, by rw [bytes_] at le; exact le⟩
+  refine ⟨unplaced count all, ?_, a, q, is ▸ run, a_, by rw [bytes_] at le; exact le⟩
+  obtain ⟨at_, p, pool_, row, found, piece, -, there, first, inside⟩ := start_ok (all 0 _ rfl).1 second (by rw [segment]; exact List.cons_ne_nil _ _)
+  rw [index] at found
+  obtain rfl := Option.some.inj (Result.ok_injective found)
+  rw [pieces_] at piece
+  obtain rfl := Option.some.inj piece
+  rw [pools_] at there
+  obtain rfl := Option.some.inj there
+  exact ⟨row, first, by rw [bytes_] at inside; exact inside⟩
 
 #print axioms found
 
