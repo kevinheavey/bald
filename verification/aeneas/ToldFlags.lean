@@ -2,7 +2,7 @@ import DynamicFlags
 import DynamicFlagsCases
 
 /-! What a loader learns from the two words of flags that layout computes: the conditions about binding time, search order and flags in ClaimedTags. -/
-open Aeneas Aeneas.Std Result
+open Aeneas Aeneas.Std Result bald_layout_dyn_sections DynamicFlags
 namespace ToldFlags
 open bald_layout_dyn_init bald_got_types bald_elf_types
 
@@ -61,7 +61,7 @@ theorem flags_told {got : GotTable} {shared pie lld : Bool} {arch : Arch} {now s
 
 /-- An x86-64 library from `ld.bfd -shared -z now -Bsymbolic -z origin -z nodelete` with a thread-local variable at a negative offset. A loader binds all functions at
 once, looks in the library first, expands `$ORIGIN`, knows that the library needs static thread-local storage, never unloads it, and doesn't take it for a program. -/
-theorem library : ∃ flags flags1, configure_dynamic_flags DynamicFlagsCases.table (true,false,false,.X86_64) true true 1#u64 0x88#u64 = ok (flags,flags1) ∧
+theorem flags_library : ∃ flags flags1, configure_dynamic_flags DynamicFlagsCases.table (true,false,false,.X86_64) true true 1#u64 0x88#u64 = ok (flags,flags1) ∧
     (decide (flags.val &&& 8 ≠ 0) || flags1.val &&& 1 == 1) = true ∧ decide (flags.val &&& 2 ≠ 0) = true ∧ (flags.val &&& 1 == 1) = true ∧ flags.val &&& 16 ≠ 0 ∧
     (flags1.val &&& 2^3 == 2^3) = true ∧ (flags1.val &&& 2^1 == 2^1) = false ∧ (flags1.val &&& 0x08000000 != 0) = false := by
   have run := flags_exact DynamicFlagsCases.table true false false .X86_64 true true 1#u64 0x88#u64
@@ -73,5 +73,5 @@ theorem library : ∃ flags flags1, configure_dynamic_flags DynamicFlagsCases.ta
   cases slot
 
 #print axioms flags_told
-#print axioms library
+#print axioms flags_library
 end ToldFlags

@@ -3533,9 +3533,10 @@ The tables that Bald writes for the loader (dynamic symbols and strings, hash ta
 - For a whole link: supply the hypotheses of `claimed`, `tags_right`, `records_right` and `tables_right` from one run of Bald's functions, and state `TablesClaim` for them.
   For symbols, derive `Selected` from selection (118, 119), `SymbolNames` and `WantedVersions`, and `Filed` from the payload writes.
   Extend the join to unlisted symbols and extra copy aliases. Derive values of imported functions at PLT entries and prove the callback agreement for `RecordRows`.
-  Then `Tells` for layout's record: `symbolic` only has to hold for libraries now, as "search order" asks nothing of programs.
-  (Session of 136.) Its flags follow from the command's bits by `ToldFlags.flags_told`. [LayoutRecord](../verification/aeneas/LayoutRecord.lean)`.recorded` says that `configure_dynamic_sections` puts these flags into `DynInfo`, keeps the offsets of all names, and counts for DT_RELACOUNT all relative
-  relocations or those that can't be packed. Next: join both to `Tells` and to the options of the command. The names (`needed`, `soname`, `paths`, `texts`) come from
+  Then `Tells` for layout's record. (Session of 136.) Its six conditions about flags are proved from the options that layout gets ([RecordFlags](../verification/aeneas/RecordFlags.lean)`.told`).
+  Next: that `bald-elf-link-options` gives layout the options of the command (`RecordFlags.Asks`), and that a link with a table for indirect functions in DT_JMPREL has a PLT (`IfuncRouting.new`).
+  `LayoutRecord.recorded` also says that `configure_dynamic_sections` keeps the offsets of all names, and counts for DT_RELACOUNT all relative
+  relocations or those that can't be packed. The names (`needed`, `soname`, `paths`, `texts`) come from
   `append_loader_strings`, which Aeneas can't translate yet. Stream 157 has small programs for the two reasons. `LoaderNames.append_exact` already proves its single step.
 - When 129 and 119 have landed: ask for DT_RELACOUNT in `dynamic symbols` of `Means`, with a damaged file that only this condition refuses.
 

@@ -1650,7 +1650,10 @@ The following properties are checked by the suite.
   "binding time", "search order", "flags", "places of other tables" and "known tags". `Tells` lists what layout's record has to say for this: the strings at the offsets are those that the command
   asks for, the flags are those of the command, and the other stages place their tables where the claim says. [DynamicTagsExample](../verification/aeneas/DynamicTagsExample.lean) takes one library with its own name, a search path, flags, relocations and versions from the record of layout to what a loader reads in the file.
 - [LayoutRecord](../verification/aeneas/LayoutRecord.lean)`.recorded`: the record that layout makes has the flags of `configure_dynamic_flags` for the bits that the command asked for. The loader also
-  binds at once if the relocations of the PLT are all for indirect functions. The offsets of names stay as they were chosen.
+  binds at once if there is no PLT, but a table for indirect functions. The offsets of names stay as they were chosen.
+- [RecordFlags](../verification/aeneas/RecordFlags.lean)`.told` puts `recorded` and `flags_told` together: the six conditions of `Tells` about flags hold for the record, if the options given to
+  layout are those of the command (`Asks`). It assumes that a link with a table for indirect functions in DT_JMPREL has a PLT, as Bald's routing makes sure unless Android's packed relocations are on.
+  The writer's record is another type in Lean, so `Same` says that its three words of flags are those of layout.
 - [SymbolRecords](../verification/aeneas/SymbolRecords.lean): which symbols fit an ELF32 record, and
   that reading one gives the symbol back.
   Together with `HashedNames` they cover

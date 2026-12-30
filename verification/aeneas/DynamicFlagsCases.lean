@@ -1,7 +1,7 @@
-import LayoutDynInit
+import LayoutDynSections
 
 /-! A table with one negative thread offset, for a few outputs. -/
-open Aeneas Aeneas.Std Result bald_layout_dyn_init
+open Aeneas Aeneas.Std Result bald_layout_dyn_sections bald_layout_dyn_init
 namespace DynamicFlagsCases
 
 def table : bald_got_types.GotTable where

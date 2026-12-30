@@ -1126,14 +1126,15 @@ Relocations have their addend with them, so a table of the other kind (DT_REL) w
 def understood : Bool := (c.view.tags.isEmpty || (c.view.tags.lookup 0x6ffffdf4).getD 0 == if c.options.lone then 1 else 0) && c.view.tags.all fun (tag,_) =>
   tag ≤ 37 && ![17,18,19].contains tag || c.options.tags.any (·.1 == tag) || [0x6ffffdf4,0x6ffffef5,0x6ffffef6,0x6ffffef7,0x6ffffff0,0x6ffffff9,0x6ffffffa,0x6ffffffb,0x6ffffffc,0x6ffffffd,0x6ffffffe,0x6fffffff,0x70000000,0x70000001,0x70000003].contains tag
 
-/-- When functions are bound, and flags for the file as a whole. Nothing can unload or reopen a program, so two of
-them only count for a shared object. -/
+/-- When functions are bound, and flags for the file as a whole. Nothing can unload or reopen a program, and its own startup
+functions always run last, so three of them only count for a shared object. The bit for `$ORIGIN` is in both words of flags.
+GNU ld leaves DT_FLAGS out with `--disable-new-dtags`, so there it may be missing. -/
 def manners : Bool :=
   let o := c.options
   let flags := (c.view.tags.lookup 30).getD 0
   let more := (c.view.tags.lookup 0x6ffffffb).getD 0
-  let bits := (if c.shared then [0x8,0x40] else []) ++ [0x2,0x4,0x10,0x20,0x80,0x100,0x400,0x800,0x1000000]
-  c.view.tags.isEmpty || o.now == c.view.eager && (flags &&& 1 == 1) == o.origin &&
+  let bits := (if c.shared then [0x8,0x20,0x40] else []) ++ [0x2,0x4,0x10,0x80,0x100,0x400,0x800,0x1000000]
+  c.view.tags.isEmpty || o.now == c.view.eager && (flags &&& 1 == 0 || o.origin) &&
     bits.all (fun bit => (more &&& bit == bit) == (o.flags1 &&& bit == bit)) &&
     (c.shared || (more &&& 0x08000000 != 0) == (o.kind == .pie)) &&
     -- A program is the first place where a loader looks for its names anyway.

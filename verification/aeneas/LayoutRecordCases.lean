@@ -1,20 +1,20 @@
 import LayoutDynSections
+import DynamicFlagsCases
 
 /-! The record for a library with a table of packed relocations, for which all other functions give fixed answers. -/
 open Aeneas Aeneas.Std Result bald_layout_dyn_sections
 namespace LayoutRecordCases
+export DynamicFlagsCases (FlagsNegative FlagsArm FlagsPic FlagsKeep)
 
 instance types : Foreign Unit := by constructor <;> exact Unit
 
 /-- Some value of a type, field by field. -/
 macro "any" : tactic => `(tactic| repeat' first | exact () | exact false | exact none | exact 0#u64 | exact 0#u32 | exact 0#usize | exact 0#u8 | exact alloc.vec.Vec.new _ | exact Slice.new _ | exact default | exact ⟨[]⟩ | exact Nat.zero_le _ | constructor!)
 
-/-- The words of flags are those that were asked for, and 8 for binding at once. -/
+/-- Everything that the record doesn't depend on is empty. -/
 instance calls : Calls Unit := by
-  constructor <;> first
-    | exact fun (_ : bald_got_types.GotTable) (_ : Bool × Bool × Bool × bald_elf_types.Arch) (now _ : Bool) (old modern : Std.U64) => ok (if now then 8#u64 ||| old else old,modern)
-    | (intros; first
-      | exact ok false | exact ok 0#u64 | exact ok 0#usize | exact ok () | (refine ok (.Ok ?_); any; done) | (refine ok ?_; any; done) | exact fail .panic)
+  constructor <;> (intros; first
+    | exact ok false | exact ok 0#u64 | exact ok 0#usize | exact ok () | (refine ok (.Ok ?_); any; done) | (refine ok ?_; any; done) | exact fail .panic)
 
 def metadata : bald_layout_types.DynamicMetadata := by any
 def plan : DynamicSectionPlan := by any
