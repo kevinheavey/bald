@@ -379,11 +379,3 @@ wasm	wasm-types	WasmTypeWriters	WasmTypeWriters.shifted_section_put	136
 wasm	wasm-types	WasmTypeWriters	WasmTypeWriters.table_type_put	136
 wasm	wasm-value-types	WasmValues	WasmValues.remap_value_renames	136
 wasm	wasm-value-types	WasmValues	WasmValues.write_global_put	136
-wasm	wasm-values	WasmOwnAddresses	WasmOwnAddresses.Homes.apart	138
-wasm	wasm-values	WasmOwnAddresses	WasmOwnAddresses.Homes.new	138
-wasm	wasm-values	WasmOwnAddresses	WasmOwnAddresses.address_ok	138
-wasm	wasm-values	WasmSlots	WasmSlots.add_ok	138
-wasm	wasm-values	WasmSlots	WasmSlots.numbered_ok	138
-wasm	wasm-values	WasmSlots	WasmSlots.slots_ok	138
-wasm	wasm-values	WasmSymbolMap	WasmSymbolMap.get_ok	138
-wasm	wasm-values	WasmSymbolMap	WasmSymbolMap.insert_ok	138

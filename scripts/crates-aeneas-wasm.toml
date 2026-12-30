@@ -409,7 +409,7 @@ roots = ["crate::values::TableIndices::new", "crate::values::_::get", "crate::va
 include = ["bald_ragged_table::_::iter"]
 labels = true
 cases = "WasmSlotCases"
-modules = { Straight = [], OverflowMode = [], PartialLoop = [], WasmCut = [], WasmIntern = ["intern_ok"], WasmSlots = ["slots_ok", "add_ok", "numbered_ok"], WasmOwnAddresses = ["Homes.new", "address_ok", "Homes.apart"], WasmSymbolMap = ["get_ok", "insert_ok"] }
+modules = { Straight = [], OverflowMode = [], PartialLoop = [], WasmCut = [], WasmIntern = ["intern_ok"], WasmSlots = ["slots_ok", "add_ok", "numbered_ok"], WasmOwnAddresses = ["Homes.new", "address_ok", "Homes.apart"], WasmSymbolMap = ["get_ok", "insert_ok"], WasmSlotCases = [], WasmValuesExample = ["entry", "twice", "numbered", "largest", "addresses", "started"] }
 
 [wasm-values.models]
 "core.option.Option.get_or_insert_with" = "fun o f => match o with | some x => ok (x, some) | none => do let x ← opsfunctionFnOnceFTupleTInst.call_once f (); ok (x, some)"
