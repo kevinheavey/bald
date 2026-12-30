@@ -18,16 +18,35 @@ def slots : GotStores.Slots Unit := {GotStoresExample.slots with
   flags := flags
   module := ⟨true,true,0x11d8#u64,0#u64,0#u64⟩}
 
-instance : bald_output_dyn_records.Foreign Unit := by constructor <;> exact Unit
-instance : bald_output_dyn_records.Calls Unit := ⟨fun _ _ => fail .panic,fun _ _ _ _ => ok none,fun _ _ _ _ => ok none,fun _ _ => fail .panic,fun _ _ _ => ok false,fail .panic,
-  fun _ _ _ => ok 0x11e0#u64,fun _ _ _ _ => ok (.Ok none)⟩
+-- Which foreign types and functions there are depends on the rest of the workspace.
+set_option linter.unusedTactic false in
+instance : bald_output_dyn_records.Foreign Unit := by
+  constructor
+  all_goals intros
+  all_goals exact Unit
+set_option linter.unusedTactic false in
+instance : bald_output_dyn_records.Calls Unit := by
+  constructor
+  all_goals first
+    | exact fun (_ : bald_output_dyn_records.bald_got_key.GotTarget) _ _ => ok 0x11e0#u64
+    | exact fun _ _ (_ : bald_output_dyn_records.bald_got_key.GotTarget) => ok false
+    | exact fun _ _ _ (_ : bald_output_dyn_records.bald_input_types.InputSymbolId) => ok none
+    | exact fun _ _ _ (_ : bald_output_dyn_records.bald_input_types.GlobalId) => ok none
+    | exact fun _ _ _ (_ : bald_output_dyn_records.bald_got_key.GotTarget × Std.I64) => ok (.Ok none)
+    | intros; exact fail .panic
+
+/-- Every table is empty, every number zero and every condition false. -/
+macro "blank" : tactic => `(tactic| repeat' first
+  | exact () | exact false | exact 0#u64 | exact 0#u32 | exact 0#u16 | exact 0#u8 | exact 0#usize | exact none
+  | exact alloc.vec.Vec.new _ | exact Slice.from [] (by simp) | exact "" | exact Array.repeat _ (0#u64) | exact Array.repeat _ (0#u32)
+  | exact Array.repeat _ none | exact id | constructor!)
 
 /-- What writes the relocations. -/
 def records : TlsRecords.Slots Unit where
   got := ⟨⟨[]⟩,none,alloc.vec.Vec.new _,0#u64,8#u64,0#u64,false,false,0#u32,none,none⟩
   flags := flags
   dynsyms := .Sparse ⟨[]⟩
-  resolution := ()
+  resolution := by blank
   symbols := .from [] (by simp)
   module := ⟨true,true,0x11d8#u64,0#u64,0#u64⟩
   kinds := ⟨18#u32,16#u32,17#u32,36#u32⟩
@@ -58,7 +77,7 @@ def moving : bald_output_dyn_records.got.Slots (σ := Unit) where
   imports := .Sparse ⟨[]⟩
   packed := true
   tags := ()
-  resolution := ()
+  resolution := by blank
 
 theorem x_moves : GotRecords.Finds moving 0x1208#u64 true (.Global 1#u32) :=
   ⟨false,4#u8,by rfl,by simp [moving,flags],by simp [moving,bald_output_dyn_records.bald_resolve_types.GlobalValues.get,bald_output_dyn_records.bald_input_types.GlobalId.index,core.slice.Slice.get,
