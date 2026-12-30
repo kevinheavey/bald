@@ -528,7 +528,8 @@ Not proved either:
   (`laid_at` has that for the offsets). [PeNameSort](../verification/aeneas/PeNameSort.lean) proves the first: `sort_names` is one stable sort by output section, key, whole name and import rank
   (`sort_names_ok`), and that is the order of the names' bytes, also with the groups that GNU mode gives `.CRT` (`names_ordered`). Sections of one name keep the order that discovery gave them.
   [PeOutputNames](../verification/aeneas/PeOutputNames.lean) proves the keys that discovery makes: outside the sections with a standard name such as `.text`, and but for `.tls$AAA` in GNU mode, a key is the name's own, or in GNU mode
-  has the number of the list in place of the first byte of `.CRT$` (`keyed_ok`). Left: that discovery lists files in order, that the order file and the call graph move no table, and that merging keeps neighbors.
+  has the number of the list in place of the first byte of `.CRT$` (`keyed_ok`). [PeListed](../verification/aeneas/PeListed.lean): of each object, it lists every kept section once, by number, but for folded ones, and notes the key of
+  each long name (`add_ok`, `Lists.ordered`), if its loop goes through the sections by number. Left: that the lists of the objects are joined in order, that the order file and the call graph move no table, and that merging keeps neighbors.
 
 Layouts by a linker script are outside the claim.
 
