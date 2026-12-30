@@ -7,6 +7,7 @@ bald-archive-extract
 bald-archive-providers
 bald-args-gnu-clusters
 bald-args-last-wins
+bald-args-macho
 bald-args-z-switches
 bald-arithmetic
 bald-arm-exidx-walk
@@ -22,6 +23,7 @@ bald-code-rewrite
 bald-codeview-incremental
 bald-codeview-types
 bald-coff-directive-option
+bald-coff-index
 bald-ctf-validate
 bald-driver-options
 bald-driver-options-trie
@@ -36,6 +38,7 @@ bald-eh-personality
 bald-elf-abi
 bald-elf-amdgpu
 bald-elf-arm-pc
+bald-elf-gc-backrefs
 bald-elf-hash
 bald-elf-i386
 bald-elf-image-headers
@@ -94,6 +97,7 @@ bald-library-target
 bald-llvm-assembly-symbols
 bald-llvm-deplibs
 bald-llvm-glob
+bald-llvm-irsymtab
 bald-llvm-locate
 bald-llvm-string-set
 bald-lto-control
@@ -103,6 +107,7 @@ bald-macho-driver-selection
 bald-macho-export-trie
 bald-macho-ids
 bald-macho-incr-chain-imports
+bald-macho-incr-pull
 bald-macho-incr-ranges
 bald-macho-incr-symtab-stale
 bald-macho-incr-tables
@@ -145,6 +150,7 @@ bald-pe-arm64ec-names
 bald-pe-asan-libs
 bald-pe-fast-reloc
 bald-pe-icf-types
+bald-pe-implib-names
 bald-pe-incr-placed
 bald-pe-incr-pseudo-patch
 bald-pe-library-machine
@@ -175,6 +181,7 @@ bald-script-sections
 bald-script-sort-policy
 bald-sha256
 bald-shared-prefix
+bald-symbol-pattern
 bald-test-support-lto
 bald-test-support-python
 bald-test-support-relink-cxx
@@ -182,6 +189,7 @@ bald-test-support-relink-minimize
 bald-test-support-verdict
 bald-validate-needed
 bald-veneer-moves
+bald-veneer-pads
 bald-wasm-binary
 bald-wasm-compress
 bald-wasm-load-symbols

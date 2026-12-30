@@ -90,6 +90,12 @@ pub enum Src<'tcx> {
     Local {
         call: String,
     },
+    /// A call that gives the ends of the next part of `base`: Blood ties a slice from a call to all that
+    /// the call was given.
+    Part {
+        call: String,
+        base: String,
+    },
     /// The items of a hash table, whose order must not be seen.
     Table(Box<Src<'tcx>>),
 }
@@ -134,6 +140,14 @@ pub fn has_words(text: &str, words: &str) -> bool {
 
 fn is_mut(t: Ty<'_>) -> bool {
     t.ref_mutability() == Some(ty::Mutability::Mut)
+}
+
+/// The call for the piece at the other end of a `split`.
+fn other_end(call: &str) -> String {
+    match call.strip_prefix("rs.slice_piece_back(") {
+        Some(rest) => format!("rs.slice_piece({rest}"),
+        None => call.replacen("rs.slice_piece(", "rs.slice_piece_back(", 1),
+    }
 }
 
 fn zero_or_empty(text: &str) -> bool {
@@ -555,7 +569,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     fn pieces(&mut self, next: &str, base: &str, limit: &str, clo: &str, item: Ty<'tcx>) -> Pipe<'tcx> {
         let state = self.temp("pieces", "rs.Pieces", &format!("rs.Pieces {{ from: 0, left: {limit} }}"));
         let call = format!("rs.{next}(mut {state}, {base}, {clo})");
-        Pipe { src: Src::Local { call }, stages: Vec::new(), item, from: item, live: true }
+        let src = if next == "text_piece" { Src::Local { call } } else { Src::Part { call, base: base.to_owned() } };
+        Pipe { src, stages: Vec::new(), item, from: item, live: true }
     }
 
     fn mut_place_or_place(&mut self, e: ExprId) -> R<String> {
@@ -757,13 +772,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "slice::split" | "slice::rsplit" => {
                 let base = self.steady(args[0])?;
                 let clo = self.closure_arg_text(args[1])?;
-                let last = name == "slice::rsplit";
-                let (next, left) = if last {
-                    ("slice_piece_back", format!("{base}.len()"))
-                } else {
-                    ("slice_piece", "std.u64.MAX".into())
-                };
-                return Ok(Some(self.pieces(next, &base, &left, &clo, item)));
+                let next = if name == "slice::rsplit" { "slice_piece_back" } else { "slice_piece" };
+                return Ok(Some(self.pieces(next, &base, &format!("{base}.len()"), &clo, item)));
             }
             "iter::once" => {
                 let value = self.val(args[0])?;
@@ -1246,7 +1256,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     self.settle(a)?;
                     self.settle(b)?;
                 }
-                Src::Calls { .. } | Src::Successors { .. } | Src::Peek { .. } | Src::Local { .. } => {}
+                Src::Calls { .. }
+                | Src::Successors { .. }
+                | Src::Peek { .. }
+                | Src::Local { .. }
+                | Src::Part { .. } => {}
                 Src::Table(_) => {
                     return no(rustc_span::DUMMY_SP, "iterating over a hash table where its order could be seen");
                 }
@@ -1595,6 +1609,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
                 self.taken(&text, done, span)
             }
+            Src::Part { call, base } if !from_back || call.starts_with("rs.slice_piece") => {
+                let call = if from_back { other_end(call) } else { call.clone() };
+                let (at, shown) = (self.taken(&call, done, span)?, self.tr.ty(t, span)?);
+                Ok(self.temp("part", &shown, &format!("{base}[{at}.0..{at}.1]")))
+            }
             Src::Local { call } if !from_back => {
                 let call = call.clone();
                 self.taken(&call, done, span)
@@ -1842,7 +1861,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let i = self.fresh("i");
                     let shown = self.tr.ty(of, span)?;
                     lines!(format!("for {i} in 0..{whole_base}.len()"), |cx| {
-                        cx.push(format!("let {name}: view {shown} = {whole_base}[{i}]"));
+                        let of = shown.strip_prefix("view ").unwrap_or(&shown);
+                        cx.push(format!("let {name}: view {of} = {whole_base}[{i}]"));
                         name
                     });
                 }

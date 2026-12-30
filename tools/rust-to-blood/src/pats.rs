@@ -815,6 +815,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             nested_text = Some(arm(&tested.text, vec![text], value));
         }
         let mut guarded = false;
+        let mut of_checked_text = false;
         let deep = list.iter().any(|(pat, _)| tests_inside(pat));
         for (i, (pat, a)) in list.into_iter().enumerate() {
             let last = i + 1 == count && a.guard.is_none() && tail.is_none();
@@ -866,6 +867,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if let Some(last) = lines.last().filter(|l| l.starts_with("rs.text_view(checked")).cloned() {
                     self.checked_before(&mut lines, &last);
                 }
+                // The text that a checked one holds, or a panic.
+                let of_checked = |l: &&String| l.starts_with("match rs.utf8_view(checked");
+                if self.et(a.body).is_ref()
+                    && let Some(last) = lines.last().filter(of_checked).cloned()
+                {
+                    of_checked_text = self.et(e).peel_refs().is_str();
+                    self.checked_before(&mut lines, &last);
+                    *lines.last_mut().unwrap() = last.replacen(".Ok(v) => v.clone()", ".Ok(v) => v", 1);
+                }
             }
             guarded |= !conds.is_empty();
             let shown = if conds.is_empty() { text } else { format!("{text} if {}", conds.join(" && ")) };
@@ -888,7 +898,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             Subject::Value(text) => header(text),
             Subject::Mut(place, t) => self.taken_whole(place, *t, span)?,
         };
-        Ok(format!("match {head} {{\n{}\n}}", texts.join("\n")))
+        let text = format!("match {head} {{\n{}\n}}", texts.join("\n"));
+        // The other arms may give texts that are lent, which only a type makes views of.
+        Ok(if of_checked_text { self.temp("found", "view str", &text) } else { text })
     }
 
     /// See `nested_last`.
@@ -1142,7 +1154,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             } else {
                 atom(&header(&text))
             };
-            if self.is_view(&format!("{subject}?")) {
+            // What a function gives in an `Option<&T>`.
+            let lent =
+                subject.ends_with(')') && self.tr.adt_is(t, "Option") && crate::models::generic_first(t).is_ref();
+            if lent || self.is_view(&format!("{subject}?")) {
                 for (_, name, t, _) in &tested.binds {
                     if t.is_ref() && (t.peel_refs().is_adt() || t.peel_refs().is_array()) {
                         self.see_view(name);

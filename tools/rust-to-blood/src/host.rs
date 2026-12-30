@@ -287,6 +287,9 @@ impl Tr<'_> {
         if self.uses("rs.Mode") {
             text.push_str(include_str!("../runtime/mode.blood"));
         }
+        if self.uses(crate::place::PLACE) {
+            text.push_str(include_str!("../runtime/place.blood"));
+        }
         if self.cause_name.is_empty() {
             return text;
         }

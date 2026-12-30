@@ -133,6 +133,9 @@ impl<'tcx> Tr<'tcx> {
     fn lends_locked_in(&self, def: DefId, args: GenericArgsRef<'tcx>, seen: &mut Vec<DefId>) -> bool {
         let Some(id) = def.as_local() else { return false };
         let function = |t: Ty<'tcx>| matches!(t.peel_refs().kind(), ty::Closure(..) | ty::FnDef(..));
+        if self.tcx.hir_maybe_body_owned_by(id).is_none() {
+            return false;
+        }
         if seen.contains(&def) || !self.signature(def, args).inputs().iter().any(|&t| function(t)) {
             return false;
         }

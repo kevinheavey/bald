@@ -499,7 +499,8 @@ impl<'tcx> Tr<'tcx> {
             && sig.inputs().iter().any(|t| matches!(t.kind(), ty::Tuple(ts) if !ts.is_empty()) && !self.holds_view(*t))
     }
 
-    /// Whether Blood takes a returned view for one of a variable that a closure captures.
+    /// Whether Blood takes a returned view for one of a variable that a closure captures, or a list of what
+    /// a closure gives for views of the closure.
     pub fn captures_beside(&self, sig: &ty::FnSig<'tcx>) -> bool {
         let views = |t: Ty<'tcx>| t.is_ref() || self.holds_view(t);
         views(sig.output())
@@ -509,6 +510,13 @@ impl<'tcx> Tr<'tcx> {
                     return true;
                 }
                 let ty::Closure(_, args) = t.peel_refs().kind() else { return false };
+                let given = args.as_closure().sig().output().skip_binder();
+                let lists = |a: ty::GenericArg<'tcx>| {
+                    a.as_type().is_some_and(|t| self.adt_is(t, "Vec") && crate::models::generic_first(t) == given)
+                };
+                if views(given) && sig.output().walk().any(lists) {
+                    return true;
+                }
                 let mut held = args.as_closure().upvar_tys().iter();
                 held.any(|t| !views(t.builtin_deref(true).unwrap_or(t)))
             })
@@ -605,6 +613,12 @@ impl<'tcx> Tr<'tcx> {
         let called: Vec<DefId> = (bodies.iter().flat_map(|b| b.exprs.iter()))
             .filter_map(|e| match &e.kind {
                 rustc_middle::thir::ExprKind::Call { ty, .. } => match ty.kind() {
+                    // A `deref` that a crate wrote may be such a function.
+                    ty::FnDef(def, args) if self.tcx.trait_of_assoc(*def).is_some() => {
+                        let args = args.no_bound_vars()?;
+                        let found = ty::Instance::try_resolve(self.tcx, env, *def, args).ok().flatten();
+                        Some(found.map_or(*def, |i| i.def_id()))
+                    }
                     ty::FnDef(def, _) => Some(*def),
                     _ => None,
                 },
@@ -684,6 +698,7 @@ impl<'tcx> Tr<'tcx> {
                     || path.contains("::vec_deque::")
                     || path.starts_with("std::option::") && !path.ends_with("::Option")
                     || crate::host::is_host_iterator(&path)
+                    || path == "aho_corasick::FindOverlappingIter"
                     || path == "std::ops::RangeFrom"
                     || matches!(
                         path.as_str(),
@@ -1189,7 +1204,7 @@ impl<'tcx> Tr<'tcx> {
         {
             return false;
         }
-        let Some(body) = def.as_local().map(|def| self.tcx.hir_body_owned_by(def)) else { return false };
+        let Some(body) = def.as_local().and_then(|def| self.tcx.hir_maybe_body_owned_by(def)) else { return false };
         let mut changed = false;
         body.params[i].pat.walk_always(|p| {
             changed |= matches!(p.kind, rustc_hir::PatKind::Binding(mode, ..) if mode.1.is_mut());
@@ -1668,11 +1683,12 @@ impl<'tcx> Tr<'tcx> {
         let child = if self.runs_children() { ", std.test.TrapChild" } else { "" };
         let libc = if self.uses("std.os.Libc") { ", std.os.Libc" } else { "" };
         let mode = if self.uses("rs.Mode") { ", rs.Mode" } else { "" };
+        let place = if self.uses(crate::place::PLACE) { ", rs.Place" } else { "" };
         let threads = if self.uses("std.sys.Threads") { ", std.sys.Threads.Live" } else { "" };
         let arena = if self.uses("std.mem.Arena") { ", std.mem.Arena" } else { "" };
         let tasks = if self.uses("std.tasks.Tasks") { ", std.tasks.PoolTasks" } else { "" };
         text.push_str(&format!(
-            "provide {{ std.sys.Host{threads}{tasks}{child}{libc}{mode}{arena} }} {{\nlet args = std.os.args()\nif args.len() == 0 {{ return 2 }}\nmatch args[0] {{\n",
+            "provide {{ std.sys.Host{threads}{tasks}{child}{libc}{mode}{place}{arena} }} {{\nlet args = std.os.args()\nif args.len() == 0 {{ return 2 }}\nmatch args[0] {{\n",
         ));
         for (path, function) in tests.iter().chain(benches) {
             // A test that returns an error fails, as with a panic.
