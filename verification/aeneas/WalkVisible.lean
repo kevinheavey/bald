@@ -139,12 +139,12 @@ private theorem visible_indexed {α : Type} {s : Slice α} {i : Std.Usize} {x : 
   · simp [Slice.index_usize,inside] at h
 
 /-- The visibility that the walk hears from a symbol. LLD does not listen if --wrap gave the symbol another name. -/
-def told (policy : bald_resolve_binding.DefinitionPolicy) (wrapped : Bool) (x : bald_elf_abi.Sym) : Nat :=
+def spoken (policy : bald_resolve_binding.DefinitionPolicy) (wrapped : Bool) (x : bald_elf_abi.Sym) : Nat :=
   if policy.lld_duplicates && wrapped then 0 else x.st_other.val % 4
 
 /-- What a symbol does to the visibility of its global. GNU ld ignores that of a second strong definition. -/
 structure Heeds (policy : bald_resolve_binding.DefinitionPolicy) (wrapped strong : Bool) (x : bald_elf_abi.Sym) (g g' : Global (σ := σ)) : Prop where
-  either : g'.visibility.val = stricter g.visibility.val (told policy wrapped x) ∨
+  either : g'.visibility.val = stricter g.visibility.val (spoken policy wrapped x) ∨
     g'.visibility = g.visibility ∧ policy.lld_duplicates = false ∧ strong = true ∧ g.rank = 3#u8
   ignored : policy.lld_duplicates = false → policy.allow_multiple_def = true → strong = true → g.rank = 3#u8 → g'.visibility = g.visibility
 
@@ -184,8 +184,8 @@ theorem visible_exact {files : Slice (ObjectFile (σ := σ))} {fi i : Std.Usize}
         | (refine select_leaves ?_; known)
     exact (all.out _ rfl).2.1
   clear ran
-  have low : said.val = told policy wrapped x ∧ said.val < 4 := by
-    unfold told
+  have low : said.val = spoken policy wrapped x ∧ said.val < 4 := by
+    unfold spoken
     have := masked x.st_other
     cases l : policy.lld_duplicates <;> cases w : wrapped <;> simp only [l,w,Bool.false_eq_true,ite_true,ite_false] at says_ <;>
       rw [← visible_same says_] <;> simp [this] <;> omega
@@ -202,10 +202,10 @@ theorem visible_exact {files : Slice (ObjectFile (σ := σ))} {fi i : Std.Usize}
     rw [← visible_same h]
     change (x.st_info.bv.ushiftRight 4).toNat = x.st_info.bv.toNat / 16
     rw [BitVec.ushiftRight_eq,BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow]
-  have listens {v} (h : bald_resolve_types.merge_visibility g.visibility said = ok v) : v.val = stricter g.visibility.val (told policy wrapped x) := by
+  have listens {v} (h : bald_resolve_types.merge_visibility g.visibility said = ok v) : v.val = stricter g.visibility.val (spoken policy wrapped x) := by
     rw [← low.1]; exact merged_exact small low.2 h
   -- Either the walk merges, or it ignores a second strong definition.
-  have cases_ : now.val = stricter g.visibility.val (told policy wrapped x) ∧ ¬ (policy.lld_duplicates = false ∧ policy.allow_multiple_def = true ∧
+  have cases_ : now.val = stricter g.visibility.val (spoken policy wrapped x) ∧ ¬ (policy.lld_duplicates = false ∧ policy.allow_multiple_def = true ∧
         Firm x (lost f mask excludes i.val) = true ∧ g.rank = 3#u8 ∧ said ≠ 0#u8) ∨
       now = g.visibility ∧ policy.lld_duplicates = false ∧ Firm x (lost f mask excludes i.val) = true ∧ g.rank = 3#u8 := by
     have lost_ : lost f mask excludes i.val = discarded := by
@@ -245,7 +245,7 @@ theorem visible_exact {files : Slice (ObjectFile (σ := σ))} {fi i : Std.Usize}
               let b ← bald_elf_abi.Sym.binding x
               if ¬b = bald_elf_types.STB_WEAK then ok g.visibility else bald_resolve_types.merge_visibility g.visibility said
           else bald_resolve_types.merge_visibility g.visibility said) = ok now) :
-          now.val = stricter g.visibility.val (told policy wrapped x) ∧ ¬ (Firm x discarded = true ∧ g.rank = 3#u8) ∨
+          now.val = stricter g.visibility.val (spoken policy wrapped x) ∧ ¬ (Firm x discarded = true ∧ g.rank = 3#u8) ∨
             now = g.visibility ∧ Firm x discarded = true ∧ g.rank = 3#u8 := by
         by_cases r : g.rank = 3#u8
         · simp only [r,ite_true] at ran
@@ -299,7 +299,7 @@ theorem mentions_symbols (inputs : Inputs (σ := σ)) (on : Contents) (done : Li
 
 /-- One more symbol: the visibility so far, and whether there was a strong definition. -/
 def hear (policy : bald_resolve_binding.DefinitionPolicy) (s : Nat × Bool) (o : Visit σ × Bool) : Nat × Bool :=
-  (if !policy.lld_duplicates && policy.allow_multiple_def && s.2 && o.1.strong then s.1 else stricter s.1 (told policy o.2 o.1.sym),
+  (if !policy.lld_duplicates && policy.allow_multiple_def && s.2 && o.1.strong then s.1 else stricter s.1 (spoken policy o.2 o.1.sym),
     s.2 || o.1.strong)
 
 /-- **The visibility of a name**: the strictest of its symbols. With --allow-multiple-definition, GNU ld leaves out all strong
@@ -362,8 +362,8 @@ private theorem stricter_small {a b : Nat} (h : a < 4) (k : b < 4) : stricter a 
   unfold stricter
   split <;> [skip; split] <;> omega
 
-private theorem told_small (policy : bald_resolve_binding.DefinitionPolicy) (w : Bool) (x : bald_elf_abi.Sym) : told policy w x < 4 := by
-  unfold told; split <;> omega
+private theorem spoken_small (policy : bald_resolve_binding.DefinitionPolicy) (w : Bool) (x : bald_elf_abi.Sym) : spoken policy w x < 4 := by
+  unfold spoken; split <;> omega
 
 variable {inst : Table (σ := σ) T} {inputs : Inputs (σ := σ)} {on : Contents} {shows : T → Nat → Option (Global (σ := σ))}
 
@@ -403,7 +403,7 @@ private theorem trail_visible {Inv : T → Option Nat → List Place → Prop} (
       rw [← mentions_symbols,List.any_map]; rfl
     have next : visible inputs.policy (mentions inputs on (done ++ [p]) n) =
         if !inputs.policy.lld_duplicates && inputs.policy.allow_multiple_def && (symbolsOf inputs on done n).any (·.strong) && o.strong
-          then g.visibility.val else stricter g.visibility.val (told inputs.policy (on.at_ p.1 p.2).wrapped o.sym) := by
+          then g.visibility.val else stricter g.visibility.val (spoken inputs.policy (on.at_ p.1 p.2).wrapped o.sym) := by
       rw [grown,visible,List.foldl_append,List.foldl_cons,List.foldl_nil,hear,hear_strong,strong_,before.1]
       simp only [Bool.false_or]; rfl
     have rank (l : inputs.policy.lld_duplicates = false) : g.rank = 3#u8 ↔ (symbolsOf inputs on done n).any (·.strong) = true := by
@@ -434,7 +434,7 @@ private theorem trail_visible {Inv : T → Option Nat → List Place → Prop} (
     rw [result,next]
     split
     · exact before.2
-    · exact stricter_small before.2 (told_small _ _ _)
+    · exact stricter_small before.2 (spoken_small _ _ _)
 
 /-- **After the walk over a shard, each global has the visibility of its name** (`visible`), unless the name has two strong
 definitions, which is an error without --allow-multiple-definition. A name without a symbol has no global. -/

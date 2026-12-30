@@ -2,6 +2,7 @@
 """Run disposable macOS guests that have no network.
 
   vm.py clone BASE NAME       copy-on-write clone
+  vm.py memory NAME GB        how much memory it gets, before it runs
   vm.py run NAME [--share DIR] [--proxy --allow FILE --log FILE]
                               boot in the foreground until the guest stops
   vm.py wait NAME             until the guest agent answers
@@ -92,6 +93,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="action", required=True)
     clone = sub.add_parser("clone"); clone.add_argument("base"); clone.add_argument("name")
+    memory = sub.add_parser("memory"); memory.add_argument("name"); memory.add_argument("gb", type=int)
     boot = sub.add_parser("run"); boot.add_argument("name"); boot.add_argument("--share")
     boot.add_argument("--proxy", action="store_true"); boot.add_argument("--allow"); boot.add_argument("--log")
     for action in ("wait", "stop", "delete"):
@@ -108,6 +110,8 @@ def main():
         return wait(args.name)
     if args.action == "clone":
         return tart("clone", args.base, args.name).returncode
+    if args.action == "memory":
+        return tart("set", args.name, "--memory", str(args.gb << 10)).returncode
     if args.action == "exec":
         return tart("exec", "-i", args.name, *args.command).returncode
     return tart(args.action, args.name).returncode

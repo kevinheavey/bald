@@ -9,7 +9,7 @@ open bald_layout_merge_types (OutputSection OutputSectionId)
 open bald_layout_bin_hinted (HintedSections)
 open StoreInput StoreLink RunLookup
 namespace RunLoop
-variable {σ : Type} [Foreign σ]
+variable {σ : Type} [Foreign σ] {names : Slice Std.U8 → Prop}
 -- The two builds of the crates do not need the same steps.
 set_option linter.unusedSimpArgs false
 set_option linter.unusedTactic false
@@ -70,55 +70,55 @@ inductive LldRuns : HintedSections → runs.Recent → OutSecs → List Item →
       LldRuns hinted' recent' {mid with secs := mid.secs.set j s'} xs ps last → LldRuns hinted recent out (x :: xs) ((i,o) :: ps) last
 
 /-- The loop with the cache does what the loop without it does. -/
-theorem gnu_filled (honest : Honest σ) {recent : runs.Recent} {out last : OutSecs} {xs : List Item} {ps : List (OutputSectionId × Std.U64)}
-    (f : GnuRuns recent out xs ps last) {past : List Place} (st : Stands StoreGnu.gnu out past) (rem : Remembers recent out)
-    (room : out.secs.val.length + xs.length < 2^32) (fit : ∀ x ∈ xs, StoreGnu.gnu.Fit x) (trim : ∀ x ∈ xs, Trim false x) :
+theorem gnu_filled (honest : Honest σ names) {recent : runs.Recent} {out last : OutSecs} {xs : List Item} {ps : List (OutputSectionId × Std.U64)}
+    (f : GnuRuns recent out xs ps last) {past : List Place} (st : Stands StoreGnu.gnu out past) (rem : Remembers names recent out)
+    (room : out.secs.val.length + xs.length < 2^32) (fit : ∀ x ∈ xs, StoreGnu.gnu.Fit x) (trim : ∀ x ∈ xs, Trim false x) (mine : ∀ x ∈ xs, names x.called) :
     Filled StoreGnu.gnu Put out xs ps last := by
   induction f generalizing past with
   | nil => exact .nil _
   | @cons recent recent' out mid last x xs i j o s s' ps look isJ at_ put _ ih =>
     simp only [List.length_cons] at room
     have fits := fit x (by simp)
-    obtain ⟨_,_,_,_,look',run_,found,keep⟩ := gnu_same honest st (by omega) x fits rem
+    obtain ⟨_,_,_,_,look',run_,found,keep⟩ := gnu_same honest st (by omega) x fits (mine x (by simp)) rem
     rw [look] at look'
     obtain ⟨rfl,rfl,rfl⟩ : _ ∧ _ ∧ _ := by simpa using look'
     obtain ⟨next,size,grows⟩ := next_stands StoreGnu.gnu_rule st (by omega) fits run_ isJ at_ (run_took (trim x (by simp)) put)
-    exact .cons run_ isJ at_ put (ih next (keep.grows grows) (by omega) (fun y m => fit y (by simp [m])) fun y m => trim y (by simp [m]))
+    exact .cons run_ isJ at_ put (ih next (keep.grows grows) (by omega) (fun y m => fit y (by simp [m])) (fun y m => trim y (by simp [m])) fun y m => mine y (by simp [m]))
 
-theorem lld_filled (honest : Honest σ) {hinted : HintedSections} {recent : runs.Recent} {out last : OutSecs} {xs : List Item}
+theorem lld_filled (honest : Honest σ names) {hinted : HintedSections} {recent : runs.Recent} {out last : OutSecs} {xs : List Item}
     {ps : List (OutputSectionId × Std.U64)} (f : LldRuns hinted recent out xs ps last) {past : List Place} (st : Stands StoreLld.lld out past)
-    (hints : Hints hinted out) (rem : Remembers recent out) (room : out.secs.val.length + xs.length < 2^32)
-    (fit : ∀ x ∈ xs, StoreLld.lld.Fit x) (trim : ∀ x ∈ xs, Trim true x) : Filled StoreLld.lld Put out xs ps last := by
+    (hints : Hints hinted out) (rem : Remembers names recent out) (room : out.secs.val.length + xs.length < 2^32)
+    (fit : ∀ x ∈ xs, StoreLld.lld.Fit x) (trim : ∀ x ∈ xs, Trim true x) (mine : ∀ x ∈ xs, names x.called) : Filled StoreLld.lld Put out xs ps last := by
   induction f generalizing past with
   | nil => exact .nil _
   | @cons hinted hinted' recent recent' out mid last x xs i j o s s' ps look isJ at_ put _ ih =>
     simp only [List.length_cons] at room
     have fits := fit x (by simp)
-    obtain ⟨_,_,_,_,_,look',run_,found,keep,keep'⟩ := lld_same honest st (by omega) x fits hints rem
+    obtain ⟨_,_,_,_,_,look',run_,found,keep,keep'⟩ := lld_same honest st (by omega) x fits (mine x (by simp)) hints rem
     rw [look] at look'
     obtain ⟨rfl,rfl,rfl,rfl⟩ : _ ∧ _ ∧ _ ∧ _ := by simpa using look'
     obtain ⟨next,size,grows⟩ := next_stands StoreLld.lld_rule st (by omega) fits run_ isJ at_ (run_took (trim x (by simp)) put)
     exact .cons run_ isJ at_ put (ih next (keep.grows grows) (keep'.grows grows) (by omega) (fun y m => fit y (by simp [m]))
-      fun y m => trim y (by simp [m]))
+      (fun y m => trim y (by simp [m])) fun y m => mine y (by simp [m]))
 
 /-- Every section holds its runs in the order of the link. -/
-theorem gnu_runs (honest : Honest σ) {recent : runs.Recent} {out last : OutSecs} {xs : List Item} {ps : List (OutputSectionId × Std.U64)}
+theorem gnu_runs (honest : Honest σ names) {recent : runs.Recent} {out last : OutSecs} {xs : List Item} {ps : List (OutputSectionId × Std.U64)}
     (new : runs.Recent.new = ok recent) (f : GnuRuns recent out xs ps last) (start : Start out) (room : xs.length < 2^32)
-    (fit : ∀ x ∈ xs, StoreGnu.gnu.Fit x) (trim : ∀ x ∈ xs, Trim false x) : Laid StoreGnu.gnu last (places xs ps) := by
+    (fit : ∀ x ∈ xs, StoreGnu.gnu.Fit x) (trim : ∀ x ∈ xs, Trim false x) (mine : ∀ x ∈ xs, names x.called) : Laid StoreGnu.gnu last (places xs ps) := by
   obtain ⟨recent',new',rem⟩ := new_remembers honest out
   cases (by simpa using new.symm.trans new' : recent = recent')
-  exact filled_laid StoreGnu.gnu_rule (gnu_filled honest f (start_stands start) rem (by simpa [start.1] using room) fit trim) start room fit
+  exact filled_laid StoreGnu.gnu_rule (gnu_filled honest f (start_stands start) rem (by simpa [start.1] using room) fit trim mine) start room fit
     fun x m _ _ _ => run_took (trim x m)
 
-theorem lld_runs (honest : Honest σ) {hinted : HintedSections} {recent : runs.Recent} {out last : OutSecs} {xs : List Item}
+theorem lld_runs (honest : Honest σ names) {hinted : HintedSections} {recent : runs.Recent} {out last : OutSecs} {xs : List Item}
     {ps : List (OutputSectionId × Std.U64)} (new : runs.Recent.new = ok recent) (newHints : HintedSections.new = ok hinted)
     (f : LldRuns hinted recent out xs ps last) (start : Start out) (room : xs.length < 2^32) (fit : ∀ x ∈ xs, StoreLld.lld.Fit x)
-    (trim : ∀ x ∈ xs, Trim true x) : Laid StoreLld.lld last (places xs ps) := by
+    (trim : ∀ x ∈ xs, Trim true x) (mine : ∀ x ∈ xs, names x.called) : Laid StoreLld.lld last (places xs ps) := by
   obtain ⟨recent',new',rem⟩ := new_remembers honest out
   cases (by simpa using new.symm.trans new' : recent = recent')
   obtain ⟨hinted',newHints',hints⟩ := new_hints out
   cases (by simpa using newHints.symm.trans newHints' : hinted = hinted')
-  exact filled_laid StoreLld.lld_rule (lld_filled honest f (start_stands start) hints rem (by simpa [start.1] using room) fit trim) start room fit
+  exact filled_laid StoreLld.lld_rule (lld_filled honest f (start_stands start) hints rem (by simpa [start.1] using room) fit trim mine) start room fit
     fun x m _ _ _ => run_took (trim x m)
 
 #print axioms run_took

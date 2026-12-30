@@ -29,7 +29,9 @@ and the [selection walk](../crates/bald-layout-dyn-select/src/selection.rs).
   due prefix. At equal rank a script definition runs first. With strong
   definition tracking enabled, a settled strong definition survives
   every following regular event. A COMMON after a weak definition
-  reopens competition if a retained DSO has yet to displace it.
+  reopens competition, even if a retained DSO has data for it. Only the
+  definition in force can displace a COMMON: of the retained DSOs with the
+  name, the first, and only until an object defines it.
 * `precedence` proves the reason for the first answer and rules out all
   earlier candidates for that name. `ordinary` reduces unpinned regular
   demand to the existing lookup. `physicalWinner` recovers the mapped

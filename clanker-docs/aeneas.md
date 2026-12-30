@@ -109,7 +109,7 @@ each with the stream that owes the example. `later` marks incremental links and 
 - a theorem without an example is not on it. Prove an example in a module of the entry instead of adding a line.
 - a listed theorem has its example, or is gone. Take the line out in the same commit.
 
-It looks at one entry at a time, so an example in another entry doesn't count. It leaves out the modules without translated code.
+It looks at one entry at a time. If the example needs the code of an entry that builds on the theorem's own (`uses`), write `see ENTRY` in place of the stream. The check of that entry then fails if it has no example for the theorem. It leaves out the modules without translated code.
 A line `Example ENTRY: EXAMPLE for THEOREM` names the examples that it found. What a good one has is in [the rules for streams](lean-linker-roadmap.md#working-on-a-stream):
 the script would also accept an empty link.
 
@@ -624,6 +624,10 @@ The following properties are checked by the suite.
   rewrites for a library's variable (`slot_kinds` leaves it out); and distances to an IFUNC that another module can define.
   [ScanSizes](../verification/aeneas/ScanSizes.lean): a field with the size of a symbol (`size_ready`). The loader writes it if it binds the symbol, except in the
   cases that `sizeUses` lists. `size_served` in `ScanServes` says that this is enough, except for the size of a copied variable in LLD mode.
+  [ScanSlots](../verification/aeneas/ScanSlots.lean) and [ScanEnough](../verification/aeneas/ScanEnough.lean) go from there to
+  [the whole link](claim-stages.md#slots) (`link_enough`), with a library and a program that meet all assumptions
+  ([EnoughExample](../verification/aeneas/EnoughExample.lean)). `Holds` asked for a PLT entry that stands for an IFUNC even if code only calls it. The new theorem asks for it only
+  if some relocation needs the address.
   [EhNotes](../verification/aeneas/EhNotes.lean): what the scan of `.eh_frame` adds (`frame_notes`), which `file_notes` assumes of it. `Framed` lists what
   each relocation asks for: a slot for a load from the GOT, a fixed address for a library's symbol, and a word for the loader if GNU mode leaves an address in a
   position-independent image as it is. The scan looks at sixteen relocations at a time and skips only those that ask for nothing
@@ -1055,7 +1059,9 @@ The following properties are checked by the suite.
   [RunMembers](../verification/aeneas/RunMembers.lean) opens the runs: every section of a file gets the place that packing it
   alone would give (`runs_open`). [FileRuns](../verification/aeneas/FileRuns.lean) shows that `ChunkLookup::place` packs each
   file so (`file_exact`). Parallel and serial binning therefore make the same table of output sections and give each input the
-  same place (`gnu_agree`, `lld_agree`). In LLD mode this was false: with 8,192 sections or more, Bald put the notes of a file
+  same place (`gnu_agree`, `lld_agree`). [BinnerEnds](../verification/aeneas/BinnerEnds.lean): both get through every link whose
+  sections stay below 2^64 bytes and don't mix thread-local with other data (`serial_ends`, `runs_end`).
+  [BinnerExample](../verification/aeneas/BinnerExample.lean) applies all this to a link of two files. In LLD mode this was false: with 8,192 sections or more, Bald put the notes of a file
   behind the other inputs of their output section. Now a file, too, has one run for each name there, whatever the types are.
   [RankBands](../verification/aeneas/RankBands.lean) and [RankNames](../verification/aeneas/RankNames.lean): the rank of every
   output section, which is also the rank of the dynamic merge proofs.
@@ -4028,12 +4034,15 @@ functions of nine crates together, since one table passes through all of them.
 - [MergeStageCut](../verification/aeneas/MergeStageCut.lean): the reference may divide each section that `is_mergeable` accepts, and the
   scan of Bald's file cuts the part in the reference's edited copy.
 - [MergeStageRuns](../verification/aeneas/MergeStageRuns.lean) goes from the results of `merge_names`, `dedup_named` and `finish_merge_dedup` to
-  `Merged`, on both ways to compare strings (`merged_of_results`). What the shards keep and where the rows lead comes from `rows_rest` in
-  [MergeHandedRows](../verification/aeneas/MergeHandedRows.lean). If Bald compares hashes, no two strings of the link may share them (`NoCollision`).
+  `Merged`, for every route that leaves what `RouteLeaves` says (`merged_of_results`). `leaves_of_deduped` in
+  [MergeHandedRows](../verification/aeneas/MergeHandedRows.lean) proves that of the ordinary route, on both ways to compare strings, and `leaves_of_groups` in
+  [MergeGroupedRows](../verification/aeneas/MergeGroupedRows.lean) of the route for giant links. If Bald compares hashes, no two strings of the link may share them (`NoCollision`).
   Until 2026-12-30, `rows_inside` and `handed_of_deduped` assumed that every list of fragments that fits a scan has the hashes of its strings.
   No link meets that: the records drop 11 bits of the second hash, so other lists fit, too. Now one list for each table is enough (`Cuts_`).
 - [MergeStageCalls](../verification/aeneas/MergeStageCalls.lean): the same from the calls of the three functions (`merged_of_calls`). It assumes of the scans only what `Scanned_` says about the
   headers that `read_header` returns, and of the parts of the reference what `PartAt` says. [MergeCallsExample](../verification/aeneas/MergeCallsExample.lean) meets all of it with an object of two equal constants.
+  `merged_of_grouped_calls` has the calls of a giant link, and [MergeGroupedExample](../verification/aeneas/MergeGroupedExample.lean) meets its assumptions.
+  [MergeStageHeaders](../verification/aeneas/MergeStageHeaders.lean) has what both need of `merge_names`.
 - [MergeShard](../verification/aeneas/MergeShard.lean): `merge_shard` goes through all sections of a shard. In the end the
   table of each output name has every fragment where its result says. This holds for any table whose steps are
   `Honest`. [MergeReal](../verification/aeneas/MergeReal.lean): the two that Bald uses, `ExactMerge` and `HashedMerge`, are. The model of

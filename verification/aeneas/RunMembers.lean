@@ -321,17 +321,18 @@ private theorem agree {runs : List (Item × List Item)} {xs : List Item} (files 
   · rw [List.map_fst_zip (by simp [size])]; exact h
 
 /-- GNU mode: the two binners make the same table of output sections and give each input the same place. -/
-theorem gnu_agree {σ : Type} [Foreign σ] (honest : RunLookup.Honest σ) {runs : List (Item × List Item)} {xs : List Item}
+theorem gnu_agree {σ : Type} [Foreign σ] {names : Slice Std.U8 → Prop} (honest : RunLookup.Honest σ names) {runs : List (Item × List Item)} {xs : List Item}
     (files : Files StoreGnu.gnu runs xs) {recent : bald_layout_bin_serial.runs.Recent} {out out' last last' : OutSecs} {ps ps' : List (OutputSectionId × Std.U64)}
     (new : bald_layout_bin_serial.runs.Recent.new = ok recent) (par : RunLoop.GnuRuns recent out (runs.map (·.1)) ps last)
     (ser : Filled StoreGnu.gnu (Serial false) out' xs ps' last') (start : Start out) (start' : Start out')
-    (few : runs.length < 2^32) (room : xs.length < 2^32) (ready : ∀ q ∈ runs, StoreGnu.gnu.Fit q.1 ∧ RunLoop.Trim false q.1)
+    (few : runs.length < 2^32) (room : xs.length < 2^32) (ready : ∀ q ∈ runs, StoreGnu.gnu.Fit q.1 ∧ RunLoop.Trim false q.1) (mine : ∀ q ∈ runs, names q.1.called)
     (fit : ∀ x ∈ xs, x.look = x.flags ∧ x.flags.val &&& 16777216 = 0) :
     StoreGnu.gnu.keys last = StoreGnu.gnu.keys last' ∧
       ∀ k, (inputs runs ps).filter (·.2.1 == k) = (places xs ps').filter (·.2.1 == k) := by
   have ready' : ∀ x ∈ runs.map (·.1), StoreGnu.gnu.Fit x ∧ RunLoop.Trim false x := fun x m => by
     obtain ⟨q,mq,rfl⟩ := List.mem_map.mp m; exact ready q mq
-  refine agree files ?_ (filled_length ser) (RunLoop.gnu_runs honest new par start (by simpa using few) (fun x m => (ready' x m).1) fun x m => (ready' x m).2)
+  have called : ∀ x ∈ runs.map (·.1), names x.called := fun x m => by obtain ⟨q,mq,rfl⟩ := List.mem_map.mp m; exact mine q mq
+  refine agree files ?_ (filled_length ser) (RunLoop.gnu_runs honest new par start (by simpa using few) (fun x m => (ready' x m).1) (fun x m => (ready' x m).2) called)
     (StoreGnu.gnu_laid ser start' room fit)
   have : ∀ {recent out xs ps last}, RunLoop.GnuRuns recent out xs ps last → ps.length = xs.length := fun f => by
     induction f with
@@ -340,18 +341,20 @@ theorem gnu_agree {σ : Type} [Foreign σ] (honest : RunLookup.Honest σ) {runs 
   simpa using this par
 
 /-- LLD mode: the same. -/
-theorem lld_agree {σ : Type} [Foreign σ] (honest : RunLookup.Honest σ) {runs : List (Item × List Item)} {xs : List Item}
+theorem lld_agree {σ : Type} [Foreign σ] {names : Slice Std.U8 → Prop} (honest : RunLookup.Honest σ names) {runs : List (Item × List Item)} {xs : List Item}
     (files : Files StoreLld.lld runs xs) {recent : bald_layout_bin_serial.runs.Recent} {hinted : bald_layout_bin_hinted.HintedSections} {out out' last last' : OutSecs}
     {ps ps' : List (OutputSectionId × Std.U64)} (new : bald_layout_bin_serial.runs.Recent.new = ok recent) (newHints : bald_layout_bin_hinted.HintedSections.new = ok hinted)
     (par : RunLoop.LldRuns hinted recent out (runs.map (·.1)) ps last) (ser : Filled StoreLld.lld (Serial true) out' xs ps' last')
     (start : Start out) (start' : Start out') (few : runs.length < 2^32) (room : xs.length < 2^32)
-    (ready : ∀ q ∈ runs, StoreLld.lld.Fit q.1 ∧ RunLoop.Trim true q.1) (fit : ∀ x ∈ xs, x.look = x.flags ∧ (x.seen = 8#u32 → x.kind = 8#u32)) :
+    (ready : ∀ q ∈ runs, StoreLld.lld.Fit q.1 ∧ RunLoop.Trim true q.1) (mine : ∀ q ∈ runs, names q.1.called)
+    (fit : ∀ x ∈ xs, x.look = x.flags ∧ (x.seen = 8#u32 → x.kind = 8#u32)) :
     StoreLld.lld.keys last = StoreLld.lld.keys last' ∧
       ∀ k, (inputs runs ps).filter (·.2.1 == k) = (places xs ps').filter (·.2.1 == k) := by
   have ready' : ∀ x ∈ runs.map (·.1), StoreLld.lld.Fit x ∧ RunLoop.Trim true x := fun x m => by
     obtain ⟨q,mq,rfl⟩ := List.mem_map.mp m; exact ready q mq
+  have called : ∀ x ∈ runs.map (·.1), names x.called := fun x m => by obtain ⟨q,mq,rfl⟩ := List.mem_map.mp m; exact mine q mq
   refine agree files ?_ (filled_length ser)
-    (RunLoop.lld_runs honest new newHints par start (by simpa using few) (fun x m => (ready' x m).1) fun x m => (ready' x m).2)
+    (RunLoop.lld_runs honest new newHints par start (by simpa using few) (fun x m => (ready' x m).1) (fun x m => (ready' x m).2) called)
     (StoreLld.lld_laid ser start' room fit)
   have : ∀ {hinted recent out xs ps last}, RunLoop.LldRuns hinted recent out xs ps last → ps.length = xs.length := fun f => by
     induction f with

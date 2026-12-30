@@ -1,4 +1,4 @@
-import ImageStageJoin
+import ImageStageEdges
 import ImageStageFewer
 import SystemLinkMeaningFind
 import LinkReferenceCommand
@@ -6,7 +6,7 @@ import LinkReferenceUnfold
 
 /-! Check a layout that Bald writes with `BALD_INTERNAL_TEST_LAYOUT_DUMP` against the claim about this stage. The request
 comes from the inputs and from the tables that earlier stages ask for. `--program` compares the parts of one layout with those that
-`LayoutInput.of` takes from the command, and checks what `ImageStageJoin` assumes about other stages. -/
+`LayoutInput.of` takes from the command, and checks what `ImageStageJoin` and `ImageStageEdges` assume about other stages. -/
 open SystemLink SystemLink.Stages
 
 private structure Dump where
@@ -157,6 +157,20 @@ private def compare (d : Dump) (p : Meaning.Selection) (number : Nat → Nat →
     let own := atoms.filter fun i => p.atoms[i]!.data.name == name
     let there := own.filter fun i => kept.contains (p.atoms[i]!.file,number p.atoms[i]!.file p.atoms[i]!.data.index)
     if !there.isEmpty && there.length != own.length then out := s!"only some parts of {name}"::out
+  -- What `Edged` says about rooms, tables and headers.
+  let room := fun (id : Nat) => ((d.sections.find? fun f => f[0]? == some (toString id)).bind (·[1]?)).getD ""
+  for s in d.pieces do
+    if s.size == 0 || !s.writes || s.thread then continue
+    for name in [".bss",".ldata"] do
+      if (room s.room == name) != (outputName s.name == name) then out := s!"{s.name} is in {room s.room}"::out
+  for (t,id) in d.tables do
+    if t != .dynamic && t != .frameIndex then continue
+    let some f := d.sections.find? fun f => f[0]? == some (toString id) | continue
+    -- Rooms that are not kept have no place.
+    if f[5]? == some "0" && f[8]? != some "0" then out := s!"{room id} is empty"::out
+  if d.names.any fun (n,_) => n == "__ehdr_start" || n == "__executable_start" then
+    for (s,_) in d.headers do
+      if s.kind == 1 && s.offset == 0 && s.filesz < 64+56*d.headers.size then out := "a segment has only some of the headers"::out
   return out.reverse
 
 private def program (path : String) (args : List String) : IO UInt32 := do

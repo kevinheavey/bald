@@ -402,7 +402,7 @@ modules = { Straight = [], LoopRounds = [], PartialLoop = [], DefinedMarker = ["
 roots = ["crate::is_pinned", "crate::keeps_pin", "crate::pin_is_root"]
 include = ["bald_elf_types::_", "bald_elf_abi::_"]
 cases = "SectionClassCases"
-modules = { Straight = [], RelrOctets = [], SectionPins = ["keep_exact", "pinned_exact", "noted", "keeps_pinned", "root_exact", "covers_name", "within_name"] }
+modules = { Straight = [], RelrOctets = [], SectionPins = ["keep_exact", "pinned_exact", "noted", "keeps_pinned", "root_exact", "covers_name", "within_name"], SectionPinsExample = ["example_pinned"] }
 
 [resolve-demand-state]
 roots = ["crate::focus"]
@@ -490,12 +490,12 @@ modules = { Straight = [], IteratorStream = [], ArgumentGroups = ["next_exact", 
 roots = ["crate::coverage::_::new", "crate::coverage::_::prefix", "crate::coverage::_::unwind", "crate::_::copy_changed", "crate::_::take", "crate::_::overwrite", "crate::queue", "crate::is_serial", "crate::_::is_large", "crate::_::is_pending"]
 include = ["bald_layout_merge_types::_", "bald_address_domains::_", "bald_elf_abi::_", "bald_elf_types::_", "bald_output_section_bits::_"]
 cases = "RecordCopyCases"
-modules = { Straight = [], IteratorIndex = [], IteratorStream = [], FileRanges = ["new_exact", "prefix_exact", "unwind_exact"], RecordWrites = ["overwrite_exact", "copy_changed_exact", "pending_exact", "write_pending_exact", "take_exact", "runs_land", "queue_exact", "large_exact", "serial_exact"] }
+modules = { Straight = [], IteratorIndex = [], IteratorStream = [], FileRanges = ["new_exact", "prefix_exact", "unwind_exact"], RecordWrites = ["overwrite_exact", "copy_changed_exact", "pending_exact", "write_pending_exact", "take_exact", "runs_land", "queue_exact", "large_exact", "serial_exact"], RecordWritesExample = ["records_land", "second_waits"] }
 
 [parallel-write]
 roots = ["crate::ordinal_starts", "crate::ordinal_rank", "crate::ordinal_mark", "crate::validate_ordinals"]
 cases = "OrdinalRankCases"
-modules = { MarkHot = [], MarkMask = [], Straight = [], OrdinalRanks = ["starts_exact", "rank_exact", "mark_exact", "validate_exact", "every_slot_once"] }
+modules = { MarkHot = [], MarkMask = [], Straight = [], OrdinalRanks = ["starts_exact", "rank_exact", "mark_exact", "validate_exact", "every_slot_once"], Evaluate = [], OrdinalRankExample = ["items_ranked"] }
 
 [output-apply-types]
 roots = ["bald_layout_placement::PlacementTarget::output_section", "bald_layout_placement::Placement::checked_merge_map", "bald_resolve_types::GlobalValues::get", "bald_input_types::ObjectFile::sym_shndx", "bald_input_types::stored", "bald_reloc_records::Relocations::get", "bald_layout_merge_types::OutputSection::backend_alignment", "bald_resolve_types::Global::name", "bald_layout_merge_types::first_fragment", "bald_layout_types::loaded_header_address", "bald_input_origin::Origin::loaded_before", "bald_input_origin::Origin::extraction_order"]
@@ -505,7 +505,7 @@ types = ["bald_global_name.ShortBytes", "bald_input_decompress.sections.Override
 functions = ["bald_global_name.ShortBytes.get"]
 shared = true
 cases = "BaldStageCases"
-modules = { Straight = [], BaldStageTables = ["output_exact", "merge_exact"], BaldStage = [], BaldStageNames = [], BaldStageLayout = [], BaldStageOutput = [], FrameMap = ["read_only"], FrameStages = ["planned"], FrameTouches = ["records_within", "touches"], BaldStages = [], LiveTables = ["live_of_tables", "live_of_groups", "owned_of_select"], LiveSources = ["part_source", "selected_sorted"], LiveGraph = ["Linking.followed"], LiveRoots = ["Linking.rooted", "Linking.bounded"], LiveExtra = ["Linking.extra"], LiveJoin = ["live_of_bald", "live_sound"], RefusedUses = ["Linking.unmet", "refuses_of"], ScannedRows = ["Linking.scannable", "scan_complete_of"], BaldStageEntries = ["merged_of_tables"], BaldStageSited = ["sited", "sourced", "constant_ids"], TlsParts = ["Selects.kinds", "Selects.unthreaded"], BaldStageBytes = ["stored_exact", "part_bytes", "moved_bytes", "moved_bare"], BaldJoinInputs = [], BaldJoinLayout = [], BoundOptions = ["Bound.extend", "Bound.offers"], BaldStageUses = ["Scanned.ordinary", "Scanned.placed", "address_constant", "usable"], LiveGlobals = ["SweepsGlobals.stays", "Linking.unswept_uses"], BaldStageSpots = ["Spot.of_section", "Spot.of_common", "Spot.of_entry", "whole_part", "Merged.alone", "Merged.whole"], NumberedRows = ["Decoded.readable", "numbered_of_rows"], ConstructorOrder = [], CommandOrder = ["command_order", "in_order"], SectionFields = [], BaldStageFields = ["places_apart", "fields_of_fillings", "applied"], BaldJoinImage = [], ArrangeStage = ["arranged_of_binned", "whole_of_bins"], RunPacking = [], PackedSums = ["sums"], LinkedOrder = ["sorted", "climbs_alone", "climbs_addressed", "linked"], ArrangeRows = ["binned_of_rows"], BaldJoin = ["join"], BaldDriver = ["drives", "driver_equivalent"] }
+modules = { Straight = [], BaldStageTables = ["output_exact", "merge_exact"], BaldStage = [], BaldStageNames = [], BaldStageLayout = [], BaldStageOutput = [], FrameMap = ["read_only"], FrameStages = ["planned"], FrameTouches = ["records_within", "touches"], BaldStages = [], LiveTables = ["live_of_tables", "live_of_groups", "owned_of_select"], LiveSources = ["part_source", "selected_sorted"], LiveGraph = ["Linking.followed"], LiveRoots = ["Linking.rooted", "Linking.bounded"], LiveExtra = ["Linking.extra"], LiveJoin = ["live_of_bald", "live_sound"], RefusedUses = ["Linking.unmet", "refuses_of"], ScannedRows = ["Linking.scannable", "scan_complete_of"], BaldStageEntries = ["merged_of_tables"], BaldStageSited = ["sited", "sourced", "constant_ids"], TlsParts = ["Selects.kinds", "Selects.unthreaded"], BaldStageBytes = ["stored_exact", "part_bytes", "moved_bytes", "moved_bare"], BaldJoinInputs = [], BaldJoinLayout = [], BoundOptions = ["Bound.extend", "Bound.offers"], BaldStageUses = ["Scanned.ordinary", "Scanned.placed", "address_constant", "usable"], LiveGlobals = ["SweepsGlobals.stays", "Linking.unswept_uses"], BaldStageSpots = ["Spot.of_section", "Spot.of_common", "Spot.of_entry", "whole_part", "Merged.alone", "Merged.whole"], NumberedRows = ["Decoded.readable", "numbered_of_rows"], ConstructorOrder = [], CommandOrder = ["command_order", "in_order"], SectionFields = [], BaldStageFields = ["places_apart", "fields_of_fillings", "applied"], BaldJoinImage = [], ArrangeStage = ["arranged_of_binned", "whole_of_bins"], RunPacking = [], PackedSums = ["sums"], LinkedOrder = ["sorted", "climbs_alone", "climbs_addressed", "linked"], ArrangeRows = ["binned_of_rows"], BaldJoin = ["join"], BaldDriver = ["drives", "driver_equivalent"], FrameTouchesExample = ["records_touch"] }
 
 [output-section-headers]
 roots = ["crate::write", "crate::section_names", "crate::_::headers", "crate::_::file_size", "crate::_::count"]
@@ -651,7 +651,7 @@ types = ["anyhow.Error", "bald_input_decompress.sections.Overrides", "bald_input
 functions = ["bald_layout_merge_types.FragMap.fragment_count", "bald_layout_merge_types.FragMap.first_fragment", "bald_layout_merge_types.FragMap.fragments", "bald_layout_merge_types.FragMap.map_offset", "bald_layout_placement.Deletions.remap", "unsupported_section_index", "discarded_section"]
 cases = "SymbolRunsCases"
 uses = ["output-apply-types"]
-modules = { Straight = [], LoopRun = [], LoopRounds = [], SymbolValues = ["last_exact", "absolute", "placed", "merged"], SymbolStage = ["whole", "entry", "whole_of_spots", "address_of_spots", "rows_of_tables", "entry_of_tables"], SymbolRuns = ["count_exact", "starts_exact", "run_exact", "take_exact", "taken_in_order", "all_chunks"] }
+modules = { Straight = [], LoopRun = [], LoopRounds = [], SymbolValues = ["last_exact", "absolute", "placed", "merged"], ResolverHome = ["own"], ResolverHomeExample = ["resolver"], SymbolStage = ["whole", "entry", "whole_of_spots", "address_of_spots", "rows_of_tables", "entry_of_tables"], SymbolRuns = ["count_exact", "starts_exact", "run_exact", "take_exact", "taken_in_order", "all_chunks"] }
 
 [layout-local-value]
 roots = ["crate::eager::visit"]
@@ -732,7 +732,7 @@ include = ["bald_elf_abi::_", "bald_elf_types::_", "bald_input_types::is_eh_fram
 opaque = ["bald_layout_bin_names::is_crt_list_file"]
 cases = "KeptTextCases"
 seconds = 450
-modules = { Straight = [], KeptText = ["default_exact"], KeptHint = ["hint_exact"] }
+modules = { Straight = [], KeptText = ["default_exact"], KeptHint = ["hint_exact"], TextPrefixExample = ["example_kept", "example_hint"] }
 
 [atomic-write]
 roots = ["crate::publish"]
@@ -743,7 +743,7 @@ modules = { Straight = [], PublishOnce = ["uncreated", "unwritten", "exchanged",
 roots = ["crate::got::rewrite_out_of_reach", "crate::got::needs_mov_fallback"]
 include = ["bald_x86_got_relax::_", "bald_output_apply_util::_", "bald_arithmetic::_"]
 cases = "MovFallbackCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], MovFallback = ["check_exact", "fast_path_agrees", "legacy_exact"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], MovFallback = ["check_exact", "fast_path_agrees", "legacy_exact"], MovFallbackExample = ["near_", "far_"] }
 
 [output-apply-i386]
 roots = ["crate::site::_::write", "crate::site::_::from_use", "crate::got32_field", "bald_elf_i386::got32_use"]
@@ -790,7 +790,7 @@ roots = ["crate::required::visit_missing", "crate::required::satisfied", "crate:
 include = ["bald_resolve_types::_", "bald_input_types::_", "bald_elf_types::_", "bald_dso_definitions::DsoSym", "bald_dso_definitions::_::import_type", "bald_dynamic::SharedObject", "bald_dynamic::DsoRef", "bald_dynamic::DsoRefKind", "bald_dynamic::_::eq"]
 arbitrary = true
 cases = "RequiredNamesCases"
-modules = { LoopRounds = [], RequiredNames = ["reports", "provided"], Straight = [], IteratorStream = [], FindMap = [], ParseRun = [], RetainedLibrary = ["reselected", "settled"], SkippedLibraries = ["search_exact", "choose_same", "skipping", "choose_takes", "settles", "settles_open"], RetainedWitness = ["Example.settled_holds", "Example.settles_holds", "Example.skipping_holds"] }
+modules = { LoopRounds = [], RequiredNames = ["reports", "provided"], Straight = [], IteratorStream = [], FindMap = [], ParseRun = [], RetainedLibrary = ["reselected", "settled"], SkippedLibraries = ["search_exact", "choose_same", "skipping", "choose_takes", "settles", "settles_open"], RetainedWitness = ["Example.settled_holds", "Example.settles_holds", "Example.skipping_holds", "Example.settles_open_holds", "Example.reports_holds"] }
 
 [layout-dyn-info]
 roots = ["crate::dynsym::name_symbols", "crate::dynsym::insert_participating", "crate::dynsym::import_groups", "crate::dynsym::symbol_order", "crate::dynsym::base_name", "crate::dynsym::name_in_parallel"]
@@ -902,7 +902,7 @@ roots = ["crate::lookup::_::place", "crate::lookup::_::merge_type", "crate::look
 include = ["bald_arithmetic::_", "bald_layout_bin_names::_", "bald_layout_section_init::_", "bald_elf_types::_", "bald_layout_bin_script::ContribRank", "bald_layout_bin_script::_::eq", "bald_layout_bin_script::_::spec", "bald_script_sections::InputSpecId", "bald_script_sections::_::eq", "bald_script_sections::_::from_u32", "bald_script_sections::_::get"]
 opaque = ["crate::lookup::same_name", "crate::Chunks", "crate::_::push", "crate::_::as_slice", "crate::_::as_mut_slice"]
 cases = "ChunkTypesCases"
-modules = { Straight = [], FoldedNames = ["folded_exact"], ChunkTypes = ["merge_exact", "grouping", "uniform", "classified", "found", "folded_arrays_match"], ChunkKeys = ["keys_exact"], ChunkOwners = [], ChunkSearch = ["first_run_exact"], ChunkTable = ["inserted_exact"], ClassWords = ["read_back"], RunPacking = ["placeAll_exact"], AlignUp = [], ChunkRuns = ["reserve_exact", "choose_exact", "holds_next", "holds_first"], RunTypes = ["fill_type"], ChunkMarks = [], ChunkPlaces = ["place_exact", "in_order", "one_pass", "placed_empty"] }
+modules = { Straight = [], FoldedNames = ["folded_exact"], ChunkTypes = ["merge_exact", "grouping", "uniform", "classified", "found", "folded_arrays_match"], ChunkKeys = ["keys_exact"], ChunkOwners = [], ChunkSearch = ["first_run_exact"], ChunkTable = ["inserted_exact"], ClassWords = ["read_back"], RunPacking = ["placeAll_exact"], AlignUp = [], ChunkRuns = ["reserve_exact", "choose_exact", "holds_next", "holds_first"], RunTypes = ["fill_type"], ChunkMarks = [], ChunkPlaces = ["place_exact", "in_order", "one_pass", "placed_empty"], ChunkExample = ["example_runs", "example_first", "example_words", "example_type", "example_folded"] }
 
 [elf-stack-policy]
 roots = ["crate::default_execstack", "crate::verdict", "crate::note"]
@@ -1264,13 +1264,13 @@ roots = ["crate::_::section", "crate::_::new"]
 include = ["bald_layout_script_types::OutSecs", "bald_layout_script_types::_::get_lld_sec", "bald_layout_script_types::_::get_sec_for", "bald_layout_script_types::NAMED_FLAGS", "bald_layout_script_types::_::add_lld_sec", "bald_layout_script_types::_::bound_or_added", "bald_layout_merge_types::_", "bald_output_section_bits::_", "bald_address_domains::_", "bald_layout_section_init::_", "bald_elf_types::_", "bald_section_hints::HintedName", "bald_section_hints::_::index"]
 functions = ["bald_section_hints.HintedName.bytes"]
 cases = "HintedNamesCases"
-modules = { Straight = [], HintedNames = ["lookup_exact", "new_exact", "section_exact", "requests_exact", "same_as_ordinary"] }
+modules = { Straight = [], HintedNames = ["lookup_exact", "new_exact", "section_exact", "requests_exact", "same_as_ordinary"], HintedNamesExample = ["example_hints"] }
 
 [layout-default-names]
 include = ["bald_elf_types::_"]
 roots = ["crate::output_name", "crate::gnu_extra_output_name", "crate::small_name"]
 cases = "OutputNamesCases"
-modules = { Straight = [], OutputNames = ["collector_exact", "output_name_exact", "canonical_exact"], GnuNames = ["gnu_exact", "small_exact"] }
+modules = { Straight = [], OutputNames = ["collector_exact", "output_name_exact", "canonical_exact"], GnuNames = ["gnu_exact", "small_exact"], OutputNamesExample = ["example_name"] }
 
 [layout-bin-names]
 roots = ["crate::default_orphan_name"]
@@ -1279,7 +1279,7 @@ functions = ["bald_layout_default_names.small_name", "bald_layout_default_names.
 opaque = ["crate::is_crt_list_file"]
 cases = "OrphanNamesCases"
 uses = ["layout-default-names"]
-modules = { Straight = [], OrphanNames = ["orphan_exact", "Titled.exact"] }
+modules = { Straight = [], OrphanNames = ["orphan_exact", "Titled.exact"], OrphanNamesExample = ["example_title"] }
 
 [layout-script-order]
 roots = ["crate::rank::section_rank"]
@@ -1312,7 +1312,7 @@ roots = ["crate::pack_section"]
 include = ["bald_input_types::SectionId", "bald_input_types::InputSectionId", "bald_input_types::ComdatGroupId", "bald_input_types::SectionNameLength", "bald_input_types::CacheRecordId", "bald_input_types::FileId", "bald_input_types::_::section", "bald_input_types::_::index", "bald_input_types::_::section_geometry", "bald_elf_abi::_", "bald_elf_types::_", "bald_id::_", "bald_arithmetic::_", "bald_layout_bin_chunks::PackedClass", "bald_layout_bin_chunks::_::new", "bald_layout_bin_chunks::_::get", "bald_layout_bin_chunks::_::MAX_CHUNKS", "bald_layout_bin_chunks::_::NORMAL", "bald_layout_bin_chunks::PRIVATE_FLAGS", "bald_layout_bin_chunks::SecClass", "bald_layout_bin_chunks::ChunkId", "bald_layout_bin_chunks::FileMergeId", "bald_layout_bin_chunks::_::from_usize_unchecked", "bald_layout_bin_names::FoldedSection", "bald_layout_bin_names::_::classify", "bald_layout_bin_names::section_prefix", "bald_layout_default_names::section_prefix", "bald_layout_bin_script::ContribRank", "bald_layout_bin_script::_::spec", "bald_script_sections::InputSpecId", "bald_script_sections::_::from_u32", "bald_script_sections::_::get"]
 arbitrary = true
 cases = "PackedInputCases"
-modules = { Straight = [], RunPacking = [], AlignUp = [], PackedInput = ["packed_exact"] }
+modules = { Straight = [], RunPacking = [], AlignUp = [], PackedInput = ["packed_exact"], PackedInputExample = ["example_packed"] }
 
 [layout-bin-classify.models]
 "Str.Insts.CoreFmtDebug.fmt" = "fail"
@@ -1330,7 +1330,7 @@ types = ["bald_layout_placement.SortedRebases", "anyhow.Error", "bald_input_deco
 functions = ["slot_advance", "bald_input_decompress.sections.Overrides.geometry"]
 models = { "bald_parallel_write.par_flatten" = "fun _ parts => bald_par.vec (parts.val.flatMap (·.val))", "Bool.Insts.CoreCmpOrd.max" = "fun a b => ok (a || b)" }
 cases = "StoredOffsetsCases"
-modules = { Straight = [], LoopRounds = [], IteratorStream = [], StoredOffsets = ["store_exact"], StoredRows = ["writes_exact", "rows_exact"], LinkedSort = ["sort_exact", "less", "key_address"], LaidOut = ["geometry_exact", "lay_out_exact", "lay_out_reordered_exact"], GnuTextSort = ["inputs_exact", "held_iff", "held_once"] }
+modules = { Straight = [], LoopRounds = [], IteratorStream = [], StoredOffsets = ["store_exact"], StoredRows = ["writes_exact", "rows_exact"], LinkedSort = ["sort_exact", "less", "key_address"], LaidOut = ["geometry_exact", "lay_out_exact", "lay_out_reordered_exact"], GnuTextSort = ["inputs_exact", "inputs_end", "held_iff", "held_once"], LaidOutEnds = ["lay_out_ends", "lay_out_reordered_ends"], LaidOutExample = ["example_laid", "example_reordered", "example_linked", "example_inputs"] }
 
 [layout-default-order]
 roots = ["crate::arrange"]
@@ -1359,7 +1359,7 @@ include = ["bald_elf_types::_", "bald_layout_control::_", "bald_layout_merge_typ
 opaque = ["crate::general"]
 arbitrary = true
 cases = "OrdinaryOrderCases"
-modules = { Straight = [], LoopRun = [], NoteRanks = ["ranked", "closure_ranked"], OrdinaryOrder = ["order_route", "rules_route", "sections_route"] }
+modules = { Straight = [], LoopRun = [], NoteRanks = ["ranked", "closure_ranked"], OrdinaryOrder = ["order_route", "rules_route", "sections_route"], StoredZeros = ["zeros_step", "example_zeros"] }
 
 # The section that PT_INTERP describes.
 [layout-script-phdr-members]
@@ -1369,7 +1369,7 @@ include = ["bald_layout_merge_types::OutputSection", "bald_layout_merge_types::O
 opaque = ["crate::has_input_bytes"]
 arbitrary = true
 cases = "InterpreterCases"
-modules = { Straight = [], LoopRun = [], Interpreter = ["loaded"] }
+modules = { Straight = [], LoopRun = [], Interpreter = ["loaded"], InterpreterExample = ["example_loader", "example_static"] }
 
 [layout-section-overlap]
 roots = ["crate::make_room", "crate::check_sections", "crate::header_table", "bald_layout_segments::headers::has_phdr_header"]
@@ -1403,7 +1403,7 @@ include = ["bald_input_types::ObjectFile", "bald_input_types::InputSectionId", "
 types = ["bald_input_decompress.sections.Overrides", "bald_input_facts.section_sizes.SectionSizes", "bald_input_facts.symbol_features.SymbolFeatures", "bald_input_origin.Origin", "bald_input_relocations.lazy.LazyRelocations", "bald_input_relocations.RelaTables", "bald_input_storage.LinkStorage", "bald_input_types.ComdatGroupId", "bald_input_types.SectionNameLength", "bald_input_types.CacheRecordId", "bald_section_class.SectionClass", "bald_section_class.features.NameFlags", "bald_section_class.features.SectionFeatures"]
 functions = ["bald_input_types.ObjectFile.section_name"]
 cases = "GnuTextCases"
-modules = { TextNames = ["names_exact"] }
+modules = { Straight = [], TextNames = ["names_exact", "names_end"], TextNamesExample = ["example_names"] }
 
 # The inputs that wait while the linker sizes its own bytes in their sections. `place_after` puts them back; it takes tables of mutable borrows, which Aeneas doesn't translate.
 # The names of the linker's own sections stay arbitrary: the theorem holds for every table, and Lean needs more than 13 GB to read this one as Aeneas writes it.
@@ -1431,7 +1431,7 @@ include = ["bald_arithmetic::_", "bald_input_types::GlobalId", "bald_layout_merg
 types = ["bald_layout_merge_types.SectionOrigin"]
 models = { "anyhow.Error" = "Unit" }
 cases = "CommonPackCases"
-modules = { Straight = [], RunPacking = ["placeAll_exact"], AlignUp = [], LoopRounds = [], CommonPack = ["pack_exact"], CommonBlock = ["block_exact"] }
+modules = { Straight = [], RunPacking = ["placeAll_exact"], AlignUp = [], LoopRounds = [], CommonPack = ["pack_exact"], CommonBlock = ["block_exact"], CommonStep = ["block_step", "example_block"] }
 
 [layout-bin-serial]
 seconds = 390
@@ -1441,13 +1441,13 @@ include = ["bald_layout_bin_hinted::_", "bald_section_hints::HintedName", "bald_
 opaque = ["crate::runs::spot", "crate::runs::packed"]
 functions = ["runs.spot", "bald_section_hints.HintedName.from_output", "bald_section_hints.HintedName.bytes"]
 cases = "SectionAppendCases"
-modules = { Straight = [], RunPacking = ["placeAll_exact"], AlignUp = [], SectionAppend = ["append_exact", "filled_apart"], LoopRounds = [], OffsetAssign = ["assign_exact", "assign_apart"], OutputLookup = ["compatible_exact", "same_class_exact", "get_exact", "binned_exact", "order_exact", "binned_total"], NamesApart = ["names_apart"], StoreInput = ["add_exact", "store_exact", "store_kind", "holds_step"], StoreLink = ["next_stands", "filled_stands", "filled_laid", "laid_unique", "next_exact"], StoreGnu = ["gnu_rule", "gnu_laid"], BinRows = ["key_together", "meets", "zeros", "permits"], BinOrderKeys = ["orderKeys"], BinFills = ["fills", "once"], BinDelivers = ["holds_align", "rows_of_delivered"], RoomNames = ["called", "unclaimed"], ConstructorOrder = [], ArrayRows = [], DeliverSteps = ["family_together", "arrays_delivered", "room_appended", "places_appended"], DeliverRoutines = ["routines_delivered"], PlacedRows = ["placed_exact", "row_spot"], TableRows = ["slots_binned", "rows_binned", "spots", "tables"], SerialRows = ["write_exact", "filed_rows", "serial_exact", "row_kept"], SortedRows = ["rows_sorted"], PlacedClasses = ["class_placed"], StoreLld = ["lld_rule", "lld_laid"], RunLookup = ["new_remembers", "gnu_same", "new_hints", "lld_same"], RunLoop = ["run_took", "gnu_runs", "lld_runs"], ThreadSections = ["alike", "serial_checks", "run_checks"], RunMembers = ["files_append", "runs_open", "gnu_agree", "lld_agree"], FileRuns = ["file_exact", "gnu_fits", "lld_fits", "gnu_ready", "lld_ready"], RunKinds = ["file_pure", "members_alike", "gnu_alike"], CommonRows = ["block_spots"], SharedSections = ["Kept.gathered", "Kept.spare", "Kept.usual", "Kept.alone", "Kept.lodged", "Kept.routine"], LeftOut = ["Decoded.has", "Understood.left"], ArrangeClaims = ["whole", "numbered"], RowNames = ["array_name", "unframed_inputs", "request_name"], RowOrigin = ["original_name", "selected_ids", "bound_ids"], ArrangeInputs = ["Ran.counted_once", "Ran.counted_iff", "Ran.counted_exact", "Ran.leading", "Ran.thin", "Ran.follows", "Ran.ordinary"], ArrangeArrays = ["Ran.array_inputs"], ReadsCheck = ["reads"], SharedObjects = ["both_read"], SharedCommand = ["arguments"], ArrangeWitness = ["example_runs", "example_holds"], PlacedWitness = ["merged", "arranged", "addressed", "understood", "placed"], SharedBytes = ["filled"], OutputWitness = ["complete", "witness_meets"], LayoutContents = ["packed"], LayoutKinds = ["toned", "in_order"], LinkedRows = ["rows_packed"] }
+modules = { Straight = [], RunPacking = ["placeAll_exact"], AlignUp = [], SectionAppend = ["append_exact", "filled_apart"], LoopRounds = [], OffsetAssign = ["assign_exact", "assign_apart"], OutputLookup = ["compatible_exact", "same_class_exact", "get_exact", "binned_exact", "order_exact", "binned_total"], NamesApart = ["names_apart"], StoreInput = ["add_exact", "store_exact", "store_kind", "holds_step"], StoreLink = ["next_stands", "filled_stands", "filled_laid", "laid_unique", "next_exact"], StoreGnu = ["gnu_rule", "gnu_laid"], BinRows = ["key_together", "meets", "zeros", "permits"], BinOrderKeys = ["orderKeys"], BinFills = ["fills", "once"], BinDelivers = ["holds_align", "rows_of_delivered"], RoomNames = ["called", "unclaimed"], ConstructorOrder = [], ArrayRows = [], DeliverSteps = ["family_together", "arrays_delivered", "room_appended", "places_appended"], DeliverRoutines = ["routines_delivered"], PlacedRows = ["placed_exact", "row_spot"], TableRows = ["slots_binned", "rows_binned", "spots", "tables"], SerialRows = ["write_exact", "filed_rows", "serial_exact", "row_kept"], SortedRows = ["rows_sorted"], PlacedClasses = ["class_placed"], StoreLld = ["lld_rule", "lld_laid"], RunLookup = ["new_remembers", "gnu_same", "new_hints", "lld_same"], RunLoop = ["run_took", "gnu_runs", "lld_runs"], ThreadSections = ["alike", "serial_checks", "run_checks"], RunMembers = ["files_append", "runs_open", "gnu_agree", "lld_agree"], FileRuns = ["file_exact", "gnu_fits", "lld_fits", "gnu_ready", "lld_ready"], RunKinds = ["file_pure", "members_alike", "gnu_alike"], CommonRows = ["block_spots"], SharedSections = ["Kept.gathered", "Kept.spare", "Kept.usual", "Kept.alone", "Kept.lodged", "Kept.routine"], LeftOut = ["Decoded.has", "Understood.left"], ArrangeClaims = ["whole", "numbered"], RowNames = ["array_name", "unframed_inputs", "request_name"], RowOrigin = ["original_name", "selected_ids", "bound_ids"], ArrangeInputs = ["Ran.counted_once", "Ran.counted_iff", "Ran.counted_exact", "Ran.leading", "Ran.thin", "Ran.follows", "Ran.ordinary"], ArrangeArrays = ["Ran.array_inputs"], ReadsCheck = ["reads"], SharedObjects = ["both_read"], SharedCommand = ["arguments"], ArrangeWitness = ["example_runs", "example_holds"], PlacedWitness = ["merged", "arranged", "addressed", "understood", "placed"], SharedBytes = ["filled"], OutputWitness = ["complete", "witness_meets"], LayoutContents = ["packed"], LayoutKinds = ["toned", "in_order"], LinkedRows = ["rows_packed"], StageExamples = ["rows_numbered", "owners_kept", "code_selected", "spots_found", "layout_found", "files_in_order"], LaidExample = ["example_unclaimed", "example_packed", "example_toned"], BinnerEnds = ["serial_ends", "runs_end", "gnu_caches", "lld_caches"], BinnerExample = ["example_gnu", "example_lld"], StoreExample = ["example_next", "example_order", "example_filled", "example_fills", "example_once", "example_bins", "example_serial", "example_kept", "example_common", "example_arrays", "example_class"], SortedExample = ["example_sorted", "example_records"] }
 
 [got-reach]
 roots = ["crate::x86_in_reach", "bald_x86_got_relax::classify_gotpcrel_for", "bald_x86_got_relax::gotpcrel_reach", "bald_x86_got_relax::rewrite_immediate"]
 include = ["bald_x86_got_relax::_", "bald_elf_types::R_X86_64_CODE_4_GOTPCRELX", "bald_elf_types::R_X86_64_GOTPCREL", "bald_elf_types::R_X86_64_GOTPCRELX", "bald_elf_types::R_X86_64_REX_GOTPCRELX"]
 cases = "GotCases"
-modules = { Straight = [], GotForms = ["classify_exact"], GotRange = ["reach_exact"], GotScan = ["in_reach_exact", "scan_covers", "legacy_exact"], GotRewrite = ["classified", "rewrite_exact"] }
+modules = { Straight = [], GotForms = ["classify_exact"], GotRange = ["reach_exact"], GotScan = ["in_reach_exact", "scan_covers", "legacy_exact"], GotRewrite = ["classified", "rewrite_exact"], GotReachExample = ["add_classified", "add_rewritten", "legacy_reaches", "still_reaches"] }
 
 [output-apply-x86-64-section]
 seconds = 620
@@ -1570,7 +1570,7 @@ functions = [
     "bald_output_apply_errors.bad_symbol",
 ]
 cases = "X86ApplyCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], ApplyStore = [], ApplyValue = [], ApplyFields = [], ApplyRule = ["written"], FieldsWritten = ["field_written"], ApplyEdit = [], ApplyTls = ["gd_small", "gd_large", "gd_form", "general_dynamic"], ApplyTlsForms = [], ApplyTlsWritten = ["initial_exec", "descriptor", "descriptor_call"], ApplyTlsModule = ["local_dynamic"], ApplyTlsSlot = ["keeps_offset", "keeps_index", "keeps_descriptor", "general_dynamic_slot", "descriptor_slot"], ApplyGot = ["relax_load", "relax_call", "relax_jump", "relax_immediate", "relax_load_immediate", "keep_load", "keep_arithmetic", "keep_branch", "direct_written"], ParseRun = [], GotForms = [], GotRange = [], GotRewrite = [], GotWritten = [], GotOperand = ["operand"], GotRight = ["load_run", "relaxed_field"], ApplyStatic = ["fixed_finds"], ApplyRow = ["store_written"], ApplyPlain = ["field_step"], ApplyMerged = ["general_merged", "merged_written", "row_erased", "row_flipped", "row_applied"], ApplyAbsent = ["row_quiet", "absent_step"], LinkBytes = [], LinkFields = [], ApplyRun = ["Turns.run"], SectionFields = [], ApplySection = ["section_written", "section_planned"], ApplyImage = ["new_settled", "static_known"], ApplyRefuse = ["refused"], ApplyDecide = ["short_refused", "section_decided"], FieldsExample = ["call_written"], GotGoes = ["goes"], FileRows = [], GotProgram = [], GotExample = ["accepted"], ThreadWritten = ["distance", "general_right", "general_slot_right", "initial_right", "descriptor_right", "descriptor_slot_right", "descriptor_call_right", "module_right"], ThreadProgram = [], ThreadLoadExample = ["thread_accepted"], SectionSteps = ["All.run"], SectionRight = ["All.right"], SectionKinds = ["got_step", "got_right"], SectionWords = ["word_step", "word_right", "thread_right"], SectionThreads = ["thread_kind", "call_kind", "thread_step", "thread_changed"], ForeignFields = [], SectionProgram = [], SectionExample = ["section_right"], ApplyDeferred = ["value_deferred", "section_deferred"], ApplyClaims = ["claim"], DriverFieldTransfer = ["checked", "published", "transfer"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], ApplyStore = [], ApplyValue = [], ApplyFields = [], ApplyRule = ["written"], FieldsWritten = ["field_written"], ApplyEdit = [], ApplyTls = ["gd_small", "gd_large", "gd_form", "general_dynamic"], ApplyTlsForms = [], ApplyTlsWritten = ["initial_exec", "descriptor", "descriptor_scan", "descriptor_call", "descriptor_call_kept"], ApplyTlsModule = ["local_dynamic"], ApplyTlsSlot = ["keeps_offset", "keeps_index", "keeps_descriptor", "general_dynamic_slot", "descriptor_slot"], ApplyGot = ["relax_load", "relax_call", "relax_jump", "relax_immediate", "relax_load_immediate", "keep_load", "keep_arithmetic", "keep_branch", "direct_written"], ParseRun = [], GotForms = [], GotRange = [], GotRewrite = [], GotWritten = [], GotOperand = ["operand"], GotRight = ["load_run", "relaxed_field"], ApplyStatic = ["fixed_finds"], ApplyRow = ["store_written"], ApplyPlain = ["field_step"], ApplyMerged = ["general_merged", "merged_written", "row_erased", "row_flipped", "row_applied"], ApplyAbsent = ["row_quiet", "absent_step"], LinkBytes = [], LinkFields = [], ApplyRun = ["Turns.run"], SectionFields = [], ApplySection = ["section_written", "section_planned"], ApplyImage = ["new_settled", "static_known"], ApplyRefuse = ["refused"], ApplyDecide = ["short_refused", "section_decided"], FieldsExample = ["call_written", "call_field"], GotGoes = ["goes"], FileRows = [], GotProgram = [], GotExample = ["accepted"], ThreadWritten = ["distance", "general_right", "general_slot_right", "initial_right", "descriptor_right", "descriptor_slot_right", "descriptor_call_right", "module_right", "descriptor_base_right"], ThreadProgram = [], ThreadLoadExample = ["thread_accepted"], SectionSteps = ["All.run"], SectionRight = ["All.right"], ApplyGoes = ["Imported.taken", "Goes.field", "pointer_stored"], SectionKinds = ["got_step", "got_right"], SectionWords = ["word_step", "goes_step", "pointer_step", "pointer_right", "word_right", "thread_right"], SectionThreads = ["thread_kind", "call_kind", "thread_step", "thread_changed", "call_right"], ForeignFields = [], SectionProgram = [], SectionRecords = [], SectionExample = ["section_right"], GoesExample = ["both_taken"], GotKeptExample = ["kept", "compared"], GotWords = [], SectionSlots = ["slot_right", "address_right", "distance_right"], SlotsProgram = [], SlotsExample = ["kept_right"], AccessProgram = [], AccessExample = ["accesses_right"], LibraryExample = ["uses_distance", "keeps_entry"], ApplyDeferred = ["value_deferred", "section_deferred"], ApplyClaims = ["claim"], DriverFieldTransfer = ["checked", "published", "transfer"], RowExample = ["call_row", "load_direct"], DeletedExample = ["jump_deleted", "state_settled", "open_refused"], SectionTable = ["All.of_table", "table_right"], SectionStatic = ["static_section"], StaticKinds = ["Plainfield.handled", "Direct.handled", "Offset.handled"], PlainProgram = [], StaticExample = ["call_handled", "code_right"], KindsExample = ["address_handled", "distance_handled", "kinds_right"] }
 
 [output-apply-x86-64-section.models]
 # The text of an error, which no theorem reads.
@@ -1593,7 +1593,7 @@ include = ["bald_input_types::_", "bald_input_origin::Origin", "bald_input_origi
 types = ["bald_global_name.ShortBytes", "bald_input_decompress.sections.Overrides", "bald_input_facts.section_sizes.SectionSizes", "bald_input_facts.symbol_features.SymbolFeatures", "bald_input_relocations.lazy.LazyRelocations", "bald_input_relocations.RelaTables", "bald_input_storage.LinkStorage", "bald_section_class.SectionClass", "bald_section_class.features.NameFlags", "bald_section_class.features.SectionFeatures"]
 functions = ["bald_section_class.features.SectionFeatures.has_excluded", "bald_global_name.ShortBytes.new"]
 cases = "SymbolStepCases"
-modules = { Straight = [], SymbolStep = ["step_exact"], SymbolWalk = ["settled"], SymbolWinner = ["winner_exact"], SymbolWanted = ["symbol_needs"], ShardWalk = ["walk_exact", "walk_named"], PartialLoop = [], FirstWrites = ["new_fits", "get_exact", "finish_exact"], ShardTable = ["number_exact", "name_exact", "excludes_exact", "table_lawful", "region_exact"], ShardWinner = ["shard_exact"], WalkKinds = ["walk_kinds", "walk_own"], BindRows = ["FileByFile.lists", "SameName.lists", "SameName.has", "SameName.exact"], BindObjects = ["OneObject.same", "Objects.winner"], BindVisits = ["Occurs.visits", "Files.winners", "Files.plain"], BindDefinition = ["Together.definition"], WalkVisible = ["merged_exact", "visible_exact", "walk_visible", "region_visible"], WalkNoted = ["noted_exact"], SymbolStepCases = [], WasmRun = [], RunForward = [], WalkVisibleExample = ["hidden"], WalkNotedExample = ["both"], SystemWinner = ["system_exact"], SystemNames = ["SameFiles.same", "system_names"], SystemObjects = ["ReadBoth.same", "ReadAll.files", "ReadAll.winners"], SystemNamesExample = ["agrees"], ReadsCheck = ["reads"], SharedObjects = ["both_read"], SystemObjectsExample = ["agrees_files"] }
+modules = { Straight = [], SymbolStep = ["step_exact"], SymbolWalk = ["settled"], SymbolWinner = ["winner_exact"], SymbolWanted = ["symbol_needs"], ShardWalk = ["walk_exact", "walk_named"], PartialLoop = [], FirstWrites = ["new_fits", "get_exact", "finish_exact"], ShardTable = ["number_exact", "name_exact", "excludes_exact", "table_lawful", "region_exact"], ShardWinner = ["shard_exact"], WalkKinds = ["walk_kinds", "walk_own"], BindRows = ["FileByFile.lists", "SameName.lists", "SameName.has", "SameName.exact"], BindObjects = ["OneObject.same", "Objects.winner"], BindVisits = ["Occurs.visits", "Files.winners", "Files.plain"], BindDefinition = ["Together.definition"], WalkVisible = ["merged_exact", "visible_exact", "walk_visible", "region_visible"], WalkNoted = ["noted_exact"], SymbolStepCases = [], WasmRun = [], RunForward = [], WalkVisibleExample = ["hidden", "region_hidden"], WalkNotedExample = ["both"], SystemWinner = ["system_exact"], SystemNames = ["SameFiles.same", "system_names"], SystemObjects = ["ReadBoth.same", "ReadAll.files", "ReadAll.winners"], SystemNamesExample = ["agrees"], ReadsCheck = ["reads"], SharedObjects = ["both_read"], SystemObjectsExample = ["agrees_files"] }
 
 # A slot of a symbol says what it holds before the walk, and in which number the walk turns that. Reading memory that
 # nothing wrote fails.
@@ -1643,13 +1643,13 @@ include = ["bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types:
 opaque = ["bald_layout_script_input_order::tree_order"]
 parallel = true
 cases = "ConstructorOrderCases"
-modules = { Straight = [], LoopRounds = [], ConstructorLists = ["lists_exact"], ConstructorOrder = ["Below.away", "sorted_first"], ConstructorSort = ["below_exact", "sort_exact"], ArrayRows = ["sorted_index"] }
+modules = { Straight = [], LoopRounds = [], ConstructorLists = ["lists_exact"], ConstructorOrder = ["Below.away", "sorted_first"], ConstructorSort = ["below_exact", "sort_exact"], ArrayRows = ["sorted_index"], ConstructorExample = ["example_lists", "example_order"] }
 
 [layout-script-input-order]
 roots = ["crate::init_priority_of", "crate::compare_sections"]
 include = ["bald_script_sort_kind::_"]
 cases = "InitPrioritiesCases"
-modules = { Straight = [], LoopRounds = [], InitPriorities = ["decimal_exact", "priority_exact", "suffix_exact", "number_read"], PartialLoop = [], SectionSorts = ["order_exact"] }
+modules = { Straight = [], LoopRounds = [], InitPriorities = ["decimal_exact", "priority_exact", "suffix_exact", "number_read"], PartialLoop = [], SectionSorts = ["order_exact"], PrioritiesExample = ["example_number", "example_sorted"] }
 
 [layout-script-input-order.models]
 "core.cmp.Ordering.reverse" = "fun o => ok o.swap"
@@ -1680,7 +1680,7 @@ types = [
 ]
 functions = ["got.add_site"]
 cases = "GotTableCases"
-modules = { Straight = [], LoopRounds = [], FirstUses = [], SlotPlaces = [], LoopRun = [], AllPaths = [], MapLooks = [], GotLookup = ["get_exact"], GotAdds = ["add_exact"], GotRows = ["Holds.add"], GotStream = ["Holds.stream"], GotMerge = ["merged"], ParseRun = [], IfuncSlots = ["added", "marked", "stubs_shared", "one_address", "one_address_holds", "retained"], IfuncPlaces = ["shared", "shared_once"], IfuncShares = ["one_noted", "link_shares", "link_gathers"], ParseLoops = [], IfuncOrigins = ["definition_ok", "place_ok", "one_function"], OriginWitness = ["one_function_holds"], MergeWitness = ["merged_holds"], SharesWitness = ["link_holds"], GotLink = ["link_merged", "Holds.has"], GotLinkWitness = ["link_merged_holds"], SlotUnion = ["joined_all", "united"], SlotUnionWitness = ["united_holds"], LldStubs = ["unified", "shared_lld", "one_slot_lld", "ranked"], IfuncAssign = ["assigned"], IfuncWords = ["words_exact"], IfuncProjection = ["valid_rows", "ranked_valid"] }
+modules = { Straight = [], LoopRounds = [], FirstUses = [], SlotPlaces = [], LoopRun = [], AllPaths = [], MapLooks = [], GotLookup = ["get_exact"], GotAdds = ["add_exact"], GotRows = ["Holds.add"], GotStream = ["Holds.stream"], GotMerge = ["merged"], ParseRun = [], IfuncSlots = ["added", "marked", "stubs_shared", "one_address", "one_address_holds", "retained"], IfuncPlaces = ["shared", "shared_once"], IfuncShares = ["one_noted", "link_shares", "link_gathers"], ParseLoops = [], IfuncOrigins = ["definition_ok", "place_ok", "one_function"], OriginWitness = ["one_function_holds"], MergeWitness = ["merged_holds"], SharesWitness = ["link_holds"], GotLink = ["link_merged", "Holds.has"], GotLinkWitness = ["link_merged_holds"], SlotUnion = ["joined_all", "united"], SlotUnionWitness = ["united_holds"], LldStubs = ["unified", "shared_lld", "one_slot_lld", "ranked"], IfuncAssign = ["assigned"], IfuncWords = ["words_exact"], IfuncProjection = ["valid_rows", "ranked_valid"], IfuncTablesExample = ["places_right", "kept", "words_shared", "joined_lld"] }
 
 [layout-ifunc-aliases.models]
 # Visit each key once in the map's iteration order.
@@ -1830,7 +1830,7 @@ include = ["bald_input_types::DsoId", "bald_input_types::_::index", "bald_input_
 types = ["bald_dso_definitions.Definitions", "bald_layout_dyn_demand.provided.Provided"]
 functions = ["bald_dynamic.SharedObject.definition", "bald_dynamic.SharedObject.displaces_common", "bald_layout_dyn_demand.provided.DemandState.is_provided"]
 cases = "WantedNamesCases"
-modules = { Straight = [], IteratorStream = [], MapLooks = [], WantedNames = ["applied"], WantedNamesCases = [], WantedNamesExample = ["Example.applies"] }
+modules = { Straight = [], IteratorStream = [], FindMap = [], MapLooks = [], WantedNames = ["applied"], WantedNamesCases = [], WantedNamesExample = ["Example.applies"] }
 
 [layout-dyn-select.models]
 "Shared0T.Insts.CoreBorrowBorrow.borrow" = "fun x => ok x"
@@ -1844,12 +1844,9 @@ modules = { Straight = [], IteratorStream = [], MapLooks = [], WantedNames = ["a
 "bald_name_table.KeyedHasher.Insts.CoreHashHasher.write" = "fail"
 "bald_name_table.KeyedHasher.Insts.CoreDefaultDefault.default" = "ok ()"
 "core.option.Option.unwrap_or_else" = "fun x f => match x with | some x => ok x | none => opsfunctionFnOnceFTupleTInst.call_once f ()"
-# A set's keys in the order in which the iterator gives them.
-"std.collections.hash.set.Iter" = "List K"
-"std.collections.hash.set.HashSet.iter" = "fun s => ok s.keys"
-"std.collections.hash.set.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAK.next" = "fun l => ok (l.head?, l.tail)"
 # A removed key has no entry.
 "std.collections.hash.map.HashMap.remove" = "fun m q => do let old ← std.collections.hash.map.search coreborrowBorrowInst corecmpEqInst1 q m.entries; let es ← m.entries.foldrM (fun (e : K × V) (es : List (K × V)) => do let k ← coreborrowBorrowInst.borrow e.1; let b ← corecmpEqInst1.partialEqInst.eq q k; ok (if b then es else e :: es)) []; ok (old, ⟨es⟩)"
+"std.collections.hash.set.HashSet.remove" = "fun s q => do let found ← std.collections.hash.set.search coreborrowBorrowInst corecmpEqInst1 q s.keys; let ks ← s.keys.foldrM (fun (x : T) (ks : List T) => do let k ← coreborrowBorrowInst.borrow x; let b ← corecmpEqInst1.partialEqInst.eq k q; ok (if b then ks else x :: ks)) []; ok (found, ⟨ks⟩)"
 
 [layout-import-flags]
 labels = true
@@ -1945,7 +1942,7 @@ types = [
 ]
 functions = ["bald_reloc_scan.loader_type_word", "bald_reloc_scan.tp_word"]
 cases = "LoaderWordsCases"
-modules = { Straight = [], AllPaths = [], GlobalFlags = ["global_flags"], FlagWitness = ["flags_hold"], WordKinds = ["relative_global", "relative_local", "relative_none", "relative_site", "relative_site_local", "irelative_global_", "irelative_local_", "irelative_none", "irelative_site_", "irelative_site_local", "named", "symbolic_none", "symbolic_site"], LoaderWords = ["filled", "relative", "symbolic", "irelative"], FilledWitness = ["filled_holds"] }
+modules = { Straight = [], AllPaths = [], GlobalFlags = ["global_flags"], FlagWitness = ["flags_hold"], WordKinds = ["relative_global", "relative_local", "relative_none", "relative_site", "relative_site_local", "irelative_global_", "irelative_local_", "irelative_none", "irelative_site_", "irelative_site_local", "named", "symbolic_none", "symbolic_site"], LoaderWords = ["filled", "relative", "symbolic", "irelative"], FilledWitness = ["filled_holds"], Evaluate = [], WordExample = ["words_of", "words_mean"] }
 
 [reloc.models]
 "alloc.rcs.arc.Arc" = "T"
@@ -1962,7 +1959,7 @@ opaque = ["bald_got_key::_::hash"]
 types = ["bald_reloc_scan.import_filter.ImportFilter"]
 functions = ["bald_got_types.bounded_global_prefix"]
 cases = "ScanRepeatsCases"
-modules = { Straight = [], LoopRounds = [], LoopRun = [], FirstUses = [], KeepFirst = [], BitMemory = [], AllPaths = [], ScanRepeats = ["dedup_same"], DenseRepeats = ["classified_same"], ScanLists = ["deduped_same"], ScanEnd = ["extended", "finished", "finished_for_merge"] }
+modules = { Straight = [], LoopRounds = [], LoopRun = [], FirstUses = [], KeepFirst = [], BitMemory = [], AllPaths = [], ScanRepeats = ["dedup_same"], DenseRepeats = ["classified_same"], ScanLists = ["deduped_same"], ScanEnd = ["extended", "finished", "finished_for_merge"], ScanEndExample = ["parts_joined", "merge_waits"] }
 
 [reloc-scan-loop.models]
 "core.mem.take" = "fun x => do let fresh ← defaultDefaultInst.default; ok (x, fresh)"
@@ -2008,7 +2005,7 @@ opaque = ["bald_input_name::nul_len", "bald_reloc_scan_loop::holds_no_addend", "
 shared = true
 arbitrary = true
 cases = "ScanCases"
-modules = { ForeignFields = [], ScanForms = ["tlsgd_exact"], ScanLocal = ["tlsld_exact"], ScanLoads = ["gottpoff_exact", "tlsdesc_exact"], ScanEvex = ["evex_exact"], ScanStatic = [], ScanCalls = ["call"], ScanFull = [], ScanAccess = ["access"], SlotNeeds = ["address_slot", "thread_slot", "same_slot"], ScanSite = [], SlotCalls = ["full_slot", "call_slot", "site_full", "site_address"], ImportAdds = ["import_adds"], ImportNeeds = ["library_need", "library_full"], ImportPlan = ["same_plan"], ImportShared = ["loader_need", "exported_need", "exported_distance", "exported_full", "same_shared", "no_distance"], ImportSlots = ["slot_site", "slot_pair"], ImportWeak = ["plt_need", "zero_need", "word_waits"], ScanTypes = ["no_slot"], ScanLoop = ["scan_keeps", "section_slots"], ScanFile = ["file_slots"], ScanHeard = ["heard_of_handled", "file_scanned"], ScanHeardWitness = ["example_scans"], IfuncNotes = ["stub_exact", "ifunc_noted", "ifunc_row"], LoopNotes = ["section_notes"], OwnSlots = ["own_address", "own_thread", "own_full"], OwnLoads = ["own_load", "got_site"], ProgramNotes = ["some_bits", "stays_inside", "slot_kinds", "asked_ready"], FileNotes = ["file_notes", "file_noted"], LibraryNotes = ["exports_ready"], ScanSizes = ["size_noted", "size_ready"], ScanBound = ["resolves_ready"], SectionNotes = ["program_section", "library_section"], GotChange = ["legacy", "changes"], ScanServes = ["program_served", "call_served", "library_served", "resolves_served", "size_served"], EhBatch = ["batch_skipped"], EhSites = [], EhNotes = ["field_notes", "frame_notes"], EhFacts = ["contains_exact"], ScanReads = ["name_text", "symbols_read", "resolver_read", "bytes_read"], ParseReference = [], ScanHeld = ["held_of"], ScanLinked = ["linked_scanned"] }
+modules = { ForeignFields = [], ScanForms = ["tlsgd_exact"], ScanLocal = ["tlsld_exact"], ScanLoads = ["gottpoff_exact", "tlsdesc_exact"], ScanEvex = ["evex_exact"], ScanStatic = [], ScanCalls = ["call"], ScanFull = [], ScanAccess = ["access"], SlotNeeds = ["address_slot", "thread_slot", "same_slot"], ScanSite = [], SlotCalls = ["full_slot", "call_slot", "site_full"], ImportAdds = ["import_adds"], ImportNeeds = ["library_need", "library_full"], ImportPlan = ["same_plan"], ImportShared = ["loader_need", "exported_need", "exported_distance", "exported_full", "same_shared", "no_distance"], ImportSlots = ["slot_site", "slot_pair"], ImportWeak = ["plt_need", "zero_need", "word_waits"], ScanTypes = ["no_slot"], ScanLoop = ["scan_keeps", "section_slots"], ScanFile = ["file_slots"], ScanHeard = ["heard_of_handled", "file_scanned"], ScanHeardWitness = ["example_scans"], IfuncNotes = ["stub_exact", "ifunc_noted", "ifunc_row"], LoopNotes = ["section_notes"], OwnSlots = ["own_address", "own_thread", "own_full"], OwnLoads = ["own_load", "got_site"], ProgramNotes = ["some_bits", "stays_inside", "slot_kinds", "asked_ready"], FileNotes = ["file_notes", "file_noted"], LibraryNotes = ["exports_ready"], ScanSizes = ["size_noted", "size_ready"], ScanBound = ["resolves_ready"], SectionNotes = ["program_section", "library_section"], GotChange = ["legacy", "changes"], ScanServes = ["program_served", "call_served", "library_served", "resolves_served", "size_served"], ScanSlots = [], ScanEnough = ["link_enough"], EhBatch = ["batch_skipped"], EhSites = [], EhNotes = ["field_notes", "frame_notes"], EhFacts = ["contains_exact"], ScanReads = ["name_text", "symbols_read", "resolver_read", "bytes_read"], ParseReference = [], ScanHeld = ["held_of"], ScanLinked = ["linked_scanned"], EnoughExample = ["library_enough", "program_enough"], ScanPlanExample = ["shared_agrees", "far_refused", "call_noted", "word_agrees", "kinds_agree"], Evaluate = [], EhExample = ["frame_quiet"], ObjectReadExample = ["names_resolver"] }
 
 [reloc-scan-x86-64.models]
 # The first NUL, whichever SIMD path finds it.
@@ -2048,7 +2045,7 @@ types = ["bald_global_name.ShortBytes", "bald_input_storage.LinkStorage"]
 functions = ["bald_global_name.ShortBytes.len", "bald_global_name.ShortBytes.get", "bald_layout_bin_merge_core.merge_hash", "bald_layout_bin_merge_core.merge_hash2"]
 zeroed = ["bald_layout_bin_merge_core.FragScan", "bald_layout_bin_merge_grouped.Rec", "bald_layout_merge_types.MergeFrag", "bald_merge_starts.FragStart"]
 cases = "MergeTableCases"
-modules = { Straight = [], PartialLoop = [], MergeBook = [], MergeLongTable = ["get_or_insert_sound"], MergeHashed = ["dedup_hashed_sound"], MergeExact = ["dedup_exact_sound"], MergeOrder = ["walk_next"], LoopEnds = [], MergeEnds = [], MergeBucket = ["bucket_sound"], MergeExpand = ["expand_sound", "rebased_sound", "exact_sound"], MergeStarts = ["map_offset_sound", "build_sound", "ordered_starts_sound"], MergeSplit = [], MergeProbe = ["capacity_ends", "get_or_insert_ends"], MergeClasses = ["first_kept_sound", "firsts_fixed", "number_tables_sound", "numbered_shared"], MarkHot = [], MarkLow = [], MarkPeel = [], MergeWide = ["split_sound"], MergeParts = ["cut_sound", "whole", "part_ends"], MergeJoin = [], MergeFill = ["part_filled"], MergeDeal = ["parts_sound"], MergeParallel = ["scan_part_sound", "parts_scanned", "scan_part_scans", "parallel_sound", "cut_unique"], LoopRounds = [], MergeKept = ["kept_positions_exact", "pick_sound"], MergeLength = ["length_exact"], MergeRows = ["sliced", "rows_apart", "exact_rests", "hashed_rests"], MergeShard = ["merge_shard_sound", "exact_honest", "hashed_honest"], MergeSections = ["shares_rest", "section_rests", "exact_rule", "hashed_rule", "hashed_row", "exact_row"], MergeShardEnds = ["merge_shard_ends"], MergeGroups = ["place_records_sound", "shard_run", "places_apart", "frag_starts_sound"], MergeShelf = ["place_record_sound", "place_run_sound", "place_groups_sound"], MergeShelfEnds = ["place_run_ends", "place_groups_ends"], MergeGrouped = ["grouped_rests", "Stocked.next"], MergeBounds = ["group_bounds_sound", "batch_end_sound"], MergeRecorded = ["section_recorded", "scan_group_sound", "recorded_of_groups"], MergeDedupEnds = ["dedup_hashed_ends"], MergeExactEnds = ["dedup_exact_ends"], MergeLimits = ["countable_sound", "ends_counted", "new_open", "hashed_ends_counted", "exact_ends_counted", "grouped_counted", "batches_counted"], MergeShardRuns = ["shards_end", "exact_fills", "hashed_fills"], MergeLengthEnds = ["length_ends", "scan_cuts"], MergeShardWindows = ["tabled_shares"], MergeResultStarts = ["result_starts_sound", "tabled_of_starts"], MergeReady = ["run_records", "shares_fit", "unspent_first", "every_shard_ends"], MergeBudget = ["budgeted"], MergeRadix = ["push_ends", "finish_ends", "start_returns"], MergeStartsEnds = ["expand_ends", "ordered_starts_ends", "map_offset_ends"], MergeReal = ["hashed_real", "found_honest", "exact_real"], MergeNamed = ["shard_sound", "merge_shard_names"], MergeJoined = ["range_collected", "enumerated", "slice_sum", "slice_max"], ParseRun = [], MapRun = [], MergeDeduped = ["exact_table", "hashed_table", "sizes_checked", "named_sound"], MergeNamedRows = ["left_rests", "exact_named", "hashed_named"], MergeHandedRows = ["rows_rest", "rows_inside"], MergeFollows = ["merge_shard_follows", "hashed_follows"], MergeFollowsExact = ["exact_same", "exact_follows"], MergeRealEnds = ["share_distinct", "hashed_shards_end", "exact_shards_end"], MergeShardStarts = ["shard_starts"], MergeNamedEnds = ["named_returns"], MergeHeader = ["read_header_ends"], MergeTables = ["cut_tables_sound"], MergeScanned = ["scan_reusing_sound"], MergeCosts = ["Listed.costs", "shards_cost", "runs_of"], MergeShelfSizes = ["place_steady"], MergeBatches = ["place_sound", "place_all_sound"], MergeRoute = ["Shelved.next"], MergeAll = ["place_batches_sound", "dedup_in_batches_sound", "dedup_sound"], MergeGroupedNames = ["dedup_grouped_sound", "group_rows_inside"], MergeStage = ["merged_of_computed"] }
+modules = { Straight = [], PartialLoop = [], MergeBook = [], MergeLongTable = ["get_or_insert_sound"], MergeHashed = ["dedup_hashed_sound"], MergeExact = ["dedup_exact_sound"], MergeOrder = ["walk_next"], LoopEnds = [], MergeEnds = [], MergeBucket = ["bucket_sound"], MergeExpand = ["expand_sound", "rebased_sound", "exact_sound"], MergeStarts = ["map_offset_sound", "build_sound", "ordered_starts_sound"], MergeSplit = [], MergeProbe = ["capacity_ends", "get_or_insert_ends"], MergeClasses = ["first_kept_sound", "firsts_fixed", "number_tables_sound", "numbered_shared"], MarkHot = [], MarkLow = [], MarkPeel = [], MergeWide = ["split_sound"], MergeParts = ["cut_sound", "whole", "part_ends"], MergeJoin = [], MergeFill = ["part_filled"], MergeDeal = ["parts_sound"], MergeParallel = ["scan_part_sound", "parts_scanned", "scan_part_scans", "parallel_sound", "cut_unique"], LoopRounds = [], MergeKept = ["kept_positions_exact", "pick_sound"], MergeLength = ["length_exact"], MergeRows = ["sliced", "rows_apart", "exact_rests", "hashed_rests"], MergeShard = ["merge_shard_sound", "exact_honest", "hashed_honest"], MergeSections = ["shares_rest", "section_rests", "exact_rule", "hashed_rule", "hashed_row", "exact_row"], MergeShardEnds = ["merge_shard_ends"], MergeGroups = ["place_records_sound", "shard_run", "places_apart", "frag_starts_sound"], MergeShelf = ["place_record_sound", "place_run_sound", "place_groups_sound"], MergeShelfEnds = ["place_run_ends", "place_groups_ends"], MergeGrouped = ["grouped_rests", "Stocked.next"], MergeBounds = ["group_bounds_sound", "batch_end_sound"], MergeRecorded = ["section_recorded", "scan_group_sound", "recorded_of_groups"], MergeDedupEnds = ["dedup_hashed_ends"], MergeExactEnds = ["dedup_exact_ends"], MergeLimits = ["countable_sound", "ends_counted", "new_open", "hashed_ends_counted", "exact_ends_counted", "grouped_counted", "batches_counted"], MergeShardRuns = ["shards_end", "exact_fills", "hashed_fills"], MergeLengthEnds = ["length_ends", "scan_cuts"], MergeShardWindows = ["tabled_shares"], MergeResultStarts = ["result_starts_sound", "tabled_of_starts"], MergeReady = ["run_records", "shares_fit", "unspent_first", "every_shard_ends"], MergeBudget = ["budgeted"], MergeRadix = ["push_ends", "finish_ends", "start_returns"], MergeStartsEnds = ["expand_ends", "ordered_starts_ends", "map_offset_ends"], MergeReal = ["hashed_real", "found_honest", "exact_real"], MergeNamed = ["shard_sound", "merge_shard_names"], MergeJoined = ["range_collected", "enumerated", "slice_sum", "slice_max"], ParseRun = [], MapRun = [], MergeDeduped = ["exact_table", "hashed_table", "sizes_checked", "named_sound"], MergeNamedRows = ["left_rests", "exact_named", "hashed_named"], MergeHandedRows = ["rows_rest", "leaves_of_deduped", "rows_inside"], MergeFollows = ["merge_shard_follows", "hashed_follows"], MergeFollowsExact = ["exact_same", "exact_follows"], MergeRealEnds = ["share_distinct", "hashed_shards_end", "exact_shards_end"], MergeShardStarts = ["shard_starts"], MergeNamedEnds = ["named_returns"], MergeHeader = ["read_header_ends"], MergeTables = ["cut_tables_sound"], MergeScanned = ["scan_reusing_sound"], MergeCosts = ["Listed.costs", "shards_cost", "runs_of"], MergeShelfSizes = ["place_steady"], MergeBatches = ["place_sound", "place_all_sound"], MergeRoute = ["Shelved.next"], MergeAll = ["place_batches_sound", "dedup_in_batches_sound", "dedup_sound"], MergeGroupedNames = ["dedup_grouped_sound", "group_rows_inside"], MergeGroupedRows = ["leaves_of_groups"], MergeStage = ["merged_of_computed"], MergeSmallExamples = [], MergeGroupedSmall = [] }
 
 [layout-bin-merge-dedup.models]
 # No function here uses it.
@@ -2103,13 +2100,26 @@ modules = { Straight = [], PartialLoop = [], MergeBook = [], MergeLongTable = ["
 # no other one replaces it.
 "bald_parallel_write.SharedMut" = "Std.Usize → T → Bool"
 "bald_parallel_write.SharedMut.write" = "fun final slot row => if final slot row then ok () else fail .undef"
-# The table and the shards after the join: each shard has placed its own fragments, and the table holds what they wrote.
+# `par` says what the table holds after the join. Each shard then places its own fragments, and a write returns only if the table has its row.
 "bald_layout_bin_merge_grouped.place_shards" = """
-fun _ shards grouped inputs frags => bald_par.settled fun r =>
-    r.1.val.length = shards.val.length ∧ r.2.val.length = frags.val.length ∧
-      ∀ (sh : Std.Usize) (shard : bald_layout_bin_merge_grouped.Shard), shards.val[sh.val]? = some shard →
-        ∃ after, r.1.val[sh.val]? = some after ∧
-          bald_layout_bin_merge_grouped.Shard.place shard sh grouped inputs (fun slot row => open Classical in decide (r.2.val[slot.val]? = some row)) = ok after"""
+fun par shards grouped inputs frags => do
+    let table : Slice bald_layout_merge_types.MergeFrag := .from ((List.range frags.val.length).map (row par)) (by rw [List.length_map,List.length_range]; exact frags.property)
+    let after ← go grouped inputs (fun slot r => (table.val[slot.val]?).any (same r)) 0 shards.val
+    if h : after.length ≤ Usize.max then ok (.from after h, table) else fail .panic
+where
+  row (par : bald_par.Par) (k : Nat) : bald_layout_merge_types.MergeFrag :=
+    let word (i : Nat) : Std.U32 := Std.U32.ofNatCore (par.pick (5 * k + i) % 2^32) (by scalar_tac)
+    ⟨word 0, word 1, word 2, par.pick (5 * k + 3) != 0, Std.U8.ofNatCore (par.pick (5 * k + 4) % 2^8) (by scalar_tac)⟩
+  same (a b : bald_layout_merge_types.MergeFrag) : Bool :=
+    a.in_off.val == b.in_off.val && a.out_off.val == b.out_off.val && a.len.val == b.len.val && a.owned == b.owned && a.shard.val == b.shard.val
+  go (grouped : bald_layout_bin_merge_grouped.Grouped) (inputs : bald_layout_bin_merge_grouped.Inputs) (final : Std.Usize → bald_layout_merge_types.MergeFrag → Bool) :
+      Nat → List bald_layout_bin_merge_grouped.Shard → Result (List bald_layout_bin_merge_grouped.Shard)
+  | _, [] => ok []
+  | k, shard :: rest => do
+    let sh ← bald_par.index k
+    let shard ← bald_layout_bin_merge_grouped.Shard.place shard sh grouped inputs final
+    let rest ← go grouped inputs final (k + 1) rest
+    ok (shard :: rest)"""
 # An estimate decides only how large a new table is.
 "bald_cardinality.Cardinality" = "Unit"
 "bald_cardinality.Cardinality.Insts.CoreCloneClone.clone" = "ok"
@@ -2197,10 +2207,10 @@ where
       ok ((fresh, true), (frag.val, UScalar.cast .U32 fresh) :: table)⟩"""
 
 [elf-code-fill]
-roots = ["crate::code_fill_for"]
+roots = ["crate::code_fill_for", "crate::traps"]
 include = ["bald_aarch64_encoding::NOP", "bald_elf_ppc64::NOP", "bald_elf_ppc32::NOP", "bald_elf_sparc64::NOP", "bald_elf_loongarch::_", "bald_elf_types::_::is_x86_family", "bald_elf_types::_::is_x86_64"]
 cases = "CodeFillCases"
-modules = { Straight = [], CodeFill = ["filled", "decodes"] }
+modules = { Straight = [], CodeFill = ["filled", "decodes"], CodeFillRoutines = ["falls", "joined"], CodeFillExample = ["runs", "gap"] }
 
 [output-content-validate]
 roots = ["crate::validate_jobs", "crate::validate_spans", "crate::placed_job"]
@@ -2210,7 +2220,7 @@ types = ["bald_input_decompress.sections.Overrides", "bald_input_facts.section_s
 functions = ["bald_input_types.ObjectFile.section_bytes", "bald_layout_placement.Deletions.total"]
 parallel = true
 cases = "ContentRangesCases"
-modules = { Straight = [], LoopRounds = [], ContentRanges = ["misplaced", "outside", "jobs_apart", "jobs_placed", "one_job"], ContentPlaced = ["placed", "placed_apart"] }
+modules = { Straight = [], LoopRounds = [], ContentRanges = ["misplaced", "outside", "jobs_apart", "jobs_placed", "one_job"], ContentPlaced = ["placed", "placed_apart"], Evaluate = [], ContentRangesExample = ["jobs_accepted", "places_apart"] }
 
 # Two names are equal if their bytes are. Bald compares the pointers first.
 [layout-bin-merge-names]
@@ -2222,7 +2232,7 @@ parallel = true
 types = ["bald_input_types.ObjectFile", "bald_input_types.InputSectionId", "bald_input_storage.LinkStorage"]
 functions = ["read_header"]
 cases = "MergeNamesCases"
-modules = { Straight = [], PartialLoop = [], MergeNameIndex = ["find_sound"], MergeNameRows = ["chunk_add", "group_add"], MergeNamesRead = ["read_chunk_sound", "read_all_go"], MergeNamesJoin = ["join_chunks_sound", "names_read"], MergeNamesFit = ["fit_of_named"], MergeNamesEnds = ["merge_names_returns"] }
+modules = { Straight = [], PartialLoop = [], MergeNameIndex = ["find_sound"], MergeNameRows = ["chunk_add", "group_add"], MergeNamesRead = ["read_chunk_sound", "read_all_go"], MergeNamesJoin = ["join_chunks_sound", "names_read"], MergeNamesFit = ["fit_of_named"], MergeNamesEnds = ["merge_names_returns"], MergeNamesExample = ["fits"] }
 
 [layout-bin-merge-names.models]
 "anyhow.Error" = "Unit"
@@ -2279,7 +2289,7 @@ opaque = ["crate::rebased_tables", "crate::entry_size", "crate::follows_default"
 parallel = true
 arbitrary = true
 cases = "ShardRegionsCases"
-modules = { Straight = [], ShardRegions = ["lay_shards_sound", "place_name_ends", "laid_apart", "rebase_ends"], ShardBases = ["names_ends", "bases_ends"], ShardNames = ["name_regions_ends", "place_names_ends"], ShardPlaces = ["place_shards_sound", "rebase_table_sound", "rebase_tables_sound"], NameSections = ["name_sections_ends"], FinishSteps = ["input_sections_gives", "store_entry_sizes_gives"], ShardTails = ["place_names_behind", "place_shards_behind", "append_tails_gives"], FinishRows = ["finish_tables_gives", "closure_gives", "from_assigned_gives"], TailPlaces = ["append_tails_moves"], FinishReturns = ["input_sections_returns", "store_entry_sizes_returns", "place_shards_refuses", "finish_tables_returns", "from_assigned_returns"], FinishWhole = ["finish_ends"], MergeHanded = ["Named.differ", "handed_of_deduped", "handed_of_grouped", "routes_of_deduped", "routes_of_grouped"], FinishSample = [], FinishWitness = ["look_finds", "holds", "ready", "applies"], MergeStageGrouped = ["shelves_of_routed", "power_divides"], MergeStageSections = ["pool_room"], MergeStageNames = ["names_of_placed", "rested_of_section", "rested_of_shelves", "finished_of_rebase", "rests_of_names"], MergeStageFinish = ["names_of_whole"], MergeStageCut = ["tables_of_accepted", "eligible_of_accepted", "cut_of_scan"], MergeStageRuns = ["merged_of_results"], MergeStageCalls = ["merged_of_calls"], MergeCallsExample = ["merged"] }
+modules = { Straight = [], ShardRegions = ["lay_shards_sound", "place_name_ends", "laid_apart", "rebase_ends"], ShardBases = ["names_ends", "bases_ends"], ShardNames = ["name_regions_ends", "place_names_ends"], ShardPlaces = ["place_shards_sound", "rebase_table_sound", "rebase_tables_sound"], NameSections = ["name_sections_ends"], FinishSteps = ["input_sections_gives", "store_entry_sizes_gives"], ShardTails = ["place_names_behind", "place_shards_behind", "append_tails_gives"], FinishRows = ["finish_tables_gives", "closure_gives", "from_assigned_gives"], TailPlaces = ["append_tails_moves"], FinishReturns = ["input_sections_returns", "store_entry_sizes_returns", "place_shards_refuses", "finish_tables_returns", "from_assigned_returns"], FinishWhole = ["finish_ends"], MergeHanded = ["Named.differ", "handed_of_deduped", "handed_of_grouped", "routes_of_deduped", "routes_of_grouped"], FinishSample = [], FinishWitness = ["look_finds", "holds", "ready", "applies"], MergeStageGrouped = ["shelves_of_routed", "power_divides"], MergeStageSections = ["pool_room"], MergeStageNames = ["names_of_placed", "rested_of_section", "rested_of_shelves", "finished_of_rebase", "rests_of_names"], MergeStageFinish = ["names_of_whole"], MergeStageCut = ["tables_of_accepted", "eligible_of_accepted", "cut_of_scan"], MergeStageRuns = ["merged_of_results"], MergeStageHeaders = ["knows_of_named"], MergeStageCalls = ["merged_of_calls", "merged_of_grouped_calls"], MergeCallsExample = ["merged"], MergeGroupedExample = ["grouped_merged"] }
 
 [layout-bin-merge-finish.models]
 # It must be able to return, or nothing would follow from a theorem about it.
@@ -2435,7 +2445,7 @@ labels = true
 roots = ["crate::x86::describe", "crate::x86::relocate", "crate::x86::place", "bald_plt_unwind_types::_::hints"]
 include = ["bald_plt_unwind_types::_", "bald_layout_merge_types::OutputSectionId"]
 cases = "PltRecordCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], PltRecord = ["described", "decoded", "relocated", "placed", "settled"], PltRecordExample = ["instructions", "written", "fits"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], PltRecord = ["described", "decoded", "relocated", "placed", "settled", "hinted"], PltRecordExample = ["instructions", "written", "fits"] }
 
 [plt-unwind.models]
 "anyhow.Error" = "Unit"
@@ -2448,10 +2458,10 @@ uses = ["output-eh-record", "bucket-sort", "plt-unwind"]
 labels = true
 parallel = true
 roots = ["crate::write_eh_frame", "bald_plt_unwind::attach_one", "bald_plt_unwind::attach", "bald_plt_unwind::prepare"]
-include = ["bald_parallel_write::image::ImageMut", "bald_parallel_write::SharedMut", "bald_output_eh_record::EhLayout", "bald_output_eh_record::FragContext", "bald_output_eh_record::FrameSections", "bald_layout_script_types::EhFrames", "bald_layout_script_types::Frag", "bald_layout_script_types::FragKind", "bald_layout_script_types::EhFrameFragmentId", "bald_layout_script_types::EhSection", "bald_layout_merge_types::OutputSection", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::_::index", "bald_layout_merge_types::_::is_nobits", "bald_eh_frame_policy::Table", "bald_eh_frame_policy::_::eq", "bald_eh_frame_hdr::Far", "bald_plt_unwind_types::_", "bald_plt_unwind::write", "bald_eh_frame_rewrite::Record", "bald_plt_unwind::write_plan", "bald_plt_unwind::attach_one", "bald_plt_unwind::attach", "bald_plt_unwind::prepare", "bald_layout_types::DynInfo", "bald_layout_types::DynamicPlt", "bald_layout_types::_::entries", "bald_plt_unwind::empty_plan", "bald_plt_unwind::x86::Entries", "bald_layout_types::PltSections", "bald_plt_unwind::x86::Placed", "bald_elf_types::_", "bald_address_domains::_"]
+include = ["bald_parallel_write::image::ImageMut", "bald_parallel_write::SharedMut", "bald_output_eh_record::EhLayout", "bald_output_eh_record::FragContext", "bald_output_eh_record::FrameSections", "bald_layout_script_types::EhFrames", "bald_layout_script_types::_::rewrite_record", "bald_eh_frame_policy::HeaderProof", "bald_layout_script_types::Frag", "bald_layout_script_types::FragKind", "bald_layout_script_types::EhFrameFragmentId", "bald_layout_script_types::EhSection", "bald_layout_merge_types::OutputSection", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::_::index", "bald_layout_merge_types::_::is_nobits", "bald_eh_frame_policy::Table", "bald_eh_frame_policy::_::eq", "bald_eh_frame_hdr::Far", "bald_plt_unwind_types::_", "bald_plt_unwind::write", "bald_eh_frame_rewrite::Record", "bald_plt_unwind::write_plan", "bald_plt_unwind::attach_one", "bald_plt_unwind::attach", "bald_plt_unwind::prepare", "bald_layout_types::DynInfo", "bald_layout_types::DynamicPlt", "bald_layout_types::_::entries", "bald_plt_unwind::empty_plan", "bald_plt_unwind::x86::Entries", "bald_layout_types::PltSections", "bald_plt_unwind::x86::Placed", "bald_elf_types::_", "bald_address_domains::_"]
 arbitrary = true
 cases = "FrameSectionsCases"
-modules = { Straight = [], LoopRounds = [], FrameSections = ["tail", "index_written", "placed", "around", "holds"], FramePlans = ["plan_stored", "plans"], FrameComplete = ["complete"], FrameStored = ["keeps", "stored", "completed"], FrameSorts = ["sorts"], FrameBody = ["body_written"], FrameFilled = ["table_ordered", "filled", "filled_lists"], FramePlt = ["filled_in", "header_step", "body_step", "goes", "describes", "sited", "strip_own", "plt_records", "wrote_all", "owns", "constant_part"], FrameAdded = ["finished", "chosen", "attached"], FrameBooked = ["opened", "booked"], FramePrepared = ["attaches", "prepared", "unprepared"], FramePltWitness = ["linked_describe", "plt_witness", "prepared_witness"], FrameTaken = ["Header.shows_", "Header.record", "Entry.shows_", "Entry.record", "Known.shows_", "Known.records", "Found.written_", "Found.has", "taken_lists"], FrameDrawn = ["sized", "drawn", "owner"], FrameTwins = ["twin_header"], FrameSaid = ["twins", "keyed"], FrameOwn = ["facts", "taken", "header", "entry"], FrameRights = ["rights", "counted", "rights_lists"], IteratorStream = [], FrameReused = ["quiet", "picked", "plt"], FrameComes = ["comes"], FrameKept = ["present", "code_of", "kept"], FrameAll = ["lists"], FrameRightsWitness = ["sect", "witness"], FrameShipped = ["two", "functions", "writer", "collected"], FrameJoined = ["sources", "collector", "joined"], FrameBare = ["unchanged", "absent", "bare"], FrameHeadless = ["steps", "written", "headless", "unwinds", "unindexed", "marked"], FrameOrdinary = ["gave", "sizes", "covers", "ordinary"], FrameShippedWitness = ["shipped", "delivers"], FrameWholeWitness = ["writes_", "whole_link"], UnwindKeep127 = ["live_keeps"], UnwindKeep127Lists = ["plain_lists"], UnwindKeep127Collect = [], UnwindKeep127Whole = ["whole"], UnwindKeep127Controls = ["decisions", "no_live", "duplicate", "reversed", "shifted"] }
+modules = { Straight = [], LoopRounds = [], FrameSections = ["tail", "index_written", "placed", "around", "holds"], FramePlans = ["plan_stored", "plans"], FrameComplete = ["complete"], FrameStored = ["keeps", "stored", "completed"], FrameSorts = ["sorts"], FrameBody = ["body_written"], FrameFilled = ["table_ordered", "filled", "filled_lists"], FramePlt = ["filled_in", "header_step", "body_step", "goes", "describes", "sited", "strip_own", "plt_records", "wrote_all", "owns", "constant_part"], FrameAdded = ["finished", "chosen", "attached"], FrameBooked = ["opened", "booked"], FramePrepared = ["attaches", "prepared", "unprepared"], FramePltWitness = ["linked_describe", "plt_witness", "prepared_witness"], FrameTaken = ["Header.shows_", "Header.record", "Entry.shows_", "Entry.record", "Known.shows_", "Known.records", "Found.written_", "Found.has", "taken_lists"], FrameDrawn = ["sized", "drawn", "owner"], FrameTwins = ["twin_header"], FrameSaid = ["twins", "keyed"], FrameOwn = ["facts", "taken", "header", "entry"], FrameRights = ["rights", "counted", "rights_lists"], IteratorStream = [], FrameReused = ["quiet", "picked", "plt", "plt_prepared"], FrameComes = ["comes"], FrameKept = ["present", "code_of", "kept"], FrameAll = ["lists"], FrameRightsWitness = ["sect", "witness"], FramePreparedRuns = ["returns_"], FramePreparedExample = ["settles", "without_plt"], FrameShipped = ["two", "functions", "writer", "collected"], FrameJoined = ["sources", "collector", "joined"], FrameBare = ["unchanged", "absent", "bare"], FrameHeadless = ["steps", "written", "headless", "unwinds", "unindexed", "marked"], FrameOrdinary = ["gave", "sizes", "covers", "ordinary"], FrameShippedWitness = ["shipped", "delivers"], FrameWholeWitness = ["writes_", "whole_link"], UnwindKeep127 = ["live_keeps"], UnwindKeep127Lists = ["plain_lists"], UnwindKeep127Collect = [], UnwindKeep127Whole = ["whole"], UnwindKeep127Controls = ["decisions", "no_live", "duplicate", "reversed", "shifted"] }
 
 [output-apply-eh.models]
 "core.option.Option.map_or_else" = "fun o d f => match o with | some x => opsfunctionFnOnceFTupleTUInst.call_once f x | none => opsfunctionFnOnceDTupleUInst.call_once d ()"
@@ -2475,12 +2485,12 @@ modules = { Straight = [], FrameRoom = ["table_size_exact", "settle_exact"], Fra
 [x86-retpoline]
 roots = ["crate::x86_64_iplt_jump", "crate::plt::write"]
 cases = "IpltJumpCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], IpltJump = ["jump_exact", "jumps", "entered"], LoopRounds = [], PltWriter = ["entry_exact", "lazy_exact", "stores_slice", "round", "written", "present", "called_exact", "waits", "witness", "contract", "contract_starts"], FileRows = ["tables", "last", "calls_slot", "calls_resolver"], PltCalls = ["calls", "delivers", "stub"], PltCallsWitness = ["example_calls"], GotWords = ["listed", "unlisted", "address_found", "address_moved", "packed_site", "address_stored", "address_absolute", "address_missing", "thread_found", "thread_own", "thread_stored", "general_found", "self_exact", "general_own", "module_own", "descriptor_found", "descriptor_own"], ContentsExample = ["word", "section_", "call_meant", "loader", "all_conditions", "example_file"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], IpltJump = ["jump_exact", "jumps", "entered"], LoopRounds = [], PltWriter = ["entry_exact", "lazy_exact", "stores_slice", "round", "written", "present", "called_exact", "waits", "witness", "contract", "contract_starts"], FileRows = ["tables", "last", "calls_slot", "calls_resolver"], PltCalls = ["calls", "delivers", "stub"], PltCallsWitness = ["example_calls"], GotWords = ["row_listed", "unlisted", "address_found", "address_moved", "packed_site", "address_stored", "address_absolute", "address_missing", "thread_found", "thread_own", "thread_stored", "general_found", "self_exact", "general_own", "module_own", "descriptor_found", "descriptor_own"], ContentsExample = ["word", "section_", "call_meant", "loader", "all_conditions", "example_file", "call_shown"], ThreadFile = [], IpltStubExample = ["stub_calls", "stub_jumps"] }
 
 [got-types]
 roots = ["crate::words::_::thread_offset", "crate::words::_::index", "crate::words::_::number", "crate::words::_::descriptor"]
 cases = "GotWordsCases"
-modules = { Straight = [], FileRows = [], GotWords = ["listed", "unlisted", "address_found", "address_moved", "packed_site", "address_stored", "address_absolute", "address_missing", "thread_found", "thread_own", "thread_stored", "general_found", "self_exact", "general_own", "module_own", "descriptor_found", "descriptor_own"], GotEntries = ["thread_offset", "number", "index", "own_index", "descriptor"] }
+modules = { Straight = [], FileRows = [], GotWords = ["row_listed", "unlisted", "address_found", "address_moved", "packed_site", "address_stored", "address_absolute", "address_missing", "thread_found", "thread_own", "thread_stored", "general_found", "self_exact", "general_own", "module_own", "descriptor_found", "descriptor_own"], GotEntries = ["thread_offset", "number", "index", "own_index", "descriptor"], ThreadFile = [], GotEntriesExample = ["found", "held", "distant"] }
 
 [gnu-property-fold]
 roots = ["crate::_::new", "crate::_::add", "crate::_::finish"]
@@ -2502,7 +2512,7 @@ opaque = ["crate::got::undefined"]
 uses = ["output-dyn-records"]
 arbitrary = true
 cases = "GotStoresCases"
-modules = { Straight = [], FileRows = [], GotWords = [], GotStores = ["value", "target", "address", "offset", "negated", "block", "pair", "single", "left", "address_held", "offset_held", "pair_held"], GotStoresExample = ["example_words", "example_apart"], GotFilled = ["address_filled", "offset_filled", "pair_filled", "single_filled", "descriptor_filled"], GotFilledExample = ["example_filled"], PartialLoop = [], ParseRun = [], LoopRounds = [], MapRun = [], NumberedAll = ["every"], GotSpan = ["span_says", "span_left"], GotSpanExample = ["skipped"] }
+modules = { Straight = [], FileRows = [], GotWords = [], GotStores = ["value", "target", "address", "offset", "negated", "block", "pair", "single", "left", "address_held", "offset_held", "pair_held"], GotStoresExample = ["example_words", "example_apart"], GotFilled = ["address_filled", "offset_filled", "pair_filled", "single_filled", "descriptor_filled"], GotFilledExample = ["example_filled"], PartialLoop = [], ParseRun = [], LoopRounds = [], MapRun = [], NumberedAll = ["every"], GotSpan = ["span_says", "span_left"], GotSpanExample = ["skipped"], DescriptorExample = ["descriptor_right", "words_apart", "numbers_stored"] }
 
 # Which words of the GOT the packed table of relocations has. The others are in `output-dyn-records`.
 [relr-collect]
@@ -2533,7 +2543,7 @@ modules = { Straight = [], StubReach = ["disp32_exact"] }
 roots = ["crate::_::try_add", "crate::_::byte_offset", "crate::_::slot", "crate::_::record"]
 include = ["bald_got_key::GotTarget", "bald_got_key::_::eq", "bald_input_types::GlobalId", "bald_input_types::SymbolId", "bald_input_types::FileId", "bald_input_types::_::eq", "bald_elf_abi::Rela"]
 cases = "IpltSlotsCases"
-modules = { Straight = [], IpltSlots = ["try_add_exact", "byte_offset_exact"], FileRows = [], IpltRecords = ["slot_exact", "record_exact", "runs"], DriverIpltRela = ["selection", "emitted"], DriverIpltRelaRecords = ["dispatch", "loop_exact", "records"], DriverIpltRelaSites = ["listed"] }
+modules = { Straight = [], IpltSlots = ["try_add_exact", "byte_offset_exact"], FileRows = [], IpltRecords = ["slot_exact", "record_exact", "runs"], GotWords = [], DriverIpltRela = ["selection", "emitted"], DriverIpltRelaRecords = ["dispatch", "loop_exact", "records"], DriverIpltRelaSites = ["listed"], ThreadFile = [], IpltRecordsExample = ["runs_g"], IpltSlotsExample = ["slots_kept"] }
 
 # The relocations with which the loader chooses indirect functions, after those of the PLT or in `.rela.dyn`.
 [output-dyn-relocs]

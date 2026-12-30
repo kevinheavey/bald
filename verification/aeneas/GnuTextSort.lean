@@ -219,6 +219,43 @@ theorem inputs_exact {par : bald_par.Par} {rows : Slice (Slice Row)} {output : S
   cases (by simpa using run : _ = list)
   refine ⟨perm.trans (by rw [show whole.slice.val = whole.val from rfl,whole_,flat]; exact .refl _),order.imp fun h => by simpa using h⟩
 
+/-- `inputs_of` ends. -/
+theorem inputs_end (par : bald_par.Par) {rows : Slice (Slice Row)} (output : Std.U32) (short : ∀ r ∈ rows.val, r.val.length < 2^32) (few : rows.val.length < 2^32)
+    (room : (held output rows.val).length ≤ Std.Usize.max) : ∃ list, inputs_of par rows output = ok list := by
+  obtain ⟨ys,count,items,places⟩ := ParLaws.numbered_ok rows.val 0 (by have := rows.property; omega)
+  obtain ⟨vs,ran,flat⟩ := files_exact output rows.val 0 ys short (by omega) items places
+  have same : ys.length = rows.val.length := by rw [← items,List.length_map]
+  have many : vs.length = ys.length := by
+    have : ∀ {α β : Type} {f : α → Result β} {xs : List α} {zs : List β}, bald_par.each f xs = ok zs → zs.length = xs.length := by
+      intro α β f xs
+      induction xs with
+      | nil => intro zs run; simp only [bald_par.each,ok.injEq] at run; simp [← run]
+      | cons x xs ih =>
+        intro zs run
+        simp only [bald_par.each] at run
+        obtain ⟨y,_,run⟩ := first run
+        obtain ⟨more,rest,run⟩ := first run
+        cases (by simpa using run : _ = zs)
+        simp [ih rest]
+    exact this ran
+  have gives := ParLaws.gives_map (inst := rayon.iter.enumerate.Enumerate.Insts.RayonIterParallelIteratorPairUsizeClause0_Clause0_Item
+      (rayon.slice.Iter.Insts.RayonIterIndexedParallelIteratorSharedT (Slice Row)))
+    inputs_of.closure.Insts.CoreOpsFunctionFnTuplePairUsizeShared3Mut4SlicePlacementVecPairU64InputSectionId output
+    (ParLaws.gives_enumerate (inst := rayon.slice.Iter.Insts.RayonIterIndexedParallelIteratorSharedT (Slice Row))
+      (i := ⟨par,rows⟩) (ParLaws.gives_iter par rows) count) ran
+  obtain ⟨placed,made,rfl⟩ := ParLaws.collect_ok gives (by rw [many,same]; exact rows.property)
+  obtain ⟨list,joined,-⟩ := ParLaws.vec_ok (xs := placed.val.flatMap (·.val)) (by rw [flat]; exact room)
+  have joined : bald_parallel_write.par_flatten par placed = ok list := joined
+  obtain ⟨out,sorted,-⟩ := ParLaws.unstable_ok (s := list.slice) (ParLaws.order_nat key fun x _ y _ => compared x y)
+  have sorted : bald_par.Par.sort_unstable (Pair.Insts.CoreCmpOrd core.cmp.OrdU64 bald_input_types.InputSectionId.Insts.CoreCmpOrd) par (alloc.vec.Vec.deref_mut list).1 = ok out := sorted
+  refine ⟨(alloc.vec.Vec.deref_mut list).2 out,?_⟩
+  unfold inputs_of
+  refine (Straight.pass (x := (⟨par,rows⟩ : rayon.slice.Iter (Slice Row))) rfl _).trans ?_
+  simp only [rayon.iter.IndexedParallelIterator.enumerate.default,rayon.iter.ParallelIterator.map.default,bind_ok]
+  refine (Straight.pass made _).trans ?_
+  simp only [joined,bind_ok,lift,uncurry]
+  exact (Straight.pass sorted _).trans rfl
+
 /-- An input is in the list exactly if its row is one of the output section, and then with the offset of the row. -/
 theorem held_iff (output : Std.U32) {rows : List (Slice Row)} {x : Std.U64} {i : Id} : (x,i) ∈ held output rows ↔
     ∃ (file sec : Nat) (r : Slice Row) (p : Row), rows[file]? = some r ∧ r.val[sec]? = some p ∧ Hosts output p = true ∧
@@ -262,6 +299,7 @@ theorem held_once (output : Std.U32) {rows : List (Slice Row)} (short : ∀ r �
     exact ne (small_inj (low ma) (low mb) (congrArg (·.file) same).symm)
 
 #print axioms inputs_exact
+#print axioms inputs_end
 #print axioms held_iff
 #print axioms held_once
 end GnuTextSort

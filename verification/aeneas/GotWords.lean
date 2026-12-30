@@ -17,7 +17,7 @@ structure Stays (c : Case) (a n : Nat) : Prop where
   still : c.file.still a 8 = true
 
 /-- **A relocation of the file fills its word**, if no copy goes to the same address. -/
-theorem listed (machine : c.view.machine = .x86) {e : Entry} (mem : e ∈ c.view.entries) (copies : ∀ x ∈ c.view.entries, x.site = e.site → x.code ≠ 5) :
+theorem row_listed (machine : c.view.machine = .x86) {e : Entry} (mem : e ∈ c.view.entries) (copies : ∀ x ∈ c.view.entries, x.site = e.site → x.code ≠ 5) :
     By c e.site e.code e.row e.addend := by
   have read := c.file.read
   obtain ⟨xs,ys,all⟩ := List.append_of_mem mem
@@ -92,7 +92,7 @@ theorem packed_site {startup : Option (Nat × Nat)} {packed main jumps : List En
     obtain ⟨e,own,is⟩ := FileRows.mapM_mem all mem
     exact ⟨e,by simpa using own,is⟩
   obtain ⟨o,at_,rfl⟩ := Option.map_eq_some_iff.mp is
-  refine ⟨_,?_,listed (e := ⟨a,8,0,_⟩) machine (tables.all ▸ List.mem_append_left _ (List.mem_append_left _ own)) copies⟩
+  refine ⟨_,?_,row_listed (e := ⟨a,8,0,_⟩) machine (tables.all ▸ List.mem_append_left _ (List.mem_append_left _ own)) copies⟩
   unfold Case.number
   rw [show c.near a 8 = some o from at_]
   rfl
@@ -213,7 +213,7 @@ theorem descriptor_own (machine : c.view.machine = .x86) (by_ : By c a 36 0 n) (
     Bool.or_eq_true,beq_iff_eq]
   exact owns
 
-#print axioms listed
+#print axioms row_listed
 #print axioms unlisted
 #print axioms address_found
 #print axioms address_moved

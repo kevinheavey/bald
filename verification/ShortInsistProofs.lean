@@ -95,9 +95,10 @@ theorem needs_from {x : Inputs} {ch : Choosing} (same : RequestObjects x ch.file
     rcases insists with ⟨un,firm,called⟩ | ⟨common,called⟩
     · exact ⟨by rw [← ref un,called],bind ▸ firm⟩
     · exact ⟨by rw [← def_ common,called],storage _ mo _ ms (tentative.mp common)⟩
-  generalize (plainObjects x)[f]! = o at mo ms found global
+  obtain ⟨k,lk,at_⟩ := Array.mem_iff_getElem.mp mo
+  generalize (plainObjects x)[f]! = o at mo ms found global at_
   generalize o.symbols[i]! = s at ms found global
-  refine ⟨_,Array.mem_map_of_mem mo,_,Array.mem_map_of_mem ms,?_⟩
+  refine ⟨_,Array.mem_mapIdx.mpr ⟨k,lk,by rw [at_]⟩,_,Array.mem_map_of_mem ms,?_⟩
   unfold Symbol.settled
   split <;> exact ⟨found.1,global,found.2⟩
 
@@ -126,10 +127,12 @@ theorem insists_from {x : Inputs} {ch : Choosing} (same : RequestObjects x ch.fi
     (listed : ∀ f < ch.files.size, ∃ g, SystemLink.Loaded.object g ∈ ch.order ∧ ch.files[g]! = ch.files[f]!) {n : String} (only : OnlyRefers x (letters n)) (needs : Needs x (letters n)) :
     ∃ f i, Mentioned ch n f i ∧ Insists ch n f i := by
   obtain ⟨_,mo',_,ms',name,global,firm⟩ := needs
-  obtain ⟨o,mo,rfl⟩ := Array.mem_map.mp mo'
+  obtain ⟨k,lk,rfl⟩ := Array.mem_mapIdx.mp mo'
+  have mo := Array.getElem_mem lk
+  generalize (plainObjects x)[k] = o at mo ms'
   obtain ⟨s,ms,rfl⟩ := Array.mem_map.mp ms'
   clear mo' ms'
-  have kept : (s.settled x).name = s.name ∧ (s.settled x).bind = s.bind := by unfold Symbol.settled; split <;> exact ⟨rfl,rfl⟩
+  have kept : (s.settled x k).name = s.name ∧ (s.settled x k).bind = s.bind := by unfold Symbol.settled; split <;> exact ⟨rfl,rfl⟩
   rw [kept.1] at name
   rw [kept.2] at global firm
   have only := only o mo s ms name global
@@ -298,7 +301,7 @@ theorem Loaded.defined_found (h : Loaded c moves) (ok : c.hashed = true) (tagged
     | none => exact (this.2 tag6).2.1.mpr place
     | some _ => obtain ⟨_,row⟩ := this.1 (by rw [tag6]; rfl); exact row.defined.mpr place
   have known : Known c i := ⟨inside,by rw [at_]; simp [defined]⟩
-  obtain ⟨some_,rows⟩ := h.table_rows ok tagged known readable
+  obtain ⟨some_,rows⟩ := h.table_rows ok tagged (by omega) (.inl ⟨i,known⟩) readable
   obtain ⟨t,mt⟩ := List.exists_mem_of_ne_nil _ some_
   obtain ⟨_,_,low,all⟩ := rows t mt
   exact ⟨t,mt,(all _ _).mpr ⟨low i known,inside,rfl⟩⟩

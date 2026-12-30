@@ -97,7 +97,7 @@ def setup(config, out):
     return tools
 
 
-def build(formula, logs):
+def build(formula, logs, hours):
     """Build a formula with the links recorded. Returns the version, or why there is none."""
     for path in (WORK, CORPUS/"mode"):
         subprocess.run(["rm", "-rf", path], check=True)
@@ -108,7 +108,7 @@ def build(formula, logs):
             return None, f"brew {' '.join(words)}: {code}"
     brew("uninstall", "--force", "--ignore-dependencies", formula, log=log)
     (CORPUS/"mode").write_text("capture\n")
-    code = brew("install", "--build-from-source", "--verbose", formula, log=log, timeout=3600)
+    code = brew("install", "--build-from-source", "--verbose", formula, log=log, timeout=hours*3600)
     (CORPUS/"mode").unlink()
     if code:
         return None, f"the build failed: {code}"
@@ -195,6 +195,7 @@ def main():
     parser.add_argument("--config", choices=("release", "debug"), required=True)
     parser.add_argument("--formulae", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--hours", type=int, default=1, help="for the build of one formula")
     parser.add_argument("formula", nargs="+")
     args = parser.parse_args()
     if not (CORPUS/"env.sh").exists() or not (TOOLS/"ld-apple").exists():
@@ -208,13 +209,13 @@ def main():
     (logs/"system.json.gz").rename(out/"system.json.gz")
     for formula in dict.fromkeys(args.formula):
         start = time.time()
-        version, problem = build(formula, logs)
+        version, problem = build(formula, logs, args.hours)
         # CMake's and Meson's debug types can rename libraries, which a recipe does not expect. The compiler gets -O0 -g without them too.
         again_plain = args.config == "debug" and bool(problem) and problem.startswith("the build failed: 1")
         if again_plain:
             types = DEBUG["formula.rb"]
             change("formula.rb", [(new, old) for old, new in types])
-            version, problem = build(formula, logs)
+            version, problem = build(formula, logs, args.hours)
             change("formula.rb", types)
         if problem:
             failures[formula] = problem

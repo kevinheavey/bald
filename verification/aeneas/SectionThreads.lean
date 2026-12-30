@@ -47,7 +47,7 @@ theorem call_kind (I : Bool) {s : Slice Std.U8} {i : ApplyInput (σ := σ)} (big
   have word := Apply.code h (by decide); enter word big room
 
 /-- **One turn that changes an access.** `go` follows from the theorems in `ThreadWritten`. -/
-theorem thread_step {pair : Bool} {part : Nat × Nat} {kind : tls.Kind} (at_ : bald_reloc_records.Relocations.at relas i = ok r) (p : Apply.Plain M look l S r t n k v a)
+theorem thread_step {pair : Bool} {part : Nat × Nat} {kind : tls.Kind} (at_ : bald_reloc_records.Relocations.at relas i = ok r) (p : Apply.Goes M look l S r t n k v a)
     (kinds : t.val = 19 ∨ t.val = 20 ∨ t.val = 22 ∨ t.val = 34 ∨ t.val = 35 ∨ t.val = 44 ∨ t.val = 45 ∨ t.val = 50) (next : j.val = i.val+1+pair.toNat) (room : part.1+part.2 ≤ old.length) (inside : k.val ≤ old.length)
     (sent : ∀ s : Slice Std.U8, Apply.Roomy s → s.val.length = old.length → apply I s (Apply.input S r t n k v a) = tls.apply I s (Apply.input S r t n k v a) kind)
     (go : ∀ s : Slice Std.U8, Apply.Roomy s → s.val.length = old.length → Same part s.val old → ∃ u : Slice Std.U8, tls.apply I s (Apply.input S r t n k v a) kind = ok (.Ok pair, u) ∧
@@ -72,12 +72,38 @@ theorem thread_changed {c : Case} {base file p at' : Nat} {d : Contribution} {st
   obtain ⟨u,_,size,same,s,big,size',fresh,run⟩ := holds
   have code := code_in near bytes (lo := part.1) (m := part.2) (by omega) constant
   rw [← window same (Nat.le_refl _) (Nat.le_refl _)] at code
-  refine ⟨part,Nat.le_refl _,starts,rfl,fun q low high out => by unfold Outside at out; dsimp only at low high; omega,?_⟩
+  refine ⟨part,Nat.le_refl _,starts,Nat.le_refl _,fun _ => rfl,fun q low high out => by unfold Outside at out; dsimp only at low high; omega,?_⟩
   unfold SectionMeans.Good
   dsimp only
   rw [ite_eq_left thread]
   exact access s u big size' fresh run code
 
+omit [Foreign σ] [ForeignCalls σ] in
+/-- **The call of a descriptor that stays is right** as it is. Its two bytes belong to no field, so its turn (`thread_step` with `Apply.descriptor_call_kept`) leaves them. -/
+theorem call_right {c : Case} {base file p at' k : Nat} {d : Contribution} {start_ : Option Nat} {keeps : Key → Bool} {u : List Std.U8} (code : d.relocs[at']!.code = 35) (offset : d.relocs[at']!.offset = k)
+    (kept : keeps (c.link.key file d.relocs[at']!.symbol) = true) (near : c.near base u.length = some p) (bytes : ∀ q (h : q < u.length), Relr.Elf.bytes c.bytes (p+q) = u[q].val)
+    (room : k+2 ≤ u.length) (call : (u.drop k).take 2 = Apply.codes [0xff,0x10]) (same : Same (k,2) u old) (holds' : List Std.U8 → Prop) :
+    Right c base file d start_ keeps old u ⟨at',false,(k,2),holds'⟩ := by
+  refine ⟨(k,0),Nat.le_refl _,Nat.le_of_eq offset.symm,by dsimp only; omega,fun other => absurd code other,fun q low high _ => same q low high,?_⟩
+  unfold SectionMeans.Good
+  dsimp only
+  rw [code,ite_eq_left (by decide)]
+  have there : c.has (base+d.relocs[at']!.offset) [0xff,0x10] = true := by
+    unfold Case.has
+    rw [offset,show c.near (base+k) [0xff,0x10].length = some (p+k) from Relr.Mapping.mapRange_subrange c.file.read.layout near k 2 (by omega) (by omega)]
+    rw [Option.any_some,beq_iff_eq]
+    have one : u[k]? = some (Apply.byte 0xff) := by have := congrArg (·[0]?) call; simpa [List.getElem?_take,List.getElem?_drop,Apply.codes] using this
+    have two : u[k+1]? = some (Apply.byte 0x10) := by have := congrArg (·[1]?) call; simpa [List.getElem?_take,List.getElem?_drop,Apply.codes] using this
+    have b0 := bytes k (by omega)
+    have b1 := bytes (k+1) (by omega)
+    rw [List.getElem?_eq_getElem (by omega)] at one two
+    rw [Option.some.inj one,GotWritten.byte_is] at b0
+    rw [Option.some.inj two,GotWritten.byte_is] at b1
+    simp [List.range_succ,b0,show p+k+1 = p+(k+1) by omega,b1]
+  obtain ⟨t,access,ok_,change,joined,kind⟩ := ThreadRelax.descriptor_call (next := d.relocs[at'+1]?) (from_ := start_) (file := file) code there
+  exact ⟨t,access,ok_,by rw [change,offset],joined,.inr (by rw [kind,kept])⟩
+
+#print axioms call_right
 #print axioms thread_kind
 #print axioms call_kind
 #print axioms thread_step

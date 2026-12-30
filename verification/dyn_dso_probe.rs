@@ -172,6 +172,7 @@ fn main() {
                     }
                     if bit(6) {
                         state.used_dsos.insert(DsoId::from_u32(0));
+                        state.kept.push(DsoId::from_u32(0));
                     }
                     state.unresolved.insert(
                         n,

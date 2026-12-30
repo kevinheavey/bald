@@ -568,6 +568,7 @@ GnuStatement	layout-bin-serial	layout-script-types:src/lib.rs	|| DEFAULT && bald
 GnuEmpty	layout-bin-serial	layout-section-init:src/lib.rs	(left_type == SHT_NOBITS) == (right_type == SHT_NOBITS)	(left_type == SHT_NOBITS) != (right_type == SHT_NOBITS)	some [0, 1, 1]	some [0, 0, 0]	OutputLookup	compatible_exact
 StoreFlags	layout-bin-serial	layout-bin-types:src/flags.rs	osec.flags |= flags & (SHF_ALLOC | SHF_WRITE	osec.flags = flags & (SHF_ALLOC | SHF_WRITE	some 3	some 1	StoreInput	add_exact
 StoreKind	layout-bin-serial	src/lib.rs	SHF_TLS != 0 && output.inputs.any()	SHF_TLS != 0 && !output.inputs.any()	some false	some true	StoreInput	store_kind
+StoreEnds	layout-bin-serial	src/lib.rs	SHF_TLS != 0 && output.inputs.any()	SHF_TLS != 0 || output.inputs.any()	some true	some false	BinnerEnds	serial_ends
 LldType	layout-bin-serial	layout-section-init:src/lld.rs	if section.sh_type != sh_type {	if section.sh_type == sh_type {	some [1]	some [8]	StoreLld	lld_rule
 RunFlags	layout-bin-serial	src/runs.rs	output.flags |= run.flags & !SHF_MERGE;	output.flags ^= run.flags & !SHF_MERGE;	some 3	some 1	RunLoop	run_took
 RunType	layout-bin-serial	src/runs.rs	.sh_type == sh_type	.sh_type != sh_type	some [1]	some [8]	RunLookup	lld_same
@@ -623,6 +624,7 @@ ApplyFar	output-apply-x86-64-section	output-apply-x86-64:src/got.rs	dst[off - 2]
 GotDistance	output-apply-x86-64-section	output-apply-x86-64:src/got.rs	sap(s, a, p) as u32	sap(s, a, 0) as u32	some (true, [144, 72, 141, 5, 252, 0, 0, 0])	some (true, [144, 72, 141, 5, 0, 1, 0, 0])	GotRight	load_run
 ThreadBias	output-apply-x86-64-section	output-apply-x86-64:src/tls.rs	if lld { addend.wrapping_add(4) } else { 0 }	if !lld { addend.wrapping_add(4) } else { 0 }	some 0	some 1	ThreadWritten	distance
 SectionCall	output-apply-x86-64-section	output-apply-util:src/lib.rs	R_X86_64_TLSDESC_CALL | R_X86_64_16 | R_X86_64_PC16 => 2	R_X86_64_16 | R_X86_64_PC16 => 2, R_X86_64_TLSDESC_CALL => 4	some 2	some 4	SectionThreads	call_kind
+SectionCallee	output-apply-x86-64-section	src/row.rs	Operands { symbol: self.weak_call(rtype, symbol), addend }	Operands { symbol: self.weak_call(rtype, symbol), addend: 0 }	some (4144, -4)	some (4144, 0)	ApplyGoes	Imported.taken
 ApplySlot	output-apply-x86-64-section	output-apply-x86-64:src/tls.rs	(0x03, 0x05)	(0x03, 0x80)	some [100, 72, 139, 4, 37, 0, 0, 0, 0, 72, 3, 5]	some [100, 72, 139, 4, 37, 0, 0, 0, 0, 72, 3, 128]	ApplyTls	gd_small
 ApplyLarge	output-apply-x86-64-section	output-apply-x86-64:src/tls.rs	dst[off + 13..off + 19]	dst[off + 12..off + 18]	some [204, 204, 204, 204, 102, 15, 31, 68, 0, 0, 204]	some [204, 204, 204, 102, 15, 31, 68, 0, 0, 204, 204]	ApplyTls	gd_large
 ApplyFits	output-apply-x86-64-section	src/row.rs	    end <= dst.len()	    end < dst.len()	some [true, false]	some [false, false]	ApplyRow	store_written
@@ -665,6 +667,7 @@ NamesFound	layout-bin-merge-finish	src/lib.rs	outsecs.get_sec(names[name], flags
 TailMoved	layout-bin-merge-finish	layout-section-init:src/lib.rs	file[i].out_sec.output_section() == Some(id)	file[i].out_sec.output_section() != Some(id)	some ([38, 6], [[31, 4, 1]])	some ([38, 6], [[3, 32, 29]])	TailPlaces	append_tails_moves
 WholeFinished	layout-bin-merge-finish	src/lib.rs	&frag_table_sections, &deferred, &sec_out, &places);	&frag_table_sections, &vec![true; deferred.len()], &sec_out, &places);	some ([([46, 114], 25), ([46, 115], 6)], [(0, some [12, 20]), (1, some [3]), (0, some [12, 20])])	some ([([46, 114], 25), ([46, 115], 6)], [(0, some [0, 2]), (1, some [3]), (0, some [0, 2])])	FinishWhole	finish_ends
 CallsRun	layout-bin-merge-finish	src/lib.rs	sections[index].size = size;	sections[index].size = size + 1;	some ([1, 1], [(1, some [0, 0])])	some ([1, 2], [(1, some [0, 0])])	ShardNames	place_names_ends
+GroupedRun	layout-bin-merge-finish	src/lib.rs	if length > 0 {	if length == 0 {	some ([1, 1], [(1, some [0, 0])])	some ([1, 0], [(1, some [0, 0])])	ShardRegions	lay_shards_sound
 ShardsPlaced	layout-bin-merge-finish	src/lib.rs	names_of_outputs(osec_of, sections.len())	names_of_outputs(osec_of, sections.len() - 1)	some ([22], [[10, 16]])	none	ShardPlaces	place_shards_sound
 TableRebased	layout-bin-merge-finish	src/lib.rs	par.iter_mut(frags).with_min_len	par.iter_mut(&mut frags[1..]).with_min_len	some [207, 109]	some [7, 109]	ShardPlaces	rebase_table_sound
 TablesRebased	layout-bin-merge-finish	src/lib.rs	if !deferred[table] {	if deferred[table] {	some [[27], [8]]	some [[7], [28]]	ShardPlaces	rebase_tables_sound
@@ -688,6 +691,7 @@ ScanJoined	layout-bin-merge-dedup	layout-bin-merge-grouped:src/lib.rs	scan_group
 ShardPlaced	layout-bin-merge-dedup	layout-bin-merge-grouped:src/lib.rs	place_groups(&grouped.groups, sh, 	place_groups(&grouped.groups, sh / 2, 	some [[(6, 4)], [(6, 4)], [(0, 1)]]	some [[(6, 4)], [(6, 4)], [(6, 4)]]	MergeBatches	place_sound
 BatchesEnd	layout-bin-merge-dedup	layout-bin-merge-grouped:src/lib.rs	while start < merge_inputs.len() {	while start <= merge_inputs.len() {	some 0	none	MergeAll	place_batches_sound
 GroupsNamed	layout-bin-merge-dedup	src/lib.rs	if !policy.long_compare(representative_frags, false) {	if policy.long_compare(representative_frags, false) {	some false	none	MergeGroupedNames	dedup_grouped_sound
+GroupsDeduped	layout-bin-merge-dedup	src/lib.rs	deferred: vec![false; n],	deferred: vec![true; n],	some ([(0, 1), (0, 1), (0, 1), (3, 4), (0, 1)], [(0, 0, 3, true)], [false])	some ([(0, 1), (0, 1), (0, 1), (3, 4), (0, 1)], [(0, 0, 3, true)], [true])	MergeGroupedNames	dedup_grouped_sound
 MergeRoomy	layout-bin-merge-dedup	layout-bin-merge-core:src/long_table.rs	occupied: vec![0; buckets.div_ceil(64)], used: 0	occupied: vec![0; 1], used: 0	some (256, 4)	some (256, 1)	MergeProbe	capacity_ends
 MergeIndexed	layout-bin-merge-dedup	merge-radix:src/lib.rs	if bucket.is_multiple_of(BLOCK_BUCKETS) {	if bucket == 0 {	some (313, 2)	some (313, 1)	MergeRadix	push_ends
 MergeListed	layout-bin-merge-dedup	layout-bin-merge-core:src/lib.rs	long.binary_search_by_key(&in_off, |long| long.in_off)	long.binary_search_by_key(&in_off, |long| long.len)	some 4000	some 3000	MergeLength	length_exact
@@ -711,6 +715,7 @@ MergeUnits	layout-bin-merge-dedup	layout-bin-merge-scan:src/lib.rs	mask &= mask 
 MergeConstants	layout-bin-merge-dedup	layout-bin-merge-scan:src/lib.rs	for i in 0..data.len() / entsize {	for i in 1..data.len() / entsize {	some (true, [2, 2])	some (true, [2])	MergeWide	split_sound
 FillLong	elf-code-fill	src/lib.rs	chunks.fill([0x66, 0x2e,	chunks.fill([0x66, 0x66,	some [102, 46, 15]	some [102, 102, 15]	CodeFill	filled
 FillShort	elf-code-fill	src/lib.rs	&[0x0f, 0x1f, 0x00],	&[0x0f, 0x1f, 0x04],	some [15, 31, 0]	some [15, 31, 4]	CodeFill	filled
+FillFini	elf-code-fill	src/lib.rs	!matches!(name, b".init" | b".fini")	!matches!(name, b".init")	some false	some true	CodeFillRoutines	falls
 RangeApart	output-content-validate	src/lib.rs	job.output.start() < consumed	job.output.start() + 1 < consumed	[some true, some false, some false]	[some true, some true, some false]	ContentRanges	misplaced
 RangePlaced	output-content-validate	src/lib.rs	job.output.start() < section_start	job.output.start() + 1 < section_start	[some true, some false, some false]	[some true, some true, some false]	ContentRanges	outside
 FirstLoaded	resolve-walk	src/lib.rs	obj.origin.loaded_before(files[previous.file.index()].origin)	files[previous.file.index()].origin.loaded_before(obj.origin)	[some (1, some 1, 0), some (1, some 1, 0), some (3, some 3, 0), some (3, some 3, 0), some (3, some 3, 1)]	[some (1, some 0, 0), some (1, some 0, 0), some (3, some 2, 0), some (3, some 2, 0), some (3, some 3, 1)]	SymbolStep	step_exact
@@ -1180,7 +1185,11 @@ DeferredDemand	layout-dyn-select	src/selection.rs	demand.regular_diagnostic |= d
 DemandAfterDefinition	layout-dyn-select	src/selection.rs	if !state.available_regular_defs.contains(name) && !defined	if !defined	some false	some true	WantedNames	applied
 DemandForKept	layout-dyn-select	src/selection.rs	!defined.unwrap_or_else(|| state.is_provided(dsos, name))	!defined.unwrap_or_else(|| !state.is_provided(dsos, name))	some false	some true	WantedNames	applied
 CommonAfterWeak	layout-dyn-select	src/selection.rs	!matches!(event, RegularEvent::WeakDefinition(_))	matches!(event, RegularEvent::WeakDefinition(_))	some true	some false	WantedNames	applied
-CommonWithData	layout-dyn-select	src/selection.rs	demand.common = !already_direct;	demand.common = true | already_direct;	some false	some true	WantedNames	applied
+CommonWithData	layout-dyn-select	src/selection.rs	if supplied {	if supplied && dsos.is_empty() {	some false	some true	WantedNames	applied
+SecondWithData	layout-dyn-select	src/selection.rs	.find_map(|dso| dso.definition(name).map(|symbol| dso.displaces_common(symbol)))	.find_map(|dso| dso.definition(name).filter(|symbol| dso.displaces_common(symbol)).map(|_| true))	some true	some false	WantedNames	applied
+WeakThenCommon	layout-dyn-select	src/selection.rs	let supplied = state.available_regular_defs.insert(name)	let supplied = (state.available_regular_defs.insert(name) || true)	some true	some false	WantedNames	applied
+CommonTwice	layout-dyn-select	src/selection.rs	|| state.replaced_commons.contains(name)	|| state.replaced_commons.contains(name) && dsos.is_empty()	some false	some true	WantedNames	applied
+WeakAfterReplaced	layout-dyn-select	layout-dyn-demand:src/lib.rs	self.replaced_commons.remove(name);	if strong { self.replaced_commons.remove(name); }	some true	some false	WantedNames	applied
 DefinitionAfterDemand	layout-dyn-select	layout-dyn-demand:src/lib.rs	self.unresolved.remove(name);	if !strong { self.unresolved.remove(name); }	some false	some true	WantedNames	applied
 ListedVersions	layout-dyn-select	layout-dyn-demand:src/provided.rs	pair == b"@@"	pair == b"@c"	some 1	some 0	WantedNames	applied
 RecordUnique	layout-dyn-sections	src/lib.rs	gnu_flags_1: policy.gnu_flags_1,	gnu_flags_1: policy.dt_flags_1,	some 1	some 136	LayoutRecord	recorded

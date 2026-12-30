@@ -84,14 +84,14 @@ theorem gnu_rule : Rule gnu := by
     obtain ⟨h,m,mem,_⟩ := st.holds i.val _ (List.getElem?_eq_getElem low)
     refine ⟨i,mid,_,run,st.table,rfl,Nat.le_succ _,order,List.getElem?_eq_getElem low,
       ⟨h.packed,h.align,h.empty,fun all _ => h.stored ?_ all,by rw [h.flags]⟩,(takes_iff _ _ _ _).mp hit,fun _ _ _ e => e,
-      fun _ s h => ⟨s,h,rfl⟩,fun t h => ?_⟩
+      fun _ s h => ⟨s,h,rfl⟩,fun t h => ?_,fun h => by rw [List.getElem?_eq_getElem low] at h; cases h⟩
     · exact List.ne_nil_of_mem (List.mem_filter.mpr ⟨mem,by simpa⟩)
     · rw [List.getElem?_eq_getElem low] at h; cases h; exact ⟨rfl,rfl⟩
   · obtain ⟨i',mid',call,here,mode,⟨s,secs,fresh⟩,table⟩ := pick
     rw [show out.get_or_add true x.called x.look x.kind = ok (i,mid) from run] at call
     obtain ⟨rfl,rfl⟩ := Prod.mk.inj (by simpa using call)
     refine ⟨i,mid,s,run,table,mode,size,order,by rw [secs,here]; simp,new_awaits st here ?_ fresh.size fresh.align (fun h => by rw [fresh.kind]; exact h),?_,
-      only_new secs here,grows_new secs,fun t h => by rw [here,List.getElem?_eq_none (Nat.le_refl _)] at h; cases h⟩
+      only_new secs here,grows_new secs,fun t h => (by rw [here,List.getElem?_eq_none (Nat.le_refl _)] at h; cases h),fun _ => ?_⟩
     · refine Eq.trans (congrArg (· ||| (x.flags.bv &&& spread.bv)) ?_) fit.2.1
       rcases fresh.flags with f | f
       · have : s.flags.bv = x.look.bv &&& 0x90000407#64 := by apply BitVec.eq_of_toNat_eq; simpa using f
@@ -100,6 +100,11 @@ theorem gnu_rule : Rule gnu := by
         rw [this,BitVec.and_assoc]; rfl
     · show keyOf true s = _
       unfold keyOf; rw [fresh.called,fresh_class fresh fit.1]; rfl
+    · rcases fresh.flags with f | f
+      · have : s.flags.bv = x.look.bv &&& 0x90000407#64 := by apply BitVec.eq_of_toNat_eq; simpa using f
+        rw [this,BitVec.and_assoc]; rfl
+      · have : s.flags.bv = x.look.bv &&& 0x90000607#64 := by apply BitVec.eq_of_toNat_eq; simpa using f
+        rw [this,BitVec.and_assoc]; rfl
 
 /-- The sections of every x86-64 link in GNU mode without a linker script. -/
 theorem gnu_laid {out last : OutSecs} {xs : List Item} {ps : List (OutputSectionId × Std.U64)} (f : Filled gnu (Serial false) out xs ps last)

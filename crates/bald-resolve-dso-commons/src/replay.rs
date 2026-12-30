@@ -399,6 +399,14 @@ pub fn bind(
                 global.def = Definition::Section(reference);
                 global.rank = RANK_WEAK;
             }
+            // An object after the library wants the name from this output, which no longer has it.
+            Binding::Dynamic { .. } if local => {
+                global.def = Definition::WeakUndef;
+                global.rank = RANK_UNDEF;
+                if let Err(at) = resolution.undefined.binary_search(&candidate.global) {
+                    resolution.undefined.insert(at, candidate.global);
+                }
+            }
             Binding::Dynamic { binding: source, .. } => {
                 if matches!(preferred, Some(CommonProvider::Dynamic { .. })) {
                     global.undef_type |= bald_resolve_types::IR_COMMON_PROVIDER;

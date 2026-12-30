@@ -112,7 +112,7 @@ modules = { Straight = [], RangeTree = ["find_hits", "build_tree", "overlapping"
 [x86-retpoline]
 roots = ["crate::write_x86_64_entry", "crate::x86_64_lazy_slot"]
 cases = "RetpolineEntryCases"
-modules = { Straight = [], StubBytes = [], RetpolineEntry = ["bound", "lazy", "unbound"] }
+modules = { Straight = [], StubBytes = [], RetpolineEntry = ["bound", "lazy", "unbound"], RetpolineEntryExample = ["bound_written", "lazy_written"] }
 
 [icf-prefilter]
 roots = ["crate::duplicates::Counters::new", "crate::duplicates::Counters::insert", "crate::duplicates::Counters::repeated"]
@@ -379,7 +379,7 @@ modules = { Straight = [], HeaderCount = ["interp_exact", "phdr_exact", "planned
 [layout-script-phdr-members]
 roots = ["crate::reserve::HeaderRoom::table", "crate::reserve::HeaderRoom::rows", "crate::reserve::HeaderRoom::settled", "crate::reserve::HeaderRoom::advance"]
 cases = "HeaderRoundsCases"
-modules = { Straight = [], HeaderRounds = ["table_exact", "rows_exact", "settled_exact", "advance_exact"] }
+modules = { Straight = [], HeaderRounds = ["table_exact", "rows_exact", "settled_exact", "advance_exact"], HeaderRoundsExample = ["example_table"] }
 
 [resolve-walk]
 roots = ["{impl crate::Report for crate::region::Clashes}"]

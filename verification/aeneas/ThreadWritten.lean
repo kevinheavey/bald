@@ -3,7 +3,7 @@ import ApplyTlsModule
 import ApplyTlsSlot
 import GotWritten
 import ApplyStatic
-import ThreadRelax
+import ThreadWholeBlock
 
 /-! Where Bald changes an access to a thread-local variable, the new code is one of the forms that the claim about whole links accepts (`Case.access`). `ApplyTls` and the files
 behind it have the bytes that Bald writes, and `ThreadRelax` when such code is right. Both take the forms from `LinkReference.TlsLower`. -/
@@ -405,25 +405,21 @@ theorem initial_right {I : Bool} {x : Int} (site : Site s i base d r) (h : Apply
     obtain ⟨w,one⟩ := evex_single form
     exact key (by simp [ThreadRelax.loadForm,site.code,e]) (by simp only [ThreadRelax.loadForm,site.code,e,before_is site srcs]; exact form) one
 
-/-- **The address of a descriptor becomes the distance.** -/
-theorem descriptor_right {I : Bool} {x : Int} (site : Site s i base d r) (h : Apply.Local s i x) {f : Form} (back : i.addend = (-4)#i64) (exec : tls.shared_initial_exec i = ok false)
-    (type_ : i.rtype.val = 34 ∨ i.rtype.val = 45) (form : Apply.formOf i.rtype.val i.src.val i.rela.r_offset.val = some f) (fresh : Apply.Fresh s i f.back)
-    (after : i.rela.r_offset.val+4 ≤ i.src.val.length) (start : f.back ≤ i.off.val) :
-    ∃ t, tls.apply I s i .Descriptor = ok (.Ok false,t) ∧ t.val = Apply.replaced s.val f i.off.val x ∧ ∀ (c : Case) (file : Nat) (y : Option Reloc) (from_ : Option Nat),
-      Filed c base t i.off.val f.back f.code.length → c.shared = false → c.label (c.link.key file r.symbol) ≠ Case.moduleBase →
-      c.owns (c.link.key file r.symbol) ((c.block.2 : Int)+SystemLink.reduce .signed x) 0 = true →
-      ∃ a, c.access base file d r y from_ = some a ∧ a.ok = true ∧ a.change = (r.offset-f.back,f.code.length) ∧ a.joined = false ∧ a.descriptor = some false := by
-  obtain ⟨t,run,is⟩ := Apply.descriptor I s i h exec type_ form fresh after site.room start
-  refine ⟨t,run,is,fun c file y from_ filed program named owns => ?_⟩
+/-- What the claim reads where the address of a descriptor was, once it is a number. -/
+theorem descriptor_form {x : Int} (site : Site s i base d r) (small : Apply.Small 32 (SystemLink.reduce .signed x)) {f : Form}
+    (type_ : i.rtype.val = 34 ∨ i.rtype.val = 45) (form : Apply.formOf i.rtype.val i.src.val i.rela.r_offset.val = some f)
+    (after : i.rela.r_offset.val+4 ≤ i.src.val.length) (start : f.back ≤ i.off.val) (is : t.val = Apply.replaced s.val f i.off.val x) (filed : Filed c base t i.off.val f.back f.code.length) :
+    ThreadRelax.kept c base d r (ThreadRelax.addressForm d r).1 = false ∧ ThreadRelax.loads c base d r (ThreadRelax.addressForm d r).1 = false ∧ (ThreadRelax.addressForm d r).2 = some f ∧
+      ThreadRelax.Replaced c base r f (SystemLink.reduce .signed x) := by
   have srcs : i.rela.r_offset.val ≤ i.src.val.length := by omega
-  have zero : r.addend+4 = 0 := by rw [site.addend,back]; rfl
   have room := site.room
   have key : ∀ {n j w : Nat}, (ThreadRelax.addressForm d r).1 = n → (ThreadRelax.addressForm d r).2 = some f → n-2 = j → Single n (Apply.ahead i.src.val i.rela.r_offset.val n) f j 0xc7 w →
-      ∃ a, c.access base file d r y from_ = some a ∧ a.ok = true ∧ a.change = (r.offset-f.back,f.code.length) ∧ a.joined = false ∧ a.descriptor = some false := by
+      ThreadRelax.kept c base d r (ThreadRelax.addressForm d r).1 = false ∧ ThreadRelax.loads c base d r (ThreadRelax.addressForm d r).1 = false ∧ (ThreadRelax.addressForm d r).2 = some f ∧
+        ThreadRelax.Replaced c base r f (SystemLink.reduce .signed x) := by
     intro n j w first second at_ one
-    have now := replaced (c := c) (base := base) (r := r) start (by have := one.long; have := one.back; omega) one.sound one.imm is site.offset filed h.fits
+    have now := replaced (c := c) (base := base) (r := r) start (by have := one.long; have := one.back; omega) one.sound one.imm is site.offset filed small
     have there := single_now one start room is site.offset filed
-    refine ThreadRelax.descriptor_local (by rw [site.code]; exact type_) ?_ ?_ second now program named (by rw [zero]; exact owns)
+    refine ⟨?_,?_,second,now⟩
     · rw [first]
       unfold ThreadRelax.kept
       rw [before_is site srcs,not_has there one.was one.other]
@@ -440,13 +436,39 @@ theorem descriptor_right {I : Bool} {x : Int} (site : Site s i base d r) (h : Ap
   · rw [e] at form
     exact key (by simp [ThreadRelax.addressForm,site.code,e]) (by simp only [ThreadRelax.addressForm,site.code,e,before_is site srcs]; exact form) rfl (apx_single (by decide) form)
 
+/-- **The address of a descriptor becomes the distance.** -/
+theorem descriptor_right {I : Bool} {x : Int} (site : Site s i base d r) (h : Apply.Local s i x) {f : Form} (back : i.addend = (-4)#i64) (exec : tls.shared_initial_exec i = ok false)
+    (type_ : i.rtype.val = 34 ∨ i.rtype.val = 45) (form : Apply.formOf i.rtype.val i.src.val i.rela.r_offset.val = some f) (fresh : Apply.Fresh s i f.back)
+    (after : i.rela.r_offset.val+4 ≤ i.src.val.length) (start : f.back ≤ i.off.val) :
+    ∃ t, tls.apply I s i .Descriptor = ok (.Ok false,t) ∧ t.val = Apply.replaced s.val f i.off.val x ∧ ∀ (c : Case) (file : Nat) (y : Option Reloc) (from_ : Option Nat),
+      Filed c base t i.off.val f.back f.code.length → c.shared = false → c.label (c.link.key file r.symbol) ≠ Case.moduleBase →
+      c.owns (c.link.key file r.symbol) ((c.block.2 : Int)+SystemLink.reduce .signed x) 0 = true →
+      ∃ a, c.access base file d r y from_ = some a ∧ a.ok = true ∧ a.change = (r.offset-f.back,f.code.length) ∧ a.joined = false ∧ a.descriptor = some false := by
+  obtain ⟨t,run,is⟩ := Apply.descriptor I s i h exec type_ form fresh after site.room start
+  refine ⟨t,run,is,fun c file y from_ filed program named owns => ?_⟩
+  obtain ⟨changed,load,second,now⟩ := descriptor_form site h.fits type_ form after start is filed
+  exact ThreadRelax.descriptor_local (by rw [site.code]; exact type_) changed load second now program named (by rw [show r.addend+4 = 0 by rw [site.addend,back]; rfl]; exact owns)
+
+/-- **The descriptor of the whole block** goes the same way, and later offsets count from where the number leads. -/
+theorem descriptor_base_right {I : Bool} {x : Int} (site : Site s i base d r) (h : Apply.Local s i x) {f : Form} (exec : tls.shared_initial_exec i = ok false)
+    (type_ : i.rtype.val = 34 ∨ i.rtype.val = 45) (form : Apply.formOf i.rtype.val i.src.val i.rela.r_offset.val = some f) (fresh : Apply.Fresh s i f.back)
+    (after : i.rela.r_offset.val+4 ≤ i.src.val.length) (start : f.back ≤ i.off.val) :
+    ∃ t, tls.apply I s i .Descriptor = ok (.Ok false,t) ∧ t.val = Apply.replaced s.val f i.off.val x ∧ ∀ (c : Case) (file : Nat) (y : Option Reloc) (from_ : Option Nat),
+      Filed c base t i.off.val f.back f.code.length → c.shared = false → c.label (c.link.key file r.symbol) = Case.moduleBase →
+      ∃ a, c.access base file d r y from_ = some a ∧ a.ok = true ∧ a.change = (r.offset-f.back,f.code.length) ∧ a.joined = false ∧ a.descriptor = some false ∧
+        a.start = some (((c.block.2 : Int)+SystemLink.reduce .signed x) % 2^64).toNat := by
+  obtain ⟨t,run,is⟩ := Apply.descriptor I s i h exec type_ form fresh after site.room start
+  refine ⟨t,run,is,fun c file y from_ filed program whole => ?_⟩
+  obtain ⟨changed,load,second,now⟩ := descriptor_form site h.fits type_ form after start is filed
+  exact ThreadRelax.descriptor_base (by rw [site.code]; exact type_) changed load second now program whole
+
 /-- **The call of a descriptor that is gone becomes a `nop`.** -/
-theorem descriptor_call_right {I : Bool} (site : Site s i base d r) (static : i.layout.shared = false) (wide : i.obj.elf32 = false) (type_ : i.rtype.val = 35)
+theorem descriptor_call_right {I : Bool} (site : Site s i base d r) (gone : i.layout.shared = false ∨ i.layout.shared = true ∧ tls.shared_initial_exec i = ok true) (wide : i.obj.elf32 = false) (type_ : i.rtype.val = 35)
     (call : ThreadRelax.input d r.offset 2 = [0xff,0x10]) :
     ∃ t, tls.apply I s i .DescriptorCall = ok (.Ok false,t) ∧ t.val = s.val.setSlice! i.off.val (Apply.codes [0x66,0x90]) ∧ ∀ (c : Case) (file : Nat) (y : Option Reloc) (from_ : Option Nat),
       Filed c base t i.off.val 0 2 → ∃ a, c.access base file d r y from_ = some a ∧ a.ok = true ∧ a.change = (r.offset,2) ∧ a.joined = false ∧ a.descriptor = some false := by
   have room := site.room
-  obtain ⟨t,run,is⟩ := Apply.descriptor_call I s i static wide (by omega)
+  obtain ⟨t,run,is⟩ := Apply.descriptor_call I s i gone wide (by omega)
   refine ⟨t,run,is,fun c file y from_ filed => ?_⟩
   have code := filed.code
   have cut : ((s.val.setSlice! i.off.val (Apply.codes [0x66,0x90])).drop i.off.val).take 2 = Apply.codes [0x66,0x90] :=
@@ -655,10 +677,10 @@ theorem laid_load {l : List Std.U8} {old v : List Std.U8} {off n : Nat} (two : 2
       rw [ite_eq_left ⟨by omega,by simp [Apply.codes]; omega,by omega⟩,List.getElem?_set_self (by omega),show off-n+(n-2)-(off-2) = 0 by omega]; rfl
     · rw [ite_eq_right (by simp [Apply.codes]; omega),List.getElem?_set_ne (by omega),← was,List.getElem?_take_of_lt (by omega),List.getElem?_drop]
 
-/-- **The address of a descriptor becomes a load from the GOT**, for a variable of a library. `scan` says that the instruction is one of the two that Bald changes. -/
+/-- **The address of a descriptor becomes a load from the GOT**, for a variable of a library. -/
 theorem descriptor_slot_right {I : Bool} {g : Int} (site : Site s i base d r) (through : Apply.Slotwise i) (entry : Apply.Holds i .RelaxedTpOff g) (back : i.addend = (-4)#i64)
     (type_ : i.rtype.val = 34 ∨ i.rtype.val = 45) {f : Form} (form : Apply.formOf i.rtype.val i.src.val i.rela.r_offset.val = some f) (fresh : Apply.Fresh s i f.back)
-    (scan : bald_reloc_scan.tlsdesc_relaxable i.src i.rela.r_offset (i.rtype = bald_elf_types.R_X86_64_CODE_4_GOTPC32_TLSDESC) i.obj.elf32 = ok true)
+    (wide : i.obj.elf32 = false)
     (after : i.rela.r_offset.val+4 ≤ i.src.val.length) (fits : Apply.Small 32 (SystemLink.reduce .signed (g-4-i.place.val))) (low : 0 ≤ g) (high : g < 2^64) :
     ∃ t, tls.apply I s i .Descriptor = ok (.Ok false,t) ∧ ∀ (c : Case) (file : Nat) (y : Option Reloc) (from_ : Option Nat), Filed c base t i.off.val f.back (f.back+4) →
       c.label (c.link.key file r.symbol) ≠ Case.moduleBase → c.initial g.toNat (c.link.key file r.symbol) 0 = true →
@@ -684,6 +706,12 @@ theorem descriptor_slot_right {I : Bool} {g : Int} (site : Site s i base d r) (t
       have at_ : (Apply.ahead i.src.val i.rela.r_offset.val 4)[2]? = some 0x8d := by rw [is]; rfl
       exact ⟨.inr rfl,by simp [ThreadRelax.addressForm,site.code,e],at_,far at_⟩
   obtain ⟨backs,bytes_,op,far⟩ := shape
+  have scan : bald_reloc_scan.tlsdesc_relaxable i.src i.rela.r_offset (i.rtype = bald_elf_types.R_X86_64_CODE_4_GOTPC32_TLSDESC) i.obj.elf32 = ok true := by
+    have same : (i.rtype = bald_elf_types.R_X86_64_CODE_4_GOTPC32_TLSDESC) ↔ i.rtype.val = 45 := by
+      rw [UScalar.eq_equiv]; simp [bald_elf_types.R_X86_64_CODE_4_GOTPC32_TLSDESC]
+    have := Apply.descriptor_scan type_ form after
+    rw [wide]
+    simpa only [same] using this
   obtain ⟨t,run,is⟩ := Apply.descriptor_slot I s i through entry scan (by omega) room fits
   refine ⟨t,run,fun c file y from_ filed named ok_ => ?_⟩
   have code := filed.code
@@ -735,4 +763,5 @@ theorem descriptor_slot_right {I : Bool} {g : Int} (site : Site s i base d r) (t
 #print axioms module_right
 #print axioms initial_right
 #print axioms descriptor_right
+#print axioms descriptor_base_right
 end ThreadWritten

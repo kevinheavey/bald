@@ -4,6 +4,45 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Refresh the x86-64 Linux code layout (2026-12-30)
+
+The shared order still matched 2,767 names in the release link of
+`bald` and 2,701 in `bald-elf` at c84d58a134. Several thousand other
+functions used during a link were spread through the executable. Even
+a link of one small object faulted in hundreds of pages of code.
+
+Use `scripts/symbol-order.py` on both release binaries. Keep the first
+spelling of each key in the order sampled from `bald` (five runs),
+then append the keys found only by `bald-elf` (three runs). Compare
+keys as `scripts/link-ordered.sh` does, ignoring crate hashes, Rust
+back-references and ThinLTO suffixes. This adds 70 keys to the 4,493
+from the first build. Both executables still use one order file.
+
+In a local comparison using the same final-link inputs on each side,
+the one-object link went from 2.09 to 1.58 ms for `bald` and from
+1.92 to 1.41 ms for `bald-elf`. Minor faults per process went from
+427 to 295 and 392 to 262 respectively. These were fresh one-worker
+links without the fork, incremental layout or shared cache. Appending
+missing keys to the previous order also helped, but retained many
+names that neither build sampled.
+
+## Remember where each new group name first appeared (2026-12-30)
+
+While following references through a GNU archive group, each shard
+gets its names in file and symbol order. Give it a separate flag for
+each occurrence, next to the original batch. The shard marks the
+first occurrence of each new name. Reading those flags in order
+preserves the original lookup hashes, even when several occurrences
+have the same name. This saves sorting and copying the new rows.
+Small batches and single-worker links can follow each new name
+directly as they read the references.
+
+In a Linux x86-64 run with six workers, linking 128 archive members
+with 2,048 distinct references each took 88.8 ms at the median,
+down from 94.4 ms. With section collection it took 88.4 ms, down
+from 94.5 ms. Repeating the same 2,048 names per member saved little
+sorting and took up to 0.7% more user instructions at that size.
+
 ## GDB name grouping in large batches (2026-12-30)
 
 When grouping names for `--gdb-index`, Bald split the batches into

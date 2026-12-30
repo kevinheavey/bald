@@ -1,7 +1,8 @@
+import RequiredNames
 import RetainedLibrary
 import SkippedLibraries
 
-/-! An example for `settled` and `skipping`, so that their assumptions can hold together: an import was bound to the first of three libraries, which `--as-needed` left out.
+/-! Examples for `settled`, `skipping`, `settles`, `settles_open` and `reports`, so that their assumptions can hold together: an import was bound to the first of three libraries, which `--as-needed` left out.
 Of the other two, only the last has the name. -/
 open Aeneas Aeneas.Std Result
 open core.iter.traits.iterator
@@ -256,7 +257,92 @@ theorem Example.settles_holds : ∃ out, settled_metadata libraries wanted (left
     ⟨(0#u32 : Std.U32),library true,symbol,by simp [Bound,place],by simp [all,place],rfl,by simp [importType,symbol,bald_elf_types.STT_GNU_IFUNC],
       fun y less => absurd less (Nat.not_lt_zero _)⟩ run
 
+/-- A reference to `f` that no library defined when names were bound. -/
+def Example.open_ : Global (σ := World) := ⟨x,1#u32,.WeakUndef,0#u8,0#u8,0#u8,0#u8,.None,false,false,0#u8⟩
+
+private theorem Example.third : ∃ s, bald_resolve_types.DynamicSource.provider (2#u32 : Std.U32) = ok s := by
+  unfold bald_resolve_types.DynamicSource.provider
+  refine step_ (y := (2#u32 : Std.U32)) rfl ?_
+  first
+    | exact step_ (y := Std.U32.wrapping_add 2#u32 1#u32) rfl ⟨_,rfl⟩
+    | (obtain ⟨z,run,_⟩ := Straight.result (Std.U32.add_spec (x := 2#u32) (y := 1#u32) (by scalar_tac))
+       refine step_ (y := ()) ?_ (step_ (y := z) run ⟨_,rfl⟩)
+       have room := below_ (n := 2#u32) (by decide)
+       simp [massert,room])
+
+/-- **The assumptions of `settles_open` hold together.** The first library went under `--as-needed`. Of the two that stay, Bald skips the one without the name,
+and the reference goes to the other one. -/
+theorem Example.settles_open_holds : ∃ out, settled_metadata libraries Example.open_ (left,false) 1#usize false = ok out ∧ Takes libraries.val has left.val out ∧
+    (show Std.U32 from out.1).val = 3 := by
+  have all : libraries.val = [library true,library false,library true] := Slice.from_val _ _
+  have rest : left.val = [1#u32,2#u32] := Slice.from_val _ _
+  let front : Slice DsoId := .from [1#u32] (by simp; scalar_tac)
+  let last : Slice DsoId := .from [2#u32] (by simp; scalar_tac)
+  have single : last.val = [2#u32] := Slice.from_val _ _
+  have cut : core.slice.Slice.split_at left 1#usize = ok (front,last) := by
+    unfold core.slice.Slice.split_at
+    rw [dite_eq_left (show (1#usize : Std.Usize) ≤ left.length by simp [Slice.length,rest])]
+    refine congrArg ok (Prod.ext (Slice.ext _ _ ?_) (Slice.ext _ _ ?_)) <;> simp [front,last,rest,Slice.from_val]
+  obtain ⟨out,run⟩ : ∃ out, search_ libraries Example.open_ last = ok out := by
+    rw [search_exact (text := x) (has := has) (by rw [all,single]; intro id mem; cases List.mem_singleton.mp mem; decide) rfl (searches _)]
+    have named : named_in libraries has last.val = some ((2#u32 : Std.U32),symbol) := by simp [named_in,single,all,place,has,library]
+    unfold choose_
+    rw [named]
+    obtain ⟨s,source⟩ := Example.third
+    have kind : ∃ t, bald_dso_definitions.DsoSym.import_type symbol = ok t := by
+      unfold bald_dso_definitions.DsoSym.import_type
+      split <;> exact ⟨_,rfl⟩
+    obtain ⟨t,kind⟩ := kind
+    exact step_ source (step_ kind ⟨_,rfl⟩)
+  have ran : settled_metadata libraries Example.open_ (left,false) 1#usize false = ok out := by
+    refine Eq.trans ?_ run
+    unfold settled_metadata
+    refine (Straight.pass (x := last) ?_ _).trans rfl
+    rw [ite_eq_left (by decide)]
+    exact (Straight.pass cut _).trans ((Straight.pass (x := false) rfl _).trans rfl)
+  have takes := settles_open (by rw [all,rest]; intro id mem; rcases List.mem_pair.mp mem with rfl | rfl <;> decide) (by rw [all]; decide)
+    (.inl rfl) (show _ = ok x from rfl) (searches _) (by simp [rest]) Example.idle ran
+  refine ⟨out,ran,takes,?_⟩
+  rw [all,rest] at takes
+  rcases takes with ⟨_,_,none_⟩ | ⟨k,id,u,d,at_,lib,yes,source,_,_⟩
+  · have := none_ (2#u32 : Std.U32) (by simp) (library true) rfl
+    simp [has,library] at this
+  · rcases k with _ | _ | k
+    · cases (Option.some.inj at_ : (1#u32 : Std.U32) = id)
+      cases (Option.some.inj lib : library false = u)
+      simp [has,library] at yes
+    · cases (Option.some.inj at_ : (2#u32 : Std.U32) = id)
+      rw [source]; rfl
+    · simp at at_
+
+def Example.f : Str := .from [102#u8] (by simp; scalar_tac)
+def Example.ff : Str := .from [102#u8,102#u8] (by simp; scalar_tac)
+
+def Example.names : core.iter.traits.double_ended.DoubleEndedIterator (List Str) Str where
+  iteratorInst := { next := fun xs => ok (xs.head?,xs.tail) }
+  next_back := fun xs => ok (xs.getLast?,xs.dropLast)
+
+/-- Names of two letters are defined. -/
+def Example.defined_ : core.ops.function.FnMut Unit Str Bool where
+  FnOnceInst := { call_once := fun _ s => ok (s.val.length == 2) }
+  call_mut := fun _ s => ok (s.val.length == 2,())
+
+def Example.tell : core.ops.function.FnMut (List Str) Str Unit where
+  FnOnceInst := { call_once := fun _ _ => ok () }
+  call_mut := fun w s => ok ((),w ++ [s])
+
+/-- **The assumptions of `reports` hold together.** Of the names `f`, `ff` and `f` only `ff` is defined, so `f` is reported twice and the link fails. -/
+theorem Example.reports_holds : ∃ w', required.visit_missing Example.names Example.defined_ Example.tell [Example.f,Example.ff,Example.f] () false [] = ok (false,w') ∧
+    w' = [Example.f,Example.f] := by
+  obtain ⟨w',run,told⟩ := RequiredNames.reports Example.names Example.defined_ Example.tell () [] false [Example.f,Example.ff,Example.f] [Example.f,Example.ff,Example.f]
+    (.cons rfl (.cons rfl (.cons rfl (.nil rfl)))) (fun s => s.val.length == 2) (fun _ _ => rfl) id (fun w s => ⟨w ++ [s],rfl,rfl⟩)
+  have : Example.f.val.length = 1 := by simp [Example.f]
+  have : Example.ff.val.length = 2 := by simp [Example.ff]
+  exact ⟨w',by rw [run]; simp [*],told.trans (by simp [*])⟩
+
 #print axioms Example.settles_holds
 #print axioms Example.settled_holds
 #print axioms Example.skipping_holds
+#print axioms Example.settles_open_holds
+#print axioms Example.reports_holds
 end bald_dso_selection_policy

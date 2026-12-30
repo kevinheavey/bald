@@ -1,3 +1,4 @@
+import SectionRecords
 import SectionWords
 import SectionThreads
 import SectionProgram
@@ -63,39 +64,7 @@ theorem settled : Apply.Settled bald where
   flip := rfl
   guard := by simp [bald,Slice.from_val,values,flags]
 
-theorem record {r : bald_elf_abi.Rela} {t n : Std.U32} {k : Std.Usize} (info : r.r_info.val = 2^32*n.val+t.val) (off : r.r_offset.val = k.val) : Apply.Record bald r t n k where
-  type := by
-    have low : (r.r_info &&& core.convert.num.FromU64U32.from core.num.U32.MAX).val = t.val := by
-      have : (r.r_info &&& core.convert.num.FromU64U32.from core.num.U32.MAX).val = r.r_info.val % 2^32 := by
-        change r.r_info.val &&& (2^32-1) = _
-        exact Nat.and_two_pow_sub_one_eq_mod _ _
-      have small : t.val < 2^32 := t.hBounds
-      omega
-    obtain ⟨y,run,fits,-⟩ := Straight.result (core.convert.num.TryFromU32U64.try_from.step_spec (r.r_info &&& core.convert.num.FromU64U32.from core.num.U32.MAX))
-    obtain ⟨z,rfl,is⟩ := fits (by rw [low]; have := t.hBounds; scalar_tac)
-    have : z = t := (UScalar.eq_equiv _ _).mpr (is.trans low)
-    subst this
-    simp only [bald_elf_abi.Rela.rtype,run,core.result.Result.expect,lift,bind_ok,bind_tc_ok]
-  symbol := by
-    have shift : r.r_info >>> 32#i32 = ok ⟨r.r_info.bv >>> 32⟩ := Straight.shr r.r_info 32#i32 (by decide)
-    have high : (⟨r.r_info.bv >>> 32⟩ : Std.U64).val = n.val := by
-      change (r.r_info.bv >>> 32).toNat = _
-      rw [BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow]
-      have small : t.val < 2^32 := t.hBounds
-      have info : r.r_info.bv.toNat = 2^32*n.val+t.val := info
-      omega
-    obtain ⟨y,run,fits,-⟩ := Straight.result (core.convert.num.TryFromU32U64.try_from.step_spec ⟨r.r_info.bv >>> 32⟩)
-    obtain ⟨z,rfl,is⟩ := fits (by rw [high]; have := n.hBounds; scalar_tac)
-    have : z = n := (UScalar.eq_equiv _ _).mpr (is.trans high)
-    subst this
-    simp only [bald_elf_abi.Rela.sym,shift,Straight.shrU64 _ 32#i32 (by decide),show (32#i32).toNat = 32 from rfl,run,core.result.Result.expect,lift,bind_ok,bind_tc_ok]
-  offset := by
-    apply (UScalar.eq_equiv _ _).mpr
-    have small := k.hBounds
-    have cast_ : (UScalar.cast .Usize r.r_offset : Std.Usize).val = k.val := by rw [UScalar.cast_val_eq,off]; exact Nat.mod_eq_of_lt small
-    have zero : bald.base = 0#usize := rfl
-    rw [zero,core.num.Usize.wrapping_sub_val_eq,cast_,show (0#usize : Std.Usize).val = 0 from rfl,Nat.sub_zero,Nat.add_mod_right]
-    exact Nat.mod_eq_of_lt (by rw [UScalar.size_def]; exact small)
+theorem record {r : bald_elf_abi.Rela} {t n : Std.U32} {k : Std.Usize} (info : r.r_info.val = 2^32*n.val+t.val) (off : r.r_offset.val = k.val) : Apply.Record bald r t n k := Steps.record_of rfl info off
 
 theorem row (i : Std.Usize) (h : i.val < 3) : bald_reloc_records.Relocations.at relas i = ok (rows[i.val]'h) := by
   have there : (Slice.from rows (by simp [rows]; scalar_tac)).val = rows := Slice.from_val _ _
@@ -115,19 +84,7 @@ theorem plain {r : bald_elf_abi.Rela} {t n : Std.U32} {k : Std.Usize} {w : Std.U
   · exact Apply.settled_plain false settled known kind (by rw [old_values,num]; rfl) (by decide) rfl (f := bald_input_types.symbol_flags.TLS) (by rw [old_flags,num]; rfl)
       (by decide +kernel) (by decide +kernel)
 
-/-- The address of a field. -/
-theorem place (r : bald_elf_abi.Rela) (t n : Std.U32) (k : Std.Usize) (v a : Std.I64) : Apply.At (Apply.input bald r t n k v a).place (0x4000b0+k.val) := by
-  have sum : (core.num.Usize.wrapping_add k 0#usize).val = k.val := by
-    rw [core.num.Usize.wrapping_add_val_eq,show (0#usize : Std.Usize).val = 0 from rfl,Nat.add_zero]
-    exact Nat.mod_eq_of_lt (by rw [UScalar.size_def]; exact k.hBounds)
-  have cast_ : (UScalar.cast .U64 (core.num.Usize.wrapping_add k 0#usize) : Std.U64).val = k.val := by
-    rw [UScalar.cast_val_eq,sum]
-    refine Nat.mod_eq_of_lt ?_
-    have small := k.hBounds
-    rcases System.Platform.numBits_eq with h | h <;> simp only [UScalarTy.numBits,h] at small ⊢ <;> omega
-  have := Apply.Is.address 0x4000b0#u64 (UScalar.cast .U64 (core.num.Usize.wrapping_add k 0#usize))
-  rw [cast_] at this
-  exact_mod_cast this
+theorem place (r : bald_elf_abi.Rela) (t n : Std.U32) (k : Std.Usize) (v a : Std.I64) : Apply.At (Apply.input bald r t n k v a).place (0x4000b0+k.val) := Steps.place_of rfl ..
 
 /-! ## The call -/
 
@@ -192,7 +149,7 @@ theorem part : Steps.got_part 42#u32 12#usize = (9,7) := by decide
 theorem load_step (I : Bool) : Steps.Step false false I lookups bald relas before 1#usize 2#usize () () ⟨1,false,Steps.got_part 42#u32 12#usize,Loaded⟩ := by
   have known : Apply.Record bald ⟨12#u64,0x10000002a#u64,(-4)#i64⟩ 42#u32 1#u32 12#usize := record (by decide) (by decide)
   obtain ⟨t,done,_⟩ := load_moved (s := section_) (by rw [was]; decide) (fun q _ _ => by rw [was])
-  refine Steps.got_step (row 1#usize (by decide)) (plain known (by simp [bald_elf_types.R_X86_64_NONE]) (.inl ⟨rfl,rfl⟩)) (.inr (.inr (.inl rfl))) (Apply.named_symbol ..) rfl rfl (by decide) (by decide) (fun q _ => ?_)
+  refine Steps.got_step (row 1#usize (by decide)) (plain known (by simp [bald_elf_types.R_X86_64_NONE]) (.inl ⟨rfl,rfl⟩)).goes (.inr (.inr (.inl rfl))) (Apply.named_symbol ..) rfl rfl (by decide) (by decide) (fun q _ => ?_)
     (by intro _ h; exact absurd h (by decide)) (s₀ := section_) (by rw [was]; decide) done
   rw [show bald.src.val = before from was]
 
@@ -242,7 +199,7 @@ def Threaded (I : Bool) (l : List Std.U8) : Prop := Steps.Left (Steps.Ran I thre
 
 theorem thread_step (I : Bool) : Steps.Step false false I lookups bald relas before 2#usize 3#usize () () ⟨2,false,(16,7),Threaded I⟩ := by
   have known : Apply.Record bald ⟨19#u64,0x200000016#u64,(-4)#i64⟩ 22#u32 2#u32 19#usize := record (by decide) (by decide)
-  refine Steps.thread_step (row 2#usize (by decide)) (plain known (by simp [bald_elf_types.R_X86_64_NONE]) (.inr ⟨rfl,rfl⟩)) (.inr (.inr (.inl rfl))) rfl (by decide) (by decide)
+  refine Steps.thread_step (row 2#usize (by decide)) (plain known (by simp [bald_elf_types.R_X86_64_NONE]) (.inr ⟨rfl,rfl⟩)).goes (.inr (.inr (.inl rfl))) rfl (by decide) (by decide)
     (fun s big size => (Steps.thread_kind I (i := thread) big (by rw [size]; decide)).2.2.1 (.inl rfl)) fun s _ size same => ?_
   obtain ⟨t,run,is,_⟩ := thread_right I size same
   exact ⟨t,run,by rw [is,Steps.replaced_length],fun q out => by

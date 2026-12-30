@@ -1,4 +1,4 @@
-import FrameBooked
+import FramePrepared
 import FrameRights
 import IteratorStream
 
@@ -144,9 +144,62 @@ theorem plt {cs : Case} {c : _root_.bald_output_eh_record.FragContext (σ := τ)
       (by rw [c2,show (eh.frags.val[n]).len.val = y.record.len.val from congrArg UScalar.val d3]; exact co.size)
     refine ⟨n,y,m',eh.frags.val[n],hy,List.getElem?_eq_getElem lt',no,by rw [← c3,at_],?_⟩
     rw [same_]; exact ⟨none_,size,bytes⟩
+
+omit [Calls ρ] [Foreign ρ] in
+theorem unique {o : Option Plan} {ps : List Plan} (a : FramePlans.Chain o ps) : ∀ {qs}, FramePlans.Chain o qs → ps = qs := by
+  induction a with
+  | done => intro qs b; cases b; rfl
+  | next _ ih => intro qs b; cases b with | next b => rw [ih b]
+
+/-- No record of the inputs is written with other bytes. `bald-eh-frame-convert` does that for headers with absolute addresses, if the output needs relative ones. -/
+def Whole (e : Frames (σ := ρ)) : Prop := ∀ p, e.header_proof = some p → p.rewrites = none
+
+theorem whole {e : Frames (σ := ρ)} (h : Whole e) (at_ : Std.U64) : _root_.bald_output_apply_eh.bald_layout_script_types.EhFrames.rewrite_record e at_ = ok none := by
+  unfold _root_.bald_output_apply_eh.bald_layout_script_types.EhFrames.rewrite_record
+  cases is : e.header_proof with
+  | none => simp [core.option.Option.as_ref,core.option.Try.branch,core.option.FromResidual.from_residual]
+  | some p => simp [core.option.Option.as_ref,core.option.Try.branch,core.option.FromResidual.from_residual,h p is]
+
+/-- The final layout, for which `Plan::hints` asks for no wide record. Bald lays the image out again until this is so. All addresses are in the lower half. -/
+structure Settled (layout : _root_.bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := ρ)) (osec : _root_.bald_output_apply_eh.bald_layout_merge_types.OutputSection (σ := ρ)) (p : Plan) : Prop where
+  hints : ∃ (s : _) (frames : Std.U64) (h : _root_.bald_plt_unwind.bald_plt_unwind_types.Hints),
+    SliceOutputSection.Insts.CoreOpsIndexIndexOutputSectionIdOutputSection.index layout.outsecs p.section = ok s ∧ frames.val = osec.addr.val+layout.eh.base.val ∧
+    _root_.bald_plt_unwind.bald_plt_unwind_types.Plan.hints (FramePlt.shipped p) frames s.addr = ok h ∧ h.wide = false ∧ (core.num.U64.wrapping_add s.addr p.code_offset).val < 2^63
+  space : osec.addr.val+layout.eh.base.val+p.offset.val+p.fde.val+8 < 2^63
+  files : FrameSections.place osec+layout.eh.base.val+p.offset.val ≤ Std.Usize.max
+
+/-- **From `prepare` to the claim about Bald's own records.** The final layout has one for each section of the PLT that has entries, for all of its code, behind the records of the
+inputs (`FramePrepared.Whole`), and they are as `FrameAll.lists` asks. -/
+theorem plt_prepared {cs : Case} {c : _root_.bald_output_eh_record.FragContext (σ := τ)} {Says : K → Nat → SystemLink.Frames.Record → Prop}
+    {eh : _root_.bald_eh_frame_collect.bald_layout_script_types.EhFrames (σ := κ)} {out : List (Item K × Nat)} (made : FrameGather.Collected eh out) {origin : Item K → Origin}
+    (comes : ∀ e ∈ out, Comes cs c Says e.1 (origin e.1)) {files : Slice (File (σ := ρ))} {layout : _root_.bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := ρ)}
+    {osec : _root_.bald_output_apply_eh.bald_layout_merge_types.OutputSection (σ := ρ)} (linked : FramePlt.Linked ρ) (linked' : FrameBooked.Linked ρ)
+    (usual : ∀ a, _root_.bald_output_apply_eh.bald_plt_unwind.x86.standard (σ := ρ) true false = ok a → a.val = PltRecord.header false)
+    -- The layout begins with what the collector returned.
+    {first last : Frames (σ := ρ)} {v : alloc.vec.Vec (Frag (σ := ρ))} (frags : alloc.rcs.arc.Arc.Insts.CoreOpsDerefDeref.deref alloc.alloc.Global first.frags = ok v)
+    (carries : List.Forall₂ Carries v.val eh.frags.val) (size : first.size = eh.size) (count : first.fde_count = eh.fde_count) (none_ : first.generated = none) (some_ : out ≠ [])
+    (input : first.input ≠ .None) (own : Whole first) (sees : ∀ (n : Nat) f y m, v.val[n]? = some f → out[n]? = some (y,m) → Sees cs (origin y).input files f)
+    -- `prepare` adds the records for the PLT.
+    {di : _root_.bald_output_apply_eh.bald_layout_types.DynInfo (σ := ρ)} {plt_ : _root_.bald_output_apply_eh.bald_layout_types.PltSections} (has : di.layout.plt = .Entries plt_)
+    (ordinary : plt_.retpoline = false) {sections : Slice (_root_.bald_output_apply_eh.bald_layout_merge_types.OutputSection (σ := ρ))}
+    {hints : _root_.bald_output_apply_eh.bald_plt_unwind_types.Hints} (narrow : hints.wide = false) (plain : hints.bias = false) (short : first.size.val+279 < 2^32) {power10 : Bool}
+    (ran : _root_.bald_output_apply_eh.bald_plt_unwind.prepare first (some di) files sections (.X86_64,hints) power10 = ok (.Ok (),last))
+    (final : layout.eh.generated = last.generated) (settled : ∀ ps, FramePlans.Chain last.generated ps → ∀ p ∈ ps, Settled layout osec p) :
+    ∃ ps, Plt cs layout osec eh out origin ps ∧ FramePrepared.Whole plt_ sections ps ∧ last.size.val = eh.size.val+FramePlt.total_ ps ∧ last.fde_count.val = eh.fde_count.val+ps.length := by
+  have long_ : 4 ≤ first.size.val := by rw [size,made.size,ite_eq_right some_]; omega
+  obtain ⟨ps,book,whole_⟩ := FramePrepared.prepared linked' has frags none_ long_ input ordinary narrow plain short ran
+  have total := book.size
+  have fdes := book.count
+  rw [size] at book total long_
+  rw [count] at fdes
+  refine ⟨ps,plt made comes carries linked usual (fun e at_ same => whole (fun p is => own p (same ▸ is)) at_) sees book final fun p m => ?_,whole_,by omega,fdes⟩
+  obtain ⟨⟨s,at_,h,index,here,run,same,low⟩,space,files⟩ := settled ps book.chain p m
+  obtain ⟨some_,own_,e,len,back,ready⟩ := book.ready p m
+  exact ⟨_,FramePlt.sited ready index here run same some_ low space files⟩
 end
 
 #print axioms quiet
+#print axioms plt_prepared
 #print axioms picked
 #print axioms plt
 end FrameReused

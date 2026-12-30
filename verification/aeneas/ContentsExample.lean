@@ -43,7 +43,7 @@ theorem finds {f : File} (r : Reads (case f)) : (case f).finds 0 1 = true := by
 theorem word {f : File} (r : Reads (case f)) : Stages.Spots.holds (case f) .address 0 0x1250 = true := by
   refine GotWords.address_found (row := 1) (addend := 0) r.machine ?_ (finds r)
   have mem : (⟨0x1250,6,1,0⟩ : Entry) ∈ (case f).view.entries := by rw [r.entries]; exact List.mem_cons_self
-  refine GotWords.listed r.machine mem fun x mem _ => ?_
+  refine GotWords.row_listed r.machine mem fun x mem _ => ?_
   rw [r.entries] at mem
   simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
   rcases mem with rfl | rfl <;> decide
@@ -246,10 +246,21 @@ theorem example_file : ∃ c : Case, File.open c.bytes none = .ok c.file ∧ spo
   · cases List.mem_singleton.mp mem
     exact calls opened all
 
+/-- The file is there, so `call_meant` says something about a call. -/
+theorem call_shown : ∃ f : File, File.open bytes none = .ok f ∧
+    FieldMeans.Meant (case f) 0x170 0 PltCallsWitness.code {offset := 1, code := 4, symbol := 1, addend := -4} ⟨0x160,0x160,0,fun _ => 0,0,0,0,0⟩ (.whole .branch 4 .signed) := by
+  obtain ⟨f,opened,all⟩ := opens
+  have own : f.bytes = bytes := by
+    unfold File.open at opened
+    split at opened <;> cases opened
+    rfl
+  exact ⟨f,opened,(call_meant opened own all).1⟩
+
 #print axioms word
 #print axioms section_
 #print axioms call_meant
 #print axioms loader
 #print axioms all_conditions
 #print axioms example_file
+#print axioms call_shown
 end ContentsExample

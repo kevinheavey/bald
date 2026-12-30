@@ -51,10 +51,8 @@ def Fragments_ {n : Std.Usize} (scans : DedupScans n) (names : MergeNames) (id :
   Cut (σ := σ) (bytesIn names.merge_data.deref (place id)).val strings u hash2 st (bytesIn names.merge_data.deref (place id)).val.length ∧ (scans.hashed2 = true → hash2 = true)
 
 /-- Table `t` belongs to this owner, with its scan, alignment and name. Fragment `k` has row `k`, which leads to a place where its shard keeps the same bytes. -/
-structure Kept {n : Std.Usize} (scans : DedupScans n) (names : MergeNames) (d : PreDedupN n) (g : FragStage → Nat) {K : Type} (stands : K → Bytes → Prop)
-    (kept : Nat → Nat → List (Owned K)) (table : Slice MergeFrag) (id : MergeInputId) (sec : ScanSec n) (st : List FragStage) (align : Std.U64) (ni : MergeNameId) : Prop where
-  scan : scans.sections.val[place id]? = some sec
-  good : GoodScan sec st g
+structure Kept {n : Std.Usize} (names : MergeNames) (d : PreDedupN n) (g : FragStage → Nat) {K : Type} (stands : K → Bytes → Prop)
+    (kept : Nat → Nat → List (Owned K)) (table : Slice MergeFrag) (id : MergeInputId) (st : List FragStage) (align : Std.U64) (ni : MergeNameId) : Prop where
   align_ : names.sec_align.val[place id]? = some align
   name_ : names.sec_ni.val[place id]? = some ni
   known : ni.val < names.names.val.length
@@ -62,6 +60,30 @@ structure Kept {n : Std.Usize} (scans : DedupScans n) (names : MergeNames) (d : 
   aligned : ∀ f ∈ st, ∃ s most, d.shards.val[g f]? = some s ∧ s.aligns.val[ni.val]? = some most ∧ align.val ≤ most.val
   rows : ∀ (k : Nat) (f : FragStage), st[k]? = some f → ∃ row out, table.val[k]? = some row ∧ RowAt st g k f row 0 out ∧
     Rests stands (kept (g f) ni.val) align.val (fragment (bytesIn names.merge_data.deref (place id)) st k f) out
+
+/-- **What a route leaves**: the names of `merge_names`, the same for all shards, a table for every input that represents others, and rows that lead to the bytes.
+`P` says what the scan of an owner is, `used` which strings the link has. -/
+structure RouteLeaves (SHARDS : Nat) {n : Std.Usize} (representatives : List MergeInputId) (names : MergeNames) (d : PreDedupN n) (g : FragStage → Nat)
+    (P : MergeInputId → List FragStage → Prop) (used : Bytes → Prop) : Prop where
+  names_ : d.names = names.names
+  meta_ : d.name_meta = names.name_meta
+  aligns : d.name_align = names.name_align
+  sec_ni : d.sec_ni = names.sec_ni
+  steady : d.shards.val.length = SHARDS ∧ ∀ s ∈ d.shards.val, s.sizes.val.length = names.names.val.length ∧ s.aligns.val.length = names.names.val.length ∧
+    ∀ a ∈ s.aligns.val, a = 1#u64 ∨ a ∈ names.sec_align.val
+  size : d.frag_table_of.val.length = representatives.length
+  owner : ∀ (i : Nat) (r : MergeInputId) (t : FragTableId), representatives[i]? = some r → d.frag_table_of.val[i]? = some t →
+    ∃ id, d.frag_table_sections.val[t.val]? = some id ∧ place id = place r
+  /-- A name has the largest alignment of its inputs. -/
+  most : ∀ id ∈ d.frag_table_sections.val, ∃ align ni most, names.sec_align.val[place id]? = some align ∧ names.sec_ni.val[place id]? = some ni ∧
+    names.name_align.val[ni.val]? = some most ∧ align.val ≤ most.val
+  /-- If no shard is too large, no two strings share a key, and the shards have a place for each fragment. -/
+  rows : (∀ s ∈ d.shards.val, ∀ z ∈ s.sizes.val, z.val < 2^32) → ∃ (K : Type) (stands : K → Bytes → Prop) (kept : Nat → Nat → List (Owned K)),
+    (Distinct fun k b => stands k b ∧ used b) ∧
+    (∀ sh < SHARDS, ∃ s, d.shards.val[sh]? = some s ∧ s.sizes.val.length = names.names.val.length ∧ s.aligns.val.length = names.names.val.length ∧
+      ∀ (v : Nat) (top : Std.U64), s.sizes.val[v]? = some top → Book (kept sh v) top.val) ∧
+    ∀ (t : Nat) (table : Slice MergeFrag), d.frag_tables.val[t]? = some table → d.deferred.val[t]? = some false → ∃ id st align ni,
+      d.frag_table_sections.val[t]? = some id ∧ P id st ∧ (∀ f ∈ st, g f < SHARDS) ∧ Kept names d g stands kept table id st align ni
 
 /-- These are the hashes of the bytes and their length. -/
 def Hashed_ (k : Hashes × Nat) (b : Bytes) : Prop := HashOf (σ := σ) k.1 b ∧ b.length = k.2
@@ -78,8 +100,8 @@ theorem rows_rest {SHARDS n : Std.Usize} {storage : bald_input_storage.LinkStora
       (∀ used : Bytes → Prop, (¬ Bytewise SHARDS storage scans names d starts → NoCollision (σ := σ) used) → Distinct fun k b => stands k b ∧ used b) ∧
       (∀ sh < SHARDS.val, ∃ s, d.shards.val[sh]? = some s ∧ s.sizes.val.length = names.names.val.length ∧ s.aligns.val.length = names.names.val.length ∧
         ∀ (v : Nat) (top : Std.U64), s.sizes.val[v]? = some top → Book (kept sh v) top.val) ∧
-      ∀ (t : Nat) (table : Slice MergeFrag), d.frag_tables.val[t]? = some table → d.deferred.val[t]? = some false → ∃ id sec st align ni,
-        d.frag_table_sections.val[t]? = some id ∧ P id st ∧ (∀ f ∈ st, g f < SHARDS.val) ∧ Kept scans names d g stands kept table id sec st align ni := by
+      ∀ (t : Nat) (table : Slice MergeFrag), d.frag_tables.val[t]? = some table → d.deferred.val[t]? = some false → ∃ id st align ni,
+        d.frag_table_sections.val[t]? = some id ∧ P id st ∧ (∀ f ∈ st, g f < SHARDS.val) ∧ Kept names d g stands kept table id st align ni := by
   have few : SHARDS.val ≤ Std.Usize.max := by scalar_tac
   have tabled : Tabled (inputsOf scans names d.frag_table_sections starts) SHARDS.val (d.frag_table_sections.val.map (slotsOf scans.sections.val)).sum := by
     have := tabled_of_starts (i := inputsOf scans names d.frag_table_sections starts) (shards := SHARDS.val) (starts := starts.val) (fun o mo => by
@@ -112,7 +134,7 @@ theorem rows_rest {SHARDS n : Std.Usize} {storage : bald_input_storage.LinkStora
     cases e1
     obtain ⟨aligned,rest⟩ := all t id sec first ni align at_ st g good own fun f mf => by obtain ⟨k,hk⟩ := List.mem_iff_getElem?.mp mf; exact (c1.pieces k f hk).1.some_
     obtain ⟨size,rows⟩ := rest storage table (by simpa only [inputsOf,read_vec] using e2)
-    exact ⟨id,sec,st,align,ni,hid,p,own,h1,good,h2,h3,known,size,aligned,rows⟩
+    exact ⟨id,st,align,ni,hid,p,own,h2,h3,known,size,aligned,rows⟩
   · obtain ⟨left,_,tops',each⟩ := made.route.resolve_left bytewise
     obtain ⟨kept,books,all⟩ := hashed_named left few tops' tabled
     refine ⟨Hashes × Nat,Hashed_ (σ := σ),fun sh v => sized (kept sh v),fun used free k a b x y => ?_,fun sh lt => ?_,fun t table ht now => ?_⟩
@@ -139,10 +161,24 @@ theorem rows_rest {SHARDS n : Std.Usize} {storage : bald_input_storage.LinkStora
       rw [zero c]
       show top.val + 0 < _
       omega)
-    refine ⟨id,sec,st,align,ni,hid,p,own,h1,good,h2,h3,known,size,aligned,fun k f hf => ?_⟩
+    refine ⟨id,st,align,ni,hid,p,own,h2,h3,known,size,aligned,fun k f hf => ?_⟩
     obtain ⟨row,base,out,q1,q2,q3,e,me,key,len,place_,even⟩ := rows k f hf
     rw [zero q2] at q3
     exact ⟨row,out,q1,q3,_,List.mem_map.mpr ⟨e,me,rfl⟩,⟨key,len.symm⟩,len,place_,even⟩
+
+/-- The ordinary route. -/
+theorem leaves_of_deduped {SHARDS n : Std.Usize} {storage : bald_input_storage.LinkStorage} {scans : DedupScans n} {names : MergeNames} {d : PreDedupN n}
+    {starts : alloc.vec.Vec Std.Usize} {g : FragStage → Nat} (wide : n.val = SHARDS.val + 1)
+    (made : Deduped (SHARDS := SHARDS) storage scans names d starts)
+    (slots : SlotStarts (d.frag_table_sections.val.map (slotsOf scans.sections.val)) starts.val) (fit : NamesFit scans names g d.frag_table_sections.val)
+    {P : MergeInputId → List FragStage → Prop} (cut : Cuts_ scans g d.frag_table_sections.val SHARDS.val P) (whole : ∀ id st, P id st → Fragments_ (σ := σ) scans names id st)
+    {used : Bytes → Prop} (free : ¬ Bytewise SHARDS storage scans names d starts → NoCollision (σ := σ) used) :
+    RouteLeaves SHARDS.val scans.representatives.val names d g P used := by
+  refine ⟨made.names_,made.meta_,made.aligns,made.sec_ni,made.steady,made.numbered.size,made.numbered.each,fun id mo => ?_,fun tops => ?_⟩
+  · obtain ⟨_,_,al,ni,most,_,_,_,_,h1,_,h2,_,h3,h4⟩ := fit.each id mo
+    exact ⟨al,ni,most,h1,h2,h3,h4⟩
+  · obtain ⟨K,stands,kept,distinct,rest⟩ := rows_rest wide made slots fit cut whole tops
+    exact ⟨K,stands,kept,distinct _ free,rest⟩
 
 /-- What `finish_merge_dedup` needs of the rows, if no shard is too large. -/
 theorem rows_inside {SHARDS n : Std.Usize} {storage : bald_input_storage.LinkStorage} {scans : DedupScans n} {names : MergeNames} {d : PreDedupN n}
@@ -157,7 +193,7 @@ theorem rows_inside {SHARDS n : Std.Usize} {storage : bald_input_storage.LinkSto
       ∀ row ∈ table.val, row.shard.val < SHARDS.val ∧ ∀ s z, d.shards.val[row.shard.val]? = some s → s.sizes.val[ni.val]? = some z → row.out_off.val < z.val := by
   obtain ⟨K,stands,kept,_,books,each⟩ := rows_rest wide made slots fit cut whole tops
   intro t table ht now
-  obtain ⟨id,sec,st,align,ni,hid,p,own,h⟩ := each t table ht now
+  obtain ⟨id,st,align,ni,hid,p,own,h⟩ := each t table ht now
   have mem := List.mem_of_getElem? hid
   obtain ⟨_,_,_,cut_,_⟩ := whole id st p
   -- Something was cut into fragments, so there is one.
@@ -185,5 +221,6 @@ theorem rows_inside {SHARDS n : Std.Usize} {storage : bald_input_storage.LinkSto
   omega
 
 #print axioms rows_rest
+#print axioms leaves_of_deduped
 #print axioms rows_inside
 end bald_layout_bin_merge_dedup

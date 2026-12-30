@@ -4,7 +4,7 @@
 programs that a dynamic loader starts and to shared libraries, for x86-64. The description of the program's own sections stays the same:
 contents, access, constructors, unwinding. New are the names that another file can define.
 
-It reaches 1,534 lines of code and 497 of comments, static programs included.
+It reaches 1,544 lines of code and 500 of comments, static programs included.
 
 **It is tested, and only parts are proved.** No theorem says yet that the [detailed description](link-claim.md) implies it or that its checker is sound. What is proved so far:
 
@@ -63,7 +63,14 @@ It reaches 1,534 lines of code and 497 of comments, static programs included.
 - [ShortRequestExamples](../verification/ShortRequestExamples.lean) checks a strong input reference to `f@P1` in both directions
   and two exports of one provider, `f@P1` and `f@@P2`. The axiom audit imports the examples and both proofs.
 
-Still open are the choice of every required export and exclusion of other exports, copies, the step from there to `runs`, and the step from the words of a command.
+- [ShortCompleteProofs](../verification/ShortCompleteProofs.lean) has all clauses of `Exports`: the hash tables lead to the same rows, others find every definition that they have to (`Loaded.complete`)
+  and nothing else (`Loaded.honest`), and no name that the file asks for is hidden.
+- [ShortLaidProofs](../verification/ShortLaidProofs.lean) gives these rows the layout of the detailed description (`LaidCase.laidout`), and derives `Exports` from tests (`Loaded.exports_checked`).
+  For that, [ShortLayoutProofs](../verification/ShortLayoutProofs.lean) only needs that both read the same sections, since the names of a link with libraries can have versions.
+- [ShortExportExample](../verification/ShortExportExample.lean) has a real file that meets all premises of `exports_checked` at once: a shared library with a version script, a function that others
+  find, one that they don't, a thread-local variable and a constructor.
+
+Still open are copies, the step from there to `runs`, and the step from the words of a command.
 
 ### What the proof assumes
 
@@ -72,17 +79,22 @@ These are the conditions besides the detailed description. A file that breaks on
 | Condition | What it says | Why usual files meet it |
 | --- | --- | --- |
 | `known parts` | The dynamic section only has tags that the short description knows, and no DF_TEXTREL. Headers that the loader ignores are in memory too, and not larger in the file. | Linkers write no others for x86-64. |
-| `plain rows` | There is a table of names whose first row can be read. No name that the file asks for has an `@`. | Linkers put the version into its own table. |
-| `plain versions` | Each version has a number of its own, from 2 on, and the name of a version that the file defines is right behind its record. | Linkers count from 2, and write the records so. |
+| `plain rows` | There is a table of names whose first row can be read, and a hash table. No name that the file asks for has an `@` or is hidden. | Linkers put the version into its own table, and mark only definitions as hidden. |
+| `plain versions` | Each version has a number of its own, from 2 on. The name of a version that the file defines isn't empty and is right behind its record. | Linkers count from 2, and write the records so. |
 | `optional names` | If the file has an optional request for a name, and an input insists on another version of this name, then no object defines that one. At most one library has it, and the layout gives it no address. | Few programs use two versions of one name. |
 | `Agree.dynamicSettings` and `sameVersions` | The loader, soname, run paths and `-z` settings are those of the command, and the short rules know them. The libraries have the same names and versions. | Both read them from the same words and bytes. |
 | `objects`, `libraries` and others of `Agree.parts` | The Lean linker and the short rules have the same objects, libraries, names of `-u`, `-shared` and `-z defs`. A command can name a library twice. | Both read them from the same bytes. |
+| `Agree.exported` | The Lean linker exports each definition that the short description wants others to find. Both have the same definition, name, version and visibility for it. | Both follow the same rules. A pattern in `extern "C++"` is the exception. |
+| `Agree.honest` | Each row that defines a name is for such a definition, for one in a section that takes no memory, for another name of a copied variable, for a limit of the image such as `_end` with the right address, or for a version. | Linkers export nothing else. |
+| `Agree.sources` | Both have the same sections of the objects, with the same contents, relocations and groups, and COMMON storage has the size that the objects ask for. The proof leaves out old lists of constructors (`.ctors`). | Both read them from the same bytes, and compilers write `.init_array`. |
+| `Agree.addresses` | The conditions `flat`, `complete`, `entries` and `low` of [ShortConditions](../verification/ShortConditions.lean) for programs without a loader. Constants are never written or run, and only the inputs have thread-local data. | The same as there. |
 
 The checker of the detailed description prints the first three as `unusual`, and [ShortAgreeMain](../verification/ShortAgreeMain.lean) tests the others with `--file`.
-For the 535 compiler commands of `link_reference_covered.py --dynamic`, in C, C++ and Rust, the checker accepts 1,441 files of GNU ld, LLD and Bald in GNU mode, and none breaks one of the
-first three. The others hold for 744 of the 1,052 files of GNU ld and Bald.
-For 60, the description has no meaning for the command or the proof leaves it out: 36 have `extern "C++"` in a version script, 20 a `-z` option such as `muldefs`, and 4 `--defsym`, whose names
-the description has in a file of their own. The program can't test the other 248: for 232 the short rules leave out an option such as `--sort-common`, for 11 the checker finds no places, and 5 the Lean linker refuses.
+For the 535 compiler commands of `link_reference_covered.py --dynamic`, in C, C++ and Rust, the checker accepts 1,453 files of GNU ld, LLD and Bald in GNU mode, and none breaks one of the
+first three. The others hold for 908 of the 1,052 files of GNU ld and Bald.
+For 72, the description has no meaning for the command or the proof leaves it out: 44 have `extern "C++"` in a version script, 20 a `-z` option such as `muldefs`, 4 `--defsym`, whose names
+the description has in a file of their own, and 4 `--package-metadata`, whose note the Lean linker has in one. The program can't test the other 72: for 56 the short rules leave out an option such as
+`--exclude-libs`, for 11 the checker finds no places, and 5 the Lean linker refuses.
 
 The work on the proof shows where the detailed description is too weak. It accepted these files, which glibc 2.39 can't run or runs wrongly:
 
@@ -103,7 +115,10 @@ The work on the proof shows where the detailed description is too weak. It accep
   exists; or no file of the command has the name, and a library only needs it once it calls it;
 - the row of an indirect function that a library binds to itself, if it has SHN_ABS: glibc then calls the resolver without the load address.
 
-The detailed description refuses all of these now. It also refused right files: one object has a weak reference to an old version `f@P1`, and another needs the default
+One gap is only in the statement. `Means` has a list of the names that the layout defines, with their addresses, and lets it leave out `_end` if no object refers to it, although the file can export it.
+The checker lists all exported ones and refuses a wrong address, and so does `Agree.honest`.
+
+The detailed description refuses all others of these now. It also refused right files: one object has a weak reference to an old version `f@P1`, and another needs the default
 one of `f`. All linkers then write a weak row for `f@P1`, which it now accepts. The same
 holds for a library that exports a constant in a section which linkers divide, as with `-fmerge-all-constants`.
 The part `faults` has files for each kind of unused entry that the clause `names` accepts, and glibc opens them.
@@ -213,9 +228,12 @@ The parts `loader`, `options`, `languages`, `faults`, `bytes` and `random` of [s
   right, or the test names the reason: a fault or limit in this document. `part_missing` compares what the three do with a missing weak name: it is zero in a program that is
   linked without any library, and otherwise the loader looks for it. The Lean linker doesn't follow LLD's `-pie -z dynamic-undefined-weak` without a library, which leaves the name to the loader (`Plan.exempt`).
   `part_named` has the visibility of `--defsym x=y`, which only GNU ld takes from `y`, COMMON storage for a variable that a library has too, and the binding of `__wrap_f`.
-  `part_renamed` has 800 random commands with `--wrap` and libraries. All 274 files of the Lean linker are right, and so are 286 of Bald and 154 of LLD. The test names the reason for each of the others.
-- **Random links:** 300 commands for GNU ld with small objects, libraries, versions, visibility, weak and COMMON names, archives and options that change exports. GNU ld links 141 of them. The description
-  accepts 97 files, has no meaning for the options of 34, and refuses 10 because of the faults of GNU ld below.
+  `part_renamed` has 800 random commands with `--wrap` and libraries. All 274 files of the Lean linker are right, and so are 283 of Bald and 153 of LLD. The test names the reason for each of the others.
+- **Random links:** 300 commands for GNU ld with small objects, libraries, versions, visibility, weak and COMMON names, archives and options that change exports. GNU ld links 139 of them. The description
+  accepts 101 files, has no meaning for the options of 32, and refuses 6 because of the faults of GNU ld below.
+- **COMMON storage and libraries:** 13 orders of storage, a weak definition and two libraries that have the same variable, each with and without `--as-needed`, are linked, run and judged.
+  With `--as-needed`, storage makes a linker load a library whose variable has a value. A weak definition behind that library counts again. If the library with the value stands behind another one with
+  the name, the storage still gives way, and the loader takes the variable of the first. The description used to refuse the right files in these three cases.
 - **Real links, by hand:** the commands of the two surveys in [link_reference_covered.py](../verification/link_reference_covered.py), in C, C++, Rust and Go. With GNU ld, the description accepts 278 of
   280 small and all 127 larger links. The two others are programs that don't start, because of the empty entry below. With Bald it accepts all of them. No link was refused because of `extern "C++"`,
   text relocations or filters.

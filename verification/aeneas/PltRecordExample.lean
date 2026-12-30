@@ -35,24 +35,9 @@ theorem written : ∃ (a : Std.Array Std.U8 128#usize) (len start mask : Std.U8)
 
 def plan : Plan := .mk none 100#u64 0#u32 64#u64 0#u64 (Array.repeat 128#usize 0#u8) 60#u8 false true false 100#u64 24#u8 16#u8 0#u8 none
 
--- Only one overflow mode has the wrapped sum.
-set_option linter.unusedSimpArgs false in
 /-- Bald needs no other layout for this record, since the distance and the size fit in 32 bits. -/
 theorem fits : ∃ h, Plan.hints plan 0x402000#u64 0x401020#u64 = ok h ∧ h.wide = false ∧ plan.span.val < 2^31 := by
-  obtain ⟨at_,add,wrap,is⟩ := Straight.plusSize (core.convert.num.FromUsizeU8.from 24#u8) 8#usize (by simp; scalar_tac)
-  have at_is : (UScalar.cast .U64 at_ : Std.U64) = 32#u64 := by
-    apply UScalar.eq_of_val_eq
-    have twenty : (core.convert.num.FromUsizeU8.from 24#u8).val = 24 := by simp
-    rw [UScalar.cast_val_eq,is,twenty]; rfl
-  have near : -2^31 ≤ (UScalar.hcast .I64 (core.num.U64.wrapping_sub (core.num.U64.wrapping_add 0x401020#u64 0#u64)
-      (core.num.U64.wrapping_add (core.num.U64.wrapping_add 0x402000#u64 100#u64) 32#u64)) : Std.I64).val ∧ (UScalar.hcast .I64 (core.num.U64.wrapping_sub (core.num.U64.wrapping_add 0x401020#u64 0#u64)
-      (core.num.U64.wrapping_add (core.num.U64.wrapping_add 0x402000#u64 100#u64) 32#u64)) : Std.I64).val < 2^31 := by decide
-  have run : ∃ h, Plan.hints plan 0x402000#u64 0x401020#u64 = ok h ∧ h.wide = false := by
-    unfold Plan.hints Plan.pc_offset
-    simp only [plan,Plan.fde,Plan.offset,Plan.code_offset,Plan.wide,Plan.x64,Plan.span,Plan.bias,Plan.phase,Plan.mask,lift,bind_ok,add,wrap,at_is,core.convert.num.TryFromI32I64.try_from,near,
-      and_self,_root_.dite_true,core.result.Result.is_err,Bool.false_eq_true,ite_false,ite_true,core.option.Option.is_some,Option.isSome_none]
-    exact ⟨⟨false,false⟩,rfl,rfl⟩
-  obtain ⟨h,run,same⟩ := run
+  obtain ⟨h,run,same⟩ := PltRecord.hinted plan 0x402000#u64 0x401020#u64 rfl rfl (by decide) (by decide) (by decide)
   exact ⟨h,run,same,(PltRecord.settled plan _ _ rfl rfl h run same (by decide) (by decide)).1⟩
 
 #print axioms instructions

@@ -34,7 +34,7 @@ INPUT = "/Volumes/My Shared Files/input"
 START = f"set -e; . /opt/corpus/env.sh; mkdir -p /private/tmp/work; cp -R '{INPUT}/scripts' /private/tmp/work/; cd /private/tmp/work"
 
 
-def guest(name, golden, share, allowed, log, command, out=None, timeout=None):
+def guest(name, golden, share, allowed, log, command, out=None, timeout=None, memory=None):
     """Run a command in a fresh guest, and copy the file `out` from it. Returns what is wrong, or None."""
     for folder in ("brew-corpus", "vcpkg-corpus"):
         shutil.copytree(HERE.parent/folder, share/"scripts"/folder, ignore=shutil.ignore_patterns("__pycache__"))
@@ -46,6 +46,8 @@ def guest(name, golden, share, allowed, log, command, out=None, timeout=None):
     try:
         subprocess.run([*VM, "delete", name], capture_output=True)
         subprocess.run([*VM, "clone", golden, name], check=True)
+        if memory:
+            subprocess.run([*VM, "memory", name, str(memory)], check=True)
         with open(log.with_suffix(".vm.log"), "wb") as file:
             boot = subprocess.Popen([*VM, "run", name, "--share", str(share), "--proxy", "--allow", str(share/"allow.txt"), "--log", str(log.with_suffix(".proxy.jsonl"))],
                                     stdout=file, stderr=file, stdin=subprocess.DEVNULL)
@@ -120,8 +122,8 @@ def capture(args):
         shutil.copy(snapshot, share)
         allowed = {host for name in names.split() for host in hosts(formulae, name, args.core)}
         problem = guest(f"dataset-{number}", args.golden, share, allowed, args.dir/f"{label}.log",
-                        f"python3 -u {SCRIPTS}/capture.py --config {config} --formulae '{INPUT}/formulae.json' --out capture {names}; "
-                        "tar -cf out.tar -C capture units files system.json.gz failures.json logs", out, args.timeout)
+                        f"python3 -u {SCRIPTS}/capture.py --config {config} --hours {args.hours} --formulae '{INPUT}/formulae.json' --out capture {names}; "
+                        "tar -cf out.tar -C capture units files system.json.gz failures.json logs", out, args.timeout, args.memory)
         print(f"{time.strftime('%H:%M:%S')} {label}: {problem or 'done'}, {(time.time()-start)/60:.0f} min", flush=True)
     jobs = [(number, *job) for number, job in enumerate((config, names) for names in args.formulae for config in args.config or ("release", "debug"))]
     if unknown := {name for names in args.formulae for name in names.split()}-formulae.keys():
@@ -199,7 +201,9 @@ def main():
     one.add_argument("--config", action="append", choices=("release", "debug"))
     one.add_argument("--core", type=Path, help="a checkout of homebrew-core, read as text for the hosts of patches")
     one.add_argument("--jobs", type=int, choices=(1, 2), default=2, help="guests at once; macOS allows two")
-    one.add_argument("--timeout", type=int, default=5*3600)
+    one.add_argument("--timeout", type=int, default=5*3600, help="seconds for a guest")
+    one.add_argument("--hours", type=int, default=1, help="for the build of one formula")
+    one.add_argument("--memory", type=int, metavar="GB", help="for each guest (default: what the image has)")
     one = commands.add_parser("pack")
     one.add_argument("dirs", nargs="+", type=Path)
     one.add_argument("--out", type=Path, required=True)

@@ -337,16 +337,16 @@ theorem dedup_in_batches_sound (hashable : Hashable (σ := σ)) (par : bald_par.
         exact ⟨_,h.routed outs_,bounded⟩
 
 /-- The route of an ordinary large link: one batch, of less than 2^27 bytes. -/
-theorem dedup_sound (hashable : Hashable (σ := σ)) (par : bald_par.Par) (storage : bald_input_storage.LinkStorage)
+theorem dedup_sound (hashable : Hashable (σ := σ)) (par1 par2 : bald_par.Par) (storage : bald_input_storage.LinkStorage)
     (files : Slice (bald_input_types.ObjectFile (σ := σ))) (ids : Slice bald_input_types.InputSectionId) (inputs : Inputs) (capacity : Slice Std.Usize) (keep : Bool)
     (scans : Nat → List FragStage) (size : Nat → Nat) (m : Merging files ids inputs scans size) (few : bytesFrom size 0 ids.val.length < 2^27)
     (low : ∀ al ∈ inputs.align.val, al.val < 2^32) :
-    Gives (scan par files ids) fun r => ∀ grouped, r = .Ok (some grouped) → Gives (dedup par storage grouped inputs capacity keep) fun r =>
+    Gives (scan par1 files ids) fun r => ∀ grouped, r = .Ok (some grouped) → Gives (dedup par2 storage grouped inputs capacity keep) fun r =>
       Routed inputs scans ids.val.length (2^27 * (1 + 2^32)) capacity.val.length r.1.val r.2.val := by
   have top : 2^32 - 1 ≤ Std.Usize.max := by scalar_tac
   unfold scan
   refine Gives.step fun p ran => Gives.ret fun grouped eq => ?_
-  obtain ⟨lists,grouping,sums⟩ := scan_reusing_sound hashable par files ids _ scans size m.short (fun i lt => by
+  obtain ⟨lists,grouping,sums⟩ := scan_reusing_sound hashable par1 files ids _ scans size m.short (fun i lt => by
     obtain ⟨id,data,strings,unit,a,_,b,c,d⟩ := m.known i lt
     exact ⟨id,data,strings,unit,a,b,c,d⟩) (by omega) m.headers p ran grouped eq
   unfold dedup
@@ -355,7 +355,7 @@ theorem dedup_sound (hashable : Hashable (σ := σ)) (par : bald_par.Par) (stora
   refine Gives.step fun mp mapped => ?_
   obtain rfl := result_same mapped
   refine Gives.step fun shards made_ => ?_
-  obtain ⟨many,news⟩ := range_collected dedup.closure.Insts.CoreOpsFunctionFnTupleUsizeShard (capacity,keep) par SHARDS made_
+  obtain ⟨many,news⟩ := range_collected dedup.closure.Insts.CoreOpsFunctionFnTupleUsizeShard (capacity,keep) par2 SHARDS made_
   have fresh_ : Shelved inputs scans [] [] shards.val 0 0 capacity.val.length := shards_new many news
   obtain ⟨n,run,wraps,_⟩ := Straight.minusSize (alloc.vec.Vec.len grouped.frag_start) 1#usize (by
     have := sums.1
@@ -372,7 +372,7 @@ theorem dedup_sound (hashable : Hashable (σ := σ)) (par : bald_par.Par) (stora
       have : bytesFrom size 0 0 * (1 + 2^32) = 0 := by simp [bytesFrom]
       have none_ : (alloc.vec.Vec.with_capacity (Slice MergeFrag) n).val = [] := by simp [alloc.vec.Vec.with_capacity]
       rw [this,none_]
-      exact fresh_) (by rw [same_,Nat.sub_zero]; exact grouping) sums par storage _ ran
+      exact fresh_) (by rw [same_,Nat.sub_zero]; exact grouping) sums par2 storage _ ran
   dsimp only at h ⊢
   refine Gives.step fun ii turned => ?_
   obtain rfl := result_same turned
