@@ -509,7 +509,8 @@ Not proved either:
 - The order in tables. `Rows.lined` in [PeLinkLined](../verification/PeLinkLined.lean) gives `Lined` if Bald's list has the sections of a table by name and then by file, nothing else in between, and each right behind the one before
   (`laid_at` has that for the offsets). [PeNameSort](../verification/aeneas/PeNameSort.lean) proves the first: `sort_names` is one stable sort by output section, key, whole name and import rank
   (`sort_names_ok`), and that is the order of the names' bytes, also with the groups that GNU mode gives `.CRT` (`names_ordered`). Sections of one name keep the order that discovery gave them.
-  Left: that discovery makes the keys as `Keyed` says and lists files in order, that the order file and the call graph move no table, and that merging keeps neighbors.
+  [PeOutputNames](../verification/aeneas/PeOutputNames.lean) proves the keys that discovery makes: outside the sections with a standard name such as `.text`, and but for `.tls$AAA` in GNU mode, a key is the name's own, or in GNU mode
+  has the number of the list in place of the first byte of `.CRT$` (`keyed_ok`). Left: that discovery lists files in order, that the order file and the call graph move no table, and that merging keeps neighbors.
 
 Layouts by a linker script are outside the claim.
 
@@ -518,6 +519,9 @@ corpus, 1,125 random links and 128 more with common symbols, merges, ICF, local 
 
 Things to know about the Rust:
 
+- GNU `ld`'s script has the sections of one name together in `.text` and `.data` where Bald until 2026-12-30 mixed some with those of other files in GNU mode: `.jcr`, `.data2`, `.gcc_exc` and `.glue_7*`. A program walks the list in
+  `.jcr` up to a null pointer. The keys in `gnu_placement` keep each name apart now.
+- GNU's script also puts `.tls$AAA` ahead of `.tls`, while the claim orders the table `.tls` by name.
 - An empty section can be a marker, such as `.CRT$XCA`. With `/merge:.CRT=.rdata` its offset can equal that of the list behind it, so `repack_native` keeps empty ones ahead, in the order of their names. Until 2026-12-29 a marker
   from a later object ended up behind the first entry of the list.
 - An empty output section also gets an address that is a multiple of its alignment, even past a page. LLD refuses such links (#65855).
