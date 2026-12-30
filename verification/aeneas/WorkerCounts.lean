@@ -339,8 +339,18 @@ theorem workers_exact {F : Type} (available : core.ops.function.FnOnce F Unit St
     simp [wasm.Jobs.workers,want]
   | _ => rfl
 
+/-- `--threads=0x8` where 16 are allowed -/
+theorem linker_example (r : wasm.Requests) : ∃ result, wasm.Requests.linker_workers 16#usize {r with threads := some (toStr "0x8")} = ok result ∧
+    outcome (Option.map (·.val)) result = .ok (some 8) := by
+  obtain ⟨result,run,is⟩ := linker_exact 16#usize {r with threads := some (toStr "0x8")} (by rintro _ ⟨⟩; exact ascii_edges _ _)
+  have eight : linker 16 (toStr "0x8") = .ok (some 8) := by
+    have n : WorkerNumbers.number (CliDriver.radix (code (toStr "0x8"))).1 (CliDriver.radix (code (toStr "0x8"))).2 = some 8 := by decide +kernel
+    simp [linker,n]
+  exact ⟨result,run,is.trans eight⟩
+
 #print axioms linker_exact
 #print axioms partitions_exact
 #print axioms backend_exact
 #print axioms workers_exact
+#print axioms linker_example
 end WorkerCounts

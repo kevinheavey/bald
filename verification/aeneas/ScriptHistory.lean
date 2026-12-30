@@ -84,6 +84,12 @@ theorem anchors {T F : Type} (fn : core.ops.function.FnMut F T Bool) (f : F) (na
       simp only [before,ite_true,ite_false,Bool.false_eq_true,List.any_append,List.any_filter]
       simp
 
+/-- A script with two INSERTs, then one that replaces the layout. Only the INSERT that names a section stays. -/
+theorem anchors_example : ∃ v, [([1,2],false),([],true)].foldlM (script (T := Nat) ⟨⟨fun _ x => ok (decide (x = 2))⟩,fun f x => ok (decide (x = 2),f)⟩ ())
+    (alloc.vec.Vec.new Nat,false,false) = ok (v,true,true) ∧ v.val = [2] :=
+  anchors _ () (fun x => decide (x = 2)) (fun _ => rfl) [([1,2],false),([],true)] (by simp; scalar_tac)
+
 #print axioms default_scripts
 #print axioms anchors
+#print axioms anchors_example
 end bald_args_state

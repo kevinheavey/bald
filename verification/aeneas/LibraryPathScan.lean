@@ -1,3 +1,4 @@
+import LiteralText
 import OptionGroups
 
 /-! The sparse scan for LLD's search directories finds the directories of every `-L` and `--library-path` option,
@@ -432,6 +433,37 @@ theorem paths_exact (d : Driver) (args : Slice Std.Str) (a : Std.Usize) (inside 
 
 end LibraryPathScan
 
+-- Outside of the variables above.
+namespace LibraryPathScan
+open core.str.pattern IteratorStream
+set_option linter.unusedSimpArgs false
+
+/-- `-L`, `-o` and `--library-path` take a word. -/
+def example_count (w : Std.Str) : Std.Usize := if w = toStr "-L" ∨ w = toStr "-o" ∨ w = toStr "--library-path" then 1#usize else 0#usize
+
+local instance : Foreign Unit where
+  function0 _ w _ := ok (example_count w)
+  function1 _ := ok 1#usize
+
+/-- `-L one -o -Lx -Ltwo a.o`: `-Lx` is the name of the output. -/
+theorem paths_example :
+    Reads scan.next_library_path (scan.Options.mk (.from [toStr "-L",toStr "one",toStr "-o",toStr "-Lx",toStr "-Ltwo",toStr "a.o"]
+      (by simp; scalar_tac)) 0#usize .Elf) [toStr "one",toStr "two"] := by
+  have h := paths_exact (fun _ w _ => example_count w) (fun _ _ _ => rfl) (fun _ => 1#usize) (fun _ => rfl)
+    (by intro d w n; unfold example_count; split <;> simp) .Elf
+    (.from [toStr "-L",toStr "one",toStr "-o",toStr "-Lx",toStr "-Ltwo",toStr "a.o"] (by simp; scalar_tac)) 0#usize (by simp)
+  have found : directories (fun _ w _ => example_count w) .Elf [toStr "-L",toStr "one",toStr "-o",toStr "-Lx",toStr "-Ltwo",toStr "a.o"] =
+      [toStr "one",toStr "two"] := by
+    have no : after (toStr "a.o") (toStr "-L") = none ∧ after (toStr "a.o") (toStr "--library-path=") = none ∧
+        after (toStr "a.o") (toStr "-library-path=") = none ∧ after (toStr "-o") (toStr "-L") = none ∧
+        after (toStr "-o") (toStr "--library-path=") = none ∧ after (toStr "-o") (toStr "-library-path=") = none := by decide +kernel
+    have two : after (toStr "-Ltwo") (toStr "-L") = some (toStr "two") := by decide +kernel
+    simp [directories,groups,example_count,directory,LiteralText.toStr_inj,no,two]
+  simpa [found] using h
+
+end LibraryPathScan
+
 open LibraryPathScan
 #print axioms may_be_owned_exact
 #print axioms paths_exact
+#print axioms paths_example

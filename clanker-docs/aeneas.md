@@ -3498,6 +3498,8 @@ option tables themselves, and its theorems replaced several harnesses of
   more than `max_operands`. A plain test checks that for every spelling in the tables.
 - [EmulationScan](../verification/aeneas/EmulationScan.lean): GNU's emulation is the last
   that an option selects, and a final `-m` without a name differs from an empty name.
+  What the words of the command select is an assumption (`Picks`). Until 2026-12-30 it was one about all
+  texts, also those that are no UTF-8, which can't hold, so the theorem said nothing.
   `CliChoice.Extracted.from_group` gives what one option selects.
 - [OutputConflicts](../verification/aeneas/OutputConflicts.lean): LLD's lines about
   conflicting outputs for every combination of options and any error limit. Plain tests check

@@ -114,6 +114,32 @@ theorem last_request (pe : Pe) (history : List Event) : ∃ after, history.foldl
       simp only [request,List.reverse_cons,List.findSome?_append,List.any_cons,Event.selects,Bool.true_or,ite_true]
       cases (history.reverse.findSome? fun | .explicit on => some on | .mode => none) <;> cases pe.auto_import <;> simp
 
+/-- `/Auto-Import:NO` -/
+theorem switch_example (pe : Pe) (wrapped : alloc.vec.Vec String) :
+    take (toStr "/Auto-Import:NO") pe wrapped true = ok (.Ok true,{pe with auto_import := some false},wrapped) := by
+  have rest : core.str.traits.Str.index core.str.traits.SliceIndexRangeFromUsizeStr (toStr "/Auto-Import:NO") { start := 1#usize } =
+      ok (toStr "Auto-Import:NO") := by
+    have cut : core.str.Str.split_at (toStr "/Auto-Import:NO") 1#usize = ok (toStr "/",toStr "Auto-Import:NO") := by
+      have edge : Str.boundary (toStr "/Auto-Import:NO") (1#usize : Std.Usize).val = true := by decide +kernel
+      unfold core.str.Str.split_at
+      rw [ite_eq_left edge]
+      refine congrArg ok (Prod.ext (CliText.same.mpr ?_) (CliText.same.mpr ?_)) <;>
+        simp only [CliText.bytes,Slice.from_val,Slice.drop] <;> decide +kernel
+    exact (Straight.pass cut _).trans rfl
+  have parts : bald_args_pe.split_value (toStr "Auto-Import:NO") ':' = ok (toStr "Auto-Import",some (toStr "NO")) := by
+    obtain ⟨v,run,is⟩ := CliText.split (toStr "Auto-Import:NO") ':' 58#u8 (by decide +kernel)
+    have cut : CliText.partition 58#u8 (CliText.bytes (toStr "Auto-Import:NO")) =
+        some (CliText.bytes (toStr "Auto-Import"),CliText.bytes (toStr "NO")) := by decide +kernel
+    rw [cut] at is
+    obtain ⟨⟨a,b⟩,rfl,eq⟩ := Option.map_eq_some_iff.mp is
+    simp only [Prod.mk.injEq] at eq
+    unfold bald_args_pe.split_value
+    refine (Straight.pass run _).trans ?_
+    rw [CliText.same.mpr eq.1,CliText.same.mpr eq.2]
+    rfl
+  exact switch_exact _ (some (toStr "NO")) false pe wrapped true ⟨by decide +kernel,_,_,rest,parts,by decide +kernel⟩ (by decide +kernel)
+
 #print axioms switch_exact
 #print axioms last_request
+#print axioms switch_example
 end PeAutoImport

@@ -434,7 +434,18 @@ theorem reads_reference (s : String) (bytes : Slice Std.U8) (same : bytes.val = 
   obtain ⟨words,v,run,texts⟩ := posix_words_exact true bytes room
   exact ⟨words,v,run,by rw [texts,same,same_words]⟩
 
+/-- `-o 'a b' "c\\"d"` -/
+theorem reference_example : ∃ bytes : Slice Std.U8, bytes.val = encoded "-o 'a b' \"c\\\"d\"".toList ∧
+    ∃ words v, posix_words true bytes (alloc.vec.Vec.new Std.U8) = ok (words,v) ∧
+      words.val.map (wordOf bytes v) = ["-o","a b","c\"d"].map fun w => encoded w.toList := by
+  have few : (encoded "-o 'a b' \"c\\\"d\"".toList).length = 15 := by decide +kernel
+  let bytes : Slice Std.U8 := .from (encoded "-o 'a b' \"c\\\"d\"".toList) (by rw [few]; scalar_tac)
+  have is : bytes.val = encoded "-o 'a b' \"c\\\"d\"".toList := by simp [bytes]
+  have words : splitGnu "-o 'a b' \"c\\\"d\"" = ["-o","a b","c\"d"] := by decide +kernel
+  exact ⟨bytes,is,words ▸ reads_reference _ bytes is (by rw [is,few]; scalar_tac)⟩
+
 end CliResponse.Extracted
 
 open CliResponse.Extracted
 #print axioms reads_reference
+#print axioms reference_example

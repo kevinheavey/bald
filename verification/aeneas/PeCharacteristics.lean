@@ -61,7 +61,15 @@ theorem dll_plain (pe : Pe) (dll ld_lld : Bool) (lld : pe.lld_link = true)
   simp only [total,dll_bits,terminal,lld,plain.1,plain.2.1,plain.2.2,Bool.true_or,List.map_cons,List.map_nil,List.sum_cons,List.sum_nil]
   simp; omega
 
+/-- lld-link with `/tsaware:no` and `/allowisolation:no` -/
+theorem plain_example (pe : Pe) : ∃ bits, dll_characteristics {pe with
+      lld_link := true, driver_wdm := false, terminal_server_aware := some false
+      header := {pe.header with app_container := false, integrity_check := false, allow_bind := true, allow_isolation := false}} false false = ok bits ∧
+    bits.val = 0x200 :=
+  dll_plain _ false false rfl ⟨rfl,rfl,rfl⟩
+
 #print axioms file_exact
 #print axioms dll_exact
 #print axioms dll_plain
+#print axioms plain_example
 end PeCharacteristics

@@ -144,6 +144,23 @@ theorem separate_exact (arg word : Str) (bare : arg = toStr "--Xlink" ∨ arg = 
   rw [alone (CliText.same.mpr is)] at cut
   exact whole next arg word valid state rest pe none (.inr ⟨rfl,takes⟩) o1 t one two cut
 
+/-- The next word of a list. -/
+def pop : core.ops.function.FnMut (List Str) Unit (Option Str) where
+  FnOnceInst := { call_once := fun l _ => ok l.head? }
+  call_mut := fun l _ => ok (l.head?,l.tail)
+
+/-- `-Xlink=/debug` -/
+theorem joined_example (pe : Pe) : ∃ action after, mingw_action pop (toStr "-Xlink=/debug") true [] pe = ok (.Ok (some action),after) ∧
+    forwards (toStr "/debug") action ∧ noted pe after :=
+  joined_exact pop _ (toStr "/debug") (.inr (by decide +kernel)) (by decide +kernel) [] pe
+
+/-- `--Xlink /debug a.o` -/
+theorem separate_example (pe : Pe) : ∃ action after, mingw_action pop (toStr "--Xlink") true [toStr "/debug",toStr "a.o"] pe = ok (.Ok (some action),after) ∧
+    forwards (toStr "/debug") action ∧ noted pe after :=
+  separate_exact pop _ (toStr "/debug") (.inl rfl) (by decide +kernel) _ [toStr "a.o"] rfl pe
+
 #print axioms joined_exact
 #print axioms separate_exact
+#print axioms joined_example
+#print axioms separate_example
 end PeXlink

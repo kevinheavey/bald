@@ -56,5 +56,13 @@ theorem base_exact (word : Str) (edges : ∀ s, bytes s = front word → AsciiEd
   cases o <;> simp [core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
     core.convert.FromSame]
 
+/-- `/base:0x140000000,0x1000` -/
+theorem base_example : numbers false (toStr "0x140000000,0x1000") = ok (.Ok (0x140000000#u64,none)) := by
+  have front_ : front (toStr "0x140000000,0x1000") = bytes (toStr "0x140000000") := by decide +kernel
+  obtain ⟨r,run,is⟩ := base_exact (toStr "0x140000000,0x1000")
+    (fun s h => by rw [CliText.same.mpr (h.trans front_)]; exact ascii_edges _ _) 0x140000000#u64
+  rw [run,is.mpr (by decide +kernel)]
+
 #print axioms base_exact
+#print axioms base_example
 end PeBase

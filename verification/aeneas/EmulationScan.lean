@@ -1,3 +1,4 @@
+import LiteralText
 import OptionGroups
 
 /-! GNU's emulation is the last one that an option selects. A word that another option owns selects none, and a
@@ -71,7 +72,6 @@ private theorem truncated (words : List Std.Str) (m : Nat) (none_ : ∀ w ∈ wo
 
 variable {σ : Type} [Foreign σ] (all : Driver → Std.Str → Option Std.Str → Std.Usize)
     (counts : ∀ d w n, scan.operand_count d w n = ok (all d w n))
-    (reads : ∀ (w : Std.Str) (values : Slice Std.Str), scan.EmulationOption.from_group .Gnu (w,values) = ok (picks w values.val.head?))
 
 /-- What the option at a position selects. -/
 private def chosen (args : List Std.Str) (p : Std.Usize) : Option scan.EmulationOption :=
@@ -79,8 +79,12 @@ private def chosen (args : List Std.Str) (p : Std.Usize) : Option scan.Emulation
   | [] => none
   | w :: rest => if w = toStr "--" then none else picks w (rest.take (all .Gnu w rest.head?).val).head?
 
-include counts reads in
-private theorem walk (stop : Std.Usize) (args : Slice Std.Str) (full : stop.val = args.val.length) (a : Std.Usize) (last : Option Std.Usize)
+/-- What the words of a command select. Text that is no UTF-8 can't be split, so nothing holds for all words. -/
+def Picks (words : List Std.Str) : Prop := ∀ w ∈ words, ∀ values : Slice Std.Str,
+  scan.EmulationOption.from_group .Gnu (w,values) = ok (picks w values.val.head?)
+
+include counts in
+private theorem walk (stop : Std.Usize) (args : Slice Std.Str) (reads : Picks picks args.val) (full : stop.val = args.val.length) (a : Std.Usize) (last : Option Std.Usize)
     (inside : a.val ≤ args.val.length) (was : ∀ p ∈ last, (chosen picks all args.val p).isSome) :
     ∃ r : Option Std.Usize, scan.gnu_emulation_option_loop stop args a last = ok r ∧
       r.bind (chosen picks all args.val) = ((selections (all .Gnu) picks (args.val.drop a.val)).getLast?).or (last.bind (chosen picks all args.val)) ∧
@@ -114,7 +118,7 @@ private theorem walk (stop : Std.Usize) (args : Slice Std.Str) (full : stop.val 
       have step : scan.selects_emulation args a = ok ((picks w values.val.head?).isSome,k) := by
         unfold scan.selects_emulation
         rw [show scan.Options.Insts.CoreIterTraitsIteratorIteratorPairSharedArgStrSharedASliceSharedArgStr.next _ = _ from step]
-        simp [reads,core.option.Option.is_some]
+        simp [reads w (List.mem_of_mem_drop (i := a.val) (by simp [tail])),core.option.Option.is_some]
       have here : chosen picks all args.val a = picks w values.val.head? := by rw [chosen,tail]; simp [ends,vv]
       rw [selections_cons (all .Gnu) picks w rest ends,← vv]
       cases pick : picks w values.val.head? with
@@ -132,9 +136,9 @@ private theorem walk (stop : Std.Usize) (args : Slice Std.Str) (full : stop.val 
           simp only [Option.bind_some,here,pick,Option.toList_some,List.singleton_append,List.getLast?_cons]
           cases (selections (all .Gnu) picks (rest.drop (all .Gnu w rest.head?).val)).getLast? <;> simp
 
-include counts reads marked in
+include counts marked in
 /-- The shipped function gives the last selection of the whole command line, for any words. -/
-theorem last_selection (args : Slice Std.Str) (small : args.val.length < Std.Usize.max) :
+theorem last_selection (args : Slice Std.Str) (reads : Picks picks args.val) (small : args.val.length < Std.Usize.max) :
     scan.gnu_emulation_option args = ok (selections (all .Gnu) picks args.val).getLast? := by
   have l : (Slice.len args).val = args.val.length := rfl
   obtain ⟨r,it,found,last,-,-⟩ := core.slice.iter.IteratorSliceIter.rposition.spec
@@ -179,7 +183,7 @@ theorem last_selection (args : Slice Std.Str) (small : args.val.length < Std.Usi
       rw [shape,at_,show before.length + 1 = (before ++ [w]).length by simp,show before ++ w :: later = (before ++ [w]) ++ later by simp,List.drop_left]
       exact none_
     have cl : e.val = cut.val.length := by rw [cv,List.length_take,ev]
-    obtain ⟨r,run,is,some_⟩ := walk picks all counts reads e cut cl 0#usize none (Nat.zero_le _) (by simp)
+    obtain ⟨r,run,is,some_⟩ := walk picks all counts e cut (fun w m => reads w (List.mem_of_mem_take (cv ▸ m))) cl 0#usize none (Nat.zero_le _) (by simp)
     rw [show (0#usize : Std.Usize).val = 0 from rfl,List.drop_zero,same] at is
     simp only [Option.bind_none,Option.or_none] at is
     rw [← is]
@@ -212,9 +216,64 @@ theorem last_selection (args : Slice Std.Str) (small : args.val.length < Std.Usi
         obtain ⟨values,k,step,vv,-,-⟩ := next_option all counts (scan.Options.mk cut p .Gnu) v rest tail ends
         simp only [core.option.Try.branch,bind_ok]
         rw [step]
-        simp [core.option.Try.branch,reads,ends,vv]
+        simp [core.option.Try.branch,reads v (List.mem_of_mem_take (i := i.val + 2) (cv ▸ List.mem_of_mem_drop (i := p.val) (by simp [tail]))),ends,vv]
+
+end EmulationScan
+
+-- Outside of the variables above.
+namespace EmulationScan
+open core.str.pattern
+set_option linter.unusedSimpArgs false
+
+/-- `-m` and `-o` take a word. -/
+def example_count (w : Std.Str) : Std.Usize := if w = toStr "-m" ∨ w = toStr "-o" then 1#usize else 0#usize
+
+local instance : Foreign Unit where
+  function0 _ w _ := ok (example_count w)
+  function1 _ := ok 1#usize
+
+def example_picks (w : Std.Str) (v : Option Std.Str) : Option scan.EmulationOption :=
+  if w = toStr "-m" then some (v.elim .Missing .Named) else
+    if bytes (toStr "-m") <+: bytes w then some (.Named (Str.dropBytes w 2)) else none
+
+/-- `-m elf_i386 -o -m a.o`: the second `-m` is the name of the output. -/
+theorem selection_example :
+    scan.gnu_emulation_option (.from [toStr "-m",toStr "elf_i386",toStr "-o",toStr "-m",toStr "a.o"] (by simp; scalar_tac)) =
+      ok (some (.Named (toStr "elf_i386"))) := by
+  have elf : Driver.Insts.CoreCmpPartialEqDriver.eq .Gnu .Elf = ok false := by
+    simp [Driver.Insts.CoreCmpPartialEqDriver.eq,Discriminant.read_discriminant,Driver.read_discriminant]
+  have mingw : Driver.Insts.CoreCmpPartialEqDriver.eq .Gnu .Mingw = ok false := by
+    simp [Driver.Insts.CoreCmpPartialEqDriver.eq,Discriminant.read_discriminant,Driver.read_discriminant]
+  have at_ (s : Std.Str) (i : Std.Usize) : (show Slice Std.U8 from s)[i]? = (Slice.val s)[i.val]? := rfl
+  have v1 : Slice.val (toStr "-o") = [45#u8,111#u8] := by decide +kernel
+  have v2 : Slice.val (toStr "a.o") = [97#u8,46#u8,111#u8] := by decide +kernel
+  have v3 : Slice.val (toStr "elf_i386") = [101#u8,108#u8,102#u8,95#u8,105#u8,51#u8,56#u8,54#u8] := by decide +kernel
+  have joined1 : bald_args_spelling.scan.joined_emulation (toStr "-o") = ok none := by
+    exact (Straight.pass (rfl : core.str.Str.as_bytes _ = ok _) _).trans (by simp [Slice.index_usize,UScalar.le_equiv,at_,v1]; rfl)
+  have joined2 : bald_args_spelling.scan.joined_emulation (toStr "a.o") = ok none := by
+    exact (Straight.pass (rfl : core.str.Str.as_bytes _ = ok _) _).trans (by simp [Slice.index_usize,UScalar.le_equiv,at_,v2]; rfl)
+  have joined3 : bald_args_spelling.scan.joined_emulation (toStr "elf_i386") = ok none := by
+    exact (Straight.pass (rfl : core.str.Str.as_bytes _ = ok _) _).trans (by simp [Slice.index_usize,UScalar.le_equiv,at_,v3]; rfl)
+  have others : ¬ bytes (toStr "-m") <+: bytes (toStr "-o") ∧ ¬ bytes (toStr "-m") <+: bytes (toStr "a.o") ∧
+      ¬ bytes (toStr "-m") <+: bytes (toStr "elf_i386") := by decide +kernel
+  rw [last_selection example_picks ?_ (fun _ w _ => example_count w) (fun _ _ _ => rfl) _ ?_ (by simp; scalar_tac)]
+  · simp [selections,groups,example_count,example_picks,LiteralText.toStr_inj,others]
+  · intro w v e h
+    unfold example_picks at h
+    unfold selector
+    split at h
+    · rename_i is; rw [is]; decide +kernel
+    · split at h
+      · rename_i is; exact List.isPrefixOf_iff_prefix.mpr is
+      · cases h
+  · unfold Picks
+    simp only [Slice.from_val,List.forall_mem_cons,List.not_mem_nil,false_implies,implies_true,and_true]
+    refine ⟨?_,?_,?_,?_,?_⟩ <;> intro values <;> cases e : values.val.head? <;>
+      simp [scan.EmulationOption.from_group,core.slice.Slice.first,e,example_picks,LiteralText.toStr_inj,others,
+        elf,mingw,joined1,joined2,joined3,core.option.Try.branch,core.option.FromResidual.from_residual]
 
 end EmulationScan
 
 open EmulationScan
 #print axioms last_selection
+#print axioms selection_example

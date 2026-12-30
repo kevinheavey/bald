@@ -85,20 +85,20 @@
 roots = ["crate::UnresolvedPolicy::objects", "crate::UnresolvedPolicy::libraries", "crate::UnresolvedPolicy::set_mode", "crate::UnresolvedPolicy::set_defs", "crate::UnresolvedPolicy::set_undefs", "crate::UnresolvedPolicy::set_allow_shlib_undefined", "crate::UnresolvedPolicy::resolve", "crate::ResolvedPolicy::mode", "crate::ResolvedPolicy::no_undefined", "crate::ResolvedPolicy::libraries", "bald_args_elf::Unresolved::checks_object_undefined", "bald_args_elf::Unresolved::checks_shlib_undefined"]
 include = ["bald_args_elf::_"]
 cases = "UnresolvedPolicyCases"
-modules = { UnresolvedPolicy = ["switched", "history", "checked"] }
+modules = { UnresolvedPolicy = ["switched", "history", "checked", "checked_example"] }
 
 [args-common]
 roots = ["crate::EntryPoint::set_cli", "crate::EntryPoint::set_explicit", "crate::EntryPoint::explicit", "crate::EntryPoint::from_script", "crate::EntryPoint::requested", "crate::EntryPoint::as_bytes", "crate::EntryPoint::text", "crate::GcReport::from_operand", "crate::GcReport::enabled", "crate::GcReport::uses_default_stream", "crate::GcReport::path", "crate::side_output::SideOutput::set_name", "crate::side_output::SideOutput::enabled", "crate::side_output::SideOutput::trace_path", "crate::side_output::SideOutput::into_trace", "crate::side_output::SideOutput::into_debug"]
 models = { "alloc.string.String.as_bytes" = "fun s => alloc.string.String.Insts.CoreBorrowBorrowStr.borrow s" }
 cases = "ArgsCommonCases"
-modules = { EntryName = ["cli", "shown"], ReportPaths = ["gc_operand", "last_name", "trace", "debug"] }
+modules = { EntryName = ["cli", "shown", "cli_example"], ReportPaths = ["gc_operand", "last_name", "trace", "debug"] }
 
 [response-bytes]
 roots = ["crate::quoting::posix_word", "crate::quoting::windows_word", "crate::quoting::write_argument", "crate::quoting::response_word", "crate::quoting::posix_words", "crate::read"]
 functions = ["utf8", "utf16"]
 opaque = ["crate::utf8", "crate::utf16"]
 cases = "ResponseCases"
-modules = { Straight = [], ResponseTable = [], ResponseSteps = ["posix", "quoted_step", "windows_other"], ResponseWords = ["posix_loop", "windows_loop"], ResponseFiles = ["write_exact", "written_word_reads_back"], ResponseQuoted = ["quoted_word_exact"], ResponseSplit = ["posix_words_exact"], ResponseReference = ["reads_reference"], ResponseMark = ["mark_is_dropped"] }
+modules = { Straight = [], ResponseTable = [], ResponseSteps = ["posix", "quoted_step", "windows_other"], ResponseWords = ["posix_loop", "windows_loop"], ResponseFiles = ["write_exact", "written_word_reads_back", "written_example"], ResponseQuoted = ["quoted_word_exact"], ResponseSplit = ["posix_words_exact"], ResponseReference = ["reads_reference", "reference_example"], ResponseMark = ["mark_is_dropped", "mark_example"] }
 
 [driver-options]
 roots = ["crate::scan::gnu_emulation_option", "crate::scan::next_library_path"]
@@ -106,7 +106,7 @@ include = ["bald_driver_option_bounds::_", "bald_args_spelling::_"]
 functions = ["scan.operand_count", "scan.max_operands"]
 opaque = ["crate::scan::operand_count", "crate::scan::max_operands"]
 cases = "OptionScanCases"
-modules = { Straight = [], IteratorStream = [], CliText = [], OptionGroups = ["next_option"], LibraryPathScan = ["may_be_owned_exact", "paths_exact"], EmulationScan = ["last_selection"] }
+modules = { LiteralText = [], Straight = [], IteratorStream = [], CliText = [], OptionGroups = ["next_option"], LibraryPathScan = ["may_be_owned_exact", "paths_exact", "paths_example"], EmulationScan = ["last_selection", "selection_example"] }
 
 [relink-args]
 roots = ["crate::normalize_natvis", "crate::was_hashed"]
@@ -132,12 +132,12 @@ types = ["std.path.PathBuf"]
 functions = ["text_length", "identity", "native_path"]
 opaque = ["crate::text_length", "crate::identity", "crate::native_path"]
 cases = "NativeWordCases"
-modules = { Straight = [], OwnedText = [], IteratorStream = [], NativeOptions = ["classified"], NativeHex = ["payload_exact"], NativeMarks = ["embedded_exact"], NativePrefix = ["prefix_exact", "kept"], NativeWords = ["text_returns", "native_exact", "token_found"], NativeReads = ["bytes_exact", "word_exact", "finish_exact"], NativePositions = ["prepare_exact", "read_exact", "account", "twins", "original"], NativeLine = ["token_native", "line_exact", "reference_exact"] }
+modules = { Straight = [], OwnedText = [], IteratorStream = [], NativeOptions = ["classified"], NativeHex = ["payload_exact"], NativeMarks = ["embedded_exact"], NativePrefix = ["prefix_exact", "kept"], NativeWords = ["text_returns", "native_exact", "token_found"], NativeReads = ["bytes_exact", "word_exact", "finish_exact"], NativePositions = ["prepare_exact", "read_exact", "account", "twins", "original"], NativeLine = ["token_native", "line_exact", "reference_exact"], NativeExample = ["native", "token_file", "token_raw", "reference", "text", "line", "word"] }
 
 [args-pe]
 roots = ["crate::entry::Request::coff_name", "crate::entry::Request::omit", "crate::entry::Request::mingw_name", "crate::entry::Request::resolve", "crate::entry::Selection::omitted", "crate::entry::Selection::validate_name", "crate::EmulationOptions::check_or_record", "crate::EmulationOptions::invalid_for", "crate::HeaderArgs::choice", "crate::coff_name"]
 cases = "PeStateCases"
-modules = { Straight = [], CliText = [], LiteralText = [], PeEntry = ["entry_exact"], PeEmulation = ["known_exact", "first_refused"], PeOutputName = ["stem_cut", "stem_whole", "name_exact"], PeProtection = ["choice_exact", "choice_other"] }
+modules = { Straight = [], CliText = [], LiteralText = [], PeEntry = ["entry_exact"], PeEmulation = ["known_exact", "first_refused"], PeOutputName = ["stem_cut", "stem_whole", "name_exact"], PeProtection = ["choice_exact", "choice_other", "choice_example", "other_example"] }
 
 [args-parse-pe]
 roots = ["bald_args_words::list::next_name", "crate::exclusion_separators"]
@@ -151,7 +151,7 @@ include = ["bald_args_pe::_", "bald_pe_write_types::_", "bald_driver_options::Dr
 opaque = ["crate::now", "crate::strtoul"]
 functions = ["now", "strtoul", "bald_driver_options.scan.pe_emulation"]
 cases = "PeGnuCases"
-modules = { LiteralText = [], PeHeaderSwitch = ["chain_exact", "single_exact"], PeParserMode = ["answers_exact", "modes_distinct", "script_policy", "configured_table"] }
+modules = { LiteralText = [], PeHeaderSwitch = ["chain_exact", "single_exact", "chain_example", "single_example"], PeParserMode = ["answers_exact", "modes_distinct", "script_policy", "configured_table"] }
 
 [args-pe-conflicts]
 roots = ["crate::Conflict::report"]
@@ -171,20 +171,20 @@ modules = { PeDefaults = ["image_exact", "library_exact"] }
 roots = ["crate::take", "bald_args_pe::PeArgs::use_lld_mingw", "bald_args_pe::PeArgs::eager_auto_import"]
 include = ["bald_args_pe::_", "bald_pe_write_types::_"]
 cases = "PeMingwCases"
-modules = { Straight = [], CliText = [], LiteralText = [], PeAutoImport = ["switch_exact", "last_request"] }
+modules = { Straight = [], CliText = [], LiteralText = [], PeAutoImport = ["switch_exact", "last_request", "switch_example"] }
 
 [args-pe-compat]
 roots = ["crate::ignored", "crate::ignore_mingw_plugin_option", "crate::mingw_action", "crate::request_index"]
 include = ["bald_args_pe::_", "bald_pe_write_types::_", "bald_llvm_lto_types::_"]
 functions = ["bald_args_state.is_gcc_lto_wrapper"]
 cases = "PeCompatCases"
-modules = { Straight = [], CliText = [], LiteralText = [], PeIgnored = ["ignored_exact"], PePluginOption = ["index_dropped", "plugin_exact"], PeXlink = ["joined_exact", "separate_exact"], PeIndexList = ["last_list"] }
+modules = { Straight = [], CliText = [], LiteralText = [], PeIgnored = ["ignored_exact"], PePluginOption = ["index_dropped", "plugin_exact", "dropped_example", "plugin_example"], PeXlink = ["joined_exact", "separate_exact", "joined_example", "separate_example"], PeIndexList = ["last_list", "list_example"] }
 
 [args-pe-values]
 roots = ["crate::set_function_padding", "crate::switch", "crate::numbers", "crate::mingw::name_versions", "crate::mingw::VersionComponent::set"]
 include = ["bald_args_pe::_", "bald_pe_write_types::_", "bald_args_spelling::auto_radix_digits", "bald_args_spelling::numbers::llvm_unsigned"]
 cases = "PeValueCases"
-modules = { Straight = [], CliText = [], LiteralText = [], CliByteBoundary = [], PePadding = ["padding_exact"], PeBase = ["base_exact"], PeSwitch = ["switch_exact", "switch_keeps"], PeVersions = ["history_exact"] }
+modules = { Straight = [], CliText = [], LiteralText = [], CliByteBoundary = [], PePadding = ["padding_exact", "padding_example"], PeBase = ["base_exact", "base_example"], PeSwitch = ["switch_exact", "switch_keeps", "switch_example", "keeps_example"], PeVersions = ["history_exact", "history_example"] }
 
 [args-pe-options]
 roots = ["crate::pe::select_dll"]
@@ -197,7 +197,7 @@ roots = ["crate::option", "crate::choice"]
 include = ["bald_args_pe::_", "bald_args_pe_values::_", "bald_pe_write_types::_", "bald_args_state::pe_sizes::_", "bald_args_spelling::auto_radix_digits", "bald_args_spelling::numbers::llvm_unsigned", "bald_args_spelling::numbers::decimal_version"]
 uses = ["args-pe-values"]
 cases = "PeOptionCases"
-modules = { Straight = [], CliText = [], LiteralText = [], CliByteBoundary = [], WordText = [], PeOptions = ["option_exact", "choice_exact", "command_exact"] }
+modules = { Straight = [], CliText = [], LiteralText = [], CliByteBoundary = [], WordText = [], PeOptions = ["option_exact", "choice_exact", "command_exact", "command_example"] }
 
 [args-pe-header.models]
 "core.num.error.TryFromIntError.Insts.CoreFmtDisplay.fmt" = "fail"
@@ -207,14 +207,14 @@ modules = { Straight = [], CliText = [], LiteralText = [], CliByteBoundary = [],
 roots = ["crate::settle"]
 include = ["bald_args_pe::_", "bald_pe_write_types::_", "bald_pe_definition_types::DefinitionSize", "bald_pe_definition_types::_::image", "bald_pe_definition_types::_::declared", "bald_pe_definition_types::override_sizes", "bald_pe_write_plan::ImageOptions", "bald_pe_write_plan::DEFAULT_EXE_BASE", "bald_coff_types::IMAGE_FILE_MACHINE_AMD64", "bald_coff_types::IMAGE_FILE_MACHINE_ARM64", "bald_coff_types::IMAGE_FILE_MACHINE_I386"]
 cases = "PeSettleCases"
-modules = { Straight = [], PeSettle = ["settled", "asked_for"] }
+modules = { Straight = [], PeSettle = ["settled", "asked_for", "settled_example", "asked_example"] }
 
 [pe-driver-lld-options]
 roots = ["crate::file_characteristics", "crate::dll_characteristics", "crate::function_padding"]
 include = ["bald_args_pe::_", "bald_pe_write_types::_", "bald_coff::CoffObject", "bald_coff::SectionNotes", "bald_coff_directive_option::DirectiveKinds", "bald_coff_types::_", "bald_coff_index::_"]
 opaque = ["bald_coff_index::ahead::Ahead"]
 cases = "PeHeaderCases"
-modules = { Straight = [], PeCharacteristics = ["file_exact", "dll_exact", "dll_plain"], PeFunctionPadding = ["padding_exact"] }
+modules = { Straight = [], PeCharacteristics = ["file_exact", "dll_exact", "dll_plain", "plain_example"], PeFunctionPadding = ["padding_exact"] }
 
 [pe-driver-lld-options.models]
 "bald_coff_index.ahead.Ahead" = "Unit"
@@ -223,14 +223,14 @@ modules = { Straight = [], PeCharacteristics = ["file_exact", "dll_exact", "dll_
 roots = ["crate::merge_definition", "crate::append_definition_directives"]
 include = ["bald_pe_definition_types::_", "bald_input_format::DefinitionOrigin", "bald_input_format::_::eq"]
 cases = "PeDefinitionCases"
-modules = { Straight = [], PeDefinitions = ["directives_exact"] }
+modules = { Straight = [], Evaluate = [], PeDefinitions = ["directives_exact", "directives_example"] }
 
 [args-state]
 roots = ["crate::ordering::Requests::symbols", "crate::ordering::Requests::call_graph", "crate::ordering::Requests::take", "crate::pe_sizes::SizeErrors::set_llvm", "crate::pe_sizes::SizeErrors::finish", "crate::ElfLayoutState::set_short_section_start", "crate::ElfLayoutState::check_short_section_starts", "crate::ElfLayoutState::set_section_start", "crate::precedence::entry", "crate::precedence::script_format", "crate::precedence::raw_format", "crate::DefaultScript::choose", "crate::require_anchors"]
 include = ["bald_args_common::_::explicit", "bald_call_graph_types::_::enabled", "bald_call_graph_types::{impl core::cmp::PartialEq<_> for bald_call_graph_types::CallGraphProfileSort}::eq", "bald_layout_control::_::name", "bald_layout_control::_::from_name", "bald_script_clause_policy::_", "bald_layout_control::InvalidSectionAddress"]
 types = ["anyhow.Error", "getrandom.error.Error", "bald_symbol_list.SymbolList", "bald_script_sections.Sections", "bald_args_pe.EmulationOptions", "bstr.bstring.BString", "bald_pe_write_types.characteristics.ExtendedCharacteristics", "bald_llvm_lto_types.index_only.IndexOnly", "bald_call_graph_types.SymbolName"]
 cases = "ArgsStateCases"
-modules = { Straight = [], OrderRequests = ["history"], SizeErrors = ["winners", "values"], ScriptPrecedence = ["entry_exact", "first_format", "raw_exact"], SectionStarts = ["addresses", "refused"], ScriptHistory = ["default_scripts", "anchors"] }
+modules = { Straight = [], OrderRequests = ["history"], SizeErrors = ["winners", "values"], ScriptPrecedence = ["entry_exact", "first_format", "raw_exact"], SectionStarts = ["addresses", "refused", "starts_example"], ScriptHistory = ["default_scripts", "anchors", "anchors_example"] }
 
 [args-values]
 roots = ["crate::parse_section_address"]
@@ -247,7 +247,7 @@ modules = { OptionSwitch = ["words", "one", "history"] }
 [args-elf-formats]
 roots = ["crate::relocation_packing::PackingFormat::set", "crate::relocation_packing::PackingFormat::resolve", "crate::relocation_packing::ResolvedPacking::relr", "crate::relocation_packing::ResolvedPacking::android", "crate::relocation_packing::ResolvedPacking::glibc"]
 cases = "PackingModeCases"
-modules = { PackingMode = ["history", "strict", "unset"] }
+modules = { LiteralText = [], PackingMode = ["history", "strict", "unset", "history_example", "strict_example"] }
 
 [args-build-id]
 seconds = 220
@@ -256,12 +256,12 @@ include = ["bald_args_elf::_"]
 types = ["getrandom.error.Error"]
 functions = ["getrandom.fill"]
 cases = "BuildIdCases"
-modules = { Straight = [], BuildIdHex = ["gnu_hex", "lld_hex"], BuildIdStyle = ["replaced", "random_filled", "resolved"] }
+modules = { Straight = [], BuildIdHex = ["gnu_hex", "lld_hex"], BuildIdStyle = ["replaced", "random_filled", "resolved", "resolved_example"] }
 
 [args-diagnostics]
 roots = ["crate::terminal::ansi_name", "crate::color_mode_with_operands", "crate::ColorMode::parse", "crate::ColorMode::resolved", "crate::input_errors::finish", "crate::input_errors::finish_errors", "crate::input_errors::finish_rejected"]
 cases = "DiagnosticsCases"
-modules = { Straight = [], TermNames = ["colors"], ColorChoice = ["color_word", "color_choice", "color_shown"], InputErrors = ["finish_exact", "finish_early", "rejected"] }
+modules = { LiteralText = [], Straight = [], TermNames = ["colors"], ColorChoice = ["color_word", "color_choice", "color_shown", "color_example"], InputErrors = ["finish_exact", "finish_early", "rejected", "early_example", "rejected_example"] }
 
 [args-macho]
 seconds = 220
@@ -273,7 +273,7 @@ modules = { PlatformVersions = ["history"], IgnoredOperands = ["operands"] }
 roots = ["crate::wasm::_::linker_workers", "crate::wasm::_::backend", "crate::wasm::_::partition_count", "crate::wasm::_::workers"]
 include = ["bald_args_spelling::numbers::llvm_unsigned", "bald_args_spelling::auto_radix_digits"]
 cases = "WorkerCountCases"
-modules = { CliText = [], CliByteBoundary = [], WorkerNumbers = [], WorkerCounts = ["linker_exact", "backend_exact", "partitions_exact", "workers_exact"] }
+modules = { CliText = [], CliByteBoundary = [], WorkerNumbers = [], WorkerCounts = ["linker_exact", "backend_exact", "partitions_exact", "workers_exact", "linker_example"] }
 
 [macho-driver-ld64]
 roots = ["crate::namespace_error", "crate::rpaths"]
@@ -290,14 +290,14 @@ include = ["bald_args_plain::link_mode::_", "bald_args_output_mode::_", "bald_ar
 opaque = ["bald_args_common::InputKind"]
 types = ["bald_args_common.InputKind", "bald_native_argv.Parse"]
 cases = "LinkContractCases"
-modules = { Straight = [], CliByteBoundary = [], LinkContract = ["contract"], DiagnosticEffects = ["effects_exact", "spellings"], OutputPlatform = ["settle_exact", "platform_changes", "resolved"] }
+modules = { Straight = [], CliByteBoundary = [], LinkContract = ["contract", "contract_example"], DiagnosticEffects = ["effects_exact", "spellings"], OutputPlatform = ["settle_exact", "platform_changes", "resolved"] }
 
 [args-parse-b]
 roots = ["bald_args_z_loader::request", "bald_args_values::lld_ignores_z", "bald_args_z_loader::stack_permission"]
 include = ["bald_args_z_loader::_", "bald_args_values::lld_ignores_z", "bald_args_unresolved::UnresolvedPolicy", "bald_args_unresolved::Severity", "bald_args_elf::Unresolved", "bald_elf_types::DF_ORIGIN", "bald_elf_types::DF_1_GLOBAL", "bald_elf_types::DF_1_INITFIRST", "bald_elf_types::DF_1_INTERPOSE", "bald_elf_types::DF_1_LOADFLTR", "bald_elf_types::DF_1_NODEFLIB", "bald_elf_types::DF_1_NODELETE", "bald_elf_types::DF_1_NODUMP", "bald_elf_types::DF_1_NOOPEN", "bald_elf_types::DF_1_ORIGIN"]
 functions = ["bald_args_spelling.numbers.gnu_unsigned", "bald_args_spelling.numbers.llvm_unsigned"]
 cases = "LoaderFlagsCases"
-modules = { CliByteBoundary = [], LoaderFlags = ["size_exact", "history", "ignored", "stack_choice"] }
+modules = { CliByteBoundary = [], LoaderFlags = ["size_exact", "history", "ignored", "stack_choice", "history_example", "ignored_example"] }
 
 [args-parse-macho]
 seconds = 170
@@ -307,7 +307,7 @@ opaque = ["crate::dylib_versions::Detector", "crate::dylib_versions::_::read", "
 types = ["anyhow.Error", "bald_args_common.IgnoredArgs", "bald_args_common.CommonArgs", "bald_args_common.side_output.SideOutput", "bald_args_last_wins.Deferred", "bald_symbol_pattern.bytes.BytePattern", "bald_args_pe.PeArgs", "bald_args_state.pe_sizes.SizeErrors", "bald_args_state.OptimizationState", "bald_args_state.ScriptState", "bald_args_state.DiagnosticsState", "bald_args_state.ElfDynamicState", "bald_args_state.ElfLinkState", "bald_args_state.ElfLayoutState", "bald_args_threads.Threads", "bald_args_state.ordering.Orders", "bald_args_state.InputState", "bald_args_state.SavedInputState"]
 functions = ["bald_args_values.parse_dylib_version", "bald_args_values.missing_operand"]
 cases = "MachoRequestsCases"
-modules = { CliByteBoundary = [], DylibVersions = ["taken", "latest", "recognized"], MachoRequests = ["independent", "help_exact"] }
+modules = { CliByteBoundary = [], DylibVersions = ["taken", "latest", "recognized", "recognized_example"], MachoRequests = ["independent", "help_exact", "independent_example"] }
 
 # Select and emulation share an extraction and Unix program-name models.
 # The GNU path bypasses Mach-O and the four grouped-scan lookups.

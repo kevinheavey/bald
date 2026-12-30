@@ -1,4 +1,5 @@
 import ArgsDiagnostics
+import LiteralText
 import Straight
 
 /-! Which color setting the early errors of a link follow. -/
@@ -151,7 +152,22 @@ theorem color_shown {F : Type} (fn : core.ops.function.FnOnce F Unit Bool) (mode
       | .Auto => fn.call_once detect () := by
   cases mode <;> rfl
 
+/-- `-o` takes the next word. -/
+def output : core.ops.function.Fn Unit Str Bool where
+  FnMutInst := {
+    FnOnceInst := { call_once := fun _ a => ok (decide (a = toStr "-o")) }
+    call_mut := fun f a => ok (decide (a = toStr "-o"),f) }
+  call := fun _ a => ok (decide (a = toStr "-o"))
+
+/-- `--color-diagnostics -o --no-color-diagnostics -- --no-color-diagnostics` -/
+theorem color_example : color_mode_with_operands output (.from [toStr "--color-diagnostics",toStr "-o",toStr "--no-color-diagnostics",
+    toStr "--",toStr "--no-color-diagnostics"] (by simp; scalar_tac)) () = ok .Always := by
+  rw [color_choice output () (fun a => decide (a = toStr "-o")) fun _ => rfl]
+  have no : after (toStr "--color-diagnostics=") (toStr "-o") = none ∧ after (toStr "-color-diagnostics=") (toStr "-o") = none := by decide +kernel
+  simp [options,LiteralText.toStr_inj,asks,no]
+
 #print axioms color_word
 #print axioms color_choice
 #print axioms color_shown
+#print axioms color_example
 end bald_args_diagnostics

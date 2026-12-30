@@ -1,4 +1,5 @@
 import ArgsElfFormats
+import LiteralText
 
 /-! `--pack-dyn-relocs` and glibc's RELR switch. -/
 open Aeneas Aeneas.Std Result
@@ -94,7 +95,19 @@ theorem unset : Holds .None (toStr "none") := by
   intro glibc
   cases glibc <;> simp [tables,PackingFormat.resolve,seen_all]
 
+/-- LLD only refuses an unknown mode if it is the last one. -/
+theorem history_example : ∃ q, ([toStr "android",toStr "zstd"] ++ [toStr "relr"]).foldlM (fun (p : PackingFormat) mode => do
+    let (_,p) ← p.set mode true
+    ok p) .None = ok q ∧ Holds q (toStr "relr") :=
+  history .None _ _ (by simp only [List.cons_append,List.nil_append,List.forall_mem_cons,List.not_mem_nil,false_implies,implies_true,and_true]
+                        decide +kernel)
+
+theorem strict_example : PackingFormat.set .Relr (toStr "zstd") false = ok (.Err (toStr "zstd"),.Relr) :=
+  strict _ _ (by simp [tables,LiteralText.toStr_inj])
+
 #print axioms history
 #print axioms strict
 #print axioms unset
+#print axioms history_example
+#print axioms strict_example
 end bald_args_elf_formats

@@ -53,6 +53,12 @@ theorem prepend (xs : List Std.U8) :
       ⟨some ⟨some 45#u8⟩,⟨xs⟩⟩ (45#u8 :: xs) :=
   chain (IteratorOnce Std.U8) IteratorBytes (once 45#u8) (readBytes xs)
 
-#print axioms exactWins
+/-- `-ab` in the table of `recognize_example`. -/
+theorem wins_example : best example_nodes false false 0 0 example_root 0 [45#u8,97#u8,98#u8] = some false := by
+  have found : (fullName example_nodes false 0 example_root [45#u8,97#u8,98#u8]).map Prod.snd = some 1#u8 := by decide +kernel
+  obtain ⟨⟨count,mask⟩,is,rfl⟩ := Option.map_eq_some_iff.mp found
+  exact exactWins example_nodes false false 0 example_root 0 _ 0 is (by decide +kernel)
 
+#print axioms exactWins
+#print axioms wins_example
 end CliTrie

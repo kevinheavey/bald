@@ -237,8 +237,38 @@ theorem stack_choice (z : ZOptions) : bald_args_z_loader.stack_permission z = ok
   rcases h : z.execstack with _ | _ | _ <;> cases asked : z.flags.execstack_if_needed <;>
     simp [bald_args_z_loader.stack_permission,core.cmp.impls.PartialEqBool.eq,h,asked]
 
+end bald_args_parse_b
+
+-- Outside of the variables above.
+namespace bald_args_parse_b
+open bald_args_values bald_args_state
+
+/-- Both readers know `0x1000`. -/
+local instance : Foreign Unit where
+  function0 word := ok (if word = toStr "0x1000" then some 4096#u64 else none)
+  function1 word _ := ok (if word = toStr "0x1000" then some 4096#u64 else none)
+
+/-- `-z origin -z unique -z stack-size=0x1000 -z nognustack` -/
+def example_words : List (Str × Request) := [(toStr "origin",.flag .origin),(toStr "unique",.unique true),
+  (toStr "stack-size=0x1000",.size 4096#u64),(toStr "nognustack",.noHeader)]
+
+theorem example_spelled : ∀ w ∈ example_words, Spells false w.1 w.2 := by
+  simp only [example_words,List.forall_mem_cons,List.not_mem_nil,false_implies,implies_true,and_true]
+  refine ⟨rfl,rfl,⟨List.isPrefixOf_iff_prefix.mp (by decide +kernel),?_,by simp⟩,rfl⟩
+  have rest : (toStr "stack-size=0x1000").dropBytes 11 = toStr "0x1000" := by decide +kernel
+  unfold number
+  rw [rest]
+  exact congrArg ok (ite_eq_left rfl)
+
+theorem history_example (z : ZOptions) : (example_words.map Prod.fst).foldlM (read false) z = ok (after z (example_words.map Prod.snd)) :=
+  history false z _ example_spelled
+
+theorem ignored_example : lld_ignores_z (toStr "nodump") = ok true := ignored false _ (.flag .nodump) rfl
+
 #print axioms size_exact
 #print axioms history
 #print axioms ignored
 #print axioms stack_choice
+#print axioms history_example
+#print axioms ignored_example
 end bald_args_parse_b

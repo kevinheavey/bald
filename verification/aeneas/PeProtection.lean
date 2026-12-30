@@ -26,6 +26,15 @@ theorem choice_other (h : HeaderArgs) (word : Str) (other : ∀ row ∈ table h 
   unfold HeaderArgs.choice
   simp [other]
 
+theorem choice_example (h : HeaderArgs) : ∃ old back, HeaderArgs.choice h (toStr "appcontainer") = ok (some old,back) ∧
+    back (some true) = {h with app_container := true} :=
+  choice_exact h true _ _ (by simp [table])
+
+theorem other_example (h : HeaderArgs) : ∃ back, HeaderArgs.choice h (toStr "driver") = ok (none,back) :=
+  choice_other h _ (by simp [table,LiteralText.toStr_inj])
+
 #print axioms choice_exact
 #print axioms choice_other
+#print axioms choice_example
+#print axioms other_example
 end PeProtection

@@ -52,6 +52,12 @@ theorem shown : Entry .DriverDefault (toStr "_start") false false ∧ Entry .Scr
   refine ⟨⟨?_,?_,rfl,rfl,rfl⟩,⟨?_,?_,rfl,rfl,rfl⟩,fun _ => ⟨rfl,rfl,rfl,rfl⟩⟩ <;>
     simp [EntryPoint.as_bytes,EntryPoint.text,DEFAULT_ENTRY,FALLBACK_ENTRY,core.str.Str.as_bytes]
 
+/-- `-e main` -/
+theorem cli_example : ∃ e, EntryPoint.set_cli .DriverDefault (toStr "main") true = ok e ∧ Entry e (toStr "main") true false := by
+  have full : Slice.val (toStr "main") ≠ [] := by decide +kernel
+  simpa [full] using (cli .DriverDefault (toStr "main") (by decide +kernel) true).2
+
 #print axioms cli
 #print axioms shown
+#print axioms cli_example
 end bald_args_common
