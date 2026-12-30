@@ -929,6 +929,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 first || self.zip_acts(b)
             }
             Src::Chain(a, b) => self.zip_acts(a) || self.zip_acts(b),
+            Src::Peek { inner, .. } | Src::Flat(inner, _) => self.zip_acts(inner),
             _ => false,
         }
     }
@@ -941,6 +942,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }) || match &pipe.src {
             Src::Zip(a, b) | Src::Chain(a, b) => self.items_act(a, panics) || self.items_act(b, panics),
             Src::Peek { inner, .. } | Src::Flat(inner, _) => self.items_act(inner, panics),
+            _ => false,
+        }
+    }
+
+    /// Whether `next` can still evaluate items of the first part of a `zip` after the second one ended.
+    fn goes_on(&mut self, pipe: &Pipe<'tcx>) -> bool {
+        match &pipe.src {
+            Src::Zip(a, b) => self.items_act(a, true) || self.goes_on(a) || self.goes_on(b),
+            Src::Chain(a, b) => self.goes_on(a) || self.goes_on(b),
+            Src::Peek { inner, .. } | Src::Flat(inner, _) => self.goes_on(inner),
             _ => false,
         }
     }
@@ -1003,6 +1014,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "copied" => return Ok(Some(Pipe { item, ..pipe })),
             "cloned" if self.tr.is_copy(item) => return Ok(Some(Pipe { item, ..pipe })),
             "cloned" => Stage::Cloned,
+            "fuse" if !pipe.is_fused() || self.goes_on(&pipe) => {
+                return no(span, "`fuse` of an iterator that can go on after its end");
+            }
             "fuse" => return Ok(Some(pipe)),
             "skip" | "take" => {
                 let count = self.val(args[1])?;
@@ -1183,8 +1197,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let (x, y) = (self.length(a)?, self.length(b)?);
                 let (Some(x), Some(y)) = (x, y) else { return no(span, "reversing this `zip`") };
                 if x != y {
-                    // Rust drops the surplus of the longer one first.
-                    self.push(format!("if {x} != {y} {{ rs.panic<()>(\"unequal lengths in a reversed zip\") }}"));
+                    self.same_length([(a, x), (b, y)]);
                 }
                 let first = self.reversed((**a).clone(), span)?;
                 let second = self.reversed((**b).clone(), span)?;
@@ -1193,6 +1206,28 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             _ => return no(span, "reversing this iterator"),
         }
         Ok(pipe)
+    }
+
+    /// Drop the surplus of the longer part of a `zip` from its end, as Rust does before it goes back.
+    fn same_length(&mut self, parts: [(&mut Pipe<'tcx>, String); 2]) {
+        let least = self.temp("least", "u64", &format!("rs.min_u64({}, {})", parts[0].1, parts[1].1));
+        for (part, length) in parts {
+            let acts = self.items_act(part, true);
+            match &mut part.src {
+                Src::Slice { lo, hi, back, .. } if !acts => {
+                    // No text for an end of the whole list.
+                    let low = if lo.is_empty() { String::new() } else { format!("{lo} + ") };
+                    if *back {
+                        *lo = self.temp("from", "u64", &format!("{low}({length} - {least})"));
+                    } else {
+                        *hi = self.temp("until", "u64", &format!("{low}{least}"));
+                    }
+                }
+                // Its last items would have to be evaluated, or it has no end to move.
+                _ => self
+                    .push(format!("if {length} > {least} {{ rs.panic<()>(\"unequal lengths in a reversed zip\") }}")),
+            }
+        }
     }
 
     /// The number of items, if it is known without running anything.
