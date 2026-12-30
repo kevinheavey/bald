@@ -26,6 +26,7 @@ structure Before where
   reexports : List String
   clients : List String
   umbrella : Option String
+  libraries : List bald_macho_tbd_lines.Library
 
 /-- What a list of targets is for. -/
 def Found (want : targets.Want) (implicit : Bool) (m : targets.Match) (ws : List String) : Prop :=
@@ -64,6 +65,10 @@ structure Stands (want : targets.Want) (b : Before) (d : Document) (stub : Stub)
   first : d.first = s.first
   live : d.live = s.live
   counts : d.clients = s.counts
+  /-- Where what this document adds starts. -/
+  starts_ : d.library.exports.val = b.exports.length ∧ d.library.weak_exports.val = b.weak.length ∧ d.library.thread_local_exports.val = b.threads.length ∧
+    d.library.reexported.val = b.reexports.length
+  libraries : stub.libraries.val = b.libraries
 
 def aim (want : targets.Want) (asked : String → Bool) : Stub.Aim := ⟨S want.cpu,S want.platform,asked⟩
 

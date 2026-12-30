@@ -247,10 +247,11 @@ def Stub.choose (path : String) (want : Wanted) (implicit : Bool) (s : Stub) : O
       runpaths := distinct (pick runs s.runpaths), clients := distinct ((s.clients.filter fun x => x.targets.all (!·.isEmpty)).flatMap (·.items))
       umbrella := (pick runs s.umbrella).head?, deadStrippable := false }
 
-def ascii (b : ByteArray) (p : Nat) : Char := if p < b.size then Char.ofNat (b.get! p).toNat else '\x00'
+/-- The first character that isn't a space. -/
+def opening (b : ByteArray) : Char := ((b.data.toList.map fun c => Char.ofNat c.toNat).dropWhile Char.isWhitespace).headD '\x00'
 
 def readStubs (b : ByteArray) : Result (List Stub) := do
-  if ascii b (stopSpace b) == '{' then
+  if opening b == '{' then
     let root ← readJson b
     let some (.text "5") := root.get? "tapi_tbd_version" | throw "expected version 5 of a JSON stub"
     let some main := root.get? "main_library" | throw "missing main_library"
@@ -265,15 +266,10 @@ def readStubs (b : ByteArray) : Result (List Stub) := do
         let some (.text "4") := n.get? "tbd-version" | throw "expected version 4 of a stub"
         readFour n
       | _ => throw s!"unknown kind of stub {tag}"
-where
-  stopSpace (b : ByteArray) : Nat := Id.run do
-    for i in [:b.size] do
-      if !(ascii b i).isWhitespace then return i
-    return b.size
 
 /-- Whether a file looks like a stub: JSON, a comment or a YAML document. -/
 def isStub (b : ByteArray) : Bool :=
-  let c := ascii b (readStubs.stopSpace b)
+  let c := opening b
   c == '{' || c == '#' || spell (b.extract 0 3) == "---"
 
 end Read

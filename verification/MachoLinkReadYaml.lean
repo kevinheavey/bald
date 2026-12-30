@@ -257,7 +257,7 @@ def readDocuments_ (size : Nat) : (fuel : Nat) → (tag : Option String) → Lis
         require (tag == none) "empty document"
         pure documents
       else do
-        let (node,left) ← readBlock (6*lines.length+6) lines
+        let (node,left) ← readBlock (6*lines.length+7) lines
         require left.isEmpty "unexpected indentation"
         pure ((tag.getD "",node)::documents)
     match r with

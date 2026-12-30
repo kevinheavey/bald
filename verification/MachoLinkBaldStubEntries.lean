@@ -660,4 +660,62 @@ theorem limited_of {a s t x} (h : Says a s t) (m : x ∈ gather anyone clients_ 
   | nil => rw [e] at y; cases y
   | cons => rfl
 
+/-! The state after a whole document -/
+
+theorem row_same {s s' : State} {k : String} {v : Node} (h : s.row k v = some s') : s'.version = s.version ∧ s'.root = s.root ∧ s'.implicit = s.implicit := by
+  unfold State.row at h
+  simp only at h
+  repeat' split at h
+  all_goals first
+    | (cases h; done)
+    | (cases h; exact ⟨rfl,rfl,rfl⟩)
+    | (cases h; unfold State.cover; split <;> exact ⟨rfl,rfl,rfl⟩)
+    | (obtain ⟨x,_,rfl⟩ := Option.map_eq_some_iff.mp h; exact ⟨rfl,rfl,rfl⟩)
+
+theorem step_same {a : Aim} {s s' : State} {t : Tree} {e : Event} (says : Says a s t) (h : s.step a e = some s') : s'.version = s.version ∧ s'.root = s.root ∧ s'.implicit = s.implicit := by
+  cases e with
+  | row => exact row_same h
+  | start k =>
+    unfold State.step at h
+    dsimp only at h
+    split at h
+    · cases h; exact ⟨rfl,rfl,rfl⟩
+    · cases h
+  | item =>
+    obtain ⟨sec,e1,h⟩ := Option.bind_eq_some_iff.mp h
+    split at h
+    · cases h
+    obtain ⟨here,_,h⟩ := Option.bind_eq_some_iff.mp h
+    have := (adds (says.inside _ e1).1 h).same
+    exact ⟨this.1,this.2.1,this.2.2.1⟩
+  | field =>
+    obtain ⟨sec,e1,h⟩ := Option.bind_eq_some_iff.mp h
+    split at h
+    · cases h
+    have := (adds (says.inside _ e1).1 h).same
+    exact ⟨this.1,this.2.1,this.2.2.1⟩
+
+/-- Nothing changes which document it is. -/
+theorem run_same {a : Aim} : ∀ (es : List Event) (s s' : State) (t : Tree), Says a s t → (∀ e ∈ es, e.fine) → s.run a es = some s' → s'.version = s.version ∧ s'.root = s.root ∧ s'.implicit = s.implicit := by
+  intro es
+  induction es with
+  | nil => intro s s' t _ _ h; cases h; exact ⟨rfl,rfl,rfl⟩
+  | cons e es ih =>
+    intro s s' t says fine h
+    obtain ⟨s1,step,run⟩ := Option.bind_eq_some_iff.mp h
+    have one := run_says [e] s s1 t says (fun x m => fine x (by rw [List.mem_singleton.mp m]; exact List.mem_cons_self)) (by unfold State.run; rw [List.foldlM_cons,step]; rfl)
+    obtain ⟨i1,i2,i3⟩ := ih s1 s' _ one (fun x m => fine x (List.mem_cons_of_mem _ m)) run
+    obtain ⟨j1,j2,j3⟩ := step_same says step
+    exact ⟨i1.trans j1,i2.trans j2,i3.trans j3⟩
+
+/-- A library that isn't for the link adds nothing. -/
+theorem dead_says {a : Aim} {s : State} {t : Tree} (h : Says a s t) (dead : s.here a ≠ some true) : s.exports = [] ∧ s.weak = [] ∧ s.threads = [] ∧ s.reexports = [] := by
+  have off (ws) : s.on a ws = false := by unfold State.on; simp [dead]
+  have none_ {f : Part} : gather (s.on a) f nothing t.rows = [] := by
+    apply List.eq_nil_iff_forall_not_mem.mpr
+    intro x m
+    obtain ⟨_,_,_,_,_,o,_⟩ := mem_gather.mp m
+    rw [off] at o; cases o
+  exact ⟨by rw [h.exports,none_]; rfl,by rw [h.weak,none_],by rw [h.threads,none_]; rfl,by rw [h.reexports,none_]⟩
+
 end MachoLink.Bald.Stub
