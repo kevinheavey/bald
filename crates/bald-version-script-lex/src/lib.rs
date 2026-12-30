@@ -1,6 +1,5 @@
 #![forbid(unsafe_code)]
 //! The tokenizer for GNU ld version scripts and dynamic lists.
-mod classes;
 pub mod export_list;
 pub mod implicit;
 
@@ -20,7 +19,7 @@ pub enum Tok {
 }
 const SPECIAL: [bool; 256] = {
     let mut table = [false; 256];
-    let bytes = b" \t\r\n\x0b\x0c{};#:/[()<>,=+&|%~";
+    let bytes = b" \t\r\n\x0b\x0c{};#:/()<>,=+&|%~";
     let mut i = 0;
     while i < bytes.len() {
         table[bytes[i] as usize] = true;
@@ -110,8 +109,8 @@ impl ImplicitVersion {
 }
 
 /// Reuse the ordinary token scan for the common unquoted GNU grammar. Quoted
-/// strings and character classes have distinct token/byte boundaries; retain
-/// the complete lexical validator for those less common bodies.
+/// strings have other boundaries and brackets are rare; retain the complete
+/// lexical validator for those less common bodies.
 pub fn tokenize_gnu_implicit(b: &[u8]) -> Result<Vec<Tok>, &'static str> {
     if b.contains(&b'"') || b.contains(&b'[') {
         if !implicit::valid_gnu_version_bytes(b) {
@@ -138,10 +137,10 @@ pub fn tokenize_shared(script: &Segment, lld: bool) -> Result<Vec<Tok>, &'static
     tokenize_inner::<false, false>(b, lld, None, &mut Place::default())
 }
 
-/// A large LLD script with no quotes, comments or bracket classes has no
-/// token across a line break, so its lines tokenize in independent runs (a
-/// rustc dylib's lists tens of thousands of names). Runs are joined in order,
-/// and the first run's error is the one the whole scan would report first.
+/// A large LLD script with no quotes or comments has no token across a line
+/// break, so its lines tokenize in independent runs (a rustc dylib's lists tens
+/// of thousands of names). Runs are joined in order, and the first run's error
+/// is the one the whole scan would report first.
 fn tokenize_lines_in_parallel(b: &[u8], lld: bool, script: Option<&Segment>) -> Option<Result<Vec<Tok>, &'static str>> {
     const RUN: usize = 256 << 10;
     if !lld || b.len() < 4 * RUN {
@@ -166,7 +165,7 @@ fn tokenize_lines_in_parallel(b: &[u8], lld: bool, script: Option<&Segment>) -> 
     // across a line break; a line cut cannot split a `/*`. Any such byte
     // sends the whole script to the serial scan.
     let independent =
-        |run: &[u8]| memchr::memchr3(b'"', b'#', b'[', run).is_none() && memchr::memmem::find(run, b"/*").is_none();
+        |run: &[u8]| memchr::memchr2(b'"', b'#', run).is_none() && memchr::memmem::find(run, b"/*").is_none();
     let scan = move |(at, run): (usize, &[u8])| {
         independent(run).then(|| {
             let segment = script.map(|script| Arc::new(script.clone()));
@@ -227,7 +226,6 @@ fn tokenize_inner<const IMPLICIT: bool, const LOCATE: bool>(
     let mut toks = Vec::new();
     let mut i = 0;
     let mut depth = 0usize;
-    let mut classes = classes::Classes::default();
     let tag_byte = |c: u8| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b'$');
     while i < b.len() {
         if LOCATE {
@@ -354,7 +352,6 @@ fn tokenize_inner<const IMPLICIT: bool, const LOCATE: bool>(
                 if tag || IMPLICIT && !IMPLICIT_SPECIAL[b[i] as usize] {
                     i += 1;
                 }
-                let mut scan_classes = true;
                 let special = if tag {
                     &TAG_SPECIAL
                 } else if IMPLICIT {
@@ -391,14 +388,6 @@ fn tokenize_inner<const IMPLICIT: bool, const LOCATE: bool>(
                     }
                     if !b[i].is_ascii() || (tag && (b[i] == b'$' || !tag_byte(b[i]))) {
                         break;
-                    }
-                    if !IMPLICIT && b[i] == b'[' && scan_classes {
-                        if let Some(len) = classes.len(b, i) {
-                            i += len;
-                            continue;
-                        }
-                        // No repeated scans of an unmatched bracket's suffix.
-                        scan_classes = false;
                     }
                     if matches!(b[i], b'(' | b')' | b'<' | b'>' | b',' | b'=' | b'+' | b'&' | b'|' | b'%' | b'~') {
                         break;

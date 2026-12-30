@@ -37,11 +37,11 @@ fn hash_comments_and_all_ascii_separators() {
 }
 #[test]
 fn collating_elements_follow_frontend_policy() {
-    for lld in [false, true] {
-        for pattern in ["[[.a.]]foo", "[[=a=]]foo"] {
-            let script = VersionScript::parse_with(&format!("{{ global: {pattern}; local: *; }};"), lld).unwrap();
-            assert_eq!(script.classify(b"afoo").is_some(), !lld);
-            assert_eq!(script.classify(b"bfoo"), None);
-        }
+    for (pattern, lld) in [("[[.a.]]foo", false), ("[[.a.]]foo", true), ("[[=a=]]foo", true)] {
+        let script = VersionScript::parse_with(&format!("{{ global: {pattern}; local: *; }};"), lld).unwrap();
+        assert_eq!(script.classify(b"afoo").is_some(), !lld);
+        assert_eq!(script.classify(b"bfoo"), None);
     }
+    // GNU ld ignores the `=` in a script, which leaves three words.
+    assert!(VersionScript::parse("{ global: [[=a=]]foo; local: *; };").is_err());
 }
