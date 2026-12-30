@@ -322,8 +322,7 @@ def load (c : Choosing) (x : Input) : Result (Choosing × List Nat) := do
   match x with
   | .object o =>
     let (names,banned) := o.libraries c.banned
-    let c := {c with resolved := {r with wanted := r.wanted ++ names}, banned, alternates := c.alternates ++ (o.values "alternatename").filterMap fun v =>
-      match v.splitOn "=" with | [a,b] => some (a,b) | _ => none}
+    let c := {c with resolved := {r with wanted := r.wanted ++ names}, banned, alternates := c.alternates ++ (o.values "alternatename").filterMap equation}
     return (c,asks ((o.symbols.filter Symbol.needs).toList.map (·.name)) ++ asks (o.values "include") ++
       names.filterMap (c.libraries[·]?))
   | _ => return ({c with resolved := r},[])

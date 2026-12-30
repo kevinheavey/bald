@@ -1,4 +1,5 @@
 import PeLinkExports
+import PeLinkInput
 import PeLinkReserved
 
 /-! The command line of a link, in the words of `ld` and `ld.lld` or in those
@@ -391,11 +392,18 @@ def silentWith : List (String × String) :=
   [("debug","none"),("manifest","no"),("guard","no"),("cetcompat","no"),("integritycheck","no"),
    ("profile","no"),("release","no")]
 
-/-- `A=B`. -/
-private def equation (arg value : String) : Result (String × String) :=
-  match value.splitOn "=" with
-  | [a,b] => if a.isEmpty || b.isEmpty then .error s!"invalid option {arg}" else .ok (a,b)
-  | _ => .error s!"invalid option {arg}"
+private def equal (arg value : String) : Result (String × String) :=
+  match equation value with
+  | some p => .ok p
+  | none => .error s!"invalid option {arg}"
+
+/-- `NAME,N` with the log2 of an alignment. Linkers shift a number of 32 bits by it. -/
+def aligned (value : String) : Option (String × Nat) :=
+  match fields value ',' with
+  | [a,b] => match number b with
+    | .ok n => if a.isEmpty || 31 ≤ n then none else some (a,n)
+    | .error _ => none
+  | _ => none
 
 /-- `/name` or `/name:no`. -/
 def choice : Option String → Option Bool
@@ -427,8 +435,9 @@ def headerOption (j : Job) (name : String) (value : Option String) : Option (Res
   | "largeaddressaware", v => (choice v).map fun on => .ok {j with large := some on}
   | name, v => (switches.lookup name).bind fun (flag,sets) => (choice v).map fun on => .ok (j.withFlag flag (on == sets))
 
-/-- One option, from the command line or from an object file. None if it is unknown. -/
-def microsoft (j : Job) (arg : String) : Option (Result Job) :=
+/-- One option, from the command line or from an object file. None if it is unknown. `named` gives the name that a text stands for:
+in an object file each character is a byte already. -/
+def microsoft (j : Job) (arg : String) (named : String → String := CoreLink.named) : Option (Result Job) :=
   let (name,value) := splitOption arg
   if headerNames.contains name then headerOption j name value else
   match name, if ["debug","safeseh"].contains name then value.map String.toLower else value with
@@ -463,20 +472,20 @@ def microsoft (j : Job) (arg : String) : Option (Result Job) :=
   | "wholearchive", none => some (.ok {j with inputs := j.inputs.push (.file "" true)})
   | "wholearchive", some v => some (.ok {j with inputs := j.inputs.push (.file v true)})
   | "alternatename", some v => some do
-    let (a,b) ← equation arg v
+    let (a,b) ← equal arg v
     return {j with alternates := j.alternates.push (named a,named b)}
   | "merge", some v => some do
-    let (a,b) ← equation arg v
+    let (a,b) ← equal arg v
     return {j with merges := j.merges.push (named a,named b)}
   | "failifmismatch", some v => some do
-    let (a,b) ← equation arg v
+    let (a,b) ← equal arg v
     match j.agreed.find? (·.1 == a) with
     | some (_,c) => if b == c then return j else throw s!"object files disagree on {a}: {b} and {c}"
     | none => return {j with agreed := j.agreed.push (a,b)}
   | "aligncomm", some v => some do
-    match v.splitOn "," with
-    | [a,b] => return {j with alignments := j.alignments.push (named a,← number b)}
-    | _ => throw s!"invalid option {arg}"
+    match aligned v with
+    | some (a,n) => return {j with alignments := j.alignments.push (named a,n)}
+    | none => throw s!"invalid option {arg}"
   | _, _ =>
     if silent.contains name || value.isNone && silentAlone.contains name || value.any fun v => silentWith.contains (name,v.toLower) then some (.ok j) else none
 
@@ -559,7 +568,7 @@ def directive (j : Job) (arg : String) : Result Job := do
     let v ← if j.bfd then gnuDirective v else pure v
     let e ← Offered.parse v
     return {j with exports := addExport j.exports {e.decorate j.target (j.style == .gnu) true with directive := true}}
-  match microsoft j arg with
+  match microsoft j arg id with
   | some r =>
     -- The command line comes first, except for the subsystem and the stack.
     let k ← r

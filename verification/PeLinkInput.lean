@@ -79,6 +79,12 @@ structure Symbol where
   weak : Option Weak
   deriving Repr, Inhabited
 
+/-- `A=B`, at the first equals sign. -/
+def equation (value : String) : Option (String × String) :=
+  match value.toList.span (· != '=') with
+  | (c::a,_::d::b) => some (String.ofList (c::a),String.ofList (d::b))
+  | _ => none
+
 structure ObjectFile where
   path : String
   /-- Absent in an object that suits every machine. -/

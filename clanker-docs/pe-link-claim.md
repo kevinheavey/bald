@@ -406,6 +406,10 @@ in the Lean linker, and `lookup_exact` that a search gives the place and kind of
 `request_exact` in [ExportWords](../verification/aeneas/ExportWords.lean) is about the value of `/export`: if both take it, they agree on the name, the symbol or the name in another DLL that it stands for, the ordinal, whether it has only that, and
 `DATA`, `CONSTANT` and `PRIVATE`. The Lean linker takes no `EXPORTAS`. Ordinals can have the prefixes of C there, `@010` is 8 ([OrdinalWords](../verification/aeneas/OrdinalWords.lean)). In a definition file that is so for GNU ld, and LLD reads 10.
 
+[DirectiveValues](../verification/aeneas/DirectiveValues.lean) is about other values. `/alternatename`, `/merge` and `/failifmismatch` take `A=B`. `pair_exact` says that `key_value` finds the same two sides as the Lean linker, or that both find none:
+the first equals sign counts, and neither side may be empty. `alignment_exact` says that Bald takes each `/aligncomm` that the Lean linker takes, for the same name and alignment, if the name does not start with a quotation mark. The Lean linker takes no
+logarithm above 30, for which LLD shifts out of its number. The Lean linker refuses `/section`. The libraries that objects ask for are not proved yet.
+
 If an object has several such sections, LLD obeys only the last and GNU ld only the first (`ObjectFile.words`). That Bald does so is tested, not proved.
 
 ### Base relocations

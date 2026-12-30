@@ -852,10 +852,9 @@ pub fn alternate_names_among<'a>(
 
 /// Split a directive's `key=value` argument; both halves must be non-empty.
 pub fn key_value<'v>(object: &CoffObject<'_>, option: &str, argument: &'v [u8]) -> Result<(&'v [u8], &'v [u8])> {
-    match argument.iter().position(|&byte| byte == b'=') {
-        Some(equal) if equal != 0 && equal + 1 != argument.len() => Ok((&argument[..equal], &argument[equal + 1..])),
-        _ => bail!("{}: {option} has invalid argument `{}`", object.name, String::from_utf8_lossy(argument)),
-    }
+    bald_coff_directive_option::key_value(argument).with_context(|| {
+        format!("{}: {option} has invalid argument `{}`", object.name, String::from_utf8_lossy(argument))
+    })
 }
 
 /// `bytes` up to a NUL, or all.

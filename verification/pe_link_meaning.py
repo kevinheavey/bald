@@ -613,7 +613,60 @@ def directives(root):
             (work / "main.o").write_bytes(coff(" /export:f "))
             expect(work, f"a forwarder by {path} as an export", False, "app.dll", args, called)
             accepted, count = accepted + 1, count + 1
-    return f"directives: {accepted} links accepted, {count} rejected for other objects"
+    more, less = names(work)
+    return f"directives: {accepted + more} links accepted, {count + less} rejected for other objects"
+
+
+def names(work):
+    """What `/merge`, `/alternatename` and `/aligncomm` of an object say, also of names that are not ASCII."""
+    (work / "lean").mkdir()
+    lean = work / "lean/lld-link"
+    lean.symlink_to(REPLAY.with_name("PeLinkMain").resolve())
+    args = ["/entry:start", "/subsystem:console", "/nodefaultlib", "/opt:noref", "/out:names.exe", "main.obj"]
+
+    def write(directives):
+        (work / "main.s").write_text(f"""
+.globl start
+start:
+  leaq f(%rip), %rax
+  leaq big(%rip), %rcx
+  ret
+.globl "é"
+"é": ret
+.globl g
+g: nop
+  ret
+.data
+  .byte 1
+.section ".xé","dr"
+  .quad 1
+.section .y,"dr"
+  .quad 2
+.comm big, 64
+.section .drectve,"yni"
+  .ascii "{directives}"
+""")
+        run(CLANG, "--target=x86_64-pc-windows-msvc", "-c", "main.s", "-o", "main.obj", where=work)
+
+    good = bad = 0
+    target, wide = "/alternatename:f=é ", "/aligncomm:big,0x9 "
+    # The order of the rules does not matter, and the first for a name counts.
+    merged = {"/merge:.xé=.y /merge:.y=.z /merge:.y=.w ": {".z"}, "/merge:.y=.z /merge:.xé=.y ": {".z"}, "/merge:.xé=.y ": {".y"}}
+    for linker, path in {**LINKERS, "lean": lean}.items():
+        for rules, kept in {"": {".xé", ".y"}, **merged}.items():
+            write(target + wide + rules)
+            run(path, *args, where=work, env={**os.environ, "BALD_CACHE": "0"})
+            left = {".xé", ".y", ".z", ".w"} & set(Image(work / "names.exe").sections)
+            if left != kept:
+                ERRORS.append(f"{linker} has {left} after {rules}, not {kept}")
+            expect(work, f"{linker} with {rules}", True, "names.exe", args)
+            good += 1
+        # In a file of the Lean linker `big` starts a section, so that it has every alignment.
+        for text in ["/alternatename:f=g " + wide, target + "/aligncomm:big,12 "][:1 if linker == "lean" else 2]:
+            write(text)
+            expect(work, f"a program by {linker} for {text}", False, "names.exe", args)
+            bad += 1
+    return good, bad
 
 
 def folds(root):

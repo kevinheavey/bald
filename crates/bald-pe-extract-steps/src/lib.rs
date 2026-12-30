@@ -48,8 +48,8 @@ pub fn alternates(
     }
     (object.directive_values(DirectiveOption::AlternateName))
         .filter_map(|value| {
-            let equal = value.iter().position(|&byte| byte == b'=')?;
-            Some((Arc::from(&value[..equal]), intern(&value[..equal]), intern(&value[equal + 1..])))
+            let (from, to) = bald_coff_directive_option::key_value(value)?;
+            Some((Arc::from(from), intern(from), intern(to)))
         })
         .collect()
 }

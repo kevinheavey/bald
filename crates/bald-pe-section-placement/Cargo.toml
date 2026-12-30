@@ -13,7 +13,6 @@ bald-pe-section-offsets.workspace = true
 bald-pe-externals.workspace = true
 bald-pe-icf-types.workspace = true
 bald-pe-placements.workspace = true
-bstr.workspace = true
 bald-pe-arm64ec-thunks.workspace = true
 bald-par.workspace = true
 rayon.workspace = true
