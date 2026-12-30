@@ -84,7 +84,10 @@ structure Made (last : OutSecs) (all : List Place) (meant : Place → Part) (t :
   marks : ∀ s, last.secs.val[k]? = some s → ∀ i, i = 1 ∨ i = 10 → (o.flags.val.testBit i = true ↔ s.flags.val.testBit i = true ∨
       ∃ q ∈ t.job.parts, (∀ a ∈ all, Loaded a → meant a ≠ q) ∧ (∃ a ∈ all, Loaded a ∧ a.2.1 = k ∧ out (meant a).block.id = out q.block.id) ∧ q.flags.testBit i = true)
 
-/-- What the steps after binning keep, except for the order of the inputs. -/
+/-- What the steps after binning keep, except for the order of the inputs.
+
+**This leaves out links with two empty sections of one name at the same offset**, such as two objects that each have an empty `.data`, as most objects of an assembler do. A `Place` says
+nothing of the file of an input, so these two are equal, `meant` gives both the same part, and `once` fails. Branch `claude/stream-147-source` has the repair. -/
 structure Kept (d : Demand) (sizes : List Nat) (s : Sections) (m : Match) (b : Binding σ) (t : Target) (out : Nat → Nat)
     (last : OutSecs) (all : List Place) (meant : Place → Part) (mine : Nat → List Place) (tail : Nat → List Tail) : Prop where
   laid : Laid gnu last all

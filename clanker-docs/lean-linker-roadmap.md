@@ -907,6 +907,12 @@ shows. It has a copy of the conditions, so change both together:
 - [OutputWitness](../verification/aeneas/OutputWitness.lean) adds a file of 8,194 bytes for the same link. `complete` proves everything that the claim assumes about the
   results of Bald's stages, and `meets` that the claim accepts the file. The file is written out in the example, not made by Bald.
 - LLD mode is open for the whole stage: `ArrangeClaims` is about GNU mode.
+- **Links with two empty sections of one name at the same offset are left out**, for example two objects that each have an empty `.data`. Most objects of an assembler have one, so this is most ordinary links.
+  `BinDelivers.Kept.once` asks that all stored inputs are different parts, but `StoreInput.Place` doesn't say which file an input is from, so the two are equal. `ArrangeWitness` has no such pair.
+  The branch `claude/stream-147-source` repairs it: `StoreInput.Item` gets the file and the section (`source`), and `EmptyTwins` is an example. All 48 modules outside `Driver*` that build on
+  `StoreInput` compile there with overflow checks. Left to do: give the field a value in `DriverClassifiedFeeds`, `DriverNoInterpreterPair` and `DriverPcHostsFiles`, where items are written out (the roadmap session agreed to
+  these one-line edits), and compile the 111 `Driver*` modules that build on `StoreInput` before and after. No catalog has them, and they need about 1,000 other modules, among them the translations of
+  `check-aeneas.sh --control`. Then run the entries `layout-bin-serial` and `layout-note-groups` with their mutants.
 - Merged sections and the note for a build ID go to the output section where GNU ld puts them (`others`, `near`, `added`). A section of the binners gets
   `SHF_ALLOC` or `SHF_TLS` later only from such a part (`Made.marks`). One without inputs of the binners has both as its part has them (`added`).
 - COMMON symbols go to the output section called `.bss` (`commons`). This is `common_output` in
@@ -3671,7 +3677,7 @@ Still to be joined: the notes, the unwind tables and an image without large data
   scripts turn it on) and that counts stay far below 2^32. [DynDriverExample](../verification/aeneas/DynDriverExample.lean) proves
   these assumptions for a small PIE with a loader and one function of a library, and runs the function on it, which succeeds. What the later drivers make of them is still open.
   `claimed` proves the rest ([LayoutLeads](../verification/aeneas/LayoutLeads.lean)`.leads`): each of these headers has the place of its section, and a PT_NOTE with the right alignment holds the processor features.
-- [The steps between the binners and `arrange`](#the-steps-between-the-binners-and-arrange) that nobody has proved yet, and then one theorem that puts them behind each other. Stream 147 does this.
+- [The steps between the binners and `arrange`](#the-steps-between-the-binners-and-arrange) that nobody has proved yet, and then one theorem that puts them behind each other. Stream 147 did part of this.
 - The drivers. Aeneas translates `ordinary::options` and `ordinary::addresses` of `bald-layout-assign-addresses`, the path of ordinary GNU links, and `has_relro` of `bald-layout-builtin-segments`. It also translates `build_load_segments` of
   `bald-layout-segments` and `empty_starts_with_cursor`, which `headers_apart` calls for `--section-start`, since the pin of 25 December. It rejects `prepare` of `bald-layout-assign-sections` (types without
   `include` first, then an internal error) and `assign_addresses` of `bald-layout-assign` (nested mutable borrows). It does not finish `bald_layout_builtin_segments::layout` in 14 minutes, nor `finish` of
@@ -3698,6 +3704,12 @@ For an x86-64 link in GNU mode without a linker script, options that sort sectio
 | `store_relro_zeros` | [OrdinaryOrder](../verification/aeneas/OrdinaryOrder.lean)`.stored` with [StoredZeros](../verification/aeneas/StoredZeros.lean)`.zeros_step` |
 
 In LLD mode `.bss` isn't set aside, so the copies lie behind its inputs. `LayoutRooms.Stored` allows both.
+
+**Paused on 2026-12-30.** Every theorem of this part has an example. To go on:
+
+1. Land the branch `claude/stream-147-source`, so that [links with two empty sections of one name](#stream-10-rust-equivalence) aren't left out.
+2. The rows of the table that say "open" or "not stated", `gnu_text::sort` first.
+3. One theorem that gets `SectionCourse.Course` from the calls of the driver, with `place_after` as its only assumption, and that Bald's table has the inputs where `Stands` says.
 
 **Done when** `LayoutClaim` is proved for the shipped code, for all kinds of output and the options that the claim covers.
 
