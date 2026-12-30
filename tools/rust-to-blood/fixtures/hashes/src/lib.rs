@@ -168,3 +168,41 @@ pub fn nested(of: &[Nested]) -> usize {
     }
     seen.len()
 }
+
+/// Keys of more parts than Blood hashes.
+pub fn firsts(rows: &[(String, u64, u64, Option<usize>, bool)]) -> (usize, Vec<u32>) {
+    let mut seen = HashMap::new();
+    let mut again = Vec::new();
+    for (at, (name, a, b, c, d)) in rows.iter().enumerate() {
+        let key = (name.as_str(), *a, *b, *c, *d);
+        let at = at as u32;
+        if *seen.entry(key).or_insert(at) < at {
+            again.push(at);
+        }
+    }
+    let known = seen.contains_key(&("a", 1, 2, None, false));
+    if let Some(at) = seen.get(&("b", 1, 2, Some(3), true)) {
+        again.push(*at + 100);
+    }
+    let mut six: HashSet<(u8, u16, u32, i64, char, bool)> = HashSet::new();
+    let news = [
+        six.insert((1, 2, 3, -4, 'e', true)),
+        six.insert((1, 2, 3, -4, 'e', true)),
+        six.insert((1, 2, 3, -4, 'f', true)),
+    ];
+    (seen.len() * 100 + usize::from(known) * 10 + news.iter().filter(|n| **n).count(), again)
+}
+#[test]
+fn many_parts() {
+    let row = |name: &str, a, c, d| (name.to_owned(), a, 2, c, d);
+    let rows = [
+        row("a", 1, None, false),
+        row("b", 1, Some(3), true),
+        row("a", 1, None, false),
+        row("a", 1, None, true),
+        row("b", 2, Some(3), true),
+        row("b", 1, Some(3), true),
+    ];
+    assert_eq!(firsts(&rows), (412, vec![2, 5, 101]));
+    assert_eq!(firsts(&rows[1..2]), (102, vec![100]));
+}

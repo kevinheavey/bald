@@ -211,7 +211,8 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `bytemuck` reads and writes a record field by field, at the offsets that rustc gives; a record with gaps is refused | Blood shows no bytes of a struct | B, R |
 | Pairs from a hash table may go into another one if their keys stay the same | No two are equal, so none replaces another | C |
 | A variable that gets a struct later is an `Option` that lends it | Blood has no empty value of such a struct | P |
-| Cells whose values are in use at once are translated if they are the same field, or different fields, of one variable that doesn't change | Else they could be one cell, whose value can be taken out only once | B, R |
+| Of two cells whose values are in use at once and that may be the same one, the second look compares them and refers to what the first took out; a third such cell is refused | A value can be taken out of its cell only once | B, R |
+| A key of more than four parts is a struct with `Eq` and `Hash` written here | Blood has neither for longer tuples | B |
 | A `for` over a hash table is translated if its body only writes one constant into items of a list | The result is the same in every order | C |
 | An entry in the value of another entry takes that value out of the outer map, and puts it back | Blood changes no map behind a view of its values | B |
 | A constant with lists in its items is written in each function that uses it | Blood takes no list of lists in a `const` or as a result | P |

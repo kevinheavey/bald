@@ -177,15 +177,15 @@ impl<'tcx> Tr<'tcx> {
     pub fn check_held(&mut self) {
         let mut found = Vec::new();
         for f in &self.fns {
-            let taken = f.body.match_indices("rs.hold<").chain(f.body.match_indices("rs.held<"));
-            for (at, _) in taken {
+            let taken = ["rs.hold<", "rs.held<", "rs.hold_beside<"].map(|call| f.body.match_indices(call));
+            for (at, call) in taken.into_iter().flatten() {
                 // `rs.hold<T>(mut name, cell)`, or `let name = rs.held<T>(cell)`.
                 let (kind, given) = f.body[at..].split_once(">(").unwrap();
                 let name = match given.strip_prefix("mut ") {
                     Some(given) => given.split(',').next().unwrap(),
                     None => f.body[..at].trim_end_matches(" = ").rsplit(' ').next().unwrap(),
                 };
-                let kind = &kind["rs.hold<".len()..];
+                let kind = &kind[call.len()..];
                 let end = f.body.rfind(&format!("{BACK}{name})"));
                 let end = end.or_else(|| f.body.rfind(&crate::ref_cells::back(name))).unwrap_or(f.body.len());
                 let span = given.get(..end.saturating_sub(f.body.len() - given.len())).unwrap_or("");
@@ -196,7 +196,7 @@ impl<'tcx> Tr<'tcx> {
                     let callers = self.fns.iter().filter(|g| g.calls.contains(&f.name));
                     seen.extend(callers.map(|g| g.name.as_str()));
                 }
-                let marks = [format!("rs.hold<{kind}>("), format!("rs.held<{kind}>(")];
+                let marks = ["hold", "held", "hold_beside"].map(|call| format!("rs.{call}<{kind}>("));
                 loop {
                     let known = seen.len();
                     let more = self.fns.iter().filter(|g| seen.contains(g.name.as_str()));
@@ -286,37 +286,71 @@ impl<'tcx> Cx<'_, 'tcx> {
         None
     }
 
+    /// The variable that has the value of this cell out already, with whether the cell is full
+    /// surely, and those of other cells that may be this one.
+    fn holds_near(&self, cell: &str, shown: &str) -> (Option<(String, bool)>, Vec<String>) {
+        let origin = self.origin(cell);
+        let (mut known, mut others) = (None, Vec::new());
+        for (name, of, kind, sure) in &self.holds {
+            if kind != shown || !self.refills.iter().any(|r| holds(&r.1) == Some(name)) {
+                continue;
+            }
+            let other = self.origin(of);
+            if let (Some(a), Some(b)) = (&origin, &other)
+                && apart(a, b)
+            {
+                continue;
+            }
+            if of == cell || origin.is_some() && origin == other {
+                known = known.or(Some((name.clone(), *sure)));
+            } else {
+                others.push(name.clone());
+            }
+        }
+        (known, others)
+    }
+
+    /// The variable to look at for a value that `take_held` gave, if it is in another one.
+    pub fn beside(&self, name: &str) -> Option<String> {
+        let (_, of, kind, _) = self.holds.iter().find(|h| h.0 == name)?;
+        self.holds_near(of, kind).1.pop()
+    }
+
+    /// A view of the value that is out of its cell, which is full.
+    pub fn view_held(&self, name: &str) -> String {
+        match self.beside(name) {
+            Some(other) => format!("rs.Held.either({name}, {other})"),
+            None => format!("{name}.view()"),
+        }
+    }
+
     /// Take the value out of a cell, if it has one, into a variable that puts it back.
     fn take_held(&mut self, cell: &str, inner: Ty<'tcx>, full: bool, brief: bool, span: Span) -> R<String> {
         if self.reading {
             return no(span, "a cell that is filled once in a lookup that is done twice");
         }
         let shown = self.tr.boxed_kind(inner, span)?;
-        let origin = self.origin(cell);
-        for (name, of, kind, sure) in self.holds.clone() {
-            if kind != shown || !self.refills.iter().any(|r| holds(&r.1) == Some(&name)) {
-                continue;
-            }
-            let other = self.origin(&of);
-            if let (Some(a), Some(b)) = (&origin, &other)
-                && apart(a, b)
-            {
-                continue;
-            }
-            if of != cell && (origin.is_none() || origin != other) {
-                return no(span, format!("two cells whose values are in use at once: `{inner}`"));
-            }
+        let (known, others) = self.holds_near(cell, &shown);
+        if others.len() > 1 {
+            return no(span, format!("three cells whose values are in use at once: `{inner}`"));
+        }
+        // The other cell may be this one, whose value is out then.
+        let hold = |name: &str| match others.first() {
+            Some(other) => format!("rs.hold_beside<{shown}>(mut {name}, {cell}, {other})"),
+            None => format!("rs.hold<{shown}>(mut {name}, {cell})"),
+        };
+        if let Some((name, sure)) = known {
             // A variable may refer to another cell by now.
             let root = cell.split(['.', '[']).next().unwrap();
             let stays = self.fixed.contains(root) || self.cell_roots.contains(root) && !cell.contains('[');
             if !sure || !stays || !self.sure_at.get(&name).is_some_and(|at| self.nest.starts_with(at)) {
-                self.push(format!("rs.hold<{shown}>(mut {name}, {cell})"));
+                self.push(hold(&name));
             }
             return Ok(name);
         }
         let name = self.fresh("held");
         self.holders.push(format!("let {name}: rs.Held<{shown}> = rs.Held.none<{shown}>()"));
-        self.push(format!("rs.hold<{shown}>(mut {name}, {cell})"));
+        self.push(hold(&name));
         self.holds.push((name.clone(), cell.to_owned(), shown, full));
         self.sure_at.insert(name.clone(), self.nest.clone());
         let back = if brief { crate::ref_cells::back(&name) } else { format!("{BACK}{name})") };
@@ -353,7 +387,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             return self.lent_out(&name, inner, true, span);
         }
         let shown = self.tr.ty(inner, span)?;
-        let found = self.temp("found", &format!("view {shown}"), &format!("{name}.view()"));
+        let found = self.temp("found", &format!("view {shown}"), &self.view_held(&name));
         self.fixed.insert(found.clone());
         Ok(found)
     }
@@ -411,7 +445,14 @@ impl<'tcx> Cx<'_, 'tcx> {
                 if self.tr.owns_copy(inner) {
                     return self.lent_out(&name, inner, false, span);
                 }
-                self.temp("found", &format!("Option<view {shown}>"), &format!("{name}.look()"))
+                self.temp(
+                    "found",
+                    &format!("Option<view {shown}>"),
+                    &match self.beside(&name) {
+                        Some(other) => format!("rs.Held.look_either({name}, {other})"),
+                        None => format!("{name}.look()"),
+                    },
+                )
             }
             "set" if self.tr.owns_copy(inner) => {
                 let value = self.val(args[0])?;

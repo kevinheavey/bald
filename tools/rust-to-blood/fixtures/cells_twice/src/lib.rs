@@ -168,3 +168,49 @@ fn boxed_or_not() {
     of.recovering.store(true, std::sync::atomic::Ordering::Release);
     assert_eq!(of.path(), "b");
 }
+
+/// Two cells of a list that may be the same one.
+pub struct Files {
+    names: Vec<OnceLock<Vec<String>>>,
+    made: std::cell::Cell<usize>,
+}
+impl Files {
+    fn names(&self, file: usize) -> &Vec<String> {
+        self.names[file].get_or_init(|| {
+            self.made.set(self.made.get() + 1);
+            (0..file + 1).map(|i| format!("{file}{i}")).collect()
+        })
+    }
+    fn shared(&self, a: usize, b: usize) -> usize {
+        let (first, second) = (self.names(a), self.names(b));
+        first.iter().filter(|n| second.contains(n)).count() * 10 + second.len()
+    }
+    fn known(&self, a: usize, b: usize) -> (Option<usize>, Option<usize>) {
+        let (first, second) = (self.names[a].get(), self.names[b].get());
+        (first.map(|n| n.len()), second.map(|n| n.len()))
+    }
+    fn every(&self, a: usize) -> usize {
+        let first = self.names(a);
+        let mut sum = 0;
+        for b in 0..self.names.len() {
+            let second = self.names(b);
+            sum = sum * 10 + second.len() + first.len();
+        }
+        sum
+    }
+}
+#[test]
+fn two_of_a_list() {
+    let files = Files { names: (0..3).map(|_| OnceLock::new()).collect(), made: std::cell::Cell::new(0) };
+    assert_eq!(files.known(1, 1), (None, None));
+    assert_eq!(files.shared(1, 1), 22);
+    assert_eq!(files.known(1, 1), (Some(2), Some(2)));
+    // An empty one beside a full one.
+    assert_eq!(files.known(1, 2), (Some(2), None));
+    assert_eq!(files.known(2, 1), (None, Some(2)));
+    assert_eq!(files.shared(2, 1), 2);
+    assert_eq!(files.shared(1, 0), 1);
+    assert_eq!(files.every(1), 345);
+    assert_eq!(files.every(2), 456);
+    assert_eq!(files.made.get(), 3);
+}

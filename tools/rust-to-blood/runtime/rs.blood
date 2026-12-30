@@ -4497,6 +4497,31 @@ pub fn Held.look<T>(h: Held<T>) -> Option<view T> from { h } {
     }
 }
 
+/// `hold` of a cell that may be the one whose value `other` has, which then stays there.
+pub fn hold_beside<T: std.Storable>(mut h: Held<T>, cell: Once<T>, other: Held<T>) {
+    let raw = cell.raw.get()
+    if h.value is .Some(_) && h.raw == raw { return }
+    Held.back<T>(mut h)
+    h.raw = raw
+    if raw == 0 || other.value is .Some(_) && other.raw == raw { return }
+    h.value = .Some(std.hot.box_take<T>(raw))
+}
+
+/// The value of a full cell after `hold_beside`.
+pub fn Held.either<T>(h: Held<T>, other: Held<T>) -> view T from { h, other } {
+    match h.value {
+        .Some(v) => v
+        .None => other.view()
+    }
+}
+
+pub fn Held.look_either<T>(h: Held<T>, other: Held<T>) -> Option<view T> from { h, other } {
+    match h.value {
+        .Some(v) => .Some(v)
+        .None => if h.raw != 0 && h.raw == other.raw { other.look() } else { .None }
+    }
+}
+
 /// The text of an item in a list, for as long as the list.
 pub fn item_text(x: str) -> view str from { x } { x }
 
