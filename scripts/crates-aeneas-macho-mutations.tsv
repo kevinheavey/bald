@@ -313,4 +313,4 @@ StartGap	macho-init-offsets	src/lib.rs	if relocation.r_address as usize != at {	
 StartAddend	macho-init-offsets	src/lib.rs	if bytes[at..at + 8] != [0; 8] {	if bytes[..8] != [0; 8] {	true	false	MachoStartRead	functions_is
 StartLive	macho-init-offsets	src/lib.rs	if is_live(live, atom) {	if !is_live(live, atom) {	some [[1, 0], [3]]	some [[2]]	MachoStartOrder	convert_is
 StartPlace	macho-init-offsets	src/lib.rs	destination + i * 4	destination + i * 8	some [0, 0, 0, 0, 6144, 2048, 0, 0, 14336, 0, 0, 0, 0, 0, 0, 0]	some [0, 0, 0, 0, 6144, 0, 2048, 0, 14336, 0, 0, 0, 0, 0, 0, 0]	MachoStartWrite	write_is
-StartBase	macho-init-offsets	src/lib.rs	let distance = target - base;	let distance = target;	some [0, 0, 0, 0, 6144, 2048, 0, 0, 14336, 0, 0, 0, 0, 0, 0, 0]	some [0, 0, 0, 0, 8192, 4096, 0, 0, 16384, 0, 0, 0, 0, 0, 0, 0]	MachoStartWrite	write_is
+StartBase	macho-init-offsets	src/lib.rs	let distance = target - base;	let distance = target;	some [0, 0, 0, 0, 6144, 2048, 0, 0, 14336, 0, 0, 0, 0, 0, 0, 0]	none	MachoStartWrite	write_is
