@@ -26,11 +26,11 @@ private theorem mapped_at {α β γ : Type} {f : α → γ} {g : β → γ} {xs 
   exact ⟨y,hy,eq.symm⟩
 
 /-- `st` cuts the bytes of this section into its strings or constants. -/
-def CutOf (names : _root_.bald_layout_bin_merge_dedup.bald_layout_bin_merge_names.MergeNames) (shape : Nat → Bool × Nat) (hash2 : Bool) (id : MergeInputId) (st : List FragStage) : Prop :=
-  Cut (σ := τ) (bytesIn names.merge_data.deref (place id)).val (shape (place id)).1 (shape (place id)).2 hash2 st (bytesIn names.merge_data.deref (place id)).val.length
+def CutOf (names : _root_.bald_layout_bin_merge_dedup.bald_layout_bin_merge_names.MergeNames) (shape : Nat → Bool × Nat) (hash2 : Nat → Bool) (id : MergeInputId) (st : List FragStage) : Prop :=
+  Cut (σ := τ) (bytesIn names.merge_data.deref (place id)).val (shape (place id)).1 (shape (place id)).2 (hash2 (place id)) st (bytesIn names.merge_data.deref (place id)).val.length
 
 /-- The strings and constants of a link: the fragments of the sections that own a table. -/
-def Used (names : _root_.bald_layout_bin_merge_dedup.bald_layout_bin_merge_names.MergeNames) (shape : Nat → Bool × Nat) (hash2 : Bool) (owners : List MergeInputId) (b : Bytes) : Prop :=
+def Used (names : _root_.bald_layout_bin_merge_dedup.bald_layout_bin_merge_names.MergeNames) (shape : Nat → Bool × Nat) (hash2 : Nat → Bool) (owners : List MergeInputId) (b : Bytes) : Prop :=
   ∃ id ∈ owners, ∃ st k f, CutOf (τ := τ) names shape hash2 id st ∧ st[k]? = some f ∧ b = fragment (bytesIn names.merge_data.deref (place id)) st k f
 
 /-- What the reference's part has of merge input `j`. The input shares the table of its representative, which has the same bytes and alignment.
@@ -57,7 +57,7 @@ theorem merged_of_results {s : Sections} {m : Match} {t : Target} {d : Demand} {
     (made : Deduped (SHARDS := SHARDS) storage scans names dd starts) (slots : SlotStarts (dd.frag_table_sections.val.map (slotsOf scans.sections.val)) starts.val)
     (fit : NamesFit scans names g dd.frag_table_sections.val)
     -- The scans
-    (shape : Nat → Bool × Nat) (hash2 : Bool) (both : scans.hashed2 = true → hash2 = true) (cut : Cuts_ scans g dd.frag_table_sections.val SHARDS.val (CutOf (τ := τ) names shape hash2))
+    (shape : Nat → Bool × Nat) (hash2 : Nat → Bool) (both : ∀ i, scans.hashed2 = true → hash2 i = true) (cut : Cuts_ scans g dd.frag_table_sections.val SHARDS.val (CutOf (τ := τ) names shape hash2))
     -- No two strings of the link have the same hashes, if Bald compares those.
     (free : ¬ Bytewise SHARDS storage scans names dd starts → NoCollision (σ := τ) (Used (τ := τ) names shape hash2 dd.frag_table_sections.val))
     (now : ∀ x ∈ dd.deferred.val, x = false) (covered : dd.frag_tables.val.length ≤ dd.deferred.val.length)
@@ -101,7 +101,7 @@ theorem merged_of_results {s : Sections} {m : Match} {t : Target} {d : Demand} {
     rcases Nat.eq_zero_or_pos z.val with zero | pos
     · omega
     · have := (far pos).2.2; dsimp only at this; omega
-  obtain ⟨K,stands,kept,distinct,books,rest⟩ := rows_rest (σ := τ) wide made slots fit cut (fun id st c => ⟨_,hash2,_,c,both⟩) tops
+  obtain ⟨K,stands,kept,distinct,books,rest⟩ := rows_rest (σ := τ) wide made slots fit cut (fun id st c => ⟨_,_,_,c,both _⟩) tops
   have apart := distinct _ free
   let kept' (i sh : Nat) : List (Owned K) := if sh < SHARDS.val then kept sh i else []
   have named : Names s osec kept' regions bases first size := by
@@ -126,12 +126,12 @@ theorem merged_of_results {s : Sections} {m : Match} {t : Target} {d : Demand} {
     · obtain ⟨out,h1,h2,h3,h4,_,h5⟩ := final i o t io at__
       exact ⟨out,h1,h2,h3,h4,h5⟩
   -- The table of input `j`, its owner's bytes and their fragments, and its rows with the bases of the name.
-  let Of (j : Nat) (a : FragMap) (bytes : Slice Std.U8) (st : List FragStage) : Prop := ∃ (r id : MergeInputId) (sec : _root_.bald_layout_bin_merge_dedup.bald_layout_bin_merge_core.ScanSec n) (al : Std.U64)
+  let Of (j : Nat) (a : FragMap) (bytes : Slice Std.U8) (st : List FragStage) (second : Bool) : Prop := ∃ (r id : MergeInputId) (sec : _root_.bald_layout_bin_merge_dedup.bald_layout_bin_merge_core.ScanSec n) (al : Std.U64)
     (ni : _root_.bald_layout_bin_merge_dedup.bald_layout_bin_merge_names.MergeNameId) (table : Slice _root_.bald_layout_bin_merge_dedup.bald_layout_merge_types.MergeFrag) (o : OutputSectionId)
-    (old new' : Slice bald_layout_merge_types.MergeFrag), scans.representatives.val[j]? = some r ∧ place id = place r ∧ id ∈ dd.frag_table_sections.val ∧ bytes = bytesIn names.merge_data.deref (place id) ∧
+    (old new' : Slice bald_layout_merge_types.MergeFrag), scans.representatives.val[j]? = some r ∧ place id = place r ∧ id ∈ dd.frag_table_sections.val ∧ bytes = bytesIn names.merge_data.deref (place id) ∧ second = hash2 (place id) ∧
       CutOf (τ := τ) names shape hash2 id st ∧ (∀ f ∈ st, g f < SHARDS.val) ∧ Kept scans names dd g stands kept table id sec st al ni ∧ osec[ni.val]? = some o ∧ a.1 = o ∧ a.2.1 = some new' ∧ Based (bases ni.val) old.val new'.val ∧
       old.val.map (fun r => (r.in_off,r.out_off,r.len,r.owned,r.shard)) = table.val.map (fun r => (r.in_off,r.out_off,r.len,r.owned,r.shard))
-  have of_ (j : Nat) (a : FragMap) (ha : maps[j]? = some a) : ∃ bytes st, Of j a bytes st := by
+  have of_ (j : Nat) (a : FragMap) (ha : maps[j]? = some a) : ∃ bytes st second, Of j a bytes st second := by
     obtain ⟨n1,o,t,table,si,k,n2,new',h1,h2,h3,h4,h5,h6,h7,h8,h9,h10⟩ := whole.rows j a ha
     obtain ⟨t',g1,g2⟩ := mapped_at same.own h4
     obtain ⟨table',g3,g4⟩ := mapped_at same.tables h5
@@ -162,23 +162,23 @@ theorem merged_of_results {s : Sections} {m : Match} {t : Target} {d : Demand} {
     obtain ⟨n2',e5,e6⟩ := mapped_at same.sec_ni h8
     rw [made.sec_ni,kept_.name_] at e5
     cases e5
-    refine ⟨_,st,r,id,sec,al,ni,table',o,table,new',hr,g7,List.mem_of_getElem? g5,rfl,cut_,small_,kept_,by rw [← e2]; exact h2,h3,h9,?_,g4⟩
+    refine ⟨_,st,_,r,id,sec,al,ni,table',o,table,new',hr,g7,List.mem_of_getElem? g5,rfl,rfl,cut_,small_,kept_,by rw [← e2]; exact h2,h3,h9,?_,g4⟩
     rw [← e6]
     exact h10
   let Has (id j : Nat) (a : FragMap) : Prop := ∃ x : InputSectionId, inputs[j]? = some x ∧ maps[j]? = some a ∧ x.file.val < m.slots.length ∧ id = m.section x.file.val x.section.val
-  have pick (id : Nat) : ∃ (bytes : Slice Std.U8) (st : List FragStage), ∀ j a, Has id j a → Of j a bytes st := by
+  have pick (id : Nat) : ∃ (bytes : Slice Std.U8) (st : List FragStage) (second : Bool), ∀ j a, Has id j a → Of j a bytes st second := by
     by_cases some_ : ∃ j a, Has id j a
     · obtain ⟨j,a,x,hx,ha,lt,eq⟩ := some_
-      obtain ⟨bytes,st,of_⟩ := of_ j a ha
-      refine ⟨bytes,st,fun j' a' ⟨x',hx',ha',lt',eq'⟩ => ?_⟩
+      obtain ⟨bytes,st,second,of_⟩ := of_ j a ha
+      refine ⟨bytes,st,second,fun j' a' ⟨x',hx',ha',lt',eq'⟩ => ?_⟩
       obtain rfl := once j j' x x' hx hx' lt lt' (eq.symm.trans eq')
       rw [ha] at ha'
       cases ha'
       exact of_
-    · exact ⟨Slice.new _,[],fun j a no => absurd ⟨j,a,no⟩ some_⟩
-  choose data scan picked using pick
-  refine merged_of_delivery (τ := τ) selects scanned tidy h accepted apart named data scan hash2 (fun j x a hx ha lt p mp id => ?_) b mixes joined place_
-  obtain ⟨r,owner,sec,al,ni,table,o,old_,new',hr,eq,mo,bytes,cut_,small_,kept_,ho,ao,an,based,like⟩ := picked _ j a ⟨x,hx,ha,lt,id⟩
+    · exact ⟨Slice.new _,[],false,fun j a no => absurd ⟨j,a,no⟩ some_⟩
+  choose data scan seconds picked using pick
+  refine merged_of_delivery (τ := τ) selects scanned tidy h accepted apart named data scan seconds (fun j x a hx ha lt p mp id => ?_) b mixes joined place_
+  obtain ⟨r,owner,sec,al,ni,table,o,old_,new',hr,eq,mo,bytes,second,cut_,small_,kept_,ho,ao,an,based,like⟩ := picked _ j a ⟨x,hx,ha,lt,id⟩
   obtain ⟨⟨plain,⟨r',al',hr',hal,al_,sites,sized,shaped⟩,loaded⟩,shown⟩ := parts j x hx lt p mp id
   rw [hr] at hr'
   cases hr'
@@ -187,7 +187,7 @@ theorem merged_of_results {s : Sections} {m : Match} {t : Target} {d : Demand} {
   cases hal
   have cut' := cut_
   unfold CutOf at cut_
-  rw [shaped,← bytes] at cut_
+  rw [shaped,← bytes,← second] at cut_
   rw [← bytes] at sites sized
   have entries : (deliveredMap a).entries = new'.val.map fun r => ⟨r.in_off,r.out_off,r.len,r.owned,r.shard⟩ := by simp [deliveredMap,an]
   -- Row `k` as `dedup_named` made it, and as it is now.

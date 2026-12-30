@@ -8,17 +8,38 @@ set_option linter.unusedVariables false
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
 
-/-- A name, its alignment so far and one of its counts. -/
-abbrev Row := Key × Nat × Nat
+/-- What a name takes over from its sections: the largest alignment, and the flags of all. -/
+structure Trait where
+  align : Nat
+  flags : Nat
+
+/-- Both only grow. -/
+instance : Preorder Trait where
+  le x y := x.align ≤ y.align ∧ ∀ i, x.flags.testBit i = true → y.flags.testBit i = true
+  le_refl _ := ⟨Nat.le_refl _,fun _ h => h⟩
+  le_trans _ _ _ a b := ⟨a.1.trans b.1,fun i h => b.2 i (a.2 i h)⟩
+
+def Trait.join (x y : Trait) : Trait := ⟨max x.align y.align,x.flags ||| y.flags⟩
+
+theorem Trait.left (x y : Trait) : x ≤ x.join y := ⟨Nat.le_max_left ..,fun i h => by simp [join,h]⟩
+theorem Trait.right (x y : Trait) : y ≤ x.join y := ⟨Nat.le_max_right ..,fun i h => by simp [join,h]⟩
+
+/-- A name, its traits so far and one of its counts. -/
+abbrev Row := Key × Trait × Nat
+
+/-- All names have this property with 1 and with their alignment. -/
+def Every (P : Key → Nat → Prop) (rows : List Row) : Prop := ∀ r ∈ rows, P r.1 1 ∧ P r.1 r.2.1.align
 
 /-- The rows after something with this name, alignment and count was added to row `i`. -/
-structure Adds (before after : List Row) (key : Key) (align n i : Nat) : Prop where
+structure Adds (before after : List Row) (key : Key) (align : Trait) (n i : Nat) : Prop where
   here : ∃ a m, after[i]? = some (key,a,m) ∧ align ≤ a
-  keeps : ∀ (j : Nat) (k : Key) (a m : Nat), before[j]? = some (k,a,m) → ∃ a' m', after[j]? = some (k,a',m') ∧ a ≤ a'
+  keeps : ∀ (j : Nat) (k : Key) (a : Trait) (m : Nat), before[j]? = some (k,a,m) → ∃ a' m', after[j]? = some (k,a',m') ∧ a ≤ a'
+  /-- A name comes from a section, and its alignment is 1 or that of one. -/
+  every : ∀ P : Key → Nat → Prop, P key 1 → P key align.align → Every P before → Every P after
   total : (after.map (·.2.2)).sum = (before.map (·.2.2)).sum + n
   long : before.length ≤ after.length ∧ after.length ≤ before.length + 1
 
-theorem sum_set {l : List Row} {i : Nat} {k k' : Key} {a a' m n : Nat} (here : l[i]? = some (k,a,m)) :
+theorem sum_set {l : List Row} {i : Nat} {k k' : Key} {a a' : Trait} {m n : Nat} (here : l[i]? = some (k,a,m)) :
     ((l.set i (k',a',m+n)).map (·.2.2)).sum = (l.map (·.2.2)).sum + n := by
   induction l generalizing i with
   | nil => simp at here
@@ -27,22 +48,37 @@ theorem sum_set {l : List Row} {i : Nat} {k k' : Key} {a a' m n : Nat} (here : l
     | zero => simp at here; subst here; simp; omega
     | succ i => simp only [List.set_cons_succ,List.map_cons,List.sum_cons]; rw [ih (by simpa using here)]; omega
 
-theorem adds_set {before : List Row} {i : Nat} {k : Key} {a m align n : Nat} (here : before[i]? = some (k,a,m)) :
-    Adds before (before.set i (k,max a align,m+n)) k align n i := by
+theorem adds_set {before : List Row} {i : Nat} {k : Key} {a align : Trait} {m n : Nat} (here : before[i]? = some (k,a,m)) :
+    Adds before (before.set i (k,a.join align,m+n)) k align n i := by
   have lt := (List.getElem?_eq_some_iff.mp here).1
-  refine ⟨⟨_,_,List.getElem?_set_self lt,Nat.le_max_right ..⟩,fun j k' a' m' old => ?_,sum_set here,by simp⟩
-  by_cases eq : i = j
-  · subst eq
-    rw [here] at old; cases old
-    exact ⟨_,_,List.getElem?_set_self lt,Nat.le_max_left ..⟩
-  · exact ⟨a',m',by rw [List.getElem?_set_ne eq]; exact old,le_refl _⟩
+  refine ⟨⟨_,_,List.getElem?_set_self lt,Trait.right ..⟩,fun j k' a' m' old => ?_,fun P one new all r mr => ?_,sum_set here,by simp⟩
+  · by_cases eq : i = j
+    · subst eq
+      rw [here] at old; cases old
+      exact ⟨_,_,List.getElem?_set_self lt,Trait.left ..⟩
+    · exact ⟨a',m',by rw [List.getElem?_set_ne eq]; exact old,le_refl _⟩
+  · rcases List.mem_or_eq_of_mem_set mr with mr | rfl
+    · exact all r mr
+    · refine ⟨one,?_⟩
+      rcases Nat.le_total a.align align.align with le | le
+      · simpa [Trait.join,Nat.max_eq_right le] using new
+      · simpa [Trait.join,Nat.max_eq_left le] using (all _ (List.mem_of_getElem? here)).2
 
-theorem adds_push {before : List Row} {k : Key} {align a n : Nat} (le : align ≤ a) : Adds before (before ++ [(k,a,n)]) k align n before.length := by
-  refine ⟨⟨a,n,by simp,le⟩,fun j k' a' m' old => ⟨a',m',?_,le_refl _⟩,by simp,by simp⟩
-  rw [List.getElem?_append_left (List.getElem?_eq_some_iff.mp old).1]; exact old
+theorem adds_push {before : List Row} {k : Key} {align a : Trait} {n : Nat} (le : align ≤ a) (new : a.align = max 1 align.align) : Adds before (before ++ [(k,a,n)]) k align n before.length := by
+  refine ⟨⟨a,n,by simp,le⟩,fun j k' a' m' old => ⟨a',m',?_,le_refl _⟩,fun P one here all r mr => ?_,by simp,by simp⟩
+  · rw [List.getElem?_append_left (List.getElem?_eq_some_iff.mp old).1]; exact old
+  · rcases List.mem_append.mp mr with mr | mr
+    · exact all r mr
+    · obtain rfl := List.mem_singleton.mp mr
+      refine ⟨one,?_⟩
+      show P k a.align
+      rw [new]
+      rcases Nat.le_total 1 align.align with le | le
+      · rw [Nat.max_eq_right le]; exact here
+      · rw [Nat.max_eq_left le]; exact one
 
-theorem Adds.trans {a b c : List Row} {k k' : Key} {al al' n n' i i' : Nat} (x : Adds a b k al n i) (y : Adds b c k' al' n' i') :
-    ∀ (j : Nat) (k : Key) (al m : Nat), a[j]? = some (k,al,m) → ∃ al' m', c[j]? = some (k,al',m') ∧ al ≤ al' := by
+theorem Adds.trans {a b c : List Row} {k k' : Key} {al al' : Trait} {n n' i i' : Nat} (x : Adds a b k al n i) (y : Adds b c k' al' n' i') :
+    ∀ (j : Nat) (k : Key) (al : Trait) (m : Nat), a[j]? = some (k,al,m) → ∃ al' m', c[j]? = some (k,al',m') ∧ al ≤ al' := by
   intro j k al m h
   obtain ⟨a1,m1,h1,l1⟩ := x.keeps j k al m h
   obtain ⟨a2,m2,h2,l2⟩ := y.keeps j k a1 m1 h1
@@ -51,13 +87,15 @@ theorem Adds.trans {a b c : List Row} {k k' : Key} {al al' n n' i i' : Nat} (x :
 /-! ## The names of one chunk -/
 
 def keyOf (s : NameStats) : Key := (s.meta.mbind,s.name)
-def fragRow (s : NameStats) : Row := (keyOf s,s.align.val,s.frags.val)
-def byteRow (s : NameStats) : Row := (keyOf s,s.align.val,s.bytes.val)
+def traitOf (s : NameStats) : Trait := ⟨s.align.val,s.meta.flags.val⟩
+def traitOfH (h : Header) : Trait := ⟨h.align.val,h.meta.flags.val⟩
+def fragRow (s : NameStats) : Row := (keyOf s,traitOf s,s.frags.val)
+def byteRow (s : NameStats) : Row := (keyOf s,traitOf s,s.bytes.val)
 
 /-- The sum of one of the counts. -/
 def total (rows : List Row) : Nat := (rows.map (·.2.2)).sum
 
-theorem total_mem {rows : List Row} {i : Nat} {k : Key} {a m : Nat} (here : rows[i]? = some (k,a,m)) : m ≤ total rows := by
+theorem total_mem {rows : List Row} {i : Nat} {k : Key} {a : Trait} {m : Nat} (here : rows[i]? = some (k,a,m)) : m ≤ total rows := by
   unfold total
   exact List.le_sum_of_mem (List.mem_map_of_mem (f := fun x : Row => x.2.2) (List.mem_of_getElem? here))
 
@@ -86,8 +124,8 @@ theorem chunk_add (c : ChunkNames) (h : Header) (own : Option Std.Usize) (good :
     (frags : total (c.stats.val.map fragRow) + (own.map (·.val)).getD 0 ≤ Std.Usize.max)
     (bytes : total (c.stats.val.map byteRow) + (own.map fun _ => h.size.val).getD 0 < 2^64) :
     Gives (ChunkNames.add c h own) fun r => Indexed r.2.index_of (r.2.stats.val.map keyOf) ∧
-      Adds (c.stats.val.map fragRow) (r.2.stats.val.map fragRow) (h.meta.mbind,h.name) h.align.val ((own.map (·.val)).getD 0) r.1.val ∧
-      Adds (c.stats.val.map byteRow) (r.2.stats.val.map byteRow) (h.meta.mbind,h.name) h.align.val ((own.map fun _ => h.size.val).getD 0) r.1.val := by
+      Adds (c.stats.val.map fragRow) (r.2.stats.val.map fragRow) (h.meta.mbind,h.name) (traitOfH h) ((own.map (·.val)).getD 0) r.1.val ∧
+      Adds (c.stats.val.map byteRow) (r.2.stats.val.map byteRow) (h.meta.mbind,h.name) (traitOfH h) ((own.map fun _ => h.size.val).getD 0) r.1.val := by
   unfold ChunkNames.add
   dsimp only
   refine Gives.step fun r find => ?_
@@ -105,7 +143,7 @@ theorem chunk_add (c : ChunkNames) (h : Header) (own : Option Std.Usize) (good :
   obtain ⟨here,put⟩ := got_mut _ got_
   dsimp only at here put ⊢
   have rows : (v = c.stats ∧ keyOf s = (h.meta.mbind,h.name) ∧ Indexed index (c.stats.val.map keyOf)) ∨
-      (slot.val = c.stats.val.length ∧ keyOf s = (h.meta.mbind,h.name) ∧ s.align.val = 1 ∧ s.frags.val = 0 ∧ s.bytes.val = 0 ∧ v.val = c.stats.val ++ [s] ∧
+      (slot.val = c.stats.val.length ∧ keyOf s = (h.meta.mbind,h.name) ∧ s.align.val = 1 ∧ s.meta.flags = h.meta.flags ∧ s.frags.val = 0 ∧ s.bytes.val = 0 ∧ v.val = c.stats.val ++ [s] ∧
         Indexed index (c.stats.val.map keyOf ++ [(h.meta.mbind,h.name)])) := by
     rcases find with ⟨old,good⟩ | ⟨new,good⟩
     · refine .inl ?_
@@ -122,43 +160,43 @@ theorem chunk_add (c : ChunkNames) (h : Header) (own : Option Std.Usize) (good :
       rw [is,new] at here
       simp only [List.getElem?_append_right (le_refl _),Nat.sub_self,List.getElem?_cons_zero,Option.some.injEq] at here
       subst here
-      exact ⟨new,rfl,rfl,rfl,rfl,is,good⟩
+      exact ⟨new,rfl,rfl,rfl,rfl,rfl,is,good⟩
   simp only [lift,bind_ok]
   refine Gives.step fun alloc _ => ?_
   -- What is written there has the same name.
-  have close (w : NameStats) (key : keyOf w = keyOf s) (al : w.align.val = max s.align.val h.align.val) (m n : Nat) (fm : w.frags.val = s.frags.val + m) (bm : w.bytes.val = s.bytes.val + n) :
-      Indexed index ((back w).val.map keyOf) ∧ Adds (c.stats.val.map fragRow) ((back w).val.map fragRow) (h.meta.mbind,h.name) h.align.val m slot.val ∧
-        Adds (c.stats.val.map byteRow) ((back w).val.map byteRow) (h.meta.mbind,h.name) h.align.val n slot.val := by
+  have close (w : NameStats) (key : keyOf w = keyOf s) (al : traitOf w = (traitOf s).join (traitOfH h)) (m n : Nat) (fm : w.frags.val = s.frags.val + m) (bm : w.bytes.val = s.bytes.val + n) :
+      Indexed index ((back w).val.map keyOf) ∧ Adds (c.stats.val.map fragRow) ((back w).val.map fragRow) (h.meta.mbind,h.name) (traitOfH h) m slot.val ∧
+        Adds (c.stats.val.map byteRow) ((back w).val.map byteRow) (h.meta.mbind,h.name) (traitOfH h) n slot.val := by
     rw [put w]
     simp only [List.map_set]
-    rcases rows with ⟨rfl,ks,good⟩ | ⟨new,ks,one,f0,b0,is,good⟩
+    rcases rows with ⟨rfl,ks,good⟩ | ⟨new,ks,one,same,f0,b0,is,good⟩
     · refine ⟨?_,?_,?_⟩
       · rw [key,same_set (by rw [List.getElem?_map,here]; rfl)]
         exact good
-      · have := adds_set (align := h.align.val) (n := m) (show (c.stats.val.map fragRow)[slot.val]? = some (keyOf s,s.align.val,s.frags.val) by rw [List.getElem?_map,here]; rfl)
+      · have := adds_set (align := traitOfH h) (n := m) (show (c.stats.val.map fragRow)[slot.val]? = some (keyOf s,traitOf s,s.frags.val) by rw [List.getElem?_map,here]; rfl)
         rw [ks] at this
         simpa only [fragRow,key,ks,al,fm] using this
-      · have := adds_set (align := h.align.val) (n := n) (show (c.stats.val.map byteRow)[slot.val]? = some (keyOf s,s.align.val,s.bytes.val) by rw [List.getElem?_map,here]; rfl)
+      · have := adds_set (align := traitOfH h) (n := n) (show (c.stats.val.map byteRow)[slot.val]? = some (keyOf s,traitOf s,s.bytes.val) by rw [List.getElem?_map,here]; rfl)
         rw [ks] at this
         simpa only [byteRow,key,ks,al,bm] using this
     · rw [is,new]
       refine ⟨?_,?_,?_⟩
       · simpa [key,ks] using good
-      · have := adds_push (before := c.stats.val.map fragRow) (k := (h.meta.mbind,h.name)) (n := m) (Nat.le_max_right 1 h.align.val)
-        simpa [fragRow,key,ks,al,fm,one,f0] using this
-      · have := adds_push (before := c.stats.val.map byteRow) (k := (h.meta.mbind,h.name)) (n := n) (Nat.le_max_right 1 h.align.val)
-        simpa [byteRow,key,ks,al,bm,one,b0] using this
+      · have := adds_push (before := c.stats.val.map fragRow) (k := (h.meta.mbind,h.name)) (n := m) (Trait.right (traitOf s) (traitOfH h)) (by simp [Trait.join,traitOf,one])
+        simpa [fragRow,key,ks,al,fm,f0] using this
+      · have := adds_push (before := c.stats.val.map byteRow) (k := (h.meta.mbind,h.name)) (n := n) (Trait.right (traitOf s) (traitOfH h)) (by simp [Trait.join,traitOf,one])
+        simpa [byteRow,key,ks,al,bm,b0] using this
   -- The counts of the row do not overflow.
   have small : s.frags.val ≤ total (c.stats.val.map fragRow) ∧ s.bytes.val ≤ total (c.stats.val.map byteRow) := by
-    rcases rows with ⟨rfl,_⟩ | ⟨_,_,_,f0,b0,_⟩
-    · exact ⟨total_mem (k := keyOf s) (a := s.align.val) (by rw [List.getElem?_map,here]; rfl),total_mem (k := keyOf s) (a := s.align.val) (by rw [List.getElem?_map,here]; rfl)⟩
+    rcases rows with ⟨rfl,_⟩ | ⟨_,_,_,_,f0,b0,_⟩
+    · exact ⟨total_mem (k := keyOf s) (a := traitOf s) (by rw [List.getElem?_map,here]; rfl),total_mem (k := keyOf s) (a := traitOf s) (by rw [List.getElem?_map,here]; rfl)⟩
     · omega
   cases own with
   | none =>
     refine Gives.ret ?_
     refine close _ ?_ ?_ 0 0 ?_ ?_
     · rfl
-    · exact max_val ..
+    · simp only [traitOf,traitOfH,Trait.join,max_val,UScalar.val_or]
     · rfl
     · rfl
   | some n =>
@@ -169,7 +207,7 @@ theorem chunk_add (c : ChunkNames) (h : Header) (own : Option Std.Usize) (good :
     refine Gives.ret ?_
     refine close _ ?_ ?_ n.val h.size.val ?_ ?_
     · rfl
-    · exact max_val ..
+    · simp only [traitOf,traitOfH,Trait.join,max_val,UScalar.val_or]
     · exact sum
     · exact sum'
 
@@ -179,7 +217,8 @@ theorem chunk_add (c : ChunkNames) (h : Header) (own : Option Std.Usize) (good :
 structure Grouped (g : NameGroups) (rows : List Row) : Prop where
   names : g.names.val = rows.map (·.1.2)
   meta_ : g.name_meta.val.map (·.mbind) = rows.map (·.1.1)
-  align : g.name_align.val.map (·.val) = rows.map (·.2.1)
+  align : g.name_align.val.map (·.val) = rows.map (·.2.1.align)
+  flags : g.name_meta.val.map (·.flags.val) = rows.map (·.2.1.flags)
   frags : g.representative_frags_by_name.val.map (·.val) = rows.map (·.2.2)
   alloc : g.name_alloc.val.length = rows.length
   index : Indexed g.index_of (rows.map (·.1))
@@ -195,7 +234,7 @@ theorem index_known (v : Std.Usize) (small : v.val < 2^32) : ∀ r, MergeNameId.
 
 theorem group_add (g : NameGroups) (s : NameStats) {rows : List Row} (h : Grouped g rows) (few : rows.length < 2^32)
     (frags : total rows + s.frags.val ≤ Std.Usize.max) (bytes : g.representative_bytes.val + s.bytes.val < 2^64) :
-    Gives (NameGroups.add g s) fun r => ∃ rows', Grouped r.2 rows' ∧ Adds rows rows' (keyOf s) s.align.val s.frags.val r.1.val ∧
+    Gives (NameGroups.add g s) fun r => ∃ rows', Grouped r.2 rows' ∧ Adds rows rows' (keyOf s) (traitOf s) s.frags.val r.1.val ∧
       r.2.representative_bytes.val = g.representative_bytes.val + s.bytes.val := by
   have size : g.names.val.length = rows.length := by rw [h.names]; simp
   unfold NameGroups.add
@@ -216,9 +255,9 @@ theorem group_add (g : NameGroups) (s : NameStats) {rows : List Row} (h : Groupe
   refine Gives.step fun five five_ => ?_
   obtain ⟨names1,meta1,align1,frags1,alloc1⟩ := five
   -- The rows, with an empty one for a new name.
-  have rows1 : ∃ (rows1 : List Row) (a m : Nat), rows1[slot.val]? = some (keyOf s,a,m) ∧ names1.val = rows1.map (·.1.2) ∧ meta1.val.map (·.mbind) = rows1.map (·.1.1) ∧
-      align1.val.map (·.val) = rows1.map (·.2.1) ∧ frags1.val.map (·.val) = rows1.map (·.2.2) ∧ alloc1.val.length = rows1.length ∧ Indexed index (rows1.map (·.1)) ∧
-      slot.val ≤ rows.length ∧ m ≤ total rows ∧ ∀ (al n : Nat), Adds rows (rows1.set slot.val (keyOf s,max a al,m+n)) (keyOf s) al n slot.val := by
+  have rows1 : ∃ (rows1 : List Row) (a : Trait) (m : Nat), rows1[slot.val]? = some (keyOf s,a,m) ∧ names1.val = rows1.map (·.1.2) ∧ meta1.val.map (·.mbind) = rows1.map (·.1.1) ∧
+      align1.val.map (·.val) = rows1.map (·.2.1.align) ∧ meta1.val.map (·.flags.val) = rows1.map (·.2.1.flags) ∧ frags1.val.map (·.val) = rows1.map (·.2.2) ∧ alloc1.val.length = rows1.length ∧ Indexed index (rows1.map (·.1)) ∧
+      slot.val ≤ rows.length ∧ m ≤ total rows ∧ ∀ n : Nat, Adds rows (rows1.set slot.val (keyOf s,a.join (traitOf s),m+n)) (keyOf s) (traitOf s) n slot.val := by
     rcases find with ⟨old,good⟩ | ⟨new,good⟩
     · obtain ⟨⟨k,a,m⟩,at_,eq⟩ := map_at old
       dsimp only at eq
@@ -227,7 +266,7 @@ theorem group_add (g : NameGroups) (s : NameStats) {rows : List Row} (h : Groupe
       rw [ite_eq_right (fun e => by have := congrArg UScalar.val e; simp at this; omega)] at five_
       simp only [ok.injEq,Prod.mk.injEq] at five_
       obtain ⟨rfl,rfl,rfl,rfl,rfl⟩ := five_
-      exact ⟨rows,a,m,at_,h.names,h.meta_,h.align,h.frags,h.alloc,good,by omega,total_mem at_,fun al n => adds_set at_⟩
+      exact ⟨rows,a,m,at_,h.names,h.meta_,h.align,h.flags,h.frags,h.alloc,good,by omega,total_mem at_,fun n => adds_set at_⟩
     · rw [List.length_map] at new
       rw [ite_eq_left (UScalar.eq_of_val_eq (by simp [new,size]))] at five_
       obtain ⟨v5,p5,five_⟩ := bound five_
@@ -237,16 +276,17 @@ theorem group_add (g : NameGroups) (s : NameStats) {rows : List Row} (h : Groupe
       obtain ⟨v9,p9,five_⟩ := bound five_
       simp only [ok.injEq,Prod.mk.injEq] at five_
       obtain ⟨rfl,rfl,rfl,rfl,rfl⟩ := five_
-      refine ⟨rows ++ [(keyOf s,1,0)],1,0,by rw [new]; simp,?_,?_,?_,?_,?_,by simpa using good,by omega,Nat.zero_le _,fun al n => ?_⟩
+      refine ⟨rows ++ [(keyOf s,⟨1,s.meta.flags.val⟩,0)],⟨1,s.meta.flags.val⟩,0,by rw [new]; simp,?_,?_,?_,?_,?_,?_,by simpa using good,by omega,Nat.zero_le _,fun n => ?_⟩
       · rw [pushed _ p5,h.names]; simp [keyOf]
       · rw [pushed _ p6,List.map_append,h.meta_]; simp [keyOf]
       · rw [pushed _ p7,List.map_append,h.align]; simp
+      · rw [pushed _ p6,List.map_append,h.flags]; simp
       · rw [pushed _ p8,List.map_append,h.frags]; simp
       · rw [pushed _ p9,List.length_append,h.alloc]; simp
       · rw [new]
-        have := adds_push (before := rows) (k := keyOf s) (n := n) (Nat.le_max_right 1 al)
+        have := adds_push (before := rows) (k := keyOf s) (n := n) (Trait.right ⟨1,s.meta.flags.val⟩ (traitOf s)) rfl
         simpa using this
-  obtain ⟨rows1,a,m,at_,n1,m1,a1,f1,c1,good,low,most,adds⟩ := rows1
+  obtain ⟨rows1,a,m,at_,n1,m1,a1,l1,f1,c1,good,low,most,adds⟩ := rows1
   simp only [lift,bind_ok]
   refine Gives.step fun top top_ => Gives.step fun p2 got2 => Gives.step fun p3 got3 => Gives.step fun p4 got4 => ?_
   obtain ⟨x2,back2⟩ := p2
@@ -257,7 +297,7 @@ theorem group_add (g : NameGroups) (s : NameStats) {rows : List Row} (h : Groupe
   obtain ⟨h3,put3⟩ := got_mut _ got3
   obtain ⟨h4,put4⟩ := got_mut _ got4
   dsimp only at put2 h3 put3 h4 put4 ⊢
-  have top_ : top.val = a := by
+  have top_ : top.val = a.align := by
     have := congrArg (·[slot.val]?) a1
     simp only [List.getElem?_map,top_,at_,Option.map_some,Option.some.injEq] at this
     exact this
@@ -269,17 +309,22 @@ theorem group_add (g : NameGroups) (s : NameStats) {rows : List Row} (h : Groupe
     have := congrArg (·[slot.val]?) m1
     simp only [List.getElem?_map,h3,at_,Option.map_some,Option.some.injEq] at this
     exact this
+  have flags_ : x3.flags.val = a.flags := by
+    have := congrArg (·[slot.val]?) l1
+    simp only [List.getElem?_map,h3,at_,Option.map_some,Option.some.injEq] at this
+    exact this
   have close (count : Std.Usize) (sum : Std.U64) (p5 : Bool × (Bool → alloc.vec.Vec Bool)) (ni : MergeNameId) (count_ : count.val = x4.val + s.frags.val)
       (sum_ : sum.val = g.representative_bytes.val + s.bytes.val) (got5 : alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice Bool) alloc1 slot = ok p5)
       (ni_ : MergeNameId.from_usize_unchecked slot = ok ni) : ∃ rows',
         Grouped ⟨names1,back3 { x3 with flags := x3.flags ||| s.meta.flags },back2 (core.cmp.impls.OrdU64.max top s.align),back4 count,p5.2 (p5.1 || s.alloc),sum,index⟩ rows' ∧
-          Adds rows rows' (keyOf s) s.align.val s.frags.val ni.val ∧ sum.val = g.representative_bytes.val + s.bytes.val := by
+          Adds rows rows' (keyOf s) (traitOf s) s.frags.val ni.val ∧ sum.val = g.representative_bytes.val + s.bytes.val := by
     have ni_ := index_known slot (by omega) ni ni_
     obtain ⟨_,put5⟩ := got_mut _ got5
-    refine ⟨rows1.set slot.val (keyOf s,max a s.align.val,m + s.frags.val),⟨?_,?_,?_,?_,?_,?_⟩,by rw [ni_]; exact adds _ _,sum_⟩
+    refine ⟨rows1.set slot.val (keyOf s,a.join (traitOf s),m + s.frags.val),⟨?_,?_,?_,?_,?_,?_,?_⟩,by rw [ni_]; exact adds _,sum_⟩
     · dsimp only; rw [List.map_set,n1]; exact (same_set (by rw [List.getElem?_map,at_]; rfl)).symm
     · dsimp only; rw [put3,List.map_set,List.map_set,m1]; dsimp only; rw [x3_]; rfl
-    · dsimp only; rw [put2,List.map_set,List.map_set,a1,max_val,top_]
+    · dsimp only; rw [put2,List.map_set,List.map_set,a1,max_val,top_]; rfl
+    · dsimp only; rw [put3,List.map_set,List.map_set,l1]; dsimp only; rw [UScalar.val_or,flags_]; rfl
     · dsimp only; rw [put4,List.map_set,List.map_set,f1,count_,x4_]
     · dsimp only; rw [put5,List.length_set,List.length_set,c1]
     · dsimp only; rw [List.map_set]; exact (same_set (l := rows1.map (·.1)) (by rw [List.getElem?_map,at_]; rfl)).symm ▸ good

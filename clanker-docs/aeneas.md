@@ -3992,6 +3992,8 @@ functions of nine crates together, since one table passes through all of them.
   [MergeHandedRows](../verification/aeneas/MergeHandedRows.lean). If Bald compares hashes, no two strings of the link may share them (`NoCollision`).
   Until 2026-12-30, `rows_inside` and `handed_of_deduped` assumed that every list of fragments that fits a scan has the hashes of its strings.
   No link meets that: the records drop 11 bits of the second hash, so other lists fit, too. Now one list for each table is enough (`Cuts_`).
+- [MergeStageCalls](../verification/aeneas/MergeStageCalls.lean): the same from the calls of the three functions (`merged_of_calls`). It assumes of the scans only what `Scanned_` says about the
+  headers that `read_header` returns, and of the parts of the reference what `PartAt` says. [MergeCallsExample](../verification/aeneas/MergeCallsExample.lean) meets all of it with an object of two equal constants.
 - [MergeShard](../verification/aeneas/MergeShard.lean): `merge_shard` goes through all sections of a shard. In the end the
   table of each output name has every fragment where its result says. This holds for any table whose steps are
   `Honest`. [MergeReal](../verification/aeneas/MergeReal.lean): the two that Bald uses, `ExactMerge` and `HashedMerge`, are. The model of
@@ -4003,7 +4005,7 @@ functions of nine crates together, since one table passes through all of them.
   holds for tables that compare bytes (`exact_named`) and for those that hash, whether they are expanded here or by `finish_merge_dedup` (`hashed_named`).
   `NamesFit` says what this needs from `merge_names`.
 - [MergeNamesJoin](../verification/aeneas/MergeNamesJoin.lean): `merge_names` gives every merge input the number of its output name, whose alignment
-  is at least as large, and no two numbers have the same name (`names_read`). It counts the fragments and bytes of all inputs that represent others.
+  is at least as large, and no two numbers have the same name (`names_read`). The name has the flags of all its inputs, and its alignment is that of one of them. It counts the fragments and bytes of all inputs that represent others.
   [MergeNameIndex](../verification/aeneas/MergeNameIndex.lean) has the lookup, which compares the first 16 names one by one and keeps the others in a map.
   [MergeNamesFit](../verification/aeneas/MergeNamesFit.lean) derives `NamesFit` from this.
   [MergeNamesEnds](../verification/aeneas/MergeNamesEnds.lean) proves that `merge_names` returns if `read_header` does and the counts fit (`merge_names_returns`). `read_all`, which cuts the chunks and starts

@@ -159,8 +159,8 @@ so names such as `.debug_str` don't matter. -/
 theorem rests_of_names {s : Sections} {m : Match} {t : Target} {K : Type} {stands : K → Bytes → Prop} (distinct : Distinct stands)
     {shards : Std.Usize} {osec : List OutputSectionId} {kept : Nat → Nat → List (Owned K)} {regions : Nat → Array Region shards}
     {bases : Nat → Array Std.U64 shards} {first size : Nat → Nat} (n : Names s osec kept regions bases first size)
-    (data : Nat → Slice Std.U8) (scan : Nat → List FragStage) (hash2 : Bool)
-    (cut : ∀ p ∈ t.job.parts, ∀ fr, HasTable s m p.block.id fr → CutUp (τ := τ) p fr (data p.block.id) (scan p.block.id) hash2)
+    (data : Nat → Slice Std.U8) (scan : Nat → List FragStage) (hash2 : Nat → Bool)
+    (cut : ∀ p ∈ t.job.parts, ∀ fr, HasTable s m p.block.id fr → CutUp (τ := τ) p fr (data p.block.id) (scan p.block.id) (hash2 p.block.id))
     (rows : ∀ p ∈ t.job.parts, ∀ fr, HasTable s m p.block.id fr → ∃ i o out, osec[i]? = some o ∧ o.val = fr.output.val ∧ s.outputs[o.val]? = some out ∧
       out.flags.val.testBit 1 = true ∧ Shown t.job.parts p out.flags.val ∧ (∃ k, max 1 p.alignment = 2^k) ∧ max 1 p.alignment ≤ max 1 out.align.val ∧
       ∀ (k : Nat) (f : FragStage) (row : BaldStage.Row), (scan p.block.id)[k]? = some f → fr.entries[k]? = some row →
