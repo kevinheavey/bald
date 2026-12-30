@@ -256,7 +256,7 @@ include = ["bald_wasm_load_order_types::_", "bald_wasm_load_symbols::_"]
 arbitrary = true
 cases = "WasmReplayCases"
 models = { "core.slice.Slice.last" = "fun s => ok s.val.getLast?" }
-modules = { Straight = [], PartialLoop = [], WasmReplay = ["order_exact"], WasmReplayMeaning = ["order_right", "order_layout"], WasmWins = ["wins", "definitions_right"] }
+modules = { Straight = [], PartialLoop = [], WasmReplay = ["order_exact"], WasmReplayMeaning = ["order_right", "order_layout"], WasmWins = ["wins", "definitions_right"], WasmSmallFiles = [], ParseRun = [], WasmReplayExample = ["ordered"] }
 
 # The numbers that go into the fields of code and data, and the loop that stores them.
 [wasm-patch]

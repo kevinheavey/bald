@@ -243,7 +243,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [122](#stream-122-selection) | Prove that Bald chooses the files, definitions, exports and sections that the claim asks for | Now |
 | [123](#stream-123-slots) | Prove that Bald gives each relocation the slot that it needs | Now |
 | [127](#stream-127-unwinding-and-startup) | Prove that every kind of output has the unwind records that the claim asks for, and that startup finds its resolvers | Now |
-| [131](#stream-131-the-claim-for-webassembly) | Prove that a WebAssembly link by Bald is correct. [The claim](wasm-link-claim.md) and its stages are stated, and the order in which Bald reads files is proved | Now |
+| [131](#stream-131-the-claim-for-webassembly) | Prove that a WebAssembly link by Bald is correct. [The claim](wasm-link-claim.md) and its stages are stated, and the order in which Bald reads files is proved. Then visibility, versions and version scripts for [ELF](#elf-first) | ELF first |
 | [132](#stream-132-the-claim-in-lld-mode) | Extend the ELF claim to LLD mode, which Bald uses by default | Now |
 | [133](#stream-133-proofs-that-keep-passing) | Keep every proof passing on `main`, repair those that no longer match Bald and make them last | Now |
 | [134](#stream-134-valid-webassembly-modules) | Prove that valid files give a valid WebAssembly module | Finished |
@@ -3561,14 +3561,26 @@ COMDAT groups go to the first file with them (`groups_right`, `regroups_right`),
 [Together](../verification/aeneas/WasmChosen.lean) they say that Bald's table of definitions is the Lean linker's (`chosen_right`, `nobody_right`).
 [Its records](wasm-link-claim.md#balds-records) are read in one way by all streams (`WasmLinkBald`), and real links fit that reading.
 
-**Next:** the rest of selection, which ends in `Selected.Fits`.
+**Stopped on 2026-12-30** for [ELF](#elf-first). What `main` has is described here. More is proved on the branch `claude/stream-131-next`, but about a Bald that was
+rewritten for the proofs, so it isn't on `main`. Its theorem `given_right` gives `Selected.Fits` for links with archive members, and `objects_fit` does for links that search no
+library, both without bitcode, `--wrap`, shared libraries and stub libraries. Next:
+
+1. Wait for stream 157's changes to the fork, which translate the original steps of `archive_resolve`. Then move `WasmStepsNative`, `WasmSetting`, `WasmFollow`, `WasmFits` and `WasmGiven` over to the
+   original code. Don't land the Rust of that branch: the steps on `Run`, `bald-wasm-archive-replay`, `bald-wasm-input-queue`, `follow` and `table`, `meet_definition` and the new `made::object`.
+2. The names that the linker makes itself (`WasmMadeNames`) and the order of the inputs (`WasmQueue`) need `bald_wasm_gc_roots::prepare` and `bald_wasm_load::load::run`. Today's fork refuses both
+   ("Breaks to outer loops", "Could not match the contexts"). Stream 157 has the errors.
+3. Then `Job.Selects`. Still assumed: files agree on the kind and type of a name (`typed`, `data`), and the code between the steps hands on what it gets.
+
+Two rewrites from before the rule are on `main`, and could be undone once the fork takes the original: the loop of `archive_resolve` as `rounds` over the trait `Steps`, and the replay
+in `load_order.rs` without a constant for traces.
 
 The rows of symbols that the replay reads are right (`rows_right`, `shows_right`), and an object is active exactly if its file is in the link (`active_right`). So are
 the numbers of their names (`met_exact`), the names that each archive member offers (`offers_exact`), and the object that each member gets (`admit_exact`). Together
 they are what the proof of the order asks for (`good`), and what Bald selects fits the Lean linker's link as far as files go (`selected_right`). The names of
 data that Bald defines itself are among those that the claim lets it define (`bounds_right`). The loop that loads members is a function of its own (`rounds`), which keeps all of this
 [true](wasm-link-claim.md#the-definition-of-each-name) whichever members its steps choose (`rounds_right`), and then Bald arranges the objects and their definitions as the replayed order
-says (`arrange_right`). [One small link](wasm-link-claim.md#the-definition-of-each-name) meets the hypotheses of all these theorems (`linked`, `ordered`). Open: what those steps do (`Native`), the ways in which
+says (`arrange_right`). [One small link](wasm-link-claim.md#the-definition-of-each-name) meets the hypotheses of all these theorems (`linked`, `ordered`).
+`linked`, `ready` and `section_named` assume that Bald's functions return on their inputs, which only a test shows so far, so these three are still listed as without an example. Open: what those steps do (`Native`), the ways in which
 `archive_resolve` can go around the replay or the table of definitions, that no other definition of the linker's own is added, and the order of the inputs. With that, `Job.Selects`.
 
 **The other stages.** Each needs only its own statement in [WasmLinkStages](../verification/WasmLinkStages.lean). Streams 134 to 140 have the others.
