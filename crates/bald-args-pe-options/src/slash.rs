@@ -5,7 +5,7 @@ use bald_args_common::{Input, InputKind};
 use bald_args_diagnostics::Diagnostics;
 use bald_args_state::ParseState;
 use bald_error::implementation::{literal, message as msg};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 /// What the slash options have seen so far.
 #[derive(Default)]
 pub struct Flags {
@@ -163,17 +163,38 @@ fn other(arg: &str, state: &mut ParseState<'_>, flags: &mut Flags) -> Result<boo
 pub fn is_nested_absolute_path(arg: &str) -> bool {
     arg.strip_prefix('/').is_some_and(|rest| rest.split_once(':').unwrap_or((rest, "")).0.contains('/'))
 }
+
+/// After a failed grammar lookup, use the original prefix. An unmatched
+/// slash word can name an existing input. Resolve only the probe so the
+/// actual input and diagnostics keep the original spelling.
+#[cold]
+pub fn unmatched_input(word: &str, diagnostics: &Diagnostics, root: Option<&Path>) -> Result<bool> {
+    if word == "-" || word.starts_with('/') && bald_chroot::resolve(root, Path::new(word)).is_file() {
+        return Ok(true);
+    }
+    if word.starts_with('/') {
+        anyhow::bail!("unknown option {}", word.split(':').next().unwrap_or(word));
+    }
+    diagnostics.warn(format_args!("ignoring unknown argument '{word}'"));
+    Ok(false)
+}
+
 /// Refuse a `/name` or `/name:value` that is no lld-link option and names
 /// no file: lld-link would report it as a missing input, which hides the
 /// typo. Absolute paths that exist stay inputs.
 pub fn check_input(arg: &str) -> Result<()> {
+    check_input_in(arg, None)
+}
+
+/// Apply the same switch check in a link with an optional `--chroot`.
+pub fn check_input_in(arg: &str, root: Option<&Path>) -> Result<()> {
     let Some(rest) = arg.strip_prefix('/') else {
         return Ok(());
     };
     let name = rest.split_once(':').map_or(rest, |(name, _)| name);
     let option_like =
         !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_');
-    if option_like && !std::path::Path::new(arg).exists() {
+    if option_like && !bald_chroot::resolve(root, Path::new(arg)).exists() {
         return Err(msg(format!("unknown option /{name}")));
     }
     Ok(())

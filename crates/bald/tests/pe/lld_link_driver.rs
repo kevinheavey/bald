@@ -47,6 +47,42 @@ fn escaped(path: &Path) -> String {
     path.display().to_string().replace('\\', "\\\\")
 }
 
+/// A single slash can introduce a switch or name a file at the root.
+/// Ask the same filesystem as the eventual open, even for a late --chroot.
+#[cfg(unix)]
+#[test]
+fn slash_input_under_chroot() {
+    use bald_test_support_base::{bald_as, bald_executable};
+    use bald_test_support_drivers::uncached_in;
+
+    let Some(t) = P::with_tools() else { return };
+    let object = t.assemble("host", TRIPLE, INFO);
+    let root = t.path("root");
+    std::fs::create_dir(&root).unwrap();
+    let dir = t.dir.path();
+    let mut native = uncached_in(bald_executable(), dir);
+    let mut coff = t.as_lld_link();
+    coff.current_dir(dir);
+    let mut mingw = uncached_in(bald_as(dir, "ld.lld"), dir);
+    for driver in [&mut native, &mut coff] {
+        driver.args(["/entry:mainCRTStartup", "/subsystem:console", "/nodefaultlib", "/out:image.exe"]);
+    }
+    mingw.args(["-m", "i386pep", "-e", "mainCRTStartup", "-o", "image.exe"]);
+    let file = format!("bald-root-object-{}", std::process::id());
+    for (mut link, prefix) in [(native, ""), (coff, ""), (mingw, "--Xlink=")] {
+        link.arg(format!("{prefix}/{file}")).arg(format!("--chroot={}", root.display()));
+        let error = run_err(&mut link);
+        assert!(error.contains(&format!("unknown option /{file}")), "{error}");
+        let input = root.join(&file);
+        std::fs::copy(&object, &input).unwrap();
+        run(&mut link);
+        let image = t.path("image.exe");
+        assert!(pe_has_section(&image, b".inf"));
+        std::fs::remove_file(image).unwrap();
+        std::fs::remove_file(input).unwrap();
+    }
+}
+
 #[test]
 fn input_edata_is_the_export_table_in_both_personalities() {
     let Some(t) = P::with_tools() else { return };
