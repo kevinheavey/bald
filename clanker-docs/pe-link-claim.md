@@ -499,6 +499,8 @@ Bald copies the row sections (`.pdata`) next to each other, fills in their field
   for the code that loads a delayed DLL. Contents, places and liveness owe that together.
 - `Clear`: import slots, corrections, base relocations outside of input fields and the linker's own functions are apart from all sections of the inputs.
   `Laid.clear` in [PeLinkApart](../verification/PeLinkApart.lean) proves it from the layout if Bald has a place of their own for each of these (`Laid.Holds`).
+  `Laid.clear_added` in [PeLinkHeld](../verification/PeLinkHeld.lean) takes for slots and functions that they are inside a table or code of the linker (`Laid.Table`), or that the slot is a section of a member
+  of an older import library (`Laid.Member`). Such a section has to be writable, as in the libraries of MinGW and llvm-mingw.
 - `Link.Ruled`: the inputs relocate rows with the image-relative type only. The Lean linker refuses others.
 - `Handled` for i386, which follows from [the table of handlers](#tables-of-the-c-runtime).
 
