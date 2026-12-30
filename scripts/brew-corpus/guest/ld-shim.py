@@ -8,12 +8,14 @@
 Each link adds records/ID.json, its inputs by SHA-256 in store/, and both
 outputs in out/ID/. Configure probes keep files only when the linkers disagree.
 """
-import hashlib, json, os, re, shutil, subprocess, sys, tempfile, time
+import ctypes, hashlib, json, os, re, shutil, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__ if not os.environ.get("CORPUS_LD") else os.environ["CORPUS_LD"]))
 APPLE = os.path.join(HERE, "ld-apple")
-BALD = "/opt/corpus/ld64.lld"
-WORK = "/private/tmp/corpus"
+# capture_here.py, which builds without a guest, has its own places.
+OPT = os.environ.get("CORPUS_OPT", "/opt/corpus")
+BALD = f"{OPT}/ld64.lld"
+WORK = os.environ.get("CORPUS_WORK", "/private/tmp/corpus")
 PROBE = re.compile(r"conftest|cmTC_|CMakeScratch|CMakeTmp|meson-private|/configure\.|try_compile")
 SYSTEM = ("/Library/Developer/", "/Applications/Xcode", "/System/", "/usr/lib/")
 # Options naming a file the linker writes, so that the second linker does not overwrite the first's.
@@ -31,9 +33,10 @@ def digest(path):
 def store(path, sha):
     dest = f"{WORK}/store/{sha}"
     if not os.path.exists(dest):
-        fd, tmp = tempfile.mkstemp(dir=f"{WORK}/store")
-        os.close(fd)
-        shutil.copyfile(path, tmp)
+        tmp = f"{WORK}/store/.{sha}.{os.getpid()}"
+        # A clone takes no space, and no time to write.
+        if ctypes.CDLL(None).clonefile(os.fsencode(path), os.fsencode(tmp), 0):
+            shutil.copyfile(path, tmp)
         os.replace(tmp, dest)
 
 
@@ -134,7 +137,7 @@ def timed(command, env=None, **kwargs):
 def main():
     argv = sys.argv[1:]
     try:
-        with open("/opt/corpus/mode") as f:
+        with open(f"{OPT}/mode") as f:
             mode = f.read().strip()
     except OSError:
         mode = ""

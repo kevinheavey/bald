@@ -86,6 +86,11 @@ def described(snapshot):
     return {row["name"]: {**row, "test_dependencies": [], "urls": {"stable": row["source"]} if row["source"] else {}} for row in rows}
 
 
+def with_www(hosts):
+    """The hosts, each also with or without its www, to which many send a request on."""
+    return hosts | {host.removeprefix("www.") if host.startswith("www.") else f"www.{host}" for host in hosts}
+
+
 def sources(formulae, names):
     """The hosts of the sources of some formulae and of all that they need."""
     seen, queue, found = set(), list(names), set()
@@ -95,7 +100,7 @@ def sources(formulae, names):
         seen.add(name)
         found |= hosts(formulae, name)
         queue += formulae[name]["dependencies"]
-    return found
+    return with_www(found)
 
 
 def free(path, needed=MIN_FREE+(8 << 30)):
@@ -152,7 +157,7 @@ def pack(args):
     # The check reads the sources of what is already published, too.
     if CORPUS.pin.exists():
         published = next(CORPUS.source().tables("licenses.jsonl.gz"))
-        allowed |= {urlsplit(json.loads(line)["source"]).hostname for line in published.splitlines()}
+        allowed |= with_www({urlsplit(json.loads(line)["source"]).hostname for line in published.splitlines()})
     dataset = f"python3 -u {SCRIPTS}/dataset.py"
     log = args.out.with_suffix(".log")
     out = args.out.with_suffix(".tar")

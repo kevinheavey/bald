@@ -23,6 +23,9 @@ load commands, sections, imports and exports.
   A build that does not use Homebrew's compiler wrapper can keep its own options: `debug_inputs` in
   `links.jsonl.gz` counts the inputs that have DWARF.
 
+`llvm` was built without Homebrew, by the options of its recipe but for zstd, Z3 and Homebrew's patch, and with other
+versions of Apple's tools. `tools` in `units.jsonl.gz` has the versions for each unit.
+
 Each link here was repeated from these files alone, with the original directories gone, and gave the same facts.
 
 ## Use
