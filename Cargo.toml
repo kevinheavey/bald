@@ -1009,6 +1009,7 @@ bald-macho-symbol-plan = { path = "crates/bald-macho-symbol-plan", version = "5.
 bald-macho-symtab-events = { path = "crates/bald-macho-symtab-events", version = "15.0.0" }
 bald-macho-tbd-cache = { path = "crates/bald-macho-tbd-cache", version = "18.0.0" }
 bald-macho-tbd-json-schema = { path = "crates/bald-macho-tbd-json-schema", version = "2.1.0" }
+bald-macho-tbd-lines = { path = "crates/bald-macho-tbd-lines", version = "0.1.0" }
 bald-macho-tbd-policy = { path = "crates/bald-macho-tbd-policy", version = "2.1.0" }
 bald-macho-tbd-syntax = { path = "crates/bald-macho-tbd-syntax", version = "2.0.0" }
 bald-macho-tls-check = { path = "crates/bald-macho-tls-check", version = "3.0.0" }

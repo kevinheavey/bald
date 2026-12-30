@@ -45,7 +45,13 @@ impl Section {
 }
 
 pub fn key(version: u32, section: Section, key: &str) -> Result<()> {
-    let valid = match section {
+    ensure!(known(version, section, key), "unknown key `{key}` in TBD v{version} {}", section.name());
+    Ok(())
+}
+
+/// Whether a mapping in this context may have this key.
+pub fn known(version: u32, section: Section, key: &str) -> bool {
+    match section {
         Section::Root => match key {
             "install-name" | "current-version" | "compatibility-version" | "exports" => true,
             "archs" | "platform" | "objc-constraint" => version < 4,
@@ -69,9 +75,7 @@ pub fn key(version: u32, section: Section, key: &str) -> Result<()> {
         Section::ReexportedLibraries => version == 4 && matches!(key, "targets" | "libraries"),
         Section::ParentUmbrella => version == 4 && matches!(key, "targets" | "umbrella"),
         Section::Uuids => version == 4 && matches!(key, "target" | "value"),
-    };
-    ensure!(valid, "unknown key `{key}` in TBD v{version} {}", section.name());
-    Ok(())
+    }
 }
 
 /// Reject `key`, found in the entries of top-level key `parent`, whose

@@ -15696,6 +15696,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-macho-tbd-lines"
+version = "0.1.0"
+dependencies = [
+ "bald-args-macho-numbers",
+ "bald-macho-tbd-syntax",
+ "memchr",
+]
+
+[[package]]
 name = "bald-macho-tbd-policy"
 version = "2.1.0"
 dependencies = [
