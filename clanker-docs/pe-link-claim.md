@@ -347,10 +347,10 @@ at one address disagree. Places that overlap are only those that ICF has folded.
 - Each relocation is done once and in order, by a short form or by the caller (`fields_each`). This also serves the stage of contents.
 - The list grows by what the relocations need, if the caller's `find`, `short` and `apply` do what they should for one relocation (`fields_moves`).
 
-Still to prove. The first two are about the caller, `Fields` in [relocations.rs](../crates/bald-pe-image-relocations/src/relocations.rs), and belong to [stream 146](lean-linker-roadmap.md#stream-146-pe-contents):
+The caller is `Fields` in [relocations.rs](../crates/bald-pe-image-relocations/src/relocations.rs). [It gives each relocation the plan of its symbol and type](#one-field). Still to prove, the first by
+[stream 146](lean-linker-roadmap.md#stream-146-pe-contents):
 
-- `find` gives the step of the relocation's symbol and type. The table that keeps steps is [proved](../verification/aeneas/StepCache.lean), the step itself needs `resolve_target`.
-- `apply` hands over to `bald_pe_reloc_field::apply`, whose base relocation is [proved](../verification/aeneas/PeRelocApply.lean) (`movement`), unless the name is unresolved or discarded.
+- `apply` adds the base relocation of its field, [as is proved](#one-field) (`moves`), unless the name is discarded or the target needs a thunk.
 - The writers of slots, jumps and pointers add only their own places. For DLLs that are loaded late [that is proved](../verification/aeneas/DelayLists.lean) (`moved_adds`). For i386 jumps and
   local pointers it is not.
 - `apply` in relocations.rs goes through exactly the sections that are in the file, at their addresses, and joins their lists.
@@ -483,7 +483,7 @@ Things to know about the Rust:
 - `Selected.Fits` and `Assigned.Fits`, [as above](#balds-records), and the stages of liveness and places. So everything that a field leads to has an address.
 - `Covered`, as for base relocations: fields are for symbols of their file.
 - `Wrote`, for each part: the file has what the writer left there (`Landed`), and the writer went through the fields one after another (`Filled`) and gave each
-  the number for what Bald takes it to lead to (`Computed`). That is left to prove about Bald.
+  the number for what Bald takes it to lead to (`Computed`). [What is proved of `Filled`](#one-field) is below. `Landed` is left to prove about Bald.
 - `Tidy`, which is about the input: no two fields share a byte, and each relocation type is known.
 
 `Filled` is about the bytes right after the relocations are applied. Bald sorts `.pdata` later, so its parts have no address in `Assigned`, and stream 149 takes `Filled.each` for the rows.
@@ -494,6 +494,28 @@ has this search (`Finds`), what each row must mean (`Tables.Fits`), and that it 
 **Proved about Bald's Rust:** `resolve_target` returns what `Assigned.meant` says, if a relocation has a meaning (`target_right` in
 [ResolveMeant](../verification/aeneas/ResolveMeant.lean)). It assumes that Bald's record of the symbol says what the file does (`Symbols`), and that the tables of addresses are right
 (`Placed`) for each symbol that a loaded section names.
+
+#### One field
+
+[relocations.rs](../crates/bald-pe-image-relocations/src/relocations.rs) keeps one plan for each symbol and type of a section, and writes every field from its plan. Proved of the Rust:
+
+- `plan` keeps the target that it gets, and gives a short form only for an address in a program for x64 (`plan_run` in [PlanRun](../verification/aeneas/PlanRun.lean)).
+- `write` stores the field by the short form, the common form of GNU ld, its narrow types or the general writer, with the numbers of the plan (`write_run` in [WriteRun](../verification/aeneas/WriteRun.lean)).
+- Together: **the field gets the number that the table of the Lean linker has for the target, no other byte changes, and the list grows by the base relocation that goes with it**
+  (`field_fills` in [FieldWrite](../verification/aeneas/FieldWrite.lean)). A [call that never runs](#calls-that-never-run) may instead get the lowest bits of its distance.
+- **Each relocation of a section is done once and in order, from the plan of its own symbol and type** (`section_did` in [FieldSteps](../verification/aeneas/FieldSteps.lean)). A section starts without
+  plans, whatever the worker did before (`start_good`).
+- **So the section is filled as the claim asks, and its list grows by exactly what its fields need** (`section_filled` and `section_wrote` in [FieldSection](../verification/aeneas/FieldSection.lean)),
+  if each relocation is `Ready`.
+
+`ready_of` says when that holds:
+
+- Bald's record of the relocation is the claim's (`Fixup`): type, offset and no addend. Its symbol gets a plan, and `resolve_target` returns what the symbol means (`Stands`), as `target_right` proves.
+  `step_plans` says that a plan comes from there.
+- For the types that depend on an output section, `target_section` gives the section of the claim. SECTION and SECREL to a number have a rule of their own under the name `ld`, and are left out there.
+- The program is for x64 or i386, since ARM64 has thunks for branches that are too far (`unrouted` in [FieldRouted](../verification/aeneas/FieldRouted.lean)).
+- MinGW's startup code corrects no narrow field. Any other error of the writer stays one (`refused_no` in [FieldRefused](../verification/aeneas/FieldRefused.lean)).
+- A call that Bald takes for one that never runs is one.
 
 A patched Bald printed the rows of its tables on 2026-12-29. They held in 430 random links and all links of the corpus, except for debug information, which the claim doesn't cover.
 
@@ -532,7 +554,7 @@ The driver is `link_inner` in [bald-pe-driver](../crates/bald-pe-driver/src/lib.
 | Selection | `bald_pe_driver_load::load`, which calls [`walk_with_optional`](../crates/bald-pe-extract-queue/src/lib.rs), `bald_pe_weak::Selection` and `bald_pe_comdat_select::select_comdats` | [Options](aeneas.md) one by one (`Pe*` in [the catalog of arguments](../scripts/crates-aeneas-args.toml)). [Header options](#from-the-command-to-the-headers) as the Lean linker reads them. None for the choice of files or definitions |
 | Places | `bald_pe_section_placement::place`, [`offsets_by_output`](../crates/bald-pe-section-offsets/src/lib.rs), [`place_in_order`](../crates/bald-pe-image-section-layout/src/addresses.rs) | [Offsets](../verification/aeneas/PeOffsetsSound.lean), [addresses](../verification/aeneas/PeAddresses.lean) and [what is left](#places). [Numbers of sections](../verification/aeneas/SectionNumbers.lean) and [the section at an address](../verification/aeneas/SectionAt.lean) |
 | Liveness | [`retain_reachable`](../crates/bald-pe-section-gc/src/gc.rs) and [the walk](../crates/bald-pe-section-gc/src/walk.rs) | [The walk](#what-stays), in parallel, and what it starts with |
-| Contents | [`apply_section`](../crates/bald-pe-image-relocations/src/relocations.rs), `bald_pe_resolve_target::resolve_target`, `bald_pe_reloc_field::apply` | [Each relocation type](../verification/aeneas/PeRelocApply.lean): formula, range and bytes. [Fast forms](../verification/aeneas/FastRelocs.lean) and [jumps](../verification/aeneas/FastThunks.lean) |
+| Contents | [`apply_section`](../crates/bald-pe-image-relocations/src/relocations.rs), `bald_pe_resolve_target::resolve_target`, `bald_pe_reloc_field::apply` | [Each relocation type](../verification/aeneas/PeRelocApply.lean): formula, range and bytes. [Fast forms](../verification/aeneas/FastRelocs.lean) and [jumps](../verification/aeneas/FastThunks.lean). [One field](#one-field) from its target on |
 | Base relocations | `apply_section`, `bald_pe_write_reloc::build_reloc` | [A loader finds exactly the places in the list](../verification/aeneas/BaseBlocks.lean). [What the list has to be](#base-relocations) |
 | Corrections | `bald_pe_pseudo_reloc::Table` | [The rows in the file](../verification/aeneas/CorrectionRows.lean), not their choice. [The range of a field](../verification/aeneas/PseudoField.lean) |
 | Imports | `bald_pe_import::plan` and `write`, `bald_pe_delay_import::plan_for` and `write` | [The tables from the needed imports](../verification/aeneas/ImportGranted.lean), also for [delayed DLLs](../verification/aeneas/DelayGranted.lean), [which there are](../verification/aeneas/NeededGranted.lean), [what the jumps](../verification/aeneas/ThunkJumps.lean) and [the code for delayed DLLs](../verification/aeneas/LateCode.lean) do, and [how the stage follows](../verification/PeLinkImported.lean) (`imported`), also [for MinGW's older libraries](../verification/PeLinkOlder.lean) (`older_imported`). None for the uses that lead to an import |

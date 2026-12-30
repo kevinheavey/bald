@@ -1,6 +1,7 @@
 import PeFastReloc
 import Straight
 import IteratorStream
+import ParseRun
 
 /-! The loop over the relocations of a section. It asks its caller what each relocation does and writes simple fields itself. If all
 succeed, then each relocation was done once and in order, by one of the two. What it says about the fields and the base relocations comes from
@@ -116,23 +117,80 @@ inductive Each (one : Nat → bald_coff_types.Reloc → Std.U64 → State → St
   | cons {n r rs site a b c} (at_ : site.val = rva.val+r.virtual_address.val) (first : one n r site a b) (rest : Each one rva (n+1) rs b c) :
       Each one rva n (r :: rs) a c
 
-variable {E S R : Type} (steps : fields.Steps S E) (it : Iterator R bald_coff_types.Reloc)
+variable {E S R : Type} {T : Type u} (inst : fields.Steps T S E) (steps : T) (it : Iterator R bald_coff_types.Reloc)
 
-/-- **What the caller owes.** `good` is what holds of its state between relocations, and `ready` what `find` has settled for one. -/
+/-- **What the caller owes** for a section. `good` is what holds of its state between relocations, and `ready` what the state has settled for one. -/
 structure Owes (one : Nat → bald_coff_types.Reloc → Std.U64 → State → State → Prop) (good : S → Prop) (ready : S → bald_coff_types.Reloc → Std.Usize → Prop) : Prop where
-  finds : ∀ s r s' a, good s → steps.find s r = ok (.Ok a,s') → good s' ∧ ready s' r a
-  shorts : ∀ s r a f, good s → ready s r a → steps.short s a = ok f →
+  finds : ∀ s r s' a, good s → inst.find steps s r = ok (.Ok a,s') → good s' ∧ ready s' r a
+  /-- The symbol and the type settle it. -/
+  pairs : ∀ s r r' a, r'.symbol = r.symbol → r'.rtype = r.rtype → ready s r a → ready s r' a
+  shorts : ∀ s r a f, good s → ready s r a → inst.short steps s a = ok f →
     ∀ n site k file moves out, k.val = r.virtual_address.val → apply_fast f file k site moves = ok (true,out) → one n r site (file,moves) out
   applies : ∀ s r s' a n site file moves file' moves', good s → ready s r a →
-    steps.apply s file n r site a moves = ok (.Ok (),s',file',moves') → good s' ∧ one n.val r site (file,moves) (file',moves')
+    inst.apply steps s file n r site a moves = ok (.Ok (),s',file',moves') → good s' ∧ (∀ r' a', ready s r' a' → ready s' r' a') ∧ one n.val r site (file,moves) (file',moves')
 
-theorem loop_each {one good ready} (owes : Owes steps one good ready) {rva : Std.U64} {i : R} {rs : List bald_coff_types.Reloc}
-    (reads : IteratorStream.Reads it.next i rs) : ∀ {s s' : S} {n : Std.Usize} {file file' : Slice Std.U8} {moves moves' : alloc.vec.Vec (Std.U64 × Std.U16)},
-    good s → fields.apply_fields_loop steps it ⟨i,n⟩ s file rva moves = ok (.Ok (),s',file',moves') →
+/-- The number that the loop keeps is for this pair. -/
+def Held (ready : S → bald_coff_types.Reloc → Std.Usize → Prop) (s : S) (last : Option ((Std.U32 × Std.U16) × Std.Usize)) : Prop :=
+  ∀ p a, last = some (p,a) → ∀ r : bald_coff_types.Reloc, r.symbol = p.1 → r.rtype = p.2 → ready s r a
+
+theorem number_ready {one good ready} (owes : Owes inst steps one good ready) {s s' : S} {last last' : Option ((Std.U32 × Std.U16) × Std.Usize)}
+    {r : bald_coff_types.Reloc} {a : Std.Usize} (ok_ : good s) (held : Held ready s last)
+    (run : fields.number inst steps s last r = ok (.Ok a,s',last')) : good s' ∧ ready s' r a ∧ Held ready s' last' := by
+  have found : ∀ {s' last'} {l : Option ((Std.U32 × Std.U16) × Std.Usize)}, (do
+      let (x,t) ← inst.find steps s r
+      let cf ← core.result.Result.Insts.CoreOpsTry.branch x
+      match cf with
+      | .Continue v => ok (core.result.Result.Ok v,t,some ((r.symbol,r.rtype),v))
+      | .Break residual => do
+        let x ← core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual Std.Usize (core.convert.FromSame E) residual
+        ok (x,t,l)) = ok (core.result.Result.Ok a,s',last') → good s' ∧ ready s' r a ∧ Held ready s' last' := by
+    intro s' last' l run
+    obtain ⟨⟨x,t⟩,find_,run⟩ := bound run
+    obtain ⟨cf,tried,run⟩ := bound run
+    cases x with
+    | Err =>
+      cases ok_inj tried
+      obtain ⟨_,made,run⟩ := bound run
+      obtain ⟨_,_,made⟩ := bound made
+      cases ok_inj made
+      cases ok_inj run
+    | Ok v =>
+      cases ok_inj tried
+      cases ok_inj run
+      obtain ⟨good_,ready_⟩ := owes.finds _ _ _ _ ok_ find_
+      refine ⟨good_,ready_,fun p a is r' symbol kind => ?_⟩
+      cases is
+      exact owes.pairs _ r r' _ symbol kind ready_
+  unfold fields.number at run
+  obtain ⟨i,same_,run⟩ := bound run
+  cases ok_inj (show ok r.symbol = ok i from same_)
+  cases last with
+  | none => exact found run
+  | some p =>
+    obtain ⟨previous,at_⟩ := p
+    obtain ⟨b,equal,run⟩ := bound run
+    cases b with
+    | false => exact found run
+    | true =>
+      cases ok_inj run
+      have is : previous = (r.symbol,r.rtype) := by
+        obtain ⟨x,y⟩ := previous
+        obtain ⟨c,first,equal⟩ := bound equal
+        rcases ParseRun.tested equal with ⟨rfl,second⟩ | ⟨_,none_⟩
+        · have first := of_decide_eq_true (ok_inj first)
+          have second := of_decide_eq_true (ok_inj second)
+          exact Prod.ext first second
+        · cases ok_inj none_
+      subst is
+      exact ⟨ok_,held _ _ rfl r rfl rfl,held⟩
+
+theorem loop_each {one good ready} (owes : Owes inst steps one good ready) {rva : Std.U64} {i : R} {rs : List bald_coff_types.Reloc}
+    (reads : IteratorStream.Reads it.next i rs) : ∀ {s s' : S} {last : Option ((Std.U32 × Std.U16) × Std.Usize)} {n : Std.Usize} {file file' : Slice Std.U8} {moves moves' : alloc.vec.Vec (Std.U64 × Std.U16)},
+    good s → Held ready s last → fields.apply_fields_loop inst it ⟨i,n⟩ steps s file rva moves last = ok (.Ok (),s',file',moves') →
     Each one rva n.val rs (file,moves) (file',moves') := by
   induction reads with
   | @nil i j stop =>
-    intro s s' n file file' moves moves' _ run
+    intro s s' last n file file' moves moves' _ _ run
     obtain ⟨c,run,rest⟩ := loop_ok run
     obtain ⟨⟨o,e⟩,next,run⟩ := bound run
     obtain ⟨⟨o',k⟩,inner,next⟩ := bound next
@@ -142,7 +200,7 @@ theorem loop_each {one good ready} (owes : Owes steps one good ready) {rva : Std
     cases rest
     exact .nil
   | @cons i j r rs step _ ih =>
-    intro s s' n file file' moves moves' ok_ run
+    intro s s' last n file file' moves moves' ok_ held run
     obtain ⟨c,run,rest⟩ := loop_ok run
     obtain ⟨⟨o,e⟩,next,run⟩ := bound run
     obtain ⟨⟨o',k⟩,inner,next⟩ := bound next
@@ -154,7 +212,7 @@ theorem loop_each {one good ready} (owes : Owes steps one good ready) {rva : Std
       have := UScalar.add_equiv n 1#usize
       rw [sum] at this
       simpa using this.2.1
-    obtain ⟨⟨f,s1⟩,found,run⟩ := bound run
+    obtain ⟨⟨f,s1,last1⟩,found,run⟩ := bound run
     obtain ⟨cf,tried,run⟩ := bound run
     cases f with
     | Err =>
@@ -184,10 +242,10 @@ theorem loop_each {one good ready} (owes : Owes steps one good ready) {rva : Std
         obtain ⟨k,is_k,run⟩ := bound run
         cases ok_inj is_k
         obtain ⟨⟨b,file1,moves1⟩,fast,go⟩ := bound run
-        obtain ⟨good1,ready1⟩ := owes.finds _ _ _ _ ok_ found
+        obtain ⟨good1,ready1,held1⟩ := number_ready inst steps owes ok_ held found
         have short := owes.shorts _ _ _ _ good1 ready1 short_
         have at_ : p.val = rva.val+r.virtual_address.val := by simpa using sum.2.1
-        have all := ih good1 (n := m) (file := file1) (moves := moves1) (file' := file') (moves' := moves') (s' := s')
+        have all := ih good1 held1 (n := m) (file := file1) (moves := moves1) (file' := file') (moves' := moves') (s' := s')
         cases b with
         | true =>
           cases ok_inj go
@@ -207,21 +265,21 @@ theorem loop_each {one good ready} (owes : Owes steps one good ready) {rva : Std
           | Ok u =>
             cases ok_inj tried
             cases ok_inj run
-            obtain ⟨good2,one2⟩ := owes.applies _ _ _ _ _ _ _ _ _ _ good1 ready1 did
-            exact .cons at_ one2 (count ▸ ih good2 rest)
+            obtain ⟨good2,stays,one2⟩ := owes.applies _ _ _ _ _ _ _ _ _ _ good1 ready1 did
+            exact .cons at_ one2 (count ▸ ih good2 (fun p a is r symbol kind => stays _ _ (held1 p a is r symbol kind)) rest)
 
 variable (counts : ∀ i, it.enumerate i = ok ⟨i,0#usize⟩)
 include counts
 
 /-- **Each relocation of the section is done once and in order,** if the function succeeds. -/
-theorem fields_each {one good ready} (owes : Owes steps one good ready) {rva : Std.U64} {i : R} {rs : List bald_coff_types.Reloc}
+theorem fields_each {one good ready} (owes : Owes inst steps one good ready) {rva : Std.U64} {i : R} {rs : List bald_coff_types.Reloc}
     (reads : IteratorStream.Reads it.next i rs) {s s' : S} {file file' : Slice Std.U8} {moves moves' : alloc.vec.Vec (Std.U64 × Std.U16)}
-    (start : good s) (run : fields.apply_fields steps it s file i rva moves = ok (.Ok (),s',file',moves')) :
+    (start : good s) (run : fields.apply_fields inst it steps s file i rva moves = ok (.Ok (),s',file',moves')) :
     Each one rva 0 rs (file,moves) (file',moves') := by
   unfold fields.apply_fields at run
   obtain ⟨_,made,run⟩ := bound run
   cases ok_inj ((counts i).symm.trans made)
-  exact loop_each steps it owes reads (n := 0#usize) start run
+  exact loop_each inst steps it owes reads (n := 0#usize) start (fun _ _ no => by cases no) run
 
 omit counts in
 /-- The list grows by what each relocation needs, so it has exactly the places of those that need one. -/
@@ -241,17 +299,18 @@ theorem each_moves {one} {want : bald_coff_types.Reloc → Std.U64 → List (Std
 
 /-- **The base relocations of a section**, for a caller that gives a short form only where that needs the same ones. -/
 theorem fields_moves {good : S → Prop} {ready : S → bald_coff_types.Reloc → Std.Usize → Prop} {want : bald_coff_types.Reloc → Std.U64 → List (Std.U64 × Std.U16)}
-    (finds : ∀ s r s' a, good s → steps.find s r = ok (.Ok a,s') → good s' ∧ ready s' r a)
-    (shorts : ∀ s r a f, good s → ready s r a → steps.short s a = ok f → f ≠ .No → ∀ site, moved f site = want r site)
+    (finds : ∀ s r s' a, good s → inst.find steps s r = ok (.Ok a,s') → good s' ∧ ready s' r a)
+    (pairs : ∀ s r r' a, r'.symbol = r.symbol → r'.rtype = r.rtype → ready s r a → ready s r' a)
+    (shorts : ∀ s r a f, good s → ready s r a → inst.short steps s a = ok f → f ≠ .No → ∀ site, moved f site = want r site)
     (applies : ∀ s r s' a n site file moves file' moves', good s → ready s r a →
-      steps.apply s file n r site a moves = ok (.Ok (),s',file',moves') → good s' ∧ moves'.val = moves.val ++ want r site)
+      inst.apply steps s file n r site a moves = ok (.Ok (),s',file',moves') → good s' ∧ (∀ r' a', ready s r' a' → ready s' r' a') ∧ moves'.val = moves.val ++ want r site)
     {rva : Std.U64} {i : R} {rs : List bald_coff_types.Reloc} (reads : IteratorStream.Reads it.next i rs) {s s' : S} {file file' : Slice Std.U8}
     {moves moves' : alloc.vec.Vec (Std.U64 × Std.U16)} (start : good s)
-    (run : fields.apply_fields steps it s file i rva moves = ok (.Ok (),s',file',moves')) :
+    (run : fields.apply_fields inst it steps s file i rva moves = ok (.Ok (),s',file',moves')) :
     ∃ more : List (Std.U64 × Std.U16), moves'.val = moves.val ++ more ∧
       ∀ e, e ∈ more ↔ ∃ r ∈ rs, ∃ site : Std.U64, site.val = rva.val+r.virtual_address.val ∧ e ∈ want r site := by
   refine each_moves (one := fun _ r site a b => b.2.val = a.2.val ++ want r site) (fun _ _ _ _ _ h => h)
-    (fields_each steps it counts (ready := ready) ⟨finds,?_,applies⟩ reads start run)
+    (fields_each inst steps it counts (ready := ready) ⟨finds,pairs,?_,applies⟩ reads start run)
   intro s r a f ok_ settled is n site k file moves out _ did
   have := fast_moves did
   rw [ite_eq_left rfl] at this

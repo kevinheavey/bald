@@ -3791,7 +3791,7 @@ every command (`reference_equivalent`). [Its stages](pe-link-claim.md#stages) to
 **Proved so far:** [the stage holds if Bald's list of places is right](pe-link-claim.md#base-relocations) (`rebased`), a loader finds that list, and the loop over a section's relocations does each once and in
 order (`fields_moves`).
 
-1. What the loop's caller does for one relocation, `Fields` in `bald-pe-image-relocations`. [Stream 146](#stream-146-pe-contents) proves it together with the contents of the field.
+1. The list of a section [is proved](pe-link-claim.md#one-field) (`section_filled`), if each relocation is `Ready`. [Stream 146](#stream-146-pe-contents) goes on with that.
 2. `relocations::apply` goes through exactly the sections that are in the file, and the writers of i386 jumps and local pointers add only their own places. For DLLs that are loaded late that is proved.
 3. `reserve` in `bald_pe_pseudo_reloc` lists each use of a DLL's data once. Its rows are proved to reach the startup code (`corrections_written`, `corrections_read`), so `Corrected` is left with that.
 
@@ -3906,13 +3906,13 @@ Then the options of `ld.lld` and GNU ld.
 
 Stage `Contents` of [the PE claim](pe-link-claim.md#contents). [The table of stream 142](#stream-142-the-claim-for-pecoff) says what it takes as given.
 
-**Proved:** the stage follows from what the writers do for each part (`Wrote`), and `resolve_target` returns what a relocation means (`target_right`).
+**Proved:** the stage follows from what the writers do for each part (`Wrote`), `resolve_target` returns what a relocation means (`target_right`), and
+[one field](pe-link-claim.md#one-field) gets the number of its rule and the list its base relocation (`field_fills`). A whole section is filled, and its list grows, as the claim asks (`section_filled`), if each relocation is `Ready`.
 
 **Next:**
 
-1. The numbers that `target_section` adds, for debug information and thread-local variables; it translates as it is.
-2. One relocation, with stream 142's loop over a section (`fields_each`): the field gets the number of the rule and the list its base relocation. [PeRelocApply](../verification/aeneas/PeRelocApply.lean) has
-   formula, range and bytes of each type, and [FastRelocs](../verification/aeneas/FastRelocs.lean) the short forms.
+1. What `ready_of` assumes of a real link: that Bald's record of each relocation is the claim's, and `Stands` from `target_right`, which is about another translation of the same function.
+2. That `target_section` gives the claim's section for SECREL and thread-local variables, and the narrow fields that MinGW's startup code corrects.
 3. Stubs for ARM64 branches that are too far, and pointers that the linker makes.
 4. `Landed`: each section is written at its place in the file, and nothing changes it later.
 

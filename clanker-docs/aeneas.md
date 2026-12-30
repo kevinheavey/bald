@@ -3046,7 +3046,7 @@ and memory of the [PE reference](link-pe.md), whose loader then reads what Bald 
   [FinalSections](../verification/aeneas/FinalSections.lean): some debug sections are
   written again after `.reloc` is counted. Their SECTION fields do not
   grow twice, for any fields and any disjoint ranges in any order.
-- [ResolveTarget](../verification/aeneas/ResolveTarget.lean): what a relocation of an object leads to is the place of the symbol, a number, or
+- [ResolvePeTarget](../verification/aeneas/ResolvePeTarget.lean): what a relocation of an object leads to is the place of the symbol, a number, or
   what a search for its name finds. [ResolveName](../verification/aeneas/ResolveName.lean) proves that search for any tables, as
   [PeLinkNames](../verification/PeLinkNames.lean) describes it. If the tables hold what they should, the result is
   [what the claim asks for](pe-link-claim.md#contents) (`target_right` in [ResolveMeant](../verification/aeneas/ResolveMeant.lean)). Lookups are arbitrary functions in
@@ -3182,10 +3182,8 @@ These parts of PE imports, exports and base relocations have no theorem:
   choose names and ordinals, or find spans, for the writers above, and work on whole
   `Prepared` links and hash maps.
 - `bald-pe-image-relocations` runs sections in parallel through shared raw memory and
-  looks symbols up in hash maps, which the fork cannot model. `StepCache` covers only
-  its cache. Each field it stores is
-  written by `bald-pe-fast-reloc` or, for range thunks and
-  every other relocation, `bald-pe-write-reloc`.
+  looks symbols up in hash maps, which the fork cannot model. The proofs cover its cache (`StepCache`) and
+  [each field that it writes](pe-link-claim.md#one-field), but not range thunks.
 - The callers in `bald-pe-write-image`, `bald-pe-image-metadata`, `bald-pe-local-imports` and
   `bald-pe-arm64ec-import-layout` look up addresses and copy finished tables and
   thunks into place.

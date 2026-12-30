@@ -481,4 +481,23 @@ structure bald_resolve_types.Global where
 def bald_resolve_types.GlobalValues :=
   alloc.vec.Vec bald_input_types.SymbolValue
 
+@[discriminant isize, rust_type "bald_pe_output_field::Failure"]
+inductive bald_pe_output_field.Failure where
+| Outside : Std.Usize → bald_pe_output_field.Failure
+| Overflow : Std.I128 → bald_pe_output_field.Failure
+| Misaligned : Std.I64 → bald_pe_output_field.Failure
+| NoSection : bald_pe_output_field.Failure
+| SectionOffset : Std.U64 → bald_pe_output_field.Failure
+| NotMovable : bald_pe_output_field.Failure
+| Unsupported : bald_pe_output_field.Failure
+
+@[reducible, rust_type "bald_coff_types::SymbolId"]
+def bald_coff_types.SymbolId := Std.U32
+
+@[rust_type "bald_coff_types::Reloc"]
+structure bald_coff_types.Reloc where
+  virtual_address : Std.U32
+  symbol : bald_coff_types.SymbolId
+  rtype : Std.U16
+
 end SharedTypes

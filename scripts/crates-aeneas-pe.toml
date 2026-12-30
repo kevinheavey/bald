@@ -311,14 +311,16 @@ where
 
 [pe-fast-reloc]
 roots = ["crate::loaded_amd64", "crate::apply_fast", "crate::fields::apply_fields", "crate::corrections::write_corrections", "crate::write_local_rva", "crate::add_wrapping", "crate::write_address", "crate::finish_absolute_sections", "crate::discard_rewritten", "crate::thunk::write_import_thunk", "crate::thunk::write_i386", "crate::thunk::write_check"]
-include = ["bald_binary_read::endian::_", "bald_aarch64_encoding::_", "bald_coff_types::IMAGE_REL_AMD64_ADDR64", "bald_coff_types::IMAGE_REL_AMD64_ADDR32NB", "bald_coff_types::IMAGE_REL_AMD64_REL32", "bald_coff_types::IMAGE_REL_AMD64_REL32_5", "bald_pe_write_plan::IMAGE_REL_BASED_DIR64", "bald_coff_types::Reloc", "bald_coff_types::SymbolId"]
+include = ["bald_binary_read::endian::_", "bald_aarch64_encoding::_", "bald_coff_types::IMAGE_REL_AMD64_ADDR64", "bald_coff_types::IMAGE_REL_AMD64_ADDR32NB", "bald_coff_types::IMAGE_REL_AMD64_REL32", "bald_coff_types::IMAGE_REL_AMD64_REL32_5", "bald_pe_write_plan::IMAGE_REL_BASED_DIR64", "bald_coff_types::Reloc", "bald_coff_types::SymbolId", "bald_coff_types::_::get"]
 uses = ["pe-delay-import"]
+shared = true
 cases = "FastCases"
 modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], FastStore = [], FastRelocs = ["apply_refines", "loaded_means", "one_more", "finish_counts"], IteratorStream = [], FieldLoop = ["fast_moves", "fields_each", "fields_moves"], CorrectionRows = ["corrections_written"], FinalSections = ["discard_exact", "final_fields"], FastFields = ["local_links", "wrapping_links", "address_stored"], FastThunks = ["load_run", "amd64_writes", "import_writes", "i386_writes", "check_writes"], ThunkJumps = ["amd64_jumps", "i386_jumps", "arm64_jumps"] }
 
 [pe-gnu-reach]
 roots = ["crate::overflows", "crate::apply_relative"]
 include = ["bald_coff_types::IMAGE_FILE_MACHINE_AMD64", "bald_coff_types::IMAGE_FILE_MACHINE_I386", "bald_coff_types::IMAGE_REL_AMD64_ADDR32", "bald_coff_types::IMAGE_REL_AMD64_ADDR32NB", "bald_coff_types::IMAGE_REL_AMD64_REL32", "bald_coff_types::IMAGE_REL_AMD64_REL32_5", "bald_coff_types::IMAGE_REL_I386_REL32", "bald_coff_types::Reloc", "bald_coff_types::SymbolId"]
+shared = true
 cases = "GnuReachCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], GnuReach = ["overflows_exact", "relative_exact"] }
 
@@ -331,13 +333,7 @@ arbitrary = true
 cases = "ResolveNameCases"
 models = { "Usize.Insts.CoreConvertTryFromI32TryFromIntError.try_from" = "fun x => ok (if h : 0 ≤ x.val then .Ok (UScalar.ofNatCore x.val.toNat (by have := x.hBounds; scalar_tac)) else .Err ())" }
 opaque = ["crate::discarded_symbol", "crate::dropped_local", "crate::listed", "crate::fallback_dropped"]
-modules = { Straight = [], PartialLoop = [], ResolveName = ["name_finds"], ResolveTarget = ["in_image_ok", "target_from"], ResolveMeant = ["target_right"] }
-
-[pe-image-relocations]
-roots = ["crate::relocations::Pairs::find", "crate::relocations::Pairs::insert", "crate::relocations::Slots::start", "bald_pe_image_section_layout::next_section_number", "bald_pe_relocation_routing::absolute_section_number"]
-include = ["bald_pe_image_section_layout::next_section_number", "bald_pe_relocation_routing::absolute_section_number", "bald_pe_write_types::RelocTarget", "bald_pe_write_types::OutputSectionId", "bald_pe_fast_reloc::Fast"]
-cases = "StepCacheCases"
-modules = { Straight = [], IteratorStream = [], StepCache = ["find_exact", "insert_exact", "start_exact"], SectionNumbers = ["next_exact", "absolute_exact"] }
+modules = { Straight = [], PartialLoop = [], ResolveName = ["name_finds"], ResolvePeTarget = ["in_image_ok", "target_from"], ResolveMeant = ["target_right"] }
 
 [pe-write-types]
 roots = ["crate::characteristics::ExtendedCharacteristics::set", "crate::characteristics::ExtendedCharacteristics::accepts_function_padding", "crate::characteristics::ExtendedCharacteristics::encoded"]
@@ -446,6 +442,7 @@ roots = [
     "bald_pe_output_field::thunk::jump",
 ]
 include = ["bald_aarch64_encoding::_", "bald_binary_read::endian::_", "bald_coff_types::_", "bald_pe_output_field::_"]
+shared = true
 cases = "PeRelocCases"
 [pe-reloc-field.modules]
 Straight = []
@@ -463,6 +460,26 @@ PeRelocDebug = ["kind_entry", "apply_debug", "rva_same"]
 PeRelocDiscarded = ["width_entry", "clear_follows"]
 PeRelocGnu = ["form_entry", "gnu_follows"]
 PeRelocThunk = ["range_follows", "absolute_follows", "jump_follows", "branch_bits", "branch_offset_fits"]
+PeRelocWhole = ["apply_fills", "null_fills", "gnu_fills"]
+LinkBytes = []
+LinkFields = []
+PeFieldPut = ["put_stored"]
+PeFieldMeant = ["computed", "moves"]
+
+[pe-image-relocations]
+roots = ["crate::relocations::Pairs::find", "crate::relocations::Pairs::insert", "crate::relocations::Slots::start", "crate::relocations::section_fields", "bald_pe_image_section_layout::next_section_number", "bald_pe_relocation_routing::absolute_section_number"]
+include = ["bald_input_origin::Origin", "bald_pe_relocation_routing::target_section", "bald_pe_relocation_routing::maybe_write_range_thunk", "bald_pe_write_plan::IMAGE_REL_BASED_DIR64", "bald_pe_write_reloc::apply_reloc_with_weak", "bald_pe_write_reloc::apply_reloc", "bald_pe_write_reloc::gnu_extensions::_", "bald_pe_write_reloc::apply_unresolved", "bald_pe_reloc_field::_", "bald_pe_output_field::_", "bald_aarch64_encoding::_", "bald_pe_gnu_reach::checked", "bald_pe_gnu_reach::apply_relative", "bald_coff_types::IMAGE_REL_I386_REL32", "bald_coff_types::IMAGE_REL_AMD64_ADDR32", "bald_binary_read::endian::_", "bald_pe_image_section_layout::next_section_number", "bald_pe_write_plan::Def", "bald_pe_write_plan::InputSource", "bald_pe_write_types::RelocTarget", "bald_pe_write_types::_::image", "bald_pe_write_types::_::absolute_value", "bald_pe_write_types::_::placeholder", "bald_pe_write_types::_::absolute", "bald_pe_write_types::_::unresolved", "bald_pe_write_types::_::out", "bald_pe_write_types::TargetKind", "bald_pe_write_types::OutputSectionId", "bald_coff_types::Symbol", "bald_coff_types::SymbolId", "bald_coff_types::Reloc", "bald_coff_types::_::index", "bald_coff_types::_::get", "bald_coff_types::ObjectHeader", "bald_coff::CoffObject", "bald_pe_write_types::Placement", "bald_pe_write_plan::Placement", "bald_pe_write_plan::Disposition", "bald_pe_write_types::Disposition", "bald_pe_write_plan::_::dropped", "bald_pe_write_types::_::index", "bald_pe_write_prepare::Prepared", "bald_pe_write_prepare::_::canonical", "bald_pe_write_plan::OutSec", "bald_pe_write_types::OutSec", "bald_pe_write_plan::_::number", "bald_pe_incr_refs::RelocationOptions", "bald_pe_relocation_routing::target_section", "bald_pe_relocation_routing::absolute_section_number", "bald_pe_write_reloc::section_relative", "bald_pe_gnu_reach::section_target", "bald_pe_gnu_reach::bind_unresolved", "bald_pe_gnu_reach::section_value", "bald_pe_fast_reloc::Fast", "bald_pe_fast_reloc::loaded_amd64", "bald_pe_resolve_target::DiscardedLocal", "bald_pe_resolve_target::ignored_local", "bald_pe_resolve_target::dropped_by_partial_link", "bald_pe_resolve_target::RelocTargetContext", "bald_parallel_write::SharedMut", "bald_coff_types::IMAGE_FILE_MACHINE_I386", "bald_coff_types::IMAGE_FILE_MACHINE_AMD64", "bald_coff_types::IMAGE_FILE_MACHINE_ARM64", "bald_pe_fast_reloc::fields::_", "bald_coff_types::SectionHeader", "bald_pe_write_types::InputSectionId", "bald_pe_write_types::ObjectId", "bald_pe_write_types::InputSectionRef", "bald_coff_types::IMAGE_REL_AMD64_ADDR32NB", "bald_coff_types::IMAGE_REL_AMD64_ADDR64", "bald_coff_types::IMAGE_REL_AMD64_REL32", "bald_coff_types::IMAGE_REL_AMD64_REL32_5", "bald_coff_types::IMAGE_SCN_CNT_CODE", "bald_pe_fast_reloc::apply_fast"]
+labels = true
+arbitrary = true
+opaque = ["crate::relocations::_::without_target", "crate::relocations::_::gnu_offset", "crate::relocations::place", "crate::relocations::reach", "crate::relocations::record", "crate::relocations::unloaded_amd64", "crate::relocations::null_name"]
+shared = true
+uses = ["pe-reloc-field", "pe-fast-reloc", "pe-gnu-reach"]
+cases = "StepCacheCases"
+modules = { Straight = [], IteratorStream = [], StepCache = ["find_exact", "insert_exact", "start_exact"], SectionNumbers = ["next_exact", "absolute_exact"], ParseRun = [], PlanRun = ["plan_run"], WriteRun = ["write_run"], PeStore = [], FieldOnce = ["fast_fills", "relative_fills"], FieldWrite = ["write_fills", "aim_is", "field_fills"], FieldSteps = ["start_good", "section_did"], FieldRefused = ["refused_no"], FieldRouted = ["unrouted", "offset_small"], FieldSection = ["step_plans", "ready_of", "section_filled", "section_wrote"] }
+
+[pe-image-relocations.models]
+"core.result.Result.Insts.AnyhowContext.context" = "fun r c => match r with | .Ok x => ok (.Ok x) | .Err e => do let e ← extStdErrorInst.ext_context corefmtDisplayInst e c; ok (.Err e)"
+"std.collections.hash.map.HashMap.insert" = "fun m k v => do let old ← std.collections.hash.map.search (core.borrow.Borrow.Blanket K) corecmpEqInst k m.entries; ok (old, ⟨(k, v) :: m.entries⟩)"
 
 [pe-tls-alignment]
 roots = ["crate::largest", "crate::characteristics"]

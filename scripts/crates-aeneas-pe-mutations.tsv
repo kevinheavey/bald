@@ -72,6 +72,7 @@ FastTail	pe-fast-reloc	src/lib.rs	i64::from(rva) - 4 - i64::from(	i64::from(rva)
 FastAddress	pe-fast-reloc	src/lib.rs	field.wrapping_add(address)	field.wrapping_add(address & 0xffff_ffff)	some (true, ([34, 16, 0, 64, 1, 0, 0, 0], [(4096, 10)]))	some (true, ([34, 16, 0, 64, 0, 0, 0, 0], [(4096, 10)]))	FastRelocs	apply_refines
 FastCount	pe-fast-reloc	src/lib.rs	value.wrapping_add(1)	value.saturating_add(1) & 0xff	some [0, 1, 9, 8, 0]	some [0, 0, 9, 8, 0]	FastRelocs	finish_counts
 FieldOrder	pe-fast-reloc	src/fields.rs	index, reloc, site, at	index, reloc, rva, at	some [(4112, 0), (4128, 1)]	some [(4096, 0), (4096, 1)]	FieldLoop	fields_each
+FieldPair	pe-fast-reloc	src/fields.rs	&& previous == pair	&& previous.0 == pair.0	some [(4112, 1), (4128, 2)]	some [(4112, 1), (4128, 1)]	FieldLoop	fields_each
 CorrectionRow	pe-fast-reloc	src/corrections.rs	Le::put_at::<u32>(bytes, at + 4, second);	Le::put_at::<u32>(bytes, at + 4, second ^ first);	some [0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 32, 0, 0, 0]	some [0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 3, 0, 0, 0, 32, 0, 0, 0]	CorrectionRows	corrections_written
 DelayRow	pe-delay-import	src/write.rs	sum(places.writable, dll.module)?	sum(places.data, dll.module)?	some [0, 32, 0, 0]	some [0, 16, 0, 0]	DelayWrites	row_runs
 DelayStub	pe-delay-import	src/write.rs	sum(places.base, sum(places.text, import.thunk)?)?	sum(places.base, import.thunk)?	some [120, 48, 64, 0, 0, 0, 0, 0]	some [120, 0, 64, 0, 0, 0, 0, 0]	DelayWrites	stubs_runs
@@ -110,6 +111,12 @@ CacheFill	pe-image-relocations	src/relocations.rs	= (generation, 0);	= (generati
 CacheKind	pe-image-relocations	src/relocations.rs	*kind == rtype	*kind >= rtype	some ([true, true, false], [none, some 0, some 1, none])	some ([true, true, false], [some 0, some 0, some 1, none])	StepCache	find_exact
 SectionLimit	pe-image-relocations	pe-image-section-layout:src/lib.rs	u16::try_from(index.saturating_add(1))	u16::try_from(index)	[some (some 65535), some none]	[some (some 65534), some (some 65535)]	SectionNumbers	next_exact
 SectionSentinel	pe-image-relocations	pe-relocation-routing:src/lib.rs	(count as u16).wrapping_add(1)	(count as u16).saturating_add(1)	[some (some 4), some (some 0), some none]	[some (some 4), some (some 65535), some none]	SectionNumbers	absolute_exact
+FieldPlanned	pe-image-relocations	src/relocations.rs	loaded_amd64(rtype, target.rva, opts.image_base)	loaded_amd64(rtype, target.rva, 0)	some (some 4198400)	some (some 4096)	PlanRun	plan_run
+FieldNumber	pe-image-relocations	src/relocations.rs	} else if target.absolute() {	} else if target.absolute() && opts.fixed {	some none	some (some 4194309)	PlanRun	plan_run
+FieldInput	pe-image-relocations	src/relocations.rs	image_base: opts.image_base,	image_base: 0,	some ([0, 0, 0, 0, 0, 16, 64, 0], [(8192, 3)])	some ([0, 0, 0, 0, 0, 16, 0, 0], [(8192, 3)])	WriteRun	write_run
+FieldAim	pe-image-relocations	src/relocations.rs	absolute && !plan.gnu_section_relative	absolute && plan.gnu_section_relative	some (5, true)	some (5, false)	FieldWrite	aim_is
+StepMemo	pe-image-relocations	src/relocations.rs	memo.insert((reloc.symbol.get(), reloc.rtype), at)	memo.insert((reloc.symbol.get(), 0), at)	some [some 0, none]	some [none, some 0]	FieldSteps	section_did
+FieldApplied	pe-image-relocations	src/relocations.rs	reloc, rva: site_rva }	reloc, rva: self.job.rva }	some [8192]	some [0]	FieldSteps	section_did
 ExtendedClear	pe-write-types	src/characteristics.rs	self.0 &= !(flag as u32);	self.0 ^= flag as u32;	some 128	some 132	ExtendedBits	set_exact
 ExtendedBase	pe-write-types	src/characteristics.rs	self.0 | u32::from(cet_compat)	self.0 | u32::from(!cet_compat)	some 130	some 131	ExtendedBits	encoded_exact
 ExtendedPadding	pe-write-types	src/characteristics.rs	bytes >= 6	bytes >= 5	some [false, true]	some [true, true]	ExtendedBits	padding_exact
@@ -235,8 +242,8 @@ UnnamedWay	pe-export-merge	src/automatic.rs	if replaced.remove(&name) {	if !repl
 UnnamedOnce	pe-export-merge	src/automatic.rs	if replaced.remove(&name) {	if replaced.remove(&name) || data {	some [("a", some "_a", 1, false, none), ("b", some "x", 2, false, none), ("c", none, 3, false, none)]	some [("a", some "z", 1, false, none), ("b", some "x", 2, false, none), ("c", none, 3, false, none)]	ChosenAutomatic	add_ok
 UnnamedTarget	pe-export-merge	src/automatic.rs	ExportTarget::Local(target)	ExportTarget::Local(if data { target } else { free.key().clone() })	some [("a", some "_a", 1, false, none), ("b", some "x", 2, false, none), ("c", none, 3, false, none)]	some [("a", none, 1, false, none), ("b", none, 2, false, none), ("c", none, 3, false, none)]	ChosenAutomatic	add_ok
 ResolveNull	pe-resolve-target	src/lib.rs	fallback_name.strip_prefix(b"__imp_") != Some(name)	fallback_name.strip_prefix(b"__imp_") == Some(name)	some (true, 7)	some (false, 6000)	ResolveName	name_finds
-ResolveOuter	pe-resolve-target	src/lib.rs	if sym.section_number == IMAGE_SYM_ABSOLUTE && !external {	if sym.section_number == IMAGE_SYM_ABSOLUTE {	some (false, 5000)	some (true, 9)	ResolveTarget	target_from
-ResolveKept	pe-resolve-target	pe-local-rvas:src/lib.rs	.filter(|placement| !placement.dropped())?;	.filter(|placement| placement.dropped())?;	(some (false, 4100), none)	(none, some (false, 4116))	ResolveTarget	in_image_ok
+ResolveOuter	pe-resolve-target	src/lib.rs	if sym.section_number == IMAGE_SYM_ABSOLUTE && !external {	if sym.section_number == IMAGE_SYM_ABSOLUTE {	some (false, 5000)	some (true, 9)	ResolvePeTarget	target_from
+ResolveKept	pe-resolve-target	pe-local-rvas:src/lib.rs	.filter(|placement| !placement.dropped())?;	.filter(|placement| placement.dropped())?;	(some (false, 4100), none)	(none, some (false, 4116))	ResolvePeTarget	in_image_ok
 ResolveThunk	pe-resolve-target	src/lib.rs	return Ok(RelocTarget::image(t, None));	return Ok(RelocTarget::absolute_value(t));	some (false, 8000)	some (true, 8000)	ResolveName	name_finds
 ResolveSlot	pe-resolve-target	src/lib.rs	if let Some(x) = name.strip_prefix(b"__imp_")	if let Some(x) = name.strip_prefix(b"__imp")	some (false, 7000)	none	ResolveName	name_finds
 ResourceText	pe-resource-values	src/tree.rs	put32(out, at, place | 0x8000_0000);	put32(out, at, place);	some [2147483736, 2147483672, 1, 65]	some [88, 2147483672, 1, 65]	ResourceFill	write_reads

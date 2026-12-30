@@ -1,10 +1,10 @@
-import ResolveTarget
+import ResolvePeTarget
 
 /-! `resolve_target` returns what `Assigned.meant` says: the address or the number that a field is computed for.
 
 `Symbols` says how the Rust's record of an object is read, which streams 145 and 144 owe, and `Placed` how its tables of addresses are, which
 the layout owes. -/
-open Aeneas Aeneas.Std Result ControlFlow bald_pe_resolve_target PeLink.Meaning ResolveName ResolveTarget
+open Aeneas Aeneas.Std Result ControlFlow bald_pe_resolve_target PeLink.Meaning ResolveName ResolvePeTarget
 namespace ResolveMeant
 set_option linter.unusedSimpArgs false
 variable {σ : Type} [Foreign σ] [Calls σ]
