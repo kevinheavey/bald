@@ -545,6 +545,18 @@ def Seeded : Option (Nat × Nat) :=
   | .ok r => some r
   | _ => none
 
+/-- How many names a definition notes in input 0, before all archives, and in input 9. -/
+def Marked : Option (Nat × Nat) :=
+  let table := {Providers.table with slots := ⟨alloc.vec.Vec.from [References.pair 0#u8,References.pair 0#u8] (by scalar_tac),Providers.table.slots.metadata⟩}
+  let told (file : Std.Usize) : Result Nat := do
+    let none_ ← bald_resolve_extract_seed_inputs.FileSeed.Insts.CoreDefaultDefault.default
+    let seed ← bald_resolve_extract_seed_inputs.record_object_hit false table file ⟨0#u32,0x20#u8,0#u8,1#u16,0#u64,0#u64⟩ text
+      (References.entry 8#usize false false).entry none_
+    ok seed.shadows.val.length
+  match (do ok (← told 0#usize,← told 9#usize)).match with
+  | .ok r => some r
+  | _ => none
+
 /-- The queue of a chunk of symbols behind that of the chunk before it. -/
 def Chained : Option (List Nat) :=
   let part (q : bald_resolve_extract_pipeline.bald_resolve_extract_queue.QueueEntry) : Result bald_resolve_extract_seed_inputs.FileSeed := do
@@ -603,6 +615,7 @@ abbrev AppendEmpty := Queue.Appended
 abbrev LookShard := Queue.Found
 abbrev SeedWeak := Queue.Seeded
 abbrev SeedAppend := Queue.Chained
+abbrev SeedBehind := Queue.Marked
 abbrev EagerWeak := Queue.Heard
 abbrev EagerKeep := Queue.Noted
 abbrev WitnessRound := Queue.Cause

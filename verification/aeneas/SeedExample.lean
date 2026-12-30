@@ -1,4 +1,4 @@
-import SeedCollect
+import SeedNames
 import EagerTells
 import TableLookup
 import EvaluateRules
@@ -195,6 +195,43 @@ theorem located (i : Nat) (p : Object) (file : archives.file i = some p) : spot 
 /-- **The list has the event of the object**, and none of the member. -/
 theorem listed : ∃ files' tale, GroupTells.Listed (fun _ => 1) archives [] [user] place events files' (EagerList.visitOf two) tale :=
   EagerTells.eager_listed kinds named (size := fun _ => 2) (pl := spot) placed located events_run
+
+/-! The names that the object notes. -/
+run_def defined : bald_input_types.ObjectFile.sym_name_hashed2_at both () 2#usize
+run_def looked : table.entry 0#u64 1#u64 a.len using may_
+run_def index_ : (mem 3#u32).index
+
+theorem reads_a {j : Std.Usize} {n h c} (read : bald_input_types.ObjectFile.sym_name_hashed2_at both () j = ok (n,h,c)) : n = a ∧ h = 0#u64 ∧ c = 1#u64 := by
+  unfold bald_input_types.ObjectFile.sym_name_hashed2_at at read
+  split at read
+  · obtain ⟨i,_,read⟩ := PartialLoop.bound read
+    obtain ⟨o,got,read⟩ := PartialLoop.bound read
+    have none_ : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice bald_input_facts.member.GsymMeta) both.gsym_meta i = ok none := by
+      simp [core.slice.Slice.get,core.slice.index.Usize.get,both,object_,list]
+    cases ok_is (none_.symm.trans got)
+    obtain ⟨_,_,read⟩ := PartialLoop.bound read
+    have e := ok_is (show ok (a,0#u64,1#u64) = ok (n,h,c) from read)
+    exact ⟨congrArg (·.1) e,congrArg (·.2.1) e,congrArg (·.2.2) e⟩
+  · obtain ⟨_,_,read⟩ := PartialLoop.bound read
+    have e := ok_is (show ok (a,0#u64,1#u64) = ok (n,h,c) from read)
+    exact ⟨congrArg (·.1) e,congrArg (·.2.1) e,congrArg (·.2.2) e⟩
+
+theorem finds : SeedNames.Finds {archives with base := table} table () (fun _ => 1) both := by
+  intro j n h c read
+  obtain ⟨rfl,rfl,rfl⟩ := reads_a read
+  refine ⟨fun no => by rw [may_] at no; simp at no,fun o found => ?_⟩
+  exact ok_is (looked_run.symm.trans found)
+
+/-- **The object is input 5 and defines `a`, whose first member is input 2.** So it notes the name. -/
+theorem noted : ∃ f ∈ seed1.shadows.val, ProviderPick.label f = ProviderPick.label first_ := by
+  refine (SeedNames.notes_exact known rfl finds (fun k l e f hk hl _ => ?_) (by decide) collected (k := 1) (e := first_) rfl (found := ⟨(0#u8,id),mem 3#u32⟩) rfl index__run).mpr
+    ⟨⟨_,⟨2#usize,_,_,_,_,by decide,rfl,by decide,defined_run,rfl⟩,rfl⟩,by decide⟩
+  have : ∀ {k e}, archives.entry k = some e → k = 1 := fun {k e} h => by
+    by_contra no
+    simp [archives,no] at h
+  exact (this hk).trans (this hl).symm
+
+#print axioms noted
 #print axioms queued
 #print axioms listed
 end SeedExample
