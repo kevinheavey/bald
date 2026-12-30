@@ -69,29 +69,29 @@ theorem rank_onto {rs : List bald_elf_abi.Rela} : ∀ {n : Nat}, n < (rs.filter 
         obtain ⟨j,r,at_,some_,is⟩ := ih (n := n) (by simpa using lt)
         exact ⟨j+1,r,by simpa using at_,some_,by rw [more,h,is]; simp; omega⟩
 
-/-- What is known about the turn at place `j` of the table: its effect, and `Q` for whatever else the caller wants to know. -/
-structure Turning (M D I : Bool) (look : Lookups L) (S : Section (σ := σ)) (relas : bald_reloc_records.Relocations) (old : List Std.U8) (l : L) (rs : List bald_elf_abi.Rela)
+/-- What is known about the turn at place `j` of the table: its effect, and `Q` for whatever else the caller wants to know. A turn can leave notes for later lookups, which stay `Ready`. -/
+structure Turning (M D I : Bool) (look : Lookups L) (S : Section (σ := σ)) (relas : bald_reloc_records.Relocations) (old : List Std.U8) (Ready : L → Prop) (rs : List bald_elf_abi.Rela)
     (Q : Nat → bald_elf_abi.Rela → Effect → Prop) (j : Nat) (r : bald_elf_abi.Rela) (e : Effect) : Prop where
   loud : loud r = true
   record : e.record = rank rs j
   /-- A pair needs a record behind it. -/
   pair : e.pair = true → ∃ r', rs[j+1]? = some r' ∧ Steps.loud r' = true
-  step : ∀ i i' : Std.Usize, i.val = j → i'.val = j+1+e.pair.toNat → Step M D I look S relas old i i' l l e
+  step : ∀ i i' : Std.Usize, i.val = j → i'.val = j+1+e.pair.toNat → ∀ l, Ready l → ∃ l', Ready l' ∧ Step M D I look S relas old i i' l l' e
   more : Q j r e
 
 /-- **The turns for a whole table**, if each record is of type 0 or has a turn. `behind` says which records the turn before has taken: they need none. -/
-theorem All.of_table {l : L} {rs : List bald_elf_abi.Rela} {behind : Nat → Bool} {Q : Nat → bald_elf_abi.Rela → Effect → Prop} {stop : Std.Usize} (count : stop.val = rs.length)
+theorem All.of_table {Ready : L → Prop} {rs : List bald_elf_abi.Rela} {behind : Nat → Bool} {Q : Nat → bald_elf_abi.Rela → Effect → Prop} {stop : Std.Usize} (count : stop.val = rs.length)
     (table : ∀ (i : Std.Usize) r, rs[i.val]? = some r → bald_reloc_records.Relocations.at relas i = ok r)
     (each : ∀ j r, rs[j]? = some r → behind j = false → Apply.Quiet S r old.length ∧ loud r = false ∧ behind (j+1) = false ∨
-      ∃ e, Turning M D I look S relas old l rs Q j r e ∧ behind (j+1) = e.pair)
+      ∃ e, Turning M D I look S relas old Ready rs Q j r e ∧ behind (j+1) = e.pair)
     (single : ∀ j, behind j = true → behind (j+1) = false) :
-    ∀ (first : Std.Usize), first.val ≤ rs.length → behind first.val = false → ∃ es, All M D I look S relas stop old l (rs.filter loud).length first (rank rs first.val) l es ∧
-      ∀ e ∈ es, ∃ j r, first.val ≤ j ∧ rs[j]? = some r ∧ behind j = false ∧ behind (j+1) = e.pair ∧ Turning M D I look S relas old l rs Q j r e := by
-  intro first le free
-  induction left : rs.length-first.val using Nat.strong_induction_on generalizing first with
+    ∀ (first : Std.Usize), first.val ≤ rs.length → behind first.val = false → ∀ l, Ready l → ∃ l' es, Ready l' ∧ All M D I look S relas stop old l' (rs.filter loud).length first (rank rs first.val) l es ∧
+      ∀ e ∈ es, ∃ j r, first.val ≤ j ∧ rs[j]? = some r ∧ behind j = false ∧ behind (j+1) = e.pair ∧ Turning M D I look S relas old Ready rs Q j r e := by
+  intro first le free l ready
+  induction left : rs.length-first.val using Nat.strong_induction_on generalizing first l with
   | _ n ih =>
     by_cases done : first.val = rs.length
-    · refine ⟨[],?_,by simp⟩
+    · refine ⟨l,[],ready,?_,by simp⟩
       have all : rank rs first.val = (rs.filter loud).length := by unfold rank; rw [done,List.take_length]
       rw [all]
       exact .done (by omega)
@@ -101,9 +101,9 @@ theorem All.of_table {l : L} {rs : List bald_elf_abi.Rela} {behind : Nat → Boo
     have go (m : Nat) (fits : first.val+m ≤ rs.length) : ∃ k : Std.Usize, k.val = first.val+m := ⟨Std.Usize.ofNatCore (first.val+m) (by scalar_tac),by simp⟩
     rcases each _ _ at_ free with ⟨quiet,type,after⟩ | ⟨e,turn,after⟩
     · obtain ⟨k,is⟩ := go 1 (by omega)
-      obtain ⟨es,all,known⟩ := ih (rs.length-k.val) (by omega) k (by omega) (by rw [is]; exact after) rfl
+      obtain ⟨l',es,ready',all,known⟩ := ih (rs.length-k.val) (by omega) k (by omega) (by rw [is]; exact after) l ready rfl
       rw [is,rank_next at_,type] at all
-      exact ⟨es,.skip (by omega) (table first _ at_) quiet is all,fun e mem => by obtain ⟨j,r,low,rest⟩ := known e mem; exact ⟨j,r,by omega,rest⟩⟩
+      exact ⟨l',es,ready',.skip (by omega) (table first _ at_) quiet is all,fun e mem => by obtain ⟨j,r,low,rest⟩ := known e mem; exact ⟨j,r,by omega,rest⟩⟩
     · have fits : first.val+(1+e.pair.toNat) ≤ rs.length := by
         cases p : e.pair with
         | false => simp only [Bool.toNat_false]; omega
@@ -112,11 +112,12 @@ theorem All.of_table {l : L} {rs : List bald_elf_abi.Rela} {behind : Nat → Boo
           have := (List.getElem?_eq_some_iff.mp there).1
           simp only [Bool.toNat_true]; omega
       obtain ⟨k,is⟩ := go _ fits
-      obtain ⟨es,all,known⟩ := ih (rs.length-k.val) (by omega) k (by omega) (by
+      obtain ⟨l1,ready1,one⟩ := turn.step first k rfl (by omega) l ready
+      obtain ⟨l',es,ready',all,known⟩ := ih (rs.length-k.val) (by omega) k (by omega) (by
         rw [is]
         cases p : e.pair with
         | false => rw [p] at after; exact after
-        | true => rw [p] at after; exact single _ after) rfl
+        | true => rw [p] at after; exact single _ after) l1 ready1 rfl
       have next : rank rs k.val = e.record+1+e.pair.toNat := by
         rw [is,turn.record]
         cases p : e.pair with
@@ -126,9 +127,9 @@ theorem All.of_table {l : L} {rs : List bald_elf_abi.Rela} {behind : Nat → Boo
           simp only [Bool.toNat_true]
           rw [show first.val+(1+1) = first.val+1+1 by omega,rank_next there,rank_next at_,turn.loud,some_]; rfl
       rw [next] at all
-      refine ⟨e :: es,?_,?_⟩
+      refine ⟨l',e :: es,ready',?_,?_⟩
       · rw [← turn.record]
-        exact .step (by omega) (turn.step first k rfl (by omega)) all
+        exact .step (by omega) one all
       · refine List.forall_mem_cons.mpr ⟨⟨_,_,Nat.le_refl _,at_,free,after,turn⟩,fun x mem => ?_⟩
         obtain ⟨j,r,low,rest⟩ := known x mem
         exact ⟨j,r,by omega,rest⟩
@@ -152,15 +153,15 @@ theorem row_at {rs : List bald_elf_abi.Rela} {d : Contribution} (rows : d.relocs
 
 /-- **Bald's loop leaves a section that the claim accepts**, given one statement for each record of the table: it is of type 0, belongs to the one before it (`behind`), or has a turn, in a part
 (`span`) of the section that no other record has, and the claim accepts what the turn leaves (`good`). -/
-theorem table_right {l : L} {rs : List bald_elf_abi.Rela} {behind : Nat → Bool} {Q : Nat → bald_elf_abi.Rela → Effect → Prop} {span : Nat → Nat × Nat} {first stop : Std.Usize} (start : first.val = 0) (count : stop.val = rs.length)
+theorem table_right {Ready : L → Prop} {l : L} (ready : Ready l) {rs : List bald_elf_abi.Rela} {behind : Nat → Bool} {Q : Nat → bald_elf_abi.Rela → Effect → Prop} {span : Nat → Nat × Nat} {first stop : Std.Usize} (start : first.val = 0) (count : stop.val = rs.length)
     (table : ∀ (i : Std.Usize) r, rs[i.val]? = some r → bald_reloc_records.Relocations.at relas i = ok r)
     (each : ∀ j r, rs[j]? = some r → behind j = false → Apply.Quiet S r old.length ∧ loud r = false ∧ behind (j+1) = false ∨
-      ∃ e, Turning M D I look S relas old l rs (fun j r e => e.part = span j ∧ Q j r e) j r e ∧ behind (j+1) = e.pair)
+      ∃ e, Turning M D I look S relas old Ready rs (fun j r e => e.part = span j ∧ Q j r e) j r e ∧ behind (j+1) = e.pair)
     (free : behind 0 = false) (single : ∀ j, behind j = true → behind (j+1) = false)
     (apart : ∀ j j' r r', rs[j]? = some r → rs[j']? = some r' → loud r = true → loud r' = true → behind j = false → behind j' = false → j ≠ j' → Apart (span j) (span j'))
     (s : Slice Std.U8) (big : Apply.Roomy s) (copied : s.val = old) :
-    ∃ u : Slice Std.U8, bald_output_apply_x86_64_section.run M D I look S l s relas first stop = ok (.Ok false, l, u) ∧ u.val.length = old.length ∧
-      (∀ j r, rs[j]? = some r → loud r = true → behind j = false → ∃ e, Turning M D I look S relas old l rs (fun j r e => e.part = span j ∧ Q j r e) j r e ∧ e.holds u.val) ∧
+    ∃ (l' : L) (u : Slice Std.U8), Ready l' ∧ bald_output_apply_x86_64_section.run M D I look S l s relas first stop = ok (.Ok false, l', u) ∧ u.val.length = old.length ∧
+      (∀ j r, rs[j]? = some r → loud r = true → behind j = false → ∃ e, Turning M D I look S relas old Ready rs (fun j r e => e.part = span j ∧ Q j r e) j r e ∧ e.holds u.val) ∧
       (∀ q, (∀ j r, rs[j]? = some r → loud r = true → behind j = false → Outside (span j) q) → u.val[q]? = old[q]?) ∧
       ∀ (c : Case) (i base p : Nat) (start : Option Nat) (keeps : Key → Bool), (c.data i).relocs.toList = (rs.filter loud).map row → (c.data i).size = old.length →
         (∀ q (h : q < old.length), Relr.Elf.bytes (c.data i).data q = old[q].val) → SectionMeans.Placed c (c.data i) base p →
@@ -168,11 +169,11 @@ theorem table_right {l : L} {rs : List bald_elf_abi.Rela} {behind : Nat → Bool
         (∀ n < (c.data i).relocs.size, SectionMeans.anchors c c.program.atoms[i]!.file (c.data i).relocs[n]! = true →
           ∃ t, c.access base c.program.atoms[i]!.file (c.data i) (c.data i).relocs[n]! (c.data i).relocs[n+1]? none = some t ∧ t.start = start) →
         ((∀ n < (c.data i).relocs.size, SectionMeans.anchors c c.program.atoms[i]!.file (c.data i).relocs[n]! = false) → start = none) →
-        (∀ j r e, rs[j]? = some r → behind j = false → Turning M D I look S relas old l rs (fun j r e => e.part = span j ∧ Q j r e) j r e → e.holds u.val → (c.data i).relocs[e.record]! = row r →
+        (∀ j r e, rs[j]? = some r → behind j = false → Turning M D I look S relas old Ready rs (fun j r e => e.part = span j ∧ Q j r e) j r e → e.holds u.val → (c.data i).relocs[e.record]! = row r →
           Right c base c.program.atoms[i]!.file (c.data i) (SectionMeans.origin c base c.program.atoms[i]!.file (c.data i) start) keeps old u.val e) →
         (∀ w ∈ c.view.writes c.bytes, w.1+w.2 ≤ base ∨ base+(c.data i).size ≤ w.1 ∨
           ∃ j r, rs[j]? = some r ∧ loud r = true ∧ behind j = false ∧ (row r).code ≠ 35 ∧ base+(row r).offset = w.1 ∧ (row r).offset+w.2 ≤ (span j).1+(span j).2) → c.holds i base = true := by
-  obtain ⟨es,all,known⟩ := All.of_table count table each single first (by omega) (by rw [start]; exact free)
+  obtain ⟨l',es,ready',all,known⟩ := All.of_table count table each single first (by omega) (by rw [start]; exact free) l ready
   have zero : rank rs first.val = 0 := by rw [start]; rfl
   rw [zero] at all
   have separate : es.Pairwise fun a b => Apart a.part b.part := by
@@ -187,7 +188,7 @@ theorem table_right {l : L} {rs : List bald_elf_abi.Rela} {behind : Nat → Bool
     omega
   -- A record that has its own turn is the first one of an effect.
   have mine {j : Nat} {r : bald_elf_abi.Rela} (at_ : rs[j]? = some r) (some_ : loud r = true) (alone : behind j = false) :
-      ∃ e ∈ es, e.record = rank rs j ∧ Turning M D I look S relas old l rs (fun j r e => e.part = span j ∧ Q j r e) j r e := by
+      ∃ e ∈ es, e.record = rank rs j ∧ Turning M D I look S relas old Ready rs (fun j r e => e.part = span j ∧ Q j r e) j r e := by
     have low : rank rs j < (rs.filter loud).length := (List.getElem?_eq_some_iff.mp (rank_at at_ some_)).1
     rcases all.records.2.2 (rank rs j) (Nat.zero_le _) low with ⟨e,me,is⟩ | ⟨e,me,pair,is⟩
     · obtain ⟨j',r',_,at',_,_,turn⟩ := known e me
@@ -201,7 +202,7 @@ theorem table_right {l : L} {rs : List bald_elf_abi.Rela} {behind : Nat → Bool
       obtain rfl : j'+1 = j := rank_one next at_ some2 some_ step
       exact absurd (alone.symm.trans (after.trans pair)) (by decide)
   obtain ⟨u,run,size,holds,rest,right⟩ := all.right separate s big copied
-  refine ⟨u,run,size,fun j r at_ some_ alone => ?_,fun q out => rest q fun e mem => ?_,fun c i base p start keeps rows wide data placed there starts alone good loader => ?_⟩
+  refine ⟨l',u,ready',run,size,fun j r at_ some_ alone => ?_,fun q out => rest q fun e mem => ?_,fun c i base p start keeps rows wide data placed there starts alone good loader => ?_⟩
   · obtain ⟨e,me,_,turn⟩ := mine at_ some_ alone
     exact ⟨e,turn,holds e me⟩
   · obtain ⟨j,r,_,at_,alone,_,turn⟩ := known e mem

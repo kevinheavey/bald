@@ -1,4 +1,5 @@
 import ImageStageEdges
+import ImageStageMapped
 
 /-! Two files for which all assumptions of `edges` hold at once, both with code, data and `.bss`: a static program with a table of resolvers, whose code
 uses every name of the linker there, and a library with a dynamic section and slots. -/
@@ -137,6 +138,13 @@ theorem static_edges : ∃ f, File.open bytes (some (0x4000f0,0x400108)) = .ok f
   · intro none_
     have : result.seat input [.startupRelocations] = some ⟨0x4000f0,240,24⟩ := by rfl
     rw [this] at none_; cases none_
+
+/-- The table of resolvers is in the file as a whole. -/
+theorem startup_mapped : Relr.Mapping.mapRange (result.image.headers.map (·.1)) bytes.size 0x4000f0 24 = some 240 :=
+  room_mapped (q := input.setting) (rooms := result.rooms) (i := result.image) (lead := [(0x6474e550,2)]) (r := {name := ".rela.dyn",size := 24,align := 8}) (p := ⟨0x4000f0,240,24⟩)
+    (by decide_cbv) (by decide +kernel) (by decide +kernel) (by decide +kernel) (List.mem_of_getElem? (i := 1) rfl) rfl (by decide)
+
+#print axioms startup_mapped
 
 /-! ## A library -/
 

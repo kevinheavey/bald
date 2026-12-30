@@ -1,6 +1,7 @@
 import RunForward
 import ReadTags
 import DynamicTagsCases
+import OpenedTags
 
 /-! The dynamic section of a library, from what layout records to what a loader reads in the file. The command is
 `ld.bfd -shared -soname m -rpath /x -z now -z origin -Bsymbolic` with the libraries `a` and `b`. Section `n` is at 100n. -/
@@ -121,9 +122,14 @@ theorem right (q : SystemLink.Stages.Rows) : (∀ part ∈ ["needed libraries","
   rw [first] at all
   exact all.part
 
+/-- The file has relocations and a PLT, but no packed relocations. -/
+theorem tables_whole : View.Whole expected 7 8 9 24 ∧ View.Whole expected 36 35 37 8 ∧ View.Whole expected 23 2 20 7 :=
+  OpenedTags.whole (t := loaded) (l := library) (s := sections) (shared := true) (init := some 77#u64) (fini := some 78#u64) tags_.symm rfl
+
 #print axioms written
 #print axioms all_known
 #print axioms read
 #print axioms told
 #print axioms right
+#print axioms tables_whole
 end DynamicTagsExample

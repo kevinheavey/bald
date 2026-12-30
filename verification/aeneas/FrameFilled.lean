@@ -113,31 +113,28 @@ structure Mapped (c : Case) (base p size hdr at_ rows : Nat) : Prop where
 
 section
 open FrameSections (bytes place)
-open FrameStored (IsFile)
-open bald_output_apply_eh (write_eh_frame)
 variable {σ : Type} [bald_output_apply_eh.Foreign σ] [bald_output_apply_eh.Calls σ]
 variable {τ : Type} [_root_.bald_output_eh_record.Foreign τ] [_root_.bald_output_eh_record.Calls τ]
 
 /-- **After `write_eh_frame`, the condition of the claim holds**, if each record is what the claim calls it (`Record`). `list` says at which addresses the
 records of the inputs are, and `has` that they are among those of the section. -/
-theorem filled_lists {par : bald_par.Par} {cache : bald_output_apply_eh.bald_input_cache_state.CacheRecorder (σ := σ)} {preserve : Bool} {out image : FrameSections.Image}
-    {files : Slice (bald_output_apply_eh.bald_input_types.ObjectFile (σ := σ))} {layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)}
-    {osec hdr : bald_output_apply_eh.bald_layout_merge_types.OutputSection (σ := σ)} {c : _root_.bald_output_eh_record.FragContext (σ := τ)}
-    (given : FrameBody.Given par cache out files layout osec hdr c) {S : Frag → List Std.U8 → Prop} {new : Frag → Rows} {wrong : Frag → Prop} {own : List Frag}
+theorem filled_lists
+    {layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)}
+    {osec : bald_output_apply_eh.bald_layout_merge_types.OutputSection (σ := σ)} {c : _root_.bald_output_eh_record.FragContext (σ := τ)}
+    (left : FrameBody.Left cs layout osec c hdr hdrAt) {S : Frag → List Std.U8 → Prop} {new : Frag → Rows} {wrong : Frag → Prop} {own : List Frag}
     (asked : FrameBody.Asked layout c own S new wrong) (owned : FrameBody.Own layout osec c.layout.eh.frags.val own S new)
-    (low : osec.addr.val+layout.eh.base.val < 2^63 ∧ hdr.addr.val+4 < 2^63 ∧ ∀ r ∈ (c.layout.eh.frags.val ++ own).flatMap new, r.1.val < 2^63 ∧ r.2.val < 2^63)
-    (ran : write_eh_frame par cache preserve out files layout = ok (.Ok (),image)) {cs : Case} (file : IsFile cs.bytes (bytes image))
-    (mapped : Mapped cs (osec.addr.val+layout.eh.base.val) (place osec+layout.eh.base.val) layout.eh.size.val hdr.addr.val (place hdr) layout.eh.fde_count.val)
+    (low : osec.addr.val+layout.eh.base.val < 2^63 ∧ ∀ r ∈ (c.layout.eh.frags.val ++ own).flatMap new, r.1.val < 2^63 ∧ r.2.val < 2^63)
+    (mapped : Mapped cs (osec.addr.val+layout.eh.base.val) (place osec+layout.eh.base.val) layout.eh.size.val hdr hdrAt layout.eh.fde_count.val)
     {xs : List Piece} (records : List.Forall₂ (Record cs (osec.addr.val+layout.eh.base.val) (place osec+layout.eh.base.val) S new (c.layout.eh.frags.val ++ own)) (c.layout.eh.frags.val ++ own) xs)
     (lined : Lined 0 (c.layout.eh.frags.val ++ own)) (length : layout.eh.size.val = total xs+4) (disjoint : Disjoint (spans xs)) {l : Listing} {ds : List Described}
     (list : l.length = ds.length) (written_ : Parts cs (osec.addr.val+layout.eh.base.val) (place osec+layout.eh.base.val) S (c.layout.eh.frags.val ++ own) → ∀ x ∈ ds.zip l, Listing.written cs x.1 x.2 = true)
     (has : ∀ x ∈ ds.zip l, ∃ code, Listing.codeOf cs x.1 = some code ∧ ⟨code,x.1.size,x.2⟩ ∈ spans xs)
     (starts : cs.options.static = true → ∀ x ∈ cs.present, SystemLink.Frames.named (cs.data x.1) = true →
       Starts cs (osec.addr.val+layout.eh.base.val) (place osec+layout.eh.base.val) xs (ds.zip l) x.1 x.2) : l.Lists cs ds := by
-  obtain ⟨body,table,size,holds,each,zeros,perm,strict,tabled,_,_⟩ := FrameBody.body_written given asked owned low ran
+  obtain ⟨body,size,holds,each,zeros,index⟩ := left asked owned low.1 low.2
   have region : Region cs (osec.addr.val+layout.eh.base.val) (place osec+layout.eh.base.val) body :=
     ⟨fun k m le => mapped.near k m (by omega),fun k m le => mapped.still k m (by omega),
-      fun k lt => file _ _ (holds k _ (List.getElem?_eq_getElem lt)),by rw [size]; exact mapped.fixed⟩
+      fun k lt => holds k _ (List.getElem?_eq_getElem lt),by rw [size]; exact mapped.fixed⟩
   have count := records.length_eq
   have at_ (i : Nat) (h : i < (c.layout.eh.frags.val ++ own).length) : ((c.layout.eh.frags.val ++ own)[i]).out_off.val = total (xs.take i) := by simpa using lined_at lined records i h
   obtain ⟨laid,backs,held,parts⟩ := filled region records lined (by omega) each fun k ge lt => zeros k (by omega) fun f m inside => by
@@ -153,10 +150,11 @@ theorem filled_lists {par : bald_par.Par} {cache : bald_output_apply_eh.bald_inp
   have many : (spans xs).length = layout.eh.fde_count.val := by
     rw [← asked.count]; simpa [numbers] using (congrArg List.length rows).symm
   refine lists_of_filled list ⟨laid,backs,held,disjoint,written_ parts,has⟩ (fun wanted => ?_) starts
+  obtain ⟨table,perm,strict,tabled⟩ := index wanted
   obtain ⟨s,segment,isHdr,near,room⟩ := mapped.header wanted
   refine ⟨mapped.machine,s,_,osec.addr.val+layout.eh.base.val,segment,near,by rw [many]; exact room,?_⟩
   rw [isHdr,← table_ordered rows perm strict]
-  exact tabled _ file
+  exact tabled
 end
 
 #print axioms filled_lists

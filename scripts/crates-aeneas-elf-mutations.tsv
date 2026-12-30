@@ -534,6 +534,8 @@ HeaderRelroZero	output-program-headers	src/lib.rs	if row.p_filesz == 0 {	if row.
 HeaderStack	output-program-headers	src/lib.rs	{ PF_R | PF_W | PF_X } else { PF_R | PF_W }	{ PF_R | PF_W } else { PF_R | PF_W | PF_X }	some [(7, 4, 8192, 8), (1685382481, 6, 0, 16), (0, 0, 0, 0)]	some [(7, 4, 8192, 8), (1685382481, 7, 0, 16), (0, 0, 0, 0)]	HeaderRows	segments
 HeaderCount	output-program-headers	src/lib.rs	if rows.len() as u64 != real_phnum {	if (rows.len() as u64) < real_phnum {	none	some [(7, 4, 8192, 8), (1685382481, 6, 0, 16), (0, 0, 0, 0)]	HeaderRows	headers
 HeaderSizes	output-program-headers	src/lib.rs	e_phoff: if phnum == 0 { 0 } else { ehdr_len },	e_phoff: if phnum == 0 { 0 } else { phdr_len },	some (64, 56, 3, 9, 8)	some (56, 56, 3, 9, 8)	HeaderBytes	wrote
+HeaderMoves	output-program-headers	src/lib.rs	e_type: if layout.pie { 3 } else { ET_EXEC },	e_type: if layout.pie { 1 } else { ET_EXEC },	some 3	some 1	UsualFile	written
+HeaderStays	output-program-headers	src/lib.rs	is_some_and(|vaddr| vaddr != 0)	is_some_and(|vaddr| vaddr == 0)	some 3	some 2	UsualFile	written
 HeaderOrder	output-program-headers	src/lib.rs	push(out, layout, table_row(layout)?);	table_row(layout)?;	some [(6, 4, 64, 280), (1, 4, 0, 512), (7, 4, 8192, 8), (1685382481, 6, 0, 0), (0, 0, 0, 0)]	none	HeaderRows	segments
 SectionStrings	output-section-headers	src/lib.rs	let at = bytes.len() as u32;	let at = bytes.len() as u32 + 1;	some ([0, 46, 116, 0, 46, 115, 121, 109, 116, 97, 98, 0], [1], some 4, some 12, 20)	some ([0, 46, 116, 0, 46, 115, 121, 109, 116, 97, 98, 0], [2], some 5, some 13, 21)	SectionNames	names
 SectionOffsets	output-section-headers	src/lib.rs	{ 4 } else { 2 }	{ 3 } else { 2 }	some (4137, 4168, 4488)	some (4137, 4168, 4424)	SectionPlan	sized
@@ -569,7 +571,7 @@ GnuStatement	layout-bin-serial	layout-script-types:src/lib.rs	|| DEFAULT && bald
 GnuEmpty	layout-bin-serial	layout-section-init:src/lib.rs	(left_type == SHT_NOBITS) == (right_type == SHT_NOBITS)	(left_type == SHT_NOBITS) != (right_type == SHT_NOBITS)	some [0, 1, 1]	some [0, 0, 0]	OutputLookup	compatible_exact
 StoreFlags	layout-bin-serial	layout-bin-types:src/flags.rs	osec.flags |= flags & (SHF_ALLOC | SHF_WRITE	osec.flags = flags & (SHF_ALLOC | SHF_WRITE	some 3	some 1	StoreInput	add_exact
 StoreKind	layout-bin-serial	src/lib.rs	SHF_TLS != 0 && output.inputs.any()	SHF_TLS != 0 && !output.inputs.any()	some false	some true	StoreInput	store_kind
-StoreEnds	layout-bin-serial	src/lib.rs	SHF_TLS != 0 && output.inputs.any()	SHF_TLS != 0 || output.inputs.any()	some true	some false	BinnerEnds	serial_ends
+StoreEnds	layout-bin-serial	src/lib.rs	SHF_TLS != 0 && output.inputs.any()	SHF_TLS != 0 || output.inputs.any()	some true	some false	StoreInput	store_exact
 LldType	layout-bin-serial	layout-section-init:src/lld.rs	if section.sh_type != sh_type {	if section.sh_type == sh_type {	some [1]	some [8]	StoreLld	lld_rule
 RunFlags	layout-bin-serial	src/runs.rs	output.flags |= run.flags & !SHF_MERGE;	output.flags ^= run.flags & !SHF_MERGE;	some 3	some 1	RunLoop	run_took
 RunType	layout-bin-serial	src/runs.rs	.sh_type == sh_type	.sh_type != sh_type	some [1]	some [8]	RunLookup	lld_same
@@ -600,6 +602,7 @@ HostedSize	layout-bin-hosted	src/lib.rs	        osec.size = 0;	        osec.size
 HostedAlign	layout-bin-hosted	src/lib.rs	align: osec.align.max(1)	align: osec.align	some [(8, 1), (12, 4)]	some [(8, 0), (12, 4)]	HostedAside	set_aside_ok
 CommonStep	layout-common-storage	src/lib.rs	offsets.push((global, offset));	offsets.push((global, end));	some ([64, 128, 172], 174, 128)	some ([17, 95, 171], 174, 128)	CommonPack	pack_exact
 CommonAlign	layout-common-storage	src/lib.rs	max_align = max_align.max(align);	max_align = align;	some ([64, 128, 172], 174, 128)	some ([64, 128, 172], 174, 4)	CommonPack	pack_exact
+SpecialText	layout-script-flags	src/lib.rs	filter(|(_, section)| section.name.as_ref() == b".text");	filter(|(_, section)| section.name.as_ref() != b".text");	some 1	some 0	SpecialText	text_exact
 CommonBlock	layout-common-storage	src/lib.rs	pack(commons, output.size, offsets)?;	pack(commons, 0, offsets)?;	some ([64, 128, 172], 174, 128)	some ([0, 128, 172], 174, 128)	CommonBlock	block_exact
 NameOrder	layout-default-names	src/lib.rs	section_prefix(name, &OUTPUT.data_rel_ro)	section_prefix(name, &OUTPUT.bss)	[".data.rel.ro", ".data", ".datax"]	[".data", ".data", ".datax"]	OutputNames	collector_exact
 NameKind	layout-default-names	src/lib.rs	b"tb" => Some(Collected::Tbss)	b"tb" => Some(Collected::Tdata)	[".tbss", ".text", ".gnu.linkonce.q.x"]	[".tdata", ".text", ".gnu.linkonce.q.x"]	OutputNames	collector_exact
@@ -629,6 +632,10 @@ SectionCallee	output-apply-x86-64-section	src/row.rs	Operands { symbol: self.wea
 LibraryCall	output-apply-x86-64-section	output-apply-x86-64:src/tls.rs	|| shared_initial_exec(input) {	|| !shared_initial_exec(input) {	some [255, 16]	some [102, 144]	ApplyTlsWritten	descriptor_call_kept
 LibraryBranch	output-apply-x86-64-section	output-apply-x86-64:src/basic.rs	|| input.rtype != bald_elf_types::R_X86_64_PC32	|| input.rtype == bald_elf_types::R_X86_64_PC32	some false	none	LibraryKinds	Sent.handled
 LibraryBlock	output-apply-x86-64-section	output-apply-x86-64:src/tls.rs	&& counts_from_thread_pointer(input)	|| counts_from_thread_pointer(input)	some 1	none	SharedExample	shared_right
+LibraryLoader	output-apply-x86-64-section	src/lib.rs	if dynamic.shared { Some(dynamic) } else { None }	if dynamic.shared { None } else { Some(dynamic) }	some true	some false	ApplyImage	new_whole
+LibraryGlobal	output-apply-x86-64-section	output-apply-x86-64:src/lib.rs	self.sym_idx.checked_sub(self.obj.first_global)?	self.sym_idx.checked_sub(0)?	some true	none	LibraryKinds	own_local
+OffsetRange	output-apply-x86-64-section	output-apply-x86-64:src/tls.rs	input.range_error::<INSPECT>(what)?;	let _ = input.range_error::<INSPECT>(what);	some false	some true	ApplyTlsRefuse	put_refused
+MergedAddend	output-apply-x86-64-section	src/row.rs	symbol: merged as i64, addend: 0 }	symbol: merged as i64, addend: rela.r_addend }	some [52, 18, 0, 0]	some [57, 18, 0, 0]	ApplyMerged	merged_written
 ApplySlot	output-apply-x86-64-section	output-apply-x86-64:src/tls.rs	(0x03, 0x05)	(0x03, 0x80)	some [100, 72, 139, 4, 37, 0, 0, 0, 0, 72, 3, 5]	some [100, 72, 139, 4, 37, 0, 0, 0, 0, 72, 3, 128]	ApplyTls	gd_small
 ApplyLarge	output-apply-x86-64-section	output-apply-x86-64:src/tls.rs	dst[off + 13..off + 19]	dst[off + 12..off + 18]	some [204, 204, 204, 204, 102, 15, 31, 68, 0, 0, 204]	some [204, 204, 204, 102, 15, 31, 68, 0, 0, 204, 204]	ApplyTls	gd_large
 ApplyFits	output-apply-x86-64-section	src/row.rs	    end <= dst.len()	    end < dst.len()	some [true, false]	some [false, false]	ApplyRow	store_written
@@ -948,6 +955,7 @@ OpenGlobals	resolve-shard-state	src/lib.rs	if global.rank == RANK_UNDEF {	if glo
 StrongOnly	undefined-diagnose	undefined-collect:src/candidates.rs	let strong = global.strong_ref().is_some();	let strong = global.strong_ref().is_none();	some [1]	some [2]	UndefinedCandidates	needed
 FoundUses	undefined-diagnose	undefined-collect:src/lib.rs	if dead || in_dead_record(&records, relocation.r_offset) {	if !dead || in_dead_record(&records, relocation.r_offset) {	some [(1, 0, 24)]	some []	FoundReferences	uses_found
 SettledNames	resolve-assign	src/order.rs	if !wanted {	if wanted {	some [true, true, true, false]	some [false]	OrderedNames	settled
+SettledSights	resolve-assign	src/lib.rs	fn define_by_linker(global: &mut Global<'_>) {	fn define_by_linker(global: &mut Global<'_>) { global.visibility = 1;	some [0, 0, 0, 0]	some [1, 1, 1, 0]	SettledVisible	settled_steady
 ApplyDeferred	output-apply-x86-64-section	input-types:src/lib.rs	if flags & symbol_flags::DEFERRED != 0 { None }	if flags & symbol_flags::MERGE != 0 { None }	[some none, some (some 5)]	[some (some 5), some (some 5)]	ApplyDeferred	value_deferred
 VerdictLive	undefined-diagnose	src/verdict.rs	&& uses.live.is_none()	&& uses.live.is_some()	[some 1, some 3]	[some 3, some 1]	UndefinedVerdict	live_refused
 JoinedPlaces	undefined-diagnose	undefined-collect:src/lib.rs	let limit = if ld_lld { 3 } else { 6 };	let limit = if ld_lld { 3 } else { 1 };	some (0, 2)	some (0, 1)	JoinedUses	join_exact
@@ -1198,9 +1206,15 @@ CommonTwice	layout-dyn-select	src/selection.rs	|| state.replaced_commons.contain
 WeakAfterReplaced	layout-dyn-select	layout-dyn-demand:src/lib.rs	self.replaced_commons.remove(name);	if strong { self.replaced_commons.remove(name); }	some true	some false	WantedNames	applied
 DefinitionAfterDemand	layout-dyn-select	layout-dyn-demand:src/lib.rs	self.unresolved.remove(name);	if !strong { self.unresolved.remove(name); }	some false	some true	WantedNames	applied
 ListedVersions	layout-dyn-select	layout-dyn-demand:src/provided.rs	pair == b"@@"	pair == b"@c"	some 1	some 0	WantedNames	applied
-RecordUnique	layout-dyn-sections	src/lib.rs	gnu_flags_1: policy.gnu_flags_1,	gnu_flags_1: policy.dt_flags_1,	some 1	some 136	LayoutRecord	recorded
-RecordNow	layout-dyn-sections	src/lib.rs	policy.now || irelative_alone,	irelative_alone,	some 9	some 1	LayoutRecord	recorded
-RecordCount	layout-dyn-sections	src/lib.rs	let relacount = plan.counts.relative - relr_relative;	let relacount = plan.counts.relative + relr_relative;	some 3	some 17	LayoutRecord	recorded
+FlagsNegative	layout-build-options	layout-dyn-init:src/lib.rs	GotEntry::TpOffAt(..) | GotEntry::NegTpOff(_)	GotEntry::TpOffAt(..)	(16, 0)	(0, 0)	DynamicFlags	flags_exact
+FlagsArm	layout-build-options	layout-dyn-init:src/lib.rs	&& (lld || !arch.is_aarch64())	&& (lld || arch.is_aarch64())	(0, 0)	(16, 0)	DynamicFlags	flags_exact
+FlagsPic	layout-build-options	layout-dyn-init:src/lib.rs	let gnu_pic = !lld	let gnu_pic = lld	(16, 134217728)	(0, 134217728)	DynamicFlags	flags_exact
+FlagsKeep	layout-build-options	layout-dyn-init:src/lib.rs	match shared || lld {	match lld {	(16, 255)	(16, 151)	DynamicFlags	flags_exact
+OptionList	layout-build-options	src/lib.rs	&& (opts.symbols.dynamic_list.is_none() || opts.dynamic.lld_exports),	&& (opts.symbols.dynamic_list.is_some() || opts.dynamic.lld_exports),	some false	some true	RecordFlags	passed
+OptionSymbolic	layout-build-options	src/lib.rs	symbolic: (opts.image.shared || opts.dynamic.lld_exports)	symbolic: opts.dynamic.lld_exports	some true	some false	RecordFlags	passed
+RecordUnique	layout-build-options	layout-dyn-sections:src/lib.rs	gnu_flags_1: policy.gnu_flags_1,	gnu_flags_1: policy.dt_flags_1,	some 1	some 136	LayoutRecord	recorded
+RecordNow	layout-build-options	layout-dyn-sections:src/lib.rs	policy.now || irelative_alone,	irelative_alone,	some 9	some 1	LayoutRecord	recorded
+RecordCount	layout-build-options	layout-dyn-sections:src/lib.rs	let relacount = plan.counts.relative - relr_relative;	let relacount = plan.counts.relative + relr_relative;	some 3	some 17	LayoutRecord	recorded
 StaticIfuncAddend	layout-dyn-got	src/static_ifunc.rs	relocation.r_addend == 0	relocation.r_addend != 0	some 2	some 1	StaticIfunc	counted
 StaticIfuncType	layout-dyn-got	src/static_ifunc.rs	relocation.rtype() == bald_elf_types::R_X86_64_64	relocation.rtype() != bald_elf_types::R_X86_64_64	some 2	some 1	StaticIfunc	counted
 LoaderIfuncAll	output-dyn-relocs	src/lib.rs	layout.put(out, offset, igot.record(index, r_irelative(layout.arch), resolver))?;	if index > 0 { layout.put(out, offset, igot.record(index, r_irelative(layout.arch), resolver))?; }	some [(0, 40), (7, 48), (0, 72)]	some [(0, 40), (7, 24), (0, 96)]	LoaderIfunc	written_dyn

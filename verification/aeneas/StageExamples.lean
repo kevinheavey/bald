@@ -14,9 +14,9 @@ open LinkResolve hiding Common Demand
 open bald_output_apply_types
 set_option maxRecDepth 100000
 
-/-- **Each section has one row** in Bald's tables. -/
-theorem rows_numbered : Numbered sections match_ binding decoded.1 := by
-  refine numbered_of_rows (us := files) same_files (ps := decoded.2.1) ⟨⟨[],decoded.2.2,rfl,decodes⟩⟩ ⟨fun file sec p row => ?_,fun file sec p row _ => ?_,fun n k off v spelt mem known spells => ?_⟩
+/-- Bald's tables have rows for sections with contents and for the COMMON symbol only. -/
+theorem rowed_ : Rowed sections match_ binding files [first,second] decoded.1 decoded.2.1 := by
+  refine ⟨fun file sec p row => ?_,fun file sec p row _ => ?_,fun n k off v spelt mem known spells => ?_⟩
   · simp only [sections] at row
     split at row <;> first | decide | cases row
   · obtain ⟨r0,r1,r2,r3,r4,r5⟩ := real
@@ -38,6 +38,20 @@ theorem rows_numbered : Numbered sections match_ binding decoded.1 := by
     subst spells
     obtain ⟨d,found,id,v,z⟩ := winner names.2.1
     exact ⟨8#u64,8#u64,d,found,v,z,by rw [id]; decide +kernel,part 5,List.getElem_mem _,p5.1.trans id.symm,p5.2.2.2.1,p5.2.2.2.2.2.1,by rw [p5.2.2.2.2.1]; rfl⟩
+
+/-- **Each section has one row** in Bald's tables. -/
+theorem rows_numbered : Numbered sections match_ binding decoded.1 := by
+  obtain ⟨t,knows,scanned,every⟩ := known
+  have := ArrangeClaims.numbered (o := sections) knows fun opt i ps offers read => by
+    obtain ⟨rfl,rfl⟩ := one_reading offers read; exact rowed_
+  rwa [(program knows.selects).2.2] at this
+
+/-- **Stage 83 holds for this link**: some plan has all that the stage asks for. -/
+theorem stage_met : ∃ (t : Target) (stored joined : List Nat) (place : Nat → Nat × Nat), Selects demand t ∧ Mixes t stored ∧ ∀ g : Plan, g.stored = stored →
+    (∀ id, ¬g.divided id → g.place id = place id ∧ (id ∈ g.joined ↔ id ∈ joined)) → Merged sections match_ binding t g → Arranged demand [] sections match_ binding t g := by
+  obtain ⟨t,knows,scanned,every⟩ := known
+  obtain ⟨a,b,c,h⟩ := ArrangeClaims.whole understood knows scanned (ran knows.selects)
+  exact ⟨t,a,b,c,knows.selects,h⟩
 
 /-- The code of the first file is part of the program, and not thread-local. -/
 theorem code_selected : ∃ t, Selects demand t ∧ part 0 ∈ t.job.parts ∧ isTls (part 0).flags = false := by
@@ -118,6 +132,7 @@ theorem owners_kept : (∃ start, (winners decoded.1).find (key demand.request.o
 
 #print axioms owners_kept
 #print axioms rows_numbered
+#print axioms stage_met
 #print axioms code_selected
 #print axioms spots_found
 #print axioms layout_found

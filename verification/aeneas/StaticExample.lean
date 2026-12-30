@@ -1,4 +1,4 @@
-import WholeKinds
+import WholeStops
 import PlainProgram
 import FieldsExample
 import ForeignFields
@@ -10,14 +10,18 @@ open Aeneas Aeneas.Std Result bald_output_apply_x86_64_section bald_output_apply
 namespace StaticExample
 open SystemLink SystemLink.Meaning FieldsExample
 
-/-- Foreign values without content. No section lost bytes, and nothing is wrong with the record of type 0. -/
+/-- Foreign values without content. Errors have a text. No section lost bytes, and nothing is wrong with the record of type 0. -/
 inductive Still
 local instance (priority := high) : Foreign Still := by constructor <;> exact Unit
 local instance (priority := high) : ForeignCalls Still := by
   constructor
   foreign_fn bald_layout_placement.Deletions.is_empty => fun _ => ok true
   foreign_fn bald_reloc_recovery.preflight.none => fun _ _ _ _ => ok (.Ok ())
+  foreign_fn bald_output_apply_x86_64_errors.located_reloc_err => fun _ _ _ _ _ _ => ok ()
+  foreign_fn bald_output_apply_errors.reloc_err => fun _ _ _ _ => ok ()
   all_goals intros; exact fail .panic
+
+theorem speaks : Apply.Speaks Still := ⟨fun _ _ _ _ _ _ => ⟨(),rfl⟩,fun _ _ _ _ => ⟨(),rfl⟩⟩
 
 def before : List Std.U8 := PlainProgram.text.map Apply.byte
 def section_ : Slice Std.U8 := .from before (by simp [before,PlainProgram.text]; scalar_tac)
@@ -58,25 +62,25 @@ theorem settled : Apply.Settled bald where
   flip := rfl
   guard := by simp [bald,Slice.from_val,values]
 
-theorem symbol {n : Std.U32} {w : Std.U64} (value : values[n.val]? = some w) (some_ : w ≠ 0#u64) (low : n.val < 3) : Steps.Valued lookups () bald n w where
+theorem symbol {n : Std.U32} {w : Std.U64} (value : values[n.val]? = some w) (some_ : w ≠ 0#u64) (low : n.val < 3) : Steps.Valued lookups (fun _ => True) bald n w where
   value := by rw [show bald.values.val = values from Slice.from_val _ _]; exact value
   flag := by
     refine ⟨0#u8,?_,by decide +kernel,by decide +kernel⟩
     rw [show bald.symbol_flags.val = [0#u8,0#u8,0#u8] from Slice.from_val _ _]
     have : ∀ k < 3, ([0#u8,0#u8,0#u8] : List Std.U8)[k]? = some 0#u8 := by decide
     exact this _ low
-  own := rfl
+  own := fun _ _ => rfl
   empty := fun e => absurd e some_
 
 /-- The four fields. -/
-theorem call : Steps.Plainfield lookups () bald before.length ⟨5#u64,0x100000004#u64,(-4)#i64⟩ 4#u32 1#u32 5#usize 0x4000b0#u64 (.whole .branch 4 .signed) :=
+theorem call : Steps.Plainfield lookups (fun _ => True) bald before.length ⟨5#u64,0x100000004#u64,(-4)#i64⟩ 4#u32 1#u32 5#usize 0x4000b0#u64 (.whole .branch 4 .signed) true :=
   ⟨by decide,by decide,by decide,rfl,by decide,symbol rfl (by decide) (by decide),fun _ => ⟨rfl,rfl⟩,fun _ => by decide,by decide +kernel⟩
-theorem far : Steps.Plainfield lookups () bald before.length ⟨12#u64,0x200000002#u64,(-4)#i64⟩ 2#u32 2#u32 12#usize 0x4000d0#u64 (.whole .relative 4 .signed) :=
+theorem far : Steps.Plainfield lookups (fun _ => True) bald before.length ⟨12#u64,0x200000002#u64,(-4)#i64⟩ 2#u32 2#u32 12#usize 0x4000d0#u64 (.whole .relative 4 .signed) true :=
   ⟨by decide,by decide,by decide,rfl,by decide,symbol rfl (by decide) (by decide),fun _ => ⟨rfl,rfl⟩,fun _ => by decide,by decide +kernel⟩
-theorem number : Steps.Plainfield lookups () bald before.length ⟨17#u64,0x20000000a#u64,0#i64⟩ 10#u32 2#u32 17#usize 0x4000d0#u64 (.whole .address 4 .unsigned) :=
+theorem number : Steps.Plainfield lookups (fun _ => True) bald before.length ⟨17#u64,0x20000000a#u64,0#i64⟩ 10#u32 2#u32 17#usize 0x4000d0#u64 (.whole .address 4 .unsigned) true :=
   ⟨by decide,by decide,by decide,rfl,by decide,symbol rfl (by decide) (by decide),fun _ => ⟨rfl,rfl⟩,fun _ => by decide,by decide +kernel⟩
 
-theorem word : Steps.Plainfield lookups () bald before.length ⟨24#u64,0x100000001#u64,0#i64⟩ 1#u32 1#u32 24#usize 0x4000b0#u64 (.whole .address 8 .wrap) :=
+theorem word : Steps.Plainfield lookups (fun _ => True) bald before.length ⟨24#u64,0x100000001#u64,0#i64⟩ 1#u32 1#u32 24#usize 0x4000b0#u64 (.whole .address 8 .wrap) true :=
   ⟨by decide,by decide,by decide,rfl,by decide,symbol rfl (by decide) (by decide),fun _ => ⟨rfl,rfl⟩,fun _ => by decide,by decide +kernel⟩
 
 /-- The effects of the records. The second one has none. -/
@@ -89,11 +93,11 @@ noncomputable def effect : Nat → Steps.Effect
 
 theorem ranks : Steps.rank rows 0 = 0 ∧ Steps.rank rows 2 = 1 ∧ Steps.rank rows 3 = 2 ∧ Steps.rank rows 4 = 3 := by decide +kernel
 
-theorem call_handled (M D I : Bool) : Steps.Handled M D I lookups bald relas before () rows 0 ⟨5#u64,0x100000004#u64,(-4)#i64⟩ (effect 0) := by
+theorem call_handled (M D I : Bool) : Steps.Handled M D I lookups bald relas before (fun _ => True) rows 0 ⟨5#u64,0x100000004#u64,(-4)#i64⟩ (effect 0) := by
   have := call.handled (M := M) (D := D) (I := I) (relas := relas) (rs := rows) (j := 0) settled.steady rfl rfl fun i is => table i _ (by rw [is]; rfl)
   rw [ranks.1] at this; exact this
 
-theorem each (M D I : Bool) (j : Nat) (r) (at_ : rows[j]? = some r) (_ : Steps.behind rows effect j = false) : Apply.Quiet bald r before.length ∧ Steps.loud r = false ∨ Steps.Handled M D I lookups bald relas before () rows j r (effect j) := by
+theorem each (M D I : Bool) (j : Nat) (r) (at_ : rows[j]? = some r) (_ : Steps.behind rows effect j = false) : Apply.Quiet bald r before.length ∧ Steps.loud r = false ∨ Steps.Handled M D I lookups bald relas before (fun _ => True) rows j r (effect j) := by
   match j with
   | 0 => cases at_; exact .inr (call_handled M D I)
   | 1 =>
@@ -129,7 +133,7 @@ theorem calls_four : ∀ r ∈ rows, (Steps.row r).code = 4 → (Steps.row r).ad
 
 theorem words_f : ∀ r ∈ rows, (Steps.row r).code = 1 → (Steps.row r).symbol = 1 := by decide +kernel
 theorem names : ∀ n < 3, PlainProgram.program.link.name (PlainProgram.program.link.key 0 n) ≠ Case.moduleBase := by decide +kernel
-theorem valued_low {n : Std.U32} {w : Std.U64} (h : Steps.Valued lookups () bald n w) : n.val < 3 := by
+theorem valued_low {n : Std.U32} {w : Std.U64} (h : Steps.Valued lookups (fun _ => True) bald n w) : n.val < 3 := by
   have value := h.value
   rw [show bald.values.val = values from Slice.from_val _ _] at value
   exact (List.getElem?_eq_some_iff.mp value).1
@@ -151,7 +155,7 @@ theorem code_right (M D I : Bool) : ∃ (c : Case) (u : Slice Std.U8), File.open
     | 0,1 | 0,2 | 0,3 | 1,0 | 1,2 | 1,3 | 2,0 | 2,1 | 2,3 | 3,0 | 3,1 | 3,2 | 0,4 | 1,4 | 2,4 | 3,4 | 4,0 | 4,1 | 4,2 | 4,3 => simp only [List.getElem!_cons_zero,List.getElem!_cons_succ]; omega
     | j + 5,_ => omega
     | _,j' + 5 => omega
-  obtain ⟨u,run,size,fields,rest,right⟩ := Steps.program_section (M := M) (D := D) (I := I) (look := lookups) (l := ()) (rs := rows) (first := 0#usize) (stop := 5#usize) rfl rfl table (each M D I) apart section_
+  obtain ⟨_,u,_,run,size,fields,rest,right⟩ := Steps.program_section (ready := trivial) (M := M) (D := D) (I := I) (look := lookups) (l := ()) (rs := rows) (first := 0#usize) (stop := 5#usize) rfl rfl table (each M D I) apart section_
     (by unfold Apply.Roomy; rw [was,small]; scalar_tac) was
   have w1 : ((u.val.drop 5).take 4).map (·.val) = [0xf7,0xff,0xff,0xff] := (congrArg _ (fields 0 _ rfl (by decide) (by decide)).2.1).trans (by decide +kernel)
   have w2 : ((u.val.drop 12).take 4).map (·.val) = [16,0,0,0] := (congrArg _ (fields 2 _ rfl (by decide) (by decide)).2.1).trans (by decide +kernel)
@@ -190,6 +194,7 @@ theorem code_right (M D I : Bool) : ∃ (c : Case) (u : Slice Std.U8), File.open
                  moves := fun _ _ _ => FieldPlaces.mobile there_.kind, calls := fun r mem four => ⟨.inl (FieldPlaces.mobile there_.kind),fun _ _ _ _ => calls_four r mem four⟩, constant := fun which => absurd which (by decide +kernel), here := fun n w valued used _ => ?_
                  thread := fun h => (by obtain ⟨_,_,_,_,r,mem,used,_⟩ := h; exact absurd (⟨r,mem,used⟩ : ∃ r ∈ rows, Case.threadCode (Steps.row r).code = true) (by decide +kernel)), inside := fun n w _ _ ⟨r,mem,used,_⟩ => absurd (⟨r,mem,used⟩ : ∃ r ∈ rows, Case.threadCode (Steps.row r).code = true) (by decide +kernel)
                  block := fun n w valued is => absurd is (names n.val (valued_low valued)), words := fun n a _ ⟨r,mem,_,used⟩ => absurd (⟨r,mem,used⟩ : ∃ r ∈ rows, [9,41,42,43].contains (Steps.row r).code = true) (by decide +kernel), threads := fun n a _ ⟨r,mem,_,used⟩ => absurd (⟨r,mem,used⟩ : ∃ r ∈ rows, Case.threadCode (Steps.row r).code = true) (by decide +kernel)
+                 fragments := fun _ _ _ _ _ frag => absurd (frag.found () trivial).choose_spec.2 (by simp [lookups])
                  filled := fun _ _ _ _ ⟨_,no,_⟩ => absurd no (by decide), sent := fun no => absurd no (by decide)
                  entry := fun n a library some_ _ => absurd (library.none rfl) some_, named := fun n a _ ⟨r,mem,used,_⟩ => absurd (⟨r,mem,used⟩ : ∃ r ∈ rows, Case.threadCode (Steps.row r).code = true) (by decide +kernel)
                  together := fun r mem used => absurd (⟨r,mem,used⟩ : ∃ r ∈ rows, [34,35,45].contains (Steps.row r).code = true) (by decide +kernel), call := fun j r r' at_ two => absurd (⟨r,List.mem_of_getElem? at_,two⟩ : ∃ r ∈ rows, Steps.pairs (Steps.row r).code = true) (by decide +kernel)
@@ -202,11 +207,12 @@ theorem code_right (M D I : Bool) : ∃ (c : Case) (u : Slice Std.U8), File.open
     simp only [← is,List.getElem_map]
   · exfalso
     have symbol := words_f r mem one
-    rcases other with filled | ⟨n,a,num,library⟩
+    rcases other with filled | ⟨n,a,num,library | frag⟩
     · exact filled.2 ⟨there_.kind,by rw [symbol]; exact ⟨_,(PlainProgram.here f).1⟩⟩
     · have value := library.value
       rw [show bald.values.val = values from Slice.from_val _ _,← num,symbol] at value
       cases value
+    · exact absurd (frag.found () trivial).choose_spec.2 (by simp [lookups])
   · have value := valued.value
     rw [show bald.values.val = values from Slice.from_val _ _] at value
     obtain ⟨one,two⟩ := PlainProgram.here f
@@ -216,6 +222,11 @@ theorem code_right (M D I : Bool) : ∃ (c : Case) (u : Slice Std.U8), File.open
     | 2 => rw [h] at value; cases value; exact two
     | k + 3 => rw [h] at value; simp [values] at value
 
+/-- The assumptions for fields whose value may not fit hold together, too. -/
+theorem call_decided (M D : Bool) : Steps.Decided M D lookups bald relas before (fun _ => True) rows 0 rows[0] (Steps.Plainfield.effect bald before (Steps.rank rows 0) ⟨5#u64,0x100000004#u64,(-4)#i64⟩ 4#u32 1#u32 5#usize 0x4000b0#u64 (.whole .branch 4 .signed)) :=
+  call.decided speaks settled.steady rfl (by decide) rfl fun i is => table i _ (by rw [is]; rfl)
+
 #print axioms call_handled
 #print axioms code_right
+#print axioms call_decided
 end StaticExample

@@ -1,11 +1,11 @@
-import LayoutDynInit
+import LayoutBuildOptions
 import Straight
 
 /-! `DT_FLAGS` and `DT_FLAGS_1`: the requested bits, and those that the driver and the TLS model add or drop. -/
-open Aeneas Aeneas.Std Result
-namespace bald_layout_dyn_init
+open Aeneas Aeneas.Std Result bald_layout_build_options
+namespace DynamicFlags
 set_option linter.unusedSimpArgs false
-open bald_got_types bald_got_key bald_elf_types
+open bald_layout_dyn_init bald_got_types bald_got_key bald_elf_types
 
 /-- A slot with an offset from the thread pointer, which only the static TLS model can fill. -/
 def threadOffset : GotEntry → Bool
@@ -97,4 +97,4 @@ theorem flags_exact (got : GotTable) (shared pie lld : Bool) (arch : Arch) (now 
     | fail "the flags differ"
 
 #print axioms flags_exact
-end bald_layout_dyn_init
+end DynamicFlags

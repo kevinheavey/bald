@@ -202,16 +202,18 @@ theorem descriptor_scan {src : Slice Std.U8} {at_ : Std.U64} {n : Nat} {f : Form
     simp only [bald_reloc_scan.tlsdesc_relaxable, o_eq, one_more, one_more_w, low, add4, add4_w, high, sub3, sub3_w, w0, sub2, sub2_w, w1, sub1, sub1_w, w2, sub4, sub4_w, w3, d5, w_bit, m2, rip_, lift,
       bind_ok, bind_tc_ok, decide_true, Bool.false_eq_true, ite_true, ite_false]
 
-/-- The address of a TLS descriptor becomes the offset itself. -/
-theorem descriptor (I : Bool) (s : Slice Std.U8) (i : ApplyInput (σ := σ)) {x : Int} (h : Local s i x) {f : Form}
+/-- The address of a TLS descriptor becomes the offset itself. First the instruction changes (`u`), and the offset goes there, unless it is too large. -/
+theorem descriptor_put (I : Bool) (s : Slice Std.U8) (i : ApplyInput (σ := σ)) {x : Int} (static : i.layout.shared = false) (bound : tls.imported i = ok false) (wide : i.obj.elf32 = false)
+    {v : Std.I64} (value : tls.local_offset i = ok v) {f : Form}
     (exec : tls.shared_initial_exec i = ok false) (code : i.rtype.val = 34 ∨ i.rtype.val = 45)
     (form : formOf i.rtype.val i.src.val i.rela.r_offset.val = some f) (fresh : Fresh s i f.back)
     (after : i.rela.r_offset.val + 4 ≤ i.src.val.length) (room : i.off.val + 4 ≤ s.val.length) (start : f.back ≤ i.off.val) :
-    ∃ t, tls.apply I s i .Descriptor = ok (.Ok false, t) ∧ t.val = replaced s.val f i.off.val x := by
+    ∃ u : Slice Std.U8, u.val.length = s.val.length ∧ (∀ (e : Str → anyhow.Error) t, (∀ what, tls.put_i32 I u i v what = ok (.Err (e what), t)) → ∃ what, tls.apply I s i .Descriptor = ok (.Err (e what), t)) ∧
+      ∀ t, (∀ what, tls.put_i32 I u i v what = ok (.Ok (), t)) → t.val = u.val.setSlice! i.off.val (little 4 (CoreLink.Patch.word 4 x)) →
+        tls.apply I s i .Descriptor = ok (.Ok false, t) ∧ t.val = replaced s.val f i.off.val x := by
   have top : i.src.val.length ≤ Std.Usize.max := i.src.property
   have after_ := after
   obtain ⟨o, o_eq, o_is⟩ := index after top
-  obtain ⟨v, value, v_is⟩ := h.value
   have small := ahead_small i.src.val i.rela.r_offset.val
   have six (n : Nat) (e : i.rtype.val = n) (lt : n < 2 ^ 32) : i.rtype = ⟨BitVec.ofNat 32 n⟩ := Apply.code e lt
   have shift3 (b : Std.U8) : b >>> 3#i32 = ok ⟨b.bv >>> 3⟩ := Straight.shr b 3#i32 (by decide)
@@ -239,8 +241,7 @@ theorem descriptor (I : Bool) (s : Slice Std.U8) (i : ApplyInput (σ := σ)) {x 
     obtain ⟨t1, t2, t3, one, two, three, t_is⟩ := triple' s i.off x1 y1 z1 (byte (0x48 + (p >>> 2 &&& 1))) (byte 0xc7) (byte (0xc0 + r))
       start (by omega) x_is y_is z_is
     rw [c7] at three
-    obtain ⟨t, put, put_is⟩ := put_i32 I t3 i v_is h.fits (by rw [t_is, edited_length]; omega)
-    refine ⟨t, ?_, by rw [put_is, t_is]; exact finish _ _ _ _ _ _ start⟩
+    refine ⟨t3, by rw [t_is, edited_length], ?_⟩
     have low : ¬ o < 3#usize := by simp [UScalar.lt_equiv]; omega
     have high : ¬ e > Slice.len i.src := by simp [UScalar.lt_equiv]; omega
     obtain ⟨reg, _, _, rip_, _⟩ := register_bytes r lt
@@ -251,9 +252,19 @@ theorem descriptor (I : Bool) (s : Slice Std.U8) (i : ApplyInput (σ := σ)) {x 
     have scan : bald_reloc_scan.tlsdesc_relaxable i.src i.rela.r_offset false false = ok true := descriptor_scan (.inl rfl) form after_
     have reads : bald_reloc_scan.tlsdesc_register i.src i.rela.r_offset = ok g := by
       simp only [bald_reloc_scan.tlsdesc_register, o_eq, sub3, sub3_w, w0, sub1, sub1_w, w2, left1, shift3, reg, g_is, lift, bind_ok, bind_tc_ok, shr1, shr2, shr3, shl1, shl3]
-    simp only [tls.apply, tls.apply_descriptor, h.static, h.bound, h.wide, exec, word, not4, scan, reads, o_eq, sub3, sub3_w, w0, shift3, first_, last,
-      sub3', sub3'_w, one, sub1', sub1'_w, two, sub2', sub2'_w, three, value, put, core.result.Result.Insts.CoreOpsTry.branch, lift, bind_ok, bind_tc_ok, uncurry,
-      decide_false, Bool.false_eq_true, ite_true, ite_false, shr1, shr2, shr3, shl1, shl3]
+    constructor
+    · intro e t put
+      refine ⟨toStr "TP offset out of range", ?_⟩
+      simp only [tls.apply, tls.apply_descriptor, static, bound, wide, exec, word, not4, scan, reads, o_eq, sub3, sub3_w, w0, shift3, first_, last,
+          sub3', sub3'_w, one, sub1', sub1'_w, two, sub2', sub2'_w, three, value, put, core.result.Result.Insts.CoreOpsTry.branch,
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, core.convert.FromSame, core.convert.FromSame.from, lift, bind_ok, bind_tc_ok, uncurry,
+          decide_false, Bool.false_eq_true, ite_true, ite_false, shr1, shr2, shr3, shl1, shl3]
+    · intro t put put_is
+      refine ⟨?_, by rw [put_is, t_is]; exact finish _ _ _ _ _ _ start⟩
+      simp only [tls.apply, tls.apply_descriptor, static, bound, wide, exec, word, not4, scan, reads, o_eq, sub3, sub3_w, w0, shift3, first_, last,
+          sub3', sub3'_w, one, sub1', sub1'_w, two, sub2', sub2'_w, three, value, put, core.result.Result.Insts.CoreOpsTry.branch,
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, core.convert.FromSame, core.convert.FromSame.from, lift, bind_ok, bind_tc_ok, uncurry,
+          decide_false, Bool.false_eq_true, ite_true, ite_false, shr1, shr2, shr3, shl1, shl3]
   · have word := six 45 is (by decide)
     obtain ⟨p, r, bytes_, map, small_, lt, rfl⟩ := apx_shape form (small 4)
     obtain ⟨le, has, _⟩ := before_field bytes_ rfl (by decide)
@@ -277,17 +288,36 @@ theorem descriptor (I : Bool) (s : Slice Std.U8) (i : ApplyInput (σ := σ)) {x 
     obtain ⟨t1, t2, t3, one, two, three, t_is⟩ := triple' s i.off x1 y1 z1 (byte (swapRex2 p)) (byte 0xc7) (byte (0xc0 + r))
       (by omega) (by omega) x_is y_is z_is
     rw [c7] at three
-    obtain ⟨t, put, put_is⟩ := put_i32 I t3 i v_is h.fits (by rw [t_is, edited_length]; omega)
-    refine ⟨t, ?_, by rw [put_is, t_is]; exact finish4 _ _ _ _ _ _ _ start there⟩
+    refine ⟨t3, by rw [t_is, edited_length], ?_⟩
     have high : ¬ e > Slice.len i.src := by simp [UScalar.lt_equiv]; omega
     obtain ⟨reg, mov, _, rip_, _⟩ := register_bytes r lt
     have w0 := h1.read a a_is; have w1 := h2.read b b_is; have w2 := h3.read c c_is; have w3 := h0.read d d_is
     have is4 : (⟨BitVec.ofNat 32 45⟩ : Std.U32) = bald_elf_types.R_X86_64_CODE_4_GOTPC32_TLSDESC := by
       unfold bald_elf_types.R_X86_64_CODE_4_GOTPC32_TLSDESC; rfl
     have scan : bald_reloc_scan.tlsdesc_relaxable i.src i.rela.r_offset true false = ok true := descriptor_scan (.inr rfl) form after_
-    simp only [tls.apply, tls.apply_descriptor, h.static, h.bound, h.wide, exec, word, ← is4, decide_true, scan, o_eq, sub3, sub3_w, w0, swap p small_ map, sub3', sub3'_w, one,
-      sub1, sub1_w, w2, shift3, reg, sub1', sub1'_w, mov, two, sub2', sub2'_w, three, value, put, core.result.Result.Insts.CoreOpsTry.branch, lift, bind_ok, bind_tc_ok,
-      uncurry, Bool.false_eq_true, ite_true, ite_false, shr1, shr2, shr3, shl1, shl3]
+    constructor
+    · intro e t put
+      refine ⟨toStr "TP offset out of range", ?_⟩
+      simp only [tls.apply, tls.apply_descriptor, static, bound, wide, exec, word, ← is4, decide_true, scan, o_eq, sub3, sub3_w, w0, swap p small_ map, sub3', sub3'_w, one,
+          sub1, sub1_w, w2, shift3, reg, sub1', sub1'_w, mov, two, sub2', sub2'_w, three, value, put, core.result.Result.Insts.CoreOpsTry.branch,
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, core.convert.FromSame, core.convert.FromSame.from, lift, bind_ok, bind_tc_ok,
+          uncurry, Bool.false_eq_true, ite_true, ite_false, shr1, shr2, shr3, shl1, shl3]
+    · intro t put put_is
+      refine ⟨?_, by rw [put_is, t_is]; exact finish4 _ _ _ _ _ _ _ start there⟩
+      simp only [tls.apply, tls.apply_descriptor, static, bound, wide, exec, word, ← is4, decide_true, scan, o_eq, sub3, sub3_w, w0, swap p small_ map, sub3', sub3'_w, one,
+          sub1, sub1_w, w2, shift3, reg, sub1', sub1'_w, mov, two, sub2', sub2'_w, three, value, put, core.result.Result.Insts.CoreOpsTry.branch,
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, core.convert.FromSame, core.convert.FromSame.from, lift, bind_ok, bind_tc_ok,
+          uncurry, Bool.false_eq_true, ite_true, ite_false, shr1, shr2, shr3, shl1, shl3]
+
+theorem descriptor (I : Bool) (s : Slice Std.U8) (i : ApplyInput (σ := σ)) {x : Int} (h : Local s i x) {f : Form}
+    (exec : tls.shared_initial_exec i = ok false) (code : i.rtype.val = 34 ∨ i.rtype.val = 45)
+    (form : formOf i.rtype.val i.src.val i.rela.r_offset.val = some f) (fresh : Fresh s i f.back)
+    (after : i.rela.r_offset.val + 4 ≤ i.src.val.length) (room : i.off.val + 4 ≤ s.val.length) (start : f.back ≤ i.off.val) :
+    ∃ t, tls.apply I s i .Descriptor = ok (.Ok false, t) ∧ t.val = replaced s.val f i.off.val x := by
+  obtain ⟨v, value, v_is⟩ := h.value
+  obtain ⟨u, long, _, done⟩ := descriptor_put I s i (x := x) h.static h.bound h.wide value exec code form fresh after room start
+  obtain ⟨t, put, is⟩ := put_i32 I u i v_is h.fits (by omega)
+  exact ⟨t, done t put is⟩
 
 /-- The marked call through a descriptor becomes a two-byte NOP. -/
 theorem descriptor_call (I : Bool) (s : Slice Std.U8) (i : ApplyInput (σ := σ)) (gone : i.layout.shared = false ∨ i.layout.shared = true ∧ tls.shared_initial_exec i = ok true) (wide : i.obj.elf32 = false)

@@ -78,13 +78,13 @@ def whole {d : Contribution} (loose : Array (Loose d)) (base : Nat) (w : Nat × 
 /-- Whether the loader binds all functions at once. -/
 abbrev eager (v : View) : Bool := v.eager
 
-/-- The bits of DT_FLAGS_1 and DT_FLAGS that change what the loader does with the
-whole file. NOW is left to `eager`. Nothing can unload or reopen a program, so NODELETE and
-NOOPEN only count for a shared object. -/
-def manners (shared : Bool) (tags : List (Nat × Nat)) : List Nat × Bool :=
+/-- The bits of DT_FLAGS_1 that change what the loader does with the
+whole file. NOW is left to `eager`. Nothing can unload or reopen a program, and its own
+startup functions always run last, so NODELETE, NOOPEN and INITFIRST only count for a shared object. -/
+def manners (shared : Bool) (tags : List (Nat × Nat)) : List Nat :=
   let more := (tags.lookup 0x6ffffffb).getD 0
-  let kept := (if shared then [0x8,0x40] else []) ++ [0x2,0x4,0x10,0x20,0x80,0x100,0x400,0x800,0x1000000,0x08000000]
-  (kept.filter fun bit => more &&& bit == bit,(tags.lookup 30).getD 0 &&& 1 == 1)
+  let kept := (if shared then [0x8,0x20,0x40] else []) ++ [0x2,0x4,0x10,0x80,0x100,0x400,0x800,0x1000000,0x08000000]
+  kept.filter fun bit => more &&& bit == bit
 
 /-- The pages that the loader makes read-only once it is done, as their start and end.
 It only protects whole pages, of 4096 bytes on x86-64. -/
@@ -1457,6 +1457,8 @@ private def Context.whole (c : Context) : Result Unit := do
   -- Only a loader binds functions.
   require (c.v.tags.isEmpty || o.now == eager c.v) "functions are bound at a different time"
   require (manners c.x.plan.shared own == manners c.x.plan.shared c.v.tags) "different loader flags"
+  -- DT_FLAGS repeats a bit of the other flags. GNU ld leaves it out with --disable-new-dtags.
+  require ((c.v.tags.lookup 30).getD 0 &&& 1 == 0 || o.origin) "different loader flags"
   -- PHDRS in a script can leave out the header that points to them.
   let listed := c.x.layout.segments.any (·.kind == 0x6474e553)
   require ((← promised c.v c.b) == if listed then c.features.val else 0) "different GNU properties"

@@ -49,9 +49,10 @@ private def half (off : Int) : SystemLink.Stages.Described :=
 
 /-- Two adjacent functions in the same section. The writer gives them
 opposite order to the input list. Moving the second back one byte fails. -/
-theorem reversed (f : SystemLink.Meaning.File) :
+theorem reversed :
     SystemLink.Stages.Disjoint [⟨0x1000,8,0x2018⟩,⟨0x1008,8,0x2030⟩] ∧
     SystemLink.Stages.separate [half 7,half 0] = false := by
+  obtain ⟨f,_⟩ := FrameRightsWitness.opens
   have inside : Bounds (FrameRightsWitness.link f) [half 8,half 0] := by
     constructor
     · intro d m
@@ -79,10 +80,11 @@ theorem reversed (f : SystemLink.Meaning.File) :
     · exact ⟨_,List.mem_cons_of_mem _ List.mem_cons_self,here 8,rfl⟩
     · exact ⟨_,List.mem_cons_self,here 0,rfl⟩
 
-theorem shifted {f : SystemLink.Meaning.File} (facts : FrameRightsWitness.facts f.view = true)
-    (own : f.bytes = FrameRightsWitness.bytes) :
+/-- The loader has the section at 256 in the file and not at 257. -/
+theorem shifted : ∃ f, SystemLink.Meaning.File.open FrameRightsWitness.bytes (some (0,0)) = .ok f ∧
     ¬ FrameFilled.Mapped (FrameRightsWitness.link f) 0x2000 257 52 0x2040 320 1 := by
-  intro bad
+  obtain ⟨f,opened,facts,_,own⟩ := FrameRightsWitness.opens
+  refine ⟨f,opened,fun bad => ?_⟩
   have near := bad.near 0 52 (by decide)
   change f.view.offset f.bytes 0x2000 52 = some 257 at near
   have full : f.view.offset f.bytes 0x2000 84 = some 256 := by rw [own]; exact (FrameRightsWitness.starts facts).2

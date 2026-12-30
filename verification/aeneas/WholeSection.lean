@@ -13,7 +13,7 @@ open Aeneas Aeneas.Std Result bald_output_apply_x86_64_section bald_output_apply
 namespace Steps
 open SystemLink SystemLink.Meaning
 variable {σ : Type} [Foreign σ] [ForeignCalls σ] {L : Type}
-variable {M D I : Bool} {look : Lookups L} {S : Section (σ := σ)} {relas : bald_reloc_records.Relocations} {old : List Std.U8} {l : L}
+variable {M D I : Bool} {look : Lookups L} {S : Section (σ := σ)} {relas : bald_reloc_records.Relocations} {old : List Std.U8} {Ready : L → Prop}
 
 /-- What the loop has for a weak symbol that is missing: no import that a loader would fill in, and no entry in the PLT. -/
 structure Empty (S : Section (σ := σ)) (n : Std.U32) : Prop where
@@ -23,32 +23,42 @@ structure Empty (S : Section (σ := σ)) (n : Std.U32) : Prop where
   weak : ∀ t, (if S.weak_calls then row.Section.weak_call S t n else ok 0#i64) = ok 0#i64
   call : bald_output_apply_routing.plt_address S.obj S.resolution S.layout S.job (UScalar.cast .Usize n) = ok none
 
-/-- Bald's table has this address for the symbol. It is zero for a weak one that is missing, and also for one of a library that no call goes to. The symbol can be thread-local, but not in a merged section. -/
-structure Valued (look : Lookups L) (l : L) (S : Section (σ := σ)) (n : Std.U32) (w : Std.U64) : Prop where
+/-- Bald's table has this address for the symbol. `Ready` says what holds for Bald's lookups in merged sections, which can take notes for later ones. It is zero for a weak one that is missing, and also for one of a library that no call goes to. The symbol can be thread-local, but not in a merged section. -/
+structure Valued (look : Lookups L) (Ready : L → Prop) (S : Section (σ := σ)) (n : Std.U32) (w : Std.U64) : Prop where
   value : S.values.val[n.val]? = some w
   flag : ∃ f, S.symbol_flags.val[n.val]? = some f ∧ f &&& bald_input_types.symbol_flags.MERGE = 0#u8 ∧ f &&& bald_input_types.symbol_flags.DEFERRED = 0#u8
-  own : look.merges l (UScalar.cast .Usize n) = ok false
+  own : ∀ l, Ready l → look.merges l (UScalar.cast .Usize n) = ok false
   empty : w = 0#u64 → Empty S n
 
 /-- A library has the symbol, and the file has no address for it. A call goes to `a`, its entry of the PLT. -/
-structure Library (look : Lookups L) (l : L) (S : Section (σ := σ)) (n : Std.U32) (a : Std.U64) : Prop where
+structure Library (look : Lookups L) (Ready : L → Prop) (S : Section (σ := σ)) (n : Std.U32) (a : Std.U64) : Prop where
   value : S.values.val[n.val]? = some 0#u64
   flag : ∃ f, S.symbol_flags.val[n.val]? = some f ∧ f &&& bald_input_types.symbol_flags.MERGE = 0#u8 ∧ f &&& bald_input_types.symbol_flags.DEFERRED = 0#u8 ∧ f &&& bald_input_types.symbol_flags.DISCARDED = 0#u8
-  own : look.merges l (UScalar.cast .Usize n) = ok false
+  own : ∀ l, Ready l → look.merges l (UScalar.cast .Usize n) = ok false
   forced : ∀ t, bald_output_apply_routing.forced_import_field S.obj S.resolution S.layout S.job n t = ok false
   call : ∀ t, (if S.weak_calls then row.Section.weak_call S t n else ok 0#i64) = ok (UScalar.hcast .I64 (if t = 4#u32 then a else 0#u64))
 
-theorem Library.none {n : Std.U32} {a : Std.U64} (h : Library look l S n a) (alone : S.weak_calls = false) : a = 0#u64 := by
+theorem Library.none {n : Std.U32} {a : Std.U64} (h : Library look Ready S n a) (alone : S.weak_calls = false) : a = 0#u64 := by
   have := h.call 4#u32
   rw [alone] at this
   have same : (0#i64 : Std.I64) = UScalar.hcast .I64 a := by simpa using this
   have bits : (0 : BitVec 64) = a.bv.setWidth 64 := congrArg IScalar.bv same
   exact (UScalar.eq_equiv_bv_eq _ _).mpr (by simpa using bits.symm)
 
+/-- The symbol is in a merged section, and with the addend `a` it means the fragment at `w`. Bald finds that again each time. -/
+structure Fragmented (look : Lookups L) (Ready : L → Prop) (S : Section (σ := σ)) (n : Std.U32) (a : Std.I64) (w : Std.U64) : Prop where
+  flag : ∃ f, S.symbol_flags.val[n.val]? = some f ∧ f &&& SPECIAL ≠ 0#u8
+  own : ∀ l, Ready l → look.merges l (UScalar.cast .Usize n) = ok true ∨ look.merges l (UScalar.cast .Usize n) = ok false ∧
+    ∀ M, ∃ x, bald_output_apply_merge.symbol_value M S.obj S.values S.symbol_flags n = ok (.Ok (x,true))
+  found : ∀ l, Ready l → ∃ l', Ready l' ∧ look.merged l (UScalar.cast .Usize n) a = ok (.Ok w,l')
+
+/-- Where the symbol would be, if its fragment were a part of the section as the input has it. -/
+def fragment_base (a : Std.I64) (w : Std.U64) : Nat := (((w.val : Int)-a.val) % 2^64).toNat
+
 /-- What a relocation of type `t` counts from: the address of the symbol, or for a symbol of a library its entry of the PLT or zero. -/
-inductive Operand (look : Lookups L) (l : L) (S : Section (σ := σ)) (n t : Std.U32) : Std.U64 → Prop
-  | own {w} (h : Valued look l S n w) : Operand look l S n t w
-  | library {a} (h : Library look l S n a) : Operand look l S n t (if t = 4#u32 then a else 0#u64)
+inductive Operand (look : Lookups L) (Ready : L → Prop) (S : Section (σ := σ)) (n t : Std.U32) : Std.U64 → Prop
+  | own {w} (h : Valued look Ready S n w) : Operand look Ready S n t w
+  | library {a} (h : Library look Ready S n a) : Operand look Ready S n t (if t = 4#u32 then a else 0#u64)
 
 /-- The relocations for which Bald can change an instruction. -/
 def rewrites (code : Nat) : Bool := [9,19,20,22,34,35,41,42,43,44,45,50].contains code
@@ -64,8 +74,8 @@ def Stayed (S : Section (σ := σ)) (r : bald_elf_abi.Rela) (slot : Slot) (a : N
   slot_of t.val = some (slot,lead) ∧ (m : SystemLink.Meaning).slot slot = a ∧ ∀ s, Apply.Finds s (Apply.input S r t n k v b) m t.val
 
 /-- The record's call leads to `a`. -/
-def Leads (look : Lookups L) (l : L) (S : Section (σ := σ)) (r : bald_elf_abi.Rela) (a : Std.U64) : Prop := ∃ t n k w b, (row r).symbol = (n : Std.U32).val ∧ (row r).code = (t : Std.U32).val ∧
-  Operand look l S n t w ∧ basic.branch_target (Apply.input S r t n k (UScalar.hcast .I64 w) b) = ok (UScalar.hcast .I64 a)
+def Leads (look : Lookups L) (Ready : L → Prop) (S : Section (σ := σ)) (r : bald_elf_abi.Rela) (a : Std.U64) : Prop := ∃ t n k w b, (row r).symbol = (n : Std.U32).val ∧ (row r).code = (t : Std.U32).val ∧
+  Operand look Ready S n t w ∧ basic.branch_target (Apply.input S r t n k (UScalar.hcast .I64 w) b) = ok (UScalar.hcast .I64 a)
 
 /-- The accesses with a call behind them. In an executable they take it with them, as it needs no call. -/
 def pairs (code : Nat) : Bool := code == 19 || code == 20
@@ -114,7 +124,7 @@ theorem Clear.free {c : Case} {a n : Nat} (h : Clear c a n) (some_ : 0 < n) : c.
 
 /-- **What the claim is told** about section `i`, whose records are `rs`, in an output where it has the bytes `u`: the file has them, and the layout and the file agree with the tables that
 Bald's loop has. -/
-structure Held (look : Lookups L) (l : L) (S : Section (σ := σ)) (rs : List bald_elf_abi.Rela) (old u : List Std.U8) (c : Case) (keeps : Key → Bool) (i p : Nat) : Prop where
+structure Held (look : Lookups L) (Ready : L → Prop) (S : Section (σ := σ)) (rs : List bald_elf_abi.Rela) (old u : List Std.U8) (c : Case) (keeps : Key → Bool) (i p : Nat) : Prop where
   rows : (c.data i).relocs.toList = (rs.filter loud).map row
   size : (c.data i).size = old.length
   data : ∀ q (h : q < old.length), Relr.Elf.bytes (c.data i).data q = old[q].val
@@ -130,22 +140,26 @@ structure Held (look : Lookups L) (l : L) (S : Section (σ := σ)) (rs : List ba
     ∃ (j : Nat) (r : bald_elf_abi.Rela), rs[j]? = some r ∧ Filled c c.program.atoms[i]!.file r ∧ S.job.addr.val+(row r).offset = w.1 ∧ w.2 ≤ 8
   entries : ∀ e ∈ c.view.entries, e.site < S.job.addr.val ∨ S.job.addr.val+old.length ≤ e.site ∨
     ∃ (j : Nat) (r : bald_elf_abi.Rela), rs[j]? = some r ∧ Filled c c.program.atoms[i]!.file r ∧ S.job.addr.val+(row r).offset = e.site
-  pointers : ∀ r ∈ rs, (row r).code = 1 → Filled c c.program.atoms[i]!.file r ∨ (∃ (n : Std.U32) (a : Std.U64), (row r).symbol = n.val ∧ Library look l S n a) → c.points (S.job.addr.val+(row r).offset) (c.link.key c.program.atoms[i]!.file (row r).symbol) (row r).addend = true
+  pointers : ∀ r ∈ rs, (row r).code = 1 → Filled c c.program.atoms[i]!.file r ∨ (∃ (n : Std.U32) (a : Std.U64), (row r).symbol = n.val ∧ (Library look Ready S n a ∨ Fragmented look Ready S n r.r_addend a)) → c.points (S.job.addr.val+(row r).offset) (c.link.key c.program.atoms[i]!.file (row r).symbol) (row r).addend = true
+  /-- Constants are merged with equal ones, so the layout only has to have the right contents there. -/
+  fragments : ∀ r ∈ rs, ∀ (n : Std.U32) (w : Std.U64), (row r).symbol = n.val → Fragmented look Ready S n r.r_addend w →
+    ([10,11,12,14].contains (row r).code = true → c.stands (c.link.key c.program.atoms[i]!.file n.val) (fragment_base r.r_addend w) (row r).addend true = true) ∧
+    ([2,13,15,24].contains (row r).code = true → FieldMeans.Reaches c c.program.atoms[i]!.file (c.data i) (row r) (fragment_base r.r_addend w))
   /-- Changed instructions are in code that stays as it is. -/
   constant : (∃ r ∈ rs, rewrites (row r).code = true) → c.constant S.job.addr.val old.length 5 = true
   /-- The layout has the symbols at the addresses of the table, and lacks the ones without an address, except where the GOT or the loader has the address anyway. The name for the whole block of thread-local variables isn't in a section. -/
-  here : ∀ (n : Std.U32) (w : Std.U64), Valued look l S n w → (∃ r ∈ rs, loud r = true ∧ (row r).code ≠ 35 ∧ (row r).symbol = n.val ∧ Wanted S r w) →
+  here : ∀ (n : Std.U32) (w : Std.U64), Valued look Ready S n w → (∃ r ∈ rs, loud r = true ∧ (row r).code ≠ 35 ∧ (row r).symbol = n.val ∧ Wanted S r w) →
     c.label (c.link.key c.program.atoms[i]!.file n.val) ≠ Case.moduleBase → FieldPlaces.Here c (c.link.key c.program.atoms[i]!.file n.val) w.val
   /-- The file moves together with the symbols whose distance it stores. A call can also be for a function that is missing, and only goes to the start of a variable of a library. -/
   moves : ∀ r ∈ rs, [2,13,15,24].contains (row r).code = true ∨ Reworked S r → c.immobile (c.link.key c.program.atoms[i]!.file (row r).symbol) = false
   calls : ∀ r ∈ rs, (row r).code = 4 → (c.immobile (c.link.key c.program.atoms[i]!.file (row r).symbol) = false ∨ c.place (c.link.key c.program.atoms[i]!.file (row r).symbol) = .missing) ∧
     ∀ l i', c.place (c.link.key c.program.atoms[i]!.file (row r).symbol) = .shared l i' → c.plan.function (c.link.key c.program.atoms[i]!.file (row r).symbol) = false → (row r).addend = -4
   /-- Thread-local variables of the program have a template, and Bald and the file mean the same thread pointer. -/
-  thread : (∃ (n : Std.U32) (w : Std.U64), Valued look l S n w ∧ w ≠ 0#u64 ∧ ∃ r ∈ rs, Case.threadCode (row r).code = true ∧ (row r).symbol = n.val) → c.view.template.isSome = true ∧ S.layout.tp_addr.val = c.block.2 ∧ S.layout.tls_vaddr.val = c.block.1
-  inside : ∀ (n : Std.U32) (w : Std.U64), Valued look l S n w → w ≠ 0#u64 → (∃ r ∈ rs, Case.threadCode (row r).code = true ∧ (row r).code ≠ 20 ∧ (row r).code ≠ 35 ∧ (S.layout.shared = true → (row r).code = 17 ∨ (row r).code = 21) ∧ (row r).symbol = n.val) →
+  thread : (∃ (n : Std.U32) (w : Std.U64), Valued look Ready S n w ∧ w ≠ 0#u64 ∧ ∃ r ∈ rs, Case.threadCode (row r).code = true ∧ (row r).symbol = n.val) → c.view.template.isSome = true ∧ S.layout.tp_addr.val = c.block.2 ∧ S.layout.tls_vaddr.val = c.block.1
+  inside : ∀ (n : Std.U32) (w : Std.U64), Valued look Ready S n w → w ≠ 0#u64 → (∃ r ∈ rs, Case.threadCode (row r).code = true ∧ (row r).code ≠ 20 ∧ (row r).code ≠ 35 ∧ (S.layout.shared = true → (row r).code = 17 ∨ (row r).code = 21) ∧ (row r).symbol = n.val) →
     c.label (c.link.key c.program.atoms[i]!.file n.val) ≠ Case.moduleBase → ∃ a b o, c.place (c.link.key c.program.atoms[i]!.file n.val) = .inside a b o
   /-- That name is for where offsets count from: the thread pointer in a program, and the start of the block in a library. Only descriptors use it. -/
-  block : ∀ (n : Std.U32) (w : Std.U64), Valued look l S n w → c.label (c.link.key c.program.atoms[i]!.file n.val) = Case.moduleBase → w = (if S.layout.shared then S.layout.tls_vaddr else S.layout.tp_addr) ∧
+  block : ∀ (n : Std.U32) (w : Std.U64), Valued look Ready S n w → c.label (c.link.key c.program.atoms[i]!.file n.val) = Case.moduleBase → w = (if S.layout.shared then S.layout.tls_vaddr else S.layout.tp_addr) ∧
     ∀ r ∈ rs, loud r = true → (row r).symbol = n.val → [20,34,35,45].contains (row r).code = true
   /-- Only code has offsets in the block, next to an access for the whole block. -/
   within : (∃ r ∈ rs, (row r).code = 17 ∨ (row r).code = 21) → (c.data i).code = true ∧
@@ -156,22 +170,22 @@ structure Held (look : Lookups L) (l : L) (S : Section (σ := σ)) (rs : List ba
   threads : ∀ (n : Std.U32) (a : Nat), ThreadWord S n a → (∃ r ∈ rs, (row r).symbol = n.val ∧ Case.threadCode (row r).code = true) →
     Stages.Spots.holds c .threadOffset (c.link.key c.program.atoms[i]!.file n.val) a = true
   /-- The entries of the PLT run the functions of libraries. -/
-  entry : ∀ (n : Std.U32) (a : Std.U64), Library look l S n a → a ≠ 0#u64 → (∃ r ∈ rs, (row r).code = 4 ∧ (row r).symbol = n.val) →
+  entry : ∀ (n : Std.U32) (a : Std.U64), Library look Ready S n a → a ≠ 0#u64 → (∃ r ∈ rs, (row r).code = 4 ∧ (row r).symbol = n.val) →
     c.dynamic (c.link.key c.program.atoms[i]!.file n.val) = true ∧ c.calls a.val (c.link.key c.program.atoms[i]!.file n.val) false = true
   /-- No library has the name for the whole block. -/
-  named : ∀ (n : Std.U32) (a : Std.U64), Library look l S n a → (∃ r ∈ rs, Case.threadCode (row r).code = true ∧ (row r).symbol = n.val) → c.label (c.link.key c.program.atoms[i]!.file n.val) ≠ Case.moduleBase
+  named : ∀ (n : Std.U32) (a : Std.U64), Library look Ready S n a → (∃ r ∈ rs, Case.threadCode (row r).code = true ∧ (row r).symbol = n.val) → c.label (c.link.key c.program.atoms[i]!.file n.val) ≠ Case.moduleBase
   /-- The other words of the GOT for such variables do what they are for. -/
   filled : ∀ r ∈ rs, ∀ slot a, Stayed S r slot a → [19,20,34,45].contains (row r).code = true → Stages.Spots.holds c slot (c.link.key c.program.atoms[i]!.file (row r).symbol) a = true ∧
     (slot = .descriptor → c.label (c.link.key c.program.atoms[i]!.file (row r).symbol) = Case.moduleBase → ∀ e, c.view.sites[a]? = some e → e.row = 0 ∧ e.addend = 0)
   /-- In a library, a call goes to the function or to an entry of the PLT that runs it. -/
-  sent : S.layout.shared = true → ∀ r ∈ rs, (row r).code = 4 → ∀ a, Leads look l S r a → c.reaches (c.link.key c.program.atoms[i]!.file (row r).symbol) a.val ((row r).addend+4) = true
+  sent : S.layout.shared = true → ∀ r ∈ rs, (row r).code = 4 → ∀ a, Leads look Ready S r a → c.reaches (c.link.key c.program.atoms[i]!.file (row r).symbol) a.val ((row r).addend+4) = true
   /-- All uses of a descriptor stay or go together. -/
   together : ∀ r ∈ rs, [34,35,45].contains (row r).code = true → ∀ b, Keeps S r b → keeps (c.link.key c.program.atoms[i]!.file (row r).symbol) = b
   /-- The call behind an access is one of the function for it. -/
   call : ∀ (j : Nat) r r', rs[j]? = some r → pairs (row r).code = true → rs[j+1]? = some r' → c.label (c.link.key c.program.atoms[i]!.file (row r').symbol) = "__tls_get_addr"
 
 namespace Held
-variable {rs : List bald_elf_abi.Rela} {u : List Std.U8} {c : Case} {keeps : Key → Bool} {i p : Nat} (h : Held look l S rs old u c keeps i p)
+variable {rs : List bald_elf_abi.Rela} {u : List Std.U8} {c : Case} {keeps : Key → Bool} {i p : Nat} (h : Held look Ready S rs old u c keeps i p)
 include h
 
 theorem near : c.near S.job.addr.val u.length = some p := by rw [h.same,← h.size]; exact h.placed.near
@@ -180,7 +194,7 @@ theorem code_stays {k n : Nat} (room : k+n ≤ old.length) (some_ : 0 < n) (whic
   FileRows.constant_part (h.constant which) some_ room
 
 /-- A record that can't be for the whole block has a symbol that the layout has. -/
-theorem layout_has {r : bald_elf_abi.Rela} {n : Std.U32} {w : Std.U64} (valued : Valued look l S n w) (mem : r ∈ rs) (some_ : loud r = true) (symbol : (row r).symbol = n.val)
+theorem layout_has {r : bald_elf_abi.Rela} {n : Std.U32} {w : Std.U64} (valued : Valued look Ready S n w) (mem : r ∈ rs) (some_ : loud r = true) (symbol : (row r).symbol = n.val)
     (other : [20,34,35,45].contains (row r).code = false) (needed : Wanted S r w) : c.label (c.link.key c.program.atoms[i]!.file n.val) ≠ Case.moduleBase ∧ FieldPlaces.Here c (c.link.key c.program.atoms[i]!.file n.val) w.val := by
   have no : c.label (c.link.key c.program.atoms[i]!.file n.val) ≠ Case.moduleBase := fun is => Bool.false_ne_true (other.symm.trans ((h.block n w valued is).2 r mem some_ symbol))
   have not_call : (row r).code ≠ 35 := by intro e; rw [e] at other; cases other
@@ -189,18 +203,18 @@ theorem layout_has {r : bald_elf_abi.Rela} {n : Std.U32} {w : Std.U64} (valued :
 end Held
 
 /-- **One record**: Bald's turn for it has the effect `e`, which the claim accepts. -/
-structure Handled (M D I : Bool) (look : Lookups L) (S : Section (σ := σ)) (relas : bald_reloc_records.Relocations) (old : List Std.U8) (l : L) (rs : List bald_elf_abi.Rela) (j : Nat)
+structure Handled (M D I : Bool) (look : Lookups L) (S : Section (σ := σ)) (relas : bald_reloc_records.Relocations) (old : List Std.U8) (Ready : L → Prop) (rs : List bald_elf_abi.Rela) (j : Nat)
     (r : bald_elf_abi.Rela) (e : Effect) : Prop where
   loud : loud r = true
   record : e.record = rank rs j
   /-- The call of a pair, which is no such access itself. -/
   next : e.pair = true → ∃ r', rs[j+1]? = some r' ∧ Steps.loud r' = true ∧ (row r').code ≠ 20 ∧ (row r').code ≠ 34 ∧ (row r').code ≠ 45 ∧ (row r').code ≠ 1
-  step : ∀ i i' : Std.Usize, i.val = j → i'.val = j+1+e.pair.toNat → Step M D I look S relas old i i' l l e
+  step : ∀ i i' : Std.Usize, i.val = j → i'.val = j+1+e.pair.toNat → ∀ l, Ready l → ∃ l', Ready l' ∧ Step M D I look S relas old i i' l l' e
   some_ : 0 < e.part.2
   /-- The part for a word of 8 bytes is that word. -/
   word : (row r).code = 1 → e.part = ((row r).offset,8)
   /-- The claim accepts what the turn leaves. If some access is for the whole block, then offsets count from there. -/
-  right : ∀ {c : Case} {keeps : Key → Bool} {i p : Nat} {u : List Std.U8} (start : Option Nat), Held look l S rs old u c keeps i p → e.holds u → (c.data i).relocs[e.record]! = row r →
+  right : ∀ {c : Case} {keeps : Key → Bool} {i p : Nat} {u : List Std.U8} (start : Option Nat), Held look Ready S rs old u c keeps i p → e.holds u → (c.data i).relocs[e.record]! = row r →
     ((∃ n < (c.data i).relocs.size, SectionMeans.anchors c c.program.atoms[i]!.file (c.data i).relocs[n]! = true) → start = some (counting c)) →
     (e.pair = true → ∃ r', rs[j+1]? = some r' ∧ (c.data i).relocs[e.record+1]? = some (row r')) →
     (¬Filled c c.program.atoms[i]!.file r → Clear c (S.job.addr.val+e.part.1) e.part.2) →
@@ -212,26 +226,26 @@ structure Handled (M D I : Bool) (look : Lookups L) (S : Section (σ := σ)) (re
 effect, the other bytes stay, and the claim accepts the section in each file that has it. -/
 theorem program_section {rs : List bald_elf_abi.Rela} {effect : Nat → Effect} {first stop : Std.Usize} (start : first.val = 0) (count : stop.val = rs.length)
     (table : ∀ (i : Std.Usize) r, rs[i.val]? = some r → bald_reloc_records.Relocations.at relas i = ok r)
-    (each : ∀ (j : Nat) r, rs[j]? = some r → behind rs effect j = false → Apply.Quiet S r old.length ∧ loud r = false ∨ Handled M D I look S relas old l rs j r (effect j))
+    (each : ∀ (j : Nat) r, rs[j]? = some r → behind rs effect j = false → Apply.Quiet S r old.length ∧ loud r = false ∨ Handled M D I look S relas old Ready rs j r (effect j))
     (apart : ∀ j j' r r', rs[j]? = some r → rs[j']? = some r' → loud r = true → loud r' = true → behind rs effect j = false → behind rs effect j' = false → j ≠ j' → Apart (effect j).part (effect j').part)
-    (s : Slice Std.U8) (big : Apply.Roomy s) (copied : s.val = old) :
-    ∃ u : Slice Std.U8, bald_output_apply_x86_64_section.run M D I look S l s relas first stop = ok (.Ok false, l, u) ∧ u.val.length = old.length ∧
+    {l : L} (ready : Ready l) (s : Slice Std.U8) (big : Apply.Roomy s) (copied : s.val = old) :
+    ∃ (l' : L) (u : Slice Std.U8), Ready l' ∧ bald_output_apply_x86_64_section.run M D I look S l s relas first stop = ok (.Ok false, l', u) ∧ u.val.length = old.length ∧
       (∀ j r, rs[j]? = some r → loud r = true → behind rs effect j = false → (effect j).holds u.val) ∧
       (∀ q, (∀ j r, rs[j]? = some r → loud r = true → behind rs effect j = false → Outside (effect j).part q) → u.val[q]? = old[q]?) ∧
-      ∀ (c : Case) (keeps : Key → Bool) (i p : Nat), Held look l S rs old u.val c keeps i p → c.holds i S.job.addr.val = true := by
-  let Q : Nat → bald_elf_abi.Rela → Effect → Prop := fun j r e => e = effect j ∧ Handled M D I look S relas old l rs j r e
+      ∀ (c : Case) (keeps : Key → Bool) (i p : Nat), Held look Ready S rs old u.val c keeps i p → c.holds i S.job.addr.val = true := by
+  let Q : Nat → bald_elf_abi.Rela → Effect → Prop := fun j r e => e = effect j ∧ Handled M D I look S relas old Ready rs j r e
   have after {j : Nat} {r : bald_elf_abi.Rela} (at_ : rs[j]? = some r) (alone : behind rs effect j = false) : behind rs effect (j+1) = (loud r && (effect j).pair) := by
     unfold behind; rw [at_,alone]; simp
   have made : ∀ j r, rs[j]? = some r → behind rs effect j = false → Apply.Quiet S r old.length ∧ loud r = false ∧ behind rs effect (j+1) = false ∨
-      ∃ e, Turning M D I look S relas old l rs (fun j r e => e.part = (effect j).part ∧ Q j r e) j r e ∧ behind rs effect (j+1) = e.pair := by
+      ∃ e, Turning M D I look S relas old Ready rs (fun j r e => e.part = (effect j).part ∧ Q j r e) j r e ∧ behind rs effect (j+1) = e.pair := by
     intro j r at_ alone
     rcases each j r at_ alone with ⟨quiet,no⟩ | h
     · exact .inl ⟨quiet,no,by rw [after at_ alone,no]; rfl⟩
     · exact .inr ⟨effect j,{ loud := h.loud, record := h.record, pair := fun two => by obtain ⟨r',at',some_,_⟩ := h.next two; exact ⟨r',at',some_⟩, step := h.step, more := ⟨rfl,rfl,h⟩ },
         by rw [after at_ alone,h.loud]; rfl⟩
-  obtain ⟨u,run,size,fields,rest,right⟩ := table_right (M := M) (D := D) (I := I) (Q := Q) (behind := behind rs effect) (span := fun j => (effect j).part) start count table made rfl
+  obtain ⟨l',u,ready',run,size,fields,rest,right⟩ := table_right (ready := ready) (M := M) (D := D) (I := I) (Q := Q) (behind := behind rs effect) (span := fun j => (effect j).part) start count table made rfl
     (fun j on_ => by unfold behind; rw [on_]; simp) apart s big copied
-  refine ⟨u,run,size,fun j r at_ some_ alone => ?_,rest,fun c keeps i p held => ?_⟩
+  refine ⟨l',u,ready',run,size,fun j r at_ some_ alone => ?_,rest,fun c keeps i p held => ?_⟩
   · obtain ⟨e,turn,holds⟩ := fields j r at_ some_ alone
     rw [← turn.more.2.1]; exact holds
   -- Offsets count from the thread pointer if some access is for the whole block.
@@ -248,7 +262,7 @@ theorem program_section {rs : List bald_elf_abi.Rela} {effect : Nat → Effect} 
       intro none_
       rw [none_] at mem; cases mem
   -- The record behind a pair is the next one for the claim, too.
-  have follows {j : Nat} {r : bald_elf_abi.Rela} (at_ : rs[j]? = some r) (h : Handled M D I look S relas old l rs j r (effect j)) (two : (effect j).pair = true) :
+  have follows {j : Nat} {r : bald_elf_abi.Rela} (at_ : rs[j]? = some r) (h : Handled M D I look S relas old Ready rs j r (effect j)) (two : (effect j).pair = true) :
       ∃ r', rs[j+1]? = some r' ∧ (c.data i).relocs[(effect j).record+1]? = some (row r') := by
     obtain ⟨r',at',some_,_⟩ := h.next two
     refine ⟨r',at',?_⟩
@@ -271,7 +285,7 @@ theorem program_section {rs : List bald_elf_abi.Rela} {effect : Nat → Effect} 
         obtain rfl : x = r := Option.some.inj (atx.symm.trans at_)
         exact other one
   -- The parts of other records stay as they are when the program starts.
-  have clear {j : Nat} {r : bald_elf_abi.Rela} (at_ : rs[j]? = some r) (alone : behind rs effect j = false) (h : Handled M D I look S relas old l rs j r (effect j)) (no : ¬Filled c c.program.atoms[i]!.file r) :
+  have clear {j : Nat} {r : bald_elf_abi.Rela} (at_ : rs[j]? = some r) (alone : behind rs effect j = false) (h : Handled M D I look S relas old Ready rs j r (effect j)) (no : ¬Filled c c.program.atoms[i]!.file r) :
       Clear c (S.job.addr.val+(effect j).part.1) (effect j).part.2 := by
     have room : (effect j).part.1+(effect j).part.2 ≤ old.length := by
       have lt : j < rs.length := (List.getElem?_eq_some_iff.mp at_).1
@@ -280,7 +294,7 @@ theorem program_section {rs : List bald_elf_abi.Rela} {effect : Nat → Effect} 
         cases two : (effect j).pair with
         | false => simp only [Bool.toNat_false]; omega
         | true => obtain ⟨r',at',_⟩ := h.next two; have := (List.getElem?_eq_some_iff.mp at').1; simp only [Bool.toNat_true]; omega
-      exact (h.step (Std.Usize.ofNatCore j (by scalar_tac)) (Std.Usize.ofNatCore (j+1+(effect j).pair.toNat) (by scalar_tac)) (by simp) (by simp)).room
+      exact (h.step (Std.Usize.ofNatCore j (by scalar_tac)) (Std.Usize.ofNatCore (j+1+(effect j).pair.toNat) (by scalar_tac)) (by simp) (by simp) l ready).choose_spec.2.room
     have other {j' : Nat} {r' : bald_elf_abi.Rela} (at' : rs[j']? = some r') (alone' : behind rs effect j' = false) (filled : Filled c c.program.atoms[i]!.file r') :
         (row r').offset+8 ≤ (effect j).part.1 ∨ (effect j).part.1+(effect j).part.2 ≤ (row r').offset := by
       have ne : j ≠ j' := by rintro rfl; obtain rfl := Option.some.inj (at_.symm.trans at'); exact no filled

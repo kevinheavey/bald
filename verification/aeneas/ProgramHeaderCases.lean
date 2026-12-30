@@ -64,4 +64,19 @@ def HeaderSizes : Option (Nat × Nat × Nat × Nat × Nat) :=
   | .ok (.Ok h) => some (h.e_phoff.val,h.e_phentsize.val,h.e_phnum.val,h.e_shnum.val,h.e_shstrndx.val)
   | _ => none
 
+/-- The section `.dynamic` at 0x2000. -/
+def tags : bald_layout_merge_types.OutputSection := ⟨.new _,3#u64,6#u32,none,8#u64,0x100#u64,16#u64,0x2000#u64,0x2000#u64,0x2000#u64,0#u16,0#u16,0#u8,false,0#u8,0#u8⟩
+/-- A program that can move, from GNU ld's command line, with a dynamic section. -/
+def moving : ElfHeaderLayout := { static [segment 5#u32 0#u64 0#u64 0x1000#u64 0x1000#u64,segment 6#u32 0x2000#u64 0x2000#u64 0x100#u64 0x200#u64] 6#u64 (by simp; scalar_tac) with
+  pie := true, gnu_pie_executable := true, base := 0#u64, tls := none, dynamic := some ⟨none,some 0#u32⟩, outsecs := .from [tags] (by simp; scalar_tac), phdr := true }
+def room : Slice Std.U8 := .from (List.replicate 0x400 0xaa#u8) (by rw [List.length_replicate]; scalar_tac)
+
+/-- The type of the file: ET_DYN, as the first segment is at zero. -/
+def HeaderMoves : Option Nat := match (elf_header moving 4096#u64 9#u64).match with
+  | .ok (.Ok h) => some h.e_type.val
+  | _ => none
+def HeaderStays : Option Nat := match (write_elf_headers (() : Unit) room moving 4096#u64 9#u64).match with
+  | .ok (.Ok (),v) => v.val[16]?.map UScalar.val
+  | _ => none
+
 end ProgramHeaderCases

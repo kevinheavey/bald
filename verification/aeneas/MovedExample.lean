@@ -54,16 +54,16 @@ theorem steady : Apply.Steady bald where
   flip := rfl
   guard := by simp [bald,Slice.from_val,values]
 
-theorem known_f : Steps.Valued lookups () bald 1#u32 0xe8#u64 where
+theorem known_f : Steps.Valued lookups (fun _ => True) bald 1#u32 0xe8#u64 where
   value := by rw [show bald.values.val = values from Slice.from_val _ _]; rfl
   flag := ⟨0#u8,by rw [show bald.symbol_flags.val = [0#u8,0#u8] from Slice.from_val _ _]; rfl,by decide +kernel,by decide +kernel⟩
-  own := rfl
+  own := fun _ _ => rfl
   empty := fun e => absurd e (by decide)
 
-theorem word : Steps.Pointer lookups () bald before.length ⟨0#u64,0x100000001#u64,0#i64⟩ 1#u32 0#usize 0xe8#u64 false :=
+theorem word : Steps.Pointer lookups (fun _ => True) bald before.length ⟨0#u64,0x100000001#u64,0#i64⟩ 1#u32 0#usize 0xe8#u64 false :=
   ⟨by decide,by decide,by decide,.own known_f,.inl (.inl rfl),by
     simp only [bald_output_apply_types.RelocationLayout.applied_symbolic_word,show bald.layout.unapplied = none from rfl,core.option.Option.is_some_and,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false]⟩
-theorem far : Steps.Plainfield lookups () bald before.length ⟨8#u64,0x100000002#u64,0#i64⟩ 2#u32 1#u32 8#usize 0xe8#u64 (.whole .relative 4 .signed) :=
+theorem far : Steps.Plainfield lookups (fun _ => True) bald before.length ⟨8#u64,0x100000002#u64,0#i64⟩ 2#u32 1#u32 8#usize 0xe8#u64 (.whole .relative 4 .signed) true :=
   ⟨by decide,by decide,by decide,rfl,by decide,known_f,fun which => absurd which (by decide),fun _ => by decide,by decide +kernel⟩
 
 noncomputable def effect : Nat → Steps.Effect
@@ -75,11 +75,11 @@ theorem part_1 : (effect 1).part = (8,4) := rfl
 theorem ranks : Steps.rank rows 0 = 0 ∧ Steps.rank rows 1 = 1 := by decide +kernel
 
 /-- The assumptions of `Steps.Pointer.handled` hold together. -/
-theorem word_handled (M D I : Bool) : Steps.Handled M D I lookups bald relas before () rows 0 ⟨0#u64,0x100000001#u64,0#i64⟩ (effect 0) := by
+theorem word_handled (M D I : Bool) : Steps.Handled M D I lookups bald relas before (fun _ => True) rows 0 ⟨0#u64,0x100000001#u64,0#i64⟩ (effect 0) := by
   have := word.handled (M := M) (D := D) (I := I) (relas := relas) (rs := rows) (j := 0) steady.toWhole rfl rfl fun i is => table i _ (by rw [is]; rfl)
   rw [ranks.1] at this; exact this
 
-theorem each (M D I : Bool) (j : Nat) (r) (at_ : rows[j]? = some r) : Steps.Handled M D I lookups bald relas before () rows j r (effect j) := by
+theorem each (M D I : Bool) (j : Nat) (r) (at_ : rows[j]? = some r) : Steps.Handled M D I lookups bald relas before (fun _ => True) rows j r (effect j) := by
   match j with
   | 0 => cases at_; exact word_handled M D I
   | 1 =>
@@ -106,7 +106,7 @@ theorem moved_right (M D I : Bool) : ∃ (c : Case) (u : Slice Std.U8), File.ope
     run M D I lookups bald () section_ relas 0#usize 2#usize = ok (.Ok false,(),u) ∧ u.val.map (·.val) = MovedProgram.loaded ∧ c.holds 0 0x1198 = true := by
   obtain ⟨f,opened,own,facts⟩ := MovedProgram.opens
   have there_ := MovedProgram.there own facts
-  obtain ⟨u,run,size,fields,rest,right⟩ := Steps.program_section (M := M) (D := D) (I := I) (look := lookups) (l := ()) (rs := rows) (first := 0#usize) (stop := 2#usize) rfl rfl table (fun j r at_ _ => .inr (each M D I j r at_)) apart section_
+  obtain ⟨_,u,_,run,size,fields,rest,right⟩ := Steps.program_section (ready := trivial) (M := M) (D := D) (I := I) (look := lookups) (l := ()) (rs := rows) (first := 0#usize) (stop := 2#usize) rfl rfl table (fun j r at_ _ => .inr (each M D I j r at_)) apart section_
     (by unfold Apply.Roomy; rw [was,long]; scalar_tac) was
   have w1 : ((u.val.drop 0).take 8).map (·.val) = [0xe8,0,0,0,0,0,0,0] := (congrArg _ (fields 0 _ rfl (by decide) (by decide) rfl).2.1).trans (by decide +kernel)
   have w2 : ((u.val.drop 8).take 4).map (·.val) = [0x48,0xef,0xff,0xff] := (congrArg _ (fields 1 _ rfl (by decide) (by decide +kernel)).2.1).trans (by decide +kernel)
@@ -147,6 +147,7 @@ theorem moved_right (M D I : Bool) : ∃ (c : Case) (u : Slice Std.U8), File.ope
       thread := fun h => (by obtain ⟨_,_,_,_,r,mem,used,_⟩ := h; exact absurd (⟨r,mem,used⟩ : ∃ r ∈ rows, Case.threadCode (Steps.row r).code = true) (by decide +kernel)), inside := fun n w _ _ ⟨r,mem,used,_⟩ => absurd (⟨r,mem,used⟩ : ∃ r ∈ rows, Case.threadCode (Steps.row r).code = true) (by decide +kernel)
       block := fun n w valued is => ?_, words := fun n a _ ⟨r,mem,_,used⟩ => absurd (⟨r,mem,used⟩ : ∃ r ∈ rows, [9,41,42,43].contains (Steps.row r).code = true) (by decide +kernel)
       threads := fun n a _ ⟨r,mem,_,used⟩ => absurd (⟨r,mem,used⟩ : ∃ r ∈ rows, Case.threadCode (Steps.row r).code = true) (by decide +kernel)
+      fragments := fun _ _ _ _ _ frag => absurd (frag.found () trivial).choose_spec.2 (by simp [lookups])
       filled := fun _ _ _ _ ⟨_,no,_⟩ => absurd no (by decide), sent := fun no => absurd no (by decide)
       entry := fun n a library some_ _ => absurd (library.none rfl) some_, named := fun n a _ ⟨r,mem,used,_⟩ => absurd (⟨r,mem,used⟩ : ∃ r ∈ rows, Case.threadCode (Steps.row r).code = true) (by decide +kernel)
       together := fun r mem used => absurd (⟨r,mem,used⟩ : ∃ r ∈ rows, [34,35,45].contains (Steps.row r).code = true) (by decide +kernel), call := fun j r r' at_ two => absurd (⟨r,List.mem_of_getElem? at_,two⟩ : ∃ r ∈ rows, Steps.pairs (Steps.row r).code = true) (by decide +kernel), within := fun used => absurd used (by decide +kernel) }⟩

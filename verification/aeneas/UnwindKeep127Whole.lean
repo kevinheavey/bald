@@ -91,8 +91,8 @@ theorem whole (par : bald_par.Par) (preserve : Bool) (files : Slice bald_output_
     refine ⟨settled.room.space,settled.alone,settled.same,settled.sorts,settled.linked,settled.shared,⟨rfl,rfl⟩,settled.whole,.inl (by decide),?_⟩
     rw [FrameWholeWitness.old_bytes]
     exact (by decide +kernel : ∀ i < 52, before[0x100+i]? = some 0#u8)
-  obtain ⟨l,long,lists_⟩ := plain_lists given FrameWrittenWitness.linked FrameWrittenWitness.static rfl inputs result ne .done
-    ⟨size.symm,count.symm⟩ passed rfl (by decide) (by decide) (by decide) ran file (loaded facts quiet own)
+  have lists_ := plain_lists (FrameBody.left given (by decide) ran (FrameBody.has file _ _ _ _)) FrameWrittenWitness.linked FrameWrittenWitness.static rfl inputs result ne .done
+    ⟨size.symm,count.symm⟩ passed rfl (by decide) (by decide) (by decide) (loaded facts quiet own)
     (by
       intro _ x mem named
       have addr := present f x mem named
@@ -109,7 +109,24 @@ theorem whole (par : bald_par.Par) (preserve : Bool) (files : Slice bald_output_
       · exact absurd named (by change ¬ SystemLink.Frames.named FrameRightsWitness.code = true; decide)
       · exact ⟨_,List.mem_singleton_self _,rfl,walk⟩)
     few (by decide +kernel)
-  exact ⟨eh,by_,f,after,l,run,frags,passed,eq.trans size,count,fun t => by rw [table t,count],ran,opened,file,FrameWholeWitness.described,long,lists_⟩
+  exact ⟨eh,by_,f,after,_,run,frags,passed,eq.trans size,count,fun t => by rw [table t,count],ran,opened,file,FrameWholeWitness.described,by simp,lists_⟩
+
+/-- The function's record is one that `FrameAll.lists` can use (`live_keeps`). -/
+theorem live_example (par : bald_par.Par) : ∃ f ps, File.open FrameRightsWitness.bytes (some (0,0)) = .ok f ∧
+    FrameAll.Keeps (link f) (fun _ => 1) [(id,ps)] (fun _ => true) function := by
+  obtain ⟨_,ps,_,_,_,_,_,_,_,seen,_⟩ := collected par
+  obtain ⟨f,opened,_⟩ := FrameRightsWitness.opens
+  obtain ⟨_,walk⟩ := sectionFacts f seen
+  have sections : ∀ i < (link f).program.atoms.size, SystemLink.Frames.named (link f).program.atoms[i]!.data = true →
+      ∃ z ∈ ([(id,ps)] : Sections), 1 = i ∧ Walk (link f) (fun _ => true) i source z.2 := by
+    intro i lt named
+    change i < 2 at lt
+    rcases (show i = 0 ∨ i = 1 by omega) with rfl | rfl
+    · exact absurd named (by change ¬ SystemLink.Frames.named FrameRightsWitness.code = true; decide)
+    · exact ⟨_,List.mem_singleton_self _,rfl,walk⟩
+  have keeps := live_keeps (cs := link f) (keep := fun _ => true) (at_ := fun _ => 1) (zs := [(id,ps)]) (src := fun _ => source) FrameWholeWitness.described (bounds f) sections function (List.mem_singleton_self _)
+  exact ⟨f,ps,opened,keeps⟩
 
 #print axioms whole
+#print axioms live_example
 end UnwindKeep127.Example

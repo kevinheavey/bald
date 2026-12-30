@@ -292,26 +292,25 @@ variable {ρ : Type} [bald_output_apply_eh.Foreign ρ] [bald_output_apply_eh.Cal
 
 /-- **After `write_eh_frame`, the claim about unwind data holds for the file**, if each fragment that the collector passes on is a header or a description of the
 inputs (`Known.Right`), they lie one after another with an end mark behind the last, and each kept function has one (`Found`). -/
-theorem taken_lists {par : bald_par.Par} {cache : bald_output_apply_eh.bald_input_cache_state.CacheRecorder (σ := ρ)} {preserve : Bool} {out image : FrameSections.Image}
-    {files : Slice (bald_output_apply_eh.bald_input_types.ObjectFile (σ := ρ))} {layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := ρ)}
-    {osec hdr : bald_output_apply_eh.bald_layout_merge_types.OutputSection (σ := ρ)} {c : FragContext (σ := σ)}
-    (given : FrameBody.Given par cache out files layout osec hdr c) (linked : Stored σ) (fixed : Static c) (collect : collects c = true)
-    {cs : Case} {info : Frag → Known σ} (right : ∀ f ∈ c.layout.eh.frags.val, Known.Right cs c (osec.addr.val+layout.eh.base.val) info f)
+theorem taken_lists
+    {layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := ρ)}
+    {osec : bald_output_apply_eh.bald_layout_merge_types.OutputSection (σ := ρ)} {c : FragContext (σ := σ)}
+    (left : FrameBody.Left cs layout osec c hdr hdrAt) (linked : Stored σ) (fixed : Static c) (collect : collects c = true)
+    {info : Frag → Known σ} (right : ∀ f ∈ c.layout.eh.frags.val, Known.Right cs c (osec.addr.val+layout.eh.base.val) info f)
     {S : Frag → List Std.U8 → Prop} {new : Frag → Rows} (agree : ∀ f ∈ c.layout.eh.frags.val, S f = (info f).shape f ∧ new f = (info f).rows)
     {own : List Frag} {ys : List Piece} (owned : FrameBody.Own layout osec c.layout.eh.frags.val own S new)
     (ownRecords : List.Forall₂ (Record cs (osec.addr.val+layout.eh.base.val) (place osec+layout.eh.base.val) S new (c.layout.eh.frags.val ++ own)) own ys)
     (count : ((c.layout.eh.frags.val ++ own).flatMap new).length = layout.eh.fde_count.val) (short : layout.eh.fde_count.val < 2^32)
-    (low : osec.addr.val+layout.eh.base.val < 2^63 ∧ hdr.addr.val+4 < 2^63 ∧ ∀ r ∈ (c.layout.eh.frags.val ++ own).flatMap new, r.1.val < 2^63 ∧ r.2.val < 2^63)
-    (ran : write_eh_frame par cache preserve out files layout = ok (.Ok (),image)) (file : IsFile cs.bytes (bytes image))
-    (mapped : FrameFilled.Mapped cs (osec.addr.val+layout.eh.base.val) (place osec+layout.eh.base.val) layout.eh.size.val hdr.addr.val (place hdr) layout.eh.fde_count.val)
+    (low : osec.addr.val+layout.eh.base.val < 2^63 ∧ ∀ r ∈ (c.layout.eh.frags.val ++ own).flatMap new, r.1.val < 2^63 ∧ r.2.val < 2^63)
+    (mapped : FrameFilled.Mapped cs (osec.addr.val+layout.eh.base.val) (place osec+layout.eh.base.val) layout.eh.size.val hdr hdrAt layout.eh.fde_count.val)
     (lined : FrameFilled.Lined 0 (c.layout.eh.frags.val ++ own)) (length : layout.eh.size.val = ((c.layout.eh.frags.val ++ own).map (·.len.val)).sum+4) {xs : List Piece}
     (are : xs = (c.layout.eh.frags.val.map fun f => (info f).piece (osec.addr.val+layout.eh.base.val) f) ++ ys) (disjoint : Disjoint (spans xs)) {l : Listing} {ds : List Described}
     (list : l.length = ds.length) (found : ∀ x ∈ ds.zip l, ∃ f y, Found cs (osec.addr.val+layout.eh.base.val) info c.layout.eh.frags.val x.1 x.2 f y)
     (starts : cs.options.static = true → ∀ x ∈ cs.present, SystemLink.Frames.named (cs.data x.1) = true →
       Starts cs (osec.addr.val+layout.eh.base.val) (place osec+layout.eh.base.val) xs (ds.zip l) x.1 x.2) : l.Lists cs ds := by
-  have records := List.rel_append (Known.records collect (fun f m => List.mem_append_left _ m) agree right) ownRecords
-  beta_reduce at records
-  rw [← are] at records
+  have records : List.Forall₂ (Record cs (osec.addr.val+layout.eh.base.val) (place osec+layout.eh.base.val) S new (c.layout.eh.frags.val ++ own)) (c.layout.eh.frags.val ++ own) xs := by
+    rw [are]
+    exact List.rel_append (Known.records collect (fun f m => List.mem_append_left _ m) agree right) ownRecords
   have total_ : SystemLink.Frames.total xs = ((c.layout.eh.frags.val ++ own).map (·.len.val)).sum := by
     unfold SystemLink.Frames.total
     refine congrArg List.sum ?_
@@ -324,8 +323,8 @@ theorem taken_lists {par : bald_par.Par} {cache : bald_output_apply_eh.bald_inpu
     show FrameFilled.Parts cs (osec.addr.val+layout.eh.base.val) (place osec+layout.eh.base.val) (fun f => (info f).shape f) c.layout.eh.frags.val from fun f m => by
     obtain ⟨o,is,rest⟩ := parts f (List.mem_append_left _ m)
     exact ⟨o,by have := (agree f m).1; rw [this] at is; exact is,rest⟩
-  refine FrameFilled.filled_lists (S := S) (new := new) (own := own) (wrong := fun _ => True) given
-    ⟨fun part i f at_ mem => by obtain ⟨a,b⟩ := agree f mem; rw [a,b]; exact Known.shows_ linked fixed collect (right f mem) at_,?_,?_,count,short⟩ owned low ran file mapped records lined (by rw [total_]; exact length) disjoint list
+  refine FrameFilled.filled_lists (S := S) (new := new) (own := own) (wrong := fun _ => True) left
+    ⟨fun part i f at_ mem => by obtain ⟨a,b⟩ := agree f mem; rw [a,b]; exact Known.shows_ linked fixed collect (right f mem) at_,?_,?_,count,short⟩ owned low mapped records lined (by rw [total_]; exact length) disjoint list
     (fun parts x m => by obtain ⟨f,y,this⟩ := found x m; exact this.written_ right (kept parts))
     (fun x m => by obtain ⟨f,y,this⟩ := found x m; exact ⟨_,this.code,by rw [are,SystemLink.Stages.spans_append]; exact List.mem_append_left _ this.has⟩) starts
   · unfold FrameWriteRun.spans alloc.vec.Vec.deref

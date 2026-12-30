@@ -1,4 +1,4 @@
-import WholeThreads
+import WholeStops
 import SectionExample
 
 /-! `Steps.program_section` for the code of `SectionProgram`, whose three relocations are a call, a use of the GOT that Bald makes direct, and a load of an offset from the thread pointer.
@@ -9,17 +9,17 @@ open Aeneas Aeneas.Std Result bald_output_apply_x86_64_section bald_output_apply
 namespace KindsExample
 open SystemLink SystemLink.Meaning SectionExample
 
-theorem valued {n : Std.U32} {w : Std.U64} (which : n.val = 1 ∧ w = 0x4000b0#u64 ∨ n.val = 2 ∧ w = 0x4000d0#u64) : Steps.Valued lookups () bald n w := by
+theorem valued {n : Std.U32} {w : Std.U64} (which : n.val = 1 ∧ w = 0x4000b0#u64 ∨ n.val = 2 ∧ w = 0x4000d0#u64) : Steps.Valued lookups (fun _ => True) bald n w := by
   rcases which with ⟨num,rfl⟩ | ⟨num,rfl⟩
-  · exact ⟨by rw [old_values,num]; rfl,⟨0#u8,by rw [old_flags,num]; rfl,by decide +kernel,by decide +kernel⟩,rfl,fun e => absurd e (by decide)⟩
-  · exact ⟨by rw [old_values,num]; rfl,⟨bald_input_types.symbol_flags.TLS,by rw [old_flags,num]; rfl,by decide +kernel,by decide +kernel⟩,rfl,fun e => absurd e (by decide)⟩
+  · exact ⟨by rw [old_values,num]; rfl,⟨0#u8,by rw [old_flags,num]; rfl,by decide +kernel,by decide +kernel⟩,fun _ _ => rfl,fun e => absurd e (by decide)⟩
+  · exact ⟨by rw [old_values,num]; rfl,⟨bald_input_types.symbol_flags.TLS,by rw [old_flags,num]; rfl,by decide +kernel,by decide +kernel⟩,fun _ _ => rfl,fun e => absurd e (by decide)⟩
 
 theorem src : bald.src.val = before := was
 
-theorem jump : Steps.Plainfield lookups () bald before.length ⟨5#u64,0x100000004#u64,(-4)#i64⟩ 4#u32 1#u32 5#usize 0x4000b0#u64 (.whole .branch 4 .signed) :=
+theorem jump : Steps.Plainfield lookups (fun _ => True) bald before.length ⟨5#u64,0x100000004#u64,(-4)#i64⟩ 4#u32 1#u32 5#usize 0x4000b0#u64 (.whole .branch 4 .signed) true :=
   ⟨by decide,by decide,by decide,rfl,by decide,valued (.inl ⟨rfl,rfl⟩),fun _ => ⟨rfl,rfl⟩,fun _ => by decide,by decide +kernel⟩
 
-theorem address : Steps.Direct lookups () bald before ⟨12#u64,0x10000002a#u64,(-4)#i64⟩ 42#u32 1#u32 12#usize 0x4000b0#u64 where
+theorem address : Steps.Direct lookups (fun _ => True) bald before ⟨12#u64,0x10000002a#u64,(-4)#i64⟩ 42#u32 1#u32 12#usize 0x4000b0#u64 where
   info := by decide
   offset := by decide
   kind := .inr (.inr (.inl rfl))
@@ -34,7 +34,7 @@ theorem address : Steps.Direct lookups () bald before ⟨12#u64,0x10000002a#u64,
   legacy := nofun
   low := fun _ => by decide
 
-theorem distance : Steps.Offset lookups () bald before ⟨19#u64,0x200000016#u64,(-4)#i64⟩ 22#u32 2#u32 19#usize 0x4000d0#u64 form where
+theorem distance : Steps.Offset lookups (fun _ => True) bald before ⟨19#u64,0x200000016#u64,(-4)#i64⟩ 22#u32 2#u32 19#usize 0x4000d0#u64 form true where
   info := by decide
   offset := by decide
   room := by decide
@@ -63,17 +63,17 @@ noncomputable def effect (I : Bool) : Nat → Steps.Effect
 
 theorem ranks : Steps.rank rows 0 = 0 ∧ Steps.rank rows 1 = 1 ∧ Steps.rank rows 2 = 2 := by decide +kernel
 
-theorem jump_handled (M D I : Bool) : Steps.Handled M D I lookups bald relas before () rows 0 ⟨5#u64,0x100000004#u64,(-4)#i64⟩ (effect I 0) := by
+theorem jump_handled (M D I : Bool) : Steps.Handled M D I lookups bald relas before (fun _ => True) rows 0 ⟨5#u64,0x100000004#u64,(-4)#i64⟩ (effect I 0) := by
   have := jump.handled (M := M) (D := D) (I := I) (relas := relas) (rs := rows) (j := 0) settled.steady rfl rfl fun i is => table i _ (by rw [is]; rfl)
   rw [ranks.1] at this; exact this
 
 /-- The assumptions of `Steps.Direct.handled` hold together. -/
-theorem address_handled (M D I : Bool) : Steps.Handled M D I lookups bald relas before () rows 1 ⟨12#u64,0x10000002a#u64,(-4)#i64⟩ (effect I 1) := by
+theorem address_handled (M D I : Bool) : Steps.Handled M D I lookups bald relas before (fun _ => True) rows 1 ⟨12#u64,0x10000002a#u64,(-4)#i64⟩ (effect I 1) := by
   have := address.handled (M := M) (D := D) (I := I) (relas := relas) (rs := rows) (j := 1) settled.steady.toWhole rfl src rfl fun i is => table i _ (by rw [is]; rfl)
   rw [ranks.2.1] at this; exact this
 
 /-- The assumptions of `Steps.Offset.handled` hold together. -/
-theorem distance_handled (M D I : Bool) : Steps.Handled M D I lookups bald relas before () rows 2 ⟨19#u64,0x200000016#u64,(-4)#i64⟩ (effect I 2) := by
+theorem distance_handled (M D I : Bool) : Steps.Handled M D I lookups bald relas before (fun _ => True) rows 2 ⟨19#u64,0x200000016#u64,(-4)#i64⟩ (effect I 2) := by
   have := distance.handled (M := M) (D := D) (I := I) (relas := relas) (rs := rows) (j := 2) settled.steady rfl src rfl fun i is => table i _ (by rw [is]; rfl)
   rw [ranks.2.2] at this; exact this
 
@@ -87,7 +87,7 @@ theorem parts (I : Bool) (j : Nat) (lt : j < 3) : (effect I j).part = [(5,4),(9,
 theorem calls_four : ∀ r ∈ rows, (Steps.row r).code = 4 → (Steps.row r).addend = -4 := by decide +kernel
 
 theorem names : ∀ n < 3, SectionProgram.program.link.name (SectionProgram.program.link.key 0 n) ≠ Case.moduleBase := by decide +kernel
-theorem valued_low {n : Std.U32} {w : Std.U64} (h : Steps.Valued lookups () bald n w) : n.val < 3 := by
+theorem valued_low {n : Std.U32} {w : Std.U64} (h : Steps.Valued lookups (fun _ => True) bald n w) : n.val < 3 := by
   have value := h.value
   rw [old_values] at value
   exact (List.getElem?_eq_some_iff.mp value).1
@@ -138,7 +138,7 @@ theorem kinds_right (M D I : Bool) : ∃ (c : Case) (u : Slice Std.U8), File.ope
     | 0,1 | 0,2 | 1,0 | 1,2 | 2,0 | 2,1 => simp only [List.getElem!_cons_zero,List.getElem!_cons_succ]; omega
     | j + 3,_ => omega
     | _,j' + 3 => omega
-  obtain ⟨u,run,size,fields,rest,right⟩ := Steps.program_section (M := M) (D := D) (I := I) (look := lookups) (S := bald) (l := ()) (rs := rows) (effect := effect I) (first := 0#usize) (stop := 3#usize) rfl rfl table
+  obtain ⟨_,u,_,run,size,fields,rest,right⟩ := Steps.program_section (ready := trivial) (M := M) (D := D) (I := I) (look := lookups) (S := bald) (l := ()) (rs := rows) (effect := effect I) (first := 0#usize) (stop := 3#usize) rfl rfl table
     (fun j r at_ _ => .inr (match j with
       | 0 => by cases at_; exact jump_handled M D I
       | 1 => by cases at_; exact address_handled M D I
@@ -167,6 +167,7 @@ theorem kinds_right (M D I : Bool) : ∃ (c : Case) (u : Slice Std.U8), File.ope
       moves := fun _ _ _ => FieldPlaces.mobile there_.kind, calls := fun r mem four => ⟨.inl (FieldPlaces.mobile there_.kind),fun _ _ _ _ => calls_four r mem four⟩, constant := fun _ => there_.constant, here := fun n w valued used _ => ?_
       thread := fun _ => ⟨by rw [there_.thread]; rfl,by unfold Case.block; rw [there_.thread]; rfl,by unfold Case.block; rw [there_.thread]; rfl⟩, inside := fun n w _ _ ⟨r,mem,used,_,_,_,num⟩ _ => ⟨0,2,0,?_⟩
       block := fun n w valued is => absurd is (names n.val (valued_low valued)), words := fun n a word used => absurd word (no_word n a used), threads := fun n a ⟨_,_,_,_,_,_,_,_,_,imported,_⟩ ⟨r,mem,num,used⟩ => imported.elim (fun imported => absurd ((own_symbol (by have := (list_symbols r mem).2; omega)).symm.trans imported) (by simp)) fun no => absurd no (by decide)
+      fragments := fun _ _ _ _ _ frag => absurd (frag.found () trivial).choose_spec.2 (by simp [lookups])
       filled := fun _ _ _ _ ⟨_,no,_⟩ => absurd no (by decide), sent := fun no => absurd no (by decide)
       entry := fun n a library some_ _ => absurd (library.none rfl) some_, named := fun n a _ ⟨r,mem,_,num⟩ => names n.val (by have := (list_symbols r mem).2; omega)
       together := fun r mem used => absurd (⟨r,mem,used⟩ : ∃ r ∈ rows, [34,35,45].contains (Steps.row r).code = true) (by decide +kernel), call := fun j r r' at_ two => absurd (⟨r,List.mem_of_getElem? at_,two⟩ : ∃ r ∈ rows, Steps.pairs (Steps.row r).code = true) (by decide +kernel)
@@ -190,7 +191,12 @@ theorem kinds_right (M D I : Bool) : ∃ (c : Case) (u : Slice Std.U8), File.ope
     rw [← num,symbol r mem used]
     exact SectionProgram.place_x
 
+/-- The assumptions for fields whose value may not fit hold together, too. -/
+theorem distance_decided (M D : Bool) : Steps.Decided M D lookups bald relas before (fun _ => True) rows 2 rows[2] (Steps.Offset.effect false bald before (Steps.rank rows 2) ⟨19#u64,0x200000016#u64,(-4)#i64⟩ 22#u32 2#u32 19#usize 0x4000d0#u64 form) :=
+  distance.decided SectionExample.speaks settled.steady rfl src rfl fun i is => table i _ (by rw [is]; rfl)
+
 #print axioms address_handled
 #print axioms distance_handled
 #print axioms kinds_right
+#print axioms distance_decided
 end KindsExample

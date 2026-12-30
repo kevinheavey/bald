@@ -270,11 +270,11 @@ and no two records are for the same code. -/
 theorem UnwindClaim.delivers {γ : Type} {measure zone Before Rest write listing} (claim : @UnwindClaim γ measure zone Before Rest write listing)
     (reads : ∀ p kept own sizes w s, Before p kept own sizes w s → (∃ ds, described p kept = .ok ds ∧ separate ds = true) ∧ ∀ s, w.base.contains s = true → kept s = true)
     {p : Selection} {kept : Section → Bool} {own : γ} {sizes : Nat × Nat} {w : Places} {s : Spots} {old new : ByteArray} {f : File}
-    (size : measure p kept own = some sizes) (before : Before p kept own sizes w s) (wrote : write p kept own w s old = some new)
-    (same : Same (zone p own w) new f.bytes) (rest : Rest p w f.bytes) (opened : File.open f.bytes w.startup = .ok f) :
+    (size : measure p kept own = some sizes) (before : Before p kept own sizes w s) (blank : Blank (zone p own w) old) (wrote : write p kept own w s old = some new)
+    (same : Same (zone p own w) new f.bytes) (rest : Rest p own w f.bytes) (opened : File.open f.bytes w.startup = .ok f) :
     LinkReference.Equivalence.Delivers .unwinding ⟨p,w,f⟩ := by
   obtain ⟨⟨ds,all,apart⟩,keeps⟩ := reads _ _ _ _ _ _ before
-  exact delivers_of_lists (c := ⟨p,w,f⟩) keeps all (claim.lists _ _ _ _ _ _ _ _ _ _ size before wrote same rest opened all apart)
+  exact delivers_of_lists (c := ⟨p,w,f⟩) keeps all (claim.lists _ _ _ _ _ _ _ _ _ _ size before blank wrote same rest opened all apart)
 
 #print axioms delivers_of_lists
 #print axioms UnwindClaim.delivers

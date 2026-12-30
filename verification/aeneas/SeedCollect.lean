@@ -149,6 +149,21 @@ theorem less {a b c : Std.Usize} (h : lift (Std.Usize.wrapping_sub a b) = ok c) 
   rw [show a.val + (UScalar.size .Usize - b.val) = a.val - b.val + UScalar.size .Usize by omega, Nat.add_mod_right]
   exact Nat.mod_eq_of_lt (by omega)
 
+/-- A thread takes 2^15 symbols at a time. -/
+theorem chunk_exact : ∃ n : Std.Usize, bald_resolve_extract_seed_inputs.SEED_CHUNK = ok n ∧ n.val = 2^15 := by
+  have bits : (15#i32 : Std.I32).toNat < UScalarTy.Usize.numBits := by
+    show 15 < System.Platform.numBits
+    rcases System.Platform.numBits_eq with h | h <;> rw [h] <;> decide
+  refine ⟨⟨(1#usize : Std.Usize).bv <<< 15⟩, ?_, ?_⟩
+  · unfold bald_resolve_extract_seed_inputs.SEED_CHUNK
+    first
+      | exact Straight.shl _ _ ⟨by decide, bits⟩
+      | exact congrArg ok (UScalar.eq_of_val_eq rfl)
+  · show ((1#usize : Std.Usize).bv <<< 15).toNat = 2^15
+    rw [BitVec.toNat_shiftLeft, show ((1#usize : Std.Usize).bv).toNat = 1 from rfl]
+    show 1 <<< 15 % 2 ^ System.Platform.numBits = 2^15
+    rcases System.Platform.numBits_eq with h | h <;> rw [h] <;> decide
+
 /-- **An object's references to names in the archives are all queued**, in the order of its symbols. The link has no `--wrap`. -/
 theorem seeds_exact {R : Type} {names : core.ops.function.Fn R (Slice Std.U8) (Option (Slice Std.U8))} {rename : R} {par} {t : LazyTable} {keys : Keys} {obj : ObjectFile (σ := σ)}
     (known : Object_ keys obj) {file : Std.Usize} {seed seed' : Seed}
@@ -188,19 +203,9 @@ theorem seeds_exact {R : Type} {names : core.ops.function.Fn R (Slice Std.U8) (O
     exact ⟨h1, qss, h2, each⟩
   · have run := (ite_eq_right small).symm.trans run
     have en : n.val = 2^15 := by
-      have bits : (15#i32 : Std.I32).toNat < UScalarTy.Usize.numBits := by
-        show 15 < System.Platform.numBits
-        rcases System.Platform.numBits_eq with h | h <;> rw [h] <;> decide
-      have is : bald_resolve_extract_seed_inputs.SEED_CHUNK = ok ⟨(1#usize : Std.Usize).bv <<< 15⟩ := by
-        unfold bald_resolve_extract_seed_inputs.SEED_CHUNK
-        first
-          | exact Straight.shl _ _ ⟨by decide, bits⟩
-          | exact congrArg ok (UScalar.eq_of_val_eq rfl)
+      obtain ⟨_, is, e⟩ := chunk_exact
       cases ok_inj (is.symm.trans size)
-      show ((1#usize : Std.Usize).bv <<< 15).toNat = 2^15
-      rw [BitVec.toNat_shiftLeft, show ((1#usize : Std.Usize).bv).toNat = 1 from rfl]
-      show 1 <<< 15 % 2 ^ System.Platform.numBits = 2^15
-      rcases System.Platform.numBits_eq with h | h <;> rw [h] <;> decide
+      exact e
     have pos : 0 < n.val := by rw [en]; decide
     obtain ⟨k, ceil, run⟩ := bound run
     obtain ⟨many, few⟩ : g.val ≤ k.val * n.val ∧ k.val * n.val < g.val + n.val := by

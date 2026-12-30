@@ -162,7 +162,9 @@ def pack(args):
     log = args.out.with_suffix(".log")
     out = args.out.with_suffix(".tar")
     problem = guest("dataset-pack", args.golden, share, allowed, log,
-                    f"brew install ripgrep >/dev/null 2>&1; export HOMEBREW_CORPUS=$PWD/corpus; {'; '.join(unpack)}; {dataset} publish checked; {dataset} check checked; "
+                    f"brew install ripgrep >/dev/null 2>&1; export HOMEBREW_CORPUS=$PWD/corpus; {'; '.join(unpack)}; {dataset} publish checked; "
+                    # The check needs only the packs and the lists of Apple's files, and the disk is small.
+                    f"rm -rf corpus/cas corpus/captures/*/*/files; {dataset} check checked; "
                     "tar -cf out.tar -C checked .", out)
     print("".join(log.read_text(errors="replace").splitlines(keepends=True)[-40:]))
     if problem:
