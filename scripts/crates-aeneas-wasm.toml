@@ -867,7 +867,7 @@ roots = ["crate::asked"]
 include = ["bald_wasm_names::names::_"]
 arbitrary = true
 cases = "WasmAskedCases"
-modules = { Straight = [], ParseRun = [], PartialLoop = [], WasmAsked = ["asked_exact"], WasmAskedCases = [], WasmAskedExample = ["named"] }
+modules = { Straight = [], ParseRun = [], PartialLoop = [], WasmAsked = ["asked_exact"], WasmWinnerCases = [], WasmAskedCases = [], WasmAskedExample = ["named"] }
 
 # The objects and archive members of a link in turn, with how many objects precede each member.
 [wasm-input-queue]
