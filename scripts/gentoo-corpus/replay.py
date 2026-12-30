@@ -698,7 +698,8 @@ def replay_record(args, tool: Path, prefix: list[str], record: dict, name: str) 
             "bwrap", "--unshare-all", *(["--share-net"] if getattr(args, "offline", False) else []),
             "--die-with-parent", "--new-session",
             "--bind", str(root), "/", "--ro-bind", str(tool), "/corpus-tool", *lto_binds,
-            "--dev", "/dev", "--proc", "/proc", "--chdir", record["cwd"],
+            "--dev", "/dev", "--dir" if getattr(args, "empty_proc", False) else "--proc", "/proc",
+            "--chdir", record["cwd"],
             "--clearenv", *env, "--setenv", "LC_ALL", "C",
             *linker_env(record), *prefix, *linker_args(record, root),
         ]

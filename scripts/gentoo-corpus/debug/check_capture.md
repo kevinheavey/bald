@@ -69,3 +69,10 @@ python3 -B scripts/gentoo-corpus/debug/test_check_capture_replay.py
 For a live negative control, copy a passing capture to a disposable directory,
 replace an included record's output_sha256 with 64 zeroes and rerun against
 the copy. Require exit 1, `ok=false` and replay status `differs`.
+
+The debug checker gives the inner linker an empty /proc directory. This
+avoids a second procfs mount under the outer sandbox's masked entries.
+Ordinary standalone replay keeps its usual procfs. A successful evidence
+entry includes the original capture_sha256, checked again after replay,
+and gcc_lto status. The [coordinator](coordinator.py) rejects records
+requiring GCC LTO and writes the private packer replay rows.
