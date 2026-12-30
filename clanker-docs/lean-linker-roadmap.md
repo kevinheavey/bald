@@ -3966,13 +3966,16 @@ Stage `Contents` of [the PE claim](pe-link-claim.md#contents). [The table of str
 
 **Proved:** the stage follows from what the writers do for each part (`Wrote`), `resolve_target` returns what a relocation means (`target_right`), and
 [one field](pe-link-claim.md#one-field) gets the number of its rule and the list its base relocation (`field_fills`). A whole section is filled, and its list grows, as the claim asks (`section_filled`), if each relocation is `Ready`.
+[Its place in the file is its own](pe-link-claim.md#a-section-in-the-file) (`job_placed`), which gives `Landed` for what the layout and the other writers owe (`Owed`).
 
 **Next:**
 
 1. What `ready_of` assumes of a real link: that Bald's record of each relocation and symbol is the claim's.
 2. The narrow fields that MinGW's startup code corrects, and SECTION and SECREL to a number under the name `ld`.
 3. Stubs for ARM64 branches that are too far, and pointers that the linker makes.
-4. `Landed`: each section is written at its place in the file, and nothing changes it later.
+4. `Owed`: `apply` goes through every section in the file (stream 142), the places don't overlap (with stream 147), and later writers stay out of them.
+5. `apply_section` copies the bytes and runs the loop over the fields. Lean rejects its translation because of a closure in `is_some_and` that writes to a borrowed slice, which
+   stream 157 has as a small program. The proof for the same code in separate functions is on `claude/stream-146-fill`.
 
 **Done when** the stage is proved about Bald, given `Selected.Fits` and `Assigned.Fits`.
 

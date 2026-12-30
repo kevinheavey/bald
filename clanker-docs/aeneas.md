@@ -2333,7 +2333,7 @@ One of them proves the whole crate as shipped. The others prove only the modules
   list. Use it for a large function of which a theorem describes only some results: a proof that
   [reads the run backwards](../verification/aeneas/ParseRun.lean) never has to look at the others.
   An `impl_def` that depends on such an item gets binders for the parameters, as `impl_def` leaves out the variables of its section.
-  The classes number what is arbitrary, and an edit of the Rust changes the numbers. `by_name` in [PeRelocationCases](../verification/aeneas/PeRelocationCases.lean) gives an example
+  The classes number what is arbitrary, and an edit of the Rust changes the numbers. `by_name` in [ByName](../verification/aeneas/ByName.lean) gives an example
   its instance by the names instead.
 - `[NAME.models]` replaces shared models for one entry. The value `"arbitrary"` removes one.
 - A mutation can edit another crate with `crate:path` in its `file` column.

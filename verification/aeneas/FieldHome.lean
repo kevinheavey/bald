@@ -278,22 +278,23 @@ theorem home_right {out : PeLink.Meaning.Output} {p : bald_pe_write_prepare.Prep
       · simp [around,begins]
 
 open PeLink PeLink.Meaning in
-/-- **What `ready_of` asks of `target_section`**, for a symbol in an output section of a link without a script. -/
-theorem sections_right {l : Link} {out : Output} {im : Image} {g : Nat} {q : Fixup} {m : Meant} {p : bald_pe_write_prepare.Prepared} {machine kind : Std.U16}
+/-- **What `ready_of` asks of `target_section`** for the target that Bald finds, a symbol in an output section of a link without a script. -/
+theorem sections_right {l : Link} {out : Output} {im : Image} {g : Nat} {q : Fixup} {p : bald_pe_write_prepare.Prepared} {machine kind : Std.U16}
     (script : p.script_outputs.val = [])
-    (housed : ∀ target rule, FieldSection.Stands target m → l.rule? q = .ok (some rule) → sectional rule = true → target.rva ≠ 0#u64 ∧ PlanRun.Housed target)
+    {target : PlanRun.Target}
+    (housed : ∀ rule, l.rule? q = .ok (some rule) → sectional rule = true → target.rva ≠ 0#u64 ∧ PlanRun.Housed target)
     (moves : ∀ rule n, l.rule? q = .ok (some rule) → sectional rule = true → l.referent g q.target ≠ .ok (.number n))
-    (laid : ∀ (target : PlanRun.Target) o place sec e, FieldSection.Stands target m → target.kind = .Image (some o) → bald_pe_write_prepare.Prepared.canonical p o = ok place →
-      p.outsecs.val[place.val]? = some sec → Spot l im g q e → Laid out p target.rva.val e sec) :
-    ∀ target o k, FieldSection.Stands target m → bald_pe_relocation_routing.target_section target p machine kind = ok (.Ok (o,k)) →
-      ∀ rule, l.rule? q = .ok (some rule) → sectional rule = true → ∀ u c, l.target out im g q = .ok (u,c) →
-        (if PlanRun.fixed target then none else o.map fun v => (target.rva.val : Int)-v.val) = u.origin ∧ k.map (·.val) = u.number := by
-  intro target o k stands run rule known sect u c there
-  obtain ⟨away,out',is⟩ := housed target rule stands known sect
+    (laid : ∀ o place sec e, target.kind = .Image (some o) → bald_pe_write_prepare.Prepared.canonical p o = ok place →
+      p.outsecs.val[place.val]? = some sec → Spot l im g q e → Laid out p target.rva.val e sec)
+    {o k} (run : bald_pe_relocation_routing.target_section target p machine kind = ok (.Ok (o,k))) :
+    ∀ rule, l.rule? q = .ok (some rule) → sectional rule = true → ∀ u c, l.target out im g q = .ok (u,c) →
+      (if PlanRun.fixed target then none else o.map fun v => (target.rva.val : Int)-v.val) = u.origin ∧ k.map (·.val) = u.number := by
+  intro rule known sect u c there
+  obtain ⟨away,out',is⟩ := housed rule known sect
   obtain ⟨place,sec,canon,at_,home⟩ := section_home is away script run
   obtain ⟨e,spot,origin,number⟩ := claimed there fun n => moves rule n known sect
   rw [origin,number,ite_eq_right (by simp [PlanRun.fixed,is])]
-  exact home_right home (laid target out' place sec e stands is canon at_ spot)
+  exact home_right home (laid out' place sec e is canon at_ spot)
 
 #print axioms section_home
 #print axioms sections_right
