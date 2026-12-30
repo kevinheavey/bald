@@ -339,6 +339,9 @@ echo 'COUNT_1 { global: count; local: *; };' > count.map
 - A script has one anonymous block, or named blocks whose parents come first. An exact name wins over a pattern, and
   a lone `*` comes last.
 - GNU ld takes a quoted name literally. LLD reads patterns in quotes too, and rejects `[z-a]` and an open bracket.
+- GNU ld leaves other patterns to glibc's `fnmatch`, in the C locale. In a broken class, only members before the break can match: `[[-` is a name, but `[a-` matches nothing.
+  Both linkers follow this, except that glibc reads the rest of a class differently after a match if it contains `[=`, or a named class right after a dash. A GNU version script cannot contain `=`.
+- If every wildcard of a pattern is escaped, it is a name for GNU ld, and comes before all wildcards.
 - GNU ld writes the parents of a version in reverse order and marks an empty version as weak. LLD allows one parent and
   does not write it. No loader reads parents.
 

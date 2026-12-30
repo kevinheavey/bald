@@ -312,6 +312,22 @@ private theorem atoms_same : ∀ {cs : List Char} {k : Nat}, cs.length ≤ k →
 
 private theorem char_nat (c : Char) : Char.ofNat c.toNat = c := Char.ofNat_toNat c
 
+private theorem unescape_plain : ∀ {cs : List Char}, '\\' ∉ cs →
+    VersionPattern.unescape cs = if cs.any (['*','?','['].contains ·) then none else some cs
+  | [], _ => rfl
+  | c :: cs, plain => by
+    have ih := unescape_plain fun mem => plain (List.mem_cons_of_mem _ mem)
+    have : c ≠ '\\' := fun eq => plain (eq ▸ List.mem_cons_self ..)
+    rw [VersionPattern.unescape.eq_def]
+    split
+    · rename_i h; cases h
+    · rename_i h; exact absurd (List.cons.inj h).1 this
+    · rename_i h; exact absurd (List.cons.inj h).1 this
+    · rename_i _ _ h
+      obtain ⟨rfl,rfl⟩ := List.cons.inj h
+      rw [List.any_cons,ih]
+      cases (['*','?','['].contains c) <;> cases (cs.any (['*','?','['].contains ·)) <;> rfl
+
 private theorem pattern_same {v : Name} {hidden : Bool} {w : String} {r : VersionRule} (simple : PlainWord w) (ok : VersionScript.pattern false v hidden w = .ok r) :
     r = ruleOf ⟨v,hidden,Short.ascii w⟩ := by
   unfold VersionScript.pattern at ok
@@ -333,8 +349,6 @@ private theorem pattern_same {v : Name} {hidden : Bool} {w : String} {r : Versio
     unfold VersionPattern.chars Short.ascii
     rw [List.map_map,show Char.ofNat ∘ Char.toNat = id from funext char_nat,List.map_id]
   rw [chars] at parsed
-  have none_ : w.toList.contains '\\' = false := by
-    rw [List.contains_eq_mem]; simp; exact fun mem => (simple _ mem).2.2.1 rfl
   have wild : (w.toList.any fun c => ['*','?','['].contains c) = (Short.ascii w).any fun c => c == 42 || c == 63 := by
     unfold Short.ascii
     rw [List.any_map,Bool.eq_iff_iff,List.any_eq_true,List.any_eq_true]
@@ -343,14 +357,20 @@ private theorem pattern_same {v : Name} {hidden : Bool} {w : String} {r : Versio
     have inj : ∀ d : Char, c = d ↔ c.toNat = d.toNat := fun d => ⟨congrArg _,fun h => by rw [← char_nat c,h,char_nat]⟩
     simp only [List.contains_cons,List.contains_nil,Bool.or_false,Bool.or_eq_true,beq_iff_eq,set,or_false,Function.comp,inj]
     rfl
+  have escape : '\\' ∉ w.toList := fun mem => (simple _ mem).2.2.1 rfl
+  have either : (w.toList.any fun c => ['*','?','[','\\'].contains c) = (Short.ascii w).any fun c => c == 42 || c == 63 := by
+    rw [← wild,Bool.eq_iff_iff,List.any_eq_true,List.any_eq_true]
+    refine exists_congr fun c => and_congr_right fun mem => ?_
+    have : c ≠ '\\' := (simple c mem).2.2.1
+    simp [this]
   dsimp only at parsed
-  rw [wild,none_] at parsed
+  rw [either,unescape_plain escape,wild] at parsed
   unfold patternOf
   cases some_ : (Short.ascii w).any fun c => c == 42 || c == 63 with
   | false => rw [some_] at parsed; simp at parsed; cases parsed; rfl
   | true =>
     rw [some_] at parsed
-    simp only [Bool.not_false,Bool.and_true,Bool.false_and,Bool.not_true,Bool.or_false,Bool.false_eq_true,ite_false,ite_true] at parsed ⊢
+    simp only [Bool.not_true,Bool.not_false,Bool.and_true,Bool.or_false,Bool.false_eq_true,ite_false,ite_true] at parsed ⊢
     obtain ⟨as,made,parsed⟩ := bind_ok.mp parsed
     cases parsed
     rw [atoms_same (Nat.le_refl _) fun c mem => ⟨(simple c mem).2.1,(simple c mem).2.2.1⟩] at made

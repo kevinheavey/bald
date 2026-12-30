@@ -1,4 +1,4 @@
-use bald_symbol_pattern::{character_class_len, may_close_class};
+use bald_symbol_class::{character_class_len, may_close_class};
 
 #[test]
 fn valid_classes_have_a_bracket_that_may_close_them() {
@@ -23,7 +23,11 @@ fn inner_brackets_are_named_only_when_well_formed() {
         ("[[:a]", Some(5)),
         ("[[.a.]]y", Some(7)),
         ("[[=]=]]y", Some(7)),
+        ("[[=]", Some(4)),
+        ("[[:z:]]y", Some(6)),
+        ("[a-[=]=]y", Some(6)),
         ("[[.ab.]]y", None),
+        ("[a-", None),
         ("[[..]a]y", None),
         ("[[.a]", None),
         ("[\\]", None),

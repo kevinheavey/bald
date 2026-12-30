@@ -1627,6 +1627,7 @@ bald-special-output = { path = "crates/bald-special-output", version = "5.0.0" }
 bald-stack-work = { path = "crates/bald-stack-work", version = "2.0.0" }
 bald-string-tail = { path = "crates/bald-string-tail", version = "1.0.0" }
 bald-subprocess = { path = "crates/bald-subprocess", version = "3.0.0" }
+bald-symbol-class = { path = "crates/bald-symbol-class", version = "1.0.0" }
 bald-symbol-insertion = { path = "crates/bald-symbol-insertion", version = "23.0.0" }
 bald-symbol-insertion-names = { path = "crates/bald-symbol-insertion-names", version = "24.0.0" }
 bald-symbol-list = { path = "crates/bald-symbol-list", version = "2.0.0" }

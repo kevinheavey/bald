@@ -2,6 +2,8 @@
 //! Shell-style symbol-name patterns, as version scripts, dynamic lists and
 //! linker scripts spell them: `*`, `?` and `[...]` classes.
 
+use bald_symbol_class::{ClassMatch, match_class};
+
 pub mod bytes;
 pub mod raw;
 pub mod set;
@@ -352,9 +354,6 @@ fn glob_match(pat: &[u8], s: &[u8]) -> bool {
             si += 1;
         } else if pi < pat.len() && pat[pi] == b'[' {
             let class = match_class(&pat[pi..], s[si]);
-            if matches!(class, ClassMatch::UnclosedRange) {
-                return false;
-            }
             if let ClassMatch::Set(matched, next) = class {
                 if matched {
                     pi += next;
@@ -366,7 +365,7 @@ fn glob_match(pat: &[u8], s: &[u8]) -> bool {
                 } else {
                     return false;
                 }
-            } else if s[si] == b'[' {
+            } else if matches!(class, ClassMatch::Unclosed) && s[si] == b'[' {
                 pi += 1;
                 si += 1;
             } else if let Some(sp) = star_p {
@@ -392,98 +391,4 @@ fn glob_match(pat: &[u8], s: &[u8]) -> bool {
         pi += 1;
     }
     pi == pat.len()
-}
-
-enum ClassMatch {
-    Set(bool, usize),
-    UnclosedRange,
-    Malformed,
-}
-fn match_class(pat: &[u8], c: u8) -> ClassMatch {
-    debug_assert_eq!(pat[0], b'[');
-    let mut i = 1;
-    let negate = pat.get(i) == Some(&b'!') || pat.get(i) == Some(&b'^');
-    if negate {
-        i += 1;
-    }
-    let mut matched = false;
-    let start = i;
-    while i < pat.len() && (pat[i] != b']' || i == start) {
-        let class = pat[i..].strip_prefix(b"[:").and_then(|rest| {
-            let end = rest.iter().take_while(|b| b.is_ascii_lowercase()).count();
-            rest[end..].starts_with(b":]").then(|| &rest[..end])
-        });
-        if let Some(class) = class {
-            matched |= match class {
-                b"alnum" => c.is_ascii_alphanumeric(),
-                b"alpha" => c.is_ascii_alphabetic(),
-                b"blank" => matches!(c, b' ' | b'\t'),
-                b"cntrl" => c.is_ascii_control(),
-                b"digit" => c.is_ascii_digit(),
-                b"graph" => c.is_ascii_graphic(),
-                b"lower" => c.is_ascii_lowercase(),
-                b"print" => c.is_ascii_graphic() || c == b' ',
-                b"punct" => c.is_ascii_punctuation(),
-                b"space" => c.is_ascii_whitespace() || c == 0x0b,
-                b"upper" => c.is_ascii_uppercase(),
-                b"xdigit" => c.is_ascii_hexdigit(),
-                _ if matched => false,
-                _ => return ClassMatch::Set(false, pat.len()),
-            };
-            i += class.len() + 4;
-            continue;
-        }
-        let Some((first, width)) = class_byte(&pat[i..]) else {
-            return ClassMatch::Malformed;
-        };
-        i += width;
-        if pat.get(i) == Some(&b'-') && i + 1 == pat.len() {
-            return ClassMatch::UnclosedRange;
-        }
-        if pat.get(i) == Some(&b'-') && pat.get(i + 1).is_some_and(|&b| b != b']') {
-            let Some((last, width)) = class_byte(&pat[i + 1..]) else {
-                return ClassMatch::Malformed;
-            };
-            matched |= first <= c && c <= last;
-            i += 1 + width;
-        } else {
-            matched |= first == c;
-        }
-    }
-    if i >= pat.len() {
-        return ClassMatch::Malformed; // unterminated class
-    }
-    ClassMatch::Set(matched ^ negate, i + 1)
-}
-
-/// Length of a valid bracket expression, including POSIX named classes.
-/// Script scanners use this to keep punctuation inside a class in its token.
-pub fn character_class_len(pattern: &[u8]) -> Option<usize> {
-    if pattern.first() != Some(&b'[') {
-        return None;
-    }
-    match match_class(pattern, 0) {
-        ClassMatch::Set(_, len) => Some(len),
-        ClassMatch::UnclosedRange | ClassMatch::Malformed => None,
-    }
-}
-
-/// Whether a `]` without a backslash of its own follows, as every valid bracket expression has.
-pub fn may_close_class(text: &[u8]) -> bool {
-    let mut escaped = false;
-    text.iter().any(|&b| {
-        let closes = b == b']' && !escaped;
-        escaped = b == b'\\' && !escaped;
-        closes
-    })
-}
-
-/// The first member written in the text of a set, and the length it is written in.
-pub fn class_byte(pat: &[u8]) -> Option<(u8, usize)> {
-    if pat.starts_with(b"[.") || pat.starts_with(b"[=") {
-        let marker = pat[1];
-        let closes = |at: usize| pat.get(at..at + 2) == Some(&[marker, b']'][..]);
-        return (!closes(2) && closes(3)).then(|| (pat[2], 5));
-    }
-    if pat.first() == Some(&b'\\') { Some((*pat.get(1)?, 2)) } else { Some((*pat.first()?, 1)) }
 }

@@ -852,8 +852,8 @@ impl<'a> Parser<'a> {
         if self.st.unclosed_class.is_some_and(|(of, from)| of == file && from <= self.pos) {
             return None;
         }
-        let len = bald_symbol_pattern::character_class_len(rest);
-        if len.is_none() && !bald_symbol_pattern::may_close_class(rest) {
+        let len = bald_symbol_class::character_class_len(rest);
+        if len.is_none() && !bald_symbol_class::may_close_class(rest) {
             self.st.unclosed_class = Some((file, self.pos));
         }
         len
