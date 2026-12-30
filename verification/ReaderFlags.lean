@@ -157,6 +157,7 @@ private theorem decoded {b : ByteArray} {o : ObjectFile} {f : FileInfo}
   split at read
   case h_2 => cases read
   rename_i t loc
+  obtain ⟨_,_,read⟩ := bind_ok.mp read
   obtain ⟨cs,sections,read⟩ := bind_ok.mp read
   obtain ⟨_,_,read⟩ := bind_ok.mp read
   have finish : ∀ {α : Type} {x : CoreLink.Result α} {make : α → ObjectFile},

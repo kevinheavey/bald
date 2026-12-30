@@ -18,6 +18,7 @@ private theorem decoded_seen (ok : ObjectFile.decode b = .ok o) (x86 : o.machine
   obtain ⟨i,info,ok⟩ := bind_ok.mp ok
   split at ok
   case h_2 => cases ok
+  obtain ⟨_,_,ok⟩ := bind_ok.mp ok
   obtain ⟨sections,_,ok⟩ := bind_ok.mp ok
   obtain ⟨symbols,ys,ok⟩ := bind_ok.mp ok
   have same : m = .x86 ∧ o.symbols = symbols := by

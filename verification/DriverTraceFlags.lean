@@ -71,6 +71,7 @@ theorem decoded {o : ObjectFile} (reg : regular b = true)
   obtain ⟨f,info,read⟩ := bind_ok.mp read
   split at read
   case h_2 => cases read
+  obtain ⟨_,_,read⟩ := bind_ok.mp read
   obtain ⟨sections,ss,read⟩ := bind_ok.mp read
   obtain ⟨_,_,read⟩ := bind_ok.mp read
   have same : o.sections = sections := by
