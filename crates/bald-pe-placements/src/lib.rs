@@ -2,8 +2,9 @@
 
 pub mod spans;
 
+use bald_parallel_write::SharedMut;
 use bald_pe_write_plan::{Disposition, Placement};
-use bald_pe_write_types::OutputSectionId;
+use bald_pe_write_types::{InputSectionRef, OutputSectionId};
 
 /// Where a section lands that the image leaves out.
 const fn left_out(disposition: Disposition) -> Placement {
@@ -201,11 +202,6 @@ impl Placements {
             }
         }
     }
-    /// The placements stored, in order, all of those that can change, and
-    /// where a section's is among them.
-    pub fn stored_mut(&mut self) -> (&Slots, &mut [Placement]) {
-        (&self.slots, &mut self.stored)
-    }
     /// Every placement stored, in order, to change: all but those of
     /// sections that the image leaves out.
     pub fn each_mut(&mut self) -> std::slice::IterMut<'_, Placement> {
@@ -310,6 +306,56 @@ impl Placements {
     }
 }
 
+/// The placements of all objects, for several threads to write different ones.
+pub struct Writers<'p>(Vec<Writer<'p>>);
+
+struct Writer<'p> {
+    slots: &'p Slots,
+    stored: SharedMut<'p, Placement>,
+}
+
+impl<'p> Writers<'p> {
+    pub fn of(placements: &'p mut [Placements]) -> Self {
+        let of = |placements: &'p mut Placements| Writer {
+            slots: &placements.slots,
+            stored: SharedMut::new(&mut placements.stored),
+        };
+        Self(placements.iter_mut().map(of).collect())
+    }
+
+    /// Whose placement `input` has, and which of those.
+    fn find(&self, input: InputSectionRef) -> (SharedMut<'p, Placement>, usize) {
+        let Writer { slots, stored } = &self.0[input.object().index()];
+        let slot = slots.get(input.section().index()).expect("the section has a placement");
+        assert!(slot < stored.len());
+        (*stored, slot)
+    }
+
+    /// Give `input` a place, and leave the rest of its placement.
+    ///
+    /// # Safety
+    ///
+    /// No other thread may write the placement of `input`.
+    pub unsafe fn place(&self, input: InputSectionRef, out: OutputSectionId, off: u64) {
+        let (stored, slot) = self.find(input);
+        // SAFETY: the index is in bounds, and the caller has only one writer.
+        let old = unsafe { stored.read(slot) };
+        // SAFETY: the same.
+        unsafe { stored.write(slot, Placement { out, off, ..old }) };
+    }
+
+    /// Give `input` a placement.
+    ///
+    /// # Safety
+    ///
+    /// No other thread may write the placement of `input`.
+    pub unsafe fn write(&self, input: InputSectionRef, placement: Placement) {
+        let (stored, slot) = self.find(input);
+        // SAFETY: the index is in bounds, and the caller has only one writer.
+        unsafe { stored.write(slot, placement) };
+    }
+}
+
 impl std::ops::Index<usize> for Placements {
     type Output = Placement;
     #[inline]
@@ -396,9 +442,8 @@ mod tests {
         assert_eq!(placements.len(), 200);
         assert!((0..200).all(|at| placements[at] == placement(at)) && placements.get(200).is_none());
         assert!(placements.iter().copied().eq((0..200).map(placement)));
-        let (slots, stored) = placements.stored_mut();
-        assert_eq!(stored.len(), (0..200).filter(|&at| own(at)).count());
-        assert_eq!(slots.get(4).map(|slot| stored[slot].off), Some(4));
+        assert_eq!(placements.stored.len(), (0..200).filter(|&at| own(at)).count());
+        assert_eq!(placements.slots.get(4).map(|slot| placements.stored[slot].off), Some(4));
         // One that lost gets a place of its own when it is changed.
         placements[63].off = 7;
         placements[66].off = 9;

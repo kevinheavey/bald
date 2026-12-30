@@ -22832,6 +22832,7 @@ dependencies = [
 name = "bald-pe-placements"
 version = "3.0.0"
 dependencies = [
+ "bald-parallel-write",
  "bald-pe-write-plan",
  "bald-pe-write-types",
 ]

@@ -49,4 +49,26 @@ def MoveOwn :=
   | .ok p => some (p.stored.val.map fun (x : bald_pe_write_plan.Placement) => (x.out.val,x.off.val))
   | _ => none
 
+/-- The place of section 70, whose block has the bits 1, 5 and 6 behind two others. -/
+def SlotRank := match (Slots.get ⟨⟨.from [(3#u64,0#u32),(98#u64,2#u32)] (by simp; scalar_tac)⟩,128#usize⟩ 70#usize).match with
+  | .ok s => some (s.map fun (i : Std.Usize) => i.val)
+  | _ => none
+
+/-- Blocks with two sections, one and none. -/
+def SlotCount := match (Slots.count ⟨⟨.from [(3#u64,9#u32),(1#u64,9#u32),(0#u64,9#u32)] (by simp; scalar_tac)⟩,192#usize⟩).match with
+  | .ok s => some (s.blocks.val.map fun (b : Std.U64 × Std.U32) => b.2.val)
+  | _ => none
+
+/-- One object whose section 1 is at byte 4 of section 1 before. At the end it has to be at byte 7 of section 3. -/
+def writers : Writers :=
+  .from [⟨⟨⟨.from [(2#u64,0#u32)] (by simp; scalar_tac)⟩,2#usize⟩,(.from [at_ 1#u32 4#u64] (by simp; scalar_tac),fun j x => decide (j.val = 0 ∧ x.out.val = 3 ∧ x.off.val = 7))⟩] (by simp; scalar_tac)
+
+def WriteOut := match (writers.place ⟨0#u32,1#u32⟩ 3#u32 7#u64).match with
+  | .ok _ => true
+  | _ => false
+
+def WriteWhole := match (writers.write ⟨0#u32,1#u32⟩ (at_ 3#u32 7#u64)).match with
+  | .ok _ => true
+  | _ => false
+
 end PlacementCases

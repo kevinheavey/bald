@@ -520,6 +520,8 @@ Each function of Bald only has to be shown to be such a step. The theorems about
 Not proved either:
 
 - That the driver does nothing else to a section.
+- That the threads that write offsets and folded places keep to the contract: each section has one writer, and those without one stay. Given that, [PeWritten](../verification/aeneas/PeWritten.lean) proves that each contribution is
+  where its offset says (`Placed.each`), and each folded section where the other one is (`Copied.each`). [PeSlots](../verification/aeneas/PeSlots.lean) proves how Bald finds the placement of a section: it counts the bits before it.
 - That it moves the offset of each thing there the way the step says. `Placements::shift`, `join` and `send` do ([PeMoves](../verification/aeneas/PeMoves.lean)): import descriptors, lists of constructors, and `/merge`, one or
   many at once (`Trail.merge`: following all merges at once is the same as one after another). `spread` moves up what is behind each of several breaks, for ARM64 range thunks and the pages of
   ARM64EC code (`far_last`: one more break is one more `shift`). `shift_but` ([PeStays](../verification/aeneas/PeStays.lean)) moves zero storage behind new data, but for
