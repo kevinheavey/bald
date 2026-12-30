@@ -227,7 +227,7 @@ pub fn finish<'link>(
     // A patch builds the resources again from the `.res` files alone.
     if incremental && input_context.cache_read().is_enabled() && pe_args.pdb_stripped.is_none() {
         let merged = pe_args.manifest_embed || objects.iter().any(bald_pe_resources_read::has_resources);
-        relink_files::note_resources(input_context.cache_read(), &resource_paths, merged, (machine, dll, ld_lld));
+        relink_files::note_resources(input_context, &resource_paths, merged, (machine, dll, ld_lld));
     }
     let read_option_file = |path: &std::path::Path| match option_files.get(path) {
         Some(bytes) => Ok(bytes.to_vec()),

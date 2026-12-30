@@ -87,6 +87,7 @@ fn rustc_directory(path: &str) -> Option<&[u8; 11]> {
 pub fn rebuild_resources(
     par: &bald_par::Par,
     changed: &mut std::collections::BTreeMap<String, InputBytes>,
+    read: &dyn Fn(&std::path::Path) -> std::io::Result<Vec<u8>>,
     cache: bald_input_cache_state::CacheRead<'_>,
     recorder: bald_input_cache_state::CacheRecorder<'_>,
     options: &bald_args_pe::PeArgs,
@@ -109,7 +110,7 @@ pub fn rebuild_resources(
                 found.push(if changed.contains_key(name.as_ref()) { name.into_owned() } else { path.clone() });
                 data.as_ref().to_vec()
             }
-            None => std::fs::read(path).map_err(|_| format!("cannot read {path}"))?,
+            None => read(std::path::Path::new(path)).map_err(|_| format!("cannot read {path}"))?,
         };
         files.push((std::path::PathBuf::from(path), bytes));
     }
@@ -123,7 +124,7 @@ pub fn rebuild_resources(
     let object = bald_pe_resources::resources::build_inputs(
         par,
         &views,
-        &|path| std::fs::read(path),
+        read,
         &mut [],
         options,
         recorded.machine,

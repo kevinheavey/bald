@@ -26,6 +26,27 @@ fn relocated(log: &str) -> usize {
     log.split(" bytes; ").nth(1).and_then(|v| v.split_whitespace().next()).and_then(|v| v.parse().ok()).unwrap_or(0)
 }
 
+// Where `--chroot` finds an absolute path: a Windows drive `C:` is `C`.
+fn under_root(root: &Path, path: &Path) -> std::path::PathBuf {
+    let mut inside = root.to_path_buf();
+    for component in path.components() {
+        match component {
+            std::path::Component::Prefix(prefix) => match prefix.kind() {
+                std::path::Prefix::Disk(letter) | std::path::Prefix::VerbatimDisk(letter) => {
+                    inside.push(char::from(letter).to_string());
+                }
+                other @ (std::path::Prefix::Verbatim(_)
+                | std::path::Prefix::VerbatimUNC(..)
+                | std::path::Prefix::DeviceNS(_)
+                | std::path::Prefix::UNC(..)) => panic!("unexpected prefix {other:?}"),
+            },
+            std::path::Component::Normal(name) => inside.push(name),
+            std::path::Component::RootDir | std::path::Component::CurDir | std::path::Component::ParentDir => {}
+        }
+    }
+    inside
+}
+
 #[test]
 fn chroot_rename_checks_the_actual_input_kind() {
     let dir = &bald_test_support_drivers::scratch_dir();
@@ -35,26 +56,7 @@ fn chroot_rename_checks_the_actual_input_kind() {
     compile(dir, "x86_64-linux-gnu", "start", ".text\n.globl _start\n_start: ret\n");
     let old = dir.join("old.so");
     let new = dir.join("new.so");
-    // Where `--chroot` finds an absolute path: a Windows drive `C:` is `C`.
-    let rooted = |path: &Path| {
-        let mut inside = root.clone();
-        for component in path.components() {
-            match component {
-                std::path::Component::Prefix(prefix) => match prefix.kind() {
-                    std::path::Prefix::Disk(letter) | std::path::Prefix::VerbatimDisk(letter) => {
-                        inside.push(char::from(letter).to_string());
-                    }
-                    other @ (std::path::Prefix::Verbatim(_)
-                    | std::path::Prefix::VerbatimUNC(..)
-                    | std::path::Prefix::DeviceNS(_)
-                    | std::path::Prefix::UNC(..)) => panic!("unexpected prefix {other:?}"),
-                },
-                std::path::Component::Normal(name) => inside.push(name),
-                std::path::Component::RootDir | std::path::Component::CurDir | std::path::Component::ParentDir => {}
-            }
-        }
-        inside
-    };
+    let rooted = |path: &Path| under_root(&root, path);
     std::fs::create_dir_all(rooted(&old).parent().unwrap()).unwrap();
     checked(
         crate::support::bald_in(dir)
@@ -209,6 +211,109 @@ fn chroot_proves_rooted_inputs_misses_and_logical_dependency_paths() {
     assert!(!log.contains("null-link:"), "{log}");
     checked(crate::support::bald_in(dir).args(args).args(["-o", "/scratch/out"]).env("BALD_CACHE", "0"));
     assert!(std::fs::read(root.join("out")).unwrap() == std::fs::read(root.join("scratch/out")).unwrap());
+}
+
+/// A different object at the same absolute name on the host used to
+/// supply the bytes for a patch even though the full link saw the root.
+#[test]
+fn pe_patches_the_rooted_object_when_the_host_has_one_too() {
+    let temp = bald_test_support_incremental::fixture();
+    let dir = temp.path();
+    let root = dir.join("root");
+    let inside = under_root(&root, dir);
+    std::fs::create_dir_all(&inside).unwrap();
+    let object = |directory: &Path, value: u8| {
+        let body = format!(".text\n.globl entry\nentry: mov ${value},%eax; ret\n");
+        compile(directory, "x86_64-pc-windows-msvc", "input", &body);
+    };
+    object(dir, 17);
+    let input = dir.join("input.o");
+    let root_option = format!("--chroot={}", root.display());
+    let args = [
+        "--no-fork",
+        "--stats",
+        "--incremental",
+        &root_option,
+        "/entry:entry",
+        "/subsystem:console",
+        "/nodefaultlib",
+        "/timestamp:0",
+        input.to_str().unwrap(),
+    ];
+    object(&inside, 7);
+    link(dir, &args, false);
+    for value in [9, 12] {
+        object(&inside, value);
+        let log = link(dir, &args, false);
+        fresh_equal(dir, &args);
+        assert!(log.contains("patch-link:"), "{log}");
+        let repeat = link(dir, &args, false);
+        assert!(repeat.contains("null-link:"), "{repeat}");
+        fresh_equal(dir, &args);
+    }
+}
+
+/// A rooted .lib that the full link reads must not also be recorded as
+/// missing just because it has no counterpart on the host.
+#[test]
+fn pe_remembers_a_library_found_under_chroot() {
+    let temp = bald_test_support_incremental::fixture();
+    let dir = temp.path();
+    let root = dir.join("root");
+    std::fs::create_dir(&root).unwrap();
+    compile(&root, "x86_64-pc-windows-msvc", "entry", ".text\n.globl entry\nentry: ret\n");
+    checked(command_in("llvm-ar", &root).args(["rcs", "rooted.lib", "entry.o"]));
+    let root_option = format!("--chroot={}", root.display());
+    let args = [
+        "--no-fork",
+        "--stats",
+        "--incremental",
+        &root_option,
+        "/entry:entry",
+        "/subsystem:console",
+        "/nodefaultlib",
+        "/timestamp:0",
+        "/rooted.lib",
+    ];
+    link(dir, &args, false);
+    let log = link(dir, &args, false);
+    assert!(log.contains("null-link:"), "{log}");
+    fresh_equal(dir, &args);
+}
+
+/// A newly added codegen unit has no note to recheck. Both its bytes
+/// and its new note still have to refer to the rooted file.
+#[test]
+fn pe_adds_a_codegen_unit_under_chroot() {
+    let temp = bald_test_support_incremental::fixture();
+    let dir = temp.path();
+    let root = dir.join("root");
+    std::fs::create_dir(&root).unwrap();
+    let triple = "x86_64-pc-windows-msvc";
+    compile(&root, triple, "bin.0.rcgu", ".text\n.globl entry\nentry: ret\n");
+    let root_option = format!("--chroot={}", root.display());
+    let mut args = vec![
+        "--no-fork",
+        "--stats",
+        "--incremental",
+        &root_option,
+        "/entry:entry",
+        "/subsystem:console",
+        "/nodefaultlib",
+        "/timestamp:0",
+        "/opt:noref",
+        "/bin.0.rcgu.o",
+    ];
+    link(dir, &args, false);
+    let code = ".text\n.globl added\nadded: mov $0x12345678, %eax; ret\n";
+    compile(&root, triple, "bin.1.rcgu", code);
+    args.push("/bin.1.rcgu.o");
+    let log = link(dir, &args, false);
+    assert!(log.contains("patch-link:"), "{log}");
+    let text = bald_test_support_pe::pe::pe_section_bytes(&dir.join("out"), b".text");
+    assert!(text.windows(6).any(|bytes| bytes == [0xb8, 0x78, 0x56, 0x34, 0x12, 0xc3]));
+    let log = link(dir, &args, false);
+    assert!(log.contains("null-link:"), "{log}");
 }
 
 #[test]
