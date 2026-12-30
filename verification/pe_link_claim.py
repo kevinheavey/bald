@@ -186,7 +186,8 @@ def one(item):
         reasons[name] = made.stdout[-300:]
     # GNU ld does not take a weak definition for what another file needs. Bald and the Lean linker do. Its own files can be wrong: it
     # exports the import descriptors of libraries, keeps exception rows of functions that it drops, and gives a field any value if a
-    # null address is out of its reach. Bald and the Lean linker refuse the last even in code that nothing calls.
+    # null address is out of its reach. Bald and the Lean linker do the last only for a direct call or jump to a weak name that nothing
+    # defines, and refuse it elsewhere even in code that nothing calls.
     if called == "ld" and ("undefined reference" in reasons["other"] or results["other"].startswith("wrong") or
                            "relocation truncated to fit" in reasons["bald"]):
         results.pop("other")

@@ -109,6 +109,8 @@ If options, definition files and objects ask for several exports by one name, on
 GCC compiles `if (f) return f(1);` with a weak `f` to a direct `call f` on x64. If nothing defines `f`, the call never runs, and address zero is out
 of its reach. LLD, GNU ld and Bald write the low 32 bits of the distance, and `Field.Holds` accepts exactly these, only in a direct call or jump. The target of such a call
 isn't part of the claim. `lea` and `mov` of the name must still hold the right value, since the test of the address depends on it. The Lean linker follows the same rule (`Plan.rule`).
+Whether something defines `f` counts for the whole link. GNU `ld` doesn't take a weak definition for a weak reference that comes first, so then even the file with the definition calls null.
+Bald refused that until 2026-12-30.
 If a file defines the name as zero, the call could run, so [the claim leaves such a link out](#which-links). On ARM64, LLD and Bald send such a call through a stub, which the claim refuses. Clang doesn't write
 such calls, and no ARM64 GCC was at hand to see what it does. On i386 every distance fits.
 

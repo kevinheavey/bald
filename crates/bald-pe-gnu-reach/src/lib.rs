@@ -160,18 +160,21 @@ pub fn check(
     site_rva: u64,
     target: u64,
     absolute: bool,
+    null_name: impl FnOnce() -> bool,
 ) -> Result<()> {
     let at = reloc.virtual_address as usize;
     let Some(&addend) = file.get(at..).and_then(<[u8]>::first_chunk::<4>) else {
         return Ok(());
     };
     // An unresolved weak reference reaches its absolute fallback (BFD's undefweak).
+    // `null_name`: nothing defines the name, and the first fallback in the link is null.
     let undefined_weak = absolute
-        && (object.weak_fallback_index(reloc.symbol))
+        && ((object.weak_fallback_index(reloc.symbol))
             .and_then(|fallback| object.symbols.get(fallback.index()))
             .is_some_and(|fallback| {
                 fallback.section_number == bald_coff_types::IMAGE_SYM_ABSOLUTE && u64::from(fallback.value) == target
-            });
+            })
+            || target == 0 && null_name());
     let Some(name) = truncated(Field {
         machine,
         rtype: reloc.rtype,

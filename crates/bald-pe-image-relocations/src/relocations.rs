@@ -540,6 +540,9 @@ impl<F: Fn(bald_coff_types::Reloc) -> Result<Step>> Steps<anyhow::Error> for Fie
             if debug_target { (target_section_offset.unwrap_or(0), true) } else { (target_rva, target_absolute) };
         let writer_checks_range =
             matches!(reloc.rtype, bald_coff_types::IMAGE_REL_AMD64_ADDR32 | bald_coff_types::IMAGE_REL_AMD64_ADDR32NB);
+        // GNU ld decides for the whole link whether a weak name is undefined,
+        // also where a file's own fallback has a definition.
+        let null_name = || inputs.symbols.null_weak.contains(object.symbol_name(symbol));
         let check_range = |file: &[u8]| {
             bald_pe_gnu_reach::check(
                 file,
@@ -551,6 +554,7 @@ impl<F: Fn(bald_coff_types::Reloc) -> Result<Step>> Steps<anyhow::Error> for Fie
                 site_rva,
                 target_rva,
                 target_absolute,
+                null_name,
             )
         };
         if opts.gnu
@@ -588,12 +592,13 @@ impl<F: Fn(bald_coff_types::Reloc) -> Result<Step>> Steps<anyhow::Error> for Fie
         }
         if let Err(error) = bald_pe_write_reloc::apply_reloc_with_weak(file, &input, base_relocations, || {
             object.sections[si].characteristics & bald_coff_types::IMAGE_SCN_CNT_CODE != 0
-                && object
+                && (object
                     .weak_fallback_index(reloc.symbol)
                     .and_then(|index| object.symbols.get(index.index()))
                     .is_some_and(|fallback| {
                         fallback.section_number == bald_coff_types::IMAGE_SYM_ABSOLUTE && fallback.value == 0
                     })
+                    || null_name())
         }) {
             if bald_pe_write_reloc::apply_unresolved(file, input, target)? {
                 return Ok(());

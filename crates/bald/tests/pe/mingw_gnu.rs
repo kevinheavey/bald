@@ -872,6 +872,44 @@ fn gnu_calls_to_undefined_weak_functions_link() {
     assert_eq!(output(&t, "m.exe"), "-1\r\n");
 }
 
+/// GNU ld takes no weak definition for a weak reference that comes first and
+/// falls back to null, as in LLVM's objects. The name is then undefined in the
+/// whole link, also where the file that calls it has the definition, and the
+/// call gets the low 32 bits of its distance to null.
+#[test]
+fn gnu_calls_to_weak_definitions_after_a_null_reference_link() {
+    let t = P::new();
+    let object = |name: &str, body: &str| t.assemble(name, "x86_64-w64-windows-gnu", body);
+    object("start", ".text\n.globl start\nstart: leaq g(%rip), %rax\nret\n.weak f\n.data\n.quad f\n");
+    let caller = |value: u32| {
+        format!(
+            ".section .text$f,\"xr\"\n.weak f\nf: movl $1, %eax\nret\n.text\n.globl g\ng: call f\naddl ${value}, %eax\nret\n"
+        )
+    };
+    object("caller", &caller(11));
+    let link = |program: &str| {
+        let mut command =
+            Command::new(if program == "gnu" { "x86_64-w64-mingw32-ld".into() } else { bald_executable() });
+        if program != "gnu" {
+            command.arg("--no-fork").env("BALD_INCREMENTAL", if program == "relink" { "1" } else { "0" });
+        }
+        let args = ["-m", "i386pep", "-e", "start", "--image-base", "0x140000000", "start.obj", "caller.obj", "-o"];
+        let output = format!("{program}.exe");
+        run(command.current_dir(t.dir.path()).args(args).arg(&output));
+        let text = bald_test_support_pe::pe::pe_section_bytes(&t.path(&output), b".text");
+        let call = text.windows(6).position(|bytes| bytes[0] == 0xe8 && bytes[5] == 0x83).expect("the call in `g`");
+        let distance = u32::from_le_bytes(text[call + 1..call + 5].try_into().unwrap());
+        assert_eq!((0x4000_1000 + call as u32 + 5).wrapping_add(distance), 0, "{program}");
+    };
+    if have("x86_64-w64-mingw32-ld") {
+        link("gnu");
+    }
+    link("bald");
+    link("relink");
+    object("caller", &caller(12));
+    link("relink");
+}
+
 /// GNU mode retains detailed AMD64 overflow diagnostics. An i386 DISP32
 /// wraps its distance to the target but, as in BFD, GNU mode refuses one
 /// whose addend overflows that distance; ld.lld mode wraps it. x86 SECREL to

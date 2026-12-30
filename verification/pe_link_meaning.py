@@ -589,8 +589,9 @@ ret
             # Only zero, only calls, and only out of reach.
             expect(work, f"{name} by {linker} with another definition", False, "app.exe", [*args, "sixteen.o"], "ld.lld")
             expect(work, f"{name} by {linker} for a defined address", False, "app.exe", [*args[:-1], "address.o", "zero.o"], "ld.lld")
+            # LLD doesn't know this option.
             expect(work, f"{name} by {linker} with a definition below 2 GiB", False, "app.exe",
-                   [*args, "zero.o", "--disable-large-address-aware"], "ld.lld")
+                   [*args, "zero.o", "--disable-large-address-aware"], "ld")
             near = [*args, "zero.o", "--image-base", "0x10000000"]
             near[near.index("app.exe")] = "near.exe"
             run(link, *near, where=work, env={**os.environ, "BALD_CACHE": "0"})
