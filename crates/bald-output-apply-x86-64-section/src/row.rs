@@ -6,6 +6,7 @@ use bald_elf_types::{
     R_X86_64_PLT32, STT_SECTION,
 };
 use bald_input_types::{InputSectionId, SymbolId, symbol_flags};
+use bald_output_apply_merge::symbol_value;
 use bald_output_apply_routing::{discarded, tls};
 use bald_output_apply_util::{write32_at_off, write64_at_off};
 use bald_output_apply_x86_64::ApplyInput;
@@ -32,6 +33,46 @@ enum Edit {
 }
 
 impl<'link> Section<'_, 'link> {
+    /// Consume a prefix of ordinary debug addresses and runs of
+    /// offsets into merged strings. Leave diagnostics to the usual path.
+    #[inline(never)]
+    pub(super) fn words<const PREPARED: bool>(
+        &self,
+        dst: &mut [u8],
+        merge: &mut crate::MergeState<'_, '_, '_, PREPARED>,
+        rows: &[Rela],
+    ) -> usize {
+        let mut i = 0;
+        'rows: while let Some(&row) = rows.get(i) {
+            if self.direct(dst, row) {
+                i += 1;
+                continue;
+            }
+            let sym = SymbolId::from_u32(row.sym());
+            let index = sym.index();
+            if row.rtype() != R_X86_64_32
+                || (row.r_offset as usize).wrapping_sub(self.base) > dst.len()
+                || index >= self.values.len()
+                || self.dead(sym).is_some()
+                || !matches!(symbol_value::<true>(self.obj, self.values, self.symbol_flags, sym), Ok((_, true)))
+            {
+                break;
+            }
+            let Some(mut resolve) = merge.local_offsets(index, row.r_addend) else { break };
+            for rel in &rows[i..] {
+                if rel.r_info != row.r_info {
+                    break;
+                }
+                let off = (rel.r_offset as usize).wrapping_sub(self.base);
+                let Some(word) = dst.get_mut(off..).and_then(|b| b.first_chunk_mut::<4>()) else { break 'rows };
+                let Some(value) = resolve(rel.r_addend).and_then(|v| u32::try_from(v).ok()) else { break 'rows };
+                *word = value.to_le_bytes();
+                i += 1;
+            }
+        }
+        i
+    }
+
     /// Apply one relocation. True when the next one belongs to it.
     #[cfg_attr(not(debug_assertions), inline(always))]
     pub(crate) fn row<L: Lookups, const MERGE_FIRST: bool, const LLD: bool, const INSPECT: bool>(
@@ -154,7 +195,7 @@ impl<'link> Section<'_, 'link> {
         let (value, is_merge) = if lookups.merges(symbol.index()) {
             (0, true)
         } else {
-            bald_output_apply_merge::symbol_value::<MERGE_FIRST>(self.obj, self.values, self.symbol_flags, symbol)?
+            symbol_value::<MERGE_FIRST>(self.obj, self.values, self.symbol_flags, symbol)?
         };
         if is_merge {
             // A section symbol's merge fragment depends on S+A, not S alone.
