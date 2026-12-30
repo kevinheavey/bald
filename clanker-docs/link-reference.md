@@ -465,6 +465,8 @@ These functions of Bald have a theorem, for any input:
 | `sweep_file` | [sweep_exact](../verification/aeneas/SweepFile.lean) | The sweep drops exactly the candidates without a mark |
 | `sweeps`, for each global in `dead_globals` and `recorded_dead_globals` | [sweeps_exact](../verification/aeneas/SweepFile.lean) | A global counts as swept exactly if the section of its definition is a candidate without a mark. That the two loops ask this for the global's own section is by reading |
 | `drop_followers`, for each file in `sweep_link_order` | [drop_followers_exact](../verification/aeneas/LinkOrderSweep.lean) | A section with `SHF_LINK_ORDER` is dropped exactly if its chain of owners reaches a dropped section |
+| `sweep_pre` | [swept_exact](../verification/aeneas/SweptFiles.lean) | The pass over all files, for any order of the threads: each file's mask gets the candidates of this file without a mark, and nothing else |
+| `sweep_link_order` | [followed_exact](../verification/aeneas/SweptFiles.lean) | The same for the second pass, which drops what describes a dropped section, directly or through others. A file whose `may_have_link_order` is off must have no such section |
 
 Layout gives no value to a swept global. [Linking.unswept_uses](../verification/aeneas/LiveGlobals.lean) shows that no name in a field of the
 program is one, if claim 82 holds and GC sweeps only globals of dropped sections (`SweepsGlobals`).
@@ -523,7 +525,7 @@ program is one, if claim 82 holds and GC sweeps only globals of dropped sections
     and no other, is proved by [scanned_pins and Classed.pinned](../verification/aeneas/GcPins.lean)). `Resolution::lookup_idx` finds for a name
     of the command the global that the files' symbols of this name are bound to, and a defined global is the one of the symbol that defines it. From this,
     `GcDriven.marking` derives where the name leads and what a marker of this name selects (`Worded`). No unwind record adds a root.
-  * That the driver hands the masks of `sweep_file` to `drop_followers`. From these two, [Masked.dead](../verification/aeneas/GcSwept.lean) gives
+  * That `gc_finish` hands the masks of `sweep_pre` to `sweep_link_order`, with only `sweep_gnu` before them, which leaves loaded sections alone. From these two, [Masked.dead](../verification/aeneas/GcSwept.lean) gives
     what the sweep drops of the loaded sections: what has no mark, what lost its group, and what describes one of these (`Dead`).
   * No relocation changes a table of relocations, symbols or names (`Fixed`). [Linking.fixed](../verification/aeneas/LiveExtra.lean) proves it, since the
     reference refuses such an object.
