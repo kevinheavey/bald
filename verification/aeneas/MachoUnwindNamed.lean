@@ -13,8 +13,6 @@ set_option linter.unusedSimpArgs false
 set_option linter.unreachableTactic false
 variable {σ : Type} [Foreign σ] [Calls σ]
 
-theorem ok_injective {α : Type} {a b : α} (h : (ok a : Result α) = ok b) : a = b := by simpa using h
-
 /-! ## Lists of relocations -/
 
 /-- Relocation `r` is in one of the spans from link `at_` on. Links are counted from one. -/
