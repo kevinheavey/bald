@@ -95,6 +95,8 @@ elf	got-reach	GotRewrite	Got.Rewrite.classified	152
 elf	got-reach	GotRewrite	Got.Rewrite.rewrite_exact	152
 elf	got-reach	GotScan	Got.Scan.legacy_exact	152
 elf	got-reach	GotScan	Got.Scan.scan_covers	152
+elf	header-fits	HeaderFits125Driver	HeaderFits125.pie	130
+elf	header-fits	HeaderFits125Finished	HeaderFits125.delivered	130
 elf	input-cache-index	DecodedRows	DecodedRows.collect_exact	later
 elf	input-cache-index	DecodedRows	DecodedRows.fill_exact	later
 elf	input-cache-index	RepeatedPaths	RepeatedPaths.replace_exact	later
