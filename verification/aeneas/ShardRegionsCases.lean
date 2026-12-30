@@ -106,4 +106,6 @@ def TailMoved : Option (List Nat × List (List Nat)) :=
   | .ok (sections,placements) => some (sections.val.map fun s : bald_layout_merge_types.OutputSection => s.size.val,placements.val.map fun f : Slice bald_layout_placement.Placement => f.val.map fun p => p.offset.val)
   | _ => none
 
+def InputsCollected := bald_layout_bin_merge_finish.Two.shown
+
 end ShardRegionsCases

@@ -223,3 +223,18 @@ def shown := result calls
 def grouped_shown := result grouped_calls
 
 end bald_layout_bin_merge_finish.Together
+
+/-! Two files with merged sections: section 1 of the first, which has a section 2 of another class, and sections 1 and 3 of the second. -/
+namespace bald_layout_bin_merge_finish.Two
+open FinishSample (vec slice)
+
+def naming : bald_layout_bin_names.OrphanNaming := ⟨true,false,false,false,false,false,true⟩
+def file (words : Slice Std.U32) : bald_layout_bin_classify.PreFile := ⟨.Packed words,false,.new _,.new _,.new _,.new _,naming,none⟩
+def pre : bald_layout_bin_classify.PreClass := ⟨naming,vec [file (slice [508#u32,512#u32]),file (slice [508#u32,1020#u32])]⟩
+
+/-- The merge inputs of these files. The checker runs this (`InputsCollected` in ShardRegionsCases). -/
+def shown : Option (List (Nat × Nat)) :=
+  match (bald_layout_bin_merge_dedup.collect_merge_inputs .alone pre none).match with
+  | .ok v => some (v.val.map fun x : bald_input_types.InputSectionId => (UScalar.val x.file,UScalar.val x.section))
+  | _ => none
+end bald_layout_bin_merge_finish.Two

@@ -8,17 +8,16 @@ namespace PackedInputExample
 
 /-- `place` puts every section at the start of the first run. Relaxation deleted nothing. -/
 inductive World : Type
-instance : Foreign World := by constructor <;> exact Unit
-instance : Calls World where
-  function0 _ _ := ok none
-  function1 _ _ := default
-  function2 _ := default
-  function3 _ := default
-  function4 _ := ok false
-  function5 l c _ _ _ := ok (.Ok (0#usize,0#u64),l,c)
-  function6 x := ok x
-  function7 _ _ _ := ok false
-  function8 _ _ := ok 0#u64
+instance : Foreign World := by constructor <;> first | exact Unit | exact fun _ => Unit
+set_option linter.unusedTactic false in
+@[instance_reducible] def nothing : Calls World := by
+  constructor
+  all_goals intros
+  all_goals exact fail .panic
+instance : Calls World := { nothing with
+  function16 _ := ok false
+  function17 l c _ _ _ := ok (.Ok (0#usize,0#u64),l,c)
+  function33 _ _ := ok 0#u64 }
 
 def text : Slice Std.U8 := .from [46#u8,116#u8,101#u8,120#u8,116#u8] (by simp; scalar_tac)
 

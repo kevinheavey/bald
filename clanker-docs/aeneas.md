@@ -4109,6 +4109,9 @@ functions of nine crates together, since one table passes through all of them.
   headers that `read_header` returns, and of the parts of the reference what `PartAt` says. [MergeCallsExample](../verification/aeneas/MergeCallsExample.lean) meets all of it with an object of two equal constants.
   `merged_of_grouped_calls` has the calls of a giant link, and [MergeGroupedExample](../verification/aeneas/MergeGroupedExample.lean) meets its assumptions.
   [MergeStageHeaders](../verification/aeneas/MergeStageHeaders.lean) has what both need of `merge_names`.
+- [DecidedMerge](../verification/aeneas/DecidedMerge.lean): `Walk::decide` sends a section to the merged strings and constants only if it has whole read-only entries and no relocations, by its
+  own header and bytes, and the options allow it. [CollectedInputs](../verification/aeneas/CollectedInputs.lean): `collect_merge_inputs` lists these sections, file after file, each once. This is about the
+  call before garbage collection, which leaves none out.
 - [MergeStageParts](../verification/aeneas/MergeStageParts.lean): a section of one of Bald's files that is merged is the part of the reference with its number, with the same bytes, size, flags, unit and alignment
   (`part_known`), and no other section has that number (`section_once`). The reference edits its copy of the file first, and every such edit checks that the sections keep their alignments
   (`Edited.Moved.aligned`). [MergeFilesExample](../verification/aeneas/MergeFilesExample.lean) meets the assumptions with a whole object.
