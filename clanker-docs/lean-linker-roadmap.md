@@ -3889,7 +3889,8 @@ random DLLs test them.
 3. Import libraries of the older kind. Proved about Bald: which DLL an object belongs to and whether it is the front, an import or the end, by the names it has
    (`role_ok` in [PeImportRole](../verification/aeneas/PeImportRole.lean)), and that the pieces of a DLL are together in this order after the sort of stream 147, with the
    imports in the same order in both tables (`pieces` and `same_objects` in [PeImportPieces](../verification/aeneas/PeImportPieces.lean)).
-   Then each entry and its slot have the same index ([PeLinkRuns](../verification/PeLinkRuns.lean)). The rows that Bald adds behind them are proved too
+   Then each entry and its slot have the same index ([PeLinkRuns](../verification/PeLinkRuns.lean)). Each slot in the file's view of such a DLL is then
+   the section `.idata$5` of a member (`slots_held`). The rows that Bald adds behind them are proved too
    ([ImportMixed](../verification/aeneas/ImportMixed.lean)). Open: that `order` reads those names off the objects, that they fit the relocations that `Pieces` asks for, the layout
    between the sort and the addresses (stream 147), and the code that makes room for the rows (`merge_traditional_imports`).
    Every ordinary MinGW link has such libraries.

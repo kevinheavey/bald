@@ -219,6 +219,25 @@ The three `.idata$4` for the imports and the end are right behind each other, si
 theorem entries : (∀ (k : Nat) i, [Laid.Item.mk 8 4 12352,.mk 8 4 12360][k]? = some i → i.address = 12352+8*k) ∧ 12368 = 12352+8*2 :=
   Behind.pieces (front := ⟨0,4,12352⟩) (last := ⟨8,4,12368⟩) (a := 12350) ⟨rfl,rfl,rfl,rfl,trivial⟩ rfl (by decide) (by decide)
 
+/-- **The slots of both functions are the sections `.idata$5` of their members.** -/
+theorem slots_held : ∀ s ∈ (offer 8 "KERNEL32.dll" 12376 imports).slots, ∃ m ∈ [(3,4),(4,4)], (link.slotOf m.1 m.2).isSome = true ∧ (image places).at (.slot m.1 m.2) = some s.1 := by
+  have row : offer 8 "KERNEL32.dll" 12376 imports ∈ finished.view.imports.toList := by decide +kernel
+  obtain ⟨r,mem,same,held⟩ := older.slots_held (l := link) (im := image places) sound _ row
+  simp only [all,List.mem_cons,List.not_mem_nil,or_false] at mem
+  rcases mem with rfl | rfl
+  · intro s hs
+    obtain ⟨m,mem,is,there⟩ := held [(3,4,⟨8,4,12376⟩),(4,4,⟨8,4,12384⟩)] ⟨⟨12376,⟨0,4,12376⟩,⟨8,4,12392⟩,⟨rfl,rfl,rfl,rfl,trivial⟩,rfl,rfl,by decide,by decide⟩,rfl,by
+      intro m mem
+      simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
+      rcases mem with rfl | rfl
+      · exact ⟨by rw [slot (f := 3) (n := 4) (p := ("kernel32.dll",.named "GetStdHandle" 744)) (by decide +kernel)]; rfl,places_at rfl⟩
+      · exact ⟨by rw [slot (f := 4) (n := 4) (p := ("kernel32.dll",.named "WriteFile" 1564)) (by decide +kernel)]; rfl,places_at rfl⟩⟩ s hs
+    refine ⟨(m.1,m.2.1),?_,is,there⟩
+    simp only [List.mem_cons,List.not_mem_nil,or_false] at mem ⊢
+    rcases mem with rfl | rfl <;> simp
+  · exact absurd (congrArg Import.library same) (by decide)
+
+#print axioms slots_held
 #print axioms stage
 #print axioms entries
 #print axioms offered
