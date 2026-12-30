@@ -20,6 +20,8 @@ AddressLarge	pe-image-section-layout	src/addresses.rs	let align = alignments.sec
 AddressEmpty	pe-image-section-layout	src/addresses.rs	section.rva = checked_align_up(first, section.align)?;	section.rva = first;	some [8192, 0]	some [4096, 0]	PeAddresses	empty_ok
 OffsetEnd	pe-section-offsets	src/lib.rs	os.size = off + needs.reserved;	os.size = start + needs.reserved;	some (8, 16)	some (8, 13)	PeOffsets	fill_ok
 OffsetPiece	pe-section-offsets	src/lib.rs	largest = largest.max(needs.align);	largest = largest.min(needs.align);	some (22, [5, 16, 20])	some (27, [5, 16, 20])	PeOffsets	fill_ok
+OffsetWide	pe-section-offsets	src/lib.rs	os.align = os.align.max(align);	os.align = os.align.min(align);	some 32	some 16	PeOffsets	fill_ok
+OffsetWidest	pe-section-offsets	src/lib.rs	align = align.max(1 << run[first].align);	align = align.min(1 << run[first].align);	some 16	some 2	PeOffsets	fill_ok
 OffsetSection	pe-section-offsets	src/lib.rs	contribution.1.index() <= index)	contribution.1.index() < index)	some ([0, 8], [3, 10])	some ([8, 0], [0, 11])	PeOffsets	offsets_ok
 AppendSection	pe-write-plan	src/lib.rs	let offset = self.append(source.align, source.size)?;	let offset = self.append(source.align, source.size / 2)?;	some (some 8, 14, 8, some 9)	some (some 8, 11, 8, some 9)	PeAppend	section_ok
 OffsetTurn	pe-section-offsets	src/lib.rs	align = align.max(word);	align = align.min(word);	some ([8, 8, 11], [10, 13])	some ([8, 4, 11], [6, 13])	PeOffsetsTurn	in_turn

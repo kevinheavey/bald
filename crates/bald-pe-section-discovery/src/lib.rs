@@ -66,7 +66,7 @@ pub fn discover<'a>(
     selected: Option<&[Vec<bool>]>,
     folds: &Folds,
     export_targets: &[&[u8]],
-    DiscoveryOptions { gnu_ld, guard_cf, lld_link, mingw_names, arm64ec, .. }: DiscoveryOptions,
+    DiscoveryOptions { gnu_ld, lld_link, mingw_names, arm64ec, .. }: DiscoveryOptions,
 ) -> Discovered<'a> {
     let split = lld_link || mingw_names;
     // GNU pe.em excludes archive import trampolines if all references use
@@ -192,8 +192,6 @@ pub fn discover<'a>(
                 }
                 let os = &mut outsecs[idx.index()];
                 os.chars |= chars;
-                let a = sh.contribution_alignment(guard_cf);
-                os.align = os.align.max(a);
                 pl.place(si, Placement { out: idx, ..Placement::default() });
                 let input = InputSectionRef::from_indices_unchecked(oi, si);
                 listed.add((input, idx, key), name.len() > 8);
@@ -243,7 +241,7 @@ pub fn discover<'a>(
     let mut remaps = Vec::with_capacity(blocks.len());
     for block in &blocks {
         let mut remap = Vec::with_capacity(block.sections.len());
-        for &Local { name, chars, input_name, all_chars, align } in &block.sections {
+        for &Local { name, chars, input_name, all_chars } in &block.sections {
             // LLD's standard sections keep their own permissions even if the
             // first input of that name has a different characteristic set.
             if split
@@ -284,7 +282,6 @@ pub fn discover<'a>(
                 // section merely because another contribution is zero-backed.
                 output.chars &= !IMAGE_SCN_CNT_UNINITIALIZED_DATA;
             }
-            output.align = output.align.max(align);
             remap.push(index);
         }
         remaps.push(remap);
@@ -375,9 +372,8 @@ struct Local<'a> {
     chars: u32,
     /// The least name of an input section, which named `/MERGE` rules rank by.
     input_name: &'a [u8],
-    /// Every contribution's characteristics, and their largest alignment.
+    /// Every contribution's characteristics.
     all_chars: u32,
-    align: u64,
 }
 
 /// The output sections of a block of objects, in the order they first appear.
@@ -396,13 +392,12 @@ impl<'a> Block<'a> {
             .map(|(outputs, names, ..)| {
                 let ids = outputs.iter().zip(names).map(|(output, &(name, chars, input_name))| {
                     let id = *at.entry((name, chars)).or_insert_with(|| {
-                        sections.push(Local { name, chars, input_name, all_chars: 0, align: 0 });
+                        sections.push(Local { name, chars, input_name, all_chars: 0 });
                         sections.len() as u32 - 1
                     });
                     let section = &mut sections[id as usize];
                     section.input_name = section.input_name.min(input_name);
                     section.all_chars |= output.chars;
-                    section.align = section.align.max(output.align);
                     id
                 });
                 ids.collect()
