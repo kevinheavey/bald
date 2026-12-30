@@ -15,11 +15,11 @@ variable {σ : Type} [S : bald_input_cache_store.Foreign σ] [E : Extra σ]
 
 scoped instance shared : Foreign σ :=
   { E.types with
-    type0 := S.type0, type1 := S.type1, type3 := S.type2, type9 := S.type3
-    type10 := S.type4, type12 := S.type6, type13 := S.type7, type14 := S.type8
-    type15 := S.type9, type16 := S.type10
-    type17 := bald_input_cache_store.bald_input_cache_format.Loaded (σ := σ)
-    type21 := S.type14, type22 := S.type13, type29 := S.type15, type30 := S.type16 }
+    type0 := S.type0, type1 := S.type1, type3 := S.type2, type8 := S.type3
+    type9 := S.type4, type11 := S.type6, type12 := S.type7, type13 := S.type8
+    type14 := S.type9, type15 := S.type10
+    type16 := bald_input_cache_store.bald_input_cache_format.Loaded (σ := σ)
+    type19 := S.type14, type24 := S.type15, type25 := S.type16 }
 
 /-- CacheRecording is opaque on the store side. Only that field needs
 a packing function. No conversion of paths, arguments, records or flags. -/

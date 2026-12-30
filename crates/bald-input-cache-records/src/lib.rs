@@ -56,9 +56,39 @@ pub fn rename_members<'link>(
 #[derive(Default)]
 pub struct PendingRecords<'link> {
     pub entries: Vec<Record<'link>>,
+    // Each extraction registers a contiguous batch of patch records. It
+    // did not run lookup with a file key. Keep that fact off the wire.
+    members: Vec<std::ops::Range<usize>>,
 }
 
 impl<'link> PendingRecords<'link> {
+    /// Append a contiguous batch, checking that its indices can be represented.
+    pub fn extend(&mut self, records: Vec<Record<'link>>) -> Option<usize> {
+        let first = self.entries.len();
+        CacheRecordId::from_index(first.checked_add(records.len())?)?;
+        self.entries.extend(records);
+        Some(first)
+    }
+
+    /// Register objects loaded without a parse-cache key. Their placements
+    /// and symbols support patching. Only a keyed parse can validate GC
+    /// and merge scans, even for a member with a file name of its own.
+    pub fn push_members(&mut self, records: Vec<Record<'link>>) -> Option<usize> {
+        let first = self.extend(records)?;
+        self.members.push(first..self.entries.len());
+        Some(first)
+    }
+
+    /// A registered member still signals a miss. Return `None` for it
+    /// after checking the ID just as for an ordinary recording.
+    pub fn scan_mut(&mut self, record: CacheRecordId) -> Result<Option<&mut Record<'link>>, CacheInvariantError> {
+        let i = record.index();
+        let next = self.members.partition_point(|r| r.end <= i);
+        let member = self.members.get(next).is_some_and(|r| r.contains(&i));
+        let entry = self.record_mut(record)?;
+        Ok((!member).then_some(entry))
+    }
+
     pub fn record_mut(&mut self, record: CacheRecordId) -> Result<&mut Record<'link>, CacheInvariantError> {
         let registered = self.entries.len();
         self.entries
