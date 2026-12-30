@@ -24,6 +24,8 @@ pub struct Sources<'x, 'a> {
     pub bitcode_members: &'x [Option<usize>],
     pub selected_for: &'x [Option<usize>],
     pub shared: Shared<'x>,
+    /// Whether the link asks for `__wasm_call_dtors` after its inputs.
+    pub dtors: bool,
     pub runtime_roots: &'x [usize],
     /// See bald_wasm_load_order_types::Input::complete.
     pub complete: bool,
@@ -44,18 +46,13 @@ pub fn replay(
 ) -> bald_wasm_load_order_types::Order {
     let &Sources { opts, names, symbols, shared, .. } = sources;
     // Replay post-input roots before wrapping, in wasm-ld order.
-    let ctors = "__wasm_call_ctors";
     let exports =
         bald_llvm_string_set::string_set_order(opts.export_if_defined.iter().chain(&opts.exports).map(String::as_str));
     let mut roots: Vec<&str> = opts.undefined.iter().map(String::as_str).collect();
     roots.extend(&exports);
     if !opts.relocatable() {
         roots.extend(opts.module.entry.as_deref());
-        let ctors_used = opts.undefined.iter().any(|name| name == ctors)
-            || names.find(ctors).is_some_and(|id| symbols.all().iter().any(|symbol| symbol.id as usize == id));
-        if !opts.shared() && !ctors_used && opts.module.entry.as_deref() != Some(ctors) && !exports.contains(&ctors) {
-            roots.push("__wasm_call_dtors");
-        }
+        roots.extend(sources.dtors.then_some("__wasm_call_dtors"));
     }
     let wrapped: Vec<_> =
         sources.wrapped.iter().flat_map(|name| [format!("__real_{name}"), format!("__wrap_{name}")]).collect();

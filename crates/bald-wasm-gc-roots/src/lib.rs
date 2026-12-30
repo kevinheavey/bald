@@ -545,10 +545,15 @@ pub fn prepare<'ctx, 'a>(
         }
     }
     let heap_referenced = heap_referenced && linker_names.contains("__heap_base");
-    let dtors = opts.command_dtors(ctors_used).then(|| defs.get("__wasm_call_dtors").copied()).flatten();
+    let destructors = defs.get("__wasm_call_dtors").copied();
+    let dtors = destructors.filter(|_| opts.command_dtors(ctors_used));
     if let Some(r) = dtors {
         ensure!(function_signature_is(&objects, r, &[])?, "destructor dispatcher must have type () -> ()");
         queue.push(r);
+    } else if roots.iter().any(|root| root == "__wasm_call_dtors") {
+        // wasm-ld looks for the destructors before it loads the member with them. If only that member mentions
+        // the constructors, it stays, though commands don't call it.
+        queue.extend(destructors.filter(|&(object, symbol)| !objects[object].symbols[symbol].undefined()));
     }
     // As in wasm-ld, cooperative threading keeps the definitions of the
     // functions its startup code calls to set and find the TLS block.
