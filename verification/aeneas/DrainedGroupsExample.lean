@@ -7,22 +7,37 @@ open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_unwind bald_par RunForward
 open bald_input_types (InputSectionId ObjectFile)
 namespace DrainedGroupsExample
 
-local instance : Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
+local instance : Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
 /-- `drain_pre` empties the worklist. -/
 local instance : Calls Unit where
-  function0 _ _ _ _ := ok (.new _)
-  function1 _ _ _ _ := ok ()
-  function2 _ _ := ok none
-  function3 _ _ _ := ok ()
-  function4 := ok
-  function5 _ _ _ _ := fail .undef
-  function6 _ _ _ := fail .undef
-  function7 _ _ := fail .undef
-  function8 _ := fail .undef
-  function9 _ _ := fail .undef
-  function10 _ _ := fail .undef
-  function11 _ := fail .undef
-  function12 _ _ := fail .undef
+  function0 := by intros; exact fail .undef -- fmt
+  function1 := by intros; exact fail .undef -- fmt
+  function2 := by intros; exact fail .undef -- ext_context
+  function3 := by intros; exact fail .undef -- ext_context
+  function4 := by intros; exact fail .undef -- with_context
+  function5 := by intros; exact fail .undef -- decode_for
+  function6 _ _ _ _ := ok (.new _)
+  function7 _ _ _ _ := ok ()
+  function8 _ _ := ok none
+  function9 _ _ _ := ok ()
+  function10 := by intros; exact fail .undef -- cast_slice
+  function11 := fail .undef -- has_popcnt
+  function12 _ := fail .undef
+  function13 := by intros; exact fail .undef -- section_name
+  function14 := ok
+  function15 _ _ _ _ := fail .undef
+  function16 _ _ _ := fail .undef
+  function17 := by intros; exact fail .undef -- get
+  function18 _ := fail .undef
+  function19 := fail .undef -- current_num_threads
+  function20 _ _ := fail .undef
+  function21 _ _ := fail .undef
+  function22 _ _ := fail .undef
+  function23 _ _ := fail .undef
+  function24 := by intros; exact fail .undef -- record_gcpre
+  function25 := by intros; exact fail .undef -- gcpre
+  function26 := by intros; exact fail .undef -- read
+  function27 := by intros; exact fail .undef -- par_collect_ok
 
 abbrev symbol (section_ : Std.U16) : bald_elf_abi.Sym := ⟨0#u32,0#u8,0#u8,section_,0#u64,0#u64⟩
 abbrev header (flags : Std.U64) (link : Std.U32) : bald_elf_abi.Shdr := ⟨0#u32,1#u32,flags,0#u64,0#u64,8#u64,link,0#u32,8#u64,0#u64⟩
