@@ -149,6 +149,7 @@ sessions move to ELF. Nothing that was begun is dropped:
 | Arguments (90, 128) | 140 | From the state of the parser to `LinkArgs`, then `PatternClaim` |
 | LLD mode ([132](#stream-132-the-claim-in-lld-mode)) | 132 | As it is |
 | Proofs that keep passing ([133](#stream-133-proofs-that-keep-passing)) | 133 | The other formats' last landings, then the count of ELF theorems without an example |
+| [The short description of dynamic output](#stream-158-the-short-description-of-dynamic-output) (158) | 158 | About the Lean linker and the claim, not about Bald |
 | [The Aeneas fork](#shared-parts) (157) | 157, 142 | First what finished proofs of any format wait for, then what ELF parts report |
 
 - [The checked inventory](lean-proof-status.md) and [the statements of the stages](claim-stages.md) say what each part owes. Read both before you prove anything, and look for proofs that exist already.
@@ -3222,6 +3223,23 @@ Prove nothing about Bald's Rust here, and don't change `BaldStages` or `BaldJoin
 
 **Done when** the detailed claim implies the short one for every kind of output that 118 covers, the tests pass on files of all three linkers, and the
 guide for auditors starts from the short one.
+
+## Stream 158: the short description of dynamic output
+
+Prove that the detailed description ([`Means`](link-claim.md#what-a-file-has-to-mean)) implies [the short one](short-dynamic.md) for programs with a loader
+and for shared libraries, as [`Short.links`](short-program.md#the-output-file) does for programs without one. This finishes a part of
+[stream 119](#stream-119-a-short-description-of-a-correct-program), whose rules apply here too.
+
+1. Discharge the premises of `Loaded.request_names` that [short-dynamic](short-dynamic.md) lists.
+2. The exports: that every name that has to be exported is, and that no other is.
+3. Copied variables, then the step to `runs`, and one theorem that joins all parts for a whole file.
+4. The step from the words of a command, as `asked_correct` has it for programs without a loader. LLD's rules after GNU ld's.
+
+If the proof shows that the detailed description accepts a file that doesn't run, repair the description, with a file in the tests that only the
+new condition refuses, and tell the streams whose proofs about Bald rest on it. If a premise stays, a checker has to be able to test it on a file, and the document says why
+usual files meet it. Each theorem needs an example that meets its premises.
+
+**Done when** a file that means what a command asks for is proved to meet the short description, for every kind of x86-64 output that the claim covers.
 
 ## Stream 129: the limits of the reference
 
