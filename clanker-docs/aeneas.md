@@ -113,6 +113,12 @@ It looks at one entry at a time, so an example in another entry doesn't count. I
 A line `Example ENTRY: EXAMPLE for THEOREM` names the examples that it found. What a good one has is in [the rules for streams](lean-linker-roadmap.md#working-on-a-stream):
 the script would also accept an empty link.
 
+**Running translated code in an example.** Most theorems assume that a function returned something, so an example has to run it.
+`forward [definitions]` in [RunForward.lean](../verification/aeneas/RunForward.lean) does that for given numbers and lists, loops, closures and
+iterators included: `lay_out` and the merge of strings take seconds. It works in both overflow modes, and if it gets stuck the goal shows
+where. Copy [WasmStringExample](../verification/aeneas/WasmStringExample.lean). Functions of another crate need an instance of `Calls` with
+an answer for the one input that they get, and sorts an equation from `ParLaws` as in [EndShareExample](../verification/aeneas/EndShareExample.lean).
+
 ### Which proofs a change can break
 
 [`scripts/changed-proofs.py REV`](../scripts/changed-proofs.py) lists them, where REV is a commit on

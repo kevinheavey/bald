@@ -3,7 +3,10 @@ import WasmRun
 import ParModel
 import Lean
 
-/-! What translated code returns for given numbers and lists, by simplification. For examples. -/
+/-! What translated code returns for given numbers and lists. `forward` runs it, for the examples in clanker-docs/aeneas.md.
+
+It is `simp` with a few additions. A step whose first part has no value yet is left as it is, together with what follows, and so are the
+branches of a choice that is still open. So loops and recursion run one round at a time, and stop where they get stuck. -/
 open Aeneas Aeneas.Std Result ControlFlow
 namespace RunForward
 
@@ -50,7 +53,8 @@ theorem next_ok {α : Type} (it : alloc.vec.into_iter.IntoIter α) : alloc.vec.i
     · exact alloc.vec.Vec.ext _ _ ((alloc.vec.Vec.from_val _ _).trans (by rw [vec_val, Slice.from_val]; simp [e]))
 
 /-- What is left as it is. The rest is arithmetic, which the lemmas below do, and `loop`. -/
-def keeps : List Lean.Name := [``Aeneas.Std.Result.ok, ``Aeneas.Std.Result.fail, ``Aeneas.Std.Result.vis, ``Aeneas.Std.Result.div, ``Aeneas.Std.bind, ``Bind.bind, ``ite, ``dite, ``loop, ``lift, ``bald_par.sort.stable, ``bald_par.sort.unstable,
+def keeps : List Lean.Name := [``Aeneas.Std.Result.ok, ``Aeneas.Std.Result.fail, ``Aeneas.Std.Result.vis, ``Aeneas.Std.Result.div, ``Aeneas.Std.bind, ``Bind.bind, ``ite, ``dite, ``loop, ``lift,
+  ``bald_par.sort.stable, ``bald_par.sort.unstable,
   ``HAdd.hAdd, ``HSub.hSub, ``HMul.hMul, ``HDiv.hDiv, ``HMod.hMod, ``HShiftLeft.hShiftLeft, ``HShiftRight.hShiftRight, ``Pure.pure]
 
 open Lean Meta Simp in
@@ -72,7 +76,8 @@ open Lean Meta Simp in
 def opened (e : Expr) : SimpM Step := do
   let e ← instantiateMVars e
   let some f := e.getAppFn.constName? | return .continue
-  if keeps.contains f || !(`Aeneas.Std.core.cmp.impls).isPrefixOf f && !((← instantiateMVars (← inferType e)).isAppOfArity ``Aeneas.Std.Result 1) then return .continue
+  if keeps.contains f then return .continue
+  unless (`Aeneas.Std.core.cmp.impls).isPrefixOf f || (← instantiateMVars (← inferType e)).isAppOfArity ``Aeneas.Std.Result 1 do return .continue
   let env ← getEnv
   if (← getMatcherInfo? f).isSome then return .continue
   if let some info ← getProjectionFnInfo? f then
@@ -84,7 +89,8 @@ def opened (e : Expr) : SimpM Step := do
     let field := s.getArg! (c.numParams + info.i)
     let expr := (mkAppN field (args.extract (info.numParams+1) args.size)).headBeta
     return .visit { expr, proof? := some (← mkExpectedTypeHint (← mkEqRefl e) (← mkEq e expr)) }
-  let some eqn ← if f == ``alloc.vec.into_iter.IteratorIntoIter.next then pure (some ``next_ok) else getUnfoldEqnFor? f (nonRec := true) | return .continue
+  let known := if f == ``alloc.vec.into_iter.IteratorIntoIter.next then some ``next_ok else none
+  let some eqn ← known.elim (getUnfoldEqnFor? f (nonRec := true)) (pure ∘ some) | return .continue
   apply eqn e
 
 theorem round {α β : Type} {body : α → Result (ControlFlow α β)} {x y : α} (h : x = y) :
@@ -386,12 +392,23 @@ simproc_decl words (_) := fixed
 theorem compare_less (h : a < b) : compare a b = .lt := Nat.compare_eq_lt.mpr h
 theorem compare_more (h : b < a) : compare a b = .gt := Nat.compare_eq_gt.mpr h
 
-/-- What `forward` uses in every program. -/
+/-- Run the program of the goal, as far as its numbers and lists are known. `ls` has the definitions of the example, and equations for calls
+whose code isn't there. A program that ends leaves an equation of results, or none. Otherwise the goal shows the step that `forward` can't
+do: it needs an equation, here or in the example. -/
 macro "forward" "[" ls:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic|
-  simp [↓next, ↓next', ↓pair, ↓wait, ↓turn, opens, pure_ok, fits_max, lt_max, fits_usize, slice_clone, place, half, double, signed_half, signed_half', RunForward.checked_add, RunForward.checked_sub, U64.max_eq, U32.max_eq, Std.Usize.checked_add, Std.Usize.checked_sub, Std.U64.checked_add, Std.U64.checked_sub, Std.U32.checked_add, Std.U32.checked_sub, rest_, least, words, List.findIdx?_cons, List.findIdx?_nil, list_clone, shift, compare_less, compare_more, alloc.vec.Vec.deref_mut, cast_size, cast_word, cast_half, Slice.set, Slice.setAtNat, vec_new, alloc.vec.Vec.with_capacity, RunForward.fill, vec_val, slice_next, wrapping_add', wrapping_sub', core.num.Usize.wrapping_add, core.num.Usize.wrapping_sub, alloc.vec.Vec.deref, alloc.vec.Vec.from, WasmRun.unroll, bind_ok, lift, RunForward.add, RunForward.wrapping_add, RunForward.sub, RunForward.wrapping_sub, RunForward.saturating_sub, same_num, less_num, le_num,
-    Slice.from_val, Slice.len, Usize.ofNatCore, U32.ofNatCore, U64.ofNatCore, core.num.Usize.saturating_sub, word, little,
-    - Std.Usize.wrapping_sub_val_eq, - Std.Usize.wrapping_add_val_eq, - UScalar.wrapping_add_val_eq, - UScalar.wrapping_sub_val_eq,
-    core.slice.index.SliceIndexRangeFromUsizeSlice.index, core.slice.index.SliceIndexRangeFromUsizeSlice.index_mut, core.array.Array.index_mut, Array.to_slice, Array.from_slice,
-    core.slice.Slice.copy_from_slice, Slice.drop, Array.repeat, Slice.index_usize, core.ops.index.IndexMutSlice, core.slice.index.Slice.index_mut, core.slice.index.Slice.index, List.setSlice!, UScalar.ofNatCore_val_eq, $ls,*])
+  simp [
+    ↓next, ↓next', ↓pair, ↓wait, ↓turn, opens, pure_ok, fits_max, lt_max, fits_usize, slice_clone, place, half, double, signed_half,
+    signed_half', RunForward.checked_add, RunForward.checked_sub, U64.max_eq, U32.max_eq, Std.Usize.checked_add, Std.Usize.checked_sub,
+    Std.U64.checked_add, Std.U64.checked_sub, Std.U32.checked_add, Std.U32.checked_sub, rest_, least, words, List.findIdx?_cons,
+    List.findIdx?_nil, list_clone, shift, compare_less, compare_more, alloc.vec.Vec.deref_mut, cast_size, cast_word, cast_half, Slice.set,
+    Slice.setAtNat, vec_new, alloc.vec.Vec.with_capacity, RunForward.fill, vec_val, slice_next, wrapping_add', wrapping_sub',
+    core.num.Usize.wrapping_add, core.num.Usize.wrapping_sub, alloc.vec.Vec.deref, alloc.vec.Vec.from, lift, RunForward.add,
+    RunForward.wrapping_add, RunForward.sub, RunForward.wrapping_sub, RunForward.saturating_sub, same_num, less_num, le_num, Slice.from_val,
+    Slice.len, Usize.ofNatCore, U32.ofNatCore, U64.ofNatCore, core.num.Usize.saturating_sub, word, little, - Std.Usize.wrapping_sub_val_eq,
+    - Std.Usize.wrapping_add_val_eq, - UScalar.wrapping_add_val_eq, - UScalar.wrapping_sub_val_eq,
+    core.slice.index.SliceIndexRangeFromUsizeSlice.index, core.slice.index.SliceIndexRangeFromUsizeSlice.index_mut,
+    core.array.Array.index_mut, Array.to_slice, Array.from_slice, core.slice.Slice.copy_from_slice, Slice.drop, Array.repeat,
+    Slice.index_usize, core.ops.index.IndexMutSlice, core.slice.index.Slice.index_mut, core.slice.index.Slice.index, List.setSlice!,
+    UScalar.ofNatCore_val_eq, $ls,*])
 
 end RunForward
