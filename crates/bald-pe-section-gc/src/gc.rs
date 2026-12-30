@@ -1,3 +1,4 @@
+use crate::start;
 use crate::walk::Walk;
 use anyhow::{Context, Result};
 use bald_coff::CoffObject;
@@ -217,29 +218,18 @@ pub fn retain_reachable<'a>(
         let specs = script.commands().iter().flat_map(bald_script_sections::Command::input_specs);
         bald_script_claim::AnySpec::new(specs.filter(|spec| spec.keep).collect())
     });
-    let is_root = |oi: usize, si: usize, role: &Option<Comdat>| {
+    let also = |oi: usize, si: usize| {
         let object = &objects[oi];
         kept_inputs.as_ref().is_some_and(|specs| {
             let name = object.section_name_at(si);
             specs.may_match(name) && specs.matches(object.origin.source(&object.name), name, 0)
-        }) || if options.gnu_ld {
-            bald_pe_gnu_reach::keep::section(
-                object.section_name_at(si),
-                options.script_sections.is_some_and(|s| s.insert().is_none() && !s.default_precedes),
-            )
-        } else {
-            role.is_none()
-        }
+        })
     };
+    let gnu_script =
+        options.gnu_ld.then(|| options.script_sections.is_some_and(|s| s.insert().is_none() && !s.default_precedes));
     let mut work: Vec<InputSectionRef> = par
         .into_iter(0..objects.len())
-        .flat_map_iter(|oi| {
-            let sections = kept[oi].iter().zip(&roles[oi]).enumerate();
-            let is_root = &is_root;
-            sections
-                .filter(move |&(si, (&kept, role))| kept && is_root(oi, si, role))
-                .map(move |(si, _)| InputSectionRef::from_indices_unchecked(oi, si))
-        })
+        .flat_map_iter(|oi| start::sections(oi, &objects[oi], &kept[oi], &roles[oi], gnu_script, |si| also(oi, si)))
         .collect();
     par.iter(&work).for_each(|&root| _ = walk.reach(root));
     let enqueue = |target: InputSectionRef, work: &mut Vec<InputSectionRef>| {
@@ -247,12 +237,6 @@ pub fn retain_reachable<'a>(
             work.push(target);
         }
     };
-    // The i386 spellings carry one more underscore.
-    let fixed: [&[u8]; 3] = [
-        options.entry.as_bytes(),
-        if options.i386 { b"__tls_used" } else { b"_tls_used" },
-        if options.i386 { b"__load_config_used" } else { b"_load_config_used" },
-    ];
     let personalities: &[&[u8]] = if options.retain_mingw_personalities {
         if options.i386 {
             &[b"___gxx_personality_v0", b"___gcc_personality_v0", b"_rust_eh_personality"]
@@ -264,18 +248,12 @@ pub fn retain_reachable<'a>(
     };
     let scripted = options.script_sections.map(|script| script.refs(|read, names| read.extraction_refs(names, true)));
     let named = personalities.iter().copied().chain(scripted.into_iter().flatten());
-    for name in fixed.into_iter().chain(collect_forced_symbols(objects, options.gnu_ld)?).chain(named) {
-        if let Some(target) = bindings.resolve(name) {
-            enqueue(target, &mut work);
-        }
-    }
-    for export in options.exports {
-        if !export.is_forwarder()
-            && let Some(target) = bindings.resolve(export.target_name().as_bytes())
-        {
-            enqueue(target, &mut work);
-        }
-    }
+    let fixed = start::fixed(options.entry.as_bytes(), options.i386).into_iter();
+    let forced = collect_forced_symbols(objects, options.gnu_ld)?;
+    let exports = options.exports.iter().filter(|export| !export.is_forwarder());
+    let exports = exports.map(|export| export.target_name().as_bytes());
+    let names = fixed.chain(forced).chain(named).chain(exports);
+    start::queue(names, &bindings, |target| walk.reach(target), &mut work);
     if options.export_all && !options.filter.is_empty() {
         for object in objects {
             for (index, symbol) in object.symbols.iter().enumerate() {

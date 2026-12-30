@@ -248,6 +248,13 @@ PeWalkNoted	pe-section-gc	src/walk.rs	marks.note(index);	marks.note(0 * index);	
 PeWalkChildren	pe-section-gc	src/walk.rs	at += 1;	at += 2;	some [(0, 3), (0, 4)]	some [(0, 3)]	PeWalkExpand	children_exact
 PeWalkFirst	pe-section-gc	src/walk.rs	(parent as usize) < si	(parent as usize) <= si	some 7	some 5	PeWalkExpand	expand_exact
 PeWalkRows	pe-section-gc	src/walk.rs	children.push((parent.index() as u32, child as u32));	children.push((child as u32, parent.index() as u32));	some [(0, 4), (3, 1)]	some [(1, 3), (4, 0)]	PeWalkRows	rows_exact
+PeStartKept	pe-section-gc	src/start.rs	if kept[si] && (	if !kept[si] && (	some [0]	some [2]	PeWalkStart	sections_exact
+PeStartRole	pe-section-gc	src/start.rs	None => role.is_none(),	None => role.is_some(),	some [0]	some [1, 3]	PeWalkStage	Began.section
+PeStartName	pe-section-gc	src/start.rs	Some(replacement) => keep::section(object.section_name_at(si), replacement),	Some(replacement) => !keep::section(object.section_name_at(si), replacement),	some [1]	some [0, 3]	PeWalkStage	Began.section
+PeStartFixed	pe-section-gc	src/start.rs	b"__tls_used"	b"_tls_used"	some [1, 10, 18]	some [1, 9, 18]	PeWalkStart	fixed_exact
+PeStartQueue	pe-section-gc	src/start.rs	&& reach(target)	&& !reach(target)	some [9, 5, 6]	some [9, 5]	PeWalkStart	queue_exact
+PeKeepWhole	pe-section-gc	pe-gnu-reach:src/keep.rs	| b".jcr"	| b".jcx"	[some true, some true, some false]	[some false, some true, some false]	PeKeepNames	keeps
+PeKeepBegins	pe-section-gc	pe-gnu-reach:src/keep.rs	name.starts_with(b".CRT$")	name.starts_with(b".CRT$XC")	[some true, some true, some false]	[some true, some false, some false]	PeKeepNames	keeps
 QueueDefined	pe-extract-queue	pe-extract-selection:src/lib.rs	if selection.state.is_defined(id) {	if !selection.state.is_defined(id) {	some ([[0, 30, 3], [1]], [0, 3, 1, 2, 0, 0, 0, 0], [])	some ([[1]], [0, 3, 3, 0, 0, 0, 0, 0], [])	PeQueueSteps	reference_ok
 QueueSettled	pe-extract-queue	pe-extract-selection:src/lib.rs	selection.lazy.settle(id);	selection.lazy.grow_to(id);	some ([[0, 30, 3], [1]], [0, 3, 1, 2, 0, 0, 0, 0], [])	some ([[0, 30, 3], [0, 30, 3], [1]], [0, 3, 1, 2, 0, 0, 0, 0], [])	PeQueueSteps	reference_ok
 QueueLibrary	pe-extract-queue	pe-extract-selection:src/lib.rs	if self.selection.read.insert(library) {	if !self.selection.read.insert(library) {	some ([[0, 30, 3], [1]], [0, 3, 1, 2, 0, 0, 0, 0], [])	some ([[0, 30, 3], [0]], [0, 3, 1, 2, 0, 0, 0, 0], [])	PeQueueFile	parse_ok

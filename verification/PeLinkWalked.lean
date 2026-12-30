@@ -216,6 +216,48 @@ structure Walked.Knows (w : Walked) (x : Selected) (l : Link) (kept : Thing → 
   rows : ∀ f i o n s p q, x.object f = some i → l.Row kept f o n s p q → w.chosen i n = true ∧ (w.root i n = true ∨
     ∃ p, w.parent i n = some p ∧ w.reached i p = true)
 
+/-- A section of the inputs in a list of the C runtime that is in use, in a file that is object `i` for Bald. Selection kept it. Of a list that
+nothing uses, Bald may drop all, as it does with the tables of control flow guard. -/
+structure Link.Bare (l : Link) (x : Selected) (kept : Thing → Bool) (f i : Nat) (o : ObjectFile) (n : Nat) (s : Section) : Prop where
+  is : x.object f = some i
+  object : l.object? f = some o
+  section_ : o.sections[n]? = some s
+  chosen : l.resolved.discarded f o n = false
+  listed : listed l.options.job s.name = true
+  loaded : s.dropped = false ∧ s.discardable = false ∧ s.flags &&& 0x20000000 = 0
+  used : l.Used kept (tableName l.options.job s.name)
+
+/-- **What selection tells the walk about such sections.** -/
+structure Walked.Sees (w : Walked) (x : Selected) (l : Link) (kept : Thing → Bool) : Prop where
+  chosen : ∀ f i o n s, l.Bare x kept f i o n s → w.chosen i n = true
+  /-- What goes with another section in the claim does so for Bald, or stays anyway. An import slot takes the place of no such owner. -/
+  parent : ∀ f i o n s p, l.Bare x kept f i o n s → s.parent o.leaders = some p → w.root i n = true ∨
+    w.parent i n = some p ∧ w.spared i p = false ∧ ∀ b, x.file i = some b → p < b.sections.size
+  /-- Exception rows stay, or go with the section of their function. -/
+  rows : ∀ f i o n s p q, x.object f = some i → l.Row kept f o n s p q → w.chosen i n = true ∧
+    (w.root i n = true ∨ ∃ p, w.parent i n = some p ∧ w.reached i p = true)
+
+theorem Walked.Sees.knows (h : w.Sees x l kept) (hx : x.Fits l) (hm : m.Fits x l kept) (planned : m.Planned x w machine)
+    (asked : ∀ name ∈ l.wanted, name ∈ w.asked)
+    (root : ∀ f i o n s, l.Bare x kept f i o n s → l.fixed s = true → w.root i n = true) : w.Knows x l kept where
+  asked := asked
+  listed f i o n s hi needed used := by
+    have bare : l.Bare x kept f i o n s := ⟨hi,needed.object,needed.section_,needed.chosen,needed.listed,needed.loaded,used⟩
+    refine ⟨h.chosen _ _ _ _ _ bare,?_⟩
+    have stays := needed.stays
+    cases hp : s.parent o.leaders with
+    | none => rw [hp] at stays; exact .inl (root _ _ _ _ _ bare stays)
+    | some p =>
+      rw [hp] at stays
+      refine (h.parent _ _ _ _ _ p bare hp).imp_right fun ⟨parent,spared,inside⟩ => ⟨p,parent,?_⟩
+      obtain ⟨b,o',hb,ho,same⟩ := hx.same f i hi
+      obtain ⟨no,s',hs,own⟩ := hm.parts f p stays
+      unfold Link.section? at hs
+      rw [ho,Option.bind_some,same.sections p (inside b hb)] at hs
+      have := (hm.part f i b p s' hi hb hs own no).symm.trans stays
+      simpa [planned.part,spared] using this
+  rows := h.rows
+
 /-- **The marks have the roots** if the walk is closed. -/
 theorem Walked.Closed.rooted (closed : w.Closed x) (agrees : w.Agrees x) (planned : m.Planned x w l.options.machine) 
     (knows : w.Knows x l kept) (plain : ∀ name ∈ l.wanted, ∀ h, x.names name = some h → h.filled l.options.machine = false)

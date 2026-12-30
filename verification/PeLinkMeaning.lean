@@ -719,9 +719,10 @@ def tableName (j : Job) (name : String) : String :=
 /-- What GNU ld keeps under `--gc-sections` though nothing refers to it: the `KEEP` patterns of its scripts for i386pep and i386pe, as
 `ld --verbose` of 2.41.90 prints them. -/
 def scriptKeeps (name : String) : Bool :=
-  [".init",".fini",".ctors",".ctor",".dtors",".dtor",".gcc_except_table",".jcr",".rdata_runtime_pseudo_reloc",".tls",".rsrc"].contains name ||
-    [".ctors.",".dtors.",".eh_frame",".pdata",".xdata",".idata$2",".idata$3",".idata$4",".idata$6",".idata$7",".CRT$XC",".CRT$XI",".CRT$XL",
-      ".CRT$XP",".CRT$XT",".tls$",".rsrc$"].any fun (p : String) => name.startsWith p
+  [".init",".fini",".ctors",".ctor",".dtors",".dtor",".gcc_except_table",".jcr",".rdata_runtime_pseudo_reloc",".tls",".rsrc",".idata$2",
+      ".idata$3",".idata$4",".idata$5",".idata$6",".idata$7"].contains name ||
+    [".ctors.",".dtors.",".eh_frame",".pdata",".xdata",".CRT$XC",".CRT$XI",".CRT$XL",".CRT$XP",".CRT$XT",".tls$",".rsrc$"].any
+      fun (p : String) => name.startsWith p
 
 /-- A section of such a table. -/
 structure Member where
