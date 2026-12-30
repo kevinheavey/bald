@@ -36,6 +36,8 @@ const PLAIN: &[&str] = &[
     "std::sync::Arc",
     "std::rc::Rc",
     "memmap2::Mmap",
+    "memchr::memmem::Finder",
+    "bstr::BString",
 ];
 
 /// Those that change through a shared reference, and that Blood doesn't copy.
@@ -50,7 +52,7 @@ impl<'tcx> Tr<'tcx> {
         if !shared {
             return None;
         }
-        Some(args.type_at(0)).filter(|t| !t.is_slice() && !t.is_str() && !self.is_map(*t))
+        Some(args.type_at(0)).filter(|t| !t.is_slice() && !t.is_str() && !self.is_unsized_name(*t) && !self.is_map(*t))
     }
 
     /// `T` of a `OnceCell<T>` or `OnceLock<T>`.

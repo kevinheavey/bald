@@ -153,6 +153,8 @@ pub struct Tr<'tcx> {
     helpers: HashMap<String, String>,
     /// The types that are keys of a hash table.
     pub hashed: HashSet<String>,
+    /// The structs with a `Hash` written out, by their names or by the key each stands for.
+    pub table_keys: HashMap<String, String>,
     pub fns: Vec<FnOut>,
     /// Calls inside a `catch_unwind`, and where that is.
     pub trapped: Vec<(Span, BTreeSet<String>)>,
@@ -196,6 +198,7 @@ impl<'tcx> Tr<'tcx> {
             failing: false,
             helpers: HashMap::new(),
             hashed: HashSet::new(),
+            table_keys: HashMap::new(),
             fns: Vec::new(),
             trapped: Vec::new(),
             sharing: Default::default(),
@@ -322,7 +325,7 @@ impl<'tcx> Tr<'tcx> {
     pub fn signature(&self, def: DefId, args: GenericArgsRef<'tcx>) -> ty::FnSig<'tcx> {
         let sig = self.tcx.fn_sig(def).instantiate(self.tcx, args).skip_norm_wip();
         let sig = self.tcx.instantiate_bound_regions_with_erased(sig);
-        self.tcx.normalize_erasing_regions(self.env(), ty::Unnormalized::new_wip(sig))
+        self.messages(self.tcx.normalize_erasing_regions(self.env(), ty::Unnormalized::new_wip(sig)))
     }
 
     pub fn instance(&mut self, def: DefId, args: GenericArgsRef<'tcx>) -> String {
@@ -657,7 +660,11 @@ impl<'tcx> Tr<'tcx> {
                     )
                     || matches!(
                         path.as_str(),
-                        "std::char::ToUppercase" | "std::char::ToLowercase" | "memchr::Memchr" | "memchr::Memchr2"
+                        "std::char::ToUppercase"
+                            | "std::char::ToLowercase"
+                            | "memchr::Memchr"
+                            | "memchr::Memchr2"
+                            | "memchr::memmem::FindIter"
                     );
                 path.contains("::iter::")
                     || known
@@ -702,6 +709,8 @@ impl<'tcx> Tr<'tcx> {
             }
             ty::Slice(t) => format!("[{}]", self.ty(*t, span)?),
             ty::Adt(..) if self.named(t) == Some(crate::paths::Named::BStr) => "[u8]".into(),
+            ty::Adt(..) if self.named(t) == Some(crate::paths::Named::PathBuf) => "rs.PathBuf".into(),
+            ty::Adt(..) if self.named(t) == Some(crate::paths::Named::OsString) => "Vec<u8>".into(),
             ty::Ref(_, t, ty::Mutability::Not) => match t.kind() {
                 ty::Str => "view str".into(),
                 ty::Dynamic(..) if self.is_dyn_error(*t) => self.ty(*t, span)?,
@@ -918,7 +927,12 @@ impl<'tcx> Tr<'tcx> {
 
     /// Whether Blood's `==` on this type means what Rust's does.
     pub fn derived_eq(&self, t: Ty<'tcx>) -> bool {
-        self.structural(t, self.tcx.lang_items().eq_trait(), true) && !self.keeps_text(t) && !self.lacks(t, false)
+        self.same_parts(t) && !self.keeps_text(t) && !self.lacks(t, false)
+    }
+
+    /// Whether Rust's `==` on this type compares each part.
+    pub fn same_parts(&self, t: Ty<'tcx>) -> bool {
+        self.structural(t, self.tcx.lang_items().eq_trait(), true)
     }
 
     pub fn derived_ord(&self, t: Ty<'tcx>) -> bool {

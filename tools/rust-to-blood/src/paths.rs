@@ -31,8 +31,14 @@ impl Named {
 
 impl<'tcx> Tr<'tcx> {
     pub fn named(&self, t: Ty<'tcx>) -> Option<Named> {
-        let ty::Adt(def, _) = t.kind() else { return None };
+        let ty::Adt(def, args) = t.kind() else { return None };
         Some(match self.path(def.did()).as_str() {
+            // An owned name, since shared ones never change.
+            "std::boxed::Box" | "std::sync::Arc" | "std::rc::Rc" => match self.named(args.type_at(0))? {
+                Named::Path => Named::PathBuf,
+                Named::OsStr => Named::OsString,
+                _ => return None,
+            },
             "std::path::Path" => Named::Path,
             "std::path::PathBuf" => Named::PathBuf,
             "std::ffi::OsStr" => Named::OsStr,
@@ -63,7 +69,8 @@ impl<'tcx> Tr<'tcx> {
     pub fn file_type(&self, path: &str) -> Option<&'static str> {
         Some(match path {
             "std::path::PathBuf" => "rs.PathBuf",
-            "std::ffi::OsString" | "bstr::BString" => "Vec<u8>",
+            // A finder is what it looks for.
+            "std::ffi::OsString" | "bstr::BString" | "memchr::memmem::Finder" => "Vec<u8>",
             "std::path::Component" => "rs.Component",
             "std::path::PrefixComponent" => "rs.PrefixComponent",
             "std::path::Prefix" => "rs.Prefix",

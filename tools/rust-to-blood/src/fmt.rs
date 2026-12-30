@@ -2,11 +2,12 @@
 //!
 //! rustc has already parsed the format string. Each piece appends to a text.
 use crate::exprs::{Cx, atom, is_literal};
-use crate::tr::{FnOut, R, field_name, no, quote, unsuffixed};
-use rustc_hir::def::CtorKind;
+use crate::tr::{FnOut, R, Tr, field_name, no, quote, unsuffixed};
+use rustc_hir::attrs::LangItem;
+use rustc_hir::def::{CtorKind, DefKind};
 use rustc_hir::def_id::DefId;
 use rustc_middle::thir::{ExprId, ExprKind};
-use rustc_middle::ty::{self, Ty};
+use rustc_middle::ty::{self, Ty, TyCtxt, TypeFoldable, TypeFolder, TypeSuperFoldable};
 use rustc_span::Span;
 use std::collections::BTreeSet;
 
@@ -92,7 +93,56 @@ fn decode(bytes: &[u8]) -> Vec<Piece> {
     out
 }
 
+/// Puts `&str` in the place of `fmt::Arguments`.
+struct Messages<'a, 'tcx>(&'a Tr<'tcx>);
+
+impl<'tcx> TypeFolder<TyCtxt<'tcx>> for Messages<'_, 'tcx> {
+    fn cx(&self) -> TyCtxt<'tcx> {
+        self.0.tcx
+    }
+
+    fn fold_ty(&mut self, t: Ty<'tcx>) -> Ty<'tcx> {
+        match t.kind() {
+            // Their traits are looked up by the types that Rust has.
+            ty::FnDef(..) | ty::Closure(..) => t,
+            _ if self.0.is_message(t) => {
+                Ty::new_imm_ref(self.0.tcx, self.0.tcx.lifetimes.re_erased, self.0.tcx.types.str_)
+            }
+            _ => t.super_fold_with(self),
+        }
+    }
+}
+
+impl<'tcx> Tr<'tcx> {
+    fn is_message(&self, t: Ty<'tcx>) -> bool {
+        matches!(t.kind(), ty::Adt(def, _) if self.tcx.is_lang_item(def.did(), LangItem::FormatArguments))
+    }
+
+    /// The same types with a text for each `fmt::Arguments`, which is written where it is made.
+    pub fn messages<T: TypeFoldable<TyCtxt<'tcx>>>(&self, value: T) -> T {
+        value.fold_with(&mut Messages(self))
+    }
+}
+
 impl<'tcx> Cx<'_, 'tcx> {
+    /// Whether this is a `format_args!` itself.
+    pub fn makes_message(&self, e: ExprId) -> bool {
+        if !self.tr.is_message(self.thir[e].ty) {
+            return false;
+        }
+        let mut e = self.peel(e);
+        while let ExprKind::Block { block } = &self.thir[e].kind {
+            let Some(tail) = self.thir[*block].expr else { return false };
+            e = self.peel(tail);
+        }
+        matches!(&self.thir[e].kind, ExprKind::Call { fun, .. }
+        if matches!(self.et(*fun).kind(), ty::FnDef(def, _)
+            if self.tr.tcx.opt_parent(*def).is_some_and(|p| {
+                matches!(self.tr.tcx.def_kind(p), DefKind::Impl { .. })
+                    && self.tr.is_message(self.tr.tcx.type_of(p).instantiate_identity().skip_norm_wip())
+            })))
+    }
+
     /// The text of a `fmt::Arguments`.
     pub fn format_text(&mut self, e: ExprId) -> R<String> {
         let span = self.span(e);
@@ -157,6 +207,11 @@ impl<'tcx> Cx<'_, 'tcx> {
         while let ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } = &thir[inner].kind {
             inner = self.peel(*arg);
         }
+        if self.tr.is_message(thir[inner].ty) && !self.makes_message(inner) {
+            let (text, t) = (self.val(inner)?, self.et(inner));
+            let piece = Piece::Value { spec: Spec::plain_spec(), width_at: None, precision_at: None, arg: 0 };
+            return Ok((vec![piece], vec![("display".into(), text, t)]));
+        }
         let mut stmts = Vec::new();
         while let ExprKind::Block { block } = &thir[inner].kind {
             let b = &thir[*block];
@@ -188,11 +243,13 @@ impl<'tcx> Cx<'_, 'tcx> {
         });
         let (tuple, array) = (inits.next(), inits.next());
         let mut values: Vec<(String, Ty<'tcx>)> = Vec::new();
+        let mut messages = Vec::new();
         if let Some(tuple) = tuple {
             let ExprKind::Tuple { fields } = &thir[self.peel(tuple)].kind else { return no(span, "format arguments") };
             let texts = self.operands(fields, |cx, _, e| cx.view(cx.borrowed(e)))?;
             for (e, text) in fields.iter().zip(texts) {
                 let t = self.et(*e).builtin_deref(true).unwrap();
+                messages.push(self.tr.is_message(thir[*e].ty.peel_refs()));
                 values.push((text, t));
             }
         }
@@ -223,6 +280,17 @@ impl<'tcx> Cx<'_, 'tcx> {
                 }
             };
             list.push((kind, index));
+        }
+        // Rust shows a message with `{:?}` as with `{}`, and ignores a width.
+        for piece in &pieces {
+            if let Piece::Value { spec, arg, .. } = piece
+                && messages.get(list[*arg].1) == Some(&true)
+            {
+                if !spec.plain() || !matches!(list[*arg].0.as_str(), "display" | "debug") {
+                    return no(span, "this format of a `fmt::Arguments`");
+                }
+                list[*arg].0 = "display".into();
+            }
         }
         // One that is used twice or takes statements to show is evaluated once.
         for (i, (text, t)) in values.iter_mut().enumerate() {
@@ -728,8 +796,11 @@ impl<'tcx> Cx<'_, 'tcx> {
             && self.tr.adt_is(t, "HashSet")
             && self.tr.adt_is(args.type_at(1), "RandomState")
             && self.tr.text_key(args.type_at(0)).is_none());
+        let mut part = "[i]";
         if let (true, ty::Adt(_, args)) = (table, t.kind()) {
-            let shown = self.tr.ty(args.type_at(0), span)?;
+            let key = self.tr.table_key(args.type_at(0), span)?;
+            part = if key.is_some() { "[i].key" } else { "[i]" };
+            let shown = key.map_or_else(|| self.tr.ty(args.type_at(0), span), Ok)?;
             self.push(format!("let items: [{shown}] = std.Set.items_view(x)"));
         }
         let (item, x, open, close) = match t.kind() {
@@ -737,8 +808,8 @@ impl<'tcx> Cx<'_, 'tcx> {
             _ => (item, "x", "[", "]"),
         };
         if let Some(item) = item {
-            let plain = self.debug_line(&format!("{x}[i]"), item, "false", "out", span)?;
-            let pretty = self.debug_line(&format!("{x}[i]"), item, "true", "part", span)?;
+            let plain = self.debug_line(&format!("{x}{part}"), item, "false", "out", span)?;
+            let pretty = self.debug_line(&format!("{x}{part}"), item, "true", "part", span)?;
             self.push(format!("std.text.push(mut out, \"{open}\")"));
             self.push(format!("if alternate && {x}.len() > 0 {{ std.text.push(mut out, \"\\n\") }}"));
             self.push(format!(

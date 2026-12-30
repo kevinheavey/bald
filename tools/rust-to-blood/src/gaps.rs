@@ -65,6 +65,11 @@ pub fn one_of(list: &str) -> Option<String> {
     known.then(|| format!("{{ (c: u32) -> bool => {} }}", tests.join(" || ")))
 }
 
+/// Whether a text takes a part of a list, which Blood does in no guard.
+fn takes_part(text: &str) -> bool {
+    text.split('[').skip(1).any(|t| t.split(']').next().is_some_and(|index| index.contains("..")))
+}
+
 /// Whether an expression can leave the function or change something, which a guard must not.
 fn acts(text: &str) -> bool {
     // Every other part is outside of the quotes.
@@ -147,7 +152,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                     if text.is_some() && cx.gives_function(guard) {
                         return Ok(true);
                     }
-                    Ok(text.is_none_or(|text| acts(&text)) || !lines.is_empty())
+                    Ok(text.is_none_or(|text| acts(&text) || takes_part(&text)) || !lines.is_empty())
                 });
                 steps.unwrap_or(false)
             })
@@ -906,6 +911,15 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let (a, b) = (self.temp("a", "u8", &wanted[0]), self.temp("b", "u8", wanted.last().unwrap()));
                 let at = self.temp("at", "u64", "0");
                 Src::Local { call: format!("rs.next_byte2(mut {at}, {bytes}, {a}, {b})") }
+            }
+            "memmem::find_iter" | "Finder::find_iter" => {
+                let mut texts = self.operands(args, |cx, _, e| cx.val(e))?;
+                if name == "Finder::find_iter" {
+                    texts.reverse();
+                }
+                let (bytes, wanted) = (self.temp("bytes", "[u8]", &texts[0]), self.temp("wanted", "[u8]", &texts[1]));
+                let at = self.temp("at", "u64", "0");
+                Src::Local { call: format!("rs.next_bytes(mut {at}, {bytes}, {wanted})") }
             }
             _ => return Ok(None),
         };

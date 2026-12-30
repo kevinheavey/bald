@@ -3548,6 +3548,21 @@ pub fn next_byte2(mut at: u64, b: [u8], x: u8, y: u8) -> Option<u64> {
     .Some(found)
 }
 
+/// `std.bytes.find` gives the end where nothing is found, and is not for finding nothing.
+pub fn find_bytes(b: [u8], wanted: [u8], from: u64) -> Option<u64> {
+    if wanted.len() == 0 { return .Some(from) }
+    let found = std.bytes.find(b, from, b.len(), wanted)
+    if found == b.len() { .None } else { .Some(found) }
+}
+
+/// The next place at or after `at` that has these bytes; the places don't overlap.
+pub fn next_bytes(mut at: u64, b: [u8], wanted: [u8]) -> Option<u64> {
+    if at > b.len() { return .None }
+    let found = find_bytes(b, wanted, at)?
+    at = found + std.num.max(wanted.len(), 1)
+    .Some(found)
+}
+
 /// A `CStr` is its bytes without the NUL.
 pub fn until_nul(b: [u8]) -> Result<[u8], FromBytesUntilNulError> {
     match std.bytes.find_byte_opt(b, 0) {

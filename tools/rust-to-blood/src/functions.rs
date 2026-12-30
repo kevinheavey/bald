@@ -23,7 +23,7 @@ impl<'tcx> Tr<'tcx> {
         let of = self.tcx.instantiate_bound_regions_with_erased(of);
         let given = self.tcx.instantiate_bound_regions_with_erased(given);
         let ty::Tuple(inputs) = of.args.type_at(0).kind() else { return None };
-        Some((inputs.to_vec(), given.term.expect_type()))
+        Some((self.messages(inputs.to_vec()), self.messages(given.term.expect_type())))
     }
 }
 
