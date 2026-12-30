@@ -289,7 +289,8 @@ theorem assembled {o : MachoObject} (ready : Sorted o) {cuts cuts1 cuts2 : List 
     (ordered : Every (fun _ a b => Ordered a.val b.val) cuts1 cuts2) {pieces : List (alloc.vec.Vec Cell)} {count : Nat} (numbered : Numbered o.sections.val cuts2 o.sections.val.length pieces count)
     {old1 : List MachoSection} (turned : ∀ (i : Nat) s, o.sections.val[i]? = some s → ∃ s1, old1[i]? = some s1 ∧ Turned (Retargeted (held o) pieces o.data.val s 0) s s1)
     {new : alloc.vec.Vec MachoSection} (count_ : new.val.length = count) (built : ∀ (k : Nat) s v, old1[k]? = some s → pieces[k]? = some v → Built o.data.val s v.val new.val)
-    {places : alloc.vec.Vec InputSectionId} (placed : Every (Placed o.symbols.val old1 pieces) o.sym_sect.val places.val) :
+    {places : alloc.vec.Vec InputSectionId} (placed : Every (Placed o.symbols.val old1 pieces) o.sym_sect.val places.val)
+    (low : ∀ (k : Nat) (s : MachoSection) cs, o.sections.val[k]? = some s → cuts2[k]? = some cs → ∀ c ∈ cs.val, c.val ≤ s.size.val) :
     CutFrom (held o) (Allowed cuts) ⟨held { o with sections := new, sym_sect := places },plain pieces,places.val.map (UScalar.val ·)⟩ := by
   have sound := numbered.sound
   -- An entry of the plain lists comes from Bald's.
@@ -309,7 +310,7 @@ theorem assembled {o : MachoObject} (ready : Sorted o) {cuts cuts1 cuts2 : List 
     obtain ⟨s,hs,rfl⟩ := Option.map_eq_some_iff.mp h
     exact ⟨s,hs,rfl⟩
   have here {k : Nat} {s} (hs : o.sections.val[k]? = some s) {v} (hv : pieces[k]? = some v) := numbered.each k s v (List.getElem?_eq_some_iff.mp hs).1 hs hv
-  refine ⟨rfl,rfl,rfl,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩
+  refine ⟨rfl,rfl,rfl,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩
   · show (plain pieces).length = (o.sections.val.map _).length
     rw [plain,List.length_map,List.length_map,numbered.long]
   · show (plain pieces).flatten.map (·.2.2) = List.range (new.val.map _).length
@@ -432,6 +433,18 @@ theorem assembled {o : MachoObject} (ready : Sorted o) {cuts cuts1 cuts2 : List 
     obtain ⟨s1,hs1,w,rfl,_⟩ := turned _ s hs
     rw [← number] at hv hs1
     exact placed.each i _ _ h0 hp' y hy stab kind v { s with relocs := w } hv hs1
+  · intro k t ps ht hp zero
+    obtain ⟨s,hs,rfl⟩ := section_ ht
+    obtain ⟨v,hv,rfl⟩ := piece hp
+    obtain ⟨cs,_,hc,p⟩ := here hs hv
+    rw [List.length_map]
+    refine Classical.byContradiction fun no => ?_
+    have two := (p.several no).1
+    have lt : k < cuts1.length := by rw [← ordered.long]; exact (List.getElem?_eq_some_iff.mp hc).1
+    have up := List.pairwise_iff_getElem.mp (ordered.each k _ _ (List.getElem?_eq_getElem lt) hc).up 0 1 (by omega) (by omega) (by decide)
+    have := low k s cs hs hc _ (List.getElem_mem (by omega : 1 < cs.val.length))
+    have zero : s.size.val = 0 := zero
+    omega
 
 omit [Calls σ] in
 /-- An object whose sections stay whole. -/
@@ -455,7 +468,7 @@ theorem uncut {o : MachoObject} (ready : Sorted o) (allowed) : ∃ x : Parts, x.
       intro f
       rw [List.mapIdx_cons,List.flatten_cons,List.map_append,ih fun i => f (i+1),List.length_cons,List.range_succ_eq_map]
       simp [Function.comp_def]
-  refine ⟨rfl,rfl,rfl,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩
+  refine ⟨rfl,rfl,rfl,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩
   · show (o.sections.val.mapIdx one).length = (o.sections.val.map _).length
     simp
   · show ((o.sections.val.mapIdx one).flatten.map (·.2.2)) = List.range (o.sections.val.map _).length
@@ -505,6 +518,9 @@ theorem uncut {o : MachoObject} (ready : Sorted o) (allowed) : ∃ x : Parts, x.
     obtain ⟨s,_,rfl⟩ := piece hp
     have number : UScalar.val p = y.n_sect.val - 1 := by omega
     exact ⟨0,s.size.val,by rw [number]; exact List.mem_singleton.mpr rfl,Nat.zero_le _,.inr (by rw [number]; rfl)⟩
+  · intro k t ps _ hp _
+    obtain ⟨_,_,rfl⟩ := piece hp
+    rfl
 
 omit [Calls σ] in
 /-- **What `cut` gives, whatever the cuts are,** is a division of the object into pieces as the Lean linker could make it: the pieces follow each other, have the contents
@@ -550,8 +566,9 @@ theorem cut_ok {o o' : MachoObject} {old : alloc.vec.Vec MachoSection} {keep : S
       simp only [UScalarTy.numBits] at top
       omega
     rw [deref_is,deref_is] at e10
-    have numbered := number_ok (old := old.slice) (fun i s cs hs hc => ?ready) e10
-    case ready =>
+    have fine : ∀ (i : Nat) (s : MachoSection) (cs : alloc.vec.Vec Std.U64), old.val[i]? = some s → s4.val[i]? = some cs →
+        cs.val.Pairwise (fun a b => a.val < b.val) ∧ cs.val.head? = some 0#u64 ∧ ∀ c ∈ cs.val, c.val ≤ s.size.val := by
+      intro i s cs hs hc
       have lt : i < s3.val.length := by
         have := (List.getElem?_eq_some_iff.mp hc).1
         have long := ordered.long
@@ -565,6 +582,7 @@ theorem cut_ok {o o' : MachoObject} {old : alloc.vec.Vec MachoSection} {keep : S
         · exact fits i s _ hs e c m
         · have m : c ∈ (s3.val[i]).val := m
           rw [e] at m; cases m
+    have numbered := number_ok (old := old.slice) fine e10
     have sound := numbered.sound
     peel h with near e11
     two h with old1 near1 e12
@@ -624,7 +642,7 @@ theorem cut_ok {o o' : MachoObject} {old : alloc.vec.Vec MachoSection} {keep : S
         exact ⟨s,(built k s v hs hv).whole x this,by omega⟩
       · obtain ⟨p,hp,both,_⟩ := (built k s v hs hv).cut one x (by rw [e]; simp)
         exact ⟨p,hp,both.address⟩
-    exact ⟨_,rfl,rfl,assembled ready less safe ordered numbered turned count_ built (places := ⟨s11⟩) placed⟩
+    exact ⟨_,rfl,rfl,assembled ready less safe ordered numbered turned count_ built (places := ⟨s11⟩) placed fun k s cs hs hc => (fine k s cs hs hc).2.2⟩
 /-- **An object that Bald reads and cuts.** For every section that both keep, each piece has the Lean linker's fixups in its range. -/
 theorem read_cut_ok (pods : MachoInput.Pods σ) {nm : Str} {d : Slice Std.U8} {o o' : MachoObject} {path : String} {f : MachoLink.ObjectFile} (read_ : parse_bytes_impl (σ := σ) nm d = ok (.Ok o))
     (lean : MachoLink.ObjectFile.parse path (LinkBytes.bytes d.val) = .ok f) (well : f.WellFormed) {none_ : alloc.vec.Vec MachoSection} {keep : Slice Bool} {cuts : alloc.vec.Vec (alloc.vec.Vec Std.U64)}

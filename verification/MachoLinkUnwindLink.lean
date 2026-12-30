@@ -1,5 +1,6 @@
 import MachoLinkTwoFiles
 import MachoLinkHandlers
+import MachoLinkWalkedReads
 
 /-! A small link with compact unwind records, for examples. The program starts at `_main`, whose record names an exception table and the personality function
 `own`, which other files can't see. The record of `own` names `_main` as its personality function. -/
@@ -126,33 +127,6 @@ theorem means : held.Means f where
     · exact ⟨1,_,rfl,rfl,rfl⟩
   total := rfl
 
-theorem reads : parts.Reads f where
-  follow k s hs _ _ := by
-    rcases four (show [text "__text" 0,text "__own" 4,text "__gcc_except_tab" 8,table][k]? = some s from List.getElem?_toArray ▸ hs) with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ <;>
-      exact ⟨_,rfl,by decide,by unfold Follow Follow; decide⟩
-  known k ps h := by rcases four h with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ <;> decide
-  coarse := coarse (f := f) (ns := [[0],[0],[0],[0,32]]) (by decide +kernel) fun k qs h => by
-    rcases four h with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ <;> (intro q hq m hm; cases hm; revert q; decide)
-  empty k s ps hs h z := by rcases four h with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ <;> decide
-  named k s ps hs _ _ h := by
-    rcases four h with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ <;> cases hs <;> (intro p hp; rw [List.mem_singleton.mp hp]; exact ⟨_,rfl,rfl,rfl⟩)
-  fixups k s ps hs loaded _ _ h := by
-    rcases four h with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ <;> cases hs
-    case inr.inr.inr => exact absurd loaded (by decide)
-    all_goals intro p hp; rw [List.mem_singleton.mp hp]; exact ⟨_,_,rfl,rfl,.nil⟩
-  rows j i num := by
-    match j with
-    | 0 =>
-      cases num
-      exact ⟨_,_,rfl,rfl,rfl,rfl,fun _ => (nomatch ·),fun _ _ => (nomatch ·),fun k loc => by cases loc; exact ⟨rfl,_,_,0,rfl,rfl,rfl,0,4,by decide,by decide,by decide⟩⟩
-    | 1 =>
-      cases num
-      exact ⟨_,_,rfl,rfl,rfl,rfl,fun _ => (nomatch ·),fun _ _ => (nomatch ·),fun k loc => by cases loc; exact ⟨rfl,_,_,1,rfl,rfl,rfl,0,4,by decide,by decide,by decide⟩⟩
-    | j+2 => cases num
-  firm n m _ k ps h := by
-    rcases four h with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ <;>
-      (intro a b mem; simp only [List.mem_singleton,Prod.mk.injEq] at mem; obtain ⟨rfl,rfl,rfl⟩ := mem; exact .inl (by decide))
-
 /-- Nothing is cut, so records keep their numbers. -/
 theorem alone (s : Section) (r : Reloc.Record) : Renamed held parts.pieces s r r where
   rest := rfl
@@ -160,7 +134,7 @@ theorem alone (s : Section) (r : Reloc.Record) : Renamed held parts.pieces s r r
   named _ no ps t h _ := by
     rcases four h with ⟨e,rfl⟩ | ⟨e,rfl⟩ | ⟨e,rfl⟩ | ⟨e,rfl⟩ <;> rw [e] <;> exact ⟨no,⟨_,_,List.mem_singleton_self _⟩,.inl ⟨_,_,rfl⟩⟩
 
-theorem cut : CutFrom held (fun _ _ => False) parts where
+theorem cut : CutFrom held (Atoms held f) parts where
   arch := rfl
   atoms := rfl
   rows := rfl
@@ -185,6 +159,17 @@ theorem cut : CutFrom held (fun _ _ => False) parts where
     rcases MachoLink.TwoFiles.two hr with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ <;> cases hn <;> cases hp <;> cases hs
     · exact ⟨0,4,by decide,by decide,by decide⟩
     · exact ⟨0,4,by decide,by decide,by decide⟩
+  empty k s ps hs h z := by rcases four h with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ <;> rfl
+
+/-- So the object is what the walk takes it for. -/
+theorem reads : parts.Reads f := by
+  refine reads_of means (by decide +kernel) cut ⟨rfl,rfl,rfl,rfl,fun n s h _ => ⟨s,h,rfl,rfl⟩,rfl,rfl⟩ ?_ fun n m _ k ps h => ?_
+  · intro s mem t loc
+    have mem : s ∈ [global "_main" 0 0 0,⟨"own",.inside 1,4,false,false,0⟩] := by simpa [f,TwoFiles.file] using mem
+    simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
+    rcases mem with rfl | rfl <;> cases loc
+  · rcases four h with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ <;>
+      (intro a b mem; simp only [List.mem_singleton,Prod.mk.injEq] at mem; obtain ⟨rfl,rfl,rfl⟩ := mem; exact .inl (by decide))
 
 /-- Bald has the records in one piece. -/
 theorem tabled : ∃ s, UnwindTable parts f table 3 s records :=
@@ -356,7 +341,7 @@ theorem file_ {k : Nat} {g : ObjectFile} (h : r.files[k]? = some g) : k = 0 ∧ 
   | 0 => cases h; exact ⟨rfl,rfl⟩
   | k+1 => cases h
 theorem table_ {p : Section} (mem : p ∈ f.sections) (unwind : isUnwind p = true) : p = table := by
-  have mem : p ∈ [text "__text" 0,text "__own" 4,text "__gcc_except_tab" 8,table] := by simpa [f,file] using mem
+  have mem : p ∈ [text "__text" 0,text "__own" 4,text "__gcc_except_tab" 8,table] := by simpa [f,TwoFiles.file] using mem
   simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
   rcases mem with rfl | rfl | rfl | rfl
   case inr.inr.inr => rfl
