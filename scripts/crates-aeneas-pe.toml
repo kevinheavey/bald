@@ -136,7 +136,7 @@ modules = { Straight = [], DirectoryAlias = ["placed"], PartialLoop = [], EachMu
 [coff-tail-merge]
 roots = ["crate::reversed_cmp", "crate::compare", "crate::pack", "crate::name_key"]
 cases = "TailPackCases"
-modules = { Straight = [], StubBytes = [], TailOrder = ["reversed", "keyed", "compared"], TailPack = ["packed", "shared"] }
+modules = { Straight = [], StubBytes = [], TailOrder = ["reversed", "keyed", "compared"], TailPack = ["packed", "shared"], TailExample = ["merged", "kept"] }
 
 [pe-incr-weak-frontier]
 roots = [
@@ -156,7 +156,7 @@ roots = ["crate::base_blocks", "crate::build_reloc"]
 include = ["bald_pe_write_plan::IMAGE_REL_BASED_ABSOLUTE"]
 parallel = true
 cases = "BaseBlockCases"
-modules = { Straight = [], StubBytes = [], PeBytes = [], BaseBlocks = ["base_blocks_refines", "loader_finds_sites"], BaseSort = ["build_reloc_refines"] }
+modules = { Straight = [], StubBytes = [], PeBytes = [], BaseBlocks = ["base_blocks_refines", "loader_finds_sites"], BaseSort = ["build_reloc_refines"], BaseExample = ["found"] }
 
 [pe-import]
 roots = ["crate::write_inner", "crate::write_apart", "crate::write_into_inner", "crate::plan_inner", "crate::plan_mixed_inner", "crate::_::align_tables"]
@@ -537,7 +537,7 @@ modules = { Straight = [], StubBytes = [], LeFields = [], MsfImage = [], MsfRead
 roots = ["crate::Table::apply_narrow_address"]
 include = ["bald_pe_fast_reloc::_", "bald_binary_read::endian::_", "bald_pe_write_plan::IMAGE_REL_BASED_HIGHLOW", "bald_coff_types::_"]
 cases = "PseudoCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], PseudoField = ["narrow_exact"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], PseudoField = ["narrow_exact"], PseudoExample = ["corrected"] }
 
 [pe-write-validate]
 roots = ["crate::too_wide"]
