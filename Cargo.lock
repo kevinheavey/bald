@@ -15494,6 +15494,7 @@ dependencies = [
  "bald-macho-section-renames",
  "bald-macho-types",
  "bald-par",
+ "bald-parallel-write",
  "bald-ragged-table",
  "bald-rayon",
  "bald-symbol-pattern",

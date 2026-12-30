@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-parallel-write.workspace = true
 bald-balanced-partition.workspace = true
 bald-balanced-order-types.workspace = true
 anyhow.workspace = true
