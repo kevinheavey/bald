@@ -199,13 +199,18 @@ theorem Resolved.Built.weighs {r : Resolved} (built : r.Built) {n : String} (sil
   induction built with
   | start => exact ⟨Table.empty_sound.exact,rfl,by simp [Resolved.weaksOf,winner,Table.find?,pure,Except.pure]⟩
   | load _ ok ih => exact load_weighs ih silent ok
-  | @begin r _ o _ new ok ih =>
+  | @begin r _ o _ _ new ok ih =>
     obtain ⟨table,ht,ok⟩ := bind_ok.mp ok
     cases ok
     have before : r.Silent n := ⟨fun f mem => by rw [new] at mem; simp at mem,fun _ f h => by simp [new] at h⟩
     obtain ⟨e,f,c⟩ := add_win (ih before).exact_ (ih before).won ht
     refine ⟨e,by rw [f,(ih before).files]; simp,?_⟩
-    rw [← c,Resolved.weaksOf_push,silent.own rfl (.object o) (by simp [new])]
+    have none_ := silent.own rfl (.object o) (by simp [new])
+    have offers : (o.summary {}).offers.toList.filter (·.name == n) = [] := by
+      rw [ObjectFile.offers_weak (silent.files (.object o) (by simp))]; exact none_
+    have fewer (p : Offer Claim → Bool) : ((o.summary {}).offers.toList.filter p).filter (·.name == n) = [] :=
+      List.filter_eq_nil_iff.mpr fun x h => List.filter_eq_nil_iff.mp offers x (List.mem_filter.mp h).1
+    rw [← c,Resolved.weaksOf_push,none_,Array.toList_filter,fewer]
     rfl
   | @finish r _ o _ own first ok ih =>
     obtain ⟨table,ht,ok⟩ := bind_ok.mp ok

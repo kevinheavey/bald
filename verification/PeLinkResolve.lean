@@ -201,14 +201,15 @@ def load (r : Resolved) : Input → Result Resolved
   | .other path reason => .error s!"{path}: {reason}"
   | .archive path .. => .error s!"{path}: a library inside another library"
 
-/-- Take the linker's own file into the link, without its names. LLD asks libraries for them all the same, and files can define them. -/
-def begin (r : Resolved) (o : ObjectFile) : Result Resolved := do
-  return {r with table := ← r.table.add r.join {o.summary {} with offers := #[]}, files := r.files.push (.object o), own := true}
-
 /-- Names that always mean what the linker makes. They are lists that it has to know. For the others a definition in a file counts. -/
 def lists : List String :=
   ["__CTOR_LIST__","___CTOR_LIST__","__DTOR_LIST__","___DTOR_LIST__","__RUNTIME_PSEUDO_RELOC_LIST__","___RUNTIME_PSEUDO_RELOC_LIST__",
    "__RUNTIME_PSEUDO_RELOC_LIST_END__","___RUNTIME_PSEUDO_RELOC_LIST_END__"]
+
+/-- Take the linker's own file into the link, without these of its names. Libraries are asked for them all the same, and files can define them. -/
+def begin (r : Resolved) (o : ObjectFile) (late : String → Bool := fun _ => true) : Result Resolved := do
+  let s := o.summary {}
+  return {r with table := ← r.table.add r.join {s with offers := s.offers.filter (!late ·.name)}, files := r.files.push (.object o), own := true}
 
 /-- What the linker's file, which is the first, says of a name. -/
 def give (x : Offer Claim) (g : Global Claim) : Result (Global Claim) :=
@@ -483,7 +484,7 @@ def Resolved.run (q : Request) : Result Resolved := do
     (pool.push (some new),places.push pool.size)
   let libraries := q.positions.fold (init := {}) fun m name i => (places[i]?).elim m (m.insert name)
   let start : Resolved := {lax := q.lax, weaks := q.weaks}
-  let c : Choosing := {resolved := ← q.own.elim (.ok start) start.begin, libraries, banned := q.banned, alternates := q.alternates, guessed := q.guessed, automatic := q.automatic, target := q.target}
+  let c : Choosing := {resolved := ← q.own.elim (.ok start) (start.begin ·), libraries, banned := q.banned, alternates := q.alternates, guessed := q.guessed, automatic := q.automatic, target := q.target}
   let (c,pool) ← Choosing.walk.run c pool (.ask q.includes :: work.reverse.flatten)
   let (c,pool) ← Choosing.walk.run c pool [.libraries q.defaults]
   -- LLD sets fallbacks before it loads what the entry point needs. A library that comes with that is too late for them.

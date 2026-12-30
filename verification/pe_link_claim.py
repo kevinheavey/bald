@@ -570,6 +570,8 @@ def ordered(work, what):
 OWN = [("ld.lld", "x64", n) for n in ("__ImageBase", "__image_base__", "__CTOR_LIST__", "__DTOR_LIST__", "__RUNTIME_PSEUDO_RELOC_LIST__",
                                       "__RUNTIME_PSEUDO_RELOC_LIST_END__")]
 OWN += [("ld.lld", "x86", n) for n in ("___ImageBase", "___CTOR_LIST__", "___RUNTIME_PSEUDO_RELOC_LIST__")]
+OWN += [("ld", "x64", n) for n in ("__CTOR_LIST__", "__DTOR_LIST__", "__RUNTIME_PSEUDO_RELOC_LIST__", "__RUNTIME_PSEUDO_RELOC_LIST_END__")]
+OWN += [("ld", "x86", n) for n in ("___CTOR_LIST__", "___DTOR_LIST__", "___RUNTIME_PSEUDO_RELOC_LIST__")]
 OWN += [("lld-link", "x64", n) for n in ("__ImageBase", "__guard_flags", "__guard_fids_table", "__enclave_config")]
 OWN += [("lld-link", "x86", n) for n in ("___ImageBase", "___guard_flags", "___safe_se_handler_table", "___safe_se_handler_count")]
 
@@ -579,7 +581,7 @@ def owned(item):
     root, (called, machine, name) = item
     work = root / f"{called}-{machine}-{name}"
     work.mkdir()
-    gnu, wide = called == "ld.lld", machine == "x64"
+    gnu, wide = called != "lld-link", machine == "x64"
     target = f"--target={MACHINES[machine][0]}-{'w64-mingw32' if gnu else 'pc-windows-msvc'}"
     start = "start" if wide else "_start"
     constructor = f'.section .ctors,"dw"\n.{"quad" if wide else "long"} {start}\n' if gnu else ""
@@ -595,7 +597,7 @@ def owned(item):
     for given in ("member.lib", "member.o"):
         args = (["-m", MACHINES[machine][1], "-e", start, "-o", "out.exe"] if gnu else
                 ["/entry:start", "/subsystem:console", "/safeseh:no", "/out:out.exe"]) + ["main.o", given]
-        for maker, linker in (("lld", LLD / called), ("bald", BALD / called), ("lean", LEAN / "PeLinkMain")):
+        for maker, linker in (("other", Path(shutil.which(MACHINES[machine][2])) if called == "ld" else LLD / called), ("bald", BALD / called), ("lean", LEAN / "PeLinkMain")):
             program = work / maker / called
             program.parent.mkdir(exist_ok=True)
             program.unlink(missing_ok=True)
