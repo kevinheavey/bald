@@ -16,6 +16,7 @@ extern crate rustc_middle;
 extern crate rustc_span;
 
 mod arena;
+mod array_keys;
 mod behind;
 mod collections;
 mod entries;
@@ -33,6 +34,7 @@ mod host;
 mod ints;
 mod iters;
 mod lazy;
+mod left;
 mod lent;
 mod lent_rows;
 mod locks;
