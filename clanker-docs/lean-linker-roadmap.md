@@ -3689,7 +3689,7 @@ gives each fact, and which are left.
 
 **Next:**
 
-1. The premises `Stands`, `Owned` and `Read` of stream 131 and `Reads` of stream 137 from `Says`. An example with a real object, for which Bald's parser has to be shown to return.
+1. The premises `Stands`, `Owned` and `Read` of stream 131 from `Says`, as `reads_said` does for `Reads` of stream 137. An example with a real object, for which Bald's parser has to be shown to return.
    Then types, exports and element segments, and `discarded::filter`, which skips relocations of debug information that `-strip-debug` drops.
 2. Archives (`bald_wasm_archive`) and `load::run`.
 3. `bald_wasm_args::parse_link` gives what `Settings.parse` gives, or refuses.
