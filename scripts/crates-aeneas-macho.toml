@@ -243,12 +243,19 @@ modules = { Straight = [], MachoNameMaps = ["get_is", "contains_is", "insert_is"
 "alloc.vec.Vec.swap_remove" = "fun v i => match v.val[i.val]? with | some x => ok (x, .from (v.val.set i.val (v.val.getLast?.getD x)).dropLast (by rw [List.length_dropLast, List.length_set]; exact (Nat.sub_le _ _).trans v.property)) | none => fail .panic"
 
 # Which symbols of an object the search of archives looks at.
+# `measure_names` reads and hashes the names of an object. The hash stays a parameter.
 [macho-object-checks]
 include = ["bald_macho_types::_"]
-roots = ["crate::linkage::linkage", "crate::linkage::search"]
+roots = ["crate::linkage::linkage", "crate::linkage::search", "crate::measure_names"]
 cases = "MachoLinkageCases"
 uses = ["macho-archive-numbers"]
-modules = { Straight = [], MachoLinkage = ["linkage_is", "names_searched", "search_from", "file_is"], MachoLinkageExample = ["searched"] }
+functions = ["bald_name_table.hash_bytes"]
+modules = { Straight = [], MachoLinkage = ["linkage_is", "names_searched", "search_from", "file_is"], MachoLinkageExample = ["searched"], LoopRounds = [], MachoNamesMeasured = ["measured"], MachoNamesMeasuredExample = ["kept"] }
+
+[macho-object-checks.models]
+"memchr_1.memchr.memchr" = "fun x s => ok (if h : s.val.findIdx (· == x) < s.val.length then some (Usize.ofNatCore (s.val.findIdx (· == x)) (by have := h.le.trans s.property; scalar_tac)) else none)"
+"bald_parallel_write.prefetch_read" = "fun _ => ok ()"
+"Shared0Slice.Insts.CoreDefaultDefault.default" = "ok (Slice.new T)"
 
 [macho-aliases]
 roots = ["crate::settle::settle"]

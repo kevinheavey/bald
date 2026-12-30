@@ -389,10 +389,13 @@ What the driver puts in those lists is proved in three more places:
 
 [MachoListsExample](../verification/aeneas/MachoListsExample.lean) goes through all of this for an object and two archive members, from the names of the files to the members that are loaded.
 
+Names are compared by their hashes first. When Bald parses an object, it keeps the length, the first byte and the hash of each name's own bytes (`measured` in
+[MachoNamesMeasured](../verification/aeneas/MachoNamesMeasured.lean)), so names with the same bytes have the same hash.
+
 Not proved yet:
 
 - calls that pass on a selector (`_objc_msgSend$`). They can load an archive's own `_objc_msgSend`, which the proofs leave out;
-- that names have the hash of their bytes (`SymbolName`).
+- that `sym_name_hashed` finds the hash of a symbol by its address in the object's table.
 
 ### Which definition a name has
 
@@ -447,7 +450,8 @@ passes on a selector.
 The entries of that table come from threads that ask `choice` about each definition. So each name with definitions has exactly one entry, for the one that it gets (`entries_are` in
 [MachoNameChoice](../verification/aeneas/MachoNameChoice.lean)).
 
-Not proved yet: that Bald adds the aliases of objects to the list, and that it ignores labels of constants and what is in `__LLVM` (`ignored_label`).
+Not proved: that Bald adds the aliases of objects to the list. The claim also has no rule for two kinds of external symbols that Bald takes for no definition, as ld64 does (`ignored_label`): those in `__LLVM`, and those in
+sections of constants whose names begin with `l` or `L`. No compiler makes these.
 
 ### What stays
 
