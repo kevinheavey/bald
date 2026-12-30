@@ -195,7 +195,11 @@ pub fn parse_options<'arg>(
             Action::Unknown => {
                 let native_name = state.input.native_argv.separate_path_value(source).map_err(anyhow::Error::msg)?;
                 if driver == Driver::Coff {
-                    if bald_args_pe_lld::unmatched_coff_input(native_name.as_deref().unwrap_or(source), diagnostics)? {
+                    if slash::unmatched_input(
+                        native_name.as_deref().unwrap_or(source),
+                        diagnostics,
+                        state.common.args.chroot.as_deref(),
+                    )? {
                         state.input.push_file(source);
                     }
                     continue;
@@ -356,7 +360,7 @@ pub fn parse_options<'arg>(
         }
         if !arg.starts_with('-') {
             if matches!(driver, Driver::Native | Driver::Coff) || pe_gnu {
-                slash::check_input(arg)?;
+                slash::check_input_in(arg, state.common.args.chroot.as_deref())?;
             }
             state.input.push_file(normalized.map_or(Cow::Borrowed(source), Cow::Owned));
             continue;
