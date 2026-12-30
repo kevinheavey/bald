@@ -30,6 +30,8 @@ pub struct Choice<'tcx> {
     /// The names that are there before the choice.
     known: HashSet<String>,
     refills: usize,
+    /// A variable for an index that is found or made in one of the arms.
+    index: Option<String>,
 }
 
 impl<'tcx> Cx<'_, 'tcx> {
@@ -144,11 +146,25 @@ impl<'tcx> Cx<'_, 'tcx> {
             of_part: HashSet::new(),
             known: self.names(),
             refills: self.refills.len(),
+            index: None,
         };
+        let before = self.out.len();
         let outer = self.choice.replace(choice);
         let done = self.val(init);
         let mut choice = std::mem::replace(&mut self.choice, outer).unwrap();
         let text = done?;
+        if let Some(index) = &choice.index {
+            self.out.insert(before, format!("let {index}: u64 = 0"));
+        }
+        if let ([place], false) = (&choice.places[..], whole)
+            && let PatKind::Binding { var, subpattern: None, .. } = &pat.kind
+        {
+            // Every arm chooses the same item of a list, whose index they say.
+            self.temp("chosen", &shown, &text);
+            let place = self.with_fixed_indices(place);
+            self.vars.insert(var.0, Var::Text(place));
+            return Ok(true);
+        }
         let chosen = self.temp("chosen", &shown, &text);
         // The variables in an index may change before the value is put back.
         for place in &mut choice.places {
@@ -343,11 +359,13 @@ impl<'tcx> Cx<'_, 'tcx> {
         let mut choice = self.choice.take().unwrap();
         let place = self.mut_place(e);
         let made = place.and_then(|place| {
+            let place = self.with_said_index(place, &mut choice);
             let root = place.split(['.', '[']).next().unwrap_or("");
-            let steady = place
-                .split('[')
-                .skip(1)
-                .all(|p| p.split_once(']').is_some_and(|(at, _)| is_literal(at) || is_plain_index(at, &choice.known)));
+            let steady = place.split('[').skip(1).all(|p| {
+                p.split_once(']').is_some_and(|(at, _)| {
+                    is_literal(at) || is_plain_index(at, &choice.known) || Some(at) == choice.index.as_deref()
+                })
+            });
             let whole = place.split_once('[').map_or(&place[..], |p| p.0);
             if !self.is_path(whole) || !steady || !choice.known.contains(root) || self.refills.len() != choice.refills {
                 return no(span, "a choice of a `&mut` that is made here");
@@ -377,6 +395,19 @@ fn is_plain_index(at: &str, known: &HashSet<String>) -> bool {
 }
 
 impl Cx<'_, '_> {
+    /// The place with a variable for its only index, if that is not known before the choice.
+    fn with_said_index(&mut self, place: String, choice: &mut Choice<'_>) -> String {
+        let [head, rest] = &place.split('[').collect::<Vec<_>>()[..] else { return place };
+        let Some((at, tail)) = rest.split_once(']') else { return place };
+        let known = self.is_path(head) && head.split('.').next().is_some_and(|root| choice.known.contains(root));
+        if !known || at.contains("..") || is_literal(at) || is_plain_index(at, &choice.known) {
+            return place;
+        }
+        let index = choice.index.get_or_insert_with(|| self.fresh("at")).clone();
+        self.push(format!("{index} = {at}"));
+        format!("{head}[{index}]{tail}")
+    }
+
     fn with_fixed_indices(&mut self, place: &str) -> String {
         let mut out = String::new();
         let mut rest = place;
@@ -484,7 +515,11 @@ impl<'tcx> Cx<'_, 'tcx> {
     /// The place that `e` finds, with the indices in variables.
     pub fn sought_place(&mut self, e: ExprId, span: Span) -> R<(String, String)> {
         let (lines, (slots, found, place)) = self.buffer(|cx| cx.sought_slots(e, span))?;
-        self.out.extend(slots);
+        match &mut self.ahead {
+            // What the function finds is used after the loop that its returns leave.
+            Some((from, ahead)) if !self.loops[*from..].iter().any(|l| l.continues.is_some()) => ahead.extend(slots),
+            _ => self.out.extend(slots),
+        }
         self.out.extend(lines);
         Ok((found, place))
     }
@@ -546,6 +581,9 @@ impl<'tcx> Cx<'_, 'tcx> {
                     && self.is_mut_lookup(args[0]) =>
             {
                 self.seek_map(args, sought, span)
+            }
+            ExprKind::Call { args, .. } if self.lookup_call(e).is_some_and(|(name, _)| name == "Option::map") => {
+                self.seek_known(args, sought, span)
             }
             ExprKind::Call { args, .. } if self.is_search(e) => match self.lookup_call(e).unwrap().0.as_str() {
                 "Iterator::find" => self.seek_first(args, sought, span),
@@ -916,7 +954,7 @@ impl<'tcx> Cx<'_, 'tcx> {
     ) -> R<String> {
         let span = self.span(e);
         let of = self.et(e);
-        let shown = if discard || of.is_never() { "()".to_owned() } else { self.tr.ty(of, span)? };
+        let shown = if discard { "()".to_owned() } else { self.never_type(of, span)? };
         let Some((cond, place)) = self.mut_lookup(scrutinee)? else { return no(span, "this lookup") };
         let there = if self.is_path(&cond) { cond } else { self.temp("there", "bool", &cond) };
         let item = generic_first(self.et(scrutinee).peel_refs());

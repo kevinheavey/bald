@@ -296,9 +296,9 @@ impl<'tcx> Tr<'tcx> {
                 if self.hashed.contains(&name) {
                     return Ok(true);
                 }
-                // One that holds itself is refused.
+                // One that holds itself has it if its other parts do.
                 if !self.hashing.insert(name.clone()) {
-                    return Ok(false);
+                    return Ok(true);
                 }
                 let found = self.parts_have_hash(t, &name, span);
                 self.hashing.remove(&name);

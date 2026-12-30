@@ -673,7 +673,9 @@ impl<'tcx> Tr<'tcx> {
             .filter_map(|e| match &e.kind {
                 rustc_middle::thir::ExprKind::Call { ty, .. } => match ty.kind() {
                     // A `deref` that a crate wrote may be such a function.
-                    ty::FnDef(def, args) if self.tcx.trait_of_assoc(*def).is_some() => {
+                    ty::FnDef(def, args)
+                        if self.tcx.trait_of_assoc(*def).is_some() && self.tcx.item_name(*def).as_str() == "deref" =>
+                    {
                         let args = args.no_bound_vars()?;
                         let found = ty::Instance::try_resolve(self.tcx, env, *def, args).ok().flatten();
                         Some(found.map_or(*def, |i| i.def_id()))
@@ -718,6 +720,7 @@ impl<'tcx> Tr<'tcx> {
             ty::Ref(_, of, ty::Mutability::Mut) => {
                 self.holds_view(*of) || self.lent_fields(*of).iter().any(|f| self.holds_view(f.2.peel_refs()))
             }
+            ty::Tuple(parts) => self.stores_views(parts),
             _ => false,
         })
     }
@@ -1302,7 +1305,16 @@ impl<'tcx> Tr<'tcx> {
                 inputs.push(format!("{mode}{shown}"));
             }
         }
-        Ok(format!("fn({}) -> {}", inputs.join(", "), self.ty(sig.output(), span)?))
+        Ok(format!("fn({}) -> {}", inputs.join(", "), self.given_type(sig.output(), span)?))
+    }
+
+    /// What a function value gives. Blood lets it give no view of a range in its argument, which is copied.
+    pub fn given_type(&mut self, output: Ty<'tcx>, span: Span) -> R<String> {
+        self.ty(if self.gives_range(output) { output.peel_refs() } else { output }, span)
+    }
+
+    pub fn gives_range(&self, output: Ty<'tcx>) -> bool {
+        output.is_ref() && self.adt_is(output.peel_refs(), "Range")
     }
 
     pub fn known_helper(&self, key: &str) -> Option<String> {

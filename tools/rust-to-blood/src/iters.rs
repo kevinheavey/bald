@@ -1083,6 +1083,21 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     pipe.src = Src::Slice { base: base.clone(), lo: low, hi: high, back: *back };
                     return Ok(Some(pipe));
                 }
+                if let (true, false, [Stage::Enumerate(var, false)], Src::Slice { base, lo, hi, back: false }) =
+                    (method == "skip", pipe.live, &pipe.stages[..], &pipe.src)
+                    && var.is_empty()
+                {
+                    // Both start further on, as in Rust.
+                    let end = if hi.is_empty() { format!("{base}.len()") } else { hi.clone() };
+                    let count = if is_literal(&count) { count } else { self.temp("count", "u64", &count) };
+                    let start = if zero_or_empty(lo) { String::new() } else { format!("{lo} + ") };
+                    let low = format!("rs.min_u64({start}{}, {end})", unsuffixed(&count));
+                    let low = self.temp("from", "u64", &low);
+                    let first = if start.is_empty() { low.clone() } else { format!("{low} - {}", atom(lo)) };
+                    let index = self.temp("index", "u64", &first);
+                    let src = Src::Slice { base: base.clone(), lo: low, hi: end, back: false };
+                    return Ok(Some(Pipe { src, stages: vec![Stage::Enumerate(index, false)], ..pipe }));
+                }
                 let left = self.temp("left", "u64", &count);
                 if method == "skip" { Stage::Skip(left) } else { Stage::Take(left) }
             }
@@ -1254,6 +1269,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 (true, _) => format!("rs.window_count({base}.len(), {size})"),
                 (_, true) => format!("({base}.len() / {size})"),
                 _ => format!("rs.chunk_count({base}.len(), {size})"),
+            }),
+            Src::Pieces { base, size, exact: true, at, back, windows: false } => Some(match back {
+                false => format!("(({base}.len() - {at}) / {size})"),
+                true => format!("({at} / {size})"),
             }),
             Src::Owned { vec } => Some(format!("{vec}.len()")),
             Src::Zip(a, b) => match (self.length(a)?, self.length(b)?) {
@@ -2100,7 +2119,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     self.see_view(&name);
                 }
                 if t.is_ref() && of.ref_mutability() != Some(ty::Mutability::Mut) {
-                    let shown = self.tr.ty(of, span)?;
+                    let shown = if self.tr.is_unsized_name(of) { "[u8]".into() } else { self.tr.ty(of, span)? };
                     self.note_turn(&name, t, shown);
                 }
                 lines!(format!("for {name} in {whole_base}"), |_cx| name)
@@ -3027,7 +3046,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(list);
         }
         let empty = match self.tr.tcx.item_name(def.did()).as_str() {
-            "Vec" | "Box" | "Arc" | "Rc" if shown.starts_with("Vec") => "[]",
+            "Vec" | "Box" | "Arc" | "Rc" | "OsString" if shown.starts_with("Vec") => "[]",
             "String" => "\"\"",
             "VecDeque" => "std.VecDeque.new()",
             _ => return no(span, format!("collecting into `{t}`")),
@@ -3071,6 +3090,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 _ => format!("std.text.push(mut {place}, {x})"),
             },
             "VecDeque" => format!("{place}.push_back({given})"),
+            "OsString" if item.is_ref() => format!("{place}.push_bytes({x})"),
             _ => return no(span, format!("collecting into `{t}`")),
         };
         self.push(line);

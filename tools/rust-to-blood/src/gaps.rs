@@ -576,30 +576,6 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
     }
 
-    /// `[a, b].map(f)` for values that are not `Copy`: each has a name until `f` takes it.
-    pub fn map_made_array(&mut self, args: &[ExprId], t: Ty<'tcx>, span: Span) -> R<Option<String>> {
-        let (ty::Array(item, _), ty::Array(to, _)) = (self.et(args[0]).kind(), t.kind()) else { return Ok(None) };
-        let (item, to) = (*item, *to);
-        let ExprKind::Array { fields } = &self.thir.clone()[self.peel(args[0])].kind else { return Ok(None) };
-        if self.tr.is_copy(item) || self.tr.dropped(item) != Dropped::Never || self.tr.dropped(to) != Dropped::Never {
-            return Ok(None);
-        }
-        let shown = self.tr.ty(item, span)?;
-        let mut names = Vec::new();
-        for &e in fields {
-            let text = self.val(e)?;
-            names.push(self.temp("item", &shown, &text));
-        }
-        let clo = self.closure_of(args[1])?;
-        let mut list = Vec::new();
-        for name in names {
-            let text = self.apply(&clo, vec![(name, item)], span)?;
-            let held = self.hold(&text, to, "x", span)?;
-            list.push(self.passed(&held, to));
-        }
-        Ok(Some(format!("[{}]", list.join(", "))))
-    }
-
     /// A field that is moved out of a box, as the last use of the box: Blood takes the whole value out.
     pub fn taken_from_box(&self, e: ExprId, text: &str) -> Option<String> {
         let ExprKind::Field { lhs, .. } = &self.thir[e].kind else { return None };
@@ -693,7 +669,9 @@ impl<'tcx> Cx<'_, 'tcx> {
         let ty::Adt(_, kinds) = map.kind() else { return no(span, "a `&mut` into this map") };
         let (key, value) = (kinds.type_at(0), kinds.type_at(1));
         let lent_key = self.tr.refers(key);
-        if self.tr.refers(value) || lent_key && !self.tr.has_empty(value) && !self.tr.is_copy(value) {
+        // A copy of it is as good if nothing in it moves.
+        let copied = !value.needs_drop(self.tr.tcx, self.tr.env());
+        if self.tr.refers(value) || lent_key && !self.tr.has_empty(value) && !copied {
             return no(span, format!("a `&mut` to a value in `{map}`"));
         }
         let texts = self.operands(args, |cx, i, e| if i == 0 { cx.mut_place(e) } else { cx.val(e) })?;
@@ -703,9 +681,10 @@ impl<'tcx> Cx<'_, 'tcx> {
             // Blood takes no value out by a key with references in it, so an empty one replaces it.
             let (key_type, shown) = (self.tr.ty(key, span)?, self.tr.ty(value, span)?);
             let name = self.temp("key", &key_type, &sought);
-            let empty = self.default_of(value, span)?;
+            let empty =
+                if copied && !self.tr.is_copy(value) { self.zero(value, span)? } else { self.default_of(value, span)? };
             let there = self.temp("there", "bool", &format!("std.Map.contains({place}, {name})"));
-            let taken = if self.tr.is_copy(value) {
+            let taken = if copied {
                 format!("std.Map.get_cloned({place}, {name}) ?? {empty}")
             } else {
                 let taken = format!("std.Map.replace(mut {place}, {name}.clone(), {empty}) ?? {empty}");
