@@ -669,6 +669,54 @@ g: nop
     return good, bad
 
 
+def definitions(root):
+    """Definition files as LLD reads them. Each comes with one that says something else."""
+    work = root / "definitions"
+    work.mkdir()
+    (work / "main.s").write_text("""
+.irp name, start, f, g, data, "x.y", "a'b"
+.globl "\\name"
+"\\name": nop
+  ret
+.endr
+""")
+    run(CLANG, "--target=x86_64-pc-windows-msvc", "-c", "main.s", "-o", "main.obj", where=work)
+    args = ["/dll", "/noentry", "/nodefaultlib", "/opt:noref", "/def:main.def", "/out:app.dll", "main.obj"]
+    good = bad = 0
+    pairs = {
+        # An attribute is in capitals, so this is the next export.
+        "EXPORTS\nf data": "EXPORTS\nf DATA",
+        "EXPORTS\nf @3 DATA ; data\ng": "EXPORTS\nf @4 DATA\ng",
+        # Quotation marks take away the meaning of a keyword, but not of `@`.
+        'EXPORTS f "@5"\n"data"': "EXPORTS f @6 data",
+        "EXPORTS f @ 7 NONAME g": "EXPORTS f @7 g",
+        # Zero is none, and the last number counts.
+        "EXPORTS f @0 g": "EXPORTS f @2 g",
+        "EXPORTS f @3 @4": "EXPORTS f @3",
+        "EXPORTS a'b=g f=start": "EXPORTS a'b=f f=start",
+        "EXPORTS x=k.y\nx.y=x.y": "EXPORTS x=k.z\nx.y=x.y",
+        "EXPORTS x.y=x.y": "EXPORTS x.y=k.y",
+        "EXPORTS f\nHEAPSIZE 0X4000,0x2000\nHEAPSIZE 040000": "EXPORTS f\nHEAPSIZE 0x4000,0x3000",
+        # The claim leaves out the version of an image.
+        "EXPORTS f\nVERSION 3.": "EXPORTS g\nVERSION 3.",
+        "LIBRARY app BASE=0x10000000 EXPORTS f": "LIBRARY app BASE=0x20000000 EXPORTS f",
+    }
+    for linker, path in LINKERS.items():
+        for text, other in pairs.items():
+            (work / "main.def").write_text(text)
+            run(path, *args, where=work, env={**os.environ, "BALD_CACHE": "0"})
+            expect(work, f"{text!r} by {linker}", True, "app.dll", args)
+            (work / "main.def").write_text(other)
+            expect(work, f"{text!r} by {linker} for {other!r}", False, "app.dll", args)
+            good, bad = good + 1, bad + 1
+    # LLD refuses these too, or names the DLL and its import library differently.
+    for text in "EXPORTS f NONAME", "EXPORTS f,g", "VERSION x", 'EXPORTS "f', "LIBRARY BASE=1", "f", "LIBRARY a\nLIBRARY b":
+        (work / "main.def").write_text(text)
+        if subprocess.run([REPLAY, "app.dll", "lld-link", *args], cwd=work, capture_output=True).returncode != 1:
+            ERRORS.append(f"the Lean linker reads {text!r}")
+    return f"definitions: {good} links accepted, {bad} rejected for other files"
+
+
 def folds(root):
     """Functions with equal bytes may share an address only if their relocations agree too."""
     work = root / "folds"
@@ -823,7 +871,7 @@ def main():
         jobs = [pool.submit(damages, root, m, linker) for m in MACHINES for linker in LINKERS]
         jobs += [pool.submit(edits, root, m, linker, i) for m in MACHINES for linker, i in (("lld", False), ("bald", False), ("bald", True))]
         jobs += [pool.submit(moves, root, m) for m in MACHINES]
-        jobs += [pool.submit(test, root) for test in (tables, malformed, declarations, directives, folds, weak_calls, unused)]
+        jobs += [pool.submit(test, root) for test in (tables, malformed, declarations, directives, definitions, folds, weak_calls, unused)]
         for job in jobs:
             print(job.result(), flush=True)
     if ERRORS:

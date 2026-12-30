@@ -3982,7 +3982,7 @@ The other stages take for granted that Bald's records say what is in the command
 
 **Done:** [the symbols, sections, contents, relocations, COMDAT groups and weak names of an object](pe-link-claim.md#reading-an-object), and [import records and the headers of libraries](pe-link-claim.md#reading-a-library), for each file that both accept. [How `.drectve` is cut into options, what `/export` asks for, `A=B` and `/aligncomm`](pe-link-claim.md#reading-drectve).
 
-**Next:** definition files, and the libraries that `.drectve` asks for.
+**Next:** definition files, whose first proofs (words and statements, on `claude/stream-145-definitions`) wait for Aeneas to take `map_or` and `export_spec` (stream 157), and the libraries that `.drectve` asks for.
 Then the options of `ld.lld` and GNU ld.
 
 **It gives** `Means` in [PeHeaderStage](../verification/aeneas/PeHeaderStage.lean) and `Selected.Fits.same` in [PeLinkBald](../verification/PeLinkBald.lean): that a file in Bald's list has the sections and symbols of the claim's.

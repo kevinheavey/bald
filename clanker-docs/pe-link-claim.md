@@ -401,7 +401,8 @@ take a member for an object, or both for an import record.
 What is left:
 
 - The loop over the headers in `bald_coff_archive::walk`, which also reads the symbol index, and thin archives.
-- What the options of a `.drectve` section other than exports and those about the headers mean. Definition files.
+- The options of a `.drectve` section that ask for libraries.
+- Definition files. The Lean linker reads them as LLD does, by rules of their own (below), and tests compare them.
 - `-export` in the objects of a MinGW link, which Bald reads with other code.
 
 ### Reading `.drectve`
@@ -421,6 +422,15 @@ the first equals sign counts, and neither side may be empty. `alignment_exact` s
 logarithm above 30, for which LLD shifts out of its number. The Lean linker refuses `/section`. The libraries that objects ask for are not proved yet.
 
 If an object has several such sections, LLD obeys only the last and GNU ld only the first (`ObjectFile.words`). That Bald does so is tested, not proved.
+
+### Definition files
+
+[PeLinkDefinition](../verification/PeLinkDefinition.lean) reads a module definition file (`.def`) as LLD does, and `Definition.parse` as GNU ld does. The two have different rules, and the Lean linker used GNU ld's for both.
+Under LLD's, a quotation mark in the middle of a word belongs to the word, an ordinal is decimal and has 16 bits, `==` gives a name that only the import library has, and the words of the file are case-sensitive.
+The Lean linker refuses what it does not support: `EXPORTAS`, `==`, and a second `NAME` or `LIBRARY`, after which LLD gives the DLL and its import library different names.
+
+The test `definitions` of [pe_link_meaning.py](../verification/pe_link_meaning.py) compares it with LLD and Bald. Bald refused a `VERSION` with nothing after the dot, which is 1.0 for `1.`, and took `a.b=a.b` for a name in another DLL
+instead of a symbol. Both are corrected.
 
 ### Base relocations
 
