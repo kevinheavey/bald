@@ -414,7 +414,11 @@ impl<'a> InputContext<'a> {
     }
     /// Whether original input names can be resolved directly on the host.
     pub fn host_input_paths(&self) -> bool {
-        self.opened.is_empty() && self.remap.is_none() && self.chroot.is_none()
+        self.remap.is_none() && self.host_resolved_paths()
+    }
+    /// Whether a path already resolved by the linker uses the host filesystem directly.
+    pub fn host_resolved_paths(&self) -> bool {
+        self.opened.is_empty() && self.chroot.is_none()
     }
     /// Where the filesystem finds the logical `path` (see `bald_chroot`).
     #[inline]
@@ -582,7 +586,7 @@ pub fn mmap_input_meta_mode<'link>(
 ) -> Result<(&'link [u8], InputTime)> {
     mmap_input_meta_impl::<true, false>(par, context, path, prefer_known_len, len, named, position)
 }
-/// Load an input whose GNU statement name was already remapped before search.
+/// Load a search result without applying command-line remaps to its path.
 pub fn mmap_resolved_input<'link>(
     par: &bald_par::Par,
     context: &InputContext<'link>,
@@ -715,15 +719,11 @@ fn mmap_input_meta_impl<'link, const REMAP: bool, const MEMBER: bool>(
 }
 /// Apply positional remaps before opening; dependency/diagnostic names stay logical until chroot.
 fn remapped<'a>(context: &InputContext<'_>, path: &'a Path, position: usize) -> Cow<'a, Path> {
-    match context.remap.as_ref().and_then(|remap| remap(path, position)) {
-        Some(to) => {
-            if context.verbose {
-                let _ = writeln!(std::io::stderr(), "bald: remapping {} to {}", path.display(), to.display());
-            }
-            Cow::Owned(to)
-        }
-        None => Cow::Borrowed(path),
+    let Some(to) = context.remap.as_ref().and_then(|remap| remap(path, position)) else { return Cow::Borrowed(path) };
+    if context.verbose {
+        let _ = writeln!(std::io::stderr(), "bald: remapping {} to {}", path.display(), to.display());
     }
+    Cow::Owned(to)
 }
 /// Unrecorded tool-selection peek; input loading reports any error suppressed here.
 pub fn peek_input<R>(context: &InputContext<'_>, path: &Path, look: impl FnOnce(&[u8]) -> R) -> Option<R> {

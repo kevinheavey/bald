@@ -2,7 +2,7 @@ use anyhow::Result;
 use bald_args_elf::LinkArgs;
 use bald_dynamic::SharedObject;
 use bald_elf_types::Arch;
-use bald_input_load::{InputContext, mmap_input};
+use bald_input_load::InputContext;
 use bald_layout_dyn_common::needed::{Found, NeededLibraries};
 use bald_par::ParIteratorExt;
 use rayon::iter::{IndexedParallelIterator, ParallelIterator};
@@ -397,7 +397,13 @@ impl<'link> Search<'_, 'link> {
         };
         let context = self.input_context;
         bald_elf_needed_paths::note_native(context, file);
-        let data = if excluded { None } else { mmap_input(par, context, file).ok() };
+        // A GNU input remap applies to a linker statement. A shared
+        // object's DT_NEEDED search already has a candidate filename.
+        let data = if excluded {
+            None
+        } else {
+            bald_input_load::mmap_resolved_input(par, context, file, (true, None), true, 0).ok().map(|(bytes, _)| bytes)
+        };
         let Some(data) = data else {
             // A library that appears here later changes what the link reads.
             bald_input_cache_state::note_miss(context.cache_recorder(), file);
@@ -405,8 +411,8 @@ impl<'link> Search<'_, 'link> {
                 let search = if !context.resolve(dir).is_dir() {
                     bald_input_cache_state::note_miss(context.cache_recorder(), dir);
                     Directory::Missing
-                } else if cfg!(unix) && context.host_input_paths() {
-                    // A host listing cannot answer for a remapped or preopened input.
+                } else if cfg!(unix) && context.host_resolved_paths() {
+                    // A host listing cannot answer for a preopened or rooted input.
                     Directory::Probing(1)
                 } else {
                     Directory::Direct
