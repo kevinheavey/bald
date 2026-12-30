@@ -606,6 +606,31 @@ int one(int) __attribute__((ifunc("choose"))); extern int other(int) __attribute
     for more in (["-z", "execstack"], ["--version-script=strange.map"], ["--icf=all"], ["-T", "x"], ["--filter=x"]):
         p = run(test.main, "--command", path, *words, *more, cwd=d, ok=False)
         assert p.returncode, (more, p.stdout)
+    replaced_storage(links, d)
+
+
+def replaced_storage(links, d):
+    """COMMON storage and a weak definition of a variable that libraries have too, one with a value and one without, in many orders."""
+    sources = {"main": "extern int v; int main(void) { return v; }", "common": "int v;", "hidden": '__attribute__((visibility("hidden"))) int v;',
+               "weak": "__attribute__((weak)) int v = 7;", "five": "int v = 5;", "zero": "int v = 0;"}
+    for name, text in sources.items():
+        (d / f"{name}.c").write_text(text+"\n")
+        links.compile(f"{name}.o", f"{name}.c", "-fPIC" if name in ("five", "zero") else "-fPIE", "-fcommon")
+    for name in ("five", "zero"):
+        run("gcc", "-shared", f"{name}.o", "-o", f"lib{name}.so", f"-Wl,-soname,lib{name}.so", cwd=d)
+    # What the program returns with --as-needed, and then with --no-as-needed. LLD always keeps the storage, which is its bug #73693.
+    for inputs, status in (("common five", (5, 5)), ("five common", (5, 5)), ("hidden five", (0, 0)), ("common zero", (0, 0)), ("common five weak", (7, 7)), ("common zero weak", (0, 0)),
+                           ("common zero five", (5, 0)), ("common five zero", (5, 5)), ("zero common five", (0, 0)), ("common zero five weak", (7, 7)),
+                           # GNU ld refuses these.
+                           ("weak common five", (5, 5)), ("common zero weak five", (5, 0)),
+                           # Its copy of the first library's variable is another right answer than the storage that Bald and the Lean linker keep.
+                           ("zero five common", (0, 0))):
+        words = [f"lib{name}.so" if name in ("five", "zero") else f"{name}.o" for name in inputs.split()]
+        others = {"bald", "lean"} if inputs in ("weak common five", "common zero weak five", "zero five common") else {"bfd", "bald", "lean"}
+        for option, code in zip(("--as-needed", "--no-as-needed"), status):
+            made = links.make(f"storage{option}-{'-'.join(inputs.split())}", "gcc", f"-Wl,{option}", "main.o", *words, f"-Wl,-rpath,{d}", linkers=others)
+            for path, _ in made.values():
+                assert run(path, ok=False).returncode == code, (path, code)
 
 
 def part_languages(test, d):
