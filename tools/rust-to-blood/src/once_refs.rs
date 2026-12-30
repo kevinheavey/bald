@@ -13,6 +13,7 @@ use rustc_span::Span;
 use std::collections::BTreeSet;
 
 /// What a value with other values in it is.
+#[derive(PartialEq)]
 enum Kind {
     Option,
     Result,
@@ -166,12 +167,50 @@ impl<'tcx> Tr<'tcx> {
         self.helper(key, name, |tr, name| {
             let mut calls = BTreeSet::new();
             let records: Vec<bool> = items.iter().map(|t| tr.is_record(t.peel_refs())).collect();
-            let mut copy = |x: &str, i: usize| tr.copied(x, items[i], keep, &mut calls, span);
             let passed = |i: usize, name: &str| {
                 let view = items[i].is_ref() && !records[i];
                 if keep || !view && !items[i].is_scalar() { format!("move {name}") } else { name.to_owned() }
             };
+            // Each reference to such a record is one to a row, which needs a place.
+            let at = usize::from(kind == Kind::Map);
+            let rows = if !keep && matches!(kind, Kind::List | Kind::Map) && items[at].is_ref() && records[at] && shown[at].starts_with("view ") {
+                Some(tr.lent_rows(name, &from, items[at].peel_refs(), kind == Kind::Map, span)?)
+            } else {
+                None
+            };
+            let needs = rows.iter().map(|_| crate::arena::ARENA).collect();
+            let mut more: Vec<String> = rows.iter().cloned().collect();
+            let row = rows.as_ref().map(|_| tr.ty(items[at].peel_refs(), span)).transpose()?;
+            let mut copy = |x: &str, i: usize| tr.copied(x, items[i], keep, &mut calls, span);
             let body = match kind {
+                Kind::List if let Some(rows) = &rows => {
+                    let of = row.as_ref().unwrap();
+                    format!("if x.len() == 0 {{ return [] }}\nrs.row_views<{of}>({rows}(x))")
+                }
+                Kind::Map if let Some(rows) = &rows => {
+                    let (of, over) = (row.as_ref().unwrap(), format!("{name}_over"));
+                    let body = format!(
+                        "let made: {to} = std.Map.new()\nlet keys = std.Map.keys_view(x)\nfor i in 0..keys.len() {{\nlet key: {} = {}\nlet row: view {of} = rows[i]\nlet _ = std.Map.put(mut made, {}, move row)\n}}\nmove made",
+                        shown[0],
+                        copy("keys[i]", 0)?,
+                        passed(0, "key")
+                    );
+                    let head = format!("fn {name}_over(x: {from}, rows: [{of}])");
+                    let result = format!(" -> {to} from {{ x, rows }}");
+                    let used = std::mem::take(&mut calls);
+                    let over = tr.helper(format!("over {name}"), over, |_, helper| {
+                        Ok(FnOut {
+                            name: helper.to_owned(),
+                            head: head.replacen(&format!("{name}_over"), helper, 1),
+                            result,
+                            body: format!("{{\n{body}\n}}"),
+                            calls: used,
+                            needs: BTreeSet::new(),
+                        })
+                    })?;
+                    more.push(over.clone());
+                    format!("if std.Map.len(x) == 0 {{ return std.Map.new() }}\n{over}(x, {rows}(x))")
+                }
                 Kind::Result if keep => format!(
                     "match x {{\n.Ok(v) => .Ok({})\n.Err(e) => .Err({})\n}}",
                     copy("v", 0)?,
@@ -200,10 +239,13 @@ impl<'tcx> Tr<'tcx> {
                 // Blood lets no view of what a pattern binds out of the function.
                 Kind::Option if !keep => {
                     let own = inside(&from);
-                    format!(
-                        "if x is .None {{ return .None }}\nlet own: view {own} = rs.payload<{own}>(x)\n.Some({})",
-                        copy("own", 0)?
-                    )
+                    let mut given = format!(".Some({})", copy("own", 0)?);
+                    // Blood takes such a table only from the function that has the rows as a parameter.
+                    if let Some((text, functions)) = tr.over_rows(items[0], &shown[0], "own", span)? {
+                        given = text;
+                        calls = functions;
+                    }
+                    format!("if x is .None {{ return .None }}\nlet own: view {own} = rs.payload<{own}>(x)\n{given}")
                 }
                 Kind::Option => format!("match x {{\n.Some(v) => .Some({})\n.None => .None\n}}", copy("v", 0)?),
                 Kind::List => format!(
@@ -233,11 +275,52 @@ impl<'tcx> Tr<'tcx> {
                 head: format!("pub fn {name}(x: {from})"),
                 result: format!(" -> {to}"),
                 body: format!("{{\n{body}\n}}"),
-                calls,
-                needs: BTreeSet::new(),
+                calls: calls.into_iter().chain(more).collect(),
+                needs,
             })
         })
         .map(Some)
+    }
+
+    /// `Some` of a list or map that is lent with rows, without the function that does both.
+    fn over_rows(&mut self, t: Ty<'tcx>, shown: &str, x: &str, span: Span) -> R<Option<(String, BTreeSet<String>)>> {
+        let Some((kind @ (Kind::List | Kind::Map), items)) = self.container(t) else { return Ok(None) };
+        let Some(name) = self.container_copy(t, false, span)? else { return Ok(None) };
+        let Some(rows) = self.known_helper(&format!("rows of {name}")) else { return Ok(None) };
+        let mut functions = BTreeSet::from([rows.clone()]);
+        let (empty, made) = if kind == Kind::Map {
+            let over = self.known_helper(&format!("over {name}")).unwrap();
+            functions.insert(over.clone());
+            (format!("std.Map.len({x}) == 0 {{ return .Some(std.Map.new()) }}"), format!("{over}({x}, {rows}({x}))"))
+        } else {
+            let of = self.ty(items[0].peel_refs(), span)?;
+            (format!("{x}.len() == 0 {{ return .Some([]) }}"), format!("rs.row_views<{of}>({rows}({x}))"))
+        };
+        Ok(Some((format!("if {empty}\nlet made: {shown} = {made}\n.Some(move made)"), functions)))
+    }
+
+    /// The function that lends the records of a list, or the values of a map, as rows that stay.
+    /// They need one of their own: Blood ties views of rows that a variable has to that variable.
+    fn lent_rows(&mut self, name: &str, from: &str, of: Ty<'tcx>, map: bool, span: Span) -> R<String> {
+        let shown = self.ty(of, span)?;
+        self.helper(format!("rows of {name}"), format!("{name}_rows"), |tr, helper| {
+            let mut calls = BTreeSet::new();
+            let (start, list) = if map { ("let own = std.Map.values_view(x)\n", "own") } else { ("", "x") };
+            let mut row = |i: &str| tr.copied(&format!("{list}[{i}]"), of, false, &mut calls, span);
+            let body = format!(
+                "{{\n{start}let rows: [{shown}] = std.slice.new<{shown}>({list}.len(), {})\nfor i in 1..{list}.len() {{\nrows[i] = {}\n}}\nrows\n}}",
+                row("0")?,
+                row("i")?
+            );
+            Ok(FnOut {
+                name: helper.to_owned(),
+                head: format!("fn {helper}(x: {from})"),
+                result: format!(" -> [{shown}]"),
+                body,
+                calls,
+                needs: BTreeSet::from([crate::arena::ARENA]),
+            })
+        })
     }
 }
 
@@ -501,6 +584,13 @@ impl<'tcx> Cx<'_, 'tcx> {
     /// The value that `held` may have, as an `Option` of it.
     pub fn copy_out(&mut self, held: &str, inner: Ty<'tcx>, span: Span) -> R<String> {
         let (shown, kind) = (self.tr.ty(inner, span)?, self.tr.boxed_kind(inner, span)?);
+        let list = self.tr.container(inner).is_some_and(|(kind, _)| !matches!(kind, Kind::Option | Kind::Result));
+        if list && self.beside(held).is_none() {
+            // Blood lets no table with views of a name of the block out of it.
+            let whole = Ty::new_option(self.tr.tcx, inner);
+            let text = self.lend_value(&format!("{held}.value"), whole, span)?;
+            return Ok(self.temp("lent", &format!("Option<{shown}>"), &text));
+        }
         let value = self.temp("lent", &format!("Option<{shown}>"), ".None");
         let (mut lines, text) = self.buffer(|cx| {
             let own = cx.temp("own", &format!("view {kind}"), &cx.view_held(held));

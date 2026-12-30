@@ -58,6 +58,7 @@ bald-driver-option-bounds
 bald-driver-options
 bald-driver-options-trie
 bald-dso-aliases
+bald-dso-interface
 bald-dso-interface-record
 bald-dso-tables
 bald-dwarf-read
@@ -74,6 +75,7 @@ bald-elf-amdgpu
 bald-elf-arch-dynamic
 bald-elf-arm
 bald-elf-arm-pc
+bald-elf-byteorder
 bald-elf-drift
 bald-elf-eflags
 bald-elf-error-policy
@@ -176,6 +178,7 @@ bald-input-note
 bald-input-patch-compare
 bald-input-patch-relocs
 bald-input-policy
+bald-input-rank
 bald-input-section-classify
 bald-input-selection
 bald-input-shared
@@ -192,6 +195,7 @@ bald-jobserver-tokens
 bald-layout-address-dependence
 bald-layout-assign-finish
 bald-layout-assign-sections
+bald-layout-assign-state
 bald-layout-bin-constructors
 bald-layout-bin-merge-finish
 bald-layout-builtin-order

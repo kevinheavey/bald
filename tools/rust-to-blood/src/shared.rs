@@ -225,6 +225,7 @@ impl<'tcx> Tr<'tcx> {
                 }
                 _ => return no(span, format!("type `{t}`")),
             },
+            "std::sync::Mutex" if self.is_receiver_lock(t) => Some(self.receiver_type()),
             "std::sync::Mutex" => Some(self.lock_type(args.type_at(0), span)?),
             // Only `in_blocking_section` looks at it, and that is refused.
             "rayon::BlockingSection" | "rayon_core::BlockingSection" | "rayon_core::registry::BlockingSection" => {

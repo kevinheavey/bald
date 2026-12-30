@@ -2954,6 +2954,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if let Some(text) = self.lock_call(e, &name, args, span)? {
             return Ok(text);
         }
+        if let Some(text) = self.location_call(def, span)? {
+            return Ok(text);
+        }
         if let Some(text) = self.thread_call(&name, args, span)? {
             return Ok(text);
         }

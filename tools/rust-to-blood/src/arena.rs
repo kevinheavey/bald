@@ -134,7 +134,7 @@ const STRUCTS: &[(&str, &[(&str, &str)])] = &[
     (SHORT_BYTES, &[("-start", "std::ptr::NonNull<u8>"), ("-len", "u32"), ("life", "std::marker::PhantomData<&[u8]>")]),
 ];
 
-const ARENA_ALLOC: &str = "bald_input_storage::ArenaAlloc";
+pub const ARENA_ALLOC: &str = "bald_input_storage::ArenaAlloc";
 const SHORT_BYTES: &str = "bald_global_name::ShortBytes";
 
 /// The functions that are replaced here, with their types. Blood's arena keeps the values of most.
@@ -214,6 +214,10 @@ const FUNCTIONS: &[(&str, &str)] = &[
         "bald_dso_definitions::records::Records::new",
         "fn(&'link bald_input_storage::LinkStorage, usize) -> bald_dso_definitions::records::Records<'link, T>",
     ),
+    (
+        "bald_dso_definitions::records::Records::get",
+        "for<'a> fn(&'a bald_dso_definitions::records::Records<'link, T>, usize, impl FnOnce() -> T) -> &'a &'link T",
+    ),
     ("bald_global_name::ShortBytes::new", "fn(&'link [u8]) -> bald_global_name::ShortBytes<'link>"),
     ("bald_global_name::ShortBytes::len", "fn(bald_global_name::ShortBytes<'link>) -> u32"),
     ("bald_global_name::ShortBytes::is_empty", "fn(bald_global_name::ShortBytes<'link>) -> bool"),
@@ -233,7 +237,7 @@ const FUNCTIONS: &[(&str, &str)] = &[
 ];
 
 /// The service that keeps values to the end of the program.
-const ARENA: &str = "std.mem.Arena";
+pub const ARENA: &str = "std.mem.Arena";
 
 impl<'tcx> Tr<'tcx> {
     /// The path of an item with its crate, which rustc leaves out for the crate it compiles.
@@ -493,6 +497,17 @@ impl<'tcx> Cx<'_, 'tcx> {
         let of = generic.types().next().map(|t| self.mono(t));
         let bytes = self.tr.tcx.types.u8;
         let kept = match method {
+            "get" => {
+                // The closure gives the same record for an index each time, and there is one for each
+                // symbol, whose lookup in it stops at the same index as that of the slot.
+                let of = of.unwrap();
+                if !of.ty_adt_def().is_some_and(|def| self.tr.path(def.did()).rsplit("::").next() == Some("DsoSym")) {
+                    return no(span, format!("a slot of a `{of}`, which may get another value than before"));
+                }
+                let make = self.closure_of(args[2])?;
+                let value = self.apply(&make, Vec::new(), span)?;
+                self.store_one(&value, of, span)?
+            }
             "retain" | "retain_no_drop" | "retain_borrowed" | "boxed" | "boxed_no_drop" | "boxed_borrowed" => {
                 let value = self.val(args[1])?;
                 self.store_one(&value, of.unwrap(), span)?

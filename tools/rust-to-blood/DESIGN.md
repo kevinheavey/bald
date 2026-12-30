@@ -53,6 +53,9 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | Of a function that calls itself, an `Option<&T>` that it gives its own variable is an owned copy, and so are the items of a second `&mut Vec<&[u8]>` that it only adds to, cuts and searches | Rust's lifetimes say that these get into nothing the function is lent. Blood can't say it, and refuses the call | B, P |
 | Alternatives that bind and can match the same value are refused under a guard | Rust tries the next one if the guard says no | B |
 | A `Box<dyn Fn>` that a cell or list of a struct keeps has a type without a value, so its call is a panic that nothing reaches. Making one is refused | Blood stores no function. Most crates only pass such a struct on; all functions that could be there are known when the crate is translated | B, P |
+| So has an `mpsc::Receiver`, and a lock around one. Making a channel is refused | Options that most of the linker's crates pass on have one, and only one crate makes it | B, P |
+| A closure in a field of a generic struct is passed beside the struct as well | Its type names the closure, so it is always known | B, P |
+| A `Condvar` is `()`, and a wait looks at its condition once: if it must wait, the program stops. A wait with a lock that threads share is refused | Blood has no such type. Without another thread nothing ends the wait, and Rust would hang | B, P |
 | An `Arc<dyn Send + Sync>` or `Box<dyn Send>` is `()` | Nothing can be done with it but to drop it, and one of what must be closed is refused | B |
 | An `Arc<dyn AsRef<[u8]>>` is a `Vec<u8>`, as an `Arc<[u8]>` is | Bald only reads the bytes. One made from a type of Bald's own is refused | B |
 | A `dyn Any` is an enum of the types that become one in the package. Two that are one type in Blood, or one that must be dropped, are refused | Blood has no `dyn`, and an enum tells the types apart as `TypeId` does | B |
@@ -193,7 +196,10 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A constant list of structs with lists of references is refused | Blood keeps none after the function that stands for it | P |
 | Such a function that calls itself is refused, and so is `&[]` put into a list in a lent struct | There is no caller to write it into; Blood ties the empty list to the function | P |
 | `src/arena.rs` replaces the functions of `bald_arena_core` and `bald_input_storage` that keep a value, by path, with `std.slice.new` under `needs { std.mem.Arena }`. | Raw memory has no Blood form, and an arena is what Blood has for it. The one exception to translating Bald line by line. | A, B, P |
-| `LazyRowSource::rows` builds its rows at each look, and `Records` of a library's definitions has no slots, so what reads one is refused | They only remember what follows from fields that never change. Blood's cells take no views | B, P |
+| `LazyRowSource::rows` builds its rows at each look, and `Records::get` the record of a library's symbol | They only remember what follows from fields that never change. Blood's cells take no views | B, P |
+| References to records in a list or map that a cell keeps are lent with new rows in the arena at each look | The cell owns a copy, and Blood lets no view of a temporary record out | B, P |
+| A `transmute` or pointer cast that changes only lifetimes is the value itself | Blood has no lifetimes to name, and checks itself how long a view is used | B, P |
+| A `#[track_caller]` function that uses `Location::caller()` has one more parameter with the text of that place. As a function value it is refused | Blood has no such attribute | B, P |
 | It lists these crates' structs and functions with their types, and stops if Bald's differ. | A replacement by name would hide a change in Bald. | A |
 | Their fields without a Blood form are left out. Reading one, or giving it anything but its default, is refused. | Most crates only pass the storage on, and nothing they can observe is in these fields. | C, T |
 | So are the fields of two other structs in which a link records its inputs. | Few crates record or take any; the rest only pass the structs on. | C, T |

@@ -927,6 +927,10 @@ impl<'tcx> Tr<'tcx> {
             "std::sync::Arc" | "std::rc::Rc" if self.is_shared_bytes(t) => "Vec<u8>".into(),
             "std::ffi::FromBytesUntilNulError" => "rs.FromBytesUntilNulError".into(),
             "std::array::TryFromSliceError" => "rs.TryFromSliceError".into(),
+            "std::sync::Condvar" | "std::sync::mpmc::RecvError" => "()".into(),
+            "std::sync::mpsc::Receiver" => self.receiver_type(),
+            // What it is printed as.
+            "std::panic::Location" => "str".into(),
             "std::time::Instant" | "std::time::Duration" | "std::mem::Discriminant" => "u64".into(),
             "std::borrow::Cow" => match args.types().next().unwrap() {
                 inner if inner.is_str() => "rs.CowStr".into(),
@@ -1010,7 +1014,7 @@ impl<'tcx> Tr<'tcx> {
                 }
                 let t = field.ty(tcx, args);
                 let t = tcx.normalize_erasing_regions(tr.env(), t);
-                if def.is_struct() && tr.is_function_ref(t) {
+                if def.is_struct() && tr.field_function(t).is_some() {
                     continue;
                 }
                 let shown = if tr.owned_text(def, field) {
@@ -1158,8 +1162,8 @@ impl<'tcx> Tr<'tcx> {
                     seen.insert(t)
                         && self.kept_fields(*def).any(|f| {
                             let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
-                            let lent =
-                                field.ref_mutability() == Some(ty::Mutability::Mut) || self.is_function_ref(field);
+                            let lent = field.ref_mutability() == Some(ty::Mutability::Mut)
+                                || self.field_function(field).is_some();
                             !self.holds(field, *def)
                                 && !lent
                                 && !self.owned_list(*def, f)

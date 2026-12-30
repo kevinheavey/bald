@@ -222,6 +222,7 @@ pub struct Cx<'a, 'tcx> {
     pub asked: String,
     /// The name of the value that a pattern is asked about, if it has one, or `move` and it.
     pub within: String,
+    pub caller: crate::called_from::Caller<'tcx>,
     /// The ends of locks that have moved, which their old places don't need.
     pub scope: Option<crate::scopes::Scope<'tcx>>,
 }
@@ -235,6 +236,7 @@ pub fn thir_of<'tcx>(tr: &mut Tr<'tcx>, def: LocalDefId) -> R<(Rc<Thir<'tcx>>, E
         Ok((thir, expr)) => {
             let mut thir = thir.borrow().clone();
             crate::features::without_features(tr.tcx, &mut thir);
+            crate::lifetimes::without_lifetimes(tr.tcx, &mut thir);
             Ok((Rc::new(thir), expr))
         }
         Err(_) => no(tr.tcx.def_span(def), "a body with errors"),
@@ -412,6 +414,11 @@ fn written<'tcx>(
     }
     for (pat, shown, t) in starts {
         cx.bind(&pat, &shown, t)?;
+    }
+    if cx.tr.asks_caller(def.to_def_id()) {
+        let caller = cx.fresh("caller");
+        params.push(format!("{caller}: view str"));
+        cx.caller = Some((caller, cx.thir.clone()));
     }
     let result = if sig.output().is_unit() || sig.output().is_never() {
         String::new()
@@ -670,6 +677,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             iterators: HashMap::new(),
             asked: String::new(),
             within: String::new(),
+            caller: None,
             scope: None,
             open_cells: HashSet::new(),
             later: HashMap::new(),
@@ -934,6 +942,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             iterators: self.iterators.clone(),
             asked: self.asked.clone(),
             within: self.within.clone(),
+            caller: self.caller.clone(),
             scope: self.scope.clone(),
             open_cells: self.open_cells.clone(),
             later: self.later.clone(),
@@ -3235,6 +3244,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     }
                     return Ok(format!("[{}]", vec![text; n as usize].join(", ")));
                 }
+                // Blood compiles no such array in a function value.
+                if n <= 64 && is_literal(&text) && self.in_function_value() {
+                    return Ok(format!("[{}]", vec![text; n as usize].join(", ")));
+                }
                 Ok(format!("[{text}; {n}]"))
             }
             ExprKind::Array { .. }
@@ -3415,7 +3428,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         // In a variable that has the functions.
         let parts: Vec<_> =
             fields.iter().map(|(i, text)| Ok((self.field(t, *i, span)?, text.clone()))).collect::<R<_>>()?;
-        let mut kept = parts.iter().map(|((_, t), _)| !self.tr.is_function_ref(*t));
+        let mut kept = parts.iter().map(|((_, t), _)| self.tr.field_function(*t).is_none());
         fields.retain(|_| kept.next().unwrap());
         let value = self.tr.construct(t, adt.variant_index, fields, span)?;
         let shown = self.tr.ty(t, span)?;
@@ -4483,7 +4496,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     | ty::adjustment::PointerCoercion::ReifyFnPointer(_),
                 ..
             } => self.closure_of(*source),
-            ExprKind::Field { .. } if self.tr.dyn_signature(self.tr.called_type(self.et(inner))).is_some() => {
+            ExprKind::Field { .. } if self.tr.field_function(self.et(inner)).is_some() => {
                 // The struct that it is read from is no part of the value at hand.
                 let read = self.sources.len();
                 let token = self.place(inner)?;
@@ -4493,8 +4506,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             ExprKind::Match { scrutinee, match_source: rustc_hir::MatchSource::TryDesugar(_), .. } => {
                 self.function_or_return(*scrutinee, span)
             }
-            ExprKind::VarRef { id } => self.closure_var(id.0, span),
-            ExprKind::UpvarRef { var_hir_id, .. } => self.closure_var(var_hir_id.0, span),
+            ExprKind::VarRef { id } => self.pointer_var(inner, id.0, span),
+            ExprKind::UpvarRef { var_hir_id, .. } => self.pointer_var(inner, var_hir_id.0, span),
             ExprKind::NamedConst { .. } => no(span, "a constant function"),
             _ => match self.et(inner).peel_refs().kind() {
                 ty::FnDef(def, args) => Ok(Clo::Item { def: *def, args: args.no_bound_vars().unwrap() }),
@@ -4574,7 +4587,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
     }
 
-    fn closure_var(&mut self, id: rustc_hir::HirId, span: Span) -> R<Clo<'tcx>> {
+    pub fn closure_var(&mut self, id: rustc_hir::HirId, span: Span) -> R<Clo<'tcx>> {
         match self.vars.get(&id) {
             Some(Var::Closure(clo)) => Ok(clo.clone()),
             _ => no(span, "a function in a variable"),
@@ -5027,7 +5040,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             // It was made here and is used once, so the other arguments can't see it.
             texts[0] = self.without_functions(e, std::mem::take(&mut texts[0]), t, span)?;
         }
-        let texts = self.beside_args(texts, &inputs, span)?;
+        let mut texts = self.beside_args(texts, &inputs, span)?;
+        if self.tr.asks_caller(def) {
+            texts.push(self.called_from(span)?);
+        }
         let made = format!("{name}({})", texts.join(", "));
         let lends_copy = inputs.iter().any(|t| !t.is_ref() && self.tr.owns_text(*t));
         if self.ahead.is_some() && lends_copy && sig.output().is_ref() && sig.output().peel_refs().is_str() {
@@ -5076,6 +5092,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if self.expanding.contains(&def) {
             return no(span, "a recursive function that takes an iterator");
         }
+        let caller = if self.tr.asks_caller(def) { Some(self.called_from(span)?) } else { None };
         let (thir, body) = thir_of(self.tr, def.expect_local())?;
         let open = self.refills.len();
         let mut vars: Env<'tcx> = HashMap::new();
@@ -5111,7 +5128,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let passes = self.passes_text || self.passes_static_text(def, &sig, args);
         let before = std::mem::replace(&mut self.passes_text, passes);
         // The function drops its parameters, the caller what it made for them.
-        let done = self.none_left(open, true, span).and_then(|()| self.inside(thir, generic, vars, |cx| f(cx, body)));
+        let done = self.none_left(open, true, span).and_then(|()| {
+            let caller = caller.map(|text| (text, thir.clone()));
+            let outer = std::mem::replace(&mut self.caller, caller);
+            let done = self.inside(thir, generic, vars, |cx| f(cx, body));
+            self.caller = outer;
+            done
+        });
         self.passes_text = before;
         self.expanding.pop();
         done
