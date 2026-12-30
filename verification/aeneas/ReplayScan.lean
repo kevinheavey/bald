@@ -1,7 +1,7 @@
 import ReplayTables
 
 /-! Two scans of neighbouring ranges find what one scan of both finds. So the tables that a parallel scan leaves are those of a serial one. -/
-open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_section_scan
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure bald_gc_section_scan
 open bald_gc_pre (Writers)
 open ScanRows ScanSection FrameEdges FrameRecord ScanFrames CieSymbols FileScan ChunkTables WriterTables
 namespace ReplayTables

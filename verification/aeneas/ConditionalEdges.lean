@@ -2,7 +2,7 @@ import ChaseSteps
 
 /-! The shipped fixpoint over conditional edges marks exactly what the marked sections reach. What several threads do
 together is assumed: `Together` says what each parallel part must give, for any order of the threads. -/
-open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_unwind bald_gc_unwind.chase bald_gc_unwind.conditional
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure bald_gc_unwind bald_gc_unwind.chase bald_gc_unwind.conditional
 open ScanFrames ChaseWaiting ChaseSteps
 namespace ConditionalEdges
 set_option linter.unusedSimpArgs false

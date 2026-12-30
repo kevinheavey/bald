@@ -1,7 +1,7 @@
 import ScanSection
 
 /-! What GC's scan of a file adds: the edges of each section in a row of its own, and everything else in tables of the file. -/
-open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_section_scan
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure bald_gc_section_scan
 open PartialLoop ScanRows ScanSection QuietScan
 namespace FileScan
 set_option linter.unusedSimpArgs false

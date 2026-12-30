@@ -3,7 +3,7 @@ import PartialLoop
 import ScanFrames
 
 /-! The conditional edges that unwind records give: a function keeps the sections that its FDE names. -/
-open Aeneas Aeneas.Std Result bald_gc_closure
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure
 open bald_input_types (InputSectionId SymbolId)
 open bald_gc_unwind (ArmedFdeGroup Fde)
 open PartialLoop

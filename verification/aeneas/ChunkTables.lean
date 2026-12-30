@@ -2,7 +2,7 @@ import SinkSimulation
 import FileScan
 
 /-! The chunk that a parallel scan fills holds what the theorem about the scan of a file says. -/
-open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_section_scan
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure bald_gc_section_scan
 open ScanRows ScanSection FileScan SinkSimulation
 namespace ChunkTables
 set_option linter.unusedSimpArgs false

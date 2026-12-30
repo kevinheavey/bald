@@ -1,9 +1,9 @@
-import GcClosure
+import GcMark
 
 /-! One worker, one mark and one pass over unwind records. -/
-open Aeneas Aeneas.Std Result bald_gc_closure
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure
 open bald_input_types (InputSectionId)
-namespace GcClosureCases
+namespace GcMarkCases
 
 /-! One section leads to a hundred, which lead to nothing. -/
 
@@ -120,20 +120,22 @@ private def frameBytes : Slice Std.U8 :=
 /-- Section 0 refers to symbols 1 and 3. Section 1 holds `frameBytes`, whose CIE refers to symbol 2 and whose FDE to symbol 3, but
 its table is in the wrong order: the sort turns a table around. The cache of targets is always empty. -/
 instance : Calls Unit where
-  function0 := ok
-  function1 _ _ _ _ := ok (.Ok ())
-  function2 _ t _ := ok (t,(0#u32,0#u64))
-  function3 _ i := ok (.Ok (.Full (if i = 0#usize then .from [⟨0#u64,4294967297#u64,0#i64⟩,⟨8#u64,12884901889#u64,0#i64⟩] (by simp; scalar_tac)
+  function0 _ _ _ _ := ok (.new _) -- drain_pre, which empties the worklist
+  function1 _ _ _ fdes := if fdes.groups.val.length = 0 then fail .panic else ok () -- fde_fixpoint
+  function2 _ _ := ok none
+  function3 _ _ _ := ok ()
+  function4 := ok
+  function5 _ _ _ _ := ok (.Ok ())
+  function6 _ t _ := ok (t,(0#u32,0#u64))
+  function7 _ i := ok (.Ok (.Full (if i = 0#usize then .from [⟨0#u64,4294967297#u64,0#i64⟩,⟨8#u64,12884901889#u64,0#i64⟩] (by simp; scalar_tac)
     else .from [⟨20#u64,12884901889#u64,0#i64⟩,⟨8#u64,8589934593#u64,0#i64⟩] (by simp; scalar_tac))))
-  function4 _ := ok true
-  function5 t v := match t with
+  function8 _ := ok true
+  function9 t v := match t with
     | .Full rows => ok (.Full (.from rows.val.reverse (by simp)),v)
     | t => ok (t,v)
-  function6 _ _ := ok (.Ok frameBytes)
-  function7 _ := ok false -- LinkStorage.lld_input_validation
-  function8 s _ := ok s
-  function9 _ _ := ok none
-  function10 _ _ _ := ok ()
+  function10 _ _ := ok (.Ok frameBytes)
+  function11 _ := ok false -- LinkStorage.lld_input_validation
+  function12 s _ := ok s
 
 private def symbol (section_ : Std.U16) : bald_elf_abi.Sym := ⟨0#u32,0#u8,0#u8,section_,0#u64,0#u64⟩
 
@@ -484,4 +486,40 @@ def NotedClass : Option (List (Bool × Option (Bool × Bool × Bool))) :=
 
 def NotedClass.note := NotedClass
 
-end GcClosureCases
+/-! In file 0, section 2 has SHF_LINK_ORDER and describes section 1. The unwind record of file 1 is about section 1 and names section 2 and a global in section 1
+of file 0. -/
+
+private def linked : bald_input_types.ObjectFile := { file with
+  sections := .from [orderedHeader 0#u64 0#u32,orderedHeader 6#u64 0#u32,orderedHeader 130#u64 1#u32] (by simp; scalar_tac)
+  symbols := .new _, shndx_ext := .new _, first_global := 0#usize, may_have_link_order := true, link_order_sections := .from [2#u32] (by simp; scalar_tac) }
+private def unwound : bald_input_types.ObjectFile := { linked with
+  symbols := .from [symbol 0#u16,symbol 1#u16,symbol 2#u16,symbol 0#u16] (by simp; scalar_tac)
+  first_global := 3#usize, may_have_link_order := false, link_order_sections := .new _ }
+private def graphs : bald_gc_edges.GcFileEdges := ⟨.new _,.from [0#u32,0#u32,0#u32,0#u32] (by simp; scalar_tac)⟩
+private def early : GcEarly where
+  storage := ()
+  pre := ⟨.from [graphs,graphs] (by simp; scalar_tac),.from [.new _,.from [8#u64] (by simp; scalar_tac)] (by simp; scalar_tac),
+    .from [.from [0#u32] (by simp; scalar_tac),.from [0#u32,1#u32] (by simp; scalar_tac)] (by simp; scalar_tac),
+    .from [.new _,.from [1#u32,2#u32,2#u32,3#u32] (by simp; scalar_tac)] (by simp; scalar_tac),
+    .from [⟨1#u32,(0#u32 : Std.U32),(4#u32 : Std.U32)⟩] (by simp; scalar_tac),.new _,.new _,.new _⟩
+  live := ⟨.new _,.new _,.new _⟩
+  worklist := .from [⟨1#u32,1#u32⟩] (by simp; scalar_tac)
+  targets := .from [.new _,.from [(2#u64 : Std.U64)] (by simp; scalar_tac)] (by simp; scalar_tac)
+  rings := .new _
+  fdes := ⟨.new _,false⟩
+  cache := .new _
+  def_sections := .new _
+
+/-- The worklist after `drain_pre`, which empties the one it gets, and the records of each group: the function, and what it keeps. -/
+def DrainedStep : Option (List (Nat × Nat) × List (List ((Nat × Nat) × Nat × Nat) × List (Nat × Nat))) :=
+  let id (i : bald_input_types.InputSectionId) : Nat × Nat := (i.file.val,i.section.val)
+  match (gc_drain .alone early (.from [linked,unwound] (by simp; scalar_tac))).match with
+  | .ok out => some (out.worklist.val.map id,out.fdes.groups.val.map fun g =>
+      (g.fdes.val.map fun f => (id f.func,f.lsda_start.val,f.lsda_len.val),g.lsdas.val.map id))
+  | _ => none
+def DrainedStep.order := DrainedStep
+def DrainedStep.table := DrainedStep
+def DrainedStep.number := DrainedStep
+def DrainedStep.groups := DrainedStep
+
+end GcMarkCases

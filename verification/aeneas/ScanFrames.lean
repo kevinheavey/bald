@@ -2,7 +2,7 @@ import ScanRows
 
 /-! How GC's scan divides an .eh_frame section: the relocations of each record, the words that it notes
 for an FDE, and the symbols that a CIE hands to its FDEs. -/
-open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_section_scan
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure bald_gc_section_scan
 open ScanRows
 namespace ScanFrames
 set_option linter.unusedSimpArgs false

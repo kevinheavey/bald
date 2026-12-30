@@ -3,7 +3,7 @@ import Straight
 
 /-! The edge that a relocation gives: to its symbol if that is global, else to the section
 that defines the symbol. -/
-open Aeneas Aeneas.Std Result bald_gc_closure
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure
 open GcEdgeWord
 namespace SymbolEdge
 set_option linter.unusedSimpArgs false

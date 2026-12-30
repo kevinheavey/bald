@@ -3,7 +3,7 @@ import MarkerRefs
 import PartialLoop
 
 /-! The end of the conditional edges: a few passes, then a chase that looks up the edges of each section as it comes alive. -/
-open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_unwind bald_gc_unwind.chase
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure bald_gc_unwind bald_gc_unwind.chase
 open ScanFrames
 namespace ChaseWaiting
 set_option linter.unusedSimpArgs false
