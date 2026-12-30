@@ -99,9 +99,11 @@ extern "C" int impl(int x) {
     ]:
         source(side + ".cpp", "static __forceinline int bump(int n){return n+" + str(value) + ";}\n"
                "static __declspec(noinline) int local(int n){return bump(n);}\n" + body)
-    for types in ("embedded", "separate", "shared"):
+    for types in ("embedded", "separate", "plain", "shared"):
         if types == "embedded":
             run(*cl, "/GL", "/Z7", "left.cpp", "right.cpp")
+        elif types == "plain":
+            run(*cl, "/GL", "/Zi", "/Fdplain-static.pdb", "left.cpp", "right.cpp")
         elif types == "shared":
             for side in ("left", "right"):
                 path = work / (side + ".cpp")

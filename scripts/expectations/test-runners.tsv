@@ -16,6 +16,7 @@ ignored	bald-pdb-msf-write/lib	manual: component timing, not a check
 ignored	bald-pdb-msf/lib	manual: component timing, not a check
 ignored	bald-pe-incr-symtab/geometry	manual: component timing, not a check
 ignored	bald-pe-incr-weak-state/lib	scripts/bench-weak-owner.py
+ignored	bald-pe/msvc_oversized	.github/workflows/msvc-pgo.yml
 ignored	bald-pe-lib/msvc_ltcg	.github/workflows/ci-msvc-ltcg.yml
 ignored	bald-pe-export-merge/lib	manual: component timing, not a check
 ignored	bald-sha256/lib	manual: component timing, not a check

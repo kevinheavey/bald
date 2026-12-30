@@ -549,11 +549,23 @@ fn generate<'a>(
                 datas.iter().map(|d| d.len()).sum::<usize>()
             );
         }
+        let replay = if definition.is_none() && state.is_none() {
+            state::staged::prepare(request, cmd, &files, datas)
+        } else {
+            None
+        };
         let mut generations = 0;
         let (object, log) = loop {
+            if let Some(bytes) = replay.as_ref().and_then(|r| r.object.read()) {
+                phase("pe-link-object-replay");
+                break (Some(bytes), Vec::new());
+            }
             generations += 1;
             let result = bald_msvc_librarian::generate(cmd, work.path(), &files, paths, machine, eager)?;
             if pe.no_default_libraries {
+                if let (Some(r), Some(bytes)) = (&replay, &result.0) {
+                    r.object.save(request.output(), bytes);
+                }
                 break result;
             }
             #[cfg(unix)]
@@ -695,6 +707,22 @@ fn generate<'a>(
     paths.insert(at, request.output().with_extension("iobj"));
     let bytes = context.storage().retain(generated).as_slice();
     prepared.generated = Some(MsvcCodegen::Combined(bytes));
+    if direct
+        && bytes.len() > u32::MAX as usize
+        && let Some(parts) = bald_c2_coff::parts(bytes)?
+    {
+        ensure!(!pe.debug && !incremental && pe.msvc_ltcg_out.is_none(), "unexpected partitioned incremental object");
+        for (index, part) in parts.into_iter().enumerate() {
+            if index != 0 {
+                paths.insert(index, request.output().with_extension(format!("ltcg-data-{index}.obj")));
+            } else {
+                prepared.generated = Some(MsvcCodegen::Combined(part));
+            }
+            datas.insert(index, part);
+            modes.insert(index, InputMode::default());
+        }
+        return Ok(prepared);
+    }
     datas.insert(at, bytes);
     modes.insert(at, InputMode::default());
     if !pe.no_default_libraries && !direct {

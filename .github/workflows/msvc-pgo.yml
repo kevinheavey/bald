@@ -1,11 +1,15 @@
 name: MSVC profile-guided LTCG
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * 1"
   push:
     branches: [main]
     paths: &msvc_paths
       - 'scripts/ci/msvc-*.py'
       - 'crates/bald-pe-msvc-state/**'
+      - 'crates/bald-pe-unresolved/**'
+      - 'crates/bald-pe-implib-archive/**'
       - 'crates/bald-pe-driver/**'
       - 'crates/bald-args/src/help-pe-details.txt'
       - 'scripts/windows-ltcg-projects.py'
@@ -33,6 +37,7 @@ on:
       - 'crates/bald-native-route/**'
       - 'crates/bald-args-pe*/**'
       - 'crates/bald-pe/tests/msvc_profile.rs'
+      - 'crates/bald-pe/tests/msvc_oversized.rs'
 
   pull_request:
     paths: *msvc_paths
@@ -70,6 +75,8 @@ jobs:
             target/debug/bald-pe.exe
             target/debug/bald-c2.exe
           retention-days: 1
+      - name: Check installed compiler and incremental database compatibility
+        run: python -u scripts/ci/msvc-compat.py target/debug/bald-pe.exe
       - name: Check cache invalidation and replay protocol
         run: cargo test --locked -p bald-c2-toolset -p bald-c2-artifacts -p bald-pe-msvc-ltcg
       - name: Check embedded linker reuse
@@ -299,6 +306,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: cargo build -q --locked -p bald-pe --no-default-features
+      - name: Link a partitioned C2 contribution exceeding 4 GiB
+        run: cargo test -q --locked -p bald-pe --no-default-features --test msvc_oversized -- --ignored --show-output
       - uses: actions/upload-artifact@v7
         with:
           name: linux-bald

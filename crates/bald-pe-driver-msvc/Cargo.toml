@@ -22,6 +22,7 @@ bald-process-lifetime.workspace = true
 bald-coff.workspace = true
 bald-coff-archive.workspace = true
 bald-coff-types.workspace = true
+bald-c2-coff.workspace = true
 bald-input-load.workspace = true
 bald-output-io.workspace = true
 bald-pe-driver-inputs.workspace = true
