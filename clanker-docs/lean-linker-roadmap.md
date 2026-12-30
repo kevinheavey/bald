@@ -4139,15 +4139,30 @@ symbol that a live section refers to (`walk_refers`), which stream 143 needs. Wh
 ## Stream 149: PE tables, exceptions and resources
 
 Stages `Tabled`, `Excepted` and `Resourced` of [the PE claim](pe-link-claim.md#stages). [The table of stream 142](#stream-142-the-claim-for-pecoff) says what it takes as given.
+Paused since 2026-12-30, when [ELF became the focus](#elf-first).
+
+**Proved** about Bald's code, given places and contents:
+
+- [Exceptions](pe-link-claim.md#exception-rows): the stage, from the table before the sort (`exceptions_stage`), and that this table is right (`table_rowed`), from `RowTable`. What the linker adds has memory of its own (`Laid.clear_added`).
+- [Tables of the C runtime](pe-link-claim.md#tables-of-the-c-runtime): their order, the handlers of i386 with the search for their names, and the word with the thread-local alignment.
+- [Resources](pe-link-claim.md#resources): the merged tree and the join of all inputs.
+- [Which bytes the writers touch](pe-link-claim.md#bytes-that-no-section-covers), so that gaps stay zero. The document lists those without a theorem.
+
+**Waits for the Aeneas fork** (stream 157 has a reduced program for each). Land these when the fixes are on `main`:
+
+- That no object with `.tls` or `.rsrc` sections is overlooked (`SectionFamilies`). The proof is finished on the branch `claude/stream-149-families` (`CoffFamilies`), but for a shorter match in `SectionFamilies::of` in
+  bald-coff-index. Aeneas has to translate the original match of byte slices first. Then take the change to the Rust out of the branch.
+- That each resource has the data of its input: `read` in bald-pe-resources-read has an `impl Trait` around another one whose type has a closure.
+- The writers `write_imports`, `write_exports`, `Security::write` and that of the corrections for MinGW (`.context()` on an `Option<&mut [u8]>`), local import pointers (a constant with a lifetime),
+  `zero_storage` and `zero_code_storage` (loops over borrows inside borrowed structures). The last two only write zeros, so it is enough that each byte stays or becomes zero.
 
 **Next:**
 
-1. `Holds` for [the table of exception rows](pe-link-claim.md#exception-rows): corrections, pointers that move with the image, and the tables with import slots and the linker's own functions have places of their own, from A and D (`Laid.clear_added`). `RowTable` for the same table from D and C: where row sections go, and that their fields are filled like any other.
-2. Each other writer of the file [only touches its own range](pe-link-claim.md#bytes-that-no-section-covers).
-3. `Link.Blank`: gaps in lists of functions are zero, from D and C. The order is [proved](pe-link-claim.md#tables-of-the-c-runtime), given D.
+1. `Holds` for [the table of exception rows](pe-link-claim.md#exception-rows): corrections, pointers that move with the image (`moves_held` has those of late DLLs), and the tables with import slots and the linker's own functions have places of their own,
+   from A and D. `RowTable` for the same table from D and C: where row sections go, and that their fields are filled like any other.
+2. `Link.Blank`: gaps in lists of functions are zero, from D and C (`shows_zeros`). The order is [proved](pe-link-claim.md#tables-of-the-c-runtime), given D.
+3. The writers in the list above, and that their ranges are the places that the layout gave.
 
-[The table of the handlers of i386, the search for their names, the word with the thread-local alignment](pe-link-claim.md#tables-of-the-c-runtime) and [the resources](pe-link-claim.md#resources) are proved,
-except that each resource has the data of its input. Aeneas can't translate the function that reads them yet.
 [PeLinkShown](../verification/PeLinkShown.lean) has a program by Bald that Lean's kernel takes for a finished file, for examples.
 
 **Done when** the three stages are proved about Bald, given the places and contents.
