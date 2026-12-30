@@ -95,7 +95,7 @@ theorem word_library {a : Str} {w : String} (t : Text a w) (e : Option_ w) (h : 
 /-- The word is this literal. -/
 macro "word_is" t:ident : tactic => `(tactic| (have is := ($t).lit (small (by decide +kernel)); subst is))
 
-theorem optimize_skips {a : Str} {w x q : String} (t : Text a w) (e : w = q ++ x) (h : (bytes "-O").isPrefixOf (bytes q) = false) (l : (bytes "-O").length ≤ (bytes q).length)
+theorem optimize_skips {a : Str} {w x q : String} (t : Text a w) (e : w = q ++ x) (h : (bytes "-O").isPrefixOf (bytes q) = false) (l : (bytes q).isPrefixOf (bytes "-O") = false)
     (c : CommonState (σ := σ)) (m : MachoArgs (σ := σ)) : bald_args_parse_macho.setting.optimize a c m = ok (false,m) := by
   unfold bald_args_parse_macho.setting.optimize
   rw [uncut t e h l]
@@ -122,7 +122,7 @@ theorem set_mode (mode : bald_args_output_mode.OutputMode) (b : Bool) :
   all_goals simp [requests,bald_args_output_mode.OutputMode.requests,bald_args_output_mode.OutputMode.saw_shared,bald_args_output_mode.OutputMode.lld]
 
 theorem not_library {a : Str} {w x q : String} (t : Text a w) (e : w = q ++ x)
-    (h : ∀ p ∈ ["-weak","-needed","-reexport","-upward","-hidden"], (bytes p).isPrefixOf (bytes q) = false ∧ (bytes p).length ≤ (bytes q).length) :
+    (h : ∀ p ∈ ["-weak","-needed","-reexport","-upward","-hidden"], (bytes p).isPrefixOf (bytes q) = false ∧ (bytes q).isPrefixOf (bytes p) = false) :
     bald_args_parse_macho.library.Use.parse a = ok none := by
   have no (p : String) (m : p ∈ ["-weak","-needed","-reexport","-upward","-hidden"]) (z) :
       core.str.Str.strip_prefix core.str.pattern.PatternStr a (toStr p z) = ok none := uncut t e (h p m).1 (h p m).2

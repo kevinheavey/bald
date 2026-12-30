@@ -74,12 +74,12 @@ theorem cut {s : Str} {w x p : String} {h} (t : Text s w) (e : w = p ++ x) :
 
 /-- A prefix that already differs in the known part of the word. -/
 theorem uncut {s : Str} {w x p q : String} {h} (t : Text s w) (e : w = q ++ x) (d : (bytes p).isPrefixOf (bytes q) = false)
-    (short : (bytes p).length ≤ (bytes q).length) : core.str.Str.strip_prefix core.str.pattern.PatternStr s (toStr p h) = ok none := by
+    (d' : (bytes q).isPrefixOf (bytes p) = false) : core.str.Str.strip_prefix core.str.pattern.PatternStr s (toStr p h) = ok none := by
   rw [strip,ite_eq_right]
   rw [toStr_bytes,text_iff.mp t,e,bytes_append]
   intro k
-  have := List.prefix_of_prefix_length_le (List.isPrefixOf_iff_prefix.mp k) (List.prefix_append (bytes q) (bytes x)) short
-  rw [List.isPrefixOf_iff_prefix.mpr this] at d
-  cases d
+  rcases List.prefix_or_prefix_of_prefix (List.isPrefixOf_iff_prefix.mp k) (List.prefix_append (bytes q) (bytes x)) with k | k
+  · rw [List.isPrefixOf_iff_prefix.mpr k] at d; cases d
+  · rw [List.isPrefixOf_iff_prefix.mpr k] at d'; cases d'
 
 end bald_args_macho_words

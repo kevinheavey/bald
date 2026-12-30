@@ -21,22 +21,24 @@ theorem platform_word {m0 : MachoArgs (σ := σ)} {o o' : MachoLink.Options} (M 
   cases h
   obtain ⟨low',e1,e2⟩ := deployment u2 h2
   obtain ⟨sdk',e3,e4⟩ := deployment u3 h3
-  have id_ok : ∃ r, bald_args_values.macho.parse_macho_platform b1 = ok r ∧ ∀ m, r = .Ok m → m.val = id := by
+  have id_ok : ∀ r, bald_args_values.macho.parse_macho_platform b1 = ok r → ∀ m, r = .Ok m → m.val = id := by
+    intro r e m k
     obtain ⟨b',f1,f2⟩ := asBytes b1
-    obtain ⟨r,run,rv⟩ := platform_ok (f2.trans (text_iff.mp u1)) h0
-    simp only [bald_args_values.macho.parse_macho_platform,f1,run,bind_ok,bind_tc_ok]
-    cases r with
-    | some m => exact ⟨.Ok m,by simp [core.option.Option.ok_or_else],fun _ e => by cases e; exact rv m rfl⟩
+    obtain ⟨r',run,rv⟩ := platform_ok (f2.trans (text_iff.mp u1)) (n := id) h0
+    simp only [bald_args_values.macho.parse_macho_platform,f1,run,bind_ok,bind_tc_ok] at e
+    subst k
+    cases r' with
+    | some m' =>
+      simp [core.option.Option.ok_or_else] at e
+      subst e; exact rv _ rfl
     | none =>
-      refine ⟨.Err (),?_,fun _ e => by cases e⟩
-      simp [core.option.Option.ok_or_else,bald_args_values.macho.parse_macho_platform.closure.Insts.CoreOpsFunctionFnOnceTupleError,
-        bald_args_values.macho.parse_macho_platform.closure.Insts.CoreOpsFunctionFnOnceTupleError.call_once,core.fmt.rt.Argument.new_debug,core.fmt.Arguments.new,
-        anyhow.__private.must_use,bald_error.implementation.message]
-      trace_state
-      sorry
-  obtain ⟨q',f1,f2⟩ := id_ok
+      simp only [core.option.Option.ok_or_else] at e
+      peel e with z ze
+      cases given e
   have n := n1
-  setting_run [taken it j1 n2,taken it j2 n3,f1,e1,e3,core.result.Result.map_err]
+  setting_run [taken it j1 n2,taken it j2 n3,e1,e3,core.result.Result.map_err]
+  peel e with q' f1
+  have f2 := id_ok _ f1
   cases q' with
   | Err z =>
     simp [core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame] at e
