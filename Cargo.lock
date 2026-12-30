@@ -29177,6 +29177,7 @@ name = "bald-wasm-memory-types"
 version = "5.0.0"
 dependencies = [
  "bald-ragged-table",
+ "bald-wasm-binary",
  "bald-wasm-const-expr",
  "bald-wasm-definitions",
  "bald-wasm-inputs",

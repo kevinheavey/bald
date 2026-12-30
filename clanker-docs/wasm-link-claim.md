@@ -522,8 +522,11 @@ All numbers of symbols go into one table, `SymbolValues`. [WasmSymbolMap](../ver
 - `number_symbols` stores this for each such symbol, and for the others what the rest of `assign` says (`symbols_ok`).
 - Symbols of globals and tags get the number of the item (`items_ok`), and all others keep what they had.
 
-Given, but not proved yet: the index of such a symbol is not that of an import. Then `prepare` moves the numbers of functions if it
-puts some of its own before them.
+Given, but not proved yet: the index of such a symbol is not that of an import.
+
+Layout may then put functions of its own before the others. `move_symbols` gives each symbol of a function its new number (`moves_ok` in
+[WasmFunctionMoves](../verification/aeneas/WasmFunctionMoves.lean)): imports stay, functions of objects have the numbers of [the final list](#which-numbers-functions-have), and what
+stands for missing functions moves along. No symbol may be in the list twice.
 
 ### Which numbers tables have
 

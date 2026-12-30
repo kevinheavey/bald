@@ -1,11 +1,10 @@
 import WasmMemoryValues
 import WasmSymbolMap
-import WasmCut
 
 /-! Symbols get the numbers of what they define: a function, a global or a tag its own, and data the address of its segment or of the pool with
 that string. The table with them is a map (`WasmSymbolMap`), of which this translation has its own copy. -/
 open Aeneas Aeneas.Std Result bald_wasm_memory_values PartialLoop
-open WasmSymbolMap (at_ Ready look ok_inj Key)
+open WasmSymbolMap (at_ Ready look ok_inj Key step_of slice_ok minus)
 namespace WasmSymbolNumbers
 set_option linter.unusedSimpArgs false
 set_option linter.unusedSectionVars false
@@ -18,9 +17,6 @@ abbrev Objects := Slice (bald_wasm_memory_values.bald_wasm_object.object.Object 
 
 /-- The table, in the other translation. -/
 def up (v : Values) : _root_.bald_wasm_values.values.SymbolValues := ⟨v.entries, v.maximum⟩
-
-theorem step_of {α β : Type} {m : Result α} {f : α → Result β} {a : α} {r : Result β} (h : m = ok a) (g : f a = r) : (do let x ← m; f x) = r := by
-  subst h; simpa using g
 
 /-- Both translations of `insert` do the same. -/
 theorem insert_up (v : Values) (k : Key) (x : Std.U64) {r} (h : bald_wasm_memory_values.bald_wasm_values.values.SymbolValues.insert v k x = ok r) :
@@ -52,25 +48,9 @@ theorem index_ok {T : Type} {t : List (List T)} {n : Std.Usize} {s : Slice T}
     · simp at h
   · simp at h
 
-theorem slice_ok {T : Type} {s : Slice T} {i : Std.Usize} {x : T} (h : Slice.index_usize s i = ok x) : s.val[i.val]? = some x := by
-  unfold Slice.index_usize at h
-  split at h
-  · simp at h
-  next z here => rw [← ok_inj h]; simpa using here
-
 theorem expect_ok {T : Type} {o : Option T} {m : Str} {x : T} (h : core.option.Option.expect o m = ok x) : o = some x := by
   cases o <;> simp [core.option.Option.expect] at h
   exact congrArg some h
-
-theorem minus {a b c : Std.Usize} (le : b.val ≤ a.val) (h : a - b = ok c ∨ lift (Std.Usize.wrapping_sub a b) = ok c) : c.val = a.val-b.val := by
-  obtain ⟨v, sub, eq⟩ := Wasm.Cut.returned (Std.Usize.sub_spec (x := a) (y := b) le)
-  have eq : v.val = a.val-b.val := by have := eq.1; omega
-  rcases h with h | h
-  · rw [← ok_inj (sub.symm.trans h)]; exact eq
-  · have spec := UScalar.sub_equiv a b
-    rw [sub] at spec
-    have : v = c := ((UScalar.eq_equiv_bv_eq _ _).mpr spec.2.2.symm).symm.trans (ok_inj h)
-    rw [← this]; exact eq
 
 /-- The symbol, and the object that it is in. -/
 def Symbol (objects : Objects (σ := σ)) (r : Key) (o : bald_wasm_memory_values.bald_wasm_object.object.Object (σ := σ)) (s : bald_wasm_memory_values.bald_wasm_object.object.Symbol) : Prop :=

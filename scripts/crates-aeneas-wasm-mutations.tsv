@@ -376,3 +376,6 @@ SymbolFunction	wasm-memory-values	src/lib.rs	[index - o.imports.len()]	[index]	[
 SymbolOffset	wasm-memory-values	src/lib.rs	.checked_add(offset)	.checked_add(0)	[some (some 9), some (some 43), some (some 77)]	[some (some 9), some (some 40), some (some 77)]	WasmSymbolNumbers	defined_ok
 SymbolImports	wasm-memory-values	src/lib.rs	if kind == 2 { o.globals.len() }	if kind == 4 { o.globals.len() }	some (some 6)	some (some 8)	WasmSymbolNumbers	items_ok
 SymbolStored	wasm-memory-values	src/lib.rs	None => defined(o, s, r.0, function_ids, data_addrs, strings)?,	None => None,	some [5, 43, 77, 8]	some [5, 18446744073709551615, 18446744073709551615, 8]	WasmSymbolNumbers	symbols_ok
+MoveStub	wasm-memory-types	src/lib.rs	Some(old - stub + u64::from(new.weak_start))	Some(old - stub)	some [0, 4, 7, 20, 9]	some [0, 4, 1, 20, 9]	WasmFunctionMoves	moved_ok
+MoveNamed	wasm-memory-types	src/lib.rs	&& name == "__wasm_call_ctors"	&& name != "__wasm_call_ctors"	some [0, 4, 7, 20, 9]	some [0, 9, 7, 20, 9]	WasmFunctionMoves	moved_ok
+MoveOwn	wasm-memory-types	src/lib.rs	ids[r.0][s.index as usize - o.imports.len()]	ids[r.0][s.index as usize]	some [0, 4, 7, 20, 9]	some [0, 4, 7, 21, 9]	WasmFunctionMoves	moves_ok

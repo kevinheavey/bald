@@ -166,15 +166,10 @@ pub fn prepare<'ctx, 'a>(
         signature_prefix = native.prioritize(|r| synthetic.contains(r));
     }
     let imported = input.memory.resolved.imports.len() as u32;
-    let bald_wasm_memory_types::ProvisionalFunctions {
-        weak_start: old_weak_start,
-        tls_id: old_tls_id,
-        ctors_id: old_ctors_id,
-    } = provisional;
     let prefix = bald_wasm_memory_types::FunctionPrefix {
         imported,
         ctors: emit_ctors,
-        tls: old_tls_id.is_some(),
+        tls: provisional.tls_id.is_some(),
         signature_stubs: signature_prefix,
         weak_stubs: weak_functions.len() as u32,
         data_relocs: emit_data_relocs,
@@ -186,32 +181,8 @@ pub fn prepare<'ctx, 'a>(
     let weak_start = final_functions.weak_start;
     let weak_end = weak_start + weak_functions.len() as u32;
     if moved {
-        let function_ids = native.ids();
-        for &r in symbols {
-            let symbol = &objects[r.0].symbols[r.1];
-            if symbol.kind != 0 {
-                continue;
-            }
-            let Some(&old) = values.get(&r) else {
-                continue;
-            };
-            let new = if !symbol.undefined() {
-                function_ids[r.0][symbol.index as usize - objects[r.0].imports.len()].map(u64::from)
-            } else if old == u64::from(old_ctors_id) && symbol.name == "__wasm_call_ctors" {
-                Some(u64::from(imported))
-            } else if old_tls_id.is_some_and(|id| old == u64::from(id)) && symbol.name == "__wasm_init_tls" {
-                final_functions.tls_id.map(u64::from)
-            } else if (u64::from(old_weak_start)..u64::from(old_weak_start) + weak_functions.len() as u64)
-                .contains(&old)
-            {
-                Some(old - u64::from(old_weak_start) + u64::from(weak_start))
-            } else {
-                None
-            };
-            if let Some(new) = new {
-                values.insert(r, new);
-            }
-        }
+        let stubs = weak_functions.len() as u32;
+        provisional.move_symbols(&final_functions, stubs, objects, symbols, native.ids(), values);
     }
     let wrapper_start = imported + final_functions.function_count;
     let command = !want_ctors && (!constructors.is_empty() || dtors.is_some());
