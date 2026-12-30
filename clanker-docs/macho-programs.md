@@ -18,9 +18,10 @@ across more than 128 MB, C++ exceptions within and between images and through fr
 DWARF records describe, selector stubs, Objective-C classes and categories, and Rust and Swift programs,
 dylibs and static libraries. Two links must fail.
 
-A program's `without` names linkers that cannot link it. LLD ignores `-reexported_symbols_list`
-and `-alias_list`. Apple's linker leaves out what only a pattern in the first list matches, so
-`c-reexport-patterns` is for Bald and the Lean linker. Neither LLD nor Bald supports
+A program's `without` names linkers that cannot link it. LLD ignores `-reexported_symbols_list` and
+`-alias_list`. Apple's linker leaves out what only a pattern in the first list matches, so
+`c-reexport-patterns` is for Bald and the Lean linker. So is `c-labels-inside`, where the others
+[lose a string](macho-link-relocations.md#offsets-into-strings). Neither LLD nor Bald supports
 `.symbol_resolver`, so only Apple's linker and the Lean one link `c-resolver`.
 
 ## Linux and Mac
