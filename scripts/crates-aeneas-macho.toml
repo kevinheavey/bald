@@ -212,6 +212,9 @@ MachoLoadLink = ["link_is", "mixed_is"]
 MachoShadow = ["firsts_are", "hides_is"]
 MachoNumberLists = ["numbers_from", "join_is", "shown_is", "members_first_is"]
 MachoNumberListsExample = ["listed"]
+MachoShadowExample = ["hidden"]
+MachoSmallLink = []
+MachoLoadLinkExample = ["loaded", "forced", "lined", "mixed"]
 
 [macho-archive-numbers]
 roots = ["crate::table::number_all", "crate::table::insert", "crate::table::find"]
@@ -225,14 +228,15 @@ MachoNameThreads = ["test_is", "passes_are"]
 MachoNameWorld = ["names_are", "definers_are", "defines_are"]
 MachoNameDriver = ["driver_is", "driver_line"]
 MachoLists = ["numbers_are", "passes_hold", "line_holds"]
-MachoListsExample = ["passed", "lined"]
+MachoListsExample = ["numbered", "passed", "lined"]
+MachoNameThreadsExample = ["apart", "fits", "searched", "defines_"]
 
 # Bald's table from names to anything else.
 [macho-name-map]
 include = ["bald_macho_names::NameId", "bald_macho_names::_::index"]
 roots = ["crate::_::get", "crate::_::contains_key", "crate::_::insert", "crate::_::remove"]
 cases = "MachoNameMapCases"
-modules = { Straight = [], MachoNameMaps = ["get_is", "contains_is", "insert_is", "remove_is"] }
+modules = { Straight = [], MachoNameMaps = ["get_is", "contains_is", "insert_is", "remove_is"], MachoNameMapExample = ["mapped"] }
 
 [macho-name-map.models]
 "Shared0U64.Insts.CoreOpsBitShrUsizeU64.shr" = "fun x n => x >>> n"
@@ -249,7 +253,7 @@ modules = { Straight = [], MachoLinkage = ["linkage_is", "names_searched", "sear
 [macho-aliases]
 roots = ["crate::settle::settle"]
 cases = "MachoAliasCases"
-modules = { Straight = [], LoopRounds = [], MachoAliasChains = ["loop_is", "settle_is"], MachoAliasNames = ["means_same"], MachoNamesFit = ["names_fit"] }
+modules = { Straight = [], LoopRounds = [], MachoAliasChains = ["loop_is", "settle_is"], MachoAliasNames = ["means_same"], MachoNamesFit = ["names_fit"], MachoSmallNames = [], MachoNamesExample = ["settled", "fit"] }
 
 [macho-symbol-plan]
 roots = ["crate::choose::offer", "crate::choose::choice", "crate::choose::position", "crate::choose::defines", "crate::choose::kind", "crate::tentative::alignment", "crate::tentative::add", "crate::globals::displace", "crate::globals::define_headers", "crate::globals::drop_numbers"]
@@ -268,6 +272,8 @@ MachoNamesListed = ["listed_is"]
 IteratorStream = []
 MachoGlobals = ["displace_is", "headers_are", "drop_is", "table_is"]
 MachoNameTables = ["tables_hold"]
+MachoNameChoiceExample = ["joined", "entered"]
+MachoSymbolsExample = ["listed", "cleared", "right", "stored"]
 
 # Hashes come from another crate and stay a parameter. The proofs assume that
 # they are SHA-256.

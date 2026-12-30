@@ -387,6 +387,8 @@ What the driver puts in those lists is proved in three more places:
   `ordered::extract`). The driver calls one of its functions for each file, on any thread, and joins the results with iterators of Rust's standard library. It sorts the files by their places on the command line, which
   gives only one order (`sorted_is`).
 
+[MachoListsExample](../verification/aeneas/MachoListsExample.lean) goes through all of this for an object and two archive members, from the names of the files to the members that are loaded.
+
 Not proved yet:
 
 - calls that pass on a selector (`_objc_msgSend$`). They can load an archive's own `_objc_msgSend`, which the proofs leave out;
@@ -438,6 +440,9 @@ the value that `insert` last gave a name, until `remove` takes it out (`get_is`,
 `-dead_strip` numbers go that nothing kept refers to (`table_is` in [MachoGlobals](../verification/aeneas/MachoGlobals.lean)). So the tables hold what `right_is` asks for (`tables_hold` in
 [MachoNameTables](../verification/aeneas/MachoNameTables.lean)). That assumes that no object defines a name of the header, and that objects refer only to the one for this kind of image. Bald and LLD have no
 other, but the Lean linker takes all.
+
+[MachoSymbolsExample](../verification/aeneas/MachoSymbolsExample.lean) and [MachoNamesExample](../verification/aeneas/MachoNamesExample.lean) go through these steps for two objects with each kind of name, two aliases and a stub that
+passes on a selector.
 
 The entries of that table come from threads that ask `choice` about each definition. So each name with definitions has exactly one entry, for the one that it gets (`entries_are` in
 [MachoNameChoice](../verification/aeneas/MachoNameChoice.lean)).
