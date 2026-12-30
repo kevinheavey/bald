@@ -259,7 +259,7 @@ so it needs facts from the others:
 | `constructors` | 124 | 125: the parts in order without gaps, and the names at their ends. 124 writes the tags |
 | `startup routines` | 126 | 125: the parts in order. 124: DT_INIT and DT_FINI. 126 fills the gaps with NOPs |
 | `section ranges`, `startup tables` | 125 | |
-| `names of the linker` | 126 | 125: every value but those of `__rela_iplt_start` and `__rela_iplt_end`, which depend on the relocations that 126 writes |
+| `names of the linker` | 126 | 125: every value (`edges` in [ImageStageEdges](../verification/ImageStageEdges.lean)). 124: DT_PLTGOT. 89: the first segment has all headers. 126: the relocations between `__rela_iplt_start` and `__rela_iplt_end` are those of the program |
 | `startup relocations` | 126 | 123: which functions need a resolver. 125: the place of the table |
 | `written words` | 126 | 125: slots and data that the loader fills are writable |
 | `GOT words` | 126 | 125: the GOT shares no word with a variable |
@@ -632,6 +632,8 @@ Then the statement gives every condition that 125 owes, and more:
 
 - [ImageStageProofs](../verification/ImageStageProofs.lean): `pages`, `program headers` (`headers`), and that a loader can map the file (`readable`, for `File.open`), if the file has the layout's headers (`Shown`, from 89).
 - [ImageStageJoin](../verification/ImageStageJoin.lean): `addresses`, `overlaps`, `kept sections` (`keeps`), `section_ranges`, `startup_tables` and `entry_point`.
+- [ImageStageEdges](../verification/ImageStageEdges.lean): `names of the linker` (`edges`), for every kind of output. [Its example](../verification/ImageStageEdgesExample.lean) has two files that meet all assumptions: a static
+  program with a table of resolvers, and a library with a dynamic section.
 - [ImageStageFewer](../verification/ImageStageFewer.lean): Bald can keep a section that the program does not need, for example `.stapsdt.base` for the notes of debuggers, as GNU ld does.
   Data with a name that a library dropped by `--as-needed` defines too is another example.
   A layout that is right for these sections too is right for the program alone (`fewer`), if nothing looks for them by name.
@@ -643,6 +645,9 @@ Their hypotheses name what other streams have to supply:
   The loaded ones keep their order, which the test uses.
 - 84 (`Asked`): merged parts have places in the order of the table, the first one at its start (`merged`). A room with merged constants has a part with constants (`pools`). No section with `SHF_LINK_ORDER` describes
   a merged one (`plain`).
+- `Edged` for the names of the linker. 83: a room is `.bss` or `.ldata` exactly if its inputs belong there by name (`called`). 124: DT_PLTGOT leads to the table of the slots (`slots`), and a file has tags exactly
+  if it has a dynamic section (`tags`). 89: the first segment has all headers (`heads`). 126: a static program applies the relocations of its table of resolvers, and has no others (`startup`, `quiet`). Of the inputs it asks
+  that none stores bytes in `.bss` and that `.ldata` has large data only (`usual`), and that a program which uses one end of the table of resolvers uses the other, too (`both`).
 - 85b (`entry_point`): the entry address is the address of the section of the entry symbol plus the symbol's offset there.
 
 **The test.** A build with `--features bald-elf-header-symbols/layout-dump` writes the finished layout of a link to the file that `BALD_INTERNAL_TEST_LAYOUT_DUMP` names. Shipped builds don't have this.
