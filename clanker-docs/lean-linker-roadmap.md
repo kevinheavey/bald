@@ -4169,7 +4169,8 @@ Stage `Keeps` of [the Mach-O claim](macho-link-claim.md#stages): everything that
    name nor local symbols with `REFERENCED_DYNAMICALLY`. For the others the claim asked too much, as [measurements](macho-link-claim.md#what-stays) of Apple's linkers show, and is narrowed. Left: the assumptions
    about files (`Fits`) from `CutFrom` and `Held.Means`.
 4. **Done:** each name leads the walk to the atom with the definition that the link chooses (`leads_is`): `Agrees.leads`.
-5. `Reads` from `CutFrom` and `Held.Means`, and `Agrees.crosses` from `other_is` (stream 151).
+5. **Done:** what the walk takes as given of an object follows from `CutFrom` and `Held.Means` (`reads_of`). Left: the same of Bald's Rust, from `read_split_ok`, once stream 150 has an example for that,
+   and `Agrees.crosses` from `other_is`.
 6. Without `-dead_strip`, nothing but weak copies and literals is left out (`bald-macho-coalesce`).
 
 **Done when** `Keeps` is proved of Bald's Rust from `Selected.Fits`, and its hypotheses hold on the real links of the Mach-O tests.

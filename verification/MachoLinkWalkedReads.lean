@@ -6,11 +6,12 @@ import MachoLinkBaldCuts
 namespace MachoLink.Bald
 open CoreLink Read
 
-/-- The object `x` once Bald has put `__objc_imageinfo` of all objects into one section. The rest is as before. -/
+/-- The object `x` as the walk gets it. After cutting, Bald has put `__objc_imageinfo` of all objects into one section and has given `__eh_frame` the relocations that the
+assembler left out. The rest is as before. -/
 structure Merged (x q : Parts) : Prop where
   arch : q.held.arch = x.held.arch
   rows : q.held.rows = x.held.rows
-  records : q.held.records = x.held.records
+  records : ∀ (n : Nat) (s : Section), x.held.sections[n]? = some s → isInfo s = false → isFrames s = false → q.held.records[n]? = x.held.records[n]?
   count : q.held.sections.length = x.held.sections.length
   sections : ∀ (n : Nat) (s : Section), x.held.sections[n]? = some s → isInfo s = false → ∃ t, q.held.sections[n]? = some t ∧ t.name = s.name ∧ t.flags = s.flags
   pieces : q.pieces = x.pieces
@@ -106,10 +107,15 @@ theorem reads_of {h : Held} {x q : Parts} {f : ObjectFile} (means : h.Means f) (
     obtain ⟨v,hv,name,flags⟩ := merged.sections _ u hu (by unfold isInfo at info ⊢; rw [piece.name,← same.name]; exact info)
     exact ⟨v,hv,by rw [name,piece.name,same.name],by rw [flags,piece.flags,same.flags]⟩
   case fixups =>
-    intro k s ps hs plain _ _ hp p mem
+    intro k s ps hs plain info frames hp p mem
+    obtain ⟨t,ht,same⟩ := old hs
+    obtain ⟨u,hu,piece⟩ := cut.parts k t ps ht (merged.pieces ▸ hp) p mem
     obtain ⟨rs,fs,hr,join,pairs⟩ := piece_fixups cut means well hs (by
       intro d; unfold debug at d; unfold Section.dropped at plain; rw [d] at plain; simp at plain) (merged.pieces ▸ hp) mem
-    refine ⟨rs,fs,by rw [merged.records]; exact hr,?_,by rw [merged.pieces]; exact pairs⟩
+    refine ⟨rs,fs,?_,?_,by rw [merged.pieces]; exact pairs⟩
+    · rw [merged.records _ u hu (by unfold isInfo at info ⊢; rw [piece.name,← same.name]; exact info)
+        (by unfold isFrames at frames ⊢; rw [piece.name,piece.segment,← same.name,← same.segment]; exact frames)]
+      exact hr
     have target : q.held.target = x.held.target := by unfold Held.target; rw [merged.count,merged.rows]
     rw [merged.arch,target]; exact join
   case rows =>

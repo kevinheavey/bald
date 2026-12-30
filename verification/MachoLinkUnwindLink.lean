@@ -163,7 +163,7 @@ theorem cut : CutFrom held (Atoms held f) parts where
 
 /-- So the object is what the walk takes it for. -/
 theorem reads : parts.Reads f := by
-  refine reads_of means (by decide +kernel) cut ⟨rfl,rfl,rfl,rfl,fun n s h _ => ⟨s,h,rfl,rfl⟩,rfl,rfl⟩ ?_ fun n m _ k ps h => ?_
+  refine reads_of means (by decide +kernel) cut ⟨rfl,rfl,fun _ _ _ _ _ => rfl,rfl,fun n s h _ => ⟨s,h,rfl,rfl⟩,rfl,rfl⟩ ?_ fun n m _ k ps h => ?_
   · intro s mem t loc
     have mem : s ∈ [global "_main" 0 0 0,⟨"own",.inside 1,4,false,false,0⟩] := by simpa [f,TwoFiles.file] using mem
     simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
