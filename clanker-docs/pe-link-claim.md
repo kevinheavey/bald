@@ -514,7 +514,7 @@ Each function of Bald only has to be shown to be such a step. The theorems about
 | `OutSec::insert`: import descriptors and slots in the middle of `.idata`, the word in front of a list of constructors, ARM64 range thunks, data ahead of zero storage | `shift`, then `give` | `insert_ok`, `Between.step` |
 | `pack` in `repack_native`, for a section whose new place is worse aligned | `repack` | [`pack_ok`](../verification/aeneas/PePack.lean), `Packs.step` |
 | `arrange`: GNU mode sorts native and generated import descriptors, which have one size | `exchange` | [`deal_ok`](../verification/aeneas/PeDeal.lean): the descriptors and their places stay the same, only who has which changes |
-| ICF: a copy gets the place of its class's most aligned member | `fold` | [`folds_ok`](../verification/aeneas/PeFolds.lean): it is in the same class and at least as aligned. Assumed: that `strongest` finds the largest alignment of each class (`Strongest`). Threads write to the same words there, which Lean's translation has no meaning for. Not yet: that a class has only read-only sections of one size |
+| ICF: a copy gets the place of its class's most aligned member | `fold` | [`folds_ok`](../verification/aeneas/PeFolds.lean): it is in the same class and at least as aligned. Assumed: that `strongest` finds the largest alignment of each class (`Strongest`). Threads write to the same words there, which Lean's translation has no meaning for. That both are read-only and of one size is read from the Rust: `eligible` takes no writable section, and classes start with one digest of size, attributes and contents each (`digest` in [bald-pe-icf-candidates](../crates/bald-pe-icf-candidates/src/lib.rs)), and are only split later. Equal digests are taken to mean equal sections |
 | `place_in_order` and `place_empty` give the addresses | the end | [`addresses_ok`](../verification/aeneas/PeAddresses.lean) |
 
 Not proved either:
@@ -531,7 +531,9 @@ Not proved either:
   (`sort_names_ok`), and that is the order of the names' bytes, also with the groups that GNU mode gives `.CRT` (`names_ordered`). Sections of one name keep the order that discovery gave them.
   [PeOutputNames](../verification/aeneas/PeOutputNames.lean) proves the keys that discovery makes: outside the sections with a standard name such as `.text`, and but for `.tls$AAA` in GNU mode, a key is the name's own, or in GNU mode
   has the number of the list in place of the first byte of `.CRT$` (`keyed_ok`). [PeListed](../verification/aeneas/PeListed.lean): of each object, it lists every kept section once, by number, but for folded ones, and notes the key of
-  each long name (`add_ok`, `Lists.ordered`), if its loop goes through the sections by number. Left: that the lists of the objects are joined in order, that the order file and the call graph move no table, and that merging keeps neighbors.
+  each long name (`add_ok`, `Lists.ordered`), if its loop goes through the sections by number. [PeRanked](../verification/aeneas/PeRanked.lean): an order file and the
+  call graph sort only runs of one output section and name (`ranked_ok`), so the names keep their places (`Ranked.shared_same`), and a table whose sections have equal ranks stays as it is (`Ranked.same`). The call graph ranks only
+  code. An order file that names COMDAT symbols in a table does reorder it, as with LLD. Left: that the lists of the objects are joined in order, and that merging keeps neighbors.
 
 Layouts by a linker script are outside the claim.
 
