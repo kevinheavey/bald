@@ -3750,6 +3750,7 @@ The linker's own globals hold [what the claim asks of their names](../verificati
 The linker's own functions are in the code section at the numbers that they have (`parts_placed`), and code finds each data segment by its number (`Numbered.data`).
 
 [The addresses that start-up code stores](wasm-link-claim.md#addresses-that-start-up-code-stores) are those that the claim asks for, no more and no fewer (`listed_ok`, `others_ok`, `stores_hold`).
+So are [those in globals](wasm-link-claim.md#globals-that-hold-the-addresses-of-symbols) (`lists_ok`, `Pointers.hold`), given the list of these globals from stream 138.
 
 **[All this together is the stage `Starting`](wasm-link-claim.md#from-startup-code-to-the-stage)**, if Bald passes the right numbers (`starting_alone`, `starting_shared`). The table
 there says which.
@@ -3759,7 +3760,8 @@ threads and on types held for 114 links, half of them with threads. They are pro
 
 **Next:**
 
-1. That `image::append` and `layout::prepare` pass the right numbers. What `runs_counted` asks of the reader of objects (`Sources`).
+1. That `image::image` and `layout::prepare` pass on what these theorems are about. Both are too long to translate, so their parts are functions of their own.
+   What is left between them are the arguments, and the numbers of stream 138. What `runs_counted` asks of the reader of objects (`Sources`).
 2. That the rows that `places` and `gather` get are `Link.contributions`, once the reader of objects is described, and that the names are UTF-8.
 
 **Done when** both stages are proved about Bald, given the numbers.

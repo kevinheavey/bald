@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+pub mod addresses;
 pub mod stores;
 
 use anyhow::{Context, Result, bail, ensure};
