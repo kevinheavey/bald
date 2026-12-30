@@ -2213,6 +2213,10 @@ options of all kinds of x86-64 output (`Settings.Claim`).
 Two sessions shared the stream. Nobody works on `Opens` and `parse_options` now: what is left there is to remove the assumptions about the driver
 that [stream 10](#stream-10-rust-equivalence) lists for command lines. **90b** has the other options of `LinkReferenceOptions`.
 
+**Stream 140, now:** `PatternClaim`, what version scripts and lists of names say about a name. One pattern is [proved](claim-stages.md#arguments) for GNU mode.
+Next are the index over many patterns and the choice between version nodes, then the readers. What the link makes of the answer belongs to stream 131, and the tables
+of versions to stream 143. After that comes `CommandEnd.Ready` (below).
+
 **Next**
 - Remove what `Search` assumes about `bald-input` ([stream 10](#stream-10-rust-equivalence)). It reads files in parallel, so
   move its choice of files into pure functions.
@@ -3190,7 +3194,7 @@ group loads them in another order, `effective_dynamic` asks `first_definition` i
 | --- | --- | --- |
 | Definitions in libraries | `bind` in `bald-resolve-bind-undefined` (proved), `FirstDefinitions::get`, `FirstDefinitions::new`, `first_definition` | None |
 | Libraries kept with `--as-needed` | [See below](#which-libraries-stay-with---as-needed), measured again on 2026-12-30 | |
-| Versions | `classify_versioned` and `indexed` in `bald-version-script` if the pattern matcher stays opaque, both functions of `bald-version-script-scope` | `classify_with`, the parser's `node`, `split_symver`, `fold_versions` |
+| Versions | `Pattern::parse` and `Pattern::matches` in `bald-symbol-pattern` (proved), `classify_versioned`, `classify_with` and `indexed` in `bald-version-script`, `Wildcards::matches`, `ExactIndex::get`, both functions of `bald-version-script-scope` | The parser's `node`, `split_symver`, `fold_versions` |
 | Exports | `scan_exports`, `exported_spelling` | `scan_prepare`, `lookup_export`, `preemptible_export_general`, and `export_candidate_names`, which needs `Definitions::keys`. The next pin translates that |
 
 `select_needed` and `fold_versions` were tried without the types of other crates, so part of their errors may come from that. The same holds for

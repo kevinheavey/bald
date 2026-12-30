@@ -2805,3 +2805,60 @@ modules = { Straight = [], DriverHeaderPolicy = ["ordinary"] }
 "bald_layout_merge_types.OutputSectionId.index" = "fail"
 "SliceOutputSection.Insts.CoreOpsIndexIndexOutputSectionIdOutputSection.index" = "fail"
 "bald_layout_builtin_segments.orphan_placement" = "fail"
+
+[symbol-pattern]
+roots = ["crate::_::matches", "crate::_::parse", "crate::_::parse_owned", "crate::_::exact_bytes", "crate::_::exact_name"]
+include = ["bald_symbol_class::_"]
+functions = ["bald_llvm_glob.normalize"]
+cases = "SymbolPatternCases"
+modules = { Straight = [], PartialLoop = [], WasmRun = [], RunForward = [], SymbolClass = ["symbol_ok", "small_ok"], SymbolClassStep = ["step_ok"], SymbolClassLoop = ["class_read"], SymbolGlob = [], SymbolGlobLoop = ["glob_exact"], SymbolStars = [], SymbolStarSplit = ["stars_ok"], SymbolUnescape = ["escaped_ok"], SymbolPatternRead = ["owned_stands", "quoted_stands", "pattern_exact"], SymbolPatternExample = ["matched", "kept", "owned", "quoted"] }
+
+[symbol-pattern.models]
+"alloc.rcs.arc.Arc" = "T"
+"alloc.rcs.arc.Arc.Insts.CoreOpsDerefDeref.deref" = "fun x => ok x"
+"memmap2.Mmap" = "Slice Std.U8"
+"memmap2.Mmap.Insts.CoreOpsDerefDerefSliceU8.deref" = "fun x => ok x"
+"core.num.U8.is_ascii_alphabetic" = "fun c => ok (decide (65 ≤ c.val ∧ c.val ≤ 90 ∨ 97 ≤ c.val ∧ c.val ≤ 122))"
+"core.num.U8.is_ascii_uppercase" = "fun c => ok (decide (65 ≤ c.val ∧ c.val ≤ 90))"
+"core.num.U8.is_ascii_lowercase" = "fun c => ok (decide (97 ≤ c.val ∧ c.val ≤ 122))"
+"core.num.U8.is_ascii_alphanumeric" = "fun c => ok (decide (48 ≤ c.val ∧ c.val ≤ 57 ∨ 65 ≤ c.val ∧ c.val ≤ 90 ∨ 97 ≤ c.val ∧ c.val ≤ 122))"
+"core.num.U8.is_ascii_punctuation" = "fun c => ok (decide (33 ≤ c.val ∧ c.val ≤ 47 ∨ 58 ≤ c.val ∧ c.val ≤ 64 ∨ 91 ≤ c.val ∧ c.val ≤ 96 ∨ 123 ≤ c.val ∧ c.val ≤ 126))"
+"core.num.U8.is_ascii_graphic" = "fun c => ok (decide (33 ≤ c.val ∧ c.val ≤ 126))"
+"core.num.U8.is_ascii_whitespace" = "fun c => ok (decide (c.val = 9 ∨ c.val = 10 ∨ c.val = 12 ∨ c.val = 13 ∨ c.val = 32))"
+"core.num.U8.is_ascii_control" = "fun c => ok (decide (c.val ≤ 31 ∨ c.val = 127))"
+"core.iter.adapters.filter.Filter.Insts.CoreIterTraitsIteratorIterator.count" = "fail"
+"core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.count" = "fail"
+"core.slice.iter.Windows.Insts.CoreIterTraitsIteratorIteratorSharedASlice.count" = "fail"
+"core.iter.traits.iterator.Iterator.count.default" = "fun i => do let all ← core.iter.traits.iterator.Iterator.collect.default IteratorInst (core.iter.traits.collect.FromIteratorVec Clause0_Item) i; ok (alloc.vec.Vec.len all)"
+# What is left of the slice, if anything, and the test, which here keeps no state.
+"core.slice.iter.Split" = "Option (Slice T) × P"
+"core.slice.Slice.split" = "fun s f => ok (some s, f)"
+"core.slice.iter.Split.Insts.CoreIterTraitsIteratorIteratorSharedASlice.next" = """fun (rest, f) => match rest with
+  | none => ok (none, none, f)
+  | some s => do
+    let cuts ← s.val.mapM fun x => do let (cut, _) ← opsfunctionFnMutPTupleSharedATBoolInst.call_mut f x; ok cut
+    let i := cuts.findIdx id
+    let part := fun (l : List T) (fits : l.length ≤ s.val.length) => Slice.from l (Nat.le_trans fits s.property)
+    ok (some (part (s.val.take i) (by simp)), if i < cuts.length then some (part (s.val.drop (i+1)) (by simp)) else none, f)"""
+"core.slice.iter.Split.Insts.CoreIterTraitsDouble_endedDoubleEndedIteratorSharedSlice.next_back" = """fun (rest, f) => match rest with
+  | none => ok (none, none, f)
+  | some s => do
+    let cuts ← s.val.mapM fun x => do let (cut, _) ← opsfunctionFnMutPTupleSharedATBoolInst.call_mut f x; ok cut
+    let i := cuts.reverse.findIdx id
+    let part := fun (l : List T) (fits : l.length ≤ s.val.length) => Slice.from l (Nat.le_trans fits s.property)
+    ok (some (part (s.val.drop (s.val.length-i)) (by simp)), if i < cuts.length then some (part (s.val.take (s.val.length-i-1)) (by simp)) else none, f)"""
+"Shared0Slice.Insts.CoreDefaultDefault.default" = "ok (Slice.from [] (by simp))"
+"BoxSlice.Insts.CoreConvertFromShared0Slice.from" = "fun s => ok s"
+"alloc.string.FromUtf8Error" = "Unit"
+"Str.Insts.CoreFmtDebug.fmt" = "fun _ f => ok (.Ok (), f)"
+"alloc.string.String.from_utf8" = "fun v => ok (match String.fromUTF8? (Str.utf8 (alloc.vec.Vec.deref v)) with | some s => .Ok s | none => .Err ())"
+"alloc.string.String.into_bytes" = "fun s => do let s ← alloc.string.String.Insts.CoreBorrowBorrowStr.borrow s; ok (alloc.vec.Vec.from s.val s.property)"
+"alloc.string.ToString.Blanket.to_string" = ": Str → Result String := fun s => Str.Insts.AllocBorrowToOwnedString.to_owned s"
+"alloc.vec.Vec.Insts.CoreCmpPartialEqShared0Slice.eq" = "fun v s => if v.val.length = s.val.length then do let all ← (v.val.zip s.val).mapM fun (x, y) => corecmpPartialEqInst.eq x y; ok (all.all id) else ok false"
+"memchr_1.memchr.memchr3" = "fun x y z s => ok (if h : s.val.findIdx (fun b => b == x || b == y || b == z) < s.val.length then some (Usize.ofNatCore (s.val.findIdx fun b => b == x || b == y || b == z) (by have := h.le.trans s.property; scalar_tac)) else none)"
+# The text to look for, and the first place that has it.
+"memchr_1.memmem.Finder" = "Slice Std.U8"
+"memchr_1.memmem.Finder.new" = "fun b => coreconvertAsRefBSliceU8Inst.as_ref b"
+"memchr_1.memmem.Finder.into_owned" = "fun f => ok f"
+"memchr_1.memmem.Finder.needle" = "fun f => ok f"
+"memchr_1.memmem.Finder.find" = "fun f s => ok (match h : (List.range (s.val.length+1)).find? (fun i => f.val.isPrefixOf (s.val.drop i)) with | none => none | some i => some (Usize.ofNatCore i (by have a := List.mem_range.mp (List.mem_of_find?_eq_some h); have b := s.property; scalar_tac)))"
