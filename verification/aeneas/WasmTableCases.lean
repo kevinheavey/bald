@@ -15,9 +15,8 @@ instance types : Foreign Unit where
   type6 := Unit
 
 instance calls : Calls Unit where
-  function0 := ok (toStr "__indirect_function_table")
-  function1 t := ok t
-  function2 x _ := ok (.Ok x)
+  function0 _ _ _ _ := ok ()
+  function1 x _ := ok (.Ok x)
 
 /-- Some value of a type, field by field. -/
 macro "any" : tactic => `(tactic| repeat' first | exact () | exact default | exact false | exact none | exact 0#usize | exact Slice.new _ | exact Nat.zero_le _ | constructor!)
@@ -40,6 +39,26 @@ def numbers : Option (List (Option Nat)) :=
   | .ok (.Ok (), _, values) => some (refs.map fun r => ((values : List ((Std.Usize × Std.Usize) × Std.U32)).find? (·.1 = r)).map (·.2.val))
   | _ => none
 
+def import_ (n : Str) : bald_wasm_object.object.Import := { module := toStr "env", «name» := n, ty := 0#u32 }
+
+/-- It refers to `t` twice, once with a larger minimum, and to `u` and `v`. -/
+def user : bald_wasm_object.object.Object := { object with
+  symbols := vec [{ symbol with «name» := toStr "t", kind := 5#u8, flags := 16#u32 }, { symbol with «name» := toStr "t", kind := 5#u8, flags := 16#u32, index := 1#u32 },
+    { symbol with «name» := toStr "u", kind := 5#u8, flags := 16#u32, index := 2#u32 }, { symbol with «name» := toStr "v", kind := 5#u8, flags := 16#u32, index := 3#u32 }]
+  tables := vec [import_ (toStr "t"), import_ (toStr "t"), import_ (toStr "u"), import_ (toStr "v")]
+  table_types := vec [table, { table with minimum := 9#u64 }, table, table] }
+
+/-- The number of each symbol, after one import. `u` and `v` are one import, `w` of module `m`. -/
+def imported : Option (List (Option Nat)) :=
+  let refs : List (Std.Usize × Std.Usize) := [(0#usize, 0#usize), (0#usize, 1#usize), (0#usize, 2#usize), (0#usize, 3#usize)]
+  let same := (5#u8, true, toStr "m", some (toStr "w"), (0#usize, 0#usize))
+  match (tables.define_imports (.from [user] (by simp; scalar_tac)) (.from [vec [] (by simp)] (by simp; scalar_tac)) (.from refs (by simp [refs]; scalar_tac))
+      (some [(toStr "u", same), (toStr "v", same)]) (vec [(import_ (toStr "f"), table)]) []).match with
+  | .ok (.Ok (), _, values) => some (refs.map fun r => ((values : List ((Std.Usize × Std.Usize) × Std.U32)).find? (·.1 = r)).map (·.2.val))
+  | _ => none
+
+def TableSymbol := imported
+def TableSpelling := imported
 def TableBase := numbers
 def TableKey := numbers
 

@@ -93,7 +93,7 @@ theorem define_ok (objects : Objects (σ := σ)) (type_maps : Slice (alloc.vec.V
     (definitions : alloc.vec.Vec bald_wasm_types.table_type.TableType) (values : List (Ref × Std.U32))
     (room : base.val+definitions.val.length+refs.val.length < 2^32) :
     Gives (tables.define objects type_maps refs base definitions values) fun r => r.1 = .Ok () →
-      (∃ new, r.2.1.val = definitions.val ++ new) ∧
+      (∃ new, r.2.1.val = definitions.val ++ new) ∧ (∀ q, (∀ k, ¬ defines objects q k) → held r.2.2 q = held values q) ∧
       ∃ places, Placed objects refs.val base.val definitions.val.length refs.val.length r.2.1.val.length r.2.2 places := by
   unfold tables.define
   refine Gives.step fun ps none_ => Gives.step fun it iter => ?_
@@ -101,10 +101,11 @@ theorem define_ok (objects : Objects (σ := σ)) (type_maps : Slice (alloc.vec.V
   cases ok_inj iter
   unfold tables.define_loop
   refine Gives.loops (inv := fun x => x.1.slice = refs ∧ x.1.i ≤ refs.val.length ∧ (∃ new, x.2.1.val = definitions.val ++ new) ∧
+    (∀ q, (∀ k, ¬ defines objects q k) → held x.2.2.1 q = held values q) ∧
     Placed objects refs.val base.val definitions.val.length x.1.i x.2.1.val.length x.2.2.1 x.2.2.2) ?_
-    ⟨rfl, Nat.zero_le _, ⟨[], by simp⟩, ⟨⟨Nat.le_refl _, Nat.le_refl _⟩, by simp, by simp, by simp, by simp⟩⟩
-  rintro ⟨it, defs, values, places⟩ ⟨slice, le, ⟨new, whole⟩, p⟩
-  simp only at slice le whole p
+    ⟨rfl, Nat.zero_le _, ⟨[], by simp⟩, fun _ _ => rfl, ⟨⟨Nat.le_refl _, Nat.le_refl _⟩, by simp, by simp, by simp, by simp⟩⟩
+  rintro ⟨it, defs, vals, places⟩ ⟨slice, le, ⟨new, whole⟩, kept, p⟩
+  simp only at slice le whole kept p
   unfold tables.define_loop.body
   refine Gives.step fun ⟨o, it1⟩ next => ?_
   obtain ⟨slice', ends, more⟩ := next_element _ next
@@ -113,14 +114,14 @@ theorem define_ok (objects : Objects (σ := σ)) (type_maps : Slice (alloc.vec.V
     have := (ends rfl).1
     rw [slice] at this
     have e : it.i = refs.val.length := by omega
-    exact Gives.ret fun _ => ⟨⟨new, whole⟩, places, e ▸ p⟩
+    exact Gives.ret fun _ => ⟨⟨new, whole⟩, kept, places, e ▸ p⟩
   | some r =>
     obtain ⟨here, moved⟩ := more _ rfl
     rw [slice] at here
     simp only at slice' moved
     have lt := (List.getElem?_eq_some_iff.mp here).1
     -- A symbol that defines no table changes nothing.
-    have skip : (∀ k, ¬ defines objects r k) → Placed objects refs.val base.val definitions.val.length it1.i defs.val.length values places := by
+    have skip : (∀ k, ¬ defines objects r k) → Placed objects refs.val base.val definitions.val.length it1.i defs.val.length vals places := by
       intro not_
       rw [moved]
       refine ⟨⟨p.few.1, by have := p.few.2; omega⟩, p.within, p.apart, p.one, fun j q k small at_ d => ?_⟩
@@ -145,11 +146,11 @@ theorem define_ok (objects : Objects (σ := σ)) (type_maps : Slice (alloc.vec.V
     next kind =>
       refine Gives.step fun u und => ?_
       cases u with
-      | true => exact Gives.ret ⟨slice'.trans slice, by rw [moved]; exact lt, ⟨new, whole⟩, skip fun k d => by cases ok_inj ((just k d).2.1.symm.trans und)⟩
+      | true => exact Gives.ret ⟨slice'.trans slice, by rw [moved]; exact lt, ⟨new, whole⟩, kept, skip fun k d => by cases ok_inj ((just k d).2.1.symm.trans und)⟩
       | false =>
         simp only [Bool.false_eq_true, ↓reduceIte]
-        refine Gives.step fun s1 _ => Gives.step fun b1 _ => Gives.step fun b2 _ => ?_
-        cases b2 with
+        refine Gives.step fun _ _ => Gives.step fun b _ => ?_
+        cases b with
         | true =>
           simp only [↓reduceIte]
           exact Gives.step fun _ _ => Gives.step fun _ _ => Gives.ret (by nofun)
@@ -169,7 +170,7 @@ theorem define_ok (objects : Objects (σ := σ)) (type_maps : Slice (alloc.vec.V
             cases ok_inj branch
             refine Gives.step fun ⟨place, places1, defs1⟩ interned => Gives.step fun v sum => Gives.step fun ⟨old, values1⟩ put => Gives.ret ?_
             have mine : defines objects r (r.1, s.index) := ⟨ob, s, o1, sym, kind, und, rfl⟩
-            have put : values1 = (r, v) :: values := by
+            have put : values1 = (r, v) :: vals := by
               unfold hashbrown_1.map.HashMap.insert at put
               obtain ⟨_, _, put⟩ := bound put
               cases ok_inj put; rfl
@@ -205,7 +206,10 @@ theorem define_ok (objects : Objects (σ := σ)) (type_maps : Slice (alloc.vec.V
               · exact ⟨(p.within _ _ mem).2, by omega⟩
               · omega
             have v_is := plus (x := base) (y := place) (by omega) (by first | exact .inl sum | exact .inr sum)
-            refine ⟨slice'.trans slice, by rw [moved]; exact lt, whole1, ?_⟩
+            refine ⟨slice'.trans slice, by rw [moved]; exact lt, whole1, fun q none_ => ?_, ?_⟩
+            · simp only [put]
+              rw [held_cons, ite_eq_right fun e => none_ _ (e ▸ mine)]
+              exact kept q none_
             simp only [moved]
             refine ⟨?_, ?_, ?_, ?_, ?_⟩
             · rcases cases_ with ⟨rfl, rfl⟩ | ⟨rfl, len, is, _⟩ <;> omega
@@ -243,7 +247,7 @@ theorem define_ok (objects : Objects (σ := σ)) (type_maps : Slice (alloc.vec.V
                   exact ⟨i, w, keep _ a, b, c⟩
                 · subst l
                   exact absurd (Option.some.inj (here.symm.trans at_)) e
-    next kind => exact Gives.ret ⟨slice'.trans slice, by rw [moved]; exact lt, ⟨new, whole⟩, skip fun k d => kind (just k d).1⟩
+    next kind => exact Gives.ret ⟨slice'.trans slice, by rw [moved]; exact lt, ⟨new, whole⟩, kept, skip fun k d => kind (just k d).1⟩
 
 /-- So two defined tables have one number only if they are one table. -/
 theorem Placed.distinct {objects : Objects (σ := σ)} {refs : List Ref} {base old n total : Nat} {values places} (h : Placed objects refs base old n total values places)
