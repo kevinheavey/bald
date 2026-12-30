@@ -12,10 +12,24 @@ open WasmLink.Meaning (importsOf isGlobal defined? SameStart)
 namespace WasmGlobalSpace
 variable {σ : Type} [Foreign σ] [Calls σ]
 
-/-- The module's globals: the linker's own, then those of the inputs, then those that hold addresses. -/
+omit [Foreign σ] [Calls σ] in
+theorem start_small (i : globals.Initial) (asked : Bool) (g : bald_wasm_options.SyntheticGlobal) : (WasmGlobalsOwn.start i asked g).2 < 2^64 := by
+  cases g <;> simp only [WasmGlobalsOwn.start]
+  case TlsAlign =>
+    split
+    · decide
+    · exact Nat.pow_lt_pow_right (by decide) (Nat.mod_lt _ (by decide))
+  case TlsBase | InitTlsBase =>
+    split
+    · decide
+    · scalar_tac
+  all_goals first | decide | scalar_tac
+
+/-- The module's globals: the linker's own, then those of the inputs, then those that hold addresses. All but those of the inputs hold an address. -/
 theorem make_exact {x : Input} {a : exports.Addresses} {gs : alloc.vec.Vec Global} (run : make_globals x a = ok (.Ok gs)) :
     ∃ own live rest, gs.val = own ++ (live ++ rest) ∧ own.length = x.synthetic_globals.val.length ∧
-      List.Forall₂ (Copied x.patcher x.code_offsets) x.live_globals.val live := by
+      List.Forall₂ (Copied x.patcher x.code_offsets) x.live_globals.val live ∧
+      ∀ g ∈ own ++ rest, ∃ address mutable, address < 2^64 ∧ Holds a address mutable g := by
   unfold make_globals at run
   obtain ⟨b,_,run⟩ := bind_ok.mp run
   obtain ⟨b1,_,run⟩ := bind_ok.mp run
@@ -29,9 +43,18 @@ theorem make_exact {x : Input} {a : exports.Addresses} {gs : alloc.vec.Vec Globa
   cases same run
   obtain ⟨own,e1,o1⟩ := WasmGlobalsOwn.own_exact h1
   obtain ⟨live,e2,o2⟩ := WasmGlobalsLive.live_exact h2
-  obtain ⟨_,rest,_,e3,_⟩ := WasmGlobalsAddress.addresses_exact h3
-  refine ⟨own,live,rest,by rw [e3,e2,e1]; simp,?_,o2⟩
-  simpa [alloc.vec.Vec.deref] using o1.length_eq.symm
+  obtain ⟨_,rest,_,e3,o3⟩ := WasmGlobalsAddress.addresses_exact h3
+  refine ⟨own,live,rest,by rw [e3,e2,e1]; simp,?_,o2,fun g mem => ?_⟩
+  · simpa [alloc.vec.Vec.deref] using o1.length_eq.symm
+  have right {α β : Type} {R : α → β → Prop} {l : List α} {k : List β} (h : List.Forall₂ R l k) {b} (m : b ∈ k) : ∃ a, R a b := by
+    induction h with
+    | nil => cases m
+    | cons r _ ih => rcases List.mem_cons.mp m with rfl | m; exacts [⟨_,r⟩,ih m]
+  rcases List.mem_append.mp mem with mem | mem
+  · obtain ⟨o,h⟩ := right o1 mem
+    exact ⟨_,_,start_small _ _ _,h⟩
+  · obtain ⟨row,value,mutable,_,h⟩ := right o3 mem
+    exact ⟨_,_,by scalar_tac,h⟩
 
 /-- What Bald has read of global `r` is what the file says: its type in this module's numbers, and its initial value, which names no
 function, global or type. That is for the reader of objects to prove, and for relocations. -/
@@ -50,7 +73,7 @@ theorem global_placed {x : Input} {a : exports.Addresses} {gs : alloc.vec.Vec Gl
     {l : WasmLink.Meaning.Link} {im : WasmLink.Meaning.Image} {f i k : Nat} {r : Ref} {o g} (file : l.files[f]? = some o)
     (has : defined? o.module isGlobal o.module.globals i = some g) (at_ : x.live_globals.val[k]? = some r) (reads : Reads x.patcher x.code_offsets r g) :
     l.Placed m im (imports.length+x.synthetic_globals.val.length+k) (.global f i) := by
-  obtain ⟨own,live,rest,rfl_,length,copied⟩ := make_exact run
+  obtain ⟨own,live,rest,rfl_,length,copied,-⟩ := make_exact run
   obtain ⟨h,there,objects,b,ty,rows,row,source,patched,refs,h1,h2,h3,h4,h5,h6,h7,h8,h9,h10⟩ :
       ∃ h, live[k]? = some h ∧ Copied x.patcher x.code_offsets r h := by
     obtain ⟨lt,is⟩ := List.getElem?_eq_some_iff.mp at_

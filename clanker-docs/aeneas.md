@@ -2479,6 +2479,9 @@ from the types that it returns.
   goes elsewhere. If the table is large enough, each segment that fills a table fits in it (`WasmImportSpaces.table_size` has the size). The entries start at `__table_base` or at `--table-base`. Left out are modules with 64-bit memory that take `__table_base32` from a loader, which the claim doesn't know.
 - [WasmGlobalSpace](../verification/aeneas/WasmGlobalSpace.lean)`.global_placed`: a global that Bald copies is the one of its file, and its number counts imports, the linker's own
   globals and those copied before it. `Reads` says what the reader of objects and relocations owe.
+- [WasmSectionTidy](../verification/aeneas/WasmSectionTidy.lean): the globals that Bald makes itself (`made_valid`) and its two segments (`taken_valid`, `declared_valid`) obey
+  the typing rules of WebAssembly, if functions are in range and the table is one for functions. [WasmLinkTidy](../verification/WasmLinkTidy.lean) has the part without Rust, also
+  for other linkers.
 - [WasmFileWhole](../verification/aeneas/WasmFileWhole.lean)`.file_encoded`: stage `Encoded` for Bald's file, given the start from `WasmPrefixSteps.emit_laid`, what the code and data
   sections read as (stream 135), and that custom sections are appended as such (stream 140). Links that stream more than 1 MiB of data to the file don't join
   the sections in memory, so the theorem doesn't cover them.
