@@ -16,7 +16,6 @@ bald-pe-image-buf.workspace = true
 bald-binary-read.workspace = true
 bald-pe-warning.workspace = true
 anyhow.workspace = true
-bstr.workspace = true
 bald-coff.workspace = true
 bald-coff-types.workspace = true
 bald-error.workspace = true

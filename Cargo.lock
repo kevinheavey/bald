@@ -17715,6 +17715,7 @@ dependencies = [
  "bald-output-io",
  "bald-output-prepare",
  "memmap2",
+ "tempfile",
 ]
 
 [[package]]
@@ -23612,7 +23613,6 @@ dependencies = [
  "bald-pe-write-prepare",
  "bald-rayon",
  "bald-zeroed",
- "bstr",
 ]
 
 [[package]]

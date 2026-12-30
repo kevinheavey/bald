@@ -7,6 +7,9 @@ open PeBytes (raw)
 open PeLink.Tables (leBytes)
 open RangeStores LocalPointers
 namespace LocalPointerExample
+set_option linter.unusedSimpArgs false
+set_option linter.unusedTactic false
+set_option linter.unreachableTactic false
 
 instance : Foreign Unit := ⟨⟩
 instance : Calls Unit := by constructor <;> intros <;> exact fail .panic
@@ -23,17 +26,19 @@ theorem put_runs {file : Slice Std.U8} {at_ : Std.U64} {t : Target} (room : at_.
   have kind : bald_pe_write_types.RelocTarget.absolute t = ok (!inImage t) := by
     unfold bald_pe_write_types.RelocTarget.absolute
     cases h : t.kind <;> simp [inImage,h]
-  obtain ⟨address,sum⟩ : ∃ address, (if ¬ (!inImage t) = true then base + t.rva else ok t.rva) = ok address := by
+  -- With and without overflow checks.
+  obtain ⟨address,sum,wrap⟩ : ∃ address, (if ¬ (!inImage t) = true then base + t.rva else ok t.rva) = ok address ∧
+      (if ¬ (!inImage t) = true then ok (Std.U64.wrapping_add base t.rva) else ok t.rva) = ok address := by
     cases inImage t with
-    | true => obtain ⟨z,add,_⟩ := Straight.plus64 base t.rva (by scalar_tac); exact ⟨z,by simpa using add⟩
-    | false => exact ⟨t.rva,by simp⟩
+    | true => obtain ⟨z,add,wrap,_⟩ := Straight.plus64 base t.rva (by scalar_tac); exact ⟨z,by simpa using add,by simpa using wrap⟩
+    | false => exact ⟨t.rva,by simp,by simp⟩
   obtain ⟨r,narrow,yes,_⟩ := Straight.result (core.convert.num.ptr_try_from_impls.TryFromUsizeU64.try_from.step_spec at_)
   obtain ⟨k,rfl,isk⟩ := yes (by omega)
   obtain ⟨stored,out,wrote,_,when_,then_⟩ := FastFields.address_stored file k address false
   obtain rfl : stored = true := when_.mpr ⟨by simp only [Bool.false_eq_true,ite_false]; omega,nofun⟩
   refine ⟨out,?_,?_⟩
   · simp only [kind,bind_ok]
-    rw [sum]
+    first | rw [sum] | rw [wrap]
     simp only [bind_ok,narrow,same_address]
     simp [core.result.Result.Insts.CoreOpsTry.branch,wrote,anyhow.__private.not,Bool.Insts.Anyhow__privateNotBool.not]
   · have := congrArg List.length (then_ rfl)
@@ -52,14 +57,14 @@ theorem loop_runs (xs : List (Std.U64 × Target)) : ∀ (file : Slice Std.U8) (m
     obtain ⟨space,low1,low2,low3⟩ := fits _ (.head _)
     dsimp only at space low1 low2 low3
     simp only [List.length_cons] at room
-    obtain ⟨at_,sum1,_,is1⟩ := Straight.plus64 output.file_off offset (by scalar_tac)
-    obtain ⟨site,sum2,_,is2⟩ := Straight.plus64 output.rva offset (by scalar_tac)
+    obtain ⟨at_,sum1,wrap1,is1⟩ := Straight.plus64 output.file_off offset (by scalar_tac)
+    obtain ⟨site,sum2,wrap2,is2⟩ := Straight.plus64 output.rva offset (by scalar_tac)
     obtain ⟨out,put,same⟩ := put_runs (file := file) (at_ := at_) (t := t) (by omega) low3
     obtain ⟨grown,push,len⟩ := push_runs moves (site,bald_pe_write_plan.IMAGE_REL_BASED_DIR64) (by omega)
     have step : pointers.write_loop.body over output base false (((offset,t)::xs).map .Ok) file moves =
         ok (.cont (xs.map .Ok,out,if inImage t then grown else moves)) := by
       unfold pointers.write_loop.body
-      cases h : inImage t <;> simp [over,core.result.Result.Insts.CoreOpsTry.branch,sum1,sum2,put,push,h]
+      cases h : inImage t <;> simp [over,core.result.Result.Insts.CoreOpsTry.branch,sum1,sum2,wrap1,wrap2,lift,put,push,h]
     obtain ⟨new,last,rest⟩ := ih out (if inImage t then grown else moves) (fun q mem => by rw [same]; exact fits q (.tail _ mem))
       (by split <;> simp_all <;> omega)
     exact ⟨new,last,(loop_cont step).trans rest⟩

@@ -144,11 +144,9 @@ pe	pe-export-merge	ChosenKillAt	ChosenKillAt.gnu_single	143
 pe	pe-export-merge	ChosenKillAt	ChosenKillAt.windows_cut	143
 pe	pe-extract-queue	PeQueueJoin	PeQueueJoin.selects_same	144
 pe	pe-extract-queue	PeQueueWalk	PeQueueRust.walk_ok	144
-pe	pe-fast-reloc	CorrectionRows	CorrectionRows.corrections_written	142
 pe	pe-fast-reloc	FastRelocs	FastRelocs.apply_refines	146
 pe	pe-fast-reloc	FastRelocs	FastRelocs.loaded_means	146
 pe	pe-fast-reloc	FastRelocs	FastRelocs.one_more	146
-pe	pe-fast-reloc	FieldLoop	FieldLoop.fields_moves	142
 pe	pe-fast-reloc	FinalSections	FinalSections.final_fields	146
 pe	pe-fast-reloc	ThunkJumps	ThunkJumps.amd64_jumps	143
 pe	pe-fast-reloc	ThunkJumps	ThunkJumps.arm64_jumps	143

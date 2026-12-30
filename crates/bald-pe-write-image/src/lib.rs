@@ -1,12 +1,11 @@
 #![forbid(clippy::pub_use)]
 
-mod jumps;
-
 use anyhow::{Context, Result};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_coff::CoffObject;
 use bald_coff_types::IMAGE_SCN_CNT_CODE;
 use bald_error::implementation::integer_context as int_context;
+use bald_pe_fast_reloc::thunk::{write_i386, write_import_thunk};
 use bald_pe_import as import;
 use bald_pe_write_plan::{aligned_size, output_range};
 use bald_pe_write_prepare::{IdataSection, Prepared};
@@ -163,19 +162,35 @@ pub fn write_imports(
     addresses: &ImportAddresses,
     i386_base: Option<u64>,
 ) -> Result<Vec<(u64, u16)>> {
-    let base_relocations = match prepared.text_idx {
-        Some(text) => {
-            let text =
+    let mut base_relocations = Vec::new();
+    if let Some(text) = prepared.text_idx {
+        for (index, name) in prepared.thunk_syms.iter().enumerate() {
+            let offset = prepared
+                .thunk_offset(index)
+                .and_then(|offset| prepared.thunk_base.checked_add(offset))
+                .context("PE import-thunk offset overflows u64")?;
+            let text_section =
                 prepared.outsecs.get(text.index()).context("PE import thunks reference a missing text section")?;
-            let machine = match i386_base {
-                Some(base) => jumps::Machine::I386 { base },
-                None if prepared.arm64 => jumps::Machine::Arm64,
-                None => jumps::Machine::Amd64,
-            };
-            jumps::write(file, machine, prepared, text, addresses)?
+            let file_offset =
+                text_section.file_off.checked_add(offset).context("PE import-thunk file offset overflows u64")?;
+            let thunk_size = if prepared.arm64 { 12 } else { 6 };
+            anyhow::ensure!(offset + thunk_size as u64 <= text_section.size, "import thunk is outside its section");
+            let range = output_range(file.len(), file_offset, thunk_size, "import thunk")?;
+            let thunk_rva = text_section.rva.checked_add(offset).context("PE import-thunk RVA overflows u64")?;
+            let slot_rva =
+                addresses.slots.get(name).with_context(|| format!("PE import thunk `{name}` has no IAT slot"))?;
+            if let Some(image_base) = i386_base {
+                // jmp dword [slot]: the slot's address, which the loader
+                // moves with the image.
+                let slot = u32::try_from(image_base + *slot_rva)
+                    .map_err(|error| int_context(error, "a 32-bit import slot's address exceeds u32"))?;
+                write_i386(&mut file[range], slot)?;
+                base_relocations.push((thunk_rva + 2, bald_pe_write_plan::IMAGE_REL_BASED_HIGHLOW));
+                continue;
+            }
+            write_import_thunk(&mut file[range], prepared.arm64, thunk_rva, *slot_rva)?;
         }
-        None => Vec::new(),
-    };
+    }
     // An ARM64EC image's tables are `bald_pe_arm64ec`'s to write.
     if let Some(idata_section) = prepared.idata_section.filter(|_| !prepared.arm64ec) {
         let idata = idata_section.id().index();

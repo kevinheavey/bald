@@ -413,7 +413,7 @@ include = ["bald_binary_read::endian::_", "bald_aarch64_encoding::_", "bald_coff
 uses = ["pe-delay-import"]
 shared = true
 cases = "FastCases"
-modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], FastStore = [], FastRelocs = ["apply_refines", "loaded_means", "one_more", "finish_counts"], IteratorStream = [], FieldLoop = ["fast_moves", "fields_each", "fields_moves"], CorrectionRows = ["corrections_written"], FinalSections = ["discard_exact", "final_fields"], FastFields = ["local_links", "wrapping_links", "address_stored"], FastThunks = ["load_run", "amd64_writes", "import_writes", "i386_writes", "check_writes"], ThunkJumps = ["amd64_jumps", "i386_jumps", "arm64_jumps"] }
+modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], FastStore = [], FastRelocs = ["apply_refines", "loaded_means", "one_more", "finish_counts"], IteratorStream = [], FieldLoop = ["fast_moves", "fields_each", "fields_moves"], CorrectionRows = ["corrections_written"], RangeStores = [], CorrectionExample = ["both_listed"], FieldLoopExample = ["three_listed"], FinalSections = ["discard_exact", "final_fields"], FastFields = ["local_links", "wrapping_links", "address_stored"], FastThunks = ["load_run", "amd64_writes", "import_writes", "i386_writes", "check_writes"], ThunkJumps = ["amd64_jumps", "i386_jumps", "arm64_jumps"] }
 
 [pe-write-image]
 roots = ["crate::jumps::write"]
@@ -422,7 +422,7 @@ labels = true
 arbitrary = true
 uses = ["pe-fast-reloc"]
 cases = "ImageJumpCases"
-modules = { Straight = [], IteratorStream = [], RangeStores = [], PeParts = [], ImageJumps = ["jumps_written"], ImageJumpCases = [], ImageJumpExample = ["both_written"] }
+modules = { Straight = [], IteratorStream = [], PeParts = [], RangeStores = [], ImageJumps = ["jumps_written"], ImageJumpCases = [], ImageJumpExample = ["both_written"] }
 
 [pe-local-imports]
 roots = ["crate::pointers::write"]
@@ -431,7 +431,7 @@ labels = true
 arbitrary = true
 uses = ["pe-fast-reloc"]
 cases = "LocalPointerCases"
-modules = { Straight = [], IteratorStream = [], RangeStores = [], PeParts = [], LocalPointers = ["pointers_written"], LocalPointerExample = ["both_written"] }
+modules = { Straight = [], IteratorStream = [], PeParts = [], RangeStores = [], LocalPointers = ["pointers_written"], LocalPointerExample = ["both_written"] }
 
 [pe-gnu-reach]
 roots = ["crate::overflows", "crate::apply_relative"]

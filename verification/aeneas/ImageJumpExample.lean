@@ -7,6 +7,8 @@ open PeBytes (raw)
 open RangeStores ImageJumps ImageJumpCases
 namespace ImageJumpExample
 set_option linter.unusedSimpArgs false
+set_option linter.unusedTactic false
+set_option linter.unreachableTactic false
 
 /-- A value whose content doesn't matter. -/
 syntax "blank" : tactic
@@ -87,7 +89,7 @@ theorem place_runs {n : Std.Usize} {who : Nat} {slot : Std.U64} (few : n.val < 2
 
 theorem put_runs {c : Slice Std.U8} {place slot : Std.U64} (room : 6 ≤ c.val.length) (small : 0x400000+slot.val < 2^32) :
     ∃ out, jumps.put c machine place slot = ok (.Ok true,out) := by
-  obtain ⟨sum,added,_,is⟩ := Straight.plus64 0x400000#u64 slot (by change 0x400000+slot.val ≤ _; scalar_tac)
+  obtain ⟨sum,added,wrap,is⟩ := Straight.plus64 0x400000#u64 slot (by change 0x400000+slot.val ≤ _; scalar_tac)
   have is : sum.val = 0x400000+slot.val := is
   obtain ⟨r,narrow,fits,_⟩ := Straight.result (core.convert.num.TryFromU32U64.try_from.step_spec sum)
   obtain ⟨v,rfl,_⟩ := fits (by scalar_tac)
@@ -102,7 +104,7 @@ theorem put_runs {c : Slice Std.U8} {place slot : Std.U64} (room : 6 ≤ c.val.l
     simp only [enough,ite_false,putU16,putU32,p1,p2,bind_ok]
   refine ⟨c2,?_⟩
   unfold jumps.put
-  simp [machine,added,narrow,wrote,core.result.Result.map_err,core.result.Result.Insts.CoreOpsTry.branch]
+  simp [machine,added,wrap,lift,narrow,wrote,core.result.Result.map_err,core.result.Result.Insts.CoreOpsTry.branch]
 
 def runs := jumps.write.closure.Insts.CoreOpsFunctionFnMutTuplePairUsizeShared5BStringResultTupleRangeUsizeU64U64Error
 def closure : jumps.write.closure := (20#usize,machine,prepared,text,addresses)
@@ -145,14 +147,14 @@ theorem loop_runs (xs : List (bstr.bstring.BString × Nat)) : ∀ (i) (file : Sl
       (by change range.start.val ≤ range.end.val; omega) (by change range.end.val ≤ file.val.length; omega))
     have wide : a.val.length = 6 := by have w : a.val.length = range.end.val-range.start.val := wide; omega
     obtain ⟨c,wrote⟩ := put_runs (c := a) (place := place) (slot := slot') (by omega) low
-    obtain ⟨site,sum,_⟩ := Straight.plus64 place 2#u64 (by change place.val+2 ≤ _; scalar_tac)
+    obtain ⟨site,sum,wrap,_⟩ := Straight.plus64 place 2#u64 (by change place.val+2 ≤ _; scalar_tac)
     obtain ⟨grown,push,are⟩ := push_runs moves (site,bald_pe_write_plan.IMAGE_REL_BASED_HIGHLOW) (by omega)
     have step : jumps.write_all_loop.body (core.iter.traits.iterator.IteratorMap (core.iter.traits.iterator.IteratorEnumerate
         (core.iter.traits.iterator.IteratorSliceIter bstr.bstring.BString)) runs) machine i file moves = ok (.cont (j',back c,grown)) := by
       unfold jumps.write_all_loop.body
       dsimp only
       rw [next]
-      simp [core.result.Result.Insts.CoreOpsTry.branch,cut,wrote,sum,push]
+      simp [core.result.Result.Insts.CoreOpsTry.branch,cut,wrote,sum,wrap,lift,push]
     obtain ⟨new,out,rest⟩ := ih j' (back c) grown (by rw [put]; simp [len]) left_ (fun y mem => has y (.tail _ mem)) (by rw [are]; simp; omega)
     exact ⟨new,out,(loop_cont step).trans rest⟩
 
