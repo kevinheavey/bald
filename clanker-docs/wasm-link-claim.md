@@ -326,8 +326,8 @@ does, also if a function has it as its `export_name`. `names_granted` in [WasmNa
 - A shared library has them.
 - `--export` asks, not `--entry`, and they have only weak references or options ignore missing exports.
 
-`Link.granted` gets `Walked.Roots.granted` from that. It leaves out names that only a shared library has: the claim wants an export for `--export=f`, but Bald and newer versions of wasm-ld
-export nothing then, and wasm-ld 18 refuses. What stays assumed is what the methods of `Exporting` say (`Holds`), and that the caller stops if it has errors.
+`Link.granted` gets `Walked.Roots.granted` from that. If only a shared library has a name that `--export` or `--entry` asks for, the claim wants no export (`Link.lent`):
+wasm-ld 23 and Bald then write none, though wasm-ld 18 refuses the link. What stays assumed is what the methods of `Exporting` say (`Holds`), and that the caller stops if it has errors.
 
 ### The order of the files
 

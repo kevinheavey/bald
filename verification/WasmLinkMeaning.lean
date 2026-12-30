@@ -713,11 +713,15 @@ def Link.asked (l : Link) (name : String) : List String :=
   | some (r, s) => l.namesOf r s
   | none => [name]
 
+/-- Whether only a shared library has a name. wasm-ld 23 exports nothing by it, and older versions refuse the link. -/
+def Link.lent (l : Link) (name : String) : Bool :=
+  l.supplied.contains name && !l.chosen.contains name && [SymbolKind.func, .global, .data, .table].all fun k => !l.makes k name
+
 /-- Names that must be exported. -/
 def Link.required (l : Link) : List String :=
-  l.options.memoryNames ++ l.options.entry.toList.flatMap l.asked ++
+  l.options.memoryNames ++ (l.options.entry.toList.filter fun n => !l.lent n).flatMap l.asked ++
   (if l.options.exportAll then ["__wasm_call_ctors"] else []) ++
-  (l.options.exports.filter (fun n => !l.absent n && (!l.options.ignoreExports || l.has n))).flatMap l.asked ++
+  (l.options.exports.filter (fun n => !l.absent n && !l.lent n && (!l.options.ignoreExports || l.has n))).flatMap l.asked ++
   (l.options.exportsIfDefined.filter l.has).flatMap l.asked ++
   l.rows.flatMap fun r => match l.symbol? r with
     | none => []
