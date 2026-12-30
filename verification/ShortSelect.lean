@@ -403,7 +403,7 @@ def redirect (wrapped : List (Name × Bool)) (o : Object) : Object := if isLibra
   let moves := fun (s : Symbol) => s.bind != 0 && s.place != 0 && renamed s.name != s.name
   { o with
     symbols := o.symbols.map (fun s => if s.bind == 0 || s.place != 0 then s else {s with name := renamed s.name, bind := bind s.name s.bind}) ++
-      o.symbols.map fun s => if moves s then { (default : Symbol) with name := renamed s.name, bind := bind s.name 1 } else default
+      o.symbols.mapIdx fun i s => if moves s && o.relocs.any (·.any (·.symbol == i)) then { (default : Symbol) with name := renamed s.name, bind := bind s.name 1 } else default
     relocs := o.relocs.map (·.map fun r => if moves o.symbols[r.symbol]! then {r with symbol := o.symbols.size + r.symbol} else r) }
 
 /-- The names that the command itself needs: the entry symbol, unless a shared library has none, and those of `-u`. -/
