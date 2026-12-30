@@ -10,11 +10,11 @@ open MachoLoadMixed (members objects)
 namespace MachoSelected
 
 /-- **The files of a job in the order of reading.** `read` are those of the command and its archives, and `now` the same files in the link, where unwind records have relocations. After them comes only
-the file that the Lean linker makes itself. `to_` says which file of the link each one is. -/
+files that the Lean linker makes itself. `to_` says which file of the link each one is. -/
 structure Ordered (j : Job) (lax : Bool) (read : List Candidate) (now : List ObjectFile) (to_ : Nat → Nat) : Prop where
   from_ : j.resolved.From lax now to_
   files : ∀ (i : Nat) c, read[i]? = some c → ∃ f g, c.file = .ok f ∧ now[i]? = some g ∧ f.explicit = .ok g
-  own : ∀ i, read.length ≤ i → i < now.length → j.resolved.made = some (to_ i)
+  own : ∀ i, read.length ≤ i → i < now.length → j.resolved.made = some (to_ i) ∨ ∃ g, now[i]? = some g ∧ g.path = "-alias"
 
 /-- The files of all pools, with their places on the command line. -/
 def line (pools : List (List Candidate)) : List Candidate := pools.flatten.zipIdx.map fun (c,place) => { c with place }
@@ -133,6 +133,7 @@ theorem chose_reads {rules : Rules} {j : Job} {names : List String} {r start cho
       subst this
       have at_ := last_ f e
       rw [List.getLast?_eq_getElem?,perm.length_eq,List.length_range,size,Nat.add_sub_cancel,Array.getElem?_toList] at at_
+      left
       rw [same,h.owned]
       change (if needs == {} then none else some (chosen.files.size-1)) = _
       rw [ite_eq_right (by simpa using some_),is,reorder_size perm,size,Nat.add_sub_cancel,Array.getD_eq_getD_getElem?,← size,ranks_are perm at_]
@@ -181,10 +182,10 @@ theorem Ordered.fits {l : Link} (job : l.job = j) {held : Nat → Held} (means :
     exact (objectOf_some hf).2.symm.trans (objectOf_some hg).2
   · rw [files] at hp
     obtain ⟨i,hi,rfl⟩ := o.from_.all f p hp
-    left
     rw [job]
-    refine o.own i (Nat.le_of_not_lt fun lt => ?_) (List.getElem?_eq_some_iff.mp hi).1
-    rw [object,o.object lt] at none_; cases none_
+    refine (o.own i (Nat.le_of_not_lt fun lt => ?_) (List.getElem?_eq_some_iff.mp hi).1).imp_right fun ⟨g,hg,path⟩ => ?_
+    · rw [object,o.object lt] at none_; cases none_
+    · rw [hi] at hg; cases hg; exact path
   · rw [object] at hf
     obtain ⟨lt,rfl⟩ := objectOf_some hf
     obtain ⟨f,g,read_,hg,run⟩ := o.files k _ (List.getElem?_eq_getElem lt)
@@ -198,7 +199,7 @@ theorem Ordered.fits {l : Link} (job : l.job = j) {held : Nat → Held} (means :
       omega
     · simp only [row]; exact means.numbered i
     · rw [← Array.getElem?_toList,is,List.getElem?_append_right (by simpa using le)] at at_
-      exact own s (List.mem_of_getElem? at_)
+      exact (own s (List.mem_of_getElem? at_)).1
 
 /-- So the proofs about names take these objects for those of the files. -/
 theorem Ordered.stands {held : Nat → Held} (means : ∀ (i : Nat) c f, read[i]? = some c → c.file = .ok f → (held i).Means f) {x : Selected} (object : x.object = objectOf to_ read.length)

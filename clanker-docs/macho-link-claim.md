@@ -449,7 +449,17 @@ Not proved yet:
 The Lean linker gives unwind records in `__eh_frame` relocations, and for those a file gets new symbols that only it sees. So a file of the link isn't quite what Bald read (`Held.Means`). `Held.Reads` in
 [MachoLinkGrown](../verification/MachoLinkGrown.lean) allows for that, and proofs about files of the link should use it.
 
-Left are that Bald's command gives the walk the same files, names and libraries, and links with `-alias`, for which the Lean linker makes an object that Bald doesn't have.
+**All steps together.** `selected_fits` in [MachoSelectedNames](../verification/aeneas/MachoSelectedNames.lean) gives `Selected.Fits` from what the proofs about reading, loading and names say, and `all_fit` in
+[MachoSelectedNamesExample](../verification/aeneas/MachoSelectedNamesExample.lean) goes through all of it for two objects with two aliases and a selector stub. What it still takes from elsewhere:
+
+- that the arguments give the walk the same files, names and libraries, and that the driver's loop does the [rounds](#loading-archive-members) of `Loop`;
+- that Bald's tables of definitions, tentative storage and libraries hold what is said of them (`Begins`): their entries come from threads and maps, each proved by itself;
+- what no compiler makes ([below](#which-definition-a-name-has)): objects with aliases of their own, or with labels that Bald ignores.
+
+Left out are links in which objects ask for a file that is loaded whole, or in which an archive has `_objc_msgSend`, and those in which a member replaces tentative storage (`load_overrides`). Aeneas can't translate the choice
+of these members as it is. Bald looks for them in each round and the Lean linker only at the end, so the two can choose differently if objects ask for more archives.
+
+Links with `-alias` are covered from the names on, but not by `chose_reads`: the Lean linker makes an object for the aliases, which Bald doesn't have.
 
 ### Which definition a name has
 

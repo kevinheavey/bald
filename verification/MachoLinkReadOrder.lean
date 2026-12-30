@@ -26,7 +26,7 @@ theorem ObjectFile.Grown.defines {g f : ObjectFile} (h : g.Grown f) : f.defines.
   rw [is,List.mapIdx_append,List.filterMap_append]
   refine (List.append_right_eq_self).mpr (List.filterMap_eq_nil_iff.mpr fun x hx => ?_)
   obtain ⟨i,lt,rfl⟩ := List.mem_mapIdx.mp hx
-  have : l[i].claim = none := by unfold Symbol.claim; rw [own _ (List.getElem_mem lt)]; rfl
+  have : l[i].claim = none := by unfold Symbol.claim; rw [(own _ (List.getElem_mem lt)).1]; rfl
   simp [this]
 
 theorem offers_congr {ss ts : List (Summary Claim)} (h : ss.map (·.offers) = ts.map (·.offers)) (n : String) : offersOf ss n = offersOf ts n := by

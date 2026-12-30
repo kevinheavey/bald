@@ -297,6 +297,8 @@ MachoNameChoiceExample = ["joined", "entered"]
 MachoSymbolsExample = ["listed", "cleared", "right", "stored"]
 MachoSelected = ["chose_reads", "Ordered.fits", "Ordered.stands"]
 MachoSelectedExample = ["chosen", "lone_fits"]
+MachoSelectedNames = ["selected_fits"]
+MachoSelectedNamesExample = ["all_fit"]
 
 # Hashes come from another crate and stay a parameter. The proofs assume that
 # they are SHA-256.

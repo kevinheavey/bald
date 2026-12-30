@@ -253,7 +253,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [138](#stream-138-webassembly-numbers) | Prove that Bald numbers functions, globals and types and places memory as the claim asks | Paused for ELF |
 | [139](#stream-139-reading-webassembly-links) | Prove that Bald reads the command line, archives and objects of a WebAssembly link as the Lean linker does. Each section of an object and its relocations are proved | Now |
 | [140](#stream-140-webassembly-startup-and-custom-sections) | Prove the startup code and custom sections of a WebAssembly module | Stopped for [ELF](#elf-first). Custom sections wait for 157 |
-| [141](#stream-141-the-claim-for-mach-o) | Prove that a Mach-O link by Bald is correct. [The claim](macho-link-claim.md) and its stages are stated, and the stage about optimization hints is proved | Now |
+| [141](#stream-141-the-claim-for-mach-o) | Prove that a Mach-O link by Bald is correct. [The claim](macho-link-claim.md) and its stages are stated. The stage about optimization hints is proved, and selection from the files to the names | Paused for ELF |
 | [142](#stream-142-the-claim-for-pecoff) | Prove that a PE/COFF link by Bald is correct. [The claim](pe-link-claim.md) and its stages are stated, and the headers stage is proved | Paused. Base relocations wait for 157, and the session helps there |
 | [143](#stream-143-pe-imports-and-exports) | Prove that Bald writes the imports and exports that a PE link asks for | Now |
 | [144](#stream-144-pe-selection) | Prove that Bald loads the library members and chooses the definitions that the PE claim asks for | Paused. Parts wait for 157 |
@@ -3922,16 +3922,27 @@ the first of a link: it needs no other stage.
 
 [Its records](macho-link-claim.md#balds-records) are read in one way by all streams (`MachoLinkBald`), and real links fit that reading.
 
-**Next:** stage A, selection. [Which archive members are loaded, and in what order](macho-link-claim.md#loading-archive-members) is proved for `extract` and `ordered::extract` (`round_is`, `round_line`).
+Work on this stream stopped on 2026-12-30 for [ELF](#elf-first).
 
-1. The driver gives them the names of the files. [What it has to pass is stated in names](macho-link-claim.md#loading-archive-members) (`driver_is`, `driver_line`), and their numbers are proved. So are
-   the names of each file (`names_searched`) and which names libraries hide (`hides_is`), and the lists made from them (`passes_hold`, `line_holds`).
-   Any number of rounds of loading gives the same as one (`loop_is`). That the driver's loop does such rounds is read, not proved.
-   What is loaded is [`Selected.Fits`](macho-link-claim.md#from-loading-to-the-later-steps), apart from the names (`chose_reads`, `Ordered.fits`). Left is that the arguments give the walk the same files, names and libraries.
-2. `load_overrides` loads members for tentative names (`Choosing.improve`). `extract_is` covers its part of `extract`, and links where it finds none are covered (`run_idle`).
-3. `resolve` in `bald-macho-symbol-plan`. [What each name means is proved](macho-link-claim.md#which-definition-a-name-has), from the rows of the objects to `Selected.Fits.names`, and which library a name comes from. So is
-   what the table of definitions holds before the aliases (`tables_hold`). [The order in which libraries are searched](macho-link-claim.md#which-library-a-name-comes-from) follows Apple's linker, and its levels are proved (`order_is`). Left are the rounds around them, for which Aeneas needs a fix
-   (stream 157). Aliases in objects (`N_INDR`) and labels that Bald ignores stay assumptions, since no compiler makes them.
+**Stage A, selection,** is proved from the files to the names: `selected_fits` gives [`Selected.Fits`](macho-link-claim.md#from-loading-to-the-later-steps) for a whole link. It joins these parts:
+
+- [Which archive members are loaded, and in what order](macho-link-claim.md#loading-archive-members): each call of `extract` or `ordered::extract` (`round_is`, `round_line`), any number of rounds (`loop_is`), and
+  that the Lean linker's run is one of these for every command (`jobOf_ends`, `chose_reads`).
+- What the driver passes to them: [names](macho-link-claim.md#loading-archive-members) (`driver_is`, `driver_line`), their numbers, the names of each file (`names_searched`), which names libraries hide (`hides_is`), and the lists made
+  from them (`passes_hold`, `line_holds`).
+- [What each name means](macho-link-claim.md#which-definition-a-name-has), from the rows of the objects to the tables before and after the aliases (`listed_is`, `tables_hold`, `right_is`, `names_fit`).
+
+**Next:**
+
+1. That the arguments give the walk the same files, names and libraries, with stream 150. That is where `Plain` and the first run of `loop_is` come from.
+2. That Bald's tables hold what `Begins` says. Each entry is proved (`choice_is`, `all_is`, `library_is`); left is that the threads and maps in `resolve` of `bald-macho-symbol-plan` keep them.
+3. [The order in which libraries are searched](macho-link-claim.md#which-library-a-name-comes-from): its levels are proved (`order_is`). Left are the rounds around them in `order` of `bald-macho-library-search`. Aeneas stops there with
+   an internal error, which stream 157 has.
+4. `load_overrides`, which loads members for tentative names (`Choosing.improve`). `extract_is` covers its part of `extract`, and links where it finds none are covered (`run_idle`). Aeneas can't translate its choice of members as it is.
+5. An archive's own `_objc_msgSend`: the Lean linker loads it after everything else, and Apple's linker and Bald [at the first call](macho-link-claim.md#loading-archive-members). Only the order of files differs. The Lean linker should
+   follow Apple's.
+
+Read, not proved: that the driver's loop does the rounds of `Loop`. Aliases in objects (`N_INDR`) and labels that Bald ignores stay assumptions, since no compiler makes them.
 
 **The other stages.** Each needs only its own statement in [MachoLinkStages](../verification/MachoLinkStages.lean). They meet in the records of [MachoLinkBald](../verification/MachoLinkBald.lean): `Selected` for
 what is read and chosen, `Assigned` for addresses. D to H are streams 150 to 154, B is stream 155 and C is stream 156.

@@ -88,7 +88,7 @@ theorem rowOf_is {h : Held} {k j : Nat} (at_ : h.number k = some j) : rowOf h j 
 theorem symbol_row (objs : Objects x read to_ held sym) {i j o : Nat} {p : ObjectFile} {s : Symbol} (hp : read[i]? = some p) (ob : x.object (to_ i) = some o) (hs : p.symbols[j]? = some s) (ext : s.external = true) :
     ∃ k r y, (held o).number k = some j ∧ (held o).rows[k]? = some r ∧ sym o k = some y ∧ MachoNameKinds.Same y r ∧ r.stab = false ∧ readSymbol r (held o).sections.toArray = .ok s ∧ r.name = s.name := by
   have means := objs.means i p o hp ob
-  obtain ⟨k,hk⟩ := means.numbered hs ext
+  obtain ⟨k,hk⟩ := means.numbered hs (.inl ext)
   obtain ⟨_,r,hr,stab,_⟩ := numbering_kept (number_iff.mp hk)
   obtain ⟨y,hy⟩ := Option.isSome_iff_exists.mp (objs.long o k r hr)
   obtain ⟨r',hr',same,_⟩ := (objs.rows o k y).mp hy
