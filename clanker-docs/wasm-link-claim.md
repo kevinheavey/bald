@@ -320,10 +320,8 @@ The walk doesn't check that a reference has a meaning, and `Keeps` doesn't ask f
 (`Link.Contents`). **Still open, for stream 135:** the proof of these stages assumes it (`Read.claims` in [WasmPatchContents](../verification/aeneas/WasmPatchContents.lean)). Bald reports undefined names after the walk, and
 relocations that can't be done when it writes the field.
 
-A required name that no symbol has can be the linker's own. Otherwise it is the `export_name` of a function, and that function has to be marked (`Marks.exports_other`,
-`Walked.Roots.renamed`). `walk` queues it in a loop that is not translated.
-
-**Not proved yet:** that loop.
+`--entry` and `--export` can ask for a name that no symbol has. If it is the linker's own, nothing has to be marked for it (`Marks.exports_made`). Bald refuses any other, as wasm-ld
+does, also if a function has it as its `export_name` (`Exporting::missing`). `Walked.Roots.granted` assumes that, since `missing` is not translated.
 
 ### The order of the files
 

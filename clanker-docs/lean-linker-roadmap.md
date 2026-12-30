@@ -3638,8 +3638,8 @@ marks what the ordered one would (`jobs_exact`).
 
 **Next:**
 
-1. A function whose `export_name` an option asks for, if no symbol has that name (`Walked.Roots.renamed`). `walk` queues it in the loop over `Object::exports`.
-2. The premises that the other streams owe: `Reads`, `Numbered` and `Mirrors` (139), `Owns` and those of `asked_exact` (131).
+1. The premises that the other streams owe: `Reads`, `Numbered` and `Mirrors` (139), `Owns` and those of `asked_exact` (131). Then join them.
+2. `Walked.Roots.granted`: Bald refuses `--entry` and `--export` of a name that nothing defines. That is `Exporting::missing` in `bald_wasm_gc_roots`.
 
 **Done when** the stage is proved about Bald, given the chosen files and definitions.
 
