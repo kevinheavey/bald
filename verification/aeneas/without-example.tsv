@@ -706,6 +706,7 @@ shared	merge-radix	RadixSlots	RadixSlots.table	138
 shared	output-patch-validate	FieldRestore	FieldRestore.field_exact	later
 shared	output-patch-validate	PlanSections	PlanSections.resized_fields	later
 shared	output-patch-windows	PatchedFile	PatchedFile.one_exact	later
+shared	output-patch-windows	PlanWholeExample	PlanWholeExample.applies	guard
 shared	output-prepare-ranges	RangeCuts	RangeCuts.rest_cover	133
 shared	output-prepare-ranges	RangeCuts	RangeCuts.rest_ordered	133
 shared	output-prepare-ranges	RangeCuts	RangeCuts.subtracted	133
