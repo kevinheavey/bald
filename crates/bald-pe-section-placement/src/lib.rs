@@ -1,9 +1,8 @@
 use anyhow::Result;
 use bald_coff::CoffObject;
 use bald_coff_types::IMAGE_SCN_CNT_UNINITIALIZED_DATA;
-use bald_parallel_write::SharedMut;
 use bald_pe_icf_types::folds::Folds;
-use bald_pe_placements::{Placements, Slots};
+use bald_pe_placements::Writers;
 use bald_pe_section_offsets::{Needs, is_by_output, offsets_by_output, offsets_in_turn};
 use bald_pe_section_plan::{DefaultMerges, Discovered, SectionPlan, attributes::Overrides};
 use bald_pe_write_plan::Placement;
@@ -159,15 +158,10 @@ pub fn place_with_roots<'a>(
         })
     };
     drop(needs);
-    let writers: Vec<_> = placements.iter_mut().map(Writer::of).collect();
+    let writers = Writers::of(placements);
     par.iter(&**contributions).zip(offsets).for_each(|(&(input, out, _), off)| {
-        let Writer { slots, stored } = &writers[input.object().index()];
-        let slot = slots.get(input.section().index()).expect("a contribution has a placement");
-        assert!(slot < stored.len());
-        // SAFETY: discovery lists each input section once, so each slot has
-        // one writer, and the index is in bounds.
-        let placement = unsafe { &mut *stored.as_mut_ptr().add(slot) };
-        (placement.out, placement.off) = (out, off);
+        // SAFETY: discovery lists each input section once.
+        unsafe { writers.place(input, out, off) };
     });
     // Folded inputs are not contributions; each takes its representative's
     // placement, read before any is written.
@@ -179,14 +173,10 @@ pub fn place_with_roots<'a>(
             ..placements[representative.object().index()][representative.section().index()]
         })
         .collect();
-    let writers: Vec<_> = placements.iter_mut().map(Writer::of).collect();
+    let writers = Writers::of(placements);
     par.iter(&folds).zip(folded).for_each(|(&(input, _), placement)| {
-        let Writer { slots, stored } = &writers[input.object().index()];
-        let slot = slots.get(input.section().index()).expect("a folded section has a placement");
-        assert!(slot < stored.len());
-        // SAFETY: each folded input is removed once, so each slot
-        // has one writer, and the index is in bounds.
-        unsafe { stored.write(slot, placement) };
+        // SAFETY: each folded input is removed once.
+        unsafe { writers.write(input, placement) };
     });
 
     let word = gnu_idata.is_some().then_some(import_word);
@@ -212,18 +202,5 @@ fn attribute_conflicts(plan: &mut SectionPlan<'_>) {
             let found = format!("{chars:08X} and {:08X}", section.chars);
             plan.warnings.push(format!("multiple '{name}' sections found with different attributes ({found})").into());
         }
-    }
-}
-
-/// One object's placements, for several threads to write different ones.
-struct Writer<'p> {
-    slots: &'p Slots,
-    stored: SharedMut<'p, Placement>,
-}
-
-impl<'p> Writer<'p> {
-    fn of(placements: &'p mut Placements) -> Self {
-        let (slots, stored) = placements.stored_mut();
-        Self { slots, stored: SharedMut::new(stored) }
     }
 }
