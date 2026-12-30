@@ -25,7 +25,8 @@ kernel and the unwinder can read it ([`Facts`](macho-image-check.md) and [`Valid
   no other image sees and whose address nothing takes but calls (`unseen`). A Swift function needs no address of its own unless
   Objective-C calls it. Such functions can share an exception table.
 - Calls and loads go through any cell, stub or thunk that leads to the right symbol. A definition that dyld may replace by another image's is only used that way.
-- The program starts at its entry point. Initializers and terminators run once each, in order.
+- The program starts at its entry point, also if that is a weak function of its own that another image may define: Apple's linkers and Bald
+  start there, and LLD at a stub (`Enters`). Initializers and terminators run once each, in order.
 - Other images find the names that the command says, and what these mean. dyld learns which definitions replace a library's weak ones.
 - The unwinder finds each function's record, personality function and exception table.
 - Libraries, in the order of the command, run paths, platform, file type, stack size and signature are those that the command asks for.

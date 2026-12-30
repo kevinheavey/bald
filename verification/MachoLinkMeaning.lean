@@ -556,7 +556,7 @@ def runs (type : Nat) : List (Piece × Nat × Fixup) :=
         (p.fixups.toList.mergeSort fun a b => a.offset ≤ b.offset).map (p,file,·) else []
     | none => []
 
-/-- The names that kept pieces, initializers and the unwind records of functions refer to. -/
+/-- The names that kept pieces, initializers and the unwind records of functions refer to, and that of a program's entry point. -/
 def uses (im : Image) : List String :=
   let name (r : Referent) : Option String := match r with
     | .global name => some name
@@ -569,7 +569,8 @@ def uses (im : Image) : List String :=
   ((l.runs 9 ++ l.runs 0xa).flatMap fun f => match f.2.2.target with
     | .symbol k => (name (l.job.resolved.referent f.2.1 k)).toList ++ (l.via f.2.1 k).toList
     | _ => []) ++
-  l.pieces.functions.toList.filterMap fun f => f.personality.bind name
+  (l.pieces.functions.toList.filterMap fun f => f.personality.bind name) ++
+  if l.job.options.kind = .program then (name (l.job.resolved.named l.job.options.entry)).toList else []
 
 /-- **Pointers.** dyld is asked for the addresses that the fields need. -/
 structure Pointers (x : Seen) (im : Image) : Prop where
@@ -716,12 +717,17 @@ instance decAlong (r : α → β → Prop) [∀ a b, Decidable (r a b)] : ∀ as
   | _ :: as, _ :: bs => have := decAlong r as bs; inferInstanceAs (Decidable (_ ∧ _))
   | [], _ :: _ | _ :: _, [] => .isFalse id
 
+/-- Where a program starts is the definition of its entry point, or leads there. Its own definition will do even if it is weak, as in Apple's linkers. -/
+def Enters (x : Seen) (im : Image) (r : Referent) (a : Nat) : Prop := l.address im x.view.base r = some a ∨ l.Leads x im r 3 a
+
+instance (x : Seen) (im : Image) (r : Referent) (a : Nat) : Decidable (l.Enters x im r a) := inferInstanceAs (Decidable (_ ∨ _))
+
 /-- **Startup.** The program starts where the command says, and its initializers run in order, once each. -/
 structure Starting (x : Seen) (im : Image) : Prop where
   entry : match x.view.entry with
     | none => l.job.options.kind ≠ .program
     | some (.main a stack) => l.job.options.kind = .program ∧ stack = l.job.options.stack ∧
-      l.Leads x im (l.job.resolved.named l.job.options.entry) 3 a
+      l.Enters x im (l.job.resolved.named l.job.options.entry) a
     | some (.thread _) => False
   begins : Along (fun f ws => ws ∈ l.starts x im f ∨ l.Through x im f ws) (l.runs 9) (called x 9)
   ends : Along (fun f ws => ws ∈ l.starts x im f) (l.runs 0xa) (called x 0xa)

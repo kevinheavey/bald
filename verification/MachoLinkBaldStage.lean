@@ -49,7 +49,7 @@ theorem uses_site {l : Link} {x : Seen} {im : Image} {places} {z file : Nat} {q 
   simp only [List.mem_append]
   cases h with
   | entry _ runs _ _ =>
-    refine .inl (.inr (List.mem_flatMap.mpr ⟨_,runs,?_⟩))
+    refine .inl (.inl (.inr (List.mem_flatMap.mpr ⟨_,runs,?_⟩)))
     simp only [target]
     rcases ref with ref | ref <;> simp [ref]
   | @field i h =>
@@ -60,7 +60,7 @@ theorem uses_site {l : Link} {x : Seen} {im : Image} {places} {z file : Nat} {q 
       · have : l.pieces.all[i]! = default := by simp [Nat.not_lt.mpr ge]
         rw [this] at mem
         cases (show (q,k) ∈ ([] : List (Fixup × Nat)) from mem)
-    refine .inl (.inl ?_)
+    refine .inl (.inl (.inl ?_))
     refine List.mem_flatMap.mpr ⟨i,List.mem_range.mpr bound,?_⟩
     simp only [here_,Option.isNone_some,Bool.false_eq_true,ite_false,h.file,Option.toList_some,List.flatMap_cons,List.flatMap_nil,List.append_nil]
     refine List.mem_flatMap.mpr ⟨q,?_,?_⟩
