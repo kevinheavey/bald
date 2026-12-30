@@ -98,7 +98,7 @@ impl<'tcx> Tr<'tcx> {
                 .extend(def.all_fields().map(|f| self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args)))),
             ty::Adt(def, args) => match self.path(def.did()).as_str() {
                 "std::sync::atomic::Atomic" => most = Shares::Changes,
-                "std::sync::Mutex" => {
+                "std::sync::Mutex" if self.cell_lock(t).is_none() => {
                     most = Shares::Changes;
                     parts.push(args.type_at(0));
                 }
@@ -464,19 +464,21 @@ impl<'tcx> Cx<'_, 'tcx> {
 
     /// Blood asks that each task is used up exactly once.
     fn joined_once(&self, var: HirId, span: Span) -> R<()> {
+        if self.used_once(var) {
+            return Ok(());
+        }
+        no(span, "a thread that is not joined exactly once by its name, on every path")
+    }
+
+    /// Whether a variable is named once, on every path and by no closure.
+    pub fn used_once(&self, var: HirId) -> bool {
         let is = |e: ExprId| matches!(self.thir[e].kind, ExprKind::VarRef { id } if id.0 == var);
         let uses: Vec<ExprId> = self.thir.exprs.indices().filter(|&e| is(e)).collect();
         let captured = self.thir.exprs.iter().any(|e| match &e.kind {
             ExprKind::Closure(clo) => clo.upvars.iter().any(|&u| self.under(u).iter().any(|&e| is(e))),
             _ => false,
         });
-        let [one] = uses[..] else {
-            return no(span, "a thread that is not joined exactly once by its name");
-        };
-        if captured || self.sometimes(one) {
-            return no(span, "a thread that is joined on some paths only");
-        }
-        Ok(())
+        matches!(uses[..], [one] if !captured && !self.sometimes(one))
     }
 
     /// The call that a thread runs, and what it gives.

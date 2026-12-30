@@ -31,7 +31,7 @@ impl<'tcx> Tr<'tcx> {
         self.once_of(t).filter(|&inner| !self.by_value(inner) || inner.is_ref() || self.holds_view(inner))
     }
 
-    /// Whether such a cell is in a value itself, or in a part of it.
+    /// Whether such a cell, or a lock that is one, is in a value itself, or in a part of it.
     pub fn has_boxed_once(&self, t: Ty<'tcx>) -> bool {
         self.part_boxed_once(t, &mut Vec::new())
     }
@@ -42,10 +42,11 @@ impl<'tcx> Tr<'tcx> {
         }
         seen.push(t);
         self.boxed_once(t).is_some()
+            || self.cell_lock(t).is_some()
             || match t.kind() {
                 ty::Ref(_, t, _) | ty::Slice(t) | ty::Array(t, _) => self.part_boxed_once(*t, seen),
                 ty::Tuple(ts) => ts.iter().any(|t| self.part_boxed_once(t, seen)),
-                ty::Adt(def, args) if def.did().is_local() => def.all_fields().any(|f| {
+                ty::Adt(def, args) if def.did().is_local() => self.kept_fields(*def).any(|f| {
                     let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
                     self.part_boxed_once(field, seen)
                 }),
@@ -110,21 +111,35 @@ impl<'tcx> Tr<'tcx> {
             return false;
         }
         let mut called = Vec::new();
+        let env = ty::TypingEnv::post_analysis(self.tcx, def);
         self.each_body(def, &mut |thir| {
             for e in &thir.exprs {
-                if let ExprKind::Call { ty, .. } = e.kind
-                    && let ty::FnDef(def, _) = *ty.kind()
+                if let ExprKind::Call { ty, args, .. } = &e.kind
+                    && let ty::FnDef(callee, generic) = *ty.kind()
                 {
-                    called.push((def, e.ty));
+                    let of = args.first().map(|&a| thir[a].ty.peel_refs());
+                    let shared = of.is_some_and(|t| self.is_shared_map(t));
+                    // `Deref::deref` is the one of the type.
+                    let found = ty::Instance::try_resolve(self.tcx, env, callee, generic.skip_binder());
+                    let found = found.ok().flatten().map_or(callee, |f| f.def_id());
+                    called.push((found, e.ty, shared));
                 }
             }
         });
-        let known = called.into_iter().any(|(callee, given)| {
+        let known = called.into_iter().any(|(callee, given, shared)| {
+            if shared && self.path(callee).ends_with("deref") {
+                self.map_lent.insert(def);
+                return true;
+            }
             if self.borrows_once(callee) {
                 let of = given.walk().filter_map(|a| a.as_type()).find(|t| t.is_ref());
                 return of.is_some_and(|t| !t.peel_refs().is_scalar());
             }
-            self.lends_once(callee)
+            let lends = self.lends_once(callee);
+            if self.map_lent.contains(&callee) {
+                self.map_lent.insert(def);
+            }
+            lends
         });
         self.once_lent.insert(def, known);
         known
@@ -184,7 +199,7 @@ impl<'tcx> Tr<'tcx> {
     }
 }
 
-fn words(text: &str) -> impl Iterator<Item = &str> {
+pub fn words(text: &str) -> impl Iterator<Item = &str> {
     text.split(|c: char| !c.is_alphanumeric() && c != '_' && c != '.').filter(|w| !w.is_empty())
 }
 

@@ -3,7 +3,8 @@
 //! A `Duration` and an `Instant` are nanoseconds in a `u64`, a `SystemTime`
 //! those since 1970 in an `i64`, as Blood's own `Timestamp` has them.
 
-use rustc_middle::thir::ExprId;
+use rustc_hir::def_id::DefId;
+use rustc_middle::thir::{ExprId, ExprKind};
 use rustc_middle::ty::consts::ConstExt;
 use rustc_middle::ty::{self, Ty};
 use rustc_span::Span;
@@ -114,12 +115,48 @@ impl<'tcx> Cx<'_, 'tcx> {
                 self.needs.insert("std.sys.Fs");
                 format!("rs.File.sync_all({x})")
             }
+            ("write_at", 3) => {
+                let texts =
+                    self.operands(&args[1..], |cx, _, e| if cx.et(e).is_ref() { cx.bytes_of(e) } else { cx.val(e) })?;
+                self.needs.insert("std.sys.Fs");
+                format!("rs.File.write_at({x}, {}, {})", texts[0], texts[1])
+            }
             ("read_at", 3) => {
                 let into = self.mut_place(args[1])?;
                 let at = self.val(args[2])?;
                 let into = if into.ends_with(']') { into } else { format!("{into}[..]") };
                 self.needs.insert("std.sys.Fs");
                 format!("rs.File.read_at({x}, mut {into}, {at})")
+            }
+            _ => return Ok(None),
+        }))
+    }
+
+    /// Functions on files that are passed by their name.
+    pub fn host_item(&mut self, def: DefId, name: &str, args: &[(String, Ty<'tcx>)], span: Span) -> R<Option<String>> {
+        let [(x, t)] = args else { return Ok(None) };
+        if self.tr.tcx.crate_name(def.krate) != rustc_span::sym::std {
+            return Ok(None);
+        }
+        Ok(Some(match name {
+            "File::open"
+            | "File::create"
+            | "File::create_new"
+            | "fs::read"
+            | "fs::read_to_string"
+            | "fs::metadata"
+            | "fs::symlink_metadata"
+            | "fs::read_dir"
+            | "fs::remove_file"
+            | "fs::remove_dir_all"
+            | "fs::create_dir"
+            | "fs::create_dir_all" => {
+                let bytes = self.name_bytes(x, *t, span)?;
+                self.needs.insert("std.sys.Fs");
+                format!("rs.{}({bytes})", name.trim_start_matches("fs::").replace("::", "."))
+            }
+            "Metadata::is_file" | "Metadata::is_dir" | "Metadata::len" => {
+                format!("rs.{}({})", name.replace("::", "."), x.trim_start_matches("move "))
             }
             _ => return Ok(None),
         }))
@@ -211,6 +248,35 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let mode = mode.trim_start_matches("move ");
                 self.needs.insert("rs.Mode");
                 format!("rs.set_permissions({name}, {mode})")
+            }
+            ("fs", "copy") => {
+                let names = self.name_args(args, |cx, _, e| cx.name_of(e))?;
+                self.needs.insert("std.sys.Fs");
+                self.needs.insert("std.os.Libc");
+                format!("rs.copy({})", names.join(", "))
+            }
+            ("fs", "remove_dir") => {
+                let name = self.name_of(args[0])?;
+                self.needs.insert("std.sys.Fs");
+                format!("rs.remove_dir({name})")
+            }
+            (_, "is_fifo" | "is_socket" | "is_block_device" | "is_char_device") if owner == "FileTypeExt" => {
+                // Blood's kind has one name for them all, so the mode is asked.
+                let mut of = self.borrowed_arg(args[0]);
+                while let ExprKind::Deref { arg } | ExprKind::Borrow { arg, .. } = &self.thir[of].kind {
+                    of = self.peel(*arg);
+                }
+                let Some((_, whole)) = self.lookup_call(of).filter(|(name, _)| name == "Metadata::file_type") else {
+                    return no(span, format!("`{name}` of what is not `file_type()`"));
+                };
+                let x = self.steady(whole[0])?;
+                let kind = match method {
+                    "is_fifo" => 0o010000,
+                    "is_socket" => 0o140000,
+                    "is_block_device" => 0o060000,
+                    _ => 0o020000,
+                };
+                format!("{}.mode & {} == {kind}", atom(&x), 0o170000)
             }
             ("fs", "hard_link") => {
                 let names = self.name_args(args, |cx, _, e| cx.name_of(e))?;

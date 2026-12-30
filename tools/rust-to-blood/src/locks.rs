@@ -3,6 +3,11 @@
 //! Blood's lock lends its value to a block, `m.with { mut value => .. }`. So a guard that a `let`
 //! takes is that block, up to the end of the Rust block that the guard lives in. A lock must be
 //! used up on every path: `host.rs` ends one like an open file, at each exit of its block.
+//!
+//! That makes all that holds a lock linear too. Where this gets a function refused, the package is
+//! translated again with locks of that type as `rs.Lock`, a cell with the number of a `std.hot`
+//! box. A guard takes the value out and puts it back at the end of its block. Blood lets no task
+//! have such a cell, so it is only for locks that threads don't share.
 use crate::exprs::{Cx, Var, braces};
 use crate::host::Dropped;
 use crate::tr::{R, Tr, no};
@@ -27,11 +32,56 @@ impl<'tcx> Tr<'tcx> {
         (self.path(def.did()) == "std::sync::Mutex").then(|| args.type_at(0))
     }
 
+    /// `T` of a lock that is a cell.
+    pub fn cell_lock(&self, t: Ty<'tcx>) -> Option<Ty<'tcx>> {
+        self.lock_of(t).filter(|&inner| self.cells.contains(&self.tcx.erase_and_anonymize_regions(inner)))
+    }
+
+    /// Note which locks a value has that must be dropped. If it is refused, they can be the reason.
+    pub fn note_locks(&self, t: Ty<'tcx>) {
+        let mut found = Vec::new();
+        self.locks_in(t, &mut Vec::new(), &mut found);
+        *self.linear.borrow_mut() = found;
+    }
+
+    fn locks_in(&self, t: Ty<'tcx>, seen: &mut Vec<Ty<'tcx>>, found: &mut Vec<Ty<'tcx>>) {
+        if seen.contains(&t) {
+            return;
+        }
+        seen.push(t);
+        if let Some(inner) = self.lock_of(t) {
+            if self.cell_lock(t).is_none() && !self.refers(inner) && !self.holds_view(inner) {
+                found.push(self.tcx.erase_and_anonymize_regions(inner));
+            }
+            return;
+        }
+        match t.kind() {
+            ty::Tuple(ts) => ts.iter().for_each(|t| self.locks_in(t, seen, found)),
+            ty::Array(t, _) | ty::Slice(t) => self.locks_in(*t, seen, found),
+            ty::Closure(_, args) => args.as_closure().upvar_tys().iter().for_each(|t| self.locks_in(t, seen, found)),
+            ty::Adt(def, args) => {
+                for f in def.all_fields() {
+                    let of = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+                    self.locks_in(of, seen, found);
+                }
+                args.types().for_each(|t| self.locks_in(t, seen, found));
+            }
+            _ => {}
+        }
+    }
+
+    /// The locks because of which something was refused.
+    pub fn refused_locks(&mut self, error: &str) {
+        if error.contains("must be dropped") {
+            self.wanted.extend(self.linear.borrow().iter().copied());
+        }
+    }
+
     /// Whether there is a lock in a value itself, and not only behind a reference. Rust's own locks
     /// need no drop on Linux.
     pub fn owns_lock(&self, t: Ty<'tcx>, seen: &mut Vec<Ty<'tcx>>) -> bool {
         if self.lock_of(t).is_some() {
-            return true;
+            return self.cell_lock(t).is_none();
         }
         match t.kind() {
             ty::Tuple(ts) => ts.iter().any(|t| self.owns_lock(t, seen)),
@@ -43,7 +93,7 @@ impl<'tcx> Tr<'tcx> {
                     return false;
                 }
                 seen.push(t);
-                def.all_fields().any(|f| {
+                self.kept_fields(*def).any(|f| {
                     let of = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
                     self.owns_lock(of, seen)
                 })
@@ -60,7 +110,18 @@ impl<'tcx> Tr<'tcx> {
         if self.dropped(inner) != Dropped::Never {
             return no(span, format!("a lock of `{inner}`, which must be dropped"));
         }
+        if self.cells.contains(&self.tcx.erase_and_anonymize_regions(inner)) {
+            return Ok(format!("rs.Lock<{}>", self.kept_in(inner, span)?.0));
+        }
         Ok(format!("Mutex<{}>", self.ty(inner, span)?))
+    }
+
+    /// What the box of a cell holds, and whether it has none for `None`.
+    fn kept_in(&mut self, inner: Ty<'tcx>, span: Span) -> R<(String, bool)> {
+        match inner.kind() {
+            ty::Adt(_, args) if self.adt_is(inner, "Option") => Ok((self.ty(args.type_at(0), span)?, true)),
+            _ => Ok((self.ty(inner, span)?, false)),
+        }
     }
 
     /// Whether a function calls a closure that it is given while it holds a lock. Blood lends the
@@ -119,7 +180,14 @@ impl<'tcx> Cx<'_, 'tcx> {
     pub fn lock_call(&mut self, e: ExprId, name: &str, args: &[ExprId], span: Span) -> R<Option<String>> {
         if let Some((method, lock)) = self.unpoisoned(e) {
             return match method.as_str() {
-                "into_inner" => Ok(Some(format!("Mutex.into_inner({})", self.val(lock)?))),
+                "into_inner" => {
+                    let Some(inner) = self.tr.cell_lock(self.et(lock)) else {
+                        return Ok(Some(format!("Mutex.into_inner({})", self.val(lock)?)));
+                    };
+                    let (of, optional) = self.tr.kept_in(inner, span)?;
+                    let how = if optional { "into_option" } else { "into_inner" };
+                    Ok(Some(format!("rs.Lock.{how}<{of}>({})", self.val(lock)?)))
+                }
                 _ => no(span, format!("`Mutex::{method}`, but for a guard that a `let` keeps to the end of its block")),
             };
         }
@@ -156,10 +224,18 @@ impl<'tcx> Cx<'_, 'tcx> {
     pub fn debug_lock(&mut self, inner: Ty<'tcx>, span: Span) -> R<()> {
         let plain = self.debug_line("value", inner, "false", "text", span)?;
         let pretty = self.debug_line("value", inner, "true", "text", span)?;
+        let shown = format!("if alternate {{\n{pretty}\n}} else {{\n{plain}\n}}");
+        let looked = if self.tr.cells.contains(&self.tr.tcx.erase_and_anonymize_regions(inner)) {
+            let (taken, back) = self.lock_lent("x", "value", inner, span)?;
+            format!("if rs.Lock.is_held(x) {{ text = \"\\\"<locked>\\\"\" }} else {{\n{taken}\n{shown}\n{back}\n}}")
+        } else {
+            format!(
+                "let seen = x.try_with {{ mut value => {shown} }}\nif seen is .None {{ text = \"\\\"<locked>\\\"\" }}"
+            )
+        };
         for line in [
             "let text: str = \"\"".to_owned(),
-            format!("let seen = x.try_with {{ mut value => if alternate {{\n{pretty}\n}} else {{\n{plain}\n}} }}"),
-            "if seen is .None { text = \"\\\"<locked>\\\"\" }".into(),
+            looked,
             "if alternate {\nstd.text.push(mut out, \"Mutex {\\n\")\nrs.push_indented(mut out, \"data: \", text)"
                 .into(),
             "rs.push_indented(mut out, \"poisoned: \", \"false\")\nstd.text.push(mut out, \"    ..\\n}\")".into(),
@@ -172,8 +248,25 @@ impl<'tcx> Cx<'_, 'tcx> {
     }
 
     pub fn lock_made(&mut self, inner: Ty<'tcx>, value: &str, span: Span) -> R<String> {
-        self.tr.lock_type(inner, span)?;
+        let made = self.tr.lock_type(inner, span)?;
+        if made.starts_with("rs.") {
+            let (of, optional) = self.tr.kept_in(inner, span)?;
+            let value = if optional { value.to_owned() } else { format!(".Some({value})") };
+            return Ok(format!("rs.Lock.new<{of}>({value})"));
+        }
         Ok(format!("Mutex.new<{}>({value})", self.tr.ty(inner, span)?))
+    }
+
+    /// The statements that take the value of the lock `cell` out, and put it back.
+    fn lock_lent(&mut self, cell: &str, name: &str, inner: Ty<'tcx>, span: Span) -> R<(String, String)> {
+        let (of, optional) = self.tr.kept_in(inner, span)?;
+        let shown = self.tr.ty(inner, span)?;
+        let (how, back) =
+            if optional { ("take", format!("move {name}")) } else { ("value", format!(".Some(move {name})")) };
+        Ok((
+            format!("let {name}: {shown} = rs.Lock.{how}<{of}>({cell})"),
+            format!("rs.Lock.back<{of}>({cell}, {back})"),
+        ))
     }
 
     /// The lock of `let guard = lock.lock().unwrap()`, and the variable.
@@ -221,6 +314,24 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
         let name = self.fresh(&hint);
         self.vars.insert(var, Var::Text(name.clone()));
+        if let Some(inner) = self.tr.cell_lock(self.et(lock).peel_refs()) {
+            if place.ends_with(')') || place.contains('{') {
+                return no(span, "a lock that is no place");
+            }
+            let cell = self.settled_place(&place)?;
+            let (taken, back) = self.lock_lent(&cell, &name, inner, span)?;
+            self.push(taken);
+            self.refills.push((self.loops.len(), back));
+            self.statements(after)?;
+            return Ok(Some(match tail {
+                Some(e) if t.is_none() => {
+                    self.discard(e)?;
+                    None
+                }
+                Some(e) => Some(self.val(e)?),
+                None => None,
+            }));
+        }
         let loops = std::mem::take(&mut self.loops);
         let refills = std::mem::take(&mut self.refills);
         let returns = self.returns.take();

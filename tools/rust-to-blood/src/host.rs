@@ -26,7 +26,15 @@ pub enum Dropped<'tcx> {
 }
 
 /// `Result` and `Option` methods that hand on such a value, and the ones that take it.
-const HANDS_ON: [&str; 27] = [
+const HANDS_ON: [&str; 37] = [
+    "BufWriter::new",
+    "BufWriter::with_capacity",
+    "Arc::new",
+    "Arc::into_inner",
+    "Arc::try_unwrap",
+    "Rc::new",
+    "Rc::into_inner",
+    "Rc::try_unwrap",
     "bool::then_some",
     "Try::branch",
     "Result::unwrap",
@@ -45,6 +53,8 @@ const HANDS_ON: [&str; 27] = [
     "TempDir::close",
     "Mutex::into_inner",
     "Option::flatten",
+    "Option::transpose",
+    "Result::transpose",
     "Option::map",
     "Option::and_then",
     "Result::map",
@@ -89,6 +99,7 @@ pub fn host_type(path: &str) -> Option<&'static str> {
         "tempfile::NamedTempFile" => "rs.NamedTempFile",
         "std::io::SeekFrom" => "rs.SeekFrom",
         "std::io::Stderr" | "std::io::StderrLock" => "rs.Stderr",
+        "std::io::Stdout" | "std::io::StdoutLock" => "rs.Stdout",
         "std::process::Command" => "rs.Command",
         "std::process::Output" => "rs.Output",
         "std::process::ExitStatus" => "rs.ExitStatus",
@@ -118,7 +129,11 @@ struct Around<'tcx> {
 
 impl<'tcx> Tr<'tcx> {
     pub fn dropped(&self, t: Ty<'tcx>) -> Dropped<'tcx> {
-        self.dropped_in(t, &mut Around::default())
+        let how = self.dropped_in(t, &mut Around::default());
+        if how != Dropped::Never {
+            self.note_locks(t);
+        }
+        how
     }
 
     fn dropped_in(&self, t: Ty<'tcx>, around: &mut Around<'tcx>) -> Dropped<'tcx> {
@@ -147,6 +162,7 @@ impl<'tcx> Tr<'tcx> {
             return Dropped::Never;
         }
         match t.kind() {
+            _ if self.cell_lock(t).is_some() => Dropped::Never,
             ty::Tuple(ts) => {
                 let mut found = Vec::new();
                 for (i, of) in ts.iter().enumerate() {
@@ -171,12 +187,12 @@ impl<'tcx> Tr<'tcx> {
                 around.types.push(t);
                 let field = |f: &ty::FieldDef| self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
                 let mut found = Vec::new();
-                if def.destructor(self.tcx).is_some() {
+                if def.destructor(self.tcx).is_some() && !self.ends_unseen(*def) {
                     found.push((String::new(), How::Guard(t)));
                 }
                 let mut inside = false;
                 if def.is_struct() {
-                    for f in &def.non_enum_variant().fields {
+                    for f in self.kept_fields(*def) {
                         match self.dropped_in(field(f), around) {
                             Dropped::Never => {}
                             Dropped::Fields(parts) => {
@@ -209,7 +225,11 @@ impl<'tcx> Tr<'tcx> {
                 path @ ("std::fs::File" | "tempfile::TempDir" | "tempfile::NamedTempFile") => {
                     Dropped::Fields(vec![(String::new(), How::Host(host_type(path).unwrap()))])
                 }
+                "std::io::BufWriter" => Dropped::Fields(vec![(String::new(), How::Host("rs.BufWriter"))]),
                 "std::marker::PhantomData" | "std::mem::ManuallyDrop" => Dropped::Never,
+                "std::sync::Arc" | "std::rc::Rc" if self.shared_of(t).is_some() => {
+                    self.dropped_in(args.type_at(0), around)
+                }
                 "std::sync::Mutex" if self.dropped_in(args.type_at(0), around) == Dropped::Never => {
                     Dropped::Fields(vec![(String::new(), How::Lock)])
                 }
@@ -244,7 +264,9 @@ impl Tr<'_> {
                     break;
                 }
             }
-            if let Some(mark) = [TEMPORARY, crate::guards::GUARD].into_iter().find(|m| seen.contains(*m)) {
+            if let Some(mark) =
+                [TEMPORARY, crate::writers::BUFFER, crate::guards::GUARD].into_iter().find(|m| seen.contains(*m))
+            {
                 self.errors.push((span, format!("{mark} that a caught panic would drop")));
                 let here = |f: &&crate::tr::FnOut| f.needs.contains("std.test.TrapChild") && f.calls.contains(mark);
                 let names: Vec<_> = self.fns.iter().filter(here).map(|f| f.name.clone()).collect();
@@ -534,7 +556,7 @@ impl<'tcx> Cx<'_, 'tcx> {
     }
 
     /// The bytes that are written: of a text, a list or an array.
-    fn bytes_of(&mut self, e: ExprId) -> R<String> {
+    pub fn bytes_of(&mut self, e: ExprId) -> R<String> {
         let x = self.steady(e)?;
         let of = self.et(e).peel_refs();
         if of.is_str() || self.tr.adt_is(of, "String") {
@@ -636,6 +658,9 @@ impl<'tcx> Cx<'_, 'tcx> {
             self.drop_now(args[0])?;
             return Ok(Some("()".into()));
         }
+        if let Some(text) = self.writer_call(&name, args, output, span)? {
+            return Ok(Some(text));
+        }
         if file || named || directory {
             if name.starts_with("Deref") || name.starts_with("AsRef") {
                 if !directory && !named || !self.tr.is_unsized_name(output.peel_refs()) {
@@ -660,6 +685,10 @@ impl<'tcx> Cx<'_, 'tcx> {
                     let x = self.owner(args[0])?;
                     needs!(format!("rs.File.metadata({x})"), "std.sys.Fs")
                 }
+                ("try_clone", 1) if file => {
+                    let x = self.owner(args[0])?;
+                    needs!(format!("rs.File.try_clone({x})"), "std.os.Libc")
+                }
                 ("lock", 1) if file => {
                     let x = self.owner(args[0])?;
                     needs!(format!("rs.File.lock({x})"), "std.sys.Fs")
@@ -674,14 +703,18 @@ impl<'tcx> Cx<'_, 'tcx> {
                     let to = self.val(args[1])?;
                     needs!(format!("rs.File.seek({}, {to})", handle(&x)), "std.os.Libc")
                 }
+                ("rewind", 1) => {
+                    let x = self.owner(args[0])?;
+                    needs!(format!("rs.File.rewind({})", handle(&x)), "std.os.Libc")
+                }
                 ("stream_position", 1) => {
                     let x = self.owner(args[0])?;
                     needs!(format!("rs.File.seek({}, .Current(0))", handle(&x)), "std.os.Libc")
                 }
-                ("read_to_end", 2) => {
+                ("read_to_end" | "read_to_string", 2) => {
                     let x = self.owner(args[0])?;
                     let into = self.mut_place(args[1])?;
-                    needs!(format!("rs.File.read_to_end({}, mut {into}, std.u64.MAX)", handle(&x)), "std.sys.Fs")
+                    needs!(format!("rs.File.{method}({}, mut {into}, std.u64.MAX)", handle(&x)), "std.sys.Fs")
                 }
                 ("read_exact", 2) => {
                     let x = self.owner(args[0])?;
@@ -727,7 +760,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             return Ok(Some(text));
         }
         Ok(Some(match name.as_str() {
-            "Read::read_to_end" => {
+            "Read::read_to_end" | "Read::read_to_string" => {
                 // The file, or a `&File`, of `file.take(n)`.
                 let mut taken = self.peel(args[0]);
                 while let ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } = &self.thir[taken].kind {
@@ -736,7 +769,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let Some((inner, parts)) = self.lookup_call(taken) else { return Ok(None) };
                 let source = parts.first().map(|&p| self.et(p).peel_refs());
                 if inner != "Read::take" || !source.is_some_and(|t| self.tr.ty(t, span).is_ok_and(|t| t == "rs.File")) {
-                    return no(span, "`read_to_end` of this");
+                    return no(span, format!("`{name}` of this"));
                 }
                 if self.tr.dropped(self.et(parts[0])) != Dropped::Never {
                     return no(span, "`take` of an owned file");
@@ -745,7 +778,8 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let limit = self.val(parts[1])?;
                 let limit = self.hold(&limit, self.tr.tcx.types.u64, "limit", span)?;
                 let into = self.mut_place(args[1])?;
-                needs!(format!("rs.File.read_to_end({x}, mut {into}, {limit})"), "std.sys.Fs")
+                let method = name.trim_start_matches("Read::");
+                needs!(format!("rs.File.{method}({x}, mut {into}, {limit})"), "std.sys.Fs")
             }
             "File::open" | "File::create" | "File::create_new" => {
                 let p = self.name_of(args[0])?;
@@ -798,14 +832,14 @@ impl<'tcx> Cx<'_, 'tcx> {
                 format!("rs.join_paths({parts})")
             }
             "SystemTime::now" => needs!("std.sys.Clock.wall().ns".into(), "std.sys.Clock"),
-            "stdio::stderr" | "Stderr::lock" => {
+            "stdio::stderr" | "Stderr::lock" | "stdio::stdout" | "Stdout::lock" => {
                 if let Some(&a) = args.first() {
                     self.view(a)?;
                 }
-                "rs.Stderr {}".into()
+                format!("rs.{} {{}}", if name.contains("err") { "Stderr" } else { "Stdout" })
             }
             "Write::write_all" | "Write::write_fmt" | "Write::flush"
-                if is(self, "std::io::Stderr") || is(self, "std::io::StderrLock") =>
+                if let Some(stream) = of.and_then(|t| self.tr.ty(t, span).ok()).filter(|t| t.starts_with("rs.Std")) =>
             {
                 self.view(args[0])?;
                 if method == "flush" {
@@ -815,7 +849,12 @@ impl<'tcx> Cx<'_, 'tcx> {
                     "write_all" => self.bytes_of(args[1])?,
                     _ => format!("rs.bytes({})", self.format_text(args[1])?),
                 };
-                needs!(format!("rs.Stderr.write_all({bytes})"), "std.sys.Stdio")
+                needs!(format!("{stream}.write_all({bytes})"), "std.sys.Stdio")
+            }
+            // Nothing is dropped, as in Rust.
+            "process::exit" => {
+                let code = self.val(args[0])?;
+                needs!(format!("rs.exit<{}>({code})", self.never), "std.sys.Process")
             }
             "Command::new" => {
                 let mut program = self.peel(args[0]);

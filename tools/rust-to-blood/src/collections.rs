@@ -11,7 +11,7 @@ use crate::tr::{FnOut, R, Tr, no, unsuffixed};
 use rustc_hir::def_id::LocalDefId;
 use rustc_middle::thir::{self, ExprId, ExprKind};
 use rustc_middle::ty::consts::ConstExt;
-use rustc_middle::ty::{self, GenericArgsRef, Ty};
+use rustc_middle::ty::{self, Ty};
 use rustc_span::Span;
 
 /// Without scopes, borrows and blocks that hold only a value.
@@ -75,7 +75,8 @@ impl<'tcx> Tr<'tcx> {
         let first = args.type_at(0);
         Ok(Some(match name {
             "BTreeMap" | "BTreeSet" => {
-                if !self.has_order(first) {
+                let array = self.is_array_key(first);
+                if !array && !self.has_order(first) {
                     return no(span, format!("a tree ordered by `{first}`"));
                 }
                 if self.changes(t) {
@@ -85,7 +86,7 @@ impl<'tcx> Tr<'tcx> {
                 if self.holds_twin(first) {
                     return no(span, format!("a tree ordered by `{first}`"));
                 }
-                let key = self.kept(first, span)?;
+                let key = if array { self.array_key(first, span)? } else { self.kept(first, span)? };
                 if name == "BTreeSet" {
                     format!("std.BTreeSet<{key}>")
                 } else {
@@ -148,7 +149,8 @@ impl<'tcx> Tr<'tcx> {
 
     /// The function that lends the text of a type of this crate, which is hashed and found by it.
     /// Blood's sets are found only by their items, and its maps also by what hashes alike.
-    pub fn text_key(&self, t: Ty<'tcx>) -> Option<(LocalDefId, GenericArgsRef<'tcx>)> {
+    /// Besides, the `hash` of the crate that Blood's stands for.
+    pub fn text_key(&self, t: Ty<'tcx>) -> Option<(LocalDefId, LocalDefId)> {
         let tcx = self.tcx;
         if !matches!(t.kind(), ty::Adt(def, _) if def.did().is_local()) || !self.derived_eq(t) {
             return None;
@@ -171,19 +173,20 @@ impl<'tcx> Tr<'tcx> {
             let given = part_of_self(&thir, args[0]);
             given.is_some() && given == part_of_self(&other.borrow(), body)
         };
-        same.then_some((method, ty::List::empty()))
+        same.then_some((method, hash))
     }
 
     /// The function for a copy of that text, and the `Hash` that goes with it.
     pub fn key_text(&mut self, t: Ty<'tcx>, span: Span) -> R<String> {
         let shown = self.ty(t, span)?;
         let name = format!("{shown}.key_text");
+        let Some((def, hash)) = self.text_key(t) else { return no(span, "a key without a text") };
+        self.translated.insert(hash);
         if self.fns.iter().any(|f| f.name == name) {
             return Ok(name);
         }
-        let Some((def, args)) = self.text_key(t) else { return no(span, "a key without a text") };
         let (thir, body) = thir_of(self, def)?;
-        let mut cx = Cx::new(self, thir, args);
+        let mut cx = Cx::new(self, thir, ty::List::empty());
         let key = cx.fresh("key");
         let Some(thir::PatKind::Binding { var, .. }) =
             cx.thir.clone().params.iter().next().and_then(|p| p.pat.as_ref().map(|p| p.kind.clone()))
@@ -252,9 +255,14 @@ impl<'tcx> Tr<'tcx> {
                 (self.adt_is(t, "Vec") || item.is_slice() || item.is_str()) && self.has_hash(item, span)?
             }
             ty::Adt(_, args) if self.adt_is(t, "NonZero") => self.has_hash(args.type_at(0), span)?,
-            ty::Adt(..) if self.adt_is(t, "String") || self.named(t) == Some(Named::PathBuf) => true,
+            ty::Adt(..) if self.adt_is(t, "String") => true,
+            ty::Adt(..) if matches!(self.named(t), Some(Named::PathBuf | Named::OsString | Named::BString)) => true,
             ty::Adt(def, args) if def.did().is_local() => {
                 let name = self.ty(t, span)?;
+                if self.text_key(t).is_some() {
+                    self.key_text(t, span)?;
+                    return Ok(true);
+                }
                 if self.hashed.contains(&name) {
                     return Ok(true);
                 }
@@ -284,7 +292,7 @@ impl<'tcx> Tr<'tcx> {
                 ty::Str => Ok("str".into()),
                 ty::Slice(item) if !self.refers(*item) => Ok(format!("Vec<{}>", self.ty(*item, span)?)),
                 ty::Adt(..) if self.named(*of) == Some(Named::Path) => Ok("rs.PathBuf".into()),
-                ty::Adt(..) if self.named(*of) == Some(Named::OsStr) => Ok("Vec<u8>".into()),
+                ty::Adt(..) if self.named(*of).is_some_and(Named::is_bytes) => Ok("Vec<u8>".into()),
                 ty::Dynamic(..) | ty::Slice(_) => no(span, format!("a tree that holds `{t}`")),
                 _ => self.kept(*of, span),
             },
@@ -331,7 +339,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             ty::Adt(..) if self.tr.adt_is(of, "String") => format!("rs.own_text({x})"),
             ty::Slice(_) => format!("std.slice.to_vec({x})"),
             ty::Adt(..) if self.tr.named(of) == Some(Named::Path) => format!("rs.PathBuf.new({x})"),
-            ty::Adt(..) if self.tr.named(of) == Some(Named::OsStr) => format!("std.slice.to_vec({x})"),
+            ty::Adt(..) if self.tr.named(of).is_some_and(Named::is_bytes) => format!("std.slice.to_vec({x})"),
             _ if self.tr.has_twin(of) => {
                 self.tr.twin(of, span)?;
                 self.twin_call(x, of, "keep")
@@ -360,7 +368,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         match of.kind() {
             ty::Slice(_) => format!("{x}[..]"),
             ty::Adt(..) if self.tr.named(of) == Some(Named::Path) => format!("rs.PathBuf.view({x})"),
-            ty::Adt(..) if self.tr.named(of) == Some(Named::OsStr) => format!("{x}[..]"),
+            ty::Adt(..) if self.tr.named(of).is_some_and(Named::is_bytes) => format!("{x}[..]"),
             _ if self.tr.has_twin(of) => self.twin_call(x, of, "lend"),
             _ => x.to_owned(),
         }
@@ -408,6 +416,12 @@ impl<'tcx> Cx<'_, 'tcx> {
 
     /// A key to look for in a collection of `key`s.
     pub fn sought_key(&mut self, x: String, given: Ty<'tcx>, key: Ty<'tcx>, tree: bool, span: Span) -> R<String> {
+        if tree && self.tr.is_array_key(key) {
+            if given.peel_refs() != key {
+                return no(span, format!("finding a `{key}` by a `{given}`"));
+            }
+            return Ok(self.own_array(x.trim_start_matches("move "), key, span)?.unwrap());
+        }
         let (given, key) = (given.peel_refs(), key.peel_refs());
         let text = |t: Ty<'tcx>, cx: &Self| t.is_str() || cx.tr.adt_is(t, "String");
         let x = x.trim_start_matches("move ").to_owned();
@@ -431,7 +445,13 @@ impl<'tcx> Cx<'_, 'tcx> {
         match (self.tr.named(given), self.tr.named(key)) {
             (Some(Named::Path), Some(Named::Path | Named::PathBuf)) => return Ok(format!("rs.PathBuf.new({x})")),
             (Some(Named::PathBuf), Some(Named::PathBuf | Named::Path)) => return Ok(x),
+            (Some(Named::OsStr), Some(Named::OsStr | Named::OsString)) => return Ok(format!("std.slice.to_vec({x})")),
+            (Some(Named::OsString), Some(Named::OsString | Named::OsStr)) => return Ok(x),
             (None, None) => {}
+            (Some(Named::BStr | Named::BString) | None, Some(Named::BStr | Named::BString)) => {
+                let bytes = self.name_bytes(&x, given, span)?;
+                return Ok(format!("std.slice.to_vec({bytes})"));
+            }
             _ => return no(span, format!("finding a `{key}` by a `{given}`")),
         }
         let same = if tree {
@@ -468,6 +488,13 @@ impl<'tcx> Cx<'_, 'tcx> {
         if tree { self.own(x, t, span) } else { self.table_item(x, t, span) }
     }
 
+    pub fn key_to_keep(&mut self, tree: bool, x: &str, t: Ty<'tcx>, span: Span) -> R<String> {
+        match if tree { self.own_array(x, t, span)? } else { None } {
+            Some(text) => Ok(text),
+            None => self.to_keep(tree, x, t, span),
+        }
+    }
+
     pub fn empty_collection(&self, t: Ty<'tcx>) -> Option<&'static str> {
         Some(match self.tr.collection(t)? {
             "BTreeMap" => "std.BTreeMap.new()",
@@ -486,16 +513,13 @@ impl<'tcx> Cx<'_, 'tcx> {
         let key = args.type_at(0);
         // `collect` keeps the last of two paths that are equal but not the same, and `insert` the first.
         let last = tree && self.gathered.contains(place) && key.walk().any(|a| self.is_name(a));
-        if !tree && key.walk().any(|a| self.is_name(a)) {
-            return no(span, format!("collecting into `{t}`"));
-        }
         if name.ends_with("Map") {
             let ty::Tuple(ts) = item.kind() else { return no(span, "collecting into a map") };
             let x = self.hold(x, item, "entry", span)?;
             let parts = split_tuple(&x).unwrap_or_else(|| vec![format!("{x}.0"), format!("{x}.1")]);
             // `extend` also takes pairs of references to `Copy` values.
             let side = |given: Ty<'tcx>, wanted: Ty<'tcx>| if wanted.is_ref() { given } else { given.peel_refs() };
-            let mut k = self.to_keep(tree, &parts[0], side(ts[0], key), span)?;
+            let mut k = self.key_to_keep(tree, &parts[0], side(ts[0], key), span)?;
             let v = self.to_keep(tree, &parts[1], side(ts[1], args.type_at(1)), span)?;
             if last {
                 let shown = self.tr.kept(key, span)?;
@@ -507,7 +531,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             return Ok(true);
         }
         let given = if key.is_ref() { item } else { item.peel_refs() };
-        let mut k = self.to_keep(tree, x, given, span)?;
+        let mut k = self.key_to_keep(tree, x, given, span)?;
         if last {
             let shown = self.tr.kept(key, span)?;
             k = self.temp("key", &shown, &k);
@@ -565,6 +589,12 @@ impl<'tcx> Cx<'_, 'tcx> {
             Part::Keys => ("keys", "std.BTreeMap.keys_cloned"),
             Part::Values => ("values", "rs.tree_values"),
         };
+        let name = if part == Part::Entries && !map { "items" } else { hint };
+        if part != Part::Values
+            && let Some(list) = self.listed_arrays(tree, args.type_at(0), name, span)?
+        {
+            return self.tree_items(hint, &list, item, map && part == Part::Entries, t.is_ref(), span);
+        }
         self.tree_items(hint, &format!("{call}({tree})"), item, map && part == Part::Entries, t.is_ref(), span)
     }
 
@@ -644,6 +674,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 return self.range_pipe(&range, Some(args[1]), span).map(Some);
             }
             "BTreeSet::difference" | "BTreeSet::intersection" => {
+                self.no_array_key(t, name, span)?;
                 let sets = self.operands(args, |cx, _, e| cx.steady(e))?;
                 let of = generic_first(t.peel_refs());
                 if self.tr.ty(t, span)? != self.tr.ty(self.et(args[1]), span)? {
@@ -695,6 +726,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         let t = self.et(args[0]).peel_refs();
         let map = self.tr.adt_is(t, "BTreeMap");
         let key = generic_first(t);
+        self.no_array_key(t, "a range", span)?;
         let tree = self.steady(args[0])?;
         let ends = self.range_bounds(args[1], key, span)?;
         let kind = if map { "tree" } else { "set" };
@@ -892,9 +924,11 @@ impl<'tcx> Cx<'_, 'tcx> {
                 }
                 if is_mut(cx.et(e)) { cx.mut_place(e) } else { cx.place(e) }
             })?;
-            for (x, &e) in texts.iter_mut().zip(args).skip(1) {
+            for (i, (x, &e)) in texts.iter_mut().zip(args).enumerate().skip(1) {
                 let given = cx.et(e);
-                *x = if look {
+                *x = if !look && i == 1 {
+                    cx.key_to_keep(tree, x, given, span)?
+                } else if look {
                     cx.sought_key(std::mem::take(x), given, key, tree, span)?
                 } else {
                     cx.to_keep(tree, x, given, span)?
@@ -906,6 +940,12 @@ impl<'tcx> Cx<'_, 'tcx> {
             cx.push(line);
             Ok(Some("()".to_owned()))
         };
+        if !matches!(
+            method,
+            "len" | "is_empty" | "clear" | "insert" | "contains_key" | "contains" | "get" | "index" | "remove"
+        ) {
+            self.no_array_key(of, name, span)?;
+        }
         Ok(Some(match (method, kind) {
             ("len" | "is_empty", _) => format!("{owner}.{method}({})", self.place(first)?),
             ("clear", _) => {
@@ -1051,9 +1091,9 @@ impl<'tcx> Cx<'_, 'tcx> {
     /// `insert` as a statement, which gives nothing back.
     pub fn fill_tree(&mut self, args: &[ExprId], span: Span) -> R<()> {
         let mut texts = self.operands(args, |cx, i, e| if i == 0 { cx.mut_place(e) } else { cx.val(e) })?;
-        for (x, &e) in texts.iter_mut().zip(args).skip(1) {
+        for (i, (x, &e)) in texts.iter_mut().zip(args).enumerate().skip(1) {
             let given = self.et(e);
-            *x = self.own(x, given, span)?;
+            *x = if i == 1 { self.key_to_keep(true, x, given, span)? } else { self.own(x, given, span)? };
         }
         self.push(format!("std.BTreeMap.insert(mut {}, {}, {})", texts[0], texts[1], texts[2]));
         Ok(())

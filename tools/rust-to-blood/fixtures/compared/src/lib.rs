@@ -101,3 +101,62 @@ fn lent_for_a_while() {
     assert_eq!(tail("x").as_deref().map_or(0, <[u8]>::len), 0);
     assert_eq!(tail("tail-abc").as_ref().map(|t| t.len()), Some(3));
 }
+
+/// Only `eq` is written for texts, so `ne` is the one of the trait.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Tag([u8; 2]);
+impl PartialEq<str> for Tag {
+    fn eq(&self, other: &str) -> bool {
+        self.0 == other.as_bytes()
+    }
+}
+impl PartialEq<Tag> for str {
+    fn eq(&self, other: &Tag) -> bool {
+        other == self
+    }
+}
+#[test]
+fn a_type_and_a_text() {
+    let (ab, texts) = (Tag(*b"ab"), ["ab", "ac", "abc", ""]);
+    assert!(texts.map(|t| ab == *t) == [true, false, false, false]);
+    assert!(texts.map(|t| ab != *t) == [false, true, true, true]);
+    assert!(texts.map(|t| *t != ab) == [false, true, true, true]);
+    assert!(ab != Tag(*b"ac"));
+}
+
+/// A derived comparison beside others, which refer to each other.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Label(Vec<u8>);
+
+impl PartialEq<str> for Label {
+    fn eq(&self, other: &str) -> bool {
+        self.0[1..] == *other.as_bytes()
+    }
+}
+
+impl PartialEq<&str> for Label {
+    fn eq(&self, other: &&str) -> bool {
+        self == *other
+    }
+}
+
+impl PartialEq<String> for Label {
+    fn eq(&self, other: &String) -> bool {
+        self == other.as_str()
+    }
+}
+
+fn keep(word: &str, words: &mut Vec<String>) {
+    words.push(word.into());
+    words.push(String::from(word));
+}
+
+#[test]
+fn with_other_types() {
+    let label = Label(b"~a".to_vec());
+    assert!(label == *"a" && label == "a" && label == "a".to_owned());
+    assert!(label != *"~a" && label == label.clone() && label != Label(b"a".to_vec()));
+    let mut words = Vec::new();
+    keep("ab", &mut words);
+    assert_eq!(words, ["ab", "ab"]);
+}

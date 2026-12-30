@@ -1,6 +1,7 @@
 //! Calls into Rust's std, by name. One without a model here is refused.
 use crate::exprs::{Clo, Cx, Env, atom, braces, is_literal};
 use crate::iters::negated;
+use crate::paths::Named;
 use crate::tr::{FnOut, R, no, quote, unsuffixed};
 use rustc_hir::def::DefKind;
 use rustc_middle::mir::BinOp;
@@ -214,6 +215,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(Some(place));
         }
         let (found, found_args) = self.resolve(def, generic, span)?;
+        if let Some(place) = self.storage_call(found, found_args, args, span)? {
+            return Ok(Some(place));
+        }
         if found.is_local() {
             // A function that only names a part of its argument.
             return self
@@ -277,7 +281,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
                 let t = self.et(args[0]).peel_refs();
                 let plain = matches!(t.kind(), ty::Slice(_) | ty::Array(..))
-                    || ["Vec", "String"].iter().any(|n| self.tr.adt_is(t, n));
+                    || ["Vec", "String"].iter().any(|n| self.tr.adt_is(t, n))
+                    || self.tr.named(t) == Some(crate::paths::Named::BString);
                 if !plain {
                     return no(span, format!("`{name}` on `{t}`"));
                 }
@@ -366,6 +371,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let text = self.temp("text", "view str", x);
                 Ok(crate::gaps::owned_text(&text))
             }
+            ty::Str if self.is_view(&format!("{x} is no view")) => Ok(format!("{x}.clone()")),
             ty::Str => Ok(crate::gaps::owned_text(x)),
             ty::Slice(_) => Ok(format!("std.slice.to_vec({x})")),
             _ => {
@@ -391,6 +397,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let mut parts = t.walk();
         while let Some(arg) = parts.next() {
             let Some(t) = arg.as_type() else { continue };
+            if self.tr.sole_of(t).is_some() {
+                return no(span, format!("a second owner of a value that must be dropped: `{t}`"));
+            }
             if self.tr.shared_of(t).is_some() {
                 // A clone of the pointer clones nothing in it.
                 parts.skip_current_subtree();
@@ -420,7 +429,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     /// `==` of values that hold a type for which Blood can't derive it.
     fn equal_parts(&mut self, ta: Ty<'tcx>, tb: Ty<'tcx>, a: &str, b: &str, span: Span) -> R<Option<String>> {
-        if self.tr.derived_eq(ta) && self.tr.derived_eq(tb) {
+        if self.tr.derived_both(ta, tb) {
             return Ok(None);
         }
         if let (true, ty::Tuple(ts), ty::Tuple(us)) = (self.is_path(a) && self.is_path(b), ta.kind(), tb.kind()) {
@@ -507,7 +516,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if let Some(text) = self.equal_parts(ta, tb, a, b, span)? {
             return Ok(text);
         }
-        if self.tr.derived_eq(ta) && self.tr.derived_eq(tb) {
+        if self.tr.derived_both(ta, tb) {
             let side = |t: &str| if t.ends_with('}') { format!("({t})") } else { atom(t) };
             let (a, b) = if is_literal(a) && !is_literal(b) {
                 (unsuffixed(a), b.to_owned())
@@ -860,6 +869,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if let Some(text) = self.name_item(&name, &args, span)? {
             return Ok(text);
         }
+        if let Some(text) = self.host_item(def, &name, &args, span)? {
+            return Ok(text);
+        }
         if let Some(text) = self.gap_item(&name, &args, output, span)? {
             return Ok(text);
         }
@@ -948,6 +960,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "TryFrom::try_from" | "TryInto::try_into" => {
                 let ty::Adt(_, args) = output.kind() else { return no(span, name.to_owned()) };
                 let (from, to) = (ts[0], args.type_at(0));
+                let to = to.builtin_deref(true).filter(|of| of.is_array() && self.tr.by_value(*of)).unwrap_or(to);
                 if self.is_wide(from) {
                     let own = crate::exprs::wide(from);
                     let to_text = self.int_name(to).ok_or((span, format!("`{name}` to `{to}`")))?;
@@ -1070,7 +1083,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             | "str::as_ref" | "array::as_slice" => {
                 let t = first.unwrap();
                 let plain = matches!(t.kind(), ty::Slice(_) | ty::Array(..) | ty::Str)
-                    || ["Vec", "String", "Box", "Arc", "Rc"].iter().any(|n| self.tr.adt_is(t, n));
+                    || ["Vec", "String", "Box", "Arc", "Rc", "Mmap"].iter().any(|n| self.tr.adt_is(t, n));
                 let out = output.peel_refs();
                 if let Some(inner) = self.tr.cow_of(t) {
                     let x = self.hold(&a[0], t, "cow", span)?;
@@ -1090,7 +1103,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             "Default::default" => self.default_of(output, span)?,
             "slice::len" | "Vec::len" | "str::len" | "String::len" | "VecDeque::len" => {
-                format!("{}.len()", atom(&a[0]))
+                self.map_len(&a[0]).unwrap_or_else(|| format!("{}.len()", atom(&a[0])))
             }
             "slice::is_empty" | "Vec::is_empty" | "str::is_empty" | "String::is_empty" | "VecDeque::is_empty" => {
                 format!("{}.len() == 0", atom(&a[0]))
@@ -1310,7 +1323,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 ty::Str if x.starts_with("match ") || x.starts_with("if ") => {
                     Ok(format!("{}.to_owned()", self.temp("text", "view str", x)))
                 }
-                ty::Str => Ok(format!("{}.to_owned()", atom(x))),
+                ty::Str => self.clone_text(x, of, span),
                 ty::Char => Ok(format!("std.text.from_scalar({x})")),
                 _ if self.tr.adt_is(of, "String") => Ok(format!("{}.to_owned()", atom(x))),
                 _ if self.tr.adt_is(of, "Box") => Ok(x.to_owned()),
@@ -1380,6 +1393,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             ty::Tuple(_) => "()".into(),
             ty::Ref(_, i, _) if i.is_str() => "\"\"".into(),
+            ty::Ref(_, i, _) if self.tr.named(*i) == Some(Named::OsStr) => return Ok(self.no_bytes()),
             ty::Ref(_, i, _) if i.is_slice() => {
                 if i.builtin_index() == Some(self.tr.tcx.types.u8) {
                     return Ok(self.no_bytes());
@@ -1396,6 +1410,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     format!("[{one}; {n}]")
                 }
             }
+            ty::Adt(..) if self.tr.adt_is(t, "Option") && !self.tr.function_places(t).is_empty() => {
+                self.maybe_function(None, t, span)?
+            }
             ty::Adt(def, args) => {
                 if let Some(text) = self.shared_made(t, None, span)? {
                     return Ok(text);
@@ -1411,6 +1428,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let name = self.tr.lone_instance(def, args, span)?;
                     self.calls.insert(name.clone());
                     return Ok(format!("{name}()"));
+                }
+                if let Some(inner) = self.tr.cow_of(t).filter(|t| t.is_str() || t.is_slice()) {
+                    let empty = if inner.is_str() { "\"\"" } else { "[]" };
+                    return Ok(format!("{}.Owned({empty})", self.tr.ty(t, span)?));
                 }
                 match self.tr.tcx.item_name(def.did()).as_str() {
                     "Vec" => "[]".into(),
@@ -1622,7 +1643,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             ty::Str => Needle::Text(self.view(e)?),
             ty::Adt(..) if self.tr.adt_is(of, "String") => Needle::Text(self.view(e)?),
-            ty::Closure(..) | ty::FnDef(..) => Needle::Test(self.closure_arg_text(e)?),
+            _ if self.tr.is_callable(of) => Needle::Test(self.closure_arg_text(e)?),
             ty::Array(c, _) | ty::Slice(c) if c.is_char() => {
                 let list = self.view(e)?;
                 if let Some(test) = crate::gaps::one_of(&list) {
@@ -1779,9 +1800,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             ("replace", Needle::Text(n)) => {
                 let to = self.view(args[2])?;
-                // Blood takes the result for a view of `s` if that is a view.
-                let viewed = self.is_view(&s) || self.is_view(&format!("{s}: str"));
-                let s = if viewed { format!("{s}.to_owned()") } else { s };
+                let s = self.no_view(s);
                 format!("std.text.replace({s}, {n}, {to})")
             }
             ("split_once" | "rsplit_once", Needle::Test(n)) => {
@@ -1816,6 +1835,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let name = if hint.is_empty() { String::new() } else { cx.fresh(hint) };
             if !name.is_empty() {
                 cx.items.insert(name.clone());
+                cx.same_function(subject, &name);
                 if variant == "Some" && subject.starts_with("rs.text_view(") {
                     cx.see_view(&format!("{name}: str"));
                 }
@@ -1864,6 +1884,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let whole = of.peel_refs();
         let ty::Adt(_, generic) = whole.kind() else { return Ok(None) };
         let item = generic.type_at(0);
+        if let Some(same) = self.same_option(method, args[0], whole)? {
+            return Ok(Some(same));
+        }
         let result = self.tr.adt_is(whole, "Result");
         let good = if result { "Ok" } else { "Some" };
         let error = if result { Some(generic.type_at(1)) } else { None };
@@ -1954,7 +1977,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "as_deref"
                 if !result
                     && (self.tr.adt_is(item, "Vec")
-                        || self.tr.named(item) == Some(crate::paths::Named::OsString)
+                        || matches!(
+                            self.tr.named(item),
+                            Some(crate::paths::Named::OsString | crate::paths::Named::BString)
+                        )
                         || self.tr.adt_is(item, "Box") && generic_first(item).is_slice()) =>
             {
                 return Ok(Some(format!("rs.list_view({})", self.steady(args[0])?)));
@@ -1994,6 +2020,17 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 } else {
                     text
                 };
+                let root = text.split('.').next().unwrap_or("");
+                if method == "as_ref"
+                    && !result
+                    && text.contains('.')
+                    && !self.is_param(root)
+                    && self.output().is_some_and(|t| self.tr.refers(t))
+                    && !self.tr.holds_view(item)
+                {
+                    // Blood takes what an arm finds in a part of a view for the arm's own.
+                    return Ok(Some(format!("rs.as_ref({text})")));
+                }
                 let inner = item.builtin_deref(true).unwrap_or(item);
                 if method == "as_ref" && !result && self.tr.adt_is(item, "Vec") && self.is_path(&text) {
                     let of = generic_first(item);
@@ -2041,7 +2078,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             _ => {}
         }
-        if wants_mut || self.has_mut(whole) {
+        if wants_mut || self.has_mut(whole) && !self.tr.all_beside(whole) {
             return no(span, format!("`{method}` on `{whole}`"));
         }
         let bad: (&str, &str) = if result { ("Err", "e") } else { ("None", "") };
@@ -2117,7 +2154,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             "unwrap_or" => {
                 let other = self.second(&mut subject, args)?;
-                if is_literal(&other) || self.is_path(&other) {
+                let list = output.is_ref()
+                    && (self.tr.adt_is(output.peel_refs(), "Vec")
+                        || self.tr.named(output.peel_refs()) == Some(crate::paths::Named::BString));
+                let other = if list && self.is_path(&other) && !self.is_view(&other) {
+                    // An arm would make a slice of the list.
+                    self.temp("other", &shown, &other)
+                } else {
+                    other
+                };
+                let text = if is_literal(&other) || self.is_path(&other) {
                     self.fork(
                         &subject,
                         (good, "v"),
@@ -2135,6 +2181,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         (bad.0, if result { "_" } else { "" }),
                         |cx, _| alone(cx, &other),
                     )?
+                };
+                if list {
+                    let name = self.temp("list", &shown, &text);
+                    self.see_view(&name);
+                    name
+                } else {
+                    text
                 }
             }
             "unwrap_or_default" => self.fork(
@@ -2156,6 +2209,18 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         cx.apply(&clo, given, span)
                     },
                 )?
+            }
+            "is_err_and" => {
+                let clo = self.closure_of(args[1])?;
+                let error = error.unwrap();
+                let text = self.fork(
+                    &subject,
+                    bad,
+                    |cx, e| cx.apply(&clo, vec![(e.to_owned(), error)], span),
+                    (good, "_"),
+                    |_, _| Ok("false".into()),
+                )?;
+                self.kept("holds", &shown, &text, output)
             }
             "map" | "and_then" | "is_some_and" | "is_ok_and" | "is_none_or" | "inspect" => {
                 let clo = self.closure_of(args[1])?;
@@ -2231,6 +2296,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     bad,
                     |_, _| Ok(".None".into()),
                 )?;
+                if !self.tr.function_places(whole).is_empty() {
+                    let kept = self.temp("kept", &shown, &text);
+                    self.same_function(&subject, &kept);
+                    return Ok(Some(kept));
+                }
                 self.kept("kept", &shown, &text, output)
             }
             "or" => {
@@ -2334,18 +2404,6 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 )?;
                 self.kept("pair", &shown, &text, output)
             }
-            "transpose" => {
-                let (inner, outer) = if result { (item, "Ok") } else { (item, "Some") };
-                let (wanted, within) = if result { ("Option", "Some") } else { ("Result", "Ok") };
-                if !self.tr.adt_is(inner, wanted) || self.tr.holds_view(whole) && !self.tr.is_copy(whole) {
-                    return no(span, format!("`transpose` of `{whole}`"));
-                }
-                let other = if result { ".None => .None" } else { ".Err(e) => .Err(e)" };
-                let last = if result { ".Err(e) => .Some(.Err(e))" } else { ".None => .Ok(.None)" };
-                let swapped = format!("match v {{\n.{within}(w) => .{within}(.{outer}(w))\n{other}\n}}");
-                let text = format!("match {subject} {{\n.{outer}(v) => {swapped}\n{last}\n}}");
-                self.kept("turned", &shown, &text, output)
-            }
             "flatten" => {
                 let text = self.fork(
                     &subject,
@@ -2359,6 +2417,38 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     |_, _| Ok(".None".into()),
                 )?;
                 self.kept("flat", &shown, &text, output)
+            }
+            "transpose" => {
+                let ty::Adt(_, parts) = item.kind() else { unreachable!() };
+                let parts: Vec<_> = parts.types().collect();
+                let (yes, bad_one) = if result { (("Some", "v"), ("None", "")) } else { (("Ok", "v"), ("Err", "e")) };
+                let text = self.fork(
+                    &subject,
+                    (good, "part"),
+                    |cx, part| {
+                        cx.fork(
+                            part,
+                            yes,
+                            |cx, v| {
+                                let v = give(cx, v, parts[0]);
+                                Ok(if result { format!(".Some(.Ok({v}))") } else { format!(".Ok(.Some({v}))") })
+                            },
+                            bad_one,
+                            |cx, e| {
+                                Ok(if result { ".None".into() } else { format!(".Err({})", give(cx, e, parts[1])) })
+                            },
+                        )
+                    },
+                    bad,
+                    |cx, e| {
+                        Ok(if result {
+                            format!(".Some(.Err({}))", give(cx, e, error.unwrap()))
+                        } else {
+                            ".Ok(.None)".into()
+                        })
+                    },
+                )?;
+                self.kept("turned", &shown, &text, output)
             }
             _ => return no(span, format!("`{}::{method}`", if result { "Result" } else { "Option" })),
         }))
@@ -2381,7 +2471,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     // Everything else
 
     pub fn is_function(&self, e: ExprId) -> bool {
-        self.tr.is_fn(self.et(e))
+        self.tr.is_callable(self.et(e))
     }
 
     /// Text for a slot that keeps it: a slice needs a name first.
@@ -2442,11 +2532,22 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let method = method.to_owned();
         self.clones(def, generic, span)?;
         self.check_exchange(args, span)?;
+        if let Some(text) = self.lazy_value(&name, args, span)? {
+            return Ok(text);
+        }
+        if self.tr.tcx.crate_name(def.krate).as_str() == "bytemuck"
+            && let Some(text) = self.tried(span, |cx| cx.pod_call(&method, generic, args, span))?
+        {
+            return Ok(text);
+        }
         if let Some(text) = self.tried(span, |cx| cx.error_call(def, generic, args, t, span))? {
             return Ok(text);
         }
         if let Some((def, args_of)) = self.copying_from(&name, args, t, span)? {
             return self.call_local(def, args_of, args, span);
+        }
+        if let Some(text) = self.tried(span, |cx| cx.map_call(def, args, t, span))? {
+            return Ok(text);
         }
         if let Some(text) = self.tried(span, |cx| cx.host_call(def, args, t, span))? {
             return Ok(text);
@@ -2459,6 +2560,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         if let Some(text) = self.thread_call(&name, args, span)? {
             return Ok(text);
+        }
+        if name == "bool::then_some" && self.tr.maybe_signature(t).is_some() {
+            return self.function_if(args[0], args[1]);
         }
         if let Some(text) = self.tried(span, |cx| cx.gap_call(&name, args, t, span))? {
             return Ok(text);
@@ -2478,6 +2582,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(text);
         }
         if let Some(text) = self.tried(span, |cx| cx.collection_call(&name, args, t, span))? {
+            return Ok(text);
+        }
+        if let Some(text) = self.any_call(def, generic, args, t, span)? {
             return Ok(text);
         }
         if let Some(text) = self.tried(span, |cx| cx.shared_call(def, args, t, span))? {
@@ -3228,16 +3335,27 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             "str::repeat" => {
                 let a = texts!();
-                format!("std.text.repeat({}, {})", a[0], a[1])
+                format!("std.text.repeat({}, {})", self.no_view(a[0].clone()), a[1])
             }
             "vec::from_elem" => {
                 let a = texts!();
                 // Blood takes a literal for a `str`, also where views are wanted.
                 let text = self.et(args[0]).is_ref() && is_literal(&a[0]);
-                let item = if text { self.temp("item", "view str", &a[0]) } else { a[0].clone() };
+                let slice = self.et(args[0]).is_ref() && self.et(args[0]).peel_refs().is_slice();
+                let item = if text {
+                    self.temp("item", "view str", &a[0])
+                } else if slice && self.is_path(&a[0]) {
+                    // It may name an array.
+                    let shown = self.tr.ty(self.et(args[0]), span)?;
+                    self.temp("item", &shown, &a[0])
+                } else {
+                    a[0].clone()
+                };
                 format!("Vec.filled({}, {item})", unsuffixed(&a[1]))
             }
-            "boxed::box_assume_init_into_vec_unsafe" | "slice::into_vec" => {
+            // A `Box<[T]>` is a `Vec` already.
+            "slice::into_vec" => self.val(args[0])?,
+            "boxed::box_assume_init_into_vec_unsafe" => {
                 let value = self.vec_items(args[0], span)?;
                 self.val(value)?
             }
@@ -3330,8 +3448,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
                 format!("std.mem.replace(mut {place}, {})", unsuffixed(&empty))
             }
-            "mem::size_of" => {
-                let of = generic.type_at(0);
+            "mem::size_of" | "mem::size_of_val" => {
+                let whole = generic.type_at(0);
+                let list = whole.is_slice() || whole.is_str();
+                let of = whole.builtin_index().filter(|_| list).unwrap_or(whole);
+                if !of.is_sized(self.tr.tcx, self.tr.env()) && !of.is_str() {
+                    return no(span, format!("the size of a `{of}`"));
+                }
+                let of = if of.is_str() { self.tr.tcx.types.u8 } else { of };
                 let size = self
                     .tr
                     .tcx
@@ -3339,6 +3463,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     .map_err(|_| (span, "a size".to_owned()))?
                     .size
                     .bytes();
+                if name == "mem::size_of_val" {
+                    let x = texts!().remove(0);
+                    if list {
+                        return Ok(Some(format!("{}.len() * {size}", atom(&x))));
+                    }
+                }
                 format!("{size}u64")
             }
             "RangeInclusive::new" => {

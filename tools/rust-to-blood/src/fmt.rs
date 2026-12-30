@@ -822,6 +822,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                         return Ok(());
                     }
                     if self.tr.adt_is(t, "BTreeSet") || self.tr.adt_is(t, "BTreeMap") {
+                        self.no_array_key(t, "`Debug`", span)?;
                         let k = self.lent("k", args.type_at(0));
                         let key = self.debug_line(&k, args.type_at(0), "false", "out", span)?;
                         let value = if self.tr.adt_is(t, "BTreeMap") {
