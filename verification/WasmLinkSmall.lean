@@ -146,6 +146,11 @@ theorem fits {r : Records} (t : Tables r) {out : Module} : r.Fits link out image
     obtain ⟨rfl, rfl | rfl⟩ := names ⟨fx, h, target⟩
     · cases address_function.symm.trans address
     · cases address_variable.symm.trans address
+  case outside =>
+    intro f i thing offset n s h _ _ address loader
+    obtain ⟨rfl, rfl | rfl⟩ := names h
+    · cases address_function.symm.trans address; cases loader
+    · cases address_variable.symm.trans address; cases loader
   case own =>
     intro f i near x h _ _ _ _
     obtain ⟨rfl, is⟩ := names h
@@ -384,11 +389,11 @@ theorem claimed {r : Records} (h : Tables r) : ∀ t n f fixups fx, image.at t =
     obtain ⟨rfl, ⟨rfl, rfl, k⟩ | ⟨rfl, rfl, k⟩⟩ := refers h
     · exact {
         means := ⟨_, referent_function⟩, there := by rw [referent_function]; nofun, tagged := by rw [k]; nofun
-        stored := nofun, reaches := nofun, fixed := nofun, place := nofun }
+        stored := nofun, entry := nofun, own := nofun, thread := nofun, place := nofun }
     · exact {
         means := ⟨_, referent_variable⟩, there := by rw [referent_variable]; nofun, tagged := by rw [k]; nofun
         stored := fun _ _ => ⟨rfl, fun t offset h => by cases address_variable.symm.trans h; rfl⟩
-        reaches := nofun, fixed := nofun, place := nofun }
+        entry := nofun, own := nofun, thread := nofun, place := nofun }
 
 theorem filling {r : Records} (h : Tables r) : Filling link kept image r where
   files := by intro o mem; cases Array.mem_singleton.mp mem; exact fillable

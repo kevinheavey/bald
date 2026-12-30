@@ -75,7 +75,7 @@ theorem unknown_passes {found} : ∀ (rs : List Reloc) {s : Slice Reloc}, s.val 
       have mem := all r (.head _)
       rw [rows_val] at mem
       simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
-      rcases mem with rfl | rfl | rfl | rfl <;> (exact take run (take (x := false) rfl rfl))
+      rcases mem with rfl | rfl | rfl | rfl <;> (exact take run (take (x := false) rfl (take (x := false) rfl rfl)))
     refine take this ?_
     exact ih is' fun r m => all r (.tail _ m)
 

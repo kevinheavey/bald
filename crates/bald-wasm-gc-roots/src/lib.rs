@@ -296,6 +296,29 @@ pub fn prepare<'ctx, 'a>(
             }
         }
     }
+    let runtime = [
+        RuntimeExport::InitTls,
+        RuntimeExport::Global(opts.tls_base()),
+        RuntimeExport::Global(SyntheticGlobal::TlsSize),
+        RuntimeExport::Global(SyntheticGlobal::TlsAlign),
+    ];
+    let runtime_names = runtime.map(RuntimeExport::name);
+    if opts.multithreaded() && !opts.relocatable() {
+        // As in wasm-ld, the linker defines these in every link with threads. wasm-ld ignores weak definitions
+        // of a program, which are refused here as well.
+        for (name, kind) in runtime_names.into_iter().zip([0, 2, 2, 2]) {
+            if let Some(&(oi, si)) = defs.get(name) {
+                let (symbol, file) = (&objects[oi].symbols[si], member(&objects[oi].name));
+                ensure!(
+                    symbol.kind == kind,
+                    "{file}: symbol type mismatch: {name} (input definition conflicts with <internal>)"
+                );
+                if !symbol.undefined() {
+                    return Err(bald_error::resolution(format!("duplicate symbol: {name} in {file} and <internal>")));
+                }
+            }
+        }
+    }
     let address_limit = if memory64 { u64::MAX } else { u64::from(u32::MAX) };
     use bald_wasm_options::LinkerSymbol as L;
     let mut linker_names: BTreeSet<String> = [
@@ -470,13 +493,6 @@ pub fn prepare<'ctx, 'a>(
     )?;
     drop(resolved_aliases);
     signature_stubs.extend(definition_stubs);
-    let runtime = [
-        RuntimeExport::InitTls,
-        RuntimeExport::Global(opts.tls_base()),
-        RuntimeExport::Global(SyntheticGlobal::TlsSize),
-        RuntimeExport::Global(SyntheticGlobal::TlsAlign),
-    ];
-    let runtime_names = runtime.map(RuntimeExport::name);
     let mut queue: Vec<Ref> = Vec::new();
     let (found, features) = {
         let mut naming = Exporting {

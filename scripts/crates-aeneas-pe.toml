@@ -522,6 +522,29 @@ where
 "core.hash.Hasher.write_u8.default" = "fail"
 "DllKey.Insts.CoreHashHash.hash" = "fail"
 
+# What GNU ld doesn't export on its own. Without the traits of searchers, which refer to each other, Aeneas has literals for patterns.
+[pe-auto-export]
+roots = ["crate::gnu_allows"]
+exclude = ["core::str::pattern::ReverseSearcher", "core::str::pattern::DoubleEndedSearcher", "core::str::pattern::Searcher"]
+labels = true
+cases = "AutoFilterCases"
+modules = { Straight = [], ParseRun = [], PartialLoop = [], IteratorStream = [], ScanOn = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], SpelledOrder = [], SplitChar = [], AutoFilter = ["split_"], AutoOrigin = [], AutoShares = ["runtime_ok"], AutoGnu = ["gnu_ok"], ParLaws = [], Evaluate = [], AutoExample = ["shared", "agreed", "hidden"] }
+
+# The patterns are characters, so a match has at least one byte, and the last one begins where the last character does.
+[pe-auto-export.models]
+"core.str.iter.RSplit" = "Option Str × List (List Std.U8)"
+"core.str.Str.rsplit" = "fun s p => ok (some s, patternPatternInst.literals p)"
+"core.str.iter.RSplit.Insts.CoreIterTraitsIteratorIteratorSharedAStr.next" = """fun (rest, ps) => match rest with
+  | none => ok (none, none, ps)
+  | some s =>
+    match (List.range (Slice.val s).length).reverse.findSome? fun i => (core.str.pattern.width ps ((Slice.val s).drop i)).map (i, ·) with
+    | none => ok (some s, none, ps)
+    | some (i, w) => ok (some (Str.dropBytes s (i+w)), some (Str.takeBytes s i), ps)"""
+"core.str.Str.rsplit_once" = """fun s p =>
+  ok (((List.range (Slice.val s).length).reverse.findSome? fun i => (core.str.pattern.width (patternPatternInst.literals p) ((Slice.val s).drop i)).map (i, ·)).map fun (i, w) =>
+    (Str.takeBytes s i, Str.dropBytes s (i+w)))"""
+"core.str.Str.strip_suffix" = "fun s p => ok (((patternPatternInst.literals p).find? (fun x => x.isSuffixOf (Slice.val s))).map (fun x => Str.takeBytes s ((Slice.val s).length - x.length)))"
+
 [pe-fast-reloc]
 roots = ["crate::loaded_amd64", "crate::apply_fast", "crate::fields::apply_fields", "crate::corrections::write_corrections", "crate::write_local_rva", "crate::add_wrapping", "crate::write_address", "crate::finish_absolute_sections", "crate::discard_rewritten", "crate::thunk::write_import_thunk", "crate::thunk::write_i386", "crate::thunk::write_check"]
 include = ["bald_binary_read::endian::_", "bald_aarch64_encoding::_", "bald_coff_types::IMAGE_REL_AMD64_ADDR64", "bald_coff_types::IMAGE_REL_AMD64_ADDR32NB", "bald_coff_types::IMAGE_REL_AMD64_REL32", "bald_coff_types::IMAGE_REL_AMD64_REL32_5", "bald_pe_write_plan::IMAGE_REL_BASED_DIR64", "bald_coff_types::Reloc", "bald_coff_types::SymbolId", "bald_coff_types::_::get"]
@@ -767,7 +790,7 @@ include = ["bald_pe_write_types::_", "bald_pe_gnu_reach::keep::section", "bald_p
 labels = true
 arbitrary = true
 cases = "PeWalkCases"
-modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], PartialLoop = [], SpelledOrder = [], PeKeepNames = ["keeps"], PeNameChains = ["chain_end", "chain_follow"], PeBindSearch = ["step_says", "resolve_finds", "resolve_at_finds"], PeWalkMarks = ["closed"], PeWalkVisit = ["visit_exact"], PeWalkStep = ["follow_exact"], PeBindRows = ["add_exact", "section_exact", "define_exact", "first_right", "known_exact", "imported_exact", "drop_exact"], PeWalkExpand = ["children_exact", "expand_exact"], PeWalkRun = ["scope_exact"], PeWalkRows = ["rows_exact"], PeWalkStart = ["sections_exact", "fixed_exact", "queue_exact"], SplitDollar = ["split_first"], PeWalkRoles = ["function_exact", "texts_exact", "settle_exact", "fragments_exact", "defined_exact", "roles_exact", "Right.none_", "Right.parent"], PeWalkStage = ["walk_closed", "walk_refers", "Began.section", "Graded.roles", "fixed_starts", "Asks.wanted", "walk_keeps"], PeWalkCases = [], PeAlternateRows = ["keeps_pairs"], PeBindExamples = ["first", "added", "chosen", "imports", "defined", "dropped", "by_id"], PeAlternateRowsExample = ["kept"], WasmRun = [], RunForward = [], PeWalkTotal = ["scope_exists"], PeWalkLink = [], PeWalkExample = ["keeps_all", "refers"] }
+modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], PartialLoop = [], SpelledOrder = [], PeKeepNames = ["keeps"], PeNameChains = ["chain_end", "chain_follow"], PeBindSearch = ["step_says", "resolve_finds", "resolve_at_finds"], PeWalkMarks = ["closed"], PeWalkVisit = ["visit_exact"], PeWalkStep = ["follow_exact"], PeBindRows = ["add_exact", "section_exact", "define_exact", "first_right", "known_exact", "imported_exact", "drop_exact"], PeWalkExpand = ["children_exact", "expand_exact"], PeWalkRun = ["scope_exact"], PeWalkRows = ["rows_exact"], PeWalkStart = ["sections_exact", "fixed_exact", "queue_exact"], SplitChar = [], SplitDollar = ["split_first"], PeWalkRoles = ["function_exact", "texts_exact", "settle_exact", "fragments_exact", "defined_exact", "roles_exact", "Right.none_", "Right.parent"], PeWalkStage = ["walk_closed", "walk_refers", "Began.section", "Graded.roles", "fixed_starts", "Asks.wanted", "walk_keeps"], PeWalkCases = [], PeAlternateRows = ["keeps_pairs"], PeBindExamples = ["first", "added", "chosen", "imports", "defined", "dropped", "by_id"], PeAlternateRowsExample = ["kept"], WasmRun = [], RunForward = [], PeWalkTotal = ["scope_exists"], PeWalkLink = [], PeWalkExample = ["keeps_all", "refers"] }
 
 [pe-section-gc.models]
 "core.option.Option.get_or_insert_with" = "fun o f => match o with | some x => ok (x, some) | none => do let x ← opsfunctionFnOnceFTupleTInst.call_once f (); ok (x, some)"

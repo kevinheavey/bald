@@ -59,8 +59,8 @@ theorem field_ : bald_wasm_patch.bald_wasm_reloc_field.address 5#u8 5#i128 patch
 
 theorem address_ : Patcher.address patcher 0#usize row (0#usize,0#usize) 0#u64 none true = ok (.Ok 5#u64) := by
   unfold Patcher.address
-  refine take storage_ (take (x := false) rfl (take (x := false) rfl (take rfl (take rfl (take (x := 5#i128) ?_ (take (x := false) rfl
-    (take base_ (take rfl (take (x := 5#i128) ?_ (take field_ ?_))))))))))
+  refine take storage_ (take (x := false) rfl (take (x := false) rfl (take (x := false) rfl (take rfl (take rfl (take (x := 5#i128) ?_ (take (x := false) rfl
+    (take base_ (take rfl (take (x := 5#i128) ?_ (take field_ ?_)))))))))))
   · first | exact sum_ | decide +kernel
   · first | exact less_ | decide +kernel
   · simp [core.option.Option.Insts.AnyhowContextTNever.context]

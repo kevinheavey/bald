@@ -1,4 +1,5 @@
 import MachoLinkChoice
+import MachoLinkIdle
 
 /-! Which definition a name has in the finished table of a link: the one that wins the contest between all definitions of that name, in the order in which the
 files were read. The numbers of the files then change with their order in the output. -/
@@ -313,17 +314,21 @@ theorem reorder_from {lax : Bool} {c : Choosing} {order : Array Nat} (kept : c.K
 
 /-- **The table of every link of the Lean linker.** -/
 theorem run_from {start r : Resolved} {pools : List (List Candidate)} {roots : List String} {rules : Rules} (honest : ∀ p ∈ pools, ∀ c ∈ p, c.Honest)
-    (new : start.table = {}) (none_ : start.files = #[]) (ok : Resolved.run start pools roots rules = .ok r) : ∃ read to_, r.From rules.lax read to_ := by
-  unfold Resolved.run at ok
-  simp only at ok
-  generalize is : pools.flatten.zipIdx.map (fun ((c,place) : Candidate × Nat) => { c with place }) = all at ok
+    (new : start.table = {}) (none_ : start.files = #[]) (ok : Resolved.run start pools roots rules = .ok r) : ∃ c pool d, start.walked pools roots rules.lax = .ok (c,pool) ∧
+      c.finish rules pool = .ok d ∧ (d.order rules.byPlace).toList.Perm (List.range d.resolved.files.size) ∧ r = d.resolved.reorder (d.order rules.byPlace) ∧
+      r.From rules.lax d.resolved.files.toList fun i => (ranks d.resolved.files.size (d.order rules.byPlace)).getD i i := by
+  rw [Resolved.run_walked] at ok
+  obtain ⟨⟨c,rest⟩,walked,ok⟩ := bind_ok.mp ok
+  have run := walked
+  unfold Resolved.walked at run
+  simp only at run
+  generalize is : pools.flatten.zipIdx.map (fun ((c,place) : Candidate × Nat) => { c with place }) = all at run
   have honest' : ∀ c ∈ all, c.Honest := by
     intro c hc
     rw [← is] at hc
     obtain ⟨⟨d,k⟩,hd,rfl⟩ := List.mem_map.mp hc
     obtain ⟨p,hp,hd⟩ := List.mem_flatten.mp (List.mem_of_getElem? (List.mk_mem_zipIdx_iff_getElem?.mp hd))
     exact honest p hp d hd
-  obtain ⟨⟨c,rest⟩,run,ok⟩ := bind_ok.mp ok
   obtain ⟨d,finish,ok⟩ := bind_ok.mp ok
   cases ok
   obtain ⟨whole,work,even⟩ := gather_whole all (#[],[]) honest' (fun i es w => by simp [Pool.work?] at w) ⟨by simp,rfl⟩
@@ -339,11 +344,12 @@ theorem run_from {start r : Resolved} {pools : List (List Candidate)} {roots : L
     · exact improve_kept _ finish whole' kept free
     · cases finish; exact ⟨kept,free⟩
   have perm : d.done.toList.Perm (List.range d.resolved.files.size) := by simpa [last.2] using last.1.once
-  refine ⟨_,_,reorder_from last.1 ?_⟩
-  unfold Choosing.order
-  split
-  · exact (List.mergeSort_perm _ _).trans perm
-  · exact perm
+  have perm : (d.order rules.byPlace).toList.Perm (List.range d.resolved.files.size) := by
+    unfold Choosing.order
+    split
+    · exact (List.mergeSort_perm _ _).trans perm
+    · exact perm
+  exact ⟨c,rest,d,walked,finish,perm,rfl,reorder_from last.1 perm⟩
 
 #print axioms run_from
 end MachoLink

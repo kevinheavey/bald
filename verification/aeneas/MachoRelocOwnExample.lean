@@ -9,8 +9,8 @@ open MachoLink (Fixup)
 namespace MachoRelocOwnExample
 open MachoRelocReady MachoRelocExample MachoRelocKnownExample MachoRelocFieldExample MachoRelocServes MachoRelocStage MachoRelocWorld MachoRelocRuns MachoRelocFilled RunForward
 
-theorem checked : MachoRelocShape.Checked .arm64 8 points :=
-  MachoRelocShape.fold_checked (before := .nothing) (fun _ => trivial) searched.2.2 _ (List.mem_singleton.mpr rfl)
+theorem checked : MachoRelocShape.Checked .arm64 24 points :=
+  MachoRelocShape.fold_checked (before := .nothing) (fun _ => trivial) searched.2.2 _ (.head _)
 
 /-- Bald takes the pointer's record, and no thunk is asked for. -/
 theorem taken : SectionLink.Insts.Bald_macho_reloc_fieldSectionLinkSiteError.check (⟨context,0#u32,3#u32⟩ : SectionLink true) pointer = ok (.Ok ()) ∧
@@ -169,14 +169,14 @@ theorem source : MachoRelocMinus.Source object data pointer file link.pieces.all
     (fun c _ no => by cases no.1) ⟨show pointer.r_info.val/2^27 % 2 = 1 by decide,rfl,b_,by rw [symbols_]; rfl,by decide⟩
   rintro ⟨m,hm,loc⟩
   match i with
-  | 0 | 1 | 2 => cases hm; cases loc
-  | _+3 => cases hm
+  | 0 | 1 | 2 | 3 => cases hm; cases loc
+  | _+4 => cases hm
 
 /-- Neither counts it from the field. -/
 theorem not_far : link.pieces.all[3]!.behind file distance = 0 := by
   have none_ : MachoRelocApart.Distance object data pointer 0 := .inr ⟨rfl,fun y taken => by
     obtain ⟨_,_,_,⟨k,p,hk,hp,same⟩,_⟩ := taken
-    rw [show object.sym_sect.val = [0#u32,0#u32,2#u32] from Slice.from_val _ _] at hk
+    rw [show object.sym_sect.val = [0#u32,0#u32,2#u32,0#u32] from Slice.from_val _ _] at hk
     cases hk
     rw [sections_] at hp
     cases hp

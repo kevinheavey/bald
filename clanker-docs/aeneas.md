@@ -2300,6 +2300,10 @@ A test marked `known-failure` must still be rejected.
 - **Translation in parallel** (since 92fc2af1). Without `-sequential` Aeneas translates several functions at once. Two of them could compute the same shared value at
   the same moment, and Aeneas then ended with `CamlinternalLazy.Undefined`, in 3 of about 1,200 runs of `replaced_borrows.rs` (with a delay of 50 ms in the computation, in 36 of 40, and in none after the fix). It now computes these values when
   it starts. The scripts for Bald's proofs use `-sequential`, so this only stopped the fork's own tests.
+- **`size_hint`** of slices, chunks, windows and the bytes of strings, and of `copied`, `rev`, `filter`, `filter_map`, `take_while` and `once` (since e9982048). A theorem about a
+  function that collects from one of these used to say nothing, since the hint had no meaning.
+- **Loops that keep borrows of several lifetimes** (`loops_with_equal_parents.rs`; since e9982048). The fork compared two sets by how they are stored, so equal ones
+  could differ, and the translation of a loop around a call with several lifetimes then stopped with "Unreachable".
 - **Undone expansions and entries of maps** (`copies_of_shared_borrows.rs`, `entries_of_borrowed_keys.rs`). At a join, the fork drops loans of shared borrows
   that nothing borrows any more. A shared borrow gives nothing back, so no value depends on such a loan. In a type with several lifetimes, only the lifetimes of the
   dropped loan have to be shared.
@@ -2351,7 +2355,7 @@ One of them proves the whole crate as shipped. The others prove only the modules
   `"fail"` marks an item that no proof reaches. The script refuses a theorem whose statement mentions a function that fails on
   every path because of such a model: "if it returns" would be true of nothing. It also prints a line `Partly` for each audited theorem about
   a function that can reach one on some path, or something that Aeneas's library leaves out: such a theorem says nothing about the inputs
-  that lead there. The library lacks some unchecked accesses, and `size_hint` of iterators such as those of slices, where it always fails with `undef`.
+  that lead there. The library lacks some unchecked accesses, and `size_hint` of a few iterators such as `StepBy` and `Chars`, where it always fails with `undef`.
   A gap that shows only with the instance that a theorem itself gives to a generic function is not found. An entry can instead leave foreign
   functions arbitrary by naming them under `functions`, so that its theorems hold
   for any of them.
@@ -2362,7 +2366,8 @@ One of them proves the whole crate as shipped. The others prove only the modules
   [reads the run backwards](../verification/aeneas/ParseRun.lean) never has to look at the others.
   An `impl_def` that depends on such an item gets binders for the parameters, as `impl_def` leaves out the variables of its section.
   The classes number what is arbitrary, and an edit of the Rust changes the numbers. `by_name` in [ByName](../verification/aeneas/ByName.lean) gives an example
-  its instance by the names instead.
+  its instance by the names instead. Many older files still name `function7`, and break when a function comes or goes: the Aeneas version of 2026-12-30 took six with it.
+  Five of these use `foreign_fn` in [ForeignFields](../verification/aeneas/ForeignFields.lean) for now, which does the same in a proof.
 - `[NAME.models]` replaces shared models for one entry. The value `"arbitrary"` removes one.
 - A mutation can edit another crate with `crate:path` in its `file` column.
 
@@ -2567,6 +2572,12 @@ and is left out if it would be empty:
   functions, then wrappers of commands. Also the types of tags.
 - [WasmPrefixLoader](../verification/aeneas/WasmPrefixLoader.lean)`.describe_exact`: `dylink.0` has the sizes, the needed libraries, the run paths, and whatever flags
   `tls_exports` and `weak_imports` give.
+- [WasmLoaderAlign](../verification/aeneas/WasmLoaderAlign.lean)`.alignment_enough`: the alignment that `dylink.0` asks for is enough for each live data segment, for each
+  common symbol of an object in the link, and for the word that marks shared memory as filled.
+  [IterEnds](../verification/aeneas/IterEnds.lean) has the steps for chains of iterators: if a run came to the end of a chain, it came to the end of each part of it.
+- [WasmPrefixTold](../verification/aeneas/WasmPrefixTold.lean): the same in the words of the claim, for a module with these sections. It counts as movable exactly if it imports
+  `__memory_base` (`movable_ok`), its memory has the name that the options give (`memory_imported`), and a loader learns the libraries, the paths, the size of memory and enough
+  alignment (`loader_told`).
 - [WasmPrefixSteps](../verification/aeneas/WasmPrefixSteps.lean): when `dylink.0` is written, and the order of all of these after the header.
   By `emit_laid`, these bytes start a file that decodes to exactly these sections.
 - [WasmImportSpaces](../verification/aeneas/WasmImportSpaces.lean): a module counts its imports of each kind apart. By `spaces`, those of one kind are Bald's list of it, if the
@@ -2574,7 +2585,7 @@ and is left out if it would be empty:
   Bald chooses, whatever ranks it gives to the names. So the place in the list is the number that the claim asks for, and
   tables, tags and globals of the module's own come after.
 
-Nothing says yet that these lists have the imports that the claim wants. No mutant is about the last three modules, since a run of them needs all options of a link.
+Nothing says yet that these lists have the imports that the claim wants. No mutant is about `WasmPrefixLoader`, `WasmPrefixSteps` and `WasmImportSpaces`, since a run of them needs all options of a link.
 `bald-wasm-partial-emit` has no theorem. Aeneas
 stopped on both `emit` functions with "Not implemented", where it joins the two sides of a branch that hold shared borrows (`InterpJoin.ml`).
 Cutting the first into functions was enough. The [linker comparison](link-wasm.md#linking) and the proved
@@ -3106,6 +3117,10 @@ and memory of the [PE reference](link-pe.md), whose loader then reads what Bald 
   [ChosenKillAt](../verification/aeneas/ChosenKillAt.lean) adds `--kill-at`. A name is cut as [the claim](pe-link-claim.md#exports-that-are-asked-for-twice) says (`cut_ok`), and of several
   that become one the first by spelling counts, whatever order the hash map has (`has_cut`). `windows_cut` and `definitions_cut` give `windows_all` what LLD's rules need, and `gnu_cut` has the
   rows for GNU ld. That `plan` calls these functions in this order is not covered.
+- [AutoGnu](../verification/aeneas/AutoGnu.lean): if nobody names an export, `gnu_allows` in `bald-pe-auto-export` keeps back exactly the names and files that
+  [the claim](../verification/PeLinkReserved.lean) reserves for the linker and the runtime under GNU `ld`'s name (`gnu_ok`). The names of files have no backslash, which Bald takes for a slash
+  and the claim doesn't. Not covered: LLD's rule (`default_allows_for`), since Aeneas refuses `ends_with` with a string (reported to stream 157), and the options in `AutoExportFilter::allows`.
+  [SplitChar](../verification/aeneas/SplitChar.lean) says what `splitOn` does with a character, for any proof about the claim's rules for text.
 - [FastRelocs](../verification/aeneas/FastRelocs.lean): the short path for
   relocations that touch only their field writes the reference's value and
   records its base relocation, or changes nothing and leaves the field to the full path. The short form

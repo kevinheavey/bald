@@ -257,6 +257,14 @@ theorem files_read {files : Array ObjectFile} {ms : List Nat} {g : Nat → Candi
   | some m => obtain ⟨f,is,h⟩ := are k m at_; rw [h]; simp [is,Except.toOption]
   | none => rw [Array.getElem?_eq_none (by rw [size]; exact List.getElem?_eq_none_iff.mp at_)]; rfl
 
+/-- What the linker's choice has of a walk. Its numbers of files are those in the order of reading. -/
+structure Kept (c : Choosing) (t : MachoLoading.State) (g : Nat → Candidate) : Prop where
+  size : c.resolved.files.size = t.loaded.length
+  files : c.resolved.files.toList.map some = t.loaded.map fun m => (g m).file.toOption
+  /-- Those that ended, in this order. -/
+  done : c.done.toList.map (fun k : Nat => t.loaded[k]?) = t.placed.map some
+  places : c.places.toList = t.loaded.map fun m => (g m).place
+
 /-- **The Lean linker loads and places the files as the walk on numbers does**, if no object follows an archive but those in `last`, which the linker makes itself. -/
 theorem run_is {start : Resolved} {pools : List (List Candidate)} {roots : List String} {rules : Rules} {last : List Candidate} (few : rules.overrides = false) (line : rules.byPlace = false)
     (split : pools.flatten.zipIdx.map (fun (c,place) => { c with place }) = e ++ z ++ last) (he : ∀ c ∈ e, c.always = true) (hz : ∀ c ∈ z, c.always = false) (hl : ∀ c ∈ last, c.always = true)
@@ -264,7 +272,7 @@ theorem run_is {start : Resolved} {pools : List (List Candidate)} {roots : List 
     ∃ t left, (setting start (e ++ last) z).w.walk.go {} ((setting start (e ++ last) z).w.pool z.length)
         ((roots.filterMap (setting start (e ++ last) z).number).map .refer ++ ((List.range' z.length e.length).flatMap (setting start (e ++ last) z).w.work ++
           (List.range (names z).length).map .register) ++ (List.range' (z.length+e.length) last.length).flatMap (setting start (e ++ last) z).w.work) [] = .ok (t,left) ∧
-      (∀ c pool, start.walked pools roots rules.lax = .ok (c,pool) → c.resolved.files.toList.map some = t.loaded.map fun m => (file (e ++ last) z m).file.toOption) ∧
+      (∀ c pool, start.walked pools roots rules.lax = .ok (c,pool) → Kept c t (file (e ++ last) z)) ∧
       r.files.toList.map some = t.placed.map fun m => (file (e ++ last) z m).file.toOption := by
   have numbers : ∀ m, (setting start (e ++ last) z).file m = file (e ++ last) z m := fun _ => rfl
   rw [Resolved.run_walked] at ok
@@ -297,7 +305,7 @@ theorem run_is {start : Resolved} {pools : List (List Candidate)} {roots : List 
   refine ⟨t,left,run,fun c' pool' h => ?_,?_⟩
   · rw [walked] at h
     cases h
-    exact files_read like'.size like'.files
+    exact ⟨like'.size,files_read like'.size like'.files,like'.done,like'.places⟩
   simp only [Resolved.reorder,Choosing.order,line,Bool.false_eq_true,ite_false,Array.toList_filterMap]
   have done := like'.done
   -- Each number in `done` leads to a file of `placed`.

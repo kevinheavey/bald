@@ -3,13 +3,16 @@ import ParLaws
 import WasmPatchExample
 import WasmSegmentExample
 import WasmSegmentCases
-import WasmDataStage
+import WasmDataFound
+import WasmLinkSmallNumbers
 import WasmDataLands
 
 /-! The data of the program of WasmLinkSmall.lean: its variable, and its string in a segment of its own or in a pool. A common symbol follows. -/
 open Aeneas Aeneas.Std Result ControlFlow bald_wasm_image_data RunForward
 open core.iter.traits.iterator (IteratorSliceIter)
 namespace WasmDataExample
+set_option linter.unusedTactic false
+set_option linter.unreachableTactic false
 open WasmDataPlaced WasmSegment
 open WasmSegmentCases (vec slice object patcher)
 open WasmLink.Small (link out image)
@@ -94,6 +97,27 @@ theorem flags_ : file.data_strings.val = [false, true] := Slice.from_val _ _
 theorem addresses {pools} : bald_ragged_table.RaggedTable.Insts.CoreOpsIndexIndexUsizeSlice.index (input pools).patcher.data_addrs 0#usize =
     ok (slice [some 1024#u64, some 1032#u64]) := by
   forward [input, vec, slice]
+
+theorem one_row {pools} (k : Std.Usize) (big : k.val ≠ 0) (row) :
+    bald_ragged_table.RaggedTable.Insts.CoreOpsIndexIndexUsizeSlice.index (input pools).patcher.data_addrs k ≠ ok row := by
+  intro run
+  have starts : (input pools).patcher.data_addrs.starts.val = [0#usize, 2#usize] := Slice.from_val _ _
+  unfold bald_ragged_table.RaggedTable.Insts.CoreOpsIndexIndexUsizeSlice.index bald_ragged_table.RaggedTable.row at run
+  unbind run with a, h1
+  unbind run with j, h2
+  unbind run with b, h3
+  have one := (List.getElem?_eq_some_iff.mp (WasmSegment.slice_at h1)).1
+  have two := (List.getElem?_eq_some_iff.mp (WasmSegment.slice_at h3)).1
+  rw [starts] at one two
+  simp only [List.length_cons, List.length_nil] at one two
+  have k_ : k = 1#usize := UScalar.eq_of_val_eq (by change k.val = 1; omega)
+  subst k_
+  have : j = 2#usize := by
+    first
+      | exact (Result.ok_injective ((show (1#usize + 1#usize : Result Std.Usize) = ok 2#usize by forward []).symm.trans h2)).symm
+      | exact (Result.ok_injective ((show lift (core.num.Usize.wrapping_add 1#usize 1#usize) = ok 2#usize by forward []).symm.trans h2)).symm
+  subst this
+  exact absurd two (by decide)
 
 /-- The variable goes to its address with its field filled in. -/
 theorem given_variable {pools e} (h : Given (input pools) (0#usize, 0#usize) e) : e.chunk = (1024, filled) ∧ e.2.1 = 1024#u64 := by
@@ -292,50 +316,102 @@ theorem copies {pools} : Copies (input pools) id link := by
   · exact ⟨WasmPatchExample.string_same, fun _ => rfl,
       fun _ => show core.ops.range.Range.is_empty core.cmp.PartialOrdUsize core.cmp.PartialOrdUsize ⟨3#usize, 3#usize⟩ = ok true by forward []⟩
 
-/-- Its addresses are the numbers of the link. -/
-theorem located {pools} {own : List Key} : ∀ f s n k, image.at (.data f s 0) = some n → k ∈ own → k.1.val = id f → k.2.val = s →
-    ∀ row, bald_ragged_table.RaggedTable.Insts.CoreOpsIndexIndexUsizeSlice.index (input pools).patcher.data_addrs k.1 = ok row →
-      ∀ a, row.val[k.2.val]? = some (some a) → a.val = n := by
-  rintro f s n ⟨oi, di⟩ h - one two row run a cell
-  have zero : oi = 0#usize := UScalar.eq_of_val_eq (by rcases WasmLink.Small.at_cases h with ⟨e, -⟩ | ⟨e, -⟩ | ⟨e, -⟩ <;> cases e <;> exact one)
-  subst zero
-  cases Result.ok_injective (addresses.symm.trans run)
-  change (slice [some 1024#u64, some 1032#u64]).val[di.val]? = _ at cell
-  change di.val = s at two
-  rw [show (slice [some 1024#u64, some 1032#u64]).val = _ from Slice.from_val _ _, two] at cell
-  rcases WasmLink.Small.at_cases h with ⟨e, rfl⟩ | ⟨e, rfl⟩ | ⟨e, -⟩ <;> cases e <;> cases cell <;> rfl
+theorem data_ {pools} {k : Key} (mem : k ∈ (input pools).data.val) : k = (0#usize, 0#usize) ∨ k = (0#usize, 1#usize) := by
+  rw [show (input pools).data.val = [(0#usize, 0#usize), (0#usize, 1#usize)] from Slice.from_val _ _] at mem
+  simpa using mem
 
-theorem found_alone : Found (input []) id link image [(0#usize, 0#usize), (0#usize, 1#usize)] [] where
-  address := located
-  plain := by
-    intro f s n info body fixups _ h strings
-    obtain ⟨rfl, ⟨rfl, e⟩ | ⟨rfl, e⟩⟩ := WasmLink.Small.segment_cases h <;> cases e
-    · exact ⟨_, .head _, rfl, rfl⟩
-    · cases strings
-  strings := by
-    intro f s p n info body fixups at_ h strings
-    obtain ⟨rfl, ⟨rfl, e⟩ | ⟨rfl, e⟩⟩ := WasmLink.Small.segment_cases h <;> cases e
-    · cases strings
-    · rcases WasmLink.Small.at_cases at_ with ⟨e, rfl⟩ | ⟨e, -⟩ | ⟨e, -⟩ <;> cases e
-      exact ⟨rfl, .inl ⟨_, .tail _ (.head _), rfl, rfl, Nat.zero_le _, 1032, at_, rfl⟩⟩
+/-- Only the string can be in a pool. -/
+theorem pooled_if {pools} {k : Key} {b : Bool} (mem : k ∈ (input pools).data.val) (h : Pooled (input pools) k b) :
+    b = if k = (0#usize, 1#usize) then !pools.isEmpty else false := by
+  obtain ⟨o, flag, ho, hf, is⟩ := h
+  rcases data_ mem with rfl | rfl <;> rw [objects_] at ho <;> obtain rfl := Option.some.inj ho <;> rw [flags_] at hf <;> obtain rfl := Option.some.inj hf
+  · exact is
+  · obtain ⟨q, run, rfl⟩ := is
+    cases pools <;> cases Result.ok_injective run <;> rfl
 
-theorem found_pooled : Found (input [pool]) id link image [(0#usize, 0#usize)] [pool] where
-  address := located
-  plain := by
-    intro f s n info body fixups _ h strings
-    obtain ⟨rfl, ⟨rfl, e⟩ | ⟨rfl, e⟩⟩ := WasmLink.Small.segment_cases h <;> cases e
-    · exact ⟨_, .head _, rfl, rfl⟩
-    · cases strings
+theorem pooled_is {pools} {k : Key} (two : k = (0#usize, 0#usize) ∨ k = (0#usize, 1#usize)) :
+    Pooled (input pools) k (if k = (0#usize, 1#usize) then !pools.isEmpty else false) := by
+  rcases two with rfl | rfl
+  · exact ⟨file, false, by rw [objects_]; rfl, by rw [flags_]; rfl, rfl⟩
+  · refine ⟨file, true, by rw [objects_]; rfl, by rw [flags_]; rfl, ?_⟩
+    cases pools <;> exact ⟨_, rfl, rfl⟩
+
+theorem string_held : WasmDataPlaced.Holds pool 0 WasmLink.Small.string 0 (WasmLink.Meaning.pieceSize true WasmLink.Small.string 0) := by
+  refine holds_row (pool := pool) (body := WasmLink.Small.string) (ts := [[104#u8, 105#u8]]) (j := 0) (q := 0) (t := [104#u8, 105#u8]) ?_ ?_ rfl ?_
+  · decide +kernel
+  · decide +kernel
+  · rw [show pool.bytes.val = [104#u8, 105#u8, 0#u8] from Slice.from_val _ _]; rfl
+
+/-- The numbers of `WasmLinkSmallNumbers` are what `join` gets, whether there is a pool or not. -/
+theorem holding {pools} (some_ : pools = [] ∨ pools = [pool]) : Holding (input pools) WasmLink.Small.assigned WasmLink.Small.selected link pools where
+  address := by
+    rintro ⟨oi, di⟩ row v run cell
+    have zero : oi = 0#usize := by
+      by_contra no
+      have big : oi.val ≠ 0 := fun h => no (UScalar.eq_of_val_eq h)
+      -- The table has one row, so another has no end.
+      exact absurd run (one_row oi big row)
+    subst zero
+    cases Result.ok_injective (addresses.symm.trans run)
+    rw [show (slice [some 1024#u64, some 1032#u64]).val = _ from Slice.from_val _ _] at cell
+    simp only [WasmLink.Small.assigned]
+    generalize di.val = i at cell ⊢
+    match i, cell with
+    | 0, cell => cases cell; rfl
+    | 1, cell => cases cell; rfl
+    | i+2, cell => cases cell
+  listed := by
+    intro r n h
+    have all : (input pools).data.val = [(0#usize, 0#usize), (0#usize, 1#usize)] := Slice.from_val _ _
+    rw [all]
+    simp only [WasmLink.Small.assigned] at h
+    split at h
+    next e => exact ⟨_, .head _, e.symm⟩
+    split at h
+    next e => exact ⟨_, .tail _ (.head _), e.symm⟩
+    cases h
   strings := by
-    intro f s p n info body fixups at_ h strings
+    intro f s info body fixups h
+    obtain ⟨rfl, ⟨rfl, e⟩ | ⟨rfl, e⟩⟩ := WasmLink.Small.segment_cases h <;> cases e
+    · intro k mem same pooled
+      have := pooled_if mem pooled
+      rcases data_ mem with rfl | rfl
+      · cases this
+      · cases same
+    · rfl
+  string := by
+    intro f s p n info body fixups h strings at_
     obtain ⟨rfl, ⟨rfl, e⟩ | ⟨rfl, e⟩⟩ := WasmLink.Small.segment_cases h <;> cases e
     · cases strings
-    · rcases WasmLink.Small.at_cases at_ with ⟨e, rfl⟩ | ⟨e, -⟩ | ⟨e, -⟩ <;> cases e
-      refine ⟨rfl, .inr ⟨pool, .head _, 1032#u64, 0, rfl, rfl, ?_⟩⟩
-      refine holds_row (pool := pool) (body := WasmLink.Small.string) (ts := [[104#u8, 105#u8]]) (j := 0) (q := 0) (t := [104#u8, 105#u8]) ?_ ?_ rfl ?_
-      · decide +kernel
-      · decide +kernel
-      · rw [show pool.bytes.val = [104#u8, 105#u8, 0#u8] from Slice.from_val _ _]; rfl
+    simp only [WasmLink.Small.assigned, WasmLink.Small.selected, id] at at_
+    split at at_
+    next e =>
+      obtain ⟨-, -, rfl⟩ := e
+      cases at_
+      have mem : (0#usize, 1#usize) ∈ (input pools).data.val := by
+        rw [show (input pools).data.val = [(0#usize, 0#usize), (0#usize, 1#usize)] from Slice.from_val _ _]; exact .tail _ (.head _)
+      refine ⟨_, mem, rfl, Nat.zero_le _, fun _ => ⟨1032, rfl, rfl⟩, fun yes => ?_⟩
+      have := pooled_if mem yes
+      rcases some_ with rfl | rfl
+      · cases this
+      · exact ⟨pool, .head _, 1032#u64, 0, rfl, rfl, string_held⟩
+    · cases at_
+
+theorem started : ∀ f s p, (image.at (.data f s p)).isSome = true → (image.at (.data f s 0)).isSome = true := by
+  intro f s p h
+  obtain ⟨n, h⟩ := Option.isSome_iff_exists.mp h
+  rcases WasmLink.Small.at_cases h with ⟨e, -⟩ | ⟨e, -⟩ | ⟨e, -⟩ <;> cases e <;> rw [h] <;> rfl
+
+theorem found_alone : Found (input []) id link image [(0#usize, 0#usize), (0#usize, 1#usize)] [] := by
+  refine found_ok (holding (.inl rfl)) WasmLink.Small.assigns started (fun k mem => ?_) fun k mem => ?_
+  · exact ⟨false, by simpa using pooled_is (pools := []) (data_ mem), fun _ => by rcases data_ mem with rfl | rfl <;> simp⟩
+  · simpa using pooled_is (pools := []) (by simpa using mem)
+
+theorem found_pooled : Found (input [pool]) id link image [(0#usize, 0#usize)] [pool] := by
+  refine found_ok (holding (.inr rfl)) WasmLink.Small.assigns started (fun k mem => ?_) fun k mem => ?_
+  · exact ⟨_, pooled_is (data_ mem), fun no => by rcases data_ mem with rfl | rfl; exact .head _; cases no⟩
+  · obtain rfl := List.mem_singleton.mp mem
+    exact pooled_is (pools := [pool]) (.inl rfl)
 
 /-- **Stage `Data` holds,** whether the string has a segment of its own or is in a pool. -/
 theorem placed : WasmLink.Meaning.Data link image out ∧ WasmLink.Meaning.Data link image out := by

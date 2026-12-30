@@ -208,8 +208,7 @@ theorem order_once (cs : List Candidate) : (order cs 0 (members cs).length).Nodu
 
 /-- The files that the link reads, in the order of reading and in that of the command line. The first decides between weak definitions. -/
 structure Read (start r : Resolved) (pools : List (List Candidate)) (roots : List String) (rules : Rules) (all : List Candidate) (t : MachoLoading.State) : Prop where
-  loaded : ∃ (c : Choosing) (pool : Pool Task), start.walked pools roots rules.lax = .ok (c,pool) ∧ r = c.resolved.reorder (c.order true) ∧ c.resolved.files.size = t.loaded.length ∧
-    ∀ (k m : Nat), t.loaded[k]? = some m → ∃ f, (file (objects all) (members all) m).file = .ok f ∧ c.resolved.files[k]? = some f
+  loaded : ∃ (c : Choosing) (pool : Pool Task), start.walked pools roots rules.lax = .ok (c,pool) ∧ Kept c t (file (objects all) (members all))
   files : ∃ l : List Nat, l.Perm t.placed ∧ (l.Pairwise fun a b => (file (objects all) (members all) a).place ≤ (file (objects all) (members all) b).place) ∧
     r.files.toList.map some = l.map fun m => (file (objects all) (members all) m).file.toOption
 
@@ -246,7 +245,7 @@ theorem run_is {start : Resolved} {pools : List (List Candidate)} {roots : List 
     rw [none_] at this
     exact this
   obtain ⟨ss,ds,reading,t,left,run,like⟩ := go_is fine (start_like new none_) front go
-  refine ⟨t,left,run,⟨c,rest,walked,by rw [line],like.size,like.files⟩,?_⟩
+  refine ⟨t,left,run,⟨c,rest,walked,like.size,files_read like.size like.files,like.done,like.places⟩,?_⟩
   -- The files of the image are those that ended, by their place on the command line.
   let by_ := fun f g : Nat => decide (c.places.getD f 0 ≤ c.places.getD g 0)
   let ks := c.done.toList.mergeSort by_

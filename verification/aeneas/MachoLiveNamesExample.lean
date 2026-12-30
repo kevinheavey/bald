@@ -66,8 +66,8 @@ theorem rows : Rows (defs id) where
 theorem stands : Stands x [a,b,second] (·) id (at_ id) [objectA, objectB] held fun o k => id (if o = 1 ∧ k = 0 then "_g" else "_f") where
   means i o p hp ob := by
     match i with
-    | 0 => cases hp; cases ob; exact ⟨MachoLink.TwoFiles.meansA, _, rfl⟩
-    | 1 => cases hp; cases ob; exact ⟨MachoLink.TwoFiles.meansB, _, rfl⟩
+    | 0 => cases hp; cases ob; exact ⟨⟨_,MachoLink.TwoFiles.meansA,.refl _⟩,_,rfl⟩
+    | 1 => cases hp; cases ob; exact ⟨⟨_,MachoLink.TwoFiles.meansB,.refl _⟩,_,rfl⟩
     | i+2 => simp [x] at ob
   rows o y hy k := by
     match o, k with

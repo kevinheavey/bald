@@ -75,7 +75,7 @@ theorem other {k : Std.U8} {n : Std.U8} (h : k = n → False) : k.val ≠ n.val 
 /-- What `unknown_addresses` makes of a relocation in object `o` that is none of its results. -/
 def Known {T : Type} (inst : core.ops.function.Fn T Row Bool) (imported : T) (pic : Bool) (o : Std.Usize) (r : Reloc) : Prop :=
   (r.kind.val ∈ [1, 3, 4, 14, 15, 18] → pic = false ∧ inst.call imported (o, names r) = ok false) ∧
-  (r.kind.val ∈ [12, 24] → pic = false → inst.call imported (o, names r) = ok false)
+  (r.kind.val ∈ [12, 24] → inst.call imported (o, names r) = ok false)
 
 theorem unknown_step {T : Type} {inst : core.ops.function.Fn T Row Bool} {pic : Bool} {imported : T} {o : Std.Usize}
     {found : alloc.vec.Vec Refused} {it} {next_} (run : unknown_in_loop.body inst pic imported o found it = ok next_) :
@@ -126,12 +126,10 @@ theorem unknown_step {T : Type} {inst : core.ops.function.Fn T Row Bool} {pic : 
       exact ⟨_, rfl, e, .inr (grown h5)⟩
     next low =>
     obtain ⟨v, rfl, ⟨rfl, call⟩ | more⟩ := ask run
-    · exact ⟨_, rfl, e, .inl ⟨rfl, fun _ => ⟨by simpa using low, call⟩, fun _ _ => call⟩⟩
+    · exact ⟨_, rfl, e, .inl ⟨rfl, fun _ => ⟨by simpa using low, call⟩, fun _ => call⟩⟩
     · exact ⟨_, rfl, e, .inr more⟩
   next no =>
   have not : ¬ r.kind.val ∈ [1, 3, 4, 14, 15, 18] := fun x => no (whole_.mpr x)
-  split at run
-  · next high => cases same run; exact ⟨_, rfl, e, .inl ⟨rfl, fun x => absurd x not, fun _ low => by rw [high] at low; cases low⟩⟩
   unbind run with table, h3
   have table_ : table = true ↔ r.kind.val ∈ [12, 24] := by
     split at h3 <;> cases same h3
@@ -148,8 +146,9 @@ theorem unknown_step {T : Type} {inst : core.ops.function.Fn T Row Bool} {pic : 
     dsimp only at run
     unbind run with i, h5
     cases (lifted h5 : i = names r)
+    simp only [no, ite_false, ite_self, Bool.false_eq_true] at run
     obtain ⟨v, rfl, ⟨rfl, call⟩ | more⟩ := ask run
-    · exact ⟨_, rfl, e, .inl ⟨rfl, fun x => absurd x not, fun _ _ => call⟩⟩
+    · exact ⟨_, rfl, e, .inl ⟨rfl, fun x => absurd x not, fun _ => call⟩⟩
     · exact ⟨_, rfl, e, .inr more⟩
   next no' =>
   cases same run

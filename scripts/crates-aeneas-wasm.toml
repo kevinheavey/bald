@@ -291,14 +291,25 @@ modules = { Straight = [], PartialLoop = [], WasmReachEdges = ["relocs_exact"], 
 # What comes before the globals of a module.
 [wasm-image-prefix]
 roots = ["crate::emit"]
-opaque = ["crate::dylink::weak_imports", "crate::dylink::tls_exports", "crate::dylink::alignment"]
-include = ["bald_wasm_index_sections::_", "bald_wasm_value_types::_", "bald_wasm_types::_", "bald_wasm_binary::_", "bald_binary_write::_", "bald_wasm_memory_policy::_", "bald_wasm_memory_types::_", "bald_wasm_tables::_", "bald_wasm_output_kind::_"]
+opaque = ["crate::dylink::weak_imports", "crate::dylink::tls_exports"]
+include = ["bald_wasm_index_sections::_", "bald_wasm_value_types::_", "bald_wasm_types::_", "bald_wasm_binary::_", "bald_binary_write::_", "bald_wasm_memory_policy::_", "bald_wasm_memory_types::_", "bald_wasm_tables::_", "bald_wasm_output_kind::_", "bald_wasm_object::object::_::common", "bald_wasm_object::object::_::alignment", "bald_wasm_object::object::ChunkMeta"]
 uses = ["binary-write", "wasm-value-types", "wasm-binary", "wasm-types", "wasm-index-sections"]
 labels = true
 arbitrary = true
+parallel = true
 cases = "WasmPrefixCases"
-modules = { Straight = [], ParseRun = [], WasmFramed = [], WasmPrefix = ["write_types_exact", "write_tables_exact", "write_memory_exact"], WasmPrefixImports = ["picked_append", "write_exact"], WasmPrefixFunctions = ["write_functions_exact", "write_tags_exact"], WasmPrefixLoader = ["describe_exact"], WasmPrefixSteps = ["loader_laid", "emit_laid", "first_early"], WasmImportSpaces = ["spaces", "function_outside", "tag_outside", "global_outside", "table_outside", "table_defined", "table_size", "tag_defined", "global_defined"], WasmImportSpacesExample = ["function", "tag", "global", "table_", "defined", "sizes", "sections"], WasmPrefixExample = ["laid"] }
+modules = { Straight = [], ParseRun = [], WasmFramed = [], WasmPrefix = ["write_types_exact", "write_tables_exact", "write_memory_exact"], WasmPrefixImports = ["picked_append", "write_exact"], WasmPrefixFunctions = ["write_functions_exact", "write_tags_exact"], WasmPrefixLoader = ["describe_exact"], WasmPrefixSteps = ["loader_laid", "emit_laid", "first_early"], PartialLoop = [], IteratorIndex = [], PartialPicks = [], IterEnds = [], WasmLoaderAlign = ["alignment_enough"], WasmRun = [], RunForward = [], WasmImportSpaces = ["spaces", "function_outside", "tag_outside", "global_outside", "table_outside", "table_defined", "table_size", "tag_defined", "global_defined"], WasmImportSpacesExample = ["function", "tag", "global", "table_", "defined", "sizes", "sections"], WasmPrefixExample = ["laid", "enough"], WasmPrefixTold = ["movable_ok", "memory_imported", "loader_told"], WasmPrefixToldExample = ["movable", "memory", "heard"] }
 [wasm-image-prefix.models]
+"core.iter.traits.iterator.Iterator.max.default" = """
+fun it => core.iter.traits.iterator.Iterator.fold.default IteratorInst
+    ({ FnOnceInst := { call_once := fun _ p => step p.1 p.2 }, call_mut := fun s p => do let a ← step p.1 p.2; ok (a, s) } :
+      core.ops.function.FnMut Unit (Option Clause0_Item × Clause0_Item) (Option Clause0_Item)) it none ()
+where
+  step (best : Option Clause0_Item) (x : Clause0_Item) : Result (Option Clause0_Item) := match best with
+  | none => ok (some x)
+  | some b => do
+    let o ← cmpOrdInst.cmp b x
+    ok (some (if o = .gt then b else x))"""
 "core.result.Result.Insts.AnyhowContext.context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())"
 "core.iter.traits.iterator.Iterator.count.default" = "fun i => do let l ← alloc.vec.FromIteratorVec.iterToList IteratorInst i []; if h : l.length < 2^UScalarTy.Usize.numBits then ok (Usize.ofNatCore l.length h) else fail .panic"
 # `String::as_str` as a function.
@@ -621,7 +632,7 @@ include = ["bald_wasm_object::object::_::alignment", "bald_wasm_object::object::
 labels = true
 arbitrary = true
 cases = "WasmPlaceCases"
-modules = { Straight = [], PartialLoop = [], WasmMask = [], WasmArithmetic = [], WasmPlaceSteps = ["align_ok", "sequence_ok"], WasmPlacing = ["ordered", "pools", "fresh", "at_"], WasmPlaceRun = ["run_ok"], WasmPlacePool = ["place_ok", "pooled_ok"], WasmPlaceThreads = ["most_ok"], WasmPlaceAll = ["segments_ok"], WasmPlaceWalk = ["Run.walk", "Runs.run"], WasmPlaceBlock = ["Threads.spot", "block_ok"], WasmPlaceLaid = ["laid"], WasmNumbers = ["Placed.only", "distinct", "numbers"], WasmSegmentNumbers = ["segments_given", "segments_marked"], WasmEdges = ["flag_ok", "stack_ok", "heap_ok"], WasmStackRoom = ["stack_room"], WasmStackExample = ["fits"], WasmPlaceCases = [], WasmPlaceExample = ["second", "numbered"], WasmNumbersExample = ["stage", "rest", "asked"], WasmBlockExample = ["walked", "block"] }
+modules = { Straight = [], PartialLoop = [], WasmMask = [], WasmArithmetic = [], WasmPlaceSteps = ["align_ok", "sequence_ok"], WasmPlacing = ["ordered", "pools", "fresh", "at_"], WasmPlaceRun = ["run_ok"], WasmPlacePool = ["place_ok", "pooled_ok"], WasmPlaceThreads = ["most_ok"], WasmPlaceAll = ["segments_ok"], WasmPlaceWalk = ["Run.walk", "Runs.run"], WasmPlaceBlock = ["Threads.spot", "block_ok"], WasmPlaceLaid = ["laid"], WasmNumbers = ["Placed.only", "distinct", "numbers", "roomy"], WasmSegmentNumbers = ["segments_given", "segments_marked"], WasmEdges = ["flag_ok", "stack_ok", "heap_ok"], WasmStackRoom = ["stack_room"], WasmStackExample = ["fits"], WasmPlaceCases = [], WasmPlaceExample = ["second", "numbered"], WasmNumbersExample = ["stage", "rest", "room", "asked"], WasmBlockExample = ["walked", "block"] }
 [wasm-memory-layout.models]
 "core.iter.traits.iterator.Iterator.max.default" = """
 fun it => core.iter.traits.iterator.Iterator.fold.default IteratorInst
@@ -755,7 +766,7 @@ parallel = true
 opaque = ["bald_wasm_segments::segments::Names"]
 models = { "alloc.vec.Vec.as_slice" = "fun v => ok v.deref", "alloc.borrow.Cow.to_mut" = "fun c => do let o ← (match c with | .Borrowed b => ToOwnedInst.to_owned b | .Owned o => ok o); ok (o, .Owned)", "alloc.vec.Vec.Insts.CoreBorrowBorrowSlice.borrow" = "fun v => ok v.deref", "Slice.Insts.AllocBorrowToOwnedVec.to_owned" = "alloc.slice.Slice.to_vec corecloneCloneInst", "alloc.borrow.CowASliceVec.Insts.CoreConvertFromVec.from" = "fun v => ok (.Owned v)", "core.result.Result.Insts.AnyhowContext.context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())", "alloc.slice.Slice.sort_by_key" = "fun s f => bald_par.sort.stable (fun a b => do let (x, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f a; let (y, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f b; corecmpOrdInst.cmp x y) s" }
 cases = "WasmSegmentCases"
-modules = { Straight = [], WasmRun = [], WasmChunks = [], WasmSegmentJoin = ["finish_ok"], WasmSegmentGather = ["join_ok"], WasmDataPlaced = ["static_memory", "movable_memory", "moved_read"], WasmStringPlaced = ["holds_row"], WasmDataStage = ["data_stage"], WasmDataLands = ["static_lands", "movable_lands"], WasmDataWritten = ["static_covers", "shared_covers", "written_ok"], PartialLoop = [], EachMut = [], WasmSegmentNumber = ["number_ok"], RunForward = [], WasmSegmentCases = [], WasmDataExample = ["placed", "library_memory", "library_read", "lands", "library_lands"], WasmSegmentPieces = ["laid_ok", "filled_ok"], WasmPiecesExample = ["laid", "filled", "covered", "written", "fixed"] }
+modules = { Straight = [], WasmRun = [], WasmChunks = [], WasmSegmentJoin = ["finish_ok"], WasmSegmentGather = ["join_ok"], WasmDataPlaced = ["static_memory", "movable_memory", "moved_read"], WasmStringPlaced = ["holds_row"], WasmDataStage = ["data_stage"], WasmDataFound = ["found_ok"], WasmDataLands = ["static_lands", "movable_lands"], WasmDataWritten = ["static_covers", "shared_covers", "written_ok"], PartialLoop = [], EachMut = [], WasmSegmentNumber = ["number_ok"], RunForward = [], WasmSegmentCases = [], WasmDataExample = ["placed", "library_memory", "library_read", "lands", "library_lands"], WasmSegmentPieces = ["laid_ok", "filled_ok"], WasmPiecesExample = ["laid", "filled", "covered", "written", "fixed"] }
 
 # A table of strings in which one that ends another shares its bytes. `bald_wasm_strings::merge` puts data and debug strings there.
 [string-tail]

@@ -1,4 +1,5 @@
 import InputCacheFingerprint
+import ForeignFields
 
 /-! A header of a patch, and a whole blob with one row in each table, written and read. -/
 open Aeneas Aeneas.Std Result bald_input_cache_fingerprint bald_input_cache_fingerprint.bald_input_cache_types.patch_header
@@ -6,19 +7,13 @@ namespace PatchBlobCases
 
 instance : Foreign Unit := by constructor <;> exact Unit
 def magic : Std.Array Std.U8 8#usize := Std.Array.make 8#usize [66#u8,87#u8,73#u8,78#u8,80#u8,82#u8,70#u8,0#u8]
-instance : Calls Unit where
-  function0 _ _ _ := fail .undef
-  function1 _ := fail .undef
-  function2 _ := fail .undef
-  function3 _ _ := fail .undef
-  function4 := ok 64#usize
-  function5 := ok 64#usize
-  function6 := ok magic
-  function7 _ _ := ok (some ())
-  function8 _ := fail .undef
-  function9 _ _ := fail .undef
-  function10 := fail .undef
-  function11 _ := fail .undef
+instance : Calls Unit := by
+  constructor
+  foreign_fn bald_input_window_proof.ENTRY => ok 64#usize
+  foreign_fn bald_input_window_proof.LIMIT => ok 64#usize
+  foreign_fn bald_input_window_proof.MAGIC => ok magic
+  foreign_fn bald_input_window_proof.check_order => fun _ _ => ok (some ())
+  all_goals intros; exact fail .panic
 
 def got {α : Type} (r : Result α) : Option α := match r.match with | .ok x => some x | _ => none
 def header : PatchBlobHeader :=

@@ -468,6 +468,7 @@ private theorem address_holds (h : r.Fits l out im fields) {f i fx data here c f
         if r.dynamic (r.at_ f i) = true ∧ ¬((format.encoding = .fixed ∧ role = .address) ∧ r.pic = true ∧ (r.symbol (r.at_ f i)).undefined = false) ∧
             ¬(role ≠ .address ∧ (r.symbol (r.at_ f i)).undefined = false) then none
         else if (r.symbol (r.at_ f i)).missing then some (n : Int)
+        else if role ≠ .address ∧ r.pic = true ∧ (r.symbol (r.at_ f i)).absolute = true then none
         else if role = .fromThread ∧ r.threads = true ∧ (r.symbol (r.at_ f i)).placed = true ∧ (r.symbol (r.at_ f i)).threadLocal = false then none
         else (r.base role (r.object f) data fx.offset (r.symbol (r.at_ f i)).threadLocal).bind fun base =>
           if r.inRange format role (n+fx.addend-base) then some (n+fx.addend-base) else none) = some v →
@@ -477,10 +478,9 @@ private theorem address_holds (h : r.Fits l out im fields) {f i fx data here c f
     intro n a own run hn same own_ there here_
     subst same own_
     simp only [hn, Option.bind_some, there, Bool.false_eq_true, ite_false] at run
-    split at run
-    · cases run
-    split at run
-    · cases run
+    iterate 3
+      split at run
+      · cases run
     obtain ⟨b, hb, run⟩ := Option.bind_eq_some_iff.mp run
     split at run
     · next inside => cases run; exact ⟨by rw [base_ hb here_], inside⟩
@@ -506,7 +506,7 @@ private theorem address_holds (h : r.Fits l out im fields) {f i fx data here c f
     rw [still _ ha nofun (fun _ => movable) nofun] at run
     simp only [Bool.false_eq_true, ite_false] at run
     obtain ⟨n, hn, _⟩ := Option.bind_eq_some_iff.mp run
-    obtain ⟨same, thread, there⟩ := h.numbers f i near a n names ha hn
+    obtain ⟨same, thread, there, _⟩ := h.numbers f i near a n names ha hn
     have value := number run hn same thread there (fun _ _ => rfl)
     have same : v = a+fx.addend-base := by rw [value.1]; simp
     refine ⟨?_, fun unsigned _ => ?_⟩

@@ -1,21 +1,22 @@
 import MachoLinkFrameReads
+import MachoLinkBaldFile
 
 /-! What the Lean linker leaves as it was when it gives the unwind records of an object relocations (`ObjectFile.explicit`): all but the records
 themselves. New symbols come after the old ones. -/
 namespace MachoLink
 open CoreLink
 
-/-- The symbols of `x` come first in `y`. -/
-def Frames.State.Before (x y : State) : Prop := ∀ (i : Nat) s, x.symbols[i]? = some s → y.symbols[i]? = some s
+/-- The symbols of `x` come first in `y`, and other files don't see those that follow. -/
+def Frames.State.Before (x y : State) : Prop := ∃ l : List Symbol, y.symbols.toList = x.symbols.toList ++ l ∧ ∀ s ∈ l, s.external = false
 
 namespace Frames
-theorem State.Before.refl (x : State) : x.Before x := fun _ _ h => h
-theorem State.Before.trans {x y z : State} (a : x.Before y) (b : y.Before z) : x.Before z := fun i s h => b i s (a i s h)
+theorem State.Before.refl (x : State) : x.Before x := ⟨[],by simp,by simp⟩
+theorem State.Before.trans {x y z : State} (a : x.Before y) (b : y.Before z) : x.Before z := by
+  obtain ⟨l,is,own⟩ := a
+  obtain ⟨m,is',own'⟩ := b
+  exact ⟨l ++ m,by rw [is',is,List.append_assoc],fun s h => (List.mem_append.mp h).elim (own s) (own' s)⟩
 
-theorem State.name_before {x : State} {k a : Nat} : x.Before (x.name k a).1 := fun i s h => by
-  have lt := (Array.getElem?_eq_some_iff.mp h).1
-  simp only [State.name]
-  rw [Array.getElem?_push_lt lt,← h,Array.getElem?_eq_getElem lt]
+theorem State.name_before {x : State} {k a : Nat} : x.Before (x.name k a).1 := ⟨[mark k a],by simp [State.name],by simp [mark]⟩
 
 theorem State.find_before {x : State} {f : ObjectFile} {a : Int} {r : State × Nat} (run : x.find f a = .ok r) : x.Before r.1 := by
   unfold State.find at run
@@ -55,7 +56,10 @@ theorem State.frame_before {x y : State} {f : ObjectFile} {k : Nat} {fixups} {p 
   case h_2 => cases run
   obtain ⟨_,_,run⟩ := bind_ok.mp run
   obtain ⟨z,first,run⟩ := bind_ok.mp run
-  have start : x.Before z.1 := fun i s h => State.point_before first i s (State.name_before (x := x) i s h)
+  have start : x.Before z.1 := by
+    obtain ⟨l,is,own⟩ := State.point_before first
+    obtain ⟨m,is',own'⟩ := State.name_before (x := x) (k := k) (a := (f.sections[k]!).address+p+4)
+    exact ⟨m ++ l,by rw [is,← List.append_assoc,← is']; rfl,fun s h => (List.mem_append.mp h).elim (own' s) (own s)⟩
   obtain ⟨_,_,run⟩ := bind_ok.mp run
   obtain ⟨_,_,run⟩ := bind_ok.mp run
   split at run
@@ -93,7 +97,7 @@ theorem Records.before {f : ObjectFile} {k : Nat} {fixups} {p : Nat} {x y : Stat
 theorem section_same {f : ObjectFile} {k : Nat} {x y : State} {s : Section} (run : section_ f k x = .ok (y,s)) :
     x.Before y ∧ s = { f.sections[k]! with data := s.data, fixups := s.fixups } := by
   obtain ⟨_,records⟩ := section_ok run
-  refine ⟨fun i s h => records.before i s h,?_⟩
+  refine ⟨records.before,?_⟩
   unfold section_ at run
   obtain ⟨_,_,run⟩ := bind_ok.mp run
   obtain ⟨_,_,run⟩ := bind_ok.mp run
@@ -105,7 +109,14 @@ structure ObjectFile.Grown (g f : ObjectFile) : Prop where
   arch : f.arch = g.arch
   count : f.sections.size = g.sections.size
   sections : ∀ (k : Nat) (p q : Section), g.sections[k]? = some p → f.sections[k]? = some q → q = { p with data := q.data, fixups := q.fixups } ∧ (Read.isFrames p = false → q = p)
-  symbols : ∀ (i : Nat) (s : Symbol), g.symbols[i]? = some s → f.symbols[i]? = some s
+  added : ∃ l : List Symbol, f.symbols.toList = g.symbols.toList ++ l ∧ ∀ s ∈ l, s.external = false
+
+theorem ObjectFile.Grown.refl (f : ObjectFile) : f.Grown f := ⟨rfl,rfl,fun _ p q hp hq => by rw [hp] at hq; cases hq; exact ⟨rfl,fun _ => rfl⟩,[],by simp,by simp⟩
+
+theorem ObjectFile.Grown.symbols {g f : ObjectFile} (h : g.Grown f) (i : Nat) (s : Symbol) (at_ : g.symbols[i]? = some s) : f.symbols[i]? = some s := by
+  obtain ⟨l,is,_⟩ := h.added
+  rw [← Array.getElem?_toList] at at_ ⊢
+  rw [is,List.getElem?_append_left (List.getElem?_eq_some_iff.mp at_).1]; exact at_
 
 theorem ObjectFile.explicit_grown {g f : ObjectFile} (run : g.explicit = .ok f) : g.Grown f := by
   unfold ObjectFile.explicit at run
@@ -115,7 +126,7 @@ theorem ObjectFile.explicit_grown {g f : ObjectFile} (run : g.explicit = .ok f) 
   -- What holds after section `n`.
   have kept := Pieces.range_loop (I := fun _ (s : Frames.State × Array Section) => s.2.size = g.sections.size ∧
       (∀ (k : Nat) (p q : Section), g.sections[k]? = some p → s.2[k]? = some q → q = { p with data := q.data, fixups := q.fixups } ∧ (Read.isFrames p = false → q = p)) ∧
-      ∀ (i : Nat) (y : Symbol), g.symbols[i]? = some y → s.1.symbols[i]? = some y) (fun n lt b r now one => by
+      ({ symbols := g.symbols } : Frames.State).Before s.1) (fun n lt b r now one => by
     obtain ⟨size,same,symbols⟩ := now
     simp only at one
     split at one
@@ -123,7 +134,7 @@ theorem ObjectFile.explicit_grown {g f : ObjectFile} (run : g.explicit = .ok f) 
       obtain ⟨⟨y,s⟩,ran,one⟩ := bind_ok.mp one
       cases one
       obtain ⟨before,is⟩ := Frames.section_same (Pieces.label_ok.mp ran)
-      refine ⟨_,rfl,by simpa using size,fun k p q hp hq => ?_,fun i y h => before i y (symbols i y h)⟩
+      refine ⟨_,rfl,by simpa using size,fun k p q hp hq => ?_,symbols.trans before⟩
       simp only [Array.set!_eq_setIfInBounds,Array.getElem?_setIfInBounds] at hq
       split at hq
       · next e =>
@@ -135,8 +146,27 @@ theorem ObjectFile.explicit_grown {g f : ObjectFile} (run : g.explicit = .ok f) 
           exact ⟨is,fun no => by rw [no] at frames; cases frames⟩
         · cases hq
       · exact same k p q hp hq
-    · cases one; exact ⟨_,rfl,size,same,symbols⟩) ⟨rfl,fun _ p q hp hq => by rw [hp] at hq; cases hq; exact ⟨rfl,fun _ => rfl⟩,fun _ _ h => h⟩ loop
+    · cases one; exact ⟨_,rfl,size,same,symbols⟩) ⟨rfl,fun _ p q hp hq => by rw [hp] at hq; cases hq; exact ⟨rfl,fun _ => rfl⟩,.refl _⟩ loop
   exact ⟨rfl,kept.1,kept.2.1,kept.2.2⟩
+
+/-- **What Bald read stands for a file of the link.** The file as it was read (`g`) has fewer symbols if it has unwind records. -/
+def Bald.Held.Reads (h : Bald.Held) (f : ObjectFile) : Prop := ∃ g : ObjectFile, h.Means g ∧ g.Grown f
+
+theorem Bald.Held.Reads.symbols {h : Bald.Held} {f : ObjectFile} (reads : h.Reads f) {k : Nat} {r : Read.Row} (at_ : h.rows[k]? = some r) (stab : r.stab = false) :
+    ∃ i s, h.number k = some i ∧ f.symbols[i]? = some s ∧ Read.readSymbol r h.sections.toArray = .ok s := by
+  obtain ⟨g,means,grown⟩ := reads
+  obtain ⟨i,s,num,hs,run⟩ := means.symbols k r at_ stab
+  exact ⟨i,s,num,grown.symbols i s hs,run⟩
+
+/-- Symbols that other files see have a row. -/
+theorem Bald.Held.Reads.numbered {h : Bald.Held} {f : ObjectFile} (reads : h.Reads f) {i : Nat} {s : Symbol} (at_ : f.symbols[i]? = some s) (ext : s.external = true) : ∃ k, h.number k = some i := by
+  obtain ⟨g,means,grown⟩ := reads
+  refine (means.numbered i).mp ?_
+  obtain ⟨l,is,own⟩ := grown.added
+  rw [← Array.getElem?_toList,is] at at_
+  refine Decidable.byContradiction fun no => ?_
+  rw [List.getElem?_append_right (by simpa using no)] at at_
+  rw [own s (List.mem_of_getElem? at_)] at ext; cases ext
 
 #print axioms ObjectFile.explicit_grown
 end MachoLink

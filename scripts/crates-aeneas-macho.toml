@@ -280,7 +280,7 @@ modules = { Straight = [], LoopRounds = [], MachoAliasChains = ["loop_is", "sett
 roots = ["crate::choose::offer", "crate::choose::choice", "crate::choose::position", "crate::choose::defines", "crate::choose::kind", "crate::tentative::alignment", "crate::tentative::add", "crate::globals::displace", "crate::globals::define_headers", "crate::globals::drop_numbers"]
 include = ["bald_macho_link_synthetics::common::Definition", "bald_macho_types::_"]
 cases = "MachoChoiceCases"
-uses = ["macho-aliases"]
+uses = ["macho-aliases", "macho-driver-selection"]
 
 [macho-symbol-plan.modules]
 Straight = []
@@ -295,6 +295,8 @@ MachoGlobals = ["displace_is", "headers_are", "drop_is", "table_is"]
 MachoNameTables = ["tables_hold"]
 MachoNameChoiceExample = ["joined", "entered"]
 MachoSymbolsExample = ["listed", "cleared", "right", "stored"]
+MachoSelected = ["chose_reads", "Ordered.fits", "Ordered.stands"]
+MachoSelectedExample = ["chosen", "lone_fits"]
 
 # Hashes come from another crate and stay a parameter. The proofs assume that
 # they are SHA-256.
@@ -578,8 +580,10 @@ MachoRelocPlaced = ["strings_is"]
 MachoRelocSource = ["source_is"]
 MachoRelocExample = ["whole", "searched", "spots", "named"]
 MachoRelocKnownExample = ["known"]
-MachoRelocFieldExample = ["filled"]
+MachoRelocFieldExample = ["serves"]
 MachoRelocOwnExample = ["checked", "taken", "own_known", "symbol_away", "section_away", "thunk", "section_", "not_far"]
+MachoRelocPairExample = ["symbols_pair", "section_pair", "filled"]
+MachoRelocSelectorExample = ["selector"]
 
 [macho-reloc.models]
 "core.hint.cold_path" = "ok ()"
