@@ -1,0 +1,319 @@
+{
+  "app-misc/klavaro-3.14": {
+    "root": "klavaro-3.14",
+    "archive": "distfiles/64/klavaro-3.14.tar.bz2",
+    "sha256": "87187e49d301c510e6964098cdb612126bf030d2a875fd799eadcad3eae56dab",
+    "size": 1246616,
+    "license": "GPL-3+",
+    "uses": [
+      "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    ],
+    "inventory_sha256": "509ea221ad808a92ca091e8e06d5f9ffb04f07c855d884e657b283b20c96bc4e",
+    "members_sha256": "2118694acdf105f2a06e8a27ba82775fde99628965eb818af9394a01c3147772",
+    "ranges": {
+      "all": "AUTHORS COPYING",
+      "1-10": "README",
+      "1-16": "src/accuracy.c src/accuracy.h src/adaptability.c src/adaptability.h src/auxiliar.c src/auxiliar.h src/basic.c src/basic.h src/callbacks.c src/callbacks.h src/cursor.c src/cursor.h src/fluidness.c src/fluidness.h src/keyboard.c src/keyboard.h src/main.c src/main.h src/plot.c src/plot.h src/top10.c src/top10.h src/translation.c src/translation.h src/tutor.c src/tutor.h src/velocity.c src/velocity.h",
+      "124-127": "doc/klavaro.1",
+      "1-7": "data/klavaro.appdata.xml.in",
+      "1-24 3335-3347": "data/klavaro.glade",
+      "521-551": "data/icons/hicolor/16x16.svg",
+      "500-530": "data/icons/hicolor/22x22.svg data/icons/hicolor/24x24.svg",
+      "1110-1140": "data/icons/hicolor/32x32.svg",
+      "552-582": "data/icons/hicolor/48x48.svg",
+      "bytes 149-165": "data/icons/hicolor/64x64/apps/klavaro.png",
+      "1365-1371": "ABOUT-NLS",
+      "13-21": "po/Makevars",
+      "1-29 69-92 1375-1393": "build-aux/ltmain.sh",
+      "1-31 652-654 733-734": "m4/libtool.m4",
+      "4-10": "INSTALL",
+      "1-13": "Makefile.in data/Makefile.in data/icons/Makefile.in data/icons/hicolor/16x16/Makefile.in data/icons/hicolor/16x16/apps/Makefile.in data/icons/hicolor/22x22/Makefile.in data/icons/hicolor/22x22/apps/Makefile.in data/icons/hicolor/24x24/Makefile.in data/icons/hicolor/24x24/apps/Makefile.in data/icons/hicolor/32x32/Makefile.in data/icons/hicolor/32x32/apps/Makefile.in data/icons/hicolor/48x48/Makefile.in data/icons/hicolor/48x48/apps/Makefile.in data/icons/hicolor/64x64/Makefile.in data/icons/hicolor/64x64/apps/Makefile.in data/icons/hicolor/96x96/Makefile.in data/icons/hicolor/96x96/apps/Makefile.in data/icons/hicolor/Makefile.in doc/Makefile.in src/Makefile.in",
+      "1-12 213-231 249-271 522-526 558-562 620-624 672-676 703-707 894-898 962-966 1159-1163 1180-1184 1201-1205 1244-1248 1278-1282 1307-1311 1354-1363 1373-1377 1454-1458 1514-1518 1542-1546 1561-1565": "aclocal.m4",
+      "1-26": "build-aux/ar-lib",
+      "6-25": "build-aux/compile build-aux/missing",
+      "1-27 50-56 97-97": "build-aux/config.guess",
+      "1-25 68-73": "build-aux/config.sub",
+      "6-26": "build-aux/depcomp",
+      "1-35": "build-aux/install-sh",
+      "1-12 1613-1615 3190-3190 3845-3845 19075-19077 20316-20339": "configure",
+      "1-9": "m4/ltoptions.m4 m4/ltsugar.m4 m4/lt~obsolete.m4",
+      "1-8": "m4/ltversion.m4",
+      "1-15": "po/Makefile.in.in",
+      "1-21": "po/ar.po po/el.po po/kk.po po/pt_BR.po po/te.po po/uk.po",
+      "1-19": "po/bg.po po/eo.po po/fi.po po/gl.po po/klavaro.pot po/nb.po po/tr.po po/wo.po",
+      "1-20": "po/bn.po po/cs.po po/it.po po/ky.po po/pt_PT.po po/sl.po po/sr.po po/sv.po",
+      "1-17": "po/ca.po",
+      "1-31": "po/da.po",
+      "1-22": "po/de.po po/es.po po/hr.po po/hu.po po/id.po po/nl.po po/pl.po po/ur.po po/vi.po",
+      "1-18": "po/en_GB.po po/eu.po po/pa.po po/zh_CN.po",
+      "1-30": "po/fr.po",
+      "1-33": "po/ro.po",
+      "1-23": "po/ru.po"
+    },
+    "gentoo": {
+      "klavaro-3.14.ebuild": "1-2",
+      "eclass/autotools.eclass": "1-2",
+      "eclass/gnuconfig.eclass": "1-2 7-8",
+      "eclass/libtool.eclass": "1-2",
+      "eclass/optfeature.eclass": "1-2",
+      "eclass/toolchain-funcs.eclass": "1-2",
+      "eclass/xdg-utils.eclass": "1-2 8-9"
+    },
+    "additional_texts": [
+      "GPL-2",
+      "CC0-1.0",
+      "FDL-1.3"
+    ],
+    "exceptions": [
+      "All 28 src C files and headers say GPL v3 or later and credit Felipe Emmanuel Ferreira de Castro. Reconcile the Glade dialog's FSF credit and GPL-3.0 label with its v3+ comment, README and AUTHORS.",
+      "AppStream names CC0 for metadata and GPL-3.0+ and GFDL-1.3 for the project. Establish which documents that covers. Check the Lapo Calamandrei SVGs pointing to GPL 2.0 and the 64px PNG author tag separately from other installed PNGs, lessons, word lists, paragraph sources and translation credits.",
+      "Retain the exact source, ebuild and eclasses and record eautoreconf replacements, build and installation scripts and any changes. Check the Autoconf and Libtool permissions per helper. In ltmain.sh the main v2+ notice and v3+ boilerplate have Libtool exceptions. The v3+ option parser has no separate exception in its block. Identify GTK, GtkDatabox, curl and other input owners independently."
+    ]
+  },
+  "dev-libs/libgaminggear-0.15.1": {
+    "root": "libgaminggear-0.15.1",
+    "archive": "distfiles/57/libgaminggear-0.15.1.tar.bz2",
+    "sha256": "ffbd59c62e3107b09ec99f1e5147529c61931987abc7f86a140449b46388c549",
+    "size": 111959,
+    "license": "GPL-2",
+    "uses": [
+      "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "abi_x86_64 amd64 elibc_glibc kernel_linux test"
+    ],
+    "inventory_sha256": "c6e6f4bdafda5d56702acf62e50f099d5da2eea74ad6d0d649cdc26ff9590613",
+    "members_sha256": "589da33e5b5310190d21dec80dbdfae5b5a64ee73cf4b5b36d28cc1f433d352a",
+    "ranges": {
+      "all": "COPYING",
+      "1-5": "README",
+      "1-16": "gaminggearfxcontrol/gaminggearfxcontrol.c gaminggearfxinfo/gaminggearfxinfo.c libgaminggear/gaminggear_audio_notificator_canberra.c libgaminggear/gaminggear_configuration.c libgaminggear/gaminggear_device.c libgaminggear/gaminggear_helper.c libgaminggear/gaminggear_input_events_uinput.c libgaminggear/gaminggear_key_file.c libgaminggear/gaminggear_macro.c libgaminggear/gaminggear_macro_keystrokes.c libgaminggear/gaminggear_macro_thread.c libgaminggear/gaminggear_macro_threads.c libgaminggear/gaminggear_macros.c libgaminggear/gaminggear_profile_data.c libgaminggear/gaminggear_profiles.c libgaminggear/gaminggear_screen_notificator_notify.c libgaminggear/macros_converter_roccat.c libgaminggear/macros_converter_roccat_arvo.c libgaminggear/macros_converter_roccat_kone.c libgaminggear/macros_converter_roccat_swarm.c libgaminggear/macros_converter_roccat_valo.c libgaminggear/macros_converter_steelseries_engine3.c libgaminggearfx/gaminggear_fx.c libgaminggearwidget/gaminggear_dialogs.c libgaminggearwidget/gaminggear_dscale.c libgaminggearwidget/gaminggear_gdk_key_translations.c libgaminggearwidget/gaminggear_hid_combo_box.c libgaminggearwidget/gaminggear_hscale.c libgaminggearwidget/gaminggear_macro_combo_box.c libgaminggearwidget/gaminggear_macro_dialog.c libgaminggearwidget/gaminggear_macro_editor.c libgaminggearwidget/gaminggear_macro_editor_advanced.c libgaminggearwidget/gaminggear_macro_editor_advanced_list_store.c libgaminggearwidget/gaminggear_macro_editor_advanced_table.c libgaminggearwidget/gaminggear_macro_editor_basic.c libgaminggearwidget/gaminggear_macro_editor_basic_list_store.c libgaminggearwidget/gaminggear_macro_editor_basic_tree_view.c libgaminggearwidget/gaminggear_macro_editor_dialog.c libgaminggearwidget/gaminggear_macro_editor_dialog_menu_bar.c libgaminggearwidget/gaminggear_macro_editor_interface.c libgaminggearwidget/gaminggear_macro_editor_key_sequence_frame.c libgaminggearwidget/gaminggear_macro_editor_macro_options_frame.c libgaminggearwidget/gaminggear_macro_editor_macros_frame.c libgaminggearwidget/gaminggear_macro_editor_record_options_frame.c libgaminggearwidget/gaminggear_macro_tree_store.c libgaminggearwidget/gaminggear_macro_tree_view.c libgaminggearwidget/gaminggear_profile_list_store.c libgaminggearwidget/gaminggear_profile_page.c libgaminggearwidget/gaminggear_profile_table.c libgaminggearwidget/gaminggear_ruler.c libgaminggearwidget/gaminggear_text_dialog.c libgaminggearwidget/gaminggear_timeout_bar.c libgaminggearwidget/gaminggear_timeout_dialog.c libgaminggearwidget/gaminggear_xy_scales.c libgaminggearwidget/gaminggearwidget.c libgaminggearwidget/gaminggearwidget_helper.c libgaminggearwidget/gtk_gaminggear_helper.c",
+      "4-19": "include/config.h.in include/gaminggear/audio_notificator.h include/gaminggear/gaminggear.h.in include/gaminggear/gaminggear_device.h include/gaminggear/gaminggear_fx_plugin.h include/gaminggear/gaminggear_hid_combo_box.h include/gaminggear/gaminggear_hscale.h include/gaminggear/gaminggear_macro_dialog.h include/gaminggear/gaminggear_macro_editor_dialog.h include/gaminggear/gaminggear_profile_data.h include/gaminggear/gaminggear_profile_page.h include/gaminggear/gaminggear_profile_table.h include/gaminggear/gaminggear_text_dialog.h include/gaminggear/gaminggear_timeout_bar.h include/gaminggear/gaminggear_timeout_dialog.h include/gaminggear/gaminggear_xy_scales.h include/gaminggear/gdk_key_translations.h include/gaminggear/gfx.h include/gaminggear/hid_uid.h include/gaminggear/input_events.h include/gaminggear/key_translations.h include/gaminggear/macro.h include/gaminggear/macro_threads.h include/gaminggear/profiles.h include/gaminggear/screen_notificator.h include/gaminggear/threads.h include/i18n-lib.h include/i18n.h libgaminggear/gaminggear_configuration.h libgaminggear/gaminggear_helper.h libgaminggear/gaminggear_key_file.h libgaminggear/gaminggear_macro_thread.h libgaminggear/gaminggear_macros.h libgaminggear/gaminggear_macros_converter.h libgaminggear/macros_converter_roccat.h libgaminggear/macros_converter_roccat_arvo.h libgaminggear/macros_converter_roccat_helper.h libgaminggear/macros_converter_roccat_kone.h libgaminggear/macros_converter_roccat_swarm.h libgaminggear/macros_converter_roccat_valo.h libgaminggear/macros_converter_steelseries_engine3.h libgaminggearwidget/gaminggear_about_dialog.h libgaminggearwidget/gaminggear_dialogs.h libgaminggearwidget/gaminggear_dscale.h libgaminggearwidget/gaminggear_macro_combo_box.h libgaminggearwidget/gaminggear_macro_editor.h libgaminggearwidget/gaminggear_macro_editor_advanced.h libgaminggearwidget/gaminggear_macro_editor_advanced_list_store.h libgaminggearwidget/gaminggear_macro_editor_advanced_table.h libgaminggearwidget/gaminggear_macro_editor_basic.h libgaminggearwidget/gaminggear_macro_editor_basic_list_store.h libgaminggearwidget/gaminggear_macro_editor_basic_tree_view.h libgaminggearwidget/gaminggear_macro_editor_dialog_internal.h libgaminggearwidget/gaminggear_macro_editor_dialog_menu_bar.h libgaminggearwidget/gaminggear_macro_editor_interface.h libgaminggearwidget/gaminggear_macro_editor_key_sequence_frame.h libgaminggearwidget/gaminggear_macro_editor_macro_options_frame.h libgaminggearwidget/gaminggear_macro_editor_macros_frame.h libgaminggearwidget/gaminggear_macro_editor_record_options_frame.h libgaminggearwidget/gaminggear_macro_tree_store.h libgaminggearwidget/gaminggear_macro_tree_view.h libgaminggearwidget/gaminggear_profile_list_store.h libgaminggearwidget/gaminggear_ruler.h libgaminggearwidget/gaminggearwidget_helper.h libgaminggearwidget/gtk_gaminggear_helper.h",
+      "1-16 38-42 45-45 78-78 117-117": "libgaminggear/gaminggear_input_events_uhid.c",
+      "1-16 24-31": "libgaminggear/gaminggear_key_translations.c",
+      "1-16 22-30": "libgaminggearwidget/gaminggear_about_dialog.c",
+      "1-1": "cmake_modules/FindATK.cmake cmake_modules/FindCAIRO.cmake cmake_modules/FindCANBERRA.cmake cmake_modules/FindGDK.cmake cmake_modules/FindGDK_PIXBUF2.cmake cmake_modules/FindGLIB2.cmake cmake_modules/FindGMODULE2.cmake cmake_modules/FindGOBJECT2.cmake cmake_modules/FindGTK.cmake cmake_modules/FindGTK2.cmake cmake_modules/FindM.cmake cmake_modules/FindNOTIFY.cmake cmake_modules/FindPANGO.cmake cmake_modules/FindSQLITE3.cmake cmake_modules/FindUHID.cmake cmake_modules/FindUINPUT.cmake cmake_modules/INSTALL_CMAKE_MODULESDIR.cmake cmake_modules/INSTALL_LIBDIR.cmake cmake_modules/INSTALL_PKGCONFIGDIR.cmake configuration/FindGAMINGGEAR.cmake.in",
+      "1-2": "cmake_uninstall.cmake.in",
+      "8-8": "libgaminggear.spec",
+      "1-18": "po/de.po po/en.po po/libgaminggear.pot"
+    },
+    "gentoo": {
+      "libgaminggear-0.15.1.ebuild": "1-2",
+      "files/libgaminggear-0.10.0-doc.patch": "1-1",
+      "files/libgaminggear-0.15.1-cmake-3.13.patch": "1-6",
+      "files/libgaminggear-0.15.1-cmake4.patch": "1-1",
+      "eclass/cmake.eclass": "1-2 8-12",
+      "eclass/flag-o-matic.eclass": "1-2",
+      "eclass/multiprocessing.eclass": "1-2 7-9",
+      "eclass/ninja-utils.eclass": "1-2 7-9",
+      "eclass/toolchain-funcs.eclass": "1-2",
+      "eclass/xdg.eclass": "1-2 7-8",
+      "eclass/xdg-utils.eclass": "1-2 8-9"
+    },
+    "additional_texts": [
+      "CC-BY-3.0"
+    ],
+    "exceptions": [
+      "The about dialog credits Stefan Achatz and says GPL 2. Check v2-or-later banners including gaminggear-tools and roccat-tools against the GPLv2 Linux 3.8 hid_keyboard table credited to Vojtech Pavlik and Jiri Kosina. Do not extend later-version language to that table.",
+      "Check UHID versus uinput, Frank Zhao's decoder credit, Ryos and Tyon descriptor origins and the SQLite converter. Preserve Mark James's CC BY 3.0 Silk attribution and track any icon modifications separately.",
+      "Both indexed USE sets share the archive. Match the three Gentoo patches in order (doc, cmake-3.13 and cmake4), including the AUR origins, generated headers, glib-genmarshal inputs and outputs, shared libraries and tools. Check the unmarked libnotify probe and the CMake FAQ copy. Keep corresponding sources, modifications and build scripts with any covered distribution."
+    ]
+  },
+  "games-util/wxchtdecoder-1.5a-r3": {
+    "root": "wxchtdecoder-1.5a",
+    "archive": "distfiles/5d/wxchtdecoder-1.5a.tar.bz2",
+    "sha256": "8f2c0307ffbc103a70a2566ec56bfc4766714118c4d408b18486b950dc2a209e",
+    "size": 84088,
+    "license": "GPL-2+",
+    "uses": [
+      "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    ],
+    "inventory_sha256": "38c83a17f94bed8f98277416920970a743525d5e234ab26d57e41a9925477c94",
+    "members_sha256": "ed8c8196b50b9d2b18708255d0c7fa45f28676936aba49cf00a399a9077a435e",
+    "ranges": {
+      "all": "COPYING docs/license.txt",
+      "1-5 14-26 56-59 65-69": "docs/wxchtdecoder.txt",
+      "1-21 57-62": "source/chtdecoder.cc",
+      "1-21": "source/chtdecoder.hh source/datastructures/chtcode.cc source/datastructures/chtcode.hh source/exceptions/invalidchtfileexception.cc source/exceptions/invalidchtfileexception.hh source/tools/chtfilereader.cc source/tools/chtfilereader.hh source/view/chtfiledroptarget.cc source/view/chtfiledroptarget.hh source/view/chtframe.cc source/view/chtframe.hh source/view/chttextcontrol.cc source/view/chttextcontrol.hh",
+      "6-29": "depcomp",
+      "6-28": "missing",
+      "4-8": "INSTALL",
+      "1-13": "Makefile.in source/Makefile.in",
+      "1-12 389-393 427-431 480-485 513-518 673-678 742-747 866-870 880-884 903-907 955-960 989-993 1017-1021 1050-1055 1100-1104 1128-1132 1142-1146": "aclocal.m4",
+      "1-10 1342-1345 3817-3819": "configure",
+      "1-35": "install-sh"
+    },
+    "gentoo": {
+      "wxchtdecoder-1.5a-r3.ebuild": "1-2",
+      "eclass/desktop.eclass": "1-2",
+      "eclass/flag-o-matic.eclass": "1-2",
+      "eclass/toolchain-funcs.eclass": "1-2",
+      "eclass/wxwidgets.eclass": "1-2"
+    },
+    "additional_texts": [
+      "GPL-3",
+      "wxWinLL-3",
+      "LGPL-2"
+    ],
+    "exceptions": [
+      "Preserve emuWorks and John David Ratliff attribution. The 14 .cc and .hh banners say GPL v2 or later, docs/license.txt is v2 and top-level COPYING is v3. Resolve the version for each use. AUTHORS, README and ChangeLog are empty.",
+      "Include the r3 ebuild, wxGTK patch, eclasses, actual wx-config settings, modification notices and corresponding build and installation sources. Verify the separate wxGTK 3.2 GTK3 owner, Library GPL terms and applicability of any wxWindows exception. The comparison texts grant no exception to the decoder. Review binary-use, added-code and modified-library conditions against the library actually used.",
+      "Check permissions for the Dragon Quest sample .cht and Visual Studio and Mac support files separately before passing on the archive. The invalidchtfileexception files define a C++ error. Keep the Automake distribution exceptions scoped to their helpers."
+    ]
+  },
+  "media-sound/owntone-29.2": {
+    "root": "owntone-29.2",
+    "archive": "distfiles/ad/owntone-29.2.tar.xz",
+    "sha256": "4d5693f7fb34ced35a7a0937acca244184b46aa4cd1dc623a3f5dbfc02b7e0cf",
+    "size": 1215836,
+    "license": "GPL-2",
+    "uses": [
+      "abi_x86_64 alsa amd64 chromecast elibc_glibc kernel_linux"
+    ],
+    "inventory_sha256": "08df53f06ea5bb408cdeb44fb85d83b7e9f703a843d59af54e09623722c9f958",
+    "members_sha256": "cc5dc2b5a9de7c538ab6cb316bb63f4b5321ee4344f2bd78dea5131613e75dc2",
+    "ranges": {
+      "all": "AUTHORS COPYING src/libairptp/LICENSE src/inputs/librespot-c/LICENSE",
+      "17-18": "README.md",
+      "12-15": "src/libairptp/README.md",
+      "14-16": "src/inputs/librespot-c/README.md",
+      "227-228": "owntone.conf.in",
+      "153-153": "src/inputs/librespot-c/src/librespot-c-internal.h",
+      "1414-1414 1570-1570": "src/inputs/librespot-c/src/connection.c",
+      "27-29": "src/libairptp/src/airptp_internal.h",
+      "16-16 97-98": "owntone.spec owntone.spec.in",
+      "234-235": "src/pair_ap/pair-internal.h",
+      "9-9": "src/inputs/librespot-c/src/http.h",
+      "18-18 103-103": "docs/advanced/outputs-pulse.md",
+      "7-9": "htdocs/safari-pinned-tab.svg",
+      "218-220": "docs/smart-playlists.md",
+      "1-19 59-61 156-159 278-280 297-301": "sqlext/sqlext.c",
+      "1-18": "src/artwork.c src/library/filescanner_playlist.c src/library/rssscanner.c src/library/spotify_webapi.c src/library/spotify_webapi.h src/misc_xml.c",
+      "1-17": "src/cache.c src/commands.c src/conffile.c src/db_init.h src/db_upgrade.h src/dmap_common.c src/http.c src/httpd_artworkapi.c src/httpd_dacp.c src/httpd_libevhttp.c src/httpd_oauth.c src/input.c src/inputs/file.c src/inputs/http.c src/inputs/librespot-c/src/commands.c src/inputs/timer.c src/lastfm.c src/library/filescanner_itunes.c src/library/filescanner_smartpl.c src/library.c src/library.h src/listenbrainz.c src/listener.c src/logger.c src/outputs/dummy.c src/outputs/fifo.c src/outputs/pulse.c src/outputs/rcp.c src/outputs/rtp_common.c src/outputs/streaming.c src/outputs.c src/parsers/daap_lexer.l src/parsers/daap_parser.y src/parsers/mpd_lexer.l src/parsers/mpd_parser.y src/parsers/rsp_lexer.l src/parsers/rsp_parser.y src/parsers/smartpl_lexer.l src/parsers/smartpl_parser.y src/player.c src/settings.c src/smartpl_query.c src/transcode.c src/websocket.c src/websocket.h src/worker.c",
+      "1-18 2895-2897": "src/db.c",
+      "2-20": "src/db_init.c",
+      "1-17 139-141 169-170": "src/db_upgrade.c",
+      "1-29": "src/evrtsp/evrtsp.h src/evrtsp/rtsp.c",
+      "1-26": "src/evrtsp/log.h build-aux/ylwrap src/inputs/librespot-c/ar-lib src/libairptp/ar-lib",
+      "1-11": "src/evrtsp/rtsp-internal.h",
+      "1-33": "src/evthr.c",
+      "1-17 1355-1355": "src/httpd.c",
+      "1-22": "src/httpd_daap.c src/inputs/librespot-c/src/librespot-c.c src/mdns_avahi.c src/pair_ap/pair.c",
+      "1-27": "src/httpd_jsonapi.c",
+      "1-20": "src/httpd_rsp.c src/library/filescanner.c src/main.c",
+      "1-17 79-83": "src/httpd_streaming.c",
+      "1-16": "src/inputs/pipe.c src/inputs/librespot-c/src/shannon/Shannon.h src/inputs/librespot-c/src/shannon/ShannonFast.c",
+      "1-15": "src/inputs/spotify.c src/inputs/spotify_librespotc.c src/outputs/airplay_events.c src/ptpd.c",
+      "1-23": "src/libairptp/daemon/airptpd.c src/libairptp/src/daemon.c src/libairptp/src/ptp_msg_handle.c src/libairptp/src/utils.c src/misc_json.c src/misc_json.h",
+      "1-23 156-161": "src/libairptp/src/airptp.c",
+      "1-17 50-50 941-941": "src/library/filescanner_ffmpeg.c",
+      "1-21": "src/mdns_dnssd.c",
+      "1-23 1009-1014 1311-1317": "src/misc.c",
+      "1-17 87-97 100-105 110-113 249-256 3199-3199 3241-3242 3892-3892": "src/mpd.c",
+      "1-15 178-178 391-392": "src/outputs/airplay.c",
+      "1-24 301-301 331-331 350-350": "src/outputs/alsa.c",
+      "1-17 1174-1174 1637-1637": "src/outputs/cast.c",
+      "1-33 534-534": "src/outputs/raop.c",
+      "1-25": "src/pair_ap/pair-tlv.c",
+      "1-27 95-95": "src/pair_ap/pair_fruit.c",
+      "1-35 195-195": "src/pair_ap/pair_homekit.c",
+      "1-28": "src/remote_pairing.c",
+      "1-17 32-35 91-92": "src/rng.c",
+      "13-13": "src/httpd_internal.h",
+      "22-22": "src/libairptp/src/ptp_definitions.h",
+      "1-35": "src/parsers/daap_parser.c src/parsers/mpd_parser.c src/parsers/rsp_parser.c src/parsers/smartpl_parser.c build-aux/install-sh src/inputs/librespot-c/install-sh src/libairptp/install-sh",
+      "1-32": "src/parsers/daap_parser.h src/parsers/mpd_parser.h src/parsers/rsp_parser.h src/parsers/smartpl_parser.h",
+      "7-12 708-724": "src/parsers/daap_lexer.c",
+      "11-16": "src/parsers/daap_lexer.h src/parsers/mpd_lexer.h src/parsers/rsp_lexer.h src/parsers/smartpl_lexer.h",
+      "7-12 850-866": "src/parsers/mpd_lexer.c",
+      "7-12 732-748": "src/parsers/rsp_lexer.c",
+      "7-12 994-1010": "src/parsers/smartpl_lexer.c",
+      "1-2": "src/daap_query_hash.h src/dacp_prop_hash.h src/dmap_fields_hash.h",
+      "bytes 249134-249310 506746-507228 750208-750296": "htdocs/assets/index.js",
+      "1-29 69-82 1521-1534": "build-aux/ltmain.sh",
+      "1-32 654-656 735-736": "m4/libtool.m4",
+      "1-7": "m4/owntone_checks.m4",
+      "1-3 14-43": "m4/ax_prog_bison.m4 m4/ax_prog_flex.m4",
+      "1-13": "Makefile.in htdocs/Makefile.in sqlext/Makefile.in src/Makefile.in src/inputs/librespot-c/Makefile.in src/inputs/librespot-c/tests/Makefile.in src/libairptp/Makefile.in src/libairptp/daemon/Makefile.in src/libairptp/src/Makefile.in src/libairptp/tests/Makefile.in",
+      "1-12 23-35 250-253 926-930 1215-1218 1384-1387 2185-2188 2505-2516 2676-2698 3017-3021 3055-3059 3107-3111 3138-3142 3329-3333 3397-3401 3612-3616 3633-3637 3652-3656 3672-3676 3715-3719 3749-3753 3778-3782 3825-3834 3844-3848 3925-3929 3985-3989 4013-4017 4032-4036": "aclocal.m4",
+      "6-25": "build-aux/compile build-aux/missing src/inputs/librespot-c/compile src/inputs/librespot-c/missing src/libairptp/compile src/libairptp/missing",
+      "1-29 60-66 108-108": "build-aux/config.guess src/inputs/librespot-c/config.guess",
+      "1-27 77-82": "build-aux/config.sub src/inputs/librespot-c/config.sub",
+      "6-26": "build-aux/depcomp src/inputs/librespot-c/depcomp src/libairptp/depcomp",
+      "1-11 1848-1850 2726-2726 2783-2783 2959-2959 23723-23725 24849-24872": "configure",
+      "1-9": "m4/ltoptions.m4 m4/ltsugar.m4 m4/ltversion.m4 m4/lt~obsolete.m4",
+      "1-12 23-34 194-216 535-539 571-575 633-637 685-689 716-720 907-911 975-979 1190-1194 1211-1215 1232-1236 1275-1279 1309-1313 1338-1342 1385-1394 1404-1408 1485-1489 1545-1549 1573-1577 1592-1596": "src/inputs/librespot-c/aclocal.m4",
+      "1-11 1534-1536 1971-1971 2028-2028 2204-2204 7498-7500": "src/inputs/librespot-c/configure",
+      "1-12 26-48 367-371 403-407 465-469 517-521 554-558 585-589 776-780 844-848 1059-1063 1080-1084 1101-1105 1144-1148 1178-1182 1207-1211 1254-1263 1273-1277 1354-1358 1414-1418 1442-1446 1461-1465": "src/libairptp/aclocal.m4",
+      "1-11 1504-1506 2003-2003 2060-2060 2236-2236 6831-6833": "src/libairptp/configure"
+    },
+    "gentoo": {
+      "owntone-29.2.ebuild": "1-2",
+      "files/owntone.initd-r2": "1-3",
+      "files/owntone.confd": "1-2"
+    },
+    "additional_texts": [
+      "GPL-3",
+      "LGPL-2.1",
+      "BSD",
+      "MIT"
+    ],
+    "exceptions": [
+      "Compare GPL-2 with v2-or-later headers and the RPM spec's GPLv2+. Preserve the replacement character in the DNS-SD credit and compare the same author's spelling in the Avahi backend. Match the server, static libairptp and librespot-c, SQL module, ALSA, Chromecast, Avahi and WebSockets. Check Spotify, MPD, LastFM and web defaults, old versus new protobuf-c and unused PulseAudio and DNS-SD paths.",
+      "Check the Intel L-GPL 2.1 wrapper in misc.c, modification and relinking duties, and the public-domain scope of MurmurHash2 and misc_json. Resolve Numerical Recipes and GLib provenance in rng.c before distribution. Trace the SQLite and Unicode tables, FFmpeg example, MPD code and documentation, beets credits in db.c and owntone.conf.in, Chromium and GnuTLS references.",
+      "Preserve libevent and libevhtp binary redistribution terms, including evrtsp and evthr.c. Resolve rtsp-internal.h's all-rights-reserved header, event2 definitions, ALSA volume mapping and VideoLAN, raop_play and Brady credits. Check the FFmpeg borrowing in pair-internal.h, original MIT notices for the pairing adaptations, OwnTone's libairptp MIT terms and the nqptp, IEEE and Wireshark references.",
+      "The librespot-c MIT text lacks a named holder. Its commands.c says GPL v2 or later. Verify the unmarked files, the librespot-golang credits in connection.c and librespot-c-internal.h, Shannon disclaimers and original grants. Recover the missing .proto sources and generator instructions for 42 bundled librespot-c and Cast outputs, including the two v0 files with no source stamp.",
+      "Confirm the preferred form for modifying the minified web client. Check the CSS, icons and third-party notices including the Pushkarev credit. Resolve the RFG credit in IPTC metadata on the htdocs favicon-16x16, favicon-32x32, mstile-150x150, android-chrome-192x192 and android-chrome-512x512 PNGs.",
+      "Keep the Bison 3.8.2 skeleton exception on each generated parser and header distinct from the GPL grammar grants. Compare Flex, gperf, Bison and protobuf output with the actual build. Check helper permissions including both AX macro exceptions and the MIT or GPL v2+ alternatives in the Bootstrap sections of ltmain.sh. Retain sources, build scripts, configuration changes and Gentoo service file notices."
+    ]
+  },
+  "x11-misc/grsync-1.3.1": {
+    "root": "grsync-1.3.1",
+    "archive": "distfiles/54/grsync-1.3.1.tar.gz",
+    "sha256": "33cc0e25daa62e5ba7091caea3c83a8dc74dc5d7721c4501d349f210c4b3c6d3",
+    "size": 302904,
+    "license": "GPL-2",
+    "uses": [
+      "abi_x86_64 amd64 elibc_glibc gtk3 kernel_linux"
+    ],
+    "inventory_sha256": "8552783cd173e34d912c25009934605959c3688a4a268cf7a1d661f716ab6a84",
+    "members_sha256": "b7a02f0837d69afd8e304eb7d6ba8780601434ef72d2111c6a2765ca2f01f58e",
+    "ranges": {
+      "all": "AUTHORS COPYING",
+      "1-11 49-52": "README",
+      "1-16 132-132 154-154 197-197 208-208 234-234 237-237 280-280": "NEWS",
+      "150-150 1225-1225 1279-1309": "src/callbacks.c",
+      "20-21": "src/grsync-batch",
+      "27-33": "grsync.1",
+      "28-31": "grsync-batch.1",
+      "6-6": "grsync.spec.in",
+      "1-33 72-76 111-113": "autogen.sh",
+      "6-8": "mkinstalldirs",
+      "4-8": "INSTALL",
+      "1-13": "Makefile.in po/gl_ES.po src/Makefile.in",
+      "1-12 23-49 125-129 700-718 736-758 1009-1013 1047-1051 1099-1103 1130-1134 1321-1325 1389-1393 1604-1608 1625-1629 1647-1651 1682-1686 1725-1729 1759-1763 1788-1792 1835-1844 1854-1858 1935-1939 1995-1999 2023-2027 2042-2046": "aclocal.m4",
+      "6-25": "compile missing",
+      "1-11 1557-1559 2056-2056 2113-2113 2289-2289 7967-7969": "configure",
+      "6-26": "depcomp",
+      "1-35": "install-sh",
+      "1-15": "po/Makefile.in.in po/ca_ES.po",
+      "1-20": "po/cs_CZ.po po/zh_TW.po",
+      "1-21": "po/de_DE.po po/nb_NO.po",
+      "1-18": "po/el_GR.po po/es_ES.po po/fr_FR.po po/it_IT.po po/ja_JP.po po/pt_PT.po po/sv_SE.po po/tr_TR.po po/zh_CN.po",
+      "1-19": "po/hr_HR.po po/hu_HU.po po/id_ID.po po/pt_BR.po",
+      "1-17": "po/nl_NL.po",
+      "1-12": "po/ru_RU.po"
+    },
+    "gentoo": {
+      "grsync-1.3.1.ebuild": "1-2",
+      "eclass/xdg.eclass": "1-2 7-8",
+      "eclass/xdg-utils.eclass": "1-2 8-9"
+    },
+    "additional_texts": [
+      "BSD"
+    ],
+    "exceptions": [
+      "AUTHORS points to the About dialog in callbacks.c. Preserve the Orsoni, Marturana, Gadotti and translator credits. Trace the external save-session patch cited twice in callbacks.c and credited in NEWS. Check the package GPL and v2 COPYING against main.c, callbacks.h and support.h without individual grants and the separate grsync-batch v2 notice.",
+      "The indexed gtk3 path skips the GTK2 sed edit and disables Unity. Confirm GTK, generated headers and the external rsync command. Keep the exact source, ebuild, eclasses, build and install scripts. Distinguish the batch script, icon assets, translations and Baumann and Orsoni manual credits from compiled inputs.",
+      "Retain autogen.sh's US Army Research Laboratory three-clause terms and script and patch credits. Check X Consortium naming limits in install-sh and the separate Autoconf, intltool, gettext and Automake permissions."
+    ]
+  }
+}

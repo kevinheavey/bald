@@ -1,0 +1,241 @@
+{
+  "app-office/grisbi-3.90.1": {
+    "root": "grisbi-3.90.1",
+    "license": "GPL-2+",
+    "archive": "distfiles/26/grisbi-3.90.1.tar.xz",
+    "size": 11221536,
+    "sha256": "2d7632b4d07189d9189d8d2c7caded309ff0622405234d1886217a7dca9882a8",
+    "use": [
+      "abi_x86_64 amd64 elibc_glibc kernel_linux nls ssl"
+    ],
+    "additional_texts": [
+      "GPL-3",
+      "LGPL-2",
+      "FDL-1.1",
+      "CC0-1.0"
+    ],
+    "eclasses": "autotools gnome.org gnome2 gnome2-utils gnuconfig libtool toolchain-funcs xdg xdg-utils",
+    "patches": {},
+    "links": {
+      "help/fr/image/image": "../image",
+      "meson_options.txt": "meson.options",
+      "pixmaps/application-x-grisbi.svg": "grisbi.svg"
+    },
+    "inventory_sha256": "f98aa96cb9718869b907ae517654bb0f9230c94177bfda139439bf00926ac2f6",
+    "members_sha256": "ca701617308135ac67449eeb7676ff29e8d2270d419451bafcea1d03a1eebe29",
+    "ranges": {
+      "all": "AUTHORS COPYING",
+      "1-4 27-30 94-118": "README",
+      "1-4 20-21": "README.md",
+      "12-12": "grisbi.spec",
+      "46-53": "autogen.sh",
+      "94-94": "configure.ac",
+      "77-79": "grisbi.1",
+      "1-10": "share/grisbi.metainfo.xml.in",
+      "1-22": "src/accueil.c src/bet_data.c src/bet_future.c src/bet_hist.c src/bet_tab.c src/categories_onglet.c src/dialog.c src/etats_calculs.c src/etats_config.c src/etats_gtktable.c src/etats_onglet.c src/etats_prefs.c src/grisbi_conf.c src/grisbi_prefs.c src/grisbi_win.c src/gsb_assistant_archive.c src/gsb_automem.c src/gsb_calendar.c src/gsb_currency.c src/gsb_data_account.c src/gsb_data_archive.c src/gsb_data_archive_store.c src/gsb_data_budget.c src/gsb_data_form.c src/gsb_data_import_rule.c src/gsb_data_partial_balance.c src/gsb_data_payee.c src/gsb_data_print_config.c src/gsb_file.c src/gsb_file_load.c src/gsb_file_save.c src/gsb_form.c src/gsb_form_scheduler.c src/gsb_form_transaction.c src/gsb_form_widget.c src/gsb_reconcile.c src/gsb_regex.c src/gsb_rgba.c src/gsb_select_icon.c src/gsb_transactions_list.c src/gsb_transactions_list_sort.c src/gtk_combofix.c src/import.c src/import_csv.c src/imputation_budgetaire.c src/menu.c src/qif.c src/tiers_onglet.c src/tip.c src/traitement_variables.c src/utils_dates.c src/utils_editables.c po/fr.po",
+      "1-20": "src/bet_data_finance.c src/bet_finance_ui.c src/file_obfuscate.c src/file_obfuscate_qif.c src/gsb_assistant.c src/gsb_debug.c src/gsb_dirs.c src/gsb_file_others.c src/gsb_file_util.c src/gsb_locale.c src/meta_budgetary.c src/meta_categories.c src/meta_payee.c src/plugins/gnucash/gnucash.c src/plugins/ofx/ofx.c src/plugins/openssl/openssl.c src/print_dialog_config.c src/print_transactions_list.c src/transaction_list_select.c src/transaction_list_sort.c src/transaction_model.c src/utils_real.c",
+      "1-21": "src/bet_graph.c src/csv_parse.c src/etats_csv.c src/export.c src/go-charmap-sel.h src/gsb_account.c src/gsb_assistant_account.c src/gsb_assistant_archive_export.c src/gsb_assistant_file.c src/gsb_assistant_first.c src/gsb_assistant_reconcile_config.c src/gsb_autofunc.c src/gsb_calendar_entry.c src/gsb_category.c src/gsb_data_bank.c src/gsb_data_category.c src/gsb_data_currency.c src/gsb_data_currency_link.c src/gsb_data_fyear.c src/gsb_data_mix.c src/gsb_data_payment.c src/gsb_data_reconcile.c src/gsb_data_scheduled.c src/gsb_data_transaction.c src/gsb_fyear.c src/gsb_payment_method.c src/gsb_reconcile_list.c src/gsb_report.c src/gsb_scheduler.c src/metatree.c src/navigation.c src/print_report.c src/print_tree_view_list.c src/transaction_list.c",
+      "1-18": "src/bet_tab.h src/gtk_combofix.h MacOS/CtrlClickOpenMe.command",
+      "1-24": "src/classement_echeances.c src/export_csv.c src/gsb_combo_box.c src/gsb_data_report.c src/gsb_data_report_amout_comparison.c src/tests/gsb_data_account_cunit.c src/tests/gsb_real_cunit.c src/tests/utils_dates_cunit.c src/tests/utils_real_cunit.c src/utils_files.c",
+      "1-25": "src/csv_template_rule.c src/etats/etats_page_accounts.c src/etats/etats_page_amount.c src/etats/etats_page_budget.c src/etats/etats_page_category.c src/etats/etats_page_payee.c src/etats/etats_page_period.c src/etats/etats_page_text.c src/etats/etats_page_transfer.c src/etats_affiche.c src/grisbi_app.c src/gsb_currency_popup.c src/gsb_data_report_text_comparison.c src/main.c src/prefs/prefs_page_accueil.c src/prefs/prefs_page_archives.c src/prefs/prefs_page_bank.c src/prefs/prefs_page_bet_account.c src/prefs/prefs_page_bet_general.c src/prefs/prefs_page_currency.c src/prefs/prefs_page_currency_link.c src/prefs/prefs_page_display_adr.c src/prefs/prefs_page_display_fonts.c src/prefs/prefs_page_display_form.c src/prefs/prefs_page_display_gui.c src/prefs/prefs_page_display_ope.c src/prefs/prefs_page_divers.c src/prefs/prefs_page_files.c src/prefs/prefs_page_form_completion.c src/prefs/prefs_page_form_options.c src/prefs/prefs_page_fyear.c src/prefs/prefs_page_import.c src/prefs/prefs_page_metatree.c src/prefs/prefs_page_msg_delete.c src/prefs/prefs_page_msg_warning.c src/prefs/prefs_page_options_ope.c src/prefs/prefs_page_payment_method.c src/prefs/prefs_page_reconcile.c src/prefs/prefs_page_reconcile_sort.c src/utils_widgets.c src/widgets/widget_account_property.c src/widgets/widget_assistant.c src/widgets/widget_bank_details.c src/widgets/widget_bet_graph_options.c src/widgets/widget_bet_graph_others.c src/widgets/widget_bet_graph_pie.c src/widgets/widget_cmp_amount.c src/widgets/widget_cmp_text.c src/widgets/widget_css_rules.c src/widgets/widget_currency_details.c src/widgets/widget_currency_link.c src/widgets/widget_currency_popup.c src/widgets/widget_import_asso.c src/widgets/widget_import_files.c src/widgets/widget_list_accounts.c src/widgets/widget_list_metatree.c src/widgets/widget_loan.c src/widgets/widget_reconcile.c src/widgets/widget_search_tiers_categ_ib.c src/widgets/widget_search_transaction.c src/widgets/widget_transfer.c",
+      "1-20 24-32": "src/custom_list.c",
+      "1-23": "src/erreur.c src/etats_support.c src/go-charmap-sel.c src/gsb_bank.c src/gsb_real.c src/gsb_scheduler_list.c src/utils.c src/utils_buttons.c src/utils_operations.c src/utils_prefs.c src/utils_str.c",
+      "1-19": "src/etats_html.c po/de.po contrib/obfuscate.pl",
+      "1-32": "src/go-optionmenu.c",
+      "1-31": "src/go-optionmenu.h",
+      "1-25 240-241": "src/grisbi_osx.m",
+      "1-22 118-191": "src/help.c",
+      "1-29": "src/tests/main_cunit.c",
+      "466-466": "src/structures.h",
+      "1-5 17-25": "po/Makevars",
+      "42-55": "src/images/gtk-eye-looking.svg",
+      "14-14": "src/images/gtk-eye-not-looking.svg",
+      "png:Comment": "pixmaps/gsb-new-scheduled-24.png pixmaps/gsb-transaction-list-32.png",
+      "png:Title png:Author png:Source": "pixmaps/gsb-web-browser-16.png",
+      "9-13": "help/C/grisbi-manuel.html help/C/quickstart.html help/C/translation.html help/en/grisbi-manuel.html help/en/quickstart.html help/en/translation.html help/fr/quickstart.html help/fr/translation.html",
+      "7-9 14-18": "help/de/grisbi-manuel.html help/de/quickstart.html",
+      "54-58 734-750": "help/fr/grisbi-manuel-1page.html",
+      "23-27": "help/fr/grisbi-manuel.html help/fr/index.html",
+      "152-169": "help/fr/grisbi-manuel003.html",
+      "1-13": "po/cs.po po/da.po po/en_GB.po po/en_US.po po/eo.po po/ru.po",
+      "1-12": "po/el.po po/lv.po",
+      "1-14": "po/es.po po/pt_BR.po",
+      "1-15": "po/fa.po",
+      "1-16 15429-15519": "po/he.po",
+      "1-13 15300-15303": "po/it.po",
+      "1-15 15660-15750": "po/nl.po",
+      "1-13 15429-15497 15873-15893": "po/pl.po",
+      "1-44 15538-15604": "po/ro.po",
+      "1-14 15261-15342": "po/zh_CN.po",
+      "11-12 35-36": "MacOS/Info.plist.in",
+      "1-26": "MacOS/support/dmg-license.py",
+      "1-7": "Xcode/Config.xcconfig",
+      "11-11": "src/win-main.rc.in"
+    },
+    "exceptions": [
+      "Match nls and ssl to the build. README allows GPL v2 or later and adds an OpenSSL exception with a modified-file choice. Check its scope for libcrypto, the linked executable, other code and changes. Keep the OpenSSL acknowledgments in both READMEs and help.c. README.md says v2.",
+      "Without goffice, check the Galeon-derived go-charmap-sel files and the GTK-derived go-optionmenu pair. The latter offers v2 or v3 only. Recover the referenced GTK credits. Compare gtk_combofix.h (Library GPL v2 or later) with gtk_combofix.c (GPL v2 or later) and review header use, modification and relinking requirements.",
+      "Trace libofx types in structures.h even with ofx off. Check the GnuCash and OpenSSL plugins, unmarked headers and all 73 inputs to grisbi_resources.c, including the Gnome Symbolic Icon Theme reference. Recover artwork permissions including Steiner's three attributed PNGs and review catalog credits, especially fr.po. The COPYRIGHT_HOLDER setting in po/Makevars does not prove assignments. Check obsolete catalog credits separately.",
+      "Keep CC0 metadata separate from project terms. The French manual cites GFDL 1.1 or later. Check transparent sources, translations, PDF and image rights and the other manuals. Review the Ethereal credit in autogen.sh, Mac tools, GIMP reference and Xcode all-rights-reserved notice before any whole-source handoff."
+    ]
+  },
+  "dev-tex/catdvi-0.14-r2": {
+    "root": "catdvi-0.14",
+    "license": "GPL-2+",
+    "archive": "distfiles/5e/catdvi-0.14.tar.gz",
+    "size": 160661,
+    "sha256": "6bface4e8a86f861d8de8ba56483ed2ace69fc0eb12c2c6d0e51e869a46b30a8",
+    "use": [
+      "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    ],
+    "additional_texts": [],
+    "eclasses": "autotools flag-o-matic gnuconfig libtool toolchain-funcs",
+    "patches": {
+      "catdvi-0.14-kpathsea.patch": null
+    },
+    "inventory_sha256": "06a8842714e53a41068a73b27cca89a08146ef9a4d70711287295fc0b5039025",
+    "members_sha256": "fafebe673c846cafe32609a634075e7ffbe6a411fcee8c3e14d5e77d80da9397",
+    "ranges": {
+      "all": "AUTHORS COPYING changelog-authors",
+      "13-31 90-90": "README",
+      "1-17 119-127": "adobe2h.c",
+      "1-18 23-40": "adobetbl.h",
+      "1-18": "bytesex.c bytesex.h fontinfo.c getopt.h layout.c layout.h outenc.c outenc.h page.c page.h page2.h pse2unic.c readdvi.c GNUmakefile",
+      "1-17": "canvas.c canvas.h density.c density.h findtfm.h fixword.c fixword.h fntenc.c fntenc.h fontinfo.h glyphops.c glyphops.h linebuf.c linebuf.h pageref.c pageref.h readdvi.h regsta.c regsta.h sparse.c sparse.h vlist.c vlist.h configure.in",
+      "1-19 193-214": "catdvi.c",
+      "1-22": "getopt.c",
+      "1-19": "getopt1.c util.c config.mk.in",
+      "1-17 31-35": "kpathsea.c",
+      "1-19 70-71": "util.h",
+      "1-8": "configure",
+      "362-371": "catdvi.1",
+      "246-254": "catdvi.txt",
+      "1-2": "cvsparser.pl",
+      "1-4": "enc/README enc/cork.enc"
+    },
+    "exceptions": [
+      "Check the patched kpathsea path and actual library notices. copyright_findtfm refers to 3.2. The bundled GNU getopt sources say GPL v2 or later. Check the system and kpathsea getopt_long probes before assigning those files.",
+      "Recover terms for Adobe Glyph List 1.2, the DVIPSk origins of cork.enc and ot1.enc, and the manual copied into enc/README. Trace all encoding inputs and the outputs of adobe2h and pse2unic. Include editable inputs and generation rules in corresponding source.",
+      "Gentoo builds the catdvi target and runs eautoconf. Check generated version.h and configure, the separately credited tfminfo.c, build.sh and the GZigZag script. Review the K&R2 adaptation cited in util.h, encoding vectors, tests and manual."
+    ]
+  },
+  "media-gfx/sane-airscan-0.99.36": {
+    "root": "sane-airscan-0.99.36",
+    "license": "GPL-2",
+    "archive": "distfiles/ca/sane-airscan-0.99.36.tar.gz",
+    "size": 218775,
+    "sha256": "43d3436c0199496ee18aca4f875fe3926a40a0fae781bc280cdb96f7b5068ac0",
+    "use": [
+      "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    ],
+    "additional_texts": [],
+    "eclasses": "toolchain-funcs",
+    "patches": {
+      "sane-airscan-0.99.36-makefile-fixes.patch": "1-11"
+    },
+    "inventory_sha256": "c4f24780795e7a22f6bddf6f4aaf3f0257475b53ac82020b6aa883bed9e1711d",
+    "members_sha256": "102c63238a109588509aaced192575128e726c9089543606cc09ec8a0d621425",
+    "ranges": {
+      "all": "COPYING LICENSE",
+      "1-7": "airscan-array.c airscan-conf.c airscan-devcaps.c airscan-device.c airscan-devid.c airscan-devops.c airscan-eloop.c airscan-escl.c airscan-filter.c airscan-http.c airscan-id.c airscan-image.c airscan-inifile.c airscan-init.c airscan-ip.c airscan-jpeg.c airscan-log.c airscan-math.c airscan-mdns.c airscan-memstr.c airscan-netif.c airscan-os.c airscan-png.c airscan-pollable.c airscan-rand.c airscan-tiff.c airscan-trace.c airscan-uuid.c airscan-wsd.c airscan-wsdd.c airscan-xml.c airscan-zeroconf.c airscan.c",
+      "1-5": "airscan-bmp.c airscan.h discover.c test-decode.c test-devcaps.c test-multipart.c test-uri.c test-zeroconf.c test.c",
+      "1-2": "fuzzer/query.cc fuzzer/uri.cc fuzzer/xml.cc",
+      "1-20": "http_parser.c http_parser.h",
+      "1-41": "sane_strstatus.c",
+      "39-40": "airscan-discover.1",
+      "50-51": "airscan-discover.1.md",
+      "188-189": "sane-airscan.5",
+      "223-224": "sane-airscan.5.md"
+    },
+    "exceptions": [
+      "Gentoo says GPL-2. LICENSE and sane_strstatus.c each say v2 or later with distinct library linking exceptions for sane-airscan and SANE. Check each library, change and resulting executable separately. Other GPL grounds and source obligations remain.",
+      "Retain both Joyent and Node permission notices including the header's reserved-rights wording. Keep Huchard's BMP and joint TIFF credits. Check which libairscan.a members reach the backend, discovery tool and tests, the version script, GnuTLS and codec owners.",
+      "Use only the 0.99.36 Makefile patch. The default target still builds six tests. Review Chromium OS fuzzer files and their LICENSE references separately from the Makefile targets."
+    ]
+  },
+  "media-sound/pnmixer-0.7.2-r3": {
+    "root": "pnmixer-v0.7.2",
+    "license": "GPL-3",
+    "archive": "distfiles/d5/pnmixer-v0.7.2.tar.gz",
+    "size": 237972,
+    "sha256": "851c7f82aa420636f7360bed1748520ad46230287435ee38d5325ba5519198d7",
+    "use": [
+      "abi_x86_64 amd64 elibc_glibc kernel_linux nls",
+      "abi_x86_64 amd64 elibc_glibc kernel_linux nls test"
+    ],
+    "additional_texts": [
+      "GPL-2"
+    ],
+    "eclasses": "cmake flag-o-matic multiprocessing ninja-utils toolchain-funcs xdg xdg-utils",
+    "patches": {
+      "pnmixer-0.7.2-fix-assert-if-volume-gt-100.patch": "1-4",
+      "pnmixer-0.7.2-fix-possible-garbage-value.patch": "1-4",
+      "pnmixer-0.7.2-fix-possible-memleak.patch": "1-4",
+      "pnmixer-0.7.2-cmake4.patch": null,
+      "pnmixer-0.7.2-cmake4-fix-signalhandlers.patch": "1-2"
+    },
+    "inventory_sha256": "a7f78d93c0216d3b5126522a1a60a71a7fa03239192d6690c3ac26aaabb25854",
+    "members_sha256": "be7187c3db01319eb1c7d5582e1ad1f2dfa3de7f0280d6792e234208468f4326",
+    "ranges": {
+      "all": "AUTHORS COPYING",
+      "30-30 122-135": "README.md",
+      "69-69 106-109": "ChangeLog",
+      "1-13 132-133": "po/de.po po/zh_CN.po",
+      "1-15 133-134": "po/fr.po",
+      "1-13 134-135": "po/hr.po",
+      "1-13 142-143 558-596": "po/it.po",
+      "1-13 133-134": "po/nl.po po/uk.po",
+      "1-14 133-134": "po/pnmixer.pot",
+      "1-13 138-139 558-598": "po/ru.po",
+      "1-12 131-132": "po/sr.po",
+      "1-13 127-128": "po/vi.po",
+      "1-9 74-84": "src/alsa.c",
+      "1-9": "src/alsa.h src/audio.c src/audio.h src/hotkey.c src/hotkey.h src/hotkeys.c src/hotkeys.h src/main.c src/main.h src/notif.c src/notif.h src/prefs.c src/prefs.h src/support-intl.c src/support-intl.h src/support-log.c src/support-log.h src/support-ui.c src/ui-about-dialog.h src/ui-hotkey-dialog.c src/ui-hotkey-dialog.h src/ui-popup-menu.c src/ui-popup-menu.h src/ui-popup-window.c src/ui-popup-window.h src/ui-prefs-dialog.c src/ui-prefs-dialog.h src/ui-tray-icon.c src/ui-tray-icon.h",
+      "1-9 41-50": "src/support-ui.h",
+      "1-9 26-38 81-104 112-123": "src/ui-about-dialog.c",
+      "17-17": "po/CMakeLists.txt",
+      "3-5": ".githooks/pre-commit"
+    },
+    "exceptions": [
+      "GPL v3 is explicit in the C and header notices and About dialog. The obsolete it.po and ru.po v3-or-later strings do not establish a broader grant. GPL-2 accompanies the Gentoo scripts. Check OBMixer, AbsVolume and volumecontrol ancestry.",
+      "Preserve Ladisch's separate permission in alsa.c for the adapted alsa-utils volume_mapping.c in all copies. Check the original and modifications. Do not substitute a generic ISC template.",
+      "Verify permission for the modified Paul Davey Umicons Volume 2 artwork before redistributing any images or the complete archive. Check translator and patch credits, GTK3 UI files, generated config.h and the five Gentoo patches. Match nls with or without test to the capture."
+    ]
+  },
+  "x11-plugins/wmpasman-2.2": {
+    "root": "wmpasman-2.2",
+    "license": "GPL-2",
+    "archive": "distfiles/b0/wmpasman-2.2.tar.gz",
+    "size": 155077,
+    "sha256": "c6e7a808a8248c5ea43eb10f358917d446bdfac7a537d3f6667538425622cca7",
+    "use": [
+      "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    ],
+    "additional_texts": [
+      "GPL-3"
+    ],
+    "eclasses": "autotools gnuconfig libtool toolchain-funcs",
+    "patches": {
+      "wmpasman-2.2-ar.patch": null
+    },
+    "inventory_sha256": "eafc864e445e4118e75f9ba502ad1eced2657f015c9170abb8eb494b47683a97",
+    "members_sha256": "0d3eafedf1eea2e38758c982eb9981f4c36e216ea6272de9f2609bd167c4f204",
+    "ranges": {
+      "all": "COPYING debian/copyright",
+      "1-13": "Makefile.in b0rken/Makefile.in m4/Makefile.in",
+      "1-16": "die.c dock.c keyring.c secureentry.c secureentry.h wmpasman.c",
+      "171-172": "wmpasman.1",
+      "1-3 17-49": "m4/ax_check_linker_flags.m4",
+      "1-25": "compile missing",
+      "1-26": "depcomp",
+      "1-35": "install-sh",
+      "1-10 1494-1498 4015-4015 7124-7126": "configure",
+      "1-12 23-24 238-263 514-518 552-556 604-608 635-639 826-830 892-896 1089-1093 1110-1114 1131-1135 1174-1178 1215-1219 1242-1246 1271-1275 1318-1327 1337-1341 1418-1422 1478-1482 1506-1510 1525-1529": "aclocal.m4"
+    },
+    "exceptions": [
+      "Compare Gentoo GPL-2 with Brad Jorsch's six v2-or-later file notices (1999-2014) and debian/copyright (2010-2014). Resolve the unmarked clipboard and popup code, headers and letters.xpm included by dock.c. Check the conditional pipe2 replacement in b0rken/libb0rken.a.",
+      "Check the GPL v3-or-later Autoconf macro and its configure-output and modification exception. Keep the pkg.m4, compile, depcomp and missing distribution exceptions separate. Retain FSF notices and the install-sh X Consortium name restriction. Recheck replacements after the AR patch and eautoreconf.",
+      "Trace the GTK macro credit, _AC_RUN_LOG adaptation, C99 example origin, GTK and libsecret owners, config.h and the separate Perl helper. Preserve build and installation scripts with the actual sources."
+    ]
+  }
+}
