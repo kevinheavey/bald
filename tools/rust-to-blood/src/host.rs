@@ -26,7 +26,7 @@ pub enum Dropped<'tcx> {
 }
 
 /// `Result` and `Option` methods that hand on such a value, and the ones that take it.
-const HANDS_ON: [&str; 37] = [
+const HANDS_ON: [&str; 40] = [
     "BufWriter::new",
     "BufWriter::with_capacity",
     "Arc::new",
@@ -51,6 +51,9 @@ const HANDS_ON: [&str; 37] = [
     "Context::with_context",
     "mem::drop",
     "TempDir::close",
+    "TempDir::keep",
+    "NamedTempFile::into_temp_path",
+    "TempPath::keep",
     "Mutex::into_inner",
     "Option::flatten",
     "Option::transpose",
@@ -99,6 +102,8 @@ pub fn host_type(path: &str) -> Option<&'static str> {
         "std::fs::File" => "rs.File",
         "tempfile::TempDir" => "rs.TempDir",
         "tempfile::NamedTempFile" => "rs.NamedTempFile",
+        "tempfile::TempPath" => "rs.TempPath",
+        "tempfile::PathPersistError" => "rs.PathPersistError",
         "std::io::SeekFrom" => "rs.SeekFrom",
         "std::io::Stderr" | "std::io::StderrLock" => "rs.Stderr",
         "std::io::Stdout" | "std::io::StdoutLock" => "rs.Stdout",
@@ -164,7 +169,7 @@ impl<'tcx> Tr<'tcx> {
             return Dropped::Never;
         }
         match t.kind() {
-            _ if self.cell_lock(t).is_some() => Dropped::Never,
+            _ if self.cell_lock(t).is_some() || self.is_weak(t) => Dropped::Never,
             ty::Tuple(ts) => {
                 let mut found = Vec::new();
                 for (i, of) in ts.iter().enumerate() {
@@ -224,10 +229,12 @@ impl<'tcx> Tr<'tcx> {
                 }
             }
             ty::Adt(def, args) => match self.path(def.did()).as_str() {
-                path @ ("std::fs::File" | "tempfile::TempDir" | "tempfile::NamedTempFile") => {
+                path @ ("std::fs::File" | "tempfile::TempDir" | "tempfile::NamedTempFile" | "tempfile::TempPath") => {
                     Dropped::Fields(vec![(String::new(), How::Host(host_type(path).unwrap()))])
                 }
                 _ if self.is_writer(t) => Dropped::Fields(vec![(String::new(), How::Host("rs.BufWriter"))]),
+                // There is no such error on Unix.
+                "tempfile::PathPersistError" => Dropped::Never,
                 "std::marker::PhantomData" | "std::mem::ManuallyDrop" => Dropped::Never,
                 "std::sync::Arc" | "std::rc::Rc" if self.shared_of(t).is_some() => {
                     self.dropped_in(args.type_at(0), around)
@@ -672,13 +679,57 @@ impl<'tcx> Cx<'_, 'tcx> {
         Ok(format!("rs.IoError.new({kind}, move {debug}, {text}, {cause}, {tail})"))
     }
 
+    /// `tempfile::Builder::new().prefix(..).tempdir_in(..)` and the like: what is made, the directory and the name's ends.
+    fn temporary_built(
+        &mut self,
+        path: &str,
+        method: &str,
+        args: &[ExprId],
+        span: Span,
+    ) -> R<Option<(&'static str, String)>> {
+        let kind = match (path.strip_prefix("tempfile::Builder").and_then(|p| p.rsplit("::").next()), method) {
+            (Some("tempdir" | "tempdir_in"), _) => "TempDir",
+            (Some("tempfile" | "tempfile_in"), _) => "NamedTempFile",
+            _ => return Ok(None),
+        };
+        let mut steps = Vec::new();
+        let mut of = args[0];
+        loop {
+            while let ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } = &self.thir[self.peel(of)].kind {
+                of = *arg;
+            }
+            match self.lookup_call(of) {
+                Some((name, _)) if name == "Builder::new" => break,
+                Some((name, given)) if name == "Builder::prefix" || name == "Builder::suffix" => {
+                    of = given[0];
+                    steps.push((name == "Builder::prefix", given[1]));
+                }
+                _ => return no(span, "this `tempfile::Builder`"),
+            }
+        }
+        steps.reverse();
+        let mut asked: Vec<ExprId> = steps.iter().map(|s| s.1).collect();
+        asked.extend(args.get(1));
+        let mut texts = self.name_args(&asked, |cx, _, e| cx.name_of(e))?;
+        let directory = if args.len() > 1 {
+            texts.pop().unwrap()
+        } else {
+            self.needs.insert("std.sys.Env");
+            "rs.PathBuf.view(rs.temp_dir())".into()
+        };
+        let part = |prefix: bool| steps.iter().rposition(|s| s.0 == prefix).map(|at| texts[at].clone());
+        let (prefix, suffix) = (part(true), part(false));
+        let texts = [directory, prefix.unwrap_or_else(|| "b\".tmp\"".into()), suffix.unwrap_or_else(|| "b\"\"".into())];
+        Ok(Some((kind, texts.join(", "))))
+    }
+
     pub fn host_call(&mut self, def: DefId, args: &[ExprId], output: Ty<'tcx>, span: Span) -> R<Option<String>> {
         let name = self.std_name(def);
         let path = self.tr.path(def);
         let of = args.first().map(|&a| self.et(a).peel_refs());
         let is = |cx: &Self, path: &str| matches!(of.map(|t| t.kind()), Some(ty::Adt(def, _)) if cx.tr.path(def.did()) == path);
         let (file, named) = (is(self, "std::fs::File"), is(self, "tempfile::NamedTempFile"));
-        let directory = is(self, "tempfile::TempDir");
+        let (directory, only_path) = (is(self, "tempfile::TempDir"), is(self, "tempfile::TempPath"));
         let method = name.split_once("::").map_or(name.as_str(), |n| n.1).to_owned();
         if self.command_step(&name, args, span)?.is_some() {
             return Ok(Some("()".into()));
@@ -699,9 +750,14 @@ impl<'tcx> Cx<'_, 'tcx> {
         if let Some(text) = self.system_call(&path, &name, args, span)? {
             return Ok(Some(text));
         }
-        if file || named || directory {
+        if let Some((kind, texts)) = self.temporary_built(&path, &method, args, span)? {
+            self.calls.insert(TEMPORARY.into());
+            return Ok(Some(needs!(format!("rs.{kind}.named_in({texts})"), "std.sys.Fs")));
+        }
+        // `fs::read(&path)` only asks for the name.
+        if (file || named || directory || only_path) && !name.starts_with("fs::") {
             if name.starts_with("Deref") || name.starts_with("AsRef") {
-                if !directory && !named || !self.tr.is_unsized_name(output.peel_refs()) {
+                if file || !self.tr.is_unsized_name(output.peel_refs()) {
                     return no(span, format!("`{name}` of `{}`", of.unwrap()));
                 }
                 let x = self.owner(args[0])?;
@@ -715,6 +771,20 @@ impl<'tcx> Cx<'_, 'tcx> {
                     format!("rs.PathBuf.view({x}.path)")
                 }
                 ("as_file" | "as_file_mut", 1) if named => format!("{}.file", self.owner(args[0])?),
+                ("into_temp_path", 1) if named => {
+                    let x = self.val(args[0])?;
+                    needs!(format!("rs.NamedTempFile.into_temp_path({x})"), "std.sys.Fs")
+                }
+                ("keep", 1) if directory || only_path => {
+                    let kind = if directory { "TempDir" } else { "TempPath" };
+                    format!("rs.{kind}.keep({})", self.val(args[0])?)
+                }
+                ("disable_cleanup", 2) if only_path => {
+                    let x = self.mut_place(args[0])?;
+                    let keep = self.val(args[1])?;
+                    self.push(format!("{x}.keep = {keep}"));
+                    "()".into()
+                }
                 ("close", 1) if directory => {
                     let x = self.val(args[0])?;
                     needs!(format!("rs.TempDir.close({x})"), "std.sys.Fs")

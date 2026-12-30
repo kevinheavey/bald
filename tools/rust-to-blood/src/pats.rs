@@ -251,14 +251,21 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if let Some(text) = self.open_pattern(t, *variant_index, subpatterns, out, span)? {
                     return Ok(text);
                 }
-                let whole = std::mem::take(&mut self.within);
+                let around = std::mem::take(&mut self.within);
                 let variant = adt_def.variant(*variant_index);
                 let args = self.mono(*args);
                 let mut parts: Vec<Option<String>> = vec![None; variant.fields.len()];
+                let lends = adt_def.did().is_local()
+                    && adt_def.is_enum()
+                    && self.tr.lent_variant(*adt_def) == Some(*variant_index);
+                let whole = self.asked.clone();
                 if !self.tr.adt_is(t, "Option") {
                     self.asked.clear();
                 }
                 for sub in subpatterns {
+                    if lends && self.bind_lent_part(&sub.pattern, &whole, t, sub.field.as_usize())? {
+                        continue;
+                    }
                     let field = &variant.fields[sub.field];
                     let t = self.tr.tcx.normalize_erasing_regions(self.tr.env(), field.ty(self.tr.tcx, args));
                     let text = self.pattern_text(&sub.pattern, t, out)?;
@@ -267,7 +274,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     }
                     parts[sub.field.as_usize()] = Some(text).filter(|t| t != "_");
                 }
-                self.within = whole;
+                self.within = around;
                 let name = variant_name(variant);
                 match variant.ctor_kind() {
                     Some(CtorKind::Const) => format!(".{name}"),
@@ -593,7 +600,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         // A function in it is only called.
         let of = self.et(scrutinee).peel_refs();
         let calls = !self.tr.function_places(of).is_empty() && self.tr.all_beside(of);
-        !self.reading && !calls && (is_mut_ref(self.et(scrutinee)) && !self.reads_parts(pat) || self.lends_mut(pat))
+        !self.reading
+            && !calls
+            && !self.reads_lent_variant(pat, self.et(scrutinee))
+            && (is_mut_ref(self.et(scrutinee)) && !self.reads_parts(pat) || self.lends_mut(pat))
     }
 
     /// Whether a condition needs the form of `match` that `if_let` writes.
@@ -811,7 +821,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             } else {
                 let name = self.fresh("result");
                 // Blood takes the type of a bare variant from the variable.
-                let shown = shown.filter(|_| result.starts_with('.')).map_or(String::new(), |t| format!(": {t}"));
+                let bare = |line: &str| line.trim_start().starts_with('.');
+                let shown = shown.filter(|_| result.lines().any(bare)).map_or(String::new(), |t| format!(": {t}"));
                 lines.push(format!("let {name}{shown} = {result}"));
                 lines.push(back);
                 lines.push(format!("move {name}"));
@@ -859,6 +870,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             rustc_hir::MatchSource::TryDesugar(_) => return self.question(scrutinee, discard, span),
             rustc_hir::MatchSource::ForLoopDesugar => return self.for_loop(e).map(|()| String::new()),
             _ => {}
+        }
+        if let Some(text) = self.match_caught(e, discard)? {
+            return Ok(text);
         }
         self.match_arms(e, scrutinee, arms, false, discard)
     }

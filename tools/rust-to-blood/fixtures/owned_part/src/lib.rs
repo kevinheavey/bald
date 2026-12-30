@@ -460,3 +460,23 @@ fn text_that_is_borrowed_first() {
     assert_eq!(name, "abcde");
     assert!(matches!(name, Cow::Owned(_)));
 }
+
+/// Which texts are there twice, by what they say and not by who owns them.
+#[test]
+fn cows_as_keys() {
+    let mut names: Vec<Cow<'_, str>> =
+        vec!["a".into(), "b".into(), String::from("a").into(), Cow::Owned("c".into()), "c".into(), "a".into()];
+    let mut seen = std::collections::HashMap::with_capacity(names.len());
+    let mut twice = Vec::new();
+    for (at, name) in names.iter().enumerate() {
+        if let Some(first) = seen.insert(name.clone(), at) {
+            twice.extend([first, at]);
+        }
+    }
+    assert_eq!(twice, [0, 2, 3, 4, 2, 5]);
+    assert_eq!((seen.len(), seen[&Cow::Borrowed("c")], seen.contains_key("d")), (3, 4, false));
+    for at in twice {
+        names[at] = "".into();
+    }
+    assert_eq!(names, ["", "b", "", "", "", ""]);
+}

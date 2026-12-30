@@ -516,3 +516,40 @@ fn rows_of_a_table() {
     assert_eq!(scale(&mut table, &[2]), [2]);
     assert_eq!(table.entries, [20, 40, 92, 122, 152]);
 }
+
+/// Whether this runs in a pool only chooses how the same is done.
+fn long_names(names: &[&str]) -> Vec<(usize, usize)> {
+    let part = |(piece, names): (usize, &[&str])| (piece, names.iter().map(|n| n.len()).sum::<usize>());
+    if rayon::current_thread_index().is_some() && names.len() > 2 {
+        names.par_chunks(2).enumerate().map(part).collect()
+    } else {
+        names.chunks(2).enumerate().map(part).collect()
+    }
+}
+
+/// Here a caller can see it.
+fn pooled(names: &[&str]) -> usize {
+    if rayon::current_thread_index().is_some() && names.len() > 2 { names.len() } else { 0 }
+}
+
+/// And here the pieces differ.
+fn pieces(names: &[&str]) -> Vec<usize> {
+    if rayon::current_thread_index().is_some() && names.len() > 2 {
+        names.par_chunks(3).map(|n| n.len()).collect()
+    } else {
+        names.chunks(2).map(|n| n.len()).collect()
+    }
+}
+
+#[test]
+fn in_a_pool_or_not() {
+    let names = ["a", "bcd", "ef", "g", "hijk"];
+    assert_eq!(long_names(&names), [(0, 4), (1, 3), (2, 4)]);
+    assert_eq!(long_names(&names[..1]), [(0, 1)]);
+}
+
+#[test]
+fn outside_a_pool() {
+    assert_eq!(pooled(&["a", "b", "c"]), 0);
+    assert_eq!(pieces(&["a", "b", "c"]), [2, 1]);
+}

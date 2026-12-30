@@ -9,6 +9,7 @@
 
 use std::collections::HashSet;
 
+use rustc_abi::{FIRST_VARIANT, VariantIdx};
 use rustc_hir::def::DefKind;
 use rustc_hir::def_id::DefId;
 use rustc_middle::thir::{self, ExprId};
@@ -16,6 +17,7 @@ use rustc_middle::ty::{self, Ty, TypeVisitableExt};
 use rustc_span::Span;
 
 use crate::exprs::{Cx, Var};
+use crate::pats::is_mut_ref;
 use crate::tr::{R, Tr, field_name, no};
 
 /// The struct types that a value has or can have in it, each with the places that its `&mut`
@@ -42,7 +44,14 @@ impl Places {
 }
 
 /// A `&mut` field: its index, its name and what it refers to.
-type Lent<'tcx> = (usize, String, Ty<'tcx>);
+pub type Lent<'tcx> = (usize, String, Ty<'tcx>);
+
+/// A struct with `&mut` fields inside a value: whether it can be changed there, and the fields.
+pub type Within<'tcx> = (Ty<'tcx>, ty::Mutability, Vec<Lent<'tcx>>);
+
+fn adt(t: Ty<'_>) -> DefId {
+    t.ty_adt_def().unwrap().did()
+}
 
 impl<'tcx> Tr<'tcx> {
     /// Whether this is a struct of the crates that are translated.
@@ -56,10 +65,11 @@ impl<'tcx> Tr<'tcx> {
             return vec![(0, "lent".into(), of)];
         }
         let ty::Adt(def, args) = t.peel_refs().kind() else { return Vec::new() };
-        if !def.did().is_local() || !def.is_struct() {
+        if !def.did().is_local() {
             return Vec::new();
         }
-        let fields = def.non_enum_variant().fields.iter().enumerate();
+        let Some(variant) = self.lent_variant(*def) else { return Vec::new() };
+        let fields = def.variant(variant).fields.iter().enumerate();
         fields
             .filter_map(|(i, f)| {
                 let t = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
@@ -69,6 +79,89 @@ impl<'tcx> Tr<'tcx> {
                 plain.then(|| (i, field_name(f), *of))
             })
             .collect()
+    }
+
+    /// The only variant of a type that can have `&mut` fields. In an enum they have names, and
+    /// other fields beside them.
+    pub fn lent_variant(&self, def: ty::AdtDef<'tcx>) -> Option<VariantIdx> {
+        if def.is_struct() {
+            return Some(FIRST_VARIANT);
+        }
+        let lent = |f: &ty::FieldDef| is_mut_ref(self.tcx.type_of(f.did).instantiate_identity().skip_norm_wip());
+        let mut with = def.variants().iter_enumerated().filter(|(_, v)| v.fields.iter().any(lent));
+        let (Some((at, variant)), None) = (with.next(), with.next()) else { return None };
+        (def.is_enum() && variant.ctor_kind().is_none() && !variant.fields.iter().all(lent)).then_some(at)
+    }
+
+    /// The structs with a `&mut` field that are deeper in a value, if their places can be passed beside it:
+    /// whether the value lets them be changed, and the fields. No two of one type may be there at once, as in a
+    /// list, since they refer to different places.
+    pub fn lent_within(&self, t: Ty<'tcx>) -> Option<Vec<Within<'tcx>>> {
+        if !self.lent_fields(t).is_empty() {
+            return None;
+        }
+        self.within(t, ty::Mutability::Mut, &mut Vec::new()).filter(|found| !found.is_empty())
+    }
+
+    fn within(&self, t: Ty<'tcx>, how: ty::Mutability, open: &mut Vec<Ty<'tcx>>) -> Option<Vec<Within<'tcx>>> {
+        if !self.carries(t) {
+            return Some(Vec::new());
+        }
+        if open.contains(&t) || self.is_function_ref(t) || self.perhaps(t).is_some() {
+            return None;
+        }
+        open.push(t);
+        let found = self.within_parts(t, how, open);
+        open.pop();
+        found
+    }
+
+    fn within_parts(&self, t: Ty<'tcx>, how: ty::Mutability, open: &mut Vec<Ty<'tcx>>) -> Option<Vec<Within<'tcx>>> {
+        let field = |f: &ty::FieldDef, args| self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+        let all = |parts: Vec<Ty<'tcx>>, open: &mut Vec<Ty<'tcx>>| {
+            let mut found: Vec<Within<'tcx>> = Vec::new();
+            for part in parts {
+                for one in self.within(part, how, open)? {
+                    if found.iter().any(|f| adt(f.0) == adt(one.0)) {
+                        return None;
+                    }
+                    found.push(one);
+                }
+            }
+            Some(found)
+        };
+        match t.kind() {
+            ty::Ref(_, of, ty::Mutability::Not) => self.within(*of, ty::Mutability::Not, open),
+            ty::Ref(_, of, _) => self.within(*of, how, open),
+            ty::Tuple(ts) => all(ts.to_vec(), open),
+            ty::Adt(def, args) if def.did().is_local() && def.is_struct() => {
+                let kept: Vec<_> = self.kept_fields(*def).map(|f| field(f, args)).collect();
+                let lent = self.lent_fields(t);
+                if lent.is_empty() {
+                    return all(kept, open);
+                }
+                let alone = !kept.iter().any(|&t| self.carries(t) || self.is_function_ref(t));
+                alone.then(|| vec![(t, how, lent)])
+            }
+            ty::Adt(def, args) if def.did().is_local() && def.is_enum() => {
+                let mut found: Vec<Within<'tcx>> = Vec::new();
+                for variant in def.variants() {
+                    for one in all(variant.fields.iter().map(|f| field(f, args)).collect(), open)? {
+                        // Only one variant is there, but the places are known by the struct's name.
+                        match found.iter().find(|f| adt(f.0) == adt(one.0)) {
+                            Some(same) if (same.0, same.1) != (one.0, one.1) => return None,
+                            Some(_) => {}
+                            None => found.push(one),
+                        }
+                    }
+                }
+                Some(found)
+            }
+            ty::Adt(..) if self.adt_is(t, "Option") || t.is_box() => {
+                self.within(crate::models::generic_first(t), how, open)
+            }
+            _ => None,
+        }
     }
 
     /// Whether a value of this type has such a struct in it, or is a closure that returns one.
@@ -302,7 +395,10 @@ impl<'tcx> Tr<'tcx> {
 
     /// The type of the parameter beside a `t`, for a field that refers to `of`.
     pub fn beside_type(&mut self, t: Ty<'tcx>, of: Ty<'tcx>, span: Span) -> R<(&'static str, String)> {
-        let how = t.ref_mutability().unwrap_or(ty::Mutability::Mut);
+        self.beside_how(t.ref_mutability().unwrap_or(ty::Mutability::Mut), of, span)
+    }
+
+    fn beside_how(&mut self, how: ty::Mutability, of: Ty<'tcx>, span: Span) -> R<(&'static str, String)> {
         let lent = Ty::new_ref(self.tcx, self.tcx.lifetimes.re_erased, of, how);
         self.param_type(lent, span)
     }
@@ -432,6 +528,21 @@ impl<'tcx> Cx<'_, 'tcx> {
     pub fn beside_params(&mut self, shown: &str, t: Ty<'tcx>, span: Span) -> R<Vec<String>> {
         let lent = self.tr.lent_fields(t);
         let mut params = self.function_params(shown, t, span)?;
+        if let Some(within) = self.tr.lent_within(t) {
+            let mut places = Vec::new();
+            for (of, how, lent) in within {
+                let mut list = Vec::new();
+                for (_, name, of) in lent {
+                    let name = self.fresh(&name);
+                    let (mode, text) = self.tr.beside_how(how, of, span)?;
+                    params.push(format!("{mode}{name}: {text}"));
+                    list.push(name);
+                }
+                places.push((adt(of), list));
+            }
+            self.beside.insert(shown.to_owned(), Some(Places(places)));
+            return Ok(params);
+        }
         let ty::Adt(def, _) = t.peel_refs().kind() else { return Ok(params) };
         let mut list = Vec::new();
         for (_, name, of) in lent {
@@ -451,20 +562,25 @@ impl<'tcx> Cx<'_, 'tcx> {
         if let Some(parts) = self.tr.apart(t) {
             return self.apart_arg(e, parts);
         }
-        if self.tr.lent_fields(t).is_empty() {
+        if self.tr.lent_fields(t).is_empty() && self.tr.lent_within(t).is_none() {
             return self.arg(e, t);
         }
         self.with_sources(|cx| {
             let text = cx.arg(e, t)?;
-            let Some(source) = cx.source().filter(|_| !cx.is_path(&text) && cx.places_of(&text).is_none()) else {
+            // `Kind.Variant` looks like a place.
+            let kind = cx.tr.ty(t.peel_refs(), cx.span(e)).ok();
+            let made = kind.is_some_and(|k| text.strip_prefix(&k).is_some_and(|v| v.starts_with('.')));
+            let named = cx.is_path(&text) && !made;
+            if cx.source().is_none() || named || cx.places_of(&text).is_some() {
                 return Ok(text);
-            };
+            }
             if text.starts_with("mut ") || text.starts_with("move ") {
                 return Ok(text);
             }
             let shown = cx.tr.ty(t.peel_refs(), cx.span(e))?;
             let name = cx.temp("made", &shown, &text);
-            cx.beside.insert(name.clone(), Some(source));
+            let source = cx.source();
+            cx.beside.insert(name.clone(), source);
             Ok(if t.is_ref() || cx.tr.is_copy(t) { name } else { format!("move {name}") })
         })
     }
@@ -477,6 +593,13 @@ impl<'tcx> Cx<'_, 'tcx> {
             let place = text.trim_start_matches("mut ").trim_start_matches("move ").to_owned();
             out.push(text);
             out.extend(self.function_args(&place, t, span)?);
+            for (inner, how, lent) in self.tr.lent_within(t).unwrap_or_default() {
+                for (at, (_, _, of)) in lent.into_iter().enumerate() {
+                    let lent = self.lent_to_(&place, adt(inner), at, span)?;
+                    let (mode, _) = self.tr.beside_how(how, of, span)?;
+                    out.push(format!("{mode}{lent}"));
+                }
+            }
             if lent.is_empty() {
                 continue;
             }
@@ -491,9 +614,12 @@ impl<'tcx> Cx<'_, 'tcx> {
 
     /// What the `at`th `&mut` field of the struct at `place` refers to.
     fn lent_to(&self, place: &str, t: Ty<'tcx>, at: usize, span: Span) -> R<String> {
-        let ty::Adt(def, _) = t.peel_refs().kind() else { unreachable!() };
+        self.lent_to_(place, adt(t.peel_refs()), at, span)
+    }
+
+    fn lent_to_(&self, place: &str, def: DefId, at: usize, span: Span) -> R<String> {
         match &self.places_of(place) {
-            Some(Some(places)) if let Some(list) = places.of(def.did()) => Ok(list[at].clone()),
+            Some(Some(places)) if let Some(list) = places.of(def) => Ok(list[at].clone()),
             _ => no(span, "a struct whose `&mut` field refers to a place that is not known here"),
         }
     }
@@ -518,6 +644,72 @@ impl<'tcx> Cx<'_, 'tcx> {
     pub fn lent_field(&mut self, value: &str, t: Ty<'tcx>, index: usize, span: Span) -> R<Option<String>> {
         let Some(at) = self.tr.lent_fields(t).iter().position(|f| f.0 == index) else { return Ok(None) };
         self.lent_to(value, t, at, span).map(Some)
+    }
+
+    /// Whether this is a pattern for an enum with `&mut` fields that changes nothing else of it.
+    pub fn reads_lent_variant(&self, pat: &thir::Pat<'tcx>, t: Ty<'tcx>) -> bool {
+        let (pat, t) = crate::pats::deref(pat, t);
+        let thir::PatKind::Variant { adt_def, variant_index, subpatterns, .. } = &pat.kind else { return false };
+        if !adt_def.did().is_local() || !adt_def.is_enum() || self.tr.lent_variant(*adt_def) != Some(*variant_index) {
+            return false;
+        }
+        let lent = self.tr.lent_fields(t);
+        subpatterns.iter().filter(|sub| lent.iter().all(|l| l.0 != sub.field.as_usize())).all(|sub| {
+            let mut read = true;
+            sub.pattern.walk_always(|p| {
+                if let thir::PatKind::Binding { var, ty, .. } = &p.kind {
+                    read &= !is_mut_ref(self.mono(*ty)) || self.only_read(var.0);
+                }
+            });
+            read
+        })
+    }
+
+    /// The name in a pattern for the `&mut` field of the enum at `place` stands for what that refers to.
+    pub fn bind_lent_part(&mut self, pat: &thir::Pat<'tcx>, place: &str, t: Ty<'tcx>, index: usize) -> R<bool> {
+        let span = pat.span.source_callsite();
+        let Some(at) = self.tr.lent_fields(t).iter().position(|f| f.0 == index) else { return Ok(false) };
+        match &pat.kind {
+            thir::PatKind::Wild => {}
+            thir::PatKind::Binding { var, subpattern: None, .. } => {
+                let lent = self.lent_to(place, t, at, span)?;
+                self.vars.insert(var.0, Var::Text(lent));
+            }
+            _ => return no(span, "a pattern for what a `&mut` in an enum refers to"),
+        }
+        Ok(true)
+    }
+
+    /// Places for a variant that has none of the `&mut` fields. Nothing reads them.
+    pub fn no_places(&mut self, t: Ty<'tcx>, span: Span) -> R<()> {
+        let mut list = Vec::new();
+        for (_, name, of) in self.tr.lent_fields(t) {
+            let (shown, empty) = (self.tr.ty(of, span)?, self.empty_value(of, span)?);
+            let key = format!("no {name} of {t}");
+            if !self.tables.contains_key(&key) {
+                let name = self.fresh(&format!("no_{name}"));
+                self.tops.push(format!("let {name}: {shown} = {empty}"));
+                self.tables.insert(key.clone(), name);
+            }
+            list.push(self.tables[&key].clone());
+        }
+        self.made_with(t, list);
+        Ok(())
+    }
+
+    fn empty_value(&mut self, t: Ty<'tcx>, span: Span) -> R<String> {
+        match t.kind() {
+            ty::Adt(def, _) if def.did().is_local() && def.is_enum() => self.empty_variant(t, span),
+            _ => self.zero(t, span),
+        }
+    }
+
+    /// Note what the value at hand refers to, now that it is in a variable.
+    pub fn sourced(&mut self, name: &str, t: Ty<'tcx>) {
+        if self.tr.carries(t) && self.places_of(name).is_none() {
+            let source = self.source();
+            self.beside.insert(name.to_owned(), source);
+        }
     }
 
     /// Note that a struct was made whose `&mut` fields refer to `list`.
@@ -574,17 +766,37 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
     }
 
+    /// The variables inside a block that is complete end with it, and so do the places that need them.
+    pub fn end_block(&mut self, line: &str) {
+        if self.sources.is_empty() && self.beside.is_empty() || !line.contains('\n') {
+            return;
+        }
+        // The part of a line that can have new names in it.
+        let names = |line: &str| {
+            let rest = line.trim_start();
+            let made =
+                rest.strip_prefix("let ").and_then(|l| Some(l.split_once(" = ")?.0.split(": ").next()?.to_owned()));
+            let turn = || Some(rest.strip_prefix("for ")?.split_once(" in ")?.0.to_owned());
+            made.or_else(turn).or_else(|| Some(rest.split_once(" => ")?.0.to_owned()))
+        };
+        let first = line.starts_with("for ").then(|| names(line)).flatten();
+        let ended: Vec<String> = line.lines().skip(1).filter_map(names).chain(first).collect();
+        let word = |c: char| !c.is_alphanumeric() && c != '_';
+        let ended: HashSet<&str> =
+            ended.iter().flat_map(|l| l.split(word)).filter(|w| w.starts_with(|c: char| c.is_alphabetic())).collect();
+        self.forget_places(|place| place.split(word).any(|w| ended.contains(w)));
+    }
+
+    fn forget_places(&mut self, gone: impl Fn(&str) -> bool) {
+        let any = |known: &Option<Places>| known.iter().flat_map(|p| &p.0).flat_map(|p| &p.1).any(|at| gone(at));
+        self.sources.iter_mut().chain(self.beside.values_mut()).filter(|s| any(s)).for_each(|s| *s = None);
+    }
+
     /// What went back with `line` was lent in a variable, which a `&mut` field can't refer to from here on.
     pub fn end_places(&mut self, line: &str) {
         let Some(name) = line.split_once(" = .Some(").and_then(|(_, back)| back.strip_suffix(')')) else { return };
         let name = name.trim_start_matches("move ").to_owned();
-        let gone = |known: &Option<Places>| {
-            known
-                .as_ref()
-                .is_some_and(|p| p.0.iter().flat_map(|p| &p.1).any(|at| at.split(['.', '[']).next() == Some(&name)))
-        };
-        self.sources.iter_mut().filter(|s| gone(s)).for_each(|s| *s = None);
-        self.beside.values_mut().filter(|s| gone(s)).for_each(|s| *s = None);
+        self.forget_places(|at| at.split(['.', '[']).next() == Some(&name));
     }
 
     /// Note that `new` takes the value of the variable `old`.

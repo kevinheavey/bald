@@ -232,3 +232,34 @@ pub fn counted(map: &mut FxHashMap<u32, u64>) {
         turn < 3
     });
 }
+/// Each key's list grows by its own.
+fn joined(parts: Vec<FxHashMap<u32, Vec<u64>>>) -> FxHashMap<u32, Vec<u64>> {
+    let mut all: FxHashMap<u32, Vec<u64>> = FxHashMap::default();
+    let mut sizes: FxHashMap<u32, usize> = FxHashMap::default();
+    for part in parts {
+        for (key, values) in part {
+            *sizes.entry(key).or_default() += values.len();
+            all.entry(key).or_insert_with(Vec::new).extend(values);
+        }
+    }
+    all.retain(|key, _| sizes[key] > 1);
+    all
+}
+/// Here the values for one key come in the order of the others.
+fn by_size(part: FxHashMap<u32, Vec<u64>>) -> FxHashMap<usize, Vec<u32>> {
+    let mut all: FxHashMap<usize, Vec<u32>> = FxHashMap::default();
+    for (key, values) in part {
+        all.entry(values.len()).or_default().push(key);
+    }
+    all
+}
+#[test]
+fn own_lists() {
+    let part = |of: &[(u32, u64)]| of.iter().map(|&(k, v)| (k, vec![v, v + 1])).collect::<FxHashMap<_, _>>();
+    let all = joined(vec![part(&[(1, 10), (2, 20)]), part(&[(2, 30), (3, 40)]), FxHashMap::from_iter([(4, vec![5])])]);
+    assert_eq!((all.len(), &all[&1], &all[&2], &all[&3]), (3, &vec![10, 11], &vec![20, 21, 30, 31], &vec![40, 41]));
+}
+#[test]
+fn others_lists() {
+    assert_eq!(by_size(FxHashMap::from_iter([(4, vec![5])]))[&1], [4]);
+}

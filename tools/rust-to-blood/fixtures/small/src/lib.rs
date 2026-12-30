@@ -1349,3 +1349,66 @@ fn numbers_that_do_not_fit() {
     assert_eq!(wide(1 << 63), (Some("number too large to fit in target type".into()), None));
     assert_eq!(u32::try_from(u128::MAX).unwrap_err().to_string(), "number too large to fit in target type");
 }
+
+struct Directives {
+    start: usize,
+    values: Vec<(u8, Option<Vec<u8>>)>,
+}
+impl Directives {
+    fn of(&self, kind: u8) -> impl Iterator<Item = &[u8]> + '_ {
+        let values = &self.values[self.start..];
+        values.iter().filter(move |(of, _)| *of == kind).filter_map(|(_, value)| value.as_deref())
+    }
+}
+fn exports(from: &Directives, automatic: bool) -> impl Iterator<Item = &[u8]> + '_ {
+    let mut left_out = automatic.then(|| from.of(1).filter(|v| !v.is_empty())).into_iter().flatten().peekable();
+    let end = left_out.peek().map(|_| &b""[..]);
+    left_out.chain(end).chain(from.of(2))
+}
+#[test]
+fn an_iterator_on_a_condition() {
+    let value = |x: &str| Some(x.as_bytes().to_vec());
+    let values = vec![(1, value("z")), (1, value("ab")), (2, value("c")), (1, value("")), (1, None), (2, value(""))];
+    let from = Directives { start: 1, values };
+    let shown = |automatic| exports(&from, automatic).map(<[u8]>::to_vec).collect::<Vec<_>>();
+    assert_eq!(shown(true), [&b"ab"[..], b"", b"c", b""]);
+    assert_eq!(shown(false), [&b"c"[..], b""]);
+    let past = Directives { start: 7, values: Vec::new() };
+    let none = false.then(|| past.of(1)).into_iter().flatten().count();
+    assert_eq!(none, 0);
+}
+
+struct GnuData {
+    data: Option<Vec<u64>>,
+}
+impl GnuData {
+    fn is_data(&self, key: u128) -> bool {
+        self.data.as_ref().is_some_and(|data| data.binary_search(&(key as u64)).is_ok())
+    }
+}
+#[test]
+fn a_list_that_may_be_there_is_searched() {
+    let names = GnuData { data: Some(vec![2, 5]) };
+    assert!(names.is_data(5) && !names.is_data(4) && !GnuData { data: None }.is_data(5));
+}
+
+fn joined_words(words: &[&str]) -> Vec<String> {
+    let mut left = words.iter().map(|word| word.to_string()).filter(|word| !word.is_empty()).peekable();
+    let mut all: Vec<String> = Vec::new();
+    while let Some(mut word) = left.next() {
+        while left.peek().is_some_and(|next| next.starts_with('-')) {
+            word.push_str(&left.next().unwrap());
+        }
+        all.push(word);
+    }
+    all
+}
+#[test]
+fn looks_at_an_owned_item() {
+    assert_eq!(joined_words(&["a", "-b", "", "-c", "d"]), ["a-b-c", "d"]);
+    for width in [0, 2] {
+        let made: Vec<u32> = (0..width).collect();
+        let shown = (width > 0, &made);
+        assert_eq!(shown, (width != 0, &if width == 0 { vec![] } else { [0, 1].iter().map(|&x| x).collect() }));
+    }
+}
