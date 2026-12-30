@@ -508,6 +508,7 @@ Bald copies the row sections (`.pdata`) next to each other, fills in their field
   `Laid.clear` in [PeLinkApart](../verification/PeLinkApart.lean) proves it from the layout if Bald has a place of their own for each of these (`Laid.Holds`).
   `Laid.clear_added` in [PeLinkHeld](../verification/PeLinkHeld.lean) takes for slots and functions that they are inside a table or code of the linker (`Laid.Table`), or that the slot is a section of a member
   of an older import library (`Laid.Member`). Such a section has to be writable, as in the libraries of MinGW and llvm-mingw.
+  [DelayHeld](../verification/aeneas/DelayHeld.lean) proves the first for the slots of all DLLs and for the pointers of late DLLs that move with the image, if the layout has places of their own for the parts of Bald's plans.
 - `Link.Ruled`: the inputs relocate rows with the image-relative type only. The Lean linker refuses others.
 - `Handled` for i386, which follows from [the table of handlers](#tables-of-the-c-runtime).
 
@@ -665,11 +666,12 @@ Gaps between sections, and the storage at the end of one, have to be zero in the
 is as the file began, so a gap holds zeros (`shows_zeros`). Bald's file begins with zeros, and traps in the code sections and nowhere else (`trapped` in [TrapFill](../verification/aeneas/TrapFill.lean)).
 Around a list of constructors it writes one pointer at each end (`pointers` in [SentinelFill](../verification/aeneas/SentinelFill.lean)), and the debug directory only gets its own bytes and those of its record (`directory` in
 [DebugFill](../verification/aeneas/DebugFill.lean)), if the entries come first in its plan. The sort of the exception rows only changes the table (`table_edited`), and in the thread-local
-directory Bald only writes the word with the alignment (`alone` in [ThreadFill](../verification/aeneas/ThreadFill.lean)).
+directory Bald only writes the word with the alignment (`alone` in [ThreadFill](../verification/aeneas/ThreadFill.lean)). The headers end with the section table
+(`headers_alone` in [HeaderWrites](../verification/aeneas/HeaderWrites.lean)).
 Open:
 
 - The other writers, in their order: `zero_storage` in bald-pe-directory-merge, `zero_code_storage`, `apply_section` (stream 146), `write_imports` and `write_delay_imports`, local import pointers, base relocations with `finish_absolute_sections`, the tables in
-  bald-pe-security, corrections for MinGW, exports, the headers, and `finish`. ARM64 also has thunks, and ARM64EC its own image. Each needs `Edited` with its own range.
+  bald-pe-security, corrections for MinGW, exports, and `finish`. ARM64 also has thunks, and ARM64EC its own image. Each needs `Edited` with its own range.
 - That these ranges are the places that the layout gave.
 
 A patched Bald printed the rows of its tables on 2026-12-29. They held in 430 random links and all links of the corpus, except for debug information, which the claim doesn't cover.
