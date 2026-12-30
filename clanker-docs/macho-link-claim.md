@@ -351,7 +351,7 @@ whether an unused one may be dropped, and the names that it exports, with those 
 - **Umbrellas.** If several commands name one, the last counts, as in ld64. The Lean linker took the first.
 - **Universal files.** `dylib_slice_ok` in [MachoFatDylib](../verification/aeneas/MachoFatDylib.lean) says that `dylib_slice` takes the image that the Lean linker's `choose` takes, whether or not
   the file is universal. It assumes slices with contents, and subtypes 0 and 2 for ARM. If a file has other ones too, Bald prefers 0, and the Lean linker takes whichever of 0 and 1 comes first.
-- **Platforms** aren't compared. Bald reads them elsewhere, to warn, and no stage of the claim uses those of a library.
+- **Platforms** aren't compared. Bald reads them elsewhere, and no stage of the claim uses those of a library.
 
 [MachoDylibFileExample](../verification/aeneas/MachoDylibFileExample.lean) runs the Rust on a small dylib in the kernel and applies `read_dylib_ok` and `run_paths_ok` to the result.
 
