@@ -183,7 +183,7 @@ theorem widest_is {s : Slice bald_macho_core.OutSec} {a} (run : align_threads_lo
     change align_threads_loop0.body _ _ = _ at one
     unfold align_threads_loop0.body at one
     obtain ⟨⟨o,it1⟩,next,one1⟩ := step one
-    rcases MachoGroups.next_is next with ⟨rfl,_⟩ | ⟨x,rfl,x_,sl',i'⟩
+    rcases MachoSteps.next_is next with ⟨rfl,_⟩ | ⟨x,rfl,x_,sl',i'⟩
     · simp at one1
     have sl : it.slice = s := sl
     rw [sl] at x_
@@ -212,7 +212,7 @@ theorem widest_is {s : Slice bald_macho_core.OutSec} {a} (run : align_threads_lo
     change align_threads_loop0.body _ _ = _ at one
     unfold align_threads_loop0.body at one
     obtain ⟨⟨o,it1⟩,next,one1⟩ := step one
-    rcases MachoGroups.next_is next with ⟨rfl,past⟩ | ⟨x,rfl,x_,sl',i'⟩
+    rcases MachoSteps.next_is next with ⟨rfl,past⟩ | ⟨x,rfl,x_,sl',i'⟩
     · obtain rfl : a = r := by simpa using got one1
       have sl : it.slice = s := sl
       rw [List.take_of_length_le (by rw [← sl]; exact past)] at all

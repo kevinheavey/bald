@@ -35,7 +35,6 @@ pub fn merge(
     (incremental, bounded): (bool, &[(&str, &str)]),
     header: &bald_macho_core::HeaderOptions,
 ) -> Result<Plan> {
-    use rayon::prelude::*;
     let routing = bald_macho_section_renames::Routing::new(header)?;
     let atoms = || objects.iter().map(|object| object.sections.len()).sum::<usize>();
     if order_file.is_none_or(<[_]>::is_empty)
@@ -64,31 +63,17 @@ pub fn merge(
         0
     };
     let symbol_order = print_order.then(|| symbol_order(objects, &visit.unpinned()[..placed]));
-    let section_for = |atom: &AtomId| &objects[atom.object().index()].sections[atom.section().index()];
-    let select = |atom: &AtomId| !should_skip(section_for(atom), folds, live, *atom);
-    // Keep the order file and profile order in place. A parallel pass
-    // needs only one predicate result per atom.
     let mut kept = visit.into_atoms();
-    if rayon::current_num_threads() == 1 {
-        kept.retain(select);
-    } else {
-        let selected: Vec<_> = par.iter(&kept).map(select).collect();
-        let mut selected = selected.into_iter();
-        kept.retain(|_| selected.next().expect("one result per atom"));
-    }
-    let large_zerofill = |atom: &AtomId| {
-        let section = section_for(atom);
-        section.size >= 1 << 30 && bald_macho_types::is_zerofill_type(section.flags)
-    };
-    if order_file.is_none() && kept.iter().any(large_zerofill) {
-        kept.sort_by_key(large_zerofill);
+    keep((rayon::current_num_threads() > 1).then_some(par), objects, folds, live, &mut kept);
+    if order_file.is_none() {
+        zeros_last(objects, &mut kept);
     }
     // DWARF frames get slack only while they stay small enough for compact
     // unwind to name, which the recorded state decides the same way.
     let slack = if incremental {
         let mut frames = 0u64;
         let mut code = Vec::new();
-        for section in kept.iter().map(section_for) {
+        for section in kept.iter().map(|&atom| input(objects, atom)) {
             if is_frames(section) {
                 frames += section.size;
             }
@@ -106,6 +91,40 @@ pub fn merge(
     place_folded(&mut placements, folds.iter());
     place_within(&mut placements, offsets);
     Ok(Plan { output, placements, symbol_order })
+}
+
+/// Drop the atoms that get no place of their own, on the threads of `par` if there are more than this one. The others
+/// stay in the order of the order file and the profile.
+fn keep(
+    par: Option<&bald_par::Par>,
+    objects: &[MachoObject],
+    folds: &Folds,
+    live: Option<&LiveSections>,
+    atoms: &mut Vec<AtomId>,
+) {
+    let select = |&atom: &AtomId| !should_skip(input(objects, atom), folds, live, atom);
+    let Some(par) = par else {
+        atoms.retain(select);
+        return;
+    };
+    use rayon::prelude::*;
+    let selected: Vec<bool> = par.iter(&*atoms).map(select).collect();
+    let mut next = 0;
+    atoms.retain(|_| {
+        next += 1;
+        selected[next - 1]
+    });
+}
+
+/// Move huge sections of zeros behind the others.
+fn zeros_last(objects: &[MachoObject], atoms: &mut [AtomId]) {
+    let huge = |&atom: &AtomId| {
+        let section = input(objects, atom);
+        section.size >= 0x4000_0000 && bald_macho_types::is_zerofill_type(section.flags)
+    };
+    if atoms.iter().any(huge) {
+        atoms.sort_by_key(huge);
+    }
 }
 
 /// The slots of an incremental image.

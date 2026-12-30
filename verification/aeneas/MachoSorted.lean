@@ -126,7 +126,7 @@ theorem order_is {secs : Slice bald_macho_core.OutSec} (short : Short secs.val) 
   obtain rfl := got m_
   obtain ⟨w,w_,run4⟩ := step run3
   obtain ⟨⟨s,back⟩,lent,run5⟩ := step run4
-  obtain ⟨m1,m2⟩ := MachoGroups.lent lent
+  obtain ⟨m1,m2⟩ := MachoSteps.lent lent
   obtain ⟨t,t_,run6⟩ := step run5
   obtain rfl := got run6
   obtain ⟨xs,yields,xs_⟩ := Iterator.Yields.range 0#usize (Slice.len secs)

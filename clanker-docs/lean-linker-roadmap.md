@@ -4182,11 +4182,12 @@ Stages `Laid` and `Places` of [the Mach-O claim](macho-link-claim.md#stages): ea
 **Proved:** [atoms get places apart from each other](macho-link-claim.md#addresses) in their sections, and sections in their segments, aligned as they ask (`append_keeps`, `stack_bands`).
 Merging on one thread gives each atom one place, in a section with the names that `section_names` gives, and the table of places agrees (`settle_is`). The claim allows that section (`names_in`, `kind_in`). Folded atoms share the place of another (`folded_is`).
 Layout gives every output section an address apart from the others, and only makes sections larger and more aligned than `merge` left them (`layout_is`).
+The list of atoms that `merge` places has each one that stays once, with an order file or without (`every_is`, `ranked_is`, `keep_is`).
 
 **Next:**
 
-1. The list of atoms that `merge` places has each kept atom once (`bald_macho_order_file::order`).
-2. The merge with many threads, which large links use, gives the same places.
+1. The merge with many threads, which large links use, gives the same places.
+2. Orders from a profile (`bald-macho-call-graph-order`, `balanced`) only move atoms.
 3. What the linker adds between merging and layout, such as stubs and common symbols, leaves the atoms where they are. Then `Assigned.Fits` follows.
 4. Pieces that unwinding needs: `put`, `goes` and `room` of `Sits`, and `merged` of `Linked`.
 
