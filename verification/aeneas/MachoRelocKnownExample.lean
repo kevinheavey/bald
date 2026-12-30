@@ -1,5 +1,6 @@
 import MachoRelocExample
 import MachoRelocPlaced
+import MachoKnownTables
 
 /-! What Bald knows about the example's link: `Known` can hold. -/
 open Aeneas Aeneas.Std Result ControlFlow RunForward
@@ -23,8 +24,83 @@ theorem looks (id : bald_macho_names.NameId) : lookup (targets context) id = if 
 theorem stub_entries : context.imports.stub.entries.val = [(2#u32,0x10000c000#u64)] := Slice.from_val _ _
 theorem stub_slots : context.imports.stub.slots.val = [0#u32,0#u32,1#u32] := Slice.from_val _ _
 
+/-! ### The table of known addresses is right -/
+
+open bald_macho_known_addresses (find_moves find_address UNKNOWN)
+open MachoKnownTables (Filled Lies)
+
+theorem blank_ : (18446744073709551615#u64 : Std.U64) = UNKNOWN := by unfold UNKNOWN; rfl
+
+theorem moves : find_moves (slice [UNKNOWN,UNKNOWN,UNKNOWN,UNKNOWN]) object.sections.deref (slice places (by simp [places]; scalar_tac)) context.out_secs =
+    ok (slice [0x100004000#u64,0x100004002#u64,0x100003ffe#u64,0x100007ff0#u64]) := by
+  set_option maxRecDepth 100000 in
+  forward [slice,vec,object,text,string1,string2,data,places,context,outs,bald_macho_types.S_THREAD_LOCAL_VARIABLES,bald_macho_types.SECTION_TYPE]
+
+theorem context_objects : context.objects.val = [object] := Slice.from_val _ _
+theorem single {o : bald_macho_ids.ObjectId} {x} (at_ : context.objects.val[o.val]? = some x) : o = 0#u32 ∧ x = object := by
+  rw [show context.objects.val = [object] from Slice.from_val _ _] at at_
+  obtain ⟨lt,is⟩ := List.getElem?_eq_some_iff.mp at_
+  have : o.val = 0 := by simpa using lt
+  exact ⟨UScalar.eq_of_val_eq this,by simpa [this] using is.symm⟩
+
+def rows_ : Slice (Option bald_macho_core.Placement) := slice places (by simp [places]; scalar_tac)
+def moved_ : Slice Std.U64 := slice [0x100004000#u64,0x100004002#u64,0x100003ffe#u64,0x100007ff0#u64]
+theorem place_row : bald_ragged_table.RaggedTable.get context.placements.entries 0#usize = ok (some rows_) := by
+  set_option maxRecDepth 100000 in
+  forward [slice,context,places,vec,rows_]
+theorem atom_row : bald_ragged_table.RaggedTable.get known_.atoms 0#usize = ok (some moved_) := by
+  set_option maxRecDepth 100000 in
+  forward [slice,known_,vec,moved_]
+/-- There is no second row. -/
+theorem outside {α : Type} {l : alloc.vec.Vec α} {o : bald_macho_ids.ObjectId} (h : 1 ≤ o.val) :
+    bald_ragged_table.RaggedTable.get ⟨slice [0#usize,4#usize],l⟩ (UScalar.cast .Usize o) = ok none := by
+  have count : bald_ragged_table.RaggedTable.row_count ⟨slice [0#usize,4#usize],l⟩ = ok 1#usize := by forward [slice,bald_ragged_table.RaggedTable.row_count]
+  have high : ¬(UScalar.cast .Usize o : Std.Usize) < 1#usize := by
+    rw [UScalar.lt_equiv,MachoTargets.wide]; exact Nat.not_lt.mpr h
+  simp only [bald_ragged_table.RaggedTable.get,count,bind_ok,high,ite_false]
+theorem zero : (UScalar.cast .Usize (0#u32 : Std.U32) : Std.Usize) = 0#usize := UScalar.eq_of_val_eq (MachoTargets.wide _)
+
+theorem different : (0x100004000#u64 = UNKNOWN) = False := by rw [← blank_]; decide
+theorem main_found : find_address known_.atoms (slice []) (.Section 0#u32 0#u32 0#u64) = ok 0x100004000#u64 := by
+  set_option maxRecDepth 100000 in
+  forward [slice,known_,vec,different,core.option.Option.unwrap_or]
+
+theorem filled_ : Filled known_ (targets context) (slice []) := by
+  refine ⟨fun o x at_ => ?_,fun o h => outside (Nat.pos_of_ne_zero (by simpa [show (targets context).objects.val = [object] from context_objects] using h)),fun id a at_ known => ?_⟩
+  · obtain ⟨rfl,rfl⟩ := single at_
+    exact ⟨slice [UNKNOWN,UNKNOWN,UNKNOWN,UNKNOWN],moved_,rows_,fun m h => by simpa [slice,Slice.from_val] using h,zero ▸ place_row,moves,zero ▸ atom_row⟩
+  · have names_ : known_.names.val = [18446744073709551615#u64,0x100004000#u64,18446744073709551615#u64] := Slice.from_val _ _
+    rw [names_] at at_
+    obtain ⟨lt,is⟩ := List.getElem?_eq_some_iff.mp at_
+    have lt : id.val < 3 := lt
+    rcases (show id.val = 0 ∨ id.val = 1 ∨ id.val = 2 by omega) with h | h | h <;> simp only [h] at is
+    · subst is; exact absurd blank_ known
+    · obtain rfl : id = 1#u32 := UScalar.eq_of_val_eq h
+      subst is; exact ⟨_,looks _,main_found⟩
+    · subst is; exact absurd blank_ known
+
+theorem lies_ : Lies (targets context) := by
+  have outs_ : (targets context).out_secs.val = outs := Slice.from_val _ _
+  constructor
+  · intro o ps got p mem
+    by_cases first : o.val = 0
+    · obtain rfl : o = 0#u32 := UScalar.eq_of_val_eq first
+      rw [zero] at got
+      cases Option.some.inj (Result.ok_injective (place_row.symm.trans got))
+      rw [show rows_.val = places from Slice.from_val _ _] at mem
+      rw [outs_]
+      simp only [places,List.mem_cons,Option.some.injEq,List.not_mem_nil,or_false] at mem
+      rcases mem with rfl | rfl | rfl | rfl <;> exact ⟨_,rfl,by decide⟩
+    · cases Result.ok_injective ((outside (by omega)).symm.trans got)
+  · intro id o k v at_
+    rw [looks] at at_
+    split at at_
+    · cases at_
+      exact ⟨text,⟨object,by rw [show (targets context).objects.val = [object] from context_objects]; rfl,by rw [sections_]; rfl⟩,by decide,by decide⟩
+    · cases at_
+
 theorem tidy : Tidy context := by
-  refine ⟨?_,?_,nothing,nothing,nothing,nothing,nothing,nofun⟩
+  refine ⟨?_,?_,nothing,nothing,nothing,nothing,nothing,?_⟩
   · constructor
     · intro i e at_
       rw [entries_] at at_
@@ -56,6 +132,7 @@ theorem tidy : Tidy context := by
       · subst is; exact absurd rfl some_
       · obtain rfl : id = 2#u32 := UScalar.eq_of_val_eq h
         subst is; exact ⟨_,rfl⟩
+  · rintro K ⟨⟩; exact MachoKnownTables.tells filled_ lies_
 
 theorem first_file {f o : Nat} (h : world.sel.object f = some o) : f = 0 ∧ o = 0 := by
   change (if f = 0 then some 0 else none) = some o at h
@@ -97,13 +174,6 @@ theorem selected : world.sel.Fits world.l := by
       exact (congrArg _ named_f).trans home_f
     | 2 => cases hs; cases out
     | _+3 => cases hs
-
-theorem context_objects : context.objects.val = [object] := Slice.from_val _ _
-theorem single {o : bald_macho_ids.ObjectId} {x} (at_ : context.objects.val[o.val]? = some x) : o = 0#u32 ∧ x = object := by
-  rw [show context.objects.val = [object] from Slice.from_val _ _] at at_
-  obtain ⟨lt,is⟩ := List.getElem?_eq_some_iff.mp at_
-  have : o.val = 0 := by simpa using lt
-  exact ⟨UScalar.eq_of_val_eq this,by simpa [this] using is.symm⟩
 
 /-- The two symbols that are in a section. -/
 theorem valid {o : bald_macho_ids.ObjectId} {q : bald_macho_ids.InputSectionId} {v : Std.U64} (h : Valid context o q v) :

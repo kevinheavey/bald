@@ -597,7 +597,7 @@ MachoRelocSource = ["source_is"]
 MachoRelocExample = ["whole", "searched", "spots", "named"]
 MachoRelocKnownExample = ["known"]
 MachoRelocFieldExample = ["filled"]
-MachoRelocOwnExample = ["checked", "taken", "symbol_away", "section_away", "thunk", "section_", "not_far"]
+MachoRelocOwnExample = ["checked", "taken", "own_known", "symbol_away", "section_away", "thunk", "section_", "not_far"]
 
 [macho-reloc.models]
 # A set of folds is a test for its members.

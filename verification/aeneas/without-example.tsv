@@ -64,7 +64,6 @@ macho	macho-opcodes	MachoOpcodeReads	MachoOpcodeReads.rebases_read	152
 macho	macho-opcodes	MachoOpcodeRebase	MachoOpcodeRebase.put_rebases	152
 macho	macho-opcodes	MachoOpcodeSorted	MachoOpcodeSorted.steps_sorted	152
 macho	macho-opcodes	MachoOpcodeWeak	MachoOpcodeWeak.put_weak_binds	152
-macho	macho-reloc	MachoKnown	MachoKnown.known_own	151
 macho	macho-reloc	MachoRelocServes	MachoRelocServes.section_pair_serves	151
 macho	macho-reloc	MachoRelocServes	MachoRelocServes.selector_serves	151
 macho	macho-reloc	MachoRelocServes	MachoRelocServes.symbol_pair_serves	151

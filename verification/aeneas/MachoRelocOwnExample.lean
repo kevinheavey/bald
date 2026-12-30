@@ -29,6 +29,12 @@ theorem symbol_away : MachoRelocPairReady.Away context 0#u32 pointer (own world 
   exact MachoRelocPairReady.away_symbol known named (fun shared => absurd shared (by decide)) (show pointer.r_info.val/2^27 % 2 = 1 by decide) (by decide) resolved
     nofun rfl rfl (by with_unfolding_all rfl)
 
+/-- The table of known addresses says the same of the object's own symbol. -/
+theorem own_known : ∃ a, bald_macho_known_addresses.KnownAddresses.own_target known_ context.objects context.object_names 0#u32 pointer = ok a ∧
+    ∀ u, a = some u → bald_macho_reloc_target.own_reloc_target (MachoRelocLookups.targets context) 0#u32 pointer = ok (.Ok u) := by
+  obtain ⟨j,s,number,named⟩ := named
+  exact MachoKnown.known_own (MachoKnownTables.tells filled_ lies_) named.row (by decide) (show pointer.r_info.val/2^27 % 2 = 1 by decide) (by decide)
+
 /-- A record that names the section of strings, by its first piece. -/
 def strings_ : bald_macho_types.RelocationInfo := ⟨0#i32,0x06000002#u32⟩
 theorem section_away : MachoRelocPairReady.Away context 0#u32 strings_ (own world 0 0#u32 2#u32 second 0) (.section_ 1) := by
@@ -181,6 +187,7 @@ theorem not_far : link.pieces.all[3]!.behind file distance = 0 := by
 
 #print axioms checked
 #print axioms taken
+#print axioms own_known
 #print axioms symbol_away
 #print axioms section_away
 #print axioms thunk

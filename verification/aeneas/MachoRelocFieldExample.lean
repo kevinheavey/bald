@@ -92,10 +92,12 @@ theorem blank {h} : core.num.I64.from_le_bytes (Array.from [0#u8,0#u8,0#u8,0#u8,
   rw [this]; rfl
 theorem none_added : core.num.I64.wrapping_sub (core.num.I64.wrapping_add 0#i64 0#i64) (⟨0#64⟩ : Std.I64) = 0#i64 := by rfl
 
+theorem string_moved : (0x100003ffe#u64 = bald_macho_known_addresses.UNKNOWN) = False := by rw [← blank_]; decide
+
 /-- Bald fills in the section. -/
 theorem ran : ∃ after, apply_relocs true zeros false context 0#u32 3#u32 ⟨2#u32,0#u64⟩ = ok (.Ok (),after) := by
   set_option maxRecDepth 100000 in
-  forward [halve,blank,none_added,eight,eight',start_,b_,bald_macho_types.N_TYPE,bald_macho_types.N_SECT,bald_macho_types.N_ABS,bald_macho_types.N_WEAK_DEF,bald_macho_types.N_EXT,byte,SectionLink.ARCH,core.sync.atomic.AtomicBoolAlign1U8.store,Last.NONE,bald_macho_types.ARM64_RELOC_ADDEND,bald_macho_types.ARM64_RELOC_SUBTRACTOR,core.mem.take,zeros,places,string2,context,bald_macho_types.ARM64_RELOC_AUTHENTICATED_POINTER,bald_macho_types.ARM64_RELOC_BRANCH26,object,data,pointer,slice,vec,outs]
+  forward [halve,blank,none_added,eight,eight',start_,b_,bald_macho_types.N_TYPE,bald_macho_types.N_SECT,bald_macho_types.N_ABS,bald_macho_types.N_WEAK_DEF,bald_macho_types.N_EXT,byte,SectionLink.ARCH,core.sync.atomic.AtomicBoolAlign1U8.store,Last.NONE,bald_macho_types.ARM64_RELOC_ADDEND,bald_macho_types.ARM64_RELOC_SUBTRACTOR,core.mem.take,zeros,places,string2,context,known_,string_moved,core.option.Option.map_or,Found.Address.constructor,P.Insts.CoreOpsFunctionFnOnceTupleU64Found,bald_macho_types.ARM64_RELOC_AUTHENTICATED_POINTER,bald_macho_types.ARM64_RELOC_BRANCH26,object,data,pointer,slice,vec,outs]
 
 /-- The file then has what the claim asks of the piece, which is all of the section. dyld fills the pointer in again, as the image can move. -/
 theorem filled : ∃ after outs, apply_relocs true zeros false context 0#u32 3#u32 ⟨2#u32,0#u64⟩ = ok (.Ok (),after) ∧

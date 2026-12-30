@@ -233,6 +233,9 @@ def outs : List bald_macho_core.OutSec := [
 /-- The second string comes first. -/
 def places : List (Option bald_macho_core.Placement) := [some ⟨0#u32,0#u64⟩,some ⟨1#u32,2#u64⟩,some ⟨1#u32,0#u64⟩,some ⟨2#u32,0#u64⟩]
 def empty {α : Type} : bald_macho_name_map.NameMap α := ⟨vec [],vec []⟩
+/-- How far each section moved, and where the names are. The tables don't say where a library's name is. -/
+def known_ : bald_macho_known_addresses.KnownAddresses :=
+  ⟨vec [18446744073709551615#u64,0x100004000#u64,18446744073709551615#u64],⟨slice [0#usize,4#usize],vec [0x100004000#u64,0x100004002#u64,0x100003ffe#u64,0x100007ff0#u64]⟩⟩
 /-- All calls go through a thunk. Names 1 and 2 are `_main` and `_f`, which a library has. Name 0 is that of any local symbol. -/
 def context : RelocContext := {
   out_secs := slice outs (by simp [outs]; scalar_tac), placements := ⟨slice [0#usize,4#usize],vec places (by simp [places]; scalar_tac)⟩, objects := slice [object], object_names := ⟨vec [0#usize,3#usize],vec [1#u32,2#u32,0#u32]⟩
@@ -240,7 +243,7 @@ def context : RelocContext := {
   imports := { stub := ⟨vec [0#u32,0#u32,1#u32],vec [(2#u32,0x10000c000#u64)]⟩, thumb_tails := empty, interwork := ⟨[]⟩, weak_stub := empty, objc_stub := empty, got := empty, names := ⟨vec [4#u64],1#usize⟩, tlv := empty
                local_got := empty, local_got_symbol := ⟨[]⟩, tlv_symbol := ⟨[]⟩ }
   demangle := false, overflows := false, sections := ⟨slice [object],vec [],vec [],vec [],vec []⟩, thunks := (fun _ => true,fun _ _ _ => .Ok 0x10000d000#u64)
-  islands := (), known := none, thread_local := false }
+  islands := (), known := some known_, thread_local := false }
 
 def atom (sect start size : Nat) (names : Array Nat) (fixups : Array Fixup) : MachoLink.Atom := ⟨sect,start,size,names,fixups⟩
 def calls : Fixup := ⟨0,⟨2,4,true,none⟩,.symbol 1,0⟩
