@@ -16,13 +16,13 @@ import machine
 from corpus_scan import KNOWN, domains, endings, no_address, scan, works
 from corpus_store import INDEX, fresh, objects_in, sha256, unpacked
 
-# A build directory, which debug information and assertions name.
-BUILT_FROM = re.compile(rb"/private/tmp/(?:s-\w+/)?([a-z0-9][a-z0-9@+._-]*?)-\d{8}-\d+-\w+/")
 ARCHIVE_LIMIT = 16 << 30
 # Exact texts that no source has as text, each looked at with the bytes around it.
 REVIEWED = {
     ("address", b"tools@fidoalliance.org"): "in the FIDO Alliance's public test certificates, which libfido2's source has as numbers",
     ("address", b"F@U.TH"): "random bytes of a table",
+    ("address", b"0@v.me"): "numbers of a table in libcerf's tests",
+    ("environment", b'USERNAME="jeremy"'): "a made-up user in Tor's tests, whose source has it with escaped quotes",
     ("address", b"7@karen8.jpg"): "an image of leptonica's tests, after another byte",
     ("address", b"o@fish24.jpg"): "an image of leptonica's tests, after another byte",
     ("token", b"sk-Kamtsjatski-simmertiid"): "the end of a time zone's name in ICU's West Frisian data",
@@ -51,7 +51,7 @@ def one_pack(job):
             wrong.append((sha, "is a file of Apple's"))
         if data[:8] == b"!<arch>\n" and any(len(member) > 1024 and hashlib.sha256(member.rstrip(b"\0")).hexdigest() in members for member in machine.members(data)):
             wrong.append((sha, "has a member of a library of Apple's"))
-        for formula in set(BUILT_FROM.findall(data)):
+        for formula in set(dataset.BUILT_FROM.findall(data)):
             formulae[formula.decode()].add(sha)
     hits = scan(work/"plain")
     fresh(work).rmdir()

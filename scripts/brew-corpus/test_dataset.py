@@ -14,7 +14,7 @@ import dataset
 import inspect_dataset
 import machine
 import replay
-from corpus_scan import no_address
+from corpus_scan import KNOWN, no_address, scan
 from corpus_store import fresh
 
 LICENCE = b"Copyright someone. Permission is hereby granted.\n"
@@ -153,7 +153,7 @@ class Publish(unittest.TestCase):
             for name in ("captures", "dataset"):
                 if (self.root/name).exists():
                     fresh(self.root/name).rmdir()
-            self.capture(number+1, "release", inputs, [info])
+            self.capture(number+1, "release", inputs, [info, {**info, "name": "other"}])
             place = self.publish()
             with self.subTest(reason), patch("builtins.print") as shown:
                 with self.assertRaises(SystemExit):
@@ -166,6 +166,21 @@ class Publish(unittest.TestCase):
             self.assertTrue(no_address(text, domains), text)
         for text in (b"some.one@example.com", b"F@U.TH", b"ab@example.com"):
             self.assertFalse(no_address(text, domains), text)
+
+    def test_code_of_others(self):
+        info = self.source("some", ("LICENSE", LICENCE))
+        inside = {"a.o": macho(1, b"/private/tmp/gcc-20261229-1-abc/x.c")}
+        self.capture(1, "release", inside, [info, {**info, "name": "gcc", "license": "GPL-3.0-or-later"}])
+        kept, _, left_out = dataset.chosen()
+        self.assertEqual(kept, {})
+        self.assertIn("built from gcc", left_out[-1][-1])
+
+    def test_tokens(self):
+        (self.root/"files").mkdir()
+        (self.root/"files/a").write_bytes(b"\0_ZN5Highs_getStringOptionValueOfSomethingLong\0__highs_splayIiRZN13HighsGFkSolve11findNonzeroEiiE3\0ghs_"+b"a1B2"*9)
+        found = {text for what, text, _ in scan(self.root/"files") if what == "token"}
+        self.assertEqual({text for text in found if not KNOWN.fullmatch(text)}, {b"ghs_"+b"a1B2"*9})
+        self.assertEqual(len(found), 3)
 
     def test_left_out(self):
         some, gpl = self.source("some", ("LICENSE", LICENCE)), self.source("copyleft", ("COPYING", LICENCE))
