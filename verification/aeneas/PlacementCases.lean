@@ -41,4 +41,12 @@ def StayOnly := match (Placements.shift_but (⟨⟨⟨fun _ i => ok (decide (i.v
   | _ => none
 def StayNumber := StayOnly
 
+/-- What is at byte 4 of section 1 goes to byte 40 of section 2. -/
+def MoveOwn :=
+  let place (o : Std.U64) : Option Std.U64 := if o.val = 4 then some 40#u64 else none
+  match (Placements.relocate (⟨⟨⟨fun _ i => ok (place i)⟩,fun f i => ok (place i,f)⟩,fun _ i => ok (place i)⟩ : core.ops.function.Fn Unit Std.U64 (Option Std.U64))
+    (given [at_ 1#u32 4#u64,at_ 1#u32 3#u64] (by simp; scalar_tac)) 1#u32 2#u32 ()).match with
+  | .ok p => some (p.stored.val.map fun (x : bald_pe_write_plan.Placement) => (x.out.val,x.off.val))
+  | _ => none
+
 end PlacementCases

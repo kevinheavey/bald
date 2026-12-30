@@ -79,18 +79,10 @@ pub fn plan(
             let (_, inserted) =
                 idata.insert(descriptors_end, 1, size).context("traditional import layout exceeds 64 bits")?;
             for &oi in &importers {
-                let object = &objects[oi];
-                for (si, _) in object.sections.iter().enumerate() {
-                    let placement = &mut placements[oi][si];
-                    if !placement.dropped()
-                        && placement.out == idata_out
-                        && placement.off >= descriptors_end
-                        && object.section_name_at(si) != b".idata$2"
-                    {
-                        placement.off =
-                            placement.off.checked_add(inserted).context("traditional import layout exceeds 64 bits")?;
-                    }
-                }
+                // Only an empty `.idata$2` can be there: it ends the table.
+                let descriptor = |si| objects[oi].section_name_at(si) == b".idata$2";
+                (placements[oi].shift_but(idata_out, descriptors_end, inserted, descriptor))
+                    .context("traditional import layout exceeds 64 bits")?;
             }
         }
         Some(start) if start < descriptors_end || null_end - start < 20 => {

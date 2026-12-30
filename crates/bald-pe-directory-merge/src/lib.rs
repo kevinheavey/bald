@@ -307,14 +307,7 @@ fn repack_native(
     }
     par.iter_mut(&mut prepared.placements).zip(holders).filter(|(_, bits)| holds(**bits)).for_each(|(places, bits)| {
         *bits |= Holders::bit(destination.index());
-        places.for_each_kept(|_, place| {
-            if place.out == source
-                && let Some(&offset) = offsets.get(&place.off)
-            {
-                place.out = destination;
-                place.off = offset;
-            }
-        });
+        places.relocate(source, destination, |old| offsets.get(&old).copied());
     });
     if symbols.common_out == Some(source) {
         for offset in symbols.common_place.values_mut() {
