@@ -3800,7 +3800,7 @@ what is read and chosen, `Assigned` for addresses. Streams 143 to 149 have the o
 | B. [Imports and exports](#stream-143-pe-imports-and-exports) | `Imported`, `Exported` | `Selected.Fits`, addresses of sections. It gives those of slots and jumps | Import libraries of the older kind, and which definitions a DLL exports if nobody names any. The tables, their plans, the code and the choice between exports are proved | Medium |
 | C. [Contents](#stream-146-pe-contents) | `Contents` | `Selected.Fits`, `Assigned.Fits` | `resolve_target` returns `Assigned.meant`. Each relocation type is proved | Large |
 | D. [Places](#stream-147-pe-places) | `Places` | `Selected.Fits`, the kept sections | [What merges sections or adds to them](pe-link-claim.md#places), then the order of sections in an output section. It gives `Assigned.Fits` | Medium |
-| E. [Liveness](#stream-148-pe-liveness) | `Keeps` | `Selected.Fits` | The walk and its start are proved. Left: that it finds names as the link does (`Agrees`) | Medium |
+| E. [Liveness](#stream-148-pe-liveness) | `Keeps` | `Selected.Fits` | The walk, its start and its search for names are proved. Left: what the rows of its tables mean (`Lookup.Fits`) | Medium |
 | F. [Selection](#stream-144-pe-selection) | `Call.load`, `Gathered.clashes` | H: what a file says. It gives `Selected.Fits.names` | The order of loading in `bald-pe-extract-queue`, then weak and COMDAT definitions | Large |
 | G. [Tables, exceptions and resources](#stream-149-pe-tables-exceptions-and-resources) | `Tabled`, `Excepted`, `Resourced` | `Selected.Fits`, `Assigned.Fits`, D's order in tables, C's bytes | The rows of `.pdata`, then `_tls_used` and the load configuration | Medium |
 | H. [Reading](#stream-145-reading-pe-links) | Arguments, libraries and objects | Nothing. It gives `Selected.Fits.same` and `Means` of the headers | Header options of `lld-link` are done. Next the sections, symbols and relocations of objects | Large |
@@ -3925,12 +3925,13 @@ Stage `Places` of [the PE claim](pe-link-claim.md#stages). [The table of stream 
 Stage `Keeps` of [the PE claim](pe-link-claim.md#stages). [The table of stream 142](#stream-142-the-claim-for-pecoff) says what it takes as given.
 
 **Proved:** [the walk](pe-link-claim.md#what-stays), also with several threads, starts with every root and every name that the command asks for and reaches all that
-they lead to. The stage follows (`walk_keeps`). It assumes that the names of the walk are those of the link, and what other streams owe.
+they lead to. The stage follows (`walk_keeps`). Its search for a name finds the section that the link means, if each row of its tables is right, and it notes each
+symbol that a live section refers to (`walk_refers`), which stream 143 needs.
 
 **Next:**
 
-1. `Bindings::resolve` finds the section that `Selected.names` has (`Agrees`). Stream 146 has the like for `resolve_name`.
-2. `Referred` has each symbol that a live section refers to, which stream 143 needs. `scope_exact` says so of the walk.
+1. `Lookup.Fits`: what `retain_reachable` puts in the tables of definitions, weak and alternate names and imports. Stream 144 has the choice between them.
+2. `Roles` and `Sees`: what COMDAT selection says of a section.
 
 **Done when** the stage is proved about Bald, given `Selected.Fits`.
 

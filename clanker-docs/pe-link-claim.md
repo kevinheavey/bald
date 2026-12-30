@@ -250,6 +250,9 @@ image has no address for it. The layers:
 - [PeWalkStart](../verification/aeneas/PeWalkStart.lean): what the walk starts with, by [start.rs](../crates/bald-pe-section-gc/src/start.rs). `sections` gives each
   section of an object that has no COMDAT role or, for GNU `ld`, a name that its scripts keep. `queue` adds the sections of names, and `fixed` has those
   that every link asks for. [PeKeepNames](../verification/aeneas/PeKeepNames.lean) proves that Bald's list of names for GNU `ld` has all of the claim's (`scriptKeeps`).
+- [PeLinkLookup](../verification/PeLinkLookup.lean), plain Lean: the search for a name in the walk's tables (`Lookup.Finds`). It finds the section that the
+  link means (`Lookup.agrees`) if each row is right. [PeBindSearch](../verification/aeneas/PeBindSearch.lean) proves that `Bindings::resolve` does this
+  search, and [PeNameChains](../verification/aeneas/PeNameChains.lean) that it finds the end of any chain of names, also of a long one, whose ends it remembers.
 
 What it assumes:
 
@@ -258,7 +261,8 @@ What it assumes:
 - **Parts of the start** (`Began`, `Asks`): `retain_reachable` calls `sections` for each object and `queue` for all names, with those of `fixed`, the exports and
   `/include` among them. The driver puts the function that loads DLLs late there. For ARM64EC, which the claim doesn't have, the walk runs again
   for the entry thunks.
-- **Names** (`Agrees`): the walk looks names up in a table of its own, before the link gives them their meaning. Both have to find the same section.
+- **Rows of names** (`Lookup.Fits`): the walk looks names up in tables of its own, before the link gives them their meaning. A definition has to be in the section
+  that the name means, and a weak or alternate name has to mean what it leads to. A symbol's ID has to stand for its name.
 - **Reading** (`Reads`, `Fits`, `Known`): the objects, symbols and roles are those of the files.
 - **Selection** (`Roles`, `Sees`, `Whole`): which COMDAT copies count, that a section in no group has no role, what goes with what, and that nothing refers
   to a local symbol of a copy that lost. This is only about lists of the C runtime that are in use and rows of functions that stay: Bald drops others
@@ -267,9 +271,9 @@ What it assumes:
 - **Inputs** (`Apart`, `Rowed`, `Means`): no code needs the place of exception rows or resources, rows are written with addresses of sections, and what is
   used is defined. Bald reports undefined names after the walk.
 
-A patched Bald printed its start, marks, roles and names on 2026-12-30, for the 232 real links of the corpus and 914 random ones. The assumptions about the
-start, marks, tables, exception rows and inputs held in all of them. In `Agrees`, `names` held wherever a kept section refers to a section by name (about 160,000 references in
-the real links). Not compared are `Agrees.cells` and the numbers of `Reads`.
+A patched Bald printed its start, marks, roles, names and tables on 2026-12-30, for the 236 real links of the corpus and 914 random ones. The assumptions about the
+start, marks, tables, exception rows and inputs held in all of them, and so did `Lookup.Fits`: for about 37,000 names in the real links that mean a section, 48 of which are
+found through others. In the random ones it was 455 of 5,400. Not compared are the numbers of `Reads`.
 
 **`ld --gc-sections` keeps less.** GNU ld drops a section that nothing refers to, also if it belongs to a table that the program made itself, such as `.fuzz$b`
 beside a used `.fuzz$a`. Bald does the same under the name `ld`. The claim wanted all members or none until 2026-12-29, and so called GNU ld's own

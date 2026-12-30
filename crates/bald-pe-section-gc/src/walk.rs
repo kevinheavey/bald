@@ -1,12 +1,12 @@
 //! Which sections others reach: each one's relocations are read once, when
 //! it is first reached, and each name is resolved for its first reference.
-use crate::gc::Bindings;
 use anyhow::{Result, bail};
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, Symbol};
 use bald_par::{Mutex, Once, Par, Scope};
 use bald_pe_comdat::Comdat;
 use bald_pe_externals::referred::{Referred, note};
+use bald_pe_gc_bindings::Bindings;
 use bald_pe_names::names::NONE;
 use bald_pe_write_types::InputSectionRef;
 use rayon::iter::ParallelIterator as _;

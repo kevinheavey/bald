@@ -493,15 +493,43 @@ modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], ResourceS
 "std.collections.hash.set.HashSetTRandomStateGlobal.new" = "ok ⟨[]⟩"
 
 [pe-section-gc]
-roots = ["crate::walk::visit", "crate::walk::_::expand", "crate::walk::children", "crate::start::fixed", "crate::start::sections", "crate::start::queue"]
-opaque = ["crate::walk::symbol", "crate::walk::by_id", "crate::gc::_::resolve"]
-include = ["bald_pe_write_types::_", "bald_pe_gnu_reach::keep::section", "bald_pe_comdat::Comdat", "bald_coff_types::SymbolId", "bald_coff_types::_::index", "bald_coff_types::Reloc", "bald_coff_types::Symbol", "bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL", "bald_pe_names::names::NONE"]
+roots = ["crate::walk::visit", "crate::walk::_::expand", "crate::walk::children", "crate::start::fixed", "crate::start::sections", "crate::start::queue", "bald_pe_gc_bindings::_::resolve_at"]
+opaque = ["crate::walk::symbol", "crate::walk::by_id"]
+include = ["bald_pe_write_types::_", "bald_pe_gnu_reach::keep::section", "bald_pe_gc_bindings::_", "bald_pe_names::chains::_", "bald_pe_gc_definitions::Definitions", "bald_pe_gc_definitions::Definition", "bald_pe_gc_definitions::_::section", "bald_pe_gc_definitions::_::candidates", "bald_pe_comdat::Comdat", "bald_coff_types::SymbolId", "bald_coff_types::_::index", "bald_coff_types::Reloc", "bald_coff_types::Symbol", "bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL", "bald_pe_names::names::NONE"]
 labels = true
 arbitrary = true
 cases = "PeWalkCases"
-modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], PartialLoop = [], SpelledOrder = [], PeKeepNames = ["keeps"], PeWalkMarks = ["closed"], PeWalkVisit = ["visit_exact"], PeWalkStep = ["follow_exact"], PeWalkExpand = ["children_exact", "expand_exact"], PeWalkRun = ["scope_exact"], PeWalkRows = ["rows_exact"], PeWalkStart = ["sections_exact", "fixed_exact", "queue_exact"], PeWalkStage = ["walk_closed", "Began.section", "fixed_starts", "Asks.wanted", "walk_keeps"], PeWalkCases = [] }
+modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], PartialLoop = [], SpelledOrder = [], PeKeepNames = ["keeps"], PeNameChains = ["chain_end", "chain_follow"], PeBindSearch = ["step_says", "resolve_finds", "resolve_at_finds"], PeWalkMarks = ["closed"], PeWalkVisit = ["visit_exact"], PeWalkStep = ["follow_exact"], PeWalkExpand = ["children_exact", "expand_exact"], PeWalkRun = ["scope_exact"], PeWalkRows = ["rows_exact"], PeWalkStart = ["sections_exact", "fixed_exact", "queue_exact"], PeWalkStage = ["walk_closed", "walk_refers", "Began.section", "fixed_starts", "Asks.wanted", "walk_keeps"], PeWalkCases = [] }
 
 [pe-section-gc.models]
+"std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+# A key has one entry, which `insert` replaces.
+"std.collections.hash.map.HashMap.insert" = "fun m k v => do let old ← std.collections.hash.map.search (core.borrow.Borrow.Blanket K) corecmpEqInst k m.entries; let es ← m.entries.foldrM (fun (e : K × V) (es : List (K × V)) => do let b ← corecmpEqInst.partialEqInst.eq k e.1; ok (if b then es else e :: es)) []; ok (old, ⟨(k, v) :: es⟩)"
+"std.collections.hash.map.HashMap.Insts.CoreIterTraitsCollectExtendPair.extend" = "fun m i => do let i ← coreitertraitscollectIntoIteratorIPairClause3_IntoIterInst.into_iter i; loop (fun (i, m) => do let (o, i) ← coreitertraitscollectIntoIteratorIPairClause3_IntoIterInst.iteratorInst.next i; match o with | none => ok (.done m) | some (k, v) => do let (_, m) ← std.collections.hash.map.HashMap.insert corecmpEqInst corehashHashInst corehashBuildHasherInst m k v; ok (.cont (i, m))) (i, m)"
+# A map gives its entries in an unknown order.
+"std.collections.hash.map.IntoIter" = "List (K × V)"
+"std.collections.hash.map.HashMap.Insts.CoreIterTraitsCollectIntoIteratorPairIntoIter.into_iter" = "fun m => ok (core.slice.Slice.ties m.entries).val"
+"std.collections.hash.map.IntoIter.Insts.CoreIterTraitsIteratorIteratorPair.next" = "fun h => ok (h.head?, h.tail)"
+"std.collections.hash.map.Keys" = "List K"
+"std.collections.hash.map.HashMap.keys" = "fun m => ok ((core.slice.Slice.ties m.entries).val.map (·.1))"
+"std.collections.hash.map.Keys.Insts.CoreIterTraitsIteratorIteratorSharedAK.next" = "fun h => ok (h.head?, h.tail)"
+# Hashes decide nothing in these models.
+"U8.Insts.CoreHashHash.hash" = "fail"
+"Slice.Insts.CoreHashHash.hash" = "fail"
+"Shared0T.Insts.CoreHashHash.hash" = "fail"
+"Box.Insts.CoreHashHash.hash" = "fail"
+"rustc_hash.FxHasher" = "Unit"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.finish" = "fail"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.write" = "fail"
+"rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher.build_hasher" = "fail"
+"rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault.default" = "ok ()"
+"BoxSlice.Insts.CoreConvertFromShared0Slice.from" = "fun s => ok s"
+"Box.Insts.CoreBorrowBorrow.borrow" = "fun x => ok x"
+"Shared0T.Insts.CoreBorrowBorrow.borrow" = "fun x => ok x"
+"core.slice.raw.from_ref" = "fun x => ok (.from [x] (by simp; scalar_tac))"
+# Whoever comes first computes the value, and all pass the same function.
+"bald_par.Once" = "Unit"
+"bald_par.Once.get_or_init" = "fun _ f => coreopsfunctionFnOnceT1TupleTInst.call_once f ()"
 "alloc.vec.Vec.split_off" = "fun v i => if i.val ≤ v.val.length then ok (.from (v.val.drop i.val) (Nat.le_trans (by simp) v.property), .from (v.val.take i.val) (Nat.le_trans (by simp) v.property)) else fail .panic"
 
 # The queue in which lld-link reads files and loads library members.

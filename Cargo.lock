@@ -20501,6 +20501,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pe-gc-bindings"
+version = "1.0.0"
+dependencies = [
+ "bald-pe-gc-definitions",
+ "bald-pe-names",
+ "bald-pe-write-types",
+ "bald-test-support-par",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-pe-gc-definitions"
 version = "1.0.0"
 dependencies = [
@@ -23080,6 +23091,7 @@ dependencies = [
  "bald-pe-comdat",
  "bald-pe-export-request",
  "bald-pe-externals",
+ "bald-pe-gc-bindings",
  "bald-pe-gc-definitions",
  "bald-pe-gnu-reach",
  "bald-pe-names",

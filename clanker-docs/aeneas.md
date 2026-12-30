@@ -2391,6 +2391,8 @@ and [LeFields](../verification/aeneas/LeFields.lean).
   [What it says and assumes](pe-link-claim.md#what-stays). It is a way to prove parallel marking without an order of steps: `visit` and `expand` take
   the marks and the scope as traits, whose answers the proof leaves open, and [PeWalkMarks](../verification/aeneas/PeWalkMarks.lean) needs only that whoever
   sets a mark first queues the section, and that a mark is found set only if somebody set it.
+- [PeNameChains](../verification/aeneas/PeNameChains.lean): `chains::end` and `Ends::follow` of `bald-pe-names` find the end of a chain of aliases, for keys and
+  steps of any kind, and what they remember of names passed is right. A name that comes up twice leads to itself, and so has no end.
 - [WasmTypeMerge](../verification/aeneas/WasmTypeMerge.lean): the output's type
   table gives every type the index that the reference's `intern` and `mergeFile`
   give it, and fails only past a million types.

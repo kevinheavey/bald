@@ -1,8 +1,8 @@
 //! What the walk starts with: sections that stay without a reference, and
 //! those of the names that a link needs.
-use crate::gc::Bindings;
 use bald_coff::CoffObject;
 use bald_pe_comdat::Comdat;
+use bald_pe_gc_bindings::Bindings;
 use bald_pe_gnu_reach::keep;
 use bald_pe_write_types::InputSectionRef;
 

@@ -43,7 +43,7 @@ structure Leads (g : walk.Graph (σ := σ)) (leads : Key → Option Ref) : Prop 
   by_id : ∀ (oi : Std.Usize) object ids index k r, g.objects.val[oi.val]? = some object → idsOf g oi = ids →
     walk.id ids index = ok (some k) → walk.by_id g.bindings k object index = ok r → leads (.id k) = r
   by_symbol : ∀ (oi : Std.Usize) object index y n r, g.objects.val[oi.val]? = some object → walk.symbol object index = ok (some y) →
-    bald_coff.CoffObject.symbol_name object y = ok n → gc.Bindings.resolve g.bindings n = ok r → leads (.symbol oi index) = r
+    bald_coff.CoffObject.symbol_name object y = ok n → bald_pe_gc_bindings.Bindings.resolve g.bindings n = ok r → leads (.symbol oi index) = r
 
 /-- What some of the turn did. -/
 structure Did (leads : Key → Option Ref) (asked : Asked) (stack stack' : Stack) : Prop where
@@ -195,7 +195,7 @@ theorem follow_exact (l : Logged marks here log noted) {g : walk.Graph (σ := σ
             let (b, marks3) ← marks.symbol s2 index
             if b then do
               let n ← bald_coff.CoffObject.symbol_name object y
-              let o2 ← gc.Bindings.resolve g.bindings n
+              let o2 ← bald_pe_gc_bindings.Bindings.resolve g.bindings n
               let (marks4, stack1) ← walk.push marks marks3 stack o2
               ok (core.result.Result.Ok (T := Unit) (E := anyhow.Error) (), marks4, stack1)
             else ok (core.result.Result.Ok (), marks3, stack)) = ok (.Ok (), s', stack') →

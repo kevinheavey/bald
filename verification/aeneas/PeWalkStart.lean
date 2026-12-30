@@ -102,13 +102,13 @@ theorem fixed_exact {entry : Slice Std.U8} {m : PeLink.Machine} {out : Std.Array
 /-- **`queue` adds the section of each name**, or somebody had reached it, and then it was there. `set` says what `reach` has marked. -/
 theorem queue_exact {I R : Type} {inst : core.iter.traits.iterator.Iterator I (Slice Std.U8)} {reach : core.ops.function.FnMut R Ref Bool}
     {set : R → Ref → Prop} (honest : ∀ r t b r', reach.call_mut r t = ok (b, r') → (b = false → set r t) ∧ ∀ u, set r' u → set r u ∨ u = t)
-    {iter : I} {names : List (Slice Std.U8)} (yields : Yields inst iter names) {bindings : gc.Bindings (σ := σ)} {r : R} {work out : alloc.vec.Vec Ref}
+    {iter : I} {names : List (Slice Std.U8)} (yields : Yields inst iter names) {bindings : bald_pe_gc_bindings.Bindings (σ := σ)} {r : R} {work out : alloc.vec.Vec Ref}
     (before : ∀ u, set r u → u ∈ work.val) (run : start.queue inst reach iter bindings r work = ok out) :
-    (∀ u ∈ work.val, u ∈ out.val) ∧ ∀ n ∈ names, ∀ t, gc.Bindings.resolve bindings n = ok (some t) → t ∈ out.val := by
+    (∀ u ∈ work.val, u ∈ out.val) ∧ ∀ n ∈ names, ∃ o, bald_pe_gc_bindings.Bindings.resolve bindings n = ok o ∧ ∀ t, o = some t → t ∈ out.val := by
   unfold start.queue start.queue_loop at run
   refine PartialLoop.returns (fun x : I × R × alloc.vec.Vec Ref => ∃ did rest, names = did ++ rest ∧ Yields inst x.1 rest ∧
-      (∀ u, set x.2.1 u → u ∈ x.2.2.val) ∧ (∀ u ∈ work.val, u ∈ x.2.2.val) ∧ ∀ n ∈ did, ∀ t, gc.Bindings.resolve bindings n = ok (some t) → t ∈ x.2.2.val)
-    (fun out => (∀ u ∈ work.val, u ∈ out.val) ∧ ∀ n ∈ names, ∀ t, gc.Bindings.resolve bindings n = ok (some t) → t ∈ out.val)
+      (∀ u, set x.2.1 u → u ∈ x.2.2.val) ∧ (∀ u ∈ work.val, u ∈ x.2.2.val) ∧ ∀ n ∈ did, ∃ o, bald_pe_gc_bindings.Bindings.resolve bindings n = ok o ∧ ∀ t, o = some t → t ∈ x.2.2.val)
+    (fun out => (∀ u ∈ work.val, u ∈ out.val) ∧ ∀ n ∈ names, ∃ o, bald_pe_gc_bindings.Bindings.resolve bindings n = ok o ∧ ∀ t, o = some t → t ∈ out.val)
     ?_ ⟨[], names, rfl, yields, before, fun _ h => h, by simp⟩ run
   rintro ⟨it, r1, st⟩ res ⟨did, rest, whole, yields, marked, sub, has⟩ step
   dsimp only at yields marked sub has step
@@ -123,17 +123,18 @@ theorem queue_exact {I R : Type} {inst : core.iter.traits.iterator.Iterator I (S
     rw [next] at step
     simp only [bind_ok] at step
     obtain ⟨o, found, step⟩ := bound step
-    have found : gc.Bindings.resolve bindings n = ok o := found
+    have found : bald_pe_gc_bindings.Bindings.resolve bindings n = ok o := found
     -- One more name is done, with what it leads to in the list.
     have go : ∀ {r2 : R} {st' : alloc.vec.Vec Ref}, (∀ u, set r2 u → u ∈ st'.val) → (∀ u ∈ st.val, u ∈ st'.val) → (∀ t, o = some t → t ∈ st'.val) →
         ∃ did rest, names = did ++ rest ∧ Yields inst a' rest ∧ (∀ u, set r2 u → u ∈ st'.val) ∧ (∀ u ∈ work.val, u ∈ st'.val) ∧
-          ∀ n ∈ did, ∀ t, gc.Bindings.resolve bindings n = ok (some t) → t ∈ st'.val := by
+          ∀ n ∈ did, ∃ o, bald_pe_gc_bindings.Bindings.resolve bindings n = ok o ∧ ∀ t, o = some t → t ∈ st'.val := by
       intro r2 st' marked' sub' now
-      refine ⟨did ++ [n], ns, by simp [whole], rest, marked', fun u h => sub' u (sub u h), fun k mem t h => ?_⟩
+      refine ⟨did ++ [n], ns, by simp [whole], rest, marked', fun u h => sub' u (sub u h), fun k mem => ?_⟩
       rcases List.mem_append.mp mem with mem | mem
-      · exact sub' t (has k mem t h)
-      · rw [List.mem_singleton.mp mem] at h
-        exact now t (ok_injective (found.symm.trans h))
+      · obtain ⟨o, h, there⟩ := has k mem
+        exact ⟨o, h, fun t e => sub' t (there t e)⟩
+      · rw [List.mem_singleton.mp mem]
+        exact ⟨o, found, now⟩
     cases o with
     | none => cases ok_injective step; exact go marked (fun _ h => h) (by simp)
     | some t =>

@@ -56,8 +56,14 @@ impl<E: Copy + Sync> Ends<E> {
         }
         let ends = self.0.get_or_init(|| {
             let mut ends = FxHashMap::default();
-            aliases().for_each(|alias| _ = end(&mut ends, alias, cyclic, &step));
-            ends.into_iter().map(|(name, end)| (name.into(), end)).collect()
+            for alias in aliases() {
+                end(&mut ends, alias, cyclic, &step);
+            }
+            let mut owned = FxHashMap::default();
+            for (name, end) in ends {
+                owned.insert(name.into(), end);
+            }
+            owned
         });
         loop {
             if let Some(&end) = ends.get(name) {
