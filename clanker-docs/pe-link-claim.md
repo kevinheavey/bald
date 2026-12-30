@@ -394,6 +394,8 @@ numbers (`/bigobj`): if both Bald and `readObject` accept a file of less than 4 
 - **Header:** the same machine and number of sections.
 - **Symbols** (`Known`): each symbol of the Lean linker is at its row in Bald's table, with the same name, value, section and storage class. The rows between them are marked as auxiliary.
   [PeLinkChain](../verification/PeLinkChain.lean) has the rows as a list.
+- **Index** (`Known.index`, [CoffIndex](../verification/aeneas/CoffIndex.lean)): Bald's index lists the external symbols, the undefined ones that need a definition, and the weak ones, and says whether there is common storage.
+  That is what selection and liveness look at. It holds if no symbol declares a section.
 - **Sections** (`Section`): the same name, also a long one from the string table, flags, alignment, size and contents, and Bald's iterator gives the relocations of the Lean linker in order.
 - **Declared sections:** a symbol of class 104 without a section gets an empty one after those of the file, in both. The proof showed that the Lean linker gave all of them four-byte alignment. LLD and Bald only
   add the bits for that to the flags, so `0xc0400040` gives 64 bytes. The Lean linker does this now, and `declarations` in [pe_link_meaning.py](../verification/pe_link_meaning.py) tests it.
@@ -408,7 +410,7 @@ Bald counts a definition only if its value and type are zero, as compilers write
 What is left before `Selected.Fits.same` follows:
 
 - `@feat.00` and the lists of exception handlers, which [bald-pe-security](../crates/bald-pe-security/src/lib.rs) reads for its tables.
-- The second list of COMDAT definitions, which `bald_pe_comdat::definitions` makes for an object that declares a section.
+- The second list of COMDAT definitions, which `bald_pe_comdat::definitions` makes for an object that declares a section, and the second index of its symbols (`SymbolIndex::of`).
 - The name of a declared section that starts with a slash, which Bald looks up in the string table and the Lean linker doesn't.
 - Files of 4 GiB and more, which the proof leaves out.
 

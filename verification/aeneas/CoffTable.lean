@@ -184,6 +184,10 @@ theorem slots_at {data : Slice Std.U8} {h : PeLink.Header} : ∀ {rows : List Pe
             obtain ⟨m,x,hx,dx⟩ := all j q hq
             exact ⟨by rw [show n+(j+1) = n+1+j by omega]; exact m,x,hx,dx⟩
 
+/-- The finished index in numbers. -/
+def shown (x : SymbolIndex) : CoffIndex.Says :=
+  ⟨x.externals.val.map CoffIndex.external,x.weaks.val.map (·.val),x.undefined.val.map (·.val),x.common,x.undefined_locals⟩
+
 /-- **What Bald's symbol table has.** `old` are the headers of the file and `new` those of the declared sections. -/
 structure Known (data : Slice Std.U8) (h : PeLink.Header) (rows : List PeLink.Row) (s : symbols.Symbols) (old new : List bald_coff_types.SectionHeader) : Prop where
   len : ∃ l, symbols.Symbols.len s = ok l ∧ l.val = h.rows
@@ -195,6 +199,8 @@ structure Known (data : Slice Std.U8) (h : PeLink.Header) (rows : List PeLink.Ro
     (∃ t, symbols.Symbols.at s i = ok t ∧ Moved data h r (old.length+j) t) ∧ ∃ x, new[j]? = some x ∧ Declared r x
   /-- The definitions of COMDAT sections. Bald looks again if a symbol declares a section. -/
   comdats : (∀ r ∈ rows, r.declares = false) → ∃ defs, s.comdats = some defs ∧ defs.val.map seen = rows.foldl (track data h fun i => (old[i]?.map comdat).getD false) []
+  /-- The index that parsing leaves. `Symbols::index` makes another later if a symbol declares a section. -/
+  index : (∀ r ∈ rows, r.declares = false) → ∃ x : SymbolIndex, s.index = some x ∧ CoffIndex.Lists rows (shown x)
 
 private theorem all_known {n : Nat} {s : symbols.Symbols} (len : ∃ l, symbols.Symbols.len s = ok l ∧ l.val = n)
     (at_ : ∀ i : Std.Usize, i.val < n → ∃ t, symbols.Symbols.at s i = ok t) : ∃ g, Reads s n g := by
@@ -223,18 +229,19 @@ theorem finished {data : Slice Std.U8} {h : PeLink.Header} {f : Fixed} {w : Walk
     (g : Going data h f w) (last : w.place.val = h.rows) (chain : PeLink.Chain (bytes data.val) h 0 rows)
     (marks : ∀ k, marked w.records.auxiliary k = decide (k < h.rows ∧ ∀ r ∈ rows, r.place ≠ k))
     (slots : Slots data h old.length (rows.filter PeLink.Row.declares) w.declared.val new)
-    (tracked : w.comdats.val.map seen = rows.foldl (track data h fun i => (old[i]?.map comdat).getD false) []) :
+    (tracked : w.comdats.val.map seen = rows.foldl (track data h fun i => (old[i]?.map comdat).getD false) [])
+    (listed : CoffIndex.view w.index = rows.foldl CoffIndex.Says.row {}) :
     ∃ s, w.run f = ok (.Ok (s,w.defined_),w.sections) ∧ Known data h rows s old new := by
   have low := g.table.low
   have pos : h.rows ≤ h.rows*h.width := Nat.le_mul_of_pos_right _ (by rw [g.table.width]; cases w.records.big <;> decide)
   have top : h.rows ≤ Std.Usize.max := by scalar_tac
-  obtain ⟨index,ready⟩ : ∃ x, Indexer.finish w.index = ok x := ⟨_,by
-    simp only [Indexer.finish,core.convert.IntoFrom.into,core.convert.FromBoxSliceVec,alloc.vec.FromBoxSliceVec.from,bind_ok,bind_tc_ok]; rfl⟩
+  obtain ⟨index,ready,same_⟩ : ∃ x, Indexer.finish w.index = ok x ∧ shown x = CoffIndex.view w.index := ⟨_,by
+    simp only [Indexer.finish,core.convert.IntoFrom.into,core.convert.FromBoxSliceVec,alloc.vec.FromBoxSliceVec.from,bind_ok,bind_tc_ok]; rfl,rfl⟩
   obtain ⟨defs,ready',dv⟩ : ∃ x, comdats.Collector.finish w.comdats = ok x ∧ x.val = w.comdats.val := ⟨w.comdats.slice,by
     simp only [comdats.Collector.finish,core.convert.IntoFrom.into,core.convert.FromBoxSliceVec,alloc.vec.FromBoxSliceVec.from],rfl⟩
-  let s : symbols.Symbols := ⟨.File w.records,none,some defs⟩
+  let s : symbols.Symbols := ⟨.File w.records,some index,some defs⟩
   have made : symbols.Symbols.indexed w.records index defs = ok s := by
-    simp only [symbols.Symbols.indexed,bald_par.Once.Insts.CoreDefaultDefault.default,bald_par.Once.set,bind_ok,bind_tc_ok]; rfl
+    rfl
   have len : ∃ l, symbols.Symbols.len s = ok l ∧ l.val = h.rows := by
     refine ⟨UScalar.cast .Usize w.records.count,rfl,?_⟩
     rw [UScalar.cast_val_eq,← g.table.count]
@@ -266,7 +273,14 @@ theorem finished {data : Slice Std.U8} {h : PeLink.Header} {f : Fixed} {w : Walk
   obtain ⟨t,run,rt,same⟩ := patched top w.declared.val it s sym all reads (fun d hd => by
     obtain ⟨r,hr,e⟩ := names d hd
     rw [e]; exact (inside r (List.mem_filter.mp hr).1).1)
-  refine ⟨t,?_,rt.len,?_,?_,count,?_,fun none_ => ?_⟩
+  have kept (none_ : ∀ r ∈ rows, r.declares = false) : t = s := by
+    have empty : rows.filter PeLink.Row.declares = [] := List.filter_eq_nil_iff.mpr fun r hr => by rw [none_ r hr]; simp
+    rw [empty] at slots
+    refine same ?_
+    rcases hd : w.declared.val with _ | ⟨d,ds⟩
+    · rfl
+    · rw [hd] at slots; cases new <;> exact slots.elim
+  refine ⟨t,?_,rt.len,?_,?_,count,?_,fun none_ => ?_,fun none_ => ?_⟩
   · unfold Walk.run ParsedHeaders.decode_symbols_loop0
     refine LoopRounds.last ?_
     have out : ¬ w.place < f.nsym := by rw [UScalar.lt_equiv,g.nsym]; omega
@@ -300,14 +314,10 @@ theorem finished {data : Slice Std.U8} {h : PeLink.Header} {f : Fixed} {w : Walk
     have mem := List.mem_filter.mp (List.mem_of_getElem? hr)
     obtain ⟨m,x,hx,dx⟩ := moved j r hr
     exact ⟨⟨_,rt.at_ i (by rw [is]; exact (inside r mem.1).1),by rw [is]; exact m⟩,x,hx,dx⟩
-  · have empty : rows.filter PeLink.Row.declares = [] := List.filter_eq_nil_iff.mpr fun r hr => by rw [none_ r hr]; simp
-    rw [empty] at slots
-    have : w.declared.val = [] := by
-      rcases hd : w.declared.val with _ | ⟨d,ds⟩
-      · rfl
-      · rw [hd] at slots; cases new <;> exact slots.elim
-    rw [same this]
+  · rw [kept none_]
     exact ⟨defs,rfl,by rw [dv]; exact tracked⟩
+  · rw [kept none_]
+    exact ⟨index,rfl,by rw [same_,listed]; exact CoffIndex.lists_all rows⟩
 
 #print axioms finished
 end CoffTable

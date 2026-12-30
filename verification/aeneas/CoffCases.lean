@@ -122,6 +122,25 @@ def options : Option (Nat × Nat) := value do
 def OptionsDeclared := options
 def OptionsLast := options
 
+/-! ### The index of the symbols -/
+
+/-- A defined symbol, an undefined one, common storage and a weak symbol with its auxiliary record. -/
+def nameBytes : List Std.U8 :=
+  let part := letters ".text" 8 ++ little 28 0 ++ little 4 0x60500020
+  little 2 0x8664 ++ little 2 1 ++ little 4 0 ++ little 4 60 ++ little 4 5 ++ little 4 0 ++ part ++
+  symbol (letters "f" 8) 0 1 32 2 0 ++ symbol (letters "u" 8) 0 0 32 2 0 ++ symbol (letters "c" 8) 4 0 0 2 0 ++ symbol (letters "w" 8) 0 0 0 105 1 ++
+  little 4 1 ++ little 4 3 ++ little 10 0 ++ little 4 4
+
+/-- The rows of external, undefined and weak symbols, and whether there is common storage. -/
+def index : Option (List Nat × List Nat × List Nat × Bool) := value do
+  let o ← parsed (if h : nameBytes.length ≤ Std.Usize.max then .from nameBytes h else .from [] (by simp))
+  match o.symbols.index with
+  | some x => ok (x.externals.val.map (·.index.val),x.undefined.val.map (·.val),x.weaks.val.map (·.val),x.common)
+  | none => fail .panic
+
+def IndexUndefined := index
+def IndexWeak := index
+
 /-- The digit `b` of base 64. -/
 def Base64Digit : Option (Option Nat) := value do
   let o ← bald_coff_types.sections.base64_digit 98#u8

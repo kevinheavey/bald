@@ -437,6 +437,8 @@ ArchiveNext	coff	ar:src/lib.rs	|next| next & !1	|next| next	some ("a.o/", 12, fa
 ArchiveImport	coff	coff-archive:src/lib.rs	prefix.u16_le::<2>() == 0xffff	prefix.u16_le::<2>() != 0xffff	some 2	some 1	ArchiveContents	contents_exact
 OptionsDeclared	coff	src/lib.rs	notes.note(i as u32, i >= own,	notes.note(i as u32, i > own,	some (3, 1)	some (3, 3)	CoffOptions	options_exact
 OptionsLast	coff	src/lib.rs	self.directive_start = self.directives.len();	self.directive_start = 0;	some (3, 1)	some (3, 0)	CoffOptions	adds_exact
+IndexUndefined	coff	coff-index:src/lib.rs	                if symbol.value == 0 {	                if symbol.value != 0 {	some ([0, 1, 2], [1], [3], true)	some ([0, 1, 2], [2], [3], true)	CoffIndex	note_says
+IndexWeak	coff	coff-index:src/lib.rs	self.weaks.push(at);	self.undefined.push(at);	some ([0, 1, 2], [1], [3], true)	some ([0, 1, 2], [1, 3], [], true)	CoffIndex	note_says
 DirectivePlain	coff-directives	src/lib.rs	Some(colon) => (&rest[..colon], Some(&rest[colon + 1..])),	Some(colon) => (&rest[..colon], Some(&rest[colon..])),	"export=f,DATA|merge=.a=.b:c|=lib|x"	"export=:f,DATA|merge=:.a=.b:c|=lib|x"	DirectiveReads	options_exact
 DirectiveZero	coff-directives	src/lib.rs	b' ' | b'\t' | b'\r' | b'\n' | 0)	b' ' | b'\t' | b'\r' | b'\n')	"a|b"	"a\x00/b"	DirectiveRuns	separator_exact
 DirectiveQuoted	coff-directives	src/lib.rs	if token.is_empty() {	if token.len() == 1 {	"a=b c|d=e|f=g h"	"a=b c|=|d=e|f=g h"	DirectiveReads	options_exact
