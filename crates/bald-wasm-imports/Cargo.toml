@@ -10,12 +10,11 @@ rust-version.workspace = true
 
 [dependencies]
 bald-wasm-asks.workspace = true
-bald-wasm-got-module.workspace = true
 bald-error.workspace = true
-bald-wasm-import-identities.workspace = true
 bald-input-archive.workspace = true
-bald-wasm-value-types.workspace = true
+bald-wasm-binary.workspace = true
 bald-wasm-import-names.workspace = true
+bald-wasm-import-rows.workspace = true
 bald-wasm-select.workspace = true
 bald-wasm-signature-stubs.workspace = true
 bald-wasm-resolution.workspace = true

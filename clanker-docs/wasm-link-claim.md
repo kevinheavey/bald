@@ -508,7 +508,25 @@ Imports of functions and tags are then written in one order. `merge_ok` in [Wasm
 one kind by their numbers.
 
 Given, but not proved yet: the orders by symbol table have each import once (they are sorted ranges), and `imports::run` changes the numbers of all symbols by the
-returned table. It adds a few imports without `intern`: the bases of a movable module, and weak definitions of a shared library.
+returned table.
+
+### Which symbol an import stands for
+
+`imports::run` asks a closure what becomes of each live undefined symbol, and `Rows` in [bald-wasm-import-rows](../crates/bald-wasm-import-rows/src/lib.rs) keeps the lists of
+imports. [WasmImportUse](../verification/aeneas/WasmImportUse.lean) and [WasmImportAll](../verification/aeneas/WasmImportAll.lean) are about any such closure. `Kept` holds for empty lists
+(`new_ok`), and each function of `Rows` keeps it:
+
+- Every row has a reason: an undefined symbol for which the closure asked for that kind of import, an address that a loader sets, or a function or base of the linker's own.
+- The row of a symbol has the type and spelling of the import in its file (`function_is`, `global_is`, `tag_is`), and an address has the name and module that a loader looks for (`address_is`).
+- The number of a symbol is the place of a row for a symbol with its name, and the types of the two agree. For functions, `mismatches` has the name otherwise, and the link fails.
+- By `add_undefined_ok`, no symbol is left out: each has the import or value that the closure asked for (`Served`).
+- A shared library also imports its weak definitions, each once and in the order of the symbols, and without a number (`weak_definitions_ok`, `weak_calls_ok`). These may
+  leave out functions with a stub (`Suppressed`).
+
+All of this applies to [an example](../verification/aeneas/WasmImportExample.lean) with two references to one function, a global, a tag, data and weak definitions.
+
+These assume fewer than 2^32 rows of each kind. How `--wrap` and import attributes spell a name is any function here, and lists stand for the hash tables and for `SymbolValues`.
+Not proved yet: that the closure asks for what the claim wants.
 
 ### Table entries, and the module's own globals and tags
 

@@ -3635,8 +3635,8 @@ Stream 135 proves what the code and data sections hold, and this stream all othe
    layout owe those.
 2. `Spaces`: an import, a table or a tag has the number of [its place in Bald's lists](../verification/aeneas/WasmImportSpaces.lean), and
    [each table entry](../verification/aeneas/WasmTableEntries.lean) the function of its place. [A global of an input](../verification/aeneas/WasmGlobalSpace.lean)
-   is that of its file, if the reader of objects is right. `Based` holds for elements. Next: that Bald imports only what the claim wants (`Wanted`), and that layout
-   gives these numbers (with stream 138).
+   is that of its file, if the reader of objects is right. `Based` holds for elements. [Each import has the symbol that asked for it](wasm-link-claim.md#which-symbol-an-import-stands-for),
+   and each undefined symbol the import that `imports::run` chose. Next: that it chooses only what the claim wants (`Wanted`), and that layout gives these numbers (with stream 138).
    For `Limited`, [the memory's limits](../verification/aeneas/LimitClaim.lean) are those of the claim, and segments fit in a table that is large enough. Data and the stack
    are left, and that layout makes the table large enough.
 3. `Encoded` is [proved](../verification/aeneas/WasmFileWhole.lean) (`file_encoded`), given what the code and data sections read as (stream 135). Left are

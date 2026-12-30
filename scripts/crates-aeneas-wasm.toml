@@ -403,6 +403,74 @@ labels = true
 cases = "WasmPlacesCases"
 modules = { Straight = [], PartialLoop = [], WasmCut = [], WasmPlaces = ["places_ok", "moved_ok", "arrange_ok", "add_ok", "reorder_ok"], ParseRun = [], WasmImportOrder = ["merge_ok"] }
 
+# Which symbol each imported function, global and tag stands for.
+[wasm-import-rows]
+roots = ["crate::_::new", "crate::_::add_undefined", "crate::_::address", "crate::_::base", "crate::_::own_function", "crate::_::weak_definitions", "crate::_::weak_calls"]
+include = ["bald_wasm_values::numbers::intern", "bald_wasm_got_module::_", "bald_wasm_import_identities::_", "bald_wasm_import_names::preemptible", "bald_wasm_object::object::Import", "bald_wasm_object::object::Symbol", "bald_wasm_object::object::Object", "bald_wasm_object::object::_::undefined", "bald_wasm_object::object::_::weak", "bald_wasm_object::object::_::local"]
+labels = true
+arbitrary = true
+parallel = true
+cases = "WasmUseCases"
+modules = { Straight = [], PartialLoop = [], WasmCut = [], ParseRun = [], WasmImportTables = [], WasmImportUse = ["function_is", "tag_is", "global_is", "address_is", "function_ok", "global_ok", "add_ok"], WasmImportAll = ["new_ok", "own_function_ok", "base_ok", "add_undefined_ok", "weak_rows", "weak_function_rows", "weak_definitions_ok", "weak_calls_ok"], WasmImportExample = ["undefined", "rows_read", "weak_all"] }
+
+[wasm-import-rows.models]
+"foldhash.fast.RandomState" = "Unit"
+"foldhash.fast.RandomState.Insts.CoreDefaultDefault.default" = "ok ()"
+"allocator_api2.stable.alloc.global.Global.Insts.CoreDefaultDefault.default" = "ok ()"
+"Shared0T.Insts.CoreBorrowBorrow.borrow" = "fun x => ok x"
+"hashbrown_1.map.HashMap.Insts.CoreDefaultDefault.default" = "ok []"
+"hashbrown_1.map.HashMapKVRandomStateGlobal.new" = "ok []"
+"equivalent.Equivalent.Blanket.equivalent" = "fun q k => do let k ← coreborrowBorrowInst.borrow k; corecmpEqInst.partialEqInst.eq q k"
+"hashbrown_1.map.HashMap" = "List (K × V)"
+"hashbrown_1.map.HashMapKVRandomStateGlobal.with_capacity" = "fun _ => ok []"
+"hashbrown_1.map.HashMap.get" = """
+fun m q => m.foldr (fun (k, v) rest => do
+    let same ← equivalentEquivalentInst.equivalent q k
+    if same then ok (some v) else rest) (ok none)"""
+"hashbrown_1.map.HashMap.insert" = """
+fun m k v => do
+    let old ← m.foldr (fun (l, w) rest => do
+      let same ← corecmpEqInst.partialEqInst.eq k l
+      if same then ok (some w) else rest) (ok none)
+    ok (old, (k, v) :: m)"""
+# An entry is where a key is, or the key and the other entries.
+"hashbrown_1.map.OccupiedEntry" = "List (K × V) × (K × V) × List (K × V)"
+# The key, the other entries, and the value once there is one.
+"hashbrown_1.map.VacantEntry" = "K × List (K × V) × Option V"
+"hashbrown_1.map.HashMap.entry" = """
+fun m k => do
+    let found ← split k [] m
+    match found with
+    | some e => ok (.Occupied e, back)
+    | none => ok (.Vacant (k, m, none), back)
+where
+  back : hashbrown_1.map.Entry K V S A → List (K × V)
+  | .Occupied (l, x, r) => l ++ x :: r
+  | .Vacant (k, m, some v) => (k, v) :: m
+  | .Vacant (_, m, none) => m
+  split (k : K) (before : List (K × V)) : List (K × V) → Result (Option (List (K × V) × (K × V) × List (K × V)))
+  | [] => ok none
+  | x :: rest => do
+    let same ← corecmpEqInst.partialEqInst.eq k x.1
+    if same then ok (some (before, x, rest)) else split k (before ++ [x]) rest"""
+"hashbrown_1.map.OccupiedEntry.get" = "fun (_, x, _) => ok x.2"
+"hashbrown_1.map.VacantEntry.insert" = "fun (k, m, _) v => ok (v, fun v => (k, m, some v))"
+"hashbrown_1.map.HashMap.get_mut" = """
+fun m q => do
+  let (o, back) ← go q m
+  ok (o, back)
+where
+  go (q : Q) : List (K × V) → Result (Option V × (Option V → List (K × V)))
+  | [] => ok (none, fun _ => [])
+  | (k, v) :: es => do
+    let b ← equivalentEquivalentInst.equivalent q k
+    if b then ok (some v, fun x => (k, x.getD v) :: es) else do
+      let (o, back) ← go q es
+      ok (o, fun x => (k, v) :: back x)"""
+# The numbers by symbol, latest first.
+"bald_wasm_values.values.SymbolValues" = "List ((Usize × Usize) × U64)"
+"bald_wasm_values.values.SymbolValues.insert" = "fun m r v => ok ((m.find? (·.1 = r)).map Prod.snd, (r, v) :: m)"
+
 # Table entries, and the numbers of the module's own globals and tags.
 [wasm-values]
 roots = ["crate::values::TableIndices::new", "crate::values::_::get", "crate::values::_::insert", "crate::values::_::numbered", "crate::numbers::intern", "crate::numbers::_::add", "crate::numbers::_::new", "crate::numbers::_::finish"]

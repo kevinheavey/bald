@@ -28869,6 +28869,23 @@ dependencies = [
  "bald-wasm-options",
  "bald-wasm-output-kind",
  "bald-wasm-resolution",
+ "bald-wasm-values",
+ "bald-wasm-wrap",
+ "hashbrown 0.15.5",
+]
+
+[[package]]
+name = "bald-wasm-import-rows"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-wasm-binary",
+ "bald-wasm-got-module",
+ "bald-wasm-import-identities",
+ "bald-wasm-import-names",
+ "bald-wasm-object",
+ "bald-wasm-options",
+ "bald-wasm-resolution",
  "bald-wasm-value-types",
  "bald-wasm-values",
  "bald-wasm-wrap",
@@ -28898,11 +28915,11 @@ dependencies = [
  "bald-input-archive",
  "bald-timing",
  "bald-wasm-asks",
+ "bald-wasm-binary",
  "bald-wasm-dso",
  "bald-wasm-gc-types",
- "bald-wasm-got-module",
- "bald-wasm-import-identities",
  "bald-wasm-import-names",
+ "bald-wasm-import-rows",
  "bald-wasm-metadata",
  "bald-wasm-object",
  "bald-wasm-options",
@@ -28911,7 +28928,6 @@ dependencies = [
  "bald-wasm-signature-stubs",
  "bald-wasm-stubs",
  "bald-wasm-types",
- "bald-wasm-value-types",
  "bald-wasm-values",
  "bald-wasm-wrap",
  "hashbrown 0.15.5",

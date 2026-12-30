@@ -381,60 +381,9 @@ pub fn signature_conflicts(
     Ok(())
 }
 
-/// A side module exports its weak body, while calls use the loader's winner.
-/// wasm-ld applies this even under -Bsymbolic.
-pub fn weak_calls<'a>(
-    opts: &bald_wasm_options::Options,
-    objects: &[Object<'a>],
-    symbols: &[(usize, usize)],
-    _called: &HashSet<(usize, usize)>,
-    type_maps: &[Vec<u32>],
-    suppressed: &HashSet<String>,
-    imports: &mut Vec<(Import<'a>, u32)>,
-) -> Result<()> {
-    for &r in symbols {
-        let s = &objects[r.0].symbols[r.1];
-        // A name whose first-seen signature variant lost is wasm-ld's stub,
-        // which the loader never binds.
-        if preemptible(s) && (suppressed.is_empty() || !suppressed.contains(s.name)) {
-            let ty = type_maps[r.0][bald_wasm_resolution::link::function_type_index(objects, r)? as usize];
-            imports.push((Import { module: "env", name: bald_wasm_wrap::wrap::output_name(opts, s.name), ty: 0 }, ty));
-        }
-    }
-    Ok(())
-}
-
-/// wasm-ld also imports a shared library's live public weak globals and
-/// tags, for the loader to override, while code keeps using their
-/// definitions. Returns whether it added a global.
-pub fn weak_definitions<'a>(
-    opts: &bald_wasm_options::Options,
-    objects: &[Object<'a>],
-    symbols: &[(usize, usize)],
-    type_maps: &[Vec<u32>],
-    globals: &mut Vec<Import<'a>>,
-    tags: &mut Vec<(Import<'a>, u32)>,
-) -> Result<bool> {
-    let before = globals.len();
-    for &(oi, si) in symbols {
-        let (o, s) = (&objects[oi], &objects[oi].symbols[si]);
-        if !matches!(s.kind, 2 | 4) || !s.weak() || s.undefined() || s.local() || s.flags & 4 != 0 {
-            continue;
-        }
-        let (name, index) = (bald_wasm_wrap::wrap::output_name(opts, s.name), s.index as usize);
-        if s.kind == 2 {
-            let ty = bald_wasm_value_types::remap_value(o.global_types[index - o.globals.len()], &type_maps[oi])?;
-            globals.push(Import { module: "env", name, ty });
-        } else {
-            let ty = type_maps[oi][o.tags[index - o.tag_imports.len()] as usize];
-            tags.push((Import { module: "env", name, ty: 0 }, ty));
-        }
-    }
-    Ok(globals.len() != before)
-}
-
-fn preemptible(s: &bald_wasm_object::object::Symbol<'_>) -> bool {
-    s.kind == 0 && s.weak() && !s.undefined() && !s.local() && s.flags & 4 == 0
+/// Whether a loader may take another module's definition instead.
+pub fn preemptible(s: &bald_wasm_object::object::Symbol<'_>) -> bool {
+    s.weak() && !s.undefined() && !s.local() && s.flags & 4 == 0
 }
 
 pub fn weak_call_indices(
@@ -453,7 +402,7 @@ pub fn weak_call_indices(
         .iter()
         .filter_map(|&r| {
             let s = &objects[r.0].symbols[r.1];
-            preemptible(s)
+            (s.kind == 0 && preemptible(s))
                 .then(|| names.get(bald_wasm_wrap::wrap::output_name(opts, s.name)).map(|&index| (r, index)))
                 .flatten()
         })

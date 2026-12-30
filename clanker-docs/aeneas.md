@@ -2538,7 +2538,7 @@ and is left out if it would be empty:
   Bald chooses, whatever ranks it gives to the names. So the place in the list is the number that the claim asks for, and
   tables, tags and globals of the module's own come after.
 
-Nothing says yet that these lists have the imports that the claim wants. No mutant is about the last three modules, since a run of them needs all options of a link.
+[Each import stands for a symbol](wasm-link-claim.md#which-symbol-an-import-stands-for) that asked for it, or is the linker's own. Nothing says yet that these are the imports that the claim wants. No mutant is about the last three modules, since a run of them needs all options of a link.
 `bald-wasm-partial-emit` has no theorem. Aeneas
 stopped on both `emit` functions with "Not implemented", where it joins the two sides of a branch that hold shared borrows (`InterpJoin.ml`).
 Cutting the first into functions was enough. The [linker comparison](link-wasm.md#linking) and the proved
