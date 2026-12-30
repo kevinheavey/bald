@@ -10,3 +10,4 @@ use bald_wasm_strings::strings;
 use bald_wasm_tables::tables;
 
 use bald_wasm_values::values;
+pub mod reduced;
