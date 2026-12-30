@@ -401,7 +401,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             ty::Str => Ok(crate::gaps::owned_text(x)),
             ty::Slice(_) => Ok(format!("std.slice.to_vec({x})")),
             _ => {
-                self.cloneable(t, span)?;
+                if let Err(refused) = self.cloneable(t, span) {
+                    return self.clone_parts(x, t, span)?.ok_or(refused);
+                }
                 Ok(self.copy_of(x))
             }
         }
@@ -1509,6 +1511,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     "Duration" => "0u64".into(),
                     "Box" | "Arc" | "Rc" if args.type_at(0).is_slice() => "[]".into(),
                     "Box" | "Arc" | "Rc" if args.type_at(0).is_str() => "\"\"".into(),
+                    "Box" if args.type_at(0).is_sized(self.tr.tcx, self.tr.env()) => {
+                        format!("Box.new({})", self.default_of(args.type_at(0), span)?)
+                    }
                     _ => return no(span, format!("the default of `{t}`")),
                 }
             }
@@ -2053,6 +2058,18 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     return Ok(Some(text));
                 }
                 let copied = matches!(method, "copied" | "cloned");
+                if method == "cloned"
+                    && let Err(refused) = self.cloneable(item.peel_refs(), span)
+                {
+                    if !self.is_path(&text) {
+                        return Err(refused);
+                    }
+                    let (mut lines, one) = self.buffer(|cx| cx.clone_text("item", item.peel_refs(), span))?;
+                    lines.push(format!(".Some({one})"));
+                    let shown = self.tr.ty(item.peel_refs(), span)?;
+                    let made = format!("match {text} {{\n.Some(item) => {}\n.None => .None\n}}", braces(&lines));
+                    return Ok(Some(format!("move {}", self.temp("cloned", &format!("Option<{shown}>"), &made))));
+                }
                 // What is lent of a value made here must stay after the `match`.
                 let from = self.borrowed_arg(args[0]);
                 let whole = self.et(from);

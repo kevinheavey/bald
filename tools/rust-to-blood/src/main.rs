@@ -21,6 +21,7 @@ mod array_keys;
 mod behind;
 mod carried;
 mod chosen_iter;
+mod clones;
 mod collections;
 mod commutes;
 mod copied_list;

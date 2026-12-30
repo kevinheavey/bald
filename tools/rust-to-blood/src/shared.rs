@@ -412,7 +412,12 @@ impl<'tcx> Cx<'_, 'tcx> {
         let tcx = self.tr.tcx;
         let clone = tcx.lang_items().clone_trait();
         // `clone` itself is looked at where it is written.
-        if def.is_local() || tcx.is_constructor(def) || tcx.opt_parent(def) == clone {
+        // `Option::cloned` is too, by `clone_text`.
+        if def.is_local()
+            || tcx.is_constructor(def)
+            || tcx.opt_parent(def) == clone
+            || self.std_name(def) == "Option::cloned"
+        {
             return Ok(());
         }
         for (clause, _) in tcx.clauses_of(def).instantiate(tcx, generic) {

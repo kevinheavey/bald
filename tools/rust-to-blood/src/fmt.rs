@@ -656,6 +656,9 @@ impl<'tcx> Cx<'_, 'tcx> {
         if let Some((x, t)) = self.shared_content(x, t) {
             return self.debug_line(&x, t, alternate, out, span);
         }
+        if let Some(inner) = t.boxed_ty().filter(|t| t.is_sized(self.tr.tcx, self.tr.env())) {
+            return self.debug_line(&format!("{}.view()", atom(x)), inner, alternate, out, span);
+        }
         Ok(match t.kind() {
             ty::Bool => format!("std.text.push(mut {out}, rs.bool_text({x}))"),
             ty::Str => format!("rs.push_debug(mut {out}, {x})"),
