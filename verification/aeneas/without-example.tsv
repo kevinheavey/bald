@@ -8,14 +8,6 @@ args	args-types	DriverProductionCommandSelector	LinkReference.Equivalence.Driver
 args	macho-driver-ld64	Ld64Checks	bald_macho_driver_ld64.rpaths_exact	later
 args	relink-args	NatvisNotes	NatvisNotes.note_left_out	133
 elf	aarch64-errata	ErrataStub	ErrataStub.write_exact	later
-elf	args	BaldStageCommand	BaldStageCommand.archives	140
-elf	args	BaldStageCommand	BaldStageCommand.builds	140
-elf	args	CommandAsked	CommandAsked.agrees	140
-elf	args	CommandComplete	CommandComplete.settings_claim	140
-elf	args	CommandEnd	CommandEnd.end_agrees	140
-elf	args	CommandHanded	CommandHanded.checks	140
-elf	args	CommandHanded	CommandHanded.told_agrees	140
-elf	args	CommandSettle	CommandSettle.defined	140
 elf	args-types	DriverPostEditInputs	DriverPostEdit.common_projection	driver
 elf	arm-be8	ArmPieces	ArmPieces.every_range	later
 elf	arm-be8	ArmPieces	ArmPieces.restored	later
