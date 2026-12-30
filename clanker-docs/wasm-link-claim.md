@@ -402,6 +402,8 @@ The proof has two layers:
 
 The theorem assumes:
 
+- The Lean linker's selection is the walk of the proof (`Links`). `resolved` in [WasmResolved](../verification/aeneas/WasmResolved.lean) proves this for each link that `resolveIn` returns, given `Chosen`, without
+  `--wrap`, shared libraries and stub libraries. `resolves` shows that it returns [a small link](../verification/aeneas/WasmSmallResolved.lean).
 - What the caller passes describes the files (`Setting.Good`, `Lists`, `Placed`). That is for the proof about [all rounds](#the-definition-of-each-name). Names that no file mentions and
   members that define nothing may be missing.
 - Each name has one signature, and nothing asks for a trace (`Native`).
@@ -492,7 +494,8 @@ What it asks of the steps is `Native`, for links without bitcode: they load what
 and names are only ever added with `Names::intern`. The reader of archives owes that the names which it finds in a member are those that the file defines for others (`scanned`).
 
 Two premises are about files, and hold for what compilers make: no file has two COMDAT groups of one name (`Tidy.names`), and Bald adds no symbol of its own to an object (`Read.size`). It adds one if a
-file has several tables but no symbol for `__indirect_function_table`, which LLVM leaves out in some links with LTO and assembly. **Open:** that this reference does no harm.
+file has several tables but no symbol for `__indirect_function_table`, which LLVM leaves out in some links with LTO and assembly. The Lean linker selects the
+same files and definitions with this reference as without it, if no file defines the table (`links_so` in [WasmTabled](../verification/aeneas/WasmTabled.lean)). **Open:** that Bald's object stands for the file with the reference.
 The reader also owes that a new object has no rejected groups (`Tidy.unrejected`). Only the choice of COMDAT groups for bitcode adds some.
 
 **Arranging the objects.** [`arrange`](../crates/bald-wasm-archive-rounds/src/arrange.rs) takes the replayed order and leaves out the objects of unreached members, decides on the COMDAT groups again

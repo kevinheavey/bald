@@ -28,7 +28,7 @@ theorem shelved : WasmReplay.shelveAll (#[],[]) inputs = .ok (pool,[Meaning.read
   rw [WasmReplay.offersOf_eq,show ((WasmReplay.seenOf callee').filter WasmReplay.isDefinition).map (·.name) = ["f"] by decide +kernel]
   rfl
 
-theorem selected : ∃ (s : Loading) (pool' : Pool Task), Loading.walk.run {} pool work = .ok (s,pool') ∧ s.files = #[caller',callee',inline'] ∧ small.groups = s.groups ∧
+theorem taken : ∃ s : Loading, Loading.walk.run {} pool work = .ok (s,#[none]) ∧ s.files = #[caller',callee',inline'] ∧ small.groups = s.groups ∧
     ∀ z : String, (s.names.getD z {}).row = small.chosen[z]? := by
   let s1 : Loading := {names := ({} : Std.HashMap String Known).insert "f" {member := some 0}}
   let s2 := s1.start caller' true
@@ -43,7 +43,7 @@ theorem selected : ∃ (s : Loading) (pool' : Pool Task), Loading.walk.run {} po
   let s11 : Loading := {s10 with listed := s10.listed.push 2, reading := []}
   have known : ∀ (z : String) (w : String) (k : Known) (m : Std.HashMap String Known), (m.insert w k).getD z {} = if w = z then k else m.getD z {} := by
     intro z w k m; rw [Std.HashMap.getD_insert]; simp only [beq_iff_eq]
-  refine ⟨s11,#[none],?_,rfl,?_,?_⟩
+  refine ⟨s11,?_,rfl,?_,?_⟩
   · refine does (t := s1) (asked := []) (by simp [s1,Loading.step,Loading.offer,Known.found]) ?_
     refine does (t := s2) (asked := []) rfl ?_
     refine does (t := s3) (asked := []) ?_ ?_
@@ -69,6 +69,9 @@ theorem selected : ∃ (s : Loading) (pool' : Pool Task), Loading.walk.run {} po
     simp only [WasmSmallLink.chosen_,s11,s10,s9,s8,s7,s6,s5,s4,s3,s2,s1,Loading.start,known,eq_comm (b := z)]
     repeat' split
     all_goals simp_all
+
+theorem selected : ∃ (s : Loading) (pool' : Pool Task), Loading.walk.run {} pool work = .ok (s,pool') ∧ s.files = #[caller',callee',inline'] ∧ small.groups = s.groups ∧
+    ∀ z : String, (s.names.getD z {}).row = small.chosen[z]? := by obtain ⟨s,h⟩ := taken; exact ⟨s,_,h⟩
 
 /-- What a symbol of the link offers. -/
 theorem offers_ {z : String} {r : Row} (h : small.offers z r = true) : z = "main" ∧ r = (0,0) ∨ z = "f" ∧ r = (1,0) ∨ z = "g" ∧ r = (2,0) := by
