@@ -417,7 +417,10 @@ fn written<'tcx>(
         format!(" -> {}{from}", cx.tr.ty(sig.output(), span)?)
     };
     let mut lines = std::mem::take(&mut cx.out);
-    let mut own = cx.body(body, false)?;
+    let mut own = match cx.fixed_keys(def, sig.output(), span)? {
+        Some(line) => vec![line],
+        None => cx.body(body, false)?,
+    };
     cx.with_copies(&mut own);
     crate::gaps::given_back(&mut own);
     cx.part_params(&mut own, span)?;
