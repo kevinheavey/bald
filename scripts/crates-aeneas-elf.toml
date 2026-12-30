@@ -2498,12 +2498,14 @@ cases = "PropertyFoldCases"
 modules = { Straight = [], PropertyFold = ["shared", "claimed", "example_shared"] }
 
 [output-dyn-records]
-roots = ["crate::got::_::recorded", "crate::tls::_::records"]
-include = ["bald_got_types::GotTable", "bald_got_types::GotAddends", "bald_got_types::_::address_entry", "bald_got_types::_::entry_target", "bald_got_types::_::tpoff_entry", "bald_got_types::_::dtpoff_entry", "bald_got_types::words::_", "bald_layout_types::GlobalSet", "bald_layout_types::_::contains", "bald_resolve_types::GlobalValues", "bald_resolve_types::_::get", "bald_id::_", "bald_got_key::_", "bald_elf_types::_", "bald_elf_abi::_", "bald_input_types::_", "bald_reloc_scan::GF_BASE_REL", "bald_reloc_scan::GF_INTERPOSABLE", "bald_reloc::ifunc_got_resolver", "bald_reloc::got_target_dynsym", "bald_layout_types::DynsymMap", "bald_aarch64_pauth::R_AARCH64_AUTH_TLSDESC"]
-opaque = ["bald_resolve_types::Resolution"]
+roots = ["crate::got::_::recorded", "crate::tls::_::records", "crate::got::write_relative"]
+include = ["bald_got_types::GotTable", "bald_got_types::GotAddends", "bald_got_types::_::address_entry", "bald_got_types::_::entry_target", "bald_got_types::_::tpoff_entry", "bald_got_types::_::dtpoff_entry", "bald_got_types::words::_", "bald_layout_types::GlobalSet", "bald_layout_types::_::contains", "bald_resolve_types::GlobalValues", "bald_resolve_types::_::get", "bald_id::_", "bald_got_key::_", "bald_elf_types::_", "bald_elf_abi::_", "bald_input_types::_", "bald_reloc_scan::GF_BASE_REL", "bald_reloc_scan::GF_INTERPOSABLE", "bald_reloc::ifunc_got_resolver", "bald_reloc::got_target_dynsym", "bald_layout_types::DynsymMap", "bald_aarch64_pauth::R_AARCH64_AUTH_TLSDESC", "crate::context::_", "bald_layout_merge_types::OutputSectionId", "bald_parallel_write::image::ImageMut", "bald_parallel_write::SharedMut", "bald_elf_arch_dynamic::_"]
 arbitrary = true
 cases = "GotRecordsCases"
-modules = { Straight = [], FileRows = [], GotWords = [], GotLibrary = [], GotRecords = ["recorded", "other", "moved"], GotRecordsExample = ["example_moved"], TlsRecords = ["offset", "negated", "block", "pair", "single", "descriptor", "signed", "nothing", "later"], TlsRecordsExample = ["example_distances", "example_pairs", "example_descriptors"] }
+modules = { Straight = [], LoopRounds = [], StubBytes = [], LeFields = [], RelaTable = [], FileRows = [], GotWords = [], GotLibrary = [], GotRelative = ["written"], RelaBytes = [], GotRecords = ["recorded", "other", "moved"], GotRecordsExample = ["example_moved"], GotRelativeExample = ["example_relative"], TlsRecords = ["offset", "negated", "block", "pair", "single", "descriptor", "signed", "nothing", "later"], TlsRecordsExample = ["example_distances", "example_pairs", "example_descriptors"] }
+
+[output-dyn-records.models]
+"bald_parallel_write.image.ImageMut.Insts.CoreOpsIndexIndexMutRangeUsizeSliceU8.index_mut" = "fun out range => do let (bytes,back) ← core.slice.index.SliceIndexRangeUsizeSlice.index_mut range out.bytes.ptr; ok (bytes,fun bytes => { bytes := { out.bytes with ptr := back bytes } })"
 
 [output-content-tables]
 roots = ["crate::got::_::stored", "bald_got_types::_::thread_offset_span"]

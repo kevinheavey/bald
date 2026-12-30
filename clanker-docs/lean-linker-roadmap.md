@@ -3409,8 +3409,9 @@ The same for one stub of an indirect function, if its word has the right relocat
    any such loop. Next: the other writers of `.rela.dyn` in the same way, and `Proper` of `LoaderRows` for all of them. Stream 149 has static programs (`write_iplt` in `bald-output-synthetic`) and proves that each resolver is that of an indirect function
    in an input.
 2. The words of the GOT and their relocations (`bald-output-dyn-relocs`), and packed relocations (`bald-elf-relr`). `GotWords` already says what each way of filling
-   a word needs. It is proved what Bald decides for thread-local variables (`GotEntries`) and which addresses in the file get a relocation (`GotRecords`), but not that the
-   writers put it into the file. `TlsRecords` has the relocations of thread-local entries.
+   a word needs. It is proved what Bald decides for thread-local variables (`GotEntries`) and which addresses in the file get a relocation (`GotRecords`), and that
+   `got::write_relative` puts exactly these into the file as `R_X86_64_RELATIVE` ([GotRelative](../verification/aeneas/GotRelative.lean), `written`). The writer of the thread-local ones
+   (`tls::write_impl`) waits for stream 157, since Aeneas refuses its array pattern. `TlsRecords` has the relocations of thread-local entries.
    [GotStores](../verification/aeneas/GotStores.lean) has the numbers that `got::write` in `bald-output-content-tables` stores, and joins them with `GotWords` for programs at a fixed address.
    [GotFilled](../verification/aeneas/GotFilled.lean) joins both parts, for thread-local entries of every kind of output and for addresses that move with the file, also by the packed table.
    [PackedSlots](../verification/aeneas/PackedSlots.lean) proves which words are in the packed table: those that move and have no other relocation. `write_relr` writes the table of
