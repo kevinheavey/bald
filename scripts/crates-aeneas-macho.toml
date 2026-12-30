@@ -498,7 +498,7 @@ cases = "MachoDescriptorCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], LoopRounds = [], MachoDescriptors = ["offsets_is", "descriptors_filled"] }
 
 [macho-reloc]
-roots = ["crate::apply_relocs_arm64", "crate::apply_relocs_x86_64"]
+roots = ["crate::apply_relocs_arm64", "crate::apply_relocs_x86_64", "bald_macho_reloc_target::entry_addr"]
 opaque = ["crate::probe"]
 include = ["bald_macho_types::_", "bald_macho_core::Def", "bald_macho_core::OutSec", "bald_macho_core::Placement", "bald_macho_core::MachoPlacements", "bald_macho_core::_::get", "bald_macho_core::SectionExtent", "bald_macho_core::{impl core::clone::Clone for bald_macho_core::Placement}::_", "bald_macho_ids::_", "bald_macho_input::MachoObject", "bald_macho_input::MachoSection", "bald_macho_input::_::sect_type", "bald_macho_input::_::section_bytes", "bald_macho_input::_::rewritten", "bald_macho_input::_::is_zerofill", "bald_macho_input::_::is_section", "bald_ragged_table::_", "bald_macho_name_map::NameMap", "bald_macho_name_map::_::get", "bald_macho_name_map::_::find", "bald_macho_names::NameId", "bald_macho_names::_::index", "bald_macho_names::ObjectNames", "bald_macho_names::_::get", "bald_macho_names::{impl core::cmp::PartialEq<_> for bald_macho_names::NameId}::_", "bald_macho_names::{impl core::cmp::Eq for bald_macho_names::NameId}::_", "bald_macho_known_addresses::_", "bald_macho_reloc_target::_", "bald_macho_reloc_field::_", "bald_macho_read::pairs::_", "bald_macho_core::Imports", "bald_macho_core::ImportRef", "bald_macho_core::import_ref_kind", "bald_macho_core::_::allocated", "bald_macho_core::is_tlvp_reloc", "bald_macho_core::Arch", "bald_macho_name_map::_", "bald_aarch64_encoding::_", "bald_macho_chain_encoding::decode_auth", "bald_macho_chain_encoding::Auth"]
 shared = true
@@ -545,6 +545,9 @@ MachoRelocEnds = ["ends_law", "check_total"]
 MachoRelocThreads = ["threaded_is", "valid_is"]
 MachoRelocAsks = ["check_is", "site_is", "refusal_is", "refuse_is", "route_is"]
 MachoRelocWorld = ["home_is", "answers_is"]
+MachoEntry = ["entry_right"]
+MachoRelocCases = []
+MachoEntryExample = ["started"]
 MachoRelocApply = ["apply_is"]
 MachoRelocRuns = ["within_joined", "place_is", "plus_offset", "minus_offset", "symbol_answers"]
 MachoRelocMinus = ["minuend_is", "far_is"]

@@ -378,6 +378,14 @@ def MachoThreadChoice : Option Bool := observed do
 def MachoThreadHeader : Option Bool := observed do
   let c ← context 0x13#u32
   RelocContext.is_tlv_definition c (.Common 0#u64)
+/-- Where a program starts whose entry point has this number. Name 7 has a definition, and name 3 a stub. -/
+def start (id : Std.U32) : Option Nat := observed do
+  let c ← context 0#u32
+  let stubs : bald_macho_name_map.NameMap Std.U64 := ⟨vec 8#usize (Array.make 8#usize [0#u32,0#u32,0#u32,1#u32,0#u32,0#u32,0#u32,0#u32]),vec 1#usize (Array.make 1#usize [(3#u32,0x6000#u64)])⟩
+  let a ← bald_macho_reloc_target.entry_addr c.out_secs c.placements c.objects c.globals stubs id
+  ok ((a.map (·.val)).getD 0)
+def MachoEntryOwn := start 7#u32
+def MachoEntryStub := start 3#u32
 end
 
 end MachoRelocCases

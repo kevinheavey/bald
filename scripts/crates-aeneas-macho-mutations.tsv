@@ -241,6 +241,8 @@ MachoThreadChoice	macho-reloc	macho-reloc-target:src/lib.rs	        && entry.is_
 MachoThreadHeader	macho-reloc	src/lib.rs	kind == Some(bald_macho_types::S_THREAD_LOCAL_VARIABLES)	kind.is_none_or(|kind| kind == bald_macho_types::S_THREAD_LOCAL_VARIABLES)	some false	some true	MachoRelocThreads	valid_is
 MachoPairAddend	macho-reloc	macho-read:src/pairs.rs	value: reloc.arm64_addend()	value: i64::from(reloc.symbolnum())	some [(1, -16, false)]	some [(1, 16777200, false)]	MachoRelocPairs	pairs_exact
 MachoPairHalf	macho-reloc	macho-read:src/pairs.rs	self.after_subtractor = true;	self.after_subtractor = arm64;	some [(0, 0, false), (1, 0, true)]	some [(0, 0, false), (1, 0, false)]	MachoRelocPairs	pairs_exact
+MachoEntryOwn	macho-reloc	macho-reloc-target:src/lib.rs	Some(&definition) => Some(final_addr(out_secs, placements, objects, definition)),	Some(_) => stubs.get(&name).copied(),	some 36864	some 0	MachoEntry	entry_right
+MachoEntryStub	macho-reloc	macho-reloc-target:src/lib.rs	None => stubs.get(&name).copied(),	None => None,	some 24576	some 0	MachoEntry	entry_right
 MachoTargetOffset	macho-reloc	macho-reloc-target:src/lib.rs	os.addr + pl.offset + (value - in_sec.addr)	os.addr + (value - in_sec.addr)	some 16420	some 16388	MachoTargets	finals
 MachoLiteralEnd	macho-reloc	macho-reloc-target:src/lib.rs	target > start + i128::from(section.size)	target >= start + i128::from(section.size)	some true	some false	MachoTargets	literal_is
 MachoOwnCopy	macho-reloc	macho-reloc-target:src/lib.rs	own_reloc_target(target_context, oi, to)?	reloc_target(target_context, oi, to)?	some 16420	some 36864	MachoTargets	ends_symbols

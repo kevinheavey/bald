@@ -6,7 +6,7 @@ use bald_macho_core::{Def, MachoPlacements, OutSec};
 use bald_macho_ids::{AtomId, InputSectionId, InputSymbolId, ObjectId, SymbolId};
 use bald_macho_input::{MachoObject, MachoSection};
 use bald_macho_name_map::NameMap;
-use bald_macho_names::{ObjectNames, diagnostic_symbol};
+use bald_macho_names::{NameId, ObjectNames, diagnostic_symbol};
 use bald_macho_reloc_field::difference::Ends;
 use bald_macho_types::{MH_SUBSECTIONS_VIA_SYMBOLS, N_ALT_ENTRY, RelocationInfo};
 use bald_par::Once;
@@ -27,6 +27,22 @@ pub fn final_addr(out_secs: &[OutSec], placements: &MachoPlacements, objects: &[
         }
         Def::Common { addr } => addr,
         Def::Absolute { value } => value,
+    }
+}
+
+/// Where a program starts: at its own definition of `name`, even a weak one, or
+/// at the stub for another image's.
+pub fn entry_addr(
+    out_secs: &[OutSec],
+    placements: &MachoPlacements,
+    objects: &[MachoObject],
+    globals: &NameMap<Def>,
+    stubs: &NameMap<u64>,
+    name: NameId,
+) -> Option<u64> {
+    match globals.get(&name) {
+        Some(&definition) => Some(final_addr(out_secs, placements, objects, definition)),
+        None => stubs.get(&name).copied(),
     }
 }
 

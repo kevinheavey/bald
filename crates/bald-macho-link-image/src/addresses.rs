@@ -4,7 +4,7 @@ use bald_macho_core::{Def, Imports, OutSec};
 use bald_macho_input::MachoObject;
 use bald_macho_link_synthetics::common::Symbol as CommonSymbol;
 use bald_macho_name_map::{NameMap, NameSet};
-use bald_macho_reloc_target::final_addr;
+use bald_macho_reloc_target::entry_addr;
 
 use bald_macho_discover::TlvpSlots;
 use bald_macho_ids::OutputSectionId;
@@ -158,19 +158,14 @@ pub fn resolve<'slots>(request: AddressRequest<'_, 'slots>) -> Result<ResolvedAd
             .iter()
             .find_map(|candidate| {
                 let name = names.find(candidate.as_bytes())?;
-                globals
-                    .get(&name)
-                    .map(|&definition| {
-                        let mut address = final_addr(out_secs, placements, objects, definition);
-                        if arch == bald_macho_core::Arch::Arm
-                            && let Def::Section { obj, value, .. } = definition
-                            && objects[obj.index()].thumb_at(value)
-                        {
-                            address |= 1;
-                        }
-                        address
-                    })
-                    .or_else(|| imports.stub.get(&name).copied())
+                let mut address = entry_addr(out_secs, placements, objects, globals, &imports.stub, name)?;
+                if arch == bald_macho_core::Arch::Arm
+                    && let Some(&Def::Section { obj, value, .. }) = globals.get(&name)
+                    && objects[obj.index()].thumb_at(value)
+                {
+                    address |= 1;
+                }
+                Some(address)
             })
             .ok_or_else(|| {
                 anyhow::anyhow!("entry symbol `{}` not found", diagnostic_symbol(candidates[0].as_bytes(), demangle))
