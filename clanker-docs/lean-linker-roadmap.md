@@ -511,7 +511,8 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
     it does for `--as-needed`.
   - The entry of a member's reference is missing only if GNU ld reads a named file with the name before it comes from the member to the provider (`Hid`), and it is missing
     then, unless the table has the name. `DsoShadows::hides` decides this. [hides_exact](../verification/aeneas/ShadowHides.lean) proves what it answers from the number of the
-    first such file, and [hid_exact](../verification/aeneas/ScanHides.lean) that this is `Hid`. Both leave out `--as-needed` libraries that may still go, and the LTO plugin. The queue has the references of the named files by the same rule.
+    first such file and from the `--as-needed` libraries with the name, of which it takes the first that GNU ld comes to while the name is open. [hid_exact](../verification/aeneas/ScanHides.lean) proves that this is `Hid` for
+    names without such a library. Both leave out the LTO plugin. The queue has the references of the named files by the same rule.
   - `group_shadows` has the first file with a name that a loaded member asks for, if archives stand in a group with it (`Shades`). That `group_shadow` then answers as the replay needs is proved for the translated
     Rust ([shadow_exact](../verification/aeneas/GroupShadow.lean), [ScanLate](../verification/aeneas/ScanLate.lean)). `grouped` and `note_group_shadow` write down exactly that
     ([shades_exact](../verification/aeneas/ShadeNotes.lean)), given the table of the first files. If the first one stands in no group, they write down nothing, also if a later one does.
@@ -525,7 +526,7 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
     of a name that the objects put there is the strongest that belongs there (`told_strongest`, `object_raises`).
 
   Still to prove: that `dso_shadows` makes the table of first files from the notes (`SeedShadows` on the branch `claude/stream-144-shadows` proves it for a translation corrected by hand, and waits for 157), what a
-  library notes and puts into the table, `hides` for libraries that may still go, and that `resolve_filtered` applies it to each row of
+  library notes and puts into the table, that a library that `hides` counts is one that GNU ld keeps, and that `resolve_filtered` applies it to each row of
   a member, which does not translate yet (157). The second example below has such a library, but Bald leaves nothing out there. That something is left out is only shown for the replay (`between_replay`).
 - The Lean linker's own search (`Request.choose`) loads what `Links` loads, also in links with shared libraries: [Request.loads](../verification/SystemLoads.lean), with
   [what it leaves out](link-resolve.md). So `scan_loads` is about the linker of the claim, once Bald's record of each file is shown to say the same as the Lean linker's (`Says`).

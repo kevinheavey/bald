@@ -936,7 +936,7 @@ labels = true
 roots = ["crate::_::hides"]
 include = ["bald_resolve_extract_queue::QueueEntry", "bald_resolve_extract_queue::_::target", "bald_resolve_lazy_table::EntryRef", "bald_resolve_lazy_table::_::key", "bald_resolve_lazy_providers::MemberIndex", "bald_resolve_lazy_providers::_::index", "bald_resolve_lazy_buffers::NameOrdinal", "bald_resolve_lazy_buffers::_::key", "bald_resolve_scan_order::ScanOrder", "bald_resolve_scan_order::_::key", "bald_resolve_scan_order::_::backward", "bald_resolve_scan_order::_::grouped", "bald_resolve_scan_order::_::rescanned_at_end", "bald_resolve_scan_order::_::is_lld"]
 cases = "ShadowHidesCases"
-modules = { Straight = [], ShadowHides = ["hides_exact"], ShadowHidesCases = [], ShadowHidesExample = ["hidden_first"] }
+modules = { Straight = [], ShadowHides = ["hides_exact"], ShadowHidesCases = [], Evaluate = [], ShadowHidesExample = ["hidden_first", "hidden_needed"] }
 
 # Who defines each archive name. hashbrown finds an entry that the comparison accepts, and no rule says where it puts one.
 [resolve-lazy-shard]
