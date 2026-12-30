@@ -91,7 +91,6 @@ elf	layout-bin-merge-finish	MergeStageNames	bald_layout_bin_merge_finish.finishe
 elf	layout-bin-merge-finish	MergeStageNames	bald_layout_bin_merge_finish.names_of_placed	138
 elf	layout-bin-merge-finish	MergeStageNames	bald_layout_bin_merge_finish.rested_of_section	138
 elf	layout-bin-merge-finish	MergeStageNames	bald_layout_bin_merge_finish.rested_of_shelves	138
-elf	layout-bin-merge-names	MergeNamesExample	bald_layout_bin_merge_names.Two.fits	138
 elf	layout-builtin-reuse	DriverHeaderPolicy	DriverHeaderPolicy.ordinary	driver
 elf	layout-dyn	LayoutSeats	LayoutSeats.Makes.seats	143
 elf	layout-dyn	LayoutSeats	LayoutSeats.copies	143
