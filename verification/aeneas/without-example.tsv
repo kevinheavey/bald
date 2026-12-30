@@ -198,16 +198,12 @@ elf	layout-symbol-range	RowFollows	RowFollows.follows_row	156
 elf	layout-symbol-range	RowFollows	RowFollows.requested	156
 elf	layout-symbol-range	RowFollows	RowFollows.row_leads	156
 elf	lto-control	PrefixFields	bald_lto_control.companions_join_their_replacement	133
-elf	output-apply-eh	FrameAdded	FrameAdded.attached	153
-elf	output-apply-eh	FrameAdded	FrameAdded.chosen	153
 elf	output-apply-eh	FrameBare	FrameBare.bare	153
-elf	output-apply-eh	FrameBooked	FrameBooked.booked	153
 elf	output-apply-eh	FrameHeadless	FrameHeadless.marked	153
 elf	output-apply-eh	FrameHeadless	FrameHeadless.unindexed	153
 elf	output-apply-eh	FrameJoined	FrameJoined.joined	153
 elf	output-apply-eh	FrameOrdinary	FrameOrdinary.ordinary	153
 elf	output-apply-eh	FrameOrdinary	FrameOrdinary.sizes	153
-elf	output-apply-eh	FrameReused	FrameReused.quiet	153
 elf	output-apply-eh	FrameShippedWitness	FrameShippedWitness.shipped	153
 elf	output-apply-i386	Got32Write	Got32Write.branches_reach	later
 elf	output-apply-i386	Got32Write	Got32Write.slot_exact	later

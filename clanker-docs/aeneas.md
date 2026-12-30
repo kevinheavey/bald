@@ -2864,7 +2864,8 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   header's slice has the rows that the plan reserves, and generated PLT records go where the plan puts them;
   that these lie inside is assumed.
 - [FrameClaims](../verification/aeneas/FrameClaims.lean) proves the claim of stage 88, `UnwindClaim`, by `claim`. Its
-  assumptions, `Supplied`, are [listed here](lean-linker-roadmap.md#stream-10-rust-equivalence).
+  assumptions, `Supplied`, are [listed here](lean-linker-roadmap.md#stream-10-rust-equivalence). There is no example yet for which they hold together.
+  [`UnwindBald.claim`](claim-stages.md#unwinding), which has two, is meant to replace it.
 - [FrameImage](../verification/aeneas/FrameImage.lean) joins these. By `image`, if the reference
   encodes some CIEs with their live FDEs, and Bald keeps that order, its `.eh_frame` and `.eh_frame_hdr` hold every
   cell that the reference writes. Bald keeps the order of the inputs, where the FDEs of a shared CIE are
@@ -2925,7 +2926,8 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   ([FrameServedWitness](../verification/aeneas/FrameServedWitness.lean)), so do those of `found` and `threads_exact`, for the records that the collector returned.
   By `shipped` and `delivers` ([FrameShippedWitness](../verification/aeneas/FrameShippedWitness.lean)), `Shipped` holds for a stage that runs `write_eh_frame` on this
   link, and the stage writes the record and its index into a file of zeros as `FrameClaims.Stored` asks.
-  There is no such example yet for `joined` and the other theorems that give `Writer`, so what they assume of the other stages could still contradict itself.
+  There is no such example yet for `joined` and the other theorems that give `Writer` (`bare`, `marked`, `unindexed`, `ordinary`, `sizes`), nor for `shipped`, which takes the stages as given. So what they assume of the other
+  stages could still contradict itself. [`UnwindBald.claim`](claim-stages.md#unwinding) is meant to replace them.
 - [FrameInputs](../verification/aeneas/FrameInputs.lean): the FDEs that the reference takes from the inputs satisfy
   `Regular` when they all follow one shared CIE, as they do in Bald's output.
 - [FrameCovers](../verification/aeneas/FrameCovers.lean): each of these FDEs lies in one live, executable

@@ -22,7 +22,7 @@ def values (l : List (Std.U64 × Std.U64)) : List (Nat × Nat) := l.map fun t =>
 theorem finishes {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecorder (σ := σ)} {preserve : Bool} {out : Image}
     {files : Slice (bald_input_types.ObjectFile (σ := σ))} {layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)}
     {osec hdr : bald_layout_merge_types.OutputSection (σ := σ)} {c : _root_.bald_output_eh_record.FragContext (σ := τ)}
-    (given : FrameBody.Given par cache out files layout osec hdr c) (fixed : FrameWriter.Static c) (collect : FrameWriteRun.collects c = true)
+    (given : FrameBody.Fits par cache out files layout osec hdr c) (fixed : FrameWriter.Static c) (collect : FrameWriteRun.collects c = true)
     {ps : List FrameImage.Piece} (places : c.layout.eh.frags.val.map (fun f => (f.out_off.val,f.len.val)) = (FrameImage.spots 0 ps).map (fun s => (s.1,s.2.size)))
     (sources : ∀ (i off : Nat) f p, c.layout.eh.frags.val[i]? = some f → (FrameImage.spots 0 ps)[i]? = some (off,p) → FrameWriteRun.Source c f p)
     (sum : (ps.map FrameImage.Piece.size).sum ≤ layout.eh.size.val) {qs : List FramePlans.Plan} (chain : FramePlans.Chain layout.eh.generated qs)
@@ -36,10 +36,10 @@ theorem finishes {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecor
     ∃ (image : Image) (body : List Std.U8) (table : List (Std.U64 × Std.U64)) (n : Std.U32),
       write_eh_frame par cache preserve out files layout = ok (.Ok (),image) ∧ body.length = layout.eh.size.val ∧
       FrameImage.Placed frames.val 0 ps (body.take (ps.map FrameImage.Piece.size).sum) ∧
-      (∀ k < layout.eh.size.val, (ps.map FrameImage.Piece.size).sum ≤ k → body[k]? = some 0#u8) ∧
+      ((∀ i < layout.eh.size.val, (bytes out)[place osec+layout.eh.base.val+i]? = some 0#u8) → ∀ k < layout.eh.size.val, (ps.map FrameImage.Piece.size).sum ≤ k → body[k]? = some 0#u8) ∧
       (values table).Perm (rows frames.val ps rs) ∧ table.Pairwise (fun a b => a.1.val < b.1.val) ∧ n.val = layout.eh.fde_count.val ∧
       bytes image = left (bytes out) body (place osec+layout.eh.base.val) (place hdr) (qs.zip rs) (FrameHeader.header hdr.addr frames n table) := by
-  obtain ⟨room,alone,same,sorts,linked,shared,_,whole,apart,zero⟩ := given
+  obtain ⟨room,alone,same,sorts,linked,shared,_,whole,apart⟩ := given
   have ctx : c.osec.addr.val+c.layout.eh.base.val = frames.val := by rw [same.addr,same.base]; exact at_.symm
   have after : (core.num.U64.wrapping_add hdr.addr 4#u64).val = hdr.addr.val+4 := by
     rw [core.num.U64.wrapping_add_val_eq]; exact Nat.mod_eq_of_lt (by scalar_tac)
@@ -137,7 +137,7 @@ theorem finishes {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecor
   simp only [ok.injEq,Prod.mk.injEq,true_and] at this
   obtain rfl := this
   have full : index_.val.length = 12+8*table.val.length := by rw [is]; simp [FrameHeader.header]; omega
-  refine ⟨image,body.val,table.val,n,ran,by omega,placed,fun k lt le => ?_,perm,strict,by rw [isN]; exact many perm,?_⟩
+  refine ⟨image,body.val,table.val,n,ran,by omega,placed,fun zero k lt le => ?_,perm,strict,by rw [isN]; exact many perm,?_⟩
   · rcases others k (by omega) le with h | h
     · rw [h,had k lt]; exact zero k lt
     · exact h

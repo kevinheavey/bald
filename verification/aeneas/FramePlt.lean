@@ -168,6 +168,9 @@ theorem Ready.within {p : FramePlans.Plan} {own : Bool} {e : _root_.bald_plt_unw
   have := body_length own e (LeFields.bytes_length len) (LeFields.bytes_length back) (LeFields.bytes_length len) (LeFields.bytes_length back)
   rw [ready.size,ready.start]; omega
 
+theorem Ready.short {p : FramePlans.Plan} {own : Bool} {e : _root_.bald_plt_unwind.x86.Entries} {len back : Std.U32} (ready : Ready p own e len back) : p.len.val ≤ 128 := by
+  rw [ready.size]; obtain ⟨a,b,c,d⟩ := e; cases own <;> cases a <;> cases b <;> cases c <;> cases d <;> decide
+
 /-- Where a plan goes: `code` is the address of its PLT, and `at_` that of `.eh_frame`. -/
 structure Site (eh : bald_layout_script_types.EhFrames (σ := σ)) (osec : bald_layout_merge_types.OutputSection (σ := σ)) (sections : Slice (bald_layout_merge_types.OutputSection (σ := σ)))
     (p : FramePlans.Plan) (code : Std.U64) : Prop where
@@ -188,8 +191,7 @@ theorem goes (linked : Linked σ) {p : FramePlans.Plan} {own : Bool} {e : _root_
   obtain ⟨s,index,rfl⟩ := site.section_
   obtain ⟨o,hs,same⟩ : ∃ o, bald_address_domains.FileOffset.get osec.offset = ok o ∧ o.val = place osec := ⟨_,rfl,rfl⟩
   have shape := body_length own e (LeFields.bytes_length len) (LeFields.bytes_length back) (LeFields.bytes_length len) (LeFields.bytes_length back)
-  have few : p.len.val ≤ 128 := by
-    rw [ready.size]; obtain ⟨a,b,c,d⟩ := e; cases own <;> cases a <;> cases b <;> cases c <;> cases d <;> decide
+  have few := ready.short
   have room : p.fde.val+16 ≤ p.len.val := by rw [ready.size,ready.start]; omega
   have run : _ := PltRecord.placed (shipped p) eh.base o osec.addr s.addr (by cases p; exact ready.x64) (by cases p; exact ready.narrow) (by cases p; exact ready.little)
     (by have := ready.plain; cases p; simp only [shipped,bald_plt_unwind_types.Plan.bias] at this ⊢; rw [this]; rfl)

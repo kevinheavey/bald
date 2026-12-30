@@ -77,22 +77,19 @@ theorem beside {layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ
       rw [code]; exact (apart.code p mp a site).2.1
 
 /-- **Links with records for their PLT**, which `ps` are. Without any, this is `plain_lists`. In a static program, the records of the inputs come first. -/
-theorem plt_lists {par : bald_par.Par} {cache : bald_output_apply_eh.bald_input_cache_state.CacheRecorder (σ := ρ)}
-    {preserve : Bool} {old image : FrameSections.Image} {files : Slice (bald_output_apply_eh.bald_input_types.ObjectFile (σ := ρ))}
+theorem plt_lists
     {layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := ρ)}
-    {osec hdr : bald_output_apply_eh.bald_layout_merge_types.OutputSection (σ := ρ)}
+    {osec : bald_output_apply_eh.bald_layout_merge_types.OutputSection (σ := ρ)}
     {c : bald_output_eh_record.FragContext (σ := τ)} {src : Nat → bald_eh_frame.Source (σ := σ)}
-    (given : FrameBody.Given par cache old files layout osec hdr c) (stored : FrameFields.Stored τ) (fixed : FrameWriter.Static c)
+    (left : FrameBody.Left cs layout osec c hdr hdrAt) (stored : FrameFields.Stored τ) (fixed : FrameWriter.Static c)
     (collect : FrameWriteRun.collects c = true) (inputs : FrameAll.Inputs cs c src at_ zs) (result : FrameAll.Result zs eh out)
     (some_ : out ≠ []) {ps : List FramePlans.Plan} (plt : FrameRights.Plt cs layout osec eh out (FrameComes.origin cs at_) ps)
     (sizes : layout.eh.size.val = eh.size.val+FramePlt.total_ ps ∧ layout.eh.fde_count.val = eh.fde_count.val+ps.length)
     (passed : c.layout.eh.frags.val = eh.frags.val.map FrameServed.frag)
     (addr : c.osec.addr.val+c.layout.eh.base.val = osec.addr.val+layout.eh.base.val)
     (small : layout.eh.size.val < 2^32-4) (short : layout.eh.fde_count.val < 2^32)
-    (low : osec.addr.val+layout.eh.base.val+layout.eh.size.val < 2^63 ∧ hdr.addr.val+4 < 2^63)
-    (ran : bald_output_apply_eh.write_eh_frame par cache preserve old files layout = ok (.Ok (),image))
-    (file : FrameStored.IsFile cs.bytes (bytes image))
-    (region_ : FrameFilled.Mapped cs (osec.addr.val+layout.eh.base.val) (place osec+layout.eh.base.val) layout.eh.size.val hdr.addr.val (place hdr) layout.eh.fde_count.val)
+    (low : osec.addr.val+layout.eh.base.val+layout.eh.size.val < 2^63)
+    (region_ : FrameFilled.Mapped cs (osec.addr.val+layout.eh.base.val) (place osec+layout.eh.base.val) layout.eh.size.val hdr hdrAt layout.eh.fde_count.val)
     (start : cs.options.static = true → ∀ x ∈ cs.present, SystemLink.Frames.named (cs.data x.1) = true →
       x.2 = osec.addr.val+layout.eh.base.val ∧ ∃ n, (cs.view.segments.findSome? fun s =>
         if s.kind == 1 && s.vaddr ≤ x.2 && x.2 < s.vaddr+s.filesz then some (s.vaddr+s.filesz-x.2) else none) = some n ∧
@@ -101,10 +98,11 @@ theorem plt_lists {par : bald_par.Par} {cache : bald_output_apply_eh.bald_input_
     (sections : ∀ i < cs.program.atoms.size, SystemLink.Frames.named cs.program.atoms[i]!.data = true →
       ∃ z ∈ zs, at_ z.1 = i ∧ Walk cs keep i (src i) z.2)
     (few : (FrameMany.all zs).length ≤ ds.length) (sep : SystemLink.Stages.separate ds = true) (apart : Beside cs ds layout osec ps) :
-    ∃ l : Listing, l.length = ds.length ∧ l.Lists cs ds := by
+    Listing.Lists cs (ds.map (FrameAll.address (osec.addr.val+layout.eh.base.val) eh out at_)) ds := by
   have placed_ := placed result.made region_ addr passed (by omega) small (by omega)
-  obtain ⟨xs,ys,l,size,long,called,own,total,lies,rest⟩ := FrameAll.lists given stored fixed collect inputs result some_ plt sizes placed_ short low ran file region_
+  obtain ⟨xs,ys,l,size,is,called,own,total,lies,rest⟩ := FrameAll.lists left stored fixed collect inputs result some_ plt sizes placed_ short low region_
     described (live_keeps described bounds sections)
+  have long : l.length = ds.length := by rw [is]; simp
   obtain ⟨free,below,from_⟩ := rows result size long called lies few bounds sep
   have codes : ∀ d ∈ ds, (Listing.codeOf cs d).isSome := fun d md => by
     have fst : (ds.zip l).map Prod.fst = ds := by rw [← List.unzip_fst]; exact List.unzip_zip_left long.ge
@@ -117,7 +115,8 @@ theorem plt_lists {par : bald_par.Par} {cache : bald_output_apply_eh.bald_input_
     rw [kept.code symbol stands]; rfl
   have both := beside apart.reversed bounds own free below codes from_
   rw [← SystemLink.Stages.spans_append] at both
-  refine ⟨l,long,rest both.1 both.2 fun stat x m named => ?_⟩
+  rw [← is]
+  refine rest both.1 both.2 fun stat x m named => ?_
   obtain ⟨eq,n,segment,near,le⟩ := start stat x m named
   refine ⟨[],_,n,rfl,eq,segment,near,total.le.trans le,?_,fun y my _ => ?_⟩
   · exact SystemLink.Stages.near_inside near

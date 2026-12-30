@@ -86,7 +86,7 @@ theorem kept {cs : Case} {c : FragContext (σ := τ)} {src : Nat → bald_eh_fra
     {rs : Array SystemLink.Frames.Record} (read : SystemLink.Frames.records (cs.data d.atom) = .ok rs) {x : SystemLink.Reloc} {off : Nat} (is : Describes cs.program keep d rs x off)
     (part : ∃ a b o k, FrameMixed.Part.fde a b o k true ∈ ps ∧ a.val = d.record.start) (plain : cs.indirect (cs.link.key cs.program.atoms[d.atom]!.file x.symbol) = false)
     (room : ∀ base, cs.places.base[d.code]? = some base → 0 ≤ (base : Int)+d.offset ∧ (base : Int)+d.offset < 2^64) :
-    ∃ (n : Nat) (y : Item CieKey) (m : Nat), out[n]? = some (y,m) ∧ isFde y.record = true ∧ FrameRights.Kept cs d (FrameComes.origin cs at_ y) := by
+    ∃ (n : Nat) (y : Item CieKey) (m : Nat), out[n]? = some (y,m) ∧ isFde y.record = true ∧ y.record.in_off.val = d.record.start ∧ FrameRights.Kept cs d (FrameComes.origin cs at_ y) := by
   obtain ⟨a,b,o,k,part,start⟩ := part
   obtain ⟨n,y,m,hy,fde,file,at'⟩ := present has mem own part
   obtain ⟨⟨s,all,_,_,rd,_,records,_,headers,_⟩,_⟩ := sect
@@ -112,7 +112,7 @@ theorem kept {cs : Case} {c : FragContext (σ := τ)} {src : Nat → bald_eh_fra
     have := (headers _ is.header is.first).2
     rw [data,is.encodes] at this
     exact Except.ok.inj this
-  refine ⟨n,y,m,hy,fde,?_⟩
+  refine ⟨n,y,m,hy,fde,in_,?_⟩
   rw [origin]
   refine ⟨rfl,rfl,rfl,enc,by rw [data,← enc]; exact is.size,Nat.pos_of_ne_zero is.some_,fun symbol stands => ?_⟩
   exact code_of stands is.place plain is.whole is.offset room

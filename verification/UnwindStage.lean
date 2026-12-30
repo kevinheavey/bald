@@ -71,22 +71,26 @@ def Lists (l : Listing) (ds : List Described) : Prop := ∀ x ∈ l.conditions c
 
 end Listing
 
+/-- The file still has zeros there. Bald's writer leaves the end mark behind the records to them. -/
+def Blank (zone : Nat → Prop) (b : ByteArray) : Prop := ∀ i, zone i → b.data[i]? = some 0
+
 /-- What stream 127 proves. `measure` gives the sizes of `.eh_frame` and of the search table, and `write` fills its `zone`, which has these sizes.
 `γ` is what the linker adds for code of its own: records for the PLT. They need the slots, and can grow until the layout settles, so `measure` gets them
 from the layout and not only from the program. `Before` and `Rest` are as in `ContentsClaim`: what the layout and the slots supply, and what the
-other writers do. A personality routine that is reached through a word of the GOT needs that word from the slots. The condition that 127 owes
+other writers do. A personality routine that is reached through a word of the GOT needs that word from the slots. The file is a new
+one, so the zone is blank before this stage writes. The condition that 127 owes
 follows from `lists` ([UnwindDelivers](UnwindDelivers.lean)). -/
 structure UnwindClaim {γ : Type} (measure : Selection → (Section → Bool) → γ → Option (Nat × Nat)) (zone : Selection → γ → Places → Nat → Prop)
-    (Before : Selection → (Section → Bool) → γ → Nat × Nat → Places → Spots → Prop) (Rest : Selection → Places → ByteArray → Prop)
+    (Before : Selection → (Section → Bool) → γ → Nat × Nat → Places → Spots → Prop) (Rest : Selection → γ → Places → ByteArray → Prop)
     (write : Selection → (Section → Bool) → γ → Places → Spots → ByteArray → Option ByteArray) (listing : Selection → (Section → Bool) → γ → Places → Listing) : Prop where
   measured : ∀ p kept own ds, described p kept = .ok ds → (measure p kept own).isSome ∨ LinkReference.Equivalence.Excused p
   touches : ∀ p kept own sizes w s old new, measure p kept own = some sizes → Before p kept own sizes w s → write p kept own w s old = some new →
     Same (fun i => ¬zone p own w i) old new
-  lists : ∀ p kept own sizes w s old new (f : File) ds, measure p kept own = some sizes → Before p kept own sizes w s → write p kept own w s old = some new →
-    Same (zone p own w) new f.bytes → Rest p w f.bytes → File.open f.bytes w.startup = .ok f → described p kept = .ok ds → separate ds = true →
+  lists : ∀ p kept own sizes w s old new (f : File) ds, measure p kept own = some sizes → Before p kept own sizes w s → Blank (zone p own w) old → write p kept own w s old = some new →
+    Same (zone p own w) new f.bytes → Rest p own w f.bytes → File.open f.bytes w.startup = .ok f → described p kept = .ok ds → separate ds = true →
       (listing p kept own w).Lists ⟨p,w,f⟩ ds
   /-- The file has room for what the stage writes, and fits into the address space. -/
-  complete : ∀ p kept own sizes w s old, measure p kept own = some sizes → Before p kept own sizes w s → (∀ i, zone p own w i → i < old.size) → old.size < 2^64 →
+  complete : ∀ p kept own sizes w s old, measure p kept own = some sizes → Before p kept own sizes w s → Blank (zone p own w) old → old.size < 2^64 →
     (write p kept own w s old).isSome ∨ LinkReference.Equivalence.Excused p
 
 end SystemLink.Stages

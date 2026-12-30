@@ -38,6 +38,9 @@ theorem one_example : ∃ f, File.open FrameRightsWitness.bytes (some (0,0)) = .
   obtain ⟨f,opened,_⟩ := FrameRightsWitness.opens
   exact ⟨f,opened,FrameRightsWitness.one f 1 1 1 1 _ named named⟩
 
+section
+-- `FramePltWitness` has a model, too.
+attribute [local instance 10000] FrameShippedWitness.instForeignModeled FrameShippedWitness.instCallsModeled
 /-- **The claim about the file, from what is known of each fragment** (`taken_lists`), and the parts of that: what a header and a description are for the claim
 (`Header.record`, `Entry.record`), and that the row of the function is among those of the section (`Found.has`). -/
 theorem taken_example (par : bald_par.Par) (preserve : Bool) (files : Slice bald_output_apply_eh.bald_input_types.ObjectFile) :
@@ -59,10 +62,8 @@ theorem taken_example (par : bald_par.Par) (preserve : Bool) (files : Slice bald
   have carried : context.layout.eh.frags.val = [FrameWrittenWitness.cie,FrameWrittenWitness.fde] := by simp [context,FrameWrittenWitness.context,FrameWrittenWitness.layout,FrameWrittenWitness.frames]
   have are : frames.frags.val.map FrameServed.frag = [FrameWrittenWitness.cie,FrameWrittenWitness.fde] := placed.carried.symm.trans carried
   rw [are] at right
-  have t0 := tells 0 _ _ ⟨id,0#u32,24#u32,0#u64,.Cie 0#u32⟩ rfl (by simp [frames])
-  have t1 := tells 1 _ _ ⟨id,24#u32,24#u32,24#u64,.Fde 0#u32 0x1b#u8⟩ rfl (by simp [frames])
-  change (info FrameWrittenWitness.cie).entry = none ∧ _ at t0
-  change ∃ y, FrameRights.Tells _ (info FrameWrittenWitness.fde) _ y at t1
+  have t0 : (info FrameWrittenWitness.cie).entry = none ∧ _ := tells 0 _ _ ⟨id,0#u32,24#u32,0#u64,.Cie 0#u32⟩ rfl (by simp [frames])
+  have t1 : ∃ y, FrameRights.Tells _ (info FrameWrittenWitness.fde) _ y := tells 1 _ _ ⟨id,24#u32,24#u32,24#u64,.Fde 0#u32 0x1b#u8⟩ rfl (by simp [frames])
   obtain ⟨y,t1⟩ := t1
   have there := FrameRightsWitness.kept f
   have start : y.start.val = 0x1000 := by
@@ -105,9 +106,9 @@ theorem taken_example (par : bald_par.Par) (preserve : Bool) (files : Slice bald
   have row := found.has
   have single : spans xs = [⟨y.start.val,16,0x2000+24⟩] := rfl
   refine ⟨f,after,[0x2018],opened,ran,rfl,?_⟩
-  exact FrameTaken.taken_lists given FrameWrittenWitness.linked FrameWrittenWitness.static rfl (info := info) (by rw [carried]; exact right) (S := S) (new := new) (fun _ _ => ⟨rfl,rfl⟩) (own := [])
+  exact FrameTaken.taken_lists (FrameBody.left given (by decide) ran (FrameBody.has file _ _ _ _)) FrameWrittenWitness.linked FrameWrittenWitness.static rfl (info := info) (by rw [carried]; exact right) (S := S) (new := new) (fun _ _ => ⟨rfl,rfl⟩) (own := [])
     (FrameBody.own_none rfl osec _ S new) .nil (by rw [carried]; simp [n0,n1]; rfl) (by decide)
-    ⟨by decide,by decide,by rw [carried]; simp only [List.append_nil,List.flatMap_cons,List.flatMap_nil,n0,n1,List.nil_append,List.mem_singleton,forall_eq]; rw [start,spot]; decide⟩ ran file
+    ⟨by decide,by rw [carried]; simp only [List.append_nil,List.flatMap_cons,List.flatMap_nil,n0,n1,List.nil_append,List.mem_singleton,forall_eq]; rw [start,spot]; decide⟩
     (FrameRightsWitness.mapped own facts_ quiet) (by rw [carried]; exact ⟨rfl,rfl,trivial⟩) (by rw [carried]; rfl) (xs := xs)
     (by rw [carried]; simp only [xs,List.map_cons,List.map_nil,FrameTaken.Known.piece,t0.1,t1.entry,size,List.append_nil,Option.map_none,Option.map_some]; rfl)
     (by rw [single]; exact ⟨by simp,List.pairwise_singleton _ _⟩) rfl
@@ -127,6 +128,7 @@ theorem taken_example (par : bald_par.Par) (preserve : Bool) (files : Slice bald
         rw [own]; decide +kernel
       · simp only [List.zip_cons_cons,List.zip_nil_right,List.mem_singleton,forall_eq]
         intro _; decide)
+end
 
 open _root_.bald_plt_unwind in
 /-- The hints of a plan with a short distance and a small section. -/

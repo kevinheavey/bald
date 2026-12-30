@@ -231,10 +231,10 @@ theorem whole_link (par : bald_par.Par) (preserve : Bool) (files : Slice bald_ou
     rw [old_bytes]; exact all
   have given : FrameBody.Given par () old files layout osec hdr context :=
     ⟨settled.room.space,settled.alone,settled.same,settled.sorts,settled.linked,settled.shared,⟨rfl,rfl⟩,settled.whole,.inl (by decide),empty⟩
-  obtain ⟨xs,ys,l,size,long',called,own_,total,lies,rest⟩ := FrameAll.lists given FrameWrittenWitness.linked FrameWrittenWitness.static rfl (inputs f) gathered (by simp [FrameRightsWitness.out]) (ps := [])
-    ⟨fun h => absurd rfl h,.done,trivial,by simp,by simp⟩ ⟨rfl,rfl⟩ (FrameRightsWitness.placed_ facts_ quiet) (by decide) (by decide) ran file (FrameRightsWitness.mapped own facts_ quiet)
+  obtain ⟨xs,ys,l,size,long',called,own_,total,lies,rest⟩ := FrameAll.lists (FrameBody.left given (by decide) ran (FrameBody.has file _ _ _ _)) FrameWrittenWitness.linked FrameWrittenWitness.static rfl (inputs f) gathered (by simp [FrameRightsWitness.out]) (ps := [])
+    ⟨fun h => absurd rfl h,.done,trivial,by simp,by simp⟩ ⟨rfl,rfl⟩ (FrameRightsWitness.placed_ facts_ quiet) (by decide) (by decide) (FrameRightsWitness.mapped own facts_ quiet)
     described (keeps f)
-  refine ⟨f,after,l,opened,ran,file,described,long',rest ?_ ?_ fun _ x mem named_ => ?_⟩
+  refine ⟨f,after,l,opened,ran,file,described,by rw [long']; simp,rest ?_ ?_ fun _ x mem named_ => ?_⟩
   rotate_left 2
   -- The section of the file, where its records begin.
   · have here : (link f).present = [(0,0x1000),(1,0x2000)] := by

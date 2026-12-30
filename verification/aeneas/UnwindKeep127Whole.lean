@@ -91,8 +91,8 @@ theorem whole (par : bald_par.Par) (preserve : Bool) (files : Slice bald_output_
     refine ⟨settled.room.space,settled.alone,settled.same,settled.sorts,settled.linked,settled.shared,⟨rfl,rfl⟩,settled.whole,.inl (by decide),?_⟩
     rw [FrameWholeWitness.old_bytes]
     exact (by decide +kernel : ∀ i < 52, before[0x100+i]? = some 0#u8)
-  obtain ⟨l,long,lists_⟩ := plain_lists given FrameWrittenWitness.linked FrameWrittenWitness.static rfl inputs result ne .done
-    ⟨size.symm,count.symm⟩ passed rfl (by decide) (by decide) (by decide) ran file (loaded facts quiet own)
+  have lists_ := plain_lists (FrameBody.left given (by decide) ran (FrameBody.has file _ _ _ _)) FrameWrittenWitness.linked FrameWrittenWitness.static rfl inputs result ne .done
+    ⟨size.symm,count.symm⟩ passed rfl (by decide) (by decide) (by decide) (loaded facts quiet own)
     (by
       intro _ x mem named
       have addr := present f x mem named
@@ -109,7 +109,7 @@ theorem whole (par : bald_par.Par) (preserve : Bool) (files : Slice bald_output_
       · exact absurd named (by change ¬ SystemLink.Frames.named FrameRightsWitness.code = true; decide)
       · exact ⟨_,List.mem_singleton_self _,rfl,walk⟩)
     few (by decide +kernel)
-  exact ⟨eh,by_,f,after,l,run,frags,passed,eq.trans size,count,fun t => by rw [table t,count],ran,opened,file,FrameWholeWitness.described,long,lists_⟩
+  exact ⟨eh,by_,f,after,_,run,frags,passed,eq.trans size,count,fun t => by rw [table t,count],ran,opened,file,FrameWholeWitness.described,by simp,lists_⟩
 
 /-- The function's record is one that `FrameAll.lists` can use (`live_keeps`). -/
 theorem live_example (par : bald_par.Par) : ∃ f ps, File.open FrameRightsWitness.bytes (some (0,0)) = .ok f ∧

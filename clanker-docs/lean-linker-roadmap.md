@@ -242,7 +242,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [121](#stream-121-shared-libraries-as-inputs) | Prove that Bald reads shared libraries as the claim says | Now |
 | [122](#stream-122-selection) | Prove that Bald chooses the files, definitions, exports and sections that the claim asks for | Now |
 | [123](#stream-123-slots) | Prove that Bald gives each relocation the slot that it needs | Paused: `link_enough` is proved, Bald's own tables are [not connected to it yet](#stream-123-slots) |
-| [127](#stream-127-unwinding-and-startup) | Prove that every kind of output has the unwind records that the claim asks for, and that startup finds its resolvers | Now |
+| [127](#stream-127-unwinding-and-startup) | Prove that every kind of output has the unwind records that the claim asks for, and that startup finds its resolvers | Paused. The claim holds for Bald's writer, [given what other stages owe](#stream-127-unwinding-and-startup) |
 | [131](#stream-131-the-claim-for-webassembly) | Prove that a WebAssembly link by Bald is correct. [The claim](wasm-link-claim.md) and its stages are stated, and the order in which Bald reads files is proved. Its [ELF part](#stream-122-selection) is the visibility of names, which is proved for names with a definition and without a version. Versions and version scripts come next | Paused |
 | [132](#stream-132-the-claim-in-lld-mode) | Extend the ELF claim to LLD mode, which Bald uses by default | Now |
 | [133](#stream-133-proofs-that-keep-passing) | Keep every proof passing on `main`, repair those that no longer match Bald and make them last | Now |
@@ -1572,7 +1572,7 @@ fork now translates most of what they use, including closures that hold borrows.
 | 85 | Addresses, segments and symbol values | [Proved](aeneas.md): the LOADs and addresses of a default layout (`bald-layout-segments`, `bald-layout-builtin-step::plain`), also in the terms of `Addressed` (`LoadStage`); the values of symbols in copied and merged sections (`bald-layout-assign-symbols`), and of each kind of global (`bald-layout-assign-values`); the thread-local block (`TlsStage`). Left: the [open parts](#open-parts-of-stream-85) |
 | 86 | Relocation scan: GOT, PLT and TLS slots | `bald-reloc-scan-x86-64-classes`, then `bald-reloc-scan-x86-64` |
 | 87 | Relocated section contents | **Finished.** [The theorem](link-reference.md#relocated-contents) and [what it assumes](#stream-10-rust-equivalence). Its part of `Faithful.apart` is in the assumption about the writer, since `run_fresh` and `JobWriter::run` write through raw pointers |
-| 88 | Unwind records and `.eh_frame_hdr` | **Finished.** `UnwindClaim` is proved from `Supplied` ([theorem](aeneas.md#small-crates-from-one-catalog)), and `sizes`, `Records`, `Stored` and `Writer` from what the stages read and how they call each other (`FrameJoined`, `FrameHeadless`, `FrameOrdinary`, `FrameBare`). [What it assumes](#stream-10-rust-equivalence) is mainly what layout passes on (`Passed`) and what both stages read from the inputs (`Read`, `Serves`) |
+| 88 | Unwind records and `.eh_frame_hdr` | **Finished**, but [without an example](#stream-127-unwinding-and-startup) for the claim. `UnwindClaim` is proved from `Supplied` ([theorem](aeneas.md#small-crates-from-one-catalog)), and `sizes`, `Records`, `Stored` and `Writer` from what the stages read and how they call each other (`FrameJoined`, `FrameHeadless`, `FrameOrdinary`, `FrameBare`). [What it assumes](#stream-10-rust-equivalence) is mainly what layout passes on (`Passed`) and what both stages read from the inputs (`Read`, `Serves`) |
 | 89 | Headers, symbol tables and the written file | **Finished.** [The theorem](aeneas.md#headers-of-an-ordinary-elf-file) and [what it assumes](#stream-10-rust-equivalence). Its part of `Faithful.apart` is `HeaderStage.leaves`: these writers change only `headerZone` and the end of the file |
 | 90 | From arguments to the inputs and options of a link | `bald-args-parser`, `bald-args-build-elf`, then `bald-elf-driver-inputs` |
 
@@ -3501,6 +3501,10 @@ Prove `UnwindClaim` of [stream 120](claim-stages.md#unwinding) about Bald: the r
 kind of x86-64 output. Then the table of resolvers that a static program runs. Stream 88 has static programs at a fixed address, `write_eh_frame` and links with
 65,536 or more records. Its theorems are reused and made more general.
 
+Paused since 2026-12-30. Everything is on `main`, and no branch is needed. Eight older theorems of stream 88 stay on the [list of those without an example](../verification/aeneas/without-example.tsv): `claim`, `bare`, `marked`,
+`unindexed`, `joined`, `ordinary`, `sizes` and `shipped`. They speak of the stages of `BaldStage`, so an example needs a whole link with unwind records for which `Placed` holds. `UnwindBald.claim` is meant to replace them, so
+nobody has to build that link.
+
 **Proved:** [how the claim finds the records](claim-stages.md#unwinding) that a file has, the search table that Bald writes (`FrameTable`), [the record for the PLT](aeneas.md#small-crates-from-one-catalog) (`PltRecord`), the room for the search table (`FrameRoom`), the slots of indirect
 functions (`IpltSlots`), that their stubs jump through them (`IpltJump`), the PLT with its words and relocations (`PltWriter`), and what Bald writes for a record with any number of relocations (`FrameWritten`). Bald collects from an input section
 exactly the records that the Lean linker reads, for any headers and relocations (`FrameAny.section_exact`), a small link keeps exactly those whose code it keeps, each with its own header (`FrameMany.serial`), as does `collect_with_policy` for links of any size (`FrameAnyLink.any_link`), both read the same encoding from a header (`CieAgrees`), and Bald reads every header that the Lean linker accepts (`CieAccepts`). [FrameWitness](../verification/aeneas/FrameWitness.lean) and
@@ -3531,17 +3535,17 @@ A zero word in the middle of an input `.eh_frame` hides the records after it fro
 linker makes that code unwindable. The Lean linker and Bald in GNU mode drop the records, and Bald warns. GNU ld warns, copies the section as it is and writes no search table. LLD 23
 [refuses the file](compatibility.md), and so does Bald in LLD mode.
 
+**The claim holds for Bald's writer** in links with at least one record, given what the other stages owe: `claim` in [UnwindBald](../verification/aeneas/UnwindBald.lean), with
+[an example](../verification/aeneas/UnwindBaldExample.lean) from the collector to a finished file with `.plt` and `.plt.sec`, and [one](../verification/aeneas/UnwindPlainExample.lean) without `--eh-frame-hdr`. [What it assumes](claim-stages.md#unwinding) stands in `Ready` and `Rest`.
+
 **Next**
-1. [FrameAll](../verification/aeneas/FrameAll.lean) proves `Lists` for the file after `write_eh_frame` from what `any_link` and the walk through the input sections give. Prove what it
-   still assumes about the layout (`Placed`, `Mapped`, functions that share no address), and that Bald keeps the functions that the claim lists (`Keeps`).
-   All of it holds together for one small static program ([FrameWholeWitness](../verification/aeneas/FrameWholeWitness.lean)).
-2. `FrameAll.lists` includes Bald's own records for the PLT. [UnwindPltLists](../verification/aeneas/UnwindPltLists.lean) proves `Lists` with the plans of the layout, and
-   [FrameFinishes](../verification/aeneas/FrameFinishes.lean) that `write_eh_frame` then only fails if a distance needs more than 32 bits.
-   [UnwindPltExample](../verification/aeneas/UnwindPltExample.lean) takes one link with `.plt` and `.plt.sec` from the collector to the claim about the finished file.
-   `FrameReused.plt_prepared` gives what they assume about the plans (`FrameRights.Plt`) from a call of `prepare`, once the layout has settled. `settle` in `bald-layout-settle` sees to
-   that. Aeneas doesn't translate it yet, since it calls a function that changes its arguments (157 has a reduced program).
+1. Prove `Ready` from the other parts of Bald: the walk and the collector (`any_link` and `FrameServed` give most of it), the layout (addresses, short distances, `Beside`), and section GC (`Walk`, that Bald
+   keeps what the claim keeps). Prove `Rest` from the writer of the headers.
+2. `FrameReused.plt_prepared` gives what `Ready` says about Bald's own records from a call of `prepare`, once the layout has settled. `settle` in `bald-layout-settle` sees to that. Aeneas doesn't translate it yet,
+   since it calls a function that changes its arguments (157 has a reduced program).
 3. The functions in the table above, first with rewrites that cost nothing.
-4. Static programs at a fixed address (149): prove `StartupTable.Calls` for the rows that Bald writes. `write_iplt` in `bald-output-synthetic` writes one for each stub, and
+4. Links without any record, with records for a PLT but no search table, or with a table of 64-bit distances. The proof leaves them out.
+5. Static programs at a fixed address (149): prove `StartupTable.Calls` for the rows that Bald writes. `write_iplt` in `bald-output-synthetic` writes one for each stub, and
    `static_ifunc::write` those of address words behind them. By `StaticIfunc.counted`, the layout has room for one row for each such word. Also prove that each `iplt_resolvers` entry is the resolver of an indirect function of the inputs, which links with a loader need, too
    (151 has their rows). Aeneas translates none of the three yet, and 157 has reduced programs: a closure for SPARC that borrows the image, a nested loop that borrows a field of a field, and
    a closure in the middle of `finish` in `bald-layout-assign-finish`, which needs more memory than the machine has.
@@ -4497,7 +4501,7 @@ Paused since 2026-12-30, when [ELF became the focus](#elf-first). This session t
 
 - **On `main`:** `startup routines`, `names of the linker` and `protection` of [stream 126](#stream-126-contents) follow from what the layout stage states and from the assumptions that each theorem names. That Bald's layout
   meets that stage is for 147 and 156. For static programs, what `.rela.iplt` has to hold (`StartupTable.Calls`) gives `startup relocations`, `written words` and `resolvers`. For the PLT, the unwind records that Bald adds are
-  right once the layout has settled. That Bald writes such a table and settles the layout is not proved ([stream 127](#stream-127-unwinding-and-startup), "Next" 2 and 4).
+  right once the layout has settled. That Bald writes such a table and settles the layout is not proved ([stream 127](#stream-127-unwinding-and-startup), "Next" 2 and 5).
 - **Waits for the Aeneas fork** (157 has a reduced program or a command for each), in this order: `write_iplt` in `bald-output-synthetic` and `static_ifunc::write` in `bald-output-dyn`, which give `StartupTable.Calls`; `finish` in
   `bald-layout-assign-finish`, which gives `ResolverHome.own` for each resolver; `settle` in `bald-layout-settle`, which gives `FrameReused.Settled`; `gnu_value` and `table_value` in `bald-layout-linker-names`, for `__rela_iplt_start` and `__rela_iplt_end`.
 - **Next after that:** `write_gaps` in `bald-output-code-fill` ([stream 126](#stream-126-contents), 6), and the hole in the claim (7 there).

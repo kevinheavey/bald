@@ -322,7 +322,7 @@ theorem Both.writes (h : Both p q) (par : bald_par.Par) (preserve : Bool) (files
     | ok v => exact fun _ => ⟨v,rfl⟩
     | error _ => intro this; simp at this
   have sum : (ps.map FrameImage.Piece.size).sum = 48 := by decide +kernel
-  obtain ⟨after,body,table,n,ran,size,placed,zeros,perm,strict,isN,result⟩ := FrameFinishes.finishes (preserve := preserve) (given par files (some q)) ⟨rfl,rfl,rfl⟩ rfl places
+  obtain ⟨after,body,table,n,ran,size,placed,zeros,perm,strict,isN,result⟩ := FrameFinishes.finishes (preserve := preserve) (given par files (some q)).fits ⟨rfl,rfl,rfl⟩ rfl places
     (fun i off f p x y => FrameResized.source (sources i off f p x y)) (by rw [sum]; change 48 ≤ 108; decide) h.chain (rs := [b,a])
     (.cons ⟨pb,by rw [lb]; decide,by rw [atb,lb,long_]; decide⟩ (.cons ⟨pa,by rw [la]; decide,by rw [ata,la,long_]; decide⟩ .nil))
     (frames := 0x2000#u64) rfl (by change ((FrameFinishes.rows 0x2000 ps [b,a]).map _).Nodup; rw [rows]; decide) (by change (FrameFinishes.rows 0x2000 ps [b,a]).length = 3; rw [rows]; rfl) (by change 3 < 2^32; decide)
@@ -337,6 +337,7 @@ theorem Both.writes (h : Both p q) (par : bald_par.Par) (preserve : Bool) (files
       intro r m
       simp only [List.mem_cons,List.not_mem_nil,or_false] at m
       rcases m with rfl | rfl | rfl <;> exact ⟨near (by decide),near (by decide)⟩)
+  replace zeros := zeros (given par files (some q)).zero
   refine ⟨after,ran,?_⟩
   change (FrameFinishes.values table).Perm (FrameFinishes.rows 0x2000 ps [b,a]) at perm
   rw [rows] at perm
@@ -466,9 +467,9 @@ theorem plt_whole (par : bald_par.Par) (preserve : Bool) (files : Slice bald_out
     obtain ⟨lt,rfl⟩ := List.getElem?_eq_some_iff.mp h
     exact FrameCopied.byte_at _ k lt
   obtain ⟨la,lb⟩ := h.lens
-  obtain ⟨l,long,lists_⟩ := UnwindPltLists.plt_lists (given par files (some q)) FrameWrittenWitness.linked ⟨rfl,rfl,rfl⟩ rfl inputs result ne (h.records f result.made same size)
+  have lists_ := UnwindPltLists.plt_lists (FrameBody.left (given par files (some q)) (by change 0x2070+4 < _; decide) ran (FrameBody.has file _ _ _ _)) FrameWrittenWitness.linked ⟨rfl,rfl,rfl⟩ rfl inputs result ne (h.records f result.made same size)
     ⟨by rw [size]; change 108 = 52+(q.len.val+(p.len.val+0)); omega,by rw [count]; rfl⟩ passed rfl (by change 108 < _; decide) (by change 3 < _; decide)
-    (by change 0x2000+0+108 < _ ∧ 0x2070+4 < _; decide) ran file (mapped own facts quiet)
+    (by change 0x2000+0+108 < _; decide) (mapped own facts quiet)
     (by
       intro _ x mem named
       rw [UnwindKeep127.Example.present f x mem named]
@@ -481,7 +482,7 @@ theorem plt_whole (par : bald_par.Par) (preserve : Bool) (files : Slice bald_out
       · exact absurd named (by change ¬ SystemLink.Frames.named FrameRightsWitness.code = true; decide)
       · exact ⟨_,List.mem_singleton_self _,rfl,walk⟩)
     few (by decide +kernel) (h.beside f)
-  exact ⟨eh,by_,p,q,f,after,l,run,frags,passed,h,ran,opened,file,FrameWholeWitness.described,long,lists_⟩
+  exact ⟨eh,by_,p,q,f,after,_,run,frags,passed,h,ran,opened,file,FrameWholeWitness.described,by simp,lists_⟩
 
 #print axioms plt_whole
 end UnwindPltExample
