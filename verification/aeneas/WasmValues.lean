@@ -1,10 +1,9 @@
 import LebPut
+import WasmValueOf
 import WasmValueTypes
 import WasmLinkTablesTypes
 
-/-! Bald packs a value type into 32 bits. `value` says which type of the
-reference such a number stands for, and the writers append the reference's
-encoding of it. -/
+/-! Bald's writers append the reference's encoding of a value type. -/
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
 set_option linter.unusedSimpArgs false
@@ -13,30 +12,12 @@ open Aeneas Aeneas.Std Result bald_wasm_value_types LinkBytes
 open WasmLink (ValType GlobalType)
 namespace WasmValues
 
-/-- The signed heap type above bit 9. -/
-def heap (ty : Std.U32) : Int := (ty.val / 512 : Nat) - 64
-
-/-- The reference's type for a packed one. -/
-def value (ty : Std.U32) : ValType :=
-  match ty.val % 256 with
-  | 0x7f => .i32
-  | 0x7e => .i64
-  | 0x7d => .f32
-  | 0x7c => .f64
-  | 0x7b => .v128
-  | 0x63 => .ref true (heap ty)
-  | 0x64 => .ref false (heap ty)
-  | c => .ref true ((c : Int) - 128)
-
 /-- What the reader makes: a one-byte type, or a reference with its heap
 type. A nullable reference to an abstract type is always the one byte. -/
 def Packed (ty : Std.U32) : Prop :=
   (0x7b ≤ ty.val % 256 ∧ ty.val % 256 ≤ 0x7f) ∨ (0x69 ≤ ty.val % 256 ∧ ty.val % 256 ≤ 0x74) ∨
     (ty.val % 256 = 0x63 ∧ 0 ≤ heap ty) ∨
     (ty.val % 256 = 0x64 ∧ (0 ≤ heap ty ∨ -23 ≤ heap ty ∧ heap ty ≤ -12))
-
-/-- Bit 8 says whether a global is mutable. -/
-def global (ty : Std.U32) : GlobalType := ⟨value ty,ty.val / 256 % 2 = 1⟩
 
 theorem low (ty : Std.U32) : (UScalar.cast .U8 ty).val = ty.val % 256 := by
   rw [UScalar.cast_val_eq]; rfl

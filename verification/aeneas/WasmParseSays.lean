@@ -1,5 +1,5 @@
 import WasmParseWhole
-import WasmLinkSays
+import PlainObject
 
 /-! What Bald's object says, in plain Lean. -/
 open Aeneas Aeneas.Std Result bald_wasm_parse LinkBytes
@@ -12,57 +12,14 @@ variable {σ : Type} [Foreign σ] [Calls σ]
 
 /-! ## Reading Bald's records -/
 
-def kindOf (k : Std.U8) : SymbolKind :=
-  match k.val with | 0 => .func | 1 => .data | 2 => .global | 3 => .section_ | 4 => .tag | _ => .table
+plain_object fun (o : Object) (c : Part) => ((listed o.relocations).drop c.relocs.start.val).take (c.relocs.end.val - c.relocs.start.val)
 
 theorem kindOf_code (k : SymbolKind) : kindOf (code k) = k := by cases k <;> rfl
-
-def fixup (r : Reloc) : Fixup :=
-  { offset := r.offset.val, kind := r.kind.val, target := if r.kind = 6#u8 then .type r.index.val else .symbol r.index.val, addend := r.addend.val }
 
 theorem fixup_is {r : Reloc} {f : Fixup} (h : Is r f) : fixup r = f := by
   obtain ⟨a,b,c,d⟩ := h
   unfold fixup
   rw [a,b,← c,d]
-
-/-- The chunk and those of the records that are its own. -/
-def plainChunk (rel : Relocations) (c : Part) : WasmLink.Plain.Chunk where
-  bytes := bytes c.bytes.val
-  fixups := (((listed rel).drop c.relocs.start.val).take (c.relocs.end.val - c.relocs.start.val)).map fixup
-  align := UScalar.val (ty := .U8) c.alignment_and_flags % 128
-  tabled := (UScalar.val (ty := .U8) c.alignment_and_flags).testBit 7
-  retain := c.retain
-  threadLocal := c.tls
-  grouped := c.grouped
-  discarded := c.discarded
-
-def plainSymbol (s : Symbol) : WasmLink.Plain.Symbol :=
-  { kind := kindOf s.kind, flags := s.flags.val, index := s.index.val, offset := s.offset.val, size := s.size.val, «name» := named s.name }
-
-def plainImport (item : Std.U32 → WasmLink.External) (i : Import) : WasmLink.Import := { module := named i.module, «name» := named i.name, item := item i.ty }
-
-def plainPart (e : Member) : WasmLink.Part :=
-  match e.1 with | .Function => .func e.2.val | .Custom => .custom e.2.val | _ => .data e.2.val
-
-def said (o : Object) : WasmLink.Plain.Object where
-  functionImports := o.imports.val.map (plainImport fun t => .func t.val)
-  globalImports := o.globals.val.map (plainImport fun t => .global (WasmValues.global t))
-  tagImports := o.tag_imports.val.map (plainImport fun t => .tag t.val)
-  tableImports := o.tables.val.map fun i => (named i.module,named i.name)
-  tables := o.table_types.val.map fun t => ⟨WasmValues.value t.element,t.minimum.val,t.maximum.map (·.val),t.wide⟩
-  functions := o.functions.val.map (·.val)
-  tags := o.tags.val.map (·.val)
-  globalTypes := o.global_types.val.map WasmValues.global
-  code := o.code.val.map (plainChunk o.relocations)
-  data := o.data.val.map (plainChunk o.relocations)
-  globals := o.defined_globals.val.map (plainChunk o.relocations)
-  names := o.data_names.val.map named
-  strings := o.data_strings.val
-  passive := o.data_passive.val
-  symbols := o.symbols.val.map plainSymbol
-  comdats := o.comdats.val.map fun c => (named c.name,c.entries.val.map plainPart)
-  constructors := o.constructors.val.map fun c => (c.1.val,c.2.val)
-  custom := o.custom.val.map fun c => (CoreLink.named c.name,c.section.val,plainChunk o.relocations c.chunk)
 
 /-! ## Lists -/
 
@@ -157,13 +114,13 @@ def withFixups (c : Part) (fs : List Fixup) : WasmLink.Plain.Chunk where
   grouped := c.grouped
   discarded := c.discarded
 
-theorem chunk_said {rel : Relocations} {fs : List Fixup} {c c' : Part} (h : Holding rel fs c c') (small : UScalar.val (ty := .U8) c.alignment_and_flags < 128) :
-    plainChunk rel c' = withFixups c fs := by
+theorem chunk_said {o : Object} {fs : List Fixup} {c c' : Part} (h : Holding o.relocations fs c c') (small : UScalar.val (ty := .U8) c.alignment_and_flags < 128) :
+    plainChunk o c' = withFixups c fs := by
   obtain ⟨⟨s,e⟩,-,records⟩ := h
-  have list : (((listed rel).drop c'.relocs.start.val).take (c'.relocs.end.val - c'.relocs.start.val)).map fixup = fs := by
+  have list : (((listed o.relocations).drop c'.relocs.start.val).take (c'.relocs.end.val - c'.relocs.start.val)).map fixup = fs := by
     have := map_same (f := fixup) (g := id) (fun _ _ => fixup_is) records
     simpa using this
-  unfold plainChunk withFixups
+  unfold plainChunk recordsOf withFixups
   rw [list,e]
   obtain ⟨a,fe,bits⟩ := flagged_meta (fs.any (tabled ·.kind)) c
   rw [fe]
@@ -171,10 +128,10 @@ theorem chunk_said {rel : Relocations} {fs : List Fixup} {c c' : Part} (h : Hold
   simp only [b1,b2]; rfl
 
 /-- A chunk that has no relocations. -/
-theorem fresh_said {rel : Relocations} {c : Part} {at_ : Nat} {w : ByteArray} (h : Fresh c at_ w) : plainChunk rel c = { bytes := w, fixups := [] } := by
+theorem fresh_said {o : Object} {c : Part} {at_ : Nat} {w : ByteArray} (h : Fresh c at_ w) : plainChunk o c = { bytes := w, fixups := [] } := by
   obtain ⟨e,-,b⟩ := h
   rw [e]
-  unfold plainChunk
+  unfold plainChunk recordsOf
   simp only [b]
   simp
 
@@ -252,10 +209,10 @@ theorem symbol_said {n : WasmLink.Numbered} {file : ObjectFile} {numbers : List 
 
 /-! ## Lists of chunks -/
 
-theorem chunks_said {γ : Type} {T : γ → _root_.Array Fixup → WasmLink.Plain.Chunk} {rel : Relocations} {cs : List Part} {ws : List γ}
+theorem chunks_said {γ : Type} {T : γ → _root_.Array Fixup → WasmLink.Plain.Chunk} {o : Object} {cs : List Part} {ws : List γ}
     (one : List.Forall₂ (fun c w => UScalar.val (ty := .U8) c.alignment_and_flags < 128 ∧ ∀ fs, withFixups c fs.toList = T w fs) cs ws) :
-    ∀ {fs : List (_root_.Array Fixup)} {cs' : List Part}, List.Forall₂ (fun (c : Part × _root_.Array Fixup) c' => Holding rel c.2.toList c.1 c') (cs.zip fs) cs' →
-      cs'.map (plainChunk rel) = (ws.zip fs).map fun x => T x.1 x.2 := by
+    ∀ {fs : List (_root_.Array Fixup)} {cs' : List Part}, List.Forall₂ (fun (c : Part × _root_.Array Fixup) c' => Holding o.relocations c.2.toList c.1 c') (cs.zip fs) cs' →
+      cs'.map (plainChunk o) = (ws.zip fs).map fun x => T x.1 x.2 := by
   induction one with
   | nil => intro fs cs' h; rw [List.zip_nil_left] at h; cases h; rfl
   | cons c _ ih =>
@@ -376,7 +333,7 @@ theorem zip_parts {α β : Type} (l : List (α × β)) : (l.map (·.1)).zip (l.m
 theorem import_said {f : Std.U32 → WasmLink.External} {i : Import} {w : WasmLink.Import} (h : Imported (fun t e => e = f t) i w) : plainImport f i = w := by
   obtain ⟨x,y,z⟩ := h
   unfold plainImport
-  rw [x,y,show f i.ty = w.item from z.symm]
+  rw [show nameOf i.module = w.module from x,show nameOf i.name = w.name from y,show f i.ty = w.item from z.symm]
 
 theorem table_said {t : bald_wasm_types.table_type.TableType} {w : WasmLink.TableType} (h : TableHeld t w) :
     (⟨WasmValues.value t.element,t.minimum.val,t.maximum.map (·.val),t.wide⟩ : WasmLink.Plain.Table) = ⟨w.element,w.limits.min,w.limits.max,w.limits.wide⟩ := by
@@ -408,7 +365,7 @@ theorem split_last {α β : Type} {R : α → β → Prop} {x : α} {l : List α
     exact ⟨_ :: front,y,rfl,.cons one f,last⟩
 
 theorem indirect_said (i : Std.U32) : plainSymbol (indirect i) = ⟨.table,0x90,i.val,0,0,"__indirect_function_table"⟩ := by
-  have : named bald_wasm_types.table_type.INDIRECT = "__indirect_function_table" := by decide +kernel
+  have : nameOf bald_wasm_types.table_type.INDIRECT = "__indirect_function_table" := by decide +kernel
   unfold plainSymbol indirect
   rw [this]; rfl
 
@@ -455,13 +412,13 @@ theorem omits_said {file : ObjectFile} {ss : _root_.Array WasmLink.Section} {o :
     cases is
     refine none_ _ (List.getElem_mem lt) (by rw [one.kind,kind]; rfl) (importsIn_once _ _ at_ found)
 
-theorem customs_said {rel : Relocations} {numbers : List Nat} {cs : List WasmLink.Custom} {fs : List (_root_.Array Fixup)} (up : numbers.Pairwise (· < ·))
+theorem customs_said {o : Object} {numbers : List Nat} {cs : List WasmLink.Custom} {fs : List (_root_.Array Fixup)} (up : numbers.Pairwise (· < ·))
     (l1 : numbers.length = cs.length) (l2 : fs.length = cs.length) {old new : List CustomPart}
     (first : List.Forall₂ (fun (k : CustomPart) (c : Nat × WasmLink.Custom) => k.section.val = c.1 ∧ CoreLink.named k.name = c.2.name ∧ Fresh k.chunk 0 c.2.data) old
       ((numbers.zip cs).filter (keeps ·.2)))
     (then_ : List.Forall₂ (fun c c' : CustomPart => c' = { c with chunk := c'.chunk } ∧ ∃ (i : Nat) (f : _root_.Array Fixup), numbers[i]? = some c.section.val ∧
-      fs[i]? = some f ∧ Holding rel f.toList c.chunk c'.chunk) old new) :
-    new.map (fun c => (CoreLink.named c.name,c.section.val,plainChunk rel c.chunk)) =
+      fs[i]? = some f ∧ Holding o.relocations f.toList c.chunk c'.chunk) old new) :
+    new.map (fun c => (CoreLink.named c.name,c.section.val,plainChunk o c.chunk)) =
       ((numbers.zip (cs.zip fs)).filter fun x => WasmLink.Plain.keeps x.2.1.name).map fun x => (x.2.1.name,x.1,WasmLink.Plain.chunk x.2.1.data x.2.2) := by
   have all_ : (numbers.zip cs) = (numbers.zip (cs.zip fs)).map fun x => (x.1,x.2.1) := by
     refine List.ext_getElem (by simp; omega) fun i a b => ?_
@@ -551,11 +508,12 @@ theorem object_says {path nm : String} {b : Slice Std.U8} {file : ObjectFile} (h
     · rw [show o2' = o2 from h,chunks0,names0,strings0,e,_root_.Array.toList_map,← d2]
       exact unnamed_said d1
   have rel : o.relocations = o4.relocations := congrArg (·.relocations) e5
-  have said_data : o.data.val.map (plainChunk o.relocations) =
+  have said_data : o.data.val.map (plainChunk o) =
       ((raw_.module.data.toList.zip raw_.segments.toList).zip raw_.data.toList).map fun x => WasmLink.Plain.segment x.1.1 x.1.2.marked x.2 := by
-    rw [rel,show o.data = o4.data from congrArg (·.data) e5]
+    rw [show o.data = o4.data from congrArg (·.data) e5]
     refine chunks_said (T := fun (x : WasmLink.Data × WasmLink.Segment) fs => WasmLink.Plain.segment x.1 x.2.marked fs) segs.chunks ?_
     have := relocs.data
+    rw [← rel] at this
     rw [show o3.data = o2'.data from congrArg (·.data) e3] at this
     exact this
   -- The symbols, of which the last may be Bald's own.
@@ -619,7 +577,7 @@ theorem object_says {path nm : String} {b : Slice Std.U8} {file : ObjectFile} (h
     tableImports := by
       change o.tables.val.map _ = _
       rw [f4,begun.imports.2.2.2]
-      exact map_same (fun a b h => by obtain ⟨x,y,-⟩ := h; rw [x,y]) held.imports.tables
+      exact map_same (fun a b h => by obtain ⟨x,y,-⟩ := h; exact Prod.ext x y) held.imports.tables
     tables := by
       change o.table_types.val.map _ = _
       rw [f5,begun.table_types,List.map_append,List.map_append,map_same (fun _ _ h => table_said h) (table_imports held.imports.tableTypes),
@@ -640,9 +598,10 @@ theorem object_says {path nm : String} {b : Slice Std.U8} {file : ObjectFile} (h
       rw [← g2,List.map_map]
       exact map_same (fun a b h => h) g1.types
     code := by
-      change o.code.val.map (plainChunk o.relocations) = _
-      rw [rel,show o.code = o4.code from congrArg (·.code) e5]
+      change o.code.val.map (plainChunk o) = _
+      rw [show o.code = o4.code from congrArg (·.code) e5]
       have := relocs.code
+      rw [← rel] at this
       rw [show o3.code = m.code from (congrArg (·.code) e3).trans ((seg (·.code) (fun _ _ _ => rfl)).trans ((congrArg (·.code) e2).trans
         ((congrArg (·.code) customs.same).trans begun.own.2.2)))] at this
       have one := c1.imp fun c w h => fresh_filled h
@@ -656,7 +615,7 @@ theorem object_says {path nm : String} {b : Slice Std.U8} {file : ObjectFile} (h
       change _ = ((raw_.module.data.toList.zip (raw_.segments.map (·.marked)).toList).zip raw_.data.toList).map _
       rw [_root_.Array.toList_map,List.zip_map_right,List.zip_map_left,List.map_map]; rfl
     globals := by
-      change o.defined_globals.val.map (plainChunk o.relocations) = _
+      change o.defined_globals.val.map (plainChunk o) = _
       rw [f9,begun.globals.2.2]
       change _ = raw_.module.globals.toList.map _
       rw [← g2,List.map_map]
@@ -664,7 +623,7 @@ theorem object_says {path nm : String} {b : Slice Std.U8} {file : ObjectFile} (h
     «names» := by
       change o.data_names.val.map _ = (raw_.segments.map (·.marked)).toList.map _
       rw [show o.data_names = o2'.data_names from (congrArg (·.data_names) e5).trans ((congrArg (·.data_names) relocs.same).trans (congrArg (·.data_names) e3)),
-        segs.named_,_root_.Array.toList_map,List.map_map]
+        show o2'.data_names.val.map nameOf = _ from segs.named_,_root_.Array.toList_map,List.map_map]
       exact List.map_congr_left fun w _ => (WasmLink.Plain.marked_segment w).1.symm
     strings := by
       change o.data_strings.val = (raw_.segments.map (·.marked)).toList.map _
@@ -713,10 +672,11 @@ theorem object_says {path nm : String} {b : Slice Std.U8} {file : ObjectFile} (h
     ordered := ⟨by rw [count]; exact _root_.Array.length_toList,up⟩
     custom := by
       change o.custom.val.map _ = _
-      rw [rel,show o.custom = o4.custom from congrArg (·.custom) e5]
+      rw [show o.custom = o4.custom from congrArg (·.custom) e5]
       have first := customs.custom
       rw [rows_] at first
       have then_ := relocs.custom
+      rw [← rel] at then_
       rw [show ({ o3 with code_ref_funcs := false, custom_type_relocs := false } : Object).custom = o3.custom from rfl,custom0] at then_
       exact customs_said up count (show raw_.custom.toList.length = raw_.module.customs.toList.length by simpa using good.custom) first
         (then_.imp fun c c' h => ⟨h.1,by obtain ⟨-,i,f,a,b,d⟩ := h; exact ⟨i,f,(customs_ _ _).mp a,show raw_.custom.toList[i]? = some f by simpa using b,d⟩⟩) }⟩
