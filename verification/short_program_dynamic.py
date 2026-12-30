@@ -166,8 +166,8 @@ class Links:
         """What the proof about requests assumes of the inputs holds for the file, if the checker of the detailed description finds places in it."""
         if self.test.agree and words[0] == "ld.bfd":
             answer = run(self.test.agree, "--file", path, *words, cwd=self.d, ok=False).stdout.strip()
-            # The description has the names of --defsym in a file of their own, and the proof leaves them out.
-            assert (answer.startswith("otherwise: objects") if any("defsym" in w for w in words) else answer == "alike") or answer.startswith("unknown"), (path, answer, words)
+            # The description has the names of --defsym in a file of their own, and the Lean linker the note of --package-metadata. The proof leaves these out.
+            assert (answer.startswith("otherwise: objects") if any("defsym" in w or "package-metadata" in w for w in words) else answer == "alike") or answer.startswith("unknown"), (path, answer, words)
             self.answers[answer.split(":")[0]] += 1
 
     def provider(self, *options, directory="lib", flags=()):
@@ -182,13 +182,13 @@ class Links:
             (place / "libprovider.so").symlink_to("libprovider.so.1")
         return made
 
-    def program(self, name, *options, flags=(), directory="lib"):
+    def program(self, name, *options, flags=(), directory="lib", linkers=None):
         """A program for the library. It returns 7 if all is as it should be."""
         self.compile(f"{name}.o", "program.c", *flags)
         def each(linker):
             place = self.d / f"{directory}-{linker}"
             return [f"-L{place}", "-lprovider", f"-Wl,-rpath,{place}"]
-        made = self.make(name, "gcc", *options, f"{name}.o", each=each)
+        made = self.make(name, "gcc", *options, f"{name}.o", each=each, linkers=linkers)
         for path, _ in made.values():
             for environment in ({}, {"LD_BIND_NOW": "1"}):
                 status = run(path, ok=False, env={**os.environ, **environment}).returncode
@@ -606,6 +606,12 @@ int one(int) __attribute__((ifunc("choose"))); extern int other(int) __attribute
     for more in (["-z", "execstack"], ["--version-script=strange.map"], ["--icf=all"], ["-T", "x"], ["--filter=x"]):
         p = run(test.main, "--command", path, *words, *more, cwd=d, ok=False)
         assert p.returncode, (more, p.stdout)
+    # Options that change the order, what the linker prints, or what no loader reads. The first ones are in the default commands of distributions. LLD doesn't know all of them.
+    quiet = ("--sort-common,--warn-common,--no-warn-execstack,--no-warn-rwx-segments,--print-gc-sections,--print-memory-usage,--no-keep-memory,--cref,--no-relax,--emit-relocs",
+             "--sort-common=descending,--sort-section=alignment,--package-metadata={}")
+    for i, options in enumerate(quiet):
+        links.make(f"quiet{i}", "gcc", "-shared", "lib.o", script, f"-Wl,{options}", linkers={"bfd", "bald"})
+        links.program(f"quiet-program{i}", f"-Wl,{options}", linkers={"bfd", "bald"})
     replaced_storage(links, d)
 
 

@@ -4,7 +4,7 @@
 programs that a dynamic loader starts and to shared libraries, for x86-64. The description of the program's own sections stays the same:
 contents, access, constructors, unwinding. New are the names that another file can define.
 
-It reaches 1,543 lines of code and 500 of comments, static programs included.
+It reaches 1,544 lines of code and 500 of comments, static programs included.
 
 **It is tested, and only parts are proved.** No theorem says yet that the [detailed description](link-claim.md) implies it or that its checker is sound. What is proved so far:
 
@@ -90,10 +90,11 @@ These are the conditions besides the detailed description. A file that breaks on
 | `Agree.addresses` | The conditions `flat`, `complete`, `entries` and `low` of [ShortConditions](../verification/ShortConditions.lean) for programs without a loader. Constants are never written or run, and only the inputs have thread-local data. | The same as there. |
 
 The checker of the detailed description prints the first three as `unusual`, and [ShortAgreeMain](../verification/ShortAgreeMain.lean) tests the others with `--file`.
-For the 535 compiler commands of `link_reference_covered.py --dynamic`, in C, C++ and Rust, the checker accepts 1,441 files of GNU ld, LLD and Bald in GNU mode, and none breaks one of the
-first three. The others hold for 744 of the 1,052 files of GNU ld and Bald.
-For 60, the description has no meaning for the command or the proof leaves it out: 36 have `extern "C++"` in a version script, 20 a `-z` option such as `muldefs`, and 4 `--defsym`, whose names
-the description has in a file of their own. The program can't test the other 248: for 232 the short rules leave out an option such as `--sort-common`, for 11 the checker finds no places, and 5 the Lean linker refuses.
+For the 535 compiler commands of `link_reference_covered.py --dynamic`, in C, C++ and Rust, the checker accepts 1,453 files of GNU ld, LLD and Bald in GNU mode, and none breaks one of the
+first three. The others hold for 908 of the 1,052 files of GNU ld and Bald.
+For 72, the description has no meaning for the command or the proof leaves it out: 44 have `extern "C++"` in a version script, 20 a `-z` option such as `muldefs`, 4 `--defsym`, whose names
+the description has in a file of their own, and 4 `--package-metadata`, whose note the Lean linker has in one. The program can't test the other 72: for 56 the short rules leave out an option such as
+`--exclude-libs`, for 11 the checker finds no places, and 5 the Lean linker refuses.
 
 The work on the proof shows where the detailed description is too weak. It accepted these files, which glibc 2.39 can't run or runs wrongly:
 
