@@ -98,7 +98,7 @@ theorem written {par : bald_par.Par} {file file' : Slice Std.U8} {objects : Slic
     (run : metadata.set_tls_alignment par file objects p d f record = ok (r,file')) :
     file' = file ∧ ¬Room p d f file.val.length ∨ ∃ at_ : Std.Usize, ∃ alignments : List Std.U64, ∃ s old c, Word p d f at_.val ∧ at_.val+4 ≤ file.val.length ∧
       bald_par.each asks (p.placements.val.zip objects.val) = ok alignments ∧ s.val = alignments ∧ UScalar.val old = LeFields.word file.val at_.val ∧
-      bald_pe_tls_alignment.characteristics old s = ok c ∧ file'.val = LeFields.set file.val at_.val c := by
+      bald_pe_image_metadata.bald_pe_tls_alignment.characteristics old s = ok c ∧ file'.val = LeFields.set file.val at_.val c := by
   unfold metadata.set_tls_alignment at run
   obtain ⟨s0,h0,run⟩ := bound run
   obtain rfl := YieldLoop.same_value h0
