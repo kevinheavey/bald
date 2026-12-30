@@ -327,7 +327,7 @@ private theorem holds (s : std.collections.hash.set.HashSet (Slice Std.U8)) (n :
   simpa using std.collections.hash.set.HashSet.contains.spec (Shared0T.Insts.CoreBorrowBorrow (Slice Std.U8)) (Slice.Insts.CoreCmpEq core.cmp.EqU8) s n id
     (fun _ _ => rfl) (fun x => compares x n)
 
-private theorem listed_ (xs : List (Slice Std.U8)) :
+theorem listed_ (xs : List (Slice Std.U8)) :
     (std.collections.hash.set.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAK (Slice Std.U8)).Yields xs xs := by
   induction xs with
   | nil => exact .nil rfl

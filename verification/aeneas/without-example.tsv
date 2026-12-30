@@ -25,8 +25,6 @@ macho	macho-driver-selection	MachoLoadLink	MachoLoadLink.mixed_is	141
 macho	macho-driver-selection	MachoShadow	MachoShadow.firsts_are	141
 macho	macho-driver-selection	MachoShadow	MachoShadow.hides_is	141
 macho	macho-dylib	MachoDylibRead	MachoDylibRead.read_dylib_ok	150
-macho	macho-exports	MachoOfferList	MachoOfferList.collected	152
-macho	macho-exports	MachoOfferStage	MachoOfferStage.listed	152
 macho	macho-fat	MachoFatChoice	MachoFatChoice.choose_reference	150
 macho	macho-finish-dyld	MachoSlotStage	MachoSlotStage.pointers_right	152
 macho	macho-init-offsets	MachoStartStage	MachoStartStage.initializers_right	152
