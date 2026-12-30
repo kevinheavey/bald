@@ -106,10 +106,11 @@ theorem targeted : ∃ out w, file_targets finds files 1#u32 words () recorded (
     simp [leads,TargetRows.home,global,files_,SymbolEdge.homeOf,symbols_are,symbol,SymbolEdge.home]
 
 /-- Another cache gives the same table. -/
-theorem agreed : ∀ out, file_targets finds files 1#u32 words () recorded (Slice.new _) blank = ok out →
+theorem agreed : ∃ out, file_targets finds files 1#u32 words () recorded (Slice.new _) blank = ok out ∧
     file_targets finds files 1#u32 words () recorded other blank = ok out := by
-  intro out run
+  obtain ⟨out,run⟩ := ran
   obtain ⟨out',run'⟩ := ran'
+  refine ⟨out,run,?_⟩
   rw [run']
   exact congrArg ok (SameTargets.tables_agree ⟨fun _ _ _ a b => ok_injective (a.symm.trans b),fun _ _ _ _ _ a b c d => by
     cases ok_injective (a.symm.trans b); exact ok_injective (c.symm.trans d)⟩ words (by simp [words]; scalar_tac) (honest _) (honest _) run run').symm

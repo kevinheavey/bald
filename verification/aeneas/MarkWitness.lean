@@ -1,4 +1,5 @@
 import MarkOrder
+import Evaluate
 
 /-! The assumptions of `marking_exact` can hold together. Here is a small link whose marks are a list, for which all of them are proved, and
 the marking runs on it. Section 1 is pinned and refers to 2. The unwind record of 2 names 3, whose metadata names 4. Section 6 is a late root,
@@ -208,10 +209,12 @@ theorem marking_holds {m : List Id} (run : MarkOrder.marking toy pins all none_ 
     none_ pinned none_ late_ groups groups 1#usize 1#usize armed armed (fun _ h => h) false true (fun _ _ h => h) (by simp [held]) run
   simpa [none_,list] using this
 
--- It returns, with the marks that the comment at the top describes.
-#guard (match (MarkOrder.marking toy pins all none_ pinned none_ late_ groups 1#usize groups 1#usize false true []).match with
-  | .ok m => some (m.map (·.section.val))
-  | _ => none) = some [1,2,3,6,4]
+run_def last_ : MarkOrder.marking toy pins all none_ pinned none_ late_ groups 1#usize groups 1#usize false true []
+/-- It returns, with the marks that the comment at the top describes. -/
+theorem marks_five : ∃ m, MarkOrder.marking toy pins all none_ pinned none_ late_ groups 1#usize groups 1#usize false true [] = ok m ∧ m.map (·.section.val) = [1,2,3,6,4] ∧
+    held m = Least (fun a b => Kept groups.val a b ∨ follows a b) names ({s | s ∈ pinned.val ∧ kept s} ∪ {s | s ∈ late_.val}) :=
+  ⟨_,last__run,by decide,marking_holds last__run⟩
 
 #print axioms marking_holds
+#print axioms marks_five
 end MarkWitness
