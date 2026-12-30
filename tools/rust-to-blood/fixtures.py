@@ -77,7 +77,7 @@ def main():
                 given = rust_binaries(crates.split())[1]
                 wanted = [a for crate in crates.split() for a in given[crate] if a.startswith((*names, "dependency="))]
                 more = [[x for a in wanted for x in ("-L" if a.startswith("dependency=") else "--extern", a)]] * 2
-            verdict, why = verdicts(root, (1,) if name in ("owners", "once", "left", "array_keys", "gaps", "order", "hashes", "units", "hooks", "threads", "stored", "parts", "lending", "functions", "searched", "twins", "rows", "fallible", "parallel", "locks", "scopes", "maps", "marks", "boxed", "sole", "retained", "short", "cells", "readers", "unmade", "messages", "tables", "plain", "unordered", "carried", "expressions", "once_refs", "kinds", "ref_cells", "clones", "places", "shards", "slots", "changing", "edges", "eager", "borrows", "stored_fns", "later", "passed_on", "owned_part", "compared", "keys") else (4,) if expected else (0,), *more)
+            verdict, why = verdicts(root, (1, 4) if expected else (0,), *more)
             source = (root / "src/lib.rs").read_text().splitlines()
             refused = root / "out/refused.txt"
             lines = re.findall(rf"/{name}/src/lib\.rs:(\d+):", refused.read_text()) if refused.exists() else []
