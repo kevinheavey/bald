@@ -13,6 +13,21 @@ use rustc_middle::thir::{self, ExprId, ExprKind, Pat, PatKind, PatRangeBoundary}
 use rustc_middle::ty::consts::ConstExt;
 use rustc_middle::ty::{self, Ty};
 use rustc_span::Span;
+use std::collections::HashSet;
+
+/// The variables that take a reference which the matched value holds, not one to a part of it.
+fn stored_refs(pat: &Pat<'_>) -> HashSet<HirId> {
+    let mut found = HashSet::new();
+    pat.walk_always(|p| {
+        if let PatKind::Binding { mode, var, ty, .. } = &p.kind
+            && mode.0 == ByRef::No
+            && ty.is_ref()
+        {
+            found.insert(var.0);
+        }
+    });
+    found
+}
 
 /// A pattern in Blood: its text, and what else must hold.
 #[derive(Default)]
@@ -523,6 +538,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if changed && beside && place.contains('.') {
             // Blood neither takes them out of what is lent nor changes them there.
             return no(pat.span.source_callsite(), "changing a value with views in it that is a part of another one");
+        }
+        let item = place.strip_suffix(']').and_then(|p| p.rsplit_once('['));
+        if let Some((list, i)) = item.filter(|_| copy && self.tr.refers(t)) {
+            // Blood takes the views in the old item for views of its place, unless a function changes it.
+            return Ok((text, conds, format!("std.slice.fill(mut {list}[{i}..{i} + 1], {back})"), lets, changed));
         }
         Ok((text, conds, format!("{place} = {back}"), lets, changed))
     }
@@ -1135,9 +1155,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             } else {
                 atom(&header(&text))
             };
-            if self.is_view(&format!("{subject}?")) {
-                for (_, name, t, _) in &tested.binds {
-                    if t.is_ref() && (t.peel_refs().is_adt() || t.peel_refs().is_array()) {
+            let held = if self.is_place(self.peel(e)) { stored_refs(pat) } else { HashSet::new() };
+            let all = self.is_view(&format!("{subject}?"));
+            if all || !held.is_empty() {
+                for (var, name, t, _) in &tested.binds {
+                    let is = all || held.contains(var);
+                    if is && t.is_ref() && (t.peel_refs().is_adt() || t.peel_refs().is_array()) {
                         self.see_view(name);
                     }
                 }
@@ -1260,9 +1283,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 first = arm(&shown, lines, value);
                 self.vars = vars;
                 let rest = self.fresh("rest");
-                let mut lines = vec![format!("{place} = {}", self.passed(&rest, t))];
+                let whole = !(self.tr.is_copy(t) && self.tr.refers(t));
+                let mut lines = Vec::new();
+                if whole {
+                    lines.push(format!("{place} = {}", self.passed(&rest, t)));
+                }
                 lines.extend(no_(self)?);
-                second = arm(&rest, lines, value);
+                second = arm(if whole { &rest } else { "_" }, lines, value);
                 head = self.taken_whole(&place, t, pat.span)?;
             }
         }
@@ -1337,9 +1364,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let leaves = ["return", "break", "continue"].iter().any(|k| last.starts_with(k));
         let direct = matches!(pat.kind, PatKind::Variant { .. });
         if leaves && direct && tested.conds.is_empty() && rest == "_" {
+            let stored = stored_refs(pat);
             self.push(format!("let {} = {} else {}", tested.text, header(&text), braces(&lines)));
             for (b, shown) in tested.binds.iter().zip(&types) {
-                if shown.starts_with("view ") {
+                if shown.starts_with("view ") && stored.contains(&b.0) {
                     self.see_view(&b.1);
                 }
             }

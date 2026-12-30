@@ -141,7 +141,7 @@ pub struct Tr<'tcx> {
     pub sharing: std::cell::RefCell<HashMap<DefId, bool>>,
     pub pointed: Rc<OnceCell<HashSet<DefId>>>,
     taken: HashSet<String>,
-    instances: HashMap<(DefId, GenericArgsRef<'tcx>), String>,
+    pub instances: HashMap<(DefId, GenericArgsRef<'tcx>), String>,
     queue: VecDeque<(LocalDefId, GenericArgsRef<'tcx>, String)>,
     types: HashMap<(DefId, GenericArgsRef<'tcx>), R<String>>,
     pub type_text: BTreeMap<String, String>,
@@ -150,6 +150,8 @@ pub struct Tr<'tcx> {
     pub constants: BTreeMap<String, String>,
     pub constant_names: HashMap<DefId, Option<String>>,
     pub constant_types: HashMap<String, String>,
+    /// Those that are written in each function that needs them: a function can't return a list in a list.
+    pub spelled_out: HashMap<String, String>,
     /// Whether what a failed assertion says is being written.
     pub failing: bool,
     helpers: HashMap<String, String>,
@@ -202,6 +204,7 @@ impl<'tcx> Tr<'tcx> {
             constants: BTreeMap::new(),
             constant_names: HashMap::new(),
             constant_types: HashMap::new(),
+            spelled_out: HashMap::new(),
             failing: false,
             helpers: HashMap::new(),
             hashed: HashSet::new(),
@@ -252,6 +255,8 @@ impl<'tcx> Tr<'tcx> {
                 by_name.entry(name.to_string()).or_default().push(id.to_def_id());
             }
         }
+        // What this writes without a path means Blood's own.
+        self.taken.extend(["Ordering", "Option", "Result", "Vec", "Box"].map(String::from));
         for (name, ids) in by_name {
             let shared = ids.len() > 1;
             for id in ids {
@@ -464,6 +469,7 @@ impl<'tcx> Tr<'tcx> {
             || matches!(sig.output().kind(), ty::Closure(..) | ty::FnDef(..))
             || sig.inputs().iter().any(|&t| {
                 self.closure_lends(t)
+                    || self.closure_gives_view(t) && self.refers(sig.output())
                     || self.closure_takes_lent(t)
                     || self.closure_changes_view(t)
                     || moves_view(t)
@@ -1561,9 +1567,19 @@ impl<'tcx> Tr<'tcx> {
             if t.builtin_index().is_some_and(lists) {
                 return no(span, "a constant list of structs with lists of references");
             }
+            let nested = t.peel_refs().builtin_index().is_some_and(|item| {
+                item.walk()
+                    .filter_map(|a| a.as_type())
+                    .any(|t| t.is_ref() && t.peel_refs().builtin_index().is_some_and(|of| of != self.tcx.types.u8))
+            });
             // Blood has no constant with texts inside.
             let name = self.unique(format!("{}_const", safe(&name.to_lowercase())));
-            self.constants.insert(name.clone(), format!("\nfn {name}() -> {shown} {{\n{}\n}}\n", unsuffixed(&text)));
+            if nested {
+                self.spelled_out.insert(format!("{name}()"), unsuffixed(&text));
+            } else {
+                let made = format!("\nfn {name}() -> {shown} {{\n{}\n}}\n", unsuffixed(&text));
+                self.constants.insert(name.clone(), made);
+            }
             format!("{name}()")
         } else {
             self.constants.insert(name.clone(), format!("pub const {name}: {shown} = {}\n", unsuffixed(&text)));

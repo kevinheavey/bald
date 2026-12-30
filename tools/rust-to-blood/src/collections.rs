@@ -65,6 +65,14 @@ impl<'tcx> Tr<'tcx> {
         t.is_ref() || self.holds_view(t)
     }
 
+    /// Whether a function lists references into a tree. Blood gives a tree's items as copies, of which
+    /// no view leaves the function.
+    pub fn lists_tree(&self, sig: &ty::FnSig<'tcx>) -> bool {
+        self.adt_is(sig.output(), "Vec")
+            && self.refers(generic_first(sig.output()))
+            && sig.inputs().iter().any(|t| t.is_ref() && self.is_tree(t.peel_refs()))
+    }
+
     /// Whether a cell is in a value or in what it refers to.
     fn changes(&self, t: Ty<'tcx>) -> bool {
         t.walk().filter_map(|part| part.as_type()).any(|t| self.holds_cell(t, &mut Default::default()))

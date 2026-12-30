@@ -183,6 +183,10 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `bytemuck` reads and writes a record field by field, at the offsets that rustc gives; a record with gaps is refused | Blood shows no bytes of a struct | B, R |
 | A `for` over a hash table is translated if its body only writes one constant into items of a list | The result is the same in every order | C |
 | An entry in the value of another entry takes that value out of the outer map, and puts it back | Blood changes no map behind a view of its values | B |
+| A constant with lists in its items is written in each function that uses it | Blood takes no list of lists in a `const` or as a result | P |
+| A local list of `&str`, some of them checked in a loop, owns its texts if it is only pushed to, searched and counted | Blood takes the texts of all turns for one place. The copies don't show | P |
+| A function is also written out where it is called if its result would seem to view what ends there: an array given away in a loop, a part of what an arm finds, or copies of a tree's items | Blood ties a result to its arguments by their types | P |
+| An item that is a copyable value with views in it is changed with `fill` on a range of one | Blood takes the views in the old item for views of its place, but not across a call | P |
 
 ## Rejected alternatives
 

@@ -59,6 +59,7 @@ mod room;
 mod scopes;
 mod searched;
 mod shared;
+mod texts;
 mod threads;
 mod times;
 mod tr;

@@ -206,6 +206,19 @@ impl<'tcx> Tr<'tcx> {
         })
     }
 
+    /// Whether this is a closure or function whose result has views in it. Blood takes them for views
+    /// that end with the call, so the result of the function that runs it could not have them.
+    pub fn closure_gives_view(&self, t: Ty<'tcx>) -> bool {
+        let output = match t.peel_refs().kind() {
+            ty::Closure(_, args) => args.as_closure().sig().output().skip_binder(),
+            ty::FnDef(def, args) if self.tcx.is_mir_available(*def) => {
+                self.signature(*def, args.no_bound_vars().unwrap()).output()
+            }
+            _ => return false,
+        };
+        self.refers(output)
+    }
+
     fn closure_takes(&self, t: Ty<'tcx>, is: &dyn Fn(Ty<'tcx>) -> bool) -> bool {
         match t.peel_refs().kind() {
             ty::Closure(_, args) => {

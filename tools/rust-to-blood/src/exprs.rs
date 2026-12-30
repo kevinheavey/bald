@@ -604,6 +604,27 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         {
             line.push_str("[..]");
         }
+        // What an `Option` or `Result` has of a view is one.
+        if let Some((name, shown, of)) = line
+            .strip_prefix("let ")
+            .and_then(|l| l.strip_suffix('?')?.split_once(": "))
+            .and_then(|(name, l)| l.split_once(" = ").map(|(shown, of)| (name, shown, of)))
+            && shown.starts_with('(')
+            && self.views.contains(&format!("{} has a view", of.trim_start_matches("(move ").trim_end_matches(')')))
+        {
+            line = format!("let {name}: view {shown} = {of}?");
+        }
+        if let Some((name, shown)) = line.strip_prefix("let ").and_then(|l| l.split_once(": "))
+            && ["Option<view (", "Result<view ("].iter().any(|s| shown.starts_with(s))
+        {
+            self.views.insert(format!("{name} has a view"));
+        }
+        // So does the list that a call lends, and one that a variable views.
+        if let Some((_, of)) = line.strip_prefix("let ").and_then(|l| l.split_once(": [")?.1.split_once("] = "))
+            && (self.tr.lends_list(of) || self.views.contains(of))
+        {
+            line.push_str("[..]");
+        }
         if let Some((name, _)) = line.strip_prefix("let ").and_then(|l| l.split_once(": view "))
             && is_name(name)
         {
@@ -782,10 +803,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         let shown = self.tr.constant_types[&text].clone();
         let base = text.trim_end_matches("_const()").to_lowercase();
-        let mut value = text.clone();
+        let mut value = self.tr.spelled_out.get(&text).unwrap_or(&text).clone();
         if let (true, Some(item)) = (made, item) {
             let whole = self.fresh(&format!("all_{base}"));
-            self.tops.push(format!("let {whole}: {shown} = {text}"));
+            self.tops.push(format!("let {whole}: {shown} = {value}"));
             if self.tr.refers(item) {
                 // What a slice of it gives is tied to this function, and what the array gives isn't.
                 self.tables.insert(text, whole.clone());
@@ -1619,6 +1640,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     self.note_places(pat);
                     return Ok(());
                 }
+                let owns = self.lists_made_texts(var.0, t);
                 let shown = if mode.0 != rustc_ast::ByRef::No && !self.tr.by_value(t) && !t.is_ref() {
                     let inner = self.tr.ty(t, span)?;
                     if inner.starts_with('[') && matches!(t.kind(), ty::Slice(_)) {
@@ -1629,6 +1651,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 } else if t.is_ref() && t.peel_refs().is_str() && text.starts_with('"') && text.contains("${") {
                     // The text is made here, so the variable owns it.
                     "str".into()
+                } else if owns {
+                    "Vec<str>".into()
                 } else {
                     self.tr.ty(t, span)?
                 };
@@ -1658,6 +1682,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     && text.split_once('.').is_some_and(|(of, _)| self.items.contains(of));
                 let made = (part || self.items.contains(text)) && mode.1.is_not();
                 let name = if made { text.to_owned() } else { self.temp(name.as_str(), &shown, text) };
+                if owns && !made {
+                    self.see_view(&crate::texts::own_texts(&name));
+                }
                 self.same_function(text, &name);
                 if mode.1.is_not() {
                     self.fixed.insert(name.clone());
@@ -1746,7 +1773,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 };
                 let Some(item) = t.builtin_index() else { return no(span, format!("an array pattern for `{t}`")) };
                 for (i, sub) in prefix.iter().enumerate() {
-                    self.bind(sub, &format!("{base}[{i}]"), item)?;
+                    let part = if self.tr.adt_is(item, "String") && base.ends_with(']') && !self.moves(sub) {
+                        // Blood ties a text of an array in a list to the array, but not one that a function gives.
+                        format!("rs.text_at({base}[..], {i})")
+                    } else {
+                        format!("{base}[{i}]")
+                    };
+                    self.bind(sub, &part, item)?;
                 }
                 Ok(())
             }
@@ -2310,6 +2343,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             ExprKind::Borrow { arg, borrow_kind } => {
                 if matches!(borrow_kind, BorrowKind::Mut { .. }) {
                     return self.mut_place(e);
+                }
+                if self.all_of_no_bytes(*arg) {
+                    return Ok(self.no_bytes());
                 }
                 let text = self.view(*arg)?;
                 if let ty::Array(item, n) = self.et(*arg).kind()
@@ -3974,6 +4010,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             || !self.tr.recurs(def)
                 && (self.seems_lent(def, &sig, args, span)
                     || self.lends_piece(args, sig.inputs())
+                    || self.tr.lists_tree(&sig)
                     || self.reads_for_result(def, &sig, args));
         if self.expands(&sig) || self.tr.copies_text(def) || made || bound || self.lends_literal(&sig, args) {
             if self.tr.is_iterator(sig.output()) || matches!(sig.output().kind(), ty::Closure(..) | ty::FnDef(..)) {
