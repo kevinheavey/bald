@@ -347,7 +347,7 @@ def Options.gather [Disk m] (o : Options) (lax : Bool := false) : m Gathered := 
   -- Directives add options, which a job has no room for. They are read again at the end.
   let quiet := fun (j : Job) (r : Resolved) => do
     let o ← r.files.foldlM (init := {o with job := j}) fun o => fun
-      | .object f => label f.path ((f.directives.flatMap Command.splitWindows).foldlM Options.directive o)
+      | .object f => label f.path ((f.words o.bfd).foldlM Options.directive o)
       | .import _ => .ok o
     return o.job
   let rules := fun (lenient : List String) => (⟨o.start,quiet,fun path b whole => do
@@ -360,7 +360,7 @@ def Options.gather [Disk m] (o : Options) (lax : Bool := false) : m Gathered := 
   let rules := rules lenient
   let first ← if lenient.isEmpty then pure first else gatherWith rules own o.job
   let all ← Disk.lift (first.resolved.files.foldlM (init := {o with job := first.job}) fun o => fun
-    | .object f => (f.directives.flatMap Command.splitWindows).foldlM Options.directive o
+    | .object f => (f.words o.bfd).foldlM Options.directive o
     | .import _ => .ok o)
   let known := fun n => (first.resolved.table.find? n).any (·.chosen.isSome)
   let names := first.resolved.table.globals.toList.map (·.name)

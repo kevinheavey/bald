@@ -385,11 +385,17 @@ def parseGnu (j : Job) (mode : Mode) : List String → Result Job
 
 /-! ### Microsoft style -/
 
-/-- `/name:value` or `-name:value`, with the name in lower case. -/
+/-- `/name:value` or `-name:value`, with the name in lower case. Other text has no name, and is all value. -/
 def splitOption (arg : String) : String × Option String :=
-  match ((arg.drop 1).toString).splitOn ":" with
-  | name::v::vs => (name.toLower,some (":".intercalate (v::vs)))
-  | _ => ((arg.drop 1).toString.toLower,none)
+  match arg.toList with
+  | [] => ("",none)
+  | c::cs =>
+    if c == '/' || c == '-' then
+      let (name,rest) := cs.span (· != ':')
+      ((String.ofList name).toLower,match rest with
+        | [] => none
+        | _::value => some (String.ofList value))
+    else ("",some arg)
 
 /-- Each with its bit, and whether the option sets the bit or clears it. -/
 def switches : List (String × Nat × Bool) :=

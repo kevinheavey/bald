@@ -338,3 +338,9 @@ ArchiveTable	coff	coff-archive:src/lib.rs	            | b"//"	            | b"/x
 ArchiveSize	coff	ar:src/lib.rs	value.checked_mul(10)?	value.checked_mul(8)?	some ("a.o/", 12, false, 144)	some ("a.o/", 10, false, 142)	ArchiveHeader	prefix_run
 ArchiveNext	coff	ar:src/lib.rs	|next| next & !1	|next| next	some ("a.o/", 12, false, 144)	some ("a.o/", 12, false, 145)	ArchiveHeader	even_exact
 ArchiveImport	coff	coff-archive:src/lib.rs	prefix.u16_le::<2>() == 0xffff	prefix.u16_le::<2>() != 0xffff	some 2	some 1	ArchiveContents	contents_exact
+DirectivePlain	coff-directives	src/lib.rs	Some(colon) => (&rest[..colon], Some(&rest[colon + 1..])),	Some(colon) => (&rest[..colon], Some(&rest[colon..])),	"export=f,DATA|merge=.a=.b:c|=lib|x"	"export=:f,DATA|merge=:.a=.b:c|=lib|x"	DirectiveReads	options_exact
+DirectiveZero	coff-directives	src/lib.rs	b' ' | b'\t' | b'\r' | b'\n' | 0)	b' ' | b'\t' | b'\r' | b'\n')	"a|b"	"a\x00/b"	DirectiveRuns	separator_exact
+DirectiveQuoted	coff-directives	src/lib.rs	if token.is_empty() {	if token.len() == 1 {	"a=b c|d=e|f=g h"	"a=b c|=|d=e|f=g h"	DirectiveReads	options_exact
+DirectiveMarks	coff-directives	src/lib.rs	at += 2;	at += 1;	"a=b\"c d|e"	"a=b\"c|=d /e"	DirectiveTokens	quoted_token
+DirectiveEven	coff-directives	src/lib.rs	while end < data.len() && data[end] == b'\\' {	while end < data.len() && data[end] == b'\\' && end == at {	"a=\\\\b c|d"	"a=\\\\\\\"b|=c /d"	DirectiveRuns	backslashes_exact
+DirectiveInside	coff-directives	src/lib.rs	byte == b'\\' as usize || byte == b'"' as usize;	byte == b'\\' as usize;	"a=\\\\b \\\"c|d"	"=\"/a:\\\\b|=\\\"c\"|d"	DirectiveRuns	table_exact

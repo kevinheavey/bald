@@ -547,6 +547,49 @@ def declarations(root):
     return f"declarations: {good} programs accepted, {bad} rejected"
 
 
+def directives(root):
+    """An object can have several `.drectve` sections. LLD obeys only the last and GNU ld only the first."""
+    work = root / "directives"
+    work.mkdir()
+
+    def coff(*parts):
+        """The functions `start`, `f` and `g`, and a section with each of these texts."""
+        sections = [(b".text", 0x60500020, b"\xc3" * 3), *((b".drectve", 0x100A00, p.encode()) for p in parts)]
+        at = 20 + 40 * len(sections)
+        headers, body = b"", b""
+        for name, flags, data in sections:
+            headers += struct.pack("<8s6IHHI", name, 0, 0, len(data), at + len(body), 0, 0, 0, 0, flags)
+            body += data
+        symbols = b"".join(struct.pack("<8sIhHBB", name, i, 1, 0x20, 2, 0) for i, name in enumerate((b"start", b"f", b"g")))
+        return struct.pack("<HHIIIHH", 0x8664, len(sections), 0, at + len(body), 3, 0, 0) + headers + body + symbols + struct.pack("<I", 4)
+
+    gnu = ["-m", "i386pep", "--shared", "-e", "start", "-o", "app.dll", "main.o"]
+    lld = ["/dll", "/noentry", "/out:app.dll", "main.o"]
+    calls = [(called, path.with_name(called), args) for path in LINKERS.values() for called, args in (("lld-link", lld), ("ld.lld", gnu))]
+    (work / "ld").symlink_to(LINKERS["bald"].resolve())
+    calls += [("ld", path, gnu) for path in (work / "ld", shutil.which("x86_64-w64-mingw32-ld")) if path]
+    count = 0
+    for called, path, args in calls:
+        # Each spelling is one that the linker reads. LLD skips an empty word.
+        f, g = (f" {'"" /' if called == 'lld-link' else '-'}export:{name} " for name in "fg")
+        obeyed, ignored = (f, g) if called == "ld" else (g, f)
+        (work / "main.o").write_bytes(coff(f, g))
+        run(path, *args, where=work, env={**os.environ, "BALD_CACHE": "0"})
+        expect(work, f"two texts by {path}", True, "app.dll", args, called)
+        for parts, passes in (((obeyed,), True), ((ignored,), False), ((f + g,), False), ((g, f), False)):
+            (work / "main.o").write_bytes(coff(*parts))
+            expect(work, f"two texts by {path} as {parts}", passes, "app.dll", args, called)
+            count += not passes
+    # A word that is no option, which LLD refuses.
+    (work / "main.o").write_bytes(coff(" xexport:f "))
+    if subprocess.run([LINKERS["lld"], *lld], cwd=work, capture_output=True).returncode != 1:
+        ERRORS.append("LLD takes a word without a slash for an option")
+    result = subprocess.run([REPLAY, "app.dll", "lld-link", *lld], cwd=work, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if result.returncode != 1 or "unsupported directive" not in result.stdout:
+        ERRORS.append(f"the Lean linker takes a word without a slash for an option: {result.stdout}")
+    return f"directives: {len(calls)} links accepted, {count} rejected for other objects"
+
+
 def folds(root):
     """Functions with equal bytes may share an address only if their relocations agree too."""
     work = root / "folds"
@@ -701,7 +744,7 @@ def main():
         jobs = [pool.submit(damages, root, m, linker) for m in MACHINES for linker in LINKERS]
         jobs += [pool.submit(edits, root, m, linker, i) for m in MACHINES for linker, i in (("lld", False), ("bald", False), ("bald", True))]
         jobs += [pool.submit(moves, root, m) for m in MACHINES]
-        jobs += [pool.submit(test, root) for test in (tables, malformed, declarations, folds, weak_calls, unused)]
+        jobs += [pool.submit(test, root) for test in (tables, malformed, declarations, directives, folds, weak_calls, unused)]
         for job in jobs:
             print(job.result(), flush=True)
     if ERRORS:

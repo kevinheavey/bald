@@ -6,20 +6,30 @@ pub enum RawSectionsCache<'a> {
     #[default]
     Empty,
     One(&'a [u8]),
-    Multiple,
+    /// The first of several.
+    Multiple(&'a [u8]),
 }
 impl<'a> RawSectionsCache<'a> {
     pub fn push(&mut self, data: &'a [u8]) {
         *self = match self {
             Self::Empty => Self::One(data),
-            Self::One(_) | Self::Multiple => Self::Multiple,
+            Self::One(first) | Self::Multiple(first) => Self::Multiple(first),
         };
+    }
+    pub const fn is_multiple(&self) -> bool {
+        matches!(self, Self::Multiple(_))
+    }
+    /// Forget all sections but the first.
+    pub fn keep_first(&mut self) {
+        if let Self::Multiple(first) = *self {
+            *self = Self::One(first);
+        }
     }
     pub fn iter<I: Iterator<Item = &'a [u8]>>(&self, fallback: I) -> RawSections<'a, I> {
         match self {
             Self::Empty => RawSections::Single(None.into_iter()),
             Self::One(data) => RawSections::Single(Some(*data).into_iter()),
-            Self::Multiple => RawSections::Multiple(fallback),
+            Self::Multiple(_) => RawSections::Multiple(fallback),
         }
     }
 }
@@ -53,6 +63,10 @@ mod tests {
             let values: Vec<_> = cache.iter(fallback).collect();
             assert_eq!(visited.get(), count > 1);
             assert_eq!(values.len(), count);
+            assert_eq!(cache.is_multiple(), count > 1);
+            cache.keep_first();
+            assert!(!cache.is_multiple());
+            assert_eq!(cache.iter(std::iter::empty()).count(), count.min(1));
         }
     }
 }

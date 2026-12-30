@@ -138,17 +138,17 @@ fn sections(parts: &[&[u8]]) -> Vec<u8> {
 }
 
 #[test]
-fn multiple_directive_sections_keep_all_settings_and_producer_order() {
-    for tail in [b"".as_slice(), b" /EXPORT:windows,@5", b" -stack 0x400000"] {
+fn only_the_first_directive_section_counts() {
+    for tail in [b"".as_slice(), b" /EXPORT:windows,@5", b" -stack 0x400000", b" -export:other"] {
         let bytes = sections(&[b"-stack 0x300000,0x5000 -heap 0x700000 -export:gnu @3", tail]);
-        let object = CoffObject::parse("multiple.obj", &bytes).unwrap();
+        let mut object = CoffObject::parse("multiple.obj", &bytes).unwrap();
         assert_eq!(object.raw_directives().count(), 2);
+        assert!(object.has_non_gnu_directives());
+        object.retain_gnu_directives();
+        assert_eq!(object.raw_directives().count(), 1);
         let model = settings([&object]);
         assert_eq!(model.heap.declared(), Some((0x700000, None)));
-        assert_eq!(
-            model.stack.declared(),
-            Some((if tail.starts_with(b" -stack") { 0x400000 } else { 0x300000 }, Some(0x5000)))
-        );
+        assert_eq!(model.stack.declared(), Some((0x300000, Some(0x5000))));
         let requests = exports(&object).unwrap();
         assert_eq!(requests[0].name.as_slice(), b"gnu");
         assert_eq!(requests[0].ordinal(), Some(3));

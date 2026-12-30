@@ -75,7 +75,7 @@ def start (j : Job) (inputs : List Input) : Result (Option String × Nat) := do
 /-- What the directives of the chosen files add to a job. -/
 def directed (j : Job) (r : Resolved) : Result Job :=
   r.files.foldlM (init := j) fun j => fun
-    | .object o => label o.path ((o.directives.flatMap Command.splitWindows).foldlM directive j)
+    | .object o => label o.path ((o.words j.bfd).foldlM directive j)
     | .import _ => .ok j
 
 structure Gathered where
@@ -142,7 +142,7 @@ structure Rules (m : Type → Type) where
 /-- The subsystem that the object files of the command line name, if the command does not. -/
 def Job.hinted (j : Job) (inputs : List Input) : Result Job :=
   if j.style == .gnu || j.subsystem.isSome then .ok j else inputs.foldlM (init := j) fun j => fun
-    | .object o => label o.path ((o.directives.flatMap Command.splitWindows).foldlM (init := j) fun j arg =>
+    | .object o => label o.path (o.words.foldlM (init := j) fun j arg =>
         match splitOption arg with
         | ("subsystem",some v) => do return {j with subsystem := (← j.setSubsystem v ',').subsystem}
         | _ => .ok j)
