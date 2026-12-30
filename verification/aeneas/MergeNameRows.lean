@@ -8,21 +8,22 @@ set_option linter.unusedVariables false
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
 
-/-- What a name takes over from its sections: the largest alignment, and the flags of all. -/
+/-- What a name takes over from its sections: the largest alignment, the flags of all, and whether one is loaded. -/
 structure Trait where
   align : Nat
   flags : Nat
+  alloc : Bool
 
 /-- Both only grow. -/
 instance : Preorder Trait where
-  le x y := x.align ≤ y.align ∧ ∀ i, x.flags.testBit i = true → y.flags.testBit i = true
-  le_refl _ := ⟨Nat.le_refl _,fun _ h => h⟩
-  le_trans _ _ _ a b := ⟨a.1.trans b.1,fun i h => b.2 i (a.2 i h)⟩
+  le x y := x.align ≤ y.align ∧ (∀ i, x.flags.testBit i = true → y.flags.testBit i = true) ∧ (x.alloc = true → y.alloc = true)
+  le_refl _ := ⟨Nat.le_refl _,fun _ h => h,id⟩
+  le_trans _ _ _ a b := ⟨a.1.trans b.1,fun i h => b.2.1 i (a.2.1 i h),fun h => b.2.2 (a.2.2 h)⟩
 
-def Trait.join (x y : Trait) : Trait := ⟨max x.align y.align,x.flags ||| y.flags⟩
+def Trait.join (x y : Trait) : Trait := ⟨max x.align y.align,x.flags ||| y.flags,x.alloc || y.alloc⟩
 
-theorem Trait.left (x y : Trait) : x ≤ x.join y := ⟨Nat.le_max_left ..,fun i h => by simp [join,h]⟩
-theorem Trait.right (x y : Trait) : y ≤ x.join y := ⟨Nat.le_max_right ..,fun i h => by simp [join,h]⟩
+theorem Trait.left (x y : Trait) : x ≤ x.join y := ⟨Nat.le_max_left ..,fun i h => by simp [join,h],fun h => by simp [join,h]⟩
+theorem Trait.right (x y : Trait) : y ≤ x.join y := ⟨Nat.le_max_right ..,fun i h => by simp [join,h],fun h => by simp [join,h]⟩
 
 /-- A name, its traits so far and one of its counts. -/
 abbrev Row := Key × Trait × Nat
@@ -87,8 +88,8 @@ theorem Adds.trans {a b c : List Row} {k k' : Key} {al al' : Trait} {n n' i i' :
 /-! ## The names of one chunk -/
 
 def keyOf (s : NameStats) : Key := (s.meta.mbind,s.name)
-def traitOf (s : NameStats) : Trait := ⟨s.align.val,s.meta.flags.val⟩
-def traitOfH (h : Header) : Trait := ⟨h.align.val,h.meta.flags.val⟩
+def traitOf (s : NameStats) : Trait := ⟨s.align.val,s.meta.flags.val,s.alloc⟩
+def traitOfH (h : Header) : Trait := ⟨h.align.val,h.meta.flags.val,h.meta.flags.val.testBit 1⟩
 def fragRow (s : NameStats) : Row := (keyOf s,traitOf s,s.frags.val)
 def byteRow (s : NameStats) : Row := (keyOf s,traitOf s,s.bytes.val)
 
@@ -119,6 +120,23 @@ theorem same_set {α : Type} {l : List α} {i : Nat} {x : α} (h : l[i]? = some 
 theorem map_at {α β : Type} {l : List α} {f : α → β} {i : Nat} {y : β} (h : (l.map f)[i]? = some y) : ∃ x, l[i]? = some x ∧ f x = y := by
   rw [List.getElem?_map] at h
   exact Option.map_eq_some_iff.mp h
+
+/-- The test for `SHF_ALLOC`. -/
+theorem loads {alloc : Std.U64} (is : bald_elf_types.SHF_ALLOC = ok alloc) (flags : Std.U64) : ((flags &&& alloc) != 0#u64) = flags.val.testBit 1 := by
+  have two : alloc.val = 2^1 := by
+    have : bald_elf_types.SHF_ALLOC = ok 2#u64 := by
+      simp only [bald_elf_types.SHF_ALLOC]
+      rw [Straight.shl _ _ (by decide)]
+      rfl
+    rw [this] at is
+    rw [← Result.ok_injective is]; rfl
+  have val : (flags &&& alloc).val = 2^1 * (flags.val.testBit 1).toNat := by rw [UScalar.val_and,two,Nat.and_two_pow,Nat.mul_comm]
+  cases b : flags.val.testBit 1 <;> rw [b] at val
+  · have : flags &&& alloc = 0#u64 := UScalar.eq_of_val_eq val
+    simp [this]
+  · refine bne_iff_ne.mpr fun no => ?_
+    rw [no] at val
+    exact absurd val (by decide)
 
 theorem chunk_add (c : ChunkNames) (h : Header) (own : Option Std.Usize) (good : Indexed c.index_of (c.stats.val.map keyOf))
     (frags : total (c.stats.val.map fragRow) + (own.map (·.val)).getD 0 ≤ Std.Usize.max)
@@ -162,7 +180,8 @@ theorem chunk_add (c : ChunkNames) (h : Header) (own : Option Std.Usize) (good :
       subst here
       exact ⟨new,rfl,rfl,rfl,rfl,rfl,is,good⟩
   simp only [lift,bind_ok]
-  refine Gives.step fun alloc _ => ?_
+  refine Gives.step fun alloc alloc_ => ?_
+  have loads := loads alloc_ h.meta.flags
   -- What is written there has the same name.
   have close (w : NameStats) (key : keyOf w = keyOf s) (al : traitOf w = (traitOf s).join (traitOfH h)) (m n : Nat) (fm : w.frags.val = s.frags.val + m) (bm : w.bytes.val = s.bytes.val + n) :
       Indexed index ((back w).val.map keyOf) ∧ Adds (c.stats.val.map fragRow) ((back w).val.map fragRow) (h.meta.mbind,h.name) (traitOfH h) m slot.val ∧
@@ -196,7 +215,7 @@ theorem chunk_add (c : ChunkNames) (h : Header) (own : Option Std.Usize) (good :
     refine Gives.ret ?_
     refine close _ ?_ ?_ 0 0 ?_ ?_
     · rfl
-    · simp only [traitOf,traitOfH,Trait.join,max_val,UScalar.val_or]
+    · simp only [traitOf,traitOfH,Trait.join,max_val,UScalar.val_or,loads]
     · rfl
     · rfl
   | some n =>
@@ -207,7 +226,7 @@ theorem chunk_add (c : ChunkNames) (h : Header) (own : Option Std.Usize) (good :
     refine Gives.ret ?_
     refine close _ ?_ ?_ n.val h.size.val ?_ ?_
     · rfl
-    · simp only [traitOf,traitOfH,Trait.join,max_val,UScalar.val_or]
+    · simp only [traitOf,traitOfH,Trait.join,max_val,UScalar.val_or,loads]
     · exact sum
     · exact sum'
 
@@ -220,7 +239,7 @@ structure Grouped (g : NameGroups) (rows : List Row) : Prop where
   align : g.name_align.val.map (·.val) = rows.map (·.2.1.align)
   flags : g.name_meta.val.map (·.flags.val) = rows.map (·.2.1.flags)
   frags : g.representative_frags_by_name.val.map (·.val) = rows.map (·.2.2)
-  alloc : g.name_alloc.val.length = rows.length
+  alloc : g.name_alloc.val = rows.map (·.2.1.alloc)
   index : Indexed g.index_of (rows.map (·.1))
 
 theorem index_known (v : Std.Usize) (small : v.val < 2^32) : ∀ r, MergeNameId.from_usize_unchecked v = ok r → r.val = v.val := by
@@ -256,7 +275,7 @@ theorem group_add (g : NameGroups) (s : NameStats) {rows : List Row} (h : Groupe
   obtain ⟨names1,meta1,align1,frags1,alloc1⟩ := five
   -- The rows, with an empty one for a new name.
   have rows1 : ∃ (rows1 : List Row) (a : Trait) (m : Nat), rows1[slot.val]? = some (keyOf s,a,m) ∧ names1.val = rows1.map (·.1.2) ∧ meta1.val.map (·.mbind) = rows1.map (·.1.1) ∧
-      align1.val.map (·.val) = rows1.map (·.2.1.align) ∧ meta1.val.map (·.flags.val) = rows1.map (·.2.1.flags) ∧ frags1.val.map (·.val) = rows1.map (·.2.2) ∧ alloc1.val.length = rows1.length ∧ Indexed index (rows1.map (·.1)) ∧
+      align1.val.map (·.val) = rows1.map (·.2.1.align) ∧ meta1.val.map (·.flags.val) = rows1.map (·.2.1.flags) ∧ frags1.val.map (·.val) = rows1.map (·.2.2) ∧ alloc1.val = rows1.map (·.2.1.alloc) ∧ Indexed index (rows1.map (·.1)) ∧
       slot.val ≤ rows.length ∧ m ≤ total rows ∧ ∀ n : Nat, Adds rows (rows1.set slot.val (keyOf s,a.join (traitOf s),m+n)) (keyOf s) (traitOf s) n slot.val := by
     rcases find with ⟨old,good⟩ | ⟨new,good⟩
     · obtain ⟨⟨k,a,m⟩,at_,eq⟩ := map_at old
@@ -276,15 +295,15 @@ theorem group_add (g : NameGroups) (s : NameStats) {rows : List Row} (h : Groupe
       obtain ⟨v9,p9,five_⟩ := bound five_
       simp only [ok.injEq,Prod.mk.injEq] at five_
       obtain ⟨rfl,rfl,rfl,rfl,rfl⟩ := five_
-      refine ⟨rows ++ [(keyOf s,⟨1,s.meta.flags.val⟩,0)],⟨1,s.meta.flags.val⟩,0,by rw [new]; simp,?_,?_,?_,?_,?_,?_,by simpa using good,by omega,Nat.zero_le _,fun n => ?_⟩
+      refine ⟨rows ++ [(keyOf s,⟨1,s.meta.flags.val,false⟩,0)],⟨1,s.meta.flags.val,false⟩,0,by rw [new]; simp,?_,?_,?_,?_,?_,?_,by simpa using good,by omega,Nat.zero_le _,fun n => ?_⟩
       · rw [pushed _ p5,h.names]; simp [keyOf]
       · rw [pushed _ p6,List.map_append,h.meta_]; simp [keyOf]
       · rw [pushed _ p7,List.map_append,h.align]; simp
       · rw [pushed _ p6,List.map_append,h.flags]; simp
       · rw [pushed _ p8,List.map_append,h.frags]; simp
-      · rw [pushed _ p9,List.length_append,h.alloc]; simp
+      · rw [pushed _ p9,h.alloc]; simp
       · rw [new]
-        have := adds_push (before := rows) (k := keyOf s) (n := n) (Trait.right ⟨1,s.meta.flags.val⟩ (traitOf s)) rfl
+        have := adds_push (before := rows) (k := keyOf s) (n := n) (Trait.right ⟨1,s.meta.flags.val,false⟩ (traitOf s)) rfl
         simpa using this
   obtain ⟨rows1,a,m,at_,n1,m1,a1,l1,f1,c1,good,low,most,adds⟩ := rows1
   simp only [lift,bind_ok]
@@ -319,14 +338,16 @@ theorem group_add (g : NameGroups) (s : NameStats) {rows : List Row} (h : Groupe
         Grouped ⟨names1,back3 { x3 with flags := x3.flags ||| s.meta.flags },back2 (core.cmp.impls.OrdU64.max top s.align),back4 count,p5.2 (p5.1 || s.alloc),sum,index⟩ rows' ∧
           Adds rows rows' (keyOf s) (traitOf s) s.frags.val ni.val ∧ sum.val = g.representative_bytes.val + s.bytes.val := by
     have ni_ := index_known slot (by omega) ni ni_
-    obtain ⟨_,put5⟩ := got_mut _ got5
+    obtain ⟨h5,put5⟩ := got_mut _ got5
+    rw [c1,List.getElem?_map,at_] at h5
+    have h5 := Option.some.inj h5
     refine ⟨rows1.set slot.val (keyOf s,a.join (traitOf s),m + s.frags.val),⟨?_,?_,?_,?_,?_,?_,?_⟩,by rw [ni_]; exact adds _,sum_⟩
     · dsimp only; rw [List.map_set,n1]; exact (same_set (by rw [List.getElem?_map,at_]; rfl)).symm
     · dsimp only; rw [put3,List.map_set,List.map_set,m1]; dsimp only; rw [x3_]; rfl
     · dsimp only; rw [put2,List.map_set,List.map_set,a1,max_val,top_]; rfl
     · dsimp only; rw [put3,List.map_set,List.map_set,l1]; dsimp only; rw [UScalar.val_or,flags_]; rfl
     · dsimp only; rw [put4,List.map_set,List.map_set,f1,count_,x4_]
-    · dsimp only; rw [put5,List.length_set,List.length_set,c1]
+    · dsimp only; rw [put5,List.map_set,c1,← h5]; rfl
     · dsimp only; rw [List.map_set]; exact (same_set (l := rows1.map (·.1)) (by rw [List.getElem?_map,at_]; rfl)).symm ▸ good
   obtain ⟨count,run,wraps,count_⟩ := Straight.plusSize x4 s.frags (by omega)
   obtain ⟨sum,run',wraps',sum_⟩ := Straight.plus64 g.representative_bytes s.bytes (by scalar_tac)

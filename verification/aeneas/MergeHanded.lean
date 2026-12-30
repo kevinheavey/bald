@@ -69,14 +69,13 @@ theorem handed_of {T : OutSecs → Prop} {SHARDS n : Std.Usize} {names : _root_.
     (fits : ∃ budget : Nat → Nat, ((List.range SHARDS.val).map budget).sum < 3 * 2^62 ∧ ∀ (sh : Nat) (s : _root_.bald_layout_bin_merge_dedup.ShardDedup), d.shards.val[sh]? = some s →
       ∀ (v : Nat) (top a : Std.U64), s.sizes.val[v]? = some top → s.aligns.val[v]? = some a → 0 < top.val → top.val + max a.val 1 ≤ budget sh)
     (tables : d.frag_tables.val.length = d.frag_table_sections.val.length)
-    (inside : (∀ s ∈ d.shards.val, ∀ z ∈ s.sizes.val, z.val < 2^32) → ∀ (t : Nat) table, d.frag_tables.val[t]? = some table → ∃ id ni, d.frag_table_sections.val[t]? = some id ∧
+    (inside : (∀ s ∈ d.shards.val, ∀ z ∈ s.sizes.val, z.val < 2^32) → ∀ (t : Nat) table, d.frag_tables.val[t]? = some table → d.deferred.val[t]? = some false → ∃ id ni, d.frag_table_sections.val[t]? = some id ∧
       names.sec_ni.val[place id]? = some ni ∧ ni.val < names.names.val.length ∧ table.val ≠ [] ∧
       ∀ row ∈ table.val, row.shard.val < SHARDS.val ∧ ∀ s z, d.shards.val[row.shard.val]? = some s → s.sizes.val[ni.val]? = some z → row.out_off.val < z.val)
     -- `Named.differ`
     (metadata : names.names.val.length = names.name_meta.val.length) (aligns : names.names.val.length = names.name_align.val.length) (differ : names.names.val.Nodup)
     (nodes : ∀ m ∈ names.name_meta.val, m.mbind = 0#u32) (pow : ∀ a ∈ names.name_align.val, ∃ k, max 1 a.val = 2^k)
-    -- No table is left for later.
-    (now : ∀ x ∈ d.deferred.val, x = false) (covered : d.frag_tables.val.length ≤ d.deferred.val.length)
+    (covered : d.frag_tables.val.length ≤ d.deferred.val.length)
     -- The sections so far.
     (table : T out) (room : out.secs.val.length + names.names.val.length + 1 < 2^32) (fine : Aligned out.secs.val)
     (small : ∀ s ∈ out.secs.val, s.size.val ≤ most) (bound : most < 2^62)
@@ -96,7 +95,7 @@ theorem handed_of {T : OutSecs → Prop} {SHARDS n : Std.Usize} {names : _root_.
   have many_ : pd.shards.val.length = SHARDS.val := by rw [← many]; simpa using congrArg List.length same.shards
   have ln : pd.names.val.length = names.names.val.length := by rw [same.names,names_]
   refine { metadata := ?_, aligns := ?_, nodes := flat, pow := ?_, differ := ?_, table, room := by rw [ln]; exact room, fine, enough := Nat.le_of_eq many_.symm,
-           wide := ?_, powers := ?_, small, bound := by omega, fits := ?_, now := by rw [same.deferred]; exact now, covered := ?_, tabled := ?_, rows := ?_ }
+           wide := ?_, powers := ?_, small, bound := by omega, fits := ?_, covered := ?_, tabled := ?_, rows := ?_ }
   · rw [ln,metadata,← meta_]; simpa using (congrArg List.length same.meta_).symm
   · rw [ln,aligns,← aligns_,same.name_align]
   · rw [same.name_align,aligns_]; exact pow
@@ -134,7 +133,7 @@ theorem handed_of {T : OutSecs → Prop} {SHARDS n : Std.Usize} {names : _root_.
     omega
   · rw [same.deferred]; have := congrArg List.length same.tables; simp only [List.length_map] at this; omega
   · have a := congrArg List.length same.tables; have b := congrArg List.length same.sections; simp only [List.length_map] at a b; rw [a,b,tables]
-  · intro tops t rows ht
+  · intro tops t rows ht now
     obtain ⟨rows',h1,h2⟩ := mapped_at same.tables ht
     have lt := (List.getElem?_eq_some_iff.mp h1).1
     obtain ⟨id,ni,e1,e2,e3,_,e4⟩ := inside (fun s ms z mz => by
@@ -142,7 +141,7 @@ theorem handed_of {T : OutSecs → Prop} {SHARDS n : Std.Usize} {names : _root_.
       obtain ⟨s',g1,g2⟩ := mapped_at same.shards.symm hi
       refine tops i (by rw [← many]; exact (List.getElem?_eq_some_iff.mp hi).1) s' g1 z ?_
       have eq : s.sizes.val = s'.sizes.val := congrArg Prod.fst g2
-      rw [← eq]; exact mz) t rows' h1
+      rw [← eq]; exact mz) t rows' h1 (by rw [← same.deferred]; exact now)
     obtain ⟨si,s1,s2⟩ := mapped_at same.sections.symm e1
     have e2 : d.sec_ni.val[place id]? = some ni := by rw [sec_ni]; exact e2
     obtain ⟨ni',n1,n2⟩ := mapped_at same.sec_ni.symm e2
@@ -176,8 +175,6 @@ theorem handed_of_deduped {τ : Type} [_root_.bald_layout_bin_merge_dedup.Foreig
     -- `Named.differ`
     (metadata : names.names.val.length = names.name_meta.val.length) (aligns : names.names.val.length = names.name_align.val.length) (differ : names.names.val.Nodup)
     (nodes : ∀ m ∈ names.name_meta.val, m.mbind = 0#u32) (pow : ∀ a ∈ names.name_align.val, ∃ k, max 1 a.val = 2^k)
-    -- No table is left for later.
-    (now : ∀ x ∈ d.deferred.val, x = false) (covered : d.frag_tables.val.length ≤ d.deferred.val.length)
     -- The sections so far.
     (table : T out) (room : out.secs.val.length + names.names.val.length + 1 < 2^32) (fine : Aligned out.secs.val)
     (small : ∀ s ∈ out.secs.val, s.size.val ≤ most) (bound : most < 2^62)
@@ -186,10 +183,8 @@ theorem handed_of_deduped {τ : Type} [_root_.bald_layout_bin_merge_dedup.Foreig
     Handed T SHARDS pd out most := by
   have left := made.steady
   exact handed_of same made.names_ made.meta_ made.aligns made.sec_ni left.1 left.2 made.fits made.tables
-    (fun tops t rows ht => rows_inside (σ := τ) wide made slots fit cut whole bytes tops t rows ht (by
-      have := List.getElem?_eq_getElem (show t < d.deferred.val.length by have := (List.getElem?_eq_some_iff.mp ht).1; omega)
-      rw [this,now _ (List.getElem_mem _)]))
-    metadata aligns differ nodes pow now covered table room fine small bound powers
+    (fun tops => rows_inside (σ := τ) wide made slots fit cut whole bytes tops)
+    metadata aligns differ nodes pow made.covered table room fine small bound powers
 
 /-- The grouped route. It has 32 shards, and its inputs are the merged sections of the link. -/
 theorem handed_of_grouped {τ : Type} [_root_.bald_layout_bin_merge_dedup.Foreign τ] {T : OutSecs → Prop} {SHARDS : Std.Usize} (thirty : SHARDS.val = 32)
@@ -224,7 +219,7 @@ theorem handed_of_grouped {τ : Type} [_root_.bald_layout_bin_merge_dedup.Foreig
     rw [e1,e2]
     exact ⟨steady.sizes_,steady.aligns_,by simpa only [_root_.bald_layout_bin_merge_dedup.read_vec] using steady.known⟩
   refine handed_of same groups.names_ groups.meta_ groups.aligns groups.sec_ni (by rw [many,thirty]) left ?_ (by rw [routed.many,groups.sections]) ?_
-    metadata aligns differ nodes pow (fun x mx => by rw [groups.now] at mx; exact (List.mem_replicate.mp mx).2) (by rw [routed.many,groups.now,List.length_replicate])
+    metadata aligns differ nodes pow (by rw [routed.many,groups.now,List.length_replicate])
     table room fine small bound (by simpa only [_root_.bald_layout_bin_merge_dedup.read_vec] using m.even)
   · obtain ⟨budget,sum_,below⟩ := routed.budget
     refine ⟨fun sh => budget sh + 2^32,?_,fun sh s hs v top a h1 h2 _ => ?_⟩
@@ -243,9 +238,9 @@ theorem handed_of_grouped {τ : Type} [_root_.bald_layout_bin_merge_dedup.Foreig
         · exact low a ma
       show _ ≤ budget sh + 2^32
       omega
-  · intro tops
+  · intro tops t rows ht _
     rw [thirty]
-    exact _root_.bald_layout_bin_merge_dedup.group_rows_inside m groups every self indexed known (by simpa only [_root_.bald_layout_bin_merge_dedup.read_vec] using bytes) tops
+    exact _root_.bald_layout_bin_merge_dedup.group_rows_inside m groups every self indexed known (by simpa only [_root_.bald_layout_bin_merge_dedup.read_vec] using bytes) tops t rows ht
 
 /-- The fields of `Ready` about the inputs and their tables. -/
 theorem routes_of {SHARDS n : Std.Usize} {names : _root_.bald_layout_bin_merge_dedup.bald_layout_bin_merge_names.MergeNames}
@@ -253,7 +248,7 @@ theorem routes_of {SHARDS n : Std.Usize} {names : _root_.bald_layout_bin_merge_d
     (names_ : d.names = names.names) (sec_ni : d.sec_ni = names.sec_ni) (many : d.shards.val.length = SHARDS.val)
     (each : names.sec_ni.val.length = inputs) (known : ∀ n ∈ names.sec_ni.val, n.val < names.names.val.length) (count : d.representatives.val.length = inputs)
     (share : ∀ (i : Nat) r, d.representatives.val[i]? = some r → names.sec_ni.val[place r]? = names.sec_ni.val[i]?)
-    (full : (∀ s ∈ d.shards.val, ∀ z ∈ s.sizes.val, z.val < 2^32) → ∀ i < inputs, ∃ t table, d.frag_table_of.val[i]? = some t ∧ d.frag_tables.val[t.val]? = some table ∧ table.val ≠ []) :
+    (full : (∀ s ∈ d.shards.val, ∀ z ∈ s.sizes.val, z.val < 2^32) → ∀ i < inputs, ∃ t table, d.frag_table_of.val[i]? = some t ∧ d.frag_tables.val[t.val]? = some table ∧ (d.deferred.val[t.val]? = some false → table.val ≠ [])) :
     Routes SHARDS pd inputs := by
   have ln : pd.names.val.length = names.names.val.length := by rw [same.names,names_]
   have ni {i : Nat} {x} (h : names.sec_ni.val[i]? = some x) : ∃ y, pd.sec_ni.val[i]? = some y ∧ y.val = x.val := by
@@ -287,7 +282,7 @@ theorem routes_of {SHARDS n : Std.Usize} {names : _root_.bald_layout_bin_merge_d
     obtain ⟨t',g1,g2⟩ := mapped_at same.own.symm h1
     rw [g2] at h2
     obtain ⟨table',g3,g4⟩ := mapped_at same.tables.symm h2
-    refine ⟨t',table',g1,g3,fun none_ => h3 ?_⟩
+    refine ⟨t',table',g1,g3,fun now none_ => h3 (by rw [g2,← same.deferred]; exact now) ?_⟩
     rw [none_] at g4
     exact List.map_eq_nil_iff.mp g4
 
@@ -312,7 +307,7 @@ theorem routes_of_grouped {τ : Type} [_root_.bald_layout_bin_merge_dedup.Foreig
   obtain ⟨t,h1,h2⟩ := Option.map_eq_some_iff.mp own
   obtain ⟨table,h3⟩ : ∃ table, d.frag_tables.val[i]? = some table := ⟨_,List.getElem?_eq_getElem (by rw [routed.many]; omega)⟩
   obtain ⟨_,_,_,_,_,h4,_⟩ := _root_.bald_layout_bin_merge_dedup.group_rows_inside m groups every self indexed known (by simpa only [_root_.bald_layout_bin_merge_dedup.read_vec] using bytes) tops i table h3
-  exact ⟨t,table,h1,by rw [h2]; exact h3,h4⟩
+  exact ⟨t,table,h1,by rw [h2]; exact h3,fun _ => h4⟩
 
 /-- On the ordinary route, the representatives must have the names of their inputs. -/
 theorem routes_of_deduped {τ : Type} [_root_.bald_layout_bin_merge_dedup.Foreign τ] {SHARDS n : Std.Usize}
@@ -324,7 +319,6 @@ theorem routes_of_deduped {τ : Type} [_root_.bald_layout_bin_merge_dedup.Foreig
     (fit : NamesFit scans names g d.frag_table_sections.val)
     {P : _root_.bald_layout_bin_merge_dedup.bald_layout_bin_merge_core.MergeInputId → List FragStage → Prop} (cut : Cuts_ scans g d.frag_table_sections.val SHARDS.val P) (whole : ∀ id st, P id st → Fragments_ (σ := τ) scans names id st)
     (bytes : ∀ id ∈ d.frag_table_sections.val, (bytesIn names.merge_data.deref (place id)).val ≠ [])
-    (now : ∀ x ∈ d.deferred.val, x = false) (covered : d.frag_tables.val.length ≤ d.deferred.val.length)
     (each : names.sec_ni.val.length = scans.representatives.val.length) (known : ∀ n ∈ names.sec_ni.val, n.val < names.names.val.length)
     (share : ∀ (i : Nat) r, scans.representatives.val[i]? = some r → names.sec_ni.val[place r]? = names.sec_ni.val[i]?) :
     Routes SHARDS pd scans.representatives.val.length := by
@@ -333,10 +327,9 @@ theorem routes_of_deduped {τ : Type} [_root_.bald_layout_bin_merge_dedup.Foreig
   obtain ⟨o,h2,_⟩ := made.numbered.each i _ t (List.getElem?_eq_getElem lt) h1
   have inside : t.val < d.frag_tables.val.length := by rw [made.tables]; exact (List.getElem?_eq_some_iff.mp h2).1
   have here := List.getElem?_eq_getElem inside
-  obtain ⟨_,_,_,_,_,h4,_⟩ := rows_inside (σ := τ) wide made slots fit cut whole bytes tops t.val _ here (by
-    have := List.getElem?_eq_getElem (show t.val < d.deferred.val.length by omega)
-    rw [this,now _ (List.getElem_mem _)])
-  exact ⟨t,_,h1,here,h4⟩
+  exact ⟨t,_,h1,here,fun now => by
+    obtain ⟨_,_,_,_,_,h4,_⟩ := rows_inside (σ := τ) wide made slots fit cut whole bytes tops t.val _ here now
+    exact h4⟩
 
 #print axioms routes_of_deduped
 #print axioms routes_of_grouped

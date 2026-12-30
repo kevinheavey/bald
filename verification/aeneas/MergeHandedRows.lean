@@ -41,6 +41,30 @@ theorem Deduped.steady {SHARDS n : Std.Usize} {storage : bald_input_storage.Link
   · exact go l
   · exact go l
 
+/-- Each table says whether it is left for later. -/
+theorem Deduped.covered {SHARDS n : Std.Usize} {storage : bald_input_storage.LinkStorage} {scans : DedupScans n} {names : MergeNames} {d : PreDedupN n}
+    {starts : alloc.vec.Vec Std.Usize} (made : Deduped (SHARDS := SHARDS) storage scans names d starts) : d.frag_tables.val.length ≤ d.deferred.val.length := by
+  rw [made.tables]
+  rcases made.route with ⟨_,_,now,_⟩ | ⟨_,_,_,each⟩
+  · rw [now,List.length_replicate]
+  · refine Nat.le_of_not_lt fun less => ?_
+    obtain ⟨_,_,_,_,_,_,marked,_⟩ := each _ _ (List.getElem?_eq_getElem less)
+    exact absurd (List.getElem?_eq_some_iff.mp marked).1 (Nat.lt_irrefl _)
+
+/-- Only tables of names that are not loaded are left for later. -/
+theorem Deduped.ready {SHARDS n : Std.Usize} {storage : bald_input_storage.LinkStorage} {scans : DedupScans n} {names : MergeNames} {d : PreDedupN n}
+    {starts : alloc.vec.Vec Std.Usize} (made : Deduped (SHARDS := SHARDS) storage scans names d starts) {t : Nat} {id : MergeInputId} {ni : MergeNameId}
+    (own : d.frag_table_sections.val[t]? = some id) (named : names.sec_ni.val[place id]? = some ni) (loaded : names.name_alloc.val[ni.val]? = some true) :
+    d.deferred.val[t]? = some false := by
+  rcases made.route with ⟨_,_,now,_⟩ | ⟨_,_,_,each⟩
+  · rw [now,List.getElem?_replicate,ite_eq_left (List.getElem?_eq_some_iff.mp own).1]
+  · obtain ⟨_,ni',kept,_,name_,alloc,marked,_⟩ := each t id own
+    rw [named] at name_
+    cases name_
+    rw [loaded] at alloc
+    cases alloc
+    exact marked
+
 /-- The scan `st` of each owner of a table. Several lists of fragments fit the records of one section, since these drop some bits of the second hash,
 so the scan has to be told: `P` says what it is. -/
 def Cuts_ {n : Std.Usize} (scans : DedupScans n) (g : FragStage → Nat) (owners : List MergeInputId) (shards : Nat) (P : MergeInputId → List FragStage → Prop) : Prop :=
@@ -77,6 +101,10 @@ structure RouteLeaves (SHARDS : Nat) {n : Std.Usize} (representatives : List Mer
   /-- A name has the largest alignment of its inputs. -/
   most : ∀ id ∈ d.frag_table_sections.val, ∃ align ni most, names.sec_align.val[place id]? = some align ∧ names.sec_ni.val[place id]? = some ni ∧
     names.name_align.val[ni.val]? = some most ∧ align.val ≤ most.val
+  /-- Only tables of names that are not loaded are left for later. -/
+  covered : d.frag_tables.val.length ≤ d.deferred.val.length
+  ready : ∀ (t : Nat) (id : MergeInputId) (ni : MergeNameId), d.frag_table_sections.val[t]? = some id → names.sec_ni.val[place id]? = some ni →
+    names.name_alloc.val[ni.val]? = some true → d.deferred.val[t]? = some false
   /-- If no shard is too large, no two strings share a key, and the shards have a place for each fragment. -/
   rows : (∀ s ∈ d.shards.val, ∀ z ∈ s.sizes.val, z.val < 2^32) → ∃ (K : Type) (stands : K → Bytes → Prop) (kept : Nat → Nat → List (Owned K)),
     (Distinct fun k b => stands k b ∧ used b) ∧
@@ -174,7 +202,7 @@ theorem leaves_of_deduped {SHARDS n : Std.Usize} {storage : bald_input_storage.L
     {P : MergeInputId → List FragStage → Prop} (cut : Cuts_ scans g d.frag_table_sections.val SHARDS.val P) (whole : ∀ id st, P id st → Fragments_ (σ := σ) scans names id st)
     {used : Bytes → Prop} (free : ¬ Bytewise SHARDS storage scans names d starts → NoCollision (σ := σ) used) :
     RouteLeaves SHARDS.val scans.representatives.val names d g P used := by
-  refine ⟨made.names_,made.meta_,made.aligns,made.sec_ni,made.steady,made.numbered.size,made.numbered.each,fun id mo => ?_,fun tops => ?_⟩
+  refine ⟨made.names_,made.meta_,made.aligns,made.sec_ni,made.steady,made.numbered.size,made.numbered.each,fun id mo => ?_,made.covered,fun _ _ _ => made.ready,fun tops => ?_⟩
   · obtain ⟨_,_,al,ni,most,_,_,_,_,h1,_,h2,_,h3,h4⟩ := fit.each id mo
     exact ⟨al,ni,most,h1,h2,h3,h4⟩
   · obtain ⟨K,stands,kept,distinct,rest⟩ := rows_rest wide made slots fit cut whole tops

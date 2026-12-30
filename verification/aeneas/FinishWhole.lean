@@ -1,7 +1,7 @@
 import FinishReturns
 
-/-! `finish_merge_dedup` as a whole, for a link whose tables are all complete: where the shards of every name are in the end,
-and which rows every merged input gets. Tables that are left for later (the debug strings of a giant link) are not covered,
+/-! `finish_merge_dedup` as a whole: where the shards of every name are in the end, and which rows every merged input gets.
+A table can be left for later (the debug strings of a large link). What it has then is not covered,
 nor are the recorded writes and the places of ordinary contents that go behind the shards. -/
 open Aeneas Aeneas.Std Result ControlFlow PartialLoop
 namespace bald_layout_bin_merge_finish
@@ -39,12 +39,10 @@ structure Handed (T : OutSecs → Prop) {offsets : Std.Usize} (shards : Std.Usiz
   small : ∀ s ∈ out.secs.val, s.size.val ≤ most
   bound : most < 2^63
   fits : ∀ i < pd.names.val.length, ∀ regions : Array Region shards, OfShards pd.shards.val i regions → most + need regions.val 0 < 2^64
-  /-- No table is left for later. -/
-  now : ∀ d ∈ pd.deferred.val, d = false
   covered : pd.frag_tables.val.length ≤ pd.deferred.val.length
   tabled : pd.frag_table_sections.val.length = pd.frag_tables.val.length
-  /-- Every row of a table is inside its shard's region for the name of the table, unless a shard is too large. The function refuses that link. -/
-  rows : (∀ sh < shards.val, ∀ s, pd.shards.val[sh]? = some s → ∀ z ∈ s.sizes.val, z.val < 2^32) → ∀ (t : Nat) (table : Slice MergeFrag), pd.frag_tables.val[t]? = some table → ∃ si k n, pd.frag_table_sections.val[t]? = some si ∧ MergeInputId.index si = ok k ∧
+  /-- Every row of a table that is not left for later is inside its shard's region for the name of the table, unless a shard is too large. The function refuses that link. -/
+  rows : (∀ sh < shards.val, ∀ s, pd.shards.val[sh]? = some s → ∀ z ∈ s.sizes.val, z.val < 2^32) → ∀ (t : Nat) (table : Slice MergeFrag), pd.frag_tables.val[t]? = some table → pd.deferred.val[t]? = some false → ∃ si k n, pd.frag_table_sections.val[t]? = some si ∧ MergeInputId.index si = ok k ∧
     pd.sec_ni.val[k.val]? = some n ∧ n.val < pd.names.val.length ∧ ∀ row ∈ table.val, row.shard.val < shards.val ∧ ∀ s z, pd.shards.val[row.shard.val]? = some s →
       s.sizes.val[n.val]? = some z → row.out_off.val < z.val
 
@@ -65,19 +63,19 @@ structure Whole {offsets shards : Std.Usize} (pd : bald_layout_bin_merge_dedup.P
   laid : ∀ i < osec.length, OfShards pd.shards.val i (regions i) ∧ Laid (regions i).val (first i) (bases i).val shards.val (size i) ∧ size i < 2^32
   /-- The sections that were there keep their place, name and type. -/
   kept : ∀ (x : Nat) (s : OutputSection), old[x]? = some s → ∃ t, new[x]? = some t ∧ t.name = s.name ∧ t.sh_type = s.sh_type ∧ s.align.val ≤ t.align.val
-  /-- Every merged input is in the section of its name, with the rows of its table. -/
-  rows : ∀ (i : Nat) (m : bald_layout_merge_types.FragMap), maps[i]? = some m → ∃ n o t table si k n' new', pd.sec_ni.val[i]? = some n ∧ osec[n.val]? = some o ∧ m.1 = o ∧
-    pd.frag_table_of.val[i]? = some t ∧ pd.frag_tables.val[t.val]? = some table ∧ pd.frag_table_sections.val[t.val]? = some si ∧ MergeInputId.index si = ok k ∧
-    pd.sec_ni.val[k.val]? = some n' ∧ m.2.1 = some new' ∧ Based (bases n'.val) table.val new'.val
+  /-- Every merged input is in the section of its name, with the rows of its table unless that is left for later. -/
+  rows : ∀ (i : Nat) (m : bald_layout_merge_types.FragMap), maps[i]? = some m → ∃ n o t late, pd.sec_ni.val[i]? = some n ∧ osec[n.val]? = some o ∧ m.1 = o ∧
+    pd.frag_table_of.val[i]? = some t ∧ pd.deferred.val[t.val]? = some late ∧ (late = false → ∃ table si k n' new', pd.frag_tables.val[t.val]? = some table ∧ pd.frag_table_sections.val[t.val]? = some si ∧ MergeInputId.index si = ok k ∧
+    pd.sec_ni.val[k.val]? = some n' ∧ m.2.1 = some new' ∧ Based (bases n'.val) table.val new'.val)
 
 /-- Every merged input has a name, a representative with the same name, and a table with rows, unless a shard is too large. The function refuses that link. -/
 structure Routes {offsets : Std.Usize} (shards : Std.Usize) (pd : bald_layout_bin_merge_dedup.PreDedupN offsets) (inputs : Nat) : Prop where
   each : pd.sec_ni.val.length = inputs
   known : ∀ n ∈ pd.sec_ni.val, n.val < pd.names.val.length
-  /-- An input and its representative have the same name, and the table of the input has rows. -/
+  /-- An input and its representative have the same name, and the table of the input has rows, or is left for later. -/
   count : pd.representatives.val.length = inputs
   same : ∀ (i : Nat) (r : MergeInputId), pd.representatives.val[i]? = some r → ∃ k n, MergeInputId.index r = ok k ∧ pd.sec_ni.val[i]? = some n ∧ pd.sec_ni.val[k.val]? = some n
-  table : (∀ sh < shards.val, ∀ s, pd.shards.val[sh]? = some s → ∀ z ∈ s.sizes.val, z.val < 2^32) → ∀ i < inputs, ∃ t table, pd.frag_table_of.val[i]? = some t ∧ pd.frag_tables.val[t.val]? = some table ∧ table.val ≠ []
+  table : (∀ sh < shards.val, ∀ s, pd.shards.val[sh]? = some s → ∀ z ∈ s.sizes.val, z.val < 2^32) → ∀ i < inputs, ∃ t table, pd.frag_table_of.val[i]? = some t ∧ pd.frag_tables.val[t.val]? = some table ∧ (pd.deferred.val[t.val]? = some false → table.val ≠ [])
 
 /-- What it needs to return. The parts that are not translated return too. -/
 structure Ready {offsets : Std.Usize} (shards : Std.Usize) (par : bald_par.Par) (pd : bald_layout_bin_merge_dedup.PreDedupN offsets) (context : MergeDedupContext (σ := σ))
@@ -313,8 +311,8 @@ theorem finish_ends {T : OutSecs → Prop} {shards offsets : Std.Usize} (par : b
     (by rw [bare]; exact handed.tabled) (fun t table ht => by
       have inside_ := (List.getElem?_eq_some_iff.mp ht).1
       have low : t < pd.deferred.val.length := Nat.lt_of_lt_of_le inside_ handed.covered
-      refine ⟨pd.deferred.val[t],by rw [bare]; exact List.getElem?_eq_getElem low,fun _ => ?_⟩
-      obtain ⟨si,k,n,h1,h2,h3,h4,h5⟩ := rows_ t table ht
+      refine ⟨pd.deferred.val[t],by rw [bare]; exact List.getElem?_eq_getElem low,fun now => ?_⟩
+      obtain ⟨si,k,n,h1,h2,h3,h4,h5⟩ := rows_ t table ht (by rw [← now]; exact List.getElem?_eq_getElem low)
       obtain ⟨o,h6,h7⟩ := where_ h3
       obtain ⟨bs,h8,h9⟩ := based n.val o h6
       refine ⟨si,k,o,bs,by rw [bare]; exact h1,h2,by rw [bare]; exact h7,h8,fun row mr => ?_⟩
@@ -339,8 +337,8 @@ theorem finish_ends {T : OutSecs → Prop} {shards offsets : Std.Usize} (par : b
     simp
   obtain ⟨tables1,back1⟩ := w
   dsimp only at made ⊢
-  refine (finish_tables_returns _ _ _ _ _ _ (by rw [bare]; exact handed.now)).step fun w wrapped => ?_
-  have wrapped := finish_tables_gives _ _ _ _ _ _ (by rw [bare]; exact handed.now) w wrapped
+  refine (finish_tables_returns _ _ _ _ _ _ (by rw [made,len2,bare]; exact handed.tabled) (by rw [made,len2,bare]; exact handed.covered)).step fun w wrapped => ?_
+  have wrapped := finish_tables_gives _ _ _ _ _ _ (by rw [made,len2,bare]; exact handed.covered) w wrapped
   obtain ⟨all,tables2⟩ := w
   dsimp only at wrapped ⊢
   refine Returns.step (⟨(),by
@@ -354,11 +352,13 @@ theorem finish_ends {T : OutSecs → Prop} {shards offsets : Std.Usize} (par : b
     rw [h4] at h6
     cases h6
     obtain ⟨t,table,g1,g2,g3⟩ := ready.routes.table tops i lt
-    obtain ⟨new_,g4,late,_,g5,g6⟩ := moved t.val table g2
-    refine ⟨⟨rep,k,o,hrep,h1,h5,h7⟩,t,new_,g1,by show all.val[t.val]? = _; rw [wrapped,List.getElem?_map,made,g4]; rfl,fun none_ => g3 ?_⟩
+    obtain ⟨new_,g4,late,marked,g5,g6⟩ := moved t.val table g2
+    refine ⟨⟨rep,k,o,hrep,h1,h5,h7⟩,t,finished late new_,g1,by show all.val[t.val]? = _; rw [wrapped,made]; exact List.getElem?_zipWith_eq_some.mpr ⟨_,_,marked,g4,rfl⟩,fun rows is none_ => ?_⟩
     cases late with
-    | true => rw [← g5 rfl]; exact none_
+    | true => cases is
     | false =>
+      cases is
+      refine g3 (by rw [← marked,bare]) ?_
       obtain ⟨_,_,_,_,_,_,_,_,len_,_⟩ := g6 rfl
       exact List.eq_nil_of_length_eq_zero (by rw [← len_,none_]; rfl)
   obtain ⟨inputs_,count_,maps_⟩ := from_assigned_gives _ _ _ merge assigned
@@ -400,21 +400,24 @@ theorem finish_ends {T : OutSecs → Prop} {shards offsets : Std.Usize} (par : b
     simp only [bare] at g1 g2
     rw [h1] at g3
     cases g3
-    rw [wrapped,List.getElem?_map] at h3
-    obtain ⟨new_,at_,rfl⟩ := Option.map_eq_some_iff.mp h3
+    rw [wrapped] at h3
+    obtain ⟨late,new_,f2,at_,ready_⟩ := List.getElem?_zipWith_eq_some.mp h3
     rw [made] at at_
-    obtain ⟨is_,_⟩ := h5 new_ rfl
+    rw [bare] at f2
+    refine ⟨n,o,t,late,g1,g2,h4,h2,f2,fun now => ?_⟩
+    subst now
+    obtain ⟨is_,_⟩ := h5 new_ ready_.symm
     have inside_ : t.val < pd.frag_tables.val.length := by
       have : done_.val.length = pd.frag_tables.val.length := len2
       rw [← this]; exact (List.getElem?_eq_some_iff.mp at_).1
     have old_ := List.getElem?_eq_getElem inside_
-    obtain ⟨new',f1,late,f2,_,f3⟩ := moved t.val _ old_
+    obtain ⟨new',f1,late,f4,_,f3⟩ := moved t.val _ old_
     rw [at_] at f1
     cases f1
-    rw [bare] at f2
-    obtain rfl : late = false := handed.now late (List.mem_of_getElem? f2)
+    rw [bare,f2] at f4
+    cases f4
     obtain ⟨si,k,o2,bs,k1,k2,k3,k4,k5,k6⟩ := f3 rfl
-    obtain ⟨si',k',n',j1,j2,j3,j4,j5⟩ := rows_ t.val _ old_
+    obtain ⟨si',k',n',j1,j2,j3,j4,j5⟩ := rows_ t.val _ old_ f2
     rw [bare,j1] at k1
     cases k1
     rw [j2] at k2
@@ -425,7 +428,7 @@ theorem finish_ends {T : OutSecs → Prop} {shards offsets : Std.Usize} (par : b
     obtain ⟨bs',p1,p2⟩ := based n'.val _ q1
     rw [p1] at k4
     obtain rfl := returned k4
-    refine ⟨n,o,t,_,si,k',n',new_,g1,g2,h4,h2,old_,j1,j2,j3,is_,k5,fun r row hr => ?_⟩
+    refine ⟨_,si,k',n',new_,old_,j1,j2,j3,is_,k5,fun r row hr => ?_⟩
     obtain ⟨row',r1,r2⟩ := k6 r row hr
     obtain ⟨lt_,room_⟩ := j5 row (List.mem_of_getElem? hr)
     obtain ⟨b,c,hb,hc,eq⟩ := reads p2 lt_

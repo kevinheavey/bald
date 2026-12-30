@@ -213,7 +213,7 @@ structure Named (inp : NameInputs) (hs : List Header) (rows : List Row) (n : Mer
   /-- A name comes from a section, and its alignment is 1 or that of one. -/
   every : ∀ P : Key → Nat → Prop, (∀ h ∈ hs, P (keyOfH h) 1 ∧ P (keyOfH h) h.align.val) → Every P rows
   frags : n.representative_frags_by_name.val.map (·.val) = rows.map (·.2.2)
-  alloc : n.name_alloc.val.length = rows.length
+  alloc : n.name_alloc.val = rows.map (·.2.1.alloc)
   numbered : n.sec_ni.val.length = hs.length
   few : rows.length ≤ hs.length
   /-- No two rows have the same name. -/

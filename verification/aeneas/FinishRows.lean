@@ -14,24 +14,62 @@ open bald_layout_bin_merge_core (MergeInputId)
 
 variable {σ : Type} [Foreign σ] [Calls σ]
 
-theorem none_late {d : Slice Bool} (now : ∀ x ∈ d.val, x = false) : core.slice.Slice.contains core.cmp.PartialEqBool d true = ok false := by
+theorem one_late (d : Slice Bool) : core.slice.Slice.contains core.cmp.PartialEqBool d true = ok (d.val.any id) := by
   unfold core.slice.Slice.contains
-  generalize d.val = l at now
+  generalize d.val = l
   induction l with
   | nil => rfl
   | cons d l ih =>
-    obtain rfl := now d (List.mem_cons_self ..)
     simp only [List.anyM]
-    rw [show core.cmp.impls.PartialEqBool.eq true false = ok false from rfl]
-    simpa using ih fun e me => now e (List.mem_cons_of_mem _ me)
+    cases d with
+    | true => rw [show core.cmp.impls.PartialEqBool.eq true true = ok true from rfl]; simp; rfl
+    | false => rw [show core.cmp.impls.PartialEqBool.eq true false = ok false from rfl]; simpa using ih
 
-/-- Without tables that are left for later, `finish_tables` only wraps each table. -/
+/-- A table that is left for later has no rows yet. -/
+def finished (late : Bool) (rows : Slice MergeFrag) : FinishedTable := if late then .Lazy () else .Eager rows
+
+theorem none_late {late : List Bool} {tables : List (Slice MergeFrag)} (none_ : late.any id = false) (covered : tables.length ≤ late.length) :
+    tables.map .Eager = List.zipWith finished late tables := by
+  induction tables generalizing late with
+  | nil => simp
+  | cons rows tables ih =>
+    cases late with
+    | nil => simp at covered
+    | cons x late =>
+      simp only [List.any_cons,Bool.or_eq_false_iff,id_eq] at none_
+      obtain ⟨rfl,none_⟩ := none_
+      simp only [List.map_cons,List.zipWith_cons_cons,ih none_ (by simpa using covered)]
+      rfl
+
+theorem vec_ends {T : Type} {l : List T} (few : l.length ≤ Std.Usize.max) : Ends (bald_par.vec l) fun v => v.val = l := by
+  unfold bald_par.vec
+  split
+  · exact Ends.ret (by simp)
+  · contradiction
+
+theorem go_ends : ∀ {late : List Bool} {tables : List (Slice MergeFrag)}, tables.length ≤ late.length → deferred_tables.go late tables = ok (List.zipWith finished late tables)
+  | _,[],_ => by simp [deferred_tables.go]
+  | [],_ :: _,no => by simp at no
+  | x :: late,rows :: tables,covered => by
+    unfold deferred_tables.go
+    rw [go_ends (by simpa using covered)]
+    simp [finished]
+
+/-- `finish_tables` wraps the tables that are ready. The model of `deferred_tables` leaves the others open. -/
 theorem finish_tables_gives {shards offsets : Std.Usize} (par : bald_par.Par) (storage : bald_input_storage.LinkStorage) (tables : alloc.vec.Vec (Slice MergeFrag))
     (sections : Slice MergeInputId) (late : DeferredTables offsets) (places : ShardPlaces shards)
-    (now : ∀ d ∈ late.deferred.val, d = false) :
-    Gives (finish_tables par storage tables sections late places) fun r => r.1.val = tables.val.map .Eager := by
+    (covered : tables.val.length ≤ late.deferred.val.length) :
+    Gives (finish_tables par storage tables sections late places) fun r => r.1.val = List.zipWith finished late.deferred.val tables.val := by
   unfold finish_tables
-  simp only [none_late now,bind_ok,Bool.false_eq_true,ite_false,alloc.vec.IntoIteratorVec.into_iter_borrowed]
+  simp only [one_late,bind_ok]
+  split
+  · unfold deferred_tables
+    refine .step fun _ _ => ?_
+    simp only [go_ends covered,bind_ok]
+    refine .step fun v made => .ret ?_
+    exact (vec_ends (by rw [List.length_zipWith]; have := tables.property; omega)).gives' v made
+  rename_i none_
+  simp only [alloc.vec.IntoIteratorVec.into_iter_borrowed,bind_ok]
   unfold finish_tables_loop
   refine .step fun r ran => .ret ?_
   have all : r.1.val = tables.val.map .Eager := by
@@ -57,7 +95,7 @@ theorem finish_tables_gives {shards offsets : Std.Usize} (par : bald_par.Par) (s
       rw [some_] at so_far
       rw [push,← so_far]
       simp
-  exact all
+  exact all.trans (none_late (by simpa using none_) covered)
 
 /-- The map of one input: its section, and the rows of its table if they are known already. -/
 def MapOf {shards offsets : Std.Usize} (c : finish_merge_dedup.closure shards offsets) (i : Std.Usize) (m : bald_layout_merge_types.FragMap) : Prop :=
