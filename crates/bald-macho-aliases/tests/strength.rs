@@ -55,8 +55,7 @@ fn plain(
     let (mut memo, mut active) = (FxHashMap::default(), FxHashSet::default());
     let mut chosen: FxHashMap<&str, (usize, bool)> = FxHashMap::default();
     for (index, (real, alias)) in aliases.iter().enumerate() {
-        let incoming =
-            !strong(index) && weak(real, aliases, &definitions, &mut memo, &mut active).unwrap_or(false);
+        let incoming = !strong(index) && weak(real, aliases, &definitions, &mut memo, &mut active).unwrap_or(false);
         let taken = match (chosen.get(alias.as_str()), own.get(alias)) {
             (Some(&(_, old)), _) => Some((old, incoming)),
             (None, Some(&(old, position))) => Some((old, !old || incoming && (positions[index] > 0 || position == 0))),

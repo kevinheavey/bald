@@ -208,7 +208,10 @@ fn object_aliases_compete_as_in_the_linker_that_the_program_is_called() {
     use std::os::unix::process::CommandExt;
     let Some(t) = Md::with_tools() else { return };
     let function = |name: &str, weak: &str| {
-        t.cc(&format!("{name}{}.s", weak.len()), &format!(".text\n.globl {name}\n{weak}{name}: ret\n.subsections_via_symbols\n"))
+        t.cc(
+            &format!("{name}{}.s", weak.len()),
+            &format!(".text\n.globl {name}\n{weak}{name}: ret\n.subsections_via_symbols\n"),
+        )
     };
     let weak = |name: &str| function(name, &format!(".weak_definition {name}\n"));
     let (strong_target, weak_target) = (function("_t", ""), weak("_t"));
@@ -229,7 +232,9 @@ fn object_aliases_compete_as_in_the_linker_that_the_program_is_called() {
         (&weak_target, &again, None, Some(true)),
     ];
     for (case, (target, other, apple, lld)) in cases.into_iter().enumerate() {
-        for order in [[target, &alias, other], [other, target, &alias], [&alias, other, target], [other, &alias, target]] {
+        for order in
+            [[target, &alias, other], [other, target, &alias], [&alias, other, target], [other, &alias, target]]
+        {
             for (program, expected) in [("ld64", apple), ("bald", apple), ("ld64.lld", lld)] {
                 let image = t.path("competing");
                 let output = Command::new(env!("CARGO_BIN_EXE_bald-macho"))

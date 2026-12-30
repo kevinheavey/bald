@@ -114,8 +114,7 @@ pub fn select(
     }
     let mut memo = FxHashMap::default();
     let mut chosen: FxHashMap<&str, (usize, bool)> = FxHashMap::default();
-    let strength =
-        |name: &str| if fixed.contains(name) { Some(false) } else { definition(name).map(|(weak, _)| weak) };
+    let strength = |name: &str| if fixed.contains(name) { Some(false) } else { definition(name).map(|(weak, _)| weak) };
     for (index, (real, alias)) in aliases.iter().enumerate() {
         let incoming = !strong(index) && weak(real, &edges, &strength, &mut memo).unwrap_or(false);
         let duplicate = |old: bool| -> Result<()> {
