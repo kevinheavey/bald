@@ -146,8 +146,8 @@ SectionGroups	wasm-parse	wasm-object-sections:src/lib.rs	1 if t.functions.has(i)
 FrameId	wasm-parse	wasm-object-sections:src/lib.rs	o.ids.push(id);	o.ids.push(id / 2);	some ([1, 0], [[7], [8, 9]])	some ([0, 0], [[7], [8, 9]])	WasmParseFrames	frames_read
 FrameKnown	wasm-parse	wasm-object-sections:src/lib.rs	if found == id {	if found != id {	some [7]	some [8, 9]	WasmParseFrames	known_first
 FrameMemory	wasm-parse	wasm-object-sections:src/lib.rs	s.u32()? == 1, "partial	s.u32()? == 2, "partial	none	some true	WasmParseFrames	memory_read
-ConstantPlace	wasm-parse	wasm-const-expr:src/global.rs	start: r.start - self.start	start: r.start	some [[(1, 2, 2, 5)]]	some [[(4, 2, 2, 5)]]	WasmParseConstant	globals_read
-ConstantType	wasm-parse	wasm-const-expr:src/instruction.rs	if heap < 0 {	if heap < 1 {	some [[(1, 2, 6, 0)]]	some [[]]	WasmParseConstant	globals_read
+ConstantPlace	wasm-parse	wasm-const-expr:src/global.rs	start: r.start - self.start	start: r.start	some [[(1, 2, 2, 5)]]	some [[(4, 2, 2, 5)]]	WasmParseExpression	offset_meets
+ConstantType	wasm-parse	wasm-const-expr:src/instruction.rs	if heap < 0 {	if heap < 1 {	some [[(1, 2, 6, 0)]]	some [[]]	WasmParseExpression	offset_meets
 ModuleWide	wasm-parse	wasm-object-sections:src/lib.rs	memory.or(imports.memory).unwrap_or(false)	memory.unwrap_or(false)	some true	some false	WasmParseModule	sections_read
 RelocClear	wasm-parse	wasm-input-relocs:src/input_relocs.rs	out.overlap |= offset < previous_end;	out.overlap |= offset <= previous_end;	some false	some true	WasmParseLoop	section_reads
 LinkingNames	wasm-parse	src/parse.rs	parts.known(5)	parts.known(6)	some [true]	some []	WasmParseLinking	linking_held
