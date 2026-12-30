@@ -130,29 +130,30 @@ fn read_dylib(name: &str, data: &[u8], cputype: i32) -> Result<MachoDylib> {
     if hdr.cputype != cputype {
         bail!("{name}: Mach-O dylib architecture does not match the requested CPU");
     }
-    let mut found = Found::default();
-    found.dylib.compatibility_version = 0x1_0000;
-    found.dylib.current_version = 0x1_0000;
-    for (_, lc, command) in command_iter(data, &hdr)? {
-        read_command(name, data, hdr.flags, lc.cmd, command, &mut found)?;
-    }
-    let Found { mut dylib, install_name, has_export_trie, symtab } = found;
+    let Found { mut dylib, install_name, has_export_trie, symtab } = read_commands(name, data, &hdr)?;
     dylib.install_name = match install_name {
         Some(install_name) => install_name,
         None if matches!(hdr.filetype, MH_EXECUTE | MH_BUNDLE) => name.to_owned(),
         None => bail!("{name}: dylib missing LC_ID_DYLIB load command"),
     };
     // Only older dylibs without a trie use the external-defined symbol table.
-    if let Some(symtab) = symtab
-        && !has_export_trie
-    {
-        let kinds = section_kinds(data, &hdr)?;
-        symbol_exports(name, data, hdr.magic == bald_macho_types::MH_MAGIC, &symtab, &kinds, &mut dylib)?;
+    if let Some(symtab) = symtab.filter(|_| !has_export_trie) {
+        symbol_exports(name, data, &hdr, &symtab, &mut dylib)?;
     }
     dylib.app_extension_unsafe = hdr.flags & bald_macho_types::MH_APP_EXTENSION_SAFE == 0;
     dylib.dead_strippable = hdr.flags & bald_macho_types::MH_DEAD_STRIPPABLE_DYLIB != 0;
     dylib.own_exports = dylib.exports.len();
     Ok(dylib)
+}
+
+fn read_commands(name: &str, data: &[u8], hdr: &MachHeader64) -> Result<Found> {
+    let mut found = Found::default();
+    found.dylib.compatibility_version = 0x1_0000;
+    found.dylib.current_version = 0x1_0000;
+    for (_, lc, command) in command_iter(data, hdr)? {
+        read_command(name, data, hdr.flags, lc.cmd, command, &mut found)?;
+    }
+    Ok(found)
 }
 
 fn read_command(name: &str, data: &[u8], flags: u32, code: u32, command: &[u8], found: &mut Found) -> Result<()> {
@@ -234,11 +235,12 @@ fn segment_kinds(command: &[u8], arm: bool, kinds: &mut Vec<u32>) -> Result<()> 
 fn symbol_exports(
     name: &str,
     data: &[u8],
-    arm: bool,
+    hdr: &MachHeader64,
     symtab: &SymtabCommand,
-    kinds: &[u32],
     dylib: &mut MachoDylib,
 ) -> Result<()> {
+    let kinds = section_kinds(data, hdr)?;
+    let arm = hdr.magic == bald_macho_types::MH_MAGIC;
     let start = symtab.stroff as usize;
     let end = array_bounds::<1>(data, start, symtab.strsize as usize, "dylib string table")?;
     let strings = &data[start..end];
@@ -246,9 +248,14 @@ fn symbol_exports(
     let rows =
         bald_macho_read::symbols(data, symtab.symoff as usize, symtab.nsyms as usize, arm, "dylib symbol table")?;
     for (i, row) in rows.enumerate() {
-        symbol_export(name, strings, kinds, i, &row?, dylib)?;
+        symbol_export(name, strings, &kinds, i, &row?, dylib)?;
     }
     Ok(())
+}
+
+#[inline]
+fn is_export(sym: &Nlist64) -> bool {
+    !sym.is_stab() && sym.is_ext() && (sym.is_defined_sect() || sym.is_absolute())
 }
 
 #[inline]
@@ -264,7 +271,7 @@ fn symbol_export(
     if offset >= strings.len() {
         bail!("{name}: dylib symbol {i} name offset {offset} is outside its string table");
     }
-    if sym.is_stab() || !sym.is_ext() || !(sym.is_defined_sect() || sym.is_absolute()) {
+    if !is_export(sym) {
         return Ok(());
     }
     if offset == 0 {
@@ -273,11 +280,13 @@ fn symbol_export(
     let rest = &strings[offset..];
     let end = memchr::memchr(0, rest).context("unterminated dylib symbol name")?;
     let symbol = &rest[..end];
-    if sym.is_weak_def() {
+    // As in ld64 and LLD, the bit also counts for an absolute symbol.
+    if sym.n_desc & bald_macho_types::N_WEAK_DEF != 0 {
         dylib.weak_exports.push(symbol.to_vec());
     }
     if sym.is_defined_sect()
-        && kinds.get(usize::from(sym.n_sect.saturating_sub(1))) == Some(&bald_macho_types::S_THREAD_LOCAL_VARIABLES)
+        && sym.n_sect != 0
+        && kinds.get(usize::from(sym.n_sect) - 1) == Some(&bald_macho_types::S_THREAD_LOCAL_VARIABLES)
     {
         dylib.thread_local_exports.push(symbol.to_vec());
     }

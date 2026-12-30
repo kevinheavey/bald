@@ -1,5 +1,6 @@
 import MachoInputNumbers
 import MachoReadNames
+import VecRuns
 import MachoLinkBaldDylib
 
 /-! Bald's reader of export tries. It walks the tree with a stack of its own. -/
@@ -205,13 +206,6 @@ theorem copy_ok {s : Slice Std.U8} {v} (h : alloc.slice.Slice.to_vec core.clone.
   simp only [WP.spec_ok] at this
   rw [this]; rfl
 
-theorem pushed {T : Type} {v w : alloc.vec.Vec T} {x : T} (h : alloc.vec.Vec.push v x = ok w) : w.val = v.val ++ [x] := by
-  unfold alloc.vec.Vec.push at h
-  dsimp only at h
-  split at h
-  · rw [← same h]; simp
-  · exact (failed h).elim
-
 theorem weak_bit (f : Std.U64) : ((f &&& bald_macho_types.EXPORT_SYMBOL_FLAGS_WEAK_DEFINITION) != 0#u64) = f.val.testBit 2 := by
   have v : (f &&& bald_macho_types.EXPORT_SYMBOL_FLAGS_WEAK_DEFINITION).val = (f.val.testBit 2).toNat * 2^2 := by
     rw [← Nat.and_two_pow,UScalar.val_and]
@@ -245,7 +239,7 @@ theorem add_ok {out out' : TrieNames} {es : List Exported} {text : Slice Std.U8}
       cases same e2
       refine ⟨rfl,rfl,?_⟩
       dsimp only
-      rw [pushed p,List.map_append,at_.weak,List.filter_append]
+      rw [vec_pushed p,List.map_append,at_.weak,List.filter_append]
       simp [yes,copy_ok c,name_]
     · cases same e2
       refine ⟨rfl,rfl,?_⟩
@@ -259,7 +253,7 @@ theorem add_ok {out out' : TrieNames} {es : List Exported} {text : Slice Std.U8}
       cases same e4
       refine ⟨rfl,rfl,?_⟩
       dsimp only
-      rw [pushed p,List.map_append,w_.2.1,at_.tlv,List.filter_append]
+      rw [vec_pushed p,List.map_append,w_.2.1,at_.tlv,List.filter_append]
       simp [yes,copy_ok c,name_]
     · rw [tlv_bits,← flags] at no
       cases same e4
@@ -268,7 +262,7 @@ theorem add_ok {out out' : TrieNames} {es : List Exported} {text : Slice Std.U8}
       simp [no]
   refine ⟨?_,by dsimp only; rw [t_.2.1]; exact w_.2.2,t_.2.2⟩
   dsimp only
-  rw [pushed e6,t_.1,w_.1,List.map_append,at_.all]
+  rw [vec_pushed e6,t_.1,w_.1,List.map_append,at_.all]
   simp [copy_ok e5,name_]
 
 /-! ## The stack -/
@@ -616,7 +610,7 @@ theorem step_ok {b : Slice Std.U8} {es n out visited expansion pending text node
     peel h with p1 e10
     three h with r6 p2 t2 e11
     refine ends (pending0 := p1) (k' := k+k2) ?_ (by omega) rfl e11 h
-    rw [pushed e10,List.reverse_append]
+    rw [vec_pushed e10,List.reverse_append]
     refine .cons (f := ⟨i2,_,n32,v⟩) (Nat.le_refl _) ?_ ?_
     · have i2_ : i2.val = start+1 := by
         have lt := (List.getElem?_eq_some_iff.mp here).1

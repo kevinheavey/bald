@@ -66,4 +66,30 @@ theorem cut_name (l : List Std.U8) (p n : Nat) (fits : p + n ≤ l.length) :
 /-- A name in a field of 16 bytes. -/
 def named (l : List Std.U8) : String := CoreLink.spell (bytes (upto l))
 
+theorem upto_length (l : List Std.U8) : (upto l).length = l.findIdx (fun x => decide (x = 0#u8)) := by
+  unfold upto
+  induction l with
+  | nil => rfl
+  | cons b l ih =>
+    rw [List.takeWhile_cons,List.findIdx_cons]
+    by_cases h : b = 0#u8 <;> simp [h]
+    simpa using ih
+
+theorem owned_ok {s : Str} {t : String} (valid : (Str.utf8 s).validateUTF8 = true) (h : Str.Insts.AllocBorrowToOwnedString.to_owned s = ok t) : CoreLink.named t = CoreLink.spell (bytes (Slice.val s)) := by
+  have spec := Str.Insts.AllocBorrowToOwnedString.to_owned.spec s (ByteArray.validateUTF8_eq_true_iff.mp valid)
+  rw [h] at spec
+  simp only [WP.spec_ok] at spec
+  unfold CoreLink.named
+  rw [show t.toUTF8 = _ from spec]
+  congr 1
+  apply ByteArray.ext
+  unfold Str.utf8 bytes raw
+  simp only [List.data_toByteArray]
+  congr 1
+  apply List.map_congr_left
+  intro b _
+  apply UInt8.toNat_inj.mp
+  show b.val % 256 = b.bv.toNat
+  exact Nat.mod_eq_of_lt b.bv.isLt
+
 end MachoInput

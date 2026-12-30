@@ -1,4 +1,5 @@
 import MachoInputSections
+import MachoReadTable
 
 /-! The symbol table. -/
 open Aeneas Aeneas.Std Result bald_macho_atoms bald_macho_atom_cut bald_macho_input LinkBytes ParseRun ControlFlow
@@ -11,10 +12,6 @@ variable {σ : Type} [Foreign σ] [Calls σ]
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
 set_option linter.unusedSimpArgs false
-
-/-- One row after another, from row `i` on. -/
-def Rowed (d : List Std.U8) (start n i : Nat) (t t' : List Nlist64) : Prop :=
-  ∃ more, t' = t ++ more ∧ more.length = n-i ∧ ∀ (k : Nat) (y : Nlist64), more[k]? = some y → RowOf (field d (start+16*(i+k)) 16) y
 
 theorem rows_loop (pods : Pods σ) {nm : Str} {d : List Std.U8} {start n : Nat} : ∀ (m i : Nat) {it} {t t' : alloc.vec.Vec Nlist64} {o b}, n - i = m →
     RowsFrom d start n i it → read_symbols_loop (σ := σ) it nm t = ok (o,t',b) → (∃ e, o = .Err e) ∨ o = .Ok () ∧ Rowed d start n i t.val t'.val := by
@@ -101,18 +98,9 @@ theorem symbols_ok (pods : Pods σ) {nm : Str} {d : Slice Std.U8} {table : Symta
     peel h with r1 back
     cases same h
     exact (residual_ok back).elim
-  unfold bald_macho_read.symbols at open_
-  simp only [Bool.false_eq_true,ite_false] at open_
-  peel open_ with r2 bound
-  pass open_ with e is
-  subst is
-  obtain ⟨sum,le⟩ := array_ok bound
-  rw [widened,widened] at sum
-  have room : table.symoff.val + 16*table.nsyms.val ≤ d.val.length := by simp at sum; omega
+  obtain ⟨room,at_⟩ := rows_open open_
+  rw [widened,widened] at room at_
   refine ⟨room,?_⟩
-  peel open_ with m map
-  cases same open_
-  cases same map
   dsimp only at h
   peel h with t1 reserve
   have reserve : t = t1 := by simpa [alloc.vec.Vec.reserve] using reserve
@@ -120,7 +108,7 @@ theorem symbols_ok (pods : Pods σ) {nm : Str} {d : Slice Std.U8} {table : Symta
   peel h with z run
   obtain ⟨r3,t2,b⟩ := z
   replace h : ok (r3,t2) = ok (core.result.Result.Ok (),t') := by cases b <;> exact h
-  rcases rows_loop pods _ 0 rfl ⟨room,by rw [widened],rfl,rfl,rfl,by rw [widened]⟩ run with ⟨e,rfl⟩ | ⟨rfl,added_⟩
+  rcases rows_loop pods _ 0 rfl at_ run with ⟨e,rfl⟩ | ⟨rfl,added_⟩
   · cases same h
   · cases same h
     exact added_

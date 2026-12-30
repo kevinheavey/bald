@@ -43,17 +43,6 @@ structure Orderly (d : List Std.U8) (s : MachoSection) : Prop where
   /-- Only sections of pointers have contents of their own. -/
   strings : s.flags.val % 256 = 2 → s.extras.bind (·.rewritten) = none
 
-/-- A name of the string table. Position zero is the empty name. -/
-def textAt (strings : List Std.U8) (p : Nat) : String := if p = 0 then "" else named (strings.drop p)
-
-def rowOf (strings : List Std.U8) (y : Nlist64) : MachoLink.Read.Row where
-  «name» := textAt strings y.n_strx.val
-  type := y.n_type.val
-  sect := y.n_sect.val
-  desc := y.n_desc.val
-  value := y.n_value.val
-  other := if y.n_type.val &&& 0xee = 0xa then some (textAt strings y.n_value.val) else none
-
 /-- **Bald's object in plain types.** -/
 def held (o : MachoObject) : Held where
   arch := (MachoLink.Read.archOf o.cputype.bv.toNat o.cpusubtype.bv.toNat).getD .arm64

@@ -384,41 +384,12 @@ theorem segment_ok (pods : Pods σ) {nm : Str} {d command : Slice Std.U8} {t t' 
     peel h with r1 back
     cases same h
     exact (residual_ok back).elim
-  unfold bald_macho_read.section_headers at head
-  simp only [Bool.false_eq_true,ite_false] at head
-  peel head with y read
-  pass head with seg is
-  subst is
-  obtain ⟨_,count⟩ := read_ok pods.segment read
-  rw [show (0#usize : Std.Usize).val = 0 from rfl,num_part _ _ _ _ _ (by decide)] at count
-  peel head with c wide
-  obtain rfl := same wide
-  peel head with o size
-  peel head with r1 fine
-  pass head with bytes_ is
-  subst is
-  peel head with r2 bound
-  pass head with e is
-  subst is
-  obtain ⟨sum,le⟩ := array_ok bound
-  have product := Usize.checked_mul_bv_spec (UScalar.cast .Usize seg.nsects) 80#usize
-  have size : Usize.checked_mul (UScalar.cast .Usize seg.nsects) 80#usize = some bytes_ := by
-    rw [same size]
-    cases o with
-    | none => simp [core.option.Option.Insts.AnyhowContextTNever.context] at fine
-    | some x => simpa [core.option.Option.Insts.AnyhowContextTNever.context] using fine
-  rw [size] at product
-  have product := product.2.1
-  rw [widened,count] at product
-  have room : 72 + 80*num command.val 64 4 ≤ command.val.length := by simp at sum product; omega
+  obtain ⟨room,at_⟩ := headers_open pods.toReads head
   refine ⟨room,?_⟩
-  peel head with m map
-  cases same head
-  cases same map
   dsimp only at h
   peel h with z run
   obtain ⟨t1,r1,o⟩ := z
-  rcases sections_loop pods _ 0 rfl ⟨room,by rw [widened]; exact count,rfl,rfl,rfl,rfl,rfl⟩ run with ⟨e,rfl⟩ | ⟨rfl,added_⟩
+  rcases sections_loop pods _ 0 rfl at_ run with ⟨e,rfl⟩ | ⟨rfl,added_⟩
   · cases same h
   · cases same h
     exact added_

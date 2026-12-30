@@ -108,4 +108,56 @@ theorem headers_ok (pods : Reads σ) {command : List Std.U8} {n i : Nat} {it it'
       refine .inr ⟨sc,rfl,?_,room,by rw [stop1]; exact stop,by simp only; omega,rfl,rfl,rfl,rfl⟩
       rwa [show 72+80*i = p.val by omega]
 
+/-- Bald starts at the first header. -/
+theorem headers_open (pods : Reads σ) {command : Slice Std.U8} {it} (head : bald_macho_read.section_headers (σ := σ) command false = ok (.Ok it)) :
+    72 + 80*num command.val 64 4 ≤ command.val.length ∧ Headers command.val (num command.val 64 4) 0 it := by
+  unfold bald_macho_read.section_headers at head
+  simp only [Bool.false_eq_true,ite_false] at head
+  peel head with y read
+  pass head with seg is
+  subst is
+  obtain ⟨_,count⟩ := read_ok pods.segment read
+  rw [show (0#usize : Std.Usize).val = 0 from rfl,num_part _ _ _ _ _ (by decide)] at count
+  peel head with c wide
+  obtain rfl := same wide
+  peel head with o size
+  peel head with r1 fine
+  pass head with bytes_ is
+  subst is
+  peel head with r2 bound
+  pass head with e is
+  subst is
+  obtain ⟨sum,le⟩ := array_ok bound
+  have product := Usize.checked_mul_bv_spec (UScalar.cast .Usize seg.nsects) 80#usize
+  have size : Usize.checked_mul (UScalar.cast .Usize seg.nsects) 80#usize = some bytes_ := by
+    rw [same size]
+    cases o with
+    | none => simp [core.option.Option.Insts.AnyhowContextTNever.context] at fine
+    | some x => simpa [core.option.Option.Insts.AnyhowContextTNever.context] using fine
+  rw [size] at product
+  have product := product.2.1
+  rw [widened,count] at product
+  have room : 72 + 80*num command.val 64 4 ≤ command.val.length := by simp at sum product; omega
+  refine ⟨room,?_⟩
+  peel head with m map
+  cases same head
+  cases same map
+  exact ⟨room,by rw [widened]; exact count,rfl,rfl,rfl,rfl,rfl⟩
+
+/-- Bald starts at the first row. -/
+theorem rows_open {d : Slice Std.U8} {start n : Std.Usize} {what : Str} {it} (open_ : bald_macho_read.symbols (σ := σ) d start n false what = ok (.Ok it)) :
+    start.val + 16*n.val ≤ d.val.length ∧ RowsFrom d.val start.val n.val 0 it := by
+  unfold bald_macho_read.symbols at open_
+  simp only [Bool.false_eq_true,ite_false] at open_
+  peel open_ with r2 bound
+  pass open_ with e is
+  subst is
+  obtain ⟨sum,le⟩ := array_ok bound
+  have room : start.val + 16*n.val ≤ d.val.length := by simp at sum; omega
+  refine ⟨room,?_⟩
+  peel open_ with m map
+  cases same open_
+  cases same map
+  exact ⟨room,rfl,rfl,rfl,rfl,rfl⟩
+
 end MachoInput
