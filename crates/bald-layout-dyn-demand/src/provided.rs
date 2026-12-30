@@ -65,7 +65,9 @@ impl<'link> DemandState<'link> {
             }
         };
         for name in answered {
-            self.unresolved.remove(name);
+            if self.unresolved.remove(name).is_some_and(|demand| demand.common) {
+                self.replaced_commons.insert(name);
+            }
         }
         new
     }

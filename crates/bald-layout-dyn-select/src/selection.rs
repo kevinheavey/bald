@@ -386,22 +386,27 @@ fn apply_regular_event<'link>(
             state.define_regular(name, !matches!(event, RegularEvent::WeakDefinition(_)));
         }
         RegularEvent::CommonDefinition(name) => {
-            if state.strong_regular_defs.as_ref().is_some_and(|definitions| definitions.contains(name)) {
+            if state.strong_regular_defs.as_ref().is_some_and(|definitions| definitions.contains(name))
+                || state.replaced_commons.contains(name)
+            {
                 return;
             }
-            state.available_regular_defs.insert(name);
-            let already_direct = state.used_dsos.iter().any(|id| {
-                let dso = &dsos[id.index()];
-                dso.definition(name).is_some_and(|symbol| dso.displaces_common(symbol))
-            });
+            // The first kept library with the name supplies it until a file defines it.
+            let supplied = state.available_regular_defs.insert(name)
+                && (state.kept.iter())
+                    .map(|id| &dsos[id.index()])
+                    .find_map(|dso| dso.definition(name).map(|symbol| dso.displaces_common(symbol)))
+                    .unwrap_or(false);
+            if supplied {
+                state.replaced_commons.insert(name);
+                state.unresolved.remove(name);
+                return;
+            }
             let demand = state.demand(name);
             demand.regular = false;
             demand.regular_diagnostic = false;
             demand.dso = false;
-            demand.common = !already_direct;
-            if !demand.common {
-                state.unresolved.remove(name);
-            }
+            demand.common = true;
         }
     }
 }

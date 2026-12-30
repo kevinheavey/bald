@@ -790,7 +790,7 @@ roots = ["crate::required::visit_missing", "crate::required::satisfied", "crate:
 include = ["bald_resolve_types::_", "bald_input_types::_", "bald_elf_types::_", "bald_dso_definitions::DsoSym", "bald_dso_definitions::_::import_type", "bald_dynamic::SharedObject", "bald_dynamic::DsoRef", "bald_dynamic::DsoRefKind", "bald_dynamic::_::eq"]
 arbitrary = true
 cases = "RequiredNamesCases"
-modules = { LoopRounds = [], RequiredNames = ["reports", "provided"], Straight = [], IteratorStream = [], FindMap = [], ParseRun = [], RetainedLibrary = ["reselected", "settled"], SkippedLibraries = ["search_exact", "choose_same", "skipping", "choose_takes", "settles", "settles_open"], RetainedWitness = ["Example.settled_holds", "Example.settles_holds", "Example.skipping_holds"] }
+modules = { LoopRounds = [], RequiredNames = ["reports", "provided"], Straight = [], IteratorStream = [], FindMap = [], ParseRun = [], RetainedLibrary = ["reselected", "settled"], SkippedLibraries = ["search_exact", "choose_same", "skipping", "choose_takes", "settles", "settles_open"], RetainedWitness = ["Example.settled_holds", "Example.settles_holds", "Example.skipping_holds", "Example.settles_open_holds", "Example.reports_holds"] }
 
 [layout-dyn-info]
 roots = ["crate::dynsym::name_symbols", "crate::dynsym::insert_participating", "crate::dynsym::import_groups", "crate::dynsym::symbol_order", "crate::dynsym::base_name", "crate::dynsym::name_in_parallel"]
@@ -1830,7 +1830,7 @@ include = ["bald_input_types::DsoId", "bald_input_types::_::index", "bald_input_
 types = ["bald_dso_definitions.Definitions", "bald_layout_dyn_demand.provided.Provided"]
 functions = ["bald_dynamic.SharedObject.definition", "bald_dynamic.SharedObject.displaces_common", "bald_layout_dyn_demand.provided.DemandState.is_provided"]
 cases = "WantedNamesCases"
-modules = { Straight = [], IteratorStream = [], MapLooks = [], WantedNames = ["applied"], WantedNamesCases = [], WantedNamesExample = ["Example.applies"] }
+modules = { Straight = [], IteratorStream = [], FindMap = [], MapLooks = [], WantedNames = ["applied"], WantedNamesCases = [], WantedNamesExample = ["Example.applies"] }
 
 [layout-dyn-select.models]
 "Shared0T.Insts.CoreBorrowBorrow.borrow" = "fun x => ok x"
@@ -1844,12 +1844,9 @@ modules = { Straight = [], IteratorStream = [], MapLooks = [], WantedNames = ["a
 "bald_name_table.KeyedHasher.Insts.CoreHashHasher.write" = "fail"
 "bald_name_table.KeyedHasher.Insts.CoreDefaultDefault.default" = "ok ()"
 "core.option.Option.unwrap_or_else" = "fun x f => match x with | some x => ok x | none => opsfunctionFnOnceFTupleTInst.call_once f ()"
-# A set's keys in the order in which the iterator gives them.
-"std.collections.hash.set.Iter" = "List K"
-"std.collections.hash.set.HashSet.iter" = "fun s => ok s.keys"
-"std.collections.hash.set.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAK.next" = "fun l => ok (l.head?, l.tail)"
 # A removed key has no entry.
 "std.collections.hash.map.HashMap.remove" = "fun m q => do let old ← std.collections.hash.map.search coreborrowBorrowInst corecmpEqInst1 q m.entries; let es ← m.entries.foldrM (fun (e : K × V) (es : List (K × V)) => do let k ← coreborrowBorrowInst.borrow e.1; let b ← corecmpEqInst1.partialEqInst.eq q k; ok (if b then es else e :: es)) []; ok (old, ⟨es⟩)"
+"std.collections.hash.set.HashSet.remove" = "fun s q => do let found ← std.collections.hash.set.search coreborrowBorrowInst corecmpEqInst1 q s.keys; let ks ← s.keys.foldrM (fun (x : T) (ks : List T) => do let k ← coreborrowBorrowInst.borrow x; let b ← corecmpEqInst1.partialEqInst.eq k q; ok (if b then ks else x :: ks)) []; ok (found, ⟨ks⟩)"
 
 [layout-import-flags]
 labels = true

@@ -150,6 +150,8 @@ structure State where
   flags : Flags := {}
   available : Bool := false
   strong : Bool := false
+  /-- A retained library's data has replaced the COMMON definition. -/
+  replaced : Bool := false
   deriving DecidableEq
 
 inductive Event where
@@ -160,11 +162,11 @@ inductive Event where
 def arrive (defined displaced : Bool) (s : State) : Event → State
   | .demand diag => if s.available || defined then s else
       {s with flags := {s.flags with regular := true, diagnostic := s.flags.diagnostic || diag}}
-  | .weak => ⟨{},true,s.strong⟩
-  | .strong | .script => ⟨{},true,true⟩
+  | .weak => ⟨{},true,s.strong,false⟩
+  | .strong | .script => ⟨{},true,true,false⟩
   | .common =>
-      if s.strong then s else
-      ⟨if displaced then {} else {archive := s.flags.archive, common := true},true,false⟩
+      if s.strong || s.replaced then s else
+      if displaced && !s.available then ⟨{},true,false,true⟩ else ⟨{archive := s.flags.archive, common := true},true,false,false⟩
 
 def answers (f : Flags) (provider : Option Nat) (available : Bool) (d : Lib) (s : Export) :=
   (f.regular && provider.all (fun i => i == d.lib.id)) ||
@@ -194,18 +196,18 @@ theorem precedence (f : Flags) (provider : Option Nat) (available : Lib → Bool
     simpa [found] using m
 
 theorem settled (defined displaced : Bool) (es : List Event) :
-    es.foldl (arrive defined displaced) ⟨{},true,true⟩ = ⟨{},true,true⟩ := by
+    es.foldl (arrive defined displaced) ⟨{},true,true,false⟩ = ⟨{},true,true,false⟩ := by
   induction es with
   | nil => rfl
   | cons e es ih => cases e <;> exact ih
 
 theorem strongWins (defined displaced : Bool) (before after : List Event) (s : State) :
-    (before ++ .strong :: after).foldl (arrive defined displaced) s = ⟨{},true,true⟩ := by
+    (before ++ .strong :: after).foldl (arrive defined displaced) s = ⟨{},true,true,false⟩ := by
   rw [List.foldl_append,List.foldl_cons]
   exact settled defined displaced after
 
-theorem weakCommon (defined : Bool) (s : State) (h : s.strong = false) :
-    ([Event.weak,.common].foldl (arrive defined false) s).flags = {common := true} := by
+theorem weakCommon (defined displaced : Bool) (s : State) (h : s.strong = false) :
+    ([Event.weak,.common].foldl (arrive defined displaced) s).flags = {common := true} := by
   simp [arrive,h]
 
 def due (limit : Option Nat) (x : Nat × Event) :=
@@ -229,7 +231,7 @@ theorem boundary (limit : Option Nat) (defined displaced : Bool) (s : State)
 theorem samePosition (time : Nat) (defined displaced : Bool) (s : State)
     (e : Event) (xs : List (Nat × Event)) :
     advance (some time) defined displaced s ((time,e)::xs) =
-      if e = .script then advance (some time) defined displaced ⟨{},true,true⟩ xs
+      if e = .script then advance (some time) defined displaced ⟨{},true,true,false⟩ xs
       else (s,(time,e)::xs) := by
   cases e <;> simp [advance,due,arrive]
 

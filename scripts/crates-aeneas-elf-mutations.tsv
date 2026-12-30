@@ -1180,7 +1180,11 @@ DeferredDemand	layout-dyn-select	src/selection.rs	demand.regular_diagnostic |= d
 DemandAfterDefinition	layout-dyn-select	src/selection.rs	if !state.available_regular_defs.contains(name) && !defined	if !defined	some false	some true	WantedNames	applied
 DemandForKept	layout-dyn-select	src/selection.rs	!defined.unwrap_or_else(|| state.is_provided(dsos, name))	!defined.unwrap_or_else(|| !state.is_provided(dsos, name))	some false	some true	WantedNames	applied
 CommonAfterWeak	layout-dyn-select	src/selection.rs	!matches!(event, RegularEvent::WeakDefinition(_))	matches!(event, RegularEvent::WeakDefinition(_))	some true	some false	WantedNames	applied
-CommonWithData	layout-dyn-select	src/selection.rs	demand.common = !already_direct;	demand.common = true | already_direct;	some false	some true	WantedNames	applied
+CommonWithData	layout-dyn-select	src/selection.rs	if supplied {	if supplied && dsos.is_empty() {	some false	some true	WantedNames	applied
+SecondWithData	layout-dyn-select	src/selection.rs	.find_map(|dso| dso.definition(name).map(|symbol| dso.displaces_common(symbol)))	.find_map(|dso| dso.definition(name).filter(|symbol| dso.displaces_common(symbol)).map(|_| true))	some true	some false	WantedNames	applied
+WeakThenCommon	layout-dyn-select	src/selection.rs	let supplied = state.available_regular_defs.insert(name)	let supplied = (state.available_regular_defs.insert(name) || true)	some true	some false	WantedNames	applied
+CommonTwice	layout-dyn-select	src/selection.rs	|| state.replaced_commons.contains(name)	|| state.replaced_commons.contains(name) && dsos.is_empty()	some false	some true	WantedNames	applied
+WeakAfterReplaced	layout-dyn-select	layout-dyn-demand:src/lib.rs	self.replaced_commons.remove(name);	if strong { self.replaced_commons.remove(name); }	some true	some false	WantedNames	applied
 DefinitionAfterDemand	layout-dyn-select	layout-dyn-demand:src/lib.rs	self.unresolved.remove(name);	if !strong { self.unresolved.remove(name); }	some false	some true	WantedNames	applied
 ListedVersions	layout-dyn-select	layout-dyn-demand:src/provided.rs	pair == b"@@"	pair == b"@c"	some 1	some 0	WantedNames	applied
 RecordUnique	layout-dyn-sections	src/lib.rs	gnu_flags_1: policy.gnu_flags_1,	gnu_flags_1: policy.dt_flags_1,	some 1	some 136	LayoutRecord	recorded

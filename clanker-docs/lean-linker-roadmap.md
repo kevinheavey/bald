@@ -3197,6 +3197,8 @@ Bald binds all names first. Then `select_needed` in [`selection.rs`](../crates/b
 
 1. Done: what one event does to the demand for a name, `apply_regular_event` ([WantedNames](../verification/aeneas/WantedNames.lean)). It changes what is known of its own name only: whether a file defines it, whether strongly, and what still asks for it.
    Whether a kept library provides the name is a premise until step 2.
+   Comparing the two rules showed a mistake of Bald's, now corrected: tentative storage counted as supplied if any kept library has data for it, not only the one whose definition is in force. With `libf.so libd.so common.o --as-needed libe.so`,
+   where `libf.so` has the name as a function, Bald left `libe.so` out, unlike GNU ld and the Lean linker.
 2. What keeping a library does: `retain_direct_dso` and `mark_available_dsos` translate. `keep_library` and `is_provided` don't: Aeneas stops with an internal error at the closure that `Definitions::provides` returns, and `keep_library` asks in parallel.
    `record_strong_references` and `apply_definitions_before` need the type `Global` of `bald-resolve-types`, but nothing else stops them so far.
 3. That the demands for a name after some events are what the Lean linker's table says of it after the same files. This is where 1 and 2 meet `Reason`.

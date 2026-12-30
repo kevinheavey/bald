@@ -34,6 +34,9 @@ pub struct DemandState<'link> {
     pub unresolved: KeyedMap<&'link [u8], Demand>,
     pub strong_regular_defs: Option<KeyedSet<&'link [u8]>>,
     pub available_regular_defs: KeyedSet<&'link [u8]>,
+    /// The names whose COMMON storage a kept library's data replaced, until a
+    /// regular definition replaces that.
+    pub replaced_commons: KeyedSet<&'link [u8]>,
     /// GNU LTO COMMON imports retain the provider selected by positional replay.
     pub common_providers: KeyedMap<&'link [u8], DsoId>,
     pub archive_order: Option<Vec<DsoId>>,
@@ -55,6 +58,7 @@ impl<'link> DemandState<'link> {
         if strong && let Some(definitions) = &mut self.strong_regular_defs {
             definitions.insert(name);
         }
+        self.replaced_commons.remove(name);
         self.unresolved.remove(name);
     }
 
