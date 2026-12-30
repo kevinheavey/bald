@@ -3728,7 +3728,7 @@ visible only when there are no field errors. At most eight entries are
 pushed, assuming allocation succeeds.
 
 [LimitClaim](../verification/aeneas/LimitClaim.lean)`.limits_sized` joins this to [the claim](wasm-link-claim.md#stages): the memory has room for the
-initial heap, the requested size, and the maximum that the options ask for or wasm-ld would choose (`Sized`).
+initial heap, the requested size, and the maximum that the options ask for or wasm-ld would choose (`Sized`). It is also valid (`limits_valid`).
 [WasmLinkLimited](../verification/WasmLinkLimited.lean) turns that into `Limited`, if everything with a fixed place is below the heap's start (`Below`). The caller has to show that, and
 that options are read as the claim reads them (`Speaks`).
 

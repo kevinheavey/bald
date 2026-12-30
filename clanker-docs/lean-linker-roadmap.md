@@ -3627,7 +3627,7 @@ Stream 135 proves what the code and data sections hold, and this stream all othe
    custom sections after them: that Bald appends each as a section (stream 140).
 4. What validity (`Tidy`) asks of these sections, by agreement with stream 134. Proved: [exports are in range](../verification/WasmLinkTidyExports.lean)
    if those of the linker's own are, for every linker, and Bald's [own globals and segments](../verification/aeneas/WasmSectionTidy.lean) are well typed.
-   Left: types, imports, tables, memories and tags, globals and segments of the inputs, and that names are UTF-8 and those of exports distinct.
+   So is [a memory](../verification/aeneas/LimitClaim.lean) (`limits_valid`). Left: types, imports, tables and tags, globals and segments of the inputs, and that names are UTF-8 and those of exports distinct.
 
 **Done when** the four stages are proved about Bald, given the numbers and the kept names.
 

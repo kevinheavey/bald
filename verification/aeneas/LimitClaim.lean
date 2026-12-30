@@ -72,5 +72,61 @@ theorem limits_sized {s : WasmLink.Settings} {x : LimitErrors} (speaks : Speaks 
       simp
     · simp only [maximum,unit,WasmLink.Meaning.pageSize]
 
+/-- No limit is more than what the format has. -/
+theorem most {x : LimitErrors} (f : Fits x) (page : x.config.page = .Standard) :
+    (initialPages x ≤ if x.memory64 then 2^48 else 2^16) ∧ ∀ n, maxPages x = some n → n ≤ if x.memory64 then 2^48 else 2^16 := by
+  have cap_ : capacity x = if x.memory64 then 2^48 else 2^16 := by
+    unfold capacity
+    rw [page]
+    cases x.memory64 <;> decide
+  have first := f.encodable
+  rw [cap_] at first
+  refine ⟨first,fun n h => ?_⟩
+  have top_ : top x ≤ if x.memory64 then 2^48 else 2^16 := by
+    unfold top
+    rw [page]
+    cases x.memory64 <;> decide
+  unfold maxPages at h
+  split at h
+  · rename_i b e
+    cases h
+    exact cap_ ▸ (explicit_bounds f b e).2
+  all_goals
+    split at h
+    · cases h; exact first
+    · split at h
+      · cases h; exact top_
+      · cases h
+
+/-- **A memory that Bald accepts is valid** (`Tidy.memories`). Memory with pages of one byte is not in the claim. -/
+theorem limits_valid {x : LimitErrors} (page : x.config.page = .Standard) {m : MemoryType}
+    (run : MemoryConfig.limits x.config x.heap_base x.memory64 x.shared x.pic = ok (.Ok m)) : (meaning m).memoryValid = true := by
+  rcases layout x with ⟨fit,run',lo,hi,p,w,sh⟩ | ⟨_,run',_⟩
+  swap
+  · rw [run'] at run; simp at run
+  obtain rfl : descriptor x = m := by simpa [run'] using run
+  obtain ⟨first,last⟩ := most fit page
+  have min_ : (meaning (descriptor x)).min = initialPages x := lo
+  have max_ : (meaning (descriptor x)).max = maxPages x := hi
+  have shared_ : (meaning (descriptor x)).shared = x.shared := sh
+  have wide_ : (meaning (descriptor x)).wide = x.memory64 := w
+  have page_ : (meaning (descriptor x)).page = none := by simp [meaning,page]
+  simp only [WasmLink.Limits.memoryValid,WasmLink.Limits.valid,min_,max_,shared_,wide_,page_,Option.isNone_none,Bool.true_and,Bool.and_eq_true,decide_eq_true_eq]
+  refine ⟨first,?_⟩
+  cases e : maxPages x with
+  | some n => simpa using ⟨fit.grows n e,last n e⟩
+  | none =>
+    -- Shared memory always has a maximum.
+    unfold maxPages at e
+    split at e
+    · cases e
+    all_goals
+      split at e
+      · cases e
+      · split at e
+        · cases e
+        · rename_i no; simpa using no
+
 #print axioms limits_sized
+#print axioms limits_valid
 end Wasm.Limits
