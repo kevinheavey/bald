@@ -855,6 +855,10 @@ settled layout shows. So `measure` and `write` get what Bald adds as an argument
   `live_keeps` ([UnwindKeep127](../verification/aeneas/UnwindKeep127.lean)) gets the former from the walk through each section, if Bald keeps the sections that the claim keeps (`Retained`).
   `separated` ([UnwindKeep127Ranges](../verification/UnwindKeep127Ranges.lean)) gets the latter from the claim's own check of the inputs (`separate`), if sections don't overlap and Bald keeps no other
   function with a record. `whole` ([UnwindKeep127Whole](../verification/aeneas/UnwindKeep127Whole.lean)) runs the collector and the writer on one link and shows the claim for the file.
+- [UnwindPltLists](../verification/aeneas/UnwindPltLists.lean): `plt_lists` is `plain_lists` for links with records for `.plt` and `.plt.sec`. The layout has to keep these sections apart from each other and from
+  the functions of the inputs (`Beside`). By `finishes` ([FrameFinishes](../verification/aeneas/FrameFinishes.lean)), `write_eh_frame` then fails only if a distance is too large, and the file has the records of
+  the inputs, those for the PLT and one table for both. `plt_whole` ([UnwindPltExample](../verification/aeneas/UnwindPltExample.lean)) runs the collector, `place` and the writer on a link with
+  both sections, whose records use the input's header, and shows the claim for the file. The plans have the content that `describe` gives them, but `prepare` doesn't make them there.
 - [PltWritten](../verification/PltWritten.lean): code that jumps through a word, perhaps behind `endbr64`, is an entry of the PLT for the claim (`entry_exact`), and a word
   that the loader fills at the first call is ready if it leads to code that names its relocation and goes to the start of the PLT (`lazily_exact`). These are the forms that Bald
   writes to `.plt`, `.plt.sec` and `.iplt` on x86-64 (`PltWriter.called_exact`, `PltWriter.waits` and `IpltJump.entered`).

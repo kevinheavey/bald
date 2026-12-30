@@ -87,13 +87,14 @@ theorem index_ok {par : bald_par.Par} {out : Image} {layout : bald_output_apply_
     core.result.Result.Insts.CoreOpsTry.branch_mut,both,hc,big_,wide,ite_self,h7]
   exact ⟨_,rfl⟩
 
-/-- **Nothing but its callees stops `write_eh_frame`**, if the file has room. -/
-theorem complete {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecorder (σ := σ)} {preserve : Bool} {out : Image} {files : Slice (bald_input_types.ObjectFile (σ := σ))}
-    {layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)} {osec hdr : bald_layout_merge_types.OutputSection (σ := σ)} (room : Room out layout osec hdr)
+/-- **Nothing but its callees stops `write_eh_frame`**, if the file has room. `bald_plt_unwind.write` adds the records for the PLT, which a link may have. -/
+theorem completes {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecorder (σ := σ)} {preserve : Bool} {out : Image} {files : Slice (bald_input_types.ObjectFile (σ := σ))}
+    {layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)} {osec hdr : bald_layout_merge_types.OutputSection (σ := σ)} (room : Space out layout osec hdr)
     (alone : ∃ r, bald_input_cache_state.CacheRecorder.read cache = ok r ∧ bald_input_cache_state.incremental_enabled r = ok false)
     (records : ∀ old : Slice Std.U8, old.val.length = layout.eh.size.val → ∃ rows slots body,
       bald_output_apply_eh.bald_output_eh_record.runs.write_records par { files, layout, osec, recording := false } true preserve old = ok (.Ok (rows,slots),body) ∧
-      ∃ table, Sorted par layout rows table ∧ table.val.length ≤ layout.eh.fde_count.val ∧ table.val.length ≤ Std.U32.max ∧
+      ∀ first : Image, (bytes first).length = (bytes out).length → ∃ mid all, bald_plt_unwind.write first layout.eh osec layout.outsecs rows = ok (.Ok (),mid,all) ∧
+      (bytes mid).length = (bytes out).length ∧ ∃ table, Sorted par layout all table ∧ table.val.length ≤ layout.eh.fde_count.val ∧ table.val.length ≤ Std.U32.max ∧
       ∀ (old : Slice Std.U8) (frames : Std.U64) (count : Std.U32), old.val.length = 12+8*table.val.length → frames.val = osec.addr.val+layout.eh.base.val →
         count.val = table.val.length → ∃ index, bald_output_apply_eh.bald_eh_frame_hdr.write (σ := σ) false false par old hdr.addr frames table.deref count = ok (.Ok (),index)) :
     ∃ image, write_eh_frame par cache preserve out files layout = ok (.Ok (),image) := by
@@ -136,10 +137,10 @@ theorem complete {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecor
     | some m => rw [e] at spec; exact ⟨m,rfl,spec.2.1⟩
   obtain ⟨old,back,lend,slice,put⟩ := lent_at out start stop (by omega) (by omega)
   have both := And.intro (And.intro (And.intro add wrap) (And.intro add' wrap')) @pure_
-  obtain ⟨rows,slots,body,h1,table,⟨sorted,h2,h4⟩,few,short,header⟩ := records old (by rw [slice,List.slice_length]; omega)
+  obtain ⟨rows,slots,body,h1,plans⟩ := records old (by rw [slice,List.slice_length]; omega)
+  obtain ⟨mid,all,h0,len,table,⟨sorted,h2,h4⟩,few,short,header⟩ := plans (back body) (by rw [put]; simp)
   have deref_ : table.deref.val = table.val := alloc.vec.Vec.from_val _ _
-  have len : (bytes (back body)).length = (bytes out).length := by rw [put]; simp
-  obtain ⟨image,want⟩ := index_ok (par := par) (out := back body) (table := table.deref) room.narrow room.arch (by omega : osec.addr.val+layout.eh.base.val ≤ Std.U64.max)
+  obtain ⟨image,want⟩ := index_ok (par := par) (out := mid) (table := table.deref) room.narrow room.arch (by omega : osec.addr.val+layout.eh.base.val ≤ Std.U64.max)
     (by rw [len]; exact file.2) (by rw [deref_]; exact few) (by rw [deref_]; exact short) (by rw [deref_]; exact header)
   refine ⟨image,?_⟩
   unfold write_eh_frame
@@ -147,10 +148,25 @@ theorem complete {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecor
     bald_address_domains.FileOffset.Insts.CoreOpsArithAddU64FileOffset.add,Usize.Insts.CoreConvertTryFromFileOffsetTryFromIntError.try_from,conv,conv',
     core.result.Result.map_err_ok,core.result.Result.Insts.CoreOpsTry.branch,core.option.Option.ok_or_else,go,go',got,read,quiet,lend,uncurry_apply_pair,
     core.option.Option.is_some,Option.isSome_some,h1]
-  simp only [bind_ok,uncurry_apply_pair,no_plan room.alone,hdr_,nob hdr room.stored.2,Bool.false_eq_true,ite_false,h2]
+  simp only [bind_ok,uncurry_apply_pair,h0,hdr_,nob hdr room.stored.2,Bool.false_eq_true,ite_false,h2]
   rcases room.table with e | e <;> rw [e] at h4 ⊢ <;> simp only at h4 <;>
     simp only [bald_eh_frame_policy.Table.Insts.CoreCmpPartialEqTable.eq,Aeneas.Std.Discriminant.read_discriminant,bald_eh_frame_policy.Table.read_discriminant,bind_ok] <;>
     simp [h4,want]
 
+/-- A link without records for a PLT. -/
+theorem complete {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecorder (σ := σ)} {preserve : Bool} {out : Image} {files : Slice (bald_input_types.ObjectFile (σ := σ))}
+    {layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)} {osec hdr : bald_layout_merge_types.OutputSection (σ := σ)} (room : Room out layout osec hdr)
+    (alone : ∃ r, bald_input_cache_state.CacheRecorder.read cache = ok r ∧ bald_input_cache_state.incremental_enabled r = ok false)
+    (records : ∀ old : Slice Std.U8, old.val.length = layout.eh.size.val → ∃ rows slots body,
+      bald_output_apply_eh.bald_output_eh_record.runs.write_records par { files, layout, osec, recording := false } true preserve old = ok (.Ok (rows,slots),body) ∧
+      ∃ table, Sorted par layout rows table ∧ table.val.length ≤ layout.eh.fde_count.val ∧ table.val.length ≤ Std.U32.max ∧
+      ∀ (old : Slice Std.U8) (frames : Std.U64) (count : Std.U32), old.val.length = 12+8*table.val.length → frames.val = osec.addr.val+layout.eh.base.val →
+        count.val = table.val.length → ∃ index, bald_output_apply_eh.bald_eh_frame_hdr.write (σ := σ) false false par old hdr.addr frames table.deref count = ok (.Ok (),index)) :
+    ∃ image, write_eh_frame par cache preserve out files layout = ok (.Ok (),image) :=
+  completes room.space alone fun old len => by
+    obtain ⟨rows,slots,body,ran,rest⟩ := records old len
+    exact ⟨rows,slots,body,ran,fun first same => ⟨first,rows,no_plan room.alone _ _ _,same,rest⟩⟩
+
+#print axioms completes
 #print axioms complete
 end FrameComplete

@@ -110,10 +110,10 @@ private theorem complete {α : Type} : ∀ {xs ys : List α}, xs.Nodup → xs �
     · simp only [List.length_append,List.length_cons] at *
       omega
 
-/-- No extra row can replace a required one, even with duplicate output addresses. -/
+/-- No extra row can replace a required one, even with duplicate output addresses. So each row is for one of the functions. -/
 theorem separated (sep : separate ds = true) (bounds : Bounds cs ds) (positive : ∀ d ∈ ds, 0 < d.size)
     {ss : List Span} (covers : ∀ d ∈ ds, ∃ s ∈ ss, Listing.codeOf cs d = some s.code ∧ d.size = s.size)
-    (count : ss.length ≤ ds.length) : Disjoint ss ∧ ∀ s ∈ ss, s.code < 2^63 := by
+    (count : ss.length ≤ ds.length) : Disjoint ss ∧ (∀ s ∈ ss, s.code < 2^63) ∧ ∀ s ∈ ss, ∃ d ∈ ds, region cs d = (s.code,s.size) := by
   obtain ⟨pw,low⟩ := ranges sep bounds fun d m => by
     obtain ⟨_,_,h,_⟩ := covers d m
     rw [h]; rfl
@@ -133,7 +133,8 @@ theorem separated (sep : separate ds = true) (bounds : Bounds cs ds) (positive :
     obtain ⟨s,ms,h,k⟩ := covers d md
     exact List.mem_map.mpr ⟨s,ms,by simp [region,address,h,k]⟩
   have each (s) (m : s ∈ ss) := good _ (perm.mem_iff.mpr (List.mem_map_of_mem m))
-  exact ⟨⟨fun s m => (each s m).1,List.pairwise_map.mp ((List.Perm.pairwise_iff (fun h => h.symm) perm).mp pw)⟩,fun s m => (each s m).2⟩
+  exact ⟨⟨fun s m => (each s m).1,List.pairwise_map.mp ((List.Perm.pairwise_iff (fun h => h.symm) perm).mp pw)⟩,fun s m => (each s m).2,
+    fun s m => List.mem_map.mp (perm.mem_iff.mpr (List.mem_map_of_mem m))⟩
 
 #print axioms separated
 end UnwindKeep127

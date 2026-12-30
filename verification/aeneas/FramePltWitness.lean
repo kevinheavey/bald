@@ -111,20 +111,20 @@ def bound : _root_.bald_plt_unwind.x86.Entries := { split := true, header := fal
 /-- `describe` makes a plan like this for any section with entries. -/
 theorem plan (next : Option FramePlans.Plan) (offset : Std.U64) (small : offset.val ≤ 200) (section_ : Std.U32) (span : Std.U64) (cie : Option Std.U64) (before : ∀ c ∈ cie, c.val ≤ offset.val)
     (e : _root_.bald_plt_unwind.x86.Entries) (plain : e.bias = false) : ∃ (p : FramePlans.Plan) (len back : Std.U32), FramePlt.Ready p cie.isNone e len back ∧ p.next = next ∧
-      p.offset = offset ∧ p.section = section_ ∧ p.span = span ∧ p.code_offset = 0#u64 := by
+      p.offset = offset ∧ p.section = section_ ∧ p.span = span ∧ p.code_offset = 0#u64 ∧ p.cie = cie.getD offset := by
   let q : _root_.bald_plt_unwind.bald_plt_unwind_types.Plan := .mk none offset section_ span 0#u64 (Array.repeat 128#usize 0#u8) 0#u8 false true false offset 0#u8 0#u8 0#u8 none
   have short : offset.val+28 < 2^32 := by omega
   obtain ⟨a,len',start,mask,len,back,run,_⟩ := PltRecord.described q cie e rfl plain (by simp [q,Array.repeat]) short before
   obtain ⟨len,back,ready,_⟩ := FramePlt.describes (p := .mk next offset section_ span 0#u64 a len' false true false (cie.getD offset) start 0#u8 mask none) (q := q) rfl rfl rfl rfl plain
     (by simp [q,Array.repeat]) short before run
-  exact ⟨_,len,back,ready,rfl,rfl,rfl,rfl,rfl⟩
+  exact ⟨_,len,back,ready,rfl,rfl,rfl,rfl,rfl,rfl⟩
 
 /-- **The hypotheses of `FramePlt.owns` about the layout hold together** for `.plt` and `.plt.sec`. -/
 theorem plt_witness : ∃ p q : FramePlans.Plan, let l := layout (some q)
     FramePlt.Linked Model ∧ FramePlans.Chain l.eh.generated [q,p] ∧ FramePlt.Stack 100 [q,p].reverse ∧ (∀ x ∈ [q,p], FramePlt.Attached l.eh frames l.outsecs x) ∧
       100+FramePlt.total_ [q,p] ≤ l.eh.size.val ∧ p.fde.val = 24 ∧ q.fde.val = 0 := by
-  obtain ⟨p,len,back,ready,next,offset,section_,span,zero⟩ := plan none 100#u64 (by decide) 0#u32 64#u64 none (by simp) lazy rfl
-  obtain ⟨q,len',back',ready',next',offset',section',span',zero'⟩ := plan (some p) 160#u64 (by decide) 1#u32 48#u64 (some 0#u64) (by simp) bound rfl
+  obtain ⟨p,len,back,ready,next,offset,section_,span,zero,_⟩ := plan none 100#u64 (by decide) 0#u32 64#u64 none (by simp) lazy rfl
+  obtain ⟨q,len',back',ready',next',offset',section',span',zero',_⟩ := plan (some p) 160#u64 (by decide) 1#u32 48#u64 (some 0#u64) (by simp) bound rfl
   have size : p.len.val = 60 := ready.size
   have size' : q.len.val = 20 := ready'.size
   have fde : p.fde.val = 24 := ready.start

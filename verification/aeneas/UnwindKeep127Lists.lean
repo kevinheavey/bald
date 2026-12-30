@@ -35,7 +35,7 @@ theorem rows {xs : List Piece} {l : Listing} {base : Nat}
     (lies : ∀ x ∈ ds.zip l, ∃ (n : Nat) (y : Item CieKey) (m : Nat) (g : FrameDrawn.Got), out[n]? = some (y,m) ∧
       eh.frags.val[n]? = some g ∧ isFde y.record = true ∧ x.2 = base+g.out_off.val ∧ FrameRights.Kept cs x.1 (FrameComes.origin cs at_ y))
     (few : (FrameMany.all zs).length ≤ ds.length) (bounds : Bounds cs ds) (sep : SystemLink.Stages.separate ds = true) :
-    SystemLink.Stages.Disjoint (spans xs) ∧ ∀ s ∈ spans xs, s.code < 2^63 := by
+    SystemLink.Stages.Disjoint (spans xs) ∧ (∀ s ∈ spans xs, s.code < 2^63) ∧ ∀ s ∈ spans xs, ∃ d ∈ ds, region cs d = (s.code,s.size) := by
   have agrees : List.Forall₂ (fun (x : Piece) (e : Item CieKey × Nat) => x.row.isSome = isFde e.1.record) xs out := by
     refine List.forall₂_iff_get.mpr ⟨size,fun n a b => ?_⟩
     have len := result.made.frags.length_eq
@@ -103,7 +103,7 @@ theorem plain_lists {par : bald_par.Par} {cache : bald_output_apply_eh.bald_inpu
   obtain ⟨xs,ys,l,size,long,called,own,total,lies,rest⟩ := FrameAll.lists given stored fixed collect inputs result some_ (ps := [])
     ⟨fun h => absurd rfl h,none_,trivial,by simp,by simp⟩ sizes placed_ short low ran file region_ described (live_keeps described bounds sections)
   have empty : spans ys = [] := by generalize spans ys = ss at own; cases own; rfl
-  obtain ⟨apart,below⟩ := rows result size long called lies few bounds sep
+  obtain ⟨apart,below,_⟩ := rows result size long called lies few bounds sep
   refine ⟨l,long,rest (by rwa [SystemLink.Stages.spans_append,empty,List.append_nil])
     (by rwa [SystemLink.Stages.spans_append,empty,List.append_nil]) fun stat x m named => ?_⟩
   obtain ⟨eq,n,segment,near,le⟩ := start stat x m named

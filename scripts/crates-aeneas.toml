@@ -176,7 +176,7 @@ modules = { FilteeErrors = ["filtees_exact"] }
 roots = ["crate::tables"]
 include = ["bald_input_types::_", "bald_layout_merge_types::_", "bald_layout_placement::_"]
 cases = "SframeInputsCases"
-modules = { SframeInputs = ["tables_exact"] }
+modules = { SframeInputs = ["tables_exact"], SframeInputsExample = ["tables_example"] }
 
 [macho-symtab-events]
 roots = ["crate::FunctionStabs::forward"]
