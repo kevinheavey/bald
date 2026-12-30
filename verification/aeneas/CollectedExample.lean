@@ -1,3 +1,4 @@
+import Evaluate
 import FinishSample
 import CollectedInputs
 
@@ -27,5 +28,13 @@ theorem inputs {v} (run : bald_layout_bin_merge_dedup.collect_merge_inputs .alon
   simp only [List.zipIdx_cons,List.zipIdx_nil,List.map_cons,List.map_nil,mergedIn,words]
   decide
 
+run_def selected : bald_layout_bin_merge_dedup.collect_merge_inputs .alone pre none
+
+/-- The two files contribute three sections in file order. -/
+theorem three_inputs :
+    selected.val.map (fun x => (x.file.val,x.section.val)) = [(0,1),(1,1),(1,3)] ∧ selected.val.Nodup :=
+  inputs selected_run
+
 #print axioms inputs
+#print axioms three_inputs
 end bald_layout_bin_merge_finish.Two
