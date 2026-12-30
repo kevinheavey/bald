@@ -433,7 +433,6 @@ LiveTypes	macho-live-roots	src/lib.rs	S_MOD_INIT_FUNC_POINTERS | S_MOD_TERM_FUNC
 LiveChosen	macho-live-roots	macho-live-definitions:src/lib.rs	*chosen != atom	*chosen == atom	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 3), (0, 2)], [5], true)	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 1), (0, 2)], [5], true)	MachoLiveRooted	roots_exact
 LiveTaken	macho-live-roots	src/lib.rs	leads(name).is_none()	leads(name).is_some()	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 3), (0, 2)], [5], true)	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 3), (0, 2)], [], true)	MachoLiveRooted	roots_exact
 LiveWhole	macho-live-roots	src/lib.rs	&& !cut_by_structure(section)	&& cut_by_structure(section)	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 3), (0, 0), (0, 2), (0, 3), (0, 4), (0, 5)], [5], true)	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 3), (0, 2)], [5], true)	MachoLiveRooted	whole
-<<<<<<< HEAD
 AutolinkKind	macho-autolink	src/lib.rs	found.push(Asked::Library(name));	found.push(Asked::Framework(name));	some ([(false, [122]), (true, [67])], false)	some ([(true, [122]), (true, [67])], false)	AutolinkRequests	requests_ok
 AutolinkEnd	macho-autolink	src/lib.rs	if at == words.len() {	if at + 1 == words.len() {	some ([(false, [122]), (true, [67])], false)	some ([(false, [122])], true)	AutolinkRequests	requests_ok
 TbdTrim	macho-tbd-lines	src/scan.rs	text[end - 1] == b' '	text[end - 1] == b'_'	some (["_a", "_b", "_w"], ["_w"], 1)	none	TbdScan	item_ok
@@ -444,7 +443,6 @@ TbdTreeTargets	macho-tbd-lines	src/tree.rs	else { return JSON || entry.get("targ
 TbdTreeText	macho-tbd-lines	src/tree.rs	if let Some(section) = entry.get("text") {	if let Some(section) = entry.get("text_") {	some (["_a", "_w"], ["_w"], 1)	some ([], [], 1)	TbdTree	tree_exports
 TbdStarts	macho-tbd-lines	src/lib.rs	exports: lists.exports.len(),	exports: lists.weak_exports.len(),	some [0, 1]	some [0, 0]	TbdDocument	new_ok
 TbdRoot	macho-dylib	macho-tbd-policy:src/graph.rs	if name != root {	if name != root || cursor > 0 {	some ([0], ["c"])	some ([0], ["c", "r"])	TbdReach	reach_ok
-=======
 EdgeStart	macho-unwind-graph	src/lib.rs	let offset = record * size;	let offset = record * size + 1;	some [[2, 3], [2], [], [], [], [2], []]	some [[], [], [], [], [], [], []]	MachoUnwindEdges	edges_exact
 EdgeTable	macho-unwind-graph	src/lib.rs	relocation_at(relocs, offset + lsda_at)	relocation_at(relocs, offset + personality_at)	some [[2, 3], [2], [], [], [], [2], []]	some [[3, 3], [3], [], [], [], [], []]	MachoUnwindEdges	edges_exact
 EdgePersonality	macho-unwind-graph	src/lib.rs	relocation_at(relocs, offset + personality_at)	relocation_at(relocs, offset + lsda_at)	some [[2, 3], [2], [], [], [], [2], []]	some [[2, 2], [2, 2], [], [], [], [2, 2], []]	MachoUnwindEdges	edges_exact
@@ -456,4 +454,3 @@ EdgeKind	macho-unwind-graph	src/lib.rs	SectionKind::CompactUnwind	SectionKind::E
 EdgeEnd	macho-unwind-graph	src/lib.rs	(reloc.r_address as u64) < end	(reloc.r_address as u64) <= end	some [[2, 3], [2], [], [], [], [2], []]	some [[2, 3], [], [], [], [], [], []]	MachoUnwindEdges	edges_exact
 EdgeField	macho-unwind-graph	src/lib.rs	reloc.r_address as u64 == address	reloc.r_address as u64 >= address	some [[2, 3], [2], [], [], [], [2], []]	some [[2, 3], [2], [], [], [], [2, 2], []]	MachoUnwindEdges	edges_exact
 EdgeDefined	macho-unwind-graph	src/lib.rs	if !symbol.is_defined_sect()	if symbol.is_defined_sect()	some [[2, 3], [2], [], [], [], [2], []]	some [[2], [], [], [], [], [2], []]	MachoUnwindEdges	edges_exact
->>>>>>> origin/main
