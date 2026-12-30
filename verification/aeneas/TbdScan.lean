@@ -686,7 +686,7 @@ theorem bind_ok_ {α β : Type} (x : α) (f : α → CoreLink.Result β) : ((Exc
 /-- A loop over the items of a list, which ends with `r`. -/
 theorem items_ok {t : Slice Std.U8} (clean : Clean t.val) {d : Nat} {S R : Type} {body : S → Result (ControlFlow S R)} (pos : S → Std.Usize) (good : R → Prop)
     (next : S → String → S → Prop) (last : S → Std.Usize → R → Prop)
-    (step : ∀ s x, body s = ok x → (∃ r, x = .done r ∧ ¬ good r) ∨ ∃ p, scan.item t (pos s) = ok (some p) ∧
+    (step : ∀ s x, (pos s).val ≤ t.val.length → body s = ok x → (∃ r, x = .done r ∧ ¬ good r) ∨ ∃ p, scan.item t (pos s) = ok (some p) ∧
       (p.start = p.end ∧ (∃ r, x = .done r ∧ last s p.next r) ∨ p.start ≠ p.end ∧ ∃ s', x = .cont s' ∧ pos s' = p.next ∧ next s (word t p) s')) :
     ∀ (n : Nat) (s : S) (r : R), t.val.length-(pos s).val < n → (pos s).val ≤ t.val.length → loop body s = ok r → good r →
       ∃ ws s' e, Steps next s ws s' ∧ last s' e r ∧ (pos s).val < e.val ∧ e.val ≤ t.val.length ∧
@@ -698,7 +698,7 @@ theorem items_ok {t : Slice Std.U8} (clean : Clean t.val) {d : Nat} {S R : Type}
     intro s r small_ le run ok_
     rw [loop.eq_1] at run
     peel run with x bx
-    rcases step s x bx with ⟨r',rfl,bad⟩ | ⟨p,ip,⟨same_,r',rfl,l⟩ | ⟨ne,s',rfl,at_,nx⟩⟩
+    rcases step s x le bx with ⟨r',rfl,bad⟩ | ⟨p,ip,⟨same_,r',rfl,l⟩ | ⟨ne,s',rfl,at_,nx⟩⟩
     · obtain rfl := ParseRun.same run; exact absurd ok_ bad
     · obtain rfl := ParseRun.same run
       rcases item_ok clean le ip with ⟨_,e1,e2,e3⟩ | ⟨lt,_⟩

@@ -36,7 +36,7 @@ theorem list_ok {t : Slice Std.U8} {i j : Std.Usize} (le : i.val ≤ t.val.lengt
 /-- A loop over a list that starts at `i`. `fin` says what the loop returns after its last item, given the start of the next line. -/
 theorem list_walk {t : Slice Std.U8} (clean : Clean t.val) {S R : Type} {body : S → Result (ControlFlow S R)} (pos : S → Std.Usize) (good : R → Prop)
     (next : S → String → S → Prop) (fin : S → Std.Usize → R → Prop)
-    (step : ∀ s x, body s = ok x → (∃ r, x = .done r ∧ ¬ good r) ∨ ∃ p, scan.item t (pos s) = ok (some p) ∧
+    (step : ∀ s x, (pos s).val ≤ t.val.length → body s = ok x → (∃ r, x = .done r ∧ ¬ good r) ∨ ∃ p, scan.item t (pos s) = ok (some p) ∧
       (p.start = p.end ∧ (∃ r, x = .done r ∧ ∃ n, scan.line_end t p.next = ok (some n) ∧ fin s n r) ∨ p.start ≠ p.end ∧ ∃ s', x = .cont s' ∧ pos s' = p.next ∧ next s (word t p) s'))
     {i : Std.Usize} (le : i.val ≤ t.val.length) {s : S} {r : R} (h : scan.list t i = ok (some (pos s))) (run : loop body s = ok r) (ok_ : good r) :
     ∃ ws s' n, Steps next s ws s' ∧ Whole t i (.list (ws.map .text)) n ∧ fin s' n r := by
@@ -118,7 +118,7 @@ theorem strings_ok {t : Str} (clean : Clean t.val) {i : Std.Usize} (le : i.val �
   · simp [core.option.FromResidual.from_residual] at h
   unfold names.strings_loop at h
   obtain ⟨ws,s',m,st,w,f2⟩ := list_walk clean (S := alloc.vec.Vec String × Std.Usize) (·.2) (fun r => r.1.isSome = true)
-    (fun s w s' => s'.1.val.map CoreLink.named = s.1.val.map CoreLink.named ++ if wanted then [w] else []) (fun s n r => r = (some n,s.1)) (fun s x hx => by
+    (fun s w s' => s'.1.val.map CoreLink.named = s.1.val.map CoreLink.named ++ if wanted then [w] else []) (fun s n r => r = (some n,s.1)) (fun s x _ hx => by
       obtain ⟨words,i⟩ := s
       dsimp only at hx
       unfold names.strings_loop.body at hx
@@ -232,7 +232,7 @@ theorem symbols_ok {K : Type} {keeper : Keep K} {keep : K} {asked rt} (asks : As
   · simp [core.option.FromResidual.from_residual] at h
   unfold names.symbols_loop at h
   obtain ⟨ws,s',m,st,w,f2⟩ := list_walk clean (S := Lists × Std.Usize) (·.2) (fun r => r.1.isSome = true)
-    (fun s w s' => Added s.1 kind asked (if wanted then [w] else []) s'.1) (fun s n r => r = (some n,s.1)) (fun s x hx => by
+    (fun s w s' => Added s.1 kind asked (if wanted then [w] else []) s'.1) (fun s n r => r = (some n,s.1)) (fun s x _ hx => by
       obtain ⟨l,i⟩ := s
       dsimp only at hx
       unfold names.symbols_loop.body at hx
@@ -289,7 +289,7 @@ theorem has_ok {t w : Str} (clean : Clean t.val) {i : Std.Usize} (le : i.val ≤
   · simp [core.option.FromResidual.from_residual] at h
   unfold names.has_loop at h
   obtain ⟨ws,s',m,st,w,f2⟩ := list_walk clean (S := Std.Usize × Bool) (·.1) (fun r => r.isSome = true)
-    (fun _ _ _ => True) (fun s n r => r = some (s.2,n)) (fun s x hx => by
+    (fun _ _ _ => True) (fun s n r => r = some (s.2,n)) (fun s x _ hx => by
       obtain ⟨i,found_⟩ := s
       dsimp only at hx
       unfold names.has_loop.body at hx
@@ -460,7 +460,7 @@ theorem skip_ok {d : Document} {t : Str} (clean : Clean t.val) {i n : Std.Usize}
   simp only at h
   unfold Document.skip_loop at h
   obtain ⟨ws,s',m,st,w,f2⟩ := list_walk clean (S := Std.Usize) id (fun r => r.isSome = true)
-    (fun _ _ _ => True) (fun s n r => r = some n) (fun s x hx => by
+    (fun _ _ _ => True) (fun s n r => r = some n) (fun s x _ hx => by
       unfold Document.skip_loop.body at hx
       peel hx with o got
       peel hx with cf cfe

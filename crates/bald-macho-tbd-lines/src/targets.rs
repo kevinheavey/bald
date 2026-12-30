@@ -37,11 +37,6 @@ pub(crate) fn exempt(install_name: &str) -> bool {
     )
 }
 
-/// Whether Mac Catalyst takes what is for `platform`.
-fn catalyst(platform: &str, want: &Want<'_>, implicit: bool) -> bool {
-    implicit && want.platform == "maccatalyst" && matches!(platform, "macos" | "macosx" | "zippered")
-}
-
 /// The offset of the first dash, or `end`.
 fn dash(bytes: &[u8], mut at: usize, end: usize) -> usize {
     while at < end && bytes[at] != b'-' {
@@ -67,7 +62,7 @@ pub(crate) fn matches(text: &str, at: usize, want: &Want<'_>, implicit: bool) ->
             found.cpu = true;
             found.exact = want.platform.is_empty() || cpu == piece.end || {
                 let platform = &text[cpu + 1..piece.end];
-                platform == want.platform || catalyst(platform, want, implicit)
+                platform == want.platform || (implicit && platform == "macos" && want.platform == "maccatalyst")
             };
         }
     }
@@ -77,15 +72,15 @@ pub(crate) fn matches(text: &str, at: usize, want: &Want<'_>, implicit: bool) ->
 pub(crate) fn platform(value: &str, want: &Want<'_>, implicit: bool) -> bool {
     // These stubs name the platforms of simulators only by the CPU.
     let intel = matches!(want.cpu, "i386" | "x86_64" | "x86_64h");
-    let value_ = match value {
-        "ios" if intel => "ios-simulator",
-        "tvos" if intel => "tvos-simulator",
-        "watchos" if intel => "watchos-simulator",
-        other => other,
-    };
-    want.platform.is_empty()
-        || value_ == want.platform
-        || (want.platform == "macos" && matches!(value_, "macosx" | "zippered"))
-        || (want.platform == "maccatalyst" && matches!(value_, "iosmac" | "zippered"))
-        || catalyst(value, want, implicit)
+    let mac = matches!(value, "macos" | "macosx" | "zippered");
+    match want.platform {
+        "" => true,
+        "macos" => mac,
+        "maccatalyst" => matches!(value, "maccatalyst" | "iosmac" | "zippered") || (implicit && mac),
+        "ios-simulator" if intel => matches!(value, "ios" | "ios-simulator"),
+        "tvos-simulator" if intel => matches!(value, "tvos" | "tvos-simulator"),
+        "watchos-simulator" if intel => matches!(value, "watchos" | "watchos-simulator"),
+        "ios" | "tvos" | "watchos" if intel => false,
+        other => value == other,
+    }
 }
