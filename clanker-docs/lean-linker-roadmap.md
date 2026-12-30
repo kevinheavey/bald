@@ -3823,6 +3823,9 @@ For DLLs that export every definition, `windows_all` and `gnu_all` in [ChosenAut
 For imports, `planned_grants` in [ImportGranted](../verification/aeneas/ImportGranted.lean) proves that Bald's plan and table give a loader exactly the imports in the list of needed ones, each in its own slot.
 `planned_grants` in [DelayGranted](../verification/aeneas/DelayGranted.lean) proves the same for DLLs that are loaded late.
 [PeLinkImported](../verification/PeLinkImported.lean) says what follows for the claim. By `imported`, the stage holds for links whose import libraries have records.
+Libraries of the older kind, as `dlltool` makes them, have objects with pieces of the import table. `older_imported` in [PeLinkOlder](../verification/PeLinkOlder.lean) proves the
+stage for them if the pieces of each DLL lie next to each other (`Pieces`), and rows from records can follow. On 2026-12-30 all its premises held for DLLs of GNU `ld`, LLD and Bald with
+MinGW's own libraries, for x64 and i386.
 The list of needed imports is proved in [NeededGranted](../verification/aeneas/NeededGranted.lean), the thunks in [ThunkJumps](../verification/aeneas/ThunkJumps.lean), and the code that loads
 a late DLL in [LateCode](../verification/aeneas/LateCode.lean). Which uses lead to an import is not proved here: Bald refuses to resolve one without a slot as undefined, so a missing row
 cannot make a wrong file.
@@ -3834,7 +3837,8 @@ random DLLs test them.
 
 1. Which definitions `--export-all-symbols` exports (`add_all_symbols`, and the filter in `bald-pe-auto-export`), `--kill-at`, and the decorated names of targets (`stdcall_names`, `decorate_targets` in `bald-pe-write-exports`).
 2. What `imported` takes from the layout: the bytes of tables and code are at the addresses that they were made for.
-3. Import libraries of the older kind, whose tables Bald's own go between (`plan_mixed`). Many MinGW libraries are such.
+3. Import libraries of the older kind: that Bald puts the pieces of a DLL next to each other (`Pieces`, with stream 147), and the rows that it adds between them (`plan_mixed`).
+   Every ordinary MinGW link has such libraries.
 
 **Takes as given** `Selected.Fits` in [PeLinkBald](../verification/PeLinkBald.lean) and the addresses of sections. **It gives** the slot and jump of each import record by the name of its symbol (`Assigned.slot`, `Assigned.jump`).
 

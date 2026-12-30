@@ -189,7 +189,7 @@ theorem threaded {l : Link} {x : Output} {im : Image} {ms : List Member} {places
 
 /-! ## What the fields of the directory hold -/
 
-private theorem filterMapM_mem {f : α → Result (Option β)} : ∀ {xs : List α} {ys : List β}, xs.filterMapM f = .ok ys →
+theorem filterMapM_mem {f : α → Result (Option β)} : ∀ {xs : List α} {ys : List β}, xs.filterMapM f = .ok ys →
     ∀ x ∈ xs, ∃ o, f x = .ok o ∧ ∀ y, o = some y → y ∈ ys
   | [], _, _ => by simp
   | x :: xs, ys, h => by
