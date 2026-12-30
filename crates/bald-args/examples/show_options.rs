@@ -122,6 +122,7 @@ fn main() {
         ("export-all", linking.export_dynamic),
         ("keep-exported", linking.gc_keep_exported),
         ("export-data", if functions_only { lists_data } else { dynamic.dynamic_data }),
+        ("marked", linking.ld_lld && dynamic.bsymbolic == Bsymbolic::All),
         ("strict-versions", dynamic.no_undefined_version),
         ("checks-objects", fails && unresolved.checks_object_undefined(kind, linking.no_undefined)),
         ("checks-libraries", fails && checks_libraries),

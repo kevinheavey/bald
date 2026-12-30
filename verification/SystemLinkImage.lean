@@ -218,10 +218,8 @@ def dynamic : List (Nat × Nat) :=
       | .missing | .shared .. => []
       | _ => [(tag,x.defined k)]
   let array := fun (tag sizeTag : Nat) (name : String) => when (has name) [(tag,l.addr name),(sizeTag,l.size name)]
-  -- DF_SYMBOLIC would also bind the names that stay open to interposition.
-  let listed := o.exportData || !o.patterns.isEmpty
   let flags := (if o.now then 8 else 0) + (if x.plan.shared && x.plan.staticThread then 16 else 0) +
-    (if o.symbolic == .all && x.plan.shared && !listed then 2 else 0) + (if o.origin then 1 else 0)
+    (if o.selfFirst && x.plan.shared then 2 else 0) + (if o.origin then 1 else 0)
   let variant := x.plan.calls.any fun k => x.plan.link.isGlobal k && r.globals[k]!.variant
   let flags1 := o.flags1 ||| (if o.now then 1 else 0) ||| (if o.kind == .pie then 0x08000000 else 0)
   let main := if x.machine.inPlace then 17 else 7

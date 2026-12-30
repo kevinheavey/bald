@@ -66,6 +66,7 @@ private def Told.line (t : Told) (word : String) (rest : List String) : Except S
     | "export-all" => to {s with exportDynamic := b}
     | "keep-exported" => to {s with keepExported := b}
     | "export-data" => to {s with exportData := b}
+    | "marked" => to {s with marked := b}
     | "strict-versions" => to {s with strictVersions := b}
     | "checks-objects" => to {s with checksObjects := b}
     | "checks-libraries" => to {s with checksLibraries := b}

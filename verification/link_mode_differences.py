@@ -111,6 +111,13 @@ def linked(root, file):
     return "linked"
 
 
+def itself_first(root, file):
+    """Whether the file tells the loader to look in itself first, and which names its relocations ask for."""
+    tags = run(root, "readelf", "-dW", file).stdout
+    asked = {name for name in re.findall(r" (\S+) \+ 0$", run(root, "readelf", "-rW", file).stdout, re.M)}
+    return ("itself first" if "SYMBOLIC" in tags else "in order")+", open: "+(" ".join(sorted(asked)) or "none")
+
+
 def flag(name):
     return lambda root, file: name if name in run(root, "readelf", "-dW", file).stdout else "no "+name
 
@@ -153,6 +160,9 @@ ORDER = "order of members"
 GOES_BACK = "goes back to an archive, which System.beyond leaves out"
 UNSUPPORTED = "the Lean linker does not support it"
 OWN_SHAPE = "a plain number has no type and size of its own, and nothing uses them"
+# A function, a weak one and data, all used by the library itself.
+NAMES = (".globl f\n.type f,@function\nf: ret\n.weak w\n.type w,@function\nw: ret\n.globl use\n.hidden use\nuse: mov f@GOTPCREL(%rip),%rax\n"
+         "mov w@GOTPCREL(%rip),%rax\nmov d@GOTPCREL(%rip),%rax\nret\n.data\n.globl d\n.type d,@object\n.size d,8\nd: .quad 7\n")
 
 CASES = {
     # Archives
@@ -263,6 +273,24 @@ CASES = {
         {"m": start("call f")+'.section .text.f,"axG",@progbits,f,comdat\n.weak f\nf: ret\n',
          "a": '.section .text.f,"axG",@progbits,f,comdat\n.weak f\nf: ret\n.section tab,"ao",@progbits,.text.f\n.globl in_t\nin_t: .quad 5\n'}, "-static m.o a.o", marks, "none", REFUSED,
         other={who: ("none", "drops the section with its owner, like GNU ld") for who in ("bald", "lean")}),
+    # Names of a library that stay open. Both modes leave the same ones open, but only LLD marks a library whose command names some.
+    **{f"{binding or 'no binding'} {more}".strip(): Case({"a": NAMES}, f"-shared {binding} {more} a.o", itself_first, gnu, lld, files={"list": "{ f; w; };\n"})
+       for binding, more, gnu, lld in [
+           ("-Bsymbolic", "", "itself first, open: none", "itself first, open: none"),
+           ("-Bsymbolic", "--dynamic-list list", "in order, open: f w", "itself first, open: f w"),
+           ("-Bsymbolic", "--export-dynamic-symbol=f", "in order, open: f", "itself first, open: f"),
+           ("-Bsymbolic-functions -Bsymbolic", "--dynamic-list list", "in order, open: f w", "itself first, open: f w"),
+           ("-Bsymbolic -Bsymbolic-functions", "--dynamic-list list", "in order, open: f w", "in order, open: f w"),
+           ("-Bsymbolic -Bno-symbolic", "--dynamic-list list", "in order, open: f w", "in order, open: f w"),
+           ("-Bsymbolic-functions", "", "in order, open: d", "in order, open: d"),
+           ("-Bsymbolic-functions", "--dynamic-list list", "in order, open: f w", "in order, open: f w"),
+           ("", "--dynamic-list list", "in order, open: f w", "in order, open: f w")]},
+    # Without these options in GNU ld 2.42, only LLD and Bald's LLD mode count.
+    **{f"{binding} {more}".strip(): Case({"a": NAMES}, f"-shared {binding} {more} a.o", itself_first, lld, lld, files={"list": "{ f; w; };\n"}, other={"ld": (REFUSED, "GNU ld 2.42 lacks the option")})
+       for binding, more, lld in [
+           ("-Bsymbolic-non-weak", "", "in order, open: w"), ("-Bsymbolic-non-weak", "--dynamic-list list", "in order, open: f w"),
+           ("-Bsymbolic -Bsymbolic-non-weak", "--dynamic-list list", "in order, open: f w"),
+           ("-Bsymbolic-non-weak-functions", "", "in order, open: d w"), ("-Bsymbolic-non-weak-functions", "--dynamic-list list", "in order, open: f w")]},
     # Options and defaults
     "loader of a PIE": Case({"m": start()}, "-pie m.o", interpreter, "a loader", "none",
                             other={"bald gnu": ("none", "compilers always name the loader")}),

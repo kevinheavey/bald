@@ -40,6 +40,8 @@ structure Settings where
   keepExported : Bool := false
   binding : Symbolic := .none
   exportData : Bool := false
+  /-- `-Bsymbolic` in LLD mode, which marks the library even with a list. -/
+  marked : Bool := false
   strictVersions : Bool := false
   /-- An undefined name in an object is an error. -/
   checksObjects : Bool := true
@@ -108,7 +110,7 @@ def conditions : List (String × Bool) :=
   ("now",s.now == o.now),("relro",s.relro == o.relro),("packed relocations",s.packed == o.relr),
   ("GNU hash table",s.gnuHash == o.gnuHash),("old hash table",s.sysvHash == o.sysvHash),("frame header",s.frameHeader == o.frameHeader),
   ("build ID",s.buildId == o.buildId),("section collection",s.gc == o.gc),("exports",shared || s.exportDynamic == o.exportDynamic),
-  ("kept exports",s.keepExported == o.keepExported),("binding",s.binding == o.symbolic),("exported data",s.exportData == o.exportData),
+  ("kept exports",s.keepExported == o.keepExported),("binding",s.binding == o.symbolic),("exported data",s.exportData == o.exportData),("own names first",s.marked == o.marked),
   ("strict versions",s.strictVersions == o.versionsDefined),
   ("undefined names",s.checksObjects == if shared then o.defs else !o.tolerant),
   ("undefined names of libraries",s.checksLibraries == !o.loose.getD shared),

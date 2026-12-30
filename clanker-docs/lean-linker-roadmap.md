@@ -3633,14 +3633,7 @@ The part about symbols, versions and hash tables is paused since 2026-12-30. Not
   3. The names are those of `SpelledSymbols`, if each later step only adds to the string table. The versions are those of `WantedVersions` at the same positions.
   4. With both, `SeatedRows.Run` follows for the writer. Then `RecordedVersions.recorded` applies: that a symbol which the file defines has a section (`placed`) comes from `RowConditions`.
   Extend the join to unlisted symbols and extra copy aliases. Derive values of imported functions at PLT entries and prove the callback agreement for `RecordRows`.
-  Then `Tells` for layout's record. (Session of 136.) Its six conditions about flags are proved from the options that layout gets ([RecordFlags](../verification/aeneas/RecordFlags.lean)`.told`).
-  `RecordFlags.commanded` starts from the options of the whole link. Next: that `bald_elf_link_options::build` makes these from the command (`RecordFlags.Commands`; Aeneas ran for over 7 minutes on it without an end), and that a link with a table for indirect functions in DT_JMPREL has a PLT (`IfuncRouting.new`).
-  `LayoutRecord.recorded` also says that `configure_dynamic_sections` keeps the offsets of all names, and counts for DT_RELACOUNT all relative
-  relocations or those that can't be packed. The names (`needed`, `soname`, `paths`, `texts`) come from
-  `append_loader_strings`, which Aeneas can't translate yet. Stream 157 has small programs for the two reasons. `LoaderNames.append_exact` already proves its single step.
-- That a link with packed relocations asks for GLIBC_ABI_DT_RELR ("packed relocations" of `Wanted.limits`): `GlibcFeatures` proves it if `relr_glibc` is set and the file needs a `GLIBC_2.*`. Open is
-  who sets `relr_glibc` (`bald-layout-dyn`), and a file that needs `libc.so.6` without such a version.
-- Examples for the 16 theorems of 143 in [without-example.tsv](../verification/aeneas/without-example.tsv). `ExportTable.ordered` and `SeatedSymbols` come first, since the join uses them.
+  Then `Tells` for layout's record: see [the ELF part of stream 136](#stream-136-webassembly-sections).
 - When 129 and 119 have landed: ask for DT_RELACOUNT in `dynamic symbols` of `Means`, with a damaged file that only this condition refuses.
 
 **For stream 129.** Three differences between the reference and Bald, where GNU ld 2.42 does what Bald does:
@@ -3988,6 +3981,34 @@ asks for, and that the bytes decode to the module. New theorems about these sect
 - `Limited`: join what is proved to `Below` in [WasmLinkLimited](../verification/WasmLinkLimited.lean).
 
 **Done when** the four stages are proved about Bald, given the numbers and the kept names.
+
+### Its ELF part: the dynamic section, headers and `File.open`
+
+Paused on 2026-12-30 with nothing unfinished. Stream 143 has the symbols, versions and hash tables.
+
+**Proved about Bald**, for x86-64 without a linker script and, for the dynamic section, in GNU mode:
+
+- The dynamic section has exactly the tags that layout's record asks for (`DynamicTags.listed`), and the claim's reader finds this list in the file (`ReadTags.read_tags`).
+- The ten conditions of `TablesClaim` about these tags follow from `Tells`, which says that layout's record is what the command asks for (`ClaimedTags.tags_right`, `strings_right`).
+- The six conditions of `Tells` about flags follow from the options of the whole link ([RecordFlags](../verification/aeneas/RecordFlags.lean)`.commanded`). `configure_dynamic_sections` also keeps the
+  offsets of all names, and counts for DT_RELACOUNT all relative relocations or those that can't be packed ([LayoutRecord](../verification/aeneas/LayoutRecord.lean)`.recorded`).
+- The ELF header and the program headers of every kind of output, and that the claim's reader finds them ([UsualFile](../verification/aeneas/UsualFile.lean)`.written`, `read_back`).
+
+**Proved about the claim:** when `File.open` succeeds ([SystemLinkOpened](../verification/SystemLinkOpened.lean)`.accepted` with a dynamic section, `Parts.opened` for any file), and that each room of a right
+layout is in the file as a whole ([ImageStageMapped](../verification/ImageStageMapped.lean)`.room_fits`).
+
+**Assumed, and what comes next:**
+
+1. `RecordFlags.commanded` assumes `Commands`: that `bald_elf_link_options::build` hands the command's options on. Aeneas ran on this function for over 7 minutes without an end, with the shared code after conditions
+   (`--labels`). Without it, Charon needs more than 10 GB. Find out what makes it slow, and give stream 157 a small program for it.
+2. It also assumes that a link with a table for indirect functions in DT_JMPREL has a PLT (`lazy`). `IfuncRouting::new` makes sure of that unless Android's packed relocations are on, and `configure_plt_relocations`
+   then returns the sections.
+3. The names: `needed`, `soname`, `paths`, `texts` and `only_` of `Tells`. They come from `append_loader_strings`, which Aeneas can't translate. Stream 157 has a small program for each of three reasons: a map over borrows
+   from items with a lifetime, a closure in a `flat_map` closure, and constraints on associated types. `LoaderNames.append_exact` proves the single step.
+4. `settings` and `relative_` of `Tells` speak of what other stages place (123, 125 and 126).
+5. For `accepted`: that no two relocations change the same byte (126) and that the packed ones can be read (151). The version tables are readable by `WantedVersions`.
+6. For `TablesClaim.apart` and `complete`: that the writer of the dynamic section changes nothing else and succeeds. Nothing is proved about that.
+7. LLD mode (stream 132): `DynamicTags.Plain` asks for GNU mode.
 
 ## Stream 137: WebAssembly liveness
 

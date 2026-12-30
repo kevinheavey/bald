@@ -151,6 +151,7 @@ def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option St
     defs := l.noUndefined && !(l.missing.ignore || l.missing.report)
     versions, patterns
     exportData := l.exportData
+    marked := j.options.flavor == some .lld && l.binding == .all && !l.strongOnly
     versionsDefined := l.strictVersions
     loose := if l.missing.report then some true else l.openLibraries
     execStack := l.executableStack

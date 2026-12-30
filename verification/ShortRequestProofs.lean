@@ -19,8 +19,8 @@ structure SameSettings (r : Request) (c : Case) : Prop where
     (if c.options.runpaths.isEmpty || c.options.newTags != false then none else some (letters (":".intercalate c.options.runpaths))) =
       (if r.oldPaths then if r.paths = [] then none else some ([58].intercalate r.paths) else none)
   known : ∀ s ∈ r.settings, s ∈ settings ∨ s.startsWith "max-page-size=" = true ∨ s.startsWith "common-page-size=" = true
-  /-- With a dynamic list, the Lean linker binds names as with `-Bsymbolic`, but doesn't tell the loader. -/
-  symbolic : (r.shared = true → c.options.symbolic = .all → c.options.exportData = false → c.options.patterns = [] → r.symbolic = true) ∧ (r.shared = false → itselfFirst c.bytes = true → r.symbolic = true)
+  /-- With a dynamic list, the Lean linker binds names as with `-Bsymbolic`, but doesn't tell the loader, unless it follows LLD. -/
+  symbolic : (r.shared = true → c.options.selfFirst = true → r.symbolic = true) ∧ (r.shared = false → itselfFirst c.bytes = true → r.symbolic = true)
   now : c.options.now = Agree.last r "now" "lazy"
   lone : c.options.lone = (r.lld != some true && Agree.last r "unique" "nounique")
   flags : r.shared = true → (∀ f ∈ loaderFlags, (c.options.flags1 &&& f.2 == f.2) = r.settings.contains f.1) ∧ (tag c.bytes 0x6ffffffb).getD 0 &&& 0x08000000 = 0
@@ -40,8 +40,8 @@ theorem Agree.dynamicSettings_sound (ok : ∀ t ∈ Agree.dynamicSettings r c, t
   · have := List.all_eq_true.mp known s ms
     simpa [or_assoc] using this
   · obtain ⟨a,b⟩ := Bool.and_eq_true_iff.mp symbolic
-    refine ⟨fun lib e plain none_ => ?_,fun no first => ?_⟩
-    · rw [lib,e,plain,none_] at a; simpa using a
+    refine ⟨fun lib first => ?_,fun no first => ?_⟩
+    · rw [lib,first] at a; simpa using a
     · rw [no,first] at b; simpa using b
   · rw [yes] at flags
     simp only [Bool.not_true,Bool.false_or,Bool.and_eq_true,beq_iff_eq,List.all_eq_true] at flags
@@ -163,8 +163,8 @@ theorem flags_ (h : Loaded c moves) (manners : c.manners = true) (understood : c
       unfold itselfFirst at yes
       simp only [Bool.not_true,Bool.false_or] at first
       rw [yes] at first
-      simp only [Bool.true_eq,beq_iff_eq,Bool.and_eq_true] at first
-      exact s.symbolic.1 lib first.1.1 (by simpa using first.1.2) (List.isEmpty_iff.mp first.2)
+      simp only [Bool.true_eq,beq_iff_eq] at first
+      exact s.symbolic.1 lib first
   · rw [← linked_eager h.read,← beq_iff_eq.mp now,s.now]
     unfold Agree.last
     exact beq_iff_eq
