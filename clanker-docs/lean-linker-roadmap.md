@@ -3557,6 +3557,7 @@ Prove that Bald's own Rust lays out every kind of x86-64 output as [`LayoutClaim
 **Proved about the shipped code**, for programs, PIEs and shared libraries:
 - [HeaderKinds](../verification/aeneas/HeaderKinds.lean): the exact program headers, in GNU and LLD mode. [LayoutHeaders](../verification/aeneas/LayoutHeaders.lean) gets the conditions about headers from them: no header
   twice, the stack, a header for each table that needs one, and what the kernel reads.
+  [ProgramHeaderExample](../verification/aeneas/ProgramHeaderExample.lean) applies both to a small PIE with 13 headers.
 - [LayoutContents](../verification/aeneas/LayoutContents.lean) and [LayoutKinds](../verification/aeneas/LayoutKinds.lean), from the theorems of 83 about GNU mode: the inputs lie in their sections one after the other, each
   section has the kind of its inputs, and constructors are in the order that the claim asks for.
 - [LayoutEdges](../verification/aeneas/LayoutEdges.lean), from the theorems of 85b: `_etext`, `_edata`, `__bss_start` and `_end` are on the right side of every output section of an ordinary image. For a `.bss` that the file stores it only gives `_end`, as `__bss_start` lies before it.

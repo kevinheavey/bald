@@ -594,7 +594,7 @@ include = ["bald_elf_types::_", "bald_layout_merge_types::OutputSection", "bald_
 opaque = ["crate::put_narrow", "crate::swap_headers", "crate::ehdr_bytes", "crate::phdr_bytes"]
 cases = "ProgramHeaderCases"
 seconds = 240
-modules = { Straight = [], FileParts = [], HeaderRows = ["segments", "headers"], HeaderKinds = ["kinds", "usual_headers"], HeaderBytes = ["wrote"], LayoutHeaders = ["single", "stacked", "special", "described"] }
+modules = { Straight = [], FileParts = [], HeaderRows = ["segments", "headers"], HeaderKinds = ["kinds", "usual_headers"], HeaderBytes = ["wrote"], LayoutHeaders = ["single", "stacked", "special", "described"], ProgramHeaderExample = ["pie_headers", "pie_read", "static_written"] }
 
 [layout-segments]
 seconds = 310
@@ -604,7 +604,7 @@ cases = "SectionLoadCases"
 opaque = ["crate::placed_segments"]
 # Only links without a script and without `--section-start` are proved, and those call none of these.
 models = { "bald_script_sections.Sections" = "Unit", "bald_args_diagnostics.Diagnostics" = "Unit", "bald_args_diagnostics.Diagnostics.warn" = "fail", placed_segments = "fail", "bald_layout_builtin_segments.empty_rodata_start_ignored" = "fail", "core.iter.adapters.cloned.Cloned" = "I", "core.iter.traits.iterator.Iterator.cloned.default" = "fail", "core.iter.adapters.cloned.Cloned.Insts.CoreIterTraitsIteratorIterator.next" = "fail", "core.slice.iter.IterMut.Insts.CoreIterTraitsIteratorIteratorMutAT.any" = "fail" }
-modules = { Straight = [], LoopRun = [], SectionLoads = [], LoadGroups = ["grouped", "Loads.few"], LoadCounts = ["payload", "counted", "pruned"], LoadBuild = ["built"], SectionPlaces = ["numbered", "scanned", "disjoint", "code_only"] }
+modules = { Straight = [], LoopRun = [], SectionLoads = [], LoadGroups = ["grouped", "Loads.few"], LoadCounts = ["payload", "counted", "pruned"], LoadBuild = ["built"], SectionPlaces = ["numbered", "scanned", "disjoint", "code_only"], LoadExample = ["three", "mapped", "omitted", "headers", "apart"] }
 
 [layout-builtin-step]
 seconds = 1060
@@ -688,7 +688,7 @@ roots = ["crate::entry::defined", "crate::entry::address", "crate::pages::stated
 include = ["bald_elf_types::_", "bald_layout_placement::Segment", "bald_resolve_types::Global", "bald_resolve_types::Definition", "bald_resolve_types::DynamicSource", "bald_resolve_types::StrongReference", "bald_resolve_types::_::value", "bald_resolve_types::_::strong_ref", "bald_resolve_types::_::dso", "bald_input_types::_", "bald_id::_"]
 arbitrary = true
 cases = "FinishEntryCases"
-modules = { Straight = [], LoopRun = [], FinishPages = ["stated_page"], FinishEntry = ["own", "missing", "library", "started"] }
+modules = { Straight = [], LoopRun = [], FinishPages = ["stated_page"], FinishEntry = ["own", "missing", "library", "started"], FinishEntryCases = [], FinishEntryExample = ["starts", "nameless", "stubbed"] }
 
 # The functions that build symbol table rows, and lookups in tables of names, stay arbitrary.
 [layout-assign-values]
@@ -1373,7 +1373,7 @@ modules = { Straight = [], Addressed = ["room_kept", "check_kept", "table_mapped
 roots = ["crate::drop_empty", "crate::renumber_segments", "crate::note_ends", "crate::renumber_notes"]
 include = ["bald_layout_merge_types::OutputSection", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::_::index", "bald_layout_merge_types::HostedInputs", "bald_layout_merge_types::SectionOrigin", "bald_layout_placement::Segment", "bald_output_section_bits::_", "bald_address_domains::_", "bald_id::_"]
 cases = "SegmentNumberCases"
-modules = { Straight = [], LoopRun = [], SegmentNumbers = ["emptied", "segments_kept", "notes_kept"] }
+modules = { Straight = [], LoopRun = [], SegmentNumbers = ["emptied", "segments_kept", "notes_kept"], SegmentNumberCases = [], SegmentNumberExample = ["dropped", "segments_", "notes_"] }
 
 [layout-assign-addresses]
 roots = ["crate::ordinary::route"]
