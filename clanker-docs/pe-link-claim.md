@@ -282,6 +282,10 @@ image has no address for it. The layers:
   has none. One whose definition names a parent goes with that. One without a leader, such as `.pdata$F` from GCC, goes with the first `.text$F`. So what
   a section goes with in the claim, it goes with for Bald (`Right.parent`).
 
+[PeWalkExample](../verification/aeneas/PeWalkExample.lean) shows that all assumptions hold together: it runs the translated code for the link of two objects in
+[PeWalkLink](../verification/aeneas/PeWalkLink.lean), with an entry point, a call into the other object, a function in a group with its exception row and unwind data,
+and a list of the C runtime in both. [PeWalkTotal](../verification/aeneas/PeWalkTotal.lean) gives the scope for any small graph, with one worker.
+
 What it assumes:
 
 - **Rayon and atomics:** a scope runs each of its jobs to the end, and of those that set a mark, one alone hears that it is new. `Walk::take`,

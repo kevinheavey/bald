@@ -136,8 +136,6 @@ pe	pe-import-selection	NeededGranted	NeededGranted.from_ok	143
 pe	pe-import-selection	NeededGranted	NeededGranted.good_ok	143
 pe	pe-import-selection	NeededGranted	NeededGranted.sorted_out	143
 pe	pe-import-selection	NeededImports	NeededImports.add_ok	143
-pe	pe-section-gc	PeWalkStage	PeWalkStage.walk_keeps	148
-pe	pe-section-gc	PeWalkStage	PeWalkStage.walk_refers	148
 pe	pe-section-offsets	PeOffsetsTurn	PeOffsetsTurn.Turns.steps	147
 pe	pe-section-offsets	PeOffsetsTurn	PeOffsetsTurn.in_turn	147
 pe	pe-section-order	PeImportPieces	PeImportPieces.pieces	143

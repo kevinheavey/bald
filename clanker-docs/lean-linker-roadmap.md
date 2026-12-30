@@ -4013,7 +4013,7 @@ Stage `Keeps` of [the PE claim](pe-link-claim.md#stages). [The table of stream 1
 **Proved:** [the walk](pe-link-claim.md#what-stays), also with several threads, starts with every root and every name that the command asks for and reaches all that
 they lead to. The stage follows (`walk_keeps`). Its search for a name finds the section that the link means, if each row of its tables is right, and it notes each
 symbol that a live section refers to (`walk_refers`), which stream 143 needs. What a section goes with in the claim, it goes with for Bald (`Right.parent` in
-`PeWalkRoles`).
+`PeWalkRoles`). `PeWalkExample` shows for a link of two objects that all assumptions of the stage can hold.
 
 **Next:**
 
