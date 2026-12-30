@@ -74,11 +74,8 @@ macho	macho-reloc	MachoRelocServes	MachoRelocServes.section_pair_serves	151
 macho	macho-reloc	MachoRelocServes	MachoRelocServes.section_serves	151
 macho	macho-reloc	MachoRelocServes	MachoRelocServes.selector_serves	151
 macho	macho-reloc	MachoRelocServes	MachoRelocServes.symbol_pair_serves	151
-macho	macho-reloc	MachoRelocServes	MachoRelocServes.symbol_serves	151
 macho	macho-reloc	MachoRelocServes	MachoRelocServes.thunk_serves	151
 macho	macho-reloc	MachoRelocShape	MachoRelocShape.fold_checked	151
-macho	macho-reloc	MachoRelocStage	MachoRelocStage.piece_stage	151
-macho	macho-reloc	MachoRelocStage	MachoRelocStage.section_done	151
 macho	macho-reloc-field	MachoDescriptors	MachoDescriptors.descriptors_filled	151
 macho	macho-symbol-plan	MachoGlobals	MachoGlobals.table_is	141
 macho	macho-symbol-plan	MachoNameChoice	MachoNameChoice.chosen_are	141

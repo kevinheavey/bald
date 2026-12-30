@@ -231,11 +231,11 @@ def outs : List bald_macho_core.OutSec := [
 /-- The second string comes first. -/
 def places : List (Option bald_macho_core.Placement) := [some ⟨0#u32,0#u64⟩,some ⟨1#u32,2#u64⟩,some ⟨1#u32,0#u64⟩,some ⟨2#u32,0#u64⟩]
 def empty {α : Type} : bald_macho_name_map.NameMap α := ⟨vec [],vec []⟩
-/-- Names 1 and 2 are `_main` and `_f`, which is absolute here. Name 0 is that of any local symbol. -/
+/-- Names 1 and 2 are `_main` and `_f`, which a library has. Name 0 is that of any local symbol. -/
 def context : RelocContext := {
   out_secs := slice outs (by simp [outs]; scalar_tac), placements := ⟨slice [0#usize,4#usize],vec places (by simp [places]; scalar_tac)⟩, objects := slice [object], object_names := ⟨vec [0#usize,3#usize],vec [1#u32,2#u32,0#u32]⟩
-  globals := ⟨vec [0#u32,1#u32,2#u32],vec [(1#u32,.Section 0#u32 0#u32 0#u64),(2#u32,.Absolute 0x100004004#u64)]⟩
-  imports := { stub := empty, thumb_tails := empty, interwork := ⟨[]⟩, weak_stub := empty, objc_stub := empty, got := empty, names := ⟨vec [],0#usize⟩, tlv := empty
+  globals := ⟨vec [0#u32,1#u32],vec [(1#u32,.Section 0#u32 0#u32 0#u64)]⟩
+  imports := { stub := ⟨vec [0#u32,0#u32,1#u32],vec [(2#u32,0x10000c000#u64)]⟩, thumb_tails := empty, interwork := ⟨[]⟩, weak_stub := empty, objc_stub := empty, got := empty, names := ⟨vec [4#u64],1#usize⟩, tlv := empty
                local_got := empty, local_got_symbol := ⟨[]⟩, tlv_symbol := ⟨[]⟩ }
   demangle := false, overflows := false, sections := ⟨slice [object],vec [],vec [],vec [],vec []⟩, thunks := (fun _ => false,fun _ _ target => .Ok target)
   islands := (), known := none, thread_local := false }
@@ -257,18 +257,22 @@ theorem divided : MachoLink.Read.divide { file with atoms := false } 0 file.sect
 deriving instance Inhabited for MachoLink.Meaning.Seen
 
 def link : MachoLink.Meaning.Link := { (default : MachoLink.Meaning.Link) with
-  job := { (default : MachoLink.Job) with arch := .arm64, resolved := { (default : MachoLink.Resolved) with files := #[file] } }
+  job := { (default : MachoLink.Job) with arch := .arm64, resolved := {
+    table := { globals := #[⟨"_main",some ⟨0,0,{}⟩,false,false⟩], index := ({} : Std.HashMap String Nat).insert "_main" 0 }
+    files := #[file], offered := ({} : Std.HashMap String MachoLink.Offered).insert "_f" ⟨⟨.library 0,false,false⟩,0⟩ } }
   pieces := { (default : MachoLink.Pieces) with
     all := #[cutPiece textRead (atoms[0]!)[0]!,cutPiece stringsRead (atoms[1]!)[0]!,cutPiece stringsRead (atoms[1]!)[1]!,cutPiece dataRead (atoms[2]!)[0]!]
     first := #[#[some 0,some 1,some 3]], atoms := #[atoms], commons := {} } }
-def image : MachoLink.Meaning.Image := { place := #[some 0x100004000,some 0x10000400a,some 0x100004008,some 0x100008000] }
+def image : MachoLink.Meaning.Image := {
+  place := #[some 0x100004000,some 0x10000400a,some 0x100004008,some 0x100008000]
+  choices := #[#[{ stub := some 0x10000c000, renamed := true }],#[],#[],#[{ renamed := true }]] }
 def goes (a : Nat) : Option Nat := if a < 8 then some (0x100004000+a) else if a < 10 then some (0x10000400a+(a-8)) else if a < 12 then some (0x100004008+(a-10))
   else if 16 ≤ a ∧ a < 24 then some (0x100008000+(a-16)) else none
 def world : MachoRelocWorld.World := {
-  l := link, seen := default, im := image, text := fun n => if n = 0#u32 then "l_b" else if n = 1#u32 then "_main" else "_f"
+  l := link, seen := default, im := image, text := fun n => if n = 0#u32 then "l_b" else if n = 1#u32 then "_main" else if n = 2#u32 then "_f" else ""
   sel := { object := fun f => if f = 0 then some 0 else none, row := fun _ k => if k < 3 then some k else none, dropped := fun _ => False
-           names := fun n => if n = "_main" then some (.place 0 0) else if n = "_f" then some (.number 0x100004004) else none }
-  given := { part := fun _ => goes, common := fun _ => none, slot := fun _ => none, thread := fun _ => none, stub := fun _ => none, library := fun _ => none } }
+           names := fun n => if n = "_main" then some (.place 0 0) else if n = "_f" then some (.import_ (.library 0)) else none }
+  given := { part := fun _ => goes, common := fun _ => none, slot := fun _ => none, thread := fun _ => none, stub := fun n => if n = "_f" then some 0x10000c000 else none, library := fun _ => some 0 } }
 
 theorem fits : world.given.Fits world.sel world.l world.im := by
   refine ⟨fun i f o b at_ _ _ _ => ?_,fun n i b _ is => ?_,fun _ _ _ _ _ _ _ _ _ _ no => no⟩
@@ -329,37 +333,43 @@ theorem parted : Parted context world 0#u32 object := by
     rw [ite_eq_right (by omega),ite_eq_right (by omega),ite_eq_right (by omega),ite_eq_left (by omega)] at part
     cases part; omega
 
-theorem texts : ∀ (i : Nat) (a : MachoLink.Atom), (atoms[0]!)[i]? = some a → world.l.pieces.all[0+i]!.size = a.size
-  | 0, _, h => by cases h; rfl
-  | _+1, _, h => by cases h
-theorem datas : ∀ (i : Nat) (a : MachoLink.Atom), (atoms[2]!)[i]? = some a → world.l.pieces.all[3+i]!.size = a.size
-  | 0, _, h => by cases h; rfl
-  | _+1, _, h => by cases h
-/-- Bald cut the strings where the claim does. -/
-theorem strings_ : ∃ sc cut_ first, file.sections[1]? = some sc ∧ MachoLink.Bald.Numbered world.l.pieces world.l.job.resolved 0 1 sc cut_ first ∧
-    (∀ (i : Nat) (a : MachoLink.Atom), cut_[i]? = some a → world.l.pieces.all[first+i]!.file = some 0 ∧ world.l.pieces.all[first+i]!.address = sc.address+a.start ∧ 0 < a.size) ∧
-      ∀ c, c ≠ 0 → allowed 1 c → c = sc.size ∨ ∃ a ∈ cut_, a.start = c := by
-  refine ⟨_,_,_,rfl,⟨rfl,rfl,rfl,⟨_,_,divided.2.1⟩,fun i a h => ?_⟩,fun i a h => ?_,fun c _ may => .inr ⟨(atoms[1]!)[1]!,(show (atoms[1]!)[1]! ∈ atoms[1]! by simp [atoms]),may.2.symm⟩⟩
-  · match i with
+/-! The numbers that the claim has for the three sections' atoms. Bald cut the strings where the claim does. -/
+theorem numbers0 : MachoLink.Bald.Numbered world.l.pieces world.l.job.resolved 0 0 file.sections[0]! atoms[0]! 0 :=
+  ⟨rfl,rfl,rfl,⟨_,_,divided.1⟩,fun i a h => by
+    match i with
+    | 0 => cases h; rfl
+    | _+1 => cases h⟩
+theorem numbers1 : MachoLink.Bald.Numbered world.l.pieces world.l.job.resolved 0 1 file.sections[1]! atoms[1]! 1 :=
+  ⟨rfl,rfl,rfl,⟨_,_,divided.2.1⟩,fun i a h => by
+    match i with
     | 0 => cases h; rfl
     | 1 => cases h; rfl
-    | _+2 => cases h
-  · match i with
-    | 0 => cases h; exact ⟨rfl,rfl,by decide⟩
-    | 1 => cases h; exact ⟨rfl,rfl,by decide⟩
-    | _+2 => cases h
+    | _+2 => cases h⟩
+theorem numbers2 : MachoLink.Bald.Numbered world.l.pieces world.l.job.resolved 0 2 file.sections[2]! atoms[2]! 3 :=
+  ⟨rfl,rfl,rfl,⟨_,_,divided.2.2⟩,fun i a h => by
+    match i with
+    | 0 => cases h; rfl
+    | _+1 => cases h⟩
 
 theorem spots : MachoRelocSpots.Spots context world 0#u32 0 object := by
   refine spots_is cuts means rfl fits parted fun q p at_ _ => ?_
   rw [sections_] at at_
+  have strings_ (i : Nat) (a : MachoLink.Atom) (h : (atoms[1]!)[i]? = some a) : world.l.pieces.all[1+i]!.file = some 0 ∧
+      world.l.pieces.all[1+i]!.address = 8+a.start ∧ 0 < a.size := by
+    match i with
+    | 0 => cases h; exact ⟨rfl,rfl,by decide⟩
+    | 1 => cases h; exact ⟨rfl,rfl,by decide⟩
+    | _+2 => cases h
+  have where_ (c : Nat) (_ : c ≠ 0) (may : allowed 1 c) : c = 4 ∨ ∃ a ∈ atoms[1]!, a.start = c :=
+    .inr ⟨(atoms[1]!)[1]!,(show (atoms[1]!)[1]! ∈ atoms[1]! by simp [atoms]),may.2.symm⟩
   match q with
-  | 0 => cases at_; exact ⟨_,_,_,rfl,⟨rfl,rfl,rfl,⟨_,_,divided.1⟩,texts⟩,fun i a h => (by
+  | 0 => cases at_; exact ⟨_,_,_,rfl,numbers0,fun i a h => (by
       match i with
       | 0 => cases h; exact ⟨rfl,rfl,by decide⟩
       | _+1 => cases h),fun c _ no => by cases no.1⟩
-  | 1 => cases at_; exact strings_
-  | 2 => cases at_; exact strings_
-  | 3 => cases at_; exact ⟨_,_,_,rfl,⟨rfl,rfl,rfl,⟨_,_,divided.2.2⟩,datas⟩,fun i a h => (by
+  | 1 => cases at_; exact ⟨_,_,_,rfl,numbers1,strings_,where_⟩
+  | 2 => cases at_; exact ⟨_,_,_,rfl,numbers1,strings_,where_⟩
+  | 3 => cases at_; exact ⟨_,_,_,rfl,numbers2,fun i a h => (by
       match i with
       | 0 => cases h; exact ⟨rfl,rfl,by decide⟩
       | _+1 => cases h),fun c _ no => by cases no.1⟩
@@ -392,6 +402,17 @@ theorem named : ∃ j s, held.number 2 = some j ∧ MachoRelocReady.Named contex
   cases hp
   decide
 
+/-- Both strings are whole, and some piece has the end of the strings. -/
+theorem whole : MachoRelocRuns.Run object string1 stringsRead ∧ MachoRelocRuns.Run object string2 stringsRead ∧ ∃ q, MachoRelocStrings.Holds object string2 12 q := by
+  have cutting : MachoLink.Read.divide file 1 stringsRead #[] = .ok atoms[1]! := by with_unfolding_all rfl
+  have run {q : Nat} {p : Sect} (at_ : object.sections.val[q]? = some p) (kind : p.flags.val % 256 = 2) (from_ : p.input_section.val = 1) : MachoRelocRuns.Run object p stringsRead :=
+    run_is cuts means well at_ kind (by rw [from_]; rfl) (by rw [from_]; exact cutting) fun c _ may => by
+      rw [from_] at may
+      exact .inr ⟨(atoms[1]!)[1]!,(show (atoms[1]!)[1]! ∈ atoms[1]! by simp [atoms]),may.2.symm⟩
+  have second : object.sections.val[2]? = some string2 := by rw [sections_]; rfl
+  exact ⟨run (q := 1) (by rw [sections_]; rfl) (by decide) rfl,run second (by decide) rfl,(holds_iff cuts means second rfl 12).mpr (by decide)⟩
+
+#print axioms whole
 #print axioms searched
 #print axioms spots
 #print axioms named

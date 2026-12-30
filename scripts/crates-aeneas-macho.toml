@@ -591,7 +591,9 @@ MachoRelocFilled = ["through_plain", "call_filled", "section_filled"]
 MachoRelocStage = ["section_done", "piece_stage"]
 MachoRelocServes = ["symbol_serves", "thunk_serves", "selector_serves", "section_serves", "symbol_pair_serves", "section_pair_serves"]
 MachoRelocRead = ["symbol_read", "named_read", "order_is", "sorted_is", "run_is", "cut_is", "row_once", "fold_read", "holds_iff", "spots_is"]
-MachoRelocExample = ["searched", "spots", "named"]
+MachoRelocExample = ["whole", "searched", "spots", "named"]
+MachoRelocKnownExample = ["known"]
+MachoRelocFieldExample = ["filled"]
 
 [macho-reloc.models]
 "core.hint.cold_path" = "ok ()"
