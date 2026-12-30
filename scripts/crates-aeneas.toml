@@ -398,3 +398,28 @@ modules = { DriverReportExtract = ["ordinary_clear", "distinct", "strict_gnu"], 
 roots = ["crate::Origin::with_archive_name_len", "crate::Origin::with_rank", "crate::Origin::archive_name_len"]
 cases = "DriverEagerOriginCases"
 modules = { DriverEagerOrigin = ["archive_exact", "rank_exact", "length_exact"] }
+
+# The members of an archive, which the linkers for every format read.
+[archive-walk]
+roots = ["crate::walk", "crate::member"]
+include = ["bald_ar::_", "bald_binary_read::_"]
+cases = "ArchiveWalkCases"
+
+[archive-walk.modules]
+Straight = []
+LinkBytes = []
+ParseRun = []
+ParseLoops = []
+ArchiveFields = ["decimal_ok"]
+ArchiveEntry = ["entry_ok"]
+ArchiveMembers = ["members_ok"]
+
+[archive-walk.models]
+"core.option.Option.unwrap_or_else" = "fun o f => match o with | some x => ok x | none => opsfunctionFnOnceFTupleTInst.call_once f ()"
+"memchr_1.memchr.memchr" = "fun x s => ok (if h : s.val.findIdx (· == x) < s.val.length then some (Usize.ofNatCore (s.val.findIdx (· == x)) (by have := h.le.trans s.property; scalar_tac)) else none)"
+"memchr_1.memchr.Memchr" = "List Std.Usize"
+"memchr_1.memchr.memchr_iter" = "fun x s => ok ((List.range s.val.length).filterMap fun i => if s.val[i]? = some x then some ⟨BitVec.ofNat _ i⟩ else none)"
+"memchr_1.memchr.Memchr.Insts.CoreIterTraitsIteratorIteratorUsize.next" = "fun l => ok (l.head?, l.tail)"
+"memchr_1.memchr.Memchr2" = "List Std.Usize"
+"memchr_1.memchr.memchr2_iter" = "fun x y s => ok ((List.range s.val.length).filterMap fun i => if s.val[i]? = some x ∨ s.val[i]? = some y then some ⟨BitVec.ofNat _ i⟩ else none)"
+"memchr_1.memchr.Memchr2.Insts.CoreIterTraitsIteratorIteratorUsize.next" = "fun l => ok (l.head?, l.tail)"

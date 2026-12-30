@@ -312,8 +312,8 @@ fn parse_archive_impl<'link, const UNIQUE_NAMES: bool, M: Expansion>(
     }
     // Finding the members is serial, and the real work for each, with an mmap
     // of its own file for a thin archive, runs on every core.
-    let walk = bald_archive_walk::walk(data, thin, !context.lld())
-        .map_err(|fault| at_fault(archive_name, data, fault))?;
+    let walk =
+        bald_archive_walk::walk(data, thin, !context.lld()).map_err(|fault| at_fault(archive_name, data, fault))?;
     let long_names = walk.long_names;
     let spans: Vec<_> = walk.members.into_iter().map(|(offset, size)| (HeaderOffset(offset), size)).collect();
     let mut index = None;

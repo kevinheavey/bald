@@ -25,9 +25,8 @@ pub enum Fault {
 }
 
 /// The entries of an archive, in order.
-#[derive(Default)]
 pub struct Walk<'a> {
-    /// The header of each member, and the size in it.
+    /// The place of each member's header, and the size in it.
     pub members: Vec<(usize, usize)>,
     /// The same for symbol indexes.
     pub indexes: Vec<(usize, usize)>,
@@ -39,51 +38,73 @@ pub struct Walk<'a> {
 /// index in the header itself (`short_index`), instead of after it.
 /// Otherwise where the fault is, which one, and the long names before it.
 pub fn walk(data: &[u8], thin: bool, short_index: bool) -> Result<Walk<'_>, (usize, Fault, &[u8])> {
-    let mut found = Walk::default();
+    let mut members = Vec::new();
+    let mut indexes = Vec::new();
+    let mut long_names: &[u8] = &[];
     let mut at = ARCHIVE_MAGIC.len();
-    loop {
-        match step(data, at, thin, short_index, &mut found) {
-            Ok(Some(next)) => at = next,
-            Ok(None) => return Ok(found),
-            Err(fault) => return Err((at, fault, found.long_names)),
+    while at < data.len() {
+        let entry = match entry(data, at, thin, short_index) {
+            Ok(entry) => entry,
+            Err(fault) => return Err((at, fault, long_names)),
+        };
+        match entry.kind {
+            Kind::Member => members.push((at, entry.size)),
+            Kind::Index => indexes.push((at, entry.size)),
+            Kind::LongNames => long_names = entry.body,
         }
+        at = entry.next;
     }
+    Ok(Walk { members, indexes, long_names })
 }
 
-/// Add the entry at `at`, and return the next one's place.
+struct Entry<'a> {
+    kind: Kind,
+    size: usize,
+    /// Nothing for a member of a thin archive.
+    body: &'a [u8],
+    /// Where the next header is, or the end. The last alignment byte can be missing.
+    next: usize,
+}
+
+#[derive(Clone, Copy)]
+enum Kind {
+    Member,
+    Index,
+    LongNames,
+}
+
+/// The entry at `at`.
 #[inline(always)]
-fn step<'a>(
-    data: &'a [u8],
-    at: usize,
-    thin: bool,
-    short_index: bool,
-    found: &mut Walk<'a>,
-) -> Result<Option<usize>, Fault> {
+fn entry(data: &[u8], at: usize, thin: bool, short_index: bool) -> Result<Entry<'_>, Fault> {
     let header = match Header::at(data, at) {
         Ok(header) => header,
-        // The end, also where the last alignment byte is missing. Any
-        // remaining byte belongs to a header, even if incomplete.
-        Err(HeaderError::Truncated) if at >= data.len() => return Ok(None),
         Err(HeaderError::Truncated) => return Err(Fault::Truncated),
         Err(HeaderError::InvalidTrailer) => return Err(Fault::Trailer),
     };
-    let size = decimal_field(header.size_field()).ok_or(Fault::Size)?;
-    let field = header.name_field();
+    let Some(size) = decimal_field(header.size_field()) else { return Err(Fault::Size) };
     let start = header.body_start();
+    let kind = kind(data, at, header.name_field(), (start, size), short_index);
     // Indexes and long names have their contents here, even in thin archives.
-    if field.starts_with(b"// ") {
-        found.long_names = member_body(data, start, size).ok_or(Fault::Body)?;
-    } else if is_index(data, at, field, (start, size), short_index) {
-        member_body(data, start, size).ok_or(Fault::Body)?;
-        found.indexes.push((at, size));
-    } else {
-        found.members.push((at, size));
-        if thin {
-            return align2(start).ok_or(Fault::Overflow).map(Some);
-        }
-        member_body(data, start, size).ok_or(Fault::MemberBody)?;
+    if thin && let Kind::Member = kind {
+        let Some(next) = align2(start) else { return Err(Fault::Overflow) };
+        return Ok(Entry { kind, size, body: &[], next });
     }
-    next_member(start, size).ok_or(Fault::Overflow).map(Some)
+    let Some(body) = member_body(data, start, size) else {
+        return Err(if let Kind::Member = kind { Fault::MemberBody } else { Fault::Body });
+    };
+    let Some(next) = next_member(start, size) else { return Err(Fault::Overflow) };
+    Ok(Entry { kind, size, body, next })
+}
+
+#[inline(always)]
+fn kind(data: &[u8], at: usize, field: &[u8], place: (usize, usize), short_index: bool) -> Kind {
+    if field.starts_with(b"// ") {
+        Kind::LongNames
+    } else if is_index(data, at, field, place, short_index) {
+        Kind::Index
+    } else {
+        Kind::Member
+    }
 }
 
 /// Whether the entry at `at` is a symbol index. A BSD one comes first, and
@@ -97,7 +118,8 @@ fn is_index(data: &[u8], at: usize, field: &[u8], (start, size): (usize, usize),
         return false;
     }
     if let Some(length) = field.strip_prefix(b"#1/").and_then(decimal_field) {
-        return length <= size && member_body(data, start, length).is_some_and(|raw| is_index_name(before_zero(raw)));
+        let Some(raw) = member_body(data, start, length) else { return false };
+        return length <= size && is_index_name(before_zero(raw));
     }
     short_index
         && (field.starts_with(b"__.SYMDEF       ")
@@ -106,7 +128,7 @@ fn is_index(data: &[u8], at: usize, field: &[u8], (start, size): (usize, usize),
 }
 
 fn is_index_name(name: &[u8]) -> bool {
-    matches!(name, b"__.SYMDEF" | b"__.SYMDEF SORTED" | b"__.SYMDEF_64" | b"__.SYMDEF_64 SORTED")
+    name == b"__.SYMDEF" || name == b"__.SYMDEF SORTED" || name == b"__.SYMDEF_64" || name == b"__.SYMDEF_64 SORTED"
 }
 
 fn before_zero(bytes: &[u8]) -> &[u8] {
@@ -128,17 +150,14 @@ pub struct Member<'a> {
 /// BSD tools (`ar` of macOS) write a name that doesn't fit in front of the
 /// contents, padded with zeros, and count it in the size.
 #[inline]
-pub fn member<'a>(
-    data: &'a [u8],
-    (offset, size): (usize, usize),
-    long_names: &'a [u8],
-) -> Result<Member<'a>, Fault> {
+pub fn member<'a>(data: &'a [u8], (offset, size): (usize, usize), long_names: &'a [u8]) -> Result<Member<'a>, Fault> {
     let field = &data[offset..offset + 16];
     let start = offset.checked_add(60).ok_or(Fault::Overflow)?;
-    let Some(length) = field.strip_prefix(b"#1/").and_then(decimal_field) else {
+    let Some(digits) = field.strip_prefix(b"#1/") else {
         let name = gnu_member_name(field, long_names).ok_or(Fault::Name)?;
         return Ok(Member { name, start, size });
     };
+    let length = decimal_field(digits).ok_or(Fault::Name)?;
     let raw = member_body(data, start, length.min(size)).ok_or(Fault::Body)?;
     let start = start.checked_add(length).ok_or(Fault::Overflow)?;
     Ok(Member { name: before_zero(raw), start, size: size.saturating_sub(length) })
