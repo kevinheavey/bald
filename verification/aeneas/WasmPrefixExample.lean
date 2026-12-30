@@ -1,3 +1,5 @@
+import RunForward
+import WasmLoaderAlign
 import WasmPrefixSteps
 
 /-! The start of a shared library that needs another one, exports a thread-local variable and imports a weak function. -/
@@ -15,12 +17,22 @@ def tls : alloc.vec.Vec (Str × Std.U32) := ⟨slice [(variable_,256#u32)]⟩
 def weak : alloc.vec.Vec ((Str × Str) × (Std.U32 × Str)) := ⟨slice [((env,function),(1#u32,function))]⟩
 
 instance foreign : Foreign Unit := by constructor <;> (intros; exact Unit)
-/-- What the functions say that have no model: the link is for position-independent code, and its data needs an alignment of 4. -/
-noncomputable instance calls : Calls Unit := by
-  constructor <;> (intros; first | exact ok true | exact ok tls | exact ok weak | exact ok 2#u32 | exact fail .panic)
-
 /-- Some value of a type, field by field. -/
 macro "any" : tactic => `(tactic| repeat' first | exact () | exact default | exact false | exact none | exact 0#usize | exact Slice.new _ | exact Nat.zero_le _ | constructor!)
+noncomputable def segment : bald_wasm_object.object.Chunk := by any
+noncomputable def buffer : bald_wasm_object.object.Symbol := by any
+noncomputable def object : bald_wasm_object.object.Object := by any
+/-- The object file has a segment that is aligned to 8, and a common symbol that is aligned to 16. -/
+noncomputable def file : bald_wasm_object.object.Object := {object with
+  data := ⟨slice [{segment with alignment_and_flags := 131#u8}]⟩
+  symbols := ⟨slice [{buffer with flags := 7#u32, alignment := 4#u32}]⟩}
+noncomputable def files : alloc.vec.Vec bald_wasm_object.object.Object := ⟨slice [file]⟩
+def used : Slice Bool := slice [true]
+
+/-- What the functions say that have no model: the link is for position-independent code with threads, and its one object is in it. -/
+noncomputable instance calls : Calls Unit := by
+  constructor <;> (intros; first | exact ok true | exact ok tls | exact ok weak | exact ok files | exact ok used | exact fail .panic)
+
 noncomputable def some_ : Prefix := by any
 noncomputable def needed : bald_wasm_dso.dso.Library := by any
 
@@ -29,7 +41,9 @@ noncomputable def input : Prefix := {some_ with
   opts := {some_.opts with runtime_paths := ⟨slice []⟩}
   libraries := slice [{needed with «name» := "c"}]
   data_end := 64#u64
-  table_size := 3#u64}
+  table_size := 3#u64
+  data := slice [(0#usize,0#usize)]
+  function_layout := {some_.function_layout with initializer := some ⟨1#u32,.ImportedBss⟩}}
 
 def header : Buffer := ⟨slice [0#u8,97#u8,115#u8,109#u8,1#u8,0#u8,0#u8,0#u8]⟩
 
@@ -52,9 +66,25 @@ theorem narrow {v : Std.U64} {w : Std.U32} (same_ : w.val = v.val) : core.conver
   obtain ⟨y,rfl,is⟩ := yes (by scalar_tac)
   rw [run,UScalar.eq_of_val_eq (is.trans same_.symm)]
 
+theorem aligned : dylink.alignment input = ok 4#u32 := by
+  unfold dylink.alignment
+  forward [input, files, file, used, slice, calls]
+
+/-- `alignment_enough` speaks of the segment, the common symbol and the word that marks shared memory as filled. -/
+theorem enough : ∃ c s, file.data.val[0]? = some c ∧ file.symbols.val = [s] ∧ c.alignment_and_flags.val % 128 ≤ 4 ∧ s.alignment.val ≤ 4 ∧ 2 ≤ 4 := by
+  obtain ⟨objects,active,a,b,segments,commons,flag⟩ := WasmLoaderAlign.alignment_enough aligned
+  obtain rfl := Result.ok_injective (show ok files = ok objects from a)
+  obtain rfl := Result.ok_injective (show ok used = ok active from b)
+  have one : files.val = [file] := Slice.from_val _ _
+  have live : input.data.val = [(0#usize,0#usize)] := Slice.from_val _ _
+  have symbols : file.symbols.val = [{buffer with flags := 7#u32, alignment := 4#u32}] := Slice.from_val _ _
+  obtain ⟨o,c,object_,segment_,low⟩ := segments (0#usize,0#usize) (by simp [live])
+  obtain rfl : file = o := by simpa [one] using object_
+  exact ⟨c,_,segment_,symbols,low,commons 0#usize file (by simp [one]) (by simp [used,slice]) _ (by simp [symbols]) rfl,flag rfl rfl rfl⟩
+
 theorem said : ∃ p, dylink.describe input (alloc.vec.Vec.from [] (by simp)) = ok (.Ok (),p) ∧ p.val.length ≤ 200 := by
   obtain ⟨p1,r1,l1⟩ := wrote (n := 0) (WasmBytes.name_put (alloc.vec.Vec.from [] (by simp)) (toStr "dylink.0") (by decide +kernel)) 20 (by simp) (by decide +kernel) (by decide)
-  obtain ⟨p2,r2,l2⟩ := wrote (WasmSections.dylink_sizes_put p1 64#u32 2#u32 3#u32) 20 l1 (by decide +kernel) (by decide)
+  obtain ⟨p2,r2,l2⟩ := wrote (WasmSections.dylink_sizes_put p1 64#u32 4#u32 3#u32) 20 l1 (by decide +kernel) (by decide)
   have short : (letters "c").val.length < 2^32 := letters_short (by decide)
   have rows := mapped dylink.describe.closure.Insts.CoreOpsFunctionFnMutTupleShared4LibraryShared5Str () (fun l => letters l.name)
     (core.iter.traits.iterator.Iterator.Yields.ofSlice input.libraries 0) (fun l hl => by
@@ -76,7 +106,7 @@ theorem said : ∃ p, dylink.describe input (alloc.vec.Vec.from [] (by simp)) = 
   unfold dylink.describe
   refine bind_ok.mpr ⟨true,rfl,bind_ok.mpr ⟨(64#u64,3#u64),rfl,?_⟩⟩
   refine bind_ok.mpr ⟨.Ok 64#u32,narrow rfl,bind_ok.mpr ⟨.Ok 64#u32,rfl,bind_ok.mpr ⟨_,rfl,?_⟩⟩⟩
-  refine bind_ok.mpr ⟨p1,r1,bind_ok.mpr ⟨2#u32,rfl,?_⟩⟩
+  refine bind_ok.mpr ⟨p1,r1,bind_ok.mpr ⟨4#u32,aligned,?_⟩⟩
   refine bind_ok.mpr ⟨.Ok 3#u32,narrow rfl,bind_ok.mpr ⟨_,rfl,bind_ok.mpr ⟨p2,r2,?_⟩⟩⟩
   have full : core.slice.Slice.is_empty input.libraries = ok false := by
     obtain ⟨b,run⟩ : ∃ b, core.slice.Slice.is_empty input.libraries = ok b := ⟨_,rfl⟩
@@ -100,7 +130,7 @@ theorem started : bytes header.val = WasmLink.Tables.header := by
 /-- The file starts with a section that says what the loader has to do: load `c`, make room for the data and the table, and look for `f`. -/
 def asks : WasmLink.Dylink where
   memorySize := 64
-  memoryAlign := 2
+  memoryAlign := 4
   tableSize := 3
   tableAlign := 0
   needed := ["c"]
@@ -128,18 +158,18 @@ theorem laid : ∃ o p, dylink.write input header (alloc.vec.Vec.new Std.U8) = o
     have := congrArg ByteArray.size is
     simp [WasmLink.Tables.file,started,WasmLink.Tables.Frame.bytes] at this
   · obtain rfl := Result.ok_injective (show ok true = ok pic from a)
-    obtain rfl := Result.ok_injective (show ok 2#u32 = ok align from b)
+    obtain rfl := Result.ok_injective (aligned.symm.trans b)
     obtain rfl := Result.ok_injective (show ok tls = ok t from c)
     obtain rfl := Result.ok_injective (show ok weak = ok w from d)
     obtain rfl : size = 64#u32 := UScalar.eq_of_val_eq sizes.1
     obtain rfl : entries = 3#u32 := UScalar.eq_of_val_eq sizes.2
-    have is : WasmPrefixLoader.meant input 64#u32 2#u32 3#u32 tls.val weak.val = asks := by
+    have is : WasmPrefixLoader.meant input 64#u32 4#u32 3#u32 tls.val weak.val = asks := by
       unfold WasmPrefixLoader.meant
       rw [libraries,paths,show tls.val = _ from Slice.from_val _ _,show weak.val = _ from Slice.from_val _ _]
       simp only [List.map_cons,List.map_nil,show CoreLink.named "c" = "c" by decide +kernel,show WasmBytes.named variable_ = "t" by decide +kernel,
         show WasmBytes.named env = "e" by decide +kernel,show WasmBytes.named function = "f" by decide +kernel]
       rfl
-    have is' : described input 64#u32 2#u32 3#u32 tls.val weak.val = told := by unfold described; rw [is]; rfl
+    have is' : described input 64#u32 4#u32 3#u32 tls.val weak.val = told := by unfold described; rw [is]; rfl
     rw [is',is] at h
     refine h ?_ ?_ ?_ ?_ ?_ (by decide +kernel) ?_
     · rw [libraries]; simp; decide +kernel
@@ -150,4 +180,5 @@ theorem laid : ∃ o p, dylink.write input header (alloc.vec.Vec.new Std.U8) = o
     · exact Nat.le_trans (show _ ≤ 1000 by decide +kernel) (by scalar_tac)
 
 #print axioms laid
+#print axioms enough
 end WasmPrefixExample

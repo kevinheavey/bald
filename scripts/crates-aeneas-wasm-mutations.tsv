@@ -210,6 +210,9 @@ PrefixBases	wasm-image-prefix	src/lib.rs	write_globals(&self.globals[..bases], p
 PrefixOrder	wasm-image-prefix	src/lib.rs	if kind == 0 {	if kind != 0 {	some [2, 14, 2, 1, 97, 1, 98, 0, 3, 1, 97, 1, 99, 4, 0, 4]	some [2, 14, 2, 1, 97, 1, 99, 4, 0, 4, 1, 97, 1, 98, 0, 3]	WasmPrefixImports	picked_append
 PrefixFunctions	wasm-image-prefix	src/lib.rs	for _ in 0..layout.runtime_void_count() {	for _ in 0..layout.function_count {	some [3, 3, 2, 2, 2]	some [3, 4, 2, 2, 2, 2]	WasmPrefixFunctions	write_functions_exact
 PrefixTags	wasm-image-prefix	src/lib.rs	if tags.is_empty() {	if tags.len() > 1 {	some []	some [13, 1, 0]	WasmPrefixFunctions	write_tags_exact
+PrefixCommon	wasm-image-prefix	src/dylink.rs	.filter(|(i, _)| active[*i])	.filter(|(i, _)| !active[*i])	some 1	some 7	WasmLoaderAlign	alignment_enough
+PrefixSegment	wasm-image-prefix	src/dylink.rs	.map(|&(oi, di)| objects[oi].data[di].alignment())	.map(|&(oi, _)| objects[oi].data[0].alignment())	some 5	some 1	WasmLoaderAlign	alignment_enough
+PrefixFlag	wasm-image-prefix	src/dylink.rs	flag.then_some(2)	flag.then_some(1)	some 2	some 1	WasmLoaderAlign	alignment_enough
 ExportGlobal	wasm-image-sections	src/exports.rs	2 => rows.push((name, 3,	2 => rows.push((name, 0,	some [(3, 7)]	some [(0, 7)]	WasmExportRow	symbol_exact
 ExportWrapper	wasm-image-sections	src/exports.rs	wrapper.unwrap_or(value.try_into()?)	if wrapper.is_some() { value.try_into()? } else { value.try_into()? }	some [(0, 9)]	some [(0, 7)]	WasmExportRow	symbol_exact
 ExportThread	wasm-image-sections	src/exports.rs	if tls { value.wrapping_sub(addresses.tls_base) } else { value }	if tls { value } else { value.wrapping_sub(addresses.tls_base) }	some [(127, [65, 6, 11])]	some [(127, [65, 134, 8, 11])]	WasmExportRow	symbol_exact
