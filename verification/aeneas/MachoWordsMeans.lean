@@ -18,7 +18,7 @@ def bytes (w : String) : List Std.U8 := w.toByteArray.data.toList.map fun b => �
 structure State (σ : Type) [Foreign σ] where
   input : InputState
   common : CommonState (σ := σ)
-  link : ElfLinkState (σ := σ)
+  link : ElfLinkState
   dynamic : ElfDynamicState (σ := σ)
   macho : MachoArgs (σ := σ)
   versions : DylibVersions

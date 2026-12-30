@@ -1,6 +1,7 @@
 import MachoWordsQuiet
 import MachoWordsRest
 import MachoWordsFlags
+import MachoWordsStart
 import LoopRounds
 
 /-! Bald reads the words of an ld64 command line as the Lean linker does. -/
@@ -253,5 +254,17 @@ theorem words_ok {words : Slice Str} {ws : List String} (spelled : Spelled words
   rw [← given run] at whole ⊢
   exact go _ _ _ _ _ _ (sees copy words ws 0#usize (Nat.zero_le _) (by show List.Forall₂ Text (words.val.drop 0) ws; rw [List.drop_zero]; exact spelled)) rfl M accepted ze whole
 #print axioms words_ok
+
+/-- The same from the state that the parser begins with. `common'` has the settings that the parser changes before the first word. -/
+theorem command_ok {words : Slice Str} {ws : List String} (spelled : Spelled words ws) {input : InputState} {common common' : CommonState (σ := σ)} {link : ElfLinkState}
+    {dynamic : ElfDynamicState (σ := σ)} {macho : MachoArgs (σ := σ)} {versions : DylibVersions}
+    (h1 : InputState.Insts.CoreDefaultDefault.default = ok input) (h2 : CommonState.Insts.CoreDefaultDefault.default = ok common)
+    (h3 : ElfDynamicState.Insts.CoreDefaultDefault.default = ok dynamic) (h4 : MachoArgs.Insts.CoreDefaultDefault.default = ok macho)
+    (h5 : DylibVersions.Insts.CoreDefaultDefault.default = ok versions) (args : common'.args = common.args) (mode : common'.mode = common.mode)
+    {o : MachoLink.Options} (accepted : ({} : MachoLink.Options).from_ ws.length ws = .ok o) {q}
+    (run : read (rest copy) placed ⟨words,0#usize⟩ d input common' link dynamic { macho with ld64_syntax := true } versions = ok q) (whole : q.1 = Slice.len words) :
+    Means { macho with ld64_syntax := true } ⟨q.2.1,q.2.2.1,q.2.2.2.2.1,q.2.2.2.2.2.1,q.2.2.2.2.2.2,q.2.2.2.1⟩ o :=
+  words_ok copy d spelled (start_ok h1 h2 h3 h4 h5 args mode) accepted run whole
+#print axioms command_ok
 
 end bald_args_macho_words

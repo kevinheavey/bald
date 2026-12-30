@@ -20,7 +20,7 @@ def Sees {I : Type} [Ends I] (it : core.iter.traits.iterator.Iterator I Str) : I
   | i, w::ws => ∃ a j, it.next i = ok (some a,j) ∧ Text a w ∧ Sees it j ws
 
 abbrev Out (σ : Type) [Foreign σ] (I : Type) :=
-  core.result.Result Bool anyhow.Error × InputState × CommonState (σ := σ) × DylibVersions × I × ElfLinkState (σ := σ) × ElfDynamicState (σ := σ) × MachoArgs (σ := σ)
+  core.result.Result Bool anyhow.Error × InputState × CommonState (σ := σ) × DylibVersions × I × ElfLinkState × ElfDynamicState (σ := σ) × MachoArgs (σ := σ)
 
 def Out.state {I : Type} (r : Out σ I) : State σ := ⟨r.2.1,r.2.2.1,r.2.2.2.2.2.1,r.2.2.2.2.2.2.1,r.2.2.2.2.2.2.2,r.2.2.2.1⟩
 
