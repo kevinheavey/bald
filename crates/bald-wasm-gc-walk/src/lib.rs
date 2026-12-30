@@ -40,8 +40,11 @@ fn unbound_sections(selection: &mut SelectionState<'_>, live_symbols: &Reachable
     if live_bounds.is_empty() {
         return false;
     }
-    let live_sections: HashSet<&str> =
-        (live_data.iter()).map(|(oi, di)| selection.objects[oi].data_names[di]).collect();
+    // Thread-local data has a block of its own.
+    let live_sections: HashSet<&str> = (live_data.iter())
+        .filter(|&(oi, di)| !selection.objects[oi].data[di].tls)
+        .map(|(oi, di)| selection.objects[oi].data_names[di])
+        .collect();
     live_bounds.retain(|(_, section)| !live_sections.contains(section));
     if live_bounds.is_empty() {
         return false;

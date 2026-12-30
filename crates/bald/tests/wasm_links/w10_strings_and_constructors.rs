@@ -48,6 +48,24 @@ fn thread_local_sections_have_no_section_bounds() {
     t.compare_with(&[&object], &flags, "[e.s(0),e.s(1),e.s(2)]", json!([0, 0, 5]), memory);
 }
 
+/// Live thread-locals don't make bounds for dropped data of the same section name.
+#[test]
+fn live_thread_locals_keep_no_section_bounds() {
+    let Some(t) = W::new() else { return };
+    let threads = ["-pthread", "-matomics", "-mbulk-memory"];
+    let object = t.obj(
+        "tls_and_dropped",
+        "__attribute__((section(\"tsec\"))) _Thread_local int x = 5;\n\
+         extern char __start_tsec[] __attribute__((weak)), __stop_tsec[] __attribute__((weak));\n\
+         long s(int i) { return i == 2 ? x : i ? (long)__stop_tsec : (long)__start_tsec; }",
+        &threads,
+    );
+    let dropped = t.obj("dropped", "__attribute__((section(\"tsec\"))) int y = 6;", &threads);
+    let flags = ["--export=s", "--shared-memory", "--import-memory", "--max-memory=1048576"];
+    let memory = "{env:{memory:new WebAssembly.Memory({initial:2,maximum:16,shared:true})}}";
+    t.compare_with(&[&object, &dropped], &flags, "[e.s(0),e.s(1),e.s(2)]", json!([0, 0, 5]), memory);
+}
+
 /// A constructor that is a missing weak function calls its trap stub, as
 /// in wasm-ld; Bald panicked for want of its index.
 #[test]
