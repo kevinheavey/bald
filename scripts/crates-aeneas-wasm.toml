@@ -177,7 +177,7 @@ fun m k v => do
 [wasm-reloc-field]
 roots = ["crate::signed", "crate::module_relative", "crate::write", "crate::store", "crate::read_leb", "crate::address", "crate::slot", "crate::Operand::decode", "crate::Operand::addend", "crate::Operand::accepts"]
 cases = "WasmFieldCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], WasmFieldKinds = ["encoding_ok", "signed_ok", "operand_ok", "operand_none", "module_relative_ok"], WasmFieldWrite = ["write_field", "store_field", "store_reads"], WasmFieldRange = ["address_ok", "slot_ok", "memory_field", "slot_field"], WasmFieldRead = ["read_leb_ok", "read_leb_short", "read_leb_store"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], WasmFieldKinds = ["encoding_ok", "signed_ok", "operand_ok", "operand_none", "module_relative_ok"], WasmFieldWrite = ["write_field", "store_field", "store_reads"], WasmFieldRange = ["address_ok", "slot_ok", "memory_field", "slot_field"], WasmFieldRead = ["read_leb_ok", "read_leb_short", "read_leb_store"], WasmFieldExample = ["address_back", "slot_stored", "written", "operands"] }
 
 # The proof starts after the sort, which the fork gives no behaviour.
 [wasm-compress]
@@ -185,7 +185,7 @@ roots = ["crate::compress::rewrite", "crate::compress::locations::Locations::try
 include = ["bald_ragged_table::_", "bald_binary_write::_", "bald_wasm_binary::binary::uint_bytes", "bald_wasm_binary::binary::uint_len", "bald_wasm_reloc_field::_", "bald_wasm_object::object::_"]
 uses = ["binary-write", "wasm-binary", "wasm-reloc-field"]
 cases = "WasmCompressCases"
-modules = { WasmShorten = ["shorten_ok"], WasmShortenFill = ["rewrite_fill", "filled"], WasmRaggedRows = [], WasmLocations = ["get_exact", "insert_exact", "shift_exact", "row_exact"] }
+modules = { WasmShorten = ["shorten_ok"], WasmShortenFill = ["rewrite_fill", "filled"], WasmRaggedRows = [], WasmLocations = ["get_exact", "insert_exact", "shift_exact", "row_exact"], WasmCompressExample = ["shortens", "shifted", "inserted", "found"] }
 
 [wasm-incr-state]
 roots = ["crate::offsets::PatchField::value"]
