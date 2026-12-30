@@ -68,11 +68,12 @@ def Patterns (ps : Option (alloc.vec.Vec (bald_symbol_pattern.bytes.BytePattern 
   | some ps => ¬ (ws = [] ∧ files = []) ∧ ∀ texts, List.Forall₂ (Content (σ := σ)) files texts →
       ∃ all, all.Perm (ws ++ (texts.map MachoLink.Options.patterns).flatten) ∧ List.Forall₂ Pattern_ ps.val all
 
-/-- The platform. -/
+/-- The platform. The older options that the Lean linker knows are those for macOS. -/
 def Aimed (q : PlatformOptions) (o : MachoLink.Options) : Prop :=
   q.variant = none ∧ q.sdk_version = none ∧ match o.platform with
     | none => q.source = .Default ∧ o.exact = false
-    | some p => q.source = (if o.exact then .Explicit else .Legacy) ∧ (q.version.1.val,q.version.2.1.val,q.version.2.2.val) = (p.id,p.minimum,p.sdk)
+    | some p => q.source = (if o.exact then .Explicit else .Legacy) ∧ (q.version.1.val,q.version.2.1.val,q.version.2.2.val) = (p.id,p.minimum,p.sdk) ∧
+        (o.exact = false → p.id = 1)
 
 /-- Every setting that these options don't change keeps its value. -/
 def unchanged (m : MachoArgs (σ := σ)) : MachoArgs (σ := σ) :=

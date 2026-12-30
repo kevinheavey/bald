@@ -74,5 +74,12 @@ def WordsComment := WordsPairs
 /-- Two names in the file, which only make patterns for one list. -/
 def WordsList := left (words [toStr "-unexported_symbols_list",toStr "f"]) fun l =>
   (l.2.2.2.unexported_symbols.map (·.val.length),l.2.2.2.reexported_symbols.map (·.val.length))
+/-- What the parser does after the last word. -/
+def folders (l : Left) := match l.2.2.2.finish_syslibroots.match with
+  | .ok m => some (m.syslibroot.val.length,m.platform.version.2.2.val)
+  | _ => none
+/-- The first folder of two is `/`, which only counts as the last. -/
+def WordsRoot := left (words [toStr "-syslibroot",toStr "/",toStr "-syslibroot",toStr "/x"]) folders
+def WordsSdk := left (words [toStr "-macos_version_min",toStr "13.0",toStr "-syslibroot",toStr "/s/MacOSX15.2.Internal.sdk/"]) folders
 def WordsStart := left (words []) fun l => text l.2.1.args.output
 end MachoWordsCases

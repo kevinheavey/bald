@@ -84,7 +84,7 @@ theorem platform_set {q : PlatformOptions} {o : MachoLink.Options} (M : Aimed q 
     simp [given_ok,core.option.Option.is_some]
   | some p0 =>
     rw [z] at f3 same
-    obtain ⟨src,ver⟩ := f3
+    obtain ⟨src,ver,_⟩ := f3
     simp only at src ver
     have same : v1 = id := UScalar.eq_of_val_eq (by
       have := congrArg Prod.fst ver
@@ -102,12 +102,12 @@ theorem platform_exact {m : MachoArgs (σ := σ)} {o o' : MachoLink.Options} {p 
   simp only [Bool.not_true,Bool.and_false,Bool.false_eq_true,ite_false] at h
   obtain ⟨same,h⟩ := needed h
   cases h
-  refine ⟨⟨(id,low,sdk),none,none,.Explicit⟩,?_,⟨rfl,rfl,rfl,by simp only [e1,e2,e3]⟩,rfl⟩
+  refine ⟨⟨(id,low,sdk),none,none,.Explicit⟩,?_,⟨rfl,rfl,rfl,by simp only [e1,e2,e3],by simp⟩,rfl⟩
   simp [MachoArgs.set_platform_version,platform_set M (id := id) (low := low) (sdk := sdk) (by rw [e1]; exact same),core.result.Result.map_err]
 
 /-- The older options, which don't count beside `-platform_version`. -/
 theorem platform_legacy {m : MachoArgs (σ := σ)} {o o' : MachoLink.Options} {p : MachoLink.Platform} (M : Aimed m.platform o) (h : o.target p false = .ok o')
-    {id low : Std.U32} (e1 : id.val = p.id) (e2 : low.val = p.minimum) (e3 : low.val = p.sdk) :
+    {id low : Std.U32} (e1 : id.val = p.id) (e2 : low.val = p.minimum) (e3 : low.val = p.sdk) (mac : p.id = 1) :
     ∃ q, MachoArgs.set_legacy_version m id low = ok (.Ok (),{ m with platform := q }) ∧ Aimed q o' ∧ (o' = o ∨ o' = { o with platform := some p, exact := false }) := by
   have ne (a : PlatformSource) : core.cmp.PartialEq.ne.trait_default PlatformSource.Insts.CoreCmpPartialEqPlatformSource a .Explicit = ok (!(a matches .Explicit)) := by
     cases a <;> simp [core.cmp.PartialEq.ne.trait_default,core.cmp.PartialEq.ne.default,PlatformSource.Insts.CoreCmpPartialEqPlatformSource.eq,
@@ -134,7 +134,7 @@ theorem platform_legacy {m : MachoArgs (σ := σ)} {o o' : MachoLink.Options} {p
       cases y : o.platform with
       | none => rw [y] at f3; rw [f3.1]
       | some p0 => rw [y] at f3; rw [f3.1,ex]; rfl
-    refine ⟨⟨(id,low,low),none,none,.Legacy⟩,?_,⟨rfl,rfl,rfl,by simp only [e1,e2,e3]; rw [← e2,e3]⟩,.inr rfl⟩
+    refine ⟨⟨(id,low,low),none,none,.Legacy⟩,?_,⟨rfl,rfl,rfl,by simp only [e1,e2,e3]; exact ⟨by rw [← e2,e3],fun _ => mac⟩⟩,.inr rfl⟩
     simp [MachoArgs.set_legacy_version,PlatformOptions.set_legacy,ne,src _ rfl,M.2.1,core.option.Option.unwrap_or,lift,
       platform_set M (id := id) (low := low) (sdk := low) (by rw [e1]; exact same),core.result.Result.map_err,core.result.Result.Insts.CoreOpsTry.branch]
 
@@ -309,7 +309,7 @@ theorem parsed_ok {m0 : MachoArgs (σ := σ)} {o o' : MachoLink.Options} (M : Me
     obtain rfl : m = m' := by rw [z] at z'; cases z'; rfl
     obtain ⟨low,e1,e2⟩ := deployment u z
     setting_run [bald_args_macho_settings.setting.version_min_platform,e1,core.result.Result.map_err]
-    obtain ⟨q',f1,f2,f3⟩ := platform_legacy (m := { s.macho with ld64_syntax := true }) (id := 1#u32) (low := low) M.platform v rfl e2 e2
+    obtain ⟨q',f1,f2,f3⟩ := platform_legacy (m := { s.macho with ld64_syntax := true }) (id := 1#u32) (low := low) M.platform v rfl e2 e2 rfl
     rw [f1] at e
     simp [core.result.Result.Insts.CoreOpsTry.branch] at e
     settled
@@ -322,7 +322,7 @@ theorem parsed_ok {m0 : MachoArgs (σ := σ)} {o o' : MachoLink.Options} (M : Me
     obtain rfl : m = m' := by rw [z] at z'; cases z'; rfl
     obtain ⟨low,e1,e2⟩ := deployment u z
     setting_run [bald_args_macho_settings.setting.version_min_platform,e1,core.result.Result.map_err]
-    obtain ⟨q',f1,f2,f3⟩ := platform_legacy (m := { s.macho with ld64_syntax := true }) (id := 1#u32) (low := low) M.platform v rfl e2 e2
+    obtain ⟨q',f1,f2,f3⟩ := platform_legacy (m := { s.macho with ld64_syntax := true }) (id := 1#u32) (low := low) M.platform v rfl e2 e2 rfl
     rw [f1] at e
     simp [core.result.Result.Insts.CoreOpsTry.branch] at e
     settled

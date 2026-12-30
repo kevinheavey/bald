@@ -2,6 +2,7 @@ import MachoWordsQuiet
 import MachoWordsLists
 import MachoWordsFlags
 import MachoWordsStart
+import MachoWordsRoots
 import LoopRounds
 
 /-! Bald reads the words of an ld64 command line as the Lean linker does. -/
@@ -220,5 +221,25 @@ theorem command_ok {words : Slice Str} {ws : List String} (spelled : Spelled wor
     Means { macho with ld64_syntax := true } ⟨q.2.1,q.2.2.1,q.2.2.2.2.1,q.2.2.2.2.2.1,q.2.2.2.2.2.2,q.2.2.2.1⟩ o :=
   words_ok copy d spelled (start_ok h1 h2 h3 h4 h5 args mode) accepted run whole
 #print axioms command_ok
+
+/-- With what the parser does after the last word: the folders and the version of an SDK. -/
+theorem parsed_command_ok {words : Slice Str} {ws : List String} (spelled : Spelled words ws) {input : InputState} {common common' : CommonState (σ := σ)} {link : ElfLinkState}
+    {dynamic : ElfDynamicState (σ := σ)} {macho : MachoArgs (σ := σ)} {versions : DylibVersions}
+    (h1 : InputState.Insts.CoreDefaultDefault.default = ok input) (h2 : CommonState.Insts.CoreDefaultDefault.default = ok common)
+    (h3 : ElfDynamicState.Insts.CoreDefaultDefault.default = ok dynamic) (h4 : MachoArgs.Insts.CoreDefaultDefault.default = ok macho)
+    (h5 : DylibVersions.Insts.CoreDefaultDefault.default = ok versions) (args : common'.args = common.args) (mode : common'.mode = common.mode)
+    {o' : MachoLink.Options} (accepted : MachoLink.Options.parse ws = .ok o') {q}
+    (run : read (rest copy) placed ⟨words,0#usize⟩ d input common' link dynamic { macho with ld64_syntax := true } versions = ok q) (whole : q.1 = Slice.len words)
+    {m : MachoArgs (σ := σ)} (finish : MachoArgs.finish_syslibroots q.2.2.2.2.2.2 = ok m) :
+    ∃ (o : MachoLink.Options) (roots : List String) (p : MachoLink.Platform),
+      Means { macho with ld64_syntax := true } ⟨q.2.1,q.2.2.1,q.2.2.2.2.1,q.2.2.2.2.2.1,q.2.2.2.2.2.2,q.2.2.2.1⟩ o ∧
+      o' = { o with platform := some p, roots := roots.map shorter } ∧ m.syslibroot.val = roots.map bytes ∧
+      (m.platform.version.1.val,m.platform.version.2.1.val,m.platform.version.2.2.val) = (p.id,p.minimum,p.sdk) ∧
+      m = { q.2.2.2.2.2.2 with syslibroot := m.syslibroot, platform := { q.2.2.2.2.2.2.platform with version := m.platform.version } } := by
+  obtain ⟨o,read_,settled_⟩ := reads accepted
+  have M := command_ok copy d spelled h1 h2 h3 h4 h5 args mode read_ run whole
+  obtain ⟨roots,p,r1,r2,r3,r4⟩ := roots_ok M settled_ finish
+  exact ⟨o,roots,p,M,r3,r1,r2,r4⟩
+#print axioms parsed_command_ok
 
 end bald_args_macho_words

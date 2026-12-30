@@ -196,3 +196,5 @@ WordsStart	args-macho-words	args-state:src/lib.rs	output: PathBuf::from("a.out")
 WordsComment	args-macho-words	args-macho-settings:src/lists.rs	text[end] != b'#'	text[end] != b';'	some (2, [("a", "b"), ("d", "e")])	some (0, [])	MachoWordsLines	name_at_ok
 WordsPairs	args-macho-words	args-macho-settings:src/lists.rs	Some((&line[..end], &line[start..]))	Some((&line[start..], &line[..end]))	some (2, [("a", "b"), ("d", "e")])	some (2, [("b", "a"), ("e", "d")])	MachoWordsLines	pair_ok
 WordsList	args-macho-words	args-macho-settings:src/lists.rs	add_patterns(&mut macho.unexported_symbols, &text)?;	add_patterns(&mut macho.reexported_symbols, &text)?;	some (2, some 2, none)	some (2, none, some 2)	MachoWordsLists	list_word
+WordsRoot	args-macho-words	args-macho:src/lib.rs	self.syslibroot.last()	self.syslibroot.first()	some (4, some (2, 0))	some (4, some (0, 0))	MachoWordsRoots	roots_ok
+WordsSdk	args-macho-words	args-macho:src/lib.rs	name.strip_suffix(".Internal")	name.strip_suffix(".External")	some (4, some (1, 983552))	some (4, some (1, 851968))	MachoWordsRoots	sdk_ok

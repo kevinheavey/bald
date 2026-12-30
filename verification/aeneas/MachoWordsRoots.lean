@@ -288,4 +288,154 @@ theorem sdk_ok {root : List Std.U8} {w : String} (e : root = bytes w) {n : Optio
           simp [core.result.Result.ok] at run
           rw [← run,← h2,← u2]; rfl
 #print axioms sdk_ok
+
+/-- Without the final slashes of a root, which make no difference to the files in it. -/
+def shorter (root : String) : String := (root.dropEndWhile '/').toString
+
+/-- Whether the last path is `/`. -/
+def b_ (roots : List std.path.PathBuf) : Bool := match roots.getLast? with | none => false | some r => decide (r = (toStr "/").val)
+
+theorem root_last (roots : List String) : b_ (roots.map bytes) = (roots.getLast? == some "/") := by
+  unfold b_
+  rw [List.getLast?_map]
+  cases roots.getLast? with
+  | none => rfl
+  | some r =>
+    simp only [Option.map_some]
+    rw [toStr_bytes]
+    by_cases e : r = "/"
+    · subst e; simp
+    · have : ¬ bytes r = bytes "/" := fun h => e (bytes_inj h)
+      simp [e,this]
+
+/-- What Bald does after the last word: the roots that count and the version of the SDK. Nothing else changes. -/
+theorem roots_ok {m0 : MachoArgs (σ := σ)} {s : State σ} {o o' : MachoLink.Options} (M : Means m0 s o) (h : o.settle = .ok o') {m : MachoArgs (σ := σ)}
+    (run : MachoArgs.finish_syslibroots s.macho = ok m) :
+    ∃ (roots : List String) (p : MachoLink.Platform), m.syslibroot.val = roots.map bytes ∧ (m.platform.version.1.val,m.platform.version.2.1.val,m.platform.version.2.2.val) = (p.id,p.minimum,p.sdk) ∧
+      o' = { o with platform := some p, roots := roots.map shorter } ∧
+      m = { s.macho with syslibroot := m.syslibroot, platform := { s.macho.platform with version := m.platform.version } } := by
+  unfold MachoLink.Options.settle at h
+  cases a : o.arch with
+  | none => rw [a] at h; cases h
+  | some arch =>
+  cases q : o.platform with
+  | none => rw [a,q] at h; cases h
+  | some p =>
+  simp only [a,q] at h
+  generalize r0 : (if (o.roots.getLast? == some "/") = true then [] else o.roots) = roots at h
+  obtain ⟨sdk,s1,rfl⟩ : ∃ sdk, (match o.exact,roots with | false,root::_ => MachoLink.Options.sdkVersion root | _,_ => .ok none) = .ok sdk ∧
+      o' = { o with platform := some { p with sdk := sdk.getD p.sdk }, roots := roots.map shorter } := by
+    cases x : o.exact with
+    | true =>
+      simp only [x] at h
+      obtain ⟨sdk,s1,h⟩ := reads h
+      cases s1
+      iterate 7 obtain ⟨_,h⟩ := needed h
+      cases h
+      exact ⟨none,rfl,by rw [← a,← x]; rfl⟩
+    | false =>
+      cases roots with
+      | nil =>
+        simp only [x] at h
+        obtain ⟨sdk,s1,h⟩ := reads h
+        cases s1
+        iterate 7 obtain ⟨_,h⟩ := needed h
+        cases h
+        exact ⟨none,rfl,by rw [← a,← x]; rfl⟩
+      | cons root more =>
+        simp only [x] at h
+        obtain ⟨sdk,s1,h⟩ := reads h
+        iterate 7 obtain ⟨_,h⟩ := needed h
+        cases h
+        exact ⟨sdk,s1,by rw [← a,← x]; rfl⟩
+  clear h
+  obtain ⟨_,none_,aim⟩ := M.platform
+  rw [q] at aim
+  obtain ⟨src,ver,mac⟩ := aim
+  have last_ : b_ s.macho.syslibroot.val = (o.roots.getLast? == some "/") := by rw [M.roots]; exact root_last o.roots
+  unfold MachoArgs.finish_syslibroots at run
+  simp only [core.slice.Slice.last,bind_ok,bind_tc_ok] at run
+  peel run with b be
+  have b1 : b = b_ s.macho.syslibroot.val := by
+    unfold b_
+    simp only [alloc.vec.Vec.deref] at be
+    cases g : s.macho.syslibroot.val.getLast? with
+    | none => simp [g,core.option.Option.is_some_and] at be; simp [be]
+    | some r =>
+      simp [g,core.option.Option.is_some_and,MachoArgs.finish_syslibroots.closure.Insts.CoreOpsFunctionFnOnceTupleShared1PathBufBool,
+        MachoArgs.finish_syslibroots.closure.Insts.CoreOpsFunctionFnOnceTupleShared1PathBufBool.call_once,std.path.PathBuf.Insts.CoreOpsDerefDerefPath.deref,
+        std.path.Path.as_os_str,std.ffi.os_str.OsStr.Insts.CoreCmpPartialEqStr.eq] at be
+      simp [be]
+  subst b1
+  rw [last_] at run
+  peel run with v ve
+  have v1 : v.val = roots.map bytes := by
+    rw [← r0]
+    split at ve
+    · rename_i k; rw [ite_eq_left k]; simp [alloc.vec.Vec.clear] at ve; rw [← ve]; rfl
+    · rename_i k; rw [ite_eq_right k,← given ve]; exact M.roots
+  peel run with old olde
+  have old1 : old = !o.exact := by
+    rw [src] at olde
+    cases x : o.exact <;> simp [x,PlatformSource.Insts.CoreCmpPartialEqPlatformSource.eq,Discriminant.read_discriminant,PlatformSource.read_discriminant] at olde <;> simp [olde]
+  subst old1
+  simp only [none_,core.option.Option.is_none] at run
+  simp only [Option.isNone_none,↓reduceIte] at run
+  rcases ev : s.macho.platform.version with ⟨i,i1,i2⟩
+  rw [ev] at ver
+  cases x : o.exact with
+  | true =>
+    simp only [x,Bool.not_true,Bool.false_eq_true,↓reduceIte] at run s1
+    cases s1
+    rw [← given run]
+    refine ⟨roots,p,v1,by rw [← ver]; simp only [ev],?_,?_⟩
+    · rw [← a]; rfl
+    · rfl
+  | false =>
+    rw [x] at mac
+    have one := mac rfl
+    have six : (i != 6#u32) = true := by
+      have := congrArg Prod.fst ver
+      simp only at this
+      rw [bne_iff_ne]
+      rintro e
+      rw [e,one] at this
+      cases this
+    simp only [x,ev,Bool.not_false,↓reduceIte,six,core.slice.Slice.first,alloc.vec.Vec.deref,bind_ok,bind_tc_ok] at run
+    change (if (i != 6#u32) = true then _ else _) = _ at run
+    rw [ite_eq_left six] at run
+    cases roots with
+    | nil =>
+      simp only [x] at s1
+      cases s1
+      have e : (Slice.from v.val v.property).val.head? = none := by rw [Slice.from_val,v1]; rfl
+      rw [e] at run
+      simp only [core.option.Option.and_then,bind_ok,bind_tc_ok] at run
+      rw [← given run]
+      refine ⟨[],p,v1,by rw [← ver]; simp only [ev],?_,?_⟩
+      · rw [← a]; rfl
+      · rfl
+    | cons root more =>
+      simp only [x] at s1
+      have e : (Slice.from v.val v.property).val.head? = some (bytes root) := by rw [Slice.from_val,v1]; rfl
+      rw [e] at run
+      peel run with found fe
+      have f1 := sdk_ok rfl s1 (r := found) (by
+        simpa [core.option.Option.and_then,MachoArgs.finish_syslibroots.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared1PathBufOptionU32,
+          MachoArgs.finish_syslibroots.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared1PathBufOptionU32.call_once,std.path.PathBuf.Insts.CoreOpsDerefDerefPath.deref] using fe)
+      simp only [Prod.mk.injEq] at ver
+      cases found with
+      | none =>
+        cases f1
+        rw [← given run]
+        refine ⟨root::more,p,v1,by simp only [ev,ver],?_,?_⟩
+        · rw [← a]; rfl
+        · rfl
+      | some z =>
+        cases f1
+        rw [← given run]
+        refine ⟨root::more,{ p with sdk := z.val },v1,by simp only [ver],?_,?_⟩
+        · rw [← a]; rfl
+        · rw [← none_]
+#print axioms roots_ok
 end bald_args_macho_words
