@@ -2083,8 +2083,8 @@ over `impl Fn(&T) -> usize` has the parameters of its type in the wrong places.
 
 **Rewrites.** Aeneas translates each of these and Lean accepts the result, on a small program with
 the same shape. The first two were also tried on a copy of the function itself.
-They are for code where they cost nothing. Otherwise [fix the fork](lean-linker-roadmap.md#streams-75-to-95-prove-an-elf-link)
-and leave Bald's faster code as it is.
+Use one only where stream 157 has found that the fork can't reasonably learn the construct. Otherwise
+[fix the fork](lean-linker-roadmap.md#streams-75-to-95-prove-an-elf-link) and leave Bald's code as it is.
 
 | Rust that fails | Functions | Write instead |
 | --- | --- | --- |

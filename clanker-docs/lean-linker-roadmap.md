@@ -1255,7 +1255,7 @@ Rules for these streams, besides [the ones above](#rules-for-these-streams):
   definition written to match the Rust shows nothing.
 - **Start with one small function** and take it through translation, theorem
   and [mutation check](aeneas.md#small-crates-from-one-catalog) before planning the rest.
-- **Fix what does not translate** in our Aeneas fork, or with a rewrite that costs nothing. The rules are
+- **Fix what does not translate** in our Aeneas fork, not in Bald. The rules are
   [the same as for ELF links](#streams-75-to-95-prove-an-elf-link).
 - **Fix the bugs you find** in a separate commit with a Rust test.
 - **Prove what a function does, not how it was compiled.** An edit that keeps the behavior should need no change in Lean, or a
@@ -1487,8 +1487,10 @@ apply, with `CoreLink*` and `LinkReference*` as the reference.
   lists what Aeneas rejects. `--include` adds bodies from other crates, and `--labels` saves
   memory where conditions are nested.
 - **Fix our Aeneas fork first.** If Aeneas rejects Bald's code, reduce the error to a small
-  program and fix it in the [fork](aeneas.md), with that program as a test. Agree with stream 75, which owns
-  the pin. Restructure Rust instead only if it is as clear as before and costs nothing.
+  program and send it to stream 157, which fixes it in the [fork](aeneas.md) with that program as a test. Go on with
+  something else meanwhile. Don't rewrite Bald to suit Aeneas, even if the rewrite costs nothing. Change the Rust only if
+  you would make the same change without a proof, or if stream 157 says that the fork can't reasonably learn the
+  construct. Then say so in the commit message. Moving a function unchanged to a smaller crate is still fine.
 - **Never slow Bald down for a proof.** Compare the instruction counts of large links before and after
   each change to a hot path. If a change costs any, don't push it. Until the fork can translate
   the faster code, state an assumption and list it in stream 10.
@@ -1506,6 +1508,7 @@ fork now translates most of what they use, including closures that hold borrows.
 | --- | --- | --- | --- |
 | 75 Closures in Aeneas | Translate closures that keep or receive borrows | **Finished.** [What works and four limits](aeneas.md#rust-that-aeneas-rejects). If you change the fork, push to `lean-fixes`, [check Bald](aeneas.md#rust-that-aeneas-rejects) and move the pin | `drain_pre::go` apart from its recursion, `group` and `record_and_dedup` have no error about closures that hold borrows |
 | 75 (second part) The Aeneas fork | Translate what other streams report, in two sessions. One: writes through `&mut [&mut [T]]`, closures that capture `&mut` (83) and small gaps. Two: `ParIteratorExt`, joins of values with nested shared borrows, `Vec::push` of `&mut` slices, and what 84, 86, 93, 94 and 121 to 125 report | [What works and what doesn't](aeneas.md#rust-that-aeneas-rejects). Push fixes to `lean-fixes` with a test each, then [check Bald](aeneas.md#rust-that-aeneas-rejects) and move the pin | The functions that these streams reported translate, or their documents say how to do without |
+| 157 The Aeneas fork, for all formats | Translate Bald's Rust as it is, so that proofs need no rewrites | Take what the PE, WebAssembly and Mach-O streams report, most frequent cause first. Then go through [the rewrites](aeneas.md#rust-that-aeneas-rejects) that Bald has needed so far, and make the fork accept the original shapes. Push to `lean-fixes` with a test each. Stream 133 checks Bald and moves the pin | Each reported construct translates, or the document says why it can't. The table of rewrites has no row that the fork could reasonably handle |
 | 76 Other gaps in Aeneas | The other causes, and memory use | **Finished.** [What the fork fixes and what to rewrite](aeneas.md#rust-that-aeneas-rejects). The pin includes the fixes | Every row is fixed or has a recommended rewrite |
 | 77 Parallel code | Parallel work gives the sequential result | **Finished.** [A model of `bald-par`](aeneas.md#parallel-code) and [what it assumes](#stream-10-rust-equivalence). Add an operation to the model when a proof first needs it | A translated caller of each operation has a proof, and stream 10 lists the assumptions |
 | 78 Stage statements | One Lean statement for each stage below | **Finished.** [The claims and the join](link-reference.md#the-stages-of-bald) | Streams 79 to 90 each have a statement, and the join is proved from them |
