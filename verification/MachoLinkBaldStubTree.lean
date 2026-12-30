@@ -37,8 +37,11 @@ def Fits (s : State) (t : Tree) : Prop :=
 /-- No key comes twice. -/
 def Distinct (rows : List (String × Node)) : Prop := (rows.map (·.1)).Nodup
 
+/-- Nor in any entry of a row, unless the row is ignored. -/
+def Neat (r : String × Node) : Prop := r.1 ∈ ignored ∨ ∀ items, r.2 = .list items → ∀ e, .table e ∈ items → Distinct e
+
 def Tree.Distinct (t : Tree) : Prop :=
-  Stub.Distinct t.done ∧ match t.last with
+  (Stub.Distinct t.done ∧ ∀ r ∈ t.done, Neat r) ∧ match t.last with
     | none => True
     | some (k,items,e) => (∀ x ∈ items, ∃ r, x = .table r ∧ Stub.Distinct r) ∧ ∀ e' ∈ e, Stub.Distinct e' ∧ k ∉ t.done.map (·.1)
 
@@ -46,6 +49,59 @@ theorem distinct_reverse {rows : List (String × Node)} (h : Stub.Distinct rows)
   unfold Stub.Distinct at h ⊢
   rw [List.map_reverse]
   exact (List.reverse_perm _).nodup_iff.mpr h
+
+theorem Tree.Distinct.neat {t : Tree} (d : t.Distinct) : ∀ r ∈ t.rows, Neat r := by
+  obtain ⟨done,last⟩ := t
+  cases last with
+  | none => exact d.1.2
+  | some x =>
+    obtain ⟨k,items,e⟩ := x
+    cases e with
+    | none =>
+      intro r m
+      rcases List.mem_cons.mp m with rfl | m
+      · exact .inr fun items h => by cases h
+      · exact d.1.2 r m
+    | some e =>
+      intro r m
+      rcases List.mem_cons.mp m with rfl | m
+      · refine .inr fun items' h e' m => ?_
+        cases h
+        rcases List.mem_cons.mp (List.mem_reverse.mp m) with h | m
+        · cases h; exact distinct_reverse (d.2.2 e rfl).1
+        · obtain ⟨r,h,x⟩ := d.2.1 _ m; cases h; exact x
+      · exact d.1.2 r m
+
+theorem texts_neat {k : String} {v : Node} {ws} (h : texts v = some ws) : Neat (k,v) := by
+  refine .inr fun items e e' m => ?_
+  simp only at e
+  subst e
+  unfold texts at h
+  exact absurd h (by
+    clear h
+    induction items generalizing ws with
+    | nil => cases m
+    | cons x xs ih =>
+      simp only [List.mapM_cons]
+      intro h
+      obtain ⟨w,h1,h⟩ := Option.bind_eq_some_iff.mp h
+      obtain ⟨ws',h2,h⟩ := Option.bind_eq_some_iff.mp h
+      rcases List.mem_cons.mp m with rfl | m
+      · cases h1
+      · exact ih m h2)
+
+theorem row_neat {s s' : State} {k : String} {v : Node} (h : s.row k v = some s') : Neat (k,v) := by
+  unfold State.row at h
+  simp only at h
+  split at h
+  · split at h
+    · cases h
+    · obtain ⟨ws,e,_⟩ := Option.map_eq_some_iff.mp h; exact texts_neat e
+  split at h
+  · rename_i m; exact .inl m
+  split at h
+  · exact .inr fun _ e => by cases e
+  · cases h
 
 /-- What the Lean linker does with the lines that are left. -/
 def resume (f1 f2 f3 : Nat) (s : State) (t : Tree) (ls : List Line) : Result (Node × List Line) :=
@@ -137,13 +193,13 @@ theorem resume_close {f1 f2 f3 : Nat} {s : State} {t : Tree} {ls : List Line} (f
     (h : resume (f1+1) f2 f3 s t ls = .ok r) (d : t.Distinct) : (∃ f ≥ f1, readTable f 0 t.rows ls = .ok r) ∧ Distinct t.rows := by
   obtain ⟨done,last⟩ := t
   cases last with
-  | none => exact ⟨⟨_,Nat.le_succ _,h⟩,d.1⟩
+  | none => exact ⟨⟨_,Nat.le_succ _,h⟩,d.1.1⟩
   | some x =>
   obtain ⟨k,items,e⟩ := x
   cases e with
   | none =>
     obtain ⟨no,h⟩ := table_empty next h
-    exact ⟨⟨f1,Nat.le_refl _,h⟩,List.nodup_cons.mpr ⟨no,d.1⟩⟩
+    exact ⟨⟨f1,Nat.le_refl _,h⟩,List.nodup_cons.mpr ⟨no,d.1.1⟩⟩
   | some e =>
     obtain ⟨_,_,deep,_⟩ := fit
     obtain ⟨f2,rfl⟩ : ∃ k, f2 = k+1 := ⟨f2-1,by omega⟩
@@ -162,7 +218,7 @@ theorem resume_close {f1 f2 f3 : Nat} {s : State} {t : Tree} {ls : List Line} (f
         obtain ⟨k,v,rfl⟩ := next l (by simp)
         exact list_other
     simp only [resume,e1,e2,ok_bind] at h
-    exact ⟨⟨_,Nat.le_succ _,h⟩,List.nodup_cons.mpr ⟨(d.2.2 e rfl).2,d.1⟩⟩
+    exact ⟨⟨_,Nat.le_succ _,h⟩,List.nodup_cons.mpr ⟨(d.2.2 e rfl).2,d.1.1⟩⟩
 
 theorem row_keeps {s s' : State} {k : String} {v : Node} (h : s.row k v = some s') : s'.section_ = none ∧ s'.opened = false := by
   unfold State.row at h
@@ -248,7 +304,10 @@ theorem grow_ok {a : Aim} : ∀ (es : List Event) (s s' : State) (t : Tree) (f1 
       obtain ⟨⟨f,big,h⟩,d'⟩ := top h
       obtain ⟨f,rfl⟩ : ∃ k, f = k+1 := ⟨f-1,by omega⟩
       obtain ⟨no,h⟩ := table_row h
-      exact go f (6*es.length+6) (6*es.length+6) (by omega) (by omega) (by omega) (row_keeps step) ⟨List.nodup_cons.mpr ⟨no,d'⟩,trivial⟩ h
+      exact go f (6*es.length+6) (6*es.length+6) (by omega) (by omega) (by omega) (row_keeps step) ⟨⟨List.nodup_cons.mpr ⟨no,d'⟩,fun r m => by
+        rcases List.mem_cons.mp m with rfl | m
+        · exact row_neat step
+        · exact d.neat r m⟩,trivial⟩ h
     | start k =>
       obtain ⟨⟨f,big,h⟩,d'⟩ := top h
       unfold State.step at step
@@ -256,7 +315,7 @@ theorem grow_ok {a : Aim} : ∀ (es : List Event) (s s' : State) (t : Tree) (f1 
       by_cases known : k ∈ sections
       · rw [ite_eq_left known] at step
         cases step
-        exact go f (6*es.length+6) (6*es.length+6) (by omega) (by omega) (by omega) ⟨rfl,rfl⟩ (And.intro d' (And.intro (fun x m => by cases m) (fun e m => by cases m))) h
+        exact go f (6*es.length+6) (6*es.length+6) (by omega) (by omega) (by omega) ⟨rfl,rfl⟩ (And.intro ⟨d',d.neat⟩ (And.intro (fun x m => by cases m) (fun e m => by cases m))) h
       · rw [ite_eq_right known] at step
         cases step
     | item dash column k v =>

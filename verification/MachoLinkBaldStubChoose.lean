@@ -1,0 +1,434 @@
+import MachoLinkBaldStubMeans
+
+/-! The Lean linker makes the same library of a stub's tree as Bald. -/
+namespace MachoLink.Bald.Stub
+open CoreLink Read Yaml
+set_option linter.unusedSimpArgs false
+
+/-- The link that Bald reads for is the one that the Lean linker reads for. -/
+structure Fitting (want : Wanted) (a : Aim) : Prop where
+  cpu : a.cpu = archName want.arch
+  platform : platformNames.lookup a.platform = some want.platform
+
+/-! Targets -/
+
+theorem lookup_mem {α} {k : String} {v : α} : ∀ {rows : List (String × α)}, rows.lookup k = some v → (k,v) ∈ rows
+  | (k',v')::rows, h => by
+    rw [List.lookup_cons] at h
+    cases e : (k == k') with
+    | true => rw [e] at h; cases h; rw [show k = k' by simpa using e]; exact List.mem_cons_self
+    | false => rw [e] at h; exact List.mem_cons_of_mem _ (lookup_mem h)
+
+theorem platform_is {p q : String} {n : Nat} (h : platformNames.lookup p = some n) : ((platformNames.lookup q).getD 0 == n) = (q == p) := by
+  have one : ∀ x ∈ platformNames, ∀ y ∈ platformNames, x.2 = y.2 → x = y := by decide +kernel
+  have zero : ∀ x ∈ platformNames, x.2 ≠ 0 := by decide +kernel
+  have m := lookup_mem h
+  apply Bool.eq_iff_iff.mpr
+  simp only [beq_iff_eq]
+  constructor
+  · cases e : platformNames.lookup q with
+    | none => intro x; exact absurd x.symm (zero _ m)
+    | some k => intro x; exact congrArg Prod.fst (one _ (lookup_mem e) _ m x)
+  · rintro rfl; rw [h]; rfl
+
+theorem cpu_is {arch : Arch} {w : String} : (family arch).contains (archOf w) = hasCpu (archName arch) w := by
+  unfold hasCpu
+  generalize archOf w = x
+  apply Bool.eq_iff_iff.mpr
+  cases arch <;> simp only [family,archName,familyOf,List.contains_cons,List.contains_nil,Bool.or_false,Bool.or_eq_true,beq_iff_eq]
+  all_goals
+    by_cases h1 : x = "arm64e"
+    · subst h1; decide
+    by_cases h2 : x = "arm64e.x1"
+    · subst h2; decide
+    by_cases h3 : x = "x86_64h"
+    · subst h3; decide
+    simp [h1,h2,h3]
+
+theorem ok_require {b : Bool} {m} {x : Unit} (h : require b m = .ok x) : b = true := by
+  unfold require at h
+  cases b with
+  | true => rfl
+  | false => cases h
+
+theorem while_all {p : Char → Bool} : ∀ {l : List Char}, (∀ c ∈ l, p c = true) → l.takeWhile p = l
+  | [], _ => rfl
+  | c::l, h => by rw [List.takeWhile_cons,h c List.mem_cons_self,while_all fun c m => h c (List.mem_cons_of_mem _ m)]; rfl
+
+theorem target_is {w : String} {t : Read.Slice} (h : readTarget w = .ok t) : t = (archOf w,(platformNames.lookup (platformOf w)).getD 0) ∧ w.toList.contains '-' = true := by
+  unfold readTarget at h
+  simp only at h
+  obtain ⟨_,h1,h⟩ := ok_split h
+  obtain ⟨_,_,h⟩ := ok_split h
+  cases h
+  refine ⟨rfl,?_⟩
+  have h1 := ok_require h1
+  simp only [Bool.and_eq_true,Bool.not_eq_true',List.isEmpty_eq_false_iff] at h1
+  have h2 := h1.2
+  refine Decidable.byContradiction fun no => h2 ?_
+  have all : w.toList.takeWhile (· != '-') = w.toList := by
+    refine while_all fun c m => ?_
+    simp only [List.contains_iff_mem] at no
+    simp only [bne_iff_ne]
+    rintro rfl; exact no m
+  rw [all]; simp
+
+/-- Whether something for one target is for the link. -/
+theorem runs_is {want a} (fit : Fitting want a) {implicit : Bool} {st : Read.Stub} {w : String} {t : Read.Slice} (h : readTarget w = .ok t) :
+    st.runs want implicit t = (isExact a.cpu a.platform implicit w || hasCpu a.cpu w && exemptName st.installName) := by
+  obtain ⟨rfl,dash⟩ := target_is h
+  unfold Stub.runs isExact exemptName
+  have c : ((want.platform == 6) = (a.platform == "maccatalyst")) := by
+    have := platform_is (p := "maccatalyst") (q := a.platform) (n := 6) (by decide +kernel)
+    rw [fit.platform] at this; exact this
+  have e : (a.platform == "") = false := by
+    cases x : (a.platform == "") with
+    | false => rfl
+    | true => have := fit.platform; rw [show a.platform = "" by simpa using x] at this; rw [show platformNames.lookup "" = none by decide +kernel] at this; cases this
+  rw [cpu_is,fit.cpu]
+  simp only
+  rw [platform_is fit.platform,platform_is (p := "macos") (n := 1) (by decide +kernel),c,dash,e]
+  cases hasCpu (archName want.arch) w <;> cases (platformOf w == a.platform) <;> cases implicit <;> cases (platformOf w == "macos") <;> cases (a.platform == "maccatalyst") <;> simp
+
+/-! Lists -/
+
+theorem mapM_nil {α β : Type} {f : α → Result β} : [].mapM f = Except.ok [] := rfl
+
+theorem mapM_cons_ok {α β : Type} {f : α → Result β} {x : α} {xs : List α} {ys : List β} (h : (x::xs).mapM f = .ok ys) : ∃ y zs, f x = .ok y ∧ xs.mapM f = .ok zs ∧ ys = y::zs := by
+  rw [List.mapM_cons] at h
+  obtain ⟨y,e,h⟩ := ok_split h
+  obtain ⟨zs,e',h⟩ := ok_split h
+  cases h
+  exact ⟨y,zs,e,e',rfl⟩
+
+theorem mapM_mem {α β : Type} {f : α → Result β} : ∀ {xs : List α} {ys : List β}, xs.mapM f = .ok ys → (∀ y ∈ ys, ∃ x ∈ xs, f x = .ok y) ∧ ∀ x ∈ xs, ∃ y ∈ ys, f x = .ok y
+  | [], ys, h => by cases h; simp
+  | x::xs, ys, h => by
+    obtain ⟨y,zs,e,e',rfl⟩ := mapM_cons_ok h
+    obtain ⟨i,j⟩ := mapM_mem e'
+    constructor
+    · intro y' m
+      rcases List.mem_cons.mp m with rfl | m
+      · exact ⟨x,List.mem_cons_self,e⟩
+      · obtain ⟨x',m,e⟩ := i y' m; exact ⟨x',List.mem_cons_of_mem _ m,e⟩
+    · intro x' m
+      rcases List.mem_cons.mp m with rfl | m
+      · exact ⟨y,List.mem_cons_self,e⟩
+      · obtain ⟨y',m,e⟩ := j x' m; exact ⟨y',List.mem_cons_of_mem _ m,e⟩
+
+/-- The texts of a list that may be missing. -/
+def wordsOf (v : Option Node) : List String := (v.bind texts).getD []
+
+theorem words_is {key : String} : ∀ {xs : List Node} {ws}, xs.mapM (Node.string key) = Except.ok ws → texts (.list xs) = some ws := by
+  intro xs
+  unfold texts
+  induction xs with
+  | nil => intro ws h; cases h; rfl
+  | cons x xs ih =>
+    intro ws h
+    obtain ⟨w,zs,e,e',rfl⟩ := mapM_cons_ok h
+    cases x with
+    | text t => cases e; have := ih e'; simp only [List.mapM_cons] at this ⊢; rw [this]; rfl
+    | list => cases e
+    | table => cases e
+
+theorem items_is {rows : List (String × Node)} {key : String} {xs} (h : (Node.table rows).items key = .ok xs) :
+    xs = [] ∧ (rows.lookup key = none ∨ rows.lookup key = some (.text "")) ∨ rows.lookup key = some (.list xs) := by
+  unfold Node.items at h
+  simp only [Node.get?] at h
+  split at h
+  · cases h; exact .inl ⟨rfl,.inl (by assumption)⟩
+  · cases h; exact .inl ⟨rfl,.inr (by assumption)⟩
+  · cases h; exact .inr (by assumption)
+  · cases h
+
+theorem strings_is {rows : List (String × Node)} {key : String} {ws} (h : (Node.table rows).strings key = .ok ws) : ws = wordsOf (rows.lookup key) := by
+  unfold Node.strings at h
+  obtain ⟨xs,e,h⟩ := ok_split h
+  rcases items_is e with ⟨rfl,e | e⟩ | e
+  · cases h; rw [e]; rfl
+  · cases h; rw [e]; rfl
+  · rw [e]; unfold wordsOf; rw [Option.bind_some,words_is h]; rfl
+
+theorem mem_lookup {rows : List (String × Node)} (d : Distinct rows) {k v} : (k,v) ∈ rows ↔ rows.lookup k = some v := by
+  refine ⟨fun m => ?_,lookup_mem⟩
+  induction rows with
+  | nil => cases m
+  | cons r rows ih =>
+    obtain ⟨k',v'⟩ := r
+    unfold Distinct at d ih
+    rw [List.map_cons,List.nodup_cons] at d
+    rcases List.mem_cons.mp m with e | m
+    · cases e; exact look_same
+    · rw [look_other (by rintro rfl; exact d.1 (List.mem_map.mpr ⟨_,m,rfl⟩))]; exact ih d.2 m
+
+theorem each_known {allowed : List String} : ∀ {keys : List String}, (forIn keys PUnit.unit fun key _ => do
+      let _ ← require (allowed.contains key) s!"unknown key {key}"
+      pure (ForInStep.yield PUnit.unit) : Result PUnit) = Except.ok PUnit.unit → ∀ k ∈ keys, k ∈ allowed
+  | [], _, _, m => by cases m
+  | k0::keys, h, k, m => by
+    rw [List.forIn_cons] at h
+    obtain ⟨x,e,h⟩ := ok_split h
+    obtain ⟨_,r,e⟩ := ok_split e
+    cases e
+    rcases List.mem_cons.mp m with rfl | m
+    · simpa using ok_require r
+    · exact each_known h k m
+
+theorem known_is {rows : List (String × Node)} {allowed} {u : Unit} (h : known (.table rows) allowed = .ok u) {k v} (m : (k,v) ∈ rows) : k ∈ allowed := by
+  unfold known at h
+  obtain ⟨keys,e,h⟩ := ok_split h
+  cases e
+  obtain ⟨_,h,_⟩ := ok_split h
+  exact each_known h k (List.mem_map_of_mem (f := Prod.fst) m)
+
+/-! Entries -/
+
+theorem aims_is {key : String} (i : isAim key) : ∀ {e : List (String × Node)}, (∀ k v, (k,v) ∈ e → isAim k → k = key) → aims e = (e.lookup key).map fun v => (texts v).getD []
+  | [], _ => rfl
+  | (k,v)::e, h => by
+    have ih := aims_is i (e := e) fun k v m => h k v (List.mem_cons_of_mem _ m)
+    unfold aims at ih ⊢
+    rw [List.findSome?_cons]
+    by_cases x : isAim k
+    · obtain rfl := h k v List.mem_cons_self x
+      rw [look_same]
+      simp only [show (k = "targets" ∨ k = "archs") = True by simpa [isAim] using x,ite_true,Option.map_some]
+    · rw [look_other (by rintro rfl; exact x i)]
+      simp only [show (k = "targets" ∨ k = "archs") = False by simpa [isAim] using x,ite_false]
+      exact ih
+
+theorem kind_key {ver k kind} (h : kindOf ver k = some kind) : isAim k = false ∧ isLibraries k = false ∧ isClients k = false := by
+  unfold kindOf at h
+  repeat' split at h
+  all_goals first
+    | (cases h; done)
+    | (rename_i e; subst e; decide)
+    | (rename_i e _; subst e; decide)
+
+theorem mem_words {rows : List (String × Node)} (d : Distinct rows) {k w} : w ∈ wordsOf (rows.lookup k) ↔ ∃ v ws, (k,v) ∈ rows ∧ texts v = some ws ∧ w ∈ ws := by
+  unfold wordsOf
+  constructor
+  · intro m
+    cases e : rows.lookup k with
+    | none => rw [e] at m; cases m
+    | some v =>
+      rw [e] at m
+      cases t : texts v with
+      | none => simp only [Option.bind_some,t] at m; cases m
+      | some ws => simp only [Option.bind_some,t] at m; exact ⟨v,ws,(mem_lookup d).mpr e,t,m⟩
+  · rintro ⟨v,ws,m,t,i⟩
+    rw [(mem_lookup d).mp m,Option.bind_some,t]; exact i
+
+/-- What the symbols of an entry are. -/
+theorem mem_symbols {rows : List (String × Node)} (d : Distinct rows) {ver N sec} (n1 : sec ∉ ignored) (n2 : sec ≠ "parent-umbrella") {x : String} :
+    x ∈ rows.flatMap (fun (k,v) => symbols_ ver N sec k v) ↔ ∃ k kind w, kindOf ver k = some kind ∧ w ∈ wordsOf (rows.lookup k) ∧ x ∈ N kind w := by
+  rw [List.mem_flatMap]
+  constructor
+  · rintro ⟨⟨k,v⟩,m,h⟩
+    dsimp only at h
+    unfold symbols_ at h
+    split at h
+    · cases h
+    split at h
+    · rename_i kind ws h1 h2
+      obtain ⟨w,i,j⟩ := List.mem_flatMap.mp h
+      exact ⟨k,kind,w,h1,(mem_words d).mpr ⟨v,ws,m,h2,i⟩,j⟩
+    · cases h
+  · rintro ⟨k,kind,w,h1,h2,j⟩
+    obtain ⟨v,ws,m,t,i⟩ := (mem_words d).mp h2
+    refine ⟨(k,v),m,?_⟩
+    dsimp only
+    unfold symbols_
+    obtain ⟨a1,a2,a3⟩ := kind_key h1
+    rw [ite_eq_right (by simp [n1,n2,a1,a2,a3]),h1,t]
+    exact List.mem_flatMap.mpr ⟨w,i,j⟩
+
+def weakKey (ver : Nat) : String := if ver = 4 then "weak-symbols" else "weak-def-symbols"
+
+/-- The names that the Lean linker finds in an entry. -/
+theorem names_is {rows : List (String × Node)} {weak : String} {objc : String → String} {xs} (h : names (.table rows) weak objc = .ok xs)
+    (old : ∀ k ∈ ["global","thread_local","objc_class","objc_eh_type","objc_ivar"], rows.lookup k = none) :
+    let L := fun k => wordsOf (rows.lookup k)
+    xs = (L "symbols"++(L "objc-classes").map ("_OBJC_CLASS_$_"++objc ·)++(L "objc-classes").map ("_OBJC_METACLASS_$_"++objc ·)++(L "objc-eh-types").map ("_OBJC_EHTYPE_$_"++objc ·)++
+      (L "objc-ivars").map ("_OBJC_IVAR_$_"++objc ·)).map (⟨·,false,false⟩)++(L weak).map (⟨·,true,false⟩)++(L "thread-local-symbols").map (⟨·,false,true⟩) := by
+  unfold names at h
+  have two {k k' : String} {z} (n : rows.lookup k' = none) (e : [k,k'].mapM (Node.table rows).strings = .ok z) : z.flatten = wordsOf (rows.lookup k) := by
+    obtain ⟨y,zs,e1,e2,rfl⟩ := mapM_cons_ok e
+    obtain ⟨y',zs',e3,e4,rfl⟩ := mapM_cons_ok e2
+    cases e4
+    rw [strings_is e1,strings_is e3,n]; simp [wordsOf]
+  obtain ⟨z1,h1,h⟩ := ok_split h
+  obtain ⟨z2,h2,h⟩ := ok_split h
+  obtain ⟨z3,h3,h⟩ := ok_split h
+  obtain ⟨z4,h4,h⟩ := ok_split h
+  obtain ⟨z5,h5,h⟩ := ok_split h
+  obtain ⟨z6,h6,h⟩ := ok_split h
+  cases h
+  dsimp only
+  rw [two (old _ (by simp)) h1,two (old _ (by simp)) h2,two (old _ (by simp)) h3,two (old _ (by simp)) h4,two (old _ (by simp)) h5,strings_is h6]
+
+theorem kinds {ver : Nat} (small : ver ≤ 4) {L : String → List String} (eh : ver < 3 → L "objc-eh-types" = []) {P : Kind → String → Prop} :
+    (∃ k kind w, kindOf ver k = some kind ∧ w ∈ L k ∧ P kind w) ↔
+      (∃ w ∈ L "symbols", P .plain w) ∨ (∃ w ∈ L "thread-local-symbols", P .thread w) ∨ (∃ w ∈ L "objc-classes", P .classes w) ∨ (∃ w ∈ L "objc-ivars", P .variables w) ∨
+      (∃ w ∈ L "objc-eh-types", P .types w) ∨ ∃ w ∈ L (weakKey ver), P .weak w := by
+  constructor
+  · rintro ⟨k,kind,w,h,m,p⟩
+    unfold kindOf at h
+    split at h
+    · rename_i e; subst e; cases h; exact .inl ⟨w,m,p⟩
+    split at h
+    · rename_i e; subst e; cases h; exact .inr (.inl ⟨w,m,p⟩)
+    split at h
+    · rename_i e; subst e; cases h; exact .inr (.inr (.inl ⟨w,m,p⟩))
+    split at h
+    · rename_i e; subst e; cases h; exact .inr (.inr (.inr (.inl ⟨w,m,p⟩)))
+    split at h
+    · rename_i e; subst e
+      split at h
+      · cases h; exact .inr (.inr (.inr (.inr (.inl ⟨w,m,p⟩))))
+      · cases h
+    refine .inr (.inr (.inr (.inr (.inr ?_))))
+    split at h
+    · rename_i e; subst e
+      split at h
+      · rename_i v; cases h; exact ⟨w,by unfold weakKey; rw [ite_eq_left v]; exact m,p⟩
+      · cases h
+    split at h
+    · rename_i e; subst e
+      split at h
+      · rename_i v; cases h; exact ⟨w,by unfold weakKey; rw [ite_eq_right (by omega)]; exact m,p⟩
+      · cases h
+    · cases h
+  · rintro (⟨w,m,p⟩ | ⟨w,m,p⟩ | ⟨w,m,p⟩ | ⟨w,m,p⟩ | ⟨w,m,p⟩ | ⟨w,m,p⟩)
+    · exact ⟨_,_,w,by simp [kindOf],m,p⟩
+    · exact ⟨_,_,w,by simp [kindOf],m,p⟩
+    · exact ⟨_,_,w,by simp [kindOf],m,p⟩
+    · exact ⟨_,_,w,by simp [kindOf],m,p⟩
+    · have : 3 ≤ ver := by
+        rcases Nat.lt_or_ge ver 3 with h | h
+        · rw [eh h] at m; cases m
+        · exact h
+      exact ⟨_,_,w,by simp [kindOf,this],m,p⟩
+    · refine ⟨_,_,w,?_,m,p⟩
+      unfold weakKey
+      split
+      · rename_i e; simp [kindOf,e]
+      · simp [kindOf,show ver < 4 by omega]
+
+/-- An entry's names are the same for both. -/
+theorem entry_names {rows : List (String × Node)} (d : Distinct rows) {ver : Nat} (small : ver ≤ 4) {xs} (h : names (.table rows) (weakKey ver) (bare ver) = .ok xs)
+    (old : ∀ k ∈ ["global","thread_local","objc_class","objc_eh_type","objc_ivar"], rows.lookup k = none) (eh : ver < 3 → rows.lookup "objc-eh-types" = none)
+    {sec} (n1 : sec ∉ ignored) (n2 : sec ≠ "parent-umbrella") :
+    (∀ x, (∃ y ∈ xs, y.name = x) ↔ x ∈ rows.flatMap fun (k,v) => symbols_ ver (·.names ver) sec k v) ∧
+    (∀ x, (∃ y ∈ xs, y.name = x ∧ y.weak = true) ↔ x ∈ rows.flatMap fun (k,v) => symbols_ ver (only .weak) sec k v) ∧
+    (∀ x, (∃ y ∈ xs, y.name = x ∧ y.threadLocal = true) ↔ x ∈ rows.flatMap fun (k,v) => symbols_ ver (only .thread) sec k v) := by
+  have xs_ := names_is h old
+  have eh' : ver < 3 → wordsOf (rows.lookup "objc-eh-types") = [] := fun v => by rw [eh v]; rfl
+  refine ⟨fun x => ?_,fun x => ?_,fun x => ?_⟩
+  all_goals
+    rw [mem_symbols d n1 n2,kinds small (L := fun k => wordsOf (rows.lookup k)) eh',xs_]
+    simp only [List.mem_append,List.mem_map,Kind.names,only,List.mem_cons,List.not_mem_nil,or_false,ite_true,ite_false,reduceCtorEq,and_false,exists_false,or_false,false_or]
+  · constructor
+    · rintro ⟨y,(⟨z,((((m | m) | m) | m) | m),rfl⟩ | ⟨z,m,rfl⟩) | ⟨z,m,rfl⟩,rfl⟩
+      · exact .inl ⟨_,m,rfl⟩
+      · obtain ⟨w,m,rfl⟩ := m; exact .inr (.inr (.inl ⟨w,m,.inl rfl⟩))
+      · obtain ⟨w,m,rfl⟩ := m; exact .inr (.inr (.inl ⟨w,m,.inr rfl⟩))
+      · obtain ⟨w,m,rfl⟩ := m; exact .inr (.inr (.inr (.inr (.inl ⟨w,m,rfl⟩))))
+      · obtain ⟨w,m,rfl⟩ := m; exact .inr (.inr (.inr (.inl ⟨w,m,rfl⟩)))
+      · exact .inr (.inr (.inr (.inr (.inr ⟨_,m,rfl⟩))))
+      · exact .inr (.inl ⟨_,m,rfl⟩)
+    · rintro (⟨w,m,rfl⟩ | ⟨w,m,rfl⟩ | ⟨w,m,rfl | rfl⟩ | ⟨w,m,rfl⟩ | ⟨w,m,rfl⟩ | ⟨w,m,rfl⟩)
+      · exact ⟨_,.inl (.inl ⟨_,.inl (.inl (.inl (.inl m))),rfl⟩),rfl⟩
+      · exact ⟨_,.inr ⟨_,m,rfl⟩,rfl⟩
+      · exact ⟨_,.inl (.inl ⟨_,.inl (.inl (.inl (.inr ⟨w,m,rfl⟩))),rfl⟩),rfl⟩
+      · exact ⟨_,.inl (.inl ⟨_,.inl (.inl (.inr ⟨w,m,rfl⟩)),rfl⟩),rfl⟩
+      · exact ⟨_,.inl (.inl ⟨_,.inr ⟨w,m,rfl⟩,rfl⟩),rfl⟩
+      · exact ⟨_,.inl (.inl ⟨_,.inl (.inr ⟨w,m,rfl⟩),rfl⟩),rfl⟩
+      · exact ⟨_,.inl (.inr ⟨_,m,rfl⟩),rfl⟩
+  · constructor
+    · rintro ⟨y,(⟨z,_,rfl⟩ | ⟨z,m,rfl⟩) | ⟨z,_,rfl⟩,rfl,w⟩
+      · cases w
+      · exact ⟨_,m,rfl⟩
+      · cases w
+    · rintro ⟨w,m,rfl⟩; exact ⟨_,.inl (.inr ⟨_,m,rfl⟩),rfl,rfl⟩
+  · constructor
+    · rintro ⟨y,(⟨z,_,rfl⟩ | ⟨z,_,rfl⟩) | ⟨z,m,rfl⟩,rfl,w⟩
+      · cases w
+      · cases w
+      · exact ⟨_,m,rfl⟩
+    · rintro ⟨w,m,rfl⟩; exact ⟨_,.inr ⟨_,m,rfl⟩,rfl,rfl⟩
+
+/-! What is for the link -/
+
+theorem any_runs {want a} (fit : Fitting want a) {implicit : Bool} {st : Read.Stub} : ∀ {ws : List String} {ts}, ws.mapM readTarget = .ok ts →
+    ts.any (st.runs want implicit) = (ws.any (isExact a.cpu a.platform implicit) || ws.any (hasCpu a.cpu) && exemptName st.installName)
+  | [], ts, h => by cases h; rfl
+  | w::ws, ts, h => by
+    obtain ⟨t,ts',e,e',rfl⟩ := mapM_cons_ok h
+    rw [List.any_cons,List.any_cons,List.any_cons,any_runs fit e',runs_is fit e]
+    cases isExact a.cpu a.platform implicit w <;> cases hasCpu a.cpu w <;> cases ws.any (isExact a.cpu a.platform implicit) <;> cases ws.any (hasCpu a.cpu) <;> cases exemptName st.installName <;> rfl
+
+/-- What `applies` and `here` say. -/
+theorem ladder {x y : Bool} {n : String} : ((if x then some true else if !y then some false else (some n).map exemptName) = some true) = ((x || y && exemptName n) = true) := by
+  cases x <;> cases y <;> simp
+
+theorem targets_is {rows : List (String × Node)} {o} (h : readTargets (.table rows) = .ok o) :
+    rows.lookup "targets" = none ∧ o = none ∨ ∃ v ts, rows.lookup "targets" = some v ∧ o = some ts ∧ ((texts v).getD []).mapM readTarget = .ok ts := by
+  unfold readTargets at h
+  split at h
+  · rename_i c
+    cases h
+    exact .inl ⟨by simpa [Node.get?] using c,rfl⟩
+  · rename_i c
+    obtain ⟨ws,h1,h⟩ := ok_split h
+    obtain ⟨ts,h2,h⟩ := ok_split h
+    cases h
+    cases e : rows.lookup "targets" with
+    | none => exact absurd (show ((Node.table rows).get? "targets").isNone = true by unfold Node.get?; dsimp only; rw [e]; rfl) c
+    | some v =>
+      rw [strings_is h1,e] at h2
+      exact .inr ⟨v,ts,rfl,rfl,h2⟩
+
+/-- An entry is for the link for both. -/
+theorem on_four {want a} (fit : Fitting want a) {s : State} {st : Read.Stub} (named : s.name = some st.installName) {e : List (String × Node)} {o}
+    (h : readTargets (.table e) = .ok o) (no : ∀ v, ("archs",v) ∉ e) (here : s.here a = some true) : s.on a (aims e) = o.all (·.any (st.runs want s.implicit)) := by
+  have key_ : aims e = (e.lookup "targets").map fun v => (texts v).getD [] := aims_is (by decide) fun k v m i => by
+    rcases (by simpa [isAim] using i : k = "targets" ∨ k = "archs") with h | h
+    · exact h
+    · subst h; exact absurd m (no v)
+  rw [key_]
+  unfold State.on
+  rw [here]
+  rcases targets_is h with ⟨h1,rfl⟩ | ⟨v,ts,h1,rfl,h2⟩
+  · rw [h1]; rfl
+  · rw [h1]
+    simp only [Option.map_some,Option.all_some,decide_true,Bool.true_and]
+    rw [any_runs fit h2]
+    unfold State.applies
+    rw [named]
+    simp only [ladder]
+    cases (_ || _ : Bool) <;> rfl
+
+theorem here_four {want a} (fit : Fitting want a) {s : State} {st : Read.Stub} (named : s.name = some st.installName) (none_ : s.platform = none) {ws ts}
+    (h : s.targets = some ws) (r : ws.mapM readTarget = .ok ts) : (s.here a = some true) = (ts.any (st.runs want s.implicit) = true) := by
+  rw [any_runs fit r]
+  unfold State.here
+  rw [h,none_,named]
+  simp only [Option.bind_eq_bind,Option.bind_some,Option.all_none,Bool.and_true,ladder]
+
+theorem anyone_four {e : List (String × Node)} {o} (h : readTargets (.table e) = .ok o) (no : ∀ v, ("archs",v) ∉ e) : anyone (aims e) = o.all (!·.isEmpty) := by
+  have key_ : aims e = (e.lookup "targets").map fun v => (texts v).getD [] := aims_is (by decide) fun k v m i => by
+    rcases (by simpa [isAim] using i : k = "targets" ∨ k = "archs") with h | h
+    · exact h
+    · subst h; exact absurd m (no v)
+  rw [key_]
+  rcases targets_is h with ⟨h1,rfl⟩ | ⟨v,ts,h1,rfl,h2⟩
+  · rw [h1]; rfl
+  · rw [h1]
+    simp only [Option.map_some,Option.all_some,anyone]
+    cases x : (texts v).getD [] with
+    | nil => rw [x] at h2; cases h2; rfl
+    | cons w ws => rw [x] at h2; obtain ⟨_,_,_,_,rfl⟩ := mapM_cons_ok h2; rfl
+
+end MachoLink.Bald.Stub

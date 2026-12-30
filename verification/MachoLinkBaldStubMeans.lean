@@ -11,7 +11,7 @@ set_option linter.unusedSimpArgs false
 abbrev Part := (sec key : String) → Node → List String
 
 /-- The targets of an entry. -/
-def aims (e : List (String × Node)) : Option (List String) := e.findSome? fun (k,v) => if k = "targets" ∨ k = "archs" then texts v else none
+def aims (e : List (String × Node)) : Option (List String) := e.findSome? fun (k,v) => if k = "targets" ∨ k = "archs" then some ((texts v).getD []) else none
 
 /-- What an entry says if `on` holds for its targets. -/
 def ofEntry (on : Option (List String) → Bool) (f : Part) (sec : String) : Node → List String
@@ -616,7 +616,7 @@ theorem entry_says {a : Aim} {s s1 s' : State} {t t' : Tree} {sec k : String} {v
       rw [x] at mv
       obtain ⟨_,ws,tx,c,m1,m2⟩ := mv
       obtain rfl := E0 idle_ x
-      have : aims ([]++[(k,v)]) = some ws := by simp only [aims,List.nil_append,List.findSome?_cons,show (k = "targets" ∨ k = "archs") = True by simpa [isAim] using x,ite_true,tx]
+      have : aims ([]++[(k,v)]) = some ws := by simp only [aims,List.nil_append,List.findSome?_cons,show (k = "targets" ∨ k = "archs") = True by simpa [isAim] using x,ite_true,tx,Option.getD_some]
       rw [this]
       refine ⟨?_,c⟩
       have ap : s1.applies a ws = s.applies a ws := p (·.applies a ws) (by intros; rfl)
@@ -717,7 +717,8 @@ theorem field_says {a : Aim} {s s' : State} {t : Tree} {c : Nat} {k : String} {v
     congr 2
     simp only [List.flatMap_cons,List.flatMap_nil,List.append_nil,ofEntry,List.reverse_cons,List.flatMap_append]
     by_cases idle_ : k0 ∈ ignored
-    · simp [i _ idle_]
+    · have nil_ : ∀ l : List (String × Node), l.flatMap (fun _ => ([] : List String)) = [] := fun l => by induction l <;> simp_all
+      simp [i _ idle_,nil_]
     cases x : isAim k with
     | true => rw [j x,E0 idle_ x]; simp
     | false =>
