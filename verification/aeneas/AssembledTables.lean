@@ -438,35 +438,30 @@ structure Known (pre : GcPre) (i : Nat) (obj : ObjectFile) (w : Writers) (words 
   few : records.val.length < 2^32
   collectable : ∃ col, pre.collectable.val[i]? = some col ∧ group_companions obj w.collectable.words = ok col
 
-/-- **`precompute` scans each file once and keeps what it finds in the order of the files**, if the cache has nothing about them. `ws` are the results of the scans. -/
-theorem precomputed {par : Par} {storage : bald_input_storage.LinkStorage (σ := σ)} {cache : bald_input_cache_state.CacheRecorder} {files : Slice ObjectFile} {pre : GcPre}
-    (few : files.val.length < 2^32) (cold : ∀ obj ∈ files.val, PreparedFile.Uncached cache obj) (sound : ∀ obj ∈ files.val, ScanRows.Sound obj)
-    (under : ∀ obj ∈ files.val, ∀ si : Std.Usize, si.val < obj.sections.val.length → ScanSection.Under (σ := σ) obj si)
-    (run : precompute par storage cache files = ok (.Ok pre)) :
-    ∃ ws : List Writers, ws.length = files.val.length ∧
-      (∀ (i : Nat) obj w, files.val[i]? = some obj → ws[i]? = some w → ∃ words records, Known pre i obj w words records) ∧
-      pre.pinned.val = ws.zipIdx.flatMap (fun (w,i) => w.pinned.val.map (⟨file i,·⟩)) ∧
-      ∃ groups : List (alloc.vec.Vec FdeGroup), pre.fde_groups.val = (groups.map (·.val)).flatten ∧ groups.length = files.val.length ∧
-        ∀ (i : Nat) records g, pre.fdes.val[i]? = some records → groups[i]? = some g → record_groups (file i) records = ok g := by
-  unfold precompute at run
-  obtain ⟨_,same,run⟩ := split run
-  cases ok_injective same
-  obtain ⟨_,same,run⟩ := split run
-  cases ok_injective same
-  obtain ⟨r,results,run⟩ := split run
-  obtain ⟨cf,go,run⟩ := split run
-  cases r with
-  | Err e =>
-    cases ok_injective go
-    exact absurd run (by simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual])
-  | Ok fs =>
-  cases ok_injective go
-  obtain ⟨rs,drive,all⟩ := collected results
-  have calls := driven_par (gives_iter par files) _ _ drive
-  rw [all,List.forall₂_map_right_iff] at calls
+/-- What section GC knows of all files after one scan of each. `ws` are the results of the scans. -/
+def Kept (pre : GcPre) (files : List ObjectFile) : Prop :=
+  ∃ ws : List Writers, ws.length = files.length ∧
+    (∀ (i : Nat) obj w, files[i]? = some obj → ws[i]? = some w → ∃ words records, Known pre i obj w words records) ∧
+    pre.pinned.val = ws.zipIdx.flatMap (fun (w,i) => w.pinned.val.map (⟨file i,·⟩)) ∧
+    ∃ groups : List (alloc.vec.Vec FdeGroup), pre.fde_groups.val = (groups.map (·.val)).flatten ∧ groups.length = files.length ∧
+      ∀ (i : Nat) records g, pre.fdes.val[i]? = some records → groups[i]? = some g → record_groups (file i) records = ok g
+
+/-- `f` is what `file_pre` makes of a file, with any number of threads. -/
+def Scan (storage : bald_input_storage.LinkStorage (σ := σ)) (cache : bald_input_cache_state.CacheRecorder) (obj : ObjectFile) (f : FilePre) : Prop :=
+  ∃ par, file_pre par storage cache obj = ok (.Ok f)
+
+/-- What the proof of a scan needs of a file. The cache has nothing about it. -/
+structure Fine (cache : bald_input_cache_state.CacheRecorder) (obj : ObjectFile) : Prop where
+  cold : PreparedFile.Uncached cache obj
+  sound : ScanRows.Sound obj
+  under : ∀ si : Std.Usize, si.val < obj.sections.val.length → ScanSection.Under (σ := σ) obj si
+
+theorem from_scans {par : Par} {storage : bald_input_storage.LinkStorage (σ := σ)} {cache : bald_input_cache_state.CacheRecorder} {files : Slice ObjectFile} {fs : alloc.vec.Vec FilePre}
+    {pre : GcPre} (few : files.val.length < 2^32) (fine : ∀ obj ∈ files.val, Fine cache obj) (calls : List.Forall₂ (Scan storage cache) files.val fs.val)
+    (run : assemble par files fs = ok (.Ok pre)) : Kept pre files.val := by
   have count : files.val.length = fs.val.length := calls.length_eq
   obtain ⟨ws,len,scans⟩ := chosen (P := fun obj f w => PreparedFile.Prepared obj f w) calls fun obj mem f ⟨par,ran⟩ =>
-    PreparedFile.made (cold obj mem) (sound obj mem) (under obj mem) ran
+    PreparedFile.made (fine obj mem).cold (fine obj mem).sound (fine obj mem).under ran
   obtain ⟨one,two,three,four,five,six,groups,seven,total,cuts⟩ := together (by omega) run
   have file_ {i : Nat} (low : i < files.val.length) : ∃ f, fs.val[i]? = some f := ⟨_,List.getElem?_eq_getElem (by omega)⟩
   refine ⟨ws,len,fun i obj w ho hw => ?_,?_,groups,seven,by omega,fun i records g hr hg => ?_⟩
@@ -489,6 +484,36 @@ theorem precomputed {par : Par} {storage : bald_input_storage.LinkStorage (σ :=
   · rw [four,List.getElem?_map] at hr
     obtain ⟨f,hf,rfl⟩ := Option.map_eq_some_iff.mp hr
     exact (cuts i f g hf hg).2
+
+/-- What `par_collect_ok` returns for one scan of each file. -/
+theorem all_scanned {par : Par} {storage : bald_input_storage.LinkStorage (σ := σ)} {cache : bald_input_cache_state.CacheRecorder} {files : Slice ObjectFile} {F : Type}
+    {fn : core.ops.function.Fn F (Par × ObjectFile) (core.result.Result FilePre anyhow.Error)} {f : F} {fs : alloc.vec.Vec FilePre}
+    (calls_ : ∀ p o, fn.call f (p,o) = file_pre p storage cache o)
+    (results : par_collect_ok (rayon.iter.map.Map.Insts.RayonIterIndexedParallelIterator (rayon.slice.Iter.Insts.RayonIterIndexedParallelIteratorSharedT ObjectFile)
+      (ParIteratorExt.map_par.closure.Insts.CoreOpsFunctionFnTupleClause0_Clause0_ItemR (rayon.slice.Iter ObjectFile) fn)) par ⟨⟨par,files⟩,f⟩ = ok (.Ok fs)) :
+    List.Forall₂ (Scan storage cache) files.val fs.val := by
+  obtain ⟨rs,drive,all⟩ := collected results
+  have calls := driven_par (gives_iter par files) _ _ drive
+  rw [all,List.forall₂_map_right_iff] at calls
+  exact calls.imp fun _ _ ⟨p,h⟩ => ⟨p,(calls_ _ _).symm.trans h⟩
+
+/-- **`precompute` scans each file once and keeps what it finds in the order of the files.** -/
+theorem precomputed {par : Par} {storage : bald_input_storage.LinkStorage (σ := σ)} {cache : bald_input_cache_state.CacheRecorder} {files : Slice ObjectFile} {pre : GcPre}
+    (few : files.val.length < 2^32) (fine : ∀ obj ∈ files.val, Fine cache obj) (run : precompute par storage cache files = ok (.Ok pre)) : Kept pre files.val := by
+  unfold precompute at run
+  obtain ⟨_,same,run⟩ := split run
+  cases ok_injective same
+  obtain ⟨_,same,run⟩ := split run
+  cases ok_injective same
+  obtain ⟨r,results,run⟩ := split run
+  obtain ⟨cf,go,run⟩ := split run
+  cases r with
+  | Err e =>
+    cases ok_injective go
+    exact absurd run (by simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual])
+  | Ok fs =>
+  cases ok_injective go
+  exact from_scans few fine (all_scanned (fun _ _ => rfl) results) run
 
 #print axioms precomputed
 end AssembledTables
