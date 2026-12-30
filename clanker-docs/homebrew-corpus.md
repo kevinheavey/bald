@@ -121,3 +121,12 @@ Metal tools that Homebrew's sandbox could not mount.
   (`libfmtd.a`). Those are built again with the release type and the same compiler options.
 - Section sizes, imports, exports and load commands are the same when Apple's `ld` repeats a link, so they
   show whether a record is whole.
+- A temporary failure to download a source must stop the packing. Counted as a missing licence, it left out a whole formula
+  without a word: `orc`, while its server answered 503.
+
+The run of 2026-12-29 covered 154 formulae in both configurations. `gdal` (its dependencies took too long to install) and
+`libslirp` (its download has another checksum than Homebrew's) gave nothing, and `vim` did not build for debugging.
+The published revision has 5,131 links of 135 formulae, 2,567 release and 2,564 debug. Linked again in a clean guest from the
+published files, all have the recorded facts with Apple's `ld`. Bald (of 2026-12-26) made every link, and 258 differ, all in one
+way: Apple's output imports `dyld_stub_binder` and Bald's does not. They are exactly the links with Apple's lazy binding, from
+`-no_fixup_chains`. Section sizes, sections, load commands and segment protections are the linker's choice and were not compared.

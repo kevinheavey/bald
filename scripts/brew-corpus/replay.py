@@ -19,13 +19,22 @@ from corpus_store import fresh
 OWN_CHOICE = ("section_sizes", "sections", "commands", "protections")
 
 
+def shown(before, now):
+    """Two values of a fact. Of two lists only what the other does not have, if that is the difference."""
+    if isinstance(before, list) and isinstance(now, list):
+        gone, new = [x for x in before if x not in now], [x for x in now if x not in before]
+        if gone or new:
+            return {"only before": gone, "only now": new}
+    return [before, now]
+
+
 def problems(unit, link, name, linker, work, plain, exact):
     code, text, output = machine.link_again(link, linker, work, lambda sha: plain/sha)
     if code != 0:
         return [f"failed: {code}, {text[-500:]}"]
     now = machine.facts(output)
     other = machine.differences({key: value for key, value in link["apple"].items() if key != "bytes"}, now)
-    return [f"other {key}: {json.dumps(value)[:400]}" for key, value in other.items() if exact or key not in OWN_CHOICE]
+    return [f"other {key}: {json.dumps(shown(*value))[:400]}" for key, value in other.items() if exact or key not in OWN_CHOICE]
 
 
 def main():

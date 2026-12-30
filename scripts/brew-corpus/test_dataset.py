@@ -13,6 +13,7 @@ import urllib.error
 import dataset
 import inspect_dataset
 import machine
+import replay
 from corpus_scan import no_address
 from corpus_store import fresh
 
@@ -49,6 +50,11 @@ class Machine(unittest.TestCase):
 
     def test_differences(self):
         self.assertEqual(machine.differences({"a": [("x", 1)], "b": 1}, {"a": [["x", 1]], "b": 2}), {"b": [1, 2]})
+
+    def test_shown(self):
+        self.assertEqual(replay.shown(["a", "b"], ["b"]), {"only before": ["a"], "only now": []})
+        self.assertEqual(replay.shown(["a", "b"], ["b", "a"]), [["a", "b"], ["b", "a"]])
+        self.assertEqual(replay.shown(1, None), [1, None])
 
     def test_moved(self):
         link = dict(cwd="/private/tmp/b", files={"a.o": "", "/opt/homebrew/lib/libz.dylib": "", "/private/tmp/b/list": ""},
