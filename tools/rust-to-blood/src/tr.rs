@@ -437,7 +437,9 @@ impl<'tcx> Tr<'tcx> {
 
     fn adt_name(&mut self, t: Ty<'tcx>) -> Option<String> {
         match t.kind() {
-            ty::Adt(def, _) if def.did().is_local() => self.ty(t, DUMMY_SP).ok(),
+            ty::Adt(def, _) if def.did().is_local() => {
+                self.ty(t, DUMMY_SP).ok().map(|n| Self::bare_name(&n).to_owned())
+            }
             ty::Ref(_, t, _) => self.adt_name(*t),
             _ => None,
         }
@@ -1017,22 +1019,49 @@ impl<'tcx> Tr<'tcx> {
             Ok(out.join(sep))
         };
         if def.is_enum() {
-            text.push_str(&format!("pub enum {name} {{\n"));
+            let open: Option<Vec<_>> = self.open_parts(this).map(|p| p.into_iter().flatten().collect());
+            let names = |n: usize| (0..n).map(|i| format!("T{i}")).collect::<Vec<_>>();
+            let shown = match &open {
+                Some(parts) => format!("{name}<{}>", names(parts.len()).join(", ")),
+                None => name.clone(),
+            };
+            text.push_str(&format!("pub enum {shown} {{\n"));
+            let mut at = 0;
             for variant in def.variants() {
                 let variant_name = variant_name(variant);
                 match variant.ctor_kind() {
                     Some(CtorKind::Const) => text.push_str(&format!("{variant_name}\n")),
                     Some(CtorKind::Fn) => {
                         let list = fields(self, variant, "\u{1}")?;
-                        let types: Vec<_> =
+                        let mut types: Vec<_> =
                             list.split('\u{1}').map(|f| f.split_once(": ").unwrap().1.to_owned()).collect();
+                        if open.is_some() {
+                            types = names(at + types.len()).split_off(at);
+                        }
                         text.push_str(&format!("{variant_name}({})\n", types.join(", ")));
+                    }
+                    None if open.is_some() => {
+                        let given = variant.fields.iter().enumerate();
+                        let list: Vec<_> = given.map(|(i, f)| format!("{}: T{}", field_name(f), at + i)).collect();
+                        text.push_str(&format!("{variant_name} {{ {} }}\n", list.join(", ")));
                     }
                     None => text.push_str(&format!("{variant_name} {{ {} }}\n", fields(self, variant, ", ")?)),
                 }
+                at += variant.fields.len();
             }
             if def.variants().is_empty() {
                 return no(item_span, "an enum without variants");
+            }
+            if let Some(parts) = open {
+                // A part that has the enum in it would need a type without an end.
+                let whole = (def.did(), args);
+                self.types.insert(whole, no(item_span, "an enum with a cell, which holds itself"));
+                let parts = parts.into_iter().map(|t| self.ty(t, item_span)).collect::<R<Vec<_>>>()?;
+                text.push_str("}\n");
+                self.type_text.insert(name.clone(), text);
+                let shown = format!("{name}<{}>", parts.join(", "));
+                self.types.insert(whole, Ok(shown.clone()));
+                return Ok(shown);
             }
         } else {
             text.push_str(&format!("pub struct {name} {{\n"));

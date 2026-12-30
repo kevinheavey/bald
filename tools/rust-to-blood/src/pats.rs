@@ -248,6 +248,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 _ => return no(span, format!("a pattern for `{t}`")),
             },
             PatKind::Variant { adt_def, args, variant_index, subpatterns } => {
+                if let Some(text) = self.open_pattern(t, *variant_index, subpatterns, out, span)? {
+                    return Ok(text);
+                }
+                let whole = std::mem::take(&mut self.within);
                 let variant = adt_def.variant(*variant_index);
                 let args = self.mono(*args);
                 let mut parts: Vec<Option<String>> = vec![None; variant.fields.len()];
@@ -263,6 +267,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     }
                     parts[sub.field.as_usize()] = Some(text).filter(|t| t != "_");
                 }
+                self.within = whole;
                 let name = variant_name(variant);
                 match variant.ctor_kind() {
                     Some(CtorKind::Const) => format!(".{name}"),
@@ -323,19 +328,23 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     /// The same for the value in `text`, of which a function in an `Option` is known.
     fn pattern_for(&mut self, pat: &Pat<'tcx>, t: Ty<'tcx>, text: &str) -> R<Tested<'tcx>> {
         self.asked = text.to_owned();
+        self.within = self.asks_within(text);
         let done = self.pattern(pat, t);
         self.asked.clear();
+        self.within.clear();
         done
     }
 
     /// The text for a part of what `asked` names.
     fn part_text(&mut self, pat: &Pat<'tcx>, t: Ty<'tcx>, out: &mut Tested<'tcx>, part: &str) -> R<String> {
-        let whole = self.asked.clone();
-        if !whole.is_empty() {
-            self.asked.push_str(&format!(".{part}"));
+        let whole = (self.asked.clone(), self.within.clone());
+        for name in [&mut self.asked, &mut self.within] {
+            if !name.is_empty() {
+                name.push_str(&format!(".{part}"));
+            }
         }
         let done = self.pattern_text(pat, t, out);
-        self.asked = whole;
+        (self.asked, self.within) = whole;
         done
     }
 
@@ -381,8 +390,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 return Ok(None);
             }
             let outer = std::mem::replace(&mut self.asked, text.to_owned());
+            let around = std::mem::replace(&mut self.within, text.to_owned());
             let made = self.pattern_text(pat, of, &mut inner);
-            self.asked = outer;
+            (self.asked, self.within) = (outer, around);
             shown.push(made?);
         }
         if !inner.conds.is_empty() {
@@ -463,8 +473,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             PatKind::Variant { .. } => {
                 let mut inner = Tested { binds: std::mem::take(&mut out.binds), ..Tested::default() };
                 let outer = std::mem::replace(&mut self.asked, text.to_owned());
+                let around = std::mem::replace(&mut self.within, text.to_owned());
                 let shown = self.pattern_text(pat, t, &mut inner);
-                self.asked = outer;
+                (self.asked, self.within) = (outer, around);
                 let shown = shown?;
                 out.binds = inner.binds;
                 conds.push(format!("{text} is {shown}"));
@@ -992,6 +1003,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             nested_text = Some(arm(&tested.text, vec![text], value));
         }
         let mut guarded = false;
+        let mut opens = false;
         let mut of_checked_text = false;
         let deep = list.iter().any(|(pat, _)| tests_inside(pat));
         for (i, (pat, a)) in list.into_iter().enumerate() {
@@ -1016,6 +1028,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         conds.push(self.guard(guard)?);
                     }
                     let starts = self.changeable(&tested.binds, a.span)?;
+                    opens |= tested.binds.iter().any(|b| b.1.contains('('));
                     self.given_found(&tested.binds);
                     let mut all = whole;
                     all.extend(starts);
@@ -1079,6 +1092,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             Subject::Mut(place, t) => self.taken_whole(place, *t, span)?,
         };
         let text = format!("match {head} {{\n{}\n}}", texts.join("\n"));
+        // Blood knows the type of a bare variant beside such arms only from a variable.
+        if opens && value && texts.iter().any(|t| t.contains("=> .")) {
+            let shown = self.tr.ty(self.et(e), span)?;
+            let name = self.temp("found", &shown, &text);
+            return Ok(if self.tr.is_copy(self.et(e)) { name } else { self.passed(&name, self.et(e)) });
+        }
         // The other arms may give texts that are lent, which only a type makes views of.
         Ok(if of_checked_text { self.temp("found", "view str", &text) } else { text })
     }
@@ -1625,6 +1644,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if leaves && direct && tested.conds.is_empty() && rest == "_" {
             let stored = stored_refs(pat);
             self.push(format!("let {} = {} else {}", tested.text, header(&text), braces(&lines)));
+            self.name_parts(&tested, span)?;
             for (b, shown) in tested.binds.iter().zip(&types) {
                 if shown.starts_with("view ") && stored.contains(&b.0) {
                     self.see_view(&b.1);

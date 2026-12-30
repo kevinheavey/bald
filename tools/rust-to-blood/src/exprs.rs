@@ -216,6 +216,8 @@ pub struct Cx<'a, 'tcx> {
     pub iterators: HashMap<String, Pipe<'tcx>>,
     /// The function in the `Option<&dyn Fn>` that a pattern is for.
     pub asked: String,
+    /// The name of the value that a pattern is asked about, if it has one, or `move` and it.
+    pub within: String,
     /// The ends of locks that have moved, which their old places don't need.
     pub scope: Option<crate::scopes::Scope<'tcx>>,
 }
@@ -658,6 +660,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             functions: HashMap::new(),
             iterators: HashMap::new(),
             asked: String::new(),
+            within: String::new(),
             scope: None,
             open_cells: HashSet::new(),
             later: HashMap::new(),
@@ -919,6 +922,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             functions: self.functions.clone(),
             iterators: self.iterators.clone(),
             asked: self.asked.clone(),
+            within: self.within.clone(),
             scope: self.scope.clone(),
             open_cells: self.open_cells.clone(),
             later: self.later.clone(),
@@ -4786,6 +4790,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         if self.tr.tcx.is_constructor(def) {
             return no(span, "a constructor call");
+        }
+        if self.tr.tcx.item_name(def).as_str() == "get_or_init"
+            && let Some(rows) = self.built_rows(args, span)?
+        {
+            return Ok(rows);
         }
         let (found, found_args) = self.resolve(def, generic, span)?;
         if self.tr.tcx.trait_of_assoc(found).is_some()

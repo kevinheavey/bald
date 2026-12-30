@@ -5066,3 +5066,8 @@ pub fn AhoCorasick.next_overlapping(mut s: AhoSearch, a: AhoCorasick, text: [u8]
     s.i += 1
     .Some(AhoMatch { pattern: p, start: s.at - a.lens[p], end: s.at })
 }
+
+// Enums with a cell in them
+
+/// A part that is copied, or that is a view itself, out of the view of it.
+pub fn given<T: std.Copy>(x: T) -> T from { x } { x }

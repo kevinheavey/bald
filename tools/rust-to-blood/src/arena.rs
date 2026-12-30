@@ -112,6 +112,27 @@ const STRUCTS: &[(&str, &[(&str, &str)])] = &[
             ("-decoded", "std::sync::atomic::Atomic<*mut ()>"),
         ],
     ),
+    // Slots in the storage that each get a value on first use.
+    (
+        "bald_dso_definitions::records::Records",
+        &[
+            ("-first", "std::ptr::NonNull<T>"),
+            ("-states", "std::boxed::Box<[std::sync::atomic::Atomic<u8>]>"),
+            ("-addresses", "bald_dso_definitions::records::Addresses"),
+            ("values", "std::marker::PhantomData<&T>"),
+        ],
+    ),
+    // `src/built_rows.rs` builds them at each look.
+    (
+        "bald_input_facts::member::LazyRowSource",
+        &[
+            ("records", "&[[u8; 24]]"),
+            ("strtab", "&[u8]"),
+            ("meta", "&[bald_input_facts::member::GsymMeta]"),
+            ("storage", "&bald_input_storage::LinkStorage"),
+            ("-rows", "bald_par::Once<&[bald_input_facts::member::LazySym<'_>]>"),
+        ],
+    ),
     // A slice with a short length. It is the slice itself in Blood.
     (SHORT_BYTES, &[("-start", "std::ptr::NonNull<u8>"), ("-len", "u32"), ("life", "std::marker::PhantomData<&[u8]>")]),
 ];
@@ -191,6 +212,10 @@ const FUNCTIONS: &[(&str, &str)] = &[
     (
         "bald_global_name::ShortBytes::try_new",
         "fn(&'link [u8]) -> std::option::Option<bald_global_name::ShortBytes<'link>>",
+    ),
+    (
+        "bald_dso_definitions::records::Records::new",
+        "fn(&'link bald_input_storage::LinkStorage, usize) -> bald_dso_definitions::records::Records<'link, T>",
     ),
     ("bald_global_name::ShortBytes::new", "fn(&'link [u8]) -> bald_global_name::ShortBytes<'link>"),
     ("bald_global_name::ShortBytes::len", "fn(bald_global_name::ShortBytes<'link>) -> u32"),
@@ -453,6 +478,14 @@ impl<'tcx> Cx<'_, 'tcx> {
         if !self.is_path_to_storage(args[0]) {
             return no(span, "a storage that is made for a call");
         }
+        if method == "new" {
+            // Only the slots, which nothing here can look into.
+            let count = self.val(args[1])?;
+            self.push(format!("let _ = {count}"));
+            let made = self.mono(self.tr.signature(def, generic).output());
+            let ghost = self.zero(made, span)?;
+            return Ok(Some(ghost));
+        }
         if method == "with_arena" {
             return self.with_arena(args[1], span).map(Some);
         }
@@ -569,7 +602,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         Ok(self.store(value, &shown))
     }
 
-    fn store_rows(&mut self, rows: &str, of: Ty<'tcx>, span: Span) -> R<String> {
+    pub fn store_rows(&mut self, rows: &str, of: Ty<'tcx>, span: Span) -> R<String> {
         self.may_keep(of, span)?;
         let shown = self.tr.ty(of, span)?;
         let kept = self.store(rows, &format!("Vec<{shown}>"));
