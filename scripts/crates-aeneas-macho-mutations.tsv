@@ -206,7 +206,7 @@ MachoTableAddend	macho-reloc	macho-reloc-field:src/section.rs	if ARM64 { paired.
 MachoTablePlace	macho-reloc	macho-reloc-field:src/section.rs	place: self.output + reloc.r_address as u64	place: self.output	some 10664528313847907328	some 10664528318142874624	MachoRelocTable	placed_is
 MachoTableRefused	macho-reloc	macho-reloc-field:src/section.rs	Err(failure) => link.refuse(out, reloc, Some(fixup.place), failure),	Err(_) => Ok(()),	none	some 2483027968	MachoRelocEach	single_meets
 MachoTableSecond	macho-reloc	macho-reloc-field:src/section.rs	link.ends(from, to)?	link.ends(to, from)?	some 8192	some 0	MachoRelocEach	pair_meets
-MachoTableHalf	macho-reloc	macho-reloc-field:src/difference.rs	(from.r_address as usize, from.field_width())	(0, from.field_width())	some 35184372088832	some 8192	MachoRelocEach	pair_meets
+MachoTableHalf	macho-reloc	macho-reloc-field:src/difference.rs	(from.r_address as usize, from.field_width())	(0, from.field_width())	some 35184372088832	some 8192	MachoRelocNear	difference_near
 MachoLastSymbol	macho-reloc	src/lib.rs	symbol.is_none() || last.symbol != symbol	symbol.is_none() || last.symbol.is_none()	some 0	some 1	MachoRelocSites	new_is
 MachoKnownChoice	macho-reloc	macho-known-addresses:src/lib.rs	!(symbol.is_weak_def() && symbol.is_ext())	!(symbol.is_weak_def() && !symbol.is_ext())	some 36864	some 16420	MachoKnown	known_symbol
 MachoSlotName	macho-reloc	src/lib.rs	|| sym.is_absolute()) && !sym.is_ext()	|| sym.is_absolute()) && sym.is_ext()	some 20480	some 0	MachoRelocLookups	symbol_law
