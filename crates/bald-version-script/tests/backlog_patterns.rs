@@ -47,3 +47,16 @@ fn collating_elements_are_left_to_the_matcher() {
     assert_eq!(matched("[[.a.]-c]x"), ["ax", "bx"]);
     assert_eq!(matched("[[.a.]x"), ["[ax", "[.x"]);
 }
+
+/// GNU ld 2.42 and 2.44: brackets do not keep a word together.
+#[test]
+fn unquoted_words_end_inside_brackets() {
+    let script = VersionScript::parse("V { global: a; [b; c]; local: *; };").unwrap();
+    for name in ["b", "c", ";"] {
+        assert_eq!(script.classify(name.as_bytes()), None, "{name}");
+    }
+    assert_eq!(script.classify(b"[b"), Some(ExportVersion::Node(0)));
+    assert_eq!(script.classify(b"c]"), Some(ExportVersion::Node(0)));
+    assert!(VersionScript::parse("V { global: a; [b c]; local: *; };").is_err());
+    assert!(VersionScript::parse("V { global: [b,c]; local: *; };").is_err());
+}
