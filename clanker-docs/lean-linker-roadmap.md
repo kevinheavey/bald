@@ -150,7 +150,7 @@ sessions move to ELF. Nothing that was begun is dropped:
 | LLD mode ([132](#stream-132-the-claim-in-lld-mode)) | 132 | As it is |
 | Proofs that keep passing ([133](#stream-133-proofs-that-keep-passing)) | 133 | Failures on `main`, and the modules that no job compiles |
 | [The short description of dynamic output](#stream-158-the-short-description-of-dynamic-output) (158) | 158 | About the Lean linker and the claim, not about Bald |
-| [The Aeneas fork](#shared-parts) (157) | 157, 142 | First what finished proofs of any format wait for, then what ELF parts report |
+| [The Aeneas fork](#shared-parts) (157) | 157, 142 | First what finished proofs of any format wait for, then what ELF parts report. Stopped on 2026-12-30: [what is left](aeneas-gaps.md) |
 
 - [The checked inventory](lean-proof-status.md) and [the statements of the stages](claim-stages.md) say what each part owes. Read both before you prove anything, and look for proofs that exist already.
 - Prove each part for every kind of x86-64 output in GNU mode, and name what LLD mode changes. The parts join in `driver_system`.

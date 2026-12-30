@@ -1936,6 +1936,8 @@ type that Lean cannot parse. Write `|a, b| a.saturating_add(b)`.
 
 ### Rust that Aeneas rejects
 
+[What the fork can't translate yet](aeneas-gaps.md) lists the functions that sessions reported, with small programs.
+
 Streams 75 and 76 fixed what they could in the fork, with a small Rust test for each fix.
 
 To move the pin, first translate every catalog crate with the old and the new Aeneas and compare
@@ -2384,6 +2386,28 @@ A test marked `known-failure` must still be rejected.
 - **`LazyCell`** (`lazy_cell.rs`). The translation of a closure is a function of its captures, so it gives the same value or fails
   in the same way whenever it runs. The model runs it at each read, and not at all if nothing reads the cell. For a closure that
   changes a captured variable, Lean rejects the result.
+
+The next points are in the fork's commit 46696040, which is not pinned yet (see [what it can't translate](aeneas-gaps.md)).
+
+- **Generic functions that get a mutable borrow** (`borrowed_params.rs`), such as `get_mut(at).context(..)?`. The call gets a copy of the function where `T` stands for `&'a mut T`. The
+  copy has the same body, and the interpreter derives from it what the borrow contains in the end. Without a body, the copy is one more unknown function, and needs its own model.
+- **Chains of iterator adapters with mutable borrows** (`adapters_of_mut_borrows.rs`). A loop over `iter_mut().filter(..)` and similar becomes a loop over the inner iterator, which does what
+  the adapter's `next` does, in the same order. The fork does not split a `zip` with a closure that changes something: how often the library calls it
+  depends on the implementation (`whole_iterators.rs` checks this).
+- **Structures with a mutable borrow of a structure that borrows** (`owned_mut_borrows.rs`). If nothing replaces the inner borrow, the outer structure can own the inner one, and gives it back
+  in the end. The control test `replaced_borrows.rs` has six structures that do replace it, and Lean has to reject each of them.
+- **Trait methods whose outputs come in another order than in the trait** (`inferred_types.rs`). They are now put into the order of the trait. If two outputs had the same type, Lean
+  accepted them in the wrong places before, so this was a wrong translation.
+- **Labels, again** (`early_returns.rs`, `labels_with_joins.rs`). The fork removes labels that nothing reaches, and moves code that never continues a loop from the inside to right after it.
+  Both leave the order of the statements on each path as it was. If only some paths assign a variable, the flag that tells them apart carries the value. In very large functions, the
+  return value is kept in an option from the start. If it is empty at a `return`, the translation fails there, which is not possible in Rust. 720 calls gave the results of Rust.
+- **Code that unwinds** counts as a failure. It only runs after a panic, which already is one.
+- **Reading a field of another variant than the known one** counts as a failure, since it is undefined behaviour. Such paths come from flags whose values don't fit together.
+- **Constants of a type with a lifetime** (`constants_with_lifetimes.rs`). Their value is the same for each lifetime, and the fork only accepts shared borrows in them.
+- **Matched elements** (`matched_elements_in_loops.rs`). After `match x[i]`, a second `x[i]` is the same borrow if no statement in between could change `x` or `i`.
+- **Joins of shared borrows** (`joins_of_shared_borrows.rs`, `loop_static_borrows_param.rs`). A value whose shared borrows ended can't be used any more, so the fork forgets it. A shared borrow gives nothing back.
+- **Types that Lean can't infer** (`inferred_types.rs`) get annotations, and types such as our own `Bool` another name. This doesn't change what is computed.
+- **Fewer evaluations** of loops only skip work whose result was thrown away. If a skipped comparison fails later, the function is translated again without skipping.
 
 ### Crates against the reference linkers
 
