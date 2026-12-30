@@ -1,16 +1,10 @@
 //! `FxHasher` and XXH3, whose results Bald keeps and compares.
 use crate::exprs::Cx;
-use crate::tr::{R, Tr, no};
+use crate::tr::{R, no};
 use rustc_middle::thir::ExprId;
 use rustc_middle::ty::consts::ConstExt;
 use rustc_middle::ty::{self, Ty};
 use rustc_span::Span;
-
-impl<'tcx> Tr<'tcx> {
-    fn is_xxh3(&self, t: Ty<'tcx>) -> bool {
-        matches!(t.kind(), ty::Adt(def, _) if self.path(def.did()).starts_with("twox_hash::XxHash3_"))
-    }
-}
 
 impl<'a, 'tcx> Cx<'a, 'tcx> {
     pub fn hash_call(&mut self, name: &str, args: &[ExprId], output: Ty<'tcx>, span: Span) -> R<Option<String>> {
@@ -28,19 +22,6 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 "Result<rs.U128, ()>",
                 &format!("if {input}.len() <= 240 {{ .Ok({hash}) }} else {{ .Err(()) }}"),
             )));
-        }
-        // An inherent function, which has the name of the trait that has none like it.
-        if name == "Hasher::oneshot" || name == "Hasher::oneshot_with_seed" {
-            let short = output == self.tr.tcx.types.u64;
-            if !short && output != self.tr.tcx.types.u128 {
-                return Ok(None);
-            }
-            let given = self.operands(args, |cx, i, e| if i + 1 == args.len() { cx.view(e) } else { cx.val(e) })?;
-            let (input, seed) = (given.last().unwrap(), if args.len() == 2 { &given[0] } else { "0" });
-            return Ok(Some(format!("rs.xxh3_{}({seed}, {input})", if short { 64 } else { 128 })));
-        }
-        if let Some(done) = self.xxh3_call(name, args, output)? {
-            return Ok(Some(done));
         }
         if matches!(name, "BuildHasher::hash_one" | "BuildHasher::build_hasher")
             && self.tr.adt_is(self.et(args[0]).peel_refs(), "FxBuildHasher")
@@ -93,33 +74,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         Ok(Some("()".into()))
     }
 
-    /// A hasher of `twox_hash`, which keeps what it is given.
-    fn xxh3_call(&mut self, name: &str, args: &[ExprId], output: Ty<'tcx>) -> R<Option<String>> {
-        let Some(method) = name.strip_prefix("Hasher::").or(name.strip_prefix("Default::")) else { return Ok(None) };
-        if matches!(method, "new" | "default" | "with_seed") && self.tr.is_xxh3(output) {
-            let seed = args.first().map_or(Ok("0".to_owned()), |&a| self.val(a))?;
-            return Ok(Some(format!("rs.Xxh3 {{ seed: {seed}, data: [] }}")));
-        }
-        let Some(&hasher) = args.first().filter(|&&a| self.tr.is_xxh3(self.et(a).peel_refs())) else {
-            return Ok(None);
-        };
-        Ok(Some(match method {
-            "write" => {
-                let bytes = self.view(args[1])?;
-                let hasher = self.mut_place(hasher)?;
-                self.push(format!("{hasher}.data.push_bytes({bytes})"));
-                "()".into()
-            }
-            "finish" | "finish_128" => {
-                let hasher = self.place(hasher)?;
-                let bits = if output == self.tr.tcx.types.u64 { 64 } else { 128 };
-                format!("rs.xxh3_{bits}({hasher}.seed, {hasher}.data)")
-            }
-            _ => return Ok(None),
-        }))
-    }
-
-    fn hash_value(&mut self, hasher: &str, x: &str, t: Ty<'tcx>, span: Span) -> R<()> {
+    pub fn hash_value(&mut self, hasher: &str, x: &str, t: Ty<'tcx>, span: Span) -> R<()> {
         let tcx = self.tr.tcx;
         let text = match t.kind() {
             ty::Str => format!("rs.FxHasher.write_str(mut {hasher}, {x})"),

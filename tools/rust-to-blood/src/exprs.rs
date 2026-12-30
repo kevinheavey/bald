@@ -26,6 +26,8 @@ pub enum Var<'tcx> {
     Closure(Clo<'tcx>),
     Pipe(Pipe<'tcx>),
     Lazy(crate::lazy::Lazy<'tcx>),
+    /// The arena of a storage, which only its own functions use.
+    Arena,
 }
 
 #[derive(Clone)]
@@ -60,6 +62,8 @@ pub struct Loop {
     pub kept: Option<(String, String)>,
     /// Jumps through this loop: flag, target and whether it continues.
     pub through: Vec<(String, Target, bool)>,
+    /// Whether a view that is made in a round can stay when it ends.
+    pub collects: bool,
 }
 
 impl Loop {
@@ -155,6 +159,8 @@ pub struct Cx<'a, 'tcx> {
     /// See `maps`.
     pub unread: HashMap<String, crate::maps::Unread>,
     pub parts: Vec<String>,
+    /// The names for what is in a box, by those for views of it.
+    pub opened: HashMap<String, String>,
     outlives: bool,
     /// What the `&mut` fields of variables refer to; `None` if that is not known.
     pub beside: HashMap<String, Option<crate::fields::Places>>,
@@ -176,7 +182,11 @@ pub fn thir_of<'tcx>(tr: &mut Tr<'tcx>, def: LocalDefId) -> R<(Rc<Thir<'tcx>>, E
     }
     tr.translated.insert(def);
     match tr.tcx.thir_body(def) {
-        Ok((thir, expr)) => Ok((Rc::new(thir.borrow().clone()), expr)),
+        Ok((thir, expr)) => {
+            let mut thir = thir.borrow().clone();
+            crate::features::without_features(tr.tcx, &mut thir);
+            Ok((Rc::new(thir), expr))
+        }
         Err(_) => no(tr.tcx.def_span(def), "a body with errors"),
     }
 }
@@ -193,7 +203,7 @@ fn static_name<'tcx>(tr: &mut Tr<'tcx>, def: LocalDefId, t: Ty<'tcx>, span: Span
     let mut cx = Cx::new(tr, thir, ty::List::empty());
     let (lines, value) = cx.buffer(|cx| cx.val(body))?;
     if !lines.is_empty() || value.contains('(') || !cx.tops.is_empty() || cx.tr.holds_view(t) || t.is_ref() {
-        return no(tr.tcx.def_span(id), "a static whose value is computed or holds references");
+        return tr.static_value(id, t, span);
     }
     let name = tr.unique(tr.tcx.item_name(id).to_string());
     tr.constants.insert(name.clone(), format!("pub const {name}: {shown} = {}\n", unsuffixed(&value)));
@@ -283,6 +293,7 @@ fn written<'tcx>(
         if stores && text == "view str" && cx.tr.only_looked_at(def.to_def_id(), i) {
             // Blood would take it that a `view` gets into what the function was lent.
             text = "str".into();
+            cx.see_view(&format!("{shown} is no view"));
         }
         let given = stores && cx.tr.holds_view(t) || cx.tr.gives_back(t, sig.output());
         let mode = match mode {
@@ -528,6 +539,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             leaving: HashSet::new(),
             unread: HashMap::new(),
             parts: Vec::new(),
+            opened: HashMap::new(),
             outlives: false,
             beside: HashMap::new(),
             sources: Vec::new(),
@@ -549,11 +561,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     pub fn mono<T: TypeFoldable<rustc_middle::ty::TyCtxt<'tcx>>>(&self, value: T) -> T {
-        self.tr.tcx.instantiate_and_normalize_erasing_regions(
+        self.tr.messages(self.tr.tcx.instantiate_and_normalize_erasing_regions(
             self.args,
             self.tr.env(),
             ty::EarlyBinder::bind(self.tr.tcx, value),
-        )
+        ))
     }
 
     pub fn et(&self, e: ExprId) -> Ty<'tcx> {
@@ -588,6 +600,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let mut whole = [line];
             crate::gaps::given_back(&mut whole);
             [line] = whole;
+        }
+        if let Some((_, rest)) = line.strip_prefix("let ").and_then(|l| l.split_once(": "))
+            && let Some((of, items)) = rest.split_once(" = [")
+            && of.contains("[u8]")
+            && items.contains("\"[..]")
+        {
+            // A literal is whole where a list says the type of its items, and lasts then.
+            line = crate::gaps::whole_literals(&line);
         }
         // A slice of the list that an `Option` holds a view of.
         if line.ends_with('?')
@@ -691,6 +711,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             leaving: self.leaving.clone(),
             unread: self.unread.clone(),
             parts: self.parts.clone(),
+            opened: self.opened.clone(),
             outlives: self.outlives,
             beside: self.beside.clone(),
             sources: self.sources.clone(),
@@ -1109,7 +1130,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         value: Option<&str>,
         f: impl FnOnce(&mut Self) -> R<()>,
     ) -> R<String> {
+        let collects = !breaks.iter().any(|b| matches!(b, Target::Scope(_))) || value.is_some() || self.can_collect();
         self.loops.push(Loop {
+            collects,
             breaks: breaks.clone(),
             continues,
             slot: None,
@@ -1426,7 +1449,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if self.bind_perhaps(pat, init)? || self.bind_lazy(pat, init, pat.span)? || self.bind_rows(pat, init)? {
             return Ok(());
         }
-        if self.bind_choice(pat, init)? || self.bind_lent_tuple(pat, init)? || self.bind_pointer(pat, init)? {
+        if self.bind_slot(pat, init)?
+            || self.bind_choice(pat, init)?
+            || self.bind_lent_tuple(pat, init)?
+            || self.bind_pointer(pat, init)?
+        {
             return Ok(());
         }
         let span = pat.span.source_callsite();
@@ -1829,6 +1856,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     return no(span, "a `&mut` field of a struct in this position");
                 }
                 let field = &def.non_enum_variant().fields[rustc_abi::FieldIdx::from_usize(index)];
+                self.tr.kept_field(field, span)?;
                 let t = self.tr.tcx.normalize_erasing_regions(self.tr.env(), field.ty(self.tr.tcx, args));
                 Ok((crate::tr::field_name(field), t))
             }
@@ -1849,6 +1877,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 return Ok(None);
             }
             return Ok(Some(text));
+        }
+        if other.is_none() && self.only_shrinks(cond, then) {
+            return Ok((!discard).then(|| "()".into()));
         }
         if let Some(done) = self.if_let(cond, then, other, discard)? {
             return Ok(done);
@@ -1960,7 +1991,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let text = self.take_let(
                 pat,
                 *expr,
-                false,
+                (false, self.is_left(*expr, &[self.span(then)])),
                 |cx| Ok(cx.buffer(|cx| cx.with_given(|cx| cx.steps(rest, then, value)))?.0),
                 |_| Ok(Vec::new()),
             )?;
@@ -2228,6 +2259,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         self.at = span;
         if let Some(number) = self.chosen(e)? {
             return Ok(number);
+        }
+        if self.makes_message(e) {
+            let text = self.format_text(e)?;
+            return Ok(if text.contains("${") { self.temp("message", "str", &text) } else { text });
         }
         let thir = self.thir.clone();
         let t = self.et(e);
@@ -2567,17 +2602,21 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if self.tr.adt_is(t, "Option") && !self.tr.function_places(t).is_empty() {
             return self.maybe_function(adt.fields.iter().next().map(|f| f.expr), t, span);
         }
+        if self.tr.adt_is(t, "FxBuildHasher") {
+            return Ok("()".into());
+        }
         if self.tr.adt_is(t, "Wrapping") {
             return self.val(adt.fields[0].expr);
         }
-        let ids: Vec<_> = adt.fields.iter().map(|f| f.expr).collect();
+        let given = self.given_fields(adt)?;
+        let ids: Vec<_> = given.iter().map(|f| f.expr).collect();
         let lent: Vec<usize> = self.tr.lent_fields(t).into_iter().map(|f| f.0).collect();
         let functions = !self.tr.function_places(t).is_empty();
         let texts = self.operands(&ids, |cx, i, e| {
             if functions && cx.tr.is_callable(cx.et(e)) {
                 return cx.function_token(e);
             }
-            if !lent.contains(&adt.fields[i].name.as_usize()) {
+            if !lent.contains(&given[i].name.as_usize()) {
                 return cx.val(e);
             }
             let place = cx.mut_place(e)?;
@@ -2587,7 +2626,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             cx.settled_place(&place)
         })?;
         let mut fields: Vec<(usize, String)> =
-            adt.fields.iter().map(|f| f.name.as_usize()).zip(texts.into_iter().map(|t| unsuffixed(&t))).collect();
+            given.iter().map(|f| f.name.as_usize()).zip(texts.into_iter().map(|t| unsuffixed(&t))).collect();
         if !lent.is_empty() {
             let place = |i: &usize| fields.iter().find(|f| f.0 == *i).map(|f| f.1.clone());
             let Some(list) = lent.iter().map(place).collect() else {
@@ -2932,6 +2971,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             Some(Var::Text(text)) => Ok(text.clone()),
             Some(Var::Closure(_)) => no(span, "a closure as a value"),
             Some(Var::Lazy(_)) => no(span, "a `LazyCell` as a value"),
+            Some(Var::Arena) => no(span, "the arena as a value"),
             Some(Var::Pipe(pipe)) => {
                 let pipe = pipe.clone();
                 self.gather_chunks(pipe, span)
@@ -2986,7 +3026,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if self.tr.adt_is(t, "Box") {
                     let text = self.place_(*arg)?;
                     let whole = matches!(t.boxed_ty(), Some(of) if of.is_slice() || of.is_str());
-                    return Ok(if whole { text } else { format!("{text}.view()") });
+                    let within = self.opened.get(&text).cloned();
+                    return Ok(if whole { text } else { within.unwrap_or_else(|| format!("{text}.view()")) });
                 }
                 if t.is_raw_ptr() {
                     return no(span, "a raw pointer");
@@ -3076,6 +3117,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     || self.tr.named(container) == Some(crate::paths::Named::BStr);
                 if !sequence {
                     return Ok(None);
+                }
+                if self.tr.adt_is(index, "RangeFull") && self.is_no_bytes(args[0]) {
+                    return Ok(Some(self.no_bytes()));
                 }
                 let mut base = self.place(args[0])?;
                 if base.starts_with('[') {
@@ -3939,6 +3983,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if self.tr.tcx.item_name(def).as_str() == crate::merge::UNCLEAR {
             return no(span, "a function whose types rustc can't tell with all crates in one");
         }
+        if let Some(text) = self.storage_call(def, generic, args, span)? {
+            return Ok(text);
+        }
         let sig = self.known_callables(self.tr.signature(def, generic), args);
         if sig.output().ref_mutability() == Some(ty::Mutability::Mut) {
             return no(span, "a `&mut` that a function returns");
@@ -3953,7 +4000,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             || self.tr.lends_locked(def, generic)
             || self.tr.stores_given(&sig) && !self.tr.recurs(def);
         let bound = bound || self.wants_expansion(def, &sig);
-        let bound = bound || !self.tr.recurs(def) && self.seems_lent(def, &sig, args, span);
+        let bound = bound
+            || !self.tr.recurs(def)
+                && (self.seems_lent(def, &sig, args, span)
+                    || self.lends_piece(args, sig.inputs())
+                    || self.reads_for_result(def, &sig, args));
         if self.expands(&sig) || self.tr.copies_text(def) || made || bound || self.lends_literal(&sig, args) {
             if self.tr.is_iterator(sig.output()) || matches!(sig.output().kind(), ty::Closure(..) | ty::FnDef(..)) {
                 return no(span, "an iterator or closure as a value");
@@ -4172,7 +4223,7 @@ fn wrapped(text: &str) -> String {
     if text.ends_with('}') { format!("({text})") } else { atom(text) }
 }
 
-fn bytes_text(bytes: &[u8]) -> String {
+pub fn bytes_text(bytes: &[u8]) -> String {
     let mut out = String::from("b\"");
     for &b in bytes {
         match b {

@@ -59,6 +59,7 @@ fn runs(list: &[u8]) -> Option<HashSet<Run>> {
 }
 #[test]
 fn tables() {
+    assert_eq!(arrays(), 2);
     assert_eq!(runs(&[1, 2, 3]), Some(HashSet::from([(3, vec![4; 3]), (1, vec![2; 3]), (2, vec![3; 3])])));
     assert_ne!(runs(&[1, 2]), runs(&[1, 3]));
     assert_ne!(runs(&[1, 2]), runs(&[1]));

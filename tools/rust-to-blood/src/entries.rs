@@ -11,10 +11,12 @@ use rustc_span::Span;
 /// What stands for an `OccupiedEntry` or `VacantEntry` in a variable.
 #[derive(Clone)]
 pub struct Entry<'tcx> {
-    map: String,
-    key: String,
-    of: (Ty<'tcx>, Ty<'tcx>),
-    tree: bool,
+    pub map: String,
+    pub key: String,
+    pub of: (Ty<'tcx>, Ty<'tcx>),
+    pub tree: bool,
+    /// The index of the item, for an entry of a `HashTable`.
+    pub at: Option<String>,
 }
 
 /// A pattern, unless it is an `else`, with its guard and body. An `if` may have no `else`.
@@ -23,9 +25,15 @@ type Arm<'p, 'tcx> = (Option<&'p Pat<'tcx>>, Option<ExprId>, Option<ExprId>);
 impl<'tcx> Cx<'_, 'tcx> {
     pub fn is_entry(&self, e: ExprId) -> bool {
         self.lookup_call(e).is_some_and(|(name, _)| matches!(name.as_str(), "HashMap::entry" | "BTreeMap::entry"))
+            || self.is_table_entry(e)
     }
 
     pub fn match_entry(&mut self, e: ExprId, arms: &[Arm<'_, 'tcx>], discard: bool, span: Span) -> R<String> {
+        if self.is_table_entry(e) {
+            let entry = self.slot(e)?;
+            let there = format!("{} != std.u64.MAX", entry.at.as_ref().unwrap());
+            return self.entry_arms(&there, &entry, arms, discard, span);
+        }
         let (_, args) = self.lookup_call(e).unwrap();
         let of = self.et(args[0]).peel_refs();
         let ty::Adt(_, kinds) = of.kind() else { return no(span, "an entry") };
@@ -38,14 +46,18 @@ impl<'tcx> Cx<'_, 'tcx> {
         {
             return no(span, format!("matching on an entry of `{of}`"));
         }
+        self.no_array_key(of, "an entry", span)?;
         self.tr.ty(of, span)?;
         let texts = self.operands(&args, |cx, i, e| if i == 0 { cx.mut_place(e) } else { cx.val(e) })?;
         let map = self.settled_place(&texts[0])?;
-        let shown = self.tr.ty(key, span)?;
-        let key_name = self.temp("key", &shown, &texts[1]);
+        let (shown, given) = match self.tr.table_key(key, span)? {
+            Some(name) if !tree => (name, self.key_to_keep(tree, &texts[1], key, key, span)?),
+            _ => (self.tr.ty(key, span)?, texts[1].clone()),
+        };
+        let key_name = self.temp("key", &shown, &given);
         let owner = if tree { "std.BTreeMap" } else { "std.Map" };
         let there = self.temp("there", "bool", &format!("{owner}.contains({map}, {key_name})"));
-        let entry = Entry { map, key: key_name, of: (key, value), tree };
+        let entry = Entry { map, key: key_name, of: (key, value), tree, at: None };
         self.entry_arms(&there, &entry, arms, discard, span)
     }
 
@@ -110,7 +122,8 @@ impl<'tcx> Cx<'_, 'tcx> {
             }
         }
         Ok(match adt.variant(index).name.as_str() {
-            "Occupied" => there.to_owned(),
+            "Occupied" | "Ok" => there.to_owned(),
+            "Vacant" | "Err" if entry.at.is_some() => format!("!({there})"),
             "Vacant" => format!("!{there}"),
             _ => return other(),
         })
@@ -126,6 +139,9 @@ impl<'tcx> Cx<'_, 'tcx> {
 
     /// `entry.insert(value)` as a statement, for a vacant entry.
     pub fn fill_entry(&mut self, e: ExprId) -> R<bool> {
+        if self.discard_slot(e)? || self.entry_statement(e)? {
+            return Ok(true);
+        }
         let Some((_, args)) = self.lookup_call(e).filter(|(name, _)| name == "VacantEntry::insert") else {
             return Ok(false);
         };
@@ -138,6 +154,23 @@ impl<'tcx> Cx<'_, 'tcx> {
         Ok(true)
     }
 
+    /// `entry.get_mut()` and `entry.into_mut()`, for an occupied entry.
+    pub fn entered_place(&mut self, name: &str, args: &[ExprId], span: Span) -> R<Option<String>> {
+        if !matches!(name, "OccupiedEntry::get_mut" | "OccupiedEntry::into_mut") {
+            return Ok(None);
+        }
+        let Some(entry) = self.entry_of(args[0]) else { return no(span, "an entry from elsewhere") };
+        if entry.tree || self.tr.refers(entry.of.0) || self.tr.refers(entry.of.1) {
+            return no(span, format!("`{name}` of this map"));
+        }
+        let at = format!("std.Map.index_of_opt({}, {}) ?? std.u64.MAX", entry.map, entry.key);
+        let at = self.temp("at", "u64", &at);
+        self.fixed.insert(at.clone());
+        let values = self.fresh("values");
+        self.push(format!("let {values} = std.Map.values_view_mut(mut {})", entry.map));
+        Ok(Some(format!("{values}[{at}]")))
+    }
+
     pub fn entry_call(&mut self, name: &str, args: &[ExprId], t: Ty<'tcx>, span: Span) -> R<Option<String>> {
         let method = match name.split_once("::") {
             Some(("OccupiedEntry", method)) => method,
@@ -145,9 +178,10 @@ impl<'tcx> Cx<'_, 'tcx> {
             _ => return Ok(None),
         };
         let Some(entry) = self.entry_of(args[0]) else { return no(span, "an entry from elsewhere") };
-        let Entry { map, key, of, tree } = entry;
+        let Entry { map, key, of, tree, .. } = entry;
         let owner = if tree { "std.BTreeMap" } else { "std.Map" };
         Ok(Some(match method {
+            "key" if !tree && self.tr.table_key(of.0, span)?.is_some() => format!("{key}.key"),
             "key" => key,
             "get" => {
                 let found = self.found_at(tree, &map, &key, of.1, t, span)?;

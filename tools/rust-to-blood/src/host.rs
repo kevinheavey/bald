@@ -26,7 +26,9 @@ pub enum Dropped<'tcx> {
 }
 
 /// `Result` and `Option` methods that hand on such a value, and the ones that take it.
-const HANDS_ON: [&str; 35] = [
+const HANDS_ON: [&str; 37] = [
+    "BufWriter::new",
+    "BufWriter::with_capacity",
     "Arc::new",
     "Arc::into_inner",
     "Arc::try_unwrap",
@@ -127,7 +129,11 @@ struct Around<'tcx> {
 
 impl<'tcx> Tr<'tcx> {
     pub fn dropped(&self, t: Ty<'tcx>) -> Dropped<'tcx> {
-        self.dropped_in(t, &mut Around::default())
+        let how = self.dropped_in(t, &mut Around::default());
+        if how != Dropped::Never {
+            self.note_locks(t);
+        }
+        how
     }
 
     fn dropped_in(&self, t: Ty<'tcx>, around: &mut Around<'tcx>) -> Dropped<'tcx> {
@@ -156,6 +162,7 @@ impl<'tcx> Tr<'tcx> {
             return Dropped::Never;
         }
         match t.kind() {
+            _ if self.cell_lock(t).is_some() => Dropped::Never,
             ty::Tuple(ts) => {
                 let mut found = Vec::new();
                 for (i, of) in ts.iter().enumerate() {
@@ -180,12 +187,12 @@ impl<'tcx> Tr<'tcx> {
                 around.types.push(t);
                 let field = |f: &ty::FieldDef| self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
                 let mut found = Vec::new();
-                if def.destructor(self.tcx).is_some() {
+                if def.destructor(self.tcx).is_some() && !self.ends_unseen(*def) {
                     found.push((String::new(), How::Guard(t)));
                 }
                 let mut inside = false;
                 if def.is_struct() {
-                    for f in &def.non_enum_variant().fields {
+                    for f in self.kept_fields(*def) {
                         match self.dropped_in(field(f), around) {
                             Dropped::Never => {}
                             Dropped::Fields(parts) => {
@@ -218,6 +225,7 @@ impl<'tcx> Tr<'tcx> {
                 path @ ("std::fs::File" | "tempfile::TempDir" | "tempfile::NamedTempFile") => {
                     Dropped::Fields(vec![(String::new(), How::Host(host_type(path).unwrap()))])
                 }
+                "std::io::BufWriter" => Dropped::Fields(vec![(String::new(), How::Host("rs.BufWriter"))]),
                 "std::marker::PhantomData" | "std::mem::ManuallyDrop" => Dropped::Never,
                 "std::sync::Arc" | "std::rc::Rc" if self.shared_of(t).is_some() => {
                     self.dropped_in(args.type_at(0), around)
@@ -256,7 +264,9 @@ impl Tr<'_> {
                     break;
                 }
             }
-            if let Some(mark) = [TEMPORARY, crate::guards::GUARD].into_iter().find(|m| seen.contains(*m)) {
+            if let Some(mark) =
+                [TEMPORARY, crate::writers::BUFFER, crate::guards::GUARD].into_iter().find(|m| seen.contains(*m))
+            {
                 self.errors.push((span, format!("{mark} that a caught panic would drop")));
                 let here = |f: &&crate::tr::FnOut| f.needs.contains("std.test.TrapChild") && f.calls.contains(mark);
                 let names: Vec<_> = self.fns.iter().filter(here).map(|f| f.name.clone()).collect();
@@ -648,6 +658,9 @@ impl<'tcx> Cx<'_, 'tcx> {
             self.drop_now(args[0])?;
             return Ok(Some("()".into()));
         }
+        if let Some(text) = self.writer_call(&name, args, output, span)? {
+            return Ok(Some(text));
+        }
         if file || named || directory {
             if name.starts_with("Deref") || name.starts_with("AsRef") {
                 if !directory && !named || !self.tr.is_unsized_name(output.peel_refs()) {
@@ -671,6 +684,10 @@ impl<'tcx> Cx<'_, 'tcx> {
                 ("metadata", 1) if file => {
                     let x = self.owner(args[0])?;
                     needs!(format!("rs.File.metadata({x})"), "std.sys.Fs")
+                }
+                ("try_clone", 1) if file => {
+                    let x = self.owner(args[0])?;
+                    needs!(format!("rs.File.try_clone({x})"), "std.os.Libc")
                 }
                 ("lock", 1) if file => {
                     let x = self.owner(args[0])?;

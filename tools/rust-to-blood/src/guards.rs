@@ -54,6 +54,9 @@ impl<'tcx> Tr<'tcx> {
             lines.push(match how {
                 How::Host(kind) => {
                     asks.1.insert("std.sys.Fs");
+                    if kind == "rs.BufWriter" {
+                        asks.1.insert("std.os.Libc");
+                    }
                     format!("{kind}.drop(mut {place}{at})")
                 }
                 How::Lock => crate::locks::end(&format!("{place}{at}")),

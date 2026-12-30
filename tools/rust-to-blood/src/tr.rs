@@ -1,6 +1,5 @@
 //! Items, types, names and constants: everything that belongs to the crate
 //! rather than to one function body.
-use crate::paths::Named;
 use rustc_hir::def::{CtorKind, DefKind};
 use rustc_middle::ty::consts::ConstExt;
 use rustc_middle::ty::{self, GenericArgsRef, Ty, TyCtxt, TypeVisitableExt};
@@ -156,6 +155,8 @@ pub struct Tr<'tcx> {
     helpers: HashMap<String, String>,
     /// The types that are keys of a hash table.
     pub hashed: HashSet<String>,
+    /// The structs with a `Hash` written out, by their names or by the key each stands for.
+    pub table_keys: HashMap<String, String>,
     pub fns: Vec<FnOut>,
     /// Calls inside a `catch_unwind`, and where that is.
     pub trapped: Vec<(Span, BTreeSet<String>)>,
@@ -163,12 +164,17 @@ pub struct Tr<'tcx> {
     pub writing: Option<(DefId, String)>,
     /// Blocking sections: where, in which function, and what is called there.
     pub blocked: Vec<(Span, String, BTreeSet<String>)>,
+    /// What the locks hold that are cells here, what those hold that could be, and those of the
+    /// type that was last found to be linear.
+    pub cells: Vec<Ty<'tcx>>,
+    pub wanted: Vec<Ty<'tcx>>,
+    pub linear: std::cell::RefCell<Vec<Ty<'tcx>>>,
     /// The functions that threads of a scope run.
     pub quiet: Vec<(Span, String)>,
 }
 
 impl<'tcx> Tr<'tcx> {
-    pub fn new(tcx: TyCtxt<'tcx>, package: String, merged: Vec<String>) -> Self {
+    pub fn new(tcx: TyCtxt<'tcx>, package: String, merged: Vec<String>, cells: Vec<Ty<'tcx>>) -> Self {
         let mut tr = Tr {
             tcx,
             package,
@@ -201,11 +207,15 @@ impl<'tcx> Tr<'tcx> {
             failing: false,
             helpers: HashMap::new(),
             hashed: HashSet::new(),
+            table_keys: HashMap::new(),
             fns: Vec::new(),
             trapped: Vec::new(),
             sharing: Default::default(),
             writing: None,
             blocked: Vec::new(),
+            cells,
+            wanted: Vec::new(),
+            linear: Default::default(),
             quiet: Vec::new(),
         };
         for id in tcx.hir_crate_items(()).definitions() {
@@ -219,7 +229,11 @@ impl<'tcx> Tr<'tcx> {
 
     /// The path of an item, the same with and without `no_std`.
     pub fn path(&self, id: DefId) -> String {
-        let path = self.tcx.def_path_str(id);
+        let mut path = self.tcx.def_path_str(id);
+        // `bytemuck` exports `core` again, which can be the way that rustc shows.
+        if let Some(rest) = path.strip_prefix("bytemuck::core::") {
+            path = format!("std::{rest}");
+        }
         match path.split_once("::") {
             Some(("core" | "alloc", rest)) if !id.is_local() => format!("std::{rest}"),
             _ => path,
@@ -302,7 +316,7 @@ impl<'tcx> Tr<'tcx> {
                     continue;
                 }
             }
-            if self.generated_main(id) {
+            if self.generated_main(id) || self.tcx.item_name(id.to_def_id()).as_str() == crate::merge::UNCLEAR {
                 continue;
             }
             let args = ty::GenericArgs::for_item(self.tcx, id.to_def_id(), |_, _| self.tcx.lifetimes.re_erased.into());
@@ -327,7 +341,7 @@ impl<'tcx> Tr<'tcx> {
     pub fn signature(&self, def: DefId, args: GenericArgsRef<'tcx>) -> ty::FnSig<'tcx> {
         let sig = self.tcx.fn_sig(def).instantiate(self.tcx, args).skip_norm_wip();
         let sig = self.tcx.instantiate_bound_regions_with_erased(sig);
-        self.tcx.normalize_erasing_regions(self.env(), ty::Unnormalized::new_wip(sig))
+        self.messages(self.tcx.normalize_erasing_regions(self.env(), ty::Unnormalized::new_wip(sig)))
     }
 
     pub fn instance(&mut self, def: DefId, args: GenericArgsRef<'tcx>) -> String {
@@ -456,7 +470,11 @@ impl<'tcx> Tr<'tcx> {
         sig.inputs().iter().chain([&sig.output()]).any(|&t| self.is_iterator(t) && !self.stored_iterator(t))
             || matches!(sig.output().kind(), ty::Closure(..) | ty::FnDef(..))
             || sig.inputs().iter().any(|&t| {
-                self.closure_lends(t) || self.closure_takes_lent(t) || moves_view(t) || self.takes_function(t)
+                self.closure_lends(t)
+                    || self.closure_takes_lent(t)
+                    || self.closure_changes_view(t)
+                    || moves_view(t)
+                    || self.takes_function(t)
             })
     }
 
@@ -596,10 +614,13 @@ impl<'tcx> Tr<'tcx> {
             if d.is_local() {
                 self.copies_text(d)
             } else {
-                deep && matches!(
-                    self.path(d).as_str(),
-                    "std::str::from_utf8" | "std::ffi::OsStr::to_str" | "std::path::Path::to_str"
-                )
+                // The bytes of values are a copy too.
+                !lent.is_empty() && self.path(d).starts_with("bytemuck::")
+                    || deep
+                        && matches!(
+                            self.path(d).as_str(),
+                            "std::str::from_utf8" | "std::ffi::OsStr::to_str" | "std::path::Path::to_str"
+                        )
             }
         });
         self.copies.insert(def, copies);
@@ -658,6 +679,7 @@ impl<'tcx> Tr<'tcx> {
                     || path.contains("::btree_map::")
                     || path.contains("::btree_set::")
                     || path.contains("::hash_set::")
+                    || path.contains("::hash_table::")
                     || path.contains("::vec_deque::")
                     || path.starts_with("std::option::") && !path.ends_with("::Option")
                     || crate::host::is_host_iterator(&path)
@@ -666,10 +688,8 @@ impl<'tcx> Tr<'tcx> {
                         path.as_str(),
                         "anyhow::Chain" | "std::path::Components" | "std::path::Ancestors" | "std::fs::ReadDir"
                     )
-                    || matches!(
-                        path.as_str(),
-                        "std::char::ToUppercase" | "std::char::ToLowercase" | "memchr::Memchr" | "memchr::Memchr2"
-                    );
+                    || matches!(path.as_str(), "std::char::ToUppercase" | "std::char::ToLowercase")
+                    || path.starts_with("memchr::") && !path.ends_with("Finder");
                 path.contains("::iter::")
                     || known
                         && !path.ends_with("Map")
@@ -715,6 +735,8 @@ impl<'tcx> Tr<'tcx> {
             }
             ty::Slice(t) => format!("[{}]", self.ty(*t, span)?),
             ty::Adt(..) if self.named(t) == Some(crate::paths::Named::BStr) => "[u8]".into(),
+            ty::Adt(..) if self.named(t) == Some(crate::paths::Named::PathBuf) => "rs.PathBuf".into(),
+            ty::Adt(..) if self.named(t) == Some(crate::paths::Named::OsString) => "Vec<u8>".into(),
             ty::Ref(_, t, ty::Mutability::Not) => match t.kind() {
                 ty::Str => "view str".into(),
                 ty::Dynamic(..) if self.is_dyn_error(*t) => self.ty(*t, span)?,
@@ -777,9 +799,9 @@ impl<'tcx> Tr<'tcx> {
             "std::num::ParseIntError" => "rs.ParseIntError".into(),
             "std::num::TryFromIntError" => "rs.TryFromIntError".into(),
             "std::collections::TryReserveError" => "rs.TryReserveError".into(),
+            "bytemuck::PodCastError" => "rs.PodCastError".into(),
             "rustc_hash::FxHasher" => "rs.FxHasher".into(),
             path if path.starts_with("twox_hash::") && path.ends_with("::OneshotWithSecretError") => "()".into(),
-            "twox_hash::XxHash3_64" | "twox_hash::XxHash3_128" => "rs.Xxh3".into(),
             "std::str::Utf8Error" => "rs.Utf8Error".into(),
             "std::string::FromUtf8Error" => "rs.FromUtf8Error".into(),
             "std::string::FromUtf16Error" => "rs.FromUtf16Error".into(),
@@ -794,8 +816,6 @@ impl<'tcx> Tr<'tcx> {
                 format!("Vec<{}>", self.ty(args.type_at(0).builtin_index().unwrap(), span)?)
             }
             "std::sync::Arc" | "std::rc::Rc" if self.is_keeper(t) => "()".into(),
-            "std::sync::Arc" | "std::rc::Rc" if self.named(t) == Some(Named::PathBuf) => "rs.PathBuf".into(),
-            "std::sync::Arc" | "std::rc::Rc" if self.named(t) == Some(Named::OsString) => "Vec<u8>".into(),
             "std::sync::Arc" | "std::rc::Rc" if self.is_shared_bytes(t) => "Vec<u8>".into(),
             "std::ffi::FromBytesUntilNulError" => "rs.FromBytesUntilNulError".into(),
             "std::array::TryFromSliceError" => "rs.TryFromSliceError".into(),
@@ -812,7 +832,9 @@ impl<'tcx> Tr<'tcx> {
             "std::convert::Infallible" => "rs.Infallible".into(),
             "std::cmp::Reverse" => format!("std.Reverse<{}>", one(self)?),
             _ if let Some(shown) = self.collection_type(t, span)? => shown,
+            _ if let Some(shown) = self.table_type(t, span)? => shown,
             _ if let Some(shown) = self.rayon_type(&path) => shown.into(),
+            _ if let Some(shown) = self.writer_type(t, span)? => shown,
             _ => match self.file_type(&path).or_else(|| crate::host::host_type(&path)) {
                 Some(name) => name.into(),
                 None => return no(span, format!("type `{t}`")),
@@ -876,7 +898,7 @@ impl<'tcx> Tr<'tcx> {
         let fields = |tr: &mut Self, variant: &ty::VariantDef, sep: &str| -> R<String> {
             let mut out = Vec::new();
             for (i, field) in variant.fields.iter().enumerate() {
-                if lent.iter().any(|l| l.0 == i) {
+                if lent.iter().any(|l| l.0 == i) || tr.is_left_out(field) {
                     continue;
                 }
                 let t = field.ty(tcx, args);
@@ -944,7 +966,19 @@ impl<'tcx> Tr<'tcx> {
 
     /// Whether Blood's `==` on this type means what Rust's does.
     pub fn derived_eq(&self, t: Ty<'tcx>) -> bool {
-        self.structural(t, self.tcx.lang_items().eq_trait(), true) && !self.keeps_text(t) && !self.lacks(t, false)
+        self.same_parts(t) && !self.keeps_text(t) && !self.lacks(t, false)
+    }
+
+    /// Whether Rust's `==` on this type compares each part.
+    pub fn same_parts(&self, t: Ty<'tcx>) -> bool {
+        self.structural(t, self.tcx.lang_items().eq_trait(), true)
+    }
+
+    /// Whether both have a derived `==`, and it is the one between them: a type of the crate can
+    /// also be compared with another type.
+    pub fn derived_both(&self, a: Ty<'tcx>, b: Ty<'tcx>) -> bool {
+        let own = |t: Ty<'tcx>| t.walk().filter_map(|p| p.as_type()?.ty_adt_def()).filter(|d| d.did().is_local());
+        own(a).eq(own(b)) && self.derived_eq(a) && self.derived_eq(b)
     }
 
     pub fn derived_ord(&self, t: Ty<'tcx>) -> bool {
@@ -998,8 +1032,12 @@ impl<'tcx> Tr<'tcx> {
                                 && (field.is_ref() || self.holds_view_(field, seen))
                         })
                 }
-                // A tree holds copies.
-                ty::Adt(_, args) => !self.is_tree(t) && args.types().any(|t| t.is_ref() || self.holds_view_(t, seen)),
+                // A tree holds copies, and a writer to a lent file its number.
+                ty::Adt(_, args) => {
+                    !self.is_tree(t)
+                        && self.buffered(t).is_none()
+                        && args.types().any(|t| t.is_ref() || self.holds_view_(t, seen))
+                }
                 _ => false,
             }
     }
@@ -1060,7 +1098,7 @@ impl<'tcx> Tr<'tcx> {
                 match path.as_str() {
                     "std::string::String" | "std::cmp::Ordering" => two || path.ends_with("Ordering"),
                     "std::path::PathBuf" | "std::ffi::OsString" | "std::ffi::OsStr" | "std::io::ErrorKind" => two,
-                    "bstr::BString" | "bstr::BStr" => two,
+                    "bstr::BString" | "bstr::BStr" | "bytemuck::PodCastError" => two,
                     "std::option::Option"
                     | "std::result::Result"
                     | "std::ops::ControlFlow"
@@ -1203,6 +1241,7 @@ impl<'tcx> Tr<'tcx> {
             match made {
                 Ok(done) => self.fns.push(done),
                 Err(error) => {
+                    self.refused_locks(&error.1);
                     self.errors.push(error);
                     self.failed.insert(name);
                 }
@@ -1322,6 +1361,9 @@ impl<'tcx> Tr<'tcx> {
                 return self.valtree(ty::Value { ty: *inner, valtree: value.valtree }, span);
             }
             ty::Ref(_, inner, _) => {
+                if let Some(text) = self.lent_bytes(*inner, value.valtree) {
+                    return Ok(text);
+                }
                 return self.valtree(ty::Value { ty: *inner, valtree: value.valtree }, span);
             }
             _ => {}
@@ -1624,9 +1666,10 @@ impl<'tcx> Tr<'tcx> {
         let libc = if self.uses("std.os.Libc") { ", std.os.Libc" } else { "" };
         let mode = if self.uses("rs.Mode") { ", rs.Mode" } else { "" };
         let threads = if self.uses("std.sys.Threads") { ", std.sys.Threads.Live" } else { "" };
+        let arena = if self.uses("std.mem.Arena") { ", std.mem.Arena" } else { "" };
         let tasks = if self.uses("std.tasks.Tasks") { ", std.tasks.PoolTasks" } else { "" };
         text.push_str(&format!(
-            "provide {{ std.sys.Host{threads}{tasks}{child}{libc}{mode} }} {{\nlet args = std.os.args()\nif args.len() == 0 {{ return 2 }}\nmatch args[0] {{\n",
+            "provide {{ std.sys.Host{threads}{tasks}{child}{libc}{mode}{arena} }} {{\nlet args = std.os.args()\nif args.len() == 0 {{ return 2 }}\nmatch args[0] {{\n",
         ));
         for (path, function) in tests.iter().chain(benches) {
             // A test that returns an error fails, as with a panic.
