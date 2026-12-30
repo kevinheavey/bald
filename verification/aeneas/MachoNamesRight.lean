@@ -114,18 +114,18 @@ theorem winner_mem {J : Join Claim} {n : String} : ∀ {es : List (Nat × Offer 
 
 /-! ## The tables -/
 
-/-- **What Bald's tables hold before its aliases,** by `choice_is` for definitions and `all_is` for tentative storage. -/
+/-- **What Bald's tables hold before its aliases,** by `choice_is` for definitions and `all_is` for tentative storage. An alias may have replaced a weak definition of its name, so these names don't count. -/
 structure Tables {κ : Type} (f : String → κ) (x : Selected) (l : Link) (read : List ObjectFile) (id : String → Nat) (ds : List Def) (at_ : Nat → Nat → Def)
     (start : κ → Option Sense) : Prop where
   /-- The definition with the least key. With `-dead_strip`, a number that nothing kept refers to is taken out. -/
-  definitions : ∀ n, (∃ d ∈ ds, d.named = id n) → ∃ b ∈ ds, b.named = id n ∧ (∀ e ∈ ds, e.named = id n → b.key ≤ e.key) ∧
+  definitions : ∀ n, l.job.resolved.aliased n = none → (∃ d ∈ ds, d.named = id n) → ∃ b ∈ ds, b.named = id n ∧ (∀ e ∈ ds, e.named = id n → b.key ≤ e.key) ∧
     ∀ i j s, Defines read i j s → at_ i j = b → x.dropped n ∨ start (f n) = some (sense b s)
-  commons : ∀ n, (¬∃ d ∈ ds, d.named = id n) → l.job.resolved.home (.global n) = .common n → x.dropped n ∨ start (f n) = some (.common n)
+  commons : ∀ n, l.job.resolved.aliased n = none → (¬∃ d ∈ ds, d.named = id n) → l.job.resolved.home (.global n) = .common n → x.dropped n ∨ start (f n) = some (.common n)
   /-- Names that no file defines: the Mach header, and what libraries have. -/
-  others : ∀ n, l.job.resolved.chosen n = none → l.job.resolved.home (.global n) ≠ .missing →
+  others : ∀ n, l.job.resolved.aliased n = none → l.job.resolved.chosen n = none → l.job.resolved.home (.global n) ≠ .missing →
     x.dropped n ∨ ∃ h, start (f n) = some h ∧ h.Is x l (l.job.resolved.home (.global n))
   /-- Names that only the linker's own files define: calls that pass on a selector. -/
-  made : ∀ n c, l.job.resolved.chosen n = some c → x.object c.file = none → l.job.resolved.home (.global n) ≠ .missing →
+  made : ∀ n c, l.job.resolved.aliased n = none → l.job.resolved.chosen n = some c → x.object c.file = none → l.job.resolved.home (.global n) ≠ .missing →
     x.dropped n ∨ ∃ h, start (f n) = some h ∧ h.Is x l (l.job.resolved.home (.global n))
 
 theorem claim_is {s : Symbol} {c : Claim} (h : s.claim = some c) : s.external = true ∧
@@ -152,7 +152,7 @@ theorem right_is {κ : Type} {f : String → κ} {x : Selected} {l : Link} {lax 
     MachoNamesFit.Right f x l start := by
   intro n plain there
   cases ch : l.job.resolved.chosen n with
-  | none => exact tables.others n ch there
+  | none => exact tables.others n plain ch there
   | some c =>
     obtain ⟨c0,won,same⟩ := from_.chosen n
     rw [ch] at same
@@ -161,7 +161,7 @@ theorem right_is {κ : Type} {f : String → κ} {x : Selected} {l : Link} {lax 
     | some c0 =>
       simp only [Option.map_some,Option.some.injEq] at same
       cases obj : x.object c.file with
-      | none => exact tables.made n c ch obj there
+      | none => exact tables.made n c plain ch obj there
       | some o =>
         -- No definition of the name is an alias.
         have direct : ∀ (e : Nat × Offer Claim), e ∈ offersOf (read.map (·.defines)) n → ∃ p s, read[e.1]? = some p ∧ p.symbols[e.2.symbol]? = some s ∧ s.claim = some e.2.claim ∧ s.name = n ∧
@@ -183,7 +183,7 @@ theorem right_is {κ : Type} {f : String → κ} {x : Selected} {l : Link} {lax 
           unfold Resolved.home; simp only [ch,file,Option.bind_some,symbol]
         have file_ : c.file = to_ e.1 := by rw [same]; simp only [ef]
         by_cases some_ : ∃ d ∈ ds, d.named = id n
-        · obtain ⟨b,hb,bn,least,value⟩ := tables.definitions n some_
+        · obtain ⟨b,hb,bn,least,value⟩ := tables.definitions n plain some_
           have stand : Stand ds (id n) (offersOf (read.map (·.defines)) n) fun e => at_ e.1 e.2.symbol := by
             -- An object has each definition of this name.
             obtain ⟨d,hd,dn⟩ := some_
@@ -248,7 +248,7 @@ theorem right_is {κ : Type} {f : String → κ} {x : Selected} {l : Link} {lax 
         · obtain ⟨ext,h | ⟨⟨a,b,h⟩,_⟩ | ⟨t,h⟩⟩ := claim_is hc
           · exact absurd ⟨_,(listed.into _ _ _ ⟨p,hp,hs,ext,h.1⟩ (by rw [← file_,obj]; rfl)).1,by rw [(listed.into _ _ _ ⟨p,hp,hs,ext,h.1⟩ (by rw [← file_,obj]; rfl)).2.1,hn]⟩ some_
           · have at_common : l.job.resolved.home (.global n) = .common n := by rw [home]; unfold Resolved.symbolHome; simp only [h,hn]
-            rcases tables.commons n some_ at_common with h | h
+            rcases tables.commons n plain some_ at_common with h | h
             · exact .inl h
             · exact .inr ⟨_,h,by rw [at_common]; rfl⟩
           · exact absurd h (na t)

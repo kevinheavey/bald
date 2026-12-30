@@ -62,4 +62,44 @@ def letter : core.ops.function.Fn Std.U8 Unit Std.U8 where
 /-- An external number, and a weak function that every user has a copy of. -/
 def KindNumber := (match (choose.defines ⟨0#u32,3#u8,0#u8,0#u16,7#u64⟩).match with | .ok b => some b | _ => none : Option Bool)
 def KindHidden := (match (choose.kind letter ⟨0#u32,15#u8,1#u8,192#u16,0#u64⟩ 95#u8).match with | .ok b => some b.val | _ => none : Option Nat)
+
+/-! The table before the aliases. Names 1 to 3 have definitions, and the one of 1 is a number. -/
+
+/-- Names with the kind of their definition: 0 is a number, 1 a place and 2 the header. -/
+def table : globals.Globals (List (Nat × Nat)) Std.Usize where
+  contains g n := ok (g.lookup n.val).isSome
+  is_number g n := ok (g.lookup n.val == some 0)
+  put_header g n := ok ((n.val,2) :: g.filter (·.1 != n.val))
+  remove g n := ok (g.filter (·.1 != n.val))
+
+def weakly : globals.Weak (List Nat) Std.Usize where
+  contains w n := ok (w.contains n.val)
+  remove w n := ok (w.contains n.val,w.filter (· != n.val))
+
+abbrev through := core.iter.traits.iterator.IteratorSliceIter Std.Usize
+
+def names (l : List Std.Usize) (h : l.length ≤ 64 := by decide) : core.slice.iter.Iter Std.Usize := ⟨.from l (h.trans (by scalar_tac)),0⟩
+
+def begin_ : List (Nat × Nat) := [(1,0),(2,1),(3,1)]
+
+/-- Only name 3 is weak. -/
+def GlobalAlias : Option (List (Nat × Nat)) :=
+  match (globals.displace core.marker.CopyUsize table weakly through begin_ [3] (names [2#usize,3#usize])).match with
+  | .ok (g,_) => some g
+  | _ => none
+
+def GlobalHeader : Option (Option Nat × List (Nat × Nat)) :=
+  match (globals.define_headers core.marker.CopyUsize table weakly through begin_ [3] (names [3#usize,2#usize])).match with
+  | .ok (o,g) => some (o.map (·.val),g)
+  | _ => none
+
+/-- Something kept refers to name 4 only. -/
+def isFour : core.ops.function.Fn Unit Std.Usize Bool where
+  FnMutInst := { FnOnceInst := { call_once := fun _ n => ok (n = 4#usize) }, call_mut := fun _ n => ok (decide (n = 4#usize),()) }
+  call _ n := ok (n = 4#usize)
+
+def GlobalNumber : Option (List (Nat × Nat)) :=
+  match (globals.drop_numbers core.marker.CopyUsize table isFour through ((4,0) :: begin_) (names [1#usize,2#usize,4#usize]) ()).match with
+  | .ok g => some g
+  | _ => none
 end MachoChoiceCases

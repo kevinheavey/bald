@@ -376,8 +376,12 @@ A name that no file defines comes from the first library that doesn't have it we
 Bald keeps the results in tables from names to anything else, [`NameMap`](../crates/bald-macho-name-map/src/lib.rs). [MachoNameMaps](../verification/aeneas/MachoNameMaps.lean) proves that this is a map: `get` returns
 the value that `insert` last gave a name, until `remove` takes it out (`get_is`, `insert_is`, `remove_is`). It holds for names below 2^31 and fewer than 2^32 entries. `from_distinct`, which threads fill together, isn't covered.
 
-Not proved yet: that the tables hold what the steps say, with the header and the names of libraries (`Tables`), that it adds the aliases of objects to the list, and that it ignores labels of constants and what
-is in `__LLVM` (`ignored_label`).
+[`globals`](../crates/bald-macho-symbol-plan/src/globals.rs) finishes the table of definitions before the aliases: an `-alias` takes out a weak definition of its name, the names of the Mach header come in, and with
+`-dead_strip` numbers go that nothing kept refers to (`table_is` in [MachoGlobals](../verification/aeneas/MachoGlobals.lean)). So the tables hold what `right_is` asks for (`tables_hold` in
+[MachoNameTables](../verification/aeneas/MachoNameTables.lean)). That assumes that no object defines a name of the header, and that objects refer only to the one for this kind of image. Bald and LLD have no
+other, but the Lean linker takes all.
+
+Not proved yet: that the threads fill the tables with these definitions, that Bald adds the aliases of objects to the list, and that it ignores labels of constants and what is in `__LLVM` (`ignored_label`).
 
 ### What stays
 

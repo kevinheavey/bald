@@ -243,7 +243,7 @@ cases = "MachoAliasCases"
 modules = { Straight = [], LoopRounds = [], MachoAliasChains = ["loop_is", "settle_is"], MachoAliasNames = ["means_same"], MachoNamesFit = ["names_fit"] }
 
 [macho-symbol-plan]
-roots = ["crate::choose::offer", "crate::choose::choice", "crate::choose::position", "crate::choose::defines", "crate::choose::kind", "crate::tentative::alignment", "crate::tentative::add"]
+roots = ["crate::choose::offer", "crate::choose::choice", "crate::choose::position", "crate::choose::defines", "crate::choose::kind", "crate::tentative::alignment", "crate::tentative::add", "crate::globals::displace", "crate::globals::define_headers", "crate::globals::drop_numbers"]
 include = ["bald_macho_link_synthetics::common::Definition", "bald_macho_types::_"]
 cases = "MachoChoiceCases"
 uses = ["macho-aliases"]
@@ -256,6 +256,9 @@ MachoNameKinds = ["defines_is", "kind_is"]
 MachoTentative = ["alignment_is", "add_is", "all_is"]
 MachoNamesRight = ["right_is"]
 MachoNamesListed = ["listed_is"]
+IteratorStream = []
+MachoGlobals = ["displace_is", "headers_are", "drop_is", "table_is"]
+MachoNameTables = ["tables_hold"]
 
 # Hashes come from another crate and stay a parameter. The proofs assume that
 # they are SHA-256.

@@ -363,3 +363,6 @@ MapFind	macho-name-map	src/lib.rs	Some(&slot) => Some(slot as usize - 1),	Some(&
 MapInsert	macho-name-map	src/lib.rs	slots[at] = entries.len() as u32;	slots[at] = 1;	some (some 10, some 30)	some (some 10, some 10)	MachoNameMaps	insert_is
 MapRemove	macho-name-map	src/lib.rs	self.slots[name.index()] = 0;	self.slots[name.index()] = 1;	some (none, some 30)	some (some 30, some 30)	MachoNameMaps	remove_is
 MapMoved	macho-name-map	src/lib.rs	= index as u32 + 1;	= index as u32;	some (none, some 30)	some (none, none)	MachoNameMaps	remove_is
+GlobalAlias	macho-symbol-plan	src/globals.rs	if weak.remove(name)	if !weak.remove(name)	some [(1, 0), (2, 1)]	some [(1, 0), (3, 1)]	MachoGlobals	displace_is
+GlobalHeader	macho-symbol-plan	src/globals.rs	&& !weak.contains(name)	&& weak.contains(name)	some (some 2, [(3, 2), (1, 0), (2, 1)])	some (some 3, [(1, 0), (2, 1), (3, 1)])	MachoGlobals	headers_are
+GlobalNumber	macho-symbol-plan	src/globals.rs	&& !used(name)	&& used(name)	some [(4, 0), (2, 1), (3, 1)]	some [(1, 0), (2, 1), (3, 1)]	MachoGlobals	drop_is

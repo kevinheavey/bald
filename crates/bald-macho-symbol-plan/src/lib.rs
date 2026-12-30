@@ -1,4 +1,5 @@
 pub mod choose;
+pub mod globals;
 pub mod tentative;
 use anyhow::Result;
 use bald_macho_core::Def;
@@ -92,23 +93,15 @@ pub fn resolve(par: &bald_par::Par, input: ResolveInputs<'_, '_>) -> Result<Plan
         let report = bald_macho_symbol_errors::duplicates(objects, name, &definitions, demangle, error_limit);
         duplicates.with(|duplicates| *duplicates = report);
     }
-    // Canonical aliases were chosen before liveness. A selected strong alias
-    // replaces an original weak definition just as an ordinary strong one does.
-    for (_, alias) in aliases {
-        if let Some(name) = names.find(alias.as_bytes())
-            && weak.remove(name)
-        {
-            globals.remove(&name);
-        }
-    }
-    for (spelling, name) in internal {
-        if globals.contains_key(&name) && !weak.contains(name) {
-            return Err(bald_error::resolution(format!(
-                "duplicate symbol: {} (defined in an input object and <internal>)",
-                diagnostic_symbol(spelling, demangle)
-            )));
-        }
-        globals.insert(name, Def::Common { addr: base });
+    // Canonical aliases were chosen before liveness.
+    let alias_names = aliases.iter().filter_map(|(_, alias)| names.find(alias.as_bytes()));
+    globals::displace(&mut Defs { globals: &mut globals, base }, &mut weak, alias_names);
+    let headers = internal.iter().map(|&(_, name)| name);
+    if let Some(name) = globals::define_headers(&mut Defs { globals: &mut globals, base }, &weak, headers) {
+        return Err(bald_error::resolution(format!(
+            "duplicate symbol: {} (defined in an input object and <internal>)",
+            diagnostic_symbol(&names[name], demangle)
+        )));
     }
     let explicit = exported.filter(|_| weak.any_hidden(par)).map(PatternSet::new);
     let hidden_weak = weak.hidden(par, |name, private| {
@@ -123,11 +116,8 @@ pub fn resolve(par: &bald_par::Par, input: ResolveInputs<'_, '_>) -> Result<Plan
         commons.retain(|&name, _| live.name_is_referenced(name));
         // Only an absolute definition is dropped, so only names that had
         // one are visited rather than every definition.
-        for name in absolute {
-            if matches!(globals.get(&name), Some(Def::Absolute { .. })) && !live.name_is_referenced(name) {
-                globals.remove(&name);
-            }
-        }
+        let used = |name| live.name_is_referenced(name);
+        globals::drop_numbers(&mut Defs { globals: &mut globals, base }, absolute.into_iter(), used);
     }
     let aliases = bald_macho_aliases::resolve::resolve_with_warnings(
         aliases,
@@ -153,6 +143,27 @@ pub fn resolve(par: &bald_par::Par, input: ResolveInputs<'_, '_>) -> Result<Plan
     })
 }
 
+/// The table of definitions, and the address of the image.
+struct Defs<'a> {
+    globals: &'a mut NameMap<Def>,
+    base: u64,
+}
+
+impl globals::Globals<NameId> for Defs<'_> {
+    fn contains(&self, name: NameId) -> bool {
+        self.globals.contains_key(&name)
+    }
+    fn is_number(&self, name: NameId) -> bool {
+        matches!(self.globals.get(&name), Some(Def::Absolute { .. }))
+    }
+    fn put_header(&mut self, name: NameId) {
+        self.globals.insert(name, Def::Common { addr: self.base });
+    }
+    fn remove(&mut self, name: NameId) {
+        self.globals.remove(&name);
+    }
+}
+
 struct Definitions {
     globals: NameMap<Def>,
     weak: WeakNames,
@@ -165,13 +176,10 @@ struct Definitions {
 /// What the definitions of each name are, by `NameId`.
 struct WeakNames(Vec<AtomicU8>);
 
-impl WeakNames {
-    /// Whether every definition of `name` is weak.
+impl globals::Weak<NameId> for WeakNames {
     fn contains(&self, name: NameId) -> bool {
         self.0.get(name.index()).is_some_and(|bits| bits.load(Relaxed) & (STRONG | WEAK) == WEAK)
     }
-
-    /// Forget a name; whether every definition of it was weak.
     fn remove(&mut self, name: NameId) -> bool {
         let weak = self.contains(name);
         if weak {
@@ -179,7 +187,9 @@ impl WeakNames {
         }
         weak
     }
+}
 
+impl WeakNames {
     fn any_hidden(&self, par: &bald_par::Par) -> bool {
         use rayon::prelude::*;
         par.iter(&self.0).with_min_len(1 << 14).any(is_hidden)
