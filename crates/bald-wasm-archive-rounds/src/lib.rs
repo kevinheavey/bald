@@ -1,5 +1,6 @@
 //! The rounds in which archive resolution loads members.
 #![forbid(unsafe_code)]
+pub mod arrange;
 pub mod meet;
 pub mod offers;
 pub mod state;

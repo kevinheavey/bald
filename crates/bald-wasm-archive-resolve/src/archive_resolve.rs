@@ -2,6 +2,7 @@ mod steps;
 use anyhow::Result;
 use bald_wasm_archive::archive::Lazy;
 use bald_wasm_archive::archive::pending::{Pending, scoped};
+use bald_wasm_archive_rounds::arrange::{Arrangement, arrange};
 use bald_wasm_archive_rounds::meet::{Known, Learned};
 use bald_wasm_archive_rounds::rounds;
 use bald_wasm_archive_rounds::state::State;
@@ -11,8 +12,7 @@ use bald_wasm_load_order::load_order;
 use bald_wasm_object::object::Object;
 use bald_wasm_options::Options;
 use bald_wasm_reports::reports;
-use bald_wasm_resolution::comdat::reselect_comdats;
-use bald_wasm_resolution::reorder::{self, activate, permute, positions, record_suspensions, replay_definitions};
+use bald_wasm_resolution::reorder::{self, positions, record_suspensions};
 use bald_wasm_select::select::rules;
 use bald_wasm_wrap::wrap;
 use hashbrown::{HashMap, HashSet};
@@ -325,7 +325,7 @@ fn first_met(
 /// its parse order.
 fn reorder<'a>(run: &mut Run<'_, 'a>, state: &mut State<'a>, order: bald_wasm_load_order_types::Order) -> Replayed {
     let Run { opts, lto, .. } = run;
-    let State { objects, active, members, symbols, known, .. } = state;
+    let State { objects, members, symbols, known, .. } = state;
     let names = &known.names;
     let ranked = bald_wasm_symbol_ranks::Names {
         names,
@@ -362,16 +362,13 @@ fn reorder<'a>(run: &mut Run<'_, 'a>, state: &mut State<'a>, order: bald_wasm_lo
     run.report_order = order.extractions;
     // Bitcode is compiled by now, its generated objects defining its names.
     let unreached: Vec<_> = (order.unreached.into_iter()).filter(|&member| members[member].is_some()).collect();
-    activate(active, members, &unreached);
     let mut suspensions = order.suspensions;
     let mut bitcode_met = (order.bitcode_met, order.bitcode_suspensions);
     let mut first_definitions = reorder::first_definitions(symbols, &order.first_definitions);
-    // Parse starts can differ even when all objects finish in input order.
-    let rebound = (!unreached.is_empty() || !order.parse.comdats().is_sorted())
-        && reselect_comdats(objects, active, order.parse.comdats(), &mut HashSet::new());
-    let sorted = order.list.layout().is_sorted();
-    if !sorted {
-        let position = positions(order.list.layout());
+    let layout = order.list.layout();
+    let arrangement = Arrangement { parse: order.parse.comdats(), layout, unreached: &unreached };
+    if arrange(state, &arrangement, rules(opts, lto)) {
+        let position = positions(layout);
         for (object, _) in &mut first_definitions {
             *object = position[*object];
         }
@@ -381,27 +378,10 @@ fn reorder<'a>(run: &mut Run<'_, 'a>, state: &mut State<'a>, order: bald_wasm_lo
         for (object, _) in bitcode_met.0.iter_mut().flatten().filter_map(|(_, outer)| outer.as_mut()) {
             *object = position[*object];
         }
-        permute(objects, active, order.list.layout());
         for object in &mut lto.generated {
             *object = position[*object];
         }
     }
-    record_suspensions(objects, &suspensions);
-    // The table of definitions has the objects in their old order.
-    if (!sorted || rebound)
-        && let Some(slots) = &mut known.slots
-        && replay_definitions(
-            slots,
-            order.list.layout(),
-            known.learned.duplicate_definitions || rebound,
-            symbols,
-            objects,
-            active,
-            rules(opts, lto),
-        )
-        .is_none()
-    {
-        known.slots = None;
-    }
+    record_suspensions(&mut state.objects, &suspensions);
     Replayed { first_definitions, suspensions, bitcode_met, unreached }
 }

@@ -98,8 +98,8 @@ theorem in_range {calls : List WasmReorder.Call} {syms active n} (h : calls.map 
 
 /-- A table of definitions in the first files says nothing about later ones, which can come and change. -/
 theorem ahead {os os' : Slice Object} {n : Nat} {calls : List WasmReorder.Call} {w w' : Nat → Option WasmWinner.Row}
-    (h : Each (WasmWinner.Records os) w calls w') (within : ∀ c ∈ calls, c.2.1.val < n) (same_ : ∀ f < n, os'.val[f]? = os.val[f]?)
-    (start : ∀ id r, w id = some r → r.1 < n := by simp) : Each (WasmWinner.Records os') w calls w' := by
+    {clean : Prop} (h : Each (WasmMeet.Entered clean os) w calls w') (within : ∀ c ∈ calls, c.2.1.val < n) (same_ : ∀ f < n, os'.val[f]? = os.val[f]?)
+    (start : ∀ id r, w id = some r → r.1 < n := by simp) : Each (WasmMeet.Entered clean os') w calls w' := by
   induction h with
   | nil => exact .nil
   | @cons w w1 w2 c l one _ ih =>
@@ -118,8 +118,8 @@ theorem ahead {os os' : Slice Object} {n : Nat} {calls : List WasmReorder.Call} 
           have b' : WasmWinner.symbol? os'.val (WasmWinner.row c.2) = WasmWinner.symbol? os.val (WasmWinner.row c.2) := by simp only [WasmWinner.symbol?,b]
           simp only [a',b']
       · rfl
-    refine .cons (by unfold WasmWinner.Records at one ⊢; rw [counts,learned]; exact one) (ih (fun c m => within c (List.mem_cons_of_mem _ m)) ?_)
-    rcases one with ⟨_,rfl⟩ | ⟨_,rfl⟩
+    refine .cons (by unfold WasmMeet.Entered WasmWinner.Records at one ⊢; rw [counts,learned]; exact one) (ih (fun c m => within c (List.mem_cons_of_mem _ m)) ?_)
+    rcases one.1 with ⟨_,rfl⟩ | ⟨_,rfl⟩
     · intro id r e
       unfold WasmWinner.learn at e
       split at e
@@ -151,11 +151,12 @@ structure Kept (st : state.State) (os0 : List Object) (file : Nat → WasmLink.O
   last_ : st.last.1.val < os0.length → WasmActive.Holds st.members.val st.last.1.val st.last.2.val
   offers_ : List.Forall₂ (fun l (row : Slice Std.Usize) => WasmOffers.Row st.known.names (namesOf l) row.val) lazy rows
   /-- While there is a table of definitions, it has those of the recorded files. -/
-  table_ : ∀ t, st.known.slots = some t → ∃ calls : List WasmReorder.Call, Each (WasmWinner.Records (alloc.vec.Vec.deref st.objects)) (fun _ => none) calls (WasmWinner.winnerOf t) ∧
+  table_ : ∀ t, st.known.slots = some t → ∃ calls : List WasmReorder.Call, Each (WasmMeet.Entered (st.known.learned.duplicate_definitions = false) (alloc.vec.Vec.deref st.objects)) (fun _ => none) calls (WasmWinner.winnerOf t) ∧
     calls.map WasmReorder.plain = WasmReorder.callsOf st.symbols st.active.val (List.range upto)
 
 /-- The names that have numbers keep them, and no definition is recorded. -/
-def Grows (k k' : meet.Known) : Prop := k'.slots = k.slots ∧ (Made k.names → Made k'.names ∧ ∀ i z, Spells k.names i z → Spells k'.names i z)
+def Grows (k k' : meet.Known) : Prop :=
+  k'.slots = k.slots ∧ k'.learned.duplicate_definitions = k.learned.duplicate_definitions ∧ (Made k.names → Made k'.names ∧ ∀ i z, Spells k.names i z → Spells k'.names i z)
 
 /-- **What a link without bitcode asks of the steps.** The types in Rust say the rest: most steps don't get what they must not change. -/
 structure Native {S Order Done : Type} (steps : Steps S Order Done) : Prop where
@@ -178,11 +179,13 @@ variable {has : hashbrown_1.set.HashSet Str foldhash.fast.RandomState allocator_
 /-- Names may be added. -/
 theorem Kept.grow {st : state.State} {os0 file p u k h} (kept : Kept has first member eager lazy rows st os0 file p u) (grows : Grows st.known k) :
     Kept has first member eager lazy rows {st with known := k, stubs := h} os0 file p u := by
-  obtain ⟨made,later⟩ := grows.2 kept.recorded.made
+  obtain ⟨made,later⟩ := grows.2.2 kept.recorded.made
   exact ⟨kept.first_,kept.member_,kept.read_,kept.length_,kept.picked_,kept.within,⟨made,kept.recorded.sound,fun f lt => by
     obtain ⟨o,a,b,c⟩ := kept.recorded.rows f lt
     exact ⟨o,a,b,c.imp fun x e row => ⟨later _ _ row.number,row.index,row.definition,row.weak,row.grouped⟩⟩⟩,
-    kept.admitted,kept.last_,kept.offers_.imp fun _ _ r => r.later later,fun t e => kept.table_ t (by rw [← grows.1]; exact e)⟩
+    kept.admitted,kept.last_,kept.offers_.imp fun _ _ r => r.later later,fun t e => by
+      rw [show ({st with known := k, stubs := h} : state.State).known.learned.duplicate_definitions = _ from grows.2.1]
+      exact kept.table_ t (by rw [← grows.1]; exact e)⟩
 
 /-- Once its groups are decided on, an object is ready to be recorded. -/
 theorem Kept.holds {st : state.State} {os0 file p u} (kept : Kept has first member eager lazy rows st os0 file p u) {f : Nat} {o : Object} (lt : f < p)
@@ -367,9 +370,9 @@ theorem Kept.one {st st' : state.State} {os0 file} {i : Std.Usize} {c : state.Co
   simp only [deref_val] at recorded
   refine ⟨⟨kept.first_,kept.member_,kept.read_,kept.length_,kept.picked_,kept.within,recorded,kept.admitted,kept.last_,
     kept.offers_.imp fun _ _ r => r.later later,fun w' e => ?_⟩,rfl⟩
-  obtain ⟨w,e1,more,a,b⟩ := table w' e
+  obtain ⟨w,e1,more,a,less,b⟩ := table w' e
   obtain ⟨calls,a',b'⟩ := kept.table_ w e1
-  refine ⟨calls ++ more,Each.append a' a,?_⟩
+  refine ⟨calls ++ more,Each.append (WasmMeet.Each.imp (fun _ _ _ h => ⟨h.1,fun c => h.2 (less c)⟩) a') a,?_⟩
   have on := kept.admitted.all i.val (by rw [kept.length_]; exact lt)
   rw [List.map_append,b,b']
   show _ = WasmReorder.callsOf s2 st.active.val _
@@ -642,17 +645,13 @@ theorem started {objects : alloc.vec.Vec Object} {members : Std.Usize} {known : 
 /-- What the proof of the order asks of COMDAT groups, once all are decided on. -/
 theorem Kept.settled {st : state.State} {os0 file u} (kept : Kept has first member eager lazy rows st os0 file os0.length u) :
     WasmGroups.Settled st.active.val os0 st.objects.val (List.range os0.length) := by
-  obtain ⟨a,b,c⟩ := WasmGroups.settled kept.picked_ List.nodup_range
-  exact ⟨a,b,fun hj on ho => by simpa only [false_or] using c _ _ _ hj on ho⟩
+  obtain ⟨a,_,c⟩ := WasmGroups.settled kept.picked_ List.nodup_range
+  exact ⟨a,fun hj on ho => by simpa only [false_or] using c _ _ _ hj on ho⟩
 
-/-- **So what the rounds hand to the replay is what the proof of the order asks for.** -/
-theorem Kept.replays {g : WasmReplay.Setting} {st : state.State} {os0 file} (kept : Kept has first g.member g.w.eager lazy rows st os0 file os0.length os0.length)
-    (handed : WasmRounds.Handed g st.known.names st.symbols st.objects.val st.members.val rows) (first_ : ∀ f < g.w.eager, g.file f = first f)
-    (scanned : ∀ (m : Nat) l, lazy[m]? = some l → List.Forall₂ Spelled (namesOf l)
-      (((WasmReplay.seenOf (g.member m)).filter WasmReplay.isDefinition).map (·.name)))
-    (once : ∀ f, f < g.w.objects → ((WasmReplay.seenOf (g.file f)).filter WasmReplay.isDefinition).Pairwise (·.name ≠ ·.name))
-    (agree : ∀ e f, e < g.w.objects → f < g.w.objects → e ≠ f → WasmReplay.Agree (g.file e) (g.file f))
-    (apart : ∀ m m', g.place m = g.place m' → m = m') : g.Good := by
+/-- The rounds end with such a state (`rounds_right`), in the terms of the replay. -/
+theorem Kept.named {g : WasmReplay.Setting} {st : state.State} {os0 file} (kept : Kept has first g.member g.w.eager lazy rows st os0 file os0.length os0.length)
+    (handed : WasmRounds.Handed g st.known.names st.symbols st.objects.val st.members.val rows) (first_ : ∀ f < g.w.eager, g.file f = first f) :
+    Kept has first g.member g.w.eager lazy rows st os0 g.file os0.length os0.length := by
   have same_ : ∀ f < os0.length, g.file f = file f := by
     intro f lt
     by_cases e : f < g.w.eager
@@ -663,13 +662,31 @@ theorem Kept.replays {g : WasmReplay.Setting} {st : state.State} {os0 file} (kep
       obtain ⟨s,a,b⟩ := h
       rw [handed.member_,a]
       simp [b]
-  refine WasmRounds.good handed ?_ kept.admitted kept.offers_ scanned once agree apart
-  rw [kept.length_]
-  refine ⟨kept.recorded.made,kept.recorded.sound,fun f lt => ?_⟩
-  rw [same_ f lt]
-  exact kept.recorded.rows f lt
+  have early := kept.admitted.eager_
+  refine ⟨first_,fun m f h => ?_,fun f o h => ?_,kept.length_,kept.picked_,kept.within,⟨kept.recorded.made,kept.recorded.sound,fun f lt => ?_⟩,kept.admitted,kept.last_,kept.offers_,kept.table_⟩
+  · obtain ⟨_,_,b,_⟩ := kept.admitted.member m f h
+    rw [same_ f (by rw [← kept.length_]; exact (List.getElem?_eq_some_iff.mp b).1)]
+    exact kept.member_ m f h
+  · rw [same_ f (List.getElem?_eq_some_iff.mp h).1]
+    exact kept.read_ f o h
+  · rw [same_ f lt]
+    exact kept.recorded.rows f lt
+
+/-- **So what the rounds hand to the replay is what the proof of the order asks for.** -/
+theorem Kept.replays {g : WasmReplay.Setting} {st : state.State} {os0 file} (kept : Kept has first g.member g.w.eager lazy rows st os0 file os0.length os0.length)
+    (handed : WasmRounds.Handed g st.known.names st.symbols st.objects.val st.members.val rows) (first_ : ∀ f < g.w.eager, g.file f = first f)
+    (scanned : ∀ (m : Nat) l, lazy[m]? = some l → List.Forall₂ Spelled (namesOf l)
+      (((WasmReplay.seenOf (g.member m)).filter WasmReplay.isDefinition).map (·.name)))
+    (once : ∀ f, f < g.w.objects → ((WasmReplay.seenOf (g.file f)).filter WasmReplay.isDefinition).Pairwise (·.name ≠ ·.name))
+    (agree : ∀ e f, e < g.w.objects → f < g.w.objects → e ≠ f → WasmReplay.Agree (g.file e) (g.file f))
+    (apart : ∀ m m', g.place m = g.place m' → m = m') : g.Good := by
+  have kept := kept.named handed first_
+  have recorded := kept.recorded
+  rw [← kept.length_] at recorded
+  exact WasmRounds.good handed recorded kept.admitted kept.offers_ scanned once agree apart
 
 #print axioms started
+#print axioms Kept.named
 #print axioms Kept.settled
 #print axioms Kept.replays
 #print axioms Kept.select

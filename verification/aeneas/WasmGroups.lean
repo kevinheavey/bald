@@ -653,7 +653,6 @@ def Has (active : List Bool) (os : List Object) (i : Nat) (z : Str) : Prop := ac
 /-- What becomes of the objects when they are asked in some order. -/
 structure Settled (active : List Bool) (os os' : List Object) (order : List Nat) : Prop where
   length : os'.length = os.length
-  others : ∀ i, i ∉ order ∨ active[i]? ≠ some true → os'[i]? = os[i]?
   object : ∀ {k i : Nat} {o' : Object}, order[k]? = some i → active[i]? = some true → os'[i]? = some o' → ∃ o, os[i]? = some o ∧ Same o o' ∧ Marked o' ∧
     (∀ p : Place, p.1 ≠ .Custom → (lostOf o p).isSome = true → (lostOf o' p).isSome = true) ∧ Alone o o' ∧
     ∃ f : Str → Bool, o'.comdats.val = (o.comdats.val.map fun c => {c with discarded := f c.«name»}) ∧
@@ -867,8 +866,8 @@ say so. -/
 theorem groups_right {os os' : Slice Object} {active : Slice Bool} {selected selected'} {has} (sets : Sets has)
     (run : comdat.select_comdats os active selected = ok (os',selected')) (size : active.val.length = os.val.length)
     (tidy : ∀ o ∈ os.val, Tidy o) (fresh : ∀ z, ¬has selected z) : Settled active.val os.val os'.val (List.range os.val.length) := by
-  obtain ⟨a,b,c⟩ := settled (objects_exact sets run size tidy) List.nodup_range
-  exact ⟨a,b,fun hj on ho => by simpa only [fresh,false_or] using c _ _ _ hj on ho⟩
+  obtain ⟨a,_,c⟩ := settled (objects_exact sets run size tidy) List.nodup_range
+  exact ⟨a,fun hj on ho => by simpa only [fresh,false_or] using c _ _ _ hj on ho⟩
 
 /-- An object after its groups were decided on: exactly the members of its groups are marked as grouped, if none was before. -/
 structure Grouped (o o' : Object) : Prop where
@@ -891,45 +890,46 @@ theorem grouped_right {os os' : Slice Object} {active : Slice Bool} {selected se
   rw [same_.members]; exact mp
 
 theorem again {o o' : Object} {selected selected' b} {has} (sets : Sets has) (tidy : Tidy o) (before : Marked o)
-    (run : comdat.reselect o selected = ok (b,o',selected')) : Takes (has selected) o o' (has selected') := by
+    (run : comdat.reselect o selected = ok (b,o',selected')) : Takes (has selected) o o' (has selected') ∧ (b = false → o' = o) := by
   unfold comdat.reselect at run
   obtain ⟨⟨s,b2⟩,d,run⟩ := bind_ok.mp run
   have := same d
   simp only [alloc.vec.Vec.deref_mut,Prod.mk.injEq] at this
   obtain ⟨rfl,rfl⟩ := this
   obtain ⟨⟨ch,s1,sel'⟩,choose,run⟩ := bind_ok.mp run
-  rcases tested run with ⟨_,run⟩ | ⟨quiet,run⟩
+  rcases tested run with ⟨yes,run⟩ | ⟨quiet,run⟩
   · obtain ⟨x',mark,run⟩ := bind_ok.mp run
     have := same run
     simp only [Prod.mk.injEq] at this
     obtain ⟨rfl,rfl,rfl⟩ := this
-    exact taken sets tidy choose rfl rfl rfl mark
+    exact ⟨taken sets tidy choose rfl rfl rfl mark,fun no => by rw [no] at yes; cases yes⟩
   · have := same run
     simp only [Prod.mk.injEq] at this
     obtain ⟨rfl,rfl,rfl⟩ := this
     obtain ⟨through,still⟩ := choose_exact sets choose
     cases still (by simpa using quiet)
     obtain ⟨a,d⟩ := chosen through tidy.names
-    exact ⟨a,rfl,d,before,fun _ _ h => h,fun _ _ _ => rfl⟩
+    exact ⟨⟨a,rfl,d,before,fun _ _ h => h,fun _ _ _ => rfl⟩,fun _ => rfl⟩
 
-/-- **The same when Bald selects again** in another order, that in which wasm-ld parses the files. -/
+/-- **The same when Bald selects again** in another order, that in which wasm-ld parses the files. It says whether anything changed. -/
 theorem regroups_right {os os' : Slice Object} {active : Slice Bool} {parse : Slice Std.Usize} {selected selected' b} {has} (sets : Sets has)
     (run : comdat.reselect_comdats os active parse selected = ok (b,os',selected')) (tidy : ∀ o ∈ os.val, Tidy o)
     (before : ∀ (i : Nat) o, active.val[i]? = some true → os.val[i]? = some o → Marked o) (once : (parse.val.map (·.val)).Nodup)
-    (fresh : ∀ z, ¬has selected z) : Settled active.val os.val os'.val (parse.val.map (·.val)) := by
-  suffices h : Each (Next active.val) (os.val,has selected) (parse.val.map (·.val)) (os'.val,has selected') by
-    obtain ⟨a,b,c⟩ := settled h once
-    exact ⟨a,b,fun hj on ho => by simpa only [fresh,false_or] using c _ _ _ hj on ho⟩
+    (fresh : ∀ z, ¬has selected z) : Settled active.val os.val os'.val (parse.val.map (·.val)) ∧ (b = false → os' = os) := by
+  suffices h : Each (Next active.val) (os.val,has selected) (parse.val.map (·.val)) (os'.val,has selected') ∧ (b = false → os' = os) by
+    obtain ⟨h,quiet⟩ := h
+    obtain ⟨a,_,c⟩ := settled h once
+    exact ⟨⟨a,fun hj on ho => by simpa only [fresh,false_or] using c _ _ _ hj on ho⟩,quiet⟩
   unfold comdat.reselect_comdats at run
   obtain ⟨it,into_,run⟩ := bind_ok.mp run
   have : it = ⟨parse,0⟩ := by simpa [SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter,eq_comm] using into_
   subst this
   unfold comdat.reselect_comdats_loop at run
   refine PartialLoop.returns (inv := fun x => x.1.slice = parse ∧ Each (Next active.val) (os.val,has selected) ((parse.val.take x.1.i).map (·.val))
-      (x.2.1.val,has x.2.2.1)) (post := fun r => Each (Next active.val) (os.val,has selected) (parse.val.map (·.val)) (r.2.1.val,has r.2.2)) ?_
-    ⟨rfl,by simpa using Each.nil⟩ run
-  rintro ⟨it,ms,sel,ch⟩ r ⟨rfl,sofar⟩ one
-  simp only at sofar one
+      (x.2.1.val,has x.2.2.1) ∧ (x.2.2.2 = false → x.2.1 = os)) (post := fun r => Each (Next active.val) (os.val,has selected) (parse.val.map (·.val)) (r.2.1.val,has r.2.2) ∧
+      (r.1 = false → r.2.1 = os)) ?_ ⟨rfl,by simpa using Each.nil,fun _ => rfl⟩ run
+  rintro ⟨it,ms,sel,ch⟩ r ⟨rfl,sofar,quiet⟩ one
+  simp only at sofar quiet one
   unfold comdat.reselect_comdats_loop.body at one
   obtain ⟨⟨o,it'⟩,next,one⟩ := bind_ok.mp one
   obtain ⟨slice_,none_,some_⟩ := PartialLoop.next_element _ next
@@ -938,7 +938,7 @@ theorem regroups_right {os os' : Slice Object} {active : Slice Bool} {parse : Sl
   | none =>
     cases same one
     rw [List.take_of_length_le (none_ rfl).1] at sofar
-    exact sofar
+    exact ⟨sofar,quiet⟩
   | some i =>
     obtain ⟨at_,step_⟩ := some_ i rfl
     have so : ((it.slice.val.take it'.i).map (·.val)) = (it.slice.val.take it.i).map (·.val) ++ [i.val] := by
@@ -960,14 +960,23 @@ theorem regroups_right {os os' : Slice Object} {active : Slice Bool} {parse : Sl
       obtain ⟨here,put⟩ := index_mut_slice got
       rw [on] at on_
       have here' := still.symm.trans here
-      refine ⟨slice_,?_⟩
-      simp only [so]
-      refine sofar.snoc ?_
-      unfold Next
-      rw [ite_eq_left on_]
-      exact ⟨o1,o2,here,put o2,again sets (tidy o1 (List.mem_of_getElem? here')) (before _ _ on_ here') redo⟩
+      obtain ⟨takes,silent⟩ := again sets (tidy o1 (List.mem_of_getElem? here')) (before _ _ on_ here') redo
+      refine ⟨slice_,?_,fun none_ => ?_⟩
+      · simp only [so]
+        refine sofar.snoc ?_
+        unfold Next
+        rw [ite_eq_left on_]
+        exact ⟨o1,o2,here,put o2,takes⟩
+      · simp only [Bool.or_eq_false_iff] at none_
+        have e := silent none_.2
+        subst e
+        have : back o2 = ms := by
+          refine Slice.eq_iff _ _ |>.mpr ?_
+          rw [put,set_there here]
+        simp only [this]
+        exact quiet none_.1
     · cases same one
-      refine ⟨slice_,?_⟩
+      refine ⟨slice_,?_,quiet⟩
       simp only [so]
       refine sofar.snoc ?_
       unfold Next

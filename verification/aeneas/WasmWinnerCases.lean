@@ -304,4 +304,23 @@ def StepsLast : Option (Nat × Nat) := result (do let st ← begin_ [object 0#u3
 /-- No object is recorded yet. -/
 def StepsNew : Option Nat := result (begin_ [object 0#u32]) (·.processed.val)
 
+/-! Arranging the objects. -/
+
+def ArrangeSorted : Option Bool := result (arrange.sorted (slice [0#usize,1#usize])) id
+
+/-- Two objects change places. Both define the name weakly, and the first has it. -/
+def moved (twice : Bool) : Option (List Nat) :=
+  (result (do
+    let st ← begin_ [object 1#u32,object 1#u32]
+    let table := some (vec [some (toStr "a",(0#usize,0#usize))])
+    arrange.arrange {st with
+      symbols := ⟨vec [global 0#u32 true,global 0#u32 true],vec [(0#u32,1#u32),(1#u32,2#u32)]⟩
+      known := {st.known with slots := table, learned := {st.known.learned with duplicate_definitions := twice}}}
+      ⟨slice [0#usize,1#usize],slice [1#usize,0#usize],slice []⟩ rules)
+    fun r => r.2.known.slots.map fun t => t.val.filterMap fun e => e.map (·.2.1.val)).join
+/-- Its definition goes with it. -/
+def ArrangeMoves := moved false
+/-- If the name was defined twice, the object that comes first now gets it. -/
+def ArrangeAgain := moved true
+
 end WasmWinnerCases

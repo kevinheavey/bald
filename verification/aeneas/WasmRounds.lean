@@ -41,8 +41,8 @@ theorem Recorded.next {file} {t t' : Syms} {mt : meet.Meeting} {m m' : meet.Know
     (offered : ∀ ids, mt.provided = some ids → o.comdats.val = [] ∧
       List.Forall₂ (fun z (i : Std.Usize) => Spells m.names i.val z) (WasmMeet.definedFrom o 0) ids.val) :
     Recorded file m'.names t' mt.objects.val (mt.object.val+1) ∧ (∀ i z, Spells m.names i z → Spells m'.names i z) ∧ (∀ g : Nat, g ≠ mt.object.val → symsOf t' g = symsOf t g) ∧
-      ∀ w', m'.slots = some w' → ∃ w, m.slots = some w ∧ ∃ calls : List WasmReorder.Call, WasmWinner.Each (WasmWinner.Records mt.objects) (WasmWinner.winnerOf w) calls (WasmWinner.winnerOf w') ∧
-        calls.map WasmReorder.plain = (symsOf t' mt.object.val).filterMap (WasmReorder.callOf mt.object.val) := by
+      ∀ w', m'.slots = some w' → ∃ w, m.slots = some w ∧ ∃ calls : List WasmReorder.Call, WasmWinner.Each (WasmMeet.Entered (m'.learned.duplicate_definitions = false) mt.objects) (WasmWinner.winnerOf w) calls (WasmWinner.winnerOf w') ∧
+        (m'.learned.duplicate_definitions = false → m.learned.duplicate_definitions = false) ∧ calls.map WasmReorder.plain = (symsOf t' mt.object.val).filterMap (WasmReorder.callOf mt.object.val) := by
   obtain ⟨rows,others,made,later,sound,table⟩ := WasmMeet.met_exact run ho native (fun g _ => h.sound g) room h.made few offered
   refine ⟨⟨made,sound,fun f lt => ?_⟩,later,others,table⟩
   rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ lt) with l | rfl
