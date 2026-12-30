@@ -19,7 +19,7 @@ theorem Near.frame {T : Nat → Prop} {w : Want} {now next : Slice Std.U8} (h : 
 
 /-- Bald only goes on after a refused field if it has noted an error. -/
 def Refuses (asks : section.Link L N E) (link : L) (Noted : Prop) (r : bald_macho_types.RelocationInfo) (at_ : Option Std.U64) : Prop :=
-  ∀ now e, ∃ y, asks.refuse link now r at_ e = ok (y,now) ∧ (y = .Ok () → Noted)
+  ∀ now e, Unreached Noted (asks.refuse link now r at_ e) ∨ ∃ y, asks.refuse link now r at_ e = ok (y,now) ∧ (y = .Ok () → Noted)
 
 /-- The field and the state afterwards, on either architecture. -/
 def filled (arm : Bool) (find : Names N E) (sites : section.Sites T N E) (now : Slice Std.U8) (f : Fixup) (names : N) (index : Std.Usize)
@@ -42,7 +42,8 @@ theorem single_meets {a : Std.I64} {f : Fixup} {names : N} (alone : x.pairing = 
     (own : ∀ j, Own (!arm) f j → w.touches j) (eight : f.kind.val = 11 → f.width.val = 8) (four : 4 ≤ f.width.val)
     (goes : ∀ now v, Kept v → now.val.length = data.val.length →
       (∀ j, w.touches j → (bytes now.val).data[j]? = (bytes data.val).data[j]?) →
-      ∃ y next v', filled arm find sites now f names x.index v = ok (y,next,v') ∧ Kept v' ∧ Does now next y (w.out (bytes now.val))) :
+      ∃ y next v', filled arm find sites now f names x.index v = ok (y,next,v') ∧ Kept v' ∧
+        ((∃ e, y = .Err e) ∨ Does now next y (w.out (bytes now.val)))) :
     Meets (one arm find asks link sites place) Kept Noted data x w := by
   intro now v kept size fresh
   have start : one arm find asks link sites place now v x = section.single arm find asks sites now link v x.index x.reloc a place := by
@@ -51,7 +52,7 @@ theorem single_meets {a : Std.I64} {f : Fixup} {names : N} (alone : x.pairing = 
   obtain ⟨r,checked⟩ := checks
   cases r with
   | Err e =>
-    refine ⟨.Err e,now,v,?_,kept,nofun⟩
+    refine .inr ⟨.Err e,now,v,?_,kept,nofun⟩
     simp only [section.single,checked,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from,bind_tc_ok]
   | Ok u =>
@@ -75,10 +76,11 @@ theorem single_meets {a : Std.I64} {f : Fixup} {names : N} (alone : x.pairing = 
         cases y' <;> rfl
     rw [same]
     cases y with
-    | Ok _ => exact ⟨.Ok (),next,v₂,rfl,kept₂,fun _ => .inr does⟩
+    | Ok _ => exact .inr ⟨.Ok (),next,v₂,rfl,kept₂,fun _ => .inr (does.resolve_left nofun)⟩
     | Err e =>
-      obtain ⟨r,said,noted⟩ := refuses next e
-      exact ⟨r,next,v₂,by simp only [said,bind_ok,uncurry],kept₂,fun h => .inl ⟨noted h,Near.frame near own⟩⟩
+      rcases refuses next e with ⟨no,failed⟩ | ⟨r,said,noted⟩
+      · exact .inl ⟨no,by simp [failed]⟩
+      exact .inr ⟨r,next,v₂,by simp only [said,bind_ok,uncurry],kept₂,fun h => .inl ⟨noted h,Near.frame near own⟩⟩
 
 theorem pair_meets {a : Std.I64} {m : bald_macho_types.RelocationInfo} {p n : Std.Usize} {names : N} (paired : x.pairing = .Subtrahend (some m))
     (added : (if arm then PairedRelocation.addend x else ok 0#i64) = ok a)
@@ -96,18 +98,20 @@ theorem pair_meets {a : Std.I64} {m : bald_macho_types.RelocationInfo} {p n : St
     unfold one; simp only [added,paired,bind_ok]
   rw [start]
   rcases goes with ⟨e,ends⟩ | ⟨ends,behind,given,goes⟩
-  · refine ⟨.Err e,now,v,?_,kept,nofun⟩
+  · refine .inr ⟨.Err e,now,v,?_,kept,nofun⟩
     simp only [section.pair,ends,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from,bind_tc_ok,uncurry]
   · obtain ⟨y,next,run,does⟩ := goes now size fresh
     have near := difference_near (find := find) now p n ends a behind names _ run
     cases y with
     | Ok _ =>
-      refine ⟨.Ok (),next,v,?_,kept,fun _ => .inr does⟩
+      refine .inr ⟨.Ok (),next,v,?_,kept,fun _ => .inr does⟩
       simp only [section.pair,given,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,second,at_,width,uncurry,run]
     | Err e =>
-      obtain ⟨r,said,noted⟩ := refuses next e
-      refine ⟨r,next,v,?_,kept,fun h => .inl ⟨noted h,Near.frame near own⟩⟩
+      rcases refuses next e with ⟨no,failed⟩ | ⟨r,said,noted⟩
+      · refine .inl ⟨no,?_⟩
+        simp only [section.pair,given,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,second,at_,width,uncurry,run,failed,bind_fail]
+      refine .inr ⟨r,next,v,?_,kept,fun h => .inl ⟨noted h,Near.frame near own⟩⟩
       simp only [section.pair,given,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,second,at_,width,uncurry,run,said]
 
 #print axioms single_meets

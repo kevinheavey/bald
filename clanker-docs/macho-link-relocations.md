@@ -65,6 +65,7 @@ and turns a refusal into its message.
 | [`arm64_selector`, `x64_selector`](../verification/aeneas/MachoRelocSelector.lean) | both | A call of `_objc_msgSend$...` is a call of a symbol at its stub, which is how the reference defines it |
 | [`difference_symbol`, `difference_section`](../verification/aeneas/MachoRelocDifference.lean) | `difference::store` | A SUBTRACTOR and its UNSIGNED, on both architectures |
 | [`table_is`](../verification/aeneas/MachoRelocTable.lean) | `section::apply` | All relocations of a section, one after another in place, leave the bytes that the claim computes from the object file, or an error is reported |
+| [`apply_is`](../verification/aeneas/MachoRelocApply.lean) | `apply_relocs` | The same for the function that a link calls, given what its tables have for each relocation (`Ready`). `symbol_law` and the laws below give that |
 | [`arm_near`, `x64_near`, `difference_near`](../verification/aeneas/MachoRelocNear.lean) | each of the above | A relocation touches only its own bytes, also if it is refused |
 | [`new_is`](../verification/aeneas/MachoRelocSites.lean) | `Site::new` | Remembering the last symbol changes no answer |
 | [`known_symbol`, `known_section`, `known_own`](../verification/aeneas/MachoKnown.lean) | `KnownAddresses` | An address from the table is the one that `reloc_target` finds, if the table has the places of sections and names |
@@ -75,7 +76,8 @@ and turns a refusal into its message.
 | [`symbol_is`](../verification/aeneas/MachoTargets.lean) | `reloc_target` | A symbol's address is that of the definition that the reference's `home` finds, and Bald refuses a symbol without one |
 | [`section_is`, `start_is`, `literal_is`, `own_is`, `ends_symbols`](../verification/aeneas/MachoTargets.lean) | `bald-macho-reloc-target` | Where a section went and was, when a place in a divided section is refused, and that an unwind record names its own file's copy |
 
-Both sides refuse the same relocations, unless a point below says otherwise. The theorems
+Both sides refuse the same relocations, unless a point below says otherwise. Bald notes a value that doesn't fit its field and goes on, to report all of them in the end. A theorem is
+about a link of which it is known beforehand whether that happens (`Noted`). If it doesn't, the place that notes it is never reached (`Unreached`). The theorems
 assume what other code ensures:
 
 - Addresses are below 2^62. The reader has checked that a field is in its section and that
@@ -119,8 +121,9 @@ same in both if they agree about each address that it asks for.
 
 These parts have no theorem:
 
-- That each answer of `SectionLink` and `SectionSites` is what `table_is` needs (`Item`), from the theorems above. A refused
-  relocation has to be reported in the end, and `route` writes thunks through a raw pointer.
+- That `Ready` holds for each relocation of a link: the step from Bald's tables to the claim's `Context`. [MachoLinkBaldPlaces](../verification/MachoLinkBaldPlaces.lean)
+  starts it.
+- That `route`, which writes thunks through a raw pointer, answers with a thunk for that target.
 - Who fills in the tables. `KnownAddresses::new` works in threads.
 - `dtrace` follows a rule about names, and `arm::apply` is for 32-bit ARM. The reference has neither.
   [MachoBranch](../verification/aeneas/MachoBranch.lean) covers the ARM branches.

@@ -460,7 +460,7 @@ fn refusal(
         Failure::Overflow(_) if kind == ARM64_RELOC_POINTER_TO_GOT => return overflow("POINTER_TO_GOT".into()),
         Failure::Overflow(_) => return overflow("ADRP target".into()),
         Failure::Misaligned(unit) => {
-            anyhow!("{name}: {}-bit LDR/STR at {place:#x} is not {unit}-byte aligned", 8 * unit)
+            anyhow!("{name}: {}-bit LDR/STR at {place:#x} is not {unit}-byte aligned", 8 * u64::from(unit))
         }
         Failure::NotLoad if arm64 => anyhow!("{name}: GOT or TLV load at {place:#x} is not a 64-bit LDR"),
         Failure::NotLoad if kind == X86_64_RELOC_TLV => anyhow!("{name}: TLV reloc requires MOVQ instruction"),

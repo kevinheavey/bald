@@ -13,12 +13,14 @@ set_option linter.unusedSimpArgs false
 
 variable {N E : Type} {find : Names N E} {names : N}
 
-/-- Bald's answers about the first end, symbol `i`, which is at `address`. -/
-structure Minuend (find : Names N E) (names : N) (c : Context) (i : Nat) (address : Std.U64) : Prop where
+/-- Bald's answers about the first end, symbol `i`, which is at `address`. `other` is where another string leads that an offset reaches. In a
+difference the offset can also count from the field, which lies `behind` the second end. -/
+structure Minuend (find : Names N E) (names : N) (c : Context) (i : Nat) (behind : Int) (other : Int → Option Int) (address : Std.U64) : Prop where
   plain : find.section names = ok none
   known : ∃ d, c.symbol i = some d ∧ d.descriptor = false ∧ (d.home = .image address.val ∨ d.home = .constant address.val ∧ ∀ a, c.apart i a = none)
-  apart : ∀ a : Std.I64, a ≠ 0#i64 → ∃ o, find.apart names a = ok o ∧ o.map (fun u => (u.val : Int)) = c.apart i a.val
-  start : c.apart i 0 = none
+  raw : ∀ a : Std.I64, a ≠ 0#i64 → ∃ o, find.apart names a = ok o ∧ o.map (fun u => (u.val : Int)) = other a.val
+  start : other 0 = none
+  apart : ∀ a, c.apart i a = if (other a).isSome then (other (a+behind)).map (·-behind) else none
 
 /-- The second end is at `from_`, and its section, if it names one, is at `input` in the object file. -/
 def Subtrahend (c : Context) (from_ : MachoLink.Target) (address input : Std.U64) : Prop :=
@@ -26,9 +28,9 @@ def Subtrahend (c : Context) (from_ : MachoLink.Target) (address input : Std.U64
   | .symbol j => input = 0#u64 ∧ c.place (.symbol j) 0 = .ok address.val
   | .section_ j => c.start j = input.val ∧ c.place (.section_ j) (c.start j) = .ok address.val
 
-theorem apart_is {c : Context} {i : Nat} {address : Std.U64} (to_ : Minuend find names c i address) (a : Std.I128)
+theorem apart_is {c : Context} {i : Nat} {back : Int} {other : Int → Option Int} {address : Std.U64} (to_ : Minuend find names c i back other address) (a : Std.I128)
     (fits : -2 ^ 63 ≤ a.val ∧ a.val < 2 ^ 63) :
-    ∃ o, difference.apart find a names = ok o ∧ o.map (fun u => (u.val : Int)) = c.apart i a.val := by
+    ∃ o, difference.apart find a names = ok o ∧ o.map (fun u => (u.val : Int)) = other a.val := by
   have lo : (core.convert.num.FromI128I64.from core.num.I64.MIN).val = -9223372036854775808 := by decide
   have hi : (core.convert.num.FromI128I64.from core.num.I64.MAX).val = 9223372036854775807 := by decide
   have below : ¬a < core.convert.num.FromI128I64.from core.num.I64.MIN := by
@@ -42,22 +44,22 @@ theorem apart_is {c : Context} {i : Nat} {address : Std.U64} (to_ : Minuend find
       change (a.bv.signExtend 64).toInt = a.bv.toInt
       have fits : -2 ^ 63 ≤ a.bv.toInt ∧ a.bv.toInt < 2 ^ 63 := fits
       rw [BitVec.toInt_signExtend,Int.bmod_eq_of_le (by norm_num; omega) (by norm_num; omega)]
-    obtain ⟨o,found,is⟩ := to_.apart (IScalar.cast .I64 a) (fun h => zero (IScalar.eq_of_val_eq (by
+    obtain ⟨o,found,is⟩ := to_.raw (IScalar.cast .I64 a) (fun h => zero (IScalar.eq_of_val_eq (by
       have := congrArg IScalar.val h; rw [cut] at this; exact this)))
     rw [cut] at is
     exact ⟨o,by simp only [difference.apart,zero,below,above,ite_false,lift,bind_ok,found],is⟩
 
 /-- Bald looks in another string only if both readings of the field leave the
 symbol's own. -/
-theorem elsewhere_is {c : Context} {i : Nat} {address : Std.U64} (to_ : Minuend find names c i address) (a behind : Std.I128)
+theorem elsewhere_is {c : Context} {i : Nat} {behind : Std.I128} {other : Int → Option Int} {address : Std.U64}
+    (to_ : Minuend find names c i behind.val other address) (a : Std.I128)
     (near : -2 ^ 63 ≤ a.val ∧ a.val < 2 ^ 63) (back : 0 ≤ behind.val ∧ a.val + behind.val < 2 ^ 63) :
-    ∃ o, difference.elsewhere find a behind names = ok o ∧ o.map (fun u => (u.val : Int)) =
-      if behind.val = 0 ∨ (c.apart i a.val).isSome then c.apart i (a.val + behind.val) else none := by
+    ∃ o, difference.elsewhere find a behind names = ok o ∧ o.map (fun u => (u.val : Int)-behind.val) = c.apart i a.val := by
   obtain ⟨b,p,p',vb⟩ := WideInts.plus a behind rfl rfl (by omega)
   obtain ⟨o1,first,is1⟩ := apart_is to_ b (by omega)
   obtain ⟨o2,second,is2⟩ := apart_is to_ a near
   rw [vb] at is1
-  rw [← is1,← is2]
+  rw [to_.apart,← is1,← is2]
   cases o1 with
   | none =>
     exact ⟨none,by follow [difference.elsewhere,p,p',first,core.option.Try.branch,core.option.FromResidual.from_residual],by simp⟩
@@ -65,12 +67,16 @@ theorem elsewhere_is {c : Context} {i : Nat} {address : Std.U64} (to_ : Minuend 
     by_cases zero : behind = 0#i128
     · subst zero
       exact ⟨some v,by follow [difference.elsewhere,p,p',first,core.option.Try.branch,bne_self_eq_false],by
-        rw [ite_eq_left (.inl rfl)]⟩
-    · have other : behind.val ≠ 0 := fun h => zero (IScalar.eq_of_val_eq h)
-      have test : (behind != 0#i128) = true := bne_iff_ne.mpr zero
+        have : a = b := IScalar.eq_of_val_eq (by rw [vb]; simp)
+        subst this
+        rw [first] at second
+        have : o2 = some v := by simpa using second.symm
+        subst this
+        simp⟩
+    · have test : (behind != 0#i128) = true := bne_iff_ne.mpr zero
       cases o2 with
       | none =>
-        exact ⟨none,by follow [difference.elsewhere,p,p',first,core.option.Try.branch,test,second,core.option.Option.is_none],by simp [other]⟩
+        exact ⟨none,by follow [difference.elsewhere,p,p',first,core.option.Try.branch,test,second,core.option.Option.is_none],by simp⟩
       | some w =>
         exact ⟨some v,by follow [difference.elsewhere,p,p',first,core.option.Try.branch,test,second,core.option.Option.is_none],by simp⟩
 
@@ -80,11 +86,10 @@ def sum (stored explicit : Std.I64) (ends : difference.Ends) : Int := stored.val
 private theorem ranges (a : Std.I64) (u : Std.U64) : -2 ^ 63 ≤ a.val ∧ a.val < 2 ^ 63 ∧ 0 ≤ (u.val : Int) ∧ (u.val : Int) < 2 ^ 64 := by
   exact ⟨a.bv.le_toInt,a.bv.toInt_lt,Int.natCast_nonneg _,small64 u⟩
 
-/-- Without a second string in play, the reference's difference. -/
-theorem ends_symbol {c : Context} {i : Nat} {ends : difference.Ends} (to_ : Minuend find names c i ends.to) (stored explicit : Std.I64)
-    (behind : Std.I128) (near : -2 ^ 63 ≤ sum stored explicit ends ∧ sum stored explicit ends < 2 ^ 63)
-    (back : 0 ≤ behind.val ∧ sum stored explicit ends + behind.val < 2 ^ 63)
-    (settled : behind.val = 0 ∨ c.apart i (sum stored explicit ends) = none) :
+/-- The claim's difference. -/
+theorem ends_symbol {c : Context} {i : Nat} {behind : Std.I128} {other : Int → Option Int} {ends : difference.Ends}
+    (to_ : Minuend find names c i behind.val other ends.to) (stored explicit : Std.I64) (near : -2 ^ 63 ≤ sum stored explicit ends ∧ sum stored explicit ends < 2 ^ 63)
+    (back : 0 ≤ behind.val ∧ sum stored explicit ends + behind.val < 2 ^ 63) :
     ∃ y, difference.value find stored ends explicit behind names = ok y ∧
       Exact y (c.place (.symbol i) (sum stored explicit ends) >>= fun t => .ok (t - ends.from.val)) := by
   obtain ⟨d,known,ordinary,home⟩ := to_.known
@@ -97,7 +102,7 @@ theorem ends_symbol {c : Context} {i : Nat} {ends : difference.Ends} (to_ : Minu
     (a := stored.val) (b := explicit.val) (by simp) (by simp) (by omega)
   obtain ⟨a,p2,p2',va⟩ := WideInts.plus x _ vx vi (by omega)
   change a.val = sum stored explicit ends at va
-  obtain ⟨o,found,is⟩ := elsewhere_is to_ a behind (va ▸ near) (va ▸ back)
+  obtain ⟨o,found,is⟩ := elsewhere_is to_ a (va ▸ near) (va ▸ back)
   rw [va] at is
   have placed : c.place (.symbol i) (sum stored explicit ends) = .ok ((c.apart i (sum stored explicit ends)).getD (ends.to.val + sum stored explicit ends)) := by
     rcases home with home | ⟨home,none_⟩
@@ -106,54 +111,17 @@ theorem ends_symbol {c : Context} {i : Nat} {ends : difference.Ends} (to_ : Minu
   rw [placed]
   cases o with
   | none =>
-    have none_ : c.apart i (sum stored explicit ends) = none := by
-      rcases settled with zero | h
-      · rw [ite_eq_left (.inl zero),zero,Int.add_zero] at is; exact is.symm
-      · exact h
+    have none_ : c.apart i (sum stored explicit ends) = none := is.symm
     obtain ⟨m,p3,p3',vm⟩ := WideInts.plus _ a vt va (by omega)
     obtain ⟨n,p4,p4',vn⟩ := WideInts.minus m _ vm vf (by omega)
     refine ⟨_,by follow [difference.value,p1,p1',p2,p2',to_.plain,found,p3,p3',p4,p4'],⟨n,rfl,?_⟩,?_⟩ <;>
       rw [none_] <;> simp only [Option.getD_none] <;> omega
   | some t =>
     obtain ⟨vs,_,_⟩ := WideInts.nat64 t
-    have zero : behind.val = 0 := by
-      rcases settled with zero | h
-      · exact zero
-      · rw [h] at is
-        by_contra other
-        simp [other] at is
-    rw [ite_eq_left (.inl zero),zero,Int.add_zero] at is
-    obtain ⟨m,p3,p3',vm⟩ := WideInts.minus _ behind vs zero (by omega)
+    obtain ⟨m,p3,p3',vm⟩ := WideInts.minus _ behind vs rfl (by omega)
     obtain ⟨n,p4,p4',vn⟩ := WideInts.minus m _ vm vf (by omega)
     refine ⟨_,by follow [difference.value,p1,p1',p2,p2',to_.plain,found,p3,p3',p4,p4'],⟨n,rfl,?_⟩,?_⟩ <;>
       rw [← is] <;> simp only [Option.map_some,Option.getD_some] <;> omega
-
-/-- Where both readings leave the string, the field counts from its own place:
-`behind` past the second end. -/
-theorem value_retargeted {c : Context} {i : Nat} {ends : difference.Ends} (to_ : Minuend find names c i ends.to) (stored explicit : Std.I64)
-    (behind : Std.I128) (near : -2 ^ 63 ≤ sum stored explicit ends ∧ sum stored explicit ends < 2 ^ 63)
-    (back : 0 ≤ behind.val ∧ sum stored explicit ends + behind.val < 2 ^ 63)
-    (leaves : (c.apart i (sum stored explicit ends)).isSome) {t : Int}
-    (there : c.apart i (sum stored explicit ends + behind.val) = some t) :
-    ∃ v, difference.value find stored ends explicit behind names = ok (.Ok v) ∧ ends.from.val + behind.val + v.val = t := by
-  obtain ⟨vf,_,_⟩ := WideInts.nat64 ends.from
-  obtain ⟨vi,_,_⟩ := WideInts.nat64 ends.from_input
-  obtain ⟨a1,a2,_,_⟩ := ranges stored ends.to
-  obtain ⟨a3,a4,_,_⟩ := ranges explicit ends.to
-  obtain ⟨x,p1,p1',vx⟩ := WideInts.plus (core.convert.num.FromI128I64.from stored) (core.convert.num.FromI128I64.from explicit)
-    (a := stored.val) (b := explicit.val) (by simp) (by simp) (by omega)
-  obtain ⟨a,p2,p2',va⟩ := WideInts.plus x _ vx vi (by omega)
-  change a.val = sum stored explicit ends at va
-  obtain ⟨o,found,is⟩ := elsewhere_is to_ a behind (va ▸ near) (va ▸ back)
-  rw [va,ite_eq_left (.inr leaves),there] at is
-  cases o with
-  | none => cases is
-  | some u =>
-    have is : (u.val : Int) = t := Option.some.inj is
-    obtain ⟨vs,_,_⟩ := WideInts.nat64 u
-    obtain ⟨m,p3,p3',vm⟩ := WideInts.minus _ behind vs rfl (by omega)
-    obtain ⟨n,p4,p4',vn⟩ := WideInts.minus m _ vm vf (by omega)
-    exact ⟨n,by follow [difference.value,p1,p1',p2,p2',to_.plain,found,p3,p3',p4,p4'],by omega⟩
 
 /-- A first end in a section, whose address in the object file is in the field. -/
 theorem ends_section {c : Context} {i : Nat} {base : Std.U64} {ends : difference.Ends} (sec : Section find names c i base)
@@ -347,21 +315,18 @@ theorem follows {c : Context} {s : Site} {out : Slice Std.U8} {p w : Std.Usize} 
       rw [test]
       exact fills
 
-/-- The difference from a symbol or a section to a symbol. Bald reads the field
-in another way only if it leaves the symbol's own string and the place of the
-field lies past the second end; see `value_retargeted`. -/
+/-- The difference from a symbol or a section to a symbol. -/
 theorem difference_symbol {c : Context} {s : Site} {i : Nat} {out : Slice Std.U8} {p w : Std.Usize} {ends : difference.Ends}
-    {explicit : Std.I64} {behind : Std.I128} {from_ : MachoLink.Target}
+    {explicit : Std.I64} {behind : Std.I128} {other : Int → Option Int} {from_ : MachoLink.Target}
     (legal : MachoLink.Reloc.legal c.arch (pair p.val w.val from_ (.symbol i) explicit.val) = true)
     (room : p.val + w.val ≤ out.val.length) (second : Subtrahend c from_ ends.from ends.from_input)
-    (first : Minuend find names c i ends.to)
+    (first : Minuend find names c i behind.val other ends.to)
     (near : ∀ a : Std.I64, a.val = held out p.val w.val → -2 ^ 63 ≤ sum a explicit ends ∧ sum a explicit ends + behind.val < 2 ^ 63)
-    (back : 0 ≤ behind.val)
-    (settled : behind.val = 0 ∨ ∀ a : Std.I64, a.val = held out p.val w.val → c.apart i (sum a explicit ends) = none) :
+    (back : 0 ≤ behind.val) :
     ∃ x after, difference.store find out p w ends explicit behind names = ok (x,after) ∧
       Does out after x (MachoLink.Reloc.apply c s (pair p.val w.val from_ (.symbol i) explicit.val) (bytes out.val)) :=
-  follows legal room second fun a va => ends_symbol first a explicit behind ⟨(near a va).1,by have := (near a va).2; omega⟩
-    ⟨back,(near a va).2⟩ (settled.imp_right fun h => h a va)
+  follows legal room second fun a va => ends_symbol first a explicit ⟨(near a va).1,by have := (near a va).2; omega⟩
+    ⟨back,(near a va).2⟩
 
 /-- The same to a place in a section. -/
 theorem difference_section {c : Context} {s : Site} {i : Nat} {base : Std.U64} {out : Slice Std.U8} {p w : Std.Usize}
@@ -374,7 +339,6 @@ theorem difference_section {c : Context} {s : Site} {i : Nat} {base : Std.U64} {
   follows legal room second fun a _ => ends_section first run a explicit behind
 
 #print axioms ends_symbol
-#print axioms value_retargeted
 #print axioms difference_symbol
 #print axioms difference_section
 

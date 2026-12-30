@@ -288,6 +288,32 @@ def MachoStringPlace : Option Nat := observed do
       vec 3#usize (Array.make 3#usize [some ⟨0#u32,0x20#u64⟩,some ⟨0#u32,0x40#u64⟩,some ⟨0#u32,0x10#u64⟩])⟩⟩ }
   let a ← RelocContext.symbol_plus c 0#u32 (some 0#u32) 8#i64
   ok ((a.map (·.val)).getD 0)
+/-- A branch in a section that needs no thunks, where `route` would have one at 0x7000. -/
+def MachoRouteUse : Option Nat := observed do
+  let c ← context 0#u32
+  let c := { c with thunks := (fun _ => false,fun _ _ _ => .Ok 0x7000#u64) }
+  let (r,_) ← SectionSites.Insts.Bald_macho_reloc_fieldSectionSitesSiteError.route
+    (⟨⟨c,0#u32,0#u32⟩,Last.NONE,false⟩ : SectionSites true) 0#usize 0x4020#u64 0x5000#u64
+  match r with
+  | .Ok a => ok a.val
+  | .Err _ => ok 0
+/-- A field that is too small, in a link that has no error to report. -/
+def MachoNotedOverflow : Option Bool := observed do
+  let c ← context 0#u32
+  let r ← refusal (.Overflow 5#i128) { c with overflows := false } (0#u32,0#u32) MachoTargetCases.symbol 0x4020#u64 16#usize
+  match r with
+  | .Ok _ => ok true
+  | .Err _ => ok false
+/-- `bl` at the start of a section, which is 0x20 bytes into the output's. -/
+def MachoSectionPlace : Option Nat := observed do
+  let c ← context 0#u32
+  let x ← cut
+  let text := { piece (toStr "__text") 0#u32 with relocs := vec 1#usize (Array.make 1#usize [⟨0#i32,0x2d000000#u32⟩]) }
+  let c := { c with objects := Array.to_slice (Array.make 1#usize [{ x with
+    sections := vec 1#usize (Array.make 1#usize [text])
+    symbols := vec 1#usize (Array.make 1#usize [⟨0#u32,0x0f#u8,1#u8,0x80#u16,0x104#u64⟩]) }]) }
+  let (_,out) ← apply_relocs true (Array.to_slice (Array.make 4#usize [0#u8,0#u8,0#u8,0x94#u8])) false c 0#u32 0#u32 ⟨0#u32,0x20#u64⟩
+  ok (number out.val)
 /-- A field at 0x108, 4 bytes past the symbol. -/
 def MachoFieldDistance : Option Int := observed do
   let c ← context 0#u32

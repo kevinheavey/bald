@@ -171,7 +171,7 @@ MachoImmediate	macho-reloc	macho-reloc-field:src/x86_64.rs	X86_64_RELOC_SIGNED_4
 MachoLeaOpcode	macho-reloc	macho-reloc-field:src/x86_64.rs	const LEA: u8 = 0x8d;	const LEA: u8 = 0x8c;	some 50695496	some 50695240	MachoRelocX64	relaxes
 MachoFieldPlace	macho-reloc	macho-reloc-field:src/x86_64.rs	i128::from(input) + 4 + i128::from(addend)	i128::from(input) + i128::from(addend)	some 8	some 4	MachoRelocX64Aim	section_exact
 MachoSectionEnd	macho-reloc	macho-reloc-field:src/difference.rs	i128::from(explicit) + i128::from(ends.from_input)	i128::from(explicit)	some 4096	some 4048	MachoRelocDifference	ends_symbol
-MachoFieldBehind	macho-reloc	macho-reloc-field:src/difference.rs	i128::from(target) - behind - from	i128::from(target) - from	some 8192	some 8196	MachoRelocDifference	value_retargeted
+MachoFieldBehind	macho-reloc	macho-reloc-field:src/difference.rs	i128::from(target) - behind - from	i128::from(target) - from	some 8192	some 8196	MachoRelocDifference	ends_symbol
 MachoTableAddend	macho-reloc	macho-reloc-field:src/section.rs	if ARM64 { paired.addend() } else { 0 }	if ARM64 { 0 } else { paired.addend() }	some 2483028994	some 2483028992	MachoRelocSection	relocates
 MachoTablePlace	macho-reloc	macho-reloc-field:src/section.rs	place: self.output + reloc.r_address as u64	place: self.output	some 10664528313847907328	some 10664528318142874624	MachoRelocTable	placed_is
 MachoTableRefused	macho-reloc	macho-reloc-field:src/section.rs	Err(failure) => link.refuse(out, reloc, Some(fixup.place), failure),	Err(_) => Ok(()),	none	some 2483027968	MachoRelocEach	single_meets
@@ -191,6 +191,9 @@ MachoStringEnd	macho-reloc	macho-reloc-target:src/liveness.rs	target - piece.add
 MachoStringRun	macho-reloc	macho-reloc-target:src/liveness.rs	end + 1 == rest.len()	end < rest.len()	some (some 2)	some none	MachoRelocStrings	other_is
 MachoStringLast	macho-reloc	macho-reloc-target:src/liveness.rs	target - other.addr > other.size	target - other.addr >= other.size	some (some 2)	some none	MachoRelocStrings	other_is
 MachoStringPlace	macho-reloc	src/lib.rs	Some(start + (value - object.sections[string.index()].addr))	Some(start)	some 16401	some 16400	MachoRelocApart	plus_is
+MachoRouteUse	macho-reloc	src/lib.rs	if !self.routes {	if self.routes {	some 20480	some 28672	MachoRelocAsks	route_is
+MachoNotedOverflow	macho-reloc	src/lib.rs	context.overflows.add(section, r, what);	let _ = what;	none	some true	MachoRelocAsks	refusal_is
+MachoSectionPlace	macho-reloc	src/lib.rs	.addr + pl.offset, input: sec.addr	.addr, input: sec.addr	some 2483033080	some 2483033088	MachoRelocApply	apply_is
 HintOrder	macho-loh	src/lib.rs	ADRP_ADRP) == pages	ADRP_ADRP) != pages	some 268435456	some 3573751839	MachoHints	pass
 HintStore	macho-loh	src/lib.rs	low != 0 && moves_base	low == 0 && moves_base	some none	some (some 4177527808)	MachoHintWords	fold_is
 HintUnits	macho-loh	src/lib.rs	units > 0xfff	units > 0xffff	some none	some (some 960495616)	MachoHintWords	with_offset_is

@@ -3969,13 +3969,14 @@ dylibs and `.tbd` stubs, and the options, with those that objects ask for (`LC_L
 Stages `Cells`, `Fields` and `Bytes` of [the Mach-O claim](macho-link-claim.md#stages).
 
 **Proved:** Bald finds, reads and stores the words that [optimization hints](macho-link-claim.md#optimization-hints) are about, for a whole object (`object_hints`), given that layout
-puts code sections apart. The loop over a section's relocations leaves the bytes that the claim computes from the object file (`table_is`), given
-[true answers about what each one names](macho-link-relocations.md#balds-own-code).
+puts code sections apart. `apply_relocs` leaves the bytes that the claim computes from the object file (`apply_is`), given
+[what its tables have for each relocation](macho-link-relocations.md#balds-own-code).
 
 **Next:**
 
-1. `Item` for each relocation, from the proved lookups in Bald's tables. `apply_covers` leads back to the claim's context.
-2. `MachoLinkBaldPlaces`: how placements, sections and slots are read as the claim's addresses, on top of the records of streams 150 and 141.
+1. From Bald's tables to the claim's context: `Ready` for each relocation. [MachoLinkBaldPlaces](../verification/MachoLinkBaldPlaces.lean) has the cells and stubs (`choice_fits`) and
+   what a name resolves to (`resolve_is`), on top of the records of streams 150 and 141. How sections are cut into pieces is stream 150's.
+2. That gives `Cells`, `Fields` and `Bytes`. `apply_covers` leads back to the claim's context.
 3. Each stub, thunk and cell leads to its symbol.
 
 **Done when** the three stages are proved about Bald, given the addresses and the chosen definitions.
