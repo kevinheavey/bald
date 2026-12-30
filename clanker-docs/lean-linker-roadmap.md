@@ -2352,6 +2352,11 @@ These parts have no proof about Rust yet:
   (`Stream.readonly`) also asks for flags of exactly 4.
   Until the reference does it too, `unshared` keeps `-z noseparate-code` out of the claim. When it does, remove that
   exclusion. `--no-rosegment` changes nothing in GNU mode without `-z noseparate-code`, so the claim keeps it.
+  A fix is on branch `claude/stream-156-shared-code` (from stream 156, not on `main`, so the claim is still false for these links). There a LOAD can also hold read-only data, unwind
+  data and notes if the last of these options in the command asks for it (`Job.sharesCode`, `roles`), and the exclusion is gone. `link_reference_shared_code.py` passes with GNU ld, LLD and Bald, also on
+  damaged files. The modules of the reference compiled, except after the last change to `LinkPicRuntimeAudit`, which is for static PIEs. Those are still refused, and `LinkPicAuditPie` needs the same change.
+  In the proofs about Bald, `output-apply-types` passed, and the modules up to `FrameClaims` compiled. Open are `FrameShipped`, `FrameJoined`, `AddressedStage` and `PlacedWitness`, which are edited but not compiled.
+  Then rebase it, and run all proofs that `changed-proofs.py` lists.
 - **Unwind sections.** `LayoutStage.framed` derives `Addressed.framed`, but assumes that `.eh_frame` and `.eh_frame_hdr` are
   read-only sections with bytes in the file and memory, and that PT_GNU_EH_FRAME names the whole index.
 - **Definitions.** `GlobalValues` proves which value `resolve_general` gives each kind of definition:
