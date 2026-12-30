@@ -2953,6 +2953,8 @@ and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations
   (`command_ok`). The reader of one word (`word`) asks one handler after another. [MachoWordsSkips](../verification/aeneas/MachoWordsSkips.lean) lists the names that each handler knows and proves that it
   leaves all others alone, and `ran_setting`, `ran_library` and so on in [MachoWordsHandlers](../verification/aeneas/MachoWordsHandlers.lean) then lead a run to its handler. So a new option needs its name in one
   list. Aeneas can't translate a loop over a slice of strings, or a closure that changes what it captures. The loop takes any iterator (`Rest` is generic), and the parsers of numbers are plain loops.
+  [RustText](../verification/aeneas/RustText.lean) relates strings of Rust to those of Lean, for proofs about any crate, and [AutolinkRequests](../verification/aeneas/AutolinkRequests.lean) uses it
+  for the options in objects.
 - [MachoCutSplit](../verification/aeneas/MachoCutSplit.lean), from `bald-macho-atoms` and `bald-macho-atom-cut`: the pieces that Bald cuts the sections of an object into are
   [runs of the Lean linker's](macho-link-claim.md#cutting-sections-into-pieces) (`read_split_ok`). For the cutting (`cut_ok` in MachoCutWhole) the offsets don't matter, and each step
   has a module: `order` and `number` (MachoCutNumber), `protect`, `retarget`, the two ways to give out relocations (MachoCutShare), `rebuild` and `place_symbols`. For the offsets, there is one

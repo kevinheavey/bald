@@ -261,6 +261,11 @@ The proof led to these corrections:
 
 Reading takes fewer instructions this way: 26 % fewer for a command of 19 words, and 63 % fewer with 100 more options (`parse_cost macho` in `bald-args`).
 
+**What objects ask for** (`LC_LINKER_OPTION`) goes through `requests` in [bald-macho-autolink](../crates/bald-macho-autolink/src/lib.rs). `requests_ok` in
+[AutolinkRequests](../verification/aeneas/AutolinkRequests.lean) proves: if the Lean linker accepts the words (`Options.requests_`), Bald knows them all and finds the same libraries and frameworks in the
+same order. [AutolinkExample](../verification/aeneas/AutolinkExample.lean) runs it on an ordinary option. Both know `-l` and `-framework`, as ld64 and LLD do. Bald warns of any other option and links on.
+The Lean linker refuses it. It used to accept options such as `-weak_framework` there, which no other linker does.
+
 ### Reading objects
 
 `parse_ok` in [MachoInputWhole](../verification/aeneas/MachoInputWhole.lean) says about the Rust: if `parse_bytes_impl` and the Lean linker's `ObjectFile.parse` both

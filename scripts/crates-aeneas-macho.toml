@@ -853,8 +853,10 @@ MachoDylibRead = ["read_dylib_ok"]
 "memchr_1.memchr.memchr" = "fun x s => ok (if h : s.val.findIdx (· == x) < s.val.length then some (Usize.ofNatCore (s.val.findIdx (· == x)) (by have := h.le.trans s.property; scalar_tac)) else none)"
 
 [macho-autolink]
+# For RunForward, which runs parallel code too.
+parallel = true
 roots = ["crate::requests"]
-modules = { LiteralText = [], Straight = [], ParseRun = [], CliText = [], RustText = [], LoopRounds = [], AutolinkRequests = ["requests_ok"] }
+modules = { LiteralText = [], Straight = [], ParseRun = [], CliText = [], RustText = [], LoopRounds = [], AutolinkRequests = ["requests_ok"], ParLaws = [], WasmRun = [], RunForward = [], AutolinkExample = ["found"] }
 cases = "AutolinkCases"
 
 [macho-autolink.models]
