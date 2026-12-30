@@ -1,5 +1,6 @@
 import MachoDylibRead
 import TbdReach
+import RustText
 import MachoLinkBaldStubFile
 
 /-! **From a stub to the driver's record of a dylib.** `record` copies what the reader of text stubs found, and marks the libraries of the file that the first one passes on. -/
@@ -67,24 +68,12 @@ theorem ends_ok {e w t : alloc.vec.Vec (alloc.vec.Vec Std.U8)} {r : alloc.vec.Ve
   | none => rw [x] at h; cases same h; simp [alloc.vec.Vec.len]
   | some l => rw [x] at h; cases same h; simp
 
-theorem plus {a : Std.Usize} {c : Std.Usize} (h : a + 1#usize = ok c) (_room : a.val+1 ≤ Std.Usize.max) : c.val = a.val+1 := by
-  have total := UScalar.add_equiv a 1#usize
-  rw [h] at total
-  simp at total
-  omega
-
 /-- What the loop has after the libraries before `index`. -/
 structure Copied (stub : bald_macho_tbd_lines.Stub) (own : Nat) (children : List Inlined) (edges : List (core.ops.range.Range Std.Usize)) (n : Nat) : Prop where
   count : children.length = n ∧ edges.length = n
   child : ∀ (i : Nat) c, children[i]? = some c → ∃ l, stub.libraries.val[i+1]? = some l ∧ Child stub (i+2) l c
   range : ∀ (i : Nat) r, edges[i]? = some r → ∃ l, stub.libraries.val[i+1]? = some l ∧
     r.start.val+own = l.reexported.val ∧ r.«end».val+own = edge stub.libraries.val (·.reexported) stub.lists.reexported.val.length (i+2)
-
-theorem less {a b c : Std.Usize} (h : a - b = ok c) (_le : b.val ≤ a.val) : c.val+b.val = a.val := by
-  have total := UScalar.sub_equiv a b
-  rw [h] at total
-  simp at total
-  omega
 
 theorem loop_ok {stub : bald_macho_tbd_lines.Stub} {own : Std.Usize} (starts : ∀ (i : Nat) l, 1 ≤ i → stub.libraries.val[i]? = some l → own.val ≤ l.reexported.val) (inside : own.val ≤ stub.lists.reexported.val.length)
     {children edges children' edges'} (none_ : children.val = [] ∧ edges.val = []) (some_ : 0 < stub.libraries.val.length)
@@ -113,7 +102,9 @@ theorem loop_ok {stub : bald_macho_tbd_lines.Stub} {own : Std.Usize} (starts : �
     peel b with next hn
     have next_ : next.val = index.val+1 := by
       have := stub.libraries.property
-      exact plus hn (by scalar_tac)
+      obtain ⟨z,z1,z2,z3⟩ := RustText.adds index 1#usize (by have : (1#usize : Std.Usize).val = 1 := rfl; scalar_tac)
+      obtain rfl : z = next := by simpa [z1,show Std.Usize.wrapping_add index 1#usize = z from z2,lift] using hn
+      exact z3
     peel b with o1 h1
     obtain rfl := got h1
     peel b with y hy
@@ -131,6 +122,14 @@ theorem loop_ok {stub : bald_macho_tbd_lines.Stub} {own : Std.Usize} (starts : �
       cases y : stub.libraries.val[index.val+1]? with
       | none => exact inside
       | some l' => exact starts _ l' (by omega) y
+    have i1_ : i1.val = l.reexported.val-own.val := by
+      obtain ⟨z,z1,z2,z3⟩ := RustText.subs l.reexported own (starts _ l low x)
+      obtain rfl : z = i1 := by simpa [z1,show Std.Usize.wrapping_sub l.reexported own = z from z2,lift] using h2
+      exact z3
+    have i2_ : i2.val = a4.val-own.val := by
+      obtain ⟨z,z1,z2,z3⟩ := RustText.subs a4 own low4
+      obtain rfl : z = i2 := by simpa [z1,show Std.Usize.wrapping_sub a4 own = z from z2,lift] using h3
+      exact z3
     have name_ : nm = l.install_name := by
       exact (same h5).symm
     have es_ := PartialLoop.pushed _ h4
@@ -158,7 +157,7 @@ theorem loop_ok {stub : bald_macho_tbd_lines.Stub} {own : Std.Usize} (starts : �
         simp only [List.getElem_singleton] at m
         subst m
         rw [show i+2 = index.val+1 by omega,i_]
-        exact ⟨l,x,less h2 (starts _ l low x),by rw [← v4]; exact less h3 low4⟩
+        exact ⟨l,x,by rw [i1_]; have := starts _ l low x; omega,by rw [← v4,i2_]; omega⟩
 
 /-! Which libraries are passed on -/
 
