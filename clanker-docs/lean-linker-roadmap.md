@@ -250,7 +250,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [135](#stream-135-webassembly-code-and-data) | Prove that Bald fills in the code and data of a WebAssembly module as the claim asks | Now |
 | [136](#stream-136-webassembly-sections) | Prove that Bald writes the imports, exports, tables and limits that the claim asks for | Now |
 | [137](#stream-137-webassembly-liveness) | Prove that Bald keeps everything that a WebAssembly module needs | Now |
-| [138](#stream-138-webassembly-numbers) | Prove that Bald numbers functions, globals and types and places memory as the claim asks | Now |
+| [138](#stream-138-webassembly-numbers) | Prove that Bald numbers functions, globals and types and places memory as the claim asks | Paused for ELF |
 | [139](#stream-139-reading-webassembly-links) | Prove that Bald reads the command line, archives and objects of a WebAssembly link as the Lean linker does. Each section of an object and its relocations are proved | Now |
 | [140](#stream-140-webassembly-startup-and-custom-sections) | Prove the startup code and custom sections of a WebAssembly module | Stopped for [ELF](#elf-first). Custom sections wait for 157 |
 | [141](#stream-141-the-claim-for-mach-o) | Prove that a Mach-O link by Bald is correct. [The claim](macho-link-claim.md) and its stages are stated, and the stage about optimization hints is proved | Now |
@@ -3747,14 +3747,24 @@ tags](wasm-link-claim.md#table-entries-and-the-modules-own-globals-and-tags).
 [The stage follows](wasm-link-claim.md#from-these-numbers-to-the-stage) from facts about the plain record `Assigned` (`Given`). A table there says which function of Bald
 gives each fact, and which are left.
 
+**Paused** since 2026-12-30: the session works on [merged sections of ELF links](#elf-first). Nothing is half done, and all theorems are on `main`.
+
+**Waits for stream 157.** Once the fork is fixed, these functions translate, and what they owe can be proved. The programs are in `crates/bald-wasm-memory-values/src/reduced.rs` on
+`claude/stream-138-reduced`, which is not for `main`. Aeneas rejects a closure that captures something which holds a borrow in a closure or an iterator of its own (`own` is the smallest).
+
+- `bald_wasm_memory_values::assign`, for its closure `other` with a `LazyCell`: the numbers of symbols that no object defines, and those of `__wasm_init_tls` and the constructors.
+- `bald_wasm_image_layout::layout::prepare`, for its walk over code and data: table entries, the wrappers of commands and `Covers` for slots. The rest of it translates with
+  `--labels --include 'bald_wasm_object::numbering::_'`. `claude/stream-138-taken` moves the walk into another crate. That is only for `main` if stream 157 says that the fork can't learn it.
+- `bald_wasm_imports::imports::run`: imports, `Bounded`, and `Covers` for imports and the linker's own names. Aeneas is too slow on it.
+
 **Next:**
 
 1. Read `Assigned` from what Bald's functions return, and fill in the facts of that table one by one. `Assigned.Lists` in [WasmLinkCounted](../verification/WasmLinkCounted.lean)
-   says what lists of kept items have to be, and `Covers` in [WasmLinkAsked](../verification/WasmLinkAsked.lean) what else has to have a number.
-   Table entries are given out in `bald_wasm_image_layout::layout::prepare`, which Aeneas refuses (stream 157 has the reduced program).
-2. The rest of [how numbers get to symbols](wasm-link-claim.md#the-numbers-of-symbols): symbols that no object defines, and the wrappers of commands. `imports::run` gives symbols their first numbers. It waits for stream 157 too ([stream 136](#stream-136-webassembly-sections)).
-3. What the other stages ask of the numbers: `Found` in [WasmDataStage](../verification/aeneas/WasmDataStage.lean),
-   and `Bounded` and `Roomy` in [WasmLinkFilled](../verification/WasmLinkFilled.lean). Segments with one address come in order, the empty one first. Then `Owed` in
+   says what lists of kept items have to be, and `Covers` in [WasmLinkAsked](../verification/WasmLinkAsked.lean) what else has to have a number. Most of `Covers` waits as listed above.
+2. Then [how numbers get to symbols](wasm-link-claim.md#the-numbers-of-symbols) that no object defines (`assign`).
+3. What the other stages ask of the numbers. `Found` and `Roomy` [follow](wasm-link-claim.md#balds-functions) from smaller facts now: `Holding` in
+   [WasmDataFound](../verification/aeneas/WasmDataFound.lean), and three about the written module in `roomy`. Of these, `dylink::alignment` can be proved today.
+   `Bounded` in [WasmLinkFilled](../verification/WasmLinkFilled.lean) waits. Segments with one address come in order, the empty one first. Then `Owed` in
    [WasmLinkFieldsBald](../verification/WasmLinkFieldsBald.lean): what the patcher's tables mean, which `Assigned.Fits` could say.
 4. `segments_ok` assumes that the list has existing segments, each with an alignment below 2^64. The reader and the marks of live segments give that.
 

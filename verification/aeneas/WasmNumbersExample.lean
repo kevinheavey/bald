@@ -206,6 +206,13 @@ theorem no_name (n : String) : image.at (.made n) = none := by rw [at_]; simp
 theorem stage : Numbers link kept image := by
   refine numbers given stands fits ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> · intro n h; rw [no_name] at h; cases h
 
+/-- A module with two pages of memory. -/
+def pages : WasmLink.Module := { memories := #[⟨2, none, false, false, none⟩] }
+
+/-- **Its memory has room for all data.** -/
+theorem room : Roomy link image pages :=
+  roomy given stands fits (by decide +kernel) (by decide +kernel) fun moves => absurd moves (by decide +kernel)
+
 /-! ## Only what stays -/
 
 /-- What a walk has marked: the function and both segments. -/
@@ -270,5 +277,6 @@ theorem rest : Placed (assigned.only selected link kept) selected link kept memo
 
 #print axioms stage
 #print axioms rest
+#print axioms room
 #print axioms asked
 end WasmNumbers.Example
