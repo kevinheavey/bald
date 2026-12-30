@@ -764,6 +764,9 @@ impl<'tcx> Tr<'tcx> {
     }
 
     fn std_adt(&mut self, t: Ty<'tcx>, def: ty::AdtDef<'tcx>, args: GenericArgsRef<'tcx>, span: Span) -> R<String> {
+        if let Some(shown) = self.writer_type(t, span)? {
+            return Ok(shown);
+        }
         let path = self.path(def.did());
         let one = |tr: &mut Self| tr.ty(args.type_at(0), span);
         if let Some(text) = self.shared_type(t, &path, args, span)? {
@@ -834,7 +837,6 @@ impl<'tcx> Tr<'tcx> {
             _ if let Some(shown) = self.collection_type(t, span)? => shown,
             _ if let Some(shown) = self.table_type(t, span)? => shown,
             _ if let Some(shown) = self.rayon_type(&path) => shown.into(),
-            _ if let Some(shown) = self.writer_type(t, span)? => shown,
             _ => match self.file_type(&path).or_else(|| crate::host::host_type(&path)) {
                 Some(name) => name.into(),
                 None => return no(span, format!("type `{t}`")),
@@ -1035,7 +1037,7 @@ impl<'tcx> Tr<'tcx> {
                 // A tree holds copies, and a writer to a lent file its number.
                 ty::Adt(_, args) => {
                     !self.is_tree(t)
-                        && self.buffered(t).is_none()
+                        && !self.is_writer(t)
                         && args.types().any(|t| t.is_ref() || self.holds_view_(t, seen))
                 }
                 _ => false,

@@ -2478,6 +2478,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         }
                         self.val(*source)
                     }
+                    Unsize if let Some(text) = self.as_dyn_write(*source, t, span)? => Ok(text),
                     // To `dyn Error` without `Send` and `Sync`.
                     Unsize if self.tr.is_dyn_error(self.et(*source).peel_refs()) => self.val(*source),
                     Unsize if t.ref_mutability().is_some_and(|m| m.is_not()) && self.tr.is_dyn_error(t.peel_refs()) => {

@@ -77,7 +77,7 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `available_parallelism` is `std.os.cpu_count`, which leaves out a CPU quota of a control group | It is Blood's equivalent. Rust itself calls the number an estimate | B, R |
 | `slice::from_ref` of a value that is not `Copy` makes a copy of it | Blood has no slice of one value elsewhere. A value with a cell or a drop is refused, so nobody can tell | E |
 | `process::Child`, `renameat2` and file systems' numbers are refused | Blood's `exchange` takes only UTF-8, and it has no `statvfs`. Bald's libraries with a `Child` also need signals, process groups or sockets | B, E |
-| `BufWriter` of a file or an output stream is written here, with Rust's rule for when it writes; around anything else it is refused | Blood has a buffered writer of no file. Who reads the file meanwhile sees the same bytes, and a drop writes the rest | B, E, R |
+| `BufWriter` of a file or an output stream is written here, with Rust's rule for when it writes; around anything else it is refused. A box of one, or of a stream, as a `dyn Write` has the same type | Blood has a buffered writer of no file. Who reads the file meanwhile sees the same bytes, and a drop writes the rest | B, E, R |
 | `File::try_clone` calls `fcntl` with Linux's number for `F_DUPFD_CLOEXEC` | Blood's own duplicate is private | B |
 | An open file as a stream of a `Command` is refused | A child of Blood writes to a file only by its path, which it empties or appends to. In Bald, each such use needs a `Child` as well | B, E |
 | `stdout()` writes at once, as `print!` does here | Rust holds back an unfinished line until it ends, is flushed or the program exits. What is written is the same | B, E |
