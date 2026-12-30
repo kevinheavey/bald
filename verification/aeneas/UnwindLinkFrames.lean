@@ -1,6 +1,6 @@
 import UnwindLinkRun
 import UnwindImage
-import MachoLinkExampleUnwind
+import MachoLinkExampleFrames
 
 /-! What Bald lists of the `__eh_frame` of the small link, step by step. -/
 open Aeneas Aeneas.Std Result bald_macho_unwind_write
@@ -134,17 +134,6 @@ theorem comes : UnwindImage.Comes image contents.header inputs.fde_offsets.val :
     intro p mem; have := this p mem; have := Std.Usize.bounds_eq; scalar_tac
   exact .some there place eh_there (by rw [bytes_val]; rfl) rfl (by decide) (by decide) few records_apart frames_ rfl
 
-theorem framed : UnwindImage.Framed link x found tables.frames where
-  known r mr g is := by
-    obtain ⟨f,mf,rest⟩ := owners r mr g is
-    exact ⟨f,Array.mem_toList_iff.mp mf,rest⟩
-  bare f mf some_ start at_ no zero := absurd zero ((owned_ f (Array.mem_toList_iff.mpr mf) some_ start at_).1 no)
-  needed f mf some_ start at_ _ := (owned_ f (Array.mem_toList_iff.mpr mf) some_ start at_).2
-  same f mf some_ start at_ k program is r mr g has same := by
-    obtain ⟨padded,table,none_,none'⟩ := says_same f (Array.mem_toList_iff.mpr mf) some_ start at_ (k,program) is r mr g has same
-    refine ⟨padded,table,?_⟩
-    rw [none_,none']; trivial
-
 theorem holds_from {b : ByteArray} : ∀ {l : List Std.U8} {p : Nat}, UnwindFrames.Holds b p l → MachoLink.Tables.Holds b p (UnwindBytes.raw l)
   | [], p, h => by have := h.room; simpa [MachoLink.Tables.Holds,UnwindBytes.raw] using this
   | x :: l, p, h => by
@@ -175,7 +164,7 @@ theorem small_unwinds : link.Unwinding x found := by
   have starts_ : ∀ f ∈ link.pieces.functions.toList, ∀ start ∈ found.spot (f.piece,f.offset), 4294968488 ≤ start ∧ start < 4294968513 := by decide +kernel
   have outs_ : ∀ s ∈ inputs.out_secs.val, s.addr.val+s.extent.size.val < 2^64 := by simp only [inputs,outs,slice_val]; decide +kernel
   have big : 2^32-1 ≤ Std.Usize.max := by have := Std.Usize.bounds_eq; scalar_tac
-  refine UnwindImage.unwinding (σ := Unit) (ran .alone) outs_ ?_ ?_ ?_ table rfl rfl reported ?_ keeps (fun _ => .rfl) small_suits comes framed ?_
+  refine UnwindImage.unwinding (σ := Unit) (ran .alone) outs_ ?_ ?_ ?_ table rfl rfl reported ?_ keeps (fun _ => .rfl) small_suits comes bothFramed ?_
   · intro f mf at_ spot
     have all : ∀ f ∈ inputs.fde_offsets.val, f.address.val-inputs.base.val+f.length.val < 2^32 := by simp only [inputs,slice_val]; decide +kernel
     unfold UnwindAdded.spotOf at spot

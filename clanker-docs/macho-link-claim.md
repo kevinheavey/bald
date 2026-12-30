@@ -190,6 +190,9 @@ By [`UnwindImage.unwinding`](../verification/aeneas/UnwindImage.lean), the stage
 2. `UnwindWhole.whole_run` says which entries Bald's table has.
 3. `UnwindFits.answers` says that these are the ones that the claim asks for, if `Suits` holds and Bald's list of the records in `__eh_frame` is right.
 4. `UnwindListed.frames_run` says that this list has one record of the finished section for each address, with its true offset and length. `Framed` is then about the section alone.
+   [MachoLinkFramed](../verification/MachoLinkFramed.lean) gives it for any linker, from three steps: [MachoLinkFrameMoved](../verification/MachoLinkFrameMoved.lean) says that the unwinder reads
+   from a record what the Lean linker read in the object, after a linker has moved it and filled in its pointers (`common_moved`, `frame_moved`). [MachoLinkFrameRuns](../verification/MachoLinkFrameRuns.lean)
+   does all records that a linker kept of an object (`Read.reads`). `framed` puts the objects together.
 5. `UnwindSuits.suits` gives `Suits`. In the words of the claim, [MachoLinkCompact](../verification/MachoLinkCompact.lean) says which functions of a file its compact records are about, and
    [MachoLinkBaldUnwind](../verification/MachoLinkBaldUnwind.lean) where a pointer leads after Bald has cut the file's sections. `UnwindHeld.leads_iff` says that the Rust follows it there.
 
@@ -202,8 +205,11 @@ These conditions are what other stages owe:
 | `Known.sits`, `kept`, `Linked.above`, `merged`: pieces of the image are where Bald put their sections; the record of a merged function is left out only if an equal one stays | Addresses |
 | `apart`, `rooms`: functions don't overlap, and those that were merged unwind alike | Addresses |
 | `numbers`, `below`, and in `Known.cells` the cell of each personality function | The search for personality functions, and who writes the cells |
-| `Framed`: `__eh_frame` in the file has the record of each function that needs it, and only records of functions of the link | Who writes `__eh_frame` |
-| `Comes.apart`: the reference can read each object's part of `__eh_frame` by itself, since a part never uses a CIE of another | Who writes and pads `__eh_frame` |
+| `Keeps`: `__eh_frame` in the file has those records of the objects that stay, and the record of each function in the image stays, or that of the one it was merged into | Who writes `__eh_frame`, and which functions are alive |
+| `Stands`: a record that stays is as in the object, but its pointers lead to the function, to its exception table and to the cell of its personality function | Who writes `__eh_frame` |
+| `StandsFrame.long`: the data that a record says it has for the pointer to an exception table is at least as long as that pointer. `StandsCie`: the relocation of a CIE is at the pointer to its personality function | Compilers. The Lean linker does not check it |
+| `Twins`: functions at one address are the same to the unwinder, and the two records of a function agree about its length | Addresses, and compilers for the length |
+| `Comes.apart`: the Lean linker can read each object's part of `__eh_frame` by itself, since a part never uses a CIE of another | Who writes and pads `__eh_frame` |
 
 On 2026-12-29 a temporary build of Bald printed its tables, and a Lean program compared them and the finished image with `Fits`: for all 179 images of Bald in [the corpus](macho-programs.md),
 with Rust programs of up to 1,456 functions, also with `-dead_strip` and with `--icf=all`, which merged up to 83 functions of a program. All fit. The next day, a script read each object's part of
@@ -229,7 +235,7 @@ It has no translated code, so each entry of the catalog can import it.
 - `job`, `pieces` and `link` are what the Lean linker makes of the files. `linked` proves the step from `job` to `link`, `keeps` that the image has what it needs (`Link.Keeps`).
 - `image`, `view`, `contents`, `x` and `found` are the file, what is in it, and where each piece went.
 - [MachoLinkExampleParts](../verification/MachoLinkExampleParts.lean) has Bald's records of both objects in plain types (`mainStands`, `workStands`), what their compact records say, and the cell of the personality function.
-- [MachoLinkExampleUnwind](../verification/MachoLinkExampleUnwind.lean) has what the unwinder reads.
+- [MachoLinkExampleUnwind](../verification/MachoLinkExampleUnwind.lean) has what the unwinder reads, and [MachoLinkExampleFrames](../verification/MachoLinkExampleFrames.lean) where the records in `__eh_frame` come from.
 
 `written` computes a value with compiled code, but proves nothing. So nothing says that the image is right or that `job` comes from the files; `MachoLinkClaimMain` confirms that outside of the proofs.
 To prove more about these values, use `cbv`. It takes seconds where the kernel alone (`decide +kernel`, `by_kernel`) takes gigabytes or gets stuck in a hash map. Lookups by name work. For other maps,

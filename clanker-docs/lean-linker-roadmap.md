@@ -4239,9 +4239,10 @@ All theorems have an example. The one for the whole stage is [a small link](mach
 
 **Next:**
 
-1. The records of `__eh_frame`: relocating, pruning and padding keep the ones that functions need (`Framed`), and each object's part can be read by itself (`Apart`).
-   Dropping records is proved for one object's bytes ([`UnwindPruned.pruned`](aeneas.md#mach-o-unwind-tables-and-frames)). The Lean linker reads the same records
-   (`UnwindAccepted.spans_read`). Left are which functions count as alive, the fields with relocations, and what the Lean linker takes from each record (`State.common`, `State.frame`).
+1. The records of `__eh_frame`: that those of the image are the objects' records of the functions there (`Bald.Keeps`), and that each object's part can be read by itself (`Apart`).
+   For any linker that moves records and fills in their pointers, [the unwinder reads what the Lean linker took from the object](macho-link-claim.md#unwinding) (`Frames.Read.reads`), and `Bald.framed` gives `Framed` from that.
+   Dropping records is proved for one object's bytes ([`UnwindPruned.pruned`](aeneas.md#mach-o-unwind-tables-and-frames)), and the Lean linker reads the same records as Bald
+   (`UnwindAccepted.spans_read`). Left are that Bald's records stand as `Frames.Stands` asks (`pruned` and the fields with relocations give it), and which functions count as alive.
 2. Give `UnwindSuits.Linked` from `Selected.Fits` and `Assigned.Fits`: where cut sections went, that a merged function's twin keeps its record, and the cells of personality functions.
 
 **Done when** the stage is proved about Bald, given what the table lists.
