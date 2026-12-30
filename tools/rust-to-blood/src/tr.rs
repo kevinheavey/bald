@@ -474,6 +474,7 @@ impl<'tcx> Tr<'tcx> {
     pub fn expands(&self, sig: &ty::FnSig<'tcx>) -> bool {
         sig.inputs().iter().chain([&sig.output()]).any(|&t| self.is_iterator(t) && !self.stored_iterator(t))
             || self.holds_pipe(sig.output())
+            || self.lends_table(sig)
             || matches!(sig.output().kind(), ty::Closure(..) | ty::FnDef(..))
             || sig.inputs().iter().any(|&t| {
                 self.closure_lends(t)

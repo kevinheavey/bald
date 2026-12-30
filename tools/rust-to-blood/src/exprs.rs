@@ -135,6 +135,8 @@ pub struct Cx<'a, 'tcx> {
     pub exits: Vec<ExprId>,
     /// Whether a pattern is bound to a variable, which keeps what the pattern leaves.
     pub in_place: bool,
+    /// Whether this is in a function that is written out for `passes_static_text`.
+    pub passes_text: bool,
     /// The arguments of the closure that is entered next.
     pub entering: Vec<(Box<thir::Pat<'tcx>>, String, Ty<'tcx>)>,
     pub splits: Vec<crate::guards::Split>,
@@ -526,6 +528,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             uses: Default::default(),
             exits: Vec::new(),
             in_place: false,
+            passes_text: false,
             entering: Vec::new(),
             splits: Vec::new(),
             params: Vec::new(),
@@ -720,6 +723,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             uses: self.uses.clone(),
             exits: self.exits.clone(),
             in_place: self.in_place,
+            passes_text: self.passes_text,
             entering: self.entering.clone(),
             splits: self.splits.clone(),
             params: self.params.clone(),
@@ -1486,6 +1490,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         {
             return Ok(());
         }
+        if self.bind_array_part(pat, init)? {
+            return Ok(());
+        }
         if self.bind_slot(pat, init)?
             || self.bind_choice(pat, init)?
             || self.bind_lent_tuple(pat, init)?
@@ -1745,8 +1752,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.bind(sub, &whole, t)
             }
             thir::PatKind::Deref { subpattern, .. } => {
+                let lent = t.is_ref();
                 let t = t.builtin_deref(true).ok_or((span, "a box pattern".to_owned()))?;
-                self.bind(subpattern, text, t)
+                // What is lent isn't dropped here.
+                let drops = self.drops;
+                self.drops &= !lent;
+                let done = self.bind(subpattern, text, t);
+                self.drops = drops;
+                done
             }
             thir::PatKind::Leaf { subpatterns } | thir::PatKind::Variant { subpatterns, .. } => {
                 if let thir::PatKind::Variant { .. } = &pat.kind {
@@ -2288,6 +2301,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     {
                         continue;
                     }
+                    // What is made for a comparison is lent to it from here.
+                    let lent = self.borrowed_arg(es[j]);
+                    let made = t.is_ref() && earlier.starts_with("match ") && !self.is_place(lent);
+                    let t = if made { self.et(lent) } else { t };
                     let shown = self.tr.ty(t, self.span(es[j]))?;
                     let name = self.temp("first", &shown, earlier);
                     self.same_function(earlier, &name);
@@ -2375,6 +2392,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let shown = self.tr.ty(t, span)?;
                     let list = self.temp("list", &format!("view {shown}"), &text);
                     return Ok(format!("[{}]", (0..n).map(|i| format!("{list}[{i}]")).collect::<Vec<_>>().join(", ")));
+                }
+                if let ExprKind::Deref { arg } = thir[e].kind
+                    && self.tr.is_copy(t)
+                    && text.starts_with("match ")
+                    && let lent = self.tr.ty(self.et(arg), span)?
+                    && lent.starts_with("view ")
+                {
+                    let found = self.temp("found", &lent, &text);
+                    return Ok(self.copy_of(&found));
                 }
                 let owned = !self.tr.is_copy(t) && !t.is_ref();
                 if owned && let Some(made) = self.made_again(&text, t, span)? {
@@ -2611,6 +2637,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if texts.len() == 1 {
                     return no(span, "a tuple of one element");
                 }
+                let whole = |(text, &e): (String, &ExprId)| {
+                    let list = self.et(e).is_ref() && self.et(e).peel_refs().is_slice() && self.tr.lends_list(&text);
+                    if list { format!("{text}[..]") } else { text }
+                };
+                let texts: Vec<_> = texts.into_iter().zip(fields).map(whole).collect();
                 Ok(format!("({})", texts.join(", ")))
             }
             ExprKind::Adt(adt) => self.adt(e, adt, t, span),
@@ -4068,6 +4099,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 && (self.seems_lent(def, &sig, args, span)
                     || self.lends_piece(args, sig.inputs())
                     || self.tr.lists_tree(&sig)
+                    || self.passes_static_text(def, &sig, args)
                     || self.reads_for_result(def, &sig, args));
         if self.expands(&sig) || self.tr.copies_text(def) || made || bound || self.lends_literal(&sig, args) {
             if self.tr.is_iterator(sig.output()) || matches!(sig.output().kind(), ty::Closure(..) | ty::FnDef(..)) {
@@ -4207,7 +4239,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         self.expanding.push(def);
         let generic = self.tr.tcx.erase_and_anonymize_regions(generic);
+        let sig = self.tr.signature(def, generic);
+        let passes = self.passes_text || self.passes_static_text(def, &sig, args);
+        let before = std::mem::replace(&mut self.passes_text, passes);
         let done = self.inside(thir, generic, vars, |cx| f(cx, body));
+        self.passes_text = before;
         self.expanding.pop();
         done
     }

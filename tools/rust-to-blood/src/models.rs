@@ -508,6 +508,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     /// `a == b`
     pub fn equal(&mut self, ta: Ty<'tcx>, tb: Ty<'tcx>, a: &str, b: &str, span: Span) -> R<String> {
+        let (a, b) = (&*self.typed_arms(a, ta, span)?, &*self.typed_arms(b, tb, span)?);
         let (ta, tb) = (ta.peel_refs(), tb.peel_refs());
         let b = &match b.trim_start_matches('(').starts_with("match ") && tb.is_str() && b.contains("=> \"") {
             // Blood gives the arms one type only for a variable.
@@ -1148,7 +1149,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "slice::is_empty" | "Vec::is_empty" | "str::is_empty" | "String::is_empty" | "VecDeque::is_empty" => {
                 format!("{}.len() == 0", atom(&a[0]))
             }
-            "str::as_bytes" | "String::as_bytes" => format!("rs.bytes({})", a[0]),
+            "str::as_bytes" | "String::as_bytes" => {
+                // Blood takes the type of the arms from a variable.
+                let arms = a[0].starts_with("match ") && a[0].contains('\n');
+                let text = if arms { self.temp("text", "view str", &a[0]) } else { a[0].clone() };
+                format!("rs.bytes({text})")
+            }
             // As a value; `outside.rs` has the calls.
             "Finder::new" => match first.unwrap().kind() {
                 ty::Slice(_) | ty::Array(..) => format!("std.slice.to_vec({})", a[0]),
@@ -1157,8 +1163,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             },
             "Vec::new" | "Vec::from" if name == "Vec::new" => self.empty(output, span)?,
             "String::new" => "\"\"".into(),
-            "Option::is_some" => format!("{} is .Some(_)", atom(&a[0])),
-            "Option::is_none" => format!("{} is .None", atom(&a[0])),
+            "Option::is_some" => {
+                let of = self.typed_arms(&a[0], ts[0], span)?;
+                format!("{} is .Some(_)", atom(&of))
+            }
+            "Option::is_none" => {
+                let of = self.typed_arms(&a[0], ts[0], span)?;
+                format!("{} is .None", atom(&of))
+            }
             "Result::is_ok" => format!("{} is .Ok(_)", atom(&a[0])),
             "Result::is_err" => format!("{} is .Err(_)", atom(&a[0])),
             "str::trim" | "str::trim_start" | "str::trim_end" => {
@@ -1187,7 +1199,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     return no(span, format!("parsing `{to}`"));
                 };
                 let f = self.int_method("parse", &t)?.unwrap();
-                format!("{f}({})", a[0])
+                let text = if a[0].starts_with("match ") {
+                    // Blood takes the type of the arms from a variable.
+                    self.temp("text", "view str", &a[0])
+                } else {
+                    a[0].clone()
+                };
+                format!("{f}({text})")
             }
             "Range::is_empty" => {
                 let x = self.hold(&a[0], first.unwrap(), "range", span)?;
@@ -2130,7 +2148,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let mut subject = match self.lent_option(args[0]) {
             Some(place) if matches!(method, "map" | "map_or" | "map_or_else") => self.val(place)?,
             // Blood gives no view of a box out of an arm.
-            Some(place) if method == "is_some_and" && item.peel_refs().is_box() => self.val(place)?,
+            Some(place) if matches!(method, "is_some_and" | "and_then") && item.peel_refs().is_box() => {
+                self.val(place)?
+            }
             _ => self.val(args[0])?,
         };
         if subject.starts_with('.') {
@@ -2196,7 +2216,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 )?
             }
             "unwrap_or" => {
-                let other = self.val(args[1])?;
+                let other = self.after(&mut subject, whole, args[1])?;
                 let list = output.is_ref()
                     && (self.tr.adt_is(output.peel_refs(), "Vec")
                         || self.tr.named(output.peel_refs()) == Some(crate::paths::Named::BString));
@@ -2206,7 +2226,18 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 } else {
                     other
                 };
-                let text = if is_literal(&other) || self.is_path(&other) {
+                let kept = self.tr.dropped(output) == crate::host::Dropped::Never;
+                let given = other.strip_prefix("move ").filter(|x| kept && self.is_path(x));
+                let text = if let Some(given) = given.map(str::to_owned) {
+                    // It is moved only where it is the value.
+                    self.fork(
+                        &subject,
+                        (good, "v"),
+                        |cx, v| alone(cx, v),
+                        (bad.0, if result { "_" } else { "" }),
+                        |_, _| Ok(format!("move {given}")),
+                    )?
+                } else if is_literal(&other) || self.is_path(&other) {
                     self.fork(
                         &subject,
                         (good, "v"),
@@ -2296,7 +2327,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let list = item.is_ref() && self.tr.adt_is(item.peel_refs(), "Vec");
                 let slice = list && output.is_ref() && output.peel_refs().is_slice();
                 let other = if method == "map_or" {
-                    let other = self.val(args[1])?;
+                    let other = self.after(&mut subject, whole, args[1])?;
                     Ok(if is_literal(&other) || self.is_path(&other) {
                         unsuffixed(&other)
                     } else {
@@ -2347,7 +2378,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.kept("kept", &shown, &text, output)
             }
             "or" => {
-                let other = self.val(args[1])?;
+                let other = self.after(&mut subject, whole, args[1])?;
                 let other = self.kept("other", &shown, &other, output);
                 let text = self.fork(
                     &subject,
@@ -2373,7 +2404,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.kept("either", &shown, &text, output)
             }
             "ok_or" => {
-                let other = self.val(args[1])?;
+                let other = self.after(&mut subject, whole, args[1])?;
                 let t = self.et(args[1]);
                 let other = self.hold(&other, t, "error", span)?;
                 let text = self.fork(
@@ -2429,7 +2460,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.kept("found", &shown, &text, output)
             }
             "zip" => {
-                let other = self.val(args[1])?;
+                let other = self.after(&mut subject, whole, args[1])?;
                 let t = self.et(args[1]);
                 let (ty::Adt(_, o), true) = (t.kind(), self.tr.is_copy(t) && self.tr.is_copy(whole)) else {
                     return no(span, "`Option::zip`");

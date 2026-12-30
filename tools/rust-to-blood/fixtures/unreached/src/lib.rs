@@ -225,3 +225,111 @@ fn wide_numbers_that_are_not_zero() {
     assert_eq!((wide.0.get(), wide.1), (1 << 100, true));
     assert_eq!((identity(0).0.get(), identity(0).1), (1, false));
 }
+
+fn noted(log: &mut Vec<u32>, x: u32) -> u32 {
+    log.push(x);
+    x
+}
+
+fn small(log: &mut Vec<u32>, x: u32) -> Option<u32> {
+    (noted(log, x) < 5).then_some(x)
+}
+
+#[test]
+fn the_second_value_is_made_second() {
+    let mut log = Vec::new();
+    let a = small(&mut log, 6).unwrap_or(noted(&mut log, 7));
+    let b = small(&mut log, 1).map_or(noted(&mut log, 8), |x| x + 1);
+    let c = small(&mut log, 9).or(small(&mut log, 2));
+    let d = small(&mut log, 3).ok_or(noted(&mut log, 10));
+    let e = small(&mut log, 4).zip(small(&mut log, 11));
+    assert_eq!((a, b, c, d, e), (7, 2, Some(2), Ok(3), None));
+    assert_eq!(log, [6, 7, 1, 8, 9, 2, 3, 10, 4, 11]);
+}
+
+fn length(bytes: &[u8]) -> Result<usize, &'static str> {
+    if bytes.len() > 3 { Err("long") } else { Ok(bytes.len()) }
+}
+
+fn plain(bytes: &[u8]) -> Result<Option<Vec<u8>>, &'static str> {
+    let length = length(bytes)?;
+    match bytes.first() {
+        None => Err("nothing"),
+        Some(b'*') => Ok(Some(vec![length as u8])),
+        Some(_) => Ok(None),
+    }
+}
+
+fn parsed(bytes: Vec<u8>) -> Result<Vec<u8>, &'static str> {
+    Ok(plain(&bytes)?.unwrap_or(bytes))
+}
+
+#[test]
+fn a_fixed_error_about_an_own_value() {
+    assert_eq!(parsed(b"ab".to_vec()), Ok(b"ab".to_vec()));
+    assert_eq!(parsed(b"*a".to_vec()), Ok(vec![2]));
+    assert_eq!((parsed(vec![]), parsed(vec![1; 4])), (Err("nothing"), Err("long")));
+}
+
+fn marks(kind: u8) -> &'static [(u64, &'static [u8])] {
+    match kind {
+        0 => &[(0, b"$t")],
+        1 => &[(0, b"$t"), (4, b"$aa")],
+        _ => &[],
+    }
+}
+
+fn member(kind: u8) -> (u16, &'static [u8]) {
+    let name: &[u8] = match kind {
+        0 => b".bss",
+        _ => b".idata$2",
+    };
+    (u16::from(kind), name)
+}
+
+#[test]
+fn constant_lists_that_are_lent() {
+    let sizes: Vec<_> = (0..3).map(|kind| marks(kind).iter().map(|m| m.1.len()).sum::<usize>()).collect();
+    assert_eq!(sizes, [2, 5, 0]);
+    assert_eq!((member(0), member(3)), ((0, &b".bss"[..]), (3, &b".idata$2"[..])));
+}
+
+fn by_name(rows: &[(u64, String)], from: u64) -> (Vec<(u64, &str)>, Option<&str>) {
+    let mut late: Vec<(u64, &str)> = rows.iter().map(|(i, n)| (*i, n.as_ref())).filter(|&(i, _)| i >= from).collect();
+    late.sort_unstable_by_key(|&(i, _)| i);
+    (late, rows.iter().find_map(|(i, n)| (*i < from).then_some(n.as_str())))
+}
+
+#[test]
+fn parts_of_items_that_are_kept() {
+    let rows = vec![(3, "c".to_string()), (1, "a".to_string()), (2, "b".to_string())];
+    assert_eq!(by_name(&rows, 2), (vec![(2, "b"), (3, "c")], Some("a")));
+    assert_eq!(by_name(&rows, 0).1, None);
+}
+
+struct Part {
+    name: [u8; 4],
+    data: Vec<u8>,
+}
+
+struct Whole {
+    parts: Box<[Part]>,
+}
+
+impl Whole {
+    fn parts(&self) -> &[Part] {
+        &self.parts
+    }
+
+    fn name(&self, i: usize) -> &[u8] {
+        let name = &self.parts()[i].name;
+        if name[0] == b'/' { &self.parts()[i].data } else { &name[..2] }
+    }
+}
+
+#[test]
+fn a_part_of_an_array_in_a_list() {
+    let part = |name: &[u8; 4]| Part { name: *name, data: vec![1, 2, 3] };
+    let whole = Whole { parts: vec![part(b"abcd"), part(b"/abc")].into() };
+    assert_eq!((whole.name(0), whole.name(1)), (&b"ab"[..], &[1, 2, 3][..]));
+}
