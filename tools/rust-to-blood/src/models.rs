@@ -545,6 +545,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     /// `a == b`
     pub fn equal(&mut self, ta: Ty<'tcx>, tb: Ty<'tcx>, a: &str, b: &str, span: Span) -> R<String> {
+        let (a, b) = (&*self.typed_arms(a, ta, span)?, &*self.typed_arms(b, tb, span)?);
         let (ta, tb) = (ta.peel_refs(), tb.peel_refs());
         let b = &match b.trim_start_matches('(').starts_with("match ") && tb.is_str() && b.contains("=> \"") {
             // Blood gives the arms one type only for a variable.
@@ -1197,10 +1198,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "slice::is_empty" | "Vec::is_empty" | "str::is_empty" | "String::is_empty" | "VecDeque::is_empty" => {
                 format!("{}.len() == 0", atom(&a[0]))
             }
+            "HashTable::len" => format!("rs.HashTable.len({})", a[0]),
+            "str::as_bytes" | "String::as_bytes" => {
+                // Blood takes the type of the arms from a variable.
+                let arms = a[0].starts_with("match ") && a[0].contains('\n');
+                let text = if arms { self.temp("text", "view str", &a[0]) } else { a[0].clone() };
+                format!("rs.bytes({text})")
+            }
             "BTreeMap::is_empty" | "BTreeSet::is_empty" => {
                 format!("{}({})", name.replace("BTree", "std.BTree").replace("::", "."), a[0])
             }
-            "str::as_bytes" | "String::as_bytes" => format!("rs.bytes({})", a[0]),
             // As a value; `outside.rs` has the calls.
             "Finder::new" => match first.unwrap().kind() {
                 ty::Slice(_) | ty::Array(..) => format!("std.slice.to_vec({})", a[0]),
@@ -1500,7 +1507,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             ty::Tuple(_) => "()".into(),
             ty::Ref(_, i, _) if i.is_str() => "\"\"".into(),
-            ty::Ref(_, i, _) if self.tr.named(*i) == Some(Named::OsStr) => return Ok(self.no_bytes()),
+            ty::Ref(_, i, _) if matches!(self.tr.named(*i), Some(Named::OsStr | Named::BStr)) => {
+                return Ok(self.no_bytes());
+            }
             ty::Ref(_, i, _) if i.is_slice() => {
                 if i.builtin_index() == Some(self.tr.tcx.types.u8) {
                     return Ok(self.no_bytes());
@@ -1558,6 +1567,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         }
                     }
                     "PhantomData" => "()".into(),
+                    "Range" if args.type_at(0).is_integral() => {
+                        let zero = self.default_of(args.type_at(0), span)?;
+                        format!("{} {{ start: {zero}, end: {zero} }}", self.tr.ty(t, span)?)
+                    }
+                    "Box" if args.type_at(0).is_sized(self.tr.tcx, self.tr.env()) => {
+                        format!("Box.new({})", self.default_of(args.type_at(0), span)?)
+                    }
                     "OsString" | "BString" => "[]".into(),
                     "FxBuildHasher" => "()".into(),
                     "RandomState" if self.tr.is_foldhash(t) => "()".into(),
@@ -2141,6 +2157,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "as_deref" if !result && self.tr.shared_of(item).is_some() && self.tr.sole_of(item).is_none() => {
                 return Ok(Some(format!("rs.Arc.lent({})", self.steady(args[0])?)));
             }
+            "as_deref"
+                if !result
+                    && self.tr.adt_is(item, "Box")
+                    && matches!(generic_first(item).kind(), ty::Adt(def, _) if def.did().is_local())
+                    && !self.tr.by_value(generic_first(item))
+                    && !self.tr.refers(generic_first(item)) =>
+            {
+                return Ok(Some(format!("rs.lent_box({})", self.steady(args[0])?)));
+            }
             "as_ref" | "as_deref" | "copied" | "cloned" | "as_slice" => {
                 let text = self.val(args[0])?;
                 if method == "as_slice" {
@@ -2268,7 +2293,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let mut subject = match self.lent_option(args[0]) {
             Some(place) if matches!(method, "map" | "map_or" | "map_or_else") => self.val(place)?,
             // Blood gives no view of a box out of an arm.
-            Some(place) if method == "is_some_and" && item.peel_refs().is_box() => self.val(place)?,
+            Some(place) if matches!(method, "is_some_and" | "and_then") && item.peel_refs().is_box() => {
+                self.val(place)?
+            }
             _ => self.val(args[0])?,
         };
         if subject.starts_with('.') {
@@ -2348,7 +2375,18 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     other
                 };
                 // Rust reads an item of a list in any case.
-                let text = if is_literal(&other) || self.is_path(&other) && !other.contains('[') {
+                let kept = self.tr.dropped(output) == crate::host::Dropped::Never;
+                let given = other.strip_prefix("move ").filter(|x| kept && self.is_path(x));
+                let text = if let Some(given) = given.map(str::to_owned) {
+                    // It is moved only where it is the value.
+                    self.fork(
+                        &subject,
+                        (good, "v"),
+                        |cx, v| alone(cx, v),
+                        (bad.0, if result { "_" } else { "" }),
+                        |_, _| Ok(format!("move {given}")),
+                    )?
+                } else if is_literal(&other) || self.is_path(&other) && !other.contains('[') {
                     self.fork(
                         &subject,
                         (good, "v"),
@@ -2727,6 +2765,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if name == "slice::iter" && self.tr.unread_slice(t).is_some() {
             return self.unread_iter(args[0]);
         }
+        // The number of groups of `as_chunks`.
+        if matches!(name.as_str(), "slice::len" | "slice::is_empty")
+            && let Some(pipe) = self.pipe_place(args[0])
+            && let Some(count) = self.length(&pipe)?
+        {
+            return Ok(if name == "slice::len" { count } else { format!("{} == 0", atom(&count)) });
+        }
         if let Some(text) = self.rayon_call(&name, def, args, t, span)? {
             return Ok(text);
         }
@@ -2802,7 +2847,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         match owner {
             "Iterator" | "DoubleEndedIterator" | "ExactSizeIterator"
-                if self.tr.is_iterator(self.et(args[0])) || !matches!(method.as_str(), "len" | "is_empty") =>
+                if self.tr.is_iterator(self.et(args[0]))
+                    || !matches!(method.as_str(), "len" | "is_empty")
+                    || method == "len" && self.pipe_place(args[0]).is_some() =>
             {
                 if self.tr.is_iterator(t) {
                     return no(span, "an iterator as a value");
@@ -3154,7 +3201,29 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let shown = self.tr.ty(of, span)?;
                 if name == "Vec::dedup_by" {
                     if !self.tr.is_copy(of) {
-                        return no(span, "`dedup_by` of values that are not `Copy`");
+                        if self.tr.dropped(of) != crate::host::Dropped::Never {
+                            return no(span, "`dedup_by` of values that must be dropped");
+                        }
+                        // The items move to a new list, whose last one the closure may change.
+                        let sig = self.closure_sig(&clo, span)?;
+                        let list = format!("Vec<{shown}>");
+                        let items = self.temp("items", &list, &format!("std.mem.replace(mut {v}, [])"));
+                        let given = self.fresh("given");
+                        let (lines, ()) = self.buffer(|cx| {
+                            let x = cx.temp("x", &shown, &format!("move {given}"));
+                            let (lines, ()) = cx.buffer(|cx| {
+                                let last = cx.temp("last", "u64", &format!("{v}.len() - 1"));
+                                let places = vec![(x.clone(), sig.0[0]), (format!("{v}[{last}]"), sig.0[1])];
+                                let same = cx.apply(&clo, places, span)?;
+                                cx.push(format!("if {same} {{ continue }}"));
+                                Ok(())
+                            })?;
+                            cx.push(format!("if {v}.len() > 0 {}", braces(&lines)));
+                            cx.push(format!("{v}.push(move {x})"));
+                            Ok(())
+                        })?;
+                        self.push(format!("for {given} in move {items} {}", braces(&lines)));
+                        return Ok(Some("()".to_owned()));
                     }
                     // The closure may change both items.
                     let sig = self.closure_sig(&clo, span)?;
@@ -3356,7 +3425,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let base = if self.is_path(&base) {
                     base
                 } else {
-                    let t = self.et(args[0]);
+                    let array = self.et(self.uncoerced(args[0])).peel_refs();
+                    // Made in a loop, a slice of it would end with the turn, and its items with it.
+                    let own = base.starts_with('[') && array.is_array();
+                    let t = if own { array } else { self.et(args[0]) };
                     self.hold(&base, t, "items", span)?
                 };
                 let shown = self.tr.ty(t, span)?;
@@ -3465,7 +3537,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             | "slice::binary_search_by_key"
             | "slice::binary_search" => {
                 let base = self.place(args[0])?;
-                let base = if base.ends_with(".view()") { format!("{base}[..]") } else { base };
+                let base = match base.ends_with(".view()") {
+                    true => format!("{base}[..]"),
+                    false => self.whole_list(base, self.et(args[0])),
+                };
                 let of = item(self, args[0]);
                 let shown = self.tr.ty(of, span)?;
                 let x = self.fresh("probe");

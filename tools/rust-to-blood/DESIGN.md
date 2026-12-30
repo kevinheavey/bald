@@ -158,7 +158,7 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A list with a named constant that leaves its function has the constant's value written in | Blood keeps only a list of literals after the call | P |
 | What Blood rejects is listed by `check.py` with the Rust function's place, and the crate stays `build` | The translator needs no Blood to run; `origins.tsv` says what each Blood function was written for | T |
 | `check.py` builds with `--symbols` | Rust's test programs keep their symbols, and one test reads its own file | B, C |
-| `remove` on a hash map or set that holds references is refused, and so is pushing a part of a popped reference back to its list | Blood's `std` doesn't compile with views there, and Blood ties what was popped to the list | P |
+| `remove` on a hash table with references as keys is `shift_remove`. A `&mut` to a list or text there puts an empty one in its place until it ends. It is refused on a hash map with references as values, and so is pushing a part of a popped reference back to its list | Blood's `std` doesn't compile with views there, and Blood ties what was popped to the list | P |
 | A function that takes a closure says with `from` which arguments its result refers to, by Rust's lifetimes | Else Blood ties the result to whatever the function may change | R, P |
 | A loop counts through a list of structs, and takes `list[i]`, if views of the items are kept | Blood ties those to the variable of `for x in list`; with texts it is the other way around | P |
 | A text that `find` gives from a list in an item of a list is a copy, unless it can leave the function | Blood ties a view of it to the loop | P |
@@ -178,6 +178,7 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `src/arena.rs` replaces the functions of `bald_arena_core` and `bald_input_storage` that keep a value, by path, with `std.slice.new` under `needs { std.mem.Arena }`. | Raw memory has no Blood form, and an arena is what Blood has for it. The one exception to translating Bald line by line. | A, B, P |
 | It lists these crates' structs and functions with their types, and stops if Bald's differ. | A replacement by name would hide a change in Bald. | A |
 | Their fields without a Blood form are left out. Reading one, or giving it anything but its default, is refused. | Most crates only pass the storage on, and nothing they can observe is in these fields. | C, T |
+| So are the fields of two other structs in which a link records its inputs. | Few crates record or take any; the rest only pass the structs on. | C, T |
 | What the storage keeps ends with the program, not with its last owner. A value whose end does something, or that can change there, is refused. | Only an effect at its end, a `Weak` or an address could show the difference, and those are refused. | C, P |
 | `ShortBytes`, a slice packed for its size, is a `[u8]`. `nul_len` is a search for the first zero byte. `ObjectFile::section_name` is `c_str` of the header's name. | Each uses raw memory only to say this about a slice, and shows no address. The table above stops if their types change. | C, T |
 | A `HashTable` in `ArenaAlloc` is one like any other. The allocator must be made for the table. | It only says where the table's memory is, which nothing observes. | C |
@@ -227,12 +228,21 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A `LazyCell` in a variable is an `Option`, filled at each place that reads it | Its closure is known there, so it is written out | B, C |
 | `BString` and `BStr` are `Vec<u8>` and `[u8]`, with `bstr`'s `Debug` in the runtime | They are bytes, and only how they are shown differs | A, C |
 | `bytemuck` reads and writes a record field by field, at the offsets that rustc gives; a record with gaps is refused | Blood shows no bytes of a struct | B, R |
+| Pairs from a hash table may go into another one if their keys stay the same | No two are equal, so none replaces another | C |
+| A variable that gets a struct later is an `Option` that lends it | Blood has no empty value of such a struct | P |
+| Of two cells whose values are in use at once and that may be the same one, the second look compares them and refers to what the first took out; a third such cell is refused | A value can be taken out of its cell only once | B, R |
+| A key of more than four parts is a struct with `Eq` and `Hash` written here | Blood has neither for longer tuples | B |
 | A `for` over a hash table is translated if its body only writes one constant into items of a list | The result is the same in every order | C |
 | An entry in the value of another entry takes that value out of the outer map, and puts it back | Blood changes no map behind a view of its values | B |
 | A constant with lists in its items is written in each function that uses it | Blood takes no list of lists in a `const` or as a result | P |
 | A local list of `&str`, some of them checked in a loop, owns its texts if it is only pushed to, searched and counted | Blood takes the texts of all turns for one place. The copies don't show | P |
-| A function is also written out where it is called if its result would seem to view what ends there: an array given away in a loop, a part of what an arm finds, or copies of a tree's items | Blood ties a result to its arguments by their types | P |
+| A function is also written out where it is called if its result would seem to view what ends there: an array given away in a loop, a part of what an arm finds, copies of a tree's items, or a constant list of lists | Blood ties a result to its arguments by their types | P |
 | An item that is a copyable value with views in it is changed with `fill` on a range of one | Blood takes the views in the old item for views of its place, but not across a call | P |
+| `AhoCorasick::find_overlapping_iter` is the usual automaton in the runtime, with its matches in the crate's order: by end, then the longest | Blood's std searches for one text at a time | B, C, P |
+| `try_cast_slice(bytes).map_or_else(\|_\| copy, Cow::Borrowed)` always takes the copy; other casts that must be aligned are refused | Rust doesn't say where bytes lie, so the program is right either way. Only whether it is borrowed can tell | B, C, P |
+| The distance between the addresses of two slices of bytes is asked of C, and stops the program if the one doesn't begin in the other. An address by itself is refused | Blood shows no address, and what Rust shares may be a copy here | B, P |
+| A loop whose items own what the function keeps views of goes by index and uses the place `list[i]`, except for texts that an item has itself | Blood ties such a view to the variable of the loop; with the texts it is the other way round | P |
+| A function that gives a `&'static str` in a `Result` or `Option` is written out, with all that it calls, where it is lent a value of a function that passes the text on | Blood heeds `from {}` only for a text by itself | P |
 | The value of a computed `static` is written from the bytes that rustc computed | Blood computes no such value, and the bytes say exactly what it is | R, B |
 | `capacity` is translated only in the size of a new list, as the length | Blood gives no capacity, and Rust promises only that it is not less | R, B |
 | A function that returns groups of `as_chunks` is written out at each call. Lists that its result views share one variable | The groups are copies in Blood, and it takes views of two variables in one value for views of either | P |

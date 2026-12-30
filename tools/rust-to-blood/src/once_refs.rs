@@ -464,7 +464,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         let kind = self.tr.boxed_kind(inner, span)?;
         let lent = self.refer_type(inner, span)?;
         if sure {
-            let own = self.temp("own", &format!("view {kind}"), &format!("{held}.view()"));
+            let own = self.temp("own", &format!("view {kind}"), &self.view_held(held));
             let text = self.lend_value(&own, inner, span)?;
             let found = self.temp("found", &shown, &text);
             self.fixed.insert(found.clone());
@@ -472,11 +472,15 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
         let value = self.temp("lent", &format!("Option<{shown}>"), ".None");
         let (mut lines, text) = self.buffer(|cx| {
-            let own = cx.temp("own", &format!("view {kind}"), &format!("{held}.view()"));
+            let own = cx.temp("own", &format!("view {kind}"), &cx.view_held(held));
             cx.lend_value(&own, inner, span)
         })?;
         lines.push(format!("{value} = .Some({text})"));
-        self.push(format!("if {held}.value is .Some(_) {}", braces(&lines)));
+        let full = match self.beside(held) {
+            Some(other) => format!("rs.Held.look_either({held}, {other}) is .Some(_)"),
+            None => format!("{held}.value is .Some(_)"),
+        };
+        self.push(format!("if {full} {}", braces(&lines)));
         Ok(self.temp("found", &format!("Option<{lent}>"), &format!("rs.look<{shown}>({value})")))
     }
 

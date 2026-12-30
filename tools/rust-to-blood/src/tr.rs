@@ -168,6 +168,8 @@ pub struct Tr<'tcx> {
     helpers: HashMap<String, String>,
     /// The types that are keys of a hash table.
     pub hashed: HashSet<String>,
+    /// The keys that are being looked into.
+    pub hashing: HashSet<String>,
     /// The structs with a `Hash` written out, by their names or by the key each stands for.
     pub table_keys: HashMap<String, String>,
     pub fns: Vec<FnOut>,
@@ -226,6 +228,7 @@ impl<'tcx> Tr<'tcx> {
             failing: false,
             helpers: HashMap::new(),
             hashed: HashSet::new(),
+            hashing: HashSet::new(),
             table_keys: HashMap::new(),
             fns: Vec::new(),
             trapped: Vec::new(),
@@ -509,6 +512,7 @@ impl<'tcx> Tr<'tcx> {
     pub fn expands(&self, sig: &ty::FnSig<'tcx>) -> bool {
         sig.inputs().iter().chain([&sig.output()]).any(|&t| self.is_iterator(t) && !self.stored_iterator(t))
             || self.holds_pipe(sig.output())
+            || self.lends_table(sig)
             || matches!(sig.output().kind(), ty::Closure(..) | ty::FnDef(..))
             || sig.inputs().iter().any(|&t| {
                 self.closure_lends(t)
@@ -1097,7 +1101,7 @@ impl<'tcx> Tr<'tcx> {
                 ty::Array(t, _) => t.is_ref() || self.holds_view_(*t, seen),
                 ty::Adt(def, args) if def.did().is_local() => {
                     seen.insert(t)
-                        && def.all_fields().any(|f| {
+                        && self.kept_fields(*def).any(|f| {
                             let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
                             let lent =
                                 field.ref_mutability() == Some(ty::Mutability::Mut) || self.is_function_ref(field);

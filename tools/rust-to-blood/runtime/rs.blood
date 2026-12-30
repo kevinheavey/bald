@@ -4563,6 +4563,31 @@ pub fn Held.look<T>(h: Held<T>) -> Option<view T> from { h } {
     }
 }
 
+/// `hold` of a cell that may be the one whose value `other` has, which then stays there.
+pub fn hold_beside<T: std.Storable>(mut h: Held<T>, cell: Once<T>, other: Held<T>) {
+    let raw = cell.raw.get()
+    if h.value is .Some(_) && h.raw == raw { return }
+    Held.back<T>(mut h)
+    h.raw = raw
+    if raw == 0 || other.value is .Some(_) && other.raw == raw { return }
+    h.value = .Some(std.hot.box_take<T>(raw))
+}
+
+/// The value of a full cell after `hold_beside`.
+pub fn Held.either<T>(h: Held<T>, other: Held<T>) -> view T from { h, other } {
+    match h.value {
+        .Some(v) => v
+        .None => other.view()
+    }
+}
+
+pub fn Held.look_either<T>(h: Held<T>, other: Held<T>) -> Option<view T> from { h, other } {
+    match h.value {
+        .Some(v) => .Some(v)
+        .None => if h.raw != 0 && h.raw == other.raw { other.look() } else { .None }
+    }
+}
+
 /// The text of an item in a list, for as long as the list.
 pub fn item_text(x: str) -> view str from { x } { x }
 
@@ -4595,6 +4620,20 @@ pub fn look<T>(x: Option<T>) -> Option<view T> from { x } {
     }
 }
 
+/// `Option::as_deref` of an `Option<Box<T>>`.
+pub fn lent_box<T>(x: Option<Box<T>>) -> Option<view T> from { x } {
+    if x is .None { return .None }
+    let own: view Box<T> = payload<Box<T>>(x)
+    .Some(own.view())
+}
+
+/// `Option::as_deref` of an `Option<Arc<T>>`.
+pub fn Arc.lent<T>(x: Option<Arc<T>>) -> Option<view T> from { x } {
+    if x is .None { return .None }
+    let own: view Arc<T> = payload<Arc<T>>(x)
+    .Some(own.value.view())
+}
+
 /// A `RefCell` that changes through a reference, or that an `Rc` shares: the number of a `std.hot` box with
 /// its value. A copy is the same cell. Boxes are left as those of `Once` are.
 pub struct RefCell<T> { raw: u64 }
@@ -4621,13 +4660,6 @@ pub fn RefCell.replace<T: std.Storable>(cell: RefCell<T>, move value: T) -> T {
 
 /// For `hold`.
 pub fn RefCell.once<T>(cell: RefCell<T>) -> Once<T> { Once<T> { raw: std.cell.Cell.new(cell.raw) } }
-
-/// `Option::as_deref` of an `Option<Arc<T>>`.
-pub fn Arc.lent<T>(x: Option<Arc<T>>) -> Option<view T> from { x } {
-    if x is .None { return .None }
-    let own: view Arc<T> = payload<Arc<T>>(x)
-    .Some(own.value.view())
-}
 
 /// A `Mutex` that no other thread sees: has the number of a `std.hot` box with its value, 0 for
 /// `None`, or the greatest number while a guard has the value. Boxes are left as those of `Once` are.

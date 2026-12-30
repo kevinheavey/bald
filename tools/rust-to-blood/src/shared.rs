@@ -32,6 +32,7 @@ const PLAIN: &[&str] = &[
     "std::ops::RangeInclusive",
     "std::num::NonZero",
     "std::cmp::Ordering",
+    "std::mem::Discriminant",
     "std::marker::PhantomData",
     "std::time::Duration",
     "std::time::Instant",

@@ -111,7 +111,13 @@ impl<'tcx> Tr<'tcx> {
             ty::Ref(_, of, ty::Mutability::Not) => {
                 let (place, offset) =
                     read(at, 8, true)?.to_pointer(&tcx).into_pointer_or_addr().ok()?.prov_and_relative_offset();
-                let GlobalAlloc::Memory(from) = tcx.global_alloc(place.alloc_id()) else { return None };
+                let from = match tcx.global_alloc(place.alloc_id()) {
+                    GlobalAlloc::Memory(from) => from,
+                    GlobalAlloc::Static(def) if tcx.static_mutability(def) == Some(ty::Mutability::Not) => {
+                        tcx.eval_static_initializer(def).ok()?
+                    }
+                    _ => return None,
+                };
                 match of.kind() {
                     ty::Slice(item) => {
                         let count = read(at + 8, 8, false)?.to_target_usize(&tcx).report_err().ok()?;

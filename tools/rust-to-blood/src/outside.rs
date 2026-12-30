@@ -72,7 +72,8 @@ impl<'tcx> Cx<'_, 'tcx> {
             return self.memchr_call(&path, args, span).map(Some);
         }
         if path.starts_with("aho_corasick::") {
-            return self.searcher_call(&path, args, span).map(Some);
+            let made = self.aho_call(&name, args, t, span)?;
+            return made.map_or_else(|| self.searcher_call(&path, args, span), Ok).map(Some);
         }
         if path.starts_with("twox_hash::")
             || of.is_some_and(|t| matches!(self.tr.ty(t, span).as_deref(), Ok("rs.XxHash3")))
