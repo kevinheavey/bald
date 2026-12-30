@@ -147,6 +147,10 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | An immutable static with a computed value is written with the value that rustc computed; lists of other than bytes behind references inside it are refused | Blood runs no such function at build time, and lets no function return a view of a constant list | R, P |
 | Each question whether the CPU has a feature is answered with no | Blood has no way to call the instructions, and Rust takes the same way on such a CPU. A test that compares the two ways compares one with itself in Blood | B |
 | `serde_json`, `rustc_demangle`, `rustix` and `libc` are refused | They are too large for a helper and rest on traits or raw handles that don't translate. No crate waits for one of them alone | C |
+| `bald_libm::pow` and `log2`, and Rust's `powf` and `log2`, call the C library | Bald wants glibc's results bit for bit, and `std.f64` differs in the last bits of some | C, P |
+| A sum of floats starts at -0.0 and adds in order; a parallel one is refused | So does Rust's | R |
+| A function that takes a closure which gives away what it captures is written out | Blood lets no closure do that | P |
+| The address of what a `Cow` borrows is refused | A `Cow` owns a copy here | P |
 | In tests, `ptr::eq` of bytes or texts asks whether they are equal, and stops the program where equal ones lie in two places | Values that Rust lends may be copies in Blood, and two clones of a Blood text share an address | B, P |
 | A value whose struct has an `Option` of a function has none if the function that made it, and all that it calls, only ever writes `None` there | Otherwise the caller of a constructor such as `Image::parse` would not know what to pass beside it | C |
 | An own `deref` that only gives a field is written as that field | It is the same place, and Blood ties what comes from a call to the call | P |

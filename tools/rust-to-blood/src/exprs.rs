@@ -4701,6 +4701,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if self.tr.tcx.item_name(def).as_str() == crate::merge::UNCLEAR {
             return no(span, "a function whose types rustc can't tell with all crates in one");
         }
+        if let Some(text) = self.libm_call(def, args)? {
+            return Ok(text);
+        }
         if let Some(text) = self.storage_call(def, generic, args, span)? {
             return Ok(text);
         }

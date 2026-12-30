@@ -429,7 +429,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let with = |src, item| Pipe { src, stages: Vec::new(), item, from: item, live: false };
         match path.as_str() {
             "std::vec::Vec" | "std::boxed::Box" => {
-                let item = args.type_at(0).builtin_index().unwrap_or(args.type_at(0));
+                let of = args.type_at(0);
+                let item = of.builtin_index().filter(|_| path.ends_with("Box")).unwrap_or(of);
                 if is_mut(t) {
                     let place = self.mut_place(e)?;
                     return Ok(slice(Ty::new_mut_ref(tcx, tcx.lifetimes.re_erased, item), place));
@@ -607,7 +608,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let shown = self.tr.ty(of, span)?;
             self.temp("iter", &shown, &value)
         };
-        if self.tr.moves_lent(def) && !self.tr.recurs(def) {
+        if (self.tr.moves_lent(def) || self.tr.copies_text(def)) && !self.tr.recurs(def) {
             let given = vec![(place, sig.inputs()[0])];
             let src = Src::Calls { step: Clo::Item { def, args }, given };
             return Ok(Pipe { src, stages: Vec::new(), item, from: item, live: true });
@@ -2575,8 +2576,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             "sum" | "product" => {
                 let shown = self.tr.ty(t, span)?;
-                let zero = self.tr.scalar(t, u128::from(method == "product"));
-                if !matches!(t.kind(), ty::Int(_) | ty::Uint(_)) {
+                let zero = match t.kind() {
+                    ty::Float(_) if method == "sum" => "-0.0".to_owned(),
+                    ty::Float(_) => "1.0".to_owned(),
+                    _ => self.tr.scalar(t, u128::from(method == "product")),
+                };
+                if !matches!(t.kind(), ty::Int(_) | ty::Uint(_) | ty::Float(ty::FloatTy::F32 | ty::FloatTy::F64)) {
                     return no(span, format!("a sum of `{t}`"));
                 }
                 let total = self.temp(if method == "sum" { "total" } else { "product" }, &shown, &zero);

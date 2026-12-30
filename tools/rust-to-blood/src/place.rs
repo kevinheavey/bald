@@ -105,6 +105,9 @@ impl<'tcx> Cx<'_, 'tcx> {
             _ if cx.tr.adt_is(cx.et(e).peel_refs(), "Vec") => cx.place(e).map(|v| format!("{v}[..]")),
             _ => cx.seen_bytes(e),
         })?;
+        if texts[..2].iter().any(|t| t.contains("rs.Cow.")) {
+            return no(self.span(given[0]), "the address of what a `Cow` borrows");
+        }
         self.needs.insert(PLACE);
         Ok((format!("rs.distance({}, {})", texts[0], texts[1]), texts.get(2).cloned()))
     }

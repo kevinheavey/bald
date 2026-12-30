@@ -7,6 +7,7 @@ use crate::models::generic_first;
 use crate::pats::{arm, binds, deref, irrefutable, option_item};
 use crate::tr::{R, no, unsuffixed};
 use rustc_middle::thir::{self, ArmId, ExprId, ExprKind, Pat, PatKind};
+use rustc_middle::ty::consts::ConstExt;
 use rustc_middle::ty::{self, Ty};
 use rustc_span::Span;
 
@@ -594,6 +595,25 @@ impl<'tcx> Cx<'_, 'tcx> {
         let mut list = Vec::new();
         for name in names {
             let text = self.apply(&clo, vec![(name, item)], span)?;
+            let held = self.hold(&text, to, "x", span)?;
+            list.push(self.passed(&held, to));
+        }
+        Ok(Some(format!("[{}]", list.join(", "))))
+    }
+
+    /// `list.each_ref().map(f)`: `f` on each item, where it is.
+    pub fn map_each_ref(&mut self, args: &[ExprId], t: Ty<'tcx>, span: Span) -> R<Option<String>> {
+        let Some((name, of)) = self.lookup_call(args[0]) else { return Ok(None) };
+        let (ty::Array(item, n), ty::Array(to, _)) = (self.et(args[0]).kind(), t.kind()) else { return Ok(None) };
+        let (item, to) = (*item, *to);
+        let Some(n) = n.try_to_target_usize(self.tr.tcx).filter(|&n| n <= 64 && name == "array::each_ref") else {
+            return Ok(None);
+        };
+        let xs = self.steady(of[0])?;
+        let clo = self.closure_of(args[1])?;
+        let mut list = Vec::new();
+        for i in 0..n {
+            let text = self.apply(&clo, vec![(format!("{xs}[{i}]"), item)], span)?;
             let held = self.hold(&text, to, "x", span)?;
             list.push(self.passed(&held, to));
         }

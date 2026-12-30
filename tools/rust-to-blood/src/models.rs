@@ -1124,9 +1124,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "PartialOrd::le" => format!("!({})", self.less(ts[0], &a[1], &a[0], span)?),
             "Ord::cmp" => self.order(ts[0], &a[0], &a[1], span)?,
             "float::to_bits" if ts[0] == self.tr.tcx.types.f64 => format!("std.f64.to_bits({})", a[0]),
+            "float::to_bits" if ts[0] == self.tr.tcx.types.f32 => format!("std.f32.to_bits({})", a[0]),
             "float::total_cmp" if ts[0].peel_refs() == self.tr.tcx.types.f64 => {
                 format!("rs.total_cmp({}, {})", a[0], a[1])
             }
+            "float::total_cmp" if ts[0].peel_refs() == self.tr.tcx.types.f32 => {
+                format!("rs.total_cmp_f32({}, {})", a[0], a[1])
+            }
+            "float::abs" if ts[0] == self.tr.tcx.types.f64 => format!("std.f64.abs({})", a[0]),
+            "float::abs" if ts[0] == self.tr.tcx.types.f32 => format!("std.f32.abs({})", a[0]),
             "PartialOrd::partial_cmp" => {
                 let order = self.order(ts[0], &a[0], &a[1], span)?;
                 format!("Option<Ordering>.Some({order})")
@@ -3760,6 +3766,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             "array::map" => {
                 if let Some(text) = self.map_made_array(args, t, span)? {
+                    return Ok(Some(text));
+                }
+                if let Some(text) = self.map_each_ref(args, t, span)? {
                     return Ok(Some(text));
                 }
                 let xs = self.val(args[0])?;
