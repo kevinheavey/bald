@@ -141,21 +141,21 @@ theorem import_exact (usual : Usual rules) {s s' : S} {at_ : Std.Usize} {index} 
       | (cases equal ran; exact ⟨⟨⟨rfl,rfl,rfl,rfl⟩,.inl rfl⟩,rfl⟩)
       | (cases equal ran; have := cleared (by assumption); subst this; exact ⟨⟨⟨rfl,rfl,rfl,rfl⟩,.inr ⟨rfl,.inr (by assumption)⟩⟩,rfl⟩)
 
-/-- The libraries answer by name: `offers` says what they have for one, given the reference that Bald keeps for it. This holds in each
+/-- The libraries answer by name: `allowed` holds of what they have for one, given the reference that Bald keeps for it. This holds in each
 state that they can come to from `start`, so what they are asked before does not matter. `asked` has the name at each place of the list. -/
-def Answers (inst : bind.Surroundings (σ := σ) S) (start : S) (asked : Nat → Slice Std.U8 → Prop) (offers : Slice Std.U8 → Std.U32 → Option Definition) : Prop :=
-  ∀ s at_ g o t n, Reached inst start s → bald_resolve_types.Global.impl.name g = ok n → asked at_.val n → inst.provided s at_ g = ok (o,t) → o = offers n g.strong
+def Answers (inst : bind.Surroundings (σ := σ) S) (start : S) (asked : Nat → Slice Std.U8 → Prop) (allowed : Slice Std.U8 → Std.U32 → Option Definition → Prop) : Prop :=
+  ∀ s at_ g o t n, Reached inst start s → bald_resolve_types.Global.impl.name g = ok n → asked at_.val n → inst.provided s at_ g = ok (o,t) → allowed n g.strong o
 
 /-- What a link makes of an ordinary name that no object defines. -/
-structure Linked (rules : bind.Rules) (offers : Slice Std.U8 → Std.U32 → Option Definition) (g g' : Global (σ := σ)) : Prop where
+structure Linked (rules : bind.Rules) (allowed : Slice Std.U8 → Std.U32 → Option Definition → Prop) (g g' : Global (σ := σ)) : Prop where
   kept : Kept rules g g'
   hidden : g.visibility ≠ 0#u8 → g'.def = g.def
-  visible : g.visibility = 0#u8 → ∃ n h, bald_resolve_types.Global.impl.name g = ok n ∧ Asked rules g h ∧
-    (∀ d, offers n h.strong = some d → g'.def = d) ∧ (offers n h.strong = none → Open_ rules g g'.def)
+  visible : g.visibility = 0#u8 → ∃ n h o, bald_resolve_types.Global.impl.name g = ok n ∧ Asked rules g h ∧ allowed n h.strong o ∧
+    (∀ d, o = some d → g'.def = d) ∧ (o = none → Open_ rules g g'.def)
 
-theorem bind_linked (usual : Usual rules) {asked offers} {start : S} (answers : Answers inst start asked offers) {s s' : S} (from_ : Reached inst start s) {at_ : Std.Usize} {index}
+theorem bind_linked (usual : Usual rules) {asked allowed} {start : S} (answers : Answers inst start asked allowed) {s s' : S} (from_ : Reached inst start s) {at_ : Std.Usize} {index}
     {g g' : Global (σ := σ)} {out out'} (ordinary : Ordinary g) (place : ∀ n, bald_resolve_types.Global.impl.name g = ok n → asked at_.val n)
-    (ran : bind.bind inst rules s at_ index g out = ok (g',out',s')) : Linked rules offers g g' := by
+    (ran : bind.bind inst rules s at_ index g out = ok (g',out',s')) : Linked rules allowed g g' := by
   obtain ⟨n,h,t,named,is,reached,ran⟩ := bind_ordinary usual ordinary ran
   obtain ⟨kept,hidden,visible⟩ := import_exact usual ran
   have like : h.def = g.def ∧ h.visibility = g.visibility ∧ h.name = g.name ∧ Kept rules g h := by
@@ -164,11 +164,11 @@ theorem bind_linked (usual : Usual rules) {asked offers} {start : S} (answers : 
     · exact ⟨rfl,rfl,rfl,⟨⟨rfl,rfl,rfl,rfl⟩,.inr ⟨rfl,.inl lld⟩⟩⟩
   have named' : bald_resolve_types.Global.impl.name h = ok n := by
     simpa only [bald_resolve_types.Global.impl.name,like.2.2.1] using named
-  refine ⟨like.2.2.2.trans kept,fun no => (hidden (by rwa [like.2.1])).trans like.1,fun yes => ⟨n,h,named,is,?_⟩⟩
+  refine ⟨like.2.2.2.trans kept,fun no => (hidden (by rwa [like.2.1])).trans like.1,fun yes => ?_⟩
   obtain ⟨o,u,offered,some_,none_⟩ := visible (by rwa [like.2.1])
   have law := answers _ _ _ _ _ n (from_.trans reached) named' (place n named) offered
-  refine ⟨fun d is => some_ d (law.trans is),fun is => ?_⟩
-  have := none_ (law.trans is)
+  refine ⟨n,h,o,named,is,law,some_,fun empty => ?_⟩
+  have := none_ empty
   generalize g'.def = d at this ⊢
   cases this with
   | stays => rw [like.1]; exact .stays
@@ -273,12 +273,12 @@ theorem all_steps {undefined : Slice Std.Usize} (once : (undefined.val.map (·.v
 
 /-- **Every ordinary name that no object defines gets what the libraries offer**, in any kind of x86-64 output. `asked` holds of the names on
 the list, each at its place, since Bald looks them all up before this walk. -/
-theorem all_linked (usual : Usual rules) {asked offers} {s : S} (answers : Answers inst s asked offers) {undefined : Slice Std.Usize}
+theorem all_linked (usual : Usual rules) {asked allowed} {s : S} (answers : Answers inst s asked allowed) {undefined : Slice Std.Usize}
     (once : (undefined.val.map (·.val)).Nodup) {gs gs' : Slice (Global (σ := σ))} {s' : S} {out out'}
     (places : ∀ (k i : Nat) g n, (undefined.val.map (·.val))[k]? = some i → gs.val[i]? = some g → bald_resolve_types.Global.impl.name g = ok n → asked k n)
     (ran : bind.bind_all inst rules s gs undefined out = ok (gs',out',s')) :
     gs'.val.length = gs.val.length ∧ ∀ (i : Nat) g g', gs.val[i]? = some g → gs'.val[i]? = some g' →
-      (i ∉ undefined.val.map (·.val) → g' = g) ∧ (i ∈ undefined.val.map (·.val) → Ordinary g → Linked rules offers g g') := by
+      (i ∉ undefined.val.map (·.val) → g' = g) ∧ (i ∈ undefined.val.map (·.val) → Ordinary g → Linked rules allowed g g') := by
   obtain ⟨size,steps⟩ := all_steps once ran
   refine ⟨size,fun i g g' was now => ?_⟩
   have step := steps i g g' was now

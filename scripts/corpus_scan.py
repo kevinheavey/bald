@@ -68,12 +68,19 @@ def no_address(text, domains):
     backslash and O for a dot: `...Olyq@name` is `....obj`. Such a path may not be in a user's directory.
 
     No address has a dot right before the @. One of six bytes, `x@y.zz`, turns up by chance: hashes of types in debug
-    information had two in ten thousand files. The rest is only for names of one or two letters: a longer one is always
+    information had two in ten thousand files. Tables that count up in LLVM's debug information have rows such as
+    `L,C?L-C@L.CAL/CBL0`: at most three letters, at a domain of one letter. Those are chance too, except at .com, .net and .org.
+    No part of a domain starts or ends with a hyphen. The rest is only for names of one or two letters: a longer one is always
     reported, and so is a short one at what can be a domain."""
     user, _, domain = text.decode("latin-1").partition("@")
     if user.endswith(".") or len(text) <= 6 or user.endswith("Olyq") and "UfhvihU" not in user:
         return True
-    last = domain.split(".")[-1].upper()
+    parts = domain.split(".")
+    if any(part.startswith("-") or part.endswith("-") for part in parts):
+        return True
+    last = parts[-1].upper()
+    if len(user) <= 3 and len(parts) == 2 and len(parts[0]) == 1 and not last.startswith(("COM", "NET", "ORG")):
+        return True
     exists = any(last[:end] in domains for end in range(2, len(last)+1))
     return len(user) <= 2 and (not exists or domain not in (domain.lower(), domain.upper()))
 

@@ -2,7 +2,7 @@ import QuietScan
 
 /-! Two sinks that stay related under every call stay related under the scan of a file's sections. A theorem about one of them then
 holds for the other. -/
-open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_section_scan
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure bald_gc_section_scan
 namespace SinkSimulation
 set_option linter.unusedSimpArgs false
 set_option linter.unusedSectionVars false

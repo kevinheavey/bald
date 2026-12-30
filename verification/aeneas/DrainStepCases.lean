@@ -545,6 +545,75 @@ def Seeded : Option (Nat × Nat) :=
   | .ok r => some r
   | _ => none
 
+/-- How many names a definition notes in input 0, before all archives, and in input 9. -/
+def Marked : Option (Nat × Nat) :=
+  let table := {Providers.table with slots := ⟨alloc.vec.Vec.from [References.pair 0#u8,References.pair 0#u8] (by scalar_tac),Providers.table.slots.metadata⟩}
+  let told (file : Std.Usize) : Result Nat := do
+    let none_ ← bald_resolve_extract_seed_inputs.FileSeed.Insts.CoreDefaultDefault.default
+    let seed ← bald_resolve_extract_seed_inputs.record_object_hit false table file ⟨0#u32,0x20#u8,0#u8,1#u16,0#u64,0#u64⟩ text
+      (References.entry 8#usize false false).entry none_
+    ok seed.shadows.val.length
+  match (do ok (← told 0#usize,← told 9#usize)).match with
+  | .ok r => some r
+  | _ => none
+
+/-- How strong a strong and a weak definition of input 0 are, which comes before all archives. -/
+def Raised : Option (List Nat) :=
+  let table := {Providers.table with slots := ⟨alloc.vec.Vec.from [References.pair 0#u8,References.pair 0#u8] (by scalar_tac),Providers.table.slots.metadata⟩}
+  let strong (d : bald_resolve_lazy_table.Definition) : Nat := match d with | .None => 0 | .Weak => 1 | .Common => 2 | .Real => 3
+  let told (info : Std.U8) : Result (List Nat) := do
+    let none_ ← bald_resolve_extract_seed_inputs.FileSeed.Insts.CoreDefaultDefault.default
+    let seed ← bald_resolve_extract_seed_inputs.record_object_hit false table 0#usize ⟨0#u32,info,0#u8,1#u16,0#u64,0#u64⟩ text
+      (References.entry 8#usize false false).entry none_
+    ok (seed.definitions.val.map fun d => strong d.state)
+  match (do ok ((← told 0x10#u8) ++ (← told 0x20#u8))).match with
+  | .ok r => some r
+  | _ => none
+
+/-- Which of an object, an archive with two members, another archive in its group and a later input stand in a group with an archive. -/
+def Grouped : Option (List Bool) :=
+  let number (l : List Std.U32) (h : l.length ≤ Usize.max := by scalar_tac) : alloc.vec.Vec Std.U32 := alloc.vec.Vec.from l h
+  let order : bald_resolve_extract_pipeline.bald_resolve_scan_order.ScanOrder :=
+    ⟨number [2#u32,4#u32,4#u32,4#u32,10#u32],none,alloc.vec.Vec.from [] (by scalar_tac),number [0#u32,1#u32,1#u32,3#u32,4#u32],false,false,false,false⟩
+  match ([0#usize,1#usize,2#usize,3#usize,4#usize].mapM (bald_resolve_extract_pipeline.bald_resolve_scan_order.ScanOrder.grouped order)).match with
+  | .ok l => some l
+  | _ => none
+
+/-- The walk that `grouped` returns. -/
+abbrev GroupWalk := core.iter.traits.iterator.IteratorFilter (core.iter.traits.iterator.IteratorChain
+    (core.iter.traits.iterator.IteratorMap (std.collections.hash.map.Iter.Insts.CoreIterTraitsIteratorIteratorPairSharedAKSharedAV Std.Usize Std.Usize)
+      bald_resolve_extract_shadows.DsoShadows.grouped.closure.Insts.CoreOpsFunctionFnMutTuplePairShared2UsizeShared3UsizeTupleUsizeUsizeBool)
+    (core.iter.traits.iterator.IteratorMap (std.collections.hash.map.Iter.Insts.CoreIterTraitsIteratorIteratorPairSharedAKSharedAV Std.Usize Std.Usize)
+      bald_resolve_extract_shadows.DsoShadows.grouped.closure_1.Insts.CoreOpsFunctionFnMutTuplePairShared2UsizeShared3UsizeTupleUsizeUsizeBool))
+  bald_resolve_extract_shadows.DsoShadows.grouped.closure_2.Insts.CoreOpsFunctionFnMutTupleShared3TupleUsizeUsizeBoolBool
+
+/-- What is written down for the name 5 with the files 7 and 3 and the object 4. -/
+def Written : Option (List (Nat × List Nat)) :=
+  match (do
+    let c ← bald_resolve_extract_chosen.Chosen.note_group_shadow (σ := Unit) { claims with group_shadows := ⟨[]⟩ } 5#usize 7#usize false
+    let c ← c.note_group_shadow 5#usize 3#usize false
+    let c ← c.note_group_shadow 5#usize 4#usize true
+    ok c.group_shadows.entries).match with
+  | .ok l => some (l.map fun e => (e.1.val,e.2.val.map (·.val)))
+  | _ => none
+
+/-- The first file with the name 5 is input 2, the first object is input 1, and both stand in one group. -/
+def Walked : Option (List (Nat × Nat × Bool)) :=
+  let number (l : List Std.U32) (h : l.length ≤ Usize.max := by scalar_tac) : alloc.vec.Vec Std.U32 := alloc.vec.Vec.from l h
+  let shadows : bald_resolve_extract_shadows.DsoShadows :=
+    { original_ir := ⟨[]⟩, plugin_inputs := ⟨[]⟩, native_plugin_references := ⟨[]⟩, plugin_version_aliases := ⟨[]⟩, codegen_version_aliases := ⟨[]⟩,
+      first_read_libraries := ⟨[]⟩, first := ⟨[(5#usize,2#usize)]⟩, after_group := ⟨[]⟩, active_inputs := alloc.vec.Vec.from [] (by scalar_tac), regular := ⟨[(5#usize,1#usize)]⟩,
+      lto_objects := ⟨0#usize,0#usize⟩, lto_references := ⟨[]⟩, codegen := ⟨[]⟩, needed := ⟨[]⟩ }
+  let order : bald_resolve_extract_pipeline.bald_resolve_scan_order.ScanOrder := ⟨number [1#u32,2#u32,2#u32,3#u32],none,alloc.vec.Vec.from [] (by scalar_tac),number [0#u32,1#u32,2#u32,3#u32],false,false,false,false⟩
+  match (do
+    let it ← shadows.grouped order
+    let (a,it) ← GroupWalk.next it
+    let (b,it) ← GroupWalk.next it
+    let (c,_) ← GroupWalk.next it
+    ok [a,b,c]).match with
+  | .ok l => some (l.reduceOption.map fun x => (x.1.val,x.2.1.val,x.2.2))
+  | _ => none
+
 /-- The queue of a chunk of symbols behind that of the chunk before it. -/
 def Chained : Option (List Nat) :=
   let part (q : bald_resolve_extract_pipeline.bald_resolve_extract_queue.QueueEntry) : Result bald_resolve_extract_seed_inputs.FileSeed := do
@@ -603,6 +672,11 @@ abbrev AppendEmpty := Queue.Appended
 abbrev LookShard := Queue.Found
 abbrev SeedWeak := Queue.Seeded
 abbrev SeedAppend := Queue.Chained
+abbrev SeedBehind := Queue.Marked
+abbrev SeedStrong := Queue.Raised
+abbrev ScanGroups := Queue.Grouped
+abbrev ShadeLeast := Queue.Written
+abbrev ShadeLane := Queue.Walked
 abbrev EagerWeak := Queue.Heard
 abbrev EagerKeep := Queue.Noted
 abbrev WitnessRound := Queue.Cause

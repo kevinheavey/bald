@@ -734,8 +734,9 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   came before on it reads as zeros.
 - In LLD mode a COMMON variable gives way to a shared library's initialized
   one of the same name that is at least as large, as in GNU ld (LLD #73693).
-  LLD allocates its own. A variable that is hidden, or that the version
-  script names or makes local, always stays the output's.
+  LLD allocates its own. `--as-needed` then keeps the library, even if no
+  section refers to the variable. A variable that is hidden, or that the
+  version script names or makes local, always stays the output's.
 - `-r` with `/DISCARD/ : { *(COMMON) }` keeps the COMMON symbols in LLD mode.
   LLD (23) drops them, and leaves relocations against them without a symbol.
 - A script splitting RELRO into several runs gets one PT_GNU_RELRO (lld 23

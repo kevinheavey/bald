@@ -3,7 +3,7 @@ import SymbolEdge
 import TargetTable
 
 /-! The table of targets of a file, from the call that makes it: the slot of a symbol that an edge refers to has the section of the symbol's definition. -/
-open Aeneas Aeneas.Std Result bald_gc_closure
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure
 open DenseRank (bit before)
 open GcExpand (sectionOf)
 open SymbolEdge (homeOf)

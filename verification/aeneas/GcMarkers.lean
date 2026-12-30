@@ -4,9 +4,9 @@ import MarkerUses
 /-! Stage 82: the sections that refer to a marker such as `__start_x`, as `Referred` wants them. -/
 namespace BaldStage
 open LinkObjects LinkReference Relr.Elf Relr.Elf.Objects
-open bald_gc_closure (GcGraphView)
+open bald_gc_mark.bald_gc_closure (GcGraphView)
 open GraphEdges ScanSection
-variable {σ : Type} [bald_output_apply_types.Foreign σ] {τ : Type} [bald_gc_closure.Foreign τ] [bald_gc_closure.Calls τ]
+variable {σ : Type} [bald_output_apply_types.Foreign σ] {τ : Type} [bald_gc_mark.Foreign τ] [bald_gc_mark.Calls τ]
 
 /-- The markers of one file. `call` gives a symbol the number of the marker that it stands for, as `markOf` does. -/
 structure Called (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ) (names : List (List Nat)) (file : Nat) (f : FileInfo) (obj : GcFile τ)
@@ -20,7 +20,7 @@ structure Called (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ)
     ∃ (x : List Nat) (stop : Bool), names[k]? = some x ∧ Edited.base y.name = Edited.base (SectionBounds.spelling x stop)
 
 /-- The list of the referrers has those of each file, which [uses_exact](MarkerUses.lean) gives. -/
-structure Referrers (τ : Type) [bald_gc_closure.Foreign τ] [bald_gc_closure.Calls τ] (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ)
+structure Referrers (τ : Type) [bald_gc_mark.Foreign τ] [bald_gc_mark.Calls τ] (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ)
     (graph : GcGraphView) (names : List (List Nat)) (referrers : List (GcSection × Nat)) : Prop where
   files : ∀ file : GcFileId, file.val < graph.files.val.length → ∃ old f, Holds raw file.val old f ∧
     ∃ (obj : GcFile τ) (goes : Nat → Option GcSection) (rows : List (Set Nat)) (fin : Findings) (call : Nat → Option Nat),
@@ -34,7 +34,7 @@ structure Referrers (τ : Type) [bald_gc_closure.Foreign τ] [bald_gc_closure.Ca
 variable {raw : List ByteArray} {us : List (Parsed σ)} {b : Binding σ} {graph : GcGraphView} {names : List (List Nat)}
   {referrers : List (GcSection × Nat)}
 
-omit [bald_gc_closure.Calls τ] in
+omit [bald_gc_mark.Calls τ] in
 private theorem global_word {obj : GcFile τ} {sym : Nat} (inside : sym < obj.symbols.val.length) (global : obj.first_global.val ≤ sym) :
     SymbolEdge.target obj sym = some (2^31 + sym) := by
   unfold SymbolEdge.target
@@ -53,7 +53,7 @@ theorem Referrers.referred (h : Referrers τ raw us b graph names referrers) (fi
     obtain ⟨old',f',holds',obj,goes,rows,fin,call,tab,called,all⟩ := h.files fi (by rw [h.count]; exact here)
     obtain ⟨rfl,rfl⟩ := holds.same holds'
     have low := numbered holds.2 ms
-    obtain ⟨sec,is⟩ : ∃ sec : bald_gc_closure.bald_input_types.SectionId, sec.val = s.index :=
+    obtain ⟨sec,is⟩ : ∃ sec : bald_gc_mark.bald_input_types.SectionId, sec.val = s.index :=
       ⟨(⟨BitVec.ofNat 32 s.index⟩ : Aeneas.Std.U32),Nat.mod_eq_of_lt (by omega)⟩
     have target := global_word (obj := obj) (sym := sym) (by rw [tab.agrees.symbols]; exact (Array.getElem?_eq_some_iff.mp row).choose)
       ((called.globals sym y row).mp global)

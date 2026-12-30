@@ -45,11 +45,11 @@ omit [_root_.bald_resolve_bind_undefined.Calls τ] in
 theorem bound_to {library : _root_.bald_resolve_bind_undefined.bald_dynamic.SharedObject (σ := τ) → Lib σ} {dsos : List (_root_.bald_resolve_bind_undefined.bald_dynamic.SharedObject (σ := τ))}
     {n} {rules : _root_.bald_resolve_bind_undefined.bind.Rules} {g g' : Before τ} (was : g.def = .WeakUndef ∨ g.def = .DeferredUndef)
     (is : ((∀ u ∈ dsos, (library u).definition n = ok none) ∧ Open_ rules g g'.def) ∨
-      ∃ (k : Nat) (u : _root_.bald_resolve_bind_undefined.bald_dynamic.SharedObject (σ := τ)) (d : Found) (source : Std.U32), dsos[k]? = some u ∧ (library u).definition n = ok (some d) ∧
+      ∃ (k : Nat) (u : _root_.bald_resolve_bind_undefined.bald_dynamic.SharedObject (σ := τ)) (d : Found) (source : Std.U32) (weak : Bool), dsos[k]? = some u ∧ (library u).definition n = ok (some d) ∧
         (∀ v ∈ dsos.take k, (library v).definition n = ok none) ∧
-        g'.def = .Dynamic source (_root_.bald_resolve_bind_undefined.importType (_root_.bald_resolve_bind_undefined.record d)) d.size (decide (g.strong = 0#u32)) ∧ source.val = k+1) :
+        g'.def = .Dynamic source (_root_.bald_resolve_bind_undefined.importType (_root_.bald_resolve_bind_undefined.record d)) d.size weak ∧ source.val = k+1) :
     BoundTo (dsos.map library) n g' := by
-  rcases is with ⟨none_,open_⟩ | ⟨k,u,d,source,lib,own,before,is,number⟩
+  rcases is with ⟨none_,open_⟩ | ⟨k,u,d,source,_,lib,own,before,is,number⟩
   · refine .inl ⟨fun u mem => ?_,?_⟩
     · obtain ⟨v,at_,rfl⟩ := List.mem_map.mp mem
       exact none_ v at_

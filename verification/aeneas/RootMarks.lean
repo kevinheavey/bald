@@ -1,7 +1,7 @@
 import ChaseSteps
 
 /-! The roots of a link: each section on a list that the link keeps is marked, and put on the worklist if that is new. -/
-open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_unwind.roots
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure bald_gc_unwind.roots
 open ScanFrames ChaseWaiting
 namespace RootMarks
 variable {R : Type} {roots : Roots R} {held : R → Set Id} {kept : Id → Prop}

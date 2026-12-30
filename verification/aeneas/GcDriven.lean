@@ -13,18 +13,18 @@ leave open. -/
 namespace BaldStage
 open bald_output_apply_types LinkObjects LinkPlan LinkReference Relr.Elf Relr.Elf.Objects
 open LinkResolve hiding Demand
-open bald_gc_closure (GcGraphView)
-open bald_gc_closure.bald_gc_unwind (ArmedFdeGroup)
-open bald_gc_closure.bald_gc_pre.markers (Markers)
+open bald_gc_mark.bald_gc_closure (GcGraphView)
+open bald_gc_mark.bald_gc_unwind (ArmedFdeGroup)
+open bald_gc_mark.bald_gc_pre.markers (Markers)
 open bald_gc_start_stop (selection.Wanted)
 open GraphEdges ScanSection
 open ChaseWaiting (Kept)
 open LinkOrderSweep (Has)
-variable {σ : Type} [Foreign σ] {τ : Type} [bald_gc_closure.Foreign τ] [bald_gc_closure.Calls τ]
+variable {σ : Type} [Foreign σ] {τ : Type} [bald_gc_mark.Foreign τ] [bald_gc_mark.Calls τ]
   {υ : Type} [bald_gc_start_stop.Foreign υ] [bald_gc_start_stop.Calls υ]
 
 /-- What section GC works on in one link. -/
-structure GcWork (τ υ : Type) [bald_gc_closure.Foreign τ] [bald_gc_start_stop.Foreign υ] where
+structure GcWork (τ υ : Type) [bald_gc_mark.Foreign τ] [bald_gc_start_stop.Foreign υ] where
   /-- The parsed files, and the table of edges. -/
   objs : List (GcFile τ)
   graph : GcGraphView
@@ -63,26 +63,26 @@ structure GcFileDriven (w : GcWork τ υ) (us : List (Parsed σ)) (b : Binding �
   /-- A symbol that names a section names one of the file. Symbol 0 names nothing. -/
   inside : ∀ sym n, SymbolEdge.homeOf obj sym = some n → 0 < n ∧ n < obj.sections.val.length
   first : SymbolEdge.target obj 0 = none
-  rows : ∀ (si : Aeneas.Std.Usize) table rs, bald_gc_closure.bald_input_types.ObjectFile.relas_for obj si = .ok (.Ok table) → ScanSection.Reads table rs → ∀ sym,
+  rows : ∀ (si : Aeneas.Std.Usize) table rs, bald_gc_mark.bald_input_types.ObjectFile.relas_for obj si = .ok (.Ok table) → ScanSection.Reads table rs → ∀ sym,
     sym ≠ 0 → ((∃ r ∈ rs, ScanRows.symbolOf r = sym) ↔
       ∃ q ∈ f.sections.toList, q.relocations = true ∧ q.info = si.val ∧ sym ∈ Edited.symbolsOf old q)
   machine : obj.e_machine.val ≠ 40
   /-- It is an object, not the data that `-b binary` asks for. -/
-  plain : bald_gc_closure.bald_section_class.features.NameFlags.binary_root obj.name_flags = .ok false
+  plain : bald_gc_mark.bald_section_class.features.NameFlags.binary_root obj.name_flags = .ok false
   ordered : ∀ i, (∃ n ∈ obj.link_order_sections.val, n.val = i) ↔ ∃ s, f.sections[i]? = some s ∧ s.flags &&& 0x80 ≠ 0
   asks : obj.may_have_link_order = true ↔ obj.link_order_sections.val ≠ []
   few : obj.link_order_sections.val.length < 2^32
   members : ∀ t ∈ f.sections.toList, t.kind = 17 → ∀ x ∈ groupMembers old t, x < f.sections.size
   /-- A loaded section with SHF_LINK_ORDER describes a loaded one. The reference checks this only for sections with contents. -/
   owners : ∀ s ∈ f.sections.toList, s.flags &&& 2 ≠ 0 → s.flags &&& 0x80 ≠ 0 → s.link ≠ 0 → ∀ o, f.sections[s.link]? = some o → o.flags &&& 2 ≠ 0
-  ring : ∀ ring, w.graph.rings.val[file.val]? = some ring → bald_gc_closure.bald_gc_state.group_ring obj = .ok ring
+  ring : ∀ ring, w.graph.rings.val[file.val]? = some ring → bald_gc_mark.bald_gc_state.group_ring obj = .ok ring
   /-- The calls of `file_pre` for the file, its table of targets, and what the search for markers finds in its edges. `rows` and `fin` are what the tables of
   the scan hold. -/
-  scan : ∃ (tables : bald_gc_closure.bald_gc_pre.Writers) (g : bald_gc_closure.bald_gc_edges.GcFileEdges)
-      (targets : Aeneas.Std.Slice bald_gc_closure.GcTarget),
+  scan : ∃ (tables : bald_gc_mark.bald_gc_pre.Writers) (g : bald_gc_mark.bald_gc_edges.GcFileEdges)
+      (targets : Aeneas.Std.Slice bald_gc_mark.bald_gc_closure.GcTarget),
     w.graph.files.val[file.val]? = some g ∧ w.graph.targets.val[file.val]? = some targets ∧ PreparedScan.Made obj tables g ∧
     GcTargeted w.objs us b file tables.referenced.words targets ∧
-    ∃ (ids : List bald_input_types.GlobalId) (ids' : List bald_gc_closure.bald_input_types.GlobalId), b.files[file.val]? = some ids ∧
+    ∃ (ids : List bald_input_types.GlobalId) (ids' : List bald_gc_mark.bald_input_types.GlobalId), b.files[file.val]? = some ids ∧
       ids.map (fun g => Aeneas.Std.UScalar.val (ty := .U32) g) = ids'.map (fun g => Aeneas.Std.UScalar.val (ty := .U32) g) ∧
       (∀ t : GcSection, t.file = file → (t ∈ w.pinned ↔ t.section.val ∈ tables.pinned.val.map (·.val))) ∧
       ∀ rows fin, WriterTables.Fills tables (rows,fin) →
@@ -101,7 +101,7 @@ theorem GcFileDriven.scanned {w : GcWork τ υ} {us : List (Parsed σ)} {b : Bin
     GoesTo w.objs us b file.val goes ∧
     (∀ (si : Aeneas.Std.Usize) s, f.sections[si.val]? = some s →
       (Edited.unwinds old f s = true ∨ ∃ w, Edited.called old f s = some w ∧ (LinkReserved.ascii ".eh_frame.").isPrefixOf w = true) → rowOf rows fin si.val = ∅) ∧
-    ∃ (ids : List bald_input_types.GlobalId) (ids' : List bald_gc_closure.bald_input_types.GlobalId), b.files[file.val]? = some ids ∧
+    ∃ (ids : List bald_input_types.GlobalId) (ids' : List bald_gc_mark.bald_input_types.GlobalId), b.files[file.val]? = some ids ∧
       ids.map (fun g => Aeneas.Std.UScalar.val (ty := .U32) g) = ids'.map (fun g => Aeneas.Std.UScalar.val (ty := .U32) g) ∧
       (∀ (a : GcSection) (k : Nat), a.file = file → ((a,k) ∈ w.referrers ↔ a.section.val < f.sections.size ∧
         ∃ e ∈ rowOf rows fin a.section.val, 2^31 ≤ e ∧ MarkerRefs.markOf w.markers obj.first_global.val ids' (e - 2^31) = some k)) ∧
@@ -116,7 +116,7 @@ theorem GcFileDriven.scanned {w : GcWork τ υ} {us : List (Parsed σ)} {b : Bin
 inductive GcNamedBy (w : GcWork τ υ) (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ) (s t : GcSection) : Prop
   | uses {old f obj sec si table rs r goes e} : Holds raw s.file.val old f → w.objs[s.file.val]? = some obj → f.sections[s.section.val]? = some sec →
       Edited.lasting sec = true → Edited.followed old f sec = true → Edited.unwinds old f sec = false → Aeneas.Std.UScalar.val (ty := .Usize) si = s.section.val →
-      bald_gc_closure.bald_input_types.ObjectFile.relas_for obj si = .ok (.Ok table) → ScanSection.Reads table rs → r ∈ rs →
+      bald_gc_mark.bald_input_types.ObjectFile.relas_for obj si = .ok (.Ok table) → ScanSection.Reads table rs → r ∈ rs →
       GoesTo w.objs us b s.file.val goes → SymbolEdge.target obj (ScanRows.symbolOf r) = some e → Word s.file goes e t → GcNamedBy w raw us b s t
 
 /-- What the driver does for a link with section GC. `words` are those of the command. -/
@@ -131,7 +131,7 @@ structure GcDriven (w : GcWork τ υ) (raw : List ByteArray) (us : List (Parsed 
   /-- The groups of conditional edges. Unwind records name only their functions. -/
   silent : ∀ G ∈ w.frames, ∀ a t, ¬UnwindPass.Keeps G a t
   orders : ∀ G, G ∈ w.orders ↔ ∃ (fi : Aeneas.Std.Usize) (obj : GcFile τ), w.objs[fi.val]? = some obj ∧
-    bald_gc_closure.bald_gc_unwind.link_order_group fi obj = .ok (some G)
+    bald_gc_mark.bald_gc_unwind.link_order_group fi obj = .ok (some G)
   marker : ∀ a t, (∃ G ∈ w.marker, UnwindPass.Keeps G a t) ↔ ∃ k T, (a,k) ∈ w.referrers ∧ w.targets[k]? = some T ∧ t ∈ T
   metadata : ∀ s t, w.metadata s t → GcNamedBy w raw us b s t
   /-- The markers. -/
@@ -343,7 +343,7 @@ private theorem GcDriven.pins (h : GcDriven w raw us b words live) (l : Linking 
     obtain ⟨header,word,tests,named,_,iff_⟩ := q.classed.pinned at_ on
     obtain rfl := Option.some.inj (shows.named.symm.trans named)
     refine ⟨word,_,tests,fun pin => ?_⟩
-    obtain ⟨sec,sec_⟩ : ∃ x : bald_gc_closure.bald_input_types.SectionId, x.val = n.2 := ⟨⟨BitVec.ofNat 32 n.2⟩,Nat.mod_eq_of_lt (by omega)⟩
+    obtain ⟨sec,sec_⟩ : ∃ x : bald_gc_mark.bald_input_types.SectionId, x.val = n.2 := ⟨⟨BitVec.ofNat 32 n.2⟩,Nat.mod_eq_of_lt (by omega)⟩
     refine ⟨⟨fi,sec⟩,(scan (by rw [eq]; exact shows.holds) q count rfl).mpr ⟨si,by rw [is]; exact sec_.symm,by rw [is]; exact low.1,iff_.mpr pin⟩,?_⟩
     exact Prod.ext eq sec_
   · intro t mem old f s called holds ms index named
@@ -589,7 +589,7 @@ theorem GcDriven.marking (h : GcDriven w raw us b words live) (l : Linking x d r
   exact ⟨fun k d => k ⟨real,d⟩,fun k d => k d.2⟩
 
 /-- What is left to prove about the driver, for the links of `Marks`. Without section GC only the losers of the groups go. -/
-def GcDrives (τ υ : Type) [bald_gc_closure.Foreign τ] [bald_gc_closure.Calls τ] [bald_gc_start_stop.Foreign υ] [bald_gc_start_stop.Calls υ] (s : Stages σ) : Prop :=
+def GcDrives (τ υ : Type) [bald_gc_mark.Foreign τ] [bald_gc_mark.Calls τ] [bald_gc_start_stop.Foreign υ] [bald_gc_start_stop.Calls υ] (s : Stages σ) : Prop :=
   ∀ files args d x xs raw m us b live, Equivalence.Asks files args d → Readable d → Read s files args x raw us → s.bind x us = some b →
     Arguments files args x xs → Extracted d x raw m → SameReading us raw → x.finish.wrap = [] →
     (∀ opt i ps, Offers d b.Own opt → Decoded d opt i ps → SameFiles x d raw m i ∧ Bound d raw us m b opt i ps) → s.live x us b = some live →

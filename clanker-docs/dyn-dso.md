@@ -69,7 +69,7 @@ COMMON, strong references, missing names and forced requests. GNU
 cases include an actual shared object in an indexed archive and
 `--require-defined`. LLD cases use a direct shared library. Lean reads
 the archive payload, object symbols and DSO exports and checks the
-complete DT_NEEDED list. All 44 altered dependency names are rejected.
+complete DT_NEEDED list. All 46 altered dependency names are rejected.
 
 The general results assume resolved globals, ranks, wrapper status,
 history, event order, visibility and available providers. The CLI

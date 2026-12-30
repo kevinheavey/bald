@@ -2,7 +2,7 @@ import ChunkTables
 import DenseRank
 
 /-! The serial scan of a file fills the file's own tables with what the theorem about the scan says. -/
-open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_section_scan
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure bald_gc_section_scan
 open ScanRows ScanSection FileScan SinkSimulation ChunkTables
 open bald_gc_pre (Writers PackedBitmapMut)
 namespace WriterTables
@@ -105,6 +105,27 @@ theorem updated {A : Type} {s t : Slice A} {i : Std.Usize} {x : A} (h : Slice.up
   rw [h] at run
   obtain rfl := ok_injective run
   exact ⟨inside,by rw [is]; simp⟩
+
+/-- Marking keeps the number of words. -/
+theorem mark_size (b : PackedBitmapMut) (n : Std.Usize) : PartialLoop.Gives (PackedBitmapMut.mark b n) fun r => r.1.words.val.length = b.words.val.length := by
+  intro r ran
+  unfold PackedBitmapMut.mark at ran
+  try obtain ⟨_,_,ran⟩ := PartialLoop.bound (m := massert _) ran
+  obtain ⟨i,_,ran⟩ := PartialLoop.bound ran
+  obtain ⟨⟨word,back⟩,taken,ran⟩ := PartialLoop.bound ran
+  have inside : i.val < b.words.val.length := by
+    by_contra out
+    unfold Slice.index_mut_usize Slice.index_usize at taken
+    simp [List.getElem?_eq_none (Nat.le_of_not_lt out)] at taken
+  obtain ⟨⟨word',back'⟩,same,is,sets⟩ := Straight.result (Slice.index_mut_usize_spec b.words i inside)
+  rw [taken] at same
+  obtain ⟨rfl,rfl⟩ := Prod.mk.inj (ok_injective same)
+  subst sets
+  obtain ⟨_,_,ran⟩ := PartialLoop.bound ran
+  obtain ⟨_,_,ran⟩ := PartialLoop.bound ran
+  obtain ⟨_,_,ran⟩ := PartialLoop.bound ran
+  rw [← ok_injective ran]
+  simp
 
 /-- A call of `writers` that returned. -/
 theorem dropped {A : Type} {m : Result (Writers × A)} {w : Writers} (h : drop m = ok w) : ∃ a, m = ok (w,a) := by

@@ -291,7 +291,7 @@ The theorems about Bald's Rust mostly assume GNU mode (`lld = false`). On 2026-1
 | Options (128) | | all of `CommandClaim`, through `Plain` (`More.flavor`) |
 | Objects (79) | [sections, symbols and names](../verification/aeneas/ParseReads.lean) (`object_file_reads_any`, `object_file_names_any`), [relocations](../verification/aeneas/ReaderFile.lean) (`object_file_relocations_any`) and [groups](../verification/aeneas/GroupTables.lean) (`object_file_groups_any`), [under two conditions](#objects-in-lld-mode). [What the parser accepts](../verification/aeneas/ObjectParses.lean) (`object_accepts_any`) | |
 | Libraries (121) | all of `LibraryClaimIn` ([claim](../verification/aeneas/DsoComplete.lean), `claim_any`), [under two more conditions](#shared-libraries-in-lld-mode) | |
-| Selection (122) | [winners and COMDAT groups](#winners-common-and-comdat-groups), version rules for a finite family of scripts (`VersionRuleJoin`) | archives (`scan_loads`), the library of a name (`same_library`), names of the linker (`MarkedNames`) |
+| Selection (122) | [winners and COMDAT groups](#winners-common-and-comdat-groups), version rules for a finite family of scripts (`VersionRuleJoin`), and [the library of a name](#the-library-of-a-name-in-lld-mode) (`same_library_any`) | archives (`scan_loads`), the library after `--as-needed` (`imported_library`), names of the linker (`MarkedNames`) |
 | Slots (123) | names of one resolver (`one_slot_lld`) | which undefined names are reported (`CollectedUses`) |
 | Tables (124) | hash and version tables | the list of tags (`DynamicTags`) |
 | Layout (125) | program headers (`HeaderKinds`) | the order and addresses (`LayoutOrdinary`). LLD mode takes `bald_layout_builtin_segments::layout`, which Aeneas doesn't finish |
@@ -326,6 +326,17 @@ of sections that get no place in the output, such as `.symtab`, and it accepts v
 
 `object_accepts_any` needs one more condition in LLD mode (`NoVersions`): Bald's search finds no `@` in a string table. It also assumes of the decoders in LLD mode what was assumed in GNU mode: they expand every stream that the Lean linker
 expands to at most 4 GiB. LLD mode has a decoder of its own, so this is one more assumption.
+
+### The library of a name in LLD mode
+
+In both modes, Bald binds an ordinary name that no object defines to the first library that supplies it, which is the one that the Lean linker takes
+([same_library_any](../verification/aeneas/SameLibrary.lean)). LLD mode only changes whether the import is weak (`Weakly`):
+
+- If an object had a weak definition of the name and lost it with its section group, the object's reference no longer counts as strong (`Asked`).
+- If only the command asks for the name, and the definition of the library is weak, the import may stay weak. In GNU mode it doesn't.
+
+The example that meets all conditions ([LinkWitness](../verification/aeneas/LinkWitness.lean)) is in GNU mode.
+What happens after `--as-needed` is still open: LLD binds a weak reference only once, and leaves it unresolved if that library is dropped (`selected_metadata`).
 
 ## Stack traces
 

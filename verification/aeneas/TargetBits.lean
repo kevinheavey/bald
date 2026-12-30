@@ -4,7 +4,7 @@ import ScanFrames
 
 /-! The symbols of a file that edges refer to, in the order of its bitmap. The table of targets has a
 row for each of them. -/
-open Aeneas Aeneas.Std Result bald_gc_closure
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure
 open ScanFrames (split round indexed next_)
 namespace TargetBits
 set_option linter.unusedSimpArgs false

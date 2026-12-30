@@ -44,7 +44,7 @@ theorem numbers : num (spelling one).val = 1 ∧ num (spelling two).val = 2 := b
 /-- The symbols of the named file: its reference to name 1. -/
 def asked_for : GroupNotes.Eager := (⟨5#u32, 0#u32, 0#u32⟩, ⟨spelling one, 0#u64⟩, .StrongReference)
 /-- The symbols of the library. -/
-def has (e : EntryRef) : GroupNotes.Eager := (⟨5#u32, 0#u32, 3#u32⟩, ⟨spelling e, 0#u64⟩, .StrongDefinition)
+def has (e : EntryRef) : GroupNotes.Eager := (⟨5#u32, 0#u32, 4#u32⟩, ⟨spelling e, 0#u64⟩, .StrongDefinition)
 def eager : alloc.vec.Vec GroupNotes.Eager := vec [asked_for, has one, has two]
 
 /-- The entry point of the program, which no file defines. -/
@@ -62,7 +62,7 @@ theorem follows : Follows (GroupNotes.Puts_off (σ := Unit) eager) where
 
 theorem user_asks : hard user = [⟨user, ⟨1, false⟩, false⟩] := by decide +kernel
 
-theorem listed : GroupTells.Listed num archives [] named place eager [(0, user), (4, lib)] (fun i => if i = 0 then ⟨5#u32, 0#u32, 0#u32⟩ else ⟨5#u32, 0#u32, 3#u32⟩)
+theorem listed : GroupTells.Listed num archives [] named place eager [(0, user), (4, lib)] (fun i => if i = 0 then ⟨5#u32, 0#u32, 0#u32⟩ else ⟨5#u32, 0#u32, 4#u32⟩)
     (fun p => if p = user then [asked_for.2] else [(has one).2, (has two).2]) where
   whole := by rw [eager_val]; rfl
   each := by

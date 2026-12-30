@@ -1,7 +1,7 @@
 import ScanFrames
 
 /-! The edges of an .eh_frame section that do not depend on a function: those of its zero terminator. -/
-open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_section_scan
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure bald_gc_section_scan
 open GcEdgeWord SymbolEdge ScanRows ScanFrames
 namespace FrameEdges
 set_option linter.unusedSimpArgs false

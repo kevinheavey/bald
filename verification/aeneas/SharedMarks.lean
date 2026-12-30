@@ -3,7 +3,7 @@ import GcExpand
 
 /-! The shipped atomic marks give the answers that `Marking` and `Asks` ask for, in a memory that holds exactly the marks
 so far. That the memory then keeps a new mark is what an atomic operation does; the translation does not show it. -/
-open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_unwind
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure bald_gc_unwind
 open ChaseWaiting (Id Marking Grew)
 open LiveMark (place Valid Views)
 open GcExpand (leads Ready Known fresh)

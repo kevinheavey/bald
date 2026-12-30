@@ -88,6 +88,16 @@ assume the site's role as a call or pointer and the supplied placement.
   the files that the reference selects for a command in GNU ld's order are
   those that `Links` loads, if no group is in another. This holds for both
   readings of a static link, `.reference` and `.runtime`.
+* [Request.loads](../verification/SystemLoads.lean) says the same for the Lean linker with the system stages, so also for links with shared libraries: `Request.choose` loads the
+  files that `Links` visits, in that order. The libraries of `--as-needed` that the link does without are no inputs of `Links`, as they are none of Bald's scan. A group counts as one unit.
+  [search_links and run_without](../verification/LinkResolveSearch.lean) have the general reasons: one search asks for each candidate
+  whether a missing name wants it, the other asks for all missing names which member comes next, and a file that is never loaded changes nothing. The assumptions (`Firm`) leave out
+  - tentative definitions, two libraries with one SONAME, and names that the command asks for between its inputs
+  - a library of `--as-needed` that stays, if a hidden reference asks for one of its names, or if another library names it as a dependency and some library asks for one of its names
+  - a file that loses a COMDAT group with a name that nothing so far defines.
+
+  [loads](../verification/SystemLoadsExample.lean) shows that they all hold for a link with an object, an archive that is searched twice, and three libraries, of which the link does
+  without one. Bald's files still have to say what the Lean linker reads in them (`Says`).
 * [losers_exact](../verification/LinkResolveCorrect.lean) says a section is
   masked exactly when it belongs to a group preceded by another group of
   the same signature. Every member of a losing group is removed before

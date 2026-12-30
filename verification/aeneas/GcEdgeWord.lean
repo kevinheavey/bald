@@ -1,9 +1,9 @@
-import GcClosure
+import GcMark
 import Straight
 
 /-! An edge of the GC graph is one word. The highest bit says whether the rest numbers
 a symbol of the file or a section of it. -/
-open Aeneas Aeneas.Std Result bald_gc_closure
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure
 namespace GcEdgeWord
 -- Without overflow checks the translation has no debug assertions.
 set_option linter.unusedSimpArgs false

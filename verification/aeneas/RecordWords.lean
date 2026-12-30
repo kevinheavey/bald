@@ -2,7 +2,7 @@ import FrameRecord
 import RecordGroups
 
 /-! The words that the scan of .eh_frame notes, read back as records. -/
-open Aeneas Aeneas.Std Result bald_gc_closure
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure
 open ScanRows ScanFrames FrameRecord CieSymbols ArmedRecords RecordGroups
 namespace RecordWords
 

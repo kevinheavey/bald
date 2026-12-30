@@ -433,7 +433,10 @@ These functions of Bald have a theorem, for any input:
 | `scan_section` | [section_exact](../verification/aeneas/ScanSection.lean) | The whole scan of a section adds what the parts above say, from the section's own table and data, and nothing else. `.eh_frame` gets its relocations in the order of their offsets. Each global that an edge names is noted as referenced, so it has a slot. The lookups of table and data and the sort are assumptions, in `Under`. Which personalities LLD mode keeps is left open |
 | `scan_sections` | [sections_exact](../verification/aeneas/FileScan.lean) | The scan of a file's sections gives each section a row with its edges and adds the rest to tables of the file, for a sink that keeps what it is told (`Files`) |
 | `rank_and_renumber_inner` and the drain, for a file | [edges_lead, ordinary_row](../verification/aeneas/GraphEdges.lean) | The drain follows exactly the edges that the scan noted, if `prepare_gc` hands on the tables. Those of an ordinary section are the edges of its relocations |
-| `file_pre`, for a file that it scans | [prepared](../verification/aeneas/PreparedScan.lean) | The scan into empty tables, the last offset and the renumbering give the edges that `edges_lead` needs. By reading: what `file_pre` does between these calls (`Made`), and that a file's tables from the cache are those that an earlier link made this way |
+| `file_pre`, for a file that isn't in the cache | [prepared](../verification/aeneas/PreparedScan.lean) and [file_made](../verification/aeneas/PreparedFile.lean) | It scans every section once into empty tables, writes the last offset and renumbers the globals, which gives the edges that `edges_lead` needs. A large file is scanned in chunks by several threads, whose tables are put together in order. The file's bits of globals, pinned sections and unwind records are those of the scan. By reading: that a file's tables from the cache are those that an earlier link made this way |
+| `precompute` and `assemble` | [precomputed](../verification/aeneas/AssembledTables.lean) | They scan each file once, in parallel, and keep the tables in the order of the files. The list of pinned sections and the groups of unwind records have the number of their file. It assumes that the cache has nothing about the files |
+| `precompute_pipelined` | [pipelined](../verification/aeneas/PipelinedTables.lean) | It keeps the same as `precompute`, but takes the tables that a thread already made while it read the file. By reading: that `GcPipeline::fill` leaves the result of `file_pre` in the cell of its file |
+| What either leaves, for the marking | [handed](../verification/aeneas/HandedTables.lean) | A section is on the list of pinned ones if the scan of its file pinned it, and each unwind record is in a group with the number of its file. This is `Held`, which [armed_groups](../verification/aeneas/DrainedGroups.lean) asks for, once the file has a table of targets |
 | `file_targets`, for the table of a file | [table_exact](../verification/aeneas/TargetRows.lean), [GcTargeted.goes](../verification/aeneas/GcTargets.lean) | The slot of a symbol that an edge refers to has the section where the binding of names says that the symbol leads. By reading: how the driver finds the global of a symbol and its definition (`Finds`, `SameSections`), and that the shared cache only returns what a lookup of the same global stored (`Honest`) |
 | `scan_chunk` | [chunk_exact](../verification/aeneas/ChunkTables.lean), [sections_sim](../verification/aeneas/SinkSimulation.lean) | The chunk of a parallel scan holds what `sections_exact` says of its sections. Two sinks that stay related under every call stay related under the scan |
 | `Writers` | [file_exact](../verification/aeneas/WriterTables.lean) | A serial scan that starts with empty tables fills them with what `sections_exact` says |
@@ -445,6 +448,9 @@ These functions of Bald have a theorem, for any input:
 | `arm_records` | [records_armed, keeps_exact](../verification/aeneas/ArmedRecords.lean), [arm_exact](../verification/aeneas/RecordTarget.lean) | The section of a function keeps the sections of the symbols that its unwind record names, and nothing else does. The records lie inside the group, as the fixpoint needs. The cast of words to symbols is assumed to keep them |
 | `record_groups` | [cut_exact](../verification/aeneas/RecordGroups.lean), [read_back](../verification/aeneas/RecordWords.lean) | The groups that `assemble` cuts hold all records of a file. Read back, the words that the scan notes for `.eh_frame` give for each FDE its function, its other symbols and those of its CIE |
 | `record_target` | [leads_exact](../verification/aeneas/RecordTarget.lean) | A local symbol of a record leads to the section that defines it, and a global one to what its slot in the table of targets holds |
+| `arm`, with `arm_fdes` and `append_link_order_edges` | [armed_groups](../verification/aeneas/DrainedGroups.lean) | The groups that the fixpoint follows, for any order of the threads: one for each group of unwind records, where a function keeps what its records name, then what `link_order_group` gives for each file, and no other |
+| `arm`, for `.eh_frame` as the reference accepts it | [silent](../verification/aeneas/SilentFrames.lean) | The groups of unwind records keep no section. In an accepted `.eh_frame` the CIE has no relocation and each FDE has one, that of its function, so the scan notes no other name ([names_none](../verification/aeneas/SilentFrames.lean)). The end mark of crtend.o has no record. This assumes that `section_bytes` and `relas_for` return the section's bytes and relocations |
+| `gc_drain` | [drained](../verification/aeneas/DrainedGroups.lean) | It hands `drain_pre` the worklist, and `fde_fixpoint` the groups of `arm`, both with the graph of all files. This holds whatever these two calls do. Marks are atomics, and the translation doesn't show that they change, so what the marks are afterwards comes from `marking_exact` |
 | `marked_ranks`, `referring_sections` | [marked_exact, referring_exact](../verification/aeneas/MarkerRefs.lean) | For each edge to a marker such as `__start_x`, the search reports the section that has the edge and the number of the marker's name. This assumes that the markers are sorted, without duplicates. [uses_exact](../verification/aeneas/MarkerUses.lean): so it finds each section of a file with a relocation for a symbol that stands for a marker, and no other |
 | `marker_section`, for each global in `defined_markers` | [marker_exact](../verification/aeneas/DefinedMarker.lean) | A global is a marker for a section name exactly if the link defined it itself, its name is `__start_` or `__stop_` with that name, and no `--defsym` gives its value. Under `--start-stop` a marker for sections with another spelling is no root |
 | `defined_markers`, and the lookup of a name's number | [markers_exact, number_exact](../verification/aeneas/MarkerTable.lean) | The list has each of these markers with the number of the name that it selects, and nothing else. A name has the same number everywhere, and the lookup finds it. This assumes fewer than 2^32 markers |
@@ -466,6 +472,8 @@ These functions of Bald have a theorem, for any input:
 | `sweep_file` | [sweep_exact](../verification/aeneas/SweepFile.lean) | The sweep drops exactly the candidates without a mark |
 | `sweeps`, for each global in `dead_globals` and `recorded_dead_globals` | [sweeps_exact](../verification/aeneas/SweepFile.lean) | A global counts as swept exactly if the section of its definition is a candidate without a mark. That the two loops ask this for the global's own section is by reading |
 | `drop_followers`, for each file in `sweep_link_order` | [drop_followers_exact](../verification/aeneas/LinkOrderSweep.lean) | A section with `SHF_LINK_ORDER` is dropped exactly if its chain of owners reaches a dropped section |
+| `sweep_pre` | [swept_exact](../verification/aeneas/SweptFiles.lean) | The pass over all files, for any order of the threads: each file's mask gets the candidates of this file without a mark, and nothing else |
+| `sweep_link_order` | [followed_exact](../verification/aeneas/SweptFiles.lean) | The same for the second pass, which drops what describes a dropped section, directly or through others. A file whose `may_have_link_order` is off must have no such section |
 
 Layout gives no value to a swept global. [Linking.unswept_uses](../verification/aeneas/LiveGlobals.lean) (no example yet) shows that no name in a field of the
 program is one, if claim 82 holds and GC sweeps only globals of dropped sections (`SweepsGlobals`).
@@ -473,9 +481,8 @@ program is one, if claim 82 holds and GC sweeps only globals of dropped sections
 
 [The drain itself](aeneas.md#parallel-code) reaches the closure of these edges in any interleaving. Still missing:
 
-* That the chunks of a parallel scan cover all sections in order, which is by reading.
-  [GcCalls](aeneas.md#calls-found-by-name) checks that a serial scan gets all sections, and that `file_pre`, `assemble` and
-  `prepare_gc` hand on the tables of each file. `Under` in `section_exact`: that the reader of `.eh_frame` goes forward.
+* That `prepare_gc` hands on the tables of each file. [GcCalls](aeneas.md#calls-found-by-name) checks
+  `prepare_gc` in the compiled code. `Under` in `section_exact`: that the reader of `.eh_frame` goes forward.
 * That `follow_groups` and `drain_pre` start threads that take the steps of these models, that an atomic operation keeps the
   mark that it sets, and that the parallel sort of the waiting records sorts them. Aeneas does not show them, so they are
   [listed](lean-linker-roadmap.md#stream-10-rust-equivalence) as assumptions.
@@ -510,8 +517,8 @@ program is one, if claim 82 holds and GC sweeps only globals of dropped sections
     where [the binding of names](link-resolve.md#connection-to-bald-and-limits) says. For the last one, [Twins.found and
     Twins.leads](../verification/aeneas/GcObject.lean) show it if both translations hold the same parsed files (`Twin`) and if the table of targets
     has the section of each global's definition (`GoesTo`, from
-    [GcTargeted.goes](../verification/aeneas/GcTargets.lean)). The edges come from the calls of `file_pre` ([Made and
-    prepared](../verification/aeneas/PreparedScan.lean)); the example runs the scan and `file_targets`. The rings are done, if each file has the one that `group_ring`
+    [GcTargeted.goes](../verification/aeneas/GcTargets.lean)). The edges come from `file_pre` ([prepared](../verification/aeneas/PreparedScan.lean)
+    and [file_made](../verification/aeneas/PreparedFile.lean)); the example runs the scan and `file_targets`. The rings are done, if each file has the one that `group_ring`
     gives and the parsed groups are those of the file: [Ringed.rings and Ringed.sibling](../verification/aeneas/GcRings.lean).
   * `Waits`: [waits_exact](../verification/aeneas/GcRings.lean) gives it if the list of groups holds those of the unwind records, then the
     one that `link_order_group` gives for each file, then the one of the markers. [Referrers.referred](../verification/aeneas/GcMarkers.lean)
@@ -524,7 +531,7 @@ program is one, if claim 82 holds and GC sweeps only globals of dropped sections
     and no other, is proved by [scanned_pins and Classed.pinned](../verification/aeneas/GcPins.lean)). `Resolution::lookup_idx` finds for a name
     of the command the global that the files' symbols of this name are bound to, and a defined global is the one of the symbol that defines it. From this,
     `GcDriven.marking` derives where the name leads and what a marker of this name selects (`Worded`). No unwind record adds a root.
-  * That the driver hands the masks of `sweep_file` to `drop_followers`. From these two, [Masked.dead](../verification/aeneas/GcSwept.lean) gives
+  * That `gc_finish` hands the masks of `sweep_pre` to `sweep_link_order`, with only `sweep_gnu` before them, which leaves loaded sections alone. From these two, [Masked.dead](../verification/aeneas/GcSwept.lean) gives
     what the sweep drops of the loaded sections: what has no mark, what lost its group, and what describes one of these (`Dead`).
   * No relocation changes a table of relocations, symbols or names (`Fixed`). [Linking.fixed](../verification/aeneas/LiveExtra.lean) proves it, since the
     reference refuses such an object.

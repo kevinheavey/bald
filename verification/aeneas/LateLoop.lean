@@ -262,6 +262,7 @@ theorem whole_exact {t : Table} {MIN : Std.Usize} {par : bald_par.Par}
   obtain ⟨⟨late',causes',queue'⟩,taken,parts⟩ := parts
   cases ok_inj parts
   obtain ⟨kept,gone⟩ := LateRefs.split_exact taken
+  simp only [LateRefs.goes,Bool.false_and,Bool.not_false,Bool.and_true] at kept gone
   replace run := bound run
   obtain ⟨chosen,begun,run⟩ := run
   refine ⟨chosen,queue,causes,begun,kept,fun W v w => ?_⟩
