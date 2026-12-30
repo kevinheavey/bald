@@ -207,6 +207,7 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `collect` into a type of the crates is a call of its `from_iter`, written out | That is what Rust calls, and Blood has no type for the iterator | R, P |
 | `f(x)?`, where a function of the crate gives a `Result<&mut T, E>`, is written out in the caller, if both have the same error | The same; the function's early errors become the caller's `return` | P |
 | A parameter `Option<&mut T>` is a `bool` and a `mut T` beside it, which gets an empty value for `None` | Blood has no `mut` reference as a value; the function changes the `T` only if it is there | B, P |
+| `x.as_mut()` as such an argument, or a field picked by `map`, takes the value out of `x` for the call and puts it back before the result is used. Other uses are refused | Blood lends no part of what an `Option` has; the borrow lets nothing else touch `x` until then | P |
 | `first_chunk_mut` copies the array and puts it back | Blood has no array inside a slice | B, P |
 | A tree of structs with references holds copies that own what they refer to, made by two functions for each type | Blood's trees refuse views | P |
 | A field `Vec<&mut [T]>` is a list of lists, and nothing may put a `&mut` in it or take one out | The list would own a copy, so changes would be lost | P |

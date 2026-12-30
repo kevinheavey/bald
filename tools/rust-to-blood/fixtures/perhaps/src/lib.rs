@@ -137,3 +137,106 @@ fn filtered() {
     assert_eq!((fitted(Some(&mut a), 3), fitted(Some(&mut b), 3), fitted(None, 3)), (3, 0, 0));
     assert_eq!((fitted(Some(&mut vec![-1]), 2), a, b), (0, vec![1, 0, 0], vec![]));
 }
+
+/// What may be in an `Option`, or a field of it, for one call.
+#[derive(Default)]
+struct Extras {
+    values: Vec<i32>,
+    bytes: Option<Vec<u8>>,
+}
+struct Part {
+    extras: Option<Box<Extras>>,
+    relocs: Vec<u32>,
+    count: Option<u32>,
+}
+impl Part {
+    fn extras_mut(&mut self) -> &mut Extras {
+        self.extras.get_or_insert_with(Box::default)
+    }
+}
+fn synthesize(relocs: &mut Vec<u32>, values: Option<&mut Vec<i32>>, limit: usize) -> Result<Option<Vec<u8>>, String> {
+    if relocs.len() > limit {
+        return Err(format!("{} relocations", relocs.len()));
+    }
+    relocs.push(7);
+    if let Some(values) = values.filter(|v| !v.is_empty()) {
+        values.resize(relocs.len(), -1);
+        return Ok(Some(vec![1]));
+    }
+    Ok(None)
+}
+fn synthesize_all(parts: &mut [Part], limits: &[usize]) -> Result<u32, String> {
+    let mut done = 0;
+    for (part, &limit) in parts.iter_mut().zip(limits) {
+        if limit == 0 {
+            continue;
+        }
+        let values = part.extras.as_mut().map(|extra| &mut extra.values);
+        if let Some(bytes) = synthesize(&mut part.relocs, values, limit)? {
+            part.extras_mut().bytes = Some(bytes);
+            done += 1;
+        }
+    }
+    Ok(done)
+}
+fn raise(count: Option<&mut u32>, by: u32) {
+    if let Some(count) = count {
+        *count += by;
+    }
+}
+fn part(values: Option<Vec<i32>>, count: Option<u32>) -> Part {
+    Part { extras: values.map(|values| Box::new(Extras { values, bytes: None })), relocs: vec![1], count }
+}
+#[test]
+fn part_of_what_may_be_there() {
+    let mut parts =
+        [part(Some(vec![4]), Some(1)), part(None, None), part(Some(vec![]), Some(2)), part(Some(vec![5]), None)];
+    assert_eq!(synthesize_all(&mut parts, &[1, 1, 1, 0]), Ok(1));
+    let extras = parts[0].extras.as_ref().unwrap();
+    assert_eq!(extras.values, [4, -1]);
+    assert_eq!(extras.bytes.as_deref(), Some(&[1u8][..]));
+    assert!(
+        parts[1].extras.is_none() && parts[2].extras.as_ref().is_some_and(|e| e.values.is_empty() && e.bytes.is_none())
+    );
+    assert_eq!(synthesize_all(&mut parts, &[2, 1, 1, 1]), Err("2 relocations".to_owned()));
+    assert_eq!(parts[0].extras.as_ref().map(|e| e.values.clone()), Some(vec![4, -1, -1]));
+    assert_eq!(parts[3].extras.as_ref().map(|e| e.values.clone()), Some(vec![5]));
+    let first = &mut parts[0];
+    raise(first.count.as_mut(), 5);
+    let count = parts[1].count.as_ref();
+    assert_eq!((parts[0].count, count), (Some(6), None));
+    let mut whole = part(None, Some(3));
+    raise(whole.count.as_mut(), 1);
+    assert_eq!(whole.count, Some(4));
+}
+
+struct Counted {
+    count: Option<u32>,
+    other: u32,
+}
+fn raise_after(before: Option<u32>, count: Option<&mut u32>, other: u32) -> u32 {
+    if let Some(count) = count {
+        *count += other;
+    }
+    before.unwrap_or(100)
+}
+fn grow(n: usize, list: Option<&mut Vec<u32>>) -> usize {
+    if let Some(list) = list {
+        list.push(1);
+    }
+    n
+}
+struct Lists {
+    list: Option<Vec<u32>>,
+}
+#[test]
+fn read_before_the_loan() {
+    let mut part = Counted { count: Some(3), other: 4 };
+    let was = raise_after(part.count, part.count.as_mut(), part.other);
+    assert_eq!((was, part.count), (3, Some(7)));
+    let mut none = Counted { count: None, other: 1 };
+    assert_eq!((raise_after(none.count, none.count.as_mut(), none.other), none.count), (100, None));
+    let mut lists = Lists { list: Some(vec![5, 6]) };
+    let was = grow(lists.list.as_ref().map_or(9, |l| l.len()), lists.list.as_mut());
+    assert_eq!((was, lists.list.as_ref().map_or(9, |l| l.len())), (2, 3));
+}

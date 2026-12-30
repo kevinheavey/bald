@@ -56,6 +56,11 @@ impl<'tcx> Cx<'_, 'tcx> {
         if let Some(name) = self.perhaps_var(e) {
             return Ok(Some(name));
         }
+        if let Some((there, place)) = self.take_payload(e, span)? {
+            self.fixed.insert(there.clone());
+            self.lend_perhaps(&there, self.et(e), place);
+            return Ok(Some(there));
+        }
         let open = self.refills.len();
         let Some((there, place)) = self.perhaps_made(e)? else { return Ok(None) };
         if self.refills.len() != open {
