@@ -4733,6 +4733,8 @@ does between the proved functions. The entry `gc-mark` of `scripts/crates-aeneas
 | `masked` | Both passes over all files are done: [swept_exact and followed_exact](../verification/aeneas/SweptFiles.lean). Left: that `sweep_gnu` drops no loaded section, and the order of the three calls in `gc_finish` |
 | `collects`, `live` | `file_pre` adds the companions in COMDAT groups to the candidates that its scan notes (`made`). Left: that the result is `collects` |
 
+Every theorem of the entry `gc-mark` has an example. They share the two small files of [AssembledTablesExample](../verification/aeneas/AssembledTablesExample.lean).
+
 Stream 157 has four small programs that stand for what Aeneas rejects: `chunk_by` with a `map` after it (`StartStop::referrers`), `split_off_mut` in a `filter_map` (`prepare_gc`),
 an `if` between two borrows in the closure of `then` (`gc_finish`), and a function that spawns itself in a scope (`drain_pre`).
 
