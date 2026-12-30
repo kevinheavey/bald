@@ -525,7 +525,7 @@ Not proved either:
   ARM64EC code (`far_last`: one more break is one more `shift`). `shift_but` ([PeStays](../verification/aeneas/PeStays.lean)) moves zero storage behind new data, but for
   empty sections that mark the end of a table. `relocate` gives each thing the place that `repack_native` packed for it.
   [PeSpots](../verification/aeneas/PeSpots.lean) says the same of the number of each section, in the form that the claim's steps have (`shift_place` and so on).
-- What discovery owes: an output section is as aligned as each contribution, and lists none twice.
+- What discovery owes: that it lists no section twice. An output section gets the alignment of its contributions with their offsets (`laid_aligned`, `Put.fits`).
 - The order in tables. `Rows.lined` in [PeLinkLined](../verification/PeLinkLined.lean) gives `Lined` if Bald's list has the sections of one kind in a table (`Link.seat`) by name and then by file, nothing else in between, and each right behind the one before
   (`laid_at` has that for the offsets). [PeNameSort](../verification/aeneas/PeNameSort.lean) proves the first: `sort_names` is one stable sort by output section, key, whole name and import rank
   (`sort_names_ok`), and that is the order of the names' bytes, also with the groups that GNU mode gives `.CRT` (`names_ordered`). Sections of one name keep the order that discovery gave them.

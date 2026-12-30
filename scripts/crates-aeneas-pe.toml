@@ -164,7 +164,7 @@ roots = ["crate::offsets_by_output", "crate::is_by_output", "crate::give_room", 
 include = ["bald_arithmetic::_", "bald_pe_write_types::_", "bald_pe_write_plan::OutSec"]
 parallel = true
 cases = "OffsetCases"
-modules = { Straight = [], RunPacking = [], AlignUp = [], LoopRounds = [], OffsetRuns = ["stop_split", "offsets_flatten", "offsets_apart", "offsets_next"], PeOffsets = ["fill_ok", "offsets_ok"], PeOffsetsSound = ["laid_at", "packed_sound"], OffsetsWitness = ["example_offsets"], PartialLoop = [], PeOffsetsTurn = ["in_turn"] }
+modules = { Straight = [], RunPacking = [], AlignUp = [], LoopRounds = [], OffsetRuns = ["stop_split", "offsets_flatten", "offsets_apart", "offsets_next"], PeOffsets = ["fill_ok", "offsets_ok"], PeOffsetsSound = ["laid_at", "laid_aligned", "packed_sound"], OffsetsWitness = ["example_offsets"], PartialLoop = [], PeOffsetsTurn = ["in_turn"] }
 
 [pe-section-offsets.models]
 "core.slice.iter.IterMut.Insts.CoreIterTraitsIteratorIteratorMutAT.fold" = "fail"

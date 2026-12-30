@@ -80,8 +80,8 @@ private theorem after_ok {e r : Std.U64} {n : Needs} (rv : r.val = (piece n).at_
 theorem give_ok (os : OutSec) (start align : Std.U64) (n : Needs) (small : n.align.val < 64) (is : align.val = 2^n.align.val)
     (room : start.val+(piece n).most < 2^64) :
     ∃ off os', give_room os start align n = ok (off,os') ∧ off.val = (piece n).at_ start.val ∧
-      os' = {os with size := os'.size, has_raw := os'.has_raw, initialized_size := os'.initialized_size} ∧ os'.size.val = after start.val (piece n) ∧
-      os'.has_raw = (os.has_raw || n.raw) ∧ (os.initialized_size = none → os'.initialized_size = none) := by
+      os' = {os with align := os'.align, size := os'.size, has_raw := os'.has_raw, initialized_size := os'.initialized_size} ∧ os'.size.val = after start.val (piece n) ∧
+      os'.has_raw = (os.has_raw || n.raw) ∧ os'.align.val = max os.align.val align.val ∧ (os.initialized_size = none → os'.initialized_size = none) := by
   have sums := room_for room
   have pos := Nat.two_pow_pos n.align.val
   have pv : (core.convert.num.FromU64U32.from n.padding).val = n.padding.val := by simp
@@ -91,15 +91,15 @@ theorem give_ok (os : OutSec) (start align : Std.U64) (n : Needs) (small : n.ali
   obtain ⟨t,add,add',tv⟩ := after_ok rv room
   cases h : os.initialized_size with
   | none =>
-    refine ⟨r,{os with size := t, has_raw := os.has_raw || n.raw, initialized_size := none},?_,rv,rfl,tv,rfl,fun _ => rfl⟩
+    refine ⟨r,{os with align := core.cmp.impls.OrdU64.max os.align align, size := t, has_raw := os.has_raw || n.raw, initialized_size := none},?_,rv,rfl,tv,rfl,by simp,fun _ => rfl⟩
     simp [give_room,lift,one,two,run,h,add,add']
   | some c =>
     cases raw : n.raw with
     | false =>
-      refine ⟨r,{os with size := t, has_raw := os.has_raw || false, initialized_size := some c},?_,rv,rfl,tv,rfl,fun e => by simp at e⟩
+      refine ⟨r,{os with align := core.cmp.impls.OrdU64.max os.align align, size := t, has_raw := os.has_raw || false, initialized_size := some c},?_,rv,rfl,tv,rfl,by simp,fun e => by simp at e⟩
       simp [give_room,lift,one,two,run,h,add,add',raw]
     | true =>
-      refine ⟨r,{os with size := t, has_raw := os.has_raw || true, initialized_size := some (core.cmp.impls.OrdU64.max c t)},?_,rv,rfl,tv,rfl,fun e => by simp at e⟩
+      refine ⟨r,{os with align := core.cmp.impls.OrdU64.max os.align align, size := t, has_raw := os.has_raw || true, initialized_size := some (core.cmp.impls.OrdU64.max c t)},?_,rv,rfl,tv,rfl,by simp,fun e => by simp at e⟩
       simp [give_room,lift,one,two,run,h,add,add',raw]
 
 /-! ## One after another -/
@@ -152,10 +152,61 @@ private theorem Ahead.more {back i len done} (h : Ahead back i len done) (lt : i
 /-- The numbers that a run writes are the offsets. -/
 def Wrote (e : Nat) (ns : List Needs) (out : List Std.U64) : Prop := out.map (·.val) = offsets e (ns.map piece)
 
+/-- The alignment of a section that has `a` after the contributions `ns`. -/
+def widest (a : Nat) (ns : List Needs) : Nat := ns.foldl (fun a n => max a (2^n.align.val)) a
+
+theorem widest_append (a : Nat) (ns ms : List Needs) : widest a (ns++ms) = widest (widest a ns) ms := List.foldl_append
+
+theorem widest_from (a : Nat) (ns : List Needs) : a ≤ widest a ns := by
+  induction ns generalizing a with
+  | nil => exact Nat.le_refl _
+  | cons n ns ih => exact Nat.le_trans (Nat.le_max_left _ _) (ih _)
+
+theorem widest_has {a : Nat} {ns : List Needs} {n : Needs} (h : n ∈ ns) : 2^n.align.val ≤ widest a ns := by
+  induction ns generalizing a with
+  | nil => cases h
+  | cons m ns ih =>
+    rcases List.mem_cons.mp h with rfl | h
+    · exact Nat.le_trans (Nat.le_max_right _ _) (widest_from _ ns)
+    · exact ih h
+
+/-- The strictest one decides. -/
+theorem widest_is {a k : Nat} {ns : List Needs} (has : ∃ n ∈ ns, n.align.val = k) (best : ∀ n ∈ ns, n.align.val ≤ k) : widest a ns = max a (2^k) := by
+  have up : ∀ (ms : List Needs) (b : Nat), (∀ n ∈ ms, n.align.val ≤ k) → widest b ms ≤ max b (2^k) := by
+    intro ms
+    induction ms with
+    | nil => exact fun b _ => Nat.le_max_left _ _
+    | cons n ms ih =>
+      intro b le
+      have one := Nat.pow_le_pow_right (n := 2) (by omega) (le n List.mem_cons_self)
+      have := ih (max b (2^n.align.val)) fun m hm => le m (List.mem_cons_of_mem _ hm)
+      change widest (max b (2^n.align.val)) ms ≤ _
+      omega
+  obtain ⟨n,hn,rfl⟩ := has
+  have := up ns a best
+  have := widest_from a ns
+  have := widest_has (a := a) hn
+  omega
+
+/-- What was a power of two still is, and each of `ns` divides it. -/
+theorem widest_power {a : Nat} (ns : List Needs) (h : ∃ k < 64, a = 2^k) (small : ∀ n ∈ ns, n.align.val < 64) : ∃ k < 64, widest a ns = 2^k := by
+  induction ns generalizing a with
+  | nil => exact h
+  | cons n ns ih =>
+    obtain ⟨k,lt,rfl⟩ := h
+    refine ih ?_ fun m hm => small m (List.mem_cons_of_mem _ hm)
+    rcases Nat.le_total (2^k) (2^n.align.val) with le | le
+    · exact ⟨n.align.val,small n List.mem_cons_self,Nat.max_eq_right le⟩
+    · exact ⟨k,lt,Nat.max_eq_left le⟩
+
+theorem powers_dvd {j a : Nat} (h : ∃ k < 64, a = 2^k) (le : 2^j ≤ a) : 2^j ∣ a := by
+  obtain ⟨k,_,rfl⟩ := h
+  exact Nat.pow_dvd_pow 2 ((Nat.pow_le_pow_iff_right (by omega)).mp le)
+
 /-- What a section is after the contributions `ns`. -/
 def Grown (os os' : OutSec) (ns : List Needs) : Prop :=
-  os' = {os with size := os'.size, has_raw := os'.has_raw, initialized_size := os'.initialized_size} ∧ os'.size.val = stop os.size.val (ns.map piece) ∧
-    os'.has_raw = (os.has_raw || ns.any (·.raw)) ∧ (os.initialized_size = none → os'.initialized_size = none)
+  os' = {os with align := os'.align, size := os'.size, has_raw := os'.has_raw, initialized_size := os'.initialized_size} ∧ os'.size.val = stop os.size.val (ns.map piece) ∧
+    os'.has_raw = (os.has_raw || ns.any (·.raw)) ∧ os'.align.val = widest os.align.val ns ∧ (os.initialized_size = none → os'.initialized_size = none)
 
 private theorem one_by_one (needs : Slice Needs) (offs : Slice Std.U64) (len : offs.val.length = needs.val.length) :
     ∀ (ns : List Needs) (i : Nat) (os : OutSec) (back) (done : List Std.U64), needs.val.drop i = ns → Fits os.size.val ns → Ahead back i needs.val.length done →
@@ -165,7 +216,7 @@ private theorem one_by_one (needs : Slice Needs) (offs : Slice Std.U64) (len : o
   | nil =>
     intro i os back done rest _ ahead
     have past : needs.val.length ≤ i := by simpa using rest
-    refine ⟨os,back ⟨offs,i⟩,[],?_,?_,rfl,rfl,rfl,by simp,fun h => h⟩
+    refine ⟨os,back ⟨offs,i⟩,[],?_,?_,rfl,rfl,rfl,by simp,rfl,fun h => h⟩
     · unfold fill_loop0
       rw [loop.eq_def]
       simp [fill_loop0.body,next_shared,List.getElem?_eq_none past]
@@ -178,7 +229,7 @@ private theorem one_by_one (needs : Slice Needs) (offs : Slice Std.U64) (len : o
     have slot : offs.val[i]? = some offs.val[i] := List.getElem?_eq_getElem (len ▸ lt)
     obtain ⟨small,room,later⟩ := fits.head
     obtain ⟨p,shl,shl',p2⟩ := shifted n.align small
-    obtain ⟨off,os1,give,ov,frame,size,raw,none_⟩ := give_ok os os.size p n small p2 room
+    obtain ⟨off,os1,give,ov,frame,size,raw,align,none_⟩ := give_ok os os.size p n small p2 room
     obtain ⟨os',it,out,run,its,wrote,grown⟩ := ih (i+1) os1 _ _ tail (size ▸ later) (ahead.more lt off)
     refine ⟨os',it,off::out,?_,by rw [its]; simp,?_,?_⟩
     · have step : fill_loop0.body ⟨needs,i⟩ back os ⟨offs,i⟩ = ok (cont (⟨needs,i+1⟩,fun t => back (put i t (some off)),os1,⟨offs,i+1⟩)) := by
@@ -189,8 +240,8 @@ private theorem one_by_one (needs : Slice Needs) (offs : Slice Std.U64) (len : o
       exact run
     · unfold Wrote at wrote ⊢
       simp only [List.map_cons,offsets,wrote,ov,size]
-    · obtain ⟨frame',size',raw',none'⟩ := grown
-      refine ⟨by rw [frame',frame],by rw [size',size]; rfl,by rw [raw',raw]; simp [Bool.or_assoc],fun h => none' (none_ h)⟩
+    · obtain ⟨frame',size',raw',align',none'⟩ := grown
+      refine ⟨by rw [frame',frame],by rw [size',size]; rfl,by rw [raw',raw]; simp [Bool.or_assoc],by rw [align',align,p2]; rfl,fun h => none' (none_ h)⟩
 
 private theorem taken {T : Type} (s : Slice T) : MutASlice.Insts.CoreIterTraitsCollectIntoIteratorMutATIterMut.into_iter s = ok (⟨s,0⟩,fun it => it.slice) := rfl
 private theorem shared {T : Type} (s : Slice T) : core.slice.Slice.iter s = ok ⟨s,0⟩ := rfl
@@ -393,25 +444,25 @@ private theorem next_piece {T : Type} (n : Nat) (pos : 0 < n) (s : Slice T) (som
 
 /-- Where each piece begins follows from the measurements, one after another. -/
 private theorem begins (width : Std.Usize) (pos : 0 < width.val) (runs : Slice (Std.Usize × Std.U64 × Bool)) :
-    ∀ (ms : List (Std.Usize × Std.U64 × Bool)) (i : Nat) (rest : core.slice.iter.Chunks Needs) (e : Std.U64) (starts : alloc.vec.Vec Std.U64),
+    ∀ (ms : List (Std.Usize × Std.U64 × Bool)) (i : Nat) (rest : core.slice.iter.Chunks Needs) (e g : Std.U64) (starts : alloc.vec.Vec Std.U64),
       rest.width = width → runs.val.drop i = ms → List.Forall₂ (fun (p : Slice Needs) m => Measured p.val m) (pieces width.val rest.rest) ms → Fits e.val rest.rest.val →
       starts.val.length+ms.length ≤ Std.Usize.max →
-      ∃ last out, lay_out_loop ⟨rest,⟨runs,i⟩⟩ e starts = ok (last,out) ∧ last.val = stop e.val (rest.rest.val.map piece) ∧
+      ∃ last wide out, lay_out_loop ⟨rest,⟨runs,i⟩⟩ e g starts = ok (last,wide,out) ∧ last.val = stop e.val (rest.rest.val.map piece) ∧ wide.val = widest g.val rest.rest.val ∧
         ∃ new, out.val = starts.val ++ new ∧ new.map (·.val) = OffsetRuns.starts e.val ((pieces width.val rest.rest).map fun p => p.val.map piece) := by
   intro ms
   induction ms with
   | nil =>
-    intro i rest e starts w at_ all _ _
+    intro i rest e g starts w at_ all _ _
     have none_ : pieces width.val rest.rest = [] := by cases h : pieces width.val rest.rest <;> simp_all
     have empty : rest.rest.val = [] := by
       have := ParLaws.pieces_flatten width.val pos rest.rest
       simpa [none_] using this.symm
-    refine ⟨e,starts,?_,by simp [empty,stop],[],by simp,by simp [none_,OffsetRuns.starts]⟩
+    refine ⟨e,g,starts,?_,by simp [empty,stop],by simp [empty,widest],[],by simp,by simp [none_,OffsetRuns.starts]⟩
     unfold lay_out_loop
     exact LoopRounds.last (by simp [lay_out_loop.body,core.iter.adapters.zip.Zip.Insts.CoreIterTraitsIteratorIteratorPair.next,
       core.slice.iter.IteratorChunks.next,empty])
   | cons m ms ih =>
-    intro i rest e starts w at_ all fits room
+    intro i rest e g starts w at_ all fits room
     subst w
     have some_ : rest.rest.val ≠ [] := by
       intro empty
@@ -462,9 +513,12 @@ private theorem begins (width : Std.Usize) (pos : 0 < width.val) (runs : Slice (
       dsimp only
       rw [dite_eq_left (by simp; omega)]
       exact ⟨_,rfl,by simp⟩
-    obtain ⟨last,out,run,lv,new,nv,sv⟩ := ih (i+1) {rest with rest := tl} e2 starts1 rfl tail later
+    obtain ⟨p,shl,shl',p2⟩ := shifted hd.val[f.val].align (fits.1 _ (by rw [both]; exact List.mem_append_left _ (List.getElem_mem lt)))
+    have g2 : (core.cmp.impls.OrdU64.max g p).val = widest g.val hd.val := by
+      rw [widest_is ⟨_,List.getElem_mem lt,rfl⟩ best,← p2]; simp
+    obtain ⟨last,wide,out,run,lv,wv,new,nv,sv⟩ := ih (i+1) {rest with rest := tl} e2 (core.cmp.impls.OrdU64.max g p) starts1 rfl tail later
       (fits.part (fun m hm => by rw [both]; exact List.mem_append_right _ hm) (by dsimp only; omega)) (by rw [pv]; simp at room ⊢; omega)
-    refine ⟨last,out,?_,by rw [lv,ev,both,List.map_append,stop_append],e::new,by rw [nv,pv]; simp,?_⟩
+    refine ⟨last,wide,out,?_,by rw [lv,ev,both,List.map_append,stop_append],by rw [wv,g2,both,widest_append],e::new,by rw [nv,pv]; simp,?_⟩
     · have at' : Slice.index_usize hd f = ok hd.val[f.val] := by simp [Slice.index_usize,List.getElem?_eq_getElem lt]
       have pair : core.iter.adapters.zip.Zip.Insts.CoreIterTraitsIteratorIteratorPair.next (core.iter.traits.iterator.IteratorChunks Needs)
           (core.iter.traits.iterator.IteratorSliceIter (Std.Usize × Std.U64 × Bool)) ⟨rest,⟨runs,i⟩⟩ =
@@ -485,7 +539,7 @@ private theorem begins (width : Std.Usize) (pos : 0 < width.val) (runs : Slice (
       refine (Straight.pass fold _).trans ?_
       refine (Straight.pass at' _).trans ?_
       refine (Straight.pass next' _).trans ?_
-      simp only [add,add',lift,bind_ok]
+      simp only [add,add',shl,shl',lift,bind_ok]
     · rw [cut,List.map_cons,List.map_cons,sv,ev]
       rfl
 
@@ -517,9 +571,9 @@ private theorem raws : ∀ (l : List (Slice Needs)) (ms : List (Std.Usize × Std
   | _, _, .cons h t => by simp only [List.any_cons,List.map_cons,List.flatten_cons,List.any_append,raws _ _ t,h.choose_spec.2.2]
 
 /-- **On several threads the offsets are the same.** -/
-theorem lay_out_ok (par : Par) (needs : Slice Needs) (offs : Slice Std.U64) (e : Std.U64) (raw : Bool) (len : offs.val.length = needs.val.length)
+theorem lay_out_ok (par : Par) (needs : Slice Needs) (offs : Slice Std.U64) (e g : Std.U64) (raw : Bool) (len : offs.val.length = needs.val.length)
     (fits : Fits e.val needs.val) :
-    ∃ last out, lay_out par needs offs (e,raw) = ok ((last,raw || needs.val.any (·.raw)),out) ∧ last.val = stop e.val (needs.val.map piece) ∧
+    ∃ last wide out, lay_out par needs offs (e,raw,g) = ok ((last,raw || needs.val.any (·.raw),wide),out) ∧ last.val = stop e.val (needs.val.map piece) ∧ wide.val = widest g.val needs.val ∧
       Wrote e.val needs.val out.val := by
   obtain ⟨n,size,pos,_⟩ := run_size
   have flat : ((pieces n.val needs).map (fun p => p.val.map piece)).flatten = needs.val.map piece := by
@@ -553,7 +607,7 @@ theorem lay_out_ok (par : Par) (needs : Slice Needs) (offs : Slice Std.U64) (e :
   have gives := ParLaws.gives_map lay_out.closure_1.Insts.CoreOpsFunctionFnTupleShared3SliceNeedsTupleUsizeU64Bool () (ParLaws.gives_chunks par needs n) all
   obtain ⟨runs,coll,rv⟩ := ParLaws.collect_ok gives (by omega)
   have dv : runs.deref.val = runs.val := by simp [alloc.vec.Vec.deref]
-  obtain ⟨last,starts,loop_,lv,new,nv,sv⟩ := begins n pos runs.deref ms 0 ⟨needs,n,pos⟩ e (alloc.vec.Vec.with_capacity Std.U64 (alloc.vec.Vec.len runs)) rfl
+  obtain ⟨last,wide,starts,loop_,lv,wv,new,nv,sv⟩ := begins n pos runs.deref ms 0 ⟨needs,n,pos⟩ e g (alloc.vec.Vec.with_capacity Std.U64 (alloc.vec.Vec.len runs)) rfl
     (by rw [List.drop_zero,dv]; exact rv) good fits (by simp [alloc.vec.Vec.with_capacity]; omega)
   have nv : starts.val = new := by simpa [alloc.vec.Vec.with_capacity] using nv
   subst nv
@@ -596,7 +650,7 @@ theorem lay_out_ok (par : Par) (needs : Slice Needs) (offs : Slice Std.U64) (e :
     simp only [List.getElem_map,w]
     rw [ParLaws.pieces_get,ParLaws.pieces_get]
     simp only [List.length_take,List.length_drop,len])
-  refine ⟨last,after_.slice,?_,lv,?_⟩
+  refine ⟨last,wide,after_.slice,?_,lv,wv,?_⟩
   · have zipped := ParLaws.zip_parallel (left := rayon.slice.chunks.ChunksMut.Insts.RayonIterIndexedParallelIteratorMutSlice Std.U64)
       (into := rayon.slice.chunks.Chunks.Insts.RayonIterParallelIteratorSharedDataSlice Needs)
       (right := rayon.slice.chunks.Chunks.Insts.RayonIterIndexedParallelIteratorSharedSlice Needs)
@@ -668,8 +722,8 @@ theorem fill_ok (par : Par) (os : OutSec) (needs : Slice Needs) (offs : Slice St
   · cases capped : os.initialized_size with
     | some c => exact ⟨os',it.slice,by simp [run'],its ▸ wrote,grown⟩
     | none =>
-      obtain ⟨last,out,run,lv,wrote⟩ := lay_out_ok par needs offs os.size os.has_raw len fits
-      refine ⟨{os with size := last, has_raw := os.has_raw || needs.val.any (·.raw)},out,by simp [run,capped],wrote,?_,lv,rfl,fun h => h⟩
+      obtain ⟨last,wide,out,run,lv,wv,wrote⟩ := lay_out_ok par needs offs os.size os.align os.has_raw len fits
+      refine ⟨{os with align := wide, size := last, has_raw := os.has_raw || needs.val.any (·.raw)},out,by simp [run,capped],wrote,?_,lv,rfl,wv,fun h => h⟩
       simp
 
 /-! ## All output sections -/

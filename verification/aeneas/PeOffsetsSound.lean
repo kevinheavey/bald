@@ -98,12 +98,31 @@ theorem laid_at {k : Nat} {cs : List Row} {ns : List Needs} {oss oss' : List Out
           rw [show j+1-ns.length = j-ns.length+1 by omega] at h2
           exact near _ _ _ _ _ _ (h.second count o1 (by omega)) h2
 
-/-- What discovery owes for each contribution: `key` is what it is, and its output section is at least as aligned. -/
-structure Discovered (key : Nat → Key) (need : Key → Need) (cs : List Row) (ns : List Needs) (oss : List OutSec) : Prop where
+/-- **An output section is as aligned as each of its contributions.** -/
+theorem laid_aligned {k : Nat} {cs : List Row} {ns : List Needs} {oss oss' : List OutSec} {offs : List Std.U64} (h : Laid k cs ns oss offs oss')
+    (aligns : ∀ s ∈ oss, ∃ k < 64, s.align.val = 2^k) (small : ∀ n ∈ ns, n.align.val < 64) :
+    ∀ (j : Nat) (c : Row) (n : Needs) (os : OutSec), cs[j]? = some c → ns[j]? = some n → k ≤ out c → oss'[out c-k]? = some os → 2^n.align.val ∣ os.align.val := by
+  induction h with
+  | nil => intro j c n os hc; simp at hc
+  | @cons k cs cs' ns ns' os oss offs offs' os' oss' own count wrote grown rest ih =>
+    intro j c n s hc hn le hs
+    by_cases lt : j < cs.length
+    · rw [List.getElem?_append_left lt] at hc
+      rw [List.getElem?_append_left (by omega)] at hn
+      rw [own c (List.mem_of_getElem? hc),Nat.sub_self] at hs
+      cases hs
+      rw [grown.2.2.2.1]
+      exact powers_dvd (widest_power ns (aligns os (by simp)) fun m hm => small m (List.mem_append_left _ hm)) (widest_has (List.mem_of_getElem? hn))
+    · rw [List.getElem?_append_right (by omega)] at hc hn
+      have := (laid_at rest).2.2.2.1 c (List.mem_of_getElem? hc)
+      rw [show out c-k = (out c-(k+1))+1 by omega] at hs
+      exact ih (fun s hs => aligns s (List.mem_cons_of_mem _ hs)) (fun m hm => small m (List.mem_append_right _ hm)) (j-cs.length) c n s hc (count ▸ hn) (by omega) hs
+
+/-- What discovery owes for each contribution: `key` is what it is. -/
+structure Discovered (key : Nat → Key) (need : Key → Need) (cs : List Row) (ns : List Needs) : Prop where
   once : ∀ i j, i < cs.length → j < cs.length → key i = key j → i = j
   size : ∀ (j : Nat) (n : Needs), ns[j]? = some n → (need (key j)).size ≤ n.reserved.val
   align : ∀ (j : Nat) (n : Needs), ns[j]? = some n → (need (key j)).align ∣ 2^n.align.val
-  room : ∀ (j : Nat) (c : Row) (n : Needs) (os : OutSec), cs[j]? = some c → ns[j]? = some n → oss[out c]? = some os → 2^n.align.val ∣ os.align.val
 
 open Classical in
 /-- The layout after `offsets_by_output`. -/
@@ -113,7 +132,8 @@ noncomputable def packed (key : Nat → Key) (cs : List Row) (offs : List Std.U6
 
 /-- **Nothing overlaps.** -/
 theorem packed_sound {key : Nat → Key} {need : Key → Need} {cs : List Row} {ns : List Needs} {oss oss' : List OutSec} {offs : List Std.U64}
-    (h : Laid 0 cs ns oss offs oss') (known : Discovered key need cs ns oss') : (packed key cs offs oss').Sound need := by
+    (h : Laid 0 cs ns oss offs oss') (known : Discovered key need cs ns)
+    (aligns : ∀ s ∈ oss, ∃ k < 64, s.align.val = 2^k) (small : ∀ n ∈ ns, n.align.val < 64) : (packed key cs offs oss').Sound need := by
   obtain ⟨len,_,_,_,room,apart,_⟩ := laid_at h
   have spot : ∀ {k i p}, (packed key cs offs oss').spot k = some (i,p) → ∃ j n, j < cs.length ∧ key j = k ∧ At cs ns offs j i p n := by
     intro k i p hk
@@ -140,7 +160,7 @@ theorem packed_sound {key : Nat → Key} {need : Key → Need} {cs : List Row} {
     subst ev
     subst ev'
     refine ⟨os.size.val,os.align.val,by simp [packed,hos],?_,Nat.dvd_trans (known.align j n hn) dvd,
-      Nat.dvd_trans (known.align j n hn) (known.room j c n os hc hn (oc ▸ hos))⟩
+      Nat.dvd_trans (known.align j n hn) (laid_aligned h aligns small j c n os hc hn (Nat.zero_le _) (oc ▸ hos))⟩
     have := known.size j n hn
     omega
   · intro k k' i p p' ne hk hk' _ _
@@ -156,6 +176,7 @@ theorem packed_sound {key : Nat → Key} {need : Key → Need} {cs : List Row} {
       exact .inr (.inl (by omega))
 
 #print axioms laid_at
+#print axioms laid_aligned
 #print axioms packed_sound
 
 end PeOffsetsSound
