@@ -16,10 +16,10 @@ abbrev Text := Slice Std.U8
 def vec {T : Type} (l : List T) (h : l.length ≤ 100 := by decide) : alloc.vec.Vec T := alloc.vec.Vec.from l (by scalar_tac)
 def list {T : Type} (l : List T) (h : l.length ≤ 100 := by decide) : Slice T := .from l (by scalar_tac)
 def a : Text := list [97#u8]
-instance : Foreign Unit := by constructor <;> intros <;> exact Unit
+scoped instance : Foreign Unit := by constructor <;> intros <;> exact Unit
 abbrev MemberIndex := bald_resolve_lazy_providers.MemberIndex
 def mem (n : Std.U32) (h : n.val ≠ 0 := by decide) : MemberIndex := ⟨⟨n, by scalar_tac⟩⟩
-@[instance_reducible] instance : Calls Unit := by
+@[instance_reducible] scoped instance : Calls Unit := by
   constructor <;> first
   | exact fun (_ : Text) (_ : Std.U32) => ok a
   | exact fun _ (_ : Text) (_ : Std.U32) => ok (a,0#u64,1#u64)
