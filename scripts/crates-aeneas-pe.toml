@@ -97,7 +97,7 @@ roots = [
 ]
 include = ["bald_binary_read::endian::_"]
 cases = "WeakChoiceCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], WeakRecord = ["restored"], WeakChoice = ["ordered", "edited", "elected"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], WeakRecord = ["restored"], WeakChoice = ["ordered", "edited", "elected"], WeakExample = ["winner"] }
 
 [pe-write-reloc]
 roots = ["crate::base_blocks", "crate::build_reloc"]
@@ -445,20 +445,20 @@ opaque = ["crate::key"]
 functions = ["key"]
 include = ["bald_pe_incr_model::_"]
 cases = "GapCases"
-modules = { Straight = [], IteratorStream = [], ScanOn = [], GapPins = ["eligible_exact"], SlotReuse = ["reuse_exact"], GapTake = ["take_exact"] }
+modules = { Straight = [], IteratorStream = [], ScanOn = [], GapPins = ["eligible_exact"], SlotReuse = ["reuse_exact"], GapTake = ["take_exact"], GapExamples = ["pinned", "reused", "taken"] }
 
 [pe-incr-common]
 roots = ["crate::allocate"]
 include = ["bald_pe_incr_model::OutputState"]
 cases = "CommonCases"
-modules = { Straight = [], DynPlaceBits = [], CommonArena = ["allocate_exact", "stays_owned", "stays_apart"] }
+modules = { Straight = [], DynPlaceBits = [], CommonArena = ["allocate_exact", "stays_owned", "stays_apart"], ArenaExamples = ["apart"] }
 
 [pe-incr-unwinds]
 roots = ["crate::Records::within"]
 types = ["bald_pe_incr_image.image.Image"]
 functions = ["bald_pe_incr_image.image.Image.read_u32"]
 cases = "UnwindCases"
-modules = { Straight = [], IteratorStream = [], ScanOn = [], UnwindRows = ["within_exact", "none_exact"] }
+modules = { Straight = [], IteratorStream = [], ScanOn = [], UnwindRows = ["within_exact", "none_exact"], UnwindExample = ["read", "without"] }
 
 [pe-lto-support]
 roots = ["crate::adapter", "crate::index_only"]
@@ -466,20 +466,20 @@ include = ["bald_llvm_lto_types::_", "bald_llvm_lto_adapter::adapter::_"]
 types = ["std.path.PathBuf"]
 functions = ["std.path.PathBuf.Insts.CoreCloneClone.clone"]
 cases = "IndexingCases"
-modules = { IndexingOnly = ["adapter_exact", "index_only_exact"] }
+modules = { IndexingOnly = ["adapter_exact", "index_only_exact"], IndexingExample = ["handed"] }
 
 [pdb-msf-write]
 roots = ["crate::write::allocate_blocks", "crate::write::select_format", "crate::write::mark_pages_used", "crate::write::write_front", "crate::write::copy_streams", "crate::write::encode_directory"]
 include = ["bald_pdb_model::push32", "bald_binary_read::endian::_"]
 exclude = ["core::ops::try_trait::Residual"]
 cases = "PageCases"
-modules = { Straight = [], IteratorStream = [], ScanOn = [], PageRuns = ["allocate_exact", "pages_first"], PageFormat = ["format_exact"], PageMaps = ["marks_exact"], StubBytes = [], LeFields = [], MsfImage = [], MsfCopy = ["stream_run", "streams_run", "directory_run"], MsfFront = ["front_exact"], MsfWrite = ["image_written"] }
+modules = { Straight = [], IteratorStream = [], ScanOn = [], PageRuns = ["allocate_exact", "pages_first"], PageFormat = ["format_exact"], PageMaps = ["marks_exact"], StubBytes = [], LeFields = [], MsfImage = [], MsfCopy = ["stream_run", "streams_run", "directory_run"], MsfFront = ["front_exact"], MsfWrite = ["image_written"], MsfWriteExample = ["written"] }
 
 [pdb-msf]
 roots = ["crate::msf::streams", "crate::msf::gather"]
 include = ["bald_binary_read::_", "bald_codeview_types::u32_at", "bald_file_ranges::Ranges", "bald_pdb_msf_write::write::SIGNATURE", "bald_pdb_msf_write::write::BLOCK_SIZES"]
 cases = "MsfReadCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], MsfImage = [], MsfRead = ["streams_exact", "gather_exact", "read_back"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], MsfImage = [], MsfRead = ["streams_exact", "gather_exact", "read_back"], MsfImageExample = ["image"], MsfReadExample = ["streams_back"] }
 
 [pe-pseudo-reloc]
 roots = ["crate::Table::apply_narrow_address"]
@@ -503,7 +503,7 @@ modules = { Straight = [], StubBytes = [], LeFields = [], HeaderStore = [], Iter
 roots = ["crate::check_indices", "crate::rewrite_references"]
 include = ["bald_codeview_types::_", "bald_binary_read::_"]
 cases = "ReindexCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], IndexCheck = ["check_exact"], ReferenceRewrite = ["rewrite_exact", "rewrites_each"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], IndexCheck = ["check_exact"], ReferenceRewrite = ["rewrite_exact", "rewrites_each"], ReindexExample = ["moved"] }
 
 [pe-incr-ordered-state]
 roots = ["crate::decode_rows", "crate::encode_row"]

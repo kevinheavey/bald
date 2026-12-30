@@ -38,7 +38,7 @@ class Graph:
         self.kind, self.why, self.result, self.entries = {}, {}, {}, defaultdict(set)
         self.uses, self.applies = defaultdict(set), defaultdict(set)
         for folder in folders:
-            for path in sorted(Path(folder).glob("*.tsv")):
+            for path in [folder] if folder.is_file() else sorted(Path(folder).glob("*.tsv")):
                 for line in path.read_text().splitlines():
                     name, module, kind, uses, why, result, applies = line.split("\t")
                     key = f"{module}:{name}"
@@ -55,6 +55,10 @@ class Graph:
                 found.add(key)
                 todo += edges.get(key, ())
         return found
+
+    def examples(self, key):
+        """The theorems without hypotheses that apply this one, also through others."""
+        return sorted(top for top, kind in self.kind.items() if kind in ("closed", "inner") and key in self.below([top], self.applies))
 
     def shown(self):
         """What the theorems without hypotheses apply."""

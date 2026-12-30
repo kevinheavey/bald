@@ -86,6 +86,14 @@ have all passed on a recent `proofs`, fetch and see what changed since:
   Right after the push, run the suites that the script named once more, now with their mutants, on `proofs` with your commits. If one fails, fix it at once,
   or revert your commits if that takes more than about an hour. Tell stream 107 either way.
 
+**Each theorem with hypotheses needs an example.** Otherwise the hypotheses may contradict each other, or ask for what no real link has, and the theorem says nothing.
+An example is a theorem without hypotheses whose proof hands all of them to it. `check-crates-aeneas.py` fails for a new theorem without one ([how it decides](aeneas.md#theorems-without-an-example)).
+
+- The example has at least one of each thing that the theorem speaks of, such as a member that is loaded, a new name, a relocation or a second file. An empty link won't do.
+  One taken from a real link of the corpus is best.
+- [without-example.tsv](../verification/aeneas/without-example.tsv) lists the older theorems without one, by stream. Do yours before you prove new theorems.
+- If there can be no example, withdraw the claim in the documents at once, and tell stream 133 and the roadmap session.
+
 **Mutants run after the push.** The check that a proof fails for deliberately broken code doesn't hold up a push.
 Add `--clean-only` to the commands that `changed-proofs.py` prints to leave the mutants out:
 
@@ -3542,10 +3550,16 @@ On 2026-12-29 nine proof jobs of CI were red, since changes to Bald had not brou
 catalog passed, in both overflow modes and with the mutants, and so did every other job of both workflows:
 [`aeneas.yml`](https://github.com/kevinheavey/bald/actions/runs/52581631373) on d1ba265237, with the pin 92fc2af12b, and
 [`lean-proofs.yml`](https://github.com/kevinheavey/bald/actions/runs/52565835073) on a89eb597b8. The catalog
-[passed again](https://github.com/kevinheavey/bald/actions/runs/52599099484) on f72b7a000c. No nightly run has passed both workflows since.
+passed again on [f72b7a000c](https://github.com/kevinheavey/bald/actions/runs/52599099484) and on
+[9e7eb99fd9](https://github.com/kevinheavey/bald/actions/runs/52615418724). No nightly run has passed both workflows since.
 
 `scripts/changed-proofs.py` now names each proof that broke that week for the change that broke it. It had missed the WebAssembly suites whose crates only
 their Python script names. In its second list a proof can break too, as `elf-relink` did, so run the comparison that it prints.
+
+Three checks now look for what a green run doesn't show. `check-mutants.py`, before a commit, finds mutants that no longer compile. The runner prints a
+line `Partly` for a theorem that says nothing about some runs, since they reach a function without a model. And it fails for a new theorem
+without an example. This stream owed 26 examples and proved them. One of them showed that `lookup_reads` had assumed too much of an export trie: that it
+reads well from every offset, also in the middle of a node. Now only the nodes that the root leads to count.
 
 **Next:**
 

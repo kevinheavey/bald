@@ -103,6 +103,16 @@ equations and predicates of the library. The column `example` says `apply` if th
 values, `partly` if other hypotheses are left, and `missing` with the predicates that no theorem proves. It doesn't see a predicate defined by
 `def` under an `∃`.
 
+**The check.** [without-example.tsv](../verification/aeneas/without-example.tsv) lists the theorems of the PE, Mach-O and WebAssembly catalogs that had none on 2026-12-30,
+each with the stream that owes the example. `check-crates-aeneas.py` compares each entry that it proves with this list, and fails if
+
+- a theorem without an example is not on it. Prove an example in a module of the entry instead of adding a line.
+- a listed theorem has its example, or is gone. Take the line out in the same commit.
+
+It looks at one entry at a time, so an example in another entry doesn't count. It leaves out the modules without translated code, and the catalogs that the list doesn't name.
+A line `Example ENTRY: EXAMPLE for THEOREM` names the examples that it found. What a good one has is in [the rules for streams](lean-linker-roadmap.md#working-on-a-stream):
+the script would also accept an empty link.
+
 ### Which proofs a change can break
 
 [`scripts/changed-proofs.py REV`](../scripts/changed-proofs.py) lists them, where REV is a commit on

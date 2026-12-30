@@ -33,6 +33,7 @@ from collections import Counter
 from concurrent.futures import FIRST_EXCEPTION, Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager
 import csv
+import importlib.util
 import os
 from pathlib import Path
 import re
@@ -55,6 +56,8 @@ PARALLEL = ["ParModel", "ParSum", "ParLaws", "ParMore"]
 # Types that entries with `shared = true` take from here, so that they are the same types in Lean.
 TYPES = "SharedTypes"
 CHAIN = ROOT / "scripts/aeneas-chain.lean"
+# The theorems of today without an example, with the stream that owes it. Only the formats that it names are checked.
+LISTED = SRC / "without-example.tsv"
 FORMATS = ["pe", "macho", "wasm", "args", "elf", "relink"]
 FIELDS = ["case", "crate", "file", "before", "after", "clean", "mutant", "module", "theorem"]
 TOOLCHAIN = "nightly-2026-11-25"
@@ -811,6 +814,8 @@ class Shared:
         self.lock, self.verdicts, self.crates = threading.Lock(), {}, crates
         # What the theorems leave out, as printed.
         self.partly = set()
+        # All modules of each entry, before `shard`, and what is wrong with the examples of their theorems.
+        self.whole, self.examples = {}, {}
         # Jobs wait for each other, so this limits the processes and not the threads.
         self.slots = threading.Semaphore(PROCESSES)
         self.build, self.references = None, set()
@@ -1045,11 +1050,13 @@ class Mode:
             models = dict.fromkeys(item for entry in entries for item, body in entry["models"].items() if FAILS.search(body))
             generated = [file.rstrip("!") for file in files[:1]] + [generated_name(used) for used in crate["uses"]]
             report += f" #returns{quoted(generated)} #models{quoted(models)}"
-        if theorems is not None and (graph := self.tools.get("graph")):
-            report += f' #graph "{graph}/{cwd.parent.name}.tsv"'
+        if theorems is not None:
+            report += ' #graph "graph.tsv"'
         (cwd / "Chain.lean").write_text("".join(f"import {name}\n" for name in ["AeneasChain", *needed])
                                         + f"#check_files{quoted(files)}{report}\n")
         done = self.execute(cwd, self.tools["lean"], "Chain.lean", LEAN_PATH=self.path(cwd, crate))
+        if theorems is not None and not done.returncode and (graph := self.tools.get("graph")):
+            shutil.copy(cwd / "graph.tsv", f"{graph}/{cwd.parent.name}.tsv")
         return done.returncode, done.stdout
 
     def apart(self, cwd, crate, files):
@@ -1185,6 +1192,8 @@ class Mode:
             if any(theorem == own or theorem.endswith(f".{own}") for own in audited) and line not in self.shared.partly:
                 self.shared.partly.add(line)
                 print(line, flush=True)
+        if set(crate["modules"]) == self.shared.whole.get(name) and (cwd / "graph.tsv").exists():
+            self.shared.examples[name] = check_examples(self.out.parent.name, name, cwd / "graph.tsv")
         for theorem, module, first, last in re.findall(r"^unused (\S+) (\S+) (\d+) (\d+)$", report, re.M):
             unused[theorem].setdefault(module, []).append((int(first), int(last)))
         # Lean breaks the line of a report about a long name.
@@ -1273,6 +1282,25 @@ class Mode:
         errors = {int(line) for line in re.findall(rf"^{module}\.lean:(\d+):\d+: error", report, re.M)}
         if code <= 0 or f"error: stopped at {module}\n" not in report or not lost or errors <= skipped:
             raise ValueError(f"expected {case} to invalidate {module}.{theorem}\n{report}")
+
+
+def check_examples(form, name, path):
+    """Compare the theorems of an entry that have no example with those listed. Return what is wrong."""
+    listed = [line.split("\t") for line in LISTED.read_text().splitlines()[1:]]
+    if form not in {row[0] for row in listed}:
+        return []
+    spec = importlib.util.spec_from_file_location("unshown", ROOT / "scripts/unshown.py")
+    unshown = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(unshown)
+    graph = unshown.Graph([path])
+    texts = {module: (SRC / f"{module}.lean").read_text() for module in {key.split(":")[0] for key in graph.kind} if (SRC / f"{module}.lean").exists()}
+    known = {f"{module}:{theorem}" for other, entry, module, theorem, _ in listed if (other, entry) == (form, name)}
+    now = {key: why for _, key, why, _ in unshown.unshown(graph, texts, "".join(claim.read_text() for claim in unshown.CLAIMS))}
+    for key in sorted(unshown.audited(graph, texts) - set(now)):
+        if graph.kind[key] == "open" and graph.why[key] and (examples := graph.examples(key)):
+            print(f"Example {name}: {', '.join(examples[:3])} for {key}", flush=True)
+    wrong = [f"{key} has no example, which would show that its hypotheses hold together: {now[key]}" for key in sorted(set(now) - known)]
+    return wrong + [f"{key} has an example now, or is gone or used by another theorem. Take its line out of {LISTED.name}" for key in sorted(known - set(now))]
 
 
 def attempt(found, out, name, crate):
@@ -1470,7 +1498,7 @@ def main():
         return failed
 
     def run(home, out, crates, rows):
-        wanted = set(args.crates or crates)
+        wanted, whole = set(args.crates or crates), {name: set(crate["modules"]) for name, crate in crates.items()}
         if args.shard:
             wanted, crates, rows = shard(crates, rows, args.shard[0], parts)
         # The proofs of a wanted crate import those of the crates it uses.
@@ -1480,6 +1508,7 @@ def main():
         reference = out / "reference"
         reference.mkdir()
         shared = Shared(out, crates)
+        shared.whole = whole
         if args.keep:
             shared.compiled = set(crates)
         # What failed: each error once, with the crates and edits that it stopped.
@@ -1583,7 +1612,9 @@ def main():
             print(error, file=sys.stderr)
         for _, (label, *stopped) in failures.values():
             print(f"Failed: {label}" + (f". So these were not checked: {', '.join(stopped)}" if stopped else ""), file=sys.stderr)
-        return bool(failures) or any(job.exception() for job in jobs)
+        if wrong := [f"{name}: {what}" for name, found_ in sorted(shared.examples.items()) for what in found_]:
+            print("\n".join(wrong) + '\nSee "Theorems without an example" in clanker-docs/aeneas.md.', file=sys.stderr)
+        return bool(failures or wrong) or any(job.exception() for job in jobs)
 
     if args.keep:
         args.keep.mkdir(parents=True)

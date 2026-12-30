@@ -272,7 +272,7 @@ include = ["bald_macho_types::_"]
 functions = ["bald_sha256.sha256", "bald_sha256.sha256_pair"]
 parallel = true
 cases = "MachoSealCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], MachoBytes = [], MachoSeal = ["encode_signs", "encode_beyond"], MachoSealAccepted = ["signature_accepted"], MachoZeroPage = ["zero_page"], MachoPageHash = ["page_hash", "rehash", "all_pages"], LoopRounds = [], LoopInverse = [], IteratorStream = [], MachoPagePairs = ["pairs_are", "paired_are"], MachoPageExample = ["accepted", "hashed_file"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], MachoBytes = [], MachoSeal = ["encode_signs", "encode_beyond"], MachoSealAccepted = ["signature_accepted"], MachoZeroPage = ["zero_page"], MachoPageHash = ["page_hash", "rehash", "all_pages"], LoopRounds = [], LoopInverse = [], IteratorStream = [], MachoPagePairs = ["pairs_are", "paired_are"], MachoPageExample = ["accepted", "hashed_file"], PageHashExample = ["rehashed"] }
 
 [macho-chained]
 uses = ["macho-chain-encoding"]
@@ -309,7 +309,7 @@ uses = ["binary-read"]
 include = ["bald_binary_read::_"]
 roots = ["crate::lookup"]
 cases = "MachoExportCases"
-modules = { StubBytes = [], LeFields = [], LinkFields = [], MachoExportNumber = ["number_read"], MachoExportEdges = ["edges_read"], MachoExportNode = ["decode_read"], MachoExportFind = ["lookup_seeks", "lookup_reads"] }
+modules = { StubBytes = [], LeFields = [], LinkFields = [], MachoExportNumber = ["number_read"], MachoExportEdges = ["edges_read"], MachoExportNode = ["decode_read"], MachoExportFind = ["lookup_seeks", "lookup_reads"], TrieLookupExample = ["looked"] }
 
 [macho-incr-slots-state]
 roots = ["crate::local_slots::LocalSlots::push", "crate::local_slots::LocalSlots::retain_owners", "crate::objc_slots::Slots::table", "crate::objc_slots::Slots::get", "crate::objc_slots::Slots::count", "crate::objc_slots::Users::packed", "crate::objc_slots::Users::unpack", "crate::selector_refs::SelectorRefs::from_values", "crate::selector_refs::SelectorRefs::values", "crate::selector_refs::Runs::parse", "crate::selector_refs::Runs::values", "{impl core::iter::traits::iterator::Iterator for crate::selector_refs::Values<_>}::next"]
@@ -323,20 +323,21 @@ MachoSlotRuns = []
 MachoSelectorRuns = ["from_values_exact", "parse_exact", "values_exact"]
 MachoLocalSlots = ["push_exact", "push_owned", "retain_exact"]
 MachoSelectorSlots = ["table_exact", "get_exact", "count_exact", "packed_back"]
+SlotRunsExample = ["pushed", "retained", "listed", "given", "made", "got", "counted"]
 
 [macho-incr-next]
 uses = ["macho-incr-slots-state"]
 include = ["bald_macho_incr_slots_state::selector_refs::_", "{impl core::iter::traits::iterator::Iterator for bald_macho_incr_slots_state::selector_refs::Values<_>}::next"]
 roots = ["crate::selector_edits"]
 cases = "MachoDeltaCases"
-modules = { MachoSelectorDelta = ["edits_exact"] }
+modules = { MachoSelectorDelta = ["edits_exact"], SelectorDeltaExample = ["changed"] }
 
 [macho-incr-chain-pages]
 uses = ["macho-chain-encoding"]
 include = ["bald_binary_read::_", "bald_macho_chain_encoding::_"]
 roots = ["crate::SegmentStarts::chains", "{impl core::iter::traits::iterator::Iterator for crate::PageChains<_>}::next", "crate::grow::grow"]
 cases = "MachoPagesCases"
-modules = { StubBytes = [], MachoPageChains = ["shifted_exact", "chains_exact"], MachoPageRecord = ["grown_exact"], MachoPageDirectory = ["directory_exact", "first_after_exact", "put_directory_exact"], MachoPageGrow = ["zeros_exact", "replaced_exact", "grow_exact"], MachoPageKept = ["pages_kept"] }
+modules = { StubBytes = [], MachoPageChains = ["shifted_exact", "chains_exact"], MachoPageRecord = ["grown_exact"], MachoPageDirectory = ["directory_exact", "first_after_exact", "put_directory_exact"], MachoPageGrow = ["zeros_exact", "replaced_exact", "grow_exact"], MachoPageKept = ["pages_kept"], ChainPagesExample = ["found", "kept"] }
 
 [macho-patch-saved]
 # An edit preserves the complete atom run, whether owned or mapped (Atoms::bytes).
@@ -344,7 +345,7 @@ models = { "bald_macho_incr_slots_state.atom_slots.Atoms" = "List Std.U8" }
 include = ["bald_macho_patch_snapshot::_"]
 roots = ["crate::saved", "crate::undo"]
 cases = "MachoSavedCases"
-modules = { Straight = [], MachoSavedRecords = ["saved_exact", "undo_exact"] }
+modules = { Straight = [], MachoSavedRecords = ["saved_exact", "undo_exact"], SavedRecordsExample = ["undone"] }
 
 [macho-section-merge]
 include = ["bald_macho_types::_", "bald_macho_core::_", "bald_macho_ids::_"]

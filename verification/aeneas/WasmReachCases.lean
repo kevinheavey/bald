@@ -18,19 +18,8 @@ instance types : Foreign Unit where
 /-- Some value of a type, field by field. -/
 macro "any" : tactic => `(tactic| repeat' first | exact () | exact default | exact false | exact none | exact 0#usize | exact Slice.new _ | exact Nat.zero_le _ | constructor!)
 
-/-- All errors are one value, and no example looks up a name. -/
-instance calls : Calls Unit where
-  function0 _ _ h := ok h
-  function1 _ _ _ _ h := ok h
-  function2 _ := fail .undef
-  function3 _ := fail .undef
-  function4 _ _ := fail .undef
-  function5 _ _ _ := ok ()
-  function6 _ _ _ := fail .undef
-  function7 _ _ _ _ _ := fail .undef
-  function8 _ _ _ _ _ _ := fail .undef
-  function9 _ _ := fail .undef
-  function10 _ _ _ := fail .undef
+/-- All errors are one value, and no example looks up a name. What returns something that it takes, returns that. The rest has no value. -/
+instance calls : Calls Unit := by constructor <;> (intros; first | exact ok () | exact ok ‹_› | exact fail .undef)
 
 def vec {α : Type} (l : List α) (h : l.length ≤ Std.Usize.max := by simp; scalar_tac) : alloc.vec.Vec α := ⟨.from l h⟩
 def slice {α : Type} (l : List α) (h : l.length ≤ Std.Usize.max := by simp; scalar_tac) : Slice α := .from l h
