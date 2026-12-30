@@ -699,7 +699,7 @@ given. Stream 85 should prove the first three:
   [BindNames](../verification/aeneas/BindNames.lean) prove it. Stream 81.
 - `Numbered`: section numbers fit in 32 bits, no two sections with contents share a new number (`Moved.own`), and the
   reference defines no name of `commons` in an input section. [ArrangeClaims](../verification/aeneas/ArrangeClaims.lean) proves it (`numbered`)
-  if Bald's tables are `Tidy`: rows only for sections with contents that Bald keeps, and `commons` only for COMMON symbols. Stream 83.
+  if Bald's tables are `Rowed`: rows only for sections with contents that Bald keeps, and `commons` only for COMMON symbols. Stream 83.
 - `own`: each name that Bald defines itself is one that the reference refuses to take as zero (`LinkReserved.ordinary`).
   [BindFinish](../verification/aeneas/BindFinish.lean) proves it for the globals that `settle` leaves (`finished`). Left is to
   carry it over to the globals of stage 85, which are another translation. Streams 81 and 85.
@@ -840,7 +840,7 @@ type, size and alignment of the section's header, and in `wx` the flags that the
   the same Rust function.
 
 **Assumptions about arranging output sections.** [ArrangeClaims](../verification/aeneas/ArrangeClaims.lean) proves
-`ArrangeClaim.whole` from `Supplied`, for GNU mode. No theorem says these about Bald's `arrange` yet.
+the first part of `ArrangeClaim` for one link (`whole`) from `Ran`, for GNU mode. No theorem says these about Bald's `arrange` yet.
 [A test](../crates/bald/tests/elf_default_layouts/arranged_like_the_proof_assumes.rs) checks on static programs those that a link map
 shows. It has a copy of the conditions, so change both together:
 
@@ -881,7 +881,7 @@ shows. It has a copy of the conditions, so change both together:
   raises its alignment (`block_exact`). Assumed: `allocate_block` only calls it in GNU mode, on the section that `common_output` returned.
   Aeneas can't translate `allocate_block` because of its parameter `placements`. [CommonRows](../verification/aeneas/CommonRows.lean) derives
   the places from the offsets. The note for a build ID has the place of its section.
-- The tables have rows for sections with contents and for COMMON symbols only (`Tidy`). `ArrangeClaims.numbered` derives from it that
+- The tables have rows for sections with contents and for COMMON symbols only (`Rowed`). `ArrangeClaims.numbered` derives from it that
   no two rows are about one section, which stage 85 needs (`Numbered`).
 - `Means`: the binners get the name, flags, type, size and alignment of each loaded section. `pack_section` does this in the parallel
   binner for an uncompressed section (`PackedInput`). Compressed sections and `Place { .. }` in the
@@ -899,6 +899,8 @@ shows. It has a copy of the conditions, so change both together:
   these assumptions can hold together. The objects share `.text`, `.data` and `.bss`, a COMMON symbol joins `.bss`, and the reference leaves out an
   empty `.bss`. `example_runs` gives `Ran` for every program that the reference can select for this link, and `example_holds` derives Bald's layout from it. The
   request is the one of the command `-static -o out a.o b.o`, and [LinkSharedAsks](../verification/LinkSharedAsks.lean) proves `Asks` and that the reference links it. The example has no constructors, merged sections or unwind records, and nobody ran Bald's `arrange` in Lean for it.
+- [BoundWitness](../verification/aeneas/BoundWitness.lean) does the same for a link where the linker defines `__init_array_start` ([LinkBound](../verification/LinkBound.lean)).
+  `example_bound`: the binners have exactly the inputs between the two names (`Ran.array_inputs`, `Ran.ordinary`).
 - [PlacedWitness](../verification/aeneas/PlacedWitness.lean) adds the addresses for the same link: `placed` proves everything that the claim assumes about Bald up to its
   layout, together and from the bytes of the files (the command, the parsed objects, the names, the sections, what is merged and the addresses). The stages of the
   example are functions that return these results, so it doesn't show that a run of Bald gives them.
