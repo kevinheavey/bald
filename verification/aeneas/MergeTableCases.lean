@@ -326,9 +326,9 @@ def ScanJoined : Option (List Nat) := got (do
   | .Ok (some g) => ok (g.frag_start.val.map (·.val))
   | _ => fail .undef)
 
-/-- The tables of a link without merged sections. -/
+/-- The number of tables for one section. -/
 def BatchesEnd : Option Nat := got (do
-  let (r,_) ← bald_layout_bin_merge_grouped.place_batches .alone () (slice []) (slice []) ⟨slice [],slice [],slice []⟩ (slice [])
+  let (r,_) ← bald_layout_bin_merge_grouped.place_batches .alone () (slice [compressed]) (slice [⟨0#u32,0#u32⟩]) ⟨slice [0#u32],slice [4#u64],slice [slice [1#u8,2#u8,0#u8]]⟩ (slice [])
   match r with
   | .Ok (some tables) => ok tables.val.length
   | _ => fail .undef)
