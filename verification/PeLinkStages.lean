@@ -47,14 +47,17 @@ def Link.Near (l : Link) (space : Bool) (a : Nat) : List (Member × Nat) → Pro
   | [] => True
   | (m,b) :: rest => (b = up (l.align m.section_) a ∨ space = true ∧ a ≤ b) ∧ l.Near space (b+m.section_.size) rest
 
-/-- The addresses of a table are in order and next to each other. -/
+/-- No other member of the table `name` can be between these. -/
+def Link.Close (l : Link) (name : String) : List (Member × Nat) → Prop
+  | [] => True
+  | (m,a) :: rest => l.Near (l.spaced name) (a+m.section_.size) rest
+
+/-- The members of one kind in a table are in order and next to each other. -/
 structure Link.Ranked (l : Link) (im : Image) (name : String) (ms : List Member) (places : List (Member × Nat)) : Prop where
   known : ∀ p ∈ places, p.1.Among ms ∧ im.at (.part p.1.file p.1.number) = some p.2
   all : ∀ m ∈ ms, ∃ p ∈ places, p.1.file = m.file ∧ p.1.number = m.number ∧ im.at (.part m.file m.number) = some p.2
-  ordered : (places.map (·.1)).Pairwise fun p q => l.before name p q = true
-  near : match places with
-    | [] => True
-    | (m,a) :: rest => l.Near (l.spaced name) (a+m.section_.size) rest
+  ordered : (places.map (·.1)).Pairwise fun p q => l.kind name p.section_ = l.kind name q.section_ → l.before name p q = true
+  near : ∀ kind, l.Close name (places.filter fun p => l.kind name p.1.section_ == kind)
 
 /-- **Places.** Each kept thing has an address, and no two need the same memory. -/
 structure Places (l : Link) (kept : Thing → Bool) (im : Image) : Prop where
@@ -348,10 +351,12 @@ theorem right_iff {l : Link} {b : ByteArray} :
         tables := fun t mem some_ => by
           obtain ⟨places,h⟩ := p.tables t mem some_
           refine ⟨places,h.known,h.all,h.ordered,?_⟩
-          have follows := h.follows
-          split
-          · trivial
-          · exact near follows
+          intro kind
+          have follows := h.follows kind
+          generalize places.filter _ = ps at follows
+          cases ps with
+          | nil => trivial
+          | cons => exact near follows
         base := fun name a ha is => by
           have h := placed _ _ ha
           simp only [Link.Placed,Link.Made,is,ite_true] at h

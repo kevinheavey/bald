@@ -206,7 +206,19 @@ def scatter (st : Search) (name : String) (ms : List Member) : Search := Id.run 
       a := a+align
   return st
 
-/-- Place what follows a known member of a table, then what comes before one. -/
+/-- Place a member of a table of which nothing else is known. LLD has a section of its own for those with other attributes. -/
+def seek (st : Search) (name : String) (ms : List Member) : Search := Id.run do
+  let some m := ms.find? (·.needed) | return st
+  let align := l.align m.section_
+  for r in x.mapped.regions do
+    if !allows (l.flags m.section_) r then continue
+    let mut a := up align r.address
+    while a+m.section_.size ≤ r.address+r.size do
+      if fits l x m.file m.number m.section_ a then return put l x st (.part m.file m.number) a s!"the table {name}"
+      a := a+align
+  return st
+
+/-- Place what follows a known member of a table, then what comes before one. One that doesn't have to be there is left out if it doesn't fit. -/
 def neighbors (st : Search) (name : String) (ms : List Member) : Search := Id.run do
   if l.loose name then return scatter l x st name ms
   let ms := (ms.mergeSort fun p q => l.sorted p q || !l.sorted q p).toArray
@@ -221,6 +233,7 @@ def neighbors (st : Search) (name : String) (ms : List Member) : Search := Id.ru
       if l.spaced name && full m.section_ then
         for _ in [0:65536] do
           if !fits l x m.file m.number m.section_ a && blank x a (l.align m.section_) then a := a+l.align m.section_ else break
+      if !m.needed && !fits l x m.file m.number m.section_ a then continue
       st := put l x st t a s!"the table {name}"
       last := some (a+m.section_.size)
     | none, none => pure ()
@@ -236,6 +249,7 @@ def neighbors (st : Search) (name : String) (ms : List Member) : Search := Id.ru
         let tail := min align m.section_.size
         for _ in [0:65536] do
           if !fits l x m.file m.number m.section_ a && a > align && blank x (a+m.section_.size-tail) tail then a := a-align else break
+      if !m.needed && !fits l x m.file m.number m.section_ a then continue
       st := put l x st t a s!"the table {name}"
       last := some a
     | none, none => pure ()
@@ -258,8 +272,15 @@ def run (known : HashMap (Nat × Nat) (List (Nat × Nat × Nat × Nat))) (output
   | fuel+1, st => match st.todo with
     | t :: rest => run known output fuel (step l x known output {st with todo := rest} t)
     | [] =>
-      let next := (l.tables st.im).fold (init := st) fun st name ms =>
-        if ms.any fun m => st.im.place.contains (.part m.file m.number) then neighbors l x st name ms else st
+      -- GNU ld has executable and discardable sections in tables too, if it keeps them.
+      let maybe := fun (t : Thing) => l.options.bfd && match t with
+        | .part f n => (l.section? f n).any fun s => s.discardable || s.flags &&& 0x20000000 != 0
+        | _ => false
+      let next := (l.tablesOf fun t => (st.im.at t).isSome || maybe t).fold (init := st) fun st name ms =>
+        if !ms.any fun m => st.im.place.contains (.part m.file m.number) then st else
+        (ms.map fun m => l.kind name m.section_).eraseDups.foldl (init := st) fun st kind =>
+          let ms := ms.filter fun m => l.kind name m.section_ == kind
+          if ms.any fun m => st.im.place.contains (.part m.file m.number) then neighbors l x st name ms else seek l x st name ms
       if next.todo.isEmpty then st else run known output fuel next
 
 end Find

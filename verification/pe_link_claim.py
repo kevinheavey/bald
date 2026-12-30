@@ -914,6 +914,34 @@ def sequence(work):
         other = "ld.lld" if first else "ld"
         if "(from the table .tls)" not in (wrong := verdict(work, "out.exe", other, args)):
             ERRORS.append(f"the thread-local data of {called} as that of {other}: {wrong}")
+    # A table with one part of other attributes. GNU ld goes by the name alone, and LLD puts that part elsewhere. The claim asks for executable
+    # and discardable parts only if something refers to them, and has to look for the writable one.
+    for what, flags in (("executable", "xr"), ("discardable", "drD"), ("writable", "dw")):
+        for style, target in (("msvc", "x86_64-pc-windows-msvc"), ("gnu", "x86_64-w64-mingw32")):
+            for name, parts in (("whole", "abc"), ("part", "ac")):
+                (work / f"{style}-{name}.s").write_text(".globl start\n.text\nstart: ret\n.rva sa\n" + (".rva sb\n" if flags != "dw" else "") + ".section .rdata,\"dr\"\n.long 9\n" + "".join(
+                    f'.section .fuzz${c},"{flags if c == "b" else "dr"}"\ns{c}: .long {ord(c)}\n' for c in parts))
+                run(CLANG, f"--target={target}", "-c", f"{style}-{name}.s", "-o", f"{style}-{name}.o", where=work)
+        windows = ["/entry:start", "/subsystem:console", "/opt:noref", "/out:out.exe"]
+        gnu = ["-m", "i386pep", "-e", "start", "-o", "out.exe"]
+        apart, along = list(b"ac"), list(b"abc")
+        for maker, called, args, values in (
+                ("lld", "lld-link", windows, apart), ("bald", "lld-link", windows, apart), ("lld", "ld.lld", gnu, apart), ("bald", "ld.lld", gnu, apart),
+                ("lld", "lld-link", [*windows, "/merge:.fuzz=.rdata"], apart), ("bald", "lld-link", [*windows, "/merge:.fuzz=.rdata"], apart),
+                ("gnu", "ld", gnu, along), ("bald", "ld", gnu, along)):
+            if maker == "gnu" and not shutil.which(MACHINES["x64"][2]):
+                continue
+            style = "gnu" if args is gnu else "msvc"
+            link(maker, called, [*args, f"{style}-whole.o"])
+            expect(f"{maker} as {called}, {what} part, {args[-1]}", called, [*args, f"{style}-whole.o"], values)
+            if args is gnu:
+                other = "ld" if values is apart else "ld.lld"
+                if not (wrong := verdict(work, "out.exe", other, [*args, "gnu-whole.o"])).startswith("wrong"):
+                    ERRORS.append(f"the table with the {what} part by {called} as that of {other}: {wrong}")
+            elif flags == "dw":
+                link(maker, called, [*args, f"{style}-part.o"])
+                if not (wrong := verdict(work, "out.exe", called, [*args, f"{style}-whole.o"])).startswith("wrong"):
+                    ERRORS.append(f"the table without the {what} part by {maker} as {called}: {wrong}")
 
 
 def main():

@@ -738,7 +738,13 @@ table that the program made itself, such as `.fuzz`, as GNU ld does. -/
 def Link.fixed (l : Link) (s : Section) : Bool :=
   !l.options.job.collect || s.flags &&& 0x1000 == 0 && (!l.options.bfd || scriptKeeps s.name)
 
-/-- The tables of a link by name, given what stays. A section of a group that lost, or whose parent is
+/-- The attributes that keep a section of the table `name` apart from the others. GNU ld goes by the name alone, and so do all linkers for `.CRT`.
+LLD makes an output section for each name and set of attributes, but thread-local data and constructors have to be in one place. -/
+def Link.kind (l : Link) (name : String) (s : Section) : Nat :=
+  if l.options.bfd || [".tls",".ctors",".dtors"].contains name || name.startsWith ".CRT" then 0 else s.flags &&& 0xfe0000e0
+
+/-- The tables of a link by name, given what stays. LLD has discardable and executable sections elsewhere. In a
+table of GNU ld they have their place, but don't have to be there. A section of a group that lost, or whose parent is
 not in the image, is not part of one. -/
 def Link.tablesOf (l : Link) (kept : Thing → Bool) : HashMap String (List Member) := Id.run do
   let mut out : HashMap String (List Member) := {}
@@ -748,8 +754,8 @@ def Link.tablesOf (l : Link) (kept : Thing → Bool) : HashMap String (List Memb
     let leaders := o.leaders
     for n in (List.range o.sections.size).reverse do
       let some s := o.sections[n]? | continue
-      if s.dropped || s.discardable || s.flags &&& 0x20000000 != 0 || !listed l.options.job s.name || l.resolved.discarded f o n then continue
-      let needed := s.size != 0 && match s.parent leaders with
+      if s.dropped || !l.options.bfd && (s.discardable || s.flags &&& 0x20000000 != 0) || !listed l.options.job s.name || l.resolved.discarded f o n then continue
+      let needed := s.size != 0 && !(s.discardable || s.flags &&& 0x20000000 != 0) && match s.parent leaders with
         | some p => kept (.part f p)
         | none => l.fixed s
       if !needed && !kept (.part f n) then continue
@@ -800,15 +806,18 @@ def Link.Follows (l : Link) (x : Output) (space : Bool) (a : Nat) : List (Member
   | (m,b) :: rest => (b = up (l.align m.section_) a ∨ space = true ∧ a ≤ b ∧ ∃ r d, x.Shows a (b-a) d r ∧ d.size = 0) ∧
       l.Follows x space (b+m.section_.size) rest
 
+/-- Nothing else is between these members of the table `name`. -/
+def Link.Chain (l : Link) (x : Output) (name : String) : List (Member × Nat) → Prop
+  | [] => True
+  | (m,a) :: rest => l.Follows x (l.spaced name) (a+m.section_.size) rest
+
 /-- A table is complete if some of it is in the image: the members are at the given
-addresses, in order and next to each other. -/
+addresses, and those of one kind are in order and next to each other. -/
 structure Link.Listed (l : Link) (x : Output) (im : Image) (name : String) (ms : List Member) (places : List (Member × Nat)) : Prop where
   known : ∀ p ∈ places, p.1.Among ms ∧ im.at (.part p.1.file p.1.number) = some p.2
   all : ∀ m ∈ ms, ∃ p ∈ places, p.1.file = m.file ∧ p.1.number = m.number ∧ im.at (.part m.file m.number) = some p.2
-  ordered : (places.map (·.1)).Pairwise fun p q => l.before name p q = true
-  follows : match places with
-    | [] => True
-    | (m,a) :: rest => l.Follows x (l.spaced name) (a+m.section_.size) rest
+  ordered : (places.map (·.1)).Pairwise fun p q => l.kind name p.section_ = l.kind name q.section_ → l.before name p q = true
+  follows : ∀ kind, l.Chain x name (places.filter fun p => l.kind name p.1.section_ == kind)
 
 /-! ## Exports -/
 
@@ -1076,7 +1085,7 @@ def strays (x : Output) (im : Image) (rows : List (Nat × Nat × Nat)) : List Sp
 
 /-- Whether section `n` of file `f` has thread-local data that linkers put into the template. -/
 def threadLocal (f n : Nat) (s : Section) : Bool :=
-  tableName l.options.job s.name == ".tls" && listed l.options.job s.name && !(s.dropped || s.discardable || s.flags &&& 0x20000000 != 0) && !(l.object? f).any fun o => l.resolved.discarded f o n
+  tableName l.options.job s.name == ".tls" && listed l.options.job s.name && !(s.dropped || !l.options.bfd && (s.discardable || s.flags &&& 0x20000000 != 0)) && !(l.object? f).any fun o => l.resolved.discarded f o n
 
 /-- The thread-local section and the offset there to which the pointer at `at_` of section `s` of file `f` leads. -/
 def leads (f : Nat) (s : Section) (at_ : Nat) : Option (Nat × Nat × Nat) := do
