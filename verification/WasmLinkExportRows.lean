@@ -149,11 +149,17 @@ theorem refers_meant (fits : a.Fits x l im) {f i value n : Nat} {s : Symbol} {r 
     (ownFunction : ∀ n, r = .thing (.made n) 0 → wrapper = none)
     (threads : ∀ t offset, r = .thing t offset → s.kind = .data → thread = l.threadLocal t) (fixed : ∀ n, r = .number n → thread = false)
     (above : thread = true → im.threadBase ≤ value ∧ value < 2^64) (runs : ∀ n v, StartsAt m n v false → HoldsAddress m n ⟨.fixed, v⟩)
+    (placed : ∀ g s p offset, r = .thing (.data g s p) offset → (im.at (.data g s p)).isSome = true)
     (home : ∀ n, r = .thing (.made n) 0 → (l.vacated im (.made n)).isLoaderAddress = false) : Meant l m im wraps ⟨name, space, n⟩ := by
   have suits := referent_suits hs means
   have at_ : ∀ {t offset}, r = .thing t offset → (l.vacated im t).isLoaderAddress = false → ∃ n, im.at t = some n ∧ value = n+offset := by
     rintro t offset rfl there
-    exact fits.means f i t offset value means there hv
+    have some_ : (im.at t).isSome = true := by
+      by_cases data : ∃ g s p, t = .data g s p
+      · obtain ⟨g, s, p, rfl⟩ := data; exact placed g s p offset rfl
+      · exact fits.there f i t offset means there (by simp [hv]) fun g s p e => data ⟨g, s, p, e⟩
+    obtain ⟨n, hn⟩ := Option.isSome_iff_exists.mp some_
+    exact ⟨n, hn, fits.means f i t offset value n means there hv hn⟩
   generalize kind : s.kind = k at row suits
   match r, suits with
   | .thing (.func g j) offset, ⟨e, z⟩ =>
