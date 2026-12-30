@@ -2,6 +2,7 @@ import PltCallsWitness
 import GotWords
 import SectionMeans
 import LoaderRows
+import GotApart
 
 /-! The file of `PltCallsWitness` meets all that `ContentsClaim` says about a file. Its code calls `f` through the PLT and loads the address of `f` from the GOT, so it has relocated
 code, a PLT entry, a word of the GOT and relocations of the loader. -/
@@ -184,38 +185,14 @@ theorem routines {f : File} (r : Reads (case f)) : (case f).routines = true := b
   simp only [List.all_cons,List.all_nil,Bool.and_true,none_ ".init" (by decide +kernel),none_ ".fini" (by decide +kernel),index,Option.filter_none,r.dynamic.2.1,r.dynamic.2.2]
   simp [Case.inTurn]
 
-/-- Words alone don't get in each other's way. -/
-theorem words_only : ∀ (l : List (Nat × Nat × Bool)) (w : Nat), (∀ x ∈ l, x.2.2 = false) →
-    (l.foldl (init := some (0,w)) fun ends (a,n,mine) => do
-      let (vars,words) ← ends
-      guard ((if mine then words else vars) ≤ a)
-      return if mine then (max vars (a+n),words) else (vars,max words (a+n))).isSome = true
-  | [], _, _ => rfl
-  | (a,n,mine)::l, w, h => by
-    obtain rfl : mine = false := h _ List.mem_cons_self
-    simpa using words_only l (max w (a+n)) fun x mem => h x (List.mem_cons_of_mem _ mem)
-
+/-- The program has only code, so no variable can be in the way of a word (`GotStoresExample` has some). -/
 theorem slots (f : File) : (case f).slots = true := by
-  unfold Case.slots
-  refine words_only _ 0 fun x mem => ?_
-  rw [List.mem_mergeSort,List.mem_append,List.mem_append] at mem
-  rw [present] at mem
-  rcases mem with (mem | mem) | mem
-  · obtain ⟨p,_,mem⟩ := List.mem_flatMap.mp mem
-    obtain ⟨r,_,is⟩ := List.mem_filterMap.mp mem
-    simp only [Option.bind_eq_bind,Option.pure_def] at is
-    obtain ⟨rule,_,is⟩ := Option.bind_eq_some_iff.mp is
-    split at is <;> simp only [Option.bind_eq_some_iff,Option.some.injEq,reduceCtorEq,false_and,exists_false] at is
-    all_goals
-      obtain ⟨_,_,_,_,_,_,rfl⟩ := is
-      rfl
-  · obtain ⟨e,_,is⟩ := List.mem_filterMap.mp mem
-    split at is <;> cases is
+  have foreign (w : Nat) : (case f).foreign w = true := by
+    unfold Case.foreign
+    rw [present]
+    simp only [List.all_cons,List.all_nil,data]
     rfl
-  · obtain ⟨p,one,is⟩ := List.mem_filterMap.mp mem
-    cases List.mem_singleton.mp one
-    simp only [data] at is
-    cases is
+  exact GotApart.slots_apart (fun _ _ _ _ _ w _ => foreign w) fun e _ _ => foreign e.site
 
 theorem guarded {f : File} (r : Reads (case f)) : (case f).guarded = true := by
   have open_ : (case f).sealed = none := by unfold Case.sealed; rw [r.plain.1]; rfl

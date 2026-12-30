@@ -635,6 +635,9 @@ They assume what the linker's own stage has to give: the new bytes, that the loa
 changed code for `_TLS_MODULE_BASE_`, local-dynamic code that subtracts, unwind records, merged constants and sections of zeros. [ContentsExample](../verification/aeneas/ContentsExample.lean)
 has a file that meets these assumptions, and all conditions of the stage (`all_conditions`).
 
+[GotApart](../verification/GotApart.lean) is about the condition `GOT words`. It holds if no variable of the program contains a word that code uses or that the loader fills for a call
+(`slots_apart`), for example because these words are in a range of addresses without variables (`foreign_in`). Left for 125: that `.got` and `.got.plt` are such ranges.
+
 [LoaderRows](../verification/LoaderRows.lean) is about the loader's relocations. If each is in order (`Proper`: a kind that the loader knows, a symbol if the kind needs one, a place that the
 loader can write, a resolver of this file) and the dynamic section names the tables (`Tables`), the conditions `written words` and `resolvers` hold, and `Spots.Named`.
 
