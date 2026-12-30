@@ -311,10 +311,14 @@ fn read_records<const EXPORTS: bool>(
         };
         match document.section {
             Section::Other => {}
-            Section::Umbrella if root && document.live && key.trim() == "umbrella" => {
-                parent_umbrella = Some(tbd_unquote(value).to_string());
-            }
-            Section::Umbrella => {}
+            // The first entry for the target counts.
+            Section::Umbrella => match key.trim() {
+                "targets" => document.entry.live = policy.matches(value, doc_index),
+                "umbrella" if root && document.live && document.entry.live && parent_umbrella.is_none() => {
+                    parent_umbrella = Some(tbd_unquote(value).to_string());
+                }
+                _ => {}
+            },
             Section::Clients => match key.trim() {
                 // Nonempty targets remain library-wide, including foreign ones.
                 "targets" | "archs" => {
