@@ -45,6 +45,7 @@ mod merge;
 mod models;
 mod moved;
 mod once;
+mod once_refs;
 mod or_insert;
 mod order;
 mod parallel;

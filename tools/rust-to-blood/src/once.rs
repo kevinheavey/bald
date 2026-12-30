@@ -56,15 +56,10 @@ impl<'tcx> Tr<'tcx> {
     }
 
     pub fn once_type(&mut self, t: Ty<'tcx>, inner: Ty<'tcx>, span: Span) -> R<String> {
-        // Blood keeps no references in such a box. A `&'static str` would be one too.
-        let refers = |t: Ty<'tcx>| t.walk().any(|a| a.as_type().is_some_and(|t| t.is_ref()));
-        if refers(inner) || self.holds_view(inner) {
-            return no(span, format!("a cell that is filled once with a value that holds references: `{t}`"));
-        }
         if self.dropped(inner) != crate::host::Dropped::Never {
             return no(span, format!("a cell that is filled once with a value that must be dropped: `{t}`"));
         }
-        Ok(format!("rs.Once<{}>", self.ty(inner, span)?))
+        Ok(format!("rs.Once<{}>", self.boxed_kind(inner, span)?))
     }
 
     /// Whether a call borrows what a cell holds.
@@ -79,7 +74,7 @@ impl<'tcx> Tr<'tcx> {
     }
 
     /// Look at the body of a function and those of the closures in it.
-    fn each_body(&self, def: DefId, f: &mut dyn FnMut(&Thir<'tcx>)) {
+    pub fn each_body(&self, def: DefId, f: &mut dyn FnMut(&Thir<'tcx>)) {
         let Some(id) = def.as_local() else { return };
         if self.tcx.hir_maybe_body_owned_by(id).is_none() {
             return;
@@ -209,7 +204,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         if self.reading {
             return no(span, "a cell that is filled once in a lookup that is done twice");
         }
-        let shown = self.tr.ty(inner, span)?;
+        let shown = self.tr.boxed_kind(inner, span)?;
         for (name, of, kind, sure) in self.holds.clone() {
             if kind != shown || !self.refills.iter().any(|r| is_hold(&r.1) && holder(&r.1) == name) {
                 continue;
@@ -236,7 +231,7 @@ impl<'tcx> Cx<'_, 'tcx> {
     }
 
     /// The place of a cell, which no statement after this changes.
-    fn cell_place(&mut self, e: ExprId, span: Span) -> R<String> {
+    pub fn cell_place(&mut self, e: ExprId, span: Span) -> R<String> {
         let place = self.place(e)?;
         if place.ends_with(')') || place.contains('{') {
             return no(span, "a cell that is filled once and is no place");
@@ -246,6 +241,9 @@ impl<'tcx> Cx<'_, 'tcx> {
 
     fn held_view(&mut self, cell: &str, inner: Ty<'tcx>, span: Span) -> R<String> {
         let name = self.take_held(cell, inner, true, span)?;
+        if self.tr.owns_copy(inner) {
+            return self.lent_out(&name, inner, true, span);
+        }
         let shown = self.tr.ty(inner, span)?;
         let found = self.temp("found", &format!("view {shown}"), &format!("{name}.view()"));
         self.fixed.insert(found.clone());
@@ -253,14 +251,20 @@ impl<'tcx> Cx<'_, 'tcx> {
     }
 
     /// The code that fills an empty cell. `first` runs the function for its value.
-    fn fill_cell(&mut self, cell: &str, fill: &str, first: impl FnOnce(&mut Self) -> R<String>) -> R<()> {
+    fn fill_cell(&mut self, cell: &str, kind: &str, fill: &str, first: impl FnOnce(&mut Self) -> R<String>) -> R<()> {
         let (mut lines, value) = self.buffer(|cx| {
             let open = cx.refills.len();
             let value = first(cx)?;
-            if cx.refills.len() > open {
+            if cx.refills.len() == open {
+                return Ok(value);
+            }
+            if !cx.refills[open..].iter().all(|r| is_hold(&r.1)) {
                 return no(rustc_span::DUMMY_SP, "a cell filled with something that is taken out of a place");
             }
-            Ok(value)
+            // The value refers to nothing in the other cells, which go back first.
+            let value = cx.temp("value", kind, &value);
+            cx.put_back(open);
+            Ok(format!("move {value}"))
         })?;
         lines.push(fill.replace("{}", &value));
         self.push(format!("if !rs.Once.is_full({cell}) {}", braces(&lines)));
@@ -269,8 +273,11 @@ impl<'tcx> Cx<'_, 'tcx> {
 
     /// The library's methods of a cell with a box, `cell` being its place for those that borrow it.
     pub fn boxed_once_call(&mut self, method: &str, args: &[ExprId], inner: Ty<'tcx>, span: Span) -> R<Option<String>> {
-        let shown = self.tr.ty(inner, span)?;
+        let shown = self.tr.boxed_kind(inner, span)?;
         Ok(Some(match method {
+            "into_inner" | "take" if self.tr.owns_copy(inner) => {
+                return no(span, format!("`{method}` of a cell that is filled once: `{inner}`"));
+            }
             "new" => format!("rs.Once.new<{shown}>()"),
             "into_inner" => format!("rs.Once.into_inner<{shown}>({})", self.val(args[0])?),
             "take" => {
@@ -286,17 +293,30 @@ impl<'tcx> Cx<'_, 'tcx> {
     }
 
     fn with_cell(&mut self, method: &str, cell: String, args: &[ExprId], inner: Ty<'tcx>, span: Span) -> R<String> {
-        let shown = self.tr.ty(inner, span)?;
+        if self.open_cells.contains(&cell) {
+            return self.open_cell_call(method, &cell, args, inner, span);
+        }
+        let shown = self.tr.boxed_kind(inner, span)?;
         Ok(match method {
             "get" => {
                 let name = self.take_held(&cell, inner, false, span)?;
+                if self.tr.owns_copy(inner) {
+                    return self.lent_out(&name, inner, false, span);
+                }
                 self.temp("found", &format!("Option<view {shown}>"), &format!("{name}.look()"))
+            }
+            "set" if self.tr.owns_copy(inner) => {
+                let value = self.val(args[0])?;
+                self.set_copy(&cell, &value, inner, span)?
             }
             "set" => format!("rs.Once.set<{shown}>({cell}, {})", self.val(args[0])?),
             _ => {
                 let clo = self.closure_of(args[0])?;
                 let fill = format!("rs.Once.fill<{shown}>({cell}, {{}})");
-                self.fill_cell(&cell, &fill, |cx| cx.apply(&clo, Vec::new(), span))?;
+                self.fill_cell(&cell, &shown, &fill, |cx| {
+                    let value = cx.apply(&clo, Vec::new(), span)?;
+                    cx.keep_value(&value, inner, span)
+                })?;
                 self.held_view(&cell, inner, span)?
             }
         })

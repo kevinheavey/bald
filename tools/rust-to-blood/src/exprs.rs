@@ -93,6 +93,8 @@ pub struct Cx<'a, 'tcx> {
     pub held: Vec<String>,
     /// Set while a closure or function is expanded in place.
     pub returns: Option<u32>,
+    /// Cells that are an `Option` here.
+    pub open_cells: HashSet<String>,
     /// Where the errors go of functions that give an iterator inside a value.
     pub failures: Vec<(u32, crate::carried::Fail<'tcx>)>,
     pub in_closure: bool,
@@ -545,6 +547,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             iterators: HashMap::new(),
             asked: String::new(),
             scope: None,
+            open_cells: HashSet::new(),
             failures: Vec::new(),
         }
     }
@@ -710,6 +713,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             iterators: self.iterators.clone(),
             asked: self.asked.clone(),
             scope: self.scope.clone(),
+            open_cells: self.open_cells.clone(),
             failures: self.failures.clone(),
         })
     }
@@ -1443,6 +1447,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return self.bind(pat, &place, self.et(init));
         }
         if self.bind_perhaps(pat, init)?
+            || self.bind_open_cell(pat, init)?
             || self.bind_lazy(pat, init, pat.span)?
             || self.bind_rows(pat, init)?
             || self.bind_carried(pat, init)?
@@ -3812,6 +3817,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     /// A body in place of a call to it.
     pub fn expanded(&mut self, body: ExprId, returns: bool, output: Ty<'tcx>, span: Span) -> R<String> {
+        if let (true, Some(look)) = (returns && self.entering.is_empty(), self.one_look(body)) {
+            let tail = self.look_once(look, span)?;
+            return self.expanded(tail, false, output, span);
+        }
         self.made += 1;
         let id = self.made;
         let saved = self.returns.replace(id);

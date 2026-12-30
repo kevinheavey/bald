@@ -4223,6 +4223,38 @@ pub fn Held.look<T>(h: Held<T>) -> Option<view T> from { h } {
     }
 }
 
+/// The text of an item in a list, for as long as the list.
+pub fn item_text(x: str) -> view str from { x } { x }
+
+pub fn good_of<T, E>(x: Result<T, E>) -> view T from { x } {
+    match x {
+        .Ok(v) => v
+        .Err(_) => unreachable<view T>()
+    }
+}
+
+pub fn error_of<T, E>(x: Result<T, E>) -> view E from { x } {
+    match x {
+        .Ok(_) => unreachable<view E>()
+        .Err(e) => e
+    }
+}
+
+/// The value of a cell that is an `Option`, which has one.
+pub fn payload<T>(x: Option<T>) -> view T from { x } {
+    match x {
+        .Some(v) => v
+        .None => unreachable<view T>()
+    }
+}
+
+pub fn look<T>(x: Option<T>) -> Option<view T> from { x } {
+    match x {
+        .Some(v) => .Some(v)
+        .None => .None
+    }
+}
+
 /// A `Mutex` that no other thread sees: has the number of a `std.hot` box with its value, 0 for
 /// `None`, or the greatest number while a guard has the value. Boxes are left as those of `Once` are.
 pub struct Lock<T> { raw: std.cell.Cell<u64> }
