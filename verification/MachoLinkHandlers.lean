@@ -162,6 +162,68 @@ theorem pointer_has (lists : Pieces.Lists l.job.resolved l.job.resolved.files.si
     rw [zero,addend]
     simpa using around
 
+/-- If Bald keeps a piece, then the atom that has it is live. -/
+theorem kept_live (lists : Pieces.Lists l.job.resolved l.job.resolved.files.size l.pieces) (reads : w.Reads l x) {t o m : Nat} {p : MachoLink.Piece}
+    (at_ : l.pieces.all[t]? = some p) (has : w.Has x p o m) (kept : w.Keeps l x t) : w.live o m := by
+  unfold Walked.Keeps at kept
+  have e : l.pieces.all[t]! = p := by rw [Array.getElem!_eq_getD,Array.getD_eq_getD_getElem?,at_]; rfl
+  rw [e] at kept
+  obtain ⟨f',_,_,_,_,own,object',_⟩ := id has
+  rw [own] at kept
+  dsimp only at kept
+  rw [object'] at kept
+  obtain ⟨n',has',live⟩ := kept
+  obtain ⟨_,rfl⟩ := has_one lists reads at_ has has'
+  exact live
+
+/-- **The personality function that a record names stays**: by its name, or as an atom of the object if others can't see it. -/
+theorem person_kept (closed : w.Closed) (agrees : w.Agrees l x) (reads : w.Reads l x) (lists : Pieces.Lists l.job.resolved l.job.resolved.files.size l.pieces)
+    {file o i n : Nat} {g : ObjectFile} {q : Parts} {r : Reloc.Record} {rs : List Reloc.Record}
+    (there : l.job.resolved.files[file]? = some g) (object : x.object file = some o) (parts : w.parts o = some q) (symbolic : r.external = true) (number : q.held.number r.number = some i)
+    (records : q.held.records[n]? = some rs) (mr : r ∈ rs) (plain : carries q.held.arch r = false)
+    (uses : ∀ y, q.held.rows[r.number]? = some y → y.external = true → w.uses y.name)
+    (live : ∀ m, q.Leads r m → (∀ y, q.held.rows[r.number]? = some y → y.external = false) → w.live o m)
+    {z : Nat × Nat} (hz : l.pieces.of l.job.resolved (l.job.resolved.home (l.job.resolved.referent file i)) = some z) : ∀ j, Through l x z.1 j → w.Keeps l x j := by
+  obtain ⟨q',parts',read⟩ := reads.files file o g object there
+  cases parts.symm.trans parts'
+  obtain ⟨row,y1,hrow,hy1,«name»,visible,alias_,common_,home⟩ := read.rows _ _ number
+  have ref : l.job.resolved.referent file i = if y1.external then l.job.resolved.named y1.name else .own file i := by
+    unfold Resolved.referent
+    rw [there,Option.bind_some,hy1]
+    cases loc : y1.location with
+    | alias t => simp only [loc]; rw [alias_ t loc,ite_eq_left rfl]; exact reads.aliases file o g i y1 t object there hy1 loc
+    | _ => simp [loc]
+  rw [ref] at hz
+  cases ext : y1.external with
+  | true =>
+    rw [ext,ite_eq_left rfl] at hz
+    have uses := uses row hrow (visible.trans ext)
+    rw [«name»] at uses
+    exact closed.name agrees reads lists uses (by rw [hz]; rfl)
+  | false =>
+    rw [ext,ite_eq_right (by simp)] at hz
+    have at_home : l.job.resolved.home (.own file i) = Resolved.symbolHome file y1 := by unfold Resolved.home; dsimp only; rw [there,Option.bind_some,hy1]
+    rw [at_home] at hz
+    cases loc : y1.location with
+    | alias t => rw [alias_ t loc] at ext; cases ext
+    | common size align => rw [common_ size align loc] at ext; cases ext
+    | undefined => simp only [Resolved.symbolHome,loc] at hz; cases hz
+    | absolute => simp only [Resolved.symbolHome,loc] at hz; cases hz
+    | inside k' =>
+      obtain ⟨kind,s2,ps2,m,hs2,hps2,hm,around⟩ := home k' loc
+      simp only [Resolved.symbolHome,loc] at hz
+      have alone : ¬(row.external = true ∧ row.weak = true) := by rw [visible,ext]; simp
+      obtain ⟨a,b,mem_,le,inside⟩ := id around
+      have refers : Refers q (fun _ _ => False) n (.inl m) := .own records mr plain symbolic hrow kind alone hm (read.known k' ps2 hps2 _ mem_)
+      obtain ⟨p',all',has'⟩ := located_has lists reads (show l.pieces.locate l.job.resolved file k' y1.value = some (z.1,z.2) from hz) object fun g2 q2 s3 ps3 hg2 hq2 hs3 hps3 => by
+        cases there.symm.trans hg2
+        cases parts.symm.trans hq2
+        cases hs2.symm.trans hs3
+        cases hps2.symm.trans hps3
+        exact ⟨a,b,mem_,le,inside,read.firm n m refers k' ps2 hps2 a b mem_⟩
+      exact kept_here all' has' (live m (by unfold Parts.Leads; rw [ite_eq_left symbolic]; exact ⟨row,hrow,kind,hm⟩)
+        fun y hy => by rw [hrow] at hy; cases hy; exact visible.trans ext)
+
 /-- **The exception table and the personality function of a function with a compact record stay if the function does.** -/
 theorem Walked.Closed.compact (closed : w.Closed) (agrees : w.Agrees l x) (reads : w.Reads l x) (made : Pieces.make l.job.resolved = .ok l.pieces) {edge} (unwinds : w.Unwinds edge)
     (tables : w.Tables l x) (low : ∀ g ∈ l.job.resolved.files, ∀ s ∈ g.sections, s.address+s.size < 2^63)
@@ -179,18 +241,7 @@ theorem Walked.Closed.compact (closed : w.Closed) (agrees : w.Agrees l x) (reads
   -- The function itself.
   obtain ⟨k0,v0,points0,found0⟩ := says.function
   obtain ⟨r0,m0,at0,a0,leads0,p0,all0,has0⟩ := pointer_has lists reads there object parts low table points0 (t := f.piece) (off := f.offset) found0 (inner points0)
-  have live0 : w.live o a0 := by
-    have own : p0.file = some file ∨ True := .inr trivial
-    unfold Walked.Keeps at kept
-    have e : l.pieces.all[f.piece]! = p0 := by rw [Array.getElem!_eq_getD,Array.getD_eq_getD_getElem?,all0]; rfl
-    rw [e] at kept
-    obtain ⟨f',_,_,_,_,own,object',_⟩ := id has0
-    rw [own] at kept
-    dsimp only at kept
-    rw [object'] at kept
-    obtain ⟨n',has',live⟩ := kept
-    obtain ⟨_,rfl⟩ := has_one lists reads all0 has0 has'
-    exact live
+  have live0 : w.live o a0 := kept_live lists reads all0 has0 kept
   have fits : (j+1)*32 ≤ s.size := by
     rw [table.size]
     exact (Nat.le_div_iff_mul_le (by decide)).mp lt
@@ -218,45 +269,9 @@ theorem Walked.Closed.compact (closed : w.Closed) (agrees : w.Agrees l x) (reads
     rw [person] at he; cases he
     obtain ⟨r,mr,at_,told⟩ := table.record hy
     obtain ⟨symbolic,number⟩ := symbol_row told is
-    obtain ⟨q',parts',read⟩ := reads.files file o g object there
-    cases parts.symm.trans parts'
-    obtain ⟨row,y1,hrow,hy1,«name»,visible,alias_,common_,home⟩ := read.rows _ _ number
-    have ref : l.job.resolved.referent file i = if y1.external then l.job.resolved.named y1.name else .own file i := by
-      unfold Resolved.referent
-      rw [there,Option.bind_some,hy1]
-      cases loc : y1.location with
-      | alias t => simp only [loc]; rw [alias_ t loc,ite_eq_left rfl]; exact reads.aliases file o g i y1 t object there hy1 loc
-      | _ => simp [loc]
-    rw [ref] at hz
-    cases ext : y1.external with
-    | true =>
-      rw [ext,ite_eq_left rfl] at hz
-      have uses := unwinds.names o q n s rs parts table.toCompact (unwinds.roots o q n s rs parts table.toCompact) r mr (by omega) symbolic row hrow (visible.trans ext)
-      rw [«name»] at uses
-      exact closed.name agrees reads lists uses (by rw [hz]; rfl)
-    | false =>
-      rw [ext,ite_eq_right (by simp)] at hz
-      have at_home : l.job.resolved.home (.own file i) = Resolved.symbolHome file y1 := by unfold Resolved.home; dsimp only; rw [there,Option.bind_some,hy1]
-      rw [at_home] at hz
-      cases loc : y1.location with
-      | alias t => rw [alias_ t loc] at ext; cases ext
-      | common size align => rw [common_ size align loc] at ext; cases ext
-      | undefined => simp only [Resolved.symbolHome,loc] at hz; cases hz
-      | absolute => simp only [Resolved.symbolHome,loc] at hz; cases hz
-      | inside k' =>
-        obtain ⟨kind,s2,ps2,m,hs2,hps2,hm,around⟩ := home k' loc
-        simp only [Resolved.symbolHome,loc] at hz
-        have alone : ¬(row.external = true ∧ row.weak = true) := by rw [visible,ext]; simp
-        obtain ⟨a,b,mem_,le,inside⟩ := id around
-        have refers : Refers q (fun _ _ => False) n (.inl m) := .own table.records mr (table.plain r mr) symbolic hrow kind alone hm (read.known k' ps2 hps2 _ mem_)
-        obtain ⟨p',all',has'⟩ := located_has lists reads (show l.pieces.locate l.job.resolved file k' y1.value = some (z.1,z.2) from hz) object fun g2 q2 s3 ps3 hg2 hq2 hs3 hps3 => by
-          cases there.symm.trans hg2
-          cases parts.symm.trans hq2
-          cases hs2.symm.trans hs3
-          cases hps2.symm.trans hps3
-          exact ⟨a,b,mem_,le,inside,read.firm n m refers k' ps2 hps2 a b mem_⟩
-        exact kept_here all' has' (edge r mr (.inr ⟨at_,fun _ y hy => by rw [hrow] at hy; cases hy; exact visible.trans ext⟩) m
-          (by unfold Parts.Leads; rw [ite_eq_left symbolic]; exact ⟨row,hrow,kind,hm⟩))
+    exact person_kept closed agrees reads lists there object parts symbolic number table.records mr (table.plain r mr)
+      (fun row hrow others => unwinds.names o q n s rs parts table.toCompact (unwinds.roots o q n s rs parts table.toCompact) r mr (by omega) symbolic row hrow others)
+      (fun m leads own => edge r mr (.inr ⟨at_,fun _ => own⟩) m leads) hz
 
 #print axioms Walked.Closed.compact
 end MachoLink.Bald
