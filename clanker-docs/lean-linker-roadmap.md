@@ -4041,7 +4041,7 @@ Stages `Asked`, `Libraries` and `Readable` of [the Mach-O claim](macho-link-clai
 **Next:**
 
 1. Agree with stream 141 on those three cases, then drop the assumptions `Alone` and `Agrees`. The fourth: a library that is both weak and re-exported. The claim takes the last option, Bald and LLD re-export it.
-2. [What is left of `Readable`](macho-link-claim.md#reading-the-file) between Bald's crates: page hashes in pairs, the UUID's place, and who passes the numbers on.
+2. [What is left of `Readable`](macho-link-claim.md#reading-the-file) between Bald's crates: the UUID's place, and who passes the numbers on.
 
 **Done when** the three stages and the libraries of `Assigned.Written` are proved about Bald, given what the table lists.
 

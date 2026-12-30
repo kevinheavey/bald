@@ -237,12 +237,12 @@ MachoNamesListed = ["listed_is"]
 # Hashes come from another crate and stay a parameter. The proofs assume that
 # they are SHA-256.
 [macho-sign]
-roots = ["crate::encode", "crate::code_page_hash", "crate::rehash_pages", "crate::page_hashes"]
+roots = ["crate::encode", "crate::code_page_hash", "crate::rehash_pages", "crate::page_hashes", "crate::paired_page_hashes"]
 include = ["bald_macho_types::_"]
-functions = ["bald_sha256.sha256"]
+functions = ["bald_sha256.sha256", "bald_sha256.sha256_pair"]
 parallel = true
 cases = "MachoSealCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], MachoBytes = [], MachoSeal = ["encode_signs", "encode_beyond"], MachoSealAccepted = ["signature_accepted"], MachoZeroPage = ["zero_page"], MachoPageHash = ["page_hash", "rehash", "all_pages"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], MachoBytes = [], MachoSeal = ["encode_signs", "encode_beyond"], MachoSealAccepted = ["signature_accepted"], MachoZeroPage = ["zero_page"], MachoPageHash = ["page_hash", "rehash", "all_pages"], LoopRounds = [], LoopInverse = [], IteratorStream = [], MachoPagePairs = ["pairs_are", "paired_are"] }
 
 [macho-chained]
 uses = ["macho-chain-encoding"]

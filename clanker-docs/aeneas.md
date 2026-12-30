@@ -2980,7 +2980,8 @@ relocations store.
 - [MachoPageHash](../verification/aeneas/MachoPageHash.lean): if Bald's SHA-256 is
   the reference's, so is each page hash. `page_hashes` gives the reference's hashes on any number of
   [threads](#parallel-code), and hashing an edited range of pages again
-  gives the hashes of the whole new file.
+  gives the hashes of the whole new file. Links hash pages in pairs, with the same results
+  ([MachoPagePairs](../verification/aeneas/MachoPagePairs.lean)).
   [MachoZeroPage](../verification/aeneas/MachoZeroPage.lean) computes the
   reference's hash of a page of zeros, which Bald stores as a constant.
 

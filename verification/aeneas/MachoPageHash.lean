@@ -154,7 +154,7 @@ private theorem advance (lo hi : Std.Usize) (h : lo.val < hi.val) :
   apply UScalar.eq_of_val_eq
   simp [val]
 
-private theorem extracted (file s : Slice Std.U8) (lo hi : Nat) (is : s.val = file.val.slice lo hi) :
+theorem extracted (file s : Slice Std.U8) (lo hi : Nat) (is : s.val = file.val.slice lo hi) :
     bytes s = (bytes file).extract lo hi := by
   apply ByteArray.ext
   apply Array.toList_inj.mp
@@ -224,7 +224,7 @@ private theorem again (agrees : Agrees) (file : Slice Std.U8) (page hi : Std.Usi
         · rw [ite_eq_left later,ite_eq_left (by omega)]
         · rw [ite_eq_right later,ite_eq_right (by omega)]
 
-private theorem page_size : ∃ p : Std.Usize, 1#usize <<< bald_macho_types.CS_PAGE_SIZE_LOG2 = ok p ∧
+theorem page_size : ∃ p : Std.Usize, 1#usize <<< bald_macho_types.CS_PAGE_SIZE_LOG2 = ok p ∧
     Std.Usize.wrapping_shl 1#usize (UScalar.cast .U32 bald_macho_types.CS_PAGE_SIZE_LOG2) = p ∧ p.val = 4096 := by
   have bits : bald_macho_types.CS_PAGE_SIZE_LOG2 = 12#u8 := by unfold bald_macho_types.CS_PAGE_SIZE_LOG2; rfl
   have wide : 12 < UScalarTy.numBits .Usize := by have := System.Platform.numBits_eq; simp; omega

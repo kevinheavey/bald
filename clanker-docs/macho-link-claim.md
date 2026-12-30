@@ -514,8 +514,10 @@ images for dyld and one for the kernel, the unwinder and debuggers. Both find th
 
 On 2026-12-30 all 179 images that Bald makes for the [programs](../verification/macho_link_programs.py) met `Sound`, `Marked` and `Closed`.
 
-Not proved: that the numbers get from `LinkeditLayout` to the writer and to the signer, that `paired_page_hashes` hashes pages as `page_hashes` does, and that
-`write_uuid` finds the UUID's place.
+The hashes in the signature are those of the file's pages (`paired_are` in [MachoPagePairs](../verification/aeneas/MachoPagePairs.lean), and `rehash` for the pages with the UUID), if
+Bald's SHA-256 is right.
+
+Not proved: that the numbers get from `LinkeditLayout` to the writer and to the signer, and that `write_uuid` finds the UUID's place.
 
 ### Libraries
 
