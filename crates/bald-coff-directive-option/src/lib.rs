@@ -153,13 +153,14 @@ const NO_OPTION: u8 = u8::MAX;
 
 impl DirectiveKinds {
     pub fn of<'n>(names: impl IntoIterator<Item = &'n [u8]>) -> Self {
+        let kinds_of = DirectiveOption::kinds_of(names);
         let mut mask = 0;
-        let kinds = DirectiveOption::kinds_of(names)
-            .map(|kind| {
-                mask |= kind.map_or(0, DirectiveOption::mask);
-                kind.map_or(NO_OPTION, |kind| kind as u8)
-            })
-            .collect();
+        let mut kinds = Vec::with_capacity(kinds_of.size_hint().0);
+        for kind in kinds_of {
+            mask |= kind.map_or(0, DirectiveOption::mask);
+            kinds.push(kind.map_or(NO_OPTION, |kind| kind as u8));
+        }
+        let kinds = kinds.into_boxed_slice();
         Self { mask, kinds }
     }
 

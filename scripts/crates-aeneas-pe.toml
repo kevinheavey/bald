@@ -89,6 +89,15 @@ cases = "DirectiveCases"
 "P.Insts.CoreOpsFunctionFnOnceTupleSharedABCow.call_once" = "fun f x => f x"
 "memchr_1.memchr.memchr2" = "fun x y s => ok (if h : s.val.findIdx (fun b => b == x || b == y) < s.val.length then some (Usize.ofNatCore (s.val.findIdx fun b => b == x || b == y) (by have := h.le.trans s.property; scalar_tac)) else none)"
 
+[coff-directive-option]
+roots = ["crate::DirectiveOption::of", "crate::DirectiveOption::mask", "crate::DirectiveKinds::of", "crate::DirectiveKinds::positions"]
+modules = { Straight = [], LoopRounds = [], DirectiveNames = ["known_exact", "kind_exact", "lookup_exact"] }
+cases = "DirectiveNameCases"
+
+[coff-directive-option.models]
+"core.slice.ascii.SliceU8.eq_ignore_ascii_case" = "fun s t => ok (decide (s.val.map core.str.lowerAscii = t.val.map core.str.lowerAscii))"
+"core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.size_hint" = "fun _ => fail .undef"
+
 [pe-directory-merge]
 roots = ["crate::place_alias", "crate::pack"]
 include = ["bald_pe_write_plan::OutSec", "bald_arithmetic::_"]
