@@ -1,5 +1,6 @@
 import FrameAnyLink
 import FrameTrack
+import ForeignFields
 
 /-! The hypotheses of `FrameAnyLink` can hold together. -/
 open Aeneas Aeneas.Std Result bald_eh_frame
@@ -37,57 +38,29 @@ def row : bald_elf_abi.Rela := ⟨32#u64,0x100000002#u64,0#i64⟩
 
 def rows : Slice bald_elf_abi.Rela := .from [row] (by scalar_tac)
 
-instance : Calls Modeled where
-  function0 := by intros; exact fail .panic
-  function1 := by intros; exact fail .panic
-  function2 := by intros; exact fail .panic
-  function3 := by intros; exact fail .panic
-  function4 := by intros; exact fail .panic
-  function5 := by intros; exact fail .panic
-  function6 := by intros; exact fail .panic
-  function7 := by intros; exact fail .panic
-  function8 := by intros; exact fail .panic
-  function9 := by intros; exact fail .panic
-  function10 := by intros; exact fail .panic
-  function11 := by intros; exact fail .panic
-  function12 := by intros; exact fail .panic
-  function13 := by intros; exact fail .panic
-  function14 := by intros; exact fail .panic
-  function15 := by intros; exact fail .panic
-  function16 := by intros; exact fail .panic
-  function17 := by intros; exact fail .panic
-  function18 _ _ _ _ _ _ := ok ⟨[]⟩
-  function19 d := d.default
-  function20 _ f _ := f
-  function21 := by intros; exact fail .panic
-  function22 := by intros; exact fail .panic
-  function23 := by intros; exact fail .panic
-  function24 := by intros; exact fail .panic
-  function25 _ _ := ok ()
-  function26 := by intros; exact fail .panic
-  function27 := by intros; exact fail .panic
-  function28 := ok ⟨false,false,false,false,false⟩
-  function29 same hash all kept := do
+instance : Calls Modeled := by
+  constructor
+  foreign_fn std.collections.hash.map.HashMapKVSGlobal.Insts.CoreIterTraitsCollectFromIteratorPair.from_iter => fun _ _ _ _ _ _ => ok ⟨[]⟩
+  foreign_fn Box.Insts.CoreDefaultDefault.default => fun d => d.default
+  foreign_fn P.Insts.CoreOpsFunctionFnOnceTupleBox.call_once => fun _ f _ => f
+  foreign_fn bald_args_diagnostics.Diagnostics.warn => fun _ _ => ok ()
+  foreign_fn bald_eh_frame.bald_eh_frame_collect.Found.Insts.CoreDefaultDefault.default => ok ⟨false,false,false,false,false⟩
+  foreign_fn bald_eh_frame.bald_eh_frame_collect.collect_serial => fun same hash all kept => do
     let r ← _root_.bald_eh_frame_collect.collect_serial (σ := FrameParsed.Shipped) same hash (idents all) (.from (kept.val.map back) (by simp))
     ok (gathered r)
-  function30 same hash par all kept := do
+  foreign_fn bald_eh_frame.bald_eh_frame_collect.parallel.collect_parallel => fun same hash par all kept => do
     let r ← _root_.bald_eh_frame_collect.parallel.collect_parallel (σ := FrameParsed.Shipped) same hash par (idents all) (.from (kept.val.map back) (by simp))
     ok (gathered r)
-  function31 _ _ _ := ok ()
-  function32 i w s c o f p before := do
+  foreign_fn Tuple.Insts.Bald_eh_frame_collectWalkObserverTuple.fde => fun _ _ _ => ok ()
+  foreign_fn bald_eh_frame.bald_eh_frame_collect.walk.records => fun i w s c o f p before => do
     let (r,o,after) ← _root_.bald_eh_frame_collect.walk.records (σ := FrameParsed.Shipped) (FrameSource.input i) (FrameSection.observer w) s c o (FrameSection.format f)
       (FrameSection.policy p) (FrameSection.given before)
     ok (FrameSection.answer r,o,FrameSection.found after)
-  function33 := by intros; exact fail .panic
-  function34 := by intros; exact fail .panic
-  function35 := by intros; exact fail .panic
-  function36 obj _ := ok (.Ok obj.data)
-  function37 _ _ := ok (.Ok (.Full rows))
-  function38 _ parts := if h : (parts.val.map (·.val)).flatten.length ≤ Std.Usize.max then ok (.from _ h) else fail .panic
-  function39 _ _ _ := ok ()
-  function40 := by intros; exact fail .panic
-  function41 := by intros; exact fail .panic
-  function42 := by intros; exact fail .panic
+  foreign_fn bald_input_types.ObjectFile.section_bytes => fun obj _ => ok (.Ok obj.data)
+  foreign_fn bald_input_types.ObjectFile.relas_for => fun _ _ => ok (.Ok (.Full rows))
+  foreign_fn bald_parallel_write.par_flatten => fun _ parts => if h : (parts.val.map (·.val)).flatten.length ≤ Std.Usize.max then ok (.from _ h) else fail .panic
+  foreign_fn warn_about_hidden_records => fun _ _ _ => ok ()
+  all_goals intros; exact fail .panic
 
 /-- These crates are the shipped ones, as the theorems ask. -/
 theorem section_linked : FrameSection.Linked Modeled := ⟨fun _ _ _ _ _ _ _ _ => rfl,rfl,fun _ => rfl⟩

@@ -2300,6 +2300,10 @@ A test marked `known-failure` must still be rejected.
 - **Translation in parallel** (since 92fc2af1). Without `-sequential` Aeneas translates several functions at once. Two of them could compute the same shared value at
   the same moment, and Aeneas then ended with `CamlinternalLazy.Undefined`, in 3 of about 1,200 runs of `replaced_borrows.rs` (with a delay of 50 ms in the computation, in 36 of 40, and in none after the fix). It now computes these values when
   it starts. The scripts for Bald's proofs use `-sequential`, so this only stopped the fork's own tests.
+- **`size_hint`** of slices, chunks, windows and the bytes of strings, and of `copied`, `rev`, `filter`, `filter_map`, `take_while` and `once` (since e9982048). A theorem about a
+  function that collects from one of these used to say nothing, since the hint had no meaning.
+- **Loops that keep borrows of several lifetimes** (`loops_with_equal_parents.rs`; since e9982048). The fork compared two sets by how they are stored, so equal ones
+  could differ, and the translation of a loop around a call with several lifetimes then stopped with "Unreachable".
 - **Undone expansions and entries of maps** (`copies_of_shared_borrows.rs`, `entries_of_borrowed_keys.rs`). At a join, the fork drops loans of shared borrows
   that nothing borrows any more. A shared borrow gives nothing back, so no value depends on such a loan. In a type with several lifetimes, only the lifetimes of the
   dropped loan have to be shared.
@@ -2351,7 +2355,7 @@ One of them proves the whole crate as shipped. The others prove only the modules
   `"fail"` marks an item that no proof reaches. The script refuses a theorem whose statement mentions a function that fails on
   every path because of such a model: "if it returns" would be true of nothing. It also prints a line `Partly` for each audited theorem about
   a function that can reach one on some path, or something that Aeneas's library leaves out: such a theorem says nothing about the inputs
-  that lead there. The library lacks some unchecked accesses, and `size_hint` of iterators such as those of slices, where it always fails with `undef`.
+  that lead there. The library lacks some unchecked accesses, and `size_hint` of a few iterators such as `StepBy` and `Chars`, where it always fails with `undef`.
   A gap that shows only with the instance that a theorem itself gives to a generic function is not found. An entry can instead leave foreign
   functions arbitrary by naming them under `functions`, so that its theorems hold
   for any of them.
@@ -2362,7 +2366,8 @@ One of them proves the whole crate as shipped. The others prove only the modules
   [reads the run backwards](../verification/aeneas/ParseRun.lean) never has to look at the others.
   An `impl_def` that depends on such an item gets binders for the parameters, as `impl_def` leaves out the variables of its section.
   The classes number what is arbitrary, and an edit of the Rust changes the numbers. `by_name` in [ByName](../verification/aeneas/ByName.lean) gives an example
-  its instance by the names instead.
+  its instance by the names instead. Many older files still name `function7`, and break when a function comes or goes: the Aeneas version of 2026-12-30 took six with it.
+  Five of these use `foreign_fn` in [ForeignFields](../verification/aeneas/ForeignFields.lean) for now, which does the same in a proof.
 - `[NAME.models]` replaces shared models for one entry. The value `"arbitrary"` removes one.
 - A mutation can edit another crate with `crate:path` in its `file` column.
 

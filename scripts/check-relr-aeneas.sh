@@ -10,7 +10,7 @@ source "$root/scripts/aeneas-fault-lanes.sh"
 fork=$(cd "$1" && pwd)
 # The commit of kevinheavey/aeneas that all scripts use. They read it from here.
 # shellcheck disable=SC2034
-pin=92fc2af12b16302d8c5e095fd0c4f544a229aad3
+pin=e9982048c50b56b8f7de812ae410abe9366aa6e8
 "$root/scripts/check-aeneas-build.sh" "$fork"
 
 # Resolve the fork's Lean environment before leaving the Lake project.
