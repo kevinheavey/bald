@@ -2017,7 +2017,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     /// The second argument of a method, after the first one.
     fn second(&mut self, first: &mut String, args: &[ExprId]) -> R<String> {
         let (lines, text) = self.buffer(|cx| cx.val(args[1]))?;
-        if !lines.is_empty() || (self.acts_in(args[1], &text) || self.acts_in(args[0], first)) && !is_literal(&text) {
+        // What a borrow of a place refers to can't change while the default is made.
+        let place = self.is_path(first)
+            && self
+                .lookup_call(args[0])
+                .is_some_and(|(name, _)| matches!(name.as_str(), "Option::as_ref" | "Result::as_ref"));
+        if !place && !lines.is_empty()
+            || !place && (self.acts_in(args[1], &text) || self.acts_in(args[0], first)) && !is_literal(&text)
+        {
             self.settle_operand(args[0], first)?;
         }
         self.out.extend(lines);

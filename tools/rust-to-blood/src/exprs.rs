@@ -4522,8 +4522,19 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let empty = t.is_ref() && temporary;
                 let given_away = |name: &String| self.params.iter().any(|(given, _)| given == name) && own(name);
                 // It has other names in a function that is written out for the same reason.
+                // A reference in a field, whose text is no copy, refers to something else than the value it is in.
+                let elsewhere = match &self.thir[self.peel(of)].kind {
+                    ExprKind::Field { lhs, name, variant_index } if self.et(of).is_ref() => {
+                        let adt = self.et(*lhs).ty_adt_def();
+                        adt.is_none_or(|adt| {
+                            let field = &adt.variant(*variant_index).fields[*name];
+                            !self.tr.owned_text(adt, field) && !self.tr.owned_list(adt, field)
+                        })
+                    }
+                    _ => false,
+                };
                 empty
-                    || t.is_ref() && (self.lasting || self.root_text(of).as_ref().is_some_and(given_away))
+                    || t.is_ref() && (self.lasting && !elsewhere || self.root_text(of).as_ref().is_some_and(given_away))
                     || t.ref_mutability() == Some(ty::Mutability::Mut) && self.root_text(e).as_ref().is_some_and(own)
                     || t.is_ref() && made_here() && self.root_text(of).is_some_and(|n| own(&n) && !self.is_view(&n))
             });
