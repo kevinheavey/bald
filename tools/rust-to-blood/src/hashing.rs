@@ -24,6 +24,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let tcx = self.tr.tcx;
         // In another crate the path starts with the module that this crate is there.
         let named = |def: DefId, name: &str| self.tr.path(def) == name || self.tr.full_path(def) == name;
+        // It asks the C library through pointers, or else `memchr`.
+        if named(def.to_def_id(), "bald_byte_search::find") {
+            return Ok(Some(format!("std.bytes.find_byte_opt({}, {})", self.given[1].0, self.given[0].0)));
+        }
         let ty::Adt(of, _) = keys.kind() else { return Ok(None) };
         if tcx.item_name(def).as_str() != "get" || !named(of.did(), "bald_name_table::keyed::Keys") {
             return Ok(None);

@@ -118,6 +118,17 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A box stays when its cell is dropped, and the program stops at 65,535 of them | Rust shows no difference: a value with a destructor is refused. The rest is only memory | B, P |
 | A read-only `memmap2::Mmap` is a list with the bytes that the file has then, with the errors of a map. A file that is changed or cut while Rust maps it differs; where the function that maps it writes to it afterwards, it is refused | Blood's maps must be closed by hand, on every path | B, R, P |
 | A `MmapMut`, `MmapRaw`, anonymous map or advice, a map of a device, and one that goes past its file are refused, the last two when the program runs | Such maps change, or end the program with a signal | R |
+| `rustc_demangle::try_demangle` is written out in `runtime/demangle.blood`, after the crate's source (MIT), and shown with `{:#}` only | Blood has no demangler. Broken and very long names show the same text too: the pieces are the same, and the limit falls between them | R, P |
+| A key with its own `eq` and `hash` keeps both, over an `FxHasher` | Blood's tables take any key with `Eq` and `Hash`. Only which keys are equal can be seen, as the order of a table is never used | B, R |
+| `raw_entry` with a known hash is a plain lookup | Blood's tables hash every key themselves. The hash given must be the key's own, or Rust's table would be wrong too | B, C |
+| `select_nth_unstable` sorts the list, and is refused if the list is read again | Blood has only sorts, and Rust doesn't say how it leaves the others | B, R |
+| `bald_byte_search::find` is `std.bytes.find_byte_opt` | It asks the C library's `memchr` through pointers, or else the `memchr` crate | C, P |
+| An iterator over a list of tuples that one loop reads becomes `for x in list` | Only so does Blood see that the parts of the items are views of the list. Other items need the type that a `for` can't give them | B |
+| A `crc32fast::Hasher` is its value so far, for `std.hash.crc32_from`. `combine` is refused | It also needs the number of bytes | R, B |
+| `ImageMut` of `bald-parallel-write` is the `&mut [u8]` it is made of, and its methods are the slice's. `shared` and `from_shared` are refused | Such a handle has the image alone, and then does what the slice does. The bytes in a panic's text differ | B |
+| An arm of a `match` that finds a `MmapMut` ends in a panic | All that makes one is refused, so no program has a value of it | R |
+| A tree whose keys have a `cmp` of their own uses it for `std.Ord`, if the key is `Copy` and holds no reference | Rust's trees ask the same function | B, P |
+| `if a { &mut x } else { &mut y }` for a number keeps it in a variable, which goes back to the place that was chosen | Blood has no name for one of several places | P |
 | An `Arc<Mmap>` is the number of a `std.hot` box, one for each file, so names that share a script don't copy it. The boxes stay, and the program stops at 65,535 of them | Rust shows no difference when a map goes away | B, P |
 | What a function reads of such a map is copied into a variable of its own, only the range that is asked for. A function that returns a reference into one is written out where it is called. Keeping a part while a loop reads the next is refused | Blood lends nothing from what a number stands for. This costs an allocation for each read, and the whole file for each function that goes over all of it | B, P |
 | Where a pattern takes a part out of a value, the arm for what does not match puts the value back in its variable, if Rust still uses it. Arms that take nothing, and those after a guard that takes a part, are a `match` of their own | Blood's `match move` takes all of the value whatever the pattern | P |
@@ -154,7 +165,7 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `mem::discriminant` is the number of the variant, from a `match`. Its `Debug` is refused | Blood doesn't tell the number, and Rust shows the value given to the variant | B, R |
 | An immutable static with a computed value is written with the value that rustc computed; lists of other than bytes behind references inside it are refused | Blood runs no such function at build time, and lets no function return a view of a constant list | R, P |
 | Each question whether the CPU has a feature is answered with no | Blood has no way to call the instructions, and Rust takes the same way on such a CPU. A test that compares the two ways compares one with itself in Blood | B |
-| `serde_json`, `rustc_demangle`, `rustix` and `libc` are refused | They are too large for a helper and rest on traits or raw handles that don't translate. No crate waits for one of them alone | C |
+| `serde_json`, `rustix` and `libc` are refused | They are too large for a helper and rest on traits or raw handles that don't translate. No crate waits for one of them alone | C |
 | `bald_libm::pow` and `log2`, and Rust's `powf` and `log2`, call the C library | Bald wants glibc's results bit for bit, and `std.f64` differs in the last bits of some | C, P |
 | A sum of floats starts at -0.0 and adds in order; a parallel one is refused | So does Rust's | R |
 | A function that takes a closure which gives away what it captures is written out | Blood lets no closure do that | P |

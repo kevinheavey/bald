@@ -72,7 +72,7 @@ impl<'tcx> Tr<'tcx> {
         let fields = def.variant(variant).fields.iter().enumerate();
         fields
             .filter_map(|(i, f)| {
-                let t = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+                let t = self.messages(self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args)));
                 let ty::Ref(_, of, ty::Mutability::Mut) = t.kind() else { return None };
                 let plain =
                     !of.is_ref() && !self.is_iterator(*of) && !matches!(of.kind(), ty::Closure(..) | ty::Dynamic(..));
@@ -248,6 +248,15 @@ impl<'tcx> Tr<'tcx> {
             }
             found
         })
+    }
+
+    /// Whether such fields are the only references in a struct.
+    pub fn only_owns_text(&self, t: Ty<'tcx>) -> bool {
+        matches!(t.kind(), ty::Adt(def, args) if def.did().is_local() && def.is_struct()
+        && def.all_fields().all(|f| {
+            let t = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+            self.owned_text(*def, f) || !t.is_ref() && !self.holds_view(t)
+        }))
     }
 
     /// Whether there is such a field in a value of this type.

@@ -4869,6 +4869,9 @@ pub fn run_length(count: u64) -> u64 needs { std.tasks.Tasks } {
 
 // Files that are mapped to be read
 
+/// A map that writes to its file. Nothing here makes one, so there is no value of this type.
+pub enum ChangingMap { Unmade }
+
 /// What a map of a file asks for. Without `len` it goes to the file's end.
 pub struct MapOptions { offset: u64, len: Option<u64> }
 

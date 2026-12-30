@@ -36,7 +36,7 @@ impl<'tcx> Tr<'tcx> {
     /// The variant for a type, by its name. It is made when it is first asked for.
     fn cause_variant(&mut self, t: Ty<'tcx>, span: Span) -> R<String> {
         let shown = self.ty(t, span)?;
-        if self.holds_view(t) || t.is_ref() {
+        if self.holds_view(t) && !self.only_owns_text(t) || t.is_ref() {
             return no(span, format!("an error that holds a reference: `{t}`"));
         }
         let name: String = shown.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();

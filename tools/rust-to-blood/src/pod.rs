@@ -214,11 +214,18 @@ impl<'tcx> Cx<'_, 'tcx> {
     }
 
     /// The bytes of the items of a list, in a variable.
-    fn bytes_of_items(&mut self, items: &str, t: Ty<'tcx>, span: Span) -> R<String> {
+    fn bytes_of_items(&mut self, items: &str, t: Ty<'tcx>, kept: bool, span: Span) -> R<String> {
         if t == self.tr.tcx.types.u8 {
             return Ok(items.to_owned());
         }
-        let out = self.temp("bytes", "Vec<u8>", "[]");
+        let out = if kept {
+            let out = self.fresh("bytes");
+            self.holders.push(format!("let {out}: Vec<u8> = []"));
+            self.push(format!("{out} = []"));
+            out
+        } else {
+            self.temp("bytes", "Vec<u8>", "[]")
+        };
         let line = self.write_pod(t, "item", &out, span)?;
         self.push(format!("for item in {items} {{ {line} }}"));
         Ok(format!("{out}[..]"))
@@ -345,7 +352,9 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let made = if from == to {
                     items.clone()
                 } else {
-                    let bytes = self.bytes_of_items(&items, from, span)?;
+                    // The bytes outlive the arm of an `if` or `match` that ends in them.
+                    let kept = self.ends_an_arm(args[0]);
+                    let bytes = self.bytes_of_items(&items, from, kept, span)?;
                     let bytes = bytes.trim_end_matches("[..]").to_owned();
                     if from_size % to_size != 0 && method != "try_cast_slice" {
                         self.push(format!(

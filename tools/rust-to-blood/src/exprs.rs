@@ -241,6 +241,7 @@ pub fn thir_of<'tcx>(tr: &mut Tr<'tcx>, def: LocalDefId) -> R<(Rc<Thir<'tcx>>, E
         Ok((thir, expr)) => {
             let mut thir = thir.borrow().clone();
             crate::features::without_features(tr.tcx, &mut thir);
+            tr.without_unmade(&mut thir);
             Ok((Rc::new(thir), expr))
         }
         Err(_) => no(tr.tcx.def_span(def), "a body with errors"),
@@ -449,6 +450,7 @@ fn written<'tcx>(
     }
     cx.part_params(&mut own, span)?;
     cx.read_lent(&mut own);
+    crate::whole_lists::plain_loops(&mut own);
     cx.count_turns(&mut own);
     lines.extend(own);
     let parts = cx.holders.iter().any(|h| h.ends_with("rs.Part.none()"));
@@ -852,7 +854,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         // Blood makes lists of `[1]` only in an array that the variable owns.
         let owned = t.strip_prefix("view ").filter(|t| t.starts_with("[Vec<") && value.starts_with("[["));
         let t = owned.unwrap_or(t);
-        self.push(format!("let {name}: {t} = {}", unsuffixed(value)));
+        let shown = if crate::gaps::lends_payload(t, value) { String::new() } else { format!(": {t}") };
+        self.push(format!("let {name}{shown} = {}", unsuffixed(value)));
         name
     }
 
@@ -979,6 +982,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             ty::Closure(_, args) => args.as_closure().sig(),
             ty::FnDef(def, args) => {
                 let sig = self.tr.signature(*def, args.no_bound_vars().unwrap());
+                return Ok(Clo::Param { name, inputs: sig.inputs().to_vec(), output: sig.output() });
+            }
+            ty::FnPtr(..) => {
+                let sig = self.tr.tcx.instantiate_bound_regions_with_erased(t.fn_sig(self.tr.tcx));
                 return Ok(Clo::Param { name, inputs: sig.inputs().to_vec(), output: sig.output() });
             }
             _ => match self.tr.dyn_signature(t) {
@@ -1862,6 +1869,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if self.split_end_call(init) {
             let place = self.mut_place(init)?;
             return self.bind(pat, &place, self.et(init));
+        }
+        if let Some(bytes) = self.image_of(init) {
+            let place = self.mut_place(bytes)?;
+            return self.bind(pat, &place, self.et(bytes));
         }
         if self.bind_payload(pat, init)
             || self.bind_perhaps(pat, init)?
@@ -2919,7 +2930,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let mut leaving = Vec::new();
         for (i, &e) in es.iter().enumerate() {
             let part = self.made + 1;
-            let (lines, text) = self.buffer(|cx| f(cx, i, e))?;
+            let (lines, text) = self.buffer(|cx| {
+                let text = f(cx, i, e)?;
+                cx.of_any_length(e, text)
+            })?;
             self.always_run(part);
             if !lines.is_empty() {
                 for (j, earlier) in texts.iter_mut().enumerate() {
@@ -3220,6 +3234,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     return Ok("()".into());
                 }
                 let args = self.mono(*args);
+                if self.tr.adt_is(t, "Cell")
+                    && let Some(did) = did.as_local()
+                {
+                    // Rust makes a new one of it at each use.
+                    let (thir, body) = thir_of(self.tr, did)?;
+                    return self.inside(thir, args, HashMap::new(), |cx| cx.val(body));
+                }
                 match self.tr.constant(*did, args, t, span)? {
                     Some(text) => Ok(text),
                     None => no(span, "a const block of this type"),
@@ -3272,6 +3293,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if self.tr.owns_text(self.et(*value)) {
                     if n > 32 || self.effects(*value) {
                         return no(span, "an array of many copies of a value with a text");
+                    }
+                    return Ok(format!("[{}]", vec![text; n as usize].join(", ")));
+                }
+                if self.tr.adt_is(self.et(*value), "Cell") {
+                    // Blood repeats only what it can copy.
+                    if n > 256 || !matches!(self.thir[self.peel(*value)].kind, ExprKind::ConstBlock { .. }) {
+                        return no(span, "an array of this many cells");
                     }
                     return Ok(format!("[{}]", vec![text; n as usize].join(", ")));
                 }
@@ -3878,6 +3906,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             ExprKind::Field { lhs, name, .. }
                 if matches!(self.et(*lhs).kind(), ty::Tuple(_)) && !self.is_overloaded_place(*lhs) =>
             {
+                if let Some(item) = self.nth_item(*lhs, name.index())? {
+                    return Ok(item);
+                }
                 let t = self.et(*lhs);
                 let base = self.place_(*lhs)?;
                 let base = if self.is_path(&base) {
@@ -4280,6 +4311,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 {
                     return self.mut_place(lent);
                 }
+                if let Some(bytes) = self.image_of(arg) {
+                    return self.mut_place(bytes);
+                }
                 if self.is_overloaded_place(arg) {
                     let place = self.place(arg)?;
                     let place = self.out_of_box(arg, place, span)?;
@@ -4336,6 +4370,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 {
                     self.out.extend(lines);
                     return Ok(place);
+                }
+                if self.is_number_choice(inner) && self.trial(|cx| cx.landed_place(inner)).is_err() {
+                    return self.choice_place(inner);
                 }
                 self.landed_place(inner)
             }
@@ -4559,7 +4596,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             ExprKind::Match { scrutinee, match_source: rustc_hir::MatchSource::TryDesugar(_), .. } => {
                 self.function_or_return(*scrutinee, span)
             }
-            ExprKind::VarRef { id } => self.closure_var(id.0, span),
+            ExprKind::VarRef { id } => match self.vars.get(&id.0).cloned() {
+                // A pointer to one of several functions.
+                Some(Var::Text(name)) if self.et(inner).is_fn_ptr() && !self.is_mutable(id.0) => {
+                    self.function_of(&name, self.et(inner), span)
+                }
+                _ => self.closure_var(id.0, span),
+            },
             ExprKind::UpvarRef { var_hir_id, .. } => self.closure_var(var_hir_id.0, span),
             ExprKind::NamedConst { .. } => no(span, "a constant function"),
             _ => match self.et(inner).peel_refs().kind() {

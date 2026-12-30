@@ -851,6 +851,7 @@ impl<'tcx> Tr<'tcx> {
 
     pub fn ty(&mut self, t: Ty<'tcx>, span: Span) -> R<String> {
         Ok(match t.kind() {
+            _ if self.is_image(t) => "[u8]".into(),
             ty::Bool => "bool".into(),
             ty::Char => "u32".into(),
             ty::Int(ty::IntTy::Isize) => "i64".into(),

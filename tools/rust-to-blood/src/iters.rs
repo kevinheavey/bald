@@ -1699,6 +1699,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 Stage::Wide => item = format!("rs.U128 {{ hi: 0, lo: {item} }}"),
                 Stage::Filter(clo) => {
                     item = self.hold(&item, t, hint, span)?;
+                    if !self.tr.is_copy(t) && self.names_whole(clo) {
+                        item = self.whole_item(&item, t, span)?;
+                    }
                     let by_ref = Ty::new_imm_ref(self.tr.tcx, self.tr.tcx.lifetimes.re_erased, t);
                     let keep = self.apply(clo, vec![(item.clone(), by_ref)], span)?;
                     self.leave_if(&negated(&keep), skip, true, span)?;
@@ -1746,6 +1749,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 Stage::Take(left) | Stage::Together(left) => self.push(format!("{left} -= 1")),
                 Stage::TakeWhile(clo, ended) => {
                     item = self.hold(&item, t, hint, span)?;
+                    if !self.tr.is_copy(t) && self.names_whole(clo) {
+                        item = self.whole_item(&item, t, span)?;
+                    }
                     let by_ref = Ty::new_imm_ref(self.tr.tcx, self.tr.tcx.lifetimes.re_erased, t);
                     let keep = self.apply(clo, vec![(item.clone(), by_ref)], span)?;
                     let (mut lines, ()) = self.buffer(|cx| cx.leave(done, false, None, span))?;
@@ -2253,12 +2259,19 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         }
                     });
                 }
+                // A text that becomes a key.
+                let keyed = t.is_ref()
+                    && whole
+                    && self.tr.adt_is(t.peel_refs(), "String")
+                    && matches!(pipe.stages.first(), Some(Stage::Enumerate(_, false)))
+                    && matches!(pipe.item.kind(), ty::Tuple(ts) if ts.first().is_some_and(|t| t.is_ref() && t.peel_refs().is_str()));
                 let counted = matches!(pipe.stages.first(), Some(Stage::Enumerate(_, false)))
                     && whole
                     && !base.starts_with("rs.")
                     // Blood ties the views of texts in `base[i]` to the turn of the loop.
                     && !matches!(t.peel_refs().kind(), ty::Tuple(ts) if !is_mut(t)
- && (self.tr.owns_text(t.peel_refs()) || ts.iter().any(|t| self.tr.adt_is(t, "String"))));
+ && (self.tr.owns_text(t.peel_refs()) || ts.iter().any(|t| self.tr.adt_is(t, "String"))))
+                    && !keyed;
                 if is_mut(t) || counted {
                     let i = self.fresh("i");
                     let end = if hi.is_empty() { format!("{base}.len()") } else { hi.clone() };
@@ -2292,6 +2305,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
                 let name = self.fresh(hint_);
                 let of = t.builtin_deref(true).unwrap_or(t);
+                if keyed && self.is_path(&whole_base) {
+                    let text = self.fresh("text");
+                    lines!(format!("for {text} in {whole_base}"), |cx| {
+                        cx.push(format!("let {name}: view str = {text}"));
+                        name
+                    });
+                }
                 let of_refs = self.tr.adt_is(of, "Vec") && crate::models::generic_first(of).is_ref();
                 let cells = t.is_ref() && self.tr.holds_cell(of, &mut std::collections::HashSet::new());
                 let cows = t.is_ref()
@@ -2356,8 +2376,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let shown = if self.tr.is_unsized_name(of) { "[u8]".into() } else { self.tr.ty(of, span)? };
                     self.note_turn(&name, t, shown);
                 }
-                // Blood takes a loop over the list itself for one that could move its items.
-                let part = if whole && self.referred.contains(base) { "[..]" } else { "" };
+                // Blood takes a loop over the list itself for one that could move its items, which
+                // are lent if the list is referred to or holds texts.
+                let texts =
+                    crate::exprs::is_name(&whole_base) && self.tr.adt_is(of, "String") && !self.is_view(&whole_base);
+                let part = if texts || whole && self.referred.contains(base) { "[..]" } else { "" };
                 lines!(format!("for {name} in {whole_base}{part}"), |_cx| name)
             }
             Src::Range { lo, hi, inclusive, t: shown, back, .. } => {
@@ -2715,6 +2738,25 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         "x".into()
     }
 
+    /// Whether the closure takes its item by one name.
+    fn names_whole(&self, clo: &Clo<'tcx>) -> bool {
+        let Clo::Inline { def, .. } = clo else { return false };
+        let Ok((thir, _)) = self.tr.tcx.thir_body(*def) else { return false };
+        let thir = thir.borrow();
+        let pat = thir.params.iter().nth(1).and_then(|p| p.pat.as_ref());
+        pat.is_some_and(|p| matches!(p.kind, PatKind::Binding { subpattern: None, .. }))
+    }
+
+    /// A tuple of variables as one variable: a view of it would move its parts.
+    fn whole_item(&mut self, x: &str, t: Ty<'tcx>, span: Span) -> R<String> {
+        if split_tuple(x).is_none() {
+            return Ok(x.to_owned());
+        }
+        let shown = self.tr.ty(t, span)?;
+        let text = self.passed(x, t);
+        Ok(self.temp("item", &shown, &text))
+    }
+
     /// Methods of `Iterator` that finish the iteration.
     pub fn consume(&mut self, method: &str, e: ExprId, args: &[ExprId], span: Span) -> R<Option<String>> {
         let t = self.et(e);
@@ -3031,8 +3073,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if copy { found } else { format!("move {found}") }
             }
             "max" | "min" | "max_by_key" | "min_by_key" | "max_by" | "min_by" => {
-                if !copy {
-                    return no(span, format!("`{method}` of values that are not `Copy`"));
+                if !copy && self.tr.dropped(item) != crate::host::Dropped::Never {
+                    return no(span, format!("`{method}` of values that must be dropped"));
                 }
                 let max = method.starts_with("max");
                 let clo = if args.len() > 1 { Some(self.closure_of(args[1])?) } else { None };
@@ -3050,16 +3092,25 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     None
                 };
                 self.each(pipe, Vec::new(), None, &hint, span, &mut |cx, x| {
-                    let x = cx.hold(&x, item, &hint, span)?;
+                    let mut x = cx.hold(&x, item, &hint, span)?;
+                    if !copy {
+                        x = cx.whole_item(&x, item, span)?;
+                    }
                     let old = cx.fresh("old");
                     match (&clo, &key) {
                         (Some(clo), Some((best_key, k))) => {
                             let text = cx.apply(clo, vec![(x.clone(), by_ref(item))], span)?;
-                            let new = cx.hold(&text, *k, "key", span)?;
+                            let new = if copy {
+                                cx.hold(&text, *k, "key", span)?
+                            } else {
+                                // The item is gone when its key is kept.
+                                let shown = cx.tr.ty(*k, span)?;
+                                cx.temp("key", &shown, &text)
+                            };
                             // The last greatest and the first least win.
                             let order = cx.less(*k, &new, &old, span)?;
                             let test = if max { negated(&order) } else { order };
-                            cx.push(format!("if {best_key} is .None || {best_key} is .Some({old}) && {test} {{\n{best} = .Some({x})\n{best_key} = .Some({new})\n}}"));
+                            cx.push(format!("if {best_key} is .None || {best_key} is .Some({old}) && {test} {{\n{best} = .Some({})\n{best_key} = .Some({new})\n}}", cx.passed(&x, item)));
                         }
                         (Some(clo), None) => {
                             // Rust compares the best so far with the new one, in this order.
@@ -3067,7 +3118,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                             let (mut lines, text) = cx.buffer(|cx| cx.apply(clo, vec![(old.clone(), by_ref(item)), (x.clone(), by_ref(item))], span))?;
                             lines.push(format!("{better} = {} {} .Greater", atom(&text), if max { "!=" } else { "==" }));
                             cx.push(format!("if {best} is .Some({old}) {}", braces(&lines)));
-                            cx.push(format!("if {better} {{ {best} = .Some({x}) }}"));
+                            cx.push(format!("if {better} {{ {best} = .Some({}) }}", cx.passed(&x, item)));
+                        }
+                        _ if !copy => {
+                            let order = cx.less(item, &x, &old, span)?;
+                            let test = if max { negated(&order) } else { order };
+                            let better = cx.temp("better", "bool", "true");
+                            cx.push(format!("if {best} is .Some({old}) {{ {better} = {test} }}"));
+                            cx.push(format!("if {better} {{ {best} = .Some({}) }}", cx.passed(&x, item)));
                         }
                         _ => {
                             let order = cx.less(item, &x, &old, span)?;
@@ -3077,7 +3135,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     }
                     Ok(())
                 })?;
-                best
+                if copy { best } else { format!("move {best}") }
             }
             "last" => {
                 let shown = self.tr.ty(t, span)?;

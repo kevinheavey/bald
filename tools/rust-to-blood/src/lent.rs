@@ -349,6 +349,54 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
     }
 
+    pub fn is_number_choice(&self, e: ExprId) -> bool {
+        let t = self.et(e);
+        matches!(self.thir[e].kind, ExprKind::If { .. }) && is_mut_ref(t) && t.peel_refs().is_scalar()
+    }
+
+    /// `if a { &mut x } else { &mut y }` for a number, which is in a variable until it goes back.
+    pub fn choice_place(&mut self, e: ExprId) -> R<String> {
+        let (t, span) = (self.et(e), self.span(e));
+        let mut options = HashMap::new();
+        self.options(e, false, &mut options)?;
+        let choice = Choice {
+            thir: self.thir.clone(),
+            of: (t, "u8".to_owned()),
+            options,
+            places: Vec::new(),
+            of_part: HashSet::new(),
+            known: self.names(),
+            refills: self.refills.len(),
+            index: None,
+        };
+        let before = self.out.len();
+        let outer = self.choice.replace(choice);
+        let done = self.val(e);
+        let mut choice = std::mem::replace(&mut self.choice, outer).unwrap();
+        let text = done?;
+        if let Some(index) = &choice.index {
+            self.out.insert(before, format!("let {index}: u64 = 0"));
+        }
+        let chosen = self.temp("chosen", "u8", &text);
+        for place in &mut choice.places {
+            *place = self.with_fixed_indices(place);
+        }
+        let places = choice.places;
+        let last = places.len() - 1;
+        let label = |n: usize| if n == last { "_".to_owned() } else { n.to_string() };
+        let arms: Vec<_> = places.iter().enumerate().map(|(n, place)| format!("{} => {place}", label(n))).collect();
+        let shown = self.tr.ty(t.peel_refs(), span)?;
+        let lent = self.temp("lent", &shown, &format!("match {chosen} {{\n{}\n}}", arms.join("\n")));
+        if !self.reading {
+            let back: Vec<_> =
+                places.iter().enumerate().map(|(n, p)| format!("{} => {{ {p} = {lent} }}", label(n))).collect();
+            let back = format!("match {chosen} {{\n{}\n}}", back.join("\n"));
+            self.found_in.insert(back.clone(), places);
+            self.refills.push((self.loops.len(), back));
+        }
+        Ok(lent)
+    }
+
     /// The Blood type of what is chosen, if `t` is that.
     fn choice_type(&self, t: Ty<'tcx>) -> Option<String> {
         self.choice.as_ref().filter(|c| c.of.0 == t).map(|c| c.of.1.clone())

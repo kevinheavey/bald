@@ -49,3 +49,25 @@ fn owned() {
     let copy = text.clone();
     assert_eq!((copy.bytes(), text.bytes().len()), (&b"name"[..], 4));
 }
+
+/// A list, or a map that nothing here makes.
+pub enum Storage {
+    Heap(Vec<u8>),
+    Pages(memmap2::MmapMut),
+}
+
+impl Storage {
+    pub fn bytes(&mut self) -> &mut [u8] {
+        match self {
+            Storage::Heap(v) => v,
+            Storage::Pages(m) => &mut m[..],
+        }
+    }
+}
+
+#[test]
+fn changed_in_place() {
+    let mut storage = Storage::Heap(vec![1, 2, 3]);
+    storage.bytes()[1] = 7;
+    assert_eq!(storage.bytes().iter().map(|&b| u32::from(b)).sum::<u32>(), 11);
+}
