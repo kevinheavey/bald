@@ -749,7 +749,7 @@ labels = true
 arbitrary = true
 parallel = true
 cases = "EndShareCases"
-modules = { Straight = [], ParLaws = [], RangeSteps = [], WasmRun = [], ParseRun = [], CollectOnce = [], CollectRuns = [], EndShareLines = [], EndShareWrite = ["fill_ok"], EndSharePack = ["pack_ok"], EndShareOrder = [], EndShareTable = ["lay_out_ok", "lay_out_wide"] }
+modules = { Straight = [], ParLaws = [], RangeSteps = [], WasmRun = [], ParseRun = [], CollectOnce = [], CollectRuns = [], EndShareLines = [], EndShareWrite = ["fill_ok"], EndSharePack = ["pack_ok"], EndShareOrder = [], EndShareTable = ["lay_out_ok", "lay_out_wide"], RunForward = [], EndShareExample = ["shared"] }
 [string-tail.models]
 "core.mem.maybe_uninit.MaybeUninit" = "Option T"
 "core.mem.maybe_uninit.MaybeUninit.Insts.CoreCloneClone.clone" = "fun x => ok x"

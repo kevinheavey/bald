@@ -196,7 +196,6 @@ pe	pe-write-plan	PeAppend	PeAppend.section_ok	147
 pe	pe-write-reloc	BaseBlocks	BaseBlocks.loader_finds_sites	146
 wasm	binary-read	LebShort	bald_binary_read.uleb128_2_or_3_agrees	139
 wasm	string-tail	EndShareTable	EndShareWrite.lay_out_only	140
-wasm	string-tail	EndShareTable	EndShareWrite.lay_out_wide	135
 wasm	wasm-archive-resolve	WasmAdmitted	WasmAdmitted.admit_exact	131
 wasm	wasm-archive-resolve	WasmAdmitted	WasmAdmitted.start	131
 wasm	wasm-archive-resolve	WasmChosen	WasmChosen.active_right	131
