@@ -547,7 +547,12 @@ impl<'tcx> Cx<'_, 'tcx> {
             let of = refill.1.split_once("(mut ").or(refill.1.split_once("(move ")).map_or("", |r| r.1);
             let of = of.trim_end_matches(')');
             let of = of.split('.').next().unwrap();
-            if is_drop(&refill.1) && self.temporaries.contains(of) { ended.push(refill.1) } else { kept.push(refill) }
+            let guard = crate::locks::guard_in(&refill.1).is_some_and(|name| self.temporaries.contains(name));
+            if guard || is_drop(&refill.1) && self.temporaries.contains(of) {
+                ended.push(refill.1)
+            } else {
+                kept.push(refill)
+            }
         }
         self.refills.extend(kept);
         for line in ended.into_iter().rev() {

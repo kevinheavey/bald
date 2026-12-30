@@ -182,7 +182,11 @@ pub fn thir_of<'tcx>(tr: &mut Tr<'tcx>, def: LocalDefId) -> R<(Rc<Thir<'tcx>>, E
     }
     tr.translated.insert(def);
     match tr.tcx.thir_body(def) {
-        Ok((thir, expr)) => Ok((Rc::new(thir.borrow().clone()), expr)),
+        Ok((thir, expr)) => {
+            let mut thir = thir.borrow().clone();
+            crate::features::without_features(tr.tcx, &mut thir);
+            Ok((Rc::new(thir), expr))
+        }
         Err(_) => no(tr.tcx.def_span(def), "a body with errors"),
     }
 }
@@ -199,7 +203,7 @@ fn static_name<'tcx>(tr: &mut Tr<'tcx>, def: LocalDefId, t: Ty<'tcx>, span: Span
     let mut cx = Cx::new(tr, thir, ty::List::empty());
     let (lines, value) = cx.buffer(|cx| cx.val(body))?;
     if !lines.is_empty() || value.contains('(') || !cx.tops.is_empty() || cx.tr.holds_view(t) || t.is_ref() {
-        return no(tr.tcx.def_span(id), "a static whose value is computed or holds references");
+        return tr.static_value(id, t, span);
     }
     let name = tr.unique(tr.tcx.item_name(id).to_string());
     tr.constants.insert(name.clone(), format!("pub const {name}: {shown} = {}\n", unsuffixed(&value)));
@@ -254,6 +258,7 @@ fn written<'tcx>(
     cx.at = span;
     cx.output = Some(sig.output());
     cx.check_drops(true)?;
+    cx.check_guards()?;
     let mut params = Vec::new();
     let mut starts = Vec::new();
     let stores = cx.tr.stores_views(sig.inputs());
@@ -557,11 +562,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     pub fn mono<T: TypeFoldable<rustc_middle::ty::TyCtxt<'tcx>>>(&self, value: T) -> T {
-        self.tr.tcx.instantiate_and_normalize_erasing_regions(
+        self.tr.messages(self.tr.tcx.instantiate_and_normalize_erasing_regions(
             self.args,
             self.tr.env(),
             ty::EarlyBinder::bind(self.tr.tcx, value),
-        )
+        ))
     }
 
     pub fn et(&self, e: ExprId) -> Ty<'tcx> {
@@ -596,6 +601,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let mut whole = [line];
             crate::gaps::given_back(&mut whole);
             [line] = whole;
+        }
+        if let Some((_, rest)) = line.strip_prefix("let ").and_then(|l| l.split_once(": "))
+            && let Some((of, items)) = rest.split_once(" = [")
+            && of.contains("[u8]")
+            && items.contains("\"[..]")
+        {
+            // A literal is whole where a list says the type of its items, and lasts then.
+            line = crate::gaps::whole_literals(&line);
         }
         // A slice of the list that an `Option` holds a view of.
         if line.ends_with('?')
@@ -1441,7 +1454,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if self.bind_perhaps(pat, init)? || self.bind_lazy(pat, init, pat.span)? || self.bind_rows(pat, init)? {
             return Ok(());
         }
-        if self.bind_choice(pat, init)? || self.bind_lent_tuple(pat, init)? || self.bind_pointer(pat, init)? {
+        if self.bind_slot(pat, init)?
+            || self.bind_choice(pat, init)?
+            || self.bind_lent_tuple(pat, init)?
+            || self.bind_pointer(pat, init)?
+        {
             return Ok(());
         }
         let span = pat.span.source_callsite();
@@ -1863,10 +1880,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             return Ok(Some(text));
         }
+        if other.is_none() && self.only_shrinks(cond, then) {
+            return Ok((!discard).then(|| "()".into()));
+        }
         if let Some(done) = self.if_let(cond, then, other, discard)? {
             return Ok(done);
         }
-        let vars = self.vars.clone();
+        let (vars, open) = (self.vars.clone(), self.refills.len());
         let (lines, text) = if self.takes_out(cond) { (Vec::new(), None) } else { self.buffer(|cx| cx.cond(cond))? };
         let text = match text {
             Some(text) => {
@@ -1876,6 +1896,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             // The condition needs statements between its parts.
             None => {
                 self.vars = vars;
+                self.refills.truncate(open);
                 return self.stepped_if(cond, then, other, discard);
             }
         };
@@ -2046,7 +2067,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     fn settled(&mut self, e: ExprId) -> R<String> {
         let (open, held) = (self.refills.len(), self.held.len());
         let text = self.val(e)?;
-        if !self.drops || self.refills.len() == open {
+        let guard = |r: &(usize, String)| crate::locks::guard_in(&r.1).is_some();
+        if self.refills.len() == open || !self.drops && !self.refills[open..].iter().any(guard) {
             return Ok(text);
         }
         Ok(self.close(open, held, Some((text, e)))?.unwrap())
@@ -2067,7 +2089,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             && !value
             && self.is_plain_break(other)
         {
-            let (vars, pending) = (self.vars.clone(), self.pending_copies.len());
+            let (vars, pending, open) = (self.vars.clone(), self.pending_copies.len(), self.refills.len());
             let (lines, text) = self.buffer(|cx| if cx.takes_out(cond) { Ok(None) } else { cx.cond(cond) })?;
             if let (true, Some(text)) = (lines.is_empty(), text) {
                 let head = match self.emptied(&text, cond, span) {
@@ -2089,6 +2111,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             self.vars = vars;
             self.pending_copies.truncate(pending);
+            self.refills.truncate(open);
         }
         let text = self.enclosed("loop", targets.0, targets.1, shown.as_deref(), |cx| {
             let lines = cx.body(body, true)?;
@@ -2241,6 +2264,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         self.at = span;
         if let Some(number) = self.chosen(e)? {
             return Ok(number);
+        }
+        if self.makes_message(e) {
+            let text = self.format_text(e)?;
+            return Ok(if text.contains("${") { self.temp("message", "str", &text) } else { text });
         }
         let thir = self.thir.clone();
         let t = self.et(e);
@@ -2579,6 +2606,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if self.tr.adt_is(t, "Option") && !self.tr.function_places(t).is_empty() {
             return self.maybe_function(adt.fields.iter().next().map(|f| f.expr), t, span);
         }
+        if self.tr.adt_is(t, "FxBuildHasher") {
+            return Ok("()".into());
+        }
         if self.tr.adt_is(t, "Wrapping") {
             return self.val(adt.fields[0].expr);
         }
@@ -2668,7 +2698,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let vars = std::mem::replace(&mut self.vars, vars);
         let (uses, exits) = (std::mem::take(&mut self.uses), std::mem::take(&mut self.exits));
         let splits = std::mem::take(&mut self.splits);
-        let done = self.check_drops(false).and_then(|()| f(self));
+        let done = self.check_drops(false).and_then(|()| self.check_guards()).and_then(|()| f(self));
         (self.uses, self.exits, self.splits) = (uses, exits, splits);
         self.thir = thir;
         self.args = args;
@@ -3092,6 +3122,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if !sequence {
                     return Ok(None);
                 }
+                if self.tr.adt_is(index, "RangeFull") && self.is_no_bytes(args[0]) {
+                    return Ok(Some(self.no_bytes()));
+                }
                 let mut base = self.place(args[0])?;
                 if base.starts_with('[') {
                     let shown = self.tr.ty(container, span)?;
@@ -3153,6 +3186,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     return Ok(Some(if vector { format!("{place}[..]") } else { place }));
                 }
                 if self.tr.adt_is(t, "MutexGuard") {
+                    if let Some(name) = self.passing_guard(args[0])? {
+                        return Ok(Some(name));
+                    }
                     return self.place(args[0]).map(Some);
                 }
                 if self.tr.is_anyhow(t) {
@@ -3971,7 +4007,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             || self.tr.lends_locked(def, generic)
             || self.tr.stores_given(&sig) && !self.tr.recurs(def);
         let bound = bound || self.wants_expansion(def, &sig);
-        let bound = bound || !self.tr.recurs(def) && self.seems_lent(def, &sig, args, span);
+        let bound = bound
+            || !self.tr.recurs(def)
+                && (self.seems_lent(def, &sig, args, span)
+                    || self.lends_piece(args, sig.inputs())
+                    || self.reads_for_result(def, &sig, args));
         if self.expands(&sig) || self.tr.copies_text(def) || made || bound || self.lends_literal(&sig, args) {
             if self.tr.is_iterator(sig.output()) || matches!(sig.output().kind(), ty::Closure(..) | ty::FnDef(..)) {
                 return no(span, "an iterator or closure as a value");
@@ -4190,7 +4230,7 @@ fn wrapped(text: &str) -> String {
     if text.ends_with('}') { format!("({text})") } else { atom(text) }
 }
 
-fn bytes_text(bytes: &[u8]) -> String {
+pub fn bytes_text(bytes: &[u8]) -> String {
     let mut out = String::from("b\"");
     for &b in bytes {
         match b {

@@ -359,7 +359,10 @@ impl<'tcx> Cx<'_, 'tcx> {
     pub fn within_closure(&mut self, f: impl FnOnce(&mut Self) -> R<(String, Ty<'tcx>)>) -> R<String> {
         let (holders, at) = (std::mem::take(&mut self.holders), self.out.len());
         let done = f(self).and_then(|(text, output)| {
-            if self.refills.is_empty() || self.tr.refers(output) || !self.refills.iter().all(|r| is_hold(&r.1)) {
+            if self.refills.is_empty()
+                || self.tr.refers(output)
+                || !self.refills.iter().all(|r| is_hold(&r.1) || crate::locks::guard_in(&r.1).is_some())
+            {
                 return Ok(text);
             }
             let shown = self.tr.ty(output, rustc_span::DUMMY_SP)?;
