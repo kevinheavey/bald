@@ -36,14 +36,10 @@ theorem level {n : Nat} {h} (four : n % 4 = 0) : U64.checked_next_multiple_of (n
   exact h
 /-- A map with one entry has no other order. -/
 theorem alone {α : Type} {x : α} : (core.slice.Slice.ties [x]).val = [x] := List.perm_singleton.mp (core.slice.Slice.ties [x]).property
-theorem mul {n m : Nat} {hn hm} (h : n * m ≤ 18446744073709551615) : (num .U64 n hn * num .U64 m hm : Result Std.U64) = ok (num .U64 (n * m) (Nat.lt_succ_of_le h)) := by
-  obtain ⟨z,run,-,is⟩ := Straight.times64 (num .U64 n hn) (num .U64 m hm) (by rw [UScalar.ofNatCore_val_eq,UScalar.ofNatCore_val_eq,Std.U64.max_eq]; exact h)
-  rw [run]
-  exact congrArg ok (UScalar.eq_of_val_eq (by rw [is,UScalar.ofNatCore_val_eq,UScalar.ofNatCore_val_eq,UScalar.ofNatCore_val_eq]))
 
 theorem placed : place_islands ⟨⟨[]⟩,⟨[]⟩,⟨[]⟩⟩ (vec [(0#u64,a,calls),(0x10#u64,b,calls)]) objects (out,4#u64) false = ok (.Ok (islands,12#u64),thunks) := by
   set_option maxRecDepth 100000 in
-  forward [level,mul,alone,THUNK_SIZE,std.collections.hash.map.Entry.entries,calls,objects,object,section_,vec,slice,islands,thunks,a,b,out]
+  forward [level,alone,THUNK_SIZE,std.collections.hash.map.Entry.entries,calls,objects,object,section_,vec,slice,islands,thunks,a,b,out]
 
 /-- The section is at 0x1000 in memory, and at 4 in the file. -/
 def section' : Out := ⟨"","",0#u32,2#u32,⟨0x2c#u64,0#u64⟩,0x1000#u64,4#u32,false,0#u32,0#u32,vec []⟩

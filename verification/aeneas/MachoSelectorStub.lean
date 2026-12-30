@@ -2,7 +2,7 @@ import MachoStubTable
 
 /-! Selector stubs. Each field holds what the reference linker's relocation
 of that kind would store there, at any offset of any output buffer. -/
-open Aeneas Aeneas.Std Result bald_macho_stubs
+open Aeneas Aeneas.Std Result bald_macho_link_image bald_macho_link_image.bald_macho_stubs
 open LeFields (word)
 open MachoLink.Reloc (Form)
 open MachoLink.Tables (le)

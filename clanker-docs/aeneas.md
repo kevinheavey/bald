@@ -4588,7 +4588,7 @@ It follows [the steps of CI](../.github/actions/aeneas/action.yml) and takes abo
 
 ```
 scripts/check-crates-aeneas.py ~/aeneas binary-read
-scripts/check-crates-aeneas.py --format macho ~/aeneas macho-stubs
+scripts/check-crates-aeneas.py --format macho ~/aeneas macho-link-image
 ```
 
 For quick work on a proof, add `--clean-only --keep DIRECTORY`. That leaves the

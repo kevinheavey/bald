@@ -18,11 +18,30 @@ roots = ["crate::write_uleb128", "crate::write_sleb128"]
 cases = "LebCases"
 modules = { Straight = [], WireDigits = [], WireBits = [], SignedLeb = ["write_sleb128_encodes"], LinkBytes = [], LebPut = ["write_uleb128_put", "write_sleb128_put"] }
 
-[macho-stubs]
-roots = ["crate::encode_stub", "crate::write_objc_stub", "crate::encode_objc_stub_small", "crate::write_objc_stub_x86_64", "crate::write_objc_stub_arm"]
-include = ["bald_aarch64_encoding::_", "bald_binary_read::endian::_", "bald_macho_core::Arch"]
+[macho-link-image]
+roots = ["crate::addresses::place_names", "crate::addresses::place_stubs", "crate::addresses::place_owned", "crate::image::write_stubs", "bald_macho_stubs::encode_stub", "bald_macho_stubs::write_objc_stub", "bald_macho_stubs::encode_objc_stub_small", "bald_macho_stubs::write_objc_stub_x86_64", "bald_macho_stubs::write_objc_stub_arm"]
+include = ["bald_macho_stubs::_", "bald_aarch64_encoding::_", "bald_binary_read::endian::_", "bald_macho_core::Arch", "bald_macho_core::Imports", "bald_macho_core::OutSec", "bald_macho_core::SectionExtent", "bald_macho_ids::_", "bald_macho_names::NameId"]
 cases = "MachoStubCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], MachoStubReach = ["arm64", "x86_64", "arm", "objc"], MachoBytes = [], MachoWords = [], MachoStubTable = ["import_arm64", "import_x86_64"], MachoSelectorStub = ["selector_arm64", "selector_small", "selector_x86_64", "selector_arm"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], MachoStubReach = ["arm64", "x86_64", "arm", "objc"], MachoBytes = [], MachoWords = [], MachoStubTable = ["import_arm64", "import_x86_64"], MachoSelectorStub = ["selector_arm64", "selector_small", "selector_x86_64", "selector_arm"], ParseRun = [], PartialLoop = [], MachoCellPlaces = ["names_placed", "stubs_placed", "owned_placed"], MachoStubLoop = ["one_is", "cell_is", "stubs_written"], WasmRun = [], RunForward = [], MachoCellExample = ["places", "wrote", "selectors"] }
+
+[macho-link-image.models]
+"anyhow.Error" = "Unit"
+"anyhow.__private.format_err" = "fun _ => ok ()"
+"anyhow.__private.must_use" = "ok"
+"core.option.Option.Insts.AnyhowContextTNever.context" = "fun o _ => ok (match o with | some x => .Ok x | none => .Err ())"
+# Tables by name are what they answer.
+"bald_macho_name_map.NameMap" = "Std.U32 → Option V"
+"bald_macho_name_map.NameMap.get" = "fun table n => ok (table n)"
+"bald_macho_name_map.NameMap.insert" = "fun table n v => ok (table n, Function.update table n (some v))"
+"bald_macho_name_map.NameSet" = "Std.U32 → Bool"
+"bald_macho_name_map.NameSet.contains" = "fun set n => ok (set n)"
+"U32.Insts.CoreHashHash.hash" = "fail"
+"rustc_hash.FxHasher" = "Unit"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.finish" = "fail"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.write" = "fail"
+"rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher.build_hasher" = "fail"
+# The newest entry of a key comes first, and that is the one that `get` finds.
+"std.collections.hash.map.HashMap.insert" = "fun m k v => do let old ← std.collections.hash.map.search (core.borrow.Borrow.Blanket K) corecmpEqInst k m.entries; ok (old, ⟨(k, v) :: m.entries⟩)"
 
 [macho-arm]
 roots = ["crate::arm_branch_disp", "crate::arm_set_branch_disp", "crate::branch_bias", "crate::branch_opcode", "crate::branch_pc", "crate::import_entry", "crate::thumb_tail_entry"]

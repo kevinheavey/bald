@@ -80,9 +80,6 @@ macho	macho-reloc	MachoRelocShape	MachoRelocShape.fold_checked	151
 macho	macho-reloc	MachoRelocStage	MachoRelocStage.piece_stage	151
 macho	macho-reloc	MachoRelocStage	MachoRelocStage.section_done	151
 macho	macho-reloc-field	MachoDescriptors	MachoDescriptors.descriptors_filled	151
-macho	macho-stubs	MachoSelectorStub	MachoSelectorStub.selector_arm64	151
-macho	macho-stubs	MachoSelectorStub	MachoSelectorStub.selector_small	151
-macho	macho-stubs	MachoStubTable	MachoStubTable.import_arm64	151
 macho	macho-symbol-plan	MachoGlobals	MachoGlobals.table_is	141
 macho	macho-symbol-plan	MachoNameChoice	MachoNameChoice.chosen_are	141
 macho	macho-symbol-plan	MachoNameChoice	MachoNameChoice.entries_are	141

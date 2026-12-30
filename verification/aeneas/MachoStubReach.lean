@@ -1,9 +1,9 @@
 import LeFields
-import MachoStubs
+import MachoLinkImage
 
 /-! Mach-O stubs reach their pointer slots from any 64-bit address, at any
 offset of any output buffer with room for the stub. Addresses wrap. -/
-open Aeneas Aeneas.Std Result bald_macho_stubs
+open Aeneas Aeneas.Std Result bald_macho_link_image bald_macho_link_image.bald_macho_stubs
 open LeFields (word set)
 namespace MachoStubReach
 -- Each rewrite below is used in only one of the two overflow modes.

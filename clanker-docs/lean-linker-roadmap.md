@@ -4062,11 +4062,12 @@ puts code sections apart. `apply_relocs` leaves the bytes that the claim compute
 [what its tables have for each relocation](macho-link-relocations.md#balds-own-code). `Fields`, `Bytes` and `Cells` [follow for each piece](macho-link-relocations.md#from-a-section-to-the-claim),
 given the tables and the bytes in the file. The table of known addresses is right (`tells`), and [each branch reaches its target, also through a thunk](macho-link-relocations.md#from-a-section-to-the-claim)
 (`thunks_arrive`).
+So does each import stub, if its cell holds the symbol (`stubs_lead`).
 
 **Next:**
 
 1. The bytes in the file: that nothing but thread-local offsets (proved), hints (proved) and dyld's pointers changes a section after `apply_relocs`.
-2. That each stub and cell leads to its symbol (`Assigned.Written`).
+2. That the lists of stubs and cells have every name that needs one, once, and selector stubs (`Passes`).
 3. Joining these with the records of streams 141 and 150, for a whole link.
 
 **Done when** the three stages are proved about Bald, given the addresses and the chosen definitions.

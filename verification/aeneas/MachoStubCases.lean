@@ -1,7 +1,7 @@
-import MachoStubs
+import MachoLinkImage
 
 /-! Stubs whose address arithmetic wraps, or whose slot is just out of range. -/
-open Aeneas Aeneas.Std Result bald_macho_stubs
+open Aeneas Aeneas.Std Result bald_macho_link_image bald_macho_link_image.bald_macho_stubs
 namespace MachoStubCases
 
 def word (l : List Std.U8) (k : Nat) : Nat :=
@@ -38,5 +38,41 @@ def SelectorBranch : Option (Option Nat) :=
   | _ => none
 def SelectorNext := selector (write_objc_stub_x86_64 buffer 0#usize 0#u64 7#u64 13#u64) 3
 def SelectorPool := selector (write_objc_stub_arm buffer 0#usize 0#u64 12#u64 24#u64) 28
+
+/-! ### Two entries of a section -/
+
+def two {T : Type} (a b : T) : Slice T := Array.to_slice (Array.make 2#usize [a,b])
+def observed {T : Type} (r : Result T) : Option T := match r.match with | .ok x => some x | _ => none
+
+/-- No cells but one at 0x4000 for name 3 and one at 0x4008 for name 4. -/
+def cells : bald_macho_core.Imports where
+  stub _ := none
+  thumb_tails _ := none
+  interwork := ⟨[]⟩
+  weak_stub _ := none
+  objc_stub _ := none
+  got n := if n = 3#u32 then some 0x4000#u64 else if n = 4#u32 then some 0x4008#u64 else none
+  names _ := false
+  tlv _ := none
+  local_got _ := none
+  local_got_symbol := ⟨[]⟩
+  tlv_symbol := ⟨[]⟩
+
+/-- A cell for a name, then one for a symbol that only its object sees. -/
+def CellPlace : Option (Option Nat × List Nat) := observed do
+  let (t,own) ← addresses.place_owned (fun _ => none) ⟨[]⟩ (two 3#u32 4#u32,two none (some ⟨0#u32,1#u32⟩)) (0x100#u64,8#u64)
+  ok ((t 3#u32).map (·.val),own.entries.map (·.2.val))
+
+/-- Name 3 is another image's. -/
+def StubWeak : Option (Option Nat × Option Nat) := observed do
+  let x ← addresses.place_stubs cells (two 3#u32 4#u32) (0x100#u64,12#u64) (fun n => n = 3#u32)
+  ok ((x.weak_stub 3#u32).map (·.val),(x.weak_stub 4#u32).map (·.val))
+
+/-- The distance in the second of two stubs for x86-64. -/
+def StubNumber : Option Nat := observed do
+  let text ← toStr "__stubs" |> alloc.string.String.Insts.CoreConvertFromShared0Str.from
+  let out : bald_macho_core.OutSec := ⟨text,text,0#u32,0#u32,⟨12#u64,0#u64⟩,0x1000#u64,0#u32,false,0#u32,0#u32,alloc.vec.Vec.new _⟩
+  let (_,bytes) ← image.write_stubs buffer .X86_64 (some 0#u32,0x1000#u64) 6#usize (two 3#u32 4#u32) cells (Array.to_slice (Array.make 1#usize [out]))
+  ok (word bytes.val 8)
 
 end MachoStubCases
