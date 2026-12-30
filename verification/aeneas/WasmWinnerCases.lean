@@ -33,8 +33,7 @@ instance : Calls Unit where
   function22 _ _ _ _ _ _ _ _ := ok false
   function23 _ := ok ()
   function24 _ _ _ _ _ _ _ _ := ok (false,())
-  function25 s _ _ _ _ := ok (false,s)
-  function26 n _ ids := ok (n,ids)
+  function25 n _ ids := ok (n,ids)
 
 def vec {α : Type} (l : List α) (h : l.length ≤ Usize.max := by scalar_tac) : alloc.vec.Vec α := .from l h
 def slice {α : Type} (l : List α) (h : l.length ≤ Usize.max := by scalar_tac) : Slice α := .from l h
@@ -262,6 +261,14 @@ def met (flags : Std.U32) (provided : Option (Slice Std.Usize)) : Option (List N
 def MeetName := met 16#u32 none
 /-- They define them, and the file's archive member has numbers for them. -/
 def MeetOffered := met 0#u32 (some (slice [5#usize,6#usize]))
+
+/-- Which symbols the table of definitions has afterwards. The names have the numbers 5 and 6. -/
+def entered : Option (List Nat) :=
+  let o := {object 0#u32 with symbols := vec [symbol 0#u32,{symbol 0#u32 with «name» := toStr "b"}]}
+  (result (meet.record ⟨vec [],vec []⟩ ⟨slice [o],0#usize,[],false,0#usize,0#usize,(),slice [],some (slice [5#usize,6#usize]),rules⟩
+    ⟨noNames,(),(),(),some (vec []),⟨.new _,false,(),.new _,false,false,false⟩,0#usize⟩) fun r => r.2.1.slots.map fun t => t.val.filterMap fun e => e.map (·.2.2.val)).join
+def MeetEntered := entered
+def MeetKept := entered
 
 /-! The rounds of archive resolution. -/
 

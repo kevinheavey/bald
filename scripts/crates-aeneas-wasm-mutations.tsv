@@ -340,6 +340,8 @@ OffersCut	wasm-archive-rounds	src/offers.rs	        start = end;	        start =
 AdmitPlace	wasm-archive-rounds	wasm-resolution:src/reorder.rs	members[member] = Some(objects.len());	members[member] = Some(member);	some [some 1, none]	some [some 0, none]	WasmAdmitted	admit_exact
 MeetName	wasm-archive-rounds	src/meet.rs	known.names.intern(symbol.name);	known.names.intern("");	some [0, 1]	some [0, 0]	WasmMeet	met_exact
 MeetOffered	wasm-archive-rounds	src/meet.rs	provided.get(known.provided)	provided.first()	some [5, 6]	some [5, 5]	WasmMeet	met_exact
+MeetEntered	wasm-archive-rounds	src/meet.rs	(self.object, index)	(self.object, id)	some [0, 1]	none	WasmMeet	met_exact
+MeetKept	wasm-archive-rounds	src/meet.rs	if !clear {	if clear {	some [0, 1]	none	WasmMeet	met_exact
 StepsSelect	wasm-archive-rounds	src/lib.rs	state.select();	let _ = &state;	some [true, false]	some [false, false]	WasmSteps	rounds_right
 StepsOffered	wasm-archive-rounds	src/state.rs	self.last.0 == object && context.same_names	self.last.0 != object && context.same_names	some [0, 7]	none	WasmSteps	Kept.record
 StepsRecord	wasm-archive-rounds	src/state.rs	object += 1;	object += 2;	some 2	some 1	WasmSteps	Kept.record

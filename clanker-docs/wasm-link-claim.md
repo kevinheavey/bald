@@ -420,10 +420,11 @@ that it can change, so Rust's types say what the others would have to be read fo
 - Each object is that of a file of the command or of one archive member, and has the symbols and groups of that file (`Kept`).
 - The groups are decided on as in one go over the objects, in the order in which they came (`Kept.settled`).
 - The symbols of all objects are recorded with the numbers of their names before `order` gets them. Then the replay has what `order_right` asks for (`Kept.replays`).
+- While Bald keeps a table of definitions, it has the definitions of all recorded files in the order of the objects (`Kept.table_`), as `follows` asks. `replay_definitions` begins with that.
 
 It holds from the state that `State::new` makes (`started`). If no archive or library is there, `direct` ends the first round before anything is recorded (`Ended`).
 
-What it asks of the steps is `Native`, for links without bitcode: they load what the reader of objects makes of the member, only add to the names, reject no group, and compile nothing.
+What it asks of the steps is `Native`, for links without bitcode: they load what the reader of objects makes of the member, only add to the names, leave the table of definitions alone, reject no group, and compile nothing.
 **None of this is proved yet.** To see it in the code, read [steps.rs](../crates/bald-wasm-archive-resolve/src/archive_resolve/steps.rs): `reject` and `generate` do nothing without bitcode,
 and names are only ever added with `Names::intern`. The reader of archives owes that the names which it finds in a member are those that the file defines for others (`scanned`).
 

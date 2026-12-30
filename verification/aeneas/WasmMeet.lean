@@ -49,15 +49,19 @@ theorem Turn.next {n : bald_wasm_names.names.Names} {mt : meet.Meeting} {o : Obj
   rw [from_step at_,other (by rw [e]; simp)] at b
   exact ⟨a,by rw [same_]; exact b.imp fun _ _ h => kept _ _ h⟩
 
+/-- What a definition does to the table of definitions, if a file's definitions get into one. -/
+def Enters (mt : meet.Meeting) (m m' : meet.Known) (d : Bool) (id i : Std.Usize) : Prop :=
+  if d = true then m'.slots = m.slots else ∃ dup, meet.enter m.slots id mt.objects mt.rules (mt.object,i) = ok (dup,m'.slots)
+
 /-- A reference gives the name its number and changes nothing else about numbers. -/
 theorem reference_names {mt : meet.Meeting} {m m' : meet.Known} {s : WasmWinner.Symbol} {id} (made : Made m.names)
     (run : meet.Meeting.Insts.Bald_wasm_resolutionRowsNumbersAKnownError.reference mt m s = ok (.Ok id,m')) :
-    Interned m.names s.«name» id m'.names ∧ m'.provided = m.provided := by
+    Interned m.names s.«name» id m'.names ∧ m'.provided = m.provided ∧ m'.slots = m.slots := by
   unfold meet.Meeting.Insts.Bald_wasm_resolutionRowsNumbersAKnownError.reference at run
   obtain ⟨l,_,run⟩ := bind_ok.mp run
   obtain ⟨⟨i,n⟩,gave,run⟩ := bind_ok.mp run
   have gave := intern_exact made gave
-  suffices h : i = id ∧ m'.names = n ∧ m'.provided = m.provided by obtain ⟨rfl,e,e'⟩ := h; rw [e]; exact ⟨gave,e'⟩
+  suffices h : i = id ∧ m'.names = n ∧ m'.provided = m.provided ∧ m'.slots = m.slots by obtain ⟨rfl,e,e'⟩ := h; rw [e]; exact ⟨gave,e'⟩
   obtain ⟨b,_,run⟩ := bind_ok.mp run
   rcases tested run with ⟨_,run⟩ | ⟨_,run⟩
   · obtain ⟨b1,_,run⟩ := bind_ok.mp run
@@ -65,19 +69,19 @@ theorem reference_names {mt : meet.Meeting} {m m' : meet.Known} {s : WasmWinner.
     obtain ⟨hidden,_,run⟩ := bind_ok.mp run
     rcases tested run with ⟨_,run⟩ | ⟨_,run⟩
     · rcases tested run with ⟨_,run⟩ | ⟨_,run⟩
-      · obtain ⟨v,_,run⟩ := bind_ok.mp run; cases same run; exact ⟨rfl,rfl,rfl⟩
+      · obtain ⟨v,_,run⟩ := bind_ok.mp run; cases same run; exact ⟨rfl,rfl,rfl,rfl⟩
       · rcases tested run with ⟨_,run⟩ | ⟨_,run⟩
-        · obtain ⟨v,_,run⟩ := bind_ok.mp run; cases same run; exact ⟨rfl,rfl,rfl⟩
-        · cases same run; exact ⟨rfl,rfl,rfl⟩
+        · obtain ⟨v,_,run⟩ := bind_ok.mp run; cases same run; exact ⟨rfl,rfl,rfl,rfl⟩
+        · cases same run; exact ⟨rfl,rfl,rfl,rfl⟩
     · rcases tested run with ⟨_,run⟩ | ⟨_,run⟩
-      · obtain ⟨v,_,run⟩ := bind_ok.mp run; cases same run; exact ⟨rfl,rfl,rfl⟩
-      · cases same run; exact ⟨rfl,rfl,rfl⟩
+      · obtain ⟨v,_,run⟩ := bind_ok.mp run; cases same run; exact ⟨rfl,rfl,rfl,rfl⟩
+      · cases same run; exact ⟨rfl,rfl,rfl,rfl⟩
   · obtain ⟨⟨r,is_⟩,_,run⟩ := bind_ok.mp run
     obtain ⟨cf,br,run⟩ := bind_ok.mp run
     rcases branched.mp br with ⟨v,rfl,rfl⟩ | ⟨e,rfl,rfl⟩
     · rcases tested run with ⟨_,run⟩ | ⟨_,run⟩
-      · obtain ⟨v,_,run⟩ := bind_ok.mp run; cases same run; exact ⟨rfl,rfl,rfl⟩
-      · cases same run; exact ⟨rfl,rfl,rfl⟩
+      · obtain ⟨v,_,run⟩ := bind_ok.mp run; cases same run; exact ⟨rfl,rfl,rfl,rfl⟩
+      · cases same run; exact ⟨rfl,rfl,rfl,rfl⟩
     · obtain ⟨r1,res,run⟩ := bind_ok.mp run
       cases same run
       exact (residual res).elim
@@ -85,13 +89,14 @@ theorem reference_names {mt : meet.Meeting} {m m' : meet.Known} {s : WasmWinner.
 /-- So does a definition, if the archive member's numbers are not used. -/
 theorem definition_names {mt : meet.Meeting} {m m' : meet.Known} {s : WasmWinner.Symbol} {i d id} (made : Made m.names) (own : d = true ∨ mt.provided = none)
     (run : meet.Meeting.Insts.Bald_wasm_resolutionRowsNumbersAKnownError.definition mt m s i d = ok (.Ok id,m')) :
-    Interned m.names s.«name» id m'.names ∧ m'.provided = m.provided := by
+    Interned m.names s.«name» id m'.names ∧ m'.provided = m.provided ∧ Enters mt m m' d id i := by
   unfold meet.Meeting.Insts.Bald_wasm_resolutionRowsNumbersAKnownError.definition at run
   obtain ⟨l,_,run⟩ := bind_ok.mp run
   rcases tested run with ⟨_,run⟩ | ⟨kept,run⟩
-  · obtain ⟨⟨i,n⟩,gave,run⟩ := bind_ok.mp run
+  · rename_i gone
+    obtain ⟨⟨i,n⟩,gave,run⟩ := bind_ok.mp run
     cases same run
-    exact ⟨input_exact made gave,rfl⟩
+    exact ⟨input_exact made gave,rfl,by rw [Enters,ite_eq_left gone]⟩
   · have none_ := own.resolve_left kept
     split at run
     case h_2 ids given => rw [none_] at given; cases given
@@ -110,9 +115,9 @@ theorem definition_names {mt : meet.Meeting} {m m' : meet.Known} {s : WasmWinner
     obtain ⟨cf,br,run⟩ := bind_ok.mp run
     rcases branched.mp br with ⟨v,rfl,rfl⟩ | ⟨e,rfl,rfl⟩
     · obtain ⟨⟨_,_⟩,_,run⟩ := bind_ok.mp run
-      obtain ⟨⟨_,_⟩,_,run⟩ := bind_ok.mp run
+      obtain ⟨⟨_,_⟩,enter_,run⟩ := bind_ok.mp run
       cases same run
-      exact ⟨gave,rfl⟩
+      exact ⟨gave,rfl,by rw [Enters,ite_eq_right kept]; exact ⟨_,enter_⟩⟩
     · obtain ⟨r1,res,run⟩ := bind_ok.mp run
       cases same run
       exact (residual res).elim
@@ -120,7 +125,7 @@ theorem definition_names {mt : meet.Meeting} {m m' : meet.Known} {s : WasmWinner
 /-- Otherwise it gets the next one of the member's numbers. -/
 theorem definition_offered {mt : meet.Meeting} {m m' : meet.Known} {s : WasmWinner.Symbol} {i id} {ids : Slice Std.Usize} (given : mt.provided = some ids)
     (run : meet.Meeting.Insts.Bald_wasm_resolutionRowsNumbersAKnownError.definition mt m s i false = ok (.Ok id,m')) :
-    ids.val[m.provided.val]? = some id ∧ m'.names = m.names ∧ m'.provided.val = m.provided.val + 1 := by
+    ids.val[m.provided.val]? = some id ∧ m'.names = m.names ∧ m'.provided.val = m.provided.val + 1 ∧ Enters mt m m' false id i := by
   unfold meet.Meeting.Insts.Bald_wasm_resolutionRowsNumbersAKnownError.definition at run
   obtain ⟨l,_,run⟩ := bind_ok.mp run
   rcases tested run with ⟨no,run⟩ | ⟨_,run⟩
@@ -134,15 +139,15 @@ theorem definition_offered {mt : meet.Meeting} {m m' : meet.Known} {s : WasmWinn
     obtain ⟨c,next,run⟩ := bind_ok.mp run
     obtain ⟨r,found,run⟩ := bind_ok.mp run
     obtain ⟨cf,br,run⟩ := bind_ok.mp run
-    have some_ : r = .Ok id ∧ m'.names = m.names ∧ m'.provided = c := by
+    have some_ : r = .Ok id ∧ m'.names = m.names ∧ m'.provided = c ∧ Enters mt m m' false id i := by
       rcases branched.mp br with ⟨v,rfl,rfl⟩ | ⟨e,rfl,rfl⟩
-      · obtain ⟨⟨_,_⟩,_,run⟩ := bind_ok.mp run
+      · obtain ⟨⟨_,_⟩,enter_,run⟩ := bind_ok.mp run
         cases same run
-        exact ⟨rfl,rfl,rfl⟩
+        exact ⟨rfl,rfl,rfl,by rw [Enters,ite_eq_right (by simp)]; exact ⟨_,enter_⟩⟩
       · obtain ⟨r1,res,run⟩ := bind_ok.mp run
         cases same run
         exact (residual res).elim
-    obtain ⟨rfl,names_,count⟩ := some_
+    obtain ⟨rfl,names_,count,entered⟩ := some_
     have copy : o = o' := same copy
     have found : o' = some id := by
       unfold core.option.Option.ok_or_else at found
@@ -153,54 +158,173 @@ theorem definition_offered {mt : meet.Meeting} {m m' : meet.Known} {s : WasmWinn
       rw [copy,found] at got
       simp only [core.slice.Slice.get,core.slice.index.Usize.get] at got
       exact same got
-    refine ⟨here,names_,?_⟩
+    refine ⟨here,names_,?_,entered⟩
     rw [count]
     have lt := (List.getElem?_eq_some_iff.mp here).1
     first | exact plus next | exact wrapped next (m := Slice.len ids) (by rw [Slice.len_val]; exact lt)
 
-/-- **Bald's numbers stand for the names,** also if it takes those of the archive member. -/
-theorem fair (n : bald_wasm_names.names.Names) (mt : meet.Meeting) (o : Object) : WasmRows.Fair meet.Meeting.Insts.Bald_wasm_resolutionRowsNumbersAKnownError mt o Says (Turn n mt o) where
+/-! The table of definitions, while there is one. -/
+
+/-- The definitions before symbol `k` that other files see, in their order, as they were recorded in the table. -/
+def Filled (n : meet.Known) (mt : meet.Meeting) (o : Object) (m : meet.Known) (k : Nat) : Prop :=
+  ∀ t', m.slots = some t' → ∃ t, n.slots = some t ∧ ∃ calls : List WasmReorder.Call, WasmWinner.Each (WasmWinner.Records mt.objects) (WasmWinner.winnerOf t) calls (WasmWinner.winnerOf t') ∧
+    List.Forall₂ (fun (e : WasmWinner.Symbol × Nat) c => Spells m.names c.1 e.1.«name» ∧ c.2.1 = mt.object ∧ c.2.2.val = e.2)
+      (((o.symbols.val.zipIdx).take k).filter fun e => seen e.1 && !undefined e.1) calls
+
+theorem taken_more {o : Object} {k : Nat} {s} (h : o.symbols.val[k]? = some s) {p : WasmWinner.Symbol × Nat → Bool} :
+    ((o.symbols.val.zipIdx).take (k+1)).filter p = ((o.symbols.val.zipIdx).take k).filter p ++ if p (s,k) = true then [(s,k)] else [] := by
+  rw [List.take_add_one,List.getElem?_zipIdx,h]
+  simp only [Option.map_some,Option.toList_some,Nat.zero_add,List.filter_append,List.filter_singleton]
+  cases p (s,k) <;> rfl
+
+/-- Other symbols leave the table alone. -/
+theorem Filled.skip {n : meet.Known} {mt : meet.Meeting} {o : Object} {m m' : meet.Known} {k : Nat} (h : Filled n mt o m k) {s} (at_ : o.symbols.val[k]? = some s)
+    (no : (seen s && !undefined s) = false) (kept : ∀ j y, Spells m.names j y → Spells m'.names j y) (slots : m'.slots = m.slots) : Filled n mt o m' (k+1) := by
+  intro t' e
+  rw [slots] at e
+  obtain ⟨t,a,calls,b,c⟩ := h t' e
+  refine ⟨t,a,calls,b,?_⟩
+  rw [taken_more at_]
+  simp only [no,Bool.false_eq_true,ite_false,List.append_nil]
+  exact c.imp fun _ _ ⟨x,y⟩ => ⟨kept _ _ x,y⟩
+
+/-- A definition gets in, unless its COMDAT group is in an earlier file. -/
+theorem Filled.enter {n : meet.Known} {mt : meet.Meeting} {o : Object} {m m' : meet.Known} {k : Nat} (h : Filled n mt o m k) {s} (at_ : o.symbols.val[k]? = some s)
+    (yes : (seen s && !undefined s) = true) (kept : ∀ j y, Spells m.names j y → Spells m'.names j y) (native : WasmWinner.Native mt.rules)
+    (ho : mt.objects.val[mt.object.val]? = some o) {d} (dis : bald_wasm_object.object.Object.discarded o s = ok d) {id i : Std.Usize} (i_ : i.val = k)
+    (spells : Spells m'.names id.val s.«name») (run : Enters mt m m' d id i) : Filled n mt o m' (k+1) := by
+  intro t' e
+  suffices step : ∃ t1, m.slots = some t1 ∧ WasmWinner.Records mt.objects (WasmWinner.winnerOf t1) (id.val,(mt.object,i)) (WasmWinner.winnerOf t') by
+    obtain ⟨t1,e1,one⟩ := step
+    obtain ⟨t,a,calls,b,c⟩ := h t1 e1
+    refine ⟨t,a,calls ++ [(id.val,(mt.object,i))],b.snoc one,?_⟩
+    rw [taken_more at_]
+    simp only [yes,ite_true]
+    exact List.rel_append (c.imp fun _ _ ⟨x,y⟩ => ⟨kept _ _ x,y⟩) (.cons ⟨spells,rfl,i_⟩ .nil)
+  cases d with
+  | true =>
+    rw [Enters,ite_eq_left rfl] at run
+    refine ⟨t',by rw [← run]; exact e,.inr ⟨?_,rfl⟩⟩
+    rintro ⟨o',s',ho',hs',dis'⟩
+    rw [ho] at ho'; cases ho'
+    simp only [i_,at_] at hs'; cases hs'
+    rw [dis] at dis'
+    cases same dis'
+  | false =>
+    rw [Enters,ite_eq_right (by simp)] at run
+    obtain ⟨dup,run⟩ := run
+    unfold meet.enter at run
+    cases slots : m.slots with
+    | none =>
+      rw [slots] at run
+      have := same run
+      simp only [Prod.mk.injEq] at this
+      rw [← this.2] at e; cases e
+    | some t1 =>
+      rw [slots] at run
+      simp only at run
+      obtain ⟨_,_,run⟩ := bind_ok.mp run
+      obtain ⟨_,_,run⟩ := bind_ok.mp run
+      obtain ⟨⟨r,t2⟩,record_,run⟩ := bind_ok.mp run
+      rcases tested run with ⟨clear,run⟩ | ⟨_,run⟩
+      · have := same run
+        simp only [Prod.mk.injEq] at this
+        rw [← this.2] at e; cases e
+        cases r with
+        | none => cases clear
+        | some u => exact ⟨t1,rfl,WasmWinner.records record_ native⟩
+      · have := same run
+        simp only [Prod.mk.injEq] at this
+        rw [← this.2] at e; cases e
+
+/-- **Bald's numbers stand for the names,** also if it takes those of the archive member, and definitions get into the table by them. -/
+theorem fair (n : meet.Known) (mt : meet.Meeting) (o : Object) (native : WasmWinner.Native mt.rules) (ho : mt.objects.val[mt.object.val]? = some o) :
+    WasmRows.Fair meet.Meeting.Insts.Bald_wasm_resolutionRowsNumbersAKnownError mt o Says (fun m k => Turn n.names mt o m k ∧ Filled n mt o m k) where
   wrap := Says.wrap
-  skip := fun turn at_ no => turn.next turn.made (fun _ _ h => h) rfl at_ fun _ => by rw [no]; simp
-  reference := fun {m k s id m'} turn at_ un run => by
-    obtain ⟨gave,same_⟩ := reference_names turn.made run
-    exact ⟨⟨_,gave.number,rfl⟩,fun i z ⟨j,a,b⟩ => ⟨j,gave.kept _ _ a,b⟩,turn.next gave.made gave.kept same_ at_ fun _ => by simp [un]⟩
-  definition := fun {m k s i d id m'} turn at_ un see dis run => by
+  skip := fun ⟨turn,filled⟩ at_ no => ⟨turn.next turn.made (fun _ _ h => h) rfl at_ fun _ => by rw [no]; simp,filled.skip at_ (by rw [no]; rfl) (fun _ _ h => h) rfl⟩
+  reference := fun {m k s id m'} ⟨turn,filled⟩ at_ un run => by
+    obtain ⟨gave,same_,slots⟩ := reference_names turn.made run
+    exact ⟨⟨_,gave.number,rfl⟩,fun i z ⟨j,a,b⟩ => ⟨j,gave.kept _ _ a,b⟩,turn.next gave.made gave.kept same_ at_ fun _ => by simp [un],filled.skip at_ (by simp [un]) gave.kept slots⟩
+  definition := fun {m k s i d id m'} ⟨turn,filled⟩ at_ un see dis i_ run => by
     cases given : mt.provided with
     | none =>
-      obtain ⟨gave,same_⟩ := definition_names turn.made (.inr given) run
-      exact ⟨⟨_,gave.number,rfl⟩,fun i z ⟨j,a,b⟩ => ⟨j,gave.kept _ _ a,b⟩,turn.next gave.made gave.kept same_ at_ fun c => absurd given c⟩
+      obtain ⟨gave,same_,entered⟩ := definition_names turn.made (.inr given) run
+      exact ⟨⟨_,gave.number,rfl⟩,fun i z ⟨j,a,b⟩ => ⟨j,gave.kept _ _ a,b⟩,turn.next gave.made gave.kept same_ at_ fun c => absurd given c,
+        filled.enter at_ (by simp [un,see]) gave.kept native ho dis i_ gave.number entered⟩
     | some ids =>
       obtain ⟨no,left_⟩ := turn.offered ids given
       have : d = false := same (dis.symm.trans (WasmChosen.nothing_discarded no))
       subst this
-      obtain ⟨here,names_,next⟩ := definition_offered given run
+      obtain ⟨here,names_,next,entered⟩ := definition_offered given run
       rw [from_step at_,ite_eq_left (by simp [un,see])] at left_
       obtain ⟨lt,e⟩ := List.getElem?_eq_some_iff.mp here
       rw [List.drop_eq_getElem_cons lt,e] at left_
       cases left_ with | cons one rest =>
-      refine ⟨⟨_,by rw [names_]; exact one,rfl⟩,fun i z h => by unfold Says; rw [names_]; exact h,by rw [names_]; exact turn.made,by rw [names_]; exact turn.old,fun ids' given' => ?_⟩
+      have spells : Spells m'.names id.val s.«name» := by rw [names_]; exact one
+      refine ⟨⟨_,spells,rfl⟩,fun i z h => by unfold Says; rw [names_]; exact h,⟨by rw [names_]; exact turn.made,by rw [names_]; exact turn.old,fun ids' given' => ?_⟩,
+        filled.enter at_ (by simp [un,see]) (fun _ _ h => by rw [names_]; exact h) native ho dis i_ spells entered⟩
       rw [given] at given'; cases given'
       exact ⟨no,by rw [names_,next]; exact rest⟩
+
+/-- The rows of a file say in which order its definitions got in. -/
+theorem same_calls {n : bald_wasm_names.names.Names} (made : Made n) {m' : meet.Known} (names_ : m'.names = n) {o : Object} {f : Std.Usize} {l : List WasmReorder.Sym}
+    {es : List (WasmWinner.Symbol × Nat)} (rows : List.Forall₂ (WasmRows.Row (fun m : meet.Known => Spells m.names) m' o) l es) : ∀ {calls : List WasmReorder.Call},
+    List.Forall₂ (fun (e : WasmWinner.Symbol × Nat) (c : WasmReorder.Call) => Spells n c.1 e.1.«name» ∧ c.2.1 = f ∧ c.2.2.val = e.2) (es.filter fun e => !undefined e.1) calls →
+    calls.map WasmReorder.plain = l.filterMap (WasmReorder.callOf f.val) := by
+  subst names_
+  induction rows with
+  | nil => intro calls h; cases h; rfl
+  | @cons x e l es row _ ih =>
+    intro calls h
+    have def_ := row.definition
+    rw [List.filter_cons] at h
+    split at h
+    · rename_i yes
+      cases h with | cons one rest =>
+      rename_i c calls
+      rw [List.map_cons,ih rest,List.filterMap_cons]
+      have : WasmReorder.callOf f.val x = some (WasmReorder.plain c) := by
+        unfold WasmReorder.callOf WasmReorder.plain WasmWinner.row
+        rw [ite_eq_left (by rw [def_]; exact yes),made.distinct _ _ _ row.number one.1,row.index,one.2.1,one.2.2]
+      rw [this]
+    · rename_i no
+      rw [ih h,List.filterMap_cons]
+      have : WasmReorder.callOf f.val x = none := by
+        unfold WasmReorder.callOf
+        rw [ite_eq_right (by rw [def_]; exact no)]
+      rw [this]
 
 /-- **What is recorded of a file** says for each symbol that others see which name it has, by its number. Numbers stay below 2^32 in practice.
 The numbers that earlier files got stay right, and the names keep them. -/
 theorem met_exact {t t' : Syms} {mt : meet.Meeting} {m m' : meet.Known} (run : meet.record t mt m = ok (.Ok (),m',t')) {o : Object}
-    (ho : mt.objects.val[mt.object.val]? = some o) (sound : ∀ g : Nat, g ≠ mt.object.val → (WasmRows.rangeOf t g).2.val ≤ t.symbols.val.length)
+    (ho : mt.objects.val[mt.object.val]? = some o) (native : WasmWinner.Native mt.rules) (sound : ∀ g : Nat, g ≠ mt.object.val → (WasmRows.rangeOf t g).2.val ≤ t.symbols.val.length)
     (room : t.symbols.val.length + o.symbols.val.length < 2^32) (made : Made m.names) (few : m'.names.values.val.length ≤ 2^32)
     (offered : ∀ ids, mt.provided = some ids → o.comdats.val = [] ∧
       List.Forall₂ (fun z (i : Std.Usize) => Spells m.names i.val z) (definedFrom o 0) ids.val) :
     List.Forall₂ (WasmRows.Row (fun m : meet.Known => Spells m.names) m' o) (symsOf t' mt.object.val) (seenOf o) ∧
       (∀ g : Nat, g ≠ mt.object.val → symsOf t' g = symsOf t g) ∧ Made m'.names ∧ (∀ i z, Spells m.names i z → Spells m'.names i z) ∧
-      ∀ g : Nat, (WasmRows.rangeOf t' g).2.val ≤ t'.symbols.val.length := by
+      (∀ g : Nat, (WasmRows.rangeOf t' g).2.val ≤ t'.symbols.val.length) ∧
+      ∀ w', m'.slots = some w' → ∃ w, m.slots = some w ∧ ∃ calls : List WasmReorder.Call, WasmWinner.Each (WasmWinner.Records mt.objects) (WasmWinner.winnerOf w) calls (WasmWinner.winnerOf w') ∧
+        calls.map WasmReorder.plain = (symsOf t' mt.object.val).filterMap (WasmReorder.callOf mt.object.val) := by
   unfold meet.record at run
   have small : ∀ {i z}, Spells m'.names i z → i < 2^32 := fun ⟨_,h,_⟩ => Nat.lt_of_lt_of_le (List.getElem?_eq_some_iff.mp h).1 few
-  obtain ⟨rows,others,later,sound',k,turn⟩ := WasmRows.rows_exact run sound (fair m.names mt o) ⟨made,fun _ _ h => h,fun ids e => by simpa using offered ids e⟩ ho room
-  refine ⟨rows.imp fun x e row => ?_,others,turn.made,turn.old,sound'⟩
-  · obtain ⟨j,a,b⟩ := row.number
+  obtain ⟨rows,others,later,sound',turn,filled⟩ := WasmRows.rows_exact run sound (fair m mt o native ho)
+    ⟨⟨made,fun _ _ h => h,fun ids e => by simpa using offered ids e⟩,fun t' e => ⟨t',e,[],.nil,by simp⟩⟩ ho room
+  have rows : List.Forall₂ (WasmRows.Row (fun m : meet.Known => Spells m.names) m' o) (symsOf t' mt.object.val) (seenOf o) := rows.imp fun x e row => by
+    obtain ⟨j,a,b⟩ := row.number
     have lt : x.id.val < 2^32 := x.id.hBounds
     rw [Nat.mod_eq_of_lt lt,Nat.mod_eq_of_lt (small a)] at b
     exact ⟨by rw [b]; exact a,row.index,row.definition,row.weak,row.grouped⟩
+  refine ⟨rows,others,turn.made,turn.old,sound',fun w' e => ?_⟩
+  obtain ⟨w,a,calls,b,c⟩ := filled w' e
+  refine ⟨w,a,calls,b,same_calls turn.made rfl rows ?_⟩
+  rw [List.take_of_length_le (by simp)] at c
+  unfold seenOf
+  rw [List.filter_filter]
+  refine cast ?_ c
+  congr 2
+  funext e
+  exact Bool.and_comm _ _
 
 #print axioms fair
 #print axioms met_exact
