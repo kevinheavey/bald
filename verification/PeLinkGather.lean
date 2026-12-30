@@ -234,7 +234,7 @@ group until that gives nothing more. A name that is still missing afterwards is 
 def bfdSearch : Search (Resolved × HashSet (String × Nat)) Candidate where
   wants | (r,loaded), x => x.whole || !loaded.contains x.id && x.names.any fun name =>
     -- Unlike LLD, it takes a definition from a library over the fallback of a weak external.
-    let open_ := fun name => (r.table.find? name).any fun g => g.chosen.all (·.claim matches .fallback ..) && g.strict
+    let open_ := fun name => ((r.table.find? name).any fun g => g.chosen.all (·.claim matches .fallback ..) && g.strict) && !r.headed name
     open_ name || name.startsWith "__imp_" && open_ (name.drop 6).toString && !(r.table.find? name).any (·.chosen.isSome)
   load | (r,loaded), x => return (← r.load x.file,loaded.insert x.id)
 
@@ -246,11 +246,11 @@ private def grouped (all : List (List α)) (now : Option (List α)) : List (α �
     | none => grouped ([x]::all) none rest
   | .inr open_ :: rest => grouped (match now with | some g => g.reverse::all | none => all) (if open_ then some [] else none) rest
 
-/-- Load the linker's own files, the first with its names. GNU ld asks libraries for the lists of constructors and corrections that it makes
-itself, but not for `__ImageBase`. -/
+/-- Load the linker's own files, the first without its names. GNU ld asks libraries for the lists of constructors and corrections that it makes
+itself, but not for `Resolved.headers`. -/
 def ownBfd (r : Resolved) : List ObjectFile → Result Resolved
   | [] => .ok r
-  | o::more => do more.foldlM (fun r o => r.load (.object o)) (← r.begin o Resolved.lists.contains)
+  | o::more => do more.foldlM (fun r o => r.load (.object o)) (← r.begin o)
 
 /-- Let the linker's own lists count, when all files are read. -/
 def finishOwn (r : Resolved) : Result Resolved :=

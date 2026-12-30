@@ -190,6 +190,8 @@ private theorem extend_table : ∀ {fuel : Nat} {p q : Prepared}, extend fuel p 
       · cases h; rfl
       · have := extend_table h; exact this
 
+private theorem idle_table (p : Prepared) : (sendIdle p).resolved.table = p.resolved.table := by unfold sendIdle; split <;> rfl
+
 private theorem places_same (j : Job) (gs : List Group) (x : Plan) :
     (placeGroups j x gs).job = x.job ∧ (placeGroups j x gs).resolved = x.resolved := by
   unfold placeGroups
@@ -262,7 +264,7 @@ theorem link_exact {style : Style} {searches args : List String} {files : Files}
   cases h
   have table := prepare_table (lift_run.mp hp)
   have same := arrange_same (lift_run.mp hx)
-  refine ⟨g.resolved,x,_,b,more,rfl,⟨gather_built hg,missing_none table.2,by rw [same.2,extend_table (lift_run.mp hp')]; exact table.1,v,r,facts⟩,fun l hl => ?_⟩
+  refine ⟨g.resolved,x,_,b,more,rfl,⟨gather_built hg,missing_none table.2,by rw [same.2,extend_table (lift_run.mp hp'),idle_table]; exact table.1,v,r,facts⟩,fun l hl => ?_⟩
   have hm := lift_run.mp hm
   unfold implib at hm
   split at hm

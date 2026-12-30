@@ -201,10 +201,20 @@ def load (r : Resolved) : Input → Result Resolved
   | .other path reason => .error s!"{path}: {reason}"
   | .archive path .. => .error s!"{path}: a library inside another library"
 
-/-- Names that always mean what the linker makes. They are lists that it has to know. For the others a definition in a file counts. -/
+/-- Names that always mean what the linker makes. They are lists that it has to know. For the others a definition in a file counts, but
+see `headers`. -/
 def lists : List String :=
   ["__CTOR_LIST__","___CTOR_LIST__","__DTOR_LIST__","___DTOR_LIST__","__RUNTIME_PSEUDO_RELOC_LIST__","___RUNTIME_PSEUDO_RELOC_LIST__",
    "__RUNTIME_PSEUDO_RELOC_LIST_END__","___RUNTIME_PSEUDO_RELOC_LIST_END__"]
+
+/-- GNU ld also has these before it reads any file, so they mean its own and it asks no library for them. -/
+def headers : List String := ["__ImageBase","___ImageBase","__image_base__"]
+
+/-- Whether the linker's own file has one of `headers`, which is spelled differently on i386. -/
+def headed (r : Resolved) (name : String) : Bool :=
+  headers.contains name && r.files[0]?.any fun
+    | .object o => o.symbols.any (·.name == name)
+    | .import _ => false
 
 /-- Take the linker's own file into the link, without these of its names. Libraries are asked for them all the same, and files can define them. -/
 def begin (r : Resolved) (o : ObjectFile) (late : String → Bool := fun _ => true) : Result Resolved := do
@@ -212,12 +222,12 @@ def begin (r : Resolved) (o : ObjectFile) (late : String → Bool := fun _ => tr
   return {r with table := ← r.table.add r.join {s with offers := s.offers.filter (!late ·.name)}, files := r.files.push (.object o), own := true}
 
 /-- What the linker's file, which is the first, says of a name. -/
-def give (x : Offer Claim) (g : Global Claim) : Result (Global Claim) :=
-  .ok (if g.chosen.isNone || lists.contains x.name then {g with chosen := some ⟨0,x.symbol,x.claim⟩} else g)
+def give (rule : WeakRule) (x : Offer Claim) (g : Global Claim) : Result (Global Claim) :=
+  .ok (if g.chosen.isNone || (lists.contains x.name || rule == .first && headers.contains x.name) then {g with chosen := some ⟨0,x.symbol,x.claim⟩} else g)
 
 /-- Give the linker's own file its names, when all others are read. -/
 def finish (r : Resolved) (o : ObjectFile) : Result Resolved := do
-  return {r with table := ← (o.summary {}).offers.toList.foldlM (fun t x => t.put x.name (give x)) r.table}
+  return {r with table := ← (o.summary {}).offers.toList.foldlM (fun t x => t.put x.name (give r.weaks x)) r.table}
 
 end Resolved
 

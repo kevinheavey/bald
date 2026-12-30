@@ -372,7 +372,7 @@ def shared(work, machine):
 
 # Functions for `--kill-at` in the order of the file, the names that a definition file lists, and the exports of LLD and of GNU ld with their functions.
 # LLD goes by the order of the list, and GNU ld by that of the whole names. For definitions that nobody listed LLD has the order of a hash table, so
-# there is only one with each name.
+# the claim is not about LLD's rules if there are two with one name.
 CUT = {
     "listed": ("_z@4 _z@8 _x@4 _x _third", "z@8 z@4 x@4 x third", {"z": "_z@8", "x": "_x@4", "third": "_third"}, {"z": "_z@4", "x": "_x", "third": "_third"}),
     "turned": ("_z@4 _z@8 _x@4 _x @z@4 _third", "x x@4 z@4 z@8 @z@4 third", {"z": "_z@4", "x": "_x", "third": "_third"}, {"z": "@z@4", "x": "_x", "third": "_third"}),
@@ -395,8 +395,7 @@ def cut(item):
         (work / "all.def").write_text("EXPORTS\n" + "\n".join(listed.split()) + "\n")
         args.append("all.def")
     makers = [("bald", "ld.lld", BALD / "ld.lld"), ("lean", "ld.lld", LEAN / "PeLinkMain"), ("bald", "ld", BALD / "ld"), ("lean", "ld", LEAN / "PeLinkMain")]
-    if wanted[0]:
-        makers.append(("lld", "ld.lld", LLD / "ld.lld"))
+    makers.append(("lld", "ld.lld", LLD / "ld.lld"))
     # GNU ld leaves some names twice if more than two are the same.
     if (gnu := shutil.which(MACHINES["x86"][2])) and "turned" not in what:
         makers.append(("GNU", "ld", gnu))
@@ -406,7 +405,8 @@ def cut(item):
         program.symlink_to(Path(linker).resolve())
         subprocess.run([program, *args], cwd=work, check=True, env={**os.environ, "BALD_CACHE": "0"}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         where = f"{name} as {called}, names that --kill-at cuts, {what}"
-        if (found := verdict(work, "out.dll", called, args)) != "right":
+        tied = called == "ld.lld" and not wanted[0]
+        if (found := verdict(work, "out.dll", called, args)) != ("outside" if tied else "right"):
             ERRORS.append(f"{where}: {found}")
         data = (work / "out.dll").read_bytes()
         exports = exported(data)
@@ -414,6 +414,8 @@ def cut(item):
         expected = wanted[called == "ld"] or {"z": "_z@4", "third": "_third"}
         if name != "lld" and {n: functions[i] for n, i in numbers.items()} != expected:
             ERRORS.append(f"{where}: exports {numbers}")
+        if tied:
+            continue
         # A name must not lead to a third function, and must be there. GNU ld writes a checksum, and zero stands for none.
         checksum = struct.unpack_from("<I", data, 0x3C)[0] + 88
         cell, third = exports["z"][0], exports["third"][0]
@@ -429,14 +431,19 @@ def cut(item):
                 ERRORS.append(f"{where}, an export that {change}: {lost}")
 
 
+def sections(data):
+    """The size, address, stored size and position of each section."""
+    pe = struct.unpack_from("<I", data, 0x3C)[0]
+    count, size = struct.unpack_from("<H", data, pe + 6)[0], struct.unpack_from("<H", data, pe + 20)[0]
+    return [struct.unpack_from("<4I", data, pe + 24 + size + 40 * k + 8) for k in range(count)]
+
+
 def exported(data):
     """The names that a file exports, each with the places in the file of its address and of what it leads to."""
     pe = struct.unpack_from("<I", data, 0x3C)[0]
-    count, size = struct.unpack_from("<H", data, pe + 6)[0], struct.unpack_from("<H", data, pe + 20)[0]
-    sections = [struct.unpack_from("<4I", data, pe + 24 + size + 40 * k + 8) for k in range(count)]
 
     def at(rva):
-        return next(rva - start + raw for length, start, _, raw in sections if start <= rva < start + length)
+        return next((rva - start + raw for length, start, _, raw in sections(data) if start <= rva < start + length), None)
 
     directories = pe + 24 + (112 if struct.unpack_from("<H", data, pe + 24)[0] == 0x20B else 96)
     names, addresses, listed, ordinals = struct.unpack_from("<4I", data, at(struct.unpack_from("<I", data, directories)[0]) + 24)
@@ -572,12 +579,15 @@ OWN = [("ld.lld", "x64", n) for n in ("__ImageBase", "__image_base__", "__CTOR_L
 OWN += [("ld.lld", "x86", n) for n in ("___ImageBase", "___CTOR_LIST__", "___RUNTIME_PSEUDO_RELOC_LIST__")]
 OWN += [("ld", "x64", n) for n in ("__CTOR_LIST__", "__DTOR_LIST__", "__RUNTIME_PSEUDO_RELOC_LIST__", "__RUNTIME_PSEUDO_RELOC_LIST_END__")]
 OWN += [("ld", "x86", n) for n in ("___CTOR_LIST__", "___DTOR_LIST__", "___RUNTIME_PSEUDO_RELOC_LIST__")]
+# GNU ld has these before it reads any file.
+OWN += [("ld", *item) for item in (("x64", "__ImageBase"), ("x64", "__image_base__"), ("x86", "___ImageBase"), ("x86", "__image_base__"))]
 OWN += [("lld-link", "x64", n) for n in ("__ImageBase", "__guard_flags", "__guard_fids_table", "__enclave_config")]
 OWN += [("lld-link", "x86", n) for n in ("___ImageBase", "___guard_flags", "___safe_se_handler_table", "___safe_se_handler_count")]
 
 
 def owned(item):
-    """A file defines a name that the linker defines too. It is loaded from a library for it, and one of the two counts."""
+    """A file defines a name that the linker defines too. It is loaded from a library for it, unless the name is one of GNU ld's for the headers, and
+    one of the two counts."""
     root, (called, machine, name) = item
     work = root / f"{called}-{machine}-{name}"
     work.mkdir()
@@ -585,18 +595,20 @@ def owned(item):
     target = f"--target={MACHINES[machine][0]}-{'w64-mingw32' if gnu else 'pc-windows-msvc'}"
     start = "start" if wide else "_start"
     constructor = f'.section .ctors,"dw"\n.{"quad" if wide else "long"} {start}\n' if gnu else ""
-    # Startup code uses both ends of the list of corrections, and the claim finds one by the other.
+    # Startup code uses both ends of the list of corrections. Other code can use only one.
     ends = ("LIST__", "LIST_END__")
-    used = [name, name.replace(*(ends if ends[0] in name else ends[::-1]))] if "PSEUDO" in name else [name]
-    loads = "\n ".join(f"movabsq ${n}, %rax" if wide else f"movl ${n}, %eax" for n in used)
-    (work / "main.s").write_text(f".globl {start}\n.text\n{start}: {loads}\n ret\n")
+    other = [name.replace(*(ends if ends[0] in name else ends[::-1]))] if "PSEUDO" in name else []
+    for file, used in {"main": [name], "both": [name, *other]}.items():
+        loads = "\n ".join(f"movabsq ${n}, %rax" if wide else f"movl ${n}, %eax" for n in used)
+        (work / f"{file}.s").write_text(f".globl {start}\n.text\n{start}: {loads}\n ret\n")
     (work / "member.s").write_text(f".globl {name}\n.data\n{name}: .quad 0x1122334455667788\n{constructor}")
-    for file in ("main", "member"):
+    for file in ("main", "both", "member"):
         run(CLANG, target, "-c", f"{file}.s", "-o", f"{file}.o", where=work)
     run(AR, "rcs", "member.lib", "member.o", where=work)
-    for given in ("member.lib", "member.o"):
+    for main, given in itertools.product(("main", "both") if other else ("main",), ("member.lib", "member.o")):
         args = (["-m", MACHINES[machine][1], "-e", start, "-o", "out.exe"] if gnu else
-                ["/entry:start", "/subsystem:console", "/safeseh:no", "/out:out.exe"]) + ["main.o", given]
+                ["/entry:start", "/subsystem:console", "/safeseh:no", "/out:out.exe"]) + [f"{main}.o", given]
+        loaded = given == "member.o" or not (called == "ld" and re.search("(?i)image_?base", name))
         for maker, linker in (("other", Path(shutil.which(MACHINES[machine][2])) if called == "ld" else LLD / called), ("bald", BALD / called), ("lean", LEAN / "PeLinkMain")):
             program = work / maker / called
             program.parent.mkdir(exist_ok=True)
@@ -606,10 +618,67 @@ def owned(item):
             made = subprocess.run([program, *args], cwd=work, env={**os.environ, "BALD_CACHE": "0"}, text=True, stdout=subprocess.PIPE,
                                   stderr=subprocess.STDOUT)
             result = verdict(work, "out.exe", called, args) if made.returncode == 0 else f"refused: {made.stdout.strip()}"
-            if result == "right" and bytes.fromhex("8877665544332211") not in (work / "out.exe").read_bytes():
-                result = "without the file"
+            if result == "right" and (bytes.fromhex("8877665544332211") in (work / "out.exe").read_bytes()) != loaded:
+                result = "without the file" if loaded else "with the file"
             if result != "right":
                 ERRORS.append(f"{maker} as {called} {machine}, {name} in {given}: {result}")
+
+
+def scripted(work, item):
+    """A file defines a name that the linker gives a value, the bounds of sections or what the headers say. That value counts, and the claim is not about
+    such a link. LLD has only four of these names."""
+    called, name = item
+    (work / "main.s").write_text(f".globl start\n.text\nstart: movabsq ${name}, %rax\n ret\n.data\n.quad 5\n.bss\n.quad 0\n")
+    (work / "member.s").write_text(f'.globl {name}\n.section .own,"dw"\n{name}: .quad 0x1122334455667788\n')
+    for file in ("main", "member"):
+        run(CLANG, "--target=x86_64-w64-mingw32", "-c", f"{file}.s", "-o", f"{file}.o", where=work)
+    args = ["-m", "i386pep", "-e", "start", "-o", "out.exe", "main.o", "member.o"]
+    makers = {"theirs": Path(shutil.which(MACHINES["x64"][2])) if called == "ld" else LLD / called, "bald": BALD / called}
+    values, own = {}, re.fullmatch("__(data|bss)_(start|end)__", name)
+    for maker, linker in makers.items():
+        (work / maker).mkdir()
+        (work / maker / called).symlink_to(linker.resolve())
+        run(work / maker / called, *args, where=work)
+        found, expected = verdict(work, "out.exe", called, args), "outside" if called == "ld" or own else "right"
+        made = (work / "out.exe").read_bytes()
+        code = made.index(b"\x48\xb8", 0x200) + 2
+        values[maker] = int.from_bytes(made[code:code + 8], "little")
+        mine = 0x140000000 + next(start for length, start, _, raw in sections(made) if made[raw:raw + 8] == bytes.fromhex("8877665544332211"))
+        if (values[maker] == mine) != (expected == "right"):
+            ERRORS.append(f"{maker} as {called}, a file with {name}: means {values[maker]:#x}, and the file has it at {mine:#x}")
+        if found != expected:
+            ERRORS.append(f"{maker} as {called}, a file with {name}: {found}")
+
+
+# How a DLL gets the absolute symbol `number`, whether it is above the base, and who then exports it. The others don't have it, or refuse.
+NUMBERS = [(called, machine, how, value) for called in ("ld", "ld.lld") for machine in ("x64", "x86") for how in ("all", "listed") for value in (0x55, 0x10055555)]
+
+
+def number(work, item):
+    """A DLL exports an absolute symbol, whose value moves with the DLL then. The claim leaves that out, and still asks for all other DLLs."""
+    called, machine, how, value = item
+    decorated = "_" if machine == "x86" else ""
+    (work / "a.s").write_text(f".globl {decorated}start, {decorated}number, {decorated}other\n.set {decorated}number, {value}\n.text\n{decorated}start: ret\n{decorated}other: ret\n")
+    run(CLANG, f"--target={MACHINES[machine][0]}-w64-mingw32", "-c", "a.s", "-o", "a.o", where=work)
+    (work / "a.def").write_text("EXPORTS\n number\n other\n")
+    args = ["-m", MACHINES[machine][1], "--shared", "-e", f"{decorated}start", "--image-base", "0x10000000", "-o", "out.dll", "a.o", *(["a.def"] if how == "listed" else [])]
+    reachable = value >= 0x10000000 or machine == "x86"
+    names = {}
+    for maker, linker in {"theirs": shutil.which(MACHINES[machine][2]) if called == "ld" else LLD / called, "bald": BALD / called, "lean": LEAN / "PeLinkMain"}.items():
+        (work / maker).mkdir()
+        (work / maker / called).symlink_to(Path(linker).resolve())
+        made = subprocess.run([work / maker / called, *args], cwd=work, env={**os.environ, "BALD_CACHE": "0"}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if made.returncode:
+            names[maker] = "refused"
+            continue
+        names[maker] = set(exported((work / "out.dll").read_bytes()))
+        found = verdict(work, "out.dll", called, args)
+        expected = "outside" if reachable and (how == "listed" or called == "ld") else "right"
+        # GNU ld exports a number below the base too, as an address before the DLL.
+        if found != expected and not (maker == "theirs" and not reachable):
+            ERRORS.append(f"{maker} as {called} {machine}, an exported number {value:#x}, {how}: {found} instead of {expected}")
+    if reachable and names["bald"] != names["theirs"] or how == "all" and not isinstance(names["bald"], set):
+        ERRORS.append(f"{called} {machine}, an exported number {value:#x}, {how}: {names}")
 
 
 # What the files say about libraries, and whether `f` is found in `x.lib`. A ban counts from where it stands.
@@ -1038,6 +1107,13 @@ def main():
             (root / f"resources{i}").mkdir()
             resources(root / f"resources{i}", what)
         (root / "own").mkdir()
+        for i, what in enumerate(NUMBERS):
+            (root / f"number{i}").mkdir()
+            number(root / f"number{i}", what)
+        for called in ("ld", "ld.lld"):
+            for name in ("__bss_start__", "__data_end__", "__subsystem__", "__section_alignment__", "__dll__"):
+                (root / f"scripted-{called}-{name}").mkdir()
+                scripted(root / f"scripted-{called}-{name}", (called, name))
         (root / "copies").mkdir()
         with ThreadPoolExecutor(os.cpu_count()) as pool:
             list(pool.map(copies, ((root / "copies", i, kinds, extra, gnu) for gnu in (False, True) for i, (kinds, extra) in enumerate(copied()))))

@@ -54,6 +54,11 @@ The claim is about commands that [the checker](pe-link-meaning.md) can read, for
 - **All rules, x64:** a direct call or jump goes to a name that a file defines as the number zero, and the image is too far away for that (its base is 2 GiB or more). LLD,
   GNU ld and Bald all write the low 32 bits of the distance, and the call goes nowhere useful. The Lean linker refuses. Any other field that can't hold its value is an error. The check doesn't
   know which sections stay, so a link is also outside if `--gc-sections` drops the call. No program of the corpus and no random link has such a call.
+- **Exports of plain numbers** (`Gathered.anchored`): an export table only has addresses, which move with the DLL, so the number is right only as long as the DLL stays at its base. That
+  concerns exports that were asked for, and under the name `ld` [those that nobody asked for](#exports-that-are-asked-for-twice). Numbers below the base are not left out, except on i386, where addresses wrap around.
+- **Names that the linker sets** (`Gathered.taken`): a file defines one of `__data_start__`, `__data_end__`, `__bss_start__` and `__bss_end__`, or for `ld` another bound of its script (`__IAT_start__`,
+  `___tls_start__`, `___crt_xc_start__`) or a value of its headers (`__subsystem__`, `__dll__`). LLD, GNU ld and Bald let their own value count, and the Lean linker has none.
+- **LLD's rules, `--kill-at`** (`Gathered.tied`): two definitions that nobody asked for get one name. LLD takes the one that its hash table has first, Bald and the Lean linker go by the names.
 
 Not covered, because the checker refuses to read them: `/guard`, `.res` files, LTO, `/force`, `-r`, linker scripts and other options
 that it does not know. Also outside, because `Right` says nothing about them:
@@ -80,10 +85,13 @@ Bald takes after the linker whose name it has.
 
 **Names that the linker defines.** For LLD and Bald these don't count as defined while files are loaded, so a library is asked for `__CTOR_LIST__` or `__ImageBase`
 too. Its member can bring other things, such as a constructor. A definition in a file is no duplicate and counts instead of the linker's. Only the lists that
-`ld.lld` makes (`Resolved.lists`) always mean its own. `owned` in [pe_link_claim.py](../verification/pe_link_claim.py) checks this.
+`ld.lld` makes (`Resolved.lists`) and [the bounds of `.data` and `.bss`](#which-links) always mean its own. `owned` in [pe_link_claim.py](../verification/pe_link_claim.py) checks this.
 
-GNU `ld` asks libraries for its lists too, and its own count, but not for `__ImageBase` and what else its script defines (`ownBfd`). A file that defines `__ImageBase` for `ld` is refused as a
-duplicate, where GNU `ld` lets its own count without a word. Bald, called as `ld`, asks libraries for these names too and lets the file's definition count, so the claim refuses such a link.
+GNU `ld` asks libraries for its lists and the bounds of its script too, but not for `__ImageBase`, `__image_base__` and the other names for the headers, which it has before it reads any file
+(`Resolved.headers`). Its own value counts for all of these without a word, whatever a file defines. Two files that define one of them are still a duplicate. `--defsym` can only change names
+for the headers. Until 2026-12-30 Bald as `ld` asked libraries for all of them and let the file's definition count, and the claim refused a file that defines `__ImageBase`. `owned` and `scripted`
+in pe_link_claim.py and `names_of_the_linker_replace_the_ones_of_files` in [mingw_gnu.rs](../crates/bald/tests/pe/mingw_gnu.rs) check it now. If the image has no `.bss` for `__bss_start__`,
+GNU `ld` refuses the link, and Bald takes the file's definition. On i386 LLD gives `__bss_start__` and the other three a value too, though C code there means `___bss_start__`. Bald doesn't do that.
 
 **Default libraries.** A `/nodefaultlib:NAME` in an object counts from where it stands: a library that an earlier file or word has asked for is read all the same
 (`ObjectFile.libraries`, checked by `banned` in [pe_link_claim.py](../verification/pe_link_claim.py)). On the command line it counts for the whole link.
@@ -118,17 +126,19 @@ If options, definition files and objects ask for several exports by one name, on
     library.
   - LLD exports everything that members of `--whole-archive` libraries define, also of the runtime.
   - `--exclude-libs` is GNU `ld`'s alone. It takes exact file names, or `ALL` in upper or lower case. Only GNU `ld` splits `--exclude-symbols` at colons.
-  - **Absolute symbols** are not exported. GNU `ld` exports them, with an address that is their value only if the DLL stays at its base. The claim calls such a file wrong. Bald as `ld`
-    [leaves out those whose value is no address of the DLL](compatibility.md#dlls-and-exports), but exports the others as GNU `ld` does: all on i386, where addresses wrap around, and on x64 those
-    above a base below 4 GiB. The claim calls these files of Bald wrong too.
+  - **Absolute symbols:** LLD doesn't export them. GNU `ld` does, with an address that is their value only if the DLL stays at its base. Bald as `ld`
+    [leaves out those whose value is no address of the DLL](compatibility.md#dlls-and-exports), and exports the others as GNU `ld` does: all on i386, where addresses wrap around, and on x64 those
+    above a base below 4 GiB. No choice is right for these, so [the claim leaves such links out](#which-links), which `number` in pe_link_claim.py tests. It calls GNU `ld`'s file wrong if the value is no
+    address of the DLL. Until 2026-12-30 it called the others wrong too.
   - Bald leaves out names like `__os_arm64x_…`, which linkers define for ARM64EC. LLD exports them, so the claim calls its file wrong if a program has such a name.
 
   The claim had the first three wrong until 2026-12-30, and Bald the ones of GNU `ld`. `shared` in pe_link_claim.py now compares GNU `ld`, LLD, Bald and the Lean linker on every name that the rules
   know and on names like them.
 - **`--kill-at`** cuts names (`cut`), and several exports can then get one name, such as `f@4` and `f@8`. **LLD** cuts at the first `@` before it merges the requests, and only on
   i386. **GNU `ld`** cuts at the last `@` for every machine, after merging. It exports the first by the spelling of the names before, so `x` counts and not `x@4`. The claim uses
-  this order for LLD's definitions that nobody named too (`cutNamed`). LLD's own order there is that of a hash table, so **the claim can call LLD's file wrong if two such
-  functions share a name**. GNU `ld` leaves some names twice if three or more are the same, which the claim refuses. It also joins their numbers and flags, which the claim and Bald don't do.
+  this order for LLD's definitions that nobody named too (`cutNamed`). LLD's own order there is that of a hash table, so [the claim leaves a link out if two such
+  functions share a name](#which-links). GNU `ld` leaves some names twice if three or more are the same, which the claim refuses. It also joins their numbers and flags: `f@4 @5` and `f@8 @7`
+  become `f @7` for the function `f@4`. **Bald and the claim keep `f @5`**, a mistake that is left.
   Names of C++ stay whole, although LLD cuts them. Until 2026-12-30 the claim let a plain name win with LLD, always cut at the first `@`, and asked for every one of several definitions with
   one name, which no file can have. Bald went by the order of a hash table. `cut` in [pe_link_claim.py](../verification/pe_link_claim.py) tests this.
 - **The DLL's name** in the export table is that of the file. Only GNU `ld` takes the one after `LIBRARY`, if both are given.
@@ -142,8 +152,11 @@ of its reach. LLD, GNU ld and Bald write the low 32 bits of the distance, and `F
 isn't part of the claim. `lea` and `mov` of the name must still hold the right value, since the test of the address depends on it. The Lean linker follows the same rule (`Plan.rule`).
 Whether something defines `f` counts for the whole link. GNU `ld` doesn't take a weak definition for a weak reference that comes first, so then even the file with the definition calls null.
 Bald refused that until 2026-12-30.
-If a file defines the name as zero, the call could run, so [the claim leaves such a link out](#which-links). On ARM64, LLD and Bald send such a call through a stub, which the claim refuses. Clang doesn't write
-such calls, and no ARM64 GCC was at hand to see what it does. On i386 every distance fits.
+If a file defines the name as zero, the call could run, so [the claim leaves such a link out](#which-links). On i386 every distance fits.
+
+On ARM64, LLD and Bald send such a call to a stub. Bald's jumps to address zero. LLD's has an `adrp`, whose distance LLD cuts to 8 GiB, so for the base 0x140000000 it would jump to 0x200000000.
+The claim accepts a call to either stub (`Output.quits`), and still wants the right kind of instruction. A call that reaches address zero can go there directly. The Lean linker adds Bald's stub
+(`ObjectFile.sendIdle`). Until 2026-12-30 it and the claim refused these links. `far_calls` in pe_link_meaning.py tests them. Clang doesn't write such calls, and no ARM64 GCC was at hand to see what it does.
 
 ### Where linkers leave something out
 
@@ -517,8 +530,8 @@ and the width, no field twice, and its two names lead to it.
 
 - [CorrectionRows](../verification/aeneas/CorrectionRows.lean) proves that [`write_corrections`](../crates/bald-pe-fast-reloc/src/corrections.rs) writes the version of the format and then all of its rows in order.
   `corrections_read` in PeLinkRebase proves that the startup code reads those words back as the rows.
-- `Link.Made` finds the list only if the program uses both of its names, `__RUNTIME_PSEUDO_RELOC_LIST__` and `__RUNTIME_PSEUDO_RELOC_LIST_END__`. A file whose code uses one of them alone is called wrong,
-  whoever linked it. MinGW's startup code uses both.
+- `Link.Made` finds the list if the program uses both of its names, `__RUNTIME_PSEUDO_RELOC_LIST__` and `__RUNTIME_PSEUDO_RELOC_LIST_END__`, as MinGW's startup code does. A program that uses only one can't go
+  through the list, so then there must be nothing to correct. Until 2026-12-30 the claim called every such file wrong. `owned` in pe_link_claim.py has programs with one name and with both.
 - Not proved: that `reserve` and `write` of [`bald_pe_pseudo_reloc::Table`](../crates/bald-pe-pseudo-reloc/src/lib.rs) give it each use once, with the right slot and address.
 
 ### Exception rows

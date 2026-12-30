@@ -827,7 +827,42 @@ ret
             # The address itself has to be right.
             expect(work, f"{name} by {linker} for an address", False, "app.exe", [*args[:-1], "address.o"], "ld.lld")
             count += 4
-    return f"weak calls: {count} changes rejected"
+    return f"weak calls: {count + far_calls(work)} changes rejected"
+
+
+def far_calls(work):
+    """On ARM64 such a call goes to a jump to address zero, each linker's own."""
+    (work / "far.s").write_text(".globl start\n.text\nstart: bl f\n b f\n ret\n.weak f\n")
+    (work / "far-zero.s").write_text(".globl f\n.set f, 0\n")
+    for name in "far", "far-zero":
+        run(CLANG, "--target=aarch64-w64-windows-gnu", "-c", f"{name}.s", "-o", f"{name}.o", where=work)
+    count = 0
+    (work / "lean").mkdir()
+    (work / "lean/ld.lld").symlink_to(REPLAY.with_name("PeLinkMain"))
+    for linker, link in {**{linker: path.with_name("ld.lld") for linker, path in LINKERS.items()}, "Lean": work / "lean/ld.lld"}.items():
+        for base in "0x140000000", "0x180000000", "0x10000000", "0x10000":
+            args = ["-m", "arm64pe", "-e", "start", "--image-base", base, "-o", "app.exe", "far.o"]
+            run(link, *args, where=work, env={**os.environ, "BALD_CACHE": "0"})
+            expect(work, f"calls on ARM64 at {base} by {linker}", True, "app.exe", args, "ld.lld")
+            image = Image(work / "app.exe")
+            _, start, size, _ = image.sections[".text"]
+            jump = image.raw.find((0xD61F0200).to_bytes(4, "little"), start, start + size)
+            changes = {"another place": (start, 1), "another return": (start, 1 << 31)}
+            if jump >= 0:
+                changes |= {"another jump": (jump, 1 << 5), "another address": (jump - 8, 1 << 5), "another register": (jump - 4, 1)}
+            elif base != "0x10000":
+                ERRORS.append(f"{work.name}: no jump by {linker} at {base}")
+            for change, (at, bit) in changes.items():
+                raw = bytearray(image.raw)
+                raw[at:at + 4] = (int.from_bytes(raw[at:at + 4], "little") ^ bit).to_bytes(4, "little")
+                (work / "bad.exe").write_bytes(raw)
+                expect(work, f"calls on ARM64 at {base} by {linker} with {change}", False, "bad.exe", args, "ld.lld")
+                count += 1
+            # With a definition the call can run.
+            if base == "0x140000000":
+                expect(work, f"calls on ARM64 by {linker} of a defined zero", False, "app.exe", [*args, "far-zero.o"], "ld.lld")
+                count += 1
+    return count
 
 
 # Sections of tables that nothing refers to, and whether GNU ld's scripts keep them (`KEEP`).

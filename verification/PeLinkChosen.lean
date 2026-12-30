@@ -179,8 +179,8 @@ theorem load_weighs {r t : Resolved} {x : Input} {n : String} (ih : r.Silent n �
     rfl
 
 /-- The linker's own names change no other. -/
-theorem gives_same {n : String} : ∀ {xs : List (Offer Claim)} {t u : Table Claim}, xs.filter (·.name == n) = [] → t.Exact →
-    xs.foldlM (fun t x => t.put x.name (Resolved.give x)) t = .ok u →
+theorem gives_same {how : WeakRule} {n : String} : ∀ {xs : List (Offer Claim)} {t u : Table Claim}, xs.filter (·.name == n) = [] → t.Exact →
+    xs.foldlM (fun t x => t.put x.name (Resolved.give how x)) t = .ok u →
     u.Exact ∧ u.files = t.files ∧ (u.find? n).bind (·.chosen) = (t.find? n).bind (·.chosen)
   | [], _, _, _, exact_, ok => by cases ok; exact ⟨exact_,rfl,rfl⟩
   | x::xs, t, u, none_, exact_, ok => by

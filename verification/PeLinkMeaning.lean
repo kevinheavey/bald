@@ -187,6 +187,16 @@ def hop (a : Nat) : Option Nat :=
         x.number? (a+8) 4 == some 0xd61f0200 then x.pair a .add else none
   | _ => if x.runs a 5 && x.number? a 1 == some 0xe9 then x.follow (a+1) else none
 
+/-- Whether code only jumps to address zero of the process. An `adrp` holds a distance modulo 8 GiB, and LLD cuts one that doesn't fit. -/
+def quits (a : Nat) : Bool :=
+  x.view.machine == .arm64 && x.runs a 12 && x.number? (a+8) 4 == some 0xd61f0200 &&
+    -- `movz x16, #0; movk x16, #0, lsl #16; br x16`
+    (x.number? a 4 == some 0xd2800010 && x.number? (a+4) 4 == some 0xf2a00010 ||
+    -- `adrp x16; add x16, x16; br x16`
+    x.instruction a 0x9f00001f == some 0x90000010 && x.instruction (a+4) 0xffc003ff == some 0x91000210 &&
+      (x.number? a 4).any fun hi => (x.number? (a+4) 4).any fun lo =>
+        (((x.view.base+a : Nat) : Int)/4096*4096+Reloc.Field.read .adr hi*4096+Reloc.Field.read .add lo)%2^33 == 0)
+
 /-- Where a function that only jumps through a slot finds it. -/
 def through (a : Nat) : Option Nat :=
   match x.view.machine with
@@ -431,7 +441,8 @@ def Field.calls? (x : Output) (a : Nat) (f : Field) : Option Nat :=
 /-- The value `w` of a field is what the relocation asks for. A branch may also
 go to a jump that leads there. If the relocation asks for the jump to a function that was
 moved, as pointers do, a call may go to the function itself. A program never makes a direct call to a
-weak name that nothing defines, since address zero is out of its reach. All linkers cut the distance to 32 bits. -/
+weak name that nothing defines, since address zero is out of its reach. All linkers cut the distance to 32 bits, or on ARM64 send it to a
+jump that would lead there. -/
 def Field.Holds (x : Output) (a : Nat) (f : Field) (w : Nat) : Prop :=
   (f.rule.apply ⟨x.view.base,a+f.offset⟩ f.target f.addend f.old).toOption = some w ∨
     (f.rule = ⟨.relative 0,.branch26⟩ ∧ f.rule.field.rest w = f.rule.field.rest f.old ∧
@@ -442,9 +453,12 @@ def Field.Holds (x : Output) (a : Nat) (f : Field) (w : Nat) : Prop :=
       ((f.calls? x a).any fun n =>
         (x.hop f.target.rva.toNat).map Int.ofNat == some (((a+f.offset : Nat) : Int)+n+f.rule.field.read w)) = true) ∨
     (f.absent = true ∧ f.target.absolute = true ∧ f.target.rva = -(x.view.base : Int) ∧ f.calls? x a = some 4 ∧
-      ((⟨.relative 4,.bytes 4 .wrap⟩ : Reloc.Rule).apply ⟨x.view.base,a+f.offset⟩ f.target f.addend f.old).toOption = some w)
+      ((⟨.relative 4,.bytes 4 .wrap⟩ : Reloc.Rule).apply ⟨x.view.base,a+f.offset⟩ f.target f.addend f.old).toOption = some w) ∨
+    (f.absent = true ∧ f.target.absolute = true ∧ f.target.rva = -(x.view.base : Int) ∧ f.rule = ⟨.relative 0,.branch26⟩ ∧
+      f.rule.field.read f.old+f.addend = 0 ∧ f.rule.field.rest w = f.rule.field.rest f.old ∧
+      0 ≤ ((a+f.offset : Nat) : Int)+f.rule.field.read w ∧ x.quits (((a+f.offset : Nat) : Int)+f.rule.field.read w).toNat = true)
 
-instance (x : Output) (a : Nat) (f : Field) (w : Nat) : Decidable (f.Holds x a w) := inferInstanceAs (Decidable (_ ∨ _ ∨ _ ∨ _))
+instance (x : Output) (a : Nat) (f : Field) (w : Nat) : Decidable (f.Holds x a w) := inferInstanceAs (Decidable (_ ∨ _ ∨ _ ∨ _ ∨ _))
 
 /-- The loader corrects a field exactly if its value moves with the image. -/
 def Field.Moves (x : Output) (a : Nat) (f : Field) : Prop :=
@@ -551,13 +565,14 @@ def Output.corrections (x : Output) (a b : Nat) : Option (List (Nat × Nat × Na
 def listStart : String := "__RUNTIME_PSEUDO_RELOC_LIST__"
 def listEnd : String := "__RUNTIME_PSEUDO_RELOC_LIST_END__"
 
-/-- What the linker's own symbols stand for. -/
+/-- What the linker's own symbols stand for. A program needs both ends of the list of corrections to go through it, so if it has only one
+of them there must be nothing to correct. -/
 def Link.Made (l : Link) (x : Output) (im : Image) (name : String) (a : Nat) : Prop :=
   let is := fun s => name = l.options.machine.decorate s
   if is "__ImageBase" ∨ name = "__image_base__" then a = 0
   else if is listStart then
-    ((im.at (.made (l.options.machine.decorate listEnd))).any fun b => x.corrections a b == some im.corrections) = true
-  else if is listEnd then (im.at (.made (l.options.machine.decorate listStart))).isSome = true
+    ((im.at (.made (l.options.machine.decorate listEnd))).elim im.corrections.isEmpty fun b => x.corrections a b == some im.corrections) = true
+  else if is listEnd then ((im.at (.made (l.options.machine.decorate listStart))).isSome || im.corrections.isEmpty) = true
   else False
 
 instance (l : Link) (x : Output) (im : Image) (name : String) (a : Nat) : Decidable (l.Made x im name a) := by
@@ -830,15 +845,20 @@ def exportsAll : Bool := l.options.exportAll || l.options.job.style == .gnu && l
 /-- A name as a DLL exports it. -/
 def bare (name : String) : String := if l.options.machine = .i386 && name.startsWith "_" then (name.drop 1).toString else name
 
-/-- A global definition that such a DLL has to export, by the rule of the linker. What a library for importing defines is none of it. -/
-def isAutomatic (name : String) (f k : Nat) : Bool :=
+/-- Whether the rule of the linker lets such a DLL export a global symbol, whatever it stands for. -/
+def isShared (name : String) (f k : Nat) : Bool :=
   (l.object? f).any fun o => (o.symbols[k]?).any fun s =>
     let m := l.options.machine
     let reserved := Reserved.of m l.options.bfd
-    f != 0 && s.isGlobal && (match s.location with | .inside n => !l.resolved.discarded f o n | .common => true | _ => false) &&
+    f != 0 && s.isGlobal &&
       !name.startsWith "__imp_" && !((l.resolved.table.find? ("__imp_" ++ name)).any (·.chosen.isSome)) &&
       !reserved.has (if l.options.bfd then l.bare name else name) && !l.options.excluded.any (fun n => name == m.decorate n) &&
       !reserved.hides l.options.job.privates l.options.job.wholes o.path
+
+/-- A global definition that such a DLL has to export. What a library for importing defines is none of it. -/
+def isAutomatic (name : String) (f k : Nat) : Bool :=
+  l.isShared name f k && (l.object? f).any fun o => (o.symbols[k]?).any fun s =>
+    match s.location with | .inside n => !l.resolved.discarded f o n | .common => true | _ => false
 
 /-- The definitions that nobody has to name. -/
 def definitions : List Ask :=

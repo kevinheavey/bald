@@ -69,6 +69,45 @@ def Gathered.unreachable (g : Gathered) : Option String :=
       return (← o.symbols[q.target]?).name
     | .import _ => none
 
+/-- A name that the DLL exports although it stands for a number. An export table only has addresses, which move with the DLL, so the number is
+right only as long as the DLL stays at its base. GNU ld exports absolute symbols even if nobody asks, unless they lie below that base. -/
+def Gathered.anchored (g : Gathered) : Option String :=
+  let l := g.link
+  let number := fun (name : String) => match l.named name with
+    | .ok (.number n) => l.options.machine == .i386 || decide (l.options.job.base ≤ n)
+    | _ => false
+  let own := if !l.options.bfd || !l.exportsAll then [] else l.resolved.table.globals.toList.filterMap fun d => do
+    let (f,k) ← l.resolved.named d.name
+    if l.isShared d.name f k then some d.name else none
+  (l.asked.filterMap (·.target.getRight?) ++ own).find? number
+
+/-- The name that `--kill-at` leaves of two definitions, if nobody asked for the export. LLD takes the one that its hash table has first. -/
+def Gathered.tied (g : Gathered) : Option String :=
+  let l := g.link
+  if !l.options.cuts then none else
+  let left := l.definitions.map fun a => (a.cut false).name
+  let named := Std.HashSet.ofList (l.options.exports.map (·.name))
+  (left.foldl (init := (({} : Std.HashSet String),none)) fun (seen,found) n =>
+    if seen.contains n && !named.contains n then (seen,found <|> some n) else (seen.insert n,found)).2
+
+/-- Bounds that LLD and GNU ld give a value with MinGW, whatever files define. The Lean linker has none of them. -/
+def bounds : List String := ["__data_start__","__data_end__","__bss_start__","__bss_end__"]
+
+/-- The same for GNU ld alone: more bounds from its script, and what the headers say. For LLD these are ordinary names. -/
+def scripted : List String :=
+  "__IAT_start__ __IAT_end__ ___tls_start__ ___tls_end__ ___crt_xc_start__ ___crt_xc_end__ \
+   ___crt_xi_start__ ___crt_xi_end__ ___crt_xl_start__ ___crt_xp_start__ ___crt_xp_end__ ___crt_xt_start__ ___crt_xt_end__ ___crt_xd_start__ \
+   ___crt_xd_end__ __rt_psrelocs_start __rt_psrelocs_end __rt_psrelocs_size __dll__ __dll_characteristics__ __file_alignment__ __section_alignment__ \
+   __loader_flags__ __major_image_version__ __minor_image_version__ __major_os_version__ __minor_os_version__ __major_subsystem_version__ \
+   __minor_subsystem_version__ __subsystem__ __size_of_stack_reserve__ __size_of_stack_commit__ __size_of_heap_reserve__ __size_of_heap_commit__".splitOn " "
+
+/-- One of these that a file defines. -/
+def Gathered.taken (g : Gathered) : Option String :=
+  (match g.resolved.weaks with
+    | .first => bounds ++ scripted
+    | .defined => bounds
+    | _ => []).find? fun name => ((g.resolved.table.find? name).bind (·.chosen)).isSome
+
 /-- Why the claim is not about a link, if it is not. Files that disagree on whether a name can be missing have no right program if it is:
 LLD and Bald give the file that needs it a null address too, or whatever its fields can hold. For GNU ld such a name is undefined, but so is
 one that has a weak definition. Bald takes that definition. A `_tls_used` that doesn't lead to thread-local data says nothing about the data that there are.
@@ -76,6 +115,9 @@ For `unreachable` all three linkers write a file. -/
 def Gathered.beyond (g : Gathered) : Option String :=
   if g.link.untemplated then some "the program defines _tls_used, but not for its thread-local data" else
   if let some name := g.unreachable then some s!"a direct call to {name}, which a file defines as zero, out of its reach" else
+  if let some name := g.anchored then some s!"an export of {name}, which is a number and no address" else
+  if let some name := g.tied then some s!"--kill-at leaves the name {name} of two functions, and a hash table decides for LLD" else
+  if let some name := g.taken then some s!"a file defines {name}, for which the linker has a value of its own" else
   if g.resolved.weaks = .first then
     (g.resolved.disputed false).head?.map (s!"only a weak definition of {·}, which GNU ld does not take for a file that needs one")
   else (g.resolved.disputed true).head?.map (s!"nothing defines {·}, and only some of the files can do without")

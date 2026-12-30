@@ -21,7 +21,7 @@ theorem holds_rva {x : Output} {a w v : Nat} {F : Field} {g : Reloc.Formula} {fi
     unfold Field.calls?
     rw [rule]
     rcases near with rfl | rfl <;> simp
-  rcases h with h | ⟨h,_⟩ | ⟨_,_,_,h⟩ | ⟨_,_,_,h,_⟩
+  rcases h with h | ⟨h,_⟩ | ⟨_,_,_,h⟩ | ⟨_,_,_,h,_⟩ | ⟨_,_,_,h,_⟩
   · unfold Reloc.Rule.apply Reloc.Rule.value at h
     rw [rule] at h value
     simp only [computed near (p := ⟨x.view.base,a+F.offset⟩) (t := F.target) (v := v) value,bind,Except.bind,Reloc.Field.write] at h
@@ -39,6 +39,7 @@ theorem holds_rva {x : Output} {a w v : Nat} {F : Field} {g : Reloc.Formula} {fi
   · rw [h] at rule; cases rule
   · rw [calls] at h; cases h
   · rw [calls] at h; cases h
+  · rw [h] at rule; cases rule
 
 section
 variable {l : Link} {x : Output} {im : Image} {b : ByteArray}

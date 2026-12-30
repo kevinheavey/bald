@@ -53,6 +53,32 @@ def _root_.PeLink.ObjectFile.stretch (o : ObjectFile) (n : Nat) (branches : List
       sections := o.sections.set! n (s.addStubs places fixups)
       symbols := o.symbols ++ (places.mapIdx fun j _ => (⟨"<stub>",.inside n,start+12*j,3,false,none⟩ : Symbol)).toArray }
 
+/-- `movz x16, #0; movk x16, #0, lsl #16; br x16`, a jump to address zero. -/
+def zeroJump : ByteArray := le 4 0xd2800010 ++ le 4 0xf2a00010 ++ le 4 0xd61f0200
+
+/-- Send the calls in section `n` to weak names that nothing defines to a jump at its end that would lead to address zero. They never run, and
+that address is out of reach of `stub` too. -/
+def _root_.PeLink.ObjectFile.sendIdle (o : ObjectFile) (absent : Nat → Bool) (n : Nat) : ObjectFile :=
+  match o.sections[n]? with
+  | none => o
+  | some s =>
+    let calls := fun (q : Fixup) => q.kind == 3 && absent q.target && held s q+q.addend == 0
+    if !s.fixups.any calls then o else
+    let start := up 4 (max s.size s.data.size)
+    { o with
+      sections := o.sections.set! n { s with
+        size := start+12
+        data := s.data ++ ⟨Array.replicate (start-s.data.size) 0⟩ ++ zeroJump
+        fixups := s.fixups.map fun q => if calls q then { q with target := o.symbols.size, addend := -held s q } else q }
+      symbols := o.symbols.push ⟨"<nowhere>",.inside n,start,3,false,none⟩ }
+
+/-- `sendIdle` for all sections of ARM64 code. -/
+def sendIdle (p : Prepared) : Prepared :=
+  if p.job.target != .arm64 then p else
+  { p with resolved := { p.resolved with files := p.resolved.files.mapIdx fun f => fun
+    | .object o => .object ((List.range o.sections.size).foldl (·.sendIdle (p.resolved.absent f)) o)
+    | .import i => .import i } }
+
 /-- Whether a branch is too far from its target. -/
 def Plan.far (x : Plan) (p : Part) (q : Fixup) : Bool :=
   match Reloc.arm64 q.kind, x.target p q with

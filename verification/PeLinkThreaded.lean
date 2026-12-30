@@ -225,7 +225,7 @@ theorem holds_address {x : Output} {a w base : Nat} {F : Field} {fit : Reloc.Fit
     have r0 : F.rule ≠ ⟨.relative 0,.branch26⟩ := fun e => by rw [e] at rule; cases rule
     have r1 : ∀ d, F.rule ≠ ⟨.relative 4,d⟩ := fun d e => by rw [e] at rule; cases rule
     rw [ite_eq_right r0,ite_eq_right (fun ⟨h,_⟩ => h.elim (r1 _) (r1 _))]
-  rcases h with h | ⟨h,_⟩ | ⟨_,_,_,h⟩ | ⟨_,_,_,h,_⟩
+  rcases h with h | ⟨h,_⟩ | ⟨_,_,_,h⟩ | ⟨_,_,_,h,_⟩ | ⟨_,_,_,h,_⟩
   · unfold Reloc.Rule.apply Reloc.Rule.value at h
     rw [rule] at h
     simp only [Reloc.Formula.compute,bind,Except.bind] at h
@@ -246,6 +246,7 @@ theorem holds_address {x : Output} {a w base : Nat} {F : Field} {fit : Reloc.Fit
   · rw [h] at rule; cases rule
   · rw [calls] at h; cases h
   · rw [calls] at h; cases h
+  · rw [h] at rule; cases rule
 
 /-- A number of the contents of a part, as the loader reads it. -/
 theorem shown_number {b : ByteArray} {x : Output} (sound : Sound b x.view) (bytes : x.bytes = b) {a size p n : Nat} {d : ByteArray} {r : Region} (h : x.Shows a size d r)

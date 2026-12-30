@@ -24,7 +24,7 @@ def link [Disk m] (style : Style) (searches : List String) (args : List String) 
   let j ← Disk.lift (parse style args bfd visual)
   let g ← gather { j with searches := j.searches ++ searches.toArray }
   let p ← Disk.lift (prepare g.job g.resolved)
-  let p ← Disk.lift (extend 64 p)
+  let p ← Disk.lift (extend 64 (sendIdle p))
   let x ← Disk.lift (arrange g.entry p)
   let ⟨(b,_),_⟩ ← Disk.lift x.emit
   return (p.job,(p.job.output,b) :: (← Disk.lift (implib p.job)))

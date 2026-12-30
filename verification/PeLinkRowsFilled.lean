@@ -77,7 +77,7 @@ theorem gives_row {l : Link} {x : Output} {im : Image} (fresh : im.routes = {}) 
     rw [← ht.1]
   have none_ : ∀ g : Field, g.rule = ⟨.rva,.bytes 4 fit⟩ → g.calls? x at_ = none := by
     intro g e; unfold Field.calls?; simp [e]
-  rcases holds with h | ⟨h,_⟩ | ⟨_,_,_,h⟩ | ⟨_,_,_,h,_⟩
+  rcases holds with h | ⟨h,_⟩ | ⟨_,_,_,h⟩ | ⟨_,_,_,h,_⟩ | ⟨_,_,_,h,_⟩
   · have ok_ : ∀ {r : Result Nat}, r.toOption = some v → r = .ok v := by intro r h; cases r <;> simp_all [Except.toOption]
     replace h := ok_ h
     simp only [Reloc.Rule.apply,Reloc.Rule.value,Reloc.Formula.compute,Reloc.Rule.constant,Reloc.Field.read,Reloc.Field.write,rva,reduceCtorEq,false_and,ite_false,
@@ -97,6 +97,7 @@ theorem gives_row {l : Link} {x : Output} {im : Image} (fresh : im.routes = {}) 
   · cases h
   · rw [none_ _ rfl] at h; cases h
   · rw [none_ _ rfl] at h; cases h
+  · cases h
 
 /-! ## A row section in the table -/
 

@@ -86,8 +86,8 @@ private theorem Known.begin {r t : Resolved} {o : ObjectFile} {late : String →
   exact h.push (f := .object o) ⟨_,.inr ⟨_,rfl⟩⟩ ht
 
 /-- What `finish` does to a table: names that it goes through get a definition, and everything else is kept. -/
-private theorem gives {xs : List (Offer Claim)} {t u : Table Claim} (exact_ : t.Exact)
-    (ok : xs.foldlM (fun t x => t.put x.name (Resolved.give x)) t = .ok u) : u.Exact ∧ u.files = t.files ∧
+private theorem gives {rule : WeakRule} {xs : List (Offer Claim)} {t u : Table Claim} (exact_ : t.Exact)
+    (ok : xs.foldlM (fun t x => t.put x.name (Resolved.give rule x)) t = .ok u) : u.Exact ∧ u.files = t.files ∧
       (∀ n g, t.find? n = some g → ∃ g', u.find? n = some g' ∧ (g.chosen.isSome → g'.chosen.isSome) ∧ (g.pulls → g'.pulls) ∧ (g.strict → g'.strict)) ∧
       (∀ x ∈ xs, ∃ g, u.find? x.name = some g ∧ g.chosen.isSome) ∧
       ∀ n g c, u.find? n = some g → g.chosen = some c → (∃ g', t.find? n = some g' ∧ g'.chosen = some c) ∨ ∃ x ∈ xs, x.name = n ∧ c.file = 0 ∧ c.symbol = x.symbol := by

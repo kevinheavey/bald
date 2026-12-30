@@ -100,7 +100,7 @@ theorem computed_gives {l : Link} {x : Selected} {a : Assigned} {out : Output} {
   rcases right with h | ⟨branch,rest,pos,hop⟩ | ⟨absent,rfl,call,h⟩
   · exact .inl (by rw [← apply_same same.1 same.2 fun s => home s u c hu]; simp [h,Except.toOption])
   · exact .inr (.inl ⟨branch,rest,pos,by rw [← same.1]; exact hop⟩)
-  · refine .inr (.inr (.inr ⟨absent,by rw [← same.2]; exact is.fixed,by rw [← same.1]; simpa using is.rva,call,?_⟩))
+  · refine .inr (.inr (.inr (.inl ⟨absent,by rw [← same.2]; exact is.fixed,by rw [← same.1]; simpa using is.rva,call,?_⟩)))
     rw [← apply_same same.1 same.2 (by simp [sectional])]; simp [h,Except.toOption]
 
 end PeLink.Meaning
