@@ -265,7 +265,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [150](#stream-150-reading-mach-o-links) | Prove that Bald reads the command line, archives, objects and stubs of a Mach-O link as the Lean linker does | Now |
 | [151](#stream-151-mach-o-fields) | Prove that Bald fills in the relocated fields, stubs and bytes of a Mach-O image as the claim asks. The words of optimization hints and the loop over a section's relocations are done | Paused for ELF. Three finished commits wait for 157 |
 | [152](#stream-152-mach-o-pointers-exports-and-startup) | Prove that a Mach-O image by Bald has the pointers, exports and initializers that the claim asks for | Now |
-| [153](#stream-153-mach-o-unwinding) | Prove that the unwinder finds the right record of each function in a Mach-O image by Bald | Now |
+| [153](#stream-153-mach-o-unwinding) | Prove that the unwinder finds the right record of each function in a Mach-O image by Bald | Stopped for [ELF](#elf-first) |
 | [154](#stream-154-mach-o-header-and-libraries) | Prove that Bald writes the header, libraries and load commands that a Mach-O link asks for | Finished |
 | [155](#stream-155-mach-o-liveness) | Prove that Bald keeps everything that a Mach-O image needs | Now |
 | [156](#stream-156-mach-o-addresses) | Prove that Bald gives the pieces and sections of a Mach-O image the addresses that the claim allows | Now |
@@ -4263,6 +4263,8 @@ Stages `Pointers`, `Exports` and `Starting` of [the Mach-O claim](macho-link-cla
 
 ## Stream 153: Mach-O unwinding
 
+Stopped since 2026-12-30, when [ELF became the focus](#elf-first). Nothing waits on a branch.
+
 Stage `Unwinding` of [the Mach-O claim](macho-link-claim.md#stages). [The table of stream 141](#stream-141-the-claim-for-mach-o) says what is taken as given. The crates are `bald-macho-unwind-write`, `bald-macho-unwind-table` and `bald-macho-unwind`.
 
 **Proved:** [the whole stage](macho-link-claim.md#unwinding) for the table that `unwind_info` returns (`UnwindImage.unwinding`), given where Bald put
@@ -4273,9 +4275,14 @@ All theorems have an example. The one for the whole stage is [a small link](mach
 **Next:**
 
 1. The records of `__eh_frame`: that those of the image are the objects' records of the functions there (`Bald.Keeps`), and that each object's part can be read by itself (`Apart`).
-   For any linker that moves records and fills in their pointers, [the unwinder reads what the Lean linker took from the object](macho-link-claim.md#unwinding) (`Frames.Read.reads`), and `Bald.framed` gives `Framed` from that.
-   Dropping records is proved for one object's bytes ([`UnwindPruned.pruned`](aeneas.md#mach-o-unwind-tables-and-frames)), and the Lean linker reads the same records as Bald
-   (`UnwindAccepted.spans_read`). Left are that Bald's records stand as `Frames.Stands` asks (`pruned` and the fields with relocations give it), and which functions count as alive.
+   For any linker that moves records and fills in their pointers, [the unwinder reads what the Lean linker took from the object](macho-link-claim.md#unwinding) (`Frames.Read.reads`), and
+   `Bald.framed` gives `Framed` from that. What is left is about Bald:
+   - Its records stand as `Frames.Stands` asks. [`UnwindPruned.pruned`](aeneas.md#mach-o-unwind-tables-and-frames) has the places of the kept records, their lengths, the way to the CIE and the bytes
+     that stay, and `UnwindAccepted.spans_read` says that both linkers see the same records. `StandsFrame.first`, `table` and `StandsCie.person` come from
+     [the fields with relocations](macho-link-relocations.md), after `implicit.rs` in `bald-macho-eh-prune` has given a relocation to each distance that has none.
+   - `UnwindPad.padded` joins the parts, and may lengthen the last record of each. `Keeps.only` and `reads` allow for that (`pad`).
+   - Which functions count as alive (`Keeps.alive`). In `prune` of `bald-macho-eh-prune`, a record stays if the function that its first relocation names does. `pruned` takes this choice as given, since
+     [Aeneas doesn't translate the function around it](aeneas.md#mach-o-unwind-tables-and-frames) yet.
 2. Give `UnwindSuits.Linked` from `Selected.Fits` and `Assigned.Fits`: where cut sections went, that a merged function's twin keeps its record, and the cells of personality functions.
 
 **Done when** the stage is proved about Bald, given what the table lists.

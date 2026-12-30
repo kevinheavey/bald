@@ -15,7 +15,7 @@ The programs cover fixup formats, archives, dylibs that pass on other dylibs,
 single symbols passed on from another library, aliases, resolvers,
 weak symbols, unusual instructions, ranges that end where another constant starts, constructors, thread-locals, export lists, bundles, calls
 across more than 128 MB, C++ exceptions within and between images and through frames that only
-DWARF records describe, selector stubs, Objective-C classes and categories, and Rust and Swift programs,
+DWARF records describe, also behind a length of zero in `__eh_frame`, selector stubs, Objective-C classes and categories, and Rust and Swift programs,
 dylibs and static libraries. Two links must fail.
 
 A program's `without` names linkers that cannot link it. LLD ignores `-reexported_symbols_list` and
