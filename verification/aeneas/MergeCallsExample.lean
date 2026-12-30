@@ -291,5 +291,7 @@ theorem merged {merge out} (run : calls = ok (merge,out)) : ∃ t g, Selects dem
   obtain ⟨hs,rows,named⟩ := _root_.bald_layout_bin_merge_names.names_read .alone names_in.storage names_in.files names_in.merge_inputs names_in.naming names_in.representatives names_in.fragments (by decide) room _ run1 _ rfl
   rw [named.merge_data,headers hs named.size named.reads]; rfl
 
+#guard shown == some ([1,1],[(1,some [0,0])])
+
 #print axioms merged
 end bald_layout_bin_merge_finish.Together
