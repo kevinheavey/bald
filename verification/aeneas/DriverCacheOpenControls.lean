@@ -42,7 +42,7 @@ abbrev callbacks (row : Option Row) : Calls Bool :=
     fun _ _ _ => ok false,ok (),ok (),fun _ => ok (),ok (),
     fun _ => ok (some (1 : Nat)),fun _ _ => ok (),
     fun _ p => ok (if Nat.beq p 1 then row else none),ok (),
-    fun _ _ => ok (some true),ok (),fun _ => ok (),ok ⟨alloc.vec.Vec.new _⟩,
+    fun _ _ => ok (some true),ok (),fun _ => ok (),ok (),
     fun _ => ok (),fun _ => ok (),fun _ => ok ()⟩
 
 private theorem nextCall {α β : Type} {m : Result α} {f : α → Result (Option β)}

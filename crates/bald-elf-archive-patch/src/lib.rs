@@ -552,7 +552,7 @@ fn record_enabled_members<'a>(
             }
         })
         .collect();
-    let Some(first) = bald_input_cache_state::push_records(cache, records) else {
+    let Some(first) = bald_input_cache_state::push_members(cache, records) else {
         return;
     };
     par.iter_mut(&mut members).enumerate().for_each(|(at, file)| {
