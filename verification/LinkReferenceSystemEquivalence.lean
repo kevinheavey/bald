@@ -300,10 +300,15 @@ theorem reference_clashes_for {files : Files} {args : List String} (clash : Clas
     cases clash with
     | @twice j src o inputs c hands opened covers eager strict chosen twice =>
       obtain ⟨_,resolved⟩ := resolved_of_link hands out opened
-      unfold resolve at resolved
+      obtain ⟨m,resolved,why⟩ := resolve_attempt resolved
+      simp only [eager,Bool.false_eq_true,ite_false] at why
+      rcases why with rfl | harmless
+      case inr => exact Request.harmless_single harmless chosen twice
+      unfold attempt at resolved
       simp only [eager,Bool.false_eq_true,ite_false] at resolved
       unfold Resolved.run at resolved
       obtain ⟨d,once,_⟩ := CoreLink.bind_ok.mp resolved
+      have once : (SystemLink.request o).choose (supplied o inputs) = .ok d := once
       simp only [Covers,Bool.and_eq_true,beq_iff_eq,Option.isNone_iff_eq_none] at covers
       have same : c = d.allowing := by
         have := Request.choose_allowing once
@@ -313,7 +318,11 @@ theorem reference_clashes_for {files : Files} {args : List String} (clash : Clas
       exact Request.choose_single once strict (Request.assigned_none _ covers.2) covers.1 twice.twice
     | @lazyTwice j src o inputs hands opened covers lazy_ strict twice =>
       obtain ⟨_,resolved⟩ := resolved_of_link hands out opened
-      unfold resolve at resolved
+      obtain ⟨m,resolved,why⟩ := resolve_attempt resolved
+      rw [ite_eq_left lazy_] at why
+      rcases why with rfl | harmless
+      case inr => exact Lazy.harmless_single harmless twice
+      unfold attempt at resolved
       rw [ite_eq_left lazy_] at resolved
       simp only [Covers,Bool.and_eq_true,beq_iff_eq,Option.isNone_iff_eq_none] at covers
       exact Lazy.run_single resolved strict (Request.assigned_none _ covers.2) covers.1 twice

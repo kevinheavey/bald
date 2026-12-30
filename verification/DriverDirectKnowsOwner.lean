@@ -98,7 +98,7 @@ theorem evidence {fs : List ObjectFile} {ns : List Nat} {p : Selection}
   have row : t.globals[k]? = some t.globals[k]! := by
     change k < t.globals.size at lt
     simp [lt,getElem!_pos]
-  obtain ⟨c,es,h,arch,files,owner⟩ := regularOwner chosen row own strong
+  obtain ⟨_,c,es,h,arch,files,owner⟩ := regularOwner chosen row own strong
   obtain ⟨u,slot,offer⟩ := fromHistory h arch owner
   rw [files] at slot
   refine ⟨f,j,u,?_,?_,?_⟩

@@ -172,7 +172,7 @@ theorem asked_correct {fs : CoreLink.Files} {j : LinkReference.Command.Job} {src
   unfold agrees at same
   dsimp only at same
   simp only [Bool.and_eq_true] at same
-  obtain ⟨⟨⟨set,libraries⟩,len⟩,all⟩ := same
+  obtain ⟨⟨⟨⟨once,set⟩,libraries⟩,len⟩,all⟩ := same
   have pairs := groups_sound (fun o f is member k lt path => ?_) (beq_iff_eq.mp len) all
   · unfold settings covers at set
     simp only [Bool.and_eq_true,Bool.not_eq_true',beq_iff_eq,Option.isNone_iff_eq_none,List.isEmpty_iff,Bool.or_eq_true] at set
@@ -186,7 +186,7 @@ theorem asked_correct {fs : CoreLink.Files} {j : LinkReference.Command.Job} {src
     refine ⟨_,c.request,whole,fun o mo => ?_,?_⟩
     · refine Verdict.select_from (P := fun o => num o.bytes 16 2 ≠ 3) _ (fun g hg q hq m hm => ?_) (by simp) o mo
       simpa using List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp libraries g hg) q hq) m hm
-    · refine links ⟨machine,script,lazy_,definitions,⟨tolerant,ignored⟩,versions,by rw [moves]; cases c.request.moves <;> simp⟩ (fun n => ?_) pairs settled_ trimmed
+    · refine links ⟨machine,script,lazy_,definitions,⟨tolerant,ignored⟩,versions,by rw [moves]; cases c.request.moves <;> simp⟩ (fun n => ?_) pairs once settled_ trimmed
         plan (fun f _ lt tag member => tag member f lt rfl) found ⟨by rw [moves]; cases c.request.moves <;> rfl,fun h => index.resolve_left (by simp [h]),entry,stack_,multiple⟩
       rw [← wanted,List.mem_map]
       constructor

@@ -99,8 +99,9 @@ private theorem settled (opts : OrdinaryOptions o)
   unfold settleNames at settle
   obtain ⟨⟨r,script⟩,chosen,settle⟩ := bind_ok.mp settle
   have eq : (r,script) = (request o).finish ((request o).collect c) := by
-    simp [resolve,opts.gnu,supplied,opts.machine,Resolved.run,search] at chosen
-    exact Except.ok.inj chosen.symm
+    have strict : attempt o (request o) (supplied o inputs) = .ok ((request o).finish ((request o).collect c)) := by
+      simp [attempt,opts.gnu,supplied,opts.machine,Resolved.run,search]; rfl
+    exact Except.ok.inj (chosen.symm.trans (resolve_strict strict))
   have start := finish (c := c) (q := request o) opts.script
   rw [← eq] at start
   have none : script = none := start.2

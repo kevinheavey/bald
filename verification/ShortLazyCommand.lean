@@ -49,13 +49,14 @@ theorem command_files {disk : Name → Option ByteArray} {words : List String} {
     {out : SystemLink.Resolved × Option SystemLink.Scripted.Source} (ok : SystemLink.resolve o xs = .ok out)
     (opened : Object → Object := id) :
     (Command.inputs disk words opened).map (fun p => p.1.map (·.bytes)) = some (out.1.files.map (·.bytes)) := by
-  rw [SystemLink.resolve,lazy,ite_eq_left rfl] at ok
+  obtain ⟨m,ok,_⟩ := SystemLink.resolve_attempt ok
+  rw [SystemLink.attempt,lazy,ite_eq_left rfl] at ok
   have initial (n : String) : letters n ∈ cmd.request.asked ↔ n ∈ (SystemLink.request o).wanted ∧ n ∈ (SystemLink.request o).early := by
     simp [early,letters_eq,roots]
     exact Or.inr
-  obtain ⟨c,_,_,_,done,_,size,each⟩ := reference_selects static plain initial roots (by exact fun _ h => h)
+  obtain ⟨c,_,_,_,done,_,size,each⟩ := reference_selects (r := SystemLink.asking o m) static plain initial roots (by exact fun _ h => h)
     (files_of_pools same objects) ok
-  obtain ⟨_,noted,_⟩ := SystemLink.Request.collect_noted (SystemLink.request o) c
+  obtain ⟨_,noted,_⟩ := SystemLink.Request.collect_noted (SystemLink.asking o m) c
   rw [done,SystemLink.finish_files,noted.same.1]
   let x := (selectAhead cmd.request.asked [letters entry] [] cmd.items.flatten.flatten).1
   have bytes : x.map (·.bytes) = c.files.map (·.bytes) := by

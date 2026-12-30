@@ -29,17 +29,21 @@ theorem opened (h : Scope fs xs) :
   · exact ⟨Clash.hands,Clash.a,(go_is _ _).symm.trans Clash.opened⟩
   · exact ⟨MissingPair.hands,MissingPair.a,(go_is _ _).symm.trans MissingPair.opens⟩
 
+evaluated missingOnce : Bool := SystemLink.single o1 (SystemLink.supplied o1 MissingPair.inputs)
+
+/-- The strict choice of files succeeds for the missing pair. -/
+theorem onlyOnce : ∃ c, (SystemLink.request o1).choose (SystemLink.supplied o1 MissingPair.inputs) = .ok c := by
+  have once : SystemLink.single o1 (SystemLink.supplied o1 MissingPair.inputs) = true := by rw [missingOnce_is]; rfl
+  unfold SystemLink.single at once
+  cases ran : (SystemLink.request o1).choose (SystemLink.supplied o1 MissingPair.inputs) with
+  | ok c => exact ⟨c,rfl⟩
+  | error => rw [ran] at once; cases once
+
 /-- The missing pair cannot obtain MeantFor through either duplicate
 constructor. Strict choice has already succeeded before the live use. -/
 theorem onlyMissing : ClashesFor inv MissingPair.files args ↔
     DriverAuditRefusal.Missing inv MissingPair.files args := by
-  have settled := MissingPair.settles
-  unfold SystemLink.settleNames at settled
-  obtain ⟨_,resolved,_⟩ := bind_ok.mp settled
-  unfold SystemLink.resolve at resolved
-  rw [DriverTwicePair.ordinary.2.2.2.1,ite_eq_right (by decide)] at resolved
-  unfold SystemLink.Resolved.run at resolved
-  obtain ⟨_,chosen,_⟩ := bind_ok.mp resolved
+  obtain ⟨_,chosen⟩ := onlyOnce
   exact DriverAuditRefusal.strict_iff_missing MissingPair.hands
     ((go_is _ _).symm.trans MissingPair.opens)
     (by rw [DriverRouteEvidence.Witness.agreed_is]; rfl)

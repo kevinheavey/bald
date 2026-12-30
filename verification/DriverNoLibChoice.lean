@@ -58,7 +58,7 @@ theorem selected (machine : o.machine = .x86) (gnu : o.lazy = false)
   obtain ⟨⟨first,index⟩,settle,ok⟩ := bind_ok.mp ok
   obtain ⟨⟨last,atoms⟩,trimmed,ok⟩ := bind_ok.mp ok
   cases ok
-  obtain ⟨files,c,es,_,search,chosen,libs,_⟩ := settleNames_exact settle
+  obtain ⟨_,files,c,es,_,search,chosen,libs,_⟩ := settleNames_exact settle
   simp [Searched,gnu,supplied,machine] at search
   subst files
   obtain ⟨_,_,kept⟩ := trim_exact trimmed

@@ -227,8 +227,9 @@ private theorem traced (opts : Ordinary o) (search : (request o).choose xs = .ok
     unfold settleNames at settled
     obtain ⟨⟨r,s⟩,resolve_,settled⟩ := bind_ok.mp settled
     have eq : (request o).finish ((request o).collect c) = (r,s) := by
-      simp [resolve,opts.gnu,supplied,opts.x86,Resolved.run,search] at resolve_
-      exact Except.ok.inj resolve_
+      have strict : attempt o (request o) (supplied o xs) = .ok ((request o).finish ((request o).collect c)) := by
+        simp [attempt,opts.gnu,supplied,opts.x86,Resolved.run,search]; rfl
+      exact Except.ok.inj ((resolve_strict strict).symm.trans resolve_)
     have src : (request o).source = none := opts.script
     have none : s = none := by
       have second := congrArg Prod.snd eq

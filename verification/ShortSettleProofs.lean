@@ -171,9 +171,10 @@ theorem titled_loop (files : Array ObjectFile) (s : String) : (forIn (m := Id) [
           · exact .inr ⟨e,me,rest⟩
           · exact absurd (by simp [rest.1,rest.2.1]) no
 
-/-- The names of the finished link are those of the search, apart from those that the layout supplies and from COMMON storage. -/
+/-- If no name has two definitions, the names of the finished link are those of the search, apart from those that the layout supplies and from COMMON storage. -/
 theorem settled {o : Options} (simple : Simple o) {asked : List Name} (names : ∀ n : String, letters n ∈ asked ↔ n ∈ (SystemLink.request o).wanted) {gs : List Group}
-    {inputs : List Input} (same : Choosing.Pairs SameInput gs inputs) {fate : SystemLink.Fate} {index : HashMap String Nat} (ok : SystemLink.settleNames o inputs = .ok (fate,index)) :
+    {inputs : List Input} (same : Choosing.Pairs SameInput gs inputs) (once : SystemLink.single o inputs = true)
+    {fate : SystemLink.Fate} {index : HashMap String Nat} (ok : SystemLink.settleNames o inputs = .ok (fate,index)) :
     let x := select #[] asked gs
     ∃ c es sections r, c.History (SystemLink.request o).base (SystemLink.request o).needs es ∧ Numbered c ∧ Like x es ∧ (∀ i < x.size, Labelled x[i]! c.files[i]!) ∧
       c.files.size = x.size ∧ fate.link = SystemLink.Linkage.make r ∧ fate.table = none ∧ r.files = c.files ∧ r.dropped = c.dropped ∧ r.names = ((SystemLink.request o).collect c).names ∧
@@ -184,9 +185,16 @@ theorem settled {o : Options} (simple : Simple o) {asked : List Name} (names : �
   have given : SystemLink.supplied o inputs = inputs := by unfold SystemLink.supplied; rw [simple.machine]; rfl
   rw [given] at ok
   obtain ⟨⟨r,script⟩,chosen,ok⟩ := bind_ok.mp ok
-  unfold SystemLink.resolve at chosen
-  rw [simple.order] at chosen
-  simp only [Bool.false_eq_true,ite_false] at chosen
+  replace chosen : Resolved.run (SystemLink.request o) inputs = .ok (r,script) := by
+    unfold SystemLink.single at once
+    cases one : (SystemLink.request o).choose inputs with
+    | error => rw [one] at once; cases once
+    | ok c =>
+      have ran : Resolved.run (SystemLink.request o) inputs = .ok ((SystemLink.request o).finish ((SystemLink.request o).collect c)) := by
+        unfold Resolved.run; rw [one]; rfl
+      have strict : SystemLink.attempt o (SystemLink.request o) inputs = .ok ((SystemLink.request o).finish ((SystemLink.request o).collect c)) := by
+        unfold SystemLink.attempt; rw [simple.order]; exact ran
+      rw [ran,← chosen,SystemLink.resolve_strict strict]
   obtain ⟨c,es,h,numbered,eq,like,size,files,many⟩ := reference_selects (SystemLink.Request.assigned_none (q := SystemLink.request o) simple.script) names same chosen
   dsimp only at ok
   obtain ⟨r1,one,ok⟩ := bind_ok.mp ok

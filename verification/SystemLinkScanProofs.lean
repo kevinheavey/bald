@@ -183,7 +183,7 @@ theorem Grows.threadLocal {p q : Plan} (g : p.Grows q) (k : Key) : q.threadLocal
   simp only [Plan.threadLocal,Plan.place,Plan.kind,Plan.libraryRow,Plan.label,g.link]
 
 theorem Grows.lacks {p q : Plan} (g : p.Grows q) (k : Key) : q.lacks k = p.lacks k := by
-  simp only [Plan.lacks,Plan.place,Plan.shared,g.options,g.link]
+  simp only [Plan.lacks,Plan.idle,Plan.place,Plan.shared,g.options,g.link]
 
 private theorem target_supplied {p : Plan} {file : ObjectFile} {what : Unit → String} {k : Key} (ok : p.checkTarget file what k = .ok ()) :
     p.lacks k = false := by
@@ -191,7 +191,7 @@ private theorem target_supplied {p : Plan} {file : ObjectFile} {what : Unit → 
   | false => rfl
   | true =>
     simp only [lacks,Bool.and_eq_true,beq_iff_eq,Bool.not_eq_true'] at lack
-    obtain ⟨⟨⟨global,missing⟩,strong⟩,closed⟩ := lack
+    obtain ⟨⟨⟨⟨global,missing⟩,strong⟩,closed⟩,_⟩ := lack
     unfold checkTarget at ok
     simp only [global,missing,beq_self_eq_true,ite_true,strong,closed,Bool.not_true,Bool.or_self,Bool.and_false] at ok
     obtain ⟨_,first,_⟩ := CoreLink.bind_ok.mp ok

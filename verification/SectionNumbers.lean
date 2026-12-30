@@ -208,7 +208,7 @@ theorem chooses_lined {q : Request} {inputs : List Input} {c : Choosing} {es : L
 
 theorem resolve_lined {o : Options} {inputs : List Input} {r : Resolved} {s : Option Scripted.Source} (ok : resolve o (supplied o inputs) = .ok (r,s))
     (placed : ∀ g ∈ (supplied o inputs).flatMap Input.objects, Placed g.sections) : Lined r.files := by
-  obtain ⟨files,c,es,searched,chosen,eq⟩ := resolve_chooses ok
+  obtain ⟨_,files,c,es,searched,chosen,eq⟩ := resolve_chooses ok
   obtain ⟨log,noted,_⟩ := Request.collect_noted (request o) c
   have files := finish_files (request o) ((request o).collect c)
   rw [← eq,noted.same.1] at files

@@ -808,6 +808,31 @@ def Request.choose (q : Request) (inputs : List Input) : Result Choosing := do
   let table ← c.table.need (later.map fun name => ⟨name,0,true,true⟩)
   return ({c with table} : Choosing).arrange
 
+/-- Both definitions are numbers, and the same one. LLD refuses that for zero. -/
+def ObjectFile.concurs (lld : Bool) (a b : ObjectFile) (i j : Nat) : Bool :=
+  a.symbols[i]!.location == .absolute && b.symbols[j]!.location == .absolute && a.symbols[i]!.value == b.symbols[j]!.value &&
+    !(lld && a.symbols[i]!.value == 0)
+
+/-- The strong definitions in the files of the link, as name, file and symbol. -/
+def Choosing.strongs (c : Choosing) : List (String × Nat × Nat) :=
+  (List.range c.files.size).flatMap fun f => (c.files[f]!.summary (c.dropped[f]?.getD {})).offers.toList.filterMap fun o =>
+    if o.claim == .regular false then some (o.name,f,o.symbol) else none
+
+/-- Each definition concurs with the first one of the name. -/
+def Choosing.concurring (lld : Bool) (c : Choosing) : List (String × Nat × Nat) → HashMap String (Nat × Nat) → Bool
+  | [], _ => true
+  | (n,f,i)::xs, seen => match seen[n]? with
+    | none => c.concurring lld xs (seen.insert n (f,i))
+    | some (g,j) => c.files[g]!.concurs lld c.files[f]! j i && c.concurring lld xs seen
+
+/-- The files define no name twice, except as the same number. -/
+def Choosing.harmless (lld : Bool) (c : Choosing) : Bool := c.concurring lld c.strongs {}
+
+/-- The search finds nothing but such definitions. -/
+def Request.harmless (q : Request) (inputs : List Input) : Bool := match ({q with multiple := true} : Request).choose inputs with
+  | .ok c => c.harmless false
+  | .error _ => false
+
 /-- Resolve in that order. -/
 def Resolved.run (q : Request) (inputs : List Input) : Result (Resolved × Option Scripted.Source) := do
   return q.finish (q.collect (← q.choose inputs))

@@ -3523,7 +3523,7 @@ and `reference_system_for` proves it for the Lean linker. Other sessions work on
 describes. Leave their modules (`Driver*` and those that the inventory names) to them, and tell them before changing a definition that they use.
 
 - [Where GNU ld and LLD differ](link-claim.md#where-gnu-ld-and-lld-differ) lists the differences. [The test](../verification/link_mode_differences.py) compares them on real links and looks for links that contradict the claim.
-  It found six kinds in LLD mode and more in GNU mode. All but one are repaired or refused by the Lean linker now.
+  It found six kinds in LLD mode and more in GNU mode. Now there is none in either mode.
 - [SystemLazyExampleClaim](../verification/SystemLazyExampleClaim.lean): the claim speaks about `bald -static -o out lib.a c.o`, which GNU ld's order of search can't link (`asks`, `passed_over`).
   That the Lean linker writes a file for it is only tested.
 - [What each stage lacks](claim-stages.md#lld-mode). The first, reading objects, is proved for [all but two rare kinds of objects](claim-stages.md#objects-in-lld-mode): sections, symbols, names, relocations and groups.
@@ -3532,7 +3532,7 @@ describes. Leave their modules (`Driver*` and those that the inventory names) to
 
 1. `complete` in LLD mode: which objects may Bald refuse there? `object_accepts` answers this for GNU mode.
 2. Shared libraries (`DsoClaim.sound`) and the choice of definitions (`same_library`) in LLD mode.
-3. Let the Lean linker link what it refuses only in LLD mode: two unwind records for one function, and optional limits of removed sections in a shared object. In both modes: two equal absolute definitions.
+3. Let the Lean linker link what it refuses only in LLD mode: two unwind records for one function, and optional limits of removed sections in a shared object.
 
 **Done when** the claim covers the default mode, and the list says what each stage still lacks there.
 

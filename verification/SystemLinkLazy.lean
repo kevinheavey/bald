@@ -153,6 +153,23 @@ def run (q : Request) (inputs : List Input) : Result (Resolved × Option Scripte
   if kept.length == all.length then return ← close q first
   close q (q.collect (← pass q kept))
 
+/-- One pass finds no name with two definitions, except as the same number. -/
+def innocent (q : Request) (inputs : List Input) : Bool := match pass {q with multiple := true} inputs with
+  | .ok c => c.harmless true
+  | .error _ => true
+
+/-- Neither pass does, whether or not the first one lets such definitions through. -/
+def harmless (q : Request) (inputs : List Input) : Bool :=
+  let flat := inputs.flatMap flatten
+  let all := flat.map fun
+    | .shared lib _ => .shared lib false
+    | x => x
+  innocent q all && [q,{q with multiple := true}].all fun p => match pass p all with
+    | .ok a => innocent q (all.filter fun
+      | .shared lib _ => needed (q.collect a) lib || firm flat lib
+      | _ => true)
+    | .error _ => true
+
 /-! ## --wrap
 
 LLD chooses the files by the names that they have. Only then it looks for the names that `--wrap` brings in, and at last it gives the references

@@ -20,7 +20,7 @@ The separate wanted bit (a request by a library) is still a premise. -/
 theorem request_marks {inputs : List SystemLink.Input} {fate : SystemLink.Fate} {index : Std.HashMap String Nat}
     (ok : SystemLink.settleNames c.options inputs = .ok (fate,index)) (source : c.link.source = fate.link.source)
     (strict : c.options.tolerant = false ∧ c.options.ignored = []) :
-    ∃ files ch es, SystemLink.Searched c.options inputs files ∧ (SystemLink.request c.options).Chooses files ch es ∧
+    ∃ m files ch es, SystemLink.Searched c.options inputs files ∧ (SystemLink.asking c.options m).Chooses files ch es ∧
     c.link.source.libraries = ch.libraries ∧
     ∀ {x : Inputs} {r : Request}, RequestObjects x ch →
       (∀ o ∈ plainObjects x, ∀ s ∈ o.symbols, s.common = true → s.bind ≠ 2) →
@@ -32,8 +32,8 @@ theorem request_marks {inputs : List SystemLink.Input} {fate : SystemLink.Fate} 
         ∃ l ∈ c.link.source.libraries.toList, ∃ y ∈ l.symbols, y.defined = false ∧ y.binding ≠ 2 ∧ y.wanted = n) →
       Agree SharedAlike (libraries x) c.link.source.libraries.toList → c.shared = r.shared →
       (c.options.defs = true ↔ "defs" ∈ r.settings) → RequestMarks x r c := by
-  obtain ⟨files,ch,es,searched,chosen,libraries_,indexed,unexcused,both⟩ := firm_from ok strict
-  refine ⟨files,ch,es,searched,chosen,by rw [source,libraries_],?_⟩
+  obtain ⟨m,files,ch,es,searched,chosen,libraries_,indexed,unexcused,both⟩ := firm_from ok strict
+  refine ⟨m,files,ch,es,searched,chosen,by rw [source,libraries_],?_⟩
   intro x r objects_ storage roots command wanted libs shared defs
   obtain ⟨forward,back⟩ := both objects_ storage
   refine ⟨⟨?_,?_,wanted,libs,shared,defs⟩,?_⟩
