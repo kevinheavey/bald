@@ -1,9 +1,7 @@
 import Straight
-import DynMergeRust
 
 /-! Functions that compare a name with fixed words. Every comparison leaves the fact that the name is the word or another one. -/
 open Aeneas Aeneas.Std Result
-open Relr.Dynamic.Merge
 namespace NameTests
 
 def bytes (s : Slice Std.U8) : List Nat := s.val.map UScalar.val

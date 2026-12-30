@@ -56,12 +56,10 @@ impl<'a> Header<'a> {
         let mut data = member_body(archive, offset, size)?;
         let field = self.name_field();
         let name = if let Some(length) = field.strip_prefix(b"#1/") {
-            let length = decimal_field(length)?;
-            let raw = data.get(..length)?;
-            let end = raw.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1);
-            data = data.get(length..)?;
-            offset = offset.checked_add(length)?;
-            Some(&raw[..end])
+            let (name, rest) = inline_name(length, data)?;
+            offset += data.len() - rest.len();
+            data = rest;
+            Some(name)
         } else if field.starts_with(b"//") {
             *long_names = data;
             None
@@ -83,6 +81,15 @@ impl<'a> Header<'a> {
         let name = Some(gnu_member_name(field, long_names)?);
         Some(Member { name, data: &[], offset: self.body_start, next: self.body_start })
     }
+}
+
+/// The name that BSD tools put before the contents, whose length the header's
+/// name field has after `#1/`, and the contents.
+#[inline]
+pub fn inline_name<'a>(length: &[u8], body: &'a [u8]) -> Option<(&'a [u8], &'a [u8])> {
+    let (raw, data) = body.split_at_checked(decimal_field(length)?)?;
+    let end = raw.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1);
+    Some((&raw[..end], data))
 }
 
 #[inline]
