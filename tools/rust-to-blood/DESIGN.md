@@ -121,7 +121,6 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `Vec::capacity` is refused, unless it only decides whether to `shrink_to_fit` | Blood's `Vec` has no such number | B |
 | A tree with arrays as keys keeps each key in a type of its own with an order. Ranges, entries and the first or last key are refused | Blood's arrays have no order | B, P |
 | A loop doesn't take a shared map out of its box to save the copy that each read of a name makes (about 55 ns) | What the loop calls reads the same map, and would not find it | P, C |
-| A hash table whose keys have an array in them is refused, unless the type's own `hash` hashes the text that it borrows as; then that text is hashed | Blood's arrays have no `Hash` | P |
 | A hash table whose keys are arrays is refused, but not one whose keys are structs with array fields, or whose own `hash` hashes the text that they borrow as; then that text is hashed | Blood's arrays have no `Hash`, and its `@derive` goes through them | P |
 | `try_reserve` fails for sizes over `isize::MAX` and for 2^47 bytes or more | Blood's `reserve` ends the program, and no process has that much | P |
 | `match` on a map's `entry` looks the key up where the entry is made, and again where it is used; a key type whose equal values can differ, or a part with a destructor, is refused | Blood's maps have no entries | P |
@@ -219,6 +218,9 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A function that returns groups of `as_chunks` is written out at each call. Lists that its result views share one variable | The groups are copies in Blood, and it takes views of two variables in one value for views of either | P |
 | The body of a loop over a list of `&mut` is written out once for each | Blood has no such lists | B |
 | `let base = self.base` for a view, in a function that changes other fields, stands for the field | Blood takes the variable for a view of the struct | P |
+| `AhoCorasick::find_overlapping_iter` is the usual automaton in the runtime, with its matches in the crate's order: by end, then the longest | Blood's std searches for one text at a time | B, C, P |
+| `try_cast_slice(bytes).map_or_else(\|_\| copy, Cow::Borrowed)` always takes the copy; other casts that must be aligned are refused | Rust doesn't say where bytes lie, so the program is right either way. Only whether it is borrowed can tell | B, C, P |
+| The distance between the addresses of two slices of bytes is asked of C, and stops the program if the one doesn't begin in the other. An address by itself is refused | Blood shows no address, and what Rust shares may be a copy here | B, P |
 
 ## Rejected alternatives
 

@@ -37,7 +37,31 @@ impl<'tcx> Tr<'tcx> {
                 _ => None,
             })
             .collect();
+        let output = self.tcx.fn_sig(def).skip_binder().skip_binder().output();
+        let returns = self.views(output);
+        let list = |t: ty::Ty<'tcx>| {
+            let t = t.peel_refs();
+            self.adt_is(t, "Vec") && t.walk().nth(1).and_then(|a| a.as_type()).is_some_and(|t| t.is_ref())
+        };
+        // Blood ties the references that a list holds to the list.
+        let filters = (returns && thir.params.iter().any(|p| list(p.ty))).then(|| {
+            let calls = thir.exprs.iter().filter_map(|e| match &e.kind {
+                ExprKind::Call { ty, args, .. } => match ty.kind() {
+                    ty::FnDef(def, _) => Some((*def, args.first().copied()?)),
+                    _ => None,
+                },
+                _ => None,
+            });
+            let of = calls.filter(|(def, _)| {
+                let path = self.path(*def);
+                path.starts_with("std::vec::Vec::") && path.ends_with("::retain")
+            });
+            of.filter_map(|(_, list)| root(&thir, list)).collect::<Vec<_>>()
+        });
         let found = params.into_iter().any(|param| {
+            if filters.as_ref().is_some_and(|f| f.contains(&param)) {
+                return true;
+            }
             let parts = self.parts_of(&thir, param);
             // What a pattern binds as a `&mut` is a place in the parameter too.
             let within = |of: Option<HirId>| {

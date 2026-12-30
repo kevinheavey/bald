@@ -74,7 +74,10 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
         let place = self.settled_place(&place)?;
         let copy = self.tr.is_copy(t);
-        if !copy && place.contains('[') {
+        let within = place.contains('[');
+        // Until its value is put back, something else is there.
+        let looked_at = || crate::order::root(&self.thir, init).is_none_or(|v| self.is_used_after(v, self.span(init)));
+        if !copy && within && looked_at() {
             return no(span, "`let else` with a `&mut` binding into an item of a list");
         }
         let (head, rest) = if copy {
@@ -82,7 +85,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         } else {
             let rest = self.fresh("rest");
             lines.insert(0, format!("{place} = move {rest}"));
-            (format!("move {place}"), rest)
+            (self.taken_whole(&place, t, span)?, rest)
         };
         let part = self.fresh("part");
         let taken = self.passed(&part, item);

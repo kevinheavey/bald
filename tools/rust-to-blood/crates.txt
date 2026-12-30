@@ -11,6 +11,7 @@ bald-args-build-id
 bald-args-elf-formats
 bald-args-gnu-clusters
 bald-args-last-wins
+bald-args-macho
 bald-args-macho-switches
 bald-args-threads
 bald-args-words
@@ -31,6 +32,7 @@ bald-code-rewrite
 bald-codeview-incremental
 bald-codeview-types
 bald-coff-directive-option
+bald-coff-index
 bald-coff-types
 bald-ctf-validate
 bald-driver-option-bounds
@@ -53,6 +55,7 @@ bald-elf-drift
 bald-elf-eflags
 bald-elf-error-policy
 bald-elf-finish-relocatable
+bald-elf-gc-backrefs
 bald-elf-hash
 bald-elf-i386
 bald-elf-image-headers
@@ -159,6 +162,7 @@ bald-link-isolate
 bald-llvm-assembly-symbols
 bald-llvm-deplibs
 bald-llvm-glob
+bald-llvm-irsymtab
 bald-llvm-irsymtab-check
 bald-llvm-locate
 bald-llvm-string-set
@@ -234,6 +238,7 @@ bald-pe-common-chunks
 bald-pe-fast-reloc
 bald-pe-icf-refine
 bald-pe-icf-types
+bald-pe-implib-names
 bald-pe-incr-collected
 bald-pe-incr-dependencies
 bald-pe-incr-load-order
@@ -300,6 +305,7 @@ bald-sha256
 bald-shared-prefix
 bald-size-readers
 bald-stack-work
+bald-symbol-pattern
 bald-test-support-eh-frame
 bald-test-support-lto
 bald-test-support-output-edits
