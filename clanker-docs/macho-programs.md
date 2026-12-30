@@ -23,6 +23,8 @@ A program's `without` names linkers that cannot link it. LLD ignores `-reexporte
 `c-reexport-patterns` is for Bald and the Lean linker. So is `c-labels-inside`, where the others
 [lose a string](macho-link-relocations.md#offsets-into-strings). Neither LLD nor Bald supports
 `.symbol_resolver`, so only Apple's linker and the Lean one link `c-resolver`.
+`cxx-frame-gap` has a length of zero between the records of `__eh_frame`. LLD drops the records behind it, and Apple's
+linker refuses the object for arm64 ("empty CIE") and fails an assertion for x86-64. Bald's programs run right on a Mac.
 
 ## Linux and Mac
 
