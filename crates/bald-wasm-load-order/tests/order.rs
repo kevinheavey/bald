@@ -1,6 +1,6 @@
 //! The order in which files are parsed and listed.
 use bald_wasm_load_order::load_order::order;
-use bald_wasm_load_order_types::Input;
+use bald_wasm_load_order_types::{Groups, Input};
 use bald_wasm_load_symbols::{Symbol, Symbols};
 use bald_wasm_signature_variants::Variant;
 
@@ -34,6 +34,7 @@ fn extracted_members_precede_the_file_that_needs_them() {
         bitcode_positions: &[],
         met: &[],
         met_names: &std::collections::HashSet::new(),
+        groups: None,
         bitcode_members: &[None, None],
         selected_for: &[Some(2), Some(1)],
         roots: &[],
@@ -75,6 +76,7 @@ fn a_reference_extracts_before_a_later_definition() {
         bitcode_positions: &[],
         met: &[],
         met_names: &std::collections::HashSet::new(),
+        groups: None,
         bitcode_members: &[None],
         selected_for: &[None],
         roots: &[],
@@ -106,6 +108,7 @@ fn bitcode_references_extract_where_the_bitcode_file_is() {
         bitcode_positions: &[(0, 0)],
         met: &[],
         met_names: &std::collections::HashSet::new(),
+        groups: None,
         bitcode_members: &[None],
         selected_for: &[Some(0)],
         roots: &[],
@@ -140,6 +143,7 @@ fn a_library_defines_its_names_where_it_is() {
             bitcode_positions: &[],
             met: &[],
             met_names: &std::collections::HashSet::new(),
+            groups: None,
             bitcode_members: &[None],
             selected_for: &[None],
             roots: &[],
@@ -192,6 +196,7 @@ fn a_weak_definition_meeting_another_variant_leaves_the_name_undefined() {
             bitcode_positions: &[],
             met: &[],
             met_names: &std::collections::HashSet::new(),
+            groups: None,
             bitcode_members: &[None; 3],
             selected_for: &[Some(0), Some(1), None],
             roots: &[],
@@ -243,6 +248,7 @@ fn signature_miss_extracts_a_provider_without_a_pending_reference() {
             bitcode_positions: &[],
             met: &[],
             met_names: &std::collections::HashSet::new(),
+            groups: None,
             bitcode_members: &[None; 3],
             selected_for: &[Some(1), Some(2), None],
             roots: &[],
@@ -295,6 +301,7 @@ fn a_waiting_parse_claims_its_groups() {
             bitcode_positions: &[],
             met: &[],
             met_names: &std::collections::HashSet::new(),
+            groups: None,
             bitcode_members: &[None; 3],
             selected_for: &[Some(2), Some(0), Some(1)],
             roots: &[],
@@ -346,6 +353,7 @@ fn a_long_offer_chooses_one_trigger_and_then_extracts_earlier_providers() {
         bitcode_positions: &[],
         met: &[],
         met_names: &std::collections::HashSet::new(),
+        groups: None,
         bitcode_members: &[None; LAST + 1],
         selected_for: &selected_for,
         roots: &[],
@@ -401,6 +409,7 @@ fn a_nested_reference_neither_reopens_the_caller_nor_extracts_a_competing_provid
                     bitcode_positions: &[],
                     met: &[],
                     met_names: &std::collections::HashSet::new(),
+                    groups: None,
                     bitcode_members: &[None; 3],
                     selected_for: &[None, Some(2), Some(trigger)],
                     roots: &[],
@@ -425,4 +434,55 @@ fn a_nested_reference_neither_reopens_the_caller_nor_extracts_a_competing_provid
             }
         }
     }
+}
+
+#[test]
+fn a_dropped_copy_needs_another_member() {
+    // Names: 0 f, 1 g. Object 0 has f in a group and needs g. Member 0
+    // (object 1) has both in the same group, and member 1 (object 2) has g.
+    let mut symbols = Symbols::default();
+    let weak = |id, index| Symbol::new(id, index, true).with_weak(true).with_grouped(true);
+    let mut file = symbols.start(0);
+    file.push(weak(0, 0));
+    file.push(Symbol::new(1, 1, false));
+    let mut file = symbols.start(1);
+    file.push(weak(0, 0));
+    file.push(weak(1, 1));
+    symbols.start(2).push(Symbol::new(1, 0, true));
+    let groups = Groups {
+        count: 1,
+        objects: vec![vec![0], vec![0], vec![]],
+        members: [((0, 0), 0), ((1, 0), 0), ((1, 1), 0)].into(),
+    };
+    let definitions: [&[usize]; 2] = [&[0, 1], &[1]];
+    let mut input = Input {
+        trace: false,
+        eager: 1,
+        positions: &[1, 1],
+        definitions: &definitions,
+        provider: &|id| [Some(0), Some(0)][id],
+        members: &[Some(1), Some(2)],
+        symbols: &symbols,
+        bitcode: &Symbols::default(),
+        bitcode_positions: &[],
+        met: &[],
+        met_names: &std::collections::HashSet::new(),
+        groups: Some(&groups),
+        bitcode_members: &[None, None],
+        selected_for: &[Some(1), Some(1)],
+        roots: &[],
+        complete: true,
+        generated: &[],
+        active: &[true; 3],
+        names: 2,
+        libraries: &[],
+        variants: &[],
+    };
+    let found = order(&input);
+    assert_eq!(found.parse.0, [0, 1, 2]);
+    assert!(found.unreached.is_empty() && found.unselected.is_empty());
+    // Before the second member is loaded, the replay asks for it.
+    input.members = &[Some(1), None];
+    input.active = &[true, true, false];
+    assert_eq!(order(&input).unselected, [(1, 1)]);
 }

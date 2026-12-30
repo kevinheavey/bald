@@ -30,6 +30,7 @@ structure Same (g : ObjectFile → ObjectFile) (s s' : Loading) : Prop where
   groups : s'.groups = s.groups
   reading : s'.reading = s.reading
   multiple : s'.multiple = s.multiple
+  stopped : s'.stopped = s.stopped
   names : ∀ z, z ≠ N → s'.names.getD z {} = s.names.getD z {}
   mine : (s.names.getD N {}).row = none ∧ (s.names.getD N {}).supplied = none ∧ (s.names.getD N {}).member = none
   other : (s'.names.getD N {}).row = none ∧ (s'.names.getD N {}).supplied = none ∧ (s'.names.getD N {}).member = none
@@ -45,6 +46,7 @@ theorem Same.learn {s s' : Loading} (h : Same g s s') {z : String} {k : Known} (
   groups := h.groups
   reading := h.reading
   multiple := h.multiple
+  stopped := h.stopped
   names y n := by
     show (s'.names.insert z k).getD y {} = (s.names.insert z k).getD y {}
     rw [known,known,h.names y n]
@@ -58,7 +60,7 @@ theorem Same.table {s s' : Loading} (h : Same g s s') {names names' : Std.HashMa
   have away : ∀ (t : Std.HashMap String Known) z, z ≠ N → (t.insert N {t.getD N {} with needed := true}).getD z {} = t.getD z {} := fun t z ne => by
     rw [known,ite_eq_right (Ne.symm ne)]
   have here : ∀ t : Std.HashMap String Known, (t.insert N {t.getD N {} with needed := true}).getD N {} = {t.getD N {} with needed := true} := fun t => by rw [known,ite_eq_left rfl]
-  refine ⟨h.files,h.listed,h.groups,h.reading,h.multiple,fun z ne => ?_,?_,?_⟩
+  refine ⟨h.files,h.listed,h.groups,h.reading,h.multiple,h.stopped,fun z ne => ?_,?_,?_⟩
   · show names'.getD z {} = names.getD z {}
     rcases one with rfl | rfl <;> rcases two with rfl | rfl <;> simp only [away _ z ne,h.names z ne]
   · show (names.getD N {}).row = _ ∧ _
@@ -106,13 +108,14 @@ theorem Same.defines (adds : Adds g) {s s' : Loading} (h : Same g s s') {r : Row
 theorem Same.step_symbol (adds : Adds g) {s s' : Loading} (h : Same g s s') {f : Nat} {outer : List Nat} {o : ObjectFile} (top : s.reading = f::outer) (file : s.files[f]? = some o) (clear : Clear o)
     {i : Nat} {t : Loading} {asked : List Nat} (run : s.symbol i = .ok (t,asked)) :
     ∃ t', s'.symbol i = .ok (t',asked) ∧ Same g t t' ∧ t.reading = s.reading ∧ t.files = s.files := by
-  obtain ⟨files,listed,direct,groups,names,wanted,reading,multiple⟩ := s
-  obtain ⟨files',listed',direct',groups',names',wanted',reading',multiple'⟩ := s'
+  obtain ⟨files,listed,direct,groups,names,wanted,reading,multiple,stopped⟩ := s
+  obtain ⟨files',listed',direct',groups',names',wanted',reading',multiple',stopped'⟩ := s'
   cases top
   obtain rfl : reading' = f::outer := h.reading
   obtain rfl : multiple = multiple' := h.multiple.symm
-  let s : Loading := ⟨files,listed,direct,groups,names,wanted,f::outer,multiple⟩
-  let s' : Loading := ⟨files',listed',direct',groups',names',wanted',f::outer,multiple⟩
+  obtain rfl : stopped = stopped' := h.stopped.symm
+  let s : Loading := ⟨files,listed,direct,groups,names,wanted,f::outer,multiple,stopped⟩
+  let s' : Loading := ⟨files',listed',direct',groups',names',wanted',f::outer,multiple,stopped⟩
   have h : Same g s s' := h
   show ∃ t', s'.symbol i = .ok (t',asked) ∧ Same g t t' ∧ t.reading = s.reading ∧ t.files = s.files
   have run : s.symbol i = .ok (t,asked) := run
@@ -269,7 +272,7 @@ theorem Same.step_reference {s s' : Loading} (h : Same g s s') {f : Nat} {outer 
       rw [h.files,Array.getElem?_map,file]; rfl
     · rw [added]; simp
   have none_ : (view s').defines (f,o.symbols.size) = false := by unfold Link.defines; rw [at_]; rfl
-  obtain ⟨files,listed,direct,groups,names,wanted,reading,multiple⟩ := s'
+  obtain ⟨files,listed,direct,groups,names,wanted,reading,multiple,stopped⟩ := s'
   cases top'
   unfold Loading.symbol
   simp only
@@ -283,13 +286,24 @@ theorem Same.step_reference {s s' : Loading} (h : Same g s s') {f : Nat} {outer 
   rw [show (names.getD N {}).member = none from h.other.2.2]
   exact ite_self _
 
+theorem Same.stop {s s' : Loading} (h : Same g s s') (m : Option Nat) : Same g {s with stopped := m} {s' with stopped := m} where
+  files := h.files
+  listed := h.listed
+  groups := h.groups
+  reading := h.reading
+  multiple := h.multiple
+  stopped := rfl
+  names := h.names
+  mine := h.mine
+  other := h.other
+
 theorem Same.offer {s s' : Loading} (h : Same g s s') {z : String} (ne : z ≠ N) (m : Nat) :
     ∃ t', s'.offer z m = (t',(s.offer z m).2) ∧ Same g (s.offer z m).1 t' ∧ (s.offer z m).1.reading = s.reading ∧ (s.offer z m).1.files = s.files := by
   unfold Loading.offer
-  simp only [h.names z ne]
+  simp only [h.names z ne,h.stopped]
   split
   · exact ⟨_,rfl,h,rfl,rfl⟩
-  · exact ⟨_,rfl,h.learn ne s.wanted s'.wanted,rfl,rfl⟩
+  · exact ⟨_,rfl,(h.learn ne s.wanted s'.wanted).stop _,rfl,rfl⟩
 
 /-- A file is read next. -/
 theorem Same.start (adds : Adds g) {s s' : Loading} (h : Same g s s') (o : ObjectFile) (d : Bool) : Same g (s.start o d) (s'.start (g o) d) where
@@ -298,6 +312,7 @@ theorem Same.start (adds : Adds g) {s s' : Loading} (h : Same g s s') (o : Objec
   groups := by simp only [Loading.start,h.files,h.groups,adds.comdats,Array.size_map]
   reading := by simp only [Loading.start,h.files,h.reading,Array.size_map]
   multiple := h.multiple
+  stopped := h.stopped
   names := h.names
   mine := h.mine
   other := h.other
@@ -386,7 +401,7 @@ theorem walked (adds : Adds g) {s : Loading} {pool : Pool Task} {work back : Lis
           simp only [Loading.step,top] at step
           cases step
           refine go (t' := {u with listed := u.listed.push f, reading := outer}) (by simp only [Loading.step,top']) rfl more ?_ rest_
-          exact ⟨same_.files,by show u.listed.push f = _; rw [same_.listed],same_.groups,rfl,same_.multiple,same_.names,same_.mine,same_.other⟩
+          exact ⟨same_.files,by show u.listed.push f = _; rw [same_.listed],same_.groups,rfl,same_.multiple,same_.stopped,same_.names,same_.mine,same_.other⟩
         rcases adds o with e | ⟨k,e⟩
         · rw [e,reads_end (Nat.le_refl _)]
           exact ends same_
@@ -546,7 +561,7 @@ theorem links_so (adds : Adds g) {inputs : List Input} {needs : List String} {l 
     induction l with
     | nil => exact .nil
     | cons z l ih => exact .need ih
-  have start : Same g {multiple := multiple} {multiple := multiple} := ⟨by simp,rfl,rfl,rfl,rfl,fun _ _ => rfl,by simp,by simp⟩
+  have start : Same g {multiple := multiple} {multiple := multiple} := ⟨by simp,rfl,rfl,rfl,rfl,rfl,fun _ _ => rfl,by simp,by simp⟩
   obtain ⟨⟨s',rest'⟩,walk',same_⟩ := walked adds walk rfl (fine _ _ _ (names_ needs)) start pools .nil
   have rows : ∀ z, (s'.names.getD z {}).row = (s.names.getD z {}).row := fun z => by
     by_cases e : z = N

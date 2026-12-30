@@ -360,6 +360,7 @@ impl<'scope, 'r: 'scope, 'a: 'scope> Steps<'a> for Round<'_, 'scope, 'r, 'a> {
             variants: &variants,
             met: &met,
             met_names: &met_names,
+            groups: None,
         };
         use bald_wasm_archive_lto::{Action, Round};
         let (first_met, order) = first_met(&sources, active, &run.lto);
@@ -457,6 +458,10 @@ impl<'scope, 'r: 'scope, 'a: 'scope> Steps<'a> for Round<'_, 'scope, 'r, 'a> {
         if !replayed {
             return Ok(Some(None));
         }
+        // Bitcode has groups that no object shows.
+        let split =
+            run.lto.input_count() == 0 && !bald_wasm_replay_variants::groups::agree(objects, symbols, &known.names);
+        let groups = split.then(|| bald_wasm_replay_variants::groups::all(objects));
         let sources = Sources {
             opts: run.opts,
             names: &known.names,
@@ -477,6 +482,7 @@ impl<'scope, 'r: 'scope, 'a: 'scope> Steps<'a> for Round<'_, 'scope, 'r, 'a> {
             variants: &variants,
             met: &[],
             met_names: &Default::default(),
+            groups: groups.as_ref(),
         };
         let order = replay(&sources, active, &run.lto, &run.lto.generated, None);
         if order.unselected.is_empty() {

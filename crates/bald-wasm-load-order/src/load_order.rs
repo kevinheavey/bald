@@ -17,7 +17,7 @@
 //! a name is its first provider, so a reference extracts that provider when
 //! it has been offered, and otherwise marks it to check its names when it is.
 
-use bald_wasm_load_order_types::{Input, ListOrder, Order, ParseOrder, Trace};
+use bald_wasm_load_order_types::{Groups, Input, ListOrder, Order, ParseOrder, Trace};
 use bald_wasm_load_symbols::Symbol;
 use bald_wasm_signature_variants::{MetVariants, UNTYPED, Variant, Variants};
 
@@ -111,6 +111,47 @@ impl Member {
     }
 }
 
+/// What the replay also keeps if files disagree about what a COMDAT group
+/// holds. Otherwise a copy that wasm-ld discards has the names of the group
+/// that it keeps, and needs no care of its own.
+struct Split<'x> {
+    groups: &'x Groups,
+    /// The object that has each group, or usize::MAX.
+    holders: Vec<usize>,
+    /// The member that wasm-ld asks for each name that nothing defined when
+    /// the member offered it. A member that was needed at once is not asked
+    /// again, so a later one can offer the name.
+    lazy: std::collections::HashMap<usize, usize>,
+}
+impl Split<'_> {
+    /// An object gets the groups that no other has when its parse begins.
+    fn claim(&mut self, object: usize) {
+        for &group in self.groups.objects.get(object).into_iter().flatten() {
+            if self.holders[group] == usize::MAX {
+                self.holders[group] = object;
+            }
+        }
+    }
+
+    /// Whether the definition is in a group that another object has, so that
+    /// it only refers to its name.
+    fn discards(&self, object: usize, symbol: u32) -> bool {
+        self.groups.members.get(&(object, symbol)).is_some_and(|&group| self.holders[group] != object)
+    }
+
+    /// Whether a name that `member` offers is needed by now.
+    fn offer(&mut self, member: usize, id: usize, name: Name) -> bool {
+        if name.defined() || self.lazy.contains_key(&id) {
+            return false;
+        }
+        if name == Name::Undefined {
+            return true;
+        }
+        self.lazy.insert(id, member);
+        false
+    }
+}
+
 /// How many inputs of each kind that precede command-line objects have had
 /// their turn.
 struct Turn {
@@ -138,6 +179,7 @@ struct Replay<'x> {
     variants: std::collections::HashMap<usize, Variants>,
     /// The same for Input::met_names, bitcode symbols included.
     met: std::collections::HashMap<usize, MetVariants>,
+    split: Option<Split<'x>>,
     order: Order,
     turn: Turn,
 }
@@ -160,6 +202,9 @@ impl Replay<'_> {
     fn begin<const MEMBER: bool>(&mut self, object: usize) -> bool {
         if (MEMBER || self.input.active[object]) && self.progress[object] == Parse::Unplaced {
             self.progress[object] = Parse::Open;
+            if let Some(split) = &mut self.split {
+                split.claim(object);
+            }
             self.order.parse.0.push(object);
             if self.input.bitcode.file_count() != 0 {
                 self.order.file_parse.push(object);
@@ -256,6 +301,9 @@ impl Replay<'_> {
     fn define(&mut self, objects: usize, file: usize, symbol: Symbol) -> bool {
         let Symbol { id, index, weak, grouped, .. } = symbol;
         let id = id as usize;
+        if self.split.as_ref().is_some_and(|split| split.discards(file, index)) {
+            return weak || self.reference(id);
+        }
         match self.state[id] {
             Name::Provided if weak => {
                 self.order.shared_weak.push((file, index as usize));
@@ -269,7 +317,7 @@ impl Replay<'_> {
     /// Define a name that no replayed file defines yet.
     #[inline(always)]
     fn define_first(&mut self, id: usize, file: usize, weak: bool, grouped: bool) -> bool {
-        if grouped && self.stack.len() > 1 && self.claimed_outside(id, file) {
+        if grouped && self.split.is_none() && self.stack.len() > 1 && self.claimed_outside(id, file) {
             if !weak {
                 self.reference(id);
             }
@@ -377,12 +425,21 @@ impl Replay<'_> {
         claim != u32::MAX && claim != file as u32
     }
 
+    /// The member to extract for a name.
+    #[inline]
+    fn provider(&self, id: usize) -> Option<usize> {
+        match &self.split {
+            None => (self.input.provider)(id),
+            Some(split) => split.lazy.get(&id).copied(),
+        }
+    }
+
     fn reference(&mut self, id: usize) -> bool {
         if self.state[id].defined() {
             return true;
         }
         self.state[id] = Name::Undefined;
-        if let Some(member) = (self.input.provider)(id)
+        if let Some(member) = self.provider(id)
             && self.members[member].reference()
         {
             self.extract(member, id);
@@ -431,6 +488,10 @@ impl Replay<'_> {
         {
             met.lazy(None);
         }
+        let pending = match &mut self.split {
+            None => pending,
+            Some(split) => self.members[member] == Member::Lazy && split.offer(member, id, self.state[id]),
+        };
         // Once extracted, the rest of the offer only records symbol
         // ranks. Nested parses cannot change the triggering name.
         let variants = has_variants.then_some(|| self.variants.get(&id).is_some_and(Variants::undefined));
@@ -444,7 +505,7 @@ impl Replay<'_> {
     #[inline(always)]
     fn offer_names(&mut self, member: usize, pending: bool, has_variants: bool, has_met: bool) -> bool {
         // Nothing refers to most members yet, so they only rank their names.
-        let wanted = pending | has_variants | has_met;
+        let wanted = pending | has_variants | has_met | self.split.is_some();
         for &id in self.input.definitions[member] {
             self.note_symbol(id);
             if wanted {
@@ -544,7 +605,7 @@ impl Replay<'_> {
     fn roots(&mut self) -> bool {
         for &id in self.input.roots {
             if !self.state[id].defined()
-                && let Some(member) = (self.input.provider)(id)
+                && let Some(member) = self.provider(id)
             {
                 self.extract(member, id);
                 self.drain();
@@ -575,6 +636,11 @@ pub fn order(input: &Input<'_>) -> Order {
         next_symbol_rank: 0,
         variants: std::collections::HashMap::new(),
         met: std::collections::HashMap::new(),
+        split: input.groups.map(|groups| Split {
+            groups,
+            holders: vec![usize::MAX; groups.count],
+            lazy: std::collections::HashMap::new(),
+        }),
         order: Order {
             symbol_ranks: vec![usize::MAX; input.names],
             object_end_ranks: vec![usize::MAX; objects],

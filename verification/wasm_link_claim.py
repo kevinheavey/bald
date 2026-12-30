@@ -633,6 +633,49 @@ int count(void) { return __stop_table - __start_table + mine; }
     print(f"{commands} commands with bounds of sections")
 
 
+def disagreeing(item):
+    """Files that put different functions into the COMDAT groups that they share. The first file with a group keeps its functions.
+    Others drop theirs, so a name can need one more archive member."""
+    root, seed = item
+    work = root / f"groups{seed}"
+    work.mkdir()
+    rnd = random.Random(seed)
+    objects = []
+    for i in range(rnd.randint(2, 6)):
+        lines, group = [], rnd.choice("GH")
+        for n in NAMES:
+            if rnd.random() < 0.45:
+                bind = "weak" if rnd.random() < 0.85 else "globl"
+                place = f'.section .text.{n},"G",@,{rnd.choice("GH") if rnd.random() < 0.2 else group},comdat' if rnd.random() < 0.8 \
+                    else f'.section .text.{n},"",@'
+                lines += [place, f".{bind} {n}", f".type {n},@function", f"{n}:", f".functype {n} () -> (i32)", f"i32.const {i}", "end_function"]
+            else:
+                lines += [f".functype {n} () -> (i32)"] + ([f".weak {n}"] if rnd.random() < 0.15 else [])
+        lines += [f'.section .text.use{i},"",@', f".globl use{i}", f".type use{i},@function", f"use{i}:", f".functype use{i} () -> ()"]
+        lines += [line for n in NAMES if rnd.random() < 0.4 for line in (f"call {n}", "drop")] + ["end_function"]
+        path = work / f"m{i}.s"
+        path.write_text("\n".join(lines) + "\n")
+        run(CLANG, "--target=wasm32", "-c", path, "-o", path.with_suffix(".o"))
+        objects.append(path.with_suffix(".o"))
+    items, left = [], objects
+    while left:
+        n = rnd.choice((1, 1, 2, 3, 4))
+        some, left = left[:n], left[n:]
+        items += some if rnd.random() < 0.4 else ["--start-lib", *some, "--end-lib"]
+    args = [*items, "--no-entry", "--export-dynamic", *(f"--undefined={rnd.choice(NAMES)}" for _ in range(rnd.randint(0, 2)))]
+    results = {}
+    for name, linker in ALL.items():
+        output = work / f"{name}.wasm"
+        made = subprocess.run([linker, *map(str, args), "-o", output], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        results[name] = verdict(output, args) if made.returncode == 0 else "refused"
+    if results["bald"] == results["lean"] == "refused" and results["lld"].startswith("wrong"):
+        # A weak definition was dropped and nothing else defines the name. wasm-ld says nothing and lets each call trap.
+        results["lld"] = "refused"
+    if len(set(results.values())) != 1 or results["bald"].startswith("wrong"):
+        ERRORS.append(f"groups, seed {seed}: {results}")
+    return results["bald"].split(":")[0]
+
+
 def main():
     count = int(sys.argv[1]) if len(sys.argv) > 1 else 150
     with tempfile.TemporaryDirectory() as directory:
@@ -659,8 +702,9 @@ def main():
         references(root / "references")
         with ThreadPoolExecutor(os.cpu_count()) as pool:
             found = Counter(pool.map(one, ((root, seed) for seed in range(count))))
-    print(f"random links: {dict(found)}")
-    if found["right"] < count // 3:
+            groups = Counter(pool.map(disagreeing, ((root, seed) for seed in range(count))))
+    print(f"random links: {dict(found)}, with groups that differ: {dict(groups)}")
+    if min(found["right"], groups["right"]) < count // 3:
         ERRORS.append("too few links succeed")
     if ERRORS:
         sys.exit("\n".join(ERRORS))

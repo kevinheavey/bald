@@ -336,8 +336,11 @@ theorem Loading.step_lax {s t : Loading} {e is} (h : s.step e = .ok (t, is)) : s
       cases h
       simp only [step, lax, hr]
   | offer name member =>
-    simp only [step, offer, lax] at h ⊢
-    split at h <;> cases h <;> simp_all <;> rfl
+    simp only [step, offer] at h ⊢
+    change Except.ok (if (s.names.getD name {}).found ∨ (s.names.getD name {}).member.isSome ∧ (s.names.getD name {}).late = false then _ else _) = _
+    split at h <;> rename_i known <;> cases h
+    · rw [ite_eq_left known]
+    · rw [ite_eq_right known]; rfl
   | supply name what =>
     simp only [step, supply, lax] at h ⊢
     split at h <;> cases h <;> simp_all
