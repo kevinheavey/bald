@@ -2,7 +2,7 @@ import MachoInputPointers
 import MachoInputTables
 
 /-! What an object of Bald stands for in the words of the Lean linker, section after section. -/
-open Aeneas Aeneas.Std Result bald_macho_input LinkBytes ParseRun ControlFlow
+open Aeneas Aeneas.Std Result bald_macho_atom_cut bald_macho_input LinkBytes ParseRun ControlFlow
 open Stub (field unsigned)
 open bald_macho_types (Nlist64 RelocationInfo Section64)
 open MachoLink.Bald (Held SameSection joined debug)
@@ -29,6 +29,16 @@ def sectionOf (d : List Std.U8) (s : MachoSection) : MachoLink.Section where
   fixups := #[]
   reserved1 := 0
   reserved2 := 0
+
+/-- A section's contents are in the file. -/
+def Inside (d : List Std.U8) (s : MachoSection) : Prop := MachoLink.Read.zeroFilled s.flags.val = true ∨ s.offset.val + s.size.val ≤ d.length
+
+/-- What the parser makes sure of for a section. -/
+structure Orderly (d : List Std.U8) (s : MachoSection) : Prop where
+  inside : Inside d s
+  own : ∀ w, s.extras.bind (·.rewritten) = some w → MachoLink.Read.zeroFilled s.flags.val = false ∧ w.val.length = s.size.val
+  plain : ∀ e, s.extras = some e → e.reloc_values.val = []
+  low : ∀ r ∈ s.relocs.val, 0 ≤ r.r_address.val
 
 /-- A name of the string table. Position zero is the empty name. -/
 def textAt (strings : List Std.U8) (p : Nat) : String := if p = 0 then "" else named (strings.drop p)
@@ -232,12 +242,72 @@ theorem section_ok (pods : Pods σ) {d head : List Std.U8} {sc : Section64} {s s
       · rw [e,none_ rfl]
         refine stored.trans ?_
         simp only [contents,pushed.extras,Option.bind_none]
-      · obtain ⟨x,rfl,e'⟩ := some' w rfl
+      · obtain ⟨x,rfl,e',_⟩ := some' w rfl
         rw [e]
         simp only [contents,Option.bind_some,e']
     refine ⟨rest rfl rfl rfl rfl rfl rfl fun used => (go fun yes => used ⟨yes,?_⟩).1,fun used => (go used).2⟩
     rw [p_flags]; exact kind
 
 #print axioms section_ok
+
+theorem cleared_size (l : List Nat) : ∀ (d : ByteArray), (l.foldl MachoLink.Read.clearSlot d).size = d.size := by
+  induction l with
+  | nil => intro d; rfl
+  | cons p l ih => intro d; rw [List.foldl_cons,ih,MachoLink.Bald.clear_size]
+
+theorem orderly_ok {d head : List Std.U8} {sc : Section64} {s s' : MachoSection} {o : bald_macho_indirect_slots.Object} (is : SectionOf head sc) (long : head.length = 80)
+    (pushed : Pushed d sc s) (slotted : Slotted σ o sc.reserved1 s s') {q p : MachoLink.Section} {start count} (first : MachoLink.Read.readSection (bytes d) (bytes head) = .ok (q,start,count))
+    {arch} {bare : Array MachoLink.Section} {numbers table} (lean : MachoLink.readFixups arch (bytes d) bare numbers table q start count = .ok p)
+    (file : o.data.val = d) (wide : o.is32 = false) : Orderly d s' := by
+  obtain ⟨same_,rfl,rfl,_,full,_⟩ := header_same is long pushed first
+  unfold MachoLink.readFixups at lean
+  obtain ⟨table1,cut,lean⟩ := CoreLink.bind_ok.mp lean
+  obtain ⟨raws,read,lean⟩ := CoreLink.bind_ok.mp lean
+  have low : ∀ x ∈ s.relocs.val, 0 ≤ x.r_address.val := by
+    rcases pushed.relocs with ⟨_,none_⟩ | records
+    · rw [none_]; simp
+    · exact (records_same records cut read).2
+  have q_flags : q.flags = s.flags.val := same_.flags
+  rw [q_flags] at full
+  rcases slotted with ⟨rfl,_⟩ | ⟨_,kind,sc',r,relocs,back,f1,f2,f3,_,run,extras,rfl,none_,some'⟩
+  · refine ⟨?_,fun w e => (by rw [pushed.extras] at e; cases e),fun e h => (by rw [pushed.extras] at h; cases h),low⟩
+    unfold Inside
+    cases z : MachoLink.Read.zeroFilled s'.flags.val with
+    | true => exact .inl rfl
+    | false => exact .inr (full z).1
+  · have flat : MachoLink.Read.zeroFilled s.flags.val = false := by
+      unfold pointers at kind
+      unfold MachoLink.Read.zeroFilled
+      generalize s.flags.val % 256 = t at kind
+      simp at kind ⊢
+      omega
+    obtain ⟨room,_⟩ := full flat
+    obtain ⟨own,gone,added,found,_,all,_,_,rows,contents⟩ := synthesize_ok wide (by rw [f2,f3,file]; exact room) run
+    refine ⟨.inr room,fun w e => ⟨flat,?_⟩,fun e h => ?_,fun x m => ?_⟩
+    · cases r with
+      | none =>
+        rw [none_ rfl] at e; cases e
+      | some w' =>
+        obtain ⟨x,rfl,e',_⟩ := some' w' rfl
+        have e : x.rewritten = some w := e
+        rw [e'] at e; cases e
+        rcases contents with ⟨_,no⟩ | ⟨w1,eq,same2⟩
+        · cases no
+        · cases eq
+          have := congrArg ByteArray.size same2
+          rw [cleared_size,bytes_size,bytes_size,file,field_length (by rw [f2,f3]; exact room),f2] at this
+          exact this
+    · cases r with
+      | none =>
+        have h : extras = some e := h
+        rw [none_ rfl] at h; cases h
+      | some w' =>
+        obtain ⟨x,rfl,_,e'⟩ := some' w' rfl
+        cases h; exact e'
+    · have m : x ∈ relocs.val := m
+      rw [rows] at m
+      rcases List.mem_append.mp m with m | m
+      · exact low x (List.mem_filter.mp m).1
+      · exact all.places x m
 
 end MachoInput

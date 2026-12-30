@@ -600,7 +600,7 @@ labels = true
 arbitrary = true
 parallel = true
 cases = "EndShareCases"
-modules = { Straight = [], ParLaws = [], RangeSteps = [], WasmRun = [], CollectRuns = [], EndShareLines = [], EndShareWrite = ["fill_ok"], EndSharePack = ["pack_ok"], EndShareOrder = [], EndShareTable = ["lay_out_ok", "lay_out_wide"] }
+modules = { Straight = [], ParLaws = [], RangeSteps = [], WasmRun = [], ParseRun = [], CollectOnce = [], CollectRuns = [], EndShareLines = [], EndShareWrite = ["fill_ok"], EndSharePack = ["pack_ok"], EndShareOrder = [], EndShareTable = ["lay_out_ok", "lay_out_wide"] }
 [string-tail.models]
 "core.mem.maybe_uninit.MaybeUninit" = "Option T"
 "core.mem.maybe_uninit.MaybeUninit.Insts.CoreCloneClone.clone" = "fun x => ok x"
@@ -627,7 +627,7 @@ labels = true
 arbitrary = true
 parallel = true
 cases = "MergeStringCases"
-modules = { Straight = [], ParLaws = [], WasmRun = [], CollectRuns = [], MergeStringParts = ["find_ok", "number_ok"], MergeStringAll = ["merge_ok"], MergeStringPools = ["pools_ok", "address_ok"] }
+modules = { Straight = [], ParLaws = [], WasmRun = [], ParseRun = [], CollectOnce = [], CollectRuns = [], MergeStringParts = ["find_ok", "number_ok"], MergeStringAll = ["merge_ok"], MergeStringPools = ["pools_ok", "address_ok"] }
 [wasm-strings.models]
 "alloc.collections.btree.map.IntoIter" = "List (K × V)"
 "alloc.collections.btree.map.BTreeMap.Insts.CoreIterTraitsCollectIntoIteratorPairIntoIter.into_iter" = "fun m => ok m.entries"

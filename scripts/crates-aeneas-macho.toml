@@ -423,16 +423,16 @@ MachoRelocThreads = ["threaded_is", "valid_is"]
 "bald_macho_thunks.route" = "fun islands _ thunks branch place target => ok (thunks.2 branch place target, islands)"
 "bald_macho_thunks.Islands" = "Unit"
 
-# Object files. `MachoLinkBaldFile` says what the result stands for. The bytes of a record and its layout are related by `Pods`.
-[macho-input]
+# Reading object files and cutting their sections into pieces. `MachoLinkBaldFile` says what an object stands for, `MachoLinkBaldPieces` what the pieces are. The bytes of a record and its layout are related by `Pods`.
+[macho-atom-cut]
 arbitrary = true
 labels = true
-roots = ["crate::parse_bytes_impl"]
-include = ["bald_macho_types::_", "bald_macho_read::_", "bald_binary_read::_", "bald_macho_section_name::_", "bald_macho_ids::_", "bald_macho_indirect_slots::_", "bald_macho_references::_", "bald_macho_object_checks::_"]
+roots = ["bald_macho_input::parse_bytes_impl", "crate::cut"]
+include = ["bald_macho_input::_", "bald_macho_atom_pieces::_", "bald_macho_types::_", "bald_macho_read::_", "bald_binary_read::_", "bald_macho_section_name::_", "bald_macho_ids::_", "bald_macho_indirect_slots::_", "bald_macho_references::_", "bald_macho_object_checks::_"]
 opaque = ["bald_macho_object_checks::faulty_symbol", "bald_macho_object_checks::bad_name", "bald_macho_object_checks::misaligned", "bald_macho_object_checks::uneven_unwind", "bald_macho_indirect_slots::out_of_range", "bald_macho_read::relocations::normalize_arm", "bald_macho_read::relocations::invalid_shape", "bald_macho_read::relocations::invalid_pair", "bald_macho_references::_::note"]
 cases = "MachoInputCases"
 
-[macho-input.modules]
+[macho-atom-cut.modules]
 Straight = []
 StubBytes = []
 LeFields = []
@@ -452,9 +452,21 @@ MachoInputSlots = ["relocation_ok"]
 MachoInputFound = ["pointers_ok"]
 MachoInputPointers = ["add_slots_ok"]
 MachoInputHeld = ["section_ok"]
-MachoInputWhole = ["parse_ok"]
+CollectOnce = []
+MachoInputWhole = ["parse_ok", "parse_ready"]
+MachoCutLoops = []
+MachoCutFind = ["piece_at_ok"]
+MachoCutNumber = ["order_ok", "number_ok"]
+MachoCutNames = ["address_ok"]
+MachoCutRetarget = ["retarget_ok"]
+MachoCutProtect = ["protect_ok"]
+MachoCutShare = ["distribute_ok"]
+MachoCutPart = ["part_ok"]
+MachoCutBuild = ["rebuild_ok"]
+MachoCutPlace = ["place_ok"]
+MachoCutWhole = ["cut_ok", "read_cut_ok"]
 
-[macho-input.models]
+[macho-atom-cut.models]
 "anyhow.Error" = "Unit"
 "core.str.error.Utf8Error" = "Unit"
 "core.str.converts.from_utf8" = "fun s => ok (if (Str.utf8 s).validateUTF8 then .Ok s else .Err ())"
@@ -467,3 +479,5 @@ MachoInputWhole = ["parse_ok"]
 "I32.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from" = "fun x => ok (if h : x.val < 2 ^ 31 then .Ok (IScalar.ofIntCore x.val ⟨by simp, by simpa using h⟩) else .Err ())"
 "alloc.vec.Vec.append" = "fun v w => if h : (v.val ++ w.val).length ≤ Usize.max then ok (alloc.vec.Vec.from (v.val ++ w.val) h, alloc.vec.Vec.new T) else fail .panic"
 "core.option.Option.get_or_insert_with" = "fun o f => do let x ← (match o with | some x => ok x | none => opsfunctionFnOnceFTupleTInst.call_once f ()); ok (x, some)"
+"Box.Insts.CoreDefaultDefault.default" = "coredefaultDefaultInst.default"
+"P.Insts.CoreOpsFunctionFnOnceTupleBox.call_once" = "fun _ _ => coredefaultDefaultInst.default"

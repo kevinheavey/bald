@@ -1,7 +1,7 @@
 import MachoInputSymbols
 
 /-! What each load command adds to Bald's tables. -/
-open Aeneas Aeneas.Std Result bald_macho_input LinkBytes ParseRun ControlFlow
+open Aeneas Aeneas.Std Result bald_macho_atom_cut bald_macho_input LinkBytes ParseRun ControlFlow
 open Stub (field unsigned)
 open bald_macho_types (Nlist64 SymtabCommand)
 namespace MachoInput
@@ -29,6 +29,7 @@ macro "settle " h:ident : tactic =>
          obtain ⟨_,e,$h:ident⟩ := $h:ident
          first
          | (rcases ParseRun.branched.mp e with ⟨_,_,rfl⟩ | ⟨_,_,rfl⟩ <;> dsimp only at $h:ident)
+         | (split at e <;> first | (cases ParseRun.same e) | (obtain ⟨_,_,e⟩ := ParseRun.bind_ok.mp e; cases ParseRun.same e))
          | skip)
       | split at $h:ident)
 

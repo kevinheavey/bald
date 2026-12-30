@@ -3947,9 +3947,10 @@ Stages `Tabled`, `Excepted` and `Resourced` of [the PE claim](pe-link-claim.md#s
 
 The other stages take for granted that Bald's records say what is in the command line and the files. This proves it.
 
-**Proved:** what Bald reads from an object stands for what the Lean linker reads: [sections, relocations and symbols](macho-link-claim.md#reading-objects) (`parse_ok`).
+**Proved:** what Bald reads from an object stands for what the Lean linker reads: [sections, relocations and symbols](macho-link-claim.md#reading-objects) (`parse_ok`). Wherever Bald
+[cuts a section](macho-link-claim.md#cutting-sections-into-pieces), the pieces keep their contents, fixups and symbols (`read_cut_ok`).
 
-**Next:** the pieces that each section is cut into (`bald_macho_atoms` against `ObjectFile.divide`). Then the rest of an object (hints, linker options, data in code and platforms), archives,
+**Next:** the offsets that `bald_macho_atoms` proposes are where the Lean linker cuts (`ObjectFile.divide`). Then the rest of an object (hints, linker options, data in code and platforms), archives,
 dylibs and `.tbd` stubs, and the options, with those that objects ask for (`LC_LINKER_OPTION`).
 
 **Done when** Bald's records of each input agree with the Lean linker's, for every file and command that both accept.

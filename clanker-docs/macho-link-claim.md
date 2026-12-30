@@ -236,7 +236,29 @@ holds and all reads return. In [MachoInputCases](../verification/aeneas/MachoInp
 On 2026-12-29 a temporary build of Bald and the Lean linker agreed about 793 objects of Clang (C, C++, Objective-C and assembly) and Rust for both processors, with 84,462 fixups and
 26,188 symbols. Neither refused an object that the other accepted.
 
-Not proved yet: hints, linker options, data in code and platforms, and how sections are cut into pieces.
+Not proved yet: hints, linker options, data in code and platforms.
+
+### Cutting sections into pieces
+
+The Lean linker always cuts sections at symbols (`ObjectFile.divide`). Bald cuts for `-dead_strip`, and otherwise only around functions that can be merged. So each of Bald's pieces is
+a run of the Lean linker's. `bald_macho_atom_cut::cut` does the cutting, at offsets that `bald_macho_atoms` proposes.
+
+`read_cut_ok` in [MachoCutWhole](../verification/aeneas/MachoCutWhole.lean) proves about the Rust, for an object that both linkers accept and any proposed offsets inside the sections
+(`CutFrom` in [MachoLinkBaldPieces](../verification/MachoLinkBaldPieces.lean)):
+
+- The pieces of a section follow each other, start only at proposed offsets, and are numbered in order over the whole object.
+- Each piece has its part of the contents, and an alignment that fits its address.
+- Its relocations are the Lean linker's fixups in its range, in the same order (`piece_fixups`). One that named a section names the piece with the same address.
+- Every symbol goes to the piece that has its address.
+
+A section stays whole if a relocation names it without telling an address there (`protect_ok`), or if `keep_whole` says so.
+
+At the end of a section Bald differs. If a symbol is there (Rust's `compiler_builtins` has such labels), Bald cuts off an empty piece for it, and the Lean linker leaves the symbol to the last piece.
+
+On 2026-12-30 a temporary build agreed with the Lean linker about the pieces of the 793 objects, for all five ways in which `bald_macho_atoms` proposes cuts. Each one was a run of the
+Lean linker's, with the same fixups and symbols.
+
+Not proved yet: that the proposed offsets are where the Lean linker cuts.
 
 ### Loading archive members
 
