@@ -65,7 +65,7 @@ def groups (c : Command) : List Group := c.items.map (·.map (·.map fun m => (c
 def agrees (c : Command) (o : Options) (xs : List Input) (p : SystemLink.Meaning.Selection) : Bool :=
   let gs := groups c
   let others := Std.HashSet.ofList (((List.range p.link.source.files.size).filter (!p.named.contains ·)).map (p.link.source.files[·]!.path))
-  settings c.request o && gs.all (fun g => g.all fun p => p.all fun m => num m.1.bytes 16 2 != 3) &&
+  SystemLink.single o xs && settings c.request o && gs.all (fun g => g.all fun p => p.all fun m => num m.1.bytes 16 2 != 3) &&
     gs.length == xs.length && (gs.zip xs).all fun (g,x) => (input (fun f => !others.contains f.path) x g).any (·.isEmpty)
 
 /-! ## Reports -/

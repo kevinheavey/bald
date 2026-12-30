@@ -211,6 +211,5 @@ theorem Asked.alias {s : State} (h : Asked w W E s) (a b : Nat) : Asked w W E (s
   · exact absurd e no.1
   · exact h.fetched id on no.2
 
-#print axioms Asked.waits
 
 end PeQueue

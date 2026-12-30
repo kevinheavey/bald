@@ -68,6 +68,12 @@ private theorem collision : objects (request options) [b,b] = .error diagnostic 
   rw [settings]
   cbv
 
+/-- They are not the same number, so the linker does not let them pass. -/
+private theorem harm : (request options).harmless ([b,b].map Input.object) = false := by
+  unfold SystemLink.Request.harmless
+  rw [search (q := {request options with multiple := true}) plain.machine plain.script,settings]
+  cbv
+
 /-- Both occurrences decode. The very same disk gives an error at the
 second merge, before the scan or any section choice. -/
 theorem repeated (h : Raw d) (strip : Bool) :
@@ -89,7 +95,7 @@ theorem repeated (h : Raw d) (strip : Bool) :
   simp only [List.mapM_cons,second h] at read
   cases (show [b,b] = fs from Except.ok.inj read)
   have failed (ns : List Nat) : direct options [b,b] ns = .error diagnostic := by
-    simp only [direct,names,collision]
+    simp only [direct,names,tolerant,collision,harm,Bool.and_false,Bool.false_eq_true,ite_false]
     rfl
   rw [failed] at run
   refine ⟨opened,run,fun ns p ok => ?_⟩

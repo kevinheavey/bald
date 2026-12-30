@@ -301,14 +301,17 @@ structure Indexed (key : Nat → List Nat) {F : Type} (name_ : core.ops.function
   names : library.positions.val ≠ [] → ∀ (i : Nat) e, library.entries.val[i]? = some e →
     ∃ p b, library.positions.val[i]? = some p ∧ name_.call f (slot,p) = ok b ∧ b.val.map (·.val) = key e.1.val
 
-/-- **`Queue::read_library`** offers the names of the library in their order. -/
-theorem read_library_ok {spot} {key : Nat → List Nat} {F : Type}
+/-- **`Queue::fetch_all`** queues the members that a library loads at once, in the order of the names if it has one. `s` is the walk before the library
+offers its names, and `u` what the queue shows by now. -/
+theorem fetch_all_ok {spot} {key : Nat → List Nat} {F : Type}
     {name_ : core.ops.function.Fn F (Std.Usize × Std.Usize) (Slice Std.U8)} {f : F} {slot : Std.Usize} {library : bald_pe_library_index.LibraryIndex}
-    {ys : List (Nat × Member)} (indexed : Indexed key name_ f slot library ys) {q r : Queue} {s : State}
-    (h : Queue.read_library name_ q slot library f = ok r) (shows : Shows spot q s) : Shows spot r (ys.foldl State.offer s) := by
-  unfold Queue.read_library at h
-  obtain ⟨⟨v,sel⟩,offered,h⟩ := bind_ok.mp h
-  obtain ⟨lists,fetches,places⟩ := offer_ok indexed.plain offered shows
+    {ys : List (Nat × Member)} (indexed : Indexed key name_ f slot library ys) {q r : Queue} {s u : State}
+    {v : alloc.vec.Vec (Std.Usize × (Std.Usize × (Std.Usize × Std.U64)))} (fetches : v.val.map fetched = s.fetches (library.entries.val.map entry))
+    (places : ∀ e ∈ v.val, library.entries.val[e.1.val]? = some e.2)
+    (h : Queue.fetch_all name_ q slot library v f = ok r) (shows : Shows spot q u) : ∃ fs : List (Nat × Member),
+      Shows spot r (queued u (u.queue ++ fs.map (fun x => .member x.2 x.1))) ∧
+        ys.foldl State.offer s = queued ((library.entries.val.map entry).foldl State.offer s) (s.queue ++ fs.map (fun x => .member x.2 x.1)) := by
+  unfold Queue.fetch_all at h
   obtain ⟨b,empty,h⟩ := bind_ok.mp h
   have empty : b = decide (library.positions.val = []) := by
     have := (same empty).symm
@@ -316,22 +319,23 @@ theorem read_library_ok {spot} {key : Nat → List Nat} {F : Type}
     by_cases e : library.positions.val = [] <;> simp [e]
   obtain ⟨v1,order,h⟩ := bind_ok.mp h
   -- Whatever the order, the members come after what waits already.
-  have push : Shows spot r (queued ((library.entries.val.map entry).foldl State.offer s) (s.queue ++ (v1.val.map fetched).map (fun x => .member x.2 x.1))) := by
+  refine ⟨v1.val.map fetched,?_,?_⟩
+  ·
     obtain ⟨_,start,h⟩ := bind_ok.mp h
     cases same start
     obtain ⟨⟨vd,s1,n1,n2⟩,ran,h⟩ := bind_ok.mp h
     cases same h
-    unfold Queue.read_library_loop at ran
+    unfold Queue.fetch_all_loop at ran
     refine PartialLoop.returns_any
       (fun x : alloc.vec.into_iter.IntoIter (Std.Usize × (Std.Usize × (Std.Usize × Std.U64))) × List Task × Selection × Std.Usize × Std.Usize =>
         ∃ seen, v1.val.map fetched = seen ++ x.1.val.map fetched ∧
-          Shows spot ⟨x.2.1,x.2.2.1,x.2.2.2.1,x.2.2.2.2⟩ (queued ((library.entries.val.map entry).foldl State.offer s) (s.queue ++ seen.map (fun x => .member x.2 x.1))))
+          Shows spot ⟨x.2.1,x.2.2.1,x.2.2.2.1,x.2.2.2.2⟩ (queued u (u.queue ++ seen.map (fun x => .member x.2 x.1))))
       (fun x : List Task × Selection × Std.Usize × Std.Usize =>
-        Shows spot ⟨x.1,x.2.1,x.2.2.1,x.2.2.2⟩ (queued ((library.entries.val.map entry).foldl State.offer s) (s.queue ++ (v1.val.map fetched).map (fun x => .member x.2 x.1))))
-      ?_ ⟨[],by simp,by simpa using lists⟩ ran
+        Shows spot ⟨x.1,x.2.1,x.2.2.1,x.2.2.2⟩ (queued u (u.queue ++ (v1.val.map fetched).map (fun x => .member x.2 x.1))))
+      ?_ ⟨[],by simp,by simpa [queued] using shows⟩ ran
     rintro ⟨i,vd,sel,n1,n2⟩ out ⟨seen,all,sofar⟩ one
     dsimp only at one sofar all
-    unfold Queue.read_library_loop.body at one
+    unfold Queue.fetch_all_loop.body at one
     obtain ⟨⟨o,i'⟩,next,one⟩ := bind_ok.mp one
     unfold alloc.vec.into_iter.IteratorIntoIter.next at next
     split at next
@@ -356,62 +360,69 @@ theorem read_library_ok {spot} {key : Nat → List Nat} {F : Type}
       exact ⟨sofar.defined,sofar.needed,sofar.provider,sofar.settled,by
         have := push_ sofar.queue (.member m id)
         simpa [queued,entry,plainly] using this,sofar.read,sofar.sound,sofar.plain,sofar.pulled,sofar.order,sofar.anti,sofar.noted⟩
-  by_cases e : library.positions.val = []
-  · rw [indexed.given e]
-    rw [e,decide_eq_true rfl] at empty
-    subst empty
-    cases same order
-    rw [fetches] at push
-    have : queued ((library.entries.val.map entry).foldl State.offer s) (s.queue ++ (s.fetches (library.entries.val.map entry)).map (fun x => .member x.2 x.1)) =
-        (library.entries.val.map entry).foldl State.offer s := by rw [State.offers_eq]; rfl
-    rwa [this] at push
-  · rw [decide_eq_false e] at empty
-    subst empty
-    obtain ⟨⟨sl,put⟩,borrow,order⟩ := bind_ok.mp order
-    cases same borrow
-    obtain ⟨out,sort,order⟩ := bind_ok.mp order
-    cases same order
-    -- The names decide.
-    let below : (Std.Usize × (Std.Usize × (Std.Usize × Std.U64))) → (Std.Usize × (Std.Usize × (Std.Usize × Std.U64))) → Bool :=
-      fun a b => decide (key a.2.1.val < key b.2.1.val)
-    have named : ∀ x ∈ v.val, ∃ b, Queue.read_library.closure.Insts.CoreOpsFunctionFnTupleUsizeShared4SliceU8.call name_ (f,slot,library) x.1 = ok b ∧
-        b.val.map (·.val) = key x.2.1.val := fun x m => by
-      obtain ⟨p,b,at_,call,spells⟩ := indexed.names e x.1.val x.2 (places x m)
-      refine ⟨b,?_,spells⟩
-      exact bind_ok.mpr ⟨p,index_run at_,call⟩
-    have order_ : bald_par.sort.Order (fun a b => do
-        let (o,_) ← Queue.read_library.closure_1.Insts.CoreOpsFunctionFnMutPairShared11TupleUsizeUsizePairUsizeU64Shared12TupleUsizeUsizePairUsizeU64Ordering.call_mut
-          name_ (f,slot,library) (a,b)
-        ok o) v.val below := by
-      refine ⟨fun a ha b hb => ?_,fun a _ b _ h => ?_,fun a _ b _ c _ h k => ?_⟩
-      · obtain ⟨x,one,kx⟩ := named a ha
-        obtain ⟨y,two,ky⟩ := named b hb
-        obtain ⟨a1,a2,a3⟩ := a
-        obtain ⟨b1,b2,b3⟩ := b
-        obtain ⟨o,run⟩ := bytes_run x.val y.val
-        refine ⟨o,?_,by rw [bytes_ok run,kx,ky]; simp [below]⟩
-        exact bind_ok.mpr ⟨(o,(f,slot,library)),bind_ok.mpr ⟨x,one,bind_ok.mpr ⟨y,two,bind_ok.mpr ⟨o,run,rfl⟩⟩⟩,rfl⟩
-      · simp only [below,decide_eq_true_eq,decide_eq_false_iff_not] at h ⊢
-        exact lt_asymm h
-      · simp only [below,decide_eq_false_iff_not,not_lt] at h k ⊢
-        exact le_trans h k
-    obtain ⟨out',run,is⟩ := ParLaws.stable_ok (s := v.slice) order_
-    unfold alloc.slice.Slice.sort_by at sort
-    have same_ : out = out' := same (sort.symm.trans run)
-    subst same_
-    have perm : out.val.Perm v.val := by rw [is]; exact List.mergeSort_perm _ _
-    have ordered : out.val.Pairwise fun a b => ¬key b.2.1.val < key a.2.1.val := by
-      rw [is]
-      refine (ParLaws.mergeSort_ordered order_.2.1 order_.2.2).imp fun h => ?_
-      simpa [below] using h
-    have := State.offers_sorted (le := fun a b => ¬key b < key a) s (ys := ys) (xs := library.entries.val.map entry) (fetched := out.val.map fetched)
-      (fun a ha b hb h k => by
-        obtain ⟨a',ha',rfl⟩ := List.mem_map.mp ha
-        obtain ⟨b',hb',rfl⟩ := List.mem_map.mp hb
-        exact indexed.apart a' ha' b' hb' (le_antisymm (not_lt.mp h) (not_lt.mp k)))
-      (indexed.first e) (indexed.sorted e) (by rw [← fetches]; exact perm.map _) (List.pairwise_map.mpr ordered)
-    rw [this]
-    exact push
+  · by_cases e : library.positions.val = []
+    · rw [indexed.given e]
+      rw [e,decide_eq_true rfl] at empty
+      subst empty
+      cases same order
+      rw [fetches,State.offers_eq]; rfl
+    · rw [decide_eq_false e] at empty
+      subst empty
+      obtain ⟨⟨sl,put⟩,borrow,order⟩ := bind_ok.mp order
+      cases same borrow
+      obtain ⟨out,sort,order⟩ := bind_ok.mp order
+      cases same order
+      -- The names decide.
+      let below : (Std.Usize × (Std.Usize × (Std.Usize × Std.U64))) → (Std.Usize × (Std.Usize × (Std.Usize × Std.U64))) → Bool :=
+        fun a b => decide (key a.2.1.val < key b.2.1.val)
+      have named : ∀ x ∈ v.val, ∃ b, Queue.fetch_all.closure.Insts.CoreOpsFunctionFnTupleUsizeShared4SliceU8.call name_ (f,slot,library) x.1 = ok b ∧
+          b.val.map (·.val) = key x.2.1.val := fun x m => by
+        obtain ⟨p,b,at_,call,spells⟩ := indexed.names e x.1.val x.2 (places x m)
+        refine ⟨b,?_,spells⟩
+        exact bind_ok.mpr ⟨p,index_run at_,call⟩
+      have order_ : bald_par.sort.Order (fun a b => do
+          let (o,_) ← Queue.fetch_all.closure_1.Insts.CoreOpsFunctionFnMutPairShared11TupleUsizeUsizePairUsizeU64Shared12TupleUsizeUsizePairUsizeU64Ordering.call_mut
+            name_ (f,slot,library) (a,b)
+          ok o) v.val below := by
+        refine ⟨fun a ha b hb => ?_,fun a _ b _ h => ?_,fun a _ b _ c _ h k => ?_⟩
+        · obtain ⟨x,one,kx⟩ := named a ha
+          obtain ⟨y,two,ky⟩ := named b hb
+          obtain ⟨a1,a2,a3⟩ := a
+          obtain ⟨b1,b2,b3⟩ := b
+          obtain ⟨o,run⟩ := bytes_run x.val y.val
+          refine ⟨o,?_,by rw [bytes_ok run,kx,ky]; simp [below]⟩
+          exact bind_ok.mpr ⟨(o,(f,slot,library)),bind_ok.mpr ⟨x,one,bind_ok.mpr ⟨y,two,bind_ok.mpr ⟨o,run,rfl⟩⟩⟩,rfl⟩
+        · simp only [below,decide_eq_true_eq,decide_eq_false_iff_not] at h ⊢
+          exact lt_asymm h
+        · simp only [below,decide_eq_false_iff_not,not_lt] at h k ⊢
+          exact le_trans h k
+      obtain ⟨out',run,is⟩ := ParLaws.stable_ok (s := v.slice) order_
+      unfold alloc.slice.Slice.sort_by at sort
+      have same_ : out = out' := same (sort.symm.trans run)
+      subst same_
+      have perm : out.val.Perm v.val := by rw [is]; exact List.mergeSort_perm _ _
+      have ordered : out.val.Pairwise fun a b => ¬key b.2.1.val < key a.2.1.val := by
+        rw [is]
+        refine (ParLaws.mergeSort_ordered order_.2.1 order_.2.2).imp fun h => ?_
+        simpa [below] using h
+      have := State.offers_sorted (le := fun a b => ¬key b < key a) s (ys := ys) (xs := library.entries.val.map entry) (fetched := out.val.map fetched)
+        (fun a ha b hb h k => by
+          obtain ⟨a',ha',rfl⟩ := List.mem_map.mp ha
+          obtain ⟨b',hb',rfl⟩ := List.mem_map.mp hb
+          exact indexed.apart a' ha' b' hb' (le_antisymm (not_lt.mp h) (not_lt.mp k)))
+        (indexed.first e) (indexed.sorted e) (by rw [← fetches]; exact perm.map _) (List.pairwise_map.mpr ordered)
+      rw [this]; rfl
+
+/-- **`Queue::read_library`** offers the names of the library in their order. -/
+theorem read_library_ok {spot} {key : Nat → List Nat} {F : Type}
+    {name_ : core.ops.function.Fn F (Std.Usize × Std.Usize) (Slice Std.U8)} {f : F} {slot : Std.Usize} {library : bald_pe_library_index.LibraryIndex}
+    {ys : List (Nat × Member)} (indexed : Indexed key name_ f slot library ys) {q r : Queue} {s : State}
+    (h : Queue.read_library name_ q slot library f = ok r) (shows : Shows spot q s) : Shows spot r (ys.foldl State.offer s) := by
+  unfold Queue.read_library at h
+  obtain ⟨⟨v,sel⟩,offered,h⟩ := bind_ok.mp h
+  obtain ⟨lists,fetches,places⟩ := offer_ok indexed.plain offered shows
+  obtain ⟨fs,shows,is⟩ := fetch_all_ok indexed fetches places h lists
+  rw [is]; exact shows
 #print axioms read_library_ok
 
 end PeQueueRust

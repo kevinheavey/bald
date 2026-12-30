@@ -43,7 +43,7 @@ pub fn assign<'ctx, 'a>(laid_out: LaidOut<'ctx, 'a>) -> Result<Memory<'ctx, 'a>>
         stack_bottom,
         stack_top: memory.stack_top,
         heap_base,
-        heap_end: memory.memory_type.initial().wrapping_mul(memory.memory_type.page().bytes()),
+        heap_end: memory.memory_type.bytes(),
         first_page_end: memory.memory_type.page().bytes(),
         address_limit: resolved.address_limit,
     };

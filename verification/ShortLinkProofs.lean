@@ -161,16 +161,17 @@ structure Passed (p : Selection) (b : ByteArray) (extra : List SystemLink.Meanin
   /-- The program needs no loader. -/
   alone : Case.loaded ⟨p.grown extra,w,f⟩ = false
 
-/-- **The detailed description of a linked program implies the short one**: for any inputs, from the choice of the files on. -/
+/-- **The detailed description of a linked program implies the short one**: for any inputs, from the choice of the files on. The short one refuses
+two definitions of a name, even as the same number (`v=5`). -/
 theorem links {o : Options} (simple : Simple o) {asked : List Name} (names : ∀ n : String, SystemLink.letters n ∈ asked ↔ n ∈ (SystemLink.request o).wanted) {gs : List Group}
-    {inputs : List SystemLink.Input} (same : Choosing.Pairs SameInput gs inputs) {fate last : SystemLink.Fate} {number : HashMap String Nat} {atoms_ : List SystemLink.Atom}
+    {inputs : List SystemLink.Input} (same : Choosing.Pairs SameInput gs inputs) (once : SystemLink.single o inputs = true) {fate last : SystemLink.Fate} {number : HashMap String Nat} {atoms_ : List SystemLink.Atom}
     (settled_ : SystemLink.settleNames o inputs = .ok (fate,number)) (trimmed : SystemLink.trim inputs fate number = .ok (last,atoms_))
     {p : Selection} (plan : p.options = last.options ∧ p.link = last.link ∧ p.atoms = atoms_.toArray)
     (named : ∀ f < (select #[] asked gs).size, f < p.link.source.files.size → Tag.tag (select #[] asked gs)[f]! p.link.source.files[f]! →
       (select #[] asked gs)[f]!.member = false → p.named.contains f = true)
     {b : ByteArray} {extra : List SystemLink.Meaning.Section} {w : Places} {f : File} (found : Passed p b extra w f)
     {r : Request} (ask : Agreed o r) : Links (select #[] asked gs) b r := by
-  obtain ⟨ch,es,sections,res,h,numbered,like,tagged,size,made,table,files,dropped_,names_,globals,titles,⟨loader,opts⟩,indexes,many⟩ := settled simple names same settled_
+  obtain ⟨ch,es,sections,res,h,numbered,like,tagged,size,made,table,files,dropped_,names_,globals,titles,⟨loader,opts⟩,indexes,many⟩ := settled simple names same once settled_
   cases trim_plain (by rw [opts]; exact simple.order) trimmed
   generalize select #[] asked gs = x at *
   have objects := fun i hi => (tagged i hi).toSameObject

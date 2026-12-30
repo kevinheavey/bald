@@ -99,7 +99,7 @@ theorem Original.evidence (orig : Original p a) (mem : a ∈ p.atoms)
     exact List.mem_map.mpr ⟨r,Array.mem_toList_iff.mpr (orig.rows ▸ rel),rfl⟩
   unfold Plan.lacks at lack
   simp only [Bool.and_eq_true,beq_iff_eq,Bool.not_eq_true'] at lack
-  obtain ⟨⟨⟨global,place⟩,strong⟩,policy⟩ := lack
+  obtain ⟨⟨⟨⟨global,place⟩,strong⟩,policy⟩,_⟩ := lack
   have used : p.link.key a.file r.symbol ∈ ch.used p := List.mem_filter.mpr
     ⟨List.mem_append_right _ (List.mem_map.mpr ⟨(a.file,r),use,rfl⟩),global⟩
   refine ⟨yes,use,of_decide_eq_true global,used,?_,strong,?_⟩

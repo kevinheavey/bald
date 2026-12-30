@@ -292,15 +292,19 @@ def loaderNames (want : Wanted) (path : String) : m (List (String × Offered)) :
   Disk.lift (require (v.kind == 2) s!"{path}: only a program can load a bundle")
   return v.exports.toList.map fun e => (e.name,⟨⟨.main,e.weak,e.target matches .threadLocal _⟩,0⟩)
 
-/-- The first library with a name provides it, but a definition that isn't weak comes before those that are. The program that loads the
-image comes before all libraries. -/
-def offered (x : Inputs) (loader : List (String × Offered)) : HashMap String Offered := Id.run do
-  let mut out := HashMap.ofList loader
-  for l in x.linked, i in [0:x.linked.size] do
-    for e in l.names do
-      if out[e.name]?.all fun known => known.provider.weak && !e.weak then
-        out := out.insert e.name ⟨⟨.library i,e.weak,e.threadLocal⟩,l.position⟩
-  return out
+/-- One more library has a name. The first one provides it, but a definition that isn't weak comes before those that are. -/
+def provide (known : Option Offered) (new : Offered) : Offered :=
+  match known with
+  | some old => if old.provider.weak && !new.provider.weak then new else old
+  | none => new
+
+/-- What the libraries define, in the order in which they are searched. -/
+def exports (x : Inputs) : List (String × Offered) :=
+  x.linked.toList.zipIdx.flatMap fun (l,i) => l.names.toList.map fun e => (e.name,⟨⟨.library i,e.weak,e.threadLocal⟩,l.position⟩)
+
+/-- Where each name comes from. The program that loads the image comes before all libraries. -/
+def offered (x : Inputs) (loader : List (String × Offered)) : HashMap String Offered :=
+  x.exports.foldl (fun out (name,e) => out.insert name (provide out[name]? e)) (HashMap.ofList loader)
 
 /-- The last of the files, which it read last, if there is a file made by `Objc`. -/
 def owned (r : Resolved) (needs : Objc.Needs) : Resolved :=

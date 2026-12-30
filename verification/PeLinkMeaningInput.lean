@@ -200,7 +200,7 @@ private partial def splitGnu (s : Split) : List String → Result Split
     | ")", none | "end-group", none => if o.bfd then splitGnu {s with rest := closes::s.rest} rest else set o
     | "shared", none | "dll", none | "Bshareable", none => set {o with library := true}
     | "export-all-symbols", none => set {o with exportAll := true}
-    | "exclude-symbols", _ => taking fun v => .ok {o with excluded := o.excluded ++ v.splitOn ","}
+    | "exclude-symbols", _ => taking fun v => .ok {o with excluded := o.excluded ++ listItems o.bfd v}
     | "delayload", _ => taking fun v => .ok (o.lower [v])
     | "icf", some v => splitGnu {s with options := {o with folds := v != "none"}, rest := "--icf=none"::s.rest} rest
     | "guard-cf", _ | "guard-longjmp", _ => throw s!"unsupported option {arg}"
@@ -269,7 +269,7 @@ def Options.directive (o : Options) (arg : String) : Result Options := do
     let v ← if o.bfd then gnuDirective v else pure v
     let new := (← readExport v).toList
     return {o with exports := o.exports ++ new.map ({· with directive := true})}
-  | "exclude-symbols", some v => return {o with excluded := o.excluded ++ v.splitOn ","}
+  | "exclude-symbols", some v => return {o with excluded := o.excluded ++ listItems o.bfd v}
   | "guardsym", _ | "guard", _ | "defaultlib", none => return o
   | _, _ => return {o with job := ← Link.directive o.job arg}
 

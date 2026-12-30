@@ -20,7 +20,7 @@ the ones that go away after section collection. Only LLD's order drops any: thos
 only with --as-needed, and whose names no section that stays needs. No two names are the same, and each
 library had a reason when it was read. -/
 theorem needed_chosen (ok : prepare o inputs = .ok x) (h : Facts x b v) :
-    ∃ files c es fate index first stays, Searched o inputs files ∧ (request o).Chooses files c es ∧
+    ∃ m files c es fate index first stays, Searched o inputs files ∧ (asking o m).Chooses files c es ∧
       settleNames o inputs = .ok (fate,index) ∧ gather fate index = .ok first ∧
       (v.tags.filter (·.1 == 1)).map (fun t => v.string b t.2) =
         ((List.range c.libraries.size).filter stays).map (fun n => some (letters c.libraries[n]!.soname)) ∧
@@ -28,9 +28,9 @@ theorem needed_chosen (ok : prepare o inputs = .ok x) (h : Facts x b v) :
       ((v.tags.filter (·.1 == 1)).map fun t => v.string b t.2).Nodup ∧
       ∀ before lib s after, es = before ++ Entered.shared lib s::after → ∃ i ∈ files, ∃ asNeeded,
         i.Has (request o).supplied (.shared lib (!asNeeded) s) ∧
-        Choosing.Serves (request o).multiple (request o).base (request o).needs before (.shared lib (!asNeeded) s) := by
+        Choosing.Serves m (request o).base (request o).needs before (.shared lib (!asNeeded) s) := by
   obtain ⟨fate,index,last,_,stays,one,trimmed,_,options,link,_⟩ := prepare_steps ok
-  obtain ⟨files,c,es,_,searched,chosen,⟨libs,_⟩,_⟩ := settleNames_exact one
+  obtain ⟨m,files,c,es,_,searched,chosen,⟨libs,_⟩,_⟩ := settleNames_exact one
   obtain ⟨first,two,rule⟩ := trimmed.exact_
   have eq : (v.tags.filter (·.1 == 1)).map (fun t => v.string b t.2) =
       ((List.range c.libraries.size).filter stays).map (fun n => some (letters c.libraries[n]!.soname)) := by
@@ -40,7 +40,7 @@ theorem needed_chosen (ok : prepare o inputs = .ok x) (h : Facts x b v) :
     apply List.ext_getElem?
     intro i
     by_cases lt : i < c.libraries.size <;> simp [Choosing.sonames,lt]
-  refine ⟨files,c,es,fate,index,first,stays,searched,chosen,one,two,eq,?_,?_,fun before lib s after at_ => ?_⟩
+  refine ⟨m,files,c,es,fate,index,first,stays,searched,chosen,one,two,eq,?_,?_,fun before lib s after at_ => ?_⟩
   · rw [options,trimmed.options,← libs]; exact rule
   · rw [eq]
     refine List.Pairwise.sublist (List.filter_sublist.map _) ?_
@@ -110,7 +110,7 @@ like `__start_x` can stand for the limits of sections that went away.) It
 is in the file exactly if collection keeps it. Its bytes are zero when the
 program starts, at any load address and whichever functions are bound. -/
 theorem common_loaded (ok : prepare o inputs = .ok x) (h : Facts x b v) (r : v.Read b) (usual : v.Usual) :
-    ∃ files c es kept pinned, Searched o inputs files ∧ (request o).Chooses files c es ∧
+    ∃ m files c es kept pinned, Searched o inputs files ∧ (asking o m).Chooses files c es ∧
       ∀ (k : Nat) (g : Global) (n a : Nat), x.plan.link.source.globals[k]? = some g → (c.owner g.name).1 = .common n a →
         (∀ moves, g.owner ≠ .layout moves) → (g.owner = .undefined → Live.Graph.bounds g.name = none) → g.name ∉ o.definitions.map (·.name) →
         ((∀ e ∈ definitions (request o).base es g.name, e.2.claim ≠ .regular false ∧ e.2.claim ≠ .assigned) ∧
@@ -120,9 +120,9 @@ theorem common_loaded (ok : prepare o inputs = .ok x) (h : Facts x b v) (r : v.R
           (x.plan.options.gc = true → Live.Kept x.plan.link true kept pinned f i) →
             ∃ p, x.defined k = p % x.machine.space ∧ p % a = 0 ∧ ∀ j < n, ∀ history, v.memory b l history (l.bias+p+j) = 0) := by
   obtain ⟨fate,index,last,_,stays,one,trimmed,_,_,link,_⟩ := prepare_steps ok
-  obtain ⟨files,c,es,_,searched,chosen,_,_,names⟩ := settleNames_exact one
+  obtain ⟨m,files,c,es,_,searched,chosen,_,_,names⟩ := settleNames_exact one
   obtain ⟨kept,pinned,out,pairs,sel,_⟩ := prepare_sections ok
-  refine ⟨files,c,es,kept,pinned,searched,chosen,fun k g n a hg own free there none_ => ?_⟩
+  refine ⟨m,files,c,es,kept,pinned,searched,chosen,fun k g n a hg own free there none_ => ?_⟩
   have own' : c.owner g.name = (.common n a,(c.owner g.name).2) := Prod.ext own rfl
   refine ⟨chosen.history.common_exact chosen.sorted own',?_⟩
   rw [link] at hg

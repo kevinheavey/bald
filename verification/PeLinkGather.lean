@@ -122,7 +122,7 @@ def share (j : Job) (r : Resolved) : Result (Job × Resolved) := do
   let merged ← mergeExports j.bfd whole (if cuts then j.exports.map (spelled j r) else j.exports)
   for name in merged.dropped do
     require (((r.table.find? name).bind (·.chosen)).isSome) s!"undefined symbol {name}, which an export that does not count leads to"
-  let own := if all then (exportAll j.target j.bfd j.unexported j.privates r).toList else []
+  let own := if all then (exportAll j.target j.bfd j.unexported j.privates j.wholes r).toList else []
   let own := if cuts then cutNamed Offered.wish (spelled j r) own else own
   -- LLD forgets what only an object says of a definition that is exported anyway.
   let replaced := if j.bfd then ∅ else Std.HashSet.ofList (own.map (·.name))
@@ -195,6 +195,7 @@ def gatherWith [Disk m] (rules : Rules m) (added : Machine → ObjectFile) (j : 
     match if object path then none else done.findIdx? (·.1 == path) with
     | some i => done.modify i fun f => (path,f.2 || whole)
     | none => done.push (path,whole)
+  let j := {j with wholes := (files.filter fun (f : String × Bool) => f.2).map fun (f : String × Bool) => f.1}
   let inputs ← files.toList.mapM fun (p,whole) => do rules.read p (← Disk.read p) whole
   let machine := j.machine <|> (inputs.findSome? fun
     | .object o => o.machine

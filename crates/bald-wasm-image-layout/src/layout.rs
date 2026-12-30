@@ -1,12 +1,11 @@
 use crate::Options;
 use anyhow::{Context, Result, ensure};
-use bald_input_archive::display_name as member;
 use bald_wasm_binary::Ref;
 use bald_wasm_binary::binary::uint_len;
 use bald_wasm_memory_types::{FinalFunctions, MemoryState};
 use bald_wasm_resolution::link::function_type_index;
+use bald_wasm_values::numbers::{AddressGlobals, Entries};
 use hashbrown::{HashMap, HashSet};
-use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub struct Image<'ctx, 'a> {
@@ -39,7 +38,8 @@ pub struct Layout<'a> {
     /// hidden or local alias of a weak function keeps the library's body.
     pub pinned_slots: HashSet<u64>,
     pub got: BTreeMap<Ref, u32>,
-    pub local_got_count: u32,
+    /// The symbols whose addresses are in globals of the module's own, in the order of these.
+    pub own_addresses: Vec<Ref>,
     pub table_size: u64,
     pub import_table: bool,
     pub tables: bald_wasm_tables::tables::Tables<'a>,
@@ -268,9 +268,9 @@ pub fn prepare<'ctx, 'a>(
     let is_stub = |value: u64| {
         (u64::from(weak_start)..u64::from(weak_end)).contains(&value) || signature_stub_ids.contains(&value)
     };
-    let mut entries = bald_wasm_values::numbers::Entries::default();
-    let mut got = dynamic_got.clone();
-    let mut local_got_count = 0;
+    let mut entries = Entries::default();
+    let other_globals = global_imports.len() + synthetic_globals.len() + live_globals.len();
+    let mut got = AddressGlobals::new(dynamic_got.clone(), other_globals as u32);
     // Both tables depend on the same live relocations. Preserve their input
     // order in one walk, without materializing a temporary list of chunks.
     let mut pinned_slots = HashSet::new();
@@ -279,7 +279,6 @@ pub fn prepare<'ctx, 'a>(
             pinned_slots.insert(value);
         }
     };
-    let mut undefined_got = HashMap::new();
     for (i, chunk) in chunks.filter(|(_, chunk)| chunk.needs_table_or_got()) {
         for r in objects[i].relocs(chunk) {
             let got_function = matches!(r.kind, 7 | 13) && objects[i].symbols[r.index()].kind == 0;
@@ -304,22 +303,11 @@ pub fn prepare<'ctx, 'a>(
             if matches!(r.kind, 7 | 13) {
                 let r = resolve((i, r.index()));
                 if matches!(objects[r.0].symbols[r.1].kind, 0 | 1) {
-                    let index = global_imports.len() as u32
-                        + synthetic_globals.len() as u32
-                        + live_globals.len() as u32
-                        + local_got_count;
-                    if let Entry::Vacant(entry) = got.entry(r) {
-                        // Objects that miss the same symbol share its entry.
-                        let s = &objects[r.0].symbols[r.1];
-                        let shared = if s.undefined() {
-                            let value = values.get(&r).copied().filter(|&value| !is_stub(value));
-                            *undefined_got.entry((s.kind, s.name, value)).or_insert(index)
-                        } else {
-                            index
-                        };
-                        entry.insert(shared);
-                        local_got_count += u32::from(shared == index);
-                    }
+                    let s = &objects[r.0].symbols[r.1];
+                    got.add(r, || {
+                        let value = || values.get(&r).copied().filter(|&value| !is_stub(value));
+                        s.undefined().then(|| (s.kind, s.name, value()))
+                    });
                 }
             }
         }
@@ -335,6 +323,7 @@ pub fn prepare<'ctx, 'a>(
             }
         }
     }
+    let (got, own_addresses) = got.finish();
     let table_functions = entries.functions();
     let table_size =
         bald_wasm_output_kind::table::Extent::new(opts.module.table_base, table_functions.len() as u64, table64)
@@ -389,22 +378,14 @@ pub fn prepare<'ctx, 'a>(
         bald_wasm_select::select::missing_export(opts, diagnostics, table.name(), &mut errors);
         ensure!(errors.is_empty(), "{}", errors.join("\n"));
     }
-    if tables.indirect.is_some_and(|index| index != 0) {
-        for (i, o) in objects.iter().enumerate() {
-            ensure!(
-                !active[i] || !crate::tables::pins_indirect(o)?,
-                "object without reference-types conflicts with imported table: {}",
-                member(&o.name)
-            );
-        }
-    }
+    crate::tables::check_old(objects, active, tables.indirect)?;
     for (&r, &index) in &tables.values {
         values.insert(r, u64::from(index));
     }
     let table_ids = crate::values::TableIndices::new(table_functions, opts.module.table_base);
     debug_assert_eq!(
         emit_global_relocs,
-        opts.pic() && (local_got_count != 0 || opts.startup_tls_base(synthetic_globals))
+        opts.pic() && (!own_addresses.is_empty() || opts.startup_tls_base(synthetic_globals))
     );
     timer.phase("wasm-layout");
     let mut code_offsets =
@@ -479,7 +460,7 @@ pub fn prepare<'ctx, 'a>(
             table_functions: entries.into_functions(),
             pinned_slots,
             got,
-            local_got_count,
+            own_addresses,
             table_size,
             import_table,
             tables,

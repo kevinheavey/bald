@@ -72,17 +72,17 @@ TrieAppend	macho-trie-node	src/lib.rs	{ 5 * edges.len() }	{ 6 * edges.len() }	so
 TrieTerminal	macho-trie-node	src/lib.rs	uleb_size(flags) + uleb_size(value)	uleb_size(flags) + uleb_size(value) + 1	some [4,0]	some [4,0,0]	MachoTrieExport	terminal_bytes
 LebUnsigned	binary-write	src/lib.rs	if value >= 0x80 {	if value > 0x80 {	some [128, 1]	some [128]	LebPut	write_uleb128_put
 LebSigned	binary-write	src/lib.rs	while !(-8192..8192)	while !(-8193..8192)	some [255, 191, 127]	some [255, 63]	SignedLeb	write_sleb128_encodes
-OpcodeRun	macho-opcodes	src/lib.rs	    if count <= 15 {	    if count <= 16 {	some [96,16]	some [80]	MachoOpcodeRebase	put_run
-OpcodeNext	macho-opcodes	src/lib.rs	if count > 15 ||	if count > 16 ||	some [96,16,33,8]	some [80,33,8]	MachoOpcodeRebase	put_next_run
-OpcodeSegment	macho-opcodes	src/lib.rs	if segment > 15 {	if segment > 16 {	none	some [48,8]	MachoOpcodeWrite	refuses
-OpcodePad	macho-opcodes	src/lib.rs	next_multiple_of(8)	next_multiple_of(4)	some [17,0,0,0,0,0,0,0]	some [17,0,0,0]	MachoOpcodeRebase	put_rebases
-OpcodeGap	macho-opcodes	src/lib.rs	!= segment ||	!= segment &&	some [17,33,0,81,34,8,81,0]	some [17,33,0,82,0,0,0,0]	MachoOpcodeRebase	put_rebases
-OpcodeLibrary	macho-opcodes	src/lib.rs	ordinal >= -15	ordinal >= -16	none	some [48]	MachoOpcodeBinds	refuses_library
-OpcodeAddend	macho-opcodes	src/lib.rs	if addend != old {	if addend != old && addend != 0 {	some [96,0,113,8,144]	some [113,8,144]	MachoOpcodeBinds	put_pointer
-OpcodeImports	macho-opcodes	src/lib.rs	if library != Some(ordinal) {	if library.is_none() {	some [81,32,1,65,97,0,113,8,144,32,2,65,97,0,113,8,144,0,0,0,0,0,0,0]	some [81,32,1,65,97,0,113,8,144,65,97,0,113,8,144,0]	MachoOpcodeBinds	put_binds
-OpcodeBefore	macho-opcodes	src/lib.rs	strong[i] < name	!(name < strong[i])	some (1,[72,97,0])	some (2,[72,97,0,72,98,0])	MachoOpcodeWeak	put_strong_before
-OpcodeDefined	macho-opcodes	src/lib.rs	return next + 1;	return next;	some (2,[72,98,0])	some (1,[72,98,0])	MachoOpcodeWeak	put_weak_name
-OpcodeAfter	macho-opcodes	src/lib.rs	while next < strong.len() {	while next + 1 < strong.len() {	some [81,72,97,0,72,98,0,113,8,144,72,99,0,0,0,0]	some [81,72,97,0,72,98,0,113,8,144,0,0,0,0,0,0]	MachoOpcodeWeak	put_weak_binds
+OpcodeRun	macho-dyld	macho-opcodes:src/lib.rs	    if count <= 15 {	    if count <= 16 {	some [96,16]	some [80]	MachoOpcodeRebase	put_run
+OpcodeNext	macho-dyld	macho-opcodes:src/lib.rs	if count > 15 ||	if count > 16 ||	some [96,16,33,8]	some [80,33,8]	MachoOpcodeRebase	put_next_run
+OpcodeSegment	macho-dyld	macho-opcodes:src/lib.rs	if segment > 15 {	if segment > 16 {	none	some [48,8]	MachoOpcodeWrite	refuses
+OpcodePad	macho-dyld	macho-opcodes:src/lib.rs	next_multiple_of(8)	next_multiple_of(4)	some [17,0,0,0,0,0,0,0]	some [17,0,0,0]	MachoOpcodeRebase	put_rebases
+OpcodeGap	macho-dyld	macho-opcodes:src/lib.rs	!= segment ||	!= segment &&	some [17,33,0,81,34,8,81,0]	some [17,33,0,82,0,0,0,0]	MachoOpcodeRebase	put_rebases
+OpcodeLibrary	macho-dyld	macho-opcodes:src/lib.rs	ordinal >= -15	ordinal >= -16	none	some [48]	MachoOpcodeBinds	refuses_library
+OpcodeAddend	macho-dyld	macho-opcodes:src/lib.rs	if addend != old {	if addend != old && addend != 0 {	some [96,0,113,8,144]	some [113,8,144]	MachoOpcodeBinds	put_pointer
+OpcodeImports	macho-dyld	macho-opcodes:src/lib.rs	if library != Some(ordinal) {	if library.is_none() {	some [81,32,1,65,97,0,113,8,144,32,2,65,97,0,113,8,144,0,0,0,0,0,0,0]	some [81,32,1,65,97,0,113,8,144,65,97,0,113,8,144,0]	MachoOpcodeBinds	put_binds
+OpcodeBefore	macho-dyld	macho-opcodes:src/lib.rs	strong[i] < name	!(name < strong[i])	some (1,[72,97,0])	some (2,[72,97,0,72,98,0])	MachoOpcodeWeak	put_strong_before
+OpcodeDefined	macho-dyld	macho-opcodes:src/lib.rs	return next + 1;	return next;	some (2,[72,98,0])	some (1,[72,98,0])	MachoOpcodeWeak	put_weak_name
+OpcodeAfter	macho-dyld	macho-opcodes:src/lib.rs	while next < strong.len() {	while next + 1 < strong.len() {	some [81,72,97,0,72,98,0,113,8,144,72,99,0,0,0,0]	some [81,72,97,0,72,98,0,113,8,144,0,0,0,0,0,0]	MachoOpcodeWeak	put_weak_binds
 FrameStart	macho-eh-prune	src/implicit.rs	start <= target	start < target	some 7	none	FramePair	containing_exact
 FrameEnd	macho-eh-prune	src/implicit.rs	(target < end)	(target <= end)	none	some 7	FramePair	containing_exact
 FrameCount	macho-eh-prune	src/implicit.rs	if count > 0x00ff_ffff {	if count > 0x0100_0000 {	false	true	FramePair	check_ordinals_iff
@@ -116,6 +116,11 @@ FrameOlder	macho-unwind-write	macho-unwind:src/lib.rs	Some(cies[index].1)	Some(c
 FrameOnce	macho-unwind-write	macho-unwind:src/lib.rs	frames[last].address != frame.address	frames[last].offset != frame.offset	some [(1,8,4),(5,16,4),(9,20,4)]	some [(1,8,4),(5,12,4),(5,16,4),(9,20,4)]	UnwindListed	frames_run
 FrameOrder	macho-unwind-write	macho-unwind:src/lib.rs	starts.sort_unstable();	let _ = starts.len();	some [0,4,8]	some [0,8,4]	UnwindListed	frames_run
 FramePart	macho-unwind-write	macho-unwind:src/lib.rs	starts.get(part + 1)	starts.get(part + 2)	some [(5,16,3)]	some [(5,16,3),(5,56,3)]	UnwindListed	frames_run
+PruneSpans	macho-unwind-write	macho-unwind:src/prune.rs	end: record.end(),	end: record.offset() + 8,	some [16,40,64]	some [8,24,48]	UnwindSpans	spans_run
+PruneCies	macho-unwind-write	macho-unwind:src/prune.rs	keep[cie] = true;	keep[k] = true;	some [true,false,true]	some [false,false,true]	UnwindPrune	keep_cies_run
+PrunePack	macho-unwind-write	macho-unwind:src/prune.rs	moved.push(out.len());	moved.push(spans[k].start);	some [0,16,16]	some [0,16,40]	UnwindPrune	pack_run
+PruneGrow	macho-unwind-write	macho-unwind:src/prune.rs	(length + pad as u32)	(length | pad as u32 & 0)	some [12,0,0,0,9]	some [4,0,0,0,9]	UnwindPrune	grow_run
+PruneBack	macho-unwind-write	macho-unwind:src/prune.rs	(field - moved[cie])	(field - spans[cie].end)	some [20,0,0,0]	some [4,0,0,0]	UnwindPrune	repoint_run
 LebTooLarge	binary-read	src/leb128.rs	shift == 63 && payload > 1	shift == 63 && payload > 3	some none	some (some 0)	LebUnsigned	read_uleb128_decodes
 MAC4	macho-incr-exports	src/lib.rs	!label.is_empty() && rest.starts_with(label)	!label.is_empty() && rest.len() >= label.len()	some none	some (some 2)	MachoExportEdges	edges_read
 ExportWeak	macho-incr-exports	src/lib.rs	flags & !(3 | WEAK_DEFINITION) != 0	flags & !7 & !8 != 0	none	some (some 2)	MachoExportNode	decode_read
@@ -160,6 +165,9 @@ MainStart	macho-commands	src/lib.rs	&entry.to_le_bytes()	&segments.entry_addr.to
 Rest	macho-commands	src/lib.rs	if offset != commands_end {	if offset > commands_end {	none	some 1500	MachoCommandWhole	commands_written
 FatSubtype	macho-fat	src/lib.rs	if subtype & !CPU_SUBTYPE_MASK == want.subtype {	if subtype == want.subtype {	some 49	some 48	MachoFatChoice	choose_exact
 FatFirst	macho-fat	src/lib.rs	if fallback.is_none() {	if fallback.is_none() || index != 0 {	some 48	some 49	MachoFatChoice	choose_exact
+ProvideStrong	macho-dylib-plan	src/provide.rs	if weak {	if !weak {	some (some 2)	some (some 1)	MachoProvide	offer_is
+ProvideFirst	macho-dylib-plan	src/provide.rs	} else if !weak && providers.unmark(name) {	} else if !weak || providers.unmark(name) {	some (some 1)	some (some 2)	MachoProvide	offer_is
+ProvideWeak	macho-dylib-plan	src/provide.rs	!weak && providers.unmark(name)	weak && providers.unmark(name)	some (some 1)	some (some 2)	MachoProvide	offer_is
 DylibReexport	macho-dylib-plan	src/lib.rs	&& !dylib_use.needed && !dylib_use.reexport	&& !dylib_use.needed	some false	some true	MachoDylibKeep	drops_exact
 DylibSwap	macho-dylib-plan	src/lib.rs	rows.swap(kept, index);	rows.swap(index, index);	some [2, 3]	some [1, 2]	MachoDylibKeep	keep_exact
 DylibPlaces	macho-dylib-plan	src/lib.rs	next += 1;	next += 2;	some [some 0, none, some 1]	some [some 0, none, some 2]	MachoDylibKeep	renumber_exact
@@ -172,7 +180,7 @@ WeakStrong	macho-dylib-plan	src/lib.rs	strong || !weak_imports.contains(&name)	s
 WeakUnused	macho-dylib-plan	src/lib.rs	!dylib_use.weak && any && !strong	!dylib_use.weak && !strong	some [false, false, true]	some [false, true, true]	MachoDylibUses	weaken_is
 LeaveSystem	macho-dylib-plan	src/lib.rs	&& !system && drops	&& drops	some [false, true, false]	some [true, true, false]	MachoDylibLeave	leaving_is
 LeaveUses	macho-dylib-plan	src/lib.rs	keep(uses, dropped);	keep(uses, &[true]);	some [true]	some []	MachoDylibLeave	remove_is
-SpreadLast	macho-dylib-plan	src/lib.rs	while index < input_uses.len() && index < canonical.len() {	while index + 1 < input_uses.len() && index < canonical.len() {	some [true, true]	some [true, false]	MachoDylibReach	spread_all
+SpreadLast	macho-dylib-plan	src/lib.rs	while index < input_uses.len() && index < canonical.len() {	while index + 1 < input_uses.len() && index < canonical.len() {	some [true, true]	some [true, false]	MachoDylibSpread	spread_is
 HomeUsed	macho-dylib-plan	src/lib.rs	ordinal.raw() == edge.provider as i64 + 1)	ordinal.raw() == edge.provider as i64)	some [true, false, false]	some [false, false, false]	MachoDylibHomes	provides_is
 HomeParent	macho-dylib-plan	src/lib.rs	uses[edge.parent].autolinked = true;	uses[edge.provider].autolinked = true;	some [true, false, false]	some [false, false, true]	MachoDylibHomes	fulfil_is
 MachoBranchWord	macho-reloc	macho-reloc-field:src/arm64.rs	patch_field(old, 0, 26, (value >> 2) as u32)	patch_field(old, 0, 26, (value >> 1) as u32)	some 2483027970	some 2483027972	MachoRelocWords	branch_is
@@ -343,3 +351,25 @@ TriePrefix	macho-dylib	macho-export-trie:src/lib.rs	prefix.truncate(frame.prefix
 DylibPasses	macho-dylib	src/lib.rs	if flags & bald_macho_types::MH_NO_REEXPORTED_DYLIBS == 0 {	if flags & bald_macho_types::MH_NO_REEXPORTED_DYLIBS != 0 {	some (["a", "b", "c"], [[[95, 116], [95, 119]], [[95, 119]], [[95, 116]]])	some (["a", "c"], [[[95, 116], [95, 119]], [[95, 119]], [[95, 116]]])	MachoDylibCommands	read_command_ok
 DylibOldWeak	macho-dylib	src/lib.rs	if sym.n_desc & bald_macho_types::N_WEAK_DEF != 0 {	if sym.n_desc & bald_macho_types::N_WEAK_DEF == 0 {	some (["a", "b", "c"], [[[95, 116], [95, 119]], [[95, 119]], [[95, 116]]])	some (["a", "b", "c"], [[[95, 116], [95, 119]], [[95, 116]], [[95, 116]]])	MachoDylibSymbols	symbol_export_ok
 DylibThread	macho-dylib	src/lib.rs	kinds.get(usize::from(sym.n_sect) - 1)	kinds.get(usize::from(sym.n_sect))	some (["a", "b", "c"], [[[95, 116], [95, 119]], [[95, 119]], [[95, 116]]])	some (["a", "b", "c"], [[[95, 116], [95, 119]], [[95, 119]], []])	MachoDylibSymbols	symbol_export_ok
+TableStride	macho-dyld	src/lib.rs	rest, width as u64	rest, width as u64 / 2	some [17, 33, 0, 82, 0, 0, 0, 0]	some [17, 33, 0, 81, 33, 8, 81, 0]	MachoTableReads	rebases_right
+TableOne	macho-dyld	src/lib.rs	    if binds.is_empty() {	    if binds.len() < 2 {	some [81, 32, 1, 65, 97, 0, 113, 8, 144, 0, 0, 0, 0, 0, 0, 0]	some []	MachoTableReads	binds_right
+TableEither	macho-dyld	src/lib.rs	binds.is_empty() && strong_definitions	binds.is_empty() || strong_definitions	some [72, 97, 0, 0, 0, 0, 0, 0]	some []	MachoTableReads	weak_right
+TableSorted	macho-dyld	src/lib.rs	strong.sort_unstable();	strong.reverse();	some [72, 97, 0, 72, 98, 0, 0, 0]	some [72, 98, 0, 72, 97, 0, 0, 0]	MachoTableReads	weak_right
+Wanted	macho-object-checks	src/linkage.rs	if symbol.n_value == 0 {	if symbol.n_value != 0 {	some 3	some 1	MachoLinkage	linkage_is
+Standing	macho-object-checks	src/linkage.rs	N_INDR => Linkage::Indirect,	N_INDR => Linkage::Defined,	some 2	some 1	MachoLinkage	linkage_is
+Local	macho-object-checks	src/linkage.rs	symbol.is_stab() || !symbol.is_ext()	symbol.is_stab()	some 0	some 1	MachoLinkage	linkage_is
+HideWeak	macho-driver-selection	src/shadow.rs	if !weak(name)	if weak(name)	some [(7, 4)]	some [(8, 4)]	MachoShadow	firsts_are
+HideMixed	macho-driver-selection	src/shadow.rs	        return true;	        return false;	some (true, 5)	some (false, 5)	MachoShadow	firsts_are
+HideAfter	macho-driver-selection	src/shadow.rs	first < before	first <= before	some false	some true	MachoShadow	hides_is
+MapFind	macho-name-map	src/lib.rs	Some(&slot) => Some(slot as usize - 1),	Some(&slot) => Some(slot as usize),	some (some 10, some 30)	none	MachoNameMaps	get_is
+MapInsert	macho-name-map	src/lib.rs	slots[at] = entries.len() as u32;	slots[at] = 1;	some (some 10, some 30)	some (some 10, some 10)	MachoNameMaps	insert_is
+MapRemove	macho-name-map	src/lib.rs	self.slots[name.index()] = 0;	self.slots[name.index()] = 1;	some (none, some 30)	some (some 30, some 30)	MachoNameMaps	remove_is
+MapMoved	macho-name-map	src/lib.rs	= index as u32 + 1;	= index as u32;	some (none, some 30)	some (none, none)	MachoNameMaps	remove_is
+GlobalAlias	macho-symbol-plan	src/globals.rs	if weak.remove(name)	if !weak.remove(name)	some [(1, 0), (2, 1)]	some [(1, 0), (3, 1)]	MachoGlobals	displace_is
+GlobalHeader	macho-symbol-plan	src/globals.rs	&& !weak.contains(name)	&& weak.contains(name)	some (some 2, [(3, 2), (1, 0), (2, 1)])	some (some 3, [(1, 0), (2, 1), (3, 1)])	MachoGlobals	headers_are
+GlobalNumber	macho-symbol-plan	src/globals.rs	&& !used(name)	&& used(name)	some [(4, 0), (2, 1), (3, 1)]	some [(1, 0), (2, 1), (3, 1)]	MachoGlobals	drop_is
+ProvideLoader	macho-dylib-plan	src/provide.rs	if !weak || !providers.has(name)	if weak || !providers.has(name)	some (some 1)	some (some 9)	MachoProvide	loader_is
+LiveLater	macho-live-definitions	src/lib.rs	{ LATER } else { 0 }	{ 0 } else { LATER }	some [(11, 1, 0, 1), (13, 9223372036854775811, 0, 1)]	some [(11, 9223372036854775809, 0, 1), (13, 3, 0, 1)]	MachoLiveNamed	offer_exact
+LiveDefines	macho-live-definitions	src/lib.rs	!= N_SECT | N_EXT	== N_SECT | N_EXT	some [(11, 1, 0, 1), (13, 9223372036854775811, 0, 1)]	some [(10, 0, 0, 0), (12, 2, 0, 0)]	MachoLiveNamed	offer_exact
+LiveBetter	macho-live-definitions	src/lib.rs	was && !weak	was || !weak	[some true, some true, some false, some false, some true, some false]	[some true, some true, some true, some false, some true, some true]	MachoLiveNamed	better_exact
+LivePlace	macho-live-definitions	src/lib.rs	position & !LATER	position	some (some ((0, 1), true))	none	MachoLiveNamed	target_exact

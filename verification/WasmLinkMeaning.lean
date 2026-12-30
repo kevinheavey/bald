@@ -272,6 +272,10 @@ def Link.replaceable (l : Link) (name : String) : Option Symbol :=
       | .data segment _ _ => l.options.shared || !l.threadLocal (.data r.1 segment 0)
       | _ => true
 
+/-- Whether a loader may give a symbol the address of another module's definition. -/
+def Link.yields (l : Link) (s : Symbol) : Bool :=
+  !Symbol.isLocal s && !l.options.symbolic && (l.replaceable (l.options.means s.name)).any (·.kind = s.kind)
+
 /-- What uses of a definition that is not data go to. As in wasm-ld, only a weak one leaves
 the choice to the loader. -/
 def Link.used (l : Link) (f i : Nat) (t : Thing) : Thing :=
@@ -447,7 +451,8 @@ where
     match ← l.address f i near with
     | .thing t offset =>
       if near then
-        require (!t.isLoaderAddress) s!"relative address of {s.name}, which another module supplies"
+        -- A pointer that counts from its own place stays as it is, wherever the loader finds the symbol.
+        require (!t.isLoaderAddress && !(role = .fromHere && l.yields s)) s!"relative address of {s.name}, which another module supplies"
       else if l.options.movable || t.isLoaderAddress then
         let here ← must here s!"relocation of type {fx.kind} cannot be used against symbol `{s.name}`; recompile with -fPIC"
         return .stored (here+fx.offset) (l.vacated im t) (offset+fx.addend)
@@ -467,8 +472,11 @@ where
       -- An offset from null stays, as it does for a missing address that a loader supplies.
       if !near then return constant (if l.options.movable then fx.addend else 0)
       require (!l.options.movable) s!"relative address of missing {s.name}"
+      -- Zero is null in a pointer that counts from its own place.
+      if role = .fromHere then return .number 0
       -- Code adds `__table_base` to a relative slot, and must then find null.
-      require (base = 0 ∧ (!l.options.shared ∨ role ≠ .fromThread) ∨ kind = .func) s!"relative address of missing {s.name}"
+      -- No offset from the base of thread-locals is null.
+      require (base = 0 ∧ role ≠ .fromThread ∨ kind = .func) s!"relative address of missing {s.name}"
       .ok (.number (-base))
 
 /-- The thing that a claim is about. -/
@@ -857,10 +865,10 @@ def Link.Made (l : Link) (out : Module) (im : Image) (n : Nat) (name : String) :
   | "__wasm_init_memory" => ∃ start, out.start = some start ∧ Leads out start n
   | "__wasm_init_memory_flag" => (boot? out).map (·.flag) = some (some ⟨homeBase out, n⟩)
   | "__indirect_function_table" => n = im.table
-  -- Allocators use the memory from here on, or up to here.
+  -- Allocators use the memory from here on, or up to here. The end of 4 GiB is 0.
   | "__heap_base" => n ≤ memorySize out ∧ (∀ top, im.stackTop = some top → top ≤ n) ∧
       ∀ t a s, im.at t = some a → l.span? t a = some s → s.start+s.size ≤ n
-  | "__heap_end" => n = memorySize out
+  | "__heap_end" => n = memorySize out%2^addressBits out
   | "__data_end" => ∀ t a s, im.at t = some a → l.span? t a = some s → s.start+s.size ≤ n
   | "__global_base" => ∀ t a s, im.at t = some a → l.span? t a = some s → n ≤ s.start
   | "__rodata_start" => ∀ t a s, im.at t = some a → l.readOnly t = true →
@@ -1036,9 +1044,9 @@ structure Preserves (l : Link) (out : Module) (im : Image) : Prop where
     (e.space = .func ∧ e.name = relocator ∧ (startup out).loaded.isSome = true) ∨ l.Internal e ∨
       ∃ c ∈ l.exportClaims (l.wrapsCommands im.live im.has) e, c.Holds out im 32 e.index
   required : ∀ name ∈ l.required, ∃ e ∈ out.exports, e.name = name
-  /-- Code without a relocation for them uses memory 0 and table 0. -/
+  /-- Code without a relocation for them uses memory 0 and table 0. A file without a table symbol may have such code, if it imports a table. -/
   memory : (memory? out).map (·.wide) = some l.options.wide
-  table : ∀ o ∈ l.files, o.symbols.all (·.kind != .table) = true → im.table = 0
+  table : ∀ o ∈ l.files, (importsOf o.module isTable).size ≠ 0 → o.symbols.all (·.kind != .table) = true → im.table = 0
   movable : isMovable out = l.options.movable
   based : Based out
   /-- Nothing else runs before the exports. -/

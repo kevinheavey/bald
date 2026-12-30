@@ -104,6 +104,7 @@ Strings are placed one by one, so an offset from a symbol in a section of string
 
 - Up to and including the end of the symbol's own string, it counts from the symbol.
 - Beyond, it means the string that has the place, or the last string for the end of the section.
+  LLD and Apple's linker count from the symbol there, so they can reach something else (`c-labels-inside` in [the test programs](macho-programs.md)).
 - If no string of the section has the place, it counts from the symbol, too. So it does for symbols that another definition can replace, and on x86-64
   for all external ones, as in Apple's linker.
 

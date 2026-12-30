@@ -556,36 +556,49 @@ theorem Block.Ready.first {out : Module} {h : Home} {flag : Nat} {b : Block} {pi
   · obtain ⟨q, mq, rfl⟩ := List.mem_map.mp (List.mem_reverse.mp m)
     exact (ready.pointers q mq).1
 
+/-- What `__wasm_init_tls`, which is function `k`, has to be. -/
+structure Block.Copies (l : Link) (out : Module) (im : Image) (h : Home) (b : Block) (pieces : List Chunk) (k : Nat) : Prop where
+  code : ∃ body, functionAt out k = some (⟨[pointerType out], []⟩, body) ∧ ops? body = some (b.threadOps h.wide pieces)
+  size : im.threadSize = b.size
+  base : im.threadBase = b.base
+  small : b.size < 2^(if h.wide then 64 else 32)
+  stores : ∀ s ∈ b.stores, s.1+addressSize out ≤ b.size ∧ s.1 < 2^(if h.wide then 64 else 32) ∧
+    ∃ v, s.2.Fits h.wide (Work.global? {sets := b.sets} out (threadFrame out im)) v
+  apart : b.stores.Pairwise (fun s t => s.1+addressSize out ≤ t.1 ∨ t.1+addressSize out ≤ s.1)
+  named : 0 < b.size → im.at (.made "__tls_base") = some b.global
+  stored : ∀ s ∈ b.stores, l.StoredIn im (b.base+s.1)
+
+theorem Block.Copies.good {l : Link} {out : Module} {im : Image} {h : Home} {flag : Nat} {b : Block} {pieces : List Chunk} {k : Nat}
+    (copies : b.Copies l out im h pieces k) (ready : b.Ready out h flag pieces) (laid : Laid out b pieces) :
+    b.Good out (threadFrame out im) h.wide (dropped pieces) pieces := by
+  refine ⟨ready.home.wide, by simp [threadFrame, copies.size], copies.small,
+    fun p m => ⟨(ready.pointers p m).1, by have := (ready.pointers p m).2; omega⟩, ?_, copies.stores, copies.apart⟩
+  intro p m local_ s is
+  have fine := ready.filled p m
+  obtain ⟨bytes, found, large, -⟩ := fine.segment s is
+  have within := laid.inside p m
+  rw [local_, ite_eq_left rfl] at within
+  refine ⟨⟨bytes, found, large, ?_⟩, within.1, by omega, fine.small, fine.few⟩
+  unfold dropped
+  simp only [List.contains_eq_mem, decide_eq_false_iff_not, List.mem_reverse]
+  intro mem
+  obtain ⟨q, mq, h⟩ := List.mem_filterMap.mp mem
+  split at h
+  · cases h
+  · rename_i other
+    exact laid.distinct p m q mq local_ (by simpa using other) (by simp [is]) (is.trans h.symm)
+
 /-- **Each new thread gets its thread-locals**, as the first one has them. -/
-theorem Block.Ready.setsUp {l : Link} {out : Module} {im : Image} {h : Home} {flag : Nat} {b : Block} {pieces : List Chunk} {n k : Nat} {body body' : Bytes}
+theorem Block.Ready.setsUp {l : Link} {out : Module} {im : Image} {h : Home} {flag : Nat} {b : Block} {pieces : List Chunk} {n k : Nat} {body : Bytes}
     {pre : List Op} {sets : List (Nat × Address)} (ready : b.Ready out h flag pieces) (laid : Laid out b pieces) (opens : Opens out h pre sets)
     (start : out.start = some n) (there : functionAt out n = some (⟨[], []⟩, body)) (code : inlined? out body = some (pre ++ b.startOps h flag pieces))
-    (there' : functionAt out k = some (⟨[pointerType out], []⟩, body')) (read : ops? body' = some (b.threadOps h.wide pieces))
-    (size : im.threadSize = b.size) (base : im.threadBase = b.base) (small : b.size < 2^(if h.wide then 64 else 32))
-    (stores : ∀ s ∈ b.stores, s.1+addressSize out ≤ b.size ∧ s.1 < 2^(if h.wide then 64 else 32) ∧
-      ∃ v, s.2.Fits h.wide (Work.global? {sets := b.sets} out (threadFrame out im)) v)
-    (apart : b.stores.Pairwise (fun s t => s.1+addressSize out ≤ t.1 ∨ t.1+addressSize out ≤ s.1))
-    (named : 0 < b.size → im.at (.made "__tls_base") = some b.global) (stored : ∀ s ∈ b.stores, l.StoredIn im (b.base+s.1)) :
-    l.SetsUp out im k := by
+    (copies : b.Copies l out im h pieces k) : l.SetsUp out im k ∧ ∃ e, setup? out im k = some e ∧ e.sets = b.sets := by
   obtain ⟨l1, l2, boot⟩ := ready.boot_after opens start there code
   have filled := ready.writes laid opens start there code
-  have good : b.Good out (threadFrame out im) h.wide (dropped pieces) pieces := by
-    refine ⟨ready.home.wide, by simp [threadFrame, size], small, fun p m => ⟨(ready.pointers p m).1, by have := (ready.pointers p m).2; omega⟩, ?_, stores, apart⟩
-    intro p m local_ s is
-    have fine := ready.filled p m
-    obtain ⟨bytes, found, large, -⟩ := fine.segment s is
-    have within := laid.inside p m
-    rw [local_, ite_eq_left rfl] at within
-    refine ⟨⟨bytes, found, large, ?_⟩, within.1, by omega, fine.small, fine.few⟩
-    unfold dropped
-    simp only [List.contains_eq_mem, decide_eq_false_iff_not, List.mem_reverse]
-    intro mem
-    obtain ⟨q, mq, h⟩ := List.mem_filterMap.mp mem
-    split at h
-    · cases h
-    · rename_i other
-      exact laid.distinct p m q mq local_ (by simpa using other) (by simp [is]) (is.trans h.symm)
-  refine Block.setsUp boot there' read good named base stored (Block.same_contents filled laid.apart ?_ ?_)
+  have good := copies.good ready laid
+  obtain ⟨body', there', read⟩ := copies.code
+  refine ⟨Block.setsUp boot there' read good copies.named copies.base copies.stored (Block.same_contents filled laid.apart ?_ ?_),
+    _, Block.setup_reads boot there' read good, rfl⟩
   · intro p m
     have := laid.inside p m
     split at this <;> rename_i k

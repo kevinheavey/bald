@@ -101,6 +101,14 @@ If options, definition files and objects ask for several exports by one name, on
   ([PeLinkReserved](../verification/PeLinkReserved.lean)). GNU `ld` exports what `libwinpthread.a` defines, and LLD doesn't. Until 2026-12-29 the claim had a list of its own. It
   called every C++ DLL wrong that was linked with `-static` and named no exports, since all linkers export what `libgcc_eh.a` defines. It also missed tentative definitions
   and wanted the `_head_` names of import libraries. `unnamed` in [pe_link_claim.py](../verification/pe_link_claim.py) tests this.
+  - A runtime library goes by its name before the first dot for GNU `ld`, and before the last one for LLD. GNU `ld` leaves out members with the name of a startup file (`crt2.o`) in any
+    library.
+  - LLD exports everything that members of `--whole-archive` libraries define, also of the runtime.
+  - `--exclude-libs` is GNU `ld`'s alone. It takes exact file names, or `ALL` in upper or lower case. Only GNU `ld` splits `--exclude-symbols` at colons.
+  - Bald leaves out names like `__os_arm64x_…`, which linkers define for ARM64EC. LLD exports them, so the claim calls its file wrong if a program has such a name.
+
+  The claim had the first three wrong until 2026-12-30, and Bald the ones of GNU `ld`. `shared` in pe_link_claim.py now compares GNU `ld`, LLD, Bald and the Lean linker on every name that the rules
+  know and on names like them.
 - **`--kill-at`** cuts names (`cut`), and several exports can then get one name, such as `f@4` and `f@8`. **LLD** cuts at the first `@` before it merges the requests, and only on
   i386. **GNU `ld`** cuts at the last `@` for every machine, after merging. It exports the first by the spelling of the names before, so `x` counts and not `x@4`. The claim uses
   this order for LLD's definitions that nobody named too (`cutNamed`). LLD's own order there is that of a hash table, so **the claim can call LLD's file wrong if two such
@@ -507,10 +515,14 @@ Not proved either:
   use them. The loops for several merges, zero storage, range thunks and native import libraries are their own.
 - What discovery owes: an output section is as aligned as each contribution, and lists none twice.
 - The order in tables. `Rows.lined` in [PeLinkLined](../verification/PeLinkLined.lean) gives `Lined` if Bald's list has the sections of a table by name and then by file, nothing else in between, and each right behind the one before
-  (`laid_at` has that for the offsets). [PeNameOrder](../verification/aeneas/PeNameOrder.lean) has the comparison of names: `key_order` is the order of their bytes, also with the groups that GNU mode gives `.CRT`.
-  Left: that the sorts use it and keep the input order of equal names, and that merging keeps neighbors.
+  (`laid_at` has that for the offsets). [PeNameSort](../verification/aeneas/PeNameSort.lean) proves the first: `sort_names` is one stable sort by output section, key, whole name and import rank
+  (`sort_names_ok`), and that is the order of the names' bytes, also with the groups that GNU mode gives `.CRT` (`names_ordered`). Sections of one name keep the order that discovery gave them.
+  Left: that discovery makes the keys as `Keyed` says and lists files in order, that the order file and the call graph move no table, and that merging keeps neighbors.
 
 Layouts by a linker script are outside the claim.
+
+On 2026-12-29 a build of Bald that prints its places was compared with these assumptions (branch `claude/stream-147-dump`): `Sound`, `Needs`, `Rows`, and that sections are aligned and apart. They held for all programs of the
+corpus, 1,125 random links and 128 more with common symbols, merges, ICF, local pointers and aligned lists of constructors. Not compared: that each tentative definition has a section of its own (`Kinds.common`).
 
 Things to know about the Rust:
 
@@ -518,6 +530,9 @@ Things to know about the Rust:
   from a later object ended up behind the first entry of the list.
 - An empty output section also gets an address that is a multiple of its alignment, even past a page. LLD refuses such links (#65855).
 - A list of constructors that asks for more than the alignment of a pointer starts right ahead of its first entry, not at the start of the section (`RuntimeList`). Until 2026-12-29 its entries lost their alignment.
+- Sections sort by a number first, then those of one number by whole names, and only where a name is longer than its number (`sort_groups`). [`sort_by_few`](../crates/bald-bucket-sort/src/few.rs)
+  does the first sort without comparing, since there are few different numbers. It gives what any stable sort by them gives ([`sort_by_few_stable`](../verification/aeneas/SortFew.lean)).
+  Before 2026-12-29 there were three sorts, one of them by whole names in each comparison. This one takes 10% fewer instructions for a whole static C++ link.
 - The address of a section is cheaper to compute than to look up from the last link, so a relink computes it.
 
 ### Contents
@@ -554,8 +569,8 @@ has this search (`Finds`), what each row must mean (`Tables.Fits`), and that it 
 
 `ready_of` says when that holds:
 
-- Bald's record of the relocation is the claim's (`Fixup`): type, offset and no addend. Its symbol gets a plan, and `resolve_target` returns what the symbol means (`Stands`), as `target_right` proves.
-  `step_plans` says that a plan comes from there.
+- Bald's record of the relocation is the claim's (`Fixup`): type, offset and no addend. Its symbol gets a plan, which is for what the symbol means (`meant` in
+  [FieldMeant](../verification/aeneas/FieldMeant.lean), from `target_right` above).
 - For the types that depend on an output section, `target_section` gives the section of the claim. SECTION and SECREL to a number have a rule of their own under the name `ld`, and are left out there.
 - The program is for x64 or i386, since ARM64 has thunks for branches that are too far (`unrouted` in [FieldRouted](../verification/aeneas/FieldRouted.lean)).
 - MinGW's startup code corrects no narrow field. Any other error of the writer stays one (`refused_no` in [FieldRefused](../verification/aeneas/FieldRefused.lean)).
@@ -586,7 +601,12 @@ It assumes that the image has the tree (`Placed`) and that numbers have 16 bits 
 [ResourceObject](../verification/aeneas/ResourceObject.lean): the Lean linker reads that object as one section `.rsrc` with exactly the tree, and an image-relative relocation for each word that leads to data.
 [PeLinkWrapped](../verification/PeLinkWrapped.lean) has its bytes (`wrapped_reads`). So `Placed` follows from the places and contents of an ordinary section.
 
-Not proved: that Bald takes the data of a resource from where its relocation leads, and that `coff::object` hands over all rows and reports each clash.
+The data of a resource are where the relocation of its entry leads. The claim puts the resource sections of an object at places of their own and does their relocations; `collected` in
+[PeLinkCollected](../verification/PeLinkCollected.lean) says what each byte is then. `data_right` in [ResourceTake](../verification/aeneas/ResourceTake.lean): the bytes that
+[`tree::data`](../crates/bald-pe-resources-read/src/tree.rs) takes for an entry are those that the claim finds at its address. It assumes that relocations are for separate fields inside their section
+(`Usual`), and that none of them changes the data. Both hold for the objects that windres makes for x64 and i386, and `llvm-cvtres` for ARM64 too (checked on 2026-12-30).
+
+Not proved: that `read` finds the relocation and the section of each entry, and that `coff::object` hands over all rows and reports each clash.
 A single resource object isn't merged, and is only about contents.
 
 ### Bald's functions

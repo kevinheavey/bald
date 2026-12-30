@@ -1746,6 +1746,9 @@ their translations import it, so a change there leaves the proofs of the other e
   In December 2026 the models of `BinaryHeap` and `BTreeMap`, with the fork's `insert`, gave the same results as Rust for 300 random
   series of 60 operations. Some keys were equal but not identical. For the heap this compared only the keys, since either of two
   equal items may come first. `as_slice` was not compared.
+- The catalog entry `pe-extract-queue` has models of `BTreeSet`, of `drain`, `get` and `front` of `VecDeque`, and of `HashSet::remove`. It also has one of a function of
+  Bald, `first_places` in `bald-pe-extract-fresh`: many workers write to one table, and `fetch_min` leaves the least number for each name. The model goes through all items in
+  order. Rust tests compare the callers with sequential loops, but the proof takes it as given that the atomics do this.
 - A closure over `&mut` items returns what it leaves in them. The script turns its `Fn` instance
   into `Writes`, and `for_each` puts each result back in its own place. The same goes for a vector of `&mut` items that `into_iter` consumes
   (`into_iter.lent`), if the caller reads the items afterwards.
@@ -2314,6 +2317,8 @@ One of them proves the whole crate as shipped. The others prove only the modules
   list. Use it for a large function of which a theorem describes only some results: a proof that
   [reads the run backwards](../verification/aeneas/ParseRun.lean) never has to look at the others.
   An `impl_def` that depends on such an item gets binders for the parameters, as `impl_def` leaves out the variables of its section.
+  The classes number what is arbitrary, and an edit of the Rust changes the numbers. `by_name` in [PeRelocationCases](../verification/aeneas/PeRelocationCases.lean) gives an example
+  its instance by the names instead.
 - `[NAME.models]` replaces shared models for one entry. The value `"arbitrary"` removes one.
 - A mutation can edit another crate with `crate:path` in its `file` column.
 
@@ -2950,8 +2955,10 @@ and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations
   the writers were given. For the rebases this holds for 64-bit pointers, the only ones
   that the reference reads, and for the binds from library -3 on.
   [MachoOpcodeSorted](../verification/aeneas/MachoOpcodeSorted.lean): if the pointers and
-  definitions are sorted by name, so are the names in the weak stream. The callers in
-  `bald-macho-dyld` sort them with the standard library, which is not translated.
+  definitions are sorted by name, so are the names in the weak stream.
+  [MachoTableReads](../verification/aeneas/MachoTableReads.lean) is about the callers in
+  `bald-macho-dyld`: a reader finds the rows that they get, in whatever order. This entry has the
+  writers too, since a type can only be shared by entries whose crate doesn't define it.
 - The catalog's model of `<` on byte slices compares the first bytes that differ, then the
   lengths. A loop over the bytes needs no model, but made the weak stream slower to write.
 - `encode_function_starts` in `bald-macho-dyld` is neither a fixup nor part of the trie,
@@ -3234,6 +3241,12 @@ The entries themselves, from `bald-macho-unwind-write`. These theorems are about
 - [UnwindListed](../verification/aeneas/UnwindListed.lean): `frames` returns one record of `__eh_frame` for each address of a function, with its offset and length,
   if the reference can read the section, and each object's part by itself. For one part, [UnwindFrames](../verification/aeneas/UnwindFrames.lean) shows that
   `fde_offsets` lists what the reference reads there. [UnwindCommon](../verification/aeneas/UnwindCommon.lean) does the CIEs.
+- [UnwindPruned](../verification/aeneas/UnwindPruned.lean): when Bald drops the records of dead functions from an object's `__eh_frame`, the section still consists of whole records.
+  Each function's record leads to its CIE at the new place, and only the last record grows (`pruned`). This is about the parts in `bald_macho_unwind::prune`:
+  [UnwindSpans](../verification/aeneas/UnwindSpans.lean) for the records that Bald finds and [UnwindPrune](../verification/aeneas/UnwindPrune.lean) for the others.
+  On 2026-12-30, all 386 sections that Bald pruned in [the corpus](macho-programs.md) with `-dead_strip` met the conditions, but for 54 that kept nothing.
+- [UnwindAccepted](../verification/aeneas/UnwindAccepted.lean): if the Lean linker reads an object's `__eh_frame`, Bald finds the same records there (`spans_read`), provided that only zeros follow the last one.
+  The Lean linker stops at a length of zero, and Bald goes on. [MachoLinkFrameReads](../verification/MachoLinkFrameReads.lean) says how the Lean linker goes from record to record.
 - [UnwindWhole](../verification/aeneas/UnwindWhole.lean): `unwind_info` returns a table in which a lookup finds each function's own entry: that of its compact record,
   or else one that leads to its record in `__eh_frame` (`whole_run`). An entry without any rules only stands if there is neither.
 - [UnwindFields](../verification/aeneas/UnwindFields.lean) and [UnwindPerson](../verification/aeneas/UnwindPerson.lean): the function, exception table and
@@ -3282,10 +3295,9 @@ These functions of the same part have no theorem yet. Tests cover them:
   `bald-macho-eh-prune` adds for a resolved frame pointer: the section that holds
   the target, for any number of sorted atoms, and every bit of
   the pair. The reference has no such relocations.
-- `prune_eh_frame` and `resolve_cie_pointers` in `bald-macho-eh-prune` rewrite an
-  input's `__eh_frame`. The reference has no definition of that yet, because it
-  does not link DWARF frames before stream 45. They also change whole `MachoObject`s
-  through closures and iterators.
+- `prune_eh_frame` in `bald-macho-eh-prune` decides which functions are alive, corrects the fields that have relocations
+  and moves these. `resolve_cie_pointers` there gives distances relocations. They change whole `MachoObject`s
+  through closures and iterators. The bytes and records are proved (`UnwindPruned`).
 
 ### Option tables and response files
 

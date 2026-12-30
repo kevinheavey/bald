@@ -5,6 +5,8 @@
 //! a position that its order is consistent with (an address, a file offset),
 //! distributing the items into position ranges is parallel throughout, and
 //! the small ranges then sort independently.
+pub mod few;
+
 use bald_par::{Par, ParIteratorExt};
 use bald_parallel_write::{SharedInit, UninitVec};
 use rayon::prelude::*;
@@ -264,7 +266,9 @@ pub fn distribute_stable<T: Copy + Send + Sync>(
 /// on this when it replays the decisions made by the counting pass.
 unsafe trait BucketId: Copy + Into<usize> + Send + Sync {}
 
-// SAFETY: both integer conversions are lossless and deterministic.
+// SAFETY: all integer conversions are lossless and deterministic.
+unsafe impl BucketId for u8 {}
+// SAFETY: as above.
 unsafe impl BucketId for u16 {}
 // SAFETY: the identity conversion preserves the index.
 unsafe impl BucketId for usize {}

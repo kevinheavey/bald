@@ -42,15 +42,20 @@ pub fn encode_rebase_for_width(mut rebases: Vec<Rebase>, width: PointerWidth) ->
         return Ok(Vec::new());
     };
     let mut out = Vec::new();
-    put_rebases(&mut out, first, rest, width as u64).or_else(unencodable)?;
+    if let Err(what) = put_rebases(&mut out, first, rest, width as u64) {
+        return unencodable(what);
+    }
     Ok(out)
 }
 
 /// Encode a bind opcode stream (non-lazy binds; one DO_BIND per location).
 pub fn encode_bind(binds: &[Bind]) -> DiagnosticResult<Vec<u8>> {
+    if binds.is_empty() {
+        return Ok(Vec::new());
+    }
     let mut out = Vec::new();
-    if !binds.is_empty() {
-        put_binds(&mut out, binds).or_else(unencodable)?;
+    if let Err(what) = put_binds(&mut out, binds) {
+        return unencodable(what);
     }
     Ok(out)
 }
@@ -69,7 +74,9 @@ pub fn encode_weak_bind(mut binds: Vec<WeakBind>, strong_definitions: &[&[u8]]) 
     strong.sort_unstable();
     strong.dedup();
     binds.sort_by(|a, b| (&a.name, a.seg, a.seg_off).cmp(&(&b.name, b.seg, b.seg_off)));
-    put_weak_binds(&mut out, &binds, &strong).or_else(unencodable)?;
+    if let Err(what) = put_weak_binds(&mut out, &binds, &strong) {
+        return unencodable(what);
+    }
     Ok(out)
 }
 

@@ -252,8 +252,10 @@ pub fn load<'link>(
             // A member is not loaded for a name a dylib before its archive exports.
             let shadowed = |member: usize, name: &[u8]| {
                 loader_names.contains(name)
-                    || (first.get().and_then(|first: &FxHashMap<&[u8], usize>| first.get(name)))
-                        .is_some_and(|dylib| before.and_then(|all| all.get(member)).is_some_and(|n| dylib < n))
+                    || bald_macho_driver_selection::shadow::hides(
+                        first.get().and_then(|first: &FxHashMap<&[u8], usize>| first.get(name)).copied(),
+                        before.and_then(|all| all.get(member)).copied(),
+                    )
             };
             extract_archive_members_in(
                 par,

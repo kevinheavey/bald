@@ -132,17 +132,17 @@ private theorem staticOptions {inputs : List Input} {first : Fate} {index : Hash
 theorem choice {inputs : List Input} (machine : o.machine = .x86) (gnu : o.lazy = false)
     (defs : o.definitions = []) (run : Chosen.choose o inputs named = .ok p) :
     (o.static = true → p.options.static = true) ∧
-    ∃ ch es, (request o).Chooses inputs ch es ∧
+    ∃ m ch es, (asking o m).Chooses inputs ch es ∧
       RegularRows p (Resolved.notes ch (request o).wanted) := by
   unfold Chosen.choose at run
   obtain ⟨⟨first,index⟩,settle,run⟩ := bind_ok.mp run
   obtain ⟨⟨last,atoms⟩,trim,run⟩ := bind_ok.mp run
   cases run
-  obtain ⟨files,ch,es,log,search,selected,_,⟨marks,_⟩,rows⟩ := settleNames_exact settle
+  obtain ⟨m,files,ch,es,log,search,selected,_,⟨marks,_⟩,rows⟩ := settleNames_exact settle
   simp [Searched,gnu,supplied,machine] at search
   subst files
   obtain ⟨_,_,kept⟩ := trim_exact trim
-  refine ⟨?_,ch,es,selected,?_⟩
+  refine ⟨?_,m,ch,es,selected,?_⟩
   · change o.static = true → last.options.static = true
     rw [kept.options]
     exact staticOptions settle
@@ -212,14 +212,14 @@ theorem staticRegular {files : List ObjectFile}
     (machine : o.machine = .x86) (gnu : o.lazy = false) (defs : o.definitions = [])
     (run : Chosen.choose o (files.map Input.object) named = .ok p)
     (st : o.static = true)
-    (report : ∀ ch es, (request o).Chooses (files.map Input.object) ch es →
+    (report : ∀ m ch es, (asking o m).Chooses (files.map Input.object) ch es →
       Encoded (Resolved.notes ch (request o).wanted) ∧
       Agreement c (Resolved.notes ch (request o).wanted)) :
     c.shown p = [] ∧ Row c p ∧
       ∀ (k : Nat) (g : Global), p.link.source.globals[k]? = some g → ∀ f i, g.owner = .regular f i →
         ∀ v, c.visibility[g.name]? = some v → g.visibility = v ∨ g.visibility = strict v 2 := by
-  obtain ⟨preserved,ch,es,selected,rows⟩ := choice machine gnu defs run
-  obtain ⟨ok,agree⟩ := report ch es selected
+  obtain ⟨preserved,m,ch,es,selected,rows⟩ := choice machine gnu defs run
+  obtain ⟨ok,agree⟩ := report m ch es selected
   have empty := shown rows ok agree (by simp [exported,preserved st])
   refine ⟨empty,row_iff.mpr empty,?_⟩
   intro k g atKey f i owner v found

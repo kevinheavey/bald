@@ -75,6 +75,82 @@ theorem Placed.ordered (h : Placed g items v) : v.Pairwise fun a b => g a ≤ g 
     (.inl (by simp [List.getD_eq_getElem?_getD,hk,hl]; omega))
   omega
 
+/-- There is only one such arrangement. -/
+theorem Placed.same {w : List T} (h : Placed g items v) (k : Placed g items w) : v = w := by
+  refine List.ext_getElem? fun s => ?_
+  by_cases lt : s < items.length
+  · obtain ⟨j,hj,rfl⟩ := onto (xs := items.map g) (s := s) (by simpa using lt)
+    have hj : j < items.length := by simpa using hj
+    rw [h.2 j hj,k.2 j hj]
+  · rw [List.getElem?_eq_none (by rw [h.1]; omega),List.getElem?_eq_none (by rw [k.1]; omega)]
+
+/-- **It is what a stable sort gives.** -/
+theorem Placed.sorted (h : Placed g items v) : v = items.mergeSort fun a b => decide (g a ≤ g b) := by
+  -- Each item with its number: no two are equal then.
+  obtain ⟨w,hw⟩ := placeable (fun p : T × Nat => g p.1) items.zipIdx
+  have keys : items.zipIdx.map (fun p => g p.1) = items.map g := by
+    have := congrArg (List.map g) (List.zipIdx_map_fst (l := items) (i := 0))
+    rwa [List.map_map] at this
+  have size : w.length = items.length := by rw [hw.1,List.length_zipIdx]
+  have at_ : ∀ k (hk : k < items.length), w[slot (items.map g) k]? = some (items[k],k) := fun k hk => by
+    rw [← keys,hw.2 k (by simpa using hk)]
+    simp [hk]
+  have mine : v = w.map Prod.fst := h.same ⟨by simp [size],fun k hk => by rw [List.getElem?_map,at_ k hk]; simp [hk]⟩
+  rw [mine,← List.mergeSort_zipIdx]
+  congr 1
+  let le : T → T → Bool := fun a b => decide (g a ≤ g b)
+  have total : ∀ a b : T × Nat, (List.zipIdxLE le a b || List.zipIdxLE le b a) = true := by
+    intro a b
+    simp only [List.zipIdxLE,le,Bool.or_eq_true]
+    split <;> split <;> simp_all <;> omega
+  have trans : ∀ a b c : T × Nat, List.zipIdxLE le a b = true → List.zipIdxLE le b c = true → List.zipIdxLE le a c = true := by
+    intro a b c
+    simp only [List.zipIdxLE,le]
+    repeat' split
+    all_goals simp_all
+    all_goals omega
+  refine List.Perm.eq_of_pairwise (le := fun a b => List.zipIdxLE le a b = true) ?_ ?_ (List.pairwise_mergeSort trans total _) (hw.perm.trans (List.mergeSort_perm _ _).symm)
+  · intro a b ha hb ab ba
+    have number : ∀ p ∈ w, items[p.2]? = some p.1 := fun p m => by
+      have := hw.perm.mem_iff.mp m
+      exact List.mem_zipIdx_iff_getElem?.mp this
+    have eq : a.2 = b.2 := by
+      simp only [List.zipIdxLE,le] at ab ba
+      repeat' split at ab
+      all_goals repeat' split at ba
+      all_goals simp_all
+      omega
+    have one := number a ha
+    have two := number b ((hw.perm.trans (List.mergeSort_perm _ _).symm).mem_iff.mpr hb)
+    rw [eq,two] at one
+    exact Prod.ext (Option.some.inj one).symm eq
+  · rw [List.pairwise_iff_getElem]
+    intro i j hi hj lt
+    obtain ⟨k,hk,rfl⟩ := onto (xs := items.map g) (s := i) (by simp; omega)
+    obtain ⟨l,hl,rfl⟩ := onto (xs := items.map g) (s := j) (by simp; omega)
+    have hk' : k < items.length := by simpa using hk
+    have hl' : l < items.length := by simpa using hl
+    have a := at_ k hk'
+    have b := at_ l hl'
+    rw [List.getElem?_eq_getElem hi,Option.some.injEq] at a
+    rw [List.getElem?_eq_getElem hj,Option.some.injEq] at b
+    rw [a,b]
+    have gk : (items.map g).getD k 0 = g items[k] := by simp [List.getD_eq_getElem?_getD,hk']
+    have gl : (items.map g).getD l 0 = g items[l] := by simp [List.getD_eq_getElem?_getD,hl']
+    have first : g items[k] ≤ g items[l] := by
+      by_contra no
+      have := slot_order (items.map g) hl hk (.inl (by rw [gk,gl]; omega))
+      omega
+    have second : g items[l] ≤ g items[k] → k ≤ l := by
+      intro up
+      by_contra no
+      have := slot_order (items.map g) hl hk (.inr ⟨by rw [gk,gl]; omega,by omega⟩)
+      omega
+    simp only [List.zipIdxLE,le,first,decide_true,ite_true]
+    split
+    · rename_i up; simpa using second (by simpa using up)
+    · rfl
+
 /-- The items of one bucket. -/
 def bucket (g : T → Nat) (v : List T) (b : Nat) : List T := v.filter fun x => g x = b
 

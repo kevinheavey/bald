@@ -34,7 +34,7 @@ theorem candidate {sites : List (Nat × Reloc)} (rows : RowsAgree p d)
     (early : Early p (p.link.key a.file r.symbol)) (seen : (a.file,r) ∈ sites) :
     ∃ i, d.lookup a.file r.symbol = some i ∧ i ∈ (classified d).errors sites := by
   simp only [Plan.lacks,Bool.and_eq_true,beq_iff_eq] at lack
-  obtain ⟨⟨⟨global,place⟩,strong⟩,_⟩ := lack
+  obtain ⟨⟨⟨⟨global,place⟩,strong⟩,_⟩,_⟩ := lack
   obtain ⟨i,g,key,row,name,vis,needed,tag⟩ := rows.symbol a mem r rel global
   obtain ⟨rank,weak⟩ := tag place
   refine ⟨i,key,(error_iff row).mpr ⟨List.mem_filter.mpr ⟨?_,?_⟩,?_⟩⟩

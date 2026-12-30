@@ -349,7 +349,7 @@ The steps:
 3. [MachoLoadRun](../verification/aeneas/MachoLoadRun.lean) and [MachoLoadMixed](../verification/aeneas/MachoLoadMixed.lean) apply that to command lines.
 
 They assume that archives come in the order of their places, that a name's number leads to the first member that defines it, unless an earlier library has the name, and that no member replaces a tentative name
-(`Rules.overrides`).
+(`Rules.overrides`). Links where no name is left with only tentative storage never have one, so `driver_is` and `driver_line` below hold for them under these rules too (`run_idle` in [MachoLinkIdle](../verification/MachoLinkIdle.lean)).
 
 [bald-macho-archive-numbers](../crates/bald-macho-archive-numbers/src/table.rs) gives the names those numbers, in a hash table. That is proved too:
 
@@ -358,14 +358,23 @@ They assume that archives come in the order of their places, that a name's numbe
 - [MachoNameWorld](../verification/aeneas/MachoNameWorld.lean): these are the numbers, definers and definitions of the world above, if Bald reads the same names from a member as the Lean linker (`Reads`).
 - Links with 16,384 definitions in archives and several threads fill one table together. [MachoNameInsert](../verification/aeneas/MachoNameInsert.lean) proves `insert` for any order of the threads'
   steps. What it takes from Rust's atomics is in `Contract`: a load may see an older number, but a slot keeps its name. So in the end each name has one slot, with the place of its first definition (`threads_is`).
+  Then threads turn these places into numbers. [MachoNameThreads](../verification/aeneas/MachoNameThreads.lean) proves that this gives the same as one thread (`passes_are`), although a thread may read a slot in
+  which another has put the number already: a number is never above the place of the first definition, so no later definition takes itself for the first (`test_is`). What each pass writes is stated in `Passes`,
+  since Aeneas doesn't translate the parallel iterators.
 
 `driver_is` and `driver_line` in [MachoNameDriver](../verification/aeneas/MachoNameDriver.lean) join this with `link_is` and `mixed_is`. What the driver has to pass is there in plain lists of names (`Passes`, `PassesLine`):
 what each file defines and refers to, the names of the command, and the first definers without those that a library hides (`Hides`).
 
+What the driver puts in those lists is proved in two more places:
+
+- [MachoLinkage](../verification/aeneas/MachoLinkage.lean): [`linkage`](../crates/bald-macho-object-checks/src/linkage.rs) says what a symbol means to the search. Bald asks it both when it parses a file and when it
+  only scans an archive member. The names that files define and ask for by it are those of the Lean linker (`names_searched`). Undefined symbols have section 0, or else Bald takes no notice of them.
+- [MachoShadow](../verification/aeneas/MachoShadow.lean): [`shadow`](../crates/bald-macho-driver-selection/src/shadow.rs) keeps the first library that exports each name other than weakly. Bald enters the exports that
+  several stubs share only once if it can (`firsts_are`). It loads no member for a name just when the Lean linker takes the name from a library before the archive (`hides_is`). That is `Hides`, without `-bundle_loader`.
+
 Not proved yet:
 
-- the passes in which threads turn places into numbers. A unit test compares them with one thread (`shards_number_names_as_one_pass_does`);
-- that `extract_archive_members_in` passes these lists on, which it makes with one iterator each. It also lets calls that pass on a selector (`_objc_msgSend$`) load an archive's own `_objc_msgSend`, which the proofs leave out;
+- that the loops around these functions pass the lists on, with one iterator each. The driver also lets calls that pass on a selector (`_objc_msgSend$`) load an archive's own `_objc_msgSend`, which the proofs leave out;
 - that names have the hash of their bytes (`SymbolName`).
 
 ### Which definition a name has
@@ -403,8 +412,22 @@ On 2026-12-30 that held in all 181 links of the corpus that the Lean linker acce
 the alias is a strong definition, for Bald it is as weak as its target, and for LLD the other definition always wins. Two files with the same alias are an error only for the Lean linker. No compiler makes such
 objects, so the claim keeps the Lean linker's rule.
 
-Not proved yet: that Bald's tables (`NameMap`) hold what the steps say, with the header and the names of libraries (`Tables`), that it adds the aliases of objects to the list, and that it ignores labels of constants and what
-is in `__LLVM` (`ignored_label`).
+A name that no file defines comes from the first library that doesn't have it weak, or else from the first one that has it. `library_is` in
+[MachoProvide](../verification/aeneas/MachoProvide.lean) proves that Bald and the Lean linker take the same library, if they go through the same exports in the same order. A program given by
+`-bundle_loader` comes before all libraries, but only if it doesn't have the name weak where a library has it otherwise (`loaded_is`).
+
+Bald keeps the results in tables from names to anything else, [`NameMap`](../crates/bald-macho-name-map/src/lib.rs). [MachoNameMaps](../verification/aeneas/MachoNameMaps.lean) proves that this is a map: `get` returns
+the value that `insert` last gave a name, until `remove` takes it out (`get_is`, `insert_is`, `remove_is`). It holds for names below 2^31 and fewer than 2^32 entries. `from_distinct`, which threads fill together, isn't covered.
+
+[`globals`](../crates/bald-macho-symbol-plan/src/globals.rs) finishes the table of definitions before the aliases: an `-alias` takes out a weak definition of its name, the names of the Mach header come in, and with
+`-dead_strip` numbers go that nothing kept refers to (`table_is` in [MachoGlobals](../verification/aeneas/MachoGlobals.lean)). So the tables hold what `right_is` asks for (`tables_hold` in
+[MachoNameTables](../verification/aeneas/MachoNameTables.lean)). That assumes that no object defines a name of the header, and that objects refer only to the one for this kind of image. Bald and LLD have no
+other, but the Lean linker takes all.
+
+The entries of that table come from threads that ask `choice` about each definition. So each name with definitions has exactly one entry, for the one that it gets (`entries_are` in
+[MachoNameChoice](../verification/aeneas/MachoNameChoice.lean)).
+
+Not proved yet: that Bald adds the aliases of objects to the list, and that it ignores labels of constants and what is in `__LLVM` (`ignored_label`).
 
 ### What stays
 
@@ -423,8 +446,8 @@ What it assumes:
 - **Rayon and atomics** (`Runs`, `Logged`): a scope runs each of its jobs to the end, and of those that set a mark, one alone hears that it is new. `Walk`, `Shared`, `Spawner` and `Waking` connect the
   proved functions with them, and are read, not proved.
 - **The start** (`Starts`): `bald_macho_live_roots::collect` gives the claim's roots and what the command asks for, and `UnwindEdges` the personality function and exception table of each function.
-- **Names** (`Agrees`): the walk looks names up in a table of its own (`Definitions`). It has to lead to the definition that the name has in the link, an alias of tentative storage has to use its name,
-  and an offset that leads from one string to another has to be known (`additional_target`).
+- **Names** (`Agrees`): an alias of tentative storage has to use its name, and an offset that leads from one string to another has to be known (`additional_target`). That each name leads
+  to the atom with its definition (`Agrees.leads`) is proved, see below.
 - **Reading and cutting** (`Reads`, `Knows`): the atoms, records and symbols are those of the files. Most of it is what `CutFrom` and `piece_fixups` say about [cutting](#cutting-sections-into-pieces).
 - **Unusual references** (`Reads`, `Plain`): nothing refers to unwind records, no record leads to an empty atom at the end of a section, and `S_ATTR_LIVE_SUPPORT` isn't on something that refers to
   a selector stub or an alias of tentative storage.
@@ -437,10 +460,20 @@ A patched Bald printed its atoms, records, marks and names on 2026-12-30, and a 
 - Bald has put `__objc_imageinfo` of all objects into one section by then.
 - Rust's `compiler_builtins` has symbols at the end of a section, which have an empty atom in Bald and none in the Lean linker. That broke two assumptions.
 
+**The walk's own table of names.** The walk looks names up before the link gives them their meaning, in [bald-macho-live-definitions](../crates/bald-macho-live-definitions/src/lib.rs). `leads_is` in
+[MachoLiveNames](../verification/aeneas/MachoLiveNames.lean) proves that this leads to the same definitions. Each object offers the names that it defines in its atoms, with numbers that put all strong
+definitions before the weak ones (`offer_exact` in [MachoLiveNamed](../verification/aeneas/MachoLiveNamed.lean)). The least number of a name wins. Several threads keep it in an atomic and look
+up its atom in the end (`target_exact`). One thread keeps only the atom, since the first strong definition, or else the first weak one, has the least number (`first_is`). Among the definitions in sections, the least is the one that [the link's table](#which-definition-a-name-has) has, if that is in a section (`chosen_is`). Aliases go through the same `settle`
+as the link's. `leads_is` assumes what the proof of the link's table does, and:
+
+- that the least number stays (`Table`), which is what an atomic minimum does, and that `settle` keeps the meanings and the waiting aliases as its two parameters should (`Settled`). Both are read, not proved;
+- that the walk's objects stand for the files (`Stands`). `shares_is` proves from it that they offer exactly the link's definitions in sections;
+- that no name leads to an empty atom at the end of a section.
+
 A walk's worker used to take the definitions of a name out of a shared table. Now names have marks as atoms do, which is as fast. Sections marked `S_ATTR_LIVE_SUPPORT` are tried once more at the
 end, and also stay if they use a name that is only used elsewhere, such as tentative storage.
 
-Not proved yet: the start, the table of names, and links without `-dead_strip`, where only weak copies and literals are left out (`bald-macho-coalesce`).
+Not proved yet: the start, and links without `-dead_strip`, where only weak copies and literals are left out (`bald-macho-coalesce`).
 
 ### Optimization hints
 
@@ -498,12 +531,14 @@ Intel images for simulators before iOS and tvOS 13 and watchOS 6 name the device
 | `Slots` | One request for each cell of the linker | `share_is`, `slide_is`, `globals_is` and `threads_is` in [MachoSlotNamed](../verification/aeneas/MachoSlotNamed.lean) and [MachoSlotRows](../verification/aeneas/MachoSlotRows.lean) |
 | `Coalesced` | Names that images share get the form that dyld's version needs | `chain_is` and `repeat_is` in [MachoSlotMerge](../verification/aeneas/MachoSlotMerge.lean) |
 | `plan` | All of these reach the encoding, each once | `plan_is` in [MachoSlotPlan](../verification/aeneas/MachoSlotPlan.lean) |
+| `encode_rebase_for_width`, `encode_bind`, `encode_weak_bind` | A reader of the older tables finds these rows, and the definitions that replace a library's | `rebases_right`, `binds_right` and `weak_right` in [MachoTableReads](../verification/aeneas/MachoTableReads.lean), `classic_read` in [MachoSlotTables](../verification/aeneas/MachoSlotTables.lean) |
 
 [MachoLinkBaldRequests](../verification/MachoLinkBaldRequests.lean) proves what dyld does with such requests in either form, and [MachoLinkBaldStage](../verification/MachoLinkBaldStage.lean) goes on
 from there to the claim. Taken as given:
 
-- A reader finds in the file what was encoded (`Holds`). For the older form [MachoOpcodeBindReads](../verification/aeneas/MachoOpcodeBindReads.lean) proves that of each table, and for chains
-  [MachoChainedSegment](../verification/aeneas/MachoChainedSegment.lean) of each segment. The table of imports in front of the chains isn't proved.
+- For chains, a reader finds the rows that were encoded (`Holds`). [MachoChainedSegment](../verification/aeneas/MachoChainedSegment.lean) proves that of each segment. The table of imports in
+  front of the chains isn't proved.
+- The older tables are in the file where the header says, and it describes the segments as they are (`Filed`). There are at most 16 segments, and the tables fit into memory (`Small`).
 - Bald's relocations stand for the claim's fields (`Same`), and its tables for the names (`Named`, `Tables`). Reading and selection owe that.
 - Layout says which symbol each cell is for (`Added`). The bytes of pointers are those of the stage `Fields` (`Stored`).
 - A pointer that dyld only moves is for a definition that no other image replaces (`Settled`). Where an alias stands for itself, the explanation of the image has to say so.

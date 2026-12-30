@@ -17,6 +17,30 @@ fn object(import: &str, symbol: bool) -> Vec<u8> {
     bytes
 }
 
+/// Code that uses such a table has its number and no relocation, so a linker can't move the table.
+#[test]
+fn a_defined_table_needs_a_symbol() {
+    for symbol in [false, true] {
+        let mut bytes = b"\0asm\x01\0\0\0".to_vec();
+        section(&mut bytes, 4, &[1, 0x70, 0, 3]);
+        let mut linking = Vec::new();
+        name(&mut linking, "linking");
+        uint(&mut linking, 2);
+        section(&mut linking, 8, if symbol { &[1, 5, 0, 0, 1, b't'] } else { &[0] });
+        section(&mut bytes, 0, &linking);
+        match parse::parse("table.o".into(), &bytes) {
+            Ok(_) => assert!(symbol),
+            Err(error) => {
+                assert!(!symbol, "{error:#}");
+                assert!(
+                    format!("{error:#}").contains("unexpected table definition(s) without corresponding"),
+                    "{error:#}"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn only_the_legacy_indirect_table_can_omit_its_symbol() {
     for import in ["__indirect_function_table", "__indirect_function_tablX", "other"] {

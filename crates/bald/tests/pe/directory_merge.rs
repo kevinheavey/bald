@@ -367,7 +367,8 @@ fn an_empty_section_keeps_its_alignment() {
 
 /// MinGW's startup code takes the word right ahead of the first constructor
 /// for the start of the list, also where a constructor's section asks for more
-/// than the alignment of a pointer.
+/// than the alignment of a pointer. LLD does the same. GNU `ld` fills the gap
+/// behind that word with NOPs, which the startup code would call.
 #[test]
 fn an_aligned_constructor_list_starts_right_ahead_of_its_entries() {
     let Some(t) = P::with_tools() else { return };

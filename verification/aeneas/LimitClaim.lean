@@ -1,4 +1,5 @@
 import LimitFits
+import LimitBytes
 import WasmLinkLimited
 
 /-! The limits that Bald gives a memory are those that the claim about whole links asks for (`WasmLink.Meaning.Limited`),
@@ -127,6 +128,31 @@ theorem limits_valid {x : LimitErrors} (page : x.config.page = .Standard) {m : M
         · cases e
         · rename_i no; simpa using no
 
+/-- **The names of the end of memory and of its first page** stand for what the claim asks (`Link.Made`). The end of 4 GiB is 0 as an
+address, so Bald cuts it to the bits of an address. -/
+theorem sizes_named {l : WasmLink.Meaning.Link} {out : WasmLink.Module} {im : WasmLink.Meaning.Image} {m : MemoryType} {all page : Std.U64}
+    (run : sizes m = ok (all,page)) (one_ : WasmLink.Meaning.memory? out = some (meaning m)) (fixed : WasmLink.Meaning.isMovable out = false) :
+    l.Made out im (all.val%2^WasmLink.Meaning.addressBits out) "__heap_end" ∧ l.Made out im page.val "__wasm_first_page_end" := by
+  obtain ⟨_,_,run',one,whole⟩ := sizes_ok m
+  obtain ⟨rfl,rfl⟩ : _ ∧ _ := by simpa using run.symm.trans run'
+  have unit : unitOf m.page = 2^((meaning m).page.getD 16) := by cases p : m.page <;> simp [unitOf,meaning,p]
+  constructor
+  · have size : WasmLink.Meaning.memorySize out = m.initial.val*unitOf m.page := by
+      rw [WasmLink.Meaning.memorySize_fixed fixed,unit]
+      simp [WasmLink.Meaning.leastMemory,one_,meaning]
+    unfold WasmLink.Meaning.Link.Made
+    simp only
+    rw [size,whole]
+    unfold WasmLink.Meaning.addressBits
+    split
+    · exact Nat.mod_mod _ _
+    · exact Nat.mod_mod_of_dvd _ (Nat.pow_dvd_pow 2 (by decide))
+  · unfold WasmLink.Meaning.Link.Made
+    simp only
+    rw [one_,one,unit]
+    rfl
+
 #print axioms limits_sized
 #print axioms limits_valid
+#print axioms sizes_named
 end Wasm.Limits

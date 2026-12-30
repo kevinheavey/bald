@@ -123,15 +123,15 @@ theorem insists_from {x : Inputs} {ch : Choosing} (same : RequestObjects x ch) {
 /-- **The Lean linker insists on a name exactly if an object does, or an option of the command.** No option lets it leave out names that are missing. The second part is about
 names that no object defines. -/
 theorem firm_from {o : Options} {inputs : List SystemLink.Input} {fate : SystemLink.Fate} {index : Std.HashMap String Nat} (ok : SystemLink.settleNames o inputs = .ok (fate,index))
-    (strict : o.tolerant = false ∧ o.ignored = []) : ∃ files ch es, SystemLink.Searched o inputs files ∧ (SystemLink.request o).Chooses files ch es ∧
+    (strict : o.tolerant = false ∧ o.ignored = []) : ∃ m files ch es, SystemLink.Searched o inputs files ∧ (SystemLink.asking o m).Chooses files ch es ∧
       fate.link.source.libraries = ch.libraries ∧ fate.link.source.Indexed ∧
       (∀ (k : Nat) g, fate.link.source.globals[k]? = some g → g.excused = false) ∧
       ∀ {x : Inputs}, RequestObjects x ch → (∀ o ∈ plainObjects x, ∀ s ∈ o.symbols, s.common = true → s.bind ≠ 2) →
         (∀ (k : Nat) (g : SystemLink.Global), fate.link.source.globals[k]? = some g → g.firm = true → g.name ∈ (SystemLink.request o).wanted ∨ Needs x (letters g.name)) ∧
         ∀ n : String, n ∉ o.definitions.map (·.name) → OnlyRefers x (letters n) → n ∈ (SystemLink.request o).wanted ∨ Needs x (letters n) →
           ∃ k g, fate.link.source.index[n]? = some k ∧ fate.link.source.globals[k]? = some g ∧ g.name = n ∧ g.firm = true := by
-  obtain ⟨files,ch,es,log,searched,chosen,⟨libs,_⟩,⟨marks,exact_,seen⟩,all⟩ := SystemLink.settleNames_exact ok
-  refine ⟨files,ch,es,searched,chosen,libs,exact_,?_,fun same storage => ⟨fun k g at_ firm => ?_,fun n free only needs => ?_⟩⟩
+  obtain ⟨m,files,ch,es,log,searched,chosen,⟨libs,_⟩,⟨marks,exact_,seen⟩,all⟩ := SystemLink.settleNames_exact ok
+  refine ⟨m,files,ch,es,searched,chosen,libs,exact_,?_,fun same storage => ⟨fun k g at_ firm => ?_,fun n free only needs => ?_⟩⟩
   · intro k g row
     apply Bool.eq_false_iff.mpr
     intro yes

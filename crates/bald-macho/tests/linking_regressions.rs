@@ -31,9 +31,20 @@ fn pointer(image: &Path, symbol: &str, offset: u64) -> u64 {
     Le::get_at::<u64>(&read_at_vmaddr(&bytes, sym_addr(image, symbol) + offset, 8).unwrap(), 0)
 }
 
-fn assert_string(image: &Path, address: u64) {
+/// `inside` is one byte into `XYZ`, wherever that went, and `end` is still
+/// the end of `abcdefg` at `base`, although `XYZ` follows it in the object.
+/// With `folded`, `padding` follows the copy of `abcdefg` that was kept.
+fn assert_strings(image: &Path, base: u64, inside: u64, end: u64, folded: bool) {
     let bytes = std::fs::read(image).unwrap();
-    assert_eq!(read_at_vmaddr(&bytes, address, 4).as_deref(), Some(&b"XYZ\0"[..]));
+    let string = |address: u64, expected: &[u8]| {
+        assert_eq!(read_at_vmaddr(&bytes, address, expected.len()).as_deref(), Some(expected));
+    };
+    string(base, b"abcdefg\0");
+    string(inside - 1, b"XYZ\0");
+    assert_eq!(end, base + 8);
+    if folded {
+        string(end, b"padding\0");
+    }
 }
 
 #[test]
@@ -78,29 +89,26 @@ fn prefix(t: &Md, arch: &str) -> PathBuf {
 #[test]
 fn x86_pointer_addends_keep_and_address_displaced_literals() {
     let Some(t) = Md::with_tools() else { return };
-    let object = t.cc_for("x86_64-apple-macos11", "pointer.s", ".text\n.globl _main\n_main: movq _ptr(%rip),%rax\nret\n.data\n.globl _ptr\n_ptr: .quad l_base+8\n.cstring\nl_base: .asciz \"abcdefg\"\n.asciz \"XYZ\"\n.subsections_via_symbols\n");
+    let object = t.cc_for("x86_64-apple-macos11", "pointer.s", ".text\n.globl _main\n_main: movq _ptr(%rip),%rax\nret\n.data\n.globl _ptr\n_ptr: .quad l_base, l_base+9, l_base+8\n.cstring\nl_base: .asciz \"abcdefg\"\n.asciz \"XYZ\"\n.subsections_via_symbols\n");
+    let check = |image: &Path, folded: bool| {
+        let [base, inside, end] = [0, 8, 16].map(|offset| pointer(image, "_ptr", offset));
+        assert_strings(image, base, inside, end, folded);
+    };
     for flags in [
         &["-dylib", "-dead_strip", "-no_fixup_chains"][..],
         &["-static", "-e", "_main", "--incremental", "-dead_strip"],
     ] {
-        let image = linked(&t, "pointer", "x86_64", &[&object], flags);
-        assert_string(&image, pointer(&image, "_ptr", 0));
+        check(&linked(&t, "pointer", "x86_64", &[&object], flags), false);
     }
     let prefix = prefix(&t, "x86_64-apple-macos11");
-    let image = linked(
-        &t,
-        "folded-pointer",
-        "x86_64",
-        &[&prefix, &object],
-        &["-dylib", "--deduplicate-strings", "-no_fixup_chains"],
-    );
-    assert_string(&image, pointer(&image, "_ptr", 0));
+    let flags = ["-dylib", "--deduplicate-strings", "-no_fixup_chains"];
+    check(&linked(&t, "folded-pointer", "x86_64", &[&prefix, &object], &flags), true);
 }
 
 #[test]
 fn x86_pc_relative_addends_follow_reordered_literal_atoms() {
     let Some(t) = Md::with_tools() else { return };
-    let object = t.cc_for("x86_64-apple-macos11", "address.s", ".text\n.globl _main\n_main: leaq l_base+8(%rip),%rax\nret\n.cstring\nl_base: .asciz \"abcdefg\"\n.asciz \"XYZ\"\n.subsections_via_symbols\n");
+    let object = t.cc_for("x86_64-apple-macos11", "address.s", ".text\n.globl _main\n_main: leaq l_base(%rip),%rax\nleaq l_base+9(%rip),%rax\nleaq l_base+8(%rip),%rax\nret\n.cstring\nl_base: .asciz \"abcdefg\"\n.asciz \"XYZ\"\n.subsections_via_symbols\n");
     let prefix = prefix(&t, "x86_64-apple-macos11");
     for (name, objects, flags) in [
         ("address", vec![object.as_path()], vec!["-static", "-e", "_main", "--incremental", "-dead_strip"]),
@@ -108,36 +116,45 @@ fn x86_pc_relative_addends_follow_reordered_literal_atoms() {
     ] {
         let image = linked(&t, name, "x86_64", &objects, &flags);
         let bytes = std::fs::read(&image).unwrap();
-        let pc = sym_addr(&image, "_main");
-        let code = read_at_vmaddr(&bytes, pc, 7).unwrap();
-        let disp = i32::from_le_bytes(code[3..7].try_into().unwrap());
-        assert_string(&image, (pc + 7).wrapping_add_signed(i64::from(disp)));
+        let [base, inside, end] = [0, 7, 14].map(|offset| {
+            let pc = sym_addr(&image, "_main") + offset;
+            let code = read_at_vmaddr(&bytes, pc, 7).unwrap();
+            let disp = i32::from_le_bytes(code[3..7].try_into().unwrap());
+            (pc + 7).wrapping_add_signed(i64::from(disp))
+        });
+        assert_strings(&image, base, inside, end, objects.len() == 2);
     }
 }
 
 #[test]
 fn authenticated_pointer_addends_retain_their_literal() {
     let Some(t) = Md::with_tools() else { return };
-    let object = t.cc_for("arm64e-apple-macos11", "auth.s", ".text\n.globl _main\n_main: ret\n.cstring\nl_base: .asciz \"abcdefg\"\n.asciz \"XYZ\"\n.data\n.globl _ptr\n_ptr: .quad (l_base+8)@AUTH(ia,0)\n.subsections_via_symbols\n");
+    let object = t.cc_for("arm64e-apple-macos11", "auth.s", ".text\n.globl _main\n_main: ret\n.cstring\nl_base: .asciz \"abcdefg\"\n.asciz \"XYZ\"\n.data\n.globl _ptr\n_ptr: .quad l_base@AUTH(ia,0), (l_base+9)@AUTH(ia,0), (l_base+8)@AUTH(ia,0)\n.subsections_via_symbols\n");
     // Older cross assemblers accept @AUTH but emit an ordinary UNSIGNED
     // relocation. Encode the documented signing relocation explicitly so
     // this fixture always exercises authentication rather than a plain pointer.
     let mut input = std::fs::read(&object).unwrap();
     let data = section(&input, "__data").unwrap();
-    assert_eq!(data.nreloc, 1);
-    let at = data.reloff as usize + 4;
-    let info = Le::get_at::<u32>(&input, at);
-    input[at..at + 4].copy_from_slice(&((info & 0x0fff_ffff) | (11 << 28)).to_le_bytes());
+    assert_eq!(data.nreloc, 3);
+    for index in 0..3 {
+        let at = data.reloff as usize + 8 * index + 4;
+        let info = Le::get_at::<u32>(&input, at);
+        input[at..at + 4].copy_from_slice(&((info & 0x0fff_ffff) | (11 << 28)).to_le_bytes());
+    }
     std::fs::write(&object, input).unwrap();
+    let check = |image: &Path, folded: bool| {
+        let [base, inside, end] = [0, 8, 16].map(|offset| {
+            let field = pointer(image, "_ptr", offset);
+            assert_ne!(field >> 63, 0, "lost authentication");
+            field & u64::from(u32::MAX)
+        });
+        assert_strings(image, base, inside, end, folded);
+    };
     let flags = ["-dylib", "-fixup_chains", "-platform_version", "macos", "13", "13"];
-    let image = linked(&t, "auth", "arm64e", &[&object], &[&flags[..], &["-dead_strip"]].concat());
-    let field = pointer(&image, "_ptr", 0);
-    assert_ne!(field >> 63, 0, "lost authentication");
-    assert_string(&image, field & u64::from(u32::MAX));
+    check(&linked(&t, "auth", "arm64e", &[&object], &[&flags[..], &["-dead_strip"]].concat()), false);
     let prefix = prefix(&t, "arm64e-apple-macos11");
-    let image =
-        linked(&t, "folded-auth", "arm64e", &[&prefix, &object], &[&flags[..], &["--deduplicate-strings"]].concat());
-    assert_string(&image, pointer(&image, "_ptr", 0) & u64::from(u32::MAX));
+    let flags = [&flags[..], &["--deduplicate-strings"]].concat();
+    check(&linked(&t, "folded-auth", "arm64e", &[&prefix, &object], &flags), true);
 }
 
 #[test]
@@ -260,8 +277,9 @@ fn direct_stub_exports_take_precedence_over_inlined_reexports() {
 #[test]
 fn cached_x86_liveness_follows_implicit_addend_edits() {
     let Some(t) = Md::with_tools() else { return };
-    for (addend, expected) in [(4, b"XYZ\0"), (8, b"def\0")] {
-        let object = t.cc_for("x86_64-apple-macos11", "edit.s", &format!(".text\n.globl _main\n_main: movq _ptr(%rip),%rax\nret\n.data\n.globl _ptr\n_ptr: .quad l_base+{addend}\n.cstring\nl_base: .asciz \"abc\"\n.asciz \"XYZ\"\n.asciz \"def\"\n.subsections_via_symbols\n"));
+    // Into the second string, into the third one, and to the end of the first.
+    for (addend, expected) in [(5, Some(b"YZ\0")), (9, Some(b"ef\0")), (4, None)] {
+        let object = t.cc_for("x86_64-apple-macos11", "edit.s", &format!(".text\n.globl _main\n_main: movq _ptr(%rip),%rax\nret\n.data\n.globl _ptr\n_ptr: .quad l_base, l_base+{addend}\n.cstring\nl_base: .asciz \"abc\"\n.asciz \"XYZ\"\n.asciz \"def\"\n.subsections_via_symbols\n"));
         for name in ["cached", "scratch"] {
             if name == "scratch" {
                 let _ = std::fs::remove_dir_all(default_cache_dir(&t.path("scratch")));
@@ -269,8 +287,12 @@ fn cached_x86_liveness_follows_implicit_addend_edits() {
             let image =
                 linked(&t, name, "x86_64", &[&object], &["-static", "-e", "_main", "--incremental", "-dead_strip"]);
             let bytes = std::fs::read(&image).unwrap();
-            let address = pointer(&image, "_ptr", 0);
-            assert_eq!(read_at_vmaddr(&bytes, address, 4).as_deref(), Some(&expected[..]));
+            let [base, address] = [0, 8].map(|offset| pointer(&image, "_ptr", offset));
+            assert_eq!(read_at_vmaddr(&bytes, base, 4).as_deref(), Some(&b"abc\0"[..]));
+            match expected {
+                Some(expected) => assert_eq!(read_at_vmaddr(&bytes, address, 3).as_deref(), Some(&expected[..])),
+                None => assert_eq!(address, base + 4),
+            }
         }
     }
 }

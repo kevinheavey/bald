@@ -2,9 +2,9 @@ import MachoOpcodeWrite
 import MachoOctets
 
 /-! The stream of opcodes that Bald writes for the pointers to slide. -/
-open Aeneas Aeneas.Std Result bald_macho_opcodes LinkBytes MachoOpcodeWrite
+open Aeneas Aeneas.Std Result bald_macho_dyld bald_macho_dyld.bald_macho_opcodes SharedTypes.bald_macho_opcodes LinkBytes MachoOpcodeWrite
 open CoreLink (single putUnsigned putSigned)
-open core.result.Result (Ok Err)
+open _root_.Aeneas.Std.core.result.Result (Ok Err)
 namespace MachoOpcodeRebase
 set_option linter.unusedSimpArgs false
 
@@ -136,12 +136,21 @@ private theorem turn (it : core.slice.iter.Iter Rebase) (out : Buffer) (stride :
   congr 1; funext c
   rcases c with ⟨a,b,c,d,e⟩ | r <;> rfl
 
+/-- What the writer does after the loop. -/
+private def finish : Buffer × Std.U64 × Option (core.result.Result Unit Unencodable) → Result (core.result.Result Unit Unencodable × Buffer)
+  | (out,pending,none) => do
+    let out ← bald_macho_opcodes.put_run out pending
+    let out ← alloc.vec.Vec.push out bald_macho_types.REBASE_OPCODE_DONE
+    let out ← bald_macho_opcodes.pad out
+    ok (Ok (),out)
+  | (out,_,some r) => ok (r,out)
+
 private theorem loop_ok (stride : Std.U64) (s : Slice Rebase) : ∀ (l : List Rebase) (i : Nat) (out : Buffer)
     (segment : Std.U8) (next pending : Std.U64), s.val.drop i = l → (∀ r ∈ l, r.seg.val ≤ 15) →
     (∀ r ∈ l, r.seg_off.val + stride.val ≤ Std.U64.max) →
     pending.val + l.length ≤ Std.U64.max →
     Ends out (runs stride.val l segment.val next.val pending.val ++ op 0 0)
-      (put_rebases_loop ⟨s,i⟩ out stride segment next pending)
+      (put_rebases_loop ⟨s,i⟩ out stride segment next pending >>= finish)
   | [], i, out, segment, next, pending, left, _, _, _ => by
     intro room
     rw [ByteArray.size_append] at room
@@ -150,7 +159,7 @@ private theorem loop_ok (stride : Std.U64) (s : Slice Rebase) : ∀ (l : List Re
     obtain ⟨y,n,h5,h6,h7,h8⟩ := pad x (by have := grown h2; have := grown h4; simp only [runs,op_size] at *; omega)
     refine ⟨y,n,?_,h6,h7,?_⟩
     · rw [turn]
-      simp only [put_rebases_loop.body,MachoOctets.next_none left,bind_ok,uncurry_apply_pair,h1,h3,h5,bald_macho_types.REBASE_OPCODE_DONE]
+      simp only [put_rebases_loop.body,MachoOctets.next_none left,bind_ok,uncurry_apply_pair,bind_tc_ok,finish,h1,h3,h5,bald_macho_types.REBASE_OPCODE_DONE]
     · rw [h8,h4,h2]; simp [runs,ByteArray.append_assoc]
   | r :: l, i, out, segment, next, pending, left, few, fits, count => by
     have ⟨take,rest⟩ := MachoOctets.next_some left
@@ -210,10 +219,15 @@ theorem put_rebases {out : Buffer} {first : Rebase} {rest : Slice Rebase} {strid
   have go := go (by simp only [ByteArray.size_append,op_size]; omega)
   have tag : bald_macho_types.REBASE_OPCODE_SET_TYPE_IMM ||| bald_macho_types.REBASE_TYPE_POINTER = 17#u8 := by
     simp only [bald_macho_types.REBASE_OPCODE_SET_TYPE_IMM,bald_macho_types.REBASE_TYPE_POINTER]; rfl
-  unfold bald_macho_opcodes.put_rebases
-  simpa only [lift,bind_ok,uncurry_apply_pair,tag,h1,h3,bald_macho_types.REBASE_OPCODE_SET_SEGMENT_AND_OFFSET_ULEB,
-    core.result.Result.Insts.CoreOpsTry.branch,bald_macho_ids.OutputSegmentId.raw,a2,a3,
-    SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter,stream] using go
+  have tail : bald_macho_opcodes.put_rebases out first rest stride = (put_rebases_loop ⟨rest,0⟩ x stride first.seg z 1#u64 >>= finish) := by
+    unfold bald_macho_opcodes.put_rebases
+    simp only [lift,bind_ok,uncurry_apply_pair,tag,h1,h3,bald_macho_types.REBASE_OPCODE_SET_SEGMENT_AND_OFFSET_ULEB,
+      core.result.Result.Insts.CoreOpsTry.branch,bald_macho_ids.OutputSegmentId.raw,a2,a3,
+      SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter]
+    congr 1; funext c
+    obtain ⟨a,b,_ | c⟩ := c <;> rfl
+  rw [tail]
+  exact go
 
 #print axioms put_run
 #print axioms put_next_run

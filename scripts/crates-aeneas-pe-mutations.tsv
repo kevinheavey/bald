@@ -1,6 +1,15 @@
 case	crate	file	before	after	clean	mutant	module	theorem
 AliasCut	pe-directory-merge	src/lib.rs	Some(initialized.min(source.size))	Some(initialized)	some (true, some 8)	some (true, some 60)	DirectoryAlias	placed
 AliasEnd	pe-directory-merge	src/lib.rs	let initialized = raw.saturating_sub(offset);	let initialized = raw;	some (false, some 0)	some (true, some 4)	DirectoryAlias	placed
+FewCount	bucket-sort	src/few.rs	counts[at] += 1;	counts[at] += 2;	[0, 1, 0, 2, 2, 1, 1, 3, 7, 9, 1, 0, 2, 1, 2, 1, 20, 10, 30]	[0, 1, 0, 2, 4, 2, 2, 3, 7, 9, 1, 0, 2, 1, 2, 1, 20, 10, 30]	SortFew	find_ok
+FewKeys	bucket-sort	src/few.rs	|&last| last != key	|&last| last == key	[0, 1, 0, 2, 2, 1, 1, 3, 7, 9, 1, 0, 2, 1, 2, 1, 20, 10, 30]	[0, 1, 0, 2, 2, 1, 1, 3, 3, 1, 0, 2, 1, 2, 1, 20, 10, 30]	SortFew	distinct_ok
+FewRank	bucket-sort	src/few.rs	|&other| other < key	|&other| other <= key	[0, 1, 0, 2, 2, 1, 1, 3, 7, 9, 1, 0, 2, 1, 2, 1, 20, 10, 30]	[0, 1, 0, 2, 2, 1, 1, 3, 7, 9, 2, 1, 3, 1, 2, 1, 20, 10, 30]	SortFew	ranks_ok
+FewSpread	bucket-sort	src/few.rs	all[rank] = counts[at];	all[rank] = counts[at] + 1;	[0, 1, 0, 2, 2, 1, 1, 3, 7, 9, 1, 0, 2, 1, 2, 1, 20, 10, 30]	[0, 1, 0, 2, 2, 1, 1, 3, 7, 9, 1, 0, 2, 2, 3, 2, 20, 10, 30]	SortFew	spread_ok
+FewOwn	bucket-sort	src/few.rs	own.push(all[rank]);	own.push(all[rank] + 1);	[0, 1, 0, 2, 2, 1, 1, 3, 7, 9, 1, 0, 2, 1, 2, 1, 20, 10, 30]	[0, 1, 0, 2, 2, 1, 1, 3, 7, 9, 1, 0, 2, 1, 2, 1, 21, 11, 31]	SortFew	gather_ok
+NameWhole	pe-section-order	src/lib.rs	named == 0 ||	named != 0 ||	some [46, 116, 101, 120, 116, 36, 95, 90, 97]	some []	PeNameOrder	beyond_ok
+GroupLong	pe-section-order	src/lib.rs	long_names.binary_search(&first.1).is_ok();	long_names.binary_search(&first.1).is_err();	[1, 0, 3, 2]	[0, 1, 3, 2]	PeNameSort	sort_groups_ok
+GroupRank	pe-section-order	src/lib.rs	if grouped { ranks[input.object().index()] } else { 0 }	if grouped { 0 } else { ranks[input.object().index()] }	[1, 0, 3, 2]	[1, 0, 2, 3]	PeNameSort	sort_groups_ok
+GroupEither	pe-section-order	src/lib.rs	if long || grouped {	if long && grouped {	[1, 0, 3, 2]	[0, 1, 2, 3]	PeNameSort	sort_groups_ok
 AddressPage	pe-image-section-layout	src/addresses.rs	let rva = checked_align_up(room.rva, align)?;	let rva = checked_align_up(alignments.section, align)?;	some [8192, 4096]	some [4096, 4096]	PeAddresses	in_order
 AddressLarge	pe-image-section-layout	src/addresses.rs	let align = alignments.section.max(section.align);	let align = alignments.section;	some [16384, 4096]	some [12288, 4096]	PeAddresses	in_order
 AddressEmpty	pe-image-section-layout	src/addresses.rs	section.rva = checked_align_up(first, section.align)?;	section.rva = first;	some [8192, 0]	some [4096, 0]	PeAddresses	empty_ok
@@ -9,7 +18,6 @@ OffsetPiece	pe-section-offsets	src/lib.rs	largest = largest.max(needs.align);	la
 OffsetSection	pe-section-offsets	src/lib.rs	contribution.1.index() <= index)	contribution.1.index() < index)	some ([0, 8], [3, 10])	some ([8, 0], [0, 11])	PeOffsets	offsets_ok
 AppendSection	pe-write-plan	src/lib.rs	let offset = self.append(source.align, source.size)?;	let offset = self.append(source.align, source.size / 2)?;	some (some 8, 14, 8, some 9)	some (some 8, 11, 8, some 9)	PeAppend	section_ok
 OffsetTurn	pe-section-offsets	src/lib.rs	align = align.max(word);	align = align.min(word);	some ([8, 8, 11], [10, 13])	some ([8, 4, 11], [6, 13])	PeOffsetsTurn	in_turn
-NameOrder	pe-section-order	src/lib.rs	a_name.cmp(b_name)	b_name.cmp(a_name)	some Ordering.lt	some Ordering.gt	PeNameOrder	key_order_ok
 ImportKeyRole	pe-section-order	src/import_key.rs	if role == 1 {	if role != 1 {	some [1, 0, 2, 0, 1, 3]	some [1, 0, 2, 0, 1]	PeImportKey	key_ok
 ImportKeyDll	pe-section-order	src/import_key.rs	key.extend_from_slice(dll);	key.extend_from_slice(archive);	some [1, 0, 2, 0, 1, 3]	some [1, 0, 1, 0, 1, 3]	PeImportKey	key_ok
 MoveUp	pe-placements	src/lib.rs	placement.off >= from {	placement.off > from {	some [3, 12, 4]	some [3, 4, 4]	PeMoves	shift_ok
@@ -248,13 +256,13 @@ KillRequests	pe-export-merge	src/kill_at.rs	cut(&request.name, false)	cut(&reque
 KillOrder	pe-export-merge	src/kill_at.rs	left.name.cmp(&right.name)	right.name.cmp(&left.name)	some [("f", some "b", 1, false, none)]	some [("f", some "a", 1, false, none)]	ChosenKillAt	cut_merged_ok
 KillMerged	pe-export-merge	src/kill_at.rs	cut(&request.name, last)	cut(&request.name, !last)	some [("w@", some "a", 1, false, none)]	some [("w", some "a", 1, false, none)]	ChosenKillAt	cut_merged_ok
 KillStays	pe-export-merge	src/kill_at.rs	request.name = free.key().clone();	request.private = true;	some [("f", some "a", 1, false, none)]	some [("f@4", some "a", 1, false, none)]	ChosenKillAt	cut_merged_ok
-ResolveNull	pe-resolve-target	src/lib.rs	fallback_name.strip_prefix(b"__imp_") != Some(name)	fallback_name.strip_prefix(b"__imp_") == Some(name)	some (true, 7)	some (false, 6000)	ResolveName	name_finds
-ResolveOuter	pe-resolve-target	src/lib.rs	if sym.section_number == IMAGE_SYM_ABSOLUTE && !external {	if sym.section_number == IMAGE_SYM_ABSOLUTE {	some (false, 5000)	some (true, 9)	ResolvePeTarget	target_from
-ResolveKept	pe-resolve-target	pe-local-rvas:src/lib.rs	.filter(|placement| !placement.dropped())?;	.filter(|placement| placement.dropped())?;	(some (false, 4100), none)	(none, some (false, 4116))	ResolvePeTarget	in_image_ok
-ResolveThunk	pe-resolve-target	src/lib.rs	return Ok(RelocTarget::image(t, None));	return Ok(RelocTarget::absolute_value(t));	some (false, 8000)	some (true, 8000)	ResolveName	name_finds
-ResolveSlot	pe-resolve-target	src/lib.rs	if let Some(x) = name.strip_prefix(b"__imp_")	if let Some(x) = name.strip_prefix(b"__imp")	some (false, 7000)	none	ResolveName	name_finds
-ListedNumber	pe-resolve-target	src/guard.rs	if number.is_some() {	if number.is_none() {	some 8000	none	GuardSearch	search_finds
-ListedThunk	pe-resolve-target	src/guard.rs	context.thunk_rvas.get(name)	context.import_slot_rvas.get(name)	none	some 7000	GuardSearch	search_finds
+ResolveNull	pe-image-relocations	pe-resolve-target:src/lib.rs	fallback_name.strip_prefix(b"__imp_") != Some(name)	fallback_name.strip_prefix(b"__imp_") == Some(name)	some (true, 7)	some (false, 6000)	ResolveName	name_finds
+ResolveOuter	pe-image-relocations	pe-resolve-target:src/lib.rs	if sym.section_number == IMAGE_SYM_ABSOLUTE && !external {	if sym.section_number == IMAGE_SYM_ABSOLUTE {	some (false, 5000)	some (true, 9)	ResolvePeTarget	target_from
+ResolveKept	pe-image-relocations	pe-local-rvas:src/lib.rs	.filter(|placement| !placement.dropped())?;	.filter(|placement| placement.dropped())?;	(some (false, 4100), none)	(none, some (false, 4116))	ResolvePeTarget	in_image_ok
+ResolveThunk	pe-image-relocations	pe-resolve-target:src/lib.rs	return Ok(RelocTarget::image(t, None));	return Ok(RelocTarget::absolute_value(t));	some (false, 8000)	some (true, 8000)	ResolveName	name_finds
+ResolveSlot	pe-image-relocations	pe-resolve-target:src/lib.rs	if let Some(x) = name.strip_prefix(b"__imp_")	if let Some(x) = name.strip_prefix(b"__imp")	some (false, 7000)	none	ResolveName	name_finds
+ListedNumber	pe-image-relocations	pe-resolve-target:src/guard.rs	if number.is_some() {	if number.is_none() {	some 8000	none	GuardSearch	search_finds
+ListedThunk	pe-image-relocations	pe-resolve-target:src/guard.rs	context.thunk_rvas.get(name)	context.import_slot_rvas.get(name)	none	some 7000	GuardSearch	search_finds
 ResourceText	pe-resource-values	src/tree.rs	put32(out, at, place | 0x8000_0000);	put32(out, at, place);	some [2147483736, 2147483672, 1, 65]	some [88, 2147483672, 1, 65]	ResourceFill	write_reads
 ResourceCount	pe-resource-values	src/tree.rs	put16(out, at + 14, count - named);	put16(out, at + 14, count);	some [1, 0]	some [1, 1]	ResourceSteps	directory_step
 ResourcePage	pe-resource-values	src/tree.rs	if codepages { leaf.codepage }	if !codepages { leaf.codepage }	some [96, 2, 0, 2055]	some [96, 2, 1252, 2055]	ResourceFill	data_run
@@ -270,6 +278,7 @@ ObjectType	pe-resource-values	src/object.rs	0x14c => 7,	0x14c => 3,	some [1, 7]	
 ObjectPlaces	pe-resource-values	src/object.rs	word(&mut out, u32::try_from(reloc_table).ok()?);	word(&mut out, u32::try_from(symbols).ok()?);	some [62, 72]	some [72, 72]	ResourceObject	wrap_writes
 RowsNamed	pe-resources-read	src/tree.rs	0..usize::from(named) + usize::from(ids)	0..usize::from(named) * usize::from(ids)	some [[5, 1033, 96, 2, 1252, 72]]	some []	ResourceRows	rows_run
 RowsSize	pe-resources-read	src/tree.rs	size: u32_at(tree, leaf + 4)	size: u32_at(tree, leaf + 8)	some [[5, 1033, 96, 2, 1252, 72]]	some [[5, 1033, 96, 1252, 1252, 72]]	ResourceRows	rows_run
+TakeAddend	pe-resources-read	src/tree.rs	let start = (value as usize).checked_add(addend as usize)?;	let start = value as usize;	some [13, 14]	some [12, 13]	ResourceTake	data_right
 PeVisitGives	pe-section-gc	src/walk.rs	worker.spawn(std::mem::replace(&mut stack, rest));	worker.spawn(Vec::new()); stack = rest;	some (25, [16])	some (25, [0])	PeWalkVisit	visit_exact
 PeWalkReached	pe-section-gc	src/walk.rs	if kept {	if !kept {	some [(0, 1), (1, 5), (1, 6), (1, 7), (2, 9), (0, 3), (0, 4)]	some [(1, 5), (1, 6), (0, 2), (2, 9), (0, 3), (0, 4)]	PeWalkStep	follow_exact
 PeWalkNamed	pe-section-gc	src/walk.rs	if external || symbol.section_number <= 0 {	if external {	some [(false, 1), (false, 2), (true, 9)]	none	PeWalkStep	follow_exact
@@ -301,7 +310,7 @@ QueueSettled	pe-extract-queue	pe-extract-selection:src/lib.rs	selection.lazy.set
 QueueLibrary	pe-extract-queue	pe-extract-selection:src/lib.rs	if self.selection.read.insert(library) {	if !self.selection.read.insert(library) {	some ([[0, 30, 3], [1]], [0, 3, 1, 2, 0, 0, 0, 0], [])	some ([[0, 30, 3], [0]], [0, 3, 1, 2, 0, 0, 0, 0], [])	PeQueueFile	parse_ok
 QueueOffer	pe-extract-queue	pe-extract-selection:src/lib.rs	if self.state.is_defined(id) || self.lazy.provides(id) {	if self.state.is_defined(id) {	some ([[2, 50, 5], [2, 60, 1]], [some (2, 60), none, some (0, 30)])	some ([[2, 50, 5], [2, 60, 1]], [some (2, 90), none, some (2, 80)])	PeQueueLibrary	read_library_ok
 QueueOrder	pe-extract-queue	pe-extract-selection:src/lib.rs	name(a.0).cmp(name(b.0))	name(b.0).cmp(name(a.0))	some ([[2, 50, 5], [2, 60, 1]], [some (2, 60), none, some (0, 30)])	some ([[2, 60, 1], [2, 50, 5]], [some (2, 60), none, some (0, 30)])	PeQueueLibrary	read_library_ok
-QueueAgain	pe-extract-queue	pe-extract-selection:src/lib.rs	if !self.pulled.insert(member) {	if self.pulled.insert(member) {	[some (false, []), some (true, [40])]	[some (true, [30]), some (false, [])]	PeQueueRun	begin_ok
+QueueAgain	pe-extract-queue	pe-extract-selection:src/lib.rs	if !self.pulled.insert(member) {	if self.pulled.insert(member) {	[some (false, []), some (true, [40])]	[some (true, [30]), some (false, [])]	PeQueueMember	begin_ok
 QueueWhole	pe-extract-queue	src/lib.rs	queue.selection.order.push(member);	let _ = member;	some [20]	some []	PeQueueRun	run_ok
 RoundFetching	pe-extract-queue	src/lib.rs	if fetching.contains(&from) {	if !fetching.contains(&from) {	some ([[0, 40, 0], [0, 30, 3]], [5, 1], true, true)	some ([[0, 40, 0], [0, 30, 3]], [0], true, true)	PeQueueRounds	round_ok
 RoundAliased	pe-extract-queue	src/lib.rs	if !(queue.selection.alternate_target(to) || aliased.contains(&to)) {	if !queue.selection.alternate_target(to) {	some ([[0, 40, 0], [0, 30, 3]], [5, 1], true, true)	some ([[0, 40, 0], [0, 30, 3]], [1], true, true)	PeQueueRounds	round_ok
@@ -326,7 +335,7 @@ AuxiliarySkip	coff	src/lib.rs	i.checked_add(1 + naux)	i.checked_add(1 + naux + n
 DeclaredFlags	coff	coff-types:src/lib.rs	(characteristics | 0x0030_0000)	(characteristics | 0x0010_0000)	some (".text$long", ".data$b", [1, 2, 3, 4], 3228565568)	some (".text$long", ".data$b", [1, 2, 3, 4], 3226468416)	CoffDeclare	declare_exact
 LongStart	coff	src/lib.rs	let start = strings.start + offset;	let start = strings.start + offset - 1;	some (".text$long", ".data$b", [1, 2, 3, 4], 3228565568)	some ("\x00.text$lon", ".data$b", [1, 2, 3, 4], 3228565568)	CoffTitles	titled_exact
 LongRank	coff	coff-index:src/long_names.rs	before as usize + (long & (bit - 1))	before as usize + (long & bit)	some (".text$long", ".data$b", [1, 2, 3, 4], 3228565568)	none	CoffLong	rank_exact
-InlineEnd	coff	coff-index:src/lib.rs	raw.wrapping_sub(ONES)	raw.wrapping_add(ONES)	some (".text$long", ".data$b", [1, 2, 3, 4], 3228565568)	some (".text$long", ".data$b\x00", [1, 2, 3, 4], 3228565568)	CoffInline	inline_exact
+InlineEnd	coff	coff-index:src/lib.rs	raw.wrapping_sub(ONES)	raw.wrapping_add(ONES)	some (".text$long", ".data$b", [1, 2, 3, 4], 3228565568)	none	CoffInline	inline_exact
 VirtualData	coff	src/lib.rs	if section.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0 ||	if section.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA == 0 ||	some (".text$long", ".data$b", [1, 2, 3, 4], 3228565568)	some (".text$long", ".data$b", [], 3228565568)	CoffSections	data_exact
 RelocationType	coff	coff-types:src/lib.rs	rtype: self.0.u16_le::<8>(),	rtype: self.0.u16_le::<4>(),	some (1, 2, 4)	some (1, 2, 2)	CoffSections	record_exact
 Base64Digit	coff	coff-types:src/sections.rs	digit - b'a' + 26	digit - b'a' + 25	some (some 27)	some (some 26)	CoffDigits	digit_exact
@@ -341,3 +350,14 @@ ImportHint	coff	coff-archive:src/lib.rs	let ordinal_or_hint = header.u16_le::<16
 ImportDecorated	coff	coff-archive:src/lib.rs	position(|&b| b == b'@')	position(|&b| b == b'_')	some ("_f@8", "a.dll", "f", 7)	some ("_f@8", "a.dll", "f@8", 7)	ShortImport	import_exact
 ImportPrefix	coff	coff-archive:src/lib.rs	matches!(name[0], b'?' | b'@' | b'_')	matches!(name[0], b'?' | b'@')	some ("_f@8", "a.dll", "f", 7)	some ("_f@8", "a.dll", "_f", 7)	ShortImport	import_exact
 ImportCut	coff	coff-archive:src/lib.rs	&text[end + 1..]	&text[end..]	some ("_f@8", "a.dll", "f", 7)	none	ShortImport	cut_exact
+ManyOnce	pe-extract-queue	src/lib.rs	if pulled.insert(member) {	if !pulled.insert(member) {	some ([40, 50], 4, [50, 40, 30], 3, [40, 30])	some ([30, 40], 4, [50, 40, 30], 2, [50, 30])	PeQueueGroup	of_ok
+ManyCut	pe-extract-queue	src/lib.rs	pulled.remove(member);	_ = member;	some ([40, 50], 4, [50, 40, 30], 3, [40, 30])	some ([40, 50], 4, [50, 40, 30], 3, [50, 40, 30])	PeQueueGroup	cut_ok
+ManyOrder	pe-extract-queue	src/lib.rs	for &(member, _) in &run.members {	for &(member, _) in &run.members[..0] {	some ([[1], [0, 30, 3], [1]], [40, 50])	some ([[1], [0, 30, 3], [1]], [])	PeQueueMembers	take_run_ok
+ManyTasks	pe-extract-queue	src/lib.rs	queue.tasks.drain(..run.tasks);	queue.tasks.drain(..run.members.len());	some ([[1], [0, 30, 3], [1]], [40, 50])	some ([[0, 40, 5], [0, 50, 6], [1], [0, 30, 3], [1]], [40, 50])	PeQueueMembers	take_run_ok
+ManyEnds	pe-extract-queue	src/lib.rs	&& place < end	&& place > end	some ([[1], [0, 30, 3], [1]], [40, 50])	some ([[1], [1], [0, 30, 3]], [40, 50])	PeQueueTurns	take_turns_ok
+LevelDefine	pe-extract-queue	pe-extract-level:src/lib.rs	What::Define => state.define(at),	What::Define => {}	some ([[1], [1]], [40, 50])	some ([[1], [0, 30, 3], [1]], [40, 50])	PeQueuePart	go_ok
+ShelvesStarts	pe-extract-queue	src/lib.rs	starts.push(total);	starts.push(0);	some [0, 1]	some [0, 0]	PeQueueLarge	entries_ok
+ShelvesPlaces	pe-extract-queue	src/lib.rs	let start = starts[at];	let start = starts[0];	some [[1, 10, 6], [2, 30, 5]]	some [[1, 10, 6]]	PeQueueShelves	queue_fetches_ok
+GiveWanted	pe-extract-queue	pe-extract-level:src/providers.rs	if settled == 0 && wanted(id) {	if settled == 0 {	some ([17592186044426, 9223389629040820244, 9223372036854775807], [(1, 1)])	some ([9223389629040820234, 9223389629040820244, 9223372036854775807], [(0, 0), (1, 1)])	PeQueueGive	provide_part_ok
+AheadFirst	pe-extract-queue	pe-extract-fresh:src/lib.rs	if first.0[id] as usize >= starts.0 {	if first.0[id] as usize > starts.0 {	some ([1], [3])	some ([], [3])	PeQueueAhead	of_object_ok
+QuietEarlier	pe-extract-queue	pe-extract-fresh:src/rounds.rs	if other != name || at >= set {	if other != name || at > set {	some [0]	some [0, 1]	PeQueueNear	earlier_ok

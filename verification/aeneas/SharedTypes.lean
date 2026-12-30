@@ -500,4 +500,45 @@ structure bald_coff_types.Reloc where
   symbol : bald_coff_types.SymbolId
   rtype : Std.U16
 
+@[rust_type "bald_macho_chain_encoding::Auth"]
+structure bald_macho_chain_encoding.Auth where
+  key : Std.U8
+  diversity : Std.U16
+  addr_div : Bool
+
+@[reducible, rust_type "bald_macho_ids::DylibOrdinal"]
+def bald_macho_ids.DylibOrdinal := Std.I64
+
+@[reducible, rust_type "bald_macho_ids::OutputSegmentId"]
+def bald_macho_ids.OutputSegmentId := Std.U8
+
+@[rust_type "bald_macho_opcodes::Rebase"]
+structure bald_macho_opcodes.Rebase where
+  seg : bald_macho_ids.OutputSegmentId
+  seg_off : Std.U64
+  auth : Option bald_macho_chain_encoding.Auth
+
+@[rust_type "bald_macho_opcodes::Bind"]
+structure bald_macho_opcodes.Bind where
+  seg : bald_macho_ids.OutputSegmentId
+  seg_off : Std.U64
+  dylib_ordinal : bald_macho_ids.DylibOrdinal
+  «name» : alloc.vec.Vec Std.U8
+  addend : Std.I64
+  weak : Bool
+  auth : Option bald_macho_chain_encoding.Auth
+
+@[rust_type "bald_macho_opcodes::WeakBind"]
+structure bald_macho_opcodes.WeakBind where
+  seg : bald_macho_ids.OutputSegmentId
+  seg_off : Std.U64
+  «name» : alloc.vec.Vec Std.U8
+  addend : Std.I64
+  auth : Option bald_macho_chain_encoding.Auth
+
+@[discriminant isize, rust_type "bald_macho_opcodes::Unencodable"]
+inductive bald_macho_opcodes.Unencodable where
+| Segment : Std.U8 → bald_macho_opcodes.Unencodable
+| Library : Std.I64 → bald_macho_opcodes.Unencodable
+
 end SharedTypes

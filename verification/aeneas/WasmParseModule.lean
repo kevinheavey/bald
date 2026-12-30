@@ -84,11 +84,11 @@ theorem section_comes {T T2 α : Type} {inst : core.ops.function.FnOnce T2 Reade
 
 /-! ## What a file has in each section -/
 
-/-- The part of a file with items that later steps find by their places. -/
+/-- The part of a file with items that later steps find by their places. Without its section there are none. -/
 def Placed {α β : Type} (parts : List WasmLink.Tables.Part) (id : UInt8) (g : Get α) (bytes_ : α → ByteArray) (held : β → List (Nat × α) → Prop)
     (o : β) (ws : List α) : Prop :=
   ∃ at_ : _root_.Array (Nat × α), held o at_.toList ∧ at_.toList.map (·.2) = ws ∧
-    ∀ b, parts.lookup id = some b → WasmLink.vec (located g bytes_) b 0 = .ok (at_,b.size)
+    (∀ b, parts.lookup id = some b → WasmLink.vec (located g bytes_) b 0 = .ok (at_,b.size)) ∧ (parts.lookup id = none → at_ = #[])
 
 /-- **Bald's sections are those of the module.** -/
 structure ModuleHeld (parts : List WasmLink.Tables.Part) (o : bald_wasm_object_sections.Module) (m : WasmLink.Module) : Prop where
@@ -135,11 +135,11 @@ theorem placed_comes {T α : Type} {d : core.default.Default T} {empty : T} (run
   unfold Section_ at is
   rcases WasmLink.Parse.find_whole found with ⟨e,rfl⟩ | ⟨b,e,got⟩ <;> rw [e] at is
   · obtain rfl := is
-    exact ⟨empty,run,#[],none_,rfl,by rw [e]; intro b h; cases h⟩
+    exact ⟨empty,run,#[],none_,rfl,by rw [e]; exact ⟨fun b h => by (cases h),fun _ => rfl⟩⟩
   · obtain ⟨v,w,rfl,got',is⟩ := is
     obtain ⟨ws,got2,same⟩ := WasmLink.Parse.locate_vec bytes_ got
     cases got'.symm.trans got2
-    exact ⟨v,rfl,w,is,same,by rw [e]; intro b' h; cases h; exact got'⟩
+    exact ⟨v,rfl,w,is,same,by rw [e]; exact ⟨fun b' h => by (cases h; exact got'),fun h => by cases h⟩⟩
 
 theorem whole_there {α : Type} {parts : List WasmLink.Tables.Part} {id : UInt8} {c : Codec (_root_.Array α)} {what : String} {vs : _root_.Array α}
     (found : c.block.find what (parts.lookup id) = .ok vs) : ∀ b, parts.lookup id = some b → ∃ w, c.get b 0 = .ok (w,b.size) := by

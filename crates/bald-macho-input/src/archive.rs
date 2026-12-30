@@ -4,6 +4,7 @@ use crate::SymbolName;
 use anyhow::{Result, bail};
 use bald_error::ResultExt as _;
 use bald_error_core::ErrorKind;
+use bald_macho_object_checks::linkage::{Linkage, linkage};
 use bald_macho_read::{array_bounds, command_iter, is_macho, read_at, section_headers, validate_string_table};
 use bald_macho_types::{
     LC_LINKER_OPTION, LC_SEGMENT, LC_SEGMENT_64, LC_SYMTAB, MH_MAGIC, MH_OBJECT, Nlist, Nlist64,
@@ -81,14 +82,8 @@ fn scan<'data>(name: &str, data: &'data [u8]) -> Result<Option<ArchiveSymbols<'d
         if offset >= strings.len() {
             bail!("{name}: symbol name offset {offset} is outside its string table");
         }
-        if symbol.is_stab() || !symbol.is_ext() {
-            continue;
-        }
-        let defined = symbol.is_defined_sect()
-            || symbol.is_common()
-            || symbol.is_absolute()
-            || symbol.n_type_field() == bald_macho_types::N_INDR;
-        if !defined && !symbol.is_undef() {
+        let kind = linkage(&symbol);
+        if kind == Linkage::Own {
             continue;
         }
         let symbol_name = if offset == 0 {
@@ -97,10 +92,12 @@ fn scan<'data>(name: &str, data: &'data [u8]) -> Result<Option<ArchiveSymbols<'d
             let rest = &strings[offset..];
             &rest[..memchr::memchr(0, rest).unwrap()]
         };
-        if defined {
+        if kind == Linkage::Undefined {
+            result.undefined.push(SymbolName::new(symbol_name));
+        } else {
             result.defined.push(SymbolName::new(symbol_name));
             result.data.push(symbol.is_defined_sect() && code.get(usize::from(symbol.n_sect)) == Some(&false));
-            if symbol.n_type_field() == bald_macho_types::N_INDR {
+            if kind == Linkage::Indirect {
                 let target = usize::try_from(symbol.n_value)
                     .ok()
                     .filter(|&offset| offset != 0 && offset < strings.len())
@@ -108,8 +105,6 @@ fn scan<'data>(name: &str, data: &'data [u8]) -> Result<Option<ArchiveSymbols<'d
                 let rest = &strings[target..];
                 result.undefined.push(SymbolName::new(&rest[..memchr::memchr(0, rest).unwrap()]));
             }
-        } else {
-            result.undefined.push(SymbolName::new(symbol_name));
         }
     }
     Ok(Some(result))

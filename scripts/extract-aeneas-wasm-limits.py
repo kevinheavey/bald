@@ -10,7 +10,7 @@ SOURCE = ROOT / "crates/bald-wasm-memory-policy/src/lib.rs"
 CATALOG = ROOT / "scripts/wasm-limits-aeneas-mutations.tsv"
 CASES = [
     "LimitCursor", "LimitRequest", "LimitCeiling", "LimitLower", "LimitZero",
-    "LimitPic", "LimitPages", "LimitLast", "LimitList", "LimitFormat",
+    "LimitPic", "LimitPages", "LimitLast", "LimitList", "LimitFormat", "LimitBytes",
     "ArgSet", "ArgFixed", "ArgPlus", "ArgSigned", "ArgBad",
     "ArgPage", "ArgZero", "ArgConflict", "ArgOrder", "ArgSecondary",
     "ArgEcho",
@@ -92,6 +92,10 @@ pub fn evaluate(config: &MemoryConfig, base: u64, wide: bool, shared: bool, pic:
 
 pub fn observe(m: MemoryType) -> (u64, Option<u64>, PageSize, bool, bool) {
     (m.initial(), m.maximum(), m.page(), m.memory64(), m.shared())
+}
+
+pub fn sizes(m: MemoryType) -> (u64, u64) {
+    (m.bytes(), m.page().bytes())
 }
 """
 

@@ -164,6 +164,10 @@ def programs():
     ranges = "one. 4\nnext. 5\nthree. 6\n. 1\nlast. 5\nin code. 8\nbetween. 8\nthe end. 8\n1 1 3 2\n5 3 between 2\nnamed\n"
     for name, options in [("", "-O1"), ("-debug", "-g -O0"), ("-dead-strip", "-O2 -Wl,-dead_strip")]:
         yield Program(f"c-ranges{name}", "c_ranges", [f"cc {options} first.c main.c -o out"], ranges)
+        yield Program(f"c-labels{name}", "c_labels", [f"cc {options} first.c main.c -o out"], "abcdefg 8 8\npadding\n")
+        # LLD and Apple's linker count from where the label went.
+        yield Program(f"c-labels-inside{name}", "c_labels", [f"cc {options} -DINSIDE first.c main.c -o out"],
+                      "abcdefg 8 8\nYZ YZ 0\npadding\n", without=("lld", "apple"))
 
     objects = "cc -c first.c second.c register.c count.c broken.c"
     yield Program("c-archive", "c_archive", [objects, "ar libparts.a first.o second.o register.o count.o broken.o",

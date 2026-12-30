@@ -1,8 +1,8 @@
-import MachoOpcodes
+import MachoDyld
 
 /-! Opcode streams at the limits of each opcode, and the merge of weak names. -/
-open Aeneas Aeneas.Std Result bald_macho_opcodes
-open core.result.Result (Ok Err)
+open Aeneas Aeneas.Std Result bald_macho_dyld bald_macho_dyld.bald_macho_opcodes SharedTypes.bald_macho_opcodes
+open _root_.Aeneas.Std.core.result.Result (Ok Err)
 namespace MachoOpcodeCases
 
 abbrev Buffer := alloc.vec.Vec Std.U8
@@ -56,5 +56,20 @@ def OpcodeBefore := named (put_strong_before empty strong 0#usize (list [98#u8])
 def OpcodeDefined := named (put_weak_name empty (list [weak]) 0#usize strong 1#usize)
 /-- The definitions after the last pointer. -/
 def OpcodeAfter := taken (put_weak_binds empty (list [weak]) strong)
+
+/-- A finished table. -/
+def table {E : Type} (r : Result (core.result.Result Buffer E)) : Option (List Nat) :=
+  match r.match with
+  | .ok (Ok out) => some (out.val.map (·.val))
+  | _ => none
+
+/-- Two pointers, one after the other. -/
+def TableStride := table (encode_rebase_for_width (vec [rebase 1#u8 8#u64,rebase 1#u8 0#u64]) .Bits64)
+/-- A single binding. -/
+def TableOne := table (encode_bind (list [bind 1#i64]))
+/-- A definition that replaces others, without any binding. -/
+def TableEither := table (encode_weak_bind (vec []) (list [list [97#u8]]))
+/-- Two such definitions. -/
+def TableSorted := table (encode_weak_bind (vec []) (list [list [97#u8],list [98#u8]]))
 
 end MachoOpcodeCases

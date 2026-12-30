@@ -18,6 +18,7 @@ def main (words : List String) : IO UInt32 := do
     if own.kind == .shared || own.interp.isSome then IO.println s!"outside: no program without a loader{String.join (found.map (", " ++ ·))}"; return 0
     if !Agree.covers c.request own then IO.println s!"outside: {", ".intercalate found}"; return 0
     let p ← System.program j
+    if !SystemLink.single own inputs then IO.println "outside: a name with two definitions that are the same number"; return 0
     if Agree.agrees c own inputs p then IO.println "alike"; return 0
     IO.println s!"otherwise: {if found.isEmpty then "the files that the command names" else ", ".intercalate found}"; return 1
   catch e => IO.println s!"unknown: {e}"; return 2

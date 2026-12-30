@@ -73,6 +73,10 @@ impl MemoryType {
     pub fn page(self) -> PageSize {
         self.page
     }
+    /// The bytes that it has at first. The size of all memory that has 64-bit addresses is 0.
+    pub fn bytes(self) -> u64 {
+        self.initial.wrapping_mul(self.page.bytes())
+    }
     pub fn memory64(self) -> bool {
         self.memory64
     }

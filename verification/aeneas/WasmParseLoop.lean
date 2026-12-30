@@ -2,6 +2,7 @@ import WasmParseFields
 
 /-! Bald's loop over the relocations of one section. -/
 open Aeneas Aeneas.Std Result bald_wasm_parse LinkBytes
+open CoreLink (Get Codec)
 open WasmLink (Fixup SymbolKind)
 open WasmLink.Parse (home near settled)
 namespace WasmParse
@@ -166,6 +167,43 @@ def turn {R T : Type} (z : Section R T) : LoopState T → Result (ControlFlow (L
   fun (iter,s,i,chunks,v,b,runs,refs,types,prev,i1,i2,i3) =>
     bald_wasm_input_relocs.input_relocs.decode_section_loop.body z.inst z.symbols z.types z.number z.base iter s i chunks v b runs refs types prev i1 i2 i3
 
+/-- The chunks after the relocations `found`, whether or not Bald has records of them all. -/
+structure Marked (old : Slice Part) (found : List Fixup) (chunks : Slice Part) : Prop where
+  same : places chunks = places old
+  part : ∀ i c c0, chunks.val[i]? = some c → old.val[i]? = some c0 →
+    ∃ s, c = { flagged (found.any fun f => home (places old) f == i && tabled f.kind) c0 with relocs := s }
+
+theorem Marked.add {old chunks chunks' : Slice Part} {found : List Fixup} (h : Marked old found chunks) {f : Fixup} {i : Nat}
+    (home_ : home (places old) f = i) {c : Part} (at_ : chunks.val[i]? = some c) {s : Span}
+    (chunks_ : chunks'.val = chunks.val.set i { flagged (tabled f.kind) c with relocs := s }) : Marked old (found ++ [f]) chunks' := by
+  have small : i < chunks.val.length := (List.getElem?_eq_some_iff.mp at_).1
+  have count : chunks.val.length = old.val.length := by simpa [places] using congrArg List.length h.same
+  obtain ⟨c0,at0⟩ : ∃ c0, old.val[i]? = some c0 := ⟨_,List.getElem?_eq_getElem (by omega)⟩
+  obtain ⟨s0,c_⟩ := h.part i c c0 at_ at0
+  refine ⟨?_,?_⟩
+  · rw [← h.same]
+    refine List.ext_getElem? fun k => ?_
+    rw [places_at,places_at,chunks_,List.getElem?_set]
+    by_cases e : i = k
+    · subst e; rw [ite_eq_left rfl,ite_eq_left small,at_]; exact congrArg some (flagged_placed _ _ _)
+    · simp [e]
+  · intro k d d0 hd hd0
+    rw [chunks_,List.getElem?_set] at hd
+    by_cases e : i = k
+    · subst e
+      have e0 : c0 = d0 := Option.some.inj (at0.symm.trans hd0)
+      subst e0
+      have hd : { flagged (tabled f.kind) c with relocs := s } = d := by simpa [small] using hd
+      refine ⟨s,?_⟩
+      rw [← hd,c_,flagged_again]
+      simp [home_]
+    · have hd : chunks.val[k]? = some d := by simpa [e] using hd
+      obtain ⟨s1,is⟩ := h.part k d d0 hd hd0
+      refine ⟨s1,?_⟩
+      have ne : (home (places old) f == k) = false := by simpa [home_] using e
+      simp only [List.any_append,List.any_cons,List.any_nil,ne,Bool.false_and,Bool.or_false]
+      exact is
+
 theorem After.add {T : Type} {means : T → Std.U8 → Std.U32 → Std.U32 → Std.I64 → Prop} {old : Before T} {section_ : Std.U8} {found : List Fixup}
     {chunks chunks' : Slice Part} {v v' : alloc.vec.Vec T} {runs runs' : Runs} {refs types : Bool}
     (fresh : ∀ c ∈ old.chunks.val, ¬ c.relocs.start.val < c.relocs.end.val)
@@ -184,35 +222,16 @@ theorem After.add {T : Type} {means : T → Std.U8 → Std.U32 → Std.U32 → S
   have vl : v.val.length = old.records.val.length + (found.map (home (places old.chunks))).length := by
     have := entries.length_eq
     rw [rv]; simp at this ⊢; omega
+  have marked := (⟨h.same,h.part⟩ : Marked old.chunks found chunks).add home_ at_ chunks_
   refine ⟨?_,?_,⟨rs ++ [t],by rw [records,rv,List.append_assoc],?_⟩,?_,?_,?_,?_,?_⟩
-  · rw [← h.same]
-    refine List.ext_getElem? fun k => ?_
-    rw [places_at,places_at,chunks_,List.getElem?_set]
-    by_cases e : i = k
-    · subst e; rw [ite_eq_left rfl,ite_eq_left small,at_]; exact congrArg some (flagged_placed _ _ _)
-    · simp [e]
+  · exact marked.same
   · intro g mem
     rcases List.mem_append.mp mem with mem | mem
     · exact h.good g mem
     · cases List.mem_singleton.mp mem; exact ⟨good,known⟩
   · rw [List.map_append]
     exact List.rel_append entries (.cons entry .nil)
-  · intro k d d0 hd hd0
-    rw [chunks_,List.getElem?_set] at hd
-    by_cases e : i = k
-    · subst e
-      have e0 : c0 = d0 := Option.some.inj (at0.symm.trans hd0)
-      subst e0
-      have hd : { flagged (tabled f.kind) c with relocs := s } = d := by simpa [small] using hd
-      refine ⟨s,?_⟩
-      rw [← hd,c_,flagged_again]
-      simp [home_]
-    · have hd : chunks.val[k]? = some d := by simpa [e] using hd
-      obtain ⟨s1,is⟩ := h.part k d d0 hd hd0
-      refine ⟨s1,?_⟩
-      have ne : (home (places old.chunks) f == k) = false := by simpa [home_] using e
-      simp only [List.any_append,List.any_cons,List.any_nil,ne,Bool.false_and,Bool.or_false]
-      exact is
+  · exact marked.part
   · intro up
     rw [List.map_append,List.map_cons,List.map_nil,home_] at up ⊢
     obtain ⟨rest,spans⟩ := h.spans (List.pairwise_append.mp up).1
@@ -239,7 +258,37 @@ theorem After.add {T : Type} {means : T → Std.U8 → Std.U32 → Std.U32 → S
     cases decide (section_ = 0#u8) <;> simp [Bool.or_assoc]
 
 /-- The loop gives up, for good or because an addend is wide. -/
-def GivesUp {T : Type} (x : Outcome T) : Prop := (∃ e, x.1 = .Err e) ∨ x.1 = .Ok false
+def GivesUp {T : Type} (kinds : List SymbolKind) (types : Nat) (fits : Int → Bool) (old : Slice Part) (found : List Fixup) (r : Reader) (n : Nat)
+    (x : Outcome T) : Prop :=
+  (∃ e, x.1 = .Err e) ∨ x.1 = .Ok false ∧ ∃ k ws q, k ≤ n ∧ WasmLink.Parse.relocs kinds types k [] (input r) r.pos.val = .ok (ws,q) ∧
+    (∃ f ∈ ws, fits f.addend = false) ∧ Marked old (found ++ ws) x.2.2.1
+
+theorem relocs_after {symbols types} {b : ByteArray} (n : Nat) {p q : Nat} {found ws : List Fixup} (more : List Fixup)
+    (h : WasmLink.Parse.relocs symbols types n found b p = .ok (ws,q)) :
+    WasmLink.Parse.relocs symbols types n (more ++ found) b p = .ok (more ++ ws,q) := by
+  induction n generalizing p found with
+  | zero =>
+    obtain ⟨rfl,rfl⟩ := WasmLink.Parse.get_pure.1 h
+    exact WasmLink.Parse.get_pure.2 ⟨rfl,rfl⟩
+  | succ n ih =>
+    obtain ⟨f,p1,one,rest⟩ := WasmLink.Parse.get_bind.1 h
+    refine WasmLink.Parse.get_bind.2 ⟨f,p1,one,?_⟩
+    rw [List.append_assoc]
+    exact ih rest
+
+theorem GivesUp.more {T : Type} {kinds : List SymbolKind} {types : Nat} {fits : Int → Bool} {old : Slice Part} {found : List Fixup} {r : Reader}
+    {n m : Nat} {x : Outcome T} (le : n ≤ m) (h : GivesUp kinds types fits old found r n x) : GivesUp kinds types fits old found r m x :=
+  h.imp id fun ⟨no,k,ws,q,a,b⟩ => ⟨no,k,ws,q,by omega,b⟩
+
+theorem GivesUp.later {T : Type} {kinds : List SymbolKind} {types : Nat} {fits : Int → Bool} {old : Slice Part} {found : List Fixup} {f : Fixup}
+    {r r' : Reader} {n : Nat} {x : Outcome T} (same : r'.bytes = r.bytes) (read : WasmLink.Parse.reloc kinds types (input r) r.pos.val = .ok (f,r'.pos.val))
+    (h : GivesUp kinds types fits old (found ++ [f]) r' n x) : GivesUp kinds types fits old found r (n+1) x := by
+  rcases h with bad | ⟨no,k,ws,q,le,run,⟨g,mem,wide⟩,marked⟩
+  · exact .inl bad
+  · refine .inr ⟨no,k+1,f :: ws,q,by omega,?_,⟨g,List.mem_cons_of_mem _ mem,wide⟩,by simpa using marked⟩
+    refine WasmLink.Parse.get_bind.2 ⟨f,_,read,?_⟩
+    rw [show input r = input r' by rw [input,input,same]]
+    simpa using relocs_after k [f] run
 
 /-- Each field ends before the next one starts. -/
 def Clear (fs : List Fixup) : Prop := fs.IsChain fun f g => f.offset + WasmLink.Parse.width f.kind ≤ g.offset
@@ -280,9 +329,10 @@ theorem field_reads {R T : Type} {z : Section R T} {fits : Int → Bool} {means 
     Does r (WasmLink.Parse.field kinds z.types.val (places old.chunks) fits)
       (fun x r' w => ∃ j chunks' v' b' runs' refs' types' prev' last', x = ControlFlow.cont (⟨j,hi⟩,r'.bytes,r'.pos,chunks',v',b',runs',refs',types',
           prev',last'.index,last'.start,last'.end) ∧ j.val = lo.val + 1 ∧ found.length + 1 ≤ r'.pos.val ∧
+        WasmLink.Parse.reloc kinds z.types.val (input r) r.pos.val = .ok (w,r'.pos.val) ∧
         After means old z.number (found ++ [w]) chunks' v' runs' refs' types' ∧ Kept chunks' last' ∧
         prev'.val = w.offset + WasmLink.Parse.width w.kind ∧ (b' = true → b = true ∨ w.offset < prev.val))
-      (fun x => ∃ y, x = ControlFlow.done y ∧ GivesUp y)
+      (fun x => ∃ y, x = ControlFlow.done y ∧ GivesUp kinds z.types.val fits old.chunks found r 1 y)
       (turn z (⟨lo,hi⟩,r.bytes,r.pos,chunks,v,b,runs,refs,types,prev,last.index,last.start,last.end)) := by
   obtain ⟨j,next,jv⟩ := next_some lo hi lt
   have laid' : Laid chunks := laid.same h.same
@@ -404,7 +454,7 @@ theorem field_reads {R T : Type} {z : Section R T} {fits : Int → Bool} {means 
         dsimp only
         obtain ⟨v',push,pv⟩ := Straight.result (alloc.vec.Vec.push_spec v t (by omega))
         refine (Does.pure ?_).as (Straight.pass push _)
-        refine ⟨j,Slice.set chunks home_.index { flagged (tabled f.kind) c with relocs := s },v',_,runs',_,_,fin,home_,rfl,jv,by omega,?_,
+        refine ⟨j,Slice.set chunks home_.index { flagged (tabled f.kind) c with relocs := s },v',_,runs',_,_,fin,home_,rfl,jv,by omega,read,?_,
           .inl ⟨i,{ flagged (tabled f.kind) c with relocs := s },homes.index,?_,?_,?_⟩,fv,?_⟩
         · refine h.add fresh said.known yes home1 homes.chunk grows (by simp [homes.index]) pv ⟨_,_,_,_,means_,said.kind,?_,?_,said.addend⟩ few runs_
           · rw [u32_cast _ ow,ov,near,home1,places_at,at0]
@@ -420,7 +470,8 @@ theorem field_reads {R T : Type} {z : Section R T} {fits : Int → Bool} {means 
           · exact .inl old
           · exact .inr (said.offset ▸ (show val.offset.val < prev.val from near))
       · refine Does.check (fun yes => absurd (wide.symm.trans yes) (by simp)) (fun _ => ?_)
-        exact ⟨_,rfl,_,rfl,.inr rfl⟩
+        refine ⟨_,rfl,_,rfl,.inr ⟨rfl,1,[f],_,by omega,WasmLink.Parse.get_bind.2 ⟨f,_,read,WasmLink.Parse.get_pure.2 ⟨rfl,rfl⟩⟩,⟨f,by simp,wide⟩,?_⟩⟩
+        exact (⟨h.same,h.part⟩ : Marked old.chunks found chunks).add home1 homes.chunk (by simp [homes.index]; rfl)
     · refine Does.as ?_ (Straight.pass find _)
       refine Does.check (fun yes => ?_) (fun _ => ?_)
       · refine absurd yes ?_
@@ -444,7 +495,7 @@ theorem fields_read {R T : Type} {z : Section R T} {fits : Int → Bool} {means 
     (room : old.records.val.length + r.bytes.val.length ≤ Std.Usize.max) (room' : old.runs.val.length + r.bytes.val.length ≤ Std.Usize.max)
     {chunks : Slice Part} {v : alloc.vec.Vec T} {b : Bool} {runs : Runs} {refs types : Bool} (h : After means old z.number found chunks v runs refs types)
     {late : Bool} {prev : Std.Usize} (quiet : Quiet late found prev b) {last : Home} (kept : Kept chunks last) :
-    Does r (WasmLink.Parse.fields kinds z.types.val (places old.chunks) fits n found) (Finished means old late z.number) GivesUp
+    Does r (WasmLink.Parse.fields kinds z.types.val (places old.chunks) fits n found) (Finished means old late z.number) (GivesUp kinds z.types.val fits old.chunks found r n)
       (loop (turn z) (⟨lo,hi⟩,r.bytes,r.pos,chunks,v,b,runs,refs,types,prev,last.index,last.start,last.end)) := by
   induction n generalizing found lo chunks v b runs refs types prev last r with
   | zero =>
@@ -458,16 +509,22 @@ theorem fields_read {R T : Type} {z : Section R T} {fits : Int → Bool} {means 
   | succ n ih =>
     rw [loop.eq_def]
     refine Does.then (field_reads encodes kinds_ laid fresh numbers (by omega) r taken room room' h kept) ?_ ?_
-    · rintro _ r' w same ⟨j,chunks',v',b',runs',refs',types',prev',last',rfl,jv,taken',h',kept',stop,grows⟩
-      exact ih (by omega) r' (by simpa using taken') (by rw [same]; exact room) (by rw [same]; exact room') h' (quiet.add stop grows) kept'
+    · rintro _ r' w same ⟨j,chunks',v',b',runs',refs',types',prev',last',rfl,jv,taken',read,h',kept',stop,grows⟩
+      obtain ⟨x,run,ends⟩ := ih (lo := j) (by omega) r' (by simpa using taken') (by rw [same]; exact room) (by rw [same]; exact room') h' (quiet.add stop grows) kept'
+      exact ⟨x,run,ends.imp id fun ⟨no,up⟩ => ⟨no,up.later same read⟩⟩
     · rintro _ ⟨y,rfl,up⟩
-      exact ⟨y,rfl,up⟩
+      exact ⟨y,rfl,up.more (by omega)⟩
 
 /-- What `decode_section` returns, with its list of what was found in front of it. -/
 def Decodes {T : Type} (means : T → Std.U8 → Std.U32 → Std.U32 → Std.I64 → Prop) (old : Before T) (late : Bool) (section_ : Std.U8)
     (x : Answer Bool × Reader × Slice Part × bald_wasm_input_relocs.input_relocs.Decoded T) (r : Reader) (found : List Fixup) : Prop :=
   ∃ chunks out, x = (.Ok true,r,chunks,out) ∧ After means old section_ found chunks out.records out.extra_runs out.code_ref_funcs out.custom_type_relocs ∧
     (late = false → Clear found → out.overlap = false)
+
+/-- `decode_section` stops at an addend that its records cannot hold, after some of the relocations of `b` from position `p`. -/
+def Stops (kinds : List SymbolKind) (types : Nat) (fits : Int → Bool) (old : Slice Part) (b : ByteArray) (p : Nat) (chunks : Slice Part) : Prop :=
+  ∃ n p1 k ws q, Codec.u32.get b p = .ok (n,p1) ∧ k ≤ n ∧ WasmLink.Parse.relocs kinds types k [] b p1 = .ok (ws,q) ∧
+    (∃ f ∈ ws, fits f.addend = false) ∧ Marked old ws chunks
 
 /-- **Bald reads the relocations of one section as `Parse.fieldList` does.** -/
 theorem section_reads {R T : Type} {z : Section R T} {fits : Int → Bool} {means : T → Std.U8 → Std.U32 → Std.U32 → Std.I64 → Prop}
@@ -477,7 +534,7 @@ theorem section_reads {R T : Type} {z : Section R T} {fits : Int → Bool} {mean
     (room : out.records.val.length + r.bytes.val.length ≤ Std.Usize.max) (room' : out.extra_runs.val.length + r.bytes.val.length ≤ Std.Usize.max) :
     Does r (WasmLink.Parse.fieldList kinds z.types.val (places chunks) fits)
       (Decodes means ⟨chunks,out.records,out.extra_runs,out.code_ref_funcs,out.custom_type_relocs⟩ out.overlap z.number)
-      (fun x => (∃ e, x.1 = .Err e) ∨ x.1 = .Ok false)
+      (fun x => (∃ e, x.1 = .Err e) ∨ x.1 = .Ok false ∧ Stops kinds z.types.val fits chunks (input r) r.pos.val x.2.2.1)
       (bald_wasm_input_relocs.input_relocs.decode_section z.inst r z.symbols z.types z.number z.base chunks out) := by
   unfold bald_wasm_input_relocs.input_relocs.decode_section WasmLink.Parse.fieldList
   refine Does.then (u32_reads r).read ?_ ?_
@@ -518,7 +575,9 @@ theorem section_reads {R T : Type} {z : Section R T} {fits : Int → Bool} {mean
   · rintro _ r' w _ ⟨chunks',v',b',runs',refs',types',rfl,h,quiet⟩
     exact ⟨_,rfl,_,_,rfl,h,quiet⟩
   · rintro ⟨x1,x2,x3,x4,x5,x6,x7,x8⟩ up
-    exact ⟨_,rfl,up⟩
+    refine ⟨_,rfl,up.imp id fun ⟨no,k,ws,q,le,run,wide,marked⟩ => ⟨no,v.val,r1.pos.val,k,ws,q,read,le,?_,wide,marked⟩⟩
+    rw [show input r = input r1 by rw [input,input,same]]
+    exact run
 
 #print axioms section_reads
 end WasmParse

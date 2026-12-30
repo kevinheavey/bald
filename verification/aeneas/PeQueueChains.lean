@@ -300,7 +300,8 @@ def Linked (spot : Place) (l : List (Nat × Nat)) (s : State) (seen : List (Nat 
 
 /-- What the round does with one name. -/
 theorem link_ok (wide : System.Platform.numBits = 64) {spot} {l : List (Nat × Nat)} {s : State} {seen f c c' v} {a b : Std.Usize}
-    (before : Linked spot l s seen f c) (h : linker.call_mut c (a,b) = ok (.Ok v,c')) : Linked spot l s (seen ++ [(a.val,b.val)]) (f || v) c' := by
+    (before : Linked spot l s seen f c) (h : linker.call_mut c (a,b) = ok (.Ok v,c')) : Linked spot l s (seen ++ [(a.val,b.val)]) (f || v) c' ∧
+      v = linked l (chained l s seen) (a.val,b.val) := by
   obtain ⟨q,hs,ch⟩ := c
   obtain ⟨flag,shows,aliased,follows⟩ := before
   dsimp only at shows aliased follows
@@ -316,12 +317,12 @@ theorem link_ok (wide : System.Platform.numBits = 64) {spot} {l : List (Nat × N
   have ref := referenced_ok ref
   rw [← shows.defined,← shows.needed] at ref
   have quiet : ∀ {ch'}, linked l t (a.val,b.val) = false → Follows l t ch' → v = false → c' = (q,hs,ch') →
-      (f || v) = (f || linked l t (a.val,b.val)) ∧ Shows spot c'.1 (if linked l t (a.val,b.val) then t.alias a.val b.val else t) ∧
+      ((f || v) = (f || linked l t (a.val,b.val)) ∧ Shows spot c'.1 (if linked l t (a.val,b.val) then t.alias a.val b.val else t) ∧
         (∀ id : Std.Usize, (if linked l t (a.val,b.val) then t.alias a.val b.val else t).aliased id.val = decide (id ∈ c'.2.1.keys)) ∧
-          Follows l (if linked l t (a.val,b.val) then t.alias a.val b.val else t) c'.2.2 := by
+          Follows l (if linked l t (a.val,b.val) then t.alias a.val b.val else t) c'.2.2) ∧ v = linked l t (a.val,b.val) := by
     rintro ch' no fol rfl rfl
     rw [no]
-    exact ⟨rfl,shows,aliased,fol⟩
+    exact ⟨⟨rfl,shows,aliased,fol⟩,rfl⟩
   cases d1 with
   | false =>
     cases same call
@@ -389,7 +390,7 @@ theorem link_ok (wide : System.Platform.numBits = 64) {spot} {l : List (Nat × N
     obtain ⟨_,e,call⟩ := bind_ok.mp call
     cases same e
     cases same call
-    refine ⟨rfl,reference_ok wide refer before,fun id => ?_,⟨fol.fallback,by rw [alias_there]; exact fol.known⟩⟩
+    refine ⟨⟨rfl,reference_ok wide refer before,fun id => ?_,⟨fol.fallback,by rw [alias_there]; exact fol.known⟩⟩,rfl⟩
     have : (t.alias a.val b.val).aliased = PeQueue.mark t.aliased a.val := (PeQueue.refers_same [b.val] _).2.1
     rw [this]
     dsimp only
@@ -399,29 +400,49 @@ theorem link_ok (wide : System.Platform.numBits = 64) {spot} {l : List (Nat × N
     congr 1
     simp [UScalar.eq_equiv]
 
-/-- Going through the changed fallbacks only does what going through all does, if nothing else has changed since the last pass. -/
-def ShortLinks (spot : Place) : Prop :=
-  ∀ {rounds rounds' : bald_pe_extract_fresh.rounds.Rounds} {l : List (Nat × Nat)} {s : State} {c c' v}, rounds.quiet = true →
-    bald_pe_extract_fresh.rounds.Rounds.visit_changed linker rounds c = ok (.Ok v,rounds',c') → Linked spot l s [] false c →
-      rounds'.declared = rounds.declared ∧ Linked spot l s (pairs rounds.declared.val) v c'
+/-- Setting a fallback changes only whether those near it can be set. -/
+theorem linked_local (l : List (Nat × Nat)) : PeRounds.Local (linked l) (fun s p => s.alias p.1 p.2) fun _ => True := by
+  have near : ∀ {s : State} {a b : Nat} {p : Nat × Nat}, linked l (s.alias a b) p = true → (linked l s p = true ∨ p.1 = b) ∧ p.1 ≠ a := by
+    intro s a b p h
+    obtain ⟨d,al,q,n⟩ := alias_same s a b
+    unfold linked State.closed at h ⊢
+    rw [alias_there] at h
+    simp only [d,al,q,Bool.and_eq_true,Bool.not_eq_true',Bool.or_eq_false_iff] at h ⊢
+    obtain ⟨⟨⟨h1,h2,h3⟩,h4⟩,h5⟩ := h
+    have xa : p.1 ≠ a := fun e => by rw [e] at h3; simp [PeQueue.mark] at h3
+    have h3 : s.aliased p.1 = false := by simpa [PeQueue.mark,xa] using h3
+    refine ⟨?_,xa⟩
+    rcases n _ h1 with m | m
+    · exact .inl ⟨⟨⟨m,h2,h3⟩,h4⟩,h5⟩
+    · exact .inr m
+  refine ⟨fun {s p} _ _ => ?_,fun {s p q} _ _ h => ?_,fun _ _ => trivial⟩
+  · by_contra on
+    exact (near (by simpa using on)).2 rfl
+  · rcases (near h).1 with h | h
+    · exact .inl h
+    · exact .inr (.inr (.inr (.inl h.symm)))
+
+theorem linker_says (wide : System.Platform.numBits = 64) {spot} (l : List (Nat × Nat)) (s : State) :
+    PeRoundsRust.Says (linked l) (fun s p => s.alias p.1 p.2) linker s fun seen f c => Linked spot l s seen f c := by
+  constructor
+  · intro seen f c c' v a b before call
+    exact link_ok wide before call
+  · rintro seen f c p ⟨is,shows,aliased,follows⟩ no
+    have no : linked l (chained l s seen) p = false := no
+    unfold Linked
+    rw [linksAny_append,chained_append,no,Bool.or_false]
+    exact ⟨is,shows,aliased,follows⟩
 
 /-- **`chain_round`** -/
-theorem chain_ok (wide : System.Platform.numBits = 64) {spot} (short : ShortLinks (σ := σ) spot) {q q' : Queue} {hs hs'} {ch ch'} {rounds rounds'} {l : List (Nat × Nat)}
-    {s : State} {v} (h : chain_round q hs ch rounds = ok (.Ok v,q',hs',ch',rounds')) (start : Linked spot l s [] false (q,hs,ch)) :
-    rounds'.declared = rounds.declared ∧ Linked spot l s (pairs rounds.declared.val) v (q',hs',ch') := by
+theorem chain_ok (wide : System.Platform.numBits = 64) {spot} {q q' : Queue} {hs hs'} {ch ch'} {rounds rounds'} {l : List (Nat × Nat)}
+    {s : State} {v} (h : chain_round q hs ch rounds = ok (.Ok v,q',hs',ch',rounds')) (start : Linked spot l s [] false (q,hs,ch)) (kept : PeRoundsRust.Kept (linked l) rounds s) :
+    rounds'.declared = rounds.declared ∧ Linked spot l s (pairs rounds.declared.val) v (q',hs',ch') ∧
+      ∀ quiet, PeRoundsRust.Kept (linked l) {rounds' with quiet} (chained l s (pairs rounds.declared.val)) := by
   unfold chain_round at h
   obtain ⟨⟨r,rounds1,c⟩,next,h⟩ := bind_ok.mp h
   cases same h
-  unfold bald_pe_extract_fresh.rounds.Rounds.next at next
-  have all : bald_pe_extract_fresh.rounds.Rounds.visit_all linker rounds (q,hs,ch) = ok (.Ok v,rounds',c) → _ :=
-    visit_all (P := Linked spot l s) start fun before call => link_ok wide before call
-  split at next
-  · rename_i quiet
-    dsimp only at next
-    split at next
-    · exact all next
-    · exact short quiet next start
-  · exact all next
+  obtain ⟨a,_,b,c⟩ := PeRoundsRust.next_ok wide (linked_local l) (s := s) trivial (linker_says wide (spot := spot) l s) start next kept
+  exact ⟨a,b,c⟩
 
 open core.iter.traits.iterator in
 /-- `rev` gives the items of a slice from the last to the first. -/
@@ -496,6 +517,36 @@ theorem wish_there (optional : List Nat) (s : State) : there (optional.foldl wis
       unfold there; rw [this.1,this.2.2.1]
     · rfl) optional s
 
+theorem wish_linked (l : List (Nat × Nat)) (ids : List Nat) (p : Nat × Nat) (s : State) : linked l (ids.foldl wish s) p = linked l s p := by
+  unfold linked
+  rw [wish_there]
+  congr 1
+  induction ids generalizing s with
+  | nil => rfl
+  | cons id ids ih =>
+    rw [List.foldl_cons,ih]
+    unfold wish
+    split
+    · rename_i on
+      simp only [Bool.and_eq_true,Bool.not_eq_true'] at on
+      have same_ := PeQueue.refers_same [id] s
+      simp only [List.foldl_cons,List.foldl_nil] at same_
+      obtain ⟨d,al,q,_⟩ := same_
+      unfold State.closed
+      rw [d,al,q]
+      by_cases e : p.1 = id
+      · rw [e]
+        cases q : s.provider id with
+        | none => rw [q] at on; simp at on
+        | some m => simp
+      · have : (s.refer id).needed p.1 = s.needed p.1 := by
+          unfold State.refer State.fetch
+          dsimp only
+          repeat' split
+          all_goals simp [PeQueue.mark,e]
+        rw [this]
+    · rfl
+
 theorem begin_quiet {q : Queue} {rounds rounds1 : bald_pe_extract_fresh.rounds.Rounds} (h : Selection.begin q.selection rounds = ok (true,rounds1)) :
     rounds.quiet = true := by
   unfold Selection.begin at h
@@ -518,20 +569,22 @@ section
 variable {L I N C : Type} {li : Load L C} {ii : core.ops.function.Fn I Std.Usize (Option bald_pe_library_index.LibraryIndex)}
   {ni : core.ops.function.Fn N (Std.Usize × Std.Usize) (Slice Std.U8)}
 
-/-- The states between the rounds. -/
-inductive Followed (w : PeQueue.World) (key : Nat → List Nat) (optional : List Nat) : State → State → Prop
-  | refl (s : State) : Followed w key optional s s
-  | more {s t u : State} (sofar : Followed w key optional s t)
-      (run : State.Drains w (optional.foldl wish (chained (sorted key t) t (sorted key t))) u) : Followed w key optional s u
+theorem grows_chained (l ps : List (Nat × Nat)) (s : State) : PeQueue.Grows s (chained l s ps) :=
+  PeQueue.grows_fold (fun s p => by split <;> [exact PeQueue.grows_alias s _ _; exact .refl s]) ps s
+
+theorem Due.chained {s : State} (h : PeQueue.Due s) (l ps : List (Nat × Nat)) : PeQueue.Due (chained l s ps) :=
+  PeQueue.Due.fold (f := fun s p => if linked l s p then s.alias p.1 p.2 else s) (fun h p => by split <;> [exact h.alias _ _; exact h]) ps h
+
+theorem Meant.chained {w : PeQueue.World} {s : State} (h : PeQueue.Meant w s) (l ps : List (Nat × Nat)) : PeQueue.Meant w (chained l s ps) :=
+  PeQueue.Meant.fold (f := fun s p => if linked l s p then s.alias p.1 p.2 else s) (fun h p => by split <;> [exact h.alias _ _; exact h]) ps h
 
 /-- **`Drain::follow_chains`**: rounds over the chains and runs of the queue follow each other as in the model. -/
-theorem follow_ok (wide : System.Platform.numBits = 64) {spot : Place} {key : Nat → List Nat} (short : ShortLinks (σ := σ) spot)
+theorem follow_ok (wide : System.Platform.numBits = 64) {spot : Place} {key : Nat → List Nat} {good : State → L → Prop}
     {d d' : Drain L I N} {q r : Queue} {hs hs' : std.collections.hash.set.HashSet Std.Usize} {optional : Slice Std.Usize} {back u} {s : State}
-    (supplied : ∀ t, Followed spot.w spot.key (names optional.val) s t →
-      Supplied spot key li ii ni d ((names optional.val).foldl wish (chained (sorted spot.key t) t (sorted spot.key t))))
-    (h : Drain.follow_chains li ii ni d q hs optional = ok (.Ok u,d',back,r,hs')) (shows : Shows spot q s)
+    (supplied : Supplied spot key li ii ni good d)
+    (h : Drain.follow_chains li ii ni d q hs optional = ok (.Ok u,d',back,r,hs')) (held : Held spot good q d.load s)
     (aliased : ∀ id : Std.Usize, s.aliased id.val = decide (id ∈ hs.keys)) :
-    Same d d' ∧ ∃ t, Follow spot.w spot.key (names optional.val) s t ∧ Shows spot r t ∧ ∀ id : Std.Usize, t.aliased id.val = decide (id ∈ hs'.keys) := by
+    Same d d' ∧ ∃ t, Follow spot.w spot.key (names optional.val) s t ∧ Held spot good r d'.load t ∧ ∀ id : Std.Usize, t.aliased id.val = decide (id ∈ hs'.keys) := by
   unfold Drain.follow_chains at h
   obtain ⟨rounds0,fresh,h⟩ := bind_ok.mp h
   have loud := loud_ok fresh
@@ -542,17 +595,20 @@ theorem follow_ok (wide : System.Platform.numBits = 64) {spot : Place} {key : Na
   let S := Follow spot.w spot.key (names optional.val)
   refine PartialLoop.returns_any
     (fun x : (Drain L I N → L) × Drain L I N × Queue × std.collections.hash.set.HashSet Std.Usize × bald_pe_extract_fresh.rounds.Rounds × Chains =>
-      Same d x.2.1 ∧ ∃ t, Followed spot.w spot.key (names optional.val) s t ∧ (∀ u, S t u → S s u) ∧ Shows spot x.2.2.1 t ∧
+      Same d x.2.1 ∧ ∃ t, (∀ u, S t u → S s u) ∧ Held spot good x.2.2.1 x.2.1.load t ∧
         (∀ id : Std.Usize, t.aliased id.val = decide (id ∈ x.2.2.2.1.keys)) ∧
-        (x.2.2.2.2.1.quiet = true → pairs x.2.2.2.2.1.declared.val = sorted spot.key t ∧ Follows (sorted spot.key t) t x.2.2.2.2.2))
+        (x.2.2.2.2.1.quiet = true → pairs x.2.2.2.2.1.declared.val = sorted spot.key t ∧ Follows (sorted spot.key t) t x.2.2.2.2.2) ∧
+        PeRoundsRust.Kept (linked (sorted spot.key t)) x.2.2.2.2.1 t)
     (fun x : core.result.Result Unit anyhow.Error × Drain L I N × Queue × std.collections.hash.set.HashSet Std.Usize × (Drain L I N → Drain L I N) =>
-      ∀ u, x.1 = .Ok u → Same d x.2.1 ∧ ∃ t, S s t ∧ Shows spot x.2.2.1 t ∧ ∀ id : Std.Usize, t.aliased id.val = decide (id ∈ x.2.2.2.1.keys))
-    ?_ ⟨⟨rfl,rfl,rfl⟩,s,.refl _,fun _ h => h,shows,aliased,fun q => by rw [loud] at q; cases q⟩ ran u rfl
-  rintro ⟨bk,d1,q1,hs1,rounds,ch⟩ out ⟨kept,t,reach,on,shows,aliased,quiet⟩ one
-  dsimp only at kept shows aliased quiet one
+      ∀ u, x.1 = .Ok u → Same d x.2.1 ∧ ∃ t, S s t ∧ Held spot good x.2.2.1 x.2.1.load t ∧ ∀ id : Std.Usize, t.aliased id.val = decide (id ∈ x.2.2.2.1.keys))
+    ?_ ⟨⟨rfl,rfl,rfl⟩,s,fun _ h => h,held,aliased,fun q => (by rw [loud] at q; cases q),new_kept fresh⟩ ran u rfl
+  rintro ⟨bk,d1,q1,hs1,rounds,ch⟩ out ⟨kept,t,on,held,aliased,quiet,keep⟩ one
+  dsimp only at kept held aliased quiet keep one
+  have shows := held.shows
   unfold Drain.follow_chains_loop.body at one
   obtain ⟨⟨b,rounds1⟩,begin_,one⟩ := bind_ok.mp one
   have order := order_ok shows (fun q => (quiet q).1) begin_
+  have keep := begin_kept begin_ keep
   obtain ⟨⟨rounds2,ch1⟩,chains,go⟩ := bind_ok.mp one
   clear one
   obtain ⟨rfl,follows⟩ : rounds2 = rounds1 ∧ Follows (sorted spot.key t) t ch1 := by
@@ -578,9 +634,10 @@ theorem follow_ok (wide : System.Platform.numBits = 64) {spot : Place} {key : Na
   | Ok v =>
   obtain ⟨_,e,one⟩ := bind_ok.mp one
   cases same e
-  obtain ⟨declared,flag,shows2,aliased2,follows2⟩ := chain_ok wide short round ⟨rfl,shows,aliased,follows⟩
-  rw [order] at flag shows2 aliased2 follows2
+  obtain ⟨declared,⟨flag,shows2,aliased2,follows2⟩,keep2⟩ := chain_ok wide round ⟨rfl,shows,aliased,follows⟩ keep
+  rw [order] at flag shows2 aliased2 follows2 keep2
   dsimp only at shows2 aliased2 follows2 one
+  have after := held.next supplied.loader shows2 (Due.chained held.due _ _) (Meant.chained held.meant _ _) (grows_chained _ _ _)
   cases v with
   | false =>
     obtain ⟨b1,empty,one⟩ := bind_ok.mp one
@@ -590,7 +647,7 @@ theorem follow_ok (wide : System.Platform.numBits = 64) {spot : Place} {key : Na
       simpa [names] using this
     subst this
     cases same one
-    exact fun _ _ => ⟨kept,_,on _ (.last flag.symm),shows2,aliased2⟩
+    exact fun _ _ => ⟨kept,_,on _ (.last flag.symm),after,aliased2⟩
   | true =>
   obtain ⟨⟨r3,q3⟩,exports,one⟩ := bind_ok.mp one
   cases r3 with
@@ -630,22 +687,29 @@ theorem follow_ok (wide : System.Platform.numBits = 64) {spot : Place} {key : Na
   obtain ⟨_,e,one⟩ := bind_ok.mp one
   cases same e
   cases same one
-  obtain ⟨kept2,t2,drains,shows5⟩ := run_ok wide (kept.supplied (supplied t reach)) run shows4
-  refine ⟨⟨kept2.1.trans kept.1,kept2.2.1.trans kept.2.1,kept2.2.2.trans kept.2.2⟩,t2,.more reach drains,fun u rest => on u (.more flag.symm drains rest),
-    shows5,fun id => ?_,fun q => ?_⟩
+  obtain ⟨kept2,t2,drains,held5⟩ := run_ok wide (kept.supplied supplied) run (after.next supplied.loader shows4 (PeQueue.Due.fold Due.wish _ after.due) (PeQueue.Meant.fold Meant.wish _ after.meant) (PeQueue.grows_fold grows_wish _ _))
+  refine ⟨kept.trans kept2,t2,fun u rest => on u (.more flag.symm drains rest),
+    held5,fun id => ?_,fun q => ?_,?_⟩
   · rw [drains_aliased drains,PeQueue.fold_same State.aliased wish_aliased]; exact aliased2 id
-  · dsimp only at q ⊢
-    have none_ : ((names optional.val).foldl wish (chained (sorted spot.key t) t (sorted spot.key t))).queue = [] := by
+  all_goals
+    have idle : b1 = true → t2 = (names optional.val).foldl wish (chained (sorted spot.key t) t (sorted spot.key t)) := fun q => by
       rw [← same empty] at q
       have := shows4.queue.length_eq
       rw [List.isEmpty_iff.mp q] at this
-      exact List.length_eq_zero_iff.mp this
-    cases drained drains none_
+      exact drained drains (List.length_eq_zero_iff.mp this)
     have same_ : sorted spot.key ((names optional.val).foldl wish (chained (sorted spot.key t) t (sorted spot.key t))) = sorted spot.key t := by
       unfold sorted
       rw [PeQueue.fold_same State.declared (fun s a => by unfold wish; split <;> [exact PeQueue.refer_declared ..; rfl]),chained_declared]
-    rw [same_,declared,order]
+  · dsimp only at q ⊢
+    rw [idle q,same_,declared,order]
     exact ⟨rfl,follows2.fallback,by rw [wish_there]; exact follows2.known⟩
+  · have k := keep2 b1
+    refine ⟨k.table,k.up,fun q => ?_⟩
+    dsimp only at q ⊢
+    rw [idle q,same_]
+    intro k' p at_ yes
+    rw [wish_linked] at yes
+    exact k.fresh q k' p at_ yes
 
 end
 #print axioms end_ok

@@ -1,9 +1,9 @@
 import MachoOpcodeRebase
 
 /-! The stream of opcodes that Bald writes for the pointers to bind. -/
-open Aeneas Aeneas.Std Result bald_macho_opcodes LinkBytes MachoOpcodeWrite MachoOpcodeRebase
+open Aeneas Aeneas.Std Result bald_macho_dyld bald_macho_dyld.bald_macho_opcodes SharedTypes.bald_macho_opcodes LinkBytes MachoOpcodeWrite MachoOpcodeRebase
 open CoreLink (single putUnsigned putSigned)
-open core.result.Result (Ok Err)
+open _root_.Aeneas.Std.core.result.Result (Ok Err)
 namespace MachoOpcodeBinds
 set_option linter.unusedSimpArgs false
 

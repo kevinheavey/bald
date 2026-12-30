@@ -266,9 +266,13 @@ def fix (what : Unit → String) (k : Key) : Result (List Need) := do
     require (!p.options.kind.pic) s!"{what ()} cannot refer to undefined {p.label k}, recompile with -fPIC"
     return []
 
+/-- `__start_x` or `__stop_x` of a section that is not loaded. GNU ld, LLD and Bald give it the offset in the section, which no program can use. We refuse the link. -/
+def idle (k : Key) : Bool := p.link.source.files.any fun f => f.sections.any fun d => !d.alloc && d.flags &&& 0x80000000 == 0 &&
+  (p.link.name k == "__start_" ++ d.name || p.link.name k == "__stop_" ++ d.name) && Resolved.identifier d.name
+
 /-- Some object cannot do without the name, nothing defines it, and this file cannot leave it to other modules. -/
 def lacks (k : Key) : Bool := p.link.isGlobal k && p.place k == .missing && p.link.source.globals[k]!.strong &&
-  !(p.shared && !p.options.defs && p.link.source.globals[k]!.visibility == 0)
+  !(p.shared && !p.options.defs && p.link.source.globals[k]!.visibility == 0) && !p.idle k
 
 /-- The symbol of a relocation is one that the output has. -/
 def checkTarget (file : ObjectFile) (what : Unit → String) (k : Key) : Result Unit := do

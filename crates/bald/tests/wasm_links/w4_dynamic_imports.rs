@@ -1,7 +1,11 @@
 use crate::harness::{IMPORT_DYNAMIC, W, diagnostics, execute_with, listing};
-use bald_test_support_wasm_objects::LINKERS;
+use bald_test_support_wasm_objects::{LINKERS, Linker};
 use bald_test_support_wasm_objects::{is_custom, parts};
 use serde_json::json;
+
+/// What an assembly file has to say to be linked with thread-locals or shared memory.
+const FEATURES: &str = ".section .custom_section.target_features,\"\",@\n.int8 2\n\
+                        .int8 43\n.int8 7\n.ascii \"atomics\"\n.int8 43\n.int8 11\n.ascii \"bulk-memory\"\n";
 
 const DATA_IMPORTS: &str = "(()=>{const memory=new WebAssembly.Memory({initial:2});new Int32Array(memory.buffer)[16]=21;\
                             return {env:{memory,twice:n=>n*2},\"GOT.mem\":{value:new WebAssembly.Global({value:\"i32\",mutable:true},64)}}})()";
@@ -143,6 +147,78 @@ fn dynamic_function_address_in_static_module() {
             failed.stderr
         );
     }
+}
+
+/// A loader supplies the address of `x`, so an index relative to this module's
+/// table entries cannot reach it. As in wasm-ld, that is an error.
+#[test]
+fn relative_table_index_of_imported_function() {
+    let Some(t) = W::new() else { return };
+    let source = "__attribute__((visibility(\"hidden\"))) int x(void); long get(void) { return (long)&x; }";
+    for target in ["wasm32", "wasm64"] {
+        let flag = format!("--target={target}-unknown-unknown");
+        let object = t.compile("relative_function.c", source, &[&flag, "-O1", "-fPIC"]);
+        let width: &[&str] = if target == "wasm64" { &["-mwasm64"] } else { &[] };
+        let flags = [&["--export=get", IMPORT_DYNAMIC], width].concat();
+        for linker in LINKERS {
+            let failed = t.try_link(linker, std::slice::from_ref(&object), &flags, &t.path("bad.wasm"));
+            assert!(!failed.ok(), "{linker:?} {target}");
+            let kind = if target == "wasm64" { "TABLE_INDEX_REL_SLEB64" } else { "TABLE_INDEX_REL_SLEB" };
+            let message = format!("relocation R_WASM_{kind} is not supported against an undefined symbol `x`");
+            assert!(failed.stderr.contains(&message), "{linker:?} {target}: {}", failed.stderr);
+        }
+    }
+}
+
+/// Threads have their own copies of `x` in shared memory, at addresses that a
+/// pointer in data cannot name.
+#[test]
+fn relative_pointer_to_thread_local() {
+    let Some(t) = W::new() else { return };
+    let object = t.assembled(
+        "relative_thread_local",
+        &format!(
+            "{}{FEATURES}",
+            ".section .tdata.x,\"T\",@\n.hidden x\n.globl x\n.type x,@object\n.p2align 2\nx:\n .int32 1\n .size x, 4\n\
+         .section .data.p,\"\",@\n.globl p\n.type p,@object\n.p2align 2\np:\n .int32 x-p\n .size p, 4\n"
+        ),
+        &["-matomics", "-mbulk-memory"],
+    );
+    let shared = ["--experimental-pic", "--shared", "--no-gc-sections"];
+    let linked = t.try_link(Linker::Bald, std::slice::from_ref(&object), &shared, &t.path("alone.wasm"));
+    assert!(linked.ok(), "{}", linked.stderr);
+    let threads = [&shared[..], &["--shared-memory", "--max-memory=1048576"]].concat();
+    for linker in LINKERS {
+        let failed = t.try_link(linker, std::slice::from_ref(&object), &threads, &t.path("bad.wasm"));
+        assert!(!failed.ok(), "{linker:?}");
+        if matches!(linker, Linker::Bald) {
+            let message = "a relative pointer cannot reach x, which each thread has at another address";
+            assert!(failed.stderr.contains(message), "{}", failed.stderr);
+        }
+    }
+}
+
+/// No thread stores an address for a missing thread-local variable, so the
+/// global that holds null is a constant.
+#[test]
+fn missing_thread_local_address_is_constant() {
+    let Some(t) = W::new() else { return };
+    let object = t.assembled(
+        "missing_thread_local",
+        &format!(
+            "{}{FEATURES}",
+            ".weak x\n.section .text.result,\"\",@\n.globl result\n.type result,@function\n\
+         result:\n .functype result () -> (i32)\n global.get x@GOT@TLS\n end_function\n"
+        ),
+        &["-matomics", "-mbulk-memory"],
+    );
+    let flags = ["--export=result", "--shared-memory", "--max-memory=1048576"];
+    t.compare_with(std::slice::from_ref(&object), &flags, "e.result()", json!(0), "{}");
+    let out = t.link(std::slice::from_ref(&object), &flags, Linker::Bald);
+    let globals: Vec<_> = parts(&out).into_iter().filter(|&(kind, _)| kind == 6).collect();
+    // One i32 that nothing can change, and that starts as zero.
+    assert_eq!(globals.len(), 1);
+    assert_eq!(globals[0].1, [1, 0x7f, 0, 0x41, 0, 0x0b]);
 }
 
 /// As in wasm-ld, PIC output, and non-PIC output against a symbol that

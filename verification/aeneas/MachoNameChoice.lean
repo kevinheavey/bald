@@ -294,6 +294,51 @@ theorem choice_is {ds : List Def} (rows : Rows ds) {first chosen : Nat → Nat} 
     simp [choose.choice,this]
 
 
+/-- **The entries that threads make are the chosen definitions.** An entry is a name with the object and row of its definition. Each definition asks `choice`, once all threads are done with the least positions.
+So a name with definitions has exactly one entry, for the best of them, and other names have none. -/
+theorem entries_are {ds : List Def} (rows : Rows ds) {first chosen : Nat → Nat} (hf : Least ds Def.place first) (hc : Least ds Def.key chosen)
+    {entries : List (Nat × Nat × Nat)} (made : ∀ n o s, (n,o,s) ∈ entries ↔ ∃ d ∈ ds, d.named = n ∧ ∃ (f c p : Std.U64) (o' s' : Std.Usize), f.val = first d.named ∧ c.val = chosen d.named ∧
+      p.val = d.place ∧ choose.choice f c p = ok (some (o',s')) ∧ o'.val = o ∧ s'.val = s) (n : Nat) :
+    ((∃ d ∈ ds, d.named = n) → ∃ b ∈ ds, b.named = n ∧ (∀ e ∈ ds, e.named = n → b.key ≤ e.key) ∧ ∀ o s, (n,o,s) ∈ entries ↔ o = b.object ∧ s = b.symbol) ∧
+      ((¬∃ d ∈ ds, d.named = n) → ∀ o s, (n,o,s) ∉ entries) := by
+  refine ⟨fun some_ => ?_,fun no o s h => ?_⟩
+  · obtain ⟨d0,hd0,rfl⟩ := some_
+    have word : ∀ x, x < 2^64 → ∃ u : Std.U64, u.val = x := fun x h => ⟨⟨BitVec.ofNat 64 x⟩,by simp [UScalar.val]; omega⟩
+    obtain ⟨a,ha,an,ae,al⟩ := hf.there (fun e he => by have := place_lt rows he; omega) hd0
+    obtain ⟨b,hb,bn,be,bl⟩ := hc.there (fun _ he => key_lt rows he) hd0
+    -- Two definitions with the least key are the same.
+    have one : ∀ e ∈ ds, e.named = d0.named → (∀ y ∈ ds, y.named = d0.named → e.key ≤ y.key) → e = b := fun e he en el => by
+      have k : e.key = b.key := Nat.le_antisymm (el b hb bn) (bl e he en)
+      refine rows.place he hb ?_
+      have p1 := place_lt rows he
+      have p2 := place_lt rows hb
+      unfold Def.key key at k
+      split at k <;> split at k <;> omega
+    refine ⟨b,hb,bn,bl,fun o s => ⟨fun h => ?_,?_⟩⟩
+    · obtain ⟨d,hd,dn,f,c,p,o',s',fv,cv,pv,run,rfl,rfl⟩ := (made _ o s).mp h
+      obtain ⟨yes,no⟩ := choice_is rows hf hc hd fv cv pv
+      by_cases least : ∀ e ∈ ds, e.named = d.named → d.place ≤ e.place
+      · obtain ⟨o2,s2,run2,e,he,en,ov,sv,el⟩ := yes least
+        rw [run] at run2
+        have := Result.ok_injective run2
+        simp only [Option.some.injEq,Prod.mk.injEq] at this
+        obtain ⟨rfl,rfl⟩ := this
+        have := one e he (en.trans dn) (by rw [← dn]; exact el)
+        subst this; exact ⟨ov,sv⟩
+      · have : ∃ e ∈ ds, e.named = d.named ∧ e.place < d.place := by
+          by_contra c; exact least fun e he en => Nat.le_of_not_lt fun l => c ⟨e,he,en,l⟩
+        rw [no this] at run
+        cases Result.ok_injective run
+    · rintro ⟨rfl,rfl⟩
+      obtain ⟨f,fv⟩ := word (first a.named) (by rw [an,ae]; have := place_lt rows ha; omega)
+      obtain ⟨c,cv⟩ := word (chosen a.named) (by rw [an,be]; have := key_lt rows hb; omega)
+      obtain ⟨p,pv⟩ := word a.place (by have := place_lt rows ha; omega)
+      obtain ⟨o2,s2,run,e,he,en,ov,sv,el⟩ := (choice_is rows hf hc ha fv cv pv).1 fun e he en => al e he (en.trans an)
+      have := one e he (en.trans an) (by rw [← an]; exact el)
+      subst this
+      exact (made _ _ _).mpr ⟨a,ha,an,f,c,p,o2,s2,fv,cv,pv,run,ov,sv⟩
+  · obtain ⟨d,hd,dn,_⟩ := (made n o s).mp h; exact no ⟨d,hd,dn⟩
+
 #print axioms least_is
 #print axioms offer_is
 #print axioms firsts_are
@@ -301,4 +346,5 @@ theorem choice_is {ds : List Def} (rows : Rows ds) {first chosen : Nat → Nat} 
 #print axioms repeated_is
 #print axioms position_is
 #print axioms choice_is
+#print axioms entries_are
 end MachoNameChoice

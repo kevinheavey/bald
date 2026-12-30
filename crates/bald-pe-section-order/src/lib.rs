@@ -6,19 +6,12 @@ use bald_pe_icf_types::folds::Folds;
 use bald_pe_placements::Placements;
 use bald_pe_section_plan::{CallGraphOptions, Contribution};
 
-use bald_pe_write_types::InputSectionRef;
+use bald_pe_write_types::{InputSectionRef, OutputSectionId};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 mod call_graph;
 pub mod import_key;
 pub mod order_file;
-mod short_names;
-const LARGE_SORT_MIN_CONTRIBUTIONS: usize = 32 * 1024;
-const IDATA_2_KEY: u64 = u64::from_be_bytes(*b".idata$2");
-const IDATA_4_KEY: u64 = u64::from_be_bytes(*b".idata$4");
-const IDATA_5_KEY: u64 = u64::from_be_bytes(*b".idata$5");
-const IDATA_6_KEY: u64 = u64::from_be_bytes(*b".idata$6");
-const IDATA_7_KEY: u64 = u64::from_be_bytes(*b".idata$7");
 
 /// An object's import group, and its place there (header, member or tail).
 type ImportRole = (Vec<u8>, u8);
@@ -27,11 +20,13 @@ type ImportRole = (Vec<u8>, u8);
 /// tail): the import tables, and binutils 2.46 `dlltool -y`'s delay-import
 /// tables in `.didat$N`, whose descriptor points at the header's markers.
 fn grouped_import_key(key: u64) -> bool {
-    matches!(key, IDATA_2_KEY | IDATA_4_KEY | IDATA_5_KEY | IDATA_6_KEY | IDATA_7_KEY)
-        || matches!(
-            &key.to_be_bytes(),
-            b".didat$2" | b".didat$3" | b".didat$4" | b".didat$5" | b".didat$6" | b".didat$7"
-        )
+    const IMPORTS: u64 = u64::from_be_bytes(*b"\0.idata$");
+    const DELAYED: u64 = u64::from_be_bytes(*b"\0.didat$");
+    match key >> 8 {
+        IMPORTS => matches!(key as u8, b'2' | b'4'..=b'7'),
+        DELAYED => matches!(key as u8, b'2'..=b'7'),
+        _ => false,
+    }
 }
 /// A section name's sort key: its first eight bytes, big-endian.
 pub fn name_key(name: &[u8]) -> u64 {
@@ -41,82 +36,73 @@ pub fn name_key(name: &[u8]) -> u64 {
     u64::from_be_bytes(bytes)
 }
 
-fn radix_pass(
+/// What sorts contributions of one key: the names longer than keys, whose keys are their first eight bytes. A name in a
+/// place of its own, as many of GNU's are, keeps its input order.
+fn beyond(key: u64, name: &[u8]) -> &[u8] {
+    // `.CRT$` keys have a group in place of the dot.
+    let named = name_key(name) ^ key;
+    if name.len() > 8 && (named == 0 || name.starts_with(b".CRT$") && named << 8 == 0) { name } else { &[] }
+}
+
+/// The section and key that contributions sort by first.
+fn place(&(_, out, key): &Contribution) -> (OutputSectionId, u64) {
+    (out, key)
+}
+
+/// `contributions` by output section and key, and those of one section and key by `sort_groups`. Equal ones keep their
+/// order.
+fn sort_names<'a>(
     par: &bald_par::Par,
-    source: &[Contribution],
-    destination: &mut [Contribution],
-    byte: impl Fn(&Contribution) -> u8 + Sync,
+    contributions: Vec<Contribution>,
+    long_names: &[u64],
+    ranks: &[usize],
+    name: impl Fn(InputSectionRef) -> &'a [u8] + Sync,
+) -> Vec<Contribution> {
+    let mut sorted = bald_bucket_sort::few::sort_by_few(par, &contributions, place).unwrap_or_else(|| {
+        let mut sorted = contributions;
+        par.sort_by_key(&mut sorted, place);
+        sorted
+    });
+    sort_groups(par, &mut sorted, long_names, ranks, name);
+    sorted
+}
+
+/// Contributions of one section and key, which are together: those with one of `long_names`' keys by whole names, so
+/// that `.CRT$XCA` sorts before `.CRT$XCAA` whatever the input order, and those of import groups by `ranks`, which has
+/// one for each object if there are any.
+fn sort_groups<'a>(
+    par: &bald_par::Par,
+    contributions: &mut [Contribution],
+    long_names: &[u64],
+    ranks: &[usize],
+    name: impl Fn(InputSectionRef) -> &'a [u8] + Sync,
 ) {
-    if source.len() >= LARGE_SORT_MIN_CONTRIBUTIONS && rayon::current_num_threads() > 1 {
-        const CHUNK: usize = 16384;
-        let counts: Vec<_> = par
-            .chunks(source, CHUNK)
-            .map(|chunk| {
-                let mut counts = [0usize; 256];
-                for value in chunk {
-                    counts[usize::from(byte(value))] += 1;
-                }
-                counts
-            })
-            .collect();
-        let mut positions = vec![[0usize; 256]; counts.len()];
-        let mut offset = 0;
-        for bucket in 0..256 {
-            for (position, count) in positions.iter_mut().zip(&counts) {
-                position[bucket] = offset;
-                offset += count[bucket];
-            }
+    let mut start = 0;
+    while start < contributions.len() {
+        let first = place(&contributions[start]);
+        let end = start + contributions[start..].partition_point(|other| place(other) == first);
+        let long = long_names.binary_search(&first.1).is_ok();
+        let grouped = !ranks.is_empty() && grouped_import_key(first.1);
+        if long || grouped {
+            sort_group(par, &mut contributions[start..end], |input| {
+                let name = long.then(|| beyond(first.1, name(input)));
+                (name, if grouped { ranks[input.object().index()] } else { 0 })
+            });
         }
-        let writer = bald_parallel_write::SharedMut::new(destination);
-        par.chunks(source, CHUNK).zip(positions).for_each(|(chunk, mut positions)| {
-            for &value in chunk {
-                let bucket = usize::from(byte(&value));
-                // SAFETY: ordered bucket/chunk prefix sums assign each input
-                // a unique output slot, preserving input order within a key.
-                unsafe {
-                    writer.write(positions[bucket], value);
-                }
-                positions[bucket] += 1;
-            }
-        });
-        return;
-    }
-    let mut positions = [0usize; 256];
-    for contribution in source {
-        positions[usize::from(byte(contribution))] += 1;
-    }
-    let mut next = 0;
-    for position in &mut positions {
-        let count = *position;
-        *position = next;
-        next += count;
-    }
-    for &contribution in source {
-        let bucket = usize::from(byte(&contribution));
-        destination[positions[bucket]] = contribution;
-        positions[bucket] += 1;
+        start = end;
     }
 }
 
-/// Keys are the first eight bytes of the full name (or GNU placement keys no
-/// name begins with); equal name keys fall back to the whole names, so
-/// `.CRT$XCA` sorts before `.CRT$XCAA` whatever the input order.
-fn key_order<'a>(a_key: u64, b_key: u64, names: impl FnOnce() -> (&'a [u8], &'a [u8])) -> std::cmp::Ordering {
-    let order = a_key.cmp(&b_key);
-    if order != std::cmp::Ordering::Equal {
-        return order;
-    }
-    let (a_name, b_name) = names();
-    if name_key(a_name) == a_key && name_key(b_name) == b_key
-        || a_name.starts_with(b".CRT$")
-            && b_name.starts_with(b".CRT$")
-            && name_key(a_name) & 0x00ff_ffff_ffff_ffff == a_key & 0x00ff_ffff_ffff_ffff
-            && name_key(b_name) & 0x00ff_ffff_ffff_ffff == b_key & 0x00ff_ffff_ffff_ffff
-    {
-        a_name.cmp(b_name)
-    } else {
-        order
-    }
+/// Contributions of one output section and key by whole names and ranks. MinGW's names share their first eight bytes
+/// (`.text$_Z`), so most comparisons read both: each name is found once.
+fn sort_group<'a>(
+    par: &bald_par::Par,
+    contributions: &mut [Contribution],
+    key: impl Fn(InputSectionRef) -> (Option<&'a [u8]>, usize) + Sync,
+) {
+    let mut sorted: Vec<_> = par.iter(&*contributions).map(|&(input, ..)| (key(input), input)).collect();
+    par.sort_by_key(&mut sorted, |&(key, _)| key);
+    par.iter_mut(contributions).zip(&sorted).for_each(|(to, &(_, input))| to.0 = input);
 }
 
 pub fn order(
@@ -296,67 +282,25 @@ pub fn order(
     }
 
     phase("pe-section-import-groups");
+    // Names compare once, not in each comparison of their objects' sections.
+    let mut names: Vec<_> = import_group.iter().filter_map(Option::as_deref).collect();
+    names.sort_unstable();
+    names.dedup();
+    let ranks: Vec<usize> = if names.is_empty() {
+        Vec::new()
+    } else {
+        (par.iter(&import_group).zip(&import_role))
+            .map(|(group, &role)| {
+                let group = group.as_deref().map_or(0, |name| 1 + names.partition_point(|&other| other < name));
+                group * 3 + usize::from(role)
+            })
+            .collect()
+    };
     // A `$` suffix controls contribution order whatever the command-line order.
     // The stable sort keeps input order within each block of identical names,
     // except for the GNU import groups above.
-    let compare = |&((a_input, a_out, a_key), a_name): &(Contribution, &[u8]),
-                   &((b_input, b_out, b_key), b_name): &(Contribution, &[u8])| {
-        let a_object = a_input.object().index();
-        let b_object = b_input.object().index();
-        let out_order = a_out.cmp(&b_out);
-        if out_order != std::cmp::Ordering::Equal {
-            return out_order;
-        }
-        let name_order = key_order(a_key, b_key, || (a_name, b_name));
-        let grouped_import = name_order == std::cmp::Ordering::Equal && grouped_import_key(a_key);
-        if name_order != std::cmp::Ordering::Equal || !grouped_import {
-            return name_order;
-        }
-        import_group[a_object]
-            .cmp(&import_group[b_object])
-            .then_with(|| import_role[a_object].cmp(&import_role[b_object]))
-    };
-    // MinGW's names share their first eight bytes (`.text$_Z`), so most
-    // comparisons read both names: find each name once, not every time.
-    let sort_whole = |contributions: &mut [Contribution]| {
-        let named = |&contribution: &Contribution| {
-            (contribution, objects[contribution.0.object().index()].section_name_at(contribution.0.section().index()))
-        };
-        if contributions.len() >= LARGE_SORT_MIN_CONTRIBUTIONS {
-            let mut sorted: Vec<_> = par.iter(&*contributions).map(named).collect();
-            par.sort_by(&mut sorted, compare);
-            par.iter_mut(contributions).zip(&sorted).for_each(|(to, &(from, _))| *to = from);
-        } else {
-            let mut sorted: Vec<_> = contributions.iter().map(named).collect();
-            sorted.sort_by(compare);
-            contributions.iter_mut().zip(&sorted).for_each(|(to, &(from, _))| *to = from);
-        }
-    };
-    // There are few keys, and most are whole names.
-    let mut groups = Vec::new();
-    let grouped = (contributions.len() >= LARGE_SORT_MIN_CONTRIBUTIONS)
-        .then(|| {
-            let key = |&(_, out, key): &Contribution| (out, key);
-            bald_parallel_write::groups::sort_by_few(par, &contributions, key, |keys| {
-                groups.extend_from_slice(keys);
-                !keys.iter().any(|&(_, key)| grouped_import_key(key))
-            })
-        })
-        .flatten();
-    if let Some(grouped) = grouped {
-        contributions = grouped;
-        // Names that share a key they are longer than compare whole.
-        for group in groups.into_iter().filter(|(_, key)| long_names.binary_search(key).is_ok()) {
-            let start = contributions.partition_point(|&(_, out, key)| (out, key) < group);
-            let len = contributions[start..].partition_point(|&(_, out, key)| (out, key) == group);
-            sort_whole(&mut contributions[start..start + len]);
-        }
-    } else if short_names::sort(par, &mut contributions, objects, &import_group, &import_role) {
-        // All names fit their numeric keys; the cached key also includes the
-        // exact GNU import-group/role order and keeps equal inputs stable.
-    } else {
-        sort_whole(&mut contributions);
-    }
+    let name = |input: InputSectionRef| objects[input.object().index()].section_name_at(input.section().index());
+    contributions = sort_names(par, contributions, long_names, &ranks, name);
     if !call_graph.order.is_empty() {
         order_file::apply(objects, &mut contributions, call_graph.order);
     } else if call_graph.enabled {
@@ -376,14 +320,62 @@ pub fn order(
 mod tests {
     use super::*;
 
+    /// What the sort has to give: the order of whole names, for those that sort by name.
+    fn expected(a: (u64, &[u8]), b: (u64, &[u8])) -> std::cmp::Ordering {
+        let named = |(key, name): (u64, &[u8])| {
+            name_key(name) == key || name.starts_with(b".CRT$") && name_key(name) << 8 == key << 8
+        };
+        a.0.cmp(&b.0).then_with(|| if named(a) && named(b) { a.1.cmp(b.1) } else { std::cmp::Ordering::Equal })
+    }
+
     #[test]
-    fn equal_name_keys_compare_whole_names() {
-        let key = |name: &'static [u8]| (name_key(name), name);
-        let mut names = [key(b".CRT$XCZ"), key(b".CRT$XCAA"), key(b".CRT$XCA"), key(b".CRT$XCU"), key(b".CRT$XCAB")];
-        names.sort_by(|a, b| key_order(a.0, b.0, || (a.1, b.1)));
-        let sorted: Vec<&[u8]> = names.iter().map(|&(_, name)| name).collect();
-        assert_eq!(sorted, [&b".CRT$XCA"[..], b".CRT$XCAA", b".CRT$XCAB", b".CRT$XCU", b".CRT$XCZ"]);
-        // GNU placement keys keep input order among themselves.
-        assert_eq!(key_order(1, 1, || (&b".eh_frame$b"[..], &b".eh_frame$a"[..])), std::cmp::Ordering::Equal);
+    fn names_sort_whole_and_imports_by_rank_with_ties_in_input_order() {
+        // `.CRT$` has a group in its key, and `.eh_frame` a key that is no name's.
+        let crt = |name| name_key(name) & 0x00ff_ffff_ffff_ffff | 1 << 56;
+        let names: [(u64, &[u8]); 14] = [
+            (crt(b".CRT$XCZ"), b".CRT$XCZ"),
+            (crt(b".CRT$XCA"), b".CRT$XCAA"),
+            (crt(b".CRT$XCA"), b".CRT$XCA"),
+            (crt(b".CRT$XCA"), b".CRT$XCAB"),
+            (crt(b".CRT$XCU"), b".CRT$XCU"),
+            (name_key(b".text"), b".text.b"),
+            (name_key(b".text"), b".text"),
+            (name_key(b".text"), b".text.long_name"),
+            (name_key(b".text$_Z1b"), b".text$_Z1b"),
+            (name_key(b".text$_Z1a"), b".text$_Z1a"),
+            (1, b".eh_frame$b"),
+            (1, b".eh_frame$a"),
+            (name_key(b".idata$4"), b".idata$4"),
+            (name_key(b".idata$5"), b".idata$5"),
+        ];
+        let mut long_names: Vec<u64> = names.iter().filter(|(_, name)| name.len() > 8).map(|&(key, _)| key).collect();
+        long_names.sort_unstable();
+        long_names.dedup();
+        bald_test_support_par::par(|par| {
+            for (count, outs) in [(0, 1), (1, 1), (2, 1), (500, 4), (40_000, 4), (40_000, 50)] {
+                for modulus in [0, 1, 5, 1000] {
+                    let ranks: Vec<usize> =
+                        (0..if modulus == 0 { 0 } else { count }).map(|at| at * 7919 % modulus).collect();
+                    let name = |input: InputSectionRef| names[input.section().index()].1;
+                    let rank = |&(input, _, key): &Contribution| {
+                        if modulus != 0 && grouped_import_key(key) { ranks[input.object().index()] } else { 0 }
+                    };
+                    let given: Vec<Contribution> = (0..count)
+                        .map(|at| {
+                            let section = at * 31 % names.len();
+                            let input = InputSectionRef::from_indices_unchecked(at, section);
+                            (input, OutputSectionId::from_usize_unchecked(at / 3 % outs), names[section].0)
+                        })
+                        .collect();
+                    let mut wanted = given.clone();
+                    wanted.sort_by(|a, b| {
+                        a.1.cmp(&b.1)
+                            .then_with(|| expected((a.2, name(a.0)), (b.2, name(b.0))))
+                            .then_with(|| rank(a).cmp(&rank(b)))
+                    });
+                    assert_eq!(sort_names(par, given, &long_names, &ranks, name), wanted, "{count} of {modulus}");
+                }
+            }
+        });
     }
 }

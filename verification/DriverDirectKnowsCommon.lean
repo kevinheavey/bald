@@ -66,13 +66,14 @@ private theorem noOwner {q : SystemLink.Request} {c : Choosing} {es : List Enter
 private theorem owners (plain : Plain o)
     (ok : DriverDirectChoose.names o fs = .ok r)
     (k : Nat) (g : Global) (row : r.globals[k]? = some g) :
-    ∃ c es, (request o).Chooses (fs.map Input.object) c es ∧ c.machine = .x86 ∧
+    ∃ m c es, (asking o m).Chooses (fs.map Input.object) c es ∧ c.machine = .x86 ∧
       c.files = r.files ∧ (c.owner g.name = (g.owner,g.weak) ∨ ∃ m, g.owner = .layout m) := by
   have files := (DriverDirectChoose.names_order plain ok).1
   unfold DriverDirectChoose.names at ok
   obtain ⟨c,chosen,adjust⟩ := bind_ok.mp ok
-  have direct := (DriverDirectChoose.ordered (q := request o) plain.machine chosen).1
-  rw [← DriverDirectChoose.search (q := request o) plain.machine plain.script] at chosen
+  obtain ⟨m,chosen⟩ := DriverDirectChoose.tolerant_from chosen
+  have direct := (DriverDirectChoose.ordered (q := asking o m) plain.machine chosen).1
+  rw [← DriverDirectChoose.search (q := asking o m) plain.machine plain.script] at chosen
   obtain ⟨es,h,_⟩ := SystemLink.Request.choose_chooses chosen
   obtain ⟨_,noted,_⟩ := (request o).collect_noted c
   have start := Resolved.finish_revised (defs := []) (spare := fun _ => True)
@@ -81,7 +82,7 @@ private theorem owners (plain : Plain o)
   have next := Resolved.adjust_revised (o := {o with interp := none}) (defs := [])
     (spare := fun _ => True) (by simp [plain.defs]) (fun _ _ => trivial)
     (start.index indexed) adjust
-  refine ⟨c,es,h,h.settings.2.trans plain.machine,Array.toList_inj.mp (direct.trans files.symm),?_⟩
+  refine ⟨m,c,es,h,h.settings.2.trans plain.machine,Array.toList_inj.mp (direct.trans files.symm),?_⟩
   rcases (start.trans next).globals k g row with ⟨b,hb,change⟩ | ⟨new,_⟩
   · rcases change.owner with ⟨same,weak⟩ | layout | new
     · left
@@ -93,10 +94,10 @@ private theorem owners (plain : Plain o)
 theorem regularOwner (ok : DriverDirectChoose.names DriverDirectChoose.options fs = .ok r)
     {k : Nat} {g : Global} (row : r.globals[k]? = some g) {f j : Nat}
     (own : g.owner = .regular f j) (strong : g.weak = false) :
-    ∃ c es, (request DriverDirectChoose.options).Chooses (fs.map Input.object) c es ∧
+    ∃ m c es, (asking DriverDirectChoose.options m).Chooses (fs.map Input.object) c es ∧
       c.machine = .x86 ∧ c.files = r.files ∧ c.owner g.name = (.regular f j,false) := by
-  obtain ⟨c,es,h,machine,files,same | ⟨_,layout⟩⟩ := owners DriverDirectChoose.plain ok _ _ row
-  · exact ⟨c,es,h,machine,files,by rw [same,own,strong]⟩
+  obtain ⟨m,c,es,h,machine,files,same | ⟨_,layout⟩⟩ := owners DriverDirectChoose.plain ok _ _ row
+  · exact ⟨m,c,es,h,machine,files,by rw [same,own,strong]⟩
   · rw [own] at layout; cases layout
 
 theorem noGlobals (plain : Plain o)
@@ -104,7 +105,7 @@ theorem noGlobals (plain : Plain o)
     (ordinary : ∀ f ∈ fs, ∀ y ∈ f.symbols, y.location ≠ .common)
     (k : Nat) (g : Global) (row : r.globals[k]? = some g) (n a : Nat) :
     g.owner ≠ .common n a := by
-  obtain ⟨_,_,h,_,_,same | ⟨_,layout⟩⟩ := owners plain ok k g row
+  obtain ⟨_,_,_,h,_,_,same | ⟨_,layout⟩⟩ := owners plain ok k g row
   · intro eq
     exact noOwner h ordinary g.name n a g.weak (by rw [same,eq])
   · rw [layout]; simp

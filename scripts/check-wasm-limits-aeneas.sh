@@ -36,7 +36,7 @@ mkdir reference
 translate() {
     local roots=()
     if [[ ${1:-} != Arg* ]]; then
-        roots+=(--start-from crate::evaluate --start-from crate::observe)
+        roots+=(--start-from crate::evaluate --start-from crate::observe --start-from crate::sizes)
     fi
     if [[ ${1:-} != Limit* ]]; then
         roots+=(--start-from crate::fresh --start-from crate::event --start-from crate::query)
@@ -81,7 +81,7 @@ proofs() {
 sizes=(LimitReport OverflowMode LimitPages)
 requests=("${sizes[@]}" LimitHeap LimitInitial)
 fields=("${requests[@]}" LimitGrowth LimitFormat LimitPlan LimitFirst)
-baseline=("${fields[@]}" LimitPublic LimitRules LimitEncoding LimitLayout LimitRound LimitValid LimitFits LimitAccess)
+baseline=("${fields[@]}" LimitPublic LimitRules LimitEncoding LimitLayout LimitRound LimitValid LimitFits LimitAccess LimitBytes)
 words=(OperandSlots CliText OperandDecimal)
 numbers=("${words[@]}" OperandNumber OperandDecision)
 messages=("${numbers[@]}" OperandResolve OperandMessages)
@@ -109,6 +109,7 @@ check_fault() (
         LimitLower|LimitZero|LimitPic) proofs "${requests[@]}"; proof=LimitGrowth; target=growthCheck ;;
         LimitPages) proofs LimitReport OverflowMode; proof=LimitPages; target=new ;;
         LimitLast|LimitFormat) proofs "${sizes[@]}"; proof=LimitFormat; target=formatCheck ;;
+        LimitBytes) proof=LimitBytes; target=sizes_ok ;;
         LimitList) proofs "${fields[@]}"; proof=LimitPublic; target=diagnostics ;;
         ArgSet) proof=OperandSlots; target=set ;;
         ArgFixed) proof=OperandSlots; target=lock ;;
@@ -151,7 +152,7 @@ check_mode() (
         growthCheck formatCheck count all fast limits_eq length recorded diagnostics evaluate_eq \
         checkHeap clean format_ok silent accepts rejects scale growthCap pageCap byteCap cursor \
         initial_exact covers maximum_exact grows_iff valid heap_valid initial_valid explicit_bounds \
-        enough accepts_iff layout access publicLayout sameFields encodedLayout longest limits_sized limits_valid
+        enough accepts_iff layout access publicLayout sameFields encodedLayout longest limits_sized limits_valid sizes_ok sizes_named
     do
         grep -F "'Wasm.Limits.$theorem' depends on axioms: " audit.log |
             grep -Eq 'depends on axioms: \[propext, (Classical[.]choice, )?Quot[.]sound\]$' || {

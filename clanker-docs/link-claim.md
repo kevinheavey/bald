@@ -137,14 +137,18 @@ On 2026-12-29 the first run found six kinds in LLD mode, where Bald did what LLD
 
 The test also found a fault of Bald in both modes: an optional `__start_x` of an excluded section was the load address in a PIE or library, not null.
 
-**In GNU mode the claim is still false for one kind of link**, a program that needs `__start_x` of a section that is not loaded: `ClashesFor.missing` calls the name undefined, and GNU ld and Bald make it zero. An exception in `System.beyond` took the examples
-that evaluate it from seconds to more than 18 minutes each.
+The first run found contradictions in GNU mode, too. Now there is none:
 
-The other contradictions in GNU mode are repaired. `ClashesFor.twice` now leaves out two absolute definitions with one value, zero included, since GNU ld and Bald link them.
-**Known limit:** the Lean linker still refuses them in both modes, so the claim says nothing about what Bald writes for such a link.
-The Lean linker now drops a section with `SHF_LINK_ORDER` in spite of its `__start_x`, has no `__rel_iplt_start` on x86-64, and refuses names that GNU ld gives a useless
-value (`Fate.stray`): limits of a section that is not loaded or went away, and definitions in excluded sections. It also refuses to export a number without a
-size if there is a variable of the same name elsewhere (`Fate.borrowed`): GNU ld gives the number the type and size of the variable, and Bald some of it.
+- Two absolute definitions with one value (`v=5` in both files), zero included, are no clash (`ClashesFor.twice`). The Lean linker links them in both modes, with the first one: if the strict choice of files fails,
+  `resolve` allows several definitions of a name, provided that all of them are the same number (`Choosing.harmless`). LLD and Bald in its mode refuse the value zero.
+- A program can need `__start_x` or `__stop_x` of a section that is not loaded. GNU ld, LLD and Bald give it the offset in the section, which no program can use. The claim leaves exactly this out: such a name lacks no
+  definition (`Plan.idle`), so a linker may refuse the link, as the Lean linker does, or not.
+- GNU ld exports a plain number (`v=5`, without a type and a size) with the type and size that the name has in another file: tentative storage, an earlier weak definition or a library. The Lean linker does the same.
+  Bald does so only for tentative storage, and sometimes takes the size alone from a library. Nothing uses them for a number, so the claim allows both. LLD and Bald in its mode export the number as it is.
+- The Lean linker now drops a section with `SHF_LINK_ORDER` in spite of its `__start_x`, has no `__rel_iplt_start` on x86-64, and refuses names that GNU ld gives a useless
+  value (`Fate.stray`): limits of a section that is not loaded or went away, and definitions in excluded sections.
+
+The short form of the claim refuses two definitions of a name even if they are the same number, so `Short.links` is about other links (`SystemLink.single`).
 
 ## What it does not say
 

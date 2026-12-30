@@ -169,18 +169,19 @@ private theorem divide_run {items : List Item} (apart : Apart items) {fs : List 
           return found.modify i (·.push { f with offset := f.offset-start })) = Except.ok all) :
     all.size = starts.size ∧ ((∀ (i : Nat) (item : Item) xs, items[i]? = some item → all[i]? = some xs → ∀ f ∈ xs, f.offset+width f.kind ≤ item.size) →
       ∀ (i : Nat) item before, items[i]? = some item → found[i]? = some before →
-        ∃ xs, all[i]? = some xs ∧ xs.toList = before.toList ++ item.share fs) := by
+        ∃ xs, all[i]? = some xs ∧ xs.toList = before.toList ++ item.share fs) ∧
+    ((∀ (i : Nat) (item : Item) xs, items[i]? = some item → all[i]? = some xs → ∀ f ∈ xs, f.offset+width f.kind ≤ item.size) →
+      ∀ f ∈ fs, ∃ item ∈ items, item.holds f = true) := by
   induction fs generalizing found with
   | nil =>
     cases h
-    exact ⟨size, fun _ i item before _ at_ => ⟨before, at_, by simp [Item.share]⟩⟩
+    exact ⟨size, fun _ i item before _ at_ => ⟨before, at_, by simp [Item.share]⟩, by simp⟩
   | cons f fs ih =>
     rw [List.foldlM_cons] at h
     obtain ⟨next, step, h⟩ := bind_ok.1 h
     obtain ⟨j, start, atj, le, rfl⟩ := divide_step step
-    obtain ⟨len, rest⟩ := ih (fun x hx => known x (.tail _ hx)) (by simpa using size) h
-    refine ⟨len, fun inside i item before hi hb => ?_⟩
-    have width : 0 < width f.kind := by
+    obtain ⟨len, rest, others⟩ := ih (fun x hx => known x (.tail _ hx)) (by simpa using size) h
+    have pos : 0 < width f.kind := by
       obtain ⟨r, hr⟩ := Option.isSome_iff_exists.1 (known f (.head _))
       exact width_pos hr
     have lj : j < items.length := by
@@ -191,7 +192,8 @@ private theorem divide_run {items : List Item} (apart : Apart items) {fs : List 
       have : (items.map (·.start))[j]? = some start := by rw [← same]; simpa using atj
       simpa [lj] using this
     -- The field is in item `j`, as it still is at the end.
-    have held : items[j].holds f = true := by
+    have held (inside : ∀ (i : Nat) (item : Item) xs, items[i]? = some item → all[i]? = some xs → ∀ f ∈ xs, f.offset+width f.kind ≤ item.size) :
+        items[j].holds f = true := by
       have ljf : j < found.size := by have := (Array.getElem?_eq_some_iff.1 atj).1; omega
       obtain ⟨xs, atx, whole⟩ := rest inside j items[j] (found[j].push { f with offset := f.offset-start })
         (List.getElem?_eq_getElem lj) (by rw [Array.getElem?_modify, ite_eq_left rfl, Array.getElem?_eq_getElem ljf]; rfl)
@@ -200,6 +202,12 @@ private theorem divide_run {items : List Item} (apart : Apart items) {fs : List 
       have := inside j items[j] xs (List.getElem?_eq_getElem lj) atx _ mem
       simp only [Item.holds, decide_eq_true_eq, startj]
       exact ⟨le, by simp only at this; omega⟩
+    refine ⟨len, fun inside i item before hi hb => ?_, fun inside g mem => ?_⟩
+    rotate_left
+    · rcases List.mem_cons.1 mem with rfl | mem
+      · exact ⟨_, List.getElem_mem lj, held inside⟩
+      · exact others inside g mem
+    have held := held inside
     by_cases e : i = j
     · subst e
       have : item = items[i] := by simpa [lj] using hi.symm
@@ -214,7 +222,7 @@ private theorem divide_run {items : List Item} (apart : Apart items) {fs : List 
       have out : item.holds f = false := by
         cases b : item.holds f with
         | false => rfl
-        | true => exact absurd (apart.alone width hi (List.getElem?_eq_getElem lj) b held) e
+        | true => exact absurd (apart.alone pos hi (List.getElem?_eq_getElem lj) b held) e
       rw [whole]
       simp [Item.share, out]
 
@@ -222,11 +230,12 @@ private theorem divide_run {items : List Item} (apart : Apart items) {fs : List 
 theorem divide_share {items : List Item} (apart : Apart items) {fs : Array Fixup} (known : ∀ f ∈ fs, (rule f.kind).isSome = true)
     {starts : Array Nat} (same : starts.toList = items.map (·.start)) {all : Array (Array Fixup)} (h : divide starts fs = .ok all)
     (inside : ∀ (i : Nat) (item : Item) xs, items[i]? = some item → all[i]? = some xs → ∀ f ∈ xs, f.offset+width f.kind ≤ item.size) :
-    all.toList = (items.map (·.share fs.toList)).map List.toArray := by
+    all.toList = (items.map (·.share fs.toList)).map List.toArray ∧ ∀ f ∈ fs.toList, ∃ item ∈ items, item.holds f = true := by
   unfold divide at h
   rw [← Array.foldlM_toList] at h
-  obtain ⟨size, each⟩ := divide_run apart (by simpa using known) same (by simp) h
+  obtain ⟨size, each, held⟩ := divide_run apart (by simpa using known) same (by simp) h
   have count : starts.size = items.length := by simpa using congrArg List.length same
+  refine ⟨?_, held inside⟩
   apply List.ext_getElem?
   intro i
   by_cases lt : i < items.length

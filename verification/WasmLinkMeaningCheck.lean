@@ -326,7 +326,7 @@ def Link.checkMade (l : Link) (out : Module) (memory : ByteArray) (im : Image) (
     require (n ≤ memorySize out) "outside memory"
     require (im.stackTop.all (· ≤ n)) "inside the stack"
     require ((l.spans im).all fun s => s.start+s.size ≤ n) "inside data"
-  | "__heap_end" => require (n = memorySize out) s!"{n} is not the end of memory"
+  | "__heap_end" => require (n = memorySize out%2^addressBits out) s!"{n} is not the end of memory"
   | "__data_end" => require ((l.spans im).all fun s => s.start+s.size ≤ n) "inside data"
   | "__global_base" => require ((l.spans im).all fun s => n ≤ s.start) "after data"
   | "__rodata_start" => require ((l.readOnlySpans im).all fun s => n ≤ s.start) "after read-only data"
@@ -911,7 +911,7 @@ def check (l : Link) (out : Module) (im : Image) : Result Unit := do
   checkAll (l.checkExport out s im (l.wrapsCommands im.live im.has)) out.exports.toList
   let names := Std.HashSet.ofList (out.exports.toList.map (·.name))
   checkAll (fun name => require (names.contains name) s!"{name} is not exported") l.required
-  checkAll (fun o => require (o.symbols.all (·.kind != .table) → im.table = 0)
+  checkAll (fun o => require ((importsOf o.module isTable).size ≠ 0 → o.symbols.all (·.kind != .table) → im.table = 0)
     s!"{o.path} needs function addresses in table 0") l.files.toList
   checkBased out
   l.checkLoads out s.toStartup im

@@ -2,7 +2,7 @@ import ResolveMeant
 
 /-! `guard.search`, which finds what the tables of handlers and guards list, finds what a relocation to the name does. It runs earlier, when the
 names of weak fallbacks have no definitions of their own: `loc` finds those. -/
-open Aeneas Aeneas.Std Result ControlFlow bald_pe_resolve_target PeLink.Meaning ResolveName
+open Aeneas Aeneas.Std Result ControlFlow bald_pe_image_relocations bald_pe_image_relocations.bald_pe_resolve_target PeLink.Meaning ResolveName
 namespace GuardSearch
 set_option linter.unusedSimpArgs false
 variable {σ : Type} [Foreign σ] [Calls σ]

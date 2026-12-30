@@ -4,6 +4,7 @@ use crate::object::{Import, Object};
 use crate::table_type::{INDIRECT, TableType};
 use anyhow::{Result, ensure};
 use bald_wasm_binary::Ref;
+use bald_wasm_import_names::{ImportNames, spelling};
 use bald_wasm_values::numbers::intern;
 use hashbrown::HashMap;
 
@@ -27,6 +28,11 @@ pub fn pins_indirect(o: &Object<'_>) -> Result<bool> {
     if !o.symbols.iter().any(|s| s.kind == 5) {
         return Ok(true);
     }
+    uses_first_table(o)
+}
+
+/// Whether code uses table 0 without a relocation, which is the ABI table.
+fn uses_first_table(o: &Object<'_>) -> Result<bool> {
     for chunk in o.code.iter().filter(|c| !c.discarded) {
         if !o.relocs(chunk).iter().any(|r| r.kind == 6) {
             continue;
@@ -48,6 +54,22 @@ pub fn pins_indirect(o: &Object<'_>) -> Result<bool> {
     }
     Ok(false)
 }
+
+/// Refuse objects that use table 0 without a relocation for calls through function pointers, if that isn't the table of functions.
+pub fn check_old(objects: &[Object<'_>], active: &[bool], indirect: Option<u32>) -> Result<()> {
+    if indirect.unwrap_or(0) == 0 {
+        return Ok(());
+    }
+    for (i, o) in objects.iter().enumerate() {
+        ensure!(
+            !active[i] || !pins_indirect(o)?,
+            "object without reference-types conflicts with imported table: {}",
+            bald_input_archive::display_name(&o.name)
+        );
+    }
+    Ok(())
+}
+
 pub struct Tables<'a> {
     pub imports: Vec<(Import<'a>, TableType)>,
     pub definitions: Vec<TableType>,
@@ -60,6 +82,46 @@ fn output_type(objects: &[Object<'_>], type_maps: &[Vec<u32>], r: Ref, index: u3
     let mut ty = objects[r.0].table_types[index as usize].clone();
     ty.element = bald_wasm_value_types::remap_value(ty.element, &type_maps[r.0])?;
     Ok(ty)
+}
+
+/// Number the tables that objects import after those in `imports`, where each first comes in `refs`. All references to one symbol have
+/// one number.
+fn define_imports<'a>(
+    objects: &[Object<'a>],
+    type_maps: &[Vec<u32>],
+    refs: &[Ref],
+    names: Option<&ImportNames<'a>>,
+    imports: &mut Vec<(Import<'a>, TableType)>,
+    values: &mut HashMap<Ref, u32>,
+) -> Result<()> {
+    let mut places = HashMap::new();
+    let mut symbols = HashMap::<&str, u32>::new();
+    for &r in refs {
+        let o = &objects[r.0];
+        let s = &o.symbols[r.1];
+        if !s.undefined() || s.name == INDIRECT {
+            continue;
+        }
+        let ty = output_type(objects, type_maps, r, s.index)?;
+        let index = if let Some(&index) = symbols.get(s.name) {
+            // LLVM gives every table import the function table's minimum, so
+            // limits differ between inputs; wasm-ld takes the first ones.
+            let first = &imports[index as usize].1;
+            if first.element != ty.element || first.wide != ty.wide {
+                return Err(bald_wasm_resolution::link::import_mismatch(objects, "table import type", refs, r));
+            }
+            index
+        } else {
+            let own = &o.tables[s.index as usize];
+            let import = names.map_or_else(|| own.clone(), |names| spelling(names, s.name, own));
+            let key = (import.module, import.name, ty.clone());
+            let index = intern(&mut places, imports, key, || (import, ty));
+            symbols.insert(s.name, index);
+            index
+        };
+        values.insert(r, index);
+    }
+    Ok(())
 }
 
 /// Number each table that an object defines after the `base` imports, where it first comes in `refs`.
@@ -89,7 +151,7 @@ impl<'a> Tables<'a> {
         objects: &[Object<'a>],
         refs: &[Ref],
         type_maps: &[Vec<u32>],
-        names: Option<&bald_wasm_import_names::ImportNames<'a>>,
+        names: Option<&ImportNames<'a>>,
         indirect: Option<(bool, TableType)>,
         shared: bool,
     ) -> Result<Self> {
@@ -100,36 +162,7 @@ impl<'a> Tables<'a> {
         }
         // Few symbols are tables, so look for them once.
         let tables: Vec<Ref> = refs.iter().copied().filter(|r| objects[r.0].symbols[r.1].kind == 5).collect();
-        let mut imports = HashMap::new();
-        let mut symbols = HashMap::<&str, u32>::new();
-        for &r in &tables {
-            let o = &objects[r.0];
-            let s = &o.symbols[r.1];
-            if !s.undefined() || s.name == INDIRECT {
-                continue;
-            }
-            let mut import = o.tables[s.index as usize].clone();
-            if let Some(&(_, _, module, name, _)) = names.and_then(|names| names.get(s.name)) {
-                import.module = module;
-                import.name = name.unwrap_or(import.name);
-            }
-            let ty = output_type(objects, type_maps, r, s.index)?;
-            let key = (import.module, import.name, ty.clone());
-            let index = if let Some(&index) = symbols.get(s.name) {
-                // LLVM gives every table import the function table's minimum, so
-                // limits differ between inputs; wasm-ld takes the first ones.
-                let first = &out.imports[index as usize].1;
-                let same = first.element == ty.element && first.wide == ty.wide;
-                if !same {
-                    return Err(bald_wasm_resolution::link::import_mismatch(objects, "table import type", refs, r));
-                }
-                index
-            } else {
-                intern(&mut imports, &mut out.imports, key, || (import, ty))
-            };
-            symbols.insert(s.name, index);
-            out.values.insert(r, index);
-        }
+        define_imports(objects, type_maps, &tables, names, &mut out.imports, &mut out.values)?;
         // As in wasm-ld, a shared library also imports its public weak
         // tables, for the loader to override, while code uses its own.
         for &r in tables.iter().filter(|_| shared) {

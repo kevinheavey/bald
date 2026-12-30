@@ -67,6 +67,8 @@ address up to 4 GiB, which reads as negative (`fits_narrow`).
   addend is ignored. The types relative to MB and TB store minus the base. In a
   shared module or PIE the linker does not know the base, and has to refuse. A missing
   function that is called needs a stub, whose index is an ordinary one.
+- **Relative pointers** (LOCREL) keep the distance that they have in the file. So they can't refer to what a loader may replace, such as an exported
+  variable of a library without `-Bsymbolic`. All three linkers refuse that, and LLD refuses these types in any movable module.
 - **Custom sections** may name code or data that is not in the output. The field
   then holds -1 in debug sections, -2 in `.debug_ranges` and `.debug_loc`, where
   -1 has a meaning, and the addend elsewhere.

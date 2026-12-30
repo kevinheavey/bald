@@ -283,12 +283,11 @@ pub(super) fn regroup(
     };
     if !super::is_by_output(par, contributions) {
         let keyed = |&(_, out, _): &Contribution| key(out);
-        let mut sorted =
-            bald_parallel_write::groups::sort_by_few(par, contributions, keyed, |_| true).unwrap_or_else(|| {
-                let mut sorted = contributions.to_vec();
-                par.sort_by_key(&mut sorted, keyed);
-                sorted
-            });
+        let mut sorted = bald_bucket_sort::few::sort_by_few(par, contributions, keyed).unwrap_or_else(|| {
+            let mut sorted = contributions.to_vec();
+            par.sort_by_key(&mut sorted, keyed);
+            sorted
+        });
         par.iter_mut(&mut sorted).for_each(|contribution| contribution.1 = moved[contribution.1.index()]);
         return sorted;
     }

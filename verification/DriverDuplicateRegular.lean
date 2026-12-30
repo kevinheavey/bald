@@ -60,11 +60,15 @@ evaluated strictResult : CoreLink.Result SystemLink.Choosing :=
 theorem strict : (SystemLink.request o1).choose (SystemLink.supplied o1 inputs) =
     .error diagnostic := by rw [strictResult_is]; rfl
 
+-- The two definitions are not the same number.
+evaluated tolerated : Bool := (SystemLink.request o1).harmless (SystemLink.supplied o1 inputs)
+
 theorem settles : SystemLink.settleNames o1 inputs = .error diagnostic := by
-  unfold SystemLink.settleNames SystemLink.resolve
-  rw [show o1.lazy = false from by kernel_rfl,ite_eq_right (by decide)]
-  unfold SystemLink.Resolved.run
-  rw [strict]; rfl
+  have gnu : o1.lazy = false := by kernel_rfl
+  unfold SystemLink.settleNames
+  rw [SystemLink.resolve_refuses (e := diagnostic) ?_ (by rw [gnu,ite_eq_right (by decide),tolerated_is]; rfl)]; rfl
+  unfold SystemLink.attempt SystemLink.Resolved.run
+  rw [gnu,ite_eq_right (by decide),strict]; rfl
 
 theorem informs : System.informed j1 o1 inputs = .ok o1 := by
   unfold System.informed

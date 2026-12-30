@@ -208,6 +208,8 @@ def options(work):
     run(CLANG, "--target=wasm32", "-O1", "-c", source, "-o", work / "empty.o")
     (work / "globals.s").write_text(GLOBALS)
     run(CLANG, "--target=wasm32", "-mreference-types", "-mmutable-globals", "-c", work / "globals.s", "-o", work / "globals.o")
+    source.write_text("extern char __heap_end; char *end = &__heap_end, *before = &__heap_end - 8;\n")
+    run(CLANG, "--target=wasm32", "-O1", "-c", source, "-o", work / "end.o")
     common = ["--no-entry", "--allow-undefined", "--export-dynamic"]
     pic = ["--experimental-pic", work / "pic.o"]
     cases = (
@@ -218,6 +220,8 @@ def options(work):
         ["--import-memory=here,store", "--import-memory", work / "main.o"], ["--import-memory", "--import-memory=here,store", work / "main.o"],
         ["--export-memory=store", "--export-memory", work / "main.o"], ["--export-memory", "--export-memory=store", work / "main.o"],
         ["--initial-memory=0", work / "main.o"], ["--initial-memory=1048576", "--initial-memory=0", work / "main.o"],
+        # As an address, the end of this memory is 0.
+        [f"--initial-memory={1 << 32}", "--export=__heap_end", "--export=end", "--export=before", work / "end.o"],
         ["--export=number", "--export=get", work / "globals.o"])
     for i, case in enumerate(cases):
         spaces = {}
@@ -362,6 +366,66 @@ def twice(work):
                 # wasm-ld gives each name a table entry.
                 if (found := verdict(output, args)) != "right" and (linker != "lld" or pic):
                     ERRORS.append(f"{linker}, two names of an import {args}: {found}")
+
+
+# Code with a table of its own, which comes before the table of functions.
+TABLED = """
+	.tabletype mine, funcref
+	.globl mine
+mine:
+	.globl f
+	.type f,@function
+f:
+	.functype f () -> (i32)
+	i32.const 7
+	end_function
+	.globl _start
+	.type _start,@function
+_start:
+	.functype _start () -> ()
+	i32.const 0
+	table.get mine
+	drop
+	i32.const f
+	call_indirect __indirect_function_table, () -> (i32)
+	drop
+	end_function
+	.tabletype __indirect_function_table, funcref
+"""
+
+
+def tabled(work):
+    """Files without tables leave the table of functions where it is. An old file that imports it needs it first."""
+    (work / "own.s").write_text(TABLED)
+    (work / "data.c").write_text("int value = 5;")
+    (work / "old.c").write_text("static int g(void) { return 3; } int (*pointer)(void) = g;")
+    for source in "own.s", "data.c", "old.c":
+        run(CLANG, "--target=wasm32", *(["-mreference-types"] if source == "own.s" else []), "-c", work / source, "-o", (work / source).with_suffix(".o"))
+    own, data, old = (work / name for name in ("own.o", "data.o", "old.o"))
+    for linker, path in ALL.items():
+        output = work / f"{linker}.wasm"
+        for files in ([own, data], [own, old], [old, data, own]):
+            run(path, *files, "-o", output)
+            if (found := verdict(output, files)) != "right":
+                ERRORS.append(f"{linker}, a table before that of functions, {files}: {found}")
+        # Nothing refers to the old file, so only the table can be wrong. The Lean linker always has that of functions first.
+        run(path, own, data, "-o", output)
+        if linker != "lean" and "function addresses in table 0" not in (found := verdict(output, [own, data, old])):
+            ERRORS.append(f"{linker}, an old file with another table 0: {found}")
+    # `look` returns the size of table 0 of its file, by number. Nothing says so but the file, which every linker refuses.
+    part = lambda id_, contents: bytes([id_, len(contents)]) + contents
+    text = lambda name: bytes([len(name)]) + name
+    look = work / "look.o"
+    look.write_bytes(b"\0asm\1\0\0\0" + part(1, b"\1\x60\0\1\x7f") + part(3, b"\1\0") + part(4, b"\1\x70\0\3") + part(10, b"\1\5\0\xfc\x10\0\x0b")
+                     + part(0, text(b"linking") + b"\2" + part(8, b"\1\0\0\0" + text(b"look"))))
+    args = [look, "--no-entry", "--export=look"]
+    for linker, path in ALL.items():
+        if subprocess.run([path, *args, "-o", work / "look.wasm"], capture_output=True).returncode == 0:
+            ERRORS.append(f"{linker} links a table without a symbol")
+    # A module with a table of that size is as wrong.
+    run(LINKERS["bald"], own, data, "-o", work / "look.wasm")
+    if "a table has no symbol" not in (found := verdict(work / "look.wasm", args)):
+        ERRORS.append(f"a table without a symbol: {found}")
 
 
 DESCRIBED = """
@@ -581,6 +645,8 @@ def main():
         mentions(root / "mentions")
         (root / "twice").mkdir()
         twice(root / "twice")
+        (root / "tabled").mkdir()
+        tabled(root / "tabled")
         (root / "described").mkdir()
         described(root / "described")
         (root / "numbered").mkdir()

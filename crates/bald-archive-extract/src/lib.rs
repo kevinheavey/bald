@@ -59,7 +59,11 @@ pub struct IdState {
 /// The state of some IDs next to each other, by their place among them.
 pub struct Part<'s>(&'s mut [u8]);
 
-impl Part<'_> {
+impl<'s> Part<'s> {
+    /// A piece of [`IdState::first`].
+    pub fn new(bits: &'s mut [u8]) -> Self {
+        Self(bits)
+    }
     pub fn is_defined(&self, at: usize) -> bool {
         self.0[at] & DEFINED != 0
     }
@@ -129,10 +133,10 @@ impl IdState {
             self.bits.resize(symbol_count, 0);
         }
     }
-    /// The state of the first `symbol_count` IDs, `width` of them at a time:
+    /// The state of the first `symbol_count` IDs, to be cut into [`Part`]s:
     /// what happens to one ID never depends on another.
-    pub fn parts(&mut self, width: usize, symbol_count: usize) -> impl Iterator<Item = Part<'_>> {
-        self.bits[..symbol_count].chunks_mut(width).map(Part)
+    pub fn first(&mut self, symbol_count: usize) -> &mut [u8] {
+        &mut self.bits[..symbol_count]
     }
 
     /// Remember an archive claim not satisfied by its selected payload.

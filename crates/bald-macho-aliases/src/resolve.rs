@@ -1,4 +1,4 @@
-use crate::settle::{Meanings, Waiting, settle};
+use crate::settle::{Meanings, Parked, settle};
 use anyhow::{Result, bail};
 use bald_macho_core::Def;
 use bald_macho_ids::DylibOrdinal;
@@ -62,20 +62,6 @@ impl Meanings<NameId> for Found<'_> {
             return false;
         }
         true
-    }
-}
-
-#[derive(Default)]
-struct Parked(NameMap<Vec<usize>>);
-
-impl Waiting<NameId> for Parked {
-    fn wait(&mut self, real: NameId, alias: usize) {
-        self.0.entry(real).or_default().push(alias);
-    }
-    fn resume(&mut self, name: NameId, queue: &mut Vec<usize>) {
-        if let Some(aliases) = self.0.remove(&name) {
-            queue.extend(aliases);
-        }
     }
 }
 

@@ -177,12 +177,62 @@ include = ["bald_pe_write_plan::_", "bald_pe_write_types::_"]
 cases = "PlacementCases"
 modules = { Straight = [], PartialLoop = [], EachMut = [], PeMoves = ["shift_ok", "join_ok"] }
 
+# The ELF catalog has the rest of this crate, which the sort by few keys builds on.
+[bucket-sort]
+roots = ["crate::few::sort_by_few", "crate::scatter", "crate::_::place"]
+opaque = ["crate::place"]
+functions = ["rayon_core.current_num_threads"]
+parallel = true
+cases = "SortFewCases"
+modules = { Straight = [], LoopRounds = [], ScatterSlots = [], SortedLists = [], SortScatter = [], PartialLoop = [], SortFew = ["find_ok", "distinct_ok", "ranks_ok", "spread_ok", "gather_ok", "sort_by_few_ok", "sort_by_few_stable"] }
+
+[bucket-sort.models]
+"core.slice.Slice.last" = "fun s => ok s.val.getLast?"
+"alloc.vec.into_iter.IntoIter.Insts.CoreIterTraitsIteratorIterator.fold" = "fail"
+"U8.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from" = "fun x => ok (if h : x.val < 2 ^ 8 then .Ok (UScalar.ofNatCore x.val h) else .Err ())"
+"core.slice.Slice.is_sorted" = """
+fun s => go s.val
+where
+  go : List T → Result Bool
+  | a :: b :: rest => do
+    let found ← cmpPartialOrdInst.partial_cmp a b
+    if found = some .lt ∨ found = some .eq then go (b :: rest) else ok false
+  | _ => ok true"""
+"core.mem.maybe_uninit.MaybeUninit" = "Option T"
+"core.mem.maybe_uninit.MaybeUninit.write" = "fun _ x => ok (x, some)"
+"bald_parallel_write.UninitVec" = "Slice (Option T)"
+"bald_parallel_write.UninitVec.new" = "fun n => ok (.from (List.replicate n.val none) (by simp; scalar_tac))"
+"bald_parallel_write.UninitVec.slots_mut" = "fun v => ok (v, id)"
+"bald_parallel_write.UninitVec.assume_init" = "fun v => if v.val.all (·.isSome) then ok ⟨.from (v.val.filterMap id) (Nat.le_trans (List.length_filterMap_le _ _) v.property)⟩ else fail .undef"
+# The writer says which item each slot holds after the join, so a write returns only if no other one replaces it.
+"bald_parallel_write.SharedInit" = "Std.Usize → T → Bool"
+"bald_parallel_write.SharedInit.write" = "fun final slot x => if final slot x then ok () else fail .undef"
+# The items after the join: each row has placed its own chunk.
+"place" = """
+fun _ items chunk positioned => bald_par.settled fun r =>
+    r.1.val.length = items.val.length ∧ r.2.val.length = positioned.val.length ∧
+      ∀ (p : Nat) (part : Slice T) (row : Plan B), (bald_par.pieces chunk.val items)[p]? = some part → positioned.val[p]? = some row →
+        ∃ after, r.2.val[p]? = some after ∧
+          PositionedRow.place BucketIdInst coremarkerCopyInst row part (fun slot x => @decide _ (Classical.propDecidable (r.1.val[slot.val]? = some x))) =
+            ok (after, fun slot x => @decide _ (Classical.propDecidable (r.1.val[slot.val]? = some x)))"""
+
 [pe-section-order]
-roots = ["crate::name_key", "crate::key_order", "crate::import_key::import_key"]
+uses = ["bucket-sort"]
+roots = ["crate::name_key", "crate::sort_names", "crate::import_key::import_key"]
+include = ["bald_pe_write_types::_"]
+parallel = true
 cases = "PeNameCases"
-modules = { Straight = [], StubBytes = [], PeNameOrder = ["key_order_ok", "crt_order_ok"], PartialLoop = [], ParseRun = [], PeImportKey = ["key_ok", "together"] }
+modules = { Straight = [], StubBytes = [], PeNameOrder = ["beyond_ok"], StableLists = ["sorted_append", "sorted_again"], PartialLoop = [], PeNameSort = ["sort_group_ok", "sort_groups_ok", "sort_names_ok", "names_ordered"], PeNameFew = ["few_ok"], ParseRun = [], PeImportKey = ["key_ok", "together"] }
 
 [pe-section-order.models]
+# What a stable sort returns, or nothing: `few_ok` proves it about the function itself.
+"bald_bucket_sort.few.sort_by_few" = "fun par values key => bald_par.settled fun r => ∀ v, r = some v → bald_par.sort.stable (bald_par.sort.keyed corecmpOrdInst coreopsfunctionFnT2TupleShared0TKInst key) values = ok v.slice"
+"core.option.Option.Insts.CoreCmpEq.assert_fields_are_eq" = "fun _ => ok ()"
+"core.option.Option.Insts.CoreCmpOrd.cmp" = "fun a b => match a, b with | none, none => ok .eq | none, some _ => ok .lt | some _, none => ok .gt | some a, some b => cmpOrdInst.cmp a b"
+"core.option.Option.unwrap_or_else" = "fun x f => match x with | some x => ok x | none => opsfunctionFnOnceFTupleTInst.call_once f ()"
+"Slice.Insts.CoreCmpPartialOrdSlice.partial_cmp" = "fun a b => do let first ← (a.val.zip b.val).foldlM (fun (known : Option Ordering) (p : T × T) => if known = some .eq then cmpPartialOrdInst.partial_cmp p.1 p.2 else ok known) (some .eq); ok (if first = some .eq then some (compare a.val.length b.val.length) else first)"
+"Shared0A.Insts.CoreCmpOrd.cmp" = "fun a b => OrdInst.cmp a b"
+"bald_pe_write_types.OutputSectionId" = "arbitrary"
 "core.cmp.Ordering.Insts.CoreCmpPartialEqOrdering.eq" = "fun a b => ok (decide (a = b))"
 "Slice.Insts.CoreCmpOrd.cmp" = "fun s t => (List.zip s.val t.val).foldr (fun (p : T × T) rest => do let o ← cmpOrdInst.cmp p.1 p.2; if o = Ordering.eq then rest else ok o) (ok (compare s.val.length t.val.length))"
 
@@ -372,17 +422,6 @@ shared = true
 cases = "GnuReachCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], GnuReach = ["overflows_exact", "relative_exact"] }
 
-# What a relocation's symbol leads to, by the tables of the layout.
-[pe-resolve-target]
-roots = ["crate::resolve_name", "crate::resolve_target", "crate::guard::search"]
-include = ["bald_pe_write_plan::Def", "bald_pe_write_plan::InputSource", "bald_pe_write_types::RelocTarget", "bald_pe_write_types::_::image", "bald_pe_write_types::_::absolute_value", "bald_pe_write_types::_::placeholder", "bald_pe_write_types::_::absolute", "bald_pe_write_types::TargetKind", "bald_pe_write_types::OutputSectionId", "bald_coff_types::Symbol", "bald_coff_types::SymbolId", "bald_coff_types::_::index", "bald_coff_types::_::get", "bald_coff_types::ObjectHeader", "bald_coff_types::SectionHeader", "bald_coff_types::IMAGE_FILE_MACHINE_AMD64", "bald_coff_types::IMAGE_SCN_LNK_REMOVE", "bald_coff_types::IMAGE_SCN_LNK_INFO", "bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL", "bald_coff_types::IMAGE_SYM_CLASS_SECTION", "bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL", "bald_coff_types::IMAGE_SYM_ABSOLUTE", "bald_coff::CoffObject", "bald_pe_local_rvas::Locals", "bald_pe_local_rvas::_::in_image", "bald_pe_local_rvas::_::placed", "bald_pe_local_rvas::_::get", "bald_pe_local_rvas::value", "bald_pe_write_plan::NO_RVA", "bald_pe_write_types::Placement", "bald_pe_write_plan::Placement", "bald_pe_write_types::Disposition", "bald_pe_write_plan::Disposition", "bald_pe_write_plan::_::dropped", "bald_pe_write_plan::_::eq", "bald_pe_write_plan::_::discarded", "bald_pe_write_types::_::index"]
-labels = true
-arbitrary = true
-cases = "ResolveNameCases"
-models = { "Usize.Insts.CoreConvertTryFromI32TryFromIntError.try_from" = "fun x => ok (if h : 0 ≤ x.val then .Ok (UScalar.ofNatCore x.val.toNat (by have := x.hBounds; scalar_tac)) else .Err ())" }
-opaque = ["crate::discarded_symbol", "crate::dropped_local", "crate::listed", "crate::fallback_dropped"]
-modules = { Straight = [], PartialLoop = [], ResolveName = ["name_finds"], ResolvePeTarget = ["in_image_ok", "target_from"], ResolveMeant = ["target_right"], GuardSearch = ["search_finds", "search_right"] }
-
 [pe-write-types]
 roots = ["crate::characteristics::ExtendedCharacteristics::set", "crate::characteristics::ExtendedCharacteristics::accepts_function_padding", "crate::characteristics::ExtendedCharacteristics::encoded"]
 cases = "ExtendedBitsCases"
@@ -515,17 +554,18 @@ PeFieldPut = ["put_stored"]
 PeFieldMeant = ["computed", "moves"]
 
 [pe-image-relocations]
-roots = ["crate::relocations::Pairs::find", "crate::relocations::Pairs::insert", "crate::relocations::Slots::start", "crate::relocations::section_fields", "bald_pe_image_section_layout::next_section_number", "bald_pe_relocation_routing::absolute_section_number"]
-include = ["bald_input_origin::Origin", "bald_pe_relocation_routing::target_section", "bald_pe_relocation_routing::maybe_write_range_thunk", "bald_pe_write_plan::IMAGE_REL_BASED_DIR64", "bald_pe_write_reloc::apply_reloc_with_weak", "bald_pe_write_reloc::apply_reloc", "bald_pe_write_reloc::gnu_extensions::_", "bald_pe_write_reloc::apply_unresolved", "bald_pe_reloc_field::_", "bald_pe_output_field::_", "bald_aarch64_encoding::_", "bald_pe_gnu_reach::checked", "bald_pe_gnu_reach::apply_relative", "bald_coff_types::IMAGE_REL_I386_REL32", "bald_coff_types::IMAGE_REL_AMD64_ADDR32", "bald_binary_read::endian::_", "bald_pe_image_section_layout::next_section_number", "bald_pe_write_plan::Def", "bald_pe_write_plan::InputSource", "bald_pe_write_types::RelocTarget", "bald_pe_write_types::_::image", "bald_pe_write_types::_::absolute_value", "bald_pe_write_types::_::placeholder", "bald_pe_write_types::_::absolute", "bald_pe_write_types::_::unresolved", "bald_pe_write_types::_::out", "bald_pe_write_types::TargetKind", "bald_pe_write_types::OutputSectionId", "bald_coff_types::Symbol", "bald_coff_types::SymbolId", "bald_coff_types::Reloc", "bald_coff_types::_::index", "bald_coff_types::_::get", "bald_coff_types::ObjectHeader", "bald_coff::CoffObject", "bald_pe_write_types::Placement", "bald_pe_write_plan::Placement", "bald_pe_write_plan::Disposition", "bald_pe_write_types::Disposition", "bald_pe_write_plan::_::dropped", "bald_pe_write_types::_::index", "bald_pe_write_prepare::Prepared", "bald_pe_write_prepare::_::canonical", "bald_pe_write_plan::OutSec", "bald_pe_write_types::OutSec", "bald_pe_write_plan::_::number", "bald_pe_incr_refs::RelocationOptions", "bald_pe_relocation_routing::target_section", "bald_pe_relocation_routing::absolute_section_number", "bald_pe_write_reloc::section_relative", "bald_pe_gnu_reach::section_target", "bald_pe_gnu_reach::bind_unresolved", "bald_pe_gnu_reach::section_value", "bald_pe_fast_reloc::Fast", "bald_pe_fast_reloc::loaded_amd64", "bald_pe_resolve_target::DiscardedLocal", "bald_pe_resolve_target::ignored_local", "bald_pe_resolve_target::dropped_by_partial_link", "bald_pe_resolve_target::RelocTargetContext", "bald_parallel_write::SharedMut", "bald_coff_types::IMAGE_FILE_MACHINE_I386", "bald_coff_types::IMAGE_FILE_MACHINE_AMD64", "bald_coff_types::IMAGE_FILE_MACHINE_ARM64", "bald_pe_fast_reloc::fields::_", "bald_coff_types::SectionHeader", "bald_pe_write_types::InputSectionId", "bald_pe_write_types::ObjectId", "bald_pe_write_types::InputSectionRef", "bald_coff_types::IMAGE_REL_AMD64_ADDR32NB", "bald_coff_types::IMAGE_REL_AMD64_ADDR64", "bald_coff_types::IMAGE_REL_AMD64_REL32", "bald_coff_types::IMAGE_REL_AMD64_REL32_5", "bald_coff_types::IMAGE_SCN_CNT_CODE", "bald_pe_fast_reloc::apply_fast"]
+roots = ["crate::relocations::Pairs::find", "crate::relocations::Pairs::insert", "crate::relocations::Slots::start", "crate::relocations::section_fields", "bald_pe_image_section_layout::next_section_number", "bald_pe_relocation_routing::absolute_section_number", "bald_pe_resolve_target::resolve_name", "bald_pe_resolve_target::resolve_target", "bald_pe_resolve_target::guard::search"]
+include = ["bald_input_origin::Origin", "bald_pe_relocation_routing::target_section", "bald_pe_relocation_routing::maybe_write_range_thunk", "bald_pe_write_plan::IMAGE_REL_BASED_DIR64", "bald_pe_write_reloc::apply_reloc_with_weak", "bald_pe_write_reloc::apply_reloc", "bald_pe_write_reloc::gnu_extensions::_", "bald_pe_write_reloc::apply_unresolved", "bald_pe_reloc_field::_", "bald_pe_output_field::_", "bald_aarch64_encoding::_", "bald_pe_gnu_reach::checked", "bald_pe_gnu_reach::apply_relative", "bald_coff_types::IMAGE_REL_I386_REL32", "bald_coff_types::IMAGE_REL_AMD64_ADDR32", "bald_binary_read::endian::_", "bald_pe_image_section_layout::next_section_number", "bald_pe_write_plan::Def", "bald_pe_write_plan::InputSource", "bald_pe_write_types::RelocTarget", "bald_pe_write_types::_::image", "bald_pe_write_types::_::absolute_value", "bald_pe_write_types::_::placeholder", "bald_pe_write_types::_::absolute", "bald_pe_write_types::_::unresolved", "bald_pe_write_types::_::out", "bald_pe_write_types::TargetKind", "bald_pe_write_types::OutputSectionId", "bald_coff_types::Symbol", "bald_coff_types::SymbolId", "bald_coff_types::Reloc", "bald_coff_types::_::index", "bald_coff_types::_::get", "bald_coff_types::ObjectHeader", "bald_coff::CoffObject", "bald_pe_write_types::Placement", "bald_pe_write_plan::Placement", "bald_pe_write_plan::Disposition", "bald_pe_write_types::Disposition", "bald_pe_write_plan::_::dropped", "bald_pe_write_types::_::index", "bald_pe_write_prepare::Prepared", "bald_pe_write_prepare::_::canonical", "bald_pe_write_plan::OutSec", "bald_pe_write_types::OutSec", "bald_pe_write_plan::_::number", "bald_pe_incr_refs::RelocationOptions", "bald_pe_relocation_routing::target_section", "bald_pe_relocation_routing::absolute_section_number", "bald_pe_write_reloc::section_relative", "bald_pe_gnu_reach::section_target", "bald_pe_gnu_reach::bind_unresolved", "bald_pe_gnu_reach::section_value", "bald_pe_fast_reloc::Fast", "bald_pe_fast_reloc::loaded_amd64", "bald_pe_resolve_target::DiscardedLocal", "bald_pe_resolve_target::ignored_local", "bald_pe_resolve_target::dropped_by_partial_link", "bald_pe_resolve_target::RelocTargetContext", "bald_parallel_write::SharedMut", "bald_coff_types::IMAGE_FILE_MACHINE_I386", "bald_coff_types::IMAGE_FILE_MACHINE_AMD64", "bald_coff_types::IMAGE_FILE_MACHINE_ARM64", "bald_pe_fast_reloc::fields::_", "bald_coff_types::SectionHeader", "bald_pe_write_types::InputSectionId", "bald_pe_write_types::ObjectId", "bald_pe_write_types::InputSectionRef", "bald_coff_types::IMAGE_REL_AMD64_ADDR32NB", "bald_coff_types::IMAGE_REL_AMD64_ADDR64", "bald_coff_types::IMAGE_REL_AMD64_REL32", "bald_coff_types::IMAGE_REL_AMD64_REL32_5", "bald_coff_types::IMAGE_SCN_CNT_CODE", "bald_pe_fast_reloc::apply_fast", "bald_coff_types::IMAGE_SCN_LNK_REMOVE", "bald_coff_types::IMAGE_SCN_LNK_INFO", "bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL", "bald_coff_types::IMAGE_SYM_CLASS_SECTION", "bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL", "bald_coff_types::IMAGE_SYM_ABSOLUTE", "bald_pe_local_rvas::Locals", "bald_pe_local_rvas::_::in_image", "bald_pe_local_rvas::_::placed", "bald_pe_local_rvas::_::get", "bald_pe_local_rvas::value", "bald_pe_write_plan::NO_RVA", "bald_pe_write_plan::_::eq", "bald_pe_write_plan::_::discarded", "bald_pe_resolve_target::_"]
 labels = true
 arbitrary = true
-opaque = ["crate::relocations::_::without_target", "crate::relocations::_::gnu_offset", "crate::relocations::place", "crate::relocations::reach", "crate::relocations::record", "crate::relocations::unloaded_amd64", "crate::relocations::null_name"]
+opaque = ["crate::relocations::_::without_target", "crate::relocations::_::gnu_offset", "crate::relocations::place", "crate::relocations::reach", "crate::relocations::record", "crate::relocations::unloaded_amd64", "crate::relocations::null_name", "bald_pe_resolve_target::discarded_symbol", "bald_pe_resolve_target::dropped_local", "bald_pe_resolve_target::listed", "bald_pe_resolve_target::fallback_dropped"]
 shared = true
 uses = ["pe-reloc-field", "pe-fast-reloc", "pe-gnu-reach"]
-cases = "StepCacheCases"
-modules = { Straight = [], IteratorStream = [], StepCache = ["find_exact", "insert_exact", "start_exact"], SectionNumbers = ["next_exact", "absolute_exact"], ParseRun = [], PlanRun = ["plan_run"], WriteRun = ["write_run"], PeStore = [], FieldOnce = ["fast_fills", "relative_fills"], FieldWrite = ["write_fills", "aim_is", "field_fills"], FieldSteps = ["start_good", "section_did"], FieldRefused = ["refused_no"], FieldRouted = ["unrouted", "offset_small"], FieldSection = ["step_plans", "ready_of", "section_filled", "section_wrote"] }
+cases = "PeRelocationCases"
+modules = { Straight = [], IteratorStream = [], StepCache = ["find_exact", "insert_exact", "start_exact"], SectionNumbers = ["next_exact", "absolute_exact"], ParseRun = [], PlanRun = ["plan_run"], WriteRun = ["write_run"], PeStore = [], FieldOnce = ["fast_fills", "relative_fills"], FieldWrite = ["write_fills", "aim_is", "field_fills"], FieldSteps = ["start_good", "section_did"], FieldRefused = ["refused_no"], FieldRouted = ["unrouted", "offset_small"], FieldSection = ["step_plans", "ready_of", "section_filled", "section_wrote"], PartialLoop = [], ResolveName = ["name_finds"], ResolvePeTarget = ["in_image_ok", "target_from"], ResolveMeant = ["target_right"], GuardSearch = ["search_finds", "search_right"], FieldMeant = ["meant"] }
 
 [pe-image-relocations.models]
+"Usize.Insts.CoreConvertTryFromI32TryFromIntError.try_from" = "fun x => ok (if h : 0 ≤ x.val then .Ok (UScalar.ofNatCore x.val.toNat (by have := x.hBounds; scalar_tac)) else .Err ())"
 "core.result.Result.Insts.AnyhowContext.context" = "fun r c => match r with | .Ok x => ok (.Ok x) | .Err e => do let e ← extStdErrorInst.ext_context corefmtDisplayInst e c; ok (.Err e)"
 "std.collections.hash.map.HashMap.insert" = "fun m k v => do let old ← std.collections.hash.map.search (core.borrow.Borrow.Blanket K) corecmpEqInst k m.entries; ok (old, ⟨(k, v) :: m.entries⟩)"
 
@@ -562,10 +602,10 @@ cases = "ResourceCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], PeBytes = [], PeStore = [], ResourceStore = [], ResourceSteps = ["directory_step", "entry_step"], ResourceDirs = ["names_run"], ResourceTypes = ["directories_run"], ResourceFill = ["data_run", "write_reads"], ResourceRead = ["tree_read"], ResourceKeys = ["by_key_says", "order_sorts"], ResourceStrings = ["merge_joins"], ResourceKept = ["repeat_ok", "first_run"], ResourceNested = ["types_run"], ResourceMerge = ["merge_reads"], ResourceObject = ["wrap_writes", "wrap_reads"] }
 
 [pe-resources-read]
-roots = ["crate::tree::rows"]
+roots = ["crate::tree::rows", "crate::tree::data"]
 include = ["bald_binary_read::_", "bald_pe_resource_values::names::Name", "bald_pe_resource_values::names::_::clone"]
 cases = "ResourceRowCases"
-modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], ResourceStore = [], ResourceRows = ["rows_run"], ResourceMatch = ["rows_match"] }
+modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], ResourceStore = [], ResourceRows = ["rows_run"], ResourceMatch = ["rows_match"], ResourceTake = ["data_right"] }
 
 [pe-resources-read.models]
 "std.hash.random.RandomState" = "Unit"
@@ -619,15 +659,14 @@ modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts =
 # The queue in which lld-link reads files and loads library members.
 [pe-extract-queue]
 roots = ["crate::_::run", "crate::fallback_round", "crate::_::settle", "crate::_::follow_chains", "crate::fill", "crate::walk_with_optional"]
-include = ["bald_archive_extract::_", "bald_pe_names::chains::end", "bald_pe_extract_fresh::rounds::_", "bald_pe_extract_level::providers::_", "bald_pe_extract_selection::_", "bald_pe_extract_steps::_", "bald_pe_extract_types::ArchiveSymbols", "bald_pe_library_index::LibraryIndex"]
-# Several workers take many tasks at once, and a member is read from its library. A quiet round goes through few fallbacks.
-# Resuming a walk is left out, too.
-opaque = ["bald_pe_extract_fresh::rounds::_::visit_changed", "bald_pe_extract_selection::_::copy", "crate::_::take_many", "crate::_::load", "crate::restore", "crate::_::reach", "crate::_::is_late"]
+include = ["bald_archive_extract::_", "bald_pe_names::chains::end", "bald_pe_extract_fresh::_", "bald_pe_extract_level::_", "bald_pe_extract_selection::_", "bald_pe_extract_steps::_", "bald_pe_extract_types::ArchiveSymbols", "bald_pe_library_index::LibraryIndex"]
+# The table of atomic numbers has a model below. The rest is only for a walk that is resumed later.
+opaque = ["bald_pe_extract_fresh::first_places", "bald_pe_extract_selection::_::copy", "crate::checkpoint_at", "crate::restore", "crate::_::reach", "crate::_::is_late"]
 labels = true
 arbitrary = true
 parallel = true
 cases = "PeQueueCases"
-modules = { Straight = [], PeQueue = ["drains_same"], PeQueueNames = [], PartialLoop = [], PeQueueProvide = ["provide_ok"], PeQueueSteps = ["reference_ok"], PeQueueFile = ["parse_ok"], PeQueueSorted = ["offers_sorted"], PeQueueLibrary = ["read_library_ok"], PeQueueRun = ["begin_ok", "run_ok"], PeQueueAsked = [], PeQueueRounds = ["round_ok"], PeQueueSettle = ["order_ok", "rounds_ok"], PeQueueChains = ["end_ok", "chain_ok", "follow_ok"], PeQueueFill = ["fill_ok"], PeQueueWalk = ["walk_ok"], PeQueueParts = ["runs_same"], PeQueueOrder = [], PeQueueJoin = ["rounds_same", "selects_same"] }
+modules = { PeQueue = ["drains_same"], PeLevel = [], PeQueueNames = [], Straight = [], PartialLoop = [], ForLoops = [], PeQueuePart = ["go_ok"], CountSort = [], PeQueueList = [], PeQueueSplit = [], PeQueuePieces = [], PeLevelTurns = [], PeQueueTake = ["join_ok"], PeQueueProvide = ["provide_ok"], PeQueueSteps = ["reference_ok"], PeQueueGive = ["provide_part_ok", "provide_all_ok"], PeQueueFirsts = [], PeQueueFile = ["parse_ok"], PeQueueSorted = ["offers_sorted"], PeQueueLibrary = ["read_library_ok"], PeQueueMember = ["begin_ok"], PeQueueMany = [], PeQueueNews = [], PeQueueSeveral = ["files_many", "members_many"], PeQueueGroup = ["of_ok", "cut_ok"], PeQueueLevel = [], PeQueueTurns = ["take_turns_ok"], PeQueueSupplied = [], PeQueueMembers = ["take_run_ok"], PeQueueObjects = ["take_objects_ok"], PeQueuePlaces = [], PeQueueNear = ["earlier_ok"], PeQueueLarge = ["entries_ok", "member_ok"], PeQueueShelves = ["queue_fetches_ok"], PeQueueTogether = ["read_libraries_ok"], PeQueueLibraries = ["take_many_ok"], PeQueueRun = ["run_ok"], PeRounds = [], PeQueueQuiet = ["next_ok"], PeQueueAsked = [], PeQueueRounds = ["round_ok"], PeQueueSettle = ["order_ok", "rounds_ok"], PeQueueChains = ["end_ok", "chain_ok", "follow_ok"], PeQueueFill = ["fill_ok"], PeQueueAhead = ["of_object_ok", "ahead_ok"], PeQueueWalk = ["walk_ok"], PeQueueParts = ["runs_same"], PeQueueOrder = [], PeQueueJoin = ["rounds_same", "selects_same"], PeQueueCases = [], PeQueueWitness = ["all_hold"] }
 
 [pe-extract-queue.models]
 "Slice.Insts.CoreCmpOrd.cmp" = """
@@ -657,6 +696,66 @@ fun q r => do
   let last := match last with | .Included x => x.val+1 | .Excluded x => x.val | .Unbounded => q.length
   if first ≤ last ∧ last ≤ q.length then ok ((q.take last).drop first) else fail .panic"""
 "alloc.collections.vec_deque.iter.Iter" = "List T"
+# The workers share a table of atomic numbers and leave the least for each ID (`fetch_min`). This goes through all items in order.
+"bald_pe_extract_fresh.first_places" = """
+fun _ lists count id open_ => do
+  let first ← go id open_ 0 (lists.val.flatMap (·.val)) (List.replicate count.val 4294967295#u32)
+  bald_par.vec first
+where
+  go (id : T1) (open_ : T2) (n : Nat) : List T → List Std.U32 → Result (List Std.U32)
+  | [], first => ok first
+  | x :: xs, first => do
+    let i ← coreopsfunctionFnT1TupleShared0TUsizeInst.call id x
+    match first[i.val]? with
+    | none => fail .panic
+    | some old =>
+      let new ← if old = 4294967295#u32 then do
+          let free ← coreopsfunctionFnT2TupleUsizeBoolInst.call open_ i
+          if !free then ok old else if n < 4294967295 then UScalar.tryMk .U32 n else fail .panic
+        else ok old
+      go id open_ (n+1) xs (first.set i.val new)"""
+# The items of a set in order.
+"alloc.collections.btree.set.BTreeSet" = "List T"
+"alloc.collections.btree.set.BTreeSetTGlobal.new" = "ok []"
+"alloc.collections.btree.set.BTreeSet.pop_first" = "fun s => ok (s.head?, s.tail)"
+"alloc.collections.btree.set.BTreeSet.insert" = """
+fun s x => go x s
+where
+  go (x : T) : List T → Result (Bool × List T)
+  | [] => ok (true, [x])
+  | y :: ys => do
+    let order ← corecmpOrdInst.cmp x y
+    if order = .lt then ok (true, x :: y :: ys)
+    else if order = .eq then ok (false, y :: ys)
+    else
+      let (new, zs) ← go x ys
+      ok (new, y :: zs)"""
+"alloc.collections.vec_deque.VecDeque.get" = "fun q i => ok q[i.val]?"
+"alloc.collections.vec_deque.VecDeque.front" = "fun q => ok q.head?"
+# What is drained goes away at once.
+"alloc.collections.vec_deque.drain.Drain" = "Unit"
+"alloc.collections.vec_deque.VecDeque.drain" = """
+fun q r => do
+  let first ← coreopsrangeRangeBoundsRUsizeInst.start_bound r
+  let last ← coreopsrangeRangeBoundsRUsizeInst.end_bound r
+  let first := match first with | .Included x => x.val | .Excluded x => x.val+1 | .Unbounded => 0
+  let last := match last with | .Included x => x.val+1 | .Excluded x => x.val | .Unbounded => q.length
+  if first ≤ last ∧ last ≤ q.length then ok ((), q.take first ++ q.drop last) else fail .panic"""
+"SharedAVecDeque.Insts.CoreIterTraitsCollectIntoIteratorSharedATIter.into_iter" = "fun q => ok q"
+"alloc.collections.vec_deque.VecDeque.iter" = "fun q => ok q"
+"std.collections.hash.set.HashSet.remove" = """
+fun s x => do
+  let found ← std.collections.hash.set.search coreborrowBorrowInst corecmpEqInst1 x s.keys
+  let keys ← go x s.keys
+  ok (found, ⟨keys⟩)
+where
+  go (x : Q) : List T → Result (List T)
+  | [] => ok []
+  | y :: ys => do
+    let z ← coreborrowBorrowInst.borrow y
+    let same ← corecmpEqInst1.partialEqInst.eq z x
+    let rest ← go x ys
+    ok (if same then rest else y :: rest)"""
 "alloc.collections.vec_deque.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.next" = "fun q => ok (q.head?, q.tail)"
 "alloc.rcs.arc.Arc.Insts.CoreCmpOrd.cmp" = "fun a b => corecmpOrdInst.cmp a b"
 "core.mem.take" = "fun x => do let fresh ← defaultDefaultInst.default; ok (x, fresh)"

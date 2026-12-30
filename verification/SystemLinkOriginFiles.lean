@@ -153,7 +153,7 @@ theorem searched_objects {o : Options} {inputs files : List Input} (h : Searched
 
 theorem resolve_come {o : Options} {inputs : List Input} {r : Resolved} {s : Option Scripted.Source}
     (ok : resolve o (supplied o inputs) = .ok (r,s)) : AllCome o.machine ((supplied o inputs).flatMap Input.objects) r.files := by
-  obtain ⟨files,c,es,searched,chosen,eq⟩ := resolve_chooses ok
+  obtain ⟨_,files,c,es,searched,chosen,eq⟩ := resolve_chooses ok
   obtain ⟨log,noted,_⟩ := Request.collect_noted (request o) c
   have files := finish_files (request o) ((request o).collect c)
   rw [← eq,noted.same.1] at files

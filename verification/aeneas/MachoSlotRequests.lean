@@ -54,8 +54,9 @@ theorem encoded_is {par : bald_par.Par} {input : DyldInput} {text q} {binds : Li
     match fixups with
     | .Chained r => ∃ v planned, plan_chained par v q.rebases input.image.layout text input.image.base = ok planned ∧ (∀ x, r = .Ok x → planned = .Ok x.planned) ∧
         q.rebases.val.map (slidePointer s now)++v.val.map (bindPointer s) = (requests s q.rebases.val binds q.weak_binds.val).chained now weak
-    | .Classic r b w => ∃ rs bs ws width, bald_macho_dyld.encode_rebase_for_width rs width = ok (.Ok r) ∧ bald_macho_dyld.encode_bind bs = ok (.Ok b) ∧
-        bald_macho_dyld.encode_weak_bind ws input.context.strong_overrides = ok (.Ok w) ∧
+    | .Classic r b w => ∃ rs bs ws width, (∀ r ∈ rs.val, r ∈ q.rebases.val ∨ ∃ w ∈ q.weak_binds.val, r = asRebase w) ∧ bs.val = binds ∧
+        (∀ r ∈ ws.val, r ∈ q.weak_binds.val ∨ ∃ b ∈ binds, r = asWeak b) ∧ (bald_macho_core.Arch.is_64 input.mode.arch = ok true → width = .Bits64) ∧ bald_macho_finish_dyld.bald_macho_dyld.encode_rebase_for_width rs width = ok (.Ok r) ∧ bald_macho_finish_dyld.bald_macho_dyld.encode_bind bs = ok (.Ok b) ∧
+        bald_macho_finish_dyld.bald_macho_dyld.encode_weak_bind ws input.context.strong_overrides = ok (.Ok w) ∧
         rs.val.map (slidePointer s now)++bs.val.map (bindPointer s)++ws.val.map (weakPointer s) = (requests s q.rebases.val binds q.weak_binds.val).classic now weak := by
   cases fixups with
   | Chained r =>
@@ -69,7 +70,14 @@ theorem encoded_is {par : bald_par.Par} {input : DyldInput} {text q} {binds : Li
     · simp only [Function.comp_apply,bindPointer,asBind,everywhere_is,sharedOf]
   | Classic r b w =>
     obtain ⟨_,rs,bs,ws,width,e1,e2,e3,rest⟩ := h
-    refine ⟨rs,bs,ws,width,rest.1,rest.2.1,rest.2.2,?_⟩
+    refine ⟨rs,bs,ws,width,fun r m => ?_,e2,fun r m => ?_,rest.1,rest.2.1,rest.2.2.1,rest.2.2.2,?_⟩
+    · rw [e1,pie] at m
+      simpa [eq_comm] using m
+    · rw [e3] at m
+      rcases List.mem_append.mp m with m | m
+      · exact .inl m
+      · obtain ⟨b,there,rfl⟩ := List.mem_map.mp m
+        exact .inr ⟨b,(List.mem_filter.mp there).1,rfl⟩
     rw [e1,e2,e3,pie]
     simp only [Requests.classic,requests,List.map_append,List.map_map,Bool.false_eq_true,ite_false,List.append_assoc,List.filter_map]
     refine congrArg₂ (·++·) rfl (congrArg₂ (·++·) rfl (congrArg₂ (·++·) rfl (congrArg₂ (·++·) rfl ?_)))

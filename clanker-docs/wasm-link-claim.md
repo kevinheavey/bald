@@ -62,7 +62,14 @@ wasm64, from object files, archives, shared libraries and stub libraries. `Link.
   doesn't count, as it need not know the type. An undefined function is imported with the type of a file that calls it (`Link.callers`).
   Under `--wrap`, a definition counts for its own name and for the one that references to it go to.
 - Files that import one name from different modules or under different names.
-- In a module that a loader places, a hidden name that nothing defines.
+- In a module that a loader places, a hidden name that nothing defines. With `--unresolved-symbols=import-dynamic` at a fixed address, a hidden function:
+  Bald and LLD import it and use its own table entry as the address, and the claim wants the loader's.
+- Data that one file takes for thread-local and another doesn't (`Link.disputed`). Bald refuses these links, and LLD and the Lean linker go by the definition.
+- A symbol marked as thread-local that is a function or in an ordinary segment (`Link.mismarked`). `@TLSREL` and `@GOT@TLS` in assembly do that. Bald and LLD then
+  export the address without `__tls_base`, and with threads they add that to the address in a global.
+- In a module at a fixed address, a pointer that counts from its own place (R_WASM_MEMORY_ADDR_LOCREL_I32) to what has no fixed distance from it
+  (`Link.stretched`): data that a loader supplies, for which Bald and LLD store 0, or a thread-local variable in shared memory, of which each thread has a copy.
+  The Lean linker refuses both.
 - Code that names a data or element segment by its number (`memory.init`, `data.drop`, `table.init`, `elem.drop`), in a file that is linked. No relocation type is for
   these numbers, so compilers don't write such code, and `Related` below holds for none of it. Bald changes the numbers with the segments, and `Contents` allows no
   change outside of relocated fields. On 2026-12-29, two assembly files with a passive segment each gave a valid module from Bald, in which one number had become 1.
@@ -79,6 +86,7 @@ Measured on 2026-12-29 with LLD 23.1.5, Bald and the Lean linker:
 | [The corpus](link-wasm.md#programs): C, C++, Rust, threads, shared modules and components, 80 modules for each linker | 79 right for all three, one outside (`c-mismatch`, made for it) |
 | 1,200 random links of `wasm_link_claim.py`, with archives, weak names, COMDAT groups and constructors | 963 right for all three, 237 refused by all three |
 | Links that `wasm_link_meaning.py`, `wasm_link_basic.py`, `wasm_link_exceptions.py` and `wasm_link_shared.py` make | All of Bald's right, with incremental relinks |
+| 1,512 links of `wasm_link_fields.py` with one relocated field each, of all types against all kinds of symbol, on 2026-12-30 | 281 of Bald's right, 4 outside, 1,142 refused. For 85 the checker finds no numbers for the Lean linker's module either, or the module doesn't say what `__tls_base` is |
 | 300 links of `difftest-wasm-resolution.py`, whose files contradict each other on purpose, with native code only | 292 outside |
 
 In all of these the object files and archive members that were linked are valid. `Related` holds for them too, and for all 21,751 functions of wasi-libc, libc++, Clang's
@@ -491,14 +499,31 @@ the module's own globals and tags the numbers after the imports and the linker's
 The list of functions with entries is made by `Entries::add` alone, and `add_ok` says that it has each function once. So a function has one address, also if it is
 imported under two names, where wasm-ld gives each name an entry (see [PARITY](../crates/bald-wasm/PARITY.md)).
 
+Code for a loader reads addresses from globals. `AddressGlobals::add` alone gives a symbol such a global, unless a loader supplies one. In
+[WasmOwnAddresses](../verification/aeneas/WasmOwnAddresses.lean), `address_ok` says that the module's own follow each other from the first number on, and
+`Homes.apart` that two symbols share one only if they are the same missing thing: undefined, with one kind, name and value. The writer makes one global for
+each symbol in the list `own`, in its order (`addresses_exact` in [WasmGlobalsAddress](../verification/aeneas/WasmGlobalsAddress.lean)), so each number leads to its global.
+
 Given, but not proved yet: each global and tag is in its list once.
+
+### The numbers of symbols
+
+All numbers of symbols go into one table, `SymbolValues`. [WasmSymbolMap](../verification/aeneas/WasmSymbolMap.lean) says that it is a map: `get` finds what was last stored for a symbol
+(`get_ok`), and `insert` changes no other one (`insert_ok`). That holds for all 64-bit numbers, though the largest one also stands for no number.
 
 ### Which numbers tables have
 
 `define` in [WasmTablePlaces](../verification/aeneas/WasmTablePlaces.lean) numbers the tables that objects define. `define_ok` says that each has one number, after those of the
 imports and of the table of functions if that comes first. `Placed.distinct` says that two symbols have one number only if they name one table.
 
-Given, but not proved yet: `Tables::layout` numbers imported tables with `intern`, like other imports. The table of functions is first, last or imported.
+`define_imports` numbers the tables that objects import. `imports_ok` in [WasmTableImports](../verification/aeneas/WasmTableImports.lean) says that all references to one
+symbol have one number. It is the place of an import with the module, the name and the type that the first reference asks for. Two imports with all of these the same have one
+place (`Numbered.shapes`). Later references must agree on the kind of elements and the width, but not on the limits, as in wasm-ld.
+
+An old object calls through table 0 without a relocation, so that must be the table of functions. `old_ok` in [WasmTableOld](../verification/aeneas/WasmTableOld.lean) says that
+a link has no object that imports this table without a symbol for any table, unless the table of functions is table 0. The reader refuses other imported tables without a symbol.
+
+Given, but not proved yet: `Tables::layout` gives the table of functions the place that `indirect` says, and no other table has that.
 
 ### Where Bald places data
 
@@ -525,6 +550,8 @@ Given, but not proved yet: every segment in the list exists and has an alignment
 [WasmEdges](../verification/aeneas/WasmEdges.lean) says that the stack is at the start of memory or behind the data (`stack_ok`), and that the heap starts behind the stack,
 the data and the room that is kept for more data (`heap_ok`). [WasmNamedEdges](../verification/aeneas/WasmNamedEdges.lean) says which address each of the linker's own names
 stands for (`edges_ok`). If memory is full to its last address, then the heap starts at 0, and `edges_ok` doesn't cover that.
+`sizes_named` in [LimitClaim](../verification/aeneas/LimitClaim.lean) gives what the claim asks of `__heap_end` and `__wasm_first_page_end`. As an address, the end of 4 GiB is 0:
+wasm-ld and Bald say so, and the claim did not until 2026-12-30.
 
 `Laid.marks` in [WasmLinkNumbered](../verification/WasmLinkNumbered.lean) derives `marks` of `Numbers` from this, without Rust. `__rodata_start` and
 `__rodata_end` depend on the data.
@@ -558,16 +585,31 @@ of them can come from the proof of one function of Bald:
 
 | In `Given` | Where it comes from |
 | --- | --- |
-| `items`: two globals, tables or tags never have one number | `numbered_ok`, and `Placed.distinct` for tables, as each item is in its list once (see `kept`) |
+| `items`: two globals, tables or tags never have one number | `Lists.items` in [WasmLinkCounted](../verification/WasmLinkCounted.lean), as `numbered_ok` gives places in a list, and `Placed.distinct` says it of tables |
 | `slots`: nor do two functions have one table entry | `slots_ok` and `add_ok`: an entry goes by the function's number, and no two numbers have one. [WasmLinkSlots](../verification/WasmLinkSlots.lean) concludes this (`Entered.apart`), if functions have different numbers. It also gives stream 135 the entry that a field holds (`Records.Reads.entry`), for functions that no loader replaces |
 | `placing`, `above`, `flag`, `data`: segments are in order, each at its address | `segments_ok`. Left: `flag`, and that the table of addresses is the one that `Assigned` reads |
 | `string`: a string is in its segment, or in the pool of that | `pools_ok` and `address_ok` |
 | `segment`: sizes and alignments are those of the file | The reader. Bald merges only strings without an alignment (`Object::mergeable`) |
 | `stack` | `stack_ok` |
-| `kept`, `live`: exactly what is kept has a number | Left. Each list of kept items is made once and has an item once ([MarkEnd](../verification/aeneas/MarkEnd.lean), [RaggedOrder](../verification/aeneas/RaggedOrder.lean)) |
-| `table`, `low` | Left. The first is about old objects without table symbols, the second about `--global-base` and `--table-base` |
+| `kept`, `live`: exactly what is kept has a number | `Lists.kept` has it for functions, globals, tables and tags, if their lists have what the walk marked. Left: that they do, data, addresses, imports and the linker's own names. Each list of kept items is made once and has an item once ([MarkEnd](../verification/aeneas/MarkEnd.lean), [RaggedOrder](../verification/aeneas/RaggedOrder.lean)) |
+| `table`, `low` | `old_ok` is about old objects without table symbols. Left: `low`, which is about `--global-base` and `--table-base` |
 
 The names of places are apart from that: `Named`, which `edges_ok` gives.
+
+### From startup code to the stage
+
+[WasmLinkStarted](../verification/WasmLinkStarted.lean) proves stage `Starting` from what the start function, the relocator and `__wasm_init_tls` do, which is proved of
+[bald-wasm-runtime](../crates/bald-wasm-runtime/src/runtime.rs). `starting_shared` is for memory that threads share, and `starting_alone` for all other modules. Bald owes this,
+which is about the numbers that its writers get:
+
+| Left | What it says | What there is |
+| --- | --- | --- |
+| `Block.Ready`, `Laid`, `Block.Copies` | The pieces of memory and the block of thread-locals are those of the module's data, one after another | `segments_ok` and `join_ok` place them. Left: that `image::append` numbers and passes them so |
+| `Home.Loaded`, `Opens`, `Relocates`, `Quiet` | The start function sets only globals of the linker's own, and the relocator stores where the files have addresses | `opens_sets`. Left: that the lists of `image::append` are these |
+| `start`, `code` | The start function, and what it calls, are at the numbers that others have for them | `number_ok` numbers them. `inlined_two` joins two of them |
+| `Owned.names` | The other names of the linker's own | Constructors (`call_constructors_made`), globals (`made_ok`), the size of memory (`sizes_named`), bounds of sections (`Run.walk`, `encloses_strings`). Left: `__dso_handle`, `__heap_base`, and that there are no others |
+| `Owned.commands` | Wrapped commands | `command_made`, given its numbers |
+| `Owned.written`, `Owned.block` | An imported memory is written as a whole, and thread-locals are in the block | `written_ok` and `block_ok` |
 
 ## What is assumed
 

@@ -769,18 +769,60 @@ def Searched (o : Options) (inputs files : List Input) : Prop :=
   if o.lazy then files.Sublist (((supplied o inputs).flatMap Lazy.flatten).map fun | .shared lib _ => .shared lib false | x => x)
   else files = supplied o inputs
 
+/-! The option for several definitions changes nothing else in a request. -/
+section
+variable (q : Request) (m : Bool)
+theorem Request.multiple_finish (r : Resolved) : ({q with multiple := m} : Request).finish r = q.finish r := rfl
+theorem Request.multiple_collect (c : Choosing) : ({q with multiple := m} : Request).collect c = q.collect c := rfl
+end
+
+/-- The Lean linker takes the strict choice, or one in which some names have several definitions that are all the same number. -/
+theorem resolve_attempt {o : Options} {inputs : List Input} {out : Resolved × Option Scripted.Source} (ok : resolve o inputs = .ok out) :
+    ∃ m, attempt o (asking o m) inputs = .ok out ∧
+      (m = o.multiple ∨ (if o.lazy then Lazy.harmless (request o) inputs else (request o).harmless inputs) = true) := by
+  unfold resolve at ok
+  cases strict : attempt o (request o) inputs with
+  | ok r =>
+    rw [strict] at ok
+    cases ok
+    exact ⟨o.multiple,strict,.inl rfl⟩
+  | error e =>
+    rw [strict] at ok
+    dsimp only at ok
+    by_cases yes : (!o.multiple && if o.lazy then Lazy.harmless (request o) inputs else (request o).harmless inputs) = true
+    · rw [ite_eq_left yes] at ok
+      cases loose : attempt o (asking o true) inputs with
+      | ok r =>
+        rw [loose] at ok
+        cases ok
+        exact ⟨true,loose,.inr (Bool.and_eq_true_iff.mp yes).2⟩
+      | error => rw [loose] at ok; cases ok
+    · rw [ite_eq_right yes] at ok; cases ok
+
+/-- If the strict choice succeeds, it is taken. -/
+theorem resolve_strict {o : Options} {inputs : List Input} {out : Resolved × Option Scripted.Source} (ok : attempt o (request o) inputs = .ok out) :
+    resolve o inputs = .ok out := by
+  unfold resolve; rw [ok]
+
+/-- If it fails for another reason than equal numbers, so does the link. -/
+theorem resolve_refuses {o : Options} {inputs : List Input} {e : String} (no : attempt o (request o) inputs = .error e)
+    (harm : (if o.lazy then Lazy.harmless (request o) inputs else (request o).harmless inputs) = false) : resolve o inputs = .error e := by
+  unfold resolve; rw [no]; simp [harm]
+
 theorem resolve_chooses {o : Options} {inputs : List Input} {out : Resolved × Option Scripted.Source}
     (ok : resolve o (supplied o inputs) = .ok out) :
-    ∃ files c es, Searched o inputs files ∧ (request o).Chooses files c es ∧ out = (request o).finish ((request o).collect c) := by
-  unfold resolve at ok
+    ∃ m files c es, Searched o inputs files ∧ (asking o m).Chooses files c es ∧ out = (request o).finish ((request o).collect c) := by
+  obtain ⟨m,ok,_⟩ := resolve_attempt ok
+  refine ⟨m,?_⟩
+  unfold attempt at ok
   unfold Searched
   split at ok
   · rename_i l
     obtain ⟨files,c,es,sub,h,eq⟩ := Lazy.run_chooses ok
-    exact ⟨files,c,es,by rw [ite_eq_left l]; exact sub,h,eq⟩
+    exact ⟨files,c,es,by rw [ite_eq_left l]; exact sub,h,by rw [eq]; unfold asking; rw [Request.multiple_finish,Request.multiple_collect]⟩
   · rename_i l
     obtain ⟨c,es,h,eq,_⟩ := Resolved.run_chooses ok
-    exact ⟨_,c,es,by rw [ite_eq_right l],h,eq⟩
+    exact ⟨_,c,es,by rw [ite_eq_right l],h,by rw [eq]; unfold asking; rw [Request.multiple_finish,Request.multiple_collect]⟩
 
 theorem Resolved.localize_same {r t : Resolved} {o : Options} (ok : r.localize o = .ok t) : t.files = r.files ∧ t.outside = r.outside := by
   unfold localize at ok
@@ -795,7 +837,7 @@ theorem Resolved.localize_same {r t : Resolved} {o : Options} (ok : r.localize o
 /-- The files, libraries and names of a finished link, in terms of the search
 in GNU ld's or LLD's order. -/
 theorem settleNames_exact {o : Options} {inputs : List Input} {fate : Fate} {index : HashMap String Nat} (ok : settleNames o inputs = .ok (fate,index)) :
-    ∃ files c es log, Searched o inputs files ∧ (request o).Chooses files c es ∧
+    ∃ m files c es log, Searched o inputs files ∧ (asking o m).Chooses files c es ∧
       (fate.link.source.libraries = c.libraries ∧ ∃ r : Resolved, r.libraries = c.libraries ∧ fate.link.source.outside = r.around o.lazy inputs) ∧
       ((∀ n : Note, n ≠ {name := n.name} → (n ∈ log ↔ n ∈ Resolved.notes c (request o).wanted)) ∧
         -- The index has each name that is mentioned, and finds the row of that name.
@@ -803,7 +845,7 @@ theorem settleNames_exact {o : Options} {inputs : List Input} {fate : Fate} {ind
       ∀ (k : Nat) (g : Global), fate.link.source.globals[k]? = some g → Settled o c log fate.link.source g := by
   unfold settleNames at ok
   obtain ⟨⟨r,script⟩,chosen,ok⟩ := bind_ok.mp ok
-  obtain ⟨files,c,es,searched,h,eq⟩ := resolve_chooses chosen
+  obtain ⟨m,files,c,es,searched,h,eq⟩ := resolve_chooses chosen
   dsimp only at ok
   obtain ⟨r1,one,ok⟩ := bind_ok.mp ok
   obtain ⟨_,_,ok⟩ := bind_ok.mp ok
@@ -834,7 +876,7 @@ theorem settleNames_exact {o : Options} {inputs : List Input} {fate : Fate} {ind
   have carried := (Thunk.add_carried {o with script, interp := o.loader r} (Linkage.make r2) free).trans (Fate.make_carried {o with script, interp := o.loader r} _)
   have index : (Fate.make {o with script, interp := o.loader r} (Thunk.add {o with script, interp := o.loader r} (Linkage.make r2))).link.source.index = r2.index := by
     rw [carried.index,Linkage.make_source,store.index]
-  refine ⟨files,c,es,log,searched,h,?_,⟨marks,?_,fun t mem => ?_⟩,fun k g hg => ?_⟩
+  refine ⟨m,files,c,es,log,searched,h,?_,⟨marks,?_,fun t mem => ?_⟩,fun k g hg => ?_⟩
   rotate_left
   · intro n k at_
     rw [index] at at_

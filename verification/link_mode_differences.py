@@ -57,6 +57,14 @@ def dynamic(*wanted):
     return look
 
 
+def shape(name):
+    """The value, type and size of an exported name."""
+    def look(root, file):
+        rows = [x.split() for x in run(root, "readelf", "-W", "--dyn-syms", file).stdout.splitlines()]
+        return ", ".join(f"{int(x[1], 16)} {x[3]} {x[2]}" for x in rows if len(x) >= 8 and x[7] == name) or "none"
+    return look
+
+
 def has(*wanted):
     return lambda root, file: " ".join(x for x in wanted if x in values(root, file)) or "none"
 
@@ -144,6 +152,7 @@ KEPT = '.section kept,"a"\n.globl in_kept\nin_kept: .quad 5\n'
 ORDER = "order of members"
 GOES_BACK = "goes back to an archive, which System.beyond leaves out"
 UNSUPPORTED = "the Lean linker does not support it"
+OWN_SHAPE = "a plain number has no type and size of its own, and nothing uses them"
 
 CASES = {
     # Archives
@@ -186,12 +195,29 @@ CASES = {
     "copy of a protected variable": Case(
         {"m": start("mov v,%eax"), "s": ".data\n.globl v\n.protected v\n.type v,@object\n.size v,4\nv: .long 7\n"}, "m.o s.so", dynamic("v"), REFUSED, REFUSED, {}, {"s": "s"}),
     # Definitions
-    "equal absolute definitions": Case({"m": start("mov $v,%eax")+".globl v\nv=5\n", "a": ".globl v\nv=5\n"}, "-static m.o a.o", linked, "linked", "linked",
-                                       other={"lean gnu": (REFUSED, "not supported"), "lean": (REFUSED, "not supported")}),
-    "equal absolute definitions of zero": Case({"m": start("mov $v,%eax")+".globl v\nv=0\n", "a": ".globl v\nv=0\n"}, "-static m.o a.o", linked, "linked", REFUSED,
-                                               other={"lean gnu": (REFUSED, "not supported")}),
+    "equal absolute definitions": Case({"m": start("mov $v,%eax")+".globl v\nv=5\n", "a": ".globl v\nv=5\n"}, "-static m.o a.o", linked, "linked", "linked"),
+    "equal absolute definitions of zero": Case({"m": start("mov $v,%eax")+".globl v\nv=0\n", "a": ".globl v\nv=0\n"}, "-static m.o a.o", linked, "linked", REFUSED),
+    "equal numbers with another visibility": Case({"m": ".globl v\nv=5\n", "a": ".globl v\n.hidden v\nv=5\n"}, "-shared m.o a.o", shape("v"), "5 NOTYPE 0", "none"),
+    "equal numbers with another type": Case(
+        {"m": ".globl v\nv=5\n", "a": ".globl v\n.type v,@object\n.size v,4\nv=5\n"}, "-shared m.o a.o", shape("v"), "5 NOTYPE 0", "5 NOTYPE 0"),
+    "equal numbers beside two functions": Case(
+        {"m": start("mov $v,%eax")+marked("m", "f")+".globl v\nv=5\n", "a": marked("a", "f")+".globl v\nv=5\n"}, "-static m.o a.o", linked, REFUSED, REFUSED),
+    "equal numbers of a member": Case(
+        {"m": start("call f; mov $v,%eax")+".globl v\nv=5\n", "a": marked("a", "f")+".globl v\nv=5\n"}, "-static m.o l.a", marks, "a", "a", {"l": "a"}),
     "unequal absolute definitions": Case({"m": start("mov $v,%eax")+".globl v\nv=5\n", "a": ".globl v\nv=6\n"}, "-static m.o a.o", linked, REFUSED, REFUSED),
     "two strong definitions": Case({"m": start("call f")+marked("m", "f"), "a": marked("a", "f")}, "-static m.o a.o", linked, REFUSED, REFUSED),
+    "number and tentative storage": Case({"m": ".comm v,4,4\n", "a": ".globl v\nv=7\n"}, "-shared m.o a.o", shape("v"), "7 OBJECT 4", "7 NOTYPE 0"),
+    "number before a weak variable": Case(
+        {"m": ".data\n.weak v\n.type v,@object\n.size v,8\nv: .quad 1\n", "a": ".globl v\nv=7\n"}, "-shared a.o m.o", shape("v"), "7 NOTYPE 0", "7 NOTYPE 0"),
+    "number after a weak variable": Case(
+        {"m": ".data\n.weak v\n.type v,@object\n.size v,8\nv: .quad 1\n", "a": ".globl v\nv=7\n"}, "-shared m.o a.o", shape("v"), "7 OBJECT 8", "7 NOTYPE 0",
+        other={"bald gnu": ("7 NOTYPE 0", OWN_SHAPE)}),
+    "number and a variable of a library": Case(
+        {"a": ".globl v\nv=7\n", "s": ".data\n.globl v\n.type v,@object\n.size v,4\nv: .long 1\n"}, "-shared a.o s.so", shape("v"), "7 OBJECT 4", "7 NOTYPE 0",
+        {}, {"s": "s"}, other={"bald gnu": ("7 NOTYPE 0", OWN_SHAPE)}),
+    "number and a function of a library": Case(
+        {"a": ".globl f\nf=7\n", "s": ".globl f\n.type f,@function\n.size f,1\nf: ret\n"}, "-shared a.o s.so", shape("f"), "7 FUNC 1", "7 NOTYPE 0",
+        {}, {"s": "s"}, other={"bald gnu": ("7 NOTYPE 0", OWN_SHAPE)}),
     "weak and unique definition": Case(
         {"m": start("mov v,%eax")+".data\n.weak v\n.globl in_m\n.type v,@object\nin_m: v: .long 1\n",
          "a": ".data\n.globl v,in_a\n.type v,@gnu_unique_object\nin_a: v: .long 2\n.quad v\n"}, "-static m.o a.o", lambda r, f: "unique" if values(r, f)["v"] == values(r, f)["in_a"] else "weak",
@@ -298,10 +324,6 @@ def pairs_of_definitions():
 
 
 KINDS = {"static": "-static", "dynamic": "-dynamic-linker /ld.so", "pie": "-pie -dynamic-linker /ld.so", "static PIE": "-static -pie --no-dynamic-linker", "shared": "-shared"}
-# Links for which the claim is false in GNU mode, and why.
-GNU_FAULTS = {
-    r"^not loaded section, globl, (static|pie), --no-gc-sections": "GNU ld and Bald give the limits the value zero, and ClashesFor.missing calls them undefined",
-}
 # The Lean linker links these, and Excused says that Bald need not.
 EXCUSED = {"writable strings to merge"}
 
@@ -409,11 +431,9 @@ def main():
             for mode, said in claims.items():
                 if mode == "gnu" and name in CASES and CASES[name].other.get("bald gnu", ("", ""))[1] == GOES_BACK:
                     said = "not covered"
-                known = mode == "gnu" and any(re.search(x, name) for x in GNU_FAULTS) or mode == "lld" and name in EXCUSED
-                equal = re.match(r"(5|6) and \1 |equal absolute", name) and "contradiction" in said
-                verdicts[mode, "only the Lean linker refuses" if equal else "known fault" if said.startswith("FALSE") else said.partition(":")[0]] += 1
-                # The claim leaves equal numbers out (SystemLink.agree), but the Lean linker still refuses them in the same words.
-                if said.startswith("FALSE") and not known and not equal:
+                known = mode == "lld" and name in EXCUSED
+                verdicts[mode, "known fault" if said.startswith("FALSE") else said.partition(":")[0]] += 1
+                if said.startswith("FALSE") and not known:
                     bad += 1
                     print(f"{name}: the claim in {mode} mode: {said}")
     if bad:

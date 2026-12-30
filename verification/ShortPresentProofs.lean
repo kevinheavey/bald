@@ -122,10 +122,11 @@ theorem exported_resolver {k : Key} {r : NameRow} (e : Exported c k r) (sort_ : 
   rw [place] at leads
   dsimp only at leads
   have known : r.kind = 10 ∨ c.indirect k = true ∧ r.kind = 2 := by
-    rcases e.kind with same | ⟨own,two | ten⟩ | ⟨⟨_,layout⟩,_⟩
+    rcases e.kind with same | ⟨own,two | ten⟩ | ⟨⟨_,layout⟩,_⟩ | ⟨⟨_,layout⟩,_⟩
     · exact .inl (same.trans sort_)
     · exact .inr ⟨own,two⟩
     · exact .inl ten
+    · rw [place] at layout; cases layout
     · rw [place] at layout; cases layout
   have thread : ¬(c.link.source.files[g']!.sections[n]!).tls = true := by rw [code.1]; decide
   rcases known with ten | ⟨own,two⟩
@@ -249,16 +250,24 @@ theorem Loaded.presents (h : Loaded c moves) {r : Request} {o i : Nat} {k : Key}
       rw [at_]
       exact exported_resolver e (by rw [sort_,kinds,ten]) z.place z.home z.code z.kind z.stub z.lone
     · have own := direct ten
+      by_cases bare : Given c k (nameRow c.bytes row)
+      · have zero : s.kind = 0 := by rw [← kinds,← sort_]; exact bare.2.1
+        rw [ite_eq_right (by rw [plain]; simp [zero]),ite_eq_right ten]
+        rcases (exported_place (g := .fixed c.bytes []) ad e.leads lt meets known own block flat).2 with ⟨yes,_⟩ | ⟨_,at_⟩
+        · have := threads.mp yes; omega
+        · exact ⟨at_,.inl ⟨zero,bare.2.2.1⟩⟩
       have sort_ : (nameRow c.bytes row).kind = s.kind := by
-        rcases e.kind with same | ⟨no,_⟩ | ⟨layout,_⟩
+        rcases e.kind with same | ⟨no,_⟩ | ⟨layout,_⟩ | given
         · exact same.trans (sort_.trans kinds)
         · rw [own] at no; cases no
         · exact absurd layout placed
+        · exact absurd given bare
       have extent : (nameRow c.bytes row).size = y.size := by
-        rcases e.size with no | same | ⟨layout,_⟩
+        rcases e.size with no | same | ⟨layout,_⟩ | given
         · rw [own] at no; cases no
         · exact same.trans extent
         · exact absurd layout placed
+        · exact absurd given bare
       have place := (exported_place (g := .fixed c.bytes []) ad e.leads lt meets known own block flat).2
       by_cases six : s.kind = 6
       · rw [ite_eq_left (.inl six)]

@@ -1,4 +1,5 @@
 import PeLinkExports
+import PeLinkReserved
 
 /-! The command line of a link, in the words of `ld` and `ld.lld` or in those
 of `lld-link`. An option that would change the program and is not supported is
@@ -50,6 +51,8 @@ structure Job where
   /-- What not to export then: names, and libraries. -/
   unexported : Array String := #[]
   privates : Array String := #[]
+  /-- The libraries that the link has to take whole. `gatherWith` sets this. -/
+  wholes : Array String := #[]
   /-- DLLs that are only loaded by the first call to them. -/
   delayed : Array String := #[]
   /-- Where to write the import library. -/
@@ -252,9 +255,6 @@ def Job.sayVersion (j : Job) (part : Nat × Nat → Nat × Nat) : Job :=
     let v := part j.spoken
     {j with version := v, spoken := v, numbered := true}
 
-/-- Names between commas or colons. -/
-private def names (s : String) : Array String := ((s.splitOn ",").flatMap (·.splitOn ":")).toArray.filter (!·.isEmpty)
-
 /-- What `-Bstatic` and `--whole-archive` set for the operands after them. -/
 structure Mode where
   archive : Bool := false
@@ -340,8 +340,8 @@ private def gnuValue (j : Job) (mode : Mode) (name value : String) : Option (Res
   | "image-base" => some (j.setBase value)
   | "delayload" => some (.ok (j.addDelayed value))
   | "out-implib" => some (.ok {j with importLibrary := some value})
-  | "exclude-symbols" => some (.ok {j with unexported := j.unexported ++ (names value).map named})
-  | "exclude-libs" => some (.ok {j with privates := j.privates ++ names value})
+  | "exclude-symbols" => some (.ok {j with unexported := j.unexported ++ (listItems j.bfd value).toArray.map named})
+  | "exclude-libs" => if !j.bfd then none else some (.ok {j with privates := j.privates ++ listItems true value})
   -- Without a commit size, GNU ld keeps the one it had.
   | "stack" => some do return {j with stack := ← readSizes (if j.bfd then j.stack else (0,0x1000)) value, sized := (true,j.sized.2)}
   | "heap" => some do return {j with heap := ← readSizes (if j.bfd then j.heap else (0,0x1000)) value, sized := (j.sized.1,true)}
@@ -455,7 +455,7 @@ def microsoft (j : Job) (arg : String) : Option (Result Job) :=
   | "dll", none => some (.ok {j with library := true})
   | "noentry", none => some (.ok {j with entryless := true})
   | "export", some v => some do return {j with exports := addExport j.exports (← Offered.parse (named v))}
-  | "exclude-symbols", some v => some (.ok {j with unexported := j.unexported ++ (names v).map named})
+  | "exclude-symbols", some v => some (.ok {j with unexported := j.unexported ++ (listItems j.bfd v).toArray.map named})
   | "def", some v => some (.ok {j with definitions := #[v]})
   | "delayload", some v => some (.ok (j.addDelayed v))
   | "implib", some v => some (.ok {j with importLibrary := some v})

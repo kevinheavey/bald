@@ -1178,6 +1178,11 @@ def exposes (k : Key) (a : Nat) : Bool := c.stands k a 0 true || !c.indirect k &
     mergeable d && (c.equal (g,n) d off a || off == d.size && 0 < off && 0 < a && c.equal (g,n) d (off-1) (a-1))
   | _ => false
 
+/-- The types and sizes that the inputs give symbols of this name. -/
+def namesakes (name : String) : List (Nat × Nat) :=
+  (c.link.source.files.toList.flatMap fun f => (f.symbols.toList.filter fun y => y.binding != 0 && (definedNames y.name).contains name).map fun y => (y.kind,y.size)) ++
+    c.link.source.libraries.toList.flatMap fun l => (l.symbols.toList.filter (·.name == name)).map fun y => (y.kind,y.size)
+
 /-- What another module finds under an exported name. -/
 def exportsName (k : Key) (row : Nat) : Bool := (do
   let s ← c.view.symbol c.bytes row
@@ -1201,7 +1206,10 @@ def exportsName (k : Key) (row : Nat) : Bool := (do
   -- GNU ld exports a limit of the image like the variable of a library with the same name.
   let lent := (c.place k matches .layout _) && limits.contains name && c.link.source.libraries.any fun l =>
     l.symbols.any fun y => y.defined && y.name == name && y.kind == info%16 && y.size == size
-  guard (lent || (size == extent || own && size == 0) && (info%16 == kind || own && info%16 == 2))
+  -- It exports a plain number (`v=5`) with the type and size of a variable or function of the same name elsewhere, and Bald with some of it.
+  let given := (c.place k matches .absolute _) && kind == 0 && extent == 0 && info%16 ≤ 2 && !own &&
+    (size == 0 || (c.namesakes name).any (·.2 == size)) && (info%16 == 0 || (c.namesakes name).any (·.1 == info%16))
+  guard (lent || given || (size == extent || own && size == 0) && (info%16 == kind || own && info%16 == 2))
   match c.place k with
   | .inside g n off =>
     let d := c.link.source.files[g]!.sections[n]!

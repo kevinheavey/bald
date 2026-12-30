@@ -249,7 +249,7 @@ private theorem noOutside {p : Selection} {ns : List Nat}
   obtain ⟨⟨first,index⟩,settle,ok⟩ := bind_ok.mp ok
   obtain ⟨⟨last,atoms⟩,trimmed,ok⟩ := bind_ok.mp ok
   cases ok
-  obtain ⟨files,c,_,_,search,chosen,⟨libs,_,_,outside⟩,_⟩ := SystemLink.settleNames_exact settle
+  obtain ⟨_,files,c,_,_,search,chosen,⟨libs,_,_,outside⟩,_⟩ := SystemLink.settleNames_exact settle
   simp [SystemLink.Searched,gnu,SystemLink.supplied,machine] at search
   subst files
   rw [noneChosen empty chosen] at libs

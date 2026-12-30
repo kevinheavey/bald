@@ -35,10 +35,34 @@ private theorem finish (q : SystemLink.Request) (plain : q.source = none) (c : C
   rw [plain]
   exact ⟨rfl,noted.same.1,noted.same.2.2.1⟩
 
+/-- The strict choice, or the first of several definitions if they are all the same number. -/
+def tolerant (o : Options) (fs : List ObjectFile) : Result Choosing :=
+  match objects (request o) fs with
+  | .ok c => .ok c
+  | .error e =>
+    if !o.multiple && (request o).harmless (fs.map Input.object) then
+      match objects (asking o true) fs with
+      | .ok c => .ok c
+      | .error _ => .error e
+    else .error e
+
+theorem tolerant_from {c : Choosing} (ok : tolerant o fs = .ok c) : ∃ m, objects (asking o m) fs = .ok c := by
+  unfold tolerant at ok
+  cases strict : objects (request o) fs with
+  | ok d => rw [strict] at ok; cases ok; exact ⟨o.multiple,strict⟩
+  | error e =>
+    rw [strict] at ok
+    dsimp only at ok
+    split at ok
+    · cases loose : objects (asking o true) fs with
+      | ok d => rw [loose] at ok; cases ok; exact ⟨true,loose⟩
+      | error => rw [loose] at ok; cases ok
+    · cases ok
+
 /-- Reserve layout names and apply the command's symbol policies. -/
 def names (o : Options) (fs : List ObjectFile) : Result Resolved := do
   let q := request o
-  let c ← objects q fs
+  let c ← tolerant o fs
   let r := (q.finish (q.collect c)).1
   r.adjust {o with interp := none}
 
@@ -46,7 +70,8 @@ theorem names_order (h : Plain o) (ok : names o fs = .ok r) :
     r.files.toList = fs ∧ r.libraries = #[] := by
   unfold names at ok
   obtain ⟨c,chosen,ok⟩ := bind_ok.mp ok
-  obtain ⟨files,libs⟩ := ordered (q := request o) h.machine chosen
+  obtain ⟨_,chosen⟩ := tolerant_from chosen
+  obtain ⟨files,libs⟩ := ordered (q := asking o _) h.machine chosen
   obtain ⟨_,same,kept⟩ := finish (request o) h.script c
   unfold Resolved.adjust at ok
   obtain ⟨_,assigned,ok⟩ := bind_ok.mp ok
@@ -58,10 +83,29 @@ theorem names_order (h : Plain o) (ok : names o fs = .ok r) :
 
 private theorem resolution (h : Plain o) (fs : List ObjectFile) :
     resolve o (supplied o (fs.map Input.object)) =
-      (objects (request o) fs).map (fun c => (request o).finish ((request o).collect c)) := by
-  simp [resolve,supplied,h.machine,h.gnu,Resolved.run,
-    search (q := request o) h.machine h.script]
-  cases objects (request o) fs <;> rfl
+      (tolerant o fs).map (fun c => (request o).finish ((request o).collect c)) := by
+  have all : supplied o (fs.map Input.object) = fs.map Input.object := by simp [supplied,h.machine]
+  have one (m : Bool) : attempt o (asking o m) (fs.map Input.object) =
+      (objects (asking o m) fs).map (fun c => (request o).finish ((request o).collect c)) := by
+    unfold attempt Resolved.run
+    rw [h.gnu,ite_eq_right Bool.false_ne_true,search (q := asking o m) h.machine h.script]
+    cases objects (asking o m) fs with
+    | error => rfl
+    | ok c =>
+      show Except.ok ((asking o m).finish ((asking o m).collect c)) = _
+      unfold asking
+      rw [Request.multiple_finish,Request.multiple_collect]; rfl
+  have strict := one o.multiple
+  change attempt o (request o) (fs.map Input.object) = (objects (request o) fs).map _ at strict
+  unfold resolve tolerant
+  rw [all,strict,one true,h.gnu]
+  cases objects (request o) fs with
+  | ok => rfl
+  | error e =>
+    simp only [Except.map,Bool.false_eq_true,ite_false]
+    split
+    · cases objects (asking o true) fs <;> rfl
+    · rfl
 
 private theorem checked (h : Plain o) (libs : r.libraries = #[]) (fs : List ObjectFile) :
     closed o (fs.map Input.object) r = r.answered o := by
@@ -106,10 +150,11 @@ theorem settle (h : Plain o) (fs : List ObjectFile) :
   unfold settleNames names
   rw [resolution h]
   dsimp only
-  cases chosen : objects (request o) fs with
+  cases chosen : tolerant o fs with
   | error => rfl
   | ok c =>
-    obtain ⟨_,libs⟩ := ordered (q := request o) h.machine chosen
+    obtain ⟨_,from_⟩ := tolerant_from chosen
+    obtain ⟨_,libs⟩ := ordered (q := asking o _) h.machine from_
     obtain ⟨script,_,same⟩ := finish (request o) h.script c
     generalize eq : (request o).finish ((request o).collect c) = pair at *
     obtain ⟨base,s⟩ := pair

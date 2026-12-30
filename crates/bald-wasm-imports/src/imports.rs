@@ -608,16 +608,20 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                     14 => "MEMORY_ADDR_LEB64",
                     15 => "MEMORY_ADDR_SLEB64",
                     18 => "TABLE_INDEX_SLEB64",
+                    // Relative to this module's table entries.
+                    12 if !opts.pic() => "TABLE_INDEX_REL_SLEB",
+                    24 if !opts.pic() => "TABLE_INDEX_REL_SLEB64",
                     _ => continue,
                 };
                 let Some(index) = rel.symbol_index() else { continue };
                 if opts.pic() || imported(resolve(symbol_ref(oi, index))) {
-                    errors.push(format!(
-                        "{}: relocation R_WASM_{kind} cannot be used against symbol `{}`; \
-                         recompile with -fPIC",
-                        member(&objects[oi].name),
-                        display_name(objects[oi].symbols[index.0 as usize].name, opts.diagnostics.demangle)
-                    ));
+                    let name = display_name(objects[oi].symbols[index.0 as usize].name, opts.diagnostics.demangle);
+                    let problem = if matches!(rel.kind, 12 | 24) {
+                        format!("is not supported against an undefined symbol `{name}`")
+                    } else {
+                        format!("cannot be used against symbol `{name}`; recompile with -fPIC")
+                    };
+                    errors.push(format!("{}: relocation R_WASM_{kind} {problem}", member(&objects[oi].name)));
                 }
             }
         }
@@ -676,8 +680,20 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                             // through GOT.mem: use an internal entry.
                             && (s.flags & 0x100 == 0 || opts.multithreaded())));
                 // The field moves with __memory_base; null and absolute addresses do not.
-                if relative && (preempted || s.undefined() || s.absolute()) {
-                    let why = if preempted { "the loader may preempt" } else { "has no address in this module" };
+                // Each thread has its own copy of a thread-local variable.
+                let per_thread = relative
+                    && opts.shared_memory()
+                    && s.kind == 1
+                    && !(s.undefined() || s.common() || s.absolute())
+                    && objects[r.0].data[s.index as usize].tls;
+                if relative && (preempted || s.undefined() || s.absolute() || per_thread) {
+                    let why = if per_thread {
+                        "each thread has at another address"
+                    } else if preempted {
+                        "the loader may preempt"
+                    } else {
+                        "has no address in this module"
+                    };
                     bail!("{}: a relative pointer cannot reach {}, which {why}", objects[oi].name, s.name);
                 }
                 if preempted && !relative && seen_addresses.insert(r) {

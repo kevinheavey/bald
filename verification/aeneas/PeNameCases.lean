@@ -4,13 +4,11 @@ import PeSectionOrder
 open Aeneas Aeneas.Std Result bald_pe_section_order
 namespace PeNameCases
 
-/-- `.CRT$XCA` or with one more letter: they share the first eight bytes. -/
-def named (more : Bool) : Slice Std.U8 := .from ([46#u8,67#u8,82#u8,84#u8,36#u8,88#u8,67#u8,65#u8] ++ if more then [65#u8] else []) (by split <;> simp <;> scalar_tac)
+/-- `.text$_Za` has one byte more than a key. -/
+def longer : Slice Std.U8 := .from [46#u8,116#u8,101#u8,120#u8,116#u8,36#u8,95#u8,90#u8,97#u8] (by simp; scalar_tac)
 
-def both : core.ops.function.FnOnce Unit Unit (Slice Std.U8 × Slice Std.U8) := ⟨fun _ _ => ok (named false,named true)⟩
-
-def NameOrder := match (do let a ← name_key (named false); let b ← name_key (named true); key_order both a b ()).match with
-  | .ok o => some o
+def NameWhole : Option (List Nat) := match (do let key ← name_key longer; beyond key longer : Result (Slice Std.U8)).match with
+  | .ok s => some (s.val.map (·.val))
   | _ => none
 
 private def byte (b : Std.U8) : Slice Std.U8 := .from [b] (by simp; scalar_tac)
@@ -20,5 +18,28 @@ def ImportKeyRole : Option (List Nat) := match (import_key.import_key (byte 1#u8
   | .ok k => some (k.val.map fun b => b.val)
   | _ => none
 def ImportKeyDll := ImportKeyRole
+
+/-- The names of four sections. -/
+def names : bald_pe_write_types.InputSectionRef → Slice Std.U8 := fun i =>
+  if i.object = 0#u32 then .from [46#u8,67#u8,82#u8,84#u8,36#u8,88#u8,67#u8,65#u8,66#u8] (by simp; scalar_tac)
+  else if i.object = 1#u32 then .from [46#u8,67#u8,82#u8,84#u8,36#u8,88#u8,67#u8,65#u8] (by simp; scalar_tac)
+  else .from [46#u8,105#u8,100#u8,97#u8,116#u8,97#u8,36#u8,52#u8] (by simp; scalar_tac)
+
+def named : core.ops.function.Fn Unit bald_pe_write_types.InputSectionRef (Slice Std.U8) := ⟨⟨⟨fun _ i => ok (names i)⟩,fun f i => ok (names i,f)⟩,fun _ i => ok (names i)⟩
+
+/-- `.CRT$XCAB` and `.CRT$XCA`, which share a key, and two of `.idata$4` whose objects have the ranks 9 and 8, all in one output section. -/
+def sorted : List Nat :=
+  match (do
+    let crt ← name_key (names ⟨0#u32,0#u32⟩)
+    let imports ← name_key (names ⟨2#u32,0#u32⟩)
+    let rows : Slice (bald_pe_write_types.InputSectionRef × bald_pe_write_types.OutputSectionId × Std.U64) :=
+      .from [(⟨0#u32,0#u32⟩,0#u32,crt),(⟨1#u32,0#u32⟩,0#u32,crt),(⟨2#u32,0#u32⟩,0#u32,imports),(⟨3#u32,0#u32⟩,0#u32,imports)] (by simp; scalar_tac)
+    sort_groups named .alone rows (.from [crt] (by simp; scalar_tac)) (.from [0#usize,0#usize,9#usize,8#usize] (by simp; scalar_tac)) ()).match with
+  | .ok r => r.val.map (·.1.object.val)
+  | _ => []
+
+def GroupLong := sorted
+def GroupRank := sorted
+def GroupEither := sorted
 
 end PeNameCases

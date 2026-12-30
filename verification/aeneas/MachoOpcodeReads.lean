@@ -2,7 +2,7 @@ import MachoOpcodeRebase
 import MachoLinkImageOpcode
 
 /-! The reference's reading of the opcodes that Bald writes for the pointers to slide. -/
-open Aeneas Aeneas.Std Result bald_macho_opcodes LinkBytes MachoOpcodeWrite MachoOpcodeRebase
+open Aeneas Aeneas.Std Result bald_macho_dyld bald_macho_dyld.bald_macho_opcodes SharedTypes.bald_macho_opcodes LinkBytes MachoOpcodeWrite MachoOpcodeRebase
 open CoreLink (At single putUnsigned putSigned)
 open MachoLink (View)
 open MachoLink.Image (Cursor rebaseFrom byte uleb seek finished)

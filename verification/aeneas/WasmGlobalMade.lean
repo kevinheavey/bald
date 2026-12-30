@@ -57,7 +57,7 @@ theorem own_starts {x : Input} {a : exports.Addresses} {gs : alloc.vec.Vec Globa
   cases same run
   obtain ⟨own,e1,o1⟩ := WasmGlobalsOwn.own_exact h1
   obtain ⟨live,e2,-⟩ := WasmGlobalsLive.live_exact h2
-  obtain ⟨_,rest,_,e3,-⟩ := WasmGlobalsAddress.addresses_exact h3
+  obtain ⟨rest,e3,-⟩ := WasmGlobalsAddress.addresses_exact h3
   refine ⟨⟨x.stack_top,x.patcher.opts.module.table_base,x.tls_base,x.tls_size,x.tls_alignment,b,b2⟩,⟨rfl,rfl,rfl,rfl,rfl⟩,fun k g asked at_ => ?_⟩
   have at_ : x.synthetic_globals.deref.val[k]? = some (g,asked) := by simpa [alloc.vec.Vec.deref] using at_
   obtain ⟨lt,is⟩ := List.getElem?_eq_some_iff.mp at_

@@ -1,10 +1,10 @@
-import MachoOpcodes
+import MachoDyld
 import LebPut
 
 /-! The bytes of the opcodes that tell dyld which pointers to slide and bind. -/
-open Aeneas Aeneas.Std Result bald_macho_opcodes LinkBytes
+open Aeneas Aeneas.Std Result bald_macho_dyld bald_macho_dyld.bald_macho_opcodes SharedTypes.bald_macho_opcodes LinkBytes
 open CoreLink (single putUnsigned putSigned)
-open core.result.Result (Ok Err)
+open _root_.Aeneas.Std.core.result.Result (Ok Err)
 namespace MachoOpcodeWrite
 set_option linter.unusedSimpArgs false
 
@@ -38,13 +38,13 @@ theorem Takes.end {out : Buffer} {s : ByteArray} {r : Result Buffer} (h : Puts o
     Takes out s (Std.bind r fun w => ok (Ok (),w)) := by
   simpa using Takes.after h Takes.done
 
-private theorem leb_same : @bald_macho_opcodes.bald_binary_write.write_uleb128 = @_root_.bald_binary_write.write_uleb128 := rfl
-private theorem sleb_same : @bald_macho_opcodes.bald_binary_write.write_sleb128 = @_root_.bald_binary_write.write_sleb128 := rfl
+private theorem leb_same : @bald_macho_dyld.bald_binary_write.write_uleb128 = @_root_.bald_binary_write.write_uleb128 := rfl
+private theorem sleb_same : @bald_macho_dyld.bald_binary_write.write_sleb128 = @_root_.bald_binary_write.write_sleb128 := rfl
 
-theorem number (w : Buffer) (n : Std.U64) : Puts w (putUnsigned n.val) (bald_macho_opcodes.bald_binary_write.write_uleb128 w n) := by
+theorem number (w : Buffer) (n : Std.U64) : Puts w (putUnsigned n.val) (bald_macho_dyld.bald_binary_write.write_uleb128 w n) := by
   rw [leb_same]; exact LebPut.write_uleb128_put w n
 
-theorem addend (w : Buffer) (n : Std.I64) : Puts w (putSigned n.val) (bald_macho_opcodes.bald_binary_write.write_sleb128 w n) := by
+theorem addend (w : Buffer) (n : Std.I64) : Puts w (putSigned n.val) (bald_macho_dyld.bald_binary_write.write_sleb128 w n) := by
   rw [sleb_same]; exact LebPut.write_sleb128_put w n
 
 /-- An opcode with a number in its four low bits. -/

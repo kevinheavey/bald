@@ -1,4 +1,5 @@
 import PeQueueRun
+import PeQueueQuiet
 import PeQueueAsked
 
 /-! One round over the fallback names (`fallback_round`): Bald sets those that the model sets. -/
@@ -391,97 +392,54 @@ abbrev setter := fallback_round.closure.Insts.CoreOpsFunctionFnMutPairUsizeUsize
 def Passed (spot : Place) (W : Member → Prop) (l : List (Nat × Nat)) (s : State) (v : Bool) (c : fallback_round.closure) : Prop :=
   v = fell s l ∧ ∃ q' hs' hs1' i', c = (true,q',hs',hs1',i') ∧ During spot W q' hs' hs1' i'.val (s.fallbacks l)
 
-/-- **`Rounds::visit_all`** calls `set` for all fallbacks in order. `P` holds after those seen; its flag says whether `set` said yes. -/
-theorem visit_all {C : Type} {set : core.ops.function.FnMut C (Std.Usize × Std.Usize) (core.result.Result Bool anyhow.Error)}
-    {rounds rounds' : bald_pe_extract_fresh.rounds.Rounds} {c0 c : C} {v} (P : List (Nat × Nat) → Bool → C → Prop) (start : P [] false c0)
-    (step : ∀ {seen f c c' v} {a b : Std.Usize}, P seen f c → set.call_mut c (a,b) = ok (.Ok v,c') → P (seen ++ [(a.val,b.val)]) (f || v) c')
-    (h : bald_pe_extract_fresh.rounds.Rounds.visit_all set rounds c0 = ok (.Ok v,rounds',c)) :
-    rounds'.declared = rounds.declared ∧ P (pairs rounds.declared.val) v c := by
-  unfold bald_pe_extract_fresh.rounds.Rounds.visit_all at h
-  obtain ⟨v0,clear,h⟩ := bind_ok.mp h
-  have clear : v0.val = [] := by rw [← same clear]; rfl
-  obtain ⟨_,e,h⟩ := bind_ok.mp h
-  cases same e
-  obtain ⟨_,e,h⟩ := bind_ok.mp h
-  cases same e
-  obtain ⟨⟨r1,v1,c1⟩,ran,h⟩ := bind_ok.mp h
-  cases same h
-  refine ⟨rfl,?_⟩
-  unfold bald_pe_extract_fresh.rounds.Rounds.visit_all_loop at ran
-  refine PartialLoop.returns_any
-    (fun x : core.iter.adapters.enumerate.Enumerate (core.slice.iter.Iter (Slice Std.U8 × (Std.Usize × Std.Usize))) × alloc.vec.Vec Std.Usize × C =>
-      ∃ seen rest, rounds.declared.val = seen ++ rest ∧ rest = x.1.iter.slice.val.drop x.1.iter.i ∧ P (pairs seen) (decide (x.2.1.val ≠ [])) x.2.2)
-    (fun x : core.result.Result Bool anyhow.Error × alloc.vec.Vec Std.Usize × C => ∀ v, x.1 = .Ok v → P (pairs rounds.declared.val) v x.2.2)
-    ?_ ⟨[],_,rfl,by rw [List.drop_zero]; exact (deref_val _).symm,by simpa [clear,pairs] using start⟩ ran v rfl
-  rintro ⟨it,vs,cl⟩ out ⟨seen,rest,all,left_,now⟩ one
-  dsimp only at one left_ now
-  unfold bald_pe_extract_fresh.rounds.Rounds.visit_all_loop.body core.iter.adapters.enumerate.IteratorEnumerate.next at one
-  obtain ⟨⟨o,it1⟩,next,one⟩ := bind_ok.mp one
-  obtain ⟨⟨o1,i1⟩,inner,next⟩ := bind_ok.mp next
-  obtain ⟨slice,no,yes⟩ := PartialLoop.next_element _ inner
-  cases o1 with
-  | none =>
-    cases same next
-    obtain ⟨b,empty,one⟩ := bind_ok.mp one
-    cases same one
-    have : rest = [] := by rw [left_]; exact List.drop_of_length_le (no rfl).1
-    subst this
-    rw [List.append_nil] at all
-    rintro v e; cases e
-    dsimp only
-    rw [all]
-    convert now using 1
-    rw [← same empty]
-    by_cases x : vs.val = [] <;> simp [x]
-  | some x =>
-    obtain ⟨n,_,next⟩ := bind_ok.mp next
-    cases same next
-    obtain ⟨at_,step_⟩ := yes x rfl
-    obtain ⟨nm,a,b⟩ := x
-    obtain ⟨lt,at_⟩ := List.getElem?_eq_some_iff.mp at_
-    have cut : rest = (nm,a,b) :: i1.slice.val.drop i1.i := by
-      rw [left_,List.drop_eq_getElem_cons lt,at_]
-      dsimp only at slice step_
-      rw [slice,step_]
-    obtain ⟨⟨r2,c2⟩,call,one⟩ := bind_ok.mp one
-    cases r2 with
-    | Err x =>
-      obtain ⟨_,e,one⟩ := bind_ok.mp one
-      cases same e
-      obtain ⟨_,e,one⟩ := bind_ok.mp one
-      cases same one
-      exact fun v is => (residual_err e is).elim
-    | Ok d =>
-      obtain ⟨_,e,one⟩ := bind_ok.mp one
-      cases same e
-      have after := step now call
-      have grown : pairs (seen ++ [(nm,a,b)]) = pairs seen ++ [(a.val,b.val)] := by simp [pairs]
-      cases d with
-      | true =>
-        obtain ⟨vs1,push,one⟩ := bind_ok.mp one
-        cases same one
-        refine ⟨seen ++ [(nm,a,b)],_,by rw [all,cut]; simp,rfl,?_⟩
-        rw [grown]
-        simpa [PartialLoop.pushed _ push] using after
-      | false =>
-        cases same one
-        refine ⟨seen ++ [(nm,a,b)],_,by rw [all,cut]; simp,rfl,?_⟩
-        rw [grown]
-        rwa [Bool.or_false] at after
+/-- What setting a fallback changes. -/
+theorem alias_same (s : State) (a b : Nat) : (s.alias a b).defined = s.defined ∧ (s.alias a b).aliased = PeQueue.mark s.aliased a ∧ (s.alias a b).provider = s.provider ∧
+    ∀ x, (s.alias a b).needed x = true → s.needed x = true ∨ x = b := by
+  unfold State.alias State.refer State.fetch
+  dsimp only
+  repeat' split
+  all_goals refine ⟨rfl,rfl,rfl,fun x h => ?_⟩
+  all_goals first | exact .inl h | (rcases PeQueue.mark_iff.mp h with e | h <;> [exact .inr e; exact .inl h])
 
-/-- All fallbacks in order, for `fallback_round`. -/
-theorem visit_ok (wide : System.Platform.numBits = 64) {spot} {W : Member → Prop} {rounds rounds' : bald_pe_extract_fresh.rounds.Rounds} {q : Queue}
-    {hs hs1 : std.collections.hash.set.HashSet Std.Usize} {i : Std.Usize} {s : State} {c v}
-    (h : bald_pe_extract_fresh.rounds.Rounds.visit_all setter rounds (true,q,hs,hs1,i) = ok (.Ok v,rounds',c)) (during : During spot W q hs hs1 i.val s) :
-    rounds'.declared = rounds.declared ∧ Passed spot W (pairs rounds.declared.val) s v c := by
-  refine visit_all (P := fun seen f c => Passed spot W seen s f c) ⟨rfl,_,_,_,_,rfl,during⟩ ?_ h
-  rintro seen f c c' v a b ⟨is,q',hs',hs1',i',rfl,now⟩ call
-  unfold setter fallback_round.closure.Insts.CoreOpsFunctionFnMutPairUsizeUsizeResultBoolError core.ops.function.FnMut.dropBack at call
-  obtain ⟨⟨_,_,_,_,_,_⟩,call,e⟩ := bind_ok.mp call
-  cases same e
-  obtain ⟨said,q2,hs2,hs3,i2,rfl,after⟩ := set_ok wide call now v rfl
-  refine ⟨by rw [fell_append,is,said],q2,hs2,hs3,i2,rfl,?_⟩
-  rw [fallbacks_append]; exact after
+/-- Setting a fallback changes only whether those near it can be set. -/
+theorem ready_local : PeRounds.Local (fun (s : State) p => s.ready p.1 p.2) (fun s p => s.alias p.1 p.2) fun _ => True := by
+  have near : ∀ {s : State} {a b x y : Nat}, (s.alias a b).ready x y = true → (s.ready x y = true ∨ x = b ∨ y = a) ∧ x ≠ a := by
+    intro s a b x y h
+    obtain ⟨d,al,p,n⟩ := alias_same s a b
+    unfold State.ready State.closed at h ⊢
+    simp only [d,al,p,Bool.and_eq_true,Bool.or_eq_true,Bool.not_eq_true',Bool.or_eq_false_iff,PeQueue.mark_iff] at h ⊢
+    obtain ⟨⟨⟨h1,h2,h3⟩,h4⟩,h5⟩ := h
+    have xa : x ≠ a := fun e => by subst e; simp [PeQueue.mark] at h3
+    have h3 : s.aliased x = false := by simpa [PeQueue.mark,xa] using h3
+    refine ⟨?_,xa⟩
+    rcases n x h1 with m | m
+    · rcases h5 with (e | e | e) | e
+      · exact .inl ⟨⟨⟨m,h2,h3⟩,h4⟩,.inl (.inl e)⟩
+      · exact .inr (.inr e)
+      · exact .inl ⟨⟨⟨m,h2,h3⟩,h4⟩,.inl (.inr e)⟩
+      · exact .inl ⟨⟨⟨m,h2,h3⟩,h4⟩,.inr e⟩
+    · exact .inr (.inl m)
+  refine ⟨fun {s p} _ _ => ?_,fun {s p q} _ _ h => ?_,fun _ _ => trivial⟩
+  · by_contra on
+    exact (near (by simpa using on)).2 rfl
+  · rcases (near h).1 with h | h | h
+    · exact .inl h
+    · exact .inr (.inr (.inr (.inl h.symm)))
+    · exact .inr (.inr (.inl h.symm))
+
+/-- What each call of the closure of `fallback_round` does. -/
+theorem setter_says (wide : System.Platform.numBits = 64) {spot} {W : Member → Prop} (s : State) :
+    PeRoundsRust.Says (fun (s : State) p => s.ready p.1 p.2) (fun s p => s.alias p.1 p.2) setter s fun seen f c => Passed spot W seen s f c := by
+  constructor
+  · rintro seen f c c' v a b ⟨is,q',hs',hs1',i',rfl,now⟩ call
+    unfold setter fallback_round.closure.Insts.CoreOpsFunctionFnMutPairUsizeUsizeResultBoolError core.ops.function.FnMut.dropBack at call
+    obtain ⟨⟨_,_,_,_,_,_⟩,call,e⟩ := bind_ok.mp call
+    cases same e
+    obtain ⟨said,q2,hs2,hs3,i2,rfl,after⟩ := set_ok wide call now v rfl
+    exact ⟨⟨by rw [fell_append,is,said],q2,hs2,hs3,i2,rfl,by rw [fallbacks_append]; exact after⟩,said⟩
+  · rintro seen f c p ⟨is,q',hs',hs1',i',rfl,now⟩ no
+    have no : (s.fallbacks seen).ready p.1 p.2 = false := no
+    exact ⟨by rw [fell_append,is,no,Bool.or_false],q',hs',hs1',i',rfl,by rw [fallbacks_append,no]; exact now⟩
 
 /-- A member is fetched for an optional root if a library that was read has one. -/
 def wish (s : State) (id : Nat) : State := if !s.defined id && (s.provider id).isSome then s.refer id else s
@@ -491,6 +449,33 @@ theorem wish_no {s : State} {id : Nat} (h : s.defined id = true ∨ s.provider i
 
 theorem wish_yes {s : State} {id : Nat} {m : Member} (h : s.defined id = false) (k : s.provider id = some m) : wish s id = s.refer id := by
   unfold wish; simp [h,k]
+
+theorem wish_ready (l : List Nat) (x y : Nat) (s : State) : (l.foldl wish s).ready x y = s.ready x y := by
+  induction l generalizing s with
+  | nil => rfl
+  | cons id l ih =>
+    rw [List.foldl_cons,ih]
+    unfold wish
+    split
+    · rename_i on
+      simp only [Bool.and_eq_true,Bool.not_eq_true'] at on
+      have same_ := PeQueue.refers_same [id] s
+      simp only [List.foldl_cons,List.foldl_nil] at same_
+      obtain ⟨d,al,p,_⟩ := same_
+      unfold State.ready State.closed
+      rw [d,al,p]
+      by_cases e : x = id
+      · subst e
+        cases q : s.provider x with
+        | none => rw [q] at on; simp at on
+        | some m => simp
+      · have : (s.refer id).needed x = s.needed x := by
+          unfold State.refer State.fetch
+          dsimp only
+          repeat' split
+          all_goals simp [PeQueue.mark,e]
+        rw [this]
+    · rfl
 
 theorem wish_aliased (s : State) (id : Nat) : (wish s id).aliased = s.aliased := by
   unfold wish; split
@@ -622,26 +607,47 @@ theorem exports_ok (wide : System.Platform.numBits = 64) {spot} {q r : Queue} {s
       rw [List.foldl_append]
       exact reference_ok wide ref sofar
 
-/-- Going through the changed fallbacks only does what going through all does, if nothing else has changed since the last pass. -/
-def Shortcut (spot : Place) (W : Member → Prop) : Prop :=
-  ∀ {rounds rounds' : bald_pe_extract_fresh.rounds.Rounds} {q hs hs1} {i : Std.Usize} {s c v}, rounds.quiet = true →
-    bald_pe_extract_fresh.rounds.Rounds.visit_changed setter rounds (true,q,hs,hs1,i) = ok (.Ok v,rounds',c) → During spot W q hs hs1 i.val s →
-      rounds'.declared = rounds.declared ∧ Passed spot W (pairs rounds.declared.val) s v c
+abbrev Ready : State → Nat × Nat → Bool := fun s p => s.ready p.1 p.2
+
+/-- **`Selection::begin`** keeps what the last round left, or starts anew. -/
+theorem begin_kept {q : Queue} {s : State} {rounds rounds1 : bald_pe_extract_fresh.rounds.Rounds} {b} {cond : State → Nat × Nat → Bool}
+    (h : Selection.begin q.selection rounds = ok (b,rounds1)) (kept : PeRoundsRust.Kept cond rounds s) : PeRoundsRust.Kept cond rounds1 s := by
+  unfold Selection.begin at h
+  obtain ⟨b1,_,h⟩ := bind_ok.mp h
+  obtain ⟨b2,_,h⟩ := bind_ok.mp h
+  dsimp only at h
+  unfold bald_pe_extract_fresh.rounds.Rounds.begin at h
+  split at h
+  · rename_i quiet
+    cases same h
+    simp only [Bool.and_eq_true] at quiet
+    exact ⟨kept.table,kept.up,fun _ => kept.fresh quiet.1⟩
+  · rename_i loud
+    obtain ⟨v,clear,h⟩ := bind_ok.mp h
+    have clear : v.val = [] := by rw [← same clear]; rfl
+    obtain ⟨_,_,h⟩ := bind_ok.mp h
+    obtain ⟨_,_,h⟩ := bind_ok.mp h
+    obtain ⟨_,_,h⟩ := bind_ok.mp h
+    cases same h
+    exact ⟨fun no => absurd clear no,kept.up,fun on => absurd on loud⟩
+
+theorem Kept.wishes {rounds : bald_pe_extract_fresh.rounds.Rounds} {s : State} (h : PeRoundsRust.Kept Ready rounds s) (l : List Nat) : PeRoundsRust.Kept Ready rounds (l.foldl wish s) :=
+  ⟨h.table,h.up,fun on k p at_ yes => h.fresh on k p at_ (by simpa only [Ready,wish_ready] using yes)⟩
 
 /-- One round: exports, fallbacks and optional roots. -/
 def turn (s : State) (exports : List Nat) (fallbacks : List (Nat × Nat)) (optional : List Nat) : State :=
   optional.foldl wish ((exports.foldl State.refer s).fallbacks fallbacks)
 
 /-- **`fallback_round`**: the round is that of the model. -/
-theorem round_ok (wide : System.Platform.numBits = 64) {spot} {W : Member → Prop} (short : Shortcut spot W) {q r : Queue}
+theorem round_ok (wide : System.Platform.numBits = 64) {spot} {W : Member → Prop} {q r : Queue}
     {hs hs' : std.collections.hash.set.HashSet Std.Usize} {optional : Slice Std.Usize} {rounds rounds' : bald_pe_extract_fresh.rounds.Rounds} {s : State} {v}
     (h : fallback_round q hs (true,optional) rounds = ok (.Ok v,r,hs',rounds')) (shows : Shows spot q s) (asked : Asked spot.w W (fun _ => False) s)
-    (aliased : ∀ id : Std.Usize, s.aliased id.val = decide (id ∈ hs.keys)) :
+    (aliased : ∀ id : Std.Usize, s.aliased id.val = decide (id ∈ hs.keys)) (kept : PeRoundsRust.Kept Ready rounds s) :
     ∃ b rounds1, Selection.begin q.selection rounds = ok (b,rounds1) ∧
       let t := turn s (names q.selection.exports.val) (pairs rounds1.declared.val) (names optional.val)
       Shows spot r t ∧ Asked spot.w W (fun _ => False) t ∧ (∀ id : Std.Usize, t.aliased id.val = decide (id ∈ hs'.keys)) ∧
         v.discovered = fell ((names q.selection.exports.val).foldl State.refer s) (pairs rounds1.declared.val) ∧ v.pending = !t.queue.isEmpty ∧
-          rounds'.declared = rounds1.declared ∧ rounds'.quiet = t.queue.isEmpty := by
+          rounds'.declared = rounds1.declared ∧ rounds'.quiet = t.queue.isEmpty ∧ PeRoundsRust.Kept Ready rounds' t := by
   unfold fallback_round at h
   obtain ⟨⟨b0,rounds1⟩,begin_,h⟩ := bind_ok.mp h
   refine ⟨b0,rounds1,begin_,?_⟩
@@ -658,14 +664,15 @@ theorem round_ok (wide : System.Platform.numBits = 64) {spot} {W : Member → Pr
   | Ok _ =>
   obtain ⟨_,e,h⟩ := bind_ok.mp h
   cases same e
+  have kept := begin_kept begin_ kept
   have one := exports_ok wide exports shows
-  have asked1 := PeQueue.fold_asked (f := State.refer) (fun h a => h.refer a) (names q.selection.exports.val) asked
-  have aliased1 : ((names q.selection.exports.val).foldl State.refer s).aliased = s.aliased := (PeQueue.refers_same _ s).2.1
-  generalize (names q.selection.exports.val).foldl State.refer s = s1 at one asked1 aliased1 ⊢
+  rw [shows.noted.exports] at one ⊢
+  replace one : Shows spot q1 s := one
+  rw [show (names []).foldl State.refer s = s from rfl]
   obtain ⟨known,e,h⟩ := bind_ok.mp h
   have empty : known.keys = [] := by rw [← same e]
-  have during : During spot W q1 hs known (0#usize : Std.Usize).val s1 :=
-    ⟨one,fun id => by rw [aliased1]; exact aliased id,asked1,fun r m => by simp [reasons] at m,fun r m => by rw [empty] at m; simp at m,Nat.zero_le _⟩
+  have during : During spot W q1 hs known (0#usize : Std.Usize).val s :=
+    ⟨one,aliased,asked,fun r m => by simp [reasons] at m,fun r m => by rw [empty] at m; simp at m,Nat.zero_le _⟩
   obtain ⟨⟨r2,rounds2,c⟩,next,h⟩ := bind_ok.mp h
   cases r2 with
   | Err x =>
@@ -675,16 +682,8 @@ theorem round_ok (wide : System.Platform.numBits = 64) {spot} {W : Member → Pr
     cases same h
     exact (residual_err e rfl).elim
   | Ok d =>
-  have passed : rounds2.declared = rounds1.declared ∧ Passed spot W (pairs rounds1.declared.val) s1 d c := by
-    unfold bald_pe_extract_fresh.rounds.Rounds.next at next
-    split at next
-    · rename_i quiet
-      dsimp only at next
-      split at next
-      · exact visit_ok wide next during
-      · exact short quiet next during
-    · exact visit_ok wide next during
-  obtain ⟨kept,is,q2,hs2,hs3,i2,rfl,after⟩ := passed
+  obtain ⟨same_d,_,⟨is,q2,hs2,hs3,i2,rfl,after⟩,kept2⟩ := PeRoundsRust.next_ok wide ready_local (s := s) trivial (setter_says wide s) ⟨rfl,_,_,_,_,rfl,during⟩ next kept
+  replace after : During spot W q2 hs2 hs3 i2.val (s.fallbacks (pairs rounds1.declared.val)) := after
   obtain ⟨_,e,h⟩ := bind_ok.mp h
   cases same e
   obtain ⟨⟨r3,q3⟩,opt,h⟩ := bind_ok.mp h
@@ -702,20 +701,19 @@ theorem round_ok (wide : System.Platform.numBits = 64) {spot} {W : Member → Pr
   cases same e
   cases same h
   have two := optional_ok wide opt after.shows
-  have waits : r.tasks.isEmpty = ((names optional.val).foldl wish (s1.fallbacks (pairs rounds1.declared.val))).queue.isEmpty := by
+  have waits : r.tasks.isEmpty = ((names optional.val).foldl wish (s.fallbacks (pairs rounds1.declared.val))).queue.isEmpty := by
     have := two.queue.length_eq
     rw [Bool.eq_iff_iff,List.isEmpty_iff_length_eq_zero,List.isEmpty_iff_length_eq_zero,this]
   refine ⟨two,?_,fun id => ?_,is,by
     rw [← waits]
     show decide (¬List.isEmpty r.tasks = true) = !List.isEmpty r.tasks
-    cases List.isEmpty r.tasks <;> rfl,kept,waits⟩
+    cases List.isEmpty r.tasks <;> rfl,same_d,waits,Kept.wishes (kept2 _) _⟩
   · exact PeQueue.fold_asked (f := wish) (fun h a => by unfold wish; split; exact h.refer a; exact h) _ after.asked
-  · have : ((names optional.val).foldl wish (s1.fallbacks (pairs rounds1.declared.val))).aliased = (s1.fallbacks (pairs rounds1.declared.val)).aliased :=
+  · have : ((names optional.val).foldl wish (s.fallbacks (pairs rounds1.declared.val))).aliased = (s.fallbacks (pairs rounds1.declared.val)).aliased :=
       PeQueue.fold_same State.aliased wish_aliased _ _
-    show ((names optional.val).foldl wish (s1.fallbacks (pairs rounds1.declared.val))).aliased id.val = _
+    show ((names optional.val).foldl wish (s.fallbacks (pairs rounds1.declared.val))).aliased id.val = _
     rw [this]; exact after.aliased id
 
-#print axioms set_ok
 #print axioms round_ok
 
 end PeQueueRust

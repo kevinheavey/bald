@@ -46,7 +46,9 @@ def verdict (files : Name → Option ByteArray) (words : List String) (b : ByteA
   require (r.defined.isEmpty && r.lld == some false) "names of the command, or LLD's rules"
   require ((SystemLink.request o).wanted.map SystemLink.letters == r.names && r.entry == ascii (o.entry.getD "_start")) "other names"
   require (gs.all fun g => g.all fun p => p.all fun m => num m.1.bytes 16 2 != 3) "a library"
-  let y ← SystemLink.prepare o (← inputs gs)
+  let is ← inputs gs
+  require (SystemLink.single o is) "a name with two definitions that are the same number"
+  let y ← SystemLink.prepare o is
   -- Archive members have a fixed order here, too, as if the command named them. Nobody has to know then which files are members.
   let p : Selection := ⟨y.plan.options,y.plan.link,y.plan.atoms,.ofList (List.range y.plan.link.source.files.size),[]⟩
   let w := found (← (SystemLink.Compare.run (SystemLink.Compare.unloaded y b) b {}).mapError ("no places found: " ++ ·)) p

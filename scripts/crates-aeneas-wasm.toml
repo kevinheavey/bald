@@ -200,13 +200,13 @@ modules = { Straight = [], PartialLoop = [], ParseRun = [], WasmNamesCases = [],
 
 # Object files. `WasmLinkParse` says in plain terms what each part reads.
 [wasm-parse]
-roots = ["crate::parse::linking_section", "bald_wasm_object_sections::frames", "bald_wasm_object_sections::module", "bald_wasm_input_relocs::input_relocs::decode_relocations", "{impl bald_wasm_object::object::relocations::Representation for bald_wasm_object::object::relocations::Narrow}::encode", "{impl bald_wasm_object::object::relocations::Representation for bald_wasm_object::object::relocations::Wide}::encode", "bald_wasm_object::object::relocations::Compact::decode"]
+roots = ["crate::parse::linking_section", "bald_wasm_object_sections::frames", "bald_wasm_object_sections::module", "bald_wasm_input_relocs::input_relocs::read_relocations", "{impl bald_wasm_object::object::relocations::Representation for bald_wasm_object::object::relocations::Narrow}::encode", "{impl bald_wasm_object::object::relocations::Representation for bald_wasm_object::object::relocations::Wide}::encode", "bald_wasm_object::object::relocations::Compact::decode"]
 include = ["bald_wasm_object::_", "bald_wasm_object_sections::_", "bald_wasm_binary::_", "bald_binary_read::_", "bald_wasm_input_relocs::_", "bald_wasm_reloc_field::_", "bald_wasm_types::table_type::_", "bald_wasm_value_types::_", "bald_wasm_const_expr::_"]
 uses = ["binary-read", "wasm-value-types"]
 opaque = ["bald_wasm_input_relocs::input_relocs::settle"]
 functions = ["bald_wasm_types.types.InputTypes.len"]
 cases = "WasmParseCases"
-modules = { WasmParseNumber = ["unsigned_reference", "signed_reference"], WasmParseReader = ["name_ref_reads"], WasmParseSigned = ["i32_reads", "i64_reads"], WasmParseSymbols = ["table_reads", "symbols_held"], WasmParseRecord = ["reloc_reads"], WasmParsePlace = ["or_find_found", "padded_ok"], WasmParseFields = ["field_added", "runs_extended"], WasmParseLoop = ["section_reads"], WasmParseRelocs = ["narrow_encodes", "wide_encodes", "relocs_held", "relocs_meet"], WasmParseMeets = [], WasmParseLists = ["functions_read", "tags_read", "constructors_read"], WasmParseValue = ["value_reads"], WasmParseTypes = ["memory_meets", "table_meets"], WasmParseSections = ["bodies_read", "segments_read", "infos_read"], WasmParseFrames = ["frames_read", "known_first", "tables_read", "memory_read"], WasmParseConstant = ["globals_read"], WasmParseGroups = ["comdats_read"], WasmParseImports = ["imports_read"], WasmParseModule = ["sections_read"], WasmParseObject = ["object_symbols", "laid_fresh"], WasmParseLinking = ["linking_held"] }
+modules = { WasmParseNumber = ["unsigned_reference", "signed_reference"], WasmParseReader = ["name_ref_reads"], WasmParseSigned = ["i32_reads", "i64_reads"], WasmParseSymbols = ["table_reads", "symbols_held"], WasmParseRecord = ["reloc_reads"], WasmParsePlace = ["or_find_found", "padded_ok"], WasmParseFields = ["field_added", "runs_extended"], WasmParseLoop = ["section_reads"], WasmParseRelocs = ["narrow_encodes", "wide_encodes", "relocs_held", "relocs_meet"], WasmParseMeets = [], WasmParseLists = ["functions_read", "tags_read", "constructors_read"], WasmParseValue = ["value_reads"], WasmParseTypes = ["memory_meets", "table_meets"], WasmParseSections = ["bodies_read", "segments_read", "infos_read"], WasmParseFrames = ["frames_read", "known_first", "tables_read", "memory_read"], WasmParseConstant = ["globals_read"], WasmParseGroups = ["comdats_read"], WasmParseImports = ["imports_read"], WasmParseModule = ["sections_read"], WasmParseObject = ["object_symbols", "laid_fresh"], WasmParseLinking = ["linking_held"], WasmParseTargets = ["list_meet"], WasmParseCustoms = ["customs_placed"], WasmParseDecoded = ["decoded_all"], WasmParseReplay = ["relocations_read"], WasmParseRelocated = ["object_relocations"] }
 
 [wasm-parse.models]
 "core.slice.raw.from_mut" = "fun x => ok (.from [x] (by simp; scalar_tac), fun s => s.val.headD x)"
@@ -410,13 +410,33 @@ modules = { Straight = [], PartialLoop = [], WasmCut = [], WasmPlaces = ["places
 
 # Table entries, and the numbers of the module's own globals and tags.
 [wasm-values]
-roots = ["crate::values::TableIndices::new", "crate::values::_::get", "crate::values::_::numbered", "crate::numbers::intern", "crate::numbers::_::add"]
-include = []
+roots = ["crate::values::TableIndices::new", "crate::values::_::get", "crate::values::_::insert", "crate::values::_::numbered", "crate::numbers::intern", "crate::numbers::_::add", "crate::numbers::_::new", "crate::numbers::_::finish"]
+include = ["bald_ragged_table::_::iter"]
 labels = true
 cases = "WasmSlotCases"
-modules = { Straight = [], OverflowMode = [], PartialLoop = [], WasmCut = [], WasmIntern = ["intern_ok"], WasmSlots = ["slots_ok", "add_ok", "numbered_ok"] }
+modules = { Straight = [], OverflowMode = [], PartialLoop = [], WasmCut = [], WasmIntern = ["intern_ok"], WasmSlots = ["slots_ok", "add_ok", "numbered_ok"], WasmOwnAddresses = ["Homes.new", "address_ok", "Homes.apart"], WasmSymbolMap = ["get_ok", "insert_ok"] }
 
 [wasm-values.models]
+"core.option.Option.get_or_insert_with" = "fun o f => match o with | some x => ok (x, some) | none => do let x ← opsfunctionFnOnceFTupleTInst.call_once f (); ok (x, some)"
+"bald_ragged_table.RaggedTable.filled" = """
+fun lengths value => do
+    let it ← coreitertraitscollectIntoIteratorT1UsizeClause1_IntoIterInst.into_iter lengths
+    let sizes ← alloc.vec.FromIteratorVec.iterToList coreitertraitscollectIntoIteratorT1UsizeClause1_IntoIterInst.iteratorInst it []
+    ok (sizes.map fun n => List.replicate n.val value)"""
+"bald_ragged_table.RaggedTable.row" = "fun t i => match t[i.val]? with | some r => if h : r.length ≤ Usize.max then ok (Slice.from r h) else fail .panic | none => fail .panic"
+"bald_ragged_table.RaggedTable.row_count" = "fun t => if h : t.length ≤ Usize.max then ok (.ofNatCore t.length (by scalar_tac)) else fail .panic"
+# An entry of a sorted map is its place: what comes before and after it.
+"alloc.collections.btree.map.entry.OccupiedEntry" = "List (K × V) × (K × V) × List (K × V)"
+# And the value once there is one.
+"alloc.collections.btree.map.entry.VacantEntry" = "List (K × V) × K × List (K × V) × Option V"
+"alloc.collections.btree.map.entry.VacantEntry.insert" = "fun (l, k, r, _) v => ok (v, fun v => (l, k, r, some v))"
+"alloc.collections.btree.map.BTreeMap.entry" = """
+fun m key => do
+    let (l, hit, r) ← alloc.collections.btree.map.split (core.borrow.Borrow.Blanket K) corecmpOrdInst key m.entries
+    ok (match hit with | some e => .Occupied (l, e, r) | none => .Vacant (l, key, r, none), fun e => match e with
+      | .Occupied (l, e, r) => ⟨l ++ e :: r, true⟩
+      | .Vacant (l, k, r, some v) => ⟨l ++ (k, v) :: r, true⟩
+      | .Vacant (l, _, r, none) => ⟨l ++ r, m.allocated⟩)"""
 "hashbrown_1.set.HashSet" = "List T"
 "hashbrown_1.set.HashSet.insert" = """
 fun m x => do
@@ -426,6 +446,10 @@ fun m x => do
     ok (!known, if known then m else x :: m)"""
 # A hash table is the list of its insertions, latest first. Hashing never runs.
 "U64.Insts.CoreHashHash.hash" = "fail"
+"core.option.Option.Insts.CoreHashHash.hash" = "fail"
+"Shared0T.Insts.CoreHashHash.hash" = "fail"
+"TupleTBC.Insts.CoreHashHash.hash" = "fail"
+"Str.Insts.CoreHashHash.hash" = "fail"
 "foldhash.fast.FoldHasher" = "Unit"
 "foldhash.fast.RandomState" = "Unit"
 "foldhash.fast.FoldHasher.Insts.CoreHashHasher.finish" = "fail"
@@ -433,6 +457,7 @@ fun m x => do
 "foldhash.fast.RandomState.Insts.CoreHashBuildHasherFoldHasher.build_hasher" = "fail"
 "equivalent.Equivalent.Blanket.equivalent" = "fun q k => do let k ← coreborrowBorrowInst.borrow k; corecmpEqInst.partialEqInst.eq q k"
 "hashbrown_1.map.HashMap" = "List (K × V)"
+"hashbrown_1.map.HashMapKVRandomStateGlobal.new" = "ok []"
 "hashbrown_1.map.HashMapKVRandomStateGlobal.with_capacity" = "fun _ => ok []"
 "hashbrown_1.map.HashMap.get" = """
 fun m q => m.foldr (fun (k, v) rest => do
@@ -491,14 +516,26 @@ fun lengths f => do
 
 # The numbers of tables that objects define.
 [wasm-tables]
-roots = ["crate::tables::define"]
-include = ["bald_wasm_object::object::_::undefined"]
+roots = ["crate::tables::define", "crate::tables::define_imports", "crate::tables::check_old"]
+opaque = ["crate::tables::uses_first_table"]
+include = ["bald_wasm_object::object::_::undefined", "bald_wasm_object::object::_::clone", "bald_wasm_import_names::spelling", "bald_wasm_types::table_type::INDIRECT", "bald_wasm_types::table_type::_::clone", "bald_wasm_types::table_type::_::eq"]
 labels = true
 arbitrary = true
 cases = "WasmTableCases"
-modules = { Straight = [], PartialLoop = [], WasmCut = [], WasmTablePlaces = ["define_ok"] }
+modules = { Straight = [], PartialLoop = [], WasmCut = [], WasmTablePlaces = ["define_ok"], WasmTableImports = ["imports_ok"], WasmTableOld = ["old_ok"] }
 
 [wasm-tables.models]
+"Str.Insts.CoreHashHash.hash" = "fail"
+"TupleTBC.Insts.CoreHashHash.hash" = "fail"
+"Shared0T.Insts.CoreHashHash.hash" = "fail"
+"bald_wasm_types.table_type.TableType.Insts.CoreHashHash.hash" = "fail"
+"Shared0T.Insts.CoreBorrowBorrow.borrow" = "ok"
+"equivalent.Equivalent.Blanket.equivalent" = "fun q k => do let k ← coreborrowBorrowInst.borrow k; corecmpEqInst.partialEqInst.eq q k"
+"core.option.Option.map_or_else" = "fun o d f => match o with | some x => opsfunctionFnOnceFTupleTUInst.call_once f x | none => opsfunctionFnOnceDTupleUInst.call_once d ()"
+"hashbrown_1.map.HashMap.get" = """
+fun m q => m.foldr (fun (k, v) rest => do
+    let same ← equivalentEquivalentInst.equivalent q k
+    if same then ok (some v) else rest) (ok none)"""
 "Usize.Insts.CoreHashHash.hash" = "fail"
 "U32.Insts.CoreHashHash.hash" = "fail"
 "Pair.Insts.CoreHashHash.hash" = "fail"

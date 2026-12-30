@@ -1,6 +1,8 @@
 //! Items that are numbered by their places in a list.
+use bald_wasm_binary::Ref;
 use hashbrown::hash_map::Entry;
 use hashbrown::{HashMap, HashSet};
+use std::collections::{BTreeMap, btree_map};
 use std::hash::Hash;
 
 /// The place of the item with this key in `items`. `ids` has the place of each key so far. An item that is new goes to the end.
@@ -50,6 +52,41 @@ impl Entries {
     }
     pub fn into_functions(self) -> Vec<u64> {
         self.functions
+    }
+}
+
+/// What an undefined symbol is to a link: its kind, its name and its value, if it has one.
+pub type Missing<'a> = (u8, &'a str, Option<u64>);
+
+/// The globals that hold addresses of symbols, for position-independent code. A loader fills in those that it supplies. The
+/// module's own follow each other from `first` on.
+pub struct AddressGlobals<'a> {
+    of: BTreeMap<Ref, u32>,
+    first: u32,
+    /// The first symbol of each global that is the module's own.
+    own: Vec<Ref>,
+    missing: HashMap<Missing<'a>, u32>,
+}
+impl<'a> AddressGlobals<'a> {
+    pub fn new(supplied: BTreeMap<Ref, u32>, first: u32) -> Self {
+        Self { of: supplied, first, own: Vec::new(), missing: HashMap::new() }
+    }
+    /// Give a symbol a global, unless it has one. Objects that miss the same symbol share it.
+    #[inline]
+    pub fn add(&mut self, r: Ref, missing: impl FnOnce() -> Option<Missing<'a>>) {
+        if let btree_map::Entry::Vacant(entry) = self.of.entry(r) {
+            let place = if let Some(key) = missing() {
+                intern(&mut self.missing, &mut self.own, key, || r)
+            } else {
+                self.own.push(r);
+                self.own.len() as u32 - 1
+            };
+            entry.insert(self.first + place);
+        }
+    }
+    /// The global of each symbol, and the first symbol of each that is the module's own.
+    pub fn finish(self) -> (BTreeMap<Ref, u32>, Vec<Ref>) {
+        (self.of, self.own)
     }
 }
 

@@ -8,6 +8,8 @@ use bald_eh_frame_read::Record;
 use bald_macho_core::OutSec;
 use rayon::prelude::*;
 
+pub mod prune;
+
 /// An external UNSIGNED field holds an addend. A section definition needs
 /// both its output placement and the input address it is relative to.
 /// In a zero-based image, offset zero is a real address, so an absent

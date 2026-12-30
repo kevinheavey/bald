@@ -61,9 +61,9 @@ theorem evidence (u : RootUse p a r) (fits : c.Fits p)
   let k := p.link.key a.file r.symbol
   change (p.link.isGlobal k && p.link.place k == .missing &&
     p.link.source.globals[k]!.strong &&
-    !(p.plan.shared && !p.options.defs && p.link.source.globals[k]!.visibility == 0)) = true at lack
+    !(p.plan.shared && !p.options.defs && p.link.source.globals[k]!.visibility == 0) && !p.plan.idle k) = true at lack
   simp only [Bool.and_eq_true,beq_iff_eq,Bool.not_eq_true'] at lack
-  obtain ⟨⟨⟨global,place⟩,strong⟩,policy⟩ := lack
+  obtain ⟨⟨⟨⟨global,place⟩,strong⟩,policy⟩,_⟩ := lack
   have use := u.used fits
   have used : k ∈ c.used p := List.mem_filter.mpr
     ⟨List.mem_append_right _ (List.mem_map.mpr ⟨(a.file,r),use,rfl⟩),global⟩
@@ -85,7 +85,7 @@ theorem target_error {q : Plan} {k : Key} (lack : q.lacks k = true)
       .error s!"{file.path}: undefined reference to `{q.link.name k}'" := by
   unfold Plan.lacks at lack
   simp only [Bool.and_eq_true,beq_iff_eq,Bool.not_eq_true'] at lack
-  obtain ⟨⟨⟨global,place⟩,strong⟩,policy⟩ := lack
+  obtain ⟨⟨⟨⟨global,place⟩,strong⟩,policy⟩,_⟩ := lack
   simp only [Plan.checkTarget,Linkage.name,global,ite_true,place,beq_self_eq_true,
     strong,Bool.not_true,Bool.false_or,policy,Bool.and_false]
   rfl
@@ -99,7 +99,7 @@ theorem not_settled (u : RootUse p a r)
   obtain ⟨_,_,served⟩ := scanned.serves a (atoms.symm ▸ u.atom) r u.reloc
     (by rw [Plan.machine,opts]; exact u.real)
   have no := served.supplied
-  unfold Plan.lacks Plan.place Plan.shared at no
+  unfold Plan.lacks Plan.idle Plan.place Plan.shared at no
   rw [opts,link] at no
   exact Bool.false_ne_true (no.symm.trans lack)
 

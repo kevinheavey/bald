@@ -48,11 +48,15 @@ evaluated strictResult : CoreLink.Result SystemLink.Choosing :=
 theorem strict : (SystemLink.request o1).choose (SystemLink.supplied o1 inputs) =
     .error diagnostic := by rw [strictResult_is]; rfl
 
+-- The two definitions are not the same number.
+evaluated tolerated : Bool := (SystemLink.request o1).harmless (SystemLink.supplied o1 inputs)
+
 theorem settles : SystemLink.settleNames o1 inputs = .error diagnostic := by
-  unfold SystemLink.settleNames SystemLink.resolve
-  rw [ordinary.2.2.2.1,ite_eq_right (by decide)]
-  unfold SystemLink.Resolved.run
-  rw [strict]; rfl
+  have gnu : o1.lazy = false := ordinary.2.2.2.1
+  unfold SystemLink.settleNames
+  rw [SystemLink.resolve_refuses (e := diagnostic) ?_ (by rw [gnu,ite_eq_right (by decide),tolerated_is]; rfl)]; rfl
+  unfold SystemLink.attempt SystemLink.Resolved.run
+  rw [gnu,ite_eq_right (by decide),strict]; rfl
 
 theorem program_error : (System.program j1 : Snapshot _).run files = .error diagnostic := by
   have informs : System.informed j1 o1 inputs = .ok o1 := by

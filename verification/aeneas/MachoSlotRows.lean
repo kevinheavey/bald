@@ -13,9 +13,10 @@ set_option linter.unusedSectionVars false
 
 abbrev Segment := bald_macho_core.SegOut
 
-/-- The segments for data come after the one with the code. Bald numbers them in the order of the file, and dyld counts the same way. -/
+/-- The address at an offset in a segment. Those for data come after the one with the code. Bald numbers them in the order of the file, and dyld
+counts the same way. -/
 def spot (s : SlotSegments) (seg off : Nat) : Option Nat :=
-  if s.text.val < seg then (s.data.val[seg-(s.text.val+1)]?).map fun s => s.vmaddr.val+off else none
+  if s.text.val < seg then (s.data.val[seg-(s.text.val+1)]?).bind fun s => if off < s.vmsize.val then some (s.vmaddr.val+off) else none else none
 
 /-- What layout says of the segments for data. -/
 structure Laid (s : SlotSegments) : Prop where
@@ -90,7 +91,9 @@ theorem find_is {s : SlotSegments} (laid : Laid s) {z : Std.U64} (inside : Insid
           have le : g.vmaddr.val ≤ z.val := lo'
           unfold spot
           rw [num,ite_eq_left (by omega),show s.text.val+1+k.val-(s.text.val+1) = k.val by omega,at_,difference le sub]
-          simp only [Option.map_some,Option.some.injEq]
+          have hi : z.val < e.val := hi'
+          rw [is_] at hi
+          simp only [Option.bind_some,show z.val-g.vmaddr.val < g.vmsize.val by omega,ite_true,Option.some.injEq]
           omega
         split at h
         on_goal 1 => split at h

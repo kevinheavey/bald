@@ -51,9 +51,12 @@ private theorem resolvedFiles {o : Options} {us : List ObjectFile} {r : Resolved
     {s : Option Scripted.Source} (ok : resolve o (supplied o (us.map Input.object)) = .ok (r,s))
     (machine : o.machine = .x86) (gnu : o.lazy = false) (script : o.script = none) :
     r.files = us.toArray ∧ s = none := by
-  simp only [supplied,machine,ite_false,resolve,gnu,Bool.false_eq_true,
+  obtain ⟨m,ok,_⟩ := resolve_attempt ok
+  simp only [supplied,machine,ite_false,attempt,gnu,Bool.false_eq_true,
     Resolved.run,bind_ok,pure,Except.pure,Except.ok.injEq] at ok
   obtain ⟨c,choice,eq⟩ := ok
+  unfold asking at eq
+  rw [Request.multiple_finish,Request.multiple_collect] at eq
   obtain ⟨_,noted,_⟩ := (request o).collect_noted c
   have no : (request o).source = none := script
   change (r,s).1.files = us.toArray ∧ (r,s).2 = none

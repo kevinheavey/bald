@@ -9,11 +9,20 @@ Audited origin/main at `b5c0bcecc20d299b5fae0fc3f899d6b100758651`. **The [whole-
 3. **M** [DriverOwesUnified.correct, singleton, command, cleared](../verification/DriverOwesUnified.lean) give Correct and SystemEquivalentIfFor for Stage.link on one snapshot. The [calls](../verification/DriverStaticOpenFinishExample.lean) inject a fixed run, layout and file. Clearing byte 4099 preserves opening and unwinding but breaks contents. [DriverRouteMix.shown](../verification/DriverRouteMixMeaning.lean) gives two distinct valid model outputs for any Threads mix on a cache miss.
 4. **Integration.** [DriverProductionRoot.calls](../verification/DriverProductionRoot.lean) performs eager work in openInputs. Its select and parse just pass results on. [sameProgram, reached](../verification/aeneas/DriverProductionRootBald.lean) recover the BaldStage program and stamped objects after successful selection. Relate this front to the command adapter’s leaves and the same tail through binding, scan, assignment and publication.
 
-**The full GNU claim is false for one kind of link outside this pilot (stream 132, 2026-12-29).** A program needs `__start_x` of a section `x` that is not loaded: `ClashesFor.missing` calls the name undefined,
-and GNU ld and Bald make it zero ([why it stays](link-claim.md#where-gnu-ld-and-lld-differ)). The domain admits no sections but `.text`, `.data`, `.rodata` and `.bss`, so the target below is not affected.
+**A limit of a section that is not loaded is no missing name (stream 132).** GNU ld, LLD and Bald give `__start_x` of such a section `x` the offset in the section. `ClashesFor.missing` called the name undefined,
+so the claim was false for a program that needs it. `Plan.lacks`, and with it every theorem that starts from it, now leaves exactly this name out (`Plan.idle`). The domain below has no such sections.
 
-**Two equal numbers are no longer a clash.** Two objects may both say `.globl v` and `v=5`: GNU ld 2.42, LLD 23.1.5 and Bald in both modes link them. `ClashesFor.twice` therefore takes `Choosing.Clash false`
-instead of `Choosing.Twice`, which stays as it was. [Choosing.Twice.clash](../verification/SystemLinkLazyTwice.lean) turns one into the other if no input has an absolute symbol, as in this domain. The Lean linker still refuses such links.
+**Two equal numbers are no clash.** Two objects may both say `.globl v` and `v=5`: GNU ld 2.42, LLD 23.1.5 and Bald in both modes link them. `ClashesFor.twice` therefore takes `Choosing.Clash false`
+instead of `Choosing.Twice`, which stays as it was. [Choosing.Twice.clash](../verification/SystemLinkLazyTwice.lean) turns one into the other if no input has an absolute symbol, as in this domain. The Lean linker links them, too:
+`resolve` takes the strict choice of files if there is one (`resolve_strict`), and otherwise one that allows several definitions of a name if all are the same number. So a successful link comes from
+the request with or without that option (`asking o m`).
+
+**What these two changes did to theorems of this list.** None has to say more, and each covers less only where the old statement was about a link that the claim had wrong.
+
+- *A limit of a section that is not loaded.* The premise `p.plan.lacks … = true` no longer holds for such a name. So all theorems with this premise leave it out, with the same words as before: those in `DriverMissingStrong`,
+  `DriverProductionMissingLive`, `DriverRefusalChecks` and the modules that use them. `ClashesFor.missing` and `DriverAuditRefusal.Missing` have it, too.
+- *With or without tolerated equal numbers.* `DriverVisibilityFit.choice` and `DriverDirectKnows.regularOwner` give `(asking o m).Chooses` for some `m` instead of `(request o).Chooses`, and the premise `report` of `DriverVisibilityFit.staticRegular`
+  is for each `m`. `DriverDirectChoose.names` takes the choice of `tolerant`, as `resolve` does. Theorems that start from a strict choice (`(request o).choose … = .ok c`) are unchanged.
 
 **R** reference · **M** model or example · **C** conditional · **I** translated operation under contracts · **T** executable check · **U** open. This is a source audit. Aeneas links describe merged statements and controls. The translation target is the locked ELF library without default features, with debug assertions and overflow checks on/on and off/off. Standalone Lean excludes these adapters. Neither profile establishes execution of the shipped binary. Owners follow the [roadmap](lean-linker-roadmap.md). [Inventory check](../scripts/check-lean-proof-status.py).
 

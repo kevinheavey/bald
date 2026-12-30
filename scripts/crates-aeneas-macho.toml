@@ -43,7 +43,7 @@ modules = { Straight = [], LebDigits = [], LebRead = [], LebUnsigned = ["read_ul
 uses = ["binary-read"]
 parallel = true
 opaque = ["crate::_::unnamed_personality", "crate::_::undefined_lsda", "crate::_::no_frame"]
-roots = ["crate::unwind_info", "bald_macho_unwind::frames", "bald_macho_unwind_table::regular_size", "bald_macho_unwind::pad_contribution_gaps", "bald_macho_unwind::encoded_size", "bald_macho_unwind::read_encoded", "bald_macho_unwind::symbol_offset"]
+roots = ["crate::unwind_info", "bald_macho_unwind::frames", "bald_macho_unwind::prune::spans", "bald_macho_unwind::prune::keep_cies", "bald_macho_unwind::prune::pack", "bald_macho_unwind::prune::grow", "bald_macho_unwind::prune::repoint", "bald_macho_unwind_table::regular_size", "bald_macho_unwind::pad_contribution_gaps", "bald_macho_unwind::encoded_size", "bald_macho_unwind::read_encoded", "bald_macho_unwind::symbol_offset"]
 include = ["bald_eh_frame_read::Entry", "bald_eh_frame_read::Record", "bald_eh_frame_read::Records", "bald_eh_frame_read::Format", "bald_eh_frame_read::Error", "bald_eh_frame_read::ErrorKind", "bald_eh_frame_read::records", "bald_eh_frame_read::_", "bald_macho_types::_", "bald_macho_unwind::_", "bald_macho_unwind_table::_", "bald_macho_reloc_target::section_out_addr", "bald_macho_core::OutSec", "bald_macho_core::Def", "bald_macho_core::Arch64", "bald_macho_core::{impl core::cmp::PartialEq<_> for bald_macho_core::Arch64}::eq", "bald_macho_core::Imports", "bald_macho_core::Placement", "bald_macho_core::MachoPlacements", "bald_macho_core::_::get", "bald_macho_core::SectionExtent", "bald_macho_core::_::allocated", "bald_macho_core::{impl core::clone::Clone for bald_macho_core::Placement}::_", "bald_macho_ids::_", "bald_macho_input::MachoObject", "bald_macho_input::MachoSection", "bald_macho_input::PointerSymbols", "bald_macho_input::_::default", "bald_macho_input::_::find", "bald_macho_input::_::known", "bald_macho_input::_::pointed", "bald_macho_input::_::section_bytes", "bald_macho_input::_::is_section", "bald_macho_input::_::rewritten", "bald_macho_input::_::is_zerofill", "bald_macho_input::_::sect_type", "bald_ragged_table::_", "bald_binary_read::_", "bald_macho_names::SymbolKey", "bald_macho_names::NameId", "bald_macho_names::_::new", "bald_macho_names::{impl core::cmp::PartialEq<_> for bald_macho_names::SymbolKey}::eq", "bald_macho_names::{impl core::cmp::Eq for bald_macho_names::SymbolKey}::_", "bald_macho_names::{impl core::cmp::PartialEq<_> for bald_macho_names::NameId}::eq", "bald_macho_names::{impl core::cmp::Eq for bald_macho_names::NameId}::_"]
 cases = "MachoUnwindCases"
 functions = ["bald_macho_input.MachoObject.symbol_at"]
@@ -155,6 +155,10 @@ UnwindFrames = ["frames_read"]
 ParFold = []
 UnwindListed = ["frames_run"]
 UnwindImage = ["unwinding"]
+UnwindSpans = ["spans_run"]
+UnwindPrune = ["keep_cies_run", "pack_run", "grow_run", "repoint_run"]
+UnwindPruned = ["pruned"]
+UnwindAccepted = ["spans_read"]
 UnwindHeld = ["leads_iff"]
 UnwindSuits = ["suits"]
 
@@ -183,7 +187,7 @@ modules = { Straight = [], WideInts = [], LoopRounds = [], MachoHintWords = ["sa
 "bald_macho_section_name.SectionName" = "Str"
 
 [macho-driver-selection]
-roots = ["crate::extract", "crate::ordered::extract"]
+roots = ["crate::extract", "crate::ordered::extract", "crate::shadow::enter", "crate::shadow::again", "crate::shadow::hides"]
 cases = "MachoLoadCases"
 
 [macho-driver-selection.modules]
@@ -202,6 +206,7 @@ MachoNameTable = ["entered_all"]
 MachoLoadRun = ["files_are"]
 MachoLoadMixed = ["run_is"]
 MachoLoadLink = ["link_is", "mixed_is"]
+MachoShadow = ["firsts_are", "hides_is"]
 
 [macho-archive-numbers]
 roots = ["crate::table::number_all", "crate::table::insert", "crate::table::find"]
@@ -211,8 +216,28 @@ uses = ["macho-driver-selection"]
 [macho-archive-numbers.modules]
 MachoNameInsert = ["entry_is", "settle_is", "insert_is"]
 MachoNameNumbers = ["contract", "step_is", "number_all_is", "find_is", "fits_find", "threads_is"]
+MachoNameThreads = ["test_is", "passes_are"]
 MachoNameWorld = ["names_are", "definers_are", "defines_are"]
 MachoNameDriver = ["driver_is", "driver_line"]
+
+# Bald's table from names to anything else.
+[macho-name-map]
+include = ["bald_macho_names::NameId", "bald_macho_names::_::index"]
+roots = ["crate::_::get", "crate::_::contains_key", "crate::_::insert", "crate::_::remove"]
+cases = "MachoNameMapCases"
+modules = { Straight = [], MachoNameMaps = ["get_is", "contains_is", "insert_is", "remove_is"] }
+
+[macho-name-map.models]
+"Shared0U64.Insts.CoreOpsBitShrUsizeU64.shr" = "fun x n => x >>> n"
+"alloc.vec.Vec.swap_remove" = "fun v i => match v.val[i.val]? with | some x => ok (x, .from (v.val.set i.val (v.val.getLast?.getD x)).dropLast (by rw [List.length_dropLast, List.length_set]; exact (Nat.sub_le _ _).trans v.property)) | none => fail .panic"
+
+# Which symbols of an object the search of archives looks at.
+[macho-object-checks]
+include = ["bald_macho_types::_"]
+roots = ["crate::linkage::linkage"]
+cases = "MachoLinkageCases"
+uses = ["macho-archive-numbers"]
+modules = { Straight = [], MachoLinkage = ["linkage_is", "names_searched"] }
 
 [macho-aliases]
 roots = ["crate::settle::settle"]
@@ -220,19 +245,22 @@ cases = "MachoAliasCases"
 modules = { Straight = [], LoopRounds = [], MachoAliasChains = ["loop_is", "settle_is"], MachoAliasNames = ["means_same"], MachoNamesFit = ["names_fit"] }
 
 [macho-symbol-plan]
-roots = ["crate::choose::offer", "crate::choose::choice", "crate::choose::position", "crate::choose::defines", "crate::choose::kind", "crate::tentative::alignment", "crate::tentative::add"]
+roots = ["crate::choose::offer", "crate::choose::choice", "crate::choose::position", "crate::choose::defines", "crate::choose::kind", "crate::tentative::alignment", "crate::tentative::add", "crate::globals::displace", "crate::globals::define_headers", "crate::globals::drop_numbers"]
 include = ["bald_macho_link_synthetics::common::Definition", "bald_macho_types::_"]
 cases = "MachoChoiceCases"
 uses = ["macho-aliases"]
 
 [macho-symbol-plan.modules]
 Straight = []
-MachoNameChoice = ["least_is", "offer_is", "firsts_are", "chosen_are", "repeated_is", "position_is", "choice_is"]
+MachoNameChoice = ["least_is", "offer_is", "firsts_are", "chosen_are", "repeated_is", "position_is", "choice_is", "entries_are"]
 MachoNameChosen = ["chosen_same"]
 MachoNameKinds = ["defines_is", "kind_is"]
 MachoTentative = ["alignment_is", "add_is", "all_is"]
-MachoNamesRight = ["right_is"]
+MachoNamesRight = ["bound_is", "right_is"]
 MachoNamesListed = ["listed_is"]
+IteratorStream = []
+MachoGlobals = ["displace_is", "headers_are", "drop_is", "table_is"]
+MachoNameTables = ["tables_hold"]
 
 # Hashes come from another crate and stay a parameter. The proofs assume that
 # they are SHA-256.
@@ -242,7 +270,7 @@ include = ["bald_macho_types::_"]
 functions = ["bald_sha256.sha256", "bald_sha256.sha256_pair"]
 parallel = true
 cases = "MachoSealCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], MachoBytes = [], MachoSeal = ["encode_signs", "encode_beyond"], MachoSealAccepted = ["signature_accepted"], MachoZeroPage = ["zero_page"], MachoPageHash = ["page_hash", "rehash", "all_pages"], LoopRounds = [], LoopInverse = [], IteratorStream = [], MachoPagePairs = ["pairs_are", "paired_are"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], MachoBytes = [], MachoSeal = ["encode_signs", "encode_beyond"], MachoSealAccepted = ["signature_accepted"], MachoZeroPage = ["zero_page"], MachoPageHash = ["page_hash", "rehash", "all_pages"], LoopRounds = [], LoopInverse = [], IteratorStream = [], MachoPagePairs = ["pairs_are", "paired_are"], MachoPageExample = ["accepted", "hashed_file"] }
 
 [macho-chained]
 uses = ["macho-chain-encoding"]
@@ -267,23 +295,6 @@ MachoTrieRead = ["node_reads"]
 MachoTrieLayout = ["lay_out", "put_nodes"]
 MachoTrieWhole = ["trie_reads"]
 MachoTrieExport = ["export_flags", "payload_exports", "terminal_bytes", "append_node"]
-
-[macho-opcodes]
-uses = ["binary-write"]
-include = ["bald_macho_types::_", "bald_binary_write::_", "bald_macho_ids::_", "bald_macho_chain_encoding::_"]
-roots = ["crate::put_rebases", "crate::put_binds", "crate::put_weak_binds"]
-cases = "MachoOpcodeCases"
-
-[macho-opcodes.modules]
-OrFields = []
-MachoOctets = []
-MachoOpcodeWrite = ["put_place", "refuses"]
-MachoOpcodeRebase = ["put_run", "put_next_run", "put_rebases"]
-MachoOpcodeReads = ["stream_reads", "rebases_read"]
-MachoOpcodeBinds = ["put_symbol", "put_library", "refuses_library", "put_pointer", "put_binds"]
-MachoOpcodeWeak = ["precedes", "put_strong_before", "put_weak_name", "put_weak_binds"]
-MachoOpcodeBindReads = ["binds_read", "weak_binds_read"]
-MachoOpcodeSorted = ["steps_sorted"]
 
 [macho-eh-prune]
 roots = ["crate::implicit::Ordinal::section", "crate::implicit::Field::decode", "crate::implicit::Field::pair", "crate::implicit::containing", "crate::implicit::subtractor", "crate::implicit::check_ordinals"]
@@ -336,7 +347,7 @@ modules = { Straight = [], MachoSavedRecords = ["saved_exact", "undo_exact"] }
 [macho-linkedit]
 roots = ["crate::place", "crate::LinkeditLayout::pieces", "crate::plan_append"]
 cases = "MachoLinkeditCases"
-modules = { Straight = [], MachoLinkeditPlace = ["place_exact", "place_follows", "pieces_exact"], MachoLinkeditPlan = ["plan_exact", "tile_exact"] }
+modules = { Straight = [], MachoLinkeditPlace = ["place_exact", "place_follows", "follows", "pieces_exact"], MachoLinkeditPlan = ["plan_exact", "tile_exact"] }
 
 [macho-fat]
 include = ["bald_binary_read::_", "bald_macho_types::_"]
@@ -346,9 +357,9 @@ modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFi
 
 [macho-dylib-plan]
 include = ["bald_macho_core::DylibUse", "bald_macho_core::{impl core::clone::Clone for bald_macho_core::DylibUse}::_", "bald_macho_core::{impl core::default::Default for bald_macho_core::DylibUse}::_", "bald_macho_dylib::MachoDylib", "bald_macho_dylib::{impl core::default::Default for bald_macho_dylib::MachoDylib}::_", "bald_macho_ids::_", "bald_macho_name_map::NameMap", "bald_macho_name_map::NameSet", "bald_macho_name_map::_::get", "bald_macho_name_map::_::find", "bald_macho_name_map::_::contains", "bald_macho_names::NameId", "bald_macho_names::_::index", "bald_macho_types::PreviousDylib"]
-roots = ["crate::combine", "crate::spread_weak", "crate::unused", "crate::weaken_optional", "crate::fulfil", "crate::leaving", "crate::renumber", "crate::remove"]
+roots = ["crate::combine", "crate::spread_weak", "crate::unused", "crate::weaken_optional", "crate::fulfil", "crate::leaving", "crate::renumber", "crate::remove", "crate::provide::offer", "crate::provide::offer_loader"]
 cases = "MachoDylibCases"
-modules = { Straight = [], LoopRounds = [], LoopInverse = [], IteratorStream = [], MachoDylibKeep = ["drops_exact", "keep_exact", "renumber_exact", "aligned"], MachoDylibCombine = ["combine_is"], MachoDylibSpread = ["spread_is"], MachoDylibUses = ["from_is", "unused_is", "weaken_is"], MachoDylibReach = ["spread_all"], MachoDylibHomes = ["provides_is", "fulfil_is"], MachoDylibLeave = ["leaving_is", "remove_is"], MachoLibraryStage = ["spread_rows", "list_is", "libraries_right", "places_right"] }
+modules = { Straight = [], LoopRounds = [], LoopInverse = [], IteratorStream = [], MachoDylibKeep = ["drops_exact", "keep_exact", "renumber_exact", "aligned"], MachoDylibCombine = ["combine_is"], MachoDylibSpread = ["spread_is"], MachoDylibUses = ["from_is", "unused_is", "weaken_is"], MachoDylibReach = ["spread_all"], MachoDylibHomes = ["provides_is", "fulfil_is"], MachoDylibLeave = ["leaving_is", "remove_is"], MachoProvide = ["offer_is", "offers_are", "library_is", "loader_is", "loaded_is"], MachoLibraryStage = ["spread_rows", "list_is", "libraries_right", "places_right"], MachoDylibCases = [], MachoDylibExample = ["right"] }
 arbitrary = true
 
 [macho-dylib-plan.models]
@@ -365,7 +376,7 @@ arbitrary = true
 include = ["bald_macho_types::_", "bald_macho_core::_", "bald_macho_ids::_"]
 roots = ["crate::put_segment_with_sects", "crate::write_commands", "crate::put_uuid", "crate::CommandLinkedit::new"]
 cases = "MachoCommandCases"
-modules = { Straight = [], OrFields = [], MachoOctets = [], MachoWriteAt = [], StubBytes = [], LoopRounds = [], LoopInverse = [], MachoRpath = ["size_exact", "rpath_exact", "rpath_reference"], MachoSegmentWords = [], MachoSegmentCommand = ["row_exact", "segment_exact", "segment_reference"], IteratorStream = [], MachoCommandPuts = ["library_did", "runpath_did", "name_did"], MachoCommandSegments = ["section_did", "page_zero_did", "segments_did"], MachoCommandWriter = ["present_is", "table_did", "dyld_did", "symbols_did", "identity_did", "libraries_did", "dependencies_did", "version_did", "uuid_did", "program_did"], MachoCommandHeader = ["flags_say", "count_is", "header_did"], MachoCommandWhole = ["count_loads", "commands_written"], MachoHeaderStage = ["good", "target_is", "stamp", "uuid_put", "header_asked"], MachoReadableStage = ["tables_follow", "text_found", "header_readable"] }
+modules = { Straight = [], OrFields = [], MachoOctets = [], MachoWriteAt = [], StubBytes = [], LoopRounds = [], LoopInverse = [], MachoRpath = ["size_exact", "rpath_exact", "rpath_reference"], MachoSegmentWords = [], MachoSegmentCommand = ["row_exact", "segment_exact", "segment_reference"], IteratorStream = [], MachoCommandPuts = ["library_did", "runpath_did", "name_did"], MachoCommandSegments = ["section_did", "page_zero_did", "segments_did"], MachoCommandWriter = ["present_is", "table_did", "dyld_did", "symbols_did", "identity_did", "libraries_did", "dependencies_did", "version_did", "uuid_did", "program_did"], MachoCommandHeader = ["flags_say", "count_is", "header_did"], MachoCommandWhole = ["count_loads", "commands_written"], MachoHeaderStage = ["good", "target_is", "stamp", "uuid_put", "header_asked"], MachoReadableStage = ["tables_follow", "text_found", "header_readable"], MachoCommandCases = [], MachoCommandExample = ["asked", "readable", "follow"] }
 
 [macho-commands.models]
 "bald_symbol_pattern.bytes.BytePattern" = "Unit"
@@ -599,16 +610,52 @@ modules = { Straight = [], OrFields = [], MachoOctets = [], PartialLoop = [], Pa
 "core.mem.take" = "fun x => do let fresh ← defaultDefaultInst.default; ok (x, fresh)"
 "anyhow.Error" = "Unit"
 
+# The tables of rebases and bindings for older systems, from rows in any order, and the writers of their opcodes.
+[macho-dyld]
+uses = ["binary-write"]
+labels = true
+parallel = true
+include = ["bald_macho_types::_", "bald_binary_write::_", "bald_macho_ids::_", "bald_macho_chain_encoding::_", "bald_macho_opcodes::_"]
+roots = ["crate::encode_rebase_for_width", "crate::encode_bind", "crate::encode_weak_bind"]
+shared = true
+cases = "MachoOpcodeCases"
+
+[macho-dyld.modules]
+OrFields = []
+MachoOctets = []
+PartialLoop = []
+ParFold = []
+MachoOpcodeWrite = ["put_place", "refuses"]
+MachoOpcodeRebase = ["put_run", "put_next_run", "put_rebases"]
+MachoOpcodeReads = ["stream_reads", "rebases_read"]
+MachoOpcodeBinds = ["put_symbol", "put_library", "refuses_library", "put_pointer", "put_binds"]
+MachoOpcodeWeak = ["precedes", "put_strong_before", "put_weak_name", "put_weak_binds"]
+MachoOpcodeBindReads = ["binds_read", "weak_binds_read"]
+MachoOpcodeSorted = ["steps_sorted"]
+MachoTableReads = ["rebases_right", "binds_right", "weak_right"]
+
+[macho-dyld.models]
+"bald_error.Diagnostic" = "Unit"
+"bald_error.Diagnostic.new" = "fun _ _ => ok ()"
+"alloc.slice.Slice.sort_by" = "fun s f => bald_par.sort.stable (fun a b => do let (o, _) ← coreopsfunctionFnMutFPairShared0TSharedTOrderingInst.call_mut f (a, b); ok o) s"
+"alloc.slice.Slice.sort_by_key" = "fun s f => bald_par.sort.stable (fun a b => do let (x, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f a; let (y, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f b; corecmpOrdInst.cmp x y) s"
+"Shared0A.Insts.CoreCmpOrd.cmp" = "fun a b => OrdInst.cmp a b"
+"Slice.Insts.CoreCmpOrd.cmp" = "fun s t => (List.zip s.val t.val).foldr (fun (p : T × T) rest => do let o ← cmpOrdInst.cmp p.1 p.2; if o = Ordering.eq then rest else ok o) (ok (compare s.val.length t.val.length))"
+"alloc.vec.Vec.Insts.CoreCmpPartialOrdVec.partial_cmp" = "fun s t => (List.zip s.val t.val).foldr (fun (p : T × T) rest => do let o ← corecmpPartialOrdInst.partial_cmp p.1 p.2; if o = some Ordering.eq then rest else ok o) (ok (some (compare s.val.length t.val.length)))"
+"alloc.vec.Vec.Insts.CoreCmpOrd.cmp" = "fun s t => (List.zip s.val t.val).foldr (fun (p : T × T) rest => do let o ← corecmpOrdInst.cmp p.1 p.2; if o = Ordering.eq then rest else ok o) (ok (compare s.val.length t.val.length))"
+
 # The rows for dyld in one table: those of the inputs, and those of the slots that the linker makes.
 [macho-finish-dyld]
+uses = ["macho-dyld"]
 roots = ["crate::plan"]
 labels = true
 parallel = true
 opaque = ["crate::unwritable", "crate::build_function_starts", "crate::personality_slots", "crate::plan_chained", "crate::offset_chained_pointers"]
-include = ["bald_macho_types::_", "bald_macho_core::Def", "bald_macho_core::_::ptr_size", "bald_macho_core::_::is_64", "bald_macho_core::_::has_dyld", "bald_macho_core::_::is_dylib_like", "bald_macho_core::OutSec", "bald_macho_core::SegOut", "bald_macho_core::Placement", "bald_macho_core::MachoPlacements", "bald_macho_core::SectionExtent", "bald_macho_core::Imports", "bald_macho_ids::_", "bald_macho_input::MachoObject", "bald_macho_input::MachoSection", "bald_macho_layout::ImageLayout", "bald_ragged_table::_", "bald_macho_name_map::NameMap", "bald_macho_name_map::NameSet", "bald_macho_name_map::_::get", "bald_macho_name_map::_::find", "bald_macho_name_map::_::contains", "bald_macho_name_map::_::as_slice", "bald_macho_name_map::_::is_empty", "bald_macho_name_map::_::insert", "bald_macho_names::NameId", "bald_macho_names::_::index", "bald_macho_names::ObjectNames", "bald_macho_opcodes::Bind", "bald_macho_opcodes::Rebase", "bald_macho_opcodes::WeakBind", "bald_macho_chain_encoding::Auth", "bald_macho_chain_encoding::_::FUNCTION_SLOT", "bald_macho_link_util::DataPointers", "bald_macho_link_util::NamedBind", "bald_macho_link_util::PointerInputs", "bald_macho_dyld::encode_rebase_for_width", "bald_macho_dyld::encode_bind", "bald_macho_dyld::encode_weak_bind", "bald_macho_dyld::PointerWidth"]
+include = ["bald_macho_types::_", "bald_macho_core::Def", "bald_macho_core::_::ptr_size", "bald_macho_core::_::is_64", "bald_macho_core::_::has_dyld", "bald_macho_core::_::is_dylib_like", "bald_macho_core::OutSec", "bald_macho_core::SegOut", "bald_macho_core::Placement", "bald_macho_core::MachoPlacements", "bald_macho_core::SectionExtent", "bald_macho_core::Imports", "bald_macho_ids::_", "bald_macho_input::MachoObject", "bald_macho_input::MachoSection", "bald_macho_layout::ImageLayout", "bald_ragged_table::_", "bald_macho_name_map::NameMap", "bald_macho_name_map::NameSet", "bald_macho_name_map::_::get", "bald_macho_name_map::_::find", "bald_macho_name_map::_::contains", "bald_macho_name_map::_::as_slice", "bald_macho_name_map::_::is_empty", "bald_macho_name_map::_::insert", "bald_macho_names::NameId", "bald_macho_names::_::index", "bald_macho_names::ObjectNames", "bald_macho_opcodes::_", "bald_binary_write::_", "bald_macho_chain_encoding::Auth", "bald_macho_chain_encoding::_::FUNCTION_SLOT", "bald_macho_link_util::DataPointers", "bald_macho_link_util::NamedBind", "bald_macho_link_util::PointerInputs", "bald_macho_dyld::unencodable", "bald_macho_chain_encoding::unsupported", "bald_macho_dyld::encode_rebase_for_width", "bald_macho_dyld::encode_bind", "bald_macho_dyld::encode_weak_bind", "bald_macho_dyld::PointerWidth"]
 arbitrary = true
+shared = true
 cases = "MachoFixupCases"
-modules = { Straight = [], PartialLoop = [], ParLaws = [], ParFold = [], IteratorIndex = [], PartialPicks = [], ParPicks = [], MutPicks = ["relabelled"], MachoSlotRows = ["find_is", "slide_threads_is"], MachoSlotNamed = ["share_is", "globals_is", "threads_is"], MachoSlotMerge = ["chain_is", "repeat_is", "local_is"], MachoSlotPlan = ["plan_is"], OrFields = [], MachoOctets = [], MachoSlotRequests = ["encoded_is", "table_is"], MachoSlotStage = ["pointers_right"] }
+modules = { Straight = [], PartialLoop = [], ParLaws = [], ParFold = [], IteratorIndex = [], PartialPicks = [], ParPicks = [], MutPicks = ["relabelled"], MachoSlotRows = ["find_is", "slide_threads_is"], MachoSlotNamed = ["share_is", "globals_is", "threads_is"], MachoSlotMerge = ["chain_is", "repeat_is", "local_is"], MachoSlotPlan = ["plan_is"], OrFields = [], MachoOctets = [], MachoSlotRequests = ["encoded_is", "table_is"], MachoSlotTables = ["classic_read"], MachoSlotStage = ["pointers_right"] }
 
 [macho-finish-dyld.models]
 "bald_input_copy_hash.Plans" = "Unit"
@@ -619,6 +666,12 @@ modules = { Straight = [], PartialLoop = [], ParLaws = [], ParFold = [], Iterato
 "anyhow.Error" = "Unit"
 "alloc.slice.Slice.sort_by" = "fun s f => bald_par.sort.stable (fun a b => do let (o, _) ← coreopsfunctionFnMutFPairShared0TSharedTOrderingInst.call_mut f (a, b); ok o) s"
 "alloc.slice.Slice.sort_by_key" = "fun s f => bald_par.sort.stable (fun a b => do let (x, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f a; let (y, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f b; corecmpOrdInst.cmp x y) s"
+"bald_error.Diagnostic" = "Unit"
+"bald_error.Diagnostic.new" = "fun _ _ => ok ()"
+"Shared0A.Insts.CoreCmpOrd.cmp" = "fun a b => OrdInst.cmp a b"
+"Slice.Insts.CoreCmpOrd.cmp" = "fun s t => (List.zip s.val t.val).foldr (fun (p : T × T) rest => do let o ← cmpOrdInst.cmp p.1 p.2; if o = Ordering.eq then rest else ok o) (ok (compare s.val.length t.val.length))"
+"alloc.vec.Vec.Insts.CoreCmpPartialOrdVec.partial_cmp" = "fun s t => (List.zip s.val t.val).foldr (fun (p : T × T) rest => do let o ← corecmpPartialOrdInst.partial_cmp p.1 p.2; if o = some Ordering.eq then rest else ok o) (ok (some (compare s.val.length t.val.length)))"
+"alloc.vec.Vec.Insts.CoreCmpOrd.cmp" = "fun s t => (List.zip s.val t.val).foldr (fun (p : T × T) rest => do let o ← corecmpOrdInst.cmp p.1 p.2; if o = Ordering.eq then rest else ok o) (ok (compare s.val.length t.val.length))"
 
 # Initializers as offsets: what `convert` reads from the tables of the inputs, and what `write` puts into the image.
 [macho-init-offsets]
@@ -637,6 +690,16 @@ modules = { Straight = [], PartialLoop = [], ParLaws = [], ParFold = [], Iterato
 "anyhow.Error" = "Unit"
 "core.option.Option.get_or_insert_with" = "fun o f => do let x ← (match o with | some x => ok x | none => opsfunctionFnOnceFTupleTInst.call_once f ()); ok (x, fun y => some y)"
 "alloc.slice.Slice.sort_by_key" = "fun s f => bald_par.sort.stable (fun a b => do let (x, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f a; let (y, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f b; corecmpOrdInst.cmp x y) s"
+
+# The walk's own table of names has the definitions that the link chooses.
+[macho-live-definitions]
+arbitrary = true
+roots = ["crate::offer", "crate::better", "crate::target", "crate::_::leads"]
+opaque = ["bald_macho_input::_::is_lto_weak_loser"]
+include = ["bald_macho_types::_", "bald_macho_ids::_", "bald_macho_input::MachoObject", "bald_macho_input::MachoSection", "bald_macho_input::SectionExtras", "bald_macho_names::NameId", "bald_macho_names::ObjectNames", "bald_macho_names::_::get", "bald_macho_names::_::index"]
+cases = "MachoLiveNameCases"
+modules = { Straight = [], PartialLoop = [], MachoLiveNameCases = [], MachoLiveNamed = ["offer_exact", "better_exact", "first_is", "target_exact"], MachoLiveNames = ["shares_is", "chosen_is", "leads_is"] }
+uses = ["macho-symbol-plan"]
 
 # Everything that the roots of a link lead to stays.
 [macho-live]

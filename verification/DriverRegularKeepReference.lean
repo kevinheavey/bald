@@ -40,8 +40,11 @@ private theorem resolved {o : Options} {xs : List Input} {r : Resolved}
     {s : Option Scripted.Source} (ok : resolve o xs = .ok (r,s))
     (gnu : o.lazy = false) (script : o.script = none) :
     Paired r.files r.dropped ∧ s = none := by
-  rw [resolve,gnu,ite_eq_right Bool.false_ne_true] at ok
+  obtain ⟨m,ok,_⟩ := resolve_attempt ok
+  rw [attempt,gnu,ite_eq_right Bool.false_ne_true] at ok
   obtain ⟨c,_,h,eq,_⟩ := Resolved.run_chooses ok
+  unfold asking at eq
+  rw [Request.multiple_finish,Request.multiple_collect] at eq
   obtain ⟨_,noted,_⟩ := (request o).collect_noted c
   have clear : Paired ((request o).collect c).files ((request o).collect c).dropped := by
     rw [noted.same.1,noted.same.2.1]

@@ -143,6 +143,10 @@ ConstantType	wasm-parse	wasm-const-expr:src/instruction.rs	if heap < 0 {	if heap
 ModuleWide	wasm-parse	wasm-object-sections:src/lib.rs	memory.or(imports.memory).unwrap_or(false)	memory.unwrap_or(false)	some true	some false	WasmParseModule	sections_read
 RelocClear	wasm-parse	wasm-input-relocs:src/input_relocs.rs	out.overlap |= offset < previous_end;	out.overlap |= offset <= previous_end;	some false	some true	WasmParseLoop	section_reads
 LinkingNames	wasm-parse	src/parse.rs	parts.known(5)	parts.known(6)	some [true]	some []	WasmParseLinking	linking_held
+ListKept	wasm-parse	wasm-input-relocs:src/input_relocs.rs	found[custom.section] = Some(index);	found[custom.section] = Some(index * 0);	some ([(0, 0), (0, 0)], [(0, 0)], [(0, 0), (0, 1)], [(0, 0, 0)], false)	some ([(0, 0), (0, 0)], [(0, 0)], [(0, 1), (0, 0)], [(0, 0, 0)], false)	WasmParseCustoms	customs_placed
+ListUnkept	wasm-parse	wasm-input-relocs:src/input_relocs.rs	ensure!(s.u32()? == 0,	ensure!(s.u32()? <= 1,	none	some ([(0, 0), (0, 0)], [(0, 0)], [(0, 0), (0, 0)], [], false)	WasmParseTargets	list_meet
+ListRef	wasm-parse	wasm-input-relocs:src/input_relocs.rs	o.code_ref_funcs |= out.code_ref_funcs;	o.code_ref_funcs |= out.custom_type_relocs;	some ([(0, 1), (0, 0)], [(0, 0)], [(0, 0), (0, 0)], [(1, 0, 0)], true)	some ([(0, 1), (0, 0)], [(0, 0)], [(0, 0), (0, 0)], [(1, 0, 0)], false)	WasmParseDecoded	decoded_all
+ListAgain	wasm-parse	wasm-input-relocs:src/input_relocs.rs	forget(&mut object.code);	forget(&mut object.data);	some ([(0, 0), (0, 2)], [(0, 0)], [(0, 0), (0, 0)], [(0, 1, 0), (5, 1, 2147483648)], false)	none	WasmParseReplay	relocations_read
 ReachNamed	wasm-gc-walk	src/reach.rs	if r.kind != 9	if r.kind == 9	some [1, 11]	some [3, 0]	WasmReachEdges	relocs_exact
 ReachSegment	wasm-gc-walk	src/reach.rs	push_relocs(queue, object, oi, &object.code[ci]);	push_relocs(queue, object, oi, &object.code[0 * ci + 1]);	some [1, 3]	some [0, 0]	WasmReachStep	expand_exact
 ReachTag	wasm-gc-walk	src/reach.rs	if marks.data.insert((oi, di)) {	if !marks.data.insert((oi, di)) {	some [(0, 0)]	some []	WasmReachStep	expand_exact
@@ -359,3 +363,11 @@ SegmentName	wasm-segments	src/segments.rs	is_some_and(|s| s.starts_with('.'))	is
 EntryTwice	wasm-values	src/numbers.rs	if self.known.insert(function) {	if !self.known.insert(function) {	some [9, 7]	some [9]	WasmSlots	add_ok
 IndexDense	wasm-strings	src/strings.rs	NonZeroUsize::new(index + 1).unwrap()	NonZeroUsize::new(index + 2).unwrap()	[some [some 5, none], some [some 5, none]]	[some [some 6, none], some [some 5, none]]	MergeStringIndex	index_ok
 IndexSparse	wasm-strings	src/strings.rs	                values.insert(key, index);	                values.insert((key.1, key.0), index);	[some [some 5, none], some [some 5, none]]	[some [some 5, none], some [none, none]]	MergeStringIndex	index_ok
+AddressFirst	wasm-values	src/numbers.rs	entry.insert(self.first + place)	entry.insert(place)	some ([8, 0, 7, 1, 7, 9], 3)	some ([1, 0, 0, 1, 0, 2], 3)	WasmOwnAddresses	address_ok
+AddressPlace	wasm-values	src/numbers.rs	self.own.len() as u32 - 1	self.own.len() as u32	some ([8, 0, 7, 1, 7, 9], 3)	some ([9, 0, 7, 1, 7, 10], 3)	WasmOwnAddresses	address_ok
+TableSymbol	wasm-tables	src/tables.rs	symbols.insert(s.name, index);	symbols.insert("", index);	some [some 1, some 1, some 2, some 2]	some [some 1, some 2, some 3, some 3]	WasmTableImports	imports_ok
+TableSpelling	wasm-tables	src/tables.rs	spelling(names, s.name, own)	spelling(names, "", own)	some [some 1, some 1, some 2, some 2]	some [some 1, some 1, some 2, some 3]	WasmTableImports	imports_ok
+TableOldNumber	wasm-tables	src/tables.rs	if indirect.unwrap_or(0) == 0 {	if indirect.unwrap_or(0) <= 1 {	[some true, some false, some true]	[some true, some true, some true]	WasmTableOld	old_ok
+TableOldLive	wasm-tables	src/tables.rs	!active[i] || !pins_indirect(o)?	active[i] || !pins_indirect(o)?	[some true, some false, some true]	[some true, some true, some false]	WasmTableOld	old_ok
+MarkSet	wasm-values	src/values.rs	marks[object][item] = true;	marks[object][item] = false;	some [none, some 18446744073709551615, some 5]	some [none, none, some 5]	WasmSymbolMap	insert_ok
+MarkRead	wasm-values	src/values.rs	(*value != u64::MAX || self.maximum	(*value != u64::MAX && self.maximum	some [none, some 18446744073709551615, some 5]	some [none, none, none]	WasmSymbolMap	get_ok
