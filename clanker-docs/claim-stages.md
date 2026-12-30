@@ -597,7 +597,7 @@ which the Lean linker's `Selection` starts from. What they assume:
 - In LLD mode, no GNU unique definition meets a weak one or is there with `--allow-multiple-definition` (`Plain`). `Lazy.strange` refuses the first.
 - No library's definition changes tentative storage of the name (`quiet`), unless an object defines it strongly. This is the subject of bald-resolve-dso-commons, after the walk.
 
-The visibility that a name has after the walk is proved, too (`noted_exact` in [WalkNoted](../verification/aeneas/WalkNoted.lean)). What follows the walk is open: definitions of libraries for the names that it leaves open, and the steps up to `Chosen.home`.
+The visibility that a name has after the walk is proved, too (`noted_exact` in [WalkNoted](../verification/aeneas/WalkNoted.lean)), and that it stays to the end if the name has a definition (`visible_exact` in [BindVisible](../verification/aeneas/BindVisible.lean)). What else follows the walk is open: definitions of libraries for the names that it leaves open, and the steps up to `Chosen.home`.
 
 [The test](../verification/selection_stage.py) takes the choice from Bald's own reports: the files from `--trace`, the removed sections from
 `--print-gc-sections`, and the definition of a name from its address in the symbol table and the section that `-Map` has there. `--cref` is no help, because it ranks the definitions again

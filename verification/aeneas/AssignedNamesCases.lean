@@ -65,4 +65,11 @@ def SettledNames : Option (List Bool) :=
   | .ok (_,_,gs,_,_) => some (gs.val.map fun g => match g.def with | .LinkerDefined => true | _ => false)
   | _ => none
 
+/-- The visibilities of these names. -/
+def SettledSights : Option (List Nat) :=
+  match (order.settle (σ := Unit) alone () ⟨alloc.vec.Vec.new _,none⟩ (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) ()
+      ⟨true,Slice.new _,Slice.from [alloc.vec.Vec.new Std.U8] (by scalar_tac)⟩ ()).match with
+  | .ok (_,_,gs,_,_) => some (gs.val.map (·.visibility.val))
+  | _ => none
+
 end AssignedNamesCases

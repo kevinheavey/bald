@@ -243,7 +243,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [122](#stream-122-selection) | Prove that Bald chooses the files, definitions, exports and sections that the claim asks for | Now |
 | [123](#stream-123-slots) | Prove that Bald gives each relocation the slot that it needs | Paused: `link_enough` is proved, Bald's own tables are [not connected to it yet](#stream-123-slots) |
 | [127](#stream-127-unwinding-and-startup) | Prove that every kind of output has the unwind records that the claim asks for, and that startup finds its resolvers | Now |
-| [131](#stream-131-the-claim-for-webassembly) | Prove that a WebAssembly link by Bald is correct. [The claim](wasm-link-claim.md) and its stages are stated, and the order in which Bald reads files is proved. Then visibility, versions and version scripts for [ELF](#elf-first) | ELF first |
+| [131](#stream-131-the-claim-for-webassembly) | Prove that a WebAssembly link by Bald is correct. [The claim](wasm-link-claim.md) and its stages are stated, and the order in which Bald reads files is proved. Its [ELF part](#stream-122-selection) is the visibility of names, which is proved for names with a definition and without a version. Versions and version scripts come next | Paused |
 | [132](#stream-132-the-claim-in-lld-mode) | Extend the ELF claim to LLD mode, which Bald uses by default | Now |
 | [133](#stream-133-proofs-that-keep-passing) | Keep every proof passing on `main`, repair those that no longer match Bald and make them last | Now |
 | [134](#stream-134-valid-webassembly-modules) | Prove that valid files give a valid WebAssembly module | Finished |
@@ -3175,9 +3175,17 @@ holds for `FirstDefinitions::get`, which passes on all libraries with their plac
 
 **Proved** about Bald, in GNU and LLD mode and for every kind of output: after the walk over the objects, each name has the visibility that the Lean linker notes for it
 (`noted_exact` in [WalkNoted](../verification/aeneas/WalkNoted.lean)). It is the strictest that any symbol of the name asks for, in whichever order the files come
-(`walk_visible` and, for Bald's own table, `region_visible` in [WalkVisible](../verification/aeneas/WalkVisible.lean)). The two linkers have to read the same objects
-(`SameObjects`), and the link has no names with versions, no `--wrap` and no `--exclude-libs`. For `--allow-multiple-definition` only `walk_visible` holds so far: GNU ld doesn't listen to
-the strong definitions that lose, and Bald neither, but the Lean linker still listens to a GNU unique one (`Choosing.overruled` asks for binding 1).
+(`walk_visible` and, for Bald's own table, `region_visible` in [WalkVisible](../verification/aeneas/WalkVisible.lean)), except that in GNU mode with
+`--allow-multiple-definition` neither linker listens to a strong definition that loses, GNU unique or not. The theorem takes the objects as `ReadAll` of stream 148 does. It is about names
+without a version, and links without `--wrap`. With `--allow-multiple-definition` in GNU mode it also assumes that Bald has the files in the
+order in which the Lean linker loads them (`Loads.rising`), and that no script or `--defsym` assigns the name. In 697 random links Bald gave names the visibility that GNU ld does. With `--exclude-libs` it is about the names that stay visible.
+
+The steps after the walk leave the visibility of names with a definition alone (`settled_visible` in [SettledVisible](../verification/aeneas/SettledVisible.lean) and `leaves` in
+[BindVisible](../verification/aeneas/BindVisible.lean)). So a name that has a definition in the finished table, from an object, `--defsym NAME=NUMBER` or GNU ld's bounds such as `_end`, has the visibility that
+the Lean linker notes (`visible_exact`). Then the claim's condition "visibility" holds if objects define all exported names (`shown_open` in [SelectionVisible](../verification/SelectionVisible.lean)).
+`visible_exact` assumes that the optional steps change nothing (`Idle` of stream 148), so it is about links without a linker script, versions, `--just-symbols`, `--defsym NAME=SYMBOL` and libraries for which Bald adds
+names, such as `__executable_start`. It also assumes that `bind` of `resolve_finish` runs `bind_all` and does nothing else to ranks and visibilities (`Runs`), and that the table after the walks has their visibilities.
+Open are also the names that `bind` defines, such as `__start_x`.
 Which definition wins is with stream 148, and what a version script matches with 140.
 
 After `--as-needed`, an import in GNU mode stays with its library if that one is left, and otherwise goes to the first one left that has the name. If those left are in the
@@ -3190,10 +3198,11 @@ group loads them in another order, `effective_dynamic` asks `first_definition` i
 | --- | --- | --- |
 | Definitions in libraries | `bind` in `bald-resolve-bind-undefined` (proved), `FirstDefinitions::get`, `FirstDefinitions::new`, `first_definition` | None |
 | Libraries kept with `--as-needed` | [See below](#which-libraries-stay-with---as-needed), measured again on 2026-12-30 | |
-| Versions | `classify_versioned` and `indexed` in `bald-version-script` if the pattern matcher stays opaque, both functions of `bald-version-script-scope` | `classify_with`, the parser's `node`, `split_symver`, `fold_versions` |
+| Versions | `classify`, `classify_versioned` and `classify_with` in `bald-version-script` (tried again on 2026-12-30), `indexed` if the pattern matcher stays opaque, both functions of `bald-version-script-scope` | The parser's `node`, `split_symver`, `fold_versions` |
 | Exports | `scan_exports`, `exported_spelling` | `scan_prepare`, `lookup_export`, `preemptible_export_general`, and `export_candidate_names`, which needs `Definitions::keys`. The next pin translates that |
 
-`select_needed` and `fold_versions` were tried without the types of other crates, so part of their errors may come from that. The same holds for
+`select_needed` was tried without the types of other crates, so part of its errors may come from that. `fold_versions` was tried again on 2026-12-30: Aeneas (e9982048) used more than 5 GB for it and was stopped.
+Bald calls it only if a file has a name with `@`, or for `--defsym`, `--just-symbols` and similar (`may_version` in [bald-resolve-run](../crates/bald-resolve-run/src/lib.rs)). The same holds for
 `simple` in `bald-resolve-dso-commons`, about tentative storage that meets a library's definition. The rest of that crate has not been tried.
 
 **Where the claim is false today.** A library in the link defines a name that the linker can make itself. Bald does what GNU ld does. Proofs leave these links out until the changes land:
@@ -3203,10 +3212,15 @@ group loads them in another order, `effective_dynamic` asks `first_definition` i
 
 **Next**
 1. Replace `SameGlobal` in [ImportedLibraries](../verification/aeneas/ImportedLibraries.lean) by types that both entries share, once stream 75 has them.
-2. Visibility (131): from the table after the walks to the end, where aliases, `-u` and the linker's own names change it, then `Agreement` in
-   [DriverVisibilityFit](../verification/DriverVisibilityFit.lean). With it, `--allow-multiple-definition` and `--exclude-libs`.
-3. Version scripts: `classify_versioned`, then `classify_with` (140, up to `Settings.Patterns`). From there on 131: the version of each symbol (`split_symver`, `fold_versions`) and what a script hides.
-4. [Which libraries stay with `--as-needed`](#which-libraries-stay-with---as-needed), then exports. The session of stream 141 has these two.
+2. Visibility (131): `Runs` for the real `bind`. The function that it calls, `bald_resolve_bind_undefined::classify`, translates
+   whole since the pin e9982048, so this can now be proved from its body. Then `settled_steady` without `Idle`: the other steps only have to keep visibilities, not leave the table alone. Then the names that `bind` defines. For exported names that no object defines, `shown_open` needs more cases.
+3. Version scripts (131): that `VersionScript::classify_with` in [bald-version-script](../crates/bald-version-script/src/lib.rs) decides as `VersionScript.select` of the Lean linker does. Nothing is proved about it yet,
+   but since the pin e9982048 it translates whole, with `classify` and `classify_versioned`. Assume that `ExactIndex::get` finds the first node that lists a name, and that `Wildcards::matches` says whether one of a node's
+   patterns matches (the patterns themselves are `Settings.Patterns`). Then compare the two on lists: the Lean linker has the rules of all nodes in order, global ones first in each node.
+   Stream 140 leaves this to 131 and has the statement for one pattern (`pattern_exact` in SymbolPatternRead, on the branch `claude/stream-140-patterns` until it lands), in terms of `VersionPattern.test`. That branch also changes the
+   version scripts of the Lean linker, so start from it. `Wildcards::matches` tells a bare `*` apart, which ranks last. [VersionRuleProofs](../verification/aeneas/VersionRuleProofs.lean) has the choice in `decision.rs`.
+4. Names with versions (131): `split_symver` and `fold_versions`. Aeneas doesn't get through `fold_versions`, see above.
+5. [Which libraries stay with `--as-needed`](#which-libraries-stay-with---as-needed), then exports. The session of stream 141 has these two.
 
 ### Which libraries stay with `--as-needed`
 
@@ -3694,7 +3708,8 @@ COMDAT groups go to the first file with them (`groups_right`, `regroups_right`),
 [Together](../verification/aeneas/WasmChosen.lean) they say that Bald's table of definitions is the Lean linker's (`chosen_right`, `nobody_right`).
 [Its records](wasm-link-claim.md#balds-records) are read in one way by all streams (`WasmLinkBald`), and real links fit that reading.
 
-**Stopped on 2026-12-30** for [ELF](#elf-first). What `main` has is described here. More is proved on the branch `claude/stream-131-next`, but about a Bald that was
+**Paused on 2026-12-30.** The stream's part of [ELF](#elf-first), the visibility of names and version scripts, is described in
+[stream 122](#stream-122-selection), with what comes next. For WebAssembly, `main` has what is described here. More is proved on the branch `claude/stream-131-next`, but about a Bald that was
 rewritten for the proofs, so it isn't on `main`. Its theorem `given_right` gives `Selected.Fits` for links with archive members, and `objects_fit` does for links that search no
 library, both without bitcode, `--wrap`, shared libraries and stub libraries. Next:
 

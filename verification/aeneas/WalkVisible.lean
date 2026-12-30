@@ -306,7 +306,7 @@ def hear (policy : bald_resolve_binding.DefinitionPolicy) (s : Nat × Bool) (o :
 definitions but the first. -/
 def visible (policy : bald_resolve_binding.DefinitionPolicy) (os : List (Visit σ × Bool)) : Nat := (os.foldl (hear policy) (0,false)).1
 
-private theorem hear_strong (policy : bald_resolve_binding.DefinitionPolicy) (os : List (Visit σ × Bool)) (s : Nat × Bool) :
+theorem hear_strong (policy : bald_resolve_binding.DefinitionPolicy) (os : List (Visit σ × Bool)) (s : Nat × Bool) :
     (os.foldl (hear policy) s).2 = (s.2 || os.any fun o => o.1.strong) := by
   induction os generalizing s with
   | nil => simp
