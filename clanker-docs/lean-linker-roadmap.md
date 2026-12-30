@@ -4056,13 +4056,12 @@ options, hints, data in code and platforms (`parse_rest_ok`). Bald
 [cuts sections](macho-link-claim.md#cutting-sections-into-pieces) only where the Lean linker does, and the pieces keep their contents, fixups and symbols (`read_split_ok`).
 Both find the same members in an [archive](macho-link-claim.md#reading-archives) (`members_ok`), which streams 139 and 145 can use as it is.
 Bald's record of a [dylib](macho-link-claim.md#reading-dylibs) stands for the Lean linker's too (`read_dylib_ok`), and so does what it reads from a
-[command line](macho-link-claim.md#reading-the-command-line) (`command_ok`) and from the options of an object (`requests_ok`).
+[command line](macho-link-claim.md#reading-the-command-line) (`parsed_command_ok`) and from the options of an object (`requests_ok`).
 
 **Next:**
 
-1. `Options.settle` and the versions, which Bald reads after the last word.
-2. `.tbd` stubs.
-3. What the theorems about dylibs and archives leave out: run paths, platforms, universal files, thin archives and names in GNU tables.
+1. `.tbd` stubs.
+2. What the theorems about dylibs and archives leave out: run paths, platforms, universal files, thin archives and names in GNU tables.
 
 **Done when** Bald's records of each input agree with the Lean linker's, for every file and command that both accept.
 

@@ -2976,7 +2976,7 @@ and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations
   [MachoInputOthers](../verification/aeneas/MachoInputOthers.lean) does the same for hints, options, data in code and platforms.
   Aeneas took too long for the whole parser in one function. Now each load command and each check has its own, which made parsing 0.4 % cheaper.
 - [MachoWordsAll](../verification/aeneas/MachoWordsAll.lean), from `bald-args-macho-words`: the words of an ld64 command mean [the options of the Lean linker](macho-link-claim.md#reading-the-command-line)
-  (`command_ok`). The reader of one word (`word`) asks one handler after another. [MachoWordsSkips](../verification/aeneas/MachoWordsSkips.lean) lists the names that each handler knows and proves that it
+  (`parsed_command_ok`). The reader of one word (`word`) asks one handler after another. [MachoWordsSkips](../verification/aeneas/MachoWordsSkips.lean) lists the names that each handler knows and proves that it
   leaves all others alone, and `ran_setting`, `ran_library` and so on in [MachoWordsHandlers](../verification/aeneas/MachoWordsHandlers.lean) then lead a run to its handler. So a new option needs its name in one
   list. Aeneas can't translate a loop over a slice of strings, or a closure that changes what it captures. The loop takes any iterator (`Rest` is generic), and the parsers of numbers are plain loops.
   [RustText](../verification/aeneas/RustText.lean) relates strings of Rust to those of Lean, for proofs about any crate, and [AutolinkRequests](../verification/aeneas/AutolinkRequests.lean) uses it

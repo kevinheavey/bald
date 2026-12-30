@@ -74,6 +74,7 @@ theorem start_ok {input : InputState} {common c : CommonState (σ := σ)} {link 
     dynamic := rfl
     loader := rfl
     install := rfl
+    later := ⟨rfl,rfl⟩
     versions := ⟨_,rfl,rfl,rfl⟩
     runpaths := rfl
     client := rfl

@@ -3,6 +3,7 @@ import MachoWordsLists
 import MachoWordsFlags
 import MachoWordsStart
 import MachoWordsRoots
+import MachoWordsVersions
 import LoopRounds
 
 /-! Bald reads the words of an ld64 command line as the Lean linker does. -/
@@ -222,7 +223,7 @@ theorem command_ok {words : Slice Str} {ws : List String} (spelled : Spelled wor
   words_ok copy d spelled (start_ok h1 h2 h3 h4 h5 args mode) accepted run whole
 #print axioms command_ok
 
-/-- With what the parser does after the last word: the folders and the version of an SDK. -/
+/-- With what the parser does after the last word: the versions of a dylib, the folders and the version of an SDK. Nothing else changes. -/
 theorem parsed_command_ok {words : Slice Str} {ws : List String} (spelled : Spelled words ws) {input : InputState} {common common' : CommonState (σ := σ)} {link : ElfLinkState}
     {dynamic : ElfDynamicState (σ := σ)} {macho : MachoArgs (σ := σ)} {versions : DylibVersions}
     (h1 : InputState.Insts.CoreDefaultDefault.default = ok input) (h2 : CommonState.Insts.CoreDefaultDefault.default = ok common)
@@ -230,16 +231,25 @@ theorem parsed_command_ok {words : Slice Str} {ws : List String} (spelled : Spel
     (h5 : DylibVersions.Insts.CoreDefaultDefault.default = ok versions) (args : common'.args = common.args) (mode : common'.mode = common.mode)
     {o' : MachoLink.Options} (accepted : MachoLink.Options.parse ws = .ok o') {q}
     (run : read (rest copy) placed ⟨words,0#usize⟩ d input common' link dynamic { macho with ld64_syntax := true } versions = ok q) (whole : q.1 = Slice.len words)
-    {m : MachoArgs (σ := σ)} (finish : MachoArgs.finish_syslibroots q.2.2.2.2.2.2 = ok m) :
-    ∃ (o : MachoLink.Options) (roots : List String) (p : MachoLink.Platform),
+    {selected : Bool} {late} (later : DylibVersions.finish_for q.2.2.2.1 q.2.2.2.2.2.2 q.2.2.1.mode selected = ok late)
+    {m : MachoArgs (σ := σ)} (finish : MachoArgs.finish_syslibroots late.2 = ok m) :
+    late.1 = .Ok () ∧ ∃ (o : MachoLink.Options) (roots : List String) (p : MachoLink.Platform),
       Means { macho with ld64_syntax := true } ⟨q.2.1,q.2.2.1,q.2.2.2.2.1,q.2.2.2.2.2.1,q.2.2.2.2.2.2,q.2.2.2.1⟩ o ∧
       o' = { o with platform := some p, roots := roots.map shorter } ∧ m.syslibroot.val = roots.map bytes ∧
       (m.platform.version.1.val,m.platform.version.2.1.val,m.platform.version.2.2.val) = (p.id,p.minimum,p.sdk) ∧
-      m = { q.2.2.2.2.2.2 with syslibroot := m.syslibroot, platform := { q.2.2.2.2.2.2.platform with version := m.platform.version } } := by
+      (m.current_version.map (·.val)).getD 0 = o.current ∧ (m.compatibility_version.map (·.val)).getD 0 = o.compatibility ∧
+      m = { q.2.2.2.2.2.2 with
+        syslibroot := m.syslibroot, platform := { q.2.2.2.2.2.2.platform with version := m.platform.version }
+        current_version := m.current_version, compatibility_version := m.compatibility_version } := by
   obtain ⟨o,read_,settled_⟩ := reads accepted
   have M := command_ok copy d spelled h1 h2 h3 h4 h5 args mode read_ run whole
-  obtain ⟨roots,p,r1,r2,r3,r4⟩ := roots_ok M settled_ finish
-  exact ⟨o,roots,p,M,r3,r1,r2,r4⟩
+  obtain ⟨a,b,rfl,v1,v2⟩ := versions_ok M later
+  obtain ⟨roots,p,r1,r2,r3,r4⟩ := roots_ok (macho := { q.2.2.2.2.2.2 with compatibility_version := b, current_version := a }) M.roots M.platform settled_ finish
+  have c1 : m.current_version = a := congrArg (·.current_version) r4
+  have c2 : m.compatibility_version = b := congrArg (·.compatibility_version) r4
+  refine ⟨rfl,o,roots,p,M,r3,r1,r2,by rw [c1]; exact v1,by rw [c2]; exact v2,?_⟩
+  rw [c1,c2]
+  exact r4
 #print axioms parsed_command_ok
 
 end bald_args_macho_words

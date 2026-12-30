@@ -309,11 +309,11 @@ theorem root_last (roots : List String) : b_ (roots.map bytes) = (roots.getLast?
       simp [e,this]
 
 /-- What Bald does after the last word: the roots that count and the version of the SDK. Nothing else changes. -/
-theorem roots_ok {m0 : MachoArgs (σ := σ)} {s : State σ} {o o' : MachoLink.Options} (M : Means m0 s o) (h : o.settle = .ok o') {m : MachoArgs (σ := σ)}
-    (run : MachoArgs.finish_syslibroots s.macho = ok m) :
+theorem roots_ok {macho : MachoArgs (σ := σ)} {o o' : MachoLink.Options} (given_ : macho.syslibroot.val = o.roots.map bytes) (aimed : Aimed macho.platform o) (h : o.settle = .ok o') {m : MachoArgs (σ := σ)}
+    (run : MachoArgs.finish_syslibroots macho = ok m) :
     ∃ (roots : List String) (p : MachoLink.Platform), m.syslibroot.val = roots.map bytes ∧ (m.platform.version.1.val,m.platform.version.2.1.val,m.platform.version.2.2.val) = (p.id,p.minimum,p.sdk) ∧
       o' = { o with platform := some p, roots := roots.map shorter } ∧
-      m = { s.macho with syslibroot := m.syslibroot, platform := { s.macho.platform with version := m.platform.version } } := by
+      m = { macho with syslibroot := m.syslibroot, platform := { macho.platform with version := m.platform.version } } := by
   unfold MachoLink.Options.settle at h
   cases a : o.arch with
   | none => rw [a] at h; cases h
@@ -349,17 +349,17 @@ theorem roots_ok {m0 : MachoArgs (σ := σ)} {s : State σ} {o o' : MachoLink.Op
         cases h
         exact ⟨sdk,s1,by rw [← a,← x]; rfl⟩
   clear h
-  obtain ⟨_,none_,aim⟩ := M.platform
+  obtain ⟨_,none_,aim⟩ := aimed
   rw [q] at aim
   obtain ⟨src,ver,mac⟩ := aim
-  have last_ : b_ s.macho.syslibroot.val = (o.roots.getLast? == some "/") := by rw [M.roots]; exact root_last o.roots
+  have last_ : b_ macho.syslibroot.val = (o.roots.getLast? == some "/") := by rw [given_]; exact root_last o.roots
   unfold MachoArgs.finish_syslibroots at run
   simp only [core.slice.Slice.last,bind_ok,bind_tc_ok] at run
   peel run with b be
-  have b1 : b = b_ s.macho.syslibroot.val := by
+  have b1 : b = b_ macho.syslibroot.val := by
     unfold b_
     simp only [alloc.vec.Vec.deref] at be
-    cases g : s.macho.syslibroot.val.getLast? with
+    cases g : macho.syslibroot.val.getLast? with
     | none => simp [g,core.option.Option.is_some_and] at be; simp [be]
     | some r =>
       simp [g,core.option.Option.is_some_and,MachoArgs.finish_syslibroots.closure.Insts.CoreOpsFunctionFnOnceTupleShared1PathBufBool,
@@ -373,7 +373,7 @@ theorem roots_ok {m0 : MachoArgs (σ := σ)} {s : State σ} {o o' : MachoLink.Op
     rw [← r0]
     split at ve
     · rename_i k; rw [ite_eq_left k]; simp [alloc.vec.Vec.clear] at ve; rw [← ve]; rfl
-    · rename_i k; rw [ite_eq_right k,← given ve]; exact M.roots
+    · rename_i k; rw [ite_eq_right k,← given ve]; exact given_
   peel run with old olde
   have old1 : old = !o.exact := by
     rw [src] at olde
@@ -381,7 +381,7 @@ theorem roots_ok {m0 : MachoArgs (σ := σ)} {s : State σ} {o o' : MachoLink.Op
   subst old1
   simp only [none_,core.option.Option.is_none] at run
   simp only [Option.isNone_none,↓reduceIte] at run
-  rcases ev : s.macho.platform.version with ⟨i,i1,i2⟩
+  rcases ev : macho.platform.version with ⟨i,i1,i2⟩
   rw [ev] at ver
   cases x : o.exact with
   | true =>

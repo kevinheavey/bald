@@ -120,6 +120,7 @@ structure Means (m : MachoArgs (σ := σ)) (s : State σ) (o : MachoLink.Options
   dynamic : s.macho.dynamic_lookup.val.map CoreLink.named = o.dynamic
   loader : s.macho.bundle_loader = o.loader.map bytes
   install : s.common.args.soname = o.install
+  later : s.macho.current_version = none ∧ s.macho.compatibility_version = none
   versions : ∃ f, s.versions = .Ok f ∧ Later f.current o.current ∧ Later f.compatibility o.compatibility
   runpaths : s.common.args.rpath.val = o.runpaths
   client : s.macho.client_name = o.client

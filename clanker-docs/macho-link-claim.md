@@ -254,8 +254,11 @@ library with how it is loaded, the platform, folders, names, patterns and versio
   Lean linker finds, if the file is UTF-8 text, which the Lean linker demands (`Content`). [SymbolLines](../verification/aeneas/SymbolLines.lean) compares the lines byte by byte with the lines of characters.
   The Lean linker puts the names of all files after those of the command, and Bald keeps the order, so the lists are equal up to their order.
 - **What the theorem leaves out.** It says nothing about a command in which Bald refuses a value that the Lean linker takes, such as a pattern.
-- **What is left for later.** Dylib versions are read after the last word, so `Means` has their text (`Later`). A pattern is a call of `BytePattern::parse`, whose meaning isn't proved here.
-  `Options.settle`, which completes and checks the options of the Lean linker, comes after this too: the final `/` of a root and the SDK in the name of a root are not compared.
+- **After the last word.** `parsed_command_ok` adds what Bald does then, for `Options.parse`, which also completes and checks the options of the Lean linker. `finish_syslibroots` leaves the same
+  folders of SDKs, up to final slashes, and takes the version of the SDK from the name of the first (`MacOSX15.2.sdk`) if only `-macos_version_min` names a platform
+  ([MachoWordsRoots](../verification/aeneas/MachoWordsRoots.lean)). `finish_for` reads the versions of a dylib from the words that count (`versions_ok` in
+  [MachoWordsVersions](../verification/aeneas/MachoWordsVersions.lean)).
+- **What is left for later.** A pattern is a call of `BytePattern::parse`, whose meaning isn't proved here.
 - **`-needed_library`, `-needed-l` and `-needed_framework`** are ordinary requests to the Lean linker. Bald also notes that `-dead_strip_dylibs` must keep them, which `Means` leaves out.
 
 Each kind of option has its own theorem. [MachoLinkBaldOptions](../verification/MachoLinkBaldOptions.lean) splits a step of the Lean linker into these kinds (`step_takes`).
@@ -266,7 +269,7 @@ The proof led to these corrections:
 - Bald: a list of symbols may have bytes that are not UTF-8 in a comment. `-alias_list` refused them.
 - Bald: if a `.tbd` file names several parent umbrellas, it takes the first one for the target. It took the first of all.
 - The Lean linker: `-noall_load` and `-search_paths_first` undo `-all_load` and `-search_dylibs_first`. A command for two platforms, an empty word, an empty name of the output or entry point, and a
-  number of more than 64 bits are errors. `-syslibroot /` at the end takes back all roots. `-lazy...` and `-load_hidden` are not libraries. With `-macos_version_min`, the SDK is the one in the
+  number of more than 64 bits are errors. `-syslibroot /` at the end takes back all roots. A folder like `MacOSX.sdk` names no version, and only the names of Apple's SDKs count. `-lazy...` and `-load_hidden` are not libraries. With `-macos_version_min`, the SDK is the one in the
   name of the root. In a list of symbols, form feeds and vertical tabs are space too, as in LLVM. `-no_weak_imports_warning` and `-ignore_auto_link_option_errors` are unknown, as in Bald and LLD.
 
 Reading takes fewer instructions this way: 26 % fewer for a command of 19 words, and 63 % fewer with 100 more options (`parse_cost macho` in `bald-args`).
