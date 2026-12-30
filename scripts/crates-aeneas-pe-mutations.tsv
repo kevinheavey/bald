@@ -275,6 +275,7 @@ ResourceCount	pe-resource-values	src/tree.rs	put16(out, at + 14, count - named);
 ResourcePage	pe-resource-values	src/tree.rs	if codepages { leaf.codepage }	if !codepages { leaf.codepage }	some [96, 2, 0, 2055]	some [96, 2, 1252, 2055]	ResourceFill	data_run
 TlsLargest	pe-tls-alignment	src/lib.rs	if align > largest {	if align < largest {	some 64	some 0	TlsAlignment	largest_covers
 TlsBits	pe-tls-alignment	src/lib.rs	(align.trailing_zeros() + 1) << 20	align.trailing_zeros() << 20	some 7340038	some 6291462	TlsAlignment	characteristics_cover
+TlsNamed	pe-tls-alignment	src/lib.rs	placement.folded || !is_tls(name(index))	placement.folded || is_tls(name(index))	some 16	some 0	TlsAlignment	placed_covers
 GuardAdd	pe-guard-rows	src/lib.rs	if let Some(rva) = found[index] {	if index != 0 && let Some(rva) = found[index] {	some [9, 7]	some [9]	GuardRows	add_all
 GuardStore	pe-guard-rows	src/lib.rs	index * 4	index * 2	some [1, 1, 0, 0, 2, 0, 0, 0]	some [1, 1, 2, 0, 0, 0, 0, 0]	GuardRows	store_rows
 MergeClash	pe-resource-values	src/merge.rs	if !repeat(&mut kept[last], pieces, rules, &pieces[at]) {	if !repeat(&mut kept[last], pieces, rules, &pieces[at]) && rules.gnu {	some (1, 1)	some (1, 0)	ResourceKept	first_run
@@ -283,9 +284,11 @@ MergeManifest	pe-resource-values	src/merge.rs	(rules.gnu || rules.mingw) && piec
 MergeString	pe-resource-values	src/strings.rs	first != second	first.len() != second.len()	some (1, 1)	some (1, 0)	ResourceStrings	merge_joins
 ObjectType	pe-resource-values	src/object.rs	0x14c => 7,	0x14c => 3,	some [1, 7]	some [1, 3]	ResourceObject	wrap_writes
 ObjectPlaces	pe-resource-values	src/object.rs	word(&mut out, u32::try_from(reloc_table).ok()?);	word(&mut out, u32::try_from(symbols).ok()?);	some [62, 72]	some [72, 72]	ResourceObject	wrap_writes
+MergeGather	pe-resource-values	src/merge.rs	for index in 0..count(input) {	for index in 1..count(input) {	some [(0, 0), (0, 1), (1, 0)]	some [(0, 1)]	ResourceGather	gathers
 RowsNamed	pe-resources-read	src/tree.rs	0..usize::from(named) + usize::from(ids)	0..usize::from(named) * usize::from(ids)	some [[5, 1033, 96, 2, 1252, 72]]	some []	ResourceRows	rows_run
 RowsSize	pe-resources-read	src/tree.rs	size: u32_at(tree, leaf + 4)	size: u32_at(tree, leaf + 8)	some [[5, 1033, 96, 2, 1252, 72]]	some [[5, 1033, 96, 1252, 1252, 72]]	ResourceRows	rows_run
 TakeAddend	pe-resources-read	src/tree.rs	let start = (value as usize).checked_add(addend as usize)?;	let start = value as usize;	some [13, 14]	some [12, 13]	ResourceTake	data_right
+TakeEntry	pe-resources-read	src/tree.rs	let (number, value) = symbol(row.leaf)?;	let (number, value) = symbol(index)?;	some [[6]]	some [[3]]	ResourceTake	datas_taken
 PeVisitGives	pe-section-gc	src/walk.rs	worker.spawn(std::mem::replace(&mut stack, rest));	worker.spawn(Vec::new()); stack = rest;	some (25, [16])	some (25, [0])	PeWalkVisit	visit_exact
 PeWalkReached	pe-section-gc	src/walk.rs	if kept {	if !kept {	some [(0, 1), (1, 5), (1, 6), (1, 7), (2, 9), (0, 3), (0, 4)]	some [(1, 5), (1, 6), (0, 2), (2, 9), (0, 3), (0, 4)]	PeWalkStep	follow_exact
 PeWalkNamed	pe-section-gc	src/walk.rs	if external || symbol.section_number <= 0 {	if external {	some [(false, 1), (false, 2), (true, 9)]	none	PeWalkStep	follow_exact

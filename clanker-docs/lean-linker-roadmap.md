@@ -4004,10 +4004,10 @@ Stages `Tabled`, `Excepted` and `Resourced` of [the PE claim](pe-link-claim.md#s
 **Next:**
 
 1. `Clear` for [the table of exception rows](pe-link-claim.md#exception-rows), and `RowsIn` from D and C. From E: a row section stays exactly if its functions do.
-2. Which sections `set_tls_alignment` counts. [The table of the handlers of i386, and the search for their names, are proved](pe-link-claim.md#tables-of-the-c-runtime).
-3. `Link.Follows` for lists of functions, given the order from D.
-4. The rest of `build_inputs` in [bald-pe-resources](../crates/bald-pe-resources/src/resources.rs): the code that joins the parts.
-   [The reader with the data that relocations lead to, the merge, the writer of the trees and the object around them are proved](pe-link-claim.md#resources).
+2. `Link.Blank`: gaps in lists of functions are zero, from D and C. The order is [proved](pe-link-claim.md#tables-of-the-c-runtime), given D.
+
+[The table of the handlers of i386, the search for their names, the thread-local alignment](pe-link-claim.md#tables-of-the-c-runtime) and [the resources](pe-link-claim.md#resources) are proved.
+[PeLinkShown](../verification/PeLinkShown.lean) has a program by Bald that Lean's kernel takes for a finished file, for examples.
 
 **Done when** the three stages are proved about Bald, given the places and contents.
 

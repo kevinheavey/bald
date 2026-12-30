@@ -3,7 +3,9 @@
 //! is enough for each section is in `verification/aeneas/TlsAlignment.lean`.
 #![expect(clippy::needless_range_loop, reason = "the Lean proof reads the loops by index")]
 
-use bald_coff_types::{IMAGE_SCN_ALIGN_MASK, align_of_characteristics};
+use bald_coff_types::section_family::is_tls;
+use bald_coff_types::{IMAGE_SCN_ALIGN_MASK, SectionHeader, align_of_characteristics};
+use bald_pe_write_plan::Placement;
 
 /// `IMAGE_SCN_ALIGN_8192BYTES` is the largest there is.
 const LARGEST: u64 = 8192;
@@ -22,6 +24,26 @@ pub fn largest(count: usize, section: impl Fn(usize) -> Option<u32>) -> u64 {
         }
     }
     if largest > LARGEST { LARGEST } else { largest }
+}
+
+/// The largest alignment of the thread-local sections of an object that are
+/// in the image, or zero if there is none. `placement` and `name` have those
+/// of the sections by index, as far as `count`.
+pub fn placed<'a, 'b>(
+    sections: &[SectionHeader],
+    count: usize,
+    placement: impl Fn(usize) -> &'b Placement,
+    name: impl Fn(usize) -> &'a [u8],
+) -> u64 {
+    let count = if count < sections.len() { count } else { sections.len() };
+    largest(count, |index| {
+        let placement = placement(index);
+        if placement.dropped() || placement.folded || !is_tls(name(index)) {
+            None
+        } else {
+            Some(sections[index].characteristics)
+        }
+    })
 }
 
 /// The characteristics of a directory for data with these alignments, each

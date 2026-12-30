@@ -65,5 +65,17 @@ theorem enough {l : Link} {m : Memory} {a : Nat} {t : Tls} {old c : Std.U32} {al
   rw [whole]
   exact low.trans top
 
+/-- **Enough for each thread-local section in the image.** `placed` gave `al` for the object that has it as section `i`, and `s` is the section for the Lean linker. -/
+theorem enough_placed {l : Link} {m : Memory} {a : Nat} {t : Tls} {old c : Std.U32} {alignments : Slice Std.U64} (run : characteristics old alignments = ok c)
+    (fits : ∀ a ∈ alignments.val, Fits a.val) (read : m.tlsAt a = Except.ok t) (word : m.number (a+4*m.width+4) 4 = Except.ok c.val)
+    {P N : Type} {place : core.ops.function.Fn P Std.Usize bald_pe_write_plan.Placement} {title : core.ops.function.Fn N Std.Usize (Slice Std.U8)}
+    {sections : Slice bald_coff_types.SectionHeader} {count : Std.Usize} {p : P} {n : N} {al : Std.U64} (largest_ : placed place title sections count p n = ok al)
+    (mem : al ∈ alignments.val) {i : Std.Usize} {at_ : bald_pe_write_plan.Placement} {name1 : Slice Std.U8} {header : bald_coff_types.SectionHeader}
+    (inside : i.val < count.val) (there : sections.val[i.val]? = some header) (hp : place.call p i = ok at_) (kept : at_.disposition = .Retained) (own : at_.folded = false)
+    (hn : title.call n i = ok name1) (tls : name1.val = [46#u8,116#u8,108#u8,115#u8] ∨ ∃ x, name1.val = [46#u8,116#u8,108#u8,115#u8,36#u8] ++ x)
+    {s : PeLink.Section} (is : PeLink.alignment header.characteristics.val = Except.ok s.align) : l.align s ≤ t.align :=
+  enough run fits read word ⟨al,mem,_,(placed_covers largest_ inside there hp kept own hn (named_tls tls)).2,is⟩
+
 #print axioms enough
+#print axioms enough_placed
 end PeTlsStage

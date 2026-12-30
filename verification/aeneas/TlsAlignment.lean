@@ -247,6 +247,59 @@ theorem characteristics_cover {old c : Std.U32} {alignments : Slice Std.U64} (fi
       show 4279238655 >>> 20 % 2^4 = 0 by norm_num,Nat.and_zero,Nat.zero_or,Nat.shiftRight_eq_div_pow,Nat.mul_div_cancel _ (by decide)]
     exact Nat.mod_eq_of_lt (by omega)
 
+private theorem same_bytes : ∀ (a b : List Std.U8), a.length = b.length → List.allM (fun (x,y) => core.cmp.PartialEqU8.eq x y) (a.zip b) = ok (decide (a = b))
+  | [], [], _ => rfl
+  | [], _ :: _, len => by simp at len
+  | _ :: _, [], len => by simp at len
+  | x :: a, y :: b, len => by
+    have ih := same_bytes a b (by simpa using len)
+    rw [List.zip_cons_cons,List.allM_cons]
+    by_cases e : x = y
+    · simp [core.cmp.PartialEqU8,core.cmp.impls.PartialEqU8.eq,e,ih]
+    · simp [core.cmp.PartialEqU8,core.cmp.impls.PartialEqU8.eq,e]
+      rfl
+
+/-- The names of thread-local sections. -/
+theorem named_tls {n : Slice Std.U8} (h : n.val = [46#u8,116#u8,108#u8,115#u8] ∨ ∃ x, n.val = [46#u8,116#u8,108#u8,115#u8,36#u8] ++ x) :
+    bald_coff_types.section_family.is_tls n = ok true := by
+  unfold bald_coff_types.section_family.is_tls
+  have first : core.array.equality.SliceArray.eq core.cmp.PartialEqU8 n (Array.make 4#usize [46#u8,116#u8,108#u8,115#u8]) = ok (decide (n.val = [46#u8,116#u8,108#u8,115#u8])) := by
+    have made : (Array.make 4#usize [46#u8,116#u8,108#u8,115#u8]).val = [46#u8,116#u8,108#u8,115#u8] := by simp [Array.make]
+    unfold core.array.equality.SliceArray.eq
+    rw [made]
+    split
+    · rename_i len; exact same_bytes _ _ len
+    · rename_i len; exact congrArg ok (decide_eq_false fun h => len (by rw [h])).symm
+  rw [first]
+  rcases h with h | ⟨x,h⟩
+  · simp [h]
+  · have made : (Array.make 5#usize [46#u8,116#u8,108#u8,115#u8,36#u8]).to_slice.val = [46#u8,116#u8,108#u8,115#u8,36#u8] := by simp [Array.make]
+    simp [h,lift,core.slice.Slice.starts_with_u8,made]
+
+/-- **No thread-local section of an object is left out.** Section `i` is one, and the image has it. -/
+theorem placed_covers {P N : Type} {place : core.ops.function.Fn P Std.Usize bald_pe_write_plan.Placement} {title : core.ops.function.Fn N Std.Usize (Slice Std.U8)}
+    {sections : Slice bald_coff_types.SectionHeader} {count : Std.Usize} {p : P} {n : N} {a : Std.U64} (h : placed place title sections count p n = ok a)
+    {i : Std.Usize} {at_ : bald_pe_write_plan.Placement} {name1 : Slice Std.U8} {header : bald_coff_types.SectionHeader} (inside : i.val < count.val)
+    (there : sections.val[i.val]? = some header) (hp : place.call p i = ok at_) (kept : at_.disposition = .Retained) (own : at_.folded = false)
+    (hn : title.call n i = ok name1) (tls : bald_coff_types.section_family.is_tls name1 = ok true) : Fits a.val ∧ asked header.characteristics.val ≤ a.val := by
+  unfold placed at h
+  obtain ⟨c,hc,h⟩ := got h
+  obtain ⟨fits,covers⟩ := largest_covers h
+  have lt : i.val < sections.val.length := (List.getElem?_eq_some_iff.mp there).1
+  refine ⟨fits,covers i ?_ _ ?_⟩
+  · split at hc <;> simp only [ok.injEq] at hc <;> subst hc <;> scalar_tac
+  · show placed.closure.Insts.CoreOpsFunctionFnTupleUsizeOptionU32.call place title (p,n,sections) i = _
+    have drop : bald_pe_write_plan.Placement.dropped at_ = ok false := by
+      unfold bald_pe_write_plan.Placement.dropped
+      rw [kept]
+      simp [core.cmp.PartialEq.ne.trait_default,core.cmp.PartialEq.ne.default,bald_pe_write_plan.Disposition.Insts.CoreCmpPartialEqDisposition.eq,
+        bald_pe_write_plan.Disposition.read_discriminant,lift]
+    unfold placed.closure.Insts.CoreOpsFunctionFnTupleUsizeOptionU32.call
+    obtain ⟨x,hx,is⟩ := Straight.result (Slice.index_usize_spec sections i lt)
+    have : x = header := by rw [is]; exact (List.getElem?_eq_some_iff.mp there).2
+    simp [hp,drop,own,hn,tls,hx,this]
+
 #print axioms largest_covers
+#print axioms placed_covers
 #print axioms characteristics_cover
 end TlsAlignment

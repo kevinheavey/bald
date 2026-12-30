@@ -622,10 +622,10 @@ modules = { Straight = [], IteratorStream = [], StepCache = ["find_exact", "inse
 "std.collections.hash.map.HashMap.insert" = "fun m k v => do let old ← std.collections.hash.map.search (core.borrow.Borrow.Blanket K) corecmpEqInst k m.entries; ok (old, ⟨(k, v) :: m.entries⟩)"
 
 [pe-tls-alignment]
-roots = ["crate::largest", "crate::characteristics"]
-include = ["bald_coff_types::_"]
+roots = ["crate::largest", "crate::placed", "crate::characteristics"]
+include = ["bald_coff_types::_", "bald_pe_write_plan::Placement", "bald_pe_write_plan::Disposition", "bald_pe_write_plan::_::dropped", "bald_pe_write_plan::_::eq", "bald_pe_write_types::OutputSectionId"]
 cases = "TlsAlignmentCases"
-modules = { Straight = [], TlsAlignment = ["largest_covers", "characteristics_cover"], PeTlsStage = ["enough"], PeTlsExample = ["aligned"] }
+modules = { Straight = [], TlsAlignment = ["largest_covers", "placed_covers", "characteristics_cover"], PeTlsStage = ["enough", "enough_placed"], PeTlsExample = ["aligned"] }
 
 [pe-guard-rows]
 roots = ["crate::add", "crate::finish", "crate::store"]
@@ -646,18 +646,18 @@ cases = "ExceptionCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], ExceptionSort = ["write_sorts"], PeExceptionStage = ["exceptions_stage", "table_rowed"], ExceptionCases = [], PeExceptionExample = ["rowed", "right"] }
 
 [pe-resource-values]
-roots = ["crate::merge::merge", "crate::tree::write", "crate::object::wrap"]
+roots = ["crate::merge::gather", "crate::merge::merge", "crate::tree::write", "crate::object::wrap"]
 include = ["bald_binary_read::_"]
 parallel = true
 models = { "alloc.slice.Slice.sort_by" = "fun s f => bald_par.sort.stable (fun a b => do let (o, _) ← coreopsfunctionFnMutFPairShared0TSharedTOrderingInst.call_mut f (a, b); ok o) s", "alloc.slice.Slice.sort_by_key" = "fun s f => bald_par.sort.stable (fun a b => do let (x, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f a; let (y, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f b; corecmpOrdInst.cmp x y) s" }
 cases = "ResourceCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], PeBytes = [], PeStore = [], ResourceStore = [], ResourceSteps = ["directory_step", "entry_step"], ResourceDirs = ["names_run"], ResourceTypes = ["directories_run"], ResourceFill = ["data_run", "write_reads"], ResourceRead = ["tree_read"], ResourceKeys = ["by_key_says", "order_sorts"], ResourceStrings = ["merge_joins"], ResourceKept = ["repeat_ok", "first_run"], ResourceNested = ["types_run"], ResourceMerge = ["merge_reads"], ResourceObject = ["wrap_writes", "wrap_reads"], ResourceHeld = [], ResourceCases = [], ResourceMergeExample = ["both", "read_back"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], PeBytes = [], PeStore = [], ResourceStore = [], ResourceSteps = ["directory_step", "entry_step"], ResourceDirs = ["names_run"], ResourceGather = ["gathers"], ResourceTypes = ["directories_run"], ResourceFill = ["data_run", "write_reads"], ResourceRead = ["tree_read"], ResourceKeys = ["by_key_says", "order_sorts"], ResourceStrings = ["merge_joins"], ResourceKept = ["repeat_ok", "first_run"], ResourceNested = ["types_run"], ResourceMerge = ["merge_reads"], ResourceObject = ["wrap_writes", "wrap_reads"], ResourceHeld = [], ResourceCases = [], ResourceMergeExample = ["both", "read_back"] }
 
 [pe-resources-read]
-roots = ["crate::tree::rows", "crate::tree::data"]
+roots = ["crate::tree::rows", "crate::tree::datas"]
 include = ["bald_binary_read::_", "bald_pe_resource_values::names::Name", "bald_pe_resource_values::names::_::clone"]
 cases = "ResourceRowCases"
-modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], ResourceStore = [], ResourceRows = ["rows_run"], ResourceMatch = ["rows_match"], ResourceTake = ["data_right"], ResourceHeld = [], ResourceRowCases = [], ResourceRowsExample = ["matched"], ResourceTakeExample = ["taken"] }
+modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], ResourceStore = [], ResourceRows = ["rows_run"], ResourceMatch = ["rows_match"], ResourceTake = ["data_right", "datas_taken"], ResourceHeld = [], ResourceRowCases = [], ResourceRowsExample = ["matched"], ResourceTakeExample = ["taken"] }
 
 [pe-resources-read.models]
 "std.hash.random.RandomState" = "Unit"

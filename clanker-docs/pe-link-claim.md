@@ -496,7 +496,8 @@ On 2026-12-29 a check of the finished files found `Rowed` true for all 186 files
   [PeLinkMembers](../verification/PeLinkMembers.lean) says which sections are members of a table (`tables_mem`).
 
 - `enough` in [PeTlsStage](../verification/aeneas/PeTlsStage.lean): it is, for each section that [`largest`](../crates/bald-pe-tls-alignment/src/lib.rs) counted, if `characteristics` wrote the
-  field. Full links and relinks use the same two functions. `counted` is left: that `set_tls_alignment` passes each placed thread-local section of each object to them.
+  field. Full links and relinks use the same two functions. In full links [`placed`](../crates/bald-pe-tls-alignment/src/lib.rs) looks for the sections of an object, and `enough_placed` says that it leaves out
+  no thread-local section that is in the image. That each object has its number in the list, and that the flag for objects without such sections (`SectionFamilies::TLS`) is right, is read off the code.
 
 - `registered` in [GuardStage](../verification/aeneas/GuardStage.lean): `Registered` holds for the table that [bald-pe-guard-rows](../crates/bald-pe-guard-rows/src/lib.rs) makes. It has every address
   that the entries of the objects resolved to, in order and once each (`add_all`, `finish_sorts`), and the file stores it (`store_rows`). It assumes that
@@ -638,7 +639,9 @@ The data of a resource are where the relocation of its entry leads. The claim pu
 [`tree::data`](../crates/bald-pe-resources-read/src/tree.rs) takes for an entry are those that the claim finds at its address. It assumes that relocations are for separate fields inside their section
 (`Usual`), and that none of them changes the data. Both hold for the objects that windres makes for x64 and i386, and `llvm-cvtres` for ARM64 too (checked on 2026-12-30).
 
-Not proved: that `read` finds the relocation and the section of each entry, and that `coff::object` hands over all rows and reports each clash.
+[`tree::datas`](../crates/bald-pe-resources-read/src/tree.rs) does that for all entries: `datas_taken` says that each resource gets the data from the relocation at its own entry and from the section of
+the symbol there. [`gather`](../crates/bald-pe-resource-values/src/merge.rs) hands the resources of all inputs to the merge: all of them, in order (`gathers` in
+[ResourceGather](../verification/aeneas/ResourceGather.lean)). What is left are closures that read one row of Bald's records, and the loop that prints a message for each clash.
 A single resource object isn't merged, and is only about contents.
 
 ### Bald's functions

@@ -23433,6 +23433,7 @@ name = "bald-pe-tls-alignment"
 version = "1.0.0"
 dependencies = [
  "bald-coff-types",
+ "bald-pe-write-plan",
 ]
 
 [[package]]

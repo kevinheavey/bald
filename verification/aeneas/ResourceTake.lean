@@ -2,7 +2,8 @@ import ResourceMatch
 import PeLinkCollected
 
 /-! The data that Bald takes for a resource of an object file are those that the claim finds there. -/
-open Aeneas Aeneas.Std Result bald_pe_resources_read
+open Aeneas Aeneas.Std Result ControlFlow bald_pe_resources_read
+open ResourceRows (got step next_none next_some pushed passed)
 open PeLink PeLink.Meaning.Collected
 namespace ResourceTake
 set_option linter.unusedSimpArgs false
@@ -76,5 +77,104 @@ theorem data_right {l : Meaning.Link} {o : ObjectFile} {starts : Std.HashMap Nat
     exact congrArg some (filled_byte in_)
   · rw [List.getElem?_eq_none (by simp; omega),List.getElem?_eq_none (by simp; omega)]; rfl
 
+/-- The bytes `d` are what the entry of `row` leads to. `symbol` found the symbol for the relocation at the entry, and `part` the bytes of the symbol's section. Sections
+count from one in the file. -/
+def Taken {S P : Type} (symbol : core.ops.function.FnMut S Std.Usize (core.result.Result (Std.I32 × Std.U32) Str)) (part : core.ops.function.Fn P Std.Usize (Option (Slice Std.U8)))
+    (p : P) (row : tree.Row) (d : Slice Std.U8) : Prop :=
+  ∃ (f f' : S) (number : Std.I32) (value : Std.U32) (k : Std.Usize) (s : Slice Std.U8), symbol.call_mut f row.leaf = ok (.Ok (number,value),f') ∧ (k.val : Int)+1 = number.val ∧
+    part.call p k = ok (some s) ∧ tree.data s value row.addend row.size = ok (some d)
+
+private theorem ok_inj {α : Type} {a b : α} (h : (ok a : Result α) = ok b) : a = b := by simpa using h
+
+private theorem datas_loop {S P : Type} {symbol : core.ops.function.FnMut S Std.Usize (core.result.Result (Std.I32 × Std.U32) Str)}
+    {part : core.ops.function.Fn P Std.Usize (Option (Slice Std.U8))} {rows : Slice tree.Row} {p : P} (n : Nat) : ∀ (i hi : Std.Usize) (f : S) (v w : alloc.vec.Vec (Slice Std.U8)),
+    hi.val-i.val = n → hi.val = rows.val.length → i.val ≤ hi.val → tree.datas_loop symbol part ⟨i,hi⟩ rows f p v = ok (.Ok w) →
+      ∃ ds, w.val = v.val ++ ds ∧ List.Forall₂ (Taken symbol part p) (rows.val.drop i.val) ds := by
+  induction n with
+  | zero =>
+    intro i hi f v w left top le h
+    unfold tree.datas_loop at h
+    obtain ⟨c,run,h⟩ := step h
+    simp only [tree.datas_loop.body,next_none i hi (by omega),bind_ok,uncurry_apply_pair,ok.injEq] at run
+    subst run
+    simp at h
+    subst h
+    exact ⟨[],by simp,by rw [List.drop_eq_nil_of_le (by omega)]; exact .nil⟩
+  | succ n ih =>
+    intro i hi f v w left top le h
+    unfold tree.datas_loop at h
+    obtain ⟨c,run,h⟩ := step h
+    obtain ⟨j,jv,next⟩ := next_some i hi (by omega)
+    simp only [tree.datas_loop.body,next,bind_ok,uncurry_apply_pair] at run
+    have lt : i.val < rows.val.length := by omega
+    obtain ⟨row,hr,run⟩ := got run
+    have row_ : rows.val[i.val]? = some row := by
+      obtain ⟨x,hx,is⟩ := Straight.result (Slice.index_usize_spec rows i lt)
+      rw [hr] at hx
+      cases ok_inj hx
+      rw [is]; exact List.getElem?_eq_getElem lt
+    obtain ⟨⟨r1,f1⟩,h1,run⟩ := got run
+    simp only [uncurry_apply_pair] at run
+    cases r1 with
+    | Err e =>
+      simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok] at run
+      obtain ⟨r2,h2,run⟩ := got run
+      cases ok_inj run
+      rw [passed h2] at h; simp at h
+    | Ok found =>
+    obtain ⟨number,value⟩ := found
+    simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok,uncurry_apply_pair] at run
+    by_cases none_ : number < 1#i32
+    · rw [ite_eq_left none_] at run
+      cases ok_inj run
+      simp at h
+    rw [ite_eq_right none_] at run
+    have one : 1 ≤ number.val := by scalar_tac
+    have wide : (IScalar.hcast .Usize number).val = number.val.toNat := by
+      rw [IScalar.hcast_val_eq]
+      have top : number.val < 2^31 := by have := number.hBounds; simpa using this.2
+      have : (number.val : Int)%2^(UScalarTy.Usize.numBits) = number.val := by
+        refine Int.emod_eq_of_lt (by omega) ?_
+        show _ < (2:Int)^System.Platform.numBits
+        rcases System.Platform.numBits_eq with e | e <;> rw [e] <;> omega
+      rw [this]
+    obtain ⟨k,sub,wsub,kv⟩ := Straight.minusSize (IScalar.hcast .Usize number) 1#usize (by rw [wide]; simp; omega)
+    simp only [lift,bind_ok,sub,wsub] at run
+    obtain ⟨o1,ho,run⟩ := got run
+    cases o1 with
+    | none =>
+      simp only [core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,bind_ok] at run
+      obtain ⟨r2,h2,run⟩ := got run
+      cases ok_inj run
+      rw [passed h2] at h; simp at h
+    | some bs =>
+    simp only [core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,bind_ok] at run
+    obtain ⟨o2,hd,run⟩ := got run
+    cases o2 with
+    | none =>
+      simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok] at run
+      obtain ⟨r2,h2,run⟩ := got run
+      cases ok_inj run
+      rw [passed h2] at h; simp at h
+    | some d =>
+    simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok] at run
+    obtain ⟨v',push,run⟩ := got run
+    cases ok_inj run
+    obtain ⟨ds,all,are⟩ := ih j hi f1 v' w (by omega) top (by omega) h
+    refine ⟨d :: ds,by rw [all,pushed push]; simp,?_⟩
+    rw [List.drop_eq_getElem_cons lt,show rows.val[i.val] = row from (List.getElem?_eq_some_iff.mp row_).2,← jv]
+    exact .cons ⟨f,f1,number,value,k,bs,h1,by rw [kv,wide]; simp; omega,ho,hd⟩ are
+
+/-- **Every resource gets the data of its own entry.** -/
+theorem datas_taken {S P : Type} {symbol : core.ops.function.FnMut S Std.Usize (core.result.Result (Std.I32 × Std.U32) Str)}
+    {part : core.ops.function.Fn P Std.Usize (Option (Slice Std.U8))} {rows : Slice tree.Row} {f : S} {p : P} {out : alloc.vec.Vec (Slice Std.U8)}
+    (h : tree.datas symbol part rows f p = ok (.Ok out)) : List.Forall₂ (Taken symbol part p) rows.val out.val := by
+  unfold tree.datas at h
+  obtain ⟨ds,all,are⟩ := datas_loop _ 0#usize _ f _ out rfl (by simp) (by simp) h
+  have : out.val = ds := by simpa [alloc.vec.Vec.with_capacity] using all
+  rw [this]
+  simpa using are
+
 #print axioms data_right
+#print axioms datas_taken
 end ResourceTake

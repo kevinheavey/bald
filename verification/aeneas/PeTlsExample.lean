@@ -28,12 +28,26 @@ theorem directory : memory.tlsAt 0 = Except.ok ⟨64,128,128,[],0,64⟩ := by
 /-- What a compiler makes for `alignas(64) thread_local`. -/
 def section_ : PeLink.Section := { (default : PeLink.Section) with «name» := ".tls$", flags := 0xc0000040, align := some 64, size := 64 }
 
+/-- Bald's record of that section, which is in the image, and of `.data` before it. -/
+def header (characteristics : Std.U32) : bald_coff_types.SectionHeader :=
+  { «name» := Array.make 8#usize [0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8], virtual_size := 0#u32, virtual_address := 0#u32, size_of_raw_data := 64#u32, pointer_to_raw_data := 0#u32,
+    pointer_to_relocations := 0#u32, pointer_to_line_numbers := 0#u32, number_of_relocations := 0#u16, number_of_line_numbers := 0#u16, characteristics }
+def sections : Slice bald_coff_types.SectionHeader := .from [header 0xc0900040#u32,header 0xc0700040#u32] (by simp; scalar_tac)
+def total {α : Type} (f : Std.Usize → α) : core.ops.function.Fn Unit Std.Usize α := ⟨⟨⟨fun _ i => ok (f i)⟩,fun _ i => ok (f i,())⟩,fun _ i => ok (f i)⟩
+def place := total fun _ => ({ script_sequence := 0#u32, out := 0#u32, off := 0#u64, disposition := .Retained, folded := false, local_only := false } : bald_pe_write_plan.Placement)
+def title := total fun i => if i = 0#usize then (.from [46#u8,100#u8,97#u8,116#u8,97#u8] (by simp; scalar_tac) : Slice Std.U8) else .from [46#u8,116#u8,108#u8,115#u8,36#u8] (by simp; scalar_tac)
+
 #guard match (characteristics 0#u32 (.from [16#u64,64#u64] (by simp; scalar_tac))).match with
   | .ok c => c.val == 0x700000
   | _ => false
+#guard match (placed place title sections 2#usize () ()).match with
+  | .ok a => a.val == 64
+  | _ => false
 
-theorem aligned (l : Meaning.Link) (run : characteristics 0#u32 (.from [16#u64,64#u64] (by simp; scalar_tac)) = ok 0x700000#u32) : l.align section_ ≤ 64 := by
-  refine PeTlsStage.enough (t := ⟨64,128,128,[],0,64⟩) run ?_ directory (by decide +kernel) ⟨64#u64,by simp,0xc0700040#u32,by decide,by decide +kernel⟩
+theorem aligned (l : Meaning.Link) (run : characteristics 0#u32 (.from [16#u64,64#u64] (by simp; scalar_tac)) = ok 0x700000#u32)
+    (largest_ : placed place title sections 2#usize () () = ok 64#u64) : l.align section_ ≤ 64 := by
+  refine PeTlsStage.enough_placed (t := ⟨64,128,128,[],0,64⟩) run ?_ directory (by decide +kernel) largest_ (by simp) (i := 1#usize) (header := header 0xc0700040#u32) (by decide) (by simp [sections]) rfl rfl rfl
+    rfl (.inr ⟨[],by simp⟩) (by decide +kernel)
   intro a mem
   simp only [Slice.from_val,List.mem_cons,List.not_mem_nil,or_false] at mem
   rcases mem with rfl | rfl
