@@ -103,6 +103,7 @@ mod mingw_output_features;
 mod mingw_parity;
 mod mingw_scripts_and_base_relocations;
 mod mingw_tool_consumers;
+mod mixed_table_attributes;
 mod msvc_code_padding;
 mod msvc_cxx_pdb_publics;
 mod msvc_import_descriptors;
