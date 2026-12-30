@@ -684,13 +684,13 @@ theorem line_end_ok {t : Slice Std.U8} (clean : Clean t.val) {i n : Std.Usize} (
 theorem bind_ok_ {α β : Type} (x : α) (f : α → CoreLink.Result β) : ((Except.ok x : CoreLink.Result α) >>= f) = f x := rfl
 
 /-- A loop over the items of a list, which ends with `r`. -/
-theorem items_ok {t : Slice Std.U8} (clean : Clean t.val) {size d : Nat} {S R : Type} {body : S → Result (ControlFlow S R)} (pos : S → Std.Usize) (good : R → Prop)
+theorem items_ok {t : Slice Std.U8} (clean : Clean t.val) {d : Nat} {S R : Type} {body : S → Result (ControlFlow S R)} (pos : S → Std.Usize) (good : R → Prop)
     (next : S → String → S → Prop) (last : S → Std.Usize → R → Prop)
     (step : ∀ s x, body s = ok x → (∃ r, x = .done r ∧ ¬ good r) ∨ ∃ p, scan.item t (pos s) = ok (some p) ∧
       (p.start = p.end ∧ (∃ r, x = .done r ∧ last s p.next r) ∨ p.start ≠ p.end ∧ ∃ s', x = .cont s' ∧ pos s' = p.next ∧ next s (word t p) s')) :
     ∀ (n : Nat) (s : S) (r : R), t.val.length-(pos s).val < n → (pos s).val ≤ t.val.length → loop body s = ok r → good r →
       ∃ ws s' e, Steps next s ws s' ∧ last s' e r ∧ (pos s).val < e.val ∧ e.val ≤ t.val.length ∧
-        ∀ fuel ≥ n, ∀ fresh acc, readItems (readValue size (d+1) true) fuel fresh acc (raw (t.val.drop (pos s).val)) = .ok (.list (acc.reverse ++ ws.map .text),raw (t.val.drop e.val)) := by
+        ∀ size, ∀ fuel ≥ n, ∀ fresh acc, readItems (readValue size (d+1) true) fuel fresh acc (raw (t.val.drop (pos s).val)) = .ok (.list (acc.reverse ++ ws.map .text),raw (t.val.drop e.val)) := by
   intro n
   induction n with
   | zero => intro s r h; omega
@@ -702,7 +702,7 @@ theorem items_ok {t : Slice Std.U8} (clean : Clean t.val) {size d : Nat} {S R : 
     · obtain rfl := ParseRun.same run; exact absurd ok_ bad
     · obtain rfl := ParseRun.same run
       rcases item_ok clean le ip with ⟨_,e1,e2,e3⟩ | ⟨lt,_⟩
-      · refine ⟨[],s,p.next,rfl,l,e2,e3,fun fuel big fresh acc => ?_⟩
+      · refine ⟨[],s,p.next,rfl,l,e2,e3,fun size fuel big fresh acc => ?_⟩
         obtain ⟨fuel,rfl⟩ : ∃ k, fuel = k+1 := ⟨fuel-1,by omega⟩
         rw [readItems,blank_is (clean.drop _),e1,raw_cons,u93]
         simp
@@ -716,9 +716,9 @@ theorem items_ok {t : Slice Std.U8} (clean : Clean t.val) {size d : Nat} {S R : 
         · have := room_ (s := [93#u8]) g (by simp); simp at this; omega
       have ahead_ : (pos s).val < p.next.val := by rcases goes with ⟨g,_⟩ | ⟨g,_⟩ <;> omega
       obtain ⟨ws,s2,e,st,la,e1,e2,lean⟩ := ih s' r (by rw [at_]; omega) (by rw [at_]; exact fits') run ok_
-      refine ⟨word t p::ws,s2,e,⟨s',nx,st⟩,la,by rw [at_] at e1; omega,e2,fun fuel big fresh acc => ?_⟩
+      refine ⟨word t p::ws,s2,e,⟨s',nx,st⟩,la,by rw [at_] at e1; omega,e2,fun size fuel big fresh acc => ?_⟩
       obtain ⟨fuel,rfl⟩ : ∃ k, fuel = k+1 := ⟨fuel-1,by omega⟩
-      have lean := lean fuel (by omega) false (.text (word t p)::acc)
+      have lean := lean size fuel (by omega) false (.text (word t p)::acc)
       rw [at_] at lean
       rw [readItems,blank_is (clean.drop _)]
       have not_end : ∀ r', raw ((t.val.drop (pos s).val).dropWhile sep) ≠ 93::r' := by

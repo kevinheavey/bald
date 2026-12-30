@@ -76,6 +76,12 @@ def version (n : Node) (key : String) : Result Nat :=
   | none => return 0x10000
   | some v => do readVersion (← v.string key)
 
+/-- The first versions put the underscore of C names before Objective-C names. -/
+def bare (v : Nat) (s : String) : String :=
+  match s.toList with
+  | '_'::cs => if v ≤ 2 then String.ofList cs else s
+  | _ => s
+
 /-- Every name that a set of symbols defines. The runtime names of
 Objective-C classes and variables are built from what the source calls them. -/
 def names (n : Node) (weak : String) (objc : String → String) : Result (List LibraryExport) := do
@@ -112,8 +118,6 @@ def readOld (v : Nat) (n : Node) : Result Stub := do
     return archs.flatMap fun arch => platforms.map fun p =>
       -- These versions never name simulators, which only these architectures used.
       (arch,if ["i386","x86_64","x86_64h"].contains arch && 2 ≤ p && p ≤ 4 then p+5 else p)
-  -- The first versions put the underscore of C names before Objective-C names.
-  let objc := fun (s : String) => if v ≤ 2 && s.startsWith "_" then String.ofList (s.toList.drop 1) else s
   let clients := if v == 1 then "allowed-clients" else "allowable-clients"
   let mut exports := []
   let mut reexports := []
@@ -122,7 +126,7 @@ def readOld (v : Nat) (n : Node) : Result Stub := do
     known e (["archs","re-exports",clients,"symbols","objc-classes","objc-ivars","weak-def-symbols",
       "thread-local-symbols"]++(if v == 3 then ["objc-eh-types"] else []))
     let slices ← targets e
-    exports := ⟨some slices,← names e "weak-def-symbols" objc⟩ :: exports
+    exports := ⟨some slices,← names e "weak-def-symbols" (bare v)⟩ :: exports
     reexports := ⟨some slices,← e.strings "re-exports"⟩ :: reexports
     allowed := ⟨some slices,← e.strings clients⟩ :: allowed
   let some install := n.get? "install-name" | throw "missing install-name"
