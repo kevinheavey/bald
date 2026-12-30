@@ -511,8 +511,8 @@ Each function of Bald only has to be shown to be such a step. The theorems about
 Not proved either:
 
 - That the driver does nothing else to a section.
-- That it moves the offset of each thing there the way the step says. `Placements::shift` and `join` do ([PeMoves](../verification/aeneas/PeMoves.lean)): import descriptors, lists of constructors and a single `/merge` of a directory
-  use them. The loops for several merges, zero storage, range thunks and native import libraries are their own.
+- That it moves the offset of each thing there the way the step says. `Placements::shift`, `join` and `send` do ([PeMoves](../verification/aeneas/PeMoves.lean)): import descriptors, lists of constructors, and `/merge`, one or
+  many at once (`Trail.merge`: following all merges at once is the same as one after another). The loops for zero storage, range thunks, native import libraries and `repack_native` are their own.
 - What discovery owes: an output section is as aligned as each contribution, and lists none twice.
 - The order in tables. `Rows.lined` in [PeLinkLined](../verification/PeLinkLined.lean) gives `Lined` if Bald's list has the sections of a table by name and then by file, nothing else in between, and each right behind the one before
   (`laid_at` has that for the offsets). [PeNameSort](../verification/aeneas/PeNameSort.lean) proves the first: `sort_names` is one stable sort by output section, key, whole name and import rank
