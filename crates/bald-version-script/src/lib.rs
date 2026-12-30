@@ -107,7 +107,13 @@ impl DynamicList {
     #[cold]
     #[inline(never)]
     fn matches_cpp(&self, name: &[u8]) -> bool {
-        let demangled = bald_version_script_quoted::demangle(name, self.lld);
+        // LLD drops the version of `foo@@V` and leaves `@V` as it is. No wildcard matches `foo@@V`.
+        let at = if self.lld { bald_byte_search::find(b'@', name).unwrap_or(name.len()) } else { name.len() };
+        let mut demangled = bald_version_script_quoted::demangle(&name[..at], self.lld);
+        if name[at..].starts_with(b"@@") {
+            return self.exact_cpp.contains(&demangled);
+        }
+        demangled.extend(&name[at..]);
         self.exact_cpp.contains(&demangled) || self.cpp.matches(&demangled)
     }
 }

@@ -34,3 +34,21 @@ fn many_cpp_dynamic_list_names_are_not_scanned() {
     }
     assert!(!list.matches(b"_Z1fi", false));
 }
+
+/// The names of GNU ld 2.44 and of LLD 18 to 23.
+#[test]
+fn cpp_dynamic_lists_match_names_with_versions() {
+    for (pattern, lld, expected) in [
+        ("\"f(int)\"", false, [false, false]),
+        ("\"f(int)\"", true, [true, false]),
+        ("\"f(int)@V\"", true, [false, true]),
+        ("f*", false, [true, true]),
+        ("f*", true, [false, true]),
+        ("_Z1f*", true, [false, false]),
+    ] {
+        let mut list = DynamicList::default();
+        list.add_bytes_for(format!("{{ extern \"C++\" {{ {pattern}; }}; }};").as_bytes(), lld).unwrap();
+        let found = ["_Z1fi@@V", "_Z1fi@V"].map(|name| list.matches(name.as_bytes(), false));
+        assert_eq!(found, expected, "{pattern} {lld}");
+    }
+}
