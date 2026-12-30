@@ -1,11 +1,13 @@
 //! What Rust copies out of a place that then changes, where Blood would go on to look at the place.
 
+use rustc_hir::HirId;
+use rustc_hir::def_id::LocalDefId;
 use rustc_middle::thir::{ExprId, ExprKind};
 use rustc_middle::ty::{self, Ty};
 
 use crate::effects::{paths, within};
 use crate::exprs::Cx;
-use crate::tr::R;
+use crate::tr::{R, no};
 
 impl<'tcx> Cx<'_, 'tcx> {
     /// Blood lends a function every struct, list and tuple. One that Rust copies is copied here if another
@@ -71,6 +73,52 @@ impl<'tcx> Cx<'_, 'tcx> {
                 Some(path) => within(&place, &path),
                 None => root.is_some() && crate::order::root(&thir, changed) == root,
             }
+        })
+    }
+
+    /// `&mut { x }` lends a copy.
+    pub fn lent_block(&mut self, e: ExprId) -> R<Option<String>> {
+        let mut at = e;
+        loop {
+            at = match self.thir[at].kind {
+                ExprKind::Scope { value, .. } => value,
+                ExprKind::PlaceTypeAscription { source, .. } | ExprKind::ValueTypeAscription { source, .. } => source,
+                ExprKind::Field { lhs, .. } | ExprKind::Index { lhs, .. } => lhs,
+                ExprKind::Block { .. } => break,
+                _ => return Ok(None),
+            };
+        }
+        let of = self.peel(at);
+        if !self.is_place(of) || !self.tr.is_copy(self.et(of)) || self.et(of).is_ref() {
+            return Ok(None);
+        }
+        let span = self.span(e);
+        if !matches!(self.thir[self.scoped(e)].kind, ExprKind::Block { .. }) {
+            return no(span, "a `&mut` to a part of a block's value");
+        }
+        let value = self.val(of)?;
+        let shown = self.tr.ty(self.et(of), span)?;
+        Ok(Some(self.temp("lent", &shown, &value)))
+    }
+
+    fn scoped(&self, mut e: ExprId) -> ExprId {
+        while let ExprKind::Scope { value, .. } = self.thir[e].kind {
+            e = value;
+        }
+        e
+    }
+
+    /// Whether a closure changes a variable that it captures.
+    pub fn closure_changes(&self, closure: LocalDefId, var: HirId) -> bool {
+        let Ok((thir, _)) = self.tr.tcx.thir_body(closure) else { return true };
+        let thir = thir.borrow();
+        thir.exprs.iter().any(|x| {
+            let changed = match &x.kind {
+                ExprKind::Assign { lhs, .. } | ExprKind::AssignOp { lhs, .. } => *lhs,
+                ExprKind::Borrow { borrow_kind, arg } if borrow_kind.mutability().is_mut() => *arg,
+                _ => return false,
+            };
+            crate::order::root(&thir, changed) == Some(var)
         })
     }
 }

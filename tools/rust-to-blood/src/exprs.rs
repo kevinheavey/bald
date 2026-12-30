@@ -4202,12 +4202,18 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let inner = self.peel(e);
         match &self.thir.clone()[inner].kind {
             ExprKind::Borrow { arg, .. } => {
+                if let Some(name) = self.lent_block(*arg)? {
+                    return Ok(name);
+                }
                 let mut arg = self.peel(*arg);
                 // `&mut *&mut x`
                 while let ExprKind::Deref { arg: lent } = &self.thir[arg].kind
-                    && let ExprKind::Borrow { arg: of, .. } = &self.thir[self.peel(*lent)].kind
+                    && let ExprKind::Borrow { arg: of, .. } = self.thir[self.peel(*lent)].kind
                 {
-                    arg = self.peel(*of);
+                    if let Some(name) = self.lent_block(of)? {
+                        return Ok(name);
+                    }
+                    arg = self.peel(of);
                 }
                 // `&mut *{ statements; place }`
                 if let ExprKind::Deref { arg: lent } = &self.thir[arg].kind
@@ -4442,6 +4448,23 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 for (capture, upvar) in self.tr.tcx.closure_captures(c.closure_id).iter().zip(&c.upvars) {
                     let t = self.et(*upvar);
                     let root = capture.get_root_variable();
+                    if !capture.is_by_ref()
+                        && !capture.place.projections.is_empty()
+                        && self.tr.is_copy(t)
+                        && !t.is_ref()
+                        && self.is_mutable(root)
+                        && (self.assigned_after(root, inner, true) || self.closure_changes(c.closure_id, root))
+                    {
+                        let whole = self.mono(capture.place.base_ty);
+                        let known = self.vars.get(&root).cloned();
+                        let Some(Var::Text(text)) = known.filter(|_| self.tr.is_copy(whole)) else {
+                            return no(span, "a `move` closure with a part of a variable that changes");
+                        };
+                        let shown = self.tr.ty(whole, span)?;
+                        let name = self.temp("kept", &shown, &text);
+                        env.insert(root, Var::Text(name));
+                        continue;
+                    }
                     if !capture.is_by_ref() && self.assigned_after(root, inner, self.tr.is_copy(t)) {
                         let whole = capture.place.projections.is_empty();
                         let Some(Var::Text(text)) = env.get(&root).cloned().filter(|_| whole) else {

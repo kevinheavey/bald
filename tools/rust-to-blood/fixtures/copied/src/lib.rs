@@ -308,3 +308,52 @@ fn items_of_an_array() {
     assert_eq!(both_changed(vec![1, 2, 3]), (567, vec![567]));
     assert_eq!(only_beside(&mut w), 165);
 }
+
+// A copy that is changed leaves the place it came from as it was.
+
+fn below(list: &mut [u32; 2]) -> u32 {
+    list[0] -= 1;
+    list[0]
+}
+
+#[test]
+fn a_block_gives_a_copy() {
+    let mut w = world();
+    assert_eq!((below(&mut { w.list }), w.list), (2, [3, 4]));
+    let here = &mut { w.here };
+    here.x = 70;
+    assert_eq!((here.x, w.here.x), (70, 3));
+    assert_eq!(({ w.here }.step(), w.here.x), (4, 3));
+    for x in &mut { w.list } {
+        *x = 0;
+    }
+    assert_eq!(({ w.last }.take(), w.last), (Some(START), Some(START)));
+    let list = &{ w.list };
+    w.list[0] = 80;
+    assert_eq!((list[0], w.list), (3, [80, 4]));
+}
+
+#[test]
+fn a_closure_changes_its_own() {
+    let mut p = START;
+    let mut steps = move || {
+        p.x += 2;
+        p.x
+    };
+    assert_eq!((steps(), steps(), p.x), (5, 7, 3));
+    let mut pair = (1, 2, [3, 4]);
+    let sum = move || pair.0 + pair.2[1];
+    pair.0 = 90;
+    pair.2[1] = 90;
+    assert_eq!((sum(), pair.0), (5, 90));
+}
+
+/// The rest of it can't be copied.
+pub fn part_of_more() -> (u32, u32) {
+    let mut w = world();
+    let mut steps = move || {
+        w.here.x += 1;
+        w.here.x
+    };
+    (steps(), steps())
+}

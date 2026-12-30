@@ -187,6 +187,7 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | An argument that Rust copies is copied if another argument is lent the place that it is in, or changes it | Blood lends a function every struct, list and tuple | P |
 | An array or list that an iterator takes by value is copied if its place changes after that | Rust has taken it by then, and Blood would look at the place | P |
 | The minus before a cast or call of a number is written with parentheses | Blood reads `-300i32.to_u8()` as a call of a negative number | P |
+| `&mut { x }` of a `Copy` value lends a variable of its own, and a `move` closure that changes a part of such a value keeps the whole of it in one | Both change only their copy; Blood would change `x` | P |
 | `eq` of two iterators with `TrustedLen` compares the lengths before any item, where evaluating the items shows or can panic | `std` does | R, P |
 | `next_back` of an iterator that skips, takes or steps with a count is refused | The count is for items from the front | P |
 | `mem::swap` and `mem::replace` of `&mut` variables are refused | Such a name is a place in Blood, so the values would be swapped | P |
