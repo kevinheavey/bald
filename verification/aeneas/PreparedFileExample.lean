@@ -55,7 +55,7 @@ theorem ran : ∃ f, file_pre (σ := Unit) .alone () () file = ok (.Ok f) := by
 theorem tables : ∃ f w, file_pre (σ := Unit) .alone () () file = ok (.Ok f) ∧ PreparedScan.Made file w f.edges ∧ f.referenced = w.referenced.words ∧
     group_companions file w.collectable.words = ok f.collectable := by
   obtain ⟨f,run⟩ := ran
-  obtain ⟨w,made,referenced,_,_,companions⟩ := PreparedFile.made cold ReplayWitness.sound (fun si _ => ReplayWitness.under si) run
+  obtain ⟨w,made,referenced,_,_,companions,_⟩ := PreparedFile.made cold ReplayWitness.sound (fun si _ => ReplayWitness.under si) run
   exact ⟨f,w,run,made,referenced,companions⟩
 
 #print axioms tables
