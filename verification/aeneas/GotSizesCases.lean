@@ -41,6 +41,12 @@ def InterpreterNamed : Option Nat :=
   | .ok found => found.map (·.val)
   | _ => none
 
+/-- The name of the section for packed relocations. -/
+def RelativeNamed : Option (List Nat) :=
+  match (bald_layout_dyn_sections.configure_relative_relocations {append_descriptions := false,secs := alloc.vec.Vec.new _,by_name := [],by_command := ⟨[]⟩} ⟨0#u64,some 8#u64,.X86_64,false,false⟩).match with
+  | .ok (_,out) => (out.secs.val[0]?).map (·.name.val.map (·.val))
+  | _ => none
+
 private def nothing : bald_layout_script_types.OutSecs := {append_descriptions := false,secs := alloc.vec.Vec.new _,by_name := [],by_command := ⟨[]⟩}
 
 private def note (r : Result (bald_layout_merge_types.OutputSectionId × bald_layout_script_types.OutSecs)) : Option (Nat × Nat) :=

@@ -1073,6 +1073,7 @@ SkippedLibrary	dso-selection-policy	src/lib.rs	|&first| first != id)	|&first| fi
 LoadedLibrary	dso-selection-policy	src/lib.rs	    if reordered && matches!(	    if !reordered && matches!(	some 2	some 1	SkippedLibraries	settles
 CopyShared	layout-dyn	layout-dyn-copies:src/lib.rs	if size > self.size {	if size < self.size {	[some 12, some 8]	[some 8, some 4]	CopyRooms	assigned
 InterpreterNamed	layout-dyn	layout-dyn-sections:src/lib.rs	outsecs.by_name.get(b".interp".as_slice())	outsecs.by_name.get(b".init".as_slice())	some 5	none	DynDriver	header
+RelativeNamed	layout-dyn	layout-dyn-sections:src/lib.rs	(b".relr.dyn".as_slice()	(b".text.dyn".as_slice()	some [46, 114, 101, 108, 114, 46, 100, 121, 110]	some [46, 116, 101, 120, 116, 46, 100, 121, 110]	DynNames	relative
 PropertySeat	layout-dyn	layout-script-types:src/own_sections.rs	if elf32 { 4 } else { 8 }	if elf32 { 8 } else { 4 }	some (32, 8)	some (32, 4)	OwnSeats	properties
 IdentitySeat	layout-dyn	layout-script-types:src/own_sections.rs	section.size += NOTE_HEADER + size;	section.size += size;	some (36, 4)	some (20, 4)	OwnSeats	identity
 SequencedSymbols	layout-dyn-info	src/dynsym.rs	append_where(&mut order, exports, true, &unhashed);	append_where(&mut order, exports, false, &unhashed);	some [1, 5, 2, 4]	some [1, 4, 2, 4]	SymbolOrder	sequence

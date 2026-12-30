@@ -2,6 +2,7 @@ import GotSizes
 import PltSizes
 import CopyPlaces
 import LoopRounds
+import ForeignFields
 /-! Small links for which the theorems about the GOT, the IFUNCs, the PLT and the copies say something: every assumption holds, and Bald's code returns.
 `Every` alone would also be true of code that never does. -/
 open Aeneas Aeneas.Std Result bald_layout_dyn bald_layout_dyn.bald_layout_dyn_plt bald_layout_dyn.bald_layout_dyn_got bald_layout_dyn.bald_layout_dyn_copies AllPaths PayloadSections GotSizes
@@ -245,24 +246,11 @@ instance : Foreign World := by constructor <;> exact Unit
 /-- The variable of the library that the program copies: 8 bytes that it can change. -/
 def source : Source := ⟨0#u32,4096#u64,8#u64,8#u64,false,false,false,false⟩
 /-- The example calls none of the other functions. -/
-instance : Calls World where
-  function0 _ _ _ _ := fail .undef
-  function1 _ _ := fail .undef
-  function2 _ _ := ok (.Ok source)
-  function3 _ _ := ok none
-  function4 _ := fail .undef
-  function5 _ _ _ _ _ := fail .undef
-  function6 _ _ _ _ _ _ := fail .undef
-  function7 _ := fail .undef
-  function8 _ _ := fail .undef
-  function9 _ _ _ := fail .undef
-  function10 _ _ _ _ := fail .undef
-  function11 _ _ _ _ _ := fail .undef
-  function12 _ := fail .undef
-  function13 _ _ _ := fail .undef
-  function14 _ := fail .undef
-  function15 _ _ := fail .undef
-  function16 := fail .undef
+instance : Calls World := by
+  constructor
+  foreign_fn bald_layout_dyn_copies.copied_object => fun _ _ => ok (.Ok source)
+  foreign_fn bald_resolve_types.Resolution.lookup => fun _ _ => ok none
+  all_goals intros; exact fail .undef
 
 /-- A file without sections. -/
 def nothing : OutSecs := ⟨false,alloc.vec.Vec.new _,[],⟨[]⟩⟩

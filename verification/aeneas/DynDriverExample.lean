@@ -1,6 +1,7 @@
-import DynDriver
+import DynSteps
+import ForeignFields
 
-/-! The assumptions of `DynDriver.named` hold together, and `configure_dynamic_sections` succeeds: here is a PIE with a loader that calls one function of a library. The
+/-! The assumptions of `DynDriver.named` and `DynSteps.tables` hold together, and `configure_dynamic_sections` succeeds: here is a PIE with a loader that calls one function of a library. The
 functions that the translation leaves out return what they do for such a link. -/
 open Aeneas Aeneas.Std Result
 namespace DynDriverExample
@@ -11,24 +12,24 @@ open bald_layout_script_types (OutSecs)
 /-- A world in which nothing of the parser's types is needed. -/
 inductive World : Type
 local instance : Foreign World := by constructor <;> exact Unit
-local instance : Calls World where
-  function0 _ _ _ _ := ok 0#u64
-  function1 _ _ := ok 0#usize
-  function2 _ _ := fail .undef
-  function3 _ _ := ok none
-  function4 _ := ok 0#u64
-  function5 _ _ _ _ _ := ok ⟨none,none,none,none,none⟩
-  function6 _ _ _ _ flags flags_1 := ok (flags,flags_1)
-  function7 _ := fail .undef
-  function8 _ _ := fail .undef
-  function9 _ _ _ := ok (.Ok .Absent)
-  function10 _ _ _ _ := ok 0#u64
-  function11 _ _ _ _ _ := ok false
-  function12 _ := ok 0#usize
-  function13 _ _ _ := ok (.Ok ())
-  function14 _ := ok false
-  function15 metadata _ := ok (.Ok metadata)
-  function16 := ok 1#u8
+local instance : Calls World := by
+  constructor
+  foreign_fn bald_aarch64_pauth_got.count => fun _ _ _ _ => ok 0#u64
+  foreign_fn bald_got_types.GotTable.import_slot_count => fun _ _ => ok 0#usize
+  foreign_fn bald_layout_dyn_copies.copied_object => fun _ _ => fail .undef
+  foreign_fn bald_resolve_types.Resolution.lookup => fun _ _ => ok none
+  foreign_fn bald_layout_dyn_init.InitFiniLayout.tag_count => fun _ => ok 0#u64
+  foreign_fn bald_layout_dyn_init.configure_init_fini => fun _ _ _ _ _ => ok ⟨none,none,none,none,none⟩
+  foreign_fn bald_layout_dyn_init.configure_dynamic_flags => fun _ _ _ _ flags flags_1 => ok (flags,flags_1)
+  foreign_fn bald_script_sections.Sections.linker_file => fun _ => fail .undef
+  foreign_fn bald_tlsdesc.move_descriptors => fun _ _ => fail .undef
+  foreign_fn bald_tlsdesc.count => fun _ _ _ _ => ok 0#u64
+  foreign_fn bald_layout_dyn_sections.reserves_got_plt => fun _ _ _ _ _ => ok false
+  foreign_fn bald_layout_dyn_sections.copy_record_count => fun _ => ok 0#usize
+  foreign_fn bald_layout_dyn_sections.refuse_unpaged_pie => fun _ _ _ => ok (.Ok ())
+  foreign_fn bald_layout_dyn_sections.interpreter_discarded => fun _ => ok false
+  foreign_fn bald_layout_dyn_sections.with_load_bias => fun metadata _ => ok (.Ok metadata)
+  foreign_fn bald_reloc_scan.GF_INTERPOSABLE => ok 1#u8
 
 /-- Something of a type that the driver only hands on. -/
 macro "anything" : tactic => `(tactic| repeat' first
@@ -128,7 +129,7 @@ theorem usual : DynDriver.Usual metadata nothing got iplt plan opts where
   room := by simp [nothing]
   x86 := rfl
   small := fun needed m h => by
-    obtain rfl : metadata = m := by simpa [with_load_bias,Calls.function15] using h
+    obtain rfl : metadata = m := ParseRun.same (show ok (core.result.Result.Ok metadata) = ok (core.result.Result.Ok m) from h) |> core.result.Result.Ok.inj
     refine ⟨fun n h => ?_,by simp [metadata],by simp [metadata],by simp [metadata]⟩
     obtain ⟨o,counted,last⟩ := ParseRun.bind_ok.1 h
     obtain ⟨c,rfl,two⟩ := count counted
@@ -150,5 +151,12 @@ def run : Option (Option (List Nat) × Option (List Nat × Nat) × List (List Na
 private def text (s : String) : List Nat := s.toUTF8.toList.map (·.toNat)
 #guard run == some (some (text ".interp"),some (text ".dynamic",3),
   [".interp",".dynsym",".dynstr",".gnu.hash",".rela.dyn",".rela.plt",".plt",".got.plt",".dynamic"].map text)
+
+/-- `DynSteps.tables` applies: the tables are a step from no sections at all. -/
+theorem stepped : AllPaths.Every (configure_dynamic_sections metadata nothing resolution got iplt plan opts) fun out => ∀ info n, out.1 = .Ok (info,n) →
+    SectionCourse.Step (DynSteps.secs nothing) (DynSteps.secs out.2.1) (fun _ => 0) (DynDriver.made.map DynSteps.bytes) :=
+  DynSteps.tables usual fun _ _ s h => by simp [DynSteps.secs,nothing] at h
+
 #print axioms usual
+#print axioms stepped
 end DynDriverExample
