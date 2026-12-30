@@ -274,9 +274,10 @@ fn later_archives<'a, const COFF_MACHINE: bool>(
 ) -> Detection<'a> {
     for (index, input) in inputs.iter().enumerate().skip(position + 1) {
         let Some(path) = header_path(input, definitions) else { continue };
-        let header = match read_remapped_header(root, path, remap, index) {
-            Ok(header) => header,
-            Err(source) => return Detection::Unreadable(UnreadableInput { path, source }),
+        let header = match read_remapped_header(root, path, remap, (lld, index)) {
+            Some(Ok(header)) => header,
+            Some(Err(source)) => return Detection::Unreadable(UnreadableInput { path, source }),
+            None => continue,
         };
         if header.bytes().starts_with(bald_ar::ARCHIVE_MAGIC) || header.bytes().starts_with(bald_ar::THIN_MAGIC) {
             match archive_input_format(par, root, path, metadata, remap, (lld, index)) {
@@ -481,25 +482,26 @@ fn detect_inner<'input, const COFF_MACHINE: bool>(
             continue;
         }
         let read = if index < SERIAL_HEADERS {
-            read_remapped_header(root, path, remap, index)
+            read_remapped_header(root, path, remap, (lld, index))
         } else {
             if later.is_empty() {
                 // Such a link reports an unreadable input from its backend,
                 // so a later object settles the format whatever comes before.
                 if !COFF_MACHINE
                     && defer_unreadable
-                    && let Some((header, format)) = named_object(root, inputs, remap)
+                    && let Some((header, format)) = named_object(root, inputs, remap, lld)
                 {
                     metadata.record(header.bytes(), format);
                     return Detection::Recognized(format);
                 }
-                later = read_headers(root, &inputs[SERIAL_HEADERS..], pe_definitions, remap);
+                later = read_headers(root, &inputs[SERIAL_HEADERS..], pe_definitions, remap, lld);
             }
-            later[index - SERIAL_HEADERS].take().expect("every later file input has a header result")
+            later[index - SERIAL_HEADERS].take()
         };
         let probe = match read {
-            Ok(header) => header,
-            Err(source) => {
+            None => continue,
+            Some(Ok(header)) => header,
+            Some(Err(source)) => {
                 let error = UnreadableInput { path, source };
                 if !defer_unreadable {
                     return Detection::Unreadable(error);
@@ -578,7 +580,7 @@ fn detect_inner<'input, const COFF_MACHINE: bool>(
             if !file.producer || input.binary {
                 continue;
             }
-            let Ok(probe) = read_remapped_header(root, &file.path, remap, position) else {
+            let Some(Ok(probe)) = read_remapped_header(root, &file.path, remap, (lld, position)) else {
                 continue;
             };
             let header = probe.bytes();
@@ -625,10 +627,14 @@ fn read_remapped_header(
     root: Option<&Path>,
     path: &Path,
     remap: Option<InputRemap<'_>>,
-    position: usize,
-) -> std::io::Result<Header> {
+    (lld, position): (bool, usize),
+) -> Option<std::io::Result<Header>> {
     let mapped = remap.and_then(|remap| remap(path, position));
-    read_header(root, mapped.as_deref().unwrap_or(path))
+    // Only GNU treats a remap to NUL as removing the input.
+    if !lld && mapped.as_deref() == Some(Path::new("NUL")) {
+        return None;
+    }
+    Some(read_header(root, mapped.as_deref().unwrap_or(path)))
 }
 
 fn read_header(root: Option<&Path>, path: &Path) -> std::io::Result<Header> {
@@ -665,6 +671,7 @@ fn named_object(
     root: Option<&Path>,
     inputs: &[Input<'_>],
     remap: Option<InputRemap<'_>>,
+    lld: bool,
 ) -> Option<(Header, InputFormat)> {
     if inputs.iter().any(|input| matches!(input.kind, InputKind::Framework(_))) {
         return None;
@@ -674,7 +681,7 @@ fn named_object(
         path.extension().is_some_and(|extension| extension == "o").then_some((index, path))
     });
     objects.take(SERIAL_HEADERS).find_map(|(index, path)| {
-        let header = read_remapped_header(root, path, remap, index).ok()?;
+        let header = read_remapped_header(root, path, remap, (lld, index))?.ok()?;
         match header_evidence(header.bytes()) {
             HeaderEvidence::Recognized(format) => Some((header, format)),
             HeaderEvidence::WasmStub | HeaderEvidence::Bitcode | HeaderEvidence::Unknown => None,
@@ -689,9 +696,11 @@ fn read_headers(
     inputs: &[Input<'_>],
     pe_definitions: &[PathBuf],
     remap: Option<InputRemap<'_>>,
+    lld: bool,
 ) -> Vec<Option<std::io::Result<Header>>> {
     let read = |(index, input): (usize, &Input<'_>)| {
-        header_path(input, pe_definitions).map(|path| read_remapped_header(root, path, remap, SERIAL_HEADERS + index))
+        let path = header_path(input, pe_definitions)?;
+        read_remapped_header(root, path, remap, (lld, SERIAL_HEADERS + index))
     };
     let workers = (inputs.len() / 64).clamp(1, 16);
     if workers == 1 {

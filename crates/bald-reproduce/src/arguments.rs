@@ -26,6 +26,37 @@ fn next_group<'a, 'arg>(
 }
 
 impl ResponseSyntax {
+    /// Replace a searched binary with its selected spelling. Keep option values
+    /// and literal words after the delimiter out of the search order.
+    pub fn pin_inputs(self, argv: &[&str], lld: bool, mut take: impl FnMut(&str) -> Option<String>) -> Vec<String> {
+        let mut args = Vec::new();
+        let mut remaps = Vec::new();
+        for group in self.groups(argv) {
+            let (head, values) = match group {
+                Group::Words { head, values } => (head, values),
+                Group::LiteralTail(rest) => ("--", rest),
+            };
+            let name = match head {
+                "-l" | "--library" | "-library" => values.first().copied(),
+                _ if values.is_empty() => head
+                    .strip_prefix("--library=")
+                    .or_else(|| head.strip_prefix("-library="))
+                    .or_else(|| head.strip_prefix("-l")),
+                _ => None,
+            };
+            if let Some(path) = name.and_then(&mut take) {
+                args.push(path);
+            } else {
+                // LLD applies even later remaps to earlier files. Emit those before the archive's overrides.
+                let out = if lld && head.starts_with("--remap-inputs") { &mut remaps } else { &mut args };
+                out.push(head.to_owned());
+                out.extend(values.iter().map(|arg| (*arg).to_owned()));
+            }
+        }
+        remaps.extend(args);
+        remaps
+    }
+
     pub(super) fn groups<'a, 'arg>(self, mut words: &'a [&'arg str]) -> impl Iterator<Item = Group<'a, 'arg>> + Clone {
         let delimiter = matches!(self, Self::Wasm | Self::Linker { driver: Driver::Native, .. });
         std::iter::from_fn(move || {

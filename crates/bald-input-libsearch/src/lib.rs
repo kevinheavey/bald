@@ -1,18 +1,12 @@
 //! `-l` library search over `-L` directories.
 //!
-//! Large links name hundreds of libraries and hundreds of search directories;
-//! probing every `lib<name>.so`/`lib<name>.a` candidate with `stat` made the
-//! search a serial quadratic prefix of the link. A directory probed often
-//! enough is listed once instead. A name absent from a listing cannot be
-//! opened there, so only listed candidates are confirmed with the original
-//! probe. Listing a large system directory costs about a millisecond, so
-//! the few libraries of an ordinary link keep probing directly. Missing
-//! directories answer from an empty listing. Repeated directories can
-//! reuse the misses of an earlier visit in the same search.
+//! A directory used often is listed once to avoid a quadratic number of
+//! probes. Confirm listed candidates and treat missing directories as empty.
+//! Repeated directories can reuse misses. Small searches keep probing
+//! directly since listing a system directory can cost a millisecond.
 //!
-//! As in GNU ld, a found library built for another target is skipped and
-//! the search goes on. Object probes read only ELF headers; library scripts
-//! are scanned for target directives.
+//! Look at object headers and script directives to skip incompatible
+//! libraries. With `-b binary` any file is data, whatever its header.
 
 use anyhow::Result;
 use bald_args_common::{Input, InputKind};
@@ -234,12 +228,14 @@ impl Target {
 }
 
 /// The `-L` directories of one link, each listed lazily and at most once.
+#[derive(Default)]
 pub struct LibrarySearch<'a> {
     dirs: Cow<'a, [PathBuf]>,
     /// How many of them come before the default directories.
     first: usize,
     defaults: Once<Option<Box<LibrarySearch<'static>>>>,
     target: Option<Target>,
+    binary: Once<Box<LibrarySearch<'static>>>,
     checks: Vec<Checks>,
     // A hit can settle another search on this same path. Still load and
     // expand the input at each position where it occurs.
@@ -347,6 +343,7 @@ impl<'a> LibrarySearch<'a> {
         self.dirs.to_mut().push(dir);
         self.checks.push(Checks::default());
         self.hits.clear();
+        self.binary.take();
     }
     fn from_dirs(dirs: Cow<'a, [PathBuf]>) -> Self {
         // The same exact spelling has the same candidates. Avoid building
@@ -356,15 +353,7 @@ impl<'a> LibrarySearch<'a> {
             .iter()
             .map(|dir| Checks { repeated: dirs.len() >= 16 && !seen.insert(dir.as_os_str()), ..Checks::default() })
             .collect();
-        Self {
-            hits: FxHashMap::default(),
-            checks,
-            first: dirs.len(),
-            dirs,
-            target: None,
-            defaults: Once::new(),
-            widened: false,
-        }
+        Self { first: dirs.len(), dirs, checks, ..Self::default() }
     }
     fn defaults(&self, context: &InputContext<'_>) -> Option<&LibrarySearch<'static>> {
         let target = self.target;
@@ -375,9 +364,24 @@ impl<'a> LibrarySearch<'a> {
             })
             .as_deref()
     }
+    /// Raw inputs follow the same directories, including target-specific
+    /// defaults, but have no architecture. Keep their hits separate.
+    pub fn for_input(&self, context: &InputContext<'_>, binary: bool) -> &Self {
+        if !binary || self.target.is_none() {
+            return self;
+        }
+        self.binary.get_or_init(|| {
+            let dirs = self.all_dirs(context).cloned().collect();
+            let search = LibrarySearch::from_dirs(Cow::Owned(dirs));
+            let _ = search.defaults.set(None);
+            Box::new(search)
+        })
+    }
+
     /// Skip libraries built for anything but `target`.
     pub fn with_target(mut self, target: Option<Target>) -> Self {
         self.hits.clear();
+        self.binary.take();
         self.target = target;
         self
     }
@@ -723,10 +727,7 @@ impl LibrarySearch<'_> {
             };
             self.probe_script_input(par, context, candidate, name).ok()
         });
-        match found {
-            Some(path) => (path, searched),
-            None => (direct, true),
-        }
+        found.map_or((direct, true), |path| (path, searched))
     }
 }
 
@@ -738,8 +739,7 @@ fn skips_incompatible(input_context: &InputContext<'_>) -> bool {
     !input_context.lld() || input_context.library_emulation().is_some()
 }
 
-/// An absent `-l` library, in each reference's words: a missing file, not
-/// a malformed input.
+/// Report a missing `-l` input in the driver's own words.
 fn missing_library(input_context: &InputContext<'_>, name: &str, static_mode: bool) -> anyhow::Error {
     let text = if input_context.lld() {
         format!("unable to find library -l{name}")
@@ -753,10 +753,24 @@ fn missing_library(input_context: &InputContext<'_>, name: &str, static_mode: bo
     bald_error::message(bald_error_core::ErrorKind::Environment, text).into()
 }
 
-/// The target `-l` libraries (and, for GNU, files a script's `INPUT` or
-/// `GROUP` searches for) must suit: the first directly named ELF file's
-/// (including archive members), or else the default one's, unless `-m` (or, for GNU, a script's
-/// OUTPUT_FORMAT) names an explicit target.
+fn target_path<'a>(ctx: &InputContext<'_>, at: usize, input: &'a Input<'_>, scripts: bool) -> Option<Cow<'a, Path>> {
+    // On a -T script the binary flag applies to its entries.
+    if input.binary && !input.script_applied {
+        return None;
+    }
+    let path = match &input.kind {
+        InputKind::File(path) => Path::new(&**path),
+        InputKind::NativeFile(path) => path,
+        InputKind::ScriptFile(file) if scripts && !file.producer => &file.path,
+        InputKind::ScriptFile(_) | InputKind::Lib(_) | InputKind::Framework(_) => return None,
+    };
+    let mapped = ctx.remap_path_at(path, at);
+    (!matches!(&mapped, Cow::Owned(to) if !ctx.lld() && to == Path::new("NUL"))).then_some(mapped)
+}
+
+/// Match libraries and GNU script inputs to the first directly named ELF
+/// input (including archive members), then the default. An explicit `-m`
+/// or GNU OUTPUT_FORMAT takes precedence.
 pub fn library_target(input_context: &InputContext<'_>, inputs: &[Input<'_>]) -> Option<Target> {
     if input_context.lld() && !inputs.iter().any(|input| matches!(input.kind, InputKind::Lib(_))) {
         return None;
@@ -767,13 +781,7 @@ pub fn library_target(input_context: &InputContext<'_>, inputs: &[Input<'_>]) ->
         return Some(Target::of_arch(arch));
     }
     let named = inputs.iter().enumerate().find_map(|(position, input)| {
-        let path = match &input.kind {
-            InputKind::File(path) => Path::new(&**path),
-            InputKind::NativeFile(path) => path,
-            InputKind::ScriptFile(file) if !file.producer => file.path.as_path(),
-            InputKind::ScriptFile(_) | InputKind::Lib(_) | InputKind::Framework(_) => return None,
-        };
-        let mapped = input_context.remap_path_at(path, position);
+        let mapped = target_path(input_context, position, input, true)?;
         Target::of_file(&input_context.resolve(&mapped))
     });
     // Like GNU ld, a link that names no object is for the default emulation.
@@ -804,21 +812,14 @@ pub fn check_input_format(
 }
 
 #[cold]
-fn infer_format(context: &bald_input_load::InputContext<'_>, inputs: &[bald_args_common::Input<'_>]) -> String {
-    use bald_args_common::InputKind;
-    use std::io::Read;
+fn infer_format(context: &InputContext<'_>, inputs: &[Input<'_>]) -> String {
     let arch = inputs
         .iter()
-        .find_map(|input| {
-            let path = match &input.kind {
-                InputKind::File(path) => std::path::Path::new(&**path),
-                InputKind::NativeFile(path) => path,
-                InputKind::ScriptFile(_) | InputKind::Lib(_) | InputKind::Framework(_) => {
-                    return None;
-                }
-            };
+        .enumerate()
+        .filter_map(|(at, input)| target_path(context, at, input, false))
+        .find_map(|path| {
             let mut head = [0u8; 20];
-            let physical = context.resolve(path);
+            let physical = context.resolve(&path);
             // Opening a FIFO here would take its bytes from the input's own read.
             physical.is_file().then(|| std::fs::File::open(physical).ok()).flatten()?.read_exact(&mut head).ok()?;
             if !head.starts_with(b"\x7fELF") {
@@ -943,10 +944,7 @@ mod tests {
         std::fs::create_dir(&last).unwrap();
         let missing = root.path().join("absent");
         let mut dirs = vec![missing.clone(); 16];
-        dirs.push(first.clone());
-        dirs.push(missing);
-        dirs.push(first.clone());
-        dirs.push(last.clone());
+        dirs.extend([first.clone(), missing, first.clone(), last.clone()]);
         std::fs::write(first.join("libfoo.so"), b"OUTPUT_FORMAT(elf32-i386)\nGROUP(x.o)").unwrap();
         std::fs::write(last.join("libfoo.a"), b"!<arch>\n").unwrap();
         std::fs::write(last.join("libbar.a"), b"!<arch>\n").unwrap();
