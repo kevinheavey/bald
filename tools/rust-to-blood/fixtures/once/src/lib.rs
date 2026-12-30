@@ -228,6 +228,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_copy_is_a_cell_of_its_own() {
+        let (one, empty) = (OnceLock::new(), OnceLock::new());
+        one.set(vec![1u8]).unwrap();
+        let (two, other) = (copied(&one), copied(&empty));
+        assert_eq!(two.get().map(|v| v.len()), Some(1));
+        assert_eq!(one.get().map(|v| v[0]), Some(1));
+        other.set(vec![2, 3]).unwrap();
+        assert!(empty.get().is_none());
+    }
+    #[test]
     fn made_once_and_only_if_it_is_read() {
         let s = Symbols::new(&["a", "bcd", "ef"]);
         assert_eq!(s.runs.get(), 0);

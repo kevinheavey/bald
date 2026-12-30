@@ -10,8 +10,6 @@ use rustc_span::Span;
 pub fn aho_type(path: &str) -> Option<&'static str> {
     Some(match path {
         "aho_corasick::AhoCorasick" => "rs.AhoCorasick",
-        "aho_corasick::Match" => "rs.AhoMatch",
-        "aho_corasick::PatternID" => "u64",
         "aho_corasick::BuildError" => "()",
         _ => return None,
     })
@@ -34,10 +32,6 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let shown = self.tr.ty(t, span)?;
                 format!("{shown}.Ok(rs.AhoCorasick.new({}))", text.trim_start_matches("move "))
             }
-            "Match::pattern" => format!("{}.pattern", self.place(args[0])?),
-            "Match::start" => format!("{}.start", self.place(args[0])?),
-            "Match::end" => format!("{}.end", self.place(args[0])?),
-            "PatternID::as_usize" => self.val(args[0])?,
             _ => return Ok(None),
         }))
     }

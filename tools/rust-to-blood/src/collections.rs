@@ -65,6 +65,14 @@ impl<'tcx> Tr<'tcx> {
         t.is_ref() || self.holds_view(t)
     }
 
+    /// Whether a function lists references into a tree. Blood gives a tree's items as copies, of which
+    /// no view leaves the function.
+    pub fn lists_tree(&self, sig: &ty::FnSig<'tcx>) -> bool {
+        self.adt_is(sig.output(), "Vec")
+            && self.refers(generic_first(sig.output()))
+            && sig.inputs().iter().any(|t| t.is_ref() && self.is_tree(t.peel_refs()))
+    }
+
     /// Whether a cell is in a value or in what it refers to.
     fn changes(&self, t: Ty<'tcx>) -> bool {
         t.walk().filter_map(|part| part.as_type()).any(|t| self.holds_cell(t, &mut Default::default()))
@@ -264,7 +272,7 @@ impl<'tcx> Tr<'tcx> {
                 !args.type_at(0).is_ref() && self.has_hash(args.type_at(0), span)?
             }
             ty::Adt(_, args) if self.adt_is(t, "NonZero") => self.has_hash(args.type_at(0), span)?,
-            ty::Adt(..) if self.adt_is(t, "String") => true,
+            ty::Adt(..) if self.adt_is(t, "String") || self.adt_is(t, "Discriminant") => true,
             ty::Adt(..) if matches!(self.named(t), Some(Named::PathBuf | Named::OsString | Named::BString)) => true,
             ty::Adt(def, args) if def.did().is_local() => {
                 let name = self.ty(t, span)?;
@@ -518,17 +526,17 @@ impl<'tcx> Cx<'_, 'tcx> {
 
     /// A key to look for in a collection of `key`s.
     pub fn sought_key(&mut self, x: String, given: Ty<'tcx>, key: Ty<'tcx>, tree: bool, span: Span) -> R<String> {
-        if tree && self.tr.is_array_key(key) {
-            if given.peel_refs() != key {
-                return no(span, format!("finding a `{key}` by a `{given}`"));
-            }
-            return Ok(self.own_array(x.trim_start_matches("move "), key, span)?.unwrap());
-        }
         if !tree && let Some(name) = self.tr.table_key(key, span)? {
             if given.peel_refs() != key {
                 return no(span, format!("finding a `{key}` by a `{given}`"));
             }
             return Ok(format!("{name} {{ key: {} }}", x.trim_start_matches("move ")));
+        }
+        if tree && self.tr.is_array_key(key) {
+            if given.peel_refs() != key {
+                return no(span, format!("finding a `{key}` by a `{given}`"));
+            }
+            return Ok(self.own_array(x.trim_start_matches("move "), key, span)?.unwrap());
         }
         let (given, key) = (given.peel_refs(), key.peel_refs());
         let text = |t: Ty<'tcx>, cx: &Self| t.is_str() || cx.tr.adt_is(t, "String");
@@ -659,7 +667,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         Ok(true)
     }
 
-    fn is_name(&self, a: ty::GenericArg<'tcx>) -> bool {
+    pub fn is_name(&self, a: ty::GenericArg<'tcx>) -> bool {
         a.as_type().is_some_and(|t| self.tr.named(t).is_some())
     }
 
@@ -1341,7 +1349,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 Stage::TakeWhile(clo, is) | Stage::SkipWhile(clo, is) if copied(clo, self) => {
                     found.push((is, "bool".to_owned()))
                 }
-                Stage::Array(..) | Stage::Cloned | Stage::Lent | Stage::Present(_) => {}
+                Stage::Array(..) | Stage::Wide | Stage::Cloned | Stage::Lent | Stage::Present(_) => {}
                 _ => return no(span, "copying an iterator with a closure that keeps a state"),
             }
         }
@@ -1434,15 +1442,15 @@ impl<'tcx> Cx<'_, 'tcx> {
         let (Src::Pieces { .. }, [Stage::Array(..)], false) = (&pipe.src, &pipe.stages[..], pipe.live) else {
             return no(span, "an iterator as a value");
         };
-        if self.output().is_some_and(|t| t.is_ref() || self.tr.holds_view(t)) {
-            // The groups are copies, which no view may leave with.
+        if !self.written_out() && self.output().is_some_and(|t| t.is_ref() || self.tr.holds_view(t)) {
+            // The groups are copies, which no view may leave a function with.
             return no(span, "the groups of `as_chunks` where they could be returned");
         }
         if self.tr.changes(pipe.item) {
             return no(span, "the groups of `as_chunks` with a cell in them");
         }
         let group = self.tr.ty(pipe.item.builtin_deref(true).unwrap_or(pipe.item), span)?;
-        let list = self.temp("groups", &format!("Vec<{group}>"), "[]");
+        let list = self.new_list("groups", &format!("Vec<{group}>"));
         self.each(pipe, Vec::new(), None, "group", span, &mut |cx, x| {
             cx.push(format!("{list}.push({x})"));
             Ok(())
@@ -1468,9 +1476,10 @@ fn same_items<'tcx>(a: &Pipe<'tcx>, b: &Pipe<'tcx>) -> bool {
             (Stage::StepBy(_, a), Stage::StepBy(_, b)) => a == b,
             (Stage::Skip(_), Stage::Skip(_)) | (Stage::Take(_), Stage::Take(_)) => true,
             (Stage::Array(a, _), Stage::Array(b, _)) => a == b,
-            (Stage::Cloned, Stage::Cloned) | (Stage::Lent, Stage::Lent) | (Stage::Present(_), Stage::Present(_)) => {
-                true
-            }
+            (Stage::Wide, Stage::Wide)
+            | (Stage::Cloned, Stage::Cloned)
+            | (Stage::Lent, Stage::Lent)
+            | (Stage::Present(_), Stage::Present(_)) => true,
             _ => false,
         });
     stages

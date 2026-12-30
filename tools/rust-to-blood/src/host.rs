@@ -67,7 +67,7 @@ const HANDS_ON: [&str; 37] = [
 ];
 
 /// The functions that get such a value as a `&mut` and drop nothing of it.
-const LENT_TO: [&str; 22] = [
+const LENT_TO: [&str; 24] = [
     "Option::take",
     "Option::replace",
     "Option::as_mut",
@@ -86,6 +86,8 @@ const LENT_TO: [&str; 22] = [
     "slice::last_mut",
     "slice::get_mut",
     "slice::reverse",
+    "slice::rotate_left",
+    "slice::rotate_right",
     "slice::swap",
     "mem::swap",
     "mem::replace",
@@ -552,7 +554,12 @@ impl<'tcx> Cx<'_, 'tcx> {
             let of = refill.1.split_once("(mut ").or(refill.1.split_once("(move ")).map_or("", |r| r.1);
             let of = of.trim_end_matches(')');
             let of = of.split('.').next().unwrap();
-            if is_drop(&refill.1) && self.temporaries.contains(of) { ended.push(refill.1) } else { kept.push(refill) }
+            let guard = crate::locks::guard_in(&refill.1).is_some_and(|name| self.temporaries.contains(name));
+            if guard || is_drop(&refill.1) && self.temporaries.contains(of) {
+                ended.push(refill.1)
+            } else {
+                kept.push(refill)
+            }
         }
         self.refills.extend(kept);
         for line in ended.into_iter().rev() {
@@ -664,6 +671,9 @@ impl<'tcx> Cx<'_, 'tcx> {
             return Ok(Some("()".into()));
         }
         if let Some(text) = self.writer_call(&name, args, output, span)? {
+            return Ok(Some(text));
+        }
+        if let Some(text) = self.system_call(&path, &name, args, span)? {
             return Ok(Some(text));
         }
         if file || named || directory {

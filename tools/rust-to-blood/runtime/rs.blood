@@ -430,6 +430,19 @@ pub fn PathBuf.pop(mut p: PathBuf) -> bool {
     false
 }
 
+/// Adds to the file name, after which nothing stays.
+pub fn PathBuf.add_extension(mut p: PathBuf, ext: [u8]) -> bool {
+    if std.bytes.find_byte_opt(ext, 47) is .Some(_) { panic<()>("extension cannot contain path separators") }
+    if Path.file_name(PathBuf.view(p)) is .None { return false }
+    if ext.len > 0 {
+        let whole: Vec<u8> = std.slice.to_vec(path_trim(PathBuf.view(p)))
+        whole.push(46)
+        whole.push_bytes(ext)
+        p = PathBuf.new(whole)
+    }
+    true
+}
+
 pub fn Path.with_extension(p: [u8], ext: [u8]) -> PathBuf {
     if Path.file_name(p) is .None { return PathBuf.new(p) }
     let whole = path_trim(p)
@@ -2144,6 +2157,16 @@ pub fn resize<T: std.Copy>(mut v: Vec<T>, len: u64, x: T) {
 }
 
 /// Blood can reverse a `Vec`, but no slice.
+pub fn rotate_left<T>(mut xs: [T], mid: u64) {
+    if mid > xs.len() { panic<()>("assertion failed: mid <= self.len()") }
+    std.slice.rotate(mut xs, 0, mid, xs.len())
+}
+
+pub fn rotate_right<T>(mut xs: [T], k: u64) {
+    if k > xs.len() { panic<()>("assertion failed: k <= self.len()") }
+    std.slice.rotate(mut xs, 0, xs.len() - k, xs.len())
+}
+
 pub fn reverse<T>(mut xs: [T]) {
     for i in 0..xs.len() / 2 {
         std.slice.swap(mut xs, i, xs.len() - 1 - i)
@@ -2157,6 +2180,11 @@ pub fn contains<T: std.Eq>(xs: [T], x: T) -> bool {
 /// For views, so that `x` isn't taken to be lent by the list.
 pub fn contains_view<T: std.Eq>(xs: [T], x: view T) -> bool {
     std.slice.any(xs, { (y: T) -> bool => y == x })
+}
+
+/// The same for a list of copies.
+pub fn contains_list(xs: [Vec<u8>], x: [u8]) -> bool {
+    std.slice.any(xs, { (y: Vec<u8>) -> bool => y[..] == x })
 }
 
 /// The same for a list of texts, which already are views.
@@ -3299,6 +3327,10 @@ fn read_u64(b: [u8], at: u64) -> u64 {
     x
 }
 
+pub fn U128.from_be_bytes(b: [u8; 16]) -> U128 {
+    U128 { hi: std.u64.swap_bytes(read_u64(b, 0)), lo: std.u64.swap_bytes(read_u64(b, 8)) }
+}
+
 pub fn U128.from_le_bytes(b: [u8; 16]) -> U128 {
     U128 { hi: read_u64(b, 8), lo: read_u64(b, 0) }
 }
@@ -3637,6 +3669,20 @@ pub fn next_byte2(mut at: u64, b: [u8], x: u8, y: u8) -> Option<u64> {
     }
     at = found + 1
     .Some(found)
+}
+
+pub fn nul_len(b: [u8]) -> u64 {
+    match std.bytes.find_byte_opt(b, 0) {
+        .Some(at) => at
+        .None => b.len()
+    }
+}
+
+/// The name at `at` in a string table. Outside of it there is none.
+pub fn c_str(names: [u8], at: u32) -> [u8] {
+    if at.to_u64() >= names.len() { return [] }
+    let rest = names[at.to_u64()..]
+    rest[0..nul_len(rest)]
 }
 
 /// A `CStr` is its bytes without the NUL.
@@ -4436,6 +4482,9 @@ pub fn Held.back<T: std.Storable>(mut h: Held<T>) {
     if std.mem.replace(mut h.value, .None) is .Some(v) { std.hot.box_put<T>(h.raw, move v) }
 }
 
+/// The end of a `RefCell::borrow`.
+pub fn Held.put<T: std.Storable>(mut h: Held<T>) { Held.back<T>(mut h) }
+
 pub fn Held.view<T>(h: Held<T>) -> view T from { h } {
     match h.value {
         .Some(v) => v
@@ -4449,6 +4498,65 @@ pub fn Held.look<T>(h: Held<T>) -> Option<view T> from { h } {
         .None => .None
     }
 }
+
+/// The text of an item in a list, for as long as the list.
+pub fn item_text(x: str) -> view str from { x } { x }
+
+pub fn good_of<T, E>(x: Result<T, E>) -> view T from { x } {
+    match x {
+        .Ok(v) => v
+        .Err(_) => unreachable<view T>()
+    }
+}
+
+pub fn error_of<T, E>(x: Result<T, E>) -> view E from { x } {
+    match x {
+        .Ok(_) => unreachable<view E>()
+        .Err(e) => e
+    }
+}
+
+/// The value of a cell that is an `Option`, which has one.
+pub fn payload<T>(x: Option<T>) -> view T from { x } {
+    match x {
+        .Some(v) => v
+        .None => unreachable<view T>()
+    }
+}
+
+pub fn look<T>(x: Option<T>) -> Option<view T> from { x } {
+    match x {
+        .Some(v) => .Some(v)
+        .None => .None
+    }
+}
+
+/// A `RefCell` that changes through a reference, or that an `Rc` shares: the number of a `std.hot` box with
+/// its value. A copy is the same cell. Boxes are left as those of `Once` are.
+pub struct RefCell<T> { raw: u64 }
+
+pub fn RefCell.new<T: std.Storable>(move value: T) -> RefCell<T> {
+    RefCell<T> { raw: std.hot.box_new<T>(move value) }
+}
+
+/// The value, which is out of the cell until the end of the borrow.
+pub fn RefCell.out<T: std.Storable>(cell: RefCell<T>) -> T {
+    match std.hot.try_box_take<T>(cell.raw) {
+        .Some(v) => v
+        .None => panic<T>("RefCell already borrowed")
+    }
+}
+
+pub fn RefCell.put<T: std.Storable>(cell: RefCell<T>, move value: T) { std.hot.box_put<T>(cell.raw, move value) }
+
+pub fn RefCell.replace<T: std.Storable>(cell: RefCell<T>, move value: T) -> T {
+    let old: T = RefCell.out<T>(cell)
+    RefCell.put<T>(cell, move value)
+    move old
+}
+
+/// For `hold`.
+pub fn RefCell.once<T>(cell: RefCell<T>) -> Once<T> { Once<T> { raw: std.cell.Cell.new(cell.raw) } }
 
 /// A `Mutex` that no other thread sees: has the number of a `std.hot` box with its value, 0 for
 /// `None`, or the greatest number while a guard has the value. Boxes are left as those of `Once` are.
@@ -4661,8 +4769,6 @@ pub struct AhoCorasick {
 /// The place of a search. `i` counts the patterns that were given for the node.
 pub struct AhoSearch { at: u64, node: u64, i: u64 }
 
-pub struct AhoMatch { pattern: u64, start: u64, end: u64 }
-
 /// A pattern's nodes are made after those of all shorter starts, which `fail` refers to.
 pub fn AhoCorasick.new(patterns: [[u8]]) -> AhoCorasick {
     let a = AhoCorasick { next: std.Map.new(), fail: [0], found: [[]], lens: [] }
@@ -4716,7 +4822,7 @@ fn AhoCorasick.step(a: AhoCorasick, from_: u64, b: u8) -> u64 {
 }
 
 /// `find_overlapping_iter`
-pub fn AhoCorasick.next_overlapping(mut s: AhoSearch, a: AhoCorasick, text: [u8]) -> Option<AhoMatch> {
+pub fn AhoCorasick.next_overlapping(mut s: AhoSearch, a: AhoCorasick, text: [u8]) -> Option<SearcherMatch> {
     while s.i == a.found[s.node].len() {
         if s.at == text.len() { return .None }
         s.node = AhoCorasick.step(a, s.node, text[s.at])
@@ -4725,5 +4831,93 @@ pub fn AhoCorasick.next_overlapping(mut s: AhoSearch, a: AhoCorasick, text: [u8]
     }
     let p = a.found[s.node][s.i]
     s.i += 1
-    .Some(AhoMatch { pattern: p, start: s.at - a.lens[p], end: s.at })
+    .Some(SearcherMatch { pattern: p, start: s.at - a.lens[p], end: s.at })
+}
+
+/// `aho_corasick`'s packed search for many texts.
+pub struct Searcher {
+    texts: Vec<Vec<u8>>
+}
+
+/// Which text was found, and where: `aho_corasick::Match`.
+@derive(Copy)
+pub struct SearcherMatch {
+    pattern: u64,
+    start: u64,
+    end: u64
+}
+
+/// Of 1 to 64 texts without an empty one. With more than 16, each has at least two bytes.
+pub fn Searcher.new(texts: [[u8]]) -> Option<Searcher> {
+    if texts.len() == 0 || texts.len() > 64 { return .None }
+    let least = if texts.len() > 16 { 2 } else { 1 }
+    let own: Vec<Vec<u8>> = []
+    for text in texts {
+        if text.len() < least { return .None }
+        own.push(std.slice.to_vec(text))
+    }
+    .Some(Searcher { texts: move own })
+}
+
+/// The first place where any text is, and the first text that is there.
+pub fn Searcher.find(s: Searcher, b: [u8]) -> Option<SearcherMatch> {
+    for at in 0..b.len() {
+        for i in 0..s.texts.len() {
+            let end = at + s.texts[i].len()
+            if end <= b.len() && std.bytes.eq(b[at..end], s.texts[i][..]) {
+                return .Some(SearcherMatch { pattern: i, start: at, end: end })
+            }
+        }
+    }
+    .None
+}
+
+/// What Rust's search uses on x86-64 with AVX2: it is compared with a limit.
+pub fn Searcher.memory_usage(s: Searcher) -> u64 {
+    let count = s.texts.len()
+    let total = 1536 + 48 * count + (if count <= 32 { 4 * count } else { 0 })
+    for i in 0..count { total += s.texts[i].len() }
+    total
+}
+
+pub fn SearcherMatch.pattern(m: SearcherMatch) -> u64 { m.pattern }
+pub fn SearcherMatch.start(m: SearcherMatch) -> u64 { m.start }
+pub fn SearcherMatch.end(m: SearcherMatch) -> u64 { m.end }
+
+/// `isatty`: whether the request for the settings of a terminal succeeds. The number is Linux's `TCGETS`.
+pub fn is_terminal(fd: i32) -> bool needs { std.os.Libc } {
+    let settings = std.os.SockValue { bytes: [0u8; 128] }
+    let r: Result<i32, std.os.Errno> = try std.os.Libc.ioctl(fd, 0x5401, mut settings)
+    r is .Ok(_)
+}
+
+/// `getrandom::Error`, always the system's.
+@derive(Copy)
+pub struct RandomError { code: i32 }
+
+pub fn RandomError.code(e: RandomError) -> Option<i32> { .Some(e.code) }
+
+pub fn RandomError.debug(mut out: str, e: RandomError, alternate: bool) {
+    if alternate { panic<()>("a pretty `getrandom::Error` is not translated") }
+    std.text.push(mut out, "Error { os_error: ${e.code} }")
+}
+
+pub fn fill_random(mut into: [u8]) -> Result<(), RandomError> needs { std.sys.Random } {
+    let r: Result<Vec<u8>, std.os.Errno> = try std.sys.Random.bytes(into.len())
+    match r {
+        .Ok(bytes) => {
+            for i in 0..into.len() { into[i] = bytes[i] }
+            .Ok(())
+        }
+        .Err(e) => .Err(RandomError { code: e.code })
+    }
+}
+
+/// `f64::total_cmp`: the order of the bits, where those of a negative number count down.
+pub fn total_cmp(a: f64, b: f64) -> Ordering {
+    let x: i64 = std.f64.to_bits(a).to_i64()
+    let y: i64 = std.f64.to_bits(b).to_i64()
+    if x < 0 { x = x ^ std.i64.MAX }
+    if y < 0 { y = y ^ std.i64.MAX }
+    if x < y { .Less } else if x > y { .Greater } else { .Equal }
 }

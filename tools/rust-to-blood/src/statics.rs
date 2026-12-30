@@ -11,9 +11,17 @@ use rustc_span::Span;
 impl<'tcx> Tr<'tcx> {
     /// The text of a static that never changes, as a constant's.
     pub fn static_value(&mut self, def: DefId, t: Ty<'tcx>, span: Span) -> R<String> {
-        let refused = || no(self.tcx.def_span(def), "a static whose value is computed or holds references");
+        let at = self.tcx.def_span(def);
+        let refused = || no(at, "a static whose value is computed or holds references");
         let Ok(bytes) = self.tcx.eval_static_initializer(def) else { return refused() };
-        let Some(mut value) = self.stored(t, bytes, 0) else { return refused() };
+        let Some(mut value) = self.stored(t, bytes, 0) else {
+            let Some(text) = self.plain_static(bytes, t, span)? else { return refused() };
+            let (shown, name) = (self.ty(t, span)?, self.unique(self.tcx.item_name(def).to_string()));
+            self.constants.insert(name.clone(), format!("pub const {name}: {shown} = {}\n", unsuffixed(&text)));
+            self.constant_types.insert(name.clone(), shown);
+            self.constant_names.insert(def, Some(name.clone()));
+            return Ok(name);
+        };
         if let ty::Ref(_, of, _) = *t.kind()
             && let ty::Slice(item) | ty::Array(item, _) = *of.kind()
         {

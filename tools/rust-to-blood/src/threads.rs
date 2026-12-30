@@ -26,6 +26,7 @@ impl<'tcx> Tr<'tcx> {
         if self.shares_work(def) {
             return true;
         }
+        // A method that a trait only declares has no body.
         if self.tcx.hir_maybe_body_owned_by(id).is_none() {
             return false;
         }
