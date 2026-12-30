@@ -2507,6 +2507,17 @@ roots = ["crate::_::new", "crate::_::add", "crate::_::finish"]
 cases = "PropertyFoldCases"
 modules = { Straight = [], PropertyFold = ["shared", "claimed", "example_shared"], PropertyFoldExample = ["promised"] }
 
+[gnu-properties]
+roots = ["crate::_::add", "bald_gnu_property_fold::_::finish"]
+include = ["bald_gnu_property_fold::_", "bald_layout_bin_attrs::is_and_property", "bald_layout_bin_attrs::is_or_property", "bald_layout_bin_attrs::is_or_and_property", "bald_elf_types::_", "bald_aarch64_encoding::GNU_PROPERTY_AARCH64_FEATURE_1_AND"]
+labels = true
+uses = ["gnu-property-fold"]
+cases = "PropertyMergeCases"
+modules = { Straight = [], PropertyMerge = ["merges"], PropertyMergeExample = ["example_merged"] }
+
+[gnu-properties.models]
+"std.collections.hash.map.Entry.and_modify" = "fun e f => match e with | .Vacant e => ok (.Vacant e, id) | .Occupied e => match e.entries[e.place]? with | none => fail .panic | some (k, v) => do let (_, v) ← coreopsfunctionFnOnceFTupleMutAVTupleInst.call_once f v; ok (.Occupied ⟨e.entries.set e.place (k, v), e.place⟩, id)"
+
 [output-content]
 roots = ["bald_output_notes::properties_note"]
 include = ["bald_output_notes::_", "bald_elf_types::_", "bald_layout_merge_types::OutputSection", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::_::index", "bald_layout_merge_types::_::is_nobits", "bald_layout_merge_types::HostedInputs", "bald_layout_merge_types::SectionOrigin", "bald_output_section_bits::_", "bald_address_domains::_", "bald_id::_", "bald_layout_records::GnuProperty", "bald_layout_records::Payload", "bald_layout_records::_::encoded_size", "bald_layout_records::_::payload_size", "bald_layout_records::_::first", "bald_layout_records::_::encode_into"]
