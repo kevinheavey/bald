@@ -211,6 +211,44 @@ pub fn fused(trace: &Cell<u32>, v: &[u32]) -> [Option<u32>; 2] {
     [items.next(), items.next()]
 }
 
+/// A `continue` must not go past the check of what `take` has left.
+pub fn first_odd(v: &[u32], w: &[u32], count: usize) -> Vec<u32> {
+    let mut odd = Vec::new();
+    for x in v.iter().chain(w).take(count) {
+        if x % 2 == 0 {
+            continue;
+        }
+        odd.push(*x);
+    }
+    for x in v.iter().flat_map(|x| 0..*x).take(count) {
+        if x % 2 == 0 {
+            continue;
+        }
+        odd.push(x + 100);
+    }
+    odd
+}
+
+pub fn none_of_them(trace: &Cell<u32>, v: &[u32]) -> usize {
+    v.iter().map(|x| noted(trace, *x)).flat_map(|x| 0..x).take(0).count()
+}
+
+/// A `chain` never asks its first part again.
+pub fn chained(trace: &Cell<u32>, v: &[u32], w: &[u32]) -> [Option<u32>; 2] {
+    let pairs = v.iter().map(|x| noted(trace, *x)).zip(w.iter().filter(|x| **x > 5));
+    let mut items = pairs.map(|(x, y)| x + y).chain([7, 8]);
+    [items.next(), items.next()]
+}
+
+#[test]
+fn limits() {
+    assert_eq!(first_odd(&[1, 2, 3], &[4, 5], 2), [1]);
+    assert_eq!(first_odd(&[1, 2, 3], &[4, 5], 4), [1, 3, 101]);
+    assert_eq!(first_odd(&[2, 4], &[6, 5], 1), Vec::<u32>::new());
+    let trace = Cell::new(0);
+    assert_eq!((none_of_them(&trace, &[2, 3]), trace.get()), (0, 0));
+}
+
 /// Both need a helper that can't be written.
 pub fn unfinished(a: Option<f64>, b: Option<f64>) -> bool {
     a == b
