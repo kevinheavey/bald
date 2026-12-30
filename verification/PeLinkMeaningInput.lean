@@ -70,28 +70,32 @@ def Options.machine (o : Options) : Machine := o.job.target
 
 /-! ## Exports -/
 
-private def readOrdinal (s : String) : Result Nat := match s.toNat? with
-  | some n => .ok n
-  | none => .error s!"invalid ordinal {s}"
+/-- Nothing reads a number after NONAME. `read` is how it is written. -/
+def Ask.number (a : Ask) (read : String → Result Nat) (s : String) : Result Ask := do
+  require (!a.nameless) s!"an ordinal after NONAME for export {a.name}"
+  return {a with ordinal := some (← ordinalOf s (← read s))}
 
 /-- `NAME[=TARGET]`. A target with a dot is in another DLL. -/
-private def readTarget (s : String) : Ask :=
-  match s.splitOn "=" with
+def readTarget (s : String) : Ask :=
+  match fields s '=' with
   | [name,target] =>
-    ⟨name,if (target.splitOn ".").length > 1 && !target.startsWith "." then .inl (.forward target) else .inr target,none,false,false,[],false⟩
+    ⟨name,if target.contains '.' then .inl (.forward target) else .inr target,none,false,false,[],false⟩
   | _ => ⟨s,.inr s,none,false,false,[],false⟩
 
-/-- The value of `/export`. None for one that only import libraries mention. -/
-def readExport (s : String) : Result (Option Ask) := do
-  let first::rest := s.splitOn "," | return none
-  let mut ask := {readTarget first with decorated := true}
-  for r in rest do
-    if r.startsWith "@" then ask := {ask with ordinal := some (← readOrdinal (r.drop 1).toString)}
-    else match r.toLower with
-      | "noname" => ask := {ask with nameless := true}
-      | "data" | "constant" | "private" => ask := ask.mark r.toLower
-      | _ => throw s!"unsupported export {s}"
-  return some ask
+/-- A word after the name in `/export`. -/
+def exportWord (whole : String) (ask : Ask) (w : String) : Result Ask :=
+  match w.toList with
+  | '@'::n => ask.number number (String.ofList n)
+  | _ => match w.toLower with
+    | "noname" => .ok {ask with nameless := true}
+    | "data" | "constant" | "private" => .ok (ask.mark w.toLower)
+    | _ => .error s!"unsupported export {whole}"
+
+/-- The value of `/export`. -/
+def readExport (s : String) : Result (Option Ask) :=
+  match fields s ',' with
+  | [] => .ok none
+  | first::rest => do return some (← rest.foldlM (exportWord s) {readTarget first with decorated := true})
 
 /-- Words of a line, where `=` and a quoted name are words too. -/
 private def wordsOf (line : String) : List String :=
@@ -116,9 +120,9 @@ private def exportLine (style : Style) (bfd : Bool) : List String → Result Ask
       | [] => .ok ask
       -- Only GNU ld's DLL has the other name.
       | "="::"="::other::rest => if bfd then .error s!"unsupported other name {other} for export {name}" else flags ask rest
-      | "@"::n::rest => do flags {ask with ordinal := some (← readOrdinal n)} rest
+      | "@"::n::rest => do flags (← ask.number (Definition.ordinals bfd) n) rest
       | w::rest =>
-        if w.startsWith "@" then do flags {ask with ordinal := some (← readOrdinal (w.drop 1).toString)} rest
+        if w.startsWith "@" then do flags (← ask.number (Definition.ordinals bfd) (w.drop 1).toString) rest
         else if w == "NONAME" then flags {ask with nameless := true} rest
         else if ["DATA","CONSTANT","PRIVATE"].contains w then flags (ask.mark w.toLower) rest
         else .error s!"unsupported export {name} {w}"
@@ -155,7 +159,7 @@ def Options.define (o : Options) (text : String) : Result Options := do
     if (wordsOf line).contains "BASE" then sizes := true
   if !sizes then return o
   -- Our own linker's reader knows these.
-  let d ← Definition.parse text
+  let d ← Definition.parse text o.bfd
   return {o with job := ← Link.define o.job {d with name := none, exports := #[]}, based := o.based || d.base.any (· != 0)}
 
 /-! ## Options

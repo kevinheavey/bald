@@ -203,10 +203,21 @@ impl Destination {
     }
 }
 
-/// Parse the common grammar of command-line and `.drectve` `/EXPORT:`
-/// requests. `EXPORTAS,name`, as in lld-link 23, takes the rest of the value
-/// and so comes last.
-pub fn parse_export(value: &[u8], source: &str) -> Result<ExportRequest> {
+/// What stands before the first comma of an export request.
+struct Names<'a> {
+    name: &'a [u8],
+    target: &'a [u8],
+    /// An `=` with a target of its own.
+    aliased: bool,
+    /// The last dot of such a target, which makes it a forwarder.
+    dot: Option<usize>,
+    /// The attributes, if there is a comma.
+    rest: Option<&'a [u8]>,
+}
+
+/// Cut a request into its names and its attributes.
+#[inline]
+fn names(value: &[u8]) -> Names<'_> {
     // Ordinary names have neither delimiter. Scan them once; for an alias,
     // resume at its target rather than scanning the public name again.
     let (spec_end, equal) = match memchr::memchr2(b',', b'=', value) {
@@ -224,83 +235,118 @@ pub fn parse_export(value: &[u8], source: &str) -> Result<ExportRequest> {
         Some(equal) => (&spec[..equal], &spec[equal + 1..], true),
         None => (spec, spec, false),
     };
-    if name.is_empty() || target.is_empty() {
-        bail!("{source}: /EXPORT directive has an empty public or target name");
-    }
     // link.exe and LLD interpret an aliased target containing a dot as a
     // forwarder even if a COFF definition happens to have that spelling. The
     // final component is a symbol or `#ordinal`; the preceding portion names
     // the destination module.
-    let dot = aliased.then(|| memchr::memrchr(b'.', target)).flatten();
-    let forwarder = dot.is_some();
-    if let Some(dot) = dot
-        && (dot == 0 || dot + 1 == target.len())
-    {
-        bail!("{source}: /EXPORT forwarder has an empty module or symbol");
-    }
+    let dot = if aliased { memchr::memrchr(b'.', target) } else { None };
+    Names { name, target, aliased, dot, rest: value.get(spec_end + 1..) }
+}
+
+/// The attributes of an export request.
+struct Attributes<'a> {
+    numbering: ExportNumbering,
+    data: bool,
+    private: bool,
+    constant: bool,
+    export_as: Option<&'a [u8]>,
+}
+
+/// The number that lld-link reads in an ordinal, with LLVM's auto-sensed
+/// radix: `@0x10` is 16 and `@010` is 8.
+fn ordinal(number: &[u8], source: &str) -> Result<NonZeroU16> {
+    let text = std::str::from_utf8(number).with_context(|| format!("{source}: /EXPORT ordinal is not ASCII"))?;
+    let (radix, digits) = bald_args_spelling::auto_radix_digits(text);
+    let parsed = if digits.starts_with(['+', '-']) { None } else { u16::from_str_radix(digits, radix).ok() };
+    let parsed = parsed.with_context(|| format!("{source}: invalid /EXPORT ordinal `{text}`"))?;
+    NonZeroU16::new(parsed).with_context(|| format!("{source}: /EXPORT ordinal must be from 1 through 65535"))
+}
+
+/// Read one attribute, which `after` follows if there is a comma. Whether
+/// more can follow: `EXPORTAS` takes the rest.
+fn attribute<'a>(
+    attributes: &mut Attributes<'a>,
+    option: &[u8],
+    after: Option<&'a [u8]>,
+    value: &[u8],
+    source: &str,
+) -> Result<bool> {
     let text = |bytes: &[u8]| BString::from(bytes);
-    let mut numbering = ExportNumbering::Auto;
-    let mut data = false;
-    let mut private = false;
-    let mut constant = false;
-    let (mut export_as, import_name) = (None, None);
-    let mut rest = value.get(spec_end + 1..);
+    if option.eq_ignore_ascii_case(b"noname") {
+        attributes.numbering =
+            ExportNumbering::strict(attributes.numbering.number(), true).with_context(|| source.to_owned())?;
+    } else if option.eq_ignore_ascii_case(b"data") {
+        attributes.data = true;
+    } else if option.eq_ignore_ascii_case(b"private") {
+        attributes.private = true;
+    } else if option.eq_ignore_ascii_case(b"constant") {
+        attributes.constant = true;
+    } else if option.eq_ignore_ascii_case(b"exportas") {
+        let name = after.unwrap_or_default();
+        if name.is_empty() || name.contains(&b',') {
+            bail!("{source}: invalid EXPORTAS value `{}`", text(name));
+        }
+        attributes.export_as = Some(name);
+        return Ok(false);
+    } else if let Some(import) = option.strip_prefix(b"==").filter(|name| !name.is_empty()) {
+        bail!("{source}: unsupported /EXPORT option `=={}`", text(import));
+    } else if let Some(number) = option.strip_prefix(b"@") {
+        let number = ordinal(number, source)?;
+        // lld-link keeps the last of several.
+        attributes.numbering = if attributes.numbering.noname() {
+            ExportNumbering::Noname(number)
+        } else {
+            ExportNumbering::Named(number)
+        };
+    } else if !option.is_empty() {
+        return Err(bald_error::unsupported(format!("{source}: unsupported /EXPORT option `{}`", text(option))));
+    } else if after.is_some() {
+        // lld's parseExport stops only at the end: `foo,` is foo, `foo,,data` an error.
+        bail!("{source}: invalid /EXPORT: {}", text(value));
+    }
+    Ok(true)
+}
+
+/// The attributes in `rest`, which commas separate.
+fn attributes<'a>(mut rest: Option<&'a [u8]>, value: &[u8], source: &str) -> Result<Attributes<'a>> {
+    let mut attributes =
+        Attributes { numbering: ExportNumbering::Auto, data: false, private: false, constant: false, export_as: None };
     while let Some(remaining) = rest {
         let (option, after) = match memchr::memchr(b',', remaining) {
             Some(comma) => (&remaining[..comma], Some(&remaining[comma + 1..])),
             None => (remaining, None),
         };
-        rest = after;
-        if option.eq_ignore_ascii_case(b"noname") {
-            numbering = ExportNumbering::strict(numbering.number(), true).with_context(|| source.to_owned())?;
-        } else if option.eq_ignore_ascii_case(b"data") {
-            data = true;
-        } else if option.eq_ignore_ascii_case(b"private") {
-            private = true;
-        } else if option.eq_ignore_ascii_case(b"constant") {
-            constant = true;
-        } else if option.eq_ignore_ascii_case(b"exportas") {
-            let name = rest.unwrap_or_default();
-            if name.is_empty() || name.contains(&b',') {
-                bail!("{source}: invalid EXPORTAS value `{}`", text(name));
-            }
-            export_as = Some(text(name));
-            break;
-        } else if let Some(import) = option.strip_prefix(b"==").filter(|name| !name.is_empty()) {
-            bail!("{source}: unsupported /EXPORT option `=={}`", text(import));
-        } else if let Some(number) = option.strip_prefix(b"@") {
-            let text =
-                std::str::from_utf8(number).with_context(|| format!("{source}: /EXPORT ordinal is not ASCII"))?;
-            // lld-link reads the ordinal with LLVM's auto-sensed radix:
-            // `@0x10` is 16 and `@010` is 8.
-            let (radix, digits) = bald_args_spelling::auto_radix_digits(text);
-            let parsed = (!digits.starts_with(['+', '-']))
-                .then(|| u16::from_str_radix(digits, radix).ok())
-                .flatten()
-                .with_context(|| format!("{source}: invalid /EXPORT ordinal `{text}`"))?;
-            let Some(parsed) = NonZeroU16::new(parsed) else {
-                bail!("{source}: /EXPORT ordinal must be from 1 through 65535");
-            };
-            // lld-link keeps the last of several.
-            numbering =
-                if numbering.noname() { ExportNumbering::Noname(parsed) } else { ExportNumbering::Named(parsed) };
-        } else if !option.is_empty() {
-            return Err(bald_error::unsupported(format!("{source}: unsupported /EXPORT option `{}`", text(option))));
-        } else if after.is_some() {
-            // lld's parseExport stops only at the end: `foo,` is foo, `foo,,data` an error.
-            bail!("{source}: invalid /EXPORT: {}", text(value));
-        }
+        rest = if attribute(&mut attributes, option, after, value, source)? { after } else { None };
     }
+    Ok(attributes)
+}
+
+/// Parse the common grammar of command-line and `.drectve` `/EXPORT:`
+/// requests. `EXPORTAS,name`, as in lld-link 23, takes the rest of the value
+/// and so comes last.
+pub fn parse_export(value: &[u8], source: &str) -> Result<ExportRequest> {
+    let Names { name, target, aliased, dot, rest } = names(value);
+    if name.is_empty() || target.is_empty() {
+        bail!("{source}: /EXPORT directive has an empty public or target name");
+    }
+    if let Some(dot) = dot
+        && (dot == 0 || dot + 1 == target.len())
+    {
+        bail!("{source}: /EXPORT forwarder has an empty module or symbol");
+    }
+    let Attributes { numbering, data, private, constant, export_as } = attributes(rest, value, source)?;
     // Unaliased requests retain the same byte spelling in both fields.
-    let name = text(name);
-    let target = if aliased { text(target) } else { name.clone() };
-    let target = if forwarder { ExportTarget::Forwarder(target) } else { ExportTarget::Local(target) };
+    let name = BString::from(name);
+    let target = if aliased { BString::from(target) } else { name.clone() };
+    let target = if dot.is_some() { ExportTarget::Forwarder(target) } else { ExportTarget::Local(target) };
     let mut request = ExportRequest::new(name, target, numbering);
     request.data = data;
     request.private = private;
     request.constant = constant;
-    request.renames = (export_as.is_some() || import_name.is_some())
-        .then(|| Box::new(ExportRenames { export_as, import_name, ..ExportRenames::default() }));
+    if let Some(name) = export_as {
+        request.renames =
+            Some(Box::new(ExportRenames { export_as: Some(BString::from(name)), ..ExportRenames::default() }));
+    }
     Ok(request)
 }
 
