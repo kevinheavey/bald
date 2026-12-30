@@ -20,6 +20,10 @@ pub fn is_hold(line: &str) -> bool {
     line.starts_with(BACK)
 }
 
+fn holds(line: &str) -> Option<&str> {
+    if is_hold(line) { Some(holder(line)) } else { crate::ref_cells::lent_name(line) }
+}
+
 /// The variable of a statement that puts a value back.
 fn holder(line: &str) -> &str {
     line.trim_start_matches(BACK).trim_end_matches(')')
@@ -163,7 +167,8 @@ impl<'tcx> Tr<'tcx> {
                     None => f.body[..at].trim_end_matches(" = ").rsplit(' ').next().unwrap(),
                 };
                 let kind = &kind["rs.hold<".len()..];
-                let end = f.body.rfind(&format!("{BACK}{name})")).unwrap_or(f.body.len());
+                let end = f.body.rfind(&format!("{BACK}{name})"));
+                let end = end.or_else(|| f.body.rfind(&crate::ref_cells::back(name))).unwrap_or(f.body.len());
                 let span = given.get(..end.saturating_sub(f.body.len() - given.len())).unwrap_or("");
                 let mut seen: BTreeSet<&str> = words(span).filter(|w| f.calls.contains(*w)).collect();
                 // A closure that is given to it comes from a caller.
@@ -205,13 +210,13 @@ pub fn words(text: &str) -> impl Iterator<Item = &str> {
 
 impl<'tcx> Cx<'_, 'tcx> {
     /// Take the value out of a cell, if it has one, into a variable that puts it back.
-    fn take_held(&mut self, cell: &str, inner: Ty<'tcx>, full: bool, span: Span) -> R<String> {
+    fn take_held(&mut self, cell: &str, inner: Ty<'tcx>, full: bool, brief: bool, span: Span) -> R<String> {
         if self.reading {
             return no(span, "a cell that is filled once in a lookup that is done twice");
         }
         let shown = self.tr.ty(inner, span)?;
         for (name, of, kind, sure) in self.holds.clone() {
-            if kind != shown || !self.refills.iter().any(|r| is_hold(&r.1) && holder(&r.1) == name) {
+            if kind != shown || !self.refills.iter().any(|r| holds(&r.1) == Some(&name)) {
                 continue;
             }
             if of != cell {
@@ -229,7 +234,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         self.push(format!("rs.hold<{shown}>(mut {name}, {cell})"));
         self.holds.push((name.clone(), cell.to_owned(), shown, full));
         self.sure_at.insert(name.clone(), self.nest.clone());
-        let back = format!("{BACK}{name})");
+        let back = if brief { crate::ref_cells::back(&name) } else { format!("{BACK}{name})") };
         self.found_in.insert(back.clone(), Vec::new());
         self.refills.push((self.loops.len(), back));
         Ok(name)
@@ -244,8 +249,9 @@ impl<'tcx> Cx<'_, 'tcx> {
         self.settled_place(&place)
     }
 
-    fn held_view(&mut self, cell: &str, inner: Ty<'tcx>, span: Span) -> R<String> {
-        let name = self.take_held(cell, inner, true, span)?;
+    /// A view of what a cell holds. If `brief`, the value goes back at the end of the statement.
+    pub fn held_view(&mut self, cell: &str, inner: Ty<'tcx>, brief: bool, span: Span) -> R<String> {
+        let name = self.take_held(cell, inner, true, brief, span)?;
         let shown = self.tr.ty(inner, span)?;
         let found = self.temp("found", &format!("view {shown}"), &format!("{name}.view()"));
         self.fixed.insert(found.clone());
@@ -289,7 +295,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         let shown = self.tr.ty(inner, span)?;
         Ok(match method {
             "get" => {
-                let name = self.take_held(&cell, inner, false, span)?;
+                let name = self.take_held(&cell, inner, false, false, span)?;
                 self.temp("found", &format!("Option<view {shown}>"), &format!("{name}.look()"))
             }
             "set" => format!("rs.Once.set<{shown}>({cell}, {})", self.val(args[0])?),
@@ -297,7 +303,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let clo = self.closure_of(args[0])?;
                 let fill = format!("rs.Once.fill<{shown}>({cell}, {{}})");
                 self.fill_cell(&cell, &fill, |cx| cx.apply(&clo, Vec::new(), span))?;
-                self.held_view(&cell, inner, span)?
+                self.held_view(&cell, inner, false, span)?
             }
         })
     }
@@ -359,7 +365,8 @@ impl<'tcx> Cx<'_, 'tcx> {
     pub fn within_closure(&mut self, f: impl FnOnce(&mut Self) -> R<(String, Ty<'tcx>)>) -> R<String> {
         let (holders, at) = (std::mem::take(&mut self.holders), self.out.len());
         let done = f(self).and_then(|(text, output)| {
-            if self.refills.is_empty() || self.tr.refers(output) || !self.refills.iter().all(|r| is_hold(&r.1)) {
+            if self.refills.is_empty() || self.tr.refers(output) || !self.refills.iter().all(|r| holds(&r.1).is_some())
+            {
                 return Ok(text);
             }
             let shown = self.tr.ty(output, rustc_span::DUMMY_SP)?;

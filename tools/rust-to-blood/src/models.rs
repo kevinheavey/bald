@@ -293,11 +293,19 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             | "BorrowMut::borrow_mut"
             | "array::as_mut_slice" => {
                 if let Some(cell) = self.cell_of(args[0]) {
+                    if let Some(inner) = self.tr.ref_cell(self.et(cell).peel_refs()) {
+                        return self.borrow_cell(cell, inner, true).map(Some);
+                    }
                     let place = self.place(cell)?;
                     self.held.push(place.clone());
                     return Ok(Some(place));
                 }
                 let t = self.et(args[0]).peel_refs();
+                if self.tr.adt_is(t, "RefMut") {
+                    // The guard of a `let`, which stands for the value.
+                    let guard = self.borrowed_arg(args[0]);
+                    return self.place(guard).map(Some);
+                }
                 let plain = matches!(t.kind(), ty::Slice(_) | ty::Array(..))
                     || ["Vec", "String"].iter().any(|n| self.tr.adt_is(t, n))
                     || self.tr.named(t) == Some(crate::paths::Named::BString);
@@ -321,7 +329,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     /// `x` in `x.borrow_mut()` or `x.borrow()` on a `RefCell`. A borrow lasts
     /// for its statement only: one that is kept has a type without a Blood form.
-    fn cell_of(&self, e: ExprId) -> Option<ExprId> {
+    pub fn cell_of(&self, e: ExprId) -> Option<ExprId> {
         let inner = self.borrowed_arg(e);
         match self.lookup_call(inner) {
             Some((name, args)) if name == "RefCell::borrow_mut" || name == "RefCell::borrow" => Some(args[0]),
@@ -1484,6 +1492,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         empty.into()
                     }
                     "Cell" => format!("std.cell.Cell.new({})", self.default_of(args.type_at(0), span)?),
+                    "RefCell" => {
+                        let value = self.default_of(args.type_at(0), span)?;
+                        match self.tr.ref_cell(t) {
+                            Some(inner) => format!("rs.RefCell.new<{}>({value})", self.tr.ty(inner, span)?),
+                            None => value,
+                        }
+                    }
                     "PhantomData" => "()".into(),
                     "OsString" | "BString" => "[]".into(),
                     "FxBuildHasher" => "()".into(),
@@ -2758,6 +2773,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "RefCell::borrow" | "RefCell::borrow_mut" => return no(span, "a borrow of a `RefCell` that is kept"),
             "Deref::deref" if self.cell_of(args[0]).is_some() => {
                 let cell = self.cell_of(args[0]).unwrap();
+                if let Some(inner) = self.tr.ref_cell(self.et(cell).peel_refs()) {
+                    let change = self.lookup_call(self.borrowed_arg(args[0])).unwrap().0.ends_with("mut");
+                    return self.borrow_cell(cell, inner, change).map(Some);
+                }
                 self.place(cell)?
             }
             "Vec::resize_with" => {

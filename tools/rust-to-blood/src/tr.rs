@@ -114,6 +114,8 @@ pub struct Tr<'tcx> {
     pub errors: Vec<(Span, String)>,
     /// Whether each `slice::Iter` in a type is new, so that it is the slice.
     pub iters_unread: bool,
+    /// What `RefCell`s hold that are cells in Blood.
+    pub ref_cells: OnceCell<std::collections::HashSet<Ty<'tcx>>>,
     /// The functions that can be in what refers to a trait.
     pub object_functions: RefCell<HashMap<DefId, Vec<crate::object_functions::Beside<'tcx>>>>,
     pub function_holders: OnceCell<Vec<crate::object_functions::Beside<'tcx>>>,
@@ -185,6 +187,7 @@ impl<'tcx> Tr<'tcx> {
             package,
             errors: Vec::new(),
             iters_unread: false,
+            ref_cells: Default::default(),
             object_functions: Default::default(),
             function_holders: Default::default(),
             translated: HashSet::new(),
@@ -825,6 +828,7 @@ impl<'tcx> Tr<'tcx> {
             "std::string::FromUtf16Error" => "rs.FromUtf16Error".into(),
             "std::char::DecodeUtf16Error" => "rs.DecodeUtf16Error".into(),
             "std::vec::IntoIter" => format!("rs.IntoIter<{}>", one(self)?),
+            "std::cell::RefCell" if let Some(inner) = self.ref_cell(t) => self.ref_cell_type(t, inner, span)?,
             "std::cell::RefCell" => one(self)?,
             // Only a list that is iterated over gives one, and that has joined them all.
             "std::thread::ScopedJoinHandle" => self.ty(args.types().next().unwrap(), span)?,

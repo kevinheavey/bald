@@ -1274,6 +1274,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     self.discard(*expr)?;
                     self.close(open, held, None)?;
                 }
+                thir::StmtKind::Let { .. } if self.cell_guard(*stmt)? => {}
                 thir::StmtKind::Let { initializer, .. } if self.opens_section(*initializer)? => {
                     let outer = std::mem::take(&mut self.calls);
                     section.get_or_insert_with(BTreeSet::new).extend(outer);
@@ -1284,6 +1285,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     if self.held.len() > held {
                         return no(block.span, "a `borrow_mut` that is kept");
                     }
+                    self.check_else(open, *else_block, None, block.span)?;
+                    self.end_cells(open);
                     self.end_let(open);
                     self.end_lent(pattern, open);
                     self.note_loan(&mut loans, pattern, open);
@@ -1917,6 +1920,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     // Control flow
 
     pub fn if_(&mut self, cond: ExprId, then: ExprId, other: Option<ExprId>, discard: bool) -> R<Option<String>> {
+        let open = self.refills.len();
+        let done = self.if_else(cond, then, other, discard)?;
+        self.check_else(open, None, other, self.span(cond))?;
+        Ok(done)
+    }
+
+    fn if_else(&mut self, cond: ExprId, then: ExprId, other: Option<ExprId>, discard: bool) -> R<Option<String>> {
         if let ExprKind::Let { expr, pat } = &self.thir.clone()[self.peel(cond)].kind
             && self.is_entry(*expr)
         {
@@ -2121,7 +2131,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     fn settled(&mut self, e: ExprId) -> R<String> {
         let (open, held) = (self.refills.len(), self.held.len());
         let text = self.val(e)?;
-        if !self.drops || self.refills.len() == open {
+        if !self.drops && !self.borrows_cells(open) || self.refills.len() == open {
             return Ok(text);
         }
         Ok(self.close(open, held, Some((text, e)))?.unwrap())
