@@ -526,7 +526,7 @@ cases = "MachoDescriptorCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], LoopRounds = [], MachoDescriptors = ["offsets_is", "descriptors_filled"] }
 
 [macho-reloc]
-roots = ["crate::apply_relocs_arm64", "crate::apply_relocs_x86_64", "bald_macho_known_addresses::find_moves", "bald_macho_known_addresses::find_address"]
+roots = ["crate::job", "crate::apply_relocs_arm64", "crate::apply_relocs_x86_64", "bald_macho_known_addresses::find_moves", "bald_macho_known_addresses::find_address"]
 opaque = ["crate::probe"]
 include = ["bald_macho_types::_", "bald_macho_core::Def", "bald_macho_core::OutSec", "bald_macho_core::Placement", "bald_macho_core::MachoPlacements", "bald_macho_core::_::get", "bald_macho_core::SectionExtent", "bald_macho_core::{impl core::clone::Clone for bald_macho_core::Placement}::_", "bald_macho_ids::_", "bald_macho_input::MachoObject", "bald_macho_input::MachoSection", "bald_macho_input::_::sect_type", "bald_macho_input::_::section_bytes", "bald_macho_input::_::rewritten", "bald_macho_input::_::is_zerofill", "bald_macho_input::_::is_section", "bald_ragged_table::_", "bald_macho_name_map::NameMap", "bald_macho_name_map::_::get", "bald_macho_name_map::_::find", "bald_macho_names::NameId", "bald_macho_names::_::index", "bald_macho_names::ObjectNames", "bald_macho_names::_::get", "bald_macho_names::{impl core::cmp::PartialEq<_> for bald_macho_names::NameId}::_", "bald_macho_names::{impl core::cmp::Eq for bald_macho_names::NameId}::_", "bald_macho_known_addresses::_", "bald_macho_reloc_target::_", "bald_macho_reloc_field::_", "bald_macho_read::pairs::_", "bald_macho_core::Imports", "bald_macho_core::ImportRef", "bald_macho_core::import_ref_kind", "bald_macho_core::_::allocated", "bald_macho_core::is_tlvp_reloc", "bald_macho_core::Arch", "bald_macho_name_map::_", "bald_aarch64_encoding::_", "bald_macho_chain_encoding::decode_auth", "bald_macho_chain_encoding::Auth"]
 cases = "MachoRelocCases"
@@ -589,6 +589,7 @@ MachoRelocStub = ["selector_law", "arm_selector_ready", "x64_selector_ready"]
 MachoRelocPairReady = ["away_symbol", "away_section", "symbol_pair_ready", "section_pair_ready"]
 MachoRelocFilled = ["through_plain", "call_filled", "section_filled"]
 MachoRelocStage = ["section_done", "piece_stage"]
+MachoRelocJobs = ["job_is"]
 MachoRelocServes = ["symbol_serves", "thunk_serves", "selector_serves", "section_serves", "symbol_pair_serves", "section_pair_serves"]
 MachoRelocRead = ["symbol_read", "named_read", "order_is", "sorted_is", "run_is", "cut_is", "row_once", "fold_read", "holds_iff", "atom_in", "spots_is"]
 MachoRelocPlaced = ["strings_is"]
@@ -598,6 +599,9 @@ MachoRelocFieldExample = ["filled"]
 MachoRelocOwnExample = ["checked", "taken", "symbol_away", "section_away", "thunk", "section_"]
 
 [macho-reloc.models]
+# A set of folds is a test for its members.
+"bald_macho_folds.Folds" = "bald_macho_ids.AtomId → Bool"
+"bald_macho_folds.Folds.contains_key" = "fun folds atom => ok (folds atom)"
 "core.hint.cold_path" = "ok ()"
 "anyhow.Error" = "Unit"
 "anyhow.__private.format_err" = "fun _ => ok ()"

@@ -17,6 +17,7 @@ bald-macho-arm-interwork.workspace = true
 bald-macho-read.workspace = true
 bald-binary-read.workspace = true
 bald-macho-chain-encoding.workspace = true
+bald-macho-folds.workspace = true
 bald-macho-loh.workspace = true
 bald-aarch64-encoding.workspace = true
 anyhow.workspace = true

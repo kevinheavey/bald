@@ -258,6 +258,8 @@ MachoAtomPlace	macho-reloc	macho-reloc-target:src/lib.rs	.is_none_or(|&at| at > 
 MachoRouteUse	macho-reloc	src/lib.rs	if !self.routes {	if self.routes {	some 20480	some 28672	MachoRelocAsks	route_is
 MachoNotedOverflow	macho-reloc	src/lib.rs	context.overflows.add(section, r, what);	let _ = what;	none	some true	MachoRelocAsks	refusal_is
 MachoSectionPlace	macho-reloc	src/lib.rs	.addr + pl.offset, input: sec.addr	.addr, input: sec.addr	some 2483033080	some 2483033088	MachoRelocApply	apply_is
+MachoJobBlank	macho-reloc	src/lib.rs	if out_secs[placement.out_sec.index()].zerofill || section.relocs.is_empty() ||	if section.relocs.is_empty() ||	some false	some true	MachoRelocJobs	job_is
+MachoJobFolded	macho-reloc	src/lib.rs	section.relocs.is_empty() || folds.contains_key(&atom)	section.relocs.is_empty() || !folds.contains_key(&atom)	some false	some true	MachoRelocJobs	job_is
 MachoDescriptorWord	macho-reloc-field	src/descriptor.rs	let mut at = 2 * pointer;	let mut at = pointer;	some 4	some 16388	MachoDescriptors	offsets_is
 MachoDescriptorOffset	macho-reloc-field	src/descriptor.rs	*word = (value - first).to_le_bytes();	*word = (last - value).to_le_bytes();	some 4	some 12	MachoDescriptors	offsets_is
 HintOrder	macho-loh	src/lib.rs	ADRP_ADRP) == pages	ADRP_ADRP) != pages	some 268435456	some 3573751839	MachoHints	pass

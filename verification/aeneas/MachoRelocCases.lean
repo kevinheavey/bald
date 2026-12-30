@@ -391,6 +391,17 @@ def MachoThreadChoice : Option Bool := observed do
 def MachoThreadHeader : Option Bool := observed do
   let c ← context 0x13#u32
   RelocContext.is_tlv_definition c (.Common 0#u64)
+/-- The section of `context` as a job, with 4 bytes of relocations or none, in a section of the file or not, folded or not. -/
+def filled (relocs : Bool) (zerofill folded : Bool) : Option Bool := observed do
+  let c ← context 0#u32
+  let outs := Array.to_slice (Array.make 1#usize [{ (← Slice.index_usize c.out_secs 0#usize) with zerofill }])
+  let one := { piece (toStr "__text") 0#u32 with relocs := if relocs then vec 1#usize (Array.make 1#usize [⟨0#i32,0x2d000000#u32⟩]) else none_ }
+  let r ← job outs c.placements (fun _ => folded) ⟨0#u32,0#u32⟩ one
+  ok r.isSome
+/-- A section whose bytes aren't in the file. -/
+def MachoJobBlank := filled true true false
+/-- A section that has the bytes of another. -/
+def MachoJobFolded := filled true false true
 end
 
 end MachoRelocCases

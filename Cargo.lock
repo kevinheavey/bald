@@ -15421,6 +15421,7 @@ dependencies = [
  "bald-macho-arm-interwork",
  "bald-macho-chain-encoding",
  "bald-macho-core",
+ "bald-macho-folds",
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-known-addresses",

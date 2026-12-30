@@ -4,7 +4,8 @@ use anyhow::{Context, Result, anyhow, bail};
 use bald_macho_name_map::NameMap;
 
 use bald_macho_core::{Arch, Def, Imports, MachoPlacements, OutSec, Placement, is_tlvp_reloc};
-use bald_macho_ids::{InputSectionId, InputSymbolId, ObjectId, SymbolId};
+use bald_macho_folds::Folds;
+use bald_macho_ids::{AtomId, InputSectionId, InputSymbolId, ObjectId, SymbolId};
 use bald_macho_input::{MachoObject, MachoSection};
 use bald_macho_known_addresses::KnownAddresses;
 use bald_macho_loh::{relocation_field, relocation_field32};
@@ -429,7 +430,7 @@ impl<'a, 'c, const ARM64: bool> Sites<Site<'a, 'c>, anyhow::Error> for SectionSi
         // Few sections need thunks.
         std::hint::cold_path();
         let SectionLink { context, object, section } = self.link;
-        let branch = (bald_macho_ids::AtomId::new(object, section), index);
+        let branch = (AtomId::new(object, section), index);
         bald_macho_thunks::route(context.islands, context.out_secs, context.thunks, branch, place, target)
     }
 }
@@ -491,6 +492,24 @@ fn refusal(
     })
 }
 
+/// Where a section goes if filling it in is a job of its own: it has
+/// relocations and bytes in the file. A folded atom shares those of its
+/// representative, so it must not schedule a second writer.
+#[inline]
+pub fn job(
+    out_secs: &[OutSec],
+    placements: &MachoPlacements,
+    folds: &Folds,
+    atom: AtomId,
+    section: &MachoSection,
+) -> Option<Placement> {
+    let placement = placements.get(atom)?;
+    if out_secs[placement.out_sec.index()].zerofill || section.relocs.is_empty() || folds.contains_key(&atom) {
+        return None;
+    }
+    Some(placement)
+}
+
 /// Relocate section `si`, whose output bytes are `out`, and write the branch
 /// thunks that it owns.
 pub fn apply_relocs_arm64(
@@ -500,7 +519,7 @@ pub fn apply_relocs_arm64(
     si: InputSectionId,
     pl: Placement,
 ) -> Result<()> {
-    let routes = context.thunks.routes(bald_macho_ids::AtomId::new(oi, si));
+    let routes = context.thunks.routes(AtomId::new(oi, si));
     apply_relocs::<true>(out, routes, context, oi, si, pl)
 }
 

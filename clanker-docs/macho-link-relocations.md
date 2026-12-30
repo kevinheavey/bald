@@ -135,6 +135,7 @@ proves it for symbols, calls through thunks, selector stubs, sections and differ
 
 | Theorem | What it says |
 | --- | --- |
+| [`job_is`](../verification/aeneas/MachoRelocJobs.lean) | A section is filled in if it has relocations, bytes in the file and a place that isn't another's |
 | [`section_done`](../verification/aeneas/MachoRelocStage.lean) | `apply_relocs` fills in each field of one of Bald's sections as the claim computes it |
 | [`atom_fixups`](../verification/MachoLinkBaldFields.lean), [`through_piece`](../verification/MachoLinkInPiece.lean) | A piece of the claim's has the section's fixups in its range, and each gives the same as in the section |
 | [`piece_stage`](../verification/aeneas/MachoRelocStage.lean) | `Fields` and `Bytes` for each such piece, if the file has what `apply_relocs` left, save for pointers and hints |

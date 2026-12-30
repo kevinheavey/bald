@@ -172,15 +172,7 @@ pub fn relocate(
             .flat_map_iter(|(object_index, object)| {
                 object.sections.iter().enumerate().filter_map(move |(section_index, section)| {
                     let atom = AtomId::from_indices_unchecked(object_index, section_index);
-                    let placement = placements.get(atom)?;
-                    if sections[placement.out_sec.index()].zerofill || section.relocs.is_empty() {
-                        return None;
-                    }
-                    // A folded atom shares its representative's bytes and must
-                    // not schedule a second writer for that range.
-                    if folds.contains_key(&atom) {
-                        return None;
-                    }
+                    let placement = bald_macho_reloc::job(sections, placements, folds, atom, section)?;
                     Some((
                         ObjectId::from_usize_unchecked(object_index),
                         InputSectionId::from_usize_unchecked(section_index),
