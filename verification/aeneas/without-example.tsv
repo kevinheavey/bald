@@ -82,8 +82,7 @@ elf	atomic-write	PublishOnce	PublishOnce.fallback	133
 elf	atomic-write	PublishOnce	PublishOnce.irregular	133
 elf	binary-read	ForwardCursor	bald_binary_read.find_is_first	139
 elf	binary-read	ForwardCursor	bald_binary_read.new_is_ready	139
-elf	dso-selection-policy	RequiredNames	RequiredNames.reports	141
-elf	dso-selection-policy	SkippedLibraries	bald_dso_selection_policy.settles_open	141
+elf	dynamic	DsoComplete	bald_dynamic.claim	132
 elf	dynamic	DsoDistinct	bald_dynamic.bald_dso_definitions.exact_gives	150
 elf	dynamic	DsoFirst	bald_dynamic.first_answer	150
 elf	dynamic	DsoListedKeys	bald_dynamic.Read.keys	150
@@ -567,6 +566,7 @@ elf	output-content-tables	GotFilled	GotFilled.descriptor_filled	135
 elf	output-content-tables	GotFilled	GotFilled.single_filled	135
 elf	output-content-tables	GotStores	GotStores.block	135
 elf	output-content-tables	GotStores	GotStores.negated	135
+elf	output-content-tables	GotStoresExample	GotStoresExample.example_apart	146
 elf	output-content-validate	ContentPlaced	ContentPlaced.placed_apart	135
 elf	output-content-validate	ContentRanges	ContentRanges.jobs_apart	135
 elf	output-content-validate	ContentRanges	ContentRanges.jobs_placed	135
@@ -723,6 +723,7 @@ elf	resolve-walk	ShardTable	bald_resolve_walk.region_exact	144
 elf	resolve-walk	ShardWalk	bald_resolve_walk.walk_named	144
 elf	resolve-walk	WalkKinds	bald_resolve_walk.walk_kinds	144
 elf	resolve-walk	WalkKinds	bald_resolve_walk.walk_own	144
+elf	resolve-walk	WalkVisible	bald_resolve_walk.region_visible	131
 elf	script-gc-roots	DriverAliasState	bald_script_gc_roots.DriverAliasState.ordinary_section	driver
 elf	script-number	ScriptNumbers	ScriptNumbers.gnu_dollar	145
 elf	script-number	ScriptNumbers	ScriptNumbers.gnu_exact	145
