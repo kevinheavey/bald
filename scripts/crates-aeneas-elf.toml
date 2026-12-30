@@ -2444,6 +2444,18 @@ include = ["bald_got_key::GotTarget", "bald_got_key::_::eq", "bald_input_types::
 cases = "IpltSlotsCases"
 modules = { Straight = [], IpltSlots = ["try_add_exact", "byte_offset_exact"], FileRows = [], IpltRecords = ["slot_exact", "record_exact", "runs"], DriverIpltRela = ["selection", "emitted"], DriverIpltRelaRecords = ["dispatch", "loop_exact", "records"], DriverIpltRelaSites = ["listed"] }
 
+# The relocations with which the loader chooses indirect functions, after those of the PLT.
+[output-dyn-relocs]
+labels = true
+arbitrary = true
+roots = ["crate::write_iplt"]
+include = ["bald_layout_merge_types::OutputSection", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::_::is_nobits", "bald_layout_merge_types::_::index", "bald_layout_merge_types::HostedInputs", "bald_layout_merge_types::SectionOrigin", "bald_output_section_bits::_", "bald_elf_types::_", "bald_iplt_table::_", "bald_address_domains::_", "bald_id::_", "bald_layout_types::IfuncSections", "bald_layout_types::IpltTail", "bald_elf_abi::Rela", "bald_elf_arch_dynamic::_", "bald_output_dyn_records::context::_", "bald_parallel_write::image::ImageMut", "bald_parallel_write::SharedMut"]
+cases = "LoaderIpltCases"
+modules = { Straight = [], LoopRounds = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], IteratorIndex = [], FileRows = [], LoaderIplt = ["put_is", "kept", "loop_is", "written"], LoaderIpltRows = ["listed"], LoaderIpltExample = ["chosen", "other"] }
+
+[output-dyn-relocs.models]
+"bald_parallel_write.image.ImageMut.Insts.CoreOpsIndexIndexMutRangeUsizeSliceU8.index_mut" = "fun out range => do let (bytes,back) ← core.slice.index.SliceIndexRangeUsizeSlice.index_mut range out.bytes.ptr; ok (bytes,fun bytes => { bytes := { out.bytes with ptr := back bytes } })"
+
 [iplt-table.models]
 
 [layout-note-groups]

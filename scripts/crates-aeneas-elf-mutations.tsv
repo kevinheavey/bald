@@ -1130,3 +1130,6 @@ LazyExact	resolve-lazy-table	src/lib.rs	lookups / 16	lookups / 17	(some 129, tru
 LazyMiss	resolve-lazy-table	src/lib.rs	entry.matches(confirm, name_len)	entry.matches(confirm, name_len.saturating_sub(1))	(some (some 4), some none)	(some none, some (some 4))	DriverLazyLimitLookup	row
 PostMaterialEmpty	symbol-insertion-names	src/deferred.rs	if self.parts.is_empty() && self.deferred.is_empty() {	if self.parts.is_empty() && !self.deferred.is_empty() {	true	false	DriverPostMaterial	unchanged
 HeaderPolicyFirst	layout-builtin-reuse	src/lib.rs	map_headers && !apart	map_headers && apart	[some (true, 0), some (false, 1)]	[some (true, 1), some (false, 0)]	DriverHeaderPolicy	ordinary
+LoaderIpltTail	output-dyn-relocs	src/lib.rs	dynamic.tlsdesc.map_or(0, |plan| plan.count)	0	some [(0, 64), (7, 48), (0, 48)]	some [(0, 40), (7, 48), (0, 72)]	LoaderIplt	written
+LoaderIpltNext	output-dyn-relocs	output-dyn-records:src/context.rs	*offset += 24;	*offset += 32;	some [(0, 64), (7, 48), (0, 48)]	some [(0, 64), (7, 24), (0, 8), (7, 24), (0, 40)]	LoaderIplt	put_is
+LoaderIpltOther	output-dyn-relocs	src/lib.rs	if ifunc_sections.in_rela_dyn || ifunc_sections.rela_iplt.is_some() {	if ifunc_sections.rela_iplt.is_some() {	some [(0, 160)]	some [(0, 64), (7, 48), (0, 48)]	LoaderIplt	kept
