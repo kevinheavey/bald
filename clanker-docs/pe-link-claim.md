@@ -470,14 +470,16 @@ Bald copies the row sections (`.pdata`) next to each other, fills in their field
 it always returns, sorts the rows by address and changes nothing else, whatever the schedule of the sort. The proof is about links that keep no order from an earlier one (`reuse`).
 Reading the headers gives the rest (`Finished`): the directory and the section are where the function was told, and nothing writes to the table later.
 
-**`Rowed`** is proved from two facts about each row section (`rowed` in [PeLinkRowsFilled](../verification/PeLinkRowsFilled.lean), `table_rowed` for the bytes that `exceptions::write` gets):
+**`Rowed`** follows from what Bald keeps, where it puts row sections and what it writes there (`RowTable.rowed` in [PeLinkRowsKept](../verification/PeLinkRowsKept.lean),
+`table_rowed` for the bytes that `exceptions::write` gets). `RowTable` is owed by Bald's code:
 
-- `RowsIn`: the section lies whole in the table, before the sort, and each of its fields got the address that its relocation asks for. The first is owed by the places. The second follows
-  from what [the contents](#contents) say of any field (`gives_row`).
-- A row section with a function that has an address is in the table, and the table has nothing but row sections and the linker's own rows. So a row section stays exactly if its functions do.
-  Liveness owes that.
+- Each row section that stays is somewhere in the table, whole, and nothing else is but the linker's own rows. The places owe it.
+- Each of its fields has the number for what Bald takes it to lead to, as [the contents](#contents) say of any field, and no sum leaves the range of addresses.
 
-`RowsIn` also says what row sections look like: whole rows, one relocation for each number at most, none at another place, and one for the start of each function. All 37,230 row sections of
+A row section stays exactly if one of its functions does: that comes from [what is marked](#what-stays) (`Marked.Roots`, `Marked.Closed`), so rows lead only to what has an address. `strip` can remove the
+symbols that name a COMDAT group, as in Debian's `libstdc++.a`. LLD drops the rows of such groups. Bald and GNU ld keep them, and `loose` asks for that, since the roots don't.
+
+`Link.RowsTidy` says what row sections of the inputs look like: whole rows, one relocation for each number at most, none at another place, and one for the start of each function. All 37,230 row sections of
 the 182,449 objects for x64 and ARM64 on the machine of this proof are like that (MinGW, LLVM-MinGW, Rust and the corpus, 2026-12-29).
 
 On 2026-12-29 a check of the finished files found `Rowed` true for all 186 files of the corpus for x64 and ARM64, 93 with each layout.

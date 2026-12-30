@@ -220,7 +220,7 @@ private theorem filled_not {f : Nat} {q : Fixup} {h : Sense} {r : Link.Referent}
   | _ => rfl
 
 /-- What a section leads to that Bald has reached. -/
-private theorem leads (hx : x.Fits l) (hm : m.Fits x l kept) (known : l.Known x) (apart : l.Apart) (closed : m.Closed x l.options.machine)
+theorem section_leads (hx : x.Fits l) (hm : m.Fits x l kept) (known : l.Known x) (apart : l.Apart) (closed : m.Closed x l.options.machine)
     {f i n : Nat} {s : Section} (hi : x.object f = some i) (hs : l.section? f n = some s) (stays : m.part i n = true)
     (kind : l.remade s = false ∨ isRows l.options.job s.name = true) {q : Fixup} (mem : q ∈ s.fixups.toList) (no : l.lists f q = false)
     {r : Link.Referent} (hr : l.referent f q.target = .ok r) : r.Kept kept := by
@@ -257,7 +257,7 @@ private theorem fields (hx : x.Fits l) (hm : m.Fits x l kept) (known : l.Known x
     have here : b.sections[n]? = some s := by
       rw [← same.sections n inside]
       simpa [Link.section?,hp] using hs
-    exact leads hx hm known apart closed hi hs ((hm.part f i b n s hi hb here whole slot).symm.trans stays) (.inl whole) mem no ht
+    exact section_leads hx hm known apart closed hi hs ((hm.part f i b n s hi hb here whole slot).symm.trans stays) (.inl whole) mem no ht
   · exact absurd (known.own n s hs) some_
   · have e : n = 0 ∧ q.target = 1 := by
       have hs : (localImport l.options.machine name).sections[n]? = some s := by simpa [Link.section?,hp] using hs
@@ -624,7 +624,7 @@ private theorem rows (hm : m.Fits x l kept) (rowed : l.Rowed) (roots : m.Roots x
       kept (.part g k) = true := by
     intro j q' h g' k' offset' to'
     have mem' := (byOffset_mem h).1
-    exact leads hx hm known apart closed hi hs' mine (.inr no.1) mem' (other f q') to'
+    exact section_leads hx hm known apart closed hi hs' mine (.inr no.1) mem' (other f q') to'
   obtain ⟨y4,h4,f4⟩ := read_total (l := l) (f := f) (p := size*i+4) s!"{o.path}: {s.name}+{size*i+4}" (by omega) at_ high (places 4 (.inl rfl))
   obtain ⟨⟨v4,_⟩,rfl⟩ := Option.isSome_iff_exists.mp (f4 (keeps 4))
   split
