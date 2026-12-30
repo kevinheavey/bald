@@ -583,7 +583,7 @@ Things to know about the Rust:
 - `Selected.Fits` and `Assigned.Fits`, [as above](#balds-records), and the stages of liveness and places. So everything that a field leads to has an address.
 - `Covered`, as for base relocations: fields are for symbols of their file.
 - `Wrote`, for each part: the file has what the writer left there (`Landed`), and the writer went through the fields one after another (`Filled`) and gave each
-  the number for what Bald takes it to lead to (`Computed`). [What is proved of `Filled`](#one-field) is below. `Landed` is left to prove about Bald.
+  the number for what Bald takes it to lead to (`Computed`). What is proved of [`Filled`](#one-field) and of [`Landed`](#a-section-in-the-file) is below.
 - `Tidy`, which is about the input: no two fields share a byte, and each relocation type is known.
 
 `Filled` is about the bytes right after the relocations are applied. Bald sorts `.pdata` later, so its parts have no address in `Assigned`, and stream 149 takes `Filled.each` for the rows.
@@ -613,12 +613,27 @@ has this search (`Finds`), what each row must mean (`Tables.Fits`), and that it 
 - Bald's record of the relocation is the claim's (`Fixup`): type, offset and no addend. Its symbol gets a plan, which is for what the symbol means (`meant` in
   [FieldMeant](../verification/aeneas/FieldMeant.lean), from `target_right` above).
 - For the types that depend on an output section, `target_section` gives the section of the claim, with offsets that count from the thread-local template where the target is in it
-  (`sections_right` in [FieldHome](../verification/aeneas/FieldHome.lean)). It takes from the layout that the file has each section where Bald has it, under its number (`Laid`). SECTION and SECREL to a number have a rule of their own under the name `ld`, and are left out there.
+  (`sections_right` in [FieldHome](../verification/aeneas/FieldHome.lean)). It takes from the layout that the file has each section where Bald has it, under its number (`Laid`). `counted` in FieldExample applies it to a field. SECTION and SECREL to a number have a rule of their own under the name `ld`, and are left out there.
 - The program is for x64 or i386, since ARM64 has thunks for branches that are too far (`unrouted` in [FieldRouted](../verification/aeneas/FieldRouted.lean)).
 - MinGW's startup code corrects no narrow field. Any other error of the writer stays one (`refused_no` in [FieldRefused](../verification/aeneas/FieldRefused.lean)).
 - A call that Bald takes for one that never runs is one.
 
 A patched Bald printed the rows of its tables on 2026-12-29. They held in 430 random links and all links of the corpus, except for debug information, which the claim doesn't cover.
+
+### A section in the file
+
+`relocations::apply` lets workers write the sections side by side. `section_job` in [relocations.rs](../crates/bald-pe-image-relocations/src/relocations.rs) gives each its place in the
+file, and `apply_section` copies the bytes of the object there and writes the fields. Proved:
+
+- **The place is the section's own** (`job_placed` in [FieldPlace](../verification/aeneas/FieldPlace.lean)): its offset in the output section after that one's start, in the file and
+  in memory, as long as its bytes and inside the file. A section has none only if the link drops or folds it, or it has no bytes in the file (`job_none`).
+- **So `Landed` holds** (`landed` in [FieldLanded](../verification/aeneas/FieldLanded.lean)), if the file has the output section where Bald's record has it and nobody else writes to the
+  place (`Owed`).
+
+[FieldExample](../verification/aeneas/FieldExample.lean) has a small import section for which all of this and `ready_of` hold.
+
+Not proved: that `apply_section` copies the bytes and then runs the loop over the fields (stream 146 is at it), that `apply` goes through all sections that are in the file, and that
+their places don't overlap.
 
 ### Resources
 

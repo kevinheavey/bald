@@ -163,7 +163,9 @@ theorem ready_of {l : Link} {out : Output} {im : Image} {g at_ : Nat} {f : reloc
     (machine : (if f.machine.val = 0xaa64 then .arm64 else if f.machine.val = 0x14c then .i386 else .x64) = l.options.machine)
     (base : f.inputs.opts.image_base.val = out.view.base) (aligned : out.view.base % 4096 = 0) (low : out.view.base ≤ 2^61) (inside : at_+q.offset < 2^32)
     -- What `target_section` gives. Only some types use it.
-    (sections : ∀ target o k, Stands target m → bald_pe_relocation_routing.target_section target f.inputs.prepared f.machine r.rtype = ok (.Ok (o,k)) →
+    (sections : ∀ symbol target o k, Row f.decide r symbol →
+      bald_pe_resolve_target.resolve_target f.decide.object symbol r.symbol f.decide.context f.decide.discarded_local = ok (.Ok target) → Stands target m →
+      bald_pe_relocation_routing.target_section target f.inputs.prepared f.machine r.rtype = ok (.Ok (o,k)) →
       ∀ rule, l.rule? q = .ok (some rule) → sectional rule = true → ∀ u c, l.target out im g q = .ok (u,c) →
         (if PlanRun.fixed target then none else o.map fun v => (target.rva.val : Int)-v.val) = u.origin ∧ k.map (·.val) = u.number)
     -- ARM64 has thunks for branches that are too far.
@@ -191,7 +193,7 @@ theorem ready_of {l : Link} {out : Output} {im : Image} {g at_ : Nat} {f : reloc
     rw [← loaded.inputs] at plain
     obtain ⟨rfl,routed⟩ := PlanRun.kept (PlanRun.plan_run loaded.mapped known made) plain
     rw [ite_eq_right (by simp [routed]),loaded.inputs,loaded.machine] at home
-    have agree := sections _ _ _ stands home
+    have agree := sections _ _ _ _ row found stands home
     have field : (UScalar.cast .Usize r.virtual_address : Std.Usize).val = q.offset := by simp [offset]
     have near : site.val < 2^32 := by omega
     refine ⟨⟨by show f.inputs.opts.image_base.val % 4096 = 0; rw [base]; exact aligned,by show f.inputs.opts.image_base.val+site.val < _; omega,fun _ => by show plan.target.rva.val < _; omega,

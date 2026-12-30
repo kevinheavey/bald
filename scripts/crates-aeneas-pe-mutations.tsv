@@ -132,6 +132,9 @@ StepMemo	pe-image-relocations	src/relocations.rs	memo.insert((reloc.symbol.get()
 FieldApplied	pe-image-relocations	src/relocations.rs	reloc, rva: site_rva }	reloc, rva: self.job.rva }	some [8192]	some [0]	FieldSteps	section_did
 HomeTemplate	pe-image-relocations	pe-relocation-routing:src/lib.rs	is_some_and(|offset| offset < tls.size)	is_some_and(|offset| offset > tls.size)	some (some 8, some 1)	some (some 2056, some 1)	FieldHome	section_home
 HomeNumber	pe-image-relocations	pe-relocation-routing:src/lib.rs	(number != 0).then_some(number)	(number == 0).then_some(number)	some (some 8, some 1)	some (some 8, none)	FieldHome	section_home
+PlaceFile	pe-image-relocations	src/relocations.rs	output_section.file_off.checked_add(placement.off)	output_section.file_off.checked_add(output_section.file_off)	some (some (528, 532, 4112))	some (some (1024, 1028, 4112))	FieldPlace	job_placed
+PlaceMemory	pe-image-relocations	src/relocations.rs	output_section.rva.checked_add(placement.off)	output_section.rva.checked_add(output_section.file_off)	some (some (528, 532, 4112))	some (some (528, 532, 4608))	FieldPlace	job_placed
+PlaceEnd	pe-image-relocations	src/relocations.rs	if file_end > file_len {	if file_start > file_len {	(some (some (528, 532, 4112)), none)	(some (some (528, 532, 4112)), some (some (528, 532, 4112)))	FieldPlace	job_placed
 ExtendedClear	pe-write-types	src/characteristics.rs	self.0 &= !(flag as u32);	self.0 ^= flag as u32;	some 128	some 132	ExtendedBits	set_exact
 ExtendedBase	pe-write-types	src/characteristics.rs	self.0 | u32::from(cet_compat)	self.0 | u32::from(!cet_compat)	some 130	some 131	ExtendedBits	encoded_exact
 ExtendedPadding	pe-write-types	src/characteristics.rs	bytes >= 6	bytes >= 5	some [false, true]	some [true, true]	ExtendedBits	padding_exact
