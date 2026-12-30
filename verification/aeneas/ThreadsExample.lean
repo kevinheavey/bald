@@ -1,4 +1,4 @@
-import WholeThreads
+import WholeStops
 import AccessExample
 
 /-! `Steps.program_section` for the code of `AccessProgram`, which has all accesses to thread-local variables that need more than a load: by calls, by an offset in the block, and by descriptors.
@@ -10,29 +10,29 @@ namespace ThreadsExample
 open SystemLink SystemLink.Meaning FieldsExample AccessExample LinkReference.TlsLower
 open SectionExample (Bare lookups)
 
-theorem valued {n : Std.U32} {w : Std.U64} (which : n.val = 2 ∧ w = 0x4000f0#u64 ∨ n.val = 3 ∧ w = 0x4000f8#u64) : Steps.Valued lookups () bald n w := by
+theorem valued {n : Std.U32} {w : Std.U64} (which : n.val = 2 ∧ w = 0x4000f0#u64 ∨ n.val = 3 ∧ w = 0x4000f8#u64) : Steps.Valued lookups (fun _ => True) bald n w := by
   have old_values : bald.values.val = values := Slice.from_val _ _
   have old_flags : bald.symbol_flags.val = flags := Slice.from_val _ _
   rcases which with ⟨num,rfl⟩ | ⟨num,rfl⟩ <;>
-    exact ⟨by rw [old_values,num]; rfl,⟨bald_input_types.symbol_flags.TLS,by rw [old_flags,num]; rfl,by decide +kernel,by decide +kernel⟩,rfl,fun e => absurd e (by decide)⟩
+    exact ⟨by rw [old_values,num]; rfl,⟨bald_input_types.symbol_flags.TLS,by rw [old_flags,num]; rfl,by decide +kernel,by decide +kernel⟩,fun _ _ => rfl,fun e => absurd e (by decide)⟩
 
-theorem near_x (r : bald_elf_abi.Rela) (t : Std.U32) (k : Std.Usize) : Steps.Near lookups () bald r t 2#u32 k 0x4000f0#u64 := ⟨valued (.inl ⟨rfl,rfl⟩),by decide,own r t k _,by decide,no_slot ..⟩
-theorem near_base (r : bald_elf_abi.Rela) (t : Std.U32) (k : Std.Usize) : Steps.Near lookups () bald r t 3#u32 k 0x4000f8#u64 := ⟨valued (.inr ⟨rfl,rfl⟩),by decide,own r t k _,by decide,no_slot ..⟩
+theorem near_x (r : bald_elf_abi.Rela) (t : Std.U32) (k : Std.Usize) : Steps.Near lookups (fun _ => True) bald r t 2#u32 k 0x4000f0#u64 true := ⟨valued (.inl ⟨rfl,rfl⟩),by decide,own r t k _,by decide,no_slot ..⟩
+theorem near_base (r : bald_elf_abi.Rela) (t : Std.U32) (k : Std.Usize) : Steps.Near lookups (fun _ => True) bald r t 3#u32 k 0x4000f8#u64 true := ⟨valued (.inr ⟨rfl,rfl⟩),by decide,own r t k _,by decide,no_slot ..⟩
 
-theorem general : Steps.General lookups () bald before rows 0 ⟨8#u64,0x200000013#u64,(-4)#i64⟩ 19#u32 2#u32 8#usize 0x4000f0#u64 smaller ⟨8,[2,4],2^64-4⟩ :=
+theorem general : Steps.General lookups (fun _ => True) bald before rows 0 ⟨8#u64,0x200000013#u64,(-4)#i64⟩ 19#u32 2#u32 8#usize 0x4000f0#u64 smaller ⟨8,[2,4],2^64-4⟩ true :=
   { near_x _ _ _ with info := by decide, offset := by decide, room := by decide, symbol := .own <| valued (.inl ⟨rfl,rfl⟩), wide := rfl, kind := rfl, form := by decide +kernel, start := by decide, inside := by decide, more := by decide
                       call := ⟨_,rfl,by decide,by decide⟩ }
-theorem block : Steps.Block lookups () bald before rows 2 ⟨23#u64,0x200000014#u64,(-4)#i64⟩ 20#u32 2#u32 23#usize 0x4000f0#u64 whole ⟨5,[2,4],2^64-4⟩ :=
+theorem block : Steps.Block lookups (fun _ => True) bald before rows 2 ⟨23#u64,0x200000014#u64,(-4)#i64⟩ 20#u32 2#u32 23#usize 0x4000f0#u64 whole ⟨5,[2,4],2^64-4⟩ :=
   { info := by decide, offset := by decide, room := by decide, symbol := .own <| valued (.inl ⟨rfl,rfl⟩), wide := rfl, kind := rfl, form := by decide +kernel, inside := by decide, more := by decide, call := ⟨_,rfl,by decide,by decide⟩ }
-theorem within : Steps.Within lookups () bald before ⟨35#u64,0x200000015#u64,0#i64⟩ 21#u32 2#u32 35#usize 0x4000f0#u64 (.whole .templateOffset 4 .signed) :=
+theorem within : Steps.Within lookups (fun _ => True) bald before ⟨35#u64,0x200000015#u64,0#i64⟩ 21#u32 2#u32 35#usize 0x4000f0#u64 (.whole .templateOffset 4 .signed) true :=
   { info := by decide, offset := by decide, kind := .inr rfl, is := rfl, room := by decide, symbol := valued (.inl ⟨rfl,rfl⟩), some_ := by decide, base := ⟨_,block_start,Apply.Is.unsigned _⟩, fits := by decide +kernel }
-theorem descriptor : Steps.Descriptor lookups () bald before ⟨42#u64,0x200000022#u64,(-4)#i64⟩ 34#u32 2#u32 42#usize 0x4000f0#u64 number :=
+theorem descriptor : Steps.Descriptor lookups (fun _ => True) bald before ⟨42#u64,0x200000022#u64,(-4)#i64⟩ 34#u32 2#u32 42#usize 0x4000f0#u64 number true :=
   { near_x _ _ _ with info := by decide, offset := by decide, room := by decide, symbol := .own <| valued (.inl ⟨rfl,rfl⟩), wide := rfl, kind := .inl rfl, addend := rfl, form := by decide +kernel, start := by decide, more := by decide }
-theorem through : Steps.Through lookups () bald before ⟨46#u64,0x200000023#u64,0#i64⟩ 35#u32 2#u32 46#usize 0x4000f0#u64 :=
+theorem through : Steps.Through lookups (fun _ => True) bald before ⟨46#u64,0x200000023#u64,0#i64⟩ 35#u32 2#u32 46#usize 0x4000f0#u64 :=
   { info := by decide, offset := by decide, room := by decide, symbol := .own <| valued (.inl ⟨rfl,rfl⟩), wide := rfl, kind := rfl, gone := .inl rfl, call := by decide }
-theorem descriptor_base : Steps.Descriptor lookups () bald before ⟨51#u64,0x300000022#u64,(-4)#i64⟩ 34#u32 3#u32 51#usize 0x4000f8#u64 number :=
+theorem descriptor_base : Steps.Descriptor lookups (fun _ => True) bald before ⟨51#u64,0x300000022#u64,(-4)#i64⟩ 34#u32 3#u32 51#usize 0x4000f8#u64 number true :=
   { near_base _ _ _ with info := by decide, offset := by decide, room := by decide, symbol := .own <| valued (.inr ⟨rfl,rfl⟩), wide := rfl, kind := .inl rfl, addend := rfl, form := by decide +kernel, start := by decide, more := by decide }
-theorem through_base : Steps.Through lookups () bald before ⟨55#u64,0x300000023#u64,0#i64⟩ 35#u32 3#u32 55#usize 0x4000f8#u64 :=
+theorem through_base : Steps.Through lookups (fun _ => True) bald before ⟨55#u64,0x300000023#u64,0#i64⟩ 35#u32 3#u32 55#usize 0x4000f8#u64 :=
   { info := by decide, offset := by decide, room := by decide, symbol := .own <| valued (.inr ⟨rfl,rfl⟩), wide := rfl, kind := rfl, gone := .inl rfl, call := by decide }
 
 /-- The records in the table. -/
@@ -61,23 +61,23 @@ theorem ranks : ∀ j < 9, Steps.rank rows j = j := by decide +kernel
 variable (D I : Bool)
 
 /-- The assumptions of the theorems in `WholeThreads` hold together. -/
-theorem general_handled : Steps.Handled false D I lookups bald relas before () rows 0 ⟨8#u64,0x200000013#u64,(-4)#i64⟩ (effect I 0) := by
+theorem general_handled : Steps.Handled false D I lookups bald relas before (fun _ => True) rows 0 ⟨8#u64,0x200000013#u64,(-4)#i64⟩ (effect I 0) := by
   have := general.handled (M := false) (D := D) (I := I) (relas := relas) settled.steady rfl src rfl fun i is => table i _ (by rw [is]; rfl)
   rw [ranks 0 (by decide)] at this; exact this
-theorem block_handled : Steps.Handled false D I lookups bald relas before () rows 2 ⟨23#u64,0x200000014#u64,(-4)#i64⟩ (effect I 2) := by
+theorem block_handled : Steps.Handled false D I lookups bald relas before (fun _ => True) rows 2 ⟨23#u64,0x200000014#u64,(-4)#i64⟩ (effect I 2) := by
   have := block.handled (M := false) (D := D) (I := I) (relas := relas) settled.steady rfl src rfl fun i is => table i _ (by rw [is]; rfl)
   rw [ranks 2 (by decide)] at this; exact this
-theorem within_handled : Steps.Handled false D I lookups bald relas before () rows 4 ⟨35#u64,0x200000015#u64,0#i64⟩ (effect I 4) := by
+theorem within_handled : Steps.Handled false D I lookups bald relas before (fun _ => True) rows 4 ⟨35#u64,0x200000015#u64,0#i64⟩ (effect I 4) := by
   have := within.handled (M := false) (D := D) (I := I) (relas := relas) (rs := rows) (j := 4) settled.steady.toWhole rfl rfl fun i is => table i _ (by rw [is]; rfl)
   rw [ranks 4 (by decide)] at this; exact this
-theorem descriptor_handled : Steps.Handled false D I lookups bald relas before () rows 5 ⟨42#u64,0x200000022#u64,(-4)#i64⟩ (effect I 5) := by
+theorem descriptor_handled : Steps.Handled false D I lookups bald relas before (fun _ => True) rows 5 ⟨42#u64,0x200000022#u64,(-4)#i64⟩ (effect I 5) := by
   have := descriptor.handled (M := false) (D := D) (I := I) (relas := relas) (rs := rows) (j := 5) settled.steady rfl src rfl fun i is => table i _ (by rw [is]; rfl)
   rw [ranks 5 (by decide)] at this; exact this
-theorem through_handled : Steps.Handled false D I lookups bald relas before () rows 6 ⟨46#u64,0x200000023#u64,0#i64⟩ (effect I 6) := by
+theorem through_handled : Steps.Handled false D I lookups bald relas before (fun _ => True) rows 6 ⟨46#u64,0x200000023#u64,0#i64⟩ (effect I 6) := by
   have := through.handled (M := false) (D := D) (I := I) (relas := relas) (rs := rows) (j := 6) settled.steady.toWhole rfl src rfl fun i is => table i _ (by rw [is]; rfl)
   rw [ranks 6 (by decide)] at this; exact this
 
-theorem each (j : Nat) (r) (at_ : rows[j]? = some r) (alone : Steps.behind rows (effect I) j = false) : Apply.Quiet bald r before.length ∧ Steps.loud r = false ∨ Steps.Handled false D I lookups bald relas before () rows j r (effect I j) := by
+theorem each (j : Nat) (r) (at_ : rows[j]? = some r) (alone : Steps.behind rows (effect I) j = false) : Apply.Quiet bald r before.length ∧ Steps.loud r = false ∨ Steps.Handled false D I lookups bald relas before (fun _ => True) rows j r (effect I j) := by
   match j with
   | 0 => cases at_; exact .inr (general_handled D I)
   | 1 => exact (Bool.false_ne_true (alone.symm.trans rfl)).elim
@@ -113,7 +113,7 @@ theorem threads_right : ∃ (c : Case) (u : Slice Std.U8), File.open c.bytes (so
     run false D I lookups bald () section_ relas 0#usize 9#usize = ok (.Ok false,(),u) ∧ u.val.map (·.val) = AccessProgram.loaded ∧ c.holds 0 0x4000b0 = true := by
   obtain ⟨f,opened,own,facts⟩ := AccessProgram.opens
   have there_ := AccessProgram.there own facts
-  obtain ⟨u,run,size,fields,rest,right⟩ := Steps.program_section (M := false) (D := D) (I := I) (look := lookups) (S := bald) (l := ()) (rs := rows) (effect := effect I) (first := 0#usize) (stop := 9#usize) rfl rfl table
+  obtain ⟨_,u,_,run,size,fields,rest,right⟩ := Steps.program_section (ready := trivial) (M := false) (D := D) (I := I) (look := lookups) (S := bald) (l := ()) (rs := rows) (effect := effect I) (first := 0#usize) (stop := 9#usize) rfl rfl table
     (each D I) (fun j j' r r' a b _ _ _ _ ne q => by
       have la : j < 9 := (List.getElem?_eq_some_iff.mp a).1
       have lb : j' < 9 := (List.getElem?_eq_some_iff.mp b).1
@@ -146,7 +146,7 @@ theorem threads_right : ∃ (c : Case) (u : Slice Std.U8), File.open c.bytes (so
       | j + 9 => omega
   have wide : u.val.length = 64 := size.trans long
   have is' := AccessProgram.data f
-  have numbered {n : Std.U32} {w : Std.U64} (h : Steps.Valued lookups () bald n w) : n.val = 0 ∨ n.val = 1 ∧ w = 0x4000b0#u64 ∨ n.val = 2 ∧ w = 0x4000f0#u64 ∨ n.val = 3 ∧ w = 0x4000f8#u64 := by
+  have numbered {n : Std.U32} {w : Std.U64} (h : Steps.Valued lookups (fun _ => True) bald n w) : n.val = 0 ∨ n.val = 1 ∧ w = 0x4000b0#u64 ∨ n.val = 2 ∧ w = 0x4000f0#u64 ∨ n.val = 3 ∧ w = 0x4000f8#u64 := by
     have value := h.value
     rw [show bald.values.val = values from Slice.from_val _ _] at value
     match e : n.val with
@@ -163,6 +163,7 @@ theorem threads_right : ∃ (c : Case) (u : Slice Std.U8), File.open c.bytes (so
       moves := fun _ _ _ => FieldPlaces.mobile there_.kind, calls := fun r mem four => ⟨.inl (FieldPlaces.mobile there_.kind),fun _ _ _ _ => calls_four r mem four⟩, constant := fun _ => there_.constant, here := fun n w valued used other => ?_
       thread := fun _ => ⟨by rw [there_.template]; rfl,by unfold Case.block; rw [there_.template]; rfl,by unfold Case.block; rw [there_.template]; rfl⟩, inside := fun n w _ _ ⟨r,mem,thread,_,_,_,num⟩ other => ⟨0,2,0,?_⟩, block := fun n w valued named => ?_
       words := fun n a _ ⟨r,mem,_,used⟩ => absurd (⟨r,mem,used⟩ : ∃ r ∈ rows, [9,41,42,43].contains (Steps.row r).code = true) (by decide +kernel), threads := fun n a ⟨_,_,_,_,_,_,_,_,_,imported,_⟩ ⟨r,mem,num,used⟩ => imported.elim (fun imported => absurd ((AccessExample.own _ _ _ _ (by have := list_symbols r mem; omega)).symm.trans imported) (by simp)) fun no => absurd no (by decide)
+      fragments := fun _ _ _ _ _ frag => absurd (frag.found () trivial).choose_spec.2 (by simp [lookups])
       filled := fun _ _ _ _ ⟨_,no,_⟩ => absurd no (by decide), sent := fun no => absurd no (by decide)
       entry := fun n a library some_ _ => absurd (library.none rfl) some_, named := fun n a library ⟨r,mem,used,num⟩ => ?_
       together := fun _ _ _ b ⟨_,_,_,_,_,_,_,_,is⟩ => is.symm
@@ -197,10 +198,21 @@ theorem threads_right : ∃ (c : Case) (u : Slice Std.U8), File.open c.bytes (so
     have := callee j (List.getElem?_eq_some_iff.mp at_).1 r at_ two r' next
     rw [this]; exact name_f
 
+/-- The assumptions for fields whose value may not fit hold together, too. -/
+theorem general_decided (D : Bool) : Steps.Decided false D lookups bald relas before (fun _ => True) rows 0 rows[0] (Steps.General.effect false bald before (Steps.rank rows 0) ⟨8#u64,0x200000013#u64,(-4)#i64⟩ 19#u32 2#u32 8#usize 0x4000f0#u64 smaller) :=
+  general.decided SectionExample.speaks settled.steady rfl src rfl fun i is => table i _ (by rw [is]; rfl)
+theorem within_decided (D : Bool) : Steps.Decided false D lookups bald relas before (fun _ => True) rows 4 rows[4] (Steps.Plainfield.effect bald before (Steps.rank rows 4) ⟨35#u64,0x200000015#u64,0#i64⟩ 21#u32 2#u32 35#usize 0x4000f0#u64 (.whole .templateOffset 4 .signed)) :=
+  within.decided SectionExample.speaks settled.steady.toWhole rfl rfl fun i is => table i _ (by rw [is]; rfl)
+theorem descriptor_decided (D : Bool) : Steps.Decided false D lookups bald relas before (fun _ => True) rows 5 rows[5] (Steps.Descriptor.effect false bald before (Steps.rank rows 5) ⟨42#u64,0x200000022#u64,(-4)#i64⟩ 34#u32 2#u32 42#usize 0x4000f0#u64 number) :=
+  descriptor.decided SectionExample.speaks settled.steady rfl src rfl fun i is => table i _ (by rw [is]; rfl)
+
 #print axioms general_handled
 #print axioms block_handled
 #print axioms within_handled
 #print axioms descriptor_handled
 #print axioms through_handled
 #print axioms threads_right
+#print axioms general_decided
+#print axioms within_decided
+#print axioms descriptor_decided
 end ThreadsExample

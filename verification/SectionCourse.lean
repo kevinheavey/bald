@@ -1,6 +1,9 @@
 /-! **What later steps leave of an output section.** Bald first gives each output section its inputs, one after the other. Then other steps change the sections: they add
-tentative definitions, copies of a library's variables, the linker's own tables, and more. This module says which changes keep the inputs in their places relative to each
-other, and that such steps follow each other. It speaks of plain numbers, so that proofs about differently translated Rust can share it. -/
+tentative definitions, copies of a library's variables, the linker's own tables, and more. This module says which changes leave room for the inputs, all moved by one distance,
+and that such steps follow each other. It speaks of plain numbers, so that proofs about differently translated Rust can share it.
+
+It says nothing about where Bald's table has the inputs. That they really are `shift` bytes further on, in the same order, is another fact, which `BinRooms` assumes (`Stands`).
+A sort is not such a step: the steps start from the size that a section has after it. -/
 namespace SectionCourse
 
 /-- What the steps say of an output section. -/
@@ -11,7 +14,7 @@ structure Sec where
   flags : Nat
   type : Nat
 
-/-- The section `t` holds all that `s` held, moved by `shift` bytes. -/
+/-- The section `t` has room for all that `s` held, `shift` bytes further on, and has its name and kind. -/
 structure Grown (s t : Sec) (shift : Nat) : Prop where
   name : t.name = s.name
   size : shift + s.size ≤ t.size
@@ -34,7 +37,7 @@ theorem Grown.trans {s t u : Sec} {c d : Nat} (h : Grown s t c) (g : Grown t u d
   zero z := h.zero (g.zero z)
   note n := g.note (h.note n)
 
-/-- Sections keep their numbers, and new ones have names in `new`. `shift` says how far the contents of each section move. -/
+/-- Sections keep their numbers, and new ones have names in `new`. `shift` says how far on each section has the room for its contents. -/
 structure Step (a b : List Sec) (shift : Nat → Nat) (new : List (List Nat)) : Prop where
   kept : ∀ (k : Nat) s, a[k]? = some s → ∃ t, b[k]? = some t ∧ Grown s t (shift k)
   new : ∀ (k : Nat) t, a.length ≤ k → b[k]? = some t → t.name ∈ new
@@ -191,7 +194,7 @@ structure Course (binned early emptied made shown final : List Sec) (held : List
 
 variable {binned early emptied made shown final : List Sec} {held : List Hosted} {f g u : Nat → Nat} {new own : List (List Nat)}
 
-/-- **The whole course is one step.** The inputs of each section stay together, and each new section is one that the linker makes. -/
+/-- **The whole course is one step.** Each section has room for all its inputs at one distance, and each new section is one that the linker makes. -/
 theorem Course.whole (c : Course binned early emptied made shown final held f g u new own) :
     Step binned final (fun k => u k + ((if held.any (·.at_ == k) then behind held made k else g k) + f k)) (new++own) := by
   have h := (c.first.trans (hosted c.aside c.tables c.after c.power.1 c.power.2 c.notes)).trans c.zeros

@@ -41,11 +41,11 @@ theorem loaded {last : OutSecs} {all : List Place} (L : Laid gnu last all) {mean
 theorem rooms_at {uses : Nat → Use} {before : List Out} {k : Nat} {o : Out} (f : before[k]? = some o) : (rooms uses before)[k]? = some (room (uses k) o) := by
   unfold rooms; simp [List.getElem?_mapIdx,f]
 
-/-- **The inputs lie in the rooms one after the other.** `mine` has the inputs of each section in their final order: that of the link, or for constructors the one that a
-later step chose. -/
-theorem finished {last : OutSecs} {all : List Place} (L : Laid gnu last all) {meant : Place → Part} (means : ∀ m ∈ all, Means m.1 (meant m)) {uses : Nat → Use} {before : List Out} {front stop : Nat → Nat}
-    (later : ∀ (k : Nat) s, last.secs.val[k]? = some s → ∃ o, before[k]? = some o ∧ Later s o (front k) (stop k)) {mine : Nat → List Place} (sorted : ∀ k, (all.filter (·.2.1 == k)).Perm (mine k))
-    (packed : ∀ (k : Nat) s, last.secs.val[k]? = some s → ((mine k).map (·.2.2),stop k) = RunPacking.pack 0 ((mine k).map (·.1.item))) :
+/-- **The inputs lie in the rooms one after the other.** `mine` has the inputs of each section in their final order: that of the link (`unsorted`), or the one that a
+later step chose, such as for constructors (`LaidRows`). -/
+theorem finished {last : OutSecs} {all : List Row} (L : Laid gnu last (all.map (·.1))) {meant : Place → Part} (means : ∀ m ∈ all.map (·.1), Means m.1 (meant m)) {uses : Nat → Use} {before : List Out}
+    {front stop : Nat → Nat} (later : ∀ (k : Nat) s, last.secs.val[k]? = some s → ∃ o, before[k]? = some o ∧ Later s o (front k) (stop k)) {mine : Nat → List Row}
+    (sorted : ∀ k, (all.filter (·.1.2.1 == k)).Perm (mine k)) (packed : ∀ (k : Nat) s, last.secs.val[k]? = some s → Stands (front k) (stop k) (mine k)) :
     Finished id (rooms uses before) last all mine front where
   sorted := sorted
   packed k s f := by
@@ -74,13 +74,24 @@ theorem linked {last : OutSecs} {all : List Place} (L : Laid gnu last all) (k : 
     ((all.filter (·.2.1 == k)).map (·.2.2),s.size.val) = RunPacking.pack 0 ((all.filter (·.2.1 == k)).map (·.1.item)) :=
   (L.holds k s at_).packed
 
+/-- So a section that no step sorts keeps its inputs where the binners stored them, behind what the linker puts first. -/
+theorem unsorted {last : OutSecs} {all : List Row} (L : Laid gnu last (all.map (·.1))) {k d : Nat} {s : OutputSection} (at_ : last.secs.val[k]? = some s)
+    (still : ∀ m ∈ all, m.1.2.1 = k → m.2.offset = d + m.1.2.2) : Stands d s.size.val (all.filter (·.1.2.1 == k)) := by
+  have h := linked L k s at_
+  rw [List.filter_map,List.map_map,List.map_map] at h
+  refine ⟨_,h,?_⟩
+  rw [List.map_map]
+  refine List.map_congr_left fun m mm => ?_
+  obtain ⟨mm,e⟩ := List.mem_filter.mp mm
+  exact still m mm (by simpa using e)
+
 /-- **Each room has the kind of its section**, if `uses` says of it when its inputs can change. -/
 theorem styled {last : OutSecs} {all : List Place} (L : Laid gnu last all) {meant : Place → Part} (means : ∀ m ∈ all, Means m.1 (meant m)) {uses : Nat → Use} {before : List Out} {front stop : Nat → Nat}
-    (later : ∀ (k : Nat) s, last.secs.val[k]? = some s → ∃ o, before[k]? = some o ∧ Later s o (front k) (stop k)) {piece : Place → Piece}
-    (used : ∀ (k : Nat) s, last.secs.val[k]? = some s → (uses k).head = 0 ∧ ∀ p ∈ (all.filter (·.2.1 == k)).map piece,
+    (later : ∀ (k : Nat) s, last.secs.val[k]? = some s → ∃ o, before[k]? = some o ∧ Later s o (front k) (stop k)) {mine : Nat → List Piece}
+    (used : ∀ (k : Nat) s, last.secs.val[k]? = some s → (uses k).head = 0 ∧ ∀ p ∈ mine k,
       (uses k).change = if s.flags.val.testBit 0 then SystemLink.Stages.LayoutRooms.change {p.toLayoutPart with writes := true} else .never)
     (k : Nat) (s : OutputSection) (at_ : last.secs.val[k]? = some s) :
-    ∃ r, (rooms uses before)[id k]? = some r ∧ Styled r s ((all.filter (·.2.1 == k)).map piece) := by
+    ∃ r, (rooms uses before)[id k]? = some r ∧ Styled r s (mine k) := by
   obtain ⟨o,g,h⟩ := later k s at_
   have live : o.flags.val.testBit 1 = true := (h.flags 1 (by simp)).trans (loaded L means at_)
   refine ⟨_,rooms_at g,?_⟩
@@ -108,10 +119,9 @@ theorem later {last : OutSecs} {all : List Place} (L : Laid gnu last all) {befor
   exact ⟨o,is,g.size,g.shift,⟨g.align.1,g.align.2 pos⟩,g.flags,g.zero,g.note⟩
 
 /-- The inputs lie in the rooms one after the other, behind what the linker puts first, whichever steps followed the binners. -/
-theorem stepped {last : OutSecs} {all : List Place} (L : Laid gnu last all) {meant : Place → Part} (means : ∀ m ∈ all, Means m.1 (meant m)) {uses : Nat → Use} {before : List Out}
-    {front stop : Nat → Nat} {new : List (List Nat)} (step : SectionCourse.Step (secs last stop) (before.map out) front new) {mine : Nat → List Place}
-    (sorted : ∀ k, (all.filter (·.2.1 == k)).Perm (mine k))
-    (packed : ∀ (k : Nat) s, last.secs.val[k]? = some s → ((mine k).map (·.2.2),stop k) = RunPacking.pack 0 ((mine k).map (·.1.item))) :
+theorem stepped {last : OutSecs} {all : List Row} (L : Laid gnu last (all.map (·.1))) {meant : Place → Part} (means : ∀ m ∈ all.map (·.1), Means m.1 (meant m)) {uses : Nat → Use} {before : List Out}
+    {front stop : Nat → Nat} {new : List (List Nat)} (step : SectionCourse.Step (secs last stop) (before.map out) front new) {mine : Nat → List Row}
+    (sorted : ∀ k, (all.filter (·.1.2.1 == k)).Perm (mine k)) (packed : ∀ (k : Nat) s, last.secs.val[k]? = some s → Stands (front k) (stop k) (mine k)) :
     Finished id (rooms uses before) last all mine front :=
   finished L means (later L step) sorted packed
 
@@ -130,5 +140,6 @@ theorem free {last : OutSecs} {all : List Place} (L : Laid gnu last all) {meant 
 #print axioms stepped
 #print axioms free
 #print axioms linked
+#print axioms unsorted
 #print axioms styled
 end BinRooms

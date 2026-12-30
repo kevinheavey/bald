@@ -107,10 +107,13 @@ values, `partly` if other hypotheses are left, and `missing` with the predicates
 `def` under an `∃`.
 
 **The check.** [without-example.tsv](../verification/aeneas/without-example.tsv) lists the theorems of all catalogs that had none on 2026-12-30,
-each with the stream that owes the example. `later` marks incremental links and other architectures, and `driver` the modules of the authors of `Driver*`. `check-crates-aeneas.py` compares each entry that it proves with this list, and fails if
+each with the stream that owes the example. `later` marks incremental links, other architectures and 25 theorems of the older claim for freestanding links ([why](lean-linker-roadmap.md#stream-135-fields-of-elf-sections)), and `driver` the modules of the authors of `Driver*`. `check-crates-aeneas.py` compares each entry that it proves with this list, and fails if
 
 - a theorem without an example is not on it. Prove an example in a module of the entry instead of adding a line.
 - a listed theorem has its example, or is gone. Take the line out in the same commit.
+
+An example has to exercise what the theorem is about: if Bald sorts, moves, merges or drops something, it does so in the example, and the values before and after differ. `BinRooms.stepped` promised to
+cover sections that a sort changes. It had an example, but nothing moved in it, so nobody saw that the assumptions fail as soon as something does.
 
 It looks at one entry at a time. If the example needs the code of an entry that builds on the theorem's own (`uses`), write `see ENTRY` in place of the stream. The check of that entry then fails if it has no example for the theorem. It leaves out the modules without translated code.
 A line `Example ENTRY: EXAMPLE for THEOREM` names the examples that it found. What a good one has is in [the rules for streams](lean-linker-roadmap.md#working-on-a-stream):
@@ -793,7 +796,7 @@ The following properties are checked by the suite.
     static executable, the loop returns an error exactly when some value does not fit its field.
   - [ApplyDeferred](../verification/aeneas/ApplyDeferred.lean): the loop over a loaded section returns an error at a use of
     `__tls_get_addr` that TLS relaxation did not remove, if no input defines the name.
-  - [ApplyClaims](../verification/aeneas/ApplyClaims.lean): [stage 87](link-reference.md#relocated-contents) of a static link.
+  - [ApplyClaims](../verification/aeneas/ApplyClaims.lean): [stage 87](link-reference.md#relocated-contents) of a static link. `claim` has no example yet.
 
   The tables are arbitrary foreign functions, so theorems about slots assume what a lookup returns.
   The reference has no form for the x32 rewrites and none for the instructions of codes 47, 48 and 51.
@@ -895,7 +898,7 @@ The following properties are checked by the suite.
 
   [What these assume](claim-stages.md#winners-common-and-comdat-groups).
 - [BoundOptions](../verification/aeneas/BoundOptions.lean): if stage 81's claim (`Bound`) holds for the options of the request, it
-  holds for all others that the reference can end up with (`Bound.offers`). These only add names of the linker itself. Each must be
+  holds for all others that the reference can end up with (`Bound.offers`, which has no example yet). These only add names of the linker itself. Each must be
   one that Bald defines too, or have the value zero and no definition in an input. The added names must not change which archive
   members are linked, or their order. `Named.Resolves` says so for `chosen`. For `supplied` it follows from what Bald does: it defines a name
   itself only if the program can contain no definition of it (`Whole.vacant`), and `Asks` leaves out links whose archive members have
@@ -1023,7 +1026,7 @@ The following properties are checked by the suite.
 - [UndefinedRefused](../verification/aeneas/UndefinedRefused.lean): in GNU mode, except with `-r`, `diagnose_live_undefined` returns an error if a relocation that
   the output keeps names something that nothing defines and that an object needs, unless an option waives such names (`undefined_refused`). No option waives a hidden
   name. This assumes that the function returns, that all uses fit in memory and that the relocations of the file can be read. What the messages say is arbitrary.
-  LLD mode is not covered. [RefusedUses](../verification/aeneas/RefusedUses.lean) goes the other way: if the reference misses a name, Bald keeps such a relocation (`Linking.unmet`).
+  LLD mode is not covered. [RefusedUses](../verification/aeneas/RefusedUses.lean) goes the other way: if the reference misses a name, Bald keeps such a relocation (`Linking.unmet`). Its `refuses_of` has no example yet.
 - [SectionStep](../verification/aeneas/SectionStep.lean): `place_label` gives an
   output section the address and file offset of the [placement model](dyn-place.md),
   and refuses exactly what overflows. The words reserved in a lazy GOT end on the
@@ -1159,7 +1162,7 @@ The following properties are checked by the suite.
 - [LinkedOrder](../verification/aeneas/LinkedOrder.lean): `linked` derives the field `linked` of `Addressed` (records of a SHF_LINK_ORDER section
   follow the sections that they describe), and `sorted` derives its assumption from the rows that `apply_link_order` sorts and
   packs (`Packed`). `RunPacking.pack` stands for `offsets::assign`. The keys of the sort must follow the addresses of what the records describe
-  (`Climbs`). They do if they are the offsets in one output section (`climbs_alone`) or the addresses themselves (`climbs_addressed`).
+  (`Climbs`). They do if they are the offsets in one output section (`climbs_alone`) or the addresses themselves (`climbs_addressed`). These theorems have no example yet.
 - [LinkedSort](../verification/aeneas/LinkedSort.lean): `sort_linked` returns the same records in the order of their keys.
   [LinkedRows](../verification/aeneas/LinkedRows.lean) derives `Packed` from it, `offsets::assign` and `store`.
 - [LayoutRows](../verification/aeneas/LayoutRows.lean): `rowed` gives `HeaderImage.Rowed`, which the header proof assumes, and
@@ -1690,8 +1693,13 @@ The following properties are checked by the suite.
 - [ClaimedTags](../verification/aeneas/ClaimedTags.lean): then the ten conditions of `TablesClaim` about the entries hold: "strings", "needed libraries", "own name", "search paths", "other names",
   "binding time", "search order", "flags", "places of other tables" and "known tags". `Tells` lists what layout's record has to say for this: the strings at the offsets are those that the command
   asks for, the flags are those of the command, and the other stages place their tables where the claim says. [DynamicTagsExample](../verification/aeneas/DynamicTagsExample.lean) takes one library with its own name, a search path, flags, relocations and versions from the record of layout to what a loader reads in the file.
+- [OpenedTags](../verification/aeneas/OpenedTags.lean)`.whole`: the dynamic section names each table of relocations (DT_RELA, DT_RELR and DT_JMPREL) with its address, its size and the size of a row, or not at all.
+  The claim's reader asks for this ([SystemLinkOpened](../verification/SystemLinkOpened.lean)`.accepted`).
 - [LayoutRecord](../verification/aeneas/LayoutRecord.lean)`.recorded`: the record that layout makes has the flags of `configure_dynamic_flags` for the bits that the command asked for. The loader also
-  binds at once if the relocations of the PLT are all for indirect functions. The offsets of names stay as they were chosen.
+  binds at once if there is no PLT, but a table for indirect functions. The offsets of names stay as they were chosen.
+- [RecordFlags](../verification/aeneas/RecordFlags.lean)`.told` puts `recorded` and `flags_told` together: the six conditions of `Tells` about flags hold for the record, if the options given to
+  layout are those of the command (`Asks`). `commanded` starts from the options of the whole link (`Commands`), from which `dynamic_options` makes them. It assumes that a link with a table for indirect functions in DT_JMPREL has a PLT, as Bald's routing makes sure unless Android's packed relocations are on.
+  The writer's record is another type in Lean, so `Same` says that its three words of flags are those of layout.
 - [SymbolRecords](../verification/aeneas/SymbolRecords.lean): which symbols fit an ELF32 record, and
   that reading one gives the symbol back.
   Together with `HashedNames` they cover
@@ -2858,7 +2866,8 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   header's slice has the rows that the plan reserves, and generated PLT records go where the plan puts them;
   that these lie inside is assumed.
 - [FrameClaims](../verification/aeneas/FrameClaims.lean) proves the claim of stage 88, `UnwindClaim`, by `claim`. Its
-  assumptions, `Supplied`, are [listed here](lean-linker-roadmap.md#stream-10-rust-equivalence).
+  assumptions, `Supplied`, are [listed here](lean-linker-roadmap.md#stream-10-rust-equivalence). There is no example yet for which they hold together.
+  [`UnwindBald.claim`](claim-stages.md#unwinding), which has two, is meant to replace it.
 - [FrameImage](../verification/aeneas/FrameImage.lean) joins these. By `image`, if the reference
   encodes some CIEs with their live FDEs, and Bald keeps that order, its `.eh_frame` and `.eh_frame_hdr` hold every
   cell that the reference writes. Bald keeps the order of the inputs, where the FDEs of a shared CIE are
@@ -2919,7 +2928,8 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   ([FrameServedWitness](../verification/aeneas/FrameServedWitness.lean)), so do those of `found` and `threads_exact`, for the records that the collector returned.
   By `shipped` and `delivers` ([FrameShippedWitness](../verification/aeneas/FrameShippedWitness.lean)), `Shipped` holds for a stage that runs `write_eh_frame` on this
   link, and the stage writes the record and its index into a file of zeros as `FrameClaims.Stored` asks.
-  There is no such example yet for `joined` and the other theorems that give `Writer`, so what they assume of the other stages could still contradict itself.
+  There is no such example yet for `joined` and the other theorems that give `Writer` (`bare`, `marked`, `unindexed`, `ordinary`, `sizes`), nor for `shipped`, which takes the stages as given. So what they assume of the other
+  stages could still contradict itself. [`UnwindBald.claim`](claim-stages.md#unwinding) is meant to replace them.
 - [FrameInputs](../verification/aeneas/FrameInputs.lean): the FDEs that the reference takes from the inputs satisfy
   `Regular` when they all follow one shared CIE, as they do in Bald's output.
 - [FrameCovers](../verification/aeneas/FrameCovers.lean): each of these FDEs lies in one live, executable
@@ -4341,6 +4351,7 @@ Nothing is said about the contents of the symbol tables, which the reference doe
 * `HeaderRows.headers`: `write_elf_headers` makes one `PT_LOAD` for each segment of the layout, `PT_TLS` and
   `PT_GNU_EH_FRAME` if the layout has them, and otherwise only rows that ask the kernel for nothing.
 * `HeaderBytes.wrote`: the file starts with these bytes, and the rest does not change.
+* [UsualFile](../verification/aeneas/UsualFile.lean)`.written` says the same for every kind of output, with the type of the file, and `read_back` that the claim's reader finds these headers in the finished file.
 * `SectionNames.names`: each section header names a string that ends with a zero byte.
 * `SectionRows.table`: the header table has an empty row, a row for each output section with its offset and
   size, the symbol tables and the names.
@@ -4377,7 +4388,7 @@ These modules prove that every route gives what the stages give in their order:
   apply the theorems to them. `exits` lists where the driver leaves the covered links.
 - [DriverPaths](../verification/aeneas/control/DriverPaths.lean): checks that these are the words of the compiled code, and that the
   list of exits is complete. [DriverGraph](../verification/aeneas/control/DriverGraph.lean) reads them from the control flow.
-- [BaldDriver](../verification/aeneas/BaldDriver.lean): the same functions as `BaldStage.Stages`, so the join applies to the driver.
+- [BaldDriver](../verification/aeneas/BaldDriver.lean): the same functions as `BaldStage.Stages`, so the join applies to the driver. `driver_equivalent` has no example yet.
 
 `scripts/check-aeneas.sh --control` runs the check as `driver_routes`.
 

@@ -245,8 +245,9 @@ def Wanted.parts (w : Wanted) (r : Rows) (t : LoadedTables) : List (String × Bo
    ("other names",w.texts.all fun (n,s) => (t.strings n).contains (some s)),
    ("binding time",t.view.eager == w.now),
    ("search order",!w.shared || ((t.tag 16).isSome || t.flags &&& 2 != 0) == w.symbolic),
-   -- Nothing can unload or reopen a program.
-   ("flags",bit t.flags 1 == w.origin && (((if w.shared then [0x8,0x40] else []) ++ [0x2,0x4,0x10,0x20,0x80,0x100,0x400,0x800,0x1000000]).all fun k =>
+   -- Nothing can unload or reopen a program, and its own startup functions always run last.
+   -- The bit for `$ORIGIN` is also in the other word. GNU ld leaves DT_FLAGS out with `--disable-new-dtags`.
+   ("flags",(!bit t.flags 1 || w.origin) && (((if w.shared then [0x8,0x20,0x40] else []) ++ [0x2,0x4,0x10,0x80,0x100,0x400,0x800,0x1000000]).all fun k =>
       bit t.more k == bit w.flags1 k) && (w.shared || (t.more &&& 0x08000000 != 0) == w.pie)),
    ("places of other tables",(foreign.all fun n => t.tag n == w.settings.lookup n) && [0x6ffffff9,0x6ffffffa].all fun n => (t.tag n).all (· ≤ w.relative)),
    ("known tags",(t.tag 0x6ffffdf4).getD 0 == (if w.lone then 1 else 0) && t.view.tags.all fun (tag,_) => tag ≤ 37 && ![17,18,19].contains tag || w.texts.any (·.1 == tag) || ordinary.contains tag),

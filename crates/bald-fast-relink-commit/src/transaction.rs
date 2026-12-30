@@ -46,14 +46,14 @@ impl<'c> Transaction<'c> {
         self.write_header(&CacheHeader::output_identity_patch(loaded.output().disowned()))
     }
 
-    /// Write fields through a writable mapping from here on. A mapping wins
-    /// once a commit holds hundreds of fields, but its setup is slower than
-    /// a handful of writes; false leaves writes going to the file.
-    fn map(&mut self) -> bool {
-        // SAFETY: the transaction owns the cache file it maps; fields are
-        // copied before checksum and marker writes.
-        self.mapped = unsafe { memmap2::MmapMut::map_mut(&self.file) }.ok();
-        self.mapped.is_some()
+    /// Write the fields of `files` inputs through a writable mapping if they
+    /// are many: its setup is slower than a handful of writes to the file.
+    fn map_for(&mut self, files: usize) {
+        if bald_performance_policy::fast_relink::PRODUCTION.mapped_commit(files) {
+            // SAFETY: the transaction owns the cache file it maps; fields are
+            // copied before checksum and marker writes.
+            self.mapped = unsafe { memmap2::MmapMut::map_mut(&self.file) }.ok();
+        }
     }
 
     /// Write fields to the file again. No flush: readers observe coherent

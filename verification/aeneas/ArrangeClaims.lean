@@ -61,12 +61,6 @@ structure Ran (d : BaldStage.Demand) (raw : List ByteArray) (sizes : List Nat) (
   /-- Nothing sorts `.init` and `.fini`. -/
   unsorted : ∀ k, ∀ a ∈ mine k, (meant a).name ∈ [".init",".fini"].map LinkReserved.ascii → mine k = all.filter (·.2.1 == a.2.1)
 
-/-- Everything that the proof of stage 83 assumes. -/
-def Supplied (s : Stages σ) : Prop :=
-  ∀ files args d xs raw m p n sizes o, Understood s files args d xs raw m p →
-    Linked files args → s.scan p = some n → s.unwind p = some sizes → s.arrange p n sizes = some o →
-    ∀ t, Knows p.settings d raw p.files m p.binding p.live t → Scanned t → Nonempty (Ran d raw sizes o m p.binding t)
-
 variable {d : BaldStage.Demand} {raw : List ByteArray} {sizes : List Nat} {s : Sections} {m : BaldStage.Match} {b : BaldStage.Binding σ} {t : Target}
 
 /-- What later steps append has the places of the tables, too. -/
@@ -170,15 +164,12 @@ theorem Ran.delivered {x : BaldStage.Settings} {us : List (BaldStage.Parsed σ)}
       have hy := R.kept.members _ y my
       exact BaldStage.in_order same_ decoded (R.stands x hx.1 hx.2.1) (R.stands y hy.1 hy.2.1) (apart hx.2.1 hy.2.1)
 
-/-- **Stage 83.** -/
-theorem whole {s : Stages σ} (supplied : Supplied s) : ∀ files args d xs raw m p n sizes o, Understood s files args d xs raw m p →
-    Linked files args → s.scan p = some n → s.unwind p = some sizes → s.arrange p n sizes = some o →
-    ∀ t, Knows p.settings d raw p.files m p.binding p.live t → Scanned t →
-      ∃ (stored joined : List Nat) (place : Nat → Nat × Nat), Mixes t stored ∧ ∀ g : Plan, g.stored = stored →
-        (∀ id, ¬g.divided id → g.place id = place id ∧ (id ∈ g.joined ↔ id ∈ joined)) → Merged o m p.binding t g →
-          Arranged d sizes o m p.binding t g := by
-  refine whole_of_bins fun files args d xs raw m p n sizes o u linked scan unwind arrange t knows scanned => ?_
-  obtain ⟨R⟩ := supplied files args d xs raw m p n sizes o u linked scan unwind arrange t knows scanned
+/-- **Stage 83**, for the output of `arrange` in a link: if it has what `Ran` says, some plan has all that the stage asks for. -/
+theorem whole {s : Stages σ} {files args d xs raw m p sizes o t} (u : Understood s files args d xs raw m p)
+    (knows : Knows p.settings d raw p.files m p.binding p.live t) (scanned : Scanned t) (R : Ran d raw sizes o m p.binding t) :
+    ∃ (stored joined : List Nat) (place : Nat → Nat × Nat), Mixes t stored ∧ ∀ g : Plan, g.stored = stored →
+      (∀ id, ¬g.divided id → g.place id = place id ∧ (id ∈ g.joined ↔ id ∈ joined)) → Merged o m p.binding t g →
+        Arranged d sizes o m p.binding t g := by
   have same : SameFiles p.settings d raw m t.job.source.input := by
     obtain ⟨_,_,_,_,_,rfl,same,_⟩ := knows.world
     exact same
@@ -198,21 +189,16 @@ theorem whole {s : Stages σ} (supplied : Supplied s) : ∀ files args d xs raw 
       exact (List.getElem?_eq_some_iff.mp at_).1
     refine u.left knows.selects contents (R.described files contents a ma la) (R.kept.means a ma la).plain.1 keep code
       ⟨_,_,_,List.getElem?_eq_getElem low,inside,stands.id,kept⟩ (R.own a ma la) gone
-  exact ⟨_,_,binned_of_rows (rows_of_delivered (R.delivered knows scanned contents separate left)),R.zeros⟩
+  have binned := binned_of_rows (rows_of_delivered (R.delivered knows scanned contents separate left))
+  have mixes := binned.mixes scanned R.zeros
+  exact ⟨_,joinedOf o t _,_,mixes,fun g store same merged => arranged_of_binned binned scanned mixes store same merged⟩
 
-/-- Bald's tables have rows for sections with contents and for COMMON symbols only. -/
-def Tidy (s : Stages σ) : Prop :=
-  ∀ files args d xs raw m p n sizes o, Understood s files args d xs raw m p →
-    Linked files args → s.scan p = some n → s.unwind p = some sizes → s.arrange p n sizes = some o →
-    ∀ opt i ps, Offers d p.binding.Own opt → Decoded d opt i ps → Rowed o m p.binding p.files raw i ps
-
-/-- **No two rows are about one section.** Stage 85 asks for this. -/
-theorem numbered {s : Stages σ} (tidy : Tidy s) {files args d xs raw m p n sizes o t} (u : Understood s files args d xs raw m p)
-    (linked : Linked files args) (scan : s.scan p = some n) (unwind : s.unwind p = some sizes) (arrange : s.arrange p n sizes = some o)
-    (knows : Knows p.settings d raw p.files m p.binding p.live t) : Numbered o m p.binding t.job.source.input := by
+/-- **No two rows are about one section.** Stage 85 asks for this. Bald's tables have rows for sections with contents and for COMMON symbols only (`rowed`). -/
+theorem numbered {x : Settings} {d raw us m} {b : BaldStage.Binding σ} {live t o} (knows : Knows x d raw us m b live t)
+    (rowed : ∀ opt i ps, Offers d b.Own opt → Decoded d opt i ps → Rowed o m b us raw i ps) : Numbered o m b t.job.source.input := by
   obtain ⟨opt,i,ps,offers,decoded,same,files_,_⟩ := knows.world
-  subst same
-  exact numbered_of_rows files_ decoded (tidy files args d xs raw m p n sizes o u linked scan unwind arrange opt _ ps offers decoded)
+  rw [same]
+  exact numbered_of_rows files_ decoded (rowed opt _ ps offers decoded)
 
 #print axioms whole
 #print axioms numbered

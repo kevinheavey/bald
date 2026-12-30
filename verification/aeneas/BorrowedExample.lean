@@ -1,4 +1,4 @@
-import WholeThreads
+import WholeStops
 import BorrowedProgram
 import FieldsExample
 import ForeignFields
@@ -10,7 +10,7 @@ open Aeneas Aeneas.Std Result bald_output_apply_x86_64_section bald_output_apply
 namespace BorrowedExample
 open SystemLink SystemLink.Meaning FieldsExample LinkReference.TlsLower
 
-/-- Foreign values without content. No section lost bytes, no field waits for an import, the PLT has an entry for calls of the first name, and the GOT has the offset of the second one in its second word. -/
+/-- Foreign values without content. Errors have a text. No section lost bytes, no field waits for an import, the PLT has an entry for calls of the first name, and the GOT has the offset of the second one in its second word. -/
 inductive Lent
 local instance (priority := high) : Foreign Lent := by constructor <;> exact Unit
 local instance (priority := high) : ForeignCalls Lent := by
@@ -19,7 +19,11 @@ local instance (priority := high) : ForeignCalls Lent := by
   foreign_fn bald_output_apply_routing.forced_import_field => fun _ _ _ _ _ _ => ok false
   foreign_fn bald_output_apply_routing.weak_call_plt => fun _ _ _ _ n t => ok (if (n : Std.U32) = 1#u32 ∧ t = 4#u32 then some 0x168#i64 else none)
   foreign_fn bald_got_types.GotTable.offset_of => fun _ _ => ok (.Ok 8#u64)
+  foreign_fn bald_output_apply_x86_64_errors.located_reloc_err => fun _ _ _ _ _ _ => ok ()
+  foreign_fn bald_output_apply_errors.reloc_err => fun _ _ _ _ => ok ()
   all_goals intros; exact fail .panic
+
+theorem speaks : Apply.Speaks Lent := ⟨fun _ _ _ _ _ _ => ⟨(),rfl⟩,fun _ _ _ _ => ⟨(),rfl⟩⟩
 
 def before : List Std.U8 := BorrowedProgram.text.map Apply.byte
 def section_ : Slice Std.U8 := .from before (by simp [before,BorrowedProgram.text]; scalar_tac)
@@ -78,10 +82,10 @@ theorem weak_is {n : Std.U32} (some_ : 1 ≤ n.val) (t : Std.U32) : (if bald.wea
   split <;> simp only [bind_ok,bind_tc_ok] <;> rfl
 
 /-- Libraries have both names. Only a call of `f` has an address. -/
-theorem lent {n : Std.U32} {a : Std.U64} (which : n = 1#u32 ∧ a = 0x168#u64 ∨ n = 2#u32 ∧ a = 0#u64) : Steps.Library lookups () bald n a where
+theorem lent {n : Std.U32} {a : Std.U64} (which : n = 1#u32 ∧ a = 0x168#u64 ∨ n = 2#u32 ∧ a = 0#u64) : Steps.Library lookups (fun _ => True) bald n a where
   value := by rw [show bald.values.val = values from Slice.from_val _ _]; rcases which with ⟨rfl,_⟩ | ⟨rfl,_⟩ <;> rfl
   flag := ⟨0#u8,by rw [show bald.symbol_flags.val = flags from Slice.from_val _ _]; rcases which with ⟨rfl,_⟩ | ⟨rfl,_⟩ <;> rfl,by decide +kernel,by decide +kernel,by decide +kernel⟩
-  own := rfl
+  own := fun _ _ => rfl
   forced := fun _ => rfl
   call := by
     intro t
@@ -110,10 +114,10 @@ theorem global {n : Std.U32} (some_ : 1 ≤ n.val) : ∃ z, Usize.checked_sub (U
     exact ⟨z,rfl,by omega⟩
 
 /-- So does the function for these accesses, as far as Bald's tables say. The program has no address for it. -/
-theorem nobody : Steps.Valued lookups () bald 3#u32 0#u64 where
+theorem nobody : Steps.Valued lookups (fun _ => True) bald 3#u32 0#u64 where
   value := by rw [show bald.values.val = values from Slice.from_val _ _]; rfl
   flag := ⟨0#u8,by rw [show bald.symbol_flags.val = flags from Slice.from_val _ _]; rfl,by decide +kernel,by decide +kernel⟩
-  own := rfl
+  own := fun _ _ => rfl
   empty := fun _ => {
     flag := ⟨0#u8,by rw [show bald.symbol_flags.val = flags from Slice.from_val _ _]; rfl,by decide +kernel⟩, forced := fun _ => rfl
     weak := fun t => (weak_is (by decide) t).trans (by simp)
@@ -177,25 +181,25 @@ theorem place (r : bald_elf_abi.Rela) (t n : Std.U32) (k : Std.Usize) (v a : Std
 theorem offset_x (r : bald_elf_abi.Rela) (t : Std.U32) (k : Std.Usize) (x : tls.TlsSlot) (which : x = .TpOff ∨ x = .RelaxedTpOff) (info : r.r_info.val = 2^32*2+t.val) (off : r.r_offset.val = k.val) :
     Steps.Slotwise bald r t 2#u32 k 0#u64 x 0x1218 := ⟨.inl (imported r t k _ _),holds_x (record (n := 2#u32) info off).symbol x which,by decide⟩
 
-theorem operand {t : Std.U32} (other : t ≠ 4#u32) : Steps.Operand lookups () bald 2#u32 t 0#u64 := by
+theorem operand {t : Std.U32} (other : t ≠ 4#u32) : Steps.Operand lookups (fun _ => True) bald 2#u32 t 0#u64 := by
   have := Steps.Operand.library (t := t) (lent (.inr ⟨rfl,rfl⟩))
   rwa [ite_eq_right other] at this
 
 def pair_ : Form := ⟨4,loadTP++addOffset,some 12⟩
 def number : Form := ⟨3,[0x48,0xc7,0xc0,0,0,0,0],some 3⟩
 
-theorem call : Steps.Called lookups () bald before.length ⟨1#u64,0x100000004#u64,(-4)#i64⟩ 1#u32 1#usize 0x168#u64 :=
+theorem call : Steps.Called lookups (fun _ => True) bald before.length ⟨1#u64,0x100000004#u64,(-4)#i64⟩ 1#u32 1#usize 0x168#u64 true :=
   ⟨by decide,by decide,by decide,lent (.inl ⟨rfl,rfl⟩),by decide,by decide +kernel⟩
-theorem load : Steps.Loaded lookups () bald before ⟨8#u64,0x200000016#u64,(-4)#i64⟩ 22#u32 2#u32 8#usize 0#u64 0x1218 :=
+theorem load : Steps.Loaded lookups (fun _ => True) bald before ⟨8#u64,0x200000016#u64,(-4)#i64⟩ 22#u32 2#u32 8#usize 0#u64 0x1218 true :=
   have slot := offset_x _ _ _ .TpOff (.inl rfl) (by decide) (by decide)
   { slot with info := by decide, offset := by decide, room := by decide, symbol := operand (by decide), wide := rfl, addend := rfl, lead := .inl ⟨rfl,by decide⟩, fits := by decide +kernel }
-theorem general : Steps.GeneralLoaded lookups () bald before rows 2 ⟨16#u64,0x200000013#u64,(-4)#i64⟩ 19#u32 2#u32 16#usize 0#u64 pair_ ⟨8,[2,4],2^64-4⟩ 0x1218 :=
+theorem general : Steps.GeneralLoaded lookups (fun _ => True) bald before rows 2 ⟨16#u64,0x200000013#u64,(-4)#i64⟩ 19#u32 2#u32 16#usize 0#u64 pair_ ⟨8,[2,4],2^64-4⟩ 0x1218 true :=
   have slot := offset_x _ _ _ .RelaxedTpOff (.inr rfl) (by decide) (by decide)
   { slot with info := by decide, offset := by decide, room := by decide, symbol := operand (by decide), wide := rfl, kind := rfl, through := .inl ⟨rfl,rfl,imported ..⟩, form := by decide +kernel, start := by decide, inside := by decide, more := by decide, call := ⟨_,rfl,by decide,by decide⟩, fits := by rw [place _ _ _ _ _ _ (by decide)]; decide }
-theorem descriptor : Steps.DescriptorLoaded lookups () bald before ⟨31#u64,0x200000022#u64,(-4)#i64⟩ 34#u32 2#u32 31#usize 0#u64 number 0x1218 :=
+theorem descriptor : Steps.DescriptorLoaded lookups (fun _ => True) bald before ⟨31#u64,0x200000022#u64,(-4)#i64⟩ 34#u32 2#u32 31#usize 0#u64 number 0x1218 true :=
   have slot := offset_x _ _ _ .RelaxedTpOff (.inr rfl) (by decide) (by decide)
   { slot with info := by decide, offset := by decide, room := by decide, symbol := operand (by decide), wide := rfl, kind := .inl rfl, named := .inl ⟨_,lent (.inr ⟨rfl,rfl⟩)⟩, through := .inl ⟨rfl,rfl,imported ..⟩, addend := rfl, form := by decide +kernel, start := by decide, more := by decide, fits := by rw [place _ _ _ _ _ _ (by decide)]; decide }
-theorem through : Steps.Through lookups () bald before ⟨35#u64,0x200000023#u64,0#i64⟩ 35#u32 2#u32 35#usize 0#u64 :=
+theorem through : Steps.Through lookups (fun _ => True) bald before ⟨35#u64,0x200000023#u64,0#i64⟩ 35#u32 2#u32 35#usize 0#u64 :=
   { info := by decide, offset := by decide, room := by decide, symbol := operand (by decide), wide := rfl, kind := rfl, gone := .inl rfl, call := by decide }
 
 /-- The effects of the records. The call behind the second access has none. -/
@@ -212,20 +216,20 @@ theorem ranks : ∀ j < 6, Steps.rank rows j = j := by decide +kernel
 variable (M D I : Bool)
 
 /-- The assumptions of `Steps.Called.handled` hold together, and those of the theorems below. -/
-theorem borrowed_call : Steps.Handled M D I lookups bald relas before () rows 0 ⟨1#u64,0x100000004#u64,(-4)#i64⟩ (effect I 0) := by
+theorem borrowed_call : Steps.Handled M D I lookups bald relas before (fun _ => True) rows 0 ⟨1#u64,0x100000004#u64,(-4)#i64⟩ (effect I 0) := by
   have := call.handled (M := M) (D := D) (I := I) (relas := relas) (rs := rows) (j := 0) steady rfl rfl fun i is => table i _ (by rw [is]; rfl)
   rw [ranks 0 (by decide)] at this; exact this
-theorem borrowed_load : Steps.Handled M D I lookups bald relas before () rows 1 ⟨8#u64,0x200000016#u64,(-4)#i64⟩ (effect I 1) := by
+theorem borrowed_load : Steps.Handled M D I lookups bald relas before (fun _ => True) rows 1 ⟨8#u64,0x200000016#u64,(-4)#i64⟩ (effect I 1) := by
   have := load.handled (M := M) (D := D) (I := I) (relas := relas) (rs := rows) (j := 1) steady.toWhole rfl rfl fun i is => table i _ (by rw [is]; rfl)
   rw [ranks 1 (by decide)] at this; exact this
-theorem borrowed_general : Steps.Handled M D I lookups bald relas before () rows 2 ⟨16#u64,0x200000013#u64,(-4)#i64⟩ (effect I 2) := by
+theorem borrowed_general : Steps.Handled M D I lookups bald relas before (fun _ => True) rows 2 ⟨16#u64,0x200000013#u64,(-4)#i64⟩ (effect I 2) := by
   have := general.handled (M := M) (D := D) (I := I) (relas := relas) steady.toWhole rfl src rfl fun i is => table i _ (by rw [is]; rfl)
   rw [ranks 2 (by decide)] at this; exact this
-theorem borrowed_descriptor : Steps.Handled M D I lookups bald relas before () rows 4 ⟨31#u64,0x200000022#u64,(-4)#i64⟩ (effect I 4) := by
+theorem borrowed_descriptor : Steps.Handled M D I lookups bald relas before (fun _ => True) rows 4 ⟨31#u64,0x200000022#u64,(-4)#i64⟩ (effect I 4) := by
   have := descriptor.handled (M := M) (D := D) (I := I) (relas := relas) (rs := rows) (j := 4) steady.toWhole rfl src rfl fun i is => table i _ (by rw [is]; rfl)
   rw [ranks 4 (by decide)] at this; exact this
 
-theorem each (j : Nat) (r) (at_ : rows[j]? = some r) (alone : Steps.behind rows (effect I) j = false) : Apply.Quiet bald r before.length ∧ Steps.loud r = false ∨ Steps.Handled M D I lookups bald relas before () rows j r (effect I j) := by
+theorem each (j : Nat) (r) (at_ : rows[j]? = some r) (alone : Steps.behind rows (effect I) j = false) : Apply.Quiet bald r before.length ∧ Steps.loud r = false ∨ Steps.Handled M D I lookups bald relas before (fun _ => True) rows j r (effect I j) := by
   match j with
   | 0 => cases at_; exact .inr (borrowed_call M D I)
   | 1 => cases at_; exact .inr (borrowed_load M D I)
@@ -261,7 +265,7 @@ theorem general_bytes {u : List Std.U8} (holds : (effect I 2).holds u) : ((u.dro
   obtain ⟨t,_,_,same,s,_,size,_,run⟩ := holds
   have wide : s.val.length = 48 := size.trans long
   obtain ⟨t',run',is⟩ := Apply.general_dynamic_slot I s paired general.through general.word rfl (f := pair_) (c := ⟨8,[2,4],2^64-4⟩) (by rw [show paired.src.val = before from was]; decide +kernel)
-    (by rw [show paired.src.val = before from was]; decide) (by rw [wide]; decide) (by decide) general.fits
+    (by rw [show paired.src.val = before from was]; decide) (by rw [wide]; decide) (by decide) (general.fits.mp rfl)
   cases ParseRun.same (run.symm.trans run')
   rw [← Steps.window same (lo := 12) (k := 16) (by decide) (by decide),is,show paired.place.val = _ from place _ _ _ _ _ _ (by decide)]
   exact (ThreadWritten.taken (f := ThreadRelax.loading pair_) (off := 16) (k := 12) (by decide) (by rw [wide]; decide) ⟨by decide,by intro k e; cases e; decide,by decide⟩ rfl).trans (by decide +kernel)
@@ -277,7 +281,7 @@ theorem descriptor_bytes {u : List Std.U8} (holds : (effect I 4).holds u) : ((u.
     have := Apply.descriptor_scan (n := 34) (src := described.src) (at_ := described.rela.r_offset) (.inl rfl) (f := number) (by rw [show described.src.val = before from was]; decide +kernel)
       (by rw [show described.src.val = before from was]; decide)
     exact (by simpa only [which] using this : bald_reloc_scan.tlsdesc_relaxable described.src described.rela.r_offset (described.rtype = bald_elf_types.R_X86_64_CODE_4_GOTPC32_TLSDESC) false = ok true)
-  obtain ⟨t',run',is⟩ := Apply.descriptor_slot I s described descriptor.through descriptor.word scan (by decide) (by rw [wide]; decide) descriptor.fits
+  obtain ⟨t',run',is⟩ := Apply.descriptor_slot I s described descriptor.through descriptor.word scan (by decide) (by rw [wide]; decide) (descriptor.fits.mp rfl)
   cases ParseRun.same (run.symm.trans run')
   rw [show described.place.val = _ from place _ _ _ _ _ _ (by decide)] at is
   change t.val = (s.val.setSlice! 29 (Apply.codes [0x8b])).setSlice! 31 _ at is
@@ -334,7 +338,7 @@ theorem borrowed_right : ∃ (c : Case) (u : Slice Std.U8), File.open c.bytes no
     run M D I lookups bald () section_ relas 0#usize 6#usize = ok (.Ok false,(),u) ∧ u.val.map (·.val) = BorrowedProgram.loaded ∧ c.holds 0 0x170 = true := by
   obtain ⟨f,opened,own,facts⟩ := BorrowedProgram.opens
   have there_ := BorrowedProgram.there own facts
-  obtain ⟨u,run,size,fields,rest,right⟩ := Steps.program_section (M := M) (D := D) (I := I) (look := lookups) (S := bald) (l := ()) (rs := rows) (effect := effect I) (first := 0#usize) (stop := 6#usize) rfl rfl table
+  obtain ⟨_,u,_,run,size,fields,rest,right⟩ := Steps.program_section (ready := trivial) (M := M) (D := D) (I := I) (look := lookups) (S := bald) (l := ()) (rs := rows) (effect := effect I) (first := 0#usize) (stop := 6#usize) rfl rfl table
     (each M D I) (fun j j' r r' a b _ _ _ _ ne q => by
       have := apart I j (List.getElem?_eq_some_iff.mp a).1 j' (List.getElem?_eq_some_iff.mp b).1 ne
       unfold Steps.Outside; omega) section_ (by unfold Apply.Roomy; rw [was,long]; scalar_tac) was
@@ -382,12 +386,12 @@ theorem borrowed_right : ∃ (c : Case) (u : Slice Std.U8), File.open c.bytes no
   have moving : ¬(BorrowedProgram.case f).view.kind = 2 := by rw [there_.kind]; decide
   have mobile {k : Key} {l i : Nat} (at_ : (BorrowedProgram.case f).place k = .shared l i) : (BorrowedProgram.case f).immobile k = false := by unfold Case.immobile; simp [at_]
   -- Bald has no address for any symbol, but an entry of the PLT for `f`.
-  have few_ {n : Std.U32} {w : Std.U64} (h : Steps.Valued lookups () bald n w) : w = 0#u64 := by
+  have few_ {n : Std.U32} {w : Std.U64} (h : Steps.Valued lookups (fun _ => True) bald n w) : w = 0#u64 := by
     have value := h.value
     rw [show bald.values.val = values from Slice.from_val _ _] at value
     have all : ∀ k < 4, values[k]? = some 0#u64 := by decide
     exact (Option.some.inj ((all _ (List.getElem?_eq_some_iff.mp value).1).symm.trans value)).symm
-  have not_f {n : Std.U32} {w : Std.U64} (h : Steps.Valued lookups () bald n w) (num : n.val = 1) : False := by
+  have not_f {n : Std.U32} {w : Std.U64} (h : Steps.Valued lookups (fun _ => True) bald n w) (num : n.val = 1) : False := by
     obtain rfl : n = 1#u32 := UScalar.eq_of_val_eq num
     have := (h.empty (few_ h)).weak 4#u32
     rw [weak_is (by decide)] at this
@@ -400,6 +404,7 @@ theorem borrowed_right : ∃ (c : Case) (u : Slice Std.U8), File.open c.bytes no
       moves := fun r mem which => ?_, calls := fun r mem four => ?_, thread := fun ⟨_,_,valued,some_,_⟩ => absurd (few_ valued) some_, inside := fun n w valued some_ _ _ => absurd (few_ valued) some_
       block := fun n w valued named => ?_, within := fun used => absurd used (by decide +kernel)
       words := fun n a _ ⟨r,mem,_,used⟩ => absurd (⟨r,mem,used⟩ : ∃ r ∈ rows, [9,41,42,43].contains (Steps.row r).code = true) (by decide +kernel), threads := fun n a word used => ?_
+      fragments := fun _ _ _ _ _ frag => absurd (frag.found () trivial).choose_spec.2 (by simp [lookups])
       filled := fun _ _ _ _ ⟨_,no,_⟩ => absurd no (by decide), sent := fun no => absurd no (by decide)
       entry := fun n a library some_ used => ?_, named := fun n a library used => ?_, together := fun _ _ _ b ⟨_,_,_,_,_,_,_,_,is⟩ => is.symm
       call := fun j r r' at_ two next => ?_ }⟩
@@ -469,9 +474,23 @@ theorem borrowed_right : ∃ (c : Case) (u : Slice Std.U8), File.open c.bytes no
   · have callee : ∀ j < 6, ∀ r ∈ rows[j]?, Steps.pairs (Steps.row r).code = true → ∀ r' ∈ rows[j+1]?, (Steps.row r').symbol = 3 := by decide +kernel
     rw [callee j (List.getElem?_eq_some_iff.mp at_).1 r at_ two r' next]; exact name_g
 
+/-- The assumptions for fields whose value may not fit hold together, too. -/
+theorem borrowed_call_decided (M D : Bool) : Steps.Decided M D lookups bald relas before (fun _ => True) rows 0 rows[0] (Steps.Plainfield.effect bald before (Steps.rank rows 0) ⟨1#u64,0x100000004#u64,(-4)#i64⟩ 4#u32 1#u32 1#usize 0x168#u64 (.whole .branch 4 .signed)) :=
+  call.decided speaks steady rfl rfl fun i is => table i _ (by rw [is]; rfl)
+theorem borrowed_load_decided (M D : Bool) : Steps.Decided M D lookups bald relas before (fun _ => True) rows 1 rows[1] (Steps.Loaded.effect bald before (Steps.rank rows 1) ⟨8#u64,0x200000016#u64,(-4)#i64⟩ 22#u32 2#u32 8#usize 0#u64 0x1218) :=
+  load.decided speaks steady.toWhole rfl rfl fun i is => table i _ (by rw [is]; rfl)
+theorem borrowed_general_decided (M D : Bool) : Steps.Decided M D lookups bald relas before (fun _ => True) rows 2 rows[2] (Steps.General.effect false bald before (Steps.rank rows 2) ⟨16#u64,0x200000013#u64,(-4)#i64⟩ 19#u32 2#u32 16#usize 0#u64 pair_) :=
+  general.decided speaks steady.toWhole rfl src rfl fun i is => table i _ (by rw [is]; rfl)
+theorem borrowed_descriptor_decided (M D : Bool) : Steps.Decided M D lookups bald relas before (fun _ => True) rows 4 rows[4] (Steps.Descriptor.effect false bald before (Steps.rank rows 4) ⟨31#u64,0x200000022#u64,(-4)#i64⟩ 34#u32 2#u32 31#usize 0#u64 number) :=
+  descriptor.decided speaks steady.toWhole rfl src rfl fun i is => table i _ (by rw [is]; rfl)
+
 #print axioms borrowed_call
 #print axioms borrowed_load
 #print axioms borrowed_general
 #print axioms borrowed_descriptor
 #print axioms borrowed_right
+#print axioms borrowed_call_decided
+#print axioms borrowed_load_decided
+#print axioms borrowed_general_decided
+#print axioms borrowed_descriptor_decided
 end BorrowedExample

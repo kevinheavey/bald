@@ -32,7 +32,22 @@ theorem reaches {x base : Std.U64} (h : FrameHeader.Near x base) (low : x.val < 
     simp only [Bool.and_eq_true,decide_eq_true_eq] at fits
     exact fits
 
-/-- The link as the writer gets it, whatever its kind. -/
+/-- The link as the writer gets it, whatever its kind, for a file with any contents. -/
+structure Fits (par : bald_par.Par) (cache : bald_input_cache_state.CacheRecorder (σ := σ)) (out : Image) (files : Slice (bald_input_types.ObjectFile (σ := σ)))
+    (layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)) (osec hdr : bald_layout_merge_types.OutputSection (σ := σ))
+    (c : _root_.bald_output_eh_record.FragContext (σ := τ)) : Prop where
+  room : Space out layout osec hdr
+  /-- The link is not an incremental one. -/
+  alone : ∃ r, bald_input_cache_state.CacheRecorder.read cache = ok r ∧ bald_input_cache_state.incremental_enabled r = ok false
+  same : Same par { files, layout, osec, recording := false } c
+  sorts : Sorts (σ := σ) par
+  linked : FrameRender.Linked τ
+  shared : FrameThreads.Shared τ
+  plain : c.recording = false ∧ c.layout.arch = .X86_64
+  whole : FrameThreads.Whole c.layout.eh
+  apart : place osec+osec.size.val ≤ place hdr ∨ place hdr+(12+8*layout.eh.fde_count.val) ≤ place osec
+
+/-- The same with a section that is still blank. -/
 structure Given (par : bald_par.Par) (cache : bald_input_cache_state.CacheRecorder (σ := σ)) (out : Image) (files : Slice (bald_input_types.ObjectFile (σ := σ)))
     (layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)) (osec hdr : bald_layout_merge_types.OutputSection (σ := σ))
     (c : _root_.bald_output_eh_record.FragContext (σ := τ)) : Prop where
@@ -47,6 +62,12 @@ structure Given (par : bald_par.Par) (cache : bald_input_cache_state.CacheRecord
   whole : FrameThreads.Whole c.layout.eh
   apart : place osec+osec.size.val ≤ place hdr ∨ place hdr+(12+8*layout.eh.fde_count.val) ≤ place osec
   zero : ∀ i < layout.eh.size.val, (bytes out)[place osec+layout.eh.base.val+i]? = some 0#u8
+
+theorem Given.fits {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecorder (σ := σ)} {out : Image} {files : Slice (bald_input_types.ObjectFile (σ := σ))}
+    {layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)} {osec hdr : bald_layout_merge_types.OutputSection (σ := σ)} {c : _root_.bald_output_eh_record.FragContext (σ := τ)}
+    (h : Given par cache out files layout osec hdr c) : Fits par cache out files layout osec hdr c :=
+  ⟨h.room,h.alone,h.same,h.sorts,h.linked,h.shared,h.plain,h.whole,h.apart⟩
+
 
 /-- What Bald's own records for the PLT are to be, as fragments behind those of the inputs. A link without a PLT has none. -/
 structure Own (layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)) (osec : bald_layout_merge_types.OutputSection (σ := σ)) (frags own : List Frag)
@@ -102,6 +123,12 @@ theorem inside_of {size : Nat} {frags : List Frag} (fits : FrameRuns.Fits size 0
       · exact ih fits.2.2 f m
   exact go fits f m
 
+/-- The file `b` has the bytes of `image` in the section and in its search table. Other writers can change the rest. -/
+def Has (b : ByteArray) (image : List Std.U8) (at_ size hdr rows : Nat) : Prop :=
+  ∀ k x, (at_ ≤ k ∧ k < at_+size) ∨ (hdr ≤ k ∧ k < hdr+(12+8*rows)) → image[k]? = some x → Relr.Elf.bytes b k = x.val
+
+theorem has {b : ByteArray} {image : List Std.U8} (file : IsFile b image) (at_ size hdr rows : Nat) : Has b image at_ size hdr rows := fun k x _ => file k x
+
 /-- **The section and its table after `write_eh_frame`.** The bytes of the file outside both stay. -/
 theorem body_written {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecorder (σ := σ)} {preserve : Bool} {out image : Image}
     {files : Slice (bald_input_types.ObjectFile (σ := σ))} {layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)}
@@ -113,7 +140,7 @@ theorem body_written {par : bald_par.Par} {cache : bald_input_cache_state.CacheR
     ∃ (body : List Std.U8) (table : Rows), body.length = layout.eh.size.val ∧ (∀ i x, body[i]? = some x → (bytes image)[place osec+layout.eh.base.val+i]? = some x) ∧
       (∀ f ∈ c.layout.eh.frags.val ++ own, S f ((body.drop f.out_off.val).take f.len.val)) ∧ (∀ k < layout.eh.size.val, Free (c.layout.eh.frags.val ++ own) k → body[k]? = some 0#u8) ∧
       table.Perm ((c.layout.eh.frags.val ++ own).flatMap new) ∧ table.Pairwise (fun a b => a.1.val < b.1.val) ∧
-      (∀ b, IsFile b (bytes image) → SystemLink.Unwind.Tabled b (place hdr) hdr.addr.val (osec.addr.val+layout.eh.base.val) (numbers table)) ∧
+      (∀ b, Has b (bytes image) (place osec+layout.eh.base.val) layout.eh.size.val (place hdr) layout.eh.fde_count.val → SystemLink.Unwind.Tabled b (place hdr) hdr.addr.val (osec.addr.val+layout.eh.base.val) (numbers table)) ∧
       (bytes image).length = (bytes out).length ∧
       ∀ i, (i < place osec+layout.eh.base.val ∨ place osec+layout.eh.base.val+layout.eh.size.val ≤ i) → (i < place hdr ∨ place hdr+(12+8*layout.eh.fde_count.val) ≤ i) →
         (bytes image)[i]? = (bytes out)[i]? := by
@@ -204,12 +231,36 @@ theorem body_written {par : bald_par.Par} {cache : bald_input_cache_state.CacheR
     rcases others k (by omega) (fun f m => free f (List.mem_append_left _ m)) with h | h
     · rw [h,had k lt]; exact zero k lt
     · exact h
-  · have := tabled b (place hdr) fun i x h => file _ _ (inIndex i x h)
+  · have := tabled b (place hdr) fun i x h => file _ _ (.inr (by have := (List.getElem?_eq_some_iff.mp h).1; omega)) (inIndex i x h)
     rw [frames_] at this
     have same_ : FrameTable.rows table.deref = numbers table.val := by unfold FrameTable.rows numbers; rw [table_]
     rwa [same_] at this
   · rw [outside i (by omega) (by omega),elsewhere i (fun g mg => by have := owned.inside g mg; omega),start,FrameSections.stored_at _ _ _ _ (by omega),
       ite_eq_right (by omega)]
 
+/-- **What the file has after the writer**, for the claim: the bytes of the section, whatever its records are to be, and its search table at `at_` if the link has one. -/
+def Left (cs : SystemLink.Meaning.Case) (layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)) (osec : bald_layout_merge_types.OutputSection (σ := σ))
+    (c : _root_.bald_output_eh_record.FragContext (σ := τ)) (hdr at_ : Nat) : Prop :=
+  ∀ {S : Frag → List Std.U8 → Prop} {new : Frag → Rows} {wrong : Frag → Prop} {own : List Frag}, Asked layout c own S new wrong → Own layout osec c.layout.eh.frags.val own S new →
+    osec.addr.val+layout.eh.base.val < 2^63 → (∀ r ∈ (c.layout.eh.frags.val ++ own).flatMap new, r.1.val < 2^63 ∧ r.2.val < 2^63) →
+    ∃ body : List Std.U8, body.length = layout.eh.size.val ∧ (∀ i x, body[i]? = some x → Relr.Elf.bytes cs.bytes (place osec+layout.eh.base.val+i) = x.val) ∧
+      (∀ f ∈ c.layout.eh.frags.val ++ own, S f ((body.drop f.out_off.val).take f.len.val)) ∧ (∀ k < layout.eh.size.val, Free (c.layout.eh.frags.val ++ own) k → body[k]? = some 0#u8) ∧
+      (cs.options.frameHeader = true → ∃ table : Rows, table.Perm ((c.layout.eh.frags.val ++ own).flatMap new) ∧ table.Pairwise (fun a b => a.1.val < b.1.val) ∧
+        SystemLink.Unwind.Tabled cs.bytes at_ hdr (osec.addr.val+layout.eh.base.val) (numbers table))
+
+/-- `write_eh_frame` leaves this with a search table. -/
+theorem left {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecorder (σ := σ)} {preserve : Bool} {out image : Image}
+    {files : Slice (bald_input_types.ObjectFile (σ := σ))} {layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)}
+    {osec hdr : bald_layout_merge_types.OutputSection (σ := σ)} {c : _root_.bald_output_eh_record.FragContext (σ := τ)}
+    (given : Given par cache out files layout osec hdr c) (low : hdr.addr.val+4 < 2^63) (ran : write_eh_frame par cache preserve out files layout = ok (.Ok (),image))
+    {cs : SystemLink.Meaning.Case} (file : Has cs.bytes (bytes image) (place osec+layout.eh.base.val) layout.eh.size.val (place hdr) layout.eh.fde_count.val) :
+    Left cs layout osec c hdr.addr.val (place hdr) := by
+  intro S new wrong own asked owned base rows
+  obtain ⟨body,table,size,holds,each,zeros,perm,strict,tabled,_,_⟩ := body_written given asked owned ⟨base,low,rows⟩ ran
+  refine ⟨body,size,fun i x h => file _ _ (.inl ?_) (holds i x h),each,zeros,fun _ => ⟨table,perm,strict,tabled _ file⟩⟩
+  have := (List.getElem?_eq_some_iff.mp h).1
+  omega
+
+#print axioms left
 #print axioms body_written
 end FrameBody

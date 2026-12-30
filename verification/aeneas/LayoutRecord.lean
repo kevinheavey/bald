@@ -1,10 +1,10 @@
-import LayoutDynSections
+import LayoutBuildOptions
 import ParseRun
 
 /-! The record that layout makes for the dynamic section: where its flags come from, and that the names stay those that were chosen. -/
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
-open Aeneas Aeneas.Std Result ControlFlow bald_layout_dyn_sections ParseRun
+open Aeneas Aeneas.Std Result ControlFlow bald_layout_build_options bald_layout_dyn_sections ParseRun
 namespace LayoutRecord
 variable {σ : Type} [Foreign σ] [Calls σ]
 
@@ -82,7 +82,23 @@ theorem counted' {relative unpackable packable packed left : Std.U64} {c : Bool}
   · exact .inl (UScalar.eq_of_val_eq (by rw [U64.wrapping_sub_val_eq]; scalar_tac))
   · exact .inr (UScalar.eq_of_val_eq (by rw [U64.wrapping_sub_val_eq,U64.wrapping_sub_val_eq]; scalar_tac))
 
-theorem about {A : Type} {m : Result A} {w : A} (P : A → Prop) (h : m = ok w) (all : ∀ x, m = ok x → P x) : P w := all _ h
+/-- One bit, or none. -/
+theorem one_bit {b : Bool} {on text : Std.U64} (h : on * bald_elf_types.DF_TEXTREL = ok text) (is : lift (core.convert.num.FromU64Bool.from b) = ok on) :
+    text.val = 0 ∨ text.val = 4 := by
+  cases Result.ok_injective is
+  unfold bald_elf_types.DF_TEXTREL at h
+  cases b <;> cases Result.ok_injective h
+  · exact .inl rfl
+  · exact .inr rfl
+theorem one_bit' {b : Bool} {on text : Std.U64} (h : lift (Std.U64.wrapping_mul on bald_elf_types.DF_TEXTREL) = ok text)
+    (is : lift (core.convert.num.FromU64Bool.from b) = ok on) : text.val = 0 ∨ text.val = 4 := by
+  cases Result.ok_injective is
+  unfold bald_elf_types.DF_TEXTREL at h
+  cases b <;> cases Result.ok_injective h
+  · exact .inl rfl
+  · exact .inr rfl
+
+theorem about {A B : Type} {m : Result A} {w : A} (P : B → A → Prop) (b : B) (h : m = ok w) (all : ∀ x, m = ok x → P b x) : P b w := all _ h
 
 theorem flagged {got shared pie lld symbolic asked alone now} {arch a : bald_elf_types.Arch} {flags text old modern : Std.U64} {w}
     (run : bald_layout_dyn_init.configure_dynamic_flags got (shared,pie,lld,a) now symbolic old modern = ok w) (same : a = arch)
@@ -95,10 +111,10 @@ theorem flagged {got shared pie lld symbolic asked alone now} {arch a : bald_elf
 
 set_option maxHeartbeats 1000000 in
 /-- **What layout records.** Its flags are those of `configure_dynamic_flags` for the bits that the command asked for. The loader also binds at once if the relocations of the PLT
-are all for indirect functions. `text` is the bit for relocations in read-only sections. -/
+are all for indirect functions, which happens only without a PLT. `text` is the bit for relocations in read-only sections. -/
 theorem recorded {metadata outsecs outsecs' resolution got got' iplt plan opts} {info : bald_layout_types.DynInfo} {n : Std.U64}
     (run : configure_dynamic_sections metadata outsecs resolution got iplt plan opts = ok (.Ok (info,n),outsecs',got')) :
-    ∃ alone text, (alone = true → plan.ifunc.in_jmprel = true) ∧
+    ∃ alone text, (alone = true → plan.ifunc.in_jmprel = true ∧ ∀ entries, info.layout.plt ≠ .Entries entries) ∧ (text.val = 0 ∨ text.val = 4) ∧
       bald_layout_dyn_init.configure_dynamic_flags got' (opts.shared,opts.pie,opts.policy.lld_exports,opts.arch) (opts.policy.now || alone) opts.symbolic
         (opts.policy.dt_flags ||| text) opts.policy.dt_flags_1 = ok (info.layout.dt_flags,info.layout.dt_flags_1) ∧
       info.layout.gnu_flags_1 = opts.policy.gnu_flags_1 ∧ Names metadata info.metadata ∧
@@ -116,24 +132,27 @@ theorem recorded {metadata outsecs outsecs' resolution got got' iplt plan opts} 
       cases no
   repeat go run
   have alone_ := ‹(if plan.ifunc.in_jmprel = true then _ else ok (opts.arch,false)) = ok _›
-  have same := about (fun w => w.1 = opts.arch ∧ (w.2 = true → plan.ifunc.in_jmprel = true)) alone_ (by
+  have same := about (fun (sections : Option bald_layout_types.PltSections) w => w.1 = opts.arch ∧
+      (w.2 = true → plan.ifunc.in_jmprel = true ∧ core.option.Option.is_none sections = true)) _ alone_ (by
     clear * -
     intro w alone_
     split at alone_
     · next yes =>
-      refine ⟨?_,fun _ => yes⟩
-      clear * - alone_
       dsimp only at alone_
       split at alone_
       · split at alone_
-        · obtain ⟨b,_,alone_⟩ := bind_ok.mp alone_
+        · next none_ =>
+          obtain ⟨b,_,alone_⟩ := bind_ok.mp alone_
           obtain ⟨w,pick,alone_⟩ := bind_ok.mp alone_
           rw [← Result.ok_injective alone_]
+          refine ⟨?_,fun _ => ⟨yes,none_⟩⟩
           split at pick
           · rw [← Result.ok_injective pick]
           · split at pick <;> next h => rw [← Result.ok_injective pick,h]
         · rw [← Result.ok_injective alone_]
+          exact ⟨rfl,nofun⟩
       · rw [← Result.ok_injective alone_]
+        exact ⟨rfl,nofun⟩
     · rw [← Result.ok_injective alone_]
       exact ⟨rfl,nofun⟩)
   have key := flagged ‹bald_layout_dyn_init.configure_dynamic_flags _ _ _ _ _ _ = ok _› same.1 ‹(if opts.policy.now = true then ok true else ok _) = ok _›
@@ -144,12 +163,19 @@ theorem recorded {metadata outsecs outsecs' resolution got got' iplt plan opts} 
     | have left_ := counted ‹plan.counts.relative - plan.counts.relative_unpackable = ok _› ‹(if _ = true then ok _ else ok 0#u64) = ok _› ‹plan.counts.relative - _ = ok _›
     | have left_ := counted' ‹lift (Std.U64.wrapping_sub plan.counts.relative plan.counts.relative_unpackable) = ok _› ‹(if _ = true then ok _ else ok 0#u64) = ok _›
         ‹lift (Std.U64.wrapping_sub plan.counts.relative _) = ok _›
+  first
+    | have word := one_bit ‹_ * bald_elf_types.DF_TEXTREL = ok _› ‹lift (core.convert.num.FromU64Bool.from _) = ok _›
+    | have word := one_bit' ‹lift (Std.U64.wrapping_mul _ bald_elf_types.DF_TEXTREL) = ok _› ‹lift (core.convert.num.FromU64Bool.from _) = ok _›
   dsimp only at run
   split at run <;> repeat go run
   all_goals
     split at run
-    · split at run <;> cases Result.ok_injective run <;> exact ⟨_,_,onlyIf,key,rfl,names,left_⟩
-    · cases Result.ok_injective run
-      exact ⟨_,_,onlyIf,key,rfl,names,left_⟩
+    · split at run <;> cases Result.ok_injective run <;> exact ⟨_,_,fun yes => ⟨(onlyIf yes).1,nofun⟩,word,key,rfl,names,left_⟩
+    · next there =>
+      cases Result.ok_injective run
+      refine ⟨_,_,fun yes => ?_,word,key,rfl,names,left_⟩
+      have no := (onlyIf yes).2
+      rw [there] at no
+      cases no
 #print axioms recorded
 end LayoutRecord

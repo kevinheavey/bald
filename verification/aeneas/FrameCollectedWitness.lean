@@ -1,4 +1,5 @@
 import FrameWitness
+import FrameCollected
 import FrameObject
 
 /-! The hypotheses of `FrameCollected.reference_records` can hold together for a real object file, about the crates that `bald-eh-frame` calls included. -/

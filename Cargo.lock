@@ -6399,11 +6399,13 @@ version = "3.0.0"
 dependencies = [
  "bald-fast-relink-plan",
  "bald-input-cache-io",
+ "bald-input-cache-patch",
  "bald-input-fingerprint",
  "bald-input-generation-note",
  "bald-input-name",
  "bald-par",
  "rustc-hash",
+ "tempfile",
 ]
 
 [[package]]

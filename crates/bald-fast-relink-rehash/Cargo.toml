@@ -17,5 +17,9 @@ bald-input-name.workspace = true
 bald-par.workspace = true
 rustc-hash.workspace = true
 
+[dev-dependencies]
+bald-input-cache-patch.workspace = true
+tempfile.workspace = true
+
 [lints]
 workspace = true

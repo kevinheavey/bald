@@ -1,3 +1,4 @@
+import ApplyRefuse
 import SectionRecords
 import SectionWords
 import SectionThreads
@@ -15,13 +16,17 @@ open Aeneas Aeneas.Std Result bald_output_apply_x86_64_section bald_output_apply
 namespace SectionExample
 open SystemLink SystemLink.Meaning FieldsExample
 
-/-- Foreign values without content. No section lost bytes. -/
+/-- Foreign values without content. No section lost bytes, and errors have a text. -/
 inductive Bare
 instance : Foreign Bare := by constructor <;> exact Unit
 instance : ForeignCalls Bare := by
   constructor
   foreign_fn bald_layout_placement.Deletions.is_empty => fun _ => ok true
+  foreign_fn bald_output_apply_x86_64_errors.located_reloc_err => fun _ _ _ _ _ _ => ok ()
+  foreign_fn bald_output_apply_errors.reloc_err => fun _ _ _ _ => ok ()
   all_goals intros; exact fail .panic
+
+theorem speaks : Apply.Speaks Bare := ⟨fun _ _ _ _ _ _ => ⟨(),rfl⟩,fun _ _ _ _ => ⟨(),rfl⟩⟩
 
 def before : List Std.U8 := [0xc3#u8,0x90#u8,0x90#u8,0x90#u8, 0xe8#u8,0#u8,0#u8,0#u8,0#u8, 0x48#u8,0x8b#u8,0x05#u8,0#u8,0#u8,0#u8,0#u8, 0x48#u8,0x8b#u8,0x05#u8,0#u8,0#u8,0#u8,0#u8,
   0xc3#u8, 0x90#u8,0x90#u8,0x90#u8,0x90#u8,0x90#u8,0x90#u8,0x90#u8,0x90#u8]
