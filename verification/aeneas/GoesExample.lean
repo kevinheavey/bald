@@ -69,14 +69,14 @@ def call : Apply.Known := ⟨⟨1#u64,0x100000004#u64,(-4)#i64⟩,4#u32,1#u32,1#
 theorem same : bald.values.val.length = bald.symbol_flags.val.length := by simp [bald,Slice.from_val]
 
 theorem call_step (I : Bool) : Steps.Step false false I SectionExample.lookups bald relas before 0#usize 1#usize () () ⟨0,false,(1,4),Steps.Field call 0 before⟩ := by
-  have first : Apply.Record bald call.rela call.type call.symbol call.offset := SectionExample.record_of rfl (by decide) (by decide)
+  have first : Apply.Record bald call.rela call.type call.symbol call.offset := Steps.record_of rfl (by decide) (by decide)
   have symbol : Apply.At (0x1030#i64 : Std.I64) there.symbol := by simp [Apply.At,Apply.Is,there]
   exact Steps.goes_step (x := call) 0 (row_at 0#usize (by decide)) same rfl ((imported first (by simp [call,bald_elf_types.R_X86_64_NONE])).taken (by simp [call,bald_elf_types.R_X86_64_64,bald_elf_types.R_X86_64_32]))
     (fun s _ _ => Apply.fixed_finds s _ there ⟨rfl,rfl,rfl,rfl,rfl,rfl,by change ¬(0x1030#i64 : Std.I64) = 0#i64; decide,Apply.named_symbol ..⟩ symbol rfl (by simp [Apply.At,Apply.Is,Apply.input,bald,layout,there]) (by decide))
-    (SectionExample.place_of rfl ..) (by decide +kernel) rfl (by decide) (by decide)
+    (Steps.place_of rfl ..) (by decide +kernel) rfl (by decide) (by decide)
 
 theorem word_step (I : Bool) : Steps.Step false false I SectionExample.lookups bald relas before 1#usize 2#usize () () ⟨1,false,(8,8),fun _ => True⟩ := by
-  have second : Apply.Record bald ⟨8#u64,0x100000001#u64,0#i64⟩ bald_elf_types.R_X86_64_64 1#u32 8#usize := SectionExample.record_of rfl (by decide +kernel) (by decide)
+  have second : Apply.Record bald ⟨8#u64,0x100000001#u64,0#i64⟩ bald_elf_types.R_X86_64_64 1#u32 8#usize := Steps.record_of rfl (by decide +kernel) (by decide)
   exact Steps.pointer_step (row_at 1#usize (by decide)) same ((imported second (by simp [bald_elf_types.R_X86_64_64,bald_elf_types.R_X86_64_NONE])).taken (fun _ => by simp [bald_elf_types.R_X86_64_64])) ⟨false,by
     simp only [bald_output_apply_types.RelocationLayout.applied_symbolic_word,show bald.layout.unapplied = none from rfl,core.option.Option.is_some_and,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false]⟩ rfl (by decide)
 

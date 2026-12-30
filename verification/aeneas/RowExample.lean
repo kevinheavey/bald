@@ -10,7 +10,7 @@ open SystemLink
 theorem call_row (I d : Bool) : ∃ u : Slice Std.U8, row.Section.row false false I SectionExample.lookups AccessExample.bald () d AccessExample.section_ ⟨46#u64,0x200000023#u64,0#i64⟩ = ok (.Ok false,(),d,u) ∧
     u.val = AccessExample.before.setSlice! 46 (Apply.codes [0x66,0x90]) := by
   have size : AccessExample.section_.val.length = 64 := by rw [AccessExample.was]; exact AccessExample.long
-  have known : Apply.Record AccessExample.bald ⟨46#u64,0x200000023#u64,0#i64⟩ 35#u32 2#u32 46#usize := SectionExample.record_of rfl (by decide) (by decide)
+  have known : Apply.Record AccessExample.bald ⟨46#u64,0x200000023#u64,0#i64⟩ 35#u32 2#u32 46#usize := Steps.record_of rfl (by decide) (by decide)
   have plain : Apply.Plain false SectionExample.lookups () AccessExample.bald ⟨46#u64,0x200000023#u64,0#i64⟩ 35#u32 2#u32 46#usize (UScalar.hcast .I64 0x4000f0#u64) 0#i64 :=
     Apply.settled_plain false AccessExample.settled known (by simp [bald_elf_types.R_X86_64_NONE]) (by rw [show AccessExample.bald.values.val = AccessExample.values from Slice.from_val _ _]; rfl) (by decide) rfl
       (f := bald_input_types.symbol_flags.TLS) (by rw [show AccessExample.bald.symbol_flags.val = AccessExample.flags from Slice.from_val _ _]; rfl) (by decide +kernel) (by decide +kernel)

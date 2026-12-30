@@ -97,7 +97,7 @@ theorem no_slot (r : bald_elf_abi.Rela) (t : Std.U32) (k : Std.Usize) (a : Std.I
 theorem site {s : Slice Std.U8} {n : Nat} (size : s.val.length = 64) (code : AccessProgram.code.relocs[n]!.code = t.val) (addend : AccessProgram.code.relocs[n]!.addend = a.val)
     (offset : AccessProgram.code.relocs[n]!.offset = k.val) (flat : r.r_offset.val = k.val) (room : k.val+4 ≤ 64) : ThreadWritten.Site s (Apply.input bald r t y k v a) 0x4000b0 AccessProgram.code AccessProgram.code.relocs[n]! := by
   have src : (Apply.input bald r t y k v a).src.val = before := was
-  refine { code := code, addend := addend, offset := offset, same := flat, size := by rw [src]; decide, data := ?_, place := by rw [offset]; exact SectionExample.place_of rfl .., room := by rw [size]; exact room }
+  refine { code := code, addend := addend, offset := offset, same := flat, size := by rw [src]; decide, data := ?_, place := by rw [offset]; exact Steps.place_of rfl .., room := by rw [size]; exact room }
   have all : ∀ k < 64, some (Relr.Elf.bytes AccessProgram.code.data k) = (before.map (·.val))[k]? := by decide +kernel
   intro k h
   have lt : k < 64 := by have := h; rw [src] at this; exact this.trans_eq long
@@ -193,22 +193,22 @@ theorem stored_rest {l : List Std.U8} {a q : Nat} {x : List Nat} (out : Steps.Ou
   rw [Apply.edited,ite_eq_right (by unfold Steps.Outside at out; dsimp only at out; simp only [Apply.codes,List.length_map]; omega)]
 
 theorem pair_step (I : Bool) : Steps.Step false false I lookups bald relas before 0#usize 2#usize () () ⟨0,true,(4,16),Pair I⟩ := by
-  have known : Apply.Record bald ⟨8#u64,0x200000013#u64,(-4)#i64⟩ 19#u32 2#u32 8#usize := SectionExample.record_of rfl (by decide) (by decide)
+  have known : Apply.Record bald ⟨8#u64,0x200000013#u64,(-4)#i64⟩ 19#u32 2#u32 8#usize := Steps.record_of rfl (by decide) (by decide)
   refine Steps.thread_step (row 0#usize (by decide)) (goes known (by simp [bald_elf_types.R_X86_64_NONE])) (.inl rfl) rfl (by decide) (by decide)
     (fun s big size => (Steps.thread_kind I (i := pair) big (by rw [size]; decide)).1 rfl) fun s _ size same => ?_
   obtain ⟨t,run,is,_⟩ := pair_right I (size.trans long)
   exact ⟨t,run,by rw [is,Steps.replaced_length],fun q out => by rw [is]; exact Steps.replaced_rest (f := smaller) (off := 8) ⟨by decide,by intro k e; cases e; decide,by decide⟩ out⟩
 
 theorem module_step (I : Bool) : Steps.Step false false I lookups bald relas before 2#usize 4#usize () () ⟨2,true,(20,12),Module I⟩ := by
-  have known : Apply.Record bald ⟨23#u64,0x200000014#u64,(-4)#i64⟩ 20#u32 2#u32 23#usize := SectionExample.record_of rfl (by decide) (by decide)
+  have known : Apply.Record bald ⟨23#u64,0x200000014#u64,(-4)#i64⟩ 20#u32 2#u32 23#usize := Steps.record_of rfl (by decide) (by decide)
   refine Steps.thread_step (row 2#usize (by decide)) (goes known (by simp [bald_elf_types.R_X86_64_NONE])) (.inr (.inl rfl)) rfl (by decide) (by decide)
     (fun s big size => (Steps.thread_kind I (i := module) big (by rw [size]; decide)).2.1 rfl) fun s big size same => ?_
   obtain ⟨t,run,is,_⟩ := module_right I (size.trans long) big
   exact ⟨t,run,by rw [is,Apply.edited_length],fun q out => by rw [is]; exact stored_rest out⟩
 
 theorem offset_step (I : Bool) : Steps.Step false false I lookups bald relas before 4#usize 5#usize () () ⟨4,false,(35,4),Steps.Field offset 0 before⟩ := by
-  have known : Apply.Record bald offset.rela offset.type offset.symbol offset.offset := SectionExample.record_of rfl (by decide) (by decide)
-  refine Steps.goes_step (x := offset) 0 (row 4#usize (by decide)) settled.guard rfl (goes known (by simp [offset,bald_elf_types.R_X86_64_NONE])) (fun s _ _ => ?_) (SectionExample.place_of rfl ..) (by decide +kernel) rfl (by decide)
+  have known : Apply.Record bald offset.rela offset.type offset.symbol offset.offset := Steps.record_of rfl (by decide) (by decide)
+  refine Steps.goes_step (x := offset) 0 (row 4#usize (by decide)) settled.guard rfl (goes known (by simp [offset,bald_elf_types.R_X86_64_NONE])) (fun s _ _ => ?_) (Steps.place_of rfl ..) (by decide +kernel) rfl (by decide)
     (by decide)
   have number_ : (UScalar.cast .Usize (1#u32 : Std.U32) : Std.Usize) = 1#usize := SectionExample.number_one
   have base : tls.dtp_base (Apply.input bald offset.rela offset.type offset.symbol offset.offset offset.value offset.addend) = ok (UScalar.hcast .I64 0x4000f8#u64) := by
@@ -230,28 +230,28 @@ theorem offset_step (I : Bool) : Steps.Step false false I lookups bald relas bef
   exact ⟨_,base,Apply.Is.unsigned _,Apply.Is.unsigned _⟩
 
 theorem address_step (I : Bool) : Steps.Step false false I lookups bald relas before 5#usize 6#usize () () ⟨5,false,(39,7),Address I⟩ := by
-  have known : Apply.Record bald ⟨42#u64,0x200000022#u64,(-4)#i64⟩ 34#u32 2#u32 42#usize := SectionExample.record_of rfl (by decide) (by decide)
+  have known : Apply.Record bald ⟨42#u64,0x200000022#u64,(-4)#i64⟩ 34#u32 2#u32 42#usize := Steps.record_of rfl (by decide) (by decide)
   refine Steps.thread_step (row 5#usize (by decide)) (goes known (by simp [bald_elf_types.R_X86_64_NONE])) (.inr (.inr (.inr (.inl rfl)))) rfl (by decide) (by decide)
     (fun s big size => (Steps.thread_kind I (i := address) big (by rw [size]; decide)).2.2.2 (.inl rfl)) fun s _ size same => ?_
   obtain ⟨t,run,is,_⟩ := address_right I (size.trans long) same
   exact ⟨t,run,by rw [is,Steps.replaced_length],fun q out => by rw [is]; exact Steps.replaced_rest (f := number) (off := 42) ⟨by decide,by intro k e; cases e; decide,by decide⟩ out⟩
 
 theorem called_step (I : Bool) : Steps.Step false false I lookups bald relas before 6#usize 7#usize () () ⟨6,false,(46,2),Called I⟩ := by
-  have known : Apply.Record bald ⟨46#u64,0x200000023#u64,0#i64⟩ 35#u32 2#u32 46#usize := SectionExample.record_of rfl (by decide) (by decide)
+  have known : Apply.Record bald ⟨46#u64,0x200000023#u64,0#i64⟩ 35#u32 2#u32 46#usize := Steps.record_of rfl (by decide) (by decide)
   refine Steps.thread_step (row 6#usize (by decide)) (goes known (by simp [bald_elf_types.R_X86_64_NONE])) (.inr (.inr (.inr (.inr (.inl rfl))))) rfl (by decide) (by decide)
     (fun s big size => Steps.call_kind I (i := called) big (by rw [size]; decide) rfl) fun s _ size same => ?_
   obtain ⟨t,run,is,_⟩ := called_right I (size.trans long)
   exact ⟨t,run,by rw [is,Apply.edited_length],fun q out => by rw [is]; exact stored_rest out⟩
 
 theorem base_step (I : Bool) : Steps.Step false false I lookups bald relas before 7#usize 8#usize () () ⟨7,false,(48,7),Base I⟩ := by
-  have known : Apply.Record bald ⟨51#u64,0x300000022#u64,(-4)#i64⟩ 34#u32 3#u32 51#usize := SectionExample.record_of rfl (by decide) (by decide)
+  have known : Apply.Record bald ⟨51#u64,0x300000022#u64,(-4)#i64⟩ 34#u32 3#u32 51#usize := Steps.record_of rfl (by decide) (by decide)
   refine Steps.thread_step (row 7#usize (by decide)) (goes_base known (by simp [bald_elf_types.R_X86_64_NONE])) (.inr (.inr (.inr (.inl rfl)))) rfl (by decide) (by decide)
     (fun s big size => (Steps.thread_kind I (i := base) big (by rw [size]; decide)).2.2.2 (.inl rfl)) fun s _ size same => ?_
   obtain ⟨t,run,is,_⟩ := base_right I (size.trans long) same
   exact ⟨t,run,by rw [is,Steps.replaced_length],fun q out => by rw [is]; exact Steps.replaced_rest (f := number) (off := 51) ⟨by decide,by intro k e; cases e; decide,by decide⟩ out⟩
 
 theorem last_step (I : Bool) : Steps.Step false false I lookups bald relas before 8#usize 9#usize () () ⟨8,false,(55,2),Last I⟩ := by
-  have known : Apply.Record bald ⟨55#u64,0x300000023#u64,0#i64⟩ 35#u32 3#u32 55#usize := SectionExample.record_of rfl (by decide) (by decide)
+  have known : Apply.Record bald ⟨55#u64,0x300000023#u64,0#i64⟩ 35#u32 3#u32 55#usize := Steps.record_of rfl (by decide) (by decide)
   refine Steps.thread_step (row 8#usize (by decide)) (goes_base known (by simp [bald_elf_types.R_X86_64_NONE])) (.inr (.inr (.inr (.inr (.inl rfl))))) rfl (by decide) (by decide)
     (fun s big size => Steps.call_kind I (i := last) big (by rw [size]; decide) rfl) fun s _ size same => ?_
   obtain ⟨t,run,is,_⟩ := last_right I (size.trans long)

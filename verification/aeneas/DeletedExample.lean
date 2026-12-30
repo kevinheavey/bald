@@ -96,8 +96,8 @@ theorem at_ (i : Std.Usize) (h : i.val < 2) : bald_reloc_records.Relocations.at 
 
 /-- **Bald refuses the section.** -/
 theorem open_refused : ∃ e l u, run false false false lookups open_ () code records 0#usize 2#usize = ok (.Err e,l,u) := by
-  have quiet : Apply.Record open_ none_ 0#u32 0#u32 0#usize := SectionExample.record_of rfl (by decide) (by decide)
-  have branch : Apply.Record open_ first 4#u32 1#u32 2#usize := SectionExample.record_of rfl (by decide) (by decide)
+  have quiet : Apply.Record open_ none_ 0#u32 0#u32 0#usize := Steps.record_of rfl (by decide) (by decide)
+  have branch : Apply.Record open_ first 4#u32 1#u32 2#usize := Steps.record_of rfl (by decide) (by decide)
   have size : code.val.length = 12 := by rw [code_]; rfl
   refine Apply.section_deferred (M := false) (look := lookups) (S := open_) (L := Unit) (r := first) (t := 4#u32) (n := 1#u32) (k := 2#usize) false ⟨fun _ _ _ _ _ _ => ⟨(),rfl⟩,fun _ _ _ _ => ⟨(),rfl⟩⟩
     (by simp [open_,values,Slice.from_val]) records 0#usize 2#usize (rs := [none_]) (xs := []) (l := ()) (l' := ()) code (.skip ⟨?_,⟨0#u32,quiet.symbol,.inl rfl⟩,?_,.inl (by decide)⟩ .nil) nofun

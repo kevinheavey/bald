@@ -715,6 +715,14 @@ each other, and [AccessExample](../verification/aeneas/AccessExample.lean) over 
 a descriptor, and the descriptor of the block (`_TLS_MODULE_BASE_`). [GoesExample](../verification/aeneas/GoesExample.lean) has a call through the PLT,
 [LibraryExample](../verification/aeneas/LibraryExample.lean) the accesses of a shared library, and [SlotsExample](../verification/aeneas/SlotsExample.lean) a file with words of the GOT.
 
+**From Bald's tables.** [SectionTable](../verification/aeneas/SectionTable.lean) builds the turns from the relocations as Bald reads them, with records of type 0 and pairs, so `table_right` needs one statement
+for each record. [FieldPlaces](../verification/FieldPlaces.lean) proves for any linker that the address of a symbol in the layout (`Here`) is one that the claim allows, for every kind of plain field.
+By `static_section` in [SectionStatic](../verification/aeneas/SectionStatic.lean), this settles sections of static programs: Bald relocates them, and `Case.holds` accepts them, if the symbols in Bald's table have
+the addresses of the layout, nothing writes to the section when the program starts, and each record is of a kind that [StaticKinds](../verification/aeneas/StaticKinds.lean) has. These are plain fields whose
+values fit, including `R_X86_64_TPOFF32` (`Plainfield`), uses of the GOT that Bald makes direct (`Direct`), and loads of an offset from the thread pointer that become numbers (`Offset`).
+[StaticExample](../verification/aeneas/StaticExample.lean) has a call, a distance, a number and a word, and [KindsExample](../verification/aeneas/KindsExample.lean) one record of each kind. Next are uses of the GOT that
+stay and the other accesses to thread-local variables, then other kinds of output, merged constants, and that Bald refuses values that don't fit.
+
 Still assumed: that the values in Bald's tables are the addresses of the symbols and slots, that the loader writes only to fields of these relocations, and that Bald works through the whole table in one part
 (`parts::split` can divide long ones). Not covered are sections with erased bytes or flipped branches, and references to discarded sections.
 
