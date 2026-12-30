@@ -202,3 +202,28 @@ fn a_hidden_version_is_exported_only_when_referenced() {
         assert_eq!(!exported(&t).is_empty(), expected, "{args:?}: {}", t.readelf("--dyn-syms"));
     }
 }
+
+/// A large batch of misses still has to find a single hidden definition
+/// or a TLS mismatch. Weak references alone require neither diagnostic.
+#[test]
+fn library_reference_batches_keep_visibility_and_tls_checks() {
+    use std::fmt::Write as _;
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
+    let mut source = String::from(".data\n");
+    for i in 0..1024 {
+        writeln!(source, ".weak unused{i}\n.quad unused{i}").unwrap();
+    }
+    let weak = t.dso(&gnu_ld(), "weak", &source);
+    source.push_str(".quad value\n");
+    let strong = t.dso(&gnu_ld(), "strong", &source);
+    let common = t.obj("common", ".comm value,4,4\n.hidden value\n");
+    let hidden = t.obj("hidden", ".data\n.globl value\n.hidden value\nvalue: .quad 1\n");
+    let tls =
+        t.obj("tls", ".section .tdata,\"awT\",@progbits\n.globl value\n.type value,@tls_object\nvalue: .quad 1\n");
+    for linker in [gnu_ld(), t.bald("ld.bfd")] {
+        t.link_ok(&linker, &["entry.o", &common, &weak]);
+        for definition in [&common, &hidden, &tls] {
+            t.link_fails(&linker, &["entry.o", definition, &strong], "value");
+        }
+    }
+}
