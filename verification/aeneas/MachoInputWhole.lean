@@ -347,7 +347,7 @@ theorem parse_both (pods : Pods σ) {nm : Str} {d : Slice Std.U8} {o : MachoObje
   obtain ⟨head,parts,rows,indirect,all⟩ := MachoLink.Bald.parsed lean
   obtain ⟨cpu,subtype,_,_,_,magic,hc,hs,known,_,_,_,_,_,hf⟩ := MachoLink.Read.header_walk all.header
   have magic := (field_num magic).symm
-  obtain ⟨_,is⟩ := header_ok pods head_ magic
+  obtain ⟨_,is⟩ := header_ok pods.toReads head_ magic
   have wide : ¬ hdr.magic = bald_macho_types.MH_MAGIC := by
     intro no
     have := is.magic.trans magic

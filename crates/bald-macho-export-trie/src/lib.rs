@@ -72,10 +72,101 @@ impl Expansion {
     }
 }
 
+/// Mark a node as visited. A revisit checks the active frame stack before
+/// accepting a completed shared node.
+#[inline(always)]
+fn visit(
+    blob: &[u8],
+    node: usize,
+    visited: &mut [bool],
+    expansion: &mut Expansion,
+    pending: &[Frame],
+    prefix_len: usize,
+) -> Result<()> {
+    let Some(was_visited) = visited.get_mut(node) else {
+        bail!("export-trie child offset {node:#x} is out of range");
+    };
+    if *was_visited {
+        return expansion.revisit(blob, node, pending, prefix_len);
+    }
+    *was_visited = true;
+    Ok(())
+}
+
+/// The flags of the name that ends at a node, if one does, and where the
+/// node's children are listed.
+#[inline(always)]
+fn terminal(blob: &[u8], node: usize) -> Result<(Option<u64>, usize)> {
+    let mut pos = node;
+    let term_size = usize::try_from(read_uleb(blob, &mut pos)?)
+        .map_err(|e| int_context(e, "export-trie terminal size exceeds memory"))?;
+    let after_term = pos
+        .checked_add(term_size)
+        .filter(|&end| end <= blob.len())
+        .context("export-trie terminal extends past end of data")?;
+    if term_size == 0 {
+        return Ok((None, after_term));
+    }
+    let terminal = &blob[pos..after_term];
+    let mut cursor = 0;
+    let flags = read_uleb(terminal, &mut cursor)?;
+    read_uleb(terminal, &mut cursor)?; // address, or re-export ordinal
+    if past_extra(terminal, cursor, flags)? != terminal.len() {
+        bail!("unexpected trailing export-trie terminal data");
+    }
+    Ok((Some(flags), after_term))
+}
+
+/// Skip what only names from other libraries and those with resolvers have.
+#[inline(always)]
+fn past_extra(terminal: &[u8], mut cursor: usize, flags: u64) -> Result<usize> {
+    if flags & 0x08 != 0 {
+        let length = memchr::memchr(0, &terminal[cursor..]).context("unterminated export-trie import name")?;
+        return Ok(cursor + length + 1);
+    }
+    if flags & 0x10 != 0 {
+        read_uleb(terminal, &mut cursor)?; // resolver address
+    }
+    Ok(cursor)
+}
+
+impl TrieNames {
+    #[inline(always)]
+    fn add(&mut self, name: &[u8], flags: u64) {
+        if flags & EXPORT_SYMBOL_FLAGS_WEAK_DEFINITION != 0 {
+            self.weak.push(name.to_vec());
+        }
+        if flags & 3 == 1 {
+            self.tlv.push(name.to_vec());
+        }
+        self.all.push(name.to_vec());
+    }
+}
+
+/// Go on to the next child in encoded order, and put its name into `prefix`.
+/// One buffer serves all names: frames keep siblings' cursors without copying
+/// their prefixes.
+#[inline(always)]
+fn next_child(blob: &[u8], pending: &mut Vec<Frame>, prefix: &mut Vec<u8>) -> Result<Option<usize>> {
+    while let Some(frame) = pending.last_mut() {
+        if frame.remaining != 0 {
+            prefix.truncate(frame.prefix_len);
+            frame.remaining -= 1;
+            let start = frame.cursor;
+            let length = memchr::memchr(0, &blob[start..]).context("unterminated export-trie edge")?;
+            frame.cursor += length + 1;
+            let child = usize::try_from(read_uleb(blob, &mut frame.cursor)?)
+                .map_err(|e| int_context(e, "export-trie child offset exceeds memory"))?;
+            prefix.extend_from_slice(&blob[start..start + length]);
+            return Ok(Some(child));
+        }
+        pending.pop();
+    }
+    Ok(None)
+}
+
 pub fn decode(blob: &[u8]) -> Result<TrieNames> {
     let mut out = TrieNames::default();
-    // Retain the original fast path for unshared encodings. A revisit checks
-    // the active frame stack before accepting a completed shared node.
     let mut visited = vec![false; blob.len()];
     let mut expansion =
         Expansion { visits: 0, limit: blob.len().saturating_mul(1024).min(1 << 24), names: 0, bytes: 0 };
@@ -86,72 +177,21 @@ pub fn decode(blob: &[u8]) -> Result<TrieNames> {
         if pending.len() > 4096 {
             bail!("export trie exceeds maximum depth");
         }
-        let Some(was_visited) = visited.get_mut(node) else {
-            bail!("export-trie child offset {node:#x} is out of range");
+        visit(blob, node, &mut visited, &mut expansion, &pending, prefix.len())?;
+        let (flags, children) = terminal(blob, node)?;
+        if let Some(flags) = flags {
+            out.add(&prefix, flags);
+        }
+        let remaining = *blob.get(children).context("export-trie node is missing its child count")?;
+        // One without children leaves the frame of its parent on top.
+        if remaining != 0 {
+            let node = u32::try_from(node).map_err(|e| int_context(e, "export-trie node offset exceeds u32"))?;
+            pending.push(Frame { node, cursor: children + 1, remaining, prefix_len: prefix.len() });
+        }
+        let Some(child) = next_child(blob, &mut pending, &mut prefix)? else {
+            return Ok(out);
         };
-        if *was_visited {
-            expansion.revisit(blob, node, &pending, prefix.len())?;
-        } else {
-            *was_visited = true;
-        }
-        let mut pos = node;
-        let term_size = usize::try_from(read_uleb(blob, &mut pos)?)
-            .map_err(|e| int_context(e, "export-trie terminal size exceeds memory"))?;
-        let after_term = pos
-            .checked_add(term_size)
-            .filter(|&end| end <= blob.len())
-            .context("export-trie terminal extends past end of data")?;
-        if term_size > 0 {
-            let terminal = &blob[pos..after_term];
-            let mut cursor = 0;
-            let flags = read_uleb(terminal, &mut cursor)?;
-            read_uleb(terminal, &mut cursor)?; // address, or re-export ordinal
-            if flags & 0x08 != 0 {
-                let length = memchr::memchr(0, &terminal[cursor..]).context("unterminated export-trie import name")?;
-                cursor += length + 1;
-            } else if flags & 0x10 != 0 {
-                read_uleb(terminal, &mut cursor)?; // resolver address
-            }
-            if cursor != terminal.len() {
-                bail!("unexpected trailing export-trie terminal data");
-            }
-            if flags & EXPORT_SYMBOL_FLAGS_WEAK_DEFINITION != 0 {
-                out.weak.push(prefix.clone());
-            }
-            if flags & 3 == 1 {
-                out.tlv.push(prefix.clone());
-            }
-            out.all.push(prefix.clone());
-        }
-        let child_count = *blob.get(after_term).context("export-trie node is missing its child count")?;
-        if child_count != 0 {
-            pending.push(Frame {
-                node: u32::try_from(node).map_err(|e| int_context(e, "export-trie node offset exceeds u32"))?,
-                cursor: after_term + 1,
-                remaining: child_count,
-                prefix_len: prefix.len(),
-            });
-        }
-        // Reuse one name buffer while visiting children in encoded order.
-        // Frames keep siblings' cursors without copying their prefixes.
-        loop {
-            let Some(frame) = pending.last_mut() else {
-                return Ok(out);
-            };
-            if frame.remaining == 0 {
-                pending.pop();
-                continue;
-            }
-            prefix.truncate(frame.prefix_len);
-            frame.remaining -= 1;
-            let start = frame.cursor;
-            let length = memchr::memchr(0, &blob[start..]).context("unterminated export-trie edge")?;
-            frame.cursor += length + 1;
-            node = usize::try_from(read_uleb(blob, &mut frame.cursor)?)
-                .map_err(|e| int_context(e, "export-trie child offset exceeds memory"))?;
-            prefix.extend_from_slice(&blob[start..start + length]);
-            break;
-        }
+        node = child;
     }
 }
 

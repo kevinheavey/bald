@@ -338,3 +338,5 @@ LiveEdges	macho-live	src/graph.rs	&self.edges.local[oi][si]	&self.edges.local[oi
 LivePaired	macho-live	macho-read:src/pairs.rs	self.next = index + 1;	self.next = index + 2;	some [1, 2, 3]	some [1, 2]	MachoLiveRecords	next_exact
 LiveJoins	macho-live	src/walk.rs	if !rounds.is_marked(atom) {	if rounds.is_marked(atom) {	some [0, 1, 2, 3]	some [0]	MachoLiveSettle	settle_exact
 LiveWaits	macho-live	src/walk.rs	support = rest;	support = Vec::new();	some [0, 1, 2, 3]	some [0, 1]	MachoLiveSettle	settle_exact
+TrieWeak	macho-dylib	macho-export-trie:src/lib.rs	if flags & EXPORT_SYMBOL_FLAGS_WEAK_DEFINITION != 0 {	if flags & EXPORT_SYMBOL_FLAGS_WEAK_DEFINITION == 0 {	some [[[97], [97, 99], [98]], [[97]], [[98]]]	some [[[97], [97, 99], [98]], [[97, 99], [98]], [[98]]]	MachoDylibTrie	decode_ok
+TriePrefix	macho-dylib	macho-export-trie:src/lib.rs	prefix.truncate(frame.prefix_len);	prefix.truncate(frame.prefix_len + 1);	some [[[97], [97, 99], [98]], [[97]], [[98]]]	some [[[97], [97, 99], [97, 98]], [[97]], [[97, 98]]]	MachoDylibTrie	decode_ok

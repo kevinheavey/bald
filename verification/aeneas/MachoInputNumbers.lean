@@ -1,5 +1,5 @@
 import LebReference
-import MachoInputCommands
+import MachoReadBytes
 
 /-! LEB128 numbers in a Mach-O object. -/
 open Aeneas Aeneas.Std Result LinkBytes ParseRun ControlFlow
