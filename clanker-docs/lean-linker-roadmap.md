@@ -4145,7 +4145,8 @@ Stage `Keeps` of [the Mach-O claim](macho-link-claim.md#stages): everything that
 [The table of stream 141](#stream-141-the-claim-for-mach-o) says what it takes as given. The code is `bald-macho-live` and `bald-macho-live-roots`.
 
 1. **Done:** the walk marks everything that marked atoms refer to, in parallel, and from that follows `Keeps` ([What stays](macho-link-claim.md#what-stays)). The assumptions held in all real links of the corpus.
-2. `UnwindEdges` (`bald_macho_unwind_graph::add_edges`) includes `Link.handlers`: `Starts.handlers`.
+2. `UnwindEdges` (`bald_macho_unwind_graph::add_edges`) includes `Link.handlers`: `Starts.handlers`. Done: the edges for compact records (`edges_exact`). Left: their relation to
+   `Link.handlers`, `__eh_frame` (`index_eh_frame`), and that sorting relocations keeps the first at each address (`Orders`).
 3. **Done:** the walk starts with the claim's `Link.root` and `Job.asked`: `Starts.roots` and `Starts.asked`. Of five differences, two were mistakes of Bald and are corrected: it drops neither data with a second
    name nor local symbols with `REFERENCED_DYNAMICALLY`. For the others the claim asked too much, as [measurements](macho-link-claim.md#what-stays) of Apple's linkers show, and is narrowed. Left: the assumptions
    about files (`Fits`) from `CutFrom` and `Held.Means`.

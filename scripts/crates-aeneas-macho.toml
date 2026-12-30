@@ -846,6 +846,19 @@ include = ["bald_macho_types::_", "bald_macho_ids::_", "bald_macho_input::MachoO
 cases = "MachoLiveRootCases"
 modules = { Straight = [], PartialLoop = [], MachoLiveRootCases = [], MachoLiveRooted = ["forced", "whole", "roots_exact"], MachoLiveRootExample = ["rooted", "keeps", "uncut"], MachoLiveStarted = ["started"], MachoLiveStartedExample = ["holds"] }
 
+# What a function needs besides what its code refers to, by the compact records.
+[macho-unwind-graph]
+arbitrary = true
+roots = ["crate::add_compact_unwind_edges"]
+opaque = ["crate::scattered_targets", "crate::ordered_relocations", "bald_macho_input::_::is_section"]
+include = ["bald_macho_types::_", "bald_macho_ids::_", "bald_macho_input::MachoObject", "bald_macho_input::MachoSection", "bald_macho_input::SectionExtras"]
+cases = "MachoUnwindEdgeCases"
+modules = { Straight = [], PartialLoop = [], WasmRun = [], RunForward = [], MachoUnwindEdgeCases = [], MachoUnwindEdges = ["edges_exact"], MachoUnwindEdgesExample = ["kept"] }
+
+[macho-unwind-graph.models]
+"alloc.borrow.Cow.Insts.CoreConvertAsRef.as_ref" = "fun c => match c with | .Borrowed b => ok b | .Owned o => ToOwnedInst.coreborrowBorrowInst.borrow o"
+"core.iter.traits.iterator.Iterator.count.default" = "fun i => do let l ← alloc.vec.FromIteratorVec.iterToList IteratorInst i []; if h : l.length < 2^UScalarTy.Usize.numBits then ok (Usize.ofNatCore l.length h) else fail .panic"
+
 # Everything that the roots of a link lead to stays.
 [macho-live]
 arbitrary = true
