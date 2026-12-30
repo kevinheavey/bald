@@ -246,6 +246,18 @@ private def grouped (all : List (List α)) (now : Option (List α)) : List (α �
     | none => grouped ([x]::all) none rest
   | .inr open_ :: rest => grouped (match now with | some g => g.reverse::all | none => all) (if open_ then some [] else none) rest
 
+/-- Load the linker's own files, the first with its names. GNU ld asks libraries for the lists of constructors and corrections that it makes
+itself, but not for `__ImageBase`. -/
+def ownBfd (r : Resolved) : List ObjectFile → Result Resolved
+  | [] => .ok r
+  | o::more => do more.foldlM (fun r o => r.load (.object o)) (← r.begin o Resolved.lists.contains)
+
+/-- Let the linker's own lists count, when all files are read. -/
+def finishOwn (r : Resolved) : Result Resolved :=
+  match r.files[0]? with
+  | some (Loaded.object o) => if r.own then r.finish o else .ok r
+  | _ => .ok r
+
 /-- Choose among the files of the command line, where the ends of groups are marked. `added` are files of the linker's own, and
 `names` are asked for before anything is read. -/
 def chooseBfd (j : Job) (lax : Bool) (added : List ObjectFile) (names : List String) (files : List (Input ⊕ Bool)) : Result Resolved := do
@@ -257,10 +269,10 @@ def chooseBfd (j : Job) (lax : Bool) (added : List ObjectFile) (names : List Str
   let pool : Input → List Candidate := fun
     | .archive path ms whole sorted => members path ms whole sorted
     | x => [⟨x,true,[],"",0⟩]
-  let r ← added.foldlM (fun r o => r.load (.object o)) ({lax, weaks := j.weaks} : Resolved)
+  let r ← ownBfd {lax, weaks := j.weaks} added
   let r ← r.ask names
   let s ← bfdSearch.run (r,{}) (grouped [] none (files.map (·.map pool id)))
-  let c : Choosing := {resolved := s.1, alternates := j.alternates.toList, guessed := fun _ => j.target == .i386 && j.conventions}
+  let c : Choosing := {resolved := ← finishOwn s.1, alternates := j.alternates.toList, guessed := fun _ => j.target == .i386 && j.conventions}
   return (← c.substitute (c.alternates ++ c.guesses)).1.resolved
 
 def gatherBfd [Disk m] (rules : Rules m) (added : Machine → List ObjectFile) (j : Job) : m Gathered := do

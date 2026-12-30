@@ -362,18 +362,19 @@ theorem placed_ok {s1 s' : Selection} {a : Alias} {prefer zero : Bool} {p : Std.
           let (_,hm2) ← std.collections.hash.map.HashMap.insert (Shared0A.Insts.CoreCmpEq (Slice.Insts.CoreCmpEq core.cmp.EqU8))
             (Shared0T.Insts.CoreHashHash (Slice.Insts.CoreHashHash U8.Insts.CoreHashHash)) rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher s1.zero a.name (a,p.1,at_)
           ok hm2 else ok s1.zero) else ok s1.zero
-      if a.search = anti then do
+      if a.search = anti then (if s1.gnu_ld = true then ok {s1 with «local» := v, zero := hm1} else do
         let (_,hm2) ← std.collections.hash.map.HashMap.insert (Shared0A.Insts.CoreCmpEq (Slice.Insts.CoreCmpEq core.cmp.EqU8))
           (Shared0T.Insts.CoreHashHash (Slice.Insts.CoreHashHash U8.Insts.CoreHashHash)) rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher s1.anti a.name (a,p.1,at_)
-        ok {s1 with «local» := v, zero := hm1, anti := hm2}
+        ok {s1 with «local» := v, zero := hm1, anti := hm2})
       else ok {s1 with «local» := v, zero := hm1}) = ok s') :
-    (s'.names = s1.names ∧ s'.nonzero = s1.nonzero ∧ s'.last = s1.last ∧ s'.msvc = s1.msvc ∧ s'.gnu_ld = s1.gnu_ld ∧ s'.imports = s1.imports) ∧ ∃ i l,
+    (s'.names = s1.names ∧ s'.nonzero = s1.nonzero ∧ s'.last = s1.last ∧ s'.msvc = s1.msvc ∧ s'.gnu_ld = s1.gnu_ld ∧ s'.imports = s1.imports ∧
+        s'.strong = s1.strong ∧ (s1.gnu_ld = true → s'.anti = s1.anti)) ∧ ∃ i l,
       ((t.storage_class ≠ bald_coff_types.IMAGE_SYM_CLASS_EXTERNAL ∧ (t.section_number > 0#i32 ∨ t.section_number = bald_coff_types.IMAGE_SYM_ABSOLUTE) ∧ p.2 = core.num.Usize.MAX ∧
           s'.local.val = s1.local.val ++ [a] ∧ l.val = s1.local.val.length ∧ l ≠ core.num.Usize.MAX) ∨
         ((p.2 = core.num.Usize.MAX → ¬(t.storage_class ≠ bald_coff_types.IMAGE_SYM_CLASS_EXTERNAL ∧ (t.section_number > 0#i32 ∨ t.section_number = bald_coff_types.IMAGE_SYM_ABSOLUTE))) ∧
           s'.local = s1.local ∧ l = p.2)) ∧
       (∀ k, find s'.zero k = if k = a.name ∧ (s1.last = true ∨ prefer = true ∧ zero = true) then some (a,i,l) else find s1.zero k) ∧
-      ∀ k, find s'.anti k = if k = a.name ∧ a.search = anti then some (a,i,l) else find s1.anti k := by
+      ∀ k, find s'.anti k = if k = a.name ∧ a.search = anti ∧ s1.gnu_ld = false then some (a,i,l) else find s1.anti k := by
   obtain ⟨⟨v,at_⟩,puts,h⟩ := bound h
   have pushes : ∀ {v at_}, (do let v1 ← alloc.vec.Vec.push s1.local a; ok (v1,alloc.vec.Vec.len s1.local)) = ok (v,at_) →
       v.val = s1.local.val ++ [a] ∧ at_.val = s1.local.val.length ∧ at_ ≠ core.num.Usize.MAX := fun {v at_} e => by
@@ -427,12 +428,17 @@ theorem placed_ok {s1 s' : Selection} {a : Alias} {prefer zero : Bool} {p : Std.
       · rename_i pre; cases ok_injective zeros; intro k; simp [last,pre]
   split at h
   · rename_i is
-    obtain ⟨⟨_,_⟩,inserted,h⟩ := bound h
-    cases ok_injective h
-    exact ⟨⟨rfl,rfl,rfl,rfl,rfl,rfl⟩,_,_,puts,zeros,fun k => by dsimp only; rw [insert_ok (fun a b => compares a b) inserted]; simp [is]⟩
+    split at h
+    · rename_i gnu
+      cases ok_injective h
+      exact ⟨⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,fun _ => rfl⟩,_,_,puts,zeros,fun k => by simp [gnu]⟩
+    · rename_i gnu
+      obtain ⟨⟨_,_⟩,inserted,h⟩ := bound h
+      cases ok_injective h
+      exact ⟨⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,fun w => (gnu w).elim⟩,_,_,puts,zeros,fun k => by dsimp only; rw [insert_ok (fun a b => compares a b) inserted]; simp [is,gnu]⟩
   · rename_i is
     cases ok_injective h
-    exact ⟨⟨rfl,rfl,rfl,rfl,rfl,rfl⟩,_,_,puts,zeros,fun k => by simp [is]⟩
+    exact ⟨⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,fun _ => rfl⟩,_,_,puts,zeros,fun k => by simp [is]⟩
 
 /-- `new` is `old`, where the name of `a` now has `a` in the place `l`, or nothing if that is the largest number. -/
 structure Moved (old new : List Alias) (a : Alias) (l : Std.Usize) : Prop where
@@ -512,7 +518,8 @@ theorem insert_keeps {order : Bool} {objects : Objects (σ := σ)} {s s' : Selec
         Kept objects prefer on s' (after objects s.last s.msvc prefer chosen a) := by
     intro p is modes cache one_ moved n_ z_ a_ mine
     subst is
-    obtain ⟨⟨n',c',l',m',g',i'⟩,i1,l1,ends,zeros,antis⟩ := placed_ok h
+    obtain ⟨⟨n',c',l',m',g',i',_⟩,i1,l1,ends,zeros,antis⟩ := placed_ok h
+    simp only [modes.2.2.1,and_true] at antis
     have own_ : Own objects a ↔ t.storage_class ≠ bald_coff_types.IMAGE_SYM_CLASS_EXTERNAL ∧ (t.section_number > 0#i32 ∨ t.section_number = bald_coff_types.IMAGE_SYM_ABSOLUTE) :=
       ⟨fun ⟨_,x,y⟩ => by cases ok_injective (at_.symm.trans x); exact y,fun y => ⟨t,at_,y⟩⟩
     obtain ⟨moved,list⟩ := moved_end (own := Own objects a) (last_ := s'.local.val) (l1 := l1) moved (by

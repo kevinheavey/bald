@@ -46,16 +46,8 @@ theorem reported : tables.Reported x.rows.toList := by
     exact ⟨g,look,start,there,fun zero => absurd zero some_⟩
   · exact absurd no (by decide +kernel)
 
-/-! What the records say of the functions -/
-theorem owners : ∀ r ∈ tables.frames, ∀ g ∈ r.frame, ∃ f ∈ link.pieces.functions.toList, f.length ≠ 0 ∧ g.stop = g.start+f.length ∧ found.spot (f.piece,f.offset) = some g.start := by decide +kernel
-theorem owned_ : ∀ f ∈ link.pieces.functions.toList, f.length ≠ 0 → ∀ start ∈ found.spot (f.piece,f.offset), (f.frame = none → f.encoding ≠ 0) ∧ ∃ r ∈ tables.frames, ∃ g ∈ r.frame, g.start = start := by decide +kernel
-theorem says_same : ∀ f ∈ link.pieces.functions.toList, f.length ≠ 0 → ∀ start ∈ found.spot (f.piece,f.offset), ∀ y ∈ f.frame, ∀ r ∈ tables.frames, ∀ g ∈ r.frame, g.start = start →
-    Link.Padded y.2 g.program ∧ g.lsda = f.lsda.bind found.spot ∧ f.personality = none ∧ g.personality = none := by decide +kernel
 #print axioms table
 #print axioms walkedMain
 #print axioms walkedWork
 #print axioms reported
-#print axioms owners
-#print axioms owned_
-#print axioms says_same
 end MachoLink.Small

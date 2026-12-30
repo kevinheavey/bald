@@ -104,6 +104,11 @@ StoreEntry	wasm-patch	src/stores.rs	.relative(bases.table)	.relative(bases.memor
 StoreGiven	wasm-patch	src/stores.rs	offset: (addend as u64) &	offset: !(addend as u64) &	some [2, 1, 1]	some [2, 1, 4294967294]	WasmPatchStores	target_ok
 StorePlace	wasm-patch	src/stores.rs	self.opts.multithreaded()) == local	self.opts.multithreaded()) != local	some [(1024, [1, 8, 1020]), (1028, [1, 9, 5])]	some [(1040, [1, 8, 1020])]	WasmPatchStores	stores_ok
 StoreBlock	wasm-patch	src/stores.rs	*place -= self.tls_base;	*place -= self.tls_base - 8;	some [(0, [1, 8, 1020])]	some [(8, [1, 8, 1020])]	WasmPatchStores	stores_ok
+GlobalLate	wasm-patch	src/addresses.rs	symbols[r.1].kind == 0	symbols[r.1].kind != 0	some [(6, [0, 0, 0]), (2, [1, 8, 1028]), (3, [1, 9, 5])]	some [(6, [0, 0, 0]), (2, [1, 8, 1028]), (3, [1, 9, 5]), (7, [0, 0, 0])]	WasmPatchAddresses	late_ok
+GlobalOuter	wasm-patch	src/addresses.rs	if !self.dynamic_got.contains_key(&r)	if self.tls_base != 0	some [(6, [0, 0, 0]), (2, [1, 8, 1028]), (3, [1, 9, 5])]	some [(6, [0, 0, 0]), (2, [1, 8, 1028]), (3, [1, 9, 5]), (1, [2, 1, 0])]	WasmPatchAddresses	sets_ok
+GlobalTarget	wasm-patch	src/addresses.rs	(bases, r, 0)	(bases, r, 1)	some [(6, [0, 0, 0]), (2, [1, 8, 1028]), (3, [1, 9, 5])]	some [(6, [0, 0, 1]), (2, [1, 8, 1029]), (3, [1, 9, 6])]	WasmPatchAddresses	sets_ok
+GlobalPlace	wasm-patch	src/addresses.rs	self.values[&r] - self.tls_base	self.values[&r]	some [(4, 4)]	some [(4, 1044)]	WasmPatchAddresses	places_ok
+GlobalMissing	wasm-patch	src/addresses.rs	&& !self.inputs.objects()[r.0].symbols[r.1].undefined()	&& self.tls_base != 0	some []	some [(4, 4)]	WasmPatchAddresses	places_ok
 NoLocals	wasm-linker-code	src/lib.rs	let mut body = vec![0];	let mut body = vec![1];	some [0, 16, 3, 26, 26, 16, 200, 1, 11]	some [1, 16, 3, 26, 26, 16, 200, 1, 11]	WasmLinkerBodies	call_constructors_reads
 FirstCalled	wasm-linker-code	src/lib.rs	in calls {	in &calls[1..] {	some [0, 16, 3, 26, 26, 16, 200, 1, 11]	some [0, 16, 200, 1, 11]	WasmLinkerBodies	call_constructors_reads
 CallOpcode	wasm-linker-code	src/lib.rs	body.push(0x10);	body.push(0x12);	some [0, 16, 3, 26, 26, 16, 200, 1, 11]	some [0, 18, 3, 26, 26, 18, 200, 1, 11]	WasmLinkerBodies	call_constructors_reads
@@ -146,8 +151,8 @@ SectionGroups	wasm-parse	wasm-object-sections:src/lib.rs	1 if t.functions.has(i)
 FrameId	wasm-parse	wasm-object-sections:src/lib.rs	o.ids.push(id);	o.ids.push(id / 2);	some ([1, 0], [[7], [8, 9]])	some ([0, 0], [[7], [8, 9]])	WasmParseFrames	frames_read
 FrameKnown	wasm-parse	wasm-object-sections:src/lib.rs	if found == id {	if found != id {	some [7]	some [8, 9]	WasmParseFrames	known_first
 FrameMemory	wasm-parse	wasm-object-sections:src/lib.rs	s.u32()? == 1, "partial	s.u32()? == 2, "partial	none	some true	WasmParseFrames	memory_read
-ConstantPlace	wasm-parse	wasm-const-expr:src/global.rs	start: r.start - self.start	start: r.start	some [[(1, 2, 2, 5)]]	some [[(4, 2, 2, 5)]]	WasmParseConstant	globals_read
-ConstantType	wasm-parse	wasm-const-expr:src/instruction.rs	if heap < 0 {	if heap < 1 {	some [[(1, 2, 6, 0)]]	some [[]]	WasmParseConstant	globals_read
+ConstantPlace	wasm-parse	wasm-const-expr:src/global.rs	start: r.start - self.start	start: r.start	some [[(1, 2, 2, 5)]]	some [[(4, 2, 2, 5)]]	WasmParseExpression	offset_meets
+ConstantType	wasm-parse	wasm-const-expr:src/instruction.rs	if heap < 0 {	if heap < 1 {	some [[(1, 2, 6, 0)]]	some [[]]	WasmParseExpression	offset_meets
 ModuleWide	wasm-parse	wasm-object-sections:src/lib.rs	memory.or(imports.memory).unwrap_or(false)	memory.unwrap_or(false)	some true	some false	WasmParseModule	sections_read
 RelocClear	wasm-parse	wasm-input-relocs:src/input_relocs.rs	out.overlap |= offset < previous_end;	out.overlap |= offset <= previous_end;	some false	some true	WasmParseLoop	section_reads
 LinkingNames	wasm-parse	src/parse.rs	parts.known(5)	parts.known(6)	some [true]	some []	WasmParseLinking	linking_held

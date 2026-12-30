@@ -1,4 +1,5 @@
-import MachoLoadLink
+import MachoLoadMixed
+import MachoLoadAll
 import MachoLoadTwins
 import MachoLoadTraced
 

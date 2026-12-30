@@ -36,9 +36,32 @@ theorem contest_chooses {objects : Objects (σ := σ)} {seen : Alias → Option 
       exact CoreLink.bind_ok.mpr ⟨replace,ruled_,run⟩
 
 
-/-- **The row of Bald's table has the fallback that counts in the link.** `l` are the aliases of the name that Bald hears, and `told` says that they are the weak
-definitions that the claim has of it, in the same order. If the claim chooses one whose fallback other files can see by the name `m`, then Bald's row leads to `m`,
-and that definition stands for it (`Weakly`). -/
+/-- **What counts in the link is what the rule for aliases chooses.** `l` are the aliases of the name that Bald hears, and `told` says that they are the weak definitions that
+the claim has of it, in the same order. The fallback has the name `m` for other files. -/
+theorem counts_chosen {objects : Objects (σ := σ)} {r : PeLink.Resolved} {seen : Alias → Option String} {N : String} {l : List Alias} (built : r.Built) (strict : r.lax = false)
+    (silent : r.Silent N) (told : List.Forall₂ (Tells objects seen) l (r.weaksOf N)) {d : Choice PeLink.Claim} (counts : (r.table.find? N).bind (·.chosen) = some d)
+    {m : String} {null : Bool} {search : Nat} (public_ : d.claim = .fallback (some m) null search) :
+    ∃ c l' a, l = c::l' ∧ chooses r.weaks N (claimed objects seen) c l' = .ok a ∧ seen a = some m := by
+  have won := (built.weighs silent).won
+  rw [counts] at won
+  have join : r.join = PeLink.Claim.join r.weaks := by simp [PeLink.Resolved.join,strict]
+  rw [join] at won
+  cases told' : r.weaksOf N with
+  | nil => rw [told'] at won; cases won
+  | cons e es =>
+    rw [told'] at won told
+    cases told with
+    | @cons c _ l _ tells rest =>
+      have won : es.foldlM (contest (PeLink.Claim.join r.weaks) N) (some ⟨e.1,e.2.symbol,e.2.claim⟩) = .ok (some d) := by
+        simpa [winner,contest,Bind.bind,Except.bind] using won
+      obtain ⟨a,run,claim⟩ := contest_chooses (d := c) rest (show e.2.claim = _ from tells) won
+      refine ⟨c,l,a,rfl,run,?_⟩
+      rw [public_] at claim
+      simp only [PeLink.Claim.fallback.injEq] at claim
+      exact claim.1.symm
+
+/-- **The row of Bald's table has the fallback that counts in the link.** If the claim chooses a definition whose fallback other files can see by the name `m`, then Bald's row
+leads to `m`, and that definition stands for it (`Weakly`). -/
 theorem row_counts {order : Bool} {par : bald_par.Par} {objects : Objects (σ := σ)} {groups : alloc.vec.Vec (alloc.vec.Vec Alias)} {prefer : Bool} {imports} {code : Code}
     {s s' : Selection} (gnu : s.gnu_ld = false) (ready : Ready s imports code) (empty : Kept objects prefer (fun _ => True) s fun _ => none)
     (thins : Thins par objects) (plain : ∀ a ∈ (groups.val.map (·.val)).flatten, Plain (σ := σ) a)
@@ -51,29 +74,13 @@ theorem row_counts {order : Bool} {par : bald_par.Par} {objects : Objects (σ :=
     (∃ v, find s'.names n = some v ∧ PeParts.spelled v.val = m) ∧
       ∃ o y z w, PeLink.Meaning.Weakly r (PeParts.spelled n.val) m d.file d.symbol o y z w := by
   refine ⟨?_,PeLink.Meaning.weakly_chosen built silent counts public_⟩
-  have won := (built.weighs silent).won
-  rw [counts] at won
-  have join : r.join = PeLink.Claim.join r.weaks := by simp [PeLink.Resolved.join,strict]
-  rw [join] at won
   subst all
-  cases told' : r.weaksOf (PeParts.spelled n.val) with
-  | nil => rw [told'] at won; cases won
-  | cons e es =>
-    rw [told'] at won told
-    generalize all : named n (heard objects s.msvc code (groups.val.map (·.val)).flatten) = l at told native
-    cases told with
-    | @cons c _ l _ tells rest =>
-      have won : es.foldlM (contest (PeLink.Claim.join r.weaks) (PeParts.spelled n.val)) (some ⟨e.1,e.2.symbol,e.2.claim⟩) = .ok (some d) := by
-        simpa [winner,contest,Bind.bind,Except.bind] using won
-      obtain ⟨a,run,claim⟩ := contest_chooses (d := c) rest (show e.2.claim = _ from tells) won
-      have seen_ : seen a = some m := by
-        rw [public_] at claim
-        simp only [PeLink.Claim.fallback.injEq] at claim
-        exact claim.1.symm
-      exact ⟨a.fallback,names_chosen gnu ready empty thins plain h is (fun a b e some_ => by
-        obtain ⟨m,hm⟩ := Option.isSome_iff_exists.mp some_
-        have := (spelt a m hm).trans (spelt b m (e ▸ hm)).symm
-        exact (Slice.eq_iff _ _).mpr (SpelledOrder.spelled_inj this)) all native run,spelt a m seen_⟩
+  obtain ⟨c,l,a,all,run,seen_⟩ := counts_chosen built strict silent told counts public_
+  rw [all] at native
+  exact ⟨a.fallback,names_chosen gnu ready empty thins plain h is (fun a b e some_ => by
+    obtain ⟨m,hm⟩ := Option.isSome_iff_exists.mp some_
+    have := (spelt a m hm).trans (spelt b m (e ▸ hm)).symm
+    exact (Slice.eq_iff _ _).mpr (SpelledOrder.spelled_inj this)) all native run,spelt a m seen_⟩
 
 open PeLink.Meaning in
 /-- **What the walk's table of weak names has to say** (`Lookup.weak_rows`). `T` has Bald's table, spelled out. `known` are the names that count, and `each` is about

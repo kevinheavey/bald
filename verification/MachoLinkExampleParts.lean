@@ -130,8 +130,10 @@ theorem workMeans : workHeld.Means workFile := by
     match k, h with
     | 0, _ => exact ⟨_,workFile.symbols[0]!,0,rfl,by cbv,by cbv,by cbv⟩
     | 1, _ => exact ⟨_,workFile.symbols[1]!,1,rfl,by cbv,by cbv,by cbv⟩
-theorem mainGrown : mainFile.Grown job.resolved.files[0]! := ObjectFile.explicit_grown (by cbv)
-theorem workGrown : workFile.Grown job.resolved.files[1]! := ObjectFile.explicit_grown (by cbv)
+theorem mainMore : mainFile.explicit = .ok job.resolved.files[0]! := by cbv
+theorem workMore : workFile.explicit = .ok job.resolved.files[1]! := by cbv
+theorem mainGrown : mainFile.Grown job.resolved.files[0]! := ObjectFile.explicit_grown mainMore
+theorem workGrown : workFile.Grown job.resolved.files[1]! := ObjectFile.explicit_grown workMore
 theorem mainWell : mainFile.WellFormed := by decide +kernel
 theorem workWell : workFile.WellFormed := by decide +kernel
 theorem mainWell' : (job.resolved.files[0]!).WellFormed := by decide +kernel

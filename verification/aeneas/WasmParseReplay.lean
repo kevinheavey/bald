@@ -87,6 +87,7 @@ structure Given (rel : Relocations) (ys : List Fixup) (c c' : Part) : Prop where
   chunk : ∃ s, c' = { flagged ((ys.filter (placed c).item.holds).any (tabled ·.kind)) c with relocs := s }
   inside : Ending (listed rel).length c'.relocs
   records : List.Forall₂ Is (((listed rel).drop c'.relocs.start.val).take (c'.relocs.end.val-c'.relocs.start.val)) ((placed c).item.share ys)
+  longest : Longest c ys
 
 /-- **What `o` has of the relocations of a file**, whose lists for its sections are `lists`: the object `o0` was read without them. -/
 structure Relocated (sections_ : Slice Std.U8) (o0 o : Object) (lists : List Listed) : Prop where
@@ -98,7 +99,7 @@ structure Relocated (sections_ : Slice Std.U8) (o0 o : Object) (lists : List Lis
     Given o.relocations (part (· == c.section.val) lists) c.chunk c'.chunk) o0.custom.val o.custom.val
 
 theorem filled_short {v : alloc.vec.Vec Compact} {ys : List Fixup} {c c' : Part} (h : Filled Short v ys c c') : Given (.Compact v) ys c c' := by
-  refine ⟨h.chunk,by simpa [listed] using h.ending,?_⟩
+  refine ⟨h.chunk,by simpa [listed] using h.ending,?_,h.longest⟩
   simp only [listed]
   rw [← List.map_drop,← List.map_take,List.forall₂_map_left_iff]
   refine h.entries.imp fun t f e => ?_
@@ -108,7 +109,7 @@ theorem filled_short {v : alloc.vec.Vec Compact} {ys : List Fixup} {c c' : Part}
   exact this ▸ is
 
 theorem filled_long {v : alloc.vec.Vec Reloc} {ys : List Fixup} {c c' : Part} (h : Filled Parts v ys c c') : Given (.Wide v) ys c c' :=
-  ⟨h.chunk,h.ending,h.entries.imp fun _ _ e => e.wide⟩
+  ⟨h.chunk,h.ending,h.entries.imp fun _ _ e => e.wide,h.longest⟩
 
 /-! ## Once more -/
 
@@ -122,10 +123,11 @@ theorem Loose.again {ys : List Fixup} {c c' : Part} (h : Loose ys c c') : Again 
 
 theorem Again.given {ys : List Fixup} {rel : Relocations} {c c1 c2 : Part} (h : Again ys c c1) (k : Given rel ys c1 c2) : Given rel ys c c2 := by
   obtain ⟨y,rfl,yes⟩ := h
-  obtain ⟨⟨s,is⟩,a,b⟩ := k
+  obtain ⟨⟨s,is⟩,a,b,w⟩ := k
   have place : placed { flagged y c with relocs := { start := 0#usize, «end» := 0#usize } } = placed c := flagged_place _ _ _
-  rw [place] at is b
-  refine ⟨⟨s,?_⟩,a,b⟩
+  unfold Longest at w
+  rw [place] at is b w
+  refine ⟨⟨s,?_⟩,a,b,w⟩
   rw [is,flagged_again]
   suffices (y || (ys.filter (placed c).item.holds).any (tabled ·.kind)) = (ys.filter (placed c).item.holds).any (tabled ·.kind) by rw [this]
   cases y with

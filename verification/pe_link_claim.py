@@ -11,6 +11,7 @@ random links there are, and the seed of the first.
 
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+import itertools
 import os
 from pathlib import Path
 import random
@@ -569,6 +570,8 @@ def ordered(work, what):
 OWN = [("ld.lld", "x64", n) for n in ("__ImageBase", "__image_base__", "__CTOR_LIST__", "__DTOR_LIST__", "__RUNTIME_PSEUDO_RELOC_LIST__",
                                       "__RUNTIME_PSEUDO_RELOC_LIST_END__")]
 OWN += [("ld.lld", "x86", n) for n in ("___ImageBase", "___CTOR_LIST__", "___RUNTIME_PSEUDO_RELOC_LIST__")]
+OWN += [("ld", "x64", n) for n in ("__CTOR_LIST__", "__DTOR_LIST__", "__RUNTIME_PSEUDO_RELOC_LIST__", "__RUNTIME_PSEUDO_RELOC_LIST_END__")]
+OWN += [("ld", "x86", n) for n in ("___CTOR_LIST__", "___DTOR_LIST__", "___RUNTIME_PSEUDO_RELOC_LIST__")]
 OWN += [("lld-link", "x64", n) for n in ("__ImageBase", "__guard_flags", "__guard_fids_table", "__enclave_config")]
 OWN += [("lld-link", "x86", n) for n in ("___ImageBase", "___guard_flags", "___safe_se_handler_table", "___safe_se_handler_count")]
 
@@ -578,7 +581,7 @@ def owned(item):
     root, (called, machine, name) = item
     work = root / f"{called}-{machine}-{name}"
     work.mkdir()
-    gnu, wide = called == "ld.lld", machine == "x64"
+    gnu, wide = called != "lld-link", machine == "x64"
     target = f"--target={MACHINES[machine][0]}-{'w64-mingw32' if gnu else 'pc-windows-msvc'}"
     start = "start" if wide else "_start"
     constructor = f'.section .ctors,"dw"\n.{"quad" if wide else "long"} {start}\n' if gnu else ""
@@ -594,7 +597,7 @@ def owned(item):
     for given in ("member.lib", "member.o"):
         args = (["-m", MACHINES[machine][1], "-e", start, "-o", "out.exe"] if gnu else
                 ["/entry:start", "/subsystem:console", "/safeseh:no", "/out:out.exe"]) + ["main.o", given]
-        for maker, linker in (("lld", LLD / called), ("bald", BALD / called), ("lean", LEAN / "PeLinkMain")):
+        for maker, linker in (("other", Path(shutil.which(MACHINES[machine][2])) if called == "ld" else LLD / called), ("bald", BALD / called), ("lean", LEAN / "PeLinkMain")):
             program = work / maker / called
             program.parent.mkdir(exist_ok=True)
             program.unlink(missing_ok=True)
@@ -634,6 +637,54 @@ def banned(work, said, found):
         result = verdict(work, "out.exe", "lld-link", args) if made.returncode == 0 else "refused"
         if result != ("right" if found else "refused"):
             ERRORS.append(f"{name}, files that say {said}: {result}")
+
+
+# The rules for copies of a COMDAT group, as `.section` spells them.
+RULES = ["one_only", "discard", "same_size", "same_contents", "largest"]
+
+
+def copies(item):
+    """Linkers of a family must keep the same copy of a group, or all refuse the link. `extra` is another name in the same section."""
+    work, i, kinds, extra, gnu = item
+    work = work / f"{i}{'g' if gnu else ''}"
+    work.mkdir()
+    lines = ["int start(void); extern const char shared[]; int start(void) { return shared[0]; }"]
+    (work / "main.c").write_text(lines[0])
+    fills = [bytes([0xA0 + n]) * 8 for n in range(len(kinds))]
+    for n, (rule, size) in enumerate(kinds):
+        more = ".globl extra\\nextra:\\n" if extra else ""
+        text = f'.section .rdata,\\"dr\\",{rule},shared\\n.globl shared\\nshared:\\n.fill 8,1,{0xA0 + n}\\n{more}.fill {size - 8},1,{0xA0 + n}'
+        (work / f"copy{n}.c").write_text(f'__asm__("{text}");\n')
+    names = ["main", *(f"copy{n}" for n in range(len(kinds)))]
+    for name in names:
+        run(CLANG, "--target=x86_64-pc-windows-msvc", "-O1", "-c", f"{name}.c", "-o", f"{name}.o", where=work)
+    objects = [f"{name}.o" for name in names]
+    called = "ld" if gnu else "lld-link"
+    args = ["-e", "start", "-o", "out.exe", *objects] if gnu else ["/entry:start", "/subsystem:console", "/out:out.exe", *objects]
+    found = {}
+    for name, linker in (("ld", shutil.which(MACHINES["x64"][2])) if gnu else ("lld", LLD / "lld-link"), ("bald", BALD / called), ("lean", LEAN / "PeLinkMain")):
+        (work / name).mkdir()
+        program = work / name / called
+        program.symlink_to(Path(linker).resolve())
+        (work / "out.exe").unlink(missing_ok=True)
+        made = subprocess.run([program, *args], cwd=work, env={**os.environ, "BALD_CACHE": "0"}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        found[name] = "refused"
+        if made.returncode == 0:
+            data = (work / "out.exe").read_bytes()
+            found[name] = [n for n, fill in enumerate(fills) if fill in data]
+            if (result := verdict(work, "out.exe", called, args)) != "right":
+                ERRORS.append(f"{name} as {called}, copies {kinds}: {result}")
+    if len({str(x) for x in found.values()}) > 1:
+        ERRORS.append(f"copies {kinds}{' with another name' if extra else ''}, as {called}: {found}")
+
+
+def copied():
+    """All pairs, and three copies of different sizes where rules mix."""
+    all_ = [(rule, size) for rule in RULES for size in (8, 16)]
+    some = [x for x in all_ if x[0] in ("discard", "largest")]
+    threes = [tuple(zip(rules, sizes)) for rules in itertools.product(("discard", "largest"), repeat=3) if len(set(rules)) > 1
+              for sizes in itertools.permutations((8, 16, 24))]
+    return [((a, b), False) for a in all_ for b in all_] + [((a, b), True) for a in some for b in some] + [(x, False) for x in threes]
 
 
 # Directories, thread-local data and resources that linkers treat in ways of their own.
@@ -987,7 +1038,9 @@ def main():
             (root / f"resources{i}").mkdir()
             resources(root / f"resources{i}", what)
         (root / "own").mkdir()
+        (root / "copies").mkdir()
         with ThreadPoolExecutor(os.cpu_count()) as pool:
+            list(pool.map(copies, ((root / "copies", i, kinds, extra, gnu) for gnu in (False, True) for i, (kinds, extra) in enumerate(copied()))))
             list(pool.map(owned, ((root / "own", item) for item in OWN)))
             found = list(pool.map(one, ((root, seed) for seed in range(first, first + count))))
     for called in sorted({f[0] for f in found}):

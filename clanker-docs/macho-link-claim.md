@@ -190,6 +190,9 @@ By [`UnwindImage.unwinding`](../verification/aeneas/UnwindImage.lean), the stage
 2. `UnwindWhole.whole_run` says which entries Bald's table has.
 3. `UnwindFits.answers` says that these are the ones that the claim asks for, if `Suits` holds and Bald's list of the records in `__eh_frame` is right.
 4. `UnwindListed.frames_run` says that this list has one record of the finished section for each address, with its true offset and length. `Framed` is then about the section alone.
+   [MachoLinkFramed](../verification/MachoLinkFramed.lean) gives it for any linker, from three steps: [MachoLinkFrameMoved](../verification/MachoLinkFrameMoved.lean) says that the unwinder reads
+   from a record what the Lean linker read in the object, after a linker has moved it and filled in its pointers (`common_moved`, `frame_moved`). [MachoLinkFrameRuns](../verification/MachoLinkFrameRuns.lean)
+   does all records that a linker kept of an object (`Read.reads`). `framed` puts the objects together.
 5. `UnwindSuits.suits` gives `Suits`. In the words of the claim, [MachoLinkCompact](../verification/MachoLinkCompact.lean) says which functions of a file its compact records are about, and
    [MachoLinkBaldUnwind](../verification/MachoLinkBaldUnwind.lean) where a pointer leads after Bald has cut the file's sections. `UnwindHeld.leads_iff` says that the Rust follows it there.
 
@@ -202,8 +205,11 @@ These conditions are what other stages owe:
 | `Known.sits`, `kept`, `Linked.above`, `merged`: pieces of the image are where Bald put their sections; the record of a merged function is left out only if an equal one stays | Addresses |
 | `apart`, `rooms`: functions don't overlap, and those that were merged unwind alike | Addresses |
 | `numbers`, `below`, and in `Known.cells` the cell of each personality function | The search for personality functions, and who writes the cells |
-| `Framed`: `__eh_frame` in the file has the record of each function that needs it, and only records of functions of the link | Who writes `__eh_frame` |
-| `Comes.apart`: the reference can read each object's part of `__eh_frame` by itself, since a part never uses a CIE of another | Who writes and pads `__eh_frame` |
+| `Keeps`: `__eh_frame` in the file has those records of the objects that stay, and the record of each function in the image stays, or that of the one it was merged into | Who writes `__eh_frame`, and which functions are alive |
+| `Stands`: a record that stays is as in the object, but its pointers lead to the function, to its exception table and to the cell of its personality function | Who writes `__eh_frame` |
+| `StandsFrame.long`: the data that a record says it has for the pointer to an exception table is at least as long as that pointer. `StandsCie`: the relocation of a CIE is at the pointer to its personality function | Compilers. The Lean linker does not check it |
+| `Twins`: functions at one address are the same to the unwinder, and the two records of a function agree about its length | Addresses, and compilers for the length |
+| `Comes.apart`: the Lean linker can read each object's part of `__eh_frame` by itself, since a part never uses a CIE of another | Who writes and pads `__eh_frame` |
 
 On 2026-12-29 a temporary build of Bald printed its tables, and a Lean program compared them and the finished image with `Fits`: for all 179 images of Bald in [the corpus](macho-programs.md),
 with Rust programs of up to 1,456 functions, also with `-dead_strip` and with `--icf=all`, which merged up to 83 functions of a program. All fit. The next day, a script read each object's part of
@@ -229,7 +235,7 @@ It has no translated code, so each entry of the catalog can import it.
 - `job`, `pieces` and `link` are what the Lean linker makes of the files. `linked` proves the step from `job` to `link`, `keeps` that the image has what it needs (`Link.Keeps`).
 - `image`, `view`, `contents`, `x` and `found` are the file, what is in it, and where each piece went.
 - [MachoLinkExampleParts](../verification/MachoLinkExampleParts.lean) has Bald's records of both objects in plain types (`mainStands`, `workStands`), what their compact records say, and the cell of the personality function.
-- [MachoLinkExampleUnwind](../verification/MachoLinkExampleUnwind.lean) has what the unwinder reads.
+- [MachoLinkExampleUnwind](../verification/MachoLinkExampleUnwind.lean) has what the unwinder reads, and [MachoLinkExampleFrames](../verification/MachoLinkExampleFrames.lean) where the records in `__eh_frame` come from.
 
 `written` computes a value with compiled code, but proves nothing. So nothing says that the image is right or that `job` comes from the files; `MachoLinkClaimMain` confirms that outside of the proofs.
 To prove more about these values, use `cbv`. It takes seconds where the kernel alone (`decide +kernel`, `by_kernel`) takes gigabytes or gets stuck in a hash map. Lookups by name work. For other maps,
@@ -367,10 +373,13 @@ Lean linker's, with the same fixups and symbols.
 ### Loading archive members
 
 [bald-macho-driver-selection](../crates/bald-macho-driver-selection/src/lib.rs) decides which archive members a link needs, and in what order. It gets a number for each name
-that members define. [MachoLoadLink](../verification/aeneas/MachoLoadLink.lean) proves about the Rust that Bald reads the files that the Lean linker chooses (`Resolved.run`):
+that members define. Proved about the Rust is that Bald loads the members that the Lean linker chooses (`Resolved.run`), in the same order:
 
-- `link_is`: if no object follows an archive, `extract` finds the members. In the image they come after the objects, in the order in which `extract` gives them.
-- `mixed_is`: on any other command line, `ordered::extract` gives all files in the order of reading. In the image they have the order of the command.
+- `round_is` in [MachoLoadLink](../verification/aeneas/MachoLoadLink.lean): if no object follows an archive, `extract` finds them. In the image they come after the objects, in the order in which `extract` gives them.
+- `round_line`: on any other command line, `ordered::extract` gives all files in the order of reading. In the image they have the order of the command.
+- `run_reads` in [MachoLoadRounds](../verification/aeneas/MachoLoadRounds.lean): those are the files that the Lean linker reads (`Reads`), in both orders. The order of reading decides between weak definitions.
+  The Lean linker reads a file of its own after all others, if a link needs selector stubs or a record in `__objc_imageinfo`. It makes no difference to the others (`without_last` in [MachoLoadLast](../verification/aeneas/MachoLoadLast.lean)),
+  unless an archive has `_objc_msgSend`.
 
 The steps:
 
@@ -381,12 +390,12 @@ The steps:
 3. [MachoLoadRun](../verification/aeneas/MachoLoadRun.lean) and [MachoLoadMixed](../verification/aeneas/MachoLoadMixed.lean) apply that to command lines.
 
 Objects can ask for more archives (`LC_LINKER_OPTION`). Then the driver calls `extract` again, with the files that it has read, the archive members that are left, and those of the new archives. The Lean linker begins from
-the start with all archives. [MachoLoadRounds](../verification/aeneas/MachoLoadRounds.lean) proves that both give the same files (`round_by_round`), if no object follows an archive. Otherwise a later round reads the files that are
-there first, and not in the order of the command. [MachoLoadLineRounds](../verification/aeneas/MachoLoadLineRounds.lean) proves that the new files are still the same, and are read in the same order after the others (`round_by_line`).
-Any number of rounds follows from that, since the files after a round are again those of one run. The loop itself, in `bald-macho-driver-load`, is not proved.
+the start with all archives. `loop_is` in [MachoLoadRounds](../verification/aeneas/MachoLoadRounds.lean) proves that any number of such rounds (`Loop`) gives the same files in the same orders, on any command line. That the
+loop in `bald-macho-driver-load` is a `Loop` is read, not proved: it hands on the files in the order of reading and keeps the order of the members, and what an object asks for comes after the command line.
+Links in which objects ask for a file that is loaded whole, or in which a member replaces tentative storage before the last round, are left out.
 
 They assume that archives come in the order of their places, that a name's number leads to the first member that defines it, unless an earlier library has the name, and that no member replaces a tentative name
-(`Rules.overrides`). Links where no name is left with only tentative storage never have one, so `driver_is` and `driver_line` below hold for them under these rules too (`run_idle` in [MachoLinkIdle](../verification/MachoLinkIdle.lean)).
+(`Rules.overrides`). Links where no name is left with only tentative storage never have one, so `run_reads` holds for them under these rules too (`run_idle` in [MachoLinkIdle](../verification/MachoLinkIdle.lean)).
 
 [bald-macho-archive-numbers](../crates/bald-macho-archive-numbers/src/table.rs) gives the names those numbers, in a hash table. That is proved too:
 
@@ -399,7 +408,7 @@ They assume that archives come in the order of their places, that a name's numbe
   which another has put the number already: a number is never above the place of the first definition, so no later definition takes itself for the first (`test_is`). What each pass writes is stated in `Passes`,
   since Aeneas doesn't translate the parallel iterators.
 
-`driver_is` and `driver_line` in [MachoNameDriver](../verification/aeneas/MachoNameDriver.lean) join this with `link_is` and `mixed_is`. What the driver has to pass is there in plain lists of names (`Passes`, `PassesLine`):
+`driver_is` and `driver_line` in [MachoNameDriver](../verification/aeneas/MachoNameDriver.lean) join this with `round_is` and `round_line`. What the driver has to pass is there in plain lists of names (`Passes`, `PassesLine`):
 what each file defines and refers to, the names of the command, and the first definers without those that a library hides (`Hides`).
 
 What the driver puts in those lists is proved in three more places:

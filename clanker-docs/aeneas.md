@@ -3285,7 +3285,8 @@ The entries themselves, from `bald-macho-unwind-write`. These theorems are about
 
 - [UnwindImage](../verification/aeneas/UnwindImage.lean): the unwinder finds the record of each function in the finished image, as the stage `Unwinding` of
   [the claim](macho-link-claim.md#unwinding) asks (`unwinding`). The steps before owe what the compact records of the
-  objects say (`Suits`, in [UnwindFits](../verification/aeneas/UnwindFits.lean)), and the records of the finished `__eh_frame` (`Framed`). Both hold on [real links](macho-link-claim.md#unwinding).
+  objects say (`Suits`, in [UnwindFits](../verification/aeneas/UnwindFits.lean)), and the records of the finished `__eh_frame`
+  (`Framed`, in [MachoLinkFramed](../verification/MachoLinkFramed.lean)). Both hold on [real links](macho-link-claim.md#unwinding).
 - [UnwindSuits](../verification/aeneas/UnwindSuits.lean): `Suits` follows from how Bald reads and cuts objects and where it puts the pieces (`suits`).
   [UnwindHeld](../verification/aeneas/UnwindHeld.lean) shows that Bald's code follows a relocation as the plain model of its objects says.
 - [UnwindListed](../verification/aeneas/UnwindListed.lean): `frames` returns one record of `__eh_frame` for each address of a function, with its offset and length,

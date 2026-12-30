@@ -47,7 +47,7 @@ private theorem closes {start : Nat → Nat} {n p : Nat} : ∀ (m : List Nat) (x
       exact ih x a b c d (by omega)
 
 /-- **The last start that isn't after a place**, if the first one isn't. -/
-private theorem lastBefore_is {start : Nat → Nat} {n p : Nat} (some_ : 0 < n) (first : start 0 ≤ p) :
+theorem lastBefore_is {start : Nat → Nat} {n p : Nat} (some_ : 0 < n) (first : start 0 ≤ p) :
     lastBefore start n p < n ∧ start (lastBefore start n p) ≤ p ∧ (lastBefore start n p+1 < n → p < start (lastBefore start n p+1)) := by
   rw [search]
   have := closes (start := start) (n := n) (p := p) (List.range' 0 (n.log2+1)) (0,n) some_ (Nat.le_refl _) first (fun h => absurd h (Nat.lt_irrefl _))

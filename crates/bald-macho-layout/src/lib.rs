@@ -280,7 +280,7 @@ impl Misfit {
             Self::Exponent => anyhow::anyhow!("Mach-O section alignment exponent is too large"),
             Self::Start => anyhow::anyhow!("Mach-O {segment}-section address overflows while aligning"),
             Self::End => anyhow::anyhow!("Mach-O {segment}-section addresses exceed u64"),
-            Self::Page => anyhow::anyhow!("Mach-O {segment}-segment addresses exceed u64"),
+            Self::Page => anyhow::anyhow!("Mach-O {segment}-segment address exceeds u64"),
         }
     }
 }

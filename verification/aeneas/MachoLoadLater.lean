@@ -260,10 +260,9 @@ theorem later_core {roots : List String} {s : State} {left : Pool MachoLoading.T
     (stand : Stand e (z1 ++ z2) s.placed e') {es fs : List MachoLoading.Task}
     (tails : Same (Alike r r e e' (z1 ++ z2) (rest (z1 ++ z2) (Gone s))) (Later (z1 ++ z2) (Gone s)) (fun i => s.defined i = true) es fs) {t : State} {pool : Pool MachoLoading.Task}
     (ok : (setting r e (z1 ++ z2)).w.walk.go s left es [] = .ok (t,pool)) {js : List Nat} (jlow : ∀ j ∈ js, j < (names (rest z1 (Gone s))).length)
-    (jmost : ∀ j < (names (rest z1 (Gone s))).length, j ∈ js ∨ (setting r e' (rest (z1 ++ z2) (Gone s))).w.definer j = none)
-    {t' : State} {pool' : Pool MachoLoading.Task}
-    (ok' : let z := rest (z1 ++ z2) (Gone s)
-      (setting r e' z).w.walk.go {} ((setting r e' z).w.pool z.length) ((roots.filterMap (setting r e' z).number).map .refer ++ ((others e' z).flatMap (setting r e' z).w.work ++ (js.map .register ++ fs))) [] = .ok (t',pool')) :
+    (jmost : ∀ j < (names (rest z1 (Gone s))).length, j ∈ js ∨ (setting r e' (rest (z1 ++ z2) (Gone s))).w.definer j = none) :
+    ∃ t' pool', (let z := rest (z1 ++ z2) (Gone s)
+      (setting r e' z).w.walk.go {} ((setting r e' z).w.pool z.length) ((roots.filterMap (setting r e' z).number).map .refer ++ ((others e' z).flatMap (setting r e' z).w.work ++ (js.map .register ++ fs))) [] = .ok (t',pool')) ∧
     (∃ new new', t.placed = s.placed ++ new ∧ t'.placed = others e' (rest (z1 ++ z2) (Gone s)) ++ new' ∧ List.Forall₂ (Later (z1 ++ z2) (Gone s)) new new') ∧
       ∃ new new', t.loaded = s.loaded ++ new ∧ t'.loaded = others e' (rest (z1 ++ z2) (Gone s)) ++ new' ∧ List.Forall₂ (Later (z1 ++ z2) (Gone s)) new new' := by
   -- Only members of the first archives are loaded already.
@@ -290,11 +289,6 @@ theorem later_core {roots : List String} {s : State} {left : Pool MachoLoading.T
   let s0 : State := ⟨fun n => decide (n ∈ (others e' (rest (z1 ++ z2) gone)).flatMap b.w.defines) || false,
     fun n => decide (n ∈ (others e' (rest (z1 ++ z2) gone)).flatMap b.w.refers) || (decide (n ∈ roots.filterMap b.number) || false),fun _ => false,
     [] ++ others e' (rest (z1 ++ z2) gone),[] ++ others e' (rest (z1 ++ z2) gone)⟩
-  have begin_ : b.w.walk.go s0 (b.w.pool (rest (z1 ++ z2) gone).length) (js.map .register ++ fs) [] = .ok (t',pool') := by
-    have ok' : b.w.walk.go {} (b.w.pool (rest (z1 ++ z2) gone).length) ((roots.filterMap b.number).map .refer ++ ((others e' (rest (z1 ++ z2) gone)).flatMap b.w.work ++
-      (js.map .register ++ fs))) [] = .ok (t',pool') := ok'
-    rw [refers_first _ _ _ rfl,works_first _ _ _ rfl] at ok'
-    exact ok'
   have namesA : names (z1 ++ z2) = names z1 ++ firsts (names z1) (z2.flatMap named) := names_from z2
   have namesB : names (rest (z1 ++ z2) gone) = names (rest z1 gone) ++ firsts (names (rest z1 gone)) (z2.flatMap named) := by rw [whole]; exact names_from z2
   have same_defined {n : String} {i j : Nat} (x : a.number n = some i) (y : b.number n = some j) : s.defined i = s0.defined j := by
@@ -323,7 +317,6 @@ theorem later_core {roots : List String} {s : State} {left : Pool MachoLoading.T
         have calm := first.calm i ((first.registered i).mpr reg) (by rw [same_wanted x y]; exact want) m (by unfold World.asks; rw [ite_eq_right no,d]; simp)
         rw [first.pool m lt,ite_eq_right (fun h => by have := (gone_is m).mpr h; rw [(kept_at later).2] at this; cases this)] at calm
         cases calm
-  rw [quiet _ s0 _ silent] at begin_
   let s1 : State := { s0 with registered := fun j => decide (j ∈ js) || s0.registered j }
   have like : Like a.w b.w (Alike r r e e' (z1 ++ z2) (rest (z1 ++ z2) gone)) (Later (z1 ++ z2) gone) (fun i => s.defined i = true) s.placed (others e' (rest (z1 ++ z2) gone))
       s.loaded (others e' (rest (z1 ++ z2) gone)) s left s1 (b.w.pool (rest (z1 ++ z2) gone).length) := by
@@ -368,31 +361,10 @@ theorem later_core {roots : List String} {s : State} {left : Pool MachoLoading.T
       rw [first.pool m lt,ite_eq_right (fun h => by have := (gone_is m).mpr h; rw [(kept_at later).2] at this; cases this),MachoLoadAll.pool_work,ite_eq_left lt']
       exact ⟨rfl,rfl⟩
   obtain ⟨t2,pool2,run,after⟩ := MachoLoadTwins.twins_go tw tails like ok
-  rw [begin_] at run
-  cases run
-  exact ⟨after.placed,after.loaded⟩
-
-/-- If no object follows an archive, both register all names. -/
-theorem later_round {roots : List String} {s : State} {left : Pool MachoLoading.Task}
-    (first : MachoLoadTraced.Left (setting r e (z1 ++ z2)).w (z1 ++ z2).length (others e (z1 ++ z2)) (roots.filterMap (setting r e (z1 ++ z2)).number) (List.range (names z1).length) s left)
-    (stand : Stand e (z1 ++ z2) s.placed e') {t : State} {pool : Pool MachoLoading.Task}
-    (ok : (setting r e (z1 ++ z2)).w.walk.go s left ((List.range' (names z1).length ((names (z1 ++ z2)).length - (names z1).length)).map .register) [] = .ok (t,pool))
-    {t' : State} {pool' : Pool MachoLoading.Task}
-    (ok' : let z := rest (z1 ++ z2) (Gone s)
-      (setting r e' z).w.walk.go {} ((setting r e' z).w.pool z.length)
-        ((roots.filterMap (setting r e' z).number).map .refer ++ ((others e' z).flatMap (setting r e' z).w.work ++ (List.range (names z).length).map .register)) [] = .ok (t',pool')) :
-    ∃ new new', t.placed = s.placed ++ new ∧ t'.placed = others e' (rest (z1 ++ z2) (Gone s)) ++ new' ∧ List.Forall₂ (Later (z1 ++ z2) (Gone s)) new new' := by
-  have low : ∀ i ∈ List.range (names z1).length, i < (names z1).length := fun i => List.mem_range.mp
-  have namesA : names (z1 ++ z2) = names z1 ++ firsts (names z1) (z2.flatMap named) := names_from z2
-  have namesB : names (rest (z1 ++ z2) (Gone s)) = names (rest z1 (Gone s)) ++ firsts (names (rest z1 (Gone s))) (z2.flatMap named) := by
-    rw [kept_append fun m lt g => loaded_low first low m lt (by simpa using g)]; exact names_from z2
-  have tails := tails_same (r := r) (e := e) (e' := e') (M := Later (z1 ++ z2) (Gone s)) (Old := fun i => s.defined i = true) (z2.flatMap named) (names z1) (names (rest z1 (Gone s))) namesA namesB
-    (fun n h => mem_names.mpr (rest_known n (mem_names.mp h))) (fun n in1 out i x => old_defined first in1 out x)
-  rw [show (names (z1 ++ z2)).length - (names z1).length = (firsts (names z1) (z2.flatMap named)).length by rw [namesA,List.length_append]; omega] at ok
-  simp only at ok'
-  rw [show (names (rest (z1 ++ z2) (Gone s))).length = (names (rest z1 (Gone s))).length + (firsts (names (rest z1 (Gone s))) (z2.flatMap named)).length by rw [namesB,List.length_append],
-    List.range_eq_range',← List.range'_append_1,Nat.zero_add,List.map_append,← List.range_eq_range'] at ok'
-  exact (later_core low (fun i h => .inl (List.mem_range.mpr h)) first stand tails ok (fun j => List.mem_range.mp) (fun j h => .inl (List.mem_range.mpr h)) ok').1
+  refine ⟨t2,pool2,?_,after.placed,after.loaded⟩
+  change b.w.walk.go {} (b.w.pool (rest (z1 ++ z2) gone).length) ((roots.filterMap b.number).map .refer ++ ((others e' (rest (z1 ++ z2) gone)).flatMap b.w.work ++ (js.map .register ++ fs))) [] = _
+  rw [refers_first _ _ _ rfl,works_first _ _ _ rfl]
+  exact (quiet _ s0 _ silent).trans run
 
 #print axioms later_core
 end MachoLoadLater

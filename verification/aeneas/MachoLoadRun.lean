@@ -1,3 +1,4 @@
+import MachoLinkIdle
 import MachoLoadWalk
 import MachoNameTable
 
@@ -197,15 +198,15 @@ theorem gather_members : ∀ (z : List Candidate) (acc : Pool Task × List (List
     rw [List.foldl_cons,ih _ fun x hx => h x (by simp [hx])]
     simp [gather,h c (by simp),List.zipIdx_cons]
 
-theorem gathered (e z : List Candidate) (he : ∀ c ∈ e, c.always = true) (hz : ∀ c ∈ z, c.always = false) :
-    ((e ++ z).foldl gather (#[],[])).1 = (z.map fun c => some c.tasks).toArray ∧
-    ((e ++ z).foldl gather (#[],[])).2.reverse.flatten = e.flatMap (·.tasks) ++ (offers z).map fun x => .offer x.1 x.2.1 x.2.2 := by
-  rw [List.foldl_append,gather_files e _ he,gather_members z _ hz]
+theorem gathered (e z last : List Candidate) (he : ∀ c ∈ e, c.always = true) (hz : ∀ c ∈ z, c.always = false) (hl : ∀ c ∈ last, c.always = true) :
+    ((e ++ z ++ last).foldl gather (#[],[])).1 = (z.map fun c => some c.tasks).toArray ∧
+    ((e ++ z ++ last).foldl gather (#[],[])).2.reverse.flatten = e.flatMap (·.tasks) ++ ((offers z).map (fun x => .offer x.1 x.2.1 x.2.2) ++ last.flatMap (·.tasks)) := by
+  rw [List.foldl_append,List.foldl_append,gather_files e _ he,gather_members z _ hz,gather_files last _ hl]
   refine ⟨by simp,?_⟩
-  simp only [List.append_nil,List.reverse_append,List.reverse_reverse,List.flatten_append]
+  simp only [List.append_nil,List.reverse_append,List.reverse_reverse,List.flatten_append,List.append_assoc]
   rw [← List.flatMap_def]
   congr 1
-  rw [← List.flatMap_def,offers,List.map_flatMap]
+  rw [← List.flatMap_def,← List.flatMap_def,offers,List.map_flatMap]
   simp [Function.comp_def]
 
 /-! ## The same work in numbers -/
@@ -218,21 +219,21 @@ theorem file_other (k : Nat) : file e z (z.length+k) = (e[k]?).getD (.new "" (.e
   simp [file,List.getElem?_append_right]
 
 theorem others_same {known : Nat → Bool} {reading : List Nat} {es : List Task} {fs : List MachoLoading.Task}
-    (rest : Same (setting r e z) known reading es fs) : ∀ (todo : List Candidate) (k : Nat), e.drop k = todo →
+    (rest : Same (setting r e z) known reading es fs) : ∀ (todo tail : List Candidate) (k : Nat), e.drop k = todo ++ tail →
     Same (setting r e z) known reading (todo.flatMap (·.tasks) ++ es) ((List.range' (z.length+k) todo.length).flatMap (setting r e z).w.work ++ fs) := by
   intro todo
   induction todo with
-  | nil => intro k _; simpa using rest
+  | nil => intro tail k _; simpa using rest
   | cons c todo ih =>
-    intro k from_
+    intro tail k from_
     have at_ : e[k]? = some c := by
       have := congrArg (·[0]?) from_
       simpa using this
-    have next : e.drop (k+1) = todo := by rw [← List.drop_drop,from_]; rfl
+    have next : e.drop (k+1) = todo ++ tail := by rw [← List.drop_drop,from_]; rfl
     have is : (setting r e z).file (z.length+k) = c := by
       change file e z _ = _
       rw [file_other,at_]; rfl
-    have := (ih (k+1) next).file fine (z.length+k)
+    have := (ih tail (k+1) next).file fine (z.length+k)
     rw [is] at this
     simpa [List.range'_succ,Nat.add_assoc] using this
 
@@ -248,38 +249,55 @@ theorem start_like {start : Resolved} {lax : Bool} (new : start.table = {}) (non
       simp [lt]
     · exact .inl ⟨by simp [Nat.not_lt.mp lt],by simp [lt]⟩
 
-/-- **The Lean linker loads and places the files as the walk on numbers does**, if no object follows an archive. -/
-theorem run_is {start : Resolved} {pools : List (List Candidate)} {roots : List String} {rules : Rules} (few : rules.overrides = false) (line : rules.byPlace = false)
-    (split : pools.flatten.zipIdx.map (fun (c,place) => { c with place }) = e ++ z) (he : ∀ c ∈ e, c.always = true) (hz : ∀ c ∈ z, c.always = false)
+theorem files_read {files : Array ObjectFile} {ms : List Nat} {g : Nat → Candidate} (size : files.size = ms.length) (are : ∀ (k m : Nat), ms[k]? = some m → ∃ f, (g m).file = .ok f ∧ files[k]? = some f) :
+    files.toList.map some = ms.map fun m => (g m).file.toOption := by
+  refine List.ext_getElem? fun k => ?_
+  rw [List.getElem?_map,List.getElem?_map,Array.getElem?_toList]
+  cases at_ : ms[k]? with
+  | some m => obtain ⟨f,is,h⟩ := are k m at_; rw [h]; simp [is,Except.toOption]
+  | none => rw [Array.getElem?_eq_none (by rw [size]; exact List.getElem?_eq_none_iff.mp at_)]; rfl
+
+/-- **The Lean linker loads and places the files as the walk on numbers does**, if no object follows an archive but those in `last`, which the linker makes itself. -/
+theorem run_is {start : Resolved} {pools : List (List Candidate)} {roots : List String} {rules : Rules} {last : List Candidate} (few : rules.overrides = false) (line : rules.byPlace = false)
+    (split : pools.flatten.zipIdx.map (fun (c,place) => { c with place }) = e ++ z ++ last) (he : ∀ c ∈ e, c.always = true) (hz : ∀ c ∈ z, c.always = false) (hl : ∀ c ∈ last, c.always = true)
     (sorted : (offers z).Pairwise fun a b => a.2.2 ≤ b.2.2) (new : start.table = {}) (none_ : start.files = #[]) (ok : Resolved.run start pools roots rules = .ok r) :
-    ∃ t left, (setting start e z).w.walk.go {} ((setting start e z).w.pool z.length)
-        ((roots.filterMap (setting start e z).number).map .refer ++ ((List.range' z.length e.length).flatMap (setting start e z).w.work ++
-          (List.range (names z).length).map .register)) [] = .ok (t,left) ∧
-      r.files.toList.map some = t.placed.map fun m => (file e z m).file.toOption := by
-  have numbers : ∀ m, (setting start e z).file m = file e z m := fun _ => rfl
-  unfold Resolved.run at ok
-  simp only [split] at ok
-  rw [show (e ++ z).foldl (init := ((#[],[]) : Pool Task × List (List Task))) (fun (pool,work) c =>
+    ∃ t left, (setting start (e ++ last) z).w.walk.go {} ((setting start (e ++ last) z).w.pool z.length)
+        ((roots.filterMap (setting start (e ++ last) z).number).map .refer ++ ((List.range' z.length e.length).flatMap (setting start (e ++ last) z).w.work ++
+          (List.range (names z).length).map .register) ++ (List.range' (z.length+e.length) last.length).flatMap (setting start (e ++ last) z).w.work) [] = .ok (t,left) ∧
+      (∀ c pool, start.walked pools roots rules.lax = .ok (c,pool) → c.resolved.files.toList.map some = t.loaded.map fun m => (file (e ++ last) z m).file.toOption) ∧
+      r.files.toList.map some = t.placed.map fun m => (file (e ++ last) z m).file.toOption := by
+  have numbers : ∀ m, (setting start (e ++ last) z).file m = file (e ++ last) z m := fun _ => rfl
+  rw [Resolved.run_walked] at ok
+  obtain ⟨⟨c,rest⟩,walked,ok⟩ := bind_ok.mp ok
+  have go := walked
+  unfold Resolved.walked at go
+  simp only [split] at go
+  rw [show (e ++ z ++ last).foldl (init := ((#[],[]) : Pool Task × List (List Task))) (fun (pool,work) c =>
       if c.always then (pool,c.tasks :: work)
-      else (pool.push (some c.tasks),(c.summary.offers.toList.map fun o => .offer o.name pool.size c.position) :: work)) = (e ++ z).foldl gather (#[],[]) from rfl] at ok
-  obtain ⟨pool_is,work_is⟩ := gathered e z he hz
-  obtain ⟨⟨c,rest⟩,go,ok⟩ := bind_ok.mp ok
+      else (pool.push (some c.tasks),(c.summary.offers.toList.map fun o => .offer o.name pool.size c.position) :: work)) = (e ++ z ++ last).foldl gather (#[],[]) from rfl] at go
+  obtain ⟨pool_is,work_is⟩ := gathered e z last he hz hl
   simp only [pool_is,work_is] at go
   have finish : c.finish rules rest = .ok c := by unfold Choosing.finish; simp only [few]; rfl
   simp only [finish] at ok
   cases ok
-  have front : Same (setting start e z) (fun _ => false) []
-      ((roots.map fun name => .need ⟨name,0,true,true⟩) ++ (e.flatMap (·.tasks) ++ (offers z).map fun x => .offer x.1 x.2.1 x.2.2))
-      ((roots.filterMap (setting start e z).number).map .refer ++ ((List.range' z.length e.length).flatMap (setting start e z).w.work ++
-        (List.range (names z).length).map .register)) := by
-    have last := offers_same (r := start) (e := e) (es := []) (fs := []) (reading := []) sorted (offers z) [] [] rfl (by simp) (by simp) rfl .nil
-    simp only [List.append_nil,List.length_nil,Nat.sub_zero,Nat.not_lt_zero,decide_false] at last
-    have := (others_same last e 0 rfl).needs (roots.map fun name => ⟨name,0,true,true⟩)
+  have front : Same (setting start (e ++ last) z) (fun _ => false) []
+      ((roots.map fun name => .need ⟨name,0,true,true⟩) ++ (e.flatMap (·.tasks) ++ ((offers z).map (fun x => .offer x.1 x.2.1 x.2.2) ++ last.flatMap (·.tasks))))
+      ((roots.filterMap (setting start (e ++ last) z).number).map .refer ++ ((List.range' z.length e.length).flatMap (setting start (e ++ last) z).w.work ++
+        (List.range (names z).length).map .register) ++ (List.range' (z.length+e.length) last.length).flatMap (setting start (e ++ last) z).w.work) := by
+    have after := others_same (r := start) (e := e ++ last) (z := z) (known := fun i => decide (i < (names z).length)) (reading := []) .nil last [] e.length (by simp)
+    simp only [List.append_nil] at after
+    have there := offers_same (r := start) (e := e ++ last) (reading := []) sorted (offers z) [] [] rfl (by simp) (by simp) rfl after
+    simp only [List.length_nil,Nat.sub_zero,Nat.not_lt_zero,decide_false] at there
+    have := (others_same there e last 0 rfl).needs (roots.map fun name => ⟨name,0,true,true⟩)
     rw [List.map_map,List.filterMap_map] at this
     rw [List.range_eq_range']
+    simp only [List.append_assoc]
     exact this
   obtain ⟨ss,ds,reading,t,left,run,like'⟩ := go_is fine (start_like new none_) front go
-  refine ⟨t,left,run,?_⟩
+  refine ⟨t,left,run,fun c' pool' h => ?_,?_⟩
+  · rw [walked] at h
+    cases h
+    exact files_read like'.size like'.files
   simp only [Resolved.reorder,Choosing.order,line,Bool.false_eq_true,ite_false,Array.toList_filterMap]
   have done := like'.done
   -- Each number in `done` leads to a file of `placed`.
@@ -358,17 +376,13 @@ decreasing_by
 /-- The numbers of the other files. -/
 def others (e z : List Candidate) : List Nat := List.range' z.length e.length
 
-/-- The members that are loaded, and the order of the files in the image: the objects first. -/
-theorem files_are {start : Resolved} {pools : List (List Candidate)} {roots : List String} {rules : Rules} (few : rules.overrides = false) (line : rules.byPlace = false)
-    (split : pools.flatten.zipIdx.map (fun (c,place) => { c with place }) = e ++ z) (he : ∀ c ∈ e, c.always = true) (hz : ∀ c ∈ z, c.always = false)
-    (sorted : (offers z).Pairwise fun a b => a.2.2 ≤ b.2.2) (new : start.table = {}) (none_ : start.files = #[]) (ok : Resolved.run start pools roots rules = .ok r)
-    {eager wanted : List Nat} (eager_ : ∀ i, i ∈ eager ↔ i ∈ (others e z).flatMap (setting start e z).w.defines)
-    (wanted_ : ∀ i, i ∈ wanted ↔ i ∈ roots.filterMap (setting start e z).number ∨ i ∈ (others e z).flatMap (setting start e z).w.refers)
+/-- The walk that begins with what the objects define and want does the work for the objects too. -/
+theorem loads_go {start : Resolved} {ids eager wanted : List Nat} (eager_ : ∀ i, i ∈ eager ↔ i ∈ (others e z).flatMap (setting start e z).w.defines)
+    (wanted_ : ∀ i, i ∈ wanted ↔ i ∈ ids ∨ i ∈ (others e z).flatMap (setting start e z).w.refers)
     {t : MachoLoading.State} (loads : (setting start e z).w.loads (names z).length z.length eager wanted [] = .ok t) :
-    r.files.toList.map some = (others e z ++ t.placed).map fun m => (file e z m).file.toOption := by
-  obtain ⟨t1,left1,go,files⟩ := run_is few line split he hz sorted new none_ ok
-  rw [files]
-  rw [refers_first _ _ _ rfl,works_first _ _ _ rfl] at go
+    ∃ left, (setting start e z).w.walk.go {} ((setting start e z).w.pool z.length) (ids.map .refer ++ ((others e z).flatMap (setting start e z).w.work ++ (List.range (names z).length).map .register)) [] =
+      .ok ({ t with loaded := others e z ++ t.loaded, placed := others e z ++ t.placed },left) := by
+  rw [refers_first _ _ _ rfl,works_first _ _ _ rfl]
   unfold World.loads at loads
   simp only [Pool.take,Walk.run] at loads
   rw [show ∀ s p, (setting start e z).w.walk.go s p [] [] = .ok (s,p) from fun s p => by rw [Walk.go]] at loads
@@ -378,7 +392,7 @@ theorem files_are {start : Resolved} {pools : List (List Candidate)} {roots : Li
   cases ok2
   have := go_after (others e z) _ _ _ go2
   let left_ : MachoLoading.State := ⟨fun n => decide (n ∈ (others e z).flatMap (setting start e z).w.defines) || false,
-    fun n => decide (n ∈ (others e z).flatMap (setting start e z).w.refers) || (decide (n ∈ roots.filterMap (setting start e z).number) || false),
+    fun n => decide (n ∈ (others e z).flatMap (setting start e z).w.refers) || (decide (n ∈ ids) || false),
     fun _ => false,[] ++ others e z,[] ++ others e z⟩
   have states : left_ = ⟨fun n => decide (n ∈ eager),fun n => decide (n ∈ wanted),fun _ => false,others e z ++ [],others e z ++ []⟩ := by
     simp only [left_]
@@ -386,11 +400,10 @@ theorem files_are {start : Resolved} {pools : List (List Candidate)} {roots : Li
     refine ⟨funext fun n => ?_,funext fun n => ?_⟩
     · rw [Bool.or_false]; exact decide_eq_decide.mpr (eager_ n).symm
     · rw [Bool.or_false,← Bool.decide_or]; exact decide_eq_decide.mpr ((or_comm).trans (wanted_ n).symm)
-  have go' : (setting start e z).w.walk.go left_ ((setting start e z).w.pool z.length) ((List.range (names z).length).map .register) [] = .ok (t1,left1) := go
-  rw [states] at go'
-  have both := go'.symm.trans this
-  cases both
-  rfl
+  refine ⟨left2,?_⟩
+  change (setting start e z).w.walk.go left_ ((setting start e z).w.pool z.length) ((List.range (names z).length).map .register) [] = _
+  rw [states]
+  exact this
 
 theorem others_are : (others e z).map (file e z) = e := by
   refine List.ext_getElem? fun k => ?_
@@ -411,5 +424,5 @@ theorem definer_able {start : Resolved} {i m : Nat} (h : (setting start e z).w.d
     have := (List.getElem?_eq_some_iff.mp (List.mem_zipIdx_iff_getElem?.mp hc)).1
     exact this
 
-#print axioms files_are
+#print axioms loads_go
 end MachoLoadRun

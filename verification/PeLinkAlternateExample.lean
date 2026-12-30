@@ -22,8 +22,8 @@ theorem offers' : (alternate ("v","f")).summary {} = ⟨(alternate ("v","f")).pa
 
 theorem words : object.words = [] := by simp [ObjectFile.words,object]
 theorem words' : (alternate ("v","f")).words = [] := by simp [ObjectFile.words,alternate]
-theorem lost (t : Table Claim) : object.losers t = {} := by simp [ObjectFile.losers,object]
-theorem lost' (t : Table Claim) : (alternate ("v","f")).losers t = {} := by simp [ObjectFile.losers,alternate]
+theorem lost (join : Join Claim) (t : Table Claim) : object.losers join t = {} := by simp [ObjectFile.losers,object]
+theorem lost' (join : Join Claim) (t : Table Claim) : (alternate ("v","f")).losers join t = {} := by simp [ObjectFile.losers,alternate]
 
 def table1 : Table Claim := ⟨#["<linker>","a.obj"],#[⟨"f",some ⟨1,0,.regular⟩,false,false⟩,⟨"w",some ⟨1,1,.fallback (some "f") false 3⟩,false,false⟩,⟨"v",none,true,true⟩],
   ((({} : Std.HashMap String Nat).insert "f" 0).insert "w" 1).insert "v" 2⟩
@@ -287,6 +287,17 @@ theorem hears : tables.Hears tables.alternate request selected link fun _ => Fal
       exact absurd this (by show ¬ (2 = _); decide)
     · have := congrArg (fun | Loaded.object o => o.sections.size | _ => 0) h
       exact absurd this (by show ¬ (1 = _); decide)
+  automatic n s mem _ _ := by
+    rcases file mem with h | h | h
+    · have := congrArg (fun | Loaded.object o => o.symbols.size | _ => 0) h
+      exact absurd this (by show ¬ (2 = _); decide)
+    · have := congrArg (fun | Loaded.object o => o.symbols.size | _ => 0) h
+      exact absurd this (by show ¬ (2 = _); decide)
+    · have h := congrArg (fun | Loaded.object o => o.symbols.toList.map Symbol.name | _ => []) h
+      have h : [n,"__imp_" ++ n] = ["v","f"] := h
+      have := congrArg String.toList (List.cons.inj (List.cons.inj h).2).1
+      rw [String.toList_append] at this
+      exact absurd (congrArg List.length this) (by simp)
   has a _ mem _ _ := by
     rcases file mem with h | h | h
     · have := congrArg (fun | Loaded.object o => o.symbols.size | _ => 0) h
@@ -306,7 +317,7 @@ theorem hears : tables.Hears tables.alternate request selected link fun _ => Fal
 /-- **The walk's tables mean what the link does**, and `v` gives way to `f` in both. -/
 theorem fits : Resolved.choose request 1 = .ok link.resolved ∧ link.Lies selected "v" (0,0) ∧ tables.alternate "v" = some "f" ∧
     tables.Fits selected link fun _ => False :=
-  ⟨ran,lies_v,rfl,hears.fits (Resolved.choose_built ran) (Resolved.choose_origins ran).1 (Resolved.choose_origins ran).2 rfl⟩
+  ⟨ran,lies_v,rfl,hears.fits (Resolved.choose_built ran) (Resolved.choose_origins ran).1 (Resolved.choose_origins ran).2⟩
 
 #print axioms fits
 end PeLinkAlternateExample

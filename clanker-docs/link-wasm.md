@@ -254,7 +254,8 @@ what the Lean linker's reader finds, or has refused (`Meets` in [WasmParseMeets]
   returns, and that it sees no overlap if each field ends before the next one starts, as the Lean linker demands.
 - [`object_relocations`](../verification/aeneas/WasmParseRelocated.lean): all relocation sections of a file together. Each function, segment and custom section that
   Bald keeps has the relocations that `readObject` gives it (`RelocsHeld`), if the object was read alike before (`Waits`). Bald reads them into records of 16 bytes, and starts
-  again with longer ones if an addend needs more than 32 bits. Both passes are proved. The Lean linker's side is `object_lists` in
+  again with longer ones if an addend needs more than 32 bits. Both passes are proved. It also says that each field for a LEB128 number
+  in code and data has the longest spelling (`Spelled`), since Bald refuses others. The Lean linker's side is `object_lists` in
   [WasmLinkParseShares](../verification/WasmLinkParseShares.lean).
 
 They are proved in two steps. [WasmLinkParse](../verification/WasmLinkParse.lean) and
@@ -268,8 +269,10 @@ information, and the pass for lists out of order, which the Lean linker refuses.
 
 The translations of Bald's crates each have a type `Object` of their own. So [`Says`](../verification/WasmLinkSays.lean) says in plain Lean, of a `Plain.Object`, that it is
 what the file says. The command `plain_object` in [PlainObject](../verification/aeneas/PlainObject.lean) defines how the objects of a translation read as such records (`said`), and proofs
-about later steps begin with `Says`: [`reads_said`](../verification/aeneas/WasmReachSaid.lean) for the walk that finds what is live, and
+about later steps begin with `Says`: [`reads_said`](../verification/aeneas/WasmReachSaid.lean) for the walk that finds what is live,
+[`files_said`](../verification/aeneas/WasmPatchSaid.lean) for the patcher, and
 [`stands_said`](../verification/aeneas/WasmChosenSaid.lean) for selection.
+Selection marks chunks and tags as grouped or discarded, so proofs about what comes after it use `(said o).unmarked`, the object without these marks.
 
 A segment is thread-local if it has the flag, or by a name with `.tdata` or `.tbss`: LLVM 13 and older had no flag. The Lean linker sets the flags of such segments and of their
 variables as it reads the file (`ObjectFile.marked`). Bald and wasm-ld do the same.

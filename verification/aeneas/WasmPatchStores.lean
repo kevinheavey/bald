@@ -401,7 +401,7 @@ def own (p : Patcher) (object : Nat → Nat) (k : Key) : Bool :=
 def rowsOf (p : Patcher) (object : Nat → Nat) (b : stores.Bases) (k : Key) : List (Nat × Computed) :=
   (((chunk? p k).map (·.2)).getD []).filterMap (rowOf p object b k.1 k.2)
 
-private theorem next_row {α : Type} (s : Slice α) (i : Nat) : core.slice.iter.IteratorSliceIter.next ⟨s,i⟩ =
+theorem next_row {α : Type} (s : Slice α) (i : Nat) : core.slice.iter.IteratorSliceIter.next ⟨s,i⟩ =
     match s.val[i]? with
     | some x => ok (some x,⟨s,i+1⟩)
     | none => ok (none,⟨s,i⟩) := by
@@ -411,7 +411,7 @@ private theorem next_row {α : Type} (s : Slice α) (i : Nat) : core.slice.iter.
     rfl
   · rw [List.getElem?_eq_none (by omega),dite_eq_right (show ¬i < s.len.val by simpa using lt)]
 
-private theorem minus {x y z : Std.U64} (h : x - y = ok z ∨ lift (Std.U64.wrapping_sub x y) = ok z) (low : y.val ≤ x.val) : z.val = x.val-y.val := by
+theorem minus {x y z : Std.U64} (h : x - y = ok z ∨ lift (Std.U64.wrapping_sub x y) = ok z) (low : y.val ≤ x.val) : z.val = x.val-y.val := by
   rcases h with h | h
   · have := UScalar.sub_equiv x y
     rw [h] at this

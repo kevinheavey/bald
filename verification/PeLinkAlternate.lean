@@ -70,6 +70,8 @@ structure Lookup.Hears (T : Lookup) (pairs : String → Option String) (q : Requ
   records : ∀ n i, (∃ s, l.Lies x n s) → T.Open n → .import i ∈ l.resolved.files → n ≠ "__imp_" ++ i.symbol ∧ (n = i.symbol → i.kind = .data)
   /-- A pointer that the linker makes is in no section of an input. -/
   made : ∀ m p s, .object (localImport m p) ∈ l.resolved.files → ¬l.Lies x ("__imp_" ++ p) s
+  /-- Bald makes a weak name of its own for data that a DLL has (GNU `ld`). -/
+  automatic : ∀ n s, .object (PeLink.automatic n) ∈ l.resolved.files → l.Lies x n s → ¬T.Open n
   /-- Bald has the pairs for which the Lean linker has made files. -/
   has : ∀ a, (q.Noted l.resolved.files a ∨ q.guessed a.1 = true) → .object (PeLink.alternate a) ∈ l.resolved.files → (∃ s, l.Lies x a.1 s) → T.Open a.1 → pairs a.1 = some a.2
   /-- And it drops none that leads somewhere. -/
@@ -97,15 +99,20 @@ theorem no_weak {n : String} (lies : ∃ s, l.Lies x n s) (open_ : T.Open n) {o 
 
 /-- **An open name that lies in a section has a pair, and that is the one that the link used.** -/
 theorem alternate (built : l.resolved.Built) (from_ : ∀ o, .object o ∈ l.resolved.files → q.Origin (q.Noted l.resolved.files) o) (own : l.resolved.own = true → ∃ o, l.resolved.files[0]? = some (.object o) ∧ q.own = some o)
-    (direct : q.automatic = false)
     {n : String} (open_ : T.Open n) (lies : ∃ s, l.Lies x n s) : ∃ m, pairs n = some m ∧ ∃ f k o y z w, Weakly l.resolved n m f k o y z w := by
   -- An object has a weak definition of the name only if it was made for a pair.
   have used : ∀ o, .object o ∈ l.resolved.files → o.weaksOf n ≠ [] → ∃ a, (q.Noted l.resolved.files a ∨ q.guessed a.1 = true) ∧ o = PeLink.alternate a := by
     intro o mem some_
-    rcases from_ o mem with given | ⟨a,h,rfl⟩ | ⟨on,_⟩ | ⟨m,p,rfl⟩
+    rcases from_ o mem with given | ⟨a,h,rfl⟩ | ⟨_,p,rfl⟩ | ⟨m,p,rfl⟩
     · exact absurd (h.no_weak lies open_ given mem) some_
     · exact ⟨a,h,rfl⟩
-    · rw [direct] at on; cases on
+    · -- Such a name has a row.
+      obtain ⟨s,lies⟩ := lies
+      have weaks := alternate_weaks (a := (p,"__imp_" ++ p)) (n := n)
+      by_cases e : p = n
+      · subst e; exact (h.automatic p s mem lies open_).elim
+      · rw [show (PeLink.automatic p).weaksOf n = (PeLink.alternate (p,"__imp_" ++ p)).weaksOf n from rfl,weaks,ite_eq_right e] at some_
+        exact absurd rfl some_
     · exact absurd (by simp [localImport,ObjectFile.weaksOf,ObjectFile.weakAt,List.range_succ]) some_
   have quiet : l.resolved.Silent n := by
     refine ⟨fun f mem => ?_,fun on f first => ?_⟩
@@ -113,12 +120,14 @@ theorem alternate (built : l.resolved.Built) (from_ : ∀ o, .object o ∈ l.res
       | «import» i => exact h.records n i lies open_ mem
       | object o =>
         intro k s hs shared name
-        rcases from_ o mem with given | ⟨a,_,rfl⟩ | ⟨on,_⟩ | ⟨m,p,rfl⟩
+        rcases from_ o mem with given | ⟨a,_,rfl⟩ | ⟨_,p,rfl⟩ | ⟨m,p,rfl⟩
         · exact (h.objects n o lies open_ given mem k s hs shared name).imp_left (·.1)
         · match k with
           | 0 | 1 => cases hs; exact .inl rfl
           | _+2 => simp [PeLink.alternate] at hs
-        · rw [direct] at on; cases on
+        · match k with
+          | 0 | 1 => cases hs; exact .inl rfl
+          | _+2 => simp [PeLink.automatic,PeLink.alternate] at hs
         · match k with
           | 0 => cases hs; subst name; obtain ⟨s,lies⟩ := lies; exact (h.made m p s mem lies).elim
           | 1 => cases hs; exact .inl rfl
@@ -158,8 +167,8 @@ theorem alternate (built : l.resolved.Built) (from_ : ∀ o, .object o ∈ l.res
   exact ⟨a.2,h.has a noted (Array.mem_of_getElem? file) lies open_,_,_,o,y,z,w,weakly⟩
 
 variable (built : l.resolved.Built) (from_ : ∀ o, .object o ∈ l.resolved.files → q.Origin (q.Noted l.resolved.files) o)
-  (own : l.resolved.own = true → ∃ o, l.resolved.files[0]? = some (.object o) ∧ q.own = some o) (direct : q.automatic = false)
-include built from_ own direct
+  (own : l.resolved.own = true → ∃ o, l.resolved.files[0]? = some (.object o) ∧ q.own = some o)
+include built from_ own
 
 /-- The pairs lead to a name that something defines. -/
 theorem ends {fuel : Nat} : ∀ {n : String} {d : Nat × Nat}, At l.resolved fuel n d → (∃ s, l.Lies x n s) → T.Ends pairs n := by
@@ -167,17 +176,17 @@ theorem ends {fuel : Nat} : ∀ {n : String} {d : Nat × Nat}, At l.resolved fue
   | ind fuel ih =>
     intro n d at_ ⟨s,lies⟩
     by_cases open_ : T.Open n
-    · obtain ⟨m,is,_,_,_,_,_,_,weakly⟩ := h.alternate built from_ own direct open_ ⟨s,lies⟩
+    · obtain ⟨m,is,_,_,_,_,_,_,weakly⟩ := h.alternate built from_ own open_ ⟨s,lies⟩
       obtain ⟨less,lt,at_⟩ := weakly.closer at_
       exact .on is (ih less lt at_ ⟨s,weakly.lies lies⟩)
     · exact .here open_
 
 /-- So its row stays, and leads on to a name that means the same. -/
 theorem row {n : String} (open_ : T.Open n) {s : Nat × Nat} (lies : l.Lies x n s) : ∃ m, T.alternate n = some m ∧ ∃ f k o y z w, Weakly l.resolved n m f k o y z w := by
-  obtain ⟨m,is,f,k,o,y,z,w,weakly⟩ := h.alternate built from_ own direct open_ ⟨s,lies⟩
+  obtain ⟨m,is,f,k,o,y,z,w,weakly⟩ := h.alternate built from_ own open_ ⟨s,lies⟩
   have lies' := weakly.lies lies
   obtain ⟨_,_,at_⟩ := lies'.at
-  exact ⟨m,h.kept n m is (h.ends built from_ own direct at_ ⟨s,lies'⟩),f,k,o,y,z,w,weakly⟩
+  exact ⟨m,h.kept n m is (h.ends built from_ own at_ ⟨s,lies'⟩),f,k,o,y,z,w,weakly⟩
 
 /-- The search ends for a name that lies in a section. -/
 theorem leads {fuel : Nat} : ∀ {n : String} {d s : Nat × Nat}, At l.resolved fuel n d → l.Lies x n s → ∃ i e, T.Leads i n e := by
@@ -198,7 +207,7 @@ theorem leads {fuel : Nat} : ∀ {n : String} {d s : Nat × Nat}, At l.resolved 
         | true => exact ⟨0,none,.stop (.imported defined weak imported)⟩
         | false =>
           have open_ : T.Open n := ⟨defined,weak,imported⟩
-          obtain ⟨m,is,_,_,_,_,_,_,weakly⟩ := h.row built from_ own direct open_ lies
+          obtain ⟨m,is,_,_,_,_,_,_,weakly⟩ := h.row built from_ own open_ lies
           obtain ⟨less,lt,at_⟩ := weakly.closer at_
           obtain ⟨i,e,rest⟩ := ih less lt at_ (weakly.lies lies)
           exact ⟨i+1,e,.go (.alternate open_ is) rest⟩
@@ -208,16 +217,16 @@ theorem fits : T.Fits x l stays where
   definition := h.definition
   weak := Lookup.weak_rows h.weak
   alternate := Lookup.weak_rows (open_ := T.Open) fun n m open_ is ⟨s,lies⟩ => by
-    obtain ⟨m',is',weakly⟩ := h.row built from_ own direct open_ lies
+    obtain ⟨m',is',weakly⟩ := h.row built from_ own open_ lies
     cases is.symm.trans is'
     exact weakly
   imported := h.imported
   nothing n r lies open_ no := by
-    obtain ⟨m,is,_⟩ := h.row built from_ own direct open_ lies
+    obtain ⟨m,is,_⟩ := h.row built from_ own open_ lies
     cases no.symm.trans is
   ends n r lies := by
     obtain ⟨_,_,at_⟩ := lies.at
-    exact .inr (h.leads built from_ own direct at_ lies)
+    exact .inr (h.leads built from_ own at_ lies)
   cells := h.cells
 
 end Lookup.Hears

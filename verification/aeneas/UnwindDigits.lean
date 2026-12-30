@@ -2,7 +2,7 @@ import LebReference
 import LinkFields
 import LoopRounds
 import MachoUnwindWrite
-import MachoLinkRuntimePadding
+import MachoLinkFrameMoved
 
 /-! The LEB128 numbers in `__eh_frame` as the reference reads them. This crate translates the reader again, with its own
 type of errors. -/
@@ -104,43 +104,7 @@ theorem within_ok {T : Type} {g : Get T} {b : ByteArray} {stop p q : Nat} {v : T
 /-- A number means the same wherever it stands. -/
 theorem unsigned_moved (bits : Nat) {b c : ByteArray} {p r v q : Nat} (h : getUnsigned bits b p = .ok (v,q))
     (room : r+(q-p) ≤ c.size) (same : ∀ i, i < q-p → bytes c (r+i) = bytes b (p+i)) :
-    getUnsigned bits c r = .ok (v,r+(q-p)) := by
-  induction bits using Nat.strongRecOn generalizing p v q r with
-  | ind bits ih =>
-    have low := (unsigned_ends bits h).low
-    unfold getUnsigned at h
-    rw [get_bind] at h
-    obtain ⟨d,s,first,rest⟩ := h
-    obtain ⟨_,rfl,is⟩ := byte_ok first
-    have again : Get.byte c r = .ok (d,r+1) := by
-      have lt : r < c.size := by omega
-      unfold Get.byte
-      simp only [lt,_root_.dite_true]
-      congr 2
-      exact UInt8.toNat_inj.mp ((MachoLink.Runtime.Frames.getElem_bytes c lt).trans ((same 0 (by omega)).trans is.symm))
-    unfold getUnsigned
-    rw [get_bind]
-    refine ⟨d,r+1,again,?_⟩
-    split at rest
-    next small =>
-      rw [get_bind] at rest
-      obtain ⟨_,_,k,e⟩ := rest
-      obtain ⟨test,k⟩ := check_ok.mp k
-      cases k; cases pure_get.mp e
-      simp only [small,ite_true]
-      exact get_bind.mpr ⟨(),r+1,check_ok.mpr ⟨test,rfl⟩,pure_get.mpr (by simp)⟩
-    next large =>
-      split at rest
-      · cases fail_get rest
-      next wide =>
-        rw [get_bind] at rest
-        obtain ⟨w,s,more,e⟩ := rest
-        cases pure_get.mp e
-        have := (unsigned_ends _ more).low
-        simp only [large,wide,ite_false,_root_.dite_false]
-        refine get_bind.mpr ⟨w,_,ih (bits-7) (by omega) (r := r+1) more (by omega) fun i l => ?_,pure_get.mpr ?_⟩
-        · rw [Nat.add_assoc,Nat.add_assoc,Nat.add_comm 1 i]; exact same (i+1) (by omega)
-        · congr 1; omega
+    getUnsigned bits c r = .ok (v,r+(q-p)) := (MachoLink.Runtime.Frames.movable_unsigned bits b p v q h).2 c r room same
 
 theorem byte_get (s : Slice Std.U8) (p : Std.Usize) (h : p.val < s.val.length) :
     core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U8) s p = ok (some s.val[p.val]) := by
