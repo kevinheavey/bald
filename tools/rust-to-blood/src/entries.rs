@@ -38,6 +38,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         {
             return no(span, format!("matching on an entry of `{of}`"));
         }
+        self.no_array_key(of, "an entry", span)?;
         self.tr.ty(of, span)?;
         let texts = self.operands(&args, |cx, i, e| if i == 0 { cx.mut_place(e) } else { cx.val(e) })?;
         let map = self.settled_place(&texts[0])?;

@@ -215,6 +215,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(Some(place));
         }
         let (found, found_args) = self.resolve(def, generic, span)?;
+        if let Some(place) = self.storage_call(found, found_args, args, span)? {
+            return Ok(Some(place));
+        }
         if found.is_local() {
             // A function that only names a part of its argument.
             return self
@@ -368,6 +371,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let text = self.temp("text", "view str", x);
                 Ok(crate::gaps::owned_text(&text))
             }
+            ty::Str if self.is_view(&format!("{x} is no view")) => Ok(format!("{x}.clone()")),
             ty::Str => Ok(crate::gaps::owned_text(x)),
             ty::Slice(_) => Ok(format!("std.slice.to_vec({x})")),
             _ => {
@@ -425,7 +429,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     /// `==` of values that hold a type for which Blood can't derive it.
     fn equal_parts(&mut self, ta: Ty<'tcx>, tb: Ty<'tcx>, a: &str, b: &str, span: Span) -> R<Option<String>> {
-        if self.tr.derived_eq(ta) && self.tr.derived_eq(tb) {
+        if self.tr.derived_both(ta, tb) {
             return Ok(None);
         }
         if let (true, ty::Tuple(ts), ty::Tuple(us)) = (self.is_path(a) && self.is_path(b), ta.kind(), tb.kind()) {
@@ -512,10 +516,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if let Some(text) = self.equal_parts(ta, tb, a, b, span)? {
             return Ok(text);
         }
-        // A derived `==` is between values of one type.
-        let local = |t: Ty<'tcx>| matches!(t.kind(), ty::Adt(def, _) if def.did().is_local());
-        let mixed = ta != tb && (local(ta) || local(tb));
-        if !mixed && self.tr.derived_eq(ta) && self.tr.derived_eq(tb) {
+        if self.tr.derived_both(ta, tb) {
             let side = |t: &str| if t.ends_with('}') { format!("({t})") } else { atom(t) };
             let (a, b) = if is_literal(a) && !is_literal(b) {
                 (unsuffixed(a), b.to_owned())
@@ -1322,7 +1323,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 ty::Str if x.starts_with("match ") || x.starts_with("if ") => {
                     Ok(format!("{}.to_owned()", self.temp("text", "view str", x)))
                 }
-                ty::Str => Ok(format!("{}.to_owned()", atom(x))),
+                ty::Str => self.clone_text(x, of, span),
                 ty::Char => Ok(format!("std.text.from_scalar({x})")),
                 _ if self.tr.adt_is(of, "String") => Ok(format!("{}.to_owned()", atom(x))),
                 _ if self.tr.adt_is(of, "Box") => Ok(x.to_owned()),

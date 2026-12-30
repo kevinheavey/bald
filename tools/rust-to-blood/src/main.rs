@@ -16,6 +16,8 @@ extern crate rustc_middle;
 extern crate rustc_span;
 
 mod any;
+mod arena;
+mod array_keys;
 mod behind;
 mod collections;
 mod dynamic;
@@ -33,6 +35,7 @@ mod host;
 mod ints;
 mod iters;
 mod lazy;
+mod left;
 mod lent;
 mod lent_rows;
 mod locks;
@@ -60,6 +63,7 @@ mod tr;
 mod turns;
 mod twins;
 mod utf16;
+mod writers;
 
 use rustc_attr_ir::AttributeKind;
 use rustc_driver::{Callbacks, Compilation};
@@ -95,6 +99,7 @@ impl Translate {
         cells: Vec<ty::Ty<'tcx>>,
     ) -> (tr::Tr<'tcx>, Vec<Test>, Vec<(String, String)>) {
         let mut tr = tr::Tr::new(tcx, self.package.clone(), self.merged.clone(), cells);
+        tr.check_storage();
         let mut tests = Vec::new();
         let mut benches = Vec::new();
         for id in tcx.hir_crate_items(()).definitions() {

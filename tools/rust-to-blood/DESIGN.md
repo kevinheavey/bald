@@ -76,6 +76,9 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `available_parallelism` is `std.os.cpu_count`, which leaves out a CPU quota of a control group | It is Blood's equivalent. Rust itself calls the number an estimate | B, R |
 | `slice::from_ref` of a value that is not `Copy` makes a copy of it | Blood has no slice of one value elsewhere. A value with a cell or a drop is refused, so nobody can tell | E |
 | `process::Child`, `renameat2` and file systems' numbers are refused | Blood's `exchange` takes only UTF-8, and it has no `statvfs`. Bald's libraries with a `Child` also need signals, process groups or sockets | B, E |
+| `BufWriter` of a file or an output stream is written here, with Rust's rule for when it writes; around anything else it is refused | Blood has a buffered writer of no file. Who reads the file meanwhile sees the same bytes, and a drop writes the rest | B, E, R |
+| `File::try_clone` calls `fcntl` with Linux's number for `F_DUPFD_CLOEXEC` | Blood's own duplicate is private | B |
+| An open file as a stream of a `Command` is refused | A child of Blood writes to a file only by its path, which it empties or appends to. In Bald, each such use needs a `Child` as well | B, E |
 | `stdout()` writes at once, as `print!` does here | Rust holds back an unfinished line until it ends, is flushed or the program exits. What is written is the same | B, E |
 | `fs::copy` reads and writes the file here | Blood's copy puts a new file in the place of the old one and refuses links; Rust writes into the file that is there | B, E |
 | `fs::set_permissions` calls C's `chmod`, declared only in packages that need it | Blood's library changes only an open file, and a file need not be readable | B |
@@ -94,6 +97,7 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A `MmapMut`, `MmapRaw`, anonymous map or advice, a map of a device, and one that goes past its file are refused, the last two when the program runs | Such maps change, or end the program with a signal | R |
 | An `Arc<Mmap>` is the number of a `std.hot` box, one for each file, so names that share a script don't copy it. The boxes stay, and the program stops at 65,535 of them | Rust shows no difference when a map goes away | B, P |
 | What a function reads of such a map is copied into a variable of its own, only the range that is asked for. A function that returns a reference into one is written out where it is called. Keeping a part while a loop reads the next is refused | Blood lends nothing from what a number stands for. This costs an allocation for each read, and the whole file for each function that goes over all of it | B, P |
+| Where a pattern takes a part out of a value, the arm for what does not match puts the value back in its variable, if Rust still uses it. Arms that take nothing, and those after a guard that takes a part, are a `match` of their own | Blood's `match move` takes all of the value whatever the pattern | P |
 | A second owner of a value that can change is refused | Blood's `Shared` lends its value only to a callback, and must be released by hand | B, P |
 | A call that changes a reader is written out while a view that the reader gave is still used, and a reader that moves then is made again from its fields | Rust ties such a view to the bytes, Blood to the reader | P |
 | A `static` that can change is refused | Blood has no globals. A service can hold one, but every caller must name it, and it would complete no crate by itself | B, P |
@@ -103,6 +107,8 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | rustc-hash's hasher and twox-hash's 128-bit XXH3 (its scalar form) are copied line by line | Its results are stored and compared, unlike those of a table's own hashing | C |
 | A failed assertion may show a `HashSet` that has `RandomState`; every other `Debug` of a hash table is refused | Rust itself shows such a set in a random order, so Blood's order is one that Rust could give | R, B |
 | `decode_utf16` is translated only up to a `String`, over a list whose items come by plain conversions | Blood decodes all units at once, and Rust asks for none after a wrong one | B, R |
+| A tree with arrays as keys keeps each key in a type of its own with an order. Ranges, entries and the first or last key are refused | Blood's arrays have no order | B, P |
+| A loop doesn't take a shared map out of its box to save the copy that each read of a name makes (about 55 ns) | What the loop calls reads the same map, and would not find it | P, C |
 | A hash table whose keys have an array in them is refused, unless the type's own `hash` hashes the text that it borrows as; then that text is hashed | Blood's arrays have no `Hash` | P |
 | `try_reserve` fails for sizes over `isize::MAX` and for 2^47 bytes or more | Blood's `reserve` ends the program, and no process has that much | P |
 | `match` on a map's `entry` looks the key up where the entry is made, and again where it is used; a key type whose equal values can differ, or a part with a destructor, is refused | Blood's maps have no entries | P |
@@ -133,6 +139,12 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A capacity is checked with `rs.capacity` unless it is a literal or a length | Rust panics at one that is too large, Blood takes any | R, P |
 | A constant list of structs with lists of references is refused | Blood keeps none after the function that stands for it | P |
 | Such a function that calls itself is refused, and so is `&[]` put into a list in a lent struct | There is no caller to write it into; Blood ties the empty list to the function | P |
+| `src/arena.rs` replaces the functions of `bald_arena_core` and `bald_input_storage` that keep a value, by path, with `std.slice.new` under `needs { std.mem.Arena }`. | Raw memory has no Blood form, and an arena is what Blood has for it. The one exception to translating Bald line by line. | A, B, P |
+| It lists these crates' structs and functions with their types, and stops if Bald's differ. | A replacement by name would hide a change in Bald. | A |
+| Their fields without a Blood form are left out. Reading one, or giving it anything but its default, is refused. | Most crates only pass the storage on, and nothing they can observe is in these fields. | C, T |
+| What the storage keeps ends with the program, not with its last owner. A value whose end does something, or that can change there, is refused. | Only an effect at its end, a `Weak` or an address could show the difference, and those are refused. | C, P |
+| A value kept in a loop is refused if a variable from before the loop holds views in something, such as a list. | Blood takes the arena's slices of all rounds for one place, and lets no list with one take another. | P |
+| A parameter that is `&dyn Fn` or `&mut dyn FnMut` is a Blood closure | Every `Fn` parameter is one already | B, P |
 | `&&mut T` is read as `&T` | Nothing changes behind a shared reference | R |
 | `iter_mut().find(f)` as a place, and `and_then` with a lookup in its closure, are loops and `if`s that keep the index | Blood has no `mut` reference as a value | P |
 | `f(x)?`, where a function of the crate gives a `Result<&mut T, E>`, is written out in the caller, if both have the same error | The same; the function's early errors become the caller's `return` | P |

@@ -93,7 +93,7 @@ impl<'tcx> Tr<'tcx> {
                     return false;
                 }
                 seen.push(t);
-                def.all_fields().any(|f| {
+                self.kept_fields(*def).any(|f| {
                     let of = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
                     self.owns_lock(of, seen)
                 })
