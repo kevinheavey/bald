@@ -4369,7 +4369,7 @@ Both find the same libraries in a [text stub](macho-link-claim.md#reading-text-s
 
 **Next:**
 
-1. What the theorems about dylibs and archives leave out: platforms, thin archives and names in GNU tables.
+1. What the theorem about archives leaves out: thin archives and names in GNU tables.
 2. Examples for the theorems about objects.
 
 **Done when** Bald's records of each input agree with the Lean linker's, for every file and command that both accept.
