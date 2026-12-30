@@ -294,6 +294,22 @@ Not proved yet:
 - the passes after that, in which threads turn places into numbers. A unit test compares them with one thread (`shards_number_names_as_one_pass_does`);
 - that the driver passes these numbers on (`extract_archive_members_in`), and that names have the hash of their bytes (`SymbolName`).
 
+### Which definition a name has
+
+A name gets its first strong definition, or else its first weak one, in the order of the files. [`choose`](../crates/bald-macho-symbol-plan/src/choose.rs) finds it for objects that
+threads read in any order: each name keeps the least position of its definitions, where every weak one comes after every strong one.
+
+- [MachoLinkChoice](../verification/MachoLinkChoice.lean): that is what the Lean linker's table makes of all definitions of a name (`winner_best`). Tentative storage counts only without them.
+- [MachoNameChoice](../verification/aeneas/MachoNameChoice.lean): what `offer` does with one definition (`offer_is`). From that follows what all threads leave together (`chosen_are`), what Bald reads from it
+  (`choice_is`), and that it notices a name with two strong definitions, and only then (`repeated_is`). `Joined` is what these take from Rust's atomics.
+- [MachoNameChosen](../verification/aeneas/MachoNameChosen.lean): so Bald binds the name to the Lean linker's choice (`chosen_same`), if its definitions are those of the files (`Stand`).
+
+Tentative storage gets the largest size and the strictest alignment of all files, and is hidden if the largest is (`all_is` in
+[MachoTentative](../verification/aeneas/MachoTentative.lean)). If no file states an alignment, the size gives one (`alignment_is`). That is proved for the usual `-max_default_common_align`, the only one that
+the claim knows.
+
+Not proved yet: which symbols of an object Bald counts as definitions, aliases, and the tables that later steps read (`NameMap`).
+
 ### Optimization hints
 
 A hint of the compiler names two or three arm64 instructions that make an address and may use it. [bald_macho_loh](../crates/bald-macho-loh/src/lib.rs) replaces
