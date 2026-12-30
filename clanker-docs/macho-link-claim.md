@@ -2,7 +2,8 @@
 
 `EquivalentIf` in [MachoLinkClaim](../verification/MachoLinkClaim.lean) says what it means that a linker is correct for
 Mach-O, from the command line and the files on the disk to the finished image. It is proved for the [Lean linker](macho-linker.md)
-(`reference_equivalent`), on every command and without exceptions. For Bald, only [the stage about hints](#optimization-hints) is proved, given what layout does.
+(`reference_equivalent`), on every command and without exceptions. For Bald, [some stages](#stages) are proved, each given what others owe:
+[hints](#optimization-hints), [unwinding](#unwinding), [the header](#header-and-load-commands), [libraries](#libraries) and [reading the file](#reading-the-file).
 [The stages](#stages) divide that work, for [stream 141](lean-linker-roadmap.md#stream-141-the-claim-for-mach-o) and those after it.
 
 ## What it says
@@ -108,6 +109,7 @@ By the claim, some images of LLD 23 are wrong. `macho_link_claim.py` lists them 
 - Tentative definitions are exported although the command hides them.
 - `__init_offsets` always names the image's own copy of a weak constructor, even if another image's definition replaces it.
 - An exported number has the image's address subtracted.
+- A library that only a weak library passes on is loaded strongly, unlike by [Apple's linkers](#libraries).
 
 ## Checking an image
 
@@ -443,8 +445,7 @@ libraries in the image are those of the writer's list, in its order and with its
 It assumes `Stands`: the writer gets the kind, platform, name, versions, run paths and flags of the command, sections are listed under the segment that they
 name, and names have no zero byte. The file has to be [`Readable`](#reading-the-file). Options that the claim leaves out are left out here as well (`Plain`).
 
-One case is left out (`Stands.own`): Intel images for simulators before iOS and tvOS 13 and watchOS 6 name the device's platform. Bald and LLD both do that,
-and the claim calls it wrong.
+Intel images for simulators before iOS and tvOS 13 and watchOS 6 name the device's platform, as LLD's do. The claim allows that (`Job.platforms`).
 
 ### Pointers for dyld
 
@@ -527,25 +528,30 @@ Not proved: that the numbers get from `LinkeditLayout` to the writer and to the 
 | Function | What it does | Theorem |
 | --- | --- | --- |
 | `combine` | Requests for one install name become one library at the place of the first, with the options of all | `combine_is` in [MachoDylibCombine](../verification/aeneas/MachoDylibCombine.lean) |
-| `spread_weak` | Weakens only what weak libraries pass on | `spread_is` in [MachoDylibSpread](../verification/aeneas/MachoDylibSpread.lean) |
+| `spread_weak` | Weakens all that only weak libraries pass on, and nothing else | `spread_is` in [MachoDylibSpread](../verification/aeneas/MachoDylibSpread.lean), `spread_all` in [MachoDylibReach](../verification/aeneas/MachoDylibReach.lean), and both together `spread_rows` |
 | `unused` | Finds the libraries that no import comes from | `unused_is` in [MachoDylibUses](../verification/aeneas/MachoDylibUses.lean) |
 | `weaken_optional` | Weakens a library if the link can do without all that comes from it | `weaken_is`, same file |
+| `fulfil_previous` | A library is not needed any more if the image uses the older home of its names | `fulfil_is` in [MachoDylibHomes](../verification/aeneas/MachoDylibHomes.lean) |
 | `leaving`, `remove`, `renumber` | Leaves out unused libraries that nobody insists on, and moves the others up | [MachoDylibLeave](../verification/aeneas/MachoDylibLeave.lean), [MachoDylibKeep](../verification/aeneas/MachoDylibKeep.lean) |
 
 [MachoLinkBaldLibraries](../verification/MachoLinkBaldLibraries.lean) goes on from there to the claim. Taken as given:
 
-- The requests are those of the command and its objects (`Lists`). Reading gives that.
+- The requests are those of the command and its objects (`Lists`), and the older homes are those of the stubs (`Homes`). Reading gives that.
+- The image imports only names that Bald counted, with the same mark for those that may be missing (`Imported`). Pointers give that.
 - Each name has the ordinal of its library. `plan_with_previous` makes that table, which is part of selection.
 - `bald_macho_dylib_merge` joins the names of two libraries and changes nothing else (`Merges`).
 - `strip` calls `leaving`, `renumber` and `remove` one after another. It is not translated itself, since it changes the table of ordinals in a closure.
 
 `places_right` gives the libraries of `Assigned.Written`, if a library of the command is looked up at the place of the row that stands for it (`Row.Is`).
 
-Three kinds of links are left out, because the claim rejects what Bald does there. LLD 23 does the same in the first two:
+The claim says how to load a library in some rare cases, each with a test in `libraries` of [macho_link_claim.py](../verification/macho_link_claim.py). What Apple's linkers do was
+checked on a Mac on 2026-12-30, with the new one (ld-1167.5) and `-ld_classic`:
 
-- **`Agrees`:** `-dead_strip` leaves out the only use that can't do without a library. Both still load it strongly, but by the claim it may be missing.
-- **Older homes** (`$ld$previous$`): both load only the older library, and the claim wants the newer one as well.
-- **`Alone`:** a library that a weak one passes on. Bald makes it weak too, and LLD doesn't.
+- **Passed on by a weak library:** weakly, as Apple's linkers and Bald do, unless the command names it itself. Other libraries that pass it on and objects that ask for it
+  don't change that. LLD loads it strongly.
+- **Both weak and re-exported:** re-exported, whichever option comes first, as Bald, LLD and Apple's new linker do.
+- **Only unused code can't do without it:** with `-dead_strip`, either way (`insists`). Bald, LLD and Apple's classic linker ask for it, and Apple's new one doesn't.
+- **An older home of its names is loaded** (`$ld$previous$`): then the newer one may be left out (`Linked.older`).
 
 ## What is assumed
 

@@ -35,32 +35,40 @@ def idle (imports : List Import) (k : Nat) : Bool := !imports.any (·.1 == k)
 /-- Something comes from the library, and the link can do without all of that. -/
 def spared (imports : List Import) (k : Nat) : Bool := !idle imports k && (imports.filter (·.1 == k)).all (·.2)
 
-/-- What stays, with the places where it was. -/
-def stays (all : Bool) (imports : List Import) (rows : List Row) : List (Row × Nat) :=
-  (rows.zipIdx.filter fun x => !(idle imports x.2 && goes all x.1))
+/-- A library whose names the image takes from their older home is as good as not asked for. -/
+def Row.released (r : Row) (b : Bool) : Row := { r with use := { r.use with implicit := r.use.implicit || b } }
+
+/-- What stays, with the places where it was. `gone` says whose names come from their older home. -/
+def stays (all : Bool) (imports : List Import) (gone : Nat → Bool) (rows : List Row) : List (Row × Nat) :=
+  (rows.zipIdx.filter fun x => !(idle imports x.2 && goes all (x.1.released (gone x.2))))
 
 /-- How a library is loaded in the end, if `spare` says that the link can do without it. -/
 def Row.settled (r : Row) (spare : Bool) : Row := { r with use := { r.use with weak := r.use.weak || !r.use.weak && spare, spared := !r.use.weak && spare } }
 
 /-- The list in the image. -/
-def final (all : Bool) (imports : List Import) (rows : List Row) : List Row :=
-  (stays all imports rows).map fun x => x.1.settled (spared imports x.2)
+def final (all : Bool) (imports : List Import) (gone : Nat → Bool) (rows : List Row) : List Row :=
+  (stays all imports gone rows).map fun x => (x.1.settled (spared imports x.2)).released (gone x.2)
 
 def Row.dependency (r : Row) : Dependency := ⟨spelled r.name,r.use.loading,r.current,r.compatibility⟩
 
-/-- What the image imports from each of its libraries is what decided whether that is needed. This does not hold if `-dead_strip` leaves out the only use
-that can't do without a library: Bald and LLD still ask for it, and the claim calls that wrong. -/
-def Agrees (all : Bool) (imports : List Import) (rows : List Row) (x : Seen) : Prop :=
-  ∀ n r k, (stays all imports rows)[n]? = some (r,k) → let uses := x.view.imports.filter (·.2.1 == .library n)
-    uses = [] ∨ uses.all (·.2.2) = spared imports k
+/-- **What the imports stand for.** Bald decides about a library before it leaves out unused code, so not every import has to be in the image. -/
+structure Imported (all : Bool) (imports : List Import) (gone : Nat → Bool) (rows : List Row) (l : Link) (x : Seen) : Prop where
+  kept : ∀ n r k, (stays all imports gone rows)[n]? = some (r,k) → ∀ u ∈ x.view.imports, u.2.1 = .library n → (k,u.2.2) ∈ imports
+  /-- An import that the program can't start without is in some file. -/
+  strong : ∀ k r y, (k,false) ∈ imports → rows[k]? = some r → y ∈ l.job.linked.toList → r.Is y → l.insists y = true
 
-theorem mem_stays {all imports rows r k} (h : (r,k) ∈ stays all imports rows) : rows[k]? = some r ∧ (idle imports k && goes all r) = false := by
+/-- With that, where an older home takes over, the image uses it. -/
+structure Uses (all : Bool) (imports : List Import) (gone : Nat → Bool) (rows : List Row) (l : Link) (x : Seen) : Prop extends Imported all imports gone rows l x where
+  older : ∀ k r y, gone k = true → rows[k]? = some r → y ∈ l.job.linked.toList → r.Is y → ∃ (j : Nat) (s : Row), rows[j]? = some s ∧ idle imports j = false ∧
+    spelled s.name ∈ y.older
+
+theorem mem_stays {all imports gone rows r k} (h : (r,k) ∈ stays all imports gone rows) : rows[k]? = some r ∧ (idle imports k && goes all (r.released (gone k))) = false := by
   unfold stays at h
   rw [List.mem_filter,List.mem_zipIdx_iff_getElem?] at h
   refine ⟨h.1,?_⟩
   have := h.2
   revert this
-  cases idle imports k <;> cases goes all r <;> simp
+  cases idle imports k <;> cases goes all (r.released (gone k)) <;> simp
 
 theorem settled_loading (r : Row) (b : Bool) : (r.settled b).use.loading = if r.use.loading = .regular then (if b then .weak else .regular) else r.use.loading := by
   unfold Row.settled Use.loading
@@ -94,14 +102,14 @@ theorem places_increase {d n : List String} (h : d.Sublist n) (distinct : n.Nodu
     simp [List.findIdx_cons]
 
 /-- **The libraries of the image are right.** -/
-theorem right {l : Link} {x : Seen} {rows : List Row} {imports : List Import} (lists : Lists rows l.job.linked.toList)
-    (deps : x.view.dependencies.toList = (final l.job.options.collectLibraries imports rows).map Row.dependency)
-    (agrees : Agrees l.job.options.collectLibraries imports rows x) : l.Libraries x := by
-  have at_ : ∀ {n : Nat} {d : Dependency}, x.view.dependencies.toList[n]? = some d → ∃ (r : Row) (k : Nat) (y : Linked), (stays l.job.options.collectLibraries imports rows)[n]? = some (r,k) ∧ rows[k]? = some r ∧
+theorem right {l : Link} {x : Seen} {rows : List Row} {imports : List Import} {gone : Nat → Bool} (lists : Lists rows l.job.linked.toList)
+    (deps : x.view.dependencies.toList = (final l.job.options.collectLibraries imports gone rows).map Row.dependency)
+    (used : Uses l.job.options.collectLibraries imports gone rows l x) : l.Libraries x := by
+  have at_ : ∀ {n : Nat} {d : Dependency}, x.view.dependencies.toList[n]? = some d → ∃ (r : Row) (k : Nat) (y : Linked), (stays l.job.options.collectLibraries imports gone rows)[n]? = some (r,k) ∧ rows[k]? = some r ∧
       y ∈ l.job.linked.toList ∧ r.Is y ∧ d = (r.settled (spared imports k)).dependency := by
     intro n d h
     rw [deps,List.getElem?_map,final,List.getElem?_map] at h
-    cases s : (stays l.job.options.collectLibraries imports rows)[n]? with
+    cases s : (stays l.job.options.collectLibraries imports gone rows)[n]? with
     | none => rw [s] at h; cases h
     | some p =>
       obtain ⟨r,k⟩ := p
@@ -130,40 +138,77 @@ theorem right {l : Link} {x : Seen} {rows : List Row} {imports : List Import} (l
   · intro y hy asked
     obtain ⟨r,hr,is⟩ := lists.all y hy
     obtain ⟨k,less,rfl⟩ := List.getElem_of_mem hr
-    have stay : (rows[k],k) ∈ stays l.job.options.collectLibraries imports rows := by
-      unfold stays
-      rw [List.mem_filter,List.mem_zipIdx_iff_getElem?]
-      refine ⟨List.getElem?_eq_getElem less,?_⟩
-      have : goes l.job.options.collectLibraries rows[k] = false := by
+    have there : ∀ (j : Nat) (s : Row), rows[j]? = some s → (idle imports j && goes l.job.options.collectLibraries (s.released (gone j))) = false →
+        ∃ d ∈ x.view.dependencies.toList, d.installName = spelled s.name := by
+      intro j s s_ stay
+      have : (s,j) ∈ stays l.job.options.collectLibraries imports gone rows := by
+        unfold stays
+        rw [List.mem_filter,List.mem_zipIdx_iff_getElem?]
+        exact ⟨s_,by simp [stay]⟩
+      exact ⟨_,by rw [deps]; exact List.mem_map_of_mem (List.mem_map_of_mem this),rfl⟩
+    cases g : gone k with
+    | true =>
+      obtain ⟨j,s,s_,used_,older⟩ := used.older k _ y g (List.getElem?_eq_getElem less) hy is
+      obtain ⟨d,hd,e⟩ := there j s s_ (by rw [used_]; rfl)
+      exact ⟨d,hd,.inr (e ▸ older)⟩
+    | false =>
+      have stay : goes l.job.options.collectLibraries (rows[k].released (gone k)) = false := by
         unfold Link.loads at asked
         rw [is.loading,is.implicit,is.strippable] at asked
-        unfold goes
+        rw [g]
+        unfold goes Row.released
         revert asked
         unfold Use.loading
         cases rows[k].use.reexport <;> cases rows[k].use.upward <;> cases rows[k].use.weak <;> cases rows[k].use.implicit <;> cases rows[k].strippable <;>
           cases l.job.options.collectLibraries <;> simp <;> decide
-      simp [this]
-    refine ⟨_,by rw [deps]; exact List.mem_map_of_mem (List.mem_map_of_mem stay),is.name.symm⟩
+      obtain ⟨d,hd,e⟩ := there k _ (List.getElem?_eq_getElem less) (by rw [stay,Bool.and_false])
+      exact ⟨d,hd,.inl (e.trans is.name.symm)⟩
   · intro y hy regular n less same uses
     cases h : x.view.dependencies[n]? with
     | none => rw [h] at same; simp at same
     | some d =>
       rw [h] at same
       have same : d.installName = y.library.installName := by simpa using same
-      obtain ⟨r,k,z,stay,_,hz,is,e⟩ := at_ (n := n) (d := d) (by simpa using h)
+      obtain ⟨r,k,z,stay,row,hz,is,e⟩ := at_ (n := n) (d := d) (by simpa using h)
       have name_ : d.installName = z.library.installName := by rw [e]; exact is.name.symm
       obtain rfl := one hy hz (same.symm.trans name_)
-      rcases agrees n r k stay with none_ | all
-      · exact .inl none_
-      · right
-        show uses.all _ = _
-        rw [show uses.all (·.2.2) = _ from all,e]
-        show _ = ((r.settled _).use.loading == .weak)
+      have come : ∀ u ∈ uses, (k,u.2.2) ∈ imports := by
+        intro u hu
+        obtain ⟨hu,from_⟩ := List.mem_filter.mp hu
+        exact used.kept n r k stay u hu (by simpa using from_)
+      have loading : d.loading = if spared imports k then .weak else .regular := by
+        rw [e]; show (r.settled _).use.loading = _
         rw [settled_loading,ite_eq_left (is.loading.symm.trans regular)]
-        cases spared imports k <;> rfl
+      cases s : spared imports k with
+      | true =>
+        refine .inr (.inl ?_)
+        have : uses.all (·.2.2) = true := by
+          rw [List.all_eq_true]
+          intro u hu
+          unfold spared at s
+          exact List.all_eq_true.mp (Bool.and_eq_true_iff.mp s).2 (k,u.2.2) (List.mem_filter.mpr ⟨come u hu,by simp⟩)
+        rw [this,Option.any_some,loading,s]; rfl
+      | false =>
+        by_cases none_ : uses = []
+        · exact .inl none_
+        · refine .inr (.inr ⟨by rw [Option.any_some,loading,s]; rfl,?_⟩)
+          obtain ⟨u,hu⟩ := List.exists_mem_of_ne_nil _ none_
+          have busy : idle imports k = false := by
+            unfold idle
+            rw [Bool.not_eq_false',List.any_eq_true]
+            exact ⟨_,come u hu,by simp⟩
+          unfold spared at s
+          rw [busy] at s
+          simp only [Bool.not_false,Bool.true_and] at s
+          obtain ⟨p,hp,no⟩ := List.all_eq_false.mp s
+          obtain ⟨among,from_⟩ := List.mem_filter.mp hp
+          obtain ⟨j,b⟩ := p
+          obtain rfl : j = k := by simpa using from_
+          obtain rfl : b = false := by simpa using no
+          exact used.strong _ r y among row hy is
   · let place (d : Dependency) := l.job.linked.toList.findIdx (·.library.installName == d.installName)
     let shown (p : Row × Nat) := (p.1.settled (spared imports p.2)).dependency
-    have found : ∀ p ∈ stays l.job.options.collectLibraries imports rows,
+    have found : ∀ p ∈ stays l.job.options.collectLibraries imports gone rows,
         (!(l.job.linked[place (shown p)]?).any (·.implicit)) = !p.1.use.implicit := by
       intro p hp
       obtain ⟨y,hy,is⟩ := lists.known p.1 (List.mem_of_getElem? (mem_stays (r := p.1) (k := p.2) hp).1)
@@ -176,7 +221,7 @@ theorem right {l : Link} {x : Seen} {rows : List Row} {imports : List Import} (l
       have : l.job.linked[place (shown p)]? = some y := by
         rw [← Array.getElem?_toList,List.getElem?_eq_getElem less,e]
       rw [this,Option.any_some,is.implicit]
-    have inside : (((stays l.job.options.collectLibraries imports rows).filter fun p => !p.1.use.implicit).map fun p => spelled p.1.name).Sublist
+    have inside : (((stays l.job.options.collectLibraries imports gone rows).filter fun p => !p.1.use.implicit).map fun p => spelled p.1.name).Sublist
         ((rows.filter (!·.use.implicit)).map fun r => spelled r.name) := by
       have : rows.filter (!·.use.implicit) = (rows.zipIdx.filter fun p => !p.1.use.implicit).map (·.1) := by
         conv => lhs; rw [← List.zipIdx_map_fst 0 rows]

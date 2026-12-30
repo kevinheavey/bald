@@ -22,7 +22,19 @@ structure Linked where
   position : Nat
   /-- Nobody named it on the command line, so it is loaded only if it is used. -/
   implicit : Bool := false
+  /-- Libraries where some of its names were before. If the image loads one for these, that will do. -/
+  older : List String := []
   deriving Inhabited
+
+/-- How to load a library that is asked for in two ways, in either order. -/
+def _root_.MachoLink.Loading.both (a b : Loading) : Loading :=
+  if a == .reexport || b == .reexport then .reexport else if a == .upward || b == .upward then .upward
+  else if a == .weak || b == .weak then .weak else .regular
+
+/-- What two requests for one library ask for together. How the command names it counts for more than what objects and other libraries ask for. -/
+def Linked.both (x y : Linked) : Linked :=
+  { x with loading := if x.implicit == y.implicit then x.loading.both y.loading else if x.implicit then y.loading else x.loading
+           implicit := x.implicit && y.implicit, names := x.names ++ y.names, older := x.older ++ y.older }
 
 /-- What a `$ld$` name does for one system version. -/
 inductive Special where
@@ -221,17 +233,15 @@ can have the same older home. -/
 def link (x : Inputs) (l : Linked) : Inputs :=
   match x.linked.findIdx? (·.library.installName == l.library.installName) with
   | none => { x with linked := x.linked.push l }
-  | some i => { x with linked := x.linked.modify i fun y =>
-      { y with loading := if l.loading == .regular then y.loading else l.loading, implicit := y.implicit && l.implicit
-               names := y.names ++ l.names } }
+  | some i => { x with linked := x.linked.modify i (·.both l) }
 
 /-- Add a library with the older homes of its names, once. An older home comes first, so that it wins. -/
 def linkWhole (x : Inputs) (l : Linked) (older : List Library) : Inputs :=
   let key := (l.library.path,l.library.installName)
   if x.whole.contains key then x.link { l with names := #[] }
   else
-    let x := older.foldl (fun x y => x.link ⟨y,l.loading,y.exports,l.position,true⟩) x
-    { x.link l with whole := x.whole.insert key }
+    let x := older.foldl (fun x y => x.link { library := y, loading := l.loading, names := y.exports, position := l.position, implicit := true }) x
+    { x.link { l with older := older.map (·.installName) } with whole := x.whole.insert key }
 
 def addLibrary (o : Options) (p : Platform) (want : Wanted) (x : Inputs) (position : Nat) (ls : Array Library)
     (loading : Loading) (implicit : Bool) : m Inputs := do
@@ -240,8 +250,10 @@ def addLibrary (o : Options) (p : Platform) (want : Wanted) (x : Inputs) (positi
     s!"{l.path}: only {", ".intercalate l.clients} may link to it directly")
   let main::older ← Disk.lift (l.interpret p) | Disk.fail "empty library"
   let y ← passed o p want 64 ls main [l.installName]
-  let x := x.linkWhole ⟨main,loading,y.names,position,implicit⟩ (older ++ y.older)
-  return y.others.foldl (fun x (l,older,names) => x.linkWhole ⟨l,.regular,names,position,true⟩ older) x
+  let x := x.linkWhole { library := main, loading, names := y.names, position, implicit } (older ++ y.older)
+  -- If a library is missing, so may be the ones that it passes on.
+  let inherited := if loading == .weak then Loading.weak else .regular
+  return y.others.foldl (fun x (l,older,names) => x.linkWhole { library := l, loading := inherited, names, position, implicit := true } older) x
 
 /-- `optional` is for requests by objects, whose file may be missing. -/
 def add (o : Options) (p : Platform) (want : Wanted) (optional : Bool) (x : Inputs) (r : Request) : m Inputs := do

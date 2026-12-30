@@ -25,8 +25,7 @@ structure Stands (c : CommandInputs) (sections : List bald_macho_core.OutSec) (t
   arch : MachoLink.Image.imageArch (cpuOf c.header) (subtypeOf c.header) = some l.job.arch
   kind : kindOf c.header.mode = l.job.options.kind.code
   platform : (⟨c.header.platform_version.1.val,c.header.platform_version.2.1.val,c.header.platform_version.2.2.val⟩ : MachoLink.Platform) = l.job.platform
-  /-- Images for old simulators name the device instead. The claim does not allow that. -/
-  own : ∀ arm d, oldDevice c.header.platform_version.1.val c.header.platform_version.2.1.val arm = some d → d = c.header.platform_version.1.val
+  intel : (c.header.arch matches .Arm64) = false → l.job.arch = .x64
   install : l.job.options.kind = .library → octets c.header.install_name.val = text (l.job.options.install.getD l.job.options.output) ∧
     (c.header.current_version.getD 0#u32).val = l.job.options.current ∧ (c.header.compatibility_version.getD 0#u32).val = l.job.options.compatibility
   runpaths : (c.header.rpaths.val.map fun r => octets r.val) = l.job.options.runpaths.map text
@@ -102,17 +101,47 @@ theorem version_good (h : CommandHeader) : (versionOf h).Ready default ∧ (vers
     exact ⟨⟨device_fits eq,cons_small (u32 _) (cons_small (u32 _) nil_small),fun p hp => by cases hp⟩,rfl⟩
   · exact ⟨⟨cons_small (u32 _) (cons_small (u32 _) (cons_small (u32 _) nil_small)),fun p hp => by cases hp⟩,rfl⟩
 
-theorem target_is {c : Commands} {h : CommandHeader} (v : c.platform = versionOf h)
-    (own : ∀ arm d, oldDevice h.platform_version.1.val h.platform_version.2.1.val arm = some d → d = h.platform_version.1.val) :
-    c.target = ⟨h.platform_version.1.val,h.platform_version.2.1.val,h.platform_version.2.2.val⟩ := by
-  unfold Commands.target
-  obtain ⟨a,is⟩ : ∃ a, versionOf h = match oldDevice h.platform_version.1.val h.platform_version.2.1.val a with
+/-- The platform is the command's, or for an old simulator the device's. -/
+theorem target_is {c : Commands} {h : CommandHeader} {j : MachoLink.Job} (v : c.platform = versionOf h) (intel : (h.arch matches .Arm64) = false → j.arch = .x64)
+    (asked : (⟨h.platform_version.1.val,h.platform_version.2.1.val,h.platform_version.2.2.val⟩ : MachoLink.Platform) = j.platform) : c.target ∈ j.platforms := by
+  obtain ⟨arm,arm_,is⟩ : ∃ arm, arm = (h.arch matches .Arm64) ∧ versionOf h = match oldDevice h.platform_version.1.val h.platform_version.2.1.val arm with
       | some device => .old device h.platform_version.2.1.val h.platform_version.2.2.val
-      | none => .platform h.platform_version.1.val h.platform_version.2.1.val h.platform_version.2.2.val := ⟨_,rfl⟩
+      | none => .platform h.platform_version.1.val h.platform_version.2.1.val h.platform_version.2.2.val := ⟨_,rfl,rfl⟩
+  rw [← arm_] at intel
+  unfold Commands.target
   rw [v,is]
-  cases eq : oldDevice h.platform_version.1.val h.platform_version.2.1.val a with
-  | none => rfl
-  | some d => rw [own a d eq]
+  unfold MachoLink.Job.platforms
+  rw [← asked]
+  generalize h.platform_version.1.val = id
+  generalize h.platform_version.2.1.val = minimum
+  generalize h.platform_version.2.2.val = sdk
+  cases eq : oldDevice id minimum arm with
+  | none => exact List.mem_cons_self
+  | some d =>
+    show (⟨d,minimum,sdk⟩ : MachoLink.Platform) ∈ _
+    by_cases own : d = id
+    · rw [own]; exact List.mem_cons_self
+    · refine List.mem_cons_of_mem _ ?_
+      unfold oldDevice at eq
+      split at eq
+      · rename_i device first look
+        split at eq
+        · rename_i old
+          cases eq
+          obtain ⟨a,b,here,_⟩ := List.lookup_eq_some_iff.mp look
+          have : (id,d,first) ∈ [(1,(1,0xa0e00)),(2,(2,0xc0000)),(3,(3,0xc0000)),(4,(4,0x50000)),(7,(2,0xd0000)),(8,(3,0xd0000)),(9,(4,0x60000))] := by
+            rw [here]; simp
+          simp only [List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at this
+          have plain : arm = false := by
+            cases arm with
+            | false => rfl
+            | true => have := old.2 rfl; omega
+          rw [intel plain]
+          have less := old.1
+          rcases this with ⟨rfl,rfl,rfl⟩ | ⟨rfl,rfl,rfl⟩ | ⟨rfl,rfl,rfl⟩ | ⟨rfl,rfl,rfl⟩ | ⟨rfl,rfl,rfl⟩ | ⟨rfl,rfl,rfl⟩ | ⟨rfl,rfl,rfl⟩ <;>
+            first | exact absurd rfl own | (simp only [List.lookup]; simp [less])
+        · cases eq
+      · cases eq
 
 theorem segment_bytes {c : Commands} {s} (h : s ∈ c.segments) : (Load.segment s.1 s.2).bytes.length ≤ (MachoLink.Loads.bytes c.loads).length := by
   obtain ⟨a,b,e⟩ := List.append_of_mem h
@@ -309,7 +338,7 @@ theorem header_asked {out out' : Slice Std.U8} {c : CommandInputs} {sections : S
     arch := m.arch
     kind := m.kind
     program := (main_some c.header c.segments).trans program
-    platform := (target_is (h := c.header) rfl m.own).trans m.platform
+    platform := target_is (h := c.header) rfl m.intel m.platform
     install := by
       show (installOf c.header).map _ = _
       unfold installOf

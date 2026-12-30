@@ -73,6 +73,9 @@ pub struct ParsedDylibs {
     /// For each re-exported public library after the inputs, the input
     /// that re-exports it.
     pub implicit_parents: Vec<usize>,
+    /// The further inputs that re-export a library, with its place in
+    /// `dylibs`.
+    pub other_parents: Vec<(usize, usize)>,
     /// Earlier re-export owners of explicit inputs, for symbol precedence.
     pub early_reexports: Option<Box<FxHashMap<usize, usize>>>,
     /// Synthetic providers whose references fulfil an explicit library input.
@@ -735,6 +738,7 @@ fn parse_inner<const EARLY: bool>(
         dylibs: Vec::with_capacity(inputs.len()),
         dependency_paths: Vec::new(),
         implicit_parents: Vec::new(),
+        other_parents: Vec::new(),
         early_reexports: None,
         previous_dylibs: Vec::new(),
         shared: Vec::with_capacity(inputs.len()),
@@ -765,6 +769,7 @@ fn parse_inner<const EARLY: bool>(
         let symbols = previous.then(|| library.exports.clone());
         let found = (!previous).then(|| by_name.get(&library.install_name).copied()).flatten();
         let provider = if let Some(index) = found {
+            result.other_parents.push((index, parent));
             if index < inputs.len() && parent < index {
                 closed.store(false, Ordering::Relaxed);
                 result

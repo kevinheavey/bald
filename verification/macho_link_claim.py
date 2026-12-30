@@ -433,6 +433,90 @@ def providers(work):
                 ERRORS.append(f"{name}, {order}: also right for {other}")
 
 
+def simulator(work):
+    """Images for old simulators name the device's platform, since only their processor tells them apart. Newer ones name the simulator."""
+    libraries = work / "simulator" / "sdk/usr/lib"
+    libraries.mkdir(parents=True)
+    stub = (SDK / "usr/lib/libSystem.tbd").read_text()
+    (libraries / "libSystem.tbd").write_text(re.sub(r"targets: \[[^]]*\]", "targets: [ x86_64-ios-simulator, x86_64-ios ]", stub))
+    where = work / "simulator"
+    (where / "main.c").write_text("int main(void) { return 0; }")
+
+    def args(platform, minimum, name):
+        return ["-arch", "x86_64", "-platform_version", platform, minimum, minimum, "-syslibroot", "sdk", "main.o", "-lSystem", "-o", name]
+
+    for minimum, device in ("12.0", True), ("14.0", False):
+        must("clang", f"--target=x86_64-apple-ios{minimum}-simulator", "-c", "main.c", cwd=where)
+        for name, linker in LINKERS.items():
+            must(linker, *args("ios-simulator", minimum, name), cwd=where)
+            old = "LC_VERSION_MIN_IPHONEOS" in must("llvm-objdump", "--macho", "--private-headers", name, cwd=where)
+            if (found := verdict(name, args("ios-simulator", minimum, name), where)) != "right" or old != (device and name != "lean"):
+                ERRORS.append(f"iOS simulator {minimum}, {name}: {found}")
+    must("clang", "--target=x86_64-apple-ios14.0", "-c", "main.c", cwd=where)
+    must(LINKERS["lean"], *args("ios", "14.0", "device"), cwd=where)
+    if "wrong platforms" not in (found := verdict("device", args("ios-simulator", "14.0", "device"), where)):
+        ERRORS.append(f"a device's image for a new simulator: {found}")
+
+
+def stub(name, exports, more=""):
+    symbols = ", ".join(f"'{e}'" for e in exports)
+    return (f"--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos, x86_64-macos ]\ninstall-name: '{name}'\n{more}"
+            f"exports:\n  - targets: [ arm64-macos, x86_64-macos ]\n    symbols: [ {symbols} ]\n...\n")
+
+
+def libraries(work):
+    """How an image loads a library that it can do without, that is passed on, or that a name has moved to."""
+    for arch in "arm64", "x86_64":
+        where = work / f"libraries-{arch}"
+        where.mkdir()
+        targets = "[ arm64-macos, x86_64-macos ]"
+        passes = f"reexported-libraries:\n  - targets: {targets}\n    libraries: [ '/usr/lib/libinner.dylib' ]\n"
+        (where / "libinner.tbd").write_text(stub("/usr/lib/libinner.dylib", ["_inner", "_inner2"]))
+        (where / "libouter.tbd").write_text(stub("/usr/lib/libouter.dylib", ["_outer"], passes))
+        (where / "libthird.tbd").write_text(stub("/usr/lib/libthird.dylib", ["_third"], passes))
+        (where / "libnew.tbd").write_text(stub("/usr/lib/libnew.dylib", ["_moved", "_stays", "$ld$previous$/usr/lib/libold.dylib$1.0$1$10.0$14.0$_moved$"]))
+        for name, source in {
+            "main": "extern int inner(void) __attribute__((weak_import)); int main(void) { return inner ? inner() : 0; }",
+            "unused": "int inner2(void); int unused(void) { return inner2(); }",
+            "both": "int inner(void); int outer(void); int main(void) { return inner() + outer(); }",
+            "asks": '__asm__(".linker_option \\"-linner\\""); int inner(void); int outer(void); int main(void) { return inner() + outer(); }',
+            "three": "int inner(void); int outer(void); int third(void); int main(void) { return inner() + outer() + third(); }",
+            "moved": "int moved(void); int main(void) { return moved(); }",
+            "none": "int main(void) { return 0; }",
+            "own": "int own(void) { return 1; }",
+        }.items():
+            (where / f"{name}.c").write_text(source)
+            must("clang", f"--target={arch}-apple-macos13.0", "-O1", "-c", f"{name}.c", cwd=where)
+        base = ["-arch", arch, "-platform_version", "macos", "13.0", "13.0", "-syslibroot", SDK, "-L.", "-lSystem"]
+        dylib = ["-dylib", "own.o"]
+        # What to link, another command that the image is wrong for, and why.
+        for args, other, why, *loads in (
+            # Only code that nothing uses can't do without the library.
+            (["main.o", "unused.o", "-linner", "-dead_strip"], ["main.o", "-linner", "-dead_strip"], "may be missing", "libinner"),
+            (["moved.o", "-lnew"], ["none.o", "-lnew"], None, "libold"),
+            (["none.o"], ["none.o", "-lnew"], "libnew.dylib is not loaded"),
+            (["both.o", "-weak-louter"], ["both.o", "-louter"], "wrong library|does not lead to", "WEAK.*libouter", "libinner"),
+            (["asks.o", "-weak-louter"], ["asks.o", "-louter"], "wrong library|does not lead to", "libinner"),
+            (["three.o", "-lthird", "-weak-louter"], ["three.o", "-lthird", "-louter"], "wrong library|does not lead to", "LOAD_DYLIB.*libthird"),
+            # The command itself asks for that library.
+            (["both.o", "-weak-louter", "-linner"], ["both.o", "-weak-louter"], "wrong library|does not lead to", "WEAK.*libouter", "LOAD_DYLIB.*libinner"),
+            ([*dylib, "-weak-linner", "-reexport-linner"], [*dylib, "-weak-linner"], "wrong library", "REEXPORT.*libinner"),
+            ([*dylib, "-reexport-linner", "-weak-linner"], [*dylib, "-weak-linner"], "wrong library", "REEXPORT.*libinner"),
+        ):
+            for name, linker in LINKERS.items():
+                must(linker, *base, *args, "-o", name, cwd=where)
+                commands = re.sub(r"\s+", " ", must("llvm-objdump", "--macho", "--private-headers", name, cwd=where))
+                shown = re.findall(r"cmd LC_\w*DYLIB cmdsize \d+ name \S+", commands)
+                if missing := [x for x in loads if not any(re.search(x, line) for line in shown)]:
+                    ERRORS.append(f"{arch}, {name} {args}: no {missing} in {shown}")
+                found = verdict(name, [*base, *args, "-o", name], where)
+                expected = "wrong library|against its uses|does not lead to" if name == "lld" and "-weak-louter" in args else "^right"
+                if not re.search(expected, found):
+                    ERRORS.append(f"{arch}, {name} {args}: {found}")
+                if why and name != "lean" and not re.search(why, found := verdict(name, [*base, *other, "-o", name], where)):
+                    ERRORS.append(f"{arch}, {name} {args} as {other}: expected {why}, got {found}")
+
+
 def main():
     count, first = [*map(int, sys.argv[1:]), *(150, 0)[len(sys.argv) - 1:]][:2]
     with tempfile.TemporaryDirectory() as directory:
@@ -445,6 +529,8 @@ def main():
         aliases(Path(directory))
         numbers(Path(directory))
         providers(Path(directory))
+        simulator(Path(directory))
+        libraries(Path(directory))
         with ThreadPoolExecutor(os.cpu_count()) as pool:
             found = list(pool.map(one, ((root, seed) for seed in range(first, first + count))))
     print(f"random links: {dict(Counter(r for r, _ in found))}")
