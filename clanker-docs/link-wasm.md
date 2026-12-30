@@ -290,7 +290,9 @@ Bald refuses some files that the Lean linker accepts. None of the objects that t
 | More than 1,000,000 types | Links it | Yes, but engines take no more |
 
 Two symbols for one import that both take its name are refused by all three.
-Bald links some files that wasm-ld and the Lean linker refuse: relocations out of order, an item in two COMDAT groups, and two weak definitions of one name in a file.
+Bald links some files that wasm-ld and the Lean linker refuse: relocations out of order, and two weak definitions of one name in a file, of which it takes the first. Both give a
+correct module. All three refuse a function or segment in two COMDAT groups, since one group could be kept and the other discarded. A custom section can be in two for wasm-ld and
+Bald, and the last group decides, but not for the Lean linker.
 
 ## Writing tables
 

@@ -104,7 +104,7 @@ pub fn module<'a>(frames: &Frames<'a>) -> Result<Module<'a>> {
     let memory64 = memory.or(imports.memory).unwrap_or(false);
     let tags = frames.section(13, tags)?.unwrap_or_default();
     let globals = frames.section(6, globals)?.unwrap_or_default();
-    ensure!(frames.known(8).is_none(), "unsupported WebAssembly section 8");
+    ensure!(frames.known(8).is_none(), "start functions in objects are not supported");
     let code = frames.section(10, bodies)?.unwrap_or_default();
     let data = frames.section(11, |s| segments(s, memory64))?.unwrap_or_default();
     let count = frames.section(12, |s| s.u32())?;
