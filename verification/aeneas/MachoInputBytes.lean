@@ -9,6 +9,15 @@ open Stub (field unsigned)
 namespace MachoInput
 variable {σ : Type} [Foreign σ] [Calls σ]
 
+/-- Take a step that returns a pair off a run. -/
+macro "two " h:ident " with " x:ident y:ident e:ident : tactic =>
+  `(tactic| (replace $h:ident := ParseRun.bind_ok.mp $h:ident; obtain ⟨⟨$x:ident,$y:ident⟩,$e:ident,$h:ident⟩ := $h:ident; try dsimp only at $h:ident))
+
+/-- The same for three values. -/
+macro "three " h:ident " with " x:ident y:ident z:ident e:ident : tactic =>
+  `(tactic| (replace $h:ident := ParseRun.bind_ok.mp $h:ident; obtain ⟨⟨$x:ident,$y:ident,$z:ident⟩,$e:ident,$h:ident⟩ := $h:ident; try dsimp only at $h:ident))
+
+
 /-- The number of `n` bytes at `p`. -/
 def num (l : List Std.U8) (p n : Nat) : Nat := unsigned (field l p n)
 

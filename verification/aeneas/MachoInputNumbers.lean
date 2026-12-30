@@ -9,15 +9,6 @@ namespace MachoInput
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
 
-/-- Take a step that returns a pair off a run. -/
-macro "two " h:ident " with " x:ident y:ident e:ident : tactic =>
-  `(tactic| (replace $h:ident := ParseRun.bind_ok.mp $h:ident; obtain ⟨⟨$x:ident,$y:ident⟩,$e:ident,$h:ident⟩ := $h:ident; try dsimp only at $h:ident))
-
-/-- The same for three values. -/
-macro "three " h:ident " with " x:ident y:ident z:ident e:ident : tactic =>
-  `(tactic| (replace $h:ident := ParseRun.bind_ok.mp $h:ident; obtain ⟨⟨$x:ident,$y:ident,$z:ident⟩,$e:ident,$h:ident⟩ := $h:ident; try dsimp only at $h:ident))
-
-
 theorem byte_ok {d : Slice Std.U8} {p q : Std.Usize} {r} (h : bald_macho_atoms.bald_binary_read.leb128.byte d p = ok (.Ok r,q)) : d.val[p.val]? = some r ∧ q.val = p.val + 1 := by
   unfold bald_macho_atoms.bald_binary_read.leb128.byte at h
   peel h with o got_
