@@ -1558,6 +1558,11 @@ upload it and pin its manifest.
 
 ## Rollup verification
 
+This workflow applies only to cloud swarms that assign topic and main
+publishers. Those roles last for the run. For ordinary changes, follow
+[the standard checks](../AGENTS.md) and the user's merge instructions.
+A branch under `codex/ready/` alone does not queue a merge.
+
 The topic publisher pins a recent main commit and the worker tips, merges them
 in a stable worktree and runs the expensive tests there. Give each topic its
 own persistent Cargo target and Lean build directories. Keep logs and caches

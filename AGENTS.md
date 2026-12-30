@@ -2,8 +2,11 @@ Keep raw logs, profiles, archives and other bulk output out of Git, and do not s
 
 Before committing, use the following checks, including after rebasing or resolving conflicts. These rules supersede older handoff instructions.
 
-- Workers run `scripts/check-before-commit.sh` and tests for the change. The full run includes warning-free release Clippy for all workspace targets and proof probes.
-- Workers changing only Lean sources under `verification/` may stage the changes and run `scripts/check-before-commit.sh --lean-only` plus verification of the affected Lean modules. Mixed changes require the full run.
+- Run `scripts/check-before-commit.sh` and tests for the change. The full run includes warning-free release Clippy for all workspace targets and proof probes.
+- Changes limited to Lean sources under `verification/` qualify for `scripts/check-before-commit.sh --lean-only` after staging. Verify the affected Lean modules too. Mixed changes require the full run.
+
+The following publisher roles and rollup checks apply only to cloud swarms with explicitly assigned publishers. For ordinary work, follow the requested merge instructions. Pushing a branch does not arrange a handoff.
+
 - Topic publishers integrating checked branches run `scripts/check-before-commit.sh --quick` on the combined tree, focused tests and affected Lean verification. Recheck affected or uncertain inputs here.
 - The sole main publisher may merge a passing worker and topic batch while broad revalidation runs in the background. Run `scripts/check-before-commit.sh --quick` on the combined tree, test conflicts and new interactions, and verify newly affected Lean modules. Missing required worker or topic checks and known relevant failures block the merge. Use the worker checks for new work of your own.
 
