@@ -374,18 +374,20 @@ def publishes (k : Key) (a : Nat) : Bool :=
     (c.view.symbol c.bytes row).any fun s => s.value == a && a != 0
 
 /-- The loader copies the library's variable to this address, all of it, and the program can write what the
-library can write. -/
+library can write. A variable that takes the place of the program's tentative storage only after section collection has room for that storage, too
+(`Fate.lend`). It can keep the size of the storage, and then the loader copies no more than that. -/
 def copied (l i a : Nat) : Bool :=
   let lib := c.link.source.libraries[l]!
   let s := lib.symbols[i]!
+  let (room,least) := c.link.source.replaces l s.value
   (c.view.sites[a]?).any fun e => c.view.machine.request e.code == some .copy &&
     let size := c.view.written c.bytes e
-    (c.view.symbol c.bytes e.row).any fun y => y.value == a && c.view.allows 6 a size && a % s.align == 0 &&
+    (c.view.symbol c.bytes e.row).any fun y => y.value == a && c.view.allows 6 a size && a % (if room == 0 then s.align else least) == 0 && room ≤ size &&
       -- It can ask by another name of the variable.
-      (lib.symbols.any fun t => t.defined && t.value == s.value && letters t.name == y.name && t.size == size && c.found e.row t.hidden &&
+      (lib.symbols.any fun t => t.defined && t.value == s.value && letters t.name == y.name && (t.size == size || room != 0 && room == size) && c.found e.row t.hidden &&
         y.version == t.version.map fun v => (letters lib.soname,letters v)) &&
       -- The loader finds an earlier library for some of its names.
-      lib.symbols.all fun t => !t.defined || t.value != s.value || t.kind > 1 || t.size ≤ size || c.link.source.shadowed l t
+      lib.symbols.all fun t => !t.defined || t.value != s.value || t.kind > 1 || t.size ≤ size || room != 0 && room == size || c.link.source.shadowed l t
 
 /-- `a` is where the symbol is, seen from this file. `addend` only says which entry of a merged section the
 reference means, and `seen` whether the program gets the address or only calls it. -/
@@ -1263,12 +1265,15 @@ def provided : HashSet (List Nat × Option (List Nat × List Nat)) :=
       let all := if y.hidden then all else all.insert (letters y.name,none)
       y.version.elim all fun v => all.insert (letters y.name,some (letters l.soname,letters v))
 
-/-- Another name of a variable that the file has a copy of, as the library has it. LLD leaves out its version. -/
+/-- Another name of a variable that the file has a copy of, as the library has it. LLD leaves out its version. It can have the size of storage that the variable
+replaces. -/
 def alias (row : Nat) (s : View.Symbol) : Bool := (c.view.sites[s.value]?).any fun e => c.view.machine.request e.code == some .copy &&
-  (c.view.symbol c.bytes e.row).any fun y => c.link.source.libraries.any fun l =>
+  (c.view.symbol c.bytes e.row).any fun y => c.link.source.libraries.zipIdx.any fun (l,i) =>
     l.symbols.any fun t => t.defined && letters t.name == y.name && l.symbols.any fun u =>
       u.defined && u.value == t.value && letters u.name == s.name &&
-        ((c.view.attributes c.bytes row).any fun (info,_,size) => info % 16 == u.kind && size == u.size) &&
+        ((c.view.attributes c.bytes row).any fun (info,_,size) => info % 16 == u.kind && (size == u.size ||
+          let room := (c.link.source.replaces i u.value).1
+          room != 0 && (size == room || size == max u.size room))) &&
         match s.version with
         | some (library,v) => letters l.soname == library && u.version.any (letters · == v)
         | none => (c.view.tags.lookup 0x6ffffff0).all fun a => c.number (a+2*row) 2 == some 1

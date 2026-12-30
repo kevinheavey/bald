@@ -281,7 +281,8 @@ def packCopies (p : Plan) : Array (Bool × Nat) × Nat × Nat := Id.run do
     let fixed := c.readonly && p.options.relro
     let at_ := alignUp (if fixed then ro else rw) c.align
     out := out.push (fixed,at_)
-    if fixed then ro := at_+c.size else rw := at_+c.size
+    let stop := at_+max c.size c.room
+    if fixed then ro := stop else rw := stop
   return (out,rw,ro)
 
 /-- Whether anything uses the table of jump slots. Startup code finds

@@ -318,6 +318,7 @@ These results start at the command line and hold for every image that `prepare` 
   [the first loaded library that has it](../verification/SystemLinkProviderProofs.lean), whatever kind of definition that is.
 - **Tentative definitions.** Their storage has the greatest size and alignment that any object asks for, and holds zeros at the
   start (`common_loaded`). It also grows to the size of a library's variable that has only zeros, and for LLD of any definition in a library.
+  In GNU ld's order, a weak variable of an earlier library takes its place if a section that stays [needs a copy](claim-stages.md#selection) of it (`Fate.Lends`).
 - **Sections.** Collection keeps [exactly the sections that are needed](../verification/SystemLinkLiveProofs.lean) (`Kept`), unchanged and in
   input order. The unwind records of a function stay exactly if its code does, and
   [keep their bytes and order](../verification/SystemLinkFrameProofs.lean).

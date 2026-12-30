@@ -161,29 +161,38 @@ private def Image (n : String) (f j : Nat) : Owner :=
   if n ∈ Resolved.assignedNames then .layout true else .regular f j
 
 /-- The origin of each global. The preserved prefix allows a later
-allocation of storage for a different name. -/
+allocation of storage for a different name, in a file of its own. -/
 private structure Traced (c : Choosing) (r : Resolved) : Prop where
   files : ∀ f < c.files.size, r.files[f]? = c.files[f]?
   rows : ∀ (k : Nat) g, r.globals[k]? = some g →
-    ∀ f j, c.owner g.name = (.regular f j,false) → g.owner = Image g.name f j ∧ g.weak = false
+    ∀ f j, f < c.files.size → c.owner g.name = (.regular f j,false) → g.owner = Image g.name f j ∧ g.weak = false
+  storage : ∀ s, r.storage = some s → c.files.size ≤ s
 
 private theorem allocated {r : Resolved} (h : Traced c r) : Traced c (Linkage.allocate r) := by
   have stored := Linkage.allocate_stored r
-  refine ⟨fun a lt => ?_,fun i g row f j own => ?_⟩
+  refine ⟨fun a lt => ?_,fun i g row f j hf own => ?_,fun s at_ => ?_⟩
   · have some_ := h.files a lt
     rw [Array.getElem?_eq_getElem lt] at some_
     exact (stored.files a (Array.getElem?_eq_some_iff.mp some_).1).trans (h.files a lt)
+  rotate_left
+  · rcases Linkage.allocate_storage r with same | made
+    · exact h.storage s (same ▸ at_)
+    · cases made.symm.trans at_
+      refine Nat.le_of_not_lt fun less => ?_
+      have := h.files r.files.size less
+      rw [Array.getElem?_eq_getElem less] at this
+      simp at this
   have lt : i < r.globals.size := by rw [← stored.size]; exact (Array.getElem?_eq_some_iff.mp row).1
   have src := Array.getElem?_eq_getElem lt
   by_cases common : ∃ n a, r.globals[i].owner = .common n a
   · obtain ⟨n,a,eq⟩ := common
     obtain ⟨_,out,_⟩ := stored.own i _ n a src eq
     cases Option.some.inj (row.symm.trans out)
-    have same := (h.rows i _ src f j own).1
+    have same := (h.rows i _ src f j hf own).1
     rw [eq,Image] at same
     split at same <;> cases same
   · cases Option.some.inj (row.symm.trans (stored.same i _ src fun n a e => common ⟨n,a,e⟩))
-    exact h.rows i _ src f j own
+    exact h.rows i _ src f j hf own
 
 private theorem adjusted {r : Resolved} (gnu : o.lazy = false) (script : o.script = none)
     (defs : o.definitions = []) (src : q.source = none)
@@ -203,7 +212,9 @@ private theorem adjusted {r : Resolved} (gnu : o.lazy = false) (script : o.scrip
     exact ⟨_,rfl⟩
   obtain ⟨sections,eq⟩ := mapped
   rw [eq]
-  refine ⟨fun _ _ => by dsimp only; rw [noted.same.1],fun i g row f j own => ?_⟩
+  refine ⟨fun _ _ => by dsimp only; rw [noted.same.1],fun i g row f j _ own => ?_,fun s at_ => ?_⟩
+  rotate_left
+  · cases noted.same.2.2.2.2.2.symm.trans at_
   simp only [Array.getElem?_map,Option.map_eq_some_iff] at row
   obtain ⟨_,⟨b,atB,rfl⟩,rfl⟩ := row
   have nm (g : Global) : (Resolved.overwrite o g).name = g.name := by unfold Resolved.overwrite; split <;> rfl
@@ -251,17 +262,30 @@ private theorem traced (opts : Ordinary o) (search : (request o).choose xs = .ok
     cases localize
     have no : ∀ l, Thunk.add o' l = l := by simp [o',Thunk.add,opts.x86,Thunk.branches]
     rw [no]
-    exact allocated (r := r1.beside o.lazy xs) (by rw [Resolved.beside_gnu r1 opts.gnu xs]; exact ⟨h.files,h.rows⟩)
+    exact allocated (r := r1.beside o.lazy xs) (by rw [Resolved.beside_gnu r1 opts.gnu xs]; exact ⟨h.files,h.rows,h.storage⟩)
   change Traced c last.link.source
-  refine ⟨fun f lt => by rw [kept.files]; exact start.files f lt,fun i g row f j own => ?_⟩
+  refine ⟨fun f lt => by rw [kept.files]; exact start.files f lt,fun i g row f j hf own => ?_,fun s at_ => ?_⟩
+  rotate_left
+  · rcases kept.source with ⟨_,_,eq⟩ | ⟨kept,_⟩
+    · exact start.storage s (by rw [eq] at at_; exact at_)
+    · rcases kept with rfl | ⟨_,_,eq⟩
+      · exact start.storage s at_
+      · rw [eq,(Resolved.lend_exact _ _).2.2.2.2.2.2.2.1] at at_
+        exact start.storage s at_
   obtain ⟨a,atA,same,change⟩ := kept.globals row
   have name : g.name = a.name := by rw [same]
   have weak : g.weak = a.weak := by rw [same]
   rw [name] at own ⊢
-  obtain ⟨win,w⟩ := start.rows _ _ atA f j own
+  obtain ⟨win,w⟩ := start.rows _ _ atA f j hf own
   refine ⟨?_,weak.trans w⟩
-  rcases change with eq | ⟨_,eq,_,bounds⟩ | ⟨_,_,eq,_⟩
+  rcases change with (eq | ⟨_,_,_,_,lends,_⟩) | ⟨_,eq,_,bounds⟩ | ⟨_,_,eq,_⟩
   · exact eq.trans win
+  · obtain ⟨a',s',mine,made⟩ := lends.owner
+    have here : first.link.source.globals[i]! = a := by simp [getElem!_def,atA]
+    rw [here,win,Image] at mine
+    split at mine <;> cases mine
+    have := start.storage _ made
+    omega
   · rw [win,Image] at eq
     split at eq
     · rename_i mem
@@ -293,7 +317,7 @@ theorem selectedOwner (opts : Ordinary o) (search : (request o).choose xs = .ok 
   have lt : k < p.link.source.globals.size := of_decide_eq_true global
   have atG : p.link.source.globals[k]? = some p.link.source.globals[k]! := by simp [lt]
   simp only [Linkage.name,global,ite_true] at own offered ⊢
-  obtain ⟨owner,weak⟩ := t.rows _ _ atG f j own
+  obtain ⟨owner,weak⟩ := t.rows _ _ atG f j strong.file own
   exact ⟨owner,weak,file,by simpa only [getElem!_def,file,Option.getD_some] using offered⟩
 
 #print axioms selectedOwner

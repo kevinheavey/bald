@@ -275,10 +275,71 @@ def Fate.release (x : Fate) (inputs : List Input) (atoms : List Atom) : Option F
     if gone.isEmpty && (List.range x.link.source.libraries.size).all stays then none else
       some {x with link := {x.link with source := x.link.source.release stays gone.contains}}
 
-/-- The sections of the output, and the link without the libraries that only dead sections need. -/
+/-- The first library with a definition for this plain name, if the link took it before each object with tentative storage of the name. -/
+def Resolved.ahead (r : Resolved) (name : String) : Option (Nat × Nat) := go r.order.toList
+where go : List Loaded → Option (Nat × Nat)
+  | [] => none
+  | .shared l::rest => match r.libraries[l]!.symbols.findIdx? fun s => s.defined && !s.hidden && s.name == name with
+    | some i => some (l,i)
+    | none => go rest
+  | .object f::rest =>
+    if r.files[f]!.symbols.any fun s => s.location == .common && s.binding != 0 && (definedNames s.name).contains name then none else go rest
+  | .script::rest => go rest
+
+/-- Whether a relocation makes GNU ld copy a library's variable, as it holds the address or the distance and isn't in writable data. It ignores an
+address relative to the GOT, on RISC-V a distance that is no instruction, and on AArch64 an address of less than 8 bytes. A distance in writable data
+counts on AArch64 at a fixed address. GNU ld refuses a short address there on x86-64, where only a copy makes it possible. -/
+def Machine.copies (m : Machine) (pic : Bool) (code : Nat) (rule : Rule) (writes : Bool) : Bool :=
+  !(m == .riscv && (code == 57 || code ≥ 0x20000000)) && match rule.value with
+  | .relative => !writes || m == .aarch64 && !pic
+  | .pageRelative _ | .pageOffset | .pageRest _ => true
+  | .address => (!writes || m == .x86 && !rule.pointer m.word) && !(m == .aarch64 && [258,259].contains code)
+  | _ => false
+
+/-- The names that some of these sections need a copy of. The instructions count as the input has them. -/
+def Linkage.fixed (l : Linkage) (m : Machine) (pic : Bool) (atoms : List Atom) : List Key :=
+  atoms.flatMap fun a =>
+    let c := l.source.files[a.file]!.sections[a.data.index]!
+    c.relocs.toList.filterMap fun r => match m.rule r.code with
+      | some rule => if m.copies pic r.code rule c.writes then some (l.key a.file r.symbol) else none
+      | none => none
+
+/-- Tentative storage that GNU ld gives up after all for a weak variable of a library: the library came first, its variable has no version, and
+a section that stays needs a copy of it, which starts with the library's value. The names, each with the definition in the library. -/
+def Fate.lent (x : Fate) (atoms : List Atom) : List (Key × Nat × Nat) :=
+  let r := x.link.source
+  if x.options.lazy || x.options.kind == .shared || r.storage.isNone || r.libraries.isEmpty then [] else
+    let commons := (List.range r.globals.size).filter fun k => match r.globals[k]!.owner with
+      | .regular f _ => r.storage == some f && r.globals[k]!.visibility == 0
+      | _ => false
+    let found := commons.filterMap fun k => (r.ahead r.globals[k]!.name).bind fun (l,i) =>
+      let s := r.libraries[l]!.symbols[i]!
+      if s.binding == 2 && s.version.isNone && s.kind ≤ 1 then some (k,l,i) else none
+    if found.isEmpty then [] else
+      let fixed := HashSet.ofList (x.link.fixed x.options.machine x.options.kind.pic atoms)
+      found.filter (fixed.contains ·.1)
+
+/-- Let libraries define these names. The storage that the names had goes away, but the copies keep its size. -/
+def Resolved.lend (r : Resolved) (names : List (Key × Nat × Nat)) : Resolved :=
+  names.foldl (init := r) fun r (k,l,i) => match r.globals[k]!.owner with
+    | .regular f s =>
+      match r.files[f]!.symbols[s]!.location with
+      | .inside n =>
+        let c := r.files[f]!.sections[n]!
+        {r with globals := r.globals.modify k fun g => {g with owner := .shared l i}, dropped := r.dropped.modify f (·.insert n), lent := r.lent ++ [⟨l,i,c.size,c.align⟩]}
+      | _ => r
+    | _ => r
+
+/-- GNU ld decides about the storage only once it knows the sections that stay. Storage refers to nothing, so the other sections stay the same. -/
+def Fate.lend (x : Fate) (atoms : List Atom) : Option Fate :=
+  match x.lent atoms with
+  | [] => none
+  | names => some {x with link := {x.link with source := x.link.source.lend names}}
+
+/-- The sections of the output, and the link without the libraries that only dead sections need and the storage that a library replaces. -/
 def trim (inputs : List Input) (fate : Fate) (index : HashMap String Nat) : Result (Fate × List Atom) := do
   let atoms ← gather fate index
-  match fate.release inputs atoms with
+  match (fate.release inputs atoms).or (fate.lend atoms) with
   | none => return (fate,atoms)
   | some fate => return (fate,← gather fate index)
 

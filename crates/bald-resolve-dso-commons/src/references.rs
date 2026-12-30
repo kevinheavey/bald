@@ -1,13 +1,15 @@
 //! A weak DSO definition supplies COMMON initialization only for copy sites.
+//! GNU ld leaves a word or a distance in writable data to the loader.
 use anyhow::Result;
 use bald_elf_types::{
-    EM_AARCH64, EM_RISCV, EM_X86_64, R_AARCH64_ABS16, R_AARCH64_ABS32, R_AARCH64_ABS64, R_AARCH64_ADD_ABS_LO12_NC,
-    R_AARCH64_ADR_PREL_LO21, R_AARCH64_ADR_PREL_PG_HI21, R_AARCH64_ADR_PREL_PG_HI21_NC, R_AARCH64_LDST8_ABS_LO12_NC,
+    EM_AARCH64, EM_RISCV, EM_X86_64, R_AARCH64_ABS64, R_AARCH64_ADD_ABS_LO12_NC, R_AARCH64_ADR_PREL_LO21,
+    R_AARCH64_ADR_PREL_PG_HI21, R_AARCH64_ADR_PREL_PG_HI21_NC, R_AARCH64_LD_PREL_LO19, R_AARCH64_LDST8_ABS_LO12_NC,
     R_AARCH64_LDST16_ABS_LO12_NC, R_AARCH64_LDST32_ABS_LO12_NC, R_AARCH64_LDST64_ABS_LO12_NC,
-    R_AARCH64_LDST128_ABS_LO12_NC, R_RISCV_32, R_RISCV_64, R_RISCV_HI20, R_RISCV_LO12_I, R_RISCV_LO12_S,
-    R_RISCV_PCREL_HI20, R_X86_64_8, R_X86_64_16, R_X86_64_32, R_X86_64_32S, R_X86_64_64, R_X86_64_GOTOFF64,
-    R_X86_64_GOTPC32, R_X86_64_GOTPC64, R_X86_64_PC8, R_X86_64_PC16, R_X86_64_PC32, R_X86_64_PC64, SHF_ALLOC,
-    SHF_EXCLUDE, SHF_WRITE,
+    R_AARCH64_LDST128_ABS_LO12_NC, R_AARCH64_MOVW_UABS_G0_NC, R_AARCH64_MOVW_UABS_G1_NC, R_AARCH64_MOVW_UABS_G2_NC,
+    R_AARCH64_MOVW_UABS_G3, R_AARCH64_PREL16, R_AARCH64_PREL32, R_AARCH64_PREL64, R_RISCV_32, R_RISCV_64, R_RISCV_HI20,
+    R_RISCV_LO12_I, R_RISCV_LO12_S, R_RISCV_PCREL_HI20, R_X86_64_8, R_X86_64_16, R_X86_64_32, R_X86_64_32S,
+    R_X86_64_64, R_X86_64_GOTPC32, R_X86_64_GOTPC64, R_X86_64_PC8, R_X86_64_PC16, R_X86_64_PC32, R_X86_64_PC64,
+    SHF_ALLOC, SHF_EXCLUDE, SHF_WRITE,
 };
 use bald_input_types::{FileRef, GlobalId};
 use bald_resolve_types::Resolution;
@@ -51,8 +53,16 @@ pub fn needs_copy(
                                     | R_AARCH64_LDST32_ABS_LO12_NC
                                     | R_AARCH64_LDST64_ABS_LO12_NC
                                     | R_AARCH64_LDST128_ABS_LO12_NC
+                                    | R_AARCH64_LD_PREL_LO19
+                                    | R_AARCH64_MOVW_UABS_G0_NC
+                                    | R_AARCH64_MOVW_UABS_G1_NC
+                                    | R_AARCH64_MOVW_UABS_G2_NC
+                                    | R_AARCH64_MOVW_UABS_G3
                             ) || read_only
-                                && matches!(rela.rtype(), R_AARCH64_ABS16 | R_AARCH64_ABS32 | R_AARCH64_ABS64)
+                                && matches!(
+                                    rela.rtype(),
+                                    R_AARCH64_ABS64 | R_AARCH64_PREL16 | R_AARCH64_PREL32 | R_AARCH64_PREL64
+                                )
                         }
                         EM_RISCV => {
                             matches!(rela.rtype(), R_RISCV_HI20 | R_RISCV_PCREL_HI20 | R_RISCV_LO12_I | R_RISCV_LO12_S)
@@ -61,18 +71,17 @@ pub fn needs_copy(
                         _ => {
                             matches!(
                                 rela.rtype(),
-                                R_X86_64_PC8
-                                    | R_X86_64_PC16
-                                    | R_X86_64_PC32
-                                    | R_X86_64_PC64
-                                    | R_X86_64_8
+                                R_X86_64_8
                                     | R_X86_64_16
                                     | R_X86_64_32
                                     | R_X86_64_32S
-                                    | R_X86_64_GOTOFF64
                                     | R_X86_64_GOTPC32
                                     | R_X86_64_GOTPC64
-                            ) || rela.rtype() == R_X86_64_64 && read_only
+                            ) || read_only
+                                && matches!(
+                                    rela.rtype(),
+                                    R_X86_64_64 | R_X86_64_PC8 | R_X86_64_PC16 | R_X86_64_PC32 | R_X86_64_PC64
+                                )
                         }
                     };
                     if copy

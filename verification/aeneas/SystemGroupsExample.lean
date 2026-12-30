@@ -182,40 +182,46 @@ theorem follows : ∃ s d, drop_followers copy.link_order_sections copy.sections
   refine ⟨mask.deref,none,?_,by unfold alloc.vec.Vec.deref; exact Slice.from_val _ _⟩
   forward [drop_followers, copy, file, first, mask, list, head]
 
+/-- So the mask of the groups becomes that of the file. -/
+theorem trailed : Trailed copy (some first) (some mask) := by
+  obtain ⟨s,d,ran,is⟩ := follows
+  refine .inr ⟨none,s,d,ran,is.symm,.inr ⟨?_,?_⟩,?_⟩
+  · intro z mz
+    have : copy.link_order_sections.val = [3#u32] := Slice.from_val _ _
+    rw [this] at mz
+    cases List.mem_singleton.mp mz
+    rw [sections_]; decide
+  · intro n h at_ flag
+    have lt := (List.getElem?_eq_some_iff.mp at_).1
+    rw [sections_] at lt
+    have six : copy.sections.val = [head 0#u64 0#u32 0#u64,head 0#u64 4#u32 8#u64,head 0x206#u64 0#u32 1#u64,head 0x82#u64 2#u32 8#u64,head 0#u64 5#u32 48#u64,head 0#u64 0#u32 40#u64] :=
+      Slice.from_val _ _
+    have three : copy.link_order_sections.val = [3#u32] := Slice.from_val _ _
+    rw [six] at at_
+    rw [three]
+    interval_cases n <;> cases Option.some.inj at_ <;> first | decide | exact absurd rfl flag
+  · intro b eq
+    cases eq
+
 /-- **`system_masks` for this link.** The first file loses the section of the group and the one that describes it, for both linkers. -/
 theorem same_masks : ∃ x y l m, SystemGroupsLink.chosen.History SystemGroupsLink.request.base [] [.object (SystemGroupsLink.file "one.o") x l,.object (SystemGroupsLink.file "two.o") y m] ∧
     (List.range 6).map m.contains = [false,false,true,true,false,false] := by
   obtain ⟨x,y,l,m,history⟩ := SystemGroupsLink.history
   refine ⟨x,y,l,m,history,?_⟩
-  obtain ⟨s,d,ran,is⟩ := follows
-  have both := system_masks (all x l y m) (SystemGroupsLink.tables x l y m) history sharded lost rfl losers 0#u32 copy (by
-      have : files.val = [copy,copy] := Slice.from_val _ _
-      rw [this]; rfl) marks (mask := some mask)
-    (.inr ⟨none,s,d,ran,is.symm,?_,?_⟩) (o := SystemGroupsLink.file "two.o") (tidy := y) rfl (by rw [sections_]; decide)
-  · rw [sections_] at both
-    have value : mask.val = [false,false,true,true,false,false] := Slice.from_val _ _
-    simp only [Option.any_some,value] at both
-    simp only [List.range,List.range.loop,List.map_cons,List.map_nil]
-    rw [both 0 (by decide),both 1 (by decide),both 2 (by decide),both 3 (by decide),both 4 (by decide),both 5 (by decide)]
-    rfl
-  · right
-    refine ⟨?_,?_⟩
-    · intro z mz
-      have : copy.link_order_sections.val = [3#u32] := Slice.from_val _ _
-      rw [this] at mz
-      cases List.mem_singleton.mp mz
-      rw [sections_]; decide
-    · intro n h at_ flag
-      have lt := (List.getElem?_eq_some_iff.mp at_).1
-      rw [sections_] at lt
-      have six : copy.sections.val = [head 0#u64 0#u32 0#u64,head 0#u64 4#u32 8#u64,head 0x206#u64 0#u32 1#u64,head 0x82#u64 2#u32 8#u64,head 0#u64 5#u32 48#u64,head 0#u64 0#u32 40#u64] :=
-        Slice.from_val _ _
-      have three : copy.link_order_sections.val = [3#u32] := Slice.from_val _ _
-      rw [six] at at_
-      rw [three]
-      interval_cases n <;> cases Option.some.inj at_ <;> first | decide | exact absurd rfl flag
-  · intro b eq
-    cases eq
+  have there : files.val[nat 0#u32]? = some copy := by
+    have : files.val = [copy,copy] := Slice.from_val _ _
+    rw [this]; rfl
+  have few : copy.sections.val.length ≤ 2^32 := by rw [sections_]; decide
+  have inside (n : Nat) (lt : n < 6) : n < copy.sections.val.length := by rw [sections_]; exact lt
+  have value : mask.val = [false,false,true,true,false,false] := Slice.from_val _ _
+  have two : m.contains 2 = (some mask).any (·.val.getD 2 false) := system_masks (all x l y m) (SystemGroupsLink.tables x l y m) history sharded lost rfl losers 0#u32 copy there
+    marks trailed (o := SystemGroupsLink.file "two.o") (tidy := y) rfl few 2 (inside 2 (by decide))
+  have both := system_masks (all x l y m) (SystemGroupsLink.tables x l y m) history sharded lost rfl losers 0#u32 copy there
+    marks trailed (o := SystemGroupsLink.file "two.o") (tidy := y) rfl few
+  simp only [Option.any_some,value] at both two
+  simp only [List.range,List.range.loop,List.map_cons,List.map_nil]
+  rw [both 0 (inside 0 (by decide)),both 1 (inside 1 (by decide)),two,both 3 (inside 3 (by decide)),both 4 (inside 4 (by decide)),both 5 (inside 5 (by decide))]
+  rfl
 
 #print axioms same_masks
 end bald_resolve_comdat.SystemGroupsExample

@@ -14,12 +14,13 @@ def unprotected (b : ByteArray) (a n : Nat) : Bool := (headers b).all fun h => h
 
 variable (t : Exporting) (c : Case)
 
-/-- The library that both descriptions have for the copy. Symbol `i` of library `l` is the variable of row `d` in library `o`. -/
+/-- The library that both descriptions have for the copy. Symbol `i` of library `l` is the variable of row `d` in library `o`. It doesn't replace
+storage of the program only after section collection (`Fate.lend`), as then the copy can have another size. -/
 def lends (e : Fixup) (o : Object) (d : NameRow) (l i : Nat) : Bool :=
   let q := nameRow c.bytes e.symbol
   let lib := c.link.source.libraries[l]!
   let s := lib.symbols[i]!
-  s.value == d.value && c.copied l i e.site && s.align % Nat.gcd (alignmentAt o.bytes d.value) d.value == 0 &&
+  s.value == d.value && (c.link.source.replaces l s.value).1 == 0 && c.copied l i e.site && s.align % Nat.gcd (alignmentAt o.bytes d.value) d.value == 0 &&
     lib.symbols.all fun u => !(u.defined && u.value == s.value && letters u.name == q.name) || u.size == d.size
 
 /-- If the detailed description takes the variable for one that the library can't write, the library can't. -/

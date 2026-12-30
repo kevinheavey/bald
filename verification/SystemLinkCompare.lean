@@ -507,12 +507,14 @@ def Context.direct (c : Context) (k : Key) (a : Nat) (addend : Int) (taken : Boo
     let some e := c.v.sites[a]? | throw s!"missing copy of {describe c k}"
     let some copied := c.v.symbol c.b e.row | throw (differs ())
     -- LLD can ask by a short name of a longer variable, which loses the rest.
-    let rest := c.x.tables.rows.any fun r => match r.source with
+    let (room,_) := p.link.source.replaces l s.value
+    let kept := room != 0 && c.v.written c.b e == room
+    let rest := !kept && c.x.tables.rows.any fun r => match r.source with
       | .copy n => p.copies[n]!.library == l && p.copies[n]!.value == s.value && r.size > c.v.written c.b e
       | _ => false
     require (!rest) s!"incomplete copy of {describe c k}"
     require (c.v.machine.request e.code == some .copy && copied.value == a && c.v.allows 6 a (c.v.written c.b e) &&
-      lib.symbols.any fun t => t.defined && t.value == s.value && letters t.name == copied.name && t.size == c.v.written c.b e &&
+      lib.symbols.any fun t => t.defined && t.value == s.value && letters t.name == copied.name && (t.size == c.v.written c.b e || kept) &&
         copied.version == t.version.map fun v => (letters lib.soname,letters v))
       s!"invalid copy of {describe c k}"
     let constant := lib.readonly.any fun (first,stop) => first ≤ s.value && s.value < stop

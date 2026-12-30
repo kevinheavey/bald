@@ -594,20 +594,33 @@ for a second strong definition of a name, and any use of a name fails if its onl
 Now it refuses them like GNU ld, LLD and Bald (`Resolved.unrivalled` and `Fate.deprived`). `ClashesFor` doesn't name them yet, so the claim doesn't ask Bald to refuse them. GCC 10 and older make such sections
 for `-fpatchable-function-entry`, but without a definition. Definitions in sections with `SHF_EXCLUDE` are no problem: here both linkers skip them.
 
-**The claim is false** for one more kind of link: a library that the command names before an object, with a weak variable that the object has as tentative storage and accesses directly (`int v;` compiled with `-fcommon -fno-pic`, linked with
-`ld ./lib.so main.o`). GNU ld and Bald in GNU mode use the library's variable with its initial value, if it has no version, and copy it. The Lean linker gives the program storage of its own with zeros, and the claim calls the other
-files wrong (tested on 2026-12-30). LLD does what the Lean linker does.
-GNU ld's rule, from links with each combination as a program and as a PIE (GNU ld 2.42, 2026-12-30). Bald in GNU mode gives the same values, and the program and the library always see one variable:
+**Storage that a library's weak variable replaces.** Until 2026-12-30 the claim was also false for a library that the command names before an object, with a weak variable that the object has as tentative storage and accesses
+directly (`int v;` compiled with `-fcommon -fno-pic`, linked with `ld ./lib.so main.o`). GNU ld and Bald in GNU mode copy the library's variable, with its initial value. The Lean linker gave the program storage of its own with
+zeros, and the claim called the other files wrong. GNU ld's rule, from links with each combination as a program and as a PIE (GNU ld 2.42). Bald in GNU mode gives the same values, and the program and the library always see one variable:
 
-| The library's variable | GNU ld and Bald in GNU mode | LLD |
+| The library's variable | GNU ld, Bald in GNU mode and the Lean linker | LLD |
 | --- | --- | --- |
 | Global, with a value | the library's | the program's zeros. Bald in LLD mode takes the library's if it is large enough |
-| Weak, with a value, no version, read before any storage of the name, and code that stays uses the name without the GOT | the library's, by a copy | the program's zeros |
-| Weak, in any other case: with a version, after the storage, only used through the GOT or by a word in writable data, or used directly only by code that `--gc-sections` removes | the program's zeros | the program's zeros |
+| Weak, no version, read before any storage of the name, and code that stays uses the name without the GOT | the library's, by a copy, in storage of the size and alignment that the program asked for | the program's zeros |
+| Weak, in any other case: with a version, after the storage, only used through the GOT or by a word or distance in writable data, or used directly only by code that `--gc-sections` removes | the program's zeros | the program's zeros |
 | Only zeros | zeros | zeros |
 
-So the Lean linker needs a small step of its own after the collection of sections, in GNU mode and for programs only: it gives a name whose winner is tentative storage back to the library, if the second row holds.
-The choice of names itself stays as it is. Bald does this in `references::after_gc`. Stream 148 has [the next steps](lean-linker-roadmap.md#elf-winners-common-and-comdat-groups).
+If several libraries have the name, the first one counts. Nothing changes for a shared object, for a name with another visibility than the default, and for functions and thread-local variables. `-z nocopyreloc` and a protected variable make all three
+refuse the link.
+
+This depends on the sections that stay, so it can't be part of the choice of names. In the Lean linker it is a step of its own after the collection of sections, `Fate.lend` in [SystemLink](../verification/SystemLink.lean): `Fate.lent` says for which names, and
+`Resolved.lend` gives them to the library. The theorems about the choice of names stay as they are, and `Trimmed.globals` says what changes after it. The storage has no relocations, so the same other sections stay. Nothing in between uses the old winner:
+the exports and all sizes come from the names after this step, and in GNU mode `--as-needed` is settled before. (The collection starts from the exported names, too, but storage leads nowhere.)
+Of the size, the claim says that the copy has room for the program's storage (`Case.copied`). GNU ld and Bald give it the size of that storage even if the library's variable is larger, and then the loader copies only that much, as for a variable that the program defines
+itself. The Lean linker reserves the larger of the two.
+Bald does this in `references::after_gc`, about which nothing is proved yet. `Machine.copies` says which relocations count, from GNU ld's links for x86-64, AArch64 and RISC-V. Bald differed for some (a distance in
+writable data on x86-64, literal loads and `movz` on AArch64) and now does the same, but for a distance in writable data of an AArch64 program at a fixed address. Tests: `storage_and_weak_variables` in
+[link_mode_differences.py](../verification/link_mode_differences.py).
+
+**The claim is false** for one more kind of link, in GNU mode: a program and a library define one name, one of them as a function (or indirect function) and the other as a variable (`STT_OBJECT`). GNU ld and Bald then don't export the
+program's definition because of the library's if it is tentative storage, or if it comes before the library. The library keeps using its own. The Lean linker exports it as LLD does, and the claim asks for that. A name without
+a type counts as neither. Measured on 2026-12-30 for all pairs of types in both orders, where Bald does what GNU ld does each time. The rule belongs in `mentioned` ([SystemLinkScan](../verification/SystemLinkScan.lean)), which `exported` and so the
+condition "exports" use. `Resolved.order` has the order of the files.
 
 Of the two theorems that connect Bald's archive drains to the Lean linker, `members_exact` (the drain in queue order) said nothing before commit
 5b482e8132: no link could meet its assumptions. Since then an example meets all of them, and one meets those of `scan_loads` (the scan in GNU ld's order).

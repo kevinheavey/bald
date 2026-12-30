@@ -401,12 +401,37 @@ def storage_and_libraries():
                     yield f"{kind} in a library, hidden {files}, {output}", Case(sources, f"{KINDS[output]} {files}", linked, "", "", {}, {"s": "s"})
 
 
+def storage_and_weak_variables():
+    """Tentative storage and a library's weak variable. GNU ld takes the variable only if the library comes first, gives it no version, and code
+    that stays needs a copy of it."""
+    word = ".data\n.weak v\n.type v,@object\n.size v,{}\nv: .long 3\n.zero {}\n"
+    variables = {"value": word.format(4, 0), "large value": word.format(32, 28), "zeros": ".bss\n.weak v\n.type v,@object\n.size v,4\nv: .zero 4\n",
+                 "value with a version": word.format(4, 0),
+                 "protected value": word.format(4, 0)+".protected v\n"}
+    uses = {"code": start("mov v(%rip),%eax"), "the GOT": start("mov v@GOTPCREL(%rip),%rax"), "a word": start("mov p(%rip),%rax")+".data\np: .quad v\n", "a distance in data": start("mov p(%rip),%rax")+".data\np: .quad v-p\n",
+            "a distance in read-only data": start("mov p(%rip),%rax")+".section .rodata\np: .quad v-p\n",
+            "a short address in data": start("mov p(%rip),%eax")+".data\np: .long v\n",
+            "code that goes away": start("nop")+".section .text.dead,\"ax\"\nmov v(%rip),%eax\n"}
+    for kind, text in variables.items():
+        for use, code in uses.items():
+            for size in (4, 16) if use == "code" else (4,):
+                for order in ("s.so m.o", "m.o s.so", "u.o s.so c.o", "c.o s.so u.o", "s.so t.so m.o", "t.so s.so m.o"):
+                    if "t.so" in order and (use != "code" or size != 4):
+                        continue
+                    for output in ("dynamic", "pie"):
+                        sources = {"m": code+f".comm v,{size},{size}\n", "u": code, "c": f".comm v,{size},{size}\n", "s": text, "t": word.format(4, 0).replace("3", "9")}
+                        flags = f"{KINDS[output]} "+("--gc-sections " if "away" in use else "")
+                        version = {"s.map": "V { global: *; };\n"} if "version" in kind else {}
+                        yield (f"storage of {size} bytes and a weak {kind}, used by {use}, {order}, {output}",
+                               Case(sources, flags+order, linked, "", "", {}, {"s": "s", "t": "t"}, version))
+
+
 KINDS = {"static": "-static", "dynamic": "-dynamic-linker /ld.so", "pie": "-pie -dynamic-linker /ld.so", "static PIE": "-static -pie --no-dynamic-linker", "shared": "-shared"}
 # The Lean linker links these, and Excused says that Bald need not.
 EXCUSED = {"writable strings to merge"}
 
 
-LINKS = CASES | {n: c for some in (limits_of_sections, names_of_linkers, pairs_of_definitions, definitions_behind_lost_groups, storage_and_libraries) for n, c in some()}
+LINKS = CASES | {n: c for some in (limits_of_sections, names_of_linkers, pairs_of_definitions, definitions_behind_lost_groups, storage_and_libraries, storage_and_weak_variables) for n, c in some()}
 
 
 def make(root, case):
@@ -419,11 +444,12 @@ def make(root, case):
         run(root, "objcopy", "--rename-section", ".eh_frame=.eh_frame.extra", case.files["rename"]).check_returncode()
     for name, members in case.archives.items():
         run(root, "ar", "rcs", name+".a", *(x+".o" for x in members)).check_returncode()
-    for name, members in case.libraries.items():
-        run(root, "ld.bfd", "-shared", "-soname", name+".so", "-z", "noexecstack", "-o", name+".so", *(x+".o" for x in members)).check_returncode()
     for name, text in case.files.items():
         if name not in ("bare", "rename"):
             (root/name).write_text(text)
+    for name, members in case.libraries.items():
+        version = ["--version-script", name+".map"] if name+".map" in case.files else []
+        run(root, "ld.bfd", "-shared", "-soname", name+".so", "-z", "noexecstack", *version, "-o", name+".so", *(x+".o" for x in members)).check_returncode()
 
 
 def linkers(args, root):

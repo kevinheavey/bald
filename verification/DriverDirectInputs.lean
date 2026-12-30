@@ -256,10 +256,10 @@ private theorem noOutside {p : Selection} {ns : List Nat}
   simp [Resolved.around,Resolved.indirect,gnu,empty] at outside
   obtain ⟨_,_,kept⟩ := SystemLink.trim_exact trimmed
   change last.link.source.outside = []
-  rcases kept.source with ⟨_,_,eq⟩ | ⟨eq,_⟩
+  rcases kept.source with ⟨_,_,eq⟩ | ⟨kept,_⟩
   · rw [eq]
     simp [Resolved.release,libs,outside]
-  · rw [eq,outside]
+  · rw [(SystemLink.Trimmed.same kept).2.2.2.2.1,outside]
 
 /-- Both the selected libraries and those counted only for symbol
 resolution are absent. An arbitrary existing report passes its library

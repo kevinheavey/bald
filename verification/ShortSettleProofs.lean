@@ -181,7 +181,7 @@ theorem settled {o : Options} (simple : Simple o) {asked : List Name} (names : �
       c.files.size = x.size ∧ fate.link = SystemLink.Linkage.make r ∧ fate.table = none ∧ r.files = c.files ∧ r.dropped = c.dropped ∧ r.names = ((SystemLink.request o).collect c).names ∧
       r.globals = ((SystemLink.request o).collect c).globals.map (after o sections) ∧
       (∀ s : String, sections.contains s = true ↔ ∃ f < c.files.size, ∃ d ∈ c.files[f]!.sections, d.alloc = true ∧ Resolved.identifier d.name = true ∧ d.name = s) ∧
-      (∃ loader, fate.options = {o with interp := loader}) ∧ r.index = ((SystemLink.request o).collect c).index ∧ c.multiple = o.multiple := by
+      (∃ loader, fate.options = {o with interp := loader}) ∧ r.index = ((SystemLink.request o).collect c).index ∧ c.multiple = o.multiple ∧ r.libraries = #[] := by
   unfold SystemLink.settleNames at ok
   have given : SystemLink.supplied o inputs = inputs := by unfold SystemLink.supplied; rw [simple.machine]; rfl
   rw [given] at ok
@@ -262,7 +262,20 @@ theorem settled {o : Options} (simple : Simple o) {asked : List Name} (names : �
   case o => exact plain_ o simple.script _
   case a => rfl
   case t => rfl
-  case i => exact ⟨rfl,many.trans (by rw [request_])⟩
+  case i =>
+    refine ⟨rfl,many.trans (by rw [request_]),?_⟩
+    -- All files are objects.
+    obtain ⟨_,noted,_⟩ := (SystemLink.request o).collect_noted c
+    have none_ : es.filterMap SystemLink.Entered.library? = [] := by
+      rw [List.filterMap_eq_nil_iff]
+      intro e he
+      obtain ⟨i,lt,rfl⟩ := List.getElem_of_mem he
+      obtain ⟨_,_,at_,_⟩ := like.each i (by rw [like.size]; exact lt)
+      rw [List.getElem?_eq_getElem lt] at at_
+      rw [Option.some.inj at_]; rfl
+    have all := h.libraries
+    rw [none_] at all
+    exact noted.same.2.2.1.trans (Array.toList_eq_nil_iff.mp all.eq_nil)
   case b => exact collect_.1
   case d => exact collect_.2
   case c => rfl

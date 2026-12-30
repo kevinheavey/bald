@@ -130,7 +130,7 @@ private theorem settled {o : Options} {xs : List Input} {fate : Fate}
 theorem undroppedAt {o : Options} {xs : List Input} {named : List Nat} {p : Selection}
     (ok : Chosen.choose o xs named = .ok p) (machine : o.machine = .x86)
     (gnu : o.lazy = false) (script : o.script = none) (defs : o.definitions = [])
-    (f n : Nat) (groups : p.link.source.files[f]!.comdats = [])
+    (libs : p.link.source.libraries = #[]) (f n : Nat) (groups : p.link.source.files[f]!.comdats = [])
     (place : Live.Place p.link.source f n) :
     p.link.source.dropped[f]!.contains n = false := by
   have pair : Paired p.link.source.files p.link.source.dropped := by
@@ -140,9 +140,13 @@ theorem undroppedAt {o : Options} {xs : List Input} {named : List Nat} {p : Sele
     cases ok
     have h := settled start machine gnu script defs
     obtain ⟨_,_,same⟩ := trim_exact trim
-    rcases same.source with ⟨_,_,eq⟩ | ⟨rfl,_⟩
+    rcases same.source with ⟨_,_,eq⟩ | ⟨rfl | ⟨first,one,eq⟩,_⟩
     · dsimp only; rw [eq]; exact h
     · exact h
+    · have alone := (Trimmed.same (.inr ⟨first,one,eq⟩)).2.2.2.1.symm.trans libs
+      dsimp only
+      rw [eq,Fate.lent_alone alone]
+      exact h
   have hf := place.1
   have hd := hf
   rw [pair.1] at hd
@@ -155,10 +159,10 @@ theorem undroppedAt {o : Options} {xs : List Input} {named : List Nat} {p : Sele
 theorem undropped {o : Options} {xs : List Input} {named : List Nat} {p : Selection}
     (ok : Chosen.choose o xs named = .ok p) (machine : o.machine = .x86)
     (gnu : o.lazy = false) (script : o.script = none) (defs : o.definitions = [])
-    (groups : ∀ file ∈ p.link.source.files, file.comdats = []) (f n : Nat)
+    (libs : p.link.source.libraries = #[]) (groups : ∀ file ∈ p.link.source.files, file.comdats = []) (f n : Nat)
     (place : Live.Place p.link.source f n) :
     p.link.source.dropped[f]!.contains n = false := by
-  apply undroppedAt ok machine gnu script defs f n _ place
+  apply undroppedAt ok machine gnu script defs libs f n _ place
   rw [getElem!_pos p.link.source.files f place.1]
   exact groups _ (Array.getElem_mem _)
 

@@ -4,6 +4,7 @@ import DriverRegularKeepOrder
 import DriverRegularKeepReference
 import DriverRegularKeepReport
 import DriverNoGrowPair
+import DriverNoLibChoice
 
 /-! Connect a parsed direct-object run to the reference selection.
 A count check excludes additional linker-generated objects.
@@ -18,6 +19,9 @@ def mask (x : Run) (s : Section) : Bool :=
 
 def observed (x : Run) (base : Chosen) : Chosen :=
   report x.files.toArray x.live base
+
+private theorem objectsOnly (fs : List ObjectFile) : Resolved.shareds (fs.map Input.object) = [] := by
+  induction fs <;> simp_all [Resolved.shareds]
 
 /-- The first equality is for input slots, including metadata. The second
 compares the allocation-filtered mask at every pair of natural numbers.
@@ -76,7 +80,7 @@ theorem selection (domain : Domain fs (argv strip paths))
     intro f n cand
     exact (header f n (Live.candidate_place cand)).2.2
       (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp cand).1).1
-  have loss := undropped choice machine gnu script defs no
+  have loss := undropped choice machine gnu script defs (DriverNoLibChoice.selected machine gnu (objectsOnly x.files) choice) no
   have survives := exact_sections sel plain (fun f n slot => (header f n slot).2.1) loss
   have raw : ∀ f n, x.live f n = true ↔ Live.Place p.link.source f n := by
     rw [(route parsed off).2] at live

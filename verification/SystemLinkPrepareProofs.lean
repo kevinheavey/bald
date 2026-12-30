@@ -16,12 +16,28 @@ open Choosing (Pairs)
 def Remains (inputs : List Input) (fate : Fate) (atoms : List Atom) (n : Nat) : Prop :=
   n ∈ fate.link.demands atoms ∨ Lazy.firm (inputs.flatMap Lazy.flatten) fate.link.source.libraries[n]! = true
 
+/-- Tentative storage of the program gives way to the variable `i` of library `l` for the name `k`: it is a link in GNU ld's order that makes a
+program, the library came before every object with such storage and is the first one with the name, its variable is weak and has no version,
+and some of these sections need a copy of it (`Machine.copies`). -/
+structure Fate.Lends (fate : Fate) (atoms : List Atom) (k l i : Nat) : Prop where
+  gnu : fate.options.lazy = false
+  program : fate.options.kind ≠ .shared
+  owner : ∃ f s, fate.link.source.globals[k]!.owner = .regular f s ∧ fate.link.source.storage = some f
+  first : fate.link.source.ahead fate.link.source.globals[k]!.name = some (l,i)
+  open_ : fate.link.source.globals[k]!.visibility = 0
+  weak : fate.link.source.libraries[l]!.symbols[i]!.binding = 2
+  plain : fate.link.source.libraries[l]!.symbols[i]!.version = none
+  fixed : k ∈ fate.link.fixed fate.options.machine fate.options.kind.pic atoms
+
 /-- What becomes of the libraries after section collection. In LLD's order, those that only dead sections need
-go away, just as the limits of sections that all went away, and the sections that stay are chosen again. -/
+go away, just as the limits of sections that all went away, and the sections that stay are chosen again. In GNU ld's order, storage can give way
+to a library's variable. -/
 structure Trimmed (inputs : List Input) (fate last : Fate) (index : HashMap String Nat) (stays : Nat → Bool) : Prop where
   options : last.options = fate.options
   table : last.table = fate.table
-  source : (∃ gone : String → Bool, (∀ n, gone n = true → (Live.Graph.bounds n).isSome = true) ∧ last.link.source = fate.link.source.release stays gone) ∨ last = fate ∧ ∀ n < fate.link.source.libraries.size, stays n = true
+  source : (∃ gone : String → Bool, (∀ n, gone n = true → (Live.Graph.bounds n).isSome = true) ∧ last.link.source = fate.link.source.release stays gone) ∨
+    (last = fate ∨ ∃ first, gather fate index = .ok first ∧ last.link.source = fate.link.source.lend (fate.lent first)) ∧
+      ∀ n < fate.link.source.libraries.size, stays n = true
   /-- The first choice of sections, which decides. -/
   exact_ : ∃ first, gather fate index = .ok first ∧ ∀ n < fate.link.source.libraries.size,
     stays n = true ↔ (fate.options.gc = true → fate.options.lazy = true → Remains inputs fate first n)
@@ -41,6 +57,81 @@ theorem Fate.vacant_bounds {fate : Fate} {atoms : List Atom} {n : String} (mem :
       · cases eq; simp [some_]
       · cases eq
 
+theorem lent_exact {fate : Fate} {atoms : List Atom} {k l i : Nat} (mem : (k,l,i) ∈ fate.lent atoms) : fate.Lends atoms k l i := by
+  unfold Fate.lent at mem
+  extract_lets r commons found fixed at mem
+  split at mem
+  · cases mem
+  · rename_i on
+    simp only [Bool.or_eq_true,beq_iff_eq,not_or,Bool.not_eq_true] at on
+    split at mem
+    · cases mem
+    · obtain ⟨mem,holds⟩ := List.mem_filter.mp mem
+      obtain ⟨j,hj,eq⟩ := List.mem_filterMap.mp mem
+      obtain ⟨⟨m,n⟩,ahead,eq⟩ := Option.bind_eq_some_iff.mp eq
+      dsimp only at eq
+      split at eq
+      · rename_i good
+        cases eq
+        simp only [Bool.and_eq_true,beq_iff_eq,Option.isNone_iff_eq_none] at good
+        obtain ⟨_,common⟩ := List.mem_filter.mp hj
+        split at common
+        · rename_i f s own
+          exact ⟨on.1.1.1,on.1.1.2,⟨f,s,own,by simpa using (Bool.and_eq_true_iff.mp common).1⟩,ahead,by simpa using (Bool.and_eq_true_iff.mp common).2,good.1.1,good.1.2,
+            List.contains_iff_mem.mp (by simpa [fixed,HashSet.contains_ofList] using holds)⟩
+        · cases common
+      · cases eq
+
+namespace Resolved
+
+/-- One name goes to a library. -/
+private theorem lend_step (r : Resolved) (x : Key × Nat × Nat) : ∃ s : Resolved, r.lend [x] = s ∧ s.files = r.files ∧ s.names = r.names ∧ s.index = r.index ∧
+    s.libraries = r.libraries ∧ s.outside = r.outside ∧ s.machine = r.machine ∧ s.globals.size = r.globals.size ∧ s.storage = r.storage ∧
+    ∀ (k : Nat) (g : Global), s.globals[k]? = some g → r.globals[k]? = some g ∨ ∃ p, r.globals[k]? = some p ∧ k = x.1 ∧ g = {p with owner := .shared x.2.1 x.2.2} := by
+  refine ⟨_,rfl,?_⟩
+  simp only [lend,List.foldl_cons,List.foldl_nil]
+  split
+  · split
+    · refine ⟨rfl,rfl,rfl,rfl,rfl,rfl,by simp,rfl,fun k g at_ => ?_⟩
+      simp only [Array.getElem?_modify] at at_
+      split at at_
+      · rename_i same
+        obtain ⟨p,hp,rfl⟩ := Option.map_eq_some_iff.mp at_
+        exact .inr ⟨p,hp,same.symm,rfl⟩
+      · exact .inl at_
+    · exact ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,fun _ _ => .inl⟩
+  · exact ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,fun _ _ => .inl⟩
+
+/-- Names go to libraries, and nothing else changes but the sections that are left out and the note of their sizes. -/
+theorem lend_exact (names : List (Key × Nat × Nat)) (r : Resolved) : (r.lend names).files = r.files ∧ (r.lend names).names = r.names ∧ (r.lend names).index = r.index ∧
+    (r.lend names).libraries = r.libraries ∧ (r.lend names).outside = r.outside ∧ (r.lend names).machine = r.machine ∧ (r.lend names).globals.size = r.globals.size ∧
+    (r.lend names).storage = r.storage ∧
+    ∀ (k : Nat) (g : Global), (r.lend names).globals[k]? = some g → r.globals[k]? = some g ∨
+      ∃ p l i, r.globals[k]? = some p ∧ (k,l,i) ∈ names ∧ g = {p with owner := .shared l i} := by
+  induction names generalizing r with
+  | nil => exact ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,fun _ _ => .inl⟩
+  | cons x xs ih =>
+    have step : r.lend (x::xs) = (r.lend [x]).lend xs := rfl
+    obtain ⟨s,eq,a1,a2,a3,a4,a5,a6,a7,a9,a8⟩ := lend_step r x
+    obtain ⟨b1,b2,b3,b4,b5,b6,b7,b9,b8⟩ := ih s
+    rw [step,eq]
+    refine ⟨b1.trans a1,b2.trans a2,b3.trans a3,b4.trans a4,b5.trans a5,b6.trans a6,b7.trans a7,b9.trans a9,fun k g at_ => ?_⟩
+    rcases b8 k g at_ with same | ⟨p,l,i,hp,mem,rfl⟩
+    · rcases a8 k g same with same | ⟨p,hp,rfl,rfl⟩
+      · exact .inl same
+      · exact .inr ⟨p,x.2.1,x.2.2,hp,.head _,rfl⟩
+    · rcases a8 k p hp with same | ⟨q,hq,rfl,rfl⟩
+      · exact .inr ⟨p,l,i,same,.tail _ mem,rfl⟩
+      · exact .inr ⟨q,l,i,hq,.tail _ mem,rfl⟩
+
+end Resolved
+
+/-- Without libraries, no storage gives way. -/
+theorem Fate.lent_alone {fate : Fate} {atoms : List Atom} (alone : fate.link.source.libraries = #[]) : fate.lent atoms = [] := by simp [Fate.lent,alone]
+
+/-- Only a link in GNU ld's order gives storage up. -/
+theorem Fate.lent_lazy {fate : Fate} {atoms : List Atom} (lazy : fate.options.lazy = true) : fate.lent atoms = [] := by simp [Fate.lent,lazy]
+
 theorem trim_exact {inputs : List Input} {fate last : Fate} {index : HashMap String Nat} {atoms : List Atom} (ok : trim inputs fate index = .ok (last,atoms)) :
     gather last index = .ok atoms ∧ ∃ stays, Trimmed inputs fate last index stays := by
   unfold trim at ok
@@ -55,13 +146,14 @@ theorem trim_exact {inputs : List Input} {fate last : Fate} {index : HashMap Str
           (HashSet.ofList (fate.link.demands first)).contains n || Lazy.firm (inputs.flatMap Lazy.flatten) fate.link.source.libraries[n]!) (HashSet.ofList (fate.vacant first)).contains}} := by
       unfold Fate.release
       rw [ite_eq_right (by simp [on])]
-    rw [rel] at ok
+    have kept : fate.lend first = none := by simp [Fate.lend,Fate.lent_lazy on.2]
+    rw [kept,Option.or_none,rel] at ok
     split at ok
     · rename_i none_
       split at none_
       · rename_i every
         cases ok
-        refine ⟨one,_,rfl,rfl,.inr ⟨rfl,fun n lt => List.all_eq_true.mp (Bool.and_eq_true_iff.mp every).2 n (List.mem_range.mpr lt)⟩,_,one,fun n _ => (rule n).trans ?_⟩
+        refine ⟨one,_,rfl,rfl,.inr ⟨.inl rfl,fun n lt => List.all_eq_true.mp (Bool.and_eq_true_iff.mp every).2 n (List.mem_range.mpr lt)⟩,_,one,fun n _ => (rule n).trans ?_⟩
         exact ⟨fun h _ _ => h,fun h => h on.1 on.2⟩
       · cases none_
     · rename_i t some_
@@ -74,37 +166,58 @@ theorem trim_exact {inputs : List Input} {fate last : Fate} {index : HashMap Str
   · have rel : fate.release inputs first = none := by
       unfold Fate.release
       rw [ite_eq_left (by rw [Bool.not_eq_true',Bool.and_eq_false_iff]; simp only [Bool.eq_false_iff]; exact Decidable.not_and_iff_not_or_not.mp on)]
-    rw [rel] at ok
-    cases ok
-    exact ⟨one,fun _ => true,rfl,rfl,.inr ⟨rfl,fun _ _ => rfl⟩,_,one,fun n _ => ⟨fun _ a b => absurd ⟨a,b⟩ on,fun _ => rfl⟩⟩
+    rw [rel,Option.none_or] at ok
+    unfold Fate.lend at ok
+    split at ok
+    · cases ok
+      exact ⟨one,fun _ => true,rfl,rfl,.inr ⟨.inl rfl,fun _ _ => rfl⟩,_,one,fun n _ => ⟨fun _ a b => absurd ⟨a,b⟩ on,fun _ => rfl⟩⟩
+    · rename_i t some_
+      split at some_
+      · cases some_
+      · cases some_
+        obtain ⟨as,two,ok⟩ := bind_ok.mp ok
+        cases ok
+        exact ⟨two,fun _ => true,rfl,rfl,.inr ⟨.inr ⟨first,one,rfl⟩,fun _ _ => rfl⟩,_,one,fun n _ => ⟨fun _ a b => absurd ⟨a,b⟩ on,fun _ => rfl⟩⟩
 
 namespace Trimmed
 variable {inputs : List Input} {fate last : Fate} {index : HashMap String Nat} {stays : Nat → Bool}
 
+/-- Without a library that goes away, everything stays but for names that a library takes over. -/
+theorem same (h : (last = fate ∨ ∃ first, gather fate index = .ok first ∧ last.link.source = fate.link.source.lend (fate.lent first))) :
+    last.link.source.files = fate.link.source.files ∧ last.link.source.names = fate.link.source.names ∧ last.link.source.index = fate.link.source.index ∧
+      last.link.source.libraries = fate.link.source.libraries ∧ last.link.source.outside = fate.link.source.outside ∧
+      ∀ (k : Nat) (g : Global), last.link.source.globals[k]? = some g → fate.link.source.globals[k]? = some g ∨
+        ∃ first p l i, gather fate index = .ok first ∧ fate.link.source.globals[k]? = some p ∧ fate.Lends first k l i ∧ g = {p with owner := .shared l i} := by
+  rcases h with rfl | ⟨first,one,eq⟩
+  · exact ⟨rfl,rfl,rfl,rfl,rfl,fun _ _ => .inl⟩
+  · obtain ⟨a,b,c,d,e,_,_,_,f⟩ := Resolved.lend_exact (fate.lent first) fate.link.source
+    rw [eq]
+    exact ⟨a,b,c,d,e,fun k g at_ => (f k g at_).imp id fun ⟨p,l,i,hp,mem,same⟩ => ⟨first,p,l,i,one,hp,lent_exact mem,same⟩⟩
+
 /-- The libraries keep their order. -/
 theorem libraries (h : Trimmed inputs fate last index stays) :
     last.link.source.libraries.toList = ((List.range fate.link.source.libraries.size).filter stays).map (fate.link.source.libraries[·]!) := by
-  rcases h.source with ⟨_,_,eq⟩ | ⟨rfl,all⟩
+  rcases h.source with ⟨_,_,eq⟩ | ⟨kept,all⟩
   · rw [eq]; simp [Resolved.release]
-  · rw [List.filter_eq_self.mpr fun n hn => all n (List.mem_range.mp hn)]
+  · rw [(same kept).2.2.2.1,List.filter_eq_self.mpr fun n hn => all n (List.mem_range.mp hn)]
     apply List.ext_getElem?
     intro i
-    by_cases lt : i < last.link.source.libraries.size
+    by_cases lt : i < fate.link.source.libraries.size
     · simp [lt]
     · simp [lt]
 
 theorem files (h : Trimmed inputs fate last index stays) : last.link.source.files = fate.link.source.files := by
-  rcases h.source with ⟨_,_,eq⟩ | ⟨rfl,_⟩
+  rcases h.source with ⟨_,_,eq⟩ | ⟨kept,_⟩
   · rw [eq]; rfl
-  · rfl
+  · exact (same kept).1
 
 /-- A name keeps its definition unless a library had it. A library that goes away leaves the name undefined, just as
-a section whose limits it stands for. -/
+a section whose limits it stands for. Tentative storage can also give way to a library's variable (`Fate.Lends`). -/
 theorem globals (h : Trimmed inputs fate last index stays) {k : Nat} {g : Global} (at_ : last.link.source.globals[k]? = some g) :
     ∃ p, fate.link.source.globals[k]? = some p ∧ g = {p with owner := g.owner} ∧
-      (g.owner = p.owner ∨ (∃ moves, p.owner = .layout moves ∧ g.owner = .undefined ∧ (Live.Graph.bounds p.name).isSome = true) ∨ ∃ n s, p.owner = .shared n s ∧
+      ((g.owner = p.owner ∨ ∃ first l i, gather fate index = .ok first ∧ fate.Lends first k l i ∧ g.owner = .shared l i) ∨ (∃ moves, p.owner = .layout moves ∧ g.owner = .undefined ∧ (Live.Graph.bounds p.name).isSome = true) ∨ ∃ n s, p.owner = .shared n s ∧
         ((stays n = false ∧ g.owner = .undefined) ∨ (stays n = true ∧ g.owner = .shared ((List.range n).filter stays).length s))) := by
-  rcases h.source with ⟨gone,limits,eq⟩ | ⟨rfl,_⟩
+  rcases h.source with ⟨gone,limits,eq⟩ | ⟨kept,_⟩
   · rw [eq] at at_
     simp only [Resolved.release,Array.getElem?_map,Option.map_eq_some_iff] at at_
     obtain ⟨p,hp,rfl⟩ := at_
@@ -116,15 +229,17 @@ theorem globals (h : Trimmed inputs fate last index stays) {k : Nat} {g : Global
     · rename_i moves own
       refine ⟨rfl,?_⟩
       cases on : gone p.name
-      · exact .inl (by simp [own])
+      · exact .inl (.inl (by simp [own]))
       · exact .inr (.inl ⟨moves,own,by simp,limits _ on⟩)
-    · exact ⟨rfl,.inl rfl⟩
-  · exact ⟨g,at_,rfl,.inl rfl⟩
+    · exact ⟨rfl,.inl (.inl rfl)⟩
+  · rcases (same kept).2.2.2.2.2 k g at_ with at_ | ⟨first,p,l,i,one,hp,lent,rfl⟩
+    · exact ⟨g,at_,rfl,.inl (.inl rfl)⟩
+    · exact ⟨p,hp,rfl,.inl (.inr ⟨first,l,i,one,lent,rfl⟩)⟩
 
 /-- A library that goes away still counts for exports. -/
 theorem outside (h : Trimmed inputs fate last index stays) (lib : SharedFile) :
     lib ∈ last.link.source.libraries ∨ lib ∈ last.link.source.outside ↔ lib ∈ fate.link.source.libraries ∨ lib ∈ fate.link.source.outside := by
-  rcases h.source with ⟨_,_,eq⟩ | ⟨rfl,_⟩
+  rcases h.source with ⟨_,_,eq⟩ | ⟨kept,_⟩
   · have all : lib ∈ fate.link.source.libraries ↔ ∃ n < fate.link.source.libraries.size, fate.link.source.libraries[n]! = lib := by
       constructor
       · intro mem
@@ -144,7 +259,7 @@ theorem outside (h : Trimmed inputs fate last index stays) (lib : SharedFile) :
         | true => exact .inl ⟨n,⟨lt,s⟩,e⟩
         | false => exact .inr (.inr ⟨n,⟨lt,s⟩,e⟩)
       · exact .inr (.inl a)
-  · exact Iff.rfl
+  · rw [(same kept).2.2.2.1,(same kept).2.2.2.2.1]
 
 end Trimmed
 
@@ -544,6 +659,15 @@ private structure Building (r : Resolved) (j : Nat) (ss : Array Contribution) (y
   own : ∀ (k : Nat) (g : Global) (n a : Nat), k < j → r.globals[k]? = some g → g.owner = .common n a → ∃ i, 1 ≤ i ∧
     gs[k]? = some {g with owner := .regular r.files.size i} ∧ ys[i]? = some ⟨g.name,1,1,0,.inside i,0,n,0⟩ ∧
     ∃ owner, ss[i]? = some ⟨i,".bss",8,3,a,n,0,owner,.empty,#[]⟩
+
+/-- The file with storage comes behind all others. -/
+theorem allocate_storage (r : Resolved) : (allocate r).storage = r.storage ∨ (allocate r).storage = some r.files.size := by
+  unfold allocate
+  simp only [Std.Legacy.Range.forIn_eq_forIn_range',Std.Legacy.Range.size,Id.run_bind,Nat.sub_zero,Nat.add_sub_cancel,Nat.div_one]
+  generalize (forIn (m := Id) (List.range' 0 r.globals.size) _ _).run = p
+  split
+  · exact .inl rfl
+  · exact .inr rfl
 
 theorem allocate_stored (r : Resolved) : Stored r (allocate r) := by
   unfold allocate

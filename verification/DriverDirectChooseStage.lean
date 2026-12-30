@@ -210,7 +210,7 @@ theorem choose (h : Plain o) (fs : List ObjectFile) (ns : List Nat) :
     Chosen.choose o (fs.map Input.object) ns = direct o fs ns := by
   unfold Chosen.choose direct
   rw [settle h]
-  cases names o fs with
+  cases chosen : names o fs with
   | error => rfl
   | ok t =>
     simp only [Bind.bind,Except.bind]
@@ -219,7 +219,11 @@ theorem choose (h : Plain o) (fs : List ObjectFile) (ns : List Nat) :
     | ok u =>
       have once (atoms : List Atom) : (bare o t).release (fs.map Input.object) atoms = none := by
         simp [Fate.release,bare,h.gnu]
-      simp only [Pure.pure,Except.pure,trim,Bind.bind,Except.bind,once]
+      have kept (atoms : List Atom) : (bare o t).lend atoms = none := by
+        have alone : (bare o t).link.source.libraries = #[] :=
+          (Linkage.allocate_stored {t with outside := []}).libraries.trans (names_order h chosen).2
+        simp [Fate.lend,Fate.lent_alone alone]
+      simp only [Pure.pure,Except.pure,trim,Bind.bind,Except.bind,once,kept,Option.or_none]
       cases gather (bare o t) t.index <;> rfl
 
 theorem slots (h : Plain o) {ns : List Nat} {p : Selection}

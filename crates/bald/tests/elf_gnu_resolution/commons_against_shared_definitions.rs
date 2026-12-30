@@ -284,3 +284,28 @@ fn library_reference_batches_keep_visibility_and_tls_checks() {
         }
     }
 }
+
+/// A weak variable of an earlier library takes the place of a COMMON only for code that needs a copy of it. GNU ld
+/// leaves a word or a distance in writable data to the loader, and keeps the COMMON for it.
+#[test]
+fn a_weak_library_variable_replaces_a_common_only_where_code_needs_a_copy() {
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
+    let library =
+        t.dso(&gnu_ld(), "provider", ".data\n.weak value\n.type value,@object\n.size value,4\nvalue: .long 5\n");
+    for (used, copied) in [
+        (".text\nmov value(%rip),%eax", true),
+        (".section .rodata\n.long value-.", true),
+        (".text\nmov value@GOTPCREL(%rip),%rax", false),
+        (".data\n.quad value", false),
+        (".data\n.long value-.", false),
+        (".data\n.quad value-.", false),
+    ] {
+        let common = t.obj("common", &format!("{used}\n.comm value,16,16\n"));
+        for mode in ["-no-pie", "-pie"] {
+            let pair = [gnu_ld(), t.bald("ld.bfd")];
+            let observe = |t: &AsmLinks| (t.readelf("-rW").contains("COPY"), t.symbol_size("value"));
+            t.agree(&pair, &[mode, &library, "entry.o", &common], observe);
+            assert_eq!(observe(&t), (copied, 16), "{used} {mode}");
+        }
+    }
+}

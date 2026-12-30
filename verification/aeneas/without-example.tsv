@@ -185,7 +185,6 @@ elf	resolve-bind-undefined	ImportedLibraries	ImportedLibraries.bound_to	148
 elf	resolve-comdat	BindLost	bald_resolve_comdat.groups_dropped	148
 elf	resolve-comdat	ComdatWalk	bald_resolve_comdat.mask_exact	148
 elf	resolve-comdat	ComdatWalk	bald_resolve_comdat.walk_exact	148
-elf	resolve-comdat	Followers	bald_resolve_comdat.followers_exact	148
 elf	resolve-dso-types	DefinedTypes	DefinedTypes.all_types	150
 elf	resolve-extract-types	DriverEagerSelection	LinkReference.Equivalence.DriverEagerSelection.dso_excluded	driver
 elf	resolve-extract-types	DriverEagerSelection	LinkReference.Equivalence.DriverEagerSelection.eager_exact	driver

@@ -25,7 +25,7 @@ structure Noted (c : Choosing) (r : Resolved) (log : List Note) : Prop where
   index : ∀ (n : String) (k : Nat), r.index[n]? = some k ↔ ∃ g, r.globals[k]? = some g ∧ g.name = n
   row : ∀ (k : Nat) (g : Global), r.globals[k]? = some g → g = (log.filter (·.name == g.name)).foldl (fun g n => n.apply g) (fresh c g.name)
   seen : ∀ n : String, (r.index[n]?).isSome = true ↔ ∃ t ∈ log, t.name = n
-  same : r.files = c.files ∧ r.dropped = c.dropped ∧ r.libraries = c.libraries ∧ r.machine = c.machine ∧ r.flags = c.flags
+  same : r.files = c.files ∧ r.dropped = c.dropped ∧ r.libraries = c.libraries ∧ r.machine = c.machine ∧ r.flags = c.flags ∧ r.storage = none
 
 /-- The number `k` stands for this name. -/
 def Has (r : Resolved) (k : Nat) (n : String) : Prop := ∃ g, r.globals[k]? = some g ∧ g.name = n
@@ -276,8 +276,8 @@ theorem collect_noted (c : Choosing) (roots : List String) :
       ∀ before f after, c.order.toList = before ++ Loaded.object f::after →
         ∃ ks, (collect c roots).names[(before.filter Loaded.isObject).length]? = some ks ∧
           Numbered (collect c roots) c.files[f]! (max 1 (c.files[f]!).symbols.size) ks := by
-  have start : Noted c {machine := c.machine, flags := c.flags, files := c.files, dropped := c.dropped, libraries := c.libraries} [] :=
-    ⟨fun _ _ => by simp,fun _ _ => by simp,fun _ => by simp,rfl,rfl,rfl,rfl,rfl⟩
+  have start : Noted c {machine := c.machine, flags := c.flags, files := c.files, dropped := c.dropped, libraries := c.libraries, order := c.order} [] :=
+    ⟨fun _ _ => by simp,fun _ _ => by simp,fun _ => by simp,rfl,rfl,rfl,rfl,rfl,rfl⟩
   obtain ⟨first,_,empty⟩ := more_notes (roots.map fun name => {name, strong := true}) start
   unfold collect notes
   simp only [← Array.forIn_toList,Std.Legacy.Range.forIn_eq_forIn_range',Std.Legacy.Range.size,Id.run_bind,Id.run_pure,Nat.add_sub_cancel,Nat.div_one]

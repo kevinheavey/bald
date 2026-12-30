@@ -23,6 +23,7 @@ variable {o : SystemLink.Options} {inputs : List Input} {c : Choosing}
 structure Preserved (c : Choosing) (q : SystemLink.Request) (t : Resolved) : Prop where
   files : t.files = c.files
   names : t.names = (q.collect c).names
+  storage : t.storage = none
   has : ∀ k n, Resolved.Has (q.collect c) k n → Resolved.Has t k n
   owner : ∀ (k : Nat) (g : Global), t.globals[k]? = some g → g.name ∉ Resolved.assignedNames →
     ∀ f j, c.owner g.name = (.regular f j,false) → g.owner = .regular f j
@@ -34,7 +35,7 @@ private theorem mapped (h : Preserved c q r) (step : Global → Global)
       (g.name ∉ Resolved.assignedNames → ∀ f j, g.owner = .regular f j →
         (step g).owner = .regular f j)) :
     Preserved c q {r with globals := r.globals.map step} := by
-  refine ⟨h.files,h.names,?_,?_⟩
+  refine ⟨h.files,h.names,h.storage,?_,?_⟩
   · intro k n has
     obtain ⟨a,ha,eq⟩ := h.has k n has
     exact ⟨step a,by simp [ha],(keep a).1.trans eq⟩
@@ -49,7 +50,7 @@ private theorem finish (script : q.source = none) :
     Preserved c q (q.finish (q.collect c)).1 ∧ (q.finish (q.collect c)).2 = none := by
   obtain ⟨_,noted,_⟩ := q.collect_noted c
   have start : Preserved c q (q.collect c) := by
-    refine ⟨noted.same.1,rfl,fun _ _ => id,?_⟩
+    refine ⟨noted.same.1,rfl,noted.same.2.2.2.2.2,fun _ _ => id,?_⟩
     intro k g row _ f j win
     exact (Prod.mk.inj ((noted.marks row).1.trans win)).1
   unfold SystemLink.Request.finish
@@ -125,7 +126,7 @@ private theorem settled (opts : OrdinaryOptions o)
   change (Linkage.allocate u).files.size = _ at size
   change Preserved _ _ (Linkage.allocate u)
   rw [noExtra u (size.trans (congrArg Array.size track.files.symm)),show u = _ from Resolved.beside_gnu r1 opts.gnu inputs]
-  exact ⟨track.files,track.names,track.has,track.owner⟩
+  exact ⟨track.files,track.names,track.storage,track.has,track.owner⟩
 
 theorem selection (opts : OrdinaryOptions o)
     (search : (request o).choose inputs = .ok c)
@@ -141,9 +142,9 @@ theorem selection (opts : OrdinaryOptions o)
   rw [kept.files] at size
   have h := settled opts search settle size
   change Preserved _ _ last.link.source
-  rcases kept.source with ⟨gone,_,eq⟩ | ⟨rfl,_⟩
+  rcases kept.source with ⟨gone,_,eq⟩ | ⟨rfl | ⟨_,_,eq⟩,_⟩
   · rw [eq]
-    refine ⟨h.files,h.names,?_,?_⟩
+    refine ⟨h.files,h.names,h.storage,?_,?_⟩
     · intro k n has
       obtain ⟨g,hg,rfl⟩ := h.has k n has
       simp only [Resolved.Has,Resolved.release,Array.getElem?_map,hg,Option.map_some,Option.some.injEq]
@@ -155,8 +156,16 @@ theorem selection (opts : OrdinaryOptions o)
       change g.name = a.name at name
       rw [name] at free win
       have own := h.owner k a ha free f j win
-      grind
+      rcases change with (_ | ⟨_,_,_,_,lends,_⟩) | _
+      · grind
+      · obtain ⟨_,_,_,made⟩ := lends.owner
+        rw [h.storage] at made; cases made
+      · grind
   · exact h
+  · -- No name has tentative storage.
+    rw [eq]
+    simp only [Fate.lent,h.storage,Option.isNone_none,Bool.or_true,Bool.true_or,ite_true]
+    exact h
 
 theorem selectedOwner (h : Preserved c q p.link.source)
     {k f j : Nat} (global : p.link.isGlobal k = true)

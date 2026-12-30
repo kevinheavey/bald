@@ -119,7 +119,7 @@ private def copyRows (p : Plan) (i : Nat) : List Row :=
       | some (Owner.shared l i) => l == c.library || r.libraries[l]!.symbols[i]!.version != s.version
       -- LLD does not look for one that the program does not mention.
       | _ => p.options.lazy || !r.shadowed c.library s).map fun s =>
-        ⟨s.name,s.binding,s.kind,s.visibility,s.size,.copy i,s.version.map (c.library,·),none,true⟩
+        ⟨s.name,s.binding,s.kind,s.visibility,max s.size c.room,.copy i,s.version.map (c.library,·),none,true⟩
 
 def gnuHash (name : String) : Nat := Relr.Dynamic.HashIndex.gnuHash (letters name)
 

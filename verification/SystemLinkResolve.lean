@@ -76,6 +76,22 @@ structure Global where
 /-- The loader stops the program without a definition. -/
 def Global.firm (g : Global) : Bool := g.strong || g.excused
 
+/-- A file of the link, by its position among the objects or libraries. -/
+inductive Loaded where
+  | object (index : Nat)
+  | shared (index : Nat)
+  | script
+  deriving Inhabited
+
+/-- A variable of a library that takes the place of the program's tentative storage only after section collection. It keeps the size and the
+alignment of the storage. -/
+structure Lent where
+  library : Nat
+  symbol : Nat
+  size : Nat
+  align : Nat
+  deriving Inhabited, Repr, DecidableEq
+
 structure Resolved where
   machine : Machine := .x86
   /-- The combined e_flags, once there is an object with code. -/
@@ -90,7 +106,16 @@ structure Resolved where
   libraries : Array SharedFile := #[]
   /-- Libraries that the output does not need, but whose names a program exports. -/
   outside : List SharedFile := []
+  /-- The files in the order in which the link took them, by their places in `files` and `libraries`. -/
+  order : Array Loaded := #[]
+  lent : List Lent := []
+  /-- The file that has a section for each tentative definition, once that is made. -/
+  storage : Option Nat := none
   deriving Inhabited
+
+/-- The size and the alignment of the storage that this address of a library replaces, if any. -/
+def Resolved.replaces (r : Resolved) (library value : Nat) : Nat × Nat :=
+  (r.lent.filter fun x => x.library == library && (r.libraries[library]!.symbols[x.symbol]!).value == value).foldl (init := (0,1)) fun (n,a) x => (max n x.size,max a x.align)
 
 /-- `name@VERSION` refers to one version. An undefined `name@@VERSION`
 means the same. -/
@@ -266,13 +291,6 @@ where go : List Input → List (List Candidate)
   | [] => []
   | x::xs => x.pools outlook ++ go xs
 
-/-- A file of the link, by its position among the objects or libraries. -/
-inductive Loaded where
-  | object (index : Nat)
-  | shared (index : Nat)
-  | script
-  deriving Inhabited
-
 /-- The files chosen so far. -/
 structure Choosing where
   machine : Machine := .x86
@@ -442,7 +460,7 @@ def note (c : Choosing) (r : Resolved) (n : Note) : Resolved × Nat := r.intern 
 /-- Number the names that the files mention, and note how. -/
 def collect (c : Choosing) (roots : List String) : Resolved := Id.run do
   -- Functions that change a row must not hold `r`, or it would be copied.
-  let mut r : Resolved := {machine := c.machine, flags := c.flags, files := c.files, dropped := c.dropped, libraries := c.libraries}
+  let mut r : Resolved := {machine := c.machine, flags := c.flags, files := c.files, dropped := c.dropped, libraries := c.libraries, order := c.order}
   for n in roots.map fun name => ({name, strong := true} : Note) do r := (r.note c n).1
   for loaded in c.order do
     match loaded with

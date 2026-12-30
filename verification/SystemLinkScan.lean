@@ -50,6 +50,8 @@ structure Copy where
   library : Nat
   value : Nat
   size : Nat
+  /-- Bytes that the program can use there, if its tentative storage was larger. -/
+  room : Nat := 0
   align : Nat
   readonly : Bool
   /-- The symbol named by the copy relocation. -/
@@ -263,7 +265,8 @@ def needCopy (l i : Nat) (k : Key) : Result (List Need) := do
           then j else best
       | _ => best
     | none => best
-  let c : Copy := {library := l, value := s.value, size := same.foldl (fun n x => max n x.size) 0, align
+  let (room,least) := p.link.source.replaces l s.value
+  let c : Copy := {library := l, value := s.value, size := same.foldl (fun n x => max n x.size) 0, room, align := max align least
                    readonly := lib.readonly.any fun (a,b) => a ≤ s.value && s.value < b, key := longest}
   return [.copy c]
 

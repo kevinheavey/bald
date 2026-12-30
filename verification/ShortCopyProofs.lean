@@ -93,16 +93,17 @@ theorem copied_ (h : Loaded c moves) (o : OrderedCase c) (t : PlainTables c) (gu
   obtain ⟨i,_,lends⟩ := List.any_eq_true.mp lends
   unfold Agree.lends at lends
   simp only [Bool.and_eq_true,beq_iff_eq,Array.all_eq_true_iff_forall_mem,Bool.or_eq_true,Bool.not_eq_true'] at lends
-  obtain ⟨⟨⟨value,copied⟩,align⟩,sizes⟩ := lends
+  obtain ⟨⟨⟨⟨value,whole⟩,copied⟩,align⟩,sizes⟩ := lends
   -- The detailed description of this copy.
   unfold Case.copied at copied
-  rw [at_site] at copied
+  dsimp only at copied
+  rw [at_site,whole] at copied
   simp only [Option.any_some,Bool.and_eq_true] at copied
   obtain ⟨s,at_,copied⟩ := (Option.any_eq_true ..).mp copied.2
-  simp only [Bool.and_eq_true,beq_iff_eq] at copied
-  obtain ⟨⟨⟨⟨here,allowed⟩,aligned⟩,lent⟩,_⟩ := copied
+  simp only [Bool.and_eq_true,beq_iff_eq,beq_self_eq_true,ite_true] at copied
+  obtain ⟨⟨⟨⟨⟨here,allowed⟩,aligned⟩,_⟩,lent⟩,_⟩ := copied
   obtain ⟨w,mw,lent⟩ := Array.any_eq_true'.mp lent
-  simp only [Bool.and_eq_true,beq_iff_eq] at lent
+  simp only [Bool.and_eq_true,beq_iff_eq,bne_self_eq_false,Bool.false_and,Bool.or_false] at lent
   obtain ⟨⟨⟨⟨⟨defined,same⟩,name⟩,size⟩,seen⟩,_⟩ := lent
   have both := linked_symbol h.mappable h.read at_
   have facts : s.name = (nameRow c.bytes f.row).name ∧ s.value = (nameRow c.bytes f.row).value := by

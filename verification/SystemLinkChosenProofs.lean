@@ -106,7 +106,7 @@ private theorem _root_.SystemLink.Choosing.Pairs.at_ {α β : Type} {r : α → 
 
 /-- A name with only tentative definitions has storage of the greatest size and
 alignment that they ask for, if no library changes it, unless the layout or an option gives it a value. (A name
-like `__start_x` can stand for the limits of sections that went away.) It
+like `__start_x` can stand for the limits of sections that went away.) A weak variable of an earlier library can take its place after all (`Fate.Lends`). Else it
 is in the file exactly if collection keeps it. Its bytes are zero when the
 program starts, at any load address and whichever functions are bound. -/
 theorem common_loaded (ok : prepare o inputs = .ok x) (h : Facts x b v) (r : v.Read b) (usual : v.Usual) :
@@ -116,9 +116,10 @@ theorem common_loaded (ok : prepare o inputs = .ok x) (h : Facts x b v) (r : v.R
         ((∀ e ∈ definitions (request o).base es g.name, e.2.claim ≠ .regular false ∧ e.2.claim ≠ .assigned) ∧
           (Quiet (definitions (request o).base es g.name) →
             Greatest (sizes (definitions (request o).base es g.name)) n ∧ Greatest (aligns (definitions (request o).base es g.name)) a)) ∧
+        ((∃ fate index first l i, settleNames o inputs = .ok (fate,index) ∧ gather fate index = .ok first ∧ fate.Lends first k l i ∧ x.plan.place k = .shared l i) ∨
         ∃ f i, x.plan.place k = .inside f i 0 ∧ (0 < n → x.plan.link.source.dropped[f]!.contains i = false →
           (x.plan.options.gc = true → Live.Kept x.plan.link true kept pinned f i) →
-            ∃ p, x.defined k = p % x.machine.space ∧ p % a = 0 ∧ ∀ j < n, ∀ history, v.memory b l history (l.bias+p+j) = 0) := by
+            ∃ p, x.defined k = p % x.machine.space ∧ p % a = 0 ∧ ∀ j < n, ∀ history, v.memory b l history (l.bias+p+j) = 0)) := by
   obtain ⟨fate,index,last,_,stays,one,trimmed,_,_,link,_⟩ := prepare_steps ok
   obtain ⟨m,files,c,es,_,searched,chosen,_,_,names⟩ := settleNames_exact one
   obtain ⟨kept,pinned,out,pairs,sel,_⟩ := prepare_sections ok
@@ -130,8 +131,14 @@ theorem common_loaded (ok : prepare o inputs = .ok x) (h : Facts x b v) (r : v.R
   have name : p.name = g.name := by rw [eq]
   have before := (names k p hp).owner
   rw [name] at before
+  by_cases lent : ∃ first l i, gather fate index = .ok first ∧ fate.Lends first k l i ∧ g.owner = .shared l i
+  · obtain ⟨first,l,i,gathered,lends,shared⟩ := lent
+    rw [← link] at hg
+    have glob : x.plan.link.isGlobal k = true := by simpa [Linkage.isGlobal] using (Array.getElem?_eq_some_iff.mp hg).1
+    exact .inl ⟨fate,index,first,l,i,one,gathered,lends,by simp [Plan.place,Linkage.place,glob,getElem!_def,hg,shared]⟩
+  refine .inr ?_
   -- No library had it, so it is as it was.
-  have same : g.owner = p.owner := moved.elim id fun h => h.elim (fun ⟨_,_,un,limit⟩ => by rw [name,there un] at limit; cases limit) fun ⟨l,s,shared,_⟩ => by
+  have same : g.owner = p.owner := moved.elim (·.elim id (absurd · lent)) fun h => h.elim (fun ⟨_,_,un,limit⟩ => by rw [name,there un] at limit; cases limit) fun ⟨l,s,shared,_⟩ => by
     rcases before with ⟨e,_⟩ | ⟨_,_,_,_,_,e,_⟩ | ⟨m,e⟩ | e | ⟨_,_,e,_⟩
     · have := congrArg Prod.fst e
       rw [own,shared] at this; cases this

@@ -12,16 +12,17 @@ variable [Tag]
 variable {x : Inputs} {ch : Choosing} {es : List SystemLink.Entered}
 
 omit [Tag] in
-/-- Without LLD's rules for libraries, no library goes away. -/
+/-- Without LLD's rules for libraries, no library goes away, and without libraries no storage does. -/
 theorem trim_plain {inputs : List SystemLink.Input} {fate last : SystemLink.Fate} {index : HashMap String Nat} {atoms : List SystemLink.Atom} (order : fate.options.lazy = false)
-    (ok : SystemLink.trim inputs fate index = .ok (last,atoms)) : last = fate := by
+    (alone : fate.link.source.libraries = #[]) (ok : SystemLink.trim inputs fate index = .ok (last,atoms)) : last = fate := by
   unfold SystemLink.trim at ok
   obtain ⟨first,_,ok⟩ := CoreLink.bind_ok.mp ok
   have none_ : fate.release inputs first = none := by
     unfold SystemLink.Fate.release
     rw [order,Bool.and_false]
     rfl
-  rw [none_] at ok
+  have kept : fate.lend first = none := by simp [SystemLink.Fate.lend,SystemLink.Fate.lent,alone]
+  rw [none_,kept] at ok
   cases ok
   rfl
 
@@ -171,8 +172,8 @@ theorem links {o : Options} (simple : Simple o) {asked : List Name} (names : ∀
       (select #[] asked gs)[f]!.member = false → p.named.contains f = true)
     {b : ByteArray} {extra : List SystemLink.Meaning.Section} {w : Places} {f : File} (found : Passed p b extra w f)
     {r : Request} (ask : Agreed o r) : Links (select #[] asked gs) b r := by
-  obtain ⟨ch,es,sections,res,h,numbered,like,tagged,size,made,table,files,dropped_,names_,globals,titles,⟨loader,opts⟩,indexes,many⟩ := settled simple names same once settled_
-  cases trim_plain (by rw [opts]; exact simple.order) trimmed
+  obtain ⟨ch,es,sections,res,h,numbered,like,tagged,size,made,table,files,dropped_,names_,globals,titles,⟨loader,opts⟩,indexes,many,libs⟩ := settled simple names same once settled_
+  cases trim_plain (by rw [opts]; exact simple.order) (by rw [made]; exact (Linkage.allocate_stored res).libraries.trans libs) trimmed
   generalize select #[] asked gs = x at *
   have objects := fun i hi => (tagged i hi).toSameObject
   let c : Case := ⟨p.grown extra,w,f⟩
