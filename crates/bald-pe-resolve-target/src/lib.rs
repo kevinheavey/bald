@@ -193,14 +193,12 @@ fn named(
             }
             Ok(target)
         }
-        Err(error) => {
-            // A non-allocated debug reference to a collected weak definition has
-            // the same null tombstone as a direct reference to its dead section.
-            if discarded_local == DiscardedLocal::Ignore && fallback_dropped(o, idx, context) {
-                return Ok(RelocTarget::absolute_value(0));
-            }
-            Err(error)
+        // A non-allocated debug reference to a collected weak definition has
+        // the same null tombstone as a direct reference to its dead section.
+        Err(_) if discarded_local == DiscardedLocal::Ignore && fallback_dropped(o, idx, context) => {
+            Ok(RelocTarget::absolute_value(0))
         }
+        Err(error) => Err(error),
     }
 }
 
