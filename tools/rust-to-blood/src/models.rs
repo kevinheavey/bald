@@ -1199,7 +1199,6 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "slice::is_empty" | "Vec::is_empty" | "str::is_empty" | "String::is_empty" | "VecDeque::is_empty" => {
                 format!("{}.len() == 0", atom(&a[0]))
             }
-            "HashTable::len" => format!("rs.HashTable.len({})", a[0]),
             "str::as_bytes" | "String::as_bytes" => {
                 // Blood takes the type of the arms from a variable.
                 let arms = a[0].starts_with("match ") && a[0].contains('\n');
@@ -1209,6 +1208,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "BTreeMap::is_empty" | "BTreeSet::is_empty" => {
                 format!("{}({})", name.replace("BTree", "std.BTree").replace("::", "."), a[0])
             }
+            "HashTable::len" => format!("rs.HashTable.len({})", a[0]),
             // As a value; `outside.rs` has the calls.
             "Finder::new" => match first.unwrap().kind() {
                 ty::Slice(_) | ty::Array(..) => format!("std.slice.to_vec({})", a[0]),
@@ -2376,7 +2376,6 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 } else {
                     other
                 };
-                // Rust reads an item of a list in any case.
                 let kept = self.tr.dropped(output) == crate::host::Dropped::Never;
                 let given = other.strip_prefix("move ").filter(|x| kept && self.is_path(x));
                 let text = if let Some(given) = given.map(str::to_owned) {

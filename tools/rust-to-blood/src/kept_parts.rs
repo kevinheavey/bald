@@ -108,4 +108,32 @@ impl<'tcx> Cx<'_, 'tcx> {
                     && (self.passes_text || self.lender(arg).is_some_and(owns))
             })
     }
+
+    /// Whether a call changes something that owns a list, beside a struct with views that the code after it
+    /// changes. Blood takes it that the list may have those views then, though its type has none.
+    pub fn seems_stored(&self, inputs: &[Ty<'tcx>], args: &[ExprId]) -> bool {
+        let owns = |t: Ty<'tcx>| {
+            t.ref_mutability() == Some(ty::Mutability::Mut) && !self.tr.refers(t.peel_refs()) && self.has_list(t)
+        };
+        let Some(&last) = args.last() else { return false };
+        inputs.iter().any(|&t| owns(t))
+            && args.iter().zip(inputs).any(|(&arg, &t)| {
+                let again = !self.loops.is_empty() && t.ref_mutability() == Some(ty::Mutability::Mut);
+                t.is_ref()
+                    && t.peel_refs().is_adt()
+                    && self.tr.holds_view(t.peel_refs())
+                    && (again || self.changed_after(arg, last))
+            })
+    }
+
+    fn has_list(&self, t: Ty<'tcx>) -> bool {
+        let of = t.peel_refs();
+        match of.kind() {
+            ty::Adt(def, args) if def.did().is_local() => def.all_fields().any(|f| {
+                let field = self.tr.tcx.normalize_erasing_regions(self.tr.env(), f.ty(self.tr.tcx, args));
+                self.tr.adt_is(field, "Vec")
+            }),
+            _ => self.tr.adt_is(of, "Vec"),
+        }
+    }
 }

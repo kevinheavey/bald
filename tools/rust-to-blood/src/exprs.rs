@@ -3065,7 +3065,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if let Some(spelled) = self.spelled(fields, t)? {
                     return Ok(spelled);
                 }
-                let texts = self.operands_in_order(fields, |cx, _, e| cx.val(e))?;
+                let texts = self.operands_in_order(fields, |cx, _, e| {
+                    let text = cx.val(e)?;
+                    // A list has no place for a text that is made in it.
+                    let made = cx.et(e).is_ref() && text.starts_with('"') && text.contains("${");
+                    Ok(if made { cx.temp("text", "str", &text) } else { text })
+                })?;
                 Ok(format!("[{}]", texts.join(", ")))
             }
             ExprKind::Tuple { fields } if !self.tr.function_places(t).is_empty() => {
@@ -4628,6 +4633,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     || self.lends_piece(args, sig.inputs())
                     || self.tr.lists_tree(&sig)
                     || self.passes_static_text(def, &sig, args)
+                    || self.seems_stored(sig.inputs(), args)
                     || self.reads_for_result(def, &sig, args));
         if self.expands(&sig) || self.tr.copies_text(def) || made || bound || self.lends_literal(&sig, args) {
             if self.tr.is_iterator(sig.output()) || matches!(sig.output().kind(), ty::Closure(..) | ty::FnDef(..)) {
@@ -4673,6 +4679,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             if self.copies_list(def, &inputs, i) {
                 self.copied_list_argument(text, span)?;
+            }
+            if inputs[i].is_ref() && inputs[i].peel_refs().is_slice() && self.tr.lends_list(text) {
+                text.push_str("[..]");
             }
         }
         let views = |t: Ty<'tcx>, cx: &Self| t.is_ref() || cx.tr.holds_view(t);
