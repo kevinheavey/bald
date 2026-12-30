@@ -7,7 +7,7 @@ set_option linter.unusedSimpArgs false
 namespace Steps
 open SystemLink SystemLink.Meaning
 variable {σ : Type} [Foreign σ] [ForeignCalls σ] {L : Type}
-variable {M D I : Bool} {look : Lookups L} {S : Section (σ := σ)} {relas : bald_reloc_records.Relocations} {old : List Std.U8} {l : L}
+variable {M D I : Bool} {look : Lookups L} {S : Section (σ := σ)} {relas : bald_reloc_records.Relocations} {old : List Std.U8} {Ready : L → Prop}
 variable {r : bald_elf_abi.Rela} {t n : Std.U32} {k : Std.Usize} {w : Std.U64} {rs : List bald_elf_abi.Rela} {j : Nat}
 
 /-- Only branches on other machines and jumps that skip another go elsewhere. -/
@@ -21,29 +21,33 @@ def calling (S : Section (σ := σ)) (r : bald_elf_abi.Rela) (n : Std.U32) (k : 
   {known S r 4#u32 n k w (.whole .branch 4 .signed) with meaning := {static S w.val with branch := goal.val}}
 
 /-- A call in a library goes to `goal`: the function itself, or its entry of the PLT if another file can take its place. -/
-structure Sent (look : Lookups L) (l : L) (S : Section (σ := σ)) (size : Nat) (r : bald_elf_abi.Rela) (n : Std.U32) (k : Std.Usize) (w goal : Std.U64) : Prop where
+structure Sent (look : Lookups L) (Ready : L → Prop) (S : Section (σ := σ)) (size : Nat) (r : bald_elf_abi.Rela) (n : Std.U32) (k : Std.Usize) (w goal : Std.U64) (fitting : Bool) : Prop where
   info : r.r_info.val = 2^32*n.val+4
   offset : r.r_offset.val = k.val
   room : k.val+4 ≤ size
   library : S.layout.shared = true
-  symbol : Operand look l S n 4#u32 w
+  symbol : Operand look Ready S n 4#u32 w
   target : basic.branch_target (given S r 4#u32 n k w) = ok (UScalar.hcast .I64 goal)
-  fits : (calling S r n k w goal).rule.holds (calling S r n k w goal).field.value = true
+  fits : (calling S r n k w goal).rule.holds (calling S r n k w goal).field.value = fitting
 
 def Sent.effect (S : Section (σ := σ)) (old : List Std.U8) (m : Nat) (r : bald_elf_abi.Rela) (n : Std.U32) (k : Std.Usize) (w goal : Std.U64) : Effect :=
   ⟨m,false,(k.val,4),Field (calling S r n k w goal) 0 old⟩
 
+/-- What `apply` finds for the record. -/
+theorem Sent.finds {fitting : Bool} {size : Nat} {goal : Std.U64} (h : Sent look Ready S size r n k w goal fitting) (settled : Apply.Whole S) (s : Slice Std.U8) :
+    Apply.Finds s (given S r 4#u32 n k w) (calling S r n k w goal).meaning 4 := by
+  refine ⟨_,?_,h.target,straight settled.routes _,Apply.Is.unsigned goal⟩
+  simp only [basic.loader_fills]
+  simp [Apply.input,calling,known,bald_elf_types.R_X86_64_PC32]
+
 /-- **Bald writes the distance of that place, and the claim accepts it.** -/
-theorem Sent.handled {goal : Std.U64} (h : Sent look l S old.length r n k w goal) (settled : Apply.Whole S) (zero : S.base = 0#usize) (at_ : rs[j]? = some r)
-    (table : ∀ (i : Std.Usize), i.val = j → bald_reloc_records.Relocations.at relas i = ok r) : Handled M D I look S relas old l rs j r (Sent.effect S old (rank rs j) r n k w goal) := by
+theorem Sent.handled {goal : Std.U64} (h : Sent look Ready S old.length r n k w goal true) (settled : Apply.Whole S) (zero : S.base = 0#usize) (at_ : rs[j]? = some r)
+    (table : ∀ (i : Std.Usize), i.val = j → bald_reloc_records.Relocations.at relas i = ok r) : Handled M D I look S relas old Ready rs j r (Sent.effect S old (rank rs j) r n k w goal) := by
   have told : Says r 4#u32 n k := ⟨h.info,h.offset,by decide⟩
   obtain ⟨loud_,code,symbol,offset,addend⟩ := told.row
   have code : (row r).code = 4 := code
-  refine { loud := loud_, record := rfl, next := nofun, some_ := Nat.succ_pos _, word := fun one => (by rw [code] at one; cases one), step := fun i i' is next => ?_, right := ?_ }
-  · refine goes_step (x := calling S r n k w goal) 0 (table i is) settled.guard rfl (h.symbol.goes settled zero told) (fun s _ _ => ?_) (place_of zero ..) h.fits (by rw [next,is]; rfl) (Nat.zero_le _) h.room
-    refine ⟨_,?_,h.target,straight settled.routes _,Apply.Is.unsigned goal⟩
-    simp only [basic.loader_fills]
-    simp [Apply.input,calling,known,bald_elf_types.R_X86_64_PC32]
+  refine { loud := loud_, record := rfl, next := nofun, some_ := Nat.succ_pos _, word := fun one => (by rw [code] at one; cases one), step := fun i i' is next l ready => ⟨l,ready,?_⟩, right := ?_ }
+  · refine goes_step (x := calling S r n k w goal) 0 (table i is) settled.guard rfl (h.symbol.goes ready settled zero told) (fun s _ _ => h.finds settled s) (place_of zero ..) h.fits (by rw [next,is]; rfl) (Nat.zero_le _) h.room
   intro c keeps i p u start held (field : Field (calling S r n k w goal) 0 old u) row_ _ _ clear
   refine ⟨?_,fun mark => absurd ((told.quiet (by decide) ..).symm.trans mark) (by decide)⟩
   have there : (c.data i).relocs[rank rs j]! = row r := row_
@@ -56,24 +60,35 @@ theorem Sent.handled {goal : Std.U64} (h : Sent look l S old.length r n k w goal
 /-! ## Distances -/
 
 /-- A distance in a library to a symbol that stays where this file has it. -/
-structure Far (look : Lookups L) (l : L) (S : Section (σ := σ)) (size : Nat) (r : bald_elf_abi.Rela) (t n : Std.U32) (k : Std.Usize) (w : Std.U64) (rule : Rule) : Prop where
+structure Far (look : Lookups L) (Ready : L → Prop) (S : Section (σ := σ)) (size : Nat) (r : bald_elf_abi.Rela) (t n : Std.U32) (k : Std.Usize) (w : Std.U64) (rule : Rule) (fitting : Bool) : Prop where
   info : r.r_info.val = 2^32*n.val+t.val
   offset : r.r_offset.val = k.val
   kind : t.val = 2 ∨ t.val = 13 ∨ t.val = 15 ∨ t.val = 24
   is : X86.rule t.val = some rule
   room : k.val+rule.width ≤ size
   library : S.layout.shared = true
-  symbol : Valued look l S n w
+  symbol : Valued look Ready S n w
   /-- The loader has nothing to do for it, and it doesn't go to the PLT. -/
   own : t.val = 2 → basic.loader_fills (given S r t n k w) = ok false ∧ basic.branch_target (given S r t n k w) = ok (UScalar.hcast .I64 w)
   plain : t.val = 24 → (given S r t n k w).preemptible_ifunc_target (UScalar.hcast .I64 w) = ok (UScalar.hcast .I64 w)
-  fits : rule.holds (known S r t n k w rule).field.value = true
+  fits : rule.holds (known S r t n k w rule).field.value = fitting
 
 variable {rule : Rule}
 
+/-- What `apply` finds for the record. -/
+theorem Far.finds {fitting : Bool} {size : Nat} (h : Far look Ready S size r t n k w rule fitting) (settled : Apply.Whole S) (s : Slice Std.U8) :
+    Apply.Finds s (given S r t n k w) (static S w.val) t.val := by
+  have kind := h.kind
+  have at' : Apply.At (UScalar.hcast .I64 w) (static S w.val).symbol := Apply.Is.unsigned w
+  rcases kind with e | e | e | e <;> rw [e]
+  · exact ⟨_,(h.own e).1,(h.own e).2,straight settled.routes _,at'⟩
+  · exact at'
+  · exact at'
+  · exact ⟨_,by rw [show (given S r t n k w).layout.lld = false from settled.gnu]; exact h.plain e,at'⟩
+
 /-- **Bald writes the distance, and the claim accepts it.** -/
-theorem Far.handled (h : Far look l S old.length r t n k w rule) (settled : Apply.Whole S) (zero : S.base = 0#usize) (at_ : rs[j]? = some r)
-    (table : ∀ (i : Std.Usize), i.val = j → bald_reloc_records.Relocations.at relas i = ok r) : Handled M D I look S relas old l rs j r (Plainfield.effect S old (rank rs j) r t n k w rule) := by
+theorem Far.handled (h : Far look Ready S old.length r t n k w rule true) (settled : Apply.Whole S) (zero : S.base = 0#usize) (at_ : rs[j]? = some r)
+    (table : ∀ (i : Std.Usize), i.val = j → bald_reloc_records.Relocations.at relas i = ok r) : Handled M D I look S relas old Ready rs j r (Plainfield.effect S old (rank rs j) r t n k w rule) := by
   have kind := h.kind
   have told : Says r t n k := ⟨h.info,h.offset,by omega⟩
   obtain ⟨loud_,code,symbol,offset,addend⟩ := told.row
@@ -84,15 +99,8 @@ theorem Far.handled (h : Far look l S old.length r t n k w rule) (settled : Appl
     have is := h.is
     rcases kind with e | e | e | e <;> rw [e] at is <;> cases is <;> exact ⟨rfl,Nat.succ_pos _,fun _ => rfl⟩
   obtain ⟨value,wide,direct⟩ := shape
-  refine { loud := loud_, record := rfl, next := nofun, some_ := wide, word := fun one => (by rw [code] at one; omega), step := fun i i' is next => ?_, right := ?_ }
-  · refine goes_step (x := known S r t n k w rule) 0 (table i is) settled.guard h.is (h.symbol.goes settled zero told) (fun s _ _ => ?_) (place_of zero ..) h.fits (by rw [next,is]; rfl) (Nat.zero_le _) h.room
-    change Apply.Finds s (given S r t n k w) (static S w.val) t.val
-    have at' : Apply.At (UScalar.hcast .I64 w) (static S w.val).symbol := Apply.Is.unsigned w
-    rcases kind with e | e | e | e <;> rw [e]
-    · exact ⟨_,(h.own e).1,(h.own e).2,straight settled.routes _,at'⟩
-    · exact at'
-    · exact at'
-    · exact ⟨_,by rw [show (given S r t n k w).layout.lld = false from settled.gnu]; exact h.plain e,at'⟩
+  refine { loud := loud_, record := rfl, next := nofun, some_ := wide, word := fun one => (by rw [code] at one; omega), step := fun i i' is next l ready => ⟨l,ready,?_⟩, right := ?_ }
+  · refine goes_step (x := known S r t n k w rule) 0 (table i is) settled.guard h.is (h.symbol.goes ready settled zero told) (fun s _ _ => h.finds settled s) (place_of zero ..) h.fits (by rw [next,is]; rfl) (Nat.zero_le _) h.room
   intro c keeps i p u start held (field : Field (known S r t n k w rule) 0 old u) row_ _ _ clear
   refine ⟨?_,fun mark => absurd ((told.quiet quiet ..).symm.trans mark) (by decide)⟩
   have there : (c.data i).relocs[rank rs j]! = row r := row_
@@ -112,8 +120,8 @@ def asking (S : Section (σ := σ)) (r : bald_elf_abi.Rela) (t n : Std.U32) (k :
   {known S r t n k w (.whole (.slotRelative slot) 4 .signed) with meaning := {static S w.val with slot := fun _ => a}}
 
 /-- The access asks the loader for the place of the variable or the block, by the words of the GOT at `a`. -/
-structure Asks (look : Lookups L) (l : L) (S : Section (σ := σ)) (old : List Std.U8) (r : bald_elf_abi.Rela) (t n : Std.U32) (k : Std.Usize) (w : Std.U64) (slot : Slot) (lead a : Nat) : Prop
-    extends Access look l S old r t n k w where
+structure Asks (look : Lookups L) (Ready : L → Prop) (S : Section (σ := σ)) (old : List Std.U8) (r : bald_elf_abi.Rela) (t n : Std.U32) (k : Std.Usize) (w : Std.U64) (slot : Slot) (lead a : Nat) (fitting : Bool) : Prop
+    extends Access look Ready S old r t n k w where
   library : S.layout.shared = true
   kind : [19,20,34,45].contains t.val = true
   uses : slot_of t.val = some (slot,lead)
@@ -121,14 +129,14 @@ structure Asks (look : Lookups L) (l : L) (S : Section (σ := σ)) (old : List S
   addend : r.r_addend = (-4)#i64
   small : a < 2^64
   word : ∀ s, Apply.Finds s (given S r t n k w) (asking S r t n k w slot a).meaning t.val
-  fits : (asking S r t n k w slot a).rule.holds (asking S r t n k w slot a).field.value = true
+  fits : (asking S r t n k w slot a).rule.holds (asking S r t n k w slot a).field.value = fitting
 
 def Asks.effect (S : Section (σ := σ)) (old : List Std.U8) (m : Nat) (r : bald_elf_abi.Rela) (t n : Std.U32) (k : Std.Usize) (w : Std.U64) (slot : Slot) (lead a : Nat) : Effect :=
   ⟨m,false,(k.val-lead,4+lead),Field (asking S r t n k w slot a) lead old⟩
 
 /-- **Bald writes the distance of the words, and the claim accepts it.** -/
-theorem Asks.handled {slot : Slot} {lead a : Nat} (h : Asks look l S old r t n k w slot lead a) (settled : Apply.Whole S) (zero : S.base = 0#usize) (at_ : rs[j]? = some r)
-    (table : ∀ (i : Std.Usize), i.val = j → bald_reloc_records.Relocations.at relas i = ok r) : Handled M D I look S relas old l rs j r (Asks.effect S old (rank rs j) r t n k w slot lead a) := by
+theorem Asks.handled {slot : Slot} {lead a : Nat} (h : Asks look Ready S old r t n k w slot lead a true) (settled : Apply.Whole S) (zero : S.base = 0#usize) (at_ : rs[j]? = some r)
+    (table : ∀ (i : Std.Usize), i.val = j → bald_reloc_records.Relocations.at relas i = ok r) : Handled M D I look S relas old Ready rs j r (Asks.effect S old (rank rs j) r t n k w slot lead a) := by
   have kinds := h.kind
   simp only [List.contains_iff_mem,List.mem_cons,List.not_mem_nil,or_false] at kinds
   have told : Says r t n k := ⟨h.info,h.offset,by omega⟩
@@ -140,8 +148,8 @@ theorem Asks.handled {slot : Slot} {lead a : Nat} (h : Asks look l S old r t n k
     have s := h.uses
     rcases kinds with e | e | e | e <;> rw [e] at s <;> cases s <;> decide
   have fits := h.fits
-  refine { loud := loud_, record := rfl, next := nofun, some_ := Nat.lt_add_right _ (by decide), word := fun one => (by rw [code] at one; omega), step := fun i i' is' next => ?_, right := ?_ }
-  · exact goes_step (x := asking S r t n k w slot a) lead (table i is') settled.guard is (h.symbol.goes settled zero told) (fun s _ _ => h.word s) (place_of zero ..) fits (by rw [next,is']; rfl) h.start h.room
+  refine { loud := loud_, record := rfl, next := nofun, some_ := Nat.lt_add_right _ (by decide), word := fun one => (by rw [code] at one; omega), step := fun i i' is' next l ready => ⟨l,ready,?_⟩, right := ?_ }
+  · exact goes_step (x := asking S r t n k w slot a) lead (table i is') settled.guard is (h.symbol.goes ready settled zero told) (fun s _ _ => h.word s) (place_of zero ..) fits (by rw [next,is']; rfl) h.start h.room
   intro c keeps i p u from_ held (field : Field (asking S r t n k w slot a) lead old u) row_ _ _ clear
   have there : (c.data i).relocs[rank rs j]! = row r := row_
   clear row_
@@ -188,8 +196,8 @@ theorem Asks.handled {slot : Slot} {lead a : Nat} (h : Asks look l S old r t n k
     exact ⟨y,access,by rw [from',none_,Nat.add_zero]⟩
 
 /-- The call through such a descriptor. -/
-structure Asked (look : Lookups L) (l : L) (S : Section (σ := σ)) (old : List Std.U8) (r : bald_elf_abi.Rela) (t n : Std.U32) (k : Std.Usize) (w : Std.U64) : Prop
-    extends Access look l S old r t n k w where
+structure Asked (look : Lookups L) (Ready : L → Prop) (S : Section (σ := σ)) (old : List Std.U8) (r : bald_elf_abi.Rela) (t n : Std.U32) (k : Std.Usize) (w : Std.U64) : Prop
+    extends Access look Ready S old r t n k w where
   kind : t.val = 35
   library : S.layout.shared = true
   exec : tls.shared_initial_exec (given S r t n k w) = ok false
@@ -198,15 +206,15 @@ structure Asked (look : Lookups L) (l : L) (S : Section (σ := σ)) (old : List 
 def Asked.effect (m : Nat) (old : List Std.U8) (k : Std.Usize) : Effect := ⟨m,false,(k.val,2),fun u => Same (k.val,2) u old⟩
 
 /-- **The call stays, and the claim accepts it.** -/
-theorem Asked.handled (h : Asked look l S old r t n k w) (settled : Apply.Whole S) (zero : S.base = 0#usize) (at_ : rs[j]? = some r)
-    (table : ∀ (i : Std.Usize), i.val = j → bald_reloc_records.Relocations.at relas i = ok r) : Handled M D I look S relas old l rs j r (Asked.effect (rank rs j) old k) := by
+theorem Asked.handled (h : Asked look Ready S old r t n k w) (settled : Apply.Whole S) (zero : S.base = 0#usize) (at_ : rs[j]? = some r)
+    (table : ∀ (i : Std.Usize), i.val = j → bald_reloc_records.Relocations.at relas i = ok r) : Handled M D I look S relas old Ready rs j r (Asked.effect (rank rs j) old k) := by
   have kind := h.kind
   have told : Says r t n k := ⟨h.info,h.offset,by omega⟩
   obtain ⟨loud_,code,symbol,offset,addend⟩ := told.row
   have room := h.room
   have code : (row r).code = 35 := code.trans kind
-  refine { loud := loud_, record := rfl, next := nofun, some_ := Nat.succ_pos _, word := fun one => (by rw [code] at one; cases one), step := fun i i' is next => ?_, right := ?_ }
-  · have one := thread_step (M := M) (D := D) (I := I) (relas := relas) (old := old) (m := rank rs j) (part := (k.val,2)) (kind := .DescriptorCall) (pair := false) (j := i') (table i is) (h.symbol.goes settled zero told) (by omega) (by rw [next,is]; rfl)
+  refine { loud := loud_, record := rfl, next := nofun, some_ := Nat.succ_pos _, word := fun one => (by rw [code] at one; cases one), step := fun i i' is next l ready => ⟨l,ready,?_⟩, right := ?_ }
+  · have one := thread_step (M := M) (D := D) (I := I) (relas := relas) (old := old) (m := rank rs j) (part := (k.val,2)) (kind := .DescriptorCall) (pair := false) (j := i') (table i is) (h.symbol.goes ready settled zero told) (by omega) (by rw [next,is]; rfl)
       (by dsimp only; omega) (by omega) (fun s big size => call_kind I (i := given S r t n k w) big (by rw [size]; change k.val+2 ≤ _; omega) kind)
       (fun s _ _ _ => ⟨s,Apply.descriptor_call_kept I s _ h.library h.exec,rfl,fun _ _ => rfl⟩)
     refine { one with local_ := fun _ _ same holds => ?_, run := fun s big size same => ?_ }

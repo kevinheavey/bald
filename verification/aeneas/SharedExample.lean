@@ -1,4 +1,4 @@
-import LibraryKinds
+import WholeStops
 import SharedProgram
 import StaysExample
 
@@ -9,7 +9,7 @@ open Aeneas Aeneas.Std Result bald_output_apply_x86_64_section bald_output_apply
 namespace SharedExample
 open SystemLink SystemLink.Meaning FieldsExample
 
-/-- Foreign values without content. No section lost bytes. The GOT has a pair of words for the library, one for the variable and one for its descriptor, and no offset from the thread pointer. -/
+/-- Foreign values without content. Errors have a text. No section lost bytes. The GOT has a pair of words for the library, one for the variable and one for its descriptor, and no offset from the thread pointer. -/
 inductive Asked
 local instance (priority := high) : Foreign Asked := by constructor <;> exact Unit
 local instance (priority := high) : ForeignCalls Asked := by
@@ -17,7 +17,11 @@ local instance (priority := high) : ForeignCalls Asked := by
   foreign_fn bald_layout_placement.Deletions.is_empty => fun _ => ok true
   foreign_fn bald_got_types.GotTable.get => fun _ _ => ok none
   foreign_fn bald_got_types.GotTable.offset_of => fun _ e => match (e : bald_got_key.GotEntry) with | .TlsLdIndex => ok (.Ok 0#u64) | .TlsIndex _ => ok (.Ok 16#u64) | .TlsDesc _ => ok (.Ok 32#u64) | _ => fail .panic
+  foreign_fn bald_output_apply_x86_64_errors.located_reloc_err => fun _ _ _ _ _ _ => ok ()
+  foreign_fn bald_output_apply_errors.reloc_err => fun _ _ _ _ => ok ()
   all_goals intros; exact fail .panic
+
+theorem speaks : Apply.Speaks Asked := ⟨fun _ _ _ _ _ _ => ⟨(),rfl⟩,fun _ _ _ _ => ⟨(),rfl⟩⟩
 
 def before : List Std.U8 := SharedProgram.text.map Apply.byte
 def section_ : Slice Std.U8 := .from before (by simp [before,SharedProgram.text]; scalar_tac)
@@ -66,11 +70,11 @@ theorem numbers {n : Std.U32} {w : Std.U64} (h : bald.values.val[n.val]? = some 
   | 3 => rw [e] at h; cases h; exact .inr (.inr (.inr ⟨rfl,rfl⟩))
   | k + 4 => rw [e] at h; simp [values] at h
 
-theorem valued {n : Std.U32} {w : Std.U64} (which : n = 1#u32 ∧ w = 0x190#u64 ∨ n = 2#u32 ∧ w = 0x11e0#u64 ∨ n = 3#u32 ∧ w = 0x11e0#u64) : Steps.Valued lookups () bald n w := by
+theorem valued {n : Std.U32} {w : Std.U64} (which : n = 1#u32 ∧ w = 0x190#u64 ∨ n = 2#u32 ∧ w = 0x11e0#u64 ∨ n = 3#u32 ∧ w = 0x11e0#u64) : Steps.Valued lookups (fun _ => True) bald n w := by
   have old_values : bald.values.val = values := Slice.from_val _ _
   have old_flags : bald.symbol_flags.val = flags := Slice.from_val _ _
   rcases which with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ <;>
-    exact ⟨by rw [old_values]; rfl,⟨_,by rw [old_flags]; rfl,by decide +kernel,by decide +kernel⟩,rfl,fun e => absurd e (by decide)⟩
+    exact ⟨by rw [old_values]; rfl,⟨_,by rw [old_flags]; rfl,by decide +kernel,by decide +kernel⟩,fun _ _ => rfl,fun e => absurd e (by decide)⟩
 
 variable {n : Std.U32} {r : bald_elf_abi.Rela} {t : Std.U32} {k : Std.Usize} {v b : Std.I64}
 
@@ -139,13 +143,13 @@ theorem first_pair : bald_got_types.GotTable.offset_of layout.got .TlsLdIndex = 
 
 /-! ## The records -/
 
-theorem general : Steps.Asks lookups () bald before ⟨8#u64,0x200000013#u64,(-4)#i64⟩ 19#u32 2#u32 8#usize 0x11e0#u64 .general 3 0x1260 :=
+theorem general : Steps.Asks lookups (fun _ => True) bald before ⟨8#u64,0x200000013#u64,(-4)#i64⟩ 19#u32 2#u32 8#usize 0x11e0#u64 .general 3 0x1260 true :=
   { info := by decide, offset := by decide, room := by decide, symbol := .own (valued (by decide)), wide := rfl, library := rfl, kind := by decide, uses := rfl, start := by decide, addend := rfl, small := by decide, word := fun _ => ⟨rfl,exec (by decide) (record (t := 19#u32) (k := 8#usize) (by decide) (by decide)).symbol,_,index_is (by decide) (record (t := 19#u32) (k := 8#usize) (by decide) (by decide)).symbol,Apply.Is.self 0x1260#i64⟩, fits := by decide +kernel }
-theorem module : Steps.Asks lookups () bald before ⟨23#u64,0x200000014#u64,(-4)#i64⟩ 20#u32 2#u32 23#usize 0x11e0#u64 .module 3 0x1250 :=
+theorem module : Steps.Asks lookups (fun _ => True) bald before ⟨23#u64,0x200000014#u64,(-4)#i64⟩ 20#u32 2#u32 23#usize 0x11e0#u64 .module 3 0x1250 true :=
   { info := by decide, offset := by decide, room := by decide, symbol := .own (valued (by decide)), wide := rfl, library := rfl, kind := by decide, uses := rfl, start := by decide, addend := rfl, small := by decide, word := fun _ => ⟨rfl,_,first_pair,by decide,by decide⟩, fits := by decide +kernel }
-theorem descriptor : Steps.Asks lookups () bald before ⟨42#u64,0x200000022#u64,(-4)#i64⟩ 34#u32 2#u32 42#usize 0x11e0#u64 .descriptor 3 0x1270 :=
+theorem descriptor : Steps.Asks lookups (fun _ => True) bald before ⟨42#u64,0x200000022#u64,(-4)#i64⟩ 34#u32 2#u32 42#usize 0x11e0#u64 .descriptor 3 0x1270 true :=
   { info := by decide, offset := by decide, room := by decide, symbol := .own (valued (by decide)), wide := rfl, library := rfl, kind := by decide, uses := rfl, start := by decide, addend := rfl, small := by decide, word := fun _ => ⟨rfl,exec (by decide) (record (t := 34#u32) (k := 42#usize) (by decide) (by decide)).symbol,_,descriptor_is (by decide) (record (t := 34#u32) (k := 42#usize) (by decide) (by decide)).symbol,Apply.Is.self 0x1270#i64⟩, fits := by decide +kernel }
-theorem descriptor_base : Steps.Asks lookups () bald before ⟨51#u64,0x300000022#u64,(-4)#i64⟩ 34#u32 3#u32 51#usize 0x11e0#u64 .descriptor 3 0x1270 :=
+theorem descriptor_base : Steps.Asks lookups (fun _ => True) bald before ⟨51#u64,0x300000022#u64,(-4)#i64⟩ 34#u32 3#u32 51#usize 0x11e0#u64 .descriptor 3 0x1270 true :=
   { info := by decide, offset := by decide, room := by decide, symbol := .own (valued (by decide)), wide := rfl, library := rfl, kind := by decide, uses := rfl, start := by decide, addend := rfl, small := by decide, word := fun _ => ⟨rfl,exec (by decide) (record (t := 34#u32) (k := 51#usize) (by decide) (by decide)).symbol,_,descriptor_is (by decide) (record (t := 34#u32) (k := 51#usize) (by decide) (by decide)).symbol,Apply.Is.self 0x1270#i64⟩, fits := by decide +kernel }
 
 /-- A call goes to the function itself. -/
@@ -159,9 +163,9 @@ theorem target_is {w : Std.U64} (some_ : w ≠ 0#u64) : basic.branch_target (App
   simp only [basic.branch_target,nonzero,ApplyInput.preemptible_plt_target,show (Apply.input bald r t n k (UScalar.hcast .I64 w) b).shared_dyn = none from rfl,ite_true]
   rfl
 
-theorem call_one : Steps.Sent lookups () bald before.length ⟨16#u64,0x100000004#u64,(-4)#i64⟩ 1#u32 16#usize 0x190#u64 0x190#u64 :=
+theorem call_one : Steps.Sent lookups (fun _ => True) bald before.length ⟨16#u64,0x100000004#u64,(-4)#i64⟩ 1#u32 16#usize 0x190#u64 0x190#u64 true :=
   ⟨by decide,by decide,by decide,rfl,.own (valued (by decide)),target_is (by decide),by decide +kernel⟩
-theorem call_two : Steps.Sent lookups () bald before.length ⟨28#u64,0x100000004#u64,(-4)#i64⟩ 1#u32 28#usize 0x190#u64 0x190#u64 :=
+theorem call_two : Steps.Sent lookups (fun _ => True) bald before.length ⟨28#u64,0x100000004#u64,(-4)#i64⟩ 1#u32 28#usize 0x190#u64 0x190#u64 true :=
   ⟨by decide,by decide,by decide,rfl,.own (valued (by decide)),target_is (by decide),by decide +kernel⟩
 
 /-- The loader fills no distance to a symbol of the file itself. -/
@@ -180,7 +184,7 @@ theorem fills : basic.loader_fills (Apply.input bald r t n k v b) = ok false := 
       core.option.Option.as_ref,core.option.Option.is_some_and,lift,bind_ok,bind_tc_ok,ite_self]
   simp only [basic.loader_fills,layout_,obj,word,bind_ok,bind_tc_ok,Bool.false_eq_true,Bool.not_false,ite_true,ite_false,ite_self]
 
-theorem far : Steps.Far lookups () bald before.length ⟨60#u64,0x100000002#u64,(-4)#i64⟩ 2#u32 1#u32 60#usize 0x190#u64 (.whole .relative 4 .signed) :=
+theorem far : Steps.Far lookups (fun _ => True) bald before.length ⟨60#u64,0x100000002#u64,(-4)#i64⟩ 2#u32 1#u32 60#usize 0x190#u64 (.whole .relative 4 .signed) true :=
   ⟨by decide,by decide,.inl rfl,rfl,by decide,rfl,valued (by decide),fun _ => ⟨fills,target_is (by decide)⟩,fun e => absurd e (by decide),by decide +kernel⟩
 
 /-- Offsets count from the start of the block. -/
@@ -189,11 +193,11 @@ theorem start (small : n.val < 4) : tls.dtp_base (Apply.input bald r t n k v b) 
     bald_input_types.InputSectionId.impl.file,bald_output_apply_routing.tls.weak_dtp_base,low small,bind_ok,bind_tc_ok,ite_true,ite_false]
   rfl
 
-theorem within : Steps.Within lookups () bald before ⟨35#u64,0x200000015#u64,0#i64⟩ 21#u32 2#u32 35#usize 0x11e0#u64 (.whole .templateOffset 4 .signed) :=
+theorem within : Steps.Within lookups (fun _ => True) bald before ⟨35#u64,0x200000015#u64,0#i64⟩ 21#u32 2#u32 35#usize 0x11e0#u64 (.whole .templateOffset 4 .signed) true :=
   { info := by decide, offset := by decide, kind := .inr rfl, is := rfl, room := by decide, symbol := valued (by decide), some_ := by decide, base := ⟨_,start (by decide),Apply.Is.unsigned _⟩, fits := by decide +kernel }
-theorem through : Steps.Asked lookups () bald before ⟨46#u64,0x200000023#u64,0#i64⟩ 35#u32 2#u32 46#usize 0x11e0#u64 :=
+theorem through : Steps.Asked lookups (fun _ => True) bald before ⟨46#u64,0x200000023#u64,0#i64⟩ 35#u32 2#u32 46#usize 0x11e0#u64 :=
   { info := by decide, offset := by decide, room := by decide, symbol := .own (valued (by decide)), wide := rfl, kind := rfl, library := rfl, exec := exec (by decide) (record (t := 35#u32) (k := 46#usize) (by decide) (by decide)).symbol, call := by decide }
-theorem through_base : Steps.Asked lookups () bald before ⟨55#u64,0x300000023#u64,0#i64⟩ 35#u32 3#u32 55#usize 0x11e0#u64 :=
+theorem through_base : Steps.Asked lookups (fun _ => True) bald before ⟨55#u64,0x300000023#u64,0#i64⟩ 35#u32 3#u32 55#usize 0x11e0#u64 :=
   { info := by decide, offset := by decide, room := by decide, symbol := .own (valued (by decide)), wide := rfl, kind := rfl, library := rfl, exec := exec (by decide) (record (t := 35#u32) (k := 55#usize) (by decide) (by decide)).symbol, call := by decide }
 
 noncomputable def effect : Nat → Steps.Effect
@@ -211,20 +215,20 @@ noncomputable def effect : Nat → Steps.Effect
 theorem ranks : ∀ j < 10, Steps.rank rows j = j := by decide +kernel
 
 /-- The assumptions of the theorems in `LibraryKinds` hold together. -/
-theorem shared_general (M D I : Bool) : Steps.Handled M D I lookups bald relas before () rows 0 ⟨8#u64,0x200000013#u64,(-4)#i64⟩ (effect 0) := by
+theorem shared_general (M D I : Bool) : Steps.Handled M D I lookups bald relas before (fun _ => True) rows 0 ⟨8#u64,0x200000013#u64,(-4)#i64⟩ (effect 0) := by
   have := general.handled (M := M) (D := D) (I := I) (relas := relas) (rs := rows) (j := 0) whole rfl rfl fun i is => table i _ (by rw [is]; rfl)
   rw [ranks 0 (by decide)] at this; exact this
-theorem shared_call (M D I : Bool) : Steps.Handled M D I lookups bald relas before () rows 1 ⟨16#u64,0x100000004#u64,(-4)#i64⟩ (effect 1) := by
+theorem shared_call (M D I : Bool) : Steps.Handled M D I lookups bald relas before (fun _ => True) rows 1 ⟨16#u64,0x100000004#u64,(-4)#i64⟩ (effect 1) := by
   have := call_one.handled (M := M) (D := D) (I := I) (relas := relas) (rs := rows) (j := 1) whole rfl rfl fun i is => table i _ (by rw [is]; rfl)
   rw [ranks 1 (by decide)] at this; exact this
-theorem shared_through (M D I : Bool) : Steps.Handled M D I lookups bald relas before () rows 6 ⟨46#u64,0x200000023#u64,0#i64⟩ (effect 6) := by
+theorem shared_through (M D I : Bool) : Steps.Handled M D I lookups bald relas before (fun _ => True) rows 6 ⟨46#u64,0x200000023#u64,0#i64⟩ (effect 6) := by
   have := through.handled (M := M) (D := D) (I := I) (relas := relas) (rs := rows) (j := 6) whole rfl rfl fun i is => table i _ (by rw [is]; rfl)
   rw [ranks 6 (by decide)] at this; exact this
-theorem shared_distance (M D I : Bool) : Steps.Handled M D I lookups bald relas before () rows 9 ⟨60#u64,0x100000002#u64,(-4)#i64⟩ (effect 9) := by
+theorem shared_distance (M D I : Bool) : Steps.Handled M D I lookups bald relas before (fun _ => True) rows 9 ⟨60#u64,0x100000002#u64,(-4)#i64⟩ (effect 9) := by
   have := far.handled (M := M) (D := D) (I := I) (relas := relas) (rs := rows) (j := 9) whole rfl rfl fun i is => table i _ (by rw [is]; rfl)
   rw [ranks 9 (by decide)] at this; exact this
 
-theorem each (M D I : Bool) (j : Nat) (r) (at_ : rows[j]? = some r) : Steps.Handled M D I lookups bald relas before () rows j r (effect j) := by
+theorem each (M D I : Bool) (j : Nat) (r) (at_ : rows[j]? = some r) : Steps.Handled M D I lookups bald relas before (fun _ => True) rows j r (effect j) := by
   match j with
   | 0 => cases at_; exact shared_general M D I
   | 1 => cases at_; exact shared_call M D I
@@ -283,7 +287,7 @@ theorem shared_right (M D I : Bool) : ∃ (c : Case) (u : Slice Std.U8), File.op
     run M D I lookups bald () section_ relas 0#usize 10#usize = ok (.Ok false,(),u) ∧ u.val.map (·.val) = SharedProgram.loaded ∧ c.holds 0 0x190 = true := by
   obtain ⟨f,opened,own,facts⟩ := SharedProgram.opens
   have there_ := SharedProgram.there own facts
-  obtain ⟨u,run,size,fields,rest,right⟩ := Steps.program_section (M := M) (D := D) (I := I) (look := lookups) (l := ()) (rs := rows) (first := 0#usize) (stop := 10#usize) rfl rfl table (fun j r at_ _ => .inr (each M D I j r at_))
+  obtain ⟨_,u,_,run,size,fields,rest,right⟩ := Steps.program_section (ready := trivial) (M := M) (D := D) (I := I) (look := lookups) (l := ()) (rs := rows) (first := 0#usize) (stop := 10#usize) rfl rfl table (fun j r at_ _ => .inr (each M D I j r at_))
     (fun j j' r r' a b _ _ _ _ ne q => by
       have := apart j (List.getElem?_eq_some_iff.mp a).1 j' (List.getElem?_eq_some_iff.mp b).1 ne
       unfold Steps.Outside; omega) section_ (by unfold Apply.Roomy; rw [was,long]; scalar_tac) was
@@ -366,7 +370,7 @@ theorem shared_right (M D I : Bool) : ∃ (c : Case) (u : Slice Std.U8), File.op
   have block : (SharedProgram.case f).block = (0x11e0,0x11e8) := by unfold Case.block; rw [there_.template]; rfl
   have symbol : ∀ r ∈ rows, Case.threadCode (Steps.row r).code = true → (Steps.row r).symbol = 2 ∨ (Steps.row r).symbol = 3 := by decide +kernel
   have calls : ∀ r ∈ rows, (Steps.row r).code = 4 → (Steps.row r).symbol = 1 ∧ (Steps.row r).addend = -4 := by decide +kernel
-  have known_ {n : Std.U32} {a : Std.U64} (h : Steps.Library lookups () bald n a) {r : bald_elf_abi.Rela} (mem : r ∈ rows) (num : (Steps.row r).symbol = n.val) : False := by
+  have known_ {n : Std.U32} {a : Std.U64} (h : Steps.Library lookups (fun _ => True) bald n a) {r : bald_elf_abi.Rela} (mem : r ∈ rows) (num : (Steps.row r).symbol = n.val) : False := by
     have := (list_symbols r mem).2
     rcases numbers h.value with ⟨e,_⟩ | ⟨_,e⟩ | ⟨_,e⟩ | ⟨_,e⟩
     · omega
@@ -382,6 +386,7 @@ theorem shared_right (M D I : Bool) : ∃ (c : Case) (u : Slice Std.U8), File.op
       words := fun n a _ ⟨r,mem,_,used⟩ => absurd (⟨r,mem,used⟩ : ∃ r ∈ rows, [9,41,42,43].contains (Steps.row r).code = true) (by decide +kernel)
       threads := fun n a word used => ?_
       entry := fun n a library _ ⟨r,mem,_,num⟩ => (known_ library mem num).elim, named := fun n a library ⟨r,mem,_,num⟩ => (known_ library mem num).elim
+      fragments := fun _ _ _ _ _ frag => absurd (frag.found () trivial).choose_spec.2 (by simp [lookups])
       filled := fun r mem slot a word which => ?_, sent := fun _ r mem four a leads => ?_, together := fun r mem _ b keep => ?_, call := fun j r r' at_ two next => ?_ }⟩
   · have all : ∀ q < 80, some (Relr.Elf.bytes SharedProgram.code.data q) = (before[q]?).map (·.val) := by decide +kernel
     have := all q (h.trans_eq long)
@@ -460,9 +465,20 @@ theorem shared_right (M D I : Bool) : ∃ (c : Case) (u : Slice Std.U8), File.op
   · have callee : ∀ j < 10, ∀ r ∈ rows[j]?, Steps.pairs (Steps.row r).code = true → ∀ r' ∈ rows[j+1]?, (Steps.row r').symbol = 1 := by decide +kernel
     rw [callee j (List.getElem?_eq_some_iff.mp at_).1 r at_ two r' next]; exact name_f
 
+/-- The assumptions for fields whose value may not fit hold together, too. -/
+theorem shared_general_decided (M D : Bool) : Steps.Decided M D lookups bald relas before (fun _ => True) rows 0 rows[0] (Steps.Asks.effect bald before (Steps.rank rows 0) ⟨8#u64,0x200000013#u64,(-4)#i64⟩ 19#u32 2#u32 8#usize 0x11e0#u64 .general 3 0x1260) :=
+  general.decided speaks whole rfl rfl fun i is => table i _ (by rw [is]; rfl)
+theorem shared_call_decided (M D : Bool) : Steps.Decided M D lookups bald relas before (fun _ => True) rows 1 rows[1] (Steps.Sent.effect bald before (Steps.rank rows 1) ⟨16#u64,0x100000004#u64,(-4)#i64⟩ 1#u32 16#usize 0x190#u64 0x190#u64) :=
+  call_one.decided speaks whole rfl rfl fun i is => table i _ (by rw [is]; rfl)
+theorem shared_distance_decided (M D : Bool) : Steps.Decided M D lookups bald relas before (fun _ => True) rows 9 rows[9] (Steps.Plainfield.effect bald before (Steps.rank rows 9) ⟨60#u64,0x100000002#u64,(-4)#i64⟩ 2#u32 1#u32 60#usize 0x190#u64 (.whole .relative 4 .signed)) :=
+  far.decided speaks whole rfl (by decide) rfl fun i is => table i _ (by rw [is]; rfl)
+
 #print axioms shared_general
 #print axioms shared_call
 #print axioms shared_through
 #print axioms shared_distance
 #print axioms shared_right
+#print axioms shared_general_decided
+#print axioms shared_call_decided
+#print axioms shared_distance_decided
 end SharedExample

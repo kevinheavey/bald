@@ -80,6 +80,7 @@ instance : ForeignCalls Model := by
   constructor
   foreign_fn bald_output_apply_routing.weak_call_plt => fun _ _ _ _ _ _ => ok (some 0x1030#i64)
   foreign_fn bald_got_types.GotTable.get => fun _ _ => ok none
+  foreign_fn bald_output_apply_x86_64_errors.located_reloc_err => fun _ _ _ _ _ _ => ok ()
   all_goals intros; exact fail .panic
 
 set_option linter.unusedTactic false in
@@ -114,6 +115,18 @@ def LibraryBranch : Option Bool := match (basic.loader_fills (library 4#u32)).ma
 /-- Offsets of thread-local variables count from the start of the block, also in code. -/
 def LibraryBlock : Option Int := match (tls.dtp_base (library 21#u32)).match with
   | .ok b => some b.val
+  | _ => none
+
+/-- A distance of 4 GiB doesn't fit, and the link stops. -/
+def OffsetRange : Option Bool := match (tls.put_i32 false (section_ [0, 0, 0, 0]) (library 19#u32) 0x100000000#i64 (toStr "")).match with
+  | .ok (.Ok _, _) => some true
+  | .ok (.Err _, _) => some false
+  | _ => none
+
+/-- The address of a merged string already has the addend. -/
+def MergedAddend : Option (List Nat) :=
+  match (row.Section.merged false false calling (section_ [0, 0, 0, 0]) ⟨0#u64, 11#u64, 5#i64⟩ 0#usize 0#u32 0x1234#u64).match with
+  | .ok (.Ok _, s) => some (shown s)
   | _ => none
 
 end X86ApplyCases
