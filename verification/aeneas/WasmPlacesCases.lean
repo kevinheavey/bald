@@ -24,4 +24,9 @@ def PlaceMoved := reordered
 def PlaceSeen := reordered
 def PlaceRest := reordered
 
+/-- A function behind two tags. -/
+def PlaceBoth : Option (List (Nat × Nat)) := do
+  let order ← get (type_import_order.merge (.from [some (5#usize,0#usize)] (by simp; scalar_tac)) (.from [some (0#usize,0#usize),some (1#usize,0#usize)] (by simp; scalar_tac)))
+  return order.val.map fun p : Std.U8 × Std.U32 => (p.1.val, p.2.val)
+
 end WasmPlacesCases

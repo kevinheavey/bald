@@ -2511,7 +2511,8 @@ and is left out if it would be empty:
 - [WasmPrefixSteps](../verification/aeneas/WasmPrefixSteps.lean): when `dylink.0` is written, and the order of all of these after the header.
   By `emit_laid`, these bytes start a file that decodes to exactly these sections.
 - [WasmImportSpaces](../verification/aeneas/WasmImportSpaces.lean): a module counts its imports of each kind apart. By `spaces`, those of one kind are Bald's list of it, if the
-  chosen order has each function and tag once, and both in their order (`InOrder`). So the place in the list is the number that the claim asks for, and
+  chosen order has each function and tag once, and both in their order (`InOrder`). [WasmImportOrder](../verification/aeneas/WasmImportOrder.lean)`.merge_ok` proves that of the order that
+  Bald chooses, whatever ranks it gives to the names. So the place in the list is the number that the claim asks for, and
   tables, tags and globals of the module's own come after.
 
 Nothing says yet that these lists have the imports that the claim wants. No mutant is about the last three modules, since a run of them needs all options of a link.

@@ -468,7 +468,10 @@ number, and that no other import moves.
 Imports can move later: a loader's globals go after the others (`got_order::reorder`), and functions and tags get the order of the symbol table. All three end in
 `numbers::arrange`. `arrange_ok` in [WasmPlaces](../verification/aeneas/WasmPlaces.lean) says that each import is then at the place that the returned table gives, and `reorder_ok` that this holds for a loader's globals.
 
-Given, but not proved yet: the order of functions and tags has each once (it is a sorted range), and `imports::run` changes the numbers of all symbols by the
+Imports of functions and tags are then written in one order. `merge_ok` in [WasmImportOrder](../verification/aeneas/WasmImportOrder.lean) says that it has each once, and those of
+one kind by their numbers.
+
+Given, but not proved yet: the orders by symbol table have each import once (they are sorted ranges), and `imports::run` changes the numbers of all symbols by the
 returned table. It adds a few imports without `intern`: the bases of a movable module, and weak definitions of a shared library.
 
 ### Table entries, and the module's own globals and tags
