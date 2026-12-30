@@ -268,7 +268,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [153](#stream-153-mach-o-unwinding) | Prove that the unwinder finds the right record of each function in a Mach-O image by Bald | Stopped for [ELF](#elf-first) |
 | [154](#stream-154-mach-o-header-and-libraries) | Prove that Bald writes the header, libraries and load commands that a Mach-O link asks for | Finished |
 | [155](#stream-155-mach-o-liveness) | Prove that Bald keeps everything that a Mach-O image needs | Now |
-| [156](#stream-156-mach-o-addresses) | Prove that Bald gives the pieces and sections of a Mach-O image the addresses that the claim allows | Stopped for [ELF](#elf-first) |
+| [156](#stream-156-mach-o-addresses) | Prove that Bald gives the pieces and sections of a Mach-O image the addresses that the claim allows | Paused. The original code of `merge` and `layout` goes back once [Aeneas takes it](#stream-156-mach-o-addresses) |
 
 Streams 10 and 11 join
 the proofs of 75 to 95, so they finish last. Keep the existing proofs passing.
@@ -644,7 +644,7 @@ about the shipped `scan_sections` for the x86-64 target:
   `LayoutRows.rowed` derives `Rowed` from the proof of the layout, with a few assumptions left.
 - `Made` and `Shaped`: the driver plans the end of the file with `bald-output-section-headers`, and writes the notes, the
   headers, the symbol tables and the section headers from the same layout. The symbol tables stay in their place.
-  The contents of symbol tables are not covered, since the reference writes none.
+  The contents of symbol tables are not covered, since the reference writes none. So `Made` allows many files, and Bald writes one of them.
 - `write_notes` copies each piece of `notes` to its place, and `write_build_id` changes only the ID.
 - `ehdr_bytes`, `phdr_bytes` and `shdr_bytes` give the bytes of the C structures. Rust tests compare them.
 - `dynamic_links`, `relations` and `add_property` return. The first two choose fields that loaders ignore, and
@@ -4720,14 +4720,17 @@ The session is on ELF now ([live sections](#elf-first)).
 ## Stream 156: Mach-O addresses
 
 Stages `Laid` and `Places` of [the Mach-O claim](macho-link-claim.md#stages): each kept piece has an aligned place of its own in a section that may hold it, and sections and segments lie as the claim asks.
+**Paused since 2026-12-30.** All that is proved is on `main`. The branches below hold what waits for Aeneas.
+
 [The table of stream 141](#stream-141-the-claim-for-mach-o) says what it takes as given. It gives the other streams `Assigned.Fits`.
 
 **Proved:** [atoms get places apart from each other](macho-link-claim.md#addresses) in their sections, and sections in their segments, aligned as they ask (`append_keeps`, `stack_bands`).
 Merging on one thread gives each atom one place, in a section with the names that `section_names` gives, and the table of places agrees (`settle_is`). The claim allows that section (`names_in`, `kind_in`). Folded atoms share the place of another (`folded_is`).
 Layout gives every output section an address apart from the others, and only makes sections larger and more aligned than `merge` left them (`layout_is`).
 
-**Temporary split:** for these proofs, `merge` in bald-macho-section-merge and `layout` in bald-macho-layout were cut into smaller functions. That goes back once Aeneas takes the originals, which are on
-branch `claude/stream-156-original` (715c690c62). A link takes as many instructions either way (strip: 890.53 million). With the Aeneas commit e9982048 and `core::ops::try_trait::Residual` excluded, both nearly
+**Temporary split, to be undone:** for these proofs, `merge` in bald-macho-section-merge and `layout` in bald-macho-layout were cut into smaller functions. That goes back once Aeneas takes the originals, which are on
+branch `claude/stream-156-original` (715c690c62). The commit on top of it, bd8982c023, is a form of `layout` without the first two problems below, only to try Aeneas on.
+A link takes as many instructions either way (strip: 890.53 million). With the Aeneas commit e9982048 and `core::ops::try_trait::Residual` excluded, both nearly
 translate whole. Stream 157 has a small program for each of these but the last:
 
 - a structure with a borrow of a borrow and a mutable borrow of the same lifetime (`LayoutRequest`): "Unreachable"
@@ -4739,7 +4742,8 @@ translate whole. Stream 157 has a small program for each of these but the last:
 
 **Next:**
 
-1. The original code with these proofs moved over to it, as soon as Aeneas takes it.
+1. The original code with these proofs moved over to it, as soon as stream 157 has fixed the six problems. Take the Rust from 715c690c62. The wording of three rare errors is the original one on
+   `main` already.
 2. The list of atoms that `merge` places has each kept atom once. That is proved (`MachoOrder`, `MachoList`) for a version of `bald_macho_order_file::order` and `merge` that was rewritten for the proof, on branch
    `claude/stream-156-list`. Move the proofs to the original code. Orders from a profile are open.
 3. The merge with many threads, which large links use, gives the same places. Branch `claude/stream-156-threads` has a rewritten `parallel.rs` and proofs of its first steps (`gather_is` in `MachoGather`, most of
@@ -4753,12 +4757,14 @@ translate whole. Stream 157 has a small program for each of these but the last:
 
 Since 2026-12-30: segments, RELRO, the thread-local block and the values of symbols. [Stream 125](#stream-125-layout-for-all-kinds) says what is proved.
 
-- 51 of the 68 theorems about them without an example have one now. The other 17 speak of a whole link (`BaldStage.Arranged`, `Rows`, `GlobalStage`, `LayoutImages.good`), so they need one example of a link that meets
-  all stages up to the addresses. They are in [without-example.tsv](../verification/aeneas/without-example.tsv) under 156.
+- All 68 theorems about them have an example. Those about a whole link use the one of `OutputWitness`, two objects with code, data, `.bss` and a COMMON symbol: `NamedRowExample`, `ValuedExample` and
+  `HeaderClaimExample`. `LayoutImageExample` has a PIE with thread-local data and RELRO.
+- `HeaderClaims.Supplied` could not hold for a link with a symbol table. It asked that the stage return exactly the files that `Made` allows, and `Made` leaves the contents of the symbol tables open. So `HeaderClaims.claim`
+  said nothing about such links until 2026-12-30. Now the stage returns one of these files if there are any. `HeaderClaimExample` shows it for a link without symbol tables.
 - `OrdinaryStage.Plain` was false for a static program without a GOT whose `.data.rel.ro` has only zeros. It now says just that no protected bytes come behind protected zeros. Bald sees to that with
   `store_relro_zeros` (`OrdinaryOrder.stored`), but the proof that this gives `Plain` is open: it needs the order of `.data.rel.ro`, `.dynamic`, `.got` and `.got.plt` in the table of GNU ld's script.
 
-**Next:** that example, then `Carried` in [LayoutFinished](../verification/aeneas/LayoutFinished.lean) from the driver: `OrdinaryRoute.link_route` gives the addresses and RELRO, and `LayoutHanded` the LOADs, headers and
+**Next** (not begun): `Carried` in [LayoutFinished](../verification/aeneas/LayoutFinished.lean) from the driver: `OrdinaryRoute.link_route` gives the addresses and RELRO, and `LayoutHanded` the LOADs, headers and
 notes. `finish` in bald-layout-assign-finish ran out of 15 GB of memory in Aeneas with the pin e9982048.
 
 ## Not planned

@@ -4342,7 +4342,9 @@ the file longer for them. `Supplied` lists the assumptions:
 * `Shaped`: Bald plans the section names and headers with `section_names`, `headers`, `count` and `file_size`, for a
   file that is not too large. `HeaderPlan.gives` proves from it what the writers need.
 * `Known`: the note has room for an ID of the size that the options ask for, and input sections have 32-bit numbers.
-* Bald runs the functions in the order of `Made`, and `write_build_id` changes only the ID.
+* Bald runs the functions in the order of `Made`: if they can make a file, it writes one that they make. And `write_build_id` changes only the ID.
+
+`HeaderClaimExample` shows that these hold together for a link of two objects.
 
 Nothing is said about the contents of the symbol tables, which the reference does not have. The parts are:
 
