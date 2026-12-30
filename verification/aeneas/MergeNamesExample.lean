@@ -1,3 +1,4 @@
+import Evaluate
 import MergeNamesFit
 import MergeNamesEnds
 import MergeSmallExamples
@@ -103,6 +104,15 @@ theorem fits {par : bald_par.Par} {n : MergeNames} (run : merge_names par inp.st
     refine ⟨sec,stages,3#usize,by simp [scans,vec_val,place_zero],good,by decide,by show _ ≤ data.val.length; rw [data_val]; decide,rfl,?_⟩
     rw [good.records]; rfl
 
+run_def both_names : merge_names .alone inp.storage inp.files inp.merge_inputs inp.naming inp.representatives inp.fragments
+
+/-- Both sections have name index zero and the scan fits that table. -/
+theorem shared_name :
+    both_names.sec_ni.val.map (fun x : Std.U32 => x.val) = [0,0] ∧
+    ∃ sec, NamesFit (scans sec) (out both_names) (shardOf 2) [zero] :=
+  ⟨by decide +kernel, fits both_names_run⟩
+
 #print axioms returns
 #print axioms fits
+#print axioms shared_name
 end bald_layout_bin_merge_names.Two
