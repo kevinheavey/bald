@@ -160,7 +160,7 @@ The driver is `link_unique` in [bald-macho-link](../crates/bald-macho-link/src/l
 | Stage | Functions of Bald | Theorems |
 | --- | --- | --- |
 | Arguments | `bald_args_parse_macho`, `bald_macho_driver_ld64` | [Single options](../scripts/crates-aeneas-macho.toml). None says that the result is that of `Options.parse` |
-| Reading | `bald_macho_input`, `bald_macho_dylib`, `bald_macho_tbd_syntax` | [Sections, relocations and symbols of objects](#reading-objects), [paired relocations](../verification/aeneas/MachoRelocPairs.lean), [universal files](../verification/aeneas/MachoFatChoice.lean) |
+| Reading | `bald_args_macho_words`, `bald_macho_input`, `bald_macho_dylib`, `bald_macho_tbd_syntax` | [The command line](#reading-the-command-line), [sections, relocations and symbols of objects](#reading-objects), [paired relocations](../verification/aeneas/MachoRelocPairs.lean), [universal files](../verification/aeneas/MachoFatChoice.lean) |
 | Selection | `bald_macho_driver_selection::extract`, `ordered::extract`, `bald_macho_archive_tentative`, `bald_macho_symbol_plan::resolve` | [Which archive members are loaded, and in what order](#loading-archive-members) |
 | Liveness | [`bald_macho_live::compute`](../crates/bald-macho-live/src/lib.rs), [the walk](../crates/bald-macho-live/src/walk.rs), `bald_macho_atoms` | [The walk](#what-stays) with `-dead_strip`, in parallel. Not yet what it starts with |
 | Addresses | `bald_macho_section_merge::merge`, `bald_macho_layout::layout` | None |
@@ -235,6 +235,31 @@ Things to know:
   become `__init_offsets`: `Unwinding` and `Starting` are about those.
 - A merged function or string has the address of the one that stays.
 - The ordinals of imports change when `-dead_strip_dylibs` leaves out libraries. `Origin.library` counts those of the command, `Assigned.library` leads to the place in the image.
+
+### Reading the command line
+
+[bald-args-macho-words](../crates/bald-args-macho-words/src/lib.rs) reads the words of an ld64 command from the front, until one that only Bald's other handlers know. An ordinary
+command, as compilers write it, has none. `command_ok` in [MachoWordsAll](../verification/aeneas/MachoWordsAll.lean) proves about the Rust: if this reader gets through a whole command and
+the Lean linker accepts the words too, Bald's state stands for the Lean linker's `Options` (`Means` in [MachoWordsMeans](../verification/aeneas/MachoWordsMeans.lean)). That includes each file and
+library with how it is loaded, the platform, folders, names, patterns and versions, that every other setting still has its default (`unchanged`), and the state that Bald begins with (`start_ok`).
+
+- **What Bald leaves out.** The reader stops at `-exported_symbols_list`, `-unexported_symbols_list`, `-reexported_symbols_list` and `-alias_list`, since these name files (`list_word`).
+  For a command with one of them the theorem says nothing, nor for one in which Bald refuses a value that the Lean linker takes, such as a pattern.
+- **What is left for later.** Dylib versions are read after the last word, so `Means` has their text (`Later`). A pattern is a call of `BytePattern::parse`, whose meaning isn't proved here.
+  `Options.settle`, which completes and checks the options of the Lean linker, comes after this too: the final `/` of a root and the SDK in the name of a root are not compared.
+- **`-needed_library`, `-needed-l` and `-needed_framework`** are ordinary requests to the Lean linker. Bald also notes that `-dead_strip_dylibs` must keep them, which `Means` leaves out.
+
+Each kind of option has its own theorem. [MachoLinkBaldOptions](../verification/MachoLinkBaldOptions.lean) splits a step of the Lean linker into these kinds (`step_takes`).
+A new option of the Lean linker goes into one of its tables, and then the proof for that table fails until Bald's reader agrees.
+
+The proof led to these corrections:
+
+- Bald: if a `.tbd` file names several parent umbrellas, it takes the first one for the target. It took the first of all.
+- The Lean linker: `-noall_load` and `-search_paths_first` undo `-all_load` and `-search_dylibs_first`. A command for two platforms, an empty word, an empty name of the output or entry point, and a
+  number of more than 64 bits are errors. `-syslibroot /` at the end takes back all roots. `-lazy...` and `-load_hidden` are not libraries. With `-macos_version_min`, the SDK is the one in the
+  name of the root. `-no_weak_imports_warning` and `-ignore_auto_link_option_errors` are unknown, as in Bald and LLD.
+
+Reading takes fewer instructions this way: 26 % fewer for a command of 19 words, and 63 % fewer with 100 more options (`parse_cost macho` in `bald-args`).
 
 ### Reading objects
 
