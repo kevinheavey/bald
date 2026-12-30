@@ -56,13 +56,7 @@ pub fn reserve(
         .map(|(oi, object)| {
             let mut entries: [Vec<Target>; 5] = std::array::from_fn(|_| Vec::new());
             let mut warnings: Vec<Warning> = Vec::new();
-            let features = object
-                .symbol_index()
-                .features
-                .iter()
-                .map(|&index| object.symbols.at(index as usize))
-                .filter(|s| object.symbol_name(s) == b"@feat.00")
-                .fold(0, |features, s| features | s.value);
+            let features = object.features();
             let (cf, ehcont) = (features & 0x800 != 0, features & 0x4000 != 0);
             let mut read_indices = |kind: usize, name: &[u8], data: &[u8], entries: &mut [Vec<Target>; 5]| {
                 if !data.len().is_multiple_of(4) {

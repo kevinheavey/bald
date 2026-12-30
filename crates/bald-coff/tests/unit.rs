@@ -264,6 +264,28 @@ fn caches_directives_with_quoted_values() {
 
 /// A symbol can declare a section with the name of the real one. It has no text.
 #[test]
+fn the_last_absolute_feature_symbol_counts() {
+    let feature = |section: i16, value: u32| (b"@feat.00", section, value);
+    for (symbols, expected) in [
+        (&[][..], 0),
+        (&[feature(-1, 0x11)][..], 0x11),
+        (&[feature(-1, 0x4800), feature(-1, 0x11)][..], 0x11),
+        (&[feature(-1, 0x11), feature(1, 0x800)][..], 0x11),
+        (&[(b"@comp.id", -1, 0x800)][..], 0),
+    ] {
+        let mut bytes = object(60, 1, 60, symbols.len() as u32);
+        for &(name, section, value) in symbols {
+            bytes.extend(name);
+            bytes.extend(value.to_le_bytes());
+            bytes.extend(section.to_le_bytes());
+            bytes.extend([0, 0, IMAGE_SYM_CLASS_STATIC, 0]);
+        }
+        bytes.extend(4u32.to_le_bytes());
+        assert_eq!(CoffObject::parse("a.obj", &bytes).unwrap().features(), expected);
+    }
+}
+
+#[test]
 fn a_declared_directive_section_hides_no_options() {
     let options = b"/include:anchor";
     let symbol = 60 + options.len();

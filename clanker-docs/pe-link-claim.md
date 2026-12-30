@@ -392,7 +392,7 @@ numbers (`/bigobj`): if both Bald and `readObject` accept a file of less than 4 
 [CoffObjectExample](../verification/aeneas/CoffObjectExample.lean) runs both on a small one with a long section name, a relocation, an auxiliary record and a declared section.
 
 - **Header:** the same machine and number of sections.
-- **Symbols** (`Known`): each symbol of the Lean linker is at its row in Bald's table, with the same name, value, section and storage class. The rows between them are marked as auxiliary.
+- **Symbols** (`Known`): each symbol of the Lean linker is at its row in Bald's table, with the same value, section and storage class, and `symbol_name` gives its name ([CoffSpelled](../verification/aeneas/CoffSpelled.lean)). The rows between them are marked as auxiliary.
   [PeLinkChain](../verification/PeLinkChain.lean) has the rows as a list.
 - **Index** (`Object.index`, [CoffIndex](../verification/aeneas/CoffIndex.lean)): Bald's index lists the external symbols, the undefined ones that need a definition, and the weak ones, and says whether there is common storage.
   That is what selection and liveness look at. If a symbol declares a section, as in Microsoft's import libraries, Bald makes the index again later, with the same result (`index_again`).
@@ -405,13 +405,14 @@ numbers (`/bigobj`): if both Bald and `readObject` accept a file of less than 4 
   checksum or parent (`Says`). If the next symbol is in the section, it leads the group in both. Otherwise Bald looks for a leader when it chooses, which is not part of this.
   [PeLinkGroups](../verification/PeLinkGroups.lean) says which row the Lean linker takes. If a symbol declares a section, Bald makes the list later from the finished symbols, and
   [CoffAgain](../verification/aeneas/CoffAgain.lean) proves that it is the same.
+- **Features** ([CoffFeatures](../verification/aeneas/CoffFeatures.lean)): `CoffObject::features` has the value of `@feat.00`. If there are several, the last absolute one counts, as in LLD. Bald joined all of them.
 - **Weak symbols** ([CoffWeak](../verification/aeneas/CoffWeak.lean)): the same fallback and the same way to look for the name.
 
 Bald counts a definition only if its value and type are zero, as compilers write it, and the Lean linker doesn't look at either. `groups` says so.
 
 What is left before `Selected.Fits.same` follows:
 
-- `@feat.00` and the lists of exception handlers, which [bald-pe-security](../crates/bald-pe-security/src/lib.rs) reads for its tables.
+- The lists of exception handlers and of `/guard:cf`, which [bald-pe-security](../crates/bald-pe-security/src/lib.rs) reads for its tables.
 - Files of 4 GiB and more, which the proof leaves out.
 
 ### Reading a library

@@ -125,6 +125,24 @@ theorem until_exact (s : Slice Std.U8) : ∃ t, until_nul s = ok t ∧ t.val = c
 private theorem field_drop (l : List Std.U8) (p n k : Nat) : (field l p n).drop k = field l (p+k) (n-k) := by
   simp only [field,List.drop_take,List.drop_drop]
 
+/-- A name in the record itself. -/
+theorem short_name {l : List Std.U8} {h : PeLink.Header} {place : Nat} {row : PeLink.Row} (read : PeLink.rowAt (bytes l) h place = .ok row)
+    (long : ¬ number (bytes l) (h.row place) 4 = 0) : row.name = text (cut (field l (h.row place) 8)) := by
+  refine short_read ?_
+  unfold PeLink.rowAt at read
+  obtain ⟨z,hz,read⟩ := CoreLink.bind_ok.mp read
+  dsimp only at read
+  have : ¬ z = 0 := fun e => long ((PeLink.field_ok hz).2.symm.trans e)
+  simp only [beq_iff_eq,this,ite_false] at read
+  obtain ⟨name_,hn,read⟩ := CoreLink.bind_ok.mp read
+  obtain ⟨_,_,read⟩ := CoreLink.bind_ok.mp read
+  obtain ⟨_,_,read⟩ := CoreLink.bind_ok.mp read
+  obtain ⟨_,_,read⟩ := CoreLink.bind_ok.mp read
+  obtain ⟨_,_,read⟩ := CoreLink.bind_ok.mp read
+  obtain ⟨_,_,read⟩ := CoreLink.bind_ok.mp read
+  cases read
+  exact hn
+
 /-- The bytes that Bald takes as the name of a symbol are those of the Lean linker. -/
 theorem title_exact {data : Slice Std.U8} {h : PeLink.Header} {place : Nat} {row : PeLink.Row} {s : bald_coff_types.Symbol} {t : StringTable}
     (strings : Strings data h t) (d : Decoded data h place s) (read : PeLink.rowAt (bytes data.val) h place = .ok row) (fits : h.row place+8 ≤ data.val.length)
@@ -156,20 +174,7 @@ theorem title_exact {data : Slice Std.U8} {h : PeLink.Header} {place : Nat} {row
     have raw : s.name_raw.to_slice.val = field data.val (h.row place) 8 := by simpa using d.text
     refine ⟨none,_,v,off,rfl,search,?_⟩
     · rw [vv,raw]
-      refine short_read ?_
-      unfold PeLink.rowAt at read
-      obtain ⟨z,hz,read⟩ := CoreLink.bind_ok.mp read
-      dsimp only at read
-      have : ¬ z = 0 := fun e => long ((PeLink.field_ok hz).2.symm.trans e)
-      simp only [beq_iff_eq,this,ite_false] at read
-      obtain ⟨name_,hn,read⟩ := CoreLink.bind_ok.mp read
-      obtain ⟨_,_,read⟩ := CoreLink.bind_ok.mp read
-      obtain ⟨_,_,read⟩ := CoreLink.bind_ok.mp read
-      obtain ⟨_,_,read⟩ := CoreLink.bind_ok.mp read
-      obtain ⟨_,_,read⟩ := CoreLink.bind_ok.mp read
-      obtain ⟨_,_,read⟩ := CoreLink.bind_ok.mp read
-      cases read
-      exact hn
+      exact short_name read long
 
 #print axioms until_exact
 #print axioms long_text

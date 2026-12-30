@@ -62,5 +62,29 @@ theorem each_symbol {I V : Type} {inst : core.iter.traits.iterator.Iterator I ba
     refine ih n w ?_ (by omega) (nv ▸ keeps k t x w at_ here one) y run
     rw [nv,← List.drop_drop,left]; rfl
 
+/-- **A loop over an iterator adds up what it does for each item.** `rel` says what the loop carries, and `g` what item `r` adds to it. -/
+theorem each_item {I T V W R : Type} {inst : core.iter.traits.iterator.Iterator I T} {rel : V → W → Prop} {g : W → R → W} (step : T → V → Result V)
+    {body : I × V → Result (ControlFlow (I × V) V)}
+    (is : ∀ i v, body (i,v) = (do
+      let r ← inst.next i
+      match r.1 with
+      | none => ok (.done v)
+      | some t => do let w ← step t v; ok (.cont (r.2,w)))) {it : I} {ts : List T} (yields : inst.Yields it ts) : ∀ {rs : List R},
+    List.Forall₂ (fun t r => ∀ v w, rel v w → ∃ v', step t v = ok v' ∧ rel v' (g w r)) ts rs → ∀ {v w}, rel v w →
+      ∃ v', loop body (it,v) = ok v' ∧ rel v' (rs.foldl g w) := by
+  induction yields with
+  | nil stop =>
+    intro rs same v w start
+    cases same
+    exact ⟨v,LoopRounds.last (by rw [is,stop,bind_ok]),start⟩
+  | cons next _ ih =>
+    intro rs same v w start
+    cases same with
+    | cons one rest =>
+      obtain ⟨u,run,fine⟩ := one v w start
+      obtain ⟨v',ran,all⟩ := ih rest fine
+      exact ⟨v',(LoopRounds.more (by rw [is,next]; simp only [bind_ok,run])).trans ran,all⟩
+
 #print axioms each_symbol
+#print axioms each_item
 end CoffEach
