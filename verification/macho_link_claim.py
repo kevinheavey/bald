@@ -351,6 +351,61 @@ def tentative(work):
                 ERRORS.append(f"{name}, tentative {made} as {args}: {found}")
 
 
+RENAMED = """__attribute__((weak)) int w(int x) { return x + 1; } int al(int); int (*p)(int) = al; int (*q)(int) = w;
+int (*volatile r)(int); int f(int x) { r = al; r = w; return al(x) * w(x); }"""
+
+
+def aliases(work):
+    """Linkers ask dyld for an alias of a shared definition by its own name, or not at all if it is hidden."""
+    for arch, minimum in (("arm64", "13.0"), ("x86_64", "13.0"), ("arm64", "11.0"), ("x86_64", "11.0")):
+        where = work / f"alias-{arch}-{minimum}"
+        where.mkdir()
+        (where / "unit.c").write_text(RENAMED)
+        must("clang", f"--target={arch}-apple-macos{minimum}", "-O1", "-c", "unit.c", cwd=where)
+        base = ["-arch", arch, "-platform_version", "macos", minimum, minimum, "-syslibroot", SDK, "-dylib", "unit.o", "-alias", "_w", "_al",
+                "-lSystem", "-o", "out"]
+        kinds = {"shared": [], "hidden alias": ["-unexported_symbol", "_al"], "hidden target": ["-unexported_symbol", "_w"]}
+        for name, linker in LINKERS.items():
+            for made, more in kinds.items():
+                must(linker, *base, *more, cwd=where)
+                for asked, others in kinds.items():
+                    found = verdict("out", [*base, *others], where)
+                    # The Lean linker always asks for the target.
+                    if (found == "right") != (made == asked):
+                        ERRORS.append(f"{arch} {minimum}, {name}, {made} as {asked}: {found}")
+
+
+def numbers(work):
+    """With -dead_strip a program need not export numbers that nothing uses. Weak ones can have names of Rust's, which it need not export either."""
+    where = work / "numbers"
+    where.mkdir()
+    rust = "__RNvCs1234_7mycrate3foo"
+    for name, source in (("number.s", ".globl _num\n_num = 5\n.globl _used\n_used = 6\n.globl _pin\n.no_dead_strip _pin\n_pin = 7\n"),
+                         ("uses.c", "extern char used; char *p = &used; int main(void) { return p != 0; }"),
+                         ("six.c", "char *p = (char *)6; int main(void) { return p != 0; }"),
+                         ("rust.s", f".globl {rust}\n.weak_definition {rust}\n{rust} = 5\n"),
+                         ("code.s", f".globl {rust}\n.weak_definition {rust}\n{rust}: .byte 0xc3\n.subsections_via_symbols\n")):
+        (where / name).write_text(source)
+        must("clang", "--target=x86_64-apple-macos13.0", "-O1", "-c", name, cwd=where)
+    base = ["-arch", "x86_64", "-platform_version", "macos", "13.0", "13.0", "-syslibroot", SDK, "-lSystem", "-o", "out", "number.o"]
+    strip = [*base, "uses.o", "-dead_strip"]
+    hide = ["-unexported_symbol", rust]
+    for made, args, why in ((strip, strip, "right"), (strip, [*strip, "-u", "_num"], "_num is not exported"),
+                            (strip, [*strip, "-export_dynamic"], "_num is not exported"), (strip, strip[:-1], "_num is not exported"),
+                            ([*base, "six.o", "-dead_strip"], strip, "_used is not exported"),
+                            ([*strip, "-unexported_symbol", "_pin"], strip, "_pin is not exported"),
+                            ([*strip, "rust.o", *hide], [*strip, "rust.o"], "right"),
+                            ([*base, "uses.o", "rust.o", *hide], [*base, "uses.o", "rust.o"], "right"),
+                            ([*base, "uses.o", "code.o", *hide], [*base, "uses.o", "code.o"], f"{rust} is not exported")):
+        # LLD exports a number as if it were an address.
+        for name, linker in (("bald", BALD), ("lean", LINKERS["lean"])):
+            must(linker, *made, cwd=where)
+            # The Lean linker keeps all numbers.
+            wanted = "right" if name == "lean" and re.search("_num|_used", why) else why
+            if wanted not in (found := verdict("out", args, where)) or wanted == "right" != found:
+                ERRORS.append(f"{name}, {made[11:]} as {args[11:]}: {found}")
+
+
 def main():
     count, first = [*map(int, sys.argv[1:]), *(150, 0)[len(sys.argv) - 1:]][:2]
     with tempfile.TemporaryDirectory() as directory:
@@ -360,6 +415,8 @@ def main():
         folding(Path(directory))
         merging(Path(directory))
         tentative(Path(directory))
+        aliases(Path(directory))
+        numbers(Path(directory))
         with ThreadPoolExecutor(os.cpu_count()) as pool:
             found = list(pool.map(one, ((root, seed) for seed in range(first, first + count))))
     print(f"random links: {dict(Counter(r for r, _ in found))}")

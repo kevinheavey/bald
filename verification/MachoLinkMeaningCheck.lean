@@ -182,13 +182,15 @@ def differs (x : Seen) (im : Image) (i a : Nat) (outs : List Reloc.Output) (d : 
 /-- The cells and stubs that the fields of a piece use. -/
 def checkCells (x : Seen) (im : Image) (i : Nat) : Result (PLift (let p := l.pieces.all[i]!
     ∀ file ∈ p.file, ∀ y ∈ p.fixups.toList.zipIdx, (∀ t ∈ l.leadsTo p file y.1, (im.at t).isSome = true) ∧
-      ∀ s ∈ symbolOf y.1, Choice.Fits l x im (l.job.resolved.referent file s) (l.calls y.1) (im.choice i y.2))) :=
+      ∀ s ∈ symbolOf y.1, let c := im.choice i y.2
+        Choice.Fits l x im (l.job.resolved.referent file s) (l.aliased c file s) (l.calls y.1) c)) :=
   let p := l.pieces.all[i]!
   match h : p.file with
   | none => .ok ⟨by simp only [show l.pieces.all[i]!.file = none from h]; intro _ no; cases no⟩
   | some file => do
     let ⟨ok⟩ ← needAll p.fixups.toList.zipIdx (fun y => (∀ t ∈ l.leadsTo p file y.1, (im.at t).isSome = true) ∧
-      ∀ s ∈ symbolOf y.1, Choice.Fits l x im (l.job.resolved.referent file s) (l.calls y.1) (im.choice i y.2)) fun y =>
+      ∀ s ∈ symbolOf y.1, let c := im.choice i y.2
+        Choice.Fits l x im (l.job.resolved.referent file s) (l.aliased c file s) (l.calls y.1) c) fun y =>
       s!"field at {y.1.offset}: {repr (im.choice i y.2)} does not lead to {repr ((symbolOf y.1).map (l.job.resolved.referent file))}, or {l.leadsTo p file y.1} are missing"
     return ⟨by
       simp only [show l.pieces.all[i]!.file = some file from h]
@@ -272,7 +274,8 @@ theorem contains_mem [BEq α] [Hashable α] [LawfulBEq α] [LawfulHashable α] {
 def checkExports (x : Seen) (im : Image) : Result (PLift (l.Exports x im)) := do
   let names := HashSet.ofList (x.view.exports.toList.map (·.name))
   let ⟨offered⟩ ← needAll l.job.resolved.table.globals.toList (fun g => l.job.visible g.name = true → ∀ e ∈ l.offer x im g,
-    names.contains e.name = true ∨ x.view.kind = 2 ∧ e.weak = false ∧ View.mangled e.name = true) fun g => s!"{g.name} is not exported"
+    names.contains e.name = true ∨ x.view.kind = 2 ∧ (e.weak = false ∨ (e.target matches .absolute _) = true) ∧ View.mangled e.name = true ∨
+      (e.target matches .absolute _) = true ∧ l.idle im g.name = true) fun g => s!"{g.name} is not exported"
   let ⟨true_⟩ ← needAll x.view.exports.toList (fun e => l.passes x e ∨
     (e.name = headerName ∧ x.view.kind = 2 ∧ e.target = .regular x.view.base) ∨
     ∃ g ∈ l.job.resolved.table.find? e.name, l.job.perhaps g.name = true ∧ ∃ o ∈ l.offer x im g, Same o e) fun e =>

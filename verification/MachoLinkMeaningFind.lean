@@ -236,7 +236,7 @@ def choose (x : Seen) (place : Array (Option Nat)) : Image := Id.run do
   let base := x.view.base
   let im : Image := { place }
   let cells := cellsOf x
-  let mut known : HashMap Referent (List Nat) := {}
+  let mut known : HashMap (Referent × Option String) (List Nat) := {}
   let mut choices := Array.replicate l.pieces.all.size #[]
   let mut skipped := Array.replicate l.pieces.all.size []
   for i in [0:l.pieces.all.size] do
@@ -247,28 +247,37 @@ def choose (x : Seen) (place : Array (Option Nat)) : Image := Id.run do
     for q in p.fixups do
       let .symbol k := q.target | own := own.push {}; continue
       let some rule := Reloc.rule l.job.arch q.kind | own := own.push {}; continue
-      if q.kind.minus.isSome || rule.reach == .address then own := own.push {}; continue
+      if q.kind.minus.isSome then own := own.push {}; continue
       let r := l.job.resolved.referent file k
+      -- An alias can stand for itself or for its target.
+      let via := l.via file k
+      let other := via.isSome && l.shared r via != l.shared r
+      if rule.reach == .address then own := own.push { renamed := other && !l.shared r }; continue
       let here := a+q.offset
       let stored := (CoreLink.field p.data q.offset q.kind.width).toOption.getD 0
       let addend := Reloc.implicit l.job.arch q.kind.code rule.form stored+q.addend
       if rule.reach == .call then
         let t := (x.read rule.form here).map fun t => (t-addend).toNat
-        own := own.push (if l.address im base r == t && !l.shared r then {} else { stub := t })
+        own := own.push (if l.address im base r == t && (!l.shared r || other) then { renamed := l.shared r }
+          else { stub := t, renamed := via.isSome && t.any fun t => !decide (l.Leads x im r 3 t) })
         continue
-      let all ← match known[r]? with
+      let all ← match known[(r,via)]? with
         | some all => pure all
         | none => do
           let all := match l.job.resolved.home r with
             | .absolute v => cells.getD [(0,.here (v%2^64) 0),(9,default)] []
-            | _ => (l.asks im base r 0).flatMap (cells.getD · [])
-          known := known.insert r all
+            | _ => (l.asks im base r 0 ++ if via.isSome then l.asks im base r 0 via else []).flatMap (cells.getD · [])
+          known := known.insert (r,via) all
           pure all
       let word := (x.number here 4).getD 0
       let fits := fun (c : Nat) => match rule.form with
         | .page => word &&& 0x9f000000 == 0x90000000 && Reloc.Form.page.read word here == some (Reloc.Form.page.expects (c+addend))
         | .low => Reloc.isLoad (BitVec.ofNat 32 word) && Reloc.Form.low.read word here == some (Reloc.Form.low.expects (c+addend))
         | form => form.read word here == some (c+addend)
+      let named := ((l.hints[i]?).getD []).findSome? fun h => if !h.2.contains q.offset then none else h.2.findSome? fun o => do
+        let w ← x.number (a+o) 4
+        let _ ← literal w
+        return ((a+o : Nat)+4*extend 19 (Image.bits w 5 19)).toNat
       -- A load of a cell can have become the address itself.
       let direct := match rule.form with
         | .page => (l.address im base r).any fun t => Reloc.Form.page.read word here == some (Reloc.Form.page.expects t) &&
@@ -277,8 +286,16 @@ def choose (x : Seen) (place : Array (Option Nat)) : Image := Id.run do
         | _ => (x.number (here-2) 1) == some 0x8d
       let c := match all.find? fits with
         | some c => some c
-        | none => if direct && rule.load then none else all.head?
-      own := own.push (if rule.reach == .slot then { slot := c } else { thread := c })
+        | none =>
+          if direct && rule.load then none
+          -- With a hint, a load can name its cell itself. A hidden alias has a cell of its own only if a load needs it.
+          else if via.isSome then (named.bind fun t => all.find? (· == t)).or
+            (if other && l.shared r then all.find? (fun c => decide (l.Cell x im r c via)) else all.head?)
+          else all.head?
+      let renamed := via.isSome && match c with
+        | some c => !decide (l.Cell x im r c)
+        | none => l.shared r
+      own := own.push (if rule.reach == .slot then { slot := c, renamed } else { thread := c, renamed })
     choices := choices.set! i own
     let hints := (l.hints[i]?).getD []
     if !hints.isEmpty then

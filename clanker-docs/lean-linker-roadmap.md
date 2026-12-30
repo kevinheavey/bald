@@ -3989,11 +3989,18 @@ puts code sections apart. `apply_relocs` leaves the bytes that the claim compute
 
 Stages `Pointers`, `Exports` and `Starting` of [the Mach-O claim](macho-link-claim.md#stages). [The table of stream 141](#stream-141-the-claim-for-mach-o) says what is taken as given.
 
+**Proved about Bald's Rust:**
+
+- Bald [asks dyld for the pointers that the claim wants](macho-link-claim.md#pointers-for-dyld), each once, and its cells lead to their symbols (`pointers_right`), given that the file holds what was encoded.
+- [Which names it exports](macho-link-claim.md#exports), with addresses and flags (`listed`, `exports_right`), apart from aliases.
+- [Which initializers it takes](macho-link-claim.md#initializers), in what order, and that dyld runs them so from the offsets that it writes (`initializers_right`).
+
 **Next:**
 
-1. The rows that `plan` in `bald-macho-finish-dyld` collects are `Link.asks` for each cell and pointer, and no others. Both encodings of the rows are proved.
-2. `collect_exports` and `filter_exports` in `bald-macho-exports` give the names of `Link.Exports`. The trie of these rows is proved. Rust's mangled names stay out of programs, so begin with whether the claim allows that for each command.
-3. `convert` in `bald-macho-init-offsets` keeps every initializer once and in order (`Starting`).
+1. `Holds`: join `plan` with the encodings that are proved already, and prove the table of imports in front of the chains.
+2. `add_aliases` in `bald-macho-exports`.
+3. `Same` and `Named` from what stream 150 proves about objects.
+4. The entry point in `Starting`, with stream 154.
 
 **Done when** the three stages and the cells of `Assigned.Written` are proved about Bald, given what the table lists.
 

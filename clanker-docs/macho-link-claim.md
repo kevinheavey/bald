@@ -42,6 +42,10 @@ So a program that needs a name which nothing defines has no right image, and a l
 - Unwind programs may end in more `DW_CFA_nop`.
 - Whether a name is visible if its largest tentative definitions have one size, and only some are hidden (`Claim.mixed`). Apple's linker follows the first of them, LLD and
   Bald the last. The Lean linker hides the name. If the sizes differ, all follow the largest (`c-common-hidden`).
+- What dyld is asked for if a file uses an alias of a definition here (`Link.via`). The Lean linker asks for the definition. Bald and LLD ask for the alias by its own name, or not at
+  all if it is hidden. They differ only if the definition is weak and another image has one of either name.
+- Whether a program with `-dead_strip` exports a number that nothing uses (`Link.idle`). Bald and LLD leave it out.
+- Whether a program exports a weak number with a name that Rust makes up. No image can replace a number.
 - Symbol tables, as far as dyld doesn't read them. So `-x` and `-S` say nothing here, and neither do lists of data in code.
 
 Linkers for macOS differ on what some commands select. `Selects` allows each way (`Rules`):
@@ -394,6 +398,54 @@ name, and names have no zero byte. The file has to be `Readable`. Options that t
 
 One case is left out (`Stands.own`): Intel images for simulators before iOS and tvOS 13 and watchOS 6 name the device's platform. Bald and LLD both do that,
 and the claim calls it wrong.
+
+### Pointers for dyld
+
+`pointers_right` in [MachoSlotStage](../verification/aeneas/MachoSlotStage.lean) proves the stage `Pointers` and the cells of `Assigned.Written` about `plan` in
+[bald-macho-finish-dyld](../crates/bald-macho-finish-dyld/src/lib.rs), for 64-bit images that dyld can move. In steps:
+
+| Function | What it does | Theorem |
+| --- | --- | --- |
+| `collect_pointers` | One request for each pointer in the objects, and no other | `found` in [MachoPointerFound](../verification/aeneas/MachoPointerFound.lean), `table_right` in [MachoPointerStage](../verification/aeneas/MachoPointerStage.lean) |
+| `Slots` | One request for each cell of the linker | `share_is`, `slide_is`, `globals_is` and `threads_is` in [MachoSlotNamed](../verification/aeneas/MachoSlotNamed.lean) and [MachoSlotRows](../verification/aeneas/MachoSlotRows.lean) |
+| `Coalesced` | Names that images share get the form that dyld's version needs | `chain_is` and `repeat_is` in [MachoSlotMerge](../verification/aeneas/MachoSlotMerge.lean) |
+| `plan` | All of these reach the encoding, each once | `plan_is` in [MachoSlotPlan](../verification/aeneas/MachoSlotPlan.lean) |
+
+[MachoLinkBaldRequests](../verification/MachoLinkBaldRequests.lean) proves what dyld does with such requests in either form, and [MachoLinkBaldStage](../verification/MachoLinkBaldStage.lean) goes on
+from there to the claim. Taken as given:
+
+- A reader finds in the file what was encoded (`Holds`). For the older form [MachoOpcodeBindReads](../verification/aeneas/MachoOpcodeBindReads.lean) proves that of each table, and for chains
+  [MachoChainedSegment](../verification/aeneas/MachoChainedSegment.lean) of each segment. The table of imports in front of the chains isn't proved.
+- Bald's relocations stand for the claim's fields (`Same`), and its tables for the names (`Named`, `Tables`). Reading and selection owe that.
+- Layout says which symbol each cell is for (`Added`). The bytes of pointers are those of the stage `Fields` (`Stored`).
+- A pointer that dyld only moves is for a definition that no other image replaces (`Settled`). Where an alias stands for itself, the explanation of the image has to say so.
+
+The conditions fit real links: on 546 images (programs of the corpus and random links), the rows that Bald uses were compared with the claim's, and all agreed. That was 10,104 pointers, 4,368 cells and
+229 initializers. Links with `--icf=all` weren't checked, because the Lean linker doesn't support that option.
+
+### Exports
+
+`listed` in [MachoOfferStage](../verification/aeneas/MachoOfferStage.lean) says which names [bald-macho-exports](../crates/bald-macho-exports/src/lib.rs) exports, with addresses and flags.
+With it, `exports_right` in [MachoLinkExported](../verification/MachoLinkExported.lean) gives the stage `Exports`. Taken as given:
+
+- Reading and selection owe what the tables hold (`Offering.Fits`, `Announced`), and that the trie reads back, which is proved for the trie itself.
+- `add_aliases` adds a row for each alias of a row and no other (`Added`).
+- The table of definitions has each number that something uses (`Offering.Fits.numbers`, with `Link.idle`).
+
+[MachoOfferWitness](../verification/aeneas/MachoOfferWitness.lean) has a small link where all of this holds together.
+
+### Initializers
+
+With `-init_offsets`, [bald-macho-init-offsets](../crates/bald-macho-init-offsets/src/lib.rs) turns the tables of pointers in `__mod_init_func` into offsets.
+`convert_is` in [MachoStartOrder](../verification/aeneas/MachoStartOrder.lean) proves that it takes each table that stays once, in the order of the inputs, and each function in it once, by its
+place in the table. `write_is` in [MachoStartWrite](../verification/aeneas/MachoStartWrite.lean) proves that the image then holds how far each function is from the header, and that nothing else changes.
+
+`initializers_right` in [MachoStartStage](../verification/aeneas/MachoStartStage.lean) goes on from there to the claim: dyld runs the initializers of the inputs in their order, each once. Taken as given:
+
+- The records of a table are the claim's initializers, and an address that Bald takes for a function leads there (`Reads`). Reading and the places of functions and stubs owe that.
+- Layout puts the tables into `__init_offsets` one after the other, and nothing changes that section later.
+
+Without that option Bald keeps the pointers, and the stage follows from the one about pointers (`kept_right` in [MachoLinkStarted](../verification/MachoLinkStarted.lean)).
 
 ### Libraries
 

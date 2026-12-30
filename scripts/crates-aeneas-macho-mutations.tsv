@@ -290,3 +290,32 @@ LoadBit	macho-driver-selection	src/lib.rs	1 << (id % 64)	1 << (id % 32)	some [(1
 LoadBack	macho-driver-selection	src/ordered.rs	if self.wanted[id] {	if !self.wanted[id] {	some [2, 1]	some [1, 2]	MachoLoadListed	ordered_is
 LoadLate	macho-driver-selection	src/ordered.rs	if self.registered[id] {	if !self.registered[id] {	some [2, 1]	some [2]	MachoLoadListed	lawful
 LoadPlace	macho-driver-selection	src/ordered.rs	= file.member	= file.read	some [3, 0, 1, 2]	some [0, 1, 2, 3]	MachoLoadListed	ordered_is
+OfferChosen	macho-exports	src/lib.rs	if !chosen || input.hidden_weak.contains(&name) {	if !chosen && input.hidden_weak.contains(&name) {	some 7	some 8	MachoOfferSymbol	symbol_shown
+OfferPrivate	macho-exports	src/lib.rs	if !symbol.private {	if true {	some 7	some 8	MachoOfferList	collected
+OfferWeak	macho-exports	src/lib.rs	self.every_name || export.weak ||	self.every_name ||	some true	some false	MachoOfferList	collected
+OfferHash	macho-exports	src/lib.rs	b'0'..=b'9' | b'a'..=b'f'	b'0'..=b'9' | b'a'..=b'y'	some true	some false	MachoOfferName	rust_mangled
+OfferHides	macho-exports	src/lib.rs	exports.retain(|export| !patterns.matches(export.name));	exports.retain(|export| patterns.matches(export.name));	some 6	some 1	MachoOfferList	collected
+OfferPlace	macho-exports	src/lib.rs	addr: address.checked_sub(input.base)?	addr: address	some 16420	some 4294983716	MachoOfferSymbol	symbol_shown
+OfferHeader	macho-exports	src/lib.rs	if !input.mode.is_dylib_like() {	if true {	some false	some true	MachoOfferList	collected
+OfferStrong	macho-exports	src/lib.rs	.filter(|export| !export.weak && overridden.contains(export.name))	.filter(|export| overridden.contains(export.name))	some 1	some 2	MachoOfferList	collected
+PointerShared	macho-link-util	src/lib.rs	if symbol.is_ext() && input.weak_defs.contains(&name) {	if input.weak_defs.contains(&name) {	some 1	some 2	MachoPointerNeeds	need_symbol
+PointerImport	macho-link-util	src/lib.rs	if !own && let Some(&ordinal)	if own && let Some(&ordinal)	some 1	some 0	MachoPointerNeeds	need_symbol
+PointerOnce	macho-link-util	src/lib.rs	Need::Own => pointers.rebases.push(Rebase { seg, seg_off, auth }),	Need::Own => { pointers.rebases.push(Rebase { seg, seg_off, auth }); pointers.rebases.push(Rebase { seg, seg_off, auth }) }	some 3	some 6	MachoPointerFound	found
+PointerPlace	macho-link-util	src/lib.rs	let address = start + r.r_address as u64;	let address = start + 8 + r.r_address as u64;	some [(2, 32), (2, 48), (2, 56)]	some [(2, 40), (2, 56), (2, 64)]	MachoPointerFound	found
+PointerOptional	macho-link-util	src/lib.rs	weak: input.weak_imports.contains(&name),	weak: !input.weak_imports.contains(&name),	some [true]	some [false]	MachoPointerFound	found
+PointerSpot	macho-link-util	src/lib.rs	Ok(Some((seg, address - segment.vmaddr)))	Ok(Some((seg, address - input.image_base)))	some [(2, 32), (2, 48), (2, 56)]	some [(2, 32800), (2, 32816), (2, 32824)]	MachoPointerSpots	spot_is
+PointerMoves	macho-link-util	src/lib.rs	Need::Own => input.no_pie || holds_descriptors(sec),	Need::Own => input.no_pie || !holds_descriptors(sec),	some 3	some 0	MachoPointerRows	row_right
+SlotSlides	macho-finish-dyld	src/lib.rs	if !shared.contains(&address) {	if !shared.contains(&address) || address != 0 {	some 5	some 6	MachoSlotRows	slide_threads_is
+SlotSegment	macho-finish-dyld	src/lib.rs	self.text.index() + 1 + index	self.text.index() + index	some true	some false	MachoSlotRows	find_is
+SlotThreads	macho-finish-dyld	src/lib.rs	start + (index.index() * 8) as u64	start + index.index() as u64	some true	some false	MachoSlotNamed	threads_is
+SlotWeak	macho-finish-dyld	src/lib.rs	if weak_defs.contains(&name) {	if !weak_defs.contains(&name) {	some true	some false	MachoSlotNamed	share_is
+SlotOptional	macho-finish-dyld	src/lib.rs	weak: self.weak_imports.contains(&name),	weak: !self.weak_imports.contains(&name),	some true	some false	MachoSlotNamed	globals_is
+SlotDefault	macho-finish-dyld	src/lib.rs	if self.imports.is_empty() {	if !self.imports.is_empty() {	some true	some false	MachoSlotMerge	repeat_is
+SlotEverywhere	macho-finish-dyld	src/lib.rs	row.dylib_ordinal = weak_lookup;	row.dylib_ordinal = DylibOrdinal::SELF;	some true	some false	MachoSlotMerge	chain_is
+SlotStart	macho-finish-dyld	src/lib.rs	slots.globals(got_names, got_addr, 	slots.globals(got_names, got_addr + tlvp_addr, 	some true	some false	MachoSlotPlan	plan_is
+StartSort	macho-init-offsets	src/lib.rs	relocations.sort_by_key(|relocation| relocation.r_address);	relocations.sort_by_key(|relocation| relocation.r_info);	some [[1, 0], [3]]	none	MachoStartRead	functions_is
+StartGap	macho-init-offsets	src/lib.rs	if relocation.r_address as usize != at {	if relocation.r_address as usize != at && i == 0 {	true	false	MachoStartRead	functions_is
+StartAddend	macho-init-offsets	src/lib.rs	if bytes[at..at + 8] != [0; 8] {	if bytes[..8] != [0; 8] {	true	false	MachoStartRead	functions_is
+StartLive	macho-init-offsets	src/lib.rs	if is_live(live, atom) {	if !is_live(live, atom) {	some [[1, 0], [3]]	some [[2]]	MachoStartOrder	convert_is
+StartPlace	macho-init-offsets	src/lib.rs	destination + i * 4	destination + i * 8	some [0, 0, 0, 0, 6144, 2048, 0, 0, 14336, 0, 0, 0, 0, 0, 0, 0]	some [0, 0, 0, 0, 6144, 0, 2048, 0, 14336, 0, 0, 0, 0, 0, 0, 0]	MachoStartWrite	write_is
+StartBase	macho-init-offsets	src/lib.rs	let distance = target - base;	let distance = target;	some [0, 0, 0, 0, 6144, 2048, 0, 0, 14336, 0, 0, 0, 0, 0, 0, 0]	some [0, 0, 0, 0, 8192, 4096, 0, 0, 16384, 0, 0, 0, 0, 0, 0, 0]	MachoStartWrite	write_is

@@ -14,8 +14,8 @@ def describes (l : Link) : Home → Bool
   | _ => false
 
 /-- What the claim resolves a referent to. -/
-theorem resolve_is {l : Link} {im : Image} {base : Nat} {c : Choice} {r : Referent} {d : Reloc.Resolved} (known : l.resolve im base c r = some d) :
-    d.coalesced = l.shared r ∧ d.stub = c.stub.map Int.ofNat ∧ d.slot = c.slot.map Int.ofNat ∧ d.thread = c.thread.map Int.ofNat ∧
+theorem resolve_is {l : Link} {im : Image} {base : Nat} {c : Choice} {r : Referent} {via} {d : Reloc.Resolved} (known : l.resolve im base c r via = some d) :
+    d.coalesced = l.shared r via ∧ d.stub = c.stub.map Int.ofNat ∧ d.slot = c.slot.map Int.ofNat ∧ d.thread = c.thread.map Int.ofNat ∧
     match l.job.resolved.home r with
     | .missing => False
     | .outside p => d.home = .outside ∧ d.descriptor = p.threadLocal
@@ -43,11 +43,13 @@ def Assigned.choice (a : Assigned) (k : Key) : Choice where
   slot := a.slot k
   thread := a.thread k
   stub := match k with | .name n => a.stub n | .own .. => none
+  -- An alias has cells and a stub of its own.
+  renamed := true
 
 /-- **Cells.** They are what the claim lets a field use. Only a call of a definition that dyld may replace needs a stub. -/
 theorem choice_fits {a : Assigned} {x : Selected} {l : Link} {s : Seen} {im : Image} (written : a.Written x l s im) {k : Key} {r : Referent}
-    (is : k.Is x l r) {call : Bool} (asks : call = true → l.shared r = true → ∃ n, k = .name n ∧ (a.stub n).isSome = true) :
-    Link.Choice.Fits l s im r call (a.choice k) where
+    (is : k.Is x l r) {call : Bool} (asks : call = true → l.shared r (k.via l) = true → ∃ n, k = .name n ∧ (a.stub n).isSome = true) :
+    Link.Choice.Fits l s im r (k.via l) call (a.choice k) where
   slot c mem := written.slots k r c mem is
   thread c mem := written.threads k r c mem is
   stub c mem := by

@@ -1,4 +1,4 @@
-use anyhow::{Result, bail};
+use anyhow::{Result, anyhow, bail};
 use bald_binary_read::FixedRecord;
 use bald_macho_chain_encoding::Auth;
 use bald_macho_core::{Def, MachoPlacements, OutSec, SegOut};
@@ -8,9 +8,9 @@ use bald_macho_loh::import_ord;
 use bald_macho_name_map::{NameMap, NameSet};
 use bald_macho_names::{NameId, NameTable, ObjectNames};
 use bald_macho_opcodes::{Bind, Rebase, WeakBind};
-use bald_macho_read::pairs::{Pairing, paired_relocations};
+use bald_macho_read::pairs::{PairedRelocation, PairedRelocations, Pairing, paired_relocations};
 use bald_macho_types::{
-    ARM64_RELOC_AUTHENTICATED_POINTER, ARM64_RELOC_UNSIGNED, RelocationInfo, S_THREAD_LOCAL_VARIABLES,
+    ARM64_RELOC_AUTHENTICATED_POINTER, ARM64_RELOC_UNSIGNED, Nlist64, RelocationInfo, S_THREAD_LOCAL_VARIABLES,
 };
 use rayon::prelude::*;
 
@@ -70,25 +70,18 @@ fn is_data_pointer(obj: &MachoObject<'_>, r: &RelocationInfo) -> bool {
 /// rebase or bind can patch, so a slidable image may only use it for an
 /// absolute value. ld64 refuses the rest.
 #[cold]
-fn half_needs_fixup(
-    obj: &MachoObject<'_>,
-    object_id: ObjectId,
-    r: &RelocationInfo,
-    globals: &NameMap<Def>,
-    object_names: &ObjectNames,
-    imports: &NameMap<DylibOrdinal>,
-    sec: &MachoSection,
-) -> Result<()> {
+fn half_needs_fixup(input: &PointerInputs<'_>, oi: usize, r: &RelocationInfo, sec: &MachoSection) -> Result<()> {
+    let obj = &input.objects[oi];
     let target = if r.is_extern() {
         let symbol_id = SymbolId::from_raw(r.symbolnum());
         let symbol = &obj.symbols[symbol_id.index()];
-        let name = object_names.get(InputSymbolId::new(object_id, symbol_id));
+        let name = input.object_names.get(InputSymbolId::new(ObjectId::from_usize_unchecked(oi), symbol_id));
         if symbol.is_absolute()
-            || (!symbol.is_defined_sect() && matches!(globals.get(&name), Some(Def::Absolute { .. })))
+            || (!symbol.is_defined_sect() && matches!(input.globals.get(&name), Some(Def::Absolute { .. })))
         {
             return Ok(());
         }
-        let imported = import_ord(obj, *r, name, imports).is_some();
+        let imported = import_ord(obj, *r, name, input.imports).is_some();
         let kind = if imported { "an imported symbol" } else { "a symbol in the image" };
         format!("{kind} `{}`", String::from_utf8_lossy(obj.sym_name(symbol)))
     } else if r.symbolnum() == 0 {
@@ -160,200 +153,9 @@ pub struct DataPointers {
 }
 
 pub fn collect_pointers(par: &bald_par::Par, input: &PointerInputs<'_>) -> Result<DataPointers> {
-    let &PointerInputs {
-        names,
-        weak_imports,
-        out_sections,
-        placements,
-        objects,
-        globals,
-        object_names,
-        imports,
-        text_segment_index,
-        data_segments,
-        image_base,
-        text_vmsize,
-        weak_defs,
-        no_pie,
-    } = input;
-    let data_vmaddr = image_base + text_vmsize;
     // Each object's entries depend on it alone; keep object order.
-    let per_object: Vec<DataPointers> = {
-        (par.iter(objects).enumerate().map(|(oi, obj)| -> Result<DataPointers> {
-            let mut direct_binds = Vec::new();
-            let mut rebases = Vec::new();
-            let mut weak_binds = Vec::new();
-            let object_id = ObjectId::from_usize_unchecked(oi);
-            for (si, sec) in obj.sections.iter().enumerate() {
-                if sec.relocs.is_empty() || !obj.references.has_pointers(sec.input_section.index()) {
-                    continue;
-                }
-                // A thread-local descriptor holds { thunk, key, offset }: the thunk
-                // is BOUND (to __tlv_bootstrap) and the offset is rewritten to a
-                // region-relative value after relocation — neither is a pointer
-                // dyld should slide, so nothing in this section is rebased.
-                let descriptor = sec.sect_type() == S_THREAD_LOCAL_VARIABLES;
-                let Some(out_addr) = fixup_section_addr(out_sections, placements, oi, si) else {
-                    continue;
-                };
-                // Most sections have no pointer relocation, so ownership is
-                // checked only once one is found.
-                let mut owned = None;
-                for paired in paired_relocations(&sec.relocs, obj.cputype) {
-                    let r = &paired.reloc;
-                    // The UNSIGNED half of a SUBTRACTOR pair stores a
-                    // difference, which no slide changes.
-                    if paired.pairing == Pairing::Minuend {
-                        continue;
-                    }
-                    let arm = obj.cputype == bald_macho_types::CPU_TYPE_ARM;
-                    if !descriptor && arm && !no_pie && r.r_type() == bald_macho_types::ARM_RELOC_HALF {
-                        half_needs_fixup(obj, object_id, r, globals, object_names, imports, sec)?;
-                        continue;
-                    }
-                    let narrow =
-                        !descriptor && !arm && r.r_type() == ARM64_RELOC_UNSIGNED && !r.pcrel() && r.field_width() == 4;
-                    if !is_data_pointer(obj, r) && !narrow {
-                        continue;
-                    }
-                    if !*owned.get_or_insert_with(|| owns_fixups(out_sections, placements, oi, si)) {
-                        break;
-                    }
-                    let signing = auth_and_addend(obj, sec, r)?;
-                    let auth = signing.map(|(auth, _)| auth);
-                    let mut weak_name = None;
-                    let mut thumb_def = false;
-                    let mut bound = None;
-                    if r.is_extern() {
-                        let symbol_id = SymbolId::from_raw(r.symbolnum());
-                        let name = object_names.get(InputSymbolId::new(object_id, symbol_id));
-                        // An absolute value does not move with the image.
-                        let symbol = &obj.symbols[symbol_id.index()];
-                        if symbol.is_absolute()
-                            || ((!symbol.is_defined_sect() || (symbol.is_weak_def() && symbol.is_ext()))
-                                && matches!(globals.get(&name), Some(Def::Absolute { .. })))
-                        {
-                            // Only dyld can sign a pointer, and it has no
-                            // fixup for a constant.
-                            if signing.is_some() {
-                                bail!(
-                                    "{}: authenticated pointer in {},{} at offset {:#x} takes the absolute symbol `{}`, \
-                                     which dyld cannot sign",
-                                    obj.name,
-                                    sec.segname,
-                                    sec.sectname,
-                                    r.r_address,
-                                    String::from_utf8_lossy(obj.sym_name(symbol))
-                                );
-                            }
-                            continue;
-                        }
-                        bound = import_ord(obj, *r, name, imports).map(|ord| (name, ord));
-                        // A local symbol is its own object's, whatever a
-                        // global of the same name coalesces to.
-                        if bound.is_none() && symbol.is_ext() && weak_defs.contains(&name) {
-                            weak_name = Some(obj.sym_name(symbol));
-                            // The field of a pointer to a Thumb definition in
-                            // this object carries the Thumb bit, which the
-                            // bound address already holds (ld64 drops it).
-                            thumb_def = arm
-                                && symbol.is_defined_sect()
-                                && symbol.n_desc & bald_macho_types::N_ARM_THUMB_DEF != 0;
-                        }
-                    }
-                    if bound.is_none() && (descriptor || (no_pie && weak_name.is_none())) {
-                        continue; // written in place, never slid
-                    }
-                    let field_addr = out_addr + r.r_address as u64;
-                    // dyld fixes up 8-byte pointers in writable segments
-                    // only. ld64 rejects anything else, as text or 32-bit
-                    // relocations.
-                    let fixup = if bound.is_some() { "bind" } else { "rebase" };
-                    if narrow {
-                        bail!(
-                            "{}: 32-bit pointer at {field_addr:#x} in {},{} needs a {fixup}, \
-                                 which dyld cannot apply to 4 bytes",
-                            obj.name,
-                            sec.segname,
-                            sec.sectname
-                        );
-                    }
-                    // armv7 too: dyld slides text only for i386, and the
-                    // signed text pages cannot be written. ld64 turns PIE
-                    // off instead, or refuses a dylib; as for movw/movt,
-                    // `-no_pie` links it.
-                    if field_addr < data_vmaddr {
-                        bail!(
-                            "{}: pointer at {field_addr:#x} in read-only {},{} needs a \
-                                 {fixup} (a text relocation)",
-                            obj.name,
-                            sec.segname,
-                            sec.sectname
-                        );
-                    }
-                    let Some((seg, segment)) = data_segment(data_segments, text_segment_index, field_addr) else {
-                        continue;
-                    };
-                    // dyld makes only SG_READ_ONLY segments writable while it
-                    // applies fixups; `-segprot` may map another read-only.
-                    if segment.initprot & bald_macho_types::VM_PROT_WRITE == 0
-                        && segment.flags & bald_macho_types::SG_READ_ONLY == 0
-                    {
-                        bail!(
-                            "{}: pointer at {field_addr:#x} in {},{} needs a {fixup}, but segment {} is \
-                                 not writable",
-                            obj.name,
-                            sec.segname,
-                            sec.sectname,
-                            segment.name
-                        );
-                    }
-                    let seg_base = segment.vmaddr;
-                    // dyld overwrites the field, so a bind carries its implicit
-                    // addend, besides one that a record before this states.
-                    let addend = || -> Result<i64> {
-                        let stored = match signing {
-                            Some((_, addend)) => addend,
-                            None if thumb_def => pointer_addend(obj, sec, r)? & !1,
-                            None => pointer_addend(obj, sec, r)?,
-                        };
-                        Ok(stored.wrapping_add(paired.addend()))
-                    };
-                    if let Some((name, ord)) = bound {
-                        direct_binds.push(NamedBind {
-                            name,
-                            bind: Bind {
-                                seg,
-                                seg_off: field_addr - seg_base,
-                                dylib_ordinal: ord,
-                                // Use the canonical target of N_INDR and -alias imports.
-                                name: names[name].to_vec(),
-                                addend: addend()?,
-                                weak: weak_imports.contains(&name),
-                                auth,
-                            },
-                        });
-                        continue;
-                    }
-                    if let Some(name) = weak_name {
-                        // Record the input addend; the relocated field
-                        // holds the linked definition plus that addend.
-                        weak_binds.push(WeakBind {
-                            seg,
-                            seg_off: field_addr - seg_base,
-                            name: name.to_vec(),
-                            addend: addend()?,
-                            auth,
-                        });
-                        continue;
-                    }
-                    rebases.push(Rebase { seg, seg_off: field_addr - seg_base, auth });
-                }
-            }
-            Ok(DataPointers { rebases, weak_binds, direct_binds })
-        }))
-        .collect::<Result<_>>()
-    }?;
+    let per_object: Vec<DataPointers> =
+        par.iter(input.objects).enumerate().map(|(oi, _)| object_pointers(input, oi)).collect::<Result<_>>()?;
     let mut pointers = DataPointers::default();
     for object in per_object {
         pointers.direct_binds.extend(object.direct_binds);
@@ -361,6 +163,305 @@ pub fn collect_pointers(par: &bald_par::Par, input: &PointerInputs<'_>) -> Resul
         pointers.weak_binds.extend(object.weak_binds);
     }
     Ok(pointers)
+}
+
+/// What a pointer to a relocation's target needs from dyld.
+#[derive(Clone, Copy)]
+pub enum Need {
+    /// Nothing: an absolute value does not move with the image.
+    Constant,
+    /// The address of another image's definition.
+    Import(NameId, DylibOrdinal),
+    /// This image's weak definition, unless dyld takes another image's.
+    Shared,
+    /// An address in this image, which slides with it.
+    Own,
+}
+
+#[inline(always)]
+fn need(input: &PointerInputs<'_>, object: usize, r: RelocationInfo) -> Need {
+    if !r.is_extern() {
+        return Need::Own;
+    }
+    let index = SymbolId::from_raw(r.symbolnum());
+    let symbol = &input.objects[object].symbols[index.index()];
+    let name = input.object_names.get(InputSymbolId::new(ObjectId::from_usize_unchecked(object), index));
+    let own = symbol.is_defined_sect();
+    if symbol.is_absolute()
+        || ((!own || (symbol.is_weak_def() && symbol.is_ext()))
+            && matches!(input.globals.get(&name), Some(Def::Absolute { .. })))
+    {
+        return Need::Constant;
+    }
+    if !own && let Some(&ordinal) = input.imports.get(&name) {
+        return Need::Import(name, ordinal);
+    }
+    // A local symbol is its own object's, whatever a global of the same name
+    // coalesces to.
+    if symbol.is_ext() && input.weak_defs.contains(&name) {
+        return Need::Shared;
+    }
+    Need::Own
+}
+
+fn object_pointers(input: &PointerInputs<'_>, oi: usize) -> Result<DataPointers> {
+    let mut pointers = DataPointers::default();
+    for si in 0..input.objects[oi].sections.len() {
+        section_pointers(input, oi, si, &mut pointers)?;
+    }
+    Ok(pointers)
+}
+
+/// The start of a section that may have pointers, and its relocations.
+#[inline(always)]
+fn pointer_section<'a>(input: &PointerInputs<'a>, oi: usize, si: usize) -> Option<(u64, PairedRelocations<'a>)> {
+    let obj = &input.objects[oi];
+    let sec = &obj.sections[si];
+    if sec.relocs.is_empty() || !obj.references.has_pointers(sec.input_section.index()) {
+        return None;
+    }
+    let start = fixup_section_addr(input.out_sections, input.placements, oi, si)?;
+    Some((start, paired_relocations(&sec.relocs, obj.cputype)))
+}
+
+/// Add the pointers of a section.
+fn section_pointers(input: &PointerInputs<'_>, oi: usize, si: usize, pointers: &mut DataPointers) -> Result<()> {
+    let Some((start, relocs)) = pointer_section(input, oi, si) else { return Ok(()) };
+    // Most sections have no pointer relocation, so ownership is checked only
+    // once one is found.
+    let mut owned = false;
+    for paired in relocs {
+        if !is_pointer(input, oi, si, &paired)? {
+            continue;
+        }
+        if !owned && !owns_fixups(input.out_sections, input.placements, oi, si) {
+            return Ok(());
+        }
+        owned = true;
+        add_pointer(input, oi, si, start, &paired, pointers)?;
+    }
+    Ok(())
+}
+
+/// A thread-local descriptor holds { thunk, key, offset }: the thunk is
+/// BOUND (to __tlv_bootstrap) and the offset is rewritten to a
+/// region-relative value after relocation — neither is a pointer dyld
+/// should slide, so nothing in this section is rebased.
+#[inline(always)]
+fn holds_descriptors(sec: &MachoSection) -> bool {
+    sec.sect_type() == S_THREAD_LOCAL_VARIABLES
+}
+
+/// A pointer of 4 bytes, which dyld cannot fix up on a 64-bit machine.
+#[inline(always)]
+fn is_narrow(obj: &MachoObject<'_>, sec: &MachoSection, r: &RelocationInfo) -> bool {
+    !holds_descriptors(sec)
+        && obj.cputype != bald_macho_types::CPU_TYPE_ARM
+        && r.r_type() == ARM64_RELOC_UNSIGNED
+        && !r.pcrel()
+        && r.field_width() == 4
+}
+
+/// Whether a relocation makes a pointer. The UNSIGNED half of a SUBTRACTOR
+/// pair stores a difference, which no slide changes.
+#[inline(always)]
+fn is_pointer(input: &PointerInputs<'_>, oi: usize, si: usize, paired: &PairedRelocation) -> Result<bool> {
+    if paired.pairing == Pairing::Minuend {
+        return Ok(false);
+    }
+    let obj = &input.objects[oi];
+    let sec = &obj.sections[si];
+    let r = paired.reloc;
+    if obj.cputype == bald_macho_types::CPU_TYPE_ARM
+        && r.r_type() == bald_macho_types::ARM_RELOC_HALF
+        && !input.no_pie
+        && !holds_descriptors(sec)
+    {
+        half_needs_fixup(input, oi, &r, sec)?;
+        return Ok(false);
+    }
+    Ok(is_data_pointer(obj, &r) || is_narrow(obj, sec, &r))
+}
+
+/// Where dyld finds the field of a pointer, if it is in a data segment. dyld
+/// fixes up 8-byte pointers in writable segments only. ld64 rejects anything
+/// else, as text or 32-bit relocations.
+#[inline(always)]
+fn field_spot(
+    input: &PointerInputs<'_>,
+    obj: &MachoObject<'_>,
+    sec: &MachoSection,
+    address: u64,
+    need: Need,
+    narrow: bool,
+) -> Result<Option<(OutputSegmentId, u64)>> {
+    if narrow || address < input.image_base + input.text_vmsize {
+        return Err(unfixable(obj, sec, address, need, narrow));
+    }
+    let Some((seg, segment)) = data_segment(input.data_segments, input.text_segment_index, address) else {
+        return Ok(None);
+    };
+    // dyld makes only SG_READ_ONLY segments writable while it applies
+    // fixups; `-segprot` may map another read-only.
+    if segment.initprot & bald_macho_types::VM_PROT_WRITE == 0 && segment.flags & bald_macho_types::SG_READ_ONLY == 0 {
+        return Err(unwritable(obj, sec, address, need, segment));
+    }
+    Ok(Some((seg, address - segment.vmaddr)))
+}
+
+/// Whether a pointer stays as it was written: a value that doesn't move, or
+/// a field that dyld does not slide.
+#[inline(always)]
+fn stays(input: &PointerInputs<'_>, sec: &MachoSection, need: Need) -> bool {
+    match need {
+        Need::Constant => true,
+        Need::Shared => holds_descriptors(sec),
+        Need::Own => input.no_pie || holds_descriptors(sec),
+        Need::Import(..) => false,
+    }
+}
+
+/// The addend that dyld is told. It overwrites the field, so a bind carries
+/// the field's own addend, besides one that a record before this states.
+#[inline(always)]
+fn bind_addend(
+    obj: &MachoObject<'_>,
+    sec: &MachoSection,
+    paired: &PairedRelocation,
+    signing: Option<(Auth, i64)>,
+) -> Result<i64> {
+    let stored = match signing {
+        Some((_, addend)) => addend,
+        None => pointer_addend(obj, sec, &paired.reloc)?,
+    };
+    Ok(stored.wrapping_add(paired.addend()))
+}
+
+/// Add what dyld has to do for one pointer.
+#[inline(always)]
+fn add_pointer(
+    input: &PointerInputs<'_>,
+    oi: usize,
+    si: usize,
+    start: u64,
+    paired: &PairedRelocation,
+    pointers: &mut DataPointers,
+) -> Result<()> {
+    let obj = &input.objects[oi];
+    let sec = &obj.sections[si];
+    let r = paired.reloc;
+    let signing = auth_and_addend(obj, sec, &r)?;
+    let need = need(input, oi, r);
+    if stays(input, sec, need) {
+        // Only dyld can sign a pointer, and it has no fixup for a constant.
+        return if signing.is_some() && matches!(need, Need::Constant) {
+            Err(signed_constant(obj, sec, &r))
+        } else {
+            Ok(())
+        };
+    }
+    let address = start + r.r_address as u64;
+    let Some((seg, seg_off)) = field_spot(input, obj, sec, address, need, is_narrow(obj, sec, &r))? else {
+        return Ok(());
+    };
+    let auth = signing.map(|(auth, _)| auth);
+    match need {
+        Need::Constant => {}
+        Need::Own => pointers.rebases.push(Rebase { seg, seg_off, auth }),
+        Need::Import(name, dylib_ordinal) => {
+            let addend = bind_addend(obj, sec, paired, signing)?;
+            pointers.direct_binds.push(NamedBind {
+                name,
+                bind: Bind {
+                    seg,
+                    seg_off,
+                    dylib_ordinal,
+                    // Use the canonical target of N_INDR and -alias imports.
+                    name: input.names[name].to_vec(),
+                    addend,
+                    weak: input.weak_imports.contains(&name),
+                    auth,
+                },
+            });
+        }
+        Need::Shared => {
+            // Record the input addend; the relocated field holds the linked
+            // definition plus that addend.
+            let addend = bind_addend(obj, sec, paired, signing)?;
+            let symbol = &obj.symbols[SymbolId::from_raw(r.symbolnum()).index()];
+            pointers.weak_binds.push(WeakBind {
+                seg,
+                seg_off,
+                name: obj.sym_name(symbol).to_vec(),
+                addend: without_thumb(obj, symbol, addend, auth.is_some()),
+                auth,
+            });
+        }
+    }
+    Ok(())
+}
+
+/// The field of a pointer to a Thumb definition in this object carries the
+/// Thumb bit, which the bound address already holds (ld64 drops it).
+#[inline(always)]
+fn without_thumb(obj: &MachoObject<'_>, symbol: &Nlist64, stored: i64, signed: bool) -> i64 {
+    let thumb = obj.cputype == bald_macho_types::CPU_TYPE_ARM
+        && symbol.is_defined_sect()
+        && symbol.n_desc & bald_macho_types::N_ARM_THUMB_DEF != 0;
+    if thumb && !signed { stored & !1 } else { stored }
+}
+
+#[cold]
+fn signed_constant(obj: &MachoObject<'_>, sec: &MachoSection, r: &RelocationInfo) -> anyhow::Error {
+    let symbol = &obj.symbols[r.symbolnum() as usize];
+    anyhow!(
+        "{}: authenticated pointer in {},{} at offset {:#x} takes the absolute symbol `{}`, which dyld cannot sign",
+        obj.name,
+        sec.segname,
+        sec.sectname,
+        r.r_address,
+        String::from_utf8_lossy(obj.sym_name(symbol))
+    )
+}
+
+impl Need {
+    fn fixup(self) -> &'static str {
+        if matches!(self, Self::Import(..)) { "bind" } else { "rebase" }
+    }
+}
+
+/// A pointer of 4 bytes, or one among the code. armv7 too: dyld slides text
+/// only for i386, and the signed text pages cannot be written. ld64 turns PIE
+/// off instead, or refuses a dylib; as for movw/movt, `-no_pie` links it.
+#[cold]
+fn unfixable(obj: &MachoObject<'_>, sec: &MachoSection, address: u64, need: Need, narrow: bool) -> anyhow::Error {
+    let fixup = need.fixup();
+    if narrow {
+        return anyhow!(
+            "{}: 32-bit pointer at {address:#x} in {},{} needs a {fixup}, which dyld cannot apply to 4 bytes",
+            obj.name,
+            sec.segname,
+            sec.sectname
+        );
+    }
+    anyhow!(
+        "{}: pointer at {address:#x} in read-only {},{} needs a {fixup} (a text relocation)",
+        obj.name,
+        sec.segname,
+        sec.sectname
+    )
+}
+
+#[cold]
+fn unwritable(obj: &MachoObject<'_>, sec: &MachoSection, address: u64, need: Need, segment: &SegOut) -> anyhow::Error {
+    anyhow!(
+        "{}: pointer at {address:#x} in {},{} needs a {}, but segment {} is not writable",
+        obj.name,
+        sec.segname,
+        sec.sectname,
+        need.fixup(),
+        segment.name
+    )
 }
 
 /// A direct dyld bind together with the interned identity of its symbol.
