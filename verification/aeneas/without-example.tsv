@@ -13,9 +13,6 @@ macho	macho-linkedit	MachoLinkeditPlan	MachoLinkeditPlan.plan_exact	154
 pe	pe-image-relocations	FieldSection	FieldSection.section_filled	146
 pe	pe-image-relocations	FieldSection	FieldSection.section_wrote	146
 pe	pe-image-relocations	FieldSteps	FieldSteps.start_good	146
-wasm	wasm-archive-rounds	WasmSmallLink	WasmSmallLink.linked	131
-wasm	wasm-archive-rounds	WasmSmallLink	WasmSmallLink.ready	131
-wasm	wasm-gc-roots	WasmMade	WasmMade.section_named	131
 wasm	wasm-parse	WasmParseLinking	WasmParse.linking_held	139
 wasm	wasm-parse	WasmParseModule	WasmParse.sections_read	139
 wasm	wasm-parse	WasmParseRelocated	WasmParse.object_relocations	139

@@ -705,7 +705,6 @@ def places (st : state.State) : Option (List (Option (Nat × Nat))) := st.known.
 
 -- There is such a run: `f` has the first number, since its member offers it, and the member's object comes first.
 #guard (match whole.match with | .ok r => places r.placed == some [some (0,0),some (1,0),some (2,0)] | _ => false)
-#print axioms linked
 
 /-! ## The same link by the rounds -/
 
@@ -843,7 +842,6 @@ theorem moved {v} (run : bald_wasm_resolution.reorder.positions order.layout = o
 #guard (match (bald_wasm_resolution.winner.keep_first_definitions (slice [callee,caller,inline]) rules definitions (slice [(0#usize,0#usize)])).match with | .ok d => look d f_ == some (0,0) | _ => false)
 #guard (match (bald_wasm_resolution.reorder.positions order.layout).match with | .ok v => v.val.map (·.val) == [1,2,0] | _ => false)
 #print axioms first_groups
-#print axioms ready
 #print axioms followed
 #print axioms noted
 #print axioms noted_first

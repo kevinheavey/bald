@@ -508,7 +508,7 @@ if that can change one, and moves the objects and the table of definitions. `arr
 
 **An example.** [WasmSmallLink](../verification/aeneas/WasmSmallLink.lean) and [WasmSmallOrder](../verification/aeneas/WasmSmallOrder.lean) take one link through all of this: `main` calls `f`, which a member of an archive defines, and a second
 object has a COMDAT group. Every hypothesis of the theorems above is proved for it, given only that Bald's functions return, and running them in Lean shows that they do (`#guard`). [WasmModel](../verification/aeneas/WasmModel.lean) has the
-sets and maps for that. The example ends with `linked`: the call goes to the function of the member. `ordered` says that Bald's replay finds the link that the Lean linker selects.
+sets and maps for that. The example ends with `linked`: the call goes to the function of the member. In [WasmSmallRuns](../verification/aeneas/WasmSmallRuns.lean) Lean runs Bald's steps on it to their end, so this holds without an assumption (`small_linked`). `ordered` says that Bald's replay finds the link that the Lean linker selects.
 Looking for it showed that two hypotheses were wrong: `Sets` held for no set, and `Native` was about all states of the steps.
 
 **For the later stages.** `selected` in [WasmSelected](../verification/aeneas/WasmSelected.lean) reads Bald's objects, table of definitions and `resolve` as a `Selected`, and
