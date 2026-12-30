@@ -435,6 +435,7 @@ ScanGroup	resolve-scan-order	src/lib.rs	if input >= referrer || self.start[input
 ScanLater	resolve-scan-order	src/lib.rs	} else if rank > from {	} else if rank < from {	[some (0, 0), some (2, 1), some (2, 2), some (2, 3), some (2, 4)]	[some (0, 0), some (3, 1), some (3, 2), some (3, 3), some (3, 4)]	ScanReach	key_order
 ScanPassed	resolve-scan-order	src/lib.rs	!self.lld && self.rank[provider] < self.rank[referrer]	!self.lld && self.rank[provider] <= self.rank[referrer]	some (true, false)	some (true, true)	ScanReach	backward_exact
 ScanBlocks	resolve-scan-order	src/lib.rs	self.skip_backward && !self.lld && self.common_backward(provider, referrer)	!self.lld && self.common_backward(provider, referrer)	some false	some true	ScanReach	blocks_never
+ScanGroups	resolve-scan-order	src/lib.rs	(start > 0 && self.rank[start as usize - 1] == rank)	(start > 0 && self.rank[start as usize - 1] != rank)	[some false, some true, some true, some true, some false]	[some false, some true, some true, some false, some true]	ScanGrouped	grouped_exact
 ScanFirsts	resolve-scan-order	src/lib.rs	(Some(this), Some(last)) if this == last	(Some(this), Some(last)) if this.1 == last.1	some [0, 0, 2, 3, 4, 5]	some [0, 0, 0, 3, 4, 5]	ScanStarts	starts_exact
 HidesGroup	resolve-extract-shadows	src/lib.rs	order.key(definer, file) < order.key(member, file)	order.key(definer, file) > order.key(member, file)	[some true, some false]	[some false, some true]	ShadowHides	hides_exact
 HidesRead	resolve-extract-shadows	src/lib.rs	definer < file || order.backward(member, file)	order.backward(member, file)	[some true, some false]	[some false, some false]	ShadowHides	hides_exact
@@ -894,6 +895,8 @@ EagerKeep	resolve-extract-pipeline	resolve-group-growing:src/eager.rs	    if kee
 SeedWeak	resolve-extract-pipeline	resolve-extract-seed-inputs:src/lib.rs	if symbol.binding() != STB_WEAK {	if symbol.binding() == STB_WEAK {	some (1,0)	some (0,1)	SeedRows	scanned
 SeedAppend	resolve-extract-pipeline	resolve-extract-seed-inputs:src/lib.rs	self.queue.append(&mut part.queue);	self.names.append(&mut part.names);	some [4,8]	some [4]	SeedCollect	seeds_exact
 SeedBehind	resolve-extract-pipeline	resolve-extract-seed-inputs:src/lib.rs	if file_index < target_match.member.index() {	if file_index > target_match.member.index() {	some (0,1)	some (1,0)	SeedNames	notes_exact
+ShadeLeast	resolve-extract-pipeline	resolve-extract-chosen:src/lib.rs	*first = (*first).min(input);	*first = (*first).max(input);	some [(5, [3, 4])]	some [(5, [18446744073709551615, 18446744073709551615])]	ShadeNotes	note_exact
+ShadeLane	resolve-extract-pipeline	resolve-extract-shadows:src/lib.rs	(key, input, true)	(key, input, false)	some [(5, 2, false), (5, 1, true)]	some [(5, 2, false), (5, 1, false)]	ShadeNotes	grouped_yields
 Pending	resolve-bind-undefined	src/bind.rs	globals[index].rank == RANK_UNDEF	globals[index].rank != RANK_UNDEF	some [0]	some [3, 1]	UndefinedNames	pending_exact
 Bindings	resolve-bind-undefined	src/bind.rs	global.def = Definition::DeferredUndef;	global.def = Definition::DiscardedCommon { size: 0 };	some [2, 0, 1]	some [2, 0, 3]	UndefinedNames	bind_exact
 EachName	resolve-bind-undefined	src/bind.rs	undefined[at], globals, out	undefined[0], globals, out	some [2, 0, 1]	some [2, 0, 0]	UndefinedNames	all_exact

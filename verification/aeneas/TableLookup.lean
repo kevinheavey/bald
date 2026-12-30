@@ -94,6 +94,9 @@ theorem lookup_exact {a : Archives} {t : LazyTable} {spell : Nat → Key} {hash 
       cases ok_inj (show ok (⟨x.ordinal, ()⟩ : EntryRef) = ok y from made_)
       cases ok_inj run
       exact ((entries _).mpr ⟨x, List.mem_of_find?_eq_some hit, by simpa using List.find?_some hit, rfl⟩).symm
+-- The two builds need different tactics.
+set_option linter.unusedTactic false in
+set_option linter.unreachableTactic false in
 /-- The hash zero has the first bit of the filter. -/
 theorem first_slot : bald_resolve_extract_pipeline.bald_resolve_lazy_table.LazyTable.bloom_slot (0#u64) = ok (0#usize, 1#u64) := by
   have small : (6#i32 : Std.I32).toNat < UScalarTy.Usize.numBits := by

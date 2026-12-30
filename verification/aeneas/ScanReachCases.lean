@@ -30,6 +30,11 @@ def ScanBlocks := match (order.blocks 0#usize 4#usize).match with
   | .ok a => some a
   | _ => none
 
+/-- Which inputs stand in a group with an archive. -/
+def ScanGroups : List (Option Bool) := [0#usize,1#usize,2#usize,3#usize,4#usize].map fun i => match (order.grouped i).match with
+  | .ok b => some b
+  | _ => none
+
 /-- Two members of `a` and one of `b` in one group, an object, and then `a` twice, each in its own unit. -/
 def ScanFirsts : Option (List Nat) :=
   let names : List (Option Str) := [some (toStr "a"),some (toStr "a"),some (toStr "b"),none,some (toStr "a"),some (toStr "a")]

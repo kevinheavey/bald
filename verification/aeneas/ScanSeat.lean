@@ -1,5 +1,6 @@
 import ScanReplay
 import ScanStarts
+import ScanGrouped
 
 /-! The scan order that `ScanOrder::new` builds has the places of the command: its ranks come from `complete_ranks` and its starts from
 `archive_starts`. That `new` calls the two like this is compared by reading. -/
@@ -68,6 +69,31 @@ theorem archive_rows (b : Built o rank arch) {i n j : Nat} (h1 : i ≤ n) (h2 : 
   rw [show n + (j - n) = j by omega] at up2
   omega
 
+/-- What `grouped` needs of the order. -/
+theorem order_rows (b : Built o rank arch) (laid : Laid o.rank.val.length rank arch pl) : ScanGrouped.Rows (ProviderPick.scan o) where
+  size := ⟨b.same⟩
+  up i j le hj := by
+    have ei := b.ranks i (Nat.lt_of_le_of_lt le hj)
+    have ej := b.ranks j hj
+    change ScanVisits.rankOf o i ≤ ScanVisits.rankOf o j
+    rw [ei,ej]
+    rcases Nat.lt_or_eq_of_le le with lt | rfl
+    · have hi : i < o.rank.val.length := Nat.lt_trans lt hj
+      have := (laid.order i j hi hj).mp lt
+      have := laid.unit j i hj hi
+      unfold Place.Lt at *
+      omega
+    · exact Nat.le_refl _
+  first i hi := by
+    change ScanVisits.startOf o i ≤ i
+    rw [b.starts i hi]; exact starts_le rank arch i
+  whole i k hi low high := by
+    have hk : k < o.rank.val.length := Nat.lt_of_le_of_lt high hi
+    change ScanVisits.startOf o i ≤ k at low
+    change ScanVisits.startOf o k = ScanVisits.startOf o i
+    rw [b.starts i hi] at low ⊢
+    rw [b.starts k hk]; exact starts_rows rank arch low high
+
 /-- The same for the files at these places. -/
 theorem seated_exact {a : Archives} {us : List (List Shelf)} {place : Object → Place} (b : Built a.base.order rank arch) (laid : Laid a.base.order.rank.val.length rank arch pl)
     (members : ∀ o, Lazy us o ↔ ∃ i, a.member i = some o) (within : ∀ i o, a.file i = some o → i < a.base.order.rank.val.length)
@@ -95,5 +121,6 @@ theorem seated_exact {a : Archives} {us : List (List Shelf)} {place : Object →
     rw [← (laid.start i (within i p hp)).1,← (laid.start j (within j q hq)).1,same]
 #print axioms placed_exact
 #print axioms archive_rows
+#print axioms order_rows
 #print axioms seated_exact
 end ScanSeat

@@ -1,5 +1,6 @@
 import ScanStarts
 import ScanReach
+import ScanGrouped
 import ScanReachCases
 import Evaluate
 
@@ -24,6 +25,31 @@ theorem never_back : order.backward 0#usize 4#usize = ok true := by
 theorem last_of_all : Before (visits order 4) 4 0 :=
   passed_last order 4 4 0 (by rw [size]; decide) (by rw [size]; decide) (by simp [rankOf,order,words]) (by simp)
 theorem free : order.blocks 0#usize 4#usize = ok false := blocks_never order rfl _ _
+
+theorem rows : ScanGrouped.Rows order where
+  size := sized
+  up i j le hj := by
+    rw [size] at hj
+    interval_cases j <;> interval_cases i <;> simp [rankOf,order,words]
+  first i hi := by
+    rw [size] at hi
+    interval_cases i <;> simp [startOf,order,words]
+  whole i k hi low high := by
+    rw [size] at hi
+    interval_cases i <;> simp [startOf,order,words] at low ⊢ <;> interval_cases k <;> simp_all
+/-- Input 3 has the group's archive before it, and input 4 is alone in its unit. -/
+theorem in_group : order.grouped 3#usize = ok true ∧ order.grouped 4#usize = ok false := by
+  obtain ⟨b,run,yes⟩ := ScanGrouped.grouped_exact order rows 3#usize (by rw [size]; decide)
+  obtain ⟨c,run',no⟩ := ScanGrouped.grouped_exact order rows 4#usize (by rw [size]; decide)
+  rw [yes.mpr (.inr ⟨1,by rw [size]; decide,by simp [rankOf,order,words],by simp [startOf,order,words]⟩)] at run
+  refine ⟨run,?_⟩
+  cases c with
+  | false => exact run'
+  | true =>
+    rcases no.mp rfl with ⟨w,h,_⟩ | ⟨j,lt,same,other⟩
+    · simp [order] at h
+    · rw [size] at lt
+      interval_cases j <;> simp [rankOf,startOf,order,words] at same other
 
 /-! The same inputs as the driver gives them. -/
 def given : Slice Std.U32 := .from [2#u32,4#u32,4#u32,4#u32,10#u32] (by scalar_tac)

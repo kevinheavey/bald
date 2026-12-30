@@ -512,10 +512,14 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
   - The entry of a member's reference is missing only if GNU ld reads a named file with the name before it comes from the member to the provider (`Hid`), and it is missing
     then, unless the table has the name. `DsoShadows::hides` decides this. [hides_exact](../verification/aeneas/ShadowHides.lean) proves what it answers from the number of the
     first such file, and [hid_exact](../verification/aeneas/ScanHides.lean) that this is `Hid`. Both leave out `--as-needed` libraries that may still go, and the LTO plugin. The queue has the references of the named files by the same rule.
-  - `group_shadows` has the first file of a group with a name that a loaded member asks for (`Shades`). That `group_shadow` then answers as the replay needs is proved for the translated
-    Rust ([shadow_exact](../verification/aeneas/GroupShadow.lean), [ScanLate](../verification/aeneas/ScanLate.lean)).
+  - `group_shadows` has the first file with a name that a loaded member asks for, if archives stand in a group with it (`Shades`). That `group_shadow` then answers as the replay needs is proved for the translated
+    Rust ([shadow_exact](../verification/aeneas/GroupShadow.lean), [ScanLate](../verification/aeneas/ScanLate.lean)). `grouped` and `note_group_shadow` write down exactly that
+    ([shades_exact](../verification/aeneas/ShadeNotes.lean)), given the table of the first files. If the first one stands in no group, they write down nothing, also if a later one does.
+    Until 30 December 2026 `Shades` asked for the later one then, so the theorems said nothing about such links.
+  - An object notes a name for that table exactly if it defines it and the first member with the name comes before the object ([notes_exact](../verification/aeneas/SeedNames.lean), for
+    objects without default versions). The first file of the command that notes a name is the one that `hides` needs ([first_files](../verification/aeneas/ScanHides.lean)).
 
-  Still to prove: how the seeds of the files fill the table, `first` and `group_shadows`, `hides` for libraries that may still go, and that `resolve_filtered` applies it to each row of
+  Still to prove: that `dso_shadows` makes the table from these notes and those of the libraries (proved with a translation corrected by hand, and waits for 157), what a library notes, how the seeds of the files fill the table of names, `hides` for libraries that may still go, and that `resolve_filtered` applies it to each row of
   a member, which does not translate yet (157). The second example below has such a library, but Bald leaves nothing out there. That something is left out is only shown for the replay (`between_replay`).
 - For one small link all assumptions of these theorems are proved together, so they do not exclude each other: a named file, and an
   archive of two members in its group. The example of [`scan_loads`](../verification/aeneas/ScanWitnessEnd.lean) runs the translated start
@@ -524,8 +528,8 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
   reach states that the Rust never makes. [DrainKeeps](../verification/aeneas/DrainKeeps.lean) now proves what a step keeps. The table
   of that link is also [made as `Made` says](../verification/aeneas/TableWitness.lean), from one shard written down by hand.
 - For `scan_loads` there is a [second example](../verification/aeneas/PairLoads.lean), with what every static C program has: a name that two
-  archives have, and a member that asks for a name. A library with both names lies behind the archives, in the same group. The translated loop makes two rounds. `members_exact` has no such example yet, and no
-  example has a late reference.
+  archives have, and a member that asks for a name. A library with both names lies behind the archives, in the same group. The translated loop makes two rounds. `members_exact` has no such example yet. A member of
+  [DrainExample](../verification/aeneas/DrainExample.lean) asks for a name late.
 - [tracked_loads](../verification/aeneas/GroupLinks.lean) says the same as `scan_loads` without `Calm.open_`, which had said that `GroupPasses::allows`
   skips the pass of a reference only if a loaded file defines the name. It follows from what `GroupPasses` notes: the named files up to the
   visit, and each loaded member (`Tracks`, [group_loads](../verification/aeneas/GroupLoads.lean)), and

@@ -400,7 +400,7 @@ theorem Late.of_early (base : Built a a.base) (seat : Placing a start reg us pla
     Late members m a start reg reg us place pl G used where
   lies := ⟨seat.placed,seat.file,base.within,base.ready.gnu,fun o mo out => let ⟨i,hi⟩ := line.files o (by simp [mo]) out; ⟨_,hi⟩,fun _ mp out _ z => line.differ mp out z⟩
   named := ⟨early,fun g mg _ _ has => ⟨g,(line.named g).mpr (.inl mg),has⟩,fun o mo z => seat.apart o z mo⟩
-  shades := ⟨fun k e l i _ h => by simp [definer,empty] at h,fun _ d e g p _ _ _ plain late mg _ pg _ _ => (late (by
+  shades := ⟨fun k e l i _ h => by simp [definer,empty] at h,fun _ d e g _ _ _ plain late mg _ pg => (late (by
     by_cases some_ : ∃ y, Lazy us y ∧ Offers .gnu d y
     · exact early d plain some_ ⟨g,mg,(ScanLate.provides plain).mpr pg⟩
     · exact ⟨g,mg,(ScanLate.provides plain).mpr pg,.inr fun y z offer => (some_ ⟨y,z,offer⟩).elim⟩)).elim⟩
