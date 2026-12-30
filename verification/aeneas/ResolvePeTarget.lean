@@ -1,7 +1,7 @@
 import ResolveName
 
 /-! What `resolve_target` returns: the place of the symbol itself if the image keeps its section, a number, or what the name leads to. -/
-open Aeneas Aeneas.Std Result ControlFlow bald_pe_resolve_target PeLink.Meaning ResolveName
+open Aeneas Aeneas.Std Result ControlFlow bald_pe_image_relocations bald_pe_image_relocations.bald_pe_resolve_target PeLink.Meaning ResolveName
 namespace ResolvePeTarget
 set_option linter.unusedSimpArgs false
 variable {σ : Type} [Foreign σ] [Calls σ]

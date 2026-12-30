@@ -569,8 +569,8 @@ has this search (`Finds`), what each row must mean (`Tables.Fits`), and that it 
 
 `ready_of` says when that holds:
 
-- Bald's record of the relocation is the claim's (`Fixup`): type, offset and no addend. Its symbol gets a plan, and `resolve_target` returns what the symbol means (`Stands`), as `target_right` proves.
-  `step_plans` says that a plan comes from there.
+- Bald's record of the relocation is the claim's (`Fixup`): type, offset and no addend. Its symbol gets a plan, which is for what the symbol means (`meant` in
+  [FieldMeant](../verification/aeneas/FieldMeant.lean), from `target_right` above).
 - For the types that depend on an output section, `target_section` gives the section of the claim. SECTION and SECREL to a number have a rule of their own under the name `ld`, and are left out there.
 - The program is for x64 or i386, since ARM64 has thunks for branches that are too far (`unrouted` in [FieldRouted](../verification/aeneas/FieldRouted.lean)).
 - MinGW's startup code corrects no narrow field. Any other error of the writer stays one (`refused_no` in [FieldRefused](../verification/aeneas/FieldRefused.lean)).

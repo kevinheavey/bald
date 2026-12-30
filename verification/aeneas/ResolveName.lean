@@ -1,10 +1,10 @@
-import PeResolveTarget
+import PeImageRelocations
 import PartialLoop
 import PeLinkNames
 
 /-! `resolve_name` does the search of `Tables.Finds` in the tables of the layout. Each table is what its lookup returns, so nothing here depends
 on how it is stored. -/
-open Aeneas Aeneas.Std Result ControlFlow bald_pe_resolve_target PeLink.Meaning
+open Aeneas Aeneas.Std Result ControlFlow bald_pe_image_relocations bald_pe_image_relocations.bald_pe_resolve_target PeLink.Meaning
 namespace ResolveName
 set_option linter.unusedSimpArgs false
 variable {σ : Type} [Foreign σ] [Calls σ]

@@ -24,10 +24,14 @@ private theorem mapped {r : core.result.Result relocations.Plan anyhow.Error} {p
     rfl
   | Err => cases ok_inj h
 
+/-- The relocation's symbol, as Bald reads it from the file. -/
+def Row (d : relocations.Decide) (r : bald_coff_types.Reloc) (symbol : bald_coff_types.Symbol) : Prop :=
+  ∃ i, bald_coff_types.SymbolId.index r.symbol = ok i ∧ bald_coff_index.symbols.Symbols.get d.object.symbols i = ok (some symbol)
+
 /-- A plan comes from the target of the relocation. -/
 theorem step_plans {d : relocations.Decide} {r : bald_coff_types.Reloc} {plan : relocations.Plan} (without : ∀ s p, relocations.Decide.without_target d s ≠ ok (some (.Apply p)))
     (is : relocations.Decide.step d r = ok (.Ok (.Apply plan))) :
-    ∃ i symbol target, bald_coff_types.SymbolId.index r.symbol = ok i ∧ bald_coff_index.symbols.Symbols.get d.object.symbols i = ok (some symbol) ∧
+    ∃ symbol target, Row d r symbol ∧
       bald_pe_resolve_target.resolve_target d.object symbol r.symbol d.context d.discarded_local = ok (.Ok target) ∧
       relocations.Decide.plan d target r.rtype = ok (.Ok plan) := by
   unfold relocations.Decide.step at is
@@ -60,7 +64,7 @@ theorem step_plans {d : relocations.Decide} {r : bald_coff_types.Reloc} {plan : 
     | none =>
       cases ok_inj named
   subst row
-  refine ⟨i,symbol,target,index,row_,found,?_⟩
+  refine ⟨symbol,target,⟨i,index,row_⟩,found,?_⟩
   have last : ∀ {x : Result (core.result.Result relocations.Step anyhow.Error)}, x = (do
       let r2 ← relocations.Decide.plan d target r.rtype
       core.result.Result.map P.Insts.CoreOpsFunctionFnOnceTuplePlanStep r2 relocations.Step.Apply.constructor) → x = ok (.Ok (.Apply plan)) →
@@ -115,11 +119,11 @@ def Called (data : Slice Std.U8) (k : Nat) : Prop := 0 < k ∧ ∃ b, data.val[k
 structure Ready (l : Link) (out : Output) (im : Image) (g at_ : Nat) (f : relocations.Fields) (data : Slice Std.U8) (n : Nat) (r : bald_coff_types.Reloc) (q : Fixup) (m : Meant) : Prop where
   /-- The symbol means something, so its fields are written from a plan. -/
   planned : ∃ plan, relocations.Decide.step f.decide r = ok (.Ok (.Apply plan))
-  known : ∀ symbol target, bald_pe_resolve_target.resolve_target f.decide.object symbol r.symbol f.decide.context f.decide.discarded_local = ok (.Ok target) →
+  known : ∀ symbol target, Row f.decide r symbol → bald_pe_resolve_target.resolve_target f.decide.object symbol r.symbol f.decide.context f.decide.discarded_local = ok (.Ok target) →
     PlanRun.Known target
   /-- GNU ld has rules of its own for SECTION and SECREL to a number. -/
   plain : f.inputs.opts.gnu = true → PlanRun.inSection r.rtype → ∀ symbol target,
-    bald_pe_resolve_target.resolve_target f.decide.object symbol r.symbol f.decide.context f.decide.discarded_local = ok (.Ok target) → PlanRun.Housed target
+    Row f.decide r symbol → bald_pe_resolve_target.resolve_target f.decide.object symbol r.symbol f.decide.context f.decide.discarded_local = ok (.Ok target) → PlanRun.Housed target
   /-- No thunk is needed, and no error turns into a success. -/
   direct : ∀ (site : Std.U64) (target : PlanRun.Target) place out, site.val = at_+r.virtual_address.val →
     bald_pe_relocation_routing.maybe_write_range_thunk {f.output with borrow := ()} f.inputs.prepared place r.rtype site target = ok (.Ok out) → out = (target.rva,PlanRun.fixed target)
@@ -139,7 +143,7 @@ def Stands (t : bald_pe_write_types.RelocTarget) (m : Meant) : Prop :=
   | .Absolute => m = .number t.rva.val
   | .Unresolved => False
 
-private theorem stands_goal (t : bald_pe_write_types.RelocTarget) (m : Meant) :
+theorem stands_goal (t : bald_pe_write_types.RelocTarget) (m : Meant) :
     Stands t m → t.rva.val = (match m with | .address v | .corrected v => v | .number n => n) ∧ PlanRun.fixed t = (m matches .number _) := by
   intro h
   obtain ⟨rva,kind⟩ := t
@@ -153,8 +157,8 @@ theorem ready_of {l : Link} {out : Output} {im : Image} {g at_ : Nat} {f : reloc
     (loaded : Loaded f) (planned : ∃ plan, relocations.Decide.step f.decide r = ok (.Ok (.Apply plan)))
     (kind : r.rtype.val = q.kind) (offset : r.virtual_address.val = q.offset) (addend : q.addend = 0) 
     (plain : f.inputs.opts.gnu = true → PlanRun.inSection r.rtype → ∀ symbol target,
-      bald_pe_resolve_target.resolve_target f.decide.object symbol r.symbol f.decide.context f.decide.discarded_local = ok (.Ok target) → PlanRun.Housed target)
-    (stands : ∀ symbol target, bald_pe_resolve_target.resolve_target f.decide.object symbol r.symbol f.decide.context f.decide.discarded_local = ok (.Ok target) →
+      Row f.decide r symbol → bald_pe_resolve_target.resolve_target f.decide.object symbol r.symbol f.decide.context f.decide.discarded_local = ok (.Ok target) → PlanRun.Housed target)
+    (stands : ∀ symbol target, Row f.decide r symbol → bald_pe_resolve_target.resolve_target f.decide.object symbol r.symbol f.decide.context f.decide.discarded_local = ok (.Ok target) →
       Stands target m ∧ target.rva.val < 2^32)
     (machine : (if f.machine.val = 0xaa64 then .arm64 else if f.machine.val = 0x14c then .i386 else .x64) = l.options.machine)
     (base : f.inputs.opts.image_base.val = out.view.base) (aligned : out.view.base % 4096 = 0) (low : out.view.base ≤ 2^61) (inside : at_+q.offset < 2^32)
@@ -170,8 +174,8 @@ theorem ready_of {l : Link} {out : Output} {im : Image} {g at_ : Nat} {f : reloc
       ∀ t old, Field.calls? out at_ ⟨q.offset,⟨.relative 4,.bytes 4 .signed⟩,t,q.addend,old,none,true⟩ = some 4) :
     Ready l out im g at_ f data n r q m where
   planned := planned
-  known := fun symbol target found => by
-    obtain ⟨stands,_⟩ := stands symbol target found
+  known := fun symbol target row found => by
+    obtain ⟨stands,_⟩ := stands symbol target row found
     intro no
     simp only [Stands,no] at stands
   plain := plain
@@ -179,11 +183,11 @@ theorem ready_of {l : Link} {out : Output} {im : Image} {g at_ : Nat} {f : reloc
   never := fun _ _ _ i _ _ _ _ known => FieldRefused.refused_no known (narrow.imp_right fun h file at_ moves out => h file i at_ moves out)
   absent := absent
   fits := fun index site plan _ here is => by
-    obtain ⟨_,symbol,target,_,_,found,made⟩ := step_plans loaded.without is
-    obtain ⟨stands,small⟩ := stands symbol target found
+    obtain ⟨symbol,target,row,found,made⟩ := step_plans loaded.without is
+    obtain ⟨stands,small⟩ := stands symbol target row found
     have known : PlanRun.Known target := by intro no; simp only [Stands,no] at stands
     obtain ⟨_,_,_,_,home,_⟩ := PlanRun.plan_run loaded.mapped known made
-    have plain := fun gnu kind => plain gnu kind _ _ found
+    have plain := fun gnu kind => plain gnu kind _ _ row found
     rw [← loaded.inputs] at plain
     obtain ⟨rfl,routed⟩ := PlanRun.kept (PlanRun.plan_run loaded.mapped known made) plain
     rw [ite_eq_right (by simp [routed]),loaded.inputs,loaded.machine] at home
@@ -229,8 +233,8 @@ theorem field_one {l : Link} {out : Output} {im : Image} {g at_ : Nat} {f : relo
     moves'.val.map (fun e => (e.1.val,e.2.val)) = moves.val.map (fun e => (e.1.val,e.2.val)) ++ needs l at_ q m ∧ file'.val.length = file.val.length ∧
     ∀ k, (∀ p n, l.span q = some (p,n) → k < p ∨ p+n ≤ k) → file'.val[k]? = file.val[k]? := by
   obtain ⟨plan,is⟩ := ready.planned
-  obtain ⟨_,symbol,target,_,_,found,planned⟩ := step_plans loaded.without is
-  have known := ready.known _ _ found
+  obtain ⟨symbol,target,row,found,planned⟩ := step_plans loaded.without is
+  have known := ready.known _ _ row found
   obtain ⟨laid,near,for_⟩ := ready.fits index site plan count here is
   have decided := PlanRun.plan_run loaded.mapped known planned
   have base := let ⟨_,_,base,_,_,_⟩ := decided; base
@@ -249,7 +253,7 @@ theorem field_one {l : Link} {out : Output} {im : Image} {g at_ : Nat} {f : relo
   have direct := ready.direct
   have never := ready.never index site
   have absent := ready.absent
-  have plain := fun gnu kind => ready.plain gnu kind _ _ found
+  have plain := fun gnu kind => ready.plain gnu kind _ _ row found
   clear ready
   rw [← inputs] at run never dialect direct plain
   rw [← machine] at run
