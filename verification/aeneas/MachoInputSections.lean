@@ -2,7 +2,7 @@ import MachoInputNames
 import MachoInputCommands
 
 /-! Sections and their relocation records. -/
-open Aeneas Aeneas.Std Result bald_macho_atom_cut bald_macho_input LinkBytes ParseRun ControlFlow
+open Aeneas Aeneas.Std Result bald_macho_atoms bald_macho_atom_cut bald_macho_input LinkBytes ParseRun ControlFlow
 open Stub (field unsigned)
 open bald_macho_object_checks (natural_alignment)
 open bald_macho_types (Section64 RelocationInfo)
@@ -163,6 +163,7 @@ structure Pushed (d : List Std.U8) (sc : Section64) (s : MachoSection) : Prop wh
     else if sc.flags.val % 256 = 0xe then max sc.align.val 4 else sc.align.val
   extras : s.extras = none
   relocs : named sc.segname.val = "__DWARF" ∧ s.relocs.val = [] ∨ Records d sc.reloff.val sc.nreloc.val s.relocs.val
+  names : (∃ b, Padded b s.segname.val) ∧ ∃ b, Padded b s.sectname.val
 
 private theorem max_is (a b : Std.U32) : (core.cmp.impls.OrdU32.max a b).val = max a.val b.val := by
   simp
@@ -184,7 +185,7 @@ theorem align_ok {sc : Section64} {a : Std.U32} (h : natural_alignment sc = ok a
     have c : ¬ (sc.flags &&& bald_macho_types.SECTION_TYPE).val = 0xe := fun e => c (UScalar.eq_of_val_eq (by rw [e]; rfl))
     rw [ite_eq_right a,ite_eq_right b,ite_eq_right c]
 
-private theorem same_bytes (a b : Std.Array Std.U8 16#usize) : core.array.equality.PartialEqArray.eq core.cmp.PartialEqU8 a b = ok (decide (a.val = b.val)) := by
+theorem same_bytes (a b : Std.Array Std.U8 16#usize) : core.array.equality.PartialEqArray.eq core.cmp.PartialEqU8 a b = ok (decide (a.val = b.val)) := by
   have all : ∀ x y : List Std.U8, x.length = y.length →
       List.allM (fun (p : Std.U8 × Std.U8) => do let c ← core.cmp.PartialEqU8.ne p.1 p.2; ok (!c)) (List.zip x y) = ok (decide (x = y)) := by
     intro x
@@ -282,7 +283,7 @@ theorem section_pushed (pods : Pods σ) {nm : Str} {d : Slice Std.U8} {sc : Sect
       simpa [alloc.vec.Vec.is_empty,no_values,eq_comm] using empty
     subst this
     simpa [eq_comm] using extras
-  exact ⟨name_kept seg,name_kept sect,rfl,rfl,rfl,rfl,by scalar_tac,align_ok align,none_,relocs_⟩
+  exact ⟨name_kept seg,name_kept sect,rfl,rfl,rfl,rfl,by scalar_tac,align_ok align,none_,relocs_,⟨_,field_padded seg⟩,⟨_,field_padded sect⟩⟩
 
 #print axioms section_pushed
 

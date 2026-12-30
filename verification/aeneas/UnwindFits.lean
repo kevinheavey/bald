@@ -63,8 +63,8 @@ structure Alike (l : Link) (x : Seen) (im : Image) (f g : Function) : Prop where
     | some r, some q => ∀ a, l.Cell x im q a → l.Cell x im r a
     | _, _ => False
 
-/-- **What the steps before have to give.** Reading owes `records` and `has`, layout `apart`, `rooms` and the places, and the writer of `__eh_frame` the rest. -/
-structure Fits (σ : Type) [Foreign σ] (l : Link) (x : Seen) (im : Image) (frames : List MachoLink.Runtime.Frames.Record) (inputs : UnwindInfoInputs) : Prop where
+/-- **What the steps before have to give.** Reading owes `records` and `has`, layout `apart`, `rooms` and the places. -/
+structure Suits (σ : Type) [Foreign σ] (l : Link) (x : Seen) (im : Image) (inputs : UnwindInfoInputs) : Prop where
   arch : dwarf inputs.arch = MachoLink.dwarfMode l.job.arch ∧ isX64 inputs.arch = (l.job.arch == .x64)
   /-- Each personality function has a number of its own, below their count. -/
   numbers : inputs.personality_indices.entries.Pairwise fun a b => a.2 ≠ b.2
@@ -74,14 +74,18 @@ structure Fits (σ : Type) [Foreign σ] (l : Link) (x : Seen) (im : Image) (fram
   /-- A function that does not need its record in `__eh_frame` has such a compact one, perhaps that of an equal function. -/
   has : ∀ f ∈ l.pieces.functions, f.length ≠ 0 → ∀ start ∈ im.spot (f.piece,f.offset), f.frame = none → ∃ o r, Lists inputs o r ∧ ¬ Drops inputs o r ∧
     ∀ self, IsFor self inputs o r.1 → ∀ t, inputs.base.val ≤ t → UnwindFields.Leads self (32*r.2) t → t = start
-  bare : ∀ f ∈ l.pieces.functions, f.length ≠ 0 → ∀ start ∈ im.spot (f.piece,f.offset), f.frame = none → f.encoding = 0 →
-    ∀ d ∈ inputs.fde_offsets.val, d.address.val ≠ start
   apart : ∀ f ∈ l.pieces.functions, f.length ≠ 0 → ∀ a ∈ im.spot (f.piece,f.offset), ∀ g ∈ l.pieces.functions, g.length ≠ 0 →
     ∀ b ∈ im.spot (g.piece,g.offset), a = b ∧ Alike l x im f g ∨ a+f.length ≤ b ∨ b+g.length ≤ a
   /-- No function starts in the room behind an atom that Bald keeps for later links. -/
   rooms : ∀ (atom : bald_macho_ids.AtomId) (w : Nat) (m : bald_macho_input.MachoObject) (s : bald_macho_input.MachoSection) (u : Std.U64),
     inputs.objects.val[UScalar.val atom.object]? = some m → m.sections.val[UScalar.val atom.section]? = some s → Went inputs.out_secs inputs.placements atom.object atom.section w →
     UnwindInfoInputs.room_end inputs atom = ok (some u) → ∀ f ∈ l.pieces.functions, f.length ≠ 0 → ∀ start ∈ im.spot (f.piece,f.offset), start < w+s.size.val ∨ u.val ≤ start
+
+/-- What the finished `__eh_frame` and Bald's list of its records have to be like besides. `UnwindImage` shows it of the section alone. -/
+structure Fits (σ : Type) [Foreign σ] (l : Link) (x : Seen) (im : Image) (frames : List MachoLink.Runtime.Frames.Record) (inputs : UnwindInfoInputs) : Prop
+    extends Suits σ l x im inputs where
+  bare : ∀ f ∈ l.pieces.functions, f.length ≠ 0 → ∀ start ∈ im.spot (f.piece,f.offset), f.frame = none → f.encoding = 0 →
+    ∀ d ∈ inputs.fde_offsets.val, d.address.val ≠ start
   /-- A record of `__eh_frame` with code in the image is about a function of the link. -/
   framed : ∀ d ∈ inputs.fde_offsets.val, ∀ a ∈ spotOf inputs d, ∃ f ∈ l.pieces.functions, f.length = d.length.val ∧ im.spot (f.piece,f.offset) = some d.address.val
   /-- A function that needs its record in `__eh_frame` has one there, which the unwinder finds by its offset, or by reading all if that is too large. -/
@@ -303,8 +307,8 @@ theorem answers {l : Link} {x : Seen} {im : Image} {frames : List MachoLink.Runt
             exact (found t (by omega) leads').elim
   frame := fits.frame
 
-/-- **The unwinder finds the record of each function in an image by Bald.** The stage `Unwinding` of the claim, given what the steps before it owe. -/
-theorem unwinding {par : bald_par.Par} {l : Link} {x : Seen} {im : Image} {b : ByteArray} {h : MachoLink.Runtime.Header} {t : MachoLink.Runtime.Tables} {inputs : UnwindInfoInputs}
+/-- The stage `Unwinding` of the claim, given what the steps before it owe. `UnwindImage` replaces what this asks of Bald's list of frames. -/
+theorem from_fits {par : bald_par.Par} {l : Link} {x : Seen} {im : Image} {b : ByteArray} {h : MachoLink.Runtime.Header} {t : MachoLink.Runtime.Tables} {inputs : UnwindInfoInputs}
     {blob : alloc.vec.Vec Std.U8} (run : unwind_info (σ := σ) par inputs = ok (.Ok blob)) (sound : Sound inputs) (wide : ∀ o r, Lists inputs o r → 32*r.2+32 ≤ Std.Usize.max)
     (read : MachoLink.Runtime.Tables.read b h = .ok t) (arch : h.arch = l.job.arch) (base : h.base = inputs.base.val) (reported : t.Reported x.rows.toList)
     (stored : UnwindBytes.raw blob.val ≠ [] → ∃ s place, h.section? "__TEXT" "__unwind_info" = .ok (some s) ∧ MachoLink.Runtime.Table.read b s = .ok place ∧
@@ -312,5 +316,4 @@ theorem unwinding {par : bald_par.Par} {l : Link} {x : Seen} {im : Image} {b : B
     {kept : Nat → Prop} (keeps : l.Keeps kept) (all : ∀ i, (im.at i).isSome = true ↔ kept i) (fits : Fits σ l x im t.frames inputs) : l.Unwinding x im :=
   UnwindStage.from_answers run sound read arch base reported stored keeps all (answers wide fits)
 
-#print axioms unwinding
 end UnwindFits

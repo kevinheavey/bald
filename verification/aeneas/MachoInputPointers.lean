@@ -1,7 +1,7 @@
 import MachoInputFound
 
 /-! The sections of pointers of a whole object. -/
-open Aeneas Aeneas.Std Result bald_macho_atom_cut bald_macho_input LinkBytes ParseRun ControlFlow
+open Aeneas Aeneas.Std Result bald_macho_atoms bald_macho_atom_cut bald_macho_input LinkBytes ParseRun ControlFlow
 open bald_macho_types (RelocationInfo)
 open bald_macho_indirect_slots (Object)
 namespace MachoInput

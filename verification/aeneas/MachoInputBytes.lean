@@ -1,10 +1,10 @@
 import ParseLoops
 import LinkFields
-import MachoAtomCut
+import MachoAtoms
 import MachoLinkBaldFile
 
 /-! What Bald's reader of Mach-O objects takes from the file: numbers, records and parts of it, as the Lean linker reads them. -/
-open Aeneas Aeneas.Std Result bald_macho_atom_cut bald_macho_input LinkBytes ParseRun
+open Aeneas Aeneas.Std Result bald_macho_atoms bald_macho_atom_cut bald_macho_input LinkBytes ParseRun
 open Stub (field unsigned)
 namespace MachoInput
 variable {σ : Type} [Foreign σ] [Calls σ]

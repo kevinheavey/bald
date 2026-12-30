@@ -1,7 +1,7 @@
 import MachoCutLoops
 
 /-! Finding the piece of a section that has a given offset. -/
-open Aeneas Aeneas.Std Result bald_macho_atom_cut ParseRun
+open Aeneas Aeneas.Std Result bald_macho_atoms bald_macho_atom_cut ParseRun
 open MachoLink.Bald (Follow Around)
 namespace MachoCut
 set_option linter.unusedTactic false

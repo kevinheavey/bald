@@ -2918,9 +2918,10 @@ and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations
   symbols of an object are the ones that the Lean linker reads ([what differs](macho-link-claim.md#reading-objects)). The proofs read a successful run backwards
   ([ParseRun](../verification/aeneas/ParseRun.lean)): each step of the Rust has succeeded and so has each step of the Lean linker, so refusals need no theorem.
   Aeneas took too long for the whole parser in one function. Now each load command and each check has its own, which made parsing 0.4 % cheaper.
-- [MachoCutWhole](../verification/aeneas/MachoCutWhole.lean), from `bald-macho-atom-cut`: for any proposed offsets, the pieces that Bald cuts the sections of an object into are
-  [runs of the Lean linker's](macho-link-claim.md#cutting-sections-into-pieces) (`read_cut_ok`). Each step has a module: `order` and `number` (MachoCutNumber), `protect`, `retarget`,
-  the two ways to give out relocations (MachoCutShare), `rebuild` and `place_symbols`. [MachoCutLoops](../verification/aeneas/MachoCutLoops.lean) has the general lemmas about loops over
+- [MachoCutSplit](../verification/aeneas/MachoCutSplit.lean), from `bald-macho-atoms` and `bald-macho-atom-cut`: the pieces that Bald cuts the sections of an object into are
+  [runs of the Lean linker's](macho-link-claim.md#cutting-sections-into-pieces) (`read_split_ok`). For the cutting (`cut_ok` in MachoCutWhole) the offsets don't matter, and each step
+  has a module: `order` and `number` (MachoCutNumber), `protect`, `retarget`, the two ways to give out relocations (MachoCutShare), `rebuild` and `place_symbols`. For the offsets, there is one
+  about records (MachoCutRecords) and one about symbols (MachoCutSymbols). [MachoCutLoops](../verification/aeneas/MachoCutLoops.lean) has the general lemmas about loops over
   `iter_mut` (`Walked`). `number` stops at 2^24 pieces, so no theorem needs an assumption about their number.
 - [MachoFatChoice](../verification/aeneas/MachoFatChoice.lean), from `bald-macho-fat`: which slice of a
   universal file a link takes, for any number of slices that lie in the file. The reference reads
@@ -3014,7 +3015,9 @@ and memory of the [PE reference](link-pe.md), whose loader then reads what Bald 
 - [ImportPlanned](../verification/aeneas/ImportPlanned.lean) adds the planner (`planned_reads`): for a list of needed imports, the loader finds these and
   nothing else, each from its DLL, whose name may have other case, and each in the slot that the plan says. `aligned_reads` says the same after the table joined
   `.rdata` and moved a little to stay aligned (`align_tables`). They assume that names have no zero byte, that no symbol is listed twice, and that the
-  image ends below 2 GiB. Tables that go between those of an import library of the older kind (`plan_mixed`), and detached address tables for ARM64EC, are not covered.
+  image ends below 2 GiB. Detached address tables for ARM64EC are not covered.
+  [ImportMixed](../verification/aeneas/ImportMixed.lean) proves the same for a table that has the rows of MinGW's older import libraries (`mixed_reads`): the loader reads those and goes on
+  to Bald's (`behind`), and what is outside Bald's parts stays. It assumes that Bald's rows end before its slots, and those before the rest.
   `planned_grants` in [ImportGranted](../verification/aeneas/ImportGranted.lean) says it in the words of [the PE claim](pe-link-claim.md#stages).
 - [PeImportKey](../verification/aeneas/PeImportKey.lean): what Bald sorts the pieces of MinGW's older import libraries by. Between two pieces of a DLL are only pieces of
   the same one, by role: the front, the imports, then the end (`together`). It assumes that no name has a zero byte. The sorts that use the key are not covered.
@@ -3209,9 +3212,12 @@ within the end of the code.
 
 The entries themselves, from `bald-macho-unwind-write`. These theorems are about any link that Bald accepts:
 
-- [UnwindFits](../verification/aeneas/UnwindFits.lean): the unwinder finds the record of each function in the finished image, as the stage `Unwinding` of
-  [the claim](macho-link-claim.md#unwinding) asks (`unwinding`). `Fits` is what the steps before owe: where sections and cells are, what the compact records of the
-  objects say, and the records of the finished `__eh_frame`. It holds on [real links](macho-link-claim.md#unwinding).
+- [UnwindImage](../verification/aeneas/UnwindImage.lean): the unwinder finds the record of each function in the finished image, as the stage `Unwinding` of
+  [the claim](macho-link-claim.md#unwinding) asks (`unwinding`). The steps before owe where sections and cells are and what the compact records of the
+  objects say (`Suits`, in [UnwindFits](../verification/aeneas/UnwindFits.lean)), and the records of the finished `__eh_frame` (`Framed`). Both hold on [real links](macho-link-claim.md#unwinding).
+- [UnwindListed](../verification/aeneas/UnwindListed.lean): `frames` returns one record of `__eh_frame` for each address of a function, with its offset and length,
+  if the reference can read the section, and each object's part by itself. For one part, [UnwindFrames](../verification/aeneas/UnwindFrames.lean) shows that
+  `fde_offsets` lists what the reference reads there. [UnwindCommon](../verification/aeneas/UnwindCommon.lean) does the CIEs.
 - [UnwindWhole](../verification/aeneas/UnwindWhole.lean): `unwind_info` returns a table in which a lookup finds each function's own entry: that of its compact record,
   or else one that leads to its record in `__eh_frame` (`whole_run`). An entry without any rules only stands if there is neither.
 - [UnwindFields](../verification/aeneas/UnwindFields.lean) and [UnwindPerson](../verification/aeneas/UnwindPerson.lean): the function, exception table and

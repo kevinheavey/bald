@@ -12,9 +12,10 @@ structure Cells (R I A H N : Nat → Nat) (n size : Nat) : Prop where
   addresses : Monotone A
   hints : Monotone H
   names : Monotone N
-  first : R (n+1) ≤ I 0
-  second : I n ≤ A 0
-  third : A n ≤ H 0
+  first : R (n+1) ≤ I 0 ∧ R (n+1) ≤ A 0
+  /-- The address tables can also be before the lookup tables. -/
+  second : I n ≤ A 0 ∨ A n ≤ I 0
+  third : A n ≤ H 0 ∧ I n ≤ H 0
   fourth : H n ≤ N 0
   last : N n ≤ size
 

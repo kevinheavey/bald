@@ -2,7 +2,7 @@ import MachoCutNames
 import CollectOnce
 
 /-! Each piece of a section gets the relocations in its range, in their order. -/
-open Aeneas Aeneas.Std Result bald_macho_atom_cut bald_macho_input ParseRun ControlFlow
+open Aeneas Aeneas.Std Result bald_macho_atoms bald_macho_atom_cut bald_macho_input ParseRun ControlFlow
 open MachoInput (recordOf)
 open MachoLink.Bald (Follow)
 open bald_macho_types (RelocationInfo)

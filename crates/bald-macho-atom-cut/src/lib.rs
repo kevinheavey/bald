@@ -51,10 +51,11 @@ pub fn cut(obj: &mut MachoObject<'_>, mut old: Vec<MachoSection>, keep_whole: &[
     // still the ones they were written against.
     // A section has 32 bits for the place of its contents.
     let numbered = if obj.data.len() <= u32::MAX as usize { number(&old, keep_whole, &cuts) } else { None };
-    let Some((pieces, count)) = numbered else {
+    let Some(numbered) = numbered else {
         obj.sections = old;
         return;
     };
+    let (pieces, count) = numbered;
     // Per old section, the piece that the last search found.
     let mut near = vec![0; old.len()];
     // Repoint section-based relocations at the piece they actually mean.
@@ -275,7 +276,8 @@ fn with_symbolnum(r_info: u32, value: u32) -> u32 {
 /// The new sections, one for each piece.
 fn rebuild(old: Vec<MachoSection>, pieces: &[Vec<Piece>], count: usize) -> Vec<MachoSection> {
     let mut new_secs: Vec<MachoSection> = Vec::with_capacity(count);
-    for (si, sec) in old.into_iter().enumerate() {
+    for next in old.into_iter().enumerate() {
+        let (si, sec) = next;
         if pieces[si].len() == 1 {
             new_secs.push(sec);
             continue;

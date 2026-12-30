@@ -1,7 +1,7 @@
 import MachoCutFind
 
 /-! The pieces of every section, and their numbers. -/
-open Aeneas Aeneas.Std Result bald_macho_atom_cut bald_macho_input ParseRun ControlFlow
+open Aeneas Aeneas.Std Result bald_macho_atoms bald_macho_atom_cut bald_macho_input ParseRun ControlFlow
 open MachoLink.Bald (Follow)
 namespace MachoCut
 variable {σ : Type} [Foreign σ] [Calls σ]

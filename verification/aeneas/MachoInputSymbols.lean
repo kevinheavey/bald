@@ -1,7 +1,7 @@
 import MachoInputSections
 
 /-! The symbol table. -/
-open Aeneas Aeneas.Std Result bald_macho_atom_cut bald_macho_input LinkBytes ParseRun ControlFlow
+open Aeneas Aeneas.Std Result bald_macho_atoms bald_macho_atom_cut bald_macho_input LinkBytes ParseRun ControlFlow
 open Stub (field unsigned)
 open bald_macho_object_checks
 open bald_macho_types (Nlist64 SymtabCommand)

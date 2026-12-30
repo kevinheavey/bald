@@ -1,9 +1,9 @@
 import LinkFields
-import MachoAtomCut
+import MachoAtoms
 import MachoLinkReadObject
 
 /-! A small object that Bald's reader and the Lean linker's take apart. -/
-open Aeneas Aeneas.Std Result bald_macho_atom_cut bald_macho_input bald_macho_types
+open Aeneas Aeneas.Std Result bald_macho_atoms bald_macho_atom_cut bald_macho_input bald_macho_types
 namespace MachoInputCases
 
 /-! ## The functions that the translation leaves open
@@ -200,5 +200,46 @@ def CutWhole := pieces.map named_
 def CutNames := distance.map named_
 def CutProtect := distance.map places
 def CutPlace : Option (List Nat) := pieces.map fun o => o.sym_sect.val.map fun p => UScalar.val p
+
+/-! ## Where to cut
+
+A function with a weak symbol, one with a second entry, numbers, strings and string objects, and two sections that are never cut. Each section has symbols that must not cut it. -/
+
+def name16 (s : String) : bald_macho_section_name.SectionName := .make 16#usize ((List.range 16).map fun i => ⟨BitVec.ofNat _ ((named s 16)[i]?.getD 0)⟩) (by simp)
+
+def titled (own part : String) (s : MachoSection) : MachoSection := { s with segname := name16 own, sectname := name16 part }
+
+/-- The offset and the size of each piece after a link that proposes cuts as `narrow` says. -/
+def split (narrow : Option offsets.Narrow) : Option (List (Nat × Nat)) :=
+  let sections := [titled "__TEXT" "__text" (part_ 0 32 0 0x80000400 []),titled "__TEXT" "__literal8" (part_ 32 24 32 4 []),{ titled "__TEXT" "__cstring" (part_ 56 8 56 2 []) with align_pow2 := 0#u32 },
+    titled "__DATA" "__cfstring" (part_ 64 96 64 0 []),titled "__LD" "__compact_unwind" (part_ 160 32 160 0 []),titled "__TEXT" "__eh_frame" (part_ 192 16 192 0 [])]
+  -- Section, address, other bits of the type, description.
+  let symbols : List (Nat × Nat × Nat × Nat) := [(1,0,1,0x80),(1,8,1,0x200),(1,16,1,0),(1,24,0,0),(2,36,1,0x80),(2,40,1,0x80),(3,57,1,0x80),(3,59,1,0x80),(4,72,1,0),(4,128,1,0x80),(5,176,1,0),(6,200,1,0)]
+  match run with
+  | .error _ => none
+  | .ok o =>
+    let o := { o with
+      cputype := 0x0100000c#i32, data := slice ((zeros 56 ++ [97,98,0,99,0,100,101,0] ++ zeros 144).map fun v => ⟨BitVec.ofNat _ v⟩), sections := vec sections
+      symbols := vec (symbols.map fun (sect,value,type,desc) => ⟨0#u32,⟨BitVec.ofNat _ (0xe+type)⟩,⟨BitVec.ofNat _ sect⟩,⟨BitVec.ofNat _ desc⟩,⟨BitVec.ofNat _ value⟩⟩)
+      sym_name_starts := slice (symbols.map fun _ => 95#u8)
+      sym_sect := vec (symbols.map fun (sect,_) => ⟨BitVec.ofNat _ (sect-1)⟩) }
+    match (split_object false o narrow).match with
+    | .ok o => some (o.sections.val.map fun s => (s.offset.val,s.size.val))
+    | _ => none
+
+/-- As for `-dead_strip`. -/
+def SplitNumber := split none
+def SplitString := split none
+def SplitObjects := split none
+def SplitAlternate := split none
+def SplitInner := split none
+def SplitUnwind := split none
+def SplitKept := split none
+/-- Only around weak functions. -/
+def SplitWeak := split (some (.Functions false))
+/-- Also around the literals that are marked. -/
+def marked : Option (List (Nat × Nat)) := split (some (.WithLiterals false (some (vec [vec [],vec [false,true,false],vec [false,true,false],vec [],vec [],vec []]).slice)))
+def SplitMarked := marked
+def SplitShared := marked
 
 end MachoInputCases

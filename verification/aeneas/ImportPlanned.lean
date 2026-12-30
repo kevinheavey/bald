@@ -136,25 +136,25 @@ theorem sound {gs : List Library} {needed : List Needed} (named : Named gs) (ful
     obtain ⟨c,hc,is⟩ := List.mem_map.mp this
     exact (good.libraries n hn).2 c hc (by split at is <;> omega)
 
-private theorem width_ok {entry : Std.U64} {width : ThunkWidth} (ran : ThunkWidth.checked entry = ok (.Ok width)) :
+theorem width_ok {entry : Std.U64} {width : ThunkWidth} (ran : ThunkWidth.checked entry = ok (.Ok width)) :
     (entry.val = 4 ∧ width = .Pe32) ∨ (entry.val = 8 ∧ width = .Pe32Plus) := by
   unfold ThunkWidth.checked at ran
   split at ran <;> cases same ran
   · exact .inl ⟨rfl,rfl⟩
   · exact .inr ⟨rfl,rfl⟩
 
-private theorem wide {t : Idata} {w entry : Std.U64} (run : Idata.entry_width t = ok w) (is : (entry.val = 4 ∧ t.entry = .Pe32) ∨ (entry.val = 8 ∧ t.entry = .Pe32Plus)) :
+theorem wide {t : Idata} {w entry : Std.U64} (run : Idata.entry_width t = ok w) (is : (entry.val = 4 ∧ t.entry = .Pe32) ∨ (entry.val = 8 ∧ t.entry = .Pe32Plus)) :
     w.val = entry.val := by
   unfold Idata.entry_width at run
   rcases is with ⟨e,is⟩ | ⟨e,is⟩ <;> rw [is] at run <;> cases same run <;> exact e.symm
 
 /-- What a planned table at `rva` has to be for its writer. -/
-theorem placed {size ilt iat w : Nat} {gs : List Library} {t : Idata} {rva : Nat} (h : Arranged 0 size ilt iat w gs t) (clean : ∀ g ∈ gs, Clean g.1.val)
-    (names : ∀ n ∈ all gs, n.by_ordinal = false → Clean n.name.bytes.val) (rows : 20*gs.length+20 ≤ ilt) (addresses : ilt+room w gs ≤ iat)
-    (above : 0 < rva) (below : rva+t.size.val < 2^31) :
+theorem placed {dir_ size ilt iat w : Nat} {gs : List Library} {t : Idata} {rva : Nat} (h : Arranged dir_ size ilt iat w gs t) (clean : ∀ g ∈ gs, Clean g.1.val)
+    (names : ∀ n ∈ all gs, n.by_ordinal = false → Clean n.name.bytes.val) (rows : dir_+(20*gs.length+20) ≤ ilt ∧ dir_+(20*gs.length+20) ≤ iat)
+    (addresses : ilt+room w gs ≤ iat ∨ iat+room w gs ≤ ilt) (above : 0 < rva) (below : rva+t.size.val < 2^31) :
     ImportTable.Placed t.size.val t.size.val w rva rva t ∧ (ImportTable.table w rva rva t).Pairwise Clear := by
   obtain ⟨apart,inside⟩ := table_clear h rows addresses rva rva
-  have origin {k : Nat} {d : DllPlan} (at_ : t.dlls.val[k]? = some d) : ∃ g : Library, gs[k]? = some g ∧ ImportPlaces.Placed 0 ilt iat w gs k g d := by
+  have origin {k : Nat} {d : DllPlan} (at_ : t.dlls.val[k]? = some d) : ∃ g : Library, gs[k]? = some g ∧ ImportPlaces.Placed dir_ ilt iat w gs k g d := by
     have lt : k < gs.length := h.count ▸ (List.getElem?_eq_some_iff.mp at_).1
     obtain ⟨e,there,fits⟩ := h.placed k _ (List.getElem?_eq_getElem lt)
     cases at_.symm.trans there
@@ -234,7 +234,7 @@ theorem loads {needed : List Needed} {t : Idata} {machine : PeLink.Machine} {rva
     (good : Good needed) (above : 0 < rva.val) (below : rva.val+t.size.val < 2^31) : Loads machine needed rva t := by
   obtain ⟨size,ilt,iat,gs,named,full,perm,rows,before,addresses,arranged⟩ := plan_
   obtain ⟨_,clean⟩ := sound named full perm good
-  obtain ⟨placed_,apart⟩ := placed arranged clean (fun n mem => (good.names n (perm.mem_iff.mp mem)).2) (by omega) addresses above below
+  obtain ⟨placed_,apart⟩ := placed arranged clean (fun n mem => (good.names n (perm.mem_iff.mp mem)).2) (by omega) (.inl addresses) above below
   obtain ⟨buf,run,len,reads⟩ := write_reads t rva machine fit placed_ apart
   refine ⟨buf,run,len,fun m holds => ?_⟩
   have read := reads m holds

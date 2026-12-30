@@ -273,4 +273,56 @@ def UnwindStop : Option Nat := match (UnwindEntry.with_end ⟨4#u32,1#u32,none�
   | _ => none
 end
 
+section
+open bald_macho_unwind
+def many {T : Type} (l : List T) : Slice T := if h : l.length ≤ Std.Usize.max then .from l h else .from [] (by simp)
+def data (l : List Nat) : Slice Std.U8 := many (l.map fun n => ⟨BitVec.ofNat 8 n⟩)
+
+/-- A CIE after its version, with these letters. -/
+def encoding (version : Nat) (letters rest : List Nat) : Option Nat := match (fde_encoding (data ([version] ++ letters ++ [0] ++ rest))).match with
+  | .ok (some e) => some e.val
+  | _ => none
+
+/-- `zR` with a code alignment factor of two bytes. -/
+def FrameFactor := encoding 1 [122,82] [128,1,120,16,1,27]
+/-- `zPR`: the pointer to the personality function comes first. -/
+def FramePerson := encoding 1 [122,80,82] [1,120,16,6,155,0,0,0,0,27]
+/-- Version 3 can have a register of two bytes. -/
+def FrameRegister := encoding 3 [122,82] [1,120,144,1,1,27]
+
+def cie : List Nat := [12,0,0,0, 0,0,0,0, 1,0,1,120,16,0,0,0]
+/-- A function at address 5 with 3 bytes. Its CIE lies `back` bytes before its second word. -/
+def fdeOf (back : Nat) : List Nat := [20,0,0,0, back,0,0,0, 5,0,0,0,0,0,0,0, 3,0,0,0,0,0,0,0]
+def triples (v : List Fde) : List (Nat × Nat × Nat) := v.map fun f => (f.address.val,f.offset.val,f.length.val)
+def scan (l : List Nat) (start : Std.Usize) : Option (List (Nat × Nat × Nat)) := match (fde_offsets (data l) 0#u64 start).match with
+  | .ok v => some (triples v.val)
+  | _ => none
+
+/-- A section can start with zeros. -/
+def FrameZeros := scan ([0,0,0,0] ++ cie ++ fdeOf 20) 0#usize
+def FrameFrom := scan (cie ++ fdeOf 20) 100#usize
+/-- Another CIE, with other pointers, stands between the first and its function. -/
+def FrameOlder := scan (cie ++ [16,0,0,0, 0,0,0,0, 1,122,82,0,1,120,16,1,27,0,0,0] ++ fdeOf 40) 0#usize
+
+/-- Four records at three addresses. -/
+def FrameOnce : Option (List (Nat × Nat × Nat)) :=
+  let fdes := [(1,8,4),(5,12,4),(5,16,4),(9,20,4)].map fun (a,o,n) => (⟨⟨BitVec.ofNat 64 a⟩,⟨BitVec.ofNat 32 o⟩,⟨BitVec.ofNat 64 n⟩⟩ : Fde)
+  match (one_of_each (many fdes)).match with
+  | .ok (n,s) => some (triples (s.val.take n.val))
+  | _ => none
+
+/-- Parts that are not in the order of the section. -/
+def FrameOrder : Option (List Nat) :=
+  let part (p : Std.U64) : bald_macho_ids.AtomId × Std.U64 := (⟨0#u32,0#u32⟩,p)
+  match (part_starts ⟨"","",0#u32,0#u32,⟨16#u64,0#u64⟩,0#u64,0#u32,false,0#u32,0#u32,⟨many [part 8#u64,part 4#u64]⟩⟩ 16#usize).match with
+  | .ok v => some (v.val.map (·.val))
+  | _ => none
+
+/-- The first of three parts. -/
+def FramePart : Option (List (Nat × Nat × Nat)) :=
+  match (part_frames (data (cie ++ fdeOf 20 ++ cie ++ fdeOf 20)) 0#u64 (many [0#usize,40#usize,80#usize]) 0#usize).match with
+  | .ok v => some (triples v.val)
+  | _ => none
+end
+
 end MachoUnwindCases

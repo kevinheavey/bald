@@ -2,7 +2,7 @@ import MachoInputHeld
 import CollectOnce
 
 /-! **Bald's record of an object stands for the Lean linker's.** -/
-open Aeneas Aeneas.Std Result bald_macho_atom_cut bald_macho_input LinkBytes ParseRun ControlFlow
+open Aeneas Aeneas.Std Result bald_macho_atoms bald_macho_atom_cut bald_macho_input LinkBytes ParseRun ControlFlow
 open Stub (field unsigned)
 open bald_macho_types (Nlist64 RelocationInfo Section64 MachHeader64)
 open MachoLink.Bald (Held SameSection joined debug)

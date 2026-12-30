@@ -303,7 +303,7 @@ theorem disjoint {rs : List Record} (h : apart (sorted rs) = true) : Disjoint rs
   · rfl
   · have := order j i hj hi gt; omega
 
-private theorem dropWhile_at {hint : Nat} : ∀ (rs : List Record) (i : Nat) (lt : i < rs.length),
+theorem dropWhile_at {hint : Nat} : ∀ (rs : List Record) (i : Nat) (lt : i < rs.length),
     (rs.map (·.offset)).Pairwise (· < ·) → rs[i].offset = hint →
     rs.dropWhile (fun r => decide (r.offset < hint)) = rs[i] :: rs.drop (i+1)
   | r :: rs, 0, _, _, eq => by

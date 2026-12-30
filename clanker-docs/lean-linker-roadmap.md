@@ -3836,7 +3836,8 @@ random DLLs test them.
 
 1. Which definitions `--export-all-symbols` exports (`add_all_symbols`, and the filter in `bald-pe-auto-export`), `--kill-at`, and the decorated names of targets (`stdcall_names`, `decorate_targets` in `bald-pe-write-exports`).
 2. What `imported` takes from the layout: the bytes of tables and code are at the addresses that they were made for.
-3. Import libraries of the older kind: that Bald puts the pieces of a DLL next to each other (`Pieces`, with stream 147), and the rows that it adds between them (`plan_mixed`).
+3. Import libraries of the older kind: that Bald puts the pieces of a DLL next to each other (`Pieces`, with stream 147). The rows that it adds behind them are proved
+   ([ImportMixed](../verification/aeneas/ImportMixed.lean)), but not the code that makes room for them (`merge_traditional_imports`).
    Proved: the key that Bald sorts them by keeps a DLL's pieces together, the front first and the end last ([PeImportKey](../verification/aeneas/PeImportKey.lean)), and pieces that
    follow each other give each entry and its slot the same index ([PeLinkRuns](../verification/PeLinkRuns.lean)). Open: which role and DLL an object has, and the two sorts
    themselves (`order` and `short_names` in `bald-pe-section-order`).
@@ -3956,11 +3957,10 @@ Stages `Tabled`, `Excepted` and `Resourced` of [the PE claim](pe-link-claim.md#s
 
 The other stages take for granted that Bald's records say what is in the command line and the files. This proves it.
 
-**Proved:** what Bald reads from an object stands for what the Lean linker reads: [sections, relocations and symbols](macho-link-claim.md#reading-objects) (`parse_ok`). Wherever Bald
-[cuts a section](macho-link-claim.md#cutting-sections-into-pieces), the pieces keep their contents, fixups and symbols (`read_cut_ok`).
+**Proved:** what Bald reads from an object stands for what the Lean linker reads: [sections, relocations and symbols](macho-link-claim.md#reading-objects) (`parse_ok`). Bald
+[cuts sections](macho-link-claim.md#cutting-sections-into-pieces) only where the Lean linker does, and the pieces keep their contents, fixups and symbols (`read_split_ok`).
 
-**Next:** the offsets that `bald_macho_atoms` proposes are where the Lean linker cuts (`ObjectFile.divide`). Then the rest of an object (hints, linker options, data in code and platforms), archives,
-dylibs and `.tbd` stubs, and the options, with those that objects ask for (`LC_LINKER_OPTION`).
+**Next:** the rest of an object (hints, linker options, data in code and platforms), archives, dylibs and `.tbd` stubs, and the options, with those that objects ask for (`LC_LINKER_OPTION`).
 
 **Done when** Bald's records of each input agree with the Lean linker's, for every file and command that both accept.
 
@@ -3995,15 +3995,15 @@ Stages `Pointers`, `Exports` and `Starting` of [the Mach-O claim](macho-link-cla
 
 ## Stream 153: Mach-O unwinding
 
-Stage `Unwinding` of [the Mach-O claim](macho-link-claim.md#stages). [The table of stream 141](#stream-141-the-claim-for-mach-o) says what is taken as given. The crates are `bald-macho-unwind-write` and `bald-macho-unwind-table`.
+Stage `Unwinding` of [the Mach-O claim](macho-link-claim.md#stages). [The table of stream 141](#stream-141-the-claim-for-mach-o) says what is taken as given. The crates are `bald-macho-unwind-write`, `bald-macho-unwind-table` and `bald-macho-unwind`.
 
-**Proved:** [the whole stage](macho-link-claim.md#unwinding) for the table that `unwind_info` returns (`UnwindFits.unwinding`), given `Fits`: what the objects' records say, where Bald put
-sections and cells, and what the finished `__eh_frame` has.
+**Proved:** [the whole stage](macho-link-claim.md#unwinding) for the table that `unwind_info` returns (`UnwindImage.unwinding`), given what the objects' compact records say, where Bald put
+sections and cells, and what the finished `__eh_frame` has. Bald's list of the records in that section is proved (`UnwindListed.frames_run`).
 
 **Next:**
 
-1. Give the part of `Fits` about compact records from [what reading proves](macho-link-claim.md#reading-objects), `Selected.Fits` and `Assigned.Fits`.
-2. The records of `__eh_frame`: `fde_offsets` lists those in the file, and pruning and padding keep the ones that functions need.
+1. Give `Suits`, the part about compact records, from [what reading proves](macho-link-claim.md#reading-objects), `Selected.Fits` and `Assigned.Fits`.
+2. The records of `__eh_frame`: relocating, pruning and padding keep the ones that functions need (`Framed`), and each object's part can be read by itself (`Apart`).
 
 **Done when** the stage is proved about Bald, given what the table lists.
 

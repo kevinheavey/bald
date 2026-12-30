@@ -1,7 +1,7 @@
 import MachoInputBytes
 
 /-! The header and the load commands. -/
-open Aeneas Aeneas.Std Result bald_macho_atom_cut bald_macho_input LinkBytes ParseRun ControlFlow
+open Aeneas Aeneas.Std Result bald_macho_atoms bald_macho_atom_cut bald_macho_input LinkBytes ParseRun ControlFlow
 open Stub (field unsigned)
 open MachoLink.Read (readHeader readCommands Command)
 namespace MachoInput

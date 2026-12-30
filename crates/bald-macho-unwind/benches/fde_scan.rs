@@ -27,7 +27,7 @@ fn main() {
         }
         bytes.extend_from_slice(&0u32.to_le_bytes());
     }
-    let output = fde_offsets(&bytes, 0);
+    let output = fde_offsets(&bytes, 0, 0);
     assert_eq!(output.len(), expected.len());
     for (fde, &(offset, address)) in output.iter().zip(&expected) {
         assert_eq!((fde.offset, fde.address, fde.length), (offset, address, 4));
@@ -35,7 +35,7 @@ fn main() {
     let fingerprint = output.iter().fold(0u64, |h, f| h.wrapping_mul(31).wrapping_add(f.address));
     let start = Instant::now();
     for _ in 0..iterations {
-        black_box(fde_offsets(black_box(&bytes), black_box(0)));
+        black_box(fde_offsets(black_box(&bytes), black_box(0), 0));
     }
     println!("case={case} iterations={iterations} ns={} fingerprint={fingerprint}", start.elapsed().as_nanos());
 }

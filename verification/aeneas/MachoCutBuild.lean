@@ -3,7 +3,7 @@ import MachoCutShare
 import MachoCutRetarget
 
 /-! The new sections, one for each piece. -/
-open Aeneas Aeneas.Std Result bald_macho_atom_cut bald_macho_input ParseRun ControlFlow
+open Aeneas Aeneas.Std Result bald_macho_atoms bald_macho_atom_cut bald_macho_input ParseRun ControlFlow
 open MachoInput (Orderly recordOf sectionOf)
 open MachoLink.Bald (PieceOf)
 namespace MachoCut
@@ -95,9 +95,9 @@ theorem parts_ok {v : alloc.vec.Vec Cell} {s : MachoSection} {new new' : alloc.v
       peel run with n1 e1
       cases same run
 
-/-- The sections that `rebuild` has not taken yet. -/
-def Left (old : List MachoSection) (k : Nat) (it : core.iter.adapters.enumerate.Enumerate (alloc.vec.into_iter.IntoIter MachoSection)) : Prop :=
-  (it.iter : alloc.vec.Vec MachoSection).val = old.drop k ∧ it.count.val = k
+/-- What a loop over a list has not taken yet. -/
+def Left {T : Type} (old : List T) (k : Nat) (it : core.iter.adapters.enumerate.Enumerate (alloc.vec.into_iter.IntoIter T)) : Prop :=
+  (it.iter : alloc.vec.Vec T).val = old.drop k ∧ it.count.val = k
 
 theorem into_next {T : Type} {v w : alloc.vec.Vec T} {o} (h : alloc.vec.into_iter.IteratorIntoIter.next v = ok (o,w)) : (o = none ∧ v.val = []) ∨ ∃ a, o = some a ∧ v.val = a :: w.val := by
   unfold alloc.vec.into_iter.IteratorIntoIter.next at h
@@ -109,8 +109,8 @@ theorem into_next {T : Type} {v w : alloc.vec.Vec T} {o} (h : alloc.vec.into_ite
     cases same h
     exact .inr ⟨a,rfl,e.trans (by simp)⟩
 
-theorem left_next {old : List MachoSection} {k it it' o} (at_ : Left old k it)
-    (h : core.iter.adapters.enumerate.IteratorEnumerate.next (core.iter.traits.iterator.IteratorVecIntoIter MachoSection) it = ok (o,it')) :
+theorem left_next {T : Type} {old : List T} {k it it' o} (at_ : Left old k it)
+    (h : core.iter.adapters.enumerate.IteratorEnumerate.next (core.iter.traits.iterator.IteratorVecIntoIter T) it = ok (o,it')) :
     (o = none ∧ old.length ≤ k) ∨ ∃ i s, o = some (i,s) ∧ i.val = k ∧ old[k]? = some s ∧ Left old (k+1) it' := by
   obtain ⟨rest,count⟩ := at_
   unfold core.iter.adapters.enumerate.IteratorEnumerate.next at h
