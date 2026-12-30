@@ -14403,3 +14403,10 @@ piece by piece (`bald-fast-relink-rehash`). The threads then waited for each oth
 for each section. Most now look names up in a table (`Starts`). Parsing and `headers_apart` still scan it, as proofs cover that code.
 With 16,000 sections, each with an address of its own, an LLD-mode link went from 1.83 to 0.53 s (0.36 with a script) and one in GNU
 mode from 3.40 to 1.26 (0.35). LLD 18 takes 0.18.
+
+`/print-symbol-order` walked an object's whole symbol table for each COMDAT that the profile names. It now walks each table once.
+With 8,000 profiled COMDATs in one object, the link went from 5.0 to 0.05 s (LLD 18 takes 1.4 s for a similar one).
+
+A Mach-O link that keeps a cache compared each atom's section with every `-sectcreate` and `section$start$`/`section$end$` name,
+except in the parallel merge, from 16,384 atoms on, which does so once for each output section. Names that no atom goes to are now
+left out first (`reached`). With 4,000 `-sectcreate` options and as many atoms, a cold link went from 0.23 to 0.04 s.

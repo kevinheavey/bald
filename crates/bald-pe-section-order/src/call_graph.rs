@@ -132,30 +132,39 @@ fn print_symbol_order(
         inputs[node.index()] = Some(input);
     }
     let profiled: rustc_hash::FxHashSet<NodeId> = edges.iter().flat_map(|edge| [edge.from, edge.to]).collect();
-    let mut out = Vec::new();
-    for node in sorted.iter().filter(|node| profiled.contains(node)) {
-        let Some(input) = inputs[node.index()] else {
-            continue;
-        };
-        let object = &objects[input.object().index()];
-        let si = input.section().index();
-        if object.sections[si].characteristics & bald_coff_types::IMAGE_SCN_LNK_COMDAT == 0 {
-            continue;
-        }
-        let section_name = object.section_name_at(si);
-        for symbol in object.symbols.iter() {
+    // One walk over the symbols of each profiled object: its sections are often thousands of COMDATs.
+    let listed: Vec<InputSectionRef> = (sorted.iter())
+        .filter(|node| profiled.contains(node))
+        .filter_map(|node| inputs[node.index()])
+        .filter(|input| {
+            let section = &objects[input.object().index()].sections[input.section().index()];
+            section.characteristics & bald_coff_types::IMAGE_SCN_LNK_COMDAT != 0
+        })
+        .collect();
+    let mut names: FxHashMap<InputSectionRef, Vec<&[u8]>> = listed.iter().map(|&input| (input, Vec::new())).collect();
+    let mut owners: Vec<usize> = listed.iter().map(|input| input.object().index()).collect();
+    owners.sort_unstable();
+    owners.dedup();
+    for owner in owners {
+        let object = &objects[owner];
+        for symbol in object.symbols.iter().filter(|symbol| symbol.storage_class != 0) {
+            let Some(si) = usize::try_from(symbol.section_number).ok().and_then(|number| number.checked_sub(1)) else {
+                continue;
+            };
+            let Some(names) = names.get_mut(&InputSectionRef::from_indices_unchecked(owner, si)) else { continue };
             let name = object.symbol_name(&symbol);
             let section_symbol = symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_STATIC
                 && symbol.value == 0
-                && name == section_name;
-            if usize::try_from(symbol.section_number).ok() == Some(si + 1)
-                && symbol.storage_class != 0
-                && !section_symbol
-            {
-                out.extend_from_slice(name);
-                out.push(b'\n');
+                && name == object.section_name_at(si);
+            if !section_symbol {
+                names.push(name);
             }
         }
+    }
+    let mut out = Vec::new();
+    for name in listed.iter().flat_map(|input| &names[input]) {
+        out.extend_from_slice(name);
+        out.push(b'\n');
     }
     std::fs::write(path, out).with_context(|| format!("cannot open {}", path.display()))
 }
@@ -202,5 +211,25 @@ mod tests {
         });
         let order: Vec<_> = contributions.iter().map(|c| c.0.section().index()).collect();
         assert_eq!(order, [0, 1, 2]);
+    }
+
+    #[test]
+    fn the_printed_order_lists_each_comdat_with_its_symbols_in_table_order() {
+        let mut bytes = object();
+        // Make the first two sections COMDATs, and give the third symbol to the first.
+        for header in [20, 60] {
+            Le::put_at::<u32>(&mut bytes, header + 36, 0x6000_1020u32);
+        }
+        bytes[152 + 2 * 18 + 12] = 1;
+        let objects = [CoffObject::parse("t.obj", &bytes).unwrap()];
+        let input = |si| InputSectionRef::from_indices_unchecked(0, si);
+        let nodes = (0..3).map(|i| (input(i), NodeId::new(i as u32))).collect();
+        let sorted = [2, 1, 0].map(NodeId::new);
+        let edges = [Edge::new(sorted[1], sorted[2], 1), Edge::new(sorted[0], sorted[1], 1)];
+        let path = std::env::temp_dir().join(format!("bald-symbol-order-{}", std::process::id()));
+        print_symbol_order(&objects, &nodes, (&sorted, &edges), &path).unwrap();
+        let printed = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(printed, "b\na\nc\n");
     }
 }

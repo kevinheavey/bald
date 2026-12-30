@@ -101,11 +101,34 @@ pub fn merge(
     } else {
         bald_incremental_slots::IncrementalSlack::default()
     };
-    let room = Room { incremental, bounded, slack };
+    let sections = kept.iter().map(section_for);
+    let bounded =
+        reached(if incremental { bounded } else { &[] }, sections, header.separate_cstring_literals, &routing);
+    let room = Room { incremental, bounded: &bounded, slack };
     let (output, mut placements) = settle(objects, &kept, (header.separate_cstring_literals, &routing), &room)?;
     place_folded(&mut placements, folds.iter());
     place_within(&mut placements, offsets);
     Ok(Plan { output, placements, symbol_order })
+}
+
+/// The names in `bounded` that one of `sections` goes to. Every atom looks through them, and `-sectcreate` can
+/// add thousands that no atom goes to.
+fn reached<'a>(
+    bounded: &[(&'a str, &'a str)],
+    sections: impl Iterator<Item = &'a MachoSection>,
+    separate: bool,
+    routing: &'a bald_macho_section_renames::Routing,
+) -> Vec<(&'a str, &'a str)> {
+    // A few are quicker to look through than to select.
+    if bounded.len() <= 16 {
+        return bounded.to_vec();
+    }
+    let mut routes = Routes::default();
+    for section in sections {
+        routes.find(section, separate, routing);
+    }
+    let names: rustc_hash::FxHashSet<_> = bounded.iter().copied().collect();
+    names.into_iter().filter(|name| routes.by_name.contains_key(name)).collect()
 }
 
 /// The slots of an incremental image.
@@ -470,4 +493,17 @@ fn filtering_preserves_order_and_keeps_folded_placements() {
             assert_eq!((folded.out_sec.index(), folded.offset), (text, 3));
         }
     });
+}
+
+#[test]
+fn only_bounded_names_that_an_atom_reaches_are_kept() {
+    let objects = [MachoObject::empty(bald_macho_types::CPU_TYPE_ARM64)];
+    let header = bald_macho_core::HeaderOptions::default();
+    let routing = bald_macho_section_renames::Routing::new(&header).unwrap();
+    let made: Vec<String> = (0..40).map(|i| format!("__made{i}")).collect();
+    let mut bounded: Vec<(&str, &str)> = made.iter().map(|name| ("__DATA", name.as_str())).collect();
+    let few = &bounded[..3];
+    assert_eq!(reached(few, objects[0].sections.iter(), false, &routing), few);
+    bounded.extend([("__TEXT", "__text"); 2]);
+    assert_eq!(reached(&bounded, objects[0].sections.iter(), false, &routing), [("__TEXT", "__text")]);
 }
