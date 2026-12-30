@@ -1,4 +1,8 @@
 format	entry	model	stream	reason
+args	args-macho-words	bald_args_macho_words.bald_native_argv.Parse.bytes	150	Only for an argument that is not UTF-8, which the theorem rules out.
+args	args-macho-words	bald_args_macho_words.bald_native_argv.Parse.joined_bytes	150	Only for an argument that is not UTF-8, which the theorem rules out.
+args	args-macho-words	bald_args_macho_words.bald_native_argv.is_token	150	Only for an argument that is not UTF-8, which the theorem rules out.
+args	args-macho-words	bald_args_macho_words.bald_native_argv.native_path	150	Only for an argument that is not UTF-8, which the theorem rules out.
 elf	args	bald_args.bald_args_build_id.parse_build_id	133	
 elf	args	bald_args.bald_native_argv.Parse.bytes	133	
 elf	args	bald_args.bald_native_argv.Parse.joined_bytes	133	
