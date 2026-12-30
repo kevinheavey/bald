@@ -24,6 +24,9 @@ def keeps (b new : ByteArray) (f g : FileInfo) (s t : Section) : Bool :=
         -- TLS accesses in code get shorter forms.
         (s.flags &&& 4 != 0 && f.sections.toList.any fun r => r.relocations && r.info == s.index))))
 
+/-- The alignment in the header of a section. -/
+def alignment (b : ByteArray) (s : Section) : Nat := number b (number b 40 8 + 64*s.index + 48) 8
+
 /-- A symbol with this section number is defined in a section with contents, or its number is reserved. -/
 def Lasts (f : FileInfo) (n : Nat) : Prop := 2^32 ≤ n ∨ ∃ c, f.sections[n]? = some c ∧ c.index = n ∧ lasting c = true
 
@@ -86,6 +89,7 @@ structure Moved (wrap : List ByteArray) (b new : ByteArray) (f g : FileInfo) (pl
   onto : ∀ t ∈ g.sections.toList, lasting t = true → ∃ s ∈ f.sections.toList, lasting s = true ∧ t.index = place s.index
   kept : ∀ s ∈ f.sections.toList, lasting s = true → ∃ t, g.sections[place s.index]? = some t ∧ t.index = place s.index ∧
     keeps b new f g s t = true
+  aligned : ∀ s ∈ f.sections.toList, lasting s = true → unwinds b f s = false → ∀ t, g.sections[place s.index]? = some t → alignment new t = alignment b s
   groups : ∀ s ∈ f.sections.toList, lasting s = true → s.kind = 17 → ∀ t, g.sections[place s.index]? = some t → Regrouped wrap b new f g place s t
   /-- No section without relocations gets some. -/
   aimed : ∀ r ∈ g.sections.toList, r.relocations = true → ∃ q ∈ f.sections.toList, q.relocations = true ∧ r.info = place q.info
@@ -128,7 +132,7 @@ def sectionsBy (a : Array Nat) (b new : ByteArray) (f g : FileInfo) : Bool :=
   let sources := Std.HashSet.ofList ((f.sections.toList.filter (·.relocations)).map fun r => place r.info)
   decide (a.size ≤ 2^32) && place 0 == 0 &&
     (List.range a.size).all (fun n => a.getD n 0 == 0 || (a.getD n 0 < 2^32 && (f.sections[n]?).any fun s => s.index == n && lasting s)) &&
-    old.all (fun s => s.index < 2^32 && (g.sections[place s.index]?).any fun t => t.index == place s.index && keeps b new f g s t) &&
+    old.all (fun s => s.index < 2^32 && (g.sections[place s.index]?).any fun t => t.index == place s.index && keeps b new f g s t && (unwinds b f s || alignment new t == alignment b s)) &&
     rising (old.map (·.index)) && rising (old.map fun s => place s.index) &&
     old.map (fun s => place s.index) == (g.sections.toList.filter lasting).map (·.index) &&
     (g.sections.toList.filter (·.relocations)).all (fun r => sources.contains r.info)
@@ -261,7 +265,7 @@ theorem movedBy_sound {wrap : List ByteArray} {a : Array Nat} {symbol : Nat → 
   have first := rising_pairwise first
   have second := rising_pairwise second
   have some_ : ∀ s ∈ f.sections.toList, lasting s = true → placeIn a s.index ≠ 0 := fun s ms ls => by
-    obtain ⟨_,t,_,at_,keep⟩ := kept s ms ls
+    obtain ⟨_,t,_,⟨at_,keep⟩,_⟩ := kept s ms ls
     rw [← at_]
     exact lasting_index (keeps_lasting keep)
   have inside (n : Nat) (lt : n < 2^32) : placeIn a n = a.getD n 0 := by
@@ -283,7 +287,7 @@ theorem movedBy_sound {wrap : List ByteArray} {a : Array Nat} {symbol : Nat → 
     · omega
     · exact small
   refine ⟨⟨zero,fun n big => ite_eq_left big⟩,small,fun s ms ls n same => ?_,fun s ms t mt ls lt => order s ms ls t mt lt,fun t mt lt => ?_,
-    fun s ms ls => ?_,groupsBy_sound groups,fun r mr rel => ?_,fun i s here => ?_,fun none_ i s t here there => ?_,
+    fun s ms ls => ?_,fun s ms ls known t here => ?_,groupsBy_sound groups,fun r mr rel => ?_,fun i s here => ?_,fun none_ i s t here there => ?_,
       fun none_ i j s t gi gj lt => ?_,fun none_ k t here => ?_,follows⟩
   · have most := (kept s ms ls).1
     rcases Nat.lt_or_ge n (2^32) with lt | big
@@ -301,8 +305,12 @@ theorem movedBy_sound {wrap : List ByteArray} {a : Array Nat} {symbol : Nat → 
     obtain ⟨s,ms,eq⟩ := List.mem_map.mp this
     obtain ⟨ms,ls⟩ := List.mem_filter.mp ms
     exact ⟨s,ms,ls,eq.symm⟩
-  · obtain ⟨_,t,here,at_,keep⟩ := kept s ms ls
+  · obtain ⟨_,t,here,⟨at_,keep⟩,_⟩ := kept s ms ls
     exact ⟨t,here,at_,keep⟩
+  · obtain ⟨_,t',here',_,same⟩ := kept s ms ls
+    rw [here] at here'
+    cases here'
+    exact same.resolve_left (by simp [known])
   · obtain ⟨q,⟨mq,rel'⟩,eq⟩ := aimed r mr rel
     exact ⟨q,mq,rel',eq.symm⟩
   · obtain ⟨t,there,kept⟩ := symbols i (Array.getElem?_eq_some_iff.mp here).1 s here
@@ -448,7 +456,7 @@ theorem Moved.trans {b c d : ByteArray} {f g h : FileInfo} {p q u v : Nat → Na
     obtain ⟨_,rfl⟩ := Array.getElem?_eq_some_iff.mp at_
     simp
   refine ⟨⟨by rw [one.fixed.1,two.fixed.1],fun n big => by rw [one.fixed.2 n big,two.fixed.2 n big]⟩,
-    fun n lt => two.small _ (one.small n lt),fun s ms ls n same => ?_,fun s ms t mt ls lt less => ?_,fun t mt lt => ?_,fun s ms ls => ?_,fun s ms ls group w at_ => ?_,fun r mr rel => ?_,
+    fun n lt => two.small _ (one.small n lt),fun s ms ls n same => ?_,fun s ms t mt ls lt less => ?_,fun t mt lt => ?_,fun s ms ls => ?_,fun s ms ls known w at_ => ?_,fun s ms ls group w at_ => ?_,fun r mr rel => ?_,
     fun i s here => ?_,fun none_ i s t gi there => ?_,fun none_ i j s t gi gj lt => ?_,fun none_ k t gk => ?_,fun none_ => ?_⟩
   · obtain ⟨t,mt,lt,_,eq,_⟩ := next s ms ls
     rw [← eq] at same
@@ -488,6 +496,11 @@ theorem Moved.trans {b c d : ByteArray} {f g h : FileInfo} {p q u v : Nat → Na
       · exact .inl (.inr (n6.trans k6))
       · exact .inr ⟨k2 ▸ n6.1,aim n6.2⟩
     · exact .inr k6
+  · obtain ⟨t,mt,lt,at1,is,keep⟩ := next s ms ls
+    refine (two.aligned t mt lt ?_ w (by rw [is]; exact at_)).trans (one.aligned s ms ls known t at1)
+    unfold keeps at keep
+    simp only [Bool.and_eq_true,beq_iff_eq] at keep
+    exact keep.1.2.trans known
   · obtain ⟨t,mt,lt,at1,is,keep⟩ := next s ms ls
     have first := one.groups s ms ls group t at1
     have kind : t.kind = 17 := by

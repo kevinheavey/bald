@@ -1,4 +1,4 @@
-import MergeStageCalls
+import MergeFilesExample
 import FinishWitness
 
 /-! The object of MergeStageExample through all three functions to `Merged`. Everything that `merged_of_calls` assumes holds for it, given that the calls return, which
@@ -167,13 +167,29 @@ structure Rest (SHARDS : Std.Usize) {n : Std.Usize} (pd : bald_layout_bin_merge_
 theorem inputs_ : context.merge_inputs.val = [Constants.input] := list_vec [Constants.input] (by decide)
 theorem places_ : places.val = Constants.places := by simp only [places,list_slice]; rfl
 
+/-- The header is that of the section in the file. -/
+theorem from_file : FromFiles [Files.object] [MergeStageExample.object] context.merge_inputs.val [header] [self] shape := by
+  obtain ⟨f,s,got,is,merges,bytes⟩ := Files.is_section
+  rw [inputs_]
+  refine ⟨by simp,?_,?_⟩
+  · intro j x H hx hH
+    match j, hx, hH with
+    | 0, hx, hH =>
+      cases hx
+      cases hH
+      exact ⟨f,s,Files.object,Files.constants,got,is,rfl,merges,by rw [bytes]; exact list_slice [42#u8,42#u8] (by decide),rfl,rfl,rfl⟩
+  · intro j r H hr hH
+    match j, hr, hH with
+    | 0, hr, hH => cases hr; cases hH; exact ⟨header,rfl,rfl,rfl,rfl⟩
+
 theorem rest (SHARDS : Std.Usize) {n : Std.Usize} (wide : n.val = SHARDS.val + 1) (pd : bald_layout_bin_merge_finish.bald_layout_bin_merge_dedup.PreDedupN n) (merge out) : ∃ t, Rest SHARDS pd merge out t := by
-  obtain ⟨j,resolves,sound,check⟩ := MergeStageExample.ordinary
+  obtain ⟨j,read_,resolves,sound,check,read,ran,files,usual⟩ := MergeStageExample.ordinary_read
   let t : Target := ⟨Named.unframed j,none,fun l ps => Named.Placed {} j l ps ∧ ∀ p ∈ j.parts, p.block.unwind = true → ∀ y ∈ l, y.id ≠ p.block.id⟩
   simp only [MergeStageExample.checked,Bool.and_eq_true,List.any_eq_true,List.all_eq_true,beq_iff_eq] at check
   obtain ⟨⟨cover,_⟩,all_⟩ := check
   have shaped (p : Part) (mp : p ∈ t.job.parts) (id : p.block.id = 3) : matchesPart p = true := by
     simpa [id] using (all_ p mp).2
+  have sees : Sees SharedObjects.settings demand [MergeStageExample.object] matching t := Files.seen read ran files
   refine ⟨t,.ordinary rfl resolves,⟨sound,cover,fun _ no => nomatch no⟩,?_,?_,(fun _ _ no => nomatch no),?_,?_,?_,?_,?_,?_⟩
   · rintro ⟨p,mp,a,ma,_,found,_⟩
     have mp : p ∈ t.job.parts := by simpa [t,Target.tls] using mp
@@ -208,25 +224,30 @@ theorem rest (SHARDS : Std.Usize) {n : Std.Usize} (wide : n.val = SHARDS.val + 1
     rw [io] at h1
     cases h1
     exact ⟨(0,x.size.val),by simp [sections,h2],Nat.zero_le _,by simpa using h3⟩
-  · intro j j' x x' h h' _ _ _
-    rw [inputs_] at h h'
-    have := (List.getElem?_eq_some_iff.mp h).1
-    have := (List.getElem?_eq_some_iff.mp h').1
-    simp only [List.length_singleton] at *
-    omega
+  · intro j j' x x' h h' _ _ eq
+    exact once_of_files sees from_file (by rw [inputs_]; rfl) h h' eq
   · intro i x hx _ p mp id
+    have known : PartAt [self] [header] shape i p := by
+      have same : p ∈ read_.2.1 := Files.kept ran p mp
+      refine parts_of_files sees Files.reading from_file (by rw [inputs_]; rfl) rfl hx mp id ⟨(usual p same).1,(usual p same).2,.inr ⟨0,?_⟩⟩
+      rw [inputs_] at hx
+      match i, hx with
+      | 0, hx =>
+      cases hx
+      have h := shaped p mp id
+      simp only [matchesPart,Bool.and_eq_true,beq_iff_eq] at h
+      exact h.1.1.1.1.2
+    refine ⟨known,fun a q ha hq => .inl ?_⟩
     rw [inputs_] at hx
     match i, hx with
     | 0, hx =>
     cases hx
     have h := shaped p mp id
     simp only [matchesPart,Bool.and_eq_true,beq_iff_eq] at h
-    obtain ⟨⟨⟨⟨⟨flags,align⟩,size⟩,stride⟩,plain⟩,sites⟩ := h
-    refine ⟨⟨plain,self,header,header,rfl,rfl,rfl,by decide,by rw [align]; rfl,by rw [sites]; rfl,by rw [size]; rfl,by rw [flags,stride]; rfl⟩,fun a q ha hq => .inl ?_⟩
     simp only [sections,List.getElem?_map,Option.map_eq_some_iff] at hq
     obtain ⟨_,_,rfl⟩ := hq
     unfold partPermissions
-    rw [flags,output_flags]
+    rw [h.1.1.1.1.1,output_flags]
     rfl
 
 /-! ## `merge_names` -/

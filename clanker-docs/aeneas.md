@@ -4032,6 +4032,12 @@ functions of nine crates together, since one table passes through all of them.
   headers that `read_header` returns, and of the parts of the reference what `PartAt` says. [MergeCallsExample](../verification/aeneas/MergeCallsExample.lean) meets all of it with an object of two equal constants.
   `merged_of_grouped_calls` has the calls of a giant link, and [MergeGroupedExample](../verification/aeneas/MergeGroupedExample.lean) meets its assumptions.
   [MergeStageHeaders](../verification/aeneas/MergeStageHeaders.lean) has what both need of `merge_names`.
+- [MergeStageParts](../verification/aeneas/MergeStageParts.lean): a section of one of Bald's files that is merged is the part of the reference with its number, with the same bytes, size, flags, unit and alignment
+  (`part_known`), and no other section has that number (`section_once`). The reference edits its copy of the file first, and every such edit checks that the sections keep their alignments
+  (`Edited.Moved.aligned`). [MergeFilesExample](../verification/aeneas/MergeFilesExample.lean) meets the assumptions with a whole object.
+  Every section that can be merged has a scan (`cut_exists` in [MergeCutExists](../verification/aeneas/MergeCutExists.lean)), so `grouped_of_files` asks for none.
+  `files_of_headers` in [MergeStageFiles](../verification/aeneas/MergeStageFiles.lean) starts from the calls of `read_header`, which returns the flags, size, alignment and bytes of the section it was asked for
+  (`read_header_sound` in [MergeHeaderRead](../verification/aeneas/MergeHeaderRead.lean)).
 - [MergeShard](../verification/aeneas/MergeShard.lean): `merge_shard` goes through all sections of a shard. In the end the
   table of each output name has every fragment where its result says. This holds for any table whose steps are
   `Honest`. [MergeReal](../verification/aeneas/MergeReal.lean): the two that Bald uses, `ExactMerge` and `HashedMerge`, are. The model of

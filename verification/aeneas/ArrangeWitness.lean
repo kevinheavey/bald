@@ -738,6 +738,11 @@ theorem known : ∃ t, Knows settings demand [first,second] files match_ binding
   obtain ⟨t,sel,scanned,input,start,win,begins,parts,every⟩ := selects
   exact ⟨t,⟨sel,demand.request.options,decoded.1,decoded.2.1,.plain,⟨⟨[],decoded.2.2,rfl,decodes⟩⟩,input,same_files,bound,live_,start,win,begins,parts⟩,scanned,every⟩
 
+/-- So all of its parts are some that the reference read. -/
+theorem seen : ∃ t, Sees settings demand [first,second] match_ t := by
+  obtain ⟨_,knows,_⟩ := known
+  exact ⟨_,knows.sees⟩
+
 section
 open LinkReference.Equivalence (Contents Contribution Contributes Separate)
 
@@ -802,6 +807,7 @@ theorem example_holds : ∃ t, Knows settings demand [first,second] files match_
     (fun _ no => absurd (inside (by decide)) no) (fun _ no => absurd (inside (by decide)) no) (fun _ no => absurd (inside (by decide)) no)
     (fun _ no => absurd (inside (by decide)) no) (fun _ no => absurd (inside (by decide)) no) (fun _ _ => .inl ghost.2.2.2.1)
 
+#print axioms seen
 #print axioms example_runs
 #print axioms example_holds
 end

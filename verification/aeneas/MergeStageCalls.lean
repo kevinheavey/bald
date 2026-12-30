@@ -177,7 +177,7 @@ theorem merged_of_grouped_calls {s : Sections} {m : Match} {t : Target} {d : Dem
     {storage : _root_.bald_layout_bin_merge_dedup.bald_input_storage.LinkStorage} {names : _root_.bald_layout_bin_merge_dedup.bald_layout_bin_merge_names.MergeNames} (same1 : SameNames n1 names)
     {representatives : alloc.vec.Vec MergeInputId} (every : representatives.val.length = taken.val.length) (self : ∀ (i : Nat) (r : MergeInputId), representatives.val[i]? = some r → place r = i)
     {dd : _root_.bald_layout_bin_merge_dedup.PreDedupN 33#usize} (run2' : _root_.bald_layout_bin_merge_dedup.dedup_grouped par4 storage grouped names representatives = ok (some dd))
-    {scans : Nat → List FragStage} {shape : Nat → Bool × Nat} (groups_ : ∀ hs, hs.length = inp.merge_inputs.val.length → Reads inp 0 hs → Grouped_ (τ := τ) hs files taken scans shape)
+    {shape : Nat → Bool × Nat} (groups_ : ∀ hs, hs.length = inp.merge_inputs.val.length → Reads inp 0 hs → ∃ scans, Grouped_ (τ := τ) hs files taken scans shape)
     (free : Apart (τ := τ) (Used (τ := τ) names shape (fun _ => true) representatives.val)) {SHARDS : Std.Usize} (thirty : SHARDS.val = 32)
     -- `finish_merge_dedup`
     {pd : bald_layout_bin_merge_finish.bald_layout_bin_merge_dedup.PreDedupN 33#usize} (same2 : SameHanded dd pd) {T : OutSecs → Prop} (context : MergeDedupContext (σ := υ)) {out out' : OutSecs}
@@ -202,7 +202,7 @@ theorem merged_of_grouped_calls {s : Sections} {m : Match} {t : Target} {d : Dem
     ∃ g : Plan, g.stored = ids ∧ (∀ id, ¬g.divided id → g.place id = place_ id ∧ (id ∈ g.joined ↔ id ∈ joined)) ∧ Merged s m b t g ∧ Seated s m t g := by
   obtain ⟨hs,rows,named⟩ := _root_.bald_layout_bin_merge_names.names_read par1 inp.storage inp.files inp.merge_inputs inp.naming inp.representatives inp.fragments (by omega) room _ run1 _ rfl
   have long : hs.length = inp.merge_inputs.val.length := named.size
-  have sc := groups_ hs long named.reads
+  obtain ⟨scans,sc⟩ := groups_ hs long named.reads
   have fit : ∀ h ∈ hs, Fit h := fun h mh => (sc.headers h mh).1
   have knows := knows_of_named named same1 fit
   have lt : taken.val.length < 2^32 - 1 := by rw [sc.count]; omega
