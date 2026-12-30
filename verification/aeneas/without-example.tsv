@@ -164,6 +164,7 @@ elf	layout-assign-values	GlobalStage	GlobalStage.valued	156
 elf	layout-assign-values	GlobalStage	GlobalStage.values_exist	156
 elf	layout-assign-values	GlobalValues	GlobalValues.linked	156
 elf	layout-assign-values	ValuedStage	ValuedStage.symbols	156
+elf	layout-bin-merge-dedup	MergeGroupedSmall	bald_layout_bin_merge_dedup.Small.grouped	guard
 elf	layout-bin-merge-dedup	MergeShelfEnds	bald_layout_bin_merge_dedup.place_groups_ends	138
 elf	layout-bin-merge-dedup	MergeStage	BaldStage.merged_of_computed	138
 elf	layout-bin-merge-equal	MergeEqual	bald_layout_bin_merge_equal.group_equal_sound	138
