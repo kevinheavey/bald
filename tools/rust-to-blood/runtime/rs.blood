@@ -3354,6 +3354,14 @@ pub fn IntoIter.rest<T>(move it: IntoIter<T>) -> Vec<T> {
     items
 }
 
+/// `slice::Iter`: the items from `from` up to `to` are left.
+@derive(Copy)
+pub struct SliceIter<T> {
+    items: [T]
+    from: u64
+    to: u64
+}
+
 /// A type without values.
 @derive(Copy, Eq, Ord)
 pub enum Infallible {
@@ -4660,6 +4668,12 @@ pub fn payload<T>(x: Option<T>) -> view T from { x } {
         .Some(v) => v
         .None => unreachable<view T>()
     }
+}
+
+/// What `peek` lends of the item it has looked up.
+pub fn look_ahead<T>(slot: Option<Option<T>>) -> Option<view T> from { slot } {
+    let next: view Option<T> = payload<Option<T>>(slot)
+    look<T>(next)
 }
 
 pub fn look<T>(x: Option<T>) -> Option<view T> from { x } {

@@ -94,6 +94,8 @@ pub struct Cx<'a, 'tcx> {
     pub ways_out: HashMap<u32, Vec<Option<Vec<(String, Clo<'tcx>)>>>>,
     /// Whether this is in a guard of a `match`.
     pub in_guard: bool,
+    /// Whether this makes the value of a `LazyCell`, which outlasts what the closure makes.
+    pub in_lazy: bool,
     /// Parameters and variables that never change.
     pub fixed: HashSet<String>,
     pub loops: Vec<Loop>,
@@ -430,6 +432,9 @@ fn written<'tcx>(
     };
     cx.with_copies(&mut own);
     crate::gaps::given_back(&mut own);
+    if cx.tr.refers(sig.output()) && params.iter().any(|p| p.starts_with("mut ")) {
+        crate::gaps::return_in_else(&mut own);
+    }
     cx.part_params(&mut own, span)?;
     cx.read_lent(&mut own);
     cx.count_turns(&mut own);
@@ -602,6 +607,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             payloads: HashMap::new(),
             takes_payloads: false,
             in_guard: false,
+            in_lazy: false,
             fixed: HashSet::new(),
             loops: Vec::new(),
             refills: Vec::new(),
@@ -865,6 +871,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             payloads: self.payloads.clone(),
             takes_payloads: self.takes_payloads,
             in_guard: self.in_guard,
+            in_lazy: self.in_lazy,
             fixed: self.fixed.clone(),
             loops: self.loops.clone(),
             refills: self.refills.clone(),
@@ -2913,6 +2920,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         let thir = self.thir.clone();
         let t = self.et(e);
+        if !self.tr.iters_unread && self.tr.kept_iter(t) && self.peel(e) == e {
+            return self.slice_iter_value(e, span);
+        }
         match &thir[e].kind {
             ExprKind::Scope { value, .. } => self.val(*value),
             ExprKind::PlaceTypeAscription { source, .. }
@@ -3254,8 +3264,19 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.function_tuple(fields, t, span)
             }
             ExprKind::Tuple { fields } => {
-                let texts =
-                    self.operands_in_order(fields, |cx, _, e| cx.val(e).map(|text| cx.whole_list(text, cx.et(e))))?;
+                let texts = self.operands_in_order(fields, |cx, _, e| {
+                    let (text, t) = (cx.val(e)?, cx.et(e));
+                    // Blood knows the type of `[]` in an arm only from a variable.
+                    if t.is_ref()
+                        && cx.tr.adt_is(t.peel_refs(), "Vec")
+                        && text.starts_with("if ")
+                        && text.lines().any(|line| line.trim() == "[]")
+                    {
+                        let shown = cx.tr.ty(t.peel_refs(), span)?;
+                        return Ok(cx.temp("list", &shown, &text));
+                    }
+                    Ok(cx.whole_list(text, t))
+                })?;
                 if texts.len() == 1 {
                     return no(span, "a tuple of one element");
                 }
@@ -3341,7 +3362,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 return cx.function_token(e);
             }
             if !lent.contains(&given[i].name.as_usize()) {
-                return cx.val(e);
+                let text = cx.val(e)?;
+                // Blood makes a slice of an array here, but not of a view of one.
+                let of_array = |cx: &Self| cx.et(cx.uncoerced(e)).builtin_deref(true).is_some_and(|t| t.is_array());
+                let whole = cx.et(e).is_ref() && cx.et(e).peel_refs().is_slice() && cx.is_view(&text) && of_array(cx);
+                return Ok(if whole { format!("{text}[..]") } else { text });
             }
             let place = cx.mut_place(e)?;
             if !cx.is_path(&place) && !place.contains('[') {

@@ -484,6 +484,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if let Err(refused) = self.cloneable(t, span) {
                     return self.clone_parts(x, t, span)?.ok_or(refused);
                 }
+                if self.tr.copies_iter(t) {
+                    return Ok(x.to_owned());
+                }
                 self.copied_items.insert(x.to_owned());
                 Ok(self.copy_of(x))
             }
@@ -978,6 +981,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             if self.expands(&sig)
                 || self.tr.copies_text(found)
                 || self.tr.moves_lent(found)
+                || self.in_lazy && self.tr.tcx.item_name(found).as_str() == "next" && self.tr.refers(sig.output())
                 || self.tr.carries(sig.output())
             {
                 if self.tr.is_iterator(sig.output()) {
@@ -2434,6 +2438,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             Some(place) if matches!(method, "is_some_and" | "and_then") && item.peel_refs().is_box() => {
                 self.val(place)?
             }
+            // Nor of a list.
+            Some(place) if method == "is_some_and" && self.tr.adt_is(item.peel_refs(), "Vec") => self.val(place)?,
             _ => self.val(args[0])?,
         };
         // The place of what is looked at, if it is one.

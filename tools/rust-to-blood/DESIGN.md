@@ -279,9 +279,6 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A tuple parameter with a `&mut` in it becomes one parameter for each part | Blood has no `mut` in a tuple | B |
 | A function value that gives a `&Range` gives a copy of it | Blood lets it give no view of a part of its argument, and nothing changes the range meanwhile | B, P |
 | `len` on an iterator of the crate that says only its `size_hint` calls that, and checks that both bounds are the same | That is what Rust's own `len` does | R |
-| `AhoCorasick::find_overlapping_iter` is the usual automaton in the runtime, with its matches in the crate's order: by end, then the longest | Blood's std searches for one text at a time | B, C, P |
-| `try_cast_slice(bytes).map_or_else(\|_\| copy, Cow::Borrowed)` always takes the copy; other casts that must be aligned are refused | Rust doesn't say where bytes lie, so the program is right either way. Only whether it is borrowed can tell | B, C, P |
-| The distance between the addresses of two slices of bytes is asked of C, and stops the program if the one doesn't begin in the other. An address by itself is refused | Blood shows no address, and what Rust shares may be a copy here | B, P |
 | A part of an enum that is changed in place is moved out by a function and put back at every exit; so is what `Cow::to_mut` lends. Refused in a list if the enum holds references | Blood lends no part of an enum, and swaps no value with a view in it | B, P |
 | A function that changes one field of a struct it is lent, while it has views out of others, is written out where it is called | Blood takes those views for views of the whole struct, unless the struct is a variable there | P |
 | A `&mut &T` chosen by a `match` is a number: it is read by a copy of the view, and the one write goes to the place itself. Other uses are refused | Blood takes the view for one of the struct with the places | P |
@@ -290,6 +287,10 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | Numbers that the closure of a search reads are declared at the start of a function that is given a closure itself | Blood takes one that is declared in a loop for unset at a later call of the given closure | P |
 | In a function that returns references in a list or tuple, a function written for each variant gives the part of an enum that an arm finds | Blood ties a view from an arm to the variable of the arm, but not one that a function returns `from` the enum | P |
 | The values of a map are opened for a change after the last line that reads another field beside the map | Blood takes the open values for all of the struct; until then the same list is only read | P |
+| `slice::Iter` in a struct or a result, and an iterator that gives copies, is a view of its list with two positions | Blood's own has no position that can be copied | B |
+| `c.then(\|\| iterator).into_iter().flatten()` is that iterator, which stops at once if `c` is false | Nothing else of the `Option` is seen | P |
+| `if c { return a; } b` is `if c { a } else { b }` where the result refers to an argument beside a `mut` one | Blood takes the early result for one that outlives the change in `b` | P |
+| The `next` that the closure of a `LazyCell` calls is written out if the value refers to its items | Blood takes them for views of the iterator, which ends with the closure | P |
 
 ## Rejected alternatives
 

@@ -25,7 +25,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let t = self.et(clo).peel_refs();
         let changes = match t.kind() {
             ty::Closure(def, args) if self.reaches_cell(t, &mut HashSet::new()) => {
-                let lent = |t: Ty<'tcx>| t.ref_mutability() == Some(ty::Mutability::Mut);
+                let lent = |t: Ty<'tcx>| t.ref_mutability() == Some(ty::Mutability::Mut) && !self.lent_function(t);
                 args.as_closure().upvar_tys().iter().any(lent) || self.writes_shared(*def, &mut HashSet::new())
             }
             _ => false,
@@ -173,6 +173,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         })
     }
 
+    /// Whether this is a `&mut` to a closure or function, which only says that it may change something.
+    fn lent_function(&self, t: Ty<'tcx>) -> bool {
+        t.ref_mutability() == Some(ty::Mutability::Mut)
+            && matches!(t.peel_refs().kind(), ty::Closure(..) | ty::FnDef(..))
+    }
+
     /// Whether something that can change while it is shared can be reached from a value.
     fn reaches_cell(&self, t: Ty<'tcx>, seen: &mut HashSet<Ty<'tcx>>) -> bool {
         if !seen.insert(t) {
@@ -182,11 +188,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             ty::Ref(_, t, _) | ty::Slice(t) | ty::Array(t, _) => self.reaches_cell(*t, seen),
             ty::Tuple(ts) => ts.iter().any(|t| self.reaches_cell(t, seen)),
             // One that changes a variable is lent as a whole.
-            ty::Closure(_, args) => args
-                .as_closure()
-                .upvar_tys()
-                .iter()
-                .any(|t| t.ref_mutability() == Some(ty::Mutability::Mut) || self.reaches_cell(t, seen)),
+            ty::Closure(_, args) => args.as_closure().upvar_tys().iter().any(|t| {
+                t.ref_mutability() == Some(ty::Mutability::Mut) && !self.lent_function(t) || self.reaches_cell(t, seen)
+            }),
             ty::Adt(def, _) if def.is_unsafe_cell() => true,
             ty::Adt(def, args) => {
                 ["Cell", "RefCell", "OnceCell", "OnceLock", "Atomic", "Mutex", "RwLock"]
@@ -221,6 +225,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
         }
         let from = pipe.from;
+        // What has its position elsewhere is lent as a whole.
+        if pipe.live && matches!(pipe.src, Src::Slice { .. } | Src::Range { .. }) {
+            return Ok(());
+        }
         match &mut pipe.src {
             Src::Slice { base, lo, hi, .. } => {
                 if hi.is_empty() && !lo.is_empty() && self.reassigned(base, changed) {

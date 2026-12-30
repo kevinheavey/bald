@@ -103,6 +103,22 @@ pub fn whole_literals(line: &str) -> String {
     out + rest
 }
 
+/// `if c { return x }` before the result as `if c { x } else { .. }`. After a `return` of what refers to
+/// one argument Blood lets nothing change another one that the result may refer to.
+pub fn return_in_else(lines: &mut Vec<String>) {
+    let [.., choice, last] = &lines[..] else { return };
+    let given = choice.strip_prefix("if ").and_then(|rest| rest.strip_suffix("\n}"));
+    let Some((cond, value)) = given.and_then(|rest| rest.rsplit_once(" {\nreturn ")) else { return };
+    // The branch is the first one, and not in another.
+    let first = !cond.contains("} else") && cond.matches('{').count() == cond.matches('}').count();
+    if !first || value.contains('\n') || last.contains('\n') || last.starts_with("return ") {
+        return;
+    }
+    let whole = format!("if {cond} {{\n{value}\n}} else {{\n{last}\n}}");
+    lines.truncate(lines.len() - 2);
+    lines.push(whole);
+}
+
 /// A function gives back a literal, but no part of one.
 pub fn given_back(lines: &mut [String]) {
     let Some(last) = lines.last_mut() else { return };
