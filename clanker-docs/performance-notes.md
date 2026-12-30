@@ -4,6 +4,26 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Keep GNU input remaps out of indirect dependency searches (2026-12-30)
+
+GNU ld applies `--remap-inputs` to an input statement. When the
+selected shared library names another library in DT_NEEDED, ld
+tries the paths on disk. A matching rule for an early candidate
+must neither redirect the search past a wrong provider nor turn a
+missing candidate into a hit. This holds with and without
+`--copy-dt-needed-entries`. An explicit remap of the parent still
+applies.
+
+Use the resolved path loader for that search. Without a chroot or
+preopened inputs it can use the same bounded host directory listings
+as a link with no remaps. On Linux x86-64 an unrelated remap rule
+then cost 636 fewer failed opens on FFmpeg and ffprobe, 470 fewer
+on Surf and 802 fewer on OpenCV's video capture example. With a
+remap selecting an actual object, six-thread GNU links of ffprobe
+and that OpenCV example took 4.6% and 3.8% less time. Both improved
+on all twelve pairs of release executables. These runs used prebuilt
+objects, fresh outputs, no fork and no incremental or cached state.
+
 ## Reject shared-library misses at the GNU Bloom filter (2026-12-29)
 
 When a link asks many libraries about one name, most can rule it
