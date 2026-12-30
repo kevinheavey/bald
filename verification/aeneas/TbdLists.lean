@@ -60,14 +60,16 @@ theorem cut_ok {text s : Str} {a b : Std.Usize}
     exact ⟨le.1,by rw [← ParseRun.same h,Slice.from_val]; rfl⟩
   · simp at h
 
-theorem owned_ok {s : Str} {w : String} (h : Str.Insts.AllocBorrowToOwnedString.to_owned s = ok w) : CoreLink.named w = spelled (raw s.val) := by
-  have t : Text s w := h
-  rw [text_iff.mp t]
+theorem bytes_named (w : String) : spelled (raw (bytes w)) = CoreLink.named w := by
   unfold CoreLink.named spelled raw bytes
   congr 1
   apply ByteArray.ext
   have : (toU ∘ fun b : UInt8 => (⟨b.toBitVec⟩ : Std.U8)) = id := rfl
   simp [this,String.toUTF8]
+
+theorem owned_ok {s : Str} {w : String} (h : Str.Insts.AllocBorrowToOwnedString.to_owned s = ok w) : CoreLink.named w = spelled (raw s.val) := by
+  have t : Text s w := h
+  rw [text_iff.mp t,bytes_named]
 
 theorem pushed_ok {α : Type} {v w : alloc.vec.Vec α} {x : α} (h : alloc.vec.Vec.push v x = ok w) : w.val = v.val ++ [x] := by
   unfold alloc.vec.Vec.push at h

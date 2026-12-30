@@ -1,10 +1,10 @@
 import TbdLists
-import MachoLinkReadTbd
+import MachoLinkBaldStub
 
 /-! What the words of a text stub mean: targets, platforms and the names of the Objective-C runtime. -/
 open Aeneas Aeneas.Std Result ControlFlow
 namespace bald_macho_tbd_lines
-open SliceScan RustText MachoLink.Yaml
+open SliceScan RustText MachoLink.Yaml MachoLink.Bald
 open bald_macho_tbd_syntax.schema (SymbolKey)
 set_option linter.unusedSimpArgs false
 set_option maxRecDepth 8000
@@ -46,9 +46,6 @@ theorem S_toList (s : Str) : (S s).toList = s.val.map fun b => Char.ofNat b.val 
   simp only [S,spelled,CoreLink.spell,CoreLink.ofLetters,String.toList_ofList,raw,List.map_map]
   rfl
 
-/-- What an architecture's names can stand in for. -/
-def familyOf (cpu : String) : String := if cpu == "arm64e" || cpu == "arm64e.x1" then "arm64" else if cpu == "x86_64h" then "x86_64" else cpu
-
 theorem family_ok (s : Str) : ∃ r, targets.family s = ok r ∧ S r = familyOf (S s) := by
   unfold targets.family familyOf
   rw [is_lit _ _ _ (by decide +kernel)]
@@ -69,8 +66,6 @@ theorem family_ok (s : Str) : ∃ r, targets.family s = ok r ∧ S r = familyOf 
       | true => exact ⟨_,rfl,S_lit _ (by decide +kernel)⟩
       | false => exact ⟨_,rfl,rfl⟩
 
-def exemptName (s : String) : Bool := MachoLink.Read.anyPlatform.contains s
-
 theorem exempt_ok (s : Str) : targets.exempt s = ok (exemptName (S s)) := by
   unfold targets.exempt exemptName MachoLink.Read.anyPlatform
   rw [is_lit _ _ _ (by decide +kernel),is_lit _ _ _ (by decide +kernel),is_lit _ _ _ (by decide +kernel)]
@@ -79,12 +74,6 @@ theorem exempt_ok (s : Str) : targets.exempt s = ok (exemptName (S s)) := by
     cases S s == "/usr/lib/system/libsystem_pthread.dylib" <;> rfl
 
 /-! Targets such as `arm64-macos` -/
-
-def archOf (w : String) : String := String.ofList (w.toList.takeWhile (· != '-'))
-def platformOf (w : String) : String := String.ofList (w.toList.drop ((w.toList.takeWhile (· != '-')).length+1))
-def hasCpu (cpu w : String) : Bool := familyOf (archOf w) == familyOf cpu
-def isExact (cpu platform : String) (implicit : Bool) (w : String) : Bool :=
-  hasCpu cpu w && (platform == "" || !w.toList.contains '-' || platformOf w == platform || implicit && platformOf w == "macos" && platform == "maccatalyst")
 
 theorem dash_char (b : Std.U8) : (Char.ofNat b.val != '-') = !decide (b = 45#u8) := by
   have all : ∀ n : Fin 256, (Char.ofNat n.val != '-') = !decide (n.val = 45) := by decide +kernel
@@ -321,19 +310,6 @@ theorem matches_ok {t : Str} (clean : Clean t.val) {i : Std.Usize} (le : i.val �
 
 /-! The platform of an older stub -/
 
-/-- Whether a stub for the platform `v` serves a link for `platform`. -/
-def isPlatform (cpu platform : String) (implicit : Bool) (v : String) : Bool :=
-  let intel := ["i386","x86_64","x86_64h"].contains cpu
-  let mac := ["macos","macosx","zippered"].contains v
-  if platform == "" then true
-  else if platform == "macos" then mac
-  else if platform == "maccatalyst" then ["maccatalyst","iosmac","zippered"].contains v || implicit && mac
-  else if platform == "ios-simulator" && intel then ["ios","ios-simulator"].contains v
-  else if platform == "tvos-simulator" && intel then ["tvos","tvos-simulator"].contains v
-  else if platform == "watchos-simulator" && intel then ["watchos","watchos-simulator"].contains v
-  else if ["ios","tvos","watchos"].contains platform && intel then false
-  else v == platform
-
 seal S in
 set_option maxHeartbeats 1000000 in
 theorem platform_ok (v : Str) (want : targets.Want) (implicit : Bool) : targets.platform v want implicit = ok (isPlatform (S want.cpu) (S want.platform) implicit (S v)) := by
@@ -366,7 +342,15 @@ theorem platform_ok (v : Str) (want : targets.Want) (implicit : Bool) : targets.
 
 /-! Names of the Objective-C runtime -/
 
-/-- What the runtime calls something of the source. -/
+/-- The lists of the Lean linker's names that Bald's reader has for a key. -/
+def kindOf : SymbolKey → Stub.Kind
+  | .Weak => .weak
+  | .Symbols => .plain
+  | .Tls => .thread
+  | .Classes => .classes
+  | .Eh => .types
+  | _ => .variables
+
 def runtimeNames (kind : SymbolKey) (version : Nat) (w : String) : List String :=
   match kind with
   | .Classes => ["_OBJC_CLASS_$_"++MachoLink.Read.bare version w,"_OBJC_METACLASS_$_"++MachoLink.Read.bare version w]
