@@ -128,6 +128,7 @@ fn template(method: &str, t: &str) -> Option<(String, String, String)> {
         "ilog2" => made(one, "u32".into(), format!("if a <= 0 {{ rs.panic<()>(\"argument of integer logarithm must be positive\") }}\n{} - {counted}", bits - 1)),
         "checked_ilog2" => made(one, "Option<u32>".into(), format!("if a <= 0 {{ .None }} else {{ .Some({} - {counted}) }}", bits - 1)),
         "ilog10" => made(one, "u32".into(), "if a <= 0 { rs.panic<()>(\"argument of integer logarithm must be positive\") }\nlet n: u32 = 0\nlet left = a / 10\nwhile left > 0 {\nn += 1\nleft /= 10\n}\nn".into()),
+        "checked_ilog10" => made(one, "Option<u32>".into(), "if a <= 0 { return .None }\nlet n: u32 = 0\nlet left = a / 10\nwhile left > 0 {\nn += 1\nleft /= 10\n}\n.Some(n)".into()),
         "rem_euclid" if signed => made(two, same, "let r = a % b\nif r < 0 { if b < 0 { r - b } else { r + b } } else { r }".into()),
         "rem_euclid" => made(two, same, "a % b".into()),
         "div_euclid" if signed => made(two, same, "let q = a / b\nif a % b < 0 { if b > 0 { q - 1 } else { q + 1 } } else { q }".into()),

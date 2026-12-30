@@ -65,10 +65,10 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
         let place = self.steady(table)?;
         let text = kind == "HashSet" && self.tr.text_key(key).is_some();
-        // What is copied may stay where it is.
+        // What is copied may stay where it is, but Blood ties a reference from there to the table.
         let mut list = |t: Ty<'tcx>, name: &str, call: &str, copy: &str| {
             let shown = self.tr.ty(t, span)?;
-            Ok(if self.tr.is_copy(t) {
+            Ok(if self.tr.is_copy(t) && !self.tr.refers(t) {
                 pipe(listed(self.temp(name, &format!("[{shown}]"), &format!("{call}({place})"))), t)
             } else {
                 pipe(Src::Owned { vec: self.temp(name, &format!("Vec<{shown}>"), &format!("{copy}({place})")) }, t)
@@ -111,7 +111,33 @@ impl<'tcx> Cx<'_, 'tcx> {
         let text = kind == "HashSet" && self.tr.text_key(key).is_some();
         let (owner, keys) =
             if value.is_none() && !text { ("std.Set", "std.Set.items") } else { ("std.Map", "std.Map.keys") };
+        // Blood's `remove` takes no table whose keys are views, so what stays goes to a new one.
+        let fresh = if key.is_ref() {
+            if !value.is_none_or(|v| self.tr.is_copy(v)) {
+                return no(span, format!("`{kind}::retain` of `{of}`"));
+            }
+            let shown = self.tr.ty(of, span)?;
+            Some(self.temp("kept", &shown, &format!("{owner}.new()")))
+        } else {
+            None
+        };
         let (lines, ()) = self.buffer(|cx| {
+            if let Some(fresh) = &fresh {
+                // A key of the loop is a view of the list of keys.
+                let (part, shown) = (cx.fresh("part"), cx.tr.ty(key, span)?);
+                cx.push(format!("let {part}: {shown} = {k}"));
+                let Some(value) = value else {
+                    let kept = cx.apply(&test, vec![(part.clone(), of_key.1)], span)?;
+                    cx.push(format!("if {kept} {{ let _ = {owner}.insert(mut {fresh}, {part}) }}"));
+                    return Ok(());
+                };
+                let (v, shown) = (cx.fresh("value"), cx.tr.ty(value, span)?);
+                cx.push(format!("let {v}: {shown} = rs.unwrap(std.Map.get_cloned({place}, {part}))"));
+                let of_value = (v.clone(), Ty::new_mut_ref(tcx, tcx.lifetimes.re_erased, value));
+                let kept = cx.apply(&test, vec![(part.clone(), of_key.1), of_value], span)?;
+                cx.push(format!("if {kept} {{ std.Map.insert(mut {fresh}, {part}, {v}) }}"));
+                return Ok(());
+            }
             let Some(value) = value else {
                 let kept = cx.apply(&test, vec![of_key], span)?;
                 cx.push(format!("if !({kept}) {{ let _ = {owner}.remove(mut {place}, {k}) }}"));
@@ -127,6 +153,9 @@ impl<'tcx> Cx<'_, 'tcx> {
             Ok(())
         })?;
         self.push(format!("for {k} in {keys}({place}) {}", braces(&lines)));
+        if let Some(fresh) = fresh {
+            self.push(format!("{place} = move {fresh}"));
+        }
         Ok(Some("()".into()))
     }
 

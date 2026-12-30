@@ -531,3 +531,51 @@ fn names() {
     assert!(Arc::ptr_eq(&c, &d));
     assert_eq!(c.bytes, [7]);
 }
+
+/// What comes out from under a lock refers to something else than what it holds.
+pub struct Looked {
+    known: Mutex<HashMap<Vec<u8>, u32>>,
+}
+impl Looked {
+    fn with<R>(&self, f: impl FnOnce(&mut HashMap<Vec<u8>, u32>) -> R) -> R {
+        let mut guard = self.known.lock().unwrap();
+        f(&mut guard)
+    }
+    pub fn fresh(&self, names: &[&[u8]]) -> usize {
+        let fresh: Vec<&[u8]> =
+            self.with(|known| names.iter().copied().filter(|n| !n.contains(&0) && !known.contains_key(*n)).collect());
+        self.with(|known| known.extend(fresh.iter().map(|n| (n.to_vec(), n.len() as u32))));
+        fresh.iter().map(|n| n.len()).sum()
+    }
+    pub fn first<'a>(&self, names: &[&'a [u8]]) -> Option<&'a [u8]> {
+        let known = self.known.lock().unwrap();
+        names.iter().copied().find(|n| known.contains_key(*n))
+    }
+    pub fn split<'a>(&self, name: &'a [u8]) -> (Option<u32>, &'a [u8]) {
+        self.with(|known| (known.get(name).copied(), &name[1..]))
+    }
+}
+#[test]
+fn refers_elsewhere() {
+    let looked = Looked { known: Mutex::new(HashMap::from([(b"ab".to_vec(), 9)])) };
+    let names: [&[u8]; 4] = [b"xyz", b"ab", b"a\0", b"q"];
+    assert_eq!(looked.first(&names[2..]), None);
+    assert_eq!((looked.fresh(&names), looked.fresh(&names)), (4, 0));
+    assert_eq!(looked.first(&names[2..]), Some(&b"q"[..]));
+    assert_eq!((looked.split(b"ab"), looked.split(b"no")), ((Some(9), &b"b"[..]), (None, &b"o"[..])));
+}
+/// The lock is dropped on the way, so it is a cell.
+pub fn maybe(names: &[&[u8]], keep: bool) -> Option<Looked> {
+    let looked = Looked { known: Mutex::new(HashMap::new()) };
+    if names.len() > 1 && !keep {
+        return None;
+    }
+    looked.fresh(names);
+    vec![looked].into_iter().find(|l| l.first(names).is_some() && l.split(names[0]).1.is_empty())
+}
+#[test]
+fn dropped_on_the_way() {
+    assert!(maybe(&[b"a", b"b"], false).is_none());
+    assert!(maybe(&[b"a", b"b"], true).is_some());
+    assert!(maybe(&[b"ab", b"b"], true).is_none());
+}

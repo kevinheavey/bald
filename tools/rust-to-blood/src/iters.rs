@@ -270,6 +270,30 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     /// The items of a place, to be changed. Blood changes no item of a slice of a slice.
+    /// The items of the list in `option.iter_mut()`, which is taken out for as long as they are changed.
+    fn items_inside(&mut self, e: ExprId, span: Span) -> R<Option<Src<'tcx>>> {
+        let Some((name, args)) = self.lookup_call(e) else { return Ok(None) };
+        let list = crate::models::generic_first(self.et(args[0]).peel_refs());
+        if name != "Option::iter_mut" || !self.tr.adt_is(list, "Vec") {
+            return Ok(None);
+        }
+        if self.tr.dropped(list) != crate::host::Dropped::Never {
+            return no(span, format!("`iter_mut` on an `Option` of `{list}`"));
+        }
+        let place = self.mut_place(args[0])?;
+        let place = self.settled_place(&place)?;
+        if place.contains('[') {
+            return no(span, "`iter_mut` on an `Option` in a list");
+        }
+        let there = self.temp("there", "bool", &format!("{place} is .Some(_)"));
+        let shown = self.tr.ty(list, span)?;
+        let items = self.temp("items", &shown, &format!("match move {place} {{\n.Some(v) => move v\n.None => []\n}}"));
+        let back = format!("{place} = if {there} {{ .Some(move {items}) }} else {{ .None }}");
+        self.found_in.insert(back.clone(), vec![place]);
+        self.keep_lent(back);
+        self.mut_items(&items).map(Some)
+    }
+
     fn mut_items(&mut self, place: &str) -> R<Src<'tcx>> {
         let base = self.settled_place(place)?;
         let (base, lo, hi) = match crate::exprs::split_slice(&base) {
@@ -992,6 +1016,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         if method == "zip" {
             return self.zip(args[0], args[1], item).map(Some);
+        }
+        if method == "flatten"
+            && let Some(src) = self.items_inside(args[0], span)?
+        {
+            return Ok(Some(Pipe { src, stages: Vec::new(), item, from: item, live: false }));
         }
         let mut pipe = self.pipeline(args[0])?;
         if matches!(method, "skip" | "take" | "step_by" | "chain") {
