@@ -189,6 +189,48 @@ end
 
 abbrev Key := Std.Usize × Std.Usize
 
+/-- Each function has one entry, and is known. That holds for no functions, and `add` is the only way to change them. -/
+structure Once (e : numbers.Entries) : Prop where
+  once : e.functions.val.Nodup
+  known : ∀ x, x ∈ (e.known : List Std.U64) ↔ x ∈ e.functions.val
+
+theorem known_ok (m : List Std.U64) (x : Std.U64) :
+    m.foldr (fun y rest => do
+      let same ← core.cmp.EqU64.partialEqInst.eq x y
+      if same then ok true else rest) (ok false) = (ok (decide (x ∈ m)) : Result Bool) := by
+  induction m with
+  | nil => rfl
+  | cons y m ih =>
+    rw [List.foldr_cons, ih]
+    by_cases e : x = y
+    · subst e; simp
+    · simp [e]
+
+/-- **A function gets one entry,** after the others, unless it has one. -/
+theorem add_ok {e : numbers.Entries} (h : Once e) (x : Std.U64) : Gives (numbers.Entries.add e x) fun e' =>
+    Once e' ∧ e'.functions.val = if x ∈ e.functions.val then e.functions.val else e.functions.val ++ [x] := by
+  unfold numbers.Entries.add
+  refine Gives.step fun ⟨new, known⟩ put => ?_
+  unfold hashbrown_1.set.HashSet.insert at put
+  rw [known_ok] at put
+  obtain ⟨k, one, put⟩ := bound put
+  cases ok_inj one
+  cases ok_inj put
+  by_cases old : x ∈ e.functions.val
+  · have there := (h.known x).mpr old
+    simp only [there, decide_true, Bool.not_true, Bool.false_eq_true, ite_false, ite_true, old]
+    exact .ret ⟨h, rfl⟩
+  · have there : x ∉ (e.known : List Std.U64) := fun m => old ((h.known x).mp m)
+    simp only [there, decide_false, Bool.not_false, Bool.false_eq_true, ite_false, ite_true, old]
+    refine Gives.step fun v push => .ret ?_
+    have v_ := pushed _ push
+    refine ⟨⟨?_, fun y => ?_⟩, v_⟩
+    · show v.val.Nodup
+      rw [v_, List.nodup_append]
+      exact ⟨h.once, by simp, fun a ha b hb same => old (List.mem_singleton.mp hb ▸ same ▸ ha)⟩
+    · show y ∈ x :: (e.known : List Std.U64) ↔ y ∈ v.val
+      rw [v_, List.mem_cons, h.known, List.mem_append, List.mem_singleton, or_comm]
+
 /-- What a table has for an object and one of its items. -/
 def cell (t : List (List (Option Std.U32))) (k : Key) : Option Std.U32 :=
   (((t[k.1.val]?).bind fun r => if h : r.length ≤ Std.Usize.max then some (Slice.from r h) else none).bind (·.val[k.2.val]?)).join
@@ -369,5 +411,6 @@ theorem numbered_ok {T I Q J : Type} (sizes : core.iter.traits.collect.IntoItera
 
 #print axioms map_get
 #print axioms slots_ok
+#print axioms add_ok
 #print axioms numbered_ok
 end WasmSlots

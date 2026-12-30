@@ -92,7 +92,7 @@ theorem instead_ok {t : Tombstone} {r : Reloc} {o : Option Std.U64} {w : Std.U64
       simp
 
 /-- The table entry of a function. One without an entry has none to mention. -/
-theorem slot_any {k : Std.U8} {t : Key} {n w : Std.U64} (kind : k.val ∈ [2, 19]) (run : Patcher.slot p k t n true = ok (.Ok w)) :
+theorem slot_any {k : Std.U8} {t : Key} {n w : Std.U64} (kind : k.val ∈ [2, 19]) (run : Patcher.slot p k n true = ok (.Ok w)) :
     Low w (if (records p object).stub n.val then 0 else (((records p object).slot (row t) n.val).getD 0 : Nat)) := by
   have make : ∀ s v, bald_wasm_patch.bald_wasm_reloc_field.slot k s p.opts.module.table_base = ok v → v = s := by
     intro s v h

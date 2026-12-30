@@ -4,6 +4,7 @@ use bald_test_support_wasm_objects::{
     I32_RESULT, LINKERS, Linker, Object, PRODUCER_SEQUENCES, Scratch, cat, execute, execute_modules, import_names,
     insert_section, name, symbols, u, vec,
 };
+use bald_test_support_wasm_reader::section;
 
 const NONFUNCTION_IMPORTS: [(u8, &[u8], &str); 4] = [
     (0, b"\0", "()=>{}"),
@@ -225,4 +226,55 @@ fn partial_import_identity_includes_the_type() {
     let partial = t.link(&[obj], &["-r"], "partial.o");
     let out = t.link(&[partial], &["--no-gc-sections", "--allow-undefined"], "out.wasm");
     assert_eq!(import_names(&out, "{env:{host:()=>0}}").len(), 2);
+}
+
+/// Two names of one import are one function, so their addresses are equal, as with two names of a defined function. wasm-ld
+/// gives each name a table entry of its own.
+#[test]
+fn names_of_one_function_import_have_one_address() {
+    let Some(t) = Scratch::new(&["clang", "node"], true) else { return };
+    let compile = |label: &str, second: bool, flags: &[&str]| {
+        let source = format!(
+            "#define HOST(name) __attribute__((import_module(\"m\"), import_name(name)))\n\
+             HOST(\"x\") int one(int);\nHOST(\"x\") int {}(int);\nHOST(\"x\") float typed(float);\nHOST(\"y\") int other(int);\n\
+             int (*volatile f[])(int) = {{one, two, other}};\nfloat (*volatile g)(float) = typed;\n\
+             int run(void) {{\n  int (*a)(int) = f[0], (*b)(int) = f[1], (*c)(int) = f[2], (*d)(int) = (int (*)(int))g;\n  \
+             return a(1) * 1000 + b(2) * 100 + c(3) * 10 + (a == b) + 2 * (a == c) + 4 * (a == d);\n}}\n",
+            if second { "two" } else { "unused(int);\nint two(int x) { return x * 3; }\nint unneeded" }
+        );
+        t.compile(label, &source, flags)
+    };
+    let host = "{m:{x:x=>x+1,y:x=>x+4}}";
+    let flags = ["--no-entry", "--export=run", "--export-table"];
+    let both = compile("both", true, &[]);
+    let whole = t.link(std::slice::from_ref(&both), &flags, "whole.wasm");
+    assert_eq!(execute(&whole, "e.run()", host), 2371);
+    // No function, `x`, `x` of the other type, and `y`.
+    assert_eq!(execute(&whole, "e.__indirect_function_table.length", host), 4);
+    let mut names = import_names(&whole, host);
+    names.sort();
+    assert_eq!(names, ["x", "x", "y"]);
+    let partial = t.link(&[both], &["-r"], "both-partial.o");
+    let whole = t.link(&[partial], &flags, "from-partial.wasm");
+    assert_eq!(execute(&whole, "e.run()", host), 2371);
+    // A loader fills in an entry for each name of a function that it supplies, so nothing is different there.
+    let pic = compile("pic", true, &["-fPIC"]);
+    for kind in ["--shared", "--pie"] {
+        let [reference, bald] = [Linker::Lld, Linker::Bald].map(|linker| {
+            let flags =
+                ["--no-entry", "--experimental-pic", "--unresolved-symbols=import-dynamic", "--export=run", kind];
+            let out = std::fs::read(t.link_with(linker, std::slice::from_ref(&pic), &flags, "loaded.wasm")).unwrap();
+            (section(&out, 2, ""), section(&out, 0, "dylink.0"))
+        });
+        assert_eq!(bald, reference, "{kind}");
+    }
+    // The second name comes and goes.
+    let flags = ["--incremental", "--no-entry", "--export=run"];
+    for (second, result) in [(false, 2670), (true, 2371), (true, 2371), (false, 2670), (true, 2371)] {
+        let object = compile("edited", second, &[]);
+        let (warm, fresh, _) = t.warm_and_fresh(&[object], &flags, "edited");
+        for output in [warm, fresh] {
+            assert_eq!(execute(&output, "e.run()", host), result, "second name {second}");
+        }
+    }
 }

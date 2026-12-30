@@ -69,7 +69,7 @@ theorem context_ok {α C : Type} (i : core.fmt.Display C) {o : Option α} {c : C
 /-- Table entries. -/
 theorem slot_ok {k : Std.U8} {t : Key} {n w : Std.U64} (relative : Bool)
     (kind : k.val ∈ (if relative then [12, 24] else [1, 2, 18, 19] : List Nat))
-    (run : Patcher.slot p k t n false = ok (.Ok w)) :
+    (run : Patcher.slot p k n false = ok (.Ok w)) :
     ∃ m, (if (records p object).stub n.val then some ((records p object).fromSlot relative 0)
       else ((records p object).slot (row t) n.val).map ((records p object).fromSlot relative)) = some m ∧ Low w m := by
   have make : ∀ s v, bald_wasm_patch.bald_wasm_reloc_field.slot k s p.opts.module.table_base = ok v →
@@ -287,7 +287,7 @@ theorem loaded_ok {k : Std.U8} {t : Key} {u m : Bool} {d : Option Std.Usize} {b 
             let cf ← core.result.Result.Insts.CoreOpsTry.branch r
             match cf with
             | core.ops.control_flow.ControlFlow.Continue val =>
-              let o2 ← bald_wasm_values.values.TableIndices.for_symbol p.table_ids (some t) val
+              let o2 ← bald_wasm_values.values.TableIndices.get p.table_ids val
               let b6 := core.option.Option.is_none o2
               if b6 then ok (core.result.Result.Ok true)
               else

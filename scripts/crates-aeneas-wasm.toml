@@ -393,13 +393,20 @@ modules = { Straight = [], PartialLoop = [], WasmCut = [], WasmPlaces = ["places
 
 # Table entries, and the numbers of the module's own globals and tags.
 [wasm-values]
-roots = ["crate::values::TableIndices::new", "crate::values::_::get", "crate::values::_::numbered", "crate::numbers::intern"]
+roots = ["crate::values::TableIndices::new", "crate::values::_::get", "crate::values::_::numbered", "crate::numbers::intern", "crate::numbers::_::add"]
 include = []
 labels = true
 cases = "WasmSlotCases"
-modules = { Straight = [], OverflowMode = [], PartialLoop = [], WasmCut = [], WasmIntern = ["intern_ok"], WasmSlots = ["slots_ok", "numbered_ok"] }
+modules = { Straight = [], OverflowMode = [], PartialLoop = [], WasmCut = [], WasmIntern = ["intern_ok"], WasmSlots = ["slots_ok", "add_ok", "numbered_ok"] }
 
 [wasm-values.models]
+"hashbrown_1.set.HashSet" = "List T"
+"hashbrown_1.set.HashSet.insert" = """
+fun m x => do
+    let known ← m.foldr (fun y rest => do
+      let same ← corecmpEqInst.partialEqInst.eq x y
+      if same then ok true else rest) (ok false)
+    ok (!known, if known then m else x :: m)"""
 # A hash table is the list of its insertions, latest first. Hashing never runs.
 "U64.Insts.CoreHashHash.hash" = "fail"
 "foldhash.fast.FoldHasher" = "Unit"

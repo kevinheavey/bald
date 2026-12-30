@@ -339,6 +339,31 @@ def mentions(work):
     print(f"{commands} commands with mentions in custom sections")
 
 
+TWICE = """
+#define HOST(name) __attribute__((import_module("m"), import_name(name)))
+HOST("x") int one(int); HOST("x") int two(int); HOST("x") float typed(float);
+int (*volatile f[])(int) = {one, two};
+float (*volatile g)(float) = typed;
+int run(void) { return f[0](1) + f[1](2) + (f[0] == f[1]) + (int)g(1); }
+"""
+
+
+def twice(work):
+    """An imported function has one address, whatever names the program gives it."""
+    (work / "twice.c").write_text(TWICE)
+    for pic in [], ["-fPIC"]:
+        run(CLANG, "--target=wasm32", "-O1", *pic, "-c", work / "twice.c", "-o", work / "twice.o")
+        for options in (["-shared"], ["-pie"]) if pic else ([], ["--table-base=9"], ["--export-table", "--no-gc-sections"]):
+            kind = ["--experimental-pic", "--unresolved-symbols=import-dynamic"] if pic else []
+            args = ["--no-entry", *kind, "--export=run", *options, work / "twice.o"]
+            for linker, path in ALL.items():
+                output = work / f"{linker}.wasm"
+                run(path, *args, "-o", output)
+                # wasm-ld gives each name a table entry.
+                if (found := verdict(output, args)) != "right" and (linker != "lld" or pic):
+                    ERRORS.append(f"{linker}, two names of an import {args}: {found}")
+
+
 DESCRIBED = """
 int live = 5, dead = 6;
 static const char *names[] = {"a", "b"};
@@ -554,6 +579,8 @@ def main():
         options(root / "options")
         (root / "mentions").mkdir()
         mentions(root / "mentions")
+        (root / "twice").mkdir()
+        twice(root / "twice")
         (root / "described").mkdir()
         described(root / "described")
         (root / "numbered").mkdir()
