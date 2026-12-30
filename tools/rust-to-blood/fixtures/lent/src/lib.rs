@@ -363,3 +363,28 @@ fn take_if_makes_another_of_its_kind() {
     assert_eq!((second.0, second.1.is_none(), first.1.is_none(), first.0), (vec![2, 3], true, true, vec![1]));
     assert_eq!(wrap(7), "<7>");
 }
+
+struct Grid {
+    rows: Vec<Vec<i32>>,
+}
+
+impl Grid {
+    fn cell(&mut self, row: usize, at: usize) -> Option<&mut i32> {
+        self.rows.get_mut(row)?.get_mut(at)
+    }
+}
+
+#[test]
+fn looked_up_twice() {
+    let mut grid = Grid { rows: vec![vec![1, 2], vec![]] };
+    let mut seen = Vec::new();
+    for (row, at) in [(0, 1), (1, 0), (2, 0)] {
+        if let Some(cell) = grid.cell(row, at) {
+            *cell += 10;
+            seen.push(*cell);
+        } else {
+            seen.push(-1);
+        }
+    }
+    assert_eq!((seen, grid.rows), (vec![12, -1, -1], vec![vec![1, 12], vec![]]));
+}

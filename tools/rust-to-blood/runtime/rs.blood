@@ -2912,6 +2912,21 @@ pub fn repeat<T: std.Copy>(xs: [T], n: u64) -> Vec<T> {
     out
 }
 
+/// `str::rsplit` by a text, which is looked for from the end.
+pub fn rsplit(s: view str, separator: str) -> Vec<view str> {
+    if separator.len() == 0 { panic<()>("splitting by an empty text is not translated") }
+    let parts: Vec<view str> = []
+    let end = s.len()
+    while (try std.text.rfind(s[0..end], separator)).ok() is .Some(at) {
+        let part: view str = s[at + separator.len()..end]
+        parts.push(part)
+        end = at
+    }
+    let first: view str = s[0..end]
+    parts.push(first)
+    parts
+}
+
 pub fn reversed(move parts: Vec<view str>) -> Vec<view str> {
     parts.reverse()
     parts
@@ -3022,6 +3037,10 @@ pub fn span_u8(a: u8, b: u8) -> u64 { if a < b { (b - a).to_u64() } else { 0 } }
 pub fn span_i64(a: i64, b: i64) -> u64 { if a < b { b.to_u64().wrapping_sub(a.to_u64()) } else { 0 } }
 @inline
 pub fn span_i32(a: i32, b: i32) -> u64 { if a < b { (b.to_i64() - a.to_i64()).to_u64() } else { 0 } }
+@inline
+pub fn span_i16(a: i16, b: i16) -> u64 { if a < b { (b.to_i64() - a.to_i64()).to_u64() } else { 0 } }
+@inline
+pub fn span_i8(a: i8, b: i8) -> u64 { if a < b { (b.to_i64() - a.to_i64()).to_u64() } else { 0 } }
 
 /// The arguments, after the name of the test or benchmark in the place of the program's.
 pub fn args() -> Vec<str> needs { std.sys.Env } {

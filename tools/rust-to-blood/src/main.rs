@@ -19,6 +19,7 @@ mod any;
 mod arena;
 mod array_keys;
 mod behind;
+mod borrows;
 mod collections;
 mod dynamic;
 mod effects;

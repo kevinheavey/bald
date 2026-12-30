@@ -451,13 +451,6 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let value = self.val(e)?;
                 Ok(with(Src::Maybe { value: format!("std.Result.ok({value})") }, args.type_at(0)))
             }
-            "std::collections::VecDeque" if t.is_ref() && !is_mut(t) => {
-                let place = self.place(e)?;
-                Ok(slice(
-                    Ty::new_imm_ref(tcx, tcx.lifetimes.re_erased, args.type_at(0)),
-                    format!("rs.deque_view({place})"),
-                ))
-            }
             _ if def.did().is_local() => self.local_iterator(e, span),
             _ => no(span, format!("iterating over `{t}`")),
         }
@@ -653,10 +646,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let vec = self.temp("found", "Vec<(u64, view str)>", &format!("rs.match_indices({text}, {needle})"));
                 with(Src::Owned { vec })
             }
-            "VecDeque::iter" => {
-                let place = self.steady(args[0])?;
-                slice(format!("rs.deque_view({place})"))
-            }
+            // Blood has it as two lists, of which one is reversed.
+            "VecDeque::iter" => return no(span, "iterating over a `VecDeque`"),
             "slice::chunks" | "slice::chunks_exact" | "slice::windows" | "slice::rchunks" | "slice::rchunks_exact" => {
                 if name == "slice::rchunks" {
                     return no(span, "`rchunks`");
@@ -1905,7 +1896,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let (from, to) = (self.held_bound(lo, shown), self.held_bound(hi, shown));
                     if *inclusive {
                         // Counting down past the least value would wrap.
-                        let more = self.temp("more", "bool", &format!("{from} <= {to}"));
+                        let least = if is_literal(&from) { format!("{from}{shown}") } else { from.clone() };
+                        let more = self.temp("more", "bool", &format!("{least} <= {to}"));
                         let i = self.temp("next", shown, &to);
                         lines!(format!("while {more}"), |cx| {
                             let name = cx.temp(hint_, shown, &i);

@@ -20,6 +20,12 @@ fn template(method: &str, t: &str) -> Option<(String, String, String)> {
     let two = format!("a: {t}, b: {t}");
     let one = format!("a: {t}");
     let option = format!("Option<{t}>");
+    let counted = match (signed, bits) {
+        (true, 32) => "a.to_u32().leading_zeros()".into(),
+        (false, 32) => "a.leading_zeros()".into(),
+        (true, _) => format!("a.to_{u}().leading_zeros().to_u32()"),
+        _ => "a.leading_zeros().to_u32()".to_owned(),
+    };
     let min = format!("std.{t}.MIN");
     let max = format!("std.{t}.MAX");
     let same = t.to_owned();
@@ -78,6 +84,13 @@ fn template(method: &str, t: &str) -> Option<(String, String, String)> {
             made(two, format!("({t}, bool)"), format!("(a {op} b, (try a.{name}(b)).ok() is .None)"))
         }
         "saturating_add" => made(two, same, "a.saturating_add(b)".into()),
+        // Blood has it for the wide types alone.
+        "saturating_sub" if t == "u8" || t == "u16" => made(two, same, "if a < b { 0 } else { a - b }".into()),
+        "saturating_sub" if t == "i8" || t == "i16" => made(
+            two,
+            same,
+            format!("if (try a.checked_sub(b)).ok() is .Some(d) {{ d }} else if b > 0 {{ {min} }} else {{ {max} }}"),
+        ),
         "saturating_sub" => made(two, same, "a.saturating_sub(b)".into()),
         "saturating_mul" => made(two, same, "a.saturating_mul(b)".into()),
         "pow" => made(
@@ -110,8 +123,8 @@ fn template(method: &str, t: &str) -> Option<(String, String, String)> {
             option,
             format!("if a <= 1 {{ return .Some(1) }}\nlet p = ({max} >> (a - 1).leading_zeros()) + 1\nif p == 0 {{ .None }} else {{ .Some(p) }}"),
         ),
-        "ilog2" => made(one, "u32".into(), format!("if a <= 0 {{ rs.panic<()>(\"argument of integer logarithm must be positive\") }}\n{} - a.leading_zeros().to_u32()", bits - 1)),
-        "checked_ilog2" => made(one, "Option<u32>".into(), format!("if a <= 0 {{ .None }} else {{ .Some({} - a.leading_zeros().to_u32()) }}", bits - 1)),
+        "ilog2" => made(one, "u32".into(), format!("if a <= 0 {{ rs.panic<()>(\"argument of integer logarithm must be positive\") }}\n{} - {counted}", bits - 1)),
+        "checked_ilog2" => made(one, "Option<u32>".into(), format!("if a <= 0 {{ .None }} else {{ .Some({} - {counted}) }}", bits - 1)),
         "ilog10" => made(one, "u32".into(), "if a <= 0 { rs.panic<()>(\"argument of integer logarithm must be positive\") }\nlet n: u32 = 0\nlet left = a / 10\nwhile left > 0 {\nn += 1\nleft /= 10\n}\nn".into()),
         "rem_euclid" if signed => made(two, same, "let r = a % b\nif r < 0 { if b < 0 { r - b } else { r + b } } else { r }".into()),
         "rem_euclid" => made(two, same, "a % b".into()),

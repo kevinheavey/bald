@@ -332,26 +332,41 @@ impl<'tcx> Cx<'_, 'tcx> {
 
     /// The place that the lookup in `body` finds, with the indices in variables.
     fn found_place(&mut self, body: ExprId, span: Span) -> R<(String, String)> {
-        self.looking(body, |cx, body| {
-            if let Some(found) = cx.whole_lookup(body, span)? {
-                return Ok(found);
-            }
-            cx.sought_place(body, span)
-        })
+        // A body that returns early is a loop, outside of which the place is used.
+        let mut slots = Vec::new();
+        let (lines, found) = self.buffer(|cx| {
+            cx.looking(body, |cx, body| {
+                if let Some(found) = cx.whole_lookup(body, span)? {
+                    return Ok(found);
+                }
+                let (declared, found, place) = cx.sought_slots(body, span)?;
+                slots = declared;
+                Ok((found, place))
+            })
+        })?;
+        self.out.extend(slots);
+        self.out.extend(lines);
+        Ok(found)
     }
 
     /// The place that `e` finds, with the indices in variables.
     pub fn sought_place(&mut self, e: ExprId, span: Span) -> R<(String, String)> {
+        let (lines, (slots, found, place)) = self.buffer(|cx| cx.sought_slots(e, span))?;
+        self.out.extend(slots);
+        self.out.extend(lines);
+        Ok((found, place))
+    }
+
+    /// The same, with the lines that make its variables first.
+    fn sought_slots(&mut self, e: ExprId, span: Span) -> R<(Vec<String>, String, String)> {
         let mut sought = Sought { known: self.names(), refills: self.refills.len(), ..Sought::default() };
         sought.found = self.fresh("found");
         let (lines, ()) = self.buffer(|cx| cx.seek(e, &mut sought))?;
         let Some(place) = sought.place else { return no(span, "an `Option<&mut T>` that is never there") };
-        self.push(format!("let {} = false", sought.found));
-        for slot in &sought.slots {
-            self.push(format!("let {slot}: u64 = 0"));
-        }
+        let mut slots = vec![format!("let {} = false", sought.found)];
+        slots.extend(sought.slots.iter().map(|slot| format!("let {slot}: u64 = 0")));
         self.out.extend(lines);
-        Ok((sought.found, place))
+        Ok((slots, sought.found, place))
     }
 
     pub fn seek(&mut self, e: ExprId, sought: &mut Sought) -> R<()> {

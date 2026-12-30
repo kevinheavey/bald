@@ -275,6 +275,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             | "BorrowMut::borrow_mut"
             | "array::as_mut_slice" => {
                 if let Some(cell) = self.cell_of(args[0]) {
+                    self.borrowed_alone(self.borrowed_arg(args[0]), span)?;
                     let place = self.place(cell)?;
                     self.held.push(place.clone());
                     return Ok(Some(place));
@@ -1495,9 +1496,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let Some(t) = self.int_name(own) else { return no(span, format!("`{own}::{method}`")) };
         let x = atom(&a[0]);
         let count = |cx: &mut Self| cx.to_int(ts[1], &t, &a[1], span);
-        let small = |text: String| if t == "u32" { text } else { format!("{text}.to_u32()") };
+        let small = |text: String| if t == "u32" || t == "i32" { text } else { format!("{text}.to_u32()") };
         // Methods of a bare literal need its type.
         let x = if is_literal(&a[0]) { a[0].clone() } else { x };
+        // Only an unsigned number counts its bits.
+        let bits = match t.strip_prefix('i') {
+            Some(size) => format!("{x}.to_u{size}()"),
+            None => x.clone(),
+        };
         Ok(match method {
             "wrapping_add" => self.binary(BinOp::Add, own, own, &a[0], &a[1], span)?,
             "wrapping_sub" => self.binary(BinOp::Sub, own, own, &a[0], &a[1], span)?,
@@ -1531,12 +1537,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let n = count(self)?;
                 format!("{x}.rotate_right({})", unsuffixed(&n))
             }
-            "trailing_zeros" => small(format!("{x}.trailing_zeros()")),
-            "leading_zeros" => small(format!("{x}.leading_zeros()")),
-            "count_ones" => small(format!("{x}.popcount()")),
-            "count_zeros" => small(format!("(~{x}).popcount()")),
-            "trailing_ones" => small(format!("(~{x}).trailing_zeros()")),
-            "leading_ones" => small(format!("(~{x}).leading_zeros()")),
+            "trailing_zeros" => small(format!("{bits}.trailing_zeros()")),
+            "leading_zeros" => small(format!("{bits}.leading_zeros()")),
+            "count_ones" => small(format!("{bits}.popcount()")),
+            "count_zeros" => small(format!("(~{bits}).popcount()")),
+            "trailing_ones" => small(format!("(~{bits}).trailing_zeros()")),
+            "leading_ones" => small(format!("(~{bits}).leading_zeros()")),
             "swap_bytes" | "to_be" | "from_be" => match self.int_name(own).unwrap_or_default().strip_prefix('i') {
                 // Only an unsigned number has it.
                 Some(bits) => format!("{x}.to_u{bits}().swap_bytes().to_i{bits}()"),
@@ -1671,6 +1677,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     ) -> R<String> {
         let needle = self.needle(pattern, span)?;
         let limit = limit.map_or("std.u64.MAX".into(), |l| unsuffixed(&l));
+        // Hits that overlap are other ones from the end.
+        if let ("rsplit", Needle::Text(n)) = (kind, &needle)
+            && !self.et(pattern).is_char()
+            && !(is_literal(n) && n.len() == 3)
+        {
+            return Ok(format!("rs.rsplit({base}, {n})"));
+        }
         let text = match (kind, &needle) {
             ("split" | "splitn" | "rsplit" | "split_terminator", Needle::Text(n)) => {
                 format!("rs.split({base}, {n}, {limit})")
@@ -2707,6 +2720,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "RefCell::borrow" | "RefCell::borrow_mut" => return no(span, "a borrow of a `RefCell` that is kept"),
             "Deref::deref" if self.cell_of(args[0]).is_some() => {
                 let cell = self.cell_of(args[0]).unwrap();
+                self.borrowed_alone(self.borrowed_arg(args[0]), span)?;
                 self.place(cell)?
             }
             "Vec::resize_with" => {
