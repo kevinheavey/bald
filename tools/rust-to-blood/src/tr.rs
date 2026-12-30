@@ -162,12 +162,17 @@ pub struct Tr<'tcx> {
     pub writing: Option<(DefId, String)>,
     /// Blocking sections: where, in which function, and what is called there.
     pub blocked: Vec<(Span, String, BTreeSet<String>)>,
+    /// What the locks hold that are cells here, what those hold that could be, and those of the
+    /// type that was last found to be linear.
+    pub cells: Vec<Ty<'tcx>>,
+    pub wanted: Vec<Ty<'tcx>>,
+    pub linear: std::cell::RefCell<Vec<Ty<'tcx>>>,
     /// The functions that threads of a scope run.
     pub quiet: Vec<(Span, String)>,
 }
 
 impl<'tcx> Tr<'tcx> {
-    pub fn new(tcx: TyCtxt<'tcx>, package: String, merged: Vec<String>) -> Self {
+    pub fn new(tcx: TyCtxt<'tcx>, package: String, merged: Vec<String>, cells: Vec<Ty<'tcx>>) -> Self {
         let mut tr = Tr {
             tcx,
             package,
@@ -205,6 +210,9 @@ impl<'tcx> Tr<'tcx> {
             sharing: Default::default(),
             writing: None,
             blocked: Vec::new(),
+            cells,
+            wanted: Vec::new(),
+            linear: Default::default(),
             quiet: Vec::new(),
         };
         for id in tcx.hir_crate_items(()).definitions() {
@@ -1199,6 +1207,7 @@ impl<'tcx> Tr<'tcx> {
             match made {
                 Ok(done) => self.fns.push(done),
                 Err(error) => {
+                    self.refused_locks(&error.1);
                     self.errors.push(error);
                     self.failed.insert(name);
                 }
