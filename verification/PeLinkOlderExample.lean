@@ -69,7 +69,7 @@ def Right (f n a : Nat) (s : Section) (d : ByteArray) (r : Region) : Prop :=
 instance {f n a s d r} : Decidable (Right f n a s d r) := by unfold Right; infer_instance
 
 theorem Right.holds {f n a : Nat} {s : Section} {r : Region} (h : Right f n a s (file.extract (r.offset+(a-r.address)) (r.offset+(a-r.address)+s.data.size)) r) :
-    ∃ d, Stands link finished (image places) f n s a d := by
+    ∃ d, StandsIn link finished (image places) f n s a d := by
   obtain ⟨region_,size,fits,room,all⟩ := h
   rw [Option.any_eq_true] at all
   obtain ⟨fs,run,all⟩ := all

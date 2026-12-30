@@ -1,17 +1,17 @@
 import ImportPlanned
 import PeLinkImported
 
-/-! The planner's imports in the words of the claim about PE links: what Bald writes is what `Need.Grants` asks for. -/
+/-! The planner's imports in the words of the claim about PE links: what Bald writes is what `ImportNeed.Grants` asks for. -/
 open Aeneas Aeneas.Std Result bald_pe_import
 open MapLooks (look)
 open ImportSizes ImportGroups ImportPlaces ImportArranged ImportPlanned
 open PeBytes (raw)
 open PeParts
-open PeLink.Meaning (Need)
+open PeLink.Meaning (ImportNeed)
 namespace ImportGranted
 
 /-- A row of the planner in plain types. -/
-def need (n : Needed) : Need := ⟨spelled n.dll.bytes.val,spelled n.symbol.bytes.val,called n⟩
+def need (n : Needed) : ImportNeed := ⟨spelled n.dll.bytes.val,spelled n.symbol.bytes.val,called n⟩
 
 /-- Where a symbol has its slot. The address tables start at `from_`. -/
 def slot (needed : List Needed) (t : Idata) (from_ : Nat) (symbol_ : String) : Option Nat :=
@@ -28,7 +28,7 @@ private theorem slot_eq {needed : List Needed} {t : Idata} {from_ : Nat} {n : Ne
 
 /-- What the loader finds is what the claim wants for these needs. -/
 theorem grants {libraries : List PeLink.Import} {needed : List Needed} {w from_ : Nat} {t : Idata} (h : Given w libraries needed from_ t) :
-    Need.Grants libraries (needed.map need) (slot needed t from_) false := by
+    ImportNeed.Grants libraries (needed.map need) (slot needed t from_) false := by
   constructor
   · intro n mem
     obtain ⟨n',mem',rfl⟩ := List.mem_map.mp mem
@@ -74,7 +74,7 @@ theorem slots_apart {dir size ilt iat w : Nat} {gs : List Library} {t : Idata} (
   · have := ends at_' nth' less; omega
 
 theorem apart {needed : List Needed} {t : Idata} {w from_ : Nat} (h : Planned w needed t) (pos : 0 < w) :
-    Need.Apart (needed.map need) (slot needed t from_) := by
+    ImportNeed.Apart (needed.map need) (slot needed t from_) := by
   obtain ⟨_,_,_,gs,_,_,perm,_,_,_,arranged⟩ := h
   refine ⟨fun n hn m hm a one two => ?_⟩
   obtain ⟨n,inside,rfl⟩ := List.mem_map.mp hn
@@ -91,9 +91,9 @@ theorem apart {needed : List Needed} {t : Idata} {w from_ : Nat} (h : Planned w 
 the rest of the link uses for its slot. -/
 theorem planned_grants {needed : List Needed} {t : Idata} {machine : PeLink.Machine} {rva : Std.U64} (fit : ImportTables.Fits machine t)
     (plan_ : Planned machine.width needed t) (good : Good needed) (above : 0 < rva.val) (below : rva.val+t.size.val < 2^31) :
-    Need.Apart (needed.map need) (slot needed t (rva.val+t.iat_off.val)) ∧ ∃ buf, write_inner t rva = ok (.Ok buf) ∧ buf.val.length = t.size.val ∧
+    ImportNeed.Apart (needed.map need) (slot needed t (rva.val+t.iat_off.val)) ∧ ∃ buf, write_inner t rva = ok (.Ok buf) ∧ buf.val.length = t.size.val ∧
       ∀ m : PeLink.Tables.Memory, m.Holds rva.val (raw buf.val) → ∃ libraries, m.imports machine rva.val = .ok libraries ∧
-        Need.Grants libraries (needed.map need) (slot needed t (rva.val+t.iat_off.val)) false := by
+        ImportNeed.Grants libraries (needed.map need) (slot needed t (rva.val+t.iat_off.val)) false := by
   refine ⟨apart plan_ (by rcases fit with ⟨h,_⟩ | ⟨h,_⟩ <;> omega),?_⟩
   obtain ⟨buf,run,len,each⟩ := loads fit plan_ good above below
   refine ⟨buf,run,len,fun m holds => ?_⟩

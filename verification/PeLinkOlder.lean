@@ -72,7 +72,7 @@ structure Asks (l : Link) (im : Image) (f : Nat) (s : Section) (off v : Nat) (q 
   value : ((a+o : Nat) : Int)+q.addend+(Reloc.Field.bytes 4 fit).read w = v
 
 /-- Section `n` of file `f` is at `a`, and `d` is what the file has there. -/
-structure Stands (l : Link) (x : Output) (im : Image) (f n : Nat) (s : Section) (a : Nat) (d : ByteArray) : Prop where
+structure StandsIn (l : Link) (x : Output) (im : Image) (f n : Nat) (s : Section) (a : Nat) (d : ByteArray) : Prop where
   shows : ∃ r, x.Shows a s.size d r
   copied : Copied l x im f n s a d
 
@@ -81,7 +81,7 @@ writable, but Bald and LLD put them into memory that nothing can write. So these
 leave them out, since nothing needs them, and `older_imported` only asks for the slots and jumps in it. -/
 def Stored (l : Link) (x : Output) (im : Image) : Prop :=
   ∀ f n a s, l.section? f n = some s → im.at (.part f n) = some a → ((l.pointer? f n).any fun slot => im.at slot == some a) = false → s.size ≠ 0 →
-    ∃ d, Stands l x im f n s a d
+    ∃ d, StandsIn l x im f n s a d
 
 theorem Contents.stored (contents : Contents l x im) : Stored l x im := by
   intro f n a s hs ha part full
@@ -91,7 +91,7 @@ theorem Contents.stored (contents : Contents l x im) : Stored l x im := by
   exact ⟨d,⟨r,shows⟩,copied⟩
 
 /-- **The loader finds the address there.** -/
-theorem asked_number (sound : Sound b x.view) (bytes : x.bytes = b) (fresh : im.routes = {}) {f n a off v : Nat} {s : Section} {d : ByteArray} (h : Stands l x im f n s a d)
+theorem asked_number (sound : Sound b x.view) (bytes : x.bytes = b) (fresh : im.routes = {}) {f n a off v : Nat} {s : Section} {d : ByteArray} (h : StandsIn l x im f n s a d)
     {q : Fixup} {t : Thing} {o a' w : Nat} {g : Reloc.Formula} {fit : Reloc.Fit} (asks : Asks l im f s off v q t o a' w g fit) (low : v < 2^32) :
     (x.view.mapped b).Covers (a+off) 4 ∧ (x.view.mapped b).number (a+off) 4 = v := by
   obtain ⟨⟨r,shows⟩,copied⟩ := h
@@ -135,7 +135,7 @@ private theorem filterMapM_from {α β : Type} {f : α → Result (Option β)} :
         exact ⟨z,List.mem_cons_of_mem _ hz',is⟩
 
 /-- Bytes that no field covers are those of the input. -/
-theorem kept_number (sound : Sound b x.view) (bytes : x.bytes = b) {f n a p k : Nat} {s : Section} {d : ByteArray} (h : Stands l x im f n s a d) (pos : 0 < k)
+theorem kept_number (sound : Sound b x.view) (bytes : x.bytes = b) {f n a p k : Nat} {s : Section} {d : ByteArray} (h : StandsIn l x im f n s a d) (pos : 0 < k)
     (inside : p+k ≤ s.data.size) (plain : l.completed f n s = [])
     (free : ∀ q ∈ s.fixups.toList, ∀ r, l.rule? q = .ok (some r) → p+k ≤ q.offset ∨ q.offset+r.field.width ≤ p) :
     (x.view.mapped b).Covers (a+p) k ∧ (x.view.mapped b).number (a+p) k = Elf.number s.data p k := by

@@ -61,7 +61,7 @@ theorem arranged : DelayArranged.Arranged .Amd64 groups.val plan :=
 /-- **The delay helper finds `MessageBoxA` in the DLL that Bald linked**, in the slot that the plan has for it. -/
 theorem granted : DelayTables.Found (ShownDll.view.loads ShownDll.file) .Amd64 places plan.dlls.val ∧
     ∃ libraries, (ShownDll.view.loads ShownDll.file).delayImports .x64 0x180000000 8200 = .ok libraries ∧
-      PeLink.Meaning.Need.Grants (libraries.map (·.imports)) (asked.val.map ImportGranted.need) (slot asked.val plan 12296) true := by
+      PeLink.Meaning.ImportNeed.Grants (libraries.map (·.imports)) (asked.val.map ImportGranted.need) (slot asked.val plan 12296) true := by
   obtain ⟨_,found,rest⟩ := planned_grants (m := ShownDll.view.loads ShownDll.file) made_run same plan_run (by rw [show asked.val = [box] from Slice.from_val ..]; simp) good
     (places := places) (by decide) (by decide +kernel) (by decide +kernel) ⟨by decide +kernel,by decide +kernel,by decide +kernel⟩ (by decide +kernel) table_run pointers_run code_run
     table_held pointers_held code_held

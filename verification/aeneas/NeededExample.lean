@@ -46,13 +46,13 @@ theorem means : ∀ i, records i → Means ImportedExample.link i := by
 /-- The planners may have the three rows. -/
 theorem good : ImportPlanned.Good (third.needed.val.map there) := good_ok kept right (.refl _) (List.Sublist.refl _)
 
-theorem from_link : Need.From ImportedExample.link (third.needed.val.map need) := from_ok kept means fun _ => id
+theorem from_link : ImportNeed.From ImportedExample.link (third.needed.val.map need) := from_ok kept means fun _ => id
 
 def late : Slice String := .from ["USER32.dll"] (by simp; scalar_tac)
 run_def sorted : chosen.split_late third.needed late
 
 /-- **What the plan has are the needs of the link**, those of user32.dll apart. -/
-theorem apart : Need.Split ImportedExample.link ImportedExample.early ImportedExample.late := by
+theorem apart : ImportNeed.Split ImportedExample.link ImportedExample.early ImportedExample.late := by
   have h := sorted_out (l := ImportedExample.link) (delayed := sorted.1) (early := sorted.2) sorted_run (by decide +kernel)
   rwa [show sorted.2.val.map need = ImportedExample.early by decide +kernel,show sorted.1.val.map need = ImportedExample.late by decide +kernel] at h
 

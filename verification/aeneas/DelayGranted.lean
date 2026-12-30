@@ -5,7 +5,7 @@ import ImportGranted
 each in the slot that the plan says. -/
 open Aeneas Aeneas.Std Result bald_pe_delay_import
 open PeBytes (raw)
-open PeLink.Meaning (Need shown)
+open PeLink.Meaning (ImportNeed shown)
 open ImportGranted (need)
 open MapLooks (look)
 open PeParts DelayStore DelayRead DelayTables
@@ -98,7 +98,7 @@ private theorem same_library (alike : List.Forall₂ Alike gs hs) (named : Impor
 
 theorem grants (alike : List.Forall₂ Alike gs hs) (named : ImportGroups.Named gs) (full : ImportGroups.Full gs) (perm : (ImportArranged.all gs).Perm needed)
     (h : Arranged machine hs t) :
-    Need.Grants ((t.dlls.val.map (libraryOf machine places)).map (·.imports)) (needed.map need) (slot needed t places.writable.val) true := by
+    ImportNeed.Grants ((t.dlls.val.map (libraryOf machine places)).map (·.imports)) (needed.map need) (slot needed t places.writable.val) true := by
   have len := alike.length_eq
   constructor
   · intro n mem
@@ -151,7 +151,7 @@ theorem grants (alike : List.Forall₂ Alike gs hs) (named : ImportGroups.Named 
 
 /-- Slots come one after another, so each has its own. -/
 theorem apart {from_ : Nat} (alike : List.Forall₂ Alike gs hs) (perm : (ImportArranged.all gs).Perm needed) (h : Arranged machine hs t) :
-    Need.Apart (needed.map need) (slot needed t from_) := by
+    ImportNeed.Apart (needed.map need) (slot needed t from_) := by
   have pos : 0 < width machine := by cases machine <;> simp [width]
   refine ⟨fun n hn m hm a one two => ?_⟩
   obtain ⟨n,inside,rfl⟩ := List.mem_map.mp hn
@@ -243,9 +243,9 @@ theorem planned_grants {groups : Slice Library} {guard : Bool} {gnu : Bool} {ask
     (tables : write.tables a t.dlls.deref places machine = ok (.Ok (),x)) (slots : write.slots b t.dlls.deref places machine = ok (.Ok (),y))
     (code : write.code c t.dlls.deref places machine = ok (.Ok (),z))
     (hx : m.Holds places.data.val (raw x.val)) (hy : m.Holds places.writable.val (raw y.val)) (hz : m.Holds places.text.val (raw z.val)) :
-    Need.Apart (asked.val.map need) (slot asked.val t places.writable.val) ∧ Found m machine places t.dlls.val ∧
+    ImportNeed.Apart (asked.val.map need) (slot asked.val t places.writable.val) ∧ Found m machine places t.dlls.val ∧
       ∃ libraries, m.delayImports (reference machine) places.base.val places.data.val = .ok libraries ∧
-        Need.Grants (libraries.map (·.imports)) (asked.val.map need) (slot asked.val t places.writable.val) true := by
+        ImportNeed.Grants (libraries.map (·.imports)) (asked.val.map need) (slot asked.val t places.writable.val) true := by
   obtain ⟨named,full,perm⟩ := ImportGroups.group_ok grouped
   obtain ⟨h,placed_⟩ := placed grouped same ran some_ good above below low
   have view : (alloc.vec.Vec.deref t.dlls).val = t.dlls.val := PeBytes.viewed _
