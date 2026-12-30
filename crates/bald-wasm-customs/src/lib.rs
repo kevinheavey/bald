@@ -6,6 +6,7 @@ use rayon::prelude::*;
 use std::borrow::Cow;
 
 pub mod parts;
+pub mod rows;
 
 /// Below this, one thread copies the sections as fast.
 const PARALLEL_BYTES: usize = 4 << 20;

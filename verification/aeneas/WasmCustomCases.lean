@@ -33,6 +33,32 @@ def CustomGather : Option (List Nat) :=
   | .ok sections => some (sections.val.map (·.len.val))
   | _ => none
 
+/-- Nothing that an example reaches uses these types. -/
+instance types : Foreign Unit := ⟨fun _ => Unit, Unit, Unit, Unit, Unit, fun _ _ _ => Unit, Unit⟩
+instance calls : Calls Unit := ⟨⟩
+
+/-- Some value of a type, field by field. -/
+macro "any" : tactic => `(tactic| repeat' first | exact () | exact default | exact false | exact none | exact 0#usize | exact Slice.new _ | exact Nat.zero_le _ | constructor!)
+def object : bald_wasm_object.object.Object := by any
+def chunk : bald_wasm_object.object.Chunk := by any
+def names : core.ops.function.Fn Unit Str Bool := ⟨⟨⟨fun _ _ => ok true⟩, fun _ _ => ok (true, ())⟩, fun _ _ => ok true⟩
+
+/-- Two objects with two sections each. One section is in a group that another object has, and the second object is not in the link. -/
+def listed : Option (List (Nat × Nat)) :=
+  match (do
+    let custom (discarded : Bool) : bald_wasm_object.object.Custom := ⟨"notes", 0#usize, { chunk with discarded }⟩
+    let one ← alloc.vec.Vec.push (alloc.vec.Vec.new _) (custom true)
+    let two ← alloc.vec.Vec.push one (custom false)
+    let first ← alloc.vec.Vec.push (alloc.vec.Vec.new _) { object with custom := two }
+    let objects ← alloc.vec.Vec.push first { object with custom := two }
+    let on ← alloc.vec.Vec.push (alloc.vec.Vec.new Bool) true
+    let active ← alloc.vec.Vec.push on false
+    rows.rows names objects.deref active.deref ()).match with
+  | .ok rows => some (rows.val.map fun r => (r.1.val, r.2.val))
+  | _ => none
+
+def CustomGone := listed
+def CustomActive := listed
 def CustomAlign := placed
 def CustomEnd := placed
 

@@ -3738,7 +3738,9 @@ In [bald-wasm-runtime](../crates/bald-wasm-runtime/src/runtime.rs), if the segme
 Custom sections other than debug information, whose places the claim has in `Link.joins`:
 
 - `places` and `gather` in [bald-wasm-customs](../crates/bald-wasm-customs/src/parts.rs) make one section for each name, with the part of each file where the claim looks for it
-  (`customs_exact`). They get the inputs' sections as rows, in the order of the link.
+  (`customs_exact`). They get the inputs' sections as rows, in the order of the link. `rows` in [rows.rs](../crates/bald-wasm-customs/src/rows.rs) lists those that go into the output,
+  which are `Link.contributions` (`contributions_ok`, `named_rows`), if objects have the sections of their files (`Reads` in
+  [WasmCustomRows](../verification/aeneas/WasmCustomRows.lean), for stream 139). For 763 links of the test scripts, 71 of them with such sections, both lists were the same on 2026-12-30. The names are UTF-8, as they are Rust strings.
 - `CustomSections::patch` in [bald-wasm-patch](../crates/bald-wasm-patch/src/lib.rs) fills in the fields of a part as the claim asks, given the numbers (`patch_ok`).
 
 `__start_x`, `__stop_x`, `__rodata_start` and `__rodata_end` are [where the claim wants them](wasm-link-claim.md#the-stack-the-heap-and-the-names-of-these-places), given the
@@ -3762,7 +3764,7 @@ threads and on types held for 114 links, half of them with threads. They are pro
 
 1. That `image::image` and `layout::prepare` pass on what these theorems are about. Both are too long to translate, so their parts are functions of their own.
    What is left between them are the arguments, and the numbers of stream 138. What `runs_counted` asks of the reader of objects (`Sources`).
-2. That the rows that `places` and `gather` get are `Link.contributions`, once the reader of objects is described, and that the names are UTF-8.
+2. That `image::image` hands `gather` the patched contents of these rows, at the places that `prepare` found (`filled` in `customs_exact`).
 
 **Done when** both stages are proved about Bald, given the numbers.
 

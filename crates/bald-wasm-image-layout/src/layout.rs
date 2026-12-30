@@ -404,16 +404,12 @@ pub fn prepare<'ctx, 'a>(
     };
     let mut custom_offsets = HashMap::new();
     let mut customs = Vec::new();
-    for (oi, object) in objects.iter().enumerate().filter(|(i, _)| active[*i]) {
-        for custom in &object.custom {
-            if custom.chunk.discarded || !opts.keep_custom(&custom.name) {
-                continue;
-            }
-            let key = (oi, custom.section);
-            if let Some(offset) = custom_strings.address(key, 0) {
-                custom_offsets.insert(key, u32::try_from(offset)?);
-                continue;
-            }
+    for (oi, place) in bald_wasm_customs::rows::rows(objects, active, |name| opts.keep_custom(name)) {
+        let custom = &objects[oi].custom[place];
+        let key = (oi, custom.section);
+        if let Some(offset) = custom_strings.address(key, 0) {
+            custom_offsets.insert(key, u32::try_from(offset)?);
+        } else {
             customs.push((key, custom.name.as_str(), custom.chunk.bytes.len()));
         }
     }

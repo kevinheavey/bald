@@ -7092,6 +7092,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-wasm-binary",
+ "bald-wasm-object",
  "hashbrown 0.15.5",
 ]
 

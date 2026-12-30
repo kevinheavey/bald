@@ -194,4 +194,9 @@ def GlobalMissing :=
   let symbols := vec [symbol, symbol, symbol, { symbol with kind := 1#u8, flags := 272#u32 }, symbol, symbol]
   placed { owning with inputs := ⟨vec [{ file with symbols }], slice [vec [9#u32]], vec [true]⟩ }
 
+/-- Which names stay if nothing is stripped. -/
+def keeps := [toStr "notes", toStr ".debug_info", toStr ".llvmcmd"].map fun n => get (bald_wasm_options.Options.keep_custom options n)
+def KeepDebug := keeps
+def KeepBitcode := keeps
+
 end WasmPatchCases
