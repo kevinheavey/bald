@@ -478,7 +478,6 @@ elf	output-apply-eh	FrameAdded	FrameAdded.attached	153
 elf	output-apply-eh	FrameAdded	FrameAdded.chosen	153
 elf	output-apply-eh	FrameBare	FrameBare.bare	153
 elf	output-apply-eh	FrameBooked	FrameBooked.booked	153
-elf	output-apply-eh	FrameBooked	FrameBooked.opened	153
 elf	output-apply-eh	FrameComes	FrameComes.comes	153
 elf	output-apply-eh	FrameFilled	FrameFilled.filled	153
 elf	output-apply-eh	FrameFilled	FrameFilled.filled_lists	153
@@ -490,7 +489,6 @@ elf	output-apply-eh	FrameOrdinary	FrameOrdinary.ordinary	153
 elf	output-apply-eh	FrameOrdinary	FrameOrdinary.sizes	153
 elf	output-apply-eh	FramePlt	FramePlt.goes	153
 elf	output-apply-eh	FramePlt	FramePlt.sited	153
-elf	output-apply-eh	FrameReused	FrameReused.plt	153
 elf	output-apply-eh	FrameReused	FrameReused.quiet	153
 elf	output-apply-eh	FrameRightsWitness	FrameRightsWitness.one	153
 elf	output-apply-eh	FrameShippedWitness	FrameShippedWitness.shipped	153
@@ -629,10 +627,6 @@ elf	parallel-write	OrdinalRanks	OrdinalRanks.every_slot_once	135
 elf	parallel-write	OrdinalRanks	OrdinalRanks.rank_exact	135
 elf	parallel-write	OrdinalRanks	OrdinalRanks.starts_exact	135
 elf	parallel-write	OrdinalRanks	OrdinalRanks.validate_exact	135
-elf	plt-unwind	PltRecord	PltRecord.decoded	149
-elf	plt-unwind	PltRecord	PltRecord.described	149
-elf	plt-unwind	PltRecord	PltRecord.placed	149
-elf	plt-unwind	PltRecord	PltRecord.settled	149
 elf	ragged-table	RaggedOrder	bald_ragged_table.positions_in_order	138
 elf	reloc	WordKinds	WordKinds.irelative_local_	135
 elf	reloc	WordKinds	WordKinds.irelative_site_	135

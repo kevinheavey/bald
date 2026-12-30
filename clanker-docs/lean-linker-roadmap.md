@@ -3469,9 +3469,8 @@ linker makes that code unwindable. The Lean linker and Bald in GNU mode drop the
 1. [FrameAll](../verification/aeneas/FrameAll.lean) proves `Lists` for the file after `write_eh_frame` from what `any_link` and the walk through the input sections give. Prove what it
    still assumes about the layout (`Placed`, `Mapped`, functions that share no address), and that Bald keeps the functions that the claim lists (`Keeps`).
    All of it holds together for one small static program ([FrameWholeWitness](../verification/aeneas/FrameWholeWitness.lean)).
-2. `FrameAll.lists` includes Bald's own records for the PLT. `FrameReused.plt` gives what it assumes about them (`FrameRights.Plt`), if the settled layout
-   leaves each record in reach of its section. The loop over the plans in `bald-layout-settle`
-   (`plan.hints`) sees to that. It is in the middle of a long function, and has to become one of its own to be translated.
+2. `FrameAll.lists` includes Bald's own records for the PLT. `FrameReused.plt_prepared` gives what it assumes about them (`FrameRights.Plt`) from a call of `prepare`, once the layout has
+   settled. `settle` in `bald-layout-settle` sees to that. Aeneas doesn't translate it yet, since it calls a function that changes its arguments (157 has a reduced program).
 3. The functions in the table above, first with rewrites that cost nothing.
 4. Static programs at a fixed address (149): prove `StartupTable.Calls` for the rows that Bald writes. `write_iplt` in `bald-output-synthetic` writes one for each stub, and
    `static_ifunc::write` those of address words behind them. By `StaticIfunc.counted`, the layout has room for one row for each such word. Also prove that each `iplt_resolvers` entry is the resolver of an indirect function of the inputs, which links with a loader need, too
