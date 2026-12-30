@@ -1,0 +1,199 @@
+{
+  "base": {
+    "offset": 512,
+    "pack": "data/pack-00004.tar",
+    "sha256": "856d1ed53415d68899494d9f240c66e08892ae1942998cd78337d65631590843",
+    "stored_size": 492624410
+  },
+  "binaries": {
+    "dev-libs/glib-2.88.4-r1": {
+      "build_time": "1796734168",
+      "md5": "53d54e71361346ba1eb0fb1f9b9c97cf",
+      "offset": 249955328,
+      "pack": "data/pack-00204.tar",
+      "sha256": "ebe2235f913e850f7c574df6203d9c0d0e23eda5e708642705f1f1e1367a79e8",
+      "slot": "2",
+      "stored_size": 4072487,
+      "use": "abi_x86_64 amd64 elf elibc_glibc introspection kernel_linux mime xattr"
+    },
+    "dev-libs/libltdl-2.5.4": {
+      "build_time": "1773599381",
+      "md5": "d527d057805be0ba7f65ec904d2ea240",
+      "offset": 331217920,
+      "pack": "data/pack-00201.tar",
+      "sha256": "80a437b8f8234706434fffe1f7f3bbb264ac599a2afb53bedbd18f9614a32e4d",
+      "slot": "0",
+      "stored_size": 42707,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "dev-libs/libpcre-8.45-r4": {
+      "build_time": "1794089639",
+      "md5": "117972f92ab83f25d8721195cf6be9d0",
+      "offset": 301693440,
+      "pack": "data/pack-00201.tar",
+      "sha256": "778c6c2d6ba2f16e2c64c92d20aee8be5982ebeb84b81a00f296c48f520c686c",
+      "slot": "3",
+      "stored_size": 859276,
+      "use": "abi_x86_64 amd64 bzip2 cxx elibc_glibc jit kernel_linux readline unicode zlib"
+    },
+    "dev-libs/openobex-1.7.2-r3": {
+      "build_time": "1797395901",
+      "md5": "80e25eeda2176a20fc54344e8dbbd027",
+      "offset": 87112704,
+      "pack": "data/pack-00035.tar",
+      "sha256": "aca9ae2fa5daaad5ca4ff20c45b36b7ae4748587d2845ac755f7414224965009",
+      "slot": "0/2",
+      "stored_size": 68563,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "media-libs/libgphoto2-2.5.34-r1": {
+      "build_time": "1797382627",
+      "md5": "034032b7fe31807db3ce1cf1c6dac4a6",
+      "offset": 20829696,
+      "pack": "data/pack-00123.tar",
+      "sha256": "46ff896e08f9aa014205519cf693ca8f6f52b5ea198a31ebdda5ce0a600514cd",
+      "slot": "0/6",
+      "stored_size": 1966142,
+      "use": "abi_x86_64 amd64 cameras_adc65 cameras_agfa_cl20 cameras_aox cameras_ax203 cameras_barbie cameras_canon cameras_casio_qv cameras_clicksmart310 cameras_digigr8 cameras_digita cameras_dimagev cameras_dimera3500 cameras_directory cameras_enigma13 cameras_fuji cameras_gsmart300 cameras_hp215 cameras_iclick cameras_jamcam cameras_jd11 cameras_jl2005a cameras_jl2005c cameras_kodak_dc120 cameras_kodak_dc210 cameras_kodak_dc240 cameras_kodak_dc3200 cameras_kodak_ez200 cameras_konica cameras_konica_qm150 cameras_largan cameras_lg_gsm cameras_mars cameras_mustek cameras_panasonic_coolshot cameras_panasonic_dc1000 cameras_panasonic_dc1580 cameras_panasonic_l859 cameras_pccam300 cameras_pccam600 cameras_pentax cameras_polaroid_pdc320 cameras_polaroid_pdc640 cameras_polaroid_pdc700 cameras_ptp2 cameras_ricoh cameras_ricoh_g3 cameras_samsung cameras_sierra cameras_sipix_blink2 cameras_sipix_web2 cameras_smal cameras_sonix cameras_sony_dscf1 cameras_sony_dscf55 cameras_soundvision cameras_spca50x cameras_sq905 cameras_st2205 cameras_stv0674 cameras_stv0680 cameras_sx330z cameras_topfield cameras_toshiba_pdrm11 cameras_tp6801 elibc_glibc kernel_linux nls"
+    },
+    "net-wireless/bluez-5.87": {
+      "build_time": "1797357456",
+      "historical_md5": "45bf759f51dce60bd7756e24d1f24e01",
+      "md5": "1b574336074fbd5310099c4d31ea998f",
+      "offset": 119126528,
+      "pack": "data/pack-00007.tar",
+      "sha256": "b6438b531304f0fe7d1f7401639b1642e8f4bef1239a6972923ba3d2eb7bb81d",
+      "slot": "0/3",
+      "stored_size": 2168120,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux mesh obex python_single_target_python3_14 readline udev"
+    },
+    "sys-fs/fuse-3.18.3": {
+      "build_time": "1796721462",
+      "md5": "9e68c88db3a95fcbaa65b583f9a915c1",
+      "offset": 17134080,
+      "pack": "data/pack-00201.tar",
+      "sha256": "1e598472004aae287cf8e4ea814d8158c0c8c5c12c84c7e9cc7ca16caa1413f3",
+      "slot": "3/4",
+      "stored_size": 168985,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux suid"
+    }
+  },
+  "inventory_sha256": "d19533b53608db66dacc78f696a399fa64a19fe5194e0d97059c4ceb936fe68f",
+  "targets": {
+    "app-misc/splitvt-1.6.6_p7": {
+      "archives": {
+        "distfiles/eb/splitvt-1.6.6_p7-fix-build-for-clang16.patch.xz": "6f42caff84ab1e06b19d687d0cc22361ff76dc0c7736b9841733f59e2d3a4ae6",
+        "distfiles/f3/splitvt-1.6.6.tar.gz": "70a03afe3a43c7458c5fe0152c386f62669107e045b973aecc667259b1820937",
+        "distfiles/f8/splitvt_1.6.6-7.diff.gz": "083f6f3e0f35a10859270f29ca02605e04918bcd5bf2ad94d71f2b13283310e4"
+      },
+      "dependencies": [],
+      "files": {
+        "app-misc/splitvt/Manifest": "7422d96ab1356685360432e52e6826a4d241486c6bd4b8a122838b8c98b6ab86",
+        "app-misc/splitvt/files/1.6.6-ldflags.patch": "7e10f795780db244f7283fea25d32ca1397bb0e526ba13bbf8b6623660319f67",
+        "app-misc/splitvt/metadata.xml": "0dc512090af2930b50c41422b7606c722d6c8214610def7360a16f0b64affc4d",
+        "app-misc/splitvt/splitvt-1.6.6_p7.ebuild": "eb35406134b08e7127236bec1afda120e2885574ac233f624b2bcd713c9e8e3b"
+      },
+      "full_manifest_sha256": "a45b2b802ceddcab9492a8dcc1d45af1f16e9f20c545b5e276ef581eee8bf8f7",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "app-mobilephone/sobexsrv-1.0.1-r3": {
+      "archives": {
+        "distfiles/82/sobexsrv-1.0.1-fix64.patch": "83e052e7a63fb53b74b81d51cd5d614a5df29626243700b632c0d14832497cf8",
+        "distfiles/e0/sobexsrv-1.0.1.tar.gz": "d3b6db12eb8d0c06d0b7845ca64213e5beb042dd0f1a2e7a753cb7b4b0596069"
+      },
+      "dependencies": [
+        "dev-libs/openobex-1.7.2-r3",
+        "net-wireless/bluez-5.87"
+      ],
+      "files": {
+        "app-mobilephone/sobexsrv/Manifest": "2152ca2c536de31a6313046c194d15a0b30aa7586c9584aea261b9dd9afed4ae",
+        "app-mobilephone/sobexsrv/files/conf.d_sobexsrv": "7c7bf16790f4c813a5460566de28161c9357fc6d814f5e05228c6a7e0fab5494",
+        "app-mobilephone/sobexsrv/files/init.d_sobexsrv": "b5243404f19722279d37a13fab331353a41c8b18603ecc54a5ec651c305bba46",
+        "app-mobilephone/sobexsrv/files/sobexsrv-1.0.1-openobex16.patch": "260c36989eb9a5bb877ab2d41af913ade1ddfdf70200c8f9369d3d64bfe98e2e",
+        "app-mobilephone/sobexsrv/metadata.xml": "20c8d947e7f3011845c5d223b1efce7d8db33fd90f065e773c323fce2304f78a",
+        "app-mobilephone/sobexsrv/sobexsrv-1.0.1-r3.ebuild": "dd72d68dc66cad4b7eecbdd94fbe5f340fde5a77ae51654f45a38cc343c48683"
+      },
+      "full_manifest_sha256": "1393901c2bf5827c26b9197d7a88e29621cbd168ed0a0afeceb7fc46e3592f2e",
+      "libraries": {
+        "/usr/lib64/libbluetooth.so": {
+          "owner": "net-wireless/bluez-5.87",
+          "sha256": "d5a01d5f9b959e67a440acab2277b42ea87eb32210ad7e728be781ba6c0ceca8"
+        },
+        "/usr/lib64/libopenobex.so": {
+          "owner": "dev-libs/openobex-1.7.2-r3",
+          "sha256": "45886ccdbe68481f6e93c711fc6a7a29b840d6cc643db4b3d890b77946e0e72c"
+        }
+      },
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "games-mud/tf-5.0_beta8_p8-r1": {
+      "archives": {
+        "distfiles/40/tf-50b8.tar.gz": "3750a114cf947b1e3d71cecbe258cb830c39f3186c369e368d4662de9c50d989",
+        "distfiles/46/tf-allsrcpatch.txt": "f2829b3de7cdf99fe636bbc90e72e9c6203fd64e6ff319dd018be50145084b9a",
+        "distfiles/68/tf-allrootpatch.txt": "c11c5480666d7e0045680abd16e2dbd004e42036964b6a7862005402fbfe4600",
+        "distfiles/e6/tf5_5.0beta8-8.debian.tar.xz": "09cc65d85ecb463c5ae8051eb5c320f5135e74d7d5d0872cccd353ac8e9a4101"
+      },
+      "dependencies": [
+        "dev-libs/libpcre-8.45-r4"
+      ],
+      "files": {
+        "games-mud/tf/Manifest": "183ff062497262678752c8180f5ba7fde7df5360f4995e95a8f4f1900562d0ac",
+        "games-mud/tf/files/tf-5.0_beta8_p8-Fix-implicit-function-declarations.patch": "9eafa0800810b4301427ac48ea1fde9cdf58f0aa0fa5c6f0489a632cf9eed817",
+        "games-mud/tf/files/tf-50_beta8-pcre.patch": "01b9cd92ed205b4a2d750cec9e8cc21d9a541e4e47c46140a53cae05f5458628",
+        "games-mud/tf/metadata.xml": "d9d31b6836ded0187abd58453c5098612143fc832fa406558c880543ee6774ae",
+        "games-mud/tf/tf-5.0_beta8_p8-r1.ebuild": "7d7b4ae02191f80aa89468ae7be0ac6bf2caaefc69ff366be796ae424505e185"
+      },
+      "full_manifest_sha256": "368c8286848479a997c570c407e936cc3727631fbc712bf4e189ad17679c6a90",
+      "libraries": {
+        "/usr/lib64/libpcre.so": {
+          "owner": "dev-libs/libpcre-8.45-r4",
+          "sha256": "3e46e32992c350903dd092eed83ac54dcc7ddc52e7eb45fa27bc060cb315b793"
+        }
+      },
+      "use": "abi_x86_64 amd64 atcp elibc_glibc gmcp ipv6 kernel_linux option102 ssl"
+    },
+    "media-gfx/gphotofs-1.0": {
+      "archives": {
+        "distfiles/85/gphotofs-1.0.tar.bz2": "09cca440a2609eea3a7619204b752f277fefd678bd517bda5ed1f18a5d0b5b06"
+      },
+      "dependencies": [
+        "dev-libs/glib-2.88.4-r1",
+        "dev-libs/libltdl-2.5.4",
+        "media-libs/libgphoto2-2.5.34-r1",
+        "sys-fs/fuse-3.18.3"
+      ],
+      "files": {
+        "media-gfx/gphotofs/Manifest": "807c2db82acfabad416bb30bec06ead4274db6fa8a42023d108b41396fed59a8",
+        "media-gfx/gphotofs/files/gphotofs-0.5-fix-build-clang16.patch": "f5c1c029a1d0fc3566b6044fdc49119c0f612a42f9d01681175de296e2136b34",
+        "media-gfx/gphotofs/files/gphotofs-1.0-fuse-prototype.patch": "84c1b72dc8351ed7fdf9ced768b40a3970f962bb1b9900dd5a5c1af1e958597f",
+        "media-gfx/gphotofs/files/gphotofs-1.0-largefile.patch": "9f625a315147dae7bddd1b6045111e6805eaa9ce49f4037bde349a17e558f598",
+        "media-gfx/gphotofs/gphotofs-1.0.ebuild": "6eff52c1a9c037cd85af850dc8038235c8107456a8ab0563466ae586c3a506d3",
+        "media-gfx/gphotofs/metadata.xml": "b38be8c89fb2d0348c9e327e8bd7b9f649602819902950105aa16ef7c6b1e005"
+      },
+      "full_manifest_sha256": "e6742fe89c9cea311be910d9b7dbdbc5624d2116cf32461a20c6b95a8ac4e79e",
+      "libraries": {
+        "/usr/lib64/libfuse3.so": {
+          "owner": "sys-fs/fuse-3.18.3",
+          "sha256": "2a6cdc7e07c989dc5b30002f808ee8752090f97617169954849636fcae354671"
+        },
+        "/usr/lib64/libglib-2.0.so": {
+          "owner": "dev-libs/glib-2.88.4-r1",
+          "sha256": "852c1d31d5f8fb61850740412047ad47cf80dc788ccf7e5ffa21c1a96be72434"
+        },
+        "/usr/lib64/libgphoto2.so": {
+          "owner": "media-libs/libgphoto2-2.5.34-r1",
+          "sha256": "5bd785616f45a08321ddaab2859b82698e773c43aa31425462b45badcf313a79"
+        },
+        "/usr/lib64/libgphoto2_port.so": {
+          "owner": "media-libs/libgphoto2-2.5.34-r1",
+          "sha256": "2f7f9156253c115070f4eb0b2902a75c3978934d73a4f45bef29799d6b9cc19c"
+        },
+        "/usr/lib64/libltdl.so.7": {
+          "owner": "dev-libs/libltdl-2.5.4",
+          "sha256": "e1da45636b4c33d049a205745c1332e3f4774f1b1cdf4cad09d8c68c7a1cbf39"
+        }
+      },
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    }
+  }
+}

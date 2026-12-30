@@ -1,0 +1,366 @@
+{
+  "base": {
+    "offset": 512,
+    "pack": "data/pack-00004.tar",
+    "sha256": "856d1ed53415d68899494d9f240c66e08892ae1942998cd78337d65631590843",
+    "stored_size": 492624410
+  },
+  "binaries": {
+    "dev-lang/tcl-8.6.17": {
+      "md5": "3df741b424a44b2866295948c2dbd902",
+      "offset": 359518208,
+      "pack": "data/pack-00201.tar",
+      "sha256": "95828facadfc56be38b8e224c6364dfab26ba8007f1bf0f3cf35cc3bb67165dd",
+      "stored_size": 2846349,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux threads"
+    },
+    "dev-lang/tk-8.6.17": {
+      "md5": "3f3c06479a93d05f32562e9f1dd5655c",
+      "offset": 291824640,
+      "pack": "data/pack-00021.tar",
+      "sha256": "9bcf9d5e57c77b90dc54a5a090d15370f107c781b15610c0575c95d3497ef184",
+      "stored_size": 2495586,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux threads"
+    },
+    "dev-libs/glib-2.88.4-r1": {
+      "md5": "53d54e71361346ba1eb0fb1f9b9c97cf",
+      "offset": 249955328,
+      "pack": "data/pack-00204.tar",
+      "sha256": "ebe2235f913e850f7c574df6203d9c0d0e23eda5e708642705f1f1e1367a79e8",
+      "stored_size": 4072487,
+      "use": "abi_x86_64 amd64 elf elibc_glibc introspection kernel_linux mime xattr"
+    },
+    "media-libs/alsa-lib-1.2.16.1": {
+      "md5": "d4fab32fec3a7c8d2b723a0984139130",
+      "offset": 31518720,
+      "pack": "data/pack-00007.tar",
+      "sha256": "9a52850ab68d6ff843743bdd4b59bb8eb0fe0ce4ab7a071d40e2bc97cb244358",
+      "stored_size": 523107,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux python_single_target_python3_14"
+    },
+    "media-libs/fontconfig-2.18.4": {
+      "md5": "f28a9cb0218bc307872238d6330be51d",
+      "offset": 339504640,
+      "pack": "data/pack-00201.tar",
+      "sha256": "8940e7cb229cc46acd47a0c743bfab1ddce29638fc27abaef311b63ab45086f4",
+      "stored_size": 535029,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux nls"
+    },
+    "media-libs/freetype-2.15.0": {
+      "md5": "0bd6d3ccefd9c4bbdac042902c523b35",
+      "offset": 268123648,
+      "pack": "data/pack-00204.tar",
+      "sha256": "febc9ffcea60c132beabf29cc59e9ad285d7cc7ead4ff89179fb5cd0c842e810",
+      "stored_size": 616851,
+      "use": "abi_x86_64 adobe-cff amd64 bzip2 cleartype-hinting elibc_glibc kernel_linux png"
+    },
+    "media-libs/giflib-6.1.3": {
+      "md5": "2e561bfed52ec185e73a3e55fec01e54",
+      "offset": 129209856,
+      "pack": "data/pack-00000.tar",
+      "sha256": "1c826f3109a4adb31cb6bd41890826e3eb7188aa48d22c6428e7478057b69c9b",
+      "stored_size": 126472,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "media-libs/glu-9.0.3": {
+      "md5": "9ab6f6d39993f7f08e619c3bec21232c",
+      "offset": 124918272,
+      "pack": "data/pack-00201.tar",
+      "sha256": "37aa87e9ff859eac3133852e7ea9840bfc84c7905a303578c68bcd9898cd207a",
+      "stored_size": 223407,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "media-libs/libglvnd-1.7.0": {
+      "md5": "276fb008d3cd4923cc16fb95d9565dd3",
+      "offset": 343598592,
+      "pack": "data/pack-00201.tar",
+      "sha256": "8eb76fb37b869a02e61beaaef100e7a3730fc219dcd4a741d4d27cdb4ddf9736",
+      "stored_size": 356794,
+      "use": "X abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "media-libs/libjpeg-turbo-3.1.4.1": {
+      "md5": "39c2c70196ce63dd9e43aa9026de0e76",
+      "offset": 181654016,
+      "pack": "data/pack-00204.tar",
+      "sha256": "d5e4571153e7d69828751a8d9c21b0fcb574c6083c1a6173bfd14feb5cb638ce",
+      "stored_size": 529641,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "media-libs/libpng-1.6.59-r1": {
+      "md5": "8718d24bb78292be0a06be3791b54335",
+      "offset": 340791808,
+      "pack": "data/pack-00201.tar",
+      "sha256": "8a6e6c8a211a44706186553d195be90b6618993d4f12d709e9e354f4b498c371",
+      "stored_size": 382338,
+      "use": "abi_x86_64 amd64 cpu_flags_x86_sse elibc_glibc kernel_linux"
+    },
+    "media-libs/tiff-4.7.1": {
+      "md5": "9da3859f576bbef0ec3e58ada166fed0",
+      "offset": 8181760,
+      "pack": "data/pack-00201.tar",
+      "sha256": "0a54b973e7649f5e8d0cd4de7fb96fbc25d20200e90b42f320b9ae04f8d49639",
+      "stored_size": 1415539,
+      "use": "abi_x86_64 amd64 cxx elibc_glibc kernel_linux zlib"
+    },
+    "x11-libs/libICE-1.1.2": {
+      "md5": "a69664761671fd0aa1da80856725eccb",
+      "offset": 211973632,
+      "pack": "data/pack-00204.tar",
+      "sha256": "e6d28c0b15d47fdfe84aa0d6934b7d93664507b1074b14fb1fddf2ce4282b73a",
+      "stored_size": 97132,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "x11-libs/libSM-1.2.6": {
+      "md5": "b596a915ddec8a377e341316a660de3a",
+      "offset": 209689600,
+      "pack": "data/pack-00204.tar",
+      "sha256": "e4576457d5017e6abfed586890709790be2a187ccd688b8b7072ed632eadc2c0",
+      "stored_size": 64122,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux uuid"
+    },
+    "x11-libs/libX11-1.8.14": {
+      "md5": "d242c07dbffd020424a4ed1eed7147d9",
+      "offset": 7102976,
+      "pack": "data/pack-00007.tar",
+      "sha256": "9284d2ace53ef6bb33ab6a014b507b6a772d39cc389b29d6718de15d043c72f3",
+      "stored_size": 836041,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "x11-libs/libXau-1.0.12": {
+      "md5": "75e64da990361b65d09f6b673e1474b7",
+      "offset": 192415232,
+      "pack": "data/pack-00201.tar",
+      "sha256": "5a133862abf3181b63c03794c4845ed28d52818933b7fd32039d69d37db1f820",
+      "stored_size": 51112,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "x11-libs/libXcursor-1.2.3": {
+      "md5": "87023b523c0437546a5e849c6978cbc4",
+      "offset": 125191168,
+      "pack": "data/pack-00201.tar",
+      "sha256": "3894e9cc7cb4219218e6434fe27645ed9a1ea3ae652c3ada66a3a1d9f67d4732",
+      "stored_size": 66255,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "x11-libs/libXdmcp-1.1.5": {
+      "md5": "1c4ccdc91d9616f79b93c3b1ef492dab",
+      "offset": 33083392,
+      "pack": "data/pack-00201.tar",
+      "sha256": "2db4621d726f95167d22599fc70677a9fb635f1e491217fb138f692a32559cbb",
+      "stored_size": 53780,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "x11-libs/libXext-1.3.7": {
+      "md5": "fc5cf4b8d764ac2662462e9ebd4d686a",
+      "offset": 115655680,
+      "pack": "data/pack-00003.tar",
+      "sha256": "7d6bb8b75d2a49f9cef70eeb1a00d2f5451d95eb3d368e24e84d6ec79f19781d",
+      "stored_size": 84328,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "x11-libs/libXfixes-6.0.2": {
+      "md5": "a6e6dcf879d664c84bb15e4c7f63abed",
+      "offset": 73216,
+      "pack": "data/pack-00201.tar",
+      "sha256": "0379054b9abd7f38e717b5a1107ab0d2dc5e0badbdcd9afa6b242138dd9a9898",
+      "stored_size": 56609,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "x11-libs/libXft-2.3.9": {
+      "md5": "19ab17627930ca5bea505be6c159f67a",
+      "offset": 194395648,
+      "pack": "data/pack-00204.tar",
+      "sha256": "dff8c2671e87607f7ab36d74526f0555aad0233247847c73cf9f2cbaad2f3203",
+      "stored_size": 91256,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "x11-libs/libXi-1.8.4": {
+      "md5": "2cf80b6a3afbcacb38acdff12a668ea7",
+      "offset": 23618560,
+      "pack": "data/pack-00009.tar",
+      "sha256": "fd8e193f853b4d8ccd5ba861272126f5ebce103cb5d928d40636066ba41c53c0",
+      "stored_size": 111545,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "x11-libs/libXmu-1.3.1": {
+      "md5": "0b53f82c28f769b6d2da123640290431",
+      "offset": 108712960,
+      "pack": "data/pack-00007.tar",
+      "sha256": "aed6dffbab003a171996987f22b81345f95e1f5ef4881ab027d698603410307e",
+      "stored_size": 100774,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "x11-libs/libXpm-3.5.20": {
+      "md5": "f75fda5be8f10e1553caa869a21189b6",
+      "offset": 11868672,
+      "pack": "data/pack-00007.tar",
+      "sha256": "93be889759431a7f00f6e84b3781e1069863ced783d404b4c2204d90ebeae38b",
+      "stored_size": 103058,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "x11-libs/libXrandr-1.5.5": {
+      "md5": "5a68d3ffc24fd923ac2fbff441a307de",
+      "offset": 17686528,
+      "pack": "data/pack-00202.tar",
+      "sha256": "a90bc7a2a658e6329bef94b4d997260de55c213d49a8693335e46ff95da199cd",
+      "stored_size": 72271,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "x11-libs/libXrender-0.9.13": {
+      "md5": "920e5cf0343e1db5a731e6d36bed15a5",
+      "offset": 303197696,
+      "pack": "data/pack-00007.tar",
+      "sha256": "cc41fea520d8f8464f6e2ea392a19a93202ff7e74c9d87125f8f6d11e843048b",
+      "stored_size": 67338,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "x11-libs/libXt-1.3.1-r1": {
+      "md5": "83d0ca2f1ac4f3d86b6da20818a4ae3a",
+      "offset": 166485504,
+      "pack": "data/pack-00201.tar",
+      "sha256": "4d9bca5eb1e38cb1f183c4962c3738b56496dbe102b0b66f0172c8099a01c345",
+      "stored_size": 259324,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "x11-libs/libxcb-1.17.0": {
+      "md5": "1b2c19ca61b05952abdaedf28f940eb8",
+      "offset": 283244544,
+      "pack": "data/pack-00201.tar",
+      "sha256": "6d0298caf4886551811134bd7d21dced28f72bb0212ff145834ececb96df65fa",
+      "stored_size": 463964,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux xkb"
+    },
+    "x11-libs/motif-2.5.2-r3": {
+      "md5": "9ce25a0fd2a38baedb4e73c7cd851aff",
+      "offset": 3552768,
+      "pack": "data/pack-00007.tar",
+      "sha256": "9221e8d608394daa41244cb8715b2c8e5e115d0c9c20cbac00f99d8e3f535aec",
+      "stored_size": 3102577,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux unicode xcursor xrender"
+    }
+  },
+  "packages": {
+    "app-editors/nedit-5.8": {
+      "archives": {
+        "distfiles/17/nedit.png.xz": "7ca585000d4a47872aac1c955b7d6656f41479bd7ead426859304f68ccc862db",
+        "distfiles/fb/nedit-5.8-src.tar.gz": "5851aa7252dad952084529173640232562dec4a7c440209f196d53d4a5a8074d"
+      },
+      "dependencies": [
+        "x11-libs/libICE-1.1.2",
+        "x11-libs/libSM-1.2.6",
+        "x11-libs/libX11-1.8.14",
+        "x11-libs/libXau-1.0.12",
+        "x11-libs/libXcursor-1.2.3",
+        "x11-libs/libXdmcp-1.1.5",
+        "x11-libs/libXext-1.3.7",
+        "x11-libs/libXfixes-6.0.2",
+        "x11-libs/libXmu-1.3.1",
+        "x11-libs/libXpm-3.5.20",
+        "x11-libs/libXrandr-1.5.5",
+        "x11-libs/libXrender-0.9.13",
+        "x11-libs/libXt-1.3.1-r1",
+        "x11-libs/libxcb-1.17.0",
+        "x11-libs/motif-2.5.2-r3"
+      ],
+      "ebuild": "app-editors/nedit/nedit-5.8.ebuild",
+      "ebuild_sha256": "65abf22fdffad7ce1bdac2ae63f250dc710c31399e28349827acd6f202051cc6",
+      "package_use": "",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "media-libs/imlib-1.9.15-r9": {
+      "archives": {
+        "distfiles/b9/gtk-1-for-imlib.m4.bz2": "e024d822d64819e23f7ad7c8283086ffd1e112b859b4669f1624dda1c56d8c47",
+        "distfiles/d0/imlib-1.9.15.tar.bz2": "4e6a270308a9ae16586bfc133c1a3dfb2e56f431edb66aaa3a80e36e5ed84ce0"
+      },
+      "dependencies": [
+        "media-libs/giflib-6.1.3",
+        "media-libs/libjpeg-turbo-3.1.4.1",
+        "media-libs/libpng-1.6.59-r1",
+        "media-libs/tiff-4.7.1",
+        "x11-libs/libICE-1.1.2",
+        "x11-libs/libSM-1.2.6",
+        "x11-libs/libX11-1.8.14",
+        "x11-libs/libXau-1.0.12",
+        "x11-libs/libXdmcp-1.1.5",
+        "x11-libs/libXext-1.3.7",
+        "x11-libs/libxcb-1.17.0"
+      ],
+      "ebuild": "media-libs/imlib/imlib-1.9.15-r9.ebuild",
+      "ebuild_sha256": "621befca49ec56a4f7f506333b989de681f87ab11eacae71a51603bd4dec2d4a",
+      "package_use": "",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "media-sound/tk707-0.8-r2": {
+      "archives": {
+        "distfiles/a0/tk707-0.8-updated_tcl2c.patch.gz": "b8b50e392645d3cbdc4d79fd2916f5d0d994e6c235e8de7954409f8d3937dd15",
+        "distfiles/c6/tk707-0.8.tar.gz": "11de4001d19737f7f094ccc9d34b98fe9129714e0cb1f13f995c70775a37b539"
+      },
+      "dependencies": [
+        "dev-lang/tcl-8.6.17",
+        "dev-lang/tk-8.6.17",
+        "media-libs/alsa-lib-1.2.16.1",
+        "media-libs/fontconfig-2.18.4",
+        "media-libs/freetype-2.15.0",
+        "media-libs/libpng-1.6.59-r1",
+        "x11-libs/libICE-1.1.2",
+        "x11-libs/libSM-1.2.6",
+        "x11-libs/libX11-1.8.14",
+        "x11-libs/libXau-1.0.12",
+        "x11-libs/libXdmcp-1.1.5",
+        "x11-libs/libXt-1.3.1-r1",
+        "x11-libs/libxcb-1.17.0"
+      ],
+      "ebuild": "media-sound/tk707/tk707-0.8-r2.ebuild",
+      "ebuild_sha256": "e23a1953352a1b29e038dac427f3866baca73efab036234734e6ec6c241f1d1e",
+      "package_use": "",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "x11-libs/fox-1.7.85": {
+      "archives": {
+        "distfiles/94/fox-1.7.85.tar.gz": "195de7d95dd5f6fd54b4ab480d2824584e9a12765c19744e64a2e7a89248474f"
+      },
+      "dependencies": [
+        "media-libs/fontconfig-2.18.4",
+        "media-libs/freetype-2.15.0",
+        "media-libs/glu-9.0.3",
+        "media-libs/libglvnd-1.7.0",
+        "media-libs/libjpeg-turbo-3.1.4.1",
+        "media-libs/libpng-1.6.59-r1",
+        "x11-libs/libICE-1.1.2",
+        "x11-libs/libSM-1.2.6",
+        "x11-libs/libX11-1.8.14",
+        "x11-libs/libXau-1.0.12",
+        "x11-libs/libXcursor-1.2.3",
+        "x11-libs/libXdmcp-1.1.5",
+        "x11-libs/libXext-1.3.7",
+        "x11-libs/libXfixes-6.0.2",
+        "x11-libs/libXft-2.3.9",
+        "x11-libs/libXi-1.8.4",
+        "x11-libs/libXrandr-1.5.5",
+        "x11-libs/libXrender-0.9.13",
+        "x11-libs/libXt-1.3.1-r1",
+        "x11-libs/libxcb-1.17.0"
+      ],
+      "ebuild": "x11-libs/fox/fox-1.7.85.ebuild",
+      "ebuild_sha256": "b647d420fce47ba64c22eae1c2c333fb22b2c63f0d3235d37723f8a1b37920ec",
+      "package_use": "=media-libs/libglvnd-1.7.0 X\n",
+      "use": "abi_x86_64 amd64 bzip2 elibc_glibc jpeg kernel_linux opengl truetype zlib"
+    },
+    "x11-misc/kbdd-0.7.1": {
+      "archives": {
+        "distfiles/33/kbdd-0.7.1.tar.gz": "20c4b4fc65a403346c901a450bf3e1224447b1d39f769cb033819598028c6e7d"
+      },
+      "dependencies": [
+        "dev-libs/glib-2.88.4-r1",
+        "x11-libs/libX11-1.8.14",
+        "x11-libs/libXau-1.0.12",
+        "x11-libs/libXdmcp-1.1.5",
+        "x11-libs/libxcb-1.17.0"
+      ],
+      "ebuild": "x11-misc/kbdd/kbdd-0.7.1.ebuild",
+      "ebuild_sha256": "72affcb257f0e1779579e8388e11cf15de206822790d4bf85053c0b922e59206",
+      "package_use": "",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    }
+  }
+}

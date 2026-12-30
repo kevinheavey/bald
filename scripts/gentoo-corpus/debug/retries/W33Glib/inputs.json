@@ -1,0 +1,251 @@
+{
+  "packages": {
+    "app-admin/openrc-settingsd-1.4.0-r1": {
+      "archive": {
+        "file": "distfiles/df/openrc-settingsd-v1.4.0.tar.bz2",
+        "sha256": "508371fd4acb6313f2153f069d339890d353a9984d97c5787a763e8ff37c210c",
+        "size": 41420
+      },
+      "ebuild_sha256": "6b6e4200465e9946bba07667e653e3cedc0affdec758df35a89a8676c5c71a5c",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "binaries": [
+        "dev-libs/glib-2.88.4-r1",
+        "dev-lang/duktape-2.7.0-r3",
+        "sys-auth/polkit-126-r3",
+        "sys-apps/dbus-1.16.6",
+        "dev-libs/libdaemon-0.14-r4"
+      ],
+      "tools": [
+        "dev-python/pygments-2.21.0",
+        "dev-python/docutils-0.23",
+        "dev-util/gdbus-codegen-2.88.4"
+      ],
+      "outputs": {
+        "openrc-settingsd": {
+          "role": "shipped",
+          "objects": 11
+        }
+      },
+      "accounts": [
+        "acct-group/messagebus-0-r3",
+        "acct-group/polkitd-0-r3",
+        "acct-user/messagebus-0-r3",
+        "acct-user/polkitd-0-r3"
+      ]
+    },
+    "dev-libs/libgee-0.20.8": {
+      "archive": {
+        "file": "distfiles/47/libgee-0.20.8.tar.xz",
+        "sha256": "189815ac143d89867193b0c52b7dc31f3aa108a15f04d6b5dca2b6adfad0b0ee",
+        "size": 692112
+      },
+      "ebuild_sha256": "df53fa6b2ea6e59ce13e5d992be4232a7c070d0b985b96b936614fe59c967a0b",
+      "use": "abi_x86_64 amd64 elibc_glibc introspection kernel_linux",
+      "binaries": [
+        "dev-libs/glib-2.88.4-r1",
+        "dev-libs/gobject-introspection-1.86.0-r1"
+      ],
+      "tools": [
+        "dev-libs/vala-common-0.56.19",
+        "dev-lang/vala-0.56.19"
+      ],
+      "outputs": {
+        ".libs/libgee-0.8.so.2.6.1": {
+          "role": "shipped",
+          "objects": 73
+        },
+        ".libs/tests": {
+          "role": "test",
+          "objects": 39
+        }
+      }
+    },
+    "dev-libs/libglib-testing-0.1.1": {
+      "archive": {
+        "file": "distfiles/73/libglib-testing-0.1.1.tar.xz",
+        "sha256": "1823d2e392c804e18985f8bdb89cc006994d7b832f4907c2934f9049f9844f47",
+        "size": 30092
+      },
+      "ebuild_sha256": "e8ab33f411f130a01c3664edad7d2d424c98f49e1a32913b72875ec53dcf31bb",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "binaries": [
+        "dev-libs/glib-2.88.4-r1"
+      ],
+      "tools": [
+        "dev-python/pygments-2.21.0",
+        "dev-util/gtk-doc-1.36.1"
+      ],
+      "outputs": {
+        "libglib-testing/libglib-testing-0.so.0.1.1": {
+          "role": "shipped",
+          "objects": 2
+        },
+        "libglib-testing/tests/signal-logger": {
+          "role": "test",
+          "objects": 1
+        },
+        "libglib-testing/tests/dbus-queue": {
+          "role": "test",
+          "objects": 1
+        }
+      }
+    },
+    "dev-util/gtk-update-icon-cache-3.24.42": {
+      "archive": {
+        "file": "distfiles/77/gtk-update-icon-cache-3.24.42.tar.bz2",
+        "sha256": "f2891cffaba158a1987afe2e0ac143727c66da8f1d6654db2c0f8a1abe7b7d1f",
+        "size": 92638
+      },
+      "ebuild_sha256": "e6b4d3622adb31e133fd13c7438e444c1b4a11c68a758c02b9a2a91df55ba318",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "binaries": [
+        "dev-libs/glib-2.88.4-r1",
+        "media-libs/libpng-1.6.59-r1",
+        "x11-libs/gdk-pixbuf-2.44.8"
+      ],
+      "tools": [
+        "app-text/docbook-xml-dtd-4.3-r2",
+        "x11-misc/shared-mime-info-2.5.1"
+      ],
+      "outputs": {
+        "gtk/gtk-update-icon-cache": {
+          "role": "shipped",
+          "objects": 1
+        }
+      }
+    }
+  },
+  "binaries": {
+    "dev-lang/duktape-2.7.0-r3": {
+      "sha256": "655c218d1708fa6245857ac9227f627db3443ca87aa1a41d249bafe13559f173",
+      "size": 235520,
+      "pack": "data/pack-00201.tar",
+      "offset": 270987264,
+      "stored_size": 221494,
+      "md5": "2793ac685294434cbbf6550fe8b60e71",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "slot": "0/2.7.0"
+    },
+    "dev-libs/glib-2.88.4-r1": {
+      "sha256": "ebe2235f913e850f7c574df6203d9c0d0e23eda5e708642705f1f1e1367a79e8",
+      "size": 4085760,
+      "pack": "data/pack-00204.tar",
+      "offset": 249955328,
+      "stored_size": 4072487,
+      "md5": "53d54e71361346ba1eb0fb1f9b9c97cf",
+      "use": "abi_x86_64 amd64 elf elibc_glibc introspection kernel_linux mime xattr",
+      "slot": "2",
+      "library_sha256": "852c1d31d5f8fb61850740412047ad47cf80dc788ccf7e5ffa21c1a96be72434"
+    },
+    "dev-libs/gobject-introspection-1.86.0-r1": {
+      "sha256": "2cec4a913b61bbd537447c3d0e44cf6c4205d88c3f4687ca9c49e4e078485d91",
+      "size": 604160,
+      "pack": "data/pack-00205.tar",
+      "offset": 44173824,
+      "stored_size": 591910,
+      "md5": "329ce584af564ce3da4b9aad6125bc06",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux python_single_target_python3_14",
+      "slot": "0"
+    },
+    "dev-libs/libdaemon-0.14-r4": {
+      "sha256": "22ae4a78cf09c20a694940c62e04bca56c9f49e37b0af8b56862e7ecfb4147df",
+      "size": 51200,
+      "pack": "data/pack-00201.tar",
+      "offset": 18897408,
+      "stored_size": 37685,
+      "md5": "8df18b15e5adcfe0ecd1437995ccc13b",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "slot": "0/5"
+    },
+    "media-libs/libpng-1.6.59-r1": {
+      "sha256": "8a6e6c8a211a44706186553d195be90b6618993d4f12d709e9e354f4b498c371",
+      "size": 389120,
+      "pack": "data/pack-00201.tar",
+      "offset": 340791808,
+      "stored_size": 382338,
+      "md5": "8718d24bb78292be0a06be3791b54335",
+      "use": "abi_x86_64 amd64 cpu_flags_x86_sse elibc_glibc kernel_linux",
+      "slot": "0/16"
+    },
+    "sys-apps/dbus-1.16.6": {
+      "sha256": "e6cda45ed481ffdb3876d513a4d67b1fc1f819eb8268f731d609d0ef80111448",
+      "size": 552960,
+      "pack": "data/pack-00204.tar",
+      "offset": 211430400,
+      "stored_size": 542224,
+      "md5": "473e1407c373ae64057c1298ef94e339",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "slot": "0"
+    },
+    "sys-auth/polkit-126-r3": {
+      "sha256": "551c3d30c25d7f77884bc64577d0891c48a15c13f9ff4abbaeef79405328133b",
+      "size": 235520,
+      "pack": "data/pack-00002.tar",
+      "offset": 259037696,
+      "stored_size": 224445,
+      "md5": "fcefdb69f6cf1440e8eab3f2d5a2c27e",
+      "use": "abi_x86_64 amd64 elibc_glibc introspection kernel_linux nls pam",
+      "slot": "0"
+    },
+    "x11-libs/gdk-pixbuf-2.44.8": {
+      "sha256": "d2572cc1b91e65acb97c8881a44a3e5d6a18481277885f8b6d37f4e316bd7ce9",
+      "size": 532480,
+      "pack": "data/pack-00204.tar",
+      "offset": 180358144,
+      "stored_size": 518326,
+      "md5": "8d3acf87fabf975970afcff43063218d",
+      "use": "abi_x86_64 amd64 elibc_glibc introspection kernel_linux",
+      "slot": "2"
+    }
+  },
+  "tools": {
+    "dev-python/pygments-2.21.0": {
+      "file": "https://distfiles.gentoo.org/distfiles/7b/pygments-2.21.0.tar.gz",
+      "sha256": "610ca751c9bc2492b38eb9a38a7fbc93edbbb2d7182edaf34e66ae493dee5c8c",
+      "size": 5005329,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux python_targets_python3_14"
+    },
+    "dev-python/docutils-0.23": {
+      "file": "https://distfiles.gentoo.org/distfiles/6d/docutils-0.23.tar.gz",
+      "sha256": "746f5060322511280a1e50eb76846ed6bf2342984b2ac04dc42caa1a8d78799e",
+      "size": 2303823,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux python_targets_python3_14"
+    },
+    "dev-util/gdbus-codegen-2.88.4": {
+      "file": "distfiles/7d/glib-2.88.4.tar.xz",
+      "sha256": "25fd169f3b2f91fe2391ad297883ce0fcf30c69fc789ffd1c9672d1332b1c5a8",
+      "size": 5797568,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux python_single_target_python3_14"
+    },
+    "dev-util/gtk-doc-1.36.1": {
+      "file": "distfiles/bc/gtk-doc-1.36.1.tar.xz",
+      "sha256": "0e517a5f97069831181be177516bde8aa8b3922398f2bdb09e265d22aecadbc5",
+      "size": 594020,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux python_single_target_python3_14"
+    },
+    "app-text/docbook-xml-dtd-4.3-r2": {
+      "file": "https://distfiles.gentoo.org/distfiles/c6/docbook-xml-4.3.zip",
+      "sha256": "23068a94ea6fd484b004c5a73ec36a66aa47ea8f0d6b62cc1695931f5c143464",
+      "size": 83865,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "dev-libs/vala-common-0.56.19": {
+      "file": "distfiles/d1/vala-0.56.19.tar.xz",
+      "sha256": "5ad7cbbfcc0de61b403d6797c9ef60455bfbebd8e162aec33b5b0b097adfb9d5",
+      "size": 4007612,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "dev-lang/vala-0.56.19": {
+      "file": "distfiles/d1/vala-0.56.19.tar.xz",
+      "sha256": "5ad7cbbfcc0de61b403d6797c9ef60455bfbebd8e162aec33b5b0b097adfb9d5",
+      "size": 4007612,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "x11-misc/shared-mime-info-2.5.1": {
+      "file": "distfiles/2f/shared-mime-info-2.5.1.tar.bz2",
+      "sha256": "b75b420da9b0be9a3d99b1bee6ed87957b56ab54583ac1a97fbd0dc98ddddb25",
+      "size": 8008103,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    }
+  }
+}
