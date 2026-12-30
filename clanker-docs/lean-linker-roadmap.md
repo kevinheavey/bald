@@ -3459,7 +3459,10 @@ linker makes that code unwindable. The Lean linker and Bald in GNU mode drop the
    leaves each record in reach of its section. The loop over the plans in `bald-layout-settle`
    (`plan.hints`) sees to that. It is in the middle of a long function, and has to become one of its own to be translated.
 3. The functions in the table above, first with rewrites that cost nothing.
-4. The code that fills `bald-iplt-table`, and the one that writes `.igot`, `.iplt` and their relocations.
+4. Static programs at a fixed address (149): prove `StartupTable.Calls` for the rows that Bald writes. `write_iplt` in `bald-output-synthetic` writes one for each stub, and
+   `static_ifunc::write` those of address words behind them. Also prove that each `iplt_resolvers` entry is the resolver of an indirect function of the inputs, which links with a loader need, too
+   (151 has their rows). Aeneas translates none of the three yet, and 157 has reduced programs: a closure for SPARC that borrows the image, a nested loop that borrows a field of a field, and
+   a closure in the middle of `finish` in `bald-layout-assign-finish`, which needs more memory than the machine has.
 
 ## Stream 124: dynamic tables
 
