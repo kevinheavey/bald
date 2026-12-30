@@ -420,25 +420,10 @@ impl<'tcx> Cx<'_, 'tcx> {
     /// there after it, or one whose arms move different values, so that each arm ends
     /// with the drops that would come next.
     pub fn in_exit<T>(&mut self, e: ExprId, f: impl FnOnce(&mut Self) -> R<T>) -> R<T> {
-        let from = self.split_from(e).into_iter().min();
-        self.exits.push(e);
-        if let Some(from) = from {
-            let arms = match &self.thir[e].kind {
-                ExprKind::If { then, else_opt, .. } => [Some(*then), *else_opt].into_iter().flatten().collect(),
-                ExprKind::Match { arms, .. } => arms.iter().map(|&a| self.thir[a].body).collect(),
-                _ => Vec::new(),
-            };
-            self.splits.push(Split { from, arms });
-            let done = f(self);
-            let split = self.splits.pop().unwrap();
-            self.exits.pop();
-            let done = done?;
-            if !split.arms.is_empty() {
-                return no(self.span(e), "arms that move different values that must be dropped");
-            }
-            self.refills.iter_mut().skip(split.from).for_each(|r| r.1.clear());
-            return Ok(done);
+        if let Some(from) = self.split_from(e).into_iter().min() {
+            return self.with_split(e, from, f);
         }
+        self.exits.push(e);
         let before = self.refills.clone();
         let done = f(self);
         self.exits.pop();
@@ -446,6 +431,26 @@ impl<'tcx> Cx<'_, 'tcx> {
             *now = before;
         }
         done
+    }
+
+    /// Translate an `if` or `match` whose branches each end with the refills since `from`.
+    pub fn with_split<T>(&mut self, e: ExprId, from: usize, f: impl FnOnce(&mut Self) -> R<T>) -> R<T> {
+        self.exits.push(e);
+        let arms = match &self.thir[e].kind {
+            ExprKind::If { then, else_opt, .. } => [Some(*then), *else_opt].into_iter().flatten().collect(),
+            ExprKind::Match { arms, .. } => arms.iter().map(|&a| self.thir[a].body).collect(),
+            _ => Vec::new(),
+        };
+        self.splits.push(Split { from, arms });
+        let done = f(self);
+        let split = self.splits.pop().unwrap();
+        self.exits.pop();
+        let done = done?;
+        if !split.arms.is_empty() {
+            return no(self.span(e), "branches that end with different values");
+        }
+        self.refills.iter_mut().skip(split.from).for_each(|r| r.1.clear());
+        Ok(done)
     }
 
     /// The refills that the end of this arm of a `match` or an `if` writes out.

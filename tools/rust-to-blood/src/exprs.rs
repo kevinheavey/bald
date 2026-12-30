@@ -1106,7 +1106,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let dropped = self.refills.split_off(first);
         let before = self.refills.clone();
         let end = self.arm_end(e);
-        let (lines, ()) = self.buffer(|cx| {
+        let taken = self.arm_taken;
+        if let (Some(end), Some((at, _))) = (end, taken)
+            && end <= at
+        {
+            self.arm_taken = Some((at, self.nest.len() + 1));
+        }
+        let filled = self.buffer(|cx| {
             if discard || t.is_unit() || never {
                 let shown = if never && !discard { cx.never_type(t, cx.span(e))? } else { "()".into() };
                 let (open, held) = (end.unwrap_or(cx.refills.len()), cx.held.len());
@@ -1123,7 +1129,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let value = cx.close(open, held, Some((value, e)))?.unwrap();
             cx.push(value);
             Ok(())
-        })?;
+        });
+        self.arm_taken = taken;
+        let (lines, ()) = filled?;
         if end.is_some() {
             // The other arms have them too.
             self.refills = before;
@@ -1140,6 +1148,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         if self.begins_exit(e) {
             return self.in_exit(e, |cx| cx.discard(e));
+        }
+        if let Some(from) = self.frees_place(e) {
+            return self.with_split(e, from, |cx| cx.discard(e));
         }
         let span = self.span(e);
         if self.drops && self.tr.dropped(self.et(e)) != crate::host::Dropped::Never {
@@ -2942,6 +2953,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     pub fn val(&mut self, e: ExprId) -> R<String> {
         if self.begins_exit(e) {
             return self.in_exit(e, |cx| cx.val(e));
+        }
+        if let Some(from) = self.frees_place(e) {
+            return self.with_split(e, from, |cx| cx.val(e));
         }
         let span = self.span(e);
         self.at = span;

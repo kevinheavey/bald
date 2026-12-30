@@ -324,6 +324,7 @@ bald-pe-arm64ec-aliases
 bald-pe-arm64ec-archive
 bald-pe-arm64ec-imports
 bald-pe-arm64ec-names
+bald-pe-arm64ec-order
 bald-pe-arm64ec-thunks
 bald-pe-asan-libs
 bald-pe-auto-import-loader
@@ -341,6 +342,7 @@ bald-pe-implib-names
 bald-pe-incr-budget
 bald-pe-incr-collected
 bald-pe-incr-dependencies
+bald-pe-incr-emit
 bald-pe-incr-export-state
 bald-pe-incr-load-order
 bald-pe-incr-memo
