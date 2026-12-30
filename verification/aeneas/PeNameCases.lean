@@ -69,4 +69,14 @@ def RankSorted := numbers
 def RankNone := numbers
 def RankApart := numbers
 
+private def ranked : core.ops.function.Fn Unit bald_pe_write_types.InputSectionRef Std.Usize :=
+  let of (i : bald_pe_write_types.InputSectionRef) : Std.Usize := if i.section = 0#u32 then 1#usize else 0#usize
+  ⟨⟨⟨fun _ i => ok (of i)⟩,fun f i => ok (of i,f)⟩,fun _ i => ok (of i)⟩
+
+/-- The second of two sections of one name has the lower rank, and a third is of another output section. -/
+def RankRun : List Nat :=
+  match (rank_within_names named ranked (.from [(⟨2#u32,0#u32⟩,0#u32,0#u64),(⟨2#u32,1#u32⟩,0#u32,0#u64),(⟨2#u32,2#u32⟩,1#u32,0#u64)] (by simp; scalar_tac)) () ()).match with
+  | .ok r => r.val.map (·.1.section.val)
+  | _ => []
+
 end PeNameCases

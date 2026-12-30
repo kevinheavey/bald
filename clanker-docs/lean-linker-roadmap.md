@@ -4000,9 +4000,8 @@ Stage `Places` of [the PE claim](pe-link-claim.md#stages). [The table of stream 
 
 **Next:**
 
-1. [What is not proved between giving offsets and addresses](pe-link-claim.md#places): that folded sections are read-only and of one size, the last loops that move placements (zero storage, native import libraries, `repack_native`), and what
-   discovery owes. Then join the steps to the claim's `Steps`.
-2. [The rest of `Rows`](pe-link-claim.md#places): that discovery lists files in order, that later steps keep tables together, and that merging keeps neighbors. The keys and the sort are proved. A proof that `regroup` keeps merged
+1. [What is not proved between giving offsets and addresses](pe-link-claim.md#places): the loops that write offsets and folded places into `Placements`, and what discovery owes. Then join the steps to the claim's `Steps`.
+2. [The rest of `Rows`](pe-link-claim.md#places): that discovery joins the lists of the files in order, and that merging keeps neighbors. The keys and the sort are proved. A proof that `regroup` keeps merged
    sections whole is on the branch `claude/stream-147-regroup` and waits for the next version of Aeneas.
 3. That slots, jumps and tentative storage are at the offsets that these steps give them (with stream 143).
 

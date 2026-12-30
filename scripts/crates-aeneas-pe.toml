@@ -279,13 +279,14 @@ fun _ items chunk positioned => bald_par.settled fun r =>
 
 [pe-section-order]
 uses = ["bucket-sort"]
-roots = ["crate::name_key", "crate::sort_names", "crate::import_key::import_key", "crate::import_role::role", "crate::import_role::ranks"]
+roots = ["crate::name_key", "crate::sort_names", "crate::import_key::import_key", "crate::rank_within_names", "crate::import_role::role", "crate::import_role::ranks"]
 include = ["bald_pe_write_types::_"]
 parallel = true
 cases = "PeNameCases"
-modules = { Straight = [], StubBytes = [], PeNameOrder = ["beyond_ok"], StableLists = ["sorted_append", "sorted_again"], PartialLoop = [], SliceParts = ["first_ones", "search_ok"], PeNameSort = ["sort_group_ok", "sort_groups_ok", "sort_names_ok", "names_ordered"], PeNameFew = ["few_ok"], ParseRun = [], PeImportKey = ["key_ok", "together"], PeImportRole = ["scan_ok", "role_ok", "ranks_ok"], PeImportPieces = ["contiguous", "filter_sorted", "split_sorted", "table_order", "pieces", "same_objects"] }
+modules = { Straight = [], StubBytes = [], PeNameOrder = ["beyond_ok"], StableLists = ["sorted_append", "sorted_again"], PartialLoop = [], SliceParts = ["first_ones", "search_ok"], PeNameSort = ["sort_group_ok", "sort_groups_ok", "sort_names_ok", "names_ordered"], PeNameFew = ["few_ok"], ParseRun = [], PeImportKey = ["key_ok", "together"], PeImportRole = ["scan_ok", "role_ok", "ranks_ok"], PeImportPieces = ["contiguous", "filter_sorted", "split_sorted", "table_order", "pieces", "same_objects"], PeRanked = ["ranked_ok"] }
 
 [pe-section-order.models]
+"alloc.slice.Slice.sort_by_key" = "fun s f => bald_par.sort.stable (fun a b => do let (x, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f a; let (y, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f b; corecmpOrdInst.cmp x y) s"
 # What a stable sort returns, or nothing: `few_ok` proves it about the function itself.
 "bald_bucket_sort.few.sort_by_few" = "fun par values key => bald_par.settled fun r => ∀ v, r = some v → bald_par.sort.stable (bald_par.sort.keyed corecmpOrdInst coreopsfunctionFnT2TupleShared0TKInst key) values = ok v.slice"
 "core.option.Option.Insts.CoreCmpEq.assert_fields_are_eq" = "fun _ => ok ()"
