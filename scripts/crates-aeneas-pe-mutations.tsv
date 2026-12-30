@@ -430,3 +430,4 @@ ComdatLarger	pe-comdat-select	src/lib.rs	if new.size_of_raw_data > old.size_of_r
 ComdatStays	pe-comdat-select	src/lib.rs	incumbent = LeaderSelection::Largest;	incumbent = LeaderSelection::Largest; previous.selection = incumbent;	some (some (0, 2))	some (some (0, 6))	PeComdatMerge	merge_ok
 ComdatText	pe-comdat-select	src/lib.rs	object.section_data(new) != objects[previous_object].section_data(old)	object.section_data(new) == objects[previous_object].section_data(old)	some none	some (some (0, 4))	PeComdatMerge	merge_ok
 ComdatSize	pe-comdat-select	src/lib.rs	&& !(mingw	&& (mingw	some none	some (some (0, 3))	PeComdatMerge	merge_ok
+ScanX	pe-extract-scan	src/walk.rs	let mut members = ScheduledMembers::default();	let mut members = Default::default();	1	2	PeScanCases	cases_ok

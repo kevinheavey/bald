@@ -925,3 +925,98 @@ modules = { Straight = [], PartialLoop = [], PeWeakTables = ["first_ok"], PeWeak
 "rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher.build_hasher" = "fail"
 "rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault.default" = "ok ()"
 "Shared0T.Insts.CoreBorrowBorrow.borrow" = "fun x => ok x"
+
+# The order in which GNU ld loads the members of libraries.
+[pe-extract-scan]
+roots = ["crate::walk::extend_with_retry"]
+include = ["bald_archive_extract::_"]
+labels = true
+arbitrary = true
+parallel = true
+cases = "PeScanCases"
+modules = { Straight = [], PartialLoop = [], PeScanCases = ["cases_ok"] }
+
+[pe-extract-scan.models]
+"core.cmp.Reverse.Insts.CoreCmpPartialEqReverse.eq" = "fun a b => PartialEqInst.eq a b"
+"core.cmp.Reverse.Insts.CoreCmpPartialOrdReverse.partial_cmp" = "fun a b => PartialOrdInst.partial_cmp b a"
+"core.cmp.Reverse.Insts.CoreCmpPartialOrdReverse.le" = "fun a b => PartialOrdInst.le b a"
+"core.cmp.Reverse.Insts.CoreCmpOrd.cmp" = "fun a b => OrdInst.cmp b a"
+"core.cmp.Reverse.constructor" = "fun x => ok x"
+"P.Insts.CoreOpsFunctionFnOnceTupleTReverse.call_once" = "fun f x => f x"
+"P.Insts.CoreOpsFunctionFnMutTupleTReverse.call_mut" = "fun f x => do let y ← f x; ok (y, f)"
+"core.iter.sources.from_fn.FromFn" = "F"
+"core.iter.sources.from_fn.from_fn" = "fun f => ok f"
+"core.iter.sources.from_fn.FromFn.Insts.CoreIterTraitsIteratorIterator.next" = "fun f => opsfunctionFnMutFTupleOptionInst.call_mut f ()"
+"core.slice.Slice.last" = "fun s => ok s.val.getLast?"
+"core.slice.Slice.sort_unstable_by" = "fun s f => bald_par.sort.unstable (fun a b => do let (o, _) ← opsfunctionFnMutFPairShared0TSharedTOrderingInst.call_mut f (a, b); ok o) s"
+"std.collections.hash.set.HashSetTSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+# A heap is its items from the greatest to the least, since `peek` has no order. Equal items are in an unknown order (`ties`).
+"alloc.collections.binary_heap.BinaryHeap" = "List T"
+"alloc.collections.binary_heap.BinaryHeapTGlobal.Insts.CoreDefaultDefault.default" = "ok []"
+"alloc.collections.binary_heap.BinaryHeap.pop" = "fun h => ok (h.head?, h.tail)"
+"alloc.collections.binary_heap.BinaryHeap.push" = "fun h x => (core.slice.Slice.ties (x :: h)).val.foldlM (fun h x => do let orders ← h.mapM (corecmpOrdInst.cmp · x); let n := (orders.takeWhile (· == .gt)).length; ok (h.take n ++ x :: h.drop n)) []"
+"alloc.collections.binary_heap.BinaryHeap.peek" = "fun h => ok h.head?"
+# What is drained goes away at once.
+"alloc.vec.drain.Drain" = "List T"
+"alloc.vec.drain.Drain.Insts.CoreIterTraitsIteratorIterator.next" = "fun l => ok (l.head?, l.tail)"
+"alloc.vec.Vec.drain" = """
+fun v r => do
+  let first ← coreopsrangeRangeBoundsRUsizeInst.start_bound r
+  let last ← coreopsrangeRangeBoundsRUsizeInst.end_bound r
+  let first := match first with | .Included x => x.val | .Excluded x => x.val+1 | .Unbounded => 0
+  let last := match last with | .Included x => x.val+1 | .Excluded x => x.val | .Unbounded => v.val.length
+  if first ≤ last ∧ last ≤ v.val.length then do
+    let rest ← bald_par.vec (v.val.take first ++ v.val.drop last)
+    ok ((v.val.take last).drop first, rest)
+  else fail .panic"""
+# Memory doesn't run out here. Aborting is not a wrong link.
+"alloc.vec.Vec.try_reserve" = "fun v _ => ok (.Ok (), v)"
+"alloc.collections.binary_heap.BinaryHeap.Insts.CoreIterTraitsCollectExtend.extend" = "fun h i => do let i ← coreitertraitscollectIntoIteratorInst.into_iter i; loop (fun (i, h) => do let (o, i) ← coreitertraitscollectIntoIteratorInst.iteratorInst.next i; match o with | none => ok (.done h) | some x => do let h ← alloc.collections.binary_heap.BinaryHeap.push corecmpOrdInst h x; ok (.cont (i, h))) (i, h)"
+"TupleXWVUT.Insts.CoreCmpPartialOrdTupleXWVUT.partial_cmp" = """
+fun x y => do
+    let a ← cmpPartialOrdInst.partial_cmp x.1 y.1
+    if a = some .eq then do
+      let b ← cmpPartialOrdInst1.partial_cmp x.2.1 y.2.1
+      if b = some .eq then do
+        let c ← cmpPartialOrdInst2.partial_cmp x.2.2.1 y.2.2.1
+        if c = some .eq then do
+          let d ← cmpPartialOrdInst3.partial_cmp x.2.2.2.1 y.2.2.2.1
+          if d = some .eq then do
+            let e ← cmpPartialOrdInst4.partial_cmp x.2.2.2.2 y.2.2.2.2
+            ok (e)
+          else ok (d)
+        else ok (c)
+      else ok (b)
+    else ok (a)"""
+"TupleXWVUT.Insts.CoreCmpPartialOrdTupleXWVUT.le" = """
+fun x y => do
+    let a ← cmpPartialOrdInst.partial_cmp x.1 y.1
+    if a = some .eq then do
+      let b ← cmpPartialOrdInst1.partial_cmp x.2.1 y.2.1
+      if b = some .eq then do
+        let c ← cmpPartialOrdInst2.partial_cmp x.2.2.1 y.2.2.1
+        if c = some .eq then do
+          let d ← cmpPartialOrdInst3.partial_cmp x.2.2.2.1 y.2.2.2.1
+          if d = some .eq then do
+            let e ← cmpPartialOrdInst4.partial_cmp x.2.2.2.2 y.2.2.2.2
+            ok (e = some .lt ∨ e = some .eq)
+          else ok (d = some .lt ∨ d = some .eq)
+        else ok (c = some .lt ∨ c = some .eq)
+      else ok (b = some .lt ∨ b = some .eq)
+    else ok (a = some .lt ∨ a = some .eq)"""
+"TupleXWVUT.Insts.CoreCmpOrd.cmp" = """
+fun x y => do
+    let a ← cmpOrdInst.cmp x.1 y.1
+    if a = .eq then do
+      let b ← cmpOrdInst1.cmp x.2.1 y.2.1
+      if b = .eq then do
+        let c ← cmpOrdInst2.cmp x.2.2.1 y.2.2.1
+        if c = .eq then do
+          let d ← cmpOrdInst3.cmp x.2.2.2.1 y.2.2.2.1
+          if d = .eq then do
+            let e ← cmpOrdInst4.cmp x.2.2.2.2 y.2.2.2.2
+            ok (e)
+          else ok (d)
+        else ok (c)
+      else ok (b)
+    else ok (a)"""
