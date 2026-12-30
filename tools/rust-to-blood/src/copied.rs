@@ -2,11 +2,12 @@
 
 use rustc_hir::HirId;
 use rustc_hir::def_id::LocalDefId;
+use rustc_middle::hir::place::ProjectionKind;
 use rustc_middle::thir::{ExprId, ExprKind};
 use rustc_middle::ty::{self, Ty};
 
 use crate::effects::{paths, within};
-use crate::exprs::Cx;
+use crate::exprs::{Cx, Var};
 use crate::tr::{R, no};
 
 impl<'tcx> Cx<'_, 'tcx> {
@@ -51,7 +52,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         Ok(self.temp("items", &shown, &value))
     }
 
-    fn changes_later(&mut self, e: ExprId, place: &str) -> bool {
+    pub fn changes_later(&mut self, e: ExprId, place: &str) -> bool {
         let place = paths(place).next().unwrap_or_default().to_owned();
         let (root, taken) = (crate::order::root(&self.thir, e), self.span(e).source_callsite());
         let thir = self.thir.clone();
@@ -120,5 +121,40 @@ impl<'tcx> Cx<'_, 'tcx> {
             };
             crate::order::root(&thir, changed) == Some(var)
         })
+    }
+
+    /// A closure borrows from what a reference refers to when it is made: `let f = || q.len(); q = other; f()`.
+    pub fn seen_through(
+        &mut self,
+        capture: &ty::CapturedPlace<'tcx>,
+        upvar: ExprId,
+        closure: ExprId,
+    ) -> R<Option<String>> {
+        let place = &capture.place;
+        let shared = |i: usize| place.ty_before_projection(i).ref_mutability() == Some(ty::Mutability::Not);
+        let derefs = |i: &usize| matches!(place.projections[*i].kind, ProjectionKind::Deref);
+        let Some(at) = (0..place.projections.len()).filter(derefs).find(|&i| shared(i)) else { return Ok(None) };
+        let var = capture.get_root_variable();
+        if !capture.is_by_ref() || !self.assigned_after(var, closure, true) {
+            return Ok(None);
+        }
+        let span = self.span(closure);
+        let Some(Var::Text(text)) = self.vars.get(&var).cloned().filter(|_| at == 0) else {
+            // The place of the reference itself.
+            let mut part = self.borrowed_arg(upvar);
+            for _ in at..place.projections.len() {
+                part = match self.thir[self.peel(part)].kind {
+                    ExprKind::Field { lhs: of, .. } | ExprKind::Deref { arg: of } => of,
+                    _ => part,
+                };
+            }
+            let part = self.path_of(part);
+            if part.is_some_and(|part| !self.changes_later(closure, &part)) {
+                return Ok(None);
+            }
+            return no(span, "a closure that borrows through a reference that changes afterwards");
+        };
+        let shown = self.tr.ty(self.mono(place.base_ty), span)?;
+        Ok(Some(self.temp("kept", &shown, &text)))
     }
 }

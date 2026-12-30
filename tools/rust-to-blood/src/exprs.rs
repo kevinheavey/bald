@@ -4518,6 +4518,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 for (capture, upvar) in self.tr.tcx.closure_captures(c.closure_id).iter().zip(&c.upvars) {
                     let t = self.et(*upvar);
                     let root = capture.get_root_variable();
+                    if let Some(name) = self.seen_through(capture, *upvar, inner)? {
+                        env.insert(root, Var::Text(name));
+                        continue;
+                    }
                     if !capture.is_by_ref()
                         && !capture.place.projections.is_empty()
                         && self.tr.is_copy(t)
