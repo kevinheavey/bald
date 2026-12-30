@@ -6,44 +6,59 @@ open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure bald_gc_
 open ScanRows ScanSection FileScan ChunkTables WriterTables ReplayTables SymbolEdge
 namespace ReplayWitness
 
-private instance : Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
+instance : Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
 
-private def earlier (a b : bald_elf_abi.Rela) : Bool := a.r_offset.val ≤ b.r_offset.val
+def earlier (a b : bald_elf_abi.Rela) : Bool := a.r_offset.val ≤ b.r_offset.val
 
 /-- Section 0 refers to symbols 1 and 3, and section 1 to 3. No section is an `.eh_frame`, so none has to give its bytes. The sort is one for tables in
 the long format, and this object has no other. -/
-private instance : Calls Unit where
-  function0 _ _ _ _ := fail .undef
-  function1 _ _ _ _ := ok ()
-  function2 _ _ := ok none
-  function3 _ _ _ := ok ()
-  function4 := ok
-  function5 _ _ _ _ := ok (.Ok ())
-  function6 _ t _ := ok (t,(0#u32,0#u64))
-  function7 _ i := ok (.Ok (.Full (if i = 0#usize then .from [⟨0#u64,4294967297#u64,0#i64⟩,⟨8#u64,12884901889#u64,0#i64⟩] (by simp; scalar_tac)
+instance : Calls Unit where
+  function0 := by intros; exact fail .undef -- fmt
+  function1 := by intros; exact fail .undef -- fmt
+  function2 := by intros; exact fail .undef -- ext_context
+  function3 := by intros; exact fail .undef -- ext_context
+  function4 := by intros; exact fail .undef -- with_context
+  function5 := by intros; exact fail .undef -- decode_for
+  function6 _ _ _ _ := fail .undef
+  function7 _ _ _ _ := ok ()
+  function8 _ _ := ok none
+  function9 _ _ _ := ok ()
+  function10 := by intros; exact ok (.new _) -- cast_slice
+  function11 := ok false -- has_popcnt
+  function12 _ := ok false -- LinkStorage.lld_input_validation
+  function13 := by intros; exact fail .undef -- section_name
+  function14 := ok
+  function15 _ _ _ _ := ok (.Ok ())
+  function16 _ t _ := ok (t,(0#u32,0#u64))
+  function17 := by intros; exact fail .undef -- get
+  function18 _ := ok true
+  function19 := fail .undef -- current_num_threads
+  function20 _ i := ok (.Ok (.Full (if i = 0#usize then .from [⟨0#u64,4294967297#u64,0#i64⟩,⟨8#u64,12884901889#u64,0#i64⟩] (by simp; scalar_tac)
     else .from [⟨20#u64,12884901889#u64,0#i64⟩] (by simp; scalar_tac))))
-  function8 _ := ok true
-  function9 t v := match t with
+  function21 t v := match t with
     | .Full rows => ok (.Full (.from (rows.val.mergeSort earlier) (by simp)),v)
     | _ => fail .undef
-  function10 _ _ := fail .undef
-  function11 _ := ok false -- LinkStorage.lld_input_validation
-  function12 s _ := ok s
+  function22 _ _ := fail .undef
+  function23 s _ := ok s
+  function24 _ _ _ _ := ok () -- record_gcpre
+  function25 _ _ := ok none -- gcpre
+  function26 _ := ok () -- read
+  function27 := by intros; exact fail .undef -- par_collect_ok
 
-private def symbol (section_ : Std.U16) : bald_elf_abi.Sym := ⟨0#u32,0#u8,0#u8,section_,0#u64,0#u64⟩
-private def header : bald_elf_abi.Shdr := ⟨0#u32,1#u32,2#u64,0#u64,0#u64,32#u64,0#u32,0#u32,1#u64,0#u64⟩
+def symbol (section_ : Std.U16) : bald_elf_abi.Sym := ⟨0#u32,0#u8,0#u8,section_,0#u64,0#u64⟩
+def header : bald_elf_abi.Shdr := ⟨0#u32,1#u32,2#u64,0#u64,0#u64,32#u64,0#u32,0#u32,1#u64,0#u64⟩
 
-private def file : bald_input_types.ObjectFile :=
+def file : bald_input_types.ObjectFile :=
   ⟨toStr "",none,.new _,62#u16,false,false,0#u32,(),0#u8,0#u16,none,false,none,.from [header,header] (by simp; scalar_tac),.new _,
     .from [symbol 0#u16,symbol 1#u16,symbol 65535#u16,symbol 1#u16] (by simp; scalar_tac),.new _,
-    .from [0#u32,0#u32,70000#u32,0#u32] (by simp; scalar_tac),3#usize,(),.new _,(),0#usize,.new _,.new _,
+    .from [0#u32,0#u32,70000#u32,0#u32] (by simp; scalar_tac),3#usize,(),.new _,(),3#usize,.new _,.new _,
     Array.repeat 17#usize 0#u32,.new _,.new _,.new _,.from [(49#u8 : Std.U8),49#u8] (by simp; scalar_tac),0#u64,(),0#u64,false,(),false,false,false,false,
     .new _,.new _,.new _,none⟩
 
 private theorem symbols_are : file.symbols.val = [symbol 0#u16,symbol 1#u16,symbol 65535#u16,symbol 1#u16] := by simp [file]
 private theorem rows_are : file.shndx_ext.val = [0#u32,0#u32,70000#u32,0#u32] := by simp [file]
 
-private theorem sound : Sound file where
+theorem sound : Sound file where
   few := by rw [symbols_are]; decide
   row i s at_ _ := by
     have := (List.getElem?_eq_some_iff.mp at_).choose
@@ -55,7 +70,7 @@ private theorem sound : Sound file where
     rw [symbols_are,rows_are] at h
     rcases i with _ | _ | _ | _ | i <;> simp [symbol,home] at h <;> omega
 
-private theorem under (si : Std.Usize) : Under file si where
+theorem under (si : Std.Usize) : Under file si where
   few t rs load reads := by
     have load := core.result.Result.Ok.inj (ok_injective (show ok _ = ok _ from load))
     subst load
@@ -63,7 +78,7 @@ private theorem under (si : Std.Usize) : Under file si where
     by_cases zero : si = 0#usize <;> simp [zero]
   sorts t t' v v' rs sort reads := by
     cases t with
-    | Compact _ => simp [bald_reloc_records.Relocations.in_offset_order,Calls.function9] at sort
+    | Compact _ => simp [bald_reloc_records.Relocations.in_offset_order,Calls.function21] at sort
     | Full rows =>
       obtain ⟨rfl,_⟩ := Prod.mk.inj (ok_injective (show ok _ = ok _ from sort))
       have same : rs = rows.val := by
@@ -77,7 +92,7 @@ private theorem under (si : Std.Usize) : Under file si where
         exact List.forall₂_same.mpr fun _ _ => rfl
       · have := List.pairwise_mergeSort (le := earlier) (by simp [earlier]; omega) (by simp [earlier]; omega) rows.val
         exact this.imp fun h => by simpa [earlier] using h
-  reader data _ load := by simp [bald_input_types.ObjectFile.section_bytes,Calls.function10] at load
+  reader data _ load := by simp [bald_input_types.ObjectFile.section_bytes,Calls.function22] at load
 
 /-- Tables with room for more than the two sections have. -/
 private def empty : bald_gc_pre.Writers :=

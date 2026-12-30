@@ -5,7 +5,7 @@ number one finishes first. The last flagged header has sh_link zero. -/
 namespace BaldStage.GcLinkOrder.Witness
 open Aeneas Aeneas.Std bald_gc_mark.bald_gc_unwind
 
-private instance : bald_gc_mark.Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
+private instance : bald_gc_mark.Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
 
 private def header (flags : Std.U64) (link : Std.U32) : bald_gc_mark.bald_elf_abi.Shdr :=
   ⟨0#u32,1#u32,flags,0#u64,0#u64,8#u64,link,0#u32,8#u64,0#u64⟩

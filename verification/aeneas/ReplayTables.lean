@@ -48,6 +48,8 @@ structure Appended (w : Writers) (c : Chunk) (w' : Writers) : Prop where
   edges : w'.edges.edges.val.take w'.edges.initialized.val = w.edges.edges.val.take w.edges.initialized.val ++ c.edges.val
   referenced : marked w'.referenced.words.val = marked w.referenced.words.val ∪ members (c.referenced.val.map (·.val))
   collectable : marked w'.collectable.words.val = marked w.collectable.words.val ∪ members (c.collectable.val.map (·.val))
+  /-- The bit tables keep their size. -/
+  size : w'.referenced.words.val.length = w.referenced.words.val.length ∧ w'.collectable.words.val.length = w.collectable.words.val.length
   pinned : w'.pinned.val = w.pinned.val ++ c.pinned.val
   fdes : w'.fdes.val = w.fdes.val ++ c.fdes.val
 
@@ -208,17 +210,18 @@ private theorem edges_loop (items : Slice bald_gc_edges.GcEdge) (f) (w : Writers
 private theorem referenced_loop (items : Slice Std.U32) (f) (w : Writers) :
     Gives (bald_gc_pre.replay_loop2 ⟨items,0⟩ f w.offsets.offsets w.offsets.next w.edges.edges w.edges.initialized w.referenced.words w.referenced.bit_count
       w.collectable.words w.collectable.bit_count w.pinned w.fdes w.personalities) fun y => ∃ x, last y = {w with referenced := x} ∧
-        marked x.words.val = marked w.referenced.words.val ∪ members (items.val.map (·.val)) := by
+        marked x.words.val = marked w.referenced.words.val ∪ members (items.val.map (·.val)) ∧ x.words.val.length = w.referenced.words.val.length := by
   unfold bald_gc_pre.replay_loop2
   refine each (it := fun x => Prod.fst x) (w := fun x => back x.2) (out := last)
     (step := fun a (e : Std.U32) b => ∃ g, Writers.Insts.Bald_gc_section_scanSink.referenced a (UScalar.cast .Usize e) = ok (b,g))
-    (fun xs b => ∃ x, b = {w with referenced := x} ∧ marked x.words.val = marked w.referenced.words.val ∪ members (xs.map (·.val)))
-    (by round_ bald_gc_pre.replay_loop2.body) (fun xs e a b here go => ?_) rfl ⟨w.referenced,rfl,by simp [members]⟩
-  obtain ⟨x,rfl,held⟩ := here
+    (fun xs b => ∃ x, b = {w with referenced := x} ∧ marked x.words.val = marked w.referenced.words.val ∪ members (xs.map (·.val)) ∧
+      x.words.val.length = w.referenced.words.val.length)
+    (by round_ bald_gc_pre.replay_loop2.body) (fun xs e a b here go => ?_) rfl ⟨w.referenced,rfl,by simp [members],rfl⟩
+  obtain ⟨x,rfl,held,size⟩ := here
   obtain ⟨g,ran⟩ := go
   unfold Writers.Insts.Bald_gc_section_scanSink.referenced at ran
   obtain ⟨⟨y,_⟩,wrote,ran⟩ := bound ran
-  refine ⟨y,(Prod.mk.inj (ok_injective ran)).1.symm,?_⟩
+  refine ⟨y,(Prod.mk.inj (ok_injective ran)).1.symm,?_,(mark_size _ _ _ wrote).trans size⟩
   have := mark_exact _ _ _ wrote
   dsimp only at this
   rw [this,held]
@@ -227,17 +230,18 @@ private theorem referenced_loop (items : Slice Std.U32) (f) (w : Writers) :
 private theorem collectable_loop (items : Slice Std.U32) (f) (w : Writers) :
     Gives (bald_gc_pre.replay_loop3 ⟨items,0⟩ f w.offsets.offsets w.offsets.next w.edges.edges w.edges.initialized w.referenced.words w.referenced.bit_count
       w.collectable.words w.collectable.bit_count w.pinned w.fdes w.personalities) fun y => ∃ x, last y = {w with collectable := x} ∧
-        marked x.words.val = marked w.collectable.words.val ∪ members (items.val.map (·.val)) := by
+        marked x.words.val = marked w.collectable.words.val ∪ members (items.val.map (·.val)) ∧ x.words.val.length = w.collectable.words.val.length := by
   unfold bald_gc_pre.replay_loop3
   refine each (it := fun x => Prod.fst x) (w := fun x => back x.2) (out := last)
     (step := fun a (e : Std.U32) b => ∃ g, Writers.Insts.Bald_gc_section_scanSink.collectable a (UScalar.cast .Usize e) = ok (b,g))
-    (fun xs b => ∃ x, b = {w with collectable := x} ∧ marked x.words.val = marked w.collectable.words.val ∪ members (xs.map (·.val)))
-    (by round_ bald_gc_pre.replay_loop3.body) (fun xs e a b here go => ?_) rfl ⟨w.collectable,rfl,by simp [members]⟩
-  obtain ⟨x,rfl,held⟩ := here
+    (fun xs b => ∃ x, b = {w with collectable := x} ∧ marked x.words.val = marked w.collectable.words.val ∪ members (xs.map (·.val)) ∧
+      x.words.val.length = w.collectable.words.val.length)
+    (by round_ bald_gc_pre.replay_loop3.body) (fun xs e a b here go => ?_) rfl ⟨w.collectable,rfl,by simp [members],rfl⟩
+  obtain ⟨x,rfl,held,size⟩ := here
   obtain ⟨g,ran⟩ := go
   unfold Writers.Insts.Bald_gc_section_scanSink.collectable at ran
   obtain ⟨⟨y,_⟩,wrote,ran⟩ := bound ran
-  refine ⟨y,(Prod.mk.inj (ok_injective ran)).1.symm,?_⟩
+  refine ⟨y,(Prod.mk.inj (ok_injective ran)).1.symm,?_,(mark_size _ _ _ wrote).trans size⟩
   have := mark_exact _ _ _ wrote
   dsimp only at this
   rw [this,held]
@@ -288,14 +292,14 @@ theorem replay_exact (chunk : Chunk) (w : Writers) (fits : w.edges.initialized.v
   dsimp only at is1 filled fits1 edges ⊢
   refine .step fun r2 three => ?_
   have three := referenced_loop (alloc.vec.Vec.deref chunk.referenced) _ ⟨⟨a1,a2⟩,⟨a3,a4⟩,⟨a5,a6⟩,⟨a7,a8⟩,a9,a10,a11⟩ r2 three
-  obtain ⟨x2,is2,marks2⟩ := three
+  obtain ⟨x2,is2,marks2,size2⟩ := three
   obtain ⟨b1,b2,b3,b4,b5,b6,b7,b8,b9,b10,b11,f2⟩ := r2
-  dsimp only at is2 marks2 ⊢
+  dsimp only at is2 marks2 size2 ⊢
   refine .step fun r3 four => ?_
   have four := collectable_loop (alloc.vec.Vec.deref chunk.collectable) _ ⟨⟨b1,b2⟩,⟨b3,b4⟩,⟨b5,b6⟩,⟨b7,b8⟩,b9,b10,b11⟩ r3 four
-  obtain ⟨x3,is3,marks3⟩ := four
+  obtain ⟨x3,is3,marks3,size3⟩ := four
   obtain ⟨c1,c2,c3,c4,c5,c6,c7,c8,c9,c10,c11,f3⟩ := r3
-  dsimp only at is3 marks3 ⊢
+  dsimp only at is3 marks3 size3 ⊢
   refine .step fun r4 five => ?_
   have five := pinned_loop (alloc.vec.Vec.deref chunk.pinned) _ ⟨⟨c1,c2⟩,⟨c3,c4⟩,⟨c5,c6⟩,⟨c7,c8⟩,c9,c10,c11⟩ r4 five
   obtain ⟨x4,is4,pinned⟩ := five
@@ -340,7 +344,7 @@ theorem replay_exact (chunk : Chunk) (w : Writers) (fits : w.edges.initialized.v
   rw [same] at count filled edges marks2 marks3 pinned words
   simp only [same] at new
   exact ⟨count,within inside,old,new,filled,fits1,edges,marks2.trans (by rw [at2]),marks3.trans (by rw [at3]),
-    pinned.trans (by rw [at4]),words.trans (by rw [at5])⟩
+    ⟨size2.trans (by rw [at2]),size3.trans (by rw [at3])⟩,pinned.trans (by rw [at4]),words.trans (by rw [at5])⟩
 
 #print axioms replay_exact
 end ReplayTables
