@@ -1,6 +1,7 @@
 import ExceptionSort
 import LeFields
 import PeLinkRowed
+import PeLinkRowsFilled
 
 /-! The stage of exceptions of the claim about PE links (clanker-docs/pe-link-claim.md) for x64 and ARM64: Windows finds the rows that Bald has
 in `.pdata` before `exceptions::write` sorts them. -/
@@ -150,5 +151,52 @@ theorem exceptions_stage {l : PeLink.Meaning.Link} {x : PeLink.Meaning.Output} {
   rw [equal]
   exact rows_kept wrote none_
 
+/-- The rows before the sort, as `rowed` has them. `b` are the bytes of `file`. -/
+theorem rows_table {l : PeLink.Meaning.Link} {t : exceptions.Table} {file : List Std.U8} {b : ByteArray} (arm : t.arm64 = decide (l.options.machine = .arm64))
+    (bytes : ∀ p, Relr.Elf.bytes b p = ((file[p]?).map (·.val)).getD 0) (room : t.file_off.val+used t ≤ file.length) :
+    rows t file = tableAt l.options.machine b t.file_off.val (used t) := by
+  have size : rowSize l.options.machine = width t := by
+    unfold rowSize width; rw [arm]; by_cases h : l.options.machine = .arm64 <;> simp [h]
+  unfold rows tableAt
+  rw [size]
+  refine List.map_congr_left fun i mem => ?_
+  have wide8 : 8 ≤ width t := by unfold width; split <;> omega
+  have inside : width t*i+width t ≤ used t := by
+    have := (Nat.le_div_iff_mul_le (by omega)).mp (List.mem_range.mp mem)
+    rwa [Nat.mul_comm,Nat.mul_succ] at this
+  have num : ∀ p, p+4 ≤ width t → LeFields.word (part file (t.file_off.val+width t*i) (width t)) p = Relr.Elf.number b (t.file_off.val+width t*i+p) 4 := by
+    intro p hp
+    rw [word_part hp]
+    exact (same b file 4 _ fun j _ _ => bytes j).symm
+  have len : (part file (t.file_off.val+width t*i) (width t)).length = width t := by
+    rw [part,List.length_take,List.length_drop]; omega
+  unfold rowOf PeLink.Meaning.rowAt
+  rw [size,len,num 0 (by omega),num (width t-4) (by omega),Nat.add_zero,arm]
+  by_cases h : l.options.machine = .arm64
+  · simp only [h,decide_true,ite_true,Prod.mk.injEq,true_and]
+    exact congrArg (Relr.Elf.number b · 4) (by omega)
+  · have : width t = 12 := by unfold width; rw [arm]; simp [h]
+    simp only [h,decide_false,Bool.false_eq_true,ite_false,Prod.mk.injEq,true_and]
+    exact ⟨num 4 (by omega),congrArg (Relr.Elf.number b · 4) (by omega)⟩
+
+/-- **What `exceptions_stage` asks of the table,** from the row sections of the inputs in it. -/
+theorem table_rowed {l : PeLink.Meaning.Link} {im : PeLink.Meaning.Image} {t : exceptions.Table} {file : List Std.U8} {b : ByteArray} {own : List (Nat × Nat × Nat)}
+    (arm : t.arm64 = decide (l.options.machine = .arm64)) (bytes : ∀ p, Relr.Elf.bytes b p = ((file[p]?).map (·.val)).getD 0)
+    (room : t.file_off.val+used t ≤ file.length) (empty : t.rva.val = 0 → used t = 0)
+    (each : ∀ f n s i, l.RowOf im f n s i → ∃ p, RowsIn l im b t.file_off.val p f n s ∧ p+s.data.size ≤ used t)
+    (nothing_else : ∀ i, i < used t/rowSize l.options.machine → rowAt l.options.machine b (t.file_off.val+rowSize l.options.machine*i) ∈ own ∨
+      ∃ f n s p, RowsIn l im b t.file_off.val p f n s ∧ p ≤ rowSize l.options.machine*i ∧ rowSize l.options.machine*i < p+s.data.size) :
+    Rowed l im (if t.rva.val = 0 ∨ used t < width t then [] else rows t file) own := by
+  have all := rowed each nothing_else
+  rw [← rows_table arm bytes room] at all
+  split
+  · rename_i none_
+    have pos : 0 < width t := by unfold width; split <;> omega
+    have few : used t/width t = 0 := Nat.div_eq_of_lt (none_.elim (fun z => by rw [empty z]; exact pos) id)
+    have nothing : rows t file = [] := by unfold rows; rw [few]; rfl
+    rwa [nothing] at all
+  · exact all
+
 #print axioms exceptions_stage
+#print axioms table_rowed
 end PeExceptionStage

@@ -23,6 +23,9 @@ impl LldPattern {
         let pattern = if quoted { Pattern::exact_bytes(bytes) } else { Pattern::parse_section_bytes(bytes, true)? };
         Ok(Self { pattern, kind })
     }
+    pub(crate) fn pattern(&self) -> &Pattern {
+        &self.pattern
+    }
     pub(crate) fn named(&self) -> Option<&[u8]> {
         (self.kind == 0).then(|| self.pattern.exact_name()).flatten()
     }

@@ -3,7 +3,7 @@ use bald_script_decls::{AddressOverrides, Insert, MemoryRegion, PhdrDecl};
 use bald_script_expr::{Assign, AssignId, Expr};
 use bald_script_file_match::FilePattern;
 use bald_script_name::Name;
-use bald_script_spec_index::{SpecIndex, pattern_bits};
+use bald_script_spec_index::{ScriptIndex, pattern_bits};
 use bald_symbol_pattern::Pattern;
 bald_id::define_u32_id! {
     /// Document-order identity of an input-section specification.
@@ -478,7 +478,7 @@ pub struct Sections {
     pub z: bald_script_relro_types::ZRelro,
     bloom: u64,
     /// Built on first claim by `bald-script-claim`, which owns the matching rules.
-    index: bald_par::Once<SpecIndex>,
+    index: bald_par::Once<ScriptIndex>,
     index_source_order: bool,
     constrained: bool,
     file_sensitive: bool,
@@ -504,7 +504,7 @@ pub struct Sections {
 #[doc(hidden)]
 #[derive(Clone, Copy)]
 pub struct ClaimState<'a> {
-    pub index: &'a bald_par::Once<SpecIndex>,
+    pub index: &'a bald_par::Once<ScriptIndex>,
     pub index_source_order: bool,
     pub bloom: u64,
     pub constrained: bool,

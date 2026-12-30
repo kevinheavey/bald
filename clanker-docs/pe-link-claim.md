@@ -38,7 +38,8 @@ Work on the claim closed these gaps in `Preserves` and its checker:
 - Nothing forbade an import that no input asks for.
 - The version of Windows and IMAGE_FILE_LARGE_ADDRESS_AWARE could be anything.
 - Until 2026-12-29 the members of a table (`Link.Listed`, `Link.Ranked`) could have names and sizes of anyone's choice. Only their file and number were compared with the inputs. So a
-  file with `.CRT` or `.tls` in the wrong order was right too, for invented names. Now each has to have the section that the inputs have there. The checker always took those.
+  file with `.CRT` or `.tls` in the wrong order was right too, for invented names. Now each has to be a member of the table that the inputs give
+  (`Member.Among`), so nothing else can be in between either. The checker always took those.
 
 [pe_link_claim.py](../verification/pe_link_claim.py) tests the import, and [pe_link_meaning.py](../verification/pe_link_meaning.py)
 changes files by hand and by single bits.
@@ -124,6 +125,7 @@ In these cases Bald does the same as the linker whose name it has, and the claim
 | No loaded file defines `_tls_used` (`Link.threadless`). It doesn't matter if a library has it in a member that nothing asks for. LLD and GNU ld don't load that either | That thread-local data are in a template. There is no directory for one, so **such a program can't use its thread-local variables**. If a loaded file does define `_tls_used`, the directory has to be there and right |
 | A program's own `_tls_used` leaves out sections before the start or behind the end that its first two fields name (`Link.within`). The inputs and `Link.before` decide that, not addresses in the file | That these sections are in the template. No linker makes them work. `pe_link_programs.py` requires that nothing in the corpus is left out |
 | `_load_config_used` is only a weak or alternate name for something else (`Link.unconfigured`) | That the load configuration is there, and with it the list of i386 exception handlers |
+| The load configuration of an i386 program has no field for the list of exception handlers (`Link.unlisted`): it is older than the list, or has zero there | That the handlers are in a list. As far as we know Windows then allows every handler, but **no run on Windows confirms this**. If the field is there, the list has to have them |
 | The link is called `ld` (`Link.unconfigured`) | The same. GNU ld never writes a load configuration |
 | Resources in links that aren't called `ld` | Their code page. LLD writes 0, and no use of the field by Windows is known. GNU ld keeps it, and so must a link called `ld` |
 
@@ -381,6 +383,16 @@ Bald copies the row sections (`.pdata`) next to each other, fills in their field
 it always returns, sorts the rows by address and changes nothing else, whatever the schedule of the sort. The proof is about links that keep no order from an earlier one (`reuse`).
 Reading the headers gives the rest (`Finished`): the directory and the section are where the function was told, and nothing writes to the table later.
 
+**`Rowed`** is proved from two facts about each row section (`rowed` in [PeLinkRowsFilled](../verification/PeLinkRowsFilled.lean), `table_rowed` for the bytes that `exceptions::write` gets):
+
+- `RowsIn`: the section lies whole in the table, before the sort, and each of its fields got the address that its relocation asks for. The first is owed by the places. The second follows
+  from what [the contents](#contents) say of any field (`gives_row`).
+- A row section with a function that has an address is in the table, and the table has nothing but row sections and the linker's own rows. So a row section stays exactly if its functions do.
+  Liveness owes that.
+
+`RowsIn` also says what row sections look like: whole rows, one relocation for each number at most, none at another place, and one for the start of each function. All 37,230 row sections of
+the 182,449 objects for x64 and ARM64 on the machine of this proof are like that (MinGW, LLVM-MinGW, Rust and the corpus, 2026-12-29).
+
 On 2026-12-29 a check of the finished files found `Rowed` true for all 186 files of the corpus for x64 and ARM64, 93 with each layout.
 
 ### Tables of the C runtime
@@ -390,14 +402,25 @@ On 2026-12-29 a check of the finished files found `Rowed` true for all 186 files
 - `tables_listed`: the lists of functions are right if `Places` holds and any gap in a list is zero (`Link.Blank`).
 - `directed`: the directory for `_tls_used` or `_load_config_used` is right if it is what Bald's own meaning of the name gives. It takes `Selected.Fits`, `Assigned.Fits`, `Keeps` and `Places`.
 - `handled` in [PeLinkHandled](../verification/PeLinkHandled.lean): Windows accepts every exception handler of an i386 program (`Handled`) if the table of handlers is right (`Registered`): it has the address of each
-  handler that is in the image, and the load configuration leads to it. An object with an older load configuration, of less than 72 bytes, has no room for that.
+  handler that is in the image, and the load configuration leads to it. That is for a load configuration with a field for the list. Without one, `Handled` only asks that Windows finds no list.
 
 - `threaded_stage` in [PeLinkThreaded](../verification/PeLinkThreaded.lean): thread-local data are in the template (`Threaded`). It takes the stages of liveness, places and contents, and
   the directory. The loader reads the two ends that the fields of `_tls_used` ask for (`lead_word`), and the order of the table puts every section between them.
-  It assumes that the alignment in the directory is enough (`enough`), that parts have addresses above zero (`positive`), and that the image fits the address space (`room`).
+  It assumes that the alignment in the directory is enough, that parts have addresses above zero (`positive`), and that the image fits the address space (`room`).
   [PeLinkMembers](../verification/PeLinkMembers.lean) says which sections are members of a table (`tables_mem`).
 
-Nobody has proved yet that Bald writes enough alignment (`set_tls_alignment`), or `Registered` of [`Security`](../crates/bald-pe-security/src/lib.rs).
+- `enough` in [PeTlsStage](../verification/aeneas/PeTlsStage.lean): it is, for each section that [`largest`](../crates/bald-pe-tls-alignment/src/lib.rs) counted, if `characteristics` wrote the
+  field. Full links and relinks use the same two functions. `counted` is left: that `set_tls_alignment` passes each placed thread-local section of each object to them.
+
+- `registered` in [GuardStage](../verification/aeneas/GuardStage.lean): `Registered` holds for the table that [bald-pe-guard-rows](../crates/bald-pe-guard-rows/src/lib.rs) makes. It has every address
+  that the entries of the objects resolved to, in order and once each (`add_all`, `finish_sorts`), and the file stores it (`store_rows`). It assumes that
+
+  - `resolved`: the entry for each handler resolves to the handler's address. `target_rva` in [`Security`](../crates/bald-pe-security/src/lib.rs) does that. It runs before weak names are published, so it
+    can't use [`resolve_target`](../verification/aeneas/ResolveMeant.lean), which is proved. Nobody has proved it yet.
+    On 2026-12-29 Bald and LLD listed the same addresses for handlers that are local, in another object, weak, renamed by `/alternatename` (also through a weak name), in a COMDAT group that
+    two objects have, imported, or removed as unused.
+  - `config`: the two fields of the load configuration have the address and the number of rows. The contents owe that, for the names `___safe_se_handler_table` and `___safe_se_handler_count`.
+  - `asked`: the header doesn't say that the program has no handlers.
 
 ### Places
 
@@ -488,7 +511,11 @@ words that lead to data (`Apart`), which holds for objects by windres and by cvt
 inputs is there with its data, and nothing else. It covers the default manifests that others replace, and blocks of strings that are joined under the name `ld` (`merge_joins`).
 It assumes that the image has the tree (`Placed`) and that numbers have 16 bits (`Small`). A clash is an error of the link, unless `/force:multipleres` is given.
 
-Not proved: that Bald takes the data of a resource from where its relocation leads, that `coff::object` hands over all rows and reports each clash, and that the merged object is linked as it is.
+[`object::wrap`](../crates/bald-pe-resource-values/src/object.rs) puts the tree into an object of its own, which Bald then links like any other. `wrap_reads` in
+[ResourceObject](../verification/aeneas/ResourceObject.lean): the Lean linker reads that object as one section `.rsrc` with exactly the tree, and an image-relative relocation for each word that leads to data.
+[PeLinkWrapped](../verification/PeLinkWrapped.lean) has its bytes (`wrapped_reads`). So `Placed` follows from the places and contents of an ordinary section.
+
+Not proved: that Bald takes the data of a resource from where its relocation leads, and that `coff::object` hands over all rows and reports each clash.
 A single resource object isn't merged, and is only about contents.
 
 ### Bald's functions

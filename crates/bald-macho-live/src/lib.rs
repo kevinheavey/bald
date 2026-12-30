@@ -345,25 +345,28 @@ fn reachable(
     // is live once something live refers to the name too.
     let support_imports: FxHashSet<_> =
         support.iter().flat_map(|atom| undefined_references(objects, object_names, *atom)).collect();
+    // Preserve breadth-first paths for -why_live. On ordinary links
+    // only the closure matters, so workers can proceed independently.
+    let visit = |&atom: &AtomId| {
+        let mut dependencies = Vec::new();
+        expand(atom, &mut dependencies);
+        for dependency in &dependencies {
+            let at = starts[dependency.object().index()] + dependency.section().index();
+            parents[at].record(atom);
+        }
+        dependencies
+    };
+    let level = |frontier: &[AtomId]| -> Vec<AtomId> {
+        if frontier.len() < 64 {
+            frontier.iter().flat_map(visit).collect()
+        } else {
+            par.iter(frontier).flat_map_iter(visit).collect()
+        }
+    };
     for round in 0.. {
         if record_parents {
-            // Preserve breadth-first paths for -why_live. On ordinary links
-            // only the closure matters, so workers can proceed independently.
-            let visit = |&atom: &AtomId| {
-                let mut dependencies = Vec::new();
-                expand(atom, &mut dependencies);
-                for dependency in &dependencies {
-                    let at = starts[dependency.object().index()] + dependency.section().index();
-                    parents[at].record(atom);
-                }
-                dependencies
-            };
             while !frontier.is_empty() {
-                frontier = if frontier.len() < 64 {
-                    frontier.iter().flat_map(visit).collect()
-                } else {
-                    par.iter(&frontier).flat_map_iter(visit).collect()
-                };
+                frontier = level(&frontier);
             }
         } else if !frontier.is_empty() {
             par.scope(|_, scope| drain(scope, frontier, &expand, &prefetch));
@@ -397,20 +400,34 @@ fn reachable(
         frontier.retain(|atom| claim(atom));
         // Support atoms that wait on each other join one per round: past a
         // few rounds, let each newly live atom wake those that refer to it.
-        // -why_live needs the rounds, which decide each atom's parent.
-        if round == 2 && !record_parents {
-            let mut waiting: FxHashMap<Result<AtomId, bald_macho_names::NameId>, Vec<AtomId>> = FxHashMap::default();
+        if round == 2 {
+            let mut waiting: FxHashMap<Result<AtomId, bald_macho_names::NameId>, Vec<usize>> = FxHashMap::default();
             let names = |atom| undefined_references(objects, object_names, atom).map(Err);
-            for &atom in support.iter().filter(|atom| !is_marked(atom)) {
+            for (at, &atom) in support.iter().enumerate().filter(|(_, atom)| !is_marked(atom)) {
                 for reference in support_references(atom).into_iter().map(Ok).chain(names(atom)) {
-                    waiting.entry(reference).or_default().push(atom);
+                    waiting.entry(reference).or_default().push(at);
                 }
             }
-            let mut dependencies = Vec::new();
-            while let Some(atom) = frontier.pop() {
+            let mut wake = |atom, woken: &mut Vec<usize>| {
                 for live in std::iter::once(Ok(atom)).chain(names(atom)) {
-                    frontier.extend(waiting.remove(&live).into_iter().flatten().filter(&claim));
+                    woken.extend(waiting.remove(&live).into_iter().flatten());
                 }
+            };
+            // The rounds decide each atom's parent: whatever the live atoms
+            // reach comes first, then those that wait on any of it, in order.
+            while record_parents && !frontier.is_empty() {
+                let mut woken = Vec::new();
+                while !frontier.is_empty() {
+                    frontier.iter().for_each(|&atom| wake(atom, &mut woken));
+                    frontier = level(&frontier);
+                }
+                woken.sort_unstable();
+                frontier = woken.into_iter().map(|at| support[at]).filter(&claim).collect();
+            }
+            let (mut dependencies, mut woken) = (Vec::new(), Vec::new());
+            while let Some(atom) = frontier.pop() {
+                wake(atom, &mut woken);
+                frontier.extend(woken.drain(..).map(|at| support[at]).filter(&claim));
                 dependencies.clear();
                 expand(atom, &mut dependencies);
                 frontier.append(&mut dependencies);

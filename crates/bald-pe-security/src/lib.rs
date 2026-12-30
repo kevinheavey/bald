@@ -278,7 +278,6 @@ impl Security {
             // The generator already reserved this maximum table extent.
             // Reuse the same bound for transient rows, without repeated copies.
             if self.recording {
-                table.values.reserve(table.entries.len());
                 table.owners.reserve(table.entries.len());
             }
             // Every entry's target in parallel, recorded in order.
@@ -288,23 +287,15 @@ impl Security {
                 .iter(&table.entries)
                 .map(|entry| target_rva(entry, kind, objects, prepared, lookup, imports))
                 .collect();
-            if !self.recording {
-                let values = par.iter(&resolved).filter_map(|&rva| rva).map(|rva| Ok(u32::try_from(rva)?));
-                table.values = values.collect::<Result<_>>()?;
-            }
+            bald_pe_guard_rows::add(&mut table.values, &resolved)?;
             for (entry, resolved) in table.entries.iter().zip(resolved).filter(|_| self.recording) {
                 if let Some(rva) = resolved {
-                    let rva = u32::try_from(rva)?;
-                    table.values.push(rva);
-                    if self.recording {
-                        let owner = match entry {
-                            Target::Input(oi, _, _) | Target::Delay(oi, _) => *oi as u32,
-                            Target::Named(_) => u32::MAX,
-                        };
-                        table.owners.push((owner, rva));
-                    }
-                } else if self.recording
-                    && let Target::Input(oi, id, true) = entry
+                    let owner = match entry {
+                        Target::Input(oi, _, _) | Target::Delay(oi, _) => *oi as u32,
+                        Target::Named(_) => u32::MAX,
+                    };
+                    table.owners.push((owner, u32::try_from(rva)?));
+                } else if let Target::Input(oi, id, true) = entry
                     && objects[*oi].symbols.at(id.index()).section_number == 0
                 {
                     self.pending
@@ -330,17 +321,7 @@ impl Security {
                     }
                 }
             }
-            par.sort_unstable(&mut table.values);
-            if self.recording {
-                table.counts.reserve(table.values.len());
-                for &rva in &table.values {
-                    match table.counts.last_mut() {
-                        Some((last, count)) if *last == rva => *count += 1,
-                        _ => table.counts.push((rva, 1)),
-                    }
-                }
-            }
-            table.values.dedup();
+            table.counts = bald_pe_guard_rows::finish(par, &mut table.values, self.recording);
             symbols.absolutes.insert(mangle(COUNT_NAMES[kind], prepared.i386), table.values.len() as u64);
             if table.values.is_empty() {
                 symbols.absolutes.insert(mangle(TABLE_NAMES[kind], prepared.i386), 0);
@@ -456,9 +437,7 @@ impl Security {
             let offset = usize::try_from(prepared.outsecs[out.index()].file_off + table.offset)?;
             let bytes =
                 file.get_mut(offset..offset + table.values.len() * 4).context("CFG table extends past image")?;
-            for (dst, rva) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(&table.values) {
-                *dst = rva.to_le_bytes();
-            }
+            bald_pe_guard_rows::store(bytes, &table.values);
         }
         Ok(())
     }

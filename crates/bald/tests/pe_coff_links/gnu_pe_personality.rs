@@ -464,11 +464,11 @@ fn gnu_pe_crt_groups_follow_the_default_script() {
 }
 
 /// GNU ld leaves the TLS directory `_tls_used` as its object defines it
-/// (mingw-w64's tlssup.c: Characteristics 0); only LLD
-/// (`Writer::fixTlsAlignment`) writes the `.tls` alignment into
-/// Characteristics.
+/// (mingw-w64's tlssup.c: Characteristics 0), so Windows doesn't know how to
+/// align thread-local data. LLD (`Writer::fixTlsAlignment`) writes the `.tls`
+/// alignment into Characteristics, and so does Bald under either name.
 #[test]
-fn gnu_pe_tls_directory_characteristics_are_left_alone() {
+fn gnu_pe_tls_directory_characteristics_have_the_alignment() {
     let Some(t) = mingw() else { return };
     gas(
         &t,
@@ -481,7 +481,7 @@ fn gnu_pe_tls_directory_characteristics_are_left_alone() {
     let image = Image::read(&t.path("t.exe"));
     let (directory, size) = image.directory(9);
     assert_eq!(size, 0x28);
-    assert_eq!(image.u32(directory + 36), 0, "TLS Characteristics");
+    assert_eq!(image.u32(directory + 36), 5 << 20, "TLS Characteristics: 16 bytes");
 }
 
 /// GNU ld's i386pe emulation (`ld/emultempl/pe.em`) excludes an import-library

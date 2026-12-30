@@ -186,16 +186,22 @@ theorem Placed.sane (h : Placed planned iats w rva iatRva t) : ∀ d ∈ t.dlls.
 for each library the same names in the slots. -/
 def Reads (m : PeLink.Tables.Memory) (machine : PeLink.Machine) (rva iatRva : Nat) (t : Idata) : Prop :=
   m.imports machine (rva+t.dir_off.val) = .ok (t.dlls.val.map (ImportRead.libraryOf machine.width iatRva)) ∧
-    ∀ d ∈ t.dlls.val, m.list (m.importName machine.width) machine.width (iatRva+d.iat_off.val) = .ok (ImportRead.namesOf d)
+    (∀ d ∈ t.dlls.val, m.list (m.importName machine.width) machine.width (iatRva+d.iat_off.val) = .ok (ImportRead.namesOf d)) ∧
+  -- The row behind the last one is empty.
+  m.number (rva+t.dir_off.val+20*t.dlls.val.length+12) 4 = .ok 0
 
 theorem reads {m : PeLink.Tables.Memory} {machine : PeLink.Machine} (hw : machine.width = 4 ∨ machine.width = 8)
     (h : Placed planned iats machine.width rva iatRva t)
     (there : ImportRead.Loaded m rva iatRva (table machine.width rva iatRva t)) : Reads m machine rva iatRva t := by
   have each (d) (hd : d ∈ t.dlls.val) := ImportRead.row_read hw
     (fun p hp => there p (List.mem_cons_of_mem _ (List.mem_flatMap.mpr ⟨d,hd,hp⟩))) (h.sane d hd)
-  refine ⟨?_,fun d hd => (each d hd).2⟩
   have stop := there (nullPart t) (by simp [table])
   simp only [nullPart,Bool.false_eq_true,ite_false] at stop
+  refine ⟨?_,fun d hd => (each d hd).2,?_⟩
+  case refine_2 =>
+    have split : List.replicate 20 (0 : UInt8) = List.replicate 12 0 ++ (PeLink.Tables.leBytes 4 0 ++ List.replicate 4 0) := by decide
+    rw [split,PeLink.Tables.Memory.holds_append,PeLink.Tables.Memory.holds_append,List.length_replicate,← Nat.add_assoc] at stop
+    exact PeLink.Tables.Memory.number_leBytes stop.2.1 (by decide)
   have fits := PeLink.Tables.Memory.holds_fits stop (by simp)
   refine PeLink.Tables.Memory.list_ok (by simp at fits ⊢; omega) ?_ ?_
   · intro k hk

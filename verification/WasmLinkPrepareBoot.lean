@@ -517,6 +517,45 @@ theorem Block.Ready.begins {out : Module} {im : Image} {h : Home} {flag : Nat} {
   obtain ⟨l, l', boot⟩ := ready.boot_after opens start there code
   exact ⟨_, boot, laid.passive, named⟩
 
+/-- Shared memory gets each piece as a whole, from the thread that fills it. -/
+theorem Block.Ready.writes {out : Module} {h : Home} {flag : Nat} {b : Block} {pieces : List Chunk} {n : Nat} {body : Bytes}
+    {pre : List Op} {sets : List (Nat × Address)} (ready : b.Ready out h flag pieces) (laid : Laid out b pieces) (opens : Opens out h pre sets)
+    (start : out.start = some n) (there : functionAt out n = some (⟨[], []⟩, body)) (code : inlined? out body = some (pre ++ b.startOps h flag pieces)) :
+    writes out = ((pieces.map (·.store out)).reverse.map Store.write) := by
+  obtain ⟨l1, l2, boot⟩ := ready.boot_after opens start there code
+  have none_ : actives out = [] := by
+    unfold actives
+    refine List.filterMap_eq_nil_iff.mpr fun d m => ?_
+    have := laid.passive d (Array.mem_toList_iff.mp (List.mem_reverse.mp m))
+    split
+    · rename_i e is; exact absurd is (this _ _)
+    · rfl
+  unfold WasmLink.Meaning.writes
+  simp only [laid.shared, ite_true, boot, Option.map_some, Option.getD_some, none_, List.append_nil]
+
+/-- The first thread's own block is the one that memory has. -/
+theorem Block.Ready.first {out : Module} {h : Home} {flag : Nat} {b : Block} {pieces : List Chunk} {n : Nat} {body : Bytes}
+    {pre : List Op} {sets : List (Nat × Address)} (ready : b.Ready out h flag pieces) (opens : Opens out h pre sets)
+    (start : out.start = some n) (there : functionAt out n = some (⟨[], []⟩, body)) (code : inlined? out body = some (pre ++ b.startOps h flag pieces))
+    (own : pieces.any (·.local_) = true) : firstValue? out b.global = some ⟨homeBase out, b.base⟩ := by
+  obtain ⟨_, _, boot⟩ := ready.boot_after opens start there code
+  have found : ∀ (l : List (Nat × Address)) rest, (∀ p ∈ l, p.1 ≠ b.global) →
+      (l ++ (b.global, (⟨homeBase out, b.base⟩ : Address)) :: rest).lookup b.global = some ⟨homeBase out, b.base⟩ := by
+    intro l rest
+    induction l with
+    | nil => intro _; simp
+    | cons p l ih =>
+      intro h
+      rw [List.cons_append, List.lookup_cons, show (b.global == p.1) = false by simpa using fun k => h p List.mem_cons_self k.symm]
+      exact ih fun q m => h q (List.mem_cons_of_mem _ m)
+  unfold firstValue?
+  rw [boot]
+  simp only [Option.bind_some, Block.firstSets, own, ite_true, List.append_assoc, List.cons_append, List.nil_append]
+  rw [found _ _ fun p m => ?_]
+  · rfl
+  · obtain ⟨q, mq, rfl⟩ := List.mem_map.mp (List.mem_reverse.mp m)
+    exact (ready.pointers q mq).1
+
 /-- **Each new thread gets its thread-locals**, as the first one has them. -/
 theorem Block.Ready.setsUp {l : Link} {out : Module} {im : Image} {h : Home} {flag : Nat} {b : Block} {pieces : List Chunk} {n k : Nat} {body body' : Bytes}
     {pre : List Op} {sets : List (Nat × Address)} (ready : b.Ready out h flag pieces) (laid : Laid out b pieces) (opens : Opens out h pre sets)
@@ -529,16 +568,7 @@ theorem Block.Ready.setsUp {l : Link} {out : Module} {im : Image} {h : Home} {fl
     (named : 0 < b.size → im.at (.made "__tls_base") = some b.global) (stored : ∀ s ∈ b.stores, l.StoredIn im (b.base+s.1)) :
     l.SetsUp out im k := by
   obtain ⟨l1, l2, boot⟩ := ready.boot_after opens start there code
-  have none_ : actives out = [] := by
-    unfold actives
-    refine List.filterMap_eq_nil_iff.mpr fun d m => ?_
-    have := laid.passive d (Array.mem_toList_iff.mp (List.mem_reverse.mp m))
-    split
-    · rename_i e is; exact absurd is (this _ _)
-    · rfl
-  have filled : writes out = ((pieces.map (·.store out)).reverse.map Store.write) := by
-    unfold writes
-    simp only [laid.shared, ite_true, boot, Option.map_some, Option.getD_some, none_, List.append_nil]
+  have filled := ready.writes laid opens start there code
   have good : b.Good out (threadFrame out im) h.wide (dropped pieces) pieces := by
     refine ⟨ready.home.wide, by simp [threadFrame, size], small, fun p m => ⟨(ready.pointers p m).1, by have := (ready.pointers p m).2; omega⟩, ?_, stores, apart⟩
     intro p m local_ s is
@@ -566,6 +596,7 @@ theorem Block.Ready.setsUp {l : Link} {out : Module} {im : Image} {h : Home} {fl
     exact (Array.getElem?_eq_some_iff.mp found).1
 
 #print axioms Block.Ready.begins
+#print axioms Block.Ready.first
 #print axioms Block.Ready.setsUp
 
 end WasmLink.Meaning

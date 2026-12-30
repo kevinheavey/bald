@@ -74,7 +74,9 @@ theorem Link.belongs {l : Link} {kept : Thing → Bool} : ∀ t ∈ (l.tablesOf 
 
 /-- **The parts in the image, in the order in which Bald places them.** `rows` has their addresses. -/
 structure Rows (x : Selected) (l : Link) (y : Laid) (kept : Thing → Bool) (rows : List (Member × Nat)) : Prop where
-  known : ∀ p ∈ rows, l.section? p.1.file p.1.number = some p.1.section_ ∧ Stands x l y.assigned (.part p.1.file p.1.number) p.2
+  known : ∀ p ∈ rows, Stands x l y.assigned (.part p.1.file p.1.number) p.2
+  /-- One that has the name of a table is a member of it. No other section is put there. -/
+  member : ∀ p ∈ rows, ∀ t ∈ (l.tablesOf kept).toList, tableName l.options.job p.1.section_.name = t.1 → p.1.Among t.2
   all : ∀ f o n s, l.object? f = some o → o.sections[n]? = some s → kept (.part f n) = true → ∃ p ∈ rows, p.1.file = f ∧ p.1.number = n ∧ p.1.section_ = s
   /-- By name, and those of one name by file. -/
   sorted : rows.Pairwise fun p q => ∀ name, tableName l.options.job p.1.section_.name = name → tableName l.options.job q.1.section_.name = name → l.before name p.1 q.1 = true
@@ -134,7 +136,7 @@ theorem Rows.lined {x : Selected} {l : Link} {y : Laid} {kept : Thing → Bool} 
   intro t ht some_
   let P : Member × Nat → Bool := fun p => tableName l.options.job p.1.section_.name == t.1
   have is : ∀ {p}, P p = true → tableName l.options.job p.1.section_.name = t.1 := fun h => eq_of_beq h
-  refine ⟨rows.filter P,fun p hp => h.known p (List.mem_filter.mp hp).1,?_,?_,?_⟩
+  refine ⟨rows.filter P,fun p hp => ⟨h.member p (List.mem_filter.mp hp).1 t ht (is (List.mem_filter.mp hp).2),h.known p (List.mem_filter.mp hp).1⟩,?_,?_,?_⟩
   · intro m hm
     obtain ⟨⟨o,ho,hs⟩,name,_⟩ := l.belongs t ht m hm
     obtain ⟨p,hp,ef,en,es⟩ := h.all m.file o m.number m.section_ ho hs (all t ht some_ m hm)

@@ -195,6 +195,7 @@ bald-pe-extract-walk = { path = "crates/bald-pe-extract-walk", version = "1.0.0"
 bald-pe-extract-level = { path = "crates/bald-pe-extract-level", version = "1.0.0" }
 bald-pe-gnu-import-order = { path = "crates/bald-pe-gnu-import-order", version = "1.0.0" }
 bald-pe-guard-counts = { version = "1.0.0", path = "crates/bald-pe-guard-counts" }
+bald-pe-guard-rows = { path = "crates/bald-pe-guard-rows", version = "1.0.0" }
 bald-pe-import-selection = { version = "3.0.0", path = "crates/bald-pe-import-selection" }
 bald-pe-image-pdb = { path = "crates/bald-pe-image-pdb", version = "1.0.0" }
 bald-pe-pdb-prepared = { path = "crates/bald-pe-pdb-prepared", version = "3.0.0" }
@@ -491,6 +492,7 @@ bald-parallel-reads = { path = "crates/bald-parallel-reads", version = "3.1.0" }
 bald-pe-symbol-plan = { path = "crates/bald-pe-symbol-plan", version = "12.0.0" }
 bald-pe-thin-ahead = { path = "crates/bald-pe-thin-ahead", version = "1.0.0" }
 bald-pe-thin-inputs = { version = "2.0.0", path = "crates/bald-pe-thin-inputs" }
+bald-pe-tls-alignment = { path = "crates/bald-pe-tls-alignment", version = "1.0.0" }
 bald-pe-traditional-import = { path = "crates/bald-pe-traditional-import", version = "1.0.0" }
 bald-reloc-scan-amdgpu = { path = "crates/bald-reloc-scan-amdgpu", version = "6.0.0" }
 bald-relr-collect = { path = "crates/bald-relr-collect", version = "5.0.0" }
