@@ -183,7 +183,8 @@ def shard(crates, rows, index, parts):
         # The last nonempty part proves the whole crate, the others only what their edits rest on.
         found = [part for part in found if part]
         for part in found:
-            needed = set().union(*(modules[row["module"]] for row in part))
+            # Every part observes the cases.
+            needed = set(dependencies(crate["cases"], listed)).union(*(modules[row["module"]] for row in part))
             yield (listed if part is found[-1] else [m for m in listed if m in needed],
                    part, edits[name] * sum(work[row["case"]] for row in part) / total)
 
