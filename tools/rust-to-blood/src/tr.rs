@@ -1,6 +1,7 @@
 //! Items, types, names and constants: everything that belongs to the crate
 //! rather than to one function body.
 use rustc_hir::def::{CtorKind, DefKind};
+use rustc_middle::mir::ConstValue;
 use rustc_middle::ty::consts::ConstExt;
 use rustc_middle::ty::{self, GenericArgsRef, Ty, TyCtxt, TypeVisitableExt};
 use rustc_span::def_id::{DefId, LocalDefId};
@@ -570,6 +571,13 @@ impl<'tcx> Tr<'tcx> {
             }
             rustc_middle::thir::ExprKind::Array { fields } => {
                 fields.is_empty() && !ended.contains(&(&raw const *e)) && lent.contains(&part(e.ty))
+            }
+            // So are the groups of `as_chunks`.
+            rustc_middle::thir::ExprKind::Call { ty, .. }
+                if matches!(ty.kind(), ty::FnDef(def, _) if !def.is_local()
+                    && self.tcx.item_name(*def).as_str() == "as_chunks") =>
+            {
+                lent.iter().any(|t| t.is_array())
             }
             // What a range of a tree finds are copies in Blood.
             rustc_middle::thir::ExprKind::Call { ty, .. }
@@ -1348,6 +1356,9 @@ impl<'tcx> Tr<'tcx> {
                 let bytes: Vec<u8> = value.to_branch().iter().map(|b| b.to_leaf().to_u8()).collect();
                 return Ok(quote(std::str::from_utf8(&bytes).map_err(|_| (span, "string constant".to_owned()))?));
             }
+            ty::Float(ty::FloatTy::F64) => {
+                return Ok(format!("std.f64.from_bits(0x{:x})", value.valtree.to_leaf().to_bits_unchecked()));
+            }
             ty::Float(_) | ty::RawPtr(..) | ty::FnPtr(..) => return no(span, format!("a constant with a `{t}`")),
             ty::Pat(inner, _) => {
                 return self.valtree(ty::Value { ty: *inner, valtree: value.valtree }, span);
@@ -1496,6 +1507,42 @@ impl<'tcx> Tr<'tcx> {
         let id = rustc_middle::mir::interpret::GlobalId { instance, promoted: None };
         let tree = self.tcx.const_eval_global_id_for_typeck(self.env(), id, span).ok()?.ok()?;
         Some(self.valtree(ty::Value { ty: t, valtree: tree }, span))
+    }
+
+    /// The value of a static that is computed, if it has no parts but numbers.
+    pub fn static_value(&mut self, def: DefId, t: Ty<'tcx>, span: Span) -> R<Option<String>> {
+        let Ok(bytes) = self.tcx.eval_static_initializer(def) else { return Ok(None) };
+        let alloc_id = self.tcx.reserve_and_set_memory_alloc(bytes);
+        let whole = ConstValue::Indirect { alloc_id, offset: rustc_abi::Size::ZERO };
+        self.known_value(whole, t, span)
+    }
+
+    fn known_value(&mut self, value: ConstValue, t: Ty<'tcx>, span: Span) -> R<Option<String>> {
+        let number = match t.kind() {
+            ty::Adt(_, args) if self.adt_is(t, "NonZero") => args.type_at(0),
+            _ => t,
+        };
+        if matches!(number.kind(), ty::Bool | ty::Char | ty::Int(_) | ty::Uint(_)) {
+            return Ok(value.try_to_scalar_int().map(|n| self.scalar(number, n.to_bits_unchecked())));
+        }
+        if !matches!(t.kind(), ty::Adt(def, _) if !def.is_union()) && !matches!(t.kind(), ty::Tuple(_) | ty::Array(..))
+        {
+            return Ok(None);
+        }
+        let Some(parts) = self.tcx.try_destructure_mir_constant_for_user_output(value, t) else { return Ok(None) };
+        let mut texts = Vec::new();
+        for &(part, of) in parts.fields {
+            let Some(text) = self.known_value(part, of, span)? else { return Ok(None) };
+            texts.push(text);
+        }
+        Ok(Some(match t.kind() {
+            ty::Array(..) => format!("[{}]", texts.join(", ")),
+            ty::Tuple(_) => format!("({})", texts.join(", ")),
+            _ => {
+                let variant = parts.variant.unwrap_or(rustc_abi::FIRST_VARIANT);
+                self.construct(t, variant, texts.into_iter().enumerate().collect(), span)?
+            }
+        }))
     }
 
     /// A named constant: a Blood `const` for a plain item, a literal otherwise.

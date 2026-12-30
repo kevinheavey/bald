@@ -67,7 +67,7 @@ const HANDS_ON: [&str; 37] = [
 ];
 
 /// The functions that get such a value as a `&mut` and drop nothing of it.
-const LENT_TO: [&str; 22] = [
+const LENT_TO: [&str; 24] = [
     "Option::take",
     "Option::replace",
     "Option::as_mut",
@@ -86,6 +86,8 @@ const LENT_TO: [&str; 22] = [
     "slice::last_mut",
     "slice::get_mut",
     "slice::reverse",
+    "slice::rotate_left",
+    "slice::rotate_right",
     "slice::swap",
     "mem::swap",
     "mem::replace",

@@ -653,7 +653,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         Ok(true)
     }
 
-    fn is_name(&self, a: ty::GenericArg<'tcx>) -> bool {
+    pub fn is_name(&self, a: ty::GenericArg<'tcx>) -> bool {
         a.as_type().is_some_and(|t| self.tr.named(t).is_some())
     }
 
@@ -1318,7 +1318,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 Stage::TakeWhile(clo, is) | Stage::SkipWhile(clo, is) if copied(clo, self) => {
                     found.push((is, "bool".to_owned()))
                 }
-                Stage::Array(..) | Stage::Cloned | Stage::Lent | Stage::Present(_) => {}
+                Stage::Array(..) | Stage::Wide | Stage::Cloned | Stage::Lent | Stage::Present(_) => {}
                 _ => return no(span, "copying an iterator with a closure that keeps a state"),
             }
         }
@@ -1411,15 +1411,15 @@ impl<'tcx> Cx<'_, 'tcx> {
         let (Src::Pieces { .. }, [Stage::Array(..)], false) = (&pipe.src, &pipe.stages[..], pipe.live) else {
             return no(span, "an iterator as a value");
         };
-        if self.output().is_some_and(|t| t.is_ref() || self.tr.holds_view(t)) {
-            // The groups are copies, which no view may leave with.
+        if !self.written_out() && self.output().is_some_and(|t| t.is_ref() || self.tr.holds_view(t)) {
+            // The groups are copies, which no view may leave a function with.
             return no(span, "the groups of `as_chunks` where they could be returned");
         }
         if self.tr.changes(pipe.item) {
             return no(span, "the groups of `as_chunks` with a cell in them");
         }
         let group = self.tr.ty(pipe.item.builtin_deref(true).unwrap_or(pipe.item), span)?;
-        let list = self.temp("groups", &format!("Vec<{group}>"), "[]");
+        let list = self.new_list("groups", &format!("Vec<{group}>"));
         self.each(pipe, Vec::new(), None, "group", span, &mut |cx, x| {
             cx.push(format!("{list}.push({x})"));
             Ok(())
@@ -1445,9 +1445,10 @@ fn same_items<'tcx>(a: &Pipe<'tcx>, b: &Pipe<'tcx>) -> bool {
             (Stage::StepBy(_, a), Stage::StepBy(_, b)) => a == b,
             (Stage::Skip(_), Stage::Skip(_)) | (Stage::Take(_), Stage::Take(_)) => true,
             (Stage::Array(a, _), Stage::Array(b, _)) => a == b,
-            (Stage::Cloned, Stage::Cloned) | (Stage::Lent, Stage::Lent) | (Stage::Present(_), Stage::Present(_)) => {
-                true
-            }
+            (Stage::Wide, Stage::Wide)
+            | (Stage::Cloned, Stage::Cloned)
+            | (Stage::Lent, Stage::Lent)
+            | (Stage::Present(_), Stage::Present(_)) => true,
             _ => false,
         });
     stages

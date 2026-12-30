@@ -90,9 +90,27 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         Some((name, args.to_vec()))
     }
 
+    /// Whether a size is a capacity, or the larger or smaller of such and others.
+    fn is_size(&self, e: ExprId) -> bool {
+        match self.lookup_call(e) {
+            Some((name, _)) if name == "Vec::capacity" || name == "String::capacity" => true,
+            Some((name, args)) if name == "Ord::max" || name == "Ord::min" => {
+                args.iter().any(|&a| self.is_size(a)) && args.iter().all(|&a| self.is_size(a) || !self.sees_capacity(a))
+            }
+            _ => false,
+        }
+    }
+
+    fn sees_capacity(&self, e: ExprId) -> bool {
+        let there = self.thir[self.peel(e)].span;
+        self.thir.exprs.iter_enumerated().any(|(at, x)| {
+            there.contains(x.span) && self.lookup_call(at).is_some_and(|(name, _)| name.ends_with("::capacity"))
+        })
+    }
+
     /// Whether this makes an `Option<&mut T>` from a container.
     pub fn is_mut_lookup(&self, e: ExprId) -> bool {
-        if self.split_end(e).is_some() || self.perhaps_found(e).is_some() {
+        if self.split_end(e).is_some() || self.end_of_found(e).is_some() || self.perhaps_found(e).is_some() {
             return true;
         }
         let ty::Adt(_, args) = self.et(e).kind() else { return false };
@@ -100,13 +118,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             && args.type_at(0).ref_mutability() == Some(ty::Mutability::Mut)
             && (self.is_split_off(e)
                 || self.is_search(e)
-                || matches!(self.lookup_call(e), Some((name, _)) if matches!(name.as_str(), "slice::get_mut" | "slice::first_mut" | "slice::last_mut" | "slice::first_chunk_mut" | "HashMap::get_mut")))
+                || matches!(self.lookup_call(e), Some((name, _)) if matches!(name.as_str(), "slice::get_mut" | "slice::first_mut" | "slice::last_mut" | "slice::first_chunk_mut" | "HashMap::get_mut" | "BTreeMap::get_mut")))
     }
 
     /// The condition under which a lookup finds something, and its place.
     pub fn mut_lookup(&mut self, e: ExprId) -> R<Option<(String, String)>> {
         if let Some(found) = self.perhaps_found(e) {
             return Ok(Some(found));
+        }
+        if let Some((of, end)) = self.end_of_found(e) {
+            return self.found_end(e, of, &end, self.span(e)).map(Some);
         }
         if let Some(end) = self.split_end(e) {
             let base = self.mut_place(self.lookup_call(e).unwrap().1[0])?;
@@ -124,6 +145,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return self.sought_place(e, span).map(Some);
         }
         let (name, args) = self.lookup_call(e).unwrap();
+        if name == "BTreeMap::get_mut" {
+            return self.tree_value(&args, span).map(Some);
+        }
         if name == "HashMap::get_mut" {
             return self.map_value(&args, span).map(Some);
         }
@@ -155,7 +179,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 };
                 (format!("{index} < {base}.len()"), format!("{base}[{index}]"))
             }
-            "slice::first_chunk_mut" => self.lent_chunk(e, &base, span)?,
+            "slice::first_chunk_mut" => self.lent_chunk(e, &base, "", span)?,
             "slice::first_mut" => (format!("{base}.len() > 0"), format!("{base}[0]")),
             "slice::last_mut" => (format!("{base}.len() > 0"), format!("{base}[{base}.len() - 1]")),
             _ => unreachable!(),
@@ -649,7 +673,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         };
         self.calls.insert(name.clone());
         let whole = |cx: &Self, t: Ty<'tcx>, x: &str| {
-            if cx.tr.adt_is(t, "Vec") && cx.is_path(x) { format!("{x}[..]") } else { x.to_owned() }
+            let list = cx.tr.adt_is(t, "Vec") || t.is_array() && cx.is_view(x);
+            if list && cx.is_path(x) { format!("{x}[..]") } else { x.to_owned() }
         };
         let (a, b) = (whole(self, ta, a), whole(self, tb, b));
         Ok(Some(format!("{name}({a}, {b})")))
@@ -1034,6 +1059,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "PartialOrd::ge" => format!("!({})", self.less(ts[0], &a[0], &a[1], span)?),
             "PartialOrd::le" => format!("!({})", self.less(ts[0], &a[1], &a[0], span)?),
             "Ord::cmp" => self.order(ts[0], &a[0], &a[1], span)?,
+            "float::to_bits" if ts[0] == self.tr.tcx.types.f64 => format!("std.f64.to_bits({})", a[0]),
+            "float::total_cmp" if ts[0].peel_refs() == self.tr.tcx.types.f64 => {
+                format!("rs.total_cmp({}, {})", a[0], a[1])
+            }
             "PartialOrd::partial_cmp" => {
                 let order = self.order(ts[0], &a[0], &a[1], span)?;
                 format!("Option<Ordering>.Some({order})")
@@ -1105,6 +1134,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
             }
             "Default::default" => self.default_of(output, span)?,
+            // Only the size of another list depends on it, which nothing sees.
+            "Vec::capacity" | "String::capacity" if self.sizing => format!("{}.len()", atom(&a[0])),
             "slice::len" | "Vec::len" | "str::len" | "String::len" | "VecDeque::len" => {
                 self.map_len(&a[0]).unwrap_or_else(|| format!("{}.len()", atom(&a[0])))
             }
@@ -1493,12 +1524,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 "wrapping_add" => self.binary(BinOp::Add, own, own, &a[0], &a[1], span),
                 "wrapping_sub" => self.binary(BinOp::Sub, own, own, &a[0], &a[1], span),
                 "wrapping_mul" => self.binary(BinOp::Mul, own, own, &a[0], &a[1], span),
+                "rem_euclid" if matches!(own.kind(), ty::Uint(_)) => {
+                    self.binary(BinOp::Rem, own, own, &a[0], &a[1], span)
+                }
                 "leading_zeros" | "trailing_zeros" | "count_ones" | "to_le_bytes" | "from_le_bytes" => {
                     if matches!(own.kind(), ty::Int(_)) {
                         return no(span, format!("`i128::{method}`"));
                     }
                     Ok(format!("rs.U128.{method}({})", a[0]))
                 }
+                "from_be_bytes" if matches!(own.kind(), ty::Uint(_)) => Ok(format!("rs.U128.from_be_bytes({})", a[0])),
                 "from_str_radix" if matches!(own.kind(), ty::Uint(_)) => {
                     Ok(format!("rs.U128.from_str_radix({}, {})", a[0], a[1]))
                 }
@@ -2893,7 +2928,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 return unit(self, format!("rs.resize(mut {}, {}, {})", a[0], unsuffixed(&a[1]), unsuffixed(&a[2])));
             }
             "Vec::with_capacity" => {
+                let size = self.is_size(args[0]);
+                let sizes = std::mem::replace(&mut self.sizing, size);
                 let a = texts!();
+                self.sizing = sizes;
                 let shown = self.tr.ty(t, span)?;
                 let inner = shown.strip_prefix("Vec").unwrap_or("").to_owned();
                 let of = self.tr.tcx.layout_of(self.tr.env().as_query_input(generic_first(t)));
@@ -2905,7 +2943,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 format!("Vec.with_capacity{inner}({count})")
             }
             "String::with_capacity" => {
+                let size = self.is_size(args[0]);
+                let sizes = std::mem::replace(&mut self.sizing, size);
                 let a = texts!();
+                self.sizing = sizes;
                 let count = unsuffixed(&a[0]).to_owned();
                 if !is_literal(&count) && !count.ends_with(".len()") {
                     self.push(format!("let _ = rs.capacity({count}, 1)"));
@@ -3019,6 +3060,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     format!("std.slice.{sort}(mut {v}, {{ ({x}: {shown}, {y}: {shown}) -> Ordering => {body} }})"),
                 );
             }
+            "slice::rotate_left" | "slice::rotate_right" => {
+                let a = texts!();
+                let side = name.trim_start_matches("slice::");
+                return unit(self, format!("rs.{side}(mut {}, {})", a[0], unsuffixed(&a[1])));
+            }
             "slice::reverse" => {
                 let v = self.mut_place(args[0])?;
                 return unit(self, format!("rs.reverse(mut {v})"));
@@ -3035,9 +3081,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 return unit(self, format!("std.slice.fill(mut {}, {})", a[0], unsuffixed(&a[1])));
             }
             "slice::copy_from_slice" | "slice::clone_from_slice" => {
-                let a = texts!();
-                if !self.tr.is_copy(item(self, args[0])) {
+                let mut a = texts!();
+                let of = item(self, args[0]);
+                if !self.tr.is_copy(of) {
                     return no(span, format!("`{name}` of values that are not `Copy`"));
+                }
+                let changed = a[0].split(['.', '[']).next().unwrap();
+                if crate::gaps::mentions(&a[1], changed) {
+                    // As in `to.copy_from_slice(&from[..to.len()])`.
+                    let shown = format!("[{}]", self.tr.ty(of, span)?);
+                    a[1] = self.temp("from", &shown, &a[1]);
                 }
                 return unit(self, format!("rs.copy_from(mut {}, {})", a[0], a[1]));
             }

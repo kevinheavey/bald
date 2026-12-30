@@ -101,6 +101,8 @@ pub struct Cx<'a, 'tcx> {
     pub reading: bool,
     /// The places that a refill of `found_value` looks in.
     pub found_in: HashMap<String, Vec<String>>,
+    /// Whether this only says how much room a new list has.
+    pub sizing: bool,
     pub never: String,
     pub calls: BTreeSet<String>,
     pub needs: BTreeSet<&'static str>,
@@ -121,6 +123,8 @@ pub struct Cx<'a, 'tcx> {
     pub hex: Option<bool>,
     /// In a function that is written out: how many loops are around it, and variables to declare before it.
     pub ahead: Option<(usize, Vec<String>)>,
+    /// The same for lists that views of the function's result may be of: their variable, and their types.
+    pub ahead_lists: Option<(String, Vec<String>)>,
     /// Collections that `collect` or `from` is filling.
     pub gathered: HashSet<String>,
     /// Whether something here is dropped by a call, and what is only for one statement.
@@ -152,6 +156,8 @@ pub struct Cx<'a, 'tcx> {
     /// The buffers around the statement that took each of them out.
     pub sure_at: HashMap<String, Vec<u32>>,
     pub nest: Vec<u32>,
+    /// The refill of the arm that this is in, and how deep the arm's own statements are.
+    pub arm_taken: Option<(usize, usize)>,
     /// Where those variables are made.
     pub holders: Vec<String>,
     /// Those that a reference left a function with, which is written out.
@@ -198,9 +204,16 @@ fn static_name<'tcx>(tr: &mut Tr<'tcx>, def: LocalDefId, t: Ty<'tcx>, span: Span
     let (thir, body) = thir_of(tr, def)?;
     let mut cx = Cx::new(tr, thir, ty::List::empty());
     let (lines, value) = cx.buffer(|cx| cx.val(body))?;
-    if !lines.is_empty() || value.contains('(') || !cx.tops.is_empty() || cx.tr.holds_view(t) || t.is_ref() {
-        return no(tr.tcx.def_span(id), "a static whose value is computed or holds references");
-    }
+    let refers = cx.tr.holds_view(t) || t.is_ref();
+    let computed = !lines.is_empty() || value.contains('(') || !cx.tops.is_empty();
+    let known = if refers || !computed { None } else { tr.static_value(id, t, span)? };
+    let value = match known {
+        Some(known) => known,
+        None if refers || computed => {
+            return no(tr.tcx.def_span(id), "a static whose value is computed or holds references");
+        }
+        None => value,
+    };
     let name = tr.unique(tr.tcx.item_name(id).to_string());
     tr.constants.insert(name.clone(), format!("pub const {name}: {shown} = {}\n", unsuffixed(&value)));
     tr.constant_types.insert(name.clone(), shown);
@@ -500,6 +513,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             outside: HashSet::new(),
             reading: false,
             found_in: HashMap::new(),
+            sizing: false,
             made: 0,
             never: "()".into(),
             calls: BTreeSet::new(),
@@ -513,6 +527,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             views: HashSet::new(),
             hex: None,
             ahead: None,
+            ahead_lists: None,
             gathered: HashSet::new(),
             drops: false,
             temporaries: HashSet::new(),
@@ -531,6 +546,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             holds: Vec::new(),
             sure_at: HashMap::new(),
             nest: Vec::new(),
+            arm_taken: None,
             holders: Vec::new(),
             leaving: HashSet::new(),
             unread: HashMap::new(),
@@ -627,6 +643,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     /// `let name: type = value`, returning the name.
     pub fn temp(&mut self, base: &str, t: &str, value: &str) -> String {
         let name = self.fresh(base);
+        // Blood makes lists of `[1]` only in an array that the variable owns.
+        let owned = t.strip_prefix("view ").filter(|t| t.starts_with("[Vec<") && value.starts_with("[["));
+        let t = owned.unwrap_or(t);
         self.push(format!("let {name}: {t} = {}", unsuffixed(value)));
         name
     }
@@ -664,6 +683,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             outside: self.outside.clone(),
             reading: self.reading,
             found_in: self.found_in.clone(),
+            sizing: false,
             made: self.made,
             never: self.never.clone(),
             calls: self.calls.clone(),
@@ -677,6 +697,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             views: self.views.clone(),
             hex: self.hex,
             ahead: self.ahead.clone(),
+            ahead_lists: self.ahead_lists.clone(),
             gathered: self.gathered.clone(),
             drops: self.drops,
             temporaries: self.temporaries.clone(),
@@ -695,6 +716,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             holds: self.holds.clone(),
             sure_at: self.sure_at.clone(),
             nest: self.nest.clone(),
+            arm_taken: None,
             holders: self.holders.clone(),
             leaving: self.leaving.clone(),
             unread: self.unread.clone(),
@@ -935,6 +957,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 } else {
                     value
                 };
+                self.end_taken(*lhs)?;
                 let (more, place) = self.buffer(|cx| cx.place(*lhs))?;
                 if self.drops && self.tr.dropped(self.et(*lhs)) != crate::host::Dropped::Never {
                     return self.replace_dropped(*lhs, &place, more, &value, span);
@@ -1471,7 +1494,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             thir::PatKind::Binding { name, mode, var, subpattern: None, .. } => Some((*name, *mode, var.0)),
             _ => None,
         };
-        if let Some((_, _, var)) = binding {
+        if let Some((_, mode, var)) = binding {
+            if mode.0 == rustc_ast::ByRef::No && mode.1.is_not() && self.reads_lent_field(init) {
+                let place = self.place(init)?;
+                self.vars.insert(var, Var::Text(place));
+                return Ok(());
+            }
             if let Some((slice, size)) = self.chunk_groups(init)
                 && self.et(slice).ref_mutability() != Some(ty::Mutability::Mut)
             {
@@ -1745,6 +1773,21 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     self.temp("whole", &shown, text)
                 };
                 let Some(item) = t.builtin_index() else { return no(span, format!("an array pattern for `{t}`")) };
+                if self.moves(pat) && !self.tr.is_copy(item) {
+                    // Blood takes nothing out of an array.
+                    if self.drops && prefix.iter().any(|p| !matches!(p.kind, thir::PatKind::Binding { .. })) {
+                        return no(span, "a pattern that leaves a part of an array");
+                    }
+                    let shown = self.tr.ty(item, span)?;
+                    let list = self.temp("items", &format!("Vec<{shown}>"), "[]");
+                    let x = self.fresh("x");
+                    self.push(format!("for {x} in move {base} {{ {list}.push(move {x}) }}"));
+                    for sub in prefix.iter().rev() {
+                        let taken = self.temp("item", &shown, &format!("rs.taken({list}.try_pop())"));
+                        self.bind(sub, &format!("move {taken}"), item)?;
+                    }
+                    return Ok(());
+                }
                 for (i, sub) in prefix.iter().enumerate() {
                     self.bind(sub, &format!("{base}[{i}]"), item)?;
                 }
@@ -1863,6 +1906,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(done);
         }
         let vars = self.vars.clone();
+        let open = self.refills.len();
         let (lines, text) = if self.takes_out(cond) { (Vec::new(), None) } else { self.buffer(|cx| cx.cond(cond))? };
         let text = match text {
             Some(text) => {
@@ -1878,10 +1922,18 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let mut yes = self.copies(self.span(cond))?;
         yes.extend(self.body(then, discard)?);
         self.vars = vars;
+        let found_in = self.found_in.clone();
+        if matches!(&self.thir[self.peel(cond)].kind, ExprKind::Let { expr, .. } if self.looks_in_tree(*expr)) {
+            // Nothing is out of the tree here.
+            for (_, back) in &self.refills[open..] {
+                self.found_in.insert(back.clone(), Vec::new());
+            }
+        }
         let mut no_ = match other {
             Some(e) => self.body(e, discard)?,
             None => Vec::new(),
         };
+        self.found_in = found_in;
         if let (Some(other), false) = (other, discard) {
             self.say_slice(&mut yes, then);
             self.say_slice(&mut no_, other);
@@ -2327,6 +2379,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     self.tops.push(format!("let {name}: [{shown}; 0] = []"));
                     self.tables.insert(key, name.clone());
                     return Ok(name);
+                }
+                let of = self.et(*arg);
+                if text.starts_with('[') && self.tr.adt_is(of, "Vec") {
+                    // Only a variable makes a list of an array.
+                    let shown = self.tr.ty(of, span)?;
+                    return Ok(self.temp("list", &shown, &text));
                 }
                 // A borrowed value stays where it is.
                 Ok(text.strip_prefix("move ").map(str::to_owned).unwrap_or(text))
@@ -3143,7 +3201,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         matches!(
                             cx.thir[arg].kind,
                             ExprKind::Match { match_source: rustc_hir::MatchSource::TryDesugar(_), .. }
-                        )
+                        ) || matches!(&cx.thir[arg].kind, ExprKind::Call { ty, .. }
+                            if matches!(ty.kind(), ty::FnDef(def, _) if def.is_local()))
                     };
                     if self.tr.adt_is(t, "Vec") && !self.is_path(&place) && asked(self) {
                         let shown = format!("view {}", self.tr.ty(t, span)?);
@@ -3376,6 +3435,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     && let ExprKind::Borrow { arg: of, .. } = &self.thir[self.peel(*lent)].kind
                 {
                     arg = self.peel(*of);
+                }
+                // `&mut *{ statements; place }`
+                if let ExprKind::Deref { arg: lent } = &self.thir[arg].kind
+                    && let lent = self.peel(*lent)
+                    && matches!(self.thir[lent].kind, ExprKind::Block { .. })
+                    && crate::pats::is_mut_ref(self.et(lent))
+                {
+                    return self.mut_place(lent);
                 }
                 if self.is_overloaded_place(arg) {
                     let place = self.place(arg)?;
@@ -3845,6 +3912,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let shown = self.tr.ty(output, span)?;
                 Ok(self.temp("found", &shown, &text))
             }
+            // Blood takes the type of a bare variant from the variable.
+            Ok(text)
+                if text.starts_with("match ")
+                    && ["=> .Some(", "=> .Ok(", "=> .Err("].iter().any(|v| text.contains(v))
+                    && !self.tr.lends(output) =>
+            {
+                let shown = self.tr.ty(output, span)?;
+                let name = self.temp("found", &shown, &text);
+                Ok(self.passed(&name, output))
+            }
             done => done,
         }
     }
@@ -4122,6 +4199,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     pub fn output(&self) -> Option<Ty<'tcx>> {
         self.output
+    }
+
+    /// Whether this is the body of a function in place of a call to it.
+    pub fn written_out(&self) -> bool {
+        self.returns.is_some()
     }
 
     /// Whether `?` can be written as Blood's own.

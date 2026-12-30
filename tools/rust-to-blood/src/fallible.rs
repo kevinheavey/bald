@@ -153,8 +153,36 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
     }
 
+    /// The lookup and the function of `x.get_mut(..).and_then(<[T]>::first_chunk_mut)`, or of one for an end.
+    pub fn end_of_found(&self, e: ExprId) -> Option<(ExprId, String)> {
+        let (name, args) = self.lookup_call(e)?;
+        if name != "Option::and_then" || !self.is_mut_lookup(args[0]) {
+            return None;
+        }
+        let ty::FnDef(def, _) = self.et(args[1]).kind() else { return None };
+        let ends = ["first_chunk_mut", "split_first_mut", "split_last_mut", "first_mut", "last_mut"];
+        let name = self.std_name(*def);
+        let end = name.strip_prefix("slice::").filter(|end| !def.is_local() && ends.contains(end))?;
+        Some((args[0], end.to_owned()))
+    }
+
+    /// The condition and the place for such a lookup.
+    pub fn found_end(&mut self, e: ExprId, of: ExprId, end: &str, span: Span) -> R<(String, String)> {
+        let Some((cond, base)) = self.mut_lookup(of)? else { return no(span, "`and_then` on this lookup") };
+        if end == "first_chunk_mut" {
+            return self.lent_chunk(e, &base, &format!("{cond} && "), span);
+        }
+        let place = match end {
+            "split_first_mut" => format!("{base}{FIRST}"),
+            "split_last_mut" => format!("{base}{LAST}"),
+            "first_mut" => format!("{base}[0]"),
+            _ => format!("{base}[{base}.len() - 1]"),
+        };
+        Ok((format!("{cond} && {base}.len() > 0"), place))
+    }
+
     /// `first_chunk_mut`: whether it is there, and a copy that is put back.
-    pub fn lent_chunk(&mut self, e: ExprId, base: &str, span: Span) -> R<(String, String)> {
+    pub fn lent_chunk(&mut self, e: ExprId, base: &str, when: &str, span: Span) -> R<(String, String)> {
         let of = crate::models::generic_first(self.et(e)).builtin_deref(true).unwrap();
         let ty::Array(item, n) = of.kind() else { unreachable!() };
         let Some(n) = n.try_to_target_usize(self.tr.tcx).filter(|n| (1..=16).contains(n)) else {
@@ -164,11 +192,15 @@ impl<'tcx> Cx<'_, 'tcx> {
             return no(span, format!("`first_chunk_mut` of `{of}`"));
         }
         let (shown, zero) = (self.tr.ty(of, span)?, format!("[{}; {n}]", self.zero(*item, span)?));
-        let there = self.temp("there", "bool", &format!("{base}.len() >= {n}"));
+        let there = self.temp("there", "bool", &format!("{when}{base}.len() >= {n}"));
         let chunk = self.temp("chunk", &shown, &zero);
         let list: Vec<_> = (0..n).map(|i| format!("{base}[{i}]")).collect();
         self.push(format!("if {there} {{ {chunk} = [{}] }}", list.join(", ")));
-        let place = self.flat(format!("{base}[0..{n}]"));
+        let place = match crate::exprs::split_slice(base) {
+            // The range may not be there.
+            Some((base, low, _)) if !when.is_empty() => format!("{base}[{low}..{low} + {n}]"),
+            _ => self.flat(format!("{base}[0..{n}]")),
+        };
         let back = format!("if {there} {{ rs.copy_from(mut {place}, {chunk}) }}");
         self.found_in.insert(back.clone(), vec![base.to_owned()]);
         self.refills.push((self.loops.len(), back));

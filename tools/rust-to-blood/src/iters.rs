@@ -99,6 +99,8 @@ pub enum Stage<'tcx> {
     Map(Clo<'tcx>, Ty<'tcx>),
     /// A slice of this many items as an array.
     Array(u64, Ty<'tcx>),
+    /// A `u64` as the `u128` it stands for.
+    Wide,
     Filter(Clo<'tcx>),
     FilterMap(Clo<'tcx>, Ty<'tcx>),
     /// Counts from the variable, or down to it.
@@ -392,6 +394,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             "std::ops::Range" | "std::ops::RangeInclusive" => {
                 let item = args.type_at(0);
+                if let Some(pipe) = self.wide_range(e, item) {
+                    return Ok(pipe);
+                }
                 let shown = self.int_name(item).ok_or((span, format!("a range of `{item}`")))?;
                 let inclusive = path.ends_with("Inclusive");
                 let inner = self.peel(e);
@@ -461,6 +466,25 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             _ if def.did().is_local() => self.local_iterator(e, span),
             _ => no(span, format!("iterating over `{t}`")),
         }
+    }
+
+    /// `0..n` of `u128`, if both ends are written out and fit a `u64`.
+    fn wide_range(&self, e: ExprId, item: Ty<'tcx>) -> Option<Pipe<'tcx>> {
+        if item != self.tr.tcx.types.u128 {
+            return None;
+        }
+        let ExprKind::Adt(adt) = &self.thir[self.peel(e)].kind else { return None };
+        let mut ends = adt.fields.iter().map(|f| match &self.thir[self.peel(f.expr)].kind {
+            ExprKind::Literal { lit, neg: false } => match lit.node {
+                rustc_ast::LitKind::Int(n, _) => u64::try_from(n.get()).ok(),
+                _ => None,
+            },
+            _ => None,
+        });
+        let (Some(Some(lo)), Some(Some(hi)), None) = (ends.next(), ends.next(), ends.next()) else { return None };
+        let (lo, hi) = (lo.to_string(), hi.to_string());
+        let src = Src::Range { lo, hi, inclusive: false, t: "u64".into(), back: false, open: String::new() };
+        Some(Pipe { src, stages: vec![Stage::Wide], item, from: item, live: false })
     }
 
     /// A place for an expression that is read more than once.
@@ -1030,7 +1054,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             if !pipe.stages[..at]
                 .iter()
-                .all(|s| matches!(s, Stage::Map(..) | Stage::Array(..) | Stage::Cloned | Stage::Lent))
+                .all(|s| matches!(s, Stage::Map(..) | Stage::Array(..) | Stage::Wide | Stage::Cloned | Stage::Lent))
             {
                 return no(span, "reversing an `enumerate` without a length");
             }
@@ -1044,6 +1068,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 s,
                 Stage::Map(..)
                     | Stage::Array(..)
+                    | Stage::Wide
                     | Stage::Filter(_)
                     | Stage::FilterMap(..)
                     | Stage::Cloned
@@ -1093,6 +1118,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 s,
                 Stage::Map(..)
                     | Stage::Array(..)
+                    | Stage::Wide
                     | Stage::Cloned
                     | Stage::Lent
                     | Stage::Enumerate(..)
@@ -1312,6 +1338,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     t = *to;
                     item = format!("[{}]", list.join(", "));
                 }
+                Stage::Wide => item = format!("rs.U128 {{ hi: 0, lo: {item} }}"),
                 Stage::Filter(clo) => {
                     item = self.hold(&item, t, hint, span)?;
                     let by_ref = Ty::new_imm_ref(self.tr.tcx, self.tr.tcx.lifetimes.re_erased, t);
@@ -1656,6 +1683,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     s,
                     Stage::Map(..)
                         | Stage::Array(..)
+                        | Stage::Wide
                         | Stage::Enumerate(..)
                         | Stage::Cloned
                         | Stage::Lent
@@ -2107,6 +2135,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let PatKind::Variant { subpatterns, .. } = &some.pattern.kind else { unreachable!() };
         let pat = &subpatterns[0].pattern;
         let scopes = self.scopes_of(whole);
+        if self.loop_over_places(args[0], pat, some.body, &scopes, span)? {
+            return Ok(());
+        }
         let pipe = self.into_pipe_any(args[0])?;
         let pipe = self.marked(pipe, some.body, span)?;
         let item = pipe.item;
@@ -2170,6 +2201,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "reduce",
             "len",
             "is_sorted",
+            "is_sorted_by_key",
             "rfind",
             "cmp",
             "lt",
@@ -2180,6 +2212,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         if method == "collect"
             && let Some(text) = self.decoded(args[0], t, span)?
+        {
+            return Ok(Some(text));
+        }
+        if method == "collect"
+            && let Some(text) = self.collected_by_hand(args[0], t, span)?
         {
             return Ok(Some(text));
         }
@@ -2196,6 +2233,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             {
                 return Ok(Some(list));
             }
+        }
+        if method == "is_sorted_by_key" {
+            let clo = self.closure_of(args[1])?;
+            let key = self.closure_sig(&clo, span)?.1;
+            pipe.stages.push(Stage::Map(clo, key));
+            pipe.item = key;
         }
         let item = pipe.item;
         let copy = self.tr.is_copy(item) || item.is_ref();
@@ -2543,7 +2586,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.push(format!("if {same} {}", braces(&lines)));
                 if method == "eq" { same } else { format!("!{same}") }
             }
-            "is_sorted" => {
+            "is_sorted" | "is_sorted_by_key" => {
                 if !copy {
                     return no(span, "`is_sorted` of values that are not `Copy`");
                 }
@@ -2629,6 +2672,33 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         );
         let list = self.collect(pipe, list, span)?;
         Ok(list.trim_start_matches("move ").to_owned())
+    }
+
+    /// `collect` into a type with its own `from_iter`, which is written out here.
+    fn collected_by_hand(&mut self, list: ExprId, t: Ty<'tcx>, span: Span) -> R<Option<String>> {
+        let tcx = self.tr.tcx;
+        if !matches!(t.kind(), ty::Adt(def, _) if def.did().is_local()) {
+            return Ok(None);
+        }
+        let lists = tcx.get_diagnostic_item(rustc_span::sym::FromIterator).unwrap();
+        let items = tcx.get_diagnostic_item(rustc_span::sym::Iterator).unwrap();
+        let item = tcx.associated_items(items).in_definition_order().find(|i| i.is_type()).unwrap().def_id;
+        let of = self.et(list);
+        let item = tcx.normalize_erasing_regions(
+            self.tr.env(),
+            ty::Unnormalized::new(Ty::new_projection(tcx, ty::IsRigid::No, item, [of])),
+        );
+        let from = tcx.associated_items(lists).in_definition_order().find(|i| i.is_fn()).unwrap().def_id;
+        let (def, args) = self.resolve(from, tcx.mk_args(&[t.into(), item.into(), of.into()]), span)?;
+        if !def.is_local() {
+            return Ok(None);
+        }
+        let output = self.tr.signature(def, args).output();
+        let made = self.expand_call(def, args, &[list], span, |cx, body| {
+            let returns = crate::exprs::has_return(&cx.thir);
+            cx.expanded(body, returns, output, span)
+        })?;
+        Ok(Some(made))
     }
 
     pub fn collect(&mut self, pipe: Pipe<'tcx>, t: Ty<'tcx>, span: Span) -> R<String> {
