@@ -1,0 +1,15 @@
+// Only in packages that ask how far one slice begins after another.
+
+/// Setting no bytes gives the address back and touches nothing.
+pub extern service Place {
+    fn at(@ptr p: [u8], byte: i32, count: u64) -> std.ffi.Ptr<u8> = "memset";
+}
+
+/// `part.as_ptr() as usize - whole.as_ptr() as usize`. Stops unless `part` begins in `whole`: then one of
+/// the two is a copy here, or the bytes were never the same.
+pub fn distance(part: [u8], whole: [u8]) -> u64 needs { Place } {
+    let at = std.ffi.Ptr.raw(Place.at(part, 0, 0))
+    let from = std.ffi.Ptr.raw(Place.at(whole, 0, 0))
+    if at < from || at - from > whole.len() { panic<()>("a slice whose place in another is asked is not in it") }
+    at - from
+}

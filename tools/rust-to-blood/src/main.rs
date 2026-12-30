@@ -15,10 +15,12 @@ extern crate rustc_lexer;
 extern crate rustc_middle;
 extern crate rustc_span;
 
+mod aho;
 mod any;
 mod arena;
 mod array_keys;
 mod behind;
+mod borrows;
 mod bounds;
 mod carried;
 mod chosen_iter;
@@ -28,6 +30,7 @@ mod collections;
 mod commutes;
 mod copied_list;
 mod dynamic;
+mod effects;
 mod entries;
 mod errors;
 mod exprs;
@@ -68,6 +71,7 @@ mod paths;
 mod pats;
 mod perhaps;
 mod pieces;
+mod place;
 mod pod;
 mod ref_cells;
 mod regions;
@@ -206,8 +210,10 @@ impl Callbacks for Translate {
         let src = self.out.join("src");
         std::fs::create_dir_all(&src).unwrap();
         let name = self.package.clone();
-        let ffi = if tr.uses("rs.Mode") {
-            ", ffi: Ffi { symbols: [\"chmod\"] }"
+        let symbols = [("rs.Mode", "\"chmod\""), (place::PLACE, "\"memset\"")];
+        let symbols: Vec<_> = symbols.into_iter().filter(|s| tr.uses(s.0)).map(|s| s.1).collect();
+        let ffi = if !symbols.is_empty() {
+            &format!(", ffi: Ffi {{ symbols: [{}] }}", symbols.join(", "))
         } else if tr.runs_children() || tr.uses("std.os.Libc") {
             ", ffi: Ffi {}"
         } else {

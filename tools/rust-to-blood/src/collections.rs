@@ -596,6 +596,10 @@ impl<'tcx> Cx<'_, 'tcx> {
             let parts = parts.iter().zip(ts.iter()).map(|(x, t)| self.table_item(x, t, span)).collect::<R<Vec<_>>>()?;
             return Ok(format!("({})", parts.join(", ")));
         }
+        if t.is_ref() && self.tr.is_record(t.peel_refs()) && self.is_path(x) {
+            // The table has a value of its own.
+            return Ok(format!("{x}.clone()"));
+        }
         Ok(unsuffixed(&self.passed(x, t)))
     }
 
@@ -1332,6 +1336,7 @@ impl<'tcx> Cx<'_, 'tcx> {
     /// Give an iterator that is bound to a variable its own position.
     pub fn keep_pipe(&mut self, pipe: &mut Pipe<'tcx>, mutable: bool) -> R<()> {
         // What only gives itself away whole needs a position only in its source.
+        self.pin(pipe, None, rustc_span::DUMMY_SP)?;
         match &mut pipe.src {
             Src::Flat(outer, _) if !mutable && !pipe.live => self.keep_pipe(outer, mutable),
             Src::Chain(a, b) if !mutable && !pipe.live && (holds_flat(a) || holds_flat(b)) => {

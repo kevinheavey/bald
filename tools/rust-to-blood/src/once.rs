@@ -6,6 +6,7 @@
 //! would end the program, so code that could is refused. A function that returns a reference
 //! out of a cell is written out where it is called.
 use crate::exprs::{Cx, Target, braces};
+use crate::once_refs::path;
 use crate::tr::{R, Tr, no};
 use rustc_hir::def::DefKind;
 use rustc_hir::def_id::DefId;
@@ -218,7 +219,8 @@ impl<'tcx> Cx<'_, 'tcx> {
                 return no(span, format!("two cells whose values are in use at once: `{inner}`"));
             }
             // A variable may refer to another cell by now.
-            let stays = self.fixed.contains(cell.split(['.', '[']).next().unwrap());
+            let root = cell.split(['.', '[']).next().unwrap();
+            let stays = self.fixed.contains(root) || self.cell_roots.contains(root) && !cell.contains('[');
             if !sure || !stays || !self.sure_at.get(&name).is_some_and(|at| self.nest.starts_with(at)) {
                 self.push(format!("rs.hold<{shown}>(mut {name}, {cell})"));
             }
@@ -235,9 +237,21 @@ impl<'tcx> Cx<'_, 'tcx> {
         Ok(name)
     }
 
+    /// The statements of this buffer run whenever those here do, and so do its holds.
+    pub fn always_run(&mut self, part: u32) {
+        for at in self.sure_at.values_mut() {
+            if at.len() == self.nest.len() + 1 && at.last() == Some(&part) {
+                at.pop();
+            }
+        }
+    }
+
     /// The place of a cell, which no statement after this changes.
     pub fn cell_place(&mut self, e: ExprId, span: Span) -> R<String> {
         let place = self.place(e)?;
+        if path(&self.thir, e).is_some_and(|(var, _)| !self.is_mutable(var)) {
+            self.cell_roots.insert(place.split(['.', '[']).next().unwrap().to_owned());
+        }
         if place.ends_with(')') || place.contains('{') {
             return no(span, "a cell that is filled once and is no place");
         }

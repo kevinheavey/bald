@@ -169,7 +169,13 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let parts = &self.turns[&name].1;
                 parts.iter().any(|p| [format!("{p}!= "), format!("{p}== ")].iter().any(|p| line.contains(p)))
             };
-            if gathered(body, &name) || body.iter().any(compared) || body.iter().any(beside) || wanted.iter().any(inner)
+            // Nor can a list be filtered while something from its items is kept.
+            let filtered = lines[end..].iter().any(|l| l.trim_start().starts_with(&format!("{list}.retain(")));
+            if filtered
+                || gathered(body, &name)
+                || body.iter().any(compared)
+                || body.iter().any(beside)
+                || wanted.iter().any(inner)
             {
                 wanted.push((at, name, list));
             }
@@ -179,7 +185,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
         for (at, name, list) in wanted {
             let i = self.fresh("i");
-            let shown = &self.turns[&name].0;
+            let shown = self.turns[&name].0.trim_start_matches("view ");
             lines[at] = format!("for {i} in 0..{list}.len() {{\nlet {name}: view {shown} = {list}[{i}]");
         }
         *own = lines;

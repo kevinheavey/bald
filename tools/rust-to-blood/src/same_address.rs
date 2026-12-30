@@ -24,10 +24,10 @@ impl Tr<'_> {
 
 impl Cx<'_, '_> {
     /// What a pointer is made from.
-    fn addressed(&self, e: ExprId) -> ExprId {
+    fn taken_address(&self, e: ExprId) -> ExprId {
         let e = self.uncoerced(e);
         match &self.thir[e].kind {
-            ExprKind::RawBorrow { arg, .. } => self.addressed(*arg),
+            ExprKind::RawBorrow { arg, .. } => self.taken_address(*arg),
             _ => e,
         }
     }
@@ -36,7 +36,7 @@ impl Cx<'_, '_> {
     fn compared_addresses(&self, e: ExprId) -> Option<[String; 2]> {
         let (name, args) = self.lookup_call(e)?;
         let [a, b] = args[..] else { return None };
-        (name == "ptr::eq").then(|| [a, b].map(|e| self.tr.source(self.thir[self.addressed(e)].span)))
+        (name == "ptr::eq").then(|| [a, b].map(|e| self.tr.source(self.thir[self.taken_address(e)].span)))
     }
 
     /// `a == b` for `ptr::eq(a, b) || a == b`, where that compares bytes.
@@ -55,7 +55,7 @@ impl Cx<'_, '_> {
             let t = self.et(s).peel_refs();
             t.is_str() || t.is_slice() && matches!(t.builtin_index().unwrap().kind(), ty::Uint(_))
         });
-        let texts = sides.map(|s| self.tr.source(self.thir[self.addressed(s)].span));
+        let texts = sides.map(|s| self.tr.source(self.thir[self.taken_address(s)].span));
         let texts = texts.map(|t| t.trim_start_matches('*').to_owned());
         let [a, b] = places.map(|t| t.trim_start_matches('*').to_owned());
         let named = |t: &String| t.chars().all(|c| c.is_alphanumeric() || "_.[]".contains(c));
@@ -73,7 +73,7 @@ impl Cx<'_, '_> {
             return false;
         }
         let ExprKind::Call { args, .. } = &self.thir[self.peel(*lhs)].kind else { return false };
-        let ExprKind::VarRef { id } = &self.thir[self.addressed(args[0])].kind else { return false };
+        let ExprKind::VarRef { id } = &self.thir[self.taken_address(args[0])].kind else { return false };
         let path = self.tr.path(id.0.owner.def_id.to_def_id());
         let text = self.tr.source(self.thir[e].span);
         SHORTCUTS.iter().any(|(of, known)| path.ends_with(of) && text == *known)
