@@ -577,8 +577,10 @@ MachoRelocPlaced = ["strings_is"]
 MachoRelocSource = ["source_is"]
 MachoRelocExample = ["whole", "searched", "spots", "named"]
 MachoRelocKnownExample = ["known"]
-MachoRelocFieldExample = ["filled"]
+MachoRelocFieldExample = ["serves"]
 MachoRelocOwnExample = ["checked", "taken", "own_known", "symbol_away", "section_away", "thunk", "section_", "not_far"]
+MachoRelocPairExample = ["symbols_pair", "section_pair", "filled"]
+MachoRelocSelectorExample = ["selector"]
 
 [macho-reloc.models]
 "core.hint.cold_path" = "ok ()"

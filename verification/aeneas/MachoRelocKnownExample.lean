@@ -83,8 +83,29 @@ theorem told : MachoKnownCells.Cells known_ (targets context) := by
       subst is; exact ⟨_,looks _,in_text⟩
     · subst is; exact absurd blank_ known
 
+theorem go_entries : context.imports.objc_stub.entries.val = [(3#u32,0x10000e000#u64)] := Slice.from_val _ _
+theorem go_slots : context.imports.objc_stub.slots.val = [0#u32,0#u32,0#u32,1#u32] := Slice.from_val _ _
+theorem go_filed : Filed context.imports.objc_stub := by
+  constructor
+  · intro i e at_
+    rw [go_entries] at at_
+    match i with
+    | 0 => cases at_; exact ⟨1#u32,by rw [go_slots]; rfl,rfl⟩
+    | _+1 => cases at_
+  · intro id s at_ some_
+    rw [go_slots] at at_
+    rw [go_entries]
+    obtain ⟨lt,is⟩ := List.getElem?_eq_some_iff.mp at_
+    have lt : id.val < 4 := lt
+    rcases (show id.val = 0 ∨ id.val = 1 ∨ id.val = 2 ∨ id.val = 3 by omega) with h | h | h | h <;> simp only [h] at is
+    · subst is; exact absurd rfl some_
+    · subst is; exact absurd rfl some_
+    · subst is; exact absurd rfl some_
+    · obtain rfl : id = 3#u32 := UScalar.eq_of_val_eq h
+      subst is; exact ⟨_,rfl⟩
+
 theorem tidy : Tidy context := by
-  refine ⟨?_,?_,nothing,nothing,nothing,nothing,nothing,?_⟩
+  refine ⟨?_,?_,nothing,nothing,go_filed,nothing,nothing,?_⟩
   · constructor
     · intro i e at_
       rw [entries_] at at_
@@ -131,18 +152,19 @@ theorem selected : world.sel.Fits world.l := by
   · intro f p hp no
     match f with
     | 0 => cases no
-    | _+1 => cases hp
+    | 1 => exact .inl rfl
+    | _+2 => cases hp
   · intro f o p hf hp
     obtain ⟨rfl,rfl⟩ := first_file hf
     cases hp
-    refine ⟨3,by decide,fun i => ⟨fun lt => ⟨i,ite_eq_left lt⟩,fun ⟨k,is⟩ => ?_⟩,fun i s le hs => ?_⟩
-    · change (if k < 3 then some k else none) = some i at is
+    refine ⟨4,by decide,fun i => ⟨fun lt => ⟨i,ite_eq_left lt⟩,fun ⟨k,is⟩ => ?_⟩,fun i s le hs => ?_⟩
+    · change (if k < 4 then some k else none) = some i at is
       split at is
       · cases is; assumption
       · cases is
     · match i with
-      | 0 | 1 | 2 => omega
-      | _+3 => cases hs
+      | 0 | 1 | 2 | 3 => omega
+      | _+4 => cases hs
   · intro f o p i s hf hp hs out _
     obtain ⟨rfl,rfl⟩ := first_file hf
     cases hp
@@ -157,7 +179,10 @@ theorem selected : world.sel.Fits world.l := by
       refine ⟨.import_ (.library 0),rfl,⟨.library 0,false,false⟩,?_,rfl⟩
       exact (congrArg _ named_f).trans home_f
     | 2 => cases hs; cases out
-    | _+3 => cases hs
+    | 3 =>
+      cases hs
+      exact ⟨.selector "_objc_msgSend$go",rfl,1,0,0,rfl,(congrArg _ named_go).trans home_go,_,.head _,rfl,rfl,rfl⟩
+    | _+4 => cases hs
 
 /-- The two symbols that are in a section. -/
 theorem valid {o : bald_macho_ids.ObjectId} {q : bald_macho_ids.InputSectionId} {v : Std.U64} (h : Valid context o q v) :
@@ -165,18 +190,25 @@ theorem valid {o : bald_macho_ids.ObjectId} {q : bald_macho_ids.InputSectionId} 
   obtain ⟨x,i,y,at_,hy,hq,seven,rfl⟩ := h
   obtain ⟨rfl,rfl⟩ := single at_
   rw [symbols_] at hy
-  rw [show object.sym_sect.val = [0#u32,0#u32,2#u32] from Slice.from_val _ _] at hq
+  rw [show object.sym_sect.val = [0#u32,0#u32,2#u32,0#u32] from Slice.from_val _ _] at hq
   refine ⟨rfl,?_⟩
   match i with
   | 0 => cases hy; cases hq; exact .inl ⟨rfl,rfl⟩
   | 1 => cases hy; exact absurd seven (by decide)
   | 2 => cases hy; cases hq; exact .inr ⟨rfl,rfl⟩
-  | _+3 => cases hy
+  | 3 => cases hy; exact absurd seven (by decide)
+  | _+4 => cases hy
+
+theorem made_numbers : MachoLink.Bald.Numbered link.pieces link.job.resolved 1 0 made.sections[0]! stubAtoms[0]! 4 :=
+  ⟨rfl,rfl,rfl,⟨{ made with atoms := false },#[],by with_unfolding_all rfl⟩,fun i a h => by
+    match i with
+    | 0 => cases h; rfl
+    | _+1 => cases h⟩
 
 /-- No part is far from its piece. -/
-theorem near {f k t i offset : Nat} (h : link.pieces.locate link.job.resolved f k t = some (i,offset)) : offset ≤ 8 := by
-  have some_ {k : Nat} {s : Section} {as_ : Array MachoLink.Atom} {first : Nat} (n : MachoLink.Bald.Numbered link.pieces link.job.resolved 0 k s as_ first)
-      (small : ∀ a ∈ as_, a.size ≤ 8) (h : link.pieces.locate link.job.resolved 0 k t = some (i,offset)) : offset ≤ 8 := by
+theorem near {f k t i offset : Nat} (h : link.pieces.locate link.job.resolved f k t = some (i,offset)) : offset ≤ 32 := by
+  have some_ {f k : Nat} {s : Section} {as_ : Array MachoLink.Atom} {first : Nat} (n : MachoLink.Bald.Numbered link.pieces link.job.resolved f k s as_ first)
+      (small : ∀ a ∈ as_, a.size ≤ 32) (h : link.pieces.locate link.job.resolved f k t = some (i,offset)) : offset ≤ 32 := by
     rw [MachoLink.Bald.locate_is n] at h
     split at h
     · cases h
@@ -191,7 +223,9 @@ theorem near {f k t i offset : Nat} (h : link.pieces.locate link.job.resolved f 
   | 0, 1 => exact some_ numbers1 (by simp [atoms,atom]) h
   | 0, 2 => exact some_ numbers2 (by simp [atoms,atom]) h
   | 0, _+3 => cases h
-  | _+1, _ => cases h
+  | 1, 0 => exact some_ made_numbers (by simp [stubAtoms,atom]) h
+  | 1, _+1 => cases h
+  | _+2, _ => cases h
 
 theorem starts_ {q : bald_macho_ids.InputSectionId} (p : bald_macho_core.Placement) (out : bald_macho_core.OutSec) (lt : q.val < 4) (at_ : places[q.val]! = some p)
     (sect : outs[p.out_sec.val]? = some out) (low : out.addr.val+p.offset.val < 2^62) : MachoTargets.Went (targets context) 0#u32 q (out.addr.val+p.offset.val) :=
@@ -248,8 +282,10 @@ theorem tables : Tables context world := by
       · subst two; cases is; exact .inl ⟨_,rfl⟩
       · by_cases zero : id = 0#u32
         · subst zero; cases is
-        · exfalso
-          have : world.text id = "" := by simp [world,zero,one,two]
+        · by_cases three : id = 3#u32
+          · subst three; cases is; exact .inr ⟨_,rfl⟩
+          exfalso
+          have : world.text id = "" := by simp [world,zero,one,two,three]
           rw [this] at is
           cases is
   · intro id
@@ -262,7 +298,9 @@ theorem tables : Tables context world := by
       · subst one; cases h
       · by_cases zero : id = 0#u32
         · subst zero; cases h
-        · have : world.text id = "" := by simp [world,zero,one,two]
+        · by_cases three : id = 3#u32
+          · subst three; cases h
+          have : world.text id = "" := by simp [world,zero,one,two,three]
           rw [this] at h
           cases h
   · intro id o q v at_
@@ -270,7 +308,7 @@ theorem tables : Tables context world := by
     split at at_
     · cases at_
       exact ⟨object,0,main_,by rw [show context.objects.val = [object] from Slice.from_val _ _]; rfl,by rw [symbols_]; rfl,
-        by rw [show object.sym_sect.val = [0#u32,0#u32,2#u32] from Slice.from_val _ _]; rfl,by decide,rfl⟩
+        by rw [show object.sym_sect.val = [0#u32,0#u32,2#u32,0#u32] from Slice.from_val _ _]; rfl,by decide,rfl⟩
     · cases at_
   · intro f o q v k i offset b hf is of_ at_
     obtain ⟨rfl,-⟩ := first_file hf
@@ -306,11 +344,11 @@ theorem tables : Tables context world := by
     rw [looks] at at_
     split at at_ <;> cases at_
   · intro h i offset b of_ at_
-    have : b ≤ 0x100008000 := by
+    have : b ≤ 0x10000e000 := by
       match i with
-      | 0 | 1 | 2 | 3 => cases at_; decide
-      | _+4 => cases at_
-    have : offset ≤ 8 := by
+      | 0 | 1 | 2 | 3 | 4 => cases at_; decide
+      | _+5 => cases at_
+    have : offset ≤ 32 := by
       match h with
       | .inside f k t => exact near of_
       | .common n => simp [MachoLink.Pieces.of,world,link] at of_
@@ -326,7 +364,9 @@ theorem words (id : bald_macho_names.NameId) : id = 2#u32 ∧ world.text id = "_
     · subst one; exact ⟨by decide,fun _ => nofun⟩
     · by_cases zero : id = 0#u32
       · subst zero; exact ⟨by decide,fun _ => nofun⟩
-      · have : world.text id = "" := by simp [world,zero,one,two]
+      · by_cases three : id = 3#u32
+        · subst three; exact ⟨by decide,fun _ => nofun⟩
+        have : world.text id = "" := by simp [world,zero,one,two,three]
         rw [this]
         exact ⟨by decide,fun _ => nofun⟩
 
@@ -339,6 +379,11 @@ theorem stub_is (id : bald_macho_names.NameId) : entry context.imports.stub id =
   unfold entry
   rw [stub_entries]
   by_cases h : id = 2#u32 <;> simp [h]
+
+theorem go_is (id : bald_macho_names.NameId) : entry context.imports.objc_stub id = if id = 3#u32 then some 0x10000e000#u64 else none := by
+  unfold entry
+  rw [go_entries]
+  by_cases h : id = 3#u32 <;> simp [h]
 
 theorem cells : Cells context world := by
   constructor
@@ -356,7 +401,10 @@ theorem cells : Cells context world := by
     rfl
   · intro _ _; rfl
   · intro _ _; rfl
-  · intro id _; exact no_entry id
+  · intro id no
+    rw [go_is,ite_eq_right]
+    rintro rfl
+    exact no _ rfl
   · rintro v (⟨n,h⟩ | ⟨k,h | h⟩)
     · change (if n = "_f" then some 0x10000c000 else none) = some v at h
       split at h <;> cases h

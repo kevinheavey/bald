@@ -263,7 +263,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [148](#stream-148-pe-liveness) | Prove that Bald keeps everything that a PE file needs | Stopped for [ELF](#elf-first) |
 | [149](#stream-149-pe-tables-exceptions-and-resources) | Prove that a PE file by Bald has the right exception rows, thread-local data, load configuration and resources | Now |
 | [150](#stream-150-reading-mach-o-links) | Prove that Bald reads the command line, archives, objects and stubs of a Mach-O link as the Lean linker does | Now |
-| [151](#stream-151-mach-o-fields) | Prove that Bald fills in the relocated fields, stubs and bytes of a Mach-O image as the claim asks. The words of optimization hints and the loop over a section's relocations are done | Now |
+| [151](#stream-151-mach-o-fields) | Prove that Bald fills in the relocated fields, stubs and bytes of a Mach-O image as the claim asks. The words of optimization hints and the loop over a section's relocations are done | Paused for ELF. Three finished commits wait for 157 |
 | [152](#stream-152-mach-o-pointers-exports-and-startup) | Prove that a Mach-O image by Bald has the pointers, exports and initializers that the claim asks for | Now |
 | [153](#stream-153-mach-o-unwinding) | Prove that the unwinder finds the right record of each function in a Mach-O image by Bald | Now |
 | [154](#stream-154-mach-o-header-and-libraries) | Prove that Bald writes the header, libraries and load commands that a Mach-O link asks for | Finished |
@@ -4209,15 +4209,25 @@ puts code sections apart. `apply_relocs` leaves the bytes that the claim compute
 [what its tables have for each relocation](macho-link-relocations.md#balds-own-code). `Fields`, `Bytes` and `Cells` [follow for each piece](macho-link-relocations.md#from-a-section-to-the-claim),
 given the tables and the bytes in the file.
 
-**Next:**
+All theorems of this stream have [an example](macho-link-relocations.md#from-a-section-to-the-claim). It is one small link: an object with two calls, two strings, a pointer and two differences.
 
-1. The bytes in the file: that nothing but thread-local offsets (proved), hints (proved) and dyld's pointers changes a section after `apply_relocs`.
-2. That each stub, thunk and cell leads to its symbol (`Assigned.Written`, `route`), and that Bald fills in its tables so (`KnownAddresses::new`).
+**Waiting for stream 157:** three commits on the branch `claude/stream-151`. They split functions of Bald to get them translated. Once the fork takes the functions as they are on `main`,
+move the proofs over to these, and land them without the changes in `crates/`:
+
+| Commit | Theorems | Refused, as it is on `main` |
+| --- | --- | --- |
+| Prove that Bald's Mach-O thunks and known addresses are right | `thunks_arrive`, `islands_are`, `thunk_beside`, `tells` | `Planner::extend` and `route` in `bald-macho-thunks`, `KnownAddresses::new` |
+| Prove that Bald's Mach-O stubs and cells are where its tables say | `names_placed`, `stubs_placed`, `owned_placed`, `stubs_written`, `stubs_lead` | `addresses::resolve` in `bald-macho-link-image` |
+| Prove which Mach-O sections Bald fills in | `job_is` | `relocate` in `bald-macho-finish-relocate` |
+
+The other commits of that branch are on `main` in another form. `MachoKnownCells` there has the part of `tells` that doesn't depend on the split.
+
+**Left after that:**
+
+1. The bytes in the file: that nothing but thread-local offsets (proved), hints (proved) and dyld's pointers changes a section after `apply_relocs`. For this `relocate` has to translate.
+2. That the lists of stubs and cells have every name that needs one, once, and that selector stubs lead to their selectors (`Passes`, `Assigned.Written`).
 3. Joining these with the records of streams 141 and 150, for a whole link. What an object has [follows from reading it](macho-link-relocations.md#from-a-section-to-the-claim) (`MachoRelocRead`). A strong definition is the one that its name stands for (`strong_home`, from `Chosen`).
    Left are that Bald's table has each weak name and that dead stripping leaves the names that are used (`Owes`), and what the placements owe: `Parted`, and `Shown`, that the image has the strings that Bald gave a place.
-
-Proofs of thunks, stubs, cells, the table of known addresses and the choice of sections are finished on `claude/stream-151`, but they split functions of Bald. They wait for stream 157 to translate
-`KnownAddresses::new`, `route`, `Planner::extend`, `addresses::resolve` and `finish_relocate::relocate` as they are.
 
 **Done when** the three stages are proved about Bald, given the addresses and the chosen definitions.
 
