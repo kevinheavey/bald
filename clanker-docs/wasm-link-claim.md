@@ -413,9 +413,18 @@ The theorem assumes:
 On 2026-12-29 all of this held, and so did the conclusion, for each of the 47 links of the corpus that call `order`: C++ with up to 1,948 definitions in groups, Rust with up to 1,241
 archive members. A scratch copy of Bald wrote down the arguments and results, and a Lean program compared them with the files. None of these links has a shared library.
 
-The replay knows which names are in groups, but not which groups there are. If files disagree about a group, it can take a definition for present that was
-dropped. Then Bald reports an undefined symbol where wasm-ld loads one more archive member. Compilers don't write such files. For example, `a.o` has the
-group `G` with `f`, the first archive member has `G` with `f` and `g`, and the second has `g`. The Lean linker refuses this link too.
+Without `Agree`, a copy that wasm-ld drops can leave a name undefined that the replay takes for defined. For example, `a.o` has the group `G` with `f`, the first archive
+member has `G` with `f` and `g`, and the second has `g`. If `a.o` needs `f` and `g` and comes first, wasm-ld loads both members. Compilers don't write such files.
+`agree` in [groups.rs](../crates/bald-wasm-replay-variants/src/groups.rs) looks for them after the last round. If it finds one, the replay is told which groups there
+are (`Input::groups`) and follows wasm-ld in that, too:
+
+- A file gets the groups that no other has when reading it begins. A definition in a group that another file has only refers to its name.
+- wasm-ld asks a member that was needed at once only once. If the member had to drop its definition, a later member can supply the name (`Known.late` in the Lean linker).
+
+No proof covers this part: `Native` asks for `groups = none`, and that `agree` finds every such link isn't proved. `disagreeing` in
+[wasm_link_claim.py](../verification/wasm_link_claim.py) compares wasm-ld, Bald and the Lean linker on random links of this kind. They agree on all of 1,500, with one exception on
+purpose: if a weak definition is dropped and nothing else defines the name, wasm-ld says nothing and writes a module in which each call traps. Bald and the Lean linker refuse the
+link. That is so for the example if the archive comes before `a.o`. Links with bitcode still use the replay without groups.
 
 ### The definition of each name
 

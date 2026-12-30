@@ -217,6 +217,9 @@ structure Known where
   needed : Bool := false
   /-- The first archive member that defines it. -/
   member : Option Nat := none
+  /-- The member had been loaded when it offered the name, or was loaded for it at once. wasm-ld doesn't ask it again then, so if the
+  member had to drop its definition with a COMDAT group, a later member can supply the name. -/
+  late : Bool := false
   row : Option Row := none
   /-- What a shared library supplies, if no row takes its place. -/
   supplied : Option Supplied := none
@@ -235,6 +238,8 @@ structure Loading where
   reading : List Nat := []
   /-- `Options.multiple` -/
   multiple : Bool := false
+  /-- The last archive member that was loaded while it offered its names. -/
+  stopped : Option Nat := none
   deriving Inhabited
 
 /-- A piece of work. One reference can load a member in the middle of a file,
@@ -299,8 +304,11 @@ def symbol (s : Loading) (i : Nat) : Result (Loading × List Nat) := do
 
 def offer (s : Loading) (name : String) (member : Nat) : Loading × List Nat :=
   let known := s.names.getD name {}
-  if known.found ∨ known.member.isSome then (s, [])
-  else ({s with names := s.names.insert name {known with member := some member}}, if known.needed then [member] else [])
+  if known.found ∨ known.member.isSome ∧ known.late = false then (s, [])
+  else
+    let late := known.needed || s.stopped == some member
+    ({s with names := s.names.insert name {known with member := some member, late}, stopped := if known.needed then some member else s.stopped},
+      if known.needed then [member] else [])
 
 /-- The first library to supply a name counts, and archives are not searched for it then. -/
 def supply (s : Loading) (name : String) (what : Supplied) : Loading :=

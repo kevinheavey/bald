@@ -35,7 +35,7 @@ def state : load_order.Replay where
     symbols := ⟨vec [⟨0#u32,0#u32,true,true,true⟩,⟨0#u32,0#u32,true,true,true⟩],vec [(0#u32,1#u32),(1#u32,2#u32)]⟩
     bitcode := ⟨vec [],vec []⟩, bitcode_positions := slice [], bitcode_members := slice [], selected_for := slice [], roots := slice []
     complete := true, generated := slice [], active := slice [true,true], names := 1#usize, libraries := slice [], variants := slice [], met := slice []
-    met_names := ⟨[]⟩ }
+    met_names := ⟨[]⟩, groups := none }
   state := vec [.Absent]
   members := vec []
   stack := vec [(0#usize,0#usize),(1#usize,1#usize)]
@@ -46,6 +46,7 @@ def state : load_order.Replay where
   next_symbol_rank := 0#usize
   variants := ⟨[]⟩
   met := ⟨[]⟩
+  split := none
   order := {
     symbol_ranks := vec [0#usize], object_end_ranks := vec [0#usize,0#usize], trace := vec [], extractions := vec [], offered := vec []
     bitcode_met := vec [], bitcode_suspensions := vec [], parse := vec [0#usize,1#usize], list := vec [], first_definitions := vec []

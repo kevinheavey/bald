@@ -20,26 +20,27 @@ instance : bald_wasm_load_order.Calls WasmModel.Plain where
   function1 _ _ := ok ⟨[]⟩
   function2 _ := ok ()
   function3 _ _ _ _ _ _ _ _ := fail .panic
-  function4 _ _ _ _ _ _ _ _ := fail .panic
-  function5 _ := ok (none,())
-  function6 _ _ := fail .panic
-  function7 _ := ok ⟨[]⟩
-  function8 s := ok s.keys.isEmpty
-  function9 _ := ok 7#u64
-  function10 h _ := ok h
-  function11 _ := ok ()
-  function12 _ _ _ := ok none
-  function13 := ok ()
-  function14 v _ _ _ _ := ok v
-  function15 _ := ok false
-  function16 f v := f v
-  function17 := ok 0#u32
-  function18 := ok ()
-  function19 v _ _ _ := ok (none,v)
-  function20 v _ := ok v
-  function21 _ := fail .panic
-  function22 _ _ := ok none
-  function23 f _ := ok (none,f)
+  function4 _ _ _ _ _ _ := fail .panic
+  function5 _ _ _ _ _ _ _ _ := fail .panic
+  function6 _ := ok (none,())
+  function7 _ _ := fail .panic
+  function8 _ := ok ⟨[]⟩
+  function9 s := ok s.keys.isEmpty
+  function10 _ := ok 7#u64
+  function11 h _ := ok h
+  function12 _ := ok ()
+  function13 _ _ _ := ok none
+  function14 := ok ()
+  function15 v _ _ _ _ := ok v
+  function16 _ := ok false
+  function17 f v := f v
+  function18 := ok 0#u32
+  function19 := ok ()
+  function20 v _ _ _ := ok (none,v)
+  function21 v _ := ok v
+  function22 _ := fail .panic
+  function23 _ _ := ok none
+  function24 f _ := ok (none,f)
 
 def told (s : bald_wasm_archive_rounds.bald_wasm_load_symbols.Symbol) : bald_wasm_load_order.bald_wasm_load_symbols.Symbol :=
   ⟨s.id,s.index,s.definition,s.weak,s.grouped⟩
@@ -69,6 +70,7 @@ def input (st : bald_wasm_archive_rounds.state.State) (rows : alloc.vec.Vec (Sli
   variants := slice []
   met := slice []
   met_names := ⟨[]⟩
+  groups := none
 
 variable {rows : alloc.vec.Vec (Slice Std.Usize)} {st : bald_wasm_archive_rounds.state.State} {file : Nat → ObjectFile}
 
@@ -88,6 +90,7 @@ theorem native (kept : WasmSteps.Kept WasmModel.has files (fun _ => callee') 2 [
   trace := rfl
   variants := by simp [input]
   met := by intro b h; exact (same h).symm
+  groups := rfl
 
 theorem provides (one : rows.val.length = 1) : WasmReplay.Provides (input st rows) (provider rows.val) := by
   intro id r h

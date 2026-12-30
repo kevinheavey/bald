@@ -44,6 +44,18 @@ pub struct Input<'x> {
     /// names, whose bitcode symbols are met untyped (see MetVariants). Empty otherwise.
     pub met: &'x [Variant],
     pub met_names: &'x std::collections::HashSet<usize>,
+    /// Only for links whose files disagree about what a COMDAT group holds.
+    pub groups: Option<&'x Groups>,
+}
+
+/// Which COMDAT groups the objects have, numbered over all objects.
+#[derive(Default)]
+pub struct Groups {
+    pub count: usize,
+    /// Each object's groups.
+    pub objects: Vec<Vec<usize>>,
+    /// The group of an object's symbol, by the object and the symbol's index.
+    pub members: std::collections::HashMap<(usize, u32), usize>,
 }
 
 /// How many command-line objects, lazy members and command-line bitcode

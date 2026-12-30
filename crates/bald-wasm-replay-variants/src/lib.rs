@@ -1,6 +1,7 @@
 //! Which native function symbols the archive replay follows as wasm-ld's
 //! signature variants, and what the replay decided for names IR defines.
 #![forbid(unsafe_code)]
+pub mod groups;
 pub mod imports;
 pub mod references;
 use anyhow::Result;
@@ -24,12 +25,17 @@ pub fn signature_variants(
         let s = &object.symbols[symbol.index as usize];
         (s.kind == 0 && !object.discarded(s)).then_some((file, symbol.index as usize))
     };
-    let mut first = HashMap::new();
+    // The first definition of each name.
+    let mut first: Vec<Option<(usize, usize)>> = Vec::new();
     let mut candidates = HashSet::new();
     for file in 0..objects.len() {
         for symbol in symbols.get(file).iter().filter(|symbol| symbol.definition) {
             if let Some(r) = function(file, symbol) {
-                let first = *first.entry(symbol.id).or_insert(r);
+                let id = symbol.id as usize;
+                if id >= first.len() {
+                    first.resize((id + 1).next_power_of_two(), None);
+                }
+                let first = *first[id].get_or_insert(r);
                 if first != r && !candidates.contains(&symbol.id) && !same_function_type(objects, first, r)? {
                     candidates.insert(symbol.id);
                 }

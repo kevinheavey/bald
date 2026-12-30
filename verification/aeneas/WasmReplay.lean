@@ -288,6 +288,8 @@ structure Native (i : bald_wasm_load_order_types.Input) : Prop where
   /-- Each name has one signature. -/
   variants : i.variants.val = []
   met : ∀ b, std.collections.hash.set.HashSet.is_empty i.met_names = ok b → b = true
+  /-- Files agree about what their COMDAT groups hold. -/
+  groups : i.groups = none
 
 /-- `p` is what the input says about providers. -/
 def Provides (i : bald_wasm_load_order_types.Input) (p : Nat → Option Nat) : Prop :=
@@ -299,6 +301,7 @@ structure Good (r : load_order.Replay) : Prop where
   stack : ∀ e ∈ r.stack.val, e.1.val < r.input.active.val.length
   claimed : r.claimed.val.length ≤ r.input.names.val
   quiet : ∀ b, std.collections.hash.map.HashMap.is_empty r.variants = ok b → b = true
+  whole : r.split = none
 
 /-- A run that did what `v` says, and kept what no step changes. -/
 structure Did (r r' : load_order.Replay) (v : View) : Prop where
@@ -327,22 +330,23 @@ theorem begin_exact {m : Bool} {r r' : load_order.Replay} {o : Std.Usize} {b : B
       let b ← load_order.Parse.Insts.CoreCmpPartialEqParse.eq p load_order.Parse.Unplaced
       if b then do
         let (_, index_mut_back) ← alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice load_order.Parse) r.progress o
-        let v := r.order.parse
-        let v1 ← alloc.vec.Vec.push v o
+        let (v, split) ←
+          match r.split with
+          | none => let v1 := index_mut_back load_order.Parse.Open
+                    ok (v1, none)
+          | some s => do
+            let split ← load_order.Split.claim s o
+            let v1 := index_mut_back load_order.Parse.Open
+            ok (v1, some split)
+        let v1 := r.order.parse
+        let v2 ← alloc.vec.Vec.push v1 o
         let i ← bald_wasm_load_symbols.Symbols.file_count r.input.bitcode
-        let (v2, v3) ←
-          if i != 0#usize then do
-            let v4 ← alloc.vec.Vec.push r.order.file_parse o
-            let v5 := index_mut_back load_order.Parse.Open
-            ok (v5, v4)
-          else
-            let v4 := index_mut_back load_order.Parse.Open
-            ok (v4, r.order.file_parse)
+        let v3 ← if i != 0#usize then alloc.vec.Vec.push r.order.file_parse o else ok r.order.file_parse
         let v4 ←
           if r.input.trace then alloc.vec.Vec.push r.order.trace (bald_wasm_load_order_types.Trace.File o)
           else ok r.order.trace
         let v5 ← alloc.vec.Vec.push r.stack (o, 0#usize)
-        ok (true, { r with stack := v5, progress := v2, order := { r.order with trace := v4, parse := v1, file_parse := v3 } })
+        ok (true, { r with stack := v5, progress := v, split := split, order := { r.order with trace := v4, parse := v2, file_parse := v3 } })
       else ok (true, r)) → Did r r' ((view r).begun o.val) := by
     intro x run is
     rw [is] at run
@@ -354,19 +358,18 @@ theorem begin_exact {m : Bool} {r r' : load_order.Replay} {o : Std.Usize} {b : B
     · -- Substituting here would reorder the hypotheses called `run`.
       rw [test.mp yes] at at_
       obtain ⟨⟨_,put⟩,set_,run⟩ := bind_ok.mp run
+      obtain ⟨⟨progress,split⟩,which,run⟩ := bind_ok.mp run
+      rw [good.whole] at which
       obtain ⟨parsed,push1,run⟩ := bind_ok.mp run
       obtain ⟨_,_,run⟩ := bind_ok.mp run
-      obtain ⟨⟨progress,files⟩,which,run⟩ := bind_ok.mp run
+      obtain ⟨_,_,run⟩ := bind_ok.mp run
       obtain ⟨_,_,run⟩ := bind_ok.mp run
       obtain ⟨stack,push2,run⟩ := bind_ok.mp run
       have := same run; simp only [Prod.mk.injEq] at this
       obtain ⟨_,rfl⟩ := this
-      have : progress = put .Open := by
-        rcases tested which with ⟨_,which⟩ | ⟨_,which⟩
-        · obtain ⟨_,_,which⟩ := bind_ok.mp which; cases same which; rfl
-        · cases same which; rfl
-      subst this
-      refine ⟨?_,⟨good.native,?_,?_,good.claimed,good.quiet⟩,rfl,rfl,rfl,rfl⟩
+      have := same which; simp only [Prod.mk.injEq] at this
+      obtain ⟨rfl,rfl⟩ := this
+      refine ⟨?_,⟨good.native,?_,?_,good.claimed,good.quiet,rfl⟩,rfl,rfl,rfl,rfl⟩
       · rw [View.begun,ite_eq_left_of_eq_true _ _ (by simp [view,at_])]
         simp [view,(index_mut_vec set_).2,push_vec push1,push_vec push2,pair]
       · simpa [(index_mut_vec set_).2] using good.progress
@@ -488,7 +491,7 @@ theorem extract_exact {r r' : load_order.Replay} {m id : Std.Usize} {b : Bool} {
       obtain ⟨state,all,run⟩ := bind_ok.mp run
       have := same run; simp only [Prod.mk.injEq] at this
       obtain ⟨_,rfl⟩ := this
-      refine ⟨?_,⟨good.native,good.progress,good.stack,good.claimed,good.quiet⟩,rfl,rfl,rfl,rfl⟩
+      refine ⟨?_,⟨good.native,good.progress,good.stack,good.claimed,good.quiet,good.whole⟩,rfl,rfl,rfl,rfl⟩
       rw [View.extracted,ite_eq_right_of_eq_false _ _ (by simpa using was)]
       simp only [eq,Option.map_none]
       simp [view,put_,push_vec push_,pair,supplied all,world,index_slice defs]
@@ -496,7 +499,7 @@ theorem extract_exact {r r' : load_order.Replay} {m id : Std.Usize} {b : Bool} {
       obtain ⟨⟨_,s⟩,start,run⟩ := bind_ok.mp run
       have := same run; simp only [Prod.mk.injEq] at this
       obtain ⟨_,rfl⟩ := this
-      have did := begin_exact start ⟨good.native,good.progress,good.stack,good.claimed,good.quiet⟩ (.inl rfl)
+      have did := begin_exact start ⟨good.native,good.progress,good.stack,good.claimed,good.quiet,good.whole⟩ (.inl rfl)
       refine ⟨?_,did.good,did.input,did.variants,did.met,did.turn⟩
       rw [did.view,View.extracted,ite_eq_right_of_eq_false _ _ (by simpa using was)]
       simp only [eq,Option.map_some]
@@ -506,7 +509,7 @@ theorem extract_exact {r r' : load_order.Replay} {m id : Std.Usize} {b : Bool} {
     obtain ⟨_,rfl⟩ := this
     have was : old = .Extracted := by by_contra h; exact no (fresh.mpr h)
     subst was
-    refine ⟨?_,⟨good.native,good.progress,good.stack,good.claimed,good.quiet⟩,rfl,rfl,rfl,rfl⟩
+    refine ⟨?_,⟨good.native,good.progress,good.stack,good.claimed,good.quiet,good.whole⟩,rfl,rfl,rfl,rfl⟩
     rw [View.extracted,ite_eq_left_of_eq_true _ _ (by simp [view,at_])]
     simp [view,put_,set_same at_]
 
@@ -521,6 +524,12 @@ def View.referred (w : World) (v : View) (id : Nat) : View :=
       | some .Extracted | none => v
       | _ => {v with members := v.members.set m .Pending}
 
+theorem provider_exact {r : load_order.Replay} {id : Std.Usize} {o} (run : load_order.Replay.provider r id = ok o) (whole : r.split = none) :
+    (core.ops.function.Fn.dyn Std.Usize (Option Std.Usize)).call r.input.provider id = ok o := by
+  unfold load_order.Replay.provider at run
+  rw [whole] at run
+  exact run
+
 theorem reference_exact {r r' : load_order.Replay} {id : Std.Usize} {b : Bool} {p} (run : load_order.Replay.reference r id = ok (b,r'))
     (good : Good r) (provides : Provides r.input p) : Did r r' ((view r).referred (world r.input p) id.val) := by
   unfold load_order.Replay.reference at run
@@ -534,13 +543,14 @@ theorem reference_exact {r r' : load_order.Replay} {id : Std.Usize} {b : Bool} {
     rw [View.referred,ite_eq_left_of_eq_true _ _ (by simp [view,at_,← test,yes])]
   · obtain ⟨⟨_,put⟩,set_,run⟩ := bind_ok.mp run
     obtain ⟨o,call,run⟩ := bind_ok.mp run
+    have call := provider_exact (r := {r with state := _}) call good.whole
     have who : p id.val = o.map (·.val) := (provides id o call).symm
     rw [View.referred,ite_eq_right_of_eq_false _ _ (by simp [view,at_,← test,no])]
     have put_ := (index_mut_vec set_).2
     cases o with
     | none =>
       cases same run
-      refine ⟨?_,⟨good.native,good.progress,good.stack,good.claimed,good.quiet⟩,rfl,rfl,rfl,rfl⟩
+      refine ⟨?_,⟨good.native,good.progress,good.stack,good.claimed,good.quiet,good.whole⟩,rfl,rfl,rfl,rfl⟩
       simp [view,world,who,put_,seen]
     | some m =>
       obtain ⟨⟨old,put'⟩,set',run⟩ := bind_ok.mp run
@@ -552,13 +562,13 @@ theorem reference_exact {r r' : load_order.Replay} {id : Std.Usize} {b : Bool} {
         obtain ⟨⟨_,s⟩,load,run⟩ := bind_ok.mp run
         have := same run; simp only [Prod.mk.injEq] at this
         obtain ⟨_,rfl⟩ := this
-        have did := extract_exact (p := p) load ⟨good.native,good.progress,good.stack,good.claimed,good.quiet⟩
+        have did := extract_exact (p := p) load ⟨good.native,good.progress,good.stack,good.claimed,good.quiet,good.whole⟩
         refine ⟨?_,did.good,did.input,did.variants,did.met,did.turn⟩
         rw [did.view]
         simp [view,world,who,put_,put'_,old_,seen,set_same old_]
       all_goals
         cases same run
-        refine ⟨?_,⟨good.native,good.progress,good.stack,good.claimed,good.quiet⟩,rfl,rfl,rfl,rfl⟩
+        refine ⟨?_,⟨good.native,good.progress,good.stack,good.claimed,good.quiet,good.whole⟩,rfl,rfl,rfl,rfl⟩
         simp [view,world,who,put_,put'_,old_,seen,set_same old_]
 
 /-! ## One symbol -/
@@ -595,7 +605,7 @@ theorem note_exact {r r' : load_order.Replay} {id : Std.Usize} {b : Bool} (run :
   · obtain ⟨⟨_,put⟩,_,run⟩ := bind_ok.mp run
     obtain ⟨_,_,run⟩ := bind_ok.mp run
     cases same run
-    exact ⟨rfl,⟨good.native,good.progress,good.stack,good.claimed,good.quiet⟩,rfl,rfl,rfl,rfl⟩
+    exact ⟨rfl,⟨good.native,good.progress,good.stack,good.claimed,good.quiet,good.whole⟩,rfl,rfl,rfl,rfl⟩
   · have := same run; simp only [Prod.mk.injEq] at this
     obtain ⟨_,rfl⟩ := this
     exact ⟨rfl,good,rfl,rfl,rfl,rfl⟩
@@ -729,7 +739,7 @@ theorem end_exact {r r' : load_order.Replay} {f n : Std.Usize} {b : Bool} (run :
     obtain ⟨rfl,rfl,rfl,rfl⟩ := this
     have pop_ : stack.val = r.stack.val.dropLast := popped pop
     cases same least
-    refine ⟨?_,⟨good.native,?_,fun e m => good.stack e ?_,good.claimed,good.quiet⟩,rfl,rfl,rfl,rfl⟩
+    refine ⟨?_,⟨good.native,?_,fun e m => good.stack e ?_,good.claimed,good.quiet,good.whole⟩,rfl,rfl,rfl,rfl⟩
     · simp [view,View.ended,kept,push_vec push_,(index_mut_vec set_).2,pop_]
     · simpa [(index_mut_vec set_).2] using good.progress
     · exact List.mem_of_mem_dropLast (pop_ ▸ m)
@@ -831,7 +841,7 @@ theorem claimed_exact {r r' : load_order.Replay} {id file : Std.Usize} {b : Bool
   have did : ∀ {t : load_order.Replay}, t = {r with claimed := w, claims := core.cmp.impls.OrdUsize.max r.claims waiting} →
       Did r t ((view r).scanned (world r.input p)) := by
     rintro t rfl
-    refine ⟨?_,⟨good.native,good.progress,good.stack,?_,good.quiet⟩,rfl,rfl,rfl,rfl⟩
+    refine ⟨?_,⟨good.native,good.progress,good.stack,?_,good.quiet,good.whole⟩,rfl,rfl,rfl,rfl⟩
     · simp only [view,View.scanned,scan,same_,s_,List.map_drop,List.map_take,List.length_map,less]
       simp [less]
     · simp [long,wide,List.resize_length]
@@ -872,12 +882,15 @@ theorem first_exact {r r' : load_order.Replay} {id file : Std.Usize} {weak group
     cases same cast_
     obtain ⟨⟨_,put⟩,at_,run⟩ := bind_ok.mp run
     cases same run
-    refine ⟨?_,⟨good.native,good.progress,good.stack,good.claimed,good.quiet⟩,rfl,rfl,rfl,rfl⟩
+    refine ⟨?_,⟨good.native,good.progress,good.stack,good.claimed,good.quiet,good.whole⟩,rfl,rfl,rfl,rfl⟩
     simp only [view,(index_mut_vec at_).2,List.map_set,seen,fits,id_]
   unfold load_order.Replay.define_first at run
   unfold View.defined
   rcases tested run with ⟨grouped,run⟩ | ⟨free,run⟩
-  · rcases tested run with ⟨several,run⟩ | ⟨one,run⟩
+  · rcases tested run with ⟨_,run⟩ | ⟨split,_⟩
+    swap
+    · exact absurd (by rw [good.whole]; rfl) split
+    rcases tested run with ⟨several,run⟩ | ⟨one,run⟩
     · have several : 1 < r.stack.val.length := by simpa using several
       rw [ite_eq_left (by simpa [view,grouped] using several)]
       obtain ⟨⟨outside,q⟩,look,run⟩ := bind_ok.mp run
@@ -976,7 +989,7 @@ theorem again_exact {r r' : load_order.Replay} {n id file : Std.Usize} {weak old
       st.val.map seen = (if old_weak = true ∧ s.weak = false then (r.state.val.map seen).set s.id (.defined file.val false) else r.state.val.map seen) →
       Did r q ((view r).redefined file.val s old.val old_weak) := by
     rintro q o3 c' st e1 e2 e3 e4 rfl st_
-    refine ⟨?_,⟨good.native,good.progress,good.stack,good.claimed,good.quiet⟩,rfl,rfl,rfl,rfl⟩
+    refine ⟨?_,⟨good.native,good.progress,good.stack,good.claimed,good.quiet,good.whole⟩,rfl,rfl,rfl,rfl⟩
     simp only [view,View.redefined,e1,e2,e3,e4,kept.1,kept.2.1,kept.2.2.1,first_.1,first_.2.1,first_.2.2.1,noted,st_]
     congr
   rcases tested run with ⟨light,run⟩ | ⟨firm,run⟩
@@ -1016,6 +1029,11 @@ theorem define_exact {r r' : load_order.Replay} {n file : Std.Usize} {b : Bool} 
   obtain ⟨id,cast_,run⟩ := bind_ok.mp run
   cases same cast_
   have id_ : (sym s).id = (UScalar.cast .Usize s.id : Std.Usize).val := by simp [sym]
+  obtain ⟨split,as_,run⟩ := bind_ok.mp run
+  rw [good.whole] at as_
+  cases same as_
+  obtain ⟨_,no,run⟩ := bind_ok.mp run
+  cases same no
   obtain ⟨n',at_,run⟩ := bind_ok.mp run
   have at_ : (view r).state[s.id.val]? = some (seen n') := by simpa [view] using congrArg (Option.map seen) (index_vec at_)
   rw [at_]
@@ -1028,7 +1046,7 @@ theorem define_exact {r r' : load_order.Replay} {n file : Std.Usize} {b : Bool} 
       obtain ⟨_,_,run⟩ := bind_ok.mp run
       cases same run
       simp only [seen,light,ite_true]
-      exact ⟨rfl,⟨good.native,good.progress,good.stack,good.claimed,good.quiet⟩,rfl,rfl,rfl,rfl⟩
+      exact ⟨rfl,⟨good.native,good.progress,good.stack,good.claimed,good.quiet,good.whole⟩,rfl,rfl,rfl,rfl⟩
     · simp only [seen,strong,Bool.false_eq_true,ite_false]
       exact first_exact run good provides near ⟨id_,rfl,rfl⟩
   | Defined old weak => exact again_exact run good near ⟨id_,rfl⟩
@@ -1060,7 +1078,7 @@ theorem step_exact {r r' : load_order.Replay} {n : Std.Usize} {b : Bool} {p}
   | none =>
     have := same run; simp only [Prod.mk.injEq] at this
     obtain ⟨rfl,rfl⟩ := this
-    exact ⟨rfl,rfl,⟨good.native,good.progress,good.stack,good.claimed,good.quiet⟩,rfl,rfl,rfl,rfl⟩
+    exact ⟨rfl,rfl,⟨good.native,good.progress,good.stack,good.claimed,good.quiet,good.whole⟩,rfl,rfl,rfl,rfl⟩
   | some e =>
     obtain ⟨file,next⟩ := e
     have member : (file,next) ∈ r.stack.val := List.mem_of_getLast? ends
@@ -1084,7 +1102,7 @@ theorem step_exact {r r' : load_order.Replay} {n : Std.Usize} {b : Bool} {p}
         Did r q {view r with stack := (view r).stack.dropLast ++ [(file.val,x.val)]} := by
       rintro q k x rfl e
       rw [set_last some_] at e
-      refine ⟨?_,⟨good.native,good.progress,fun y m => ?_,good.claimed,good.quiet⟩,rfl,rfl,rfl,rfl⟩
+      refine ⟨?_,⟨good.native,good.progress,fun y m => ?_,good.claimed,good.quiet,good.whole⟩,rfl,rfl,rfl,rfl⟩
       · simp [view,e,pair]
       · rw [show ({r with stack := k} : load_order.Replay).stack.val = r.stack.val.dropLast ++ [(file,x)] from e] at m
         rcases List.mem_append.mp m with m | m
@@ -1216,6 +1234,11 @@ theorem offer_name_exact {r r' : load_order.Replay} {m id : Std.Usize} {pending 
   unfold load_order.Replay.offer_name at run
   obtain ⟨met,same_,run⟩ := bind_ok.mp run
   cases same same_
+  obtain ⟨⟨pending',split⟩,as_,run⟩ := bind_ok.mp run
+  rw [good.whole] at as_
+  have := same as_; simp only [Prod.mk.injEq] at this
+  obtain ⟨rfl,rfl⟩ := this
+  have back : {r with split := none} = r := by rw [← good.whole]
   obtain ⟨none_,no_variants,run⟩ := bind_ok.mp run
   have : none_ = none := by
     simp only [core.bool.Bool.then_some] at no_variants
@@ -1240,6 +1263,7 @@ theorem offer_name_exact {r r' : load_order.Replay} {m id : Std.Usize} {pending 
     obtain ⟨⟨_,t⟩,all,run⟩ := bind_ok.mp run
     have := same run; simp only [Prod.mk.injEq] at this
     obtain ⟨_,rfl⟩ := this
+    have load : load_order.Replay.extract r m id = _ := (congrArg (load_order.Replay.extract · m id) back).symm.trans load
     have one := extract_exact (p := p) load good
     have two := drain_exact all one.good (one.input ▸ provides)
     refine ⟨Did.then one two.1,?_⟩
@@ -1249,7 +1273,7 @@ theorem offer_name_exact {r r' : load_order.Replay} {m id : Std.Usize} {pending 
     rw [one.input,one.view] at this
     exact this
   · have := same run; simp only [Prod.mk.injEq] at this
-    obtain ⟨_,rfl⟩ := this
+    obtain rfl := back.symm.trans this.2
     refine ⟨stays good,?_⟩
     show OffersName _ _ _ _ _ _
     rw [OffersName,ite_eq_right (fun h => no (cond.mp h))]
@@ -1259,8 +1283,8 @@ def spread (self : load_order.Replay) :=
   (self.input.trace,self.input.eager,self.input.positions,self.input.definitions,self.input.provider,self.input.members,
     self.input.symbols,self.input.bitcode,self.input.bitcode_positions,self.input.bitcode_members,self.input.selected_for,
     self.input.roots,self.input.complete,self.input.generated,self.input.active,self.input.names,self.input.libraries,self.input.variants,
-    self.input.met,self.input.met_names,self.state,self.members,self.stack,self.progress,self.contested,self.claimed,self.claims,
-    self.next_symbol_rank,self.variants,self.met,self.order,self.turn)
+    self.input.met,self.input.met_names,self.input.groups,self.state,self.members,self.stack,self.progress,self.contested,self.claimed,self.claims,
+    self.next_symbol_rank,self.variants,self.met,self.split,self.order,self.turn)
 
 theorem offer_exact {r r' : load_order.Replay} {m : Std.Usize} {b : Bool} {p}
     (run : load_order.Replay.offer r m = ok (b,r')) (good : Good r) (provides : Provides r.input p) :
@@ -1291,7 +1315,7 @@ theorem offer_exact {r r' : load_order.Replay} {m : Std.Usize} {b : Bool} {p}
       rintro o rfl e1 e2 e3 e4
       have e : view {t with order := o} = view t := by simp only [view,e1,e2,e3,e4]
       have g := did.good
-      exact ⟨⟨rfl,⟨g.native,g.progress,g.stack,g.claimed,g.quiet⟩,did.input,did.variants,did.met,did.turn⟩,by rw [e]; exact offers⟩
+      exact ⟨⟨rfl,⟨g.native,g.progress,g.stack,g.claimed,g.quiet,g.whole⟩,did.input,did.variants,did.met,did.turn⟩,by rw [e]; exact offers⟩
     rcases tested after with ⟨_,after⟩ | ⟨_,after⟩
     · obtain ⟨_,_,after⟩ := bind_ok.mp after
       rcases tested after with ⟨_,after⟩ | ⟨_,after⟩
@@ -1310,7 +1334,7 @@ theorem offer_exact {r r' : load_order.Replay} {m : Std.Usize} {b : Bool} {p}
   cases same from_
   obtain ⟨tuple,all,names_⟩ := bind_ok.mp names_
   let s : load_order.Replay := {r with members := put' .Lazy, order := {r.order with offered := put (alloc.vec.Vec.len r.order.list)}}
-  have good' : Good s := ⟨good.native,good.progress,good.stack,good.claimed,good.quiet⟩
+  have good' : Good s := ⟨good.native,good.progress,good.stack,good.claimed,good.quiet,good.whole⟩
   obtain ⟨u,rfl,⟨did,_⟩,each⟩ := walks (fun q => Did s q (view q) ∧ True) view spread
     (fun v (id : Std.Usize) v' => OffersName (world r.input p) m.val pending v id.val v') (by
       rintro it q c _ ⟨did,_⟩ one
@@ -1412,7 +1436,7 @@ theorem supply_exact {r r' : load_order.Replay} {names : Slice Std.Usize} {b : B
         obtain ⟨n',gives,one⟩ := bind_ok.mp one
         obtain ⟨⟨_,q'⟩,note,one⟩ := bind_ok.mp one
         have g := did.good
-        have two := note_exact note ⟨g.native,g.progress,g.stack,g.claimed,g.quiet⟩
+        have two := note_exact note ⟨g.native,g.progress,g.stack,g.claimed,g.quiet,g.whole⟩
         refine ⟨q',by rw [← moved (by simp)]; exact (same one).symm,
           ⟨rfl,two.good,two.input.trans did.input,two.variants.trans did.variants,two.met.trans did.met,two.turn.trans did.turn⟩,?_⟩
         rw [two.view]
@@ -1470,7 +1494,7 @@ theorem member_exact {r r' : load_order.Replay} {object : Std.Usize} {b : Bool} 
         omega
       have more := above (by first | exact .inl more | exact .inr more) (by rw [did.1.turn]; exact near)
       have g := did.1.good
-      refine .inr ⟨rfl,⟨objects.val,at_,by simpa using yes⟩,⟨⟨g.native,g.progress,g.stack,g.claimed,g.quiet⟩,did.1.input⟩,did.2,?_⟩
+      refine .inr ⟨rfl,⟨objects.val,at_,by simpa using yes⟩,⟨⟨g.native,g.progress,g.stack,g.claimed,g.quiet,g.whole⟩,did.1.input⟩,did.2,?_⟩
       simp only [turns,more,did.1.turn]
     · have := same run; simp only [Prod.mk.injEq] at this
       exact .inl ⟨this.1.symm,this.2.symm,by rintro ⟨n,h,le⟩; rw [at_] at h; cases h; exact no (by simpa using le)⟩
@@ -1504,7 +1528,7 @@ theorem before_exact {r r' : load_order.Replay} {object : Std.Usize} {b : Bool} 
       · rcases tested run with ⟨_,run⟩ | ⟨no,_⟩
         · obtain ⟨n,more,run⟩ := bind_ok.mp run
           have g := good
-          obtain ⟨rfl,did⟩ := supply_exact run ⟨g.native,g.progress,g.stack,g.claimed,g.quiet⟩
+          obtain ⟨rfl,did⟩ := supply_exact run ⟨g.native,g.progress,g.stack,g.claimed,g.quiet,g.whole⟩
           have more := above (by first | exact .inl more | exact .inr more) (by
             have := (List.getElem?_eq_some_iff.mp at').1
             have := r.input.libraries.property
@@ -1642,6 +1666,7 @@ theorem roots_exact {r r' : load_order.Replay} {b : Bool} {p}
         · refine ⟨q,by rw [← moved (by simp)]; exact (same one).symm,did,?_⟩
           rw [Rooted,ite_eq_left (cond.trans yes)]
         · obtain ⟨o,call,one⟩ := bind_ok.mp one
+          have call := provider_exact call did.good.whole
           have who : (world r.input p).provider id.val = o.map (·.val) := by
             rw [did.input] at call
             exact (provides id o call).symm
@@ -1843,6 +1868,9 @@ theorem order_exact {i : bald_wasm_load_order_types.Input} {o : bald_wasm_load_o
   obtain ⟨_,_,run⟩ := bind_ok.mp run
   obtain ⟨variants,new,run⟩ := bind_ok.mp run
   obtain ⟨_,_,run⟩ := bind_ok.mp run
+  obtain ⟨split,none_groups,run⟩ := bind_ok.mp run
+  rw [native.groups] at none_groups
+  cases same none_groups
   obtain ⟨_,_,run⟩ := bind_ok.mp run
   obtain ⟨_,_,run⟩ := bind_ok.mp run
   obtain ⟨_,_,run⟩ := bind_ok.mp run
@@ -1861,7 +1889,7 @@ theorem order_exact {i : bald_wasm_load_order_types.Input} {o : bald_wasm_load_o
     have := same count
     rw [← this]
     simp [native.symbols]
-  have ⟨k1,follows⟩ := inputs_exact (p := p) inputs_ ⟨native,by simp [progress_],by simp,by simp,fun b h => fresh _ b new h⟩ provides
+  have ⟨k1,follows⟩ := inputs_exact (p := p) inputs_ ⟨native,by simp [progress_],by simp,by simp,fun b h => fresh _ b new h,rfl⟩ provides
   have k1i : a.input = i := k1.input
   have two := roots_exact (p := p) roots_ k1.good (k1i ▸ provides)
   have e : c = b := generated_exact generated_ two.1.good

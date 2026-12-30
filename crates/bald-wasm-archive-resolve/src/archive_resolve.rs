@@ -238,6 +238,8 @@ struct Sources<'x, 'a> {
     /// See bald_wasm_load_order_types::Input::met; empty unless LTO is about to run.
     met: &'x [bald_wasm_signature_variants::Variant],
     met_names: &'x std::collections::HashSet<usize>,
+    /// See bald_wasm_load_order_types::Input::groups.
+    groups: Option<&'x bald_wasm_load_order_types::Groups>,
 }
 /// Replay wasm-ld's load order, with `generated` LTO objects last.
 fn replay(
@@ -290,6 +292,7 @@ fn replay(
         variants: sources.variants,
         met: sources.met,
         met_names: sources.met_names,
+        groups: sources.groups,
     })
 }
 /// For each name that wasm-ld meets defined more than once, a bitcode file

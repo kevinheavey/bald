@@ -104,7 +104,7 @@ theorem Unsupplied.step {s t : Loading} {e : Task} {asked : List Nat} (h : Unsup
     simp only at run
     split at run <;> cases run
     · exact h
-    · exact h.insert (k := {s.names.getD z {} with member := some m}) (h z) z rfl
+    · exact h.insert (k := {s.names.getD z {} with member := some m, late := _}) (h z) z rfl
   | symbol i =>
     have run : s.symbol i = .ok (t,asked) := run
     cases top : s.reading with
