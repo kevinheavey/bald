@@ -1,0 +1,82 @@
+--- /tmp/claude-0/s/199303757155/scratchpad/sc/pe/checked/pe-extract-scan/clean/PeExtractScan.lean	2026-12-30 09:27:23.064142109 +0000
++++ /tmp/claude-0/s/199303757155/scratchpad/scan/PeExtractScan.lean	2026-12-30 09:28:54.760115858 +0000
+@@ -1249,7 +1249,7 @@
+     bald_archive_extract.IdState × T1 × T2) ((core.result.Result Unit
+     anyhow.Error) × (alloc.vec.Vec (Std.U64 × Std.Usize × Std.Usize ×
+     Std.U64 × Std.Usize)) × (alloc.vec.Vec Std.Usize) ×
+-    bald_archive_extract.IdState × T1 × T2))
++    bald_archive_extract.IdState × T1 × T2 × Clause0_IntoIter))
+   := do
+   let (o, iter1) ←
+     coreitertraitscollectIntoIteratorT0UsizeClause0_IntoIterInst.iteratorInst.next
+@@ -1264,7 +1264,7 @@
+         coreopsfunctionFnMutT1TupleUsizeOptionPairUsizeU64Inst
+         coreopsfunctionFnMutT2PairPairUsizeU64UsizeU64Inst) s ()
+     let v2 := deref_mut_back s1
+-    ok (done (core.result.Result.Ok (), v2, v1, state, definer, schedule))
++    ok (done (core.result.Result.Ok (), v2, v1, state, definer, schedule, iter1))
+   | some id =>
+     let (r, state1) ← bald_archive_extract.IdState.reference state id
+     let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+@@ -1294,7 +1294,7 @@
+       let r1 ←
+         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+           Unit (core.convert.FromSame anyhow.Error) residual
+-      ok (done (r1, v, v1, state1, definer, schedule))
++      ok (done (r1, v, v1, state1, definer, schedule, iter1))
+ 
+ /-- [bald_archive_extract::member_order::{bald_archive_extract::member_order::ScheduledMembers}::add_roots]: loop 0:
+     Source: 'crates/bald-archive-extract/src/member_order.rs', lines 52:18-63:5
+@@ -1315,7 +1315,7 @@
+   (state : bald_archive_extract.IdState) (definer : T1) (schedule : T2) :
+   Result ((core.result.Result Unit anyhow.Error) × (alloc.vec.Vec (Std.U64 ×
+     Std.Usize × Std.Usize × Std.U64 × Std.Usize)) × (alloc.vec.Vec
+-    Std.Usize) × bald_archive_extract.IdState × T1 × T2)
++    Std.Usize) × bald_archive_extract.IdState × T1 × T2 × Clause0_IntoIter)
+   := do
+   loop
+     (fun (iter1, v2, v3, state1, definer1, schedule1) =>
+@@ -1345,7 +1345,7 @@
+   (schedule : T2) :
+   Result ((core.result.Result Unit anyhow.Error) ×
+     bald_archive_extract.member_order.ScheduledMembers ×
+-    bald_archive_extract.IdState × T1 × T2)
++    bald_archive_extract.IdState × T1 × T2 × Clause0_IntoIter)
+   := do
+   let (d, v) ←
+     alloc.vec.Vec.drain alloc.alloc.Global.Insts.CoreAllocAllocatorNightly
+@@ -1369,14 +1369,14 @@
+   let iter ←
+     coreitertraitscollectIntoIteratorT0UsizeClause0_IntoIterInst.into_iter
+       roots
+-  let (r, v1, v2, state1, definer1, schedule1) ←
++  let (r, v1, v2, state1, definer1, schedule1, back) ←
+     bald_archive_extract.member_order.ScheduledMembers.add_roots_loop
+       coreitertraitscollectIntoIteratorT0UsizeClause0_IntoIterInst
+       coreopsfunctionFnMutT1TupleUsizeOptionPairUsizeU64Inst
+       coreopsfunctionFnMutT2PairPairUsizeU64UsizeU64Inst iter v self.pending
+       state definer schedule
+   ok (r, { self with queue := bh, roots := v1, pending := v2 }, state1,
+-    definer1, schedule1)
++    definer1, schedule1, back)
+ 
+ /-- [bald_archive_extract::member_order::{bald_archive_extract::member_order::ScheduledMembers}::next_event::{closure#1}]
+     Source: 'crates/bald-archive-extract/src/member_order.rs', lines 68:43-68:57
+@@ -2988,7 +2988,7 @@
+     let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+     match cf with
+     | core.ops.control_flow.ControlFlow.Continue _ =>
+-      let (roots, from_fn_back) ←
++      let roots ←
+         core.iter.sources.from_fn.from_fn
+           (walk.extend_with_retry.closure_3.Insts.CoreOpsFunctionFnMutTupleOptionUsize
+           coreopsfunctionFnMutFTuplePairUsizeU64SharedUsizeSharedFrontierResultSErrorInst
+@@ -3015,7 +3015,7 @@
+       let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+       match cf1 with
+       | core.ops.control_flow.ControlFlow.Continue _ =>
+-        let (v1, _) := from_fn_back ff
++        let (v1, _) := ff
+         ok (cont (state2, { definitions := v, references := v1 }, definer1,
+           load, schedule1, retry, after, members1))
+       | core.ops.control_flow.ControlFlow.Break residual =>
