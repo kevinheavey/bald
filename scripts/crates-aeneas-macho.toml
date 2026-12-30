@@ -934,3 +934,8 @@ cases = "AutolinkCases"
 
 [macho-autolink.models]
 "alloc.string.String.Insts.CoreCmpPartialEqShared0Str.eq" = "fun s t => ok (decide (alloc.string.String.bytes s = t.val))"
+
+[macho-tbd-policy]
+roots = ["crate::graph::reachable"]
+cases = "TbdGraphCases"
+modules = { LiteralText = [], Straight = [], ParseRun = [], LoopRounds = [], PartialLoop = [], CliText = [], RustText = [], TbdReach = ["reach_ok"], Evaluate = [], TbdReachExample = ["passed"] }

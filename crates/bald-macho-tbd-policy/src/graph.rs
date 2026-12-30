@@ -19,7 +19,9 @@ pub fn reachable(
                 if !std::mem::replace(&mut seen[index], true) {
                     kept.push(index);
                     if let Some(range) = ranges.get(index) {
-                        pending.extend(edges[range.clone()].iter_mut().map(std::mem::take));
+                        for edge in range.start..range.end {
+                            pending.push(std::mem::take(&mut edges[edge]));
+                        }
                     }
                 }
             } else if !external.contains(name) {

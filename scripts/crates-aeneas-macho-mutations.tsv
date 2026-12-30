@@ -426,3 +426,4 @@ TbdPlatform	macho-tbd-lines	src/targets.rs	"macos" => mac,	"macos" => mac || val
 TbdTargets	macho-tbd-lines	src/lib.rs	self.live = self.live && self.applies(found)?;	self.live = self.live && (self.applies(found)? || !found.any);	some (["_a"], [], 1)	some (["_a", "_b"], [], 1)	TbdRead	stub_ok
 TbdLate	macho-tbd-lines	src/lib.rs	            if !first {	            if false && !first {	none	some (["_a"], [], 1)	TbdRead	stub_ok
 TbdStarts	macho-tbd-lines	src/lib.rs	exports: lists.exports.len(),	exports: lists.weak_exports.len(),	some [0, 1]	some [0, 0]	TbdRead	stub_ok
+TbdRoot	macho-tbd-policy	src/graph.rs	if name != root {	if name != root || cursor > 0 {	some ([0], ["c"])	some ([0], ["c", "r"])	TbdReach	reach_ok
