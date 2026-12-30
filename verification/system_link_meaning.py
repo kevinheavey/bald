@@ -974,6 +974,50 @@ def divided(linkers, checker, where):
     return wrong
 
 
+def direct(linkers, checker, where):
+    """Linkers change more instructions around a word of the GOT than those of 64 bits below 2 GiB: operations on 32 bits, whose operand can have an address below 4 GiB, and with
+    relocations of the old kind also loads of 32 bits, and loads behind bytes with which they could be a store of AVX-512. The programs check the addresses themselves.
+    An access to a thread-local variable can also be the last code of a segment, if nothing gets there."""
+    where.mkdir()
+    rest = "cmp %rbx, %rax\njne 1f\nmov (%rax), %edi\n1: mov $60, %eax\nsyscall\n.section .rodata\n.globl x\nx: .long 0\n.section .note.GNU-stack,\"\",@progbits\n"
+    start = ".globl _start\n_start: mov $1, %edi\n"
+    variable = ".section .tbss,\"awT\",@nobits\n.globl t\nt: .quad 0\n.section .note.GNU-stack,\"\",@progbits\n"
+    programs = {
+        "ending": (".globl _start\n_start: mov $60, %eax\nxor %edi, %edi\nsyscall\nmov t@GOTTPOFF(%rip), %rax\n"+variable, []),
+        # `mov` and `cmp` get a number, also behind a prefix.
+        "high": (start+"mov x@GOTPCREL(%rip), %eax\nmov x@GOTPCREL(%rip), %r9d\ncmp x@GOTPCREL(%rip), %eax\njne 1f\nmov %r9, %rbx\n"+rest, []),
+        "old": (start+"lea x(%rip), %rbx\nmov x@GOTPCREL(%rip), %eax\n"+rest, ["-mrelax-relocations=no"]),
+        "lookalike": (start+"lea x(%rip), %rbx\nmov $0x7df26200, %ecx\nmov x@GOTPCREL(%rip), %rax\n"+rest, ["-mrelax-relocations=no"])}
+    wrong = []
+    for name, (code, flags) in programs.items():
+        run("as", *flags, "-", "-o", where/f"{name}.o", source=code)
+        for label, linker in linkers.items():
+            high = ["--image-base=0x80000000"] if label.startswith("lld") else ["-Ttext-segment=0x80000000"]
+            args = [*(high if name == "high" else []), where/f"{name}.o"]
+            good = where/f"{name}-{label}"
+            run(*linker, *args, "-o", good)
+            subprocess.run([good], check=True)
+            data = good.read_bytes()
+            text = int(re.search(r"\] \.text +\w+ +\S+ (\S+)", run("readelf", "-SW", good))[1], 16)
+            # The first instruction loads 1 into `edi`. The changed one is the next, or it is behind an address or also behind a number.
+            at = text+{"ending": 9, "high": 5, "old": 12, "lookalike": 17}[name]
+            prefix = name in ("ending", "lookalike")
+            changes = [("another address", at+(3 if prefix else 2), 16), ("another instruction", at+prefix, 1)]
+            if name == "high":
+                changes.append(("another register", at+1, 1))
+            copies = []
+            for what, place, bit in changes:
+                bad = bytearray(data)
+                bad[place] ^= bit
+                copies.append(where/f"{name}-{label}-{what.replace(' ', '-')}")
+                copies[-1].write_bytes(bad)
+            p = subprocess.run([checker, "--copies", good, good, *copies, "--", *(["--flavor", "ld.lld"] if label.startswith("lld") else []), *args], text=True, capture_output=True)
+            answers = p.stdout.splitlines()
+            if len(answers) != len(copies)+1 or not answers[0].startswith("means") or not all(a.startswith("differs") for a in answers[1:]):
+                wrong.append((name, label, p.stdout+p.stderr))
+    return wrong
+
+
 def memory_scripts(checker, where):
     """Check the actual load coordinates and padding at the good file's places."""
     where.mkdir()
@@ -1116,6 +1160,8 @@ def main():
         require(not wrong, f"rows of exported names: {wrong}")
         wrong = divided(linkers, checker, Path(root)/"divided")
         require(not wrong, f"links that the claim leaves out: {wrong}")
+        wrong = direct(linkers, checker, Path(root)/"direct")
+        require(not wrong, f"instructions that do without a word of the GOT: {wrong}")
         memory_scripts(checker, Path(root)/"memory")
         wrong = other_runs(linkers, checker, Path(root)/"runs")
         require(not wrong, f"runs of other scripts: {wrong}")

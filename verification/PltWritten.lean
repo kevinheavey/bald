@@ -41,7 +41,8 @@ theorem Code.drop {c : Case} {a : Nat} {code : List Nat} (h : Code c a code) (k 
 theorem Code.has {c : Case} {a : Nat} {code : List Nat} (h : Code c a code) (k : Nat) (l : List Nat) (some_ : 0 < l.length) (fits : k+l.length ≤ code.length) :
     c.has (a+k) l = ((code.drop k).take l.length == l) := by
   obtain ⟨p,near,read⟩ := h.read k l.length some_ fits
-  simp [Case.has,near,read]
+  have full : l.isEmpty = false := by cases l with | nil => cases some_ | cons => rfl
+  simp [Case.has,near,read,full]
 
 theorem Code.number {c : Case} {a : Nat} {code : List Nat} (h : Code c a code) (k n : Nat) (some_ : 0 < n) (fits : k+n ≤ code.length) :
     c.number (a+k) n = some (value ((code.drop k).take n)) := by

@@ -20,18 +20,18 @@ theorem near_x (r : bald_elf_abi.Rela) (t : Std.U32) (k : Std.Usize) : Steps.Nea
 theorem near_base (r : bald_elf_abi.Rela) (t : Std.U32) (k : Std.Usize) : Steps.Near lookups (fun _ => True) bald r t 3#u32 k 0x4000f8#u64 true := ⟨valued (.inr ⟨rfl,rfl⟩),by decide,own r t k _,by decide,no_slot ..⟩
 
 theorem general : Steps.General lookups (fun _ => True) bald before rows 0 ⟨8#u64,0x200000013#u64,(-4)#i64⟩ 19#u32 2#u32 8#usize 0x4000f0#u64 smaller ⟨8,[2,4],2^64-4⟩ true :=
-  { near_x _ _ _ with info := by decide, offset := by decide, room := by decide, symbol := .own <| valued (.inl ⟨rfl,rfl⟩), wide := rfl, kind := rfl, form := by decide +kernel, start := by decide, inside := by decide, more := by decide
+  { near_x _ _ _ with info := by decide, offset := by decide, room := by decide, symbol := .own <| valued (.inl ⟨rfl,rfl⟩), wide := rfl, kind := rfl, form := by decide +kernel, start := by decide, inside := by decide, ends := by decide
                       call := ⟨_,rfl,by decide,by decide⟩ }
 theorem block : Steps.Block lookups (fun _ => True) bald before rows 2 ⟨23#u64,0x200000014#u64,(-4)#i64⟩ 20#u32 2#u32 23#usize 0x4000f0#u64 whole ⟨5,[2,4],2^64-4⟩ :=
-  { info := by decide, offset := by decide, room := by decide, symbol := .own <| valued (.inl ⟨rfl,rfl⟩), wide := rfl, kind := rfl, form := by decide +kernel, inside := by decide, more := by decide, call := ⟨_,rfl,by decide,by decide⟩ }
+  { info := by decide, offset := by decide, room := by decide, symbol := .own <| valued (.inl ⟨rfl,rfl⟩), wide := rfl, kind := rfl, form := by decide +kernel, inside := by decide, ends := by decide, call := ⟨_,rfl,by decide,by decide⟩ }
 theorem within : Steps.Within lookups (fun _ => True) bald before ⟨35#u64,0x200000015#u64,0#i64⟩ 21#u32 2#u32 35#usize 0x4000f0#u64 (.whole .templateOffset 4 .signed) true :=
   { info := by decide, offset := by decide, kind := .inr rfl, is := rfl, room := by decide, symbol := valued (.inl ⟨rfl,rfl⟩), some_ := by decide, base := ⟨_,block_start,Apply.Is.unsigned _⟩, fits := by decide +kernel }
 theorem descriptor : Steps.Descriptor lookups (fun _ => True) bald before ⟨42#u64,0x200000022#u64,(-4)#i64⟩ 34#u32 2#u32 42#usize 0x4000f0#u64 number true :=
-  { near_x _ _ _ with info := by decide, offset := by decide, room := by decide, symbol := .own <| valued (.inl ⟨rfl,rfl⟩), wide := rfl, kind := .inl rfl, addend := rfl, form := by decide +kernel, start := by decide, more := by decide }
+  { near_x _ _ _ with info := by decide, offset := by decide, room := by decide, symbol := .own <| valued (.inl ⟨rfl,rfl⟩), wide := rfl, kind := .inl rfl, addend := rfl, form := by decide +kernel, start := by decide }
 theorem through : Steps.Through lookups (fun _ => True) bald before ⟨46#u64,0x200000023#u64,0#i64⟩ 35#u32 2#u32 46#usize 0x4000f0#u64 :=
   { info := by decide, offset := by decide, room := by decide, symbol := .own <| valued (.inl ⟨rfl,rfl⟩), wide := rfl, kind := rfl, gone := .inl rfl, call := by decide }
 theorem descriptor_base : Steps.Descriptor lookups (fun _ => True) bald before ⟨51#u64,0x300000022#u64,(-4)#i64⟩ 34#u32 3#u32 51#usize 0x4000f8#u64 number true :=
-  { near_base _ _ _ with info := by decide, offset := by decide, room := by decide, symbol := .own <| valued (.inr ⟨rfl,rfl⟩), wide := rfl, kind := .inl rfl, addend := rfl, form := by decide +kernel, start := by decide, more := by decide }
+  { near_base _ _ _ with info := by decide, offset := by decide, room := by decide, symbol := .own <| valued (.inr ⟨rfl,rfl⟩), wide := rfl, kind := .inl rfl, addend := rfl, form := by decide +kernel, start := by decide }
 theorem through_base : Steps.Through lookups (fun _ => True) bald before ⟨55#u64,0x300000023#u64,0#i64⟩ 35#u32 3#u32 55#usize 0x4000f8#u64 :=
   { info := by decide, offset := by decide, room := by decide, symbol := .own <| valued (.inr ⟨rfl,rfl⟩), wide := rfl, kind := rfl, gone := .inl rfl, call := by decide }
 

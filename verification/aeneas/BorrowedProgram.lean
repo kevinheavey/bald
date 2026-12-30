@@ -143,7 +143,7 @@ theorem there {f : File} (own : f.bytes = bytes) (all : facts f.view = true) : T
     unfold Case.near View.offset
     exact Relr.Mapping.mapRange_subrange (case f).file.read.layout (by rw [show (case f).file.bytes = bytes from own]; exact near') k n some_ fits
   have has (k : Nat) (l : List Nat) (some_ : k < 56) (fits : k+l.length ≤ 56) : (case f).has (0x168+k) l = ((List.range l.length).map (fun i => Relr.Elf.bytes bytes (360+k+i)) == l) := by
-    unfold Case.has; rw [part k _ some_ fits,Option.any_some,bytes_]
+    unfold Case.has; rw [part k _ some_ fits,Option.any_some,bytes_]; cases l <;> rfl
   refine {
     placed := {aligned := by decide, stored := by decide, near := by unfold Case.near; rw [bytes_]; exact near, noted := rfl, threaded := nofun, allows := allows, closed := .inr (.inl (Case.writable_part free (by decide) (by decide)))}
     constant := ?_, bytes := by rw [bytes_]; decide +kernel, kind := kind, machine := machine, entries := entries, writes := writes_, calls := ⟨dynamic.1,?_⟩, offset := GotWords.thread_found (c := case f) machine (by_ (by simp)) finds_x }

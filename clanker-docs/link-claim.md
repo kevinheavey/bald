@@ -170,6 +170,8 @@ The short form of the claim refuses two definitions of a name even if they are t
 
   `x` returns 7. With 300 less in the value of `_end` in `.dynsym` it returns 1. The checker lists all exported limits itself, so it refuses that file. That `Means` allows it follows from reading the definitions, and is not
   proved in Lean. [The repair that we would choose](lean-linker-roadmap.md#stream-126-contents) is not made yet.
+- **Too strict:** a 16-bit distance (`R_X86_64_PC16`) from 32768 to 65535, which GNU ld stores and code can read without a sign. The claim refuses the file, and the Lean linker the link
+  ([what a repair takes](claim-stages.md#contents)).
 - What stands in `System.beyond`, five kinds of links. Real commands hardly have four of them, which [the roadmap](lean-linker-roadmap.md#stream-129-the-limits-of-the-reference)
   explains. The others are links with a version script or dynamic list that has patterns in [`extern "C++"`](link-options.md#patterns-for-c-names). Some libraries have one.
 

@@ -3959,7 +3959,7 @@ the section. That covers plain fields, merged constants, calls, uses of the GOT,
   proves this for the words that Bald writes.
 - The loader changes only words that a relocation of the section names (`writes`, `entries`), and gives them their addresses (`pointers`), from 151.
 - The file has the bytes that the loop leaves (`bytes`): no later writer changes them.
-- Fields of 8 and 16 bits have values that fit, and the code is none of [the rare forms](claim-stages.md#contents) that the claim doesn't accept (`Fine`).
+- Fields of 8 and 16 bits have values that fit ([one kind of them is right and still refused](claim-stages.md#contents)), and `-z call-nop` isn't given (`Fine`).
 
 **Next**, in this order:
 

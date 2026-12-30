@@ -155,7 +155,7 @@ theorem accepted : ∃ (c : Case) (t : Slice Std.U8), File.open c.bytes (some (0
         exact Option.some.inj ((all k le).symm.trans is) }
     { still := fun _ => kind, moves := nofun, loads := fun _ => GotProgram.stands f
       calls := by rw [old_ 2 (by decide)]; intro ff; exact absurd ff (by decide)
-      nop := ⟨rfl,rfl⟩, map := nofun, legacy := nofun, low := fun _ => by decide }
+      nop := ⟨rfl,rfl⟩, map := nofun }
     (by
       have code := GotProgram.shorter (there.drop 4) 7
       show Stages.Code _ (0x400078+7-3) (((t.val.drop (7-3)).take 7).map (·.val))

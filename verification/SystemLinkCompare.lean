@@ -620,10 +620,7 @@ def Context.field (c : Context) (a file : Nat) (d : Contribution) (r : Reloc) (r
     let old := fun i => bytes d.data (r.offset-i)
     let new := fun i => bytes c.b (p-i)
     let register := old 1/8%8
-    -- Relocation 9 does not promise which instruction it is in. Besides a load, only a
-    -- compressing store of AVX-512 can end like this.
-    let store := old 6 == 0x62 && old 5 % 16 == 2 && old 4 % 128 == 0x7d
-    let load := old 1 % 64/8*8+5 == old 1 && (r.code != 9 || old 3/8 == 9 && !store)
+    let load := old 1 % 64/8*8+5 == old 1
     if r.offset ≥ 2 && [9,41,42,43].contains r.code && r.addend == -4 then
       if old 2 == 0x8b && load && new 2 == 0x8d && new 1 == old 1 then
         -- In a file that can be anywhere, no distance leads to a null pointer.
@@ -640,7 +637,12 @@ def Context.field (c : Context) (a file : Nat) (d : Contribution) (r : Reloc) (r
         | 0x85 => some (0xf7,0xc0+register)
         | op => if op % 8 == 3 && op < 0x40 then some (0x81,0xc0+op+register-3) else none
       if operand == some (new 2,new 1) && load && r.code != 9 then
-        let target ← c.direct k (displacement c.b p 4 % 2^64).toNat 0
+        -- An operation on 32 bits doesn't extend the sign of the operand.
+        let long := r.code != 41 && old 3/8%2 == 1
+        let extended := c.direct k (displacement c.b p 4 % 2^64).toNat 0
+        let target ← if long then extended else match c.direct k (number c.b p 4) 0 with
+          | .ok s => pure s
+          | .error _ => extended
         if r.code == 41 then return ((r.offset-2,6),target)
         let prefix_ := if r.code == 42 then old 3/8*8+old 3/4%2 else old 3/8%2*8+old 3/64%2*16+old 3/4%2
         require (r.offset ≥ 3 && new 3 == prefix_) s!"changed instruction for {describe c k}"

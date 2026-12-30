@@ -59,12 +59,6 @@ theorem Access.site {u : List Std.U8} {c : Case} {keeps : Key → Bool} {i p : N
             exact (List.getElem_of_eq src lt).symm
           place := by rw [offset]; exact place_of zero .., room := by rw [size]; exact h.room }
 
-/-- The file goes on behind a place inside the section. -/
-theorem Held.more {u : List Std.U8} {c : Case} {i p q : Nat} (held : Held look Ready S rs old u c keeps i p) (lt : q < old.length) : (c.near (S.job.addr.val+q) 0).isSome = true := by
-  have := Relr.Mapping.mapRange_subrange c.file.read.layout held.near q 0 (by have := held.same; omega) (by have := held.same; omega)
-  unfold Case.near View.offset
-  exact (congrArg Option.isSome this).trans rfl
-
 /-- The offset from the thread pointer leads to the variable. -/
 theorem Held.owns {u : List Std.U8} {c : Case} {keeps : Key → Bool} {i p : Nat} (held : Held look Ready S rs old u c keeps i p) (program : S.layout.shared = false) (valued : Valued look Ready S n w) (nonzero : w ≠ 0#u64) (mem : r ∈ rs) (some_ : loud r = true) (symbol : (row r).symbol = n.val)
     (thread : Case.threadCode (row r).code = true) (other : (row r).code ≠ 20 ∧ (row r).code ≠ 35) (named : c.label (c.link.key c.program.atoms[i]!.file (row r).symbol) ≠ Case.moduleBase) :
@@ -143,9 +137,8 @@ theorem put_rest {s : List Std.U8} {a q : Nat} {x : List Nat} (out : Outside (a,
   rw [Apply.edited,ite_eq_right (by unfold Outside at out; dsimp only at out; simp only [Apply.codes,List.length_map]; omega)]
 
 omit [Foreign σ] [ForeignCalls σ] in
-theorem filed_of {c : Case} {base a back m : Nat} {v : Slice Std.U8} (start : back ≤ a) (filed : Stages.Code c (base+(a-back)) (((v.val.drop (a-back)).take m).map (·.val)))
-    (more : (c.near (base+(a-back+m)) 0).isSome = true) : ThreadWritten.Filed c base v a back m :=
-  ⟨by rw [Nat.add_sub_assoc start]; exact filed,by rw [show base+a-back+m = base+(a-back+m) by omega]; exact more⟩
+theorem filed_of {c : Case} {base a back m : Nat} {v : Slice Std.U8} (start : back ≤ a) (filed : Stages.Code c (base+(a-back)) (((v.val.drop (a-back)).take m).map (·.val))) : ThreadWritten.Filed c base v a back m :=
+  ⟨by rw [Nat.add_sub_assoc start]; exact filed⟩
 
 /-- The calls of these forms are no such accesses themselves. -/
 theorem followed {callee : Callee} (codes : ∀ x ∈ callee.codes, x ∈ [2,4,9,31,41]) (h : Followed rs j k callee) :
@@ -175,8 +168,6 @@ structure Offset (look : Lookups L) (Ready : L → Prop) (S : Section (σ := σ)
   addend : r.r_addend = (-4)#i64
   form : Apply.formOf t.val old k.val = some f
   start : f.back ≤ k.val
-  /-- It isn't the last instruction of the section. -/
-  more : k.val+4 < old.length
 
 def Offset.effect (I : Bool) (S : Section (σ := σ)) (old : List Std.U8) (m : Nat) (r : bald_elf_abi.Rela) (t n : Std.U32) (k : Std.Usize) (w : Std.U64) (f : Form) : Effect :=
   replacing I S old m r t n k w .GotTpOffset false (piece k f)
@@ -203,7 +194,7 @@ theorem Offset.handled (h : Offset look Ready S old r t n k w f true) (settled :
   obtain ⟨loud_,code,symbol,offset,addend⟩ := (⟨h.info,h.offset,some_⟩ : Says r t n k).row
   obtain ⟨sound,long⟩ := single_form (by omega) h.form
   have start := h.start
-  have more := h.more
+  have room := h.room
   have close := h.close settled h.toNear
   have form : Apply.formOf (given S r t n k w).rtype.val (given S r t n k w).src.val (given S r t n k w).rela.r_offset.val = some f := by
     rw [show (given S r t n k w).rela.r_offset.val = k.val from h.offset,show (given S r t n k w).src.val = old from src]; exact h.form
@@ -217,7 +208,7 @@ theorem Offset.handled (h : Offset look Ready S old r t n k w f true) (settled :
   obtain ⟨v',run',_,good⟩ := ThreadWritten.initial_right (I := I) (h.site zero src some_ held size) (close s) h.addend kind form (h.fresh src (by omega) same) after start
   cases ParseRun.same (run.symm.trans run')
   have named := (held.layout_has h.valued mem loud_ symbol (by rw [code]; rcases kind with e | e | e <;> rw [e] <;> rfl) (.program settled.shared (.inl h.some_))).1
-  obtain ⟨a,access,ok_,change,joined,plain⟩ := good c c.program.atoms[i]!.file _ start_ (filed_of start filed (held.more (q := k.val-f.back+f.code.length) (by omega))) (held.shared.trans settled.shared)
+  obtain ⟨a,access,ok_,change,joined,plain⟩ := good c c.program.atoms[i]!.file _ start_ (filed_of start filed) (held.shared.trans settled.shared)
     (held.owns settled.shared h.valued h.some_ mem loud_ symbol (by rw [code]; rcases kind with e | e | e <;> rw [e] <;> rfl) (by rw [code]; omega) (by rw [symbol]; exact named))
   exact ⟨a,access,ok_,by rw [change,offset],joined,.inl plain,fun mark => by
     unfold SectionMeans.anchors at mark; rw [code] at mark; rcases kind with e | e | e <;> rw [e] at mark <;> cases mark⟩
@@ -235,8 +226,7 @@ structure General (look : Lookups L) (Ready : L → Prop) (S : Section (σ := σ
   form : (gdForm (Apply.ahead old k.val 4) (Apply.next old (k.val+4) 15)).or (gdForm (Apply.ahead old k.val 3) (Apply.next old (k.val+4) 15)) = some (f,callee)
   start : f.back ≤ k.val
   inside : k.val+12 ≤ old.length
-  /-- It isn't the last code of the section. -/
-  more : k.val-f.back+f.code.length < old.length
+  ends : k.val-f.back+f.code.length ≤ old.length
   call : Followed rs j k callee
 
 def General.effect (I : Bool) (S : Section (σ := σ)) (old : List Std.U8) (m : Nat) (r : bald_elf_abi.Rela) (t n : Std.U32) (k : Std.Usize) (w : Std.U64) (f : Form) : Effect :=
@@ -261,7 +251,7 @@ theorem General.handled {callee : Callee} (h : General look Ready S old rs j r t
   obtain ⟨loud_,code,symbol,offset,addend⟩ := (⟨h.info,h.offset,some_⟩ : Says r t n k).row
   obtain ⟨sound,_,_,_⟩ := ThreadWritten.general_shape h.form
   have start := h.start
-  have more := h.more
+  have ends := h.ends
   have close := h.close settled h.toNear
   obtain ⟨flat,same_⟩ := h.reads src
   have form := h.form
@@ -276,7 +266,7 @@ theorem General.handled {callee : Callee} (h : General look Ready S old rs j r t
   obtain ⟨v',run',_,good⟩ := ThreadWritten.general_right (I := I) (h.site zero src some_ held size) (close s) kind h.exec form inside (by change k.val+f.code.length ≤ _; omega) start
   cases ParseRun.same (run.symm.trans run')
   have named := (held.layout_has h.valued mem loud_ symbol (by rw [code,kind]; rfl) (.program settled.shared (.inl h.some_))).1
-  obtain ⟨a,access,ok_,change,joined,plain⟩ := good c c.program.atoms[i]!.file _ start_ (filed_of start filed (held.more more)) (h.call.calls held at_ (by rw [code,kind]; rfl) offset (follows rfl)) (held.shared.trans settled.shared)
+  obtain ⟨a,access,ok_,change,joined,plain⟩ := good c c.program.atoms[i]!.file _ start_ (filed_of start filed) (h.call.calls held at_ (by rw [code,kind]; rfl) offset (follows rfl)) (held.shared.trans settled.shared)
     (held.owns settled.shared h.valued h.some_ mem loud_ symbol (by rw [code,kind]; rfl) (by rw [code]; omega) (by rw [symbol]; exact named))
   exact ⟨a,access,ok_,by rw [change,offset],joined,.inl plain,fun mark => by unfold SectionMeans.anchors at mark; rw [code,kind] at mark; cases mark⟩
 
@@ -286,8 +276,7 @@ structure Block (look : Lookups L) (Ready : L → Prop) (S : Section (σ := σ))
   kind : t.val = 20
   form : subForm 0 (Apply.ahead old k.val 3) (Apply.next old (k.val+4) 15) = some (f,callee)
   inside : k.val+callee.delta+4 ≤ old.length
-  /-- It isn't the last code of the section. -/
-  more : k.val-f.back+f.code.length < old.length
+  ends : k.val-f.back+f.code.length ≤ old.length
   call : Followed rs j k callee
 
 def Block.effect (I : Bool) (S : Section (σ := σ)) (old : List Std.U8) (m : Nat) (r : bald_elf_abi.Rela) (t n : Std.U32) (k : Std.Usize) (w : Std.U64) (f : Form) : Effect :=
@@ -307,7 +296,7 @@ theorem Block.handled {callee : Callee} (h : Block look Ready S old rs j r t n k
   obtain ⟨loud_,code,symbol,offset,addend⟩ := (⟨h.info,h.offset,some_⟩ : Says r t n k).row
   obtain ⟨codes,back,wide⟩ := block_callee h.form
   have start : 3 ≤ k.val := (Apply.ld_shape h.form).1.1
-  have more := h.more
+  have ends := h.ends
   obtain ⟨flat,same_⟩ := h.reads src
   have form := h.form
   rw [← same_,← flat] at form
@@ -318,7 +307,7 @@ theorem Block.handled {callee : Callee} (h : Block look Ready S old rs j r t n k
     exact ⟨u,run,by rw [is,Apply.edited_length],fun q out => by rw [is]; exact put_rest (by rw [← back]; exact out)⟩
   obtain ⟨v',run',_,good⟩ := ThreadWritten.module_right (I := I) (h.site zero src some_ held size) settled.shared h.wide settled.gnu kind form inside big (by change k.val+f.code.length ≤ _; omega)
   cases ParseRun.same (run.symm.trans run')
-  have there := filed_of (by omega) filed (held.more more)
+  have there := filed_of (by omega) filed
   rw [back] at there
   obtain ⟨a,access,ok_,change,joined,plain,from_⟩ := good c c.program.atoms[i]!.file _ start_ there (h.call.calls held at_ (by rw [code,kind]; rfl) offset (follows rfl)) (held.shared.trans settled.shared)
   exact ⟨a,access,ok_,by rw [change,offset],joined,.inl plain,fun _ => from_.trans (congrArg some (held.counts settled).symm)⟩
@@ -332,8 +321,6 @@ structure Descriptor (look : Lookups L) (Ready : L → Prop) (S : Section (σ :=
   addend : r.r_addend = (-4)#i64
   form : Apply.formOf t.val old k.val = some f
   start : f.back ≤ k.val
-  /-- It isn't the last instruction of the section. -/
-  more : k.val+4 < old.length
 
 def Descriptor.effect (I : Bool) (S : Section (σ := σ)) (old : List Std.U8) (m : Nat) (r : bald_elf_abi.Rela) (t n : Std.U32) (k : Std.Usize) (w : Std.U64) (f : Form) : Effect :=
   replacing I S old m r t n k w .Descriptor false (piece k f)
@@ -346,7 +333,7 @@ theorem Descriptor.handled (h : Descriptor look Ready S old r t n k w f true) (s
   obtain ⟨loud_,code,symbol,offset,addend⟩ := (⟨h.info,h.offset,some_⟩ : Says r t n k).row
   obtain ⟨sound,long⟩ := single_form (by omega) h.form
   have start := h.start
-  have more := h.more
+  have room := h.room
   have close := h.close settled h.toNear
   obtain ⟨flat,same_⟩ := h.reads src
   have form : Apply.formOf (given S r t n k w).rtype.val (given S r t n k w).src.val (given S r t n k w).rela.r_offset.val = some f := by rw [flat,same_]; exact h.form
@@ -357,7 +344,7 @@ theorem Descriptor.handled (h : Descriptor look Ready S old r t n k w f true) (s
     exact ⟨u,run,by rw [is,replaced_length],fun q out => by rw [is]; exact replaced_rest (off := k.val) sound out⟩
   have mem : r ∈ rs := List.mem_of_getElem? at_
   have site := h.site zero src some_ held size
-  have there := filed_of start filed (held.more (q := k.val-f.back+f.code.length) (by omega))
+  have there := filed_of start filed
   have thread : Case.threadCode (row r).code = true := by rw [code]; rcases kind with e | e <;> rw [e] <;> rfl
   by_cases named : c.label (c.link.key c.program.atoms[i]!.file (row r).symbol) = Case.moduleBase
   · obtain ⟨v',run',_,good⟩ := ThreadWritten.descriptor_base_right (I := I) site (close s) h.exec kind form (h.fresh src (by omega) same) after start
@@ -410,7 +397,7 @@ theorem Through.handled (h : Through look Ready S old r t n k w) (settled : Appl
     rw [held.data _ (by omega),held.data _ (by omega),Option.some.inj one,Option.some.inj two]
   obtain ⟨v',run',_,good⟩ := ThreadWritten.descriptor_call_right (I := I) (h.site zero src some_ held size) h.gone h.wide kind input
   cases ParseRun.same (run.symm.trans run')
-  obtain ⟨a,access,ok_,change,joined,gone⟩ := good c c.program.atoms[i]!.file (c.data i).relocs[rank rs j+1]? start_ (filed_of (Nat.zero_le _) filed (held.more (q := k.val-0+2) (by omega)))
+  obtain ⟨a,access,ok_,change,joined,gone⟩ := good c c.program.atoms[i]!.file (c.data i).relocs[rank rs j+1]? start_ (filed_of (Nat.zero_le _) filed)
   exact ⟨a,access,ok_,by rw [change,offset],joined,.inr (gone.trans (congrArg some (held.drops h.gone ⟨h.info,h.offset,some_⟩ (List.mem_of_getElem? at_) (by rw [code]; rw [h.kind]; rfl)).symm)),fun mark => by unfold SectionMeans.anchors at mark; rw [code,kind] at mark; cases mark⟩
 
 /-! ## Offsets in the block -/
@@ -535,7 +522,7 @@ structure GeneralLoaded (look : Lookups L) (Ready : L → Prop) (S : Section (σ
   form : (gdForm (Apply.ahead old k.val 4) (Apply.next old (k.val+4) 15)).or (gdForm (Apply.ahead old k.val 3) (Apply.next old (k.val+4) 15)) = some (f,callee)
   start : f.back ≤ k.val
   inside : k.val+12 ≤ old.length
-  more : k.val-f.back+f.code.length < old.length
+  ends : k.val-f.back+f.code.length ≤ old.length
   call : Followed rs j k callee
   fits : fitting = true ↔ Apply.Small 32 (SystemLink.reduce .signed ((a : Int)-(given S r t n k w).place.val-(16-f.back : Int)))
 
@@ -549,7 +536,7 @@ theorem GeneralLoaded.handled {callee : Callee} {a : Nat} (h : GeneralLoaded loo
   obtain ⟨sound',long',_⟩ := ThreadWritten.general_load h.form
   have twelve := sound.field 12 imm
   have start := h.start
-  have more := h.more
+  have ends := h.ends
   obtain ⟨flat,same_⟩ := h.reads src
   have form := h.form
   rw [← same_,← flat] at form
@@ -565,7 +552,7 @@ theorem GeneralLoaded.handled {callee : Callee} {a : Nat} (h : GeneralLoaded loo
   obtain ⟨v',run',_,good⟩ := ThreadWritten.general_slot_right (I := I) (h.site zero src some_ held size) through h.word h.wide kind form inside (by change k.val+f.code.length ≤ _; omega) start (h.fits.mp rfl) (Int.natCast_nonneg _) (by have := h.small; omega)
   cases ParseRun.same (run.symm.trans run')
   have holds := held.threads n a ⟨h.small,_,_,_,_,_,_,symbol,.inr rfl,h.far,h.word⟩ ⟨r,mem,symbol,by rw [code,kind]; rfl⟩
-  obtain ⟨x,access,ok_,change,joined,plain⟩ := good c c.program.atoms[i]!.file _ start_ (filed_of start filed (held.more more)) (h.call.calls held at_ (by rw [code,kind]; rfl) offset (follows rfl)) (by rw [symbol]; exact holds)
+  obtain ⟨x,access,ok_,change,joined,plain⟩ := good c c.program.atoms[i]!.file _ start_ (filed_of start filed) (h.call.calls held at_ (by rw [code,kind]; rfl) offset (follows rfl)) (by rw [symbol]; exact holds)
   exact ⟨x,access,ok_,by rw [change,offset],joined,.inl plain,fun mark => by unfold SectionMeans.anchors at mark; rw [code,kind] at mark; cases mark⟩
 
 /-- A descriptor for such a variable. -/
@@ -578,7 +565,6 @@ structure DescriptorLoaded (look : Lookups L) (Ready : L → Prop) (S : Section 
   addend : r.r_addend = (-4)#i64
   form : Apply.formOf t.val old k.val = some f
   start : f.back ≤ k.val
-  more : k.val+4 < old.length
   fits : fitting = true ↔ Apply.Small 32 (SystemLink.reduce .signed ((a : Int)-4-(given S r t n k w).place.val))
 
 /-- The field has the opcode two bytes before it. -/
@@ -607,7 +593,7 @@ theorem DescriptorLoaded.handled {a : Nat} (h : DescriptorLoaded look Ready S ol
   obtain ⟨loud_,code,symbol,offset,addend⟩ := (⟨h.info,h.offset,some_⟩ : Says r t n k).row
   obtain ⟨sound,long⟩ := single_form (by omega) h.form
   have start := h.start
-  have more := h.more
+  have room := h.room
   obtain ⟨flat,same_⟩ := h.reads src
   have form : Apply.formOf (given S r t n k w).rtype.val (given S r t n k w).src.val (given S r t n k w).rela.r_offset.val = some f := by rw [flat,same_]; exact h.form
   have after : (given S r t n k w).rela.r_offset.val+4 ≤ (given S r t n k w).src.val.length := by rw [flat,same_]; exact h.room
@@ -633,7 +619,7 @@ theorem DescriptorLoaded.handled {a : Nat} (h : DescriptorLoaded look Ready S ol
   have holds := held.threads n a ⟨h.small,_,_,_,_,_,_,symbol,.inr rfl,h.far,h.word⟩ ⟨r,mem,symbol,thread⟩
   obtain ⟨v',run',good⟩ := ThreadWritten.descriptor_slot_right (I := I) (h.site zero src some_ held size) through h.word h.addend kind form (h.fresh src (by omega) same) h.wide after (h.fits.mp rfl) (Int.natCast_nonneg _) (by have := h.small; omega)
   cases ParseRun.same (run.symm.trans run')
-  have there := filed_of start filed (held.more (q := k.val-f.back+f.code.length) (by omega))
+  have there := filed_of start filed
   change ThreadWritten.Filed c S.job.addr.val v k.val f.back f.code.length at there
   rw [long] at there
   obtain ⟨x,access,ok_,change,joined,gone⟩ := good c c.program.atoms[i]!.file (c.data i).relocs[rank rs j+1]? start_ there (by rw [symbol]; exact named) (by rw [symbol]; exact holds)

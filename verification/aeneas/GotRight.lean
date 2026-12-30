@@ -34,10 +34,6 @@ structure Fine (i : ApplyInput (σ := σ)) (c : Case) (file S : Nat) (d : Contri
   nop : i.layout.x86_call_nop.byte = 103#u8 ∧ i.layout.x86_call_nop.suffix = false
   /-- A REX2 prefix selects the ordinary opcodes. -/
   map : ∀ b, i.rtype.val = 43 → old i 3 = some b → b < 128
-  /-- The claim accepts a changed load for a relocation of the old kind if it has 64 bits and can't be part of a store. -/
-  legacy : i.rtype.val = 9 → old i 2 = some 0x8b → (∃ b, old i 3 = some b ∧ b/8 = 9) ∧ ¬GotChanged.Store d r
-  /-- A program at a fixed place is in the lowest 2 GiB. -/
-  low : Apply.pic i = false → SystemLink.reduce .signed S < 2^31
 
 theorem mobile {k : Key} (h : c.view.kind = 2) : c.immobile k = false := by simp [Case.immobile,h]
 
@@ -79,14 +75,7 @@ theorem load (site : Site s i base S d r) (fresh : Apply.Fresh s i (reach i.rtyp
     | false => exact mobile (fine.still p)
   have stands := fine.loads (by rw [oldO,eight]; decide)
   refine ⟨?_,rest⟩
-  rcases which with ⟨nine,_⟩ | k
-  · obtain ⟨⟨b,three_,wide⟩,no⟩ := fine.legacy nine (by rw [oldO,eight])
-    have le : 3 ≤ r.offset := by
-      rw [site.offset,← site.same]
-      by_contra small
-      unfold old back at three_; rw [ite_eq_right small] at three_; cases three_
-    exact GotChanged.lea_legacy (by rw [site.code]; exact nine) ⟨site.data 3 (by decide) le _ three_,wide⟩ no loads_ there site.small near fits.1 fits.2 moves stands
-  · exact GotChanged.lea (by rw [site.code]; exact k) loads_ there site.small near fits.1 fits.2 moves stands
+  exact GotChanged.lea (by rw [site.code]; omega) loads_ there site.small near fits.1 fits.2 moves stands
 
 /-- What a successful write of a number leaves. -/
 theorem wrote32 {y t : Slice Std.U8} {off : Std.Usize} {v : Std.U32} (h : bald_output_apply_util.write32_at_off y off v = ok t) (room : off.val+4 ≤ y.val.length) :
@@ -234,17 +223,13 @@ theorem right (site : Site s i base S d r) (fresh : Apply.Fresh s i (reach i.rty
       by_contra no
       rw [ite_eq_right (by omega),ite_eq_right (by omega),ite_eq_right (by omega)] at typed
       cases typed
-    have low : -2^31 ≤ SystemLink.reduce .signed S := by
-      rw [← site.symbol.val]
-      unfold Got.Range.Constant Got.Range.Near at const
-      split at const <;> first | omega | exact const.elim
     have there : if r.code = 41 then There c base t i.off.val 2 6 else There c base t i.off.val 3 7 := by
       unfold Filed at filed
       rw [site.code]
       split
       · next k => rwa [ite_eq_right (by omega)] at filed
       · next k => rwa [ite_eq_left (by omega)] at filed
-    obtain ⟨one,two⟩ := operand (c := c) (base := base) (file := file) (fit := fit) site fresh chosen takes typed fine.map long same opcode_ wrote is there low (fine.low fixed)
+    obtain ⟨one,two⟩ := operand (c := c) (base := base) (file := file) (fit := fit) site fresh chosen takes typed fine.map long same opcode_ wrote is there const
       (.inl (fine.still fixed)) (fine.loads other)
     by_cases k : r.code = 41
     · rw [ite_eq_left k] at one two; exact ⟨2,.inl rfl,one,two⟩

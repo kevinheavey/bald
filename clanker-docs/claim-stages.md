@@ -761,7 +761,7 @@ thread-local variables that stay and ask the loader (`Asks`, `Asked`). A symbol 
 The examples together have each kind: [StaticExample](../verification/aeneas/StaticExample.lean), [KindsExample](../verification/aeneas/KindsExample.lean),
 [ThreadsExample](../verification/aeneas/ThreadsExample.lean), [StaysExample](../verification/aeneas/StaysExample.lean), [MovedExample](../verification/aeneas/MovedExample.lean) for a file that the loader can
 move, [BorrowedExample](../verification/aeneas/BorrowedExample.lean) for a program that uses a library, and [SharedExample](../verification/aeneas/SharedExample.lean) for a library. Bald's table has zero both for a missing symbol and for one of a library without a call, so the layout only has to have
-symbols whose address a field needs. An access to a thread-local variable can't be the last code of its section, as the claim reads on behind it.
+symbols whose address a field needs.
 [WholeMerged](../verification/aeneas/WholeMerged.lean) has fields for merged constants and strings (`Fragment`), where the symbol and the addend together name a piece and Bald writes its address
 ([MergedExample](../verification/aeneas/MergedExample.lean)).
 
@@ -771,6 +771,12 @@ bytes or branches lead past other jumps (`--branch-to-branch`). In SharedExample
 **Values that don't fit.** By `program_decided` in [WholeStops](../verification/aeneas/WholeStops.lean), a link either stops with an error or has everything that `program_section` gives. So it is no
 assumption that values fit: [SectionRefuse](../verification/aeneas/SectionRefuse.lean) and [ApplyTlsRefuse](../verification/aeneas/ApplyTlsRefuse.lean) prove that Bald refuses the others. In
 [StopsExample](../verification/aeneas/StopsExample.lean) a call can't reach its function. Fields of 8 and 16 bits still need values that fit, because Bald, like GNU ld, takes more of them than the claim does.
+
+**Values of 16 bits that GNU ld takes and the claim doesn't.** GNU ld and Bald store values from -2^16 to 2^16-1 for `R_X86_64_16` and `R_X86_64_PC16`, and `R_X86_64_8` is alike.
+- An address below -2^15, as -40000, is stored as 25536. Read with a sign or without one, that is another number, so refusing it is right.
+- **Open:** a distance from 2^15 to 2^16-1 (`R_X86_64_PC16`) is right for code that reads it without a sign, for example from a table with `movzwl`. Such a program runs when GNU ld links it, but the Lean linker refuses the link
+  and the claim the file. LLD refuses the link, too. So the rule of this relocation has to depend on the mode, while `Machine.rule` only knows the machine. It is used by the scan, the audit, `Context.field`, `Case.field`
+  and their proofs, and the short description has the range in `formula`. `R_X86_64_PC8` has no such values, as GNU ld refuses them.
 
 **What LLD mode changes.** `Whole` asks for GNU mode. In LLD mode, Bald writes other bytes in these cases, and the theorems need new branches for them:
 - Uses of the GOT: a load whose symbol moves with the file becomes a `lea`, also in a program at a fixed place, and arithmetic on 32 bits keeps its word (`classify_plain`).
@@ -784,9 +790,8 @@ assumption that values fit: [SectionRefuse](../verification/aeneas/SectionRefuse
 Still assumed: that the values in Bald's tables are the addresses of the symbols and slots, that the loader writes only to fields of these relocations, and that Bald works through the whole table in one part
 (`parts::split` can divide long ones). Not covered are sections with erased bytes or flipped branches, and references to discarded sections.
 
-They assume what the linker's own stage has to give: the new bytes, that the loader leaves them alone, and that the address is one for the symbol. `Fine` leaves out four things that Bald does and the claim doesn't accept, or not always. None of them is a
-wrong link as far as we know: a call with other padding (`-z call-nop`), an operation on 32 bits with an address of 2 GiB or more, and for a relocation of the old kind (GOTPCREL) a load
-of 32 bits, or bytes that could be the end of an AVX-512 store. Not covered are sizes of symbols,
+They assume what the linker's own stage has to give: the new bytes, that the loader leaves them alone, and that the address is one for the symbol. `Fine` leaves out one thing that Bald does: a call
+with other padding (`-z call-nop`), an option that the Lean linker doesn't take, so the claim is not about such links. Not covered are sizes of symbols,
 changed code for `_TLS_MODULE_BASE_`, local-dynamic code that subtracts, unwind records and sections of zeros. [ContentsExample](../verification/aeneas/ContentsExample.lean)
 has a file that meets these assumptions, and all conditions of the stage (`all_conditions`).
 

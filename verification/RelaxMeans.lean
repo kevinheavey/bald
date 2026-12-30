@@ -21,7 +21,7 @@ structure Loads (d : Contribution) (r : Reloc) (op operand : Nat) : Prop where
   form : operand%64/8*8+5 = operand
 
 /-- **A load becomes `lea`.** In a file that can move, the name has to have an address that moves too. -/
-theorem lea {y : Int} {m : Nat} (code : r.code = 41 ∨ r.code = 42 ∨ r.code = 43) (loads : Loads d r 0x8b m) (now : Is c base r 2 0x8d ∧ Is c base r 1 m)
+theorem lea {y : Int} {m : Nat} (code : r.code = 9 ∨ r.code = 41 ∨ r.code = 42 ∨ r.code = 43) (loads : Loads d r 0x8b m) (now : Is c base r 2 0x8d ∧ Is c base r 1 m)
     (small : S < 2^64) (same : y % 2^64 = ((S : Int)+r.addend-(base+r.offset : Nat)) % 2^64) (low : -2^31 ≤ y) (high : y < 2^31) (holds : Holds c (base+r.offset) 4 y)
     (moves : c.immobile (c.link.key file r.symbol) = false) (ok : c.stands (c.link.key file r.symbol) S 0 true = true) :
     c.field base file d r (rule fit) = some (r.offset-2,6) := by
@@ -33,7 +33,7 @@ theorem lea {y : Int} {m : Nat} (code : r.code = 41 ∨ r.code = 42 ∨ r.code =
   unfold Is at n2 n1
   unfold Case.field
   simp only [rule,Rule.whole,holds.number,holds.still,bind,Option.bind_some,read,back,Bool.true_and,w2,w1,n2,n1,Option.getD_some,form,moves,Bool.not_false,ok]
-  rcases code with h | h | h <;> simp [h,addend,far]
+  rcases code with h | h | h | h <;> simp [h,addend,far]
 
 /-- **A call through the word becomes a direct one**, behind a prefix that fills the place. -/
 theorem call {y : Int} (code : r.code = 9 ∨ r.code = 41) (far : 2 ≤ r.offset) (addend : r.addend = -4) (was : Was d r 2 0xff ∧ Was d r 1 0x15) (now : Is c base r 2 0x67 ∧ Is c base r 1 0xe8)
@@ -72,17 +72,18 @@ def immediate (op operand : Nat) : Option (Nat × Nat) := match op with
 /-- What the prefix becomes, since the register moves to another field. It is REX for 42 and the second byte of REX2 for 43. -/
 def moved (code old : Nat) : Nat := if code == 42 then old/8*8+old/4%2 else old/8%2*8+old/64%2*16+old/4%2
 
+/-- The number that an operation gets from its field. One on 64 bits extends the sign. For one on 32 bits, the field can also have an address from 2 GiB to 4 GiB. -/
+def Short (code p : Nat) (y : Int) : Prop := -2^31 ≤ y ∧ y < 2^31 ∨ (code = 41 ∨ p/8%2 = 0) ∧ 0 ≤ y ∧ y < 2^32
+
 /-- **An operand becomes the address as a number**, which the loader can't change: the file is not moved, or the address is a number. -/
 theorem number {y : Int} {op m op' m' p : Nat} (code : r.code = 41 ∨ (r.code = 42 ∨ r.code = 43) ∧ 3 ≤ r.offset ∧ Was d r 3 p ∧ Is c base r 3 (moved r.code p)) (loads : Loads d r op m)
-    (form : immediate op m = some (op',m')) (now : Is c base r 2 op' ∧ Is c base r 1 m') (same : y % 2^64 = S) (low : -2^31 ≤ y) (high : y < 2^31)
+    (form : immediate op m = some (op',m')) (now : Is c base r 2 op' ∧ Is c base r 1 m') (same : y % 2^64 = S) (range : Short r.code p y)
     (holds : Holds c (base+r.offset) 4 y) (stays : c.view.kind = 2 ∨ c.immobile (c.link.key file r.symbol) = true)
     (ok : c.stands (c.link.key file r.symbol) S 0 true = true) : c.field base file d r (rule fit) = some (if r.code = 41 then (r.offset-2,6) else (r.offset-3,7)) := by
-  have read := signed_back (w := 4) (by omega) (x := y) low high
   obtain ⟨far,addend,⟨w2,w1⟩,load⟩ := loads
   obtain ⟨n2,n1⟩ := now
   unfold Was at w2 w1
   unfold Is at n2 n1
-  have back : (y % 2^64).toNat = S := by omega
   have ops : (op' == 0x8d) = false ∧ (op == 0xff) = false := by
     unfold immediate at form
     split at form
@@ -107,8 +108,23 @@ theorem number {y : Int} {op m op' m' p : Nat} (code : r.code = 41 ∨ (r.code =
         exact .inr (.inr ⟨no,no',t.1,t.2,rfl,rfl⟩)
       · cases form
   have stays : (c.view.kind == 2 || c.immobile (c.link.key file r.symbol)) = true := by rcases stays with h | h <;> simp [h]
+  have long : (r.code != 41 && Relr.Elf.bytes d.data (r.offset-3)/8%2 == 1) = true → -2^31 ≤ y ∧ y < 2^31 := by
+    intro is
+    simp only [Bool.and_eq_true,bne_iff_ne,ne_eq,beq_iff_eq] at is
+    rcases range with small | ⟨which,_⟩
+    · exact small
+    · rcases code with e | ⟨_,_,was,_⟩
+      · exact absurd e is.1
+      · unfold Was at was; rw [was] at is; omega
+  have ok : (c.stands (c.link.key file r.symbol) (Case.signed 4 (CoreLink.Patch.word 4 y) % 2^64).toNat 0 true ||
+      !(r.code != 41 && Relr.Elf.bytes d.data (r.offset-3)/8%2 == 1) && c.stands (c.link.key file r.symbol) (CoreLink.Patch.word 4 y) 0 true) = true := by
+    by_cases small : -2^31 ≤ y ∧ y < 2^31
+    · have back : (y % 2^64).toNat = S := by omega
+      rw [signed_back (w := 4) (x := y) (by omega) small.1 small.2,back,ok]; rfl
+    · have wide := range.resolve_left small
+      rw [Bool.eq_false_iff.mpr (fun is => small (long is)),show CoreLink.Patch.word 4 y = S by unfold CoreLink.Patch.word; omega,ok]; simp
   unfold Case.field
-  simp only [rule,Rule.whole,holds.number,holds.still,bind,Option.bind_some,read,back,Bool.true_and,w2,w1,n2,n1,Option.getD_some,ops,stays,ok,Bool.and_false,Bool.false_and,Bool.false_eq_true,
+  simp only [rule,Rule.whole,holds.number,holds.still,bind,Option.bind_some,Bool.true_and,w2,w1,n2,n1,Option.getD_some,ops,stays,ok,Bool.and_false,Bool.false_and,Bool.false_eq_true,
     ite_false,load,addend]
   rcases code with h | ⟨h | h,far',w3,n3⟩
   · rcases named with ⟨rfl,rfl,rfl⟩ | ⟨rfl,rfl,rfl⟩ | ⟨_,_,e,l,rfl,rfl⟩

@@ -158,7 +158,7 @@ theorem zero (own : f.bytes = bytes) (r : Reads (case f)) : Stays (case f) 0x12c
 theorem has_ (own : f.bytes = bytes) (r : Reads (case f)) (k : Nat) (code : List Nat) (some_ : 0 < code.length) (fits : k + code.length ≤ 16) :
     (case f).has (512+k) code = ((List.range code.length).map (fun i => Relr.Elf.bytes bytes (512+k+i)) == code) := by
   unfold Case.has
-  rw [FileRows.near_part r.stub some_ fits,Option.any_some,show (case f).bytes = bytes from own]
+  rw [FileRows.near_part r.stub some_ fits,Option.any_some,show (case f).bytes = bytes from own]; cases code <;> rfl
 
 /-- The stub at 512 jumps through the word at 0x12d8. -/
 theorem jumps (own : f.bytes = bytes) (r : Reads (case f)) : (case f).entry 512 false = some 0x12d8 := by

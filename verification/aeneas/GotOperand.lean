@@ -205,8 +205,34 @@ theorem rewrites (flat : i.rela.r_offset.val = i.off.val) (room : i.off.val+4 �
     (by rw [ic,same _ (by omega),fresh 1 (reach_one _) (by omega)]; exact atM) loaded known
   exact ⟨a,b,c',p,op,m,insn,ia,ib,ic,fun h => ⟨by rw [← flat]; exact three h,(atP (three h)).2⟩,oldO,oldM,loaded,wrote⟩
 
+/-- What Bald accepts as the number of an operation: all that the instruction can have. -/
+theorem short {n code op m p : Nat} {b c : Option Nat} {executable lld : Bool} {kind : bald_x86_got_relax.GotUse} {v : Int} (shape : form n b c op m executable lld = kind)
+    (const : Got.Range.Constant 0 kind v) (which : n = 41 ∨ (n = 42 ∨ n = 43) ∧ b = some p) (same : code = n) : RelaxMeans.Short code p v := by
+  subst same
+  have parts : Got.Range.Near 0 v ∨ (kind = .RelaxMov32ToLea ∨ kind = .RelaxAlu32ToImmediate) ∧ 0 ≤ v ∧ v < 2^32 := by
+    cases kind <;> first
+      | exact .inr ⟨.inl rfl,const⟩
+      | exact .inr ⟨.inr rfl,const⟩
+      | exact .inl const
+      | exact False.elim const
+  rcases parts with near_ | ⟨narrow_,range⟩
+  · unfold Got.Range.Near at near_
+    exact .inl ⟨by omega,by omega⟩
+  refine .inr ⟨?_,range⟩
+  rcases which with e | ⟨e | e,rfl⟩
+  · exact .inl e
+  all_goals
+    right
+    subst e
+    have narrow : ¬Wide (some p) := by
+      intro wide
+      unfold form prefixed at shape
+      rcases narrow_ with rfl | rfl <;> (repeat' split at shape) <;> simp_all
+    have : ¬p/8%2 = 1 := fun h => narrow ⟨p,rfl,h⟩
+    omega
+
 /-- **An operand that Bald makes a number is right.** `dst` is the section when Bald changes the instruction: that of the input, but for the opcode of a load.
-A REX2 prefix selects the ordinary opcodes, as the relocation promises. An operation with 32 bits takes the number without its sign, and the claim reads it with one. -/
+A REX2 prefix selects the ordinary opcodes, as the relocation promises. An operation with 32 bits takes the number without its sign, so it can have any address below 4 GiB. -/
 theorem operand (site : Site s i base S d r) (fresh : Apply.Fresh s i (reach i.rtype.val)) {flags : Option Std.U8} {kind : bald_x86_got_relax.GotUse} {q : bald_x86_got_relax.Prefix}
     (chosen : got.got_use i flags (Apply.pic i) = ok kind) (takes : Operand kind) (typed : Got.Range.promise i.rtype.val = some q)
     (map : ∀ b, i.rtype.val = 43 → old i 3 = some b → b < 128)
@@ -214,13 +240,14 @@ theorem operand (site : Site s i base S d r) (fresh : Apply.Fresh s i (reach i.r
     (opcode_ : kind = .RelaxAluToImmediate ∨ kind = .RelaxAlu32ToImmediate → dst.val[i.off.val-2]? = s.val[i.off.val-2]?)
     (run : bald_x86_got_relax.rewrite_immediate dst i.off kind q = ok y) (is : i.off.val+4 ≤ y.val.length → x.val = y.val.setSlice! i.off.val (Apply.little 4 (IScalar.hcast .U32 i.symbol : Std.U32).val))
     (there : if r.code = 41 then There c base x i.off.val 2 6 else There c base x i.off.val 3 7)
-    (low : -2^31 ≤ SystemLink.reduce .signed S) (high : SystemLink.reduce .signed S < 2^31)
+    (const : Got.Range.Constant 0 kind i.symbol.val)
     (stays : c.view.kind = 2 ∨ c.immobile (c.link.key file r.symbol) = true) (ok_ : c.stands (c.link.key file r.symbol) S 0 true = true) :
     c.field base file d r (RelaxMeans.rule fit) = some (if r.code = 41 then (r.offset-2,6) else (r.offset-3,7)) ∧ Same s x i.off.val (if r.code = 41 then 2 else 3) := by
   have some_ : kind ≠ .Slot := by rintro rfl; rcases takes with h | h | h | h <;> cases h
-  obtain ⟨back_,start,after,-⟩ := classified chosen some_
+  obtain ⟨back_,start,after,_,shape⟩ := classified chosen some_
   have start' : 2 ≤ i.off.val := by rw [← site.same]; exact start
   have room := site.room
+  rw [site.symbol.val] at const
   obtain ⟨a,b,c',p,op,m,insn,ia,ib,ic,three,oldO,oldM,loaded,wrote⟩ := rewrites site.same room fresh chosen takes typed map long same opcode_
   have : y = _ := ParseRun.same (run.symm.trans wrote)
   subst this
@@ -250,7 +277,7 @@ theorem operand (site : Site s i base S d r) (fresh : Apply.Fresh s i (reach i.r
     rw [ite_eq_left code]
     unfold There at there
     rw [laid_short start' (Apply.little_length ..) (by rw [long]; omega) ib ic (by simpa using is),List.map_append,four_codes,← site.offset] at there
-    refine ⟨GotChanged.number code loads_ form there small low high stays ok_,fun j out => ?_⟩
+    refine ⟨GotChanged.number code loads_ form there small (short shape const (.inl (by rw [← site.code]; exact code)) (by rw [site.code])) stays ok_,fun j out => ?_⟩
     simp only [ite_true] at is
     rw [is,Apply.edited,ite_eq_right (by rw [Apply.little_length]; omega)]
     simp only [Slice.set_val_eq]
@@ -272,7 +299,7 @@ theorem operand (site : Site s i base S d r) (fresh : Apply.Fresh s i (reach i.r
       rw [List.getElem?_set_ne (by omega),List.getElem?_set_ne (by omega),List.getElem?_set_ne (by omega)]
       exact same j (by omega)
     refine GotChanged.number_prefixed (p := p.val) (by rw [site.code]; exact codes_) (by rw [site.offset]; exact three)
-      (site.data 3 (by decide) (by rw [site.offset]; exact three) _ atP) loads_ form ?_ small low high stays ok_
+      (site.data 3 (by decide) (by rw [site.offset]; exact three) _ atP) loads_ form ?_ small (short shape const (.inr ⟨codes_,atP⟩) (by rw [site.code])) stays ok_
     rw [site.code,prefix_]
     exact there
 

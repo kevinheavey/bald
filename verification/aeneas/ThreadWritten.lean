@@ -73,10 +73,9 @@ structure Sound (f : Form) : Prop where
   field : ∀ k, f.imm = some k → 0 < k ∧ k+4 ≤ f.code.length
   some_ : 0 < f.code.length
 
-/-- The file has the bytes that Bald left at the instruction, and something follows them. -/
+/-- The file has the bytes that Bald left at the instruction. -/
 structure Filed (c : Case) (base : Nat) (t : Slice Std.U8) (off back n : Nat) : Prop where
   code : Code c (base+off-back) (((t.val.drop (off-back)).take n).map (·.val))
-  more : (c.near (base+off-back+n) 0).isSome = true
 
 /-- What the changed section has where the instruction was. -/
 theorem taken {l : List Std.U8} {f : Form} {off k : Nat} {v : Int} (_ : f.back ≤ off) (room : off-f.back+f.code.length ≤ l.length) (sound : Sound f) (imm : f.imm = some k) :
@@ -111,9 +110,8 @@ theorem replaced {l : List Std.U8} {f : Form} {k : Nat} {v : Int} (far : f.back 
     (is : t.val = Apply.replaced l f i.off.val v) (offset : r.offset = i.off.val) (filed : Filed c base t i.off.val f.back f.code.length)
     (fits : Apply.Small 32 (SystemLink.reduce .signed v)) : ThreadRelax.Replaced c base r f (SystemLink.reduce .signed v) := by
   obtain ⟨some_,le⟩ := sound.field k imm
-  obtain ⟨code,more⟩ := filed
+  obtain ⟨code⟩ := filed
   rw [is,taken far room sound imm,← offset] at code
-  rw [← offset] at more
   have long : (f.code.take k++four (CoreLink.Patch.word 4 v)++f.code.drop (k+4)).length = f.code.length := by simp [GotChanged.length_four]; omega
   refine ⟨by rw [offset]; exact far,?_,?_⟩
   · have := GotChanged.still_at code 0 f.code.length sound.some_ (by omega)
@@ -126,11 +124,7 @@ theorem replaced {l : List Std.U8} {f : Form} {k : Nat} {v : Int} (far : f.back 
       simp
     · by_cases last : f.code.length = k+4
       · have none_ : f.code.drop (k+4) = [] := List.drop_eq_nil_of_le (by omega)
-        rw [none_]
-        unfold Case.has
-        rw [show base+r.offset-f.back+k+4 = base+r.offset-f.back+f.code.length by omega]
-        obtain ⟨p,hp⟩ := Option.isSome_iff_exists.mp more
-        rw [List.length_nil,hp]; rfl
+        rw [none_]; rfl
       · have := code.has (k+4) (f.code.drop (k+4)) (by simp; omega) (by rw [long]; simp; omega)
         rw [show base+r.offset-f.back+k+4 = base+r.offset-f.back+(k+4) by omega,this,List.drop_left' (by simp [GotChanged.length_four]; omega)]
         simp
@@ -226,7 +220,7 @@ theorem not_kept {n k v w : Nat} (inside : k < n) (now : c.number (base+r.offset
   have has := h.1.2
   unfold ThreadRelax.before ThreadRelax.input at has
   rw [ite_eq_left le,ite_eq_left (by omega)] at has
-  unfold Case.has at has
+  have has := Case.has_near (by rw [List.length_map,List.length_range]; omega) has
   rw [Option.any_eq_true] at has
   obtain ⟨p,near,same⟩ := has
   simp only [List.length_map,List.length_range,beq_iff_eq] at near same
@@ -303,7 +297,7 @@ theorem not_has {a k v w : Nat} {l : List Nat} (now : c.number (a+k) 1 = some v)
   obtain ⟨inside,is⟩ := List.getElem?_eq_some_iff.mp is
   rw [Bool.eq_false_iff]
   intro has
-  unfold Case.has at has
+  have has := Case.has_near (by omega) has
   rw [Option.any_eq_true] at has
   obtain ⟨p,near,same⟩ := has
   simp only [beq_iff_eq] at same

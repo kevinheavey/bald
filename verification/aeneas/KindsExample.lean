@@ -31,8 +31,6 @@ theorem address : Steps.Direct lookups (fun _ => True) bald before ⟨12#u64,0x1
     exact ⟨t,done⟩
   nop := ⟨rfl,rfl⟩
   map := nofun
-  legacy := nofun
-  low := fun _ => by decide
 
 theorem distance : Steps.Offset lookups (fun _ => True) bald before ⟨19#u64,0x200000016#u64,(-4)#i64⟩ 22#u32 2#u32 19#usize 0x4000d0#u64 form true where
   info := by decide
@@ -42,7 +40,6 @@ theorem distance : Steps.Offset lookups (fun _ => True) bald before ⟨19#u64,0x
   addend := rfl
   form := by decide +kernel
   start := by decide
-  more := by decide
   symbol := .own (valued (.inr ⟨rfl,rfl⟩))
   valued := valued (.inr ⟨rfl,rfl⟩)
   some_ := by decide

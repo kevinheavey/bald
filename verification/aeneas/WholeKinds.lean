@@ -345,11 +345,6 @@ structure Direct (look : Lookups L) (Ready : L → Prop) (S : Section (σ := σ)
   done : ∃ t₀, Apply.Relaxed S.src (Apply.input S r t n k (UScalar.hcast .I64 w) r.r_addend) true t₀
   nop : S.layout.x86_call_nop.byte = 103#u8 ∧ S.layout.x86_call_nop.suffix = false
   map : ∀ b, t.val = 43 → (old[k.val-3]?).map (·.val) = some b → b < 128
-  /-- A load for a relocation of the old kind has 64 bits and isn't the end of a store. -/
-  legacy : t.val = 9 → (old[k.val-2]?).map (·.val) = some 0x8b → (∃ b, (old[k.val-3]?).map (·.val) = some b ∧ b/8 = 9) ∧ 3 ≤ k.val ∧
-    ¬((old[k.val-6]?).map (·.val) = some 0x62 ∧ (old[k.val-5]?).map (·.val % 16) = some 2 ∧ (old[k.val-4]?).map (·.val % 128) = some 0x7d)
-  /-- A program at a fixed place is in the lowest 2 GiB. -/
-  low : S.layout.pie = false → S.layout.shared = false → SystemLink.reduce .signed w.val < 2^31
 
 /-- Its effect: what Bald makes of the instruction. -/
 def Direct.effect (S : Section (σ := σ)) (old : List Std.U8) (m : Nat) (r : bald_elf_abi.Rela) (t n : Std.U32) (k : Std.Usize) (w : Std.U64) : Effect :=
@@ -395,16 +390,9 @@ theorem Direct.handled (h : Direct look Ready S old r t n k w) (settled : Apply.
     exact Option.some.inj this
   · rw [there]
     refine { still := fun e => held.fixed.mpr (pic e), moves := fun _ => by rw [symbol]; exact moves, loads := fun _ => by rw [symbol]; exact here.stands _ _, calls := fun _ => by rw [symbol]; exact here.reached (.inl moves) fun _ _ _ _ => rfl
-             nop := h.nop, map := fun b e some_ => ?_, legacy := fun e some_ => ?_, low := fun e => h.low (pic e).1 (pic e).2 }
-    · have : 3 ≤ k.val := by unfold GotWritten.reach at start; rw [ite_eq_left (.inr e)] at start; exact start
-      exact h.map b e ((was this).mp some_)
-    · obtain ⟨⟨b,is,nine⟩,far,no⟩ := h.legacy e ((was (by omega)).mp some_)
-      refine ⟨⟨b,(was far).mpr is,nine⟩,fun store => no ?_⟩
-      unfold GotChanged.Store at store
-      rw [offset] at store
-      obtain ⟨a,b,c'⟩ := store
-      rw [held.data _ (by omega)] at a b c'
-      refine ⟨?_,?_,?_⟩ <;> rw [List.getElem?_eq_getElem (by omega),Option.map_some] <;> exact congrArg some ‹_›
+             nop := h.nop, map := fun b e some_ => ?_ }
+    have : 3 ≤ k.val := by unfold GotWritten.reach at start; rw [ite_eq_left (.inr e)] at start; exact start
+    exact h.map b e ((was this).mp some_)
 
 /-! ## Uses of the GOT that stay -/
 

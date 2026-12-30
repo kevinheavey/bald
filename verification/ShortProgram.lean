@@ -376,6 +376,7 @@ def formula : Nat → Option (Formula × Nat × Range)
   | 35 => some (.descriptorCall,0,.wrap)  -- TLSDESC_CALL
   | 32 => some (.size,4,.unsigned)        -- SIZE32
   | 33 => some (.size,8,.wrap)            -- SIZE64
+  | 0x100000000 => some (.plain,4,.either) -- no relocation, as their types have 32 bits: the operand of an operation on 32 bits
   | _ => none
 
 /-- Code that a linker may put in the place of an instruction, with the same effect. It starts `back` bytes
@@ -411,8 +412,9 @@ def changes (gap kind : Nat) (old : Nat → Nat) (p : Nat) : List Change :=
     -- With a prefix that has a bit of the register's number, that bit moves with the register to the other field of the instruction.
     let (wide,prefix_) := if kind == 41 then (0,[]) else
       (1,[if kind == 43 then rex / 8 % 2 * 8 + rex / 64 % 2 * 16 + rex / 4 % 2 else rex / 8 * 8 + rex / 4 % 2])
-    -- The old addend has -4, since the operand counted from the end of the instruction. The new one is a plain number.
-    let operand := fun op => if kind == 9 then [] else [⟨2+wide,prefix_ ++ op ++ [0,0,0,0],some (2+wide,11,4),false⟩]
+    -- The old addend has -4, since the operand counted from the end of the instruction. The new one is a plain number. An operation on 64 bits extends its sign.
+    let number := if kind != 41 && rex/8%2 == 1 then 11 else 0x100000000
+    let operand := fun op => if kind == 9 then [] else [⟨2+wide,prefix_ ++ op ++ [0,0,0,0],some (2+wide,number,4),false⟩]
     (match old (p-2), old (p-1) with
       | 0xff, 0x15 => [⟨2,[0x67,0xe8,0,0,0,0],some (2,4,0),false⟩,⟨2,[0xe8,0,0,0,0,0x90],some (1,4,0),false⟩]
       | 0xff, 0x25 => [⟨2,[0xe9,0,0,0,0,0x90],some (1,4,0),false⟩]

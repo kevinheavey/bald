@@ -331,12 +331,12 @@ theorem section_right (I : Bool) : ∃ (c : Case) (u : Slice Std.U8), File.open 
       exact Option.some.inj ((all k le).symm.trans is)
     · have op : GotWritten.old load 2 = some 0x8b := by unfold GotWritten.old; rw [show load.src.val = before from was]; decide +kernel
       exact { still := fun _ => there_.kind, moves := nofun, loads := fun _ => SectionProgram.stands_f f 0 true, calls := fun ff => absurd (op.symm.trans ff) (by decide)
-              nop := ⟨rfl,rfl⟩, map := nofun, legacy := nofun, low := fun _ => by decide }
+              nop := ⟨rfl,rfl⟩, map := nofun }
   · have field := holds _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self ..)))
     refine Steps.thread_changed field (by decide) near bytes (constant 16 7 (by decide) (by decide)) rfl (by decide) (fun s t _ size same run code => ?_) _
     obtain ⟨t',run',_,right⟩ := thread_right I size same
     cases ParseRun.same (run.symm.trans run')
-    obtain ⟨a,access,ok_,change,joined,plain⟩ := right (SectionProgram.case f) _ _ ⟨code,there_.more⟩ rfl there_.owns
+    obtain ⟨a,access,ok_,change,joined,plain⟩ := right (SectionProgram.case f) _ _ ⟨code⟩ rfl there_.owns
     exact ⟨a,access,ok_,change,joined,.inl plain⟩
 
 #print axioms section_right

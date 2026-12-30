@@ -200,6 +200,7 @@ theorem Field.kept {c : Case} {base p at' : Nat} {d : Contribution} {x : Apply.K
   refine ⟨by rw [offset]; exact start,?_⟩
   rw [offset,ite_eq_left (by omega)]
   unfold Case.has
+  refine Bool.or_eq_true_iff.mpr (.inr ?_)
   rw [List.length_map,List.length_range,show c.near (base+x.offset.val-lead) lead = some (p+(x.offset.val-lead)) by
     rw [show base+x.offset.val-lead = base+(x.offset.val-lead) by omega]
     exact Relr.Mapping.mapRange_subrange c.file.read.layout near (x.offset.val-lead) lead (by omega) (by omega)]

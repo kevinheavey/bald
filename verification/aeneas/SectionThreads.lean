@@ -90,6 +90,7 @@ theorem call_right {c : Case} {base file p at' k : Nat} {d : Contribution} {star
   rw [code,ite_eq_left (by decide)]
   have there : c.has (base+d.relocs[at']!.offset) [0xff,0x10] = true := by
     unfold Case.has
+    refine Bool.or_eq_true_iff.mpr (.inr ?_)
     rw [offset,show c.near (base+k) [0xff,0x10].length = some (p+k) from Relr.Mapping.mapRange_subrange c.file.read.layout near k 2 (by omega) (by omega)]
     rw [Option.any_some,beq_iff_eq]
     have one : u[k]? = some (Apply.byte 0xff) := by have := congrArg (·[0]?) call; simpa [List.getElem?_take,List.getElem?_drop,Apply.codes] using this

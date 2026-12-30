@@ -42,7 +42,7 @@ theorem local_ : Apply.Local section_ input (-8) := by
 theorem thread_accepted : ∃ (c : Case) (t : Slice Std.U8), File.open c.bytes (some (0,0)) = .ok c.file ∧ tls.apply false section_ input .GotTpOffset = ok (.Ok false,t) ∧ c.bytes = ThreadProgram.bytes ∧
     ∃ a, c.access 0x4000b0 0 ThreadProgram.code ThreadProgram.relocation none none = some a ∧ a.ok = true := by
   obtain ⟨f,opened,own,all⟩ := ThreadProgram.opens
-  obtain ⟨code,program,owns,more⟩ := ThreadProgram.there own all
+  obtain ⟨code,program,owns,_⟩ := ThreadProgram.there own all
   have src : input.src.val = before := was
   obtain ⟨t,run,is,right⟩ := ThreadWritten.initial_right (I := false) (s := section_) (i := input) (base := 0x4000b0) (d := ThreadProgram.code) (r := ThreadProgram.relocation) (f := ⟨3,[0x48,0xc7,0xc0,0,0,0,0],some 3⟩)
     { code := rfl, addend := rfl, offset := rfl, same := rfl, size := by rw [src]; rfl
@@ -57,7 +57,7 @@ theorem thread_accepted : ∃ (c : Case) (t : Slice Std.U8), File.open c.bytes (
     local_ rfl (.inl rfl) (by rw [src]; decide +kernel) (fun k _ _ => rfl) (by rw [src]; decide) (by decide)
   have bytes : t.val.map (·.val) = ThreadProgram.loaded := by rw [is,was]; decide +kernel
   obtain ⟨a,field,ok_,-⟩ := right (ThreadProgram.case f) 0 none none
-    ⟨by rw [List.map_take,List.map_drop,bytes]; exact GotProgram.shorter code 7,more⟩ program owns
+    ⟨by rw [List.map_take,List.map_drop,bytes]; exact GotProgram.shorter code 7⟩ program owns
   exact ⟨ThreadProgram.case f,t,by rw [show (ThreadProgram.case f).bytes = f.bytes from rfl,own]; exact opened,run,own,a,field,ok_⟩
 
 #print axioms thread_accepted

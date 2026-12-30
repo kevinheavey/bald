@@ -158,9 +158,16 @@ def signed (width n : Nat) : Int := if n < 2^(8*width-1) then n else (n : Int)-2
 
 def displacement (a width : Nat) : Option Int := (c.number a width).map (signed width)
 
-/-- These bytes are at an address. -/
-def has (a : Nat) (code : List Nat) : Bool :=
+/-- These bytes are at an address. No bytes are at every one, also behind the last byte of a segment. -/
+def has (a : Nat) (code : List Nat) : Bool := code.isEmpty ||
   (c.near a code.length).any fun p => (List.range code.length).map (fun i => Elf.bytes c.bytes (p+i)) == code
+
+/-- Some bytes are in the file. -/
+theorem has_near {c : Case} {a : Nat} {code : List Nat} (some_ : 0 < code.length) (ok : c.has a code = true) :
+    (c.near a code.length).any (fun p => (List.range code.length).map (fun i => Elf.bytes c.bytes (p+i)) == code) = true := by
+  cases code with
+  | nil => cases some_
+  | cons => simpa [has] using ok
 
 /-- The address that four bytes at the end of an instruction lead to. -/
 def leads (a : Nat) : Option Nat := (c.displacement a 4).map fun d => (((a+4 : Nat) : Int)+d) % 2^64 |>.toNat
@@ -485,9 +492,9 @@ def field (base file : Nat) (d : Contribution) (r : Reloc) (rule : Rule) : Optio
     let new := fun i => (c.number (a-i) 1).getD 256
     let register := old 1/8%8
     let load := old 1 % 64/8*8+5 == old 1
-    -- Only these relocations let a linker change the instruction. Number 9 could be in a store of AVX-512.
-    let store := old 6 == 0x62 && old 5 % 16 == 2 && old 4 % 128 == 0x7d
-    let may := r.offset ≥ 2 && r.addend == -4 && ([41,42,43].contains r.code || r.code == 9 && old 3/8 == 9 && !store)
+    -- Only these relocations let a linker change the instruction. For number 9 the bytes before it don't say how long it is, but `lea` is right for a load of 16,
+    -- 32 and 64 bits. The only other instruction with these bytes is a store of AVX-512, and a program doesn't store into the GOT.
+    let may := r.offset ≥ 2 && r.addend == -4 && [9,41,42,43].contains r.code
     if may && load && old 2 == 0x8b && new 2 == 0x8d && new 1 == old 1 then
       -- A load becomes the address itself. In a file that can move, no distance leads to a null pointer or another number.
       return ← when (quiet && !c.immobile k && c.stands k target 0 true) (r.offset-2,6)
@@ -495,13 +502,15 @@ def field (base file : Nat) (d : Contribution) (r : Reloc) (rule : Rule) : Optio
       return ← when (quiet && c.reaches k target) (r.offset-2,6)
     if r.offset ≥ 2 && r.addend == -4 && [9,41].contains r.code && old 2 == 0xff && old 1 == 0x25 && new 2 == 0xe9 && c.has (a+3) [0x90] then
       return ← when (c.file.still (a-2) 6 && (c.leads (a-1)).any (c.reaches k ·)) (r.offset-2,6)
-    -- The address becomes an operand, if it can't move. The register moves to another field, and its top bits in the prefix.
+    -- The address becomes an operand, if it can't move. The register moves to another field, and its top bits in the prefix. An operation on 64 bits extends the sign of
+    -- the operand. One on 32 bits only sees the low half of the address, which is all of it below 4 GiB.
+    let long := r.code != 41 && old 3/8%2 == 1
     let operand := match old 2 with
       | 0x8b => some (0xc7,0xc0+register)
       | 0x85 => some (0xf7,0xc0+register)
       | op => if op % 8 == 3 && op < 0x40 then some (0x81,0xc0+op+register-3) else none
     if may && load && r.code != 9 && operand == some (new 2,new 1) then
-      let ok := quiet && (c.view.kind == 2 || c.immobile k) && c.stands k (there % 2^64).toNat 0 true
+      let ok := quiet && (c.view.kind == 2 || c.immobile k) && (c.stands k (there % 2^64).toNat 0 true || !long && c.stands k raw 0 true)
       if r.code == 41 then return ← when ok (r.offset-2,6)
       let prefix_ := if r.code == 42 then old 3/8*8+old 3/4%2 else old 3/8%2*8+old 3/64%2*16+old 3/4%2
       return ← when (ok && r.offset ≥ 3 && new 3 == prefix_) (r.offset-3,7)

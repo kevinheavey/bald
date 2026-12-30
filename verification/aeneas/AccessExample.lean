@@ -359,10 +359,6 @@ theorem accesses_right (I : Bool) : ∃ (c : Case) (u : Slice Std.U8), File.open
     rw [there_.bytes q ((h.trans_eq wide).trans_eq (by decide : 64 = AccessProgram.loaded.length))]
     simp only [← is,List.getElem_map]
   have near : (AccessProgram.case f).near 0x4000b0 u.val.length = some 176 := by rw [wide]; exact there_.placed.near
-  have more : ∀ k < 64, ((AccessProgram.case f).near (0x4000b0+k) 0).isSome = true := fun k lt => by
-    unfold Case.near View.offset at near ⊢
-    rw [show Relr.Mapping.mapRange (AccessProgram.case f).view.segments (AccessProgram.case f).bytes.size (0x4000b0+k) 0 = _ from Relr.Mapping.mapRange_subrange f.read.layout near k 0 (by omega) (by omega)]
-    rfl
   have data : ∀ q (h : q < before.length), Relr.Elf.bytes AccessProgram.code.data q = before[q].val := by
     have all : ∀ q < 64, some (Relr.Elf.bytes AccessProgram.code.data q) = (before[q]?).map (·.val) := by decide +kernel
     intro q h
@@ -383,7 +379,7 @@ theorem accesses_right (I : Bool) : ∃ (c : Case) (u : Slice Std.U8), File.open
     obtain ⟨t,_,_,same,s,big,size',_,run⟩ := two
     obtain ⟨t',run',_,right⟩ := module_right I (size'.trans long) big
     cases ParseRun.same (run.symm.trans run')
-    refine right _ _ from_ ⟨?_,more 32 (by decide)⟩ (calls (k := 3) rfl rfl rfl rfl rfl) rfl
+    refine right _ _ from_ ⟨?_⟩ (calls (k := 3) rfl rfl rfl rfl rfl) rfl
     have code := Steps.code_in near bytes (lo := 20) (m := 12) (by rw [wide]; decide) (constant 20 12 (by decide) (by decide))
     rwa [← Steps.window same (Nat.le_refl _) (Nat.le_refl _)] at code
   have six : Base I u.val := holds ⟨7,false,(48,7),Base I⟩ (by simp [effects])
@@ -395,7 +391,7 @@ theorem accesses_right (I : Bool) : ∃ (c : Case) (u : Slice Std.U8), File.open
     cases ParseRun.same (run.symm.trans run')
     have code := Steps.code_in near bytes (lo := 48) (m := 7) (by rw [wide]; decide) (constant 48 7 (by decide) (by decide))
     rw [← Steps.window same (Nat.le_refl _) (Nat.le_refl _)] at code
-    obtain ⟨a,access,ok_,change,joined,kind,start⟩ := right (AccessProgram.case f) AccessProgram.code.relocs[7+1]? from_ ⟨code,more 55 (by decide)⟩ rfl there_.named.2.2
+    obtain ⟨a,access,ok_,change,joined,kind,start⟩ := right (AccessProgram.case f) AccessProgram.code.relocs[7+1]? from_ ⟨code⟩ rfl there_.named.2.2
     exact ⟨a,access,ok_,change,joined,kind,by rw [start,block]; rfl⟩
   have none_ : ∀ n < 9, n ≠ 2 → n ≠ 7 → SectionMeans.anchors (AccessProgram.case f) 0 AccessProgram.code.relocs[n]! = false := by
     have codes : ∀ n < 9, n ≠ 2 → n ≠ 7 → (AccessProgram.code.relocs[n]!.code == 20) = false ∧ (n = 5 ∧ AccessProgram.code.relocs[n]!.symbol = 2 ∨ [34,45].contains AccessProgram.code.relocs[n]!.code = false) := by decide +kernel
@@ -437,7 +433,7 @@ theorem accesses_right (I : Bool) : ∃ (c : Case) (u : Slice Std.U8), File.open
   · refine Steps.thread_changed hold (by decide) near bytes (constant 4 16 (by decide) (by decide)) rfl (by decide) (fun s t _ size' _ run code => ?_) _
     obtain ⟨t',run',_,right⟩ := pair_right I (size'.trans long)
     cases ParseRun.same (run.symm.trans run')
-    have filed : ThreadWritten.Filed (AccessProgram.case f) 0x4000b0 t 8 4 16 := ⟨code,more 20 (by decide)⟩
+    have filed : ThreadWritten.Filed (AccessProgram.case f) 0x4000b0 t 8 4 16 := ⟨code⟩
     have called_ : ThreadRelax.Calls (AccessProgram.case f) 0 AccessProgram.code.relocs[0]! AccessProgram.code.relocs[0+1]? ⟨8,[2,4],2^64-4⟩ := calls (k := 1) (by decide) (by rfl) (by decide) (by decide) (by decide)
     obtain ⟨a,access,ok_,change,joined,plain⟩ := right (AccessProgram.case f) _ _ filed called_ rfl there_.owns
     exact ⟨a,access,ok_,change,joined,.inl plain⟩
@@ -459,12 +455,12 @@ theorem accesses_right (I : Bool) : ∃ (c : Case) (u : Slice Std.U8), File.open
   · refine Steps.thread_changed hold (by decide) near bytes (constant 39 7 (by decide) (by decide)) rfl (by decide) (fun s t _ size' fresh run code => ?_) _
     obtain ⟨t',run',_,right⟩ := address_right I (size'.trans long) fresh
     cases ParseRun.same (run.symm.trans run')
-    obtain ⟨a,access,ok_,change,joined,kind⟩ := right (AccessProgram.case f) _ _ ⟨code,more 46 (by decide)⟩ rfl (by rw [there_.named.2.1]; decide) there_.owns
+    obtain ⟨a,access,ok_,change,joined,kind⟩ := right (AccessProgram.case f) _ _ ⟨code⟩ rfl (by rw [there_.named.2.1]; decide) there_.owns
     exact ⟨a,access,ok_,change,joined,.inr kind⟩
   · refine Steps.thread_changed hold (by decide) near bytes (constant 46 2 (by decide) (by decide)) rfl (by decide) (fun s t _ size' _ run code => ?_) _
     obtain ⟨t',run',_,right⟩ := called_right I (size'.trans long)
     cases ParseRun.same (run.symm.trans run')
-    obtain ⟨a,access,ok_,change,joined,kind⟩ := right (AccessProgram.case f) _ _ ⟨code,more 48 (by decide)⟩
+    obtain ⟨a,access,ok_,change,joined,kind⟩ := right (AccessProgram.case f) _ _ ⟨code⟩
     exact ⟨a,access,ok_,change,joined,.inr kind⟩
   · refine Steps.thread_changed hold (by decide) near bytes (constant 48 7 (by decide) (by decide)) rfl (by decide) (fun _ _ _ _ _ _ _ => ?_) _
     obtain ⟨a,access,ok_,change,joined,kind,_⟩ := base_ (some (AccessProgram.case f).block.2)
@@ -472,7 +468,7 @@ theorem accesses_right (I : Bool) : ∃ (c : Case) (u : Slice Std.U8), File.open
   · refine Steps.thread_changed hold (by decide) near bytes (constant 55 2 (by decide) (by decide)) rfl (by decide) (fun s t _ size' _ run code => ?_) _
     obtain ⟨t',run',_,right⟩ := last_right I (size'.trans long)
     cases ParseRun.same (run.symm.trans run')
-    obtain ⟨a,access,ok_,change,joined,kind⟩ := right (AccessProgram.case f) _ _ ⟨code,more 57 (by decide)⟩
+    obtain ⟨a,access,ok_,change,joined,kind⟩ := right (AccessProgram.case f) _ _ ⟨code⟩
     exact ⟨a,access,ok_,change,joined,.inr kind⟩
 
 #print axioms accesses_right

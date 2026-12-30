@@ -196,7 +196,7 @@ theorem there (h : Alone c β) {a v : Nat} (f : Firm c a v) : (image c β).memor
 
 theorem has_firm {a : Nat} {code : List Nat} (ok : c.has a code = true) (s : Still c.view a code.length)
     {i : Nat} (lt : i < code.length) : Firm c (a+i) code[i]! := by
-  obtain ⟨p,near,same⟩ := any_some ok
+  obtain ⟨p,near,same⟩ := any_some (Case.has_near (by omega) ok)
   refine ⟨p+i,near_part near (d := i) (m := 1) (by omega) (by decide),still_part s (by omega),?_⟩
   have := congrArg (·[i]!) (beq_iff_eq.mp same)
   simp only [List.getElem!_eq_getElem?_getD,List.getElem?_map,List.getElem?_range lt,Option.map_some,Option.getD_some,byte_eq] at this ⊢
@@ -319,7 +319,7 @@ theorem jumps {x : Inputs} {l : Layout} (h : Alone c β) {a f : Nat} {k : Key} {
   have solid : c.constant a (jumpSize c a) 5 = true := (Bool.and_eq_true_iff.mp good).1
   have there : ∀ {p : Nat} {code : List Nat}, c.has p code = true → a ≤ p → p < a+jumpSize c a → ∀ i < code.length, (image c β).memory (p+i) = some (.byte code[i]!) :=
     fun has low high i lt => by
-      obtain ⟨_,near,_⟩ := any_some has
+      obtain ⟨_,near,_⟩ := any_some (Case.has_near (by omega) has)
       exact h.has_there has (h.constant_still solid near low high) lt
   have go : ∀ {p : Nat}, a ≤ p → p+6 = a+jumpSize c a → c.has p [0xff,0x25] = true → c.leads (p+2) = some s → (image c β).memory.number p 2 = some 0x25ff ∧
       ∃ d ∈ (image c β).memory.number (p+2) 4, let q := (p+6+d+if d < 2^31 then 0 else 2^64-2^32) % 2^64
@@ -688,8 +688,7 @@ private theorem field_slot (w : Nat) (fit : CoreLink.Patch.Fit) : c.field base f
       let new := fun i => (c.number (a-i) 1).getD 256
       let register := old 1/8%8
       let load := old 1 % 64/8*8+5 == old 1
-      let store := old 6 == 0x62 && old 5 % 16 == 2 && old 4 % 128 == 0x7d
-      let may := r.offset ≥ 2 && r.addend == -4 && ([41,42,43].contains r.code || r.code == 9 && old 3/8 == 9 && !store)
+      let may := r.offset ≥ 2 && r.addend == -4 && [9,41,42,43].contains r.code
       if may && load && old 2 == 0x8b && new 2 == 0x8d && new 1 == old 1 then
         give (quiet && !c.immobile k && c.stands k target 0 true) (r.offset-2,6)
       else if r.offset ≥ 2 && r.addend == -4 && [9,41].contains r.code && old 2 == 0xff && old 1 == 0x15 && new 2 == 0x67 && new 1 == 0xe8 then
@@ -698,7 +697,8 @@ private theorem field_slot (w : Nat) (fit : CoreLink.Patch.Fit) : c.field base f
         give (c.file.still (a-2) 6 && (c.leads (a-1)).any (c.reaches k ·)) (r.offset-2,6)
       else
         if may && load && r.code != 9 && operandOf (old 2) register == some (new 2,new 1) then
-          let ok := quiet && (c.view.kind == 2 || c.immobile k) && c.stands k (less there 0) 0 true
+          let long := r.code != 41 && old 3/8%2 == 1
+          let ok := quiet && (c.view.kind == 2 || c.immobile k) && (c.stands k (less there 0) 0 true || !long && c.stands k raw 0 true)
           if r.code == 41 then give ok (r.offset-2,6) else
           let prefix_ := if r.code == 42 then old 3/8*8+old 3/4%2 else old 3/8%2*8+old 3/64%2*16+old 3/4%2
           give (ok && r.offset ≥ 3 && new 3 == prefix_) (r.offset-3,7)
@@ -1121,9 +1121,13 @@ theorem changes_jump {gap code p : Nat} {old : Nat → Nat} (which : code ∈ [9
 /-- The prefix of an instruction whose operand moved from the register to memory's place. -/
 def moved (code rex : Nat) : Nat := if code = 43 then rex/8%2*8+rex/64%2*16+rex/4%2 else rex/8*8+rex/4%2
 
+/-- What the number in an operation is: one that fits a relocation 32S, or for an operation on 32 bits either reading. -/
+def operandKind (code rex : Nat) : Nat := if code != 41 && rex/8%2 == 1 then 11 else 0x100000000
+
 theorem changes_operand {gap code p a b : Nat} {old : Nat → Nat} (which : code ∈ [41,42,43]) (direct : (old (p-1) &&& 0xc7 == 5) = true)
     (op : operandOf (old (p-2)) (old (p-1)/8%8) = some (a,b)) : ∃ n : Nat, (changes gap code old p)[n]? = some
-      (if code = 41 then (⟨2,[a,b,0,0,0,0],some (2,11,4),false⟩ : Short.Change) else ⟨3,[moved code (old (p-3)),a,b,0,0,0,0],some (3,11,4),false⟩) := by
+      (if code = 41 then (⟨2,[a,b,0,0,0,0],some (2,operandKind code (old (p-3)),4),false⟩ : Short.Change) else
+        ⟨3,[moved code (old (p-3)),a,b,0,0,0,0],some (3,operandKind code (old (p-3)),4),false⟩) := by
   have wide : (old (p-1) &&& 0xc7 != 5) = false := by simpa [bne] using direct
   unfold operandOf at op
   simp only [List.mem_cons,List.not_mem_nil,or_false] at which
@@ -1131,18 +1135,18 @@ theorem changes_operand {gap code p a b : Nat} {old : Nat → Nat} (which : code
   · rename_i load
     cases op
     refine ⟨1,?_⟩
-    rcases which with rfl | rfl | rfl <;> simp [changes,load,direct,moved]
+    rcases which with rfl | rfl | rfl <;> simp [changes,load,direct,moved,operandKind]
   · rename_i load
     cases op
     refine ⟨0,?_⟩
-    rcases which with rfl | rfl | rfl <;> simp [changes,load,direct,moved]
+    rcases which with rfl | rfl | rfl <;> simp [changes,load,direct,moved,operandKind]
   · split at op <;> cases op
     rename_i one two low
     simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at low
     refine ⟨0,?_⟩
     have three : old (p-2) ≠ 0xff := by omega
     have same : 192+old (p-2)-3+old (p-1)/8%8 = 192+old (p-2)+old (p-1)/8%8-3 := by omega
-    rcases which with rfl | rfl | rfl <;> simp [changes,direct,moved] <;> split
+    rcases which with rfl | rfl | rfl <;> simp [changes,direct,moved,operandKind] <;> split
     all_goals first
       | exact absurd (by assumption) three
       | simp [show old (p-2) ≠ 139 from one,show old (p-2) ≠ 133 from two,low,same]
@@ -1237,12 +1241,9 @@ theorem slot_right (h : Alone c β) (s : Agrees x l β c base file d r width t k
   split at ok
   · -- A load became the address itself.
     rename_i yes
-    simp only [Bool.and_eq_true,Bool.or_eq_true,beq_iff_eq,decide_eq_true_eq] at yes
+    simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at yes
     obtain ⟨⟨⟨⟨⟨⟨two,add⟩,may⟩,load⟩,op⟩,new2⟩,new1⟩ := yes
-    have which : r.code ∈ [9,41,42,43] := by
-      rcases may with m | m
-      · simp at m; simp; omega
-      · simp [m.1.1]
+    have which : r.code ∈ [9,41,42,43] := by simpa using may
     obtain ⟨rfl,fits,still⟩ := whole which
     obtain ⟨yes,rfl⟩ := give_some.mp ok
     simp only [Bool.and_eq_true] at yes
@@ -1333,26 +1334,50 @@ theorem slot_right (h : Alone c β) (s : Agrees x l β c base file d r width t k
       omega
   split at ok
   · rename_i yes
-    simp only [Bool.and_eq_true,Bool.or_eq_true,beq_iff_eq,bne_iff_ne,decide_eq_true_eq] at yes
+    simp only [Bool.and_eq_true,beq_iff_eq,bne_iff_ne,decide_eq_true_eq] at yes
     obtain ⟨⟨⟨⟨⟨two,add⟩,may⟩,load⟩,other⟩,op⟩ := yes
     have which : r.code ∈ [41,42,43] := by
-      rcases may with m | m
-      · simpa using m
-      · exact absurd m.1.1 other
+      have may : r.code = 9 ∨ r.code = 41 ∨ r.code = 42 ∨ r.code = 43 := by simpa using may
+      simp only [List.mem_cons,List.not_mem_nil,or_false]; omega
     obtain ⟨rfl,fits,still⟩ := whole (List.mem_cons_of_mem _ which)
     obtain ⟨n,at_⟩ := changes_operand (gap := gap) which (direct _ (byte_eq d.data _ ▸ byte_small _ _) (beq_iff_eq.mpr load)) op
-    have field : c.file.still (base+r.offset) 4 = true → (c.view.kind == 2 || c.immobile (c.link.key file r.symbol)) = true → c.stands (c.link.key file r.symbol) (less (Case.signed 4 raw) 0) 0 true = true →
-        Means x (running c β) (l.shift β) gap (spot x t kind (r.addend+4)).1 kind size 11 (spot x t kind (r.addend+4)).2 (β+(base+r.offset)) := by
+    have field : c.file.still (base+r.offset) 4 = true → (c.view.kind == 2 || c.immobile (c.link.key file r.symbol)) = true →
+        (c.stands (c.link.key file r.symbol) (less (Case.signed 4 raw) 0) 0 true ||
+          !(r.code != 41 && Elf.bytes d.data (r.offset-3)/8%2 == 1) && c.stands (c.link.key file r.symbol) raw 0 true) = true →
+        Means x (running c β) (l.shift β) gap (spot x t kind (r.addend+4)).1 kind size (operandKind r.code (Elf.bytes d.data (r.offset-3))) (spot x t kind (r.addend+4)).2 (β+(base+r.offset)) := by
       intro quiet fixed stands
       have here := h.raised read (h.still quiet)
-      obtain ⟨w,word,small,same⟩ := s.seen h (less_small _ _) (.inr all) stands
-      rw [drift_fixed h fixed] at same
-      simp only [all] at word same ⊢
-      unfold Means
-      simp only [formula,word]
-      refine holds_signed (number_small image_small here) here (.inr (.inr rfl)) ?_
-      unfold less at same
-      omega
+      have low := number_small image_small here
+      cases long : r.code != 41 && Elf.bytes d.data (r.offset-3)/8%2 == 1 with
+      | true =>
+        have stands : c.stands (c.link.key file r.symbol) (less (Case.signed 4 raw) 0) 0 true = true := by simpa [long] using stands
+        obtain ⟨w,word,small,same⟩ := s.seen h (less_small _ _) (.inr all) stands
+        rw [drift_fixed h fixed] at same
+        rw [show operandKind r.code (Elf.bytes d.data (r.offset-3)) = 11 by unfold operandKind; rw [long]; rfl]
+        simp only [all] at word same ⊢
+        unfold Means
+        simp only [formula,word]
+        refine holds_signed low here (.inr (.inr rfl)) ?_
+        unfold less at same
+        omega
+      | false =>
+        rw [show operandKind r.code (Elf.bytes d.data (r.offset-3)) = 0x100000000 by unfold operandKind; rw [long]; rfl]
+        rcases Bool.or_eq_true_iff.mp stands with stands | stands
+        · obtain ⟨w,word,small,same⟩ := s.seen h (less_small _ _) (.inr all) stands
+          rw [drift_fixed h fixed] at same
+          simp only [all] at word same ⊢
+          unfold Means
+          simp only [formula,word]
+          refine holds_either low here (.inr (.inr rfl)) (.inr ?_)
+          unfold less at same
+          omega
+        · obtain ⟨w,word,small,same⟩ := s.seen h (by omega) (.inr all) (Bool.and_eq_true_iff.mp stands).2
+          rw [drift_fixed h fixed] at same
+          simp only [all] at word same ⊢
+          unfold Means
+          simp only [formula,word]
+          refine holds_either low here (.inr (.inr rfl)) (.inl ?_)
+          omega
     -- The two bytes of the new instruction are the ones that the check saw.
     have pair : ∀ {a b : Nat}, operandOf (Elf.bytes d.data (r.offset-2)) (Elf.bytes d.data (r.offset-1)/8%8) = some (a,b) → a < 256 ∧ b < 256 := by
       intro a b eq
@@ -1371,6 +1396,7 @@ theorem slot_right (h : Alone c β) (s : Agrees x l β c base file d r width t k
       simp only [beq_iff_eq] at one
       obtain ⟨yes,rfl⟩ := give_some.mp ok
       simp only [Bool.and_eq_true] at yes
+      have holds := field yes.1.1 (by simpa using yes.1.2) yes.2
       rw [ite_eq_left one] at at_
       refine ⟨n,_,at_,two,rfl,rfl,fun i lt out => ?_,?_⟩
       · have out := out _ rfl
@@ -1381,12 +1407,13 @@ theorem slot_right (h : Alone c β) (s : Agrees x l β c base file d r width t k
       · intro f hf
         cases hf
         rw [show base+(r.offset-2)+2 = base+r.offset by omega]
-        exact field yes.1.1 (by simpa using yes.1.2) yes.2
+        exact holds
     · rename_i one
       simp only [beq_iff_eq] at one
       obtain ⟨yes,rfl⟩ := give_some.mp ok
       simp only [Bool.and_eq_true,decide_eq_true_eq] at yes
       obtain ⟨⟨yes,three⟩,front⟩ := yes
+      have holds := field yes.1.1 (by simpa using yes.1.2) yes.2
       rw [ite_eq_right one] at at_
       have front : ((c.number (base+r.offset-3) 1).getD 256 == moved r.code (Elf.bytes d.data (r.offset-3))) = true := by
         rw [beq_iff_eq] at front ⊢
@@ -1407,7 +1434,7 @@ theorem slot_right (h : Alone c β) (s : Agrees x l β c base file d r width t k
       · intro f hf
         cases hf
         rw [show base+(r.offset-3)+3 = base+r.offset by omega]
-        exact field yes.1.1 (by simpa using yes.1.2) yes.2
+        exact holds
   · left
     obtain ⟨yes,rfl⟩ := give_some.mp ok
     simp only [Bool.and_eq_true] at yes

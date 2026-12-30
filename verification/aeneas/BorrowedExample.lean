@@ -195,10 +195,10 @@ theorem load : Steps.Loaded lookups (fun _ => True) bald before ⟨8#u64,0x20000
   { slot with info := by decide, offset := by decide, room := by decide, symbol := operand (by decide), wide := rfl, addend := rfl, lead := .inl ⟨rfl,by decide⟩, fits := by decide +kernel }
 theorem general : Steps.GeneralLoaded lookups (fun _ => True) bald before rows 2 ⟨16#u64,0x200000013#u64,(-4)#i64⟩ 19#u32 2#u32 16#usize 0#u64 pair_ ⟨8,[2,4],2^64-4⟩ 0x1218 true :=
   have slot := offset_x _ _ _ .RelaxedTpOff (.inr rfl) (by decide) (by decide)
-  { slot with info := by decide, offset := by decide, room := by decide, symbol := operand (by decide), wide := rfl, kind := rfl, through := .inl ⟨rfl,rfl,imported ..⟩, form := by decide +kernel, start := by decide, inside := by decide, more := by decide, call := ⟨_,rfl,by decide,by decide⟩, fits := by rw [place _ _ _ _ _ _ (by decide)]; decide }
+  { slot with info := by decide, offset := by decide, room := by decide, symbol := operand (by decide), wide := rfl, kind := rfl, through := .inl ⟨rfl,rfl,imported ..⟩, form := by decide +kernel, start := by decide, inside := by decide, ends := by decide, call := ⟨_,rfl,by decide,by decide⟩, fits := by rw [place _ _ _ _ _ _ (by decide)]; decide }
 theorem descriptor : Steps.DescriptorLoaded lookups (fun _ => True) bald before ⟨31#u64,0x200000022#u64,(-4)#i64⟩ 34#u32 2#u32 31#usize 0#u64 number 0x1218 true :=
   have slot := offset_x _ _ _ .RelaxedTpOff (.inr rfl) (by decide) (by decide)
-  { slot with info := by decide, offset := by decide, room := by decide, symbol := operand (by decide), wide := rfl, kind := .inl rfl, named := .inl ⟨_,lent (.inr ⟨rfl,rfl⟩)⟩, through := .inl ⟨rfl,rfl,imported ..⟩, addend := rfl, form := by decide +kernel, start := by decide, more := by decide, fits := by rw [place _ _ _ _ _ _ (by decide)]; decide }
+  { slot with info := by decide, offset := by decide, room := by decide, symbol := operand (by decide), wide := rfl, kind := .inl rfl, named := .inl ⟨_,lent (.inr ⟨rfl,rfl⟩)⟩, through := .inl ⟨rfl,rfl,imported ..⟩, addend := rfl, form := by decide +kernel, start := by decide, fits := by rw [place _ _ _ _ _ _ (by decide)]; decide }
 theorem through : Steps.Through lookups (fun _ => True) bald before ⟨35#u64,0x200000023#u64,0#i64⟩ 35#u32 2#u32 35#usize 0#u64 :=
   { info := by decide, offset := by decide, room := by decide, symbol := operand (by decide), wide := rfl, kind := rfl, gone := .inl rfl, call := by decide }
 

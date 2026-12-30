@@ -36,7 +36,7 @@ theorem word_file (h : Loaded c moves) {a v : Nat} (at_ : c.number a 8 = some v)
 
 theorem has_file (h : Loaded c moves) {a : Nat} {code : List Nat} (ok : c.has a code = true) {i : Nat} (lt : i < code.length) :
     mapped c.bytes (a+i) = some code[i]! := by
-  obtain ⟨p,near,same⟩ := any_some ok
+  obtain ⟨p,near,same⟩ := any_some (Case.has_near (by omega) ok)
   rw [h.byte_file near lt]
   have := congrArg (·[i]!) (beq_iff_eq.mp same)
   simp only [List.getElem!_eq_getElem?_getD,List.getElem?_map,List.getElem?_range lt,Option.map_some,Option.getD_some,byte_eq] at this ⊢

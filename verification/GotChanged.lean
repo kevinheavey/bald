@@ -29,7 +29,7 @@ theorem holds_at {a : Nat} {l : List Nat} (h : Code c a l) {k : Nat} {y : Int} (
 theorem length_four (n : Nat) : (four n).length = 4 := rfl
 
 /-- **A load that became `lea`.** -/
-theorem lea {y : Int} {m : Nat} (code : r.code = 41 ∨ r.code = 42 ∨ r.code = 43) (loads : Loads d r 0x8b m) (is : Code c (base+r.offset-2) ([0x8d,m]++four (CoreLink.Patch.word 4 y)))
+theorem lea {y : Int} {m : Nat} (code : r.code = 9 ∨ r.code = 41 ∨ r.code = 42 ∨ r.code = 43) (loads : Loads d r 0x8b m) (is : Code c (base+r.offset-2) ([0x8d,m]++four (CoreLink.Patch.word 4 y)))
     (small : S < 2^64) (same : y % 2^64 = ((S : Int)+r.addend-(base+r.offset : Nat)) % 2^64) (low : -2^31 ≤ y) (high : y < 2^31)
     (moves : c.immobile (c.link.key file r.symbol) = false) (ok : c.stands (c.link.key file r.symbol) S 0 true = true) :
     c.field base file d r (rule fit) = some (r.offset-2,6) := by
@@ -40,33 +40,6 @@ theorem lea {y : Int} {m : Nat} (code : r.code = 41 ∨ r.code = 42 ∨ r.code =
     unfold Is; rwa [show base+r.offset-1 = base+r.offset-2+1 by omega]
   · have := holds_at is (k := 2) (y := y) (by simp [length_four]) rfl
     rwa [show base+r.offset-2+2 = base+r.offset by omega] at this
-
-/-- The bytes before a legacy field that would make it part of a store of AVX-512, whose last bytes look like a load. -/
-def Store (d : Contribution) (r : Reloc) : Prop :=
-  Relr.Elf.bytes d.data (r.offset-6) = 0x62 ∧ Relr.Elf.bytes d.data (r.offset-5) % 16 = 2 ∧ Relr.Elf.bytes d.data (r.offset-4) % 128 = 0x7d
-
-/-- **The same for a relocation of the old kind.** The claim accepts it behind a REX prefix with W only, as the assembler promises nothing. -/
-theorem lea_legacy {y : Int} {m p : Nat} (code : r.code = 9) (wide : Was d r 3 p ∧ p/8 = 9) (no : ¬Store d r) (loads : Loads d r 0x8b m)
-    (is : Code c (base+r.offset-2) ([0x8d,m]++four (CoreLink.Patch.word 4 y)))
-    (small : S < 2^64) (same : y % 2^64 = ((S : Int)+r.addend-(base+r.offset : Nat)) % 2^64) (low : -2^31 ≤ y) (high : y < 2^31)
-    (moves : c.immobile (c.link.key file r.symbol) = false) (ok : c.stands (c.link.key file r.symbol) S 0 true = true) :
-    c.field base file d r (rule fit) = some (r.offset-2,6) := by
-  obtain ⟨far,addend,⟨w2,w1⟩,form⟩ := loads
-  have back := target_back small same
-  have read := signed_back (w := 4) (by omega) (x := y) low high
-  have n2 : c.number (base+r.offset-2) 1 = some 0x8d := byte_at is (k := 0) rfl
-  have n1 := byte_at is (k := 1) rfl
-  have there := holds_at is (k := 2) (y := y) (by simp [length_four]) rfl
-  rw [show base+r.offset-2+2 = base+r.offset by omega] at there
-  rw [show base+r.offset-2+1 = base+r.offset-1 by omega] at n1
-  obtain ⟨w3,wide⟩ := wide
-  unfold Was at w3 w2 w1
-  have calm : (Relr.Elf.bytes d.data (r.offset-6) == 0x62 && Relr.Elf.bytes d.data (r.offset-5) % 16 == 2 && Relr.Elf.bytes d.data (r.offset-4) % 128 == 0x7d) = false := by
-    rw [Bool.eq_false_iff]
-    simpa only [Store,Bool.and_eq_true,beq_iff_eq,ne_eq,and_assoc] using no
-  unfold Case.field
-  simp only [rule,Rule.whole,there.number,there.still,bind,Option.bind_some,read,back,Bool.true_and,w2,w1,n2,n1,Option.getD_some,form,moves,Bool.not_false,ok,calm]
-  simp [code,addend,far,w3,wide]
 
 /-- **A call that became a direct one**, behind the prefix. -/
 theorem call {y : Int} (code : r.code = 9 ∨ r.code = 41) (far : 2 ≤ r.offset) (addend : r.addend = -4) (was : Was d r 2 0xff ∧ Was d r 1 0x15)
@@ -101,11 +74,11 @@ theorem jump {y : Int} (code : r.code = 9 ∨ r.code = 41) (far : 2 ≤ r.offset
 
 /-- **An operand that became a number**, for an instruction without a prefix that changes. -/
 theorem number {y : Int} {op m op' m' : Nat} (code : r.code = 41) (loads : Loads d r op m) (form : immediate op m = some (op',m'))
-    (is : Code c (base+r.offset-2) ([op',m']++four (CoreLink.Patch.word 4 y))) (same : y % 2^64 = S) (low : -2^31 ≤ y) (high : y < 2^31)
+    (is : Code c (base+r.offset-2) ([op',m']++four (CoreLink.Patch.word 4 y))) (same : y % 2^64 = S) (range : Short r.code 0 y)
     (stays : c.view.kind = 2 ∨ c.immobile (c.link.key file r.symbol) = true) (ok : c.stands (c.link.key file r.symbol) S 0 true = true) :
     c.field base file d r (rule fit) = some (r.offset-2,6) := by
   have far := loads.far
-  have := RelaxMeans.number (c := c) (base := base) (file := file) (fit := fit) (p := 0) (.inl code) loads form ⟨byte_at is (k := 0) rfl,?_⟩ same low high ?_ stays ok
+  have := RelaxMeans.number (c := c) (base := base) (file := file) (fit := fit) (p := 0) (.inl code) loads form ⟨byte_at is (k := 0) rfl,?_⟩ same range ?_ stays ok
   · rwa [ite_eq_left code] at this
   · have := byte_at is (k := 1) rfl
     unfold Is; rwa [show base+r.offset-1 = base+r.offset-2+1 by omega]
@@ -115,9 +88,9 @@ theorem number {y : Int} {op m op' m' : Nat} (code : r.code = 41) (loads : Loads
 /-- **The same behind a prefix** (REX or REX2) with a bit of the register, `p` before. -/
 theorem number_prefixed {y : Int} {op m op' m' p : Nat} (code : r.code = 42 ∨ r.code = 43) (far : 3 ≤ r.offset) (was : Was d r 3 p) (loads : Loads d r op m)
     (form : immediate op m = some (op',m')) (is : Code c (base+r.offset-3) ([moved r.code p,op',m']++four (CoreLink.Patch.word 4 y)))
-    (same : y % 2^64 = S) (low : -2^31 ≤ y) (high : y < 2^31) (stays : c.view.kind = 2 ∨ c.immobile (c.link.key file r.symbol) = true)
+    (same : y % 2^64 = S) (range : Short r.code p y) (stays : c.view.kind = 2 ∨ c.immobile (c.link.key file r.symbol) = true)
     (ok : c.stands (c.link.key file r.symbol) S 0 true = true) : c.field base file d r (rule fit) = some (r.offset-3,7) := by
-  have := RelaxMeans.number (c := c) (base := base) (file := file) (fit := fit) (.inr ⟨code,far,was,byte_at is (k := 0) rfl⟩) loads form ⟨?_,?_⟩ same low high ?_ stays ok
+  have := RelaxMeans.number (c := c) (base := base) (file := file) (fit := fit) (.inr ⟨code,far,was,byte_at is (k := 0) rfl⟩) loads form ⟨?_,?_⟩ same range ?_ stays ok
   · rwa [ite_eq_right (by omega)] at this
   · have := byte_at is (k := 1) rfl
     unfold Is; rwa [show base+r.offset-2 = base+r.offset-3+1 by omega]
@@ -129,7 +102,6 @@ theorem number_prefixed {y : Int} {op m op' m' p : Nat} (code : r.code = 42 ∨ 
 #print axioms number
 #print axioms number_prefixed
 #print axioms lea
-#print axioms lea_legacy
 #print axioms call
 #print axioms jump
 end GotChanged

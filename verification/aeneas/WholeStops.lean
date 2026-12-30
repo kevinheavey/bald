@@ -126,7 +126,7 @@ theorem General.stops {callee : Callee} (h : General look Ready S old rs j r t n
   have form := h.form
   rw [← same_,← flat] at form
   have inside : (given S r t n k w).rela.r_offset.val+12 ≤ (given S r t n k w).src.val.length := by rw [flat,same_]; exact h.inside
-  have more := h.more
+  have ends := h.ends
   exact Apply.general_refused speaks settled.shared h.bound h.wide value at' far h.exec form inside (by change k.val+f.code.length ≤ _; omega) start
 
 theorem Descriptor.stops (h : Descriptor look Ready S old r t n k w f false) (speaks : Apply.Speaks σ) (settled : Apply.Steady S) (zero : S.base = 0#usize) (src : S.src.val = old)
@@ -160,7 +160,7 @@ theorem GeneralLoaded.stops {callee : Callee} {a : Nat} (h : GeneralLoaded look 
   have form := h.form
   rw [← same_,← flat] at form
   have inside : (given S r t n k w).rela.r_offset.val+12 ≤ (given S r t n k w).src.val.length := by rw [flat,same_]; exact h.inside
-  have more := h.more
+  have ends := h.ends
   exact Apply.general_slot_refused speaks h.through h.word h.wide form inside (by change k.val+f.code.length ≤ _; omega) start fun small => Bool.false_ne_true (h.fits.mpr small)
 
 theorem DescriptorLoaded.stops {a : Nat} (h : DescriptorLoaded look Ready S old r t n k w f a false) (speaks : Apply.Speaks σ) (settled : Apply.Whole S) (zero : S.base = 0#usize) (src : S.src.val = old)
