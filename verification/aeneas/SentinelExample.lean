@@ -8,7 +8,7 @@ namespace SentinelExample
 
 #guard ends == some ([1,1] ++ List.replicate 8 255 ++ List.replicate 6 1 ++ List.replicate 8 0 ++ List.replicate 8 1)
 
-theorem between {r out} (run : ended = ok (r,out)) : ∀ i, i < 32 → i < 2 ∨ 10 ≤ i ∧ i < 16 ∨ 24 ≤ i → (bytes out.val).data[i]? = some 1 := by
+private theorem between_all {r out} (run : ended = ok (r,out)) : ∀ i, i < 32 → i < 2 ∨ 10 ≤ i ∧ i < 16 ∨ 24 ≤ i → (bytes out.val).data[i]? = some 1 := by
   intro i lt free
   obtain ⟨edits,edited,all⟩ := SentinelFill.pointers run
   refine (edited.others i fun e mem => ?_).trans ?_
@@ -41,6 +41,9 @@ theorem between {r out} (run : ended = ok (r,out)) : ∀ i, i < 32 → i < 2 ∨
   · clear free
     revert i
     decide +kernel
+
+theorem between {r out} (run : ended = ok (r,out)) : [0,1,10,11,12,13,14,15,24,25,30,31].map (fun i => (bytes out.val).data[i]?) = [0,1,10,11,12,13,14,15,24,25,30,31].map fun _ => some 1 :=
+  List.map_congr_left fun i mem => between_all run i (by revert i; decide) (by revert i; decide)
 
 #print axioms between
 end SentinelExample

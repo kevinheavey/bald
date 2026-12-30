@@ -25,7 +25,7 @@ private theorem width {w : Std.U64} (h : (do let n ← bald_pe_write_plan.OutSec
   obtain rfl : w = 4#u64 := by simpa using this
   rfl
 
-theorem rest_zero {par : bald_par.Par} {r out} (run : filled par = ok (r,out)) :
+private theorem rest_zero_all {par : bald_par.Par} {r out} (run : filled par = ok (r,out)) :
     ∀ i, i < 12 → i < 4 ∨ 8 ≤ i → (bytes out.val).data[i]? = some 0 := by
   intro i lt free
   obtain ⟨edits,edited,all⟩ := TrapFill.trapped run
@@ -44,6 +44,9 @@ theorem rest_zero {par : bald_par.Par} {r out} (run : filled par = ok (r,out)) :
     clear free lt
     revert i
     decide +kernel
+
+theorem rest_zero {par : bald_par.Par} {r out} (run : filled par = ok (r,out)) : [0,1,2,3,8,9,10,11].map (fun i => (bytes out.val).data[i]?) = [0,1,2,3,8,9,10,11].map fun _ => some 0 :=
+  List.map_congr_left fun i mem => rest_zero_all run i (by revert i; decide) (by revert i; decide)
 
 #print axioms rest_zero
 end TrapExample
