@@ -4068,7 +4068,7 @@ So does each import stub, if its cell holds the symbol (`stubs_lead`).
 
 1. The bytes in the file: that nothing but thread-local offsets (proved), hints (proved) and dyld's pointers changes a section after `apply_relocs`.
 2. That the lists of stubs and cells have every name that needs one, once, and selector stubs (`Passes`).
-3. Joining these with the records of streams 141 and 150, for a whole link.
+3. Joining these with the records of streams 141 and 150, for a whole link. What an object has [follows from reading it](macho-link-relocations.md#from-a-section-to-the-claim) (`MachoRelocRead`). Left are what the search for strings asks (`Strings`), what the chosen definitions owe (`Owes`) and what the placements owe (`Parted`).
 
 **Done when** the three stages are proved about Bald, given the addresses and the chosen definitions.
 
