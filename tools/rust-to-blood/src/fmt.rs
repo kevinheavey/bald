@@ -24,6 +24,10 @@ impl Spec {
     pub fn plain_spec() -> Self {
         Spec { flags: DEFAULT, ..Spec::default() }
     }
+    /// `{:#}`.
+    pub fn only_alternate(&self) -> bool {
+        self.flags == DEFAULT | 1 << 23 && self.width.is_none() && self.precision.is_none()
+    }
     fn plain(&self) -> bool {
         self.flags == DEFAULT
     }
@@ -110,10 +114,10 @@ impl<'tcx> TypeFolder<TyCtxt<'tcx>> for Messages<'_, 'tcx> {
         match t.kind() {
             // Their traits are looked up by the types that Rust has.
             ty::FnDef(..) | ty::Closure(..) => t,
+            _ if self.0.is_image(t) => Ty::new_slice(self.0.tcx, self.0.tcx.types.u8),
             _ if self.0.is_message(t) => {
                 Ty::new_imm_ref(self.0.tcx, self.0.tcx.lifetimes.re_erased, self.0.tcx.types.str_)
             }
-            _ if self.0.is_image(t) => Ty::new_slice(self.0.tcx, self.0.tcx.types.u8),
             _ => t.super_fold_with(self),
         }
     }
@@ -508,6 +512,10 @@ impl<'tcx> Cx<'_, 'tcx> {
             return self.show_by_hand(found.unwrap(), x, t, &spec.text(), out, span);
         }
         if kind == "display" {
+            if let Some(text) = self.demangled_text(x, t, spec) {
+                self.push(format!("std.text.push(mut {out}, {text})"));
+                return Ok(());
+            }
             let text = match t.kind() {
                 ty::Str => Some(x.to_owned()),
                 // Rust ignores a width here.

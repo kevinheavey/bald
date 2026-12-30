@@ -1,0 +1,961 @@
+
+// `rustc_demangle` 0.1.28 (MIT, copyright 2014 Alex Crichton), only in packages that call it. It follows the
+// crate's source function by function, so that broken names and very long ones print the same too.
+
+/// A name that `try_demangle` accepts, as `{:#}` prints it.
+pub struct Demangle { shown: str }
+
+/// What reads a v0 name, the part of the name after `_R`, and prints it.
+struct NamePrinter {
+    at: u64,
+    depth: u64,
+    /// 0, or what was wrong: 1 for the syntax, 2 for a name that is too deep.
+    error: u8,
+    /// Whether it prints at all: a name is read once before.
+    shows: bool,
+    out: str,
+    /// How many more bytes it prints before it gives up.
+    left: u64,
+    full: bool,
+    lifetimes: u64,
+}
+
+/// An identifier: the ASCII text and the Punycode that says what goes into it.
+@derive(Copy)
+struct NameIdent { from: u64, to: u64, code: u64, end: u64 }
+
+@derive(Copy)
+struct NamePlace { at: u64, depth: u64 }
+
+pub fn try_demangle(name: str) -> Result<Demangle, ()> {
+    let end = name.len()
+    // ThinLTO adds `.llvm.` and a number to names.
+    if find(name, ".llvm.", 0) is .Some(at) {
+        let hex = true
+        for b in bytes(name)[at + 6..] {
+            hex = hex && (b >= 65 && b <= 70 || b >= 48 && b <= 57 || b == 64)
+        }
+        if hex { end = at }
+    }
+    let s = name[..end]
+    let p = NamePrinter { at: 0, depth: 0, error: 0, shows: true, out: "", left: 1000000, full: false, lifetimes: 0 }
+    let suffix: u64 = 0
+    if legacy_name(s) is .Some((start, elements, after)) {
+        if !is_name_suffix(s, after) { return .Err(()) }
+        NamePrinter.legacy(mut p, s, start, elements)
+        suffix = after
+    } else {
+        let start: u64 = if s.len() > 2 && s.starts_with("_R") {
+            2
+        } else if s.len() > 1 && s.starts_with("R") {
+            1
+        } else if s.len() > 3 && s.starts_with("__R") {
+            3
+        } else {
+            return .Err(())
+        }
+        let sym = bytes(s)[start..]
+        if !(sym[0] >= 65 && sym[0] <= 90) || !is_ascii_name(sym) { return .Err(()) }
+        p.shows = false
+        NamePrinter.path(mut p, sym, false)
+        // The crate that instantiated it.
+        if p.error == 0 && p.at < sym.len() && sym[p.at] >= 65 && sym[p.at] <= 90 {
+            NamePrinter.path(mut p, sym, false)
+        }
+        suffix = start + p.at
+        if p.error != 0 || !is_name_suffix(s, suffix) { return .Err(()) }
+        p.at = 0
+        p.depth = 0
+        p.shows = true
+        NamePrinter.path(mut p, sym, true)
+    }
+    if p.full { std.text.push(mut p.out, "{size limit reached}") }
+    std.text.push(mut p.out, s[suffix..])
+    .Ok(Demangle { shown: p.out })
+}
+
+fn is_ascii_name(b: [u8]) -> bool {
+    for x in b {
+        if x >= 128 { return false }
+    }
+    true
+}
+
+/// LLVM adds words after a dot.
+fn is_name_suffix(s: str, from: u64) -> bool {
+    let b = bytes(s)[from..]
+    if b.len() == 0 { return true }
+    for x in b {
+        if x < 33 || x > 126 { return false }
+    }
+    b[0] == 46
+}
+
+fn is_name_digit(b: u8) -> bool { b >= 48 && b <= 57 }
+
+/// Where the elements of a `_ZN` name start, their number, and where the name ends.
+fn legacy_name(s: str) -> Option<(u64, u64, u64)> {
+    let start: u64 = if s.starts_with("_ZN") {
+        3
+    } else if s.starts_with("ZN") {
+        2
+    } else if s.starts_with("__ZN") {
+        4
+    } else {
+        return .None
+    }
+    let b = bytes(s)
+    if !is_ascii_name(b[start..]) { return .None }
+    let at = start
+    let elements: u64 = 0
+    loop {
+        if at >= b.len() { return .None }
+        if b[at] == 69 { return .Some((start, elements, at + 1)) }
+        if !is_name_digit(b[at]) { return .None }
+        let len: u64 = 0
+        while at < b.len() && is_name_digit(b[at]) {
+            let d = (b[at] - 48).to_u64()
+            if len > (0xFFFF_FFFF_FFFF_FFFF - d) / 10 { return .None }
+            len = len * 10 + d
+            at += 1
+        }
+        if at >= b.len() || len >= b.len() - at { return .None }
+        at += len
+        elements += 1
+    }
+}
+
+fn is_name_hash(b: [u8]) -> bool {
+    if b.len() == 0 || b[0] != 104 { return false }
+    for x in b[1..] {
+        if !(is_name_digit(x) || x >= 97 && x <= 102 || x >= 65 && x <= 70) { return false }
+    }
+    true
+}
+
+/// The character of `$u7e$`, if it is one that is printed.
+fn name_escape(code: str) -> Option<u32> {
+    let b = bytes(code)
+    if b.len() < 2 || b[0] != 117 { return .None }
+    let c: u64 = 0
+    for x in b[1..] {
+        let digit = if is_name_digit(x) { x - 48 } else if x >= 97 && x <= 102 { x - 87 } else { return .None }
+        c = c * 16 + digit.to_u64()
+        if c > 0x10FFFF { return .None }
+    }
+    if c < 32 || c >= 127 && c < 160 { return .None }
+    char_from(c.to_u32())
+}
+
+fn NamePrinter.legacy(mut p: NamePrinter, s: str, start: u64, elements: u64) {
+    let b = bytes(s)
+    let at = start
+    for element in 0..elements {
+        let len: u64 = 0
+        while is_name_digit(b[at]) {
+            len = len * 10 + (b[at] - 48).to_u64()
+            at += 1
+        }
+        let end = at + len
+        if element + 1 == elements && is_name_hash(b[at..end]) { return }
+        if element != 0 { NamePrinter.print(mut p, "::") }
+        if s[at..end].starts_with("_$") { at += 1 }
+        while at < end {
+            if b[at] == 46 {
+                if at + 1 < end && b[at + 1] == 46 {
+                    NamePrinter.print(mut p, "::")
+                    at += 2
+                } else {
+                    NamePrinter.print(mut p, ".")
+                    at += 1
+                }
+            } else if b[at] == 36 {
+                let close = at + 1
+                while close < end && b[close] != 36 { close += 1 }
+                if close == end { break }
+                let code = s[at + 1..close]
+                let plain = match code {
+                    "SP" => "@"
+                    "BP" => "*"
+                    "RF" => "&"
+                    "LT" => "<"
+                    "GT" => ">"
+                    "LP" => "("
+                    "RP" => ")"
+                    "C" => ","
+                    _ => ""
+                }
+                if plain.len() != 0 {
+                    NamePrinter.print(mut p, plain)
+                } else if name_escape(code) is .Some(c) {
+                    NamePrinter.print_char(mut p, c)
+                } else {
+                    break
+                }
+                at = close + 1
+            } else {
+                let next = at
+                while next < end && b[next] != 36 && b[next] != 46 { next += 1 }
+                if next == end { break }
+                NamePrinter.print(mut p, s[at..next])
+                at = next
+            }
+        }
+        NamePrinter.print(mut p, s[at..end])
+        at = end
+    }
+}
+
+/// One piece of the output: the limit falls between two pieces.
+fn NamePrinter.print(mut p: NamePrinter, x: str) {
+    if !p.shows || p.full { return }
+    if x.len() > p.left {
+        p.full = true
+        return
+    }
+    p.left -= x.len()
+    std.text.push(mut p.out, x)
+}
+
+fn NamePrinter.print_bytes(mut p: NamePrinter, x: [u8]) {
+    if !p.shows || p.full { return }
+    if x.len() > p.left {
+        p.full = true
+        return
+    }
+    p.left -= x.len()
+    for b in x { std.text.push_scalar(mut p.out, b.to_u32()) }
+}
+
+fn NamePrinter.print_char(mut p: NamePrinter, c: u32) {
+    if !p.shows || p.full { return }
+    if char_len(c) > p.left {
+        p.full = true
+        return
+    }
+    p.left -= char_len(c)
+    std.text.push_scalar(mut p.out, c)
+}
+
+fn NamePrinter.print_number(mut p: NamePrinter, n: u64) {
+    if p.shows && !p.full { NamePrinter.print(mut p, digits(n, 10, false)) }
+}
+
+fn NamePrinter.print_escaped(mut p: NamePrinter, c: u32, quote: u32) {
+    let text = ""
+    push_escaped(mut text, c, quote)
+    let at: u64 = 0
+    while at < text.len() {
+        let part = std.text.scalar_at(text, at)
+        NamePrinter.print_char(mut p, part)
+        at += char_len(part)
+    }
+}
+
+/// Whether there is no more to read. The functions below then find nothing.
+fn NamePrinter.is_over(p: NamePrinter) -> bool { p.error != 0 || p.full }
+
+fn NamePrinter.fail(mut p: NamePrinter, error: u8) {
+    NamePrinter.print(mut p, if error == 1 { "{invalid syntax}" } else { "{recursion limit reached}" })
+    p.error = error
+}
+
+/// What is read, or `None` after a message: `?` for each thing after the first error.
+fn NamePrinter.got<T>(mut p: NamePrinter, move x: Option<T>) -> Option<T> {
+    if x is .None {
+        if p.error != 0 { NamePrinter.print(mut p, "?") } else { NamePrinter.fail(mut p, 1) }
+    }
+    move x
+}
+
+fn NamePrinter.deeper(mut p: NamePrinter) -> bool {
+    if p.full { return false }
+    if p.error != 0 {
+        NamePrinter.print(mut p, "?")
+        return false
+    }
+    p.depth += 1
+    if p.depth > 500 {
+        NamePrinter.fail(mut p, 2)
+        return false
+    }
+    true
+}
+
+fn NamePrinter.up(mut p: NamePrinter) {
+    if !NamePrinter.is_over(p) { p.depth -= 1 }
+}
+
+fn NamePrinter.eat(mut p: NamePrinter, s: [u8], b: u8) -> bool {
+    if NamePrinter.is_over(p) || p.at >= s.len() || s[p.at] != b { return false }
+    p.at += 1
+    true
+}
+
+fn NamePrinter.next(mut p: NamePrinter, s: [u8]) -> Option<u8> {
+    if NamePrinter.is_over(p) || p.at >= s.len() { return .None }
+    p.at += 1
+    .Some(s[p.at - 1])
+}
+
+/// The hexadecimal digits up to a `_`, from where to where.
+fn NamePrinter.nibbles(mut p: NamePrinter, s: [u8]) -> Option<(u64, u64)> {
+    let start = p.at
+    loop {
+        let .Some(b) = NamePrinter.next(mut p, s) else { return .None }
+        if b == 95 { return .Some((start, p.at - 1)) }
+        if !(is_name_digit(b) || b >= 97 && b <= 102) { return .None }
+    }
+}
+
+fn NamePrinter.digit(mut p: NamePrinter, s: [u8]) -> Option<u64> {
+    if NamePrinter.is_over(p) || p.at >= s.len() || !is_name_digit(s[p.at]) { return .None }
+    p.at += 1
+    .Some((s[p.at - 1] - 48).to_u64())
+}
+
+/// A number in base 62, one less than it is, up to a `_`.
+fn NamePrinter.integer(mut p: NamePrinter, s: [u8]) -> Option<u64> {
+    if NamePrinter.eat(mut p, s, 95) { return .Some(0) }
+    let x: u64 = 0
+    while !NamePrinter.eat(mut p, s, 95) {
+        let .Some(b) = NamePrinter.next(mut p, s) else { return .None }
+        let d = if is_name_digit(b) {
+            b - 48
+        } else if b >= 97 && b <= 122 {
+            b - 87
+        } else if b >= 65 && b <= 90 {
+            b - 29
+        } else {
+            return .None
+        }
+        if x > (0xFFFF_FFFF_FFFF_FFFF - d.to_u64()) / 62 { return .None }
+        x = x * 62 + d.to_u64()
+    }
+    if x == 0xFFFF_FFFF_FFFF_FFFF { .None } else { .Some(x + 1) }
+}
+
+fn NamePrinter.tagged(mut p: NamePrinter, s: [u8], tag: u8) -> Option<u64> {
+    if NamePrinter.is_over(p) { return .None }
+    if !NamePrinter.eat(mut p, s, tag) { return .Some(0) }
+    match NamePrinter.integer(mut p, s) {
+        .Some(x) => if x == 0xFFFF_FFFF_FFFF_FFFF { .None } else { .Some(x + 1) }
+        .None => .None
+    }
+}
+
+fn NamePrinter.ident(mut p: NamePrinter, s: [u8]) -> Option<NameIdent> {
+    let coded = NamePrinter.eat(mut p, s, 117)
+    let .Some(len) = NamePrinter.digit(mut p, s) else { return .None }
+    if len != 0 {
+        while NamePrinter.digit(mut p, s) is .Some(d) {
+            if len > (0xFFFF_FFFF_FFFF_FFFF - d) / 10 { return .None }
+            len = len * 10 + d
+        }
+    }
+    // A `_` keeps the length apart from a name that starts with a digit.
+    let _ = NamePrinter.eat(mut p, s, 95)
+    if len > s.len() - p.at { return .None }
+    let from = p.at
+    p.at += len
+    let end = p.at
+    if !coded { return .Some(NameIdent { from: from, to: end, code: end, end: end }) }
+    let cut = end
+    while cut > from && s[cut - 1] != 95 { cut -= 1 }
+    if cut == end { return .None }
+    .Some(NameIdent { from: from, to: if cut == from { from } else { cut - 1 }, code: cut, end: end })
+}
+
+fn NameIdent.is_empty(name: NameIdent) -> bool { name.from == name.to && name.code == name.end }
+
+/// The characters of a name with Punycode, if there are at most 128.
+fn NameIdent.decoded(name: NameIdent, s: [u8]) -> Option<Vec<u32>> {
+    let out: Vec<u32> = []
+    for b in s[name.from..name.to] { out.push(b.to_u32()) }
+    if out.len() > 128 { return .None }
+    let damp: u64 = 700
+    let bias: u64 = 72
+    let i: u64 = 0
+    let n: u64 = 128
+    let at = name.code
+    while at < name.end {
+        let delta: u64 = 0
+        let w: u64 = 1
+        let k: u64 = 0
+        loop {
+            k += 36
+            let t: u64 = if k <= bias + 1 { 1 } else if k - bias > 26 { 26 } else { k - bias }
+            if at == name.end { return .None }
+            let b = s[at]
+            at += 1
+            let d: u64 = if b >= 97 && b <= 122 {
+                (b - 97).to_u64()
+            } else if is_name_digit(b) {
+                (b - 22).to_u64()
+            } else {
+                return .None
+            }
+            if d != 0 && w > 0xFFFF_FFFF_FFFF_FFFF / d { return .None }
+            if delta > 0xFFFF_FFFF_FFFF_FFFF - d * w { return .None }
+            delta += d * w
+            if d < t { break }
+            if w > 0xFFFF_FFFF_FFFF_FFFF / (36 - t) { return .None }
+            w *= 36 - t
+        }
+        let len = out.len() + 1
+        if i > 0xFFFF_FFFF_FFFF_FFFF - delta { return .None }
+        i += delta
+        if n > 0xFFFF_FFFF_FFFF_FFFF - i / len { return .None }
+        n += i / len
+        i %= len
+        if n > 0x10FFFF || n >= 0xD800 && n < 0xE000 || len > 128 { return .None }
+        insert(mut out, i, n.to_u32())
+        i += 1
+        delta /= damp
+        damp = 2
+        delta += delta / len
+        k = 0
+        while delta > 455 {
+            delta /= 35
+            k += 36
+        }
+        bias = k + 36 * delta / (delta + 38)
+    }
+    .Some(move out)
+}
+
+fn NamePrinter.print_ident(mut p: NamePrinter, s: [u8], name: NameIdent) {
+    if !p.shows || p.full { return }
+    if name.code == name.end {
+        NamePrinter.print_bytes(mut p, s[name.from..name.to])
+        return
+    }
+    if NameIdent.decoded(name, s) is .Some(chars) {
+        for c in chars { NamePrinter.print_char(mut p, c) }
+        return
+    }
+    NamePrinter.print(mut p, "punycode{")
+    if name.from != name.to {
+        NamePrinter.print_bytes(mut p, s[name.from..name.to])
+        NamePrinter.print(mut p, "-")
+    }
+    NamePrinter.print_bytes(mut p, s[name.code..name.end])
+    NamePrinter.print(mut p, "}")
+}
+
+/// Goes to an earlier place that a name refers to, and gives the way back. A name that is only read has
+/// been there before.
+fn NamePrinter.backref(mut p: NamePrinter, s: [u8]) -> Option<NamePlace> {
+    let start = p.at - 1
+    let to = NamePrinter.integer(mut p, s)
+    if to is .Some(i) && i >= start { to = .None }
+    let .Some(i) = NamePrinter.got(mut p, to) else { return .None }
+    if p.depth + 1 > 500 {
+        NamePrinter.fail(mut p, 2)
+        return .None
+    }
+    if !p.shows { return .None }
+    let back = NamePlace { at: p.at, depth: p.depth }
+    p.at = i
+    p.depth += 1
+    .Some(back)
+}
+
+fn NamePrinter.back(mut p: NamePrinter, to: NamePlace) {
+    p.error = 0
+    p.at = to.at
+    p.depth = to.depth
+}
+
+fn NamePrinter.lifetime(mut p: NamePrinter, lt: u64) {
+    if !p.shows { return }
+    NamePrinter.print(mut p, "'")
+    if lt == 0 {
+        NamePrinter.print(mut p, "_")
+    } else if lt > p.lifetimes {
+        NamePrinter.fail(mut p, 1)
+    } else if p.lifetimes - lt < 26 {
+        NamePrinter.print_char(mut p, 97 + (p.lifetimes - lt).to_u32())
+    } else {
+        NamePrinter.print(mut p, "_")
+        NamePrinter.print_number(mut p, p.lifetimes - lt)
+    }
+}
+
+/// `for<'a, 'b> `, and how many lifetimes those are.
+fn NamePrinter.binder(mut p: NamePrinter, s: [u8]) -> Option<u64> {
+    let read = NamePrinter.tagged(mut p, s, 71)
+    let .Some(count) = NamePrinter.got(mut p, read) else { return .None }
+    if !p.shows || count == 0 { return .Some(0) }
+    NamePrinter.print(mut p, "for<")
+    for i in 0..count {
+        if p.full { return .None }
+        if i > 0 { NamePrinter.print(mut p, ", ") }
+        p.lifetimes += 1
+        NamePrinter.lifetime(mut p, 1)
+    }
+    NamePrinter.print(mut p, "> ")
+    .Some(count)
+}
+
+/// What a list has.
+@derive(Copy)
+enum NameItem { Type, Generic, Trait, Constant, Field }
+
+/// The things of a list up to an `E`, and their number.
+fn NamePrinter.list(mut p: NamePrinter, s: [u8], sep: str, item: NameItem) -> u64 {
+    let i: u64 = 0
+    while !NamePrinter.is_over(p) && !NamePrinter.eat(mut p, s, 69) {
+        if i > 0 { NamePrinter.print(mut p, sep) }
+        match item {
+            .Type => NamePrinter.type_(mut p, s)
+            .Generic => NamePrinter.generic(mut p, s)
+            .Trait => NamePrinter.dyn_trait(mut p, s)
+            .Constant => NamePrinter.constant(mut p, s, true)
+            .Field => NamePrinter.field(mut p, s)
+        }
+        i += 1
+    }
+    i
+}
+
+fn NamePrinter.path(mut p: NamePrinter, s: [u8], in_value: bool) {
+    if !NamePrinter.deeper(mut p) { return }
+    let read = NamePrinter.next(mut p, s)
+    let .Some(tag) = NamePrinter.got(mut p, read) else { return }
+    if tag == 67 {
+        let read = NamePrinter.tagged(mut p, s, 115)
+        let .Some(_) = NamePrinter.got(mut p, read) else { return }
+        let read = NamePrinter.ident(mut p, s)
+        let .Some(name) = NamePrinter.got(mut p, read) else { return }
+        NamePrinter.print_ident(mut p, s, name)
+    } else if tag == 78 {
+        let read = NamePrinter.next(mut p, s)
+        if read is .Some(b) && !(b >= 65 && b <= 90 || b >= 97 && b <= 122) { read = .None }
+        let .Some(space) = NamePrinter.got(mut p, read) else { return }
+        NamePrinter.path(mut p, s, in_value)
+        // Something of the name is shown after an error.
+        if p.error != 0 { NamePrinter.print(mut p, "::") }
+        let read = NamePrinter.tagged(mut p, s, 115)
+        let .Some(dis) = NamePrinter.got(mut p, read) else { return }
+        let read = NamePrinter.ident(mut p, s)
+        let .Some(name) = NamePrinter.got(mut p, read) else { return }
+        if space <= 90 {
+            NamePrinter.print(mut p, "::{")
+            if space == 67 {
+                NamePrinter.print(mut p, "closure")
+            } else if space == 83 {
+                NamePrinter.print(mut p, "shim")
+            } else {
+                NamePrinter.print_char(mut p, space.to_u32())
+            }
+            if !NameIdent.is_empty(name) {
+                NamePrinter.print(mut p, ":")
+                NamePrinter.print_ident(mut p, s, name)
+            }
+            NamePrinter.print(mut p, "#")
+            NamePrinter.print_number(mut p, dis)
+            NamePrinter.print(mut p, "}")
+        } else if !NameIdent.is_empty(name) {
+            NamePrinter.print(mut p, "::")
+            NamePrinter.print_ident(mut p, s, name)
+        }
+    } else if tag == 77 || tag == 88 || tag == 89 {
+        if tag != 89 {
+            let read = NamePrinter.tagged(mut p, s, 115)
+            let .Some(_) = NamePrinter.got(mut p, read) else { return }
+            // The place of an `impl` isn't shown.
+            let shows = p.shows
+            p.shows = false
+            NamePrinter.path(mut p, s, false)
+            p.shows = shows
+        }
+        NamePrinter.print(mut p, "<")
+        NamePrinter.type_(mut p, s)
+        if tag != 77 {
+            NamePrinter.print(mut p, " as ")
+            NamePrinter.path(mut p, s, false)
+        }
+        NamePrinter.print(mut p, ">")
+    } else if tag == 73 {
+        NamePrinter.path(mut p, s, in_value)
+        if in_value { NamePrinter.print(mut p, "::") }
+        NamePrinter.print(mut p, "<")
+        let _ = NamePrinter.list(mut p, s, ", ", .Generic)
+        NamePrinter.print(mut p, ">")
+    } else if tag == 66 {
+        if NamePrinter.backref(mut p, s) is .Some(back) {
+            NamePrinter.path(mut p, s, in_value)
+            NamePrinter.back(mut p, back)
+        }
+    } else {
+        NamePrinter.fail(mut p, 1)
+        return
+    }
+    NamePrinter.up(mut p)
+}
+
+fn NamePrinter.generic(mut p: NamePrinter, s: [u8]) {
+    if NamePrinter.eat(mut p, s, 76) {
+        let read = NamePrinter.integer(mut p, s)
+        let .Some(lt) = NamePrinter.got(mut p, read) else { return }
+        NamePrinter.lifetime(mut p, lt)
+    } else if NamePrinter.eat(mut p, s, 75) {
+        NamePrinter.constant(mut p, s, false)
+    } else {
+        NamePrinter.type_(mut p, s)
+    }
+}
+
+fn basic_name(tag: u8) -> str {
+    match tag {
+        98 => "bool"
+        99 => "char"
+        101 => "str"
+        117 => "()"
+        97 => "i8"
+        115 => "i16"
+        108 => "i32"
+        120 => "i64"
+        110 => "i128"
+        105 => "isize"
+        104 => "u8"
+        116 => "u16"
+        109 => "u32"
+        121 => "u64"
+        111 => "u128"
+        106 => "usize"
+        102 => "f32"
+        100 => "f64"
+        122 => "!"
+        112 => "_"
+        118 => "..."
+        _ => ""
+    }
+}
+
+fn NamePrinter.type_(mut p: NamePrinter, s: [u8]) {
+    if NamePrinter.eat(mut p, s, 119) { NamePrinter.print(mut p, "#[splat] ") }
+    let read = NamePrinter.next(mut p, s)
+    let .Some(tag) = NamePrinter.got(mut p, read) else { return }
+    let basic = basic_name(tag)
+    if basic.len() != 0 {
+        NamePrinter.print(mut p, basic)
+        return
+    }
+    if !NamePrinter.deeper(mut p) { return }
+    if tag == 82 || tag == 81 {
+        NamePrinter.print(mut p, "&")
+        if NamePrinter.eat(mut p, s, 76) {
+            let read = NamePrinter.integer(mut p, s)
+            let .Some(lt) = NamePrinter.got(mut p, read) else { return }
+            if lt != 0 {
+                NamePrinter.lifetime(mut p, lt)
+                NamePrinter.print(mut p, " ")
+            }
+        }
+        if tag != 82 { NamePrinter.print(mut p, "mut ") }
+        NamePrinter.type_(mut p, s)
+    } else if tag == 80 || tag == 79 {
+        NamePrinter.print(mut p, "*")
+        NamePrinter.print(mut p, if tag != 80 { "mut " } else { "const " })
+        NamePrinter.type_(mut p, s)
+    } else if tag == 65 || tag == 83 {
+        NamePrinter.print(mut p, "[")
+        NamePrinter.type_(mut p, s)
+        if tag == 65 {
+            NamePrinter.print(mut p, "; ")
+            NamePrinter.constant(mut p, s, true)
+        }
+        NamePrinter.print(mut p, "]")
+    } else if tag == 84 {
+        NamePrinter.print(mut p, "(")
+        let count = NamePrinter.list(mut p, s, ", ", .Type)
+        if count == 1 { NamePrinter.print(mut p, ",") }
+        NamePrinter.print(mut p, ")")
+    } else if tag == 70 {
+        if NamePrinter.binder(mut p, s) is .Some(count) {
+            NamePrinter.function(mut p, s)
+            p.lifetimes -= count
+        }
+    } else if tag == 68 {
+        NamePrinter.print(mut p, "dyn ")
+        if NamePrinter.binder(mut p, s) is .Some(count) {
+            let _ = NamePrinter.list(mut p, s, " + ", .Trait)
+            p.lifetimes -= count
+        }
+        if !NamePrinter.eat(mut p, s, 76) {
+            NamePrinter.fail(mut p, 1)
+            return
+        }
+        let read = NamePrinter.integer(mut p, s)
+        let .Some(lt) = NamePrinter.got(mut p, read) else { return }
+        if lt != 0 {
+            NamePrinter.print(mut p, " + ")
+            NamePrinter.lifetime(mut p, lt)
+        }
+    } else if tag == 66 {
+        if NamePrinter.backref(mut p, s) is .Some(back) {
+            NamePrinter.type_(mut p, s)
+            NamePrinter.back(mut p, back)
+        }
+    } else if tag == 87 {
+        NamePrinter.type_(mut p, s)
+        NamePrinter.print(mut p, " is ")
+        NamePrinter.pattern(mut p, s)
+    } else {
+        // The tag is one of a path.
+        p.at -= 1
+        NamePrinter.path(mut p, s, false)
+    }
+    NamePrinter.up(mut p)
+}
+
+fn NamePrinter.function(mut p: NamePrinter, s: [u8]) {
+    let is_unsafe = NamePrinter.eat(mut p, s, 85)
+    let abi: Option<NameIdent> = .None
+    let is_c = false
+    if NamePrinter.eat(mut p, s, 75) {
+        if NamePrinter.eat(mut p, s, 67) {
+            is_c = true
+        } else {
+            let read = NamePrinter.ident(mut p, s)
+            let .Some(name) = NamePrinter.got(mut p, read) else { return }
+            if name.from == name.to || name.code != name.end {
+                NamePrinter.fail(mut p, 1)
+                return
+            }
+            abi = .Some(name)
+        }
+    }
+    if is_unsafe { NamePrinter.print(mut p, "unsafe ") }
+    if is_c || abi is .Some(_) { NamePrinter.print(mut p, "extern \"") }
+    if is_c { NamePrinter.print(mut p, "C") }
+    if abi is .Some(name) {
+        // A `_` stands for a `-`.
+        let from = name.from
+        for at in name.from..name.to {
+            if s[at] == 95 {
+                NamePrinter.print_bytes(mut p, s[from..at])
+                NamePrinter.print(mut p, "-")
+                from = at + 1
+            }
+        }
+        NamePrinter.print_bytes(mut p, s[from..name.to])
+    }
+    if is_c || abi is .Some(_) { NamePrinter.print(mut p, "\" ") }
+    NamePrinter.print(mut p, "fn(")
+    let _ = NamePrinter.list(mut p, s, ", ", .Type)
+    NamePrinter.print(mut p, ")")
+    if !NamePrinter.eat(mut p, s, 117) {
+        NamePrinter.print(mut p, " -> ")
+        NamePrinter.type_(mut p, s)
+    }
+}
+
+/// A path whose `<` may still be open, for the associated types after it.
+fn NamePrinter.open_path(mut p: NamePrinter, s: [u8]) -> bool {
+    if NamePrinter.eat(mut p, s, 66) {
+        let .Some(back) = NamePrinter.backref(mut p, s) else { return false }
+        let open = NamePrinter.open_path(mut p, s)
+        NamePrinter.back(mut p, back)
+        return open
+    }
+    if NamePrinter.eat(mut p, s, 73) {
+        NamePrinter.path(mut p, s, false)
+        NamePrinter.print(mut p, "<")
+        let _ = NamePrinter.list(mut p, s, ", ", .Generic)
+        return true
+    }
+    NamePrinter.path(mut p, s, false)
+    false
+}
+
+fn NamePrinter.dyn_trait(mut p: NamePrinter, s: [u8]) {
+    let open = NamePrinter.open_path(mut p, s)
+    while NamePrinter.eat(mut p, s, 112) {
+        NamePrinter.print(mut p, if open { ", " } else { "<" })
+        open = true
+        let read = NamePrinter.ident(mut p, s)
+        let .Some(name) = NamePrinter.got(mut p, read) else { return }
+        NamePrinter.print_ident(mut p, s, name)
+        NamePrinter.print(mut p, " = ")
+        if NamePrinter.eat(mut p, s, 75) {
+            NamePrinter.constant(mut p, s, false)
+        } else {
+            NamePrinter.type_(mut p, s)
+        }
+    }
+    if open { NamePrinter.print(mut p, ">") }
+}
+
+fn NamePrinter.pattern(mut p: NamePrinter, s: [u8]) {
+    let read = NamePrinter.next(mut p, s)
+    let .Some(tag) = NamePrinter.got(mut p, read) else { return }
+    if tag == 82 {
+        NamePrinter.constant(mut p, s, false)
+        NamePrinter.print(mut p, "..=")
+        NamePrinter.constant(mut p, s, false)
+    } else if tag == 79 {
+        if !NamePrinter.deeper(mut p) { return }
+        NamePrinter.pattern(mut p, s)
+        while !NamePrinter.eat(mut p, s, 69) {
+            if NamePrinter.is_over(p) {
+                NamePrinter.fail(mut p, 1)
+                return
+            }
+            NamePrinter.print(mut p, " | ")
+            NamePrinter.pattern(mut p, s)
+        }
+        NamePrinter.up(mut p)
+    } else if tag == 78 {
+        NamePrinter.print(mut p, "!null")
+    } else {
+        NamePrinter.fail(mut p, 1)
+    }
+}
+
+/// The number that the hexadecimal digits say, if it has at most 64 bits.
+fn name_number(s: [u8]) -> Option<u64> {
+    let v: u64 = 0
+    for b in s {
+        if v >= 0x1000_0000_0000_0000 { return .None }
+        v = v * 16 + (if is_name_digit(b) { b - 48 } else { b - 87 }).to_u64()
+    }
+    .Some(v)
+}
+
+fn NamePrinter.field(mut p: NamePrinter, s: [u8]) {
+    let read = NamePrinter.tagged(mut p, s, 115)
+    let .Some(_) = NamePrinter.got(mut p, read) else { return }
+    let read = NamePrinter.ident(mut p, s)
+    let .Some(name) = NamePrinter.got(mut p, read) else { return }
+    NamePrinter.print_ident(mut p, s, name)
+    NamePrinter.print(mut p, ": ")
+    NamePrinter.constant(mut p, s, true)
+}
+
+fn NamePrinter.constant(mut p: NamePrinter, s: [u8], in_value: bool) {
+    let read = NamePrinter.next(mut p, s)
+    let .Some(tag) = NamePrinter.got(mut p, read) else { return }
+    if !NamePrinter.deeper(mut p) { return }
+    // Other values than these are in braces, except inside of one.
+    let text = tag == 82 && NamePrinter.eat(mut p, s, 101)
+    let braced = !in_value && !text
+        && (tag == 101 || tag == 82 || tag == 81 || tag == 65 || tag == 84 || tag == 86)
+    if braced { NamePrinter.print(mut p, "{") }
+    if tag == 112 {
+        NamePrinter.print(mut p, "_")
+    } else if tag == 104 || tag == 116 || tag == 109 || tag == 121 || tag == 111 || tag == 106 {
+        NamePrinter.uint(mut p, s)
+    } else if tag == 97 || tag == 115 || tag == 108 || tag == 120 || tag == 110 || tag == 105 {
+        if NamePrinter.eat(mut p, s, 110) { NamePrinter.print(mut p, "-") }
+        NamePrinter.uint(mut p, s)
+    } else if tag == 98 {
+        let read = NamePrinter.nibbles(mut p, s)
+        let .Some((from, to)) = NamePrinter.got(mut p, read) else { return }
+        let v = name_number(s[from..to])
+        if v == .Some(0) {
+            NamePrinter.print(mut p, "false")
+        } else if v == .Some(1) {
+            NamePrinter.print(mut p, "true")
+        } else {
+            NamePrinter.fail(mut p, 1)
+            return
+        }
+    } else if tag == 99 {
+        let read = NamePrinter.nibbles(mut p, s)
+        let .Some((from, to)) = NamePrinter.got(mut p, read) else { return }
+        let v = name_number(s[from..to])
+        let c: Option<u32> = if v is .Some(v) && v <= 0x10FFFF { char_from(v.to_u32()) } else { .None }
+        if c is .Some(c) {
+            NamePrinter.print(mut p, "'")
+            NamePrinter.print_escaped(mut p, c, 39)
+            NamePrinter.print(mut p, "'")
+        } else {
+            NamePrinter.fail(mut p, 1)
+            return
+        }
+    } else if tag == 101 || text {
+        if !text { NamePrinter.print(mut p, "*") }
+        NamePrinter.literal(mut p, s)
+    } else if tag == 82 || tag == 81 {
+        NamePrinter.print(mut p, "&")
+        if tag != 82 { NamePrinter.print(mut p, "mut ") }
+        NamePrinter.constant(mut p, s, true)
+    } else if tag == 65 {
+        NamePrinter.print(mut p, "[")
+        let _ = NamePrinter.list(mut p, s, ", ", .Constant)
+        NamePrinter.print(mut p, "]")
+    } else if tag == 84 {
+        NamePrinter.print(mut p, "(")
+        let count = NamePrinter.list(mut p, s, ", ", .Constant)
+        if count == 1 { NamePrinter.print(mut p, ",") }
+        NamePrinter.print(mut p, ")")
+    } else if tag == 86 {
+        NamePrinter.path(mut p, s, true)
+        let read = NamePrinter.next(mut p, s)
+        let .Some(kind) = NamePrinter.got(mut p, read) else { return }
+        if kind == 84 {
+            NamePrinter.print(mut p, "(")
+            let _ = NamePrinter.list(mut p, s, ", ", .Constant)
+            NamePrinter.print(mut p, ")")
+        } else if kind == 83 {
+            NamePrinter.print(mut p, " { ")
+            let _ = NamePrinter.list(mut p, s, ", ", .Field)
+            NamePrinter.print(mut p, " }")
+        } else if kind != 85 {
+            NamePrinter.fail(mut p, 1)
+            return
+        }
+    } else if tag == 66 {
+        if NamePrinter.backref(mut p, s) is .Some(back) {
+            NamePrinter.constant(mut p, s, in_value)
+            NamePrinter.back(mut p, back)
+        }
+    } else {
+        NamePrinter.fail(mut p, 1)
+        return
+    }
+    if braced { NamePrinter.print(mut p, "}") }
+    NamePrinter.up(mut p)
+}
+
+fn NamePrinter.uint(mut p: NamePrinter, s: [u8]) {
+    let read = NamePrinter.nibbles(mut p, s)
+    let .Some((from, to)) = NamePrinter.got(mut p, read) else { return }
+    if name_number(s[from..to]) is .Some(v) {
+        NamePrinter.print_number(mut p, v)
+    } else {
+        NamePrinter.print(mut p, "0x")
+        NamePrinter.print_bytes(mut p, s[from..to])
+    }
+}
+
+fn NamePrinter.literal(mut p: NamePrinter, s: [u8]) {
+    let read = NamePrinter.nibbles(mut p, s)
+    let .Some((from, to)) = NamePrinter.got(mut p, read) else { return }
+    let text: Vec<u8> = []
+    let at = from
+    while at + 1 < to {
+        let high = name_number(s[at..at + 1]).unwrap_or(0)
+        text.push((high * 16 + name_number(s[at + 1..at + 2]).unwrap_or(0)).to_u8())
+        at += 2
+    }
+    let decoded = from_utf8(text)
+    if (to - from) % 2 != 0 || decoded is .Err(_) {
+        NamePrinter.fail(mut p, 1)
+        return
+    }
+    if !p.shows { return }
+    NamePrinter.print(mut p, "\"")
+    if decoded is .Ok(chars) {
+        let at: u64 = 0
+        while at < chars.len() && !p.full {
+            let c = std.text.scalar_at(chars, at)
+            NamePrinter.print_escaped(mut p, c, 34)
+            at += char_len(c)
+        }
+    }
+    NamePrinter.print(mut p, "\"")
+}

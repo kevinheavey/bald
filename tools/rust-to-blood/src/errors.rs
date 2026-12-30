@@ -25,6 +25,11 @@ impl<'tcx> Tr<'tcx> {
             if list.principal_def_id().is_some_and(|id| self.path(id) == "std::error::Error"))
     }
 
+    /// Whether it holds a reference that Blood would tie the error to.
+    fn holds_other_view(&self, t: Ty<'tcx>) -> bool {
+        self.holds_view(t) && !self.only_owns_text(t)
+    }
+
     /// The enum of the types that errors in this package hold.
     pub fn cause(&mut self) -> String {
         if self.cause_name.is_empty() {
@@ -46,7 +51,7 @@ impl<'tcx> Tr<'tcx> {
             Some((known, _)) if *known != shown => {
                 return no(span, format!("telling `{t}` from another type in an error"));
             }
-            _ => self.causes.insert(name.clone(), (shown, !self.holds_view(t))),
+            _ => self.causes.insert(name.clone(), (shown, !self.holds_other_view(t))),
         };
         Ok(name)
     }
@@ -95,7 +100,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         let x = self.hold(x.trim_start_matches("move "), t, "cause", span)?;
         let text = self.temp("text", "str", "\"\"");
         self.show_plain("display", &x, t, &text, span)?;
-        if self.tr.holds_view(t) {
+        if self.tr.holds_other_view(t) {
             return Ok((format!("move {text}"), format!("{cause}.{variant}")));
         }
         Ok((format!("move {text}"), format!("{cause}.{variant}({})", self.passed(&x, t))))
@@ -356,7 +361,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             (kind.to_owned(), "x.text", kind.to_lowercase())
         } else {
             let variant = self.tr.cause_variant(t, span)?;
-            if self.tr.holds_view(t) {
+            if self.tr.holds_other_view(t) {
                 if method != "is" {
                     return no(span, format!("reading an error that holds a reference: `{t}`"));
                 }

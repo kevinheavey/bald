@@ -8,7 +8,7 @@ use crate::exprs::{Cx, Var, atom};
 use crate::once::words;
 use crate::tr::{R, Tr, no, unsuffixed};
 use rustc_hir::def_id::DefId;
-use rustc_middle::thir::{ExprId, ExprKind};
+use rustc_middle::thir::{ExprId, ExprKind, Pat, PatKind, Thir};
 use rustc_middle::ty::{self, Ty};
 use rustc_span::Span;
 
@@ -31,7 +31,49 @@ const WRITES: [&str; 6] = [
     "Write::write_fmt",
 ];
 
+/// A map that writes to its file. All functions that make one are refused, so no program has a value of it.
+const CHANGING: &str = "memmap2::MmapMut";
+
+fn unbound(pat: &mut Pat<'_>) {
+    match &mut pat.kind {
+        PatKind::Binding { subpattern: None, .. } => pat.kind = PatKind::Wild,
+        PatKind::Deref { subpattern, .. } => unbound(subpattern),
+        PatKind::Variant { subpatterns, .. } | PatKind::Leaf { subpatterns } => {
+            subpatterns.iter_mut().for_each(|sub| unbound(&mut sub.pattern));
+        }
+        _ => {}
+    }
+}
+
 impl<'tcx> Tr<'tcx> {
+    /// Ends each arm of a `match` that has such a map, as it can't run.
+    pub fn without_unmade(&self, thir: &mut Thir<'tcx>) {
+        let tcx = self.tcx;
+        for arm in thir.arms.indices() {
+            let mut found = false;
+            thir.arms[arm].pattern.walk_always(|p| {
+                let of = p.ty.peel_refs();
+                found |= matches!(p.kind, PatKind::Binding { .. })
+                    && matches!(of.kind(), ty::Adt(def, _) if self.path(def.did()) == CHANGING);
+            });
+            let Some(panic) = tcx.lang_items().panic_fn().filter(|_| found) else { continue };
+            let old = &thir.exprs[thir.arms[arm].body];
+            let (t, span, temp_scope_id) = (old.ty, old.span, old.temp_scope_id);
+            let mut add = |kind, ty| thir.exprs.push(rustc_middle::thir::Expr { kind, ty, temp_scope_id, span });
+            let none: ty::GenericArgsRef<'tcx> = ty::List::empty();
+            let panic = Ty::new_fn_def(tcx, panic, ty::Binder::dummy(none));
+            let fun = add(ExprKind::ZstLiteral { user_ty: None }, panic);
+            let text = rustc_span::Symbol::intern("a map that nothing makes");
+            let lit = rustc_span::respan(span, rustc_ast::LitKind::Str(text, rustc_ast::StrStyle::Cooked));
+            let text = add(ExprKind::Literal { lit, neg: false }, Ty::new_static_str(tcx));
+            let call = ExprKind::Call { ty: panic, fun, args: Box::new([text]), from_hir_call: true, fn_span: span };
+            let source = add(call, tcx.types.never);
+            let body = add(ExprKind::NeverToAny { source }, t);
+            thir.arms[arm].body = body;
+            unbound(&mut thir.arms[arm].pattern);
+        }
+    }
+
     pub fn is_map(&self, t: Ty<'tcx>) -> bool {
         matches!(t.kind(), ty::Adt(def, _) if self.path(def.did()) == "memmap2::Mmap")
     }
@@ -46,6 +88,7 @@ impl<'tcx> Tr<'tcx> {
         Some(match path {
             "memmap2::Mmap" => "Vec<u8>",
             "memmap2::MmapOptions" => "rs.MapOptions",
+            CHANGING => "rs.ChangingMap",
             _ if self.is_shared_map(t) => "rs.SharedMap",
             _ => return None,
         })

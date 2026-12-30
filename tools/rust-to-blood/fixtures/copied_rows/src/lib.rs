@@ -266,3 +266,117 @@ fn order_of_floats() {
     assert_eq!(bits, [0x7fc0_0000, 0x7f80_0000, 0x3fc0_0000, 0, 0x8000_0000, 0xbfc0_0000, 0xff80_0000, 0xffc0_0000]);
     assert!((-0.0f64).abs().to_bits() == 0 && (-2.5f32).abs() == 2.5);
 }
+
+/// Ordered by hand, the largest first.
+#[derive(Clone, Copy)]
+struct Place(i64, usize);
+
+impl PartialEq for Place {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == std::cmp::Ordering::Equal
+    }
+}
+impl Eq for Place {}
+impl PartialOrd for Place {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+impl Ord for Place {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        other.0.cmp(&self.0).then(self.1.cmp(&other.1))
+    }
+}
+
+#[test]
+fn a_tree_with_an_order_of_its_own() {
+    let mut set: std::collections::BTreeSet<Place> = [Place(1, 2), Place(5, 0), Place(1, 1)].into_iter().collect();
+    assert!(set.insert(Place(3, 3)) && !set.insert(Place(5, 0)) && set.remove(&Place(1, 1)));
+    let mut seen = Vec::new();
+    while let Some(place) = set.pop_first() {
+        seen.push((place.0, place.1));
+    }
+    assert_eq!(seen, [(5, 0), (3, 3), (1, 2)]);
+}
+
+struct Link {
+    src: usize,
+    at: (usize, usize),
+}
+
+impl Link {
+    fn at(&mut self, chain: usize) -> &mut usize {
+        if self.src == chain { &mut self.at.0 } else { &mut self.at.1 }
+    }
+}
+
+#[test]
+fn one_of_two_numbers() {
+    let mut links = vec![Link { src: 1, at: (10, 20) }, Link { src: 2, at: (30, 40) }];
+    let mut i = 0;
+    *links[i].at(1) = 11;
+    *links[i].at(7) += 5;
+    i += 1;
+    let old = *links[i].at(7);
+    *links[i].at(2) += old + i;
+    assert_eq!((links[0].at, links[1].at), ((11, 25), (71, 40)));
+}
+
+#[test]
+fn many_cells() {
+    use std::cell::Cell;
+    let cells: [Cell<Option<f64>>; 20] = [const { Cell::new(None) }; 20];
+    cells[3].set(Some(2.5));
+    assert!(cells.iter().filter(|c| c.get().is_some()).count() == 1 && cells[3].get().is_some_and(|x| x == 2.5));
+    let odd = f64::from_bits(0xfff8_0000_0000_1234);
+    assert!(odd.is_nan() && odd.to_bits() == 0xfff8_0000_0000_1234 && f32::from_bits(0x4020_0000) == 2.5);
+}
+
+fn doubled(xs: &mut [u32]) {
+    xs.iter_mut().for_each(|x| *x *= 2);
+}
+fn reversed(xs: &mut [u32]) {
+    xs.reverse();
+}
+
+#[test]
+fn one_of_two_functions() {
+    for (kind, seen) in [(0, [2, 4, 6, 8, 10]), (1, [2, 1, 4, 3, 5]), (2, [1, 2, 3, 4, 5])] {
+        let mut xs = [1, 2, 3, 4, 5];
+        let run = match kind {
+            0 => doubled,
+            1 => reversed,
+            _ => {
+                assert_eq!(xs, seen);
+                continue;
+            }
+        };
+        xs.chunks_mut(2).for_each(run);
+        assert_eq!(xs, seen);
+        run(&mut xs[..0]);
+    }
+}
+
+fn joined(first: &[u8], second: &[u8]) -> Vec<u8> {
+    [first, second].concat()
+}
+
+#[test]
+fn literals_of_two_lengths() {
+    for dot in [false, true] {
+        let text = joined(if dot { b"." } else { b"" }, if dot { b"ab" } else { b"cde" });
+        assert_eq!(text, if dot { b".ab" } else { b"cde" });
+    }
+}
+
+#[test]
+fn least_and_greatest_that_move() {
+    let words = ["pear", "fig", "apple", "kiwi", "nut"];
+    let owned = || words.iter().map(|w| (w.len(), w.to_string()));
+    assert_eq!(owned().max(), Some((5, "apple".to_owned())));
+    assert_eq!(owned().filter(|w| w.0 < 5).min(), Some((3, "fig".to_owned())));
+    assert_eq!(owned().min_by_key(|w| w.0).unwrap().1, "fig");
+    assert_eq!(owned().filter(|w| w.0 < 5).max_by_key(|(n, _)| *n).unwrap().1, "kiwi");
+    assert_eq!(owned().max_by(|a, b| b.1.cmp(&a.1)).unwrap().1, "apple");
+    assert_eq!(owned().skip(5).min(), None);
+}

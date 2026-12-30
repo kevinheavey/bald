@@ -97,7 +97,7 @@ impl<'tcx> Tr<'tcx> {
         Ok(Some(match name {
             "BTreeMap" | "BTreeSet" => {
                 let array = self.is_array_key(first);
-                if !array && !self.has_order(first) {
+                if !array && !self.has_order(first) && !self.own_order(first, span)? {
                     return no(span, format!("a tree ordered by `{first}`"));
                 }
                 if self.changes(t) {
@@ -128,7 +128,7 @@ impl<'tcx> Tr<'tcx> {
                     None => self.ty(first, span)?,
                 };
                 let by_text = name == "HashSet" && self.text_key(first).is_some();
-                if !by_text && !hashed && !self.has_hash(first, span)? {
+                if !by_text && !hashed && !self.has_hash(first, span)? && !self.own_hash(first, span)? {
                     return no(span, format!("a hash table of `{first}`"));
                 }
                 if by_text {
@@ -1093,6 +1093,14 @@ impl<'tcx> Cx<'_, 'tcx> {
         self.found(tree, map, key, value, maybe, span)
     }
 
+    /// The key and the value that a hash table has for a key.
+    pub fn pair_at(&mut self, map: &str, key: &str, t: Ty<'tcx>, span: Span) -> R<String> {
+        let shown = self.tr.ty(t, span)?;
+        let at = self.temp("at", "Option<u64>", &format!("std.Map.index_of_opt({map}, {key})"));
+        let pair = format!("(std.Map.keys_view({map})[i], std.Map.values_view({map})[i])");
+        Ok(self.temp("found", &shown, &format!("match {at} {{\n.Some(i) => .Some({pair})\n.None => .None\n}}")))
+    }
+
     /// Calls on collections.
     pub fn collection_call(&mut self, name: &str, args: &[ExprId], t: Ty<'tcx>, span: Span) -> R<Option<String>> {
         if name == "Iterator::next"
@@ -1106,6 +1114,9 @@ impl<'tcx> Cx<'_, 'tcx> {
             };
             let call = self.range_text(&range, "_first", span)?;
             return self.first_found(&format!("{call})"), item, t, span).map(Some);
+        }
+        if let Some(text) = self.raw_lookup(name, args, t, span)? {
+            return Ok(Some(text));
         }
         if let Some(text) = self.put_over(name, args, span)? {
             return Ok(Some(text));
@@ -1174,6 +1185,10 @@ impl<'tcx> Cx<'_, 'tcx> {
             ("is_disjoint", "HashSet") if !by_text => {
                 let a = self.operands(args, |cx, _, e| cx.place(e))?;
                 format!("std.Set.is_disjoint({}, {})", a[0], a[1])
+            }
+            ("get_key_value", "HashMap") => {
+                let a = read(self, true)?;
+                self.pair_at(&a[0], &a[1], t, span)?
             }
             ("clear", _) => {
                 let place = self.mut_place(first)?;

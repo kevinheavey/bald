@@ -250,6 +250,15 @@ impl<'tcx> Tr<'tcx> {
         })
     }
 
+    /// Whether such fields are the only references in a struct.
+    pub fn only_owns_text(&self, t: Ty<'tcx>) -> bool {
+        matches!(t.kind(), ty::Adt(def, args) if def.did().is_local() && def.is_struct()
+        && def.all_fields().all(|f| {
+            let t = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+            self.owned_text(*def, f) || !t.is_ref() && !self.holds_view(t)
+        }))
+    }
+
     /// Whether there is such a field in a value of this type.
     pub fn owns_text(&self, t: Ty<'tcx>) -> bool {
         match t.kind() {

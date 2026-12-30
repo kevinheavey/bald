@@ -1112,7 +1112,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         };
         let given = match &size {
             _ if lone && lo.is_empty() => base,
-            Some(size) => format!("{base}[..rs.min_u64({count} * {size}, {base}.len())]"),
+            Some(size) => {
+                let end = self.temp("end", "u64", &format!("rs.min_u64({count} * {size}, {base}.len())"));
+                format!("{base}[..{end}]")
+            }
             None if lo.is_empty() || lo == "0" => format!("{base}[..{count}]"),
             None => format!("{base}[{lo}..{lo} + {count}]"),
         };

@@ -12,6 +12,7 @@ bald-archive-extract
 bald-archive-providers
 bald-args-brackets
 bald-args-build-id
+bald-args-diagnostics
 bald-args-elf-formats
 bald-args-exports
 bald-args-gnu-clusters
@@ -40,17 +41,20 @@ bald-binary-write
 bald-bitcode-blob
 bald-build-runtime
 bald-bumpalloc-classes
+bald-byte-search
 bald-c2
 bald-cache-metadata-types
 bald-cache-output-identity
 bald-cache-output-metadata
 bald-cache-session-config
 bald-call-graph-chain
+bald-call-graph-sort
 bald-call-graph-types
 bald-chroot
 bald-code-addresses
 bald-code-rewrite
 bald-codeview-incremental
+bald-codeview-type-stream
 bald-codeview-types
 bald-coff
 bald-coff-archive
@@ -60,6 +64,7 @@ bald-coff-directives
 bald-coff-index
 bald-coff-types
 bald-ctf-validate
+bald-demangle
 bald-driver-option-bounds
 bald-driver-options
 bald-driver-options-trie
@@ -271,6 +276,7 @@ bald-macho-incr-thunks
 bald-macho-incr-weak-stubs
 bald-macho-incremental-fits
 bald-macho-indirect-slots
+bald-macho-init-offsets
 bald-macho-known-addresses
 bald-macho-lib
 bald-macho-link-util
@@ -285,6 +291,7 @@ bald-macho-rel
 bald-macho-rel-strtab
 bald-macho-rel-symbols
 bald-macho-reloc-field
+bald-macho-reloc-target
 bald-macho-section-merge
 bald-macho-section-name
 bald-macho-section-renames
@@ -332,6 +339,7 @@ bald-parallel-reads
 bald-patch-ledger
 bald-pauth-relr
 bald-pdb-incremental-frames
+bald-pdb-model
 bald-pdb-msf-write
 bald-pdb-sections
 bald-pdb-symbols
@@ -348,6 +356,7 @@ bald-pe-auto-import-loader
 bald-pe-binary-input
 bald-pe-comdat
 bald-pe-common-chunks
+bald-pe-data-crcs
 bald-pe-definition-dotted
 bald-pe-definition-types
 bald-pe-driver-load
@@ -481,6 +490,7 @@ bald-veneer-moves
 bald-veneer-pads
 bald-version-codes
 bald-version-collating
+bald-version-script-quoted
 bald-version-script-scope
 bald-version-wildcards
 bald-vm-objects
@@ -498,11 +508,13 @@ bald-wasm-lib
 bald-wasm-load-order-types
 bald-wasm-load-symbols
 bald-wasm-memory-policy
+bald-wasm-partial-types
 bald-wasm-rec-types
 bald-wasm-reloc-field
 bald-wasm-replace-debug
 bald-wasm-replace-image
 bald-wasm-replace-names
+bald-wasm-resolution
 bald-wasm-room
 bald-wasm-runtime
 bald-wasm-section-rank

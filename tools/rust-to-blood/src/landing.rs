@@ -1,7 +1,7 @@
 //! A `&mut` that a `match` or `if` gives, whose arms all lead to the same place but for its indices.
 //!
 //! The arms run as statements. Each one ends by keeping its indices in variables.
-use crate::exprs::Cx;
+use crate::exprs::{Cx, inner};
 use crate::lent::Sought;
 use crate::tr::{R, no};
 use rustc_hir::MatchSource;
@@ -38,6 +38,26 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
         self.out.extend(lines);
         Ok(place)
+    }
+
+    /// Whether the call with this argument is the value of an `if` or `match`.
+    pub fn ends_an_arm(&self, arg: ExprId) -> bool {
+        self.thir.exprs.iter_enumerated().any(|(e, x)| {
+            let chooses = matches!(x.kind, ExprKind::If { .. } | ExprKind::Match { .. });
+            chooses && x.ty.is_ref() && self.gives_call(e, arg)
+        })
+    }
+
+    fn gives_call(&self, e: ExprId, arg: ExprId) -> bool {
+        match &self.thir[inner(&self.thir, self.peel(e))].kind {
+            ExprKind::If { then, else_opt: Some(other), .. } => {
+                self.gives_call(*then, arg) || self.gives_call(*other, arg)
+            }
+            ExprKind::Match { arms, .. } => arms.iter().any(|a| self.gives_call(self.thir[*a].body, arg)),
+            ExprKind::Block { block } => self.thir[*block].expr.is_some_and(|e| self.gives_call(e, arg)),
+            ExprKind::Call { args, .. } => args.contains(&arg),
+            _ => false,
+        }
     }
 
     fn ends(&self, e: ExprId, found: &mut HashSet<ExprId>) {

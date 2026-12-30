@@ -1039,6 +1039,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         {
             return Ok(text);
         }
+        if name.ends_with("::current_num_threads")
+            && args.is_empty()
+            && let Some(text) = self.rayon_call(&name, def, &[], output, span)?
+        {
+            return Ok(text);
+        }
         if let ("Vec::as_slice", [(x, _)]) = (name.as_str(), &args[..])
             && crate::exprs::is_name(x)
         {
@@ -1196,6 +1202,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "float::total_cmp" if ts[0].peel_refs() == self.tr.tcx.types.f32 => {
                 format!("rs.total_cmp_f32({}, {})", a[0], a[1])
             }
+            "float::from_bits" if ts[0] == self.tr.tcx.types.u64 => format!("std.f64.from_bits({})", a[0]),
+            "float::from_bits" if ts[0] == self.tr.tcx.types.u32 => format!("std.f32.from_bits({})", a[0]),
+            "float::is_nan" if ts[0] == self.tr.tcx.types.f64 => format!("std.f64.is_nan({})", a[0]),
+            "float::is_nan" if ts[0] == self.tr.tcx.types.f32 => format!("std.f32.is_nan({})", a[0]),
             "float::abs" if ts[0] == self.tr.tcx.types.f64 => format!("std.f64.abs({})", a[0]),
             "float::abs" if ts[0] == self.tr.tcx.types.f32 => format!("std.f32.abs({})", a[0]),
             "PartialOrd::partial_cmp" => {
@@ -1278,7 +1288,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     a[0].clone()
                 }
             }
-            "Default::default" => self.default_of(output, span)?,
+            "Default::default" | "HashMap::new" | "HashSet::new" | "BTreeMap::new" | "BTreeSet::new" => {
+                self.default_of(output, span)?
+            }
             // Only the size of another list depends on it, which nothing sees.
             "Vec::capacity" | "String::capacity" if self.sizing => format!("{}.len()", atom(&a[0])),
             "slice::len" | "Vec::len" | "str::len" | "String::len" | "VecDeque::len" => {
@@ -1375,6 +1387,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             // A `RefCell` is its value: Blood refuses a change through a view.
             "RefCell::new" | "RefCell::into_inner" => a[0].clone(),
+            "String::into_bytes" => format!("std.slice.to_vec(rs.bytes({}))", a[0].trim_start_matches("move ")),
             "String::from_utf8" => {
                 format!("rs.string_from_utf8({})", a[0].strip_prefix("move ").unwrap_or(&a[0]))
             }
@@ -2384,6 +2397,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     && !result
                     && (text.contains('.')
                         && (kept || !self.loops.is_empty() || self.is_path(&text) && text.matches('.').count() > 1)
+                        || !self.loops.is_empty() && self.is_path(&text)
                         || !given && self.returns.is_some())
                     && (!self.tr.holds_view(item) || pair)
                 {

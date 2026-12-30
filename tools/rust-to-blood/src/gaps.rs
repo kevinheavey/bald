@@ -448,6 +448,20 @@ impl<'tcx> Cx<'_, 'tcx> {
         matches!(args[..], [list, range] if self.tr.adt_is(self.et(range), "RangeFull") && self.is_no_bytes(list))
     }
 
+    /// An operand that is one of several literals of bytes, whose type Blood takes from the first.
+    pub fn of_any_length(&mut self, e: ExprId, text: String) -> R<String> {
+        let t = self.et(e);
+        if !text.starts_with("if ") && !text.starts_with("match ")
+            || !t.is_ref()
+            || t.peel_refs().builtin_index() != Some(self.tr.tcx.types.u8)
+            || !text.lines().any(|line| line.trim_start().starts_with("b\"") || line.contains("=> b\""))
+        {
+            return Ok(text);
+        }
+        let shown = self.tr.ty(t, self.span(e))?;
+        Ok(self.temp("part", &shown, &text))
+    }
+
     /// Whether this is `&[]` of bytes.
     pub fn is_no_bytes(&self, e: ExprId) -> bool {
         match &self.thir[self.peel(e)].kind {
@@ -1210,4 +1224,18 @@ mod tests {
         assert!(same_side("0u32", "55295") && same_side("57344", "1114111"));
         assert!(!same_side("0", "57344") && !same_side("lo", "65"));
     }
+}
+
+/// Whether a view is chosen by a `match` on an enum of the crate with an arm like `.One(x) => x`. With a type
+/// at the variable, Blood takes `x` for a borrow of the arm's own variable.
+pub fn lends_payload(t: &str, value: &str) -> bool {
+    t.strip_prefix("view ").is_some_and(|of| of != "str")
+        && value.starts_with("match ")
+        && value.lines().any(|line| {
+            line.trim().split_once(" => ").is_some_and(|(pat, body)| {
+                let own = ![".Some(", ".Ok(", ".Err("].iter().any(|k| pat.starts_with(k));
+                own && pat.starts_with('.')
+                    && pat.split_once('(').is_some_and(|(_, x)| x.strip_suffix(')') == Some(body))
+            })
+        })
 }

@@ -303,6 +303,9 @@ impl Tr<'_> {
         if self.uses(crate::libm::LIBM) {
             text.push_str(include_str!("../runtime/libm.blood"));
         }
+        if self.demangles() {
+            text.push_str(include_str!("../runtime/demangle.blood"));
+        }
         if self.cause_name.is_empty() {
             return text;
         }
