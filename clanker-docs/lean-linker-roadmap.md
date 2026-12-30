@@ -3864,24 +3864,30 @@ random DLLs test them.
 (`drains_same`) if Bald's description of the files fits them (`Setting.Describes`). [pe_link_claim.py](../verification/pe_link_claim.py) checks when fallback names count,
 and what the linker's own names mean.
 
-[walk_ok](../verification/aeneas/PeQueueWalk.lean) is about Bald's own walk (`walk_with_optional`): it would load the members that this one loads, in the same order,
-from the first file to the last alternate name. **It says nothing about real links yet**, because three of its assumptions, as they are written, don't hold for them:
+[walk_ok](../verification/aeneas/PeQueueWalk.lean) says that Bald's own walk (`walk_with_optional`) loads the members that this one loads, in the same order,
+from the first file to the last alternate name. This covers what Bald does in large links:
 
-- `Supplied.ahead` lets the list of an object's new names be any list, and then no object with a new name fits it. `run_ok` has this assumption too.
-- `Supplied.loads` and `Supplied.many` must hold for a loader in any state, not only for one that the walk can reach.
-- `Shortcut` and `ShortLinks` must hold for a quiet round in any state, also for one that has forgotten what the last round set. `round_ok` and `rounds_ok` need `Shortcut`.
+- Many members, objects or libraries that are queued next to each other are taken together by every worker ([take_many_ok](../verification/aeneas/PeQueueLibraries.lean)).
+- Of an object of the command line Bald only reads the names that the objects before it don't have ([ahead_ok](../verification/aeneas/PeQueueAhead.lean)).
+- A round over the alternate names only looks at those that the last round can have changed ([next_ok](../verification/aeneas/PeQueueQuiet.lean)).
 
-These are to be proved of Bald's code instead: taking many tasks at once, the names of an object that are new, and a round that only looks at the names that changed.
-The other assumptions are
+It assumes
 
-- that Bald's records say what the files do (`Record`, `Indexed`), and that no member exports anything that an earlier pass of Bald noted for it;
-- that nothing is resumed from an earlier pass.
+- that Bald's records say what the files do (`Record`, `Indexed`), and that a library's members define the names that its index lists (`World.True`);
+- that the loader gives what a member says for any name that the member defines, and leaves out only names that the walk has met (`Loads`). For an import record, Bald puts the name that asked for it
+  first, so the order of the names is left open. The loader is `bald-pe-extract-member`;
+- that nothing is resumed from an earlier pass, no member is banned (Bald retries a link that way if a member would define a name of the command line again), and no member exports
+  anything that an earlier pass noted for it;
+- that the least number wins if workers write to the table of `first_places` at the same time (`fetch_min`; the [catalog](../scripts/crates-aeneas-pe.toml) has the model).
 
 ARM64EC is left out.
 
+These can be true together: [all_hold](../verification/aeneas/PeQueueWitness.lean) shows it for a small link with a library member that brings new names. On 2026-12-30 a build of Bald that checks what `World.True` and
+`Loads` say of each loaded member found nothing wrong in 112 links of real programs, with one thread and with four, nor in made-up links of 2,600 files that take members, objects and libraries together.
+
 The Lean linker's selection loads the files of this walk, in the same order ([selects_same](../verification/aeneas/PeQueueJoin.lean)).
 
-**Next:** the assumptions that don't hold. Then the state after the command line itself, from which both start, and the order for GNU `ld`.
+**Next:** the loader (`Loads`), the state after the command line itself, from which both start, and the order for GNU `ld`.
 Then weak and alternate names, COMDAT selection and duplicates.
 [The WebAssembly proof of the load order](wasm-link-claim.md#the-order-of-the-files) shows one way. A member that is loaded for a name which a later object defines
 [is left out](pe-link-claim.md#names-of-linkers) (`Resolved.choose`).

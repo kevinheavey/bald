@@ -18,6 +18,24 @@ theorem loud_ok {rounds : bald_pe_extract_fresh.rounds.Rounds} (fresh : bald_pe_
   cases same fresh
   rfl
 
+/-- Nothing is kept at first. -/
+theorem new_kept {rounds : bald_pe_extract_fresh.rounds.Rounds} (fresh : bald_pe_extract_fresh.rounds.Rounds.Insts.CoreDefaultDefault.default = ok rounds)
+    {cond : State → Nat × Nat → Bool} {s : State} : PeRoundsRust.Kept cond rounds s := by
+  have loud := loud_ok fresh
+  unfold bald_pe_extract_fresh.rounds.Rounds.Insts.CoreDefaultDefault.default at fresh
+  obtain ⟨_,_,fresh⟩ := bind_ok.mp fresh
+  obtain ⟨_,a,fresh⟩ := bind_ok.mp fresh
+  obtain ⟨_,b,fresh⟩ := bind_ok.mp fresh
+  obtain ⟨_,_,fresh⟩ := bind_ok.mp fresh
+  cases same a
+  cases same b
+  cases same fresh
+  exact ⟨fun no => absurd rfl no,.nil,fun on => by rw [loud] at on; cases on⟩
+
+/-- A run of the queue that does nothing keeps it. -/
+theorem kept_run {cond : State → Nat × Nat → Bool} {rounds : bald_pe_extract_fresh.rounds.Rounds} {s t : State} (h : PeRoundsRust.Kept cond rounds s) (same_ : rounds.quiet = true → t = s) :
+    PeRoundsRust.Kept cond rounds t := ⟨h.table,h.up,fun on => by rw [same_ on]; exact h.fresh on⟩
+
 /-- The fallbacks of the files, in the order of their names' spelling. -/
 def sorted (key : Nat → List Nat) (s : State) : List (Nat × Nat) := s.declared.mergeSort fun a b => !decide (key b.1 < key a.1)
 
@@ -84,10 +102,31 @@ inductive Settles (w : PeQueue.World) (key : Nat → List Nat) (optional : List 
   | more {s t u : State} (some_ : fell s (sorted key s) = true ∨ (turn s [] (sorted key s) optional).queue ≠ [])
       (run : State.Drains w (turn s [] (sorted key s) optional) t) (rest : Settles w key optional t u) : Settles w key optional s u
 
-/-- The states between the rounds. -/
-inductive Reaches (w : PeQueue.World) (key : Nat → List Nat) (optional : List Nat) : State → State → Prop
-  | refl (s : State) : Reaches w key optional s s
-  | more {s t u : State} (sofar : Reaches w key optional s t) (run : State.Drains w (turn t [] (sorted key t) optional) u) : Reaches w key optional s u
+/-- A round adds names and work. -/
+theorem grows_wish (s : State) (id : Nat) : PeQueue.Grows s (wish s id) := by
+  unfold wish; split
+  · exact PeQueue.grows_refer s id
+  · exact .refl s
+
+theorem Due.wish {s : State} (h : PeQueue.Due s) (id : Nat) : PeQueue.Due (wish s id) := by
+  unfold PeQueueRust.wish; split
+  · exact h.refer id
+  · exact h
+
+theorem grows_turn (s : State) (l : List (Nat × Nat)) (optional : List Nat) : PeQueue.Grows s (turn s [] l optional) :=
+  (PeQueue.grows_fold (fun s p => by split <;> [exact PeQueue.grows_alias s _ _; exact .refl s]) l s).trans (PeQueue.grows_fold grows_wish _ _)
+
+theorem Due.turn {s : State} (h : PeQueue.Due s) (l : List (Nat × Nat)) (optional : List Nat) : PeQueue.Due (turn s [] l optional) :=
+  PeQueue.Due.fold Due.wish _ (PeQueue.Due.fold (f := fun (s : State) (p : Nat × Nat) => if s.ready p.1 p.2 then s.alias p.1 p.2 else s)
+    (fun {s} h p => show PeQueue.Due (if s.ready p.1 p.2 then s.alias p.1 p.2 else s) by split <;> [exact h.alias _ _; exact h]) l h)
+
+theorem Meant.wish {w : PeQueue.World} {s : State} (h : PeQueue.Meant w s) (id : Nat) : PeQueue.Meant w (wish s id) := by
+  unfold PeQueueRust.wish; split <;> [exact h.refer _; exact h]
+
+theorem Meant.turn {w : PeQueue.World} {s : State} (h : PeQueue.Meant w s) (l : List (Nat × Nat)) (optional : List Nat) : PeQueue.Meant w (turn s [] l optional) :=
+  PeQueue.Meant.fold Meant.wish _
+    (PeQueue.Meant.fold (f := fun (s : State) (p : Nat × Nat) => if s.ready p.1 p.2 then s.alias p.1 p.2 else s)
+    (fun {s} h p => show PeQueue.Meant w (if s.ready p.1 p.2 then s.alias p.1 p.2 else s) by split <;> [exact h.alias _ _; exact h]) l h)
 
 theorem turn_declared (s : State) (l : List (Nat × Nat)) (optional : List Nat) : (turn s [] l optional).declared = s.declared := by
   unfold turn
@@ -128,20 +167,14 @@ section
 variable {L I N C : Type} {li : Load L C} {ii : core.ops.function.Fn I Std.Usize (Option bald_pe_library_index.LibraryIndex)}
   {ni : core.ops.function.Fn N (Std.Usize × Std.Usize) (Slice Std.U8)}
 
-theorem Same.supplied {spot : Place} {key : Nat → List Nat} {d e : Drain L I N} {s : State} (same_ : Same d e) (h : Supplied spot key li ii ni d s) :
-    Supplied spot key li ii ni e s := by
-  obtain ⟨a,b,c⟩ := same_
-  exact ⟨by rw [b]; exact h.banned,by rw [c]; exact h.late,by rw [a]; exact h.library,h.loads,h.many,h.ahead⟩
-
 /-- **`Drain::settle`**: rounds and runs of the queue follow each other as in the model, until a round changes nothing. -/
-theorem rounds_ok (wide : System.Platform.numBits = 64) {spot : Place} {key : Nat → List Nat} {W : Member → Prop} (true_ : spot.w.True W)
-    (short : Shortcut (σ := σ) spot W) {d d' : Drain L I N} {q r : Queue} {hs hs' : std.collections.hash.set.HashSet Std.Usize} {optional : Slice Std.Usize}
+theorem rounds_ok (wide : System.Platform.numBits = 64) {spot : Place} {key : Nat → List Nat} {good : State → L → Prop} {W : Member → Prop} (true_ : spot.w.True W)
+    {d d' : Drain L I N} {q r : Queue} {hs hs' : std.collections.hash.set.HashSet Std.Usize} {optional : Slice Std.Usize}
     {stage : Std.Usize} {back u} {s : State}
-    (supplied : ∀ t, Reaches spot.w spot.key (names optional.val) s t →
-      Supplied spot key li ii ni d (turn t [] (sorted spot.key t) (names optional.val)))
-    (h : Drain.settle li ii ni d q hs (true,optional) (stage,none) = ok (.Ok u,d',back,r,hs')) (shows : Shows spot q s)
+    (supplied : Supplied spot key li ii ni good d)
+    (h : Drain.settle li ii ni d q hs (true,optional) (stage,none) = ok (.Ok u,d',back,r,hs')) (held : Held spot good q d.load s)
     (asked : Asked spot.w W (fun _ => False) s) (aliased : ∀ id : Std.Usize, s.aliased id.val = decide (id ∈ hs.keys)) :
-    Same d d' ∧ ∃ t, Settles spot.w spot.key (names optional.val) s t ∧ Shows spot r t ∧ Asked spot.w W (fun _ => False) t ∧
+    Same d d' ∧ ∃ t, Settles spot.w spot.key (names optional.val) s t ∧ Held spot good r d'.load t ∧ Asked spot.w W (fun _ => False) t ∧
       ∀ id : Std.Usize, t.aliased id.val = decide (id ∈ hs'.keys) := by
   unfold Drain.settle at h
   dsimp only at h
@@ -154,16 +187,17 @@ theorem rounds_ok (wide : System.Platform.numBits = 64) {spot : Place} {key : Na
   refine PartialLoop.returns_any
     (fun x : Option bald_pe_extract_fresh.rounds.FallbackRound × (Drain L I N → L) × Drain L I N × Queue × std.collections.hash.set.HashSet Std.Usize ×
         Bool × bald_pe_extract_fresh.rounds.Rounds =>
-      x.1 = none ∧ Same d x.2.2.1 ∧ ∃ t, Reaches spot.w spot.key (names optional.val) s t ∧ (∀ u, S t u → S s u) ∧ Shows spot x.2.2.2.1 t ∧
+      x.1 = none ∧ Same d x.2.2.1 ∧ ∃ t, (∀ u, S t u → S s u) ∧ Held spot good x.2.2.2.1 x.2.2.1.load t ∧
         Asked spot.w W (fun _ => False) t ∧ (∀ id : Std.Usize, t.aliased id.val = decide (id ∈ x.2.2.2.2.1.keys)) ∧
-        (x.2.2.2.2.2.2.quiet = true → pairs x.2.2.2.2.2.2.declared.val = sorted spot.key t))
+        (x.2.2.2.2.2.2.quiet = true → pairs x.2.2.2.2.2.2.declared.val = sorted spot.key t) ∧ PeRoundsRust.Kept Ready x.2.2.2.2.2.2 t)
     (fun x : core.result.Result Unit anyhow.Error × Drain L I N × Queue × std.collections.hash.set.HashSet Std.Usize × (Drain L I N → Drain L I N) =>
-      ∀ u, x.1 = .Ok u → Same d x.2.1 ∧ ∃ t, S s t ∧ Shows spot x.2.2.1 t ∧ Asked spot.w W (fun _ => False) t ∧
+      ∀ u, x.1 = .Ok u → Same d x.2.1 ∧ ∃ t, S s t ∧ Held spot good x.2.2.1 x.2.1.load t ∧ Asked spot.w W (fun _ => False) t ∧
         ∀ id : Std.Usize, t.aliased id.val = decide (id ∈ x.2.2.2.1.keys))
-    ?_ ⟨rfl,⟨rfl,rfl,rfl⟩,s,.refl _,fun _ h => h,shows,asked,aliased,fun q => by rw [loud] at q; cases q⟩ ran u rfl
-  rintro ⟨o,bk,d1,q1,hs1,first,rounds⟩ out ⟨none_,kept,t,reach,on,shows,asked,aliased,quiet⟩ one
-  dsimp only at none_ kept shows aliased quiet one
+    ?_ ⟨rfl,⟨rfl,rfl,rfl⟩,s,fun _ h => h,held,asked,aliased,fun q => (by rw [loud] at q; cases q),new_kept fresh⟩ ran u rfl
+  rintro ⟨o,bk,d1,q1,hs1,first,rounds⟩ out ⟨none_,kept,t,on,held,asked,aliased,quiet,keep⟩ one
+  dsimp only at none_ kept held aliased quiet keep one
   subst none_
+  have shows := held.shows
   unfold Drain.settle_loop.body at one
   dsimp only [core.option.Option.take] at one
   obtain ⟨⟨r1,q2,hs2,rounds2⟩,round,one⟩ := bind_ok.mp one
@@ -177,9 +211,9 @@ theorem rounds_ok (wide : System.Platform.numBits = 64) {spot : Place} {key : Na
   | Ok v =>
   obtain ⟨_,e,one⟩ := bind_ok.mp one
   cases same e
-  obtain ⟨b,rounds1,begin_,did⟩ := round_ok wide short round shows asked aliased
+  obtain ⟨b,rounds1,begin_,did⟩ := round_ok wide round shows asked aliased keep
   rw [order_ok shows quiet begin_,shows.noted.exports] at did
-  obtain ⟨shows2,asked2,aliased2,found,pending,declared,silent⟩ := did
+  obtain ⟨shows2,asked2,aliased2,found,pending,declared,silent,keep2⟩ := did
   obtain ⟨_,_,one⟩ := bind_ok.mp one
   obtain ⟨_,_,one⟩ := bind_ok.mp one
   obtain ⟨⟨r2,d2,bk2,q3⟩,run,one⟩ := bind_ok.mp one
@@ -193,8 +227,8 @@ theorem rounds_ok (wide : System.Platform.numBits = 64) {spot : Place} {key : Na
   | Ok _ =>
   obtain ⟨_,e,one⟩ := bind_ok.mp one
   cases same e
-  obtain ⟨kept2,t2,drains,shows3⟩ := run_ok wide (kept.supplied (supplied t reach)) run shows2
-  have kept3 : Same d d2 := ⟨kept2.1.trans kept.1,kept2.2.1.trans kept.2.1,kept2.2.2.trans kept.2.2⟩
+  obtain ⟨kept2,t2,drains,held3⟩ := run_ok wide (kept.supplied supplied) run (held.next supplied.loader shows2 (Due.turn held.due _ _) (Meant.turn held.meant _ _) (grows_turn t _ _))
+  have kept3 : Same d d2 := kept.trans kept2
   have asked3 := Asked.drains true_ drains asked2
   have aliased3 : ∀ id : Std.Usize, t2.aliased id.val = decide (id ∈ hs2.keys) := fun id => by rw [drains_aliased drains]; exact aliased2 id
   obtain ⟨b1,is,one⟩ := bind_ok.mp one
@@ -208,10 +242,10 @@ theorem rounds_ok (wide : System.Platform.numBits = 64) {spot : Place} {key : Na
     intro _ _
     rw [is,Bool.and_eq_true,Bool.not_eq_true',List.isEmpty_iff] at yes
     cases drained drains yes.2
-    exact ⟨kept3,_,on _ (.last yes.1 yes.2),shows3,asked3,aliased3⟩
+    exact ⟨kept3,_,on _ (.last yes.1 yes.2),held3,asked3,aliased3⟩
   · rename_i no
     cases same one
-    refine ⟨rfl,kept3,t2,.more reach drains,fun u rest => on u (.more ?_ drains rest),shows3,asked3,aliased3,fun q => ?_⟩
+    refine ⟨rfl,kept3,t2,fun u rest => on u (.more ?_ drains rest),held3,asked3,aliased3,fun q => ?_,kept_run keep2 fun q => drained drains (List.isEmpty_iff.mp (silent ▸ q))⟩
     · rw [is,Bool.and_eq_true,Bool.not_eq_true',List.isEmpty_iff,not_and_or,Bool.not_eq_false] at no
       exact no
     · dsimp only at q ⊢
@@ -219,7 +253,7 @@ theorem rounds_ok (wide : System.Platform.numBits = 64) {spot : Place} {key : Na
       cases drained drains (List.isEmpty_iff.mp q)
       rw [declared,order_ok shows quiet begin_]
       unfold sorted
-      rw [turn_declared]
+      rw [show ∀ l, (turn t (names []) l (names optional.val)).declared = t.declared from fun l => turn_declared t l _]
 
 end
 #print axioms order_ok

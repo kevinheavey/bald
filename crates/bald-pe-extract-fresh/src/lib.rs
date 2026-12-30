@@ -38,40 +38,47 @@ impl Fresh {
     /// before it. Nothing for a small link. `count` is over every ID.
     pub fn of_command_line(par: &bald_par::Par, objects: &[&ArchiveSymbols], count: usize) -> Vec<Self> {
         const MIN_SYMBOLS: usize = 1 << 17;
-        let symbols = |object: &&ArchiveSymbols| object.defined.len() + object.undefined.len();
-        if rayon::current_num_threads() == 1
-            || objects.iter().map(symbols).sum::<usize>() < MIN_SYMBOLS
-            || u32::try_from(count).is_err()
-        {
+        if rayon::current_num_threads() == 1 || count > u32::MAX as usize {
             return Vec::new();
         }
-        let table = || -> Vec<AtomicU32> { par.into_iter(0..count).map(|_| AtomicU32::new(u32::MAX)).collect() };
-        let (defined, undefined) = (table(), table());
-        let note = |table: &[AtomicU32], ids: &[usize], at: usize| {
-            for &id in ids {
-                let first = &table[id];
-                // Most are repeats: do not take the line for those.
-                if first.load(Relaxed) > at as u32 {
-                    first.fetch_min(at as u32, Relaxed);
-                }
-            }
-        };
-        par.iter(objects).enumerate().for_each(|(at, object)| {
-            note(&defined, &object.defined, at);
-            note(&undefined, &object.undefined, at);
-        });
+        let (mut defined, mut undefined) = (Vec::with_capacity(objects.len()), Vec::with_capacity(objects.len()));
+        // The place of each object's first name among all of them.
+        let (mut starts, mut symbols) = (Vec::with_capacity(objects.len()), (0usize, 0usize));
+        for object in objects {
+            starts.push(symbols);
+            symbols.0 = symbols.0.saturating_add(object.defined.len());
+            symbols.1 = symbols.1.saturating_add(object.undefined.len());
+            defined.push(&object.defined[..]);
+            undefined.push(&object.undefined[..]);
+        }
+        let total = symbols.0.saturating_add(symbols.1);
+        if total < MIN_SYMBOLS || total >= u32::MAX as usize {
+            return Vec::new();
+        }
+        let defined = first_places(par, &defined, count, |&id| id, |_| true);
+        let undefined = first_places(par, &undefined, count, |&id| id, |_| true);
         (par.iter(objects).enumerate())
-            .map(|(at, object)| {
-                let first = |table: &[AtomicU32], id: usize| table[id].load(Relaxed) == at as u32;
-                Self {
-                    defined: picked(&object.defined, |id| first(&defined, id)),
-                    // Not one that an object before it, or itself, defines.
-                    undefined: picked(&object.undefined, |id| {
-                        first(&undefined, id) && defined[id].load(Relaxed) > at as u32
-                    }),
-                }
-            })
+            .map(|(at, object)| Self::of_object(object, (&defined, &undefined), starts[at]))
             .collect()
+    }
+
+    /// What `object` adds, whose names begin at `starts` among all that are
+    /// defined and all that are referenced. `first` are each name's first places there.
+    fn of_object(object: &ArchiveSymbols, first: (&[u32], &[u32]), starts: (usize, usize)) -> Self {
+        let end = starts.0 + object.defined.len();
+        let mut new = Self::default();
+        for &id in &object.defined {
+            if first.0[id] as usize >= starts.0 {
+                new.defined.push(id as u32);
+            }
+        }
+        for &id in &object.undefined {
+            // Not one that an object before it, or itself, defines.
+            if first.1[id] as usize >= starts.1 && first.0[id] as usize >= end {
+                new.undefined.push(id as u32);
+            }
+        }
+        new
     }
 }
 
@@ -85,25 +92,43 @@ pub fn first_entries<M: Sync>(
     open: impl Fn(usize) -> bool + Sync,
 ) -> Option<Vec<u32>> {
     const MIN_ENTRIES: usize = 1 << 17;
-    let entries: usize = libraries.iter().map(|entries| entries.len()).sum();
-    if rayon::current_num_threads() == 1 || entries < MIN_ENTRIES || u32::try_from(entries).is_err() {
+    let mut entries = 0usize;
+    for library in libraries {
+        entries = library.len().saturating_add(entries);
+    }
+    if rayon::current_num_threads() == 1 || entries < MIN_ENTRIES || entries >= u32::MAX as usize {
         return None;
     }
+    Some(first_places(par, libraries, count, |entry| entry.0, open))
+}
+
+/// Number the items of all `lists`, fewer than `u32::MAX`, one after another. For
+/// each ID below `count`, the first number of an item with that `id`, if it is
+/// `open`, or `u32::MAX`.
+fn first_places<T: Sync>(
+    par: &bald_par::Par,
+    lists: &[&[T]],
+    count: usize,
+    id: impl Fn(&T) -> usize + Sync,
+    open: impl Fn(usize) -> bool + Sync,
+) -> Vec<u32> {
     let first: Vec<AtomicU32> = par.into_iter(0..count).map(|_| AtomicU32::new(u32::MAX)).collect();
     let mut start = 0;
     let mut jobs = Vec::new();
-    for entries in libraries.iter().flat_map(|entries| entries.chunks(1 << 12)) {
-        jobs.push((start, entries));
-        start += entries.len() as u32;
+    for items in lists.iter().flat_map(|list| list.chunks(1 << 12)) {
+        jobs.push((start, items));
+        start += items.len() as u32;
     }
-    par.iter(&jobs).for_each(|&(start, entries)| {
-        for (at, &(id, _)) in (start..).zip(entries) {
+    par.iter(&jobs).for_each(|&(start, items)| {
+        for (at, item) in (start..).zip(items) {
+            let id = id(item);
+            // Most are repeats: do not take the line for those.
             if first[id].load(Relaxed) > at && open(id) {
                 first[id].fetch_min(at, Relaxed);
             }
         }
     });
-    Some(par.into_iter(first).map(AtomicU32::into_inner).collect())
+    par.into_iter(first).map(AtomicU32::into_inner).collect()
 }
 
 #[cfg(test)]

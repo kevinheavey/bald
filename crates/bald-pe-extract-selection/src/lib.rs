@@ -208,7 +208,18 @@ impl Selection {
 impl Queue<'_> {
     /// Offer the names of a library, and fetch those that were asked for.
     pub fn read_library<'n>(&mut self, slot: usize, library: &LibraryIndex, name: &impl Fn(usize, usize) -> &'n [u8]) {
-        let mut fetches = self.selection.offer(slot, library);
+        let fetches = self.selection.offer(slot, library);
+        self.fetch_all(slot, library, fetches, name);
+    }
+
+    /// Queue the `fetches` from a library, each its entry there, its name and its member.
+    pub fn fetch_all<'n>(
+        &mut self,
+        slot: usize,
+        library: &LibraryIndex,
+        mut fetches: Vec<(usize, usize, Member)>,
+        name: &impl Fn(usize, usize) -> &'n [u8],
+    ) {
         // Which names a library provides and fetches does not depend on its
         // walk order (a repeated name keeps its first entry either way); the
         // fetches' order does.

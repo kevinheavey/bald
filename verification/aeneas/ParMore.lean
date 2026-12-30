@@ -58,3 +58,15 @@ def std.collections.hash.set.HashSetVSGlobal.Insts.RayonIterFromParallelIterator
 
 /-- What the cell has now. -/
 def bald_par.Once.get {T : Type} (cell : bald_par.Once T) : Result (Option T) := ok cell.value
+
+def rayon.iter.len.MaxLen.Insts.RayonIterIndexedParallelIterator {I Item : Type} (inst : rayon.iter.IndexedParallelIterator I Item) :
+    rayon.iter.IndexedParallelIterator (rayon.iter.len.MaxLen I) Item := ⟨rayon.iter.len.MaxLen.Insts.RayonIterParallelIterator inst⟩
+
+/-- A type whose ranges are cut by places. -/
+structure rayon.range.IndexedInteger (T : Type) where
+  toInteger : rayon.range.Integer T
+
+def Usize.Insts.RayonRangePrivateIndexedRangeInteger : rayon.range.IndexedInteger Std.Usize := ⟨Usize.Insts.RayonRangePrivateRangeInteger⟩
+
+def rayon.range.Iter.Insts.RayonIterIndexedParallelIterator {T : Type} (inst : rayon.range.IndexedInteger T) :
+    rayon.iter.IndexedParallelIterator (rayon.range.Iter T) T := ⟨rayon.range.Iter.Insts.RayonIterParallelIterator inst.toInteger⟩

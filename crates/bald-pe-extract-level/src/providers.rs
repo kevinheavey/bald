@@ -42,8 +42,8 @@ fn unpack(spilled: &[Member], word: u64) -> Option<Member> {
 
 /// The words of some names next to each other.
 pub(crate) struct Words<'p> {
-    words: &'p mut [u64],
-    spilled: &'p [Member],
+    pub words: &'p mut [u64],
+    pub spilled: &'p [Member],
 }
 
 /// What a reference to an undefined name does.
@@ -129,10 +129,9 @@ impl Providers {
         unpack(&self.spilled, *self.words.get(id)?)
     }
 
-    /// The first `names` names, `width` of them at a time.
-    pub(crate) fn parts(&mut self, width: usize, names: usize) -> impl Iterator<Item = Words<'_>> {
-        let spilled = &self.spilled[..];
-        self.words[..names].chunks_mut(width).map(move |words| Words { words, spilled })
+    /// The words of the first `names` names, and the members that don't fit in one.
+    pub(crate) fn first(&mut self, names: usize) -> (&mut [u64], &[Member]) {
+        (&mut self.words[..names], &self.spilled)
     }
 
     /// Whether `member` packs into a name's word.
@@ -141,26 +140,53 @@ impl Providers {
     }
 
     /// Give each name its entry of `first`, unless that is `u32::MAX`, and
-    /// return what `fetched` makes of those that are not settled and that
-    /// `wanted` holds for, which now are. `member` is an entry's: one that
-    /// packs.
-    pub fn provide_all<T: Send>(
+    /// return those that are not settled and that `wanted` holds for, which
+    /// now are. `member` is an entry's: one that packs.
+    pub fn provide_all(
         &mut self,
         par: &bald_par::Par,
-        first: Vec<u32>,
-        member: impl Fn(u32) -> Member + Sync,
-        wanted: impl Fn(usize) -> bool + Sync,
-        fetched: impl Fn(u32, usize) -> T + Sync,
-    ) -> Vec<T> {
-        (par.iter_mut(&mut self.words).zip(first).enumerate())
-            .filter(|(_, (_, first))| *first != u32::MAX)
-            .filter_map(|(id, (word, first))| {
-                let settled = *word & SETTLED;
-                let fetch = settled == 0 && wanted(id);
-                let packed = pack(member(first)).expect("the caller checked that it packs");
-                *word = settled | packed | if fetch { SETTLED } else { 0 };
-                fetch.then(|| fetched(first, id))
-            })
-            .collect()
+        first: &[u32],
+        member: &(impl Fn(u32) -> Member + Sync),
+        wanted: &(impl Fn(usize) -> bool + Sync),
+    ) -> Vec<(u32, usize)> {
+        let width = 1 << crate::WIDTH_BITS;
+        let mut found: Vec<Vec<(u32, usize)>> = Vec::new();
+        found.resize_with(self.words.len().div_ceil(width), Vec::new);
+        let parts = par.chunks_mut(&mut self.words[..], width).zip(par.iter_mut(&mut found[..]));
+        parts.enumerate().for_each(|(part, (words, found))| {
+            *found = provide_part(words, first, part * width, member, wanted);
+        });
+        let mut fetches = Vec::new();
+        for part in found {
+            fetches.extend(part);
+        }
+        fetches
     }
+}
+
+/// [`Providers::provide_all`] for the names from `start` on, whose words these are.
+/// `first` has an entry for every name.
+fn provide_part(
+    words: &mut [u64],
+    first: &[u32],
+    start: usize,
+    member: &impl Fn(u32) -> Member,
+    wanted: &impl Fn(usize) -> bool,
+) -> Vec<(u32, usize)> {
+    let mut fetches = Vec::new();
+    for (at, &entry) in first[start..start + words.len()].iter().enumerate() {
+        let id = start + at;
+        if entry == u32::MAX {
+            continue;
+        }
+        let settled = words[at] & SETTLED;
+        let packed = pack(member(entry)).expect("the caller checked that it packs");
+        if settled == 0 && wanted(id) {
+            words[at] = SETTLED | packed;
+            fetches.push((entry, id));
+        } else {
+            words[at] = settled | packed;
+        }
+    }
+    fetches
 }

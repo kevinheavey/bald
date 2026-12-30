@@ -5,9 +5,15 @@ open Aeneas Aeneas.Std Result bald_pe_extract_queue bald_pe_extract_queue.bald_p
 namespace PeQueueCases
 
 instance : Foreign Unit := by constructor <;> first | exact Unit | exact fun _ => Unit
-/-- No shortcut is taken, and nothing else runs. -/
+/-- There are two workers, the sets that are gone through are empty, and little else runs. -/
 instance : Calls Unit := by
-  constructor <;> intros <;> first | (rename_i d q n; exact ok (false,d,id,q,n)) | exact fail .panic
+  constructor <;> first
+    | exact ok 2#usize
+    | (intro _ x; exact ok x)
+    | (intro _ _; exact (ok () : Result Unit))
+    | (intro _ rest; exact ok (none,rest))
+    | (intro T made _; exact do let v ← made; ok (v,made))
+    | (intros; exact fail .panic)
 
 def few {α : Type} (l : List α) (small : l.length ≤ 9 := by decide) : alloc.vec.Vec α := .from l (by scalar_tac)
 
@@ -103,7 +109,7 @@ def round : Option (List (List Nat) × List Nat × Bool × Bool) :=
       state := ⟨few [2#u8,2#u8,1#u8,0#u8,0#u8,2#u8,0#u8,0#u8],few []⟩
       declared := few [(spelling_ 97#u8,(1#usize,2#usize)),(spelling_ 98#u8,(5#usize,1#usize)),(spelling_ 99#u8,(0#usize,2#usize))] }}
   match (fallback_round (σ := Unit) q ⟨[]⟩ (true,(Array.make 2#usize [3#usize,6#usize]).to_slice)
-      ⟨few [],few [],⟨[]⟩,false⟩).match with
+      ⟨few [],few [],few [],false⟩).match with
   | .ok (.Ok r,q,aliased,_) => some (q.tasks.map shown,aliased.keys.map (·.val),r.discovered,r.pending)
   | _ => none
 
@@ -156,6 +162,106 @@ def StageLate : Option (List Nat) :=
   match (Drain.later_rounds (Clause0_Loaded := Unit) loading indexes spelling drain start (Array.make 1#usize [7#usize]).to_slice
       (true,(Array.make 0#usize []).to_slice) none).match with
   | .ok (.Ok _,_,_,q) => some (q.selection.state.bits.val.map (·.val))
+  | _ => none
+
+/-! Many tasks together -/
+
+/-- A file that asks for name 3, and for library 1. -/
+def asks : bald_pe_extract_steps.Parsed :=
+  { symbols := (⟨few [],few [3#usize],few [],⟨none⟩,false,false⟩ : bald_pe_extract_types.ArchiveSymbols)
+    libraries := few [1#usize], alternates := few [], anti_dependencies := few [], requests_unloaded := false, suppresses := few [] }
+
+/-- One that defines name 3. -/
+def has : bald_pe_extract_steps.Parsed :=
+  { symbols := (⟨few [3#usize],few [],few [],⟨none⟩,false,false⟩ : bald_pe_extract_types.ArchiveSymbols)
+    libraries := few [], alternates := few [], anti_dependencies := few [], requests_unloaded := false, suppresses := few [] }
+
+/-- The members that come next: one that was taken before, one twice, and another. -/
+def next : List Task := [.Member (0#usize,30#u64) 3#usize,.Member (0#usize,40#u64) 4#usize,.Member (0#usize,40#u64) 5#usize,.Member (0#usize,50#u64) 6#usize,.Library 1#usize]
+
+/-- The new ones, how many jobs those are, and the members that count as taken, before and after the last one is given back. -/
+def group : Option (List Nat × Nat × List Nat × Nat × List Nat) :=
+  let taken (s : std.collections.hash.set.HashSet (Std.Usize × Std.U64)) := s.keys.map (·.2.val)
+  match (do
+    let (a,s) ← Run.of next ⟨[(0#usize,30#u64)]⟩ ⟨[]⟩
+    let (b,t) ← Run.cut a 1#usize s
+    ok (a.members.val.map (fun m : (Std.Usize × Std.U64) × Std.Usize => m.1.2.val),a.tasks.val,taken s,b.tasks.val,taken t)).match with
+  | .ok r => some r
+  | _ => none
+
+def ManyOnce := group
+def ManyCut := group
+
+def loads : Slice Loaded × Slice Loaded :=
+  ((few [(⟨asks,none⟩ : Loaded),(⟨has,none⟩ : Loaded)]).deref,(few [(⟨has,none⟩ : Loaded),(⟨asks,none⟩ : Loaded)]).deref)
+
+/-- The queue and the order after members 40 and 50 were loaded together, where the first asks for name 3 and a library and the second defines name 3. -/
+def together : Option (List (List Nat) × List Nat) :=
+  match (do
+    let (a,_) ← Run.of next ⟨[(0#usize,30#u64)]⟩ ⟨[]⟩
+    take_loaded {start with tasks := next} .alone a loads.1 ⟨[]⟩).match with
+  | .ok q => some (q.tasks.map shown,q.selection.order.val.map (·.2.val))
+  | _ => none
+
+def ManyOrder := together
+def ManyTasks := together
+def ManyEnds := together
+def LevelDefine : Option (List (List Nat) × List Nat) :=
+  match (do
+    let (a,_) ← Run.of next ⟨[(0#usize,30#u64)]⟩ ⟨[]⟩
+    take_loaded {start with tasks := next} .alone a loads.2 ⟨[]⟩).match with
+  | .ok q => some (q.tasks.map shown,q.selection.order.val.map (·.2.val))
+  | _ => none
+
+/-- Two libraries. The first has one entry. -/
+def shelves : Slice (Std.Usize × bald_pe_library_index.LibraryIndex) :=
+  let one : bald_pe_library_index.LibraryIndex := {entries := few [(6#usize,(1#usize,10#u64))], positions := few [], pairs := few []}
+  let two : bald_pe_library_index.LibraryIndex := {entries := few [(7#usize,(2#usize,20#u64)),(5#usize,(2#usize,30#u64))], positions := few [], pairs := few []}
+  alloc.vec.Vec.deref (.from [(1#usize,one),(2#usize,two)] (by scalar_tac))
+
+/-- The places at which the two begin among all entries. -/
+def ShelvesStarts : Option (List Nat) :=
+  match (entries_of shelves).match with
+  | .ok (_,starts,_) => some (starts.val.map (·.val))
+  | _ => none
+
+/-- The members that come into the queue if the first and the last entry are to be fetched. -/
+def ShelvesPlaces : Option (List (List Nat)) :=
+  match (queue_fetches spelling start shelves (few [0#usize,1#usize]).deref (few [(0#u32,6#usize),(2#u32,5#usize)]).deref ()).match with
+  | .ok q => some (q.tasks.map shown)
+  | _ => none
+
+/-- The members of entries 0 to 2. -/
+def entries : core.ops.function.Fn Unit Std.U32 (Std.Usize × Std.U64) :=
+  let f := fun (_ : Unit) (e : Std.U32) => (ok (2#usize,if e = 0#u32 then 10#u64 else 20#u64) : Result (Std.Usize × Std.U64))
+  ⟨⟨⟨f⟩,fun c e => do let m ← f c e; ok (m,c)⟩,f⟩
+
+/-- Name 1 is asked for. -/
+def wanted : core.ops.function.Fn Unit Std.Usize Bool :=
+  let f := fun (_ : Unit) (id : Std.Usize) => (ok (decide (id = 1#usize)) : Result Bool)
+  ⟨⟨⟨f⟩,fun c e => do let m ← f c e; ok (m,c)⟩,f⟩
+
+/-- The words of names 0 to 2 where the first two get a member, and what is fetched. -/
+def GiveWanted : Option (List Nat × List (Nat × Nat)) :=
+  match (bald_pe_extract_level.providers.provide_part entries wanted (few [0x7fffffffffffffff#u64,0x7fffffffffffffff#u64,0x7fffffffffffffff#u64]).deref
+      (few [0#u32,1#u32,4294967295#u32]).deref 0#usize () ()).match with
+  | .ok (fetches,words) => some (words.val.map (·.val),fetches.val.map fun x => (x.1.val,x.2.val))
+  | _ => none
+
+/-- What is new of a file that defines names 0 and 1 and refers to 2 and 3, where it is the first to define name 1 and to refer to name 3. -/
+def AheadFirst : Option (List Nat × List Nat) :=
+  let none_ := 4294967295#u32
+  match (bald_pe_extract_fresh.Fresh.of_object (⟨few [0#usize,1#usize],few [2#usize,3#usize],few [],⟨none⟩,false,false⟩ : bald_pe_extract_types.ArchiveSymbols)
+      ((few [0#u32,2#u32,none_,none_]).deref,(few [none_,none_,0#u32,1#u32]).deref) (2#usize,1#usize)).match with
+  | .ok f => some (f.defined.val.map (·.val),f.undefined.val.map (·.val))
+  | _ => none
+
+/-- The fallbacks to go through again after the second of three changed something. The first and the last have a name in common with it. -/
+def QuietEarlier : Option (List Nat) :=
+  let spelling_ : Slice Std.U8 := (Array.make 0#usize []).to_slice
+  match (bald_pe_extract_fresh.rounds.before (few [(spelling_,(1#usize,2#usize)),(spelling_,(2#usize,3#usize)),(spelling_,(4#usize,3#usize))]).deref
+      (few [(1#usize,0#usize),(2#usize,0#usize),(2#usize,1#usize),(3#usize,1#usize),(3#usize,2#usize),(4#usize,2#usize)]).deref (few [1#usize]).deref).match with
+  | .ok w => some (List.map (fun x : Std.Usize => x.val) w)
   | _ => none
 
 def RoundFetching := round

@@ -28,6 +28,8 @@ structure Place where
   whole : Nat → Option PeQueue.Member
   /-- The bytes of each name. -/
   key : Nat → List Nat
+  /-- What may be left to do of a file that was parsed ahead (`PeQueue.News`). -/
+  news : Nat → PeQueue.Reads → Prop
 
 /-- A member as the model has it. -/
 def plainly (m : Std.Usize × Std.U64) : PeQueue.Member := (m.1.val,m.2.val)
@@ -40,7 +42,8 @@ structure Record (key : Nat → List Nat) (p : bald_pe_extract_steps.Parsed) (r 
 
 /-- What a task of Bald's queue stands for. -/
 inductive Stands (spot : Place) : PeQueue.Job → Task → Prop
-  | object {i p fresh} (reads : Record spot.key p (spot.w.file i)) (alone : spot.whole i = none) : Stands spot (.file i) (.Object p fresh)
+  | object {i p fresh} (reads : Record spot.key p (spot.w.file i)) (alone : spot.whole i = none)
+      (new : ∀ f, fresh = some f → spot.news i (readsOf p (some f))) : Stands spot (.file i) (.Object p fresh)
   | imports {i p} (reads : Record spot.key p (spot.w.file i)) (alone : spot.whole i = none) : Stands spot (.file i) (.Imports p)
   | loaded {i m p} (reads : Record spot.key p (spot.w.file i)) (whole : spot.whole i = some (plainly m)) : Stands spot (.file i) (.Loaded m p)
   | library (l : Std.Usize) : Stands spot (.library l.val) (.Library l)

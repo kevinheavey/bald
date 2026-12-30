@@ -1,6 +1,6 @@
 //! Rounds over the `/ALTERNATENAME` fallbacks declared so far.
 use anyhow::Result;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -30,7 +30,8 @@ pub struct Rounds {
     /// load and initialize in it.
     pub declared: Vec<Alternate>,
     set: Vec<usize>,
-    by_name: FxHashMap<usize, Vec<usize>>,
+    /// Each name with the place of a fallback that has it, sorted.
+    by_name: Vec<(usize, usize)>,
     /// Whether nothing but the last round has changed what the next finds.
     pub quiet: bool,
 }
@@ -66,32 +67,66 @@ impl Rounds {
     }
 
     fn visit_changed(&mut self, set: &mut impl FnMut(usize, usize) -> Result<bool>) -> Result<bool> {
-        let Self { declared, by_name, .. } = self;
         let last = std::mem::take(&mut self.set);
-        if by_name.is_empty() {
-            for (at, &(_, from, to)) in declared.iter().enumerate() {
-                by_name.entry(from).or_default().push(at);
-                by_name.entry(to).or_default().push(at);
-            }
+        if self.by_name.is_empty() {
+            self.by_name = by_name(&self.declared);
         }
         // Many fallbacks can share a target, so add a name's list only once:
         // for the last set, those before it, and in this round, for the first
         // set, those after it. The others set would add some of the same.
-        let both = |at: usize| [declared[at].1, declared[at].2];
-        let ends: FxHashMap<usize, usize> = last.iter().flat_map(|&set| both(set).map(|name| (name, set))).collect();
-        let mut waiting: BTreeSet<usize> = (ends.into_iter())
-            .flat_map(|(name, end)| by_name[&name].iter().copied().take_while(move |&at| at < end))
-            .collect();
+        let mut waiting = before(&self.declared, &self.by_name, &last);
         let mut added = FxHashSet::default();
         while let Some(at) = waiting.pop_first() {
-            if set(declared[at].1, declared[at].2)? {
+            let (_, from, to) = self.declared[at];
+            if set(from, to)? {
                 self.set.push(at);
-                for name in both(at).into_iter().filter(|&name| added.insert(name)) {
-                    waiting.extend(by_name[&name].iter().copied().filter(|&later| later > at));
+                for name in [from, to] {
+                    if added.insert(name) {
+                        add_later(&mut waiting, &self.by_name, name, at);
+                    }
                 }
             }
         }
         Ok(!self.set.is_empty())
+    }
+}
+
+fn by_name(declared: &[Alternate]) -> Vec<(usize, usize)> {
+    let mut places = Vec::with_capacity(2 * declared.len());
+    for (at, &(_, from, to)) in declared.iter().enumerate() {
+        places.push((from, at));
+        places.push((to, at));
+    }
+    places.sort_unstable();
+    places
+}
+
+/// The fallbacks with a name of one of `last`, a round's, that came before it.
+fn before(declared: &[Alternate], by_name: &[(usize, usize)], last: &[usize]) -> BTreeSet<usize> {
+    let (mut waiting, mut added) = (BTreeSet::new(), FxHashSet::default());
+    for &set in last.iter().rev() {
+        let (_, from, to) = declared[set];
+        for name in [from, to] {
+            if added.insert(name) {
+                for &(other, at) in &by_name[by_name.partition_point(|&(other, _)| other < name)..] {
+                    if other != name || at >= set {
+                        break;
+                    }
+                    waiting.insert(at);
+                }
+            }
+        }
+    }
+    waiting
+}
+
+/// Let the fallbacks with this name that come after `set` wait.
+fn add_later(waiting: &mut BTreeSet<usize>, by_name: &[(usize, usize)], name: usize, set: usize) {
+    for &(other, at) in &by_name[by_name.partition_point(|&place| place <= (name, set))..] {
+        if other != name {
+            break;
+        }
+        waiting.insert(at);
     }
 }
 

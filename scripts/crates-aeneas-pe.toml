@@ -669,15 +669,14 @@ modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts =
 # The queue in which lld-link reads files and loads library members.
 [pe-extract-queue]
 roots = ["crate::_::run", "crate::fallback_round", "crate::_::settle", "crate::_::follow_chains", "crate::fill", "crate::walk_with_optional"]
-include = ["bald_archive_extract::_", "bald_pe_names::chains::end", "bald_pe_extract_fresh::rounds::_", "bald_pe_extract_level::providers::_", "bald_pe_extract_selection::_", "bald_pe_extract_steps::_", "bald_pe_extract_types::ArchiveSymbols", "bald_pe_library_index::LibraryIndex"]
-# Several workers take many tasks at once, and a member is read from its library. A quiet round goes through few fallbacks.
-# Resuming a walk is left out, too.
-opaque = ["bald_pe_extract_fresh::rounds::_::visit_changed", "bald_pe_extract_selection::_::copy", "crate::_::take_many", "crate::_::load", "crate::restore", "crate::_::reach", "crate::_::is_late"]
+include = ["bald_archive_extract::_", "bald_pe_names::chains::end", "bald_pe_extract_fresh::_", "bald_pe_extract_level::_", "bald_pe_extract_selection::_", "bald_pe_extract_steps::_", "bald_pe_extract_types::ArchiveSymbols", "bald_pe_library_index::LibraryIndex"]
+# The table of atomic numbers has a model below. The rest is only for a walk that is resumed later.
+opaque = ["bald_pe_extract_fresh::first_places", "bald_pe_extract_selection::_::copy", "crate::checkpoint_at", "crate::restore", "crate::_::reach", "crate::_::is_late"]
 labels = true
 arbitrary = true
 parallel = true
 cases = "PeQueueCases"
-modules = { Straight = [], PeQueue = ["drains_same"], PeQueueNames = [], PartialLoop = [], PeQueueProvide = ["provide_ok"], PeQueueSteps = ["reference_ok"], PeQueueFile = ["parse_ok"], PeQueueSorted = ["offers_sorted"], PeQueueLibrary = ["read_library_ok"], PeQueueRun = ["begin_ok", "run_ok"], PeQueueAsked = [], PeQueueRounds = ["round_ok"], PeQueueSettle = ["order_ok", "rounds_ok"], PeQueueChains = ["end_ok", "chain_ok", "follow_ok"], PeQueueFill = ["fill_ok"], PeQueueWalk = ["walk_ok"], PeQueueParts = ["runs_same"], PeQueueOrder = [], PeQueueJoin = ["rounds_same", "selects_same"] }
+modules = { PeQueue = ["drains_same"], PeLevel = [], PeQueueNames = [], Straight = [], PartialLoop = [], ForLoops = [], PeQueuePart = ["go_ok"], CountSort = [], PeQueueList = [], PeQueueSplit = [], PeQueuePieces = [], PeLevelTurns = [], PeQueueTake = ["join_ok"], PeQueueProvide = ["provide_ok"], PeQueueSteps = ["reference_ok"], PeQueueGive = ["provide_part_ok", "provide_all_ok"], PeQueueFirsts = [], PeQueueFile = ["parse_ok"], PeQueueSorted = ["offers_sorted"], PeQueueLibrary = ["read_library_ok"], PeQueueMember = ["begin_ok"], PeQueueMany = [], PeQueueNews = [], PeQueueSeveral = ["files_many", "members_many"], PeQueueGroup = ["of_ok", "cut_ok"], PeQueueLevel = [], PeQueueTurns = ["take_turns_ok"], PeQueueSupplied = [], PeQueueMembers = ["take_run_ok"], PeQueueObjects = ["take_objects_ok"], PeQueuePlaces = [], PeQueueNear = ["earlier_ok"], PeQueueLarge = ["entries_ok", "member_ok"], PeQueueShelves = ["queue_fetches_ok"], PeQueueTogether = ["read_libraries_ok"], PeQueueLibraries = ["take_many_ok"], PeQueueRun = ["run_ok"], PeRounds = [], PeQueueQuiet = ["next_ok"], PeQueueAsked = [], PeQueueRounds = ["round_ok"], PeQueueSettle = ["order_ok", "rounds_ok"], PeQueueChains = ["end_ok", "chain_ok", "follow_ok"], PeQueueFill = ["fill_ok"], PeQueueAhead = ["of_object_ok", "ahead_ok"], PeQueueWalk = ["walk_ok"], PeQueueParts = ["runs_same"], PeQueueOrder = [], PeQueueJoin = ["rounds_same", "selects_same"], PeQueueCases = [], PeQueueWitness = ["all_hold"] }
 
 [pe-extract-queue.models]
 "Slice.Insts.CoreCmpOrd.cmp" = """
@@ -707,6 +706,66 @@ fun q r => do
   let last := match last with | .Included x => x.val+1 | .Excluded x => x.val | .Unbounded => q.length
   if first ≤ last ∧ last ≤ q.length then ok ((q.take last).drop first) else fail .panic"""
 "alloc.collections.vec_deque.iter.Iter" = "List T"
+# The workers share a table of atomic numbers and leave the least for each ID (`fetch_min`). This goes through all items in order.
+"bald_pe_extract_fresh.first_places" = """
+fun _ lists count id open_ => do
+  let first ← go id open_ 0 (lists.val.flatMap (·.val)) (List.replicate count.val 4294967295#u32)
+  bald_par.vec first
+where
+  go (id : T1) (open_ : T2) (n : Nat) : List T → List Std.U32 → Result (List Std.U32)
+  | [], first => ok first
+  | x :: xs, first => do
+    let i ← coreopsfunctionFnT1TupleShared0TUsizeInst.call id x
+    match first[i.val]? with
+    | none => fail .panic
+    | some old =>
+      let new ← if old = 4294967295#u32 then do
+          let free ← coreopsfunctionFnT2TupleUsizeBoolInst.call open_ i
+          if !free then ok old else if n < 4294967295 then UScalar.tryMk .U32 n else fail .panic
+        else ok old
+      go id open_ (n+1) xs (first.set i.val new)"""
+# The items of a set in order.
+"alloc.collections.btree.set.BTreeSet" = "List T"
+"alloc.collections.btree.set.BTreeSetTGlobal.new" = "ok []"
+"alloc.collections.btree.set.BTreeSet.pop_first" = "fun s => ok (s.head?, s.tail)"
+"alloc.collections.btree.set.BTreeSet.insert" = """
+fun s x => go x s
+where
+  go (x : T) : List T → Result (Bool × List T)
+  | [] => ok (true, [x])
+  | y :: ys => do
+    let order ← corecmpOrdInst.cmp x y
+    if order = .lt then ok (true, x :: y :: ys)
+    else if order = .eq then ok (false, y :: ys)
+    else
+      let (new, zs) ← go x ys
+      ok (new, y :: zs)"""
+"alloc.collections.vec_deque.VecDeque.get" = "fun q i => ok q[i.val]?"
+"alloc.collections.vec_deque.VecDeque.front" = "fun q => ok q.head?"
+# What is drained goes away at once.
+"alloc.collections.vec_deque.drain.Drain" = "Unit"
+"alloc.collections.vec_deque.VecDeque.drain" = """
+fun q r => do
+  let first ← coreopsrangeRangeBoundsRUsizeInst.start_bound r
+  let last ← coreopsrangeRangeBoundsRUsizeInst.end_bound r
+  let first := match first with | .Included x => x.val | .Excluded x => x.val+1 | .Unbounded => 0
+  let last := match last with | .Included x => x.val+1 | .Excluded x => x.val | .Unbounded => q.length
+  if first ≤ last ∧ last ≤ q.length then ok ((), q.take first ++ q.drop last) else fail .panic"""
+"SharedAVecDeque.Insts.CoreIterTraitsCollectIntoIteratorSharedATIter.into_iter" = "fun q => ok q"
+"alloc.collections.vec_deque.VecDeque.iter" = "fun q => ok q"
+"std.collections.hash.set.HashSet.remove" = """
+fun s x => do
+  let found ← std.collections.hash.set.search coreborrowBorrowInst corecmpEqInst1 x s.keys
+  let keys ← go x s.keys
+  ok (found, ⟨keys⟩)
+where
+  go (x : Q) : List T → Result (List T)
+  | [] => ok []
+  | y :: ys => do
+    let z ← coreborrowBorrowInst.borrow y
+    let same ← corecmpEqInst1.partialEqInst.eq z x
+    let rest ← go x ys
+    ok (if same then rest else y :: rest)"""
 "alloc.collections.vec_deque.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.next" = "fun q => ok (q.head?, q.tail)"
 "alloc.rcs.arc.Arc.Insts.CoreCmpOrd.cmp" = "fun a b => corecmpOrdInst.cmp a b"
 "core.mem.take" = "fun x => do let fresh ← defaultDefaultInst.default; ok (x, fresh)"

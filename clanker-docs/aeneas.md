@@ -1743,6 +1743,9 @@ their translations import it, so a change there leaves the proofs of the other e
   In December 2026 the models of `BinaryHeap` and `BTreeMap`, with the fork's `insert`, gave the same results as Rust for 300 random
   series of 60 operations. Some keys were equal but not identical. For the heap this compared only the keys, since either of two
   equal items may come first. `as_slice` was not compared.
+- The catalog entry `pe-extract-queue` has models of `BTreeSet`, of `drain`, `get` and `front` of `VecDeque`, and of `HashSet::remove`. It also has one of a function of
+  Bald, `first_places` in `bald-pe-extract-fresh`: many workers write to one table, and `fetch_min` leaves the least number for each name. The model goes through all items in
+  order. Rust tests compare the callers with sequential loops, but the proof takes it as given that the atomics do this.
 - A closure over `&mut` items returns what it leaves in them. The script turns its `Fn` instance
   into `Writes`, and `for_each` puts each result back in its own place. The same goes for a vector of `&mut` items that `into_iter` consumes
   (`into_iter.lent`), if the caller reads the items afterwards.
