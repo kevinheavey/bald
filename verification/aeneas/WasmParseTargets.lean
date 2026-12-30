@@ -13,7 +13,7 @@ set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
 set_option linter.unnecessarySeqFocus false
 
-variable {σ : Type} [Foreign σ]
+variable {σ : Type} [Foreign σ] [Calls σ]
 
 abbrev CustomPart := bald_wasm_object.object.Custom
 abbrev Decoded := bald_wasm_input_relocs.input_relocs.Decoded

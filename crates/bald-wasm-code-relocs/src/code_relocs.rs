@@ -4,7 +4,11 @@ use bald_wasm_object::object::relocations::Relocs;
 use bald_wasm_object::object::{Chunk, Object, Reloc};
 use hashbrown::HashMap;
 
-pub fn check_code_relocations(object: &mut Object<'_>) -> Result<()> {
+/// For each function, where its code uses data and element segments by number.
+type Uses = Vec<Vec<(usize, usize)>>;
+
+/// The uses of data segments and those of element segments.
+pub fn code_references(object: &Object<'_>) -> Result<(Uses, Uses)> {
     let mut code_data_refs = Vec::new();
     let mut code_element_refs = Vec::new();
     for chunk in &object.code {
@@ -52,9 +56,7 @@ pub fn check_code_relocations(object: &mut Object<'_>) -> Result<()> {
         code_data_refs.push(data_refs);
         code_element_refs.push(element_refs);
     }
-    object.code_data_refs = code_data_refs;
-    object.code_element_refs = code_element_refs;
-    Ok(())
+    Ok((code_data_refs, code_element_refs))
 }
 
 fn check_segment_index<const ELEMENT: bool>(

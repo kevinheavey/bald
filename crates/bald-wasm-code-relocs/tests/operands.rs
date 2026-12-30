@@ -1,6 +1,12 @@
-use bald_wasm_code_relocs::code_relocs::check_code_relocations;
+use bald_wasm_code_relocs::code_relocs::code_references;
 use bald_wasm_object::object::relocations::{Representation, Wide};
 use bald_wasm_object::object::{Chunk, Object, Reloc, Symbol};
+
+/// Read the references of an object into it.
+fn check_code_relocations(object: &mut Object<'_>) -> anyhow::Result<()> {
+    (object.code_data_refs, object.code_element_refs) = code_references(object)?;
+    Ok(())
+}
 
 fn object<'a>(bodies: &[(&'a [u8], Vec<Reloc>)]) -> Object<'a> {
     let mut rows = Vec::new();

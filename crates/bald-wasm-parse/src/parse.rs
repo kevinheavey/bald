@@ -1,10 +1,12 @@
 use crate::names::{DebugNameKind, Names};
-use crate::object::{Chunk, Comdat, ComdatKind, Custom, Object, Symbol};
+use crate::object::{Chunk, Comdat, ComdatKind, Custom, FeaturePolicy, Object, Symbol};
 use crate::symbols::Symbols;
 use anyhow::{Context, Result, bail, ensure};
 use bald_input_archive::display_name as member;
 use bald_wasm_binary::binary::Reader;
+use bald_wasm_binary::debug_names::DebugNames;
 use bald_wasm_object_sections as sections;
+use bald_wasm_types::types::InputTypes;
 pub fn parse<'a>(name: String, bytes: &'a [u8]) -> Result<Object<'a>> {
     parse_checked(name.clone(), bytes, false).with_context(|| member(&name).into_owned())
 }
@@ -43,52 +45,59 @@ struct Customs<'a> {
 
 fn customs<'a>(frames: &sections::Frames<'a>, o: &mut Object<'a>) -> Result<Customs<'a>> {
     let mut found = Customs { linking: None, relocations: Vec::new(), debug_names: None };
-    for (section, bytes) in frames.custom() {
-        let mut s = Reader::new(bytes);
-        let name = s.name_ref()?;
-        let rest = &bytes[s.pos..];
-        match name {
-            "linking" => {
-                ensure!(found.linking.is_none(), "duplicate linking metadata");
-                found.linking = Some(rest);
-            }
-            "target_features" => features(rest, o)?,
-            // As in LLVM, relocations apply to an earlier section.
-            x if x.starts_with("reloc.") => {
-                let target = Reader::new(rest).u32()? as usize;
-                ensure!(target < section, "invalid relocation section index: {target}");
-                found.relocations.push(rest)
-            }
-            "name" => names(rest, &mut found.debug_names)?,
-            "producers" => producers(rest, o)?,
-            "dylink" | "dylink.0" => bail!("dynamic linking is not supported"),
-            _ => o.custom.push(Custom { name: name.to_owned(), section, chunk: Chunk::new(rest, 0) }),
+    for section in 0..frames.ids.len() {
+        if frames.ids[section] == 0 {
+            custom(section, frames.bodies[section], &mut found, o)?;
         }
     }
     Ok(found)
 }
 
-fn features(bytes: &[u8], o: &mut Object<'_>) -> Result<()> {
+fn custom<'a>(section: usize, bytes: &'a [u8], found: &mut Customs<'a>, o: &mut Object<'a>) -> Result<()> {
+    let mut s = Reader::new(bytes);
+    let name = s.name_ref()?;
+    let rest = &bytes[s.pos..];
+    match name {
+        "linking" => {
+            ensure!(found.linking.is_none(), "duplicate linking metadata");
+            found.linking = Some(rest);
+        }
+        "target_features" => features(rest, &mut o.features, &mut o.memory64)?,
+        // As in LLVM, relocations apply to an earlier section.
+        x if x.starts_with("reloc.") => {
+            let target = Reader::new(rest).u32()? as usize;
+            ensure!(target < section, "invalid relocation section index: {target}");
+            found.relocations.push(rest)
+        }
+        "name" => names(rest, &mut found.debug_names)?,
+        "producers" => producers(rest, &mut o.producers)?,
+        "dylink" | "dylink.0" => bail!("dynamic linking is not supported"),
+        _ => o.custom.push(Custom { name: name.to_owned(), section, chunk: Chunk::new(rest, 0) }),
+    }
+    Ok(())
+}
+
+fn features(bytes: &[u8], features: &mut Vec<(FeaturePolicy, String)>, memory64: &mut bool) -> Result<()> {
     let mut s = Reader::new(bytes);
     for _ in 0..s.u32()? {
         // Current wasm-ld knows only used (+) and
         // disallowed (-) features, not LLVM 18's
         // required (=) prefix.
-        let policy = crate::object::FeaturePolicy::from_prefix(s.byte()?)
-            .ok_or_else(|| anyhow::anyhow!("unknown feature policy prefix"))?;
+        let policy =
+            FeaturePolicy::from_prefix(s.byte()?).ok_or_else(|| anyhow::anyhow!("unknown feature policy prefix"))?;
         // As in wasm-ld, a feature only marks what the
         // compiler may use: `+multimemory` objects
         // (`-mcpu=bleeding-edge`) still have one memory,
         // and a second one is refused where it is read.
         let feature = s.name()?;
         ensure!(
-            o.features.iter().all(|(_, seen)| *seen != feature),
+            features.iter().all(|(_, seen)| *seen != feature),
             "target features section contains repeated feature \"{feature}\""
         );
-        if feature == "memory64" && policy == crate::object::FeaturePolicy::Used {
-            o.memory64 = true;
+        if feature == "memory64" && policy == FeaturePolicy::Used {
+            *memory64 = true;
         }
-        o.features.push((policy, feature));
+        features.push((policy, feature));
     }
     s.finish()?;
     Ok(())
@@ -123,7 +132,7 @@ fn names<'a>(bytes: &'a [u8], debug_names: &mut Option<Names<'a>>) -> Result<()>
     Ok(())
 }
 
-fn producers(bytes: &[u8], o: &mut Object<'_>) -> Result<()> {
+fn producers(bytes: &[u8], producers: &mut Vec<(String, String, String)>) -> Result<()> {
     let mut s = Reader::new(bytes);
     let mut fields = 0u8;
     for _ in 0..s.u32()? {
@@ -143,14 +152,23 @@ fn producers(bytes: &[u8], o: &mut Object<'_>) -> Result<()> {
         for _ in 0..count {
             let tool = s.name_ref()?;
             ensure!(count <= 1 || tools.insert(tool), "producers section contains repeated producer");
-            o.producers.push((field.to_owned(), tool.to_owned(), s.name()?));
+            producers.push((field.to_owned(), tool.to_owned(), s.name()?));
         }
     }
     s.finish()?;
     Ok(())
 }
 
-fn exports(bytes: &[u8], frames: &sections::Frames<'_>) -> Result<Vec<(String, u32)>> {
+fn types(frames: &sections::Frames<'_>) -> Result<InputTypes> {
+    let mut types = InputTypes::default();
+    if let Some(body) = frames.known(1) {
+        types.read(body)?;
+    }
+    Ok(types)
+}
+
+fn exports(frames: &sections::Frames<'_>) -> Result<Vec<(String, u32)>> {
+    let Some(bytes) = frames.known(7) else { return Ok(Vec::new()) };
     let mut s = Reader::new(bytes);
     let mut found = Vec::new();
     for _ in 0..s.u32()? {
@@ -168,8 +186,10 @@ fn exports(bytes: &[u8], frames: &sections::Frames<'_>) -> Result<Vec<(String, u
 
 /// An element segment before its indices are symbols.
 type UnboundElement = crate::elements::Element<crate::elements::Expression>;
+type BoundElement = crate::elements::Element<crate::elements::BoundExpression>;
 
-fn element_segments(bytes: &[u8], o: &Object<'_>) -> Result<Vec<Option<UnboundElement>>> {
+fn element_segments(frames: &sections::Frames<'_>, o: &Object<'_>) -> Result<Vec<Option<UnboundElement>>> {
+    let Some(bytes) = frames.known(9) else { return Ok(Vec::new()) };
     let mut s = Reader::new(bytes);
     let mut elements = Vec::new();
     for _ in 0..s.u32()? {
@@ -253,6 +273,10 @@ fn check_order(frames: &sections::Frames<'_>) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn named<'a>(names: Option<Names<'a>>, o: &Object<'_>) -> Result<DebugNames<'a>> {
+    names.map_or_else(|| Ok(DebugNames::default()), |names| names.finish(o))
 }
 
 fn check_types(o: &Object<'_>) -> Result<()> {
@@ -371,94 +395,133 @@ fn parse_inner<'a>(
         data_passive: module.data.passive,
         ..Default::default()
     };
-    if let Some(body) = frames.known(1) {
-        o.type_info.read(body)?;
-    }
+    o.type_info = types(frames)?;
     o.table_types.extend(module.tables);
-    if let Some(body) = frames.known(7) {
-        o.exports = exports(body, frames)?;
-    }
-    let elements = if let Some(body) = frames.known(9) { element_segments(body, &o)? } else { Vec::new() };
+    o.exports = exports(frames)?;
+    let elements = element_segments(frames, &o)?;
     let has_count = frames.known(12).is_some();
     let Customs { linking, relocations, debug_names } = customs(frames, &mut o)?;
     check_types(&o)?;
-    if let Some(debug_names) = debug_names {
-        o.debug_names = debug_names.finish(&o)?;
-    }
-    let read = linking_section(linking.context(FINAL_MODULE)?, &frames.ids, &mut o)?;
-    o.constructors = read.constructors;
-    o.comdats = read.comdats;
-    o.symbols = read.symbols.rows;
-    o.import_constraints = read.symbols.import_constraints;
-    let table_symbols = read.symbols.tables;
-    check_tables(&mut o, table_symbols)?;
-    for &ty in o.tags.iter().chain(o.tag_imports.iter().map(|i| &i.ty)) {
-        ensure!((ty as usize) < o.type_info.len(), "invalid exception tag type index");
-        ensure!(o.type_info.function(ty)?.results().is_empty(), "exception tag type has results");
-    }
+    o.debug_names = named(debug_names, &o)?;
+    link(linking.context(FINAL_MODULE)?, &frames.ids, &mut o)?;
+    check_tags(&o)?;
     crate::input_relocs::parse_relocations(&mut o, &frames.ids, relocations, strip_debug)?;
-    for &(_, sym) in &o.constructors {
-        ensure!(o.symbols.get(sym).is_some_and(|s| s.kind == 0), "invalid constructor symbol");
-    }
+    check_constructors(&o)?;
     // LLVM uses passive segments for addressable data in relocatable PIC
     // objects too. Keep those on the ordinary memory-layout path, while
     // literal runtime segments do not require GC feature declarations.
     let modern = o.modern_types();
-    let mut addressable = vec![false; o.data.len()];
-    let any_tls = o.data.iter().any(|d| d.tls);
-    for s in &mut o.symbols {
-        if s.kind == 1 && !s.undefined() && !s.absolute() && !s.common() {
-            addressable[s.index as usize] = true;
-            // LLVM leaves the TLS flag off an alias of a thread-local
-            // variable. As in wasm-ld, its segment decides.
-            if any_tls && o.data[s.index as usize].tls {
-                s.flags |= 0x100;
-            }
-        }
-    }
-    o.runtime_data_segments =
-        o.data_passive.iter().enumerate().map(|(di, &passive)| passive && (modern || !addressable[di])).collect();
-    // `data.drop` or `memory.init` of an active segment cannot be relinked:
-    // its index has no relocation, and wasm-ld writes a module that does not
-    // validate (LLD #54363). Scan code that may hold one, to reject it.
-    let data_instructions = || has_count && o.code.iter().any(|c| may_use_data(c.bytes));
-    let passive = elements.iter().any(Option::is_some);
-    let mut element_symbols = hashbrown::HashMap::new();
-    if passive {
-        for (si, s) in o.symbols.iter().enumerate().filter(|(_, s)| matches!(s.kind, 0 | 2)) {
-            element_symbols.entry((s.kind, s.index)).or_insert(si as u32);
-        }
-    }
-    o.elements = elements
-        .into_iter()
-        .map(|row| row.map(|element| element.bind(&element_symbols, o.type_info.len())).transpose())
-        .collect::<Result<Vec<_>>>()?;
-    if modern || o.code_ref_funcs || o.runtime_data_segments.contains(&true) || passive || data_instructions() {
-        crate::code_relocs::check_code_relocations(&mut o)?;
+    let addressable = addressable(&mut o.symbols, &o.data);
+    o.runtime_data_segments = runtime_data(&o.data_passive, modern, &addressable);
+    let passive = elements.iter().any(|e| e.is_some());
+    o.elements = bind_elements(elements, passive, &o)?;
+    let scan = modern || passive || runs_segments(&o, has_count);
+    if scan {
+        (o.code_data_refs, o.code_element_refs) = crate::code_relocs::code_references(&o)?;
         // Ordinary LLVM element sections can also be pointer metadata,
         // regardless of their encoding. Runtime instructions disambiguate
         // those from application-owned passive element segments.
         o.runtime_element_segments = modern || o.code_element_refs.iter().any(|refs| !refs.is_empty());
-        ensure!(
-            has_count || o.code_data_refs.iter().all(Vec::is_empty),
-            "runtime data instructions require a data count section"
-        );
-        for (di, data) in o.data.iter().enumerate().filter(|(di, _)| o.runtime_data(*di)) {
-            ensure!(
-                data.relocs.is_empty()
-                    && !data.tls
-                    && !o.data_strings[di]
-                    && !o.symbols.iter().any(|s| s.kind == 1
-                        && !s.undefined()
-                        && !s.absolute()
-                        && !s.common()
-                        && s.index as usize == di)
-                    && !o.comdats.iter().any(|g| g.entries.contains(&(ComdatKind::Data, di as u32))),
-                "runtime passive data must be literal, non-TLS, non-COMDAT segments without address symbols"
-            );
-        }
+        check_runtime_data(&o, has_count)?;
     }
     Ok(o)
+}
+
+/// The symbols of the linking section, and all else that it says.
+fn link<'a>(bytes: &'a [u8], ids: &[u8], o: &mut Object<'a>) -> Result<()> {
+    let read = linking_section(bytes, ids, o)?;
+    o.constructors = read.constructors;
+    o.comdats = read.comdats;
+    o.symbols = read.symbols.rows;
+    o.import_constraints = read.symbols.import_constraints;
+    check_tables(o, read.symbols.tables)
+}
+
+fn check_tags(o: &Object<'_>) -> Result<()> {
+    for &ty in o.tags.iter().chain(o.tag_imports.iter().map(|i| &i.ty)) {
+        ensure!((ty as usize) < o.type_info.len(), "invalid exception tag type index");
+        ensure!(o.type_info.function(ty)?.results().is_empty(), "exception tag type has results");
+    }
+    Ok(())
+}
+
+fn check_constructors(o: &Object<'_>) -> Result<()> {
+    for &(_, sym) in &o.constructors {
+        ensure!(o.symbols.get(sym).is_some_and(|s| s.kind == 0), "invalid constructor symbol");
+    }
+    Ok(())
+}
+
+/// Which segments have variables. LLVM leaves the TLS flag off an alias of a
+/// thread-local variable. As in wasm-ld, its segment decides.
+fn addressable(symbols: &mut [Symbol<'_>], data: &[Chunk<'_>]) -> Vec<bool> {
+    let mut addressable = vec![false; data.len()];
+    if data.is_empty() {
+        return addressable;
+    }
+    let any_tls = data.iter().any(|d| d.tls);
+    for s in symbols {
+        if s.kind == 1 && !s.undefined() && !s.absolute() && !s.common() {
+            addressable[s.index as usize] = true;
+            if any_tls && data[s.index as usize].tls {
+                s.flags |= 0x100;
+            }
+        }
+    }
+    addressable
+}
+
+fn runtime_data(passive: &[bool], modern: bool, addressable: &[bool]) -> Vec<bool> {
+    passive.iter().enumerate().map(|(di, &passive)| passive && (modern || !addressable[di])).collect()
+}
+
+fn bind_elements(
+    elements: Vec<Option<UnboundElement>>,
+    passive: bool,
+    o: &Object<'_>,
+) -> Result<Vec<Option<BoundElement>>> {
+    if elements.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut symbols = hashbrown::HashMap::new();
+    if passive {
+        for (si, s) in o.symbols.iter().enumerate().filter(|(_, s)| matches!(s.kind, 0 | 2)) {
+            symbols.entry((s.kind, s.index)).or_insert(si as u32);
+        }
+    }
+    elements.into_iter().map(|row| row.map(|element| element.bind(&symbols, o.type_info.len())).transpose()).collect()
+}
+
+/// Whether code may use segments by number.
+fn runs_segments(o: &Object<'_>, has_count: bool) -> bool {
+    // `data.drop` or `memory.init` of an active segment cannot be relinked:
+    // its index has no relocation, and wasm-ld writes a module that does not
+    // validate (LLD #54363). Scan code that may hold one, to reject it.
+    o.code_ref_funcs
+        || o.runtime_data_segments.contains(&true)
+        || has_count && o.code.iter().any(|c| may_use_data(c.bytes))
+}
+
+fn check_runtime_data(o: &Object<'_>, has_count: bool) -> Result<()> {
+    ensure!(
+        has_count || o.code_data_refs.iter().all(Vec::is_empty),
+        "runtime data instructions require a data count section"
+    );
+    for (di, data) in o.data.iter().enumerate().filter(|(di, _)| o.runtime_data(*di)) {
+        ensure!(
+            data.relocs.is_empty()
+                && !data.tls
+                && !o.data_strings[di]
+                && !o.symbols.iter().any(|s| s.kind == 1
+                    && !s.undefined()
+                    && !s.absolute()
+                    && !s.common()
+                    && s.index as usize == di)
+                && !o.comdats.iter().any(|g| g.entries.contains(&(ComdatKind::Data, di as u32))),
+            "runtime passive data must be literal, non-TLS, non-COMDAT segments without address symbols"
+        );
+    }
+    Ok(())
 }
 
 // The original fc 08 / fc 09 trigger also checks unrelated relocations

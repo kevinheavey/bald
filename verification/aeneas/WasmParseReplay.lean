@@ -11,7 +11,7 @@ set_option linter.unusedSimpArgs false
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
 
-variable {σ : Type} [Foreign σ]
+variable {σ : Type} [Foreign σ] [Calls σ]
 
 abbrev Relocations := bald_wasm_object.object.relocations.Relocations
 abbrev IterMut := core.slice.iter.IterMut

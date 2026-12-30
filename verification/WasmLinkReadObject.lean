@@ -364,7 +364,23 @@ def addRelocs (t : Numbered) (found : Fixups) (c : Custom) : Result Fixups :=
 def unique (m : Module) (name : String) : Result Unit :=
   require (m.customs.countP (·.name == name) ≤ 1) s!"more than one {name} section"
 
-/-- Build an object file from its module. The result still needs `audit`. -/
+/-- Whether the segment holds thread-local variables. LLVM 13 and older had no flag for it, so that the name must tell, as in `wasm-ld`. -/
+def Segment.threadLocal (s : Segment) : Bool := s.flags.testBit 1 || s.name.startsWith ".tdata" || s.name.startsWith ".tbss"
+
+/-- A segment with the flag WASM_SEG_FLAG_TLS if it holds thread-local variables. -/
+def Segment.marked (s : Segment) : Segment := if s.threadLocal then { s with flags := s.flags ||| 2 } else s
+
+/-- A symbol with the flag WASM_SYMBOL_TLS if it is a variable in a thread-local segment. -/
+def Symbol.marked (segments : Array Segment) (s : Symbol) : Symbol :=
+  match s.definition with
+  | .data segment _ _ => if (segments[segment]?).any (·.threadLocal) then { s with flags := s.flags ||| 0x100 } else s
+  | _ => s
+
+/-- The file with both flags set wherever they belong, so that all else can go by them. -/
+def ObjectFile.marked (file : ObjectFile) : ObjectFile :=
+  { file with symbols := file.symbols.map (·.marked file.segments), segments := file.segments.map (·.marked) }
+
+/-- Build an object file from its module. The result still needs `audit` and `marked`. -/
 def decodeObject (path : String) (m : Module) (sections : Array Section) : Result ObjectFile := do
   unique m "linking"
   unique m "target_features"
@@ -401,19 +417,80 @@ def decodeObject (path : String) (m : Module) (sections : Array Section) : Resul
     inits := (← part 6 #[] (do return (← index32, ← index32))).toList
     features }
 
-def readObject (path : String) (b : ByteArray) : Result ObjectFile := label path do
+/-- The file as it is written, without the flags that `marked` adds. -/
+def readWritten (path : String) (b : ByteArray) : Result ObjectFile := label path do
   let (m, sections) ← readLayout b
   let file ← decodeObject path m sections
   audit file
   return file
 
-theorem readObject_wellFormed {path : String} {b : ByteArray} {file : ObjectFile}
-    (h : readObject path b = .ok file) : WellFormed file := by
+def readObject (path : String) (b : ByteArray) : Result ObjectFile := (·.marked) <$> readWritten path b
+
+theorem readObject_ok {path : String} {b : ByteArray} {file : ObjectFile} : readObject path b = .ok file ↔ ∃ raw, readWritten path b = .ok raw ∧ file = raw.marked := by
+  unfold readObject
+  cases readWritten path b <;> simp [Functor.map, Except.map, eq_comm]
+
+theorem Symbol.marked_same (segments : Array Segment) (s : Symbol) : (s.marked segments).kind = s.kind ∧ (s.marked segments).name = s.name ∧
+    (s.marked segments).definition = s.definition ∧ (s.marked segments).import_ = s.import_ ∧ local_ (s.marked segments) = local_ s := by
+  have low (n : Nat) : (n ||| 0x100) &&& 3 = n &&& 3 := by
+    rw [Nat.and_or_distrib_right]; simp
+  unfold Symbol.marked
+  split
+  · split
+    · exact ⟨rfl, rfl, rfl, rfl, by simp only [local_, low]⟩
+    · exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+  · exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+
+theorem marked_wellFormed {file : ObjectFile} (h : WellFormed file) : WellFormed file.marked := by
+  have same := Symbol.marked_same file.segments
+  have ok (s : Symbol) (imported : Space → Nat) : symbolOk file.module imported (s.marked file.segments) = symbolOk file.module imported s := by
+    unfold symbolOk; rw [(same s).1, (same s).2.2.1, (same s).2.2.2.1]
+  have target (f : Fixup) (r : Rule) : targetOk file.marked f r = targetOk file f r := by
+    unfold targetOk ObjectFile.marked
+    cases f.target <;> simp [Option.any_map, (same _).1]
+  have fields (size : Nat) (fs : List Fixup) : ∀ p, Fields file size p fs → Fields file.marked size p fs := by
+    induction fs with
+    | nil => exact fun _ _ => trivial
+    | cons f fs ih =>
+      rintro p ⟨r, known, start, inside, good, rest⟩
+      exact ⟨r, known, start, inside, (target f r).trans good, ih _ rest⟩
+  exact {
+    symbols := fun s mem => by
+      obtain ⟨s, there, rfl⟩ := Array.mem_map.1 mem
+      exact (ok s _).trans (h.symbols s there)
+    names := by
+      have e : ((file.marked.symbols.toList.filter (!local_ ·)).map (·.name)) = (file.symbols.toList.filter (!local_ ·)).map (·.name) := by
+        simp [ObjectFile.marked, List.filter_map, Function.comp_def, (same _).2.1, (same _).2.2.2.2]
+      exact e ▸ h.names
+    tables := by
+      have e : tablesOk file.marked = tablesOk file := by
+        simp [tablesOk, ObjectFile.marked, (same _).1, (same _).2.2.1, (same _).2.2.2.1]
+      exact e.trans h.tables
+    segments := (Array.size_map ..).trans h.segments
+    code := h.code
+    data := h.data
+    custom := h.custom
+    codeFields := fun x mem => fields _ _ _ (h.codeFields x mem)
+    dataFields := fun x mem => fields _ _ _ (h.dataFields x mem)
+    customFields := fun x mem => fields _ _ _ (h.customFields x mem)
+    parts := h.parts
+    groups := h.groups
+    inits := fun x mem => by
+      have good := h.inits x mem
+      simpa [ObjectFile.marked, Option.any_map, (same _).1] using good }
+
+theorem readWritten_wellFormed {path : String} {b : ByteArray} {file : ObjectFile}
+    (h : readWritten path b = .ok file) : WellFormed file := by
   have h := label_ok h
   obtain ⟨_, _, h⟩ := bind_ok.1 h
   obtain ⟨_, _, h⟩ := bind_ok.1 h
   obtain ⟨_, audited, h⟩ := bind_ok.1 h
   simp only [Pure.pure, Except.pure, Except.ok.injEq] at h
   exact h ▸ audit_ok audited
+
+theorem readObject_wellFormed {path : String} {b : ByteArray} {file : ObjectFile}
+    (h : readObject path b = .ok file) : WellFormed file := by
+  obtain ⟨raw, written, rfl⟩ := readObject_ok.1 h
+  exact marked_wellFormed (readWritten_wellFormed written)
 
 end WasmLink
