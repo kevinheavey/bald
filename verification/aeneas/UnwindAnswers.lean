@@ -16,7 +16,7 @@ open UnwindFinish (step_eq)
 open UnwindRecord UnwindEntry UnwindAdded UnwindObject UnwindWhole
 open UnwindTable (entry)
 open UnwindBytes (raw)
-namespace UnwindStage
+namespace UnwindAnswers
 
 set_option linter.unusedSimpArgs false
 
@@ -306,4 +306,4 @@ theorem from_answers {par : bald_par.Par} {l : Link} {x : Seen} {im : Image} {b 
     rw [is] at stored full
     exact MachoLink.Unwound.unwinding read arch reported (fun _ => stored full) made keeps all asks
 
-end UnwindStage
+end UnwindAnswers

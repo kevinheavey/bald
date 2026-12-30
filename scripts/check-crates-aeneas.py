@@ -1460,6 +1460,8 @@ def main():
     formats = list(dict.fromkeys(args.format or (["shared", *FORMATS] if args.check else ["shared"])))
     catalogs = [catalog(None if name == "shared" else name) for name in formats]
     if args.check:
+        # CI compiles what all catalogs import into one directory.
+        references([crate for crates, _ in catalogs for crate in crates.values()])
         return
     if not args.fork:
         parser.error("the path to a built Aeneas fork is required")
