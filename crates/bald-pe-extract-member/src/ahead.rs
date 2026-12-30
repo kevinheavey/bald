@@ -87,8 +87,8 @@ fn asked<'o>(object: &'o ParsedCoff<'_>, symbols: &'o ArchiveSymbols) -> impl It
     let weak = symbols.weak_indices.iter().map(|&index| object.symbol_name(&object.symbols.at(index)));
     let alternates = symbols.alternate_names.then(|| object.directive_values(DirectiveOption::AlternateName));
     let sides = alternates.into_iter().flatten().filter_map(|value| {
-        let equal = value.iter().position(|&byte| byte == b'=')?;
-        Some([&value[..equal], &value[equal + 1..]])
+        let (from, to) = bald_coff_directive_option::key_value(value)?;
+        Some([from, to])
     });
     weak.chain(sides.flatten())
 }

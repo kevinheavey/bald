@@ -174,6 +174,14 @@ impl DirectiveKinds {
     }
 }
 
+/// The two sides of a `NAME=VALUE` argument at its first equals sign, unless
+/// one of them is empty.
+pub fn key_value(argument: &[u8]) -> Option<(&[u8], &[u8])> {
+    let equal = argument.iter().position(|&byte| byte == b'=')?;
+    let (key, value) = (&argument[..equal], &argument[equal + 1..]);
+    (!key.is_empty() && !value.is_empty()).then_some((key, value))
+}
+
 /// The name and alignment of an `/ALIGNCOMM` value. LLD reads the base-two
 /// logarithm as a C int in any of LLVM's radixes and shifts an int by it, as
 /// x86 does: one that leaves no positive alignment has no effect.
@@ -229,6 +237,15 @@ mod tests {
         assert_eq!(mask, DirectiveOption::ExcludeSymbols.mask() | DirectiveOption::DefaultLib.mask() | 1 << 31);
         assert_eq!(mask & DirectiveOption::Include.mask(), 0);
         assert_eq!(DirectiveOption::mask_of([]), 0);
+    }
+
+    #[test]
+    fn a_pair_is_cut_at_its_first_equals_sign_and_has_two_sides() {
+        assert_eq!(super::key_value(b"a=b"), Some((&b"a"[..], &b"b"[..])));
+        assert_eq!(super::key_value(b"a==b"), Some((&b"a"[..], &b"=b"[..])));
+        for value in ["", "a", "=", "=b", "a="] {
+            assert_eq!(super::key_value(value.as_bytes()), None, "{value}");
+        }
     }
 
     #[test]

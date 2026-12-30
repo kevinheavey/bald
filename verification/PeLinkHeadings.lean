@@ -151,8 +151,8 @@ private theorem fold {α : Type} {f : Job → α → Result Job} (one : ∀ j x 
     exact (one _ _ _ a).trans (fold one h)
 
 /-- Any option but those in `names` leaves the headers alone. -/
-theorem other {j k : Job} {arg name : String} {value : Option String} (is : splitOption arg = (name,value)) (no : headerNames.contains name = false)
-    (h : microsoft j arg = some (.ok k)) : Alike j k := by
+theorem other {j k : Job} {arg name : String} {value : Option String} {spelt : String → String} (is : splitOption arg = (name,value)) (no : headerNames.contains name = false)
+    (h : microsoft j arg spelt = some (.ok k)) : Alike j k := by
   unfold microsoft at h
   rw [is] at h
   simp only [no,Bool.false_eq_true,ite_false] at h
@@ -173,7 +173,7 @@ theorem other {j k : Job} {arg name : String} {value : Option String} (is : spli
     · injection h with h; subst h; exact Alike.rfl
   · injection h with h
     split at h
-    · obtain ⟨_,_,h⟩ := bind_ok.mp h; injection h with h; subst h; exact Alike.rfl
+    · injection h with h; subst h; exact Alike.rfl
     · cases h
   · split at h
     · injection h with h; injection h with h; subst h; exact Alike.rfl
@@ -582,7 +582,7 @@ private theorem said {h : Headings} {f : Filed} {a a' : Said} {j k : Job} {arg :
     · show _ = i.protections; rw [pr]; exact s.protections
   by_cases one : name = "subsystem"
   · subst one
-    have only : microsoft j arg = headerOption j "subsystem" value := by unfold microsoft; rw [is]; rfl
+    have only : microsoft j arg id = headerOption j "subsystem" value := by unfold microsoft; rw [is]; rfl
     rw [only] at is'
     cases value with
     | none => cases is'
@@ -613,7 +613,7 @@ private theorem said {h : Headings} {f : Filed} {a a' : Said} {j k : Job} {arg :
           · cases is'
   by_cases two : name = "stack"
   · subst two
-    have only : microsoft j arg = headerOption j "stack" value := by unfold microsoft; rw [is]; rfl
+    have only : microsoft j arg id = headerOption j "stack" value := by unfold microsoft; rw [is]; rfl
     rw [only] at is'
     cases value with
     | none => cases is'

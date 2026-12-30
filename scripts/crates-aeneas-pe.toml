@@ -32,7 +32,7 @@ roots = ["crate::ParsedHeaders::read", "crate::ParsedHeaders::decode_symbols", "
 include = ["bald_binary_read::_", "bald_coff_types::_", "bald_coff_index::_", "bald_coff_archive::is_bigobj", "bald_coff_archive::is_msvc_gl", "bald_coff_archive::MSVC_GL_CLASS", "bald_coff_archive::parse_short_import_ref", "bald_coff_archive::ShortImportRef", "bald_coff_archive::nul_terminated", "bald_coff_archive::stored", "bald_coff_archive::contents", "bald_coff_archive::is_linker_member", "bald_coff_archive::Stored", "bald_coff_archive::Member", "bald_coff_archive::IMAGE_FILE_MACHINE_ARM64X", "bald_ar::_", "bald_coff_archive::IMPORT_TYPE_CONST", "bald_coff_archive::IMPORT_NAME_ORDINAL", "bald_coff_archive::IMPORT_NAME_EXPORTAS"]
 opaque = ["bald_coff_index::section_headers::_::read", "bald_coff_index::ahead::_", "crate::_::note", "bald_coff_archive::spelled_size"]
 cases = "CoffCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], LoopRounds = [], CoffRecords = ["row_exact", "decode_exact", "at_exact", "marks_exact", "new_exact"], CoffRelocs = ["parse_exact"], CoffSymbols = ["end_exact"], CoffNames = ["title_exact"], CoffDeclare = ["declare_exact"], CoffComdats = ["note_exact"], CoffLoop = [], CoffWalk = ["all_rounds"], CoffTable = ["finished"], CoffDecode = ["symbols_exact"], CoffHeader = ["header_exact"], CoffStrings = ["strings_exact", "last_zero"], CoffOpen = ["open_exact"], MarkHot = [], CoffLong = ["set_exact", "get_exact", "rank_exact"], CoffDigits = ["digits_exact", "digit_exact"], CoffInline = ["inline_exact"], CoffTitles = ["titled_exact", "spelled_exact"], CoffNamed = ["finish_exact", "name_exact"], CoffSections = ["headers_exact", "data_exact", "relocs_exact", "record_exact"], CoffGroups = ["all_entries", "group_exact"], CoffWeak = ["weak_exact", "first_exact"], CoffReads = ["section_exact", "object_exact"], ShortImport = ["cut_exact", "import_exact"], ArchiveHeader = ["prefix_run", "decimal_exact", "marked_exact", "even_exact", "stored_exact"], NameTests = [], ArchiveTables = ["linker_member_exact", "known", "member_exact"], ArchiveContents = ["contents_exact"], ArchiveExample = ["taken", "found"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], LoopRounds = [], CoffRecords = ["row_exact", "decode_exact", "at_exact", "marks_exact", "new_exact"], CoffRelocs = ["parse_exact"], CoffSymbols = ["end_exact"], CoffNames = ["title_exact"], CoffDeclare = ["declare_exact"], CoffComdats = ["note_exact"], CoffLoop = [], CoffWalk = ["all_rounds"], CoffTable = ["finished"], CoffDecode = ["symbols_exact"], CoffHeader = ["header_exact"], CoffStrings = ["strings_exact", "last_zero"], CoffOpen = ["open_exact"], MarkHot = [], CoffLong = ["set_exact", "get_exact", "rank_exact"], CoffDigits = ["digits_exact", "digit_exact"], CoffInline = ["inline_exact"], CoffTitles = ["titled_exact", "spelled_exact"], CoffNamed = ["finish_exact", "name_exact"], CoffSections = ["headers_exact", "data_exact", "relocs_exact", "record_exact"], CoffGroups = ["all_entries", "group_exact"], CoffWeak = ["weak_exact", "first_exact"], CoffReads = ["section_exact", "object_exact"], ByteSearch = [], ShortImport = ["cut_exact", "import_exact"], ArchiveHeader = ["prefix_run", "decimal_exact", "marked_exact", "even_exact", "stored_exact"], NameTests = [], ArchiveTables = ["linker_member_exact", "known", "member_exact"], ArchiveContents = ["contents_exact"], ArchiveExample = ["taken", "found"] }
 
 [coff.models]
 "bald_coff_archive.spelled_size" = "fun _ _ => fail .panic"
@@ -90,18 +90,21 @@ cases = "DirectiveCases"
 "memchr_1.memchr.memchr2" = "fun x y s => ok (if h : s.val.findIdx (fun b => b == x || b == y) < s.val.length then some (Usize.ofNatCore (s.val.findIdx fun b => b == x || b == y) (by have := h.le.trans s.property; scalar_tac)) else none)"
 
 [coff-directive-option]
-roots = ["crate::DirectiveOption::of", "crate::DirectiveOption::mask", "crate::DirectiveKinds::of", "crate::DirectiveKinds::positions"]
-modules = { Straight = [], LoopRounds = [], ByteText = [], DirectiveNames = ["known_exact", "kind_exact", "lookup_exact"], DirectiveNameExample = ["third"] }
+roots = ["crate::DirectiveOption::of", "crate::DirectiveOption::mask", "crate::DirectiveKinds::of", "crate::DirectiveKinds::positions", "crate::key_value", "crate::common_alignment"]
+include = ["bald_args_spelling::numbers::llvm_signed", "bald_args_spelling::numbers::llvm_unsigned", "bald_args_spelling::auto_radix_digits"]
+modules = { Straight = [], StubBytes = [], LoopRounds = [], ByteText = [], ByteSearch = [], CliText = [], LiteralText = [], WordText = [], OwnedText = [], NumberWords = [], DirectiveNames = ["known_exact", "kind_exact", "lookup_exact"], DirectiveNameExample = ["third"], DirectiveValues = ["pair_exact", "alignment_exact"], DirectiveValueExample = ["read"] }
 cases = "DirectiveNameCases"
 
 [coff-directive-option.models]
+"core.str.error.Utf8Error" = "Unit"
+"core.str.converts.from_utf8" = "fun s => ok (if (Str.utf8 s).validateUTF8 then .Ok s else .Err ())"
 "core.slice.ascii.SliceU8.eq_ignore_ascii_case" = "fun s t => ok (decide (s.val.map core.str.lowerAscii = t.val.map core.str.lowerAscii))"
 "core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.size_hint" = "fun _ => fail .undef"
 
 [pe-export-request]
 roots = ["crate::parse_export"]
 include = ["bald_args_spelling::auto_radix_digits", "bald_pe_write_types::ExportTarget", "bald_pe_write_types::ExportRenames", "bald_pe_write_types::_"]
-modules = { Straight = [], StubBytes = [], ByteText = [], CliText = [], LiteralText = [], WordText = [], OwnedText = [], OrdinalWords = ["ordinal_exact"], ExportWords = ["names_exact", "attribute_exact", "attributes_exact", "request_exact"], LoopRounds = [], ExportWordExample = ["exported"] }
+modules = { Straight = [], StubBytes = [], ByteText = [], CliText = [], LiteralText = [], WordText = [], OwnedText = [], NumberWords = [], OrdinalWords = ["ordinal_exact"], ExportWords = ["names_exact", "attribute_exact", "attributes_exact", "request_exact"], LoopRounds = [], ExportWordExample = ["exported"] }
 cases = "ExportWordCases"
 
 [pe-export-request.models]

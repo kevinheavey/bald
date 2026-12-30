@@ -64,14 +64,10 @@ pub(super) fn apply<'a>(
             .filter(|object| (bald_coff_types::SyntheticObject::CommandLine.is(&object.name)) == command_line)
         {
             for value in object.directive_arguments(DirectiveOption::Merge) {
-                let (from, to) = (value.and_then(|value| bstr::ByteSlice::split_once_str(value, "=")))
+                let (from, to) = (value.and_then(bald_coff_directive_option::key_value))
                     .with_context(|| format!("{}: /MERGE requires source=destination", object.name))?;
                 ensure!(
-                    !from.is_empty()
-                        && !to.is_empty()
-                        && !to.contains(&b'=')
-                        && !from.contains(&b'$')
-                        && !to.contains(&b'$'),
+                    !to.contains(&b'=') && !from.contains(&b'$') && !to.contains(&b'$'),
                     "invalid /MERGE directive in {}",
                     object.name
                 );

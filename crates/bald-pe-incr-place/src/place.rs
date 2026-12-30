@@ -289,8 +289,7 @@ pub fn place(
     // The invariants leave /FAILIFMISMATCH out: an object may keep, drop or
     // add one only where the image already agrees on that key and value.
     for argument in object.directive_values(bald_coff_directive_option::DirectiveOption::FailIfMismatch) {
-        let agreed = argument.iter().position(|&byte| byte == b'=').is_some_and(|equal| {
-            let pair = (&argument[..equal], &argument[equal + 1..]);
+        let agreed = bald_coff_directive_option::key_value(argument).is_some_and(|pair| {
             state.fail_if_mismatch.as_ref().is_some_and(|pairs| {
                 pairs.binary_search_by(|(key, value)| (key.as_slice(), value.as_slice()).cmp(&pair)).is_ok()
             })

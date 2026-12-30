@@ -1,6 +1,6 @@
 import CoffDirectiveOption
 
-/-! The kinds of some names, and a search among them. -/
+/-! The kinds of some names, a search among them, and values of options. -/
 open Aeneas Aeneas.Std Result bald_coff_directive_option
 namespace DirectiveNameCases
 
@@ -34,5 +34,21 @@ private def places (options : Std.U32) : List Nat :=
 
 /-- Exports, merges and sections, and an option that no name asks for. -/
 def KindPlaces : List (List Nat) := [2#u32,256#u32,130#u32,4#u32].map places
+
+private def codes (s : Slice Std.U8) : List Nat := s.val.map (·.val)
+
+/-- The sides of `A=B`. Neither may be empty, and the first equals sign counts. -/
+def PairSides : List (Option (List Nat × List Nat)) := ["a=b","a==b","=b","a=","ab"].map fun s => match (key_value (bytes s)).match with
+  | .ok (some (a,b)) => some (codes a,codes b)
+  | _ => none
+
+def PairCut := PairSides
+
+/-- Alignments in the ways of C, and the smallest. -/
+def AlignRead : List (Option (List Nat × Nat)) := ["x,5","x,0x5","x,010","x,0","x,08",",5"].map fun s => match (common_alignment (bytes s)).match with
+  | .ok (some (a,n)) => some (codes a,n.val)
+  | _ => none
+
+def AlignLeast := AlignRead
 
 end DirectiveNameCases
