@@ -557,8 +557,8 @@ only the parts that describe live code.
 With `--shuffle-sections`, the comparison looks for an order in which the pieces fill the
 section between `__start_` and `__stop_` symbols.
 
-The time grows with the size of the program. Most of it goes into our own
-plan of the link. On four cores of a cloud machine, one comparison took:
+The time grows with the size of the program. In small links most of it goes into our own
+plan of the link. In [a large one](lean-comparison-speed.md#names-in-hash-tables) the comparison itself takes about as long. On four cores of a cloud machine, one comparison took:
 
 | Program | References | Time | Memory |
 | --- | --- | --- | --- |

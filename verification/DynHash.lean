@@ -16,6 +16,44 @@ def sysvHash (name : NameBytes) : Nat :=
 def gnuHash (name : NameBytes) : Nat :=
   name.foldl (fun h c => (33*h+c) % 2^32) 5381
 
+/-- The same with machine words. Lean's compiler reads the number 2^32 from a string at each use. -/
+private def sysvWords (name : NameBytes) : Nat :=
+  (name.foldl (fun h c =>
+    let v := 16*h+UInt32.ofNat c
+    (v % 0x10000000) ^^^ (16*(v / 0x10000000))) (0 : UInt32)).toNat
+
+@[csimp] theorem sysvHash_words : sysvHash = sysvWords := by
+  funext name
+  have each : ∀ h : UInt32, name.foldl (fun h c =>
+      let v := (16*h+c) % 2^32
+      (v % 2^28) ^^^ (16*(v / 2^28))) h.toNat = (name.foldl (fun h c =>
+      let v := 16*h+UInt32.ofNat c
+      (v % 0x10000000) ^^^ (16*(v / 0x10000000))) h).toNat := by
+    induction name with
+    | nil => intro h; rfl
+    | cons c name ih =>
+      intro h
+      simp only [List.foldl_cons]
+      rw [← ih]
+      congr 1
+      simp only [UInt32.toNat_xor,UInt32.toNat_mod,UInt32.toNat_mul,UInt32.toNat_div,UInt32.toNat_add,UInt32.toNat_ofNat',UInt32.reduceToNat]
+      have small : 16*((16*h.toNat+c) % 2^32/2^28) < 2^32 := by omega
+      simp only [Nat.mod_add_mod,Nat.add_mod_mod]
+      rw [Nat.mod_eq_of_lt small]
+  exact each 0
+
+private def gnuWords (name : NameBytes) : Nat :=
+  (name.foldl (fun h c => 33*h+UInt32.ofNat c) (5381 : UInt32)).toNat
+
+@[csimp] theorem gnuHash_words : gnuHash = gnuWords := by
+  funext name
+  have each : ∀ h : UInt32, name.foldl (fun h c => (33*h+c) % 2^32) h.toNat =
+      (name.foldl (fun h c => 33*h+UInt32.ofNat c) h).toNat := by
+    induction name with
+    | nil => intro h; rfl
+    | cons c name ih => intro h; simp only [List.foldl_cons]; rw [← ih]; simp
+  exact each 5381
+
 inductive Format where
   | sysv
   | gnu (bloom : Array Nat) (shift : Nat)
@@ -325,6 +363,25 @@ def Table.valid (t : Table) (names : List NameBytes) (exports : List Nat) : Bool
   buckets.all (bucketOK t names) &&
     decide (seen.mergeSort (fun i j => decide (i ≤ j)) = List.range' t.first t.chains.size) &&
     exports.all (fun i => decide (t.first ≤ i ∧ i < t.limit))
+
+/-- The same with the names in an array. Finding each name in a list takes time that grows with the square of their number. -/
+private def Table.validArray (t : Table) (names : List NameBytes) (exports : List Nat) : Bool :=
+  let buckets := List.range t.heads.size
+  let seen := buckets.flatMap fun j => (t.path j).getD []
+  let named := names.toArray
+  (buckets.all fun j => match t.path j with
+    | none => false
+    | some rows => rows.all fun i =>
+      match named[i]? with
+      | none => false
+      | some n => t.bucket n == j && t.bloomOK n && t.fingerprint n i) &&
+    decide (seen.mergeSort (fun i j => decide (i ≤ j)) = List.range' t.first t.chains.size) &&
+    exports.all (fun i => decide (t.first ≤ i ∧ i < t.limit))
+
+@[csimp] theorem Table.valid_array : @Table.valid = @Table.validArray := by
+  funext t names exports
+  simp only [Table.valid,Table.validArray,List.getElem?_toArray]
+  rfl
 
 end HashIndex
 

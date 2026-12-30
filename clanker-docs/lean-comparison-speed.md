@@ -42,6 +42,22 @@ and 188 in the decrement function. Sampling includes planning and misses inlined
 The CPU cost is consistent with sharing overhead. The first experiment changing only the traversal
 also reduced the four-CPU batch from 24.07 to 13.25 CPU seconds (11.74 to 11.84 wall seconds, three runs).
 
+## Names in hash tables
+
+The Clang release workload has 3.3 million references and 63,005 dynamic symbols. Before this change, planning took about 39 s and the
+comparison 39 s (LLD 18, four CPUs). Two steps took far longer than their work needs:
+
+- `tables` sorted the exported names by hash and computed both hashes in every comparison (12 s). Lean also compiled `% 2^32`
+  to a conversion of the string `"4294967296"` for each character. Avoid literals of 2^32 and above in inner loops, or compute with `UInt32`.
+- `Table.valid` found each name by its position in a list (6 s), which takes time that grows with the square of their number.
+
+[`gnuHash_words`, `sysvHash_words`, `Table.valid_array`](../verification/DynHash.lean) and [`bucketed_once`](../verification/SystemLinkTables.lean)
+now give the compiler faster code and prove that it computes the same. The definitions that other proofs read are unchanged.
+The check fell from 83 s to between 62 and 70 s (one run before, two after), and from 99 to 74 s of CPU time. Links with few exports gain less.
+
+What is left in planning: opening the inputs takes 10 s, although one pass over them takes under 4 s, and the scan of relocations 7 s.
+The rest of the comparison is spread over many functions.
+
 ## Repeating the comparison
 
 Build each revision in its own directory with `scripts/build-link-checkers.sh DIRECTORY`.

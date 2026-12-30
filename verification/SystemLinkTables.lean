@@ -171,6 +171,20 @@ def versionRows (p : Plan) : List Row :=
     ((p.options.versions.nodes.map (ofLetters ·.name)).filter fun v => !p.link.source.index.contains v).map fun v =>
       ⟨v,1,1,0,0,.version,none,some (v,false),true⟩
 
+/-- Rows in the order of their buckets in the GNU hash table. -/
+def bucketed (buckets : Nat) (rows : List (Row × Option Key)) : List (Row × Option Key) :=
+  rows.mergeSort fun a b => decide (gnuHash a.1.name % buckets ≤ gnuHash b.1.name % buckets)
+
+/-- The same, but each name is hashed once and not in every comparison. -/
+private def bucketedOnce (buckets : Nat) (rows : List (Row × Option Key)) : List (Row × Option Key) :=
+  ((rows.map fun r => (gnuHash r.1.name % buckets,r)).mergeSort fun a b => decide (a.1 ≤ b.1)).map (·.2)
+
+@[csimp] theorem bucketed_once : bucketed = bucketedOnce := by
+  funext buckets rows
+  unfold bucketed bucketedOnce
+  rw [← List.map_mergeSort (r := fun a b => decide (gnuHash a.1.name % buckets ≤ gnuHash b.1.name % buckets)) (fun _ _ _ _ => rfl)]
+  simp [Function.comp_def]
+
 def tables (p : Plan) : Result Tables := do
   let r := p.link.source
   let exports := exported p.options p.link
@@ -193,7 +207,7 @@ def tables (p : Plan) : Result Tables := do
     canon.toList.map (fun k => (importRow p k,some k)) ++ copies.map (·,none) ++
       exports.map (fun k => (exportRow p k,some k)) ++ (versionRows p).map (·,none)
   let buckets := max 1 (found.length/2)
-  found := found.mergeSort fun a b => decide (gnuHash a.1.name % buckets ≤ gnuHash b.1.name % buckets)
+  found := bucketed buckets found
   let rows := #[default] ++ bare.map (importRow p) ++ (found.map (·.1)).toArray
   let mut rowOf : HashMap Key Nat := {}
   for i in [:bare.size] do rowOf := rowOf.insert bare[i]! (i+1)
