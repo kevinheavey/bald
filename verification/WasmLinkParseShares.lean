@@ -213,10 +213,159 @@ theorem decoded_lists {path : String} {m : Module} {ss : Array Section} {file : 
       exact ⟨rfl, found, by rw [Array.foldlM_toList]; exact run, rfl, rfl, rfl⟩
   · cases h
 
-theorem object_lists {path : String} {b : ByteArray} {file : ObjectFile} (h : readObject path b = .ok file) :
+/-- What a part of the linking section has: `vs`, or `absent` if it is not there. -/
+def PartOf (parts : List WasmLink.Tables.Part) (id : UInt8) (absent : Array α) (g : Get α) (vs : Array α) : Prop :=
+  match parts.lookup id with
+  | some b => whole (vec g) b = .ok vs
+  | none => vs = absent
+
+/-- What the linking section says is in the object file. -/
+theorem decoded_linking {path : String} {m : Module} {ss : Array Section} {file : ObjectFile} (h : decodeObject path m ss = .ok file) :
+    ∃ linking start parts cs is, m.customs.find? (·.name == "linking") = some linking ∧ Codec.u32.get linking.data 0 = .ok (2, start) ∧
+      frames.get (linking.data.extract start linking.data.size) = .ok parts ∧ PartOf parts.toList 8 #[] (symbolEntry (number m ss)) file.symbols ∧
+      PartOf parts.toList 5 (m.data.map fun _ => { name := "", align := 0, flags := 0 }) segmentEntry file.segments ∧
+      PartOf parts.toList 7 #[] (comdatEntry (number m ss)) cs ∧ file.comdats = cs.toList ∧
+      PartOf parts.toList 6 #[] (do return (← Codec.u32.get, ← Codec.u32.get)) is ∧ file.inits = is.toList := by
+  unfold decodeObject at h
+  obtain ⟨_, _, h⟩ := bind_ok.1 h
+  obtain ⟨_, _, h⟩ := bind_ok.1 h
+  split at h
+  · rename_i linking there
+    obtain ⟨parts, read, h⟩ := bind_ok.1 h
+    have read := label_ok read
+    obtain ⟨⟨version, start⟩, first, read⟩ := bind_ok.1 read
+    obtain ⟨_, two, read⟩ := bind_ok.1 read
+    obtain ⟨all, frames_, read⟩ := bind_ok.1 read
+    have same : all.toList = parts := by
+      dsimp only at read
+      split at read
+      · obtain ⟨_, bad, _⟩ := bind_ok.1 read
+        cases bad
+      · split at read
+        · obtain ⟨_, bad, _⟩ := bind_ok.1 read
+          cases bad
+        · cases read; rfl
+    subst same
+    have two : version = 2 := by simpa using require_ok.1 two
+    subst two
+    have part {α : Type} {id : UInt8} {absent vs : Array α} {g : Get α} (h : (match all.toList.lookup id with
+        | some b => label s!"linking subsection {id}" (whole (vec g) b)
+        | none => .ok absent) = Except.ok vs) : PartOf all.toList id absent g vs := by
+      unfold PartOf
+      split at h
+      · exact label_ok h
+      · cases h; rfl
+    dsimp only at h
+    have finish {f : Fixups → Result ObjectFile} {x : Result Fixups} (h : (x >>= f) = Except.ok file) : ∃ y, f y = .ok file := by
+      obtain ⟨y, _, h⟩ := bind_ok.1 h; exact ⟨y, h⟩
+    split at h
+    · obtain ⟨_, _, h⟩ := bind_ok.1 h
+      obtain ⟨found, h⟩ := finish h
+      iterate 2 obtain ⟨_, _, h⟩ := bind_ok.1 h
+      obtain ⟨symbols, a, h⟩ := bind_ok.1 h
+      obtain ⟨segments, b, h⟩ := bind_ok.1 h
+      obtain ⟨comdats, c, h⟩ := bind_ok.1 h
+      obtain ⟨inits, d, h⟩ := bind_ok.1 h
+      cases h
+      exact ⟨linking, start, all, comdats, inits, there, first, frames_, part a, part b, part c, rfl, part d, rfl⟩
+    · obtain ⟨found, h⟩ := finish h
+      iterate 2 obtain ⟨_, _, h⟩ := bind_ok.1 h
+      obtain ⟨symbols, a, h⟩ := bind_ok.1 h
+      obtain ⟨segments, b, h⟩ := bind_ok.1 h
+      obtain ⟨comdats, c, h⟩ := bind_ok.1 h
+      obtain ⟨inits, d, h⟩ := bind_ok.1 h
+      cases h
+      exact ⟨linking, start, all, comdats, inits, there, first, frames_, part a, part b, part c, rfl, part d, rfl⟩
+  · cases h
+
+private theorem many_all {g : Get α} {P : α → Prop} (each_ : ∀ b p v q, g b p = .ok (v, q) → P v) (n : Nat) : ∀ {b : ByteArray} {p q : Nat} {found vs : Array α},
+    (∀ v ∈ found, P v) → g.many n found b p = .ok (vs, q) → ∀ v ∈ vs, P v := by
+  induction n with
+  | zero => intro b p q found vs old h; cases h; exact old
+  | succ n ih =>
+    intro b p q found vs old h
+    obtain ⟨v, r, one, h⟩ := get_bind.1 h
+    exact ih (fun w mem => (Array.mem_push.1 mem).elim (old w) fun e => e ▸ each_ _ _ _ _ one) h
+
+theorem vec_all {g : Get α} {P : α → Prop} (each_ : ∀ b p v q, g b p = .ok (v, q) → P v) {b : ByteArray} {p q : Nat} {vs : Array α}
+    (h : vec g b p = .ok (vs, q)) : ∀ v ∈ vs, P v := by
+  obtain ⟨n, r, -, h⟩ := get_bind.1 h
+  exact many_all each_ n (by simp) h
+
+private theorem indexed_flags {t : Numbered} {kind : SymbolKind} {imports : Array Nat} {flags : Nat} {b : ByteArray} {p q : Nat} {s : WasmLink.Symbol}
+    (h : WasmLink.indexed t kind imports flags b p = .ok (s, q)) : s.flags = flags := by
+  unfold WasmLink.indexed at h
+  obtain ⟨index, _, _, h⟩ := get_bind.1 h
+  split at h
+  all_goals
+    obtain ⟨name, _, _, h⟩ := get_bind.1 h
+    dsimp only at h
+    split at h
+    · cases h; rfl
+    · split at h
+      · cases h
+      · cases e : imports[index]? with
+        | none => rw [e] at h; cases h
+        | some i => rw [e] at h; cases h; rfl
+
+/-- No symbol is both weak and local. -/
+theorem symbol_flags {t : Numbered} {b : ByteArray} {p q : Nat} {s : Symbol} (h : symbolEntry t b p = .ok (s, q)) : s.flags &&& 3 ≠ 3 := by
+  unfold symbolEntry at h
+  obtain ⟨kind, _, _, h⟩ := get_bind.1 h
+  obtain ⟨flags, _, _, h⟩ := get_bind.1 h
+  obtain ⟨_, _, good, h⟩ := get_bind.1 h
+  have good : flags &&& 3 ≠ 3 := by
+    unfold Get.check at good
+    split at good
+    · rename_i c; simp only [Bool.and_eq_true, bne_iff_ne] at c; exact c.2
+    · cases good
+  suffices s.flags = flags from this ▸ good
+  split at h
+  · exact indexed_flags h
+  · obtain ⟨name, _, _, h⟩ := get_bind.1 h
+    split at h
+    · cases h; rfl
+    · obtain ⟨_, _, _, h⟩ := get_bind.1 h
+      obtain ⟨_, _, _, h⟩ := get_bind.1 h
+      obtain ⟨_, _, _, h⟩ := get_bind.1 h
+      cases h; rfl
+  · exact indexed_flags h
+  · obtain ⟨_, _, _, h⟩ := get_bind.1 h
+    obtain ⟨index, _, _, h⟩ := get_bind.1 h
+    obtain ⟨i, _, _, h⟩ := get_bind.1 h
+    cases h; rfl
+  · exact indexed_flags h
+  · exact indexed_flags h
+  · cases h
+
+theorem written_decoded {path : String} {b : ByteArray} {file : ObjectFile} (h : readWritten path b = .ok file) {ss : Array Section}
+    (layout : readLayout b = .ok (file.module, ss)) : decodeObject path file.module ss = .ok file := by
+  obtain ⟨⟨m, ss'⟩, l, h⟩ := bind_ok.1 (label_ok h)
+  cases l.symm.trans layout
+  obtain ⟨f, dec, h⟩ := bind_ok.1 h
+  obtain ⟨_, _, h⟩ := bind_ok.1 h
+  cases h
+  exact dec
+
+theorem decoded_flags {path : String} {m : Module} {ss : Array Section} {file : ObjectFile} (h : decodeObject path m ss = .ok file) :
+    ∀ s ∈ file.symbols, s.flags &&& 3 ≠ 3 := by
+  obtain ⟨_, _, parts, _, _, _, _, _, symbols, _⟩ := decoded_linking h
+  unfold PartOf at symbols
+  split at symbols
+  · unfold whole at symbols
+    split at symbols
+    · rename_i read
+      split at symbols
+      · cases symbols
+        exact vec_all (fun _ _ _ _ => symbol_flags) read
+      · cases symbols
+    · cases symbols
+  · rw [symbols]; simp
+
+theorem object_lists {path : String} {b : ByteArray} {file : ObjectFile} (h : readWritten path b = .ok file) :
     ∃ ss, readLayout b = .ok (file.module, ss) ∧ (∀ c ∈ file.module.customs, isList c = true → ReadsList c (listOf c)) ∧
       Lists file ss ((file.module.customs.toList.filter isList).map listOf) := by
-  have good := readObject_wellFormed h
+  have good := readWritten_wellFormed h
   have h := label_ok h
   obtain ⟨⟨m, ss⟩, layout, h⟩ := bind_ok.1 h
   obtain ⟨file', dec, h⟩ := bind_ok.1 h
@@ -267,4 +416,6 @@ theorem object_lists {path : String} {b : ByteArray} {file : ObjectFile} (h : re
       simp [lt]
 
 #print axioms object_lists
+#print axioms decoded_linking
+#print axioms decoded_flags
 end WasmLink.Parse

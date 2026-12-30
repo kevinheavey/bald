@@ -2,6 +2,12 @@ use super::*;
 use bald_wasm_const_expr::Element;
 use bald_wasm_object::object::relocations::{Representation, Wide};
 
+/// Read the references of an object into it.
+fn check_code_relocations(object: &mut Object<'_>) -> anyhow::Result<()> {
+    (object.code_data_refs, object.code_element_refs) = code_references(object)?;
+    Ok(())
+}
+
 fn object<'a>(bytes: &'a [u8], rows: Vec<Reloc>) -> Object<'a> {
     let mut code = Chunk::new(bytes, 0);
     code.relocs = 0..rows.len();

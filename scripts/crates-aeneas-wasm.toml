@@ -224,18 +224,31 @@ modules = { Straight = [], PartialLoop = [], ParseRun = [], WasmNamesCases = [],
 
 # Object files. `WasmLinkParse` says in plain terms what each part reads.
 [wasm-parse]
-roots = ["crate::parse::linking_section", "bald_wasm_object_sections::frames", "bald_wasm_object_sections::module", "bald_wasm_input_relocs::input_relocs::read_relocations", "{impl bald_wasm_object::object::relocations::Representation for bald_wasm_object::object::relocations::Narrow}::encode", "{impl bald_wasm_object::object::relocations::Representation for bald_wasm_object::object::relocations::Wide}::encode", "bald_wasm_object::object::relocations::Compact::decode"]
-include = ["bald_wasm_object::_", "bald_wasm_object_sections::_", "bald_wasm_binary::_", "bald_binary_read::_", "bald_wasm_input_relocs::_", "bald_wasm_reloc_field::_", "bald_wasm_types::table_type::_", "bald_wasm_value_types::_", "bald_wasm_const_expr::_"]
+roots = ["crate::parse::parse_checked", "{impl bald_wasm_object::object::relocations::Representation for bald_wasm_object::object::relocations::Narrow}::encode", "{impl bald_wasm_object::object::relocations::Representation for bald_wasm_object::object::relocations::Wide}::encode", "bald_wasm_object::object::relocations::Compact::decode"]
+include = ["bald_wasm_object::_", "bald_wasm_object_sections::_", "bald_wasm_binary::_", "bald_binary_read::_", "bald_wasm_input_relocs::_", "bald_wasm_reloc_field::_", "bald_wasm_types::table_type::_", "bald_wasm_types::types::_", "bald_wasm_rec_types::_", "bald_wasm_value_types::_", "bald_wasm_const_expr::_"]
 uses = ["binary-read", "wasm-value-types"]
-opaque = ["bald_wasm_input_relocs::input_relocs::settle"]
-functions = ["bald_wasm_types.types.InputTypes.len"]
+opaque = ["bald_wasm_input_relocs::input_relocs::settle", "bald_wasm_input_relocs::input_relocs::discarded::filter", "crate::parse::types", "crate::parse::exports", "crate::parse::element_segments", "crate::parse::features", "crate::parse::names", "crate::parse::producers", "crate::parse::check_types", "crate::parse::named", "crate::parse::check_tags", "crate::parse::check_constructors", "crate::parse::runtime_data", "crate::parse::bind_elements", "crate::parse::runs_segments", "crate::parse::check_runtime_data", "crate::parse::check_order", "crate::parse::validate_exports", "bald_wasm_object::object::_::modern_types"]
+# What is read of the opaque functions does not matter to the rest of the object.
+arbitrary = true
 cases = "WasmParseCases"
-modules = { WasmParseNumber = ["unsigned_reference", "signed_reference"], WasmParseReader = ["name_ref_reads"], WasmParseSigned = ["i32_reads", "i64_reads"], WasmParseSymbols = ["table_reads", "symbols_held"], WasmParseRecord = ["reloc_reads"], WasmParsePlace = ["or_find_found", "padded_ok"], WasmParseFields = ["field_added", "runs_extended"], WasmParseLoop = ["section_reads"], WasmParseRelocs = ["narrow_encodes", "wide_encodes", "relocs_held", "relocs_meet"], WasmParseMeets = [], WasmParseLists = ["functions_read", "tags_read", "constructors_read"], WasmParseValue = ["value_reads"], WasmParseTypes = ["memory_meets", "table_meets"], WasmParseSections = ["bodies_read", "segments_read", "infos_read"], WasmParseFrames = ["frames_read", "known_first", "tables_read", "memory_read"], WasmParseConstant = ["globals_read"], WasmParseGroups = ["comdats_read"], WasmParseImports = ["imports_read"], WasmParseModule = ["sections_read"], WasmParseObject = ["object_symbols", "laid_fresh"], WasmParseLinking = ["linking_held"], WasmParseTargets = ["list_meet"], WasmParseCustoms = ["customs_placed"], WasmParseDecoded = ["decoded_all"], WasmParseReplay = ["relocations_read"], WasmParseRelocated = ["object_relocations"] }
+modules = { WasmParseNumber = ["unsigned_reference", "signed_reference"], WasmParseReader = ["name_ref_reads"], WasmParseSigned = ["i32_reads", "i64_reads"], WasmParseSymbols = ["table_reads", "symbols_held"], WasmParseRecord = ["reloc_reads"], WasmParsePlace = ["or_find_found", "padded_ok"], WasmParseFields = ["field_added", "runs_extended"], WasmParseLoop = ["section_reads"], WasmParseRelocs = ["narrow_encodes", "wide_encodes", "relocs_held", "relocs_meet"], WasmParseMeets = [], WasmParseLists = ["functions_read", "tags_read", "constructors_read"], WasmParseValue = ["value_reads"], WasmParseTypes = ["memory_meets", "table_meets"], WasmParseSections = ["bodies_read", "segments_read", "infos_read"], WasmParseFrames = ["frames_read", "known_first", "tables_read", "memory_read"], WasmParseConstant = ["globals_read"], WasmParseGroups = ["comdats_read"], WasmParseImports = ["imports_read"], WasmParseModule = ["sections_read"], WasmParseObject = ["object_symbols", "laid_fresh"], WasmParseLinking = ["linking_held"], WasmParseTargets = ["list_meet"], WasmParseCustoms = ["customs_placed"], WasmParseDecoded = ["decoded_all"], WasmParseReplay = ["relocations_read"], WasmParseRelocated = ["object_relocations"], PartialLoop = [], WasmParseCustom = ["custom_taken", "customs_read"], IteratorStream = [], WasmParseLink = ["tables_checked", "addressable_ran"], WasmParseInner = ["inner_steps"], WasmParseWhole = ["link_ran", "inner_held", "object_held"], WasmParseSays = ["object_says"] }
 
 [wasm-parse.models]
 "core.slice.raw.from_mut" = "fun x => ok (.from [x] (by simp; scalar_tac), fun s => s.val.headD x)"
 # The Lean linker refuses the lists that need this.
 "bald_wasm_input_relocs.input_relocs.settle" = "fail"
+"bald_wasm_input_relocs.discarded.filter" = "fail"
+"Shared0Slice.Insts.CoreDefaultDefault.default" = "ok (.new T)"
+"alloc.string.String.Insts.CoreDefaultDefault.default" = 'ok ""'
+"core.ptr.non_null.NonNull" = "T"
+"allocator_api2.stable.alloc.global.Global.Insts.CoreDefaultDefault.default" = "ok ()"
+"allocator_api2.stable.alloc.global.Global.Insts.Allocator_api2StableAllocAllocator.allocate" = "fail"
+"allocator_api2.stable.alloc.global.Global.Insts.Allocator_api2StableAllocAllocator.deallocate" = "fail"
+"bald_par.Once.Insts.CoreDefaultDefault.default" = "ok none"
+"hashbrown_1.set.HashSet.Insts.CoreDefaultDefault.default" = "ok []"
+"hashbrown_1.map.HashMap.Insts.CoreDefaultDefault.default" = "ok []"
+"hashbrown_1.map.HashMapKVRandomStateGlobal.new" = "ok []"
+"foldhash.fast.RandomState.Insts.CoreDefaultDefault.default" = "ok ()"
 "anyhow.error.Error.msg" = "fun _ => ok ()"
 "core.str.converts.from_utf8" = "fun s => ok (if (Str.utf8 s).validateUTF8 then .Ok s else .Err ())"
 "core.str.error.Utf8Error" = "Unit"
@@ -257,7 +270,6 @@ modules = { WasmParseNumber = ["unsigned_reference", "signed_reference"], WasmPa
 "hashbrown_1.set.HashSet" = "List T"
 "foldhash.fast.RandomState" = "Unit"
 "bald_wasm_const_expr.BoundExpression" = "Unit"
-"bald_wasm_types.types.InputTypes" = "Unit"
 "core.num.error.TryFromIntError.Insts.CoreFmtDisplay.fmt" = "fail"
 
 # Everything that the roots of a module lead to stays.

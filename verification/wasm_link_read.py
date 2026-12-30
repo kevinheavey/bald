@@ -272,6 +272,10 @@ def from_yaml(document):
 
     linking = next((s for s in sections if s.get("Name") == "linking"), None)
     if linking is not None:
+        segments = linking.get("SegmentInfo") or [
+            {"Name": "", "Alignment": "0", "Flags": []} for _ in items("DATA", "Segments")]
+        # LLD's `-r` leaves out the flag of `.tdata`, and LLVM 13 had none. The name tells as well.
+        marks = [int(flags(s["Flags"], SEGMENT_FLAGS)) | 2 * s["Name"].startswith((".tdata", ".tbss")) for s in segments]
         for s in linking.get("SymbolTable", []):
             kind, mask = s["Kind"], int(flags(s["Flags"], SYMBOL_FLAGS))
             position = "-"
@@ -284,6 +288,8 @@ def from_yaml(document):
                 size, offset = int(s.get("Size", 0)), int(s.get("Offset", 0))
                 definition = ("undefined" if mask & 0x10 else f"absolute {offset} {size}" if mask & 0x200
                               else f"data {s.get('Segment', 0)} {offset} {size}")
+                if definition.startswith("data") and marks[int(s.get("Segment", 0))] & 2:
+                    mask |= 0x100
             elif mask & 0x10:
                 definition = "undefined"
                 index = int(s[kind.capitalize()])
@@ -291,9 +297,7 @@ def from_yaml(document):
             else:
                 definition = f"index {s[kind.capitalize()]}"
             rows.append(["symbol", kind, str(mask), name, definition, position])
-        segments = linking.get("SegmentInfo") or [
-            {"Name": "", "Alignment": "0", "Flags": []} for _ in items("DATA", "Segments")]
-        rows += [["segment", s["Name"], s["Alignment"], flags(s["Flags"], SEGMENT_FLAGS)] for s in segments]
+        rows += [["segment", s["Name"], s["Alignment"], str(m)] for s, m in zip(segments, marks)]
         for c in linking.get("Comdats", []):
             rows.append(["comdat", c["Name"], *(
                 f"{e['Kind']} {customs.index(int(e['Index'])) if e['Kind'] == 'SECTION' else e['Index']}"

@@ -9,7 +9,7 @@ open WasmLink.Parse (Increasing Listed part part_add part_none)
 namespace WasmParse
 set_option linter.unusedSimpArgs false
 
-variable {σ : Type} [Foreign σ]
+variable {σ : Type} [Foreign σ] [Calls σ]
 
 /-- Section `t` has this kind. -/
 def isKind (sections_ : Slice Std.U8) (n : Std.U8) (t : Nat) : Bool := decide (sections_.val[t]? = some n)

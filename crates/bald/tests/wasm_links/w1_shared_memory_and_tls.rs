@@ -91,6 +91,59 @@ fn shared_tls_allocations_and_template_reuse() {
     );
 }
 
+/// LLVM 13 and older had no flag for thread-local segments and variables, so that only the segment's name tells.
+#[test]
+fn thread_locals_without_flags() {
+    let Some(t) = W::new() else { return };
+    let old = t.asm(
+        "old",
+        "\t.section .tdata.value,\"\",@
+\t.globl value
+\t.type value,@object
+\t.p2align 2
+value:
+\t.int32 42
+\t.size value, 4
+\t.section .tbss.zero,\"\",@
+\t.globl zero
+\t.type zero,@object
+\t.p2align 2
+zero:
+\t.int32 0
+\t.size zero, 4
+",
+    );
+    let user = t.obj(
+        "user",
+        "extern _Thread_local volatile int value __attribute__((visibility(\"hidden\")));
+         extern _Thread_local volatile int zero __attribute__((visibility(\"hidden\")));
+         int get(void) { return value + zero; }
+         void set(int n) { value = n; zero = 1; }",
+        THREADS,
+    );
+    for extra in [&[][..], &["--no-merge-data-segments"], &["--features=atomics,bulk-memory"]] {
+        let flags = [
+            &["--shared-memory", "--import-memory", "--export=get", "--export=set", "--export=__wasm_init_tls"][..],
+            &["--export=__tls_size", "--initial-memory=262144", "--max-memory=524288", "--no-check-features"],
+            extra,
+        ]
+        .concat();
+        t.compare_with(
+            &[&old, &user],
+            &flags,
+            "(() => {
+                e.set(9);
+                const other = new WebAssembly.Instance(m, {env: {memory}}).exports;
+                other.__wasm_init_tls(131072);
+                const fresh = other.get(); other.set(19);
+                return [fresh, e.get(), other.get(), e.__tls_size.value];
+            })()",
+            json!([42, 10, 20, 8]),
+            "{env: {memory: globalThis.memory = new WebAssembly.Memory({initial:4, maximum:8, shared:true})}}",
+        );
+    }
+}
+
 #[test]
 fn dynamic_local_tls() {
     let Some(t) = W::with(&["llvm-dwarfdump"]) else { return };

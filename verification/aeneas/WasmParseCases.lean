@@ -207,7 +207,7 @@ def object : bald_wasm_object.object.Object where
   «name» := ""
   origins := []
   memory64 := false
-  type_info := ()
+  type_info := ⟨.new _,.new _,false⟩
   imports := .new _
   globals := .new _
   tables := .new _
@@ -253,8 +253,6 @@ def LinkingNames :=
 
 /-! All relocations of a file with a code section, a data section, two custom sections that Bald keeps, and one that it does not. -/
 
-instance : Foreign Unit := ⟨fun _ => ok 2#usize⟩
-
 def custom (section_ : Std.Usize) : bald_wasm_object.object.Custom := { «name» := "", «section» := section_, chunk := segment }
 
 def file : bald_wasm_object.object.Object :=
@@ -280,5 +278,56 @@ def ListUnkept := list [4#u8, 1#u8, 8#u8,0#u8,0#u8,0#u8]
 def ListRef := list [0#u8, 1#u8, 0#u8,2#u8,0#u8]
 /-- Two addresses in the second function, the last with an addend of 2^31. -/
 def ListAgain := list [0#u8, 2#u8, 5#u8,9#u8,1#u8,0#u8, 16#u8,14#u8,1#u8,128#u8,128#u8,128#u8,128#u8,8#u8]
+
+/-! A whole file. What the arbitrary functions of the translation read, it does not have. -/
+
+instance : Foreign Unit := ⟨⟩
+instance : Calls Unit where
+  function0 _ := ok (.Err ())
+  function1 _ := ok false
+  function2 _ _ := ok (.Ok ())
+  function3 _ v := ok (.Ok (),v)
+  function4 _ v := ok (.Ok (),v)
+  function5 _ v w := ok (.Ok (),v,w)
+  function6 _ := ok (.Ok object.type_info)
+  function7 _ := ok (.Ok (.new _))
+  function8 _ _ := ok (.Ok (.new _))
+  function9 _ _ := ok (.Ok ())
+  function10 _ _ := ok false
+  function11 _ _ _ := ok (.Ok (.new _))
+  function12 v _ _ := ok ⟨v⟩
+  function13 _ := ok (.Ok ())
+  function14 _ := ok (.Ok ())
+  function15 _ := ok (.Ok ())
+  function16 _ _ := ok (.Ok (.Sparse []))
+  function17 _ := ok (.Ok ())
+
+/-- An object with an imported function, one of its own, a variable in a segment with the name `.tdata`, and a section `.a`. -/
+def bytes : Slice Std.U8 := .from [0#u8,97#u8,115#u8,109#u8,1#u8,0#u8,0#u8,0#u8,1#u8,4#u8,1#u8,96#u8,0#u8,0#u8,2#u8,9#u8,1#u8,3#u8,101#u8,110#u8,118#u8,1#u8,102#u8,0#u8,0#u8,3#u8,2#u8,1#u8,0#u8,10#u8,4#u8,1#u8,2#u8,0#u8,11#u8,11#u8,7#u8,1#u8,0#u8,65#u8,0#u8,11#u8,1#u8,7#u8,0#u8,4#u8,2#u8,46#u8,97#u8,9#u8,0#u8,39#u8,7#u8,108#u8,105#u8,110#u8,107#u8,105#u8,110#u8,103#u8,2#u8,5#u8,10#u8,1#u8,6#u8,46#u8,116#u8,100#u8,97#u8,116#u8,97#u8,0#u8,0#u8,8#u8,16#u8,3#u8,0#u8,16#u8,0#u8,0#u8,0#u8,1#u8,1#u8,103#u8,1#u8,0#u8,1#u8,118#u8,0#u8,0#u8,1#u8] (by simp; scalar_tac)
+
+/-- The number of functions, the number and size of each custom section, and the kind, flags and index of each symbol. -/
+def whole : Option (Nat × List (Nat × Nat) × List (Nat × Nat × Nat)) :=
+  match (parse.parse_checked "" bytes false).match with
+  | .ok (.Ok o) => some (o.functions.val.length,o.custom.val.map fun c => (c.section.val,c.chunk.bytes.val.length),
+      o.symbols.val.map fun s => (s.kind.val,s.flags.val,s.index.val))
+  | _ => none
+
+def WholeFunctions := whole
+def WholeCustom := whole
+def WholeThread := whole
+def WholeAny := whole
+def WholeStart := whole
+
+def table : bald_wasm_types.table_type.TableType := { element := 0x70#u32, wide := false, minimum := 0#u64, maximum := none }
+
+def twoTables : bald_wasm_object.object.Object :=
+  let tables : alloc.vec.Vec Import := .from [import_ (toStr "env") bald_wasm_types.table_type.INDIRECT] (by simp; scalar_tac)
+  { object with tables, table_types := .from [table,table] (by simp; scalar_tac) }
+
+/-- The flags of the symbol that Bald makes for the table of functions, which a file with two tables and one symbol for them leaves out. -/
+def WholeTable : Option (List Nat) :=
+  match (parse.check_tables twoTables 1#usize).match with
+  | .ok (.Ok _,o) => some (o.symbols.val.map (·.flags.val))
+  | _ => none
 
 end WasmParseCases

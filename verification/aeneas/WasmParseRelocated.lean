@@ -9,7 +9,7 @@ open WasmLink.Parse (Listed part Stand Lists isId isList listOf ReadsList)
 namespace WasmParse
 set_option linter.unusedSimpArgs false
 
-variable {σ : Type} [Foreign σ]
+variable {σ : Type} [Foreign σ] [Calls σ]
 
 /-- A chunk without relocations, which stands at `start` in its section and has the bytes `w`. -/
 def Bare (c : Part) (start : Nat) (w : ByteArray) : Prop := Blank c ∧ c.start.val = start ∧ bytes c.bytes.val = w
@@ -17,7 +17,7 @@ def Bare (c : Part) (start : Nat) (w : ByteArray) : Prop := Blank c ∧ c.start.
 /-- What Bald has of the object file before it reads the relocations. `ids` are the ids of its sections `ss`. -/
 structure Waits (file : ObjectFile) (ss : _root_.Array WasmLink.Section) (ids : Slice Std.U8) (o : Object) : Prop where
   ids_ : ids.val.map raw = ss.toList.map (·.id)
-  kinds_ : Kinds (alloc.vec.Vec.deref o.symbols) (file.symbols.toList.map (·.kind))
+  kinds_ : ∃ kinds, Kinds (alloc.vec.Vec.deref o.symbols) kinds
   code : ∃ at_, Stand ss 10 Codec.blob.get id at_ (file.module.functions.map (·.body)).toList ∧ List.Forall₂ (fun c w => Bare c w.1 w.2) o.code.val at_.toList
   data : ∃ at_, Stand ss 11 WasmLink.Tables.dataEntry.get (·.bytes) at_ file.module.data.toList ∧
     List.Forall₂ (fun c w => Bare c w.1 w.2.bytes) o.data.val at_.toList
@@ -122,7 +122,7 @@ theorem bare_ready {α : Type} {bytes_ : α → ByteArray} {chunks : Slice Part}
     rw [a]; exact Nat.lt_irrefl _
 
 /-- **Bald reads the relocations of an object file as the Lean linker does**, or refuses it. `payloads` are what its relocation sections hold. -/
-theorem object_relocations {path : String} {b : ByteArray} {file : ObjectFile} (h : WasmLink.readObject path b = .ok file) :
+theorem object_relocations {path : String} {b : ByteArray} {file : ObjectFile} (h : WasmLink.readWritten path b = .ok file) :
     ∃ ss, WasmLink.readLayout b = .ok (file.module,ss) ∧ ∀ {ids : Slice Std.U8} {o : Object}, Waits file ss ids o → ∀ payloads : Slice (Slice Std.U8),
       payloads.val.map (fun b => bytes b.val) = (file.module.customs.toList.filter isList).map (·.data) → total payloads.val ≤ Std.Usize.max →
       Changes (bald_wasm_input_relocs.input_relocs.read_relocations o ids payloads) fun _ o' =>
@@ -156,8 +156,9 @@ theorem object_relocations {path : String} {b : ByteArray} {file : ObjectFile} (
     obtain ⟨-,s,hs,no⟩ := WasmLink.Parse.counted_at (n := 0) (l := ss.toList) (t := c.section.val) (i := i)
       (by rw [← WasmLink.Parse.number_customs file.module,_root_.Array.getElem?_toList]; exact at_)
     simp [isId,show ss[c.section.val]? = some s by simpa using hs,no]
-  have awaits : Awaits ids o (file.symbols.toList.map (·.kind)) := by
-    refine ⟨waits.kinds_,?_,?_,?_,?_,waits.apart,?_,waits.few,⟨?_,?_,?_⟩,waits.types⟩
+  obtain ⟨kinds,kinds_⟩ := waits.kinds_
+  have awaits : Awaits ids o kinds := by
+    refine ⟨kinds_,?_,?_,?_,?_,waits.apart,?_,waits.few,⟨?_,?_,?_⟩,waits.types⟩
     · refine bare_ready (bytes_ := id) (by rw [deref_val]; exact bare1) apart1 fun w mem => ?_
       obtain ⟨s,ms,le⟩ := in1 w (by simpa using mem)
       exact Nat.le_trans le (width s ms)

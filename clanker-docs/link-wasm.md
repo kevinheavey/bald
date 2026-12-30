@@ -231,7 +231,20 @@ A local run skips libraries that are not installed. On Ubuntu they are
 
 ### What is proved about Bald's parser
 
-If Bald and the Lean linker both accept a file, they read the same in it. Every theorem says that Bald's function returns, and either has
+If Bald and the Lean linker both accept a file, they read the same in it. [`object_says`](../verification/aeneas/WasmParseSays.lean) says so of the
+object that `parse_checked` returns. The translations of Bald's crates each have a type `Object` of their own, so it says what the object is in plain Lean:
+[`Says`](../verification/WasmLinkSays.lean) relates a `Plain.Object` to the file. Proofs about later steps can read their own objects as such a record and begin with that.
+[`object_held`](../verification/aeneas/WasmParseWhole.lean) has what the Lean linker finds at each step of Bald's parser: the tables of the module, custom sections,
+the linking section and relocations.
+
+At the end Bald marks variables of thread-local segments as thread-local, and adds a symbol for the table of functions if some other table has a symbol and this one has none
+(`Unsymboled`), which LLVM does with LTO of assembly. A segment is thread-local if it has the flag, or by a name with `.tdata` or `.tbss`: LLVM 13 and older had no flag. The Lean
+linker sets the flags of such segments and variables as it reads the file (`ObjectFile.marked`). Both do as wasm-ld does.
+
+That theorem holds whatever these functions of Bald answer: those that read types, exports, element segments, features, producers and debug names, that look for uses of segments in
+code, or that only check. Their results are not proved yet. It is about links that keep debug information, and files of less than a quarter of all memory.
+
+The theorems about the parts say that Bald's function returns, and either has
 what the Lean linker's reader finds, or has refused (`Meets` in [WasmParseMeets](../verification/aeneas/WasmParseMeets.lean)):
 
 - [`frames_read`](../verification/aeneas/WasmParseFrames.lean): the sections of a file with their contents, and `known_first`: the one with a given number.
@@ -239,7 +252,7 @@ what the Lean linker's reader finds, or has refused (`Meets` in [WasmParseMeets]
 - [`functions_read`, `tags_read`, `constructors_read`](../verification/aeneas/WasmParseLists.lean) and
   [`tables_read`, `memory_read`](../verification/aeneas/WasmParseFrames.lean): the types of what the file defines, and its constructors.
 - [`bodies_read`, `segments_read`, `infos_read`](../verification/aeneas/WasmParseSections.lean): function bodies and data segments with their places
-  in the section, and the name, alignment and flags of each segment. Bald also makes a segment thread-local for a name with `.tdata` or `.tbss`, as wasm-ld does.
+  in the section, and the name, alignment and flags of each segment.
 - [`globals_read`](../verification/aeneas/WasmParseConstant.lean): the globals, with the bytes of their first values and each index in those (`Mention` in
   [WasmLinkParseExpr](../verification/WasmLinkParseExpr.lean)).
 - [`sections_read`](../verification/aeneas/WasmParseModule.lean): all of these together. `ModuleHeld` says what each table of a file has.
@@ -257,20 +270,36 @@ what the Lean linker's reader finds, or has refused (`Meets` in [WasmParseMeets]
   again with longer ones if an addend needs more than 32 bits. Both passes are proved. The Lean linker's side is `object_lists` in
   [WasmLinkParseShares](../verification/WasmLinkParseShares.lean).
 
+- [`customs_read`](../verification/aeneas/WasmParseCustom.lean): the linking section, the relocation sections in their order, and the custom sections that Bald keeps, with their
+  numbers, names and contents. Bald reads `target_features`, `name` and `producers` itself.
+
 They are proved in two steps. [WasmLinkParse](../verification/WasmLinkParse.lean) and
 [WasmLinkParseRelocs](../verification/WasmLinkParseRelocs.lean) say in plain Lean what Bald's Rust does. The Rust does exactly
 that, and refuses what they refuse (`table_reads`, `section_reads`). That they give what `readObject` gives needs no Rust.
-[41 changes to the Rust](../scripts/crates-aeneas-wasm-mutations.tsv) make a proof fail. The theorems about
+[47 changes to the Rust](../scripts/crates-aeneas-wasm-mutations.tsv) make a proof fail. The theorems about
 symbols and relocations assume that the rest of the file was read alike: imports, counts, segments, bodies (`Spread`, `Fits`, `Laid`).
 [`object_tables` and `laid_fresh`](../verification/aeneas/WasmParseObject.lean) get that from an object whose tables are those of the module (`Referred`).
-Not proved yet are types, exports, element segments and custom sections, that `parse_inner` puts all of this into an `Object`, how `-strip-debug` leaves out relocations of debug
+`object_held` proves these premises. Not proved yet are types, exports and element segments, how `-strip-debug` leaves out relocations of debug
 information, and the pass for lists out of order, which the Lean linker refuses.
 
 `WasmLinkParseMain FILE...` compares both readings on files. The test above runs it on all of its objects.
 
-Bald refuses some files that the Lean linker accepts: names that are not UTF-8, undefined local
-symbols, two symbols for one import that take its name, addresses that don't fit the memory, type indices from 1,000,000 on, and data for another
-memory than the first. None of the objects that the test reads has one of these.
+Bald refuses some files that the Lean linker accepts. None of the objects that the test reads is one. wasm-ld links most of them, which was tried with LLD of the pinned Rust on 2026-12-30:
+
+| File | wasm-ld | Valid |
+| --- | --- | --- |
+| Names that are not UTF-8 | Links it, and writes an invalid module if it exports such a name | No, [names are UTF-8](https://github.com/WebAssembly/tool-conventions/blob/main/Linking.md) |
+| An undefined local symbol | Links it only if nothing uses the symbol | No |
+| A variable of 2^32 bytes or more in 32-bit memory | Links it | No, it must end in its segment |
+| An absolute symbol from 2^32 on in 32-bit memory, or a thread-local one | Crashes | No |
+| Data for another memory than the first, or a 32-bit memory of more than 65536 pages | Links it | No |
+| An undefined weak tag | Refuses it | |
+| An export of a memory or global, or a start section | Leaves the export or start function out | Yes, but no tool is known to write them |
+| A segment whose address is not one constant | Links it. The address means nothing | Yes, but no tool is known to write them |
+| More than 1,000,000 types | Links it | Yes, but engines take no more |
+
+Two symbols for one import that both take its name are refused by all three.
+Bald links some files that wasm-ld and the Lean linker refuse: relocations out of order, an item in two COMDAT groups, and two weak definitions of one name in a file.
 
 ## Writing tables
 
