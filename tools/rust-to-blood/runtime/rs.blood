@@ -2159,6 +2159,11 @@ pub fn contains_view<T: std.Eq>(xs: [T], x: view T) -> bool {
     std.slice.any(xs, { (y: T) -> bool => y == x })
 }
 
+/// The same for a list of copies.
+pub fn contains_list(xs: [Vec<u8>], x: [u8]) -> bool {
+    std.slice.any(xs, { (y: Vec<u8>) -> bool => y[..] == x })
+}
+
 /// The same for a list of texts, which already are views.
 pub fn contains_text(xs: [view str], x: view str) -> bool {
     std.slice.any(xs, { (y: view str) -> bool => y == x })

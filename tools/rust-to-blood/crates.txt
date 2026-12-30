@@ -80,6 +80,7 @@ bald-error-core
 bald-fast-relink-plan
 bald-file-ranges
 bald-folded-sections
+bald-gc-edges
 bald-gcc-lto-policy
 bald-gcc-options
 bald-graph-components
@@ -137,6 +138,7 @@ bald-macho-incr-pull
 bald-macho-incr-ranges
 bald-macho-incr-symtab-stale
 bald-macho-incr-tables
+bald-macho-incr-thunks
 bald-macho-indirect-slots
 bald-macho-known-addresses
 bald-macho-live
@@ -213,6 +215,7 @@ bald-riscv-isa-implications
 bald-script-clause-policy
 bald-script-decls
 bald-script-env
+bald-script-expr
 bald-script-name
 bald-script-name-lex
 bald-script-number

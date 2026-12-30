@@ -5,7 +5,7 @@ use rustc_middle::ty::consts::ConstExt;
 use rustc_middle::ty::{self, GenericArgsRef, Ty, TyCtxt, TypeVisitableExt};
 use rustc_span::def_id::{DefId, LocalDefId};
 use rustc_span::{DUMMY_SP, Span};
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 
@@ -112,6 +112,11 @@ pub struct Tr<'tcx> {
     pub tcx: TyCtxt<'tcx>,
     pub package: String,
     pub errors: Vec<(Span, String)>,
+    /// Whether each `slice::Iter` in a type is new, so that it is the slice.
+    pub iters_unread: bool,
+    /// The functions that can be in what refers to a trait.
+    pub object_functions: RefCell<HashMap<DefId, Vec<crate::object_functions::Beside<'tcx>>>>,
+    pub function_holders: OnceCell<Vec<crate::object_functions::Beside<'tcx>>>,
     /// Functions and closures whose body was translated at least once.
     pub translated: HashSet<LocalDefId>,
     /// The functions whose body is part of each instance.
@@ -179,6 +184,9 @@ impl<'tcx> Tr<'tcx> {
             tcx,
             package,
             errors: Vec::new(),
+            iters_unread: false,
+            object_functions: Default::default(),
+            function_holders: Default::default(),
             translated: HashSet::new(),
             bodies: HashMap::new(),
             written_for: Vec::new(),
@@ -709,6 +717,11 @@ impl<'tcx> Tr<'tcx> {
         }
     }
 
+    /// Whether this is a reference that Blood has as a `view T`.
+    pub fn is_viewed(&mut self, t: Ty<'tcx>, span: Span) -> bool {
+        t.is_ref() && !self.is_callable(t) && self.ty(t, span).is_ok_and(|shown| shown.starts_with("view "))
+    }
+
     pub fn ty(&mut self, t: Ty<'tcx>, span: Span) -> R<String> {
         Ok(match t.kind() {
             ty::Bool => "bool".into(),
@@ -734,6 +747,7 @@ impl<'tcx> Tr<'tcx> {
                 let Some(n) = n.try_to_target_usize(self.tcx) else { return no(span, "array length") };
                 format!("[{}; {n}]", self.ty(*t, span)?)
             }
+            ty::Adt(..) if let Some(slice) = self.unread_slice(t) => format!("Option<{}>", self.ty(slice, span)?),
             ty::Slice(of) if self.is_rows(t) => {
                 format!("[Vec<{}>]", self.ty(of.peel_refs().builtin_index().unwrap(), span)?)
             }
@@ -1061,11 +1075,8 @@ impl<'tcx> Tr<'tcx> {
                 seen.insert(t)
                     && def.all_fields().any(|f| {
                         let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
-                        !self.holds(field, *def)
-                            && (self.keeps_text_(field, seen)
-                                || field
-                                    .walk()
-                                    .any(|a| a.as_type().is_some_and(|t| t.is_ref() && t.peel_refs().is_str())))
+                        self.keeps_text_(field, seen)
+                            || field.walk().any(|a| a.as_type().is_some_and(|t| t.is_ref() && t.peel_refs().is_str()))
                     })
             }
             ty::Adt(_, args) => args.types().any(|t| self.keeps_text_(t, seen)),
@@ -1086,14 +1097,14 @@ impl<'tcx> Tr<'tcx> {
                 let Some(found) = self.trait_impl(t, tr, two.then_some(t)) else { return false };
                 // A type that holds itself is as good as the rest of it.
                 if around.contains(&t) {
-                    return false;
+                    return two;
                 }
                 around.push(t);
                 let good = self.tcx.is_automatically_derived(found)
                     && !self.carries(t)
                     && def.all_fields().all(|f| {
                         let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
-                        !self.holds(field, *def) && self.structural_(field, tr, two, around)
+                        (two || !self.holds(field, *def)) && self.structural_(field, tr, two, around)
                     });
                 around.pop();
                 good
