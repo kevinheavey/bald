@@ -69,6 +69,15 @@ def check(bald, work):
     (work / "leaf.c").write_text("int more(void) {return 41;}")
     run("cl.exe", "/nologo", "/c", "/O2", "chain.c", "leaf.c")
     run("llvm-ar.exe", "rcsT", "chain.lib", "chain.obj", "plugin.obj", "leaf.obj")
+    # Pass the former four-round cutoff. The remaining object is readable
+    # and has a real body, so eager packaging cannot pass via an I/O error.
+    for i in range(6):
+        name = "step" if i == 0 else f"step{i}"
+        body = (f"int step{i+1}(void); int {name}(void){{ return step{i+1}()+1; }}"
+                if i < 5 else f"int {name}(void){{return 37;}}")
+        (work / f"deep{i}.c").write_text(body)
+    run("cl.exe", "/nologo", "/c", "/O2", "/Zl", *(f"deep{i}.c" for i in range(6)))
+    run("llvm-ar.exe", "rcsT", "deep.lib", *(f"deep{i}.obj" for i in range(6)), "leaf.obj")
     # An existing but unreadable member proves that lookup does not open
     # unused bodies. A directory is deliberately present at its pathname.
     (work / "plugin.obj").unlink()
@@ -83,6 +92,11 @@ def check(bald, work):
         if b"skipped_members=1" not in log or b"member_copies=2 " not in log:
             raise RuntimeError(f"expected two selected members: {log[:800]!r}")
         run(work / "chain.exe", expected=42)
+        log = run(*driver, "deep.lib", "/time", "/out:deep.exe", *mode)
+        if any(v not in log for v in (b"skipped_members=1", b"member_copies=6 ", b"selection_passes=6 ")):
+            raise RuntimeError(f"expected six extractions and no final probe: {log[:800]!r}")
+        run(work / "deep.exe", expected=42)
+        print("Verified deep archive", mode, [l for l in log.splitlines() if b"skipped_members=" in l], flush=True)
     (work / "plugin.obj").rmdir()
     for mode in ([], ["/genprofile"], ["/useprofile"]):
         run(*driver, "indexed.lib", "/out:indexed.exe", *mode)
@@ -113,8 +127,12 @@ def check(bald, work):
     for label, roots in [("exact", ["/includeoptional:first_plugin", "/includeoptional:next_plugin"]),
                          ("glob", ["/includeglob:*_plugin"]), ("suppressed", ["/nodefaultlib:later", "/includeglob:*_plugin"])]:
         exe = work / (label + ".exe")
-        for mode in ("/genprofile", "/useprofile"):
-            log = run(*driver, "/libpath:libraries", "/out:" + exe.name, "/time", *roots, mode)
+        for mode in ([], ["/genprofile"], ["/useprofile"]):
+            log = run(*driver, "/libpath:libraries", "/out:" + exe.name, "/time", *roots, *mode)
+            if not mode and b"codegen_passes=1" not in log:
+                raise RuntimeError(f"repeated staged LINK code generation: {log[:700]!r}")
+            if label == "exact" and b"selection_passes=2 " not in log:
+                raise RuntimeError(f"redundant discovery of known roots: {log[:700]!r}")
             run(exe, expected=42)
             exports = run("dumpbin.exe", "/exports", exe)
             if b"first_plugin" not in exports or (b"next_plugin" in exports) != (label != "suppressed"):

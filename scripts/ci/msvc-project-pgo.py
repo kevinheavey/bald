@@ -29,11 +29,12 @@ def exercise(root, bald, generator):
     original = src / "lib/lz4.c"
     for phase in ("training", "optimize", "edit"):
         mode = "/GENPROFILE" if phase == "training" else "/USEPROFILE"
-        # Release MSBuild also requests a PDB by default. Test embedded
-        # and external debug types separately with observable module names.
-        ltcg = "/LTCG /DEBUG:NONE" if generator == "msbuild" else "/LTCG"
+        # LZ4 shares a compiler PDB across files with identically named static functions.
+        ltcg = "/LTCG /DEBUG:FULL" if generator == "msbuild" else "/LTCG"
         os.environ["_LINK_"] = f'{ltcg} {mode} "/PGD:{exe.with_suffix(".pgd")}" /time'
         exe.unlink(missing_ok=True)
+        pdb = exe.with_suffix(".pdb")
+        pdb.unlink(missing_ok=True)
         if phase == "edit":
             path = src / "programs/lz4cli.c"
             body = path.read_bytes()
@@ -46,6 +47,16 @@ def exercise(root, bald, generator):
         else:
             log = project["msbuild"](build, "lz4.sln", linker, "/t:lz4")
         os.environ.pop("_LINK_")
+        if generator == "msbuild":
+            # C2 can inline every call. Both compilands must retain the
+            # inline sites even when the standalone procedures disappear.
+            modules = run(root, "llvm-pdbutil.exe", "dump", "-symbols", pdb).lower().split("\nmod ")[1:]
+            required = ["(lz4_islittleendian)", "(lz4_nbcommonbytes)"]
+            if phase == "training":
+                required.append("`lz4_nbcommonbytes`")
+            owners = [m for m in modules if all(record in m for record in required)]
+            if len(owners) != 2:
+                raise RuntimeError(f"expected two LZ4 modules with shared debug records in {phase}, got {len(owners)}")
         if phase == "training":
             project["check_link"](log, linker)
         elif "pgort140" in run(root, "dumpbin", "/imports", exe).lower():

@@ -2,7 +2,7 @@
 pub fn host_x64(version: [u16; 4], machine: u16) -> bool {
     if machine == 0xa641 {
         return host_arm64(version, machine)
-            || matches!(version, [19, 41, 34123, 0] | [19, 42, 34444, 0] | [19, 43, 34810, 0]);
+            || matches!(version, [19, 40, 33821, 0] | [19, 41, 34123, 0] | [19, 42, 34444, 0] | [19, 43, 34810, 0]);
     }
     let [major, minor, build, revision] = version;
     if major != 19 {
@@ -41,7 +41,7 @@ pub fn host_x64(version: [u16; 4], machine: u16) -> bool {
 pub fn host_arm64(version: [u16; 4], machine: u16) -> bool {
     match machine {
         0x14c => version == [19, 52, 37032, 0],
-        0x8664 if version == [19, 43, 34810, 0] => true,
+        0x8664 if matches!(version, [19, 42, 34444, 0] | [19, 43, 34810, 0]) => true,
         0xaa64 | 0xa641 | 0x8664 => matches!(version, [19, 44, 35230, 0] | [19, 52, 37032, 0]),
         _ => false,
     }
@@ -121,6 +121,11 @@ mod tests {
             assert!(host_arm64(version, 0x8664));
             assert_eq!(host_arm64(version, 0x14c), version[1] == 52);
         }
+        assert!(host_arm64([19, 42, 34444, 0], 0x8664));
+        for machine in [0x14c, 0xaa64, 0xa641] {
+            assert!(!host_arm64([19, 42, 34444, 0], machine));
+        }
+        assert!(!host_arm64([19, 42, 34444, 1], 0x8664));
         assert!(!host_arm64([19, 44, 35217, 0], 0xaa64));
         assert!(!host_arm64([19, 52, 37032, 1], 0xaa64));
     }
@@ -134,6 +139,9 @@ mod tests {
             assert!(!host_x64([19, 44, 35231, 0], machine));
             assert!(!host_x64([20, 44, 35230, 0], machine));
         }
+        assert!(host_x64([19, 40, 33821, 0], 0xa641));
+        assert!(!host_arm64([19, 40, 33821, 0], 0xa641));
+        assert!(!host_x64([19, 40, 33821, 1], 0xa641));
         assert!(!host_x64([19, 44, 35230, 0], 0x1c4));
     }
 }

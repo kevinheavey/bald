@@ -1,13 +1,19 @@
 //! Record strides for the module, function and data tables in generated.ipdb.
-//! The format tag alone is insufficient. MSVC changed the record sizes twice
-//! while continuing to emit 0x41f. The fields used by groups kept their offsets.
-use anyhow::{Context, Result, bail, ensure};
+//! Strides changed twice under 0x41f. Field offsets used by groups stayed fixed.
+use anyhow::{Context, Result, ensure};
 use bald_codeview_types::u32_at;
 use bald_coff_types::{
     IMAGE_FILE_MACHINE_AMD64 as X64, IMAGE_FILE_MACHINE_ARM64 as ARM64, IMAGE_FILE_MACHINE_I386 as X86,
 };
-
 use std::slice::ChunksExact;
+
+#[derive(Debug)]
+pub(super) struct UnknownLayout(String);
+impl std::fmt::Display for UnknownLayout {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
 
 pub(super) struct Tables<'a> {
     pub modules: ChunksExact<'a, u8>,
@@ -36,7 +42,7 @@ pub(super) fn tables(db: &[u8], machine: u16) -> Result<Tables<'_>> {
         // VS 2017 LINK packs the version into two DWORDs instead of four.
         (X64, 0x41b, 19, 0x69ae0000) => (0x2c, 40, 208, 44),
         (X64 | X86, 0x41f, 19, 29..=44) => (0x30, 56, 280, 44),
-        (ARM64, 0x41f, 19, 29..=40) => (0x30, 56, 280, 48),
+        (ARM64, 0x41f, 19, 29..=40) | (0xa641, 0x41f, 19, 40) => (0x30, 56, 280, 48),
         (ARM64, 0x41f, 19, 41..=44 | 50) | (0xa641, 0x41f, 19, 41..=44) => (0x30, 60, 280, 48),
         (X64 | X86, 0x41f, 19, 50) => (0x30, 60, 280, 44),
         (X86, 0x41f, 19, 51) => (0x30, 56, 296, 48),
@@ -45,7 +51,11 @@ pub(super) fn tables(db: &[u8], machine: u16) -> Result<Tables<'_>> {
         (X86, 0x420, 19, 53) => (0x30, 56, 328, 48),
         (X64, 0x420, 19, 52 | 53) | (X86, 0x420, 19, 52) => (0x30, 60, 328, 48),
         (ARM64, 0x420, 19, 52 | 53) | (0xa641, 0x420, 19, 52) => (0x30, 64, 328, 48),
-        _ => bail!("unsupported LTCG IPDB format {format:#x} from MSVC {major}.{minor} for machine {machine:#x}"),
+        _ => {
+            let msg =
+                format!("unsupported LTCG IPDB format {format:#x} from MSVC {major}.{minor} for machine {machine:#x}");
+            return Err(anyhow::Error::msg(UnknownLayout(msg)));
+        }
     };
     Ok(Tables {
         modules: table(db, at, module)?,
@@ -108,6 +118,7 @@ mod tests {
             (X86, 0x41f, 51, [176, 1136, 6464, 7616], [56, 296, 48]),
             (X86, 0x420, 52, [176, 1200, 7104, 8256], [60, 328, 48]),
             (X86, 0x420, 53, [176, 1136, 7040, 8192], [56, 328, 48]),
+            (0xa641, 0x41f, 40, [176, 1136, 6176, 7328], [56, 280, 48]),
             (ARM64, 0x41f, 40, [176, 1136, 6176, 7328], [56, 280, 48]),
             (ARM64, 0x41f, 41, [176, 1200, 6240, 7392], [60, 280, 48]),
             (ARM64, 0x41f, 51, [176, 1264, 6592, 7744], [64, 296, 48]),

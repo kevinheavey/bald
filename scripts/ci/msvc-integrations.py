@@ -99,9 +99,20 @@ extern "C" int impl(int x) {
     ]:
         source(side + ".cpp", "static __forceinline int bump(int n){return n+" + str(value) + ";}\n"
                "static __declspec(noinline) int local(int n){return bump(n);}\n" + body)
-    for types in ("embedded", "separate"):
+    for types in ("embedded", "separate", "shared"):
         if types == "embedded":
             run(*cl, "/GL", "/Z7", "left.cpp", "right.cpp")
+        elif types == "shared":
+            for side in ("left", "right"):
+                path = work / (side + ".cpp")
+                code = path.read_text()
+                # Keep named, observable functions on both sides of each local.
+                first, last = "aaa_" + side, "zzz_" + side
+                prefix = f"volatile int delta_{side};\n"
+                for fn in (first, last):
+                    prefix += f"__declspec(noinline) int {fn}(int n){{return n+delta_{side};}}\n"
+                path.write_text(prefix + code.replace("local(n)", f"{last}(local({first}(n)))"))
+            run(*cl, "/GL", "/Zi", "/Fdshared-static.pdb", "left.cpp", "right.cpp")
         else:
             # Independent compiler PDBs both start at ID 0x1000. Add a
             # prior compilation to one so the local procedures are distinct.

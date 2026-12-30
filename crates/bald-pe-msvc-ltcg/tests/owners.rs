@@ -191,3 +191,24 @@ fn static_procedures_require_unique_embedded_ids_and_names() {
         }
     }
 }
+
+#[test]
+fn unknown_layout_requires_a_separate_map_and_never_caches_it() {
+    let mut db = [0; 80];
+    put(&mut db, 0, 0x7f512e48);
+    put(&mut db, 4, 0x421);
+    put(&mut db, 12, 19);
+    put(&mut db, 16, 54);
+    let check = |db: &[u8], map: &[u8]| {
+        bald_pe_msvc_ltcg::split_with(&mut object(), Some(db), None, map, None, |_| panic!("cached fallback"))
+    };
+    assert!(check(&db, &[]).is_err());
+    assert!(check(&db, &owners(2, 3)).is_err());
+    let map = owners(2, 1);
+    assert_eq!(check(&db, &map).unwrap(), split(&mut object(), None, None, &map).unwrap());
+    put(&mut db, 4, 0x420);
+    put(&mut db, 16, 52);
+    assert!(check(&db, &map).is_err());
+    put(&mut db, 0, 0);
+    assert!(check(&db, &map).is_err());
+}

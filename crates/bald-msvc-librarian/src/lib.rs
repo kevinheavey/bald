@@ -119,40 +119,9 @@ pub fn materialize<B: Into<Vec<u8>>>(
     library(stats, link, dir, members.iter().map(Vec::as_slice))
 }
 
-/// Wine's verbose LINK output can use the spelling in a /DEFAULTLIB
-/// directive even when the host filename has different case. Replay
-/// that exact host spelling, then verify its search order as usual.
-/// Only a missing final component on the standard Z: drive is eligible.
 #[cfg(unix)]
 pub fn normalize_wine_search(log: &mut [u8]) -> Result<()> {
-    for line in log.split_mut(|&b| b == b'\n') {
-        let Some(raw) = line.trim_ascii().strip_prefix(b"Searching ").and_then(|s| s.strip_suffix(b":")) else {
-            continue;
-        };
-        if !raw.get(..3).is_some_and(|p| p.eq_ignore_ascii_case(b"Z:\\"))
-            || !raw.last_chunk::<4>().is_some_and(|ext| ext.eq_ignore_ascii_case(b".lib"))
-        {
-            continue;
-        }
-        let path = PathBuf::from(std::str::from_utf8(&raw[2..])?.replace('\\', "/"));
-        if path.try_exists()? {
-            continue;
-        }
-        let dir = path.parent().context("missing Wine library directory")?;
-        let name = path.file_name().context("missing Wine library name")?;
-        let mut spelling = None;
-        for entry in fs::read_dir(dir).with_context(|| format!("reading library directory {}", dir.display()))? {
-            let candidate = entry?.file_name();
-            if candidate.eq_ignore_ascii_case(name) {
-                ensure!(spelling.is_none(), "ambiguous Wine library spelling for {}", path.display());
-                spelling = Some(candidate);
-            }
-        }
-        let spelling = spelling.with_context(|| format!("cannot resolve Wine library {}", path.display()))?;
-        let end = line.trim_ascii_end().len() - 1;
-        line[end - name.len()..end].copy_from_slice(spelling.as_encoded_bytes());
-    }
-    Ok(())
+    bald_c2_artifacts::wine::normalize_wine_search(log)
 }
 
 /// The second extraction resolves /defaultlib by basename. Require its
@@ -170,9 +139,11 @@ pub fn verify_search(log: &[u8], dirs: &[PathBuf]) -> Result<Vec<PathBuf>> {
         }
         let raw = std::str::from_utf8(file)?;
         #[cfg(unix)]
-        let mapped = raw.strip_prefix("Z:").or_else(|| raw.strip_prefix("z:")).unwrap_or(raw).replace('\\', "/");
+        let mapped =
+            bald_c2_artifacts::wine::Drives::current().host(Path::new(raw)).context("unmapped Wine library drive")?;
         #[cfg(unix)]
-        let raw = &mapped;
+        let found = mapped.as_path();
+        #[cfg(not(unix))]
         let found = Path::new(raw);
         if let Some(actual) = locate(Path::new(name), dirs) {
             ensure!(
@@ -533,16 +504,17 @@ pub fn profile(
     }
     let enabled = need_roots && !args.iter().any(|a| switch(a, "nodefaultlib") == Some(""));
     let search = enabled && (!globs.is_empty() || optional.iter().any(|s| !discovery.known.contains(s)));
+    let thin = !batch.is_empty();
     batch.resolve(
         cmd,
         dir.path(),
         &mut stats,
         |p| Ok(fs::read(p)?),
         |_, _| Ok(()),
-        (
-            search,
-            |cmd, log| if enabled { probe::discover(cmd, log, &mut discovery, optional, globs) } else { Ok(false) },
-        ),
+        (search, |cmd, log| {
+            let added = enabled && probe::discover(cmd, log, &mut discovery, optional, globs)?;
+            Ok(added && (thin || !globs.is_empty() || optional.iter().any(|s| !discovery.known.contains(s))))
+        }),
     )?;
     if args.iter().any(|a| switch(a, "time").is_some()) {
         stats.report();
@@ -621,5 +593,5 @@ pub fn generate(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound && !eager => None,
         Err(e) => return Err(e).with_context(|| format!("MSVC LTCG did not produce generated.iobj: {}", detail())),
     };
-    Ok((object, output.stdout))
+    Ok((object, bald_c2_artifacts::link_log::normalize(output.stdout)?))
 }

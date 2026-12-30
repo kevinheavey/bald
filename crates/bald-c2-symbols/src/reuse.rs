@@ -54,14 +54,9 @@ fn pin_server(servers: &mut Servers, hash: &mut XxHash3_128, data: &[u8]) -> Opt
     use std::io::Read;
     let path = Path::new(bald_c2_inputs::producer::compiler_pdb(data)?);
     #[cfg(unix)]
-    let mapped;
+    let mapped = bald_c2_artifacts::wine::Drives::current().host(path)?;
     #[cfg(unix)]
-    let path = if let Some(windows) = path.to_str()?.strip_prefix("Z:").or_else(|| path.to_str()?.strip_prefix("z:")) {
-        mapped = windows.replace('\\', "/");
-        Path::new(&mapped)
-    } else {
-        path
-    };
+    let path = mapped.as_path();
     if let Some((_, digest)) = servers.files.get(path) {
         hash.write(digest);
         return Some(());

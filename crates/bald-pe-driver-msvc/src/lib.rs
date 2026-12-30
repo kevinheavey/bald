@@ -303,8 +303,11 @@ fn generate<'a>(
             // search order, including LIB as resolved by the PE driver.
             for dir in std::iter::once(Path::new(".")).chain(dirs.iter().map(PathBuf::as_path)) {
                 let path = std::path::absolute(context.resolve(dir))?;
-                let path = path.to_str().context("non-UTF8 MSVC library directory")?;
-                let windows = if cfg!(windows) { path.to_owned() } else { format!("Z:{}", path.replace('/', "\\")) };
+                #[cfg(unix)]
+                let path = bald_c2_artifacts::wine::Drives::current()
+                    .windows(&path)
+                    .context("unmapped Wine library directory")?;
+                let windows = path.to_str().context("non-UTF8 MSVC library directory")?;
                 cmd.arg(format!("/libpath:{windows}"));
             }
         }
@@ -504,9 +507,15 @@ fn generate<'a>(
         (result.object, selected, Vec::new(), result.owners)
     } else {
         let cmd = command.as_mut().context("missing MSVC LINK command")?;
-        if !batch.is_empty() {
+        let pending = |known: &std::collections::BTreeSet<String>| {
+            !pe.include_glob.is_empty() || pe.include_optional.iter().any(|name| !known.contains(name))
+        };
+        let discover = !pe.no_default_libraries && pending(&discovery.known);
+        let thin_search = !batch.is_empty();
+        // Follow new default libraries before asking LINK to run codegen
+        // and layout. The real pass still verifies the search for divergence.
+        if thin_search || (cfg!(windows) && discover) {
             fs::write(work.path().join("inputs.rsp"), &files)?;
-            let discover = !pe.no_default_libraries && (!pe.include_optional.is_empty() || !pe.include_glob.is_empty());
             batch.resolve(
                 cmd,
                 work.path(),
@@ -519,12 +528,13 @@ fn generate<'a>(
                 },
                 (discover, |cmd, log| {
                     if discover {
-                        discovery.extend(
+                        let added = discovery.extend(
                             cmd,
                             bald_msvc_librarian::verify_search(log, dirs)?,
                             &pe.include_optional,
                             &pe.include_glob,
-                        )
+                        )?;
+                        Ok(added && (thin_search || pending(&discovery.known)))
                     } else {
                         Ok(false)
                     }
@@ -533,15 +543,15 @@ fn generate<'a>(
         }
         if request.common.stats {
             staging.report();
-        }
-        if request.common.stats {
             eprintln!(
                 "bald: LINK staged_files={} staged_bytes={}",
                 datas.len(),
                 datas.iter().map(|d| d.len()).sum::<usize>()
             );
         }
+        let mut generations = 0;
         let (object, log) = loop {
+            generations += 1;
             let result = bald_msvc_librarian::generate(cmd, work.path(), &files, paths, machine, eager)?;
             if pe.no_default_libraries {
                 break result;
@@ -557,6 +567,9 @@ fn generate<'a>(
                 break result;
             }
         };
+        if request.common.stats {
+            eprintln!("bald: LINK codegen_passes={generations}");
+        }
         (object, Selection::default(), log, Vec::new())
     };
     if request.common.stats {

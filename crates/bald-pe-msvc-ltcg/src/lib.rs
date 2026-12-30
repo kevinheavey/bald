@@ -82,7 +82,6 @@ fn debug_object(obj: &CoffObject<'_>, sections: &[usize]) -> Result<Vec<u8>> {
     if big {
         out[2..6].copy_from_slice(&[255, 255, 2, 0]);
         out[6..8].copy_from_slice(&obj.header.machine.to_le_bytes());
-        // A sidecar can only need extended numbering when its owner is bigobj.
         ensure!(bald_coff_archive::is_bigobj(obj.data), "invalid LTCG bigobj owner");
         out[12..28].copy_from_slice(&obj.data[12..28]);
         put(&mut out, 44, u32::try_from(count)?);
@@ -139,8 +138,7 @@ impl<'a> Sources<'a> {
         Self { objects, owner: bald_par::Once::new() }
     }
 
-    /// Whether an object names its sections in another, which its module's
-    /// types may then come from.
+    /// Whether another object owns the sections named here.
     pub fn any(objects: &[CoffObject<'_>]) -> bool {
         objects.iter().any(|object| object.sections.last().is_some_and(|section| &section.name == MAP))
     }
@@ -241,21 +239,23 @@ pub fn split_with(
         }
         units
     } else {
+        let mut full = || {
+            // External IPI streams are outside the IPDB replay key.
+            inferred = true;
+            scopes::full_groups(&obj, owners, &mut unknown)
+        };
         match ipdb {
-            // The previous database may be untouched if C2 reused all code.
-            // A new data-only module can then lack an entry in that database.
+            // After code reuse the IPDB may lack a new data-only module.
             Some(db) if db.get(10..12) == Some(&[1, 0]) => match previous {
                 Some(old) => copied_groups(&obj, db, old),
                 None => groups(&obj, db),
             }
-            .or_else(|_| {
-                // A full-generation fallback can depend on external IPI
-                // streams. Those are not part of the IPDB replay key.
-                inferred = true;
-                scopes::full_groups(&obj, owners, &mut unknown)
-            })?,
-            Some(db) => groups(&obj, db)?,
-            None => scopes::full_groups(&obj, owners, &mut unknown)?,
+            .or_else(|_| full())?,
+            Some(db) => match groups(&obj, db) {
+                Err(e) if !owners.is_empty() && e.is::<ipdb::UnknownLayout>() => full()?,
+                result => result?,
+            },
+            None => full()?,
         }
     };
     if ipdb.is_some() && !inferred && unknown.is_empty() {
@@ -264,8 +264,7 @@ pub fn split_with(
     // Keep cross-scope references intact until the PDB writer has both
     // the embedded records and the external compiler PDBs' type maps.
     let parts = units.iter().map(|sections| debug_object(&obj, sections)).collect::<Result<Vec<_>>>()?;
-    // Preserve section numbers, including all original COMDAT associations.
-    // The original streams must no longer reach the single-module collector.
+    // Hide original streams without disturbing section numbers or associations.
     for section in units.into_iter().flatten().chain(unknown) {
         let at = header + 40 * section;
         bytes[at..at + 8].copy_from_slice(ORIGINAL);

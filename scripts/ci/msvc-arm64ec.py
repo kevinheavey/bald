@@ -75,7 +75,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bald", type=Path)
     parser.add_argument("--validate", type=Path, help="validate this pinned worker with the active ARM64 tools")
-    parser.add_argument("--older", action="store_true", help="also stage MSVC 14.42 and 14.43 on x64")
+    parser.add_argument("--older", action="store_true", help="also stage MSVC 14.40 through 14.43 on x64")
     args = parser.parse_args()
     bald = args.bald.resolve()
     if args.validate:
@@ -100,7 +100,7 @@ def main():
     if args.older:
         import runpy
         stage = runpy.run_path(str(Path(__file__).with_name("msvc-ltcg-tools.py")))["stage"]
-        for minor in (41, 42, 43):
+        for minor in (40, 41, 42, 43):
             # MSVC can keep a telemetry DLL loaded until the runner exits.
             with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
                 tools = Path(directory) / "tools"
