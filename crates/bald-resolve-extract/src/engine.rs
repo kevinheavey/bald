@@ -22,7 +22,7 @@ use bald_resolve_extract_walks::lists::MemberLists;
 use bald_resolve_extract_worklist::restarts::{self, Known};
 use bald_resolve_extract_worklist::{
     CodegenSeeds, Worklist, apply_definitions, drop_defined_command_line_seeds, hold_as_needed_libraries,
-    initial_choice, keeps_seed, queue_file_seeds, read_definitions, restart_on_conflict, seed_command_line,
+    initial_choice, keeps_seed, queue_file_seeds, read_definitions, restart_on_conflict, seed_command_line, seed_late,
 };
 use bald_resolve_group_libraries::Libraries;
 use bald_resolve_lazy_table::{LazyTable, build_lazy_table_query_for_driver};
@@ -841,7 +841,7 @@ where
             if let Some(late_reads) = late_reads.take() {
                 roots.extend(bald_resolve_extract_wrap::unresolved_roots(files, &worklist.live, late_reads));
             }
-            seed_command_line(storage, name_hash_keys, (&roots, &[]), want_why, &mut worklist);
+            seed_late(storage, name_hash_keys, &roots, want_why, &mut worklist);
             if !worklist.queue.is_empty() {
                 continue;
             }

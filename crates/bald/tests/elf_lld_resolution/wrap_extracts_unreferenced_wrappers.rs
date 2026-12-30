@@ -48,3 +48,21 @@ fn lld_wrap_extracts_an_unreferenced_wrapper_member() {
     assert!(!has_wrapper(&lld[1], &["--gc-sections", "--wrap=foo", &main, &both]));
     t.link_to_ok(&lld[1], "image", &["--wrap=absent", &main], false);
 }
+
+/// No member is loaded for a wrapper that an object defines. How Bald walks
+/// the references depends on the host: this failed only where a core runs
+/// two threads.
+#[test]
+fn lld_wrap_leaves_the_wrapper_member_if_an_object_has_the_wrapper() {
+    let Some(t) = AsmLinks::with_tools(&["clang", "ar"]) else { return };
+    let main = t.obj("main", ".text\n.globl _start\n_start: call foo\n");
+    let wrapper = t.obj("wrapper", ".text\n.globl __wrap_foo\n__wrap_foo: ret\n");
+    let other = t.obj("other", ".text\n.globl marker\nmarker:\n.weak __wrap_foo\n__wrap_foo: ret\n");
+    let archive = t.archive("other", &[&other]);
+    for linker in [reference_lld_path(Flavor::LdLld), t.bald("ld.lld")] {
+        for inputs in [[&main, &wrapper, &archive], [&main, &archive, &wrapper]] {
+            t.link_to_ok(&linker, "image", &[&["--wrap=foo"][..], &inputs.map(String::as_str)].concat(), false);
+            assert!(!names(&t).iter().any(|name| name == "marker"), "{} {inputs:?}", linker.display());
+        }
+    }
+}

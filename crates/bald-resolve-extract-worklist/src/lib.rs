@@ -193,6 +193,21 @@ pub fn seed_command_line<'link>(
     }
 }
 
+/// Seed names that LLD asks for once it has read every input. One that is
+/// defined by then loads no member, whichever way the queue is walked.
+pub fn seed_late<'link>(
+    storage: &'link bald_input_storage::LinkStorage,
+    name_hash_keys: &NameHashKeys,
+    roots: &[bald_script_name::Name],
+    want_why: bool,
+    worklist: &mut Worklist<'link, '_>,
+) {
+    seed_command_line(storage, name_hash_keys, (roots, &[]), want_why, worklist);
+    let lazy = worklist.lazy;
+    QueueWriter::new(&mut worklist.queue, want_why.then_some(&mut worklist.causes))
+        .retain(|entry| keeps_seed(lazy, entry));
+}
+
 /// Drop command-line roots settled before their archive is read. An --as-needed
 /// library's definition counts once an object's reference needs it before
 /// the archive (GNU ld); the root alone does not make it needed.
