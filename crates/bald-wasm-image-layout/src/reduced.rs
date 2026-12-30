@@ -17,7 +17,10 @@ pub fn blank(objects: &[Object], data: &[(usize, usize)]) -> bool {
 
 pub fn wanted(objects: &[Object], data: &[(usize, usize)], all: bool) -> bool {
     data.iter().any(|&(o, d)| {
-        objects[o].data[d].relocs.iter().any(|&kind| if all { matches!(kind, 2 | 5) } else { matches!(kind, 2 | 5) && o > 0 })
+        objects[o].data[d]
+            .relocs
+            .iter()
+            .any(|&kind| if all { matches!(kind, 2 | 5) } else { matches!(kind, 2 | 5) && o > 0 })
     })
 }
 

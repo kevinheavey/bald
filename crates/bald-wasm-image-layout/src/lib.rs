@@ -11,3 +11,4 @@ use bald_wasm_tables::tables;
 
 use bald_wasm_values::values;
 pub mod reduced;
+pub mod reduced3;
