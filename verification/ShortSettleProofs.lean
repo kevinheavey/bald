@@ -232,7 +232,8 @@ theorem settled {o : Options} (simple : Simple o) {asked : List Name} (names : �
   obtain ⟨_,_,one⟩ := bind_ok.mp one
   cases one
   unfold Resolved.localize at two
-  dsimp only [Resolved.surround] at two
+  rw [Resolved.beside_gnu _ simple.order] at two
+  dsimp only at two
   rw [simple.versions] at two
   simp only [Bool.not_false,ite_true] at two
   cases two

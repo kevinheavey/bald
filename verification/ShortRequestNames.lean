@@ -26,7 +26,7 @@ theorem request_marks {o : SystemLink.Options} (options : Completed c o) {inputs
     ∃ first script m files ch es, SystemLink.resolve o (SystemLink.supplied o inputs) = .ok (first,script) ∧ first.files = ch.files ∧ SystemLink.Searched c.options inputs files ∧ (SystemLink.asking c.options m).Chooses files ch es ∧
     c.link.source.libraries = ch.libraries ∧
     (∀ (n : String) (k : Nat), c.link.source.index[n]? = some k → (∀ moves, c.link.source.globals[k]!.owner ≠ .layout moves) →
-      n ∉ c.options.definitions.map (·.name) → LedTo c ch n k) ∧
+      n ∉ c.options.definitions.map (·.name) → c.link.source.globals[k]!.firm = true → LedTo c ch n k) ∧
     ∀ {x : Inputs} {r : Request}, RequestObjects x ch.files →
       (∀ o ∈ plainObjects x, ∀ s ∈ o.symbols, s.common = true → s.bind ≠ 2) →
       (∀ n, letters n ∈ r.asked → n ∈ (SystemLink.request c.options).wanted) →
@@ -49,11 +49,15 @@ theorem request_marks {o : SystemLink.Options} (options : Completed c o) {inputs
   obtain ⟨e1,e2,e3,e4,e5,e6⟩ := same
   rw [e5,e6] at strict
   obtain ⟨first,script,m,files,ch,es,resolved,files_,searched,chosen,libraries_,indexed,unexcused,needs,owners,both⟩ := firm_from ok strict
-  refine ⟨first,script,m,files,ch,es,resolved,files_,by rw [e3]; exact searched,by rw [e2]; exact chosen,by rw [source,libraries_],fun n k at_ placed free => ?_,?_⟩
-  · rw [source] at at_ placed
+  refine ⟨first,script,m,files,ch,es,resolved,files_,by rw [e3]; exact searched,by rw [e2]; exact chosen,by rw [source,libraries_],fun n k at_ placed free firm => ?_,?_⟩
+  · rw [source] at at_ placed firm
     obtain ⟨g,row,rfl⟩ := indexed n k at_
-    rw [getElem!_def,row] at placed
-    exact led_to (by rw [source]; exact row) placed (owners k g row placed (by rw [← e4]; exact free))
+    rw [getElem!_def,row] at placed firm
+    -- LLD only leaves a name without its library if nothing insists on it.
+    have bound : ¬SystemLink.Forgone o ch g := by
+      rintro ⟨_,weak,_⟩
+      simp [SystemLink.Global.firm,weak,unexcused k g row] at firm
+    exact led_to (by rw [source]; exact row) placed (owners k g row placed (by rw [← e4]; exact free) bound)
   intro x r objects_ storage roots command libs shared defs
   rw [e1] at roots command
   obtain ⟨forward,back⟩ := both objects_ storage

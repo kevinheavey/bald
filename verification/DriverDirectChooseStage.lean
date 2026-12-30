@@ -124,12 +124,11 @@ def bare (o : Options) (r : Resolved) : Fate :=
 
 private theorem finalNames (h : Plain o) (r : Resolved) (fs : List ObjectFile) :
     Fate.make {o with interp := none}
-      (Thunk.add {o with interp := none} (Linkage.make (r.surround o.lazy (fs.map Input.object)))) =
+      (Thunk.add {o with interp := none} (Linkage.make (r.beside o.lazy (fs.map Input.object)))) =
       bare o r := by
   have around : r.around o.lazy (fs.map Input.object) = [] := by
     simp [Resolved.around,Resolved.indirect,empty,h.gnu]
-  unfold Resolved.surround
-  rw [around]
+  rw [Resolved.beside_gnu r h.gnu,around]
   have noThunk (l : Linkage) : Thunk.add {o with interp := none} l = l := by
     unfold Thunk.add
     simp only [h.machine]

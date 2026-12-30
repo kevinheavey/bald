@@ -148,7 +148,7 @@ theorem weak_search {n : Name} {s : SystemLink.View.Symbol} (ok : c.separate x (
     {m : Bool} {files : List SystemLink.Input} {ch : Choosing} {es : List Entered} (same : RequestObjects x ch.files)
     (chosen : (SystemLink.asking c.options m).Chooses files ch es) (libs : c.link.source.libraries = ch.libraries)
     (leads : ∀ (n : String) (k : Nat), c.link.source.index[n]? = some k → (∀ moves, c.link.source.globals[k]!.owner ≠ .layout moves) →
-      n ∉ c.options.definitions.map (·.name) → LedTo c ch n k) : letters (ofLetters n) = n ∧ WeakSearch x c (ofLetters n) s ch := by
+      n ∉ c.options.definitions.map (·.name) → c.link.source.globals[k]!.firm = true → LedTo c ch n k) : letters (ofLetters n) = n ∧ WeakSearch x c (ofLetters n) s ch := by
   unfold Case.separate lookups at ok
   simp only [Bool.and_eq_true] at ok
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨spelt,free⟩,script⟩,machine⟩,clear⟩,own⟩,plain⟩,outside⟩,placed⟩,one⟩,rows⟩,library⟩ := ok
@@ -165,8 +165,12 @@ theorem weak_search {n : Name} {s : SystemLink.View.Symbol} (ok : c.separate x (
     intro k at_ moves e
     rw [at_] at placed
     simp [e] at placed
-  have leads := fun k at_ => leads (ofLetters n) k at_ (placed k at_) free
   have only : OnlyRefers x (letters (ofLetters n)) := by rw [spelt]; exact clear.only
+  have leads : ∀ k, c.link.source.index[ofLetters n]? = some k → LedTo c ch (ofLetters n) k := by
+    intro k at_
+    obtain ⟨k',g,at',row,_,firm⟩ := marks.required (ofLetters n) free only (by rw [spelt]; exact insists)
+    rw [at_] at at'; cases at'
+    exact leads (ofLetters n) k at_ (placed k at_) free (by rw [getElem!_def,row]; exact firm)
   refine ⟨spelt,free,only,by rw [spelt]; simpa using own,?_,?_,?_,leads,?_⟩
   · rw [spelt]
     intro none_

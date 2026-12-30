@@ -106,6 +106,8 @@ Bald follows LLD by default, so these decide what the claim says about most of i
 | `--defsym y=f`, with `f` only in an archive before | refused | loads `f` |
 | `--as-needed` library in front of its use | not needed: refused | needed |
 | `--as-needed` library that only removed code uses | needed | not needed |
+| Weak reference, and `--as-needed` leaves out the first library that has the name | taken from a later library | null |
+| Program's definition that only a library uses that `--as-needed` leaves out | not exported | exported |
 | Weak definition, then a unique one (`STB_GNU_UNIQUE`) | the unique one | the weak one. The Lean linker refuses the link |
 | Definition in a section with `SHF_EXCLUDE` | ignored | counts, and using it is an error. The Lean linker refuses the link |
 | Undefined name that only debug information uses | refused | allowed |

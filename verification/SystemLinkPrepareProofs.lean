@@ -247,9 +247,11 @@ theorem prepare_sections {o : Options} {inputs : List Input} {x : Image} (ok : p
 /-- What the options and a script can do to a name after the files are chosen:
 give it a value of the layout, define it if it is one of `defs`, hide it, or do
 without a definition of one of those that `spare` allows. -/
-structure Changed (defs : List String) (spare : String → Prop) (g h : Global) : Prop where
+structure Changed (lazy : Bool) (defs : List String) (spare : String → Prop) (g h : Global) : Prop where
   name : h.name = g.name
-  owner : (h.owner = g.owner ∧ h.weak = g.weak) ∨ (∃ moves, h.owner = .layout moves) ∨ g.name ∈ defs
+  owner : (h.owner = g.owner ∧ h.weak = g.weak) ∨ (∃ moves, h.owner = .layout moves) ∨ g.name ∈ defs ∨
+    -- LLD leaves a name without the library that it bound it to.
+    lazy = true ∧ h.strong = false ∧ h.owner = .undefined ∧ ∃ n s, g.owner = .shared n s
   strong : h.strong = true → g.strong = true
   lost : g.strong = true → h.strong = true ∨ spare g.name
   excused : h.excused = true → g.excused = true ∨ spare g.name
@@ -260,14 +262,14 @@ structure Changed (defs : List String) (spare : String → Prop) (g h : Global) 
 def Resolved.Indexed (r : Resolved) : Prop :=
   ∀ (n : String) (k : Nat), r.index[n]? = some k → ∃ g, r.globals[k]? = some g ∧ g.name = n
 
-structure Revised (defs : List String) (spare : String → Prop) (r t : Resolved) : Prop where
+structure Revised (lazy : Bool) (defs : List String) (spare : String → Prop) (r t : Resolved) : Prop where
   libraries : t.libraries = r.libraries
   index : r.Indexed → t.Indexed
   keeps : ∀ n : String, (r.index[n]?).isSome = true → (t.index[n]?).isSome = true
   globals : ∀ (k : Nat) (h : Global), t.globals[k]? = some h →
-    (∃ g, r.globals[k]? = some g ∧ Changed defs spare g h) ∨ (h.name ∈ defs ∧ h.strong = false ∧ (h.excused = true → spare h.name))
+    (∃ g, r.globals[k]? = some g ∧ Changed lazy defs spare g h) ∨ (h.name ∈ defs ∧ h.strong = false ∧ (h.excused = true → spare h.name))
 
-theorem Changed.refl {defs : List String} {spare : String → Prop} (g : Global) : Changed defs spare g g :=
+theorem Changed.refl {lazy : Bool} {defs : List String} {spare : String → Prop} (g : Global) : Changed lazy defs spare g g :=
   ⟨rfl,.inl ⟨rfl,rfl⟩,id,.inl,.inl,.inl rfl⟩
 
 private theorem strict_twice (v : Nat) : strict (strict v 2) 2 = strict v 2 := by
@@ -276,16 +278,25 @@ private theorem strict_twice (v : Nat) : strict (strict v 2) 2 = strict v 2 := b
   · simp [z]
   · simp [z]
 
-theorem Changed.trans {defs : List String} {spare : String → Prop} {a b c : Global} (x : Changed defs spare a b) (y : Changed defs spare b c) :
-    Changed defs spare a c := by
+theorem Changed.trans {lazy : Bool} {defs : List String} {spare : String → Prop} {a b c : Global} (x : Changed lazy defs spare a b) (y : Changed lazy defs spare b c) :
+    Changed lazy defs spare a c := by
   refine ⟨y.name.trans x.name,?_,x.strong ∘ y.strong,fun h => ?_,fun h => ?_,?_⟩
-  · rcases y.owner with ⟨p,q⟩ | p | p
-    · rcases x.owner with ⟨u,v⟩ | ⟨m,u⟩ | u
+  · rcases y.owner with ⟨p,q⟩ | p | p | ⟨on,weak,p,n,s,q⟩
+    · rcases x.owner with ⟨u,v⟩ | ⟨m,u⟩ | u | ⟨on,weak,u,own⟩
       · exact .inl ⟨p.trans u,q.trans v⟩
       · exact .inr (.inl ⟨m,p.trans u⟩)
-      · exact .inr (.inr u)
+      · exact .inr (.inr (.inl u))
+      · refine .inr (.inr (.inr ⟨on,?_,p.trans u,own⟩))
+        cases hs : c.strong with
+        | false => rfl
+        | true => have := y.strong hs; rw [weak] at this; cases this
     · exact .inr (.inl p)
-    · exact .inr (.inr (x.name ▸ p))
+    · exact .inr (.inr (.inl (x.name ▸ p)))
+    · rcases x.owner with ⟨u,_⟩ | ⟨m,u⟩ | u | ⟨_,_,u,_⟩
+      · exact .inr (.inr (.inr ⟨on,weak,p,n,s,u.symm.trans q⟩))
+      · rw [q] at u; cases u
+      · exact .inr (.inr (.inl u))
+      · rw [q] at u; cases u
   · rcases x.lost h with h | h
     · exact (y.lost h).imp id (x.name ▸ ·)
     · exact .inr h
@@ -296,27 +307,29 @@ theorem Changed.trans {defs : List String} {spare : String → Prop} {a b c : Gl
     · rcases x.visible with u | u | ⟨m,u⟩ | u
       · exact .inl (v.trans u)
       · exact .inr (.inl (v.trans u))
-      · rcases y.owner with ⟨p,_⟩ | p | p
+      · rcases y.owner with ⟨p,_⟩ | p | p | ⟨_,_,_,_,_,q⟩
         · exact .inr (.inr (.inl ⟨m,p.trans u⟩))
         · exact .inr (.inr (.inl p))
         · exact .inr (.inr (.inr (x.name ▸ p)))
+        · rw [q] at u; cases u
       · exact .inr (.inr (.inr u))
     · rcases x.visible with u | u | ⟨m,u⟩ | u
       · exact .inr (.inl (by rw [v,u]))
       · exact .inr (.inl (by rw [v,u,strict_twice]))
-      · rcases y.owner with ⟨p,_⟩ | p | p
+      · rcases y.owner with ⟨p,_⟩ | p | p | ⟨_,_,_,_,_,q⟩
         · exact .inr (.inr (.inl ⟨m,p.trans u⟩))
         · exact .inr (.inr (.inl p))
         · exact .inr (.inr (.inr (x.name ▸ p)))
+        · rw [q] at u; cases u
       · exact .inr (.inr (.inr u))
     · exact .inr (.inr (.inl v))
     · exact .inr (.inr (.inr (x.name ▸ v)))
 
-theorem Revised.refl {defs : List String} {spare : String → Prop} (r : Resolved) : Revised defs spare r r :=
+theorem Revised.refl {lazy : Bool} {defs : List String} {spare : String → Prop} (r : Resolved) : Revised lazy defs spare r r :=
   ⟨rfl,id,fun _ => id,fun _ h e => .inl ⟨h,e,.refl h⟩⟩
 
-theorem Revised.trans {defs : List String} {spare : String → Prop} {a b c : Resolved} (x : Revised defs spare a b) (y : Revised defs spare b c) :
-    Revised defs spare a c := by
+theorem Revised.trans {lazy : Bool} {defs : List String} {spare : String → Prop} {a b c : Resolved} (x : Revised lazy defs spare a b) (y : Revised lazy defs spare b c) :
+    Revised lazy defs spare a c := by
   refine ⟨y.libraries.trans x.libraries,y.index ∘ x.index,fun n => y.keeps n ∘ x.keeps n,fun k h e => ?_⟩
   rcases y.globals k h e with ⟨g,eg,cg⟩ | new
   · rcases x.globals k g eg with ⟨f,ef,cf⟩ | ⟨n,weak⟩
@@ -328,11 +341,11 @@ theorem Revised.trans {defs : List String} {spare : String → Prop} {a b c : Re
   · exact .inr new
 
 namespace Resolved
-variable {defs : List String} {spare : String → Prop} {r t : Resolved}
+variable {lazy : Bool} {defs : List String} {spare : String → Prop} {r t : Resolved}
 
 /-- A change to one row. -/
-theorem modify_revised (k : Nat) (f : Global → Global) (ok : ∀ g, r.globals[k]? = some g → Changed defs spare g (f g)) :
-    Revised defs spare r {r with globals := r.globals.modify k f} := by
+theorem modify_revised (k : Nat) (f : Global → Global) (ok : ∀ g, r.globals[k]? = some g → Changed lazy defs spare g (f g)) :
+    Revised lazy defs spare r {r with globals := r.globals.modify k f} := by
   refine ⟨rfl,fun exact_ n j hj => ?_,fun _ => id,fun j h e => .inl ?_⟩
   · obtain ⟨g,eg,name⟩ := exact_ n j hj
     simp only [Array.getElem?_modify]
@@ -347,8 +360,8 @@ theorem modify_revised (k : Nat) (f : Global → Global) (ok : ∀ g, r.globals[
   · exact ⟨h,e,.refl h⟩
 
 /-- A change to every row. -/
-theorem map_revised (f : Global → Global) (ok : ∀ g, Changed defs spare g (f g)) :
-    Revised defs spare r {r with globals := r.globals.map f} := by
+theorem map_revised (f : Global → Global) (ok : ∀ g, Changed lazy defs spare g (f g)) :
+    Revised lazy defs spare r {r with globals := r.globals.map f} := by
   refine ⟨rfl,fun exact_ n j hj => ?_,fun _ => id,fun j h e => .inl ?_⟩
   · obtain ⟨g,eg,name⟩ := exact_ n j hj
     exact ⟨f g,by simp [eg],(ok g).name.trans name⟩
@@ -356,22 +369,22 @@ theorem map_revised (f : Global → Global) (ok : ∀ g, Changed defs spare g (f
   obtain ⟨g,eg,rfl⟩ := Option.map_eq_some_iff.mp e
   exact ⟨g,eg,ok g⟩
 
-theorem script_revised (r : Resolved) (s : Scripted.Source) (d : List String) (lld : Bool) : Revised defs spare r (r.script s d lld).1 := by
+theorem script_revised (r : Resolved) (s : Scripted.Source) (d : List String) (lld : Bool) : Revised lazy defs spare r (r.script s d lld).1 := by
   unfold script
   simp only [Id.run_bind,Id.run_pure]
-  refine CoreLink.loop_run (P := fun _ (t : Resolved) => Revised defs spare r t) (.refl r) fun _ x _ t _ h => ?_
+  refine CoreLink.loop_run (P := fun _ (t : Resolved) => Revised lazy defs spare r t) (.refl r) fun _ x _ t _ h => ?_
   split
   · exact ⟨_,rfl,h.trans (modify_revised _ _ fun g _ => ⟨rfl,.inr (.inl ⟨_,rfl⟩),id,.inl,.inl,.inr (.inr (.inl ⟨_,rfl⟩))⟩)⟩
   · exact ⟨_,rfl,h⟩
 
-theorem reserve_changed (names : List (String × Nat)) (sections : HashSet String) (g : Global) : Changed defs spare g (reserve names sections g) := by
+theorem reserve_changed (names : List (String × Nat)) (sections : HashSet String) (g : Global) : Changed lazy defs spare g (reserve names sections g) := by
   unfold reserve
   repeat' split
   all_goals first
     | exact .refl g
     | exact ⟨rfl,.inr (.inl ⟨_,rfl⟩),id,.inl,.inl,.inr (.inr (.inl ⟨_,rfl⟩))⟩
 
-theorem settle_changed (names : HashSet String) (g : Global) : Changed defs spare g (settle names g) := by
+theorem settle_changed (names : HashSet String) (g : Global) : Changed lazy defs spare g (settle names g) := by
   unfold settle
   split
   · exact .refl g
@@ -382,27 +395,27 @@ theorem settle_changed (names : HashSet String) (g : Global) : Changed defs spar
     · exact ⟨rfl,.inr (.inl ⟨false,by simp [h]⟩),id,.inl,.inl,.inr (.inl rfl)⟩
   · exact .refl g
 
-theorem overwrite_changed (o : Options) (g : Global) : Changed defs spare g (overwrite o g) := by
+theorem overwrite_changed (o : Options) (g : Global) : Changed lazy defs spare g (overwrite o g) := by
   unfold overwrite
   split
   · exact ⟨rfl,.inr (.inl ⟨_,rfl⟩),id,.inl,.inl,.inr (.inr (.inl ⟨_,rfl⟩))⟩
   · exact .refl g
 
-theorem finish_revised (q : Request) (r : Resolved) : Revised defs spare r (q.finish r).1 := by
+theorem finish_revised (q : Request) (r : Resolved) : Revised lazy defs spare r (q.finish r).1 := by
   unfold Request.finish
   dsimp only
   cases q.source with
   | none => exact map_revised _ fun g => reserve_changed _ _ g
   | some s =>
     simp only [Id.run_bind,Id.run_pure]
-    have first := fun sections => (script_revised (defs := defs) (spare := spare) r s q.defined q.lld).trans
+    have first := fun sections => (script_revised (lazy := lazy) (defs := defs) (spare := spare) r s q.defined q.lld).trans
       (map_revised _ fun g => reserve_changed q.boundaries sections g)
     split
     · exact first _
     · exact (first _).trans (map_revised _ fun g => settle_changed _ g)
 
 theorem numbered_revised {n : String} (listed : n ∈ defs) (exact_ : r.Indexed) :
-    Revised defs spare r (r.numbered n).1 ∧ ∃ g, (r.numbered n).1.globals[(r.numbered n).2]? = some g ∧ g.name = n := by
+    Revised lazy defs spare r (r.numbered n).1 ∧ ∃ g, (r.numbered n).1.globals[(r.numbered n).2]? = some g ∧ g.name = n := by
   unfold numbered
   split
   · rename_i k h; exact ⟨.refl r,exact_ n k h⟩
@@ -418,19 +431,19 @@ theorem numbered_revised {n : String} (listed : n ∈ defs) (exact_ : r.Indexed)
       · cases e; exact .inr ⟨listed,rfl,by simp⟩
       · exact .inl ⟨h,e,.refl h⟩
 
-theorem assign_revised {d : Definition} {lld : Bool} (listed : d.name ∈ defs) (exact_ : r.Indexed) (ok : assign lld r d = .ok t) : Revised defs spare r t := by
-  obtain ⟨first,g,eg,name⟩ := numbered_revised (spare := spare) listed exact_
+theorem assign_revised {d : Definition} {lld : Bool} (listed : d.name ∈ defs) (exact_ : r.Indexed) (ok : assign lld r d = .ok t) : Revised lazy defs spare r t := by
+  obtain ⟨first,g,eg,name⟩ := numbered_revised (lazy := lazy) (spare := spare) listed exact_
   unfold assign at ok
   dsimp only at ok
   obtain ⟨⟨file,row⟩,_,ok⟩ := bind_ok.mp ok
   dsimp only at ok
   generalize r.numbered d.name = p at first eg ok
   have change : ∀ (n v : Nat) (u : Resolved), u.libraries = p.1.libraries → u.index = p.1.index →
-      u.globals = p.1.globals.modify p.2 (fun g => {g with owner := .regular file n, weak := false, regular := true, visibility := strict g.visibility v}) → Revised defs spare p.1 u := by
+      u.globals = p.1.globals.modify p.2 (fun g => {g with owner := .regular file n, weak := false, regular := true, visibility := strict g.visibility v}) → Revised lazy defs spare p.1 u := by
     intro n v u a b c
-    have one := modify_revised (r := p.1) (defs := defs) (spare := spare) p.2
+    have one := modify_revised (r := p.1) (lazy := lazy) (defs := defs) (spare := spare) p.2
       (fun g => {g with owner := .regular file n, weak := false, regular := true, visibility := strict g.visibility v}) fun h eh => by
-        rw [eg] at eh; cases eh; exact ⟨rfl,.inr (.inr (name ▸ listed)),id,.inl,.inl,.inr (.inr (.inr (name ▸ listed)))⟩
+        rw [eg] at eh; cases eh; exact ⟨rfl,.inr (.inr (.inl (name ▸ listed))),id,.inl,.inl,.inr (.inr (.inr (name ▸ listed)))⟩
     refine ⟨a,fun e n k => ?_,fun n => by rw [b]; exact id,fun k h e => ?_⟩
     · rw [b,c]; exact one.index e n k
     · rw [c] at e; exact one.globals k h e
@@ -440,12 +453,12 @@ theorem assign_revised {d : Definition} {lld : Bool} (listed : d.name ∈ defs) 
   exact first.trans (change ((p.1.housed file).files[file]!).symbols.size row.visibility _ same.1 same.2.1 (by rw [← same.2.2]; rfl))
 
 theorem adjust_revised {o : Options} (listed : ∀ d ∈ o.definitions, d.name ∈ defs)
-    (spares : ∀ n, o.tolerant = true ∨ n ∈ o.ignored → spare n) (exact_ : r.Indexed) (ok : r.adjust o = .ok t) : Revised defs spare r t := by
+    (spares : ∀ n, o.tolerant = true ∨ n ∈ o.ignored → spare n) (exact_ : r.Indexed) (ok : r.adjust o = .ok t) : Revised lazy defs spare r t := by
   unfold adjust at ok
   obtain ⟨u,all,ok⟩ := bind_ok.mp ok
   obtain ⟨_,_,ok⟩ := bind_ok.mp ok
   cases ok
-  have first : ∀ (ds : List Definition) (r : Resolved), r.Indexed → (∀ d ∈ ds, d.name ∈ defs) → ds.foldlM (assign o.lazy) r = .ok u → Revised defs spare r u := by
+  have first : ∀ (ds : List Definition) (r : Resolved), r.Indexed → (∀ d ∈ ds, d.name ∈ defs) → ds.foldlM (assign o.lazy) r = .ok u → Revised lazy defs spare r u := by
     intro ds
     induction ds with
     | nil => intro r _ _ ok; cases ok; exact .refl _
@@ -453,7 +466,7 @@ theorem adjust_revised {o : Options} (listed : ∀ d ∈ o.definitions, d.name �
       intro r exact_ listed ok
       rw [List.foldlM_cons] at ok
       obtain ⟨v,one,ok⟩ := bind_ok.mp ok
-      have head := assign_revised (spare := spare) (listed d List.mem_cons_self) exact_ one
+      have head := assign_revised (lazy := lazy) (spare := spare) (listed d List.mem_cons_self) exact_ one
       exact head.trans (ih v (head.index exact_) (fun e h => listed e (List.mem_cons_of_mem _ h)) ok)
   refine (first _ r exact_ listed all).trans (map_revised _ fun g => ?_)
   split
@@ -462,12 +475,35 @@ theorem adjust_revised {o : Options} (listed : ∀ d ∈ o.definitions, d.name �
     exact ⟨rfl,.inl ⟨rfl,rfl⟩,(by simp),fun _ => .inr (spares _ c.1.2),fun _ => .inr (spares _ c.1.2),.inl rfl⟩
   · exact overwrite_changed o g
 
-theorem localize_revised {o : Options} (ok : r.localize o = .ok t) : Revised defs spare r t := by
+theorem forgo_changed (on : lazy = true) (places : HashMap String Nat) (libraries : Array SharedFile) (g : Global) :
+    Changed lazy defs spare g (forgo places libraries g) := by
+  unfold forgo
+  split
+  · rename_i n s own
+    split
+    · rename_i lost
+      simp only [Bool.and_eq_true,Bool.not_eq_true'] at lost
+      exact ⟨rfl,.inr (.inr (.inr ⟨on,lost.1.2,rfl,n,s,own⟩)),id,.inl,.inl,.inl rfl⟩
+    · exact .refl g
+  · exact .refl g
+
+/-- In GNU mode, no name is lost with a library. -/
+theorem beside_gnu (r : Resolved) {lld : Bool} (gnu : lld = false) (inputs : List Input) : r.beside lld inputs = {r with outside := r.around lld inputs} := by
+  subst gnu; rfl
+
+theorem beside_revised (r : Resolved) (lld : Bool) (inputs : List Input) : Revised lld defs spare r (r.beside lld inputs) := by
+  cases lld with
+  | false => exact ⟨rfl,id,fun _ => id,fun _ h e => .inl ⟨h,e,.refl h⟩⟩
+  | true =>
+    have := map_revised (r := r) (lazy := true) (defs := defs) (spare := spare) (forgo (passed (r.around true inputs)) r.libraries) (forgo_changed rfl _ _)
+    exact ⟨this.libraries,this.index,this.keeps,this.globals⟩
+
+theorem localize_revised {o : Options} (ok : r.localize o = .ok t) : Revised lazy defs spare r t := by
   unfold localize at ok
   dsimp only at ok
   split at ok
   · cases ok; exact .refl r
-  have last : ∀ (f : Global → Global), (∀ g, ∃ v, (v = g.visibility ∨ v = strict g.visibility 2) ∧ f g = {g with visibility := v}) → Revised defs spare r {r with globals := r.globals.map f} :=
+  have last : ∀ (f : Global → Global), (∀ g, ∃ v, (v = g.visibility ∨ v = strict g.visibility 2) ∧ f g = {g with visibility := v}) → Revised lazy defs spare r {r with globals := r.globals.map f} :=
     fun f h => map_revised f fun g => by obtain ⟨v,kept,e⟩ := h g; rw [e]; exact ⟨rfl,.inl ⟨rfl,rfl⟩,id,.inl,.inl,kept.imp id .inl⟩
   have rows : ∀ g : Global, ∀ (a b : Bool), ∃ w, (w = g.visibility ∨ w = strict g.visibility 2) ∧ (if a then g else if b then {g with visibility := strict g.visibility 2} else g) = {g with visibility := w} := by
     intro g a b
@@ -701,6 +737,10 @@ def Options.spares (o : Options) (n : String) : Prop := o.tolerant = true ∨ n 
 /-- The strictest visibility that the notes on a name have. -/
 def noted (log : List Note) (n : String) : Nat := (log.filter (·.name == n)).foldl (fun v m => strict v m.visibility) 0
 
+/-- In LLD mode, a weak reference finds nothing if --as-needed leaves out the first library that supplies the name. -/
+def Forgone (o : Options) (c : Choosing) (g : Global) : Prop :=
+  o.lazy = true ∧ g.strong = false ∧ g.owner = .undefined ∧ ∃ n s, (c.owner g.name).1 = .shared n s
+
 /-- What the search says about a name, in the finished link. -/
 structure Settled (o : Options) (c : Choosing) (log : List Note) (t : Resolved) (g : Global) : Prop where
   /-- Its owner is the one that won, with storage for a tentative definition,
@@ -709,7 +749,7 @@ structure Settled (o : Options) (c : Choosing) (log : List Note) (t : Resolved) 
     (∃ n a f i, (c.owner g.name).1 = .common n a ∧ g.owner = .regular f i ∧
       ((t.files[f]!).symbols[i]!) = ⟨g.name,1,1,0,.inside i,0,n,0⟩ ∧
       ∃ first, (t.files[f]!).sections[i]? = some ⟨i,".bss",8,3,a,n,0,first,.empty,#[]⟩) ∨
-    (∃ moves, g.owner = .layout moves) ∨ g.name ∈ o.definitions.map (·.name)
+    (∃ moves, g.owner = .layout moves) ∨ g.name ∈ o.definitions.map (·.name) ∨ Forgone o c g
   /-- It is needed only if an object or the command says so. -/
   strong : g.strong = true → ∃ n ∈ log, n.name = g.name ∧ n.strong = true
   /-- And if one says so, unless an option allows the name to be missing or defines it. -/
@@ -853,14 +893,13 @@ theorem settleNames_exact {o : Options} {inputs : List Input} {fate : Fate} {ind
   cases ok
   obtain ⟨log,noted,marks⟩ := (request o).collect_noted c
   let defs := o.definitions.map (·.name)
-  have r0 : Revised defs o.spares ((request o).collect c) r := by
-    have := Resolved.finish_revised (defs := defs) (spare := o.spares) (request o) ((request o).collect c)
+  have r0 : Revised o.lazy defs o.spares ((request o).collect c) r := by
+    have := Resolved.finish_revised (lazy := o.lazy) (defs := defs) (spare := o.spares) (request o) ((request o).collect c)
     rwa [← eq] at this
   have exact_ : ((request o).collect c).Indexed := fun n k hk => (noted.index n k).mp hk
-  have a1 : Revised defs o.spares r r1 := Resolved.adjust_revised (o := {o with script, interp := o.loader r}) (fun d hd => List.mem_map_of_mem hd) (fun _ h => h) (r0.index exact_) one
-  have a2 : Revised defs o.spares r1 r2 := by
-    have := Resolved.localize_revised (defs := defs) (spare := o.spares) two
-    exact ⟨this.libraries,this.index,this.keeps,this.globals⟩
+  have a1 : Revised o.lazy defs o.spares r r1 := Resolved.adjust_revised (o := {o with script, interp := o.loader r}) (fun d hd => List.mem_map_of_mem hd) (fun _ h => h) (r0.index exact_) one
+  have a2 : Revised o.lazy defs o.spares r1 r2 := by
+    exact (Resolved.beside_revised r1 o.lazy inputs).trans (Resolved.localize_revised two)
   have all := (r0.trans a1).trans a2
   have store := Linkage.allocate_stored r2
   have free : ∀ (k : Nat) (g : Global), (Linkage.allocate r2).globals[k]? = some g → ∀ n a, g.owner ≠ .common n a := by
@@ -928,7 +967,7 @@ theorem settleNames_exact {o : Options} {inputs : List Input} {fate : Fate} {ind
     have bn : b.name = g.name := ch.name.symm.trans name
     rw [bn] at m1 m2
     refine ⟨?_,fun s => m2.mp (ch.strong (strong ▸ s)),fun s => ?_,fun e => ?_,?_⟩
-    · rcases ch.owner with ⟨x,y⟩ | ⟨m,x⟩ | x
+    · rcases ch.owner with ⟨x,y⟩ | ⟨m,x⟩ | x | ⟨on,weak,x,n,s,y⟩
       · rcases own with ⟨⟨eo,ew⟩,no⟩ | ⟨n,a,f,i,u,v,w⟩
         · exact .inl ⟨by rw [eo,ew,x,y]; exact m1,fun n a e => no n a (eo ▸ e)⟩
         · refine .inr (.inl ⟨n,a,f,i,?_,v,w⟩)
@@ -936,7 +975,10 @@ theorem settleNames_exact {o : Options} {inputs : List Input} {fate : Fate} {ind
       · rcases own with ⟨⟨eo,_⟩,_⟩ | ⟨n,a,f,i,u,_⟩
         · exact .inr (.inr (.inl ⟨m,eo.trans x⟩))
         · rw [x] at u; cases u
-      · exact .inr (.inr (.inr (bn ▸ x)))
+      · exact .inr (.inr (.inr (.inl (bn ▸ x))))
+      · rcases own with ⟨⟨eo,_⟩,_⟩ | ⟨_,_,_,_,u,_⟩
+        · exact .inr (.inr (.inr (.inr ⟨on,strong ▸ weak,eo.trans x,n,s,by rw [← m1]; exact y⟩)))
+        · rw [x] at u; cases u
     · rcases ch.lost (m2.mpr s) with t | t
       · exact .inl (strong ▸ t)
       · exact .inr (.inl (bn ▸ t))
@@ -955,6 +997,6 @@ theorem settleNames_exact {o : Options} {inputs : List Input} {fate : Fate} {ind
       · exact .inr (.inl (bn ▸ t))
   · rw [name] at new
     rw [strong,excuse,name] at weak
-    exact ⟨.inr (.inr (.inr new)),fun s => (by rw [weak.1] at s; cases s),fun _ => .inr (.inr new),weak.2,.inr (.inl new)⟩
+    exact ⟨.inr (.inr (.inr (.inl new))),fun s => (by rw [weak.1] at s; cases s),fun _ => .inr (.inr new),weak.2,.inr (.inl new)⟩
 
 end SystemLink

@@ -121,10 +121,10 @@ private theorem settled (opts : OrdinaryOptions o)
     intro l
     simp [Thunk.add,opts.machine,Thunk.branches]
   rw [noThunk] at size ⊢
-  let u := r1.surround o.lazy inputs
+  let u := r1.beside o.lazy inputs
   change (Linkage.allocate u).files.size = _ at size
   change Preserved _ _ (Linkage.allocate u)
-  rw [noExtra u (size.trans (congrArg Array.size track.files.symm))]
+  rw [noExtra u (size.trans (congrArg Array.size track.files.symm)),show u = _ from Resolved.beside_gnu r1 opts.gnu inputs]
   exact ⟨track.files,track.names,track.has,track.owner⟩
 
 theorem selection (opts : OrdinaryOptions o)

@@ -141,6 +141,10 @@ def marked(mark, name, body="", weak=False):
     return f".text\n.globl in_{mark}\nin_{mark}: nop\n.{'weak' if weak else 'globl'} {name}\n{name}: {body}; ret\n"
 
 
+def variable(name, value):
+    return f".data\n.globl {name}\n.type {name},@object\n.size {name},4\n{name}: .long {value}\n"
+
+
 def ctor(mark, name, body=""):
     return (f".globl {name}\n{name}: {body}; ret\n.section .init_array,\"aw\",@init_array\n.globl in_{mark}\nin_{mark}: .quad {name}\n")
 
@@ -153,6 +157,7 @@ ORDER = "order of members"
 GOES_BACK = "goes back to an archive, which System.beyond leaves out"
 UNSUPPORTED = "the Lean linker does not support it"
 OWN_SHAPE = "a plain number has no type and size of its own, and nothing uses them"
+KEEPS_STORAGE = "Bald and the Lean linker let the library's variable replace the storage here, too (LLD #73693)"
 
 CASES = {
     # Archives
@@ -188,6 +193,17 @@ CASES = {
     "--as-needed library for removed code": Case(
         {"m": start("nop")+'.section .text.x,"ax"\n.globl x\nx: call f@PLT\n', "s": marked("s", "f")}, "--gc-sections m.o --as-needed s.so", needed, "s.so", "none",
         {}, {"s": "s"}),
+    "weak reference and an --as-needed library that goes": Case(
+        {"m": ".weak v\n"+start("mov $v,%eax; call f@PLT")+".section .rodata\n.quad v\n", "s": variable("v", 1), "t": variable("v", 2)+marked("t", "f")},
+        "m.o --as-needed s.so t.so", word(".rodata"), "an address", "zero", {}, {"s": "s", "t": "t"}),
+    "weak reference and an --as-needed library that stays": Case(
+        {"m": ".weak v\n"+start("mov $v,%eax; call f@PLT")+".section .rodata\n.quad v\n", "s": variable("v", 1), "t": variable("v", 2)+marked("t", "f")},
+        "m.o --as-needed t.so s.so", word(".rodata"), "an address", "an address", {}, {"s": "s", "t": "t"}),
+    "definition that only an --as-needed library uses that goes": Case(
+        {"m": start("nop")+marked("m", "g"), "s": marked("s", "f", "call g@PLT")}, "m.o --as-needed s.so", dynamic("g"), "none", "g", {}, {"s": "s"}),
+    "tentative storage that an --as-needed library replaces": Case(
+        {"m": start("nop")+".comm v,4,4\n", "s": variable("v", 7)}, "m.o --as-needed s.so", needed, "s.so", "s.so", {}, {"s": "s"},
+        other={"lld": ("none", KEEPS_STORAGE)}),
     "variable of a library and tentative storage": Case(
         {"m": start("mov v(%rip),%eax")+".comm v,4,4\n", "s": ".data\n.globl v\n.type v,@object\n.size v,4\nv: .long 7\n"}, "m.o s.so", dynamic("v"),
         "v", "v", {}, {"s": "s"}),

@@ -2778,9 +2778,6 @@ In these cases the new theorem says something else, because the linker does. Ask
 - `Pie.reachable`: a program publishes what any library of the link mentions. The older command also followed libraries that only
   other libraries name.
 
-The linker still differs from LLD in one case: LLD also exports a program's definitions that only a dropped --as-needed library
-mentions, as Bald does.
-
 ## Stream 113: faults that other streams found
 
 Streams 9 and 73 reported six faults on 2026-12-23. A stream that finds another one can add it here.
@@ -3811,6 +3808,14 @@ describes. Leave their modules (`Driver*` and those that the inventory names) to
   Bald [accepts every object](claim-stages.md#objects-in-lld-mode) that the Lean linker reads and that isn't on a list (`object_accepts_any`).
 - [The claim about shared libraries as inputs](claim-stages.md#shared-libraries-in-lld-mode) holds in LLD mode, too, for libraries as linkers write them (`claim_any`).
 - An undefined name gets [the same library](claim-stages.md#the-library-of-a-name-in-lld-mode) in both linkers, before `--as-needed` drops any (`same_library_any`).
+
+Paused on 2026-12-30. Everything is on `main`, no branch is left. The last run of [stream 133](#stream-133-proofs-that-keep-passing) has to cover what this stream didn't run:
+
+- After `Resolved.forgo` in `SystemLink.lean`: `--static`, `--dynamic` and the catalog entries that import that file. All 193 modules of `verification/` that depend on it and need no generated module compile,
+  and no entry uses a definition or statement that changed.
+- The mutants of `dynamic`, `dso-first-definition`, `resolve-bind-undefined` and `elf-finish-resolution` with today's proofs. Those of `input-parse` stopped after 31 rejections, with no survivor.
+- An older run at 7f23ea60a0 rejected all mutants of `pe`, `macho`, `args-types` and `args-pe-gnu`, and of these ELF entries: `elf-hash`, `input-name`, `input-parse`, `layout-builtin-step`, `layout-segments`, `output-apply-types`,
+  `output-dyn-entry`, `output-dyn-meta`, `output-dyn-tags`, `output-header-layout`, `output-notes`, `output-program-headers` and `output-section-headers`. The other 35 of its 48 ELF entries didn't finish.
 
 **Next:**
 

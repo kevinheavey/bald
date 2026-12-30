@@ -109,6 +109,15 @@ theorem adjust_wants {o : Options} (ok : r.adjust o = .ok t) : Wants r t := by
   · exact ⟨rfl,rfl⟩
   · unfold overwrite; split <;> exact ⟨rfl,rfl⟩
 
+theorem beside_wants (r : Resolved) (lld : Bool) (inputs : List Input) : Wants r (r.beside lld inputs) := by
+  cases lld with
+  | false => exact fun _ h at_ yes => ⟨h,at_,yes,rfl⟩
+  | true =>
+    refine fun k h at_ yes => wants_map (r := r) (forgo (passed (r.around true inputs)) r.libraries) (fun g => ?_) k h at_ yes
+    unfold forgo
+    repeat' split
+    all_goals exact ⟨rfl,rfl⟩
+
 theorem localize_wants {o : Options} (ok : r.localize o = .ok t) : Wants r t := by
   unfold localize at ok
   dsimp only at ok
@@ -125,8 +134,8 @@ end Resolved
 
 /-- What the finished link says about one name, for the choice `c` of the search and the notes on names in `log`. -/
 structure Decided (o : Options) (c : Choosing) (log : List Note) (g : Global) : Prop where
-  /-- A library supplies the name exactly if it won, unless the layout or an option gives it an address. -/
-  shared : (∀ moves, g.owner ≠ .layout moves) → g.name ∉ o.definitions.map (·.name) → ∀ l i, g.owner = .shared l i ↔ (c.owner g.name).1 = .shared l i
+  /-- A library supplies the name exactly if it won, unless the layout or an option gives it an address or LLD leaves it undefined with an earlier library. -/
+  shared : (∀ moves, g.owner ≠ .layout moves) → g.name ∉ o.definitions.map (·.name) → ¬Forgone o c g → ∀ l i, g.owner = .shared l i ↔ (c.owner g.name).1 = .shared l i
   strong : g.strong = true → ∃ n ∈ log, n.name = g.name ∧ n.strong = true
   needed : (∃ n ∈ log, n.name = g.name ∧ n.strong = true) → g.strong = true ∨ o.spares g.name ∨ g.name ∈ o.definitions.map (·.name)
   excused : g.excused = true → o.spares g.name
@@ -150,15 +159,14 @@ theorem settleNames_resolved {o : Options} {inputs : List Input} {fate : Fate} {
   obtain ⟨log,noted,marks⟩ := (request o).collect_noted c
   let defs := o.definitions.map (·.name)
   have made : r = ((request o).finish ((request o).collect c)).1 := congrArg Prod.fst eq
-  have r0 : Revised defs o.spares ((request o).collect c) r := by rw [made]; exact Resolved.finish_revised ..
+  have r0 : Revised o.lazy defs o.spares ((request o).collect c) r := by rw [made]; exact Resolved.finish_revised ..
   have exact_ : ((request o).collect c).Indexed := fun n k hk => (noted.index n k).mp hk
-  have a1 : Revised defs o.spares r r1 := Resolved.adjust_revised (o := {o with script, interp := o.loader r}) (fun d hd => List.mem_map_of_mem hd) (fun _ h => h) (r0.index exact_) one
-  have a2 : Revised defs o.spares r1 r2 := by
-    have := Resolved.localize_revised (defs := defs) (spare := o.spares) two
-    exact ⟨this.libraries,this.index,this.keeps,this.globals⟩
+  have a1 : Revised o.lazy defs o.spares r r1 := Resolved.adjust_revised (o := {o with script, interp := o.loader r}) (fun d hd => List.mem_map_of_mem hd) (fun _ h => h) (r0.index exact_) one
+  have a2 : Revised o.lazy defs o.spares r1 r2 := by
+    exact (Resolved.beside_revised r1 o.lazy inputs).trans (Resolved.localize_revised two)
   have all := (r0.trans a1).trans a2
   have wants : Resolved.Wants ((request o).collect c) r2 := by
-    have last : Resolved.Wants r1 r2 := Resolved.localize_wants (r := r1.surround o.lazy inputs) two
+    have last : Resolved.Wants r1 r2 := Resolved.Wants.trans (Resolved.beside_wants r1 o.lazy inputs) (Resolved.localize_wants two)
     refine .trans ?_ ((Resolved.adjust_wants one).trans last)
     rw [made]; exact (Resolved.finish_wants ..).1
   have store := Linkage.allocate_stored r2
@@ -210,14 +218,17 @@ theorem settleNames_resolved {o : Options} {inputs : List Input} {fate : Fate} {
   · obtain ⟨m1,m2,_,_⟩ := noted.marks row
     have bn : b.name = g.name := ch.name.symm.trans name
     rw [bn] at m1 m2
-    refine ⟨fun placed outside l i => ?_,fun s => m2.mp (ch.strong (strong ▸ s)),fun s => ?_,fun e => ?_,wanted⟩
+    refine ⟨fun placed outside bound l i => ?_,fun s => m2.mp (ch.strong (strong ▸ s)),fun s => ?_,fun e => ?_,wanted⟩
     · have first : p.owner = b.owner := by
-        rcases ch.owner with ⟨x,_⟩ | ⟨moves,x⟩ | x
+        rcases ch.owner with ⟨x,_⟩ | ⟨moves,x⟩ | x | ⟨on,weak,x,n,s,y⟩
         · exact x
         · rcases own with ⟨e,_⟩ | ⟨n,a,_,_,e,_⟩
           · exact absurd (e.trans x) (placed moves)
           · rw [x] at e; cases e
         · exact absurd (bn ▸ x) outside
+        · rcases own with ⟨e,_⟩ | ⟨_,_,_,_,e,_⟩
+          · exact absurd ⟨on,strong ▸ weak,e.trans x,n,s,by rw [← m1]; exact y⟩ bound
+          · rw [x] at e; cases e
       rw [← m1]
       dsimp only
       rw [← first]
@@ -232,6 +243,6 @@ theorem settleNames_resolved {o : Options} {inputs : List Input} {fate : Fate} {
       · exact bn ▸ t
   · rw [name] at new
     rw [strong,excuse,name] at weak
-    exact ⟨fun _ outside => absurd new outside,fun s => (by rw [weak.1] at s; cases s),fun _ => .inr (.inr new),weak.2,wanted⟩
+    exact ⟨fun _ outside _ => absurd new outside,fun s => (by rw [weak.1] at s; cases s),fun _ => .inr (.inr new),weak.2,wanted⟩
 
 end SystemLink
