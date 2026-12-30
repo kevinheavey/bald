@@ -32,6 +32,7 @@ elf	layout-default-order	bald_layout_builtin_order.sort_inserted	133	Only with a
 elf	layout-dyn	bald_layout_dyn.bald_layout_script_types.OutSecs.appended_sec	133	
 elf	layout-dyn	bald_layout_dyn.bald_script_sections.Sections.Insts.Bald_script_claimClaim.place	133	Only with a linker script, which the theorems leave out.
 elf	layout-gnu-notes	bald_layout_builtin_order.sort_inserted	133	Only with a linker script that has INSERT.
+elf	layout-note-groups	bald_layout_bin_order.anyhow.error.Error.msg	147	Only if the inputs of a section need 2^64 bytes, or an alignment is no power of two: Bald reports an error. The theorems assume that `lay_out` succeeds.
 elf	layout-note-groups	bald_layout_note_groups.script_note_contiguous	133	
 elf	layout-note-groups	bald_layout_note_groups.starts_apart	133	
 elf	layout-note-groups	bald_layout_segments.bald_args_diagnostics.Diagnostics.warn	133	

@@ -3654,6 +3654,8 @@ Prove that Bald's own Rust lays out every kind of x86-64 output as [`LayoutClaim
   [LayoutImages](../verification/aeneas/LayoutImages.lean) the headers.
 - [BinRooms](../verification/aeneas/BinRooms.lean): the rooms of `LayoutOrdinary` hold the inputs as `LayoutContents` and `LayoutKinds` ask (`finished`, `styled`), if the steps between the binners and `arrange` keep
   the inputs together (`Later`). They can move them all by one distance. That happens in `.bss` when a program copies a library's variable such as `stdout`, since GNU ld and Bald put the copies first.
+  `mine` has the inputs of a section in their final order. Until 2026-12-30 the statements took the offsets of the binners for the final ones, so they said nothing about a section whose inputs a step really moves. They also gave
+  two objects with an empty `.data` the same piece. Now each stored input comes with its own piece (`LayoutContents.Row`), which has the final offset. `RoomsExample` sorts `.data` into another order.
 - [SectionCourse](../verification/SectionCourse.lean) says in plain numbers what such a step is (`Step`), and that steps follow each other (`Step.trans`). `Course` lists what Bald's driver does from the binners to the order of
   the sections, and `Course.whole` proves that all of it is one step. `Course.free` proves that the names of Bald's own tables are free when Bald makes them. `BinRooms.stepped` and `BinRooms.free` take this back to
   the inputs. Every entry of the catalog can state its functions this way, so the parts join. [The table below](#the-steps-between-the-binners-and-arrange) says which functions are done.
@@ -3682,7 +3684,7 @@ For an x86-64 link in GNU mode without a linker script, options that sort sectio
 
 | Function | State |
 | --- | --- |
-| `sort_init_priority`, `gnu_text::sort`, `apply_link_order`, `sort_small_data` in `bald-layout-bin-ordering` | They give the inputs of a section another order. `lay_out` packs them (`LaidOut.lay_out_exact`), which is the `sorted` and `packed` of `BinRooms.stepped`. Not joined |
+| `sort_init_priority`, `gnu_text::sort`, `apply_link_order`, `sort_small_data` in `bald-layout-bin-ordering` | They give the inputs of a section another order. `lay_out` and `lay_out_reordered` pack them (`LaidOut`), and [LaidRows](../verification/aeneas/LaidRows.lean)`.stands` turns that into the `packed` of `BinRooms.stepped`. Open: each of the four functions as a step, with `sorted` from the list that it sorts |
 | `finish_merge_dedup` | [Stream 84](#stream-84-merged-sections) has `finish_ends`. Not stated as a step |
 | Tentative definitions: `common_output`, `allocate_block`, `pack` | [CommonStep](../verification/aeneas/CommonStep.lean)`.block_step` for `append_block`. In GNU mode `allocate_block` does nothing else. [CommonOutput](../verification/aeneas/CommonOutput.lean): `output_step` for `common_output`, which calls `get_default_sec` in GNU mode, and `writable` for the line of `bin_finish` that makes `.bss` writable |
 | `set_aside`, which empties the sections where the linker's own bytes come first | [HostedAside](../verification/aeneas/HostedAside.lean)`.set_aside_ok` |

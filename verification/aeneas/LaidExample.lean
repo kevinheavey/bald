@@ -29,12 +29,15 @@ def piece (m : Place) : Piece :=
   {file := 0,index := 0,named := true,«name» := if m.2.1 = 0 then ".text" else if m.2.1 = 1 then ".data" else ".bss",size := m.1.room.val,align := m.1.align.val,
     code := decide (m.2.1 = 0),writes := decide (m.2.1 ≠ 0),zero := decide (m.2.1 = 2),thread := false,note := false,room := m.2.1,offset := m.2.2}
 
-theorem example_finished : Finished id rooms last all fun k => all.filter (·.2.1 == k) where
+def rows : List Row := all.map fun m => (m,piece m)
+theorem rows_all : rows.map (·.1) = all := rfl
+
+theorem example_finished : Finished id rooms last rows fun k => rows.filter (·.1.2.1 == k) where
   sorted _ := .refl _
   packed k s at_ := by
     have := (laid.holds k s at_).packed
     match k with
-    | 0 | 1 | 2 => cases at_; exact ⟨_,rfl,_,Nat.le_refl _,this⟩
+    | 0 | 1 | 2 => cases at_; exact ⟨_,rfl,_,Nat.le_refl _,_,this,rfl⟩
     | k+3 => cases at_
   align k s r at_ is := by
     match k with
@@ -44,8 +47,10 @@ theorem example_finished : Finished id rooms last all fun k => all.filter (·.2.
   one _ _ _ _ e := e
 
 /-- The inputs of each section are packed. -/
-theorem example_packed : ∃ (mine : Nat → List Piece) (front : Nat → Nat), SystemLink.Stages.LayoutRooms.Packed rooms (all.map piece) mine front ∧ (mine 0).map (·.offset) = [0,1] := by
-  obtain ⟨m,f,p,e⟩ := LayoutContents.packed laid example_finished (piece := piece) fun _ _ => ⟨rfl,(Nat.zero_add _).symm,rfl,rfl⟩
+theorem example_packed : ∃ (mine : Nat → List Piece) (front : Nat → Nat), SystemLink.Stages.LayoutRooms.Packed rooms (rows.map (·.2)) mine front ∧ (mine 0).map (·.offset) = [0,1] := by
+  obtain ⟨m,f,p,e⟩ := LayoutContents.packed (all := rows) laid example_finished fun m mm => by
+    obtain ⟨m,-,rfl⟩ := List.mem_map.mp mm
+    exact ⟨rfl,rfl,rfl⟩
   exact ⟨m,f,p,by rw [show m 0 = _ from (e 0 (by decide)).1]; rfl⟩
 
 open ArrangeWitness (p0 p1 p2 p3 p4 ghost noteless places) in
@@ -59,19 +64,23 @@ theorem example_tells : ∀ m ∈ all, Tells (piece m) (meant m) := by
     (tells p3 (noteless 3 (by decide)) rfl rfl rfl rfl) (tells p4 (noteless 4 (by decide)) rfl rfl rfl rfl) (tells ghost (noteless 2 (by decide)) rfl rfl rfl rfl)
 
 /-- The empty `.bss` of the second object is in a room of its kind. -/
-theorem example_toned : ∃ r, rooms[2]? = some r ∧ SystemLink.Stages.LayoutRooms.Toned (all.map piece) (piece all[5]) r := by
+theorem example_toned : ∃ r, rooms[2]? = some r ∧ SystemLink.Stages.LayoutRooms.Toned (rows.map (·.2)) (piece all[5]) r := by
   have T := example_tells
+  have inside {m : Row} (mm : m ∈ rows) : m.1 ∈ all ∧ m.2 = piece m.1 := by
+    obtain ⟨x,mx,rfl⟩ := List.mem_map.mp mm
+    exact ⟨mx,rfl⟩
   show ∃ r, rooms[(piece all[5]).room]? = some r ∧ _
-  refine toned (at_ := id) (rooms := rooms) laid (fun m mm => means m mm (all_loaded m mm)) T ⟨?_,fun a ma b mb e => ?_,fun a ma n => ?_⟩ (fun _ _ => rfl) (fun k s at_ => ?_) (piece all[5]) (List.mem_map_of_mem (List.getElem_mem (by decide)))
+  refine toned (all := rows) (at_ := id) (rooms := rooms) laid (fun m mm => means m.1 (inside mm).1 (all_loaded m.1 (inside mm).1)) (fun m mm => by rw [(inside mm).2]; exact T _ (inside mm).1)
+    ⟨?_,fun a ma b mb e => ?_,fun a ma n => ?_⟩ (fun m mm => by rw [(inside mm).2]; rfl) (fun k s at_ => ?_) (piece all[5]) (List.mem_map_of_mem (List.mem_map_of_mem (List.getElem_mem (by decide))))
   · decide +kernel
-  · rw [← (T a ma).thread,← (T b mb).thread]; rfl
-  · rw [← (T a ma).note] at n; cases n
-  · have named : ∀ p ∈ all.map piece, SystemLink.Stages.LayoutRooms.change {p.toLayoutPart with writes := true} = .always := by decide +kernel
-    have inside : ∀ p ∈ (all.filter (·.2.1 == k)).map piece, p ∈ all.map piece := fun p mp => (List.filter_sublist.map piece).subset mp
+  · rw [← (T _ (inside ma).1).thread,← (T _ (inside mb).1).thread]; rfl
+  · rw [← (T _ (inside ma).1).note] at n; cases n
+  · have named : ∀ p ∈ rows.map (·.2), SystemLink.Stages.LayoutRooms.change {p.toLayoutPart with writes := true} = .always := by decide +kernel
+    have among : ∀ p ∈ (rows.filter (·.1.2.1 == k)).map (·.2), p ∈ rows.map (·.2) := fun p mp => (List.filter_sublist.map _).subset mp
     rcases k with _|_|_|k
     · cases at_; exact ⟨_,rfl,⟨fun _ => rfl,fun z => (by cases z),by decide,fun n => (by cases n),rfl,fun p mp => rfl⟩⟩
-    · cases at_; exact ⟨_,rfl,⟨fun c => (by revert c; decide),fun z => (by cases z),by decide,fun n => (by cases n),rfl,fun p mp => (named p (inside p mp)).symm⟩⟩
-    · cases at_; exact ⟨_,rfl,⟨fun c => (by revert c; decide),fun _ => rfl,by decide,fun n => (by cases n),rfl,fun p mp => (named p (inside p mp)).symm⟩⟩
+    · cases at_; exact ⟨_,rfl,⟨fun c => (by revert c; decide),fun z => (by cases z),by decide,fun n => (by cases n),rfl,fun p mp => (named p (among p mp)).symm⟩⟩
+    · cases at_; exact ⟨_,rfl,⟨fun c => (by revert c; decide),fun _ => rfl,by decide,fun n => (by cases n),rfl,fun p mp => (named p (among p mp)).symm⟩⟩
     · cases at_
 
 #print axioms example_toned

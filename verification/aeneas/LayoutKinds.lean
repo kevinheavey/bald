@@ -36,58 +36,64 @@ structure Styled (r : LayoutRoom) (s : OutputSection) (mine : List Piece) : Prop
   change : ∀ p ∈ mine, r.change = if s.flags.val.testBit 0 then SystemLink.Stages.LayoutRooms.change {p.toLayoutPart with writes := true} else .never
 
 /-- The inputs of a section agree on what the section cannot mix. -/
-structure Agrees (all : List Place) (piece : Place → Piece) (meant : Place → Part) : Prop where
-  named : ∀ a ∈ all, ∀ b ∈ all, a.2.1 = b.2.1 → outputName (piece a).name = outputName (piece b).name
+structure Agrees (all : List Row) (meant : Place → Part) : Prop where
+  named : ∀ a ∈ all, ∀ b ∈ all, a.1.2.1 = b.1.2.1 → outputName a.2.name = outputName b.2.name
   /-- Bald refuses a section with thread-local data and other data. -/
-  thread : ∀ a ∈ all, ∀ b ∈ all, a.2.1 = b.2.1 → (meant a).flags.testBit 10 = (meant b).flags.testBit 10
+  thread : ∀ a ∈ all, ∀ b ∈ all, a.1.2.1 = b.1.2.1 → (meant a.1).flags.testBit 10 = (meant b.1).flags.testBit 10
   /-- No input of type SHT_NOTE is called `.rodata`, for example. -/
-  notes : ∀ a ∈ all, (meant a).note = true → Named.mixed (meant a).name = false
+  notes : ∀ a ∈ all, (meant a.1).note = true → Named.mixed (meant a.1).name = false
 
 /-- **Each input is in a room of its kind.** -/
-theorem toned {last : OutSecs} {all : List Place} (L : Laid gnu last all) {meant : Place → Part} {piece : Place → Piece} {at_ : Nat → Nat}
-    {rooms : Array LayoutRoom} (means : ∀ m ∈ all, Means m.1 (meant m)) (tells : ∀ m ∈ all, Tells (piece m) (meant m)) (A : Agrees all piece meant)
-    (home : ∀ m ∈ all, (piece m).room = at_ m.2.1)
-    (styled : ∀ (k : Nat) s, last.secs.val[k]? = some s → ∃ r, rooms[at_ k]? = some r ∧ Styled r s ((all.filter (·.2.1 == k)).map piece)) :
-    ∀ p ∈ all.map piece, ∃ r, rooms[p.room]? = some r ∧ Toned (all.map piece) p r := by
+theorem toned {last : OutSecs} {all : List Row} (L : Laid gnu last (all.map (·.1))) {meant : Place → Part} {at_ : Nat → Nat}
+    {rooms : Array LayoutRoom} (means : ∀ m ∈ all, Means m.1.1 (meant m.1)) (tells : ∀ m ∈ all, Tells m.2 (meant m.1)) (A : Agrees all meant)
+    (home : ∀ m ∈ all, m.2.room = at_ m.1.2.1)
+    (styled : ∀ (k : Nat) s, last.secs.val[k]? = some s → ∃ r, rooms[at_ k]? = some r ∧ Styled r s ((all.filter (·.1.2.1 == k)).map (·.2))) :
+    ∀ p ∈ all.map (·.2), ∃ r, rooms[p.room]? = some r ∧ Toned (all.map (·.2)) p r := by
   intro p mp
   obtain ⟨m,mm,rfl⟩ := List.mem_map.mp mp
-  obtain ⟨-,s,at',-⟩ := L.inside m mm
+  obtain ⟨-,s,at',-⟩ := L.inside _ (List.mem_map_of_mem mm)
   obtain ⟨r,is,S⟩ := styled _ s at'
   have T := tells m mm
-  have mean : ∀ q ∈ all, q.2.1 = m.2.1 → Means q.1 (meant q) := fun q mq _ => means q mq
+  have mean : ∀ q ∈ all.map (·.1), q.2.1 = m.1.2.1 → Means q.1 (meant q) := fun q mq _ => by
+    obtain ⟨x,mx,rfl⟩ := List.mem_map.mp mq
+    exact means x mx
+  have mm' := List.mem_map_of_mem (f := Prod.fst) mm
   have asks {i : Nat} (on : spread.bv.getLsbD i = true) := asks L mean at' on
   refine ⟨r,by rw [home m mm]; exact is,fun c => ?_,fun z => ?_,?_,fun n => ?_,S.head,?_⟩
-  · exact S.code ((asks (by decide)).mpr ⟨m,mm,rfl,by rw [← T.code]; exact c⟩)
+  · exact S.code ((asks (by decide)).mpr ⟨m.1,mm',rfl,by rw [← T.code]; exact c⟩)
   · rw [T.zero]
-    exact (zeros L mean mm at').1 (S.zero z)
+    exact (zeros L mean mm' at').1 (S.zero z)
   · rw [T.thread,S.thread,Bool.eq_iff_iff,asks (by decide)]
-    exact ⟨fun t => ⟨m,mm,rfl,t⟩,fun ⟨q,mq,same,t⟩ => by rw [A.thread m mm q mq same.symm]; exact t⟩
+    exact ⟨fun t => ⟨m.1,mm',rfl,t⟩,fun ⟨q,mq,same,t⟩ => by
+      obtain ⟨q,mq',rfl⟩ := List.mem_map.mp mq
+      rw [A.thread m mm q mq' same.symm]; exact t⟩
   · -- The key of a section with a name of its own has its type.
     rw [T.note] at n
     apply S.note
-    have own : statement m.1.called = false := by rw [statement_mixed (means m mm)]; exact A.notes m mm n
-    have key_ := L.homes m mm
+    have own : statement m.1.1.called = false := by rw [statement_mixed (means m mm)]; exact A.notes m mm n
+    have key_ := L.homes _ (List.mem_map_of_mem mm)
     unfold Lookup.keys at key_
     rw [List.getElem?_map,at'] at key_
-    have key_ : OutputLookup.key true s.name (cls s.flags s.sh_type) = OutputLookup.key true m.1.called (cls m.1.look (typed m.1.called m.1.kind)) :=
+    have key_ : OutputLookup.key true s.name (cls s.flags s.sh_type) = OutputLookup.key true m.1.1.called (cls m.1.1.look (typed m.1.1.called m.1.1.kind)) :=
       Option.some.inj key_
     unfold OutputLookup.key at key_
     obtain ⟨called,classes⟩ := Prod.mk.inj key_
     rw [called,own] at classes
     simp only [Bool.and_false,Bool.false_eq_true,ite_false,Option.some.injEq,cls,Class.mk.injEq,typed_plain own] at classes
     exact (decide_eq_decide.mp classes.2.1).mpr ((means m mm).note.mpr n)
-  · have own := S.change (piece m) (List.mem_map_of_mem (List.mem_filter.mpr ⟨mm,by simp⟩))
+  · have own := S.change m.2 (List.mem_map_of_mem (List.mem_filter.mpr ⟨mm,by simp⟩))
     by_cases w : s.flags.val.testBit 0 = true
     · obtain ⟨q,mq,same,yes⟩ := (asks (by decide)).mp w
+      obtain ⟨q,mq',rfl⟩ := List.mem_map.mp mq
       rw [ite_eq_left w] at own
-      refine .inr ⟨own,piece q,List.mem_map_of_mem mq,by rw [home q mq,home m mm,same],A.named q mq m mm same,?_,?_⟩
-      · rw [(tells q mq).thread,T.thread]; exact A.thread q mq m mm same
-      · rw [(tells q mq).writes]; exact yes
+      refine .inr ⟨own,q.2,List.mem_map_of_mem mq',by rw [home q mq',home m mm,same],A.named q mq' m mm same,?_,?_⟩
+      · rw [(tells q mq').thread,T.thread]; exact A.thread q mq' m mm same
+      · rw [(tells q mq').writes]; exact yes
     · rw [ite_eq_right w] at own
       refine .inl ⟨own,?_⟩
       rw [T.writes]
       by_contra yes
-      exact w ((asks (by decide)).mpr ⟨m,mm,rfl,by simpa using yes⟩)
+      exact w ((asks (by decide)).mpr ⟨m.1,mm',rfl,by simpa using yes⟩)
 
 /-- What Bald sorts constructors by, in the words of the claim. -/
 structure Ranks (e : Piece → ConstructorOrder.Entry) (ps : List Piece) : Prop where
