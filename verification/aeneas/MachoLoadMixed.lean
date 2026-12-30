@@ -1,4 +1,3 @@
-import MachoLinkIdle
 import MachoLoadRun
 
 /-! The Lean linker's files, by the walk on numbers, for a command line on which objects can follow archives. -/

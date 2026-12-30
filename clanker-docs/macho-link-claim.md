@@ -367,10 +367,11 @@ Lean linker's, with the same fixups and symbols.
 ### Loading archive members
 
 [bald-macho-driver-selection](../crates/bald-macho-driver-selection/src/lib.rs) decides which archive members a link needs, and in what order. It gets a number for each name
-that members define. [MachoLoadLink](../verification/aeneas/MachoLoadLink.lean) proves about the Rust that Bald reads the files that the Lean linker chooses (`Resolved.run`):
+that members define. Proved about the Rust is that Bald loads the members that the Lean linker chooses (`Resolved.run`), in the same order:
 
-- `link_is`: if no object follows an archive, `extract` finds the members. In the image they come after the objects, in the order in which `extract` gives them.
-- `mixed_is`: on any other command line, `ordered::extract` gives all files in the order of reading. In the image they have the order of the command.
+- `round_is` in [MachoLoadLink](../verification/aeneas/MachoLoadLink.lean): if no object follows an archive, `extract` finds them. In the image they come after the objects, in the order in which `extract` gives them.
+- `round_line`: on any other command line, `ordered::extract` gives all files in the order of reading. In the image they have the order of the command.
+- `run_reads` in [MachoLoadRounds](../verification/aeneas/MachoLoadRounds.lean): those are the files that the Lean linker reads (`Reads`), in both orders. The order of reading decides between weak definitions.
 
 The steps:
 
@@ -381,12 +382,12 @@ The steps:
 3. [MachoLoadRun](../verification/aeneas/MachoLoadRun.lean) and [MachoLoadMixed](../verification/aeneas/MachoLoadMixed.lean) apply that to command lines.
 
 Objects can ask for more archives (`LC_LINKER_OPTION`). Then the driver calls `extract` again, with the files that it has read, the archive members that are left, and those of the new archives. The Lean linker begins from
-the start with all archives. [MachoLoadRounds](../verification/aeneas/MachoLoadRounds.lean) proves that both give the same files (`round_by_round`), if no object follows an archive. Otherwise a later round reads the files that are
-there first, and not in the order of the command. [MachoLoadLineRounds](../verification/aeneas/MachoLoadLineRounds.lean) proves that the new files are still the same, and are read in the same order after the others (`round_by_line`).
-Any number of rounds follows from that, since the files after a round are again those of one run. The loop itself, in `bald-macho-driver-load`, is not proved.
+the start with all archives. `loop_is` in [MachoLoadRounds](../verification/aeneas/MachoLoadRounds.lean) proves that any number of such rounds (`Loop`) gives the same files in the same orders, on any command line. That the
+loop in `bald-macho-driver-load` is a `Loop` is read, not proved: it hands on the files in the order of reading and keeps the order of the members, and what an object asks for comes after the command line.
+Links in which objects ask for a file that is loaded whole, or in which a member replaces tentative storage before the last round, are left out.
 
 They assume that archives come in the order of their places, that a name's number leads to the first member that defines it, unless an earlier library has the name, and that no member replaces a tentative name
-(`Rules.overrides`). Links where no name is left with only tentative storage never have one, so `driver_is` and `driver_line` below hold for them under these rules too (`run_idle` in [MachoLinkIdle](../verification/MachoLinkIdle.lean)).
+(`Rules.overrides`). Links where no name is left with only tentative storage never have one, so `run_reads` holds for them under these rules too (`run_idle` in [MachoLinkIdle](../verification/MachoLinkIdle.lean)).
 
 [bald-macho-archive-numbers](../crates/bald-macho-archive-numbers/src/table.rs) gives the names those numbers, in a hash table. That is proved too:
 
@@ -399,7 +400,7 @@ They assume that archives come in the order of their places, that a name's numbe
   which another has put the number already: a number is never above the place of the first definition, so no later definition takes itself for the first (`test_is`). What each pass writes is stated in `Passes`,
   since Aeneas doesn't translate the parallel iterators.
 
-`driver_is` and `driver_line` in [MachoNameDriver](../verification/aeneas/MachoNameDriver.lean) join this with `link_is` and `mixed_is`. What the driver has to pass is there in plain lists of names (`Passes`, `PassesLine`):
+`driver_is` and `driver_line` in [MachoNameDriver](../verification/aeneas/MachoNameDriver.lean) join this with `round_is` and `round_line`. What the driver has to pass is there in plain lists of names (`Passes`, `PassesLine`):
 what each file defines and refers to, the names of the command, and the first definers without those that a library hides (`Hides`).
 
 What the driver puts in those lists is proved in three more places:

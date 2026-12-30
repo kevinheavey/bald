@@ -57,17 +57,18 @@ decreasing_by
 /-- What the steps `es` did. -/
 theorem steps_are {es : List Task} {is : List Nat} (h : w.walk.Steps s es is t) :
     (∀ i, t.defined i = true ↔ s.defined i = true ∨ ∃ m, .start m ∈ es ∧ i ∈ w.defines m) ∧ (∀ i, t.wanted i = true ↔ s.wanted i = true ∨ .refer i ∈ es) ∧
-    (∀ i, t.registered i = true ↔ s.registered i = true ∨ .register i ∈ es) ∧ (∀ m, m ∈ t.placed ↔ m ∈ s.placed ∨ .finish m ∈ es) := by
+    (∀ i, t.registered i = true ↔ s.registered i = true ∨ .register i ∈ es) ∧ (∀ m, m ∈ t.placed ↔ m ∈ s.placed ∨ .finish m ∈ es) ∧
+    ∀ m, m ∈ t.loaded ↔ m ∈ s.loaded ∨ .start m ∈ es := by
   induction h with
   | none => simp
   | @more s t u e es is js step _ ih =>
     have step : w.step s e = (t,is) := by have : Except.ok (w.step s e) = Except.ok (t,is) := step; exact Except.ok.inj this
     have now : t = (w.step s e).1 := by rw [step]
-    obtain ⟨d,wa,r,p⟩ := ih
-    simp only [d,wa,r,p,now,List.mem_cons]
+    obtain ⟨d,wa,r,p,l⟩ := ih
+    simp only [d,wa,r,p,l,now,List.mem_cons]
     cases e with
     | start k =>
-      refine ⟨fun i => ?_,by simp [World.step],by simp [World.step],by simp [World.step]⟩
+      refine ⟨fun i => ?_,by simp [World.step],by simp [World.step],by simp [World.step],fun m => by simp [World.step,or_assoc]⟩
       simp only [World.step,Bool.or_eq_true,decide_eq_true_eq,Task.start.injEq]
       constructor
       · rintro ((h | h) | ⟨m,h,h'⟩)
@@ -78,9 +79,9 @@ theorem steps_are {es : List Task} {is : List Nat} (h : w.walk.Steps s es is t) 
         · exact .inl (.inr h)
         · exact .inl (.inl h')
         · exact .inr ⟨m,h,h'⟩
-    | finish k => refine ⟨by simp [World.step],by simp [World.step],by simp [World.step],fun m => by simp [World.step,or_assoc]⟩
-    | refer k => refine ⟨by simp [World.step],fun i => ?_,by simp [World.step],by simp [World.step]⟩; simp [World.step,mark,or_assoc,or_left_comm]
-    | register k => refine ⟨by simp [World.step],by simp [World.step],fun i => ?_,by simp [World.step]⟩; simp [World.step,mark,or_assoc,or_left_comm]
+    | finish k => refine ⟨by simp [World.step],by simp [World.step],by simp [World.step],fun m => by simp [World.step,or_assoc],by simp [World.step]⟩
+    | refer k => refine ⟨by simp [World.step],fun i => ?_,by simp [World.step],by simp [World.step],by simp [World.step]⟩; simp [World.step,mark,or_assoc,or_left_comm]
+    | register k => refine ⟨by simp [World.step],by simp [World.step],fun i => ?_,by simp [World.step],by simp [World.step]⟩; simp [World.step,mark,or_assoc,or_left_comm]
 
 /-- Only registered names ask for members. -/
 theorem steps_ask {es : List Task} {is : List Nat} (h : w.walk.Steps s es is t) : ∀ m ∈ is, ∃ i, t.registered i = true ∧ w.definer i = some m := by
@@ -116,6 +117,7 @@ theorem steps_ask {es : List Task} {is : List Nat} (h : w.walk.Steps s es is t) 
 structure Left (w : World) (count : Nat) (files wants names_ : List Nat) (s : State) (left : Pool Task) : Prop where
   members : ∀ m, m ∈ s.placed ↔ m ∈ files ∨ m < count ∧ m ∈ s.placed
   own : ∀ m ∈ files, m ∈ s.placed
+  read : ∀ m, m ∈ s.loaded ↔ m ∈ s.placed
   defined : ∀ i, s.defined i = true ↔ ∃ m ∈ s.placed, i ∈ w.defines m
   wanted : ∀ i, s.wanted i = true ↔ i ∈ wants ∨ ∃ m ∈ s.placed, i ∈ w.refers m
   registered : ∀ i, s.registered i = true ↔ i ∈ names_
@@ -136,11 +138,11 @@ theorem round_leaves {count : Nat} {files wants names_ : List Nat} {work : List 
     have more : (∃ m ∈ loaded, e ∈ ((w.pool count).work? m).getD []) ↔ ∃ m ∈ loaded, e ∈ w.work m :=
       exists_congr fun m => and_congr_right fun hm => by rw [pool_work,ite_eq_left (inside m hm)]; rfl
     rw [perm.mem_iff,List.mem_append,List.mem_flatMap,more]
-  obtain ⟨d,wa,r,p⟩ := steps_are steps
+  obtain ⟨d,wa,r,p,l⟩ := steps_are steps
   have placed (m : Nat) : m ∈ s.placed ↔ m ∈ files ∨ m ∈ loaded := by
     rw [p m,did,ends]
     simp [World.work]
-  refine ⟨fun m => ?_,fun m hm => (placed m).mpr (.inl hm),fun i => ?_,fun i => ?_,fun i => ?_,fun m lt => ?_,fun m lt hm => ?_,calm⟩
+  refine ⟨fun m => ?_,fun m hm => (placed m).mpr (.inl hm),fun m => ?_,fun i => ?_,fun i => ?_,fun i => ?_,fun m lt => ?_,fun m lt hm => ?_,calm⟩
   · rw [placed m]
     constructor
     · rintro (h | h)
@@ -149,6 +151,8 @@ theorem round_leaves {count : Nat} {files wants names_ : List Nat} {work : List 
     · rintro (h | ⟨_,h⟩)
       · exact .inl h
       · exact h
+  · rw [placed m,l m,did,starts]
+    simp [World.work]
   · rw [d i]
     simp only [did,starts,placed]
     simp [World.work]
