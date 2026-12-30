@@ -1,3 +1,4 @@
+use crate::settle::{Meanings, Waiting, settle};
 use anyhow::{Result, bail};
 use bald_macho_core::Def;
 use bald_macho_ids::DylibOrdinal;
@@ -36,6 +37,48 @@ pub fn resolve_with_warnings(
     resolve_inner::<true>(aliases, commons, globals, names, import_ordinal, demangle, required)
 }
 
+/// Where names have their meanings: tentative storage first, then
+/// definitions, then libraries.
+struct Found<'a> {
+    commons: &'a NameMap<CommonDefinition>,
+    globals: &'a mut NameMap<Def>,
+    import_ordinal: &'a NameMap<DylibOrdinal>,
+    /// The storage and the import that each alias of one stands for.
+    common_targets: NameMap<NameId>,
+    import_targets: NameMap<NameId>,
+}
+
+impl Meanings<NameId> for Found<'_> {
+    fn follow(&mut self, alias: NameId, real: NameId) -> bool {
+        let known = |targets: &NameMap<NameId>, own: bool| targets.get(&real).copied().or_else(|| own.then_some(real));
+        if let Some(target) = known(&self.common_targets, self.commons.contains_key(&real)) {
+            self.globals.insert(alias, Def::Common { addr: 0 });
+            self.common_targets.insert(alias, target);
+        } else if let Some(&definition) = self.globals.get(&real) {
+            self.globals.insert(alias, definition);
+        } else if let Some(target) = known(&self.import_targets, self.import_ordinal.contains_key(&real)) {
+            self.import_targets.insert(alias, target);
+        } else {
+            return false;
+        }
+        true
+    }
+}
+
+#[derive(Default)]
+struct Parked(NameMap<Vec<usize>>);
+
+impl Waiting<NameId> for Parked {
+    fn wait(&mut self, real: NameId, alias: usize) {
+        self.0.entry(real).or_default().push(alias);
+    }
+    fn resume(&mut self, name: NameId, queue: &mut Vec<usize>) {
+        if let Some(aliases) = self.0.remove(&name) {
+            queue.extend(aliases);
+        }
+    }
+}
+
 fn resolve_inner<const WARN_MISSING: bool>(
     aliases: &[(String, String)],
     commons: &NameMap<CommonDefinition>,
@@ -46,8 +89,7 @@ fn resolve_inner<const WARN_MISSING: bool>(
     required: impl Fn(NameId) -> bool,
 ) -> Result<Resolved> {
     let mut warnings = Vec::new();
-    let mut import_targets = NameMap::default();
-    let mut common_targets = NameMap::default();
+    let (import_targets, common_targets) = Default::default();
     let mut alias_names = FxHashSet::default();
     for (_, alias) in aliases {
         let alias_id = names.intern_unchecked(alias.as_bytes());
@@ -58,44 +100,23 @@ fn resolve_inner<const WARN_MISSING: bool>(
             )));
         }
     }
-    // A worklist: an alias waits on its base's name and resumes once that
-    // resolves, as an alias chain can be tens of thousands long. Base names
-    // are interned on first visit, in list order, as every alias is visited
-    // once before any resumes.
-    let mut queue: std::collections::VecDeque<(usize, NameId)> = aliases
-        .iter()
-        .enumerate()
-        .filter_map(|(index, (_, alias))| {
-            let id = names.intern_unchecked(alias.as_bytes());
-            required(id).then_some((index, id))
+    // Base names are interned in list order.
+    let listed: Vec<(usize, (NameId, NameId))> = (aliases.iter().enumerate())
+        .filter_map(|(index, (real, alias))| {
+            let alias = names.intern_unchecked(alias.as_bytes());
+            required(alias).then(|| (index, (names.intern_unchecked(real.as_bytes()), alias)))
         })
         .collect();
-    let mut waiting: NameMap<Vec<(usize, NameId, NameId)>> = NameMap::default();
-    let mut real_ids: Vec<Option<NameId>> = vec![None; aliases.len()];
-    while let Some((index, alias_id)) = queue.pop_front() {
-        let real_id = *real_ids[index].get_or_insert_with(|| names.intern_unchecked(aliases[index].0.as_bytes()));
-        let common_target =
-            common_targets.get(&real_id).copied().or_else(|| commons.contains_key(&real_id).then_some(real_id));
-        if let Some(target) = common_target {
-            globals.insert(alias_id, Def::Common { addr: 0 });
-            common_targets.insert(alias_id, target);
-        } else if let Some(&definition) = globals.get(&real_id) {
-            globals.insert(alias_id, definition);
-        } else if let Some(target) =
-            import_targets.get(&real_id).copied().or_else(|| import_ordinal.contains_key(&real_id).then_some(real_id))
-        {
-            import_targets.insert(alias_id, target);
-        } else {
-            waiting.entry(real_id).or_default().push((index, real_id, alias_id));
-            continue;
-        }
-        let resumed = waiting.remove(&alias_id).into_iter().flatten();
-        queue.extend(resumed.map(|(index, _, alias_id)| (index, alias_id)));
-    }
-    let mut pending: Vec<_> = waiting.into_values().flatten().collect();
-    pending.sort_unstable_by_key(|&(index, _, _)| index);
+    let pairs: Vec<_> = listed.iter().map(|&(_, pair)| pair).collect();
+    let mut waiting = Parked::default();
+    let mut found = Found { commons, globals, import_ordinal, common_targets, import_targets };
+    settle(&pairs, (0..pairs.len()).collect(), &mut found, &mut waiting);
+    let Found { common_targets, mut import_targets, .. } = found;
+    let mut pending: Vec<_> = waiting.0.into_values().flatten().collect();
+    pending.sort_unstable();
+    let pending: Vec<_> = pending.into_iter().map(|at| listed[at]).collect();
     if WARN_MISSING {
-        for &(index, real_id, alias_id) in &pending {
+        for &(index, (real_id, alias_id)) in &pending {
             let (real, alias) = &aliases[index];
             warnings.push(format!(
                 "undefined base symbol '{}' for alias '{}'",
@@ -107,7 +128,7 @@ fn resolve_inner<const WARN_MISSING: bool>(
             // no image defines the alias name itself.
             import_targets.insert(alias_id, real_id);
         }
-    } else if let Some(&(index, _, _)) = pending.first() {
+    } else if let Some(&(index, _)) = pending.first() {
         let (real, alias) = &aliases[index];
         bail!(
             "-alias {} {}: no definition of {} in this link",

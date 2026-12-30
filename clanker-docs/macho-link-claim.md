@@ -311,7 +311,17 @@ the claim knows.
 Bald counts the same symbols of an object as definitions as the claim, and finds the same ones weak and hidden (`defines_is` and `kind_is` in [MachoNameKinds](../verification/aeneas/MachoNameKinds.lean)).
 Left out are weak numbers (`N_ABS`), which Bald and LLD take for strong, and visible weak symbols whose names begin with `l`, which they hide. No compiler makes these.
 
-Not proved yet: that Bald ignores labels of constants and what is in `__LLVM` (`ignored_label`), aliases, and the tables that later steps read (`NameMap`).
+[`settle`](../crates/bald-macho-aliases/src/settle.rs) then gives each `-alias` the meaning of its target, in whatever order they are listed (`settle_is` in
+[MachoAliasChains](../verification/aeneas/MachoAliasChains.lean)). So a name means to Bald what the name at the end of its chain does, which is what the Lean linker says (`means_same` in
+[MachoAliasNames](../verification/aeneas/MachoAliasNames.lean)). Those whose chain leads nowhere are left over. Bald warns about them.
+
+`names_fit` in [MachoNamesFit](../verification/aeneas/MachoNamesFit.lean) joins this to what the later steps take from selection (`Selected.Fits.names`). It needs that the tables say the right thing about each name that is no
+alias (`Right`), and that an alias in an object (`N_INDR`) is the one that counts for its name. That held in all links of the corpus on 2026-12-30, but only links with `-alias` have aliases there. Linkers differ
+where such an alias competes with another definition of its name: for the Lean linker the alias is a strong definition, for Bald it is as weak as its target, and for LLD the other definition always wins. Two files
+with the same alias are an error only for the Lean linker. No compiler makes such objects, so the claim keeps the Lean linker's rule.
+
+Not proved yet: that Bald ignores labels of constants and what is in `__LLVM` (`ignored_label`), that Bald adds the aliases of objects (`N_INDR`) to the list, and that
+its tables (`NameMap`) have what the steps above say (`Right`).
 
 ### Optimization hints
 

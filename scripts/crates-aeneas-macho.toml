@@ -216,6 +216,11 @@ MachoNameChosen = ["chosen_same"]
 MachoNameKinds = ["defines_is", "kind_is"]
 MachoTentative = ["alignment_is", "add_is", "all_is"]
 
+[macho-aliases]
+roots = ["crate::settle::settle"]
+cases = "MachoAliasCases"
+modules = { Straight = [], LoopRounds = [], MachoAliasChains = ["loop_is", "settle_is"], MachoAliasNames = ["means_same"], MachoNamesFit = ["names_fit"] }
+
 # Hashes come from another crate and stay a parameter. The proofs assume that
 # they are SHA-256.
 [macho-sign]
