@@ -284,8 +284,8 @@ pub struct DylibUse {
     /// Named only by an object's LC_LINKER_OPTION: loaded only if used, as
     /// Apple `ld` loads auto-linked libraries.
     pub autolinked: bool,
-    /// Original input whose re-export exposes this implicit library. Symbol
-    /// lookup follows that input, while load commands retain their own order.
+    /// The input that passes on this library, which the command line doesn't
+    /// name.
     pub reexport_parent: Option<usize>,
 }
 
@@ -463,6 +463,9 @@ pub struct MachoOpts<'a> {
     /// `-bundle_loader`: the loading executable's exports (and below, its weak and sorted TLV ones).
     pub loader_exports: &'a [Vec<u8>],
     pub previous_dylibs: &'a [bald_macho_types::PreviousDylib],
+    /// The libraries in the order in which names are searched in them, if that
+    /// isn't the order of the list.
+    pub dylib_search: &'a [usize],
     pub loader_weak_exports: &'a [Vec<u8>],
     pub loader_thread_local_exports: &'a [Vec<u8>],
     /// `-u`: names that must be defined; dead stripping keeps them.

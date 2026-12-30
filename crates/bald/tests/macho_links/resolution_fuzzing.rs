@@ -50,14 +50,15 @@ fn defines(path: &Path, name: &str) -> bool {
     symbol_table(&std::fs::read(path).unwrap()).iter().any(|s| s.name == name && s.n_type & 0x0e == 0x0e)
 }
 
-/// ld64 and ld64.lld 23 load a dylib's re-exported libraries when they load the dylib, so the
-/// re-exported library's symbols are defined from that point on, and an archive member that
-/// also defines one of them is not loaded for it. With `main.o libfoo.dylib libvendor.a
-/// libbar.dylib`, where `libfoo` re-exports the public `/usr/lib/libbar.dylib` (as libc++
-/// re-exports libc++abi) and an `-flto` (full or thin) `libvendor.a(hash.o)` vendors its own
-/// copy of `bar_hash`, both import `_bar_hash` from libbar and leave `hash.o` in the archive.
+/// An archive member stays out if a library earlier on the command line has the name, also when the
+/// member is bitcode. A public library that another one passes on has its own place: with
+/// `main.o libfoo.dylib libvendor.a libbar.dylib`, where `libfoo` re-exports `/usr/lib/libbar.dylib`
+/// (as libc++ re-exports libc++abi) and `libvendor.a(hash.o)` vendors its own copy of `bar_hash`,
+/// Apple's linkers load `hash.o`, and with libbar before the archive they import `_bar_hash`.
+/// That was measured with members of native code and ld-1167.5 and ld64-955.13 on 2026-12-30.
+/// ld64.lld 23 loads libbar together with libfoo and imports the name in both cases.
 #[test]
-fn bitcode_archive_member_is_not_loaded_for_a_name_a_reexported_dylib_provides() {
+fn bitcode_archive_member_is_not_loaded_for_a_name_of_an_earlier_dylib() {
     let Some(t) = Md::with_tools() else { return };
     let root = sdk(&t);
     let foo = write_stub(
@@ -80,20 +81,18 @@ fn bitcode_archive_member_is_not_loaded_for_a_name_a_reexported_dylib_provides()
                 &["-O1", lto],
             );
             let vendor = archive(&t, &format!("libvendor_{tag}.a"), &[&hash]);
-            let inputs = [main.as_path(), foo.as_path(), vendor.as_path(), bar.as_path()];
-            let reference = link_archive(true, arch, &root, t.path(&format!("ref_{tag}")), &inputs);
-            assert!(!defines(&reference, "_bar_hash"), "{tag}: reference imports _bar_hash");
-            let ours = link_archive(false, arch, &root, t.path(&format!("bald_{tag}")), &inputs);
-            if defines(&ours, "_bar_hash") || defines(&ours, "_vendor_marker") {
-                failures.push(tag);
+            for (order, libraries, loaded) in [("archive", [&vendor, &bar], true), ("dylib", [&bar, &vendor], false)] {
+                let inputs = [main.as_path(), foo.as_path(), libraries[0].as_path(), libraries[1].as_path()];
+                let reference = link_archive(true, arch, &root, t.path(&format!("ref_{tag}_{order}")), &inputs);
+                assert!(!defines(&reference, "_bar_hash"), "{tag}, {order} first: reference imports _bar_hash");
+                let ours = link_archive(false, arch, &root, t.path(&format!("bald_{tag}_{order}")), &inputs);
+                if defines(&ours, "_bar_hash") != loaded {
+                    failures.push(format!("{tag}, {order} first"));
+                }
             }
         }
     }
-    assert!(
-        failures.is_empty(),
-        "libfoo.dylib re-exports libbar.dylib's _bar_hash before libvendor.a is searched, so ld64.lld 23 imports \
-         it and leaves the bitcode member hash.o out; bald loaded hash.o and bound main to its copy: {failures:?}"
-    );
+    assert!(failures.is_empty(), "_bar_hash comes from the first of libvendor.a and libbar.dylib: {failures:?}");
 }
 
 /// ld64 and ld64.lld 23 search archives in command-line order and member order,

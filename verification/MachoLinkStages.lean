@@ -80,31 +80,31 @@ structure Meanings (σ κ ι : Type) where
   kept : σ → κ → (Nat → Prop) → Prop
   placed : σ → κ → ι → (Nat → Option Nat) → Prop
 
-/-- The Lean linker links the command, whichever way it selects files. -/
-def Links (files : Files) (args : List String) : Prop := ∀ rules : Rules, rules.lax = false → (reference rules files args).isSome
+/-- The Lean linker links the command, whichever way it selects files. Bald searches libraries that others only pass on last (`Rules.passedLast`). -/
+def Links (files : Files) (args : List String) : Prop := ∀ rules : Rules, rules.lax = false → rules.passedLast = true → (reference rules files args).isSome
 
 /-- What the owner of each stage has to prove, on the links that meet `on`. Each may use what the earlier stages have
 established, and none needs to know how another is proved. -/
 structure Pipeline.Correct {σ κ ι : Type} (p : Pipeline σ κ ι) (on excused : Files → List String → Prop) (means : Meanings σ κ ι) : Prop where
-  selects : ∀ files args x, on files args → Asks files args → p.select files args = some x →
-    ∃ l, Selects files args l ∧ l.Chosen ∧ means.selected x l
-  refuses : ∀ files args, on files args → Asks files args → (∀ l, Selects files args l → l.Twice) → p.select files args = none
+  selects : ∀ files args x, on files args → Asks true files args → p.select files args = some x →
+    ∃ l, Selects true files args l ∧ l.Chosen ∧ means.selected x l
+  refuses : ∀ files args, on files args → Asks true files args → (∀ l, Selects true files args l → l.Twice) → p.select files args = none
   marks : ∀ x l y, means.selected x l → p.mark x = some y → ∃ kept, means.kept x y kept ∧ l.Keeps kept
   places : ∀ x l y kept z, means.selected x l → means.kept x y kept → l.Keeps kept → p.place x y = some z →
     ∃ at_, means.placed x y z at_ ∧ l.Laid kept at_
   writes : ∀ x l y kept z at_ b, means.selected x l → means.kept x y kept → l.Keeps kept → means.placed x y z at_ → l.Laid kept at_ →
     p.write x y z = some b → l.Written kept at_ b
   /-- Each step succeeds if the Lean linker links the command. -/
-  selecting : ∀ files args, on files args → Asks files args → Links files args → (p.select files args).isSome ∨ excused files args
-  marking : ∀ files args x, on files args → Asks files args → Links files args → p.select files args = some x →
+  selecting : ∀ files args, on files args → Asks true files args → Links files args → (p.select files args).isSome ∨ excused files args
+  marking : ∀ files args x, on files args → Asks true files args → Links files args → p.select files args = some x →
     (p.mark x).isSome ∨ excused files args
-  placing : ∀ files args x y, on files args → Asks files args → Links files args → p.select files args = some x →
+  placing : ∀ files args x y, on files args → Asks true files args → Links files args → p.select files args = some x →
     p.mark x = some y → (p.place x y).isSome ∨ excused files args
-  writing : ∀ files args x y z, on files args → Asks files args → Links files args → p.select files args = some x →
+  writing : ∀ files args x y z, on files args → Asks true files args → Links files args → p.select files args = some x →
     p.mark x = some y → p.place x y = some z → (p.write x y z).isSome ∨ excused files args
 
 /-- Proofs of the stages prove the claim. -/
-theorem join {σ κ ι : Type} {p : Pipeline σ κ ι} {on excused means} (h : p.Correct on excused means) : EquivalentIf on excused p.link where
+theorem join {σ κ ι : Type} {p : Pipeline σ κ ι} {on excused means} (h : p.Correct on excused means) : EquivalentIf true on excused p.link where
   accepts files args here asks made := by
     by_cases ex : excused files args
     · exact .inr ex
@@ -141,7 +141,7 @@ private theorem with_image {b : Option ByteArray} {j : Result Job} {x} (h : with
 
 /-- The Lean linker cut into steps, though it does all of its work in the first. -/
 def own : Pipeline (Link × ByteArray) Unit Unit where
-  select files args := with_ (reference {} files args) (jobOf { ({} : Rules) with lax := true } files args)
+  select files args := with_ (reference { passedLast := true } files args) (jobOf { lax := true, passedLast := true } files args)
   mark _ := some ()
   place _ _ := some ()
   write x _ _ := some x.2
@@ -151,13 +151,13 @@ def ownMeanings : Meanings (Link × ByteArray) Unit Unit where
   kept x _ kept := ∃ at_, x.1.Laid kept at_ ∧ x.1.Written kept at_ x.2
   placed x _ _ at_ := ∃ kept, x.1.Laid kept at_ ∧ x.1.Written kept at_ x.2
 
-private theorem own_select {files : Files} {args : List String} {b : ByteArray} (ok : reference {} files args = some b) :
-    ∃ l, own.select files args = some (l,b) ∧ Selects files args l ∧ l.Right b := by
+private theorem own_select {files : Files} {args : List String} {b : ByteArray} (ok : reference { passedLast := true } files args = some b) :
+    ∃ l, own.select files args = some (l,b) ∧ Selects true files args l ∧ l.Right b := by
   obtain ⟨j,l,read,made,right⟩ := reference_job rfl ok
-  exact ⟨l,with_some ok read made,⟨_,j,rfl,read,made⟩,right⟩
+  exact ⟨l,with_some ok read made,⟨{ lax := true, passedLast := true },j,rfl,rfl,read,made⟩,right⟩
 
 private theorem own_selected {files : Files} {args : List String} {x : Link × ByteArray} (ok : own.select files args = some x) :
-    Selects files args x.1 ∧ x.1.Right x.2 := by
+    Selects true files args x.1 ∧ x.1.Right x.2 := by
   obtain ⟨l,again,selected,right⟩ := own_select (with_image ok)
   have same : x = (l,x.2) := Option.some.inj (ok.symm.trans again)
   have : x.1 = l := congrArg Prod.fst same
@@ -188,7 +188,7 @@ theorem own_correct : own.Correct (fun _ _ => True) (fun _ _ => False) ownMeanin
     have : old = kept := funext fun i => propext ((before.all i).symm.trans (laid.all i))
     exact this ▸ written
   selecting files args _ _ links := by
-    obtain ⟨b,ok⟩ := Option.isSome_iff_exists.mp (links {} rfl)
+    obtain ⟨b,ok⟩ := Option.isSome_iff_exists.mp (links { passedLast := true } rfl rfl)
     obtain ⟨l,made,_⟩ := own_select ok
     exact .inl (by simp [made])
   marking _ _ _ _ _ _ _ := .inl rfl

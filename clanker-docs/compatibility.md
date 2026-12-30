@@ -1770,6 +1770,10 @@ prefix and takes three bytes when replaced by a NOP.
   its `LC_SUB_UMBRELLA` and `LC_SUB_LIBRARY` name and, if it has no
   `LC_REEXPORT_DYLIB`, each dependency whose `LC_SUB_FRAMEWORK` is its file
   leaf, as ld64 reads one; a missing such dependency is skipped.
+- A public library that others only pass on is searched after the whole command
+  line, as Apple's linkers do. ld64.lld searches it together with the library that passes it
+  on, so a later archive or library that defines the name loses there.
+  [The measurements](macho-link-claim.md#which-library-a-name-comes-from).
 - `$ld$...$os<version>$` symbols of text stubs match the target version
   exactly; those of binary dylibs match as ld64 compares them, as the text
   `<major>.<minor>` of a macOS target (`0.0` on other platforms).

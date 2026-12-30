@@ -154,7 +154,7 @@ pub fn prepare<'link>(
         dylib_uses,
         (opts.loader_exports, opts.loader_weak_exports, &args.dynamic_lookup),
         &mut names,
-        opts.previous_dylibs,
+        (opts.previous_dylibs, opts.dylib_search),
     );
 
     let mut plan = atoms::plan(

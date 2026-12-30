@@ -168,8 +168,8 @@ def command(work, seed):
     return before, link
 
 
-def verdict(image, args, cwd):
-    r = run(CLAIM, image, *args, cwd=cwd)
+def verdict(image, args, cwd, linker="bald"):
+    r = run(CLAIM, *(["--lld"] if linker != "bald" else []), image, *args, cwd=cwd)
     return "right" if r.stdout.strip() == "right" else f"wrong: {r.stdout.strip()}"
 
 
@@ -185,7 +185,7 @@ def one(item):
         out = work / name
         out.mkdir()
         made = run(linker, *args, "-o", f"{name}/out", cwd=work)
-        results[name] = verdict(f"{name}/out", [*args, "-o", f"{name}/out"], work) if made.returncode == 0 else "refused"
+        results[name] = verdict(f"{name}/out", [*args, "-o", f"{name}/out"], work, name) if made.returncode == 0 else "refused"
         if results[name] == "refused":
             results[name + " says"] = made.stdout[:300]
     says = results["lld"] + results.get("lld says", "")
@@ -433,6 +433,46 @@ def providers(work):
                 ERRORS.append(f"{name}, {order}: also right for {other}")
 
 
+def search(work):
+    """Bald searches public libraries that others only pass on after the whole command line, as Apple's linkers do, and LLD does not."""
+    where = work / "search"
+    where.mkdir()
+    base = ["-arch", "arm64", "-platform_version", "macos", "13.0", "13.0", "-syslibroot", SDK, "-L."]
+    for name, text in {"own": ".globl _f\n_f: ret", "main": ".globl _main\n_main: bl _f\nret"}.items():
+        (where / f"{name}.s").write_text(text + "\n.subsections_via_symbols\n")
+        must("clang", "--target=arm64-apple-macos13.0", "-c", f"{name}.s", cwd=where)
+    must("llvm-ar", "--format=darwin", "rcs", "libL.a", "own.o", cwd=where)
+    # Which library passes on which, who has the name, the command, where Bald and LLD get it from, and what the object asks for. P is private, and
+    # L an archive.
+    for number, (passes, has, line, bald, lld, *asked) in enumerate((
+        ({"A": "X"}, "X", "AL", None, "X"), ({"A": "X"}, "X", "LA", None, None), ({"A": "X"}, "X", "A", "X", "X"),
+        ({"A": "P"}, "P", "AL", "A", "A"), ({"A": "X"}, "XB", "AB", "B", "X"), ({"A": "X"}, "XY", "AYX", "Y", "X"),
+        ({"A": "X"}, "X", "ALX", None, "X"), ({"A": "X"}, "X", "AXL", "X", "X"),
+        ({"A": "Y", "B": "X"}, "XY", "BA", "Y", "X"), ({"A": "WY", "W": "X"}, "XY", "A", "Y", "X"),
+        ({"A": "YX"}, "XY", "A", "X", "X"), ({"A": "P", "P": "X"}, "X", "AL", None, "X"),
+        ({"A": "X"}, "XB", "A", "X", "X", "B"), ({"A": "X"}, "XB", "A", "B", "X", "XB"), ({"A": "X"}, "XY", "", "Y", "X", "AY"), ({}, "AB", "", "A", "A", "BA"),
+        ({"A": "X"}, "X", "A", "X", "X", "L"), ({"A": "X"}, "X", "", None, "X", "AL"), ({}, "Z", "", None, None, "ZL"), ({}, "A", "", "A", "A", "LA"))):
+        case = where / str(number)
+        case.mkdir()
+        targets = "[ arm64-macos, x86_64-macos ]"
+        path = lambda n: f"/usr/lib/system/lib{n}.dylib" if n == "P" else f"/usr/lib/lib{n}.dylib"
+        for n in "ABPWXYZ":
+            listed = ", ".join(f"'{path(o)}'" for o in passes.get(n, ""))
+            (case / f"lib{n}.tbd").write_text(stub(path(n), [f"_{n}"] + ["_f"] * (n in has),
+                                                   f"reexported-libraries:\n  - targets: {targets}\n    libraries: [ {listed} ]\n" * (n in passes)))
+        (case / "main.s").write_text((where / "main.s").read_text() + "".join(f'.linker_option "-l{n}"\n' for n in "".join(asked)))
+        must("clang", "--target=arm64-apple-macos13.0", "-c", "main.s", cwd=case)
+        args = [*base, f"-L{case}", case / "main.o", *(f"-l{n}" for n in line), "-lSystem", "-o", "out"]
+        for name, linker in LINKERS.items():
+            must(linker, *args, cwd=where)
+            symbol = next(line for line in must("llvm-nm", "-m", "out", cwd=where).splitlines() if " _f" in line)
+            right = bald if name == "bald" else lld
+            if (found := verdict("out", args, where, name)) != "right" or ("(from " in symbol) != (right is not None) or f"(from lib{right})" not in symbol and right:
+                ERRORS.append(f"{name}, {passes} {line} {asked}: {symbol}, {found}")
+            if ((found := verdict("out", args, where, "lld" if name == "bald" else "bald")) == "right") != (bald == lld):
+                ERRORS.append(f"{name}, {passes} {line} {asked} in the other order: {found}")
+
+
 def simulator(work):
     """Images for old simulators name the device's platform, since only their processor tells them apart. Newer ones name the simulator."""
     libraries = work / "simulator" / "sdk/usr/lib"
@@ -551,6 +591,7 @@ def main():
         aliases(Path(directory))
         numbers(Path(directory))
         providers(Path(directory))
+        search(Path(directory))
         simulator(Path(directory))
         libraries(Path(directory))
         zeros(Path(directory))

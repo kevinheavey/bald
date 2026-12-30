@@ -460,7 +460,7 @@ class Setup:
         """The image must be what the command and the inputs say."""
         args = [line[1:-1] for line in (where / f"link-{link}/args").read_text().splitlines()]
         output = args[len(args) - 1 - args[::-1].index("-o") + 1]
-        result = subprocess.run([self.claim, output, *args], cwd=where, capture_output=True, text=True, errors="replace")
+        result = subprocess.run([self.claim, *(["--lld"] if linker.name in ("lld", "lean") else []), output, *args], cwd=where, capture_output=True, text=True, errors="replace")
         if result.stdout.strip() == "right":
             self.right[linker.name] += 1
         elif linker.name == "lld":

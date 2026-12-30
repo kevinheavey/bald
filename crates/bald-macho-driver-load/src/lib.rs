@@ -13,6 +13,7 @@ use bald_macho_driver_paths::{
 };
 use bald_macho_fat::is_fat;
 use bald_macho_input as macho_input;
+use bald_macho_library_search::{Places, autolinked_names};
 use bald_macho_load_types::{
     ArchiveMember, DylibKind, LoadRequest, LoadedInput, LoadedInputs, LoadedState, drop_foreign_objects,
     print_forced_loads, trace_loaded_inputs,
@@ -114,7 +115,7 @@ pub fn load<'link>(
     let mut state = partition_loaded_inputs(loaded);
     let mut explicit_members = state.archive_members.len();
     state.hidden_archives = hidden_archives(input_context, &request)?;
-    let explicit_dylibs = state.dylibs.len();
+    state.dylib_places = Places::command(state.dylibs.len());
     let mut foreign_objects = Vec::new();
     let arch = request.options.arch;
     drop_foreign_objects(&mut state.objects, arch, target_cputype, &mut foreign_objects);
@@ -164,16 +165,16 @@ pub fn load<'link>(
                 }
                 let preceding = vec![state.dylibs.len(); state.archive_members.len().max(1)];
                 let first_subtype = state.objects.first().map(|object| object.cpusubtype);
-                let (parsed, inputs) = parse_preceding_dylibs(
+                let (parsed, places) = parse_preceding_dylibs(
                     par,
                     input_context,
                     (&state.dylibs, &state.archive_members, first_subtype),
                     &request,
-                    (&preceding, target_cputype),
+                    (&preceding, None, target_cputype),
                     Some(extra_roots),
                 )?;
                 let mut exporters: FxHashMap<_, _> = parsed
-                    .first_exporters(inputs)
+                    .first_exporters(&places)
                     .into_iter()
                     .filter_map(|(name, dylib)| {
                         state
@@ -212,14 +213,15 @@ pub fn load<'link>(
             break;
         }
         let preceding = if state.archive_members.len() > explicit_members && !state.dylibs.is_empty() {
-            // Auto-linked archives are registered after all command-line
-            // libraries, including dylibs that follow the requesting object.
+            // Auto-linked archives come after all command-line libraries,
+            // including dylibs that follow the requesting object.
             let mut preceding = preceding_members.take().unwrap_or_else(|| vec![0; explicit_members]);
-            preceding.resize(state.archive_members.len(), state.dylibs.len());
+            preceding.append(&mut state.autolink_before);
             Some(preceding)
         } else {
             preceding_members.take()
         };
+        state.autolink_before.clear();
         let positions: Vec<_> = (state.archive_members.iter().zip(preceding.iter().flatten()))
             .map(|(member, &dylibs)| (member.data().as_ptr(), dylibs))
             .collect();
@@ -229,18 +231,18 @@ pub fn load<'link>(
         let parsed = bald_par::Once::new();
         let first = bald_par::Once::new();
         let first_subtype = state.objects.first().map(|object| object.cpusubtype);
-        let (dylibs, objects) = (&state.dylibs, &mut state.objects);
+        let (dylibs, places, objects) = (&state.dylibs, &state.dylib_places, &mut state.objects);
         let prepare = |par: &bald_par::Par| -> Result<()> {
             let Some(preceding) = &preceding else { return Ok(()) };
-            let (dylibs, inputs) = parse_preceding_dylibs(
+            let (dylibs, places) = parse_preceding_dylibs(
                 par,
                 input_context,
                 (dylibs, &[], first_subtype),
                 &request,
-                (preceding, target_cputype),
+                (preceding, Some(places), target_cputype),
                 None,
             )?;
-            let _ = first.set(parsed.get_or_init(|| dylibs).first_exporters(inputs));
+            let _ = first.set(parsed.get_or_init(|| dylibs).first_exporters(&places));
             Ok(())
         };
         let order = state.input_order.as_deref();
@@ -371,7 +373,7 @@ pub fn load<'link>(
         dylib_paths: state.dylibs,
         target_cputype,
         target_subtype: target.1,
-        explicit_dylibs,
+        dylib_places: state.dylib_places,
         lto_objects: state.lto_objects,
         lto_strong_references,
         lto_emitted: state.lto_emitted,
@@ -416,14 +418,20 @@ fn parse_preceding_dylibs<'link>(
     // be built while extraction holds the objects.
     (dylibs, archive_members, first_subtype): (&[LoadedDylib<'link>], &[ArchiveMember<'link>], Option<i32>),
     request: &LoadRequest<'_, '_>,
-    (preceding, target_cputype): (&[usize], i32),
+    // What is known to come before each member. With `places`, the members can
+    // be from archives that objects ask for.
+    (preceding, places, target_cputype): (&[usize], Option<&Places>, i32),
     // The LTO roots, whose map keeps only the names members define or
     // these roots name. Native extraction asks only about names that
     // members a dylib precedes define, so it maps every export instead of
     // first collecting all of those names.
     extra_roots: Option<&[&[u8]]>,
-) -> Result<(bald_macho_driver_dylibs::ParsedDylibs, usize)> {
-    let inputs = &dylibs[..preceding.iter().copied().max().unwrap_or(0)];
+) -> Result<(bald_macho_driver_dylibs::ParsedDylibs, Places)> {
+    let last = preceding.iter().copied().max().unwrap_or(0);
+    let (inputs, places) = match places {
+        Some(places) if last > places.ends[0] => (dylibs, places.clone()),
+        _ => (&dylibs[..last], Places::command(last)),
+    };
     let needed = extra_roots.map(|extra_roots| {
         (archive_members.iter().zip(preceding))
             .filter(|&(_, &dylibs)| dylibs != 0)
@@ -439,6 +447,7 @@ fn parse_preceding_dylibs<'link>(
             missing: request.options.dependency_info.as_ref().map(|_| &request.options.dependency_misses),
             overrides: &options.dylib_files,
             inputs,
+            places: &places,
             objects: &[],
             target_cputype,
             target_subtype: macho_target_cputype(options.arch, &[]).1.or(first_subtype),
@@ -459,7 +468,7 @@ fn parse_preceding_dylibs<'link>(
         },
         needed,
     )?;
-    Ok((parsed, inputs.len()))
+    Ok((parsed, places))
 }
 
 fn search<'a>(request: &'a LoadRequest<'_, '_>) -> Search<'a> {
@@ -826,81 +835,74 @@ fn add_autolinked_libraries<'link>(
     let skip = |name: &str| (request.options.ignore_auto_link_options.iter()).any(|n| n == name);
     let mut missing = Vec::new();
     let old_dylibs = state.dylibs.len();
-    let first_dylib = *state.autolink_first.get_or_insert(old_dylibs);
-    let mut dylib_options = std::mem::take(&mut state.autolink_options);
     while !wanted.is_empty() && !request.options.ignore_auto_link {
         let objects = state.objects.len();
-        for option in std::mem::take(&mut wanted) {
-            let mut words = option.iter();
-            while let Some(flag) = words.next() {
-                // As ld64, warn of any other option (a dropped -weak_framework links strong).
-                let unknown =
-                    || diagnostics.warn(format_args!("unknown linker option ignored: '{}'", option.join(" ")));
-                let (name, framework) = if flag == "-framework" {
-                    let Some(name) = words.next() else {
-                        unknown();
-                        break;
-                    };
-                    (name.as_str(), true)
-                } else if let Some(name) = flag.strip_prefix("-l") {
-                    (name, false)
-                } else {
-                    unknown();
-                    break;
-                };
-                if skip(name) {
-                    continue;
-                }
-                let resolved = if framework {
-                    let dirs = &request.options.framework_dirs;
-                    find_framework(input_context, name, dirs, &search(request))
-                } else {
-                    find_lib(input_context, name, &request.common.lib_dirs, &search(request))
-                };
-                let Some(path) = resolved else {
-                    let spelled = if framework { "framework" } else { "library" };
-                    missing.push(format!(
-                        "auto-linked {spelled} not found for {}",
-                        if framework { format!("-framework {name}") } else { flag.clone() }
-                    ));
-                    continue;
-                };
-                if !seen.insert(path.clone()) {
-                    // Renamed, an archive given directly is no longer this one.
-                    if path.extension().is_some_and(|extension| extension == "a") {
-                        bald_input_cache_state::veto_rename(input_context.cache_recorder());
-                    }
-                    continue;
-                }
-                // -force_load_swift_libs: lld loads `-lswift*` archives whole.
-                let whole = !framework && request.options.force_load_swift_libs && name.starts_with("swift");
-                let fatal = request.options.arch_errors_fatal;
-                let loaded = load_resolved_input(
-                    par,
-                    input_context,
-                    &path,
-                    (ArchiveLoad::First { whole }, false),
-                    target,
-                    (false, fatal),
-                    diagnostics,
-                )?;
-                if static_output(request) && !keep_static_input(&loaded, diagnostics) {
-                    continue;
-                }
-                if matches!(&loaded, LoadedInput::Dylib(..)) {
-                    dylib_options.insert(path, (!framework, name.to_owned()));
-                }
-                add_loaded_input(state, loaded);
+        for (library, name) in autolinked_names(&std::mem::take(&mut wanted), diagnostics) {
+            if skip(&name) {
+                continue;
             }
+            let resolved = if library {
+                find_lib(input_context, &name, &request.common.lib_dirs, &search(request))
+            } else {
+                find_framework(input_context, &name, &request.options.framework_dirs, &search(request))
+            };
+            let Some(path) = resolved else {
+                missing.push(if library {
+                    format!("auto-linked library not found for -l{name}")
+                } else {
+                    format!("auto-linked framework not found for -framework {name}")
+                });
+                continue;
+            };
+            if !seen.insert(path.clone()) {
+                // Renamed, an archive given directly is no longer this one.
+                if path.extension().is_some_and(|extension| extension == "a") {
+                    bald_input_cache_state::veto_rename(input_context.cache_recorder());
+                }
+                continue;
+            }
+            // -force_load_swift_libs: lld loads `-lswift*` archives whole.
+            let whole = library && request.options.force_load_swift_libs && name.starts_with("swift");
+            let fatal = request.options.arch_errors_fatal;
+            let loaded = load_resolved_input(
+                par,
+                input_context,
+                &path,
+                (ArchiveLoad::First { whole }, false),
+                target,
+                (false, fatal),
+                diagnostics,
+            )?;
+            if static_output(request) && !keep_static_input(&loaded, diagnostics) {
+                continue;
+            }
+            let (members, place) = (state.archive_members.len(), state.dylib_places.next());
+            if matches!(&loaded, LoadedInput::Dylib(..)) {
+                state.dylib_places.inputs.push(place);
+                state.autolink_options.insert(path, (library, name));
+            }
+            add_loaded_input(state, loaded);
+            state.autolink_before.extend(std::iter::repeat_n(place, state.archive_members.len() - members));
         }
+        state.dylib_places.end_round();
         wanted = options(&state.objects[objects..]);
     }
-    // LLD sorts the original option names, frameworks before libraries;
-    // the directory chosen by library search cannot change binding order.
-    if state.dylibs.len() != old_dylibs {
-        state.dylibs[first_dylib..].sort_by(|a, b| dylib_options[&a.0].cmp(&dylib_options[&b.0]));
+    // The first round is that of the command's own objects, even if they ask
+    // for nothing.
+    if state.dylib_places.ends.len() == 1 {
+        state.dylib_places.end_round();
     }
-    state.autolink_options = dylib_options;
+    // Load commands go by these names over all rounds.
+    if state.dylibs.len() != old_dylibs {
+        let options = &state.autolink_options;
+        let command = state.dylib_places.ends[0];
+        let mut later: Vec<_> = state.dylibs.drain(command..).zip(state.dylib_places.inputs.drain(command..)).collect();
+        later.sort_by(|(a, _), (b, _)| options[&a.0].cmp(&options[&b.0]));
+        for (dylib, place) in later {
+            state.dylibs.push(dylib);
+            state.dylib_places.inputs.push(place);
+        }
+    }
     state.autolink_seen = seen;
     state.autolink_done = done;
     Ok(missing)

@@ -35,6 +35,7 @@ bald-macho-driver-paths.workspace = true
 bald-macho-dylib.workspace = true
 bald-macho-fat.workspace = true
 bald-macho-input.workspace = true
+bald-macho-library-search.workspace = true
 bald-macho-load-types.workspace = true
 bald-macho-read.workspace = true
 anyhow.workspace = true

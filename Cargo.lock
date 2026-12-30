@@ -13274,7 +13274,6 @@ dependencies = [
  "bald-input-probe",
  "bald-macho-core",
  "bald-macho-driver-paths",
- "bald-macho-driver-selection",
  "bald-macho-dylib",
  "bald-macho-dylib-directives",
  "bald-macho-dylib-merge",
@@ -13282,6 +13281,7 @@ dependencies = [
  "bald-macho-dylib-search",
  "bald-macho-dylib-stamp",
  "bald-macho-input",
+ "bald-macho-library-search",
  "bald-macho-load-types",
  "bald-macho-parent-umbrella",
  "bald-macho-reexport-memo",
@@ -13343,6 +13343,7 @@ dependencies = [
  "bald-macho-fat",
  "bald-macho-flat-imports",
  "bald-macho-input",
+ "bald-macho-library-search",
  "bald-macho-load-types",
  "bald-macho-read",
  "bald-macho-types",
@@ -14595,6 +14596,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-macho-library-search"
+version = "1.0.0"
+dependencies = [
+ "bald-args-diagnostics",
+ "bald-macho-driver-selection",
+ "bald-macho-dylib",
+ "bald-macho-dylib-plan",
+ "bald-macho-types",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-macho-link"
 version = "3.0.1"
 dependencies = [
@@ -14817,6 +14830,7 @@ dependencies = [
  "bald-macho-archive-scan",
  "bald-macho-core",
  "bald-macho-input",
+ "bald-macho-library-search",
  "bald-macho-object-checks",
  "bald-macho-reexport-memo",
  "bald-macho-types",

@@ -36,7 +36,7 @@ So a program that needs a name which nothing defines has no right image, and a l
 
 - Order, padding, room for later edits, and anything that no piece accounts for.
 - Pieces that nothing needs. Without `-dead_strip` all have to stay, apart from constants and definitions that lost to another.
-- The order of libraries that only objects ask for (`LC_LINKER_OPTION`). Bald and LLD sort them.
+- The order in which libraries that only objects ask for (`LC_LINKER_OPTION`) are loaded.
 - Whether equal constants are merged, and equal functions as Apple's linker does it (`-deduplicate`), and initializers are pointers or `__init_offsets`.
 - Which [optimization hints](#optimization-hints) are used. A group of arm64 instructions may differ from what its relocations say if it has the same effect.
   The compiler promises with the hint that nothing else uses the registers in between.
@@ -49,13 +49,17 @@ So a program that needs a name which nothing defines has no right image, and a l
 - Whether a program exports a weak number with a name that Rust makes up. No image can replace a number.
 - Symbol tables, as far as dyld doesn't read them. So `-x` and `-S` say nothing here, and neither do lists of data in code.
 
-Linkers for macOS differ on what some commands select. `Selects` allows each way (`Rules`):
+Linkers for macOS differ on what some commands select (`Rules`):
 
 | Rule | The Lean linker and LLD | Apple's linker | Bald |
 | --- | --- | --- | --- |
 | An archive member has data for a name that is only tentative storage so far | Stays out | Loaded | Loaded |
 | Contents and initializers of archive members | In the order of loading | As on the command line | As on the command line if an object follows an archive, else in the order of loading |
 | Names that `-alias` renames load archive members | After the files | | Before them |
+| Public libraries that others only pass on are searched (`passedLast`) | Together with the first library that passes them on | [After the whole command line](#which-library-a-name-comes-from) | As Apple's |
+
+`Selects` allows each way for the first three. The last one could give a program another library than its command asks for, so the claim names the order: Bald has to follow Apple's,
+and `EquivalentIf false` and `MachoLinkClaimMain --lld` judge LLD and the Lean linker by theirs. The Lean linker can follow either (`reference_equivalent`).
 
 If the first rule makes a link impossible, since that member needs something undefined, Bald refuses what the Lean linker links. Hence `accepts` asks only for
 links that work under every rule.
@@ -123,7 +127,7 @@ python3 ../scripts/compile-lean.py --deps --exe MachoLinkClaimMain --opt 2 Macho
 "$LEAN_PATH/MachoLinkClaimMain" a.out -arch arm64 -platform_version macos 13.0 13.0 main.o -lSystem
 ```
 
-It prints `right`, or what is wrong. `Link.audit` proves that an image that passes is right. The addresses come from a search
+It prints `right`, or what is wrong. `--lld` before the image is for images of LLD and the Lean linker. `Link.audit` proves that an image that passes is right. The addresses come from a search
 (`MachoLinkMeaningFind`) that isn't trusted, so an error can also mean that the search failed. The Lean linker runs the same check on each
 image before it delivers it, with its own addresses.
 
@@ -673,6 +677,34 @@ checked on a Mac on 2026-12-30, with the new one (ld-1167.5) and `-ld_classic`:
 - **Both weak and re-exported:** re-exported, whichever option comes first, as Bald, LLD and Apple's new linker do.
 - **Only unused code can't do without it:** with `-dead_strip`, either way (`insists`). Bald, LLD and Apple's classic linker ask for it, and Apple's new one doesn't.
 - **An older home of its names is loaded** (`$ld$previous$`): then the newer one may be left out (`Linked.older`).
+
+### Which library a name comes from
+
+Apple's linkers search the libraries and archives of the command in their order, each together with the private libraries that it passes on, such as `/usr/lib/system/libsystem_malloc.dylib` in libSystem.
+Public libraries that others only pass on come after all of them (`Inputs.arrange`, `exports_sorted` in [MachoLinkProvided](../verification/MachoLinkProvided.lean)). So an archive or a library after `-framework Cocoa` can define a name that Cocoa only passes on from AppKit. LLD takes
+AppKit's.
+
+If a library's file has names for an older version of another one (`$ld$previous$`), they are searched together with that library.
+
+Among the public libraries that others pass on, the new linker goes level by level from the command. In each level, the libraries that pass on others come by install name, and what each one passes on in the order of its
+list, which is sorted in a stub. The classic linker goes by install name alone. Bald does what the new one does. Both ways were measured on a Mac on 2026-12-30 with ld-1167.5 and
+ld64-955.13:
+
+What only objects ask for (`LC_LINKER_OPTION`) comes after all of this, in rounds: first the options of the command's own objects, and then those of each archive member that is loaded
+later. A round takes its frameworks and then its libraries, each by name, whether they are archives or not. What these pass on follows, before the next round. A library that an option of the
+first round names has its place there, even if one of the command passes it on. In later rounds it keeps its earlier place. LLD sorts in the same way, but starts after it has loaded members, and never puts off what a library passes on.
+
+- 92 small command lines, with stubs and with dylibs. Bald takes the same library as the new linker in each, and loads the same ones in the same order.
+- 78 small links with options in objects, where Bald takes the same library as the new linker in each. The classic one differs in 7, since it puts off all that libraries pass on to the very end.
+- All 6,422 names that several libraries behind AppKit, Carbon or Cocoa have, over these three frameworks and 24 pairs of frameworks of the macOS SDK. The new linker followed the first rule for each name, and the classic one the second.
+- The 79 programs of [the corpus](macho-programs.md), among them Swift, Objective-C and Rust, for both processors: Bald and the new linker import each of 5,535 names from the same library.
+- `malloc` in an archive after `-lSystem` comes from libSystem, and in an archive before it from the archive.
+
+The load commands are another matter: libraries of the command in its order, then those that objects ask for in any round by name, and then the others by install name. `search` in [macho_link_claim.py](../verification/macho_link_claim.py) has a case for each rule.
+
+[`search`](../crates/bald-macho-dylib-plan/src/search.rs) goes through the levels in Bald. [MachoSearchOrder](../verification/aeneas/MachoSearchOrder.lean) proves that it gives the libraries in the order of the Lean linker's `levels`
+(`order_is`), and that each library then has one turn, that of its first request (`all_is`). By reading only: `order` in [bald-macho-library-search](../crates/bald-macho-library-search/src/order.rs) calls it for each
+round, and `plan_with_previous` offers the names of the libraries in that order, each older home with the library whose file has its names.
 
 ## What is assumed
 

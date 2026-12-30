@@ -49,6 +49,12 @@ pub(super) fn parse(par: &bald_par::Par, request: DylibRequest<'_, '_>) -> anyho
         write_u64(&mut key, u64::from(value));
     }
     write_usize(&mut key, original.len());
+    for places in [&request.places.inputs, &request.places.ends] {
+        write_usize(&mut key, places.len());
+        for &place in places {
+            write_usize(&mut key, place);
+        }
+    }
     for (((path, _, _, _), data), stamp) in original.iter().zip(&sources).zip(&stamps) {
         write_blob(&mut key, path.as_os_str().as_encoded_bytes());
         write_u64(&mut key, u64::from(stamp.is_some()));
@@ -88,7 +94,7 @@ pub(super) fn parse(par: &bald_par::Par, request: DylibRequest<'_, '_>) -> anyho
             dylibs: rows.dylibs,
             implicit_parents: rows.implicit_parents,
             other_parents: rows.other_parents,
-            early_reexports: None,
+            search: rows.search,
             previous_dylibs: rows.previous_dylibs,
             dependency_paths: Vec::new(),
             shared: Vec::new(),
@@ -107,6 +113,7 @@ pub(super) fn parse(par: &bald_par::Par, request: DylibRequest<'_, '_>) -> anyho
             dylibs: result.dylibs,
             implicit_parents: result.implicit_parents,
             other_parents: result.other_parents,
+            search: result.search,
             previous_dylibs: result.previous_dylibs,
         };
         ticket.store(context, &rows);
@@ -114,7 +121,7 @@ pub(super) fn parse(par: &bald_par::Par, request: DylibRequest<'_, '_>) -> anyho
             dylibs: rows.dylibs,
             implicit_parents: rows.implicit_parents,
             other_parents: rows.other_parents,
-            early_reexports: None,
+            search: rows.search,
             previous_dylibs: rows.previous_dylibs,
             dependency_paths: result.dependency_paths,
             shared: Vec::new(),

@@ -468,13 +468,14 @@ fn link_inner<'scope, 'link: 'scope>(
         dylib_paths,
         target_cputype,
         target_subtype,
-        explicit_dylibs,
+        dylib_places,
         lto_objects,
         lto_strong_references,
         lto_emitted,
         missing_autolinks,
         foreign_objects,
     } = loaded?;
+    let explicit_dylibs = dylib_places.ends[0];
     let output_subtype = macho_args.arch.map(|arch| arch.macho().1).or(target_subtype);
     if !macho_args.allow_sub_type_mismatches {
         bald_macho_driver_ld64::check_subtypes(&objects, target_cputype, output_subtype, relocatable)?;
@@ -614,6 +615,7 @@ fn link_inner<'scope, 'link: 'scope>(
             missing: macho_args.dependency_info.as_ref().map(|_| &macho_args.dependency_misses),
             overrides: &macho_args.dylib_files,
             inputs: &dylib_paths,
+            places: &dylib_places,
             objects: &objects,
             target_cputype,
             target_subtype,
@@ -811,6 +813,7 @@ fn link_inner<'scope, 'link: 'scope>(
         loader_weak_exports: &loader_weak_exports,
         loader_thread_local_exports: &loader_thread_local_exports,
         previous_dylibs: &parsed_dylibs.previous_dylibs,
+        dylib_search: &parsed_dylibs.search,
         undefined,
         discard_locals,
         icf: match common.icf {
@@ -848,11 +851,6 @@ fn link_inner<'scope, 'link: 'scope>(
     // unless the command names it. The plan follows the first one alone.
     for (index, parent) in other_parents {
         dylib_uses[index].weak |= dylib_uses[index].autolinked && dylib_uses[parent].weak;
-    }
-    if let Some(owners) = parsed_dylibs.early_reexports {
-        for (index, parent) in *owners {
-            dylib_uses[index].reexport_parent = Some(parent);
-        }
     }
     // Large links use every core; smaller macOS links favor performance cores.
     let wide_pool = (widen_pool && cfg!(target_os = "macos"))

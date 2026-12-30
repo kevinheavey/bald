@@ -399,15 +399,13 @@ fn framework_suffixes_need_the_binary_they_vary() {
     assert_eq!(loaded(&ours), expected, "Foo has no binary for _debug to vary");
 }
 
-/// ld64.lld 23 loads a public library a dylib re-exports (and adds its symbols)
-/// while loading that dylib, so the implicit library takes the re-exporter's
-/// place in symbol resolution: the first library in command-line order that
-/// exports a name, itself or through a re-export, supplies it (ld64's
-/// `searchLibraries` with `containsOrReExports` agrees). `libfoo.tbd`
-/// re-exports `/usr/lib/libbar.dylib` (`_bar`); a later `libB.tbd` also exports
-/// `_bar`.
+/// Apple's linkers search a public library that others only pass on after the
+/// whole command line. ld-1167.5 and ld64-955.13 were measured on macOS on
+/// 2026-12-30: `_bar` comes from libB here, although the earlier `libfoo.tbd`
+/// passes on `/usr/lib/libbar.dylib`, which has it too. ld64.lld 23 loads
+/// libbar together with libfoo and takes `_bar` from there.
 #[test]
-fn implicit_reexport_resolves_before_later_explicit_library() {
+fn library_that_another_passes_on_resolves_after_later_explicit_library() {
     let Some(t) = Md::with_tools() else { return };
     let root = sdk(&t);
     let foo =
@@ -418,10 +416,93 @@ fn implicit_reexport_resolves_before_later_explicit_library() {
     let args = [main.to_str().unwrap(), foo.to_str().unwrap(), b.to_str().unwrap()];
     let ((reference, reference_output), (ours, our_output)) = link_both(&t, &root, &args);
     assert_success(&reference_output, "ld64.lld");
-    let expected = pairs(&[("libbar", "_bar"), ("libfoo", "_foo")]);
-    assert_eq!(binds(&reference), expected, "reference binds");
+    assert_eq!(binds(&reference), pairs(&[("libbar", "_bar"), ("libfoo", "_foo")]), "reference binds");
     assert_success(&our_output, "bald");
-    assert_eq!(binds(&ours), expected, "`_bar` comes from libbar, re-exported by the earlier libfoo");
+    assert_eq!(binds(&ours), pairs(&[("libB", "_bar"), ("libfoo", "_foo")]), "libbar isn't on the command line");
+}
+
+/// The rest of that order, as ld-1167.5 has it (2026-12-30): an archive after
+/// the library is searched first too, unless a private part of the library,
+/// such as `_malloc`'s in libSystem, has the name. Among libraries that others
+/// pass on, the nearer level comes first, then the one passed on by the library
+/// whose install name comes first, and then the order of the list, which is
+/// sorted if it comes from a stub.
+#[test]
+fn libraries_that_others_pass_on_are_searched_in_apples_order() {
+    let Some(t) = Md::with_tools() else { return };
+    let root = sdk(&t);
+    let own = t.compile(
+        &["clang", "-target", "arm64-apple-macos11"],
+        "own.s",
+        ".globl _f\n.p2align 2\n_f:\n  ret\n.subsections_via_symbols\n",
+        &[],
+    );
+    t.archive("libL.a", &[&own]);
+    let asks = t.compile(
+        &["clang", "-target", "arm64-apple-macos11"],
+        "asks.s",
+        ".globl _g\n.p2align 2\n_g:\n  ret\n.linker_option \"-lB\"\n.subsections_via_symbols\n",
+        &[],
+    );
+    t.archive("libM.a", &[&asks]);
+    let path = |name: char| {
+        if name == 'P' { "/usr/lib/system/libP.dylib".into() } else { format!("/usr/lib/lib{name}.dylib") }
+    };
+    // Which library passes on which, who has `_f`, the command, what `main`
+    // asks for in linker options, and where `_f` comes from. L is the archive,
+    // P is private, and the member of M has `_g` and asks for B.
+    for (passes, has, line, asked, from) in [
+        (&[('A', "X")][..], "X", "AL", "", None),
+        (&[('A', "X")], "X", "AXL", "", Some("libX")),
+        (&[('A', "X")], "X", "ALX", "", None),
+        (&[('A', "X")], "X", "A", "", Some("libX")),
+        (&[('A', "P")], "P", "AL", "", Some("libA")),
+        (&[('A', "P"), ('P', "X")], "X", "AL", "", None),
+        (&[('A', "X")], "XY", "AYX", "", Some("libY")),
+        (&[('A', "Y"), ('B', "X")], "XY", "BA", "", Some("libY")),
+        (&[('A', "YX")], "XY", "A", "", Some("libX")),
+        (&[('A', "WY"), ('W', "X")], "XY", "A", "", Some("libY")),
+        // Options come after all that the command brings in, sorted by name,
+        // with what they pass on at the end, too.
+        (&[], "AB", "", "BA", Some("libA")),
+        (&[('A', "X")], "XB", "A", "B", Some("libX")),
+        (&[('A', "X")], "XB", "A", "XB", Some("libB")),
+        (&[('A', "X")], "XY", "", "AY", Some("libY")),
+        (&[('A', "X")], "X", "A", "L", Some("libX")),
+        (&[('A', "X")], "X", "", "AL", None),
+        (&[], "Y", "", "YL", None),
+        // A member's options come later than those of the command's objects.
+        (&[], "BY", "M", "Y", Some("libY")),
+        (&[('Y', "X")], "BX", "M", "Y", Some("libX")),
+    ] {
+        for name in "ABPWXY".chars() {
+            let listed: Vec<String> = (passes.iter().filter(|(library, _)| *library == name))
+                .flat_map(|(_, list)| list.chars().map(path))
+                .collect();
+            let listed: Vec<&str> = listed.iter().map(String::as_str).collect();
+            let exports = [format!("_{name}"), "_f".to_owned()];
+            let exports: Vec<&str> =
+                exports[..if has.contains(name) { 2 } else { 1 }].iter().map(String::as_str).collect();
+            let file = format!("sdk{}", path(name).replace(".dylib", ".tbd"));
+            write(&t, &file, &(document(&path(name), &listed, &exports) + "...\n"));
+        }
+        let options: String = asked.chars().map(|name| format!(".linker_option \"-l{name}\"\n")).collect();
+        let calls = if line == "M" { "  bl _g\n" } else { "" };
+        let main = t.compile(
+            &["clang", "-target", "arm64-apple-macos11"],
+            "main.s",
+            &format!(".globl _main\n.p2align 2\n_main:\n  bl _f\n{calls}  ret\n{options}"),
+            &[],
+        );
+        let search = format!("-L{}", t.path("").display());
+        let libraries: Vec<String> = line.chars().map(|name| format!("-l{name}")).collect();
+        let mut args = vec![main.to_str().unwrap(), &search];
+        args.extend(libraries.iter().map(String::as_str));
+        let ours = t.path("bald.out");
+        assert_success(&link(&bald_executable(), &root, &ours, &args), "bald");
+        let expected: Vec<_> = from.iter().map(|library| ((*library).to_owned(), "_f".to_owned())).collect();
+        assert_eq!(binds(&ours), expected, "{passes:?}, _f in {has}, {line}, options {asked}");
+    }
 }
 
 /// A text stub cut short lost exports and re-exports without a word, and an

@@ -263,8 +263,8 @@ theorem provided_by {x : MachoLink.Inputs} (sorted : x.exports.Pairwise fun a b 
 omit [DecidableEq κ] in
 /-- **Bald loads no member for a name just when a library before the archive has it**, as the Lean linker says it. `f` is the name as Bald has it, `before` the number of
 libraries that Bald counts before the member's archive, and `place` the archive's position for the Lean linker. The libraries before the archive export the same (`has` and
-`back`). Bald gives what a library exports again the number of that library, and the Lean linker a position after it, but no archive is between these. The program that loads
-the image comes before all, and is another step. -/
+`back`). Both count what the private parts of a library define as that library's own. Public libraries that others only pass on hide nothing,
+because Apple's order has them after all archives (`exports_sorted`). The program that loads the image comes before all, and is another step. -/
 theorem hides_is {names : Nat → List κ} {xs : List (Input κ)} {t : Option Std.Usize} {f : String → κ} {s : String} (least : Least (t.map (·.val)) (Exports names xs (f s)))
     {x : MachoLink.Inputs} (sorted : x.exports.Pairwise fun a b => a.2.position ≤ b.2.position) {r : MachoLink.Resolved} (is : r.offered = x.offered [])
     {before : Std.Usize} {place : Nat} (has : ∀ e ∈ x.exports, e.1 = s → e.2.provider.weak = false → e.2.position < place → ∃ i, Exports names xs (f s) i ∧ i < before.val)

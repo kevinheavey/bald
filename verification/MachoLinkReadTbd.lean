@@ -204,7 +204,7 @@ def distinct [BEq α] [Hashable α] (xs : List α) : List α := Id.run do
       out := x :: out
   return out.reverse
 
-/-- What a stub says about one target, if it has it. -/
+/-- What a stub says about one target, if it has it. Linkers sort the libraries that it passes on. -/
 def Stub.choose (path : String) (want : Wanted) (s : Stub) : Option Library :=
   let runs := fun (t : Slice) =>
     (family want.arch).contains t.1 && (t.2 == want.platform || anyPlatform.contains s.installName)
@@ -215,7 +215,7 @@ def Stub.choose (path : String) (want : Wanted) (s : Stub) : Option Library :=
     some {
       path, installName := s.installName, current := s.current, compatibility := s.compatibility
       platforms := (distinct versions).map fun (id,minimum) => ⟨id,minimum,0⟩
-      exports := (distinct (pick runs s.exports)).toArray, reexports := distinct (pick runs s.reexports)
+      exports := (distinct (pick runs s.exports)).toArray, reexports := (distinct (pick runs s.reexports)).mergeSort fun a b => decide (a ≤ b)
       runpaths := distinct (pick runs s.runpaths), clients := distinct (pick runs s.clients)
       umbrella := (pick runs s.umbrella).head?, deadStrippable := false }
 

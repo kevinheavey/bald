@@ -94,10 +94,12 @@ structure Rules where
   byPlace : Bool := false
   /-- Names that `-alias` renames are looked up before the files are read. -/
   aliasFirst : Bool := false
+  /-- Public libraries that others only pass on are searched after the whole command line. -/
+  passedLast : Bool := false
   deriving DecidableEq, Repr, Inhabited
 
 /-- Names from the libraries, each from the first that has it. `position`
-counts the inputs, since an archive between two libraries comes before the second. -/
+counts the requests, since an archive between two libraries comes before the second. -/
 structure Offered where
   provider : Provider
   position : Nat

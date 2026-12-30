@@ -128,4 +128,24 @@ def ProvideLoader : Option (Option Nat) :=
             provide.offer_loader core.marker.CopyUsize providers w 0#usize 9#usize true).match with
   | .ok w => some (w.1.lookup 0)
   | _ => none
+
+/-! ## The order of the search -/
+
+def digit (n : Std.U8) : Str := Slice.from [n] (by scalar_tac)
+
+/-- Library 5 passes on 3 and 2, library 3 passes on 4, and library 1 passes on 6. -/
+def searched : Option (List Nat) :=
+  let maps : search.Search := {
+    lists := ⟨[(digit 53#u8,few ["3","2"]),(digit 51#u8,few ["4"]),(digit 49#u8,few ["6"])]⟩, aliases := ⟨[]⟩, seen := ⟨[digit 53#u8,digit 49#u8]⟩ }
+  match (search.Search.order maps (alloc.vec.Vec.from [digit 53#u8,digit 49#u8] (by scalar_tac))).match with
+  | .ok r => some (r.1.val.flatMap fun s => s.val.map (·.val - 48))
+  | _ => none
+
+def SearchNew := searched
+def SearchSort := searched
+
+def SearchTurn : Option (List Nat) :=
+  match (search.all 4#usize (few [0#usize,1#usize,2#usize,3#usize,1#usize]) (few [0#usize,3#usize,1#usize,4#usize])).match with
+  | .ok r => some (r.val.map (·.val))
+  | _ => none
 end MachoDylibCases
