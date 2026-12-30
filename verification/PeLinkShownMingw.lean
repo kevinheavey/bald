@@ -4,7 +4,7 @@ import PeLinkConfirm
 library of the older kind, whose members are objects with pieces of the import table. The other one is from a record in the import library of the crate `windows_x86_64_msvc` 0.52.6.
 
 LLVM 23 assembled the object for x86_64-w64-windows-gnu, and Bald linked it as
-`ld -m i386pep -e start -s --no-insert-timestamp --disable-reloc-section --disable-dynamicbase --disable-high-entropy-va`. [pe_link_shown.py](pe_link_shown.py) wrote this module. -/
+`ld -m i386pep -e start -s --no-insert-timestamp --disable-reloc-section --disable-dynamicbase --disable-high-entropy-va`. [show_pe_file.py](show_pe_file.py) wrote this module. -/
 namespace PeLink.Meaning.ShownMingw
 open CoreLink
 set_option maxRecDepth 100000

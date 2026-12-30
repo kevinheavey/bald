@@ -5,7 +5,7 @@ import PeLinkConfirm
   start: pushl $0; calll _Sleep@4; retl
 
 LLVM 23 assembled it for i686-pc-windows-msvc, and Bald linked it with the import library of the crate `windows_i686_msvc` 0.52.6 as
-`lld-link /entry:start /subsystem:console /nodefaultlib /safeseh:no /timestamp:0`. [pe_link_shown.py](pe_link_shown.py) wrote this module. -/
+`lld-link /entry:start /subsystem:console /nodefaultlib /safeseh:no /timestamp:0`. [show_pe_file.py](show_pe_file.py) wrote this module. -/
 namespace PeLink.Meaning.ShownI386
 open CoreLink
 set_option maxRecDepth 100000

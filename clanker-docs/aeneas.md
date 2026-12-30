@@ -134,7 +134,7 @@ applies once `x` is unfolded.
 
 ### Examples for PE files
 
-Theorems about a finished PE file need a real one that the kernel can read. [pe_link_shown.py](../verification/pe_link_shown.py) writes a module with its bytes, what Windows reads in it,
+Theorems about a finished PE file need a real one that the kernel can read. [show_pe_file.py](../verification/show_pe_file.py) writes a module with its bytes, what Windows reads in it,
 and `formed`, which proves that by [PeLinkConfirm.lean](../verification/PeLinkConfirm.lean). These modules are there:
 
 | Module | File |
