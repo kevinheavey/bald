@@ -4,6 +4,25 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Sweep a shared link cache once (2026-12-30)
+
+Two concurrent links on a Linux build host were still walking the same
+user cache after 159 seconds. Both had the same hourly stamp open.
+Checking its age before opening it left time for both to decide to sweep.
+
+Keep the single metadata lookup on a recent stamp. Claim a stale one
+without waiting and check its age again while holding the lock. During
+the size walk, notice any retained output copy. A missing executable
+cannot affect eviction until the whole entry is old enough to expire or
+a retained copy is old enough to drop. Skip reading the output path
+until then. Skip the age sort when all the entries fit.
+
+On ext4, delaying the stamp open on six links made all six walk a
+384-entry cache. With the lock, one walked it. For entries two hours
+old with missing outputs and no retained copies at the top level, the
+walk made 397 opens inside entries, down from 1,165. The other five
+links made none. This is background work on links that fork.
+
 ## Keep GNU input remaps out of indirect dependency searches (2026-12-30)
 
 GNU ld applies `--remap-inputs` to an input statement. When the

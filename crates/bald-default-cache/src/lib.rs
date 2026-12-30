@@ -348,6 +348,36 @@ const RECENT: Duration = Duration::from_secs(60 * 60);
 /// the output and links it again soon after).
 const ORPHANED: Duration = Duration::from_secs(24 * 60 * 60);
 
+/// Keep the common case to a single metadata lookup. When two links
+/// see an old stamp, only the one that claims it should walk the cache.
+fn claim_sweep(links: &Path, now: SystemTime) -> Option<std::fs::File> {
+    let stamp = links.join(".swept");
+    // Either way round: `now` can be behind the clock of a network file system.
+    let recent = |then| now.duration_since(then).unwrap_or_else(|ahead| ahead.duration()) < SWEEP_INTERVAL;
+    if std::fs::metadata(&stamp).and_then(|m| m.modified()).is_ok_and(recent) {
+        return None;
+    }
+    let (file, new) = match std::fs::File::options().write(true).open(&stamp) {
+        Ok(file) => (file, false),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (std::fs::File::create_new(stamp).ok()?, true),
+        Err(_) => return None,
+    };
+    // Do not wait for another link. Keep best-effort sweeping on file
+    // systems that do not support advisory locks.
+    if matches!(file.try_lock(), Err(std::fs::TryLockError::WouldBlock)) {
+        return None;
+    }
+    // A previous sweep may already have finished since the first check.
+    if !new && file.metadata().and_then(|m| m.modified()).is_ok_and(recent) {
+        return None;
+    }
+    // Use this process's clock even when the file system's differs.
+    if file.set_modified(now).is_err() {
+        let _ = file.set_len(0);
+    }
+    Some(file)
+}
+
 /// Drop the entries of outputs gone for a day, then the least recently
 /// used until the rest fit [`BUDGET`]; at most once an [`SWEEP_INTERVAL`],
 /// and never `keep` or an entry used within [`RECENT`]. The copy of an
@@ -355,18 +385,13 @@ const ORPHANED: Duration = Duration::from_secs(24 * 60 * 60);
 /// deletes it before each link makes it again at once, so this one was
 /// cleaned, or its directory deleted.
 fn sweep(links: &Path, keep: &Path, now: SystemTime) {
-    let stamp = links.join(".swept");
-    let swept = std::fs::metadata(&stamp).and_then(|metadata| metadata.modified());
-    // Either way round: `now` can be behind the clock of a network file system.
-    let apart = |swept| now.duration_since(swept).unwrap_or_else(|ahead| ahead.duration());
-    if swept.is_ok_and(|swept| apart(swept) < SWEEP_INTERVAL) {
-        return;
-    }
-    let Ok(file) = std::fs::File::create(&stamp) else {
-        return;
-    };
-    // This process's time, which the next link compares with its own.
-    let _ = file.set_modified(now);
+    let Some(stamp) = claim_sweep(links, now) else { return };
+    sweep_entries(links, keep, now);
+    // A concurrent fork may still have the open file until exec.
+    let _ = stamp.unlock();
+}
+
+fn sweep_entries(links: &Path, keep: &Path, now: SystemTime) {
     let Ok(entries) = std::fs::read_dir(links) else {
         return;
     };
@@ -377,17 +402,26 @@ fn sweep(links: &Path, keep: &Path, now: SystemTime) {
         if path == keep || !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
             continue;
         }
-        let (bytes, used) = usage(&path);
-        let output = std::fs::read_to_string(path.join(OUTPUT_NOTE)).ok();
-        let gone = output.is_some_and(|output| std::fs::symlink_metadata(output).is_err());
-        if gone && age(used) > ORPHANED {
-            let _ = std::fs::remove_dir_all(&path);
-        } else {
-            let freed = if gone && age(used) > RECENT { remove_output_copies(&path) } else { 0 };
-            kept.push((used, bytes - freed, path));
+        let (mut bytes, used, has_copy) = usage(&path);
+        // A missing output can only cost this entry its retained copy
+        // after an hour, or the whole entry after a day.
+        if age(used) > RECENT
+            && (has_copy || age(used) > ORPHANED)
+            && let Ok(output) = std::fs::read_to_string(path.join(OUTPUT_NOTE))
+            && std::fs::symlink_metadata(output).is_err()
+        {
+            if age(used) > ORPHANED {
+                let _ = std::fs::remove_dir_all(&path);
+                continue;
+            }
+            bytes = bytes.saturating_sub(remove_output_copies(&path));
         }
+        kept.push((used, bytes, path));
     }
     let mut total: u64 = kept.iter().map(|(_, bytes, _)| bytes).sum::<u64>() + usage(keep).0;
+    if total <= BUDGET / 4 * 3 {
+        return;
+    }
     kept.sort_unstable_by_key(|(used, ..)| *used);
     for (used, bytes, path) in kept {
         if total <= BUDGET / 4 * 3 || age(used) <= RECENT {
@@ -417,16 +451,20 @@ fn remove_output_copies(entry: &Path) -> u64 {
         .sum()
 }
 
-/// An entry's bytes and when a link last wrote any of its files.
-fn usage(directory: &Path) -> (u64, SystemTime) {
+/// An entry's bytes, last write and whether it may have a retained output.
+fn usage(entry_path: &Path) -> (u64, SystemTime, bool) {
+    let mut has_copy = false;
     let mut bytes = 0;
     let mut used = SystemTime::UNIX_EPOCH;
-    let mut pending = vec![directory.to_path_buf()];
+    let mut pending = vec![entry_path.to_path_buf()];
     while let Some(directory) = pending.pop() {
         let Ok(entries) = std::fs::read_dir(&directory) else {
             continue;
         };
         for entry in entries.flatten() {
+            if !has_copy && directory.as_os_str() == entry_path.as_os_str() {
+                has_copy = entry.file_name().as_encoded_bytes().ends_with(OUTPUT_COPY.as_bytes());
+            }
             let Ok(metadata) = entry.metadata() else {
                 continue;
             };
@@ -438,7 +476,7 @@ fn usage(directory: &Path) -> (u64, SystemTime) {
             }
         }
     }
-    (bytes, used)
+    (bytes, used, has_copy)
 }
 
 #[cfg(test)]
@@ -589,6 +627,30 @@ mod tests {
         );
         assert!(!build.join(".a.out.bald-cache.d").exists());
         assert_eq!(std::fs::read_dir(&build).unwrap().count(), 0);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_second_sweep_does_not_run_while_the_first_holds_the_stamp() {
+        let root = tempfile_directory("bald-cache-sweep-lock");
+        let links = root.join("links");
+        let orphan = links.join("orphan");
+        std::fs::create_dir_all(&orphan).unwrap();
+        let now = SystemTime::now();
+        let old = now - ORPHANED - SWEEP_INTERVAL;
+        let note = orphan.join(OUTPUT_NOTE);
+        std::fs::write(&note, root.join("absent").to_string_lossy().as_bytes()).unwrap();
+        std::fs::File::options().write(true).open(&note).unwrap().set_modified(old).unwrap();
+        let stamp = std::fs::File::create(links.join(".swept")).unwrap();
+        stamp.set_modified(old).unwrap();
+        stamp.try_lock().unwrap();
+        sweep(&links, &links.join("keep"), now);
+        assert!(note.exists());
+        stamp.unlock().unwrap();
+        drop(stamp);
+        sweep(&links, &links.join("keep"), now);
+        assert!(!orphan.exists());
         std::fs::remove_dir_all(root).unwrap();
     }
 
