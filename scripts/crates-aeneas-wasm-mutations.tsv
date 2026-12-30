@@ -407,3 +407,7 @@ ReachTable	wasm-asks	src/lib.rs	!matches!(r.kind, 12 | 24)	!matches!(r.kind, 12)
 ReachWord	wasm-asks	src/lib.rs	if matches!(r.kind, 2 | 5 | 16 | 19) {	if matches!(r.kind, 2 | 5 | 16) {	(some true, some false)	(some false, some false)	WasmAsksFound	words_ok
 ReachRelative	wasm-asks	src/lib.rs	if relative && reach != Reach::Here {	if relative && reach == Reach::Nowhere {	(some (some [3, 2]), some none)	(some (some [3, 2]), some (some [2]))	WasmAsksFound	loaded_ok
 ReachGlobal	wasm-asks	src/lib.rs	!matches!(r.kind, 2 | 5 | 7 | 13 | 16 | 19)	!matches!(r.kind, 2 | 5 | 7 | 16 | 19)	(some (some [3, 2]), some none)	(some (some [2, 3]), some none)	WasmAsksFound	loaded_ok
+ScanLocal	wasm-archive	src/archive.rs	let seen = defined && flags & 3 != 2;	let seen = defined;	some [[102], [100], [103]]	some [[102], [118], [100], [103]]	WasmScan	scanned
+ScanUndefined	wasm-archive	src/archive.rs	flags & 0x90 == 0	flags & 0x80 == 0	some [[102], [100], [103]]	none	WasmScan	scanned
+ScanPart	wasm-archive	src/archive.rs	if id == 8 {	if id == 7 {	some [[102], [100], [103]]	some []	WasmScan	scanned
+ScanHeader	wasm-archive	wasm-sections:src/lib.rs	self.reader.pos += 6;	self.reader.pos += 5;	some [[102], [100], [103]]	none	WasmScan	scanned

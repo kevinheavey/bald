@@ -286,6 +286,23 @@ modules = { Straight = [], PartialLoop = [], WasmReachEdges = ["relocs_exact"], 
 "alloc.collections.btree.set.BTreeSet" = "alloc.collections.btree.map.BTreeMap T Unit A"
 "alloc.collections.btree.set.BTreeSet.insert" = "fun s x => do let (old, s) ← alloc.collections.btree.map.BTreeMap.insert coreallocAllocatorCloneInst corecmpOrdInst s x (); ok (old.isNone, s)"
 
+# The names that an archive member offers. What is only checked is arbitrary.
+[wasm-archive]
+uses = ["wasm-parse"]
+roots = ["crate::archive::Lazy::read", "crate::archive::_::native_definitions"]
+include = ["bald_wasm_sections::_", "bald_wasm_binary::binary::_", "bald_binary_read::_"]
+opaque = ["crate::archive::MemberWidth::section", "crate::archive::MemberWidth::custom", "crate::archive::MemberWidth::matches", "bald_wasm_sections::Seen::check", "bald_wasm_sections::Seen::finish"]
+arbitrary = true
+cases = "WasmScanCases"
+modules = { WasmScan = ["scanned"] }
+
+[wasm-archive.models]
+"anyhow.error.Error.msg" = "fun _ => ok ()"
+"core.str.converts.from_utf8" = "fun s => ok (if (Str.utf8 s).validateUTF8 then .Ok s else .Err ())"
+"core.str.error.Utf8Error" = "Unit"
+"core.result.Result.Insts.AnyhowContext.context" = "fun r _ => ok (match r with | core.result.Result.Ok x => core.result.Result.Ok x | core.result.Result.Err _ => core.result.Result.Err ())"
+"anyhow.context.ext.StdError.Blanket.ext_context" = "fun _ _ => ok ()"
+
 # What comes before the globals of a module.
 [wasm-image-prefix]
 roots = ["crate::emit"]
