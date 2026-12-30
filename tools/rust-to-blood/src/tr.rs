@@ -819,6 +819,7 @@ impl<'tcx> Tr<'tcx> {
             "std::sync::Arc" | "std::rc::Rc" if args.type_at(0).is_slice() => {
                 format!("Vec<{}>", self.ty(args.type_at(0).builtin_index().unwrap(), span)?)
             }
+            "std::sync::Arc" | "std::rc::Rc" if self.is_keeper(t) => "()".into(),
             "std::sync::Arc" | "std::rc::Rc" if self.is_shared_bytes(t) => "Vec<u8>".into(),
             "std::ffi::FromBytesUntilNulError" => "rs.FromBytesUntilNulError".into(),
             "std::array::TryFromSliceError" => "rs.TryFromSliceError".into(),

@@ -1688,8 +1688,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     && self.is_path(text)
                     && !text.contains('[')
                     && text.split_once('.').is_some_and(|(of, _)| self.items.contains(of));
-                let made = (part || self.items.contains(text)) && mode.1.is_not();
-                let name = if made { text.to_owned() } else { self.temp(name.as_str(), &shown, text) };
+                // `|&x|`: Blood makes no `Ok(x)` of a view.
+                let copied = self.is_view(text) && matches!(t.kind(), ty::Tuple(_) | ty::Adt(..)) && self.tr.is_copy(t);
+                let made = (part || self.items.contains(text) && !copied) && mode.1.is_not();
+                let value = if copied { self.copy_of(text) } else { text.to_owned() };
+                let name = if made { value } else { self.temp(name.as_str(), &shown, &value) };
                 self.same_function(text, &name);
                 if mode.1.is_not() {
                     self.fixed.insert(name.clone());
@@ -2467,6 +2470,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         self.val(*source)
                     }
                     Unsize if t.boxed_ty().is_some_and(|of| self.tr.is_any(of)) => self.any_box(*source, span),
+                    Unsize if self.tr.is_keeper(t) => self.keeper(*source, span),
                     Unsize if self.tr.is_shared_bytes(t) => self.bytes_object(*source, span),
                     Unsize if !matches!(t.builtin_deref(true).map(|t| *t.kind()), Some(ty::Dynamic(..))) => {
                         if self.tr.adt_is(t, "Box") {

@@ -807,6 +807,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
         let item = match t.kind() {
             ty::Slice(item) | ty::Array(item, _) => Some(*item),
+            ty::Adt(_, args) if self.tr.is_shared_list(t) => args.type_at(0).builtin_index(),
             ty::Adt(_, args) if self.tr.adt_is(t, "Vec") || self.tr.adt_is(t, "Box") && args.type_at(0).is_slice() => {
                 Some(args.type_at(0).builtin_index().filter(|_| self.tr.adt_is(t, "Box")).unwrap_or(args.type_at(0)))
             }
