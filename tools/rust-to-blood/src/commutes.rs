@@ -229,12 +229,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                                 How::Own
                             }
                             "Vec::push" => How::Own,
-                            "Extend::extend"
-                                if self.tr.adt_is(self.et(args[0]).peel_refs(), "Vec")
-                                    && self.tr.adt_is(self.et(args[1]), "Vec") =>
-                            {
-                                How::Own
-                            }
+                            "Extend::extend" if self.tr.adt_is(self.et(args[0]).peel_refs(), "Vec") => How::Own,
                             _ => continue,
                         };
                         // A list ends in the order of the items unless it is the key's own.

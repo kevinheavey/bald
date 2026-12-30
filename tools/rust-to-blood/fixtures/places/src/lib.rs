@@ -159,3 +159,14 @@ fn a_pointer_to_a_closure() {
     let slots = Slots(vec![Some((1, 10)), None, Some((2, 20))]);
     assert_eq!(slots.iter().map(|(k, v)| u32::from(*k) + v).sum::<u32>(), 33);
 }
+
+/// A `Cow` has a copy in Blood.
+fn begins_at(name: &std::borrow::Cow<'_, [u8]>, line: &[u8]) -> usize {
+    name.as_ptr() as usize - line.as_ptr() as usize
+}
+
+#[test]
+fn a_borrowed_cow_lies_in_its_source() {
+    let line = b"ab cd";
+    assert_eq!(begins_at(&std::borrow::Cow::Borrowed(&line[3..]), line), 3);
+}

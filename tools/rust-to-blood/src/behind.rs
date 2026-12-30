@@ -54,9 +54,13 @@ impl<'tcx> Cx<'_, 'tcx> {
         let place = self.settled_place(&place)?;
         let ty::Adt(_, args) = self.et(arg).peel_refs().kind() else { unreachable!() };
         let shown = self.tr.ty(args.type_at(0), span)?;
-        let name = self.temp("inner", &shown, &format!("std.sync.Atomic.load({place}, .Relaxed)"));
+        // An item of a list needs a function, as a view does.
+        let own = !place.contains('[');
+        let load = if own { "std.sync.Atomic.load".to_owned() } else { self.atomic_function("load", &shown)? };
+        let name = self.temp("inner", &shown, &format!("{load}({place}, .Relaxed)"));
         if !self.reading {
-            let back = format!("std.sync.Atomic.store({place}, {name}, .Relaxed)");
+            let store = if own { "std.sync.Atomic.store".to_owned() } else { self.atomic_function("store", &shown)? };
+            let back = format!("{store}({place}, {name}, .Relaxed)");
             self.found_in.insert(back.clone(), vec![place]);
             self.refills.push((self.loops.len(), back));
         }

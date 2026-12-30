@@ -29,7 +29,20 @@ impl<'tcx> Cx<'_, 'tcx> {
         let u8 = self.tr.tcx.types.u8;
         let list = self.tr.adt_is(of, "Vec") && crate::models::generic_first(of) == u8;
         let bytes = list || of.is_str() || matches!(of.kind(), ty::Slice(t) if *t == u8);
-        (bytes && self.calls_std(e, "::as_ptr")).then(|| args[0])
+        (bytes && self.calls_std(e, "::as_ptr") && !self.in_cow(args[0])).then(|| args[0])
+    }
+
+    /// Whether bytes are those of a `Cow`, which always has a copy here.
+    fn in_cow(&self, e: ExprId) -> bool {
+        let e = self.peel(e);
+        self.tr.adt_is(self.et(e).peel_refs(), "Cow")
+            || match &self.thir[e].kind {
+                ExprKind::Borrow { arg, .. }
+                | ExprKind::Deref { arg }
+                | ExprKind::PointerCoercion { source: arg, .. } => self.in_cow(*arg),
+                ExprKind::Call { args, .. } => args.first().is_some_and(|&a| self.in_cow(a)),
+                _ => false,
+            }
     }
 
     /// The variable that owns all that an expression lends.
@@ -96,17 +109,6 @@ impl<'tcx> Cx<'_, 'tcx> {
     pub fn distance(&mut self, part: ExprId, whole: ExprId) -> R<Option<String>> {
         let (Some(part), Some(whole)) = (self.addressed(part), self.addressed(whole)) else { return Ok(None) };
         self.distance_of(&[part, whole]).map(|d| Some(d.0))
-    }
-
-    /// Whether this is what a `Cow` derefs to.
-    fn in_cow(&self, e: ExprId) -> bool {
-        match &self.thir[self.peel(e)].kind {
-            ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } => self.in_cow(*arg),
-            ExprKind::Call { args, .. } => {
-                args.first().is_some_and(|&a| self.tr.cow_of(self.et(a).peel_refs()).is_some())
-            }
-            _ => false,
-        }
     }
 
     /// Between two slices of bytes, and what a third expression gives.

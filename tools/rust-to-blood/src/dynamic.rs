@@ -22,6 +22,10 @@ fn bare(text: &str) -> String {
 /// The parameters and result of a function.
 type Signature<'tcx> = (Vec<Ty<'tcx>>, Ty<'tcx>);
 
+fn is_missing(clo: &Clo<'_>) -> bool {
+    matches!(clo, Clo::Param { name, .. } if name.starts_with(MISSING))
+}
+
 impl<'tcx> Tr<'tcx> {
     /// The parameters and result of a `dyn Fn`, `dyn FnMut` or `dyn FnOnce`.
     pub fn dyn_signature(&self, t: Ty<'tcx>) -> Option<(Vec<Ty<'tcx>>, Ty<'tcx>)> {
@@ -542,18 +546,73 @@ impl<'tcx> Cx<'_, 'tcx> {
         let (Some(old), Some(new)) = (self.function_at(&place), self.function_at(&value)) else {
             return no(span, "assigning a function here");
         };
-        let missing = |clo: &Clo<'tcx>| matches!(clo, Clo::Param { name, .. } if name.starts_with(MISSING));
         let of = place.split('.').next().unwrap_or("").to_owned();
         let given = self.params.iter().any(|(name, t)| *name == of && t.is_ref());
         let fixed = !self.loops.is_empty() || self.is_in_closure() || given || !self.is_path(&place);
-        if fixed || !missing(&old) && !missing(&new) || self.tr.maybe_signature(self.et(lhs)).is_none() {
+        if fixed || !is_missing(&old) && !is_missing(&new) || self.tr.maybe_signature(self.et(lhs)).is_none() {
             return no(span, "assigning a function here");
         }
         self.push(format!("{place} = {value}"));
-        if !missing(&new) {
+        if !is_missing(&new) {
             self.functions.insert(place, new);
         }
         Ok(())
+    }
+
+    /// The type whose functions go with a value: what an `Ok` has.
+    fn payload(&self, t: Ty<'tcx>) -> Ty<'tcx> {
+        match t.kind() {
+            ty::Adt(_, args) if self.tr.adt_is(t, "Result") => args.type_at(0),
+            _ => t,
+        }
+    }
+
+    /// Note the functions of a value that leaves the function `id`, which is written out.
+    pub fn leaves_with(&mut self, id: u32, text: &str) {
+        let Some(t) = self.output().map(|t| self.payload(t)) else { return };
+        if self.tr.function_places(t).is_empty() || text == ".None" || text.starts_with(".Err(") {
+            return;
+        }
+        let inner = [".Ok(", ".Some("].iter().find_map(|v| text.strip_prefix(v)?.strip_suffix(')'));
+        let of = bare(inner.unwrap_or(text));
+        let parts = self.tr.function_places(t).into_iter();
+        let found = parts.map(|(part, _)| Some((part.clone(), self.function_at(&format!("{of}{part}"))?))).collect();
+        self.ways_out.entry(id).or_default().push(found);
+    }
+
+    /// The variable for what the function `id` gives, if each way out has the same functions or none.
+    pub fn left_with(&mut self, id: u32, text: &str, output: Ty<'tcx>, span: Span) -> R<Option<String>> {
+        let Some(ways) = self.ways_out.remove(&id) else { return Ok(None) };
+        let Some(ways) = ways.into_iter().collect::<Option<Vec<_>>>() else { return Ok(None) };
+        let mut known: BTreeMap<String, Clo<'tcx>> = BTreeMap::new();
+        for (part, clo) in ways.into_iter().flatten() {
+            let Clo::Param { name, .. } = &clo else {
+                // It may use what is gone by now.
+                return Ok(None);
+            };
+            match known.get(&part) {
+                Some(Clo::Param { name: old, .. }) if old == name || is_missing(&clo) => {}
+                Some(old) if !is_missing(old) => return Ok(None),
+                _ => _ = known.insert(part, clo),
+            }
+        }
+        let shown = self.tr.ty(output, span)?;
+        let name = self.temp("left", &shown, text);
+        for (part, clo) in known {
+            self.functions.insert(format!("{name}{part}"), clo);
+        }
+        Ok(Some(self.passed(&name, output)))
+    }
+
+    /// What `unwrap` or `?` gives, in a variable that has the functions of `subject`.
+    pub fn with_functions(&mut self, subject: &str, text: String, t: Ty<'tcx>, span: Span) -> R<String> {
+        if self.tr.function_places(t).is_empty() || self.tr.is_function_ref(t) {
+            return Ok(text);
+        }
+        let shown = self.tr.ty(t, span)?;
+        let name = self.temp("asked", &shown, &text);
+        self.same_function(subject, &name);
+        Ok(if self.tr.is_copy(t) { name } else { self.passed(&name, t) })
     }
 
     /// `cond.then_some(f)` for a `&dyn Fn`.

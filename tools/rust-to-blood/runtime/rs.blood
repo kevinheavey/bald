@@ -3562,6 +3562,38 @@ pub fn splice<T: std.Copy>(mut v: Vec<T>, low: u64, high: u64, new: [T]) {
     extend(mut v, tail)
 }
 
+/// `splice` of values that move.
+pub fn splice_moved<T>(mut v: Vec<T>, low: u64, high: u64, move new: Vec<T>) {
+    let _ = drain(mut v, low, high)
+    let tail = drain(mut v, low, v.len())
+    for x in move new { v.push(move x) }
+    for x in move tail { v.push(move x) }
+}
+
+/// `str::replace` of chars that pass a test.
+pub fn replace_chars(s: str, cut: u32 -> bool, to: str) -> str {
+    let out: str = ""
+    let from: u64 = 0
+    let at: u64 = 0
+    while at < s.len() {
+        let c = std.text.scalar_at(s, at)
+        let next = at + char_len(c)
+        if cut(c) {
+            std.text.push(mut out, s[from..at])
+            std.text.push(mut out, to)
+            from = next
+        }
+        at = next
+    }
+    std.text.push(mut out, s[from..s.len()])
+    out
+}
+
+/// `char::is_ascii_whitespace`
+pub fn is_ascii_space(c: u32) -> bool {
+    c == 32 || c == 9 || c == 10 || c == 12 || c == 13
+}
+
 /// First and last chars above 127 that `Debug` escapes, printed by Rust 1.100.0.
 const ESCAPED: [u32; 1826] = [
     128, 160, 173, 173, 768, 879, 888, 889, 896, 899, 907, 907, 909, 909, 930, 930, 1155, 1161, 1328, 1328, 1367,
@@ -4949,6 +4981,14 @@ pub fn total_cmp(a: f64, b: f64) -> Ordering {
     let y: i64 = std.f64.to_bits(b).to_i64()
     if x < 0 { x = x ^ std.i64.MAX }
     if y < 0 { y = y ^ std.i64.MAX }
+    if x < y { .Less } else if x > y { .Greater } else { .Equal }
+}
+
+pub fn total_cmp_f32(a: f32, b: f32) -> Ordering {
+    let x: i32 = std.f32.to_bits(a).to_i32()
+    let y: i32 = std.f32.to_bits(b).to_i32()
+    if x < 0 { x = x ^ std.i32.MAX }
+    if y < 0 { y = y ^ std.i32.MAX }
     if x < y { .Less } else if x > y { .Greater } else { .Equal }
 }
 

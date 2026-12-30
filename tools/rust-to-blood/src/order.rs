@@ -306,7 +306,7 @@ impl<'w, 'tcx> Visitor<'w, 'tcx> for Walk<'w, '_, 'tcx> {
     }
 }
 
-fn holds_mut(t: Ty<'_>) -> bool {
+pub fn holds_mut(t: Ty<'_>) -> bool {
     t.walk().filter_map(|a| a.as_type()).any(|t| t.ref_mutability() == Some(ty::Mutability::Mut))
 }
 
