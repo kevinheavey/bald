@@ -25,7 +25,7 @@ private theorem subtracted {a b : Std.U64} {o : Option Std.U64} (h : lift (U64.c
   simp at this
   omega
 
-private theorem left_ {T : Type} {c : Str} {o : Option T} {r} (h : core.option.Option.Insts.AnyhowContextTNever.context (core.fmt.DisplayShared Str.Insts.CoreFmtDisplay) o c = ok r) :
+theorem left_ {T : Type} {c : Str} {o : Option T} {r} (h : core.option.Option.Insts.AnyhowContextTNever.context (core.fmt.DisplayShared Str.Insts.CoreFmtDisplay) o c = ok r) :
     ∀ v, r = .Ok v → o = some v := by
   rintro v rfl
   unfold core.option.Option.Insts.AnyhowContextTNever.context at h

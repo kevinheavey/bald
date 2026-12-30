@@ -125,6 +125,8 @@ FieldInput	pe-image-relocations	src/relocations.rs	image_base: opts.image_base,	
 FieldAim	pe-image-relocations	src/relocations.rs	absolute && !plan.gnu_section_relative	absolute && plan.gnu_section_relative	some (5, true)	some (5, false)	FieldWrite	aim_is
 StepMemo	pe-image-relocations	src/relocations.rs	memo.insert((reloc.symbol.get(), reloc.rtype), at)	memo.insert((reloc.symbol.get(), 0), at)	some [some 0, none]	some [none, some 0]	FieldSteps	section_did
 FieldApplied	pe-image-relocations	src/relocations.rs	reloc, rva: site_rva }	reloc, rva: self.job.rva }	some [8192]	some [0]	FieldSteps	section_did
+HomeTemplate	pe-image-relocations	pe-relocation-routing:src/lib.rs	is_some_and(|offset| offset < tls.size)	is_some_and(|offset| offset > tls.size)	some (some 8, some 1)	some (some 2056, some 1)	FieldHome	section_home
+HomeNumber	pe-image-relocations	pe-relocation-routing:src/lib.rs	(number != 0).then_some(number)	(number == 0).then_some(number)	some (some 8, some 1)	some (some 8, none)	FieldHome	section_home
 ExtendedClear	pe-write-types	src/characteristics.rs	self.0 &= !(flag as u32);	self.0 ^= flag as u32;	some 128	some 132	ExtendedBits	set_exact
 ExtendedBase	pe-write-types	src/characteristics.rs	self.0 | u32::from(cet_compat)	self.0 | u32::from(!cet_compat)	some 130	some 131	ExtendedBits	encoded_exact
 ExtendedPadding	pe-write-types	src/characteristics.rs	bytes >= 6	bytes >= 5	some [false, true]	some [true, true]	ExtendedBits	padding_exact

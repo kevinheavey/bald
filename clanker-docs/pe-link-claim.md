@@ -571,7 +571,8 @@ has this search (`Finds`), what each row must mean (`Tables.Fits`), and that it 
 
 - Bald's record of the relocation is the claim's (`Fixup`): type, offset and no addend. Its symbol gets a plan, which is for what the symbol means (`meant` in
   [FieldMeant](../verification/aeneas/FieldMeant.lean), from `target_right` above).
-- For the types that depend on an output section, `target_section` gives the section of the claim. SECTION and SECREL to a number have a rule of their own under the name `ld`, and are left out there.
+- For the types that depend on an output section, `target_section` gives the section of the claim, with offsets that count from the thread-local template where the target is in it
+  (`sections_right` in [FieldHome](../verification/aeneas/FieldHome.lean)). It takes from the layout that the file has each section where Bald has it, under its number (`Laid`). SECTION and SECREL to a number have a rule of their own under the name `ld`, and are left out there.
 - The program is for x64 or i386, since ARM64 has thunks for branches that are too far (`unrouted` in [FieldRouted](../verification/aeneas/FieldRouted.lean)).
 - MinGW's startup code corrects no narrow field. Any other error of the writer stays one (`refused_no` in [FieldRefused](../verification/aeneas/FieldRefused.lean)).
 - A call that Bald takes for one that never runs is one.

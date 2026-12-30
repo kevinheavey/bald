@@ -3930,7 +3930,7 @@ Stage `Contents` of [the PE claim](pe-link-claim.md#contents). [The table of str
 **Next:**
 
 1. What `ready_of` assumes of a real link: that Bald's record of each relocation and symbol is the claim's.
-2. That `target_section` gives the claim's section for SECREL and thread-local variables, and the narrow fields that MinGW's startup code corrects.
+2. The narrow fields that MinGW's startup code corrects, and SECTION and SECREL to a number under the name `ld`.
 3. Stubs for ARM64 branches that are too far, and pointers that the linker makes.
 4. `Landed`: each section is written at its place in the file, and nothing changes it later.
 
