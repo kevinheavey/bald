@@ -3548,6 +3548,20 @@ pub fn next_byte2(mut at: u64, b: [u8], x: u8, y: u8) -> Option<u64> {
     .Some(found)
 }
 
+pub fn nul_len(b: [u8]) -> u64 {
+    match std.bytes.find_byte_opt(b, 0) {
+        .Some(at) => at
+        .None => b.len()
+    }
+}
+
+/// The name at `at` in a string table. Outside of it there is none.
+pub fn c_str(names: [u8], at: u32) -> [u8] {
+    if at.to_u64() >= names.len() { return [] }
+    let rest = names[at.to_u64()..]
+    rest[0..nul_len(rest)]
+}
+
 /// A `CStr` is its bytes without the NUL.
 pub fn until_nul(b: [u8]) -> Result<[u8], FromBytesUntilNulError> {
     match std.bytes.find_byte_opt(b, 0) {
