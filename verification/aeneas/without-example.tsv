@@ -551,9 +551,6 @@ elf	resolve-shard-state	ShardLists	bald_resolve_shard_state.candidates_exact	148
 elf	resolve-shards	FirstPass	bald_resolve_shards.enter_reads	148
 elf	resolve-shards	FirstPass	bald_resolve_shards.identity_reads	148
 elf	resolve-shards	NamesOccur	bald_resolve_walk.occurs	148
-elf	resolve-walk	BindDefinition	bald_resolve_walk.Together.definition	144
-elf	resolve-walk	BindVisits	bald_resolve_walk.Files.plain	144
-elf	resolve-walk	BindVisits	bald_resolve_walk.Files.winners	144
 elf	resolve-walk	WalkVisible	bald_resolve_walk.region_visible	131
 elf	script-gc-roots	DriverAliasState	bald_script_gc_roots.DriverAliasState.ordinary_section	driver
 elf	script-number	ScriptNumbers	ScriptNumbers.gnu_dollar	145

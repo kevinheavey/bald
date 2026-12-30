@@ -937,6 +937,24 @@ include = ["bald_resolve_extract_queue::QueueEntry", "bald_resolve_extract_queue
 cases = "ShadowHidesCases"
 modules = { Straight = [], ShadowHides = ["hides_exact"], ShadowHidesCases = [], ShadowHidesExample = ["hidden_first"] }
 
+# The names that files behind an archive define: the first file with each, and the libraries that GNU ld may leave out.
+[resolve-extract-seeds]
+arbitrary = true
+roots = ["crate::shadows::dso_shadows"]
+include = ["bald_resolve_extract_shadows::DsoShadows", "bald_resolve_extract_shadows::ConditionalProvider", "bald_resolve_extract_shadows::_::conditional", "bald_resolve_extract_shadows::_::default", "bald_resolve_extract_seed_inputs::FileSeed", "bald_resolve_extract_seed_inputs::DefinitionSeed", "bald_resolve_extract_queue::QueueEntry", "bald_resolve_lazy_table::EntryRef", "bald_resolve_lazy_table::_::key", "bald_resolve_lazy_providers::MemberIndex", "bald_resolve_lazy_providers::_::index", "bald_resolve_lazy_buffers::NameOrdinal", "bald_resolve_lazy_buffers::_::key", "bald_resolve_scan_order::ScanOrder", "bald_resolve_scan_order::_::is_lld"]
+cases = "SeedShadowsCases"
+modules = { Straight = [], PartialLoop = [], LoopRounds = [], SeedShadows = ["shadows_exact"], SeedShadowsCases = [], Evaluate = [], SeedShadowsExample = [] }
+
+[resolve-extract-seeds.models]
+"core.ops.range.Range.Insts.CoreDefaultDefault.default" = "do let a ← defaultDefaultInst.default; let b ← defaultDefaultInst.default; ok ⟨a, b⟩"
+"core.option.Option.get_or_insert_with" = "fun o f => match o with | some x => ok (x, some) | none => do let x ← opsfunctionFnOnceFTupleTInst.call_once f (); ok (x, some)"
+"std.collections.hash.map.HashMap.reserve" = "fun m _ => ok m"
+"std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+"std.collections.hash.set.HashSetTSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+"std.collections.hash.set.HashSet.is_empty" = "fun s => ok s.keys.isEmpty"
+"std.collections.hash.map.Entry.or_insert_with" = "fun e f => match e with | .Vacant e => do let v ← coreopsfunctionFnOnceFTupleVInst.call_once f (); ok (v, fun v => .Occupied ⟨(e.key, v) :: e.entries, 0⟩) | .Occupied e => match e.entries[e.place]? with | none => fail .panic | some (k, v) => ok (v, fun v => .Occupied ⟨e.entries.set e.place (k, v), e.place⟩)"
+"std.collections.hash.set.HashSet.Insts.CoreIterTraitsCollectExtend.extend" = "fun s i => do let i ← coreitertraitscollectIntoIteratorInst.into_iter i; loop (fun (i, s) => do let (o, i) ← coreitertraitscollectIntoIteratorInst.iteratorInst.next i; match o with | none => ok (.done s) | some x => do let (_, s) ← std.collections.hash.set.HashSet.insert corecmpEqInst s x; ok (.cont (i, s))) (i, s)"
+
 # Who defines each archive name. hashbrown finds an entry that the comparison accepts, and no rule says where it puts one.
 [resolve-lazy-shard]
 arbitrary = true
@@ -1593,7 +1611,7 @@ include = ["bald_input_types::_", "bald_input_origin::Origin", "bald_input_origi
 types = ["bald_global_name.ShortBytes", "bald_input_decompress.sections.Overrides", "bald_input_facts.section_sizes.SectionSizes", "bald_input_facts.symbol_features.SymbolFeatures", "bald_input_relocations.lazy.LazyRelocations", "bald_input_relocations.RelaTables", "bald_input_storage.LinkStorage", "bald_section_class.SectionClass", "bald_section_class.features.NameFlags", "bald_section_class.features.SectionFeatures"]
 functions = ["bald_section_class.features.SectionFeatures.has_excluded", "bald_global_name.ShortBytes.new"]
 cases = "SymbolStepCases"
-modules = { Straight = [], SymbolStep = ["step_exact"], SymbolWalk = ["settled"], SymbolWinner = ["winner_exact"], SymbolWanted = ["symbol_needs"], ShardWalk = ["walk_exact", "walk_named"], PartialLoop = [], FirstWrites = ["new_fits", "get_exact", "finish_exact"], ShardTable = ["number_exact", "name_exact", "excludes_exact", "table_lawful", "region_exact"], ShardWinner = ["shard_exact"], WalkKinds = ["walk_kinds", "walk_own"], BindRows = ["FileByFile.lists", "SameName.lists", "SameName.has", "SameName.exact"], BindObjects = ["OneObject.same", "Objects.winner"], BindVisits = ["Occurs.visits", "Files.winners", "Files.plain"], BindDefinition = ["Together.definition"], WalkVisible = ["merged_exact", "visible_exact", "walk_visible", "region_visible"], WalkNoted = ["noted_exact"], SymbolStepCases = [], WasmRun = [], RunForward = [], WalkVisibleExample = ["hidden", "region_hidden"], WalkNotedExample = ["both"], SystemWinner = ["system_exact"], SystemNames = ["SameFiles.same", "system_names"], SystemObjects = ["ReadBoth.same", "ReadAll.files", "ReadAll.winners"], SystemNamesExample = ["agrees"], ReadsCheck = ["reads"], SharedObjects = ["both_read"], SystemObjectsExample = ["agrees_files"], WalkShardExample = [] }
+modules = { Straight = [], SymbolStep = ["step_exact"], SymbolWalk = ["settled"], SymbolWinner = ["winner_exact"], SymbolWanted = ["symbol_needs"], ShardWalk = ["walk_exact", "walk_named"], PartialLoop = [], FirstWrites = ["new_fits", "get_exact", "finish_exact"], ShardTable = ["number_exact", "name_exact", "excludes_exact", "table_lawful", "region_exact"], ShardWinner = ["shard_exact"], WalkKinds = ["walk_kinds", "walk_own"], BindRows = ["FileByFile.lists", "SameName.lists", "SameName.has", "SameName.exact"], BindObjects = ["OneObject.same", "Objects.winner"], BindVisits = ["Occurs.visits", "Files.winners", "Files.plain"], BindDefinition = ["Together.definition"], WalkVisible = ["merged_exact", "visible_exact", "walk_visible", "region_visible"], WalkNoted = ["noted_exact"], SymbolStepCases = [], WasmRun = [], RunForward = [], WalkVisibleExample = ["hidden", "region_hidden"], WalkNotedExample = ["both"], SystemWinner = ["system_exact"], SystemNames = ["SameFiles.same", "system_names"], SystemObjects = ["ReadBoth.same", "ReadAll.files", "ReadAll.winners"], SystemNamesExample = ["agrees"], ReadsCheck = ["reads"], SharedObjects = ["both_read"], SystemObjectsExample = ["agrees_files"], WalkShardExample = [], Evaluate = [], BindExample = [] }
 
 # A slot of a symbol says what it holds before the walk, and in which number the walk turns that. Reading memory that
 # nothing wrote fails.
