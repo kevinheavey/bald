@@ -47,11 +47,67 @@ structure Tables (job : bald_output_apply_types.Job) (obj : bald_input_types.Obj
   dtp : ∃ x, bald_output_apply_routing.tls.DtpRelocations.new layout.arch = ok x
   tombstone : ∃ x, bald_output_apply_routing.discarded.tombstone obj job.section.section layout.dead_reloc layout.lld = ok x
 
-theorem new_settled (M : Bool) (job : bald_output_apply_types.Job) (obj : bald_input_types.ObjectFile) (resolution : bald_resolve_types.Resolution (σ := σ))
+/-- The state of a section of any output without deleted bytes, in GNU mode. -/
+structure Whole (S : Section (σ := σ)) : Prop where
+  gnu : S.layout.lld = false
+  whole : bald_layout_placement.Deletions.is_empty S.layout.deletions = ok true
+  routes : S.branch_routes = none
+  tls : S.tls_offsets = false
+  live : S.debug = none
+  kept : S.deletions = none
+  flip : S.jump_flip = none
+  guard : S.values.val.length = S.symbol_flags.val.length
+
+/-- The same for an executable: static or not, and at a fixed place or not. -/
+structure Steady (S : Section (σ := σ)) : Prop extends Whole S where
+  shared : S.layout.shared = false
+  preempted : S.shared_dyn = none
+
+/-- What the tables say for any output in GNU mode, if the section keeps its bytes. -/
+structure Laid (job : bald_output_apply_types.Job) (obj : bald_input_types.ObjectFile) (layout : bald_output_apply_types.RelocationLayout (σ := σ))
+    (values : Slice bald_input_types.SymbolValue) (flags : Slice Std.U8) : Prop where
+  gnu : layout.lld = false
+  routes : layout.branch_routes = none
+  whole : bald_layout_placement.Deletions.is_empty layout.deletions = ok true
+  kept : bald_layout_placement.Deletions.section layout.deletions job.section = ok none
+  flip : std.collections.hash.map.HashMap.get (core.borrow.Borrow.Blanket bald_input_types.InputSectionId)
+    bald_input_types.InputSectionId.Insts.CoreCmpEq layout.x86_jump_flips job.section = ok none
+  header : (UScalar.cast .Usize job.section.section : Std.Usize).val < obj.sections.val.length
+  has_values : layout.values.val[(UScalar.cast .Usize job.section.file : Std.Usize).val]? = some values
+  has_flags : layout.symbol_flags.val[(UScalar.cast .Usize job.section.file : Std.Usize).val]? = some flags
+  guard : values.val.length ≤ flags.val.length
+  folded : ∃ b, bald_folded_sections.FoldedSections.is_empty layout.icf_folded = ok b
+  dtp : ∃ x, bald_output_apply_routing.tls.DtpRelocations.new layout.arch = ok x
+  tombstone : ∃ x, bald_output_apply_routing.discarded.tombstone obj job.section.section layout.dead_reloc layout.lld = ok x
+
+omit [ForeignCalls σ] in
+theorem Tables.laid [ForeignCalls σ] {job : bald_output_apply_types.Job} {obj : bald_input_types.ObjectFile} {layout : bald_output_apply_types.RelocationLayout (σ := σ)}
+    {values : Slice bald_input_types.SymbolValue} {flags : Slice Std.U8} (t : Tables job obj layout values flags) : Laid job obj layout values flags :=
+  ⟨t.gnu,t.routes,t.whole,t.kept,t.flip,t.header,t.has_values,t.has_flags,t.guard,t.folded,t.dtp,t.tombstone⟩
+
+/-- The layout for the loader, which `Section::new` only keeps for a shared library. -/
+def replaceable (layout : bald_output_apply_types.RelocationLayout (σ := σ)) : Option (bald_output_apply_types.DynamicLayout (σ := σ)) := layout.dynamic.filter (·.shared)
+
+/-- What `Section::new` keeps of its arguments, next to `Whole`. -/
+structure Made (S : Section (σ := σ)) (job : bald_output_apply_types.Job) (obj : bald_input_types.ObjectFile) (resolution : bald_resolve_types.Resolution (σ := σ))
+    (layout : bald_output_apply_types.RelocationLayout (σ := σ)) (src : Slice Std.U8) (base : Std.Usize) (values : Slice bald_input_types.SymbolValue) (flags : Slice Std.U8) : Prop where
+  preempted : S.shared_dyn = replaceable layout
+  /-- Only code of a file with a loader calls absent functions through the PLT. -/
+  weak : S.weak_calls = true → layout.dynamic ≠ none
+  same_job : S.job = job
+  same_obj : S.obj = obj
+  same_resolution : S.resolution = resolution
+  same_layout : S.layout = layout
+  same_src : S.src = src
+  same_base : S.base = base
+  same_values : S.values = values
+  same_flags : S.symbol_flags.val = flags.val.take values.val.length
+
+/-- **What `Section::new` makes of the tables**, for a section of any output. -/
+theorem new_whole (M : Bool) (job : bald_output_apply_types.Job) (obj : bald_input_types.ObjectFile) (resolution : bald_resolve_types.Resolution (σ := σ))
     (layout : bald_output_apply_types.RelocationLayout (σ := σ)) (src : Slice Std.U8) (base : Std.Usize)
-    {values : Slice bald_input_types.SymbolValue} {flags : Slice Std.U8} (t : Tables job obj layout values flags) :
-    ∃ S, Section.new M false job obj resolution layout src base = ok S ∧ Settled S ∧ S.job = job ∧ S.layout = layout ∧ S.base = base ∧
-      S.values = values ∧ S.symbol_flags.val = flags.val.take values.val.length := by
+    {values : Slice bald_input_types.SymbolValue} {flags : Slice Std.U8} (t : Laid job obj layout values flags) :
+    ∃ S, Section.new M false job obj resolution layout src base = ok S ∧ Whole S ∧ Made S job obj resolution layout src base values flags := by
   have look {α : Type} (x : Slice α) (i : Std.Usize) {v : α} (h : x.val[i.val]? = some v) : Slice.index_usize x i = ok v := by
     have : x[i]? = some v := h
     simp only [Slice.index_usize, this]
@@ -60,6 +116,7 @@ theorem new_settled (M : Bool) (job : bald_output_apply_types.Job) (obj : bald_i
   have b : Slice.index_usize layout.values (UScalar.cast .Usize job.section.file) = ok values := look _ _ t.has_values
   have c : Slice.index_usize layout.symbol_flags (UScalar.cast .Usize job.section.file) = ok flags := look _ _ t.has_flags
   have alloc : bald_elf_types.SHF_ALLOC = ok 2#u64 := by unfold bald_elf_types.SHF_ALLOC; rfl
+  have exec : bald_elf_types.SHF_EXECINSTR = ok 4#u64 := by unfold bald_elf_types.SHF_EXECINSTR; rfl
   have cut : ∃ f : Slice Std.U8, core.slice.index.Slice.index (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8) flags { «end» := Slice.len values } = ok f ∧
       f.val = flags.val.take values.val.length := by
     have within : Slice.len values ≤ flags.length := t.guard
@@ -69,10 +126,12 @@ theorem new_settled (M : Bool) (job : bald_output_apply_types.Job) (obj : bald_i
   obtain ⟨e, folded⟩ := t.folded
   obtain ⟨g, dtp⟩ := t.dtp
   obtain ⟨h, tomb⟩ := t.tombstone
-  have dynamic : find_dynamic layout = ok none := by
-    simp only [find_dynamic, t.alone, core.option.Option.as_ref, core.option.Try.branch, core.option.FromResidual.from_residual, bind_ok, bind_tc_ok]
+  have dynamic : find_dynamic layout = ok (replaceable layout) := by
+    unfold find_dynamic replaceable
+    cases layout.dynamic with
+    | none => simp only [core.option.Option.as_ref, core.option.Try.branch, core.option.FromResidual.from_residual, bind_ok, bind_tc_ok, Option.filter_none]
+    | some d => cases on_ : d.shared <;> simp [core.option.Option.as_ref, core.option.Try.branch, on_, Option.filter]
   have routes (x : Std.U64) : find_routes layout x = ok none := by
-    have exec : bald_elf_types.SHF_EXECINSTR = ok 4#u64 := by unfold bald_elf_types.SHF_EXECINSTR; rfl
     simp only [find_routes, exec, lift, t.routes, core.option.Try.branch, core.option.FromResidual.from_residual, bind_ok, bind_tc_ok, ite_self]
   have dead (x : Bool) : ∃ y, find_tombstone job obj layout x = ok y := by
     cases x with
@@ -81,22 +140,55 @@ theorem new_settled (M : Bool) (job : bald_output_apply_types.Job) (obj : bald_i
       cases h <;> exact ⟨_, by simp only [find_tombstone, bald_input_types.InputSectionId.impl.section, tomb, lift, core.option.Try.branch,
         core.option.FromResidual.from_residual, bind_ok, bind_tc_ok, ite_true]; rfl⟩
   obtain ⟨y, dead⟩ := dead ((obj.sections.val[(UScalar.cast .Usize job.section.section : Std.Usize).val]'t.header).sh_flags &&& 2#u64 = 0#u64)
-  have some_ (α : Type) : core.option.Option.is_some (none : Option α) = false := rfl
   have none_ (α : Type) : core.option.Option.is_none (none : Option α) = true := rfl
-  have made : ∃ S, Section.new M false job obj resolution layout src base = ok S ∧ S.shared_dyn = none ∧ S.branch_routes = none ∧ S.weak_calls = false ∧
-      S.tls_offsets = false ∧ S.debug = none ∧ S.deletions = none ∧ S.jump_flip = none ∧ S.job = job ∧ S.layout = layout ∧ S.base = base ∧
-      S.values = values ∧ S.symbol_flags = f := by
-    refine ⟨?S, ?_, ?_⟩
-    rotate_left 1
-    · simp only [Section.new, bald_input_types.InputSectionId.impl.file, bald_input_types.InputSectionId.impl.section, bald_input_types.FileId.index,
-        bald_input_types.SectionId.index, a, b, c, alloc, t.kept, t.flip, t.alone, some_, cut, dynamic, routes, dead, find_debug, dtp,
-        find_edit, untouched, none_, t.whole, folded, lift, bind_ok, bind_tc_ok, ite_true, ite_false, Bool.false_eq_true, Bool.false_and]
-      rfl
-    · simp only [and_self]
-  obtain ⟨S, new, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12⟩ := made
-  refine ⟨S, new, ⟨by rw [h9, t.shared], by rw [h9, t.pie], by rw [h9, t.gnu], by rw [h9, t.unapplied], by rw [h9, t.whole], h1, h2, h3, h4, h5, h6, h7, ?_⟩,
-    h8, h9, h10, h11, by rw [h12, is]⟩
-  rw [h11, h12, is, List.length_take, Nat.min_eq_left t.guard]
+  have made : ∃ S, Section.new M false job obj resolution layout src base = ok S ∧ S.shared_dyn = replaceable layout ∧ S.branch_routes = none ∧
+      (S.weak_calls = true → layout.dynamic ≠ none) ∧ S.tls_offsets = false ∧ S.debug = none ∧ S.deletions = none ∧ S.jump_flip = none ∧ S.job = job ∧ S.obj = obj ∧
+      S.resolution = resolution ∧ S.layout = layout ∧ S.src = src ∧ S.base = base ∧ S.values = values ∧ S.symbol_flags = f := by
+    cases loader : layout.dynamic with
+    | none =>
+      have some_ : core.option.Option.is_some layout.dynamic = false := by rw [loader]; rfl
+      refine ⟨?S, ?_, ?_⟩
+      rotate_left 1
+      · simp only [Section.new, bald_input_types.InputSectionId.impl.file, bald_input_types.InputSectionId.impl.section, bald_input_types.FileId.index,
+          bald_input_types.SectionId.index, a, b, c, alloc, t.kept, t.flip, some_, cut, dynamic, routes, dead, find_debug, dtp,
+          find_edit, untouched, none_, t.whole, folded, lift, bind_ok, bind_tc_ok, ite_true, ite_false, Bool.false_eq_true, Bool.false_and]
+        rfl
+      · simp only [and_self, false_implies, Bool.false_eq_true]
+    | some d =>
+      have some_ : core.option.Option.is_some layout.dynamic = true := by rw [loader]; rfl
+      refine ⟨?T, ?_, ?_⟩
+      rotate_left 1
+      · simp only [Section.new, bald_input_types.InputSectionId.impl.file, bald_input_types.InputSectionId.impl.section, bald_input_types.FileId.index,
+          bald_input_types.SectionId.index, a, b, c, alloc, exec, t.kept, t.flip, some_, cut, dynamic, routes, dead, find_debug, dtp,
+          find_edit, untouched, none_, t.whole, folded, lift, bind_ok, bind_tc_ok, ite_true, ite_false, Bool.false_eq_true, Bool.false_and]
+        rfl
+      · simp only [and_self, ne_eq, reduceCtorEq, not_false_eq_true, implies_true]
+  obtain ⟨S, new, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15⟩ := made
+  refine ⟨S, new, ⟨by rw [h11, t.gnu], by rw [h11, t.whole], h2, h4, h5, h6, h7, ?_⟩, ⟨h1, h3, h8, h9, h10, h11, h12, h13, h14, by rw [h15, is]⟩⟩
+  rw [h14, h15, is, List.length_take, Nat.min_eq_left t.guard]
+
+#print axioms new_whole
+
+/-- For a program: static or not, and at a fixed place or not. -/
+theorem Made.steady {S : Section (σ := σ)} {job : bald_output_apply_types.Job} {obj : bald_input_types.ObjectFile} {resolution : bald_resolve_types.Resolution (σ := σ)}
+    {layout : bald_output_apply_types.RelocationLayout (σ := σ)} {src : Slice Std.U8} {base : Std.Usize} {values : Slice bald_input_types.SymbolValue} {flags : Slice Std.U8}
+    (h : Made S job obj resolution layout src base values flags) (whole : Whole S) (shared : layout.shared = false) (program : ∀ d, layout.dynamic = some d → d.shared = false) : Steady S := by
+  refine ⟨whole, by rw [h.same_layout, shared], h.preempted.trans ?_⟩
+  unfold replaceable
+  cases loader : layout.dynamic with
+  | none => rfl
+  | some d => simp [program d loader]
+
+theorem new_settled (M : Bool) (job : bald_output_apply_types.Job) (obj : bald_input_types.ObjectFile) (resolution : bald_resolve_types.Resolution (σ := σ))
+    (layout : bald_output_apply_types.RelocationLayout (σ := σ)) (src : Slice Std.U8) (base : Std.Usize)
+    {values : Slice bald_input_types.SymbolValue} {flags : Slice Std.U8} (t : Tables job obj layout values flags) :
+    ∃ S, Section.new M false job obj resolution layout src base = ok S ∧ Settled S ∧ S.job = job ∧ S.layout = layout ∧ S.base = base ∧
+      S.values = values ∧ S.symbol_flags.val = flags.val.take values.val.length := by
+  obtain ⟨S, new, w, h⟩ := new_whole M job obj resolution layout src base t.laid
+  have weak : S.weak_calls = false := Bool.eq_false_iff.mpr fun on_ => h.weak on_ t.alone
+  exact ⟨S, new, ⟨by rw [h.same_layout, t.shared], by rw [h.same_layout, t.pie], w.gnu, by rw [h.same_layout, t.unapplied], w.whole,
+    h.preempted.trans (by unfold replaceable; rw [t.alone]; rfl), w.routes, weak, w.tls, w.live, w.kept, w.flip, w.guard⟩,
+    h.same_job, h.same_layout, h.same_base, h.same_values, h.same_flags⟩
 
 #print axioms new_settled
 
@@ -119,22 +211,6 @@ theorem named_symbol {S : Section (σ := σ)} (r : bald_elf_abi.Rela) (t n : Std
     rw [UScalar.cast_val_eq, number]; exact Nat.mod_eq_of_lt n.hBounds
   refine ⟨⟨S.job.section.file, n⟩, S.job.section.file, n, rfl, ?_, rfl⟩
   simp only [input, bald_input_types.SymbolId.from_usize_unchecked, lift, massert, small, back, bind_ok, bind_tc_ok, ite_true]
-
-/-- The state of a section of any output without deleted bytes, in GNU mode. -/
-structure Whole (S : Section (σ := σ)) : Prop where
-  gnu : S.layout.lld = false
-  whole : bald_layout_placement.Deletions.is_empty S.layout.deletions = ok true
-  routes : S.branch_routes = none
-  tls : S.tls_offsets = false
-  live : S.debug = none
-  kept : S.deletions = none
-  flip : S.jump_flip = none
-  guard : S.values.val.length = S.symbol_flags.val.length
-
-/-- The same for an executable: static or not, and at a fixed place or not. -/
-structure Steady (S : Section (σ := σ)) : Prop extends Whole S where
-  shared : S.layout.shared = false
-  preempted : S.shared_dyn = none
 
 theorem Settled.steady {S : Section (σ := σ)} (h : Settled S) : Steady S := ⟨⟨h.gnu,h.whole,h.routes,h.tls,h.live,h.kept,h.flip,h.guard⟩,h.shared,h.preempted⟩
 

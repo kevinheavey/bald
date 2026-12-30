@@ -740,7 +740,7 @@ direct (`Direct`), uses that keep their word (`Kept`), and words for the loader 
 [WholeThreads](../verification/aeneas/WholeThreads.lean) has the accesses to thread-local variables: loads of an offset (`Offset`), general and local dynamic with the calls behind them (`General`,
 `Block`), offsets in the block (`Within`), descriptors with their calls (`Descriptor`, `Through`), and the same by a word of the GOT for variables of libraries (`Loaded`, `GeneralLoaded`, `DescriptorLoaded`).
 [LibraryKinds](../verification/aeneas/LibraryKinds.lean) has what a shared library adds: calls of a function that another file could replace (`Sent`), distances to its own symbols (`Far`), and accesses to
-thread-local variables that stay and ask the loader (`Asks`, `Asked`).
+thread-local variables that stay and ask the loader (`Asks`, `Asked`). A symbol that nobody replaces is `Own`, for example each local one (`own_local`), and also gives merged constants their distances (`Own.finds`).
 The examples together have each kind: [StaticExample](../verification/aeneas/StaticExample.lean), [KindsExample](../verification/aeneas/KindsExample.lean),
 [ThreadsExample](../verification/aeneas/ThreadsExample.lean), [StaysExample](../verification/aeneas/StaysExample.lean), [MovedExample](../verification/aeneas/MovedExample.lean) for a file that the loader can
 move, [BorrowedExample](../verification/aeneas/BorrowedExample.lean) for a program that uses a library, and [SharedExample](../verification/aeneas/SharedExample.lean) for a library. Bald's table has zero both for a missing symbol and for one of a library without a call, so the layout only has to have
@@ -748,9 +748,21 @@ symbols whose address a field needs. An access to a thread-local variable can't 
 [WholeMerged](../verification/aeneas/WholeMerged.lean) has fields for merged constants and strings (`Fragment`), where the symbol and the addend together name a piece and Bald writes its address
 ([MergedExample](../verification/aeneas/MergedExample.lean)).
 
+**The state of a section.** `new_whole` in [ApplyImage](../verification/aeneas/ApplyImage.lean) proves what `Section::new` makes of the tables, for each kind of output in GNU mode, unless the section loses
+bytes or branches lead past other jumps (`--branch-to-branch`). In SharedExample the state is exactly the one that Bald makes (`made`).
+
 **Values that don't fit.** By `program_decided` in [WholeStops](../verification/aeneas/WholeStops.lean), a link either stops with an error or has everything that `program_section` gives. So it is no
 assumption that values fit: [SectionRefuse](../verification/aeneas/SectionRefuse.lean) and [ApplyTlsRefuse](../verification/aeneas/ApplyTlsRefuse.lean) prove that Bald refuses the others. In
 [StopsExample](../verification/aeneas/StopsExample.lean) a call can't reach its function. Fields of 8 and 16 bits still need values that fit, because Bald, like GNU ld, takes more of them than the claim does.
+
+**What LLD mode changes.** `Whole` asks for GNU mode. In LLD mode, Bald writes other bytes in these cases, and the theorems need new branches for them:
+- Uses of the GOT: a load whose symbol moves with the file becomes a `lea`, also in a program at a fixed place, and arithmetic on 32 bits keeps its word (`classify_plain`).
+- Thread-local variables: relaxed code for local dynamic counts from the start of the block, so it subtracts the size of the block. The addend, plus 4, is added to the offset or to the address of the word.
+  General dynamic in a library doesn't become initial exec.
+- Words of 8 bytes that the loader fills by a symbol's name hold the addend, not zero (`applied_symbolic_word`).
+- `R_X86_64_PC64` of a replaceable indirect function leads to the function, not to its entry of the PLT, and no distance is left to the loader.
+- Fields of 8 and 16 bits take fewer negative values.
+- Sections that aren't loaded: other values for what is discarded, and offsets of thread-local variables count from the block.
 
 Still assumed: that the values in Bald's tables are the addresses of the symbols and slots, that the loader writes only to fields of these relocations, and that Bald works through the whole table in one part
 (`parts::split` can divide long ones). Not covered are sections with erased bytes or flipped branches, and references to discarded sections.

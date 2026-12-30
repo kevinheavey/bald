@@ -14,6 +14,108 @@ variable {r : bald_elf_abi.Rela} {t n : Std.U32} {k : Std.Usize} {w : Std.U64} {
 theorem straight {i : ApplyInput (σ := σ)} (routes : i.branch_routes = none) (a : Std.I64) : basic.threaded_jump i a = ok none := by
   simp only [basic.threaded_jump,routes,core.option.Try.branch,core.option.FromResidual.from_residual,lift,bind_ok,bind_tc_ok,ite_self]
 
+/-! ## Symbols that nobody replaces -/
+
+/-- No other file can replace the symbol: the output has no such symbols, it is a local one, or it isn't among those that others can replace. -/
+def Stays (i : ApplyInput (σ := σ)) : Prop :=
+  i.shared_dyn = none ∨ i.global = ok none ∨ ∃ d g, i.shared_dyn = some d ∧ i.global = ok (some g) ∧ bald_layout_types.GlobalSet.contains d.preemptible g = ok false
+
+theorem Stays.call {i : ApplyInput (σ := σ)} (h : Stays i) (v : Std.I64) : i.preemptible_plt_target v = ok v := by
+  unfold ApplyInput.preemptible_plt_target
+  rcases h with e | e | ⟨d,g,e,e',no⟩
+  · rw [e]
+  · cases i.shared_dyn <;> simp only [e,bind_ok,bind_tc_ok]
+  · simp only [e,e',no,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false]
+
+theorem Stays.address {i : ApplyInput (σ := σ)} (h : Stays i) (v : Std.I64) : i.preemptible_ifunc_target v = ok v := by
+  unfold ApplyInput.preemptible_ifunc_target
+  rcases h with e | e | ⟨d,g,e,e',no⟩
+  · rw [e]
+  · cases i.shared_dyn <;> simp only [e,bind_ok,bind_tc_ok]
+  · simp only [e,e',no,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false]
+
+/-- Symbol `n` is the file's own, and the loader fills no distance to it. -/
+structure Own (S : Section (σ := σ)) (n : Std.U32) : Prop where
+  stays : ∀ r t k v b, Stays (Apply.input S r t n k v b)
+  unfilled : ∀ r k v b, basic.loader_fills (Apply.input S r 2#u32 n k v b) = ok false
+
+/-- `nameless` says that Bald leaves no word for the symbol to the loader by its name, as `symbolic_none` of `WordKinds` proves for a local one. -/
+theorem own_symbol (stays : ∀ r t k v b, Stays (Apply.input S r t n k v b)) (header : S.job.section.section.val < S.obj.sections.val.length)
+    (nameless : ∀ d, S.layout.dynamic = some d → bald_reloc.symbolic_word_gidx S.obj S.resolution (d.preemptible,S.layout.global_flags) (UScalar.cast .Usize S.job.section.section) ⟨S.job.section.file,n⟩ true = ok none) : Own S n where
+  stays := stays
+  unfilled r k v b := by
+    have small : (UScalar.cast .Usize n : Std.Usize) ≤ UScalar.cast .Usize core.num.U32.MAX := by
+      have := n.hBounds
+      rw [UScalar.le_equiv,Apply.number,Apply.number]
+      simp [core.num.U32.MAX,U32.max,U32.rMax] at this ⊢; omega
+    have back : (UScalar.cast .U32 (UScalar.cast .Usize n : Std.Usize) : Std.U32) = n := by
+      apply (UScalar.eq_equiv _ _).mpr
+      rw [UScalar.cast_val_eq,Apply.number]; exact Nat.mod_eq_of_lt n.hBounds
+    have symbol : bald_input_types.SymbolId.from_usize_unchecked (UScalar.cast .Usize n) = ok n := by
+      simp only [bald_input_types.SymbolId.from_usize_unchecked,lift,massert,small,back,bind_ok,bind_tc_ok,ite_true]
+    have read : Slice.index_usize S.obj.sections (UScalar.cast .Usize S.job.section.section) = ok (S.obj.sections.val[S.job.section.section.val]'header) := by
+      simp [Slice.index_usize,Apply.number,List.getElem?_eq_getElem header]
+    have alloc : bald_elf_types.SHF_ALLOC = ok 2#u64 := by unfold bald_elf_types.SHF_ALLOC; rfl
+    have word : S.layout.symbolic_rela_word S.obj S.resolution S.job (UScalar.cast .Usize n) = ok false := by
+      simp only [bald_output_apply_types.RelocationLayout.symbolic_rela_word,bald_input_types.InputSectionId.impl.section,bald_input_types.InputSectionId.impl.file,bald_input_types.SectionId.index,
+        bald_input_types.InputSymbolId.new,symbol,read,alloc,lift,bind_ok,bind_tc_ok]
+      have asked : (do
+          let o ← core.option.Option.as_ref S.layout.dynamic
+          core.option.Option.is_some_and bald_output_apply_types.RelocationLayout.symbolic_rela_word.closure.Insts.CoreOpsFunctionFnOnceTupleShared6DynamicLayoutBool
+            o (S.obj,S.resolution,S.layout.global_flags,(UScalar.cast .Usize S.job.section.section : Std.Usize),(⟨S.job.section.file,n⟩ : bald_input_types.InputSymbolId))) = ok false := by
+        cases loader : S.layout.dynamic with
+        | none => simp [core.option.Option.as_ref,core.option.Option.is_some_and]
+        | some d =>
+          simp only [core.option.Option.as_ref,core.option.Option.is_some_and,bind_ok,bind_tc_ok]
+          change (do
+            let o ← bald_reloc.symbolic_word_gidx S.obj S.resolution (d.preemptible,S.layout.global_flags) (UScalar.cast .Usize S.job.section.section) ⟨S.job.section.file,n⟩ true
+            ok (core.option.Option.is_some o)) = ok false
+          rw [nameless d loader]; simp [core.option.Option.is_some]
+      rw [asked]; simp only [ite_self]
+    simp only [basic.loader_fills,Apply.input,word,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,ite_self]
+
+theorem value_some {w : Std.U64} (some_ : w ≠ 0#u64) : (UScalar.hcast .I64 w : Std.I64) ≠ 0#i64 := by
+  intro e
+  apply some_
+  have e : w.bv.setWidth 64 = 0#64 := congrArg IScalar.bv e
+  exact (UScalar.eq_equiv_bv_eq _ _).mpr (by simpa using e)
+
+/-- A field for such a symbol has its address, and no entry of the PLT. -/
+theorem Own.target (h : Own S n) (some_ : w ≠ 0#u64 ∨ t = 2#u32) {b : Std.I64} : basic.branch_target (Apply.input S r t n k (UScalar.hcast .I64 w) b) = ok (UScalar.hcast .I64 w) := by
+  have call := (h.stays r t k (UScalar.hcast .I64 w) b).call (UScalar.hcast .I64 w)
+  rcases some_ with some_ | rfl
+  · have nonzero : ((Apply.input S r t n k (UScalar.hcast .I64 w) b).symbol != 0#i64) = true := by simpa [Apply.input] using value_some some_
+    simp only [basic.branch_target,nonzero,ite_true]
+    exact call
+  · have other : ((Apply.input S r 2#u32 n k (UScalar.hcast .I64 w) b).rtype != bald_elf_types.R_X86_64_PLT32) = true := by simp [Apply.input,bald_elf_types.R_X86_64_PLT32]
+    simp only [basic.branch_target,other,ite_true,ite_self]
+    exact call
+
+/-- **A local symbol is the file's own.** -/
+theorem own_local (inside : n.val < S.obj.first_global.val) (header : S.job.section.section.val < S.obj.sections.val.length)
+    (nameless : ∀ d, S.layout.dynamic = some d → bald_reloc.symbolic_word_gidx S.obj S.resolution (d.preemptible,S.layout.global_flags) (UScalar.cast .Usize S.job.section.section) ⟨S.job.section.file,n⟩ true = ok none) : Own S n := by
+  refine own_symbol (fun r t k v b => ?_) header nameless
+  refine .inr (.inl ?_)
+  have below : Usize.checked_sub (UScalar.cast .Usize n) S.obj.first_global = none := by
+    have same := Apply.number n
+    have := core.num.checked_sub_UScalar_bv_spec (UScalar.cast .Usize n : Std.Usize) S.obj.first_global
+    cases e : Usize.checked_sub (UScalar.cast .Usize n) S.obj.first_global with
+    | none => rfl
+    | some x => unfold Usize.checked_sub at e; rw [e] at this; omega
+  simp only [ApplyInput.global,Apply.input,below,lift,core.option.Try.branch,core.option.FromResidual.from_residual,bind_ok,bind_tc_ok]
+
+/-- What `apply` finds for a distance to such a symbol, also in a library. -/
+theorem Own.finds (h : Own S n) (settled : Apply.Whole S) (kind : t.val = 2 ∨ t.val = 13 ∨ t.val = 15 ∨ t.val = 24) {b : Std.I64} (s : Slice Std.U8) :
+    Apply.Finds s (Apply.input S r t n k (UScalar.hcast .I64 w) b) (static S w.val) t.val := by
+  have at' : Apply.At (UScalar.hcast .I64 w) (static S w.val).symbol := Apply.Is.unsigned w
+  rcases kind with e | e | e | e
+  · obtain rfl : t = 2#u32 := UScalar.eq_of_val_eq e
+    exact ⟨_,h.unfilled ..,h.target (.inr rfl),straight settled.routes _,at'⟩
+  all_goals rw [e]
+  · exact at'
+  · exact at'
+  · exact ⟨_,by rw [show (Apply.input S r t n k (UScalar.hcast .I64 w) b).layout.lld = false from settled.gnu]; exact (h.stays ..).address _,at'⟩
+
 /-! ## Calls -/
 
 /-- What the loop knows about a call that goes to `goal`. -/
@@ -68,23 +170,14 @@ structure Far (look : Lookups L) (Ready : L → Prop) (S : Section (σ := σ)) (
   room : k.val+rule.width ≤ size
   library : S.layout.shared = true
   symbol : Valued look Ready S n w
-  /-- The loader has nothing to do for it, and it doesn't go to the PLT. -/
-  own : t.val = 2 → basic.loader_fills (given S r t n k w) = ok false ∧ basic.branch_target (given S r t n k w) = ok (UScalar.hcast .I64 w)
-  plain : t.val = 24 → (given S r t n k w).preemptible_ifunc_target (UScalar.hcast .I64 w) = ok (UScalar.hcast .I64 w)
+  own : Own S n
   fits : rule.holds (known S r t n k w rule).field.value = fitting
 
 variable {rule : Rule}
 
 /-- What `apply` finds for the record. -/
 theorem Far.finds {fitting : Bool} {size : Nat} (h : Far look Ready S size r t n k w rule fitting) (settled : Apply.Whole S) (s : Slice Std.U8) :
-    Apply.Finds s (given S r t n k w) (static S w.val) t.val := by
-  have kind := h.kind
-  have at' : Apply.At (UScalar.hcast .I64 w) (static S w.val).symbol := Apply.Is.unsigned w
-  rcases kind with e | e | e | e <;> rw [e]
-  · exact ⟨_,(h.own e).1,(h.own e).2,straight settled.routes _,at'⟩
-  · exact at'
-  · exact at'
-  · exact ⟨_,by rw [show (given S r t n k w).layout.lld = false from settled.gnu]; exact h.plain e,at'⟩
+    Apply.Finds s (given S r t n k w) (static S w.val) t.val := h.own.finds settled h.kind s
 
 /-- **Bald writes the distance, and the claim accepts it.** -/
 theorem Far.handled (h : Far look Ready S old.length r t n k w rule true) (settled : Apply.Whole S) (zero : S.base = 0#usize) (at_ : rs[j]? = some r)

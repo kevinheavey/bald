@@ -631,6 +631,8 @@ SectionCallee	output-apply-x86-64-section	src/row.rs	Operands { symbol: self.wea
 LibraryCall	output-apply-x86-64-section	output-apply-x86-64:src/tls.rs	|| shared_initial_exec(input) {	|| !shared_initial_exec(input) {	some [255, 16]	some [102, 144]	ApplyTlsWritten	descriptor_call_kept
 LibraryBranch	output-apply-x86-64-section	output-apply-x86-64:src/basic.rs	|| input.rtype != bald_elf_types::R_X86_64_PC32	|| input.rtype == bald_elf_types::R_X86_64_PC32	some false	none	LibraryKinds	Sent.handled
 LibraryBlock	output-apply-x86-64-section	output-apply-x86-64:src/tls.rs	&& counts_from_thread_pointer(input)	|| counts_from_thread_pointer(input)	some 1	none	SharedExample	shared_right
+LibraryLoader	output-apply-x86-64-section	src/lib.rs	if dynamic.shared { Some(dynamic) } else { None }	if dynamic.shared { None } else { Some(dynamic) }	some true	some false	ApplyImage	new_whole
+LibraryGlobal	output-apply-x86-64-section	output-apply-x86-64:src/lib.rs	self.sym_idx.checked_sub(self.obj.first_global)?	self.sym_idx.checked_sub(0)?	some true	none	LibraryKinds	own_local
 OffsetRange	output-apply-x86-64-section	output-apply-x86-64:src/tls.rs	input.range_error::<INSPECT>(what)?;	let _ = input.range_error::<INSPECT>(what);	some false	some true	ApplyTlsRefuse	put_refused
 MergedAddend	output-apply-x86-64-section	src/row.rs	symbol: merged as i64, addend: 0 }	symbol: merged as i64, addend: rela.r_addend }	some [52, 18, 0, 0]	some [57, 18, 0, 0]	ApplyMerged	merged_written
 ApplySlot	output-apply-x86-64-section	output-apply-x86-64:src/tls.rs	(0x03, 0x05)	(0x03, 0x80)	some [100, 72, 139, 4, 37, 0, 0, 0, 0, 72, 3, 5]	some [100, 72, 139, 4, 37, 0, 0, 0, 0, 72, 3, 128]	ApplyTls	gd_small
