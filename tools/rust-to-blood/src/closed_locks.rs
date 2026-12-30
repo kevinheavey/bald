@@ -1,4 +1,5 @@
-//! Fields with a lock of what Blood's locks can't hold: references, or what must be dropped.
+//! Fields with a lock of what Blood's locks can't hold: references, or what must be dropped. Or
+//! with a cell that is filled once with what Blood's cells can't hold.
 //!
 //! They are left out of their structs. Such a field may only be given an empty value, and nothing
 //! may look into it, so nobody can tell. Most crates only pass the structs on.
@@ -9,6 +10,9 @@ use rustc_middle::thir::visit::{Visitor, walk_expr};
 use rustc_middle::thir::{Expr, ExprId, ExprKind, Thir};
 use rustc_middle::ty::{self, Ty};
 use std::collections::HashSet;
+
+/// The cells that are filled once, and how `bald_par` wraps them.
+pub const ONCE: &[&str] = &["std::sync::OnceLock", "std::cell::OnceCell", "bald_par::Once", "bald_par::RaceOnce"];
 
 impl<'tcx> Tr<'tcx> {
     /// Whether the field, as its struct writes it, has such a lock.
@@ -30,6 +34,15 @@ impl<'tcx> Tr<'tcx> {
             // What this finds out about other locks is not asked for here.
             let linear = self.linear.borrow().clone();
             let closed = self.refers(inner) || self.holds_view(inner) || self.dropped(inner) != Dropped::Never;
+            *self.linear.borrow_mut() = linear;
+            return closed;
+        }
+        if let Some(inner) = self.boxed_once(t) {
+            let linear = self.linear.borrow().clone();
+            // One with a lock can be held once the lock is a cell, see `locks`.
+            let locked = self.owns_lock(inner, &mut Vec::new());
+            let closed = self.owns_copy(inner) && self.unheld(inner).is_some()
+                || !locked && self.dropped(inner) != Dropped::Never;
             *self.linear.borrow_mut() = linear;
             return closed;
         }
@@ -110,7 +123,7 @@ impl<'tcx> Cx<'_, 'tcx> {
 }
 
 impl<'tcx> Tr<'tcx> {
-    fn is_empty_in(&self, thir: &Thir<'tcx>, e: ExprId, knows: bool) -> bool {
+    pub fn is_empty_in(&self, thir: &Thir<'tcx>, e: ExprId, knows: bool) -> bool {
         match &thir[e].kind {
             ExprKind::Scope { value, .. } => self.is_empty_in(thir, *value, knows),
             ExprKind::ValueExpr { source } => self.is_empty_in(thir, *source, knows),
@@ -123,7 +136,8 @@ impl<'tcx> Tr<'tcx> {
                 let path = self.path(def);
                 match (&**args, self.tcx.item_name(def).as_str()) {
                     ([], "default" | "new") => {
-                        let own = def.is_local() && self.tcx.item_name(def).as_str() == "new";
+                        let cell = ONCE.iter().any(|c| path.starts_with(c));
+                        let own = def.is_local() && self.tcx.item_name(def).as_str() == "new" && !cell;
                         knows || !own && self.starts_empty(thir[e].ty, &mut Vec::new())
                     }
                     ([inner], "new") => {
@@ -163,6 +177,7 @@ impl<'tcx> Tr<'tcx> {
                 self.starts_empty(args.type_at(0), seen)
             }
             ty::Adt(..) if EMPTY.iter().any(|n| self.adt_is(t, n)) => true,
+            ty::Adt(def, _) if ONCE.contains(&self.path(def.did()).as_str()) => true,
             ty::Adt(def, args) if self.adt_is(t, "HashMap") || self.adt_is(t, "HashSet") => {
                 // Its hasher is made too.
                 let made = |hasher: Ty<'tcx>| hasher.ty_adt_def().is_some_and(|h| !h.did().is_local());

@@ -195,9 +195,11 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | It lists these crates' structs and functions with their types, and stops if Bald's differ. | A replacement by name would hide a change in Bald. | A |
 | Their fields without a Blood form are left out. Reading one, or giving it anything but its default, is refused. | Most crates only pass the storage on, and nothing they can observe is in these fields. | C, T |
 | So are the fields of two other structs in which a link records its inputs. | Few crates record or take any; the rest only pass the structs on. | C, T |
-| So are the catalog of archive indexes, the reservation of an output and the memory of a `SeededOnce`. A value given to such a field may only be empty, or have no effects. | Many crates have them in their structs, and only a few functions look into them. | C, T |
+| So are the catalog of archive indexes and the reservation of an output. A value given to such a field may only be empty, or have no effects. | Many crates have them in their structs, and only a few functions look into them. | C, T |
 | A field with a lock of references, or of what must be dropped, is left out of its struct. It may only be given an empty value without effects, and what looks into it is refused. | Blood's locks can't hold these, and most crates only pass the structs on. | B, T |
-| So are the reservation of an output, whose `Drop` was checked by hand, and the memory of a `SeededOnce`. | As above. | C, T |
+| So are the reservation of an output, whose `Drop` was checked by hand, and a cell that is filled once with a value that has a cell and references, or must be dropped. | As above. | C, T |
+| A `SeededOnce` of a storage is a cell that is filled once, without its seed. What fills it may only ask the storage for memory, and is refused otherwise. | The cell keeps a copy of its value, and the storage only owns the memory that the value refers to. | C, T |
+| A static cell that is filled once, starts empty and is only ever looked at reads as an empty one. A function that fills it counts if anything that the crate shows leads to it; one of a dependency that the crate neither uses nor shows does not. | No user of the package can run such a function. | R, T |
 | What the storage keeps ends with the program, not with its last owner. A value whose end does something, or that can change there, is refused. | Only an effect at its end, a `Weak` or an address could show the difference, and those are refused. | C, P |
 | `ShortBytes`, a slice packed for its size, is a `[u8]`. `nul_len` is a search for the first zero byte. `ObjectFile::section_name` is `c_str` of the header's name. | Each uses raw memory only to say this about a slice, and shows no address. The table above stops if their types change. | C, T |
 | A `HashTable` in `ArenaAlloc` is one like any other. The allocator must be made for the table. | It only says where the table's memory is, which nothing observes. | C |
@@ -213,6 +215,7 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `collect` into a type of the crates is a call of its `from_iter`, written out | That is what Rust calls, and Blood has no type for the iterator | R, P |
 | `f(x)?`, where a function of the crate gives a `Result<&mut T, E>`, is written out in the caller, if both have the same error | The same; the function's early errors become the caller's `return` | P |
 | A parameter `Option<&mut T>` is a `bool` and a `mut T` beside it, which gets an empty value for `None` | Blood has no `mut` reference as a value; the function changes the `T` only if it is there | B, P |
+| `x.as_mut()` as such an argument, or a field picked by `map`, takes the value out of `x` for the call and puts it back before the result is used. Other uses are refused | Blood lends no part of what an `Option` has; the borrow lets nothing else touch `x` until then | P |
 | `first_chunk_mut` copies the array and puts it back | Blood has no array inside a slice | B, P |
 | A tree of structs with references holds copies that own what they refer to, made by two functions for each type | Blood's trees refuse views | P |
 | A field `Vec<&mut [T]>` is a list of lists, and nothing may put a `&mut` in it or take one out | The list would own a copy, so changes would be lost | P |

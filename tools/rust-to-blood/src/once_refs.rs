@@ -34,23 +34,8 @@ impl<'tcx> Tr<'tcx> {
         }
         let refused =
             |why| no(span, format!("a cell that is filled once with a value that holds references{why}: `{inner}`"));
-        let cell = |t: Ty<'tcx>| self.holds_cell(t, &mut Default::default());
-        if inner.walk().filter_map(|a| a.as_type()).any(cell) {
-            return refused(" and a cell");
-        }
-        // Blood's `Box`, which `rs.Arc` has, takes no views.
-        let shared = |t: Ty<'tcx>| self.shared_of(t).is_some_and(|of| self.refers(of));
-        if inner.walk().filter_map(|a| a.as_type()).any(shared) {
-            return refused(", in an `Arc` or `Rc`");
-        }
-        // It returns no list of lists of views from a function.
-        let nests = match self.few_items(inner) {
-            // Each is copied where the array is.
-            Some((item, _)) => self.nests_views(item, false),
-            None => self.nests_views(inner, false),
-        };
-        if nests {
-            return refused(", in lists of lists");
+        if let Some(why) = self.unheld(inner) {
+            return refused(why);
         }
         let mut calls = BTreeSet::new();
         let shown = self.owned(inner, span).and_then(|shown| {
@@ -65,6 +50,26 @@ impl<'tcx> Tr<'tcx> {
     pub fn few_items(&self, t: Ty<'tcx>) -> Option<(Ty<'tcx>, u64)> {
         let ty::Array(item, n) = *t.kind() else { return None };
         n.try_to_target_usize(self.tcx).filter(|&n| n <= 8).map(|n| (item, n))
+    }
+
+    /// Why no box can hold a value with references.
+    pub fn unheld(&self, inner: Ty<'tcx>) -> Option<&'static str> {
+        let cell = |t: Ty<'tcx>| self.holds_cell(t, &mut Default::default());
+        if inner.walk().filter_map(|a| a.as_type()).any(cell) {
+            return Some(" and a cell");
+        }
+        // Blood's `Box`, which `rs.Arc` has, takes no views.
+        let shared = |t: Ty<'tcx>| self.shared_of(t).is_some_and(|of| self.refers(of));
+        if inner.walk().filter_map(|a| a.as_type()).any(shared) {
+            return Some(", in an `Arc` or `Rc`");
+        }
+        // It returns no list of lists of views from a function.
+        let nests = match self.few_items(inner) {
+            // Each is copied where the array is.
+            Some((item, _)) => self.nests_views(item, false),
+            None => self.nests_views(inner, false),
+        };
+        nests.then_some(", in lists of lists")
     }
 
     fn nests_views(&self, t: Ty<'tcx>, inside: bool) -> bool {
@@ -432,7 +437,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         let shown = self.tr.ty(inner, span)?;
         let lent = self.refer_type(inner, span)?;
         Ok(match method {
-            "get" => self.temp("found", &format!("Option<{lent}>"), &format!("rs.look<{shown}>({cell})")),
+            "get" => self.temp("found", &format!("Option<{lent}>"), &looked(&shown, cell)),
             "set" => {
                 let value = self.val(args[0])?;
                 let value = self.temp("value", &shown, &value);
@@ -485,6 +490,13 @@ impl<'tcx> Cx<'_, 'tcx> {
             self.fixed.insert(found.clone());
             return Ok(found);
         }
+        let value = self.copy_out(held, inner, span)?;
+        Ok(self.temp("found", &format!("Option<{lent}>"), &looked(&shown, &value)))
+    }
+
+    /// The value that `held` may have, as an `Option` of it.
+    pub fn copy_out(&mut self, held: &str, inner: Ty<'tcx>, span: Span) -> R<String> {
+        let (shown, kind) = (self.tr.ty(inner, span)?, self.tr.boxed_kind(inner, span)?);
         let value = self.temp("lent", &format!("Option<{shown}>"), ".None");
         let (mut lines, text) = self.buffer(|cx| {
             let own = cx.temp("own", &format!("view {kind}"), &cx.view_held(held));
@@ -496,7 +508,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             None => format!("{held}.value is .Some(_)"),
         };
         self.push(format!("if {full} {}", braces(&lines)));
-        Ok(self.temp("found", &format!("Option<{lent}>"), &format!("rs.look<{shown}>({value})")))
+        Ok(value)
     }
 
     /// `set` of a box that has a copy.
@@ -510,4 +522,9 @@ impl<'tcx> Cx<'_, 'tcx> {
         self.push(format!("if rs.Once.is_full({cell}) {{ {set} = .Err({given}) }} else {}", braces(&lines)));
         Ok(format!("move {set}"))
     }
+}
+
+/// The `Option` of a view of what one in a place has. A view is its own.
+fn looked(shown: &str, place: &str) -> String {
+    if shown.starts_with("view ") { place.to_owned() } else { format!("rs.look<{shown}>({place})") }
 }

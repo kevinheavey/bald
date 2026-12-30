@@ -22,7 +22,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     /// that were made to have the same one.
     pub fn fixed_keys(&mut self, def: LocalDefId, keys: Ty<'tcx>, span: Span) -> R<Option<String>> {
         let tcx = self.tr.tcx;
-        let named = |def: DefId, name: &str| self.tr.full_path(def) == name;
+        // In another crate the path starts with the module that this crate is there.
+        let named = |def: DefId, name: &str| self.tr.path(def) == name || self.tr.full_path(def) == name;
         let ty::Adt(of, _) = keys.kind() else { return Ok(None) };
         if tcx.item_name(def).as_str() != "get" || !named(of.did(), "bald_name_table::keyed::Keys") {
             return Ok(None);
