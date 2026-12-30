@@ -43,6 +43,21 @@ def places : Option (List (Option (Nat × Nat))) :=
     | _ => none
   | _ => none
 
+/-- The atoms that stay, on one thread and on many: the last is folded. -/
+def lists : Option (List Nat × List Nat) :=
+  let all := vec [atom 0#u32,atom 1#u32,atom 2#u32,atom 3#u32,atom 4#u32,atom 5#u32]
+  let folds := fun (a : bald_macho_ids.AtomId) => if a.section = 5#u32 then some (atom 0#u32) else none
+  match (do
+    let a ← keep none (few [object]) folds none all
+    let b ← keep (some default) (few [object]) folds none all
+    ok (a.val.map (·.section.val),b.val.map (·.section.val)) : Result (List Nat × List Nat)).match with
+  | .ok r => some r
+  | _ => none
+
+def ListKeep := lists
+def ListFlag := lists
+def ListFold := lists
+
 def RouteNames := places
 def RouteKey := places
 def RouteCode := places

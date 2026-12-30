@@ -1,9 +1,11 @@
 import MachoStack
 import ParLaws
+import MachoSteps
 
 /-! `groups` in `bald-macho-layout` puts each output section into exactly one segment, the one with its name. -/
 open Aeneas Aeneas.Std Result bald_macho_layout
 open LoopInverse (step got rounds indexed)
+open MachoSteps (next_is pushed collected)
 open core.iter.traits.iterator
 namespace MachoGroups
 set_option linter.unusedSimpArgs false
@@ -128,25 +130,6 @@ theorem Titles.add {l : List String} (h : Titles l) {s : String} (fresh : s ∉ 
     · exact h.short a m
     · rw [List.mem_singleton.mp m]; exact short⟩
 
-/-- What a slice iterator gives. -/
-theorem next_is {α : Type} {it it' : core.slice.iter.Iter α} {o : Option α} (run : core.slice.iter.IteratorSliceIter.next it = ok (o,it')) :
-    (o = none ∧ it.slice.val.length ≤ it.i) ∨ ∃ x, o = some x ∧ it.slice.val[it.i]? = some x ∧ it'.slice = it.slice ∧ it'.i = it.i+1 := by
-  unfold core.slice.iter.IteratorSliceIter.next at run
-  split at run
-  · rename_i less
-    obtain ⟨rfl,rfl⟩ : _ = o ∧ _ = it' := by simpa using got run
-    exact .inr ⟨_,rfl,List.getElem?_eq_getElem _,rfl,rfl⟩
-  · rename_i past
-    obtain ⟨rfl,_⟩ : _ = o ∧ _ = it' := by simpa using got run
-    exact .inl ⟨rfl,Nat.le_of_not_lt past⟩
-
-theorem pushed {α} {v w : alloc.vec.Vec α} {x : α} (run : alloc.vec.Vec.push v x = ok w) : w.val = v.val ++ [x] := by
-  unfold alloc.vec.Vec.push at run
-  dsimp only at run
-  split at run
-  · rw [← got run]; simp
-  · simp at run
-
 theorem str_eq {s l : Str} {b} (run : core.str.traits.PartialEqStr.eq s l = ok b) : b = true ↔ s = l := by
   unfold core.str.traits.PartialEqStr.eq at run
   rw [← got run]; exact decide_eq_true_iff
@@ -186,15 +169,6 @@ theorem kept_is {v : alloc.vec.Vec String} {x : String} {γ β : Type} {i : γ} 
     obtain ⟨w,w_,run2⟩ := step run1
     refine ⟨w,(got run2).symm,.inr ⟨fun m => by simpa using has.mpr m,?_⟩⟩
     rw [pushed w_,clone_is s_]
-
-/-- What `collect` puts into a vector. -/
-theorem collected {T I : Type} {it : Iterator I T} {i : I} {v} (run : Iterator.collect.default it (core.iter.traits.collect.FromIteratorVec T) i = ok v) :
-    alloc.vec.FromIteratorVec.iterToList it i [] = ok v.val := by
-  simp only [Iterator.collect.default,alloc.vec.FromIteratorVec.from_iter,core.iter.traits.collect.IntoIterator.Blanket.into_iter,bind_ok] at run
-  obtain ⟨l,l_,last_⟩ := step run
-  split at last_
-  · rw [← got last_,l_]; simp
-  · simp at last_
 
 /-- Segments that are asked for. -/
 theorem asked_is {asked : Slice String} {names names' : alloc.vec.Vec String} (h : Titles names.val) (run : groups_loop0_loop0 ⟨asked,0⟩ names = ok names') :
@@ -274,12 +248,6 @@ theorem ne_is {s : String} {t : Str} {b} (run : core.cmp.impls.PartialEqShared.n
   unfold alloc.string.String.Insts.CoreCmpPartialEqStr.ne alloc.string.String.Insts.CoreCmpPartialEqStr.eq at run
   simp only [bind_ok] at run
   rw [← got run]; simp
-
-theorem lent {α : Type} {v : alloc.vec.Vec α} {m : Slice α} {back} (run : lift (alloc.vec.Vec.deref_mut v) = ok (m,back)) : m.val = v.val ∧ ∀ s, (back s).val = s.val := by
-  have run := got run
-  unfold alloc.vec.Vec.deref_mut at run
-  obtain ⟨rfl,rfl⟩ : _ = m ∧ _ = back := by simpa using run
-  exact ⟨rfl,fun s => rfl⟩
 
 theorem rank_ok (t : Str) : ∃ r, bald_macho_core.seg_rank t = ok r := by
   unfold bald_macho_core.seg_rank core.str.traits.PartialEqStr.eq
@@ -402,7 +370,7 @@ theorem groups_is {secs : Slice bald_macho_core.OutSec} {order : Slice bald_mach
       obtain ⟨names,names_,one3⟩ := step one2
       obtain ⟨t,sub⟩ := asked_is t names_
       obtain ⟨⟨m,back⟩,lent,one4⟩ := step one3
-      obtain ⟨m1,m2⟩ := MachoGroups.lent lent
+      obtain ⟨m1,m2⟩ := MachoSteps.lent lent
       obtain ⟨sorted,sort_,one5⟩ := step one4
       obtain ⟨text,text_,one6⟩ := step one5
       obtain ⟨it3,begin3,one7⟩ := step one6

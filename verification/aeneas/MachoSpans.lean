@@ -4,7 +4,7 @@ import MachoGroups
 open Aeneas Aeneas.Std Result bald_macho_layout
 open LoopInverse (step got rounds indexed)
 open MachoStack (Set moved upward stack_is fails)
-open MachoGroups (next_is pushed)
+open MachoSteps (next_is pushed)
 namespace MachoSpans
 -- Some steps below are needed in only one of the two overflow modes.
 set_option linter.unusedSimpArgs false

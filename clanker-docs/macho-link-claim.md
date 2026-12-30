@@ -536,6 +536,9 @@ proves what follows for the image: an atom's address leaves the remainder that i
 
 - `append` in [bald-macho-section-merge](../crates/bald-macho-section-merge/src/lib.rs) puts an atom behind the others in its section (`append_keeps` in
   [MachoAppend](../verification/aeneas/MachoAppend.lean)). Both ways to merge sections use it, the one for many threads and the other.
+- `order` in [bald-macho-order-file](../crates/bald-macho-order-file/src/lib.rs) lists every atom of the link once: file by file (`every_is` in [MachoOrder](../verification/aeneas/MachoOrder.lean)), or
+  first those that an order file names (`ranked_is`). Which atoms those are is not proved, and the claim doesn't ask it. `keep` then drops those that don't stay (`keep_is` and `stays_is` in
+  [MachoList](../verification/aeneas/MachoList.lean)): debug data, atoms folded into others, and dead ones. `zeros_last` only changes the order.
 - `settle`, which merges on one thread, gives each atom of its list a place (`settle_is` in [MachoSettle](../verification/aeneas/MachoSettle.lean)). `MachoPlacements` has the same place, and no
   other atom has one. The output section has the names that `section_names` gives, the same type or one that may share a section with it, and says that it has code if the atom does (`Suits`).
   The room is at least the atom's size, also in an incremental image.
@@ -553,7 +556,7 @@ proves what follows for the image: an atom's address leaves the remainder that i
 On 2026-12-30, a temporary build of Bald compared this with its tables in all 2,277 links of the Mach-O tests, 168 of them with folds. All fit, and each atom that is kept had a place. With `--icf=all`,
 a function can share the address of one with another distance to an aligned address. The Lean linker doesn't support that option.
 
-Not proved yet: the merge with many threads, that the list has each kept atom, and that what the linker adds between merging and layout leaves the atoms alone. Then `Laid`, `Places` and
+Not proved yet: the merge with many threads, that orders from a profile only move atoms, and that what the linker adds between merging and layout leaves the atoms alone. Then `Laid`, `Places` and
 `Assigned.Fits` follow.
 
 ### Header and load commands
