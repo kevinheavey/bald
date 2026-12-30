@@ -112,14 +112,8 @@ elf	input-parse	ReaderFile	bald_input_parse.object_file_relocations	139
 elf	input-parse	RowCheck	bald_input_parse.checked_rows	139
 elf	input-parse	WalkScan	bald_input_parse.member_supplies	139
 elf	iplt-table	DriverIpltRelaSites	DriverIpltRela.listed	driver
-elf	layout-assign-symbols	SymbolStage	SymbolStage.address_of_spots	156
-elf	layout-assign-symbols	SymbolStage	SymbolStage.entry_of_tables	156
-elf	layout-assign-symbols	SymbolStage	SymbolStage.whole_of_spots	156
-elf	layout-assign-values	GlobalStage	GlobalStage.assigned	156
-elf	layout-assign-values	GlobalStage	GlobalStage.valued	156
-elf	layout-assign-values	GlobalStage	GlobalStage.values_exist	156
-elf	layout-assign-values	GlobalValues	GlobalValues.linked	156
-elf	layout-assign-values	ValuedStage	ValuedStage.symbols	156
+elf	layout-assign-symbols	SymbolStage	SymbolStage.address_of_spots	see layout-assign-values
+elf	layout-assign-symbols	SymbolStage	SymbolStage.whole_of_spots	see layout-assign-values
 elf	layout-bin-merge-dedup	MergeShelfEnds	bald_layout_bin_merge_dedup.place_groups_ends	138
 elf	layout-bin-merge-dedup	MergeStage	BaldStage.merged_of_computed	138
 elf	layout-bin-merge-equal	MergeEqual	bald_layout_bin_merge_equal.group_equal_sound	138
@@ -144,15 +138,15 @@ elf	layout-dyn-gnu-order	SeatedSymbols	SeatedSymbols.all_from	143
 elf	layout-dyn-gnu-order	SeatedSymbols	SeatedSymbols.copy_seated	143
 elf	layout-dyn-gnu-order	SeatedSymbols	SeatedSymbols.seated	143
 elf	layout-dyn-imports	ImportEntries	ImportEntries.one_address	143
+elf	layout-local-value	LocalStage	LocalStage.value	see layout-assign-values
+elf	layout-symbol-range	NamedBounds	NamedBounds.spans	see layout-bin-serial
+elf	layout-symbol-range	RowFollows	RowFollows.follows_row	see layout-bin-serial
+elf	layout-symbol-range	RowFollows	RowFollows.requested	see layout-bin-serial
+elf	layout-symbol-range	RowFollows	RowFollows.row_leads	see layout-bin-serial
 elf	layout-linker-names	AddressedStage	AddressedStage.addressed	see layout-note-groups
 elf	layout-linker-names	EdgeParts	EdgeParts.rests	see layout-note-groups
 elf	layout-linker-names	EdgeParts	EdgeParts.sits	see layout-note-groups
 elf	layout-linker-names	PlacedNames	PlacedNames.placed	see layout-note-groups
-elf	layout-local-value	LocalStage	LocalStage.value	156
-elf	layout-symbol-range	NamedBounds	NamedBounds.spans	156
-elf	layout-symbol-range	RowFollows	RowFollows.follows_row	156
-elf	layout-symbol-range	RowFollows	RowFollows.requested	156
-elf	layout-symbol-range	RowFollows	RowFollows.row_leads	156
 elf	lto-control	PrefixFields	bald_lto_control.companions_join_their_replacement	133
 elf	output-apply-eh	FrameBare	FrameBare.bare	153
 elf	output-apply-eh	FrameHeadless	FrameHeadless.marked	153
@@ -208,10 +202,7 @@ elf	output-dyn-symbols	SelectedWitness	SelectedWitness.replay_right	143
 elf	output-eh-reloc	FrameClaims	FrameClaims.claim	153
 elf	output-notes	DriverWritersStatic	DriverWriters.headerStores	driver
 elf	output-notes	DriverWritersStatic	DriverWriters.staticFacts	driver
-elf	output-notes	HeaderClaims	HeaderClaims.claim	156
-elf	output-notes	LayoutImages	LayoutImages.good	156
-elf	output-notes	LayoutRows	LayoutRows.relro	156
-elf	output-notes	LayoutRows	LayoutRows.rowed	156
+elf	output-notes	HeaderClaims	HeaderClaims.claim	see layout-note-groups
 elf	output-patch	PreviewRead	PreviewRead.read_exact	later
 elf	output-patch	PreviewRead	PreviewRead.refused	later
 elf	ragged-table	RaggedOrder	bald_ragged_table.positions_in_order	138
