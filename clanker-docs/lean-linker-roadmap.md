@@ -119,6 +119,43 @@ If something can't run locally, such as a Mach-O program on a Mac, start only th
 for it and carry on while it runs. If a run is all that is left, say in your final
 report what is unconfirmed, and finish.
 
+## ELF first
+
+**Since 2026-12-30 the focus is on proving ELF links.** The PE, WebAssembly and Mach-O streams (131 and 134 to 156) stop at a good point, and their
+sessions move to ELF. Nothing that was begun is dropped:
+
+1. Finish the item in hand and land it on `main`. Don't begin another one for your format.
+2. Land what is finished but unpushed. Take back rewrites of Bald that were made for a proof, with the proof moved over to the original code.
+   What waits for a fix in the Aeneas fork stays on your branch, with its name and what it waits for in your stream's section. When the fix
+   is on `main`, land that work first, then go on with ELF.
+3. Leave nothing half done: no line of yours in [without-example.tsv](../verification/aeneas/without-example.tsv), all mutants rejected, no test that fails because of you.
+4. Bring your stream's section and the document of its claim up to date: what is proved, under which assumptions, what is left and what comes next. Someone who
+   has never seen the work must be able to go on from there.
+5. Then start on the ELF part below.
+
+| ELF part | Session of stream | Start with |
+| --- | --- | --- |
+| Reading objects (79) | 139 | State the finished proofs for [the one claim](link-claim.md), and [what is still assumed of objects](claim-stages.md#objects-as-inputs) |
+| Archives and loading (80, 122) | 145, 144 | The archive search with libraries in between. 145 has the reader and indexes, 144 the order of loading |
+| Names (81, 122) | 148, 131 | 148: winners, COMMON and COMDAT groups for every kind of output. 131: visibility, versions and version scripts |
+| Shared libraries as inputs (121), `--as-needed` and exports (122) | 150, 141 | 150: [what is still assumed](claim-stages.md#shared-libraries-as-inputs). 141: which libraries stay, and what is exported |
+| Live sections (82) | 155 | `GcDriven`, what the driver does between the proved functions |
+| Order and addresses (83, 85, 125) | 147, 156 | 147: order and the room for linker-made tables. 156: segments, RELRO, the thread-local block, values of symbols |
+| Merged sections (84) | 138 | From the input files to `Merged` |
+| Slots (123) | 152 | Tables of the whole link that serve each relocation |
+| Dynamic tables (124), headers and section table (89) | 143, 136 | 143: symbols, versions and hash tables. 136: the dynamic section, headers and `File.open` |
+| Contents (87, 126) | 135, 146, 151 | 135: fields of input sections, with changed instructions. 146: words of the GOT and PLT. 151: relocations for the loader, RELR and IRELATIVE |
+| Unwinding and startup (88, 127) | 153, 149 | 153: `.eh_frame` and its search table. 149: resolvers and startup code of static programs, and the PLT's records |
+| Arguments (90, 128) | 140 | From the state of the parser to `LinkArgs`, then `PatternClaim` |
+| LLD mode ([132](#stream-132-the-claim-in-lld-mode)) | 132 | As it is |
+| Proofs that keep passing ([133](#stream-133-proofs-that-keep-passing)) | 133 | The other formats' last landings, then the count of ELF theorems without an example |
+| [The Aeneas fork](#shared-parts) (157) | 157, 142 | First what finished proofs of any format wait for, then what ELF parts report |
+
+- [The checked inventory](lean-proof-status.md) and [the statements of the stages](claim-stages.md) say what each part owes. Read both before you prove anything, and look for proofs that exist already.
+- Prove each part for every kind of x86-64 output in GNU mode, and name what LLD mode changes. The parts join in `driver_system`.
+- The `Driver*` modules belong to other people, who are proving one small static link from end to end. Read and use them. Agree with their authors before you edit them.
+- Incremental links (91 to 95) and other architectures come after this.
+
 ## Where the work stopped
 
 For current ELF proof integration, start with the [checked proof inventory](lean-proof-status.md). It records the audited revision, production gaps and refresh command. The priorities below are historical. Invocation selection and lazy duplicate refusal for the reference have since landed.
