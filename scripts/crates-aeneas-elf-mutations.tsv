@@ -1112,6 +1112,13 @@ PropertyFoldNotes	gnu-property-fold	src/lib.rs	self.bits |= bits	self.bits &= bi
 PropertyFoldFiles	gnu-property-fold	src/lib.rs	self.earlier &= self.bits	self.earlier |= self.bits	some 1	some 3	PropertyFold	shared
 PropertyFoldMissing	gnu-property-fold	src/lib.rs	if self.files == files	if self.files <= files	some 0	some 3	PropertyFold	shared
 PropertyFoldCount	gnu-property-fold	src/lib.rs	if self.file == file 	if self.file > file 	some 0	some 1	PropertyFold	shared
+PropertyReadAll	gnu-property-metadata	elf-property-read:src/lib.rs	let padded = (pr_datasz as usize).next_multiple_of(property_align);	let padded = pr_datasz as usize;	some [(3221225474, 1), (3221225474, 2), (3221291010, 1)]	none	PropertyRead	words_read
+PropertyReadKind	gnu-property-metadata	elf-property-read:src/lib.rs	if namesz != 4 || ntype != 5 ||	if namesz != 4 || ntype > 5 ||	some 0	some 1	PropertyRead	words_read
+PropertyReadValue	gnu-property-metadata	src/lib.rs	_ if bytes.len() == 4 =>	_ if bytes.len() == 8 =>	some [(3221225474, 3)]	some []	PropertyRead	words_read
+PropertyReadNext	gnu-property-metadata	elf-property-read:src/lib.rs	let Some((desc, next)) = framed(note + 12, namesz).and_then(|desc| Some((desc, framed(desc, descsz)?))) else {	let Some((desc, next)) = framed(note + 12, namesz).and_then(|desc| Some((desc, framed(data.len(), descsz)?))) else {	some 3	some 1	PropertyRead	words_read
+PropertyNoteHead	output-content	output-notes:src/lib.rs	size += property.encoded_size(elf32);	size += u64::from(property.payload_size());	some [4, 0, 0, 0, 32, 0, 0, 0, 5, 0, 0, 0, 71, 78, 85, 0]	some [4, 0, 0, 0, 8, 0, 0, 0, 5, 0, 0, 0, 71, 78, 85, 0]	PropertyNote	note_written
+PropertyNoteWord	output-content	layout-records:src/lib.rs	out[8..12].copy_from_slice(&word(self.value))	out[8..12].copy_from_slice(&word(self.upper))	some [2, 0, 0, 192, 4, 0, 0, 0, 3, 0, 0, 0]	some [2, 0, 0, 192, 4, 0, 0, 0, 0, 0, 0, 0]	PropertyNote	note_written
+PropertyNotePad	output-content	layout-records:src/lib.rs	.next_multiple_of(if elf32 { 4 } else { 8 })	.next_multiple_of(if elf32 { 8 } else { 4 })	some [2, 128, 0, 192]	some [4, 0, 0, 0]	PropertyNote	note_written
 TraceWidth	sframe	src/lib.rs	        1 => Some(2),	        1 => Some(4),	[some 1, some 2, some 4, none]	[some 1, some 4, some 4, none]	TraceSteps	width_ok
 TraceEnd	sframe	src/lib.rs	        if end > fres_end {	        if end > fres_end + 1 {	none	some (1, 50)	TraceTable	table_ok
 TraceGap	sframe	src/lib.rs	if !start.is_multiple_of(8) {	if !start.is_multiple_of(4) {	none	some (some 4)	TraceNext	next_ok

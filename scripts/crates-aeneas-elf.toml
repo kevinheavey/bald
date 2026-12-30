@@ -2507,6 +2507,35 @@ roots = ["crate::_::new", "crate::_::add", "crate::_::finish"]
 cases = "PropertyFoldCases"
 modules = { Straight = [], PropertyFold = ["shared", "claimed", "example_shared"], PropertyFoldExample = ["promised"] }
 
+[output-content]
+roots = ["bald_output_notes::properties_note"]
+include = ["bald_output_notes::_", "bald_elf_types::_", "bald_layout_merge_types::OutputSection", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::_::index", "bald_layout_merge_types::_::is_nobits", "bald_layout_merge_types::HostedInputs", "bald_layout_merge_types::SectionOrigin", "bald_output_section_bits::_", "bald_address_domains::_", "bald_id::_", "bald_layout_records::GnuProperty", "bald_layout_records::Payload", "bald_layout_records::_::encoded_size", "bald_layout_records::_::payload_size", "bald_layout_records::_::first", "bald_layout_records::_::encode_into"]
+labels = true
+cases = "PropertyNoteCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], FileParts = [], LoopRounds = [], LinkBytes = [], PropertyNote = ["note_written", "note_seen"], PropertyNoteExample = ["example_seen"] }
+
+[gnu-property-metadata]
+roots = ["crate::read"]
+include = ["bald_elf_property_read::_", "bald_binary_read::endian::_", "bald_layout_records::GnuProperty", "bald_layout_records::_::AARCH64_PAUTH"]
+labels = true
+cases = "PropertyReadCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], LoopRounds = [], PropertyReadData = [], PropertyRead = ["words_read", "features_read"], PropertyReadExample = ["example_features"] }
+
+[gnu-property-metadata.models]
+"U32.Insts.CoreFmtLowerHex.fmt" = "fun _ f => ok (.Ok (), f)"
+"Usize.Insts.CoreFmtLowerHex.fmt" = "fun _ f => ok (.Ok (), f)"
+"Shared0Slice.Insts.CoreDefaultDefault.default" = "ok (Slice.new T)"
+"core.iter.traits.iterator.Iterator.max.default" = """
+fun it => core.iter.traits.iterator.Iterator.fold.default IteratorInst
+    ({ FnOnceInst := { call_once := fun _ p => step p.1 p.2 }, call_mut := fun s p => do let a ← step p.1 p.2; ok (a, s) } :
+      core.ops.function.FnMut Unit (Option Clause0_Item × Clause0_Item) (Option Clause0_Item)) it none ()
+where
+  step (best : Option Clause0_Item) (x : Clause0_Item) : Result (Option Clause0_Item) := match best with
+  | none => ok (some x)
+  | some b => do
+    let o ← cmpOrdInst.cmp b x
+    ok (some (if o = .gt then b else x))"""
+
 [output-dyn-records]
 roots = ["crate::got::_::recorded", "crate::tls::_::records", "crate::got::write_relative"]
 include = ["bald_got_types::GotTable", "bald_got_types::GotAddends", "bald_got_types::_::address_entry", "bald_got_types::_::entry_target", "bald_got_types::_::tpoff_entry", "bald_got_types::_::dtpoff_entry", "bald_got_types::words::_", "bald_layout_types::GlobalSet", "bald_layout_types::_::contains", "bald_resolve_types::GlobalValues", "bald_resolve_types::_::get", "bald_id::_", "bald_got_key::_", "bald_elf_types::_", "bald_elf_abi::_", "bald_input_types::_", "bald_reloc_scan::GF_BASE_REL", "bald_reloc_scan::GF_INTERPOSABLE", "bald_reloc::ifunc_got_resolver", "bald_reloc::got_target_dynsym", "bald_layout_types::DynsymMap", "bald_aarch64_pauth::R_AARCH64_AUTH_TLSDESC", "crate::context::_", "bald_layout_merge_types::OutputSectionId", "bald_parallel_write::image::ImageMut", "bald_parallel_write::SharedMut", "bald_elf_arch_dynamic::_"]

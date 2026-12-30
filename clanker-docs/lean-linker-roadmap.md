@@ -3481,8 +3481,10 @@ The same for one stub of an indirect function, if its word has the right relocat
    proved from Bald's own check ([PltReach](../verification/aeneas/PltReach.lean)). Then the hypotheses of `PltCalls.delivers`: the places of the sections (125), the dynamic section and the rows of the symbols (124), and that later writers leave the PLT alone.
 5. More examples. [ContentsExample](../verification/aeneas/ContentsExample.lean) has one small file that meets all that `ContentsClaim` says about a file. `GotStoresExample` and
    `GotFilledExample` have thread-local variables, but only a GOT. None has IBT or indirect functions, and nothing shows yet that Bald writes them.
-6. The other conditions of 126. `LoaderRows` has `written words` and `resolvers`, once each relocation is in order. For `processor features`, `PropertyFold`
-   has the merged bits, but not the reading of the notes or the note that Bald writes. `GOT words` follows from the places of the
+6. The other conditions of 126. `LoaderRows` has `written words` and `resolvers`, once each relocation is in order. For `processor features`, these parts
+   are proved: Bald reads the features of an object as the Lean linker does (`PropertyRead`), the merged bits (`PropertyFold`), and that a loader reads these from Bald's note (`PropertyNote`).
+   Next, `merge` in `bald-gnu-properties`, which joins them: it sorts the notes, counts the inputs with code and has a table for each class of property. It uses parallel loops and `FxHashMap`.
+   Then that the note stays as written, and that the two headers name it (`LayoutLeads`). `GOT words` follows from the places of the
    sections (`slots_apart` in [GotApart](../verification/GotApart.lean)). `names of the linker`
    follows from the layout ([ImageStageEdges](../verification/ImageStageEdges.lean)), and what other streams have to supply for it is `Edged`. `startup routines` follows from the
    layout, the no-ops that Bald writes and the tags for the loader ([CodeFillRoutines](../verification/aeneas/CodeFillRoutines.lean), `joined`). Next for it: that `write_gaps` in `bald-output-code-fill` finds all
