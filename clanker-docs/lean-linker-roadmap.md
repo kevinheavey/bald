@@ -2153,19 +2153,27 @@ The code of the scan should not get slower to suit Aeneas, so the fork changes i
   `example_scans` meets all conditions of `file_scanned` with one file. No example meets those of `scan_complete_of`: `Understood` contains a whole run of the
   reference on a command and its files, which nobody has evaluated in the kernel.
 
-**Stream 84, now:** `Merged` holds for every target (`merged_of_computed` in [MergeStage](../verification/aeneas/MergeStage.lean)),
-if Bald uses its merge functions as `Computed` says. About [the functions themselves](aeneas.md#merged-strings-and-constants) it is
-proved which sections Bald merges, that a scan cuts one exactly into its strings or constants, that the sort by shard
+**Stream 84, now** (session of stream 138): `merged_of_results` in [MergeStageRuns](../verification/aeneas/MergeStageRuns.lean) proves `Merged` from what
+`merge_names`, `dedup_named` and `finish_merge_dedup` leave (`Named`, `Deduped`, `Whole`), whether Bald compares the bytes of strings or their hashes. What it assumes besides:
+
+- of the scans, that they cut each section into its strings or constants (`Cuts_`), and that a section that shares a table has the bytes, name and alignment of its representative (`PartOf`),
+- of the parts of the reference, that they have the bytes, alignment and permissions of Bald's sections (`PartOf`, `cut_of_scan`),
+- of the driver, that it places the merge inputs as listed and keeps the finished sections or makes them larger (`MergeDelivery`, `final`, `range`),
+- that no two strings of the link have the same hashes, if Bald compares those.
+
+About [the functions themselves](aeneas.md#merged-strings-and-constants) it is proved which sections Bald merges, that a scan cuts one exactly into its strings or constants, that the sort by shard
 keeps their order, that the shards of a name do not overlap, that two results either do not overlap or share a place
 and have equal bytes, and that a relocation is given the place of the fragment it points into.
 
-[merged_of_delivery](../verification/aeneas/MergeStageCut.lean) derives the tables from accepted inputs and delivered maps.
 The [ordinary example](../verification/MergeStageExample.lean) has two constants at the same output byte.
 `ordinary_merged` requires a nonempty alias list for them. It supplies the scan and layout explicitly.
-Prove that the production caller preserves placements and maps across collection, scanning, sharding and final layout.
 
 **Next**
-- Prove the fields of `Computed`. `rests_of_names` in [MergeStageNames](../verification/aeneas/MergeStageNames.lean) proves `rests` for a whole link
+- State `merged_of_results` for the calls of the three functions, one after another. `names_read`, `fit_of_named`, `named_sound`, `handed_of_deduped`, `routes_of_deduped` and `finish_ends`
+  lead there. `Named` has to say, too, that a name's alignment is one of its sections' (`pow` in `handed_of_deduped`) and that it has the flags of all of them (`loaded` in `PartOf`).
+- Then an example that goes from the file of `MergeStageExample` through all three functions to `Merged`.
+- Then the grouped route in the same way, with `dedup_grouped_sound` and `handed_of_grouped`.
+- How the pieces lead there: `rests_of_names` in [MergeStageNames](../verification/aeneas/MergeStageNames.lean) proves `rests` for a whole link
   and both routes. For the ordinary route, `section_rests`, `hashed_row`, `exact_row` and `rested_of_section` lead there from
   `merge_shard_sound`, and `exact_named` and `hashed_named` in [MergeNamedRows](../verification/aeneas/MergeNamedRows.lean) give the rows
   of every table that `dedup_named` makes. `fit_of_named` in [MergeNamesFit](../verification/aeneas/MergeNamesFit.lean) derives what it needs of the names from the result of `merge_names`.

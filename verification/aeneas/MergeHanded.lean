@@ -36,7 +36,7 @@ set_option linter.unusedSimpArgs false
 set_option linter.unusedVariables false
 open bald_layout_merge_types (OutputSectionId OutputSection MergeFrag)
 open bald_layout_script_types (OutSecs)
-open _root_.bald_layout_bin_merge_dedup (Deduped NamesFit SlotStarts slotsOf GoodScan Cut bytesIn place rows_inside)
+open _root_.bald_layout_bin_merge_dedup (Deduped NamesFit SlotStarts slotsOf Cuts_ Fragments_ bytesIn place rows_inside)
 open _root_.bald_layout_bin_merge_dedup.bald_layout_bin_merge_core (DedupScans FragStage)
 
 /-- Both translations have a `PreDedupN`. These two are the same, as far as `finish_merge_dedup` reads them. -/
@@ -171,9 +171,7 @@ theorem handed_of_deduped {τ : Type} [_root_.bald_layout_bin_merge_dedup.Foreig
     (made : Deduped (SHARDS := SHARDS) storage scans names d starts) (slots : SlotStarts (d.frag_table_sections.val.map (slotsOf scans.sections.val)) starts.val)
     (fit : NamesFit scans names g d.frag_table_sections.val)
     -- The scans
-    (shards : ∀ id ∈ d.frag_table_sections.val, ∀ sec st, scans.sections.val[place id]? = some sec → GoodScan sec st g → ∀ f ∈ st, g f < SHARDS.val)
-    (cut : ∀ id ∈ d.frag_table_sections.val, ∀ sec st, scans.sections.val[place id]? = some sec → GoodScan sec st g → ∃ strings hash2 u,
-      Cut (σ := τ) (bytesIn names.merge_data.deref (place id)).val strings u hash2 st (bytesIn names.merge_data.deref (place id)).val.length ∧ (scans.hashed2 = true → hash2 = true))
+    {P : _root_.bald_layout_bin_merge_dedup.bald_layout_bin_merge_core.MergeInputId → List FragStage → Prop} (cut : Cuts_ scans g d.frag_table_sections.val SHARDS.val P) (whole : ∀ id st, P id st → Fragments_ (σ := τ) scans names id st)
     (bytes : ∀ id ∈ d.frag_table_sections.val, (bytesIn names.merge_data.deref (place id)).val ≠ [])
     -- `Named.differ`
     (metadata : names.names.val.length = names.name_meta.val.length) (aligns : names.names.val.length = names.name_align.val.length) (differ : names.names.val.Nodup)
@@ -186,28 +184,9 @@ theorem handed_of_deduped {τ : Type} [_root_.bald_layout_bin_merge_dedup.Foreig
     -- `read_header_ends`
     (powers : ∀ a ∈ names.sec_align.val, ∃ k, a.val = 2^k) :
     Handed T SHARDS pd out most := by
-  have left : d.shards.val.length = SHARDS.val ∧ ∀ s ∈ d.shards.val, s.sizes.val.length = names.names.val.length ∧ s.aligns.val.length = names.names.val.length ∧
-      ∀ a ∈ s.aligns.val, a = 1#u64 ∨ a ∈ names.sec_align.val := by
-    have go {K : Type} {words limit} {Place : _ → _root_.bald_layout_bin_merge_dedup.Owned K → _ → Nat → Bool → Prop}
-        (l : _root_.bald_layout_bin_merge_dedup.Left d.shards.val (_root_.bald_layout_bin_merge_dedup.inputsOf scans names d.frag_table_sections starts) words limit Place SHARDS.val names.names.val.length) :
-        d.shards.val.length = SHARDS.val ∧ ∀ s ∈ d.shards.val, s.sizes.val.length = names.names.val.length ∧ s.aligns.val.length = names.names.val.length ∧
-          ∀ a ∈ s.aligns.val, a = 1#u64 ∨ a ∈ names.sec_align.val := by
-      refine ⟨l.1,fun s ms => ?_⟩
-      obtain ⟨i,hi⟩ := List.mem_iff_getElem?.mp ms
-      have lt : i < SHARDS.val := by rw [← l.1]; exact (List.getElem?_eq_some_iff.mp hi).1
-      obtain ⟨u,eq⟩ : ∃ u : Std.Usize, u.val = i := ⟨Usize.ofNatCore i (by scalar_tac),by simp⟩
-      obtain ⟨s',_,h1,h2,h3,h4⟩ := l.2 u (by rw [eq]; exact lt)
-      rw [eq,hi] at h1
-      cases h1
-      refine ⟨h2,h3,fun a ma => (h4.given a ma).imp_right fun ⟨j,_,x,t,eq⟩ => ?_⟩
-      obtain ⟨_,_,_,_,_,_,_,_,_,_,_,t⟩ := t
-      rw [eq] at t
-      simpa only [_root_.bald_layout_bin_merge_dedup.inputsOf,_root_.bald_layout_bin_merge_dedup.read_vec] using List.mem_of_getElem? t
-    rcases made.route with ⟨_,l,_⟩ | ⟨l,_⟩
-    · exact go l
-    · exact go l
+  have left := made.steady
   exact handed_of same made.names_ made.meta_ made.aligns made.sec_ni left.1 left.2 made.fits made.tables
-    (fun tops t rows ht => rows_inside wide made slots fit shards cut bytes tops t rows ht (by
+    (fun tops t rows ht => rows_inside (σ := τ) wide made slots fit cut whole bytes tops t rows ht (by
       have := List.getElem?_eq_getElem (show t < d.deferred.val.length by have := (List.getElem?_eq_some_iff.mp ht).1; omega)
       rw [this,now _ (List.getElem_mem _)]))
     metadata aligns differ nodes pow now covered table room fine small bound powers
@@ -343,9 +322,7 @@ theorem routes_of_deduped {τ : Type} [_root_.bald_layout_bin_merge_dedup.Foreig
     (same : SameHanded d pd) (wide : n.val = SHARDS.val + 1)
     (made : Deduped (SHARDS := SHARDS) storage scans names d starts) (slots : SlotStarts (d.frag_table_sections.val.map (slotsOf scans.sections.val)) starts.val)
     (fit : NamesFit scans names g d.frag_table_sections.val)
-    (shards : ∀ id ∈ d.frag_table_sections.val, ∀ sec st, scans.sections.val[place id]? = some sec → GoodScan sec st g → ∀ f ∈ st, g f < SHARDS.val)
-    (cut : ∀ id ∈ d.frag_table_sections.val, ∀ sec st, scans.sections.val[place id]? = some sec → GoodScan sec st g → ∃ strings hash2 u,
-      Cut (σ := τ) (bytesIn names.merge_data.deref (place id)).val strings u hash2 st (bytesIn names.merge_data.deref (place id)).val.length ∧ (scans.hashed2 = true → hash2 = true))
+    {P : _root_.bald_layout_bin_merge_dedup.bald_layout_bin_merge_core.MergeInputId → List FragStage → Prop} (cut : Cuts_ scans g d.frag_table_sections.val SHARDS.val P) (whole : ∀ id st, P id st → Fragments_ (σ := τ) scans names id st)
     (bytes : ∀ id ∈ d.frag_table_sections.val, (bytesIn names.merge_data.deref (place id)).val ≠ [])
     (now : ∀ x ∈ d.deferred.val, x = false) (covered : d.frag_tables.val.length ≤ d.deferred.val.length)
     (each : names.sec_ni.val.length = scans.representatives.val.length) (known : ∀ n ∈ names.sec_ni.val, n.val < names.names.val.length)
@@ -356,7 +333,7 @@ theorem routes_of_deduped {τ : Type} [_root_.bald_layout_bin_merge_dedup.Foreig
   obtain ⟨o,h2,_⟩ := made.numbered.each i _ t (List.getElem?_eq_getElem lt) h1
   have inside : t.val < d.frag_tables.val.length := by rw [made.tables]; exact (List.getElem?_eq_some_iff.mp h2).1
   have here := List.getElem?_eq_getElem inside
-  obtain ⟨_,_,_,_,_,h4,_⟩ := rows_inside wide made slots fit shards cut bytes tops t.val _ here (by
+  obtain ⟨_,_,_,_,_,h4,_⟩ := rows_inside (σ := τ) wide made slots fit cut whole bytes tops t.val _ here (by
     have := List.getElem?_eq_getElem (show t.val < d.deferred.val.length by omega)
     rw [this,now _ (List.getElem_mem _)])
   exact ⟨t,_,h1,here,h4⟩

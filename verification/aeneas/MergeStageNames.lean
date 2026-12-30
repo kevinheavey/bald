@@ -26,8 +26,7 @@ structure Names (s : Sections) {shards : Std.Usize} {K : Type} (osec : List Outp
   /-- `place_name_ends` -/
   laid : ∀ i < osec.length, Laid (regions i).val (first i) (bases i).val shards.val (size i)
   /-- The size and the range that `place_name` returns are those of the layout. Later contents only make the section larger. -/
-  output : ∀ i o, osec[i]? = some o → ∃ out, s.outputs[o.val]? = some out ∧ size i ≤ out.size.val ∧ (∃ k, max 1 out.align.val = 2^k) ∧ out.sh_type.val ≠ 8 ∧
-    out.flags.val.testBit 1 = true ∧ LinkObjects.isTls out.flags.val = false
+  output : ∀ i o, osec[i]? = some o → ∃ out, s.outputs[o.val]? = some out ∧ size i ≤ out.size.val ∧ (∃ k, max 1 out.align.val = 2^k) ∧ out.sh_type.val ≠ 8 ∧ LinkObjects.isTls out.flags.val = false
   range : ∀ i o, osec[i]? = some o → ∃ r ∈ s.pools o.val, r.1 ≤ first i ∧ size i ≤ r.1 + r.2
 
 /-- `names_ends` and `place_names_ends` give the layout of every name. What `Names` asks for besides is what the shards keep,
@@ -45,8 +44,7 @@ theorem names_of_placed {s : Sections} {shards : Std.Usize} {K : Type} {kept : N
     ∃ (regions : Nat → Array Region shards) (bases : Nat → Array Std.U64 shards) (first size : Nat → Nat),
       (∀ i o, osec[i]? = some o → ∃ before after, old[o.val]? = some before ∧ new[o.val]? = some after ∧ after.size.val = size i ∧
         (first i = before.size.val ∨ first i = 0) ∧ OfShards all i (regions i) ∧ tables[i]? = some (bases i)) ∧
-      ((∀ i o, osec[i]? = some o → ∃ out, s.outputs[o.val]? = some out ∧ size i ≤ out.size.val ∧ (∃ k, max 1 out.align.val = 2^k) ∧ out.sh_type.val ≠ 8 ∧
-          out.flags.val.testBit 1 = true ∧ LinkObjects.isTls out.flags.val = false) →
+      ((∀ i o, osec[i]? = some o → ∃ out, s.outputs[o.val]? = some out ∧ size i ≤ out.size.val ∧ (∃ k, max 1 out.align.val = 2^k) ∧ out.sh_type.val ≠ 8 ∧ LinkObjects.isTls out.flags.val = false) →
         (∀ i o, osec[i]? = some o → ∃ r ∈ s.pools o.val, r.1 ≤ first i ∧ size i ≤ r.1 + r.2) → Names s osec kept regions bases first size) := by
   classical
   have each (i : Nat) : ∃ (regions : Array Region shards) (bases : Array Std.U64 shards) (first size : Nat), ∀ o, osec[i]? = some o →
@@ -156,14 +154,15 @@ theorem unthreaded {p : LinkObjects.Part} (h : Sharing.eligible p = true) : Link
   rw [none_] at low
   simp only [LinkObjects.isTls,← low]; rfl
 
-/-- The field `rests`, from the results of `finish_merge_dedup` and the rows of each table. -/
+/-- The field `rests`, from the results of `finish_merge_dedup` and the rows of each table. Only a section that the reference has must be loaded,
+so names such as `.debug_str` don't matter. -/
 theorem rests_of_names {s : Sections} {m : Match} {t : Target} {K : Type} {stands : K → Bytes → Prop} (distinct : Distinct stands)
     {shards : Std.Usize} {osec : List OutputSectionId} {kept : Nat → Nat → List (Owned K)} {regions : Nat → Array Region shards}
     {bases : Nat → Array Std.U64 shards} {first size : Nat → Nat} (n : Names s osec kept regions bases first size)
     (data : Nat → Slice Std.U8) (scan : Nat → List FragStage) (hash2 : Bool)
     (cut : ∀ p ∈ t.job.parts, ∀ fr, HasTable s m p.block.id fr → CutUp (τ := τ) p fr (data p.block.id) (scan p.block.id) hash2)
     (rows : ∀ p ∈ t.job.parts, ∀ fr, HasTable s m p.block.id fr → ∃ i o out, osec[i]? = some o ∧ o.val = fr.output.val ∧ s.outputs[o.val]? = some out ∧
-      Shown t.job.parts p out.flags.val ∧ (∃ k, max 1 p.alignment = 2^k) ∧ max 1 p.alignment ≤ max 1 out.align.val ∧
+      out.flags.val.testBit 1 = true ∧ Shown t.job.parts p out.flags.val ∧ (∃ k, max 1 p.alignment = 2^k) ∧ max 1 p.alignment ≤ max 1 out.align.val ∧
       ∀ (k : Nat) (f : FragStage) (row : BaldStage.Row), (scan p.block.id)[k]? = some f → fr.entries[k]? = some row →
         Rested stands (kept i) (regions i) (bases i) (max 1 p.alignment) (fragment (data p.block.id) (scan p.block.id) k f) row) :
     ∃ pool : Nat → Pool, ∀ p ∈ t.job.parts, ∀ fr, HasTable s m p.block.id fr → ∀ (k : Nat) (f : FragStage) (row : BaldStage.Row), (scan p.block.id)[k]? = some f →
@@ -186,7 +185,7 @@ theorem rests_of_names {s : Sections} {m : Match} {t : Target} {K : Type} {stand
     have go : ∀ (j : Nat) (lt : j < osec.length) (e : j = i), mine j lt = mine i (List.getElem?_eq_some_iff.mp at_).1 := by rintro _ _ rfl; rfl
     exact go _ (List.getElem?_eq_some_iff.mp h.choose_spec.choose_spec.1).1 same
   refine ⟨pool,fun p mp fr has k f row at_ here => ?_⟩
-  obtain ⟨i,o,out,io,eq,oo,shown,pow,le,each⟩ := rows p mp fr has
+  obtain ⟨i,o,out,io,eq,oo,on,shown,pow,le,each⟩ := rows p mp fr has
   obtain ⟨sh,r,base,place,region,le',rests,is_base,row_⟩ := each k f row at_ here
   have lt := (List.getElem?_eq_some_iff.mp io).1
   have small : sh < shards.val := by rw [← (regions i).property]; exact (List.getElem?_eq_some_iff.mp region).1
@@ -197,7 +196,7 @@ theorem rests_of_names {s : Sections} {m : Match} {t : Target} {K : Type} {stand
     small region rests some_ pow (n.pow i lt r (List.mem_of_getElem? region)) le'
   rw [is_base] at is'
   cases is'
-  obtain ⟨out',oo',fits,wide,bits,on,other⟩ := n.output i o io
+  obtain ⟨out',oo',fits,wide,bits,other⟩ := n.output i o io
   rw [oo] at oo'
   cases oo'
   obtain ⟨range,mr,lo,hi⟩ := n.range i o io

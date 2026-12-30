@@ -276,7 +276,7 @@ theorem merged_of_delivery {ids : List Nat} (selects : Selects d t)
       let fr := deliveredMap a
       CutUp (τ := τ) p fr (data p.block.id) (scan p.block.id) hash2 ∧
       ∃ i o out, osec[i]? = some o ∧ o.val = fr.output.val ∧ s.outputs[o.val]? = some out ∧
-        Shown t.job.parts p out.flags.val ∧ (∃ k, max 1 p.alignment = 2^k) ∧ max 1 p.alignment ≤ max 1 out.align.val ∧
+        out.flags.val.testBit 1 = true ∧ Shown t.job.parts p out.flags.val ∧ (∃ k, max 1 p.alignment = 2^k) ∧ max 1 p.alignment ≤ max 1 out.align.val ∧
         ∀ (k : Nat) (f : FragStage) (row : BaldStage.Row), (scan p.block.id)[k]? = some f → fr.entries[k]? = some row →
           Rested stands (kept i) (regions i) (bases i) (max 1 p.alignment) (fragment (data p.block.id) (scan p.block.id) k f) row)
     (b : Binding σ) (mixes : Mixes t ids) (joined : List Nat) (place : Nat → Nat × Nat) :
@@ -391,7 +391,7 @@ theorem names : Names sections [0#u32] (fun _ => kept) (fun _ => regions) (fun _
       omega
   output i o at_ := by
     cases i with
-    | zero => cases at_; exact ⟨_,rfl,by decide,⟨0,rfl⟩,by decide,rfl,rfl⟩
+    | zero => cases at_; exact ⟨_,rfl,by decide,⟨0,rfl⟩,by decide,rfl⟩
     | succ => simp at at_
   range i o at_ := by
     cases i with
@@ -560,7 +560,7 @@ theorem ordinary_merged : ∃ t g, Selects demand t ∧ Scanned t ∧ Merged sec
         simp only [matchesPart,Bool.and_eq_true,beq_iff_eq] at h
         obtain ⟨⟨⟨⟨⟨flags,align⟩,_⟩,_⟩,_⟩,_⟩ := h
         rw [align]
-        exact ⟨.inl (by unfold partPermissions; rw [flags]; rfl),⟨0,rfl⟩,by decide,rests⟩)
+        exact ⟨rfl,.inl (by unfold partPermissions; rw [flags]; rfl),⟨0,rfl⟩,by decide,rests⟩)
     binding mixes [] (fun _ => (1,0))
   have both := shared seated q mq eq (shape q mq eq)
   refine ⟨t,g,sel,scanned,merged,seated,?_,both,both.alias merged stored q mq eq⟩

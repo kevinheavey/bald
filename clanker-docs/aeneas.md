@@ -3986,6 +3986,11 @@ functions of nine crates together, since one table passes through all of them.
   that are only made when a relocation needs them. [MergeStageSections](../verification/aeneas/MergeStageSections.lean) makes the `Pool` of a name from this.
 - [MergeStageCut](../verification/aeneas/MergeStageCut.lean): the reference may divide each section that `is_mergeable` accepts, and the
   scan of Bald's file cuts the part in the reference's edited copy.
+- [MergeStageRuns](../verification/aeneas/MergeStageRuns.lean) goes from the results of `merge_names`, `dedup_named` and `finish_merge_dedup` to
+  `Merged`, on both ways to compare strings (`merged_of_results`). What the shards keep and where the rows lead comes from `rows_rest` in
+  [MergeHandedRows](../verification/aeneas/MergeHandedRows.lean). If Bald compares hashes, no two strings of the link may share them (`NoCollision`).
+  Until 2026-12-30, `rows_inside` and `handed_of_deduped` assumed that every list of fragments that fits a scan has the hashes of its strings.
+  No link meets that: the records drop 11 bits of the second hash, so other lists fit, too. Now one list for each table is enough (`Cuts_`).
 - [MergeShard](../verification/aeneas/MergeShard.lean): `merge_shard` goes through all sections of a shard. In the end the
   table of each output name has every fragment where its result says. This holds for any table whose steps are
   `Honest`. [MergeReal](../verification/aeneas/MergeReal.lean): the two that Bald uses, `ExactMerge` and `HashedMerge`, are. The model of
