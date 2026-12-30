@@ -309,8 +309,8 @@ theorem number_is {i : Std.Usize} {n : bald_macho_ids.OutputSectionId} (run : ba
   exact Nat.mod_eq_of_lt small
 
 /-- Only the names of the sections matter to `Routes`. -/
-theorem _root_.MachoRoutes.Knows.kept {r : Routes} {l : List bald_macho_core.OutSec} (h : Knows r separate routing l) {i : Nat} {s s' : bald_macho_core.OutSec} (hs : l[i]? = some s)
-    (seg : s'.segname = s.segname) (sect : s'.sectname = s.sectname) : Knows r separate routing (l.set i s') := by
+theorem _root_.MachoRoutes.Knows.kept {r : Routes} {l : List bald_macho_core.OutSec} (h : Knows Bears r separate routing l) {i : Nat} {s s' : bald_macho_core.OutSec} (hs : l[i]? = some s)
+    (seg : s'.segname = s.segname) (sect : s'.sectname = s.sectname) : Knows Bears r separate routing (l.set i s') := by
   have go : ∀ {j : Nat} {t n}, l[j]? = some t → Bears t n → ∃ t, (l.set i s')[j]? = some t ∧ Bears t n := by
     intro j t n ht b
     by_cases same : i = j
@@ -350,7 +350,7 @@ theorem settle_is {kept : Slice bald_macho_ids.AtomId} {room : Room} {out : allo
     rw [← got fresh,← got a_,← got b_,← got c_]
   unfold settle_loop at run
   let keeps : core.slice.iter.Iter bald_macho_ids.AtomId × alloc.vec.Vec bald_macho_core.OutSec × Routes × bald_macho_core.MachoPlacements → Prop :=
-    fun (it,os,r,t) => it.slice = kept ∧ it.i ≤ kept.val.length ∧ os.val.length ≤ it.i ∧ Knows r separate routing os.val ∧ ∃ ls, Merged separate routing objects (kept.val.take it.i) os.val ls t
+    fun (it,os,r,t) => it.slice = kept ∧ it.i ≤ kept.val.length ∧ os.val.length ≤ it.i ∧ Knows Bears r separate routing os.val ∧ ∃ ls, Merged separate routing objects (kept.val.take it.i) os.val ls t
   refine rounds (keeps := keeps) (left := fun x => kept.val.length-x.1.i)
     (post := fun r => ∀ out p, r = .Ok (out,p) → ∃ ls, Merged separate routing objects kept.val out.val ls p) ?_ ?_ _ _ ?_ run out p rfl
   · rintro ⟨it,os,r,t⟩ ⟨it',os',r',t'⟩ ⟨sl,le,small,knows,ls,merged⟩ one
@@ -381,7 +381,7 @@ theorem settle_is {kept : Slice bald_macho_ids.AtomId} {room : Room} {out : allo
     obtain ⟨fits,modest⟩ := inputs atom (List.mem_of_getElem? atom_) sec sec_
     obtain ⟨n,n_,find⟩ := find_is knows fits find
     -- The sections after a new one is added, if there is none for the atom.
-    obtain ⟨ls1,merged1,knows1,long,s1,s1_,bears⟩ : ∃ ls1, Merged separate routing objects (kept.val.take it.i) os1.val ls1 t ∧ Knows r1 separate routing os1.val ∧ os1.val.length ≤ it.i+1 ∧
+    obtain ⟨ls1,merged1,knows1,long,s1,s1_,bears⟩ : ∃ ls1, Merged separate routing objects (kept.val.take it.i) os1.val ls1 t ∧ Knows Bears r1 separate routing os1.val ∧ os1.val.length ≤ it.i+1 ∧
         ∃ s1, os1.val[index.val]? = some s1 ∧ Bears s1 n := by
       unfold add at added
       have count : (alloc.vec.Vec.len os).val = os.val.length := by simp

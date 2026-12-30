@@ -174,22 +174,22 @@ theorem names_law : Lawful (Pair.Insts.CoreCmpEq (Shared0A.Insts.CoreCmpEq Str.I
 def Bears (s : bald_macho_core.OutSec) (n : Str × Str) : Prop :=
   Str.Insts.AllocBorrowToOwnedString.to_owned n.1 = ok s.segname ∧ Str.Insts.AllocBorrowToOwnedString.to_owned n.2 = ok s.sectname
 
-/-- **What `Routes` remembers** about the output sections `l`. -/
-structure Knows (r : Routes) (separate : Bool) (routing : bald_macho_section_renames.Routing) (l : List bald_macho_core.OutSec) : Prop where
+/-- **What `Routes` remembers** about the output sections `l`, or whatever stands for them, which `Has` names. -/
+structure Knows {T : Type} (Has : T → Str × Str → Prop) (r : Routes) (separate : Bool) (routing : bald_macho_section_renames.Routing) (l : List T) : Prop where
   count : r.by_name.entries.length = l.length
-  names : ∀ n i, (n,i) ∈ r.by_name.entries → ∃ s, l[i.val]? = some s ∧ Bears s n
-  inputs : ∀ k i, (k,i) ∈ r.by_input.entries → ∀ s, Named s → input_key s = ok k → ∃ n t, section_names s separate routing = ok n ∧ l[i.val]? = some t ∧ Bears t n
-  last : ∀ k i, r.previous = some (k,i) → ∀ s, Named s → input_key s = ok k → ∃ n t, section_names s separate routing = ok n ∧ l[i.val]? = some t ∧ Bears t n
+  names : ∀ n i, (n,i) ∈ r.by_name.entries → ∃ s, l[i.val]? = some s ∧ Has s n
+  inputs : ∀ k i, (k,i) ∈ r.by_input.entries → ∀ s, Named s → input_key s = ok k → ∃ n t, section_names s separate routing = ok n ∧ l[i.val]? = some t ∧ Has t n
+  last : ∀ k i, r.previous = some (k,i) → ∀ s, Named s → input_key s = ok k → ∃ n t, section_names s separate routing = ok n ∧ l[i.val]? = some t ∧ Has t n
 
-variable {separate : Bool} {routing : bald_macho_section_renames.Routing}
+variable {T : Type} {Has : T → Str × Str → Prop} {separate : Bool} {routing : bald_macho_section_renames.Routing}
 
-theorem Knows.none : Knows ⟨none,⟨[]⟩,⟨[]⟩⟩ separate routing [] := ⟨rfl,by simp,by simp,by simp⟩
+theorem Knows.none : Knows Has ⟨none,⟨[]⟩,⟨[]⟩⟩ separate routing [] := ⟨rfl,by simp,by simp,by simp⟩
 
 /-- **The output section of an input**: one of those that are there, which has the right names, or a new one at the end. -/
-theorem look_up_is {r r' : Routes} {l : List bald_macho_core.OutSec} (h : Knows r separate routing l) {s : bald_macho_input.MachoSection} (fits : Named s) {k i}
+theorem look_up_is {r r' : Routes} {l : List T} (h : Knows Has r separate routing l) {s : bald_macho_input.MachoSection} (fits : Named s) {k i}
     (key : input_key s = ok k) (run : Routes.look_up r k s separate routing = ok (i,r')) :
-    ∃ n, section_names s separate routing = ok n ∧ r'.previous = r.previous ∧ (((∃ t, l[i.val]? = some t ∧ Bears t n) ∧ Knows r' separate routing l) ∨
-      (i.val = l.length ∧ ∀ t, Bears t n → Knows r' separate routing (l ++ [t]))) := by
+    ∃ n, section_names s separate routing = ok n ∧ r'.previous = r.previous ∧ (((∃ t, l[i.val]? = some t ∧ Has t n) ∧ Knows Has r' separate routing l) ∨
+      (i.val = l.length ∧ ∀ t, Has t n → Knows Has r' separate routing (l ++ [t]))) := by
   unfold Routes.look_up std.collections.hash.map.HashMap.get at run
   obtain ⟨o,found,run⟩ := step run
   cases o with
@@ -251,15 +251,15 @@ theorem look_up_is {r r' : Routes} {l : List bald_macho_core.OutSec} (h : Knows 
       exact ⟨n',u,x,old at_,b⟩
 
 /-- **`find` agrees**, also when it only remembers the last input. -/
-theorem find_is {r r' : Routes} {l : List bald_macho_core.OutSec} (h : Knows r separate routing l) {s : bald_macho_input.MachoSection} (fits : Named s) {i}
+theorem find_is {r r' : Routes} {l : List T} (h : Knows Has r separate routing l) {s : bald_macho_input.MachoSection} (fits : Named s) {i}
     (run : Routes.find r s separate routing = ok (i,r')) :
-    ∃ n, section_names s separate routing = ok n ∧ (((∃ t, l[i.val]? = some t ∧ Bears t n) ∧ Knows r' separate routing l) ∨
-      (i.val = l.length ∧ ∀ t, Bears t n → Knows r' separate routing (l ++ [t]))) := by
+    ∃ n, section_names s separate routing = ok n ∧ (((∃ t, l[i.val]? = some t ∧ Has t n) ∧ Knows Has r' separate routing l) ∨
+      (i.val = l.length ∧ ∀ t, Has t n → Knows Has r' separate routing (l ++ [t]))) := by
   unfold Routes.find at run
   obtain ⟨k,key,run⟩ := step run
   have go : ∀ {i r1}, Routes.look_up r k s separate routing = ok (i,r1) →
-      ∃ n, section_names s separate routing = ok n ∧ (((∃ t, l[i.val]? = some t ∧ Bears t n) ∧ Knows { r1 with previous := some (k,i) } separate routing l) ∨
-      (i.val = l.length ∧ ∀ t, Bears t n → Knows { r1 with previous := some (k,i) } separate routing (l ++ [t]))) := by
+      ∃ n, section_names s separate routing = ok n ∧ (((∃ t, l[i.val]? = some t ∧ Has t n) ∧ Knows Has { r1 with previous := some (k,i) } separate routing l) ∨
+      (i.val = l.length ∧ ∀ t, Has t n → Knows Has { r1 with previous := some (k,i) } separate routing (l ++ [t]))) := by
     intro i r1 run
     obtain ⟨n,n_,_,cases_⟩ := look_up_is h fits key run
     refine ⟨n,n_,?_⟩
