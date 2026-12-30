@@ -71,7 +71,7 @@ set_option maxRecDepth 100000 in
 theorem brought : ∃ out point rest, walk_with_optional shelf spelling fetcher .alone errands (Array.make 1#usize [2#usize]).to_slice ((),()) () none none =
     ok (.Ok (out,point),rest) ∧ out.order.val.map plainly = [(0,8),(1,8)] := by
   unfold walk_with_optional
-  forward [empty_sort banned_order,one_sort,missed_sort,wrapping_times,times,alloc.vec.Vec.set,halfBy,doubleBy,List.resize,List.replicate,
+  forward [empty_sort banned_order,one_sort,missed_sort,wrapping_times,size_times,alloc.vec.Vec.set,halfBy,doubleBy,List.resize,List.replicate,
     bald_archive_extract.DEFINED,bald_archive_extract.REFERENCED,bald_pe_extract_fresh.Fresh.of_command_line.MIN_SYMBOLS,
     bald_pe_extract_fresh.first_entries.MIN_ENTRIES,bald_pe_extract_fresh.rounds.FEW,bald_pe_extract_level.JOB,
     bald_pe_extract_level.WIDTH_BITS,bald_pe_extract_level.providers.NONE,bald_pe_extract_level.providers.OFFSET_BITS,

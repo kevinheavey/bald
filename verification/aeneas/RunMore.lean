@@ -61,7 +61,7 @@ theorem product {a b : Nat} {ha hb} (h : a*b ≤ 4294967295) : (num .Usize a ha 
     rw [UScalar.ofNatCore_val_eq, UScalar.ofNatCore_val_eq]; exact fits h)
   have : m = num .Usize (a*b) (below_two h) := UScalar.eq_of_val_eq (by rw [is, UScalar.ofNatCore_val_eq, UScalar.ofNatCore_val_eq, UScalar.ofNatCore_val_eq])
   exact ⟨run.trans (congrArg ok this), wrapped.trans this⟩
-theorem times {a b : Nat} {ha hb} (h : a*b ≤ 4294967295) : (num .Usize a ha * num .Usize b hb : Result Std.Usize) = ok (num .Usize (a*b) (below_two h)) := (product h).1
+theorem size_times {a b : Nat} {ha hb} (h : a*b ≤ 4294967295) : (num .Usize a ha * num .Usize b hb : Result Std.Usize) = ok (num .Usize (a*b) (below_two h)) := (product h).1
 theorem wrapping_times {a b : Nat} {ha hb} (h : a*b ≤ 4294967295) : UScalar.wrapping_mul (num .Usize a ha) (num .Usize b hb) = num .Usize (a*b) (below_two h) :=
   (product h).2
 theorem more {a b : Nat} {ha hb} (h : a+b ≤ 4294967295) : UScalar.saturating_add (num .Usize a ha) (num .Usize b hb) = num .Usize (a+b) (below_two h) := capped _
