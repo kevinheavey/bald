@@ -44,16 +44,21 @@ structure Inputs (input : DyldInput) (place : SlotSegments) (libraries : bald_ma
 def segmentsOf (input : DyldInput) (text : bald_macho_ids.OutputSegmentId) : SlotSegments :=
   { data := alloc.vec.Vec.deref input.image.layout.data_segs, text, base := input.image.base }
 
+/-- `q` and `binds` are the requests of this link. -/
+def Asks (par : bald_par.Par) (input : DyldInput) (text : bald_macho_ids.OutputSegmentId) (q : bald_macho_link_util.DataPointers) (binds : List bald_macho_opcodes.Bind) : Prop :=
+  ∃ signed libraries size p, (input.image.layout.arm64e = false → signed.keys = []) ∧ librariesOf input = ok libraries ∧
+    bald_macho_core.Arch.ptr_size input.mode.arch = ok size ∧ Merged par input (slotsFor input text signed libraries) size p q binds
+
 /-- **The image holds what was encoded.** The tables are in the file, where the header says, and so are the pointers as the chains left them. -/
 def Holds (par : bald_par.Par) (input : DyldInput) (file : ByteArray) (v : View) (now : Nat → Int) (text : bald_macho_ids.OutputSegmentId) :
     FixupBlobs (core.result.Result ChainedInput anyhow.Error) → Prop
   | .Chained r => ∃ x, r = .Ok x ∧ ∃ d output output' start out, build_chained par output start x = ok (.Ok out,output') ∧
       Filled file d v x (segmentsOf input text) start.val output' out.val ∧ Arranged x.layout (segmentsOf input text) start.val output.val.length ∧ Told (segmentsOf input text) now output start.val ∧
-      ∀ rs bs, plan_chained par bs rs input.image.layout text input.image.base = ok (.Ok x.planned) → bs.val.length+rs.val.length ≤ Std.Usize.max ∧
-        (∀ r ∈ rs.val, Kept (segmentsOf input text) r.seg.val r.seg_off.val) ∧ ∀ b ∈ bs.val, Kept (segmentsOf input text) b.seg.val b.seg_off.val
+      ∀ q binds (bs : alloc.vec.Vec bald_macho_opcodes.Bind), Asks par input text q binds → ChainedRows input q binds bs.val → plan_chained par bs q.rebases input.image.layout text input.image.base = ok (.Ok x.planned) →
+        bs.val.length+q.rebases.val.length ≤ Std.Usize.max ∧
+        (∀ r ∈ q.rebases.val, Kept (segmentsOf input text) r.seg.val r.seg_off.val) ∧ ∀ b ∈ bs.val, Kept (segmentsOf input text) b.seg.val b.seg_off.val
   | .Classic r b w => ∃ d, Filed file d v (segmentsOf input text) now r.val b.val w.val ∧
-      ∀ rs bs ws, bald_macho_finish_dyld.bald_macho_dyld.encode_rebase_for_width rs .Bits64 = ok (.Ok r) → bald_macho_finish_dyld.bald_macho_dyld.encode_bind bs = ok (.Ok b) →
-        bald_macho_finish_dyld.bald_macho_dyld.encode_weak_bind ws input.context.strong_overrides = ok (.Ok w) →
+      ∀ q binds (rs : alloc.vec.Vec bald_macho_opcodes.Rebase) (bs : Slice bald_macho_opcodes.Bind) (ws : alloc.vec.Vec bald_macho_opcodes.WeakBind), Asks par input text q binds → ClassicRows input q binds rs.val bs.val ws.val →
         Small rs.val bs.val ws.val input.context.strong_overrides.val ∧
           ∀ r ∈ rs.val, ∃ q, d.view.position (placeOf (segmentsOf input text) r.seg r.seg_off) 8 = some q ∧ q+8 ≤ file.size
 
@@ -84,7 +89,7 @@ private theorem chosen {α β : Type} {R : α → β → Prop} {xs : List α} {y
 /-- **Bald asks dyld for the pointers that the claim wants**, also for the cells and for tables of functions. -/
 theorem pointers_right {par : bald_par.Par} {input : DyldInput} {out : DyldPlan} (run : plan par input = ok (.Ok out))
     (dyld : bald_macho_core.OutputMode.has_dyld input.mode.output = ok true) (flat : input.context.interposable.len = 0#usize) (pie : input.mode.no_pie = false)
-    (rooms : ∀ text size, text.val ≤ 1 → bald_macho_core.Arch.ptr_size input.mode.arch = ok size → Rooms input text size ∧
+    (rooms : ∀ text size, text.val = textNumber input → bald_macho_core.Arch.ptr_size input.mode.arch = ok size → Rooms input text size ∧
       ∀ z o, (z,o) ∈ cells input size → Inside (segmentsOf input text) z ∧
         ∀ d ∈ input.image.layout.data_segs.val, d.vmaddr.val ≤ z → z < d.vmaddr.val+d.vmsize.val → z+8 ≤ d.vmaddr.val+d.vmsize.val)
     (wide : bald_macho_core.Arch.is_64 input.mode.arch = ok true) (strong : ∀ x ∈ input.context.strong_overrides.val, 0#u8 ∉ x.val)
@@ -92,16 +97,17 @@ theorem pointers_right {par : bald_par.Par} {input : DyldInput} {out : DyldPlan}
     {own : List (Nat × Order)} {cs : List (Nat × Referent × Option String)}
     {places : Nat → Piece × Nat × Fixup → Prop} (plain : l.job.arch ≠ .arm64e) (arm : input.image.layout.arm64e = decide (l.job.arch = .arm64e)) (outside : ∀ f i p, l.job.resolved.home (.own f i) ≠ .outside p)
     (tables : ∀ libraries, librariesOf input = ok libraries → Tables input l v libraries weak)
-    (inputs : ∀ text libraries p, text.val ≤ 1 → librariesOf input = ok libraries →
+    (inputs : ∀ text libraries p, text.val = textNumber input → librariesOf input = ok libraries →
       bald_macho_link_util.collect_pointers par (pointersFor input text libraries) = ok (.Ok p) → Inputs input (segmentsOf input text) libraries x l (seen b v c) im places p)
     (added : ∀ size, bald_macho_core.Arch.ptr_size input.mode.arch = ok size → Added x l (seen b v c) im places now (cells input size) own cs)
-    (stored : Stored l (seen b v c) im places now) (holds : ∀ text, text.val ≤ 1 → Holds par input b v now text out.fixups) :
+    (stored : Stored l (seen b v c) im places now) (holds : ∀ text, text.val = textNumber input → Holds par input b v now text out.fixups) :
     l.Pointers (seen b v c) im ∧ (∀ z r via, (z,r,via) ∈ cs → l.Cell (seen b v c) im r z via) ∧ ∀ z f, places z f → f ∈ l.runs 9 ++ l.runs 0xa →
       (∃ renamed y stored, l.field (seen b v c) im f.1 f.2.1 0 f.2.2 { renamed } = .ok (.pointer y) ∧ MachoLink.Bald.Settled l f.2.1 f.2.2 y ∧
         CoreLink.field f.1.data f.2.2.offset 8 = .ok stored) →
       (seen b v c).words z ∈ l.starts (seen b v c) im f := by
   obtain ⟨text,signed,libraries,size,p,q,binds,low,signs,libs,size_,merged,encoded⟩ := plan_is run dyld flat fun text size h h' => (rooms text size h h').1
   obtain ⟨_,inside⟩ := rooms text size low size_
+  have asks : Asks par input text q binds := ⟨_,_,_,_,signs,libs,size_,merged⟩
   have tables := tables libraries libs
   have inputs := inputs text libraries p low libs merged.collected
   have added := added size size_
@@ -185,10 +191,10 @@ theorem pointers_right {par : bald_par.Par} {input : DyldInput} {out : DyldPlan}
     cases e : out.fixups with
     | Chained r =>
       rw [e] at form holds
-      obtain ⟨bs,planned,plans,is,from_,rows⟩ := form
+      obtain ⟨bs,planned,made,plans,is,from_,rows⟩ := form
       obtain ⟨x,rfl,d,output,output',start,out,built,filled,laid,told,stored⟩ := holds
       obtain ⟨rfl,layout_,text_,base_,_⟩ := is x rfl
-      obtain ⟨few,kept,kept'⟩ := stored _ _ plans
+      obtain ⟨few,kept,kept'⟩ := stored _ _ _ asks made plans
       have s_ : MachoSlotFixups.segments x.layout x.text_segment x.base = segmentsOf input text := by rw [layout_,text_,base_]; rfl
       rw [← s_] at filled laid told
       suffices rowed : Rows (segmentsOf input text) q.rebases.val bs.val by
@@ -246,10 +252,10 @@ theorem pointers_right {par : bald_par.Par} {input : DyldInput} {out : DyldPlan}
         few }
     | Classic r b w =>
       rw [e] at form holds
-      obtain ⟨rs,bs,ws,width,from1,from2,from3,is64,e1,e2,e3,rows⟩ := form
+      obtain ⟨rs,bs,ws,width,made,from1,from2,from3,is64,e1,e2,e3,rows⟩ := form
       rw [is64 wide] at e1
       obtain ⟨d,filed,fits⟩ := holds
-      obtain ⟨small,stored⟩ := fits rs bs ws e1 e2 e3
+      obtain ⟨small,stored⟩ := fits _ _ rs bs ws asks made
       have said : Said (segmentsOf input text) rs.val bs.val ws.val input.context.strong_overrides.val := {
         rebases := fun r m => (from1 r m).elim (fun m => (rebases r m).1) fun ⟨w,m,is⟩ => is ▸ (weaks w m).1
         binds := fun r m => let h := bound r (from2 ▸ m); ⟨h.1,h.2.1,h.2.2.1⟩

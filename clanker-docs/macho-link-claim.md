@@ -629,6 +629,10 @@ from there to the claim. Taken as given:
 The conditions fit real links: on 546 images (programs of the corpus and random links), the rows that Bald uses were compared with the claim's, and all agreed. That was 10,104 pointers, 4,368 cells and
 229 initializers. Links with `--icf=all` weren't checked, because the Lean linker doesn't support that option.
 
+Small examples show that the assumptions hold together. In `righted` in [MachoPointerExample](../verification/aeneas/MachoPointerExample.lean), `collect_pointers` runs on an object with a pointer to
+another library and one to itself. In `finished` in [MachoSlotExample](../verification/aeneas/MachoSlotExample.lean), `plan` runs on such a library with a cell, and dyld finds in the file what the claim
+asks for. That one uses the older tables. For chains, `found` in [MachoChainedExample](../verification/aeneas/MachoChainedExample.lean) goes from the rows to what dyld reads.
+
 ### Exports
 
 `listed` in [MachoOfferStage](../verification/aeneas/MachoOfferStage.lean) says which names [bald-macho-exports](../crates/bald-macho-exports/src/lib.rs) exports, with addresses and flags.
@@ -653,6 +657,8 @@ place in the table. `write_is` in [MachoStartWrite](../verification/aeneas/Macho
 
 - The records of a table are the claim's initializers, and an address that Bald takes for a function leads there (`Reads`). Reading and the places of functions and stubs owe that.
 - Layout puts the tables into `__init_offsets` one after the other, and nothing changes that section later.
+
+`called` in [MachoStartExample](../verification/aeneas/MachoStartExample.lean) shows for an object with one initializer that this holds together.
 
 Without that option Bald keeps the pointers, and the stage follows from the one about pointers (`kept_right` in [MachoLinkStarted](../verification/MachoLinkStarted.lean)).
 

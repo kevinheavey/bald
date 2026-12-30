@@ -63,16 +63,25 @@ structure Rooms (input : DyldInput) (text : bald_macho_ids.OutputSegmentId) (siz
   threads : ∀ p ∈ input.fixups.tlvp_imports.val, input.fixups.tlvp_addr.val+p.1.val*8 < 2^64 ∧ p.1.val*8 ≤ Std.Usize.max
   sized : input.context.weak_defs.len = 0#usize → ∀ n, among input.context.weak_defs n = false
 
+/-- What chains get for the requests by name. -/
+def ChainedRows (input : DyldInput) (q : bald_macho_link_util.DataPointers) (binds v : List bald_macho_opcodes.Bind) : Prop :=
+  v = binds.map (fun r => if decide (input.context.imported_weak_defs.len ≠ 0#usize) && has (coalesced input) r.name then { r with dylib_ordinal := everywhere } else r)++
+    q.weak_binds.val.map (asBind everywhere)
+
+/-- What the three older tables get. -/
+def ClassicRows (input : DyldInput) (q : bald_macho_link_util.DataPointers) (binds : List bald_macho_opcodes.Bind) (rs : List bald_macho_opcodes.Rebase)
+    (bs : List bald_macho_opcodes.Bind) (ws : List bald_macho_opcodes.WeakBind) : Prop :=
+  rs = q.rebases.val++(if input.mode.no_pie then [] else q.weak_binds.val.map asRebase) ∧ bs = binds ∧
+    ws = q.weak_binds.val++(binds.filter fun r => decide (input.context.imported_weak_defs.len ≠ 0#usize) && has (coalesced input) r.name).map asWeak
+
 /-- What reaches the encodings. -/
 def Encoded (par : bald_par.Par) (input : DyldInput) (text : bald_macho_ids.OutputSegmentId) (q : bald_macho_link_util.DataPointers)
     (binds : List bald_macho_opcodes.Bind) : FixupBlobs (core.result.Result ChainedInput anyhow.Error) → Prop
   | .Chained r => input.image.layout.chained.isSome = true ∧ ∃ v planned, plan_chained par v q.rebases input.image.layout text input.image.base = ok planned ∧
       (∀ x, r = .Ok x → planned = .Ok x.planned ∧ x.layout = input.image.layout ∧ x.text_segment = text ∧ x.base = input.image.base ∧ x.page = input.image.page) ∧
-      v.val = binds.map (fun r => if decide (input.context.imported_weak_defs.len ≠ 0#usize) && has (coalesced input) r.name then { r with dylib_ordinal := everywhere } else r)++
-        q.weak_binds.val.map (asBind everywhere)
+      ChainedRows input q binds v.val
   | .Classic r b w => input.image.layout.chained.isSome = false ∧ ∃ rs bs ws width,
-      rs.val = q.rebases.val++(if input.mode.no_pie then [] else q.weak_binds.val.map asRebase) ∧ bs.val = binds ∧
-      ws.val = q.weak_binds.val++(binds.filter fun r => decide (input.context.imported_weak_defs.len ≠ 0#usize) && has (coalesced input) r.name).map asWeak ∧
+      ClassicRows input q binds rs.val bs.val ws.val ∧
       (bald_macho_core.Arch.is_64 input.mode.arch = ok true → width = .Bits64) ∧
       bald_macho_finish_dyld.bald_macho_dyld.encode_rebase_for_width rs width = ok (.Ok r) ∧ bald_macho_finish_dyld.bald_macho_dyld.encode_bind bs = ok (.Ok b) ∧
       bald_macho_finish_dyld.bald_macho_dyld.encode_weak_bind ws input.context.strong_overrides = ok (.Ok w)
@@ -80,17 +89,22 @@ def Encoded (par : bald_par.Par) (input : DyldInput) (text : bald_macho_ids.Outp
 /-- An error leaves the function. -/
 macro "stops" h:ident : tactic => `(tactic| (obtain ⟨_,_,$h⟩ := bound $h; cases same $h))
 
+/-- The number of `__TEXT` among the segments. A program with an address of its own has `__PAGEZERO` before it. -/
+def textNumber (input : DyldInput) : Nat := match input.mode.output with
+  | .Dylib | .Bundle => 0
+  | _ => if input.image.base = 0#u64 then 0 else 1
+
 /-- **Each request reaches the encoding once, and no other does.** -/
 theorem plan_is {par : bald_par.Par} {input : DyldInput} {out : DyldPlan} (run : plan par input = ok (.Ok out))
     (dyld : bald_macho_core.OutputMode.has_dyld input.mode.output = ok true) (flat : input.context.interposable.len = 0#usize)
-    (rooms : ∀ text size, text.val ≤ 1 → bald_macho_core.Arch.ptr_size input.mode.arch = ok size → Rooms input text size) :
-    ∃ text signed imports size p q binds, text.val ≤ 1 ∧ (input.image.layout.arm64e = false → signed.keys = []) ∧ librariesOf input = ok imports ∧ bald_macho_core.Arch.ptr_size input.mode.arch = ok size ∧
+    (rooms : ∀ text size, text.val = textNumber input → bald_macho_core.Arch.ptr_size input.mode.arch = ok size → Rooms input text size) :
+    ∃ text signed imports size p q binds, text.val = textNumber input ∧ (input.image.layout.arm64e = false → signed.keys = []) ∧ librariesOf input = ok imports ∧ bald_macho_core.Arch.ptr_size input.mode.arch = ok size ∧
       Merged par input (slotsFor input text signed imports) size p q binds ∧ Encoded par input text q binds out.fixups := by
   unfold plan at run
   obtain ⟨signed,signs,run⟩ := bound run
   have signs : input.image.layout.arm64e = false → signed.keys = [] := fun h => by
     rw [h] at signs; cases same signs; rfl
-  obtain ⟨dylib,_,run⟩ := bound run
+  obtain ⟨dylib,mode,run⟩ := bound run
   obtain ⟨i,first_,run⟩ := bound run
   obtain ⟨text,text_,run⟩ := bound run
   obtain ⟨names_,l1,run⟩ := bound run
@@ -101,15 +115,20 @@ theorem plan_is {par : bald_par.Par} {input : DyldInput} {out : DyldPlan} (run :
   obtain ⟨used,_,run⟩ := bound run
   obtain ⟨b,h,run⟩ := bound run
   cases same (h.symm.trans dyld)
-  have low : text.val ≤ 1 := by
-    have small : i.val ≤ 1 := by
-      split at first_
-      · cases same first_; exact Nat.zero_le _
-      · split at first_ <;> (cases same first_; decide)
+  have low : text.val = textNumber input := by
+    have is : i.val = textNumber input := by
+      unfold bald_macho_core.OutputMode.is_dylib_like at mode
+      unfold textNumber
+      split at mode <;> cases same mode <;> simp only [Bool.false_eq_true,ite_false,ite_true] at first_ <;> rename_i kind <;> rw [kind]
+      all_goals first
+        | (cases same first_; rfl)
+        | (split at first_ <;> rename_i e <;> cases same first_ <;> simp [e])
+    have small : i.val ≤ 1 := by rw [is]; unfold textNumber; split <;> try split
+                                 all_goals decide
     unfold bald_macho_ids.OutputSegmentId.from_usize_unchecked at text_
     simp only [lift,bind_ok] at text_
-    have done (h : (UScalar.cast .U8 i : Std.U8) = text) : text.val ≤ 1 := by
-      rw [← h,UScalar.cast_val_eq]; exact Nat.le_trans (Nat.mod_le _ _) small
+    have done (h : (UScalar.cast .U8 i : Std.U8) = text) : text.val = textNumber input := by
+      rw [← h,UScalar.cast_val_eq,← is]; exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt small (by decide))
     first
       | exact done (same text_)
       | (obtain ⟨_,_,h⟩ := bound text_; exact done (same h))
@@ -186,7 +205,7 @@ theorem plan_is {par : bald_par.Par} {input : DyldInput} {out : DyldPlan} (run :
     swap; · stops run
     cases same run
     obtain ⟨m1,m2⟩ := repeat_is repeats
-    exact ⟨chained,rs,_,ws,width,m1,viewed _,by rw [m2,viewed]; rfl,fun h => by
+    exact ⟨chained,rs,_,ws,width,⟨m1,viewed _,by rw [m2,viewed]; rfl⟩,fun h => by
       cases same (is64.symm.trans h)
       exact (same which).symm,e1,e2,e3⟩
 #print axioms plan_is
