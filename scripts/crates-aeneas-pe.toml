@@ -657,7 +657,7 @@ modules = { Straight = [], StubBytes = [], LeFields = [], PeBytes = [], PeStore 
 roots = ["crate::tree::rows", "crate::tree::data"]
 include = ["bald_binary_read::_", "bald_pe_resource_values::names::Name", "bald_pe_resource_values::names::_::clone"]
 cases = "ResourceRowCases"
-modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], ResourceStore = [], ResourceRows = ["rows_run"], ResourceMatch = ["rows_match"], ResourceTake = ["data_right"], ResourceHeld = [], ResourceRowCases = [], ResourceRowsExample = ["matched"] }
+modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], ResourceStore = [], ResourceRows = ["rows_run"], ResourceMatch = ["rows_match"], ResourceTake = ["data_right"], ResourceHeld = [], ResourceRowCases = [], ResourceRowsExample = ["matched"], ResourceTakeExample = ["taken"] }
 
 [pe-resources-read.models]
 "std.hash.random.RandomState" = "Unit"
