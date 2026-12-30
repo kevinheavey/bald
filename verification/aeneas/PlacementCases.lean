@@ -18,4 +18,14 @@ def MoveOver := match (Placements.join (given [at_ 1#u32 3#u64,at_ 2#u32 1#u64] 
   | .ok (some _,p) => some (p.stored.val.map fun (x : bald_pe_write_plan.Placement) => (x.out.val,x.off.val))
   | _ => none
 
+/-- Section 1 goes to offset 9 of section 0. -/
+def MoveSend := match (Placements.send (given [at_ 0#u32 4#u64,at_ 1#u32 1#u64] (by simp; scalar_tac)) (.from [(0#u32,0#u64),(0#u32,9#u64)] (by simp; scalar_tac))).match with
+  | .ok (some _,p) => some (p.stored.val.map fun (x : bald_pe_write_plan.Placement) => (x.out.val,x.off.val))
+  | _ => none
+
+/-- Section 2 went into 1, and that into 0. -/
+def MoveChain := match (destination (.from [none,some (0#u32,8#u64),some (1#u32,5#u64)] (by simp; scalar_tac)) 2#u32).match with
+  | .ok (o,by_) => some (o.val,by_.val)
+  | _ => none
+
 end PlacementCases

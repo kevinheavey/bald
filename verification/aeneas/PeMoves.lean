@@ -1,5 +1,6 @@
 import PePlacements
 import EachMut
+import SliceParts
 
 
 /-! What moves with an output section: the offsets of all that is in it. See clanker-docs/pe-link-claim.md. -/
@@ -131,6 +132,119 @@ theorem join_ok (p : Placements) (source target : Std.U32) (by_ : Std.U64) :
         have other : ¬_ := of_decide_eq_false (hs.trans (by simpa using other))
         exact Gives.ret ⟨x,x,rfl,⟨fun h => (other h.2).elim,fun _ => rfl⟩,rfl⟩
 
+private theorem saturated (x y : Std.U64) : (core.num.U64.saturating_add x y).val = min (x.val+y.val) Std.U64.max := by
+  change (BitVec.ofNat _ (min (UScalar.max .U64) (x.val+y.val))).toNat = _
+  rw [BitVec.toNat_ofNat]
+  have : UScalar.max .U64 = Std.U64.max := by simp [Std.U64.max]
+  rw [this,Nat.min_comm]
+  refine Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.min_le_right _ _) ?_)
+  simp [Std.U64.max,Std.U64.numBits]
+
+/-- What the image has goes to where `moved` sends its section. -/
+def Sent (moved : List (Std.U32 × Std.U64)) (p q : Placement) : Prop :=
+  (Kept p → ∃ t, moved[p.out.val]? = some t ∧ q = {p with out := t.1, off := q.off} ∧ q.off.val = p.off.val+t.2.val) ∧ (¬Kept p → q = p)
+
+private theorem number (o : Std.U32) : Gives (bald_pe_write_types.OutputSectionId.index o) fun i => i.val = o.val := by
+  intro i h
+  unfold bald_pe_write_types.OutputSectionId.index at h
+  obtain rfl : UScalar.cast .Usize o = i := by simpa [lift] using h
+  simp
+
+/-- **Each section goes to another.** -/
+theorem send_ok (p : Placements) (moved : Slice (Std.U32 × Std.U64)) :
+    Gives (p.send moved) fun r => r.1 = some () → List.Forall₂ (Sent moved.val) p.stored.val r.2.stored.val ∧ r.2.slots = p.slots ∧ r.2.collected = p.collected := by
+  unfold Placements.send
+  refine Gives.step (m := alloc.vec.IntoIteratorMutVec.into_iter p.stored) fun ⟨it,into⟩ hit => ?_
+  cases ok_inj hit
+  refine Gives.step fun ⟨r,back⟩ hr => Gives.ret fun some_ => ⟨?_,rfl,rfl⟩
+  refine each p.stored.slice (Sent moved.val) ?_ _ hr some_
+  intro i back
+  unfold Placements.send_loop.body
+  refine Gives.step fun ⟨o,it1,write⟩ hn => ?_
+  rw [next_mut] at hn
+  cases here : p.stored.slice.val[i]? with
+  | none =>
+    rw [here] at hn
+    cases ok_inj hn
+    exact Gives.ret fun _ => ⟨List.getElem?_eq_none_iff.mp here,rfl⟩
+  | some x =>
+    rw [here] at hn
+    cases ok_inj hn
+    dsimp only
+    obtain ⟨b,run,kept_⟩ := dropped x
+    refine Gives.step (m := x.dropped) fun b' hb => ?_
+    cases ok_inj (run.symm.trans hb)
+    split
+    · rename_i gone
+      exact Gives.ret ⟨x,x,rfl,⟨fun h => (kept_.mp gone h).elim,fun _ => rfl⟩,rfl⟩
+    · rename_i kept
+      refine Gives.step fun j hj => Gives.step fun ⟨out,by_⟩ ht => ?_
+      have ht := SliceParts.got_slice _ ht
+      rw [number x.out j hj] at ht
+      refine Gives.step fun o1 ho1 => Gives.step fun cf went => ?_
+      split
+      · rename_i a
+        cases went_on went
+        have sum := added (show Std.U64.checked_add x.off by_ = some a by simpa [lift] using ho1)
+        exact Gives.ret ⟨x,{x with out := out, off := a},rfl,⟨fun _ => ⟨_,ht,rfl,sum⟩,fun no => (no (Classical.not_not.mp fun h => kept (kept_.mpr h))).elim⟩,rfl⟩
+      · exact Gives.step fun _ up => Gives.ret fun h => (gave_up up h).elim
+
+/-- Where something in a section ends up, and how much further on, if it follows all merges. -/
+inductive Trail (moves : List (Option (Std.U32 × Std.U64))) : Std.U32 → Std.U32 → Nat → Prop
+  | stays {o} (here : moves[o.val]? = some none) : Trail moves o o 0
+  | goes {o t p by_ n} (into : moves[o.val]? = some (some (t,by_))) (on : Trail moves t p n) : Trail moves o p (by_.val+n)
+
+/-- **Where a section went.** Offsets stop at the largest number, which no section has. -/
+theorem destination_ok (moves : Slice (Option (Std.U32 × Std.U64))) (o : Std.U32) :
+    Gives (destination moves o) fun r => ∃ n, Trail moves.val o r.1 n ∧ r.2.val = min n Std.U64.max := by
+  unfold destination destination_loop
+  refine Gives.loops (fun x : Std.U32 × Std.U64 => ∃ n, x.2.val = min n Std.U64.max ∧ ∀ p m, Trail moves.val x.1 p m → Trail moves.val o p (n+m)) ?_
+    ⟨0,by simp,fun p m h => by rwa [Nat.zero_add]⟩
+  intro ⟨at_,off⟩ ⟨n,sum,before⟩
+  unfold destination_loop.body
+  refine Gives.step fun i hi => Gives.step fun e he => Gives.step fun e' he' => ?_
+  have he := SliceParts.got_slice _ he
+  rw [number at_ i hi] at he
+  obtain rfl : e = e' := by simpa [core.option.Option.as_ref] using he'
+  cases e with
+  | none => exact Gives.ret ⟨n,before _ 0 (.stays he),sum⟩
+  | some t =>
+    obtain ⟨t,by_⟩ := t
+    refine Gives.step fun off1 h1 => Gives.ret ?_
+    have h1 : off1.val = min (off.val+by_.val) Std.U64.max := by
+      obtain rfl := ok_inj h1
+      exact saturated off by_
+    exact ⟨n+by_.val,by dsimp only at sum ⊢; omega,fun p m h => by rw [Nat.add_assoc]; exact before p _ (.goes he h)⟩
+
+/-- **One more merge,** of `s` into `d`, neither of which went anywhere before: all that ended in `s` now ends in `d`, that much further on. This is what `Packed.Step.merge` says
+of each place, so following all merges at once is the same as one after another. -/
+theorem Trail.merge {moves : List (Option (Std.U32 × Std.U64))} {s d : Std.U32} {by_ : Std.U64} (hs : moves[s.val]? = some none) (hd : moves[d.val]? = some none) (ne : s ≠ d)
+    {o p : Std.U32} {n : Nat} (h : Trail moves o p n) :
+    if p = s then Trail (moves.set s.val (some (d,by_))) o d (by_.val+n) else Trail (moves.set s.val (some (d,by_))) o p n := by
+  have away : ∀ {q : Std.U32}, q ≠ s → (moves.set s.val (some (d,by_)))[q.val]? = moves[q.val]? := fun ne => by
+    rw [List.getElem?_set_ne]; exact fun e => ne (UScalar.eq_of_val_eq e.symm)
+  induction h with
+  | @stays o here =>
+    split
+    · rename_i e
+      subst e
+      refine .goes (t := d) ?_ (.stays ((away (Ne.symm ne)).trans hd))
+      rw [List.getElem?_set_self (List.getElem?_eq_some_iff.mp here).1]
+    · rename_i no
+      exact .stays ((away no).trans here)
+  | @goes o t p b n into on ih =>
+    have into' := (away (q := o) (fun e => by rw [e,hs] at into; cases into)).trans into
+    split
+    · rename_i e
+      rw [ite_eq_left e] at ih
+      rw [show by_.val+(b.val+n) = b.val+(by_.val+n) by omega]
+      exact .goes into' ih
+    · rename_i no
+      rw [ite_eq_right no] at ih
+      exact .goes into' ih
+#print axioms send_ok
+#print axioms destination_ok
+#print axioms Trail.merge
 /-- Where that leaves a section, as `Packed.Step.shift` has it. -/
 theorem Shifted.place {out : Std.U32} {start by_ : Nat} {p q : Placement} (h : Shifted out start by_ p q) (kept : Kept p) :
     Kept q ∧ (q.out,q.off.val) = if p.out = out ∧ start ≤ p.off.val then (p.out,p.off.val+by_) else (p.out,p.off.val) := by
