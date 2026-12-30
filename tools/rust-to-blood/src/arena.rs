@@ -65,6 +65,8 @@ const STRUCTS: &[(&str, &[(&str, &str)])] = &[
             ("-name_tables", "bald_input_policy::Published"),
         ],
     ),
+    // Where a table has its memory can't be observed.
+    (ARENA_ALLOC, &[("-storage", "bald_input_storage::LinkStorage")]),
     // The decoded rows are kept in the storage, at an address.
     (
         "bald_input_relocations::lazy::LazyRelocations",
@@ -79,6 +81,7 @@ const STRUCTS: &[(&str, &[(&str, &str)])] = &[
     (SHORT_BYTES, &[("-start", "std::ptr::NonNull<u8>"), ("-len", "u32"), ("life", "std::marker::PhantomData<&[u8]>")]),
 ];
 
+const ARENA_ALLOC: &str = "bald_input_storage::ArenaAlloc";
 const SHORT_BYTES: &str = "bald_global_name::ShortBytes";
 
 /// The functions that are replaced here, with their types. Blood's arena keeps the values of most.
@@ -164,6 +167,11 @@ const FUNCTIONS: &[(&str, &str)] = &[
     (
         "bald_input_types::ObjectFile::section_name",
         "for<'a, 'b> fn(&'a bald_input_types::ObjectFile<'link>, &'b bald_elf_abi::Shdr) -> &'link [u8]",
+    ),
+    // It finds the symbol's index by its address, only to look up what is known of its name.
+    (
+        "bald_macho_input::MachoObject::parsed_index",
+        "for<'a, 'b> fn(&'a bald_macho_input::MachoObject<'link>, &'b bald_macho_types::Nlist64) -> std::option::Option<usize>",
     ),
 ];
 
@@ -267,6 +275,11 @@ impl<'tcx> Tr<'tcx> {
         t.ty_adt_def().is_some_and(|def| def.did().is_local() && self.full_path(def.did()) == SHORT_BYTES)
     }
 
+    /// Whether this only says that a table has its memory in the arena.
+    pub fn is_arena_alloc(&self, t: Ty<'tcx>) -> bool {
+        t.ty_adt_def().is_some_and(|def| def.did().is_local() && self.full_path(def.did()) == ARENA_ALLOC)
+    }
+
     /// The function of these crates that is replaced here.
     pub fn storage_function(&self, def: DefId) -> Option<&'static str> {
         if !def.is_local() {
@@ -313,6 +326,19 @@ impl<'tcx> Cx<'_, 'tcx> {
         Ok(kept)
     }
 
+    /// The allocator of a new table, which Blood has no need of. It must be made for the table.
+    pub fn arena_alloc(&mut self, e: ExprId) -> R<()> {
+        if let ExprKind::Call { fun, args, .. } = &self.thir[self.peel(e)].kind
+            && let ty::FnDef(def, _) = self.et(*fun).kind()
+            && self.tr.tcx.item_name(*def).as_str() == "new"
+            && self.tr.is_arena_alloc(self.et(e))
+            && self.is_path_to_storage(args[0])
+        {
+            return Ok(());
+        }
+        no(self.span(e), "an allocator from elsewhere")
+    }
+
     /// `section_name` relies on it that the lengths of an object are those of its names. The parser
     /// measures them, and other objects take all from one of its objects, or have none.
     fn measured(&self, of: ty::AdtDef<'tcx>, field: &ty::FieldDef, value: ExprId) -> R<()> {
@@ -337,11 +363,12 @@ impl<'tcx> Cx<'_, 'tcx> {
     /// A call of a function that says something about a slice.
     fn slice_call(&mut self, path: &str, args: &[ExprId], span: Span) -> R<Option<String>> {
         let (of, method) = path.rsplit_once("::").unwrap();
-        if of != SHORT_BYTES && !matches!(method, "nul_len" | "section_name") {
+        if of != SHORT_BYTES && !matches!(method, "nul_len" | "section_name" | "parsed_index") {
             return Ok(None);
         }
         let texts = self.operands(args, |cx, _, e| cx.val(e))?;
         Ok(Some(match method {
+            "parsed_index" => self.temp("parsed", "Option<u64>", ".None"),
             "nul_len" => format!("rs.nul_len({})", texts[0]),
             "section_name" => format!("rs.c_str({}.shstrtab, {}.sh_name)", atom(&texts[0]), atom(&texts[1])),
             "get" => texts[0].clone(),

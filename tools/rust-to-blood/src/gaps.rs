@@ -105,6 +105,9 @@ pub fn whole_literals(line: &str) -> String {
 /// A function gives back a literal, but no part of one.
 pub fn given_back(lines: &mut [String]) {
     let Some(last) = lines.last_mut() else { return };
+    if ["for ", "while "].iter().any(|v| last.starts_with(v)) {
+        return;
+    }
     let whole = |line: &str| {
         let value = line.trim_start().rsplit(" => ").next().unwrap();
         let lent = line.strip_suffix("[..]").filter(|_| value.starts_with("b\""));
@@ -537,6 +540,21 @@ impl<'tcx> Cx<'_, 'tcx> {
             .map(|place| Some(Some(place)))
     }
 
+    /// The type of a list that a call has just made, seen through references.
+    pub fn made_list(&self, mut e: ExprId) -> Option<Ty<'tcx>> {
+        loop {
+            e = self.peel(e);
+            e = match &self.thir[e].kind {
+                ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } => *arg,
+                ExprKind::Call { args, .. } if self.lent_from(e) != self.uncoerced(e) => args[0],
+                ExprKind::Call { .. } => {
+                    return Some(self.et(e)).filter(|t| self.tr.adt_is(*t, "Vec") || t.boxed_ty().is_some());
+                }
+                _ => return None,
+            }
+        }
+    }
+
     /// Whether an expression is a reference to a part of something, without statements before it.
     fn only_names(&self, thir: &thir::Thir<'_>, mut e: ExprId) -> bool {
         loop {
@@ -556,6 +574,19 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
     }
 
+    /// A field that is moved out of a box, as the last use of the box: Blood takes the whole value out.
+    pub fn taken_from_box(&self, e: ExprId, text: &str) -> Option<String> {
+        let ExprKind::Field { lhs, .. } = &self.thir[e].kind else { return None };
+        let ExprKind::Deref { arg } = &self.thir[self.peel(*lhs)].kind else { return None };
+        let ExprKind::VarRef { id } = &self.thir[self.peel(*arg)].kind else { return None };
+        let (boxed, field) = text.split_once(".view().")?;
+        let fits = !self.tr.is_copy(self.et(e))
+            && self.et(*arg).boxed_ty().is_some_and(|t| self.tr.dropped(t) == Dropped::Never)
+            && !self.is_view(boxed)
+            && !self.is_used_after(id.0, self.span(e));
+        (fits && self.is_path(boxed) && self.is_path(field)).then(|| format!("std.Box.take(mut {boxed}).{field}"))
+    }
+
     /// Arrays of different lengths as the values of arms are slices only when they are said to be.
     pub fn say_slice(&mut self, lines: &mut Vec<String>, body: ExprId) {
         let t = self.et(body);
@@ -563,7 +594,8 @@ impl<'tcx> Cx<'_, 'tcx> {
             && t.peel_refs().is_slice()
             && let Some(last) = lines.last_mut()
             && (self.is_path(last) || last.starts_with("b\""))
-            && (matches!(self.thir[self.peel(body)].kind, ExprKind::PointerCoercion { .. })
+            && (last.starts_with("b\"")
+                || matches!(self.thir[self.peel(body)].kind, ExprKind::PointerCoercion { .. })
                 || self.views.contains(last.as_str())
                 || self.tr.constant_types.contains_key(last.as_str()))
         {

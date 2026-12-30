@@ -304,3 +304,31 @@ fn sooner(data: &[u8]) -> Result<impl Iterator<Item = &u8>, Bad> {
 pub fn early(data: &[u8]) -> Result<usize, Bad> {
     Ok(sooner(data)?.count())
 }
+
+fn noted(trace: &std::cell::Cell<u32>, n: u32) -> u32 {
+    trace.set(trace.get() * 10 + n);
+    n
+}
+fn some<'a>(trace: &std::cell::Cell<u32>, v: &'a [u32]) -> Result<impl Iterator<Item = u32> + 'a, u32> {
+    if v.is_empty() {
+        return Err(noted(trace, 1));
+    }
+    Ok(v.iter().copied())
+}
+
+#[test]
+fn errors_that_nobody_reads() {
+    let trace = std::cell::Cell::new(0);
+    if let Ok(items) = some(&trace, &[]) {
+        assert_eq!(items.count(), 1);
+    } else {
+        noted(&trace, 2);
+    }
+    assert!(some(&trace, &[]).is_err());
+    for _ in some(&trace, &[]).into_iter().flatten() {}
+    let Ok(items) = some(&trace, &[]) else {
+        assert_eq!(trace.get(), 12111);
+        return;
+    };
+    assert_eq!(items.count(), 1);
+}

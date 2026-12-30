@@ -10,16 +10,20 @@ extern crate rustc_ast;
 extern crate rustc_attr_ir;
 extern crate rustc_driver;
 extern crate rustc_hir;
+extern crate rustc_infer;
 extern crate rustc_interface;
 extern crate rustc_lexer;
 extern crate rustc_middle;
 extern crate rustc_span;
+extern crate rustc_trait_selection;
 
+mod aho;
 mod any;
 mod arena;
 mod array_keys;
 mod behind;
 mod borrows;
+mod bounds;
 mod carried;
 mod chosen_iter;
 mod clones;
@@ -37,14 +41,15 @@ mod fields;
 mod fmt;
 mod found;
 mod gaps;
+mod gather;
 mod guards;
 mod hash_items;
 mod hashing;
 mod host;
 mod ints;
-mod items;
 mod iters;
 mod kinds;
+mod landing;
 mod lazy;
 mod left;
 mod lent;
@@ -67,16 +72,19 @@ mod paths;
 mod pats;
 mod perhaps;
 mod pieces;
+mod place;
 mod pod;
 mod ref_cells;
 mod regions;
 mod replaced;
 mod room;
+mod same_address;
 mod scopes;
 mod searched;
 mod searchers;
 mod shared;
 mod statics;
+mod stored_fns;
 mod system;
 mod tables;
 mod texts;
@@ -87,6 +95,7 @@ mod turns;
 mod twins;
 mod utf16;
 mod writers;
+mod zips;
 
 use rustc_attr_ir::AttributeKind;
 use rustc_driver::{Callbacks, Compilation};
@@ -203,8 +212,10 @@ impl Callbacks for Translate {
         let src = self.out.join("src");
         std::fs::create_dir_all(&src).unwrap();
         let name = self.package.clone();
-        let ffi = if tr.uses("rs.Mode") {
-            ", ffi: Ffi { symbols: [\"chmod\"] }"
+        let symbols = [("rs.Mode", "\"chmod\""), (place::PLACE, "\"memset\"")];
+        let symbols: Vec<_> = symbols.into_iter().filter(|s| tr.uses(s.0)).map(|s| s.1).collect();
+        let ffi = if !symbols.is_empty() {
+            &format!(", ffi: Ffi {{ symbols: [{}] }}", symbols.join(", "))
         } else if tr.runs_children() || tr.uses("std.os.Libc") {
             ", ffi: Ffi {}"
         } else {

@@ -67,7 +67,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     fn fn_path(&self, fun: ExprId) -> Option<(DefId, GenericArgsRef<'tcx>, String)> {
         let ty::FnDef(def, args) = *self.et(fun).kind() else { return None };
-        Some((def, args.no_bound_vars().unwrap(), self.std_name(def)))
+        // One of Bald's can have the name of one of these.
+        let name = if def.is_local() { String::new() } else { self.std_name(def) };
+        Some((def, args.no_bound_vars().unwrap(), name))
     }
 
     pub fn std_const(&mut self, def: DefId, _: GenericArgsRef<'tcx>, t: Ty<'tcx>) -> Option<String> {
@@ -894,6 +896,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return self.tr.construct(output, index, fields, span);
         }
         let (found, found_args) = self.resolve(def, generic, span)?;
+        if let ([(bytes, _)], true) = (&args[..], self.tr.path(found).ends_with("::pod_read_unaligned")) {
+            return self.unaligned_read(output, bytes, span);
+        }
         if found.is_local() {
             if self.tr.tcx.opt_parent(found).is_some_and(|p| self.tr.tcx.is_automatically_derived(p)) {
                 let name = self.std_name(found);
@@ -1204,8 +1209,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             },
             "Vec::new" | "Vec::from" if name == "Vec::new" => self.empty(output, span)?,
             "String::new" => "\"\"".into(),
-            "Option::is_some" => format!("{} is .Some(_)", atom(&a[0])),
-            "Option::is_none" => format!("{} is .None", atom(&a[0])),
+            "Option::is_some" | "Option::is_none" => {
+                let mut x = a[0].clone();
+                if x.trim_start_matches('(').starts_with("match ") && x.contains('\n') {
+                    // Blood knows the type of such arms only from a variable.
+                    let shown = self.tr.ty(ts[0].peel_refs(), span)?;
+                    x = self.temp("found", &shown, &x);
+                }
+                format!("{} is {}", atom(&x), if name.ends_with("some") { ".Some(_)" } else { ".None" })
+            }
             "Result::is_ok" => format!("{} is .Ok(_)", atom(&a[0])),
             "Result::is_err" => format!("{} is .Err(_)", atom(&a[0])),
             "str::trim" | "str::trim_start" | "str::trim_end" => {
@@ -1234,7 +1246,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     return no(span, format!("parsing `{to}`"));
                 };
                 let f = self.int_method("parse", &t)?.unwrap();
-                format!("{f}({})", a[0])
+                // A literal in one arm is a view only where the type says so.
+                let text = if a[0].contains("match ") { self.temp("text", "view str", &a[0]) } else { a[0].clone() };
+                format!("{f}({text})")
             }
             "Range::is_empty" => {
                 let x = self.hold(&a[0], first.unwrap(), "range", span)?;
@@ -1648,6 +1662,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let n = count(self)?;
                 format!("{x}.rotate_right({})", unsuffixed(&n))
             }
+            "isolate_lowest_one" if t.starts_with('u') => {
+                let x = if self.is_path(&x) || is_literal(&x) { x } else { self.temp("bits", &t, &x) };
+                format!("{x} & (0{t} - {x})")
+            }
             "trailing_zeros" => small(format!("{bits}.trailing_zeros()")),
             "leading_zeros" => small(format!("{bits}.leading_zeros()")),
             "count_ones" => small(format!("{bits}.popcount()")),
@@ -1999,7 +2017,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     /// The second argument of a method, after the first one.
     fn second(&mut self, first: &mut String, args: &[ExprId]) -> R<String> {
         let (lines, text) = self.buffer(|cx| cx.val(args[1]))?;
-        if !lines.is_empty() || (self.acts_in(args[1], &text) || self.acts_in(args[0], first)) && !is_literal(&text) {
+        // What a borrow of a place refers to can't change while the default is made.
+        let place = self.is_path(first)
+            && self
+                .lookup_call(args[0])
+                .is_some_and(|(name, _)| matches!(name.as_str(), "Option::as_ref" | "Result::as_ref"));
+        if !place && !lines.is_empty()
+            || !place && (self.acts_in(args[1], &text) || self.acts_in(args[0], first)) && !is_literal(&text)
+        {
             self.settle_operand(args[0], first)?;
         }
         self.out.extend(lines);
@@ -2112,6 +2137,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         || self.tr.adt_is(item, "Box") && generic_first(item).is_slice()) =>
             {
                 return Ok(Some(format!("rs.list_view({})", self.steady(args[0])?)));
+            }
+            "as_deref" if !result && self.tr.shared_of(item).is_some() && self.tr.sole_of(item).is_none() => {
+                return Ok(Some(format!("rs.Arc.lent({})", self.steady(args[0])?)));
             }
             "as_ref" | "as_deref" | "copied" | "cloned" | "as_slice" => {
                 let text = self.val(args[0])?;
@@ -2231,6 +2259,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let failure = move |e: &str| if result { format!(".Err({e})") } else { ".None".to_owned() };
         if matches!(method, "is_some" | "is_none" | "is_ok" | "is_err") {
             return Ok(None);
+        }
+        if method == "map_or_else"
+            && let Some(copied) = self.copied_unaligned(args)?
+        {
+            return self.apply(&copied, vec![("()".into(), self.tr.tcx.types.unit)], span).map(Some);
         }
         let mut subject = match self.lent_option(args[0]) {
             Some(place) if matches!(method, "map" | "map_or" | "map_or_else") => self.val(place)?,
@@ -2606,6 +2639,20 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }))
     }
 
+    /// `Display::fmt` or `Debug::fmt` of a text whose type is not `str`, which knows the caller's width.
+    fn fmt_of_text(&mut self, name: &str, x: &str, of: Ty<'tcx>, f: &str, span: Span) -> R<Option<String>> {
+        let bytes = self.tr.is_byte_text(of);
+        Ok(match name {
+            "Debug::fmt" if bytes => {
+                Some(format!("rs.push_debug_bytes(mut {f}.out, {})", self.name_bytes(x, of, span)?))
+            }
+            "Display::fmt" if self.tr.cow_of(of).is_some_and(|t| t.is_str()) => {
+                Some(format!("rs.push_padded(mut {f}.out, rs.CowStr.view({x}), {f}.spec)"))
+            }
+            _ => None,
+        })
+    }
+
     /// Name a value whose arms take their type from its place.
     pub fn kept(&mut self, base: &str, shown: &str, text: &str, t: Ty<'tcx>) -> String {
         if shown == "()" {
@@ -2720,6 +2767,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         if let Some(text) = self.outside_call(def, generic, args, t, span)? {
             return Ok(text);
+        }
+        if name == "int::checked_sub" {
+            // Below it is outside of it, where the program stops.
+            if let Some(text) = self.distance(args[0], args[1])? {
+                return Ok(format!("Option<u64>.Some({text})"));
+            }
         }
         if let Some(text) = self.table_call(&name, args, t, span)? {
             return Ok(text);
@@ -3020,6 +3073,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let of = self.et(args[2]);
                     let x = self.stored(&a[2], of, span)?;
                     a[2] = self.passed(&x, of);
+                    if of.is_ref() && of.peel_refs().is_slice() && self.is_path(&a[2]) && !a[2].contains('[') {
+                        a[2].push_str("[..].clone()");
+                    }
                 }
                 let list = a[1..].iter().map(|x| unsuffixed(x)).collect::<Vec<_>>().join(", ");
                 let text = format!("rs.{method}(mut {}, {list})", a[0]);
@@ -3146,6 +3202,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if self.tr.adt_is(item(self, args[0]), "String") {
                     // Blood lends the texts themselves.
                     clo = clo.replacen(": view str)", ": str)", 1);
+                }
+                // And the views that a list holds.
+                let held = self.tr.ty(item(self, args[0]), span)?;
+                if let Some(of) = held.strip_prefix("view ").filter(|of| *of != "str") {
+                    clo = clo.replacen(&format!(": {of})"), &format!(": {held})"), 1);
                 }
                 return unit(self, format!("{v}.retain({clo})"));
             }
@@ -3798,6 +3859,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     self.push(format!(
                         "rs.push_number(mut {place}.out, {minus}, rs.digits({value}, 10, false), \"\", {place}.spec)"
                     ));
+                    return Ok(Some(".Ok(())".into()));
+                }
+                if let Some(line) = self.fmt_of_text(name, &x, of, &place, span)? {
+                    self.push(line);
                     return Ok(Some(".Ok(())".into()));
                 }
                 return no(span, format!("`{name}` of `{of}`"));

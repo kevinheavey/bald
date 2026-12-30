@@ -114,3 +114,41 @@ fn filled() {
     let lists = Lists::default();
     assert_eq!((lists.fill(), lists.fill()), (2, 4));
 }
+
+fn noted(trace: &Cell<u32>, n: u32) -> u32 {
+    trace.set(trace.get() * 10 + n);
+    n
+}
+
+/// Rust reads both parts of these by position, and so nothing more of the first one.
+pub fn zipped(trace: &Cell<u32>, v: &[u32], w: &[u32]) -> u32 {
+    let mut sum = 0;
+    for (x, y) in v.iter().map(|x| noted(trace, *x)).zip(w) {
+        sum += x * y;
+    }
+    for (x, y) in v.iter().map(|x| 10 / (3 - x)).zip(0..w.len() as u32) {
+        sum += x * y;
+    }
+    sum
+}
+
+/// Here it asks the first part once more.
+pub fn zipped_after_a_filter(trace: &Cell<u32>, v: &[u32], w: &[u32]) -> u32 {
+    let mut sum = 0;
+    for (x, y) in v.iter().map(|x| noted(trace, *x)).zip(w.iter().filter(|y| **y > 0)) {
+        sum += x * y;
+    }
+    sum
+}
+
+/// `sum` may do either.
+pub fn zip_summed(trace: &Cell<u32>, v: &[u32], w: &[u32]) -> u32 {
+    v.iter().filter(|x| **x > 0).map(|x| noted(trace, *x)).zip(w).map(|(x, y)| x * y).sum()
+}
+
+#[test]
+fn zips() {
+    let trace = Cell::new(0);
+    assert_eq!((zipped(&trace, &[1, 2, 3], &[4, 5]), trace.get()), (24, 12));
+    assert_eq!((zipped_after_a_filter(&trace, &[4, 5, 6], &[1, 0, 1]), trace.get()), (9, 12456));
+}

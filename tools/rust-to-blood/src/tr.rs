@@ -149,6 +149,8 @@ pub struct Tr<'tcx> {
     /// Whether a function shares out work.
     pub sharing: std::cell::RefCell<HashMap<DefId, bool>>,
     pub pointed: Rc<OnceCell<HashSet<DefId>>>,
+    /// The functions that cells and lists of structs keep.
+    pub stored: Rc<OnceCell<Vec<Ty<'tcx>>>>,
     taken: HashSet<String>,
     pub instances: HashMap<(DefId, GenericArgsRef<'tcx>), String>,
     queue: VecDeque<(LocalDefId, GenericArgsRef<'tcx>, String)>,
@@ -209,6 +211,7 @@ impl<'tcx> Tr<'tcx> {
             once_lent: HashMap::new(),
             map_lent: Default::default(),
             pointed: Rc::default(),
+            stored: Rc::default(),
             taken: HashSet::new(),
             instances: HashMap::new(),
             queue: VecDeque::new(),
@@ -537,7 +540,8 @@ impl<'tcx> Tr<'tcx> {
             && sig.inputs().iter().any(|t| matches!(t.kind(), ty::Tuple(ts) if !ts.is_empty()) && !self.holds_view(*t))
     }
 
-    /// Whether Blood takes a returned view for one of a variable that a closure captures.
+    /// Whether Blood takes a returned view for one of a variable that a closure captures, or a list of what
+    /// a closure gives for views of the closure.
     pub fn captures_beside(&self, sig: &ty::FnSig<'tcx>) -> bool {
         let views = |t: Ty<'tcx>| t.is_ref() || self.holds_view(t);
         views(sig.output())
@@ -547,6 +551,13 @@ impl<'tcx> Tr<'tcx> {
                     return true;
                 }
                 let ty::Closure(_, args) = t.peel_refs().kind() else { return false };
+                let given = args.as_closure().sig().output().skip_binder();
+                let lists = |a: ty::GenericArg<'tcx>| {
+                    a.as_type().is_some_and(|t| self.adt_is(t, "Vec") && crate::models::generic_first(t) == given)
+                };
+                if views(given) && sig.output().walk().any(lists) {
+                    return true;
+                }
                 let mut held = args.as_closure().upvar_tys().iter();
                 held.any(|t| !views(t.builtin_deref(true).unwrap_or(t)))
             })
@@ -650,6 +661,12 @@ impl<'tcx> Tr<'tcx> {
         let called: Vec<DefId> = (bodies.iter().flat_map(|b| b.exprs.iter()))
             .filter_map(|e| match &e.kind {
                 rustc_middle::thir::ExprKind::Call { ty, .. } => match ty.kind() {
+                    // A `deref` that a crate wrote may be such a function.
+                    ty::FnDef(def, args) if self.tcx.trait_of_assoc(*def).is_some() => {
+                        let args = args.no_bound_vars()?;
+                        let found = ty::Instance::try_resolve(self.tcx, env, *def, args).ok().flatten();
+                        Some(found.map_or(*def, |i| i.def_id()))
+                    }
                     ty::FnDef(def, _) => Some(*def),
                     _ => None,
                 },
@@ -729,6 +746,7 @@ impl<'tcx> Tr<'tcx> {
                     || path.contains("::vec_deque::")
                     || path.starts_with("std::option::") && !path.ends_with("::Option")
                     || crate::host::is_host_iterator(&path)
+                    || path == "aho_corasick::FindOverlappingIter"
                     || path == "std::ops::RangeFrom"
                     || matches!(
                         path.as_str(),
@@ -836,6 +854,8 @@ impl<'tcx> Tr<'tcx> {
             }
             "std::vec::Vec" => format!("Vec<{}>", one(self)?),
             "std::collections::VecDeque" => format!("std.VecDeque<{}>", one(self)?),
+            "std::boxed::Box" if self.is_keeper(t) => "()".into(),
+            "std::boxed::Box" if self.is_stored_function(t) => self.stored_type(t),
             "std::boxed::Box" => match args.type_at(0).kind() {
                 ty::Str => "str".into(),
                 ty::Slice(t) => format!("Vec<{}>", self.ty(*t, span)?),
@@ -1199,7 +1219,9 @@ impl<'tcx> Tr<'tcx> {
     /// How a parameter is passed, and its type.
     pub fn param_type(&mut self, t: Ty<'tcx>, span: Span) -> R<(&'static str, String)> {
         if self.carries(t) && self.lent_fields(t).is_empty() && !self.all_beside(t) {
-            return no(span, "a parameter with a struct in it that has a `&mut` field");
+            let what =
+                if self.carries_lent(t) { "a struct in it that has a `&mut` field" } else { "a function deep in it" };
+            return no(span, format!("a parameter with {what}"));
         }
         Ok(match t.kind() {
             // Blood refuses a change of such a parameter, so none is lost.
@@ -1766,11 +1788,12 @@ impl<'tcx> Tr<'tcx> {
         let child = if self.runs_children() { ", std.test.TrapChild" } else { "" };
         let libc = if self.uses("std.os.Libc") { ", std.os.Libc" } else { "" };
         let mode = if self.uses("rs.Mode") { ", rs.Mode" } else { "" };
+        let place = if self.uses(crate::place::PLACE) { ", rs.Place" } else { "" };
         let threads = if self.uses("std.sys.Threads") { ", std.sys.Threads.Live" } else { "" };
         let arena = if self.uses("std.mem.Arena") { ", std.mem.Arena" } else { "" };
         let tasks = if self.uses("std.tasks.Tasks") { ", std.tasks.PoolTasks" } else { "" };
         text.push_str(&format!(
-            "provide {{ std.sys.Host{threads}{tasks}{child}{libc}{mode}{arena} }} {{\nlet args = std.os.args()\nif args.len() == 0 {{ return 2 }}\nmatch args[0] {{\n",
+            "provide {{ std.sys.Host{threads}{tasks}{child}{libc}{mode}{place}{arena} }} {{\nlet args = std.os.args()\nif args.len() == 0 {{ return 2 }}\nmatch args[0] {{\n",
         ));
         for (path, function) in tests.iter().chain(benches) {
             // A test that returns an error fails, as with a panic.

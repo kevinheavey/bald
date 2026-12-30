@@ -596,6 +596,10 @@ impl<'tcx> Cx<'_, 'tcx> {
             let parts = parts.iter().zip(ts.iter()).map(|(x, t)| self.table_item(x, t, span)).collect::<R<Vec<_>>>()?;
             return Ok(format!("({})", parts.join(", ")));
         }
+        if t.is_ref() && self.tr.is_record(t.peel_refs()) && self.is_path(x) {
+            // The table has a value of its own.
+            return Ok(format!("{x}.clone()"));
+        }
         Ok(unsuffixed(&self.passed(x, t)))
     }
 
@@ -1167,6 +1171,22 @@ impl<'tcx> Cx<'_, 'tcx> {
                 return unit(self, format!("{owner}.reserve(mut {}, {})", a[0], unsuffixed(&a[1])));
             }
             ("retain", "HashMap" | "HashSet") => return self.hash_retain(args, span),
+            ("retain", "BTreeSet") => {
+                let place = self.mut_place(first)?;
+                let place = self.settled_place(&place)?;
+                let test = self.closure_of(args[1])?;
+                if self.tr.refers(key) {
+                    return no(span, format!("`retain` on `{of}`"));
+                }
+                let (tcx, k) = (self.tr.tcx, self.fresh("key"));
+                let (lines, ()) = self.buffer(|cx| {
+                    let given = vec![(k.clone(), Ty::new_imm_ref(tcx, tcx.lifetimes.re_erased, key))];
+                    let kept = cx.apply(&test, given, span)?;
+                    cx.push(format!("if !({kept}) {{ let _ = std.BTreeSet.remove(mut {place}, {k}) }}"));
+                    Ok(())
+                })?;
+                return unit(self, format!("for {k} in std.BTreeSet.to_vec_cloned({place}) {}", braces(&lines)));
+            }
             ("retain", "BTreeMap") => {
                 let place = self.mut_place(first)?;
                 let place = self.settled_place(&place)?;
@@ -1344,9 +1364,11 @@ impl<'tcx> Cx<'_, 'tcx> {
             match stage {
                 Stage::Map(clo, _) | Stage::Filter(clo) | Stage::FilterMap(clo, _) | Stage::MapWhile(clo, _)
                     if copied(clo, self) => {}
-                Stage::Enumerate(at, _) | Stage::Skip(at) | Stage::Take(at) | Stage::StepBy(at, _) => {
-                    found.push((at, "u64".to_owned()))
-                }
+                Stage::Enumerate(at, _)
+                | Stage::Skip(at)
+                | Stage::Take(at)
+                | Stage::Together(at)
+                | Stage::StepBy(at, _) => found.push((at, "u64".to_owned())),
                 Stage::TakeWhile(clo, is) | Stage::SkipWhile(clo, is) if copied(clo, self) => {
                     found.push((is, "bool".to_owned()))
                 }

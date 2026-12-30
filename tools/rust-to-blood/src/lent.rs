@@ -74,7 +74,10 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
         let place = self.settled_place(&place)?;
         let copy = self.tr.is_copy(t);
-        if !copy && place.contains('[') {
+        let within = place.contains('[');
+        // Until its value is put back, something else is there.
+        let looked_at = || crate::order::root(&self.thir, init).is_none_or(|v| self.is_used_after(v, self.span(init)));
+        if !copy && within && looked_at() {
             return no(span, "`let else` with a `&mut` binding into an item of a list");
         }
         let (head, rest) = if copy {
@@ -82,7 +85,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         } else {
             let rest = self.fresh("rest");
             lines.insert(0, format!("{place} = move {rest}"));
-            (format!("move {place}"), rest)
+            (self.taken_whole(&place, t, span)?, rest)
         };
         let part = self.fresh("part");
         let taken = self.passed(&part, item);
@@ -356,7 +359,7 @@ pub fn refilled(line: &str) -> Vec<&str> {
 
 /// An `Option<&mut T>` from a function: whether there is one, and its place.
 /// The parts of the place that the function works out are in variables.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Sought {
     pub found: String,
     pub how: crate::found::How,
@@ -514,7 +517,8 @@ impl<'tcx> Cx<'_, 'tcx> {
             let range = ends.len() == 2;
             let mut texts = Vec::new();
             for end in ends {
-                if is_literal(end) {
+                // Another arm can have a variable there.
+                if is_literal(end) && !sought.found.is_empty() {
                     texts.push(end.to_owned());
                     continue;
                 }
@@ -545,11 +549,16 @@ impl<'tcx> Cx<'_, 'tcx> {
         let root = place.split(['.', '[']).next().unwrap_or("");
         let same = sought.place.as_ref().is_none_or(|p| *p == shape);
         if !same || !sought.known.contains(root) || self.refills.len() != sought.refills {
-            return no(span, "an `Option<&mut T>` to a place made in a function");
+            let what =
+                if sought.found.is_empty() { "a `&mut` to one of" } else { "an `Option<&mut T>` to a place made in" };
+            let rest = if sought.found.is_empty() { "several places" } else { "a function" };
+            return no(span, format!("{what} {rest}"));
         }
         sought.place = Some(shape);
         self.out.extend(lines);
-        self.push(format!("{} = true", sought.found));
+        if !sought.found.is_empty() {
+            self.push(format!("{} = true", sought.found));
+        }
         Ok(())
     }
 

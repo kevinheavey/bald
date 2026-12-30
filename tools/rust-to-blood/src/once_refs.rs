@@ -48,9 +48,8 @@ impl<'tcx> Tr<'tcx> {
         }
         let mut calls = BTreeSet::new();
         let shown = self.owned(inner, span).and_then(|shown| {
-            for keep in [true, false] {
-                self.copied("x", inner, keep, &mut calls, span)?;
-            }
+            self.copied("x", inner, true, &mut calls, span)?;
+            self.copied("x", inner, false, &mut calls, span)?;
             Ok(shown)
         });
         shown.or_else(|_| refused(""))
@@ -76,8 +75,18 @@ impl<'tcx> Tr<'tcx> {
         }
     }
 
+    /// Whether this is a `Copy` struct with references, so that a copy for a reference to one is small.
+    pub fn is_record(&self, t: Ty<'tcx>) -> bool {
+        matches!(t.kind(), ty::Adt(def, _) if def.is_struct() && self.container(t).is_none())
+            && self.is_copy(t)
+            && self.refers(t)
+    }
+
     /// The type that owns what a `t` refers to.
     pub fn owned(&mut self, t: Ty<'tcx>, span: Span) -> R<String> {
+        if t.is_ref() && self.is_record(t.peel_refs()) {
+            return self.owned(t.peel_refs(), span);
+        }
         if !self.refers(t) {
             return self.ty(t, span);
         }
@@ -101,7 +110,7 @@ impl<'tcx> Tr<'tcx> {
         if def.did().is_local() {
             return None;
         }
-        let first = args.type_at(0);
+        let first = args.types().next()?;
         // Blood has another table for these keys.
         let plain = |t: Ty<'tcx>| self.text_key(t).is_none() && !self.is_array_key(t);
         Some(match self.path(def.did()).as_str() {
@@ -136,9 +145,11 @@ impl<'tcx> Tr<'tcx> {
         let name = format!("{word}_{}", self.short(t));
         self.helper(key, name, |tr, name| {
             let mut calls = BTreeSet::new();
+            let records: Vec<bool> = items.iter().map(|t| tr.is_record(t.peel_refs())).collect();
             let mut copy = |x: &str, i: usize| tr.copied(x, items[i], keep, &mut calls, span);
             let passed = |i: usize, name: &str| {
-                if keep || !items[i].is_ref() && !items[i].is_scalar() { format!("move {name}") } else { name.to_owned() }
+                let view = items[i].is_ref() && !records[i];
+                if keep || !view && !items[i].is_scalar() { format!("move {name}") } else { name.to_owned() }
             };
             let body = match kind {
                 Kind::Result if keep => format!(
@@ -229,7 +240,7 @@ fn variable(thir: &Thir<'_>, mut e: ExprId) -> Option<rustc_hir::HirId> {
 }
 
 /// The variable and fields of a place.
-fn path(thir: &Thir<'_>, e: ExprId) -> Option<(rustc_hir::HirId, Vec<usize>)> {
+pub fn path(thir: &Thir<'_>, e: ExprId) -> Option<(rustc_hir::HirId, Vec<usize>)> {
     match &thir[e].kind {
         ExprKind::Scope { value, .. } => path(thir, *value),
         ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } => path(thir, *arg),
@@ -440,7 +451,7 @@ impl<'tcx> Cx<'_, 'tcx> {
     }
 
     /// The value, from the copy in the place `x`.
-    pub fn lend_value(&mut self, x: &str, inner: Ty<'tcx>, span: Span) -> R<String> {
+    fn lend_value(&mut self, x: &str, inner: Ty<'tcx>, span: Span) -> R<String> {
         let mut calls = BTreeSet::new();
         let text = self.tr.copied(x, inner, false, &mut calls, span)?;
         self.calls.extend(calls);
