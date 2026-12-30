@@ -4733,7 +4733,7 @@ does between the proved functions. The entry `gc-mark` of `scripts/crates-aeneas
 | `scan`, `pinned` | `precompute` and `precompute_pipelined` make the tables of all files, if the cache has none of them: [precomputed](../verification/aeneas/AssembledTables.lean), [pipelined](../verification/aeneas/PipelinedTables.lean) and, in the terms of these fields, [handed](../verification/aeneas/HandedTables.lean). Left: the files that the cache has, and `prepare_gc`, which makes the tables of targets and `referrers` |
 | `ring`, `roots`, `marker`, `selected`, `defined`, `marked`, `entry` | Wait for `prepare_gc` and `gc_finish` |
 | `masked` | Both passes over all files are done: [swept_exact and followed_exact](../verification/aeneas/SweptFiles.lean). Left: that `sweep_gnu` drops no loaded section, and the order of the three calls in `gc_finish` |
-| `collects`, `live` | `file_pre` adds the companions in COMDAT groups to the candidates that its scan notes (`made`). Left: that the result is `collects` |
+| `collects`, `live` | `file_pre` adds the companions in COMDAT groups to the candidates that its scan notes (`file_made`). Left: that the result is `collects` |
 
 Every theorem of the entry `gc-mark` has an example. They share the two small files of [AssembledTablesExample](../verification/aeneas/AssembledTablesExample.lean).
 

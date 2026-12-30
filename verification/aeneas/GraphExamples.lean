@@ -135,7 +135,7 @@ theorem quiet : ∃ f, file_pre (σ := Unit) .alone () () (object 0#u8) = ok (.O
 /-- The class of section 1 says that it isn't loaded and that GC doesn't read it, so it has no edges. -/
 theorem unread : ∃ rows f, Scanned (object 0#u8) 2 0 ([],ChunkTables.none_) (rows,f) ∧ GraphEdges.rowOf rows f 1 = ∅ := by
   obtain ⟨f,run⟩ := quiet
-  obtain ⟨w,made⟩ := PreparedFile.made (cold _) (sound _) (fun si _ => under _ si) run
+  obtain ⟨w,made⟩ := PreparedFile.file_made (cold _) (sound _) (fun si _ => under _ si) run
   obtain ⟨rows,f,scanned,_⟩ := made.made.scanned
   have scanned : Scanned (object 0#u8) 2 0 ([],ChunkTables.none_) (rows,f) := by simpa [object] using scanned
   refine ⟨rows,f,scanned,GraphEdges.unread_row scanned 1#usize (by decide) ?_⟩
