@@ -5,7 +5,7 @@ use crate::Changed;
 use bald_binary_read::{pod, read_u32_le, slice};
 use bald_fast_relink_plan::ForeignChanges;
 use bald_macho_incr_state::{GlobalState, StateView};
-use bald_macho_patch_snapshot::Snapshot;
+use bald_macho_patch_snapshot::FileRecord;
 use bald_macho_patch_snapshot::loading::Loading;
 use bald_macho_types::{
     LC_SEGMENT_64, MachHeader64, S_INIT_FUNC_OFFSETS, S_MOD_INIT_FUNC_POINTERS, S_MOD_TERM_FUNC_POINTERS,
@@ -13,11 +13,11 @@ use bald_macho_types::{
 
 /// The recorded objects of the units that are gone, and the units that are
 /// new, indexed past the state's objects in command-line order.
-pub(crate) fn units(
+pub(crate) fn units<'snapshot>(
     state: &StateView<'_>,
-    snapshot: &Snapshot,
     changes: &ForeignChanges,
     index_of: &dyn Fn(&str) -> Option<usize>,
+    file_of: &dyn Fn(&str) -> Option<&'snapshot FileRecord>,
 ) -> Result<(Vec<usize>, Vec<Changed>), String> {
     let Some(churn) = &changes.churn else {
         return Ok((Vec::new(), Vec::new()));
@@ -32,8 +32,8 @@ pub(crate) fn units(
     }
     let mut removed = Vec::with_capacity(churn.removed.len());
     for path in &churn.removed {
-        let file = (snapshot.files.iter())
-            .find(|file| file.path == *path && !file.archive)
+        let file = file_of(path)
+            .filter(|file| !file.archive)
             .ok_or_else(|| format!("{path}, a codegen unit that is gone, was not recorded"))?;
         if file.members.first().is_none_or(|member| member.loading.autolink) {
             return Err("a codegen unit that is gone had autolink commands".into());

@@ -1,5 +1,6 @@
 use bald_input_load::InputContext;
 use bald_macho_incr_changed::Changed;
+use bald_macho_incr_changed::by_name::ByName;
 use bald_macho_incr_state::StateView;
 
 /// Recorded objects `indices`, as this link reads them: objects that did
@@ -23,10 +24,10 @@ pub fn load_objects(
     let mut archives: rustc_hash::FxHashMap<String, rustc_hash::FxHashMap<String, Option<&'static [u8]>>> =
         rustc_hash::FxHashMap::default();
     let mut loaded = Vec::with_capacity(indices.len());
+    let renames = ByName::new(renamed.len(), |at| renamed[at].0.as_str());
     for &index in indices {
         let recorded = state.object_name(index);
-        let name =
-            (renamed.iter()).find(|(old, _)| old == recorded).map_or(recorded, |(_, new)| new.as_str()).to_owned();
+        let name = renames.first(recorded).map_or(recorded, |at| renamed[at].1.as_str()).to_owned();
         let member = bald_input_file_name::archive_member(&name);
         let Some((archive, _)) = member else {
             loaded.push(Changed { index, data: map(&name)?, name });

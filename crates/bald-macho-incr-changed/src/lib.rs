@@ -1,3 +1,4 @@
+use crate::by_name::ByName;
 use bald_fast_relink_plan::ForeignChanges;
 use bald_input_load::InputContext;
 use bald_macho_incr_state::{GlobalState, StateView};
@@ -6,6 +7,7 @@ use bald_macho_patch_snapshot::providers::Providers;
 use bald_macho_patch_snapshot::record::{member_name, selection_digest};
 use bald_macho_patch_snapshot::{FileRecord, MemberKind, Snapshot};
 
+pub mod by_name;
 mod churn;
 pub mod selection;
 
@@ -81,16 +83,13 @@ pub fn check_archive_imports(
     imports: &[String],
 ) -> Result<(), String> {
     let wanted: Vec<u64> = imports.iter().map(|name| bald_input_fingerprint::probe_hash(name.as_bytes())).collect();
+    let renames = ByName::new(renamed.len(), |index| renamed[index].0.as_str());
+    let current_path = |path| renames.first(path).map_or(path, |index| renamed[index].1.as_str());
+    let changed_files = ByName::new(changes.files.len(), |index| changes.files[index].path.as_str());
     for file in snapshot.files.iter().filter(|file| {
         file.archive
             && (file.members.iter().any(|m| matches!(m.kind, MemberKind::Unlinked { .. }))
-                || changes.files.iter().any(|c| {
-                    let current = renamed
-                        .iter()
-                        .find(|(old, _)| *old == file.path)
-                        .map_or(file.path.as_str(), |(_, new)| new.as_str());
-                    c.path == current
-                }))
+                || changed_files.first(current_path(&file.path)).is_some())
     }) {
         let may_provide =
             |providers: &Providers| wanted.iter().any(|key| providers.as_slice().binary_search(key).is_ok());
@@ -101,10 +100,9 @@ pub fn check_archive_imports(
         if !possible {
             continue;
         }
-        let current =
-            renamed.iter().find(|(old, _)| *old == file.path).map_or(file.path.as_str(), |(_, new)| new.as_str());
-        let data = if let Some(changed) = changes.files.iter().find(|c| c.path == current) {
-            changed.data
+        let current = current_path(&file.path);
+        let data = if let Some(index) = changed_files.first(current) {
+            changes.files[index].data
         } else {
             bald_input_load::mmap_input(par, context, std::path::Path::new(current))
                 .map_err(|_| "an archive's current providers cannot be read")?
@@ -294,11 +292,11 @@ pub fn changed_objects(
     changes: &ForeignChanges,
 ) -> Result<Changes, String> {
     // `None` too for a name that several linked archive members share.
-    let index_of = |name: &str| -> Option<usize> {
-        let mut named = (0..state.object_count()).filter(|&index| state.object_name(index) == name);
-        named.next().filter(|_| named.next().is_none())
-    };
-    let (mut removed, mut objects) = churn::units(state, snapshot, changes, &index_of)?;
+    let recorded_objects = ByName::new(state.object_count(), |index| state.object_name(index));
+    let index_of = |name: &str| recorded_objects.only(name);
+    let recorded_files = ByName::new(snapshot.files.len(), |index| snapshot.files[index].path.as_str());
+    let file_of = |path: &str| recorded_files.first(path).map(|index| &snapshot.files[index]);
+    let (mut removed, mut objects) = churn::units(state, changes, &index_of, &file_of)?;
     let mut candidates = Vec::new();
     let mut archives = Vec::new();
     let mut unlinked_defines = rustc_hash::FxHashSet::default();
@@ -350,8 +348,7 @@ pub fn changed_objects(
         // soon as the link returns, before the snapshot is taken: a loose
         // object the state holds is found by its name there.
         let original = previous.get(changed.path.as_str()).copied().unwrap_or(&changed.path);
-        let file = (snapshot.files.iter()).find(|file| file.path == original);
-        let Some(file) = file else {
+        let Some(file) = file_of(original) else {
             let index = (!data.starts_with(bald_ar::ARCHIVE_MAGIC))
                 .then(|| index_of(&changed.cache_path))
                 .flatten()

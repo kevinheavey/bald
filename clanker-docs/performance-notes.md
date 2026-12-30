@@ -14385,3 +14385,7 @@ commit are 3 to 7% lower than one CPU allows.
 WebAssembly links with debug information resolved the symbol of every function offset in it to find the objects whose
 code must not grow. In libc++ 89% of these name the same symbol as the one before, which are now skipped. C++ programs
 with libc++ 18 link with 0.3 to 1.6% fewer instructions (callgrind, one thread).
+
+A Mach-O relink with thousands of changed objects, as after an edit of a common header, found each one's recorded file and
+object by scanning the lists of all of them. The first relink of 30,000 small objects with 3,750 of them changed took 1.83 s where a
+full link took 0.36. From the fifth lookup on, both lists are now indexed by name (`ByName`), and it takes 0.38 s.
