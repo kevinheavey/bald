@@ -3684,7 +3684,7 @@ For an x86-64 link in GNU mode without a linker script, options that sort sectio
 | --- | --- |
 | `sort_init_priority`, `gnu_text::sort`, `apply_link_order`, `sort_small_data` in `bald-layout-bin-ordering` | They give the inputs of a section another order. `lay_out` packs them (`LaidOut.lay_out_exact`), which is the `sorted` and `packed` of `BinRooms.stepped`. Not joined |
 | `finish_merge_dedup` | [Stream 84](#stream-84-merged-sections) has `finish_ends`. Not stated as a step |
-| Tentative definitions: `common_output`, `allocate_block`, `pack` | [CommonStep](../verification/aeneas/CommonStep.lean)`.block_step` for `append_block`. In GNU mode `allocate_block` does nothing else. Not done: `common_output`, and the lines of `bin_finish` that make `.bss` writable |
+| Tentative definitions: `common_output`, `allocate_block`, `pack` | [CommonStep](../verification/aeneas/CommonStep.lean)`.block_step` for `append_block`. In GNU mode `allocate_block` does nothing else. [CommonOutput](../verification/aeneas/CommonOutput.lean): `output_step` for `common_output`, which calls `get_default_sec` in GNU mode, and `writable` for the line of `bin_finish` that makes `.bss` writable |
 | `set_aside`, which empties the sections where the linker's own bytes come first | [HostedAside](../verification/aeneas/HostedAside.lean)`.set_aside_ok` |
 | `properties_note`, `build_id_note` | [OwnSeats](../verification/aeneas/OwnSeats.lean) with [DynSteps](../verification/aeneas/DynSteps.lean)`.makes` |
 | `configure_got_section`, `configure_ifunc_sections`, `make_rooms` for copies | `GotSizes` with `DynSteps.makes`, and `CopyPlaces.rooms` with `DynSteps.copy_rooms` |
