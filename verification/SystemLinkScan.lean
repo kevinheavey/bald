@@ -56,12 +56,24 @@ structure Copy where
   key : Key
   deriving Inhabited, Repr
 
-/-- Whether an option names the symbol for export. -/
+/-- `x` for `x@@V`, the default version of `x`. -/
+def defaultOf (name : List Nat) : Option (List Nat) :=
+  let base := name.takeWhile (· != 64)
+  if [64,64].isPrefixOf (name.drop base.length) then some base else none
+
+/-- Whether an option names the symbol for export. `x` lists `x@@V`, too. GNU ld needs a wildcard for that (PR ld/34958), and
+compares patterns with the whole name, as it does for `x@V`. LLD has no wildcards for `x@@V`. -/
 def listed (o : Options) (name : String) : Bool :=
   -- Convert the name once, and only if there is something to compare it with.
   !o.patterns.isEmpty &&
-    let name := letters (splitVersion name).1
-    o.patterns.any (·.test name)
+    let whole := letters name
+    let base := defaultOf whole
+    o.patterns.any fun p =>
+      let plain := match p with
+        | .literal _ => true
+        | .cppLiteral _ => o.lazy
+        | _ => false
+      base.any (fun n => plain && p.test n) || !(o.lazy && base.isSome) && p.test whole
 
 /-- What options for data name. GNU ld looks for a type of data, and LLD for one that is not a function. -/
 def isData (o : Options) (kind : Nat) : Bool := if o.lazy then kind != 2 && kind != 10 else kind == 1 || kind == 5
@@ -79,6 +91,9 @@ def Resolved.Known (r : Resolved) (lld : Bool) (n : String) : Prop :=
 /-- All such names. -/
 def mentioned (lld : Bool) (r : Resolved) : HashSet String :=
   .ofList ((r.libraries.toList ++ r.outside).flatMap fun l => l.symbols.toList.flatMap (·.mentions lld))
+
+/-- The name of a global as its definition has it, such as `x@@V` for `x`. -/
+def written (l : Linkage) (k : Key) : String := (l.definition k).elim l.source.globals[k]!.name (·.2.name)
 
 /-- Regular definitions in the dynamic symbol table. -/
 def exported (o : Options) (l : Linkage) : List Key :=
@@ -99,7 +114,7 @@ def exported (o : Options) (l : Linkage) : List Key :=
       (o.kind == .shared || o.exportDynamic || used.contains g.name ||
         -- For GNU ld, `x@@V` also answers to `x@V`.
         !o.lazy && ((l.definition k).any fun (_,s) => (definedNames s.name).any used.contains) ||
-        o.exportData && (l.definition k).any (fun (_,s) => isData o s.kind) || listed o g.name)
+        o.exportData && (l.definition k).any (fun (_,s) => isData o s.kind) || listed o (written l k))
 
 structure Plan where
   options : Options

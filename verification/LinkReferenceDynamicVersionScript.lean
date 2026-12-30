@@ -96,7 +96,15 @@ def tokenize (text : String) : Except String (List String) := do
 def identifier (s : String) :=
   !s.isEmpty && s.toList.all fun c => c.isAlphanum || "_.$-".toList.contains c
 
+/-- LLD reads quotes as names without wildcards only within `extern`. A second quote in front marks them there. -/
+def quotes (inside : Bool) : List String → List String
+  | [] => []
+  | "extern" :: lang :: "{" :: rest => "extern" :: lang :: "{" :: quotes true rest
+  | "}" :: rest => "}" :: quotes false rest
+  | w :: rest => (if inside && w.startsWith "\"" then "\"" ++ w else w) :: quotes inside rest
+
 def pattern (lld : Bool) (v : Name) (hidden : Bool) (s : String) : Except String VersionRule := do
+  if lld && s.startsWith "\"\"" then return ⟨v,hidden,.literal (ascii ((s.drop 2).dropEnd 1).toString)⟩
   need (!["{","}",":",";"].contains s) "invalid version pattern"
   let quoted := s.startsWith "\""
   let text := if quoted then ((s.drop 1).dropEnd 1).toString else s
@@ -127,17 +135,34 @@ def body (lld : Bool) (v : Name) (hidden : Bool) : List String → Except String
   | [pat] => do return [← pattern lld v hidden pat]
   | _ => throw "expected a semicolon after version pattern"
 
+/-- The patterns of a node as they are written, one for each rule of `body`. -/
+def written : List String → List String
+  | "global" :: ":" :: rest | "local" :: ":" :: rest => written rest
+  | pat :: ";" :: rest => pat :: written rest
+  | [pat] => [pat]
+  | _ => []
+
+/-- What makes two patterns the same for GNU ld: the name they stand for, or the text of a wildcard. -/
+def spelling (r : VersionRule) (text : String) : VersionPattern × String := (r.pattern,if r.exact then "" else text)
+
+/-- GNU ld refuses a pattern that is global in one node and local in another. -/
+def apart (nodes : List (List VersionRule × List String)) : Bool :=
+  let all := nodes.mapIdx fun i (rules,texts) => (rules.zip texts).map fun (r,t) => (i,r.hidden,spelling r t)
+  let (privateNames,publicNames) := all.flatten.partition (·.2.1)
+  privateNames.all fun (i,_,p) => publicNames.all fun (j,_,q) => i == j || p != q
+
 /-- GNU ld takes a list of names, or `global:` and `local:` with a list each, at most once and in this order. -/
 def ordered (items : List String) : Bool :=
   let scopes := (items.zip items.tail).filterMap fun (s,t) => if t == ":" then some s else none
   scopes.isEmpty || items[1]? == some ":" && [["global"],["local"],["global","local"]].contains scopes
 
 def ofTokens (words : List String) (lld : Bool) : Except String VersionScript := do
-  let mut tokens ← linkage words
+  let mut tokens ← linkage (if lld then quotes false words else words)
   let count := tokens.count "}"
   need (count > 0 && count < 0x7fff) "invalid version script node count"
   let mut nodes := []
   let mut rules := []
+  let mut spelled := []
   for _ in [:count] do
     let (v,rest) ← match tokens with
       | "{" :: rest => do
@@ -168,12 +193,14 @@ def ofTokens (words : List String) (lld : Bool) : Except String VersionScript :=
     -- Prefer globals on a tie in the same node.
     let (privateNames,publicNames) := entries.partition VersionRule.hidden
     rules := (publicNames ++ privateNames) :: rules
+    spelled := (entries,written items) :: spelled
   need tokens.isEmpty "unexpected tokens after version script"
+  need (lld || apart spelled) "a pattern is global in one version node and local in another"
   return ⟨true,lld,nodes.reverse,rules.reverse.flatten⟩
 
 def parse (text : String) (lld : Bool := false) : Except String VersionScript := do ofTokens (← tokenize text) lld
 
-/-- The patterns in the blocks for C++, and the script with a name of its own for each of them. Two colons belong to the name around them. -/
+/-- The patterns in the blocks for C++, and the script with names of their own for them. Two colons belong to the name around them. -/
 private def foreign : List String → Except String (List String × List (VersionPattern × VersionPattern))
   | [] => pure ([],[])
   | "extern" :: "\"C++\"" :: "{" :: rest => do
@@ -184,8 +211,10 @@ private def foreign : List String → Except String (List String × List (Versio
       if word == ";" then return (word::names,known)
       let quoted := word.startsWith "\""
       let p ← VersionPattern.parse false quoted (ascii (if quoted then ((word.drop 1).dropEnd 1).toString else word))
-      -- No name in a file has this first byte.
-      let own := s!"\u0001{known.length}"
+      -- No name in a file has this first byte. What GNU ld takes for the same pattern has the same name.
+      let own := match p with
+        | .literal n | .cppLiteral n => s!"\u0001{n}"
+        | .glob _ | .cppGlob _ => s!"\u0001{word}"
       return (s!"\"{own}\"" :: names,(.literal (ascii own),p.foreign) :: known)
     return ("extern" :: "\"C\"" :: "{" :: names ++ tail,known)
   | x :: xs => do
