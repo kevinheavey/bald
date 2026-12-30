@@ -293,6 +293,18 @@ theorem Home.Loaded.effects {m : Module} {h : Home} {sets pieces n} (ready : h.L
   refine ⟨_, begun.effects start own (w both) Std.HashMap.isEmpty_empty, fun g v => ?_, List.append_nil _⟩
   simpa using is g v
 
+/-- **Such a global holds its address** while the program runs. -/
+theorem Home.Loaded.holds {m : Module} {h : Home} {sets pieces n} (ready : h.Loaded m sets pieces) (start : m.start = some n)
+    (own : sharedMemory m = false) (begun : Begun m n (setOps h.wide sets++h.clearOps pieces)) {s : Nat × Computed} {v : Address} (mem : s ∈ sets)
+    (value : s.2.value (ownBases m) = some v) (type : ∃ g, defined? m isGlobal m.globals s.1 = some g ∧ g.type.type = pointerType m) : HoldsAddress m s.1 v := by
+  obtain ⟨e, he, globals, _⟩ := ready.effects start own begun
+  refine ⟨?_, type⟩
+  have started : (startup m).start = some e := he
+  unfold Startup.global?
+  rw [started, Option.bind_some]
+  unfold Effects.global?
+  rw [(globals s.1 v).mpr ⟨s, mem, rfl, value⟩]
+
 /-- **The relocator stores these addresses.** `start` is what the start function did. -/
 theorem relocates {m : Module} {wide : Bool} {base : Option Nat} {stores : List (Nat × Computed)} {start : Effects} {e body}
     (found : (m.exports.find? fun e => e.name = relocator ∧ e.space = .func) = some e) (there : functionAt m e.index = some (⟨[], []⟩, body))

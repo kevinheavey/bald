@@ -179,36 +179,41 @@ theorem memory_ok {m : WasmLink.Module} {os : List Output} (alone : WasmLink.Mea
   · obtain ⟨w, mem, is⟩ := stored a ne
     exact ⟨w, by unfold writes; exact List.mem_append_right _ mem, is⟩
 
+/-- **What the segments of a module with fixed addresses write:** each stored output segment. -/
+theorem static_actives {m : WasmLink.Module} {os : List Output} {wide : Bool} {ps : List WasmData.Piece} (fits : ∀ p ∈ ps, WasmData.Fits wide p)
+    (section_ : m.data = (ps.map (data wide)).toArray)
+    (same : (ps.filterMap fun p => p.1.map fun a => (a.val, p.2.val)) = (os.filter (·.runtime.index.isSome)).map chunk) (w : WasmLink.Meaning.Write) :
+    w ∈ actives m ↔ ∃ c ∈ (os.filter (·.runtime.index.isSome)).map chunk, w = ⟨c.1, c.2.length, LinkBytes.bytes c.2⟩ := by
+  rw [mem_actives, section_, ← same]
+  simp only [List.mem_filterMap, List.mem_map]
+  have origin : ∀ p ∈ ps, ∀ a, p.1 = some a → origin? m (WasmLink.Tables.expression [WasmData.constant wide a.val]) = some a.val := by
+    intro p mem a e
+    refine WasmLink.Meaning.origin_constant ?_
+    unfold WasmData.constant
+    cases wide with
+    | true => exact WasmLink.Meaning.constant_wide (by scalar_tac)
+    | false => exact WasmLink.Meaning.constant_narrow ((fits p mem).2 rfl a e)
+  constructor
+  · rintro ⟨d, ⟨p, mem, rfl⟩, e, a, active, at_, rfl⟩
+    cases h : p.1 with
+    | none => simp [data, h] at active
+    | some b =>
+      simp [data, h] at active
+      subst active
+      rw [origin p mem b h] at at_
+      cases at_
+      exact ⟨_, ⟨p, mem, by rw [h]; rfl⟩, by simp [data]⟩
+  · rintro ⟨c, ⟨p, mem, h⟩, rfl⟩
+    obtain ⟨b, e, rfl⟩ := Option.map_eq_some_iff.mp h
+    exact ⟨_, ⟨p, mem, rfl⟩, _, b.val, by simp [data, e], origin p mem b e, by simp [data]⟩
+
 /-- **Memory of a module with fixed addresses.** Each stored output segment is an active segment. -/
 theorem static_memory {m : WasmLink.Module} {os : List Output} (alone : WasmLink.Meaning.sharedMemory m = false) (clears : Clears m os)
     (order : (os.map chunk).Pairwise fun a b => a.stop ≤ b.1) {wide : Bool} {ps : List WasmData.Piece} (fits : ∀ p ∈ ps, WasmData.Fits wide p)
     (section_ : m.data = (ps.map (data wide)).toArray)
     (same : (ps.filterMap fun p => p.1.map fun a => (a.val, p.2.val)) = (os.filter (·.runtime.index.isSome)).map chunk) (a : Nat) :
     byteAt m a = memory os a := by
-  have active : ∀ w, w ∈ actives m ↔ ∃ c ∈ (os.filter (·.runtime.index.isSome)).map chunk, w = ⟨c.1, c.2.length, LinkBytes.bytes c.2⟩ := by
-    intro w
-    rw [mem_actives, section_, ← same]
-    simp only [List.mem_filterMap, List.mem_map]
-    have origin : ∀ p ∈ ps, ∀ a, p.1 = some a → origin? m (WasmLink.Tables.expression [WasmData.constant wide a.val]) = some a.val := by
-      intro p mem a e
-      refine WasmLink.Meaning.origin_constant ?_
-      unfold WasmData.constant
-      cases wide with
-      | true => exact WasmLink.Meaning.constant_wide (by scalar_tac)
-      | false => exact WasmLink.Meaning.constant_narrow ((fits p mem).2 rfl a e)
-    constructor
-    · rintro ⟨d, ⟨p, mem, rfl⟩, e, a, active, at_, rfl⟩
-      cases h : p.1 with
-      | none => simp [data, h] at active
-      | some b =>
-        simp [data, h] at active
-        subst active
-        rw [origin p mem b h] at at_
-        cases at_
-        exact ⟨_, ⟨p, mem, by rw [h]; rfl⟩, by simp [data]⟩
-    · rintro ⟨c, ⟨p, mem, h⟩, rfl⟩
-      obtain ⟨b, e, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact ⟨_, ⟨p, mem, rfl⟩, _, b.val, by simp [data, e], origin p mem b e, by simp [data]⟩
+  have active := static_actives fits section_ same
   refine memory_ok alone clears (fun a ne => ?_) (fun w mem a v h => ?_) a
   · obtain ⟨o, mem, index, le, lt⟩ := stored_chunk ne
     refine ⟨_, (active _).mpr ⟨chunk o, List.mem_map_of_mem (List.mem_filter.mpr ⟨mem, index⟩), rfl⟩, ?_⟩

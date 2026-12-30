@@ -20617,6 +20617,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pe-guard-rows"
+version = "1.0.0"
+dependencies = [
+ "bald-binary-read",
+ "bald-par",
+]
+
+[[package]]
 name = "bald-pe-guid"
 version = "9.0.0"
 dependencies = [
@@ -20772,6 +20780,7 @@ dependencies = [
  "bald-pe-image-layout",
  "bald-pe-locations",
  "bald-pe-resolve-target",
+ "bald-pe-tls-alignment",
  "bald-pe-warning",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
@@ -21430,6 +21439,7 @@ dependencies = [
  "bald-pe-incr-place",
  "bald-pe-incr-state",
  "bald-pe-incr-tables",
+ "bald-pe-tls-alignment",
  "bald-relink-reason",
 ]
 
@@ -23264,6 +23274,7 @@ dependencies = [
  "bald-pe-comdat",
  "bald-pe-guard-counts",
  "bald-pe-guard-proof",
+ "bald-pe-guard-rows",
  "bald-pe-image-layout",
  "bald-pe-incr-synthetic",
  "bald-pe-warning",
@@ -23356,6 +23367,13 @@ dependencies = [
  "bald-pe-driver-types",
  "bald-pe-msvc-inputs",
  "bald-rayon",
+]
+
+[[package]]
+name = "bald-pe-tls-alignment"
+version = "1.0.0"
+dependencies = [
+ "bald-coff-types",
 ]
 
 [[package]]

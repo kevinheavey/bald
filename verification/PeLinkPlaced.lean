@@ -446,7 +446,7 @@ theorem Laid.fits {y : Laid} {x : Selected} {l : Link} (hx : x.Fits l) (hk : Kin
 /-- **The members of each table are in order and next to each other.** -/
 def Lined (x : Selected) (l : Link) (y : Laid) (kept : Thing → Bool) : Prop :=
   ∀ t ∈ (l.tablesOf kept).toList, (∃ m ∈ t.2, kept (.part m.file m.number) = true) → ∃ places : List (Member × Nat),
-    (∀ p ∈ places, l.section? p.1.file p.1.number = some p.1.section_ ∧ Stands x l y.assigned (.part p.1.file p.1.number) p.2) ∧
+    (∀ p ∈ places, p.1.Among t.2 ∧ Stands x l y.assigned (.part p.1.file p.1.number) p.2) ∧
     (∀ m ∈ t.2, ∃ p ∈ places, p.1.file = m.file ∧ p.1.number = m.number) ∧
     ((places.map (·.1)).Pairwise fun p q => l.before t.1 p q = true) ∧
     match places with

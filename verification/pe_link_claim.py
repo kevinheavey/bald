@@ -522,6 +522,42 @@ DIRECTORIES = {
 }
 
 
+SAFE = ".def @feat.00; .scl 3; .type 0; .endef\n.globl @feat.00\n.set @feat.00, 1\n"
+# Load configurations of i386: with the list of handlers, with none, and one that is older than the list.
+LISTS = {"list": (72, ".long ___safe_se_handler_table, ___safe_se_handler_count"), "none": (72, ".long 0, 0"), "old": (64, "")}
+
+
+def handlers(work):
+    """Windows allows every exception handler if the load configuration has no list. If it has one, the handlers must be there."""
+    (work / "main.s").write_text(SAFE + ".def _handler; .scl 2; .type 32; .endef\n.globl _handler, _start\n.text\n_handler: movl $1, %eax\n ret\n"
+                                 ".safeseh _handler\n_start: movl $_handler, %eax\n movl $_other, %eax\n ret\n_other: ret\n")
+    # The same code, but `other` is a handler too.
+    (work / "both.s").write_text((work / "main.s").read_text() + ".def _other; .scl 3; .type 32; .endef\n.safeseh _other\n")
+    for name, (size, fields) in LISTS.items():
+        (work / f"{name}.s").write_text(f'{SAFE}.section .rdata,"dr"\n.p2align 2\n.globl __load_config_used\n__load_config_used: .long {size}\n.zero 60\n{fields}\n')
+    for name in ("main", "both", *LISTS):
+        run(CLANG, "--target=i686-pc-windows-msvc", "-c", f"{name}.s", "-o", f"{name}.o", where=work)
+    for name in LISTS:
+        args = ["/entry:start", "/subsystem:console", "/nodefaultlib", "/out:out.exe", "main.o", f"{name}.o"]
+        for maker, linker in (("lld", LLD / "lld-link"), ("bald", BALD / "lld-link"), ("lean", LEAN / "PeLinkMain")):
+            program = work / maker / "lld-link"
+            program.parent.mkdir(exist_ok=True)
+            program.unlink(missing_ok=True)
+            program.symlink_to(Path(linker).resolve())
+            subprocess.run([program, *args], cwd=work, check=True, env={**os.environ, "BALD_CACHE": "0"})
+            if (result := verdict(work, "out.exe", "lld-link", args)) != "right":
+                ERRORS.append(f"{maker}, a load configuration, {name}: {result}")
+            if name == "list":
+                # The list has one handler and lacks the other.
+                if "exception handler" not in (result := verdict(work, "out.exe", "lld-link", [a.replace("main.o", "both.o") for a in args])):
+                    ERRORS.append(f"{maker}, a list that lacks a handler: {result}")
+            if maker != "lean" and name == "list":
+                # Without `/safeseh` the list is empty.
+                subprocess.run([program, "/safeseh:no", *args], cwd=work, check=True, env={**os.environ, "BALD_CACHE": "0"})
+                if "exception handler" not in (result := verdict(work, "out.exe", "lld-link", args)):
+                    ERRORS.append(f"{maker}, a list without the handler: {result}")
+
+
 def templates(work):
     """A program's own `_tls_used` that leaves out thread-local data, or has none."""
     # The end is in `.tls$M`, so that a section can be behind it.
@@ -690,6 +726,8 @@ def main():
         for i, what in enumerate(DIRECTORIES):
             (root / f"directories{i}").mkdir()
             directories(root / f"directories{i}", what)
+        (root / "handlers").mkdir()
+        handlers(root / "handlers")
         (root / "templates").mkdir()
         templates(root / "templates")
         for i, what in enumerate(RESOURCES):

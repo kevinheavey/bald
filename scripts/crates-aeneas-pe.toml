@@ -464,6 +464,20 @@ PeRelocDiscarded = ["width_entry", "clear_follows"]
 PeRelocGnu = ["form_entry", "gnu_follows"]
 PeRelocThunk = ["range_follows", "absolute_follows", "jump_follows", "branch_bits", "branch_offset_fits"]
 
+[pe-tls-alignment]
+roots = ["crate::largest", "crate::characteristics"]
+include = ["bald_coff_types::_"]
+cases = "TlsAlignmentCases"
+modules = { Straight = [], TlsAlignment = ["largest_covers", "characteristics_cover"], PeTlsStage = ["enough"] }
+
+[pe-guard-rows]
+roots = ["crate::add", "crate::finish", "crate::store"]
+include = ["bald_binary_read::endian::_"]
+parallel = true
+models = { "alloc.vec.Vec.reserve" = "fun v _ => ok v" }
+cases = "GuardRowsCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], PeBytes = [], PeStore = [], GuardRows = ["add_all", "finish_sorts", "store_rows"], GuardStage = ["registered"] }
+
 [pe-image-metadata]
 roots = ["crate::exceptions::write"]
 include = ["bald_binary_read::endian::_"]
@@ -472,15 +486,15 @@ opaque = ["crate::exceptions::reuse_or_sort"]
 types = ["bald_relink_reuse.Session"]
 functions = ["exceptions.reuse_or_sort"]
 cases = "ExceptionCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], ExceptionSort = ["write_sorts"], PeExceptionStage = ["exceptions_stage"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], ExceptionSort = ["write_sorts"], PeExceptionStage = ["exceptions_stage", "table_rowed"] }
 
 [pe-resource-values]
-roots = ["crate::merge::merge", "crate::tree::write"]
+roots = ["crate::merge::merge", "crate::tree::write", "crate::object::wrap"]
 include = ["bald_binary_read::_"]
 parallel = true
 models = { "alloc.slice.Slice.sort_by" = "fun s f => bald_par.sort.stable (fun a b => do let (o, _) ← coreopsfunctionFnMutFPairShared0TSharedTOrderingInst.call_mut f (a, b); ok o) s", "alloc.slice.Slice.sort_by_key" = "fun s f => bald_par.sort.stable (fun a b => do let (x, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f a; let (y, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f b; corecmpOrdInst.cmp x y) s" }
 cases = "ResourceCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], PeBytes = [], PeStore = [], ResourceStore = [], ResourceSteps = ["directory_step", "entry_step"], ResourceDirs = ["names_run"], ResourceTypes = ["directories_run"], ResourceFill = ["data_run", "write_reads"], ResourceRead = ["tree_read"], ResourceKeys = ["by_key_says", "order_sorts"], ResourceStrings = ["merge_joins"], ResourceKept = ["repeat_ok", "first_run"], ResourceNested = ["types_run"], ResourceMerge = ["merge_reads"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], PeBytes = [], PeStore = [], ResourceStore = [], ResourceSteps = ["directory_step", "entry_step"], ResourceDirs = ["names_run"], ResourceTypes = ["directories_run"], ResourceFill = ["data_run", "write_reads"], ResourceRead = ["tree_read"], ResourceKeys = ["by_key_says", "order_sorts"], ResourceStrings = ["merge_joins"], ResourceKept = ["repeat_ok", "first_run"], ResourceNested = ["types_run"], ResourceMerge = ["merge_reads"], ResourceObject = ["wrap_writes", "wrap_reads"] }
 
 [pe-resources-read]
 roots = ["crate::tree::rows"]

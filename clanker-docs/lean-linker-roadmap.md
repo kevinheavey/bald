@@ -3720,15 +3720,17 @@ Custom sections other than debug information, whose places the claim has in `Lin
 `__start_x`, `__stop_x`, `__rodata_start` and `__rodata_end` are [where the claim wants them](wasm-link-claim.md#the-stack-the-heap-and-the-names-of-these-places), given the
 addresses of the segments, except in a section that mixes strings with other data.
 
+The linker's own globals hold [what the claim asks of their names](../verification/aeneas/WasmGlobalMade.lean). `__tls_base` does so also if the start function sets it
+(`Block.Ready.first`, `Home.Loaded.holds`).
+
 All conditions of the theorems about memory and threads held for 130 links of the tests, 69 of them with threads. Those on the relocator, on start functions without
 threads and on types held for 114 links, half of them with threads. They are programs and shared libraries, and the numbers come from a dump of Bald's or from the module.
 
 **Next:**
 
-1. The rest of `Begins`: memory that is imported (`written`).
-2. That `image::append` and `layout::prepare` pass the right numbers. What `runs_counted` asks of the reader of objects (`Sources`).
-3. The linker's own names.
-4. That the rows that `places` and `gather` get are `Link.contributions`, once the reader of objects is described, and that the names are UTF-8.
+1. That `image::append` and `layout::prepare` pass the right numbers. What `runs_counted` asks of the reader of objects (`Sources`).
+2. The linker's own names: `__heap_end`, `__dso_handle` and `__wasm_first_page_end` from `Edges`, and the wrappers of commands.
+3. That the rows that `places` and `gather` get are `Link.contributions`, once the reader of objects is described, and that the names are UTF-8.
 
 **Done when** both stages are proved about Bald, given the numbers.
 
@@ -3748,8 +3750,8 @@ the first of a link: it needs no other stage.
 1. The driver gives them the names of the files: `extract_archive_members_in` in `bald-macho-driver-archive`. [Their numbers are proved](macho-link-claim.md#loading-archive-members), also for threads that share a table, except for the
    passes in which threads turn places into numbers. Next: what `Defined::of` returns, the lookups, names that a library has (`Shadow`), and calls by `_objc_msgSend$`.
 2. `load_overrides` loads members for tentative names (`Choosing.improve`). `extract_is` covers its part of `extract`.
-3. `resolve` in `bald-macho-symbol-plan`. [Which meaning a name gets is proved](macho-link-claim.md#which-definition-a-name-has) step by step, also through `-alias`, and `names_fit` gives `Selected.Fits.names` from the tables before
-   aliases. Next: that these tables are right (`Right`). For that, join the steps with what `parse_ok` says of objects.
+3. `resolve` in `bald-macho-symbol-plan`. [What each name means is proved](macho-link-claim.md#which-definition-a-name-has), from the rows of the objects to `Selected.Fits.names`. Left is that Bald's tables hold what the steps
+   say (`MachoNamesRight.Tables`): `NameMap::from_distinct`, the Mach header and imports.
 
 **The other stages.** Each needs only its own statement in [MachoLinkStages](../verification/MachoLinkStages.lean). They meet in the records of [MachoLinkBald](../verification/MachoLinkBald.lean): `Selected` for
 what is read and chosen, `Assigned` for addresses. D to H are streams 150 to 154, and B is stream 155. C is not started.
@@ -3944,12 +3946,11 @@ Stages `Tabled`, `Excepted` and `Resourced` of [the PE claim](pe-link-claim.md#s
 
 **Next:**
 
-1. `Rowed` and `Clear` for [the table of exception rows](pe-link-claim.md#exception-rows). They need from D where `.pdata` sections are before the sort, from C their fields, and from E that a
-   row stays with its function. The stage follows from them for x64 and ARM64.
-2. `set_tls_alignment` for the alignment that [`threaded_stage`](pe-link-claim.md#tables-of-the-c-runtime) needs, and `Registered` for the handlers of i386.
+1. `Clear` for [the table of exception rows](pe-link-claim.md#exception-rows), and `RowsIn` from D and C. From E: a row section stays exactly if its functions do.
+2. For the handlers of i386, that `target_rva` gives each its address (`resolved`). [The table itself is proved](pe-link-claim.md#tables-of-the-c-runtime). Also which sections `set_tls_alignment` counts.
 3. `Link.Follows` for lists of functions, given the order from D.
-4. The rest of `build_inputs` in [bald-pe-resources](../crates/bald-pe-resources/src/resources.rs). [The reader, the merge and the writer of the trees are proved](pe-link-claim.md#resources). Left are the data that
-   relocations lead to, the code that joins the three, and the object around the tree.
+4. The rest of `build_inputs` in [bald-pe-resources](../crates/bald-pe-resources/src/resources.rs): the data that relocations lead to, and the code that joins the parts.
+   [The reader, the merge, the writer of the trees and the object around them are proved](pe-link-claim.md#resources).
 
 **Done when** the three stages are proved about Bald, given the places and contents.
 

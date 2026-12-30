@@ -327,13 +327,22 @@ Left out are weak numbers (`N_ABS`), which Bald and LLD take for strong, and vis
 [MachoAliasChains](../verification/aeneas/MachoAliasChains.lean)). So a name means to Bald what the name at the end of its chain does, which is what the Lean linker says (`means_same` in
 [MachoAliasNames](../verification/aeneas/MachoAliasNames.lean)). Those whose chain leads nowhere are left over. Bald warns about them.
 
-`names_fit` in [MachoNamesFit](../verification/aeneas/MachoNamesFit.lean) joins this to what the later steps take from selection (`Selected.Fits.names`). It needs that the tables say the right thing about each name that is no
-alias (`Right`), and that an alias in an object (`N_INDR`) is the one that counts for its name. That held in all links of the corpus on 2026-12-30, but only links with `-alias` have aliases there. Linkers differ
-where such an alias competes with another definition of its name: for the Lean linker the alias is a strong definition, for Bald it is as weak as its target, and for LLD the other definition always wins. Two files
-with the same alias are an error only for the Lean linker. No compiler makes such objects, so the claim keeps the Lean linker's rule.
+**All together.** `names_fit` in [MachoNamesFit](../verification/aeneas/MachoNamesFit.lean) gives what the later steps take from selection (`Selected.Fits.names`), if the tables say the right thing about each name that is
+no alias (`Right`):
 
-Not proved yet: that Bald ignores labels of constants and what is in `__LLVM` (`ignored_label`), that Bald adds the aliases of objects (`N_INDR`) to the list, and that
-its tables (`NameMap`) have what the steps above say (`Right`).
+- `run_from` in [MachoLinkChosen](../verification/MachoLinkChosen.lean): the finished table of the Lean linker has, for each name, the winner among all definitions in the order of reading. That holds for every way to load files
+  (`Rules`).
+- `listed_is` in [MachoNamesListed](../verification/aeneas/MachoNamesListed.lean): the rows that Bald counts are the definitions of these files, in the same order, if its objects stand for the files, which
+  [`parse_ok`](#reading-objects) proves.
+- `right_is` in [MachoNamesRight](../verification/aeneas/MachoNamesRight.lean): so tables that hold what the steps above say (`Tables`) are `Right`.
+
+They assume that no object defines a name that the linker's own files define, that an alias in an object (`N_INDR`) is the one that counts for its name, and that there are no weak numbers and no weak labels as above.
+On 2026-12-30 that held in all 181 links of the corpus that the Lean linker accepts. Only links with `-alias` have aliases there. Linkers differ where an object's alias competes with another definition of its name: for the Lean linker
+the alias is a strong definition, for Bald it is as weak as its target, and for LLD the other definition always wins. Two files with the same alias are an error only for the Lean linker. No compiler makes such
+objects, so the claim keeps the Lean linker's rule.
+
+Not proved yet: that Bald's tables (`NameMap`) hold what the steps say, with the header and the names of libraries (`Tables`), that it adds the aliases of objects to the list, and that it ignores labels of constants and what
+is in `__LLVM` (`ignored_label`).
 
 ### Optimization hints
 

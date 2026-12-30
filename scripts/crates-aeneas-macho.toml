@@ -217,10 +217,16 @@ MachoLoadWalk = []
 MachoLoadRun = []
 MachoNameWorld = ["names_are", "definers_are", "defines_are"]
 
+[macho-aliases]
+roots = ["crate::settle::settle"]
+cases = "MachoAliasCases"
+modules = { Straight = [], LoopRounds = [], MachoAliasChains = ["loop_is", "settle_is"], MachoAliasNames = ["means_same"], MachoNamesFit = ["names_fit"] }
+
 [macho-symbol-plan]
 roots = ["crate::choose::offer", "crate::choose::choice", "crate::choose::position", "crate::choose::defines", "crate::choose::kind", "crate::tentative::alignment", "crate::tentative::add"]
 include = ["bald_macho_link_synthetics::common::Definition", "bald_macho_types::_"]
 cases = "MachoChoiceCases"
+uses = ["macho-aliases"]
 
 [macho-symbol-plan.modules]
 Straight = []
@@ -228,11 +234,8 @@ MachoNameChoice = ["least_is", "offer_is", "firsts_are", "chosen_are", "repeated
 MachoNameChosen = ["chosen_same"]
 MachoNameKinds = ["defines_is", "kind_is"]
 MachoTentative = ["alignment_is", "add_is", "all_is"]
-
-[macho-aliases]
-roots = ["crate::settle::settle"]
-cases = "MachoAliasCases"
-modules = { Straight = [], LoopRounds = [], MachoAliasChains = ["loop_is", "settle_is"], MachoAliasNames = ["means_same"], MachoNamesFit = ["names_fit"] }
+MachoNamesRight = ["right_is"]
+MachoNamesListed = ["listed_is"]
 
 # Hashes come from another crate and stay a parameter. The proofs assume that
 # they are SHA-256.

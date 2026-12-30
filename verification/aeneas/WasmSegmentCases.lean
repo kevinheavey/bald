@@ -80,6 +80,12 @@ def joined : Option (Option (List (Nat × Nat × List Nat))) :=
   | .ok (.Err _) => some none
   | _ => none
 
+/-- Whether two zeros are stored if they may not be left out, as for an imported memory. -/
+def SegmentZeros : Option (List Bool) :=
+  match (pending.append (alloc.vec.Vec.new _) (toStr ".bss") 16#u64 (.Borrowed (slice [0#u8, 0#u8])) false false).match with
+  | .ok (.Ok (), os) => some (os.val.map (·.runtime.index.isSome))
+  | _ => none
+
 def SegmentGap := joined
 def SegmentKind := joined
 def DataPooled := joined
