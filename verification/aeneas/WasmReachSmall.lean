@@ -109,15 +109,34 @@ theorem main_says : Says file (said main) [] := by
 
 def link : WasmLink.Meaning.Link := {(default : WasmLink.Meaning.Link) with files := #[file]}
 
-/-- The call from `main` is a relocation that the walk follows, if another object comes before in Bald's list. -/
+/-- Another object comes before `main` in Bald's list. -/
+theorem saying : Saying [object,main] link (·+1) := by
+  intro f x h
+  match f with
+  | 0 => cases h; exact ⟨good,main,[],rfl,main_says.unmarked⟩
+  | f+1 => cases h
+
+/-- The call from `main` is a relocation that the walk follows. -/
 theorem call_read : ∃ o c, [object,main][1]? = some o ∧ o.code.val[0]? = some c ∧ ∃ k ∈ WasmReach.named (WasmReach.relocsOf o c), k.val = 1 := by
-  have reads : WasmReach.Reads [object,main] link (·+1) := by
-    refine reads_said fun f x h => ?_
-    match f with
-    | 0 => cases h; exact ⟨good,main,[],rfl,main_says⟩
-    | f+1 => cases h
-  obtain ⟨o,c,ho,hc,all_⟩ := reads.code 0 1 file 0 [⟨2,0,.symbol 1,0⟩] rfl (by decide +kernel) (by decide +kernel)
+  obtain ⟨o,c,ho,hc,all_⟩ := (reads_said saying).code 0 1 file 0 [⟨2,0,.symbol 1,0⟩] rfl (by decide +kernel) (by decide +kernel)
   exact ⟨o,c,ho,hc,all_ ⟨2,0,.symbol 1,0⟩ (by simp) (by decide) 1 rfl⟩
 
+/-- `main` has number 1, after the import. -/
+theorem numbered : WasmReach.Numbered main := numbered_said good main_says.unmarked
+
+/-- `main` is a symbol of Bald's that defines something. -/
+theorem main_mirrored : ∃ t, main.symbols.val[0]? = some t ∧ t.kind.val ≠ 3 ∧ ¬WasmReach.Undefined t := by
+  have all_ : WasmReach.Mirrors [object,main] [true,true] link (·+1) := by
+    refine mirrors_said saying fun r s h _ _ => ?_
+    obtain ⟨f,i⟩ := r
+    match f with
+    | 0 => exact ⟨rfl,fun o t ho _ d => by cases ho; exact d.1 rfl⟩
+    | f+1 => cases h
+  obtain ⟨-,o,t,ho,ht,kind,own,-⟩ := all_.defined (0,0) ⟨"main",.func,.index 1,none,0⟩ rfl (by decide +kernel) (by decide)
+  cases ho
+  exact ⟨t,ht,kind,own⟩
+
 #print axioms call_read
+#print axioms numbered
+#print axioms main_mirrored
 end WasmReachSaid.Example

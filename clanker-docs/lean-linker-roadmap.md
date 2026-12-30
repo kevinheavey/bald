@@ -3722,12 +3722,12 @@ asks for, and that the bytes decode to the module. New theorems about these sect
 Stage `Keeps` of [the WebAssembly claim](wasm-link-claim.md#stages): everything that kept things need is kept.
 
 **Proved:** closed marks give the stage (`Closed.keeps`), also in terms of Bald's rows (`Reached.closed`), and [the ordered walk](wasm-link-claim.md#what-stays) closes its marks (`walk_exact`, `reached_exact`),
-if Bald's objects have the relocations of their files (`Reads`). [Reading objects gives that](../verification/aeneas/WasmReachSaid.lean) (`reads_said`). The walk starts with the exports that flags and options ask for, and
+if Bald's objects have the relocations of their files (`Reads`). [Reading objects gives that](../verification/aeneas/WasmReachSaid.lean) (`reads_said`), and `Numbered` and `Mirrors` too (`numbered_said`, `mirrors_said`). The walk starts with the exports that flags and options ask for, and
 with what each file keeps (`begin_exact`, `flagged_exact`). A file with anything live has its constructors run (`runs_exact`). The names in
 `--entry` and `--export` lead to marked definitions (`asked_exact`), and names that nothing defines are refused (`names_granted`). [The parallel walk](wasm-link-claim.md#what-stays) of large links
 marks what the ordered one would (`jobs_exact`).
 
-**Next:** the premises that the other streams owe: `Numbered` and `Mirrors` (139), `Owns` and those of `asked_exact` (131). Then join them.
+**Next:** the premises that selection owes: `Owns`, those of `asked_exact`, and that a definition which its file keeps is active and not dropped (131). Then join them.
 
 **Done when** the stage is proved about Bald, given the chosen files and definitions.
 
@@ -3772,7 +3772,8 @@ gives each fact, and which are left.
 
 Also proved, for objects of Bald that say what their files say ([`Says`](../verification/WasmLinkSays.lean), without the types of a translation):
 
-- What selection (`Stands`, `Owned`, `Read`) and the walk for live symbols (`Reads`) need to know of objects.
+- What selection (`Stands`, `Owned`, `Read`), the walk for live symbols (`Reads`, `Numbered`, `Mirrors`) and the patcher (`Files`) need to know of objects.
+  The last two also hold after selection has marked chunks as grouped or discarded.
 
 Beyond that:
 

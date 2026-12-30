@@ -272,6 +272,7 @@ what the file says. The command `plain_object` in [PlainObject](../verification/
 about later steps begin with `Says`: [`reads_said`](../verification/aeneas/WasmReachSaid.lean) for the walk that finds what is live,
 [`files_said`](../verification/aeneas/WasmPatchSaid.lean) for the patcher, and
 [`stands_said`](../verification/aeneas/WasmChosenSaid.lean) for selection.
+Selection marks chunks and tags as grouped or discarded, so proofs about what comes after it use `(said o).unmarked`, the object without these marks.
 
 A segment is thread-local if it has the flag, or by a name with `.tdata` or `.tbss`: LLVM 13 and older had no flag. The Lean linker sets the flags of such segments and of their
 variables as it reads the file (`ObjectFile.marked`). Bald and wasm-ld do the same.
