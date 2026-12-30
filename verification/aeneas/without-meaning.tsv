@@ -13,7 +13,8 @@ elf	eh-frame-runs	bald_eh_frame_collect.anyhow.Error.Insts.CoreConvertFrom.from	
 elf	eh-frame-runs	bald_eh_frame_collect.bald_error.unsupported	133	Only for 64-bit records.
 elf	input-parse	bald_input_parse.core.fmt.Formatter.debug_c_like_enum_write_str	133	
 elf	layout-bin-constructors	bald_layout_bin_constructors.bald_layout_script_input_order.tree_order	133	
-elf	layout-bin-merge-dedup	bald_layout_bin_merge_dedup.bald_input_types.ObjectFile.section_name	133	
+elf	layout-bin-merge-dedup	bald_layout_bin_merge_dedup.bald_input_types.ObjectFile.section_name	138	Only for the message where Bald refuses the link, since the section can't be decompressed.
+elf	layout-bin-merge-finish	bald_layout_bin_merge_dedup.bald_input_types.ObjectFile.section_name	138	Only for the message where Bald refuses the link, since the section can't be decompressed.
 elf	layout-bin-order	bald_layout_bin_order.anyhow.error.Error.msg	133	
 elf	layout-bin-serial	bald_layout_bin_serial.bald_layout_script_types.OutSecs.appended_sec	133	
 elf	layout-builtin-order	bald_layout_builtin_order.sort_inserted	133	Only with a linker script that has INSERT.
