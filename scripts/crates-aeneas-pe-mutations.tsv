@@ -335,7 +335,7 @@ AuxiliarySkip	coff	src/lib.rs	i.checked_add(1 + naux)	i.checked_add(1 + naux + n
 DeclaredFlags	coff	coff-types:src/lib.rs	(characteristics | 0x0030_0000)	(characteristics | 0x0010_0000)	some (".text$long", ".data$b", [1, 2, 3, 4], 3228565568)	some (".text$long", ".data$b", [1, 2, 3, 4], 3226468416)	CoffDeclare	declare_exact
 LongStart	coff	src/lib.rs	let start = strings.start + offset;	let start = strings.start + offset - 1;	some (".text$long", ".data$b", [1, 2, 3, 4], 3228565568)	some ("\x00.text$lon", ".data$b", [1, 2, 3, 4], 3228565568)	CoffTitles	titled_exact
 LongRank	coff	coff-index:src/long_names.rs	before as usize + (long & (bit - 1))	before as usize + (long & bit)	some (".text$long", ".data$b", [1, 2, 3, 4], 3228565568)	none	CoffLong	rank_exact
-InlineEnd	coff	coff-index:src/lib.rs	raw.wrapping_sub(ONES)	raw.wrapping_add(ONES)	some (".text$long", ".data$b", [1, 2, 3, 4], 3228565568)	some (".text$long", ".data$b\x00", [1, 2, 3, 4], 3228565568)	CoffInline	inline_exact
+InlineEnd	coff	coff-index:src/lib.rs	raw.wrapping_sub(ONES)	raw.wrapping_add(ONES)	some (".text$long", ".data$b", [1, 2, 3, 4], 3228565568)	none	CoffInline	inline_exact
 VirtualData	coff	src/lib.rs	if section.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0 ||	if section.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA == 0 ||	some (".text$long", ".data$b", [1, 2, 3, 4], 3228565568)	some (".text$long", ".data$b", [], 3228565568)	CoffSections	data_exact
 RelocationType	coff	coff-types:src/lib.rs	rtype: self.0.u16_le::<8>(),	rtype: self.0.u16_le::<4>(),	some (1, 2, 4)	some (1, 2, 2)	CoffSections	record_exact
 Base64Digit	coff	coff-types:src/sections.rs	digit - b'a' + 26	digit - b'a' + 25	some (some 27)	some (some 26)	CoffDigits	digit_exact
