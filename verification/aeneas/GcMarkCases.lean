@@ -567,13 +567,25 @@ def FileTables : Option (List Nat × List Nat) := tables loaded
 
 def FileTables.end := FileTables
 
-/-- Two files, of which the second has an `.eh_frame`: their edges, the pinned sections, and the groups of unwind records with their files. -/
-def AllTables : Option (List (List Nat) × List (Nat × Nat) × List (Nat × Nat × Nat)) :=
-  match (bald_gc_pre.precompute .alone () () (.from [loaded,{loaded with sec_class := .from [(49#u8 : Std.U8),81#u8] (by simp; scalar_tac)}] (by simp; scalar_tac))).match with
+private def pair : Slice bald_input_types.ObjectFile :=
+  .from [loaded,{loaded with sec_class := .from [(49#u8 : Std.U8),81#u8] (by simp; scalar_tac)}] (by simp; scalar_tac)
+
+private def all (made : Result (core.result.Result bald_gc_pre.GcPre anyhow.Error)) : Option (List (List Nat) × List (Nat × Nat) × List (Nat × Nat × Nat)) :=
+  match made.match with
   | .ok (.Ok p) => some (p.per_file.val.map (fun g : bald_gc_edges.GcFileEdges => g.edges.val.map (UScalar.val (ty := .U32))),
       p.pinned.val.map (fun s : bald_input_types.InputSectionId => (UScalar.val (ty := .U32) s.file,UScalar.val (ty := .U32) s.section)),
       p.fde_groups.val.map (fun g : bald_gc_pre.FdeGroup => (UScalar.val (ty := .U32) g.file,UScalar.val (ty := .U32) g.start,UScalar.val (ty := .U32) g.end)))
   | _ => none
+
+/-- Two files, of which the second has an `.eh_frame`: their edges, the pinned sections, and the groups of unwind records with their files. -/
+def AllTables := all (bald_gc_pre.precompute .alone () () pair)
+
+/-- The same, if a thread has scanned the first file, which is input 1. -/
+def PipelinedFiles := all do
+  let f ← bald_gc_pre.file_pre .alone () () loaded
+  match f with
+  | .Ok f => bald_gc_pre.precompute_pipelined .alone () () ⟨pair,.from [1#usize,0#usize] (by simp; scalar_tac)⟩ ⟨.from [⟨none⟩,⟨some (some f)⟩] (by simp; scalar_tac)⟩
+  | .Err _ => fail .panic
 
 def AllTables.pins := AllTables
 def AllTables.groups := AllTables

@@ -84,3 +84,6 @@ def rayon.iter.ParallelIterator.collect.wrote {Self C Item : Type} (storing : St
   let (items,i) ← storing.drive i
   let all ← into.from_items items
   ok (all,i)
+
+/-- What the cell has, once no thread can fill it any more. -/
+def bald_par.RaceOnce.get {T : Type} (cell : bald_par.RaceOnce T) : Result (Option T) := ok cell.value
