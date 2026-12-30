@@ -318,6 +318,9 @@ They assume that archives come in the order of their places, that a name's numbe
 - [MachoNameWorld](../verification/aeneas/MachoNameWorld.lean): these are the numbers, definers and definitions of the world above, if Bald reads the same names from a member as the Lean linker (`Reads`).
 - Links with 16,384 definitions in archives and several threads fill one table together. [MachoNameInsert](../verification/aeneas/MachoNameInsert.lean) proves `insert` for any order of the threads'
   steps. What it takes from Rust's atomics is in `Contract`: a load may see an older number, but a slot keeps its name. So in the end each name has one slot, with the place of its first definition (`threads_is`).
+  Then threads turn these places into numbers. [MachoNameThreads](../verification/aeneas/MachoNameThreads.lean) proves that this gives the same as one thread (`passes_are`), although a thread may read a slot in
+  which another has put the number already: a number is never above the place of the first definition, so no later definition takes itself for the first (`test_is`). What each pass writes is stated in `Passes`,
+  since Aeneas doesn't translate the parallel iterators.
 
 `driver_is` and `driver_line` in [MachoNameDriver](../verification/aeneas/MachoNameDriver.lean) join this with `link_is` and `mixed_is`. What the driver has to pass is there in plain lists of names (`Passes`, `PassesLine`):
 what each file defines and refers to, the names of the command, and the first definers without those that a library hides (`Hides`).
@@ -331,7 +334,6 @@ What the driver puts in those lists is proved in two more places:
 
 Not proved yet:
 
-- the passes in which threads turn places into numbers. A unit test compares them with one thread (`shards_number_names_as_one_pass_does`);
 - that the loops around these functions pass the lists on, with one iterator each. The driver also lets calls that pass on a selector (`_objc_msgSend$`) load an archive's own `_objc_msgSend`, which the proofs leave out;
 - that names have the hash of their bytes (`SymbolName`).
 

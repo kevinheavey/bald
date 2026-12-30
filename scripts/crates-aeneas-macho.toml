@@ -215,6 +215,7 @@ uses = ["macho-driver-selection"]
 [macho-archive-numbers.modules]
 MachoNameInsert = ["entry_is", "settle_is", "insert_is"]
 MachoNameNumbers = ["contract", "step_is", "number_all_is", "find_is", "fits_find", "threads_is"]
+MachoNameThreads = ["test_is", "passes_are"]
 MachoNameWorld = ["names_are", "definers_are", "defines_are"]
 MachoNameDriver = ["driver_is", "driver_line"]
 
