@@ -317,7 +317,7 @@ roots = ["crate::join"]
 opaque = ["crate::serial_with"]
 parallel = true
 cases = "PhaseJoinCases"
-modules = { PhaseJoin = ["same_results"] }
+modules = { PhaseJoin = ["same_results"], PhaseJoinCases = [], PhaseJoinExample = ["alone"] }
 
 [llvm-lto-types]
 roots = ["crate::index_only::IndexOnly::request", "crate::index_only::IndexOnly::list", "crate::index_only::IndexOnly::enabled"]
@@ -369,7 +369,7 @@ include = ["bald_binary_read::_", "bald_elf_hash::_", "bald_layout_types::_", "b
 uses = ["elf-hash"]
 labels = true
 cases = "DynMetaCases"
-modules = { Straight = [], LoopRounds = [], PartialLoop = [], StubBytes = [], LeFields = [], GnuTable = ["filled"], RelrOctets = [], SectionStart = ["placed"], NameText = [], HashNames = ["named"], SysvTable = ["written"], SysvNames = ["asked"], VersionTables = ["symbols_written", "needs_sized", "needs_written", "definitions_sized", "definitions_written"], ClaimedHashes = ["gnu_right", "sysv_right"] }
+modules = { Straight = [], LoopRounds = [], PartialLoop = [], StubBytes = [], LeFields = [], GnuTable = ["filled"], RelrOctets = [], SectionStart = ["placed"], NameText = [], HashNames = ["named"], SysvTable = ["written"], SysvNames = ["asked"], VersionTables = ["symbols_written", "needs_sized", "needs_written", "definitions_sized", "definitions_written"], ClaimedHashes = ["gnu_right", "sysv_right"], LoaderText = [], ClaimedHashesExample = ["definitions_take", "gnu_found", "sysv_found"] }
 
 [output-dyn-meta.models]
 "anyhow.Error" = "Unit"
@@ -459,7 +459,7 @@ modules = { Straight = [], KeptInputs = ["boundaries_follow_the_kept_inputs", "o
 roots = ["crate::section_spans", "crate::stage_copy", "crate::add_counts", "crate::chunk_start", "crate::file_starts", "crate::scatter_file"]
 include = ["bald_address_domains::FileOffset", "bald_address_domains::_::get", "bald_address_domains::_::cmp", "bald_address_domains::_::partial_cmp", "bald_address_domains::_::eq", "bald_layout_merge_types::_", "bald_output_apply_types::_", "bald_input_types::SectionId", "bald_input_types::_::from_usize_unchecked"]
 cases = "JobScheduleCases"
-modules = { Straight = [], JobCounts = ["counts_add", "chunk_begins", "file_begins"], JobSlots = ["staged", "scattered"], SectionSpans = ["spans_follow_file_offsets"], JobSchedule = ["schedule_is_the_serial_order"] }
+modules = { Straight = [], JobCounts = ["counts_add", "chunk_begins", "file_begins"], JobSlots = ["staged", "scattered"], SectionSpans = ["spans_follow_file_offsets"], JobSchedule = ["schedule_is_the_serial_order"], JobScheduleCases = [], JobScheduleExample = ["scheduled"] }
 
 [input-selection]
 roots = ["crate::find", "crate::directory", "crate::sysroot_marker", "crate::find_script_input", "crate::find_from_here", "crate::script_directory", "crate::x86_64_dirs", "crate::wasm::_::start_lib", "crate::wasm::_::end_lib", "crate::wasm::_::lazy", "crate::wasm::_::static_only", "crate::wasm::_::rejected_option", "crate::wasm::_::finish", "crate::wasm::operand"]
@@ -514,7 +514,7 @@ opaque = ["crate::put_narrow", "crate::shdr_bytes", "crate::dynamic_links", "cra
 # What a dynamic section links to. The loader does not read it.
 functions = ["dynamic_links", "relations"]
 cases = "SectionHeaderCases"
-modules = { Straight = [], FileParts = [], SectionNames = ["names"], SectionRows = ["table"], SectionBytes = ["wrote"], SectionPlan = ["planned", "sized"] }
+modules = { Straight = [], FileParts = [], SectionNames = ["names"], SectionRows = ["table"], SectionBytes = ["wrote"], SectionPlan = ["planned", "sized"], SectionHeaderCases = [], SectionBytesExample = ["named", "written"] }
 
 [input-name]
 roots = ["crate::c_str_hash2"]
@@ -799,7 +799,7 @@ opaque = ["crate::dynsym::insert_all"]
 labels = true
 arbitrary = true
 cases = "SymbolNamesCases"
-modules = { Straight = [], LoopRounds = [], PartialLoop = [], NameText = [], SymbolNames = ["added", "split", "symbols_named", "readable"], LookupNames = ["numbered", "joined", "inserted_names"], SymbolOrder = ["grouped", "sequence", "covered"], ParallelNames = ["run_filled", "cut", "places", "base", "many_named"], SpelledNames = [], SpelledSymbols = ["few", "many"], NamesWitness = ["two_named"] }
+modules = { Straight = [], LoopRounds = [], PartialLoop = [], NameText = [], SymbolNames = ["added", "split", "symbols_named", "readable"], LookupNames = ["numbered", "joined", "inserted_names"], SymbolOrder = ["grouped", "sequence", "covered"], ParallelNames = ["run_filled", "cut", "places", "base", "many_named"], SpelledNames = [], SpelledSymbols = ["few", "many"], NamesWitness = ["two_named"], NamesExample = ["short", "each", "parallel", "groups", "ordered"] }
 
 [layout-dyn-info.models]
 "alloc.rcs.arc.Arc" = "T"
@@ -1722,7 +1722,7 @@ types = [
 ]
 functions = ["bald_input_types.ObjectFile.relas_for", "bald_input_facts.symbol_features.SymbolFeatures.tls_symbols", "bald_input_origin.Origin.source", "bald_input_types.ObjectFile.section_name", "bald_reloc.base_relative_site", "bald_layout_dyn_scan_noload.names_resolver", "bald_layout_script_flags.input_relocations_discarded"]
 cases = "SiteCases"
-modules = { Straight = [], AllPaths = [], LoopRounds = [], DroppedSites = ["kept", "leaves"], DroppedTargets = ["excluded"], LocalTargets = ["local_targets"], ThreadTargets = ["thread_targets"], ThreadMarks = ["marks", "skipped"], SilentSites = ["silent_sites"], SiteReturns = ["kept_returns"], SiteExample = [], SiteWitness = ["locals_hold", "excluded_hold", "threads_leave"] }
+modules = { Straight = [], AllPaths = [], LoopRounds = [], DroppedSites = ["kept", "leaves"], DroppedTargets = ["excluded"], LocalTargets = ["local_targets"], ThreadTargets = ["thread_targets"], ThreadMarks = ["marks", "skipped"], SilentSites = ["silent_sites"], SiteReturns = ["kept_returns"], SiteExample = [], SiteWitness = ["locals_hold", "excluded_hold", "threads_leave"], ThreadSitesExample = ["left", "spared"] }
 
 [layout-dyn-inputs.models]
 "core.iter.adapters.enumerate.Enumerate.Insts.CoreIterTraitsIteratorIteratorPairUsizeClause0_Item.fold" = "fun i acc f => core.iter.traits.iterator.Iterator.fold.default (core.iter.traits.iterator.IteratorEnumerate traitsiteratorIteratorInst) opsfunctionFnMutFoldPairAccPairUsizeClause0_ItemAccInst i acc f"

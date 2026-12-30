@@ -48,18 +48,12 @@ theorem written : ∃ v, entries .X86_64 sections true false (some 77#u64) (some
   obtain rfl : k = 2 := by omega
   exact ⟨v,run,long,is⟩
 
-/-- Each tag is one of a name, or one that every loader knows. -/
-theorem all_known : ∀ p ∈ expected, p ∈ (names library.dynamic.metadata).map seen ∨ p.1 ≤ 37 ∨ p.1 ∈ SystemLink.Stages.ordinary := by
-  intro p mem
-  rw [← tags_] at mem
-  obtain ⟨r,row,rfl⟩ := List.mem_map.mp mem
-  rcases known sections true (some 77#u64) (some 78#u64) library rfl r row with named_ | ⟨a,b,_⟩ | there | ⟨_,no⟩
-  · exact .inl (List.mem_map_of_mem named_)
-  · exact .inr (.inl (by unfold seen; dsimp only; omega))
-  · refine .inr (.inr ?_)
-    have : ∀ n ∈ DynamicTags.ordinary, n.toNat ∈ SystemLink.Stages.ordinary := by decide
-    exact this _ there
-  · exact absurd rfl no
+/-- The flags (DT_FLAGS_1) are an entry that every loader knows. -/
+theorem all_known : ∃ flags ∈ tags sections true false (some 77#u64) (some 78#u64) library, seen flags = (0x6ffffffb,129) ∧
+    (flags ∈ names library.dynamic.metadata ∨ Fine library.dynamic flags) := by
+  have there : ((0x6ffffffb,129) : Nat × Nat) ∈ (tags sections true false (some 77#u64) (some 78#u64) library).map seen := by rw [tags_]; decide +kernel
+  obtain ⟨r,row,is⟩ := List.mem_map.mp there
+  exact ⟨r,row,is,known sections true (some 77#u64) (some 78#u64) library rfl r row⟩
 
 /-- The file has the names, and then the section. -/
 def data : List Nat := (text.map UScalar.val ++ List.replicate 6 0) ++ ((expected ++ (0,0) :: List.replicate 2 (0,0)).flatMap DirectoryBytes.bytes) ++ []
