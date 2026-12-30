@@ -750,12 +750,14 @@ theorem Command.ordered {xs : List Object} (c : Command a start us reg xs place)
           | true => exact (no (.inr hb)).elim
         cases base.single e (by cases h : ProviderPick.several n with | false => rfl | true => exact (no (.inl h)).elim) flag ⟨y,hj,x,row,hit.1⟩ ⟨g,hr,w,rw_,key⟩
         exact Option.some.inj (hj.symm.trans hr)
-  refine ⟨c.distinct,c.named,c.placed,c.early,?_,?_⟩
-  · intro p mp d ask hard open_ y z offer
-    obtain ⟨out,pz,po,which,_⟩ := picks mp ask hard open_ z offer
+  have open_ {p} (mp : p ∈ reg ++ xs) {d} (ask : d ∈ demands .gnu [p]) (hard : d.ref.weak = false) (late : ¬LinkResolve.Early (wide a start reg us place) d) :
+      ¬Served reg d := fun served => late (c.early p mp d ask hard served)
+  refine ⟨c.distinct,c.named,c.placed,?_,?_⟩
+  · intro p mp d ask hard late y z offer
+    obtain ⟨out,pz,po,which,_⟩ := picks mp ask hard (open_ mp ask hard late) z offer
     exact ⟨pz,po,which.imp id fun h => .inr ⟨out,h⟩⟩
-  · intro p mp d ask hard open_ _ one y z offer
-    exact (picks mp ask hard open_ z offer).2.2.2.2 one
+  · intro p mp d ask hard late _ one y z offer
+    exact (picks mp ask hard (open_ mp ask hard late) z offer).2.2.2.2 one
 
 /-- A drain that reports no contested name loads the members that the
 reference linker loads as it goes through the archives and groups of the

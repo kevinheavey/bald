@@ -128,7 +128,7 @@ theorem Noted.round (w : Inputs members lists m raise a us place) (seat : Placin
     ∃ live l notes u time, Now a us start reg place t' s' live l ∧ Noted K a us place pl start reg s'.chosen.group_passes live l notes u time := by
   have after := quiet.step before round
   obtain ⟨w0,v,k,i,pop⟩ := round_pops round
-  obtain ⟨live',l',now',_,went,_⟩ := round_local w seat now round pop (n.idle w seat e tracks now pop).1 (quiet.turns before pop) (quiet.size after) (quiet.onward after)
+  obtain ⟨live',l',now',_,went,_⟩ := round_local w seat now round pop (n.idle w seat e tracks now pop).1 (quiet.turns before pop) (fun p z d hd => e.whole.early p (.inr z) d hd) (quiet.size after) (quiet.onward after)
   refine ⟨live',l',?_⟩
   obtain ⟨x0,q0,mx0,ev,ek,ei,first0⟩ := popped seat now pop
   have here := (now.each _ mx0).here
@@ -191,8 +191,9 @@ theorem Noted.begins (e : Laid a us place pl start reg)
       exact ((settled k mk).elim open_ fun no => no y ly py).elim
     · simp only [Flag.Asked,rooted,ite_eq_right mk] at h
       cases h.1
-  · obtain ⟨p,mp,d,h1,h2,open_,⟨z,lz,off⟩,_,rfl⟩ := seeds.only _ mf
+  · obtain ⟨p,mp,d,h1,h2,late,⟨z,lz,off⟩,_,rfl⟩ := seeds.only _ mf
     have hd : d ∈ hard p := List.mem_filter.mpr ⟨h1,by simpa using h2⟩
+    have open_ : ¬Served reg d := fun h => late (e.whole.early p (.inl mp) d hd h)
     have flat := e.whole.plain p (.inl mp) d hd
     rcases r.mp yes mp with h | ⟨_,_,h,_⟩
     · exact (e.whole.quiet p h d hd (fun h => open_ ((served flat).mpr h)) _ ⟨z,lz,(offers flat).mp off,rfl⟩).elim
@@ -200,9 +201,10 @@ theorem Noted.begins (e : Laid a us place pl start reg)
   · obtain ⟨h1,h2⟩ := hard_ hd
     have flat := e.whole.plain p (.inl mp) d hd
     obtain ⟨_,y,ly,py,_⟩ := some_
-    exact seeds.all p mp d h1 h2 (fun h => open_ ((served flat).mp h)) ⟨y,ly,(offers flat).mpr py⟩ (.inr up)
-  · obtain ⟨p,mp,d,h1,h2,open_,⟨y,ly,off⟩,up,rfl⟩ := seeds.only _ mf
+    exact seeds.all p mp d h1 h2 (fun ⟨g,m,h,_⟩ => open_ ((served flat).mp ⟨g,m,h⟩)) (fun ⟨g,m,_,h⟩ => open_ ((served flat).mp ⟨g,m,h⟩)) ⟨y,ly,(offers flat).mpr py⟩ (.inr up)
+  · obtain ⟨p,mp,d,h1,h2,late,⟨y,ly,off⟩,up,rfl⟩ := seeds.only _ mf
     have hd : d ∈ hard p := List.mem_filter.mpr ⟨h1,by simpa using h2⟩
+    have open_ : ¬Served reg d := fun h => late (e.whole.early p (.inl mp) d hd h)
     have flat := e.whole.plain p (.inl mp) d hd
     obtain ⟨b1,b2,_⟩ := sooner e.whole (.inl ⟨mp,no⟩) hd (fun h => open_ ((served flat).mpr h)) ly ((offers flat).mp off)
     exact ⟨hd,rfl,b1,b2,up.resolve_left no⟩
@@ -229,7 +231,8 @@ theorem group_loads (w : Inputs members lists m raise a us place) (seat : Placin
   have e := laid w seat command
   obtain ⟨l,now,seeds⟩ := ScanStart.starts (command [] (by simp)) w seat at_ none_ clean hg hw visits slots each cover empty fresh (quiet.size before) first_ last_ visit
   have n := Noted.begins e seeds settled notes
-  obtain ⟨ys,done_,lazy_,replay⟩ := rounds_exact w seat (calm_of w seat command tracks quiet) run end_ now ⟨before,_,_,_,_,_,now,n⟩
+  obtain ⟨ys,done_,lazy_,replay⟩ := rounds_exact w seat (fun p z d hd served => (command [p] (by simpa using z)).early p (by simp) d (List.mem_filter.mp hd).1 (by simpa using (List.mem_filter.mp hd).2) served)
+    (calm_of w seat command tracks quiet) run end_ now ⟨before,_,_,_,_,_,now,n⟩
   have right := (command ys lazy_).ordered w.seated w.base lazy_
   exact ⟨ys,done_,replay.exact right seeds reference⟩
 #print axioms calm_of

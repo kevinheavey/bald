@@ -69,6 +69,14 @@ theorem whole {M : Type} {members : core.ops.function.Fn M Std.Usize (Option Mem
     have flat := (command [] (by simp)).plain p (.inl (((command [] (by simp)).named p).mpr (.inl mp))) d h1
     exact (command [] (by simp)).quiet p mp d h1 (by simpa using h2) (fun s => open_ ((served flat).mp s)) y ly ((offers flat).mpr py)
   apart := seat.apart
+  early o h d hd served := by
+    obtain ⟨h1, h2⟩ := List.mem_filter.mp hd
+    exact (command (if o ∈ reg then [] else [o]) (by
+      split
+      · simp
+      · intro y my
+        cases List.mem_singleton.mp my
+        exact h.resolve_left ‹_›)).early o (by split <;> simp [*]) d h1 (by simpa using h2) served
 
 theorem first_code {o : ScanOrder} {i : Nat} (h : i < o.rank.val.length) (same : o.start.val.length = o.rank.val.length) :
     ∃ v : Visit, To o v i ∧ v.pass.val = 0 ∧ ScanQueue.code v 0 = firstVisit o i := by

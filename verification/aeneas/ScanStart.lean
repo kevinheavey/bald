@@ -245,7 +245,8 @@ theorem starts (c : Command a start us reg xs place) (w : Inputs members lists m
     · have := added.short
       rw [List.length_map] at this
       exact Nat.le_trans this (Nat.le_of_eq len)
-  · intro p mp d ask hard open_ ⟨y,zy,offer⟩ near
+  · intro p mp d ask hard late _ ⟨y,zy,offer⟩ near
+    have open_ : ¬Served reg d := fun served => late (c.early p (by simp [(show p ∈ reg from mp)]) d ask hard served)
     have known : a.entry d.ref.key ≠ none := fun e => by
       obtain ⟨j,hj⟩ := (w.seated.members y).mp zy
       obtain ⟨x,row,hit⟩ := offer.answers
@@ -261,7 +262,7 @@ theorem starts (c : Command a start us reg xs place) (w : Inputs members lists m
     obtain ⟨_,s⟩ := seed p mp
     obtain ⟨st,_,up⟩ := made s
     obtain ⟨x,row,key⟩ := offers s
-    exact ⟨_,s.user,_,s.ask,s.hard,s.open_,⟨_,lazy_ st,.inl (by decide),x,row,⟨key,.inl st.plain⟩,.inl st.plain⟩,.inr up,rfl⟩
+    exact ⟨_,s.user,_,s.ask,s.hard,fun ⟨g,m,has,_⟩ => s.open_ ⟨g,m,has⟩,⟨_,lazy_ st,.inl (by decide),x,row,⟨key,.inl st.plain⟩,.inl st.plain⟩,.inr up,rfl⟩
 
 /-- **Bald's scan loads the members that the reference linker loads, in the same order.** The queue holds the open references of the
 named files (`Seed`), and the loop ends when nothing waits. -/
@@ -282,7 +283,8 @@ theorem scan_loads (w : Inputs members lists m raise a us place) (seat : Placing
     {linked : List Object} (reference : Links start us linked) :
     ∃ ys, At a t' (reg ++ ys) s'.flags ∧ (∀ o, o ∈ linked ↔ o ∈ reg ++ ys) ∧ open Classical in linked.filter (· ∉ reg) = ys := by
   obtain ⟨l,now,seeds⟩ := starts (command [] (by simp)) w seat at_ none_ clean hg hw visits slots each cover empty fresh (calm.size before) first_ last_ visit
-  obtain ⟨ys,done_,lazy_,replay⟩ := rounds_exact w seat calm run end_ now before
+  obtain ⟨ys,done_,lazy_,replay⟩ := rounds_exact w seat (fun p z d hd served => (command [p] (by simpa using z)).early p (by simp) d (List.mem_filter.mp hd).1 (by simpa using (List.mem_filter.mp hd).2) served)
+    calm run end_ now before
   have right := (command ys lazy_).ordered w.seated w.base lazy_
   exact ⟨ys,done_,replay.exact right seeds reference⟩
 /-- **What `settle_in_scan_order` does.** It starts with an empty queue of turns, calls `wait_for_first_visits`, and makes rounds until

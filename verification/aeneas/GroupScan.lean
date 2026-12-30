@@ -22,6 +22,8 @@ structure Whole (t : Table) : Prop where
   /-- No open reference comes from before the command. -/
   quiet : ∀ p ∈ t.start, ∀ d ∈ hard p, ¬Gone t.reg d.ref.key → ∀ x, ¬Gives t d.ref.key x
   apart : ∀ o, Lazy t.units o → o ∉ t.reg
+  /-- If a named file has a name that is asked for, one has it before all archives. -/
+  early : ∀ o, o ∈ t.reg ∨ Lazy t.units o → ∀ d ∈ hard o, Served t.reg d → LinkResolve.Early t d
 
 theorem served {live : List Object} {d : Demand} (plain : d.upgrade = false) : Served live d ↔ Gone live d.ref.key :=
   ⟨fun ⟨y, my, x, mx, a⟩ => ⟨y, my, x, mx, a.1⟩, fun ⟨y, my, x, mx, e⟩ => ⟨y, my, x, mx, e, .inl plain⟩⟩
@@ -49,7 +51,7 @@ theorem sooner (w : Whole t) {p : Object} (mp : (p ∈ t.reg ∧ p ∉ t.start) 
     rcases mp with h | h
     · exact ⟨[], by simp, by simp [h.1]⟩
     · exact ⟨[p], by simpa using h, by simp⟩
-  obtain ⟨a, b, c⟩ := (w.right ys all).sooner p mem d hd1 weak (fun s => open_ ((served flat).mp s)) y ly ((offers flat).mpr py)
+  obtain ⟨a, b, c⟩ := (w.right ys all).sooner p mem d hd1 weak (fun ⟨g, m, has, _⟩ => open_ ((served flat).mp ⟨g, m, has⟩)) y ly ((offers flat).mpr py)
   exact ⟨a, (offers flat).mp b, c.imp_right fun h => (h.resolve_left fun h => out h.1).2⟩
 
 /-- The provider that Bald and GNU ld choose for an open reference is the first that the scan reaches. -/
@@ -190,28 +192,37 @@ theorem Good.files (w : Whole t) (ps : List (Object × List (Nat × Event))) : �
       · exact ⟨q, by simp [mq], h⟩
 
 /-- What a member adds to the queue when it is loaded at `now`. -/
-theorem then_queued {live : List Object} {o : Object} : ∀ {ds : List Demand} {more : List Item}, ThenAll t live now o ds more →
+theorem then_queued {live : List Object} {o : Object} (kept : ∀ o ∈ t.reg, o ∈ live) : ∀ {ds : List Demand} {more : List Item}, (∀ d ∈ ds, Served t.reg d → LinkResolve.Early t d) →
+    ThenAll t live now o ds more →
     (∀ e ∈ more, e.wait.user = o ∧ e.wait.demand ∈ ds ∧ ¬Served live e.wait.demand ∧ (∃ y, Lazy t.units y ∧ Offers .gnu e.wait.demand y) ∧
       (t.place o).unit ≤ (t.place (t.pick o e.wait.demand)).unit ∧ e.due = now.next (t.size (t.place (t.pick o e.wait.demand)).unit) (t.place (t.pick o e.wait.demand))) ∧
       ∀ d ∈ ds, ¬Served live d → (∃ y, Lazy t.units y ∧ Offers .gnu d y) →
         ⟨⟨o, d, t.pick o d⟩, now.next (t.size (t.place (t.pick o d)).unit) (t.place (t.pick o d))⟩ ∈ more := by
-  intro ds more h
+  intro ds more early h
   induction h with
   | nil => simp
   | @cons d ds ws more one _ ih =>
+    have ih := ih fun d m => early d (List.mem_cons_of_mem _ m)
     refine ⟨fun e me => ?_, fun d' md open_ some_ => ?_⟩
     · rcases List.mem_append.mp me with me | me
       · cases one with
         | absent _ => cases me
         | defined _ => cases me
-        | queued a b c => cases List.mem_singleton.mp me; exact ⟨rfl, by simp, a, b, c, rfl⟩
+        | early _ => cases me
+        | hidden _ _ => cases me
+        | queued a late b c =>
+          cases List.mem_singleton.mp me
+          refine ⟨rfl, by simp, fun ⟨y, my, has⟩ => ?_, b, c, rfl⟩
+          exact a ⟨y, my, fun m => (late (early d (by simp) ⟨y, m, has⟩)).elim, has⟩
       · obtain ⟨a, b, c⟩ := ih.1 e me; exact ⟨a, List.mem_cons_of_mem _ b, c⟩
     · rcases List.mem_cons.mp md with rfl | md
       · refine List.mem_append_left _ ?_
         cases one with
         | absent h => obtain ⟨y, ly, off⟩ := some_; exact (h y ly off).elim
-        | defined h => exact (open_ h).elim
-        | queued _ _ _ => simp
+        | defined h => obtain ⟨y, my, _, has⟩ := h; exact (open_ ⟨y, my, has⟩).elim
+        | early h => obtain ⟨y, my, has, _⟩ := h; exact (open_ ⟨y, kept y my, has⟩).elim
+        | hidden _ h => obtain ⟨y, my, _, has⟩ := h; exact (open_ ⟨y, kept y my, has⟩).elim
+        | queued _ _ _ _ => simp
       · exact List.mem_append_right _ (ih.2 d' md open_ some_)
 
 /-- **The notes stay right when member `o` is loaded** in a pass that is made, and its open references wait. -/
@@ -219,7 +230,7 @@ theorem Good.load (w : Whole t) (g : Good t read now live its s) {o : Object} (l
     {es : List (Nat × Event)} (notes : Notes_ t now (live ++ [o]) o es) {idle new more : List Item} (then_ : ThenAll t (live ++ [o]) now o (hard o) more) (perm : more.Perm (idle ++ new))
     (loaded : ∀ e ∈ idle, e.wait.provider ∈ live ++ [o]) :
     Good t read now (live ++ [o]) (new ++ its) (es.foldl (Notes.event t.size now) s) := by
-  obtain ⟨mine, queued⟩ := then_queued then_
+  obtain ⟨mine, queued⟩ := then_queued (fun o m => List.mem_append_left _ (g.kept o m)) (w.early o (.inr lazy_)) then_
   have more_ {k} (h : Gone live k) : Gone (live ++ [o]) k := h.imp fun _ h => ⟨List.mem_append_left _ h.1, h.2⟩
   have here : o ∈ live ++ [o] := by simp
   have open_ {k} (h : ¬Gone (live ++ [o]) k) : ¬Gone t.reg k := fun ⟨y, my, py⟩ => h ⟨y, List.mem_append_left _ (g.kept y my), py⟩

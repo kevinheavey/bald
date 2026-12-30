@@ -15,13 +15,12 @@ grouped and read_first), members/src/lib.rs (clearing the resolved slot)
 and symbols/src/lib.rs (the group_shadow check before from_member).
 
 The scan proof in verification/aeneas still requires DrainRun.At and
-Command.early, an empty group_shadows map and complete strong rows.
-Cell.raise covers the ordinary positive-byte invariant across a write.
-served_at dates that invariant for a single visit. look_eq compares a
-filtered sweep with the unfiltered reference. restore gives the ThenAll
-premise used in ScanReplay.load_step for omitted rows. early_queue works
-at the read prefix, so it cannot be applied as an all-files queue rule.
-Threading these two views through Rounds remains open. -/
+Command.early, an empty group_shadows map and complete strong rows. The
+replay itself (LinkResolveReplay) no longer does: a named file counts there
+once it is read. Cell.raise covers the ordinary positive-byte invariant
+across a write. served_at dates that invariant for a single visit. look_eq
+compares a filtered sweep with the unfiltered reference. hidden and grouped
+say that the replay leaves out the rows that Bald omits. Threading these two views through Rounds remains open. -/
 namespace LinkResolve.Shadows
 
 /-- A seed for one interned name. An ordinary early library writes the shared
@@ -292,7 +291,7 @@ theorem early_queue {t : Table} {seen : List Object} {d : Demand} {ss : List See
     (plain : d.upgrade = false) (hard : d.ref.weak = false)
     (later : ∀ s ∈ ss, side s → ¬v.seen (t.place s.file))
     (now : Due) (y : Object) (lazy : Lazy t.units y) (offer : Offers .gnu d y)
-    (picked : t.pick d.owner d = y) (forward : (t.place d.owner).unit ≤ (t.place y).unit) :
+    (late : ¬Early t d) (picked : t.pick d.owner d = y) (forward : (t.place d.owner).unit ≤ (t.place y).unit) :
     Eligible .gnu seen (d,y) ∧ Then t seen now d.owner d
       [⟨⟨d.owner,d,y⟩,now.next (t.size (t.place y).unit) (t.place y)⟩] := by
   have open_ : ¬Served seen d := by
@@ -302,7 +301,7 @@ theorem early_queue {t : Table} {seen : List Object} {d : Demand} {ss : List See
     exact later s m yes h
   refine ⟨⟨hard,open_,offer⟩,?_⟩
   subst y
-  exact .queued open_ ⟨_,lazy,offer⟩ forward
+  exact .queued (fun ⟨o,m,_,has⟩ => open_ ⟨o,m,has⟩) late ⟨_,lazy,offer⟩ forward
 
 #print axioms served_at
 #print axioms early_queue
@@ -403,36 +402,68 @@ theorem look_eq {b : Shelf} (archive : b.required = false) (pass : Bool)
     exact ⟨plain,g,h,fun y my => why y (List.mem_filter.mp my).1⟩
   exact ⟨r.sources,fun y my => r.here y (List.mem_filter.mp my).1,r.named⟩
 
-/-- Restore missing rows to the actual ThenAll premise of Replay.load
-(ScanReplay in the tracked_loads chain). The queue is unchanged. A
-suppression cannot be justified by a pending or discarded library. -/
-theorem restore {t : Table} {now : Due} {o : Object} {ds : List Demand} {more : List Item}
-    (c : Cut place seeds v drop pool)
-    (cells : ∀ d ∈ ds, ∃ r b, Cell live d.ref.key r b (seeds d.ref.key))
-    (rows : ThenAll t live now o (ds.filter fun d => !drop d) more) :
-    ThenAll t live now o ds more := by
-  induction ds generalizing more with
-  | nil => exact rows
-  | cons d ds ih =>
-    have tail {xs : List Item} := ih (more := xs) (fun e m => cells e (List.mem_cons_of_mem _ m))
-    cases h : drop d with
-    | false =>
-      simp only [List.filter_cons,h,Bool.not_false,↓reduceIte] at rows
-      cases rows with
-      | cons head rest => exact .cons head (tail rest)
-    | true =>
-      simp only [List.filter_cons,h,Bool.not_true,Bool.false_eq_true,↓reduceIte] at rows
-      obtain ⟨plain,g,first_,_⟩ := c.reason d h
-      obtain ⟨s,m,st,_⟩ := (first_spec first_).1
-      obtain ⟨r,b,cell⟩ := cells d (by simp)
-      have done := (served cell plain).mpr (.inr (List.any_eq_true.mpr ⟨s,m,by simp [side,st]⟩))
-      exact ThenAll.cons (.defined done) (tail rows)
+/-- What `read_first` promises: the named file `g` is read before the turn of the provider `y`, for a member `p` that is loaded at `now`. -/
+theorem readFirst_here {t : Table} {now : Due} {g p y : Object} (loaded : now.At (t.size (t.place p).unit) (t.place p))
+    (small : (t.place y).shelf < t.size (t.place y).unit) (own : (t.place g).unit = (t.place y).unit → (t.place g).shelf < t.size (t.place y).unit)
+    (up : (t.place p).unit ≤ (t.place y).unit)
+    (apart : (t.place g).unit = (t.place y).unit → (t.place g).shelf ≠ (t.place y).shelf)
+    (h : readFirst (t.place g) (t.place p) (t.place y)) : Here t (now.next (t.size (t.place y).unit) (t.place y)) g := by
+  obtain ⟨u,v,_⟩ := loaded
+  refine .inr ?_
+  generalize t.place g = g at *
+  generalize t.place p = p at *
+  generalize t.place y = y at *
+  have low := Nat.mod_le now.visit (t.size p.unit)
+  by_cases same : y.unit = now.unit
+  · rw [same,u] at small own
+    have reach := (Due.next_at (x := y) (now := now) small (Nat.le_of_eq same.symm)).1
+    have later : now.visit ≤ (now.next (t.size p.unit) y).visit := by
+      unfold Due.next; rw [ite_eq_left same]; split <;> simp
+    rw [show t.size y.unit = t.size p.unit by rw [same,u]]
+    generalize now.next (t.size p.unit) y = due at *
+    obtain ⟨r1,r2,_⟩ := reach
+    have low' := Nat.mod_le due.visit (t.size p.unit)
+    -- If the visits go around before they reach the provider, every file of the group is read.
+    by_cases around : due.visit < t.size p.unit
+    · rw [Nat.mod_eq_of_lt around] at r2
+      simp only [readFirst,Sooner,Place.group,Place.Lt] at h
+      split at h <;> split at h <;> (try split at h) <;> (try split at h) <;> omega
+    · by_cases here : g.unit = y.unit
+      · have := own (by omega)
+        omega
+      · simp only [readFirst,Sooner,Place.group,Place.Lt] at h
+        split at h <;> split at h <;> (try split at h) <;> (try split at h) <;> omega
+  · have e : now.next (t.size y.unit) y = ⟨y.unit,y.shelf,0,y.row⟩ := by unfold Due.next; exact ite_eq_right same
+    rw [e]
+    dsimp only
+    simp only [readFirst,Sooner,Place.group,Place.Lt] at h
+    split at h <;> split at h <;> (try split at h) <;> (try split at h) <;> omega
 
+/-- A reference that Bald leaves out for `read_first` is one that the replay leaves out. -/
+theorem hidden {t : Table} {now : Due} {live : List Object} {g p : Object} {d : Demand} (loaded : now.At (t.size (t.place p).unit) (t.place p))
+    (named : g ∈ t.reg) (has : ∃ x ∈ g.defs, Answers d x) (small : (t.place (t.pick p d)).shelf < t.size (t.place (t.pick p d)).unit)
+    (own : (t.place g).unit = (t.place (t.pick p d)).unit → (t.place g).shelf < t.size (t.place (t.pick p d)).unit)
+    (up : (t.place p).unit ≤ (t.place (t.pick p d)).unit)
+    (apart : (t.place g).unit = (t.place (t.pick p d)).unit → (t.place g).shelf ≠ (t.place (t.pick p d)).shelf)
+    (h : readFirst (t.place g) (t.place p) (t.place (t.pick p d))) : Then t live now p d [] :=
+  .hidden up ⟨g,named,fun _ => readFirst_here loaded small own up apart h,has⟩
+
+/-- The same for a file of the group that the scan has passed when it loads the member (`group_shadow`). -/
+theorem grouped {t : Table} {now : Due} {live : List Object} {g p : Object} {d : Demand} (kept : ∀ o ∈ t.reg, o ∈ live)
+    (named : g ∈ t.reg) (has : ∃ x ∈ g.defs, Answers d x)
+    (h : groupShadow (t.place g) (t.place p) ⟨now.unit,now.visit,0,0⟩) : Then t live now p d [] := by
+  refine .defined ⟨g,kept g named,fun _ => .inr ?_,has⟩
+  obtain ⟨_,_,before⟩ := h
+  unfold Due.Lt Place.time at before
+  dsimp only at before
+  omega
+
+#print axioms hidden
+#print axioms grouped
 #print axioms activation
 #print axioms first_spec
 #print axioms served
 #print axioms look_eq
-#print axioms restore
 
 /-- MemberResolver asks read_first about a single lazy.pick. Its class
 and place must be minimal among offers, including other archives. The
