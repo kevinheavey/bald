@@ -1,5 +1,6 @@
 import WasmPlaceLaid
 import WasmLinkBald
+import WasmLinkAsked
 
 /-! Stage `Numbers`, from what layout says of `Assigned`: different things have different numbers, and data is placed as `Placing` says.
 Nothing here mentions Rust. See clanker-docs/wasm-link-claim.md. -/
@@ -22,9 +23,8 @@ structure Memory where
   base : Nat → Option Nat
   rows : List (WasmPlace.Row Row)
 
-/-- **What layout owes for the stage.** -/
-structure Given (a : Assigned) (x : Selected) (l : Link) (k : Kept) (m : Memory) : Prop where
-  kept : ∀ t, k.things t ↔ (a.number x l t).isSome = true
+/-- What the numbers owe, whoever has one. -/
+structure Placed (a : Assigned) (x : Selected) (l : Link) (k : Kept) (m : Memory) : Prop where
   live : a.live = k.live
   items : ∀ kind, kind = .global ∨ kind = .table ∨ kind = .tag → ∀ r q n, a.item kind r = some n → a.item kind q = some n → r = q
   slots : ∀ t u n, a.slot t = some n → a.slot u = some n → t = u
@@ -46,6 +46,23 @@ structure Given (a : Assigned) (x : Selected) (l : Link) (k : Kept) (m : Memory)
   stack : ∀ top, a.stackTop = some top → l.options.stackSize ≤ top ∧ (top ≤ m.low ∨ m.high ≤ top-l.options.stackSize)
   table : ∀ o ∈ l.files, (importsOf o.module isTable).size ≠ 0 → o.symbols.all (·.kind != .table) = true → a.table = 0
   low : l.options.movable = false → (m.ks ≠ [] → 0 < m.low) ∧ ∀ t n, a.slot t = some n → 0 < n
+
+/-- **What layout owes for the stage.** Exactly what stays has a number. -/
+structure Given (a : Assigned) (x : Selected) (l : Link) (k : Kept) (m : Memory) : Prop extends Placed a x l k m where
+  kept : ∀ t, k.things t ↔ (a.number x l t).isSome = true
+
+/-- Numbers of other things can be left out. `Assigned.Covers.kept` gives `kept` for what is left. -/
+theorem Placed.only {a : Assigned} {x : Selected} {l : Link} {k : Kept} {m : Memory} (h : Placed a x l k m) : Placed (a.only x l k) x l k m := by
+  have some_of : ∀ {p : Prop} {d : Decidable p} {o : Option Nat} {n : Nat}, (if p then o else none) = some n → o = some n := by
+    intro p d o n e
+    split at e
+    · exact e
+    · cases e
+  exact { h with
+    slots := fun t u n ht hu => h.slots t u n (some_of ht) (some_of hu)
+    flag := fun n at_ => h.flag n (some_of at_)
+    string := fun f s p n info bytes fixups seg strings at_ => h.string f s p n info bytes fixups seg strings (some_of at_)
+    low := fun still => ⟨(h.low still).1, fun t n at_ => (h.low still).2 t n (some_of at_)⟩ }
 
 theorem piece_room (strings : Bool) (b : ByteArray) (p : Nat) (le : p ≤ b.size) : p+pieceSize strings b p ≤ b.size := by
   unfold pieceSize
@@ -209,6 +226,7 @@ theorem numbers (h : Given a x l k m) (fits : a.Fits x l im) (sel : x.Fits l) (n
       | _ => cases which
     marks := laid.marks named }
 
+#print axioms Placed.only
 #print axioms distinct
 #print axioms numbers
 end WasmNumbers

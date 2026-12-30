@@ -635,7 +635,7 @@ of them can come from the proof of one function of Bald:
 | `string`: a string is in its segment, or in the pool of that | `pools_ok`, and `piece_ok` in [MergeStringPieces](../verification/aeneas/MergeStringPieces.lean): the string is in the pool up to its zero |
 | `segment`: sizes and alignments are those of the file | The reader. Bald merges only strings without an alignment (`Object::mergeable`) |
 | `stack` | `stack_ok` |
-| `kept`, `live`: exactly what is kept has a number | `Lists.kept` has it for functions, globals, tables and tags, if their lists have what the walk marked. Left: that they do, data, addresses, imports and the linker's own names. Each list of kept items is made once and has an item once ([MarkEnd](../verification/aeneas/MarkEnd.lean), [RaggedOrder](../verification/aeneas/RaggedOrder.lean)) |
+| `kept`, `live`: exactly what is kept has a number | `Assigned.Covers.kept` in [WasmLinkAsked](../verification/WasmLinkAsked.lean), if the lists of functions, globals, tables and tags have what the walk marked, exactly the marked segments have an address, and whatever a field or export asks for has a number (`Covers`). Numbers that nothing asks for don't matter: `Placed.only` leaves them out. Left: `Covers`. Each list of kept items is made once and has an item once ([MarkEnd](../verification/aeneas/MarkEnd.lean), [RaggedOrder](../verification/aeneas/RaggedOrder.lean)) |
 | `table`, `low` | `old_ok` is about old objects without table symbols. `start_ok` in [WasmRoomStart](../verification/aeneas/WasmRoomStart.lean) says that data doesn't start at 0, unless a loader places it or nothing has an address. Left: `--table-base` |
 
 The names of places are apart from that: `Named`, which `edges_ok` gives.

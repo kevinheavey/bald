@@ -16,7 +16,7 @@ def file : WasmLink.ObjectFile := { (default : WasmLink.ObjectFile) with
   data := #[#[], #[]]
   module := { (default : WasmLink.Module) with data := #[⟨.active 0 default, words⟩, ⟨.active 0 default, letters⟩] } }
 
-def link : Link := { options := default, files := #[file], listed := [0], direct := [0], groups := {}, chosen := {} }
+def link : Link := { options := { (default : Options) with entry := none }, files := #[file], listed := [0], direct := [0], groups := {}, chosen := {} }
 
 def selected : Selected := ⟨id, fun _ => none, id, fun _ => none⟩
 
@@ -206,5 +206,65 @@ theorem no_name (n : String) : image.at (.made n) = none := by rw [at_]; simp
 theorem stage : Numbers link kept image := by
   refine numbers given stands fits ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> · intro n h; rw [no_name] at h; cases h
 
+/-! ## Only what stays -/
+
+/-- What a walk has marked: the function and both segments. -/
+def walked : Walked where
+  symbol _ := False
+  code r := r = (0, 0)
+  data r := r = (0, 0) ∨ r = (0, 1)
+  global _ := False
+  tag _ := False
+
+noncomputable def stays : Kept := (walked.marks selected link [0]).kept link fun _ => False
+
+theorem quiet (u : Thing) : ¬ (walked.marks selected link [0]).Asks link u := by
+  intro ask
+  cases ask with
+  | @field t f fixups _ _ _ _ _ fields mem _ _ =>
+    have none_ : fixups = [] := by
+      cases t with
+      | func f' i =>
+        obtain ⟨o, file_, h⟩ := Option.bind_eq_some_iff.mp fields
+        obtain ⟨_, rfl⟩ := no_file file_
+        have code : file.code = #[] := rfl
+        simp [defined?, file_, code] at h
+      | data f' s p =>
+        obtain ⟨y, seg, h⟩ := Option.bind_eq_some_iff.mp fields
+        cases h
+        obtain ⟨_, ⟨_, rfl⟩ | ⟨_, rfl⟩⟩ := segment _ _ seg <;> rfl
+      | _ => cases fields
+    rw [none_] at mem; cases mem
+  | @exported n _ _ _ _ required named =>
+    -- Memory is the only name that the module must have.
+    rw [show link.required = ["memory"] by decide +kernel] at required
+    cases List.mem_singleton.mp required
+    have none_ : ∀ kind, link.makes kind "memory" = false := by intro kind; cases kind <;> decide +kernel
+    have files_ : link.files = #[file] := rfl
+    have exports : file.module.exports = #[] := rfl
+    have chosen : link.chosen = {} := rfl
+    simp [Link.exported, files_, exports, chosen, none_] at named
+
+/-- **The second string isn't asked for, so it has no number. All that stays has one.** -/
+theorem asked (t : Thing) : stays.things t ↔ ((assigned.only selected link stays).number selected link t).isSome = true := by
+  have asks : ∀ {u}, ¬ (walked.marks selected link [0]).Asks link u := quiet _
+  have wants : ∀ {u}, ¬ (walked.marks selected link [0]).Wants link u := by rintro u (h | h | h) <;> exact asks h
+  have func : ∀ r, (assigned.item .func r).isSome = true ↔ r = (0, 0) := by intro r; simp [assigned]
+  refine Assigned.Covers.kept (made := fun _ => False) (globals := []) (tags := []) (globalBase := 0) (tagBase := 0)
+    { data := fun f s _ => ?_, there := fun f s h => ?_, string := fun f s p info bytes fixups seg strings h => ?_, made := fun n h => ?_,
+      outside := fun m n t h => (wants h.2).elim, slot := fun t h => (asks h.2).elim, command := fun t h => (asks h.2).elim }
+    { func, global := ⟨nofun, fun _ _ => rfl⟩, globals := fun r => ⟨nofun, nofun⟩, tag := ⟨nofun, fun _ _ => rfl⟩, tags := fun r => ⟨nofun, nofun⟩
+      table := fun r => ⟨nofun, fun ⟨_, h, _⟩ => h.elim⟩, tables := nofun, live := rfl } (fun _ _ _ _ h => h) t
+  · simp only [assigned, selected, walked, id]
+    split <;> simp_all
+  · rcases h with h | h <;> cases h <;> rfl
+  · obtain ⟨rfl, ⟨rfl, e⟩ | ⟨rfl, e⟩⟩ := segment f s seg <;> cases e
+    · cases strings
+    · obtain rfl := h.2.resolve_right wants; rfl
+  · rcases h.2 with h | h
+    · exact h.elim
+    · exact (wants h).elim
+
 #print axioms stage
+#print axioms asked
 end WasmNumbers.Example
