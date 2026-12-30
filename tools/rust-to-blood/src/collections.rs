@@ -264,7 +264,7 @@ impl<'tcx> Tr<'tcx> {
                 !args.type_at(0).is_ref() && self.has_hash(args.type_at(0), span)?
             }
             ty::Adt(_, args) if self.adt_is(t, "NonZero") => self.has_hash(args.type_at(0), span)?,
-            ty::Adt(..) if self.adt_is(t, "String") => true,
+            ty::Adt(..) if self.adt_is(t, "String") || self.adt_is(t, "Discriminant") => true,
             ty::Adt(..) if matches!(self.named(t), Some(Named::PathBuf | Named::OsString | Named::BString)) => true,
             ty::Adt(def, args) if def.did().is_local() => {
                 let name = self.ty(t, span)?;

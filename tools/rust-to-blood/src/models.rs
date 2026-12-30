@@ -1485,6 +1485,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     "PhantomData" => "()".into(),
                     "OsString" | "BString" => "[]".into(),
                     "FxBuildHasher" => "()".into(),
+                    "RandomState" if self.tr.is_foldhash(t) => "()".into(),
                     _ if crate::outside::outside_type(&self.tr.path(def.did())) == Some("rs.XxHash3") => {
                         "rs.XxHash3.new(0)".into()
                     }

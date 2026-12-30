@@ -823,7 +823,7 @@ impl<'tcx> Tr<'tcx> {
             "std::sync::Arc" | "std::rc::Rc" if self.is_shared_bytes(t) => "Vec<u8>".into(),
             "std::ffi::FromBytesUntilNulError" => "rs.FromBytesUntilNulError".into(),
             "std::array::TryFromSliceError" => "rs.TryFromSliceError".into(),
-            "std::time::Instant" | "std::time::Duration" => "u64".into(),
+            "std::time::Instant" | "std::time::Duration" | "std::mem::Discriminant" => "u64".into(),
             "std::borrow::Cow" => match args.types().next().unwrap() {
                 inner if inner.is_str() => "rs.CowStr".into(),
                 inner if self.named(inner) == Some(crate::paths::Named::Path) => "rs.Cow<rs.PathBuf>".into(),
@@ -1121,6 +1121,7 @@ impl<'tcx> Tr<'tcx> {
                     "std::marker::PhantomData" | "std::num::ParseIntError" => true,
                     "std::env::VarError" => two,
                     "std::time::SystemTime" | "std::time::Duration" | "std::time::Instant" => true,
+                    "std::mem::Discriminant" => two,
                     _ => false,
                 }
             }
