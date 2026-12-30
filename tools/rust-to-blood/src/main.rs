@@ -63,6 +63,7 @@ mod tr;
 mod turns;
 mod twins;
 mod utf16;
+mod writers;
 
 use rustc_attr_ir::AttributeKind;
 use rustc_driver::{Callbacks, Compilation};

@@ -26,7 +26,9 @@ pub enum Dropped<'tcx> {
 }
 
 /// `Result` and `Option` methods that hand on such a value, and the ones that take it.
-const HANDS_ON: [&str; 35] = [
+const HANDS_ON: [&str; 37] = [
+    "BufWriter::new",
+    "BufWriter::with_capacity",
     "Arc::new",
     "Arc::into_inner",
     "Arc::try_unwrap",
@@ -223,6 +225,7 @@ impl<'tcx> Tr<'tcx> {
                 path @ ("std::fs::File" | "tempfile::TempDir" | "tempfile::NamedTempFile") => {
                     Dropped::Fields(vec![(String::new(), How::Host(host_type(path).unwrap()))])
                 }
+                "std::io::BufWriter" => Dropped::Fields(vec![(String::new(), How::Host("rs.BufWriter"))]),
                 "std::marker::PhantomData" | "std::mem::ManuallyDrop" => Dropped::Never,
                 "std::sync::Arc" | "std::rc::Rc" if self.shared_of(t).is_some() => {
                     self.dropped_in(args.type_at(0), around)
@@ -261,7 +264,9 @@ impl Tr<'_> {
                     break;
                 }
             }
-            if let Some(mark) = [TEMPORARY, crate::guards::GUARD].into_iter().find(|m| seen.contains(*m)) {
+            if let Some(mark) =
+                [TEMPORARY, crate::writers::BUFFER, crate::guards::GUARD].into_iter().find(|m| seen.contains(*m))
+            {
                 self.errors.push((span, format!("{mark} that a caught panic would drop")));
                 let here = |f: &&crate::tr::FnOut| f.needs.contains("std.test.TrapChild") && f.calls.contains(mark);
                 let names: Vec<_> = self.fns.iter().filter(here).map(|f| f.name.clone()).collect();
@@ -653,6 +658,9 @@ impl<'tcx> Cx<'_, 'tcx> {
             self.drop_now(args[0])?;
             return Ok(Some("()".into()));
         }
+        if let Some(text) = self.writer_call(&name, args, output, span)? {
+            return Ok(Some(text));
+        }
         if file || named || directory {
             if name.starts_with("Deref") || name.starts_with("AsRef") {
                 if !directory && !named || !self.tr.is_unsized_name(output.peel_refs()) {
@@ -676,6 +684,10 @@ impl<'tcx> Cx<'_, 'tcx> {
                 ("metadata", 1) if file => {
                     let x = self.owner(args[0])?;
                     needs!(format!("rs.File.metadata({x})"), "std.sys.Fs")
+                }
+                ("try_clone", 1) if file => {
+                    let x = self.owner(args[0])?;
+                    needs!(format!("rs.File.try_clone({x})"), "std.os.Libc")
                 }
                 ("lock", 1) if file => {
                     let x = self.owner(args[0])?;

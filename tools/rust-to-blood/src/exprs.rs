@@ -289,6 +289,7 @@ fn written<'tcx>(
         if stores && text == "view str" && cx.tr.only_looked_at(def.to_def_id(), i) {
             // Blood would take it that a `view` gets into what the function was lent.
             text = "str".into();
+            cx.see_view(&format!("{shown} is no view"));
         }
         let given = stores && cx.tr.holds_view(t) || cx.tr.gives_back(t, sig.output());
         let mode = match mode {
