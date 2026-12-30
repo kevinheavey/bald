@@ -16,6 +16,21 @@ theorem branch {α : Type} {c : Prop} [Decidable c] {a b : Result α} {post : α
   · exact yes ‹_›
   · exact no ‹_›
 
+/-- The key of a name of eight bytes is those bytes. -/
+theorem whole_key (text : Slice Std.U8) (a : Std.Array Std.U8 8#usize) (same : a.val = text.val) : bald_pe_section_order.name_key text = ok (core.num.U64.from_be_bytes a) := by
+  have len : text.val.length = 8 := by rw [← same]; exact a.property
+  obtain ⟨k,run,is⟩ := Straight.result (p := fun k : Std.U64 => k = core.num.U64.from_be_bytes a) (m := bald_pe_section_order.name_key text) (by
+    unfold bald_pe_section_order.name_key
+    step*
+    congr 1
+    refine Std.Array.ext _ _ ?_
+    have copied : ∀ x : List Std.U8, x.length = 8 → (List.replicate 8 0#u8).setSlice! 0 x = x := by
+      intro x h
+      simp [List.setSlice!,h]
+    have cut : text.val.take 8 = text.val := List.take_of_length_le (by omega)
+    simp_all [List.replicate])
+  rw [run,is]
+
 private theorem use {α : Type} {m : Result α} {x : α} {post : α → Prop} (h : m = ok x) (all : Gives m post) : post x := all x h
 
 /-- What GNU's script moves elsewhere has the key of its name, or goes to a standard section. -/
@@ -159,10 +174,23 @@ theorem keyed_ok (n : Slice Std.U8) (comdat gnu lld mingw : Bool) : Gives (outpu
   unfold output_of
   refine Gives.step fun ⟨out,key⟩ h1 => ?_
   have first : bald_pe_section_order.name_key n = ok key ∨ bytes out.val ∈ standard := by
-    refine use (post := fun r : Slice Std.U8 × Std.U64 => bald_pe_section_order.name_key n = ok r.2 ∨ bytes r.1.val ∈ standard) h1 (branch (fun _ => mingw_ok n comdat) fun _ => Gives.step fun o h2 => ?_)
-    cases o with
-    | none => exact Gives.step fun s _ => Gives.step fun i h3 => Gives.ret (.inl h3)
-    | some p => exact Gives.ret (placed_ok n lld _ h2 p.1 p.2 rfl)
+    refine use (post := fun r : Slice Std.U8 × Std.U64 => bald_pe_section_order.name_key n = ok r.2 ∨ bytes r.1.val ∈ standard) h1 ?_
+    have other : ∀ o : Option (Slice Std.U8 × Std.U64), gnu_placement n lld = ok o → ∀ p, o = some p → bald_pe_section_order.name_key n = ok p.2 ∨ bytes p.1.val ∈ standard :=
+      fun o h p e => placed_ok n lld o h p.1 p.2 e
+    refine branch (fun eight => Gives.step fun s _ => Gives.step fun b _ => branch (fun _ => Gives.step fun s1 _ => Gives.step fun r hr => Gives.step fun a ha => Gives.step fun k hk => Gives.ret (.inl ?_)) fun _ => ?_) fun _ => ?_
+    · obtain rfl := ok_same hk
+      refine whole_key n a ?_
+      unfold core.array.TryFromArrayCopySlice.try_from at hr
+      split at hr
+      · obtain rfl := ok_same hr
+        obtain rfl := ok_same (show ok _ = ok a from ha)
+        exact Std.Array.from_val _ _
+      · rename_i no; exact absurd (by simpa using congrArg UScalar.val eight) no
+    all_goals
+      refine branch (fun _ => mingw_ok n comdat) fun _ => Gives.step fun o h2 => ?_
+      cases o with
+      | none => exact Gives.step fun s _ => Gives.step fun i h3 => Gives.ret (.inl h3)
+      | some p => exact Gives.ret (other _ h2 p rfl)
   refine branch (fun _ => Gives.step fun key1 h2 => Gives.ret ?_) fun _ => Gives.ret ?_
   · rcases first with own | std
     · rcases script_ok n out key key1 h2 with e | e | e | e

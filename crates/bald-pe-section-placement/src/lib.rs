@@ -116,13 +116,7 @@ pub fn place_with_roots<'a>(
                 guard_cf && aligned[object][section],
                 gnu_idata == Some(out),
                 ec_padded.as_ref().is_some_and(|padded| padded.contains_key(&input)),
-                if slotted[object] {
-                    Room::Slot
-                } else if incremental {
-                    Room::Cold
-                } else {
-                    Room::Exact
-                },
+                (slotted[object], incremental),
             )
         })
         .collect();
@@ -167,27 +161,17 @@ pub fn place_with_roots<'a>(
     Ok(plan)
 }
 
-/// How much room a section gets.
-#[derive(Clone, Copy)]
-enum Room {
-    /// What it has.
-    Exact,
-    /// More, to grow in an incremental relink of its object.
-    Slot,
-    /// What `/INCREMENTAL` gives a section of any other object.
-    Cold,
-}
-
 /// What a section asks for in its output section: `guarded` if Guard CF
 /// aligns it, `imports` if that is the one with GNU import tables, and
-/// `entry_thunk` if the offset of one goes ahead of it.
+/// `entry_thunk` if the offset of one goes ahead of it. An incremental link leaves
+/// room to grow, and most to a section of an object with slots.
 fn needs_of(
     object: &CoffObject<'_>,
     section: usize,
     guarded: bool,
     imports: bool,
     entry_thunk: bool,
-    room: Room,
+    (slotted, incremental): (bool, bool),
 ) -> Needs {
     let sh = &object.sections[section];
     let align = sh.contribution_alignment(guarded);
@@ -205,10 +189,12 @@ fn needs_of(
         if sh.characteristics & bald_coff_types::IMAGE_SCN_CNT_CODE != 0 { object.hotpatch_padding } else { 0 };
     let padding = hotpatch + if entry_thunk { bald_pe_arm64ec_thunks::OFFSET_SIZE as u32 } else { 0 };
     let uninitialized = sh.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0;
-    let reserved = match room {
-        Room::Slot => bald_pe_write_plan::incremental_slot(object, section),
-        Room::Cold => bald_pe_write_plan::cold_slot(object, section),
-        Room::Exact => u64::from(sh.contribution_size()),
+    let reserved = if slotted {
+        bald_pe_write_plan::incremental_slot(object, section)
+    } else if incremental {
+        bald_pe_write_plan::cold_slot(object, section)
+    } else {
+        u64::from(sh.contribution_size())
     };
     Needs {
         align: align.trailing_zeros() as u8,

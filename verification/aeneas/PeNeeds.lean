@@ -286,8 +286,9 @@ private theorem reserved_ok {object : bald_coff.CoffObject} {i : Std.Usize} {sh 
       exact cold_ok _ (under _) b b'
 
 /-- **A section gets what it asks for:** at least its size, and a multiple of its alignment, whatever else the link wants there. -/
-theorem needs_ok (object : bald_coff.CoffObject) (i : Std.Usize) (guarded imports thunk : Bool) (room : Room) : Gives (needs_of object i guarded imports thunk room) fun n =>
+theorem needs_ok (object : bald_coff.CoffObject) (i : Std.Usize) (guarded imports thunk : Bool) (room : Bool × Bool) : Gives (needs_of object i guarded imports thunk room) fun n =>
     ∃ sh, Has object i sh ∧ sizeOf sh ≤ n.reserved.val ∧ n.align.val < 64 ∧ alignOf sh.characteristics.val ∣ 2^n.align.val := by
+  obtain ⟨slotted,incremental⟩ := room
   unfold needs_of
   refine Gives.step fun s h1 => Gives.step fun sh h2 => Gives.step fun a ha => Gives.step fun g _ => Gives.step fun c _ => Gives.step fun hot _ => Gives.step fun th _ =>
     Gives.step fun pad _ => Gives.step fun z _ => Gives.step fun r hr => Gives.step fun t ht => Gives.step fun e he => ?_
@@ -295,10 +296,11 @@ theorem needs_ok (object : bald_coff.CoffObject) (i : Std.Usize) (guarded import
   have fits : sizeOf sh ≤ r.val := by
     revert hr
     refine (show Gives _ (fun r : Std.U64 => sizeOf sh ≤ r.val) from ?_) r
-    cases room with
-    | Exact => exact Gives.step fun n h => Gives.ret (by rw [wide,size_ok sh n h])
-    | Slot => exact (reserved_ok is).1
-    | Cold => exact (reserved_ok is).2
+    split
+    · exact (reserved_ok is).1
+    · split
+      · exact (reserved_ok is).2
+      · exact Gives.step fun n h => Gives.ret (by rw [wide,size_ok sh n h])
   obtain ⟨k,small,av,own⟩ := aligned_ok sh guarded a ha
   obtain rfl := ok_same ht
   obtain rfl := ok_same he

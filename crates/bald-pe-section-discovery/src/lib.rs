@@ -410,7 +410,11 @@ fn crtend(path: &str) -> bool {
 /// The output section that the name of an input section asks for, and what
 /// sorts it there: a name's key, but for the places that GNU ld's script gives.
 fn output_of(name: &[u8], comdat: bool, (gnu_ld, lld_link, mingw_names): (bool, bool, bool)) -> (&[u8], u64) {
-    let (output, key) = if mingw_names {
+    // Traditional import members repeat these exact-width names.
+    // Their canonical name and complete sort key are already known.
+    let (output, key) = if name.len() == 8 && name.starts_with(b".idata$") {
+        (b".idata".as_slice(), u64::from_be_bytes(name.try_into().unwrap()))
+    } else if mingw_names {
         mingw_output(name, comdat)
     } else if let Some(placed) = gnu_placement(name, lld_link) {
         placed

@@ -432,5 +432,5 @@ AskedMarks	pe-export-request	src/lib.rs	attributes.data = true;	attributes.const
 AskedOrdinals	pe-export-request	src/lib.rs	u16::from_str_radix(digits, radix).ok()	u16::from_str_radix(text, 10).ok()	["f=f@8", "f=f#31", "f=f@4", "no"]	["f=f@10", "no", "f=f@4", "no"]	OrdinalWords	ordinal_exact
 AskedForward	pe-export-request	src/lib.rs	if dot.is_some() {	if dot.is_none() {	["f>a.b", "f=g"]	["f=a.b", "f>g"]	ExportWords	request_exact
 AskedMore	pe-export-request	src/lib.rs	{ after } else { None }	{ None } else { after }	["f=f data private"]	["f=f data"]	ExportWords	attributes_exact
-NeedSize	pe-section-placement	src/lib.rs	Room::Exact => u64::from(sh.contribution_size()),	Room::Exact => u64::from(sh.size_of_raw_data),	some (5, 4096)	some (5, 0)	PeNeeds	needs_ok
+NeedSize	pe-section-placement	src/lib.rs	u64::from(sh.contribution_size())	u64::from(sh.size_of_raw_data)	some (5, 4096)	some (5, 0)	PeNeeds	needs_ok
 NeedAlign	pe-section-placement	src/lib.rs	sh.contribution_alignment(guarded);	sh.contribution_alignment(guarded) / 2;	some (5, 4096)	some (4, 4096)	PeNeeds	needs_ok

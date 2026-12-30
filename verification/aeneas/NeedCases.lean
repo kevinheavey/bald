@@ -23,7 +23,7 @@ def object (sections : Slice bald_coff_types.SectionHeader) : bald_coff.CoffObje
 
 /-- 4,096 bytes of zeros, on a multiple of 32: the power, and the room. -/
 def NeedSize : Option (Nat × Nat) :=
-  match (needs_of (σ := Unit) (object (.from [header 0#u32 4096#u32 0xc0600080#u32] (by simp; scalar_tac))) 0#usize false false false .Exact).match with
+  match (needs_of (σ := Unit) (object (.from [header 0#u32 4096#u32 0xc0600080#u32] (by simp; scalar_tac))) 0#usize false false false (false,false)).match with
   | .ok n => some (n.align.val,n.reserved.val)
   | _ => none
 def NeedAlign := NeedSize
