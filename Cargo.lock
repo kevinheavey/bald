@@ -4004,6 +4004,7 @@ dependencies = [
  "bald-resolve-extract",
  "bald-resolve-extract-demand",
  "bald-resolve-extract-types",
+ "bald-resolve-types",
  "bald-script-early",
  "bald-script-expr",
  "bald-script-name",

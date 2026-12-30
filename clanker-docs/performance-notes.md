@@ -4,6 +4,30 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Filter unused exports when copying DT_NEEDED entries (2026-12-30)
+
+Before following a parent's dependencies under
+`--copy-dt-needed-entries`, GNU linking checks which parents
+survived `--as-needed`. Building a second table of every exported
+name can cost more than selecting the archive members.
+
+The input list for this check is fixed. For large, sparsely queried
+libraries, give the existing group scan the original roots and its
+own name filter. Its estimate counts symbols in objects and dormant
+members too. Counting just library references made links with large
+unused archives slower. The filter includes all potential queries
+and keeps the full table when it cannot bound them. Drop this scan
+before adding dependencies that can bring new references.
+
+On Linux x86-64, a generated parent with 131,072 unused exports
+took 36% fewer user instructions whether kept or dropped. Median time
+with the parent kept fell from 16.4 to 9.6 ms on one worker. With it
+dropped, six workers took 7.1 ms, down from 15.0 ms. Across nine
+applications with copying enabled, instruction savings reached 4.6%
+for Tesseract. Twelve links without copying stayed within 0.2%.
+These local measurements used fresh release links with no fork or
+link cache, 44 timing rounds and three or four instruction samples.
+
 ## Borrow the directory lists for indirect libraries (2026-12-30)
 
 Searching for a DT_NEEDED entry may visit the same directories twice.
