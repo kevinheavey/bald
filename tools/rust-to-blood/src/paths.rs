@@ -31,8 +31,14 @@ impl Named {
 
 impl<'tcx> Tr<'tcx> {
     pub fn named(&self, t: Ty<'tcx>) -> Option<Named> {
-        let ty::Adt(def, _) = t.kind() else { return None };
+        let ty::Adt(def, args) = t.kind() else { return None };
         Some(match self.path(def.did()).as_str() {
+            // One that is shared can't change, so its clones may be copies.
+            "std::sync::Arc" | "std::rc::Rc" => match self.named(args.type_at(0))? {
+                Named::Path => Named::PathBuf,
+                Named::OsStr => Named::OsString,
+                _ => return None,
+            },
             "std::path::Path" => Named::Path,
             "std::path::PathBuf" => Named::PathBuf,
             "std::ffi::OsStr" => Named::OsStr,

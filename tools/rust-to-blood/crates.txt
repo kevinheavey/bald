@@ -44,6 +44,7 @@ bald-elf-property-read
 bald-elf-reloc-names
 bald-elf-relr
 bald-elf-replace-first-copy
+bald-elf-replace-reloc-riscv64
 bald-elf-replace-relr
 bald-elf-replace-spans
 bald-elf-s390x

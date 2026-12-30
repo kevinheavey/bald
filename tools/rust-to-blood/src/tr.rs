@@ -1,5 +1,6 @@
 //! Items, types, names and constants: everything that belongs to the crate
 //! rather than to one function body.
+use crate::paths::Named;
 use rustc_hir::def::{CtorKind, DefKind};
 use rustc_middle::ty::consts::ConstExt;
 use rustc_middle::ty::{self, GenericArgsRef, Ty, TyCtxt, TypeVisitableExt};
@@ -792,6 +793,9 @@ impl<'tcx> Tr<'tcx> {
             "std::sync::Arc" | "std::rc::Rc" if args.type_at(0).is_slice() => {
                 format!("Vec<{}>", self.ty(args.type_at(0).builtin_index().unwrap(), span)?)
             }
+            "std::sync::Arc" | "std::rc::Rc" if self.is_keeper(t) => "()".into(),
+            "std::sync::Arc" | "std::rc::Rc" if self.named(t) == Some(Named::PathBuf) => "rs.PathBuf".into(),
+            "std::sync::Arc" | "std::rc::Rc" if self.named(t) == Some(Named::OsString) => "Vec<u8>".into(),
             "std::sync::Arc" | "std::rc::Rc" if self.is_shared_bytes(t) => "Vec<u8>".into(),
             "std::ffi::FromBytesUntilNulError" => "rs.FromBytesUntilNulError".into(),
             "std::array::TryFromSliceError" => "rs.TryFromSliceError".into(),
