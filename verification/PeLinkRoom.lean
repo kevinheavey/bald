@@ -3,7 +3,7 @@ import PeLinkLined
 /-! How Bald's layout of a PE file comes about. See clanker-docs/pe-link-claim.md.
 
 Before the output sections have addresses, each only has a size, and everything in it an offset. `Packed.Sound` says that nothing overlaps
-there. Bald then only does a few things to sections: it gives something room at the end of one (`give`), puts one behind another (`merge`), and
+there. Bald then only does a few things to sections: it gives something room at the end of one (`give`) or in a gap (`put`), puts one behind another (`merge`), and
 moves the end of one up to make room before it (`shift`). Each keeps this. `Sound.laid` adds the addresses. -/
 namespace PeLink.Meaning
 
@@ -52,6 +52,32 @@ theorem Sound.give (h : y.Sound need) {k : Key} {i n g p n' g' : Nat} (at_ : y.o
       obtain ⟨m,f,ho,hm,_⟩ := h.room j _ _ hj
       cases at_.symm.trans ho
       exact .inl (by omega)
+    · exact h.apart j j' o q q' ne hj hj' full full'
+
+/-- **Room in a gap.** `k` gets the offset `p` in section `i`, where nothing else is. -/
+theorem Sound.put (h : y.Sound need) {k : Key} {i n g p : Nat} (at_ : y.outs[i]? = some (n,g)) (fits : p+(need k).size ≤ n) (offset : (need k).align ∣ p) (align : (need k).align ∣ g)
+    (free : ∀ j q, j ≠ k → y.spot j = some (i,q) → (need j).size ≠ 0 → q+(need j).size ≤ p ∨ p+(need k).size ≤ q) :
+    ({y with spot := fun j => if j = k then some (i,p) else y.spot j} : Packed).Sound need := by
+  constructor
+  · intro j o q hj
+    dsimp only at hj ⊢
+    split at hj
+    · rename_i e
+      cases hj
+      exact ⟨n,g,at_,e ▸ fits,e ▸ offset,e ▸ align⟩
+    · exact h.room j o q hj
+  · intro j j' o q q' ne hj hj' full full'
+    dsimp only at hj hj'
+    split at hj <;> split at hj'
+    · rename_i e e'; exact (ne (e.trans e'.symm)).elim
+    · rename_i e e'
+      cases hj
+      subst e
+      exact (free j' q' e' hj' full').elim (fun h => .inr (.inl h)) .inl
+    · rename_i e e'
+      cases hj'
+      subst e'
+      exact (free j q e hj full).elim .inl fun h => .inr (.inl h)
     · exact h.apart j j' o q q' ne hj hj' full full'
 
 /-- **More room, for nothing in particular.** -/
@@ -268,6 +294,9 @@ theorem Sound.fold (h : y.Sound need) {j k : Key} {i p : Nat} (new : y.spot j = 
 inductive Step (need : Key → Need) (y : Packed) : Packed → Prop
   | give {k i n g p n' g'} (at_ : y.outs[i]? = some (n,g)) (after : n ≤ p) (fits : p+(need k).size ≤ n') (offset : (need k).align ∣ p) (align : (need k).align ∣ g')
       (keeps : g ∣ g') : Step need y {outs := y.outs.set i (n',g'), spot := fun j => if j = k then some (i,p) else y.spot j}
+  | put {k i n g p} (at_ : y.outs[i]? = some (n,g)) (fits : p+(need k).size ≤ n) (offset : (need k).align ∣ p) (align : (need k).align ∣ g)
+      (free : ∀ j q, j ≠ k → y.spot j = some (i,q) → (need j).size ≠ 0 → q+(need j).size ≤ p ∨ p+(need k).size ≤ q) :
+      Step need y {y with spot := fun j => if j = k then some (i,p) else y.spot j}
   | grow {i n g n' g'} (at_ : y.outs[i]? = some (n,g)) (more : n ≤ n') (keeps : g ∣ g') : Step need y {y with outs := y.outs.set i (n',g')}
   | open_ (o) : Step need y {y with outs := y.outs ++ [o]}
   | merge {s d n g m f by_ n' g' o} (ne : s ≠ d) (hs : y.outs[s]? = some (n,g)) (hd : y.outs[d]? = some (m,f)) (after : m ≤ by_) (offset : g ∣ by_) (fits : by_+n ≤ n')
@@ -299,6 +328,7 @@ theorem Steps.sound {z : Packed} (steps : Steps need y z) (h : y.Sound need) : z
     refine ih ?_
     cases first with
     | give at_ after fits offset align keeps => exact h.give at_ after fits offset align keeps
+    | put at_ fits offset align free => exact h.put at_ fits offset align free
     | grow at_ more keeps => exact h.grow at_ more keeps
     | open_ o => exact h.open_ o
     | merge ne hs hd after offset fits aligned keeps => exact h.merge ne hs hd after offset fits aligned keeps

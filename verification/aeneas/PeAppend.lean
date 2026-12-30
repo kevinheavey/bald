@@ -131,12 +131,32 @@ theorem insert_ok (os : OutSec) (start align size : Std.U64) (aligned : Power os
           rintro q c ⟨⟩
           exact ⟨after,by omega,sum2.2.1,dvd,more,keeps,dvd2,power⟩
 
-/-- In the words of the claim: everything from `start` on goes up, and then `k` has its place in between. -/
+/-- In the words of the claim: everything from `start` on goes up. -/
 theorem Between.step {os os' : OutSec} {align size start p by_ : Nat} (h : Between os os' align size start p by_) {y : Packed} {need : Key → Need} {i : Nat}
     (moves : Key → Bool) (at_ : y.outs[i]? = some (os.size.val,os.align.val)) (up : ∀ k q, y.spot k = some (i,q) → moves k = true → start ≤ q)
     (down : ∀ k q, y.spot k = some (i,q) → moves k = false → q+(need k).size ≤ start ∨ (need k).size = 0) :
     Packed.Step need y {outs := y.outs.set i (os'.size.val,os'.align.val), spot := fun j => (y.spot j).map fun (o,q) => if o = i ∧ moves j = true then (o,q+by_) else (o,q)} :=
   .shift moves at_ up down (Nat.dvd_trans h.keeps h.moved) (Nat.le_of_eq h.grown.symm) h.keeps
+
+/-- Then `k` has its place in between. -/
+theorem Between.put {os os' : OutSec} {align size start p by_ : Nat} (h : Between os os' align size start p by_) {y : Packed} {need : Key → Need} {i : Nat} {moves : Key → Bool}
+    (at_ : y.outs[i]? = some (os.size.val,os.align.val)) (inside : start ≤ os.size.val) (up : ∀ k q, y.spot k = some (i,q) → moves k = true → start ≤ q)
+    (down : ∀ k q, y.spot k = some (i,q) → moves k = false → q+(need k).size ≤ start ∨ (need k).size = 0) {k : Key} (fits : (need k).size ≤ size) (aligned : (need k).align ∣ align) :
+    let z : Packed := {outs := y.outs.set i (os'.size.val,os'.align.val), spot := fun j => (y.spot j).map fun (o,q) => if o = i ∧ moves j = true then (o,q+by_) else (o,q)}
+    Packed.Step need z {z with spot := fun j => if j = k then some (i,p) else z.spot j} := by
+  have := h.room
+  have := h.grown
+  refine .put (List.getElem?_set_self (List.getElem?_eq_some_iff.mp at_).1) (by omega) (Nat.dvd_trans aligned h.offset) (Nat.dvd_trans aligned h.align) fun j q _ hj full => ?_
+  obtain ⟨⟨o,q'⟩,was,e⟩ := Option.map_eq_some_iff.mp hj
+  dsimp only at e
+  split at e <;> cases e
+  · rename_i c
+    have := up j q' was c.2
+    exact .inr (by omega)
+  · rename_i c
+    have := (down j q was (by simpa using c)).resolve_right full
+    have := h.from_
+    exact .inl (by omega)
 
 /-- In the words of the claim: `k` has its place there, and all else keeps its own. -/
 theorem Behind.give {os os' : OutSec} {align size p : Nat} (h : Behind os os' align size p) {y : Packed} {need : Key → Need} {i : Nat}
@@ -154,6 +174,7 @@ theorem Behind.merge {os os' source : OutSec} {p : Nat} (h : Behind os os' sourc
 #print axioms section_ok
 #print axioms insert_ok
 #print axioms Between.step
+#print axioms Between.put
 #print axioms Behind.give
 #print axioms Behind.merge
 end PeAppend
