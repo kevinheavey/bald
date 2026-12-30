@@ -3,7 +3,7 @@
 Each case links a few small files with GNU ld, LLD, and Bald and the Lean linker in both modes. `gnu` and `lld` say what comes
 out in each mode, `REFUSED` or what `look` reads from the file. `other` names the linkers that differ from their mode, with a reason.
 
-About 900 generated links ask only for the claim (`EquivalenceFor`): that Bald links what the Lean linker links, that its file means what the command
+About 1,000 generated links ask only for the claim (`EquivalenceFor`): that Bald links what the Lean linker links, that its file means what the command
 says, and that it refuses what the claim calls a contradiction.
 """
 
@@ -323,12 +323,46 @@ def pairs_of_definitions():
                 yield f"{one} and {two} definition, {output}", Case({"m": use, "a": kinds[one], "b": kinds[two]}, f"{KINDS[output]} m.o {files}", linked, "", "", {}, libraries)
 
 
+def definitions_behind_lost_groups():
+    """A definition in a section that leaves the link only because it describes one of a COMDAT copy that lost. No code can use it, but a second strong one of
+    the name is an error, and so is a use of the name if nothing else defines it."""
+    group = '.section .text.g,"axG",@progbits,g,comdat\n.weak g\ng: ret\n'
+    behind = lambda binding, name, own: f'{group}.section meta,"ao{"G" if own else ""}",@progbits,.text.g{",k,comdat" if own else ""}\n.{binding} {name}\n{name}: .quad 0\n'
+    others = {"no": "", "a global": ".globl f\nf: ret\n", "a weak": ".weak f\nf: ret\n", "a common": ".comm f,8,8\n", "a number for": ".globl f\nf=5\n", "another lost": None}
+    uses = {"no": "", "a": "lea f(%rip),%rax\n", "a weak": ".weak f\nlea f(%rip),%rax\n", "a removed": '.section .text.dead,"ax"\nlea f(%rip),%rax\n'}
+    for binding in ("globl", "weak"):
+        for own in (False, True):
+            for other, text in others.items():
+                for use, code in uses.items():
+                    files = {"m": start("call g")+group+".text\n"+code, "a": behind(binding, "f", own), "b": behind(binding, "f", False) if text is None else text}
+                    yield f"lost {binding} definition{' in a group' if own else ''}, {other} definition, {use} use", Case(files, "-static --gc-sections m.o a.o b.o", linked, "", "")
+        for name in ("etext", "_end", "__ehdr_start"):
+            files = {"m": start(f"call g; lea {name}(%rip),%rax")+group, "a": behind(binding, name, False)}
+            yield f"lost {binding} definition of {name}", Case(files, "-static --gc-sections m.o a.o", linked, "", "")
+
+
+def storage_and_libraries():
+    """Tentative storage, a weak definition and a library's variable of one name, in each order."""
+    word = ".data\n.{} v\n.type v,@object\n.size v,{}\nv: .long 3\n.zero {}\n"
+    variables = {"zeros": ".bss\n.globl v\n.type v,@object\n.size v,32\nv: .zero 32\n", "values": word.format("globl", 32, 28), "a value": word.format("globl", 4, 0),
+                 "weak zeros": ".bss\n.weak v\n.type v,@object\n.size v,32\nv: .zero 32\n"}
+    for kind, text in variables.items():
+        for order in ("m w c s", "m w s c", "m s w c", "m c w s", "m c s w", "m s c w", "m c s", "m s c", "s m c"):
+            for output in ("dynamic", "pie"):
+                files = " ".join(x+(".so" if x == "s" else ".o") for x in order.split())
+                sources = {"m": start("mov v@GOTPCREL(%rip),%rax"), "w": word.format("weak", 4, 0), "c": ".comm v,8,8\n", "s": text}
+                yield f"{kind} in a library, {files}, {output}", Case(sources, f"{KINDS[output]} {files}", linked, "", "", {}, {"s": "s"})
+                if "w" not in order:
+                    sources = sources | {"c": ".hidden v\n"+sources["c"]}
+                    yield f"{kind} in a library, hidden {files}, {output}", Case(sources, f"{KINDS[output]} {files}", linked, "", "", {}, {"s": "s"})
+
+
 KINDS = {"static": "-static", "dynamic": "-dynamic-linker /ld.so", "pie": "-pie -dynamic-linker /ld.so", "static PIE": "-static -pie --no-dynamic-linker", "shared": "-shared"}
 # The Lean linker links these, and Excused says that Bald need not.
 EXCUSED = {"writable strings to merge"}
 
 
-LINKS = CASES | {n: c for some in (limits_of_sections, names_of_linkers, pairs_of_definitions) for n, c in some()}
+LINKS = CASES | {n: c for some in (limits_of_sections, names_of_linkers, pairs_of_definitions, definitions_behind_lost_groups, storage_and_libraries) for n, c in some()}
 
 
 def make(root, case):

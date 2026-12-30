@@ -34,6 +34,9 @@ fn a_definition_in_a_dropped_follower_counts() {
     let strong = follower("strong", "globl", "f");
     let again = follower("again", "globl", "f");
     let weak = follower("weak", "weak", "f");
+    // The follower can also be in a group of its own, which stays.
+    let section = ".section meta,\"aoG\",@progbits,.text.g,k,comdat";
+    let grouped = t.obj("grouped", &format!("{GROUP}{section}\n.globl f\nf: .quad 0\n"));
     // LLD names only the object in its error.
     let own = follower("etext", "globl", "etext");
     let reference = reference_lld_path(Flavor::LdLld);
@@ -41,6 +44,8 @@ fn a_definition_in_a_dropped_follower_counts() {
         t.link_fails(&linker, &[&defines, &strong], "f");
         t.link_fails(&linker, &[&strong, &defines], "f");
         t.link_fails(&linker, &[&plain, &strong, &again], "f");
+        t.link_fails(&linker, &[&defines, &grouped], "f");
+        t.link_fails(&linker, &[&grouped, &defines], "f");
         t.link_fails(&linker, &[&uses, &own], "etext");
         for lost in [&strong, &own, &member] {
             t.link_fails(&linker, &[&weakly, lost], "");
@@ -48,6 +53,7 @@ fn a_definition_in_a_dropped_follower_counts() {
         }
         t.link_ok(&linker, &[&weakly]);
         t.link_ok(&linker, &["--gc-sections", &plain, &strong]);
+        t.link_ok(&linker, &["--gc-sections", &plain, &grouped]);
         t.link_ok(&linker, &["--gc-sections", &defines, &weak]);
         t.link_ok(&linker, &["--gc-sections", "-z", "muldefs", &defines, &strong]);
         t.link_ok(&linker, &["--gc-sections", &dead, &own]);

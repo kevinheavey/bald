@@ -59,17 +59,21 @@ theorem tolerant_from {c : Choosing} (ok : tolerant o fs = .ok c) : ∃ m, objec
       | error => rw [loose] at ok; cases ok
     · cases ok
 
+/-- Refuse a second strong definition also in a section that left with the one it describes. -/
+def alone (o : Options) (r : Resolved) : Result _root_.Unit := if !o.multiple then r.unrivalled [] else .ok ()
+
 /-- Reserve layout names and apply the command's symbol policies. -/
 def names (o : Options) (fs : List ObjectFile) : Result Resolved := do
   let q := request o
   let c ← tolerant o fs
   let r := (q.finish (q.collect c)).1
-  r.adjust {o with interp := none}
+  let r ← r.adjust {o with interp := none}
+  alone o r
+  return r
 
-theorem names_order (h : Plain o) (ok : names o fs = .ok r) :
+private theorem adjusted_order {c : Choosing} (h : Plain o) (chosen : tolerant o fs = .ok c)
+    (ok : ((request o).finish ((request o).collect c)).1.adjust {o with interp := none} = .ok r) :
     r.files.toList = fs ∧ r.libraries = #[] := by
-  unfold names at ok
-  obtain ⟨c,chosen,ok⟩ := bind_ok.mp ok
   obtain ⟨_,chosen⟩ := tolerant_from chosen
   obtain ⟨files,libs⟩ := ordered (q := asking o _) h.machine chosen
   obtain ⟨_,same,kept⟩ := finish (request o) h.script c
@@ -80,6 +84,15 @@ theorem names_order (h : Plain o) (ok : names o fs = .ok r) :
   simp only [h.defs,List.foldlM_nil] at assigned
   cases assigned
   exact ⟨(congrArg Array.toList same).trans files,kept.trans libs⟩
+
+theorem names_order (h : Plain o) (ok : names o fs = .ok r) :
+    r.files.toList = fs ∧ r.libraries = #[] := by
+  unfold names at ok
+  obtain ⟨c,chosen,ok⟩ := bind_ok.mp ok
+  obtain ⟨_,adjusted,ok⟩ := bind_ok.mp ok
+  obtain ⟨_,_,ok⟩ := bind_ok.mp ok
+  cases ok
+  exact adjusted_order h chosen adjusted
 
 private theorem resolution (h : Plain o) (fs : List ObjectFile) :
     resolve o (supplied o (fs.map Input.object)) =
@@ -108,7 +121,7 @@ private theorem resolution (h : Plain o) (fs : List ObjectFile) :
     · rfl
 
 private theorem checked (h : Plain o) (libs : r.libraries = #[]) (fs : List ObjectFile) :
-    closed o (fs.map Input.object) r = r.answered o := by
+    closed o (fs.map Input.object) r = (do alone o r; r.answered o) := by
   have complete : r.complete false (!false && !o.gc) (fs.map Input.object) o.ignored = .ok () := by
     simp [Resolved.complete,Resolved.around,Resolved.indirect,empty,libs]
   have consistent : r.consistent = .ok () := by
@@ -116,8 +129,8 @@ private theorem checked (h : Plain o) (libs : r.libraries = #[]) (fs : List Obje
     rw [libs]
     rfl
   unfold closed
-  simp only [h.gnu,complete,consistent,libs]
-  split <;> cases r.answered o <;> cases o.alone <;> rfl
+  simp only [h.gnu,complete,consistent,libs,alone,h.defs,List.map_nil]
+  cases o.multiple <;> cases r.unrivalled [] <;> cases r.answered o <;> cases o.alone <;> cases o.loose.getD (o.kind == .shared) <;> rfl
 
 def bare (o : Options) (r : Resolved) : Fate :=
   ⟨{o with interp := none},Linkage.make {r with outside := []},none⟩
@@ -169,13 +182,14 @@ theorem settle (h : Plain o) (fs : List ObjectFile) :
     cases adjusted : base.adjust {o with interp := none} with
     | error => rfl
     | ok t =>
-      have ok : names o fs = .ok t := by
-        unfold names
-        simp only [chosen,Bind.bind,Except.bind,eq]
-        exact adjusted
       have plain : Plain {o with interp := none} :=
         ⟨h.machine,h.gnu,h.exec,h.script,h.versions,h.defs⟩
-      simp only [checked plain (names_order h ok).2]
+      have libs := (adjusted_order h chosen (by rw [eq]; exact adjusted)).2
+      simp only [checked plain libs,show alone {o with interp := none} t = alone o t from rfl]
+      cases free : alone o t with
+      | error => rfl
+      | ok _ =>
+      simp only [Bind.bind,Except.bind,Pure.pure,Except.pure]
       cases t.answered {o with interp := none} with
       | error => rfl
       | ok u =>

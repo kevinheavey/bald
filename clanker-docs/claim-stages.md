@@ -562,13 +562,25 @@ already open. That Bald opens the same files with the same options belongs to 12
 that stores the address of an optional name in its data and also reads it from the GOT or calls it, while nothing in the link defines the name (`divided`). GNU ld, LLD and Bald put zero into the
 data and leave the GOT to the loader. `Means` wants one answer for the whole program, so the claim would be wrong there.
 
-Open: a section with `SHF_LINK_ORDER` whose owner lost its COMDAT group goes with it, for Bald and the Lean linker, and its definitions, too (`system_masks`). But GNU ld, LLD and Bald still count a strong
-definition there as a second one of its name and refuse the link, while the Lean linker accepts it (tested on 2026-12-30). So the claim asks Bald to link such inputs, and is false for them. GCC 10 and older make such sections
+A section with `SHF_LINK_ORDER` whose owner lost its COMDAT group goes with it, for Bald and the Lean linker, and its definitions, too (`system_masks`). But they still count when a linker looks
+for a second strong definition of a name, and any use of a name fails if its only definition left so or with a lost group. Until 2026-12-30 the Lean linker accepted both, so the claim was false for such links.
+Now it refuses them like GNU ld, LLD and Bald (`Resolved.unrivalled` and `Fate.deprived`). `ClashesFor` doesn't name them yet, so the claim doesn't ask Bald to refuse them. GCC 10 and older make such sections
 for `-fpatchable-function-entry`, but without a definition. Definitions in sections with `SHF_EXCLUDE` are no problem: here both linkers skip them.
 
-Open too: a library that the command names before an object, with a weak variable that the object has as tentative storage and accesses directly (`int v;` compiled with `-fcommon -fno-pic`, linked with
+**The claim is false** for one more kind of link: a library that the command names before an object, with a weak variable that the object has as tentative storage and accesses directly (`int v;` compiled with `-fcommon -fno-pic`, linked with
 `ld ./lib.so main.o`). GNU ld and Bald in GNU mode use the library's variable with its initial value, if it has no version, and copy it. The Lean linker gives the program storage of its own with zeros, and the claim calls the other
 files wrong (tested on 2026-12-30). LLD does what the Lean linker does.
+GNU ld's rule, from links with each combination as a program and as a PIE (GNU ld 2.42, 2026-12-30). Bald in GNU mode gives the same values, and the program and the library always see one variable:
+
+| The library's variable | GNU ld and Bald in GNU mode | LLD |
+| --- | --- | --- |
+| Global, with a value | the library's | the program's zeros. Bald in LLD mode takes the library's if it is large enough |
+| Weak, with a value, no version, read before any storage of the name, and code that stays uses the name without the GOT | the library's, by a copy | the program's zeros |
+| Weak, in any other case: with a version, after the storage, only used through the GOT or by a word in writable data, or used directly only by code that `--gc-sections` removes | the program's zeros | the program's zeros |
+| Only zeros | zeros | zeros |
+
+So the Lean linker needs a small step of its own after the collection of sections, in GNU mode and for programs only: it gives a name whose winner is tentative storage back to the library, if the second row holds.
+The choice of names itself stays as it is. Bald does this in `references::after_gc`. Stream 148 has [the next steps](lean-linker-roadmap.md#elf-winners-common-and-comdat-groups).
 
 Of the two theorems that connect Bald's archive drains to the Lean linker, `members_exact` (the drain in queue order) said nothing before commit
 5b482e8132: no link could meet its assumptions. Since then an example meets all of them, and one meets those of `scan_loads` (the scan in GNU ld's order).
