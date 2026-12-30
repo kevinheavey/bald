@@ -3846,10 +3846,16 @@ random DLLs test them.
 (`drains_same`) if Bald's description of the files fits them (`Setting.Describes`). [pe_link_claim.py](../verification/pe_link_claim.py) checks when fallback names count,
 and what the linker's own names mean.
 
-Bald's own walk loads the members that this one loads, in the same order, from the first file to the last alternate name
-([walk_ok](../verification/aeneas/PeQueueWalk.lean), about `walk_with_optional`). The proof assumes
+[walk_ok](../verification/aeneas/PeQueueWalk.lean) is about Bald's own walk (`walk_with_optional`): it would load the members that this one loads, in the same order,
+from the first file to the last alternate name. **It says nothing about real links yet**, because three of its assumptions, as they are written, don't hold for them:
 
-- that what comes from the shortcuts is right (`Supplied`, `Shortcut`, `ShortLinks`): taking many tasks at once, reading members ahead, and a round that only looks at the names that changed;
+- `Supplied.ahead` lets the list of an object's new names be any list, and then no object with a new name fits it. `run_ok` has this assumption too.
+- `Supplied.loads` and `Supplied.many` must hold for a loader in any state, not only for one that the walk can reach.
+- `Shortcut` and `ShortLinks` must hold for a quiet round in any state, also for one that has forgotten what the last round set. `round_ok` and `rounds_ok` need `Shortcut`.
+
+These are to be proved of Bald's code instead: taking many tasks at once, the names of an object that are new, and a round that only looks at the names that changed.
+The other assumptions are
+
 - that Bald's records say what the files do (`Record`, `Indexed`), and that no member exports anything that an earlier pass of Bald noted for it;
 - that nothing is resumed from an earlier pass.
 
@@ -3857,7 +3863,7 @@ ARM64EC is left out.
 
 The Lean linker's selection loads the files of this walk, in the same order ([selects_same](../verification/aeneas/PeQueueJoin.lean)).
 
-**Next:** the state after the command line itself, from which both start. Then the shortcuts, and the order for GNU `ld`.
+**Next:** the assumptions that don't hold. Then the state after the command line itself, from which both start, and the order for GNU `ld`.
 Then weak and alternate names, COMDAT selection and duplicates.
 [The WebAssembly proof of the load order](wasm-link-claim.md#the-order-of-the-files) shows one way. A member that is loaded for a name which a later object defines
 [is left out](pe-link-claim.md#names-of-linkers) (`Resolved.choose`).
