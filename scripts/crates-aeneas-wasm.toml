@@ -98,11 +98,11 @@ modules = { OverflowMode = [], WasmDigits = [], WasmRoomSize = ["padded_ok"], Ro
 models = { "core.slice.iter.IterMut.Insts.CoreIterTraitsIteratorIteratorMutAT.position" = "fail", "core.slice.iter.IterMut.Insts.CoreIterTraitsIteratorIteratorMutAT.find" = "fail", "core.slice.iter.IterMut.Insts.CoreIterTraitsIteratorIteratorMutAT.any" = "fail" }
 
 [wasm-linker-code]
-roots = ["crate::constructors", "crate::call_constructors", "crate::command"]
-include = ["bald_wasm_binary::binary::uint", "bald_binary_write::_"]
+roots = ["crate::constructors", "crate::calls", "crate::call_constructors", "crate::command", "crate::_::parts"]
+include = ["bald_wasm_binary::binary::uint", "bald_wasm_binary::binary::blob", "bald_binary_write::_"]
 uses = ["binary-write", "wasm-value-types", "wasm-binary", "wasm-types", "wasm-index-sections"]
 cases = "WasmLinkerCases"
-modules = { WasmLinkerOrder = ["constructors_ordered", "constructors_running"], WasmLinkerBodies = ["call_constructors_reads", "call_constructors_made", "command_reads", "command_made"] }
+modules = { WasmLinkerOrder = ["constructors_ordered", "constructors_running", "calls_ok"], WasmLinkerBodies = ["call_constructors_reads", "call_constructors_made", "command_reads", "command_made"], WasmFunctionSpace = [], WasmLinkerParts = ["parts_ok", "parts_placed"] }
 parallel = true
 # `vec!` declares the type, and nothing here uses it.
 models = { "core.mem.maybe_uninit.MaybeUninit" = "T", "alloc.slice.Slice.sort_by_key" = "fun s f => bald_par.sort.stable (fun a b => do let (x, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f a; let (y, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f b; corecmpOrdInst.cmp x y) s" }
@@ -707,7 +707,7 @@ modules = { Straight = [], PartialLoop = [], WasmRun = [], WasmSegmentName = ["n
 
 # Which inputs share a data segment, and the bytes at each address when the module starts. The patcher and the pools of strings are any types with these functions.
 [wasm-image-data]
-roots = ["crate::join"]
+roots = ["crate::join", "crate::number"]
 include = ["bald_wasm_runtime::runtime::Segment", "bald_wasm_segments::segments::Output", "bald_wasm_strings::strings::Pool", "bald_wasm_object::numbering::_", "bald_wasm_object::object::Object", "bald_wasm_object::object::Chunk", "bald_ragged_table::_"]
 uses = ["binary-write", "wasm-binary", "wasm-reloc-field", "wasm-compress", "wasm-patch", "wasm-segments"]
 labels = true
@@ -716,7 +716,7 @@ parallel = true
 opaque = ["bald_wasm_segments::segments::Names"]
 models = { "alloc.vec.Vec.as_slice" = "fun v => ok v.deref", "alloc.borrow.Cow.to_mut" = "fun c => do let o ← (match c with | .Borrowed b => ToOwnedInst.to_owned b | .Owned o => ok o); ok (o, .Owned)", "alloc.vec.Vec.Insts.CoreBorrowBorrowSlice.borrow" = "fun v => ok v.deref", "Slice.Insts.AllocBorrowToOwnedVec.to_owned" = "alloc.slice.Slice.to_vec corecloneCloneInst", "alloc.borrow.CowASliceVec.Insts.CoreConvertFromVec.from" = "fun v => ok (.Owned v)", "core.result.Result.Insts.AnyhowContext.context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())", "alloc.slice.Slice.sort_by_key" = "fun s f => bald_par.sort.stable (fun a b => do let (x, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f a; let (y, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f b; corecmpOrdInst.cmp x y) s" }
 cases = "WasmSegmentCases"
-modules = { Straight = [], WasmRun = [], WasmChunks = [], WasmSegmentJoin = ["finish_ok"], WasmSegmentGather = ["join_ok"], WasmDataPlaced = ["static_memory", "movable_memory", "moved_read", "data_placed"], WasmStringPlaced = ["holds_row", "pooled_placed", "alone_placed"], WasmDataWritten = ["static_covers", "shared_covers", "written_ok"] }
+modules = { Straight = [], WasmRun = [], WasmChunks = [], WasmSegmentJoin = ["finish_ok"], WasmSegmentGather = ["join_ok"], WasmDataPlaced = ["static_memory", "movable_memory", "moved_read", "data_placed"], WasmStringPlaced = ["holds_row", "pooled_placed", "alone_placed"], WasmDataWritten = ["static_covers", "shared_covers", "written_ok"], PartialLoop = [], EachMut = [], WasmSegmentNumber = ["number_ok"] }
 
 # A table of strings in which one that ends another shares its bytes. `bald_wasm_strings::merge` puts data and debug strings there.
 [string-tail]

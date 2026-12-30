@@ -621,10 +621,10 @@ which is about the numbers that its writers get:
 
 | Left | What it says | What there is |
 | --- | --- | --- |
-| `Block.Ready`, `Laid`, `Block.Copies` | The pieces of memory and the block of thread-locals are those of the module's data, one after another | `segments_ok` and `join_ok` place them. Left: that `image::append` numbers and passes them so |
+| `Block.Ready`, `Laid`, `Block.Copies` | The pieces of memory and the block of thread-locals are those of the module's data, one after another | `segments_ok` and `join_ok` place them. `number` gives each stored segment the number of its place in the module ([WasmSegmentNumber](../verification/aeneas/WasmSegmentNumber.lean)). Left: that `image::append` passes them on |
 | `Home.Loaded`, `Opens`, `Relocates`, `Quiet` | The start function sets only globals of the linker's own, and the relocator stores where the files have addresses | `opens_sets`. Left: that the lists of `image::append` are these |
-| `start`, `code` | The start function, and what it calls, are at the numbers that others have for them | `number_ok` numbers them. `inlined_two` joins two of them |
-| `Owned.names` | The other names of the linker's own | Constructors (`call_constructors_made`), globals (`made_ok`), the size of memory (`sizes_named`), bounds of sections (`Run.walk`, `encloses_strings`). Left: `__dso_handle`, `__heap_base`, and that there are no others |
+| `start`, `code` | The start function, and what it calls, are at the numbers that others have for them | `number_ok` numbers them, and at its number each has its body (`parts_placed` in [WasmLinkerParts](../verification/aeneas/WasmLinkerParts.lean)). `inlined_two` joins two of them |
+| `Owned.names` | The other names of the linker's own | Constructors (`call_constructors_made`, with the calls of `calls_ok`), globals (`made_ok`), the size of memory (`sizes_named`), bounds of sections (`Run.walk`, `encloses_strings`). Left: `__dso_handle`, `__heap_base`, and that there are no others |
 | `Owned.commands` | Wrapped commands | `command_made`, given its numbers |
 | `Owned.written`, `Owned.block` | An imported memory is written as a whole, and thread-locals are in the block | `written_ok` and `block_ok` |
 

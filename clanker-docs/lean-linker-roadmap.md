@@ -3729,6 +3729,8 @@ addresses of the segments, except in a section that mixes strings with other dat
 The linker's own globals hold [what the claim asks of their names](../verification/aeneas/WasmGlobalMade.lean). `__tls_base` does so also if the start function sets it
 (`Block.Ready.first`, `Home.Loaded.holds`). `__heap_end` and `__wasm_first_page_end` are the size of memory and of a page (`sizes_named`).
 
+The linker's own functions are in the code section at the numbers that they have (`parts_placed`), and code finds each data segment by its number (`Numbered.data`).
+
 **[All this together is the stage `Starting`](wasm-link-claim.md#from-startup-code-to-the-stage)**, if Bald passes the right numbers (`starting_alone`, `starting_shared`). The table
 there says which.
 

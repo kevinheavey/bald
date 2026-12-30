@@ -187,6 +187,10 @@ NamesEntry	wasm-gc-roots	src/names.rs	Asker::Entry => return Err(naming.no_entry
 NamesExport	wasm-gc-roots	src/names.rs	if !naming.weak(name) {	if naming.weak(name) {	some true	some false	WasmNames	names_granted
 NamesStub	wasm-gc-roots	src/names.rs	Asker::Library => naming.stub(name),	Asker::Library => {}	some true	some false	WasmNames	names_granted
 NamesShared	wasm-gc-roots	src/names.rs	|| naming.shared(name)	|| !naming.shared(name)	some false	some true	WasmNames	names_granted
+EachCall	wasm-linker-code	src/lib.rs	for &(_, function) in constructors {	for &(_, function) in &constructors[1..] {	some [(7, 3), (7, 4)]	some [(7, 4)]	WasmLinkerOrder	calls_ok
+FirstBodies	wasm-linker-code	src/lib.rs	optional(&mut before, &self.constructors);	optional(&mut before, &self.start);	some ([1, 1, 1, 2], [3, 0, 0, 11, 1, 3, 1, 4, 1, 5, 1, 6])	some ([1, 6, 1, 2], [3, 0, 0, 11, 1, 3, 1, 4, 1, 5, 1, 6])	WasmLinkerParts	parts_ok
+LaterBodies	wasm-linker-code	src/lib.rs	optional(&mut after, &self.data_relocs);	optional(&mut after, &self.init_memory);	some ([1, 1, 1, 2], [3, 0, 0, 11, 1, 3, 1, 4, 1, 5, 1, 6])	some ([1, 1, 1, 2], [3, 0, 0, 11, 1, 4, 1, 4, 1, 5, 1, 6])	WasmLinkerParts	parts_ok
+EachTrap	wasm-linker-code	src/lib.rs	0..self.missing	1..self.missing	some ([1, 1, 1, 2], [3, 0, 0, 11, 1, 3, 1, 4, 1, 5, 1, 6])	some ([1, 1, 1, 2], [1, 3, 1, 4, 1, 5, 1, 6])	WasmLinkerParts	parts_ok
 CommandLocal	wasm-linker-code	src/lib.rs	uint(&mut code, parameter);	uint(&mut code, parameter ^ 1);	some [0, 32, 0, 32, 1, 16, 9, 11]	some [0, 32, 1, 32, 0, 16, 9, 11]	WasmLinkerBodies	command_reads
 CommandTarget	wasm-linker-code	src/lib.rs	call(&mut code, target);	call(&mut code, target ^ 1);	some [0, 16, 255, 255, 255, 255, 15, 11]	some [0, 16, 254, 255, 255, 255, 15, 11]	WasmLinkerBodies	command_reads
 CommandDispatch	wasm-linker-code	src/lib.rs	if let Some(function) = constructors {	if let Some(function) = destructors.or(constructors) {	some [0, 16, 128, 1, 16, 1, 16, 255, 1, 11]	some [0, 16, 255, 1, 16, 1, 16, 255, 1, 11]	WasmLinkerBodies	command_reads
@@ -286,6 +290,8 @@ MovedBase	wasm-segments	src/segments.rs	&[0, 0x23]	&[0, 0x41]	some (some [9, 11,
 SegmentGap	wasm-image-data	src/pending.rs	resize(offset, 0);	resize(offset, 1);	some (some [(8, 6, [1, 2, 0, 0, 0, 7]), (16, 2, []), (20, 2, [9, 0])])	some (some [(8, 6, [1, 2, 1, 1, 1, 7]), (16, 2, []), (20, 2, [9, 0])])	WasmSegmentJoin	finish_ok
 SegmentKind	wasm-image-data	src/pending.rs	index.is_none() == zero	index.is_none() != zero	some (some [(8, 6, [1, 2, 0, 0, 0, 7]), (16, 2, []), (20, 2, [9, 0])])	some (some [(8, 2, [1, 2]), (13, 5, [7]), (20, 2, [9, 0])])	WasmSegmentJoin	finish_ok
 SegmentZeros	wasm-image-data	src/pending.rs	let zero = omit_zero && bytes	let zero = bytes	some [true]	some [false]	WasmSegmentJoin	finish_ok
+SegmentNumbers	wasm-image-data	src/lib.rs	segment.index = Some(next);	segment.index = Some(next ^ 1);	some ([none, some 5, some 6, some 7], 8)	some ([none, some 4, some 7, some 6], 8)	WasmSegmentNumber	number_ok
+SegmentTemplates	wasm-image-data	src/lib.rs	(segment.tls || !only_tls)	(segment.tls || only_tls)	some ([none, some 9, some 5, some 9], 6)	some ([none, some 5, some 6, some 7], 8)	WasmSegmentNumber	number_ok
 DataPooled	wasm-image-data	src/lib.rs	if pooled {	if !pooled {	some (some [(8, 6, [1, 2, 0, 0, 0, 7]), (16, 2, []), (20, 2, [9, 0])])	some (some [(16, 2, []), (20, 2, [9, 0])])	WasmSegmentGather	join_ok
 DataCommon	wasm-image-data	src/lib.rs	vec![0; usize	vec![1; usize	some (some [(8, 6, [1, 2, 0, 0, 0, 7]), (16, 2, []), (20, 2, [9, 0])])	some (some [(8, 14, [1, 2, 0, 0, 0, 7, 0, 0, 1, 1, 0, 0, 9, 0])])	WasmSegmentGather	join_ok
 DataPool	wasm-image-data	src/lib.rs	pool.base.unwrap()	pool.base.unwrap() ^ 1	some (some [(8, 6, [1, 2, 0, 0, 0, 7]), (16, 2, []), (20, 2, [9, 0])])	some (some [(8, 6, [1, 2, 0, 0, 0, 7]), (16, 2, []), (21, 2, [9, 0])])	WasmSegmentGather	join_ok

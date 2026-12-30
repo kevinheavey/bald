@@ -46,4 +46,23 @@ def EachListed := found
 def OwnPriority := found
 def OwnFile := found
 
+def numbered : Option (List (Nat × Nat)) :=
+  match (bald_wasm_linker_code.calls ⟨⟨⟨fun _ r => ok (.Ok (7#u32,r.2))⟩,fun _ r => ok (.Ok (7#u32,r.2),())⟩,fun _ r => ok (.Ok (7#u32,r.2))⟩
+      (Array.make 2#usize [(1#u32,0#usize,3#usize),(2#u32,0#usize,4#usize)]).to_slice (E := Unit) ()).match with
+  | .ok (.Ok out) => some (out.val.map fun c => (c.1.val,c.2.val))
+  | _ => none
+
+def EachCall := numbered
+
+def body (n : Std.U8) : Option (alloc.vec.Vec Std.U8) := some (alloc.slice.Slice.into_vec (Array.make 1#usize [n]).to_slice)
+
+def bodies : Option (List Nat × List Nat) :=
+  match (Bodies.parts ⟨body 1#u8,body 2#u8,1#usize,body 3#u8,body 4#u8,body 5#u8,body 6#u8⟩).match with
+  | .ok (u,v) => some (u.val.map (·.val),v.val.map (·.val))
+  | _ => none
+
+def FirstBodies := bodies
+def LaterBodies := bodies
+def EachTrap := bodies
+
 end WasmLinkerCases

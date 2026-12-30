@@ -43,6 +43,18 @@ pub fn join<'a>(
     Ok((pending.finish()?, offsets))
 }
 
+/// Number the segments that the module stores, from `next` on, and return the number after them. With `only_tls`, others keep theirs.
+pub fn number(segments: &mut [Output<'_>], mut next: u32, only_tls: bool) -> u32 {
+    for segment in segments {
+        let segment = &mut segment.runtime;
+        if segment.index.is_some() && (segment.tls || !only_tls) {
+            segment.index = Some(next);
+            next += 1;
+        }
+    }
+    next
+}
+
 /// Add the segments of the inputs, without those that are in pools.
 fn patched<'a>(input: &Input<'a, 'a, '_>, mut pending: Pending<'a>) -> Result<(Pending<'a>, FunctionOffsets)> {
     let mut offsets = FunctionOffsets::new();
