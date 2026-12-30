@@ -169,6 +169,8 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | The functions for `Debug`, equality and order are made per Rust type if a `char` or path is in it | Blood has the same type for a `u32` or list, which looks and compares differently | P |
 | `collect`, `sum` and so on of a `zip` whose first part changes something or can panic is refused, unless both parts are read by position | Whether Rust evaluates one item more of it depends on what uses the `zip` | R, P |
 | Where both parts of a `zip` have `TrustedRandomAccess`, which rustc tells, the first one ends before the item that the second one lacks | `std` reads them by position, and evaluates no item more | R, P |
+| `eq` of two iterators with `TrustedLen` compares the lengths before any item, where evaluating the items shows or can panic | `std` does | R, P |
+| `next_back` of an iterator that skips, takes or steps with a count is refused | The count is for items from the front | P |
 | `mem::swap` and `mem::replace` of `&mut` variables are refused | Such a name is a place in Blood, so the values would be swapped | P |
 | Text checked in a loop and kept after it stays rejected | Blood has no view of bytes as text, so the checked text is a copy that ends with the loop's turn | P |
 | A name from a pattern in a condition is a copy or a view of its own where its place, or a variable or index on the way there, can change later | Rust finds the place once, when it matches | R |

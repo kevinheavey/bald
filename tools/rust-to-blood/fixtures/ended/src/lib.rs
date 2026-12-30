@@ -152,3 +152,34 @@ fn zips() {
     assert_eq!((zipped(&trace, &[1, 2, 3], &[4, 5]), trace.get()), (24, 12));
     assert_eq!((zipped_after_a_filter(&trace, &[4, 5, 6], &[1, 0, 1]), trace.get()), (9, 12456));
 }
+
+/// `eq` compares the lengths first where Rust knows them.
+pub fn alike(trace: &Cell<u32>, v: &[u32], w: &[u32]) -> bool {
+    v.iter().map(|x| noted(trace, *x)).eq(w.iter().copied())
+}
+
+pub fn from_both_ends(v: &[u32]) -> [Option<(usize, u32)>; 3] {
+    let mut items = v.iter().copied().enumerate();
+    [items.next_back(), items.next(), items.next_back()]
+}
+
+/// The first items are still to be skipped.
+pub fn skipped_from_the_back(trace: &Cell<u32>, v: &[u32]) -> Option<u32> {
+    let mut items = v.iter().map(|x| noted(trace, *x)).skip(1);
+    items.next_back()
+}
+
+pub fn without_repeats(trace: &Cell<u32>, mut v: Vec<u32>) -> Vec<u32> {
+    v.dedup_by_key(|x| noted(trace, *x) / 2);
+    v
+}
+
+#[test]
+fn more_iterators() {
+    let trace = Cell::new(0);
+    assert_eq!((alike(&trace, &[1, 2], &[1]), trace.get()), (false, 0));
+    assert_eq!((alike(&trace, &[1, 2], &[1, 3]), trace.get()), (false, 12));
+    assert_eq!(from_both_ends(&[5, 6, 7]), [Some((2, 7)), Some((0, 5)), Some((1, 6))]);
+    trace.set(0);
+    assert_eq!((without_repeats(&trace, vec![2, 3, 4]), trace.get()), (vec![2, 4], 3242));
+}

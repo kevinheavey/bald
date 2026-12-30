@@ -46,8 +46,8 @@ const PLAIN: &[&str] = &[
 ];
 
 impl<'tcx> Tr<'tcx> {
-    /// Whether `std` reads the iterator of `t` by position in a `zip`.
-    fn read_by_position(&self, t: Ty<'tcx>) -> bool {
+    /// Whether what `into_iter` gives of `t` has a trait of `std::iter`.
+    fn iterates_as(&self, t: Ty<'tcx>, name: &str) -> bool {
         let tcx = self.tcx;
         let into_iter = tcx.lang_items().into_iter_fn().unwrap();
         let of = tcx.associated_items(tcx.parent(into_iter));
@@ -57,7 +57,7 @@ impl<'tcx> Tr<'tcx> {
             return false;
         };
         let core = into_iter.krate;
-        let found = tcx.traits(core).iter().copied().find(|&d| tcx.item_name(d).as_str() == "TrustedRandomAccess");
+        let found = tcx.traits(core).iter().copied().find(|&d| tcx.item_name(d).as_str() == name);
         let infer = tcx.infer_ctxt().build(self.env().typing_mode());
         infer.type_implements_trait(found.unwrap(), [iter], self.env().param_env).must_apply_modulo_regions()
     }
@@ -73,7 +73,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             a.stages.push(Stage::Together(String::new()));
             return Ok(());
         }
-        if !types.iter().all(|&t| self.tr.read_by_position(t)) {
+        if !types.iter().all(|&t| self.tr.iterates_as(t, "TrustedRandomAccess")) {
             return Ok(());
         }
         self.ends_once(b);
@@ -83,6 +83,29 @@ impl<'tcx> Cx<'_, 'tcx> {
         let left = self.temp("left", "u64", &count);
         a.stages.push(Stage::Together(left));
         Ok(())
+    }
+
+    /// `eq` of two iterators whose lengths Rust knows compares those first, and evaluates nothing if they
+    /// differ. The condition, where that shows.
+    pub fn lengths_first(
+        &mut self,
+        a: &mut Pipe<'tcx>,
+        b: &mut Pipe<'tcx>,
+        args: &[ExprId],
+        span: Span,
+    ) -> R<Option<String>> {
+        let types = [self.et(args[0]), self.et(args[1])];
+        let first = types.iter().all(|&t| self.tr.iterates_as(t, "TrustedLen"))
+            || types.iter().any(|&t| self.tr.is_parallel(t));
+        if !first || !self.items_act(a, true) && !self.items_act(b, true) {
+            return Ok(None);
+        }
+        self.ends_once(a);
+        self.ends_once(b);
+        match (self.length(a)?, self.length(b)?) {
+            (Some(a), Some(b)) => Ok(Some(format!("{a} == {b}"))),
+            _ => no(span, "comparing iterators whose items change something, and whose lengths Rust compares first"),
+        }
     }
 
     /// Give the ends of ranges names if they are computed.

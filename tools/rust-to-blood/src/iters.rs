@@ -1829,6 +1829,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             cx.empty_breaks(|cx| {
                 cx.heads(pipe, done, span)?;
                 let item = cx.step(pipe, done, from_back, span)?;
+                let counted;
+                let pipe = if from_back {
+                    counted = cx.counted_back(pipe, span)?;
+                    &counted
+                } else {
+                    pipe
+                };
                 let t = cx.source_item(pipe);
                 let (item, _) = cx.through(pipe, item, t, skip, done, "x", span)?;
                 let item = cx.passed(&item, given);
@@ -1839,6 +1846,33 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let name = self.fresh("next");
         self.push(format!("let {name}: Option<{shown}> = {text}"));
         Ok(if self.tr.is_copy(pipe.item) || pipe.item.is_ref() { name } else { format!("move {name}") })
+    }
+
+    /// The stages for an item that was just taken from the back.
+    fn counted_back(&mut self, pipe: &Pipe<'tcx>, span: Span) -> R<Pipe<'tcx>> {
+        let mut pipe = pipe.clone();
+        for at in 0..pipe.stages.len() {
+            match &pipe.stages[at] {
+                Stage::Enumerate(var, false) => {
+                    // Its number is that of all items before it.
+                    let before = Pipe { stages: pipe.stages[..at].to_vec(), ..pipe.clone() };
+                    let Some(left) = self.length(&before)? else {
+                        return no(span, "`next_back` of an `enumerate` without a length");
+                    };
+                    let index = self.temp("index", "u64", &format!("{var} + {left}"));
+                    pipe.stages[at] = Stage::Enumerate(index, false);
+                }
+                Stage::Enumerate(_, true)
+                | Stage::Skip(_)
+                | Stage::Take(_)
+                | Stage::SkipWhile(..)
+                | Stage::StepBy(..) => {
+                    return no(span, "`next_back` of an iterator that counts its items");
+                }
+                _ => {}
+            }
+        }
+        Ok(pipe)
     }
 
     /// Within `f`, a bare `break` that leaves the loop gives `.None`.
@@ -2751,23 +2785,38 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "eq" | "ne" => {
                 let mut other = self.into_pipe_any(args[1])?;
                 let theirs = other.item;
-                self.settle(&mut other)?;
-                let same = self.temp("same", "bool", "true");
-                let end = self.made();
-                self.each(pipe, vec![end], None, "x", span, &mut |cx, x| {
-                    let x = cx.hold(&x, item, "x", span)?;
-                    let next = cx.pull(&other, false, span)?;
-                    let y = cx.fresh("y");
-                    let (mut lines, ()) = cx.buffer(|cx| cx.leave(end, false, None, span))?;
-                    lines.insert(0, format!("{same} = false"));
-                    cx.push(format!("let .Some({y}) = {next} else {}", braces(&lines)));
-                    let equal = cx.equal(item, theirs, &x, &y, span)?;
-                    cx.push(format!("if {} {}", negated(&equal), braces(&lines)));
-                    Ok(())
+                let alike = self.lengths_first(&mut pipe, &mut other, args, span)?;
+                let (lines, same) = self.buffer(|cx| {
+                    cx.settle(&mut other)?;
+                    let same = cx.temp("same", "bool", "true");
+                    let end = cx.made();
+                    cx.each(pipe, vec![end], None, "x", span, &mut |cx, x| {
+                        let x = cx.hold(&x, item, "x", span)?;
+                        let next = cx.pull(&other, false, span)?;
+                        let y = cx.fresh("y");
+                        let (mut lines, ()) = cx.buffer(|cx| cx.leave(end, false, None, span))?;
+                        lines.insert(0, format!("{same} = false"));
+                        cx.push(format!("let .Some({y}) = {next} else {}", braces(&lines)));
+                        let equal = cx.equal(item, theirs, &x, &y, span)?;
+                        cx.push(format!("if {} {}", negated(&equal), braces(&lines)));
+                        Ok(())
+                    })?;
+                    let (mut lines, next) = cx.buffer(|cx| cx.pull(&other, false, span))?;
+                    lines.push(format!("{same} = {next} is .None"));
+                    cx.push(format!("if {same} {}", braces(&lines)));
+                    Ok(same)
                 })?;
-                let (mut lines, next) = self.buffer(|cx| cx.pull(&other, false, span))?;
-                lines.push(format!("{same} = {next} is .None"));
-                self.push(format!("if {same} {}", braces(&lines)));
+                let same = match alike {
+                    None => {
+                        self.out.extend(lines);
+                        same
+                    }
+                    Some(alike) => {
+                        let equal = self.temp("equal", "bool", &alike);
+                        self.push(format!("if {equal} {{\n{}\n{equal} = {same}\n}}", lines.join("\n")));
+                        equal
+                    }
+                };
                 if method == "eq" { same } else { format!("!{same}") }
             }
             "is_sorted" | "is_sorted_by_key" => {

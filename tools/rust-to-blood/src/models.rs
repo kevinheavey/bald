@@ -3251,12 +3251,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let sig = self.closure_sig(&clo, span)?;
                 let key = name.ends_with("key");
                 let (mut lines, text) = self.buffer(|cx| {
+                    // Rust passes the later item first.
                     if key {
-                        let l = cx.apply(&clo, vec![(x.clone(), sig.0[0])], span)?;
-                        let r = cx.apply(&clo, vec![(y.clone(), sig.0[0])], span)?;
+                        let l = cx.apply(&clo, vec![(y.clone(), sig.0[0])], span)?;
+                        let r = cx.apply(&clo, vec![(x.clone(), sig.0[0])], span)?;
                         return cx.equal(sig.1, sig.1, &l, &r, span);
                     }
-                    // Rust passes the later item first.
                     cx.apply(&clo, vec![(y.clone(), sig.0[0]), (x.clone(), sig.0[1])], span)
                 })?;
                 lines.push(text);
