@@ -59,21 +59,26 @@ def dysymtab : Record := ⟨DysymtabCommand,DysymtabCommand.Insts.BytemuckPodPod
 def row : Record := ⟨Nlist64,Nlist64.Insts.BytemuckPodPod,16,RowOf,fun l _ =>
   ⟨⟨scalar l 0,scalar l 4,scalar l 5,scalar l 6,scalar l 8⟩,word ..,byte ..,byte ..,half ..,wide ..⟩⟩
 def reloc : Record := ⟨RelocationInfo,RelocationInfo.Insts.BytemuckPodPod,8,RelocOf,fun l _ => ⟨⟨signed l 0,scalar l 4⟩,signed_is ..,word ..⟩⟩
+def linked : Record := ⟨LinkeditDataCommand,LinkeditDataCommand.Insts.BytemuckPodPod,16,fun l c => c.dataoff.val = num l 8 4 ∧ c.datasize.val = num l 12 4,fun l _ =>
+  ⟨⟨0#u32,0#u32,scalar l 8,scalar l 12⟩,word ..,word ..⟩⟩
+def build : Record := ⟨BuildVersionCommand,BuildVersionCommand.Insts.BytemuckPodPod,24,fun l c => c.platform.val = num l 8 4 ∧ c.minos.val = num l 12 4,fun l _ =>
+  ⟨⟨0#u32,0#u32,scalar l 8,scalar l 12,0#u32,0#u32⟩,word ..,word ..⟩⟩
 def four : Record := ⟨Std.U32,U32.Insts.BytemuckPodPod,4,fun l x => x.val = num l 0 4,fun l _ => ⟨scalar l 0,word ..⟩⟩
 def eight : Record := ⟨Std.U64,U64.Insts.BytemuckPodPod,8,fun l x => x.val = num l 0 8,fun l _ => ⟨scalar l 0,wide ..⟩⟩
 
-def all : List Record := [header,command,segment,section_,symtab,dysymtab,row,reloc,four,eight]
+def all : List Record := [header,command,segment,section_,symtab,dysymtab,row,reloc,linked,build,four,eight]
 
 /-- The names in the translation. -/
 theorem tags : all.map Record.tag = ["bald_macho_types.MachHeader64","bald_macho_types.LoadCommand","bald_macho_types.SegmentCommand64","bald_macho_types.Section64",
-    "bald_macho_types.SymtabCommand","bald_macho_types.DysymtabCommand","bald_macho_types.Nlist64","bald_macho_types.RelocationInfo","Std.U32","Std.U64"] := rfl
+    "bald_macho_types.SymtabCommand","bald_macho_types.DysymtabCommand","bald_macho_types.Nlist64","bald_macho_types.RelocationInfo",
+    "bald_macho_types.LinkeditDataCommand","bald_macho_types.BuildVersionCommand","Std.U32","Std.U64"] := rfl
 
 theorem unique {e e' : Record} (m : e ∈ all) (m' : e' ∈ all) (tag : e'.tag = e.tag) : e' = e :=
   List.inj_on_of_nodup_map (show (all.map Record.tag).Nodup by rw [tags]; decide) m' m tag
 
 theorem sizes {e : Record} (m : e ∈ all) : RecordSize.Fits e.type e.size := by
   simp only [all,List.mem_cons,List.not_mem_nil,or_false] at m
-  rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · count_fields a,b,c,d,e,f,g,h
   · count_fields a,b
   · count_fields a,b,c,d,e,f,g,h,i,j,k
@@ -82,6 +87,8 @@ theorem sizes {e : Record} (m : e ∈ all) : RecordSize.Fits e.type e.size := by
   · count_fields a,b,c,d,e,f,g,h,i,j,k,l,m,n,o,p,q,r,s,t
   · count_fields a,b,c,d,e
   · count_fields a,b
+  · count_fields a,b,c,d
+  · count_fields a,b,c,d,e,f
   · exact ⟨RecordSize.Count.index (T := Std.U32)⟩
   · exact ⟨RecordSize.Count.index (T := Std.U64)⟩
 
@@ -115,7 +122,7 @@ theorem size_ok {e : Record} (m : e ∈ all) : ∃ n, core.mem.size_of (σ := Wo
   have : ∃ n : Std.Usize, ∀ e' ∈ all, e'.type = e.type → n.val = e'.size := by
     have small : e.size ≤ 80 := by
       simp only [all,List.mem_cons,List.not_mem_nil,or_false] at m
-      rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+      rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
     exact ⟨.ofNatCore e.size (by scalar_tac),fun e' m' same => RecordSize.unique (sizes m) (sizes m') same.symm⟩
   obtain ⟨n,run⟩ := pick_some this
   exact ⟨n,run,pick_ok run e m rfl⟩
@@ -150,6 +157,8 @@ theorem pods : Pods World where
   dysymtab := holds (e := dysymtab) (by simp [all])
   row := holds (e := row) (by simp [all])
   reloc := holds (e := reloc) (by simp [all])
+  linked := holds (e := linked) (by simp [all])
+  build := holds (e := build) (by simp [all])
   word := holds (e := four) (by simp [all])
   wide := holds (e := eight) (by simp [all])
 

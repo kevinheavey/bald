@@ -91,6 +91,8 @@ structure Pods (σ : Type) [Foreign σ] [Calls σ] : Prop where
   dysymtab : Pod σ DysymtabCommand.Insts.BytemuckPodPod 80 fun l t => t.indirectsymoff.val = num l 56 4 ∧ t.nindirectsyms.val = num l 60 4
   row : Pod σ Nlist64.Insts.BytemuckPodPod 16 RowOf
   reloc : Pod σ RelocationInfo.Insts.BytemuckPodPod 8 RelocOf
+  linked : Pod σ LinkeditDataCommand.Insts.BytemuckPodPod 16 fun l c => c.dataoff.val = num l 8 4 ∧ c.datasize.val = num l 12 4
+  build : Pod σ BuildVersionCommand.Insts.BytemuckPodPod 24 fun l c => c.platform.val = num l 8 4 ∧ c.minos.val = num l 12 4
   word : Pod σ U32.Insts.BytemuckPodPod 4 fun l x => x.val = num l 0 4
   wide : Pod σ U64.Insts.BytemuckPodPod 8 fun l x => x.val = num l 0 8
 

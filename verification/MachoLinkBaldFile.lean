@@ -460,6 +460,7 @@ structure Parsed (b : ByteArray) (f : ObjectFile) (head : Header) (parts : Array
   hints : head.hints b = .ok f.hints
   platforms : head.platforms = .ok f.platforms
   dataInCode : head.dataInCode b = .ok f.dataInCode
+  options : ∃ o, (head.commands.filter (·.code == 0x2d)).mapM readOption = .ok o ∧ f.options = o.toList
   sections : f.sections.toList.length = parts.toList.length ∧ ∀ (n : Nat) (s : Section) (start count : Nat), parts[n]? = some (s,start,count) →
     ∃ p, f.sections[n]? = some p ∧ readFixups head.arch b (parts.map (·.1)) (numbering rows.toList 0).toArray indirect s start count = .ok p
   symbols : ∀ (i : Nat) (r : Row), (rows.toList.filter (!·.stab))[i]? = some r → ∃ s, f.symbols[i]? = some s ∧ readSymbol r (parts.map (·.1)) = .ok s
@@ -506,12 +507,12 @@ theorem parsed {path : String} {b : ByteArray} {f : ObjectFile} (h : ObjectFile.
   obtain ⟨symbols,hs,h⟩ := bind_ok.mp h
   obtain ⟨indirect,hi,h⟩ := bind_ok.mp h
   obtain ⟨sections,hn,h⟩ := bind_ok.mp h
-  obtain ⟨_,_,h⟩ := bind_ok.mp h
+  obtain ⟨o,hw,h⟩ := bind_ok.mp h
   obtain ⟨_,hd,h⟩ := bind_ok.mp h
   obtain ⟨_,ho,h⟩ := bind_ok.mp h
   obtain ⟨_,hl,h⟩ := bind_ok.mp h
   cases h
-  refine ⟨head,parts,rows,indirect,hh,by simpa using require_ok.mp kind,hp,hr,hi,rfl,rfl,ho,hl,hd,⟨(array_mapM_ok hn).1,fun n s start count at_ => ?_⟩,
+  refine ⟨head,parts,rows,indirect,hh,by simpa using require_ok.mp kind,hp,hr,hi,rfl,rfl,ho,hl,hd,⟨o,hw,rfl⟩,⟨(array_mapM_ok hn).1,fun n s start count at_ => ?_⟩,
     fun i r at_ => (array_mapM_ok hs).2 i r ?_,by simpa using (array_mapM_ok hs).1⟩
   · obtain ⟨p,there,run⟩ := (array_mapM_ok hn).2 n _ at_
     exact ⟨p,there,label_ok run⟩
