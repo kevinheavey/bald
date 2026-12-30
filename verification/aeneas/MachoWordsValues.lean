@@ -43,11 +43,6 @@ macro "pushing" : tactic => `(tactic| (
 open Lean in
 macro "settling" : tactic => `(tactic| (rw [← given $(mkIdent `e)] at $(mkIdent `yes):ident; rw [$(mkIdent `yes) rfl]))
 
-theorem needed {b : Bool} {e : String} {α : Type} {x : CoreLink.Result α} {y : α} (h : (do CoreLink.require b e; x) = .ok y) : b = true ∧ x = .ok y := by
-  cases b with
-  | true => exact ⟨rfl,h⟩
-  | false => cases h
-
 theorem kept_ok {m0 : MachoArgs (σ := σ)} {o o' : MachoLink.Options} (M : Means m0 s o) {w x : String} {f : MachoLink.Options → String → CoreLink.Result MachoLink.Options}
     (k : (w,f) ∈ MachoLink.Options.values) (into : w ∈ kept) (v : f o x = .ok o') {a : Str} (t : Text a w) {ws : List String} (c : Sees it i (x::ws)) {r : Out σ I}
     (run : s.on it a i d = ok r) : Reads it m0 o' ws r := by

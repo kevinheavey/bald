@@ -232,6 +232,11 @@ theorem pushed {α : Type} {v w : alloc.vec.Vec α} {x : α} (h : alloc.vec.Vec.
     simp
   · simp at h
 
+theorem needed {b : Bool} {e : String} {α : Type} {x : CoreLink.Result α} {y : α} (h : (do CoreLink.require b e; x) = .ok y) : b = true ∧ x = .ok y := by
+  cases b with
+  | true => exact ⟨rfl,h⟩
+  | false => cases h
+
 theorem Text.full {a : Str} {w : String} (t : Text a w) (n : w ≠ "") : core.str.Str.is_empty a = ok false := by
   have : Slice.val a ≠ [] := fun e => n (bytes_inj ((text_iff.mp t).symm.trans e))
   simp only [core.str.Str.is_empty,ok.injEq]

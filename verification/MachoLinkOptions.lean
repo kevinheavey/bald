@@ -91,26 +91,31 @@ structure Options where
 namespace Options
 open Read
 
-/-- A number in hexadecimal, with or without `0x`. -/
+/-- What follows a prefix. -/
+def after (prefix_ s : String) : Option String :=
+  if prefix_.toList.isPrefixOf s.toList then some (String.ofList (s.toList.drop prefix_.toList.length)) else none
+
+/-- The value of a hexadecimal digit. -/
+def nibble (c : Char) : Option Nat :=
+  if 48 ≤ c.toNat ∧ c.toNat ≤ 57 then some (c.toNat-48)
+  else if 97 ≤ c.toNat ∧ c.toNat ≤ 102 then some (c.toNat-87)
+  else if 65 ≤ c.toNat ∧ c.toNat ≤ 70 then some (c.toNat-55)
+  else none
+
+/-- A number in hexadecimal, with or without `0x`. It has to fit in 64 bits. -/
 def hexadecimal (s : String) : Result Nat := do
-  let digits := (((s.dropPrefix "0x").toString).dropPrefix "0X").toString.toList
-  require (!digits.isEmpty) s!"invalid number {s}"
-  digits.foldlM (init := 0) fun n c =>
-    if '0' ≤ c && c ≤ '9' then .ok (16*n+(c.toNat-48))
-    else if 'a' ≤ c.toLower && c.toLower ≤ 'f' then .ok (16*n+(c.toLower.toNat-87))
-    else .error s!"invalid number {s}"
+  let digits := (((after "0x" s) <|> (after "0X" s)).getD s).toList
+  let some n := digits.foldlM (init := 0) fun n c => (nibble c).map (16*n+·) | throw s!"invalid number {s}"
+  require (!digits.isEmpty && n < 2^64) s!"invalid number {s}"
+  return n
 
 def readPlatform (name minimum sdk : String) : Result Platform := do
-  let id ← match name.toNat?, platformNames.lookup name with
+  let id ← match decimal name.toList, platformNames.lookup name with
     | some n, _ | none, some n => pure n
     | _, _ => throw s!"unknown platform {name}"
   return ⟨id,← readVersion minimum,← readVersion sdk⟩
 
 def request (o : Options) (r : Request) : Options := { o with requests := o.requests.push r }
-
-/-- What follows a prefix. -/
-def after (prefix_ s : String) : Option String :=
-  if prefix_.toList.isPrefixOf s.toList then some (String.ofList (s.toList.drop prefix_.toList.length)) else none
 
 /-- Options for a library or framework that take its name or path as an argument. -/
 def libraries_ : List (String × (String → Request)) := [

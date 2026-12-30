@@ -53,9 +53,21 @@ def readTarget (s : String) : Result Slice := do
   if platform == "<"++String.ofList number++">" then return (arch,(String.ofList number).toNat?.getD 0)
   return (arch,(platformNames.lookup platform).getD 0)
 
+/-- The number that decimal digits stand for. -/
+def decimal (digits : List Char) : Option Nat :=
+  if digits.isEmpty then none
+  else digits.foldlM (init := 0) fun n c => if 48 ≤ c.toNat ∧ c.toNat ≤ 57 then some (10*n+(c.toNat-48)) else none
+
+/-- What lies between dots. -/
+def fields : List Char → List (List Char)
+  | [] => [[]]
+  | c::cs => if c = '.' then []::fields cs else match fields cs with
+    | f::fs => (c::f)::fs
+    | [] => [[c]]
+
 /-- A version such as 1.2.3, packed as in LC_ID_DYLIB. -/
 def readVersion (s : String) : Result Nat := do
-  let some parts := (s.splitOn ".").mapM (·.toNat?) | throw s!"invalid version {s}"
+  let some parts := (fields s.toList).mapM decimal | throw s!"invalid version {s}"
   let part := (parts[·]?.getD 0)
   require (parts.length ≤ 3 && part 0 < 2^16 && part 1 < 2^8 && part 2 < 2^8) s!"invalid version {s}"
   return part 0*2^16+part 1*2^8+part 2
