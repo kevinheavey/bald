@@ -1,5 +1,5 @@
 //! Mach-O section merging: which output section each atom goes to, and where.
-use anyhow::{Context, Result};
+use anyhow::Result;
 use bald_macho_atoms::Folds;
 use bald_macho_core::{MachoPlacements, OutSec, Placement};
 use bald_macho_ids::{AtomId, OutputSectionId};
@@ -101,61 +101,162 @@ pub fn merge(
     } else {
         bald_incremental_slots::IncrementalSlack::default()
     };
-    let mut output = Vec::new();
-    // Resolve each input name on first use. Different inputs can still
-    // reach the same output through a rename or literal folding.
-    let mut by_input = FxHashMap::default();
-    let mut by_name = FxHashMap::default();
-    let mut previous = None;
-    let mut placements = MachoPlacements::new(objects.iter().map(|object| object.sections.len()));
-    for atom in kept {
-        let section = section_for(&atom);
-        let MachoSection { size, align_pow2, flags, .. } = *section;
-        let align_modulus = section.alignment_padding(0);
-        let key = input_key(section);
-        let index = if let Some((prior, index)) = previous
-            && prior == key
-        {
-            index
-        } else {
-            let index = *by_input.entry(key).or_insert_with(|| {
-                let names = section_names(section, header.separate_cstring_literals, &routing);
-                *by_name.entry(names).or_insert_with(|| {
-                    output.push(output_section(section, names));
-                    output.len() - 1
-                })
-            });
-            previous = Some((key, index));
-            index
-        };
-        let out = &mut output[index];
-        if out.flags & bald_macho_types::SECTION_TYPE != flags & bald_macho_types::SECTION_TYPE
-            && !section.compatible_type(out.flags)
-        {
-            anyhow::bail!(
-                "{}: section ({},{}) has conflicting section types {:#x} and {:#x}",
-                objects[atom.object().index()].name,
-                out.segname,
-                out.sectname,
-                out.flags & bald_macho_types::SECTION_TYPE,
-                flags & bald_macho_types::SECTION_TYPE,
-            );
-        }
-        anyhow::ensure!(align_pow2 < u64::BITS, "Mach-O input-section alignment exponent is too large");
-        // An incremental image gives atoms a slot to grow into, except in a
-        // section whose `section$` bounds would then span the gaps.
-        let slot = if incremental && !bounded.contains(&(out.segname.as_str(), out.sectname.as_str())) {
-            bald_macho_core::incremental_atom_slot(&out.segname, &out.sectname, flags, size, slack)
-        } else {
-            size
-        };
-        let offset = append(out, atom, Seat { modulus: align_modulus, align_pow2, flags }, slot)
-            .context("merged Mach-O output section exceeds u64")?;
-        placements.set(atom, Some(Placement { out_sec: OutputSectionId::from_usize_unchecked(index), offset }));
-    }
-    place_folded(&mut placements, folds);
+    let room = Room { incremental, bounded, slack };
+    let (output, mut placements) = settle(objects, &kept, (header.separate_cstring_literals, &routing), &room)?;
+    place_folded(&mut placements, folds.iter());
     place_within(&mut placements, offsets);
     Ok(Plan { output, placements, symbol_order })
+}
+
+/// The slots of an incremental image.
+struct Room<'a> {
+    incremental: bool,
+    bounded: &'a [(&'a str, &'a str)],
+    slack: bald_incremental_slots::IncrementalSlack,
+}
+
+impl Room<'_> {
+    /// Whether atoms get slots to grow into. In a section with `section$` bounds, those would span the gaps.
+    #[inline]
+    fn grows(&self, out: &OutSec) -> bool {
+        self.incremental && !self.bounded.contains(&(out.segname.as_str(), out.sectname.as_str()))
+    }
+
+    /// The room for an atom of `size` bytes in `out`, which `grows` or does not.
+    #[inline]
+    fn slot(&self, grows: bool, out: &OutSec, flags: u32, size: u64) -> u64 {
+        if grows {
+            bald_macho_core::incremental_atom_slot(&out.segname, &out.sectname, flags, size, self.slack)
+        } else {
+            size
+        }
+    }
+}
+
+/// Which output section takes each input: one for each pair of names, in the order of the first inputs.
+#[derive(Default)]
+struct Routes<'a> {
+    previous: Option<(InputKey, usize)>,
+    /// Different inputs can still reach the same output through a rename or literal folding.
+    by_input: FxHashMap<InputKey, usize>,
+    by_name: FxHashMap<(&'a str, &'a str), usize>,
+}
+
+impl<'a> Routes<'a> {
+    /// The index of the output section for `section`. If there is none yet, it is the number of those that there are.
+    #[inline]
+    fn find(
+        &mut self,
+        section: &'a MachoSection,
+        separate: bool,
+        routing: &'a bald_macho_section_renames::Routing,
+    ) -> usize {
+        let key = input_key(section);
+        if let Some((prior, index)) = self.previous
+            && prior == key
+        {
+            return index;
+        }
+        let index = self.look_up(key, section, separate, routing);
+        self.previous = Some((key, index));
+        index
+    }
+
+    /// Out of line, so that `find` is short enough to inline: most inputs have the names of the one before.
+    #[inline(never)]
+    fn look_up(
+        &mut self,
+        key: InputKey,
+        section: &'a MachoSection,
+        separate: bool,
+        routing: &'a bald_macho_section_renames::Routing,
+    ) -> usize {
+        if let Some(&index) = self.by_input.get(&key) {
+            return index;
+        }
+        let next = self.by_name.len();
+        let index = *self.by_name.entry(section_names(section, separate, routing)).or_insert(next);
+        self.by_input.insert(key, index);
+        index
+    }
+}
+
+/// Start the output section `index` if it isn't there.
+#[inline]
+fn add(
+    output: &mut Vec<OutSec>,
+    index: usize,
+    first: &MachoSection,
+    separate: bool,
+    routing: &bald_macho_section_renames::Routing,
+) {
+    if index == output.len() {
+        output.push(output_section(first, section_names(first, separate, routing)));
+    }
+}
+
+enum Misfit {
+    Type,
+    Alignment,
+    Size,
+}
+
+/// Put an atom at the end of `out` and return its offset.
+#[inline]
+fn place(out: &mut OutSec, atom: AtomId, section: &MachoSection, room: &Room<'_>) -> Result<u64, Misfit> {
+    let (theirs, ours) = (out.flags & bald_macho_types::SECTION_TYPE, section.flags & bald_macho_types::SECTION_TYPE);
+    if theirs != ours && !section.compatible_type(out.flags) {
+        return Err(Misfit::Type);
+    }
+    if section.align_pow2 >= u64::BITS {
+        return Err(Misfit::Alignment);
+    }
+    let slot = room.slot(room.grows(out), out, section.flags, section.size);
+    let seat = Seat { modulus: section.alignment_modulus(), align_pow2: section.align_pow2, flags: section.flags };
+    append(out, atom, seat, slot).ok_or(Misfit::Size)
+}
+
+fn input<'a>(objects: &'a [MachoObject<'_>], atom: AtomId) -> &'a MachoSection {
+    &objects[atom.object().index()].sections[atom.section().index()]
+}
+
+/// Give the atoms places in this order.
+fn settle(
+    objects: &[MachoObject],
+    kept: &[AtomId],
+    (separate, routing): (bool, &bald_macho_section_renames::Routing),
+    room: &Room<'_>,
+) -> Result<(Vec<OutSec>, MachoPlacements)> {
+    let mut output = Vec::new();
+    let mut routes = Routes::default();
+    let mut placements = MachoPlacements::new(objects.iter().map(|object| object.sections.len()));
+    for &atom in kept {
+        let section = input(objects, atom);
+        let index = routes.find(section, separate, routing);
+        add(&mut output, index, section, separate, routing);
+        let offset = match place(&mut output[index], atom, section, room) {
+            Ok(offset) => offset,
+            Err(misfit) => return Err(refusal(misfit, &objects[atom.object().index()], &output[index], section.flags)),
+        };
+        placements.set(atom, Some(Placement { out_sec: OutputSectionId::from_usize_unchecked(index), offset }));
+    }
+    Ok((output, placements))
+}
+
+#[cold]
+fn refusal(misfit: Misfit, object: &MachoObject, out: &OutSec, flags: u32) -> anyhow::Error {
+    match misfit {
+        Misfit::Type => anyhow::anyhow!(
+            "{}: section ({},{}) has conflicting section types {:#x} and {:#x}",
+            object.name,
+            out.segname,
+            out.sectname,
+            out.flags & bald_macho_types::SECTION_TYPE,
+            flags & bald_macho_types::SECTION_TYPE,
+        ),
+        Misfit::Alignment => anyhow::anyhow!("Mach-O input-section alignment exponent is too large"),
+        Misfit::Size => anyhow::anyhow!("merged Mach-O output section exceeds u64"),
+    }
 }
 
 const ATTRIBUTES: u32 = bald_macho_types::S_ATTR_PURE_INSTRUCTIONS | bald_macho_types::S_ATTR_SOME_INSTRUCTIONS;
@@ -185,8 +286,9 @@ fn append(out: &mut OutSec, atom: AtomId, seat: Seat, slot: u64) -> Option<u64> 
 /// Input sections from which threads repay starting them.
 const MANY_ATOMS: usize = 1 << 14;
 
-fn place_folded(placements: &mut MachoPlacements, folds: &Folds) {
-    for (atom, representative) in folds.iter() {
+/// Give each folded atom the place of its representative.
+fn place_folded(placements: &mut MachoPlacements, folds: impl Iterator<Item = (AtomId, AtomId)>) {
+    for (atom, representative) in folds {
         placements.set(atom, placements.get(representative));
     }
 }
@@ -270,7 +372,9 @@ fn output_section(section: &MachoSection, (segment, name): (&str, &str)) -> OutS
 
 // String literals can be routed differently from regular sections with
 // the same names. No other flag affects section_names.
-fn input_key(section: &MachoSection) -> ([u8; 16], [u8; 16], bool) {
+type InputKey = ([u8; 16], [u8; 16], bool);
+
+fn input_key(section: &MachoSection) -> InputKey {
     (section.segname.field(), section.sectname.field(), section.sect_type() == bald_macho_types::S_CSTRING_LITERALS)
 }
 

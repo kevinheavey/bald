@@ -532,11 +532,19 @@ proves what follows for the image: an atom's address leaves the remainder that i
 
 - `append` in [bald-macho-section-merge](../crates/bald-macho-section-merge/src/lib.rs) puts an atom behind the others in its section (`append_keeps` in
   [MachoAppend](../verification/aeneas/MachoAppend.lean)). Both ways to merge sections use it, the one for many threads and the other.
+- `settle`, which merges on one thread, gives each atom of its list a place (`settle_is` in [MachoSettle](../verification/aeneas/MachoSettle.lean)). `MachoPlacements` has the same place, and no
+  other atom has one. The output section has the names that `section_names` gives, the same type or one that may share a section with it, and says that it has code if the atom does (`Suits`).
+  The room is at least the atom's size, also in an incremental image.
+- That section is one that the claim allows (`names_in` and `kind_in` in [MachoHouse](../verification/aeneas/MachoHouse.lean)), if no option renames sections.
+- `place_folded` puts a folded atom where its representative is, and `place_within` moves an atom that shares only a part of another ([MachoFolded](../verification/aeneas/MachoFolded.lean)).
 - `stack` in [bald-macho-layout](../crates/bald-macho-layout/src/lib.rs) gives the sections of a segment addresses behind each other (`stack_bands` in
   [MachoStack](../verification/aeneas/MachoStack.lean)). `__TEXT` and the segments of data use it.
 
-Not proved yet: that the loops around them reach each kept atom once, that `MachoPlacements` has the same places, folded atoms, that a section may hold its atoms (`names`, `kindOf`), and that
-the segments follow each other. Then `Laid`, `Places` and `Assigned.Fits` follow.
+`folded_is` assumes that no representative is folded itself, and `settle_is` that names of sections fit into 16 bytes. In an incremental image, atoms are assumed to be smaller than 2^50 bytes.
+On 2026-12-30, a temporary build of Bald compared this with its tables in all 2,277 links of the Mach-O tests, 168 of them with folds. All fit, and each atom that is kept had a place. With `--icf=all`,
+a function can share the address of one with another distance to an aligned address. The Lean linker doesn't support that option.
+
+Not proved yet: the merge with many threads, that the list has each kept atom, and that the segments follow each other. Then `Laid`, `Places` and `Assigned.Fits` follow.
 
 ### Header and load commands
 

@@ -64,15 +64,15 @@ structure Stacked (start stop filled : Nat) (l : List Band) : Prop where
   ends : start ≤ filled ∧ filled ≤ stop
 
 /-- Segments behind each other are one, as far as addresses go. -/
-theorem Stacked.join {a b c d f g : Nat} {l m : List Band} (h : Stacked a b f l) (k : Stacked c d g m) (after : b ≤ c) :
-    (∀ s ∈ l ++ m, a ≤ s.address ∧ s.address+s.size ≤ d) ∧ (l ++ m).Pairwise (fun s t => s.address+s.size ≤ t.address) ∧ ∀ s ∈ l ++ m, s.address%2^s.align = 0 := by
+theorem Stacked.join {a b c d f g : Nat} {l m : List Band} (h : Stacked a b f l) (k : Stacked c d g m) (after : b ≤ c) : Stacked a d d (l ++ m) := by
   have := h.ends
   have := k.ends
-  refine ⟨?_,List.pairwise_append.mpr ⟨h.order,k.order,fun s hs t ht => ?_⟩,?_⟩
-  · intro s hs
+  have inside : ∀ s ∈ l ++ m, a ≤ s.address ∧ s.address+s.size ≤ d := by
+    intro s hs
     rcases List.mem_append.mp hs with hs | hs
     · have := h.inside s hs; omega
     · have := k.inside s hs; omega
+  refine ⟨inside,List.pairwise_append.mpr ⟨h.order,k.order,fun s hs t ht => ?_⟩,?_,fun s hs _ => (inside s hs).2,by omega⟩
   · have := h.inside s hs; have := k.inside t ht; omega
   · intro s hs
     rcases List.mem_append.mp hs with hs | hs

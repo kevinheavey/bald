@@ -350,11 +350,48 @@ roots = ["crate::saved", "crate::undo"]
 cases = "MachoSavedCases"
 modules = { Straight = [], MachoSavedRecords = ["saved_exact", "undo_exact"], SavedRecordsExample = ["undone"] }
 
+# Names of sections are byte strings here, so `SectionName.field` pads them. Hashes, texts of errors and how much room a vector gets are not observed.
 [macho-section-merge]
-include = ["bald_macho_types::_", "bald_macho_core::_", "bald_macho_ids::_"]
-roots = ["crate::append"]
+include = ["bald_macho_types::_", "bald_macho_core::_", "bald_macho_ids::_", "bald_macho_input::MachoObject", "bald_macho_input::MachoSection", "bald_macho_input::_::sect_type", "bald_macho_input::_::alignment_modulus", "bald_macho_input::_::compatible_type", "bald_macho_input::_::is_zerofill", "bald_macho_section_renames::_", "bald_macho_literal_fold::literal_names", "bald_incremental_slots::_"]
+roots = ["crate::settle", "crate::place_folded", "crate::place_within"]
+opaque = ["crate::refusal"]
+labels = true
 cases = "MachoAppendCases"
-modules = { Straight = [], LoopRounds = [], LoopInverse = [], MachoAppend = ["append_keeps", "two_atoms"] }
+modules = { Straight = [], LoopRounds = [], LoopInverse = [], IteratorStream = [], MachoAppend = ["append_keeps", "two_atoms"], MachoRows = [], MachoRoutes = ["key_names", "look_up_is"], MachoSlotRoom = [], MachoSettle = ["settle_is"], MachoFolded = ["folded_is", "within_is"], MachoHouse = ["names_in", "kind_in"], MachoSettleExample = ["placed", "housed"] }
+
+[macho-section-merge.models]
+# The catalog entry ragged-table is about the table itself.
+"bald_ragged_table.RaggedTable" = "List (List T)"
+"bald_ragged_table.RaggedTable.filled" = """
+fun lengths value => do
+    let it ← coreitertraitscollectIntoIteratorT1UsizeClause1_IntoIterInst.into_iter lengths
+    let sizes ← alloc.vec.FromIteratorVec.iterToList coreitertraitscollectIntoIteratorT1UsizeClause1_IntoIterInst.iteratorInst it []
+    ok (sizes.map fun n => List.replicate n.val value)"""
+"bald_ragged_table.RaggedTable.get" = "fun t i => match t[i.val]? with | some r => if h : r.length ≤ Usize.max then ok (some (Slice.from r h)) else fail .panic | none => ok none"
+"bald_ragged_table.RaggedTable.Insts.CoreOpsIndexIndexMutUsizeSlice.index_mut" = "fun t i => match t[i.val]? with | some r => if h : r.length ≤ Usize.max then ok (Slice.from r h, fun s => t.set i.val s.val) else fail .panic | none => fail .panic"
+"Array.Insts.CoreHashHash.hash" = "fun _ h => ok h"
+"U8.Insts.CoreHashHash.hash" = "fun _ h => ok h"
+"Bool.Insts.CoreHashHash.hash" = "fun _ h => ok h"
+"TupleTBC.Insts.CoreHashHash.hash" = "fun _ h => ok h"
+"rustc_hash.FxHasher" = "Unit"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.write" = "fun h _ => ok h"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.finish" = "fun _ => ok 0#u64"
+"rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher.build_hasher" = "ok"
+"rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault.default" = "ok ()"
+"Shared0T.Insts.CoreBorrowBorrow.borrow" = "ok"
+"std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+"std.collections.hash.map.HashMap.insert" = "fun m k v => do let old ← std.collections.hash.map.search (core.borrow.Borrow.Blanket K) corecmpEqInst k m.entries; ok (old, ⟨(k, v) :: m.entries⟩)"
+"alloc.string.String.as_str" = "alloc.string.String.Insts.CoreOpsDerefDerefStr.deref"
+"anyhow.Error" = "Unit"
+"refusal" = "fun _ _ _ _ => ok ()"
+"bald_input_copy_hash.Plans" = "Unit"
+"bald_symbol_pattern.bytes.BytePattern" = "Unit"
+"bald_macho_references.References" = "Unit"
+"bald_macho_section_name.SectionName" = "Str"
+"bald_macho_section_name.SectionName.as_str" = "ok"
+"bald_macho_input.MachoSection.in_segment" = "fun s k => bald_macho_types.Segment.is k s.segname"
+"bald_macho_input.MachoSection.is_section" = "fun s k => bald_macho_types.SectionKind.is k s.sectname"
+"bald_macho_section_name.SectionName.field" = "fun s => ok (Array.make 16#usize (s.val.take 16 ++ List.replicate (16 - s.val.length) 0#u8) (by simp; omega))"
 
 [macho-layout]
 include = ["bald_macho_types::_", "bald_macho_core::_", "bald_macho_ids::_", "bald_arithmetic::_"]

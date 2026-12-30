@@ -4128,12 +4128,13 @@ Stages `Laid` and `Places` of [the Mach-O claim](macho-link-claim.md#stages): ea
 [The table of stream 141](#stream-141-the-claim-for-mach-o) says what it takes as given. It gives the other streams `Assigned.Fits`.
 
 **Proved:** [atoms get places apart from each other](macho-link-claim.md#addresses) in their sections, and sections in their segments, aligned as they ask (`append_keeps`, `stack_bands`).
+Merging on one thread gives each atom one place, in a section with the names that `section_names` gives, and the table of places agrees (`settle_is`). The claim allows that section (`names_in`, `kind_in`). Folded atoms share the place of another (`folded_is`).
 
 **Next:**
 
-1. The loops of `merge` give each kept atom one place, and `MachoPlacements` has it. A folded atom gets the place of its representative (`place_folded`, `place_within`).
-2. `output_section` puts each atom in a section that `names` and `kindOf` allow.
-3. The segments of `layout` follow each other, and it only makes sections larger and more aligned than `merge` left them. Then `Assigned.Fits` follows.
+1. The segments of `layout` follow each other, and it only makes sections larger and more aligned than `merge` left them. Then `Assigned.Fits` follows.
+2. The list of atoms that `merge` places has each kept atom once (`bald_macho_order_file::order`).
+3. The merge with many threads, which large links use, gives the same places.
 4. Pieces that unwinding needs: `put`, `goes` and `room` of `Sits`, and `merged` of `Linked`.
 
 **Done when** both stages and `Assigned.Fits` are proved of Bald's Rust from `Selected.Fits` and the kept pieces, and the hypotheses hold on the real links of the Mach-O tests.

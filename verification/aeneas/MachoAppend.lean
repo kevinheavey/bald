@@ -43,7 +43,7 @@ theorem pushed {α} {v w : alloc.vec.Vec α} {x : α} (run : alloc.vec.Vec.push 
 theorem append_keeps {s s' : bald_macho_core.OutSec} {l : List Part} (h : Holds s l) {atom : bald_macho_ids.AtomId} {seat : Seat} {slot offset : Std.U64}
     (run : append s atom seat slot = ok (some offset,s')) :
     Holds s' (l ++ [⟨atom.object.val,atom.section.val,offset.val,slot.val,seat.modulus.val,seat.align_pow2.val⟩]) ∧ s.extent.size.val ≤ offset.val ∧ s'.extent.size.val = offset.val+slot.val ∧
-      s'.segname = s.segname ∧ s'.sectname = s.sectname ∧ s'.zerofill = s.zerofill := by
+      s'.segname = s.segname ∧ s'.sectname = s.sectname ∧ s'.zerofill = s.zerofill ∧ s'.flags = s.flags ||| (seat.flags &&& ATTRIBUTES) := by
   unfold append at run
   obtain ⟨e,e_,run⟩ := step run
   have e_ : e = s.extent.size := (got e_).symm
@@ -94,7 +94,7 @@ theorem append_keeps {s s' : bald_macho_core.OutSec} {l : List Part} (h : Holds 
   have pushed := pushed v_
   have below := s.extent.size.hBounds
   have coarse : (core.cmp.impls.OrdU32.max s.align_pow2 seat.align_pow2).val = max s.align_pow2.val seat.align_pow2.val := by simp
-  refine ⟨⟨?_,h.packed.add ?_ ?_ ?_ ?_ ?_,?_⟩,by omega,?_,rfl,rfl,rfl⟩
+  refine ⟨⟨?_,h.packed.add ?_ ?_ ?_ ?_ ?_,?_⟩,by omega,?_,rfl,rfl,rfl,rfl⟩
   · show List.Forall₂ listed _ v.val
     rw [pushed]
     exact List.rel_append h.parts (.cons ⟨rfl,rfl,rfl⟩ .nil)
