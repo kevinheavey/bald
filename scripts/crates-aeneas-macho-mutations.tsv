@@ -175,7 +175,7 @@ WeakStrong	macho-dylib-plan	src/lib.rs	strong || !weak_imports.contains(&name)	s
 WeakUnused	macho-dylib-plan	src/lib.rs	!dylib_use.weak && any && !strong	!dylib_use.weak && !strong	some [false, false, true]	some [false, true, true]	MachoDylibUses	weaken_is
 LeaveSystem	macho-dylib-plan	src/lib.rs	&& !system && drops	&& drops	some [false, true, false]	some [true, true, false]	MachoDylibLeave	leaving_is
 LeaveUses	macho-dylib-plan	src/lib.rs	keep(uses, dropped);	keep(uses, &[true]);	some [true]	some []	MachoDylibLeave	remove_is
-SpreadLast	macho-dylib-plan	src/lib.rs	while index < input_uses.len() && index < canonical.len() {	while index + 1 < input_uses.len() && index < canonical.len() {	some [true, true]	some [true, false]	MachoDylibReach	spread_all
+SpreadLast	macho-dylib-plan	src/lib.rs	while index < input_uses.len() && index < canonical.len() {	while index + 1 < input_uses.len() && index < canonical.len() {	some [true, true]	some [true, false]	MachoDylibSpread	spread_is
 HomeUsed	macho-dylib-plan	src/lib.rs	ordinal.raw() == edge.provider as i64 + 1)	ordinal.raw() == edge.provider as i64)	some [true, false, false]	some [false, false, false]	MachoDylibHomes	provides_is
 HomeParent	macho-dylib-plan	src/lib.rs	uses[edge.parent].autolinked = true;	uses[edge.provider].autolinked = true;	some [true, false, false]	some [false, false, true]	MachoDylibHomes	fulfil_is
 MachoBranchWord	macho-reloc	macho-reloc-field:src/arm64.rs	patch_field(old, 0, 26, (value >> 2) as u32)	patch_field(old, 0, 26, (value >> 1) as u32)	some 2483027970	some 2483027972	MachoRelocWords	branch_is
