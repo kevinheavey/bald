@@ -32,7 +32,7 @@ modules = { Straight = [], StubBytes = [], LeFields = [], MachoBranch = ["retarg
 [macho-chain-encoding]
 roots = ["crate::pack", "crate::pack_arm64e", "crate::split_link", "crate::join_link", "crate::Stride::checked", "crate::inline_bind_addend_fits", "crate::imports::put_import", "crate::imports::ImportFormat::widen", "crate::table::write_table", "crate::imports::read_import", "crate::imports::set_weak", "crate::relink::link_page", "crate::table::replace_imports", "crate::decode_auth"]
 cases = "MachoChainCases"
-modules = { Straight = [], OrFields = [], MachoOctets = [], MachoChainWords = ["plain", "arm64e"], MachoChainLinks = ["kept", "stride", "relinked", "linked"], MachoChainImports = ["put"], MachoChainFormat = ["widen"], MachoChainRecord = ["put_segment"], MachoChainTable = ["segments_table"], MachoChainWhole = ["write_table"], MachoChainRead = ["laid_reads"], MachoChainPatchRows = ["read", "strength"], MachoChainRelink = ["link_page"], MachoChainReplace = ["replace_imports"], MachoChainAuth = ["decoded"] }
+modules = { Straight = [], OrFields = [], MachoOctets = [], MachoChainWords = ["plain", "arm64e"], MachoChainLinks = ["kept", "stride", "relinked", "linked"], MachoChainImports = ["put"], MachoChainFormat = ["widen"], MachoChainRecord = ["put_segment"], MachoChainTable = ["segments_table"], MachoChainWhole = ["write_table"], MachoChainRead = ["laid_reads"], MachoChainPatchRows = ["read", "strength"], MachoChainRelink = ["link_page"], MachoChainReplace = ["replace_imports"], MachoChainAuth = ["decoded"], LoopRounds = [], RunSteps = [], MachoChainRuns = [], MachoChainExample = ["bind_word", "signed_word", "moved", "read_row", "strong_row", "page", "table", "patched"] }
 
 [binary-read]
 roots = ["crate::leb128::read_uleb128"]
@@ -286,7 +286,7 @@ shared = true
 include = ["bald_macho_chain_encoding::_", "bald_macho_ids::_"]
 roots = ["crate::pages::chain_segment", "crate::describe"]
 cases = "MachoChainedCases"
-modules = { MachoStore = [], MachoChainedWords = ["word"], MachoChainedSteps = ["strides", "store"], MachoChainedPages = ["page"], MachoChainedSegment = ["segment", "segment_ends"], PartialLoop = [], IteratorIndex = [], PartialPicks = [], MachoChainedTable = ["write_table_same"], MachoChainedPlan = ["number_is", "names_written", "import_rows_is"], MachoChainedSpread = ["segment_order_is", "fixups_end_is", "chain_segments_is"], MachoChainedReads = ["chains_read"], MachoChainedWhole = ["format_is", "describe_reads"], LoopRounds = [], MachoChainedExample = ["found"] }
+modules = { MachoStore = [], MachoChainedWords = ["word"], MachoChainedSteps = ["strides", "store"], MachoChainedPages = ["page"], MachoChainedSegment = ["segment", "segment_ends"], PartialLoop = [], IteratorIndex = [], PartialPicks = [], MachoChainedTable = ["write_table_same"], MachoChainedPlan = ["number_is", "names_written", "import_rows_is"], MachoChainedSpread = ["segment_order_is", "fixups_end_is", "chain_segments_is"], MachoChainedReads = ["chains_read"], MachoChainedWhole = ["format_is", "describe_reads"], MachoChainedExample = ["found"] }
 
 [macho-chained.models]
 "std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
@@ -308,6 +308,8 @@ MachoTrieRead = ["node_reads"]
 MachoTrieLayout = ["lay_out", "put_nodes"]
 MachoTrieWhole = ["trie_reads"]
 MachoTrieExport = ["export_flags", "payload_exports", "terminal_bytes", "append_node"]
+LoopRounds = []
+MachoTrieExample = ["found", "appended", "exported"]
 
 [macho-eh-prune]
 roots = ["crate::implicit::Ordinal::section", "crate::implicit::Field::decode", "crate::implicit::Field::pair", "crate::implicit::containing", "crate::implicit::subtractor", "crate::implicit::check_ordinals"]
@@ -750,6 +752,7 @@ MachoOpcodeWeak = ["precedes", "put_strong_before", "put_weak_name", "put_weak_b
 MachoOpcodeBindReads = ["binds_read", "weak_binds_read"]
 MachoOpcodeSorted = ["steps_sorted"]
 MachoTableReads = ["rebases_right", "binds_right", "weak_right"]
+MachoTableExample = ["rebased", "bound", "merged", "ordered"]
 
 [macho-dyld.models]
 "bald_error.Diagnostic" = "Unit"
