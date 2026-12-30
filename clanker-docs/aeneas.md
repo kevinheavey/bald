@@ -4344,6 +4344,7 @@ Nothing is said about the contents of the symbol tables, which the reference doe
 * `HeaderRows.headers`: `write_elf_headers` makes one `PT_LOAD` for each segment of the layout, `PT_TLS` and
   `PT_GNU_EH_FRAME` if the layout has them, and otherwise only rows that ask the kernel for nothing.
 * `HeaderBytes.wrote`: the file starts with these bytes, and the rest does not change.
+* [UsualFile](../verification/aeneas/UsualFile.lean)`.written` says the same for every kind of output, with the type of the file, and `read_back` that the claim's reader finds these headers in the finished file.
 * `SectionNames.names`: each section header names a string that ends with a zero byte.
 * `SectionRows.table`: the header table has an empty row, a row for each output section with its offset and
   size, the symbol tables and the names.

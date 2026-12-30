@@ -534,6 +534,8 @@ HeaderRelroZero	output-program-headers	src/lib.rs	if row.p_filesz == 0 {	if row.
 HeaderStack	output-program-headers	src/lib.rs	{ PF_R | PF_W | PF_X } else { PF_R | PF_W }	{ PF_R | PF_W } else { PF_R | PF_W | PF_X }	some [(7, 4, 8192, 8), (1685382481, 6, 0, 16), (0, 0, 0, 0)]	some [(7, 4, 8192, 8), (1685382481, 7, 0, 16), (0, 0, 0, 0)]	HeaderRows	segments
 HeaderCount	output-program-headers	src/lib.rs	if rows.len() as u64 != real_phnum {	if (rows.len() as u64) < real_phnum {	none	some [(7, 4, 8192, 8), (1685382481, 6, 0, 16), (0, 0, 0, 0)]	HeaderRows	headers
 HeaderSizes	output-program-headers	src/lib.rs	e_phoff: if phnum == 0 { 0 } else { ehdr_len },	e_phoff: if phnum == 0 { 0 } else { phdr_len },	some (64, 56, 3, 9, 8)	some (56, 56, 3, 9, 8)	HeaderBytes	wrote
+HeaderMoves	output-program-headers	src/lib.rs	e_type: if layout.pie { 3 } else { ET_EXEC },	e_type: if layout.pie { 1 } else { ET_EXEC },	some 3	some 1	UsualFile	written
+HeaderStays	output-program-headers	src/lib.rs	is_some_and(|vaddr| vaddr != 0)	is_some_and(|vaddr| vaddr == 0)	some 3	some 2	UsualFile	written
 HeaderOrder	output-program-headers	src/lib.rs	push(out, layout, table_row(layout)?);	table_row(layout)?;	some [(6, 4, 64, 280), (1, 4, 0, 512), (7, 4, 8192, 8), (1685382481, 6, 0, 0), (0, 0, 0, 0)]	none	HeaderRows	segments
 SectionStrings	output-section-headers	src/lib.rs	let at = bytes.len() as u32;	let at = bytes.len() as u32 + 1;	some ([0, 46, 116, 0, 46, 115, 121, 109, 116, 97, 98, 0], [1], some 4, some 12, 20)	some ([0, 46, 116, 0, 46, 115, 121, 109, 116, 97, 98, 0], [2], some 5, some 13, 21)	SectionNames	names
 SectionOffsets	output-section-headers	src/lib.rs	{ 4 } else { 2 }	{ 3 } else { 2 }	some (4137, 4168, 4488)	some (4137, 4168, 4424)	SectionPlan	sized
