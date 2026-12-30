@@ -67,7 +67,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     fn fn_path(&self, fun: ExprId) -> Option<(DefId, GenericArgsRef<'tcx>, String)> {
         let ty::FnDef(def, args) = *self.et(fun).kind() else { return None };
-        Some((def, args.no_bound_vars().unwrap(), self.std_name(def)))
+        // One of Bald's can have the name of one of these.
+        let name = if def.is_local() { String::new() } else { self.std_name(def) };
+        Some((def, args.no_bound_vars().unwrap(), name))
     }
 
     pub fn std_const(&mut self, def: DefId, _: GenericArgsRef<'tcx>, t: Ty<'tcx>) -> Option<String> {
@@ -1573,6 +1575,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "rotate_right" => {
                 let n = count(self)?;
                 format!("{x}.rotate_right({})", unsuffixed(&n))
+            }
+            "isolate_lowest_one" if t.starts_with('u') => {
+                let x = if self.is_path(&x) || is_literal(&x) { x } else { self.temp("bits", &t, &x) };
+                format!("{x} & (0{t} - {x})")
             }
             "trailing_zeros" => small(format!("{x}.trailing_zeros()")),
             "leading_zeros" => small(format!("{x}.leading_zeros()")),

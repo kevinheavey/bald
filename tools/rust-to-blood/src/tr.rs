@@ -1152,7 +1152,9 @@ impl<'tcx> Tr<'tcx> {
     /// How a parameter is passed, and its type.
     pub fn param_type(&mut self, t: Ty<'tcx>, span: Span) -> R<(&'static str, String)> {
         if self.carries(t) && self.lent_fields(t).is_empty() && !self.all_beside(t) {
-            return no(span, "a parameter with a struct in it that has a `&mut` field");
+            let what =
+                if self.carries_lent(t) { "a struct in it that has a `&mut` field" } else { "a function deep in it" };
+            return no(span, format!("a parameter with {what}"));
         }
         Ok(match t.kind() {
             // Blood refuses a change of such a parameter, so none is lost.

@@ -2201,6 +2201,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         {
             return Ok(Some(text));
         }
+        if method == "collect"
+            && let Some(text) = self.gathered(e, args[0], t, span)?
+        {
+            return Ok(Some(text));
+        }
         let mut pipe =
             if matches!(method, "eq" | "ne" | "cmp") { self.into_pipe_any(args[0])? } else { self.pipeline(args[0])? };
         pipe = self.ended(pipe, method, e, span)?;

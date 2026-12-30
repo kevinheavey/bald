@@ -356,7 +356,7 @@ pub fn refilled(line: &str) -> Vec<&str> {
 
 /// An `Option<&mut T>` from a function: whether there is one, and its place.
 /// The parts of the place that the function works out are in variables.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Sought {
     pub found: String,
     pub how: crate::found::How,
@@ -499,7 +499,8 @@ impl<'tcx> Cx<'_, 'tcx> {
             let range = ends.len() == 2;
             let mut texts = Vec::new();
             for end in ends {
-                if is_literal(end) {
+                // Another arm can have a variable there.
+                if is_literal(end) && !sought.found.is_empty() {
                     texts.push(end.to_owned());
                     continue;
                 }
@@ -530,11 +531,16 @@ impl<'tcx> Cx<'_, 'tcx> {
         let root = place.split(['.', '[']).next().unwrap_or("");
         let same = sought.place.as_ref().is_none_or(|p| *p == shape);
         if !same || !sought.known.contains(root) || self.refills.len() != sought.refills {
-            return no(span, "an `Option<&mut T>` to a place made in a function");
+            let what =
+                if sought.found.is_empty() { "a `&mut` to one of" } else { "an `Option<&mut T>` to a place made in" };
+            let rest = if sought.found.is_empty() { "several places" } else { "a function" };
+            return no(span, format!("{what} {rest}"));
         }
         sought.place = Some(shape);
         self.out.extend(lines);
-        self.push(format!("{} = true", sought.found));
+        if !sought.found.is_empty() {
+            self.push(format!("{} = true", sought.found));
+        }
         Ok(())
     }
 

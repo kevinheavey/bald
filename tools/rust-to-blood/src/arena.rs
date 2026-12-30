@@ -168,6 +168,11 @@ const FUNCTIONS: &[(&str, &str)] = &[
         "bald_input_types::ObjectFile::section_name",
         "for<'a, 'b> fn(&'a bald_input_types::ObjectFile<'link>, &'b bald_elf_abi::Shdr) -> &'link [u8]",
     ),
+    // It finds the symbol's index by its address, only to look up what is known of its name.
+    (
+        "bald_macho_input::MachoObject::parsed_index",
+        "for<'a, 'b> fn(&'a bald_macho_input::MachoObject<'link>, &'b bald_macho_types::Nlist64) -> std::option::Option<usize>",
+    ),
 ];
 
 /// The service that keeps values to the end of the program.
@@ -358,11 +363,12 @@ impl<'tcx> Cx<'_, 'tcx> {
     /// A call of a function that says something about a slice.
     fn slice_call(&mut self, path: &str, args: &[ExprId], span: Span) -> R<Option<String>> {
         let (of, method) = path.rsplit_once("::").unwrap();
-        if of != SHORT_BYTES && !matches!(method, "nul_len" | "section_name") {
+        if of != SHORT_BYTES && !matches!(method, "nul_len" | "section_name" | "parsed_index") {
             return Ok(None);
         }
         let texts = self.operands(args, |cx, _, e| cx.val(e))?;
         Ok(Some(match method {
+            "parsed_index" => self.temp("parsed", "Option<u64>", ".None"),
             "nul_len" => format!("rs.nul_len({})", texts[0]),
             "section_name" => format!("rs.c_str({}.shstrtab, {}.sh_name)", atom(&texts[0]), atom(&texts[1])),
             "get" => texts[0].clone(),
