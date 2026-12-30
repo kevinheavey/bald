@@ -395,6 +395,10 @@ as well as numeric diagnostics and information requests.
   `--pie` and `--no-merge-data-segments`, wasm-ld 23 counts the offset of a string in
   a merged string segment twice in code that takes its address, so it reads a
   later string or none. Bald's address is the string's.
+- **Definitions of what threads start with.** With shared memory, both refuse
+  a program that defines `__wasm_init_tls`, `__tls_base`, `__tls_size` or
+  `__tls_align`. wasm-ld ignores weak definitions and uses its own, but Bald
+  refuses those too.
 - **Weak functions with native and bitcode signatures.** When a weak
   function's bitcode definition comes before a native one with another
   signature, wasm-ld 23 keeps the bitcode definition and its output is
