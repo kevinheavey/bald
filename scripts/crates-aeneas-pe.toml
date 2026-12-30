@@ -171,6 +171,15 @@ modules = { Straight = [], RunPacking = [], AlignUp = [], LoopRounds = [], Offse
 "core.slice.iter.IterMut.Insts.CoreIterTraitsIteratorIteratorMutAT.any" = "fail"
 "core.mem.take" = "fun x => do let fresh ← defaultDefaultInst.default; ok (x, fresh)"
 
+[pe-gnu-import-order]
+parallel = true
+roots = ["crate::deal"]
+cases = "DealCases"
+modules = { Straight = [], PartialLoop = [], SliceParts = [], StableLists = [], PeDeal = ["deal_ok"] }
+
+[pe-gnu-import-order.models]
+"alloc.slice.Slice.sort_by" = "fun s f => bald_par.sort.stable (fun a b => do let (o, _) ← coreopsfunctionFnMutFPairShared0TSharedTOrderingInst.call_mut f (a, b); ok o) s"
+
 [pe-placements]
 roots = ["crate::Placements::shift", "crate::Placements::join", "crate::Placements::send", "crate::destination", "crate::Placements::spread"]
 include = ["bald_pe_write_plan::_", "bald_pe_write_types::_"]
