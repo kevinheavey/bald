@@ -1066,6 +1066,10 @@ impl<'tcx> Tr<'tcx> {
             let mut out = Vec::new();
             let beside = tr.lent_variant(def).is_some_and(|at| def.variant(at).def_id == variant.def_id);
             for (i, field) in variant.fields.iter().enumerate() {
+                if tr.is_perhaps_field(this, i) {
+                    out.push(format!("{}: bool", field_name(field)));
+                    continue;
+                }
                 if beside && lent.iter().any(|l| l.0 == i) || tr.is_left_out(field) {
                     continue;
                 }

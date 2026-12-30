@@ -33,6 +33,19 @@ impl<'tcx> Cx<'_, 'tcx> {
                 }
             }
             ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } => self.perhaps_var(*arg),
+            ExprKind::Field { lhs, name, .. } if self.tr.is_perhaps_field(self.et(*lhs), name.as_usize()) => {
+                let mut of = self.peel(*lhs);
+                while let ExprKind::Deref { arg } = self.thir[of].kind {
+                    of = self.peel(arg);
+                }
+                let (ExprKind::VarRef { id } | ExprKind::UpvarRef { var_hir_id: id, .. }) = &self.thir[of].kind else {
+                    return None;
+                };
+                let Some(Var::Text(base)) = self.vars.get(&id.0) else { return None };
+                let ty::Adt(def, _) = self.et(*lhs).kind() else { return None };
+                let name = format!("{base}.{}", crate::tr::field_name(&def.non_enum_variant().fields[*name]));
+                self.lent_perhaps(&name).map(|_| name)
+            }
             _ => {
                 let (name, args) = self.lookup_call(e)?;
                 let same = matches!(name.as_str(), "Option::as_deref_mut" | "Option::as_mut" | "Option::as_ref")
@@ -54,6 +67,14 @@ impl<'tcx> Cx<'_, 'tcx> {
         let Some(of) = self.tr.perhaps(self.et(e)) else { return Ok(None) };
         let span = self.span(e);
         if let Some(name) = self.perhaps_var(e) {
+            if !is_name(&name)
+                && let Some(place) = self.lent_perhaps(&name)
+            {
+                let there = self.temp(hint, "bool", &name);
+                self.fixed.insert(there.clone());
+                self.lend_perhaps(&there, self.et(e), place);
+                return Ok(Some(there));
+            }
             return Ok(Some(name));
         }
         if let Some((there, place)) = self.take_payload(e, span)? {

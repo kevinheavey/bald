@@ -130,7 +130,7 @@ pub fn goes_on(x: &mut Option<Vec<u32>>) -> u32 {
     n
 }
 
-/// One of the ways has no branch.
+/// One way has no branch of its own.
 pub fn no_else(x: &mut Option<Vec<u32>>) {
     if let Some(list) = x {
         list.push(1);
@@ -214,4 +214,135 @@ fn looped() {
     in_a_loop(&mut x);
     in_a_loop(&mut x);
     assert_eq!(x, None);
+}
+
+#[derive(Debug, PartialEq, Clone)]
+pub enum Expr {
+    Num(u64),
+    Align(Box<Expr>, Vec<u64>),
+    Or(Box<Expr>, Box<Expr>),
+}
+
+/// An `if` without an `else` at the end of the arm.
+pub fn prepare(e: &mut Expr, fold: bool) -> Result<(), String> {
+    match e {
+        Expr::Align(first, more) => {
+            prepare(first, fold)?;
+            more.push(1);
+            if fold && more.len() > 1 {
+                let value = more.iter().sum();
+                if value > 90 {
+                    return Err(format!("{value}"));
+                }
+                *e = Expr::Num(value);
+            }
+        }
+        Expr::Or(a, b) => {
+            prepare(a, fold)?;
+            if **a == Expr::Num(3) {
+                *e = Expr::Num(1);
+            } else if fold {
+                prepare(b, false)?;
+            }
+        }
+        Expr::Num(n) => *n += 1,
+    }
+    Ok(())
+}
+
+/// The same with an `if let`.
+pub fn last_let(e: &mut Expr) {
+    if let Expr::Align(first, more) = e {
+        more.push(5);
+        if let Expr::Num(n) = **first {
+            *e = Expr::Num(n);
+        }
+    }
+}
+
+#[test]
+fn prepared() {
+    let num = |n| Box::new(Expr::Num(n));
+    let mut e = Expr::Align(num(4), vec![2]);
+    assert_eq!((prepare(&mut e, false), &e), (Ok(()), &Expr::Align(num(5), vec![2, 1])));
+    assert_eq!((prepare(&mut e, true), &e), (Ok(()), &Expr::Num(4)));
+    let mut e = Expr::Align(num(4), vec![95]);
+    assert_eq!((prepare(&mut e, true), &e), (Err("96".into()), &Expr::Align(num(5), vec![95, 1])));
+    let mut e = Expr::Or(num(2), num(7));
+    assert_eq!((prepare(&mut e.clone(), true), prepare(&mut e, true), &e), (Ok(()), Ok(()), &Expr::Num(1)));
+    let mut e = Expr::Or(num(4), num(7));
+    assert_eq!((prepare(&mut e, false), &e), (Ok(()), &Expr::Or(num(5), num(7))));
+    assert_eq!((prepare(&mut e, true), &e), (Ok(()), &Expr::Or(num(6), num(8))));
+}
+
+#[test]
+fn last_lets() {
+    let mut e = Expr::Align(Box::new(Expr::Num(4)), vec![2]);
+    last_let(&mut e);
+    assert_eq!(e, Expr::Num(4));
+}
+
+pub enum High {
+    Empty,
+    One(u64, i64),
+    Many(Vec<(u64, i64)>),
+}
+impl High {
+    /// Two arms for one variant, the first with a guard, beside one that moves a list out.
+    pub fn insert(&mut self, address: u64, value: i64, room: usize) -> i64 {
+        match self {
+            Self::Empty => {
+                *self = Self::One(address, value);
+                0
+            }
+            Self::One(key, previous) if *key == address => std::mem::replace(previous, value),
+            Self::One(at, old) => {
+                let mut list = Vec::with_capacity(room);
+                list.push((*at, *old));
+                list.push((address, value));
+                *old += 1;
+                let sum = *old;
+                *self = Self::Many(list);
+                sum
+            }
+            Self::Many(list) => {
+                list.push((address, value));
+                list.len() as i64
+            }
+        }
+    }
+    pub fn raise(&mut self, limit: i64) -> bool {
+        match self {
+            Self::Many(list) if limit > 5 => list.clear(),
+            Self::Many(_) => return false,
+            Self::One(_, value) if limit < 0 => *value = limit,
+            Self::One(..) => return true,
+            Self::Empty => *self = Self::Many(vec![(1, limit)]),
+        }
+        true
+    }
+    pub fn sum(&self) -> i64 {
+        match self {
+            Self::Empty => 0,
+            Self::One(_, v) => *v,
+            Self::Many(list) => 1000 + list.iter().map(|x| x.1).sum::<i64>(),
+        }
+    }
+}
+
+#[test]
+fn highs() {
+    let mut high = High::Empty;
+    let steps = [(3, 5), (3, 7), (4, 1), (4, 2)].map(|(at, v)| (high.insert(at, v, 2), high.sum()));
+    assert_eq!(steps, [(0, 5), (5, 7), (8, 1008), (3, 1010)]);
+    let mut raised = Vec::new();
+    for limit in [4, 6, 1] {
+        raised.push((high.raise(limit), high.sum()));
+    }
+    high = High::One(1, 2);
+    raised.push((high.raise(-3), high.sum()));
+    raised.push((high.raise(3), high.sum()));
+    high = High::Empty;
+    raised.push((high.raise(3), high.sum()));
+    assert_eq!(raised, [(false, 1010), (true, 1000), (false, 1000), (true, -3), (true, -3), (true, 1003)]);
 }

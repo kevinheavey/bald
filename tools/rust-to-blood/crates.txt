@@ -365,6 +365,7 @@ bald-pe-fast-reloc
 bald-pe-icf-refine
 bald-pe-icf-types
 bald-pe-implib-names
+bald-pe-incr-boundary-proof
 bald-pe-incr-budget
 bald-pe-incr-collected
 bald-pe-incr-dependencies
@@ -400,6 +401,7 @@ bald-pe-traditional-import
 bald-pe-warning
 bald-pe-write-reloc
 bald-pe-write-sections
+bald-pe-write-validate
 bald-pe-write-zero-fill
 bald-performance-policy
 bald-plt-unwind-types

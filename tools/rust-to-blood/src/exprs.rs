@@ -92,6 +92,10 @@ pub struct Cx<'a, 'tcx> {
     /// See `payloads`: the variables that wait for their call, and whether this is an argument of one.
     pub payloads: HashMap<rustc_hir::HirId, ExprId>,
     pub takes_payloads: bool,
+    /// Whether a jump goes through the loop that was last written.
+    pub left_through: bool,
+    /// See `ways`: what the variables that wait for their `map_or` are made from.
+    pub ways: HashMap<rustc_hir::HirId, ExprId>,
     /// The values that leave each function that is written out: the functions known for them.
     pub ways_out: HashMap<u32, Vec<Option<Vec<(String, Clo<'tcx>)>>>>,
     /// Whether this is in a guard of a `match`.
@@ -188,6 +192,8 @@ pub struct Cx<'a, 'tcx> {
     pub lent: Vec<(rustc_hir::HirId, String, bool)>,
     /// Readers whose changes are written out, as a view out of them stays.
     pub cutting: Vec<String>,
+    /// The parts of tuples with a `&mut` that are in a variable.
+    pub tuple_parts: HashMap<(rustc_hir::HirId, usize), String>,
     /// The variables that hold an entry of a hash table or tree.
     pub entries: HashMap<rustc_hir::HirId, crate::entries::Entry<'tcx>>,
     /// Chosen `&mut`s that stay in the first of their places.
@@ -208,6 +214,10 @@ pub struct Cx<'a, 'tcx> {
     pub nest: Vec<u32>,
     /// The refill of the arm that this is in, and how deep the arm's own statements are.
     pub arm_taken: Option<(usize, usize)>,
+    /// See `released`: by the refill.
+    pub kept: HashMap<String, crate::released::Kept>,
+    /// The buffers of operands, which run whenever what is around them does.
+    pub straight: HashSet<u32>,
     /// Where those variables are made.
     pub holders: Vec<String>,
     /// Those that a reference left a function with, which is written out.
@@ -637,7 +647,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             tops: Vec::new(),
             ways_out: HashMap::new(),
             payloads: HashMap::new(),
+            ways: HashMap::new(),
             takes_payloads: false,
+            left_through: false,
             in_guard: false,
             in_lazy: false,
             fixed: HashSet::new(),
@@ -686,6 +698,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             cutting: Vec::new(),
             staying: HashSet::new(),
             turned: HashMap::new(),
+            tuple_parts: HashMap::new(),
             entries: HashMap::new(),
             choice: None,
             landings: Vec::new(),
@@ -694,6 +707,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             holds: Vec::new(),
             sure_at: HashMap::new(),
             nest: Vec::new(),
+            kept: HashMap::new(),
+            straight: HashSet::new(),
             arm_taken: None,
             holders: Vec::new(),
             leaving: HashSet::new(),
@@ -769,6 +784,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     pub fn push(&mut self, line: impl Into<String>) {
         let mut line = line.into();
+        if line.is_empty() {
+            // What it would have put back is there already.
+            return;
+        }
         if line.starts_with("let ") && line.lines().next().is_some_and(|l| l.contains(": [u8] = ")) {
             // The type is said here, and a part of a literal could not leave the function.
             let mut whole = [line];
@@ -909,7 +928,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             tops: self.tops.clone(),
             ways_out: self.ways_out.clone(),
             payloads: self.payloads.clone(),
+            ways: self.ways.clone(),
             takes_payloads: self.takes_payloads,
+            left_through: self.left_through,
             in_guard: self.in_guard,
             in_lazy: self.in_lazy,
             fixed: self.fixed.clone(),
@@ -957,6 +978,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             cutting: self.cutting.clone(),
             staying: self.staying.clone(),
             turned: self.turned.clone(),
+            tuple_parts: self.tuple_parts.clone(),
             entries: self.entries.clone(),
             choice: self.choice.clone(),
             landings: self.landings.clone(),
@@ -965,6 +987,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             holds: self.holds.clone(),
             sure_at: self.sure_at.clone(),
             nest: self.nest.clone(),
+            kept: self.kept.clone(),
+            straight: self.straight.clone(),
             arm_taken: None,
             holders: self.holders.clone(),
             leaving: self.leaving.clone(),
@@ -1526,6 +1550,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         text.push_str(head);
         text.push(' ');
         text.push_str(&braces(&lines));
+        self.left_through = !done.through.is_empty();
         for (flag, target, again, back) in done.through {
             // Declared once, outside every loop that it leaves.
             if !self.loops.iter().any(|l| l.through.iter().any(|t| t.0 == flag)) {
@@ -1906,6 +1931,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return self.bind(pat, &place, self.et(init));
         }
         if self.bind_payload(pat, init)
+            || self.bind_ways(pat, init)
+            || self.bind_disjoint(pat, init)?
             || self.bind_perhaps(pat, init)?
             || self.bind_open_cell(pat, init)?
             || self.bind_lazy(pat, init, pat.span)?
@@ -2298,8 +2325,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 };
                 self.sourced(&base, t);
                 for sub in subpatterns {
-                    if let Some(place) = self.lent_field(&base, t, sub.field.as_usize(), span)? {
-                        self.bind(&sub.pattern, &place, self.mono(sub.pattern.ty))?;
+                    if self.bind_lent_field(&sub.pattern, &base, t, sub.field.as_usize())? {
                         continue;
                     }
                     let (field, t) = self.field(t, sub.field.as_usize(), span)?;
@@ -2538,7 +2564,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         let mut no_ = match other {
             Some(e) => self.body(e, discard)?,
-            None => Vec::new(),
+            None => self.absent_end(then)?,
         };
         self.found_in = found_in;
         if let (Some(other), false) = (other, discard) {
@@ -2654,12 +2680,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             None => self.val(*first)?,
         };
         let starts = self.copies(self.span(*first))?;
+        // What the other parts take out goes back in their block.
         let (mut lines, ()) = self.buffer(|cx| {
-            let open = cx.refills.len();
+            let (open, held) = (cx.refills.len(), cx.held.len());
             cx.steps(rest, then, value)?;
-            // What a later part took out goes back where that part did not hold: only this block knows of it.
-            cx.put_back(open);
-            Ok(())
+            cx.close(open, held, None).map(|_| ())
         })?;
         lines.splice(0..0, starts);
         self.push(format!("if {text} {}", braces(&lines)));
@@ -2791,7 +2816,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             Ok(())
         })?;
         if value {
-            if text.contains("\nif leave") {
+            if self.left_through {
                 return no(span, "a jump through a loop with a value");
             }
             return Ok(Some(text));
@@ -2857,6 +2882,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     /// Put a lent value back at the end of the block and at every exit before it.
     pub fn keep_lent(&mut self, line: String) {
         self.refills.push((self.loops.len(), line));
+        self.keep_group(self.refills.len() - 1);
     }
 
     pub fn names(&self) -> HashSet<String> {
@@ -2963,10 +2989,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let mut leaving = Vec::new();
         for (i, &e) in es.iter().enumerate() {
             let part = self.made + 1;
-            let (lines, text) = self.buffer(|cx| {
+            let refills = self.refills.clone();
+            self.straight.insert(part);
+            let done = self.buffer(|cx| {
                 let text = f(cx, i, e)?;
                 cx.of_any_length(e, text)
-            })?;
+            });
+            if done.is_err() {
+                self.refills = refills;
+            }
+            let (lines, text) = done?;
             self.always_run(part);
             if !lines.is_empty() {
                 for (j, earlier) in texts.iter_mut().enumerate() {
@@ -3483,6 +3515,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let whole = cx.et(e).is_ref() && cx.et(e).peel_refs().is_slice() && cx.is_view(&text) && of_array(cx);
                 return Ok(if whole { format!("{text}[..]") } else { text });
             }
+            if cx.tr.is_perhaps_field(t, given[i].name.as_usize()) {
+                return match cx.perhaps_value(e, "there")? {
+                    Some(name) => Ok(name),
+                    None => no(cx.span(e), "this `Option<&mut T>` in a field"),
+                };
+            }
             let place = cx.mut_place(e)?;
             if !cx.is_path(&place) && !place.contains('[') {
                 return no(cx.span(e), "a `&mut` field that refers to a temporary");
@@ -3492,12 +3530,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let mut fields: Vec<(usize, String)> =
             given.iter().map(|f| f.name.as_usize()).zip(texts.into_iter().map(|t| unsuffixed(&t))).collect();
         if !lent.is_empty() {
-            let place = |i: &usize| fields.iter().find(|f| f.0 == *i).map(|f| f.1.clone());
+            let perhaps: Vec<usize> = lent.iter().copied().filter(|&i| self.tr.is_perhaps_field(t, i)).collect();
+            let place = |i: &usize| {
+                let text = fields.iter().find(|f| f.0 == *i).map(|f| f.1.clone())?;
+                if perhaps.contains(i) { self.lent_perhaps(&text) } else { Some(text) }
+            };
             let Some(list) = lent.iter().map(place).collect() else {
                 return no(span, "a `&mut` field from another struct");
             };
             self.made_with(t, list);
-            fields.retain(|f| !lent.contains(&f.0));
+            fields.retain(|f| !lent.contains(&f.0) || perhaps.contains(&f.0));
         }
         match &adt.base {
             thir::AdtExprBase::None => {}
@@ -3888,16 +3930,20 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         {
             return Ok(text);
         }
-        let refills = self.refills[..open.min(self.refills.len())].iter().flat_map(|r| match self.found_in.get(&r.1) {
-            Some(places) => places.iter().map(String::as_str).collect(),
-            None => crate::lent::refilled(&r.1),
-        });
-        for taken in refills.chain(self.held[..held].iter().map(String::as_str)) {
-            let within =
-                |a: &str, b: &str| a.strip_prefix(b).is_some_and(|r| r.is_empty() || r.starts_with(['.', '[']));
-            if within(&text, taken) || within(taken, &text) {
+        let within = |a: &str, b: &str| a.strip_prefix(b).is_some_and(|r| r.is_empty() || r.starts_with(['.', '[']));
+        let overlaps = |taken: &str| within(&text, taken) || within(taken, &text);
+        for at in 0..open.min(self.refills.len()) {
+            let line = &self.refills[at].1;
+            let taken = match self.found_in.get(line) {
+                Some(places) => places.iter().any(|p| overlaps(p)),
+                None => crate::lent::refilled(line).into_iter().any(overlaps),
+            };
+            if taken && !self.release(at) {
                 return no(self.span(e), "using a value while a pattern holds a `&mut` into it");
             }
+        }
+        if self.held[..held].iter().any(|taken| overlaps(taken)) {
+            return no(self.span(e), "using a value while a pattern holds a `&mut` into it");
         }
         Ok(text)
     }
@@ -3942,6 +3988,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     ExprKind::Borrow { arg, .. } => self.place_(*arg),
                     _ => self.place_(inner),
                 }
+            }
+            ExprKind::Field { lhs, name, .. } if self.tuple_part(*lhs, name.as_usize()).is_some() => {
+                Ok(self.tuple_part(*lhs, name.as_usize()).unwrap())
             }
             ExprKind::Field { lhs, name, .. } if self.chunk_call(*lhs).is_some() => {
                 self.chunk_part(*lhs, name.as_usize(), span)

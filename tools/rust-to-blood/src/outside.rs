@@ -19,6 +19,8 @@ pub fn outside_type(path: &str) -> Option<&'static str> {
         "rustc_hash::FxBuildHasher" | "foldhash::fast::RandomState" => "()",
         "crc32fast::Hasher" => "u32",
         "getrandom::Error" => "rs.RandomError",
+        // The digits of the last number.
+        "itoa::Buffer" => "str",
         "twox_hash::XxHash3_64" | "twox_hash::XxHash3_128" => "rs.XxHash3",
         "twox_hash::xxhash3_64::RawHasher" | "twox_hash::xxhash3_128::RawHasher" => "rs.XxHash3",
         _ => {
@@ -81,6 +83,25 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
         if path.starts_with("rustc_demangle::") {
             return self.demangle_call(&path, args, span).map(Some);
+        }
+        if path == "itoa::Buffer::new" {
+            return Ok(Some("\"\"".into()));
+        }
+        if path == "itoa::Buffer::format" {
+            let of = self.et(args[1]);
+            if !matches!(of.kind(), ty::Uint(kind) if *kind != ty::UintTy::U128) {
+                return no(span, format!("`itoa` for `{of}`"));
+            }
+            let buffer = self.mut_place(args[0])?;
+            let value = self.val(args[1])?;
+            let shown = self.tr.ty(of, span)?;
+            let value = self.temp("value", &shown, &value);
+            self.push(format!("std.text.clear(mut {buffer})"));
+            self.push(format!(
+                "std.text.push_u64(mut {buffer}, {})",
+                if of.is_usize() || of == self.tr.tcx.types.u64 { value } else { format!("{value}.to_u64()") }
+            ));
+            return Ok(Some(buffer));
         }
         if path.starts_with("memchr::") {
             return self.memchr_call(&path, args, span).map(Some);

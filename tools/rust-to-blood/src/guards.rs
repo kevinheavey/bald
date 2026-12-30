@@ -175,6 +175,8 @@ pub struct Split {
     from: usize,
     /// The arms that are not written yet.
     arms: Vec<ExprId>,
+    /// The `then` of an `if` without an `else`.
+    pub absent: Option<ExprId>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -441,12 +443,16 @@ impl<'tcx> Cx<'_, 'tcx> {
             ExprKind::Match { arms, .. } => arms.iter().map(|&a| self.thir[a].body).collect(),
             _ => Vec::new(),
         };
-        self.splits.push(Split { from, arms });
+        let absent = match &self.thir[e].kind {
+            ExprKind::If { then, else_opt: None, .. } => Some(*then),
+            _ => None,
+        };
+        self.splits.push(Split { from, arms, absent });
         let done = f(self);
         let split = self.splits.pop().unwrap();
         self.exits.pop();
         let done = done?;
-        if !split.arms.is_empty() {
+        if !split.arms.is_empty() || split.absent.is_some() {
             return no(self.span(e), "branches that end with different values");
         }
         self.refills.iter_mut().skip(split.from).for_each(|r| r.1.clear());
@@ -458,6 +464,18 @@ impl<'tcx> Cx<'_, 'tcx> {
         let split = self.splits.iter_mut().rev().find(|s| s.arms.contains(&e))?;
         split.arms.retain(|a| *a != e);
         Some(split.from)
+    }
+
+    /// The `else` that an `if` with this `then` lacks: its end writes the refills out too.
+    pub fn absent_end(&mut self, then: ExprId) -> R<Vec<String>> {
+        let Some(split) = self.splits.iter_mut().rev().find(|s| s.absent == Some(then)) else {
+            return Ok(Vec::new());
+        };
+        split.absent = None;
+        let (from, held, before) = (split.from, self.held.len(), self.refills.clone());
+        let lines = self.buffer(|cx| cx.close(from, held, None).map(|_| ()))?.0;
+        self.refills = before;
+        Ok(lines)
     }
 
     /// Whether a move by this use of a variable can be followed to every way out.
