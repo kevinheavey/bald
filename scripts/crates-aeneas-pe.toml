@@ -643,7 +643,7 @@ opaque = ["crate::exceptions::reuse_or_sort"]
 types = ["bald_relink_reuse.Session"]
 functions = ["exceptions.reuse_or_sort"]
 cases = "ExceptionCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], ExceptionSort = ["write_sorts"], PeExceptionStage = ["exceptions_stage", "table_rowed"], PeExceptionExample = ["rowed"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], ExceptionSort = ["write_sorts"], PeExceptionStage = ["exceptions_stage", "table_rowed"], ExceptionCases = [], PeExceptionExample = ["rowed", "right"] }
 
 [pe-resource-values]
 roots = ["crate::merge::merge", "crate::tree::write", "crate::object::wrap"]
