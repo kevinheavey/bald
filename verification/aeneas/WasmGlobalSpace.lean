@@ -43,7 +43,7 @@ theorem make_exact {x : Input} {a : exports.Addresses} {gs : alloc.vec.Vec Globa
   cases same run
   obtain ⟨own,e1,o1⟩ := WasmGlobalsOwn.own_exact h1
   obtain ⟨live,e2,o2⟩ := WasmGlobalsLive.live_exact h2
-  obtain ⟨_,rest,_,e3,o3⟩ := WasmGlobalsAddress.addresses_exact h3
+  obtain ⟨rest,e3,o3⟩ := WasmGlobalsAddress.addresses_exact h3
   refine ⟨own,live,rest,by rw [e3,e2,e1]; simp,?_,o2,fun g mem => ?_⟩
   · simpa [alloc.vec.Vec.deref] using o1.length_eq.symm
   have right {α β : Type} {R : α → β → Prop} {l : List α} {k : List β} (h : List.Forall₂ R l k) {b} (m : b ∈ k) : ∃ a, R a b := by
