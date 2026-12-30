@@ -325,7 +325,7 @@ theorem same_groups {look : BaldStage.Lookup} {v : ObjectFile (σ := σ)} {u : B
     exact ⟨s,sym,n,there,same,sy,na,small,by simp [signatureOf,sy,na]⟩
   refine ⟨fun k g at_ yes => ?_,fun k m => ?_,?_⟩
   · obtain ⟨s,sym,n,there,same,sy,na,_,is⟩ := sign at_ yes
-    have := same.signature keeps.ordered sym n sy na
+    have := same.signature keeps.ordered sym n sy (LinkObjects.groupName_signs na)
     rw [there,Option.elim_some,is]; exact this
   · obtain ⟨mk,yes⟩ := List.mem_filter.mp m
     have at_ : v.comdat_groups.val[k]? = some (v.comdat_groups.val[k]'(List.mem_range.mp mk)) := List.getElem?_eq_getElem _

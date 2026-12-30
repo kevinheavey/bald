@@ -194,12 +194,29 @@ It says nothing about whether Bald's functions meet these assumptions.
 
 ### Objects as inputs
 
-`ParseClaim` in [BaldStages](../verification/aeneas/BaldStages.lean) compares what Bald's parser returns with what `readInfoAs` of the Lean linker reads, for ELF64 objects for x86-64 in GNU mode (79). The parts are proved for `object_file`, not yet joined
-into one theorem about a `Stages`:
+`ParseClaim` in [BaldStages](../verification/aeneas/BaldStages.lean) compares what Bald's parser returns with what `readInfoAs` of the Lean linker reads, for ELF64 objects for x86-64 in GNU mode (79). The parts are proved for `object_file`:
 
 - `sound`: the same sections, symbols and names (`object_file_reads`) and the same relocations of loaded sections (`object_file_relocations`, which needs `Unmarked`).
 - `indexed`: the length and hash of each global's name, and the section groups (`object_file_names`, `object_file_groups`), for files under 4 GiB.
 - `complete`: `object_file` accepts what the Lean linker reads and what isn't `Malformed` (`object_accepts`). [LLD mode](#objects-in-lld-mode) has a longer list (`object_accepts_any`).
+
+**In the words of the claim.** `Means` reads `SystemLink.ObjectFile`, not the older `FileInfo`. `SameObject` in [ObjectMeans](../verification/aeneas/ObjectMeans.lean) says what Bald's record has to do with it, and `object_means` proves it
+from `Reads` and `Indexed` for every object that both readers accept and that isn't `Malformed`. A proof about a later stage can use it for any kind of output:
+
+- Each section has the same number, name, type, size, alignment, entry size and link. A section of the program has the same flags and bytes, and `u.rows` holds its relocations in the order of the tables, without those of type NONE.
+- Each symbol but number 0 has the same name, binding, type, visibility, value and size, and the same place: undefined, absolute, COMMON or a section. The first global of Bald separates the local ones.
+- The COMDAT groups are the same, in the same order: the signature by its hash, length and shard, and the members with the sections that follow them (`SHF_LINK_ORDER`).
+
+`selected_means` applies it to a file that the command selects (`selected_read`). [The examples](../verification/aeneas/ObjectMeansExample.lean) are a function in a COMDAT group with a call, and the first object of a link of two.
+
+[ReaderWhole](../verification/aeneas/ReaderWhole.lean) has the parser itself. In GNU mode without a relink cache, `parsed_means` says that Bald parses each nonempty file that the command selects, and that the record is `SameObject`. The rows are
+those that the relocation loop gets. `flags_mean` adds the ELF flags and whether the object asks for an executable stack, unless it contradicts itself about that. Two kinds of objects are left out: those with GCC's intermediate code
+(`noIR`), which Bald compiles, and names of files with 4 GiB or more.
+
+Relocations of sections that no program loads, such as debug information, aren't in `SameObject`, except by their tables.
+
+The proof showed a case where the Lean linker was wrong. It named a group after its section if the symbol that signs it has no name, whatever that symbol is. GNU ld, LLD and Bald do that at most for the symbol of a section, and to them all groups
+signed by other nameless symbols are one. The Lean linker now refuses such a group, and an object whose table of section names is no string table ([test](../verification/link_mode_differences.py)).
 
 [Malformed](../verification/LinkReferenceMalformed.lean) lists 21 kinds of objects that Bald may refuse although the Lean linker links them. For a nonempty chosen object, `Excused.damaged` also covers failure of the older reader. In that case `Unfit` holds vacuously.
 Refusal of the listed faults by Bald is only tested, for all but the size
@@ -208,7 +225,7 @@ the padding bytes by which Bald knows the files that it converted.
 
 Still assumed:
 
-- rustc lays out the ELF records like the C structures (`Layouts`, `Ids`), and the relocation loop gets the rows that `relas_for` returns (`Beside`).
+- rustc lays out the ELF records like the C structures (`Layouts`, `Ids`).
 - `CacheHolds`: a relink cache returns the rows of the same file. It finds a file by its size and hashes, so this can fail for two files whose hashes agree by chance. A link without a cache doesn't need it.
 - `Brought`: an archive scan passes on the rows of the same file, and only flags change afterwards. That these rows have the right names is proved (`scan_supplies`).
 - The zlib and zstd decoders fail for no stream that the Lean linker expands to at most 4 GiB, and the functions of `Quiet*` return.
@@ -373,11 +390,11 @@ Changing only its alignment to one leaves only the older reader accepting it. Th
   Bald [classifies the companion as metadata](../crates/bald-section-class/src/lib.rs).
   A symbol's section number is distinct from a relocation table's target section.
 - Given `ParseClaim`, its `complete` and the exclusion of `Unfit` give a successful parse. Apply `sound` and `indexed` to it with the padding and size conditions. The bridge does not discharge the assumptions above or prove the correspondence of Rust fields.
-  Names still need the conversion from lists to strings and equality by hash for group signatures still needs `Distinct`.
+  `object_means` (see [Objects as inputs](#objects-as-inputs)) then speaks of the fields and names of the claim. Equality by hash for group signatures still needs `Distinct`.
 - [`Reader.agreement`](../verification/SystemLinkReaderRows.lean) compares all rows in traversal order, including duplicates and signed addends. Ordinary RELA is read at its original offsets. For CREL the two successful reads use the same explicit-addend records, and `expand_checked` identifies every row at its rewritten offset. Only then does the comparison discard type zero.
   [`Selected.relocations`](../verification/LinkReferenceSystemReaderRows.lean) uses the actual section directory for allocated sections and notes. Success of `StaticRelocations.expand` on these bytes and this table remains a hypothesis. No assertion here identifies untouched RELA bytes in the expanded file or accepts implicit addends in the system reader.
 - In the same module `means_reads` uses the places witnessing `Means`. For a present whole allocated code section whose size and name pass the `Case.data` guard, it identifies the original section checked by `holds`. It also extracts the processor feature promise. This does not prove Bald writes those bytes, or cover the fallback to an adapted atom.
-  File flags, properties, stack notes and sections following a group still need agreement with Bald.
+  GNU properties still need agreement with Bald.
 
 **`Lasting` in `Asks`** says that some file has, in a section of the program, a definition of each name that a loaded archive member defines. Without it claim 81 is false for
 `ld -static c.o lib.a`, where both files have a COMDAT group `g`, `c.o` uses `etext`, and the member of `lib.a` defines it only in its copy of the group:

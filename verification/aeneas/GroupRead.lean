@@ -421,13 +421,8 @@ theorem group_same {look : BaldStage.Lookup} {d : Slice Std.U8} {hs f scan t} {a
       | some k =>
         obtain ⟨_,_,_,_,_,strings,_⟩ := ob.tables.some_ k e
         exact table_small strings small
-    unfold LinkObjects.groupName at spelling
-    split at spelling
-    · rename_i some_
-      simp only [pure,Except.pure,Except.ok.injEq] at spelling
-      subst spelling
-      have full : sm.name ≠ [] := by simpa using some_
-      rcases which with ⟨le,m,known,h1,h2,h3⟩ | ⟨z,⟨_,zero,_⟩,_⟩ | ⟨_,hash⟩
+    rcases spelling with ⟨full,rfl⟩ | @⟨sec,names,blank,kind,found,strings,table,spelling⟩
+    · rcases which with ⟨le,m,known,h1,h2,h3⟩ | ⟨z,⟨_,zero,_⟩,_⟩ | ⟨_,hash⟩
       · have at' : (t.symbols.val.drop t.first_global.val)[s.info - t.first_global.val]? = some y := by
           rw [List.getElem?_drop,← aty]; congr 1; omega
         obtain ⟨lt,eq⟩ := List.getElem?_eq_some_iff.mp at'
@@ -440,20 +435,7 @@ theorem group_same {look : BaldStage.Lookup} {d : Slice Std.U8} {hs f scan t} {a
         exact (full (name_.symm.trans ((empty_text inside).mpr zero))).elim
       · have := spelled law hash short
         rwa [name_] at this
-    · rename_i none_
-      have blank : sm.name = [] := by simpa using none_
-      obtain ⟨_,shape,spelling⟩ := LinkObjects.bind_read spelling
-      have shape := LinkObjects.checked shape
-      simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at shape
-      obtain ⟨⟨⟨⟨kind,_⟩,_⟩,_⟩,_⟩ := shape
-      split at spelling <;> try contradiction
-      rename_i sec found
-      split at spelling <;> try contradiction
-      rename_i names strings
-      obtain ⟨_,good,spelling⟩ := LinkObjects.bind_read spelling
-      have good := LinkObjects.checked good
-      simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at good
-      have local_ : s.info < t.first_global.val := by
+    · have local_ : s.info < t.first_global.val := by
         have := (reads.globals ordered s.info sm named).mp (by simp [Relr.Elf.Objects.Symbol.binding,kind])
         rwa [same_.first_global,ob.first_global] at this
       have zero := (empty_text inside).mp (name_.trans blank)
@@ -495,7 +477,7 @@ theorem group_same {look : BaldStage.Lookup} {d : Slice Std.U8} {hs f scan t} {a
         cases get'
         have place : sec.index = sm.sect := (tables.2.2.1 _ _ found).2.1
         rw [place] at spelling
-        have label := (reads.headers sm.sect (shdr z) (by rw [same_.sections,List.getElem?_map,at_z]; rfl)).2 names strings good.1 nm spelling
+        have label := (reads.headers sm.sect (shdr z) (by rw [same_.sections,List.getElem?_map,at_z]; rfl)).2 names strings table nm spelling
         rw [same_.shstrtab] at label
         have label : BaldStage.text a.shstrtab z.sh_name.val = nm := label
         rw [feeds.shstrtab] at hash

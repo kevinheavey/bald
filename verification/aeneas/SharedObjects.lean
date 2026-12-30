@@ -67,13 +67,13 @@ theorem bytes_same (b : ByteArray) (small : b.size ≤ 1000) (secs names syms) (
   rw [same]
 
 private theorem read_ {b : ByteArray} {u : Parsed Unit} (h : (Relr.Elf.Objects.readInfoAs 8 1 b).toOption.map (ReadsCheck.agree u b) = some true)
-    (same : bytesOf u.file.data = b) (none_ : ∀ i, u.rows i = []) : ∀ f, Relr.Elf.Objects.readInfoAs 8 1 b = .ok f → Reads u b f := fun f read => by
+    (same : bytesOf u.file.data = b) : ∀ f, Relr.Elf.Objects.readInfoAs 8 1 b = .ok f → Reads u b f := fun f read => by
   rw [read] at h
-  exact ReadsCheck.reads read same none_ (Option.some.inj h)
+  exact ReadsCheck.reads read same (Option.some.inj h)
 
 /-- **Both linkers read the same in the objects.** -/
 theorem both_read : SameReading [one,two] [LinkShared.first,LinkShared.second] :=
-  .cons (read_ (by decide +kernel) (bytes_same ..) fun _ => rfl) (.cons (read_ (by decide +kernel) (bytes_same ..) fun _ => rfl) .nil)
+  .cons (read_ (by decide +kernel) (bytes_same ..)) (.cons (read_ (by decide +kernel) (bytes_same ..)) .nil)
 
 #print axioms both_read
 end SharedObjects

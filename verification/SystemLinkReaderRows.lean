@@ -29,7 +29,7 @@ def rows (b out : ByteArray) (g : FileInfo) (t : Section) : List LinkCrel.Record
 def active (xs : List LinkCrel.Record) : List Reloc :=
   (xs.map Reloc.ofCrel).filter (·.code != 0)
 
-private theorem mapped {α β : Type} {step : α → Result β} {xs : List α} {ys : List β} (fn : α → β)
+theorem mapped_rows {α β : Type} {step : α → Result β} {xs : List α} {ys : List β} (fn : α → β)
     (each : ∀ a b, step a = .ok b → b = fn a) (ok : xs.mapM step = .ok ys) : ys = xs.map fn := by
   induction xs generalizing ys with
   | nil => cases ok; rfl
@@ -40,7 +40,7 @@ private theorem mapped {α β : Type} {step : α → Result β} {xs : List α} {
     cases ok
     rw [List.map_cons,each _ _ one,ih rest]
 
-private theorem explicit_rows {b : ByteArray} {f : FileInfo} {t : Section} {table : LinkCrel.Table} {rs : List LinkCrel.Record}
+theorem explicit_rows {b : ByteArray} {f : FileInfo} {t : Section} {table : LinkCrel.Table} {rs : List LinkCrel.Record}
     (kind : t.kind = crelKind) (read : LinkCrel.decode (b.extract t.start (t.start+t.size)) = .ok table)
     (addends : table.hasAddends = true) (old : records b f t = .ok rs) : rs = table.rows := by
   unfold records at old
@@ -56,7 +56,7 @@ private theorem explicit_rows {b : ByteArray} {f : FileInfo} {t : Section} {tabl
     simp only [addends,Bool.true_or,ite_true] at old
     obtain ⟨⟨_,_⟩,_,old⟩ := bind_ok.mp old
     suffices eq : rs = table.rows.map id by simpa using eq
-    refine mapped id ?_ old
+    refine mapped_rows id ?_ old
     intro a b ok
     obtain ⟨_,_,ok⟩ := bind_ok.mp ok
     cases ok
@@ -83,7 +83,7 @@ theorem compact {b out : ByteArray} {f g : FileInfo} {t : Section} {rs : List Re
       rw [List.getElem_map,List.getElem_range]
       exact all _ i (List.mk_mem_zipIdx_iff_getElem?.mpr (List.getElem?_eq_getElem hj))
   rw [same]
-  refine mapped _ ?_ ok
+  refine mapped_rows _ ?_ ok
   intro a b ok
   obtain ⟨_,ok⟩ := need_ok ok
   cases ok
@@ -121,31 +121,30 @@ private theorem more (b : ByteArray) (t : Section) (i : Nat) :
       (if (direct b (t.start+24*i)).code != 0 then [direct b (t.start+24*i)] else []) := by
   simp only [firstRows,active,List.range_succ,direct_eq,List.map_append,List.map_cons,List.map_nil,List.filter_append,List.filter_cons,List.filter_nil]
 
-/-- All tables in traversal order, including repeated rows. Only encoded
-tables move. Ordinary rows are compared at their original byte addresses. -/
-theorem agreement {b out : ByteArray} {f g : FileInfo} {ts : Array Section} {s : Section} {rs : Array Reloc}
-    (expanded : expand b f = .ok (out,g)) (listed : ∀ t ∈ ts, t ∈ f.sections)
-    (ok : readRelocs .x86 b f ts s = .ok rs) :
-    rs.toList = ts.toList.flatMap fun t => active (rows b out g t) := by
+/-- All tables in traversal order, for any view `r` of the records in one table. -/
+theorem agreement_by {b : ByteArray} {f : FileInfo} {ts : Array Section} {s : Section} {rs : Array Reloc} (r : Section → List LinkCrel.Record)
+    (plain : ∀ t ∈ ts, t.kind ≠ crelKind → r t = ordinary b t)
+    (packed : ∀ t ∈ ts, t.kind = crelKind → ∀ xs, readCrel .x86 b f t = .ok xs → xs = (r t).map Reloc.ofCrel)
+    (ok : readRelocs .x86 b f ts s = .ok rs) : rs.toList = ts.toList.flatMap fun t => active (r t) := by
   unfold readRelocs at ok
   dsimp only at ok
   obtain ⟨last,ran,ok⟩ := bind_ok.mp ok
   cases ok
   rw [← Array.forIn_toList] at ran
-  refine collect (fun t => active (rows b out g t)) ?_ ran
-  intro t ht a r step
+  refine collect (fun t => active (r t)) ?_ ran
+  intro t ht a r' step
   split at step
   · rename_i kind
     obtain ⟨xs,read,step⟩ := bind_ok.mp step
     cases step
-    rw [compact expanded (listed t (Array.mem_toList_iff.mp ht)) (eq_of_beq kind) read]
+    rw [packed t (Array.mem_toList_iff.mp ht) (eq_of_beq kind) xs read]
     exact ⟨_,rfl,by simp [active]⟩
   rename_i usual
   obtain ⟨_,step⟩ := need_ok step
   obtain ⟨d,loop,step⟩ := bind_ok.mp step
   cases step
   refine ⟨d,rfl,?_⟩
-  rw [rows,ite_eq_right usual]
+  rw [plain t (Array.mem_toList_iff.mp ht) (by simpa using usual)]
   refine counted_loop (I := fun n acc => acc.toList = a.toList ++ firstRows b t n) ?_ loop (by simp [firstRows,active])
   intro i _ acc z inv one
   let x := direct b (t.start+24*i)
@@ -159,6 +158,15 @@ theorem agreement {b out : ByteArray} {f g : FileInfo} {ts : Array Section} {s :
     exact ⟨_,rfl,by simp [x]⟩
   · rw [ite_eq_right cond]
     exact ⟨_,rfl,by simp⟩
+
+/-- All tables in traversal order, including repeated rows. Only encoded
+tables move. Ordinary rows are compared at their original byte addresses. -/
+theorem agreement {b out : ByteArray} {f g : FileInfo} {ts : Array Section} {s : Section} {rs : Array Reloc}
+    (expanded : expand b f = .ok (out,g)) (listed : ∀ t ∈ ts, t ∈ f.sections)
+    (ok : readRelocs .x86 b f ts s = .ok rs) :
+    rs.toList = ts.toList.flatMap fun t => active (rows b out g t) :=
+  agreement_by (rows b out g) (fun _ _ no => ite_eq_right (by simpa using no))
+    (fun t mem kind _ read => compact expanded (listed t mem) kind read) ok
 
 #print axioms compact
 #print axioms agreement

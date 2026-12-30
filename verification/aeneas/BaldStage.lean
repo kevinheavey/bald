@@ -171,7 +171,7 @@ structure SameGroup (look : Lookup) (b : ByteArray) (f : Relr.Elf.Objects.FileIn
   comdat : g.comdat = (number b s.start 4 % 2 == 1)
   members : g.members.val.map (fun m => (show Aeneas.Std.U32 from m).val) =
     (List.range (s.size/4 - 1)).map fun j => number b (s.start+4+j*4) 4
-  signature : orderedBindings f = true → ∀ sym n, f.symbols[s.info]? = some sym → groupName b f sym = .ok n →
+  signature : orderedBindings f = true → ∀ sym n, f.symbols[s.info]? = some sym → Signs b f sym n →
     g.confirm.val = look.hash n ∧ g.sig_len.val = n.length ∧ g.shard.val = look.route n
 
 /-- The tables that the parser prepares for binding. -/

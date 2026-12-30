@@ -26,6 +26,7 @@ structure EhdrOf (l : List Std.U8) (h : bald_elf_abi.Ehdr) : Prop where
   ident : h.e_ident.val = field l 0 16
   kind : h.e_type.val = unsigned (field l 16 2)
   machine : h.e_machine.val = unsigned (field l 18 2)
+  flags : h.e_flags.val = unsigned (field l 48 4)
 
 structure ShdrOf (l : List Std.U8) (h : bald_elf_abi.Shdr) : Prop where
   label : h.sh_name.val = unsigned (field l 0 4)
