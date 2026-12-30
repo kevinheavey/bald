@@ -1520,7 +1520,7 @@ apply, with `CoreLink*` and `LinkReference*` as the reference.
   is wrong or cannot be proved, change it and repair the [join](../verification/aeneas/BaldJoin.lean)
   in the same commit instead of proving something nearby.
 - **Try the entry point first**, and the largest functions below it:
-  `scripts/check-crates-aeneas.py --try ~/aeneas gc-closure crate::drain_pre`
+  `scripts/check-crates-aeneas.py --try ~/aeneas gc-mark crate::gc_drain`
   lists what Aeneas rejects. `--include` adds bodies from other crates, and `--labels` saves
   memory where conditions are nested.
 - **Fix our Aeneas fork first.** If Aeneas rejects Bald's code, reduce the error to a small
@@ -1649,8 +1649,9 @@ unique strong winners and row and path correspondence. [DriverLoadPages](../veri
 uses ordered LOAD correspondence, ordinary starts and a bounded placement budget for page separation.
 
 [GcLinkOrderDriver](../verification/aeneas/GcLinkOrderDriver.lean) derives the link-order groups of stream 82
-from indexed files using [GcLinkOrder](../verification/aeneas/GcLinkOrder.lean). The iterator still owes a schedule
-that carries the results of a permutation of numbered jobs. The [witness](../verification/aeneas/GcLinkOrderWitness.lean)
+from indexed files using [GcLinkOrder](../verification/aeneas/GcLinkOrder.lean). It assumes a schedule
+that carries the results of a permutation of numbered jobs. [armed_groups](../verification/aeneas/DrainedGroups.lean) now has
+the same groups from the shipped iterator. The [witness](../verification/aeneas/GcLinkOrderWitness.lean)
 keeps both dependents of one owner and checks omissions, reversal, numbering and wraparound.
 
 [DriverBaseIndex](../verification/DriverBaseIndex.lean) derives exact section addresses from distinct keys and
@@ -4538,6 +4539,25 @@ The session is on ELF now ([live sections](#elf-first)).
 6. Without `-dead_strip`, nothing but weak copies and literals is left out (`bald-macho-coalesce`).
 
 **Done when** `Keeps` is proved of Bald's Rust from `Selected.Fits`, and its hypotheses hold on the real links of the Mach-O tests.
+
+### ELF live sections (82)
+
+The session of this stream works on them [since 2026-12-30](#elf-first). [What is proved](link-reference.md#live-sections) ends in `GcDrives.sound`, which assumes `GcDriven`: a list of what the driver, `bald-gc-mark`,
+does between the proved functions. The entry `gc-mark` of `scripts/crates-aeneas-elf.toml` translates all functions of section GC from the driver's crate, so theorems about the driver use the same definitions as those about its parts.
+
+| Field of `GcDriven` | From the shipped driver |
+| --- | --- |
+| `orders`, the groups of sections with SHF_LINK_ORDER | **Done:** [armed_groups](../verification/aeneas/DrainedGroups.lean) |
+| The groups of unwind records, `silent` | What the groups keep is done, by the same theorem. Left: `Held` from the tables of `file_pre`, and that the reference refuses an object whose records name anything but a function |
+| `marks`, the calls of `gc_early`, `gc_drain` and `gc_finish` | The calls of `gc_drain` are done: [drained](../verification/aeneas/DrainedGroups.lean). `prepare_gc` and `gc_finish` don't translate yet |
+| `ring`, `scan`, `pinned`, `roots`, `marker`, `selected`, `defined`, `marked`, `entry` | Wait for `prepare_gc` and `gc_finish` |
+| `masked`, `collects`, `live` | `sweep_pre` and `sweep_link_order` translate. Nothing is proved about the calls |
+
+Stream 157 has four small programs that stand for what Aeneas rejects: `chunk_by` with a `map` after it (`StartStop::referrers`), `split_off_mut` in a `filter_map` (`prepare_gc`),
+an `if` between two borrows in the closure of `then` (`gc_finish`), and a function that spawns itself in a scope (`drain_pre`).
+
+Marks are atomics, and a translated load returns the same value every time. So a hypothesis that a whole translated marking returns would leave out nearly all links. State what the driver hands over
+instead, and leave the calls that mark open (`opaque`).
 
 ## Stream 156: Mach-O addresses
 

@@ -4,7 +4,7 @@ import MarkPeel
 
 /-! The sweep of one file drops exactly the sections of a bitmap that have no mark. It walks
 the set bits of each word, lowest first. -/
-open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_state
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure bald_gc_state
 open bald_input_types (InputSectionId FileId)
 open LiveMark (place Valid Views)
 open DenseRank (bit)

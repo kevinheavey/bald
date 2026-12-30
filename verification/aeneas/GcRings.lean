@@ -5,9 +5,9 @@ import OwnedSections
 /-! Stage 82: the rings of the groups and the edges to sections with SHF_LINK_ORDER are what `Graphed` and `Waits` ask for. -/
 namespace BaldStage
 open LinkObjects LinkReference Relr.Elf Relr.Elf.Objects
-open bald_gc_closure (GcGraphView)
+open bald_gc_mark.bald_gc_closure (GcGraphView)
 open GraphEdges GcExpand GroupRingProofs OwnedSections
-variable {τ : Type} [bald_gc_closure.Foreign τ]
+variable {τ : Type} [bald_gc_mark.Foreign τ]
 
 /-- What the parsed file says about groups and about sections that describe others. -/
 structure Listed (obj : GcFile τ) (old : ByteArray) (f : FileInfo) : Prop where
@@ -42,7 +42,7 @@ private theorem member_of (l : Listed obj old f) {t : Objects.Section} (mt : t �
 
 private theorem group_of (l : Listed obj old f) {g} (mg : g ∈ obj.comdat_groups.val) : ∃ t ∈ f.sections.toList, t.kind = 17 ∧
     g.members.val.map (fun m => (show Aeneas.Std.U32 from m).val) = groupMembers old t := by
-  have := List.mem_map_of_mem (f := fun g : bald_gc_closure.bald_input_types.ComdatGroup => g.members.val.map (fun m => (show Aeneas.Std.U32 from m).val)) mg
+  have := List.mem_map_of_mem (f := fun g : bald_gc_mark.bald_input_types.ComdatGroup => g.members.val.map (fun m => (show Aeneas.Std.U32 from m).val)) mg
   rw [l.groups] at this
   obtain ⟨t,mt,eq⟩ := List.mem_map.mp this
   obtain ⟨mt,kind⟩ := List.mem_filter.mp mt
@@ -50,7 +50,7 @@ private theorem group_of (l : Listed obj old f) {g} (mg : g ∈ obj.comdat_group
   exact ⟨t,mt,kind.1,eq.symm⟩
 
 /-- The table of rings of a tidy file. -/
-theorem Listed.ring (l : Listed obj old f) (tidy : Tidy old f) : ∃ ring, bald_gc_closure.bald_gc_state.group_ring obj = .ok ring ∧
+theorem Listed.ring (l : Listed obj old f) (tidy : Tidy old f) : ∃ ring, bald_gc_mark.bald_gc_state.group_ring obj = .ok ring ∧
     Rings (obj.comdat_groups.val.map (·.members.val)) (Aeneas.Std.alloc.vec.Vec.val ring) := by
   refine ring_exact obj ?_ ?_
   · have flat := (distinctIn_sound tidy.single).1
@@ -69,9 +69,9 @@ theorem Listed.ring (l : Listed obj old f) (tidy : Tidy old f) : ∃ ring, bald_
     simpa using this
 
 /-- The graph has the ring of each file. -/
-def Ringed (τ : Type) [bald_gc_closure.Foreign τ] (raw : List ByteArray) (graph : GcGraphView) : Prop :=
+def Ringed (τ : Type) [bald_gc_mark.Foreign τ] (raw : List ByteArray) (graph : GcGraphView) : Prop :=
   ∀ file : GcFileId, ∀ ring, graph.rings.val[file.val]? = some ring → ∃ old f, Holds raw file.val old f ∧
-    ∃ obj : GcFile τ, Listed obj old f ∧ Tidy old f ∧ bald_gc_closure.bald_gc_state.group_ring obj = .ok ring
+    ∃ obj : GcFile τ, Listed obj old f ∧ Tidy old f ∧ bald_gc_mark.bald_gc_state.group_ring obj = .ok ring
 
 variable {raw : List ByteArray}
 
@@ -130,7 +130,7 @@ theorem Ringed.rings (h : Ringed τ raw graph) (count : graph.rings.val.length =
     have max : Aeneas.Std.core.num.U32.MAX.val = 2^32 - 1 := rfl
     omega
   -- Each step of the ring starts and ends in the group.
-  have walk : ∀ z, Relation.ReflTransGen (fun x y : bald_gc_closure.bald_input_types.SectionId =>
+  have walk : ∀ z, Relation.ReflTransGen (fun x y : bald_gc_mark.bald_input_types.SectionId =>
       (Aeneas.Std.alloc.vec.Vec.val graph.rings.val[fi.val])[x.val]? = some y) a z → z ∈ g.members.val ∧
         Relation.ReflTransGen (fun a n => ∃ s t, spot s = a ∧ spot t = n ∧ GcExpand.sibling graph s = some t) (fi.val,a.val) (fi.val,z.val) := by
     intro z way
@@ -167,7 +167,7 @@ private theorem owner_flagged (l : Listed obj old f) {i : Nat} {s : Objects.Sect
 
 /-- What the edges of one file are. -/
 theorem Listed.pairs (l : Listed obj old f) {fi : Aeneas.Std.Usize} (small : fi.val < 2^32) (all : f.sections.size < 2^32) :
-    ∃ r, bald_gc_closure.bald_gc_unwind.link_order_group fi obj = .ok r ∧ ∀ p, p ∈ (r.map OwnedSections.pairs).getD [] ↔
+    ∃ r, bald_gc_mark.bald_gc_unwind.link_order_group fi obj = .ok r ∧ ∀ p, p ∈ (r.map OwnedSections.pairs).getD [] ↔
       ∃ i s, f.sections[i]? = some s ∧ s.flags &&& 0x80 ≠ 0 ∧ s.link ≠ 0 ∧ p = (⟨⟨BitVec.ofNat 32 fi.val⟩,⟨BitVec.ofNat 32 s.link⟩⟩,
         ⟨⟨BitVec.ofNat 32 fi.val⟩,⟨BitVec.ofNat 32 i⟩⟩) := by
   have len : obj.sections.val.length = f.sections.size := by simpa using l.headers.length_eq
@@ -201,7 +201,7 @@ theorem Listed.pairs (l : Listed obj old f) {fi : Aeneas.Std.Usize} (small : fi.
       obtain ⟨n,mn,rfl⟩ := (l.ordered i).mpr ⟨s,at_,order⟩
       exact ⟨n.val,⟨n,mn,rfl⟩,s.link,by rw [owner_flagged l at_ order,ite_eq_right some_],rfl⟩
 
-theorem kept_pairs {G : bald_gc_closure.bald_gc_unwind.ArmedFdeGroup} {a c : GcSection} : UnwindPass.Keeps G a c ↔ (a,c) ∈ OwnedSections.pairs G := by
+theorem kept_pairs {G : bald_gc_mark.bald_gc_unwind.ArmedFdeGroup} {a c : GcSection} : UnwindPass.Keeps G a c ↔ (a,c) ∈ OwnedSections.pairs G := by
   unfold UnwindPass.Keeps OwnedSections.pairs
   simp only [List.mem_flatMap,List.mem_map,Prod.mk.injEq]
   constructor
@@ -211,7 +211,7 @@ theorem kept_pairs {G : bald_gc_closure.bald_gc_unwind.ArmedFdeGroup} {a c : GcS
     exact ⟨fde,mem,rfl,here⟩
 
 variable {σ : Type} [bald_output_apply_types.Foreign σ] {us : List (Parsed σ)} {b : Binding σ}
-open bald_gc_closure.bald_gc_unwind (ArmedFdeGroup)
+open bald_gc_mark.bald_gc_unwind (ArmedFdeGroup)
 open ChaseWaiting (Kept)
 
 private theorem spot_of {file i : Nat} (small : file < 2^32) (low : i < 2^32) :
@@ -221,11 +221,11 @@ private theorem spot_of {file i : Nat} (small : file < 2^32) (low : i < 2^32) :
   exact ⟨Nat.mod_eq_of_lt small,Nat.mod_eq_of_lt low⟩
 
 /-- The groups of the edges to sections with SHF_LINK_ORDER: one for each file that has any. -/
-structure Orders (τ : Type) [bald_gc_closure.Foreign τ] (raw : List ByteArray) (groups : List ArmedFdeGroup) : Prop where
+structure Orders (τ : Type) [bald_gc_mark.Foreign τ] (raw : List ByteArray) (groups : List ArmedFdeGroup) : Prop where
   each : ∀ G ∈ groups, ∃ (fi : Aeneas.Std.Usize) (old : ByteArray) (f : FileInfo) (obj : GcFile τ), Holds raw fi.val old f ∧ Listed obj old f ∧
-    bald_gc_closure.bald_gc_unwind.link_order_group fi obj = .ok (some G)
+    bald_gc_mark.bald_gc_unwind.link_order_group fi obj = .ok (some G)
   all : ∀ (fi : Aeneas.Std.Usize) old f, Holds raw fi.val old f → ∃ obj : GcFile τ, Listed obj old f ∧
-    ∀ G, bald_gc_closure.bald_gc_unwind.link_order_group fi obj = .ok (some G) → G ∈ groups
+    ∀ G, bald_gc_mark.bald_gc_unwind.link_order_group fi obj = .ok (some G) → G ∈ groups
 
 /-- `Waits.ordered`: a section keeps those that describe it. -/
 theorem Orders.ordered {groups : List ArmedFdeGroup} (h : Orders τ raw groups) (few : raw.length < 2^32) {file : Nat} {s : Objects.Section}

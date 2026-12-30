@@ -4,9 +4,9 @@ import MarkerTable
 /-! Stage 82: the numbers that the search for `__start_x` gives to names and symbols, from the list that Bald makes of these markers. -/
 namespace BaldStage
 open LinkObjects LinkReference Relr.Elf Relr.Elf.Objects
-open bald_gc_closure (GcGraphView)
-open bald_gc_closure.bald_gc_pre.markers (Markers)
-variable {σ : Type} [bald_output_apply_types.Foreign σ] {τ : Type} [bald_gc_closure.Foreign τ]
+open bald_gc_mark.bald_gc_closure (GcGraphView)
+open bald_gc_mark.bald_gc_pre.markers (Markers)
+variable {σ : Type} [bald_output_apply_types.Foreign σ] {τ : Type} [bald_gc_mark.Foreign τ]
   {υ : Type} [bald_gc_start_stop.Foreign υ] [bald_gc_start_stop.Calls υ]
 
 /-- The names of `defined_markers`, as the reference has them. -/
@@ -65,7 +65,7 @@ theorem Started.called (h : Started r n m raw us b) {file : Nat} {old : ByteArra
     (parsed : us[file]? = some u) {obj : GcFile τ} (first : u.file.first_global.val = obj.first_global.val)
     (globals : ∀ sym y, f.symbols[sym]? = some y → (y.binding ≠ 0 ↔ obj.first_global.val ≤ sym))
     {ids : List bald_output_apply_types.bald_input_types.GlobalId} (has : b.files[file]? = some ids)
-    {ids' : List bald_gc_closure.bald_input_types.GlobalId}
+    {ids' : List bald_gc_mark.bald_input_types.GlobalId}
     (alike : ids.map (fun g => Aeneas.Std.UScalar.val (ty := .U32) g) = ids'.map (fun g => Aeneas.Std.UScalar.val (ty := .U32) g)) :
     Called raw us b (spelled n) file f obj (MarkerRefs.markOf m obj.first_global.val ids') := by
   obtain ⟨rows,listed,same⟩ := h.listed

@@ -3,7 +3,7 @@ import MarkOrder
 /-! The assumptions of `marking_exact` can hold together. Here is a small link whose marks are a list, for which all of them are proved, and
 the marking runs on it. Section 1 is pinned and refers to 2. The unwind record of 2 names 3, whose metadata names 4. Section 6 is a late root,
 and 5 is pinned but no root. -/
-open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_unwind bald_gc_unwind.late bald_gc_unwind.roots bald_gc_unwind.conditional
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure bald_gc_unwind bald_gc_unwind.late bald_gc_unwind.roots bald_gc_unwind.conditional
 open ChaseWaiting ConditionalEdges LateMarks RootMarks ChaseSteps
 namespace MarkWitness
 

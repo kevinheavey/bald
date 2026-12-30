@@ -3,7 +3,7 @@ import TargetBits
 /-! GC's table of targets: each symbol that an edge refers to gets the section that its definition names.
 Several files can look up one global, so a shared cache keeps the answers. Each answer that the cache gives
 is assumed to be one that some lookup of the same global stored. -/
-open Aeneas Aeneas.Std Result bald_gc_closure
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure
 open ScanFrames (split round indexed next_)
 open TargetBits
 namespace TargetTable

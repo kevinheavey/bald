@@ -1,7 +1,7 @@
 import SymbolEdge
 
 /-! The section that a global keeps in a link that exports it. -/
-open Aeneas Aeneas.Std Result bald_gc_closure SymbolEdge
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure SymbolEdge
 namespace ExportedSection
 variable {σ : Type} [Foreign σ]
 

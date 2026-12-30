@@ -2,7 +2,7 @@ import LateMarks
 import RootMarks
 
 /-! The parts of the marking in the order in which `gc_early`, `gc_drain` and `gc_finish` run them. -/
-open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_unwind bald_gc_unwind.late bald_gc_unwind.roots bald_gc_unwind.conditional
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure bald_gc_unwind bald_gc_unwind.late bald_gc_unwind.roots bald_gc_unwind.conditional
 open ChaseWaiting ConditionalEdges LateMarks RootMarks
 namespace MarkOrder
 variable {M : Type} {held : M → Set Id} {follows : Id → Id → Prop} {names : Set Id → Set Id} {kept : Id → Prop}

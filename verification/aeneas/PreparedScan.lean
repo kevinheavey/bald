@@ -3,7 +3,7 @@ import ReplayScan
 
 /-! The edges of a file, from the calls that make them: the scan fills the tables, the offsets get their end, and the edges to global symbols are
 renumbered. This gives `Prepared`, but for the table of targets. -/
-open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_section_scan
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure bald_gc_section_scan
 open ScanRows ScanSection FileScan ChunkTables WriterTables DenseRank
 open GcEdgeWord (Edge.raw)
 open GcExpand (sectionOf)

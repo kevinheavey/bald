@@ -4,7 +4,7 @@ import GcEdgeWord
 
 /-! What the GC drain does with one section: it asks for a mark of every section that the edges
 of this one lead to, and hands on those that it was the first to mark. -/
-open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_state
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure bald_gc_state
 open bald_input_types (InputSectionId)
 open LiveMark (place Valid Views)
 open GcEdgeWord

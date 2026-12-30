@@ -2,7 +2,7 @@ import TargetTable
 
 /-! Two resolutions in which every global has the same section give the same edges. So the driver can mark before it has
 bound all names, if what it binds later changes no section. -/
-open Aeneas Aeneas.Std Result bald_gc_closure
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure
 open TargetTable
 namespace SameTargets
 variable {σ : Type} [Foreign σ] [Calls σ] {D E : Type}

@@ -2,7 +2,7 @@ import ReplayScan
 
 /-! The assumptions of `parallel_exact` can hold together. Here is an object with two loaded sections, for which they are proved, in a world
 whose foreign functions do what `Under` says. The two scans run, one chunk for each section, and so does `replay`. -/
-open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_section_scan
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure bald_gc_section_scan
 open ScanRows ScanSection FileScan ChunkTables WriterTables ReplayTables SymbolEdge
 namespace ReplayWitness
 
@@ -13,20 +13,22 @@ private def earlier (a b : bald_elf_abi.Rela) : Bool := a.r_offset.val ≤ b.r_o
 /-- Section 0 refers to symbols 1 and 3, and section 1 to 3. No section is an `.eh_frame`, so none has to give its bytes. The sort is one for tables in
 the long format, and this object has no other. -/
 private instance : Calls Unit where
-  function0 := ok
-  function1 _ _ _ _ := ok (.Ok ())
-  function2 _ t _ := ok (t,(0#u32,0#u64))
-  function3 _ i := ok (.Ok (.Full (if i = 0#usize then .from [⟨0#u64,4294967297#u64,0#i64⟩,⟨8#u64,12884901889#u64,0#i64⟩] (by simp; scalar_tac)
+  function0 _ _ _ _ := fail .undef
+  function1 _ _ _ _ := ok ()
+  function2 _ _ := ok none
+  function3 _ _ _ := ok ()
+  function4 := ok
+  function5 _ _ _ _ := ok (.Ok ())
+  function6 _ t _ := ok (t,(0#u32,0#u64))
+  function7 _ i := ok (.Ok (.Full (if i = 0#usize then .from [⟨0#u64,4294967297#u64,0#i64⟩,⟨8#u64,12884901889#u64,0#i64⟩] (by simp; scalar_tac)
     else .from [⟨20#u64,12884901889#u64,0#i64⟩] (by simp; scalar_tac))))
-  function4 _ := ok true
-  function5 t v := match t with
+  function8 _ := ok true
+  function9 t v := match t with
     | .Full rows => ok (.Full (.from (rows.val.mergeSort earlier) (by simp)),v)
     | _ => fail .undef
-  function6 _ _ := fail .undef
-  function7 _ := ok false -- LinkStorage.lld_input_validation
-  function8 s _ := ok s
-  function9 _ _ := ok none
-  function10 _ _ _ := ok ()
+  function10 _ _ := fail .undef
+  function11 _ := ok false -- LinkStorage.lld_input_validation
+  function12 s _ := ok s
 
 private def symbol (section_ : Std.U16) : bald_elf_abi.Sym := ⟨0#u32,0#u8,0#u8,section_,0#u64,0#u64⟩
 private def header : bald_elf_abi.Shdr := ⟨0#u32,1#u32,2#u64,0#u64,0#u64,32#u64,0#u32,0#u32,1#u64,0#u64⟩
@@ -61,7 +63,7 @@ private theorem under (si : Std.Usize) : Under file si where
     by_cases zero : si = 0#usize <;> simp [zero]
   sorts t t' v v' rs sort reads := by
     cases t with
-    | Compact _ => simp [bald_reloc_records.Relocations.in_offset_order,Calls.function5] at sort
+    | Compact _ => simp [bald_reloc_records.Relocations.in_offset_order,Calls.function9] at sort
     | Full rows =>
       obtain ⟨rfl,_⟩ := Prod.mk.inj (ok_injective (show ok _ = ok _ from sort))
       have same : rs = rows.val := by
@@ -75,7 +77,7 @@ private theorem under (si : Std.Usize) : Under file si where
         exact List.forall₂_same.mpr fun _ _ => rfl
       · have := List.pairwise_mergeSort (le := earlier) (by simp [earlier]; omega) (by simp [earlier]; omega) rows.val
         exact this.imp fun h => by simpa [earlier] using h
-  reader data _ load := by simp [bald_input_types.ObjectFile.section_bytes,Calls.function6] at load
+  reader data _ load := by simp [bald_input_types.ObjectFile.section_bytes,Calls.function10] at load
 
 /-- Tables with room for more than the two sections have. -/
 private def empty : bald_gc_pre.Writers :=

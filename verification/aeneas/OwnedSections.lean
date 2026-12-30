@@ -1,10 +1,10 @@
-import GcClosure
+import GcMark
 import Straight
 import LoopRounds
 
 /-! Sections with SHF_LINK_ORDER describe another section of their file, and stay with it. GC
 stores them as the records of a group: a section, and a run in one list of dependents. -/
-open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_unwind
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure bald_gc_unwind
 open bald_input_types (InputSectionId FileId ObjectFile)
 namespace OwnedSections
 set_option linter.unusedSimpArgs false

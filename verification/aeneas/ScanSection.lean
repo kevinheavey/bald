@@ -2,7 +2,7 @@ import FrameRecord
 import FrameEdges
 
 /-! What GC's scan of one section adds to a file's tables, for each kind of section. -/
-open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_section_scan
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure bald_gc_section_scan
 open GcEdgeWord SymbolEdge ScanRows ScanFrames CieSymbols FrameRecord FrameEdges QuietScan
 namespace ScanSection
 set_option linter.unusedSimpArgs false

@@ -1,7 +1,7 @@
 import ArmedRecords
 
 /-! The functions that unwind records keep where the file itself leaves the function's symbol undefined, as GNU ld does. -/
-open Aeneas Aeneas.Std Result bald_gc_closure
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure
 open bald_input_types (InputSectionId SymbolId)
 open PartialLoop ArmedRecords
 namespace UndefinedFunctions

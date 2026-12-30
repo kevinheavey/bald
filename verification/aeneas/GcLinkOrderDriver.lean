@@ -5,8 +5,8 @@ import GcLinkOrder
 namespace BaldStage.GcLinkOrder
 open bald_output_apply_types LinkObjects LinkPlan LinkReference Relr.Elf Relr.Elf.Objects
 open LinkResolve hiding Demand
-open bald_gc_closure.bald_gc_unwind (link_order_group)
-variable {σ : Type} [Foreign σ] {τ : Type} [bald_gc_closure.Foreign τ] [bald_gc_closure.Calls τ]
+open bald_gc_mark.bald_gc_unwind (link_order_group)
+variable {σ : Type} [Foreign σ] {τ : Type} [bald_gc_mark.Foreign τ] [bald_gc_mark.Calls τ]
   {υ : Type} [bald_gc_start_stop.Foreign υ] [bald_gc_start_stop.Calls υ]
 
 /-- The file facts used before calling the workers, all projections of
@@ -137,7 +137,7 @@ theorem Run.driven {words live} (h : Run w raw us b words live) (l : Linking x d
   h.finish (h.toInputs.orders l h.schedule)
 
 /-- The same command and no-GC path as GcDrives. -/
-def Drives (τ υ : Type) [bald_gc_closure.Foreign τ] [bald_gc_closure.Calls τ] [bald_gc_start_stop.Foreign υ] [bald_gc_start_stop.Calls υ] (s : Stages σ) : Prop :=
+def Drives (τ υ : Type) [bald_gc_mark.Foreign τ] [bald_gc_mark.Calls τ] [bald_gc_start_stop.Foreign υ] [bald_gc_start_stop.Calls υ] (s : Stages σ) : Prop :=
   ∀ files args d x xs raw m us b live, Equivalence.Asks files args d → Readable d → Read s files args x raw us → s.bind x us = some b →
     Arguments files args x xs → Extracted d x raw m → SameReading us raw → x.finish.wrap = [] →
     (∀ opt i ps, Offers d b.Own opt → Decoded d opt i ps → SameFiles x d raw m i ∧ Bound d raw us m b opt i ps) → s.live x us b = some live →
