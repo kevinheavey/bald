@@ -193,13 +193,17 @@ theorem place_shards_refuses {shards : Std.Usize} (all : Slice bald_layout_bin_m
   | some x => exact .ret fun y is => by cases is; dsimp only; rw [done_.1]; exact done_.2 _ rfl
   | none => exact .ret fun _ no => by cases no
 
-/-- Every table is ready, so the loop only wraps them. -/
 theorem finish_tables_returns {shards offsets : Std.Usize} (par : bald_par.Par) (storage : bald_input_storage.LinkStorage) (tables : alloc.vec.Vec (Slice MergeFrag))
     (sections : Slice MergeInputId) (late : DeferredTables offsets) (places : ShardPlaces shards)
-    (now : ∀ d ∈ late.deferred.val, d = false) : Returns (finish_tables par storage tables sections late places) := by
+    (named : sections.val.length = tables.val.length) (covered : tables.val.length ≤ late.deferred.val.length) : Returns (finish_tables par storage tables sections late places) := by
   refine Returns.of (p := fun _ => True) ?_
   unfold finish_tables
-  simp only [none_late now,bind_ok,Bool.false_eq_true,ite_false,alloc.vec.IntoIteratorVec.into_iter_borrowed]
+  simp only [one_late,bind_ok]
+  split
+  · unfold deferred_tables
+    simp only [massert,named,go_ends covered,ite_true,bind_ok]
+    exact (vec_ends (by rw [List.length_zipWith]; have := tables.property; omega)).step fun _ _ => Ends.ret trivial
+  simp only [alloc.vec.IntoIteratorVec.into_iter_borrowed,bind_ok]
   unfold finish_tables_loop
   refine Ends.step (mid := fun _ => True) ?_ fun r _ => Ends.ret trivial
   have few := tables.property
@@ -223,10 +227,10 @@ theorem finish_tables_returns {shards offsets : Std.Usize} (par : bald_par.Par) 
     dsimp only
     constructor <;> simp <;> omega
 
-/-- Input `i` is where the caller put it, and its representative is in the same section and has a table with rows. -/
+/-- Input `i` is where the caller put it, and its representative is in the same section. Its table has rows, or is left for later. -/
 structure Owns {shards offsets : Std.Usize} (c : finish_merge_dedup.closure shards offsets) (i : Nat) : Prop where
   own : ∃ rep k o, c.1.val[i]? = some rep ∧ MergeInputId.index rep = ok k ∧ c.2.1.val[i]? = some o ∧ c.2.1.val[k.val]? = some o
-  table : ∃ t rows, c.2.2.2.1.val[i]? = some t ∧ c.2.2.1.val[t.val]? = some (.Eager rows) ∧ rows.val ≠ []
+  table : ∃ t table, c.2.2.2.1.val[i]? = some t ∧ c.2.2.1.val[t.val]? = some table ∧ ∀ rows, table = .Eager rows → rows.val ≠ []
 
 private theorem read_vec {T : Type} {v : alloc.vec.Vec T} {i : Std.Usize} {x : T} (h : v.val[i.val]? = some x) : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice T) v i = ok x := by
   obtain ⟨y,run⟩ := got_returns (List.getElem?_eq_some_iff.mp h).1
@@ -242,11 +246,11 @@ theorem closure_returns {shards offsets : Std.Usize} (c : finish_merge_dedup.clo
   suffices all : Ends (finish_merge_dedup.closure.Insts.CoreOpsFunctionFnMutTupleUsizeFragMap.call_mut shards offsets c i) fun r => r.2 = c by
     obtain ⟨⟨m,_⟩,run,rfl⟩ := all
     exact ⟨m,run⟩
-  obtain ⟨⟨rep,k,o,h1,h2,h3,h4⟩,t,rows,h5,h6,h7⟩ := owns
+  obtain ⟨⟨rep,k,o,h1,h2,h3,h4⟩,t,table,h5,h6,h7⟩ := owns
   obtain ⟨reps,sections,tables,of_,storage,radix⟩ := c
   dsimp only at h1 h3 h4 h5 h6
-  have h6 : tables.val[(UScalar.cast .Usize t : Std.Usize).val]? = some (.Eager rows) := by rw [small_size t]; exact h6
-  have full {own : Bool} : (do massert (rows.val ≠ []); ok (o,some rows,own) : Result bald_layout_merge_types.FragMap) = ok (o,some rows,own) := by simp [massert,h7]
+  have h6 : tables.val[(UScalar.cast .Usize t : Std.Usize).val]? = some table := by rw [small_size t]; exact h6
+  have full {rows} (is : table = .Eager rows) {own : Bool} : (do massert (rows.val ≠ []); ok (o,some rows,own) : Result bald_layout_merge_types.FragMap) = ok (o,some rows,own) := by simp [massert,h7 rows is]
   unfold finish_merge_dedup.closure.Insts.CoreOpsFunctionFnMutTupleUsizeFragMap.call_mut
   -- The checked translation reads the sections first, for its assertion.
   first
@@ -254,11 +258,13 @@ theorem closure_returns {shards offsets : Std.Usize} (c : finish_merge_dedup.clo
         (take (read_vec h6) ?_))))))))
       · simp [OutputSectionId.Insts.CoreCmpPartialEqOutputSectionId.eq]
       · simp [massert]
-      · dsimp only
-        split <;> exact take full (Ends.ret rfl)
+      · cases table with
+        | Eager rows => dsimp only; split <;> exact take (full rfl) (Ends.ret rfl)
+        | Lazy _ => exact take rfl (Ends.ret rfl)
     | refine take (read_vec h1) (take h2 (take (read_vec h5) (take (x := UScalar.cast .Usize t) rfl (take (read_vec h6) ?_))))
-      dsimp only
-      split <;> exact take (read_vec h3) (take full (Ends.ret rfl))
+      cases table with
+      | Eager rows => dsimp only; split <;> exact take (read_vec h3) (take (full rfl) (Ends.ret rfl))
+      | Lazy _ => exact take (read_vec h3) (take rfl (Ends.ret rfl))
 
 /-- Each input names its place in the list, which the checked build asserts. -/
 def Listed (inputs : List bald_input_types.InputSectionId) (placements : List (Slice Placement)) : Prop :=

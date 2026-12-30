@@ -40,7 +40,6 @@ instance : Calls Unit where
   function7 := fun _ _ => ok ()
   function8 := fun _ _ _ sections => ok (none,sections)
   function9 := fun _ _ _ _ _ => ok (.Ok ())
-  function10 := fun _ _ _ _ _ _ => fail .panic
 
 def vec {α : Type} (l : List α) (h : l.length ≤ 4 := by decide) : alloc.vec.Vec α := .from l (by scalar_tac)
 def slice {α : Type} (l : List α) (h : l.length ≤ 4 := by decide) : Slice α := .from l (by scalar_tac)
@@ -50,20 +49,20 @@ def s : Slice Std.U8 := slice [46#u8,115#u8]
 /-- The number of an input is stored plus one. -/
 def input (k : Std.U32) (some_ : k.val ≠ 0 := by decide) : bald_layout_bin_merge_core.MergeInputId := ⟨⟨k,some_⟩⟩
 
-/-- Of `.r`, the first shard has 5 bytes and the second 7. Of `.s`, only the first has any. -/
+/-- Of `.r`, the first shard has 5 bytes and the second 7. Of `.s`, only the first has any. It is not loaded, and its table is left for later. -/
 def handed : bald_layout_bin_merge_dedup.PreDedupN 3#usize := {
   scanned := vec []
   names := vec [r,s]
-  name_meta := vec [⟨50#u64,1#u32,0#u32⟩,⟨50#u64,1#u32,0#u32⟩]
+  name_meta := vec [⟨50#u64,1#u32,0#u32⟩,⟨48#u64,1#u32,0#u32⟩]
   name_align := vec [4#u64,1#u64]
   sec_ni := vec [0#u32,1#u32,0#u32]
   representatives := vec [input 1#u32,input 2#u32,input 1#u32]
-  frag_tables := vec [slice [⟨0#u32,0#u32,5#u32,true,0#u8⟩,⟨5#u32,2#u32,5#u32,true,1#u8⟩],slice [⟨0#u32,3#u32,3#u32,true,0#u8⟩]]
+  frag_tables := vec [slice [⟨0#u32,0#u32,5#u32,true,0#u8⟩,⟨5#u32,2#u32,5#u32,true,1#u8⟩],slice []]
   frag_table_of := vec [0#u32,1#u32,0#u32]
   frag_table_sections := vec [input 1#u32,input 2#u32]
   results := vec []
   result_start := vec []
-  deferred := vec [false,false]
+  deferred := vec [false,true]
   shards := vec [⟨vec [5#u64,6#u64],vec [4#u64,1#u64],none⟩,⟨vec [7#u64,0#u64],vec [2#u64,1#u64],none⟩]
   many_merge_frags := false
   compact_merge_radix := false }
@@ -169,8 +168,6 @@ def calls : Result (bald_layout_placement.merge.MergeRows × bald_layout_script_
   let names ← right names
   let shards ← _root_.bald_layout_bin_merge_dedup.dedup_named 2#usize workers () scans (names_out names)
   let shards ← right shards
-  -- No table is left for later.
-  massert (shards.deferred.val.all (!·) = true ∧ shards.frag_tables.val.length ≤ shards.deferred.val.length)
   let finished ← finish_merge_dedup 2#usize .alone (dedup_out shards) context before places
   let merge ← right finished.1
   ok (merge.1,finished.2.2.2)

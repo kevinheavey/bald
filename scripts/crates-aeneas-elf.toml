@@ -2341,6 +2341,20 @@ modules = { Straight = [], ShardRegions = ["lay_shards_sound", "place_name_ends"
 # A table that is made on first use.
 "bald_layout_merge_types.FragMap.lazy" = "fun _ out _ _ owner => ok (out,none,owner)"
 "bald_layout_merge_types.LazyFrags" = "Unit"
+# A table left for later is made from the results of its fragments on first use. Only sections that are not loaded have one.
+"deferred_tables" = """
+fun _ _ tables sections late _ => do
+    massert (tables.val.length = sections.val.length)
+    let made ← go late.deferred.val tables.val
+    let made ← bald_par.vec made
+    ok (made,tables)
+where
+  go : List Bool → List (Slice bald_layout_merge_types.MergeFrag) → Result (List FinishedTable)
+  | _, [] => ok []
+  | [], _ :: _ => fail .arrayOutOfBounds
+  | later :: rest, rows :: tables => do
+    let made ← go rest tables
+    ok ((if later then .Lazy () else .Eager rows) :: made)"""
 # Memory, errors, what the scan found and the recorded writes are only passed on.
 "bald_input_storage.LinkStorage" = "Unit"
 "anyhow.Error" = "Unit"

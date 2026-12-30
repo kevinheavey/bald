@@ -50,7 +50,6 @@ theorem merged_of_route {s : Sections} {m : Match} {t : Target} {d : Demand} {id
     {pd : bald_layout_bin_merge_finish.bald_layout_bin_merge_dedup.PreDedupN n} (same2 : SameHanded dd pd) {T : OutSecs → Prop} (context : MergeDedupContext (σ := υ)) {out out' : OutSecs}
     {placements : Slice (Slice Placement)} {most : Nat} (plain : Finds T (bald_layout_script_types.OutSecs.get_sec (σ := υ))) (default_ : Finds T (bald_layout_script_types.OutSecs.get_default_sec (σ := υ)))
     (still : ∀ osec sections, Ends (take_small_data context.files context.naming osec sections) fun r => r = (none,sections))
-    (now : ∀ x ∈ dd.deferred.val, x = false) (covered : dd.frag_tables.val.length ≤ dd.deferred.val.length)
     (handed : Handed T SHARDS pd out most) (ready : Ready SHARDS par3 pd context placements)
     {merge many plan x y} (run3 : finish_merge_dedup SHARDS par3 pd context out placements = ok (.Ok (merge,many,plan),x,y,out'))
     -- The finished layout
@@ -77,10 +76,10 @@ theorem merged_of_route {s : Sections} {m : Match} {t : Target} {d : Demand} {id
   obtain rfl := Result.ok_injective ran
   obtain ⟨delivery,osec,regions,bases,first,size,whole⟩ := post merge many plan rfl s collected copied
   obtain ⟨final,range⟩ := laid _ _ _ _ _ whole
-  refine merged_of_results selects scanned tidy delivery accepted same2 shape hash2 made now covered whole share (knows.powers fit) final range once (fun j x hx lt p mp id => ?_) b mixes joined place_
+  refine merged_of_results selects scanned tidy delivery accepted same2 shape hash2 made whole share (knows.powers fit) final range once (fun j x hx lt p mp id => ?_) b mixes joined place_
   obtain ⟨⟨plain,r,h,h',e1,e2,e3,e4,e5,e6,e7,e8⟩,shown⟩ := parts j x hx lt p mp id
   obtain ⟨data_,align_⟩ := knows.header e3
-  exact ⟨⟨plain,⟨r,_,e1,align_,e5,by rw [data_]; exact e6,by rw [data_]; exact e7,e8⟩,knows.loaded j h e2 e4⟩,shown⟩
+  exact ⟨⟨plain,⟨r,_,e1,align_,e5,by rw [data_]; exact e6,by rw [data_]; exact e7,e8⟩,knows.loaded j h e2 e4,knows.alloc j h e2 e4⟩,shown⟩
 
 /-- **The three functions of a link with merged sections give `Merged`.** Each translation has its own copy of what one function hands to the next (`SameNames`, `SameHanded`). -/
 theorem merged_of_calls {s : Sections} {m : Match} {t : Target} {d : Demand} {ids : List Nat} {flags : InputSectionId → Nat} (selects : Selects d t) (scanned : Scanned t) (tidy : ¬Strays s m t)
@@ -98,7 +97,6 @@ theorem merged_of_calls {s : Sections} {m : Match} {t : Target} {d : Demand} {id
     {pd : bald_layout_bin_merge_finish.bald_layout_bin_merge_dedup.PreDedupN n} (same2 : SameHanded dd pd) {T : OutSecs → Prop} (context : MergeDedupContext (σ := υ)) {out out' : OutSecs}
     {placements : Slice (Slice Placement)} {most : Nat} (plain : Finds T (bald_layout_script_types.OutSecs.get_sec (σ := υ))) (default_ : Finds T (bald_layout_script_types.OutSecs.get_default_sec (σ := υ)))
     (still : ∀ osec sections, Ends (take_small_data context.files context.naming osec sections) fun r => r = (none,sections))
-    (now : ∀ x ∈ dd.deferred.val, x = false) (covered : dd.frag_tables.val.length ≤ dd.deferred.val.length)
     (table : T out) (space : out.secs.val.length + inp.merge_inputs.val.length + 1 < 2^32) (fine : Aligned out.secs.val) (small : ∀ x ∈ out.secs.val, x.size.val ≤ most) (bound : most < 2^62)
     (inputs_ : context.merge_inputs.val.length = inp.merge_inputs.val.length) (ready : Routes SHARDS pd context.merge_inputs.val.length → Ready SHARDS par3 pd context placements)
     {merge many plan x y} (run3 : finish_merge_dedup SHARDS par3 pd context out placements = ok (.Ok (merge,many,plan),x,y,out'))
@@ -147,10 +145,10 @@ theorem merged_of_calls {s : Sections} {m : Match} {t : Target} {d : Demand} {id
     obtain ⟨h',hj,key⟩ := alike i r _ hr hi
     exact knows.share i _ _ h' hi hj key
   have handed := handed_of_deduped (T := T) (out := out) (most := most) same2 wide made slots (fit _ _ made.numbered) cut whole_ bytes knows.metadata knows.aligns
-    knows.differ knows.flat knows.pow now covered table (by have := knows.few; omega) fine small bound (knows.powers sc.headers)
-  have routes := routes_of_deduped same2 wide made slots (fit _ _ made.numbered) cut whole_ bytes now covered (by rw [knows.size,sc.count]) knows.known share
+    knows.differ knows.flat knows.pow table (by have := knows.few; omega) fine small bound (knows.powers sc.headers)
+  have routes := routes_of_deduped same2 wide made slots (fit _ _ made.numbered) cut whole_ bytes (by rw [knows.size,sc.count]) knows.known share
   exact merged_of_route selects scanned tidy knows sc.headers alike sc.count (_root_.bald_layout_bin_merge_dedup.leaves_of_deduped wide made slots (fit _ _ made.numbered) cut whole_ (free starts))
-    same2 context plain default_ still now covered handed (ready (by rw [inputs_,← long,← sc.count]; exact routes)) run3 collected copied accepted laid once (parts hs long named.reads) b mixes joined place_
+    same2 context plain default_ still handed (ready (by rw [inputs_,← long,← sc.count]; exact routes)) run3 collected copied accepted laid once (parts hs long named.reads) b mixes joined place_
 
 /-- What the grouped route needs of the merge inputs with these headers. They have less than 128 MiB, and `prescan_grouped` checks that. `scans` has the strings and constants of each. -/
 structure Grouped_ (hs : List Header) (files : Slice (_root_.bald_layout_bin_merge_dedup.bald_input_types.ObjectFile (σ := τ))) (ids : Slice _root_.bald_layout_bin_merge_dedup.bald_input_types.InputSectionId)
@@ -263,9 +261,8 @@ theorem merged_of_grouped_calls {s : Sections} {m : Match} {t : Target} {d : Dem
   have handed := handed_of_grouped (T := T) (out := out) (most := most) thirty m same2 groups every self indexed knows.known low filled knows.metadata knows.aligns knows.differ knows.flat knows.pow
     table (by have := knows.few; omega) fine small bound
   have routes := routes_of_grouped thirty m same2 groups every self indexed knows.known filled
-  have held : dd.frag_tables.val.length = representatives.val.length := by obtain ⟨_,routed,_⟩ := groups.rows; exact routed.many
   exact merged_of_route selects scanned tidy knows fit (fun i r h hr hi => ⟨h,by rw [self i r hr]; exact hi,rfl⟩) every' (SHARDS := SHARDS) (by rw [thirty]; exact made)
-    same2 context plain default_ still (fun x mx => by rw [groups.now] at mx; exact (List.mem_replicate.mp mx).2) (by rw [groups.now,held,List.length_replicate]) handed
+    same2 context plain default_ still handed
     (ready (by rw [inputs_,← long,← sc.count]; exact routes)) run3 collected copied accepted laid once (parts hs long named.reads) b mixes joined place_
 
 #print axioms merged_of_calls

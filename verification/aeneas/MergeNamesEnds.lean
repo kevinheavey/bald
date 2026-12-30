@@ -104,7 +104,7 @@ theorem group_returns (g : NameGroups) (s : NameStats) {rows : List Row} (h : Gr
   have size1 : g.name_meta.val.length = rows.length := by have := congrArg List.length h.meta_; simpa using this
   have size2 : g.name_align.val.length = rows.length := by have := congrArg List.length h.align; simpa using this
   have size3 : g.representative_frags_by_name.val.length = rows.length := by have := congrArg List.length h.frags; simpa using this
-  have size4 := h.alloc
+  have size4 : g.name_alloc.val.length = rows.length := by rw [h.alloc,List.length_map]
   unfold NameGroups.add
   dsimp only
   have call (i : Std.Usize) (x : Row) (at_ : rows[i.val]? = some x) : NameGroups.add.closure.Insts.CoreOpsFunctionFnTupleUsizePairU32Shared1SliceU8.call (g.names,g.name_meta) i = ok x.1 := by

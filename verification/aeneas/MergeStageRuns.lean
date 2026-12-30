@@ -36,6 +36,8 @@ structure PartOf (representatives : List MergeInputId) (names : _root_.bald_layo
     shape (place r) = (p.flags &&& 32 != 0,p.stride)
   /-- The reference only has loaded parts, so the name is loaded, too. -/
   loaded : ∀ ni mt, names.sec_ni.val[j]? = some ni → names.name_meta.val[ni.val]? = some mt → mt.flags.val.testBit 1 = true
+  /-- So its table isn't left for later. -/
+  alloc : ∀ ni, names.sec_ni.val[j]? = some ni → names.name_alloc.val[ni.val]? = some true
 
 /-- **`Merged` from what the three functions leave** (`Named`, `RouteLeaves`, `Whole`), for both routes and all ways to compare strings. The other assumptions are about the scans of the sections,
 the parts of the reference, and what the layout does with the finished sections afterwards. -/
@@ -49,7 +51,6 @@ theorem merged_of_results {s : Sections} {m : Match} {t : Target} {d : Demand} {
     -- `leaves_of_deduped`, `leaves_of_groups`
     (shape : Nat → Bool × Nat) (hash2 : Nat → Bool)
     (made : RouteLeaves SHARDS.val representatives names dd g (CutOf (τ := τ) names shape hash2) (Used (τ := τ) names shape hash2 dd.frag_table_sections.val))
-    (now : ∀ x ∈ dd.deferred.val, x = false) (covered : dd.frag_tables.val.length ≤ dd.deferred.val.length)
     -- `finish_ends`
     {old new : List OutputSection} {osec : List OutputSectionId} {regions : Nat → Array Region SHARDS} {bases : Nat → Array Std.U64 SHARDS} {first size : Nat → Nat}
     (whole : Whole pd old new maps osec regions bases first size)
@@ -119,12 +120,17 @@ theorem merged_of_results {s : Sections} {m : Match} {t : Target} {d : Demand} {
     (old new' : Slice bald_layout_merge_types.MergeFrag), representatives[j]? = some r ∧ place id = place r ∧ id ∈ dd.frag_table_sections.val ∧ bytes = bytesIn names.merge_data.deref (place id) ∧ second = hash2 (place id) ∧
       CutOf (τ := τ) names shape hash2 id st ∧ (∀ f ∈ st, g f < SHARDS.val) ∧ Kept names dd g stands kept table id st al ni ∧ osec[ni.val]? = some o ∧ a.1 = o ∧ a.2.1 = some new' ∧ Based (bases ni.val) old.val new'.val ∧
       old.val.map (fun r => (r.in_off,r.out_off,r.len,r.owned,r.shard)) = table.val.map (fun r => (r.in_off,r.out_off,r.len,r.owned,r.shard))
-  have of_ (j : Nat) (a : FragMap) (ha : maps[j]? = some a) : ∃ bytes st second, Of j a bytes st second := by
-    obtain ⟨n1,o,t,table,si,k,n2,new',h1,h2,h3,h4,h5,h6,h7,h8,h9,h10⟩ := whole.rows j a ha
+  let Live (j : Nat) : Prop := ∃ t : _root_.bald_layout_bin_merge_dedup.FragTableId, dd.frag_table_of.val[j]? = some t ∧ dd.deferred.val[t.val]? = some false
+  have of_ (j : Nat) (a : FragMap) (ha : maps[j]? = some a) (live : Live j) : ∃ bytes st second, Of j a bytes st second := by
+    obtain ⟨n1,o,t,late,h1,h2,h3,h4,marked,rows_⟩ := whole.rows j a ha
     obtain ⟨t',g1,g2⟩ := mapped_at same.own h4
+    obtain ⟨t2,l1,l2⟩ := live
+    rw [g1] at l1
+    cases l1
+    rw [same.deferred,g2,l2] at marked
+    obtain ⟨table,si,k,n2,new',h5,h6,h7,h8,h9,h10⟩ := rows_ (Option.some.inj marked).symm
     obtain ⟨table',g3,g4⟩ := mapped_at same.tables h5
-    have lt : t.val < dd.deferred.val.length := by have := (List.getElem?_eq_some_iff.mp g3).1; omega
-    obtain ⟨id,st,al,ni,g5,cut_,small_,kept_⟩ := rest t.val table' g3 (by rw [List.getElem?_eq_getElem lt,now _ (List.getElem_mem lt)])
+    obtain ⟨id,st,al,ni,g5,cut_,small_,kept_⟩ := rest t.val table' g3 (by rw [g2]; exact l2)
     obtain ⟨r,hr⟩ : ∃ r, representatives[j]? = some r := ⟨_,List.getElem?_eq_getElem (by rw [← made.size]; exact (List.getElem?_eq_some_iff.mp g1).1)⟩
     obtain ⟨owner,g6,g7⟩ := made.owner j r t' hr g1
     rw [← g2,g5] at g6
@@ -153,12 +159,12 @@ theorem merged_of_results {s : Sections} {m : Match} {t : Target} {d : Demand} {
     refine ⟨_,st,_,r,id,al,ni,table',o,table,new',hr,g7,List.mem_of_getElem? g5,rfl,rfl,cut_,small_,kept_,by rw [← e2]; exact h2,h3,h9,?_,g4⟩
     rw [← e6]
     exact h10
-  let Has (id j : Nat) (a : FragMap) : Prop := ∃ x : InputSectionId, inputs[j]? = some x ∧ maps[j]? = some a ∧ x.file.val < m.slots.length ∧ id = m.section x.file.val x.section.val
+  let Has (id j : Nat) (a : FragMap) : Prop := ∃ x : InputSectionId, inputs[j]? = some x ∧ maps[j]? = some a ∧ x.file.val < m.slots.length ∧ id = m.section x.file.val x.section.val ∧ Live j
   have pick (id : Nat) : ∃ (bytes : Slice Std.U8) (st : List FragStage) (second : Bool), ∀ j a, Has id j a → Of j a bytes st second := by
     by_cases some_ : ∃ j a, Has id j a
-    · obtain ⟨j,a,x,hx,ha,lt,eq⟩ := some_
-      obtain ⟨bytes,st,second,of_⟩ := of_ j a ha
-      refine ⟨bytes,st,second,fun j' a' ⟨x',hx',ha',lt',eq'⟩ => ?_⟩
+    · obtain ⟨j,a,x,hx,ha,lt,eq,live⟩ := some_
+      obtain ⟨bytes,st,second,of_⟩ := of_ j a ha live
+      refine ⟨bytes,st,second,fun j' a' ⟨x',hx',ha',lt',eq',_⟩ => ?_⟩
       obtain rfl := once j j' x x' hx hx' lt lt' (eq.symm.trans eq')
       rw [ha] at ha'
       cases ha'
@@ -166,8 +172,18 @@ theorem merged_of_results {s : Sections} {m : Match} {t : Target} {d : Demand} {
     · exact ⟨Slice.new _,[],false,fun j a no => absurd ⟨j,a,no⟩ some_⟩
   choose data scan seconds picked using pick
   refine merged_of_delivery (τ := τ) selects scanned tidy h accepted apart named data scan seconds (fun j x a hx ha lt p mp id => ?_) b mixes joined place_
-  obtain ⟨r,owner,al,ni,table,o,old_,new',hr,eq,mo,bytes,second,cut_,small_,kept_,ho,ao,an,based,like⟩ := picked _ j a ⟨x,hx,ha,lt,id⟩
-  obtain ⟨⟨plain,⟨r',al',hr',hal,al_,sites,sized,shaped⟩,loaded⟩,shown⟩ := parts j x hx lt p mp id
+  have part := parts j x hx lt p mp id
+  -- The part is loaded, so its table is ready.
+  have live : Live j := by
+    obtain ⟨n1,_,t,_,h1,_,_,h4,_⟩ := whole.rows j a ha
+    obtain ⟨t',g1,_⟩ := mapped_at same.own h4
+    obtain ⟨n1',e1,_⟩ := mapped_at same.sec_ni h1
+    rw [made.sec_ni] at e1
+    obtain ⟨r,_,hr,_⟩ := part.1.alike
+    obtain ⟨own,g3,g4⟩ := made.owner j r t' hr g1
+    exact ⟨t',g1,made.ready _ own n1' g3 (by rw [g4,routes j r hr]; exact e1) (part.1.alloc n1' e1)⟩
+  obtain ⟨r,owner,al,ni,table,o,old_,new',hr,eq,mo,bytes,second,cut_,small_,kept_,ho,ao,an,based,like⟩ := picked _ j a ⟨x,hx,ha,lt,id,live⟩
+  obtain ⟨⟨plain,⟨r',al',hr',hal,al_,sites,sized,shaped⟩,loaded,_⟩,shown⟩ := part
   rw [hr] at hr'
   cases hr'
   rw [← eq] at hal sites sized shaped

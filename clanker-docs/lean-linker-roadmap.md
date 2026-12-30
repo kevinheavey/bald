@@ -982,7 +982,8 @@ are about single functions. Stream 84 should remove the last of these:
     with a power of two as its alignment (`Finds`). `get_exact` in [OutputLookup](../verification/aeneas/OutputLookup.lean) proves this for both, in a
     translation of its own and without a linker script. What is assumed is that the two translations mean the same function;
   - `take_small_data` changes nothing. It returns at once unless the first file is for RISC-V;
-  - no table is left for later (`Handed.now`). Bald leaves the debug strings of a giant link for later, so such a link is not covered;
+  - from 65536 strings on, `deferred_tables` leaves the tables of sections that are not loaded, such as `.comment`, for later. It has a model, not a translation,
+    and nothing is said about the rows that such a table gets on its first use;
   - `rebased_tables` is `rebase_tables` on a table that the caller gives away. Its model says so, and its body is that call;
   - what `dedup_named` and `merge_names` return is as `Handed` says. `handed_of_deduped` in [MergeHanded](../verification/aeneas/MergeHanded.lean) derives this from
     their theorems, if no output section has 2^62 bytes of ordinary contents. The translations of the three functions have a
@@ -2189,7 +2190,7 @@ What they assume besides:
 - of the parts of the reference, that they have the permissions of the output sections (`Shown`). That they are Bald's sections, with the same bytes and alignment, and one for each,
   follows from `parts_of_files` and `once_of_files` in [MergeStageInputs](../verification/aeneas/MergeStageInputs.lean), if `is_mergeable` accepted them (`Merges`),
 - of the driver, that it places the merge inputs as listed and keeps the finished sections or makes them larger (`Collected`, `laid`),
-- that no table is left for later, as in a giant link with debug strings (`now`), and that no section is GNU MBIND,
+- that no section is GNU MBIND,
 - that no two strings of the link have the same hashes, if Bald compares those.
 
 About [the functions themselves](aeneas.md#merged-strings-and-constants) it is proved which sections Bald merges, that a scan cuts one exactly into its strings or constants, that the sort by shard
@@ -2201,7 +2202,8 @@ and have equal bytes, and that a relocation is given the place of the fragment i
   [MergeSplit](../verification/aeneas/MergeSplit.lean) to [MergeParallel](../verification/aeneas/MergeParallel.lean) and [MergeEqual](../verification/aeneas/MergeEqual.lean) have its parts.
 - Prove `ReadHeaders` in [MergeStageFiles](../verification/aeneas/MergeStageFiles.lean) from the driver: `mergeable_exact` gives `Merges`, and `collect_merge_inputs` should list each section once.
   That the headers are those of the sections is proved (`read_header_sound`).
-- Tables that are left for later: `finish_merge_dedup` expands those itself.
+- Tables that are left for later: only names that are not loaded have those (`RouteLeaves.ready`), and `Merged` is about loaded sections. Their rows (`expand_results` with the
+  bases of the shards, in `deferred_tables`) matter for `.comment` and the debug sections.
 - How the pieces lead there: `rests_of_names` in [MergeStageNames](../verification/aeneas/MergeStageNames.lean) proves `rests` for a whole link
   and both routes. For the ordinary route, `section_rests`, `hashed_row`, `exact_row` and `rested_of_section` lead there from
   `merge_shard_sound`, and `exact_named` and `hashed_named` in [MergeNamedRows](../verification/aeneas/MergeNamedRows.lean) give the rows
