@@ -2,12 +2,15 @@ import ReaderCopies
 import EhFrameWalk
 import ScanSection
 import RecordWords
+import AssembledTables
+import DrainedGroups
 
 /-! The unwind records of a section that the reference accepts name nothing but their functions: each FDE has one relocation, that of its code address, and the
 CIE has none. So no section stays alive for the sake of an unwind record. -/
 open Aeneas Aeneas.Std Result bald_gc_mark
 open Relr.Elf.Objects (Section FileInfo)
 open FrameRecord ScanFrames ScanRows
+open bald_gc_section_scan (section_facts)
 open ReaderCopies (to_ next_same)
 namespace SilentFrames
 
@@ -250,6 +253,114 @@ theorem none_ended {file : List Std.U8} {s : Section} {data : Slice Std.U8} (h :
   | bad ran => cases ok_injective (here.symm.trans ran)
   | done ran => cases ok_injective (here.symm.trans ran)
 
+/-- The reference accepts this unwind section, and Bald reads its bytes and relocations. -/
+structure Accepted {σ : Type} [Foreign σ] (obj : bald_input_types.ObjectFile (σ := σ)) (data : Slice Std.U8) (rs : List bald_elf_abi.Rela) (file : List Std.U8) (s : Section) : Prop where
+  little : obj.big_endian = false
+  holds : EhFrame.Holds file s data
+  shape : (∃ f ps, s.size < 2^32-16 ∧ LinkObjects.Cfi.valid (LinkBytes.bytes file) f s ps = true ∧
+      rs.map (·.r_offset.val) = ps.map (fun p => Relr.Elf.number (LinkBytes.bytes file) p 8)) ∨
+    ∃ tables, LinkObjects.Cfi.terminator (LinkBytes.bytes file) s tables = true
+
+/-- Each unwind section of the file is accepted. -/
+def AllAccepted {σ : Type} [Foreign σ] [Calls σ] (obj : bald_input_types.ObjectFile (σ := σ)) : Prop :=
+  ∀ (si : Std.Usize) (a : Bool) table data rs, section_facts obj si = ok (a,true,false) → bald_input_types.ObjectFile.relas_for obj si = ok (.Ok table) →
+    ScanSection.Reads table rs → bald_input_types.ObjectFile.section_bytes obj si = ok (.Ok data) → ∃ file s, Accepted obj data rs file s
+
+private theorem Bare.append {a b : List Nat} (one : Bare a) (two : Bare b) : Bare (a ++ b) := by
+  induction one with
+  | nil => exact two
+  | cons _ ih => exact .cons ih
+
+variable {σ : Type} [Foreign σ] [Calls σ]
+
+private theorem section_ {obj : bald_input_types.ObjectFile (σ := σ)} (all : AllAccepted obj) {si : Std.Usize} {f g : ScanSection.Findings}
+    (adds : ScanSection.Section obj si f g) (bare : Bare f.words) : Bare g.words := by
+  obtain ⟨c,source,alloc,root,_,_,_,_,reads,skips⟩ := adds
+  by_cases on : source = true ∨ obj.may_have_link_order = true ∧ ∃ h, obj.sections.val[si.val]? = some h ∧ h.sh_flags.val &&& 0x80 ≠ 0
+  case neg => rw [skips on]; exact bare
+  obtain ⟨⟨pinned,frames,sframe⟩,facts,adds⟩ := reads on
+  unfold ScanSection.Adds at adds
+  cases sframe with
+  | true => simp only [ite_true] at adds; rw [adds]; exact bare
+  | false =>
+  cases frames with
+  | false =>
+    simp only [Bool.false_eq_true,ite_false] at adds
+    obtain ⟨_,_,_,_,_,rfl⟩ := adds
+    exact bare
+  | true =>
+    simp only [Bool.false_eq_true,ite_false,ite_true] at adds
+    obtain ⟨table,data,rs,rs',loaded,rows,bytes,perm,sorted,records,t,ws,last,listed,walk,words,_⟩ := adds
+    obtain ⟨file,s,little,holds,shape⟩ := all si pinned table data rs facts loaded rows bytes
+    rw [words]
+    refine bare.append ?_
+    rcases shape with ⟨f,ps,big,valid,offsets⟩ | ⟨tables,ends⟩
+    · refine (names_none holds big valid little ?_ listed walk).1
+      obtain ⟨_,_,_,_,_,_,fdes_⟩ := EhFrame.walks holds big valid
+      rw [← offsets]
+      refine List.Perm.eq_of_pairwise (le := (· ≤ ·)) (fun _ _ _ _ => Nat.le_antisymm) (List.pairwise_map.mpr sorted) ?_ (perm.map _)
+      rw [offsets]
+      exact (EhFrame.ordered fdes_).1.imp Nat.le_of_lt
+    · rw [none_ended holds ends little listed walk]
+      exact .nil
+
+private theorem scanned {obj : bald_input_types.ObjectFile (σ := σ)} (all : AllAccepted obj) {stop at_ : Nat} {x y : List (Set Nat) × ScanSection.Findings}
+    (h : FileScan.Scanned obj stop at_ x y) : Bare x.2.words → Bare y.2.words := by
+  induction h with
+  | done _ => exact id
+  | step _ one _ ih => exact fun bare => ih (section_ all one bare)
+
+private theorem Bare.whole {ws : List Nat} (h : Bare ws) : ∀ words : List Std.U32, words.map (·.val) = ws → RecordGroups.Whole words := by
+  induction h with
+  | nil => intro words same; rw [List.map_eq_nil_iff.mp same]; exact .nil
+  | cons _ ih =>
+    intro words same
+    rcases words with _ | ⟨f,_ | ⟨n,rest⟩⟩
+    · simp at same
+    · simp at same
+    · simp only [List.map_cons,List.cons.injEq] at same
+      exact .cons (names := []) same.2.1 (ih rest same.2.2)
+
+/-- **No section stays alive for the sake of an unwind record.** The groups that `arm` makes of the unwind records of accepted files keep nothing. The other
+groups are those of the sections with SHF_LINK_ORDER. -/
+theorem silent (casts : ArmedRecords.Casts (σ := σ)) {par : bald_par.Par} {pre : bald_gc_pre.GcPre} {targets : Slice (Slice bald_gc_closure.GcTarget)}
+    {files : Slice (bald_input_types.ObjectFile (σ := σ))} {out : bald_gc_unwind.ArmedFdes} (few : files.val.length < 2^32) (kept : AssembledTables.Kept pre files.val)
+    (accepted : ∀ obj ∈ files.val, AllAccepted obj) (tables : targets.val.length = files.val.length) (run : arm par pre targets files = ok out) :
+    ∃ frames orders : List bald_gc_unwind.ArmedFdeGroup, out.groups.val = frames ++ orders ∧ (∀ G ∈ frames, ∀ a t, ¬UnwindPass.Keeps G a t) ∧
+      ∀ G, G ∈ orders ↔ ∃ (fi : Std.Usize) (obj : _), files.val[fi.val]? = some obj ∧ bald_gc_unwind.link_order_group fi obj = ok (some G) := by
+  obtain ⟨_,frames,orders,all,count,frame,rest⟩ := DrainedGroups.armed_groups casts run
+  refine ⟨frames,orders,all,fun G mem a t keeps => ?_,rest⟩
+  obtain ⟨k,low,rfl⟩ := List.mem_iff_getElem.mp mem
+  obtain ⟨g,hg⟩ : ∃ g, pre.fde_groups.val[k]? = some g := ⟨_,List.getElem?_eq_getElem (by omega)⟩
+  obtain ⟨ws,len,known,_,groups,flat,count',cuts⟩ := kept
+  have mem := List.mem_of_getElem? hg
+  rw [flat] at mem
+  obtain ⟨v,mv,mg⟩ := List.mem_flatten.mp mem
+  obtain ⟨x,mx,rfl⟩ := List.mem_map.mp mv
+  obtain ⟨i,inside,rfl⟩ := List.mem_iff_getElem.mp mx
+  have ho : files.val[i]? = some files.val[i] := List.getElem?_eq_getElem (by omega)
+  have ht : targets.val[i]? = some targets.val[i] := List.getElem?_eq_getElem (by omega)
+  obtain ⟨words,records,k_⟩ := known i _ _ ho (List.getElem?_eq_getElem (by omega))
+  obtain ⟨e,_,made⟩ := k_.edges
+  obtain ⟨rows,f,scan,fills,_⟩ := made.scanned
+  have bare : Bare (records.val.map (·.val)) := by
+    rw [k_.fdes.2,← fills.words]
+    exact scanned (accepted _ (List.getElem_mem _)) scan .nil
+  obtain ⟨parts,places⟩ := RecordGroups.cut_exact casts (AssembledTables.file i) records (bare.whole _ rfl) k_.few _ (cuts i records _ k_.fdes.1 (List.getElem?_eq_getElem inside))
+  obtain ⟨file_,_,_⟩ := places g mg
+  have number_ : g.file.val = i := by rw [file_]; exact Nat.mod_eq_of_lt (by omega)
+  have held : DrainedGroups.Held pre targets files g.file.val files.val[i] words targets.val[i] records :=
+    ⟨by rw [number_]; exact ho,by rw [number_]; exact k_.referenced.1,by rw [number_]; exact ht,by rw [number_]; exact k_.fdes.1,by rw [number_]; exact k_.rank,
+      k_.room,made.sound.row,k_.few⟩
+  obtain ⟨r,listed,_,n,named,_⟩ := ((frame k g _ hg (List.getElem?_eq_getElem low) _ _ _ _ held).keeps a t).mp keeps
+  have : r ∈ ArmedRecords.parse records.val := by
+    rw [← parts]
+    refine List.mem_flatMap.mpr ⟨g,mg,?_⟩
+    simpa [RecordGroups.cut,List.slice,List.drop_take] using listed
+  rw [bare.parsed _ rfl r this] at named
+  cases named
+
 #print axioms names_none
 #print axioms none_ended
+#print axioms silent
 end SilentFrames
