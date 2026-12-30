@@ -109,11 +109,12 @@ theorem old_ok (pods : Pods σ) {command : Slice Std.U8} {cputype : Std.I32} {t 
     rw [ite_eq_right (by rw [← sim_]; exact no)]
     exact x_
 
-/-- Both overflow modes of `old_ok`. -/
+/-- `old_ok`, with the sum that the Rust has. -/
 macro "old_command " h:ident : tactic =>
-  `(tactic| first
-      | exact old_ok (by assumption) (· + 5#u8) (fun _ _ e _ => plus e) (fun x e => by cases same e; rfl) (by decide) $h
-      | exact old_ok (by assumption) (fun x => lift (Std.U8.wrapping_add x 5#u8)) (fun _ _ => raised) (fun x e => by cases same e; rfl) (by decide) $h)
+  `(tactic| (refine old_ok (by assumption) _ ?_ (fun x e => by cases same e; rfl) (by decide) $h
+             first
+               | exact fun _ _ e _ => plus e
+               | exact fun _ _ => raised))
 
 theorem command_did (pods : Pods σ) {nm : Str} {d command : Slice Std.U8} {hdr : bald_macho_types.MachHeader64} {code : Std.U32} {t t' : Tables} (h : read_command (σ := σ) nm d hdr code command t = ok (.Ok (),t')) :
     Did σ nm d hdr.cputype code.val command t t' := by
