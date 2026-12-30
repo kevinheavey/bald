@@ -4,13 +4,12 @@ on:
     branches: [ci-direct-c2-profile]
 permissions:
   contents: read
-  actions: read
 jobs:
-  validation:
+  build:
     strategy:
       fail-fast: false
       matrix:
-        include: [{"arch": "x64", "suite": "probe"}]
+        arch: [x64]
     runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-2025' }}
     timeout-minutes: 25
     env:
@@ -20,37 +19,50 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: '07f0d37686c1a8cb0b81864833a81423f1f8b30e'
+          ref: 'b357e83272744e026d47dd8c90cfd83c54668243'
           persist-credentials: false
       - uses: ./.github/actions/pinned-windows
         with:
           arch: ${{ matrix.arch }}
-      - shell: python
+      - if: matrix.arch == 'arm64'
+        shell: bash
         run: |
-          import subprocess as sp
-          from pathlib import Path
-          work=Path('D:/zid')
-          work.mkdir()
-          def run(*cmd):
-           p=sp.run(cmd,cwd=work,capture_output=True)
-           if p.returncode:print(p.stderr[:200],p.stdout[:400])
-           return (p.stdout+p.stderr).decode(errors='replace')
-          for i,(name,body) in enumerate([('left','int left(int n){return local(n);}'),('right','int left(int); int main(int n,char**v){return left(n)+local(n);}')]):
-           (work/(name+'.cpp')).write_text('static __forceinline int bump(int n){return n+'+str(10+20*i)+';}\nstatic __declspec(noinline) int local(int n){return bump(n);}\n'+body)
-          for shared in [True]:
-           for name in ['left','right']:
-            pdb=('shared' if shared else name)+'.pdb'
-            run('cl','/nologo','/c','/GL','/O2','/Zi','/Fd'+pdb,name+'.cpp')
-            text=run('llvm-pdbutil','dump','-ids',pdb)
-            print('Ids',pdb,[l for l in text.splitlines() if 'LF_FUNC_ID' in l][:14])
-           text=run('link','/nologo','/ltcg:incremental','/ltcgout:app.iobj','/out:app.exe','/genprofile','/debug','left.obj','right.obj')
-           print('Link',shared,text[-390:])
-           if (work/'app.iobj').exists():
-            text=run('llvm-readobj','--codeview','app.iobj')
-
-            import struct
-            data=(work/'app.iobj').read_bytes()
-            for i in range(struct.unpack_from('<H',data,2)[0]):
-              name,_,_,size,off=struct.unpack_from('<8sIIII',data,20+40*i)
-              if name.startswith((b'.ltcg',b'.chks',b'.debug$S')):print('Raw',i+1,name,size,data[off:off+size][:310].hex())
-            print('PDBs',run('llvm-pdbutil','dump','-ids','shared.pdb')[:540])
+          rustup set default-host aarch64-pc-windows-msvc
+          rustup toolchain install
+      - name: Stage and verify the exact candidate tree
+        shell: python
+        run: |
+          import base64, gzip, subprocess as sp
+          patch = gzip.decompress(base64.b64decode("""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"""))
+          sp.run(['git','apply','--cached','-'],input=patch,check=True)
+          tree=sp.check_output(['git','write-tree'],text=True).strip()
+          print('tree',tree)
+          assert tree=='f1359c0cfc1833799ec514efe1e3dd85118cadd8'
+          import pathlib
+          for path in sp.check_output(['git','diff','--cached','--name-only','--no-renames','--diff-filter=D','-z','HEAD']).split(bytes([0])):
+              if path: pathlib.Path(path.decode()).unlink(missing_ok=True)
+          sp.run(['git','checkout-index','-af'],check=True)
+      - run: cargo build --quiet --locked -p bald-c2 -p bald-pe --no-default-features
+      - run: python -u scripts/ci/msvc-project-pgo.py target/debug/bald-pe.exe msbuild
