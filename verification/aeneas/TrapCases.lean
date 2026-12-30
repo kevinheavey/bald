@@ -8,6 +8,7 @@ namespace TrapCases
 by_name Foreign Unit where
   else by first | exact Unit | exact fun _ => Unit
 by_name Calls Unit where
+  | bald_input_file_name.decode := fun _ => ok (.Borrowed (.from [97#u8,46#u8,98#u8] (by simp; scalar_tac)))
   else by intros; exact fail .panic
 
 def part (chars : Std.U32) (size at_ : Std.U64) : bald_pe_write_plan.OutSec := ⟨none,alloc.vec.Vec.new _,chars,4#u64,size,0#u64,at_,true,none⟩
@@ -49,5 +50,31 @@ def ends : Option (List Nat) :=
 
 def ListStart := ends
 def ListEnd := ends
+
+/-! ### The debug directory -/
+
+/-- Its entry is at 2, the word of extended characteristics at `word` and the record for the PDB, with a path of three bytes, at 32. -/
+def debug (word : Option Std.U64) (record : Std.U32) : bald_pe_write_plan.DebugPlan :=
+  let d : bald_pe_write_plan.DebugPlan := by blank
+  {d with cet_off := word, out := 0#u32, directory_off := 2#u64, record_off := 32#u64, record_size := record, timestamp := 9#u32}
+
+def planned (word : Option Std.U64) (record : Std.U32) : bald_pe_write_prepare.Prepared :=
+  let outs : alloc.vec.Vec bald_pe_write_plan.OutSec := .from [part 64#u32 70#u64 4#u64] (by simp; scalar_tac)
+  {prepared with outsecs := outs, debug_plan := some (debug word record)}
+
+def many : Slice Std.U8 := .from (List.replicate 80 1#u8) (by simp; scalar_tac)
+
+def described (word : Option Std.U64) (record : Std.U32) := write_debug_directory many (planned word record)
+
+/-- The first and the last byte that changed. -/
+def changed (word : Option Std.U64) (record : Std.U32) : Option (Option Nat × Option Nat) :=
+  match (described word record).match with
+  | .ok (.Ok _,out) =>
+    let places := (List.range 80).filter fun i => out.val[i]? != some 1#u8
+    some (places.head?,places.getLast?)
+  | _ => none
+
+def DebugWord := changed (some 40#u64) 0#u32
+def DebugRecord := changed none 28#u32
 
 end TrapCases

@@ -194,6 +194,8 @@ TrapCode	pe-write-image	src/lib.rs	section.chars & IMAGE_SCN_CNT_CODE == 0 || pr
 TrapWidth	pe-write-image	src/lib.rs	section.file_off, width, "code section")	section.file_off, width + 1, "code section")	some [4, 5, 6, 7]	some [4, 5, 6, 7, 8]	TrapFill	trapped
 ListStart	pe-write-image	src/lib.rs	section.file_off + start, width, "constructor-list sentinel"	section.file_off, width, "constructor-list sentinel"	some [1, 1, 255, 255, 255, 255, 255, 255, 255, 255, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1]	some [255, 255, 255, 255, 255, 255, 255, 255, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1]	SentinelFill	pointers
 ListEnd	pe-write-image	src/lib.rs	section.file_off + used - width as u64, width	section.file_off + used, width	some [1, 1, 255, 255, 255, 255, 255, 255, 255, 255, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1]	some [1, 1, 255, 255, 255, 255, 255, 255, 255, 255, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]	SentinelFill	pointers
+DebugWord	pe-write-image	src/lib.rs	section.file_off + cet, 4,	section.file_off + cet + 4, 4,	some (some 6, some 47)	some (some 6, some 51)	DebugFill	directory
+DebugRecord	pe-write-image	src/lib.rs	record + 24..record + 24 + path.len()	record + 28..record + 28 + path.len()	some (some 6, some 63)	some (some 6, some 66)	DebugFill	directory
 IndexStale	codeview-reindex	src/lib.rs	scratch[..words].fill(0);	scratch[..words / 2].fill(0);	some true	some false	IndexCheck	check_exact
 IndexRange	codeview-reindex	src/lib.rs	if at >= count {	if at > count {	some false	some true	IndexCheck	check_exact
 IndexWord	codeview-reindex	src/lib.rs	1u32 << (at % 32)	1u32 << (at % 31)	some true	some false	IndexCheck	check_exact
