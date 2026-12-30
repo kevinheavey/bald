@@ -154,6 +154,15 @@ pub fn destination(moves: &[Option<(OutputSectionId, u64)>], mut id: OutputSecti
     (id, offset)
 }
 
+/// How far what is at `offset` goes up. `breaks` ascend by the offset where
+/// each begins, and have how far all goes up from there to the next.
+pub fn distance(breaks: &[(u64, u64)], offset: u64) -> u64 {
+    match breaks.partition_point(|&(from, _)| from <= offset).checked_sub(1) {
+        None => 0,
+        Some(last) => breaks[last].1,
+    }
+}
+
 impl Placements {
     /// Those of an object without sections.
     pub const NONE: &'static Self =
@@ -208,6 +217,15 @@ impl Placements {
         for placement in &mut self.stored {
             if !placement.dropped() && placement.out == out && placement.off >= from {
                 placement.off = placement.off.checked_add(by)?;
+            }
+        }
+        Some(())
+    }
+    /// Moves up what is in `out`, by the `distance` that `breaks` have for it.
+    pub fn spread(&mut self, out: OutputSectionId, breaks: &[(u64, u64)]) -> Option<()> {
+        for placement in &mut self.stored {
+            if !placement.dropped() && placement.out == out {
+                placement.off = placement.off.checked_add(distance(breaks, placement.off))?;
             }
         }
         Some(())

@@ -207,6 +207,20 @@ theorem Sound.shift (h : y.Sound need) {i n g start by_ n' g' : Nat} (moves : Ke
       exact .inl (by omega)
     · exact old _ _ _ ne hp hp' full full'
 
+/-- **Things of one size exchange places.** `j` gets the place of `from_ j`. -/
+theorem Sound.exchange (h : y.Sound need) {from_ : Key → Key} (apart : ∀ j k, from_ j = from_ k → j = k)
+    (same : ∀ j, (need (from_ j)).size = (need j).size ∧ ((need (from_ j)).shared = true → (need j).shared = true))
+    (align : ∀ j i p n g, y.spot (from_ j) = some (i,p) → y.outs[i]? = some (n,g) → (need j).align ∣ p ∧ (need j).align ∣ g) :
+    ({y with spot := fun j => y.spot (from_ j)} : Packed).Sound need := by
+  constructor
+  · intro j i p hj
+    obtain ⟨n,g,ho,hn,_⟩ := h.room _ i p hj
+    exact ⟨n,g,ho,(same j).1 ▸ hn,align j i p n g hj ho⟩
+  · intro j k i p q ne hj hk full full'
+    have := h.apart _ _ i p q (fun e => ne (apart j k e)) hj hk ((same j).1 ▸ full) ((same k).1 ▸ full')
+    rw [(same j).1,(same k).1] at this
+    exact this.imp_right fun o => o.imp_right fun s => ⟨(same j).2 s.1,(same k).2 s.2⟩
+
 /-- **What takes the place of something equal.** Bald folds equal read-only sections: `j` gets the place of `k`. -/
 theorem Sound.fold (h : y.Sound need) {j k : Key} {i p : Nat} (new : y.spot j = none) (hk : y.spot k = some (i,p)) (size : (need j).size = (need k).size)
     (align : (need j).align ∣ (need k).align) (sj : (need j).shared = true) (sk : (need k).shared = true) :
@@ -269,6 +283,10 @@ inductive Step (need : Key → Need) (y : Packed) : Packed → Prop
   | fold {j k i p} (new : y.spot j = none) (hk : y.spot k = some (i,p)) (size : (need j).size = (need k).size) (align : (need j).align ∣ (need k).align)
       (sj : (need j).shared = true) (sk : (need k).shared = true) : Step need y {y with spot := fun l => if l = j then some (i,p) else y.spot l}
 
+  | exchange (from_ : Key → Key) (apart : ∀ j k, from_ j = from_ k → j = k) (same : ∀ j, (need (from_ j)).size = (need j).size ∧ ((need (from_ j)).shared = true → (need j).shared = true))
+      (align : ∀ j i p n g, y.spot (from_ j) = some (i,p) → y.outs[i]? = some (n,g) → (need j).align ∣ p ∧ (need j).align ∣ g) :
+      Step need y {y with spot := fun j => y.spot (from_ j)}
+
 /-- Any number of them. -/
 inductive Steps (need : Key → Need) : Packed → Packed → Prop
   | none (u : Packed) : Steps need u u
@@ -287,6 +305,7 @@ theorem Steps.sound {z : Packed} (steps : Steps need y z) (h : y.Sound need) : z
     | repack to_ ne hs hd room more keeps order => exact h.repack to_ ne hs hd room more keeps order
     | shift moves at_ up down offset fits keeps => exact h.shift moves at_ up down offset fits keeps
     | fold new hk size align sj sk => exact h.fold new hk size align sj sk
+    | exchange from_ apart same align => exact h.exchange apart same align
 
 /-- **The sections get their addresses.** Each has a multiple of its alignment, and they are apart. -/
 theorem Sound.laid (h : y.Sound need) {z : Laid} (spot : z.spot = y.spot)

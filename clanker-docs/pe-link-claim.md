@@ -513,7 +513,7 @@ Each function of Bald only has to be shown to be such a step. The theorems about
 | `OutSec::append_section`: `/merge`, directories that go to `.rdata`, lists of constructors | `merge` | `section_ok`, `Behind.merge` |
 | `OutSec::insert`: import descriptors and slots in the middle of `.idata`, the word in front of a list of constructors, ARM64 range thunks, data ahead of zero storage | `shift`, then `give` | `insert_ok`, `Between.step` |
 | `pack` in `repack_native`, for a section whose new place is worse aligned | `repack` | [`pack_ok`](../verification/aeneas/PePack.lean), `Packs.step` |
-| `arrange`: GNU mode sorts native and generated import descriptors, which have one size | An exchange of places, which `Step` lacks | Not yet |
+| `arrange`: GNU mode sorts native and generated import descriptors, which have one size | `exchange` | Not yet |
 | ICF: a copy gets the place of its class's most aligned member | `fold` | [`folds_ok`](../verification/aeneas/PeFolds.lean): it is in the same class and at least as aligned. Assumed: that `strongest` finds the largest alignment of each class (`Strongest`). Threads write to the same words there, which Lean's translation has no meaning for. Not yet: that a class has only read-only sections of one size |
 | `place_in_order` and `place_empty` give the addresses | the end | [`addresses_ok`](../verification/aeneas/PeAddresses.lean) |
 
@@ -521,7 +521,8 @@ Not proved either:
 
 - That the driver does nothing else to a section.
 - That it moves the offset of each thing there the way the step says. `Placements::shift`, `join` and `send` do ([PeMoves](../verification/aeneas/PeMoves.lean)): import descriptors, lists of constructors, and `/merge`, one or
-  many at once (`Trail.merge`: following all merges at once is the same as one after another). The loops for zero storage, range thunks, native import libraries and `repack_native` are their own.
+  many at once (`Trail.merge`: following all merges at once is the same as one after another). `spread` moves up what is behind each of several breaks, for ARM64 range thunks and the pages of
+  ARM64EC code (`far_last`: one more break is one more `shift`). The loops for zero storage, native import libraries and `repack_native` are their own.
 - What discovery owes: an output section is as aligned as each contribution, and lists none twice.
 - The order in tables. `Rows.lined` in [PeLinkLined](../verification/PeLinkLined.lean) gives `Lined` if Bald's list has the sections of a table by name and then by file, nothing else in between, and each right behind the one before
   (`laid_at` has that for the offsets). [PeNameSort](../verification/aeneas/PeNameSort.lean) proves the first: `sort_names` is one stable sort by output section, key, whole name and import rank

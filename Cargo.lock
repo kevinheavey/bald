@@ -22876,6 +22876,7 @@ dependencies = [
  "bald-error",
  "bald-parallel-write",
  "bald-pe-output-field",
+ "bald-pe-placements",
  "bald-pe-reloc-field",
  "bald-pe-section-plan",
  "bald-pe-write-plan",
