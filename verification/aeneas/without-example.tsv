@@ -343,10 +343,7 @@ wasm	wasm-memory-values	WasmRange	WasmRange.ranges_exact	140
 wasm	wasm-memory-values	WasmRangeNamed	WasmRange.bounds_ends	140
 wasm	wasm-memory-values	WasmRangeNamed	WasmRange.bounds_within	140
 wasm	wasm-memory-values	WasmRangeNamed	WasmRange.read_only_ok	140
-wasm	wasm-parse	WasmParseLinking	WasmParse.linking_held	139
-wasm	wasm-parse	WasmParseModule	WasmParse.sections_read	139
 wasm	wasm-parse	WasmParseObject	WasmParse.laid_fresh	139
-wasm	wasm-parse	WasmParseRelocated	WasmParse.object_relocations	139
 wasm	wasm-patch	WasmPatchContents	WasmPatch.data_ok	135
 wasm	wasm-patch	WasmPatchContents	WasmPatch.write_ok	135
 wasm	wasm-patch	WasmPatchMention	WasmPatch.patch_ok	140
