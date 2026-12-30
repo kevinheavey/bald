@@ -2370,16 +2370,21 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     return Ok(Some(format!("rs.look({text})")));
                 }
                 let given = self.is_param(root);
-                let kept = !given
-                    && (self.items.contains(root)
-                        || text.contains(").")
-                        || self.output().is_some_and(|t| self.tr.refers(t)));
+                let pair = matches!(item.kind(), ty::Tuple(_));
+                let struct_ = !item.is_ref() && crate::arm_parts::is_local(item) && !self.tr.is_copy(item);
+                let kept = pair && text.contains('[')
+                    || struct_
+                    || !given
+                        && (self.items.contains(root)
+                            || self.is_view(root)
+                            || text.contains(").")
+                            || self.output().is_some_and(|t| self.tr.refers(t)));
                 if method == "as_ref"
                     && !result
                     && (text.contains('.')
                         && (kept || !self.loops.is_empty() || self.is_path(&text) && text.matches('.').count() > 1)
                         || !given && self.returns.is_some())
-                    && !self.tr.holds_view(item)
+                    && (!self.tr.holds_view(item) || pair)
                 {
                     // Blood takes what an arm finds in a part of a view for the arm's own.
                     return Ok(Some(format!("rs.as_ref({text})")));
@@ -2394,6 +2399,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         return Ok(Some(self.temp("found", &list, &text)));
                     }
                 }
+                let own = method == "as_deref" && !result && crate::arm_parts::is_local(item);
+                let text = if own && text.contains('.') && !self.tr.holds_view(item) {
+                    format!("rs.as_ref({text})")
+                } else {
+                    text
+                };
                 let text = self.fork(
                     &text,
                     (good, "v"),
@@ -2425,6 +2436,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                                     return Ok(format!(".{good}({within}.view())"));
                                 }
                                 format!("{v}.view()")
+                            }
+                            _ if method == "as_deref"
+                                && let Some(part) = cx.own_deref(v, inner) =>
+                            {
+                                part
                             }
                             _ => v.to_owned(),
                         };

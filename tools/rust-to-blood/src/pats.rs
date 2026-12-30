@@ -856,7 +856,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             tried_again(&thir[a].pattern, &mut self.tried_again);
         }
         match match_source {
-            rustc_hir::MatchSource::TryDesugar(_) => return self.question(scrutinee, discard, span),
+            rustc_hir::MatchSource::TryDesugar(_) => {
+                let text = self.question(scrutinee, discard, span)?;
+                let ExprKind::Call { args, .. } = &thir[self.peel(scrutinee)].kind else { return Ok(text) };
+                let found = self.et(args[0]);
+                // A `&Vec` becomes a slice within the `?`.
+                let list = found.is_adt()
+                    && self.et(e).peel_refs().is_slice()
+                    && matches!(crate::models::generic_first(found).kind(), ty::Ref(_, of, _) if self.tr.adt_is(*of, "Vec"));
+                return Ok(if list && text.ends_with('?') { format!("{text}[..]") } else { text });
+            }
             rustc_hir::MatchSource::ForLoopDesugar => return self.for_loop(e).map(|()| String::new()),
             _ => {}
         }
@@ -941,7 +950,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                             let name = self.temp("found", &shown, &text);
                             if moves && !self.tr.is_copy(t) { format!("move {name}") } else { name }
                         };
-                    let found = !moves && self.finds_parts(t, arms.iter().map(|&a| &*thir[a].pattern));
+                    let found = !moves && self.finds_parts(t, self.et(e), arms.iter().map(|&a| &*thir[a].pattern));
                     let text = if found && !crate::exprs::is_name(&text) {
                         let shown = self.tr.ty(t.peel_refs(), span)?;
                         self.temp("found", &format!("view {shown}"), &text)
@@ -1023,7 +1032,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let (pat, t) = deref(pat, t);
                     let mut tested = self.pattern_for(pat, t, whole)?;
                     let parts = if a.guard.is_none() {
-                        self.found_by_function(pat, t, whole, &mut tested, a.span)?
+                        self.found_by_function(pat, t, self.et(e), whole, &mut tested, a.span)?
                     } else {
                         Vec::new()
                     };

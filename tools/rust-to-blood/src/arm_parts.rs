@@ -3,8 +3,9 @@
 use crate::exprs::{Cx, is_name};
 use crate::pats::Tested;
 use crate::tr::{FnOut, R, variant_name};
+use rustc_hir::HirId;
 use rustc_hir::def::CtorKind;
-use rustc_middle::thir::{Pat, PatKind};
+use rustc_middle::thir::{ExprKind, Pat, PatKind};
 use rustc_middle::ty::{self, Ty};
 use rustc_span::Span;
 use std::collections::BTreeSet;
@@ -12,6 +13,17 @@ use std::collections::BTreeSet;
 /// Whether this is a type of the crates that are translated.
 pub fn is_local(t: Ty<'_>) -> bool {
     matches!(t.kind(), ty::Adt(def, _) if def.did().is_local())
+}
+
+/// The variables of a pattern.
+fn names(pat: &Pat<'_>) -> Vec<HirId> {
+    let mut found = Vec::new();
+    pat.walk_always(|p| {
+        if let PatKind::Binding { var, .. } = &p.kind {
+            found.push(var.0);
+        }
+    });
+    found
 }
 
 impl<'tcx> Cx<'_, 'tcx> {
@@ -36,13 +48,42 @@ impl<'tcx> Cx<'_, 'tcx> {
     }
 
     /// Whether the arms of such a function bind references to parts of a local enum.
-    pub fn finds_parts<'p>(&self, t: Ty<'tcx>, mut pats: impl Iterator<Item = &'p Pat<'tcx>>) -> bool
+    pub fn finds_parts<'p>(&self, t: Ty<'tcx>, out: Ty<'tcx>, mut pats: impl Iterator<Item = &'p Pat<'tcx>>) -> bool
     where
         'tcx: 'p,
     {
         let of = t.peel_refs();
-        let part = |pat: &Pat<'tcx>| self.found_part(pat).is_some();
-        of.is_enum() && is_local(of) && !self.tr.is_copy(of) && self.result_keeps() && pats.any(part)
+        if !of.is_enum() || !is_local(of) || self.tr.is_copy(of) {
+            return false;
+        }
+        let keeps = self.result_keeps();
+        let gives = self.output().is_some_and(|t| self.tr.refers(t));
+        // What an arm gives of something in a box leaves the arm.
+        let inside = out.is_ref() || self.tr.refers(out);
+        pats.any(|pat| {
+            self.found_part(pat).is_some()
+                && (keeps
+                    || inside && self.finds_box(pat)
+                    || gives && names(pat).iter().any(|&var| self.passed_on(var)))
+        })
+    }
+
+    fn finds_box(&self, pat: &Pat<'tcx>) -> bool {
+        let of = |v: HirId| self.tr.tcx.typeck(v.owner.def_id).node_type(v);
+        names(pat).iter().any(|&v| of(v).peel_refs().is_box())
+    }
+
+    /// Whether a function is lent a variable, or what is in it, and gives a reference.
+    fn passed_on(&self, var: HirId) -> bool {
+        self.thir.exprs.iter().any(|e| {
+            let ExprKind::Call { args, fun, .. } = &e.kind else { return false };
+            let known = |n| self.tr.adt_is(self.et(args[0]).peel_refs(), n);
+            let made = matches!(self.et(*fun).kind(), ty::FnDef(def, _) if self.tr.tcx.is_constructor(*def));
+            !made
+                && self.mono(e.ty).is_ref()
+                && args.iter().any(|&a| self.et(a).is_ref() && self.lender(a) == Some(var))
+                && !["Vec", "String"].iter().any(|n| known(n))
+        })
     }
 
     /// The parts of a pattern for a variant that are references by themselves.
@@ -69,13 +110,63 @@ impl<'tcx> Cx<'_, 'tcx> {
         &mut self,
         pat: &Pat<'tcx>,
         t: Ty<'tcx>,
+        out: Ty<'tcx>,
         whole: &str,
         tested: &mut Tested<'tcx>,
         span: Span,
     ) -> R<Vec<String>> {
-        if !is_name(whole) || !tested.conds.is_empty() || !self.finds_parts(t, std::iter::once(pat)) {
+        if !is_name(whole) || !tested.conds.is_empty() || !self.finds_parts(t, out, std::iter::once(pat)) {
             return Ok(Vec::new());
         }
+        self.parts_by_function(pat, t, whole, tested, span)
+    }
+
+    /// The same for `Some(A(x))`, where `place` is an `Option<&T>`: the condition, and what the arm starts with.
+    /// `None` if the pattern is another one.
+    pub fn found_in_option(
+        &mut self,
+        pat: &Pat<'tcx>,
+        place: &str,
+        t: Ty<'tcx>,
+        span: Span,
+    ) -> R<Option<(String, Vec<String>)>> {
+        let item = crate::models::generic_first;
+        if !is_name(place) || !self.tr.adt_is(t, "Option") || !item(t).is_ref() {
+            return Ok(None);
+        }
+        let PatKind::Variant { subpatterns, .. } = &pat.kind else { return Ok(None) };
+        let ([sub], of) = (&subpatterns[..], item(t)) else { return Ok(None) };
+        let enum_ = of.peel_refs();
+        let gives = self.output().is_some_and(|t| self.tr.refers(t));
+        if !gives || !enum_.is_enum() || !is_local(enum_) || self.found_part(&sub.pattern).is_none() {
+            return Ok(None);
+        }
+        if !self.finds_box(&sub.pattern) {
+            return Ok(None);
+        }
+        let mut tested = self.pattern(&sub.pattern, of)?;
+        let whole = self.fresh("whole");
+        let shown = self.tr.ty(enum_, span)?;
+        let parts = self.parts_by_function(&sub.pattern, of, &whole, &mut tested, span)?;
+        let mut lines = Vec::new();
+        if !parts.is_empty() {
+            lines.push(format!("let {whole}: view {shown} = rs.unwrap({place})"));
+            lines.extend(parts);
+        }
+        lines.extend(self.changeable(&tested.binds, span)?);
+        let mut conds = vec![format!("{place} is .Some({})", tested.text)];
+        conds.extend(tested.conds);
+        Ok(Some((conds.join(" && "), lines)))
+    }
+
+    fn parts_by_function(
+        &mut self,
+        pat: &Pat<'tcx>,
+        t: Ty<'tcx>,
+        whole: &str,
+        tested: &mut Tested<'tcx>,
+        span: Span,
+    ) -> R<Vec<String>> {
         let Some((pat, parts)) = self.found_part(pat) else { return Ok(Vec::new()) };
         let (ty::Adt(def, args), PatKind::Variant { variant_index, .. }) = (t.peel_refs().kind(), &pat.kind) else {
             return Ok(Vec::new());

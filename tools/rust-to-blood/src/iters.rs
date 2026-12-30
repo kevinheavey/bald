@@ -1474,7 +1474,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 false => format!("(({base}.len() - {at}) / {size})"),
                 true => format!("({at} / {size})"),
             }),
-            Src::Owned { vec } => Some(format!("{vec}.len()")),
+            Src::Owned { vec } => Some(match self.copied_from.get(vec) {
+                Some(at) => format!("({vec}.len() - {at})"),
+                None => format!("{vec}.len()"),
+            }),
             Src::Zip(a, b) => match (self.length(a)?, self.length(b)?) {
                 (Some(a), Some(b)) => Some(format!("rs.min_u64({a}, {b})")),
                 _ => None,
@@ -1589,7 +1592,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 Src::Owned { vec } => {
                     self.listed(vec, pipe.from, rustc_span::DUMMY_SP)?;
                     let vec = vec.clone();
-                    self.push(format!("{vec}.reverse()"));
+                    if self.has_listed_views(pipe.from) {
+                        let at = self.temp("at", "u64", "0");
+                        self.copied_from.insert(vec, at);
+                    } else {
+                        self.push(format!("{vec}.reverse()"));
+                    }
                 }
                 Src::Chars { base, lo, hi, .. } => {
                     *lo = self.temp("at", "u64", "0");
@@ -1917,6 +1925,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             Src::Owned { vec } => {
                 if from_back {
                     return no(span, "taking owned items from the back");
+                }
+                if let Some(at) = self.copied_from.get(vec).cloned() {
+                    self.leave_if(&format!("{at} >= {vec}.len()"), done, false, span)?;
+                    let shown = self.tr.ty(t, span)?;
+                    let name = self.temp("x", &shown, &format!("{vec}[{at}].clone()"));
+                    self.push(format!("{at} += 1"));
+                    self.items.insert(name.clone());
+                    return Ok(name);
                 }
                 // Reversed when it was settled.
                 let (lines, ()) = self.buffer(|cx| cx.leave(done, false, None, span))?;

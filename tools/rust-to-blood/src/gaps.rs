@@ -304,9 +304,15 @@ impl<'tcx> Cx<'_, 'tcx> {
             self.finish_turn(lines, value);
             return Ok(true);
         }
-        let test = self.test_place(pat, place, of, arm.span)?;
-        // The guard sees what a `mut` binding is copied from.
-        let starts = self.copies(arm.span)?;
+        let found = if moves { None } else { self.found_in_option(pat, place, of, arm.span)? };
+        let (test, starts) = match found {
+            Some(found) => found,
+            None => {
+                let test = self.test_place(pat, place, of, arm.span)?;
+                // The guard sees what a `mut` binding is copied from.
+                (test, self.copies(arm.span)?)
+            }
+        };
         let (lines, ()) = self.buffer(|cx| {
             if !moves {
                 cx.out.extend(starts);

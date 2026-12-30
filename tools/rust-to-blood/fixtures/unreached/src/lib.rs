@@ -703,3 +703,282 @@ fn names_in_the_parts_of_an_enum() {
     ];
     assert_eq!(all_names(&orders), [&b"a"[..], b"bc", b"d", b"at", b"in"]);
 }
+
+struct Label(Vec<u8>);
+
+impl std::ops::Deref for Label {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+struct Frame {
+    label: Option<Label>,
+    rows: Vec<Vec<u64>>,
+    pair: Vec<Option<(&'static str, Tail)>>,
+}
+
+struct Tail(u8);
+
+enum Held {
+    Path(std::path::PathBuf),
+    Label(Label),
+    Frame(Box<Frame>),
+    Empty,
+}
+
+enum Row<'a> {
+    Listed(&'a [u64]),
+    #[allow(dead_code)]
+    Missing,
+}
+
+impl Held {
+    fn path(&self) -> Option<&std::path::Path> {
+        match self {
+            Held::Path(path) => Some(path),
+            _ => None,
+        }
+    }
+
+    fn bytes(&self) -> &[u8] {
+        match self {
+            Held::Label(label) => label,
+            Held::Frame(frame) => frame.label.as_deref().unwrap_or(b"none"),
+            Held::Path(_) | Held::Empty => b"",
+        }
+    }
+}
+
+fn frame_at(held: &[Held], at: Option<usize>, first: bool) -> Option<&Frame> {
+    match at.and_then(|at| held.get(at)) {
+        Some(Held::Frame(frame)) => Some(frame),
+        _ if first && !held.is_empty() => held.iter().find_map(|h| match h {
+            Held::Frame(frame) => Some(&**frame),
+            _ => None,
+        }),
+        _ => None,
+    }
+}
+
+impl Frame {
+    fn row(&self, at: usize) -> Option<Row<'_>> {
+        Some(Row::Listed(self.rows.get(at)?))
+    }
+
+    fn tail(&self, at: u32) -> Option<&Tail> {
+        self.pair[at as usize].as_ref().map(|(_, tail)| tail)
+    }
+}
+
+fn rows_in(held: &[Held]) -> usize {
+    let mut count = 0;
+    for h in held {
+        let rows: &[Vec<u64>] = match h {
+            Held::Frame(frame) => &frame.rows,
+            _ => &[],
+        };
+        count += rows.len();
+    }
+    count
+}
+
+fn label_size(frame: &Frame) -> (usize, bool) {
+    let of = frame;
+    let label = of.label.as_ref();
+    match (of.rows.is_empty(), label) {
+        (true, _) => (0, false),
+        (false, None) => (1, false),
+        (false, Some(label)) => (label.0.len(), true),
+    }
+}
+
+fn total(row: &[u64; 2]) -> u64 {
+    row.iter().sum()
+}
+
+#[test]
+fn what_an_arm_lends_leaves_the_function() {
+    let frame = |label: Option<&[u8]>| Frame {
+        label: label.map(|l| Label(l.to_vec())),
+        rows: vec![vec![1, 2], vec![3]],
+        pair: vec![None, Some(("x", Tail(7)))],
+    };
+    let held = [
+        Held::Path("a/b".into()),
+        Held::Frame(Box::new(frame(Some(b"abc")))),
+        Held::Label(Label(b"l".to_vec())),
+        Held::Empty,
+        Held::Frame(Box::new(frame(None))),
+    ];
+    assert_eq!(held[0].path(), Some(std::path::Path::new("a/b")));
+    assert!(held[1].path().is_none());
+    let bytes: Vec<_> = held.iter().map(|h| h.bytes()).collect();
+    assert_eq!(bytes, [&b""[..], b"abc", b"l", b"", b"none"]);
+    let last = frame_at(&held, Some(4), false);
+    assert!(last.is_some_and(|f| f.bytes_of_label().is_none()));
+    let first = frame_at(&held, Some(0), true);
+    assert!(first.is_some_and(|f| f.bytes_of_label() == Some(b"abc")));
+    assert!(frame_at(&held, Some(0), false).is_none());
+    assert!(frame_at(&held, None, false).is_none());
+    let frame = frame(None);
+    assert!(matches!(frame.row(1), Some(Row::Listed([3]))));
+    assert!(frame.row(2).is_none());
+    assert!(frame.tail(0).is_none());
+    assert_eq!(frame.tail(1).unwrap().0, 7);
+    assert_eq!(rows_in(&held), 4);
+    assert_eq!(label_size(&frame), (1, false));
+    let rows = [[1u64, 2], [3, 4]];
+    let second = &rows[1];
+    assert_eq!(total(second), 7);
+}
+
+struct HeldShelf {
+    held: Vec<Held>,
+}
+
+struct HeldStore {
+    shelf: HeldShelf,
+}
+
+impl HeldStore {
+    fn shelf(&self) -> &HeldShelf {
+        &self.shelf
+    }
+}
+
+fn row_at(store: &HeldStore, at: usize, row: usize) -> Option<(&Vec<u64>, Option<&Frame>)> {
+    match &store.shelf().held[at] {
+        Held::Frame(frame) => Some((&frame.rows[row], (row > 0).then_some(frame))),
+        _ => None,
+    }
+}
+
+#[test]
+fn an_item_of_a_field_of_what_a_call_gives() {
+    let frame = Frame { label: None, rows: vec![vec![1, 2], vec![3]], pair: Vec::new() };
+    let store = HeldStore { shelf: HeldShelf { held: vec![Held::Empty, Held::Frame(Box::new(frame))] } };
+    assert!(row_at(&store, 0, 0).is_none());
+    let first = row_at(&store, 1, 0);
+    assert!(first.is_some_and(|(row, frame)| row.len() == 2 && frame.is_none()));
+    let second = row_at(&store, 1, 1);
+    assert!(second.is_some_and(|(row, frame)| row[0] == 3 && frame.is_some_and(|f| f.rows.len() == 2)));
+}
+
+impl Frame {
+    fn bytes_of_label(&self) -> Option<&[u8]> {
+        self.label.as_deref()
+    }
+}
+
+struct Source<'a> {
+    name: &'a str,
+    of: &'a Store2,
+}
+
+struct Store2 {
+    size: u64,
+}
+
+struct Claim<'a> {
+    source: Source<'a>,
+    by: &'a [u64],
+    tried: u64,
+    own: Option<&'a str>,
+}
+
+impl Store2 {
+    fn source<'a>(&'a self, name: &'a str) -> Source<'a> {
+        Source { name, of: self }
+    }
+}
+
+impl<'a> Claim<'a> {
+    fn new(by: &'a [u64], source: Source<'a>) -> Self {
+        Self { source, by, tried: 0, own: None }
+    }
+}
+
+struct Object {
+    name: &'static str,
+    store: Store2,
+}
+
+fn claim<'a>(by: Option<&'a [u64]>, object: &'a Object) -> Option<Claim<'a>> {
+    by.map(|by| Claim::new(by, object.store.source(object.name)))
+}
+
+/// The first place of each name, and how often one came again.
+fn firsts<'a>(ids: &[u32], parsed: Vec<(Vec<u8>, Vec<&'a str>)>) -> Option<(Vec<(u32, u8)>, usize)> {
+    let mut known = std::collections::HashMap::<&'a str, u32>::new();
+    let (mut found, mut again) = (Vec::new(), 0);
+    for (&id, (kinds, names)) in ids.iter().zip(parsed) {
+        let mut names = names.into_iter();
+        for kind in kinds {
+            if kind == 0 {
+                continue;
+            }
+            let name = names.next()?;
+            if known.contains_key(name) {
+                again += 1;
+            } else {
+                known.insert(name, id);
+                found.push((id, kind));
+            }
+        }
+    }
+    Some((found, again))
+}
+
+#[test]
+fn structs_of_references_and_lists_of_them_in_turn() {
+    let object = Object { name: "o", store: Store2 { size: 9 } };
+    let by = [4, 5];
+    assert!(claim(None, &object).is_none());
+    let found = claim(Some(&by), &object);
+    assert!(found.is_some_and(|c| {
+        c.source.name == "o" && c.source.of.size == 9 && c.by.len() == 2 && c.tried == 0 && c.own.is_none()
+    }));
+    let lists = || vec![(vec![1, 0, 2], vec!["a", "b"]), (vec![3, 4], vec!["b", "c"]), (vec![5], vec!["d"])];
+    assert_eq!(firsts(&[7, 8], lists()), Some((vec![(7, 1), (7, 2), (8, 4)], 1)));
+    assert_eq!(firsts(&[7, 8, 9, 10], lists()), Some((vec![(7, 1), (7, 2), (8, 4), (9, 5)], 1)));
+    assert_eq!(firsts(&[1], vec![(vec![1, 1], vec!["a"])]), None);
+}
+
+struct NameSlots {
+    seed: u64,
+    list: Vec<u32>,
+}
+
+impl NameSlots {
+    fn find(&self, hash: u64, mut same: impl FnMut(usize) -> bool) -> Option<u32> {
+        let at = (hash ^ self.seed) as usize;
+        self.list.get(at).copied().filter(|_| same(at))
+    }
+}
+
+struct NamedSlots {
+    slots: Option<NameSlots>,
+    sizes: Vec<u8>,
+}
+
+impl NamedSlots {
+    fn find(&self, name: &[u8]) -> Option<u32> {
+        if name.is_empty() {
+            return None;
+        }
+        let id = self.slots.as_ref()?.find(name.len() as u64, |at| at < 3 && self.sizes[at] > 0)?;
+        Some(id + 1)
+    }
+}
+
+#[test]
+fn a_part_that_is_there_is_asked() {
+    let named = NamedSlots { slots: Some(NameSlots { seed: 1, list: vec![5, 6, 7] }), sizes: vec![1, 1, 1] };
+    assert_eq!(named.find(b"a"), Some(6));
+    assert_eq!(named.find(b"abc"), Some(8));
+    assert_eq!(named.find(b"abcdef"), None);
+    assert_eq!(named.find(b""), None);
+    assert_eq!(NamedSlots { slots: None, sizes: Vec::new() }.find(b"a"), None);
+}

@@ -111,6 +111,7 @@ bald-elf-replace-merged
 bald-elf-replace-own
 bald-elf-replace-pads
 bald-elf-replace-placed
+bald-elf-replace-records
 bald-elf-replace-references
 bald-elf-replace-refused
 bald-elf-replace-rela
@@ -168,6 +169,7 @@ bald-input-cache-check
 bald-input-cache-image
 bald-input-cache-lookup
 bald-input-cache-merge-scan
+bald-input-cache-patch
 bald-input-errors
 bald-input-expansion-units
 bald-input-file-name
@@ -210,6 +212,7 @@ bald-layout-file-overlap
 bald-layout-gnu-notes
 bald-layout-input-placement
 bald-layout-mbind
+bald-layout-note-groups
 bald-layout-options
 bald-layout-partial-sections
 bald-layout-script-bounds
@@ -356,6 +359,7 @@ bald-pe-incr-select
 bald-pe-incr-unwinds
 bald-pe-lib
 bald-pe-library-machine
+bald-pe-local-rvas
 bald-pe-option-files
 bald-pe-option-warnings
 bald-pe-output-field

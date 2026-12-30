@@ -223,6 +223,19 @@ impl<'tcx> Cx<'_, 'tcx> {
         Ok(Some(place))
     }
 
+    /// What the `Deref` of a type of the crates lends of `v`.
+    pub fn own_deref(&mut self, v: &str, t: Ty<'tcx>) -> Option<String> {
+        let tcx = self.tr.tcx;
+        let method = tcx.associated_items(tcx.lang_items().deref_trait()?).in_definition_order().find(|i| i.is_fn())?;
+        let args = tcx.mk_args(&[t.into()]);
+        let found = ty::Instance::try_resolve(tcx, self.tr.env(), method.def_id, args).ok()??;
+        found.def_id().is_local().then(|| {
+            let name = self.tr.instance(found.def_id(), found.args);
+            self.calls.insert(name.clone());
+            format!("{name}({v})")
+        })
+    }
+
     /// The fields on the way to what the body `&self.a.b` lends.
     fn given_field(&self, id: LocalDefId) -> Option<Vec<usize>> {
         let (thir, body) = self.tr.tcx.thir_body(id).ok()?;

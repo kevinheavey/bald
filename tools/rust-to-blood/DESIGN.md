@@ -295,7 +295,10 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `if c { (Some(a), None) } else { (None, Some(b)) }` with iterators is both iterators, one of which stops at once | Blood has no type for either, and nothing shows until an item is asked for | B, P |
 | The `simd` feature of `bald-coff-directives` is left off | It needs `fearless_simd`; the crate has the plain path for this, with the same result | C |
 | Numbers that the closure of a search reads are declared at the start of a function that is given a closure itself | Blood takes one that is declared in a loop for unset at a later call of the given closure | P |
-| In a function that returns references in a list or tuple, a function written for each variant gives the part of an enum that an arm finds | Blood ties a view from an arm to the variable of the arm, but not one that a function returns `from` the enum | P |
+| Where a reference to a part of an enum leaves an arm with others in a list or tuple, out of a box, or through a call, a function written for each variant gives the part of an enum that an arm finds | Blood ties a view from an arm to the variable of the arm, but not one that a function returns `from` the enum | P |
+| A list in a field of what a call gives has a name before an item of it is read, where the function returns references | Blood lets such an item leave the function only then | P |
+| Items that own a list of references and are taken in turn with another iterator are copied, not popped | Blood takes what a popped item holds for a view of the list that it came from | P |
+| A function that only puts its arguments into a struct with references is written out at the call, if the caller returns references | Blood takes the struct for a view of the arguments | P |
 | The values of a map are opened for a change after the last line that reads another field beside the map | Blood takes the open values for all of the struct; until then the same list is only read | P |
 | `slice::Iter` in a struct or a result, and an iterator that gives copies, is a view of its list with two positions | Blood's own has no position that can be copied | B |
 | `c.then(\|\| iterator).into_iter().flatten()` is that iterator, which stops at once if `c` is false | Nothing else of the `Option` is seen | P |

@@ -153,6 +153,8 @@ pub struct Cx<'a, 'tcx> {
     pub turns: HashMap<String, (String, Vec<String>)>,
     /// What `Clone::clone` made owned values of.
     pub copied_items: HashSet<String>,
+    /// Lists whose items are copied out in turn, with the place of the next one.
+    pub copied_from: std::collections::HashMap<String, String>,
     /// Variables that are views of a value.
     pub views: HashSet<String>,
     /// Set while `{:x?}` or `{:X?}` shows a value: whether in capitals.
@@ -645,6 +647,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             items: HashSet::new(),
             turns: HashMap::new(),
             copied_items: HashSet::new(),
+            copied_from: Default::default(),
             views: HashSet::new(),
             hex: None,
             ahead: None,
@@ -912,6 +915,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             items: self.items.clone(),
             turns: self.turns.clone(),
             copied_items: self.copied_items.clone(),
+            copied_from: self.copied_from.clone(),
             views: self.views.clone(),
             hex: self.hex,
             ahead: self.ahead.clone(),
@@ -3205,6 +3209,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                             return Ok(self.no_bytes());
                         }
                         let text = self.val(*source)?;
+                        if is_name(&text) && self.is_view(&text) && self.et(*source).peel_refs().is_array() {
+                            return Ok(format!("{text}[..]"));
+                        }
                         self.part_in_guard(text, t, span)
                     }
                     Unsize if let Some(text) = self.as_dyn_write(*source, t, span)? => Ok(text),
@@ -3994,6 +4001,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         return Ok(Some(item));
                     }
                     self.note_index(container, &unsuffixed(&index));
+                    let field = |(call, field): (&str, &str)| call.starts_with(char::is_alphabetic) && is_name(field);
+                    if self.tr.adt_is(container, "Vec")
+                        && base.rsplit_once(").").is_some_and(field)
+                        && self.output.is_some_and(|t| self.tr.refers(t))
+                    {
+                        // Nor one of a field of what it gives, unless the list has a name.
+                        let shown = format!("view {}", self.tr.ty(container, span)?);
+                        base = self.temp("items", &shown, &base);
+                    }
                     if self.tr.adt_is(container, "Vec")
                         && base.ends_with(')')
                         && !base.starts_with('(')
@@ -4973,6 +4989,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     || self.lends_piece(args, sig.inputs())
                     || self.tr.lists_tree(&sig)
                     || self.passes_static_text(def, &sig, args)
+                    || self.only_builds(def, &sig)
                     || self.seems_stored(sig.inputs(), args)
                     || self.reads_for_result(def, &sig, args));
         if self.expands(&sig) || self.tr.copies_text(def) || made || bound || self.lends_literal(&sig, args) {

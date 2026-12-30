@@ -89,6 +89,39 @@ impl<'tcx> Cx<'_, 'tcx> {
         Ok(true)
     }
 
+    /// Whether a tuple owns a list of references. Blood ties what a list that was popped had to the list
+    /// that it came from, but not what a copy has.
+    pub fn has_listed_views(&self, t: Ty<'tcx>) -> bool {
+        let views = |t: Ty<'tcx>| self.tr.adt_is(t, "Vec") && crate::models::generic_first(t).is_ref();
+        self.tr.dropped(t) == crate::host::Dropped::Never
+            && !self.tr.holds_cell(t, &mut Default::default())
+            && matches!(t.kind(), ty::Tuple(ts) if ts.iter().any(views))
+    }
+
+    /// Whether a function only puts two or more references that it is given into a struct, which the result
+    /// of this one may hold. Blood takes the struct for a view of the arguments.
+    pub fn only_builds(&self, def: DefId, sig: &ty::FnSig<'tcx>) -> bool {
+        let views = |t: Ty<'tcx>| t.is_ref() || self.tr.holds_view(t);
+        let struct_ = |t: Ty<'tcx>| !t.is_ref() && crate::arm_parts::is_local(t) && t.ty_adt_def().unwrap().is_struct();
+        let made = sig.output();
+        if !struct_(made)
+            || !self.tr.holds_view(made)
+            || sig.inputs().iter().filter(|&&t| views(t)).count() < 2
+            || !self.output().is_some_and(|t| !t.is_ref() && self.tr.holds_view(t))
+        {
+            return false;
+        }
+        let Some((thir, body)) = def.as_local().and_then(|def| self.tr.tcx.thir_body(def).ok()) else { return false };
+        let thir = thir.borrow();
+        let ExprKind::Adt(adt) = &thir[crate::collections::bare(&thir, body)].kind else { return false };
+        matches!(adt.base, rustc_middle::thir::AdtExprBase::None)
+            && adt.fields.iter().all(|f| match &thir[crate::collections::bare(&thir, f.expr)].kind {
+                ExprKind::VarRef { .. } | ExprKind::Literal { .. } => true,
+                ExprKind::Adt(of) => of.fields.is_empty(),
+                _ => false,
+            })
+    }
+
     /// Whether a call is lent a value of this function, and gives a `&'static str` in an `Option` or
     /// `Result` that this function may pass on. Blood takes the text for a view of the value.
     pub fn passes_static_text(&self, def: DefId, sig: &ty::FnSig<'tcx>, args: &[ExprId]) -> bool {
