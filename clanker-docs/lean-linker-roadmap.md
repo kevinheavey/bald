@@ -4129,11 +4129,9 @@ Stage `Keeps` of [the Mach-O claim](macho-link-claim.md#stages): everything that
 
 1. **Done:** the walk marks everything that marked atoms refer to, in parallel, and from that follows `Keeps` ([What stays](macho-link-claim.md#what-stays)). The assumptions held in all real links of the corpus.
 2. `UnwindEdges` (`bald_macho_unwind_graph::add_edges`) includes `Link.handlers`: `Starts.handlers`.
-3. `bald_macho_live_roots::collect` has the claim's `Link.root` and `Job.asked`: `Starts.asked` and `Starts.roots`. Bald dropped an atom
-   whose exported or pinned name lost to another file even if it has a second name. That is corrected. Of three other differences, measured with both of Apple's linkers, Bald is right about unpinned interposing tables and
-   thread-local initializers of objects with `MH_SUBSECTIONS_VIA_SYMBOLS` and about lists such as `__objc_classlist` in objects without, so the claim is being narrowed. It will keep local symbols with
-   `REFERENCED_DYNAMICALLY`.
-   What each object's roots are is proved (`roots_exact`). Left: that they include the claim's, and the names that `collect` looks up.
+3. **Done:** the walk starts with the claim's `Link.root` and `Job.asked`: `Starts.roots` and `Starts.asked`. Of five differences, two were mistakes of Bald and are corrected: it drops neither data with a second
+   name nor local symbols with `REFERENCED_DYNAMICALLY`. For the others the claim asked too much, as [measurements](macho-link-claim.md#what-stays) of Apple's linkers show, and is narrowed. Left: the assumptions
+   about files (`Fits`) from `CutFrom` and `Held.Means`.
 4. **Done:** each name leads the walk to the atom with the definition that the link chooses (`leads_is`): `Agrees.leads`.
 5. `Reads` from `CutFrom` and `Held.Means`, and `Agrees.crosses` from `other_is` (stream 151).
 6. Without `-dead_strip`, nothing but weak copies and literals is left out (`bald-macho-coalesce`).

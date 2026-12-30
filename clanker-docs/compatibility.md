@@ -1644,11 +1644,11 @@ prefix and takes three bytes when replaced by a NOP.
   gives the alias its target's visibility. An alias of a hidden absolute
   symbol is exported as an absolute.
 - These follow ld64 where ld64.lld differs:
-  - `-dead_strip` keeps every regular, zerofill, coalesced, TLV and
-    `__interpose` section of an object without `MH_SUBSECTIONS_VIA_SYMBOLS`
-    (`SymboledSection::dontDeadStrip`). It still strips that object's
-    literals, C strings, pointer sections, `__eh_frame`, `__cfstring` and
-    ObjC lists.
+  - `-dead_strip` keeps the data of an object without
+    `MH_SUBSECTIONS_VIA_SYMBOLS`. It still strips that object's literals,
+    C strings, non-lazy pointers, `__eh_frame`, `__cfstring` and ObjC lists.
+    From an object with the flag it also strips interposing tables, as
+    [both of Apple's linkers](macho-link-claim.md#what-stays) do.
   - `__objc_imageinfo` keeps arm64e class_ro signing (0x10) when every
     input has it; a mismatch warns, as `-warn_on_class_ro_signing_mismatches`
     makes ld64 do. The simulator flag (0x20) is kept when every input has

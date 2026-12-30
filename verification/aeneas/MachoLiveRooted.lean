@@ -22,8 +22,8 @@ def hidden (y : Symbol) : Bool := y.n_type.val &&& 0x10 != 0
 def weak (y : Symbol) : Bool := inside y && y.n_desc.val &&& 0x80 != 0
 /-- A weak definition that a linker may hide. -/
 def auto (y : Symbol) : Bool := weak y && y.n_desc.val &&& 0x40 != 0
-/-- `.no_dead_strip`, or a global with REFERENCED_DYNAMICALLY. -/
-def pin (y : Symbol) : Bool := y.n_desc.val &&& 0x20 != 0 || external y && y.n_desc.val &&& 0x10 != 0
+/-- `.no_dead_strip` or REFERENCED_DYNAMICALLY. -/
+def pin (y : Symbol) : Bool := y.n_desc.val &&& 0x30 != 0
 /-- Storage that the linker makes, or a number. -/
 def common (y : Symbol) : Bool := external y && y.n_type.val &&& 0xe == 0 && y.n_sect.val == 0 && y.n_value.val != 0
 def absolute (y : Symbol) : Bool := y.n_type.val &&& 0xe == 2
@@ -80,10 +80,9 @@ theorem common_is (y : Symbol) : bald_macho_types.Nlist64.is_common y = ok (comm
 
 theorem pin_is (y : Symbol) : pinned y = ok (pin y) := by
   unfold pinned pin bald_macho_types.N_NO_DEAD_STRIP bald_macho_types.REFERENCED_DYNAMICALLY
-  simp only [ext_is, lift, bind_ok, bind_tc_ok]
-  rw [bit _ _ _ rfl, bit _ _ _ rfl]
-  show (if (y.n_desc.val &&& 0x20 != 0) = true then _ else _) = _
-  cases (y.n_desc.val &&& 0x20 != 0) <;> cases external y <;> simp <;> rfl
+  simp only [lift, bind_ok, bind_tc_ok]
+  rw [bit _ _ _ rfl]
+  rfl
 
 variable {A L : Type} {instA : core.ops.function.Fn A Std.Usize Bool} {instL : core.ops.function.Fn L Std.Usize Bool}
 
@@ -767,7 +766,7 @@ theorem forced (p : bald_macho_input.MachoSection (σ := σ)) (h : [9, 10].conta
     cases c <;> simpa using run.symm
 
 /-- An object that doesn't promise that its sections may be cut keeps the ones that Bald doesn't cut either. -/
-theorem whole {p : bald_macho_input.MachoSection (σ := σ)} (old : x.flags.val &&& 0x2000 = 0) (type : [0, 1, 11, 13, 17, 18, 19, 21].contains (p.flags.val &&& 255) = true)
+theorem whole {p : bald_macho_input.MachoSection (σ := σ)} (old : x.flags.val &&& 0x2000 = 0) (type : [2, 3, 4, 6, 14].contains (p.flags.val &&& 255) = false)
     (code : p.flags.val &&& 0x2000000 = 0) (no : ∀ b, cut_by_structure p = ok b → b = false) : Forced x p := by
   intro b run
   unfold is_root bald_macho_input.MachoSection.sect_type at run
@@ -782,14 +781,14 @@ theorem whole {p : bald_macho_input.MachoSection (σ := σ)} (old : x.flags.val 
     simp only [lift, bind_ok, bind_tc_ok, plain, ite_true] at h
     rw [← kind] at type
     generalize p.flags &&& bald_macho_types.SECTION_TYPE = v at type h
-    have : v = 0#u32 ∨ v = 1#u32 ∨ v = 11#u32 ∨ v = 13#u32 ∨ v = 17#u32 ∨ v = 18#u32 ∨ v = 19#u32 ∨ v = 21#u32 := by
-      simp only [UScalar.eq_equiv]
+    have : v ≠ 2#u32 ∧ v ≠ 3#u32 ∧ v ≠ 4#u32 ∧ v ≠ 6#u32 ∧ v ≠ 14#u32 := by
+      simp only [ne_eq, UScalar.eq_equiv]
       simpa using type
     obtain ⟨d, hd, h⟩ := bound h
-    have : d = true := by
-      rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> exact (ok_injective (show ok true = ok d from hd)).symm
+    have : d = false := by
+      split at hd <;> first | (cases ok_injective hd; rfl) | (exfalso; revert this; decide)
     subst this
-    simp only [ite_true] at h
+    simp only [Bool.false_eq_true, ite_false] at h
     obtain ⟨e, he, h⟩ := bound h
     cases no e he
     simpa using h.symm

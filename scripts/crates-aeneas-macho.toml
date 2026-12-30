@@ -819,7 +819,7 @@ roots = ["crate::object_roots"]
 opaque = ["crate::root_by_name", "crate::cut_by_structure"]
 include = ["bald_macho_types::_", "bald_macho_ids::_", "bald_macho_input::MachoObject", "bald_macho_input::MachoSection", "bald_macho_input::SectionExtras", "bald_macho_input::_::sect_type", "bald_macho_names::NameId", "bald_macho_names::ObjectNames", "bald_macho_names::_::get", "bald_macho_names::_::index", "bald_macho_live_definitions::Definitions", "bald_macho_live_definitions::_::leads", "bald_macho_live_definitions::_::loses", "bald_macho_live_definitions::_::is_weak"]
 cases = "MachoLiveRootCases"
-modules = { Straight = [], PartialLoop = [], MachoLiveRootCases = [], MachoLiveRooted = ["forced", "whole", "roots_exact"], MachoLiveRootExample = ["keeps", "uncut"] }
+modules = { Straight = [], PartialLoop = [], MachoLiveRootCases = [], MachoLiveRooted = ["forced", "whole", "roots_exact"], MachoLiveRootExample = ["rooted", "keeps", "uncut"], MachoLiveStarted = ["started"], MachoLiveStartedExample = ["holds"] }
 
 # Everything that the roots of a link lead to stays.
 [macho-live]

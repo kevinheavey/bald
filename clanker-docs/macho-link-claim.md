@@ -45,6 +45,9 @@ So a program that needs a name which nothing defines has no right image, and a l
   Bald the last. The Lean linker hides the name. If the sizes differ, all follow the largest (`c-common-hidden`).
 - What dyld is asked for if a file uses an alias of a definition here (`Link.via`). The Lean linker asks for the definition. Bald and LLD ask for the alias by its own name, or not at
   all if it is hidden. They differ only if the definition is weak and another image has one of either name.
+- With `-dead_strip`: unused parts of what `Job.parted` lists, if nothing pins them. These are non-lazy pointers and the lists `__objc_classrefs`, `__objc_classlist`, `__objc_catlist`,
+  `__objc_nlclslist` and `__objc_nlcatlist`. They may go even from an object without `MH_SUBSECTIONS_VIA_SYMBOLS`, all other data of which stays ([measured](#what-stays)). In an object with it, unused
+  interposing tables and thread-local initializers may go as well.
 - Whether a program with `-dead_strip` exports a number that nothing uses (`Link.idle`). Bald and LLD leave it out.
 - Whether a program exports a weak number with a name that Rust makes up. No image can replace a number.
 - Symbol tables, as far as dyld doesn't read them. So `-x` and `-S` say nothing here, and neither do lists of data in code.
@@ -114,7 +117,7 @@ By the claim, some images of LLD 23 are wrong. `macho_link_claim.py` lists them 
 - `__init_offsets` always names the image's own copy of a weak constructor, even if another image's definition replaces it.
 - An exported number has the image's address subtracted.
 - With `-dead_strip`, interposing tables (`S_INTERPOSING`) and `S_THREAD_LOCAL_INIT_FUNCTION_POINTERS` go unless something refers to them, although dyld finds them by their type.
-  Of objects with `MH_SUBSECTIONS_VIA_SYMBOLS`, Bald and Apple's linkers drop them as well unless they are pinned. The claim still asks for them there, and is about to be narrowed.
+  Of objects with `MH_SUBSECTIONS_VIA_SYMBOLS`, [Apple's linkers](#what-stays) and Bald drop them as well unless they are pinned, and the claim doesn't ask for them there.
 - A library that only a weak library passes on is loaded strongly, unlike by [Apple's linkers](#libraries).
 - The records of an object's `__eh_frame` after a length of zero are left out, so that their functions do not unwind. Only hand-written assembly has such zeros.
   Bald and the Lean linker read on. Bald leaves such zeros out, also those before the first record, since they would hide the records of all later objects from who reads `__eh_frame` in order (`zeros`).
@@ -457,7 +460,8 @@ What it assumes:
 
 - **Rayon and atomics** (`Runs`, `Logged`): a scope runs each of its jobs to the end, and of those that set a mark, one alone hears that it is new. `Walk`, `Shared`, `Spawner` and `Waking` connect the
   proved functions with them, and are read, not proved.
-- **The start** (`Starts`): `bald_macho_live_roots::collect` gives the claim's roots and what the command asks for, and `UnwindEdges` the personality function and exception table of each function.
+- **The start** (`Starts`): the walk starts with the claim's roots and what the command asks for, which is mostly proved, see below. `UnwindEdges` has the personality function and exception table of each
+  function, which is not.
 - **Names** (`Agrees`): an alias of tentative storage has to use its name, and an offset that leads from one string to another has to be known (`additional_target`). That each name leads
   to the atom with its definition (`Agrees.leads`) is proved, see below.
 - **Reading and cutting** (`Reads`, `Knows`): the atoms, records and symbols are those of the files. Most of it is what `CutFrom` and `piece_fixups` say about [cutting](#cutting-sections-into-pieces).
@@ -496,9 +500,32 @@ end, and also stay if they use a name that is only used elsewhere, such as tenta
 
 It assumes that the names have the numbers that the table gives them, and what `collect` tells it of the command: which symbols other images may find, and which are labels (`Inputs`).
 In [an example](../verification/aeneas/MachoLiveRootExample.lean) all of it holds: a replaced definition with a second name, and initializers.
-Tests by a section's name (`root_by_name`, `cut_by_structure`) are not translated. The step from these roots to those of the claim is open.
+Tests by a section's name (`root_by_name`, `cut_by_structure`) are not translated.
 
-Not proved yet: that these are all roots of the claim, unwind information, and links without `-dead_strip`, where only weak copies and literals are left out (`bald-macho-coalesce`).
+`started` in [MachoLiveStarted](../verification/aeneas/MachoLiveStarted.lean) puts the roots of all objects together (`Walked.Rooted`), and
+[MachoLinkRooted](../verification/MachoLinkRooted.lean) proves that they include the roots of the claim (`Walked.Rooted.roots`, for `Starts.roots`). The names that the command asks for have marks from the start,
+so what they mean stays (`Walked.Closed.asked`, for `Starts.asked`). That needs, for each root of the claim (`Fits`):
+
+- its symbols lie in the same atom of Bald, and the walk's table has the definitions that the link chooses, as `leads_is` proves;
+- if all names of an atom lose, then so do those of each piece in it;
+- if other images may find a definition that the link chose, then one of its copies is neither hidden nor `.weak_def_can_be_hidden`.
+
+**What Apple's linkers drop.** On 2026-12-30 the new and the classic linker of Xcode 16.4 linked small objects with `-dead_strip`, on arm64 and x86-64 Macs. Nothing referred to the data:
+
+| Data | Without `MH_SUBSECTIONS_VIA_SYMBOLS` | With it |
+| --- | --- | --- |
+| Plain data | Stays | Goes |
+| Interposing tables, `S_THREAD_LOCAL_INIT_FUNCTION_POINTERS` | Stay | Go |
+| Pointers to initializers | Stay | Stay |
+| Non-lazy pointers, `__objc_classrefs`, `__objc_nlclslist`, `__objc_nlcatlist` | Go | Go |
+| `__objc_classlist`, `__objc_catlist`, with real classes | Go: the class and the category are missing at run time | Go |
+| `__objc_superrefs` | Stay with the classic linker | Go |
+| Literal pointers | Stay with the new linker. The classic one refused the object | Go with the new linker |
+
+All of it stays if the section has `S_ATTR_NO_DEAD_STRIP`, except that the new linker still drops `__objc_classrefs` and non-lazy pointers. Compilers set it for lists of classes. `REFERENCED_DYNAMICALLY` on
+a local symbol pins its data in the classic linker only. Bald drops what both drop, and where they differ it keeps the data.
+
+Not proved yet: unwind information, and links without `-dead_strip`, where only weak copies and literals are left out (`bald-macho-coalesce`).
 
 ### Optimization hints
 
