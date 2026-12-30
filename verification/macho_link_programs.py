@@ -257,6 +257,8 @@ def programs():
         yield Program(f"cxx-dwarf{name}", "cxx_dwarf", [f"cxx {options} main.cc frames.cc -o out"], FRAMES, 1,
                       minimum=minimum)
         # LLD drops the records behind the gap, so that the exception ends the program. Apple's linker refuses the gap ("empty CIE").
+        yield Program(f"cxx-frame-gap-classic{name}", "cxx_frame_gap", [f"cxx {options} main.cc gap.S later.S -Wl,-ld_classic -o out"],
+                      "caught 1\ncaught 2\ncaught 3\n", minimum=minimum, without=("lld", "bald", "bald-as-ld"))
         yield Program(f"cxx-frame-gap{name}", "cxx_frame_gap", [f"cxx {options} main.cc gap.S later.S -o out"],
                       "caught 1\ncaught 2\ncaught 3\n", minimum=minimum, without=("lld", "apple"))
         yield Program(f"cxx-library{name}", "cxx_library", [f"cxx {options} main.cc join.cc -o out"], LIBRARY, 9,
