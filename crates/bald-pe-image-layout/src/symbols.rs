@@ -697,6 +697,8 @@ fn add_synthetic_definitions<'a>(symbols: &mut Symbols<'a>, prepared: &Prepared<
                 continue;
             }
             if prepared.runtime_pseudo_reloc.is_some() {
+                // An input that defines it, as libmingw32 does, means the linker's too.
+                symbols.override_input(name);
                 symbols.replace_definition(name, Def::synthetic(rva, out));
             } else {
                 symbols.definitions.insert_if_absent(name, Def::synthetic(rva, out));
@@ -723,8 +725,10 @@ fn add_synthetic_definitions<'a>(symbols: &mut Symbols<'a>, prepared: &Prepared<
         if !gnu && !prepared.i386 && name.starts_with(b"___") {
             continue;
         }
-        // The linker's list wins over an input's (see GNU ld's script).
+        // The linker's list wins over an input's (see GNU ld's script), also
+        // where that input itself refers to it.
         if let Some(list) = list {
+            symbols.override_input(name);
             let rva = prepared.outsecs[list.out.index()].rva + list.start;
             symbols.replace_definition(name, Def::synthetic(rva, list.out));
         }

@@ -11,6 +11,8 @@ structure Dump where
   moves : HashMap Nat (List Nat) := {}
   head : ByteArray := .empty
   length : Nat := 0
+  /-- The sections that Bald writes: object, number, address. -/
+  written : Array (Nat × Nat × Nat) := #[]
 
 def Dump.read (text : String) : Dump := (text.splitOn "\n").foldl (init := {}) fun d line =>
   match line.splitOn "\t" with
@@ -19,6 +21,7 @@ def Dump.read (text : String) : Dump := (text.splitOn "\n").foldl (init := {}) f
   | "T" :: o :: k :: a :: v :: name => {d with targets := d.targets.insert (o.toNat!,k.toNat!) (a == "1",v.toNat!,"\t".intercalate name)}
   | ["I",a,name] => {d with slots := d.slots.insert name a.toNat!}
   | ["B",a,k] => {d with moves := d.moves.insert a.toNat! (k.toNat! :: d.moves.getD a.toNat! []), length := d.length+1}
+  | ["W",o,n,a] => {d with written := d.written.push (o.toNat!,n.toNat!,a.toNat!)}
   | "H" :: bytes => {d with head := .mk (bytes.map (·.toNat!.toUInt8)).toArray}
   | ["J",a,name] => {d with jumps := d.jumps.insert name a.toNat!}
   | _ => d
@@ -115,6 +118,46 @@ def main : List String → IO UInt32
       let loaded := HashSet.ofList there
       for (p,ks) in d.moves do for k in ks do if !loaded.contains (p,k) then bad := bad.push s!"{p} is not loaded"
       if there.length != d.length then bad := bad.push s!"{d.length} listed, {there.length} loaded"
+    -- `Sweeps`: Bald goes through a section for each field, and through no other section with fields.
+    let mut swept : HashSet Nat := {}
+    let mut handled : HashSet Nat := {}
+    let files : HashMap Nat Nat := .ofList (object.toList.map fun (f,i) => (i,f))
+    let mut missing := 0
+    -- Of members that the Lean linker doesn't load: GNU ld takes one for a name that it defines itself.
+    let mut strange := 0
+    let mut shared := 0
+    let mut twice : HashSet (Nat × Nat) := {}
+    for (i,n,a) in d.written do
+      let some f := files[i]? | strange := strange+1; continue
+      if twice.contains (i,n) then bad := bad.push s!"section {n} of object {i} is written twice"
+      twice := twice.insert (i,n)
+      let some s := l.section? f n | bad := bad.push s!"writes section {n} of object {i}, which the Lean linker doesn't know"; continue
+      let absent := im.at (.part f n) == none
+      if absent then missing := missing+1
+      for q in s.fixups do
+        let .ok (some rule) := l.rule? q | continue
+        let p := a+q.offset
+        if l.lists f q then handled := handled.insert p; continue
+        swept := swept.insert p
+        let some need := needs[p]? | if !absent && !((l.pointer? f n).any fun slot => im.at slot == some a) then bad := bad.push s!"section {n} of object {i} has a field at {p}, and the image doesn't"
+                                     continue
+        if absent then shared := shared+1
+        let says := match l.referent f q.target with
+          | .ok r => match Meant.rebase rule (match r with | .number n => .number n | _ => .address 0) with | .ok (some _) => some true | .ok none => some false | _ => none
+          | _ => none
+        if says != some need then bad := bad.push s!"section {n} of object {i}, absent {absent}: {says} at {p}, and it is {need}"
+    for (p,_) in needs do
+      if handled.contains p then bad := bad.push s!"{p} is a field and one for the list of handlers"
+    for f in [:l.resolved.files.size] do
+      if !object.contains f then continue
+      let some o := l.object? f | continue
+      for n in [:o.sections.size] do
+        let s := o.sections[n]!
+        let some at_ := im.at (.part f n) | continue
+        if ((l.pointer? f n).any fun slot => im.at slot == some at_) || s.size == 0 then continue
+        for q in s.fixups do
+          let .ok (some _) := l.rule? q | continue
+          if !(l.lists f q) && !swept.contains (at_+q.offset) then bad := bad.push s!"{o.path}#{n}+{q.offset}: Bald doesn't go through it"
     -- `Finished` of the headers.
     let pe := Relr.Elf.number d.head 60 4
     let count := Relr.Elf.number d.head (pe+6) 2
@@ -125,6 +168,6 @@ def main : List String → IO UInt32
         later := later+1
         if !(pe+8 ≤ i && i < pe+20 || pe+88 ≤ i && i < pe+92 || table ≤ i && (i-table)%40 < 8) then bad := bad.push s!"header byte {i} changed (pe {pe})"
     for e in bad.toList.take 6 do IO.eprintln s!"  {(e.take 300).toString}"
-    IO.println s!"{if bad.isEmpty then "fits" else s!"{bad.size} differ"}: {counts.1} sections, {counts.2.1} targets, {counts.2.2.1} without meaning, {counts.2.2.2} compared, {fields} fields, {d.length} moves, {later} header bytes changed"
+    IO.println s!"{if bad.isEmpty then "fits" else s!"{bad.size} differ"}: {counts.1} sections, {counts.2.1} targets, {counts.2.2.1} without meaning, {counts.2.2.2} compared, {fields} fields, {d.length} moves, {d.written.size} written, {strange} of them of files that the Lean linker doesn't load, {missing} without a place, {shared} fields of those at the place of others, {handled.size} for handlers, {later} header bytes changed"
     return if bad.isEmpty then 0 else 1
   | _ => return 2

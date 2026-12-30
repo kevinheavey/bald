@@ -162,6 +162,11 @@ fn object_jobs(
     anyhow::ensure!(placements.len() == object.sections.len(), "{}: PE placement state is out of step", object.name);
     for (section_index, &placement) in placements.kept() {
         if let Some(job) = section_job(object_index, section_index, object, placement, prepared, file_len)? {
+            if let Some(path) = std::env::var_os("BALD_DUMP") {
+                use std::io::Write as _;
+                let line = format!("W\t{object_index}\t{section_index}\t{}\n", job.rva);
+                std::fs::OpenOptions::new().append(true).open(path).unwrap().write_all(line.as_bytes()).unwrap();
+            }
             each(job)?;
         }
     }
