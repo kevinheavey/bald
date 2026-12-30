@@ -17,24 +17,6 @@ pub struct Piece<'a> {
     pub source: usize,
 }
 
-/// What `piece` makes of each resource, by its input and its index there:
-/// all of the first input, then of the next. `count` has their number, and
-/// `total` is that of all.
-pub fn gather<T>(
-    inputs: usize,
-    total: usize,
-    count: impl Fn(usize) -> usize,
-    piece: impl Fn(usize, usize) -> T,
-) -> Vec<T> {
-    let mut pieces = Vec::with_capacity(total);
-    for input in 0..inputs {
-        for index in 0..count(input) {
-            pieces.push(piece(input, index));
-        }
-    }
-    pieces
-}
-
 /// Whose rules decide about resources with the same key.
 #[derive(Clone, Copy)]
 pub struct Rules {

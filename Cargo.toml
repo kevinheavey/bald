@@ -485,6 +485,7 @@ bald-input-largest-first = { path = "crates/bald-input-largest-first", version =
 bald-jobserver = { path = "crates/bald-jobserver", version = "5.0.0" }
 bald-jobserver-unix = { path = "crates/bald-jobserver-unix", version = "3.0.0" }
 bald-macho-archive-numbers = { path = "crates/bald-macho-archive-numbers", version = "2.0.0" }
+bald-macho-library-search = { path = "crates/bald-macho-library-search", version = "1.0.0" }
 bald-macho-archive-scan = { path = "crates/bald-macho-archive-scan", version = "1.0.0" }
 bald-macho-arm = { path = "crates/bald-macho-arm", version = "1.2.0" }
 bald-macho-arm-interwork = { path = "crates/bald-macho-arm-interwork", version = "2.0.0" }

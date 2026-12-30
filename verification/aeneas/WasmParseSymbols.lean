@@ -754,10 +754,11 @@ structure Holds (n : WasmLink.Numbered) (s : Symbol) (x : WasmLink.Symbol) : Pro
     | .data segment offset size => s.index.val = segment ∧ s.offset.val = offset ∧ s.size.val = size ∧ s.flags.val.testBit 9 = false
     | .absolute address size => s.offset.val = address ∧ s.size.val = size ∧ s.flags.val.testBit 9 = true
     | .custom i => n.customs[s.index.val]? = some (some i)
+  bound : WasmLink.Parse.Bound x.kind x.flags
 
-theorem Rowed.holds {n : WasmLink.Numbered} {s : Symbol} {r : Row} {x : WasmLink.Symbol} (h : Rowed s r) (k : WasmLink.Parse.Shows n r x) :
+theorem Rowed.holds {n : WasmLink.Numbered} {s : Symbol} {r : Row} {x : WasmLink.Symbol} (h : Rowed s r) (k : WasmLink.Parse.Shows n r x) (bound : WasmLink.Parse.Bound r.kind r.flags) :
     Holds n s x := by
-  refine ⟨h.kind.trans (by rw [k.kind]),h.flags.trans k.flags,fun e => h.called.trans (k.name e),by rw [h.flags]; exact k.undefined,?_,?_⟩
+  refine ⟨h.kind.trans (by rw [k.kind]),h.flags.trans k.flags,fun e => h.called.trans (k.name e),by rw [h.flags]; exact k.undefined,?_,?_,k.kind ▸ k.flags ▸ bound⟩
   · intro i
     rw [k.import_ i,h.index,← k.kind]; rfl
   · have := k.definition
@@ -778,7 +779,8 @@ theorem symbols_held {t : symbols.Tables} {count : Std.Usize} (spread : Spread t
     obtain ⟨rfl,len,rows⟩ := WasmLink.Parse.symbols_agree fits plain_ reads
     refine ⟨rfl,List.forall₂_iff_get.mpr ⟨by rw [table.rows.length_eq,len],fun i a b => ?_⟩⟩
     have a' : i < xs.length := table.rows.length_eq ▸ a
-    exact ((List.forall₂_iff_get.mp table.rows).2 i a a').holds (rows i _ _ (List.getElem?_eq_getElem a') (List.getElem?_eq_getElem b))
+    obtain ⟨shows_,bound⟩ := rows i _ _ (List.getElem?_eq_getElem a') (List.getElem?_eq_getElem b)
+    exact ((List.forall₂_iff_get.mp table.rows).2 i a a').holds shows_ bound
   · cases e
 
 #print axioms table_reads

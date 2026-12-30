@@ -1,9 +1,9 @@
 use anyhow::{Context, Result, bail};
 use bald_input_load::{InputContext, mmap_input_opened};
 use bald_macho_core::Arch;
-use bald_macho_driver_selection::shadow;
 use bald_macho_dylib::MachoDylib;
 use bald_macho_input::MachoObject;
+use bald_macho_library_search::{Places, order::Passed};
 use bald_macho_load_types::DylibKind;
 use bald_macho_stub_prepare::prepare;
 use bald_par::{Par, ParIteratorExt};
@@ -24,9 +24,9 @@ use bald_macho_dylib_search::{
 /// Origin bytes, whether the dependency is required, and inherited hidden names.
 type ReexportSource<'a> = (PathBuf, &'a [u8], bool, FxHashSet<Vec<u8>>);
 /// One input's walk: the dylib, the libraries it links implicitly, the stubs it
-/// read, how many of those libraries directives redirected, and the libraries
-/// whose exports follow the dylib's own.
-type Walked = (MachoDylib, Vec<(MachoDylib, bool)>, Vec<PathBuf>, usize, Shared);
+/// read, how many of those libraries directives redirected, the libraries
+/// whose exports follow the dylib's own, and what libraries pass on.
+type Walked = (MachoDylib, Vec<(MachoDylib, bool)>, Vec<PathBuf>, usize, Shared, Passed);
 /// Libraries whose exports are part of a stub's, after those the stub lists.
 /// Stubs that re-export one library share its parse: a copy for each would
 /// take the exports times the stubs.
@@ -38,6 +38,7 @@ pub struct DylibRequest<'a, 'link> {
     pub missing: Option<&'a bald_par::Mutex<Vec<PathBuf>>>,
     pub overrides: &'a [(String, PathBuf)],
     pub inputs: &'a [(PathBuf, DylibKind, bool, &'link [u8])],
+    pub places: &'a Places,
     pub objects: &'a [MachoObject<'link>],
     pub target_cputype: i32,
     pub target_subtype: Option<i32>,
@@ -77,46 +78,25 @@ pub struct ParsedDylibs {
     /// The further inputs that re-export a library, with its place in
     /// `dylibs`.
     pub other_parents: Vec<(usize, usize)>,
-    /// Earlier re-export owners of explicit inputs, for symbol precedence.
-    pub early_reexports: Option<Box<FxHashMap<usize, usize>>>,
     /// Synthetic providers whose references fulfil an explicit library input.
     pub previous_dylibs: Vec<bald_macho_types::PreviousDylib>,
+    /// The dylibs in the order in which names are searched in them. Empty if
+    /// that is their own order.
+    pub search: Vec<usize>,
     /// The further exports of each input, where [`parse_exports`] keeps them all.
     shared: Vec<Shared>,
 }
 
-/// The position of the first library that exports each name.
-struct Exporters<'a>(FxHashMap<&'a [u8], usize>);
-
-impl<'a> shadow::Firsts<&'a [u8]> for Exporters<'a> {
-    #[inline]
-    fn enter(&mut self, name: &'a [u8], input: usize) {
-        let first = self.0.entry(name).or_insert(input);
-        *first = (*first).min(input);
-    }
-}
-
 impl ParsedDylibs {
-    /// The first of the dylibs that exports each name, by its command-line
-    /// position. Names borrow from the parse, so mapping a large umbrella such
-    /// as libSystem copies none of its exports.
-    pub fn first_exporters(&self, inputs: usize) -> FxHashMap<&[u8], usize> {
-        let exports = self.dylibs.iter().map(|dylib| dylib.exports.len()).sum();
-        let mut first = Exporters(FxHashMap::with_capacity_and_hasher(exports, Default::default()));
-        // The position each shared library's exports were entered at.
-        let mut entered: FxHashMap<*const MachoDylib, usize> = FxHashMap::default();
-        for (index, dylib) in self.dylibs.iter().enumerate() {
-            let parent = self.early_reexports.as_deref().and_then(|parents| parents.get(&index)).copied();
-            let position = parent
-                .unwrap_or_else(|| index.checked_sub(inputs).map_or(index, |implicit| self.implicit_parents[implicit]));
-            let weak: FxHashSet<&[u8]> = dylib.weak_exports.iter().map(Vec::as_slice).collect();
-            let shared = (self.shared.get(index).into_iter().flatten()).filter(|library| {
-                shadow::again(entered.entry(Arc::as_ptr(library)).or_insert(usize::MAX), !weak.is_empty(), position)
-            });
-            let names = dylib.exports.iter().chain(shared.flat_map(|library| &library.exports));
-            shadow::enter(&mut first, names.map(Vec::as_slice), |name| weak.contains(name), position);
-        }
-        first.0
+    pub fn first_exporters(&self, places: &Places) -> FxHashMap<&[u8], usize> {
+        let libraries = bald_macho_library_search::exporters::Libraries {
+            dylibs: &self.dylibs,
+            shared: &self.shared,
+            implicit_parents: &self.implicit_parents,
+            other_parents: &self.other_parents,
+            previous: &self.previous_dylibs,
+        };
+        bald_macho_library_search::exporters::first_exporters(&libraries, places)
     }
 
     /// Give an input its further exports.
@@ -192,6 +172,7 @@ fn parse_inner<const EARLY: bool>(
         missing,
         overrides,
         inputs,
+        places,
         objects,
         target_cputype,
         target_subtype,
@@ -470,6 +451,10 @@ fn parse_inner<const EARLY: bool>(
         // Each re-exported install name, the index in `implicit` of
         // the library re-exporting it (None: the input itself), and the
         // index in `froms` of the file re-exporting it.
+        let mut passed = Passed::default();
+        let inlined = implicit[redirected..].iter().map(|(library, _)| library.install_name.clone());
+        let listed = dylib.reexported.iter().cloned().chain(inlined).collect();
+        passed.list(&dylib.install_name, listed, matches!(kind, DylibKind::Tbd));
         let mut queue: Vec<(String, Option<usize>, usize)> =
             (dylib.reexported.drain(..)).map(|name| (name, None, 0)).collect();
         // The loader classifies DylibKind from bytes, not file extensions.
@@ -582,9 +567,19 @@ fn parse_inner<const EARLY: bool>(
             {
                 continue;
             }
+            if nested.install_name != install_name {
+                passed.aliases.push((install_name.clone(), nested.install_name.clone()));
+            }
             let is_public = public(&nested.install_name);
-            let (libraries, mut hidden, _) =
+            let (libraries, mut hidden, redirected) =
                 prepare(&mut nested, directive_target, app_extension_safe, &public, &external_inline);
+            let mut homes: Vec<String> = libraries.iter().map(|library| library.install_name.clone()).collect();
+            let inlined = homes.split_off(redirected);
+            if !homes.is_empty() {
+                passed.homes.push((nested.install_name.clone(), homes));
+            }
+            let listed = nested.reexported.iter().cloned().chain(inlined).collect();
+            passed.list(&nested.install_name, listed, is_tbd);
             implicit.extend(libraries.into_iter().map(|library| (library, true)));
             if !is_public {
                 let inherited = &froms[from].3;
@@ -641,7 +636,7 @@ fn parse_inner<const EARLY: bool>(
             };
             queue.extend(reexported.into_iter().map(|name| (name, owner, nested_from)));
         }
-        Ok(((dylib, implicit, dependency_paths, redirected, shared), searched.into_inner()))
+        Ok(((dylib, implicit, dependency_paths, redirected, shared, passed), searched.into_inner()))
     };
     let walk_key = |(path, _, _, data): &(PathBuf, DylibKind, bool, &[u8])| bald_macho_reexport_memo::Input {
         path: path.clone(),
@@ -741,14 +736,16 @@ fn parse_inner<const EARLY: bool>(
         dependency_paths: Vec::new(),
         implicit_parents: Vec::new(),
         other_parents: Vec::new(),
-        early_reexports: None,
         previous_dylibs: Vec::new(),
+        search: Vec::new(),
         shared: Vec::with_capacity(inputs.len()),
     };
     let mut implicit = Vec::new();
-    for (parent, (dylib, libraries, paths, redirected, shared)) in walked.into_iter().flatten().enumerate() {
+    let mut passed = Vec::new();
+    for (parent, (dylib, libraries, paths, redirected, shared, lists)) in walked.into_iter().flatten().enumerate() {
         result.dylibs.push(dylib);
         result.shared.push(shared);
+        passed.push(lists);
         result.dependency_paths.extend(paths);
         implicit
             .extend(libraries.into_iter().enumerate().map(|(index, library)| (library, parent, index < redirected)));
@@ -772,15 +769,6 @@ fn parse_inner<const EARLY: bool>(
         let found = (!previous).then(|| by_name.get(&library.install_name).copied()).flatten();
         let provider = if let Some(index) = found {
             result.other_parents.push((index, parent));
-            if index < inputs.len() && parent < index {
-                closed.store(false, Ordering::Relaxed);
-                result
-                    .early_reexports
-                    .get_or_insert_with(Default::default)
-                    .entry(index)
-                    .and_modify(|old| *old = (*old).min(parent))
-                    .or_insert(parent);
-            }
             result.own_shared(index);
             // An alias takes the list of its first input as a whole.
             for (_, shared) in aliases.iter().zip(&mut result.shared).filter(|(first, _)| **first == Some(index)) {
@@ -800,6 +788,9 @@ fn parse_inner<const EARLY: bool>(
         if let Some(symbols) = symbols {
             result.previous_dylibs.push(bald_macho_types::PreviousDylib { provider, parent, symbols });
         }
+    }
+    if !EARLY {
+        result.search = bald_macho_library_search::order::indices(&result.dylibs, places, &passed);
     }
     if !EARLY && !metadata_only {
         let stubs = (&is_stub[..], &aliases[..]);

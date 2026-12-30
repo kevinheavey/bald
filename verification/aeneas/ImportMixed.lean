@@ -47,7 +47,7 @@ theorem mixed_reads {gnu : Bool} {needed : Slice Needed} {dir iat body entry : S
       ∀ m : PeLink.Tables.Memory, m.Holds rva.val (raw out.val) →
         m.imports machine (rva.val+dir.val) = .ok (t.dlls.val.map (ImportRead.libraryOf machine.width rva.val)) ∧
         m.number (rva.val+dir.val+20*t.dlls.val.length+12) 4 = .ok 0 ∧
-        Given (t.dlls.val.map (ImportRead.libraryOf machine.width rva.val)) needed.val (rva.val+iat.val) t := by
+        Given machine.width (t.dlls.val.map (ImportRead.libraryOf machine.width rva.val)) needed.val (rva.val+iat.val) t := by
   obtain ⟨fit,size,gs,named,full,perm,rows_,before_,after,arranged⟩ := mixed_planned ran good width rows before
   obtain ⟨_,clean⟩ := sound named full perm good
   obtain ⟨placed_,apart⟩ := placed arranged clean (fun n mem => (good.names n (perm.mem_iff.mp mem)).2) (by omega) (.inr after) above below

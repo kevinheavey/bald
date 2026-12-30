@@ -91,17 +91,30 @@ theorem object_tables {o : Object} {m : Module} {ss : _root_.Array WasmLink.Sect
   · simpa [plain,deref_val,WasmLink.number] using refers.data
   · exact count
 
+theorem code_inj {j k : WasmLink.SymbolKind} (h : code j = code k) : j = k := by
+  cases j <;> cases k <;> first | rfl | exact absurd h (by decide)
+
+theorem tables_counted {n : WasmLink.Numbered} {l : List Symbol} {rs : List WasmLink.Parse.Read} {xs : List WasmLink.Symbol}
+    (rows : List.Forall₂ (fun s x => Rowed s x.row) l rs) (held : List.Forall₂ (Holds n) l xs) :
+    rs.countP (·.row.kind = .table) = xs.countP (·.kind == .table) := by
+  induction rows generalizing xs with
+  | nil => cases held; rfl
+  | @cons s x _ _ one _ ih =>
+    cases held with | @cons _ w _ _ two rest =>
+    rw [List.countP_cons,List.countP_cons,ih rest,code_inj (one.kind.symm.trans two.kind)]
+    cases w.kind <;> rfl
+
 /-- **The symbols of an object** are those that the Lean linker reads. -/
 theorem object_symbols {o : Object} {m : Module} {ss : _root_.Array WasmLink.Section} (refers : Referred o m) {sections_ : Std.Usize} (count : sections_.val = ss.size)
     (few : o.imports.val.length + o.globals.val.length + o.tag_imports.val.length + o.tables.val.length ≤ Std.Usize.max) (r : Reader) :
     Meets r (WasmLink.vec (WasmLink.symbolEntry (WasmLink.number m ss))) (Gives fun y (xs : _root_.Array WasmLink.Symbol) =>
-      List.Forall₂ (Holds (WasmLink.number m ss)) y.rows.val xs.toList) Fails (symbols.read r o sections_) := by
+      List.Forall₂ (Holds (WasmLink.number m ss)) y.rows.val xs.toList ∧ y.tables.val = xs.toList.countP (·.kind == .table)) Fails (symbols.read r o sections_) := by
   obtain ⟨t,total,spread,fits,same⟩ := object_tables refers count few
   intro xs q reads
   obtain ⟨x,run,good | ⟨-,no⟩⟩ := table_reads spread r
-  · obtain ⟨r',_,bytes_,-,y,rfl,-⟩ := id good
+  · obtain ⟨r',_,bytes_,-,y,rfl,table⟩ := id good
     obtain ⟨rfl,held⟩ := symbols_held spread fits run reads
-    exact ⟨_,(same r).trans run,.inl ⟨r',bytes_,rfl,y,rfl,held⟩⟩
+    exact ⟨_,(same r).trans run,.inl ⟨r',bytes_,rfl,y,rfl,held,table.tables.trans (tables_counted table.rows held)⟩⟩
   · exact ⟨_,(same r).trans run,.inr no⟩
 
 /-- The chunks of a section lie one after another, since their places were read so. -/
@@ -132,6 +145,27 @@ theorem laid_fresh {α : Type} {bytes_ : α → ByteArray} {chunks : Slice Part}
     simp only [List.get_eq_getElem] at start size
     omega
 
+def lone (start : Std.U32) (bytes : Slice Std.U8) : Part where
+  bytes := bytes
+  start := start
+  alignment_and_flags := 0#u8
+  retain := false
+  relocs := ⟨0#usize,0#usize⟩
+  grouped := false
+  discarded := false
+  tls := false
+
+def two : Slice Part :=
+  .from [lone 2#u32 (.from [0#u8,11#u8] (by simp; scalar_tac)),lone 5#u32 (.from [0#u8,1#u8,11#u8] (by simp; scalar_tac))] (by simp; scalar_tac)
+
+/-- Two function bodies in a section of eight bytes, each after its size. -/
+theorem two_laid : Laid two := by
+  refine laid_fresh (bytes_ := id) (ws := [(2,⟨#[0,11]⟩),(5,⟨#[0,1,11]⟩)]) ?_ (by decide) (q := 8) (by decide) (by scalar_tac)
+  unfold two
+  rw [Slice.from_val]
+  exact .cons ⟨rfl,rfl,by unfold lone; dsimp only; rw [Slice.from_val]; decide⟩ (.cons ⟨rfl,rfl,by unfold lone; dsimp only; rw [Slice.from_val]; decide⟩ .nil)
+
 #print axioms object_symbols
 #print axioms laid_fresh
+#print axioms two_laid
 end WasmParse

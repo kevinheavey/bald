@@ -1660,7 +1660,9 @@ dependencies = [
 name = "bald-c2-artifacts"
 version = "1.0.0"
 dependencies = [
+ "anyhow",
  "bald-default-cache",
+ "bald-env",
  "bald-file-ranges",
  "bald-input-name",
  "bald-msvc-profile",
@@ -3846,10 +3848,13 @@ dependencies = [
  "bald-input-file-name",
  "bald-input-load",
  "bald-input-name",
+ "bald-input-storage",
  "bald-input-types",
  "bald-layout-dyn-common",
  "bald-par",
  "bald-rayon",
+ "bald-test-support-elf-images",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -13319,7 +13324,6 @@ dependencies = [
  "bald-input-probe",
  "bald-macho-core",
  "bald-macho-driver-paths",
- "bald-macho-driver-selection",
  "bald-macho-dylib",
  "bald-macho-dylib-directives",
  "bald-macho-dylib-merge",
@@ -13327,6 +13331,7 @@ dependencies = [
  "bald-macho-dylib-search",
  "bald-macho-dylib-stamp",
  "bald-macho-input",
+ "bald-macho-library-search",
  "bald-macho-load-types",
  "bald-macho-parent-umbrella",
  "bald-macho-reexport-memo",
@@ -13389,6 +13394,7 @@ dependencies = [
  "bald-macho-fat",
  "bald-macho-flat-imports",
  "bald-macho-input",
+ "bald-macho-library-search",
  "bald-macho-load-types",
  "bald-macho-read",
  "bald-macho-types",
@@ -14641,6 +14647,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-macho-library-search"
+version = "1.0.0"
+dependencies = [
+ "bald-args-diagnostics",
+ "bald-macho-driver-selection",
+ "bald-macho-dylib",
+ "bald-macho-dylib-plan",
+ "bald-macho-types",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-macho-link"
 version = "3.0.1"
 dependencies = [
@@ -14863,6 +14881,7 @@ dependencies = [
  "bald-macho-archive-scan",
  "bald-macho-core",
  "bald-macho-input",
+ "bald-macho-library-search",
  "bald-macho-object-checks",
  "bald-macho-reexport-memo",
  "bald-macho-types",
@@ -15975,8 +15994,10 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-ar",
+ "bald-c2-artifacts",
  "bald-coff",
  "bald-coff-archive",
+ "bald-coff-types",
  "bald-env",
  "bald-input-file-name",
  "bald-pe-implib-archive",

@@ -49,27 +49,21 @@ pub fn take<'a>(object: &mut CoffObject<'a>) -> Result<Vec<Resource<'a>>> {
 fn read<'a>(object: &CoffObject<'a>, section: usize) -> Result<Vec<Resource<'a>>> {
     let tree = object.section_data(&object.sections[section]);
     let rows = tree::rows(tree).map_err(anyhow::Error::msg)?;
+    let mut resources = Vec::with_capacity(rows.len());
     let mut relocations = ForwardLookup::new(|| object.relocs(section), |r| r.virtual_address as usize);
-    let datas = tree::datas(
-        &rows,
-        |leaf| {
-            let relocation = relocations.find(leaf).ok_or("a data entry has no relocation")?;
-            let symbol = object.symbols.get(relocation.symbol.index());
-            symbol
-                .map(|symbol| (symbol.section_number, symbol.value))
-                .ok_or("relocation symbol is outside the symbol table")
-        },
-        |index| object.sections.get(index).map(|header| object.section_data(header)),
-    )
-    .map_err(anyhow::Error::msg)?;
-    let resources = rows.into_iter().zip(datas).map(|(row, data)| Resource {
-        typ: row.typ,
-        name: row.name,
-        language: row.language,
-        data,
-        codepage: row.codepage,
-    });
-    Ok(resources.collect())
+    for row in rows {
+        let relocation = relocations.find(row.leaf).context("a data entry has no relocation")?;
+        let symbol =
+            object.symbols.get(relocation.symbol.index()).context("relocation symbol is outside the symbol table")?;
+        let target = usize::try_from(symbol.section_number)
+            .ok()
+            .and_then(|number| object.sections.get(number.checked_sub(1)?))
+            .context("resource data is not in a section")?;
+        let data = tree::data(object.section_data(target), symbol.value, row.addend, row.size)
+            .context("resource data is outside its section")?;
+        resources.push(Resource { typ: row.typ, name: row.name, language: row.language, data, codepage: row.codepage });
+    }
+    Ok(resources)
 }
 
 /// One resource: its type, name and language path, payload and code page.

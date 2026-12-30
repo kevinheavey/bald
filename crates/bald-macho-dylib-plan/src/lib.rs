@@ -1,4 +1,5 @@
 pub mod provide;
+pub mod search;
 use bald_macho_core::DylibUse;
 use bald_macho_dylib::MachoDylib;
 use bald_macho_ids::DylibOrdinal;
@@ -23,7 +24,7 @@ pub fn plan(
     loader_and_lookup: (&[Vec<u8>], &[Vec<u8>], &[String]),
     names: &mut NameTable,
 ) -> Plan {
-    plan_with_previous(dylibs, input_uses, loader_and_lookup, names, &[])
+    plan_with_previous(dylibs, input_uses, loader_and_lookup, names, (&[], &[]))
 }
 
 pub fn plan_with_previous(
@@ -31,26 +32,28 @@ pub fn plan_with_previous(
     input_uses: &[DylibUse],
     (loader_exports, loader_weak_exports, dynamic_lookup): (&[Vec<u8>], &[Vec<u8>], &[String]),
     names: &mut NameTable,
-    previous: &[bald_macho_types::PreviousDylib],
+    // `search` has the libraries in the order in which names are searched in
+    // them. If it is empty, that is the order of `dylibs`.
+    (previous, search): (&[bald_macho_types::PreviousDylib], &[usize]),
 ) -> Plan {
     // Keep the synthetic file's identity until symbol ownership is proved;
     // a separate input may export the same name under the same install name.
-    // Weak, reexport parent, reexported, index: the lowest rank wins.
-    type Rank = (bool, usize, bool, usize);
+    // Weak, place in the search, index: the lowest rank wins.
+    type Rank = (bool, usize, usize);
     let mut winners: FxHashMap<&[u8], Option<Rank>> =
         previous.iter().flat_map(|edge| &edge.symbols).map(|symbol| (symbol.as_slice(), None)).collect();
     if !winners.is_empty() {
+        // These names are in the file of the explicit input.
+        let moved: FxHashMap<(usize, &[u8]), usize> = (previous.iter())
+            .flat_map(|edge| edge.symbols.iter().map(|symbol| ((edge.provider, symbol.as_slice()), edge.parent)))
+            .collect();
         for (index, library) in dylibs.iter().enumerate() {
-            let usage = input_uses.get(index).copied().unwrap_or_default();
             let weak: FxHashSet<_> = library.weak_exports.iter().map(Vec::as_slice).collect();
             for symbol in &library.exports {
-                if let Some(winner) = winners.get_mut(symbol.as_slice()) {
-                    let rank = (
-                        weak.contains(symbol.as_slice()),
-                        usage.reexport_parent.unwrap_or(index),
-                        usage.reexport_parent.is_some(),
-                        index,
-                    );
+                let symbol = symbol.as_slice();
+                if let Some(winner) = winners.get_mut(symbol) {
+                    let place = moved.get(&(index, symbol)).copied().unwrap_or(index);
+                    let rank = (weak.contains(symbol), place, index);
                     if winner.is_none_or(|old| rank < old) {
                         *winner = Some(rank);
                     }
@@ -63,13 +66,14 @@ pub fn plan_with_previous(
         .map(|edge| {
             let mut edge = edge.clone();
             edge.symbols
-                .retain(|symbol| winners[symbol.as_slice()].is_some_and(|(_, _, _, index)| index == edge.provider));
+                .retain(|symbol| winners[symbol.as_slice()].is_some_and(|(_, _, index)| index == edge.provider));
             edge
         })
         .collect();
-    let Combined { mut dylibs, mut uses, canonical, ranks } = combine(dylibs, input_uses, !previous.is_empty());
+    let Combined { mut dylibs, mut uses, canonical } =
+        combine(dylibs, input_uses, !previous.is_empty() || !search.is_empty());
 
-    let previous = previous
+    let previous: Vec<_> = previous
         .into_iter()
         .map(|edge| bald_macho_types::PreviousDylib {
             provider: canonical.as_ref().map_or(edge.provider, |map| map[edge.provider]),
@@ -77,17 +81,14 @@ pub fn plan_with_previous(
             symbols: edge.symbols,
         })
         .collect();
+    let mut order: Vec<usize> = Vec::new();
     if let Some(canonical) = canonical {
         spread_weak(&mut uses, input_uses, &canonical);
+        if !search.is_empty() {
+            order = search::all(dylibs.len(), &canonical, search);
+        }
     }
 
-    let order = ranks.map(|ranks| {
-        let mut order: Vec<_> = (0..dylibs.len()).collect();
-        order.sort_unstable_by_key(|&index| (ranks[index], index));
-        order
-    });
-    // Implicit libraries take their re-exporter's place in lookup, without
-    // disturbing load-command ordinals.
     let mut import_ordinal = NameMap::default();
     let exports: Vec<Vec<Vec<u8>>> = (dylibs.iter_mut())
         .map(|dylib| {
@@ -108,14 +109,20 @@ pub fn plan_with_previous(
     let weak_exports: Vec<FxHashSet<&[u8]>> =
         dylibs.iter().map(|dylib| dylib.weak_exports.iter().map(Vec::as_slice).collect()).collect();
     let mut found = Found { import_ordinal: &mut import_ordinal, weak_choice: NameSet::default() };
-    for position in 0..exports.len() {
-        let index = order.as_ref().map_or(position, |order| order[position]);
-        let exports = &exports[index];
+    let mut offer = |index: usize, exports: &[Vec<u8>]| {
         let weak = &weak_exports[index];
         for name in exports {
             let id = names.intern_unchecked(name);
             let is_weak = !weak.is_empty() && weak.contains(name.as_slice());
             provide::offer(&mut found, id, DylibOrdinal::from_load_command_index_unchecked(index), is_weak);
+        }
+    };
+    for place in 0..exports.len() {
+        let index = order.get(place).copied().unwrap_or(place);
+        offer(index, &exports[index]);
+        // The file of this library has these names for another one.
+        for edge in previous.iter().filter(|edge| edge.parent == index) {
+            offer(edge.provider, &edge.symbols);
         }
     }
     let loader = DylibOrdinal::from_raw(i64::from(bald_macho_types::BIND_SPECIAL_DYLIB_MAIN_EXECUTABLE));
@@ -165,8 +172,6 @@ struct Combined {
     uses: Vec<DylibUse>,
     /// The place in `dylibs` of each input. Only if somebody asks for it.
     canonical: Option<Vec<usize>>,
-    /// What decides which library is searched first, if it isn't their order.
-    ranks: Option<Vec<(usize, bool)>>,
 }
 
 /// Distinct paths, or one path given twice, can name the same installed
@@ -190,30 +195,21 @@ fn combine(mut dylibs: Vec<MachoDylib>, input_uses: &[DylibUse], previous: bool)
     }
     let mut uses = Vec::with_capacity(dylibs.len());
     let mut seen = FxHashMap::default();
-    // Ordinary explicit-only links need no precedence table or sorting.
-    let mut ranks = implicit.then(|| Vec::with_capacity(dylibs.len()));
     let mut canonical = (previous || (implicit && weak)).then(|| Vec::with_capacity(dylibs.len()));
     let mut index = 0;
     while index < dylibs.len() {
         let input_use = input_uses.get(index).copied().unwrap_or_default();
-        let rank = (input_use.reexport_parent.unwrap_or(index), input_use.reexport_parent.is_some());
         let into = match seen.entry(dylibs[index].install_name.clone()) {
             std::collections::hash_map::Entry::Vacant(slot) => {
                 let into = uses.len();
                 slot.insert(into);
                 uses.push(input_use);
-                if let Some(ranks) = &mut ranks {
-                    ranks.push(rank);
-                }
                 dylibs.swap(into, index);
                 into
             }
             std::collections::hash_map::Entry::Occupied(slot) => {
                 let into = *slot.get();
                 join(&mut uses[into], input_use);
-                if let Some(ranks) = &mut ranks {
-                    ranks[into] = ranks[into].min(rank);
-                }
                 let duplicate = std::mem::take(&mut dylibs[index]);
                 bald_macho_dylib_merge::merge(&mut dylibs[into], duplicate);
                 into
@@ -225,7 +221,7 @@ fn combine(mut dylibs: Vec<MachoDylib>, input_uses: &[DylibUse], previous: bool)
         index += 1;
     }
     dylibs.truncate(uses.len());
-    Combined { dylibs, uses, canonical, ranks }
+    Combined { dylibs, uses, canonical }
 }
 
 /// A weak library also weakens what only it passes on. This runs after
@@ -237,8 +233,7 @@ fn spread_weak(uses: &mut [DylibUse], input_uses: &[DylibUse], canonical: &[usiz
     let mut edges: Vec<(usize, usize)> = Vec::new();
     // Only a library the weak one linked implicitly inherits its
     // weakness: one the command line links in its own right keeps the
-    // strength asked for, wherever it appears (an explicit input after
-    // its re-exporter also has a `reexport_parent`, for lookup order).
+    // strength asked for, wherever it appears.
     let mut index = 0;
     while index < input_uses.len() && index < canonical.len() {
         let input_use = input_uses[index];

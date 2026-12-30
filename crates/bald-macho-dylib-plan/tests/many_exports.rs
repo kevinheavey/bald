@@ -47,8 +47,13 @@ fn thread_local_exports_are_exports() {
             thread_local_exports: listed,
             ..Default::default()
         };
-        let plan =
-            plan_with_previous(vec![library], &[DylibUse::default()], (&[], &[], &[]), &mut NameTable::default(), &[]);
+        let plan = plan_with_previous(
+            vec![library],
+            &[DylibUse::default()],
+            (&[], &[], &[]),
+            &mut NameTable::default(),
+            (&[], &[]),
+        );
         assert_eq!(plan.dylibs[0].thread_local_exports, names("_t", 1..count));
     }
 }

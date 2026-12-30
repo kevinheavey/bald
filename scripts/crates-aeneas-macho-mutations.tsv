@@ -151,6 +151,15 @@ FoldPlace	macho-section-merge	src/lib.rs	placements.get(representative)	placemen
 WithinPlace	macho-section-merge	src/lib.rs	offset: place.offset + within, ..place	offset: place.offset + within / 2, ..place	some [some (0, 0), some (0, 8), some (1, 0), some (0, 12), some (2, 0), some (0, 4)]	some [some (0, 0), some (0, 8), some (1, 0), some (0, 12), some (2, 0), some (0, 2)]	MachoFolded	within_is
 StackBehind	macho-layout	src/lib.rs	end = addr.checked_add(section.extent.allocated()).ok_or(Misfit::End)?;	end = end.checked_add(section.extent.allocated()).ok_or(Misfit::End)?;	some ([4097, 4112, 4116], 4123, 4115)	some ([4097, 4112, 4106], 4112, 4105)	MachoStack	stack_is
 StackFilled	macho-layout	src/lib.rs	if !section.zerofill {	if section.zerofill {	some ([4097, 4112, 4116], 4123, 4115)	some ([4097, 4112, 4116], 4123, 4123)	MachoStack	stack_is
+PlaceNext	macho-layout	src/lib.rs	base.checked_add(size)	base.checked_add(header)	some (96, [(65632, 128, 45), (65760, 32, 17)])	some (96, [(65600, 128, 45), (65728, 32, 17)])	MachoPlaced	place_is
+SpanNext	macho-layout	src/lib.rs	let first = align(end)?;	let first = align(start)?;	some (96, [(65632, 128, 45), (65760, 32, 17)])	some (96, [(65632, 128, 45), (65632, 32, 17)])	MachoSpans	place_data_is
+SpanSize	macho-layout	src/lib.rs	align(end - first)?	align(filled - first)?	some (96, [(65632, 128, 45), (65760, 32, 17)])	some (96, [(65632, 64, 45), (65760, 32, 17)])	MachoSpans	place_data_is
+OrderAll	macho-layout	src/lib.rs	(0..out_secs.len())	(1..out_secs.len())	some ([1], [[2, 4, 3, 0], [5]])	some ([1], [[2, 4, 3], [5]])	MachoSorted	order_is
+GroupOnce	macho-layout	src/lib.rs	if name != "__TEXT" && !names.contains(name)	if name != "__TEXT"	some ([1], [[2, 4, 3, 0], [5]])	some ([1], [[2, 4, 3, 0], [2, 4, 3, 0], [2, 4, 3, 0], [2, 4, 3, 0], [5]])	MachoGroups	groups_is
+GroupOwn	macho-layout	src/lib.rs	out_secs[i.index()].segname == name	out_secs[i.index()].segname != name	some ([1], [[2, 4, 3, 0], [5]])	some ([2, 4, 3, 0, 5], [[1, 5], [1, 2, 4, 3, 0]])	MachoGroups	groups_is
+AdjustAlign	macho-layout	src/lib.rs	section.align_pow2.max(asked)	asked	some [1, 2, 4, 3, 3, 0]	some [0, 0, 3, 0, 0, 0]	MachoGrown	adjust_is
+ThreadAlign	macho-layout	src/lib.rs	align = align.max(section.align_pow2);	align = section.align_pow2;	some [1, 2, 4, 3, 3, 0]	some [1, 2, 4, 0, 0, 0]	MachoGrown	align_is
+ReserveAlign	macho-layout	src/lib.rs	section.align_pow2 = section.align_pow2.max(selectors);	section.align_pow2 = selectors;	some [1, 2, 4, 3, 3, 0]	some [1, 2, 3, 3, 3, 0]	MachoGrown	reserve_is
 X101	macho-linkedit	src/lib.rs	let strtab = tail.max(strings_at).checked_next_multiple_of(8).ok_or("string-table")?;	let strtab = tail.max(strings_at);	some 16	some 9	MachoLinkeditPlace	place_exact
 X113	macho-commands	src/lib.rs	section.extent.visible()	section.extent.allocated()	some 7	some 10	MachoSegmentCommand	row_exact
 RpathSize	macho-commands	macho-core:src/lib.rs	checked_next_multiple_of(8)	checked_next_multiple_of(4)	some 24	some 20	MachoRpath	size_exact
@@ -195,6 +204,9 @@ LeaveUses	macho-dylib-plan	src/lib.rs	keep(uses, dropped);	keep(uses, &[true]);	
 SpreadLast	macho-dylib-plan	src/lib.rs	while index < input_uses.len() && index < canonical.len() {	while index + 1 < input_uses.len() && index < canonical.len() {	some [true, true]	some [true, false]	MachoDylibSpread	spread_is
 HomeUsed	macho-dylib-plan	src/lib.rs	ordinal.raw() == edge.provider as i64 + 1)	ordinal.raw() == edge.provider as i64)	some [true, false, false]	some [false, false, false]	MachoDylibHomes	provides_is
 HomeParent	macho-dylib-plan	src/lib.rs	uses[edge.parent].autolinked = true;	uses[edge.provider].autolinked = true;	some [true, false, false]	some [false, false, true]	MachoDylibHomes	fulfil_is
+SearchNew	macho-dylib-plan	src/search.rs	if self.seen.insert(name) {	if !self.seen.insert(name) {	some [6, 3, 2, 4]	some []	MachoSearchOrder	order_is
+SearchSort	macho-dylib-plan	src/search.rs	level.sort_unstable();	order.sort_unstable();	some [6, 3, 2, 4]	some [2, 3, 4, 6]	MachoSearchOrder	order_is
+SearchTurn	macho-dylib-plan	src/search.rs	left[library] = false;	left[library] = true;	some [0, 3, 1, 2]	some [0, 3, 1, 1, 0, 1, 2, 3]	MachoSearchOrder	all_is
 MachoBranchWord	macho-reloc	macho-reloc-field:src/arm64.rs	patch_field(old, 0, 26, (value >> 2) as u32)	patch_field(old, 0, 26, (value >> 1) as u32)	some 2483027970	some 2483027972	MachoRelocWords	branch_is
 MachoPageDistance	macho-reloc	macho-reloc-field:src/arm64.rs	distance(target & !0xfff, place & !0xfff) >> 12	distance(target, place) >> 12	some 2952790016	some 2415919104	MachoRelocWords	page_is
 MachoLoadUnits	macho-reloc	macho-reloc-field:src/arm64.rs	patch_field(old, 10, 12, value >> scale)	patch_field(old, 10, 12, value)	some 4181723136	some 4181737472	MachoRelocWords	low_is
@@ -398,7 +410,7 @@ LiveLater	macho-live-definitions	src/lib.rs	{ LATER } else { 0 }	{ 0 } else { LA
 LiveDefines	macho-live-definitions	src/lib.rs	!= N_SECT | N_EXT	== N_SECT | N_EXT	some [(11, 1, 0, 1), (13, 9223372036854775811, 0, 1)]	some [(10, 0, 0, 0), (12, 2, 0, 0)]	MachoLiveNamed	offer_exact
 LiveBetter	macho-live-definitions	src/lib.rs	was && !weak	was || !weak	[some true, some true, some false, some false, some true, some false]	[some true, some true, some true, some false, some true, some true]	MachoLiveNamed	better_exact
 LivePlace	macho-live-definitions	src/lib.rs	position & !LATER	position	some (some ((0, 1), true))	none	MachoLiveNamed	target_exact
-LivePins	macho-live-roots	src/lib.rs	!= 0 || (symbol.is_ext() && symbol.n_desc & REFERENCED_DYNAMICALLY	!= 0 && (symbol.is_ext() && symbol.n_desc & REFERENCED_DYNAMICALLY	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 3), (0, 2)], [5], true)	some ([(5, 7), (0, 4), (0, 2)], [5], true)	MachoLiveRooted	roots_exact
+LivePins	macho-live-roots	src/lib.rs	N_NO_DEAD_STRIP | REFERENCED_DYNAMICALLY	N_NO_DEAD_STRIP & REFERENCED_DYNAMICALLY	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 3), (0, 2)], [5], true)	some ([(5, 7), (0, 4), (0, 2)], [5], true)	MachoLiveRooted	roots_exact
 LiveShown	macho-live-roots	src/lib.rs	names.auto_hidden || !(	names.auto_hidden || (	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 3), (0, 2)], [5], true)	some ([(0, 0), (5, 8), (0, 3), (0, 2)], [5], true)	MachoLiveRooted	roots_exact
 LiveReplaced	macho-live-roots	src/lib.rs	note(losing)	note(!losing)	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 3), (0, 2)], [5], true)	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 1), (0, 3), (0, 1), (0, 2)], [5], true)	MachoLiveRooted	roots_exact
 LiveLabel	macho-live-roots	src/lib.rs	symbol.is_ext() || !(names.label)(index)	symbol.is_ext() && !(names.label)(index)	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 3), (0, 2)], [5], true)	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 2)], [5], true)	MachoLiveRooted	roots_exact

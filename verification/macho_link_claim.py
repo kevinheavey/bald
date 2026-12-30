@@ -168,8 +168,8 @@ def command(work, seed):
     return before, link
 
 
-def verdict(image, args, cwd):
-    r = run(CLAIM, image, *args, cwd=cwd)
+def verdict(image, args, cwd, linker="bald"):
+    r = run(CLAIM, *(["--lld"] if linker != "bald" else []), image, *args, cwd=cwd)
     return "right" if r.stdout.strip() == "right" else f"wrong: {r.stdout.strip()}"
 
 
@@ -185,7 +185,7 @@ def one(item):
         out = work / name
         out.mkdir()
         made = run(linker, *args, "-o", f"{name}/out", cwd=work)
-        results[name] = verdict(f"{name}/out", [*args, "-o", f"{name}/out"], work) if made.returncode == 0 else "refused"
+        results[name] = verdict(f"{name}/out", [*args, "-o", f"{name}/out"], work, name) if made.returncode == 0 else "refused"
         if results[name] == "refused":
             results[name + " says"] = made.stdout[:300]
     says = results["lld"] + results.get("lld says", "")
@@ -406,6 +406,33 @@ def numbers(work):
                 ERRORS.append(f"{name}, {made[11:]} as {args[11:]}: {found}")
 
 
+def uncut(work):
+    """An object that doesn't promise that its sections may be cut stays whole, apart from what Apple's linkers cut into parts anyway."""
+    where = work / "uncut"
+    where.mkdir()
+    text = ".text\n.globl _main\n_main: .byte 0xc3\n.section {}\n.p2align 3\n_part: .quad _held\n{}"
+    promise, pin = ".subsections_via_symbols\n", ".desc _part, 16\n"
+    lists = [f"__DATA,__objc_{name},regular" for name in ("classrefs", "catlist", "nlcatlist", "classlist", "nlclslist")]
+    table, swap = "__DATA,__table,regular", "__DATA,__swap,interposing"
+    for section, more, wanted in [(table, "", "is missing"), (swap, "", "is missing"), *((s, "", "^right") for s in lists), *((s, pin, "is missing") for s in (table, swap, lists[0]))]:
+        # `cut` is `asks`, but for the promise or the mark.
+        for name, source in (("asks", text.format(section, more) + (promise if more else "")), ("cut", text.format(section, "") + promise),
+                             ("held", f".data\n.globl _held\n.private_extern _held\n_held: .quad 5\n{promise}")):
+            (where / f"{name}.s").write_text(source)
+            must("clang", "--target=x86_64-apple-macos13.0", "-c", f"{name}.s", cwd=where)
+        base = ["-arch", "x86_64", "-platform_version", "macos", "13.0", "13.0", "-syslibroot", SDK, "-lSystem", "-dead_strip", "-o", "out"]
+        for name, linker in (("bald", BALD), ("lean", LINKERS["lean"])):
+            must(linker, *base, "held.o", "asks.o", cwd=where)
+            if (found := verdict("out", [*base, "held.o", "asks.o"], where)) != "right":
+                ERRORS.append(f"{name}, uncut {section} {more}: {found}")
+            # A linker may keep what the claim doesn't ask for.
+            if (found := verdict("out", [*base, "held.o", "cut.o"], where)) != "right":
+                ERRORS.append(f"{name}, uncut {section} {more}, with more than needed: {found}")
+            must(linker, *base, "held.o", "cut.o", cwd=where)
+            if not re.search(wanted, found := verdict("out", [*base, "held.o", "asks.o"], where)):
+                ERRORS.append(f"{name}, uncut {section} {more} without its part: expected {wanted}, got {found}")
+
+
 def providers(work):
     """A library's strong definition comes before another library's weak one, whatever their order. Only a strong one hides an archive member."""
     where = work / "providers"
@@ -431,6 +458,46 @@ def providers(work):
             other = [*base, "main.o", *([w] if provider != "@rpath/weak" else [s]), "-lSystem", "-o", "out"]
             if verdict("out", other, where) == "right":
                 ERRORS.append(f"{name}, {order}: also right for {other}")
+
+
+def search(work):
+    """Bald searches public libraries that others only pass on after the whole command line, as Apple's linkers do, and LLD does not."""
+    where = work / "search"
+    where.mkdir()
+    base = ["-arch", "arm64", "-platform_version", "macos", "13.0", "13.0", "-syslibroot", SDK, "-L."]
+    for name, text in {"own": ".globl _f\n_f: ret", "main": ".globl _main\n_main: bl _f\nret"}.items():
+        (where / f"{name}.s").write_text(text + "\n.subsections_via_symbols\n")
+        must("clang", "--target=arm64-apple-macos13.0", "-c", f"{name}.s", cwd=where)
+    must("llvm-ar", "--format=darwin", "rcs", "libL.a", "own.o", cwd=where)
+    # Which library passes on which, who has the name, the command, where Bald and LLD get it from, and what the object asks for. P is private, and
+    # L an archive.
+    for number, (passes, has, line, bald, lld, *asked) in enumerate((
+        ({"A": "X"}, "X", "AL", None, "X"), ({"A": "X"}, "X", "LA", None, None), ({"A": "X"}, "X", "A", "X", "X"),
+        ({"A": "P"}, "P", "AL", "A", "A"), ({"A": "X"}, "XB", "AB", "B", "X"), ({"A": "X"}, "XY", "AYX", "Y", "X"),
+        ({"A": "X"}, "X", "ALX", None, "X"), ({"A": "X"}, "X", "AXL", "X", "X"),
+        ({"A": "Y", "B": "X"}, "XY", "BA", "Y", "X"), ({"A": "WY", "W": "X"}, "XY", "A", "Y", "X"),
+        ({"A": "YX"}, "XY", "A", "X", "X"), ({"A": "P", "P": "X"}, "X", "AL", None, "X"),
+        ({"A": "X"}, "XB", "A", "X", "X", "B"), ({"A": "X"}, "XB", "A", "B", "X", "XB"), ({"A": "X"}, "XY", "", "Y", "X", "AY"), ({}, "AB", "", "A", "A", "BA"),
+        ({"A": "X"}, "X", "A", "X", "X", "L"), ({"A": "X"}, "X", "", None, "X", "AL"), ({}, "Z", "", None, None, "ZL"), ({}, "A", "", "A", "A", "LA"))):
+        case = where / str(number)
+        case.mkdir()
+        targets = "[ arm64-macos, x86_64-macos ]"
+        path = lambda n: f"/usr/lib/system/lib{n}.dylib" if n == "P" else f"/usr/lib/lib{n}.dylib"
+        for n in "ABPWXYZ":
+            listed = ", ".join(f"'{path(o)}'" for o in passes.get(n, ""))
+            (case / f"lib{n}.tbd").write_text(stub(path(n), [f"_{n}"] + ["_f"] * (n in has),
+                                                   f"reexported-libraries:\n  - targets: {targets}\n    libraries: [ {listed} ]\n" * (n in passes)))
+        (case / "main.s").write_text((where / "main.s").read_text() + "".join(f'.linker_option "-l{n}"\n' for n in "".join(asked)))
+        must("clang", "--target=arm64-apple-macos13.0", "-c", "main.s", cwd=case)
+        args = [*base, f"-L{case}", case / "main.o", *(f"-l{n}" for n in line), "-lSystem", "-o", "out"]
+        for name, linker in LINKERS.items():
+            must(linker, *args, cwd=where)
+            symbol = next(line for line in must("llvm-nm", "-m", "out", cwd=where).splitlines() if " _f" in line)
+            right = bald if name == "bald" else lld
+            if (found := verdict("out", args, where, name)) != "right" or ("(from " in symbol) != (right is not None) or f"(from lib{right})" not in symbol and right:
+                ERRORS.append(f"{name}, {passes} {line} {asked}: {symbol}, {found}")
+            if ((found := verdict("out", args, where, "lld" if name == "bald" else "bald")) == "right") != (bald == lld):
+                ERRORS.append(f"{name}, {passes} {line} {asked} in the other order: {found}")
 
 
 def simulator(work):
@@ -550,7 +617,9 @@ def main():
         tentative(Path(directory))
         aliases(Path(directory))
         numbers(Path(directory))
+        uncut(Path(directory))
         providers(Path(directory))
+        search(Path(directory))
         simulator(Path(directory))
         libraries(Path(directory))
         zeros(Path(directory))

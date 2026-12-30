@@ -27,6 +27,9 @@ RankNone	pe-section-order	src/import_role.rs	1 + sorted.partition_point	sorted.p
 RankApart	pe-section-order	src/import_role.rs	before * 3 +	before * 2 +	[1, 8, 7, 5]	[1, 6, 5, 4]	PeImportRole	ranks_ok
 MoveUp	pe-placements	src/lib.rs	placement.off >= from {	placement.off > from {	some [3, 12, 4]	some [3, 4, 4]	PeMoves	shift_ok
 MoveOver	pe-placements	src/lib.rs	!placement.dropped() && placement.out == from {	!placement.dropped() && placement.out != from {	some [(1, 3), (0, 9)]	some [(0, 11), (2, 1)]	PeMoves	join_ok
+KeptOnly	pe-placements	src/lib.rs	.filter(|(_, placement)| !placement.dropped())	.filter(|(_, placement)| placement.dropped())	some [(1, 5), (65, 7)]	some [(3, 6)]	KeptSections	kept_gives
+KeptBlock	pe-placements	src/lib.rs	at * 64 + own.trailing_zeros()	at * 32 + own.trailing_zeros()	some [(1, 5), (65, 7)]	some [(1, 5), (33, 7)]	KeptSections	kept_gives
+KeptBits	pe-placements	src/lib.rs	let first = Some(own).filter	let first = Some(own & own.wrapping_sub(1)).filter	some [(1, 5), (65, 7)]	some [(3, 5)]	KeptSections	kept_gives
 AppendRoom	pe-write-plan	src/lib.rs	self.size = offset.checked_add(size)?;	self.size = offset.checked_add(size / 2)?;	some (some 16, 18, 16, some 3)	some (some 16, 17, 16, some 3)	PeAppend	append_ok
 InsertRoom	pe-write-plan	src/lib.rs	checked_align_up_pow2(end - from, self.align)?;	checked_align_up_pow2(end - offset, self.align)?;	some (some (8, 16), 36, 8)	some (some (8, 8), 28, 8)	PeAppend	insert_ok
 ChunkPack	pe-directory-merge	src/lib.rs	end = chunk.new.checked_add(chunk.size)?;	end = chunk.old.checked_add(chunk.size)?;	some (some (18, 9), [8, 16])	some (some (10, 1), [8, 8])	PePack	pack_ok
@@ -132,6 +135,11 @@ StepMemo	pe-image-relocations	src/relocations.rs	memo.insert((reloc.symbol.get()
 FieldApplied	pe-image-relocations	src/relocations.rs	reloc, rva: site_rva }	reloc, rva: self.job.rva }	some [8192]	some [0]	FieldSteps	section_did
 HomeTemplate	pe-image-relocations	pe-relocation-routing:src/lib.rs	is_some_and(|offset| offset < tls.size)	is_some_and(|offset| offset > tls.size)	some (some 8, some 1)	some (some 2056, some 1)	FieldHome	section_home
 HomeNumber	pe-image-relocations	pe-relocation-routing:src/lib.rs	(number != 0).then_some(number)	(number == 0).then_some(number)	some (some 8, some 1)	some (some 8, none)	FieldHome	section_home
+PlaceFile	pe-image-relocations	src/relocations.rs	output_section.file_off.checked_add(placement.off)	output_section.file_off.checked_add(output_section.file_off)	some (some (528, 532, 4112))	some (some (1024, 1028, 4112))	FieldPlace	job_placed
+PlaceMemory	pe-image-relocations	src/relocations.rs	output_section.rva.checked_add(placement.off)	output_section.rva.checked_add(output_section.file_off)	some (some (528, 532, 4112))	some (some (528, 532, 4608))	FieldPlace	job_placed
+PlaceEnd	pe-image-relocations	src/relocations.rs	if file_end > file_len {	if file_start > file_len {	(some (some (528, 532, 4112)), none)	(some (some (528, 532, 4112)), some (some (528, 532, 4112)))	FieldPlace	job_placed
+JobsGiven	pe-image-relocations	src/relocations.rs	each(job)?;	let _ = job;	some false	some true	SectionLoop	jobs_visited
+ListsInOrder	pe-image-relocations	src/relocations.rs	base_relocations.push(result.base_relocations);	base_relocations.insert(0, result.base_relocations);	some [4096, 8192]	some [8192, 4096]	SectionLoop	lists_joined
 ExtendedClear	pe-write-types	src/characteristics.rs	self.0 &= !(flag as u32);	self.0 ^= flag as u32;	some 128	some 132	ExtendedBits	set_exact
 ExtendedBase	pe-write-types	src/characteristics.rs	self.0 | u32::from(cet_compat)	self.0 | u32::from(!cet_compat)	some 130	some 131	ExtendedBits	encoded_exact
 ExtendedPadding	pe-write-types	src/characteristics.rs	bytes >= 6	bytes >= 5	some [false, true]	some [true, true]	ExtendedBits	padding_exact
@@ -187,6 +195,12 @@ HeaderStored	pe-write-headers	src/lib.rs	put32(file, sh + 20, encoded.file_offse
 HeaderPlace	pe-write-headers	src/lib.rs	stub.len().next_multiple_of(8)	stub.len().next_multiple_of(16)	some [72, 17744]	some [80, 0]	HeaderEncode	offset_run
 FlagsSize	pe-write-headers	src/lib.rs	size as usize >= offset + 2	size as usize >= offset	some (true, [])	some (false, [(55, 1), (56, 2)])	LoadFlags	flags_exact
 FlagsPlace	pe-write-headers	src/lib.rs	if pe32 { 0x36 } else { 0x4e }	if pe32 { 0x36 } else { 0x4c }	some (false, [(79, 1), (80, 2)])	some (false, [(77, 1), (78, 2)])	LoadFlags	flags_exact
+TrapCode	pe-write-image	src/lib.rs	section.chars & IMAGE_SCN_CNT_CODE == 0 || prepared.arm64ec	prepared.arm64ec	some [4, 5, 6, 7]	some [0, 1, 2, 3, 4, 5, 6, 7]	TrapFill	trapped
+TrapWidth	pe-write-image	src/lib.rs	section.file_off, width, "code section")	section.file_off, width + 1, "code section")	some [4, 5, 6, 7]	some [4, 5, 6, 7, 8]	TrapFill	trapped
+ListStart	pe-write-image	src/lib.rs	section.file_off + start, width, "constructor-list sentinel"	section.file_off, width, "constructor-list sentinel"	some [1, 1, 255, 255, 255, 255, 255, 255, 255, 255, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1]	some [255, 255, 255, 255, 255, 255, 255, 255, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1]	SentinelFill	pointers
+ListEnd	pe-write-image	src/lib.rs	section.file_off + used - width as u64, width	section.file_off + used, width	some [1, 1, 255, 255, 255, 255, 255, 255, 255, 255, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1]	some [1, 1, 255, 255, 255, 255, 255, 255, 255, 255, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]	SentinelFill	pointers
+DebugWord	pe-write-image	src/lib.rs	section.file_off + cet, 4,	section.file_off + cet + 4, 4,	some (some 6, some 47)	some (some 6, some 51)	DebugFill	directory
+DebugRecord	pe-write-image	src/lib.rs	record + 24..record + 24 + path.len()	record + 28..record + 28 + path.len()	some (some 6, some 63)	some (some 6, some 66)	DebugFill	directory
 IndexStale	codeview-reindex	src/lib.rs	scratch[..words].fill(0);	scratch[..words / 2].fill(0);	some true	some false	IndexCheck	check_exact
 IndexRange	codeview-reindex	src/lib.rs	if at >= count {	if at > count {	some false	some true	IndexCheck	check_exact
 IndexWord	codeview-reindex	src/lib.rs	1u32 << (at % 32)	1u32 << (at % 31)	some true	some false	IndexCheck	check_exact
@@ -284,11 +298,11 @@ MergeManifest	pe-resource-values	src/merge.rs	(rules.gnu || rules.mingw) && piec
 MergeString	pe-resource-values	src/strings.rs	first != second	first.len() != second.len()	some (1, 1)	some (1, 0)	ResourceStrings	merge_joins
 ObjectType	pe-resource-values	src/object.rs	0x14c => 7,	0x14c => 3,	some [1, 7]	some [1, 3]	ResourceObject	wrap_writes
 ObjectPlaces	pe-resource-values	src/object.rs	word(&mut out, u32::try_from(reloc_table).ok()?);	word(&mut out, u32::try_from(symbols).ok()?);	some [62, 72]	some [72, 72]	ResourceObject	wrap_writes
-MergeGather	pe-resource-values	src/merge.rs	for index in 0..count(input) {	for index in 1..count(input) {	some [(0, 0), (0, 1), (1, 0)]	some [(0, 1)]	ResourceGather	gathers
 RowsNamed	pe-resources-read	src/tree.rs	0..usize::from(named) + usize::from(ids)	0..usize::from(named) * usize::from(ids)	some [[5, 1033, 96, 2, 1252, 72]]	some []	ResourceRows	rows_run
 RowsSize	pe-resources-read	src/tree.rs	size: u32_at(tree, leaf + 4)	size: u32_at(tree, leaf + 8)	some [[5, 1033, 96, 2, 1252, 72]]	some [[5, 1033, 96, 1252, 1252, 72]]	ResourceRows	rows_run
 TakeAddend	pe-resources-read	src/tree.rs	let start = (value as usize).checked_add(addend as usize)?;	let start = value as usize;	some [13, 14]	some [12, 13]	ResourceTake	data_right
-TakeEntry	pe-resources-read	src/tree.rs	let (number, value) = symbol(row.leaf)?;	let (number, value) = symbol(index)?;	some [[6]]	some [[3]]	ResourceTake	datas_taken
+JoinLanguage	pe-resources	src/resources/coff.rs	language: resource.language,	language: resource.codepage,	some [0, 7, 0, 8, 1, 9]	some [0, 228, 0, 228, 1, 228]	ResourceJoin	pieces_run
+JoinObjects	pe-resources	src/resources/coff.rs	sources.extend(precompiled);	let _objects = precompiled;	some [0, 7, 0, 8, 1, 9]	some [0, 7, 0, 8]	ResourceJoin	joined
 PeVisitGives	pe-section-gc	src/walk.rs	worker.spawn(std::mem::replace(&mut stack, rest));	worker.spawn(Vec::new()); stack = rest;	some (25, [16])	some (25, [0])	PeWalkVisit	visit_exact
 PeWalkReached	pe-section-gc	src/walk.rs	if kept {	if !kept {	some [(0, 1), (1, 5), (1, 6), (1, 7), (2, 9), (0, 3), (0, 4)]	some [(1, 5), (1, 6), (0, 2), (2, 9), (0, 3), (0, 4)]	PeWalkStep	follow_exact
 PeWalkNamed	pe-section-gc	src/walk.rs	if external || symbol.section_number <= 0 {	if external {	some [(false, 1), (false, 2), (true, 9)]	none	PeWalkStep	follow_exact
@@ -382,6 +396,8 @@ DefaultSingle	pe-weak	src/lib.rs	&& !several	&& *several	[[97]]	[[98]]	PeWeakAll
 DefaultChoice	pe-weak	src/lib.rs	&& !code.contains_key(alias.name)	&& code.contains_key(alias.name)	[[], [[97]]]	[[[97]], [[97]]]	PeWeakAll	choice_is
 DefaultOwn	pe-weak	src/lib.rs	&& local_position == usize::MAX	&& local_position != usize::MAX	[1, 0]	[0, 0]	PeWeakKept	insert_keeps
 DefaultRead	pe-weak	src/lib.rs	fallback: object.symbol_name(&fallback)	fallback: object.symbol_name(&object.symbols.at(index))	[48, 49]	[48, 48]	PeWeakRead	at_ok
+PeLedKey	pe-comdat	src/lib.rs	(Key::section(sidx), selection)	(Key::symbol(sidx), selection)	some [false, true, false]	some [false, false, false]	PeLed	unled_follows
+PeLedTable	pe-comdat	src/lib.rs	vec![(u32::MAX, false); o.sections.len()]	vec![(u32::MAX, true); o.sections.len()]	some [false, true, false]	some [false, false, false]	PeLed	table_exact
 PeRoleParent	pe-section-gc	pe-comdat:src/lib.rs	from_usize_unchecked(parent - 1) }	from_usize_unchecked(parent) }	some [100, 1, 4, 100, 0, 7, 100]	some [100, 1, 5, 100, 0, 7, 100]	PeWalkRoles	defined_exact
 PeRoleFirst	pe-section-gc	pe-comdat:src/lib.rs	for section in (0..sections).rev() {	for section in 0..sections {	some [100, 1, 4, 100, 0, 7, 100]	some [100, 4, 4, 100, 0, 7, 100]	PeWalkRoles	texts_exact
 PeRoleDefined	pe-section-gc	pe-comdat:src/lib.rs	Some(_) => false,	Some(_) => true,	some [100, 1, 4, 100, 0, 7, 100]	some [100, 1, 1, 100, 0, 7, 100]	PeWalkRoles	settle_exact

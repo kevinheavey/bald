@@ -1,0 +1,377 @@
+{
+  "app-admin/btrfs-assistant-3.0.0": {
+    "license": "GPL-3",
+    "ebuild_ranges": "1-2 12-12 24-27",
+    "use": [
+      "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "abi_x86_64 amd64 elibc_glibc kernel_linux test"
+    ],
+    "archives": [
+      {
+        "file": "distfiles/4d/btrfs-assistant-3.0.0.tar.bz2",
+        "size": 158421,
+        "sha256": "f6470ca33396b23e5eaea5ebfbf6b72afcf957be629a977ce9a394718fc9d02f",
+        "root": "btrfs-assistant-3.0.0",
+        "members_sha256": "baf54f5850e1c1ec80b7b66b1f7bc3679f8c4b92db2e8c11898c65b004e1a3bc",
+        "ranges": {
+          "all": "LICENSE changelog",
+          "1-13": "src/btrfs-assistant.metainfo.xml",
+          "3-3 20-21": "CMakeLists.txt",
+          "10-13 35-35 37-45 53-61": "src/CMakeLists.txt"
+        },
+        "source_only": [
+          "CMakeLists.txt",
+          "src/CMakeLists.txt"
+        ]
+      }
+    ],
+    "eclasses": {
+      "cmake": "1-2 8-12",
+      "xdg": "1-2 7-8",
+      "optfeature": "1-2"
+    },
+    "additional_texts": [
+      "CC0-1.0",
+      "GPL-2"
+    ],
+    "exceptions": [
+      "The ebuild says GPL-3. The GPLv3 application instructions in LICENSE name BTRFS Assistant and credit Garuda Linux / Applications (2021), with later-version wording. The AppStream project tag says GPL-3.0-or-later. CC0-1.0 is the metadata tag. The changelog credits contributors and translators but does not establish individual grants for the unmarked C++ files.",
+      "Check ownership of all 13 SVGs in icons/icons.qrc, the five UI forms and four TS catalogs. The main SVG carries an upstream home-directory export path. Scan resource objects as well as the source before distribution."
+    ],
+    "obligations": [
+      "Preserve the two-binary 3.0.0 sources and notices, including the static common and core inputs, interfaces, Qt moc, uic, rcc and translation inputs, build scripts and installation files. Verify changes, dates, GPLv3 corresponding source and any applicable installation information.",
+      "Both the rootless GUI and the privileged helper include CLI sources. Trace their links and any test links separately. Check the Qt 6 and libbtrfsutil owners. CMake's test and fuzz options default off even though the source index includes a test variant.",
+      "Reconcile the 3.0.0 changelog with both CMake version definitions of 1.5. The ebuild's -Werror substitution has no literal match in the pinned src/CMakeLists.txt. Check the prepared tree."
+    ]
+  },
+  "dev-cpp/atkmm-2.36.3": {
+    "license": "LGPL-2.1+",
+    "ebuild_ranges": "1-2 12-12 33-38",
+    "use": [
+      "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "abi_x86_64 amd64 elibc_glibc kernel_linux test"
+    ],
+    "archives": [
+      {
+        "file": "distfiles/a6/atkmm-2.36.3.tar.xz",
+        "size": 797504,
+        "sha256": "6ec264eaa0c4de0adb7202c600170bde9a7fbe4d466bfbe940eaf7faaa6c5974",
+        "root": "atkmm-2.36.3",
+        "members_sha256": "9b593a75fd5328ecae8c2c99bb34a99645b490ac4c9188eef3552cec0aa43b74",
+        "ranges": {
+          "all": "COPYING COPYING.tools untracked/README",
+          "1-19 233-237": "NEWS",
+          "1-5": "meson.build",
+          "1-16": "Makefile.am atk/atkmm/Makefile.am atk/src/Makefile.am codegen/Makefile.am configure.ac doc/Makefile.am",
+          "4-21": "untracked/doc/tagfile-to-devhelp2.xsl",
+          "1-24": "untracked/doc/reference/html/dynsections.js untracked/doc/reference/html/menu.js untracked/doc/reference/html/menudata.js",
+          "B0-88 B89501-89853 B129366-129532 B131806-132054 B150974-151174 B152265-152433": "untracked/doc/reference/html/jquery.js",
+          "9-9": "untracked/build_scripts/check-dllexport-usage.py",
+          "52-52 55-55": "MSVC_NMake/atkmm/atkmm.rc.in",
+          "17-21 423-430 1363-1369": "ChangeLog",
+          "1-2 9-10": "meson_options.txt"
+        },
+        "source_only": [
+          "untracked/doc/",
+          "MSVC_NMake/",
+          "untracked/build_scripts/",
+          "doc/",
+          "meson_options.txt"
+        ]
+      }
+    ],
+    "eclasses": {
+      "gnome.org": "1-2 7-9",
+      "meson-multilib": "1-2 7-9",
+      "python-any-r1": "1-2 7-9"
+    },
+    "additional_texts": [
+      "GPL-2",
+      "MIT"
+    ],
+    "exceptions": [
+      "Library headers and Meson specify LGPL 2.1 or later. Keep the gtkmm, Gtk--, atkmm and Openismus credits. NEWS records removal of AUTHORS. COPYING.tools is GPLv2. ChangeLog describes the historical MSVC gendef tool separately from the library and credits modified Meson files from pangomm.",
+      "Both indexed configurations omit gtk-doc. Check the shipped documentation separately, including the GPLv2+ XSL and the Doxygen inline MIT markers and all six bundled jquery.js notices (including Touch Punch's MIT or GPL v2 choice). Preserve actual notices and check whether Gentoo's bracketed X11 clause applies to any component."
+    ],
+    "obligations": [
+      "Supply the preferred .hg/.ccg templates, definitions, m4 inputs and build and generation scripts alongside the matching untracked wrappers. Verify maintainer mode, gmmproc 2.78.0, generate_wrap_init.pl, the config header, 20 private headers and any regenerated output against each ABI.",
+      "For LGPL distribution check notices, modifications, complete library source, reverse-engineering rights for debugging changes and the applicable shared-library or relinkable-object route. Review ATK, glibmm, libsigc++ and tool owners separately."
+    ]
+  },
+  "games-engines/scummvm-tools-2.7.0_p1-r1": {
+    "license": "GPL-3+ LGPL-2+ MIT",
+    "ebuild_ranges": "1-2 16-16 39-51 63-64 85-86",
+    "use": [
+      "abi_x86_64 amd64 elibc_glibc iconv kernel_linux"
+    ],
+    "archives": [
+      {
+        "file": "distfiles/58/scummvm-tools-2.7.0.tar.xz",
+        "size": 1286572,
+        "sha256": "1d9f1faf8338a2fda64f0e6e14bc25a2dadced156cb28a9c60191b983d72db71",
+        "root": "scummvm-tools-2.7.0",
+        "members_sha256": "441e55646d2b19d6acfa135d77e096261e62cdb3080af8ea0a0fc9da96f47621",
+        "ranges": {
+          "all": "COPYING COPYRIGHT COPYING.BSD2 COPYING.LUA engines/grim/lua/Changelog decompiler/test/cxxtest/COPYING engines/petka/help/license.txt engines/sci/attic/README",
+          "9-9": "CONTRIBUTING.md",
+          "15-16": "NEWS decompiler/test/cxxtest/README",
+          "1-5": "decompiler/test/cxxtest/cxxtest.spec",
+          "1-20 36-38": "configure",
+          "1-27 50-56 128-129 382-382 1283-1283 1287-1288 1292-1292 1296-1296 1300-1300": "config.guess",
+          "1-25 68-73": "config.sub",
+          "7-9": "convert_dxa.bat",
+          "8-9": "convert_dxa.sh",
+          "1-47": "engines/grim/diffr.cpp engines/grim/patchr.cpp",
+          "1-27": "engines/grim/patchex/cab.h engines/grim/patchex/cabd.cpp engines/grim/patchex/mspack.h",
+          "1-30": "engines/grim/patchex/mszip.h engines/grim/patchex/mszipd.cpp engines/grim/patchex/patchex.cpp",
+          "1-8 15-17 192-227": "engines/grim/lua/lua.h",
+          "1-5 24-25": "engines/grim/lua/lapi.cpp",
+          "1-5 106-106": "engines/grim/luac/luac.cpp",
+          "1-5 132-132": "engines/grim/luac/print.cpp",
+          "1-20 117-117": "engines/grim/delua.cpp",
+          "1-20 50-51 430-431": "engines/grim/emi/renderTil.cpp",
+          "1-25 27-29 35-35": "common/hashmap.cpp",
+          "1-25 27-28": "common/hashmap.h",
+          "1-25 156-177 303-324": "common/str.h",
+          "1-20 102-107 450-450": "compress.cpp",
+          "1-20 29-31": "engines/cge/cge_structs.h",
+          "1-20 251-251": "decompiler/scummv6/codegen.cpp",
+          "1-20 128-128 139-143": "gui/main.cpp",
+          "1-20 54-62": "engines/sci/attic/musicplayer.cpp",
+          "1-20 147-149": "engines/sci/attic/scidisasm.cpp",
+          "1-20 190-193": "engines/sci/attic/scipack.cpp",
+          "1-20 158-161": "engines/sci/attic/sciunpack.cpp",
+          "1-5 190-190": "engines/sci/attic/sfx/doc/sound01.txt",
+          "26-29": "engines/petka/dist/setup.py",
+          "4-4 1940-1941": "engines/petka/p12explore.py",
+          "4-4 1289-1290": "engines/petka/p12script.py",
+          "4-4": "engines/petka/testtkgui.py engines/petka/tkguibrowser.py",
+          "3-3": "engines/petka/petka/engine.py engines/petka/petka/fman.py engines/petka/petka/imgbmp.py engines/petka/petka/imgflc.py engines/petka/petka/imgleg.py engines/petka/petka/imgmsk.py engines/petka/petka/saves.py",
+          "1-4": "engines/petka/help/comp_dlg.txt engines/petka/help/comp_scr.txt",
+          "162-165": "engines/petka/po-merge.pl",
+          "45-48 56-56": "engines/prince/gen-po.pl",
+          "1-18 67-67 90-90": "dists/win32/scummvm-tools.nsi dists/win32/scummvm-tools.nsi.in",
+          "12-12 29-30": "dists/macosx/Info.plist dists/macosx/Info.plist.in",
+          "33-34": "dists/scummvmtools.rc dists/scummvmtools.rc.in",
+          "B13365-13396 B13424-13457": "gui/media/scummvmtools_128.png",
+          "2-5": [
+            "dists/win32/ScummVM Tools.iss"
+          ],
+          "35-36": "decompiler/test/cxxtest/docs/guide.html",
+          "19-20": "decompiler/test/cxxtest/docs/index.html",
+          "1-6": "engines/grim/docs/ResidualVM-Patch.txt",
+          "107-129 249-251 267-274 283-286 435-436": "Makefile.common",
+          "4-5": "decompiler/doc/doc.tex"
+        },
+        "source_only": [
+          "dists/",
+          "decompiler/test/cxxtest/docs/",
+          "engines/grim/docs/ResidualVM-Patch.txt",
+          "Makefile.common",
+          "decompiler/doc/doc.tex"
+        ]
+      },
+      {
+        "file": "distfiles/02/scummvm-tools_2.7.0-1.debian.tar.xz",
+        "size": 10212,
+        "sha256": "b57f78269ae1f24264eb553fd52b0179a81f16ae7e62af1c0e9b5d277b82f206",
+        "root": "debian",
+        "members_sha256": "dfbd681296a1cac71ee64397123a3f3b76f19a786b51de2b719226a635436b5a",
+        "ranges": {
+          "all": "copyright patches/series",
+          "1-2": "patches/missing-posix-systems.patch patches/perl-cxxtestgen.patch patches/spelling-fixes.patch",
+          "1-4": "patches/tests-broken.patch",
+          "1-7": "patches/tests-missing-data.patch",
+          "1-5": "patches/wno-format.patch",
+          "20-24": "construct_mohawk.6",
+          "30-34": "decine.6",
+          "114-118": "decompile.6",
+          "64-68": "degob.6",
+          "29-33": "dekyra.6",
+          "18-22": "deprince.6",
+          "74-78": "descumm.6",
+          "10-14": "desword2.6",
+          "43-47": "extract_mohawk.6",
+          "14-18": "gob_loadcalc.6"
+        },
+        "source_only": [
+          "construct_mohawk.6",
+          "decine.6",
+          "decompile.6",
+          "degob.6",
+          "dekyra.6",
+          "deprince.6",
+          "descumm.6",
+          "desword2.6",
+          "extract_mohawk.6",
+          "gob_loadcalc.6"
+        ]
+      },
+      {
+        "file": "distfiles/77/scummvm-tools_512.png",
+        "size": 56989,
+        "sha256": "0ed0962c2990d160e16fd6cc247e398a7106bd34d759cfd226132e0445b837d3",
+        "kind": "icon"
+      }
+    ],
+    "eclasses": {
+      "desktop": "1-2",
+      "flag-o-matic": "1-2",
+      "toolchain-funcs": "1-2",
+      "wxwidgets": "1-2",
+      "xdg": "1-2 7-8"
+    },
+    "additional_texts": [
+      "GPL-1",
+      "GPL-2",
+      "LGPL-2.1",
+      "LGPL-3",
+      "BSD-2",
+      "Boost-1.0"
+    ],
+    "patches": {
+      "scummvm-tools-2.7.0-endianess.patch": "1-1"
+    },
+    "exceptions": [
+      "NEWS records the GPLv3+ upgrade. Retain the ScummVM Tools and ResidualVM rosters and the latter's LGPL 2.1+ to GPL 2+ history. The 23 common files referring to ScummVM's own COPYRIGHT need that separate matching source attribution.",
+      "Preserve the BSD-2 binary documentation condition for bsdiff in diffr and patchr, the Boost safe-bool header and the exact Lua 3.1 grant and Changelog for the 49 files referring to lua.h (mark altered sources and do not misrepresent origin). Investigate unmarked ltask.cpp and ltask.h. Makefile.common lists ltask.o for grim_delua and grim_luac.",
+      "The two embedded Percival grants match COPYING.BSD2 after removing comment markers and whitespace. The Lua grant in lua.h matches COPYING.LUA on the same basis. Keep those versions. The generic BSD-2 text differs and Gentoo's MIT text includes a bracketed X11 advertising clause absent from the Petka grant.",
+      "Check the Stuart Caie and Andrea Corna libmspack adaptations, LAME and oggenc portions, CPython, Wikipedia, Exult, CGE, SANE and GLFW references. Verify original permissions, versions, modifications and optional code against the build. Keep the Petka MIT grant distinct from third-party dependencies.",
+      "Debian calls config.guess and config.sub permissive. Both have GPLv3+ notices with an exception for distribution as part of a program containing an Autoconf-generated configuration script. The ebuild identifies configure as a custom script. Do not assume the exception applies.",
+      "Resolve Debian's CxxTest LGPL-3.0 versus bundled LGPL 2.1 COPYING, and GPL-1.0 versus Rickard Lind's unversioned GPL with retention language. The FreeSCI attic is outside the stated Makefile build.",
+      "Check test data, game material, manuals, platform files and all icons. The Artifex credit in the 128 PNG identifies the embedded sRGB profile. Establish separate artwork rights for it and the standalone 512 PNG."
+    ],
+    "obligations": [
+      "Keep all three distfiles, the Gentoo endianness patch from Fedora, then all six Debian series patches in order. Preserve credits, change notices and dates, matching build and installation scripts, generated files and configuration. Verify complete GPLv3 corresponding source and any applicable installation information, and LGPL library source and relinking where relevant.",
+      "Match each tool, plugin and test to objects. Check iconv and FreeType, zlib, wxGTK, Boost and codec selections. Establish the rights to redistribute the complete sources, including unused tests, game-derived data and artwork. No game data rights follow from the tool license."
+    ]
+  },
+  "media-plugins/gst-plugins-libnice-0.1.24": {
+    "license": "|| ( MPL-1.1 LGPL-2.1 )",
+    "ebuild_ranges": "1-2 13-13 25-27 29-40",
+    "use": [
+      "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "abi_x86_64 amd64 elibc_glibc kernel_linux test"
+    ],
+    "archives": [
+      {
+        "file": "distfiles/dc/libnice-0.1.24.tar.gz",
+        "size": 476675,
+        "sha256": "cfb5e8e778534f2f5b3c6f4958a1eb057c6b95c537c0f100817a537cf5d64fcc",
+        "root": "libnice-0.1.24",
+        "members_sha256": "436391b5e22052492a51672f56400867151a05cf3a2f167bd78b498268146ed7",
+        "ranges": {
+          "all": "AUTHORS COPYING COPYING.MPL COPYING.LGPL",
+          "2-16": "README",
+          "1-36 56-62": "gst/gstnice.c",
+          "1-36": "gst/gstnice.h gst/gstnicesink.h gst/gstnicesrc.h",
+          "2-38 138-142 235-239": "gst/gstnicesink.c",
+          "1-36 132-136": "gst/gstnicesrc.c",
+          "1-36 38-65": "agent/pseudotcp.c",
+          "1-40 42-48 86-86": "stun/stuncrc32.c",
+          "1-36 38-54": "stun/win32_common.h",
+          "1-5 11-17 22-25": "gst/meson.build"
+        },
+        "source_only": [
+          "agent/",
+          "examples/",
+          "nice/",
+          "random/",
+          "socket/",
+          "stun/",
+          "tests/",
+          "gst/meson.build"
+        ]
+      }
+    ],
+    "eclasses": {
+      "meson-multilib": "1-2 7-9"
+    },
+    "additional_texts": [
+      "GPL-2",
+      "BSD"
+    ],
+    "patches": {
+      "gst-plugins-libnice-0.1.21-use-installed-libnice.patch": "1-3"
+    },
+    "exceptions": [
+      "Keep both MPL-1.1 and LGPL-2.1 alternatives. COPYING and README have LGPL-2.1-or-later SPDX wording, while all six gst file banners name version 2.1 and gstnice.c registers LGPL. Do not infer a license election from the registration.",
+      "COPYING.MPL identifies Collabora and Nokia in Exhibit A and leaves the alternative blank. The gst files fill in LGPL. Gentoo's generic MPL-1.1 text appends Netscape Public License amendments absent from COPYING.MPL. Do not impute those amendments to this plugin.",
+      "Preserve the Axis contribution and Tim-Philipp Müller's buffer-list credit in gstnicesink.c. Establish the terms of the copied gst-plugins-good gstmultiudpsink.c portion before relying on either route.",
+      "The Gentoo patch selects the installed net-libs/libnice, indexed against the same distfile. Separate that owner and GStreamer dependencies from the three gst sources. For the full archive check agent/interfaces.h (LGPL 2.1+), the libjingle BSD terms in agent/pseudotcp.c, Gary S. Brown's CRC permission and the win32_common.h dedication."
+    ],
+    "obligations": [
+      "For MPL 1.1 check section 3.2 availability of modifications (for electronic delivery, at least 12 months from initial availability or 6 months after a subsequent version of that modification becomes available to recipients), change descriptions and dates, Exhibit A, any LEGAL notices and executable notice. The LGPL alternative needs library source, change notices and applicable relinking or shared-library rights. Preserve the dual notices and verify any modifications.",
+      "Keep the exact libnice distfile, Meson patch, configuration and generated config.h inputs. Check dynamic versus static plugins and the installed library, including transitive crypto selection, separately."
+    ]
+  },
+  "sci-calculators/galculator-2.1.5_pre20150928": {
+    "license": "GPL-2+",
+    "ebuild_ranges": "1-2 10-14 31-39",
+    "use": [
+      "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    ],
+    "archives": [
+      {
+        "file": "distfiles/17/galculator-2.1.5_pre20150928.tar.gz",
+        "size": 482678,
+        "sha256": "b2867da681ad6b775217921adf055a85daefd1915e5415d60bb210d8f01f3d1a",
+        "root": "galculator-ccf6f06602a5cf9d9fc95d767b545b03af6a7f71",
+        "members_sha256": "68085e5e614d5a6d2c9d62e4d95477450f9e2a1570877355adbeed8cc8187197",
+        "ranges": {
+          "all": "AUTHORS THANKS COPYING",
+          "1-24 61-69": "src/main.c",
+          "1-19 62-64 113-115": "src/display.c",
+          "1-19 827-830 846-846": "src/ui.c",
+          "1-19 58-58": "src/math_functions.c",
+          "12-12": "src/flex_parser.l",
+          "11-18": "ui/about.ui.in",
+          "3-6": "galculator.appdata.xml.in",
+          "41-42": "doc/galculator.1",
+          "1-15": "po/Makefile.in.in",
+          "1-4": "po/README.Translation",
+          "12-14 28-31 109-111 187-189 207-212 221-221 262-262 272-273 527-527 647-648 651-652": "ChangeLog",
+          "5-5 8-8 46-47": "galculator.spec.in",
+          "1-14 39-55 407-408": "po/am.po po/be.po po/cs.po po/en_AU.po po/es_MX.po po/et.po po/eu.po po/gl.po po/id.po po/kk.po po/mr.po po/ms.po po/pl.po po/ro.po po/sq.po po/sr.po po/zh_CN.po po/zh_TW.po",
+          "1-15 40-56 408-409": "po/bg.po po/de.po po/en_GB.po po/fi.po po/hr.po po/it.po po/ja.po po/ko.po po/lt.po po/nl.po po/sk.po po/sl.po",
+          "1-16 41-57 409-410": "po/fr.po po/hu.po po/pt.po po/pt_BR.po po/sv.po po/uk.po",
+          "1-17 42-58 410-411": "po/ar.po po/da.po po/el.po",
+          "1-18 43-59 411-412": "po/es.po",
+          "1-19 44-60 412-413": "po/ru.po po/tr.po",
+          "981-987": "ABOUT-NLS",
+          "31-42 52-63": "configure.ac",
+          "13-23 33-34": "src/Makefile.am"
+        },
+        "source_only": [
+          "po/",
+          "galculator.spec.in",
+          "ABOUT-NLS",
+          "configure.ac",
+          "src/Makefile.am"
+        ]
+      }
+    ],
+    "eclasses": {
+      "autotools": "1-2",
+      "xdg": "1-2 7-8"
+    },
+    "additional_texts": [
+      "CC0-1.0",
+      "LGPL-2.1"
+    ],
+    "patches": {
+      "galculator-2.1.4-fno-common.patch": "1-4",
+      "galculator-2.1.4-c23.patch": "1-22"
+    },
+    "exceptions": [
+      "The 17 program banners grant GPL 2 or later but refer to the GNU Library GPL in the warranty paragraph. Keep the actual wording. CC0 is the AppStream metadata license. Check the unmarked g_real.h and the generated scanner.",
+      "Trace both GTK 2.0 tutorial passages in display.c, the modified GTK menu code in ui.c (2.2.1 versus the gtk+-2.0.6 path) and the Flex manual A.4.1 rules in flex_parser.l. Obtain applicable upstream notices and permissions. A generic LGPL text does not establish them.",
+      "Preserve the Glade, GTK3, libquadmath, factorial patch and translator credits. The 42 PO headers use placeholder copyright and PACKAGE terms. Retain the CLI and About credits, including translations. Check the catalog and artwork origins, the gettext Makefile permission and replaced helper files."
+    ],
+    "obligations": [
+      "For GPL distribution retain notices, dated modifications, complete corresponding source for all included modules, interface definitions and scripts controlling compilation and installation. Keep the pinned snapshot, both Gentoo patches, eautoreconf inputs, lex rules and regeneration instructions.",
+      "configure.ac defaults to GTK 3 and probes for quadmath. Match the actual GTK, gettext and quadmath configuration, generated files, linked dependencies and any applicable LGPL source and relinking obligations separately.",
+      "Check personal contact details, the .tm_project.cache and embedded SVG export paths before any source redistribution."
+    ]
+  }
+}

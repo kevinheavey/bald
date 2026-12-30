@@ -1,5 +1,8 @@
 //! Checksummed, replaceable cache entries for trusted MSVC build directories.
+pub mod link_log;
 pub mod profile;
+#[cfg(unix)]
+pub mod wine;
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};

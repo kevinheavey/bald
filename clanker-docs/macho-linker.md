@@ -129,7 +129,8 @@ several libraries, whose names count together.
 
 If a library passes on a public one, which is one directly in `/usr/lib` or a framework of the system,
 its names come from the public library itself. An older version of the first may not pass
-them on. `-no_implicit_dylibs` turns this off.
+them on. `-no_implicit_dylibs` turns this off. Names are searched in it together with the first library that passes it on, as LLD does, or
+after the whole command line, as [Apple's linkers and Bald do](macho-link-claim.md#which-library-a-name-comes-from) (`Rules.passedLast`).
 
 ## Choices
 

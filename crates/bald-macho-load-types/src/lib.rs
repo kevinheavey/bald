@@ -2,6 +2,7 @@ use anyhow::Result;
 use bald_args_common::CommonArgs;
 use bald_args_macho::MachoArgs;
 use bald_macho_input as macho_input;
+use bald_macho_library_search::Places;
 use bald_macho_object_checks::linkage::{Names, search};
 use bald_macho_types::Nlist64;
 use std::borrow::Cow;
@@ -204,7 +205,7 @@ pub struct LoadedInputs<'link> {
     pub dylib_paths: Vec<(PathBuf, DylibKind, bool, &'link [u8])>,
     pub target_cputype: i32,
     pub target_subtype: Option<i32>,
-    pub explicit_dylibs: usize,
+    pub dylib_places: Places,
     pub lto_objects: Vec<(PathBuf, &'link [u8])>,
     /// Strong IR imports remain resolution references even when LTO drops their caller.
     pub lto_strong_references: Vec<Vec<u8>>,
@@ -276,8 +277,11 @@ pub struct LoadedState<'link> {
     pub autolink_seen: rustc_hash::FxHashSet<PathBuf>,
     /// The options already obeyed, as objects repeat them and more objects load.
     pub autolink_done: rustc_hash::FxHashSet<Vec<String>>,
-    pub autolink_first: Option<usize>,
+    pub dylib_places: Places,
     pub autolink_options: rustc_hash::FxHashMap<PathBuf, (bool, String)>,
+    /// The place in the search of each member of an archive that an object
+    /// asked for. The next extraction takes these.
+    pub autolink_before: Vec<usize>,
     pub objects: Vec<macho_input::MachoObject<'link>>,
     pub dylibs: Vec<(PathBuf, DylibKind, bool, &'link [u8])>,
     pub archive_members: Vec<ArchiveMember<'link>>,

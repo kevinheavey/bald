@@ -166,6 +166,28 @@ fn exports(bytes: &[u8], frames: &sections::Frames<'_>) -> Result<Vec<(String, u
     Ok(found)
 }
 
+/// Check that no function or segment is in two COMDAT groups: one could be kept and the other discarded. As in wasm-ld,
+/// custom sections can be, and the last group decides.
+fn check_groups(o: &Object<'_>) -> Result<()> {
+    if o.comdats.is_empty() {
+        return Ok(());
+    }
+    let mut data = vec![false; o.data.len()];
+    let mut functions = vec![false; o.code.len()];
+    for group in &o.comdats {
+        for &(kind, index) in &group.entries {
+            let grouped = match kind {
+                ComdatKind::Data => &mut data[index as usize],
+                ComdatKind::Function => &mut functions[index as usize - o.imports.len()],
+                ComdatKind::Global | ComdatKind::Tag | ComdatKind::Custom => continue,
+            };
+            ensure!(!*grouped, "a function or segment is in two COMDAT groups");
+            *grouped = true;
+        }
+    }
+    Ok(())
+}
+
 /// An element segment before its indices are symbols.
 type UnboundElement = crate::elements::Element<crate::elements::Expression>;
 
@@ -390,6 +412,7 @@ fn parse_inner<'a>(
     o.comdats = read.comdats;
     o.symbols = read.symbols.rows;
     o.import_constraints = read.symbols.import_constraints;
+    check_groups(&o)?;
     let table_symbols = read.symbols.tables;
     check_tables(&mut o, table_symbols)?;
     for &ty in o.tags.iter().chain(o.tag_imports.iter().map(|i| &i.ty)) {

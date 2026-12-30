@@ -9,14 +9,7 @@ use bald_driver_options::Driver;
 /// slash word names an input, while lld-link ignores an unknown switch.
 #[cold]
 pub fn unmatched_coff_input(word: &str, diagnostics: &Diagnostics) -> Result<bool> {
-    if word == "-" || word.starts_with('/') && std::path::Path::new(word).is_file() {
-        return Ok(true);
-    }
-    if word.starts_with('/') {
-        bail!("unknown option {}", word.split(':').next().unwrap_or(word));
-    }
-    diagnostics.warn(format_args!("ignoring unknown argument '{word}'"));
-    Ok(false)
+    slash::unmatched_input(word, diagnostics, None)
 }
 
 /// Read `options` as lld-link's. The command line's own options keep their
@@ -37,7 +30,7 @@ pub fn forward_options(
             // As for direct lld-link arguments, check the spelling before
             // any handler can claim it. /base and /base: are different.
             if bald_driver_options::validate(Driver::Coff, option).is_none() {
-                if unmatched_coff_input(option, diagnostics)? {
+                if slash::unmatched_input(option, diagnostics, state.common.args.chroot.as_deref())? {
                     state.input.push_file(option.to_owned());
                 }
                 continue;
@@ -51,7 +44,7 @@ pub fn forward_options(
             {
                 continue;
             }
-            slash::check_input(option)?;
+            slash::check_input_in(option, state.common.args.chroot.as_deref())?;
         }
         state.input.push_file(option.to_owned());
     }

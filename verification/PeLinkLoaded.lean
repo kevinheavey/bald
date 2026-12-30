@@ -140,17 +140,12 @@ private theorem slots_at {w first : Nat} : ∀ {names : List ImportName} {xs : L
     rw [List.getElem?_range' lt]
     simp [one]
 
-/-- **Both readers find the same DLL**, if its row is no end. -/
-theorem loads_row (h : Sound b v) {w : Nat} {table : Nat × Nat} {a : Nat} {i : Import} (s : Startup (v.mapped b) w table a i) (wide : 0 < w)
-    (name : (v.mapped b).number (a+12) 4 ≠ 0) (first : (v.mapped b).number (a+16) 4 ≠ 0) : (v.loads b).importRow w a = .ok (some i) := by
-  obtain ⟨row,now,_,library,slots⟩ := s
-  have field (off : Nat) (le : off+4 ≤ 20) := loads_number h (covers_part row (c := a+off) (k := 4) (by omega) (by omega))
-  have e0 := field 0 (by omega)
-  rw [Nat.add_zero] at e0
+/-- A lookup table that the claim's reader follows, for the table's reader. -/
+private theorem loads_names (h : Sound b v) {w p first : Nat} {ok : Nat → Prop} {i : Import} (slots : Rows (Slot (v.mapped b) w p first ok) (Ended (v.mapped b) w) w p i.slots.toList)
+    (wide : 0 < w) : (v.loads b).list ((v.loads b).importName w) w p = .ok (i.slots.toList.map (·.2)) ∧ Tables.slotsAt w first (i.slots.toList.map (·.2)) = i.slots := by
   obtain ⟨stop,open_,each⟩ := slots.at
-  generalize from_ : lookupOf (v.mapped b) a = p at stop open_ each
-  have names : (v.loads b).list ((v.loads b).importName w) w p = .ok (i.slots.toList.map (·.2)) := by
-    refine Tables.Memory.list_ok ?_ (fun k lt => ?_) ?_
+  constructor
+  · refine Tables.Memory.list_ok ?_ (fun k lt => ?_) ?_
     · have := (covers_bounds h stop.1).2
       have : i.slots.toList.length ≤ w*i.slots.toList.length := Nat.le_mul_of_pos_left _ wide
       rw [List.length_map]
@@ -167,10 +162,19 @@ theorem loads_row (h : Sound b v) {w : Nat} {table : Nat × Nat} {a : Nat} {i : 
       unfold Tables.Memory.importName
       rw [end_]
       rfl
-  have same : Tables.slotsAt w ((v.mapped b).number (a+16) 4) (i.slots.toList.map (·.2)) = i.slots := by
-    rw [slots_at (xs := i.slots.toList) (by simp) fun k s at_ => ⟨?_,by simp [at_]⟩]
+  · rw [slots_at (xs := i.slots.toList) (by simp) fun k s at_ => ⟨?_,by simp [at_]⟩]
     have := (each k s at_).1
     omega
+
+/-- **Both readers find the same DLL**, if its row is no end. -/
+theorem loads_row (h : Sound b v) {w : Nat} {table : Nat × Nat} {a : Nat} {i : Import} (s : Startup (v.mapped b) w table a i) (wide : 0 < w)
+    (name : (v.mapped b).number (a+12) 4 ≠ 0) (first : (v.mapped b).number (a+16) 4 ≠ 0) : (v.loads b).importRow w a = .ok (some i) := by
+  obtain ⟨row,now,_,library,slots⟩ := s
+  have field (off : Nat) (le : off+4 ≤ 20) := loads_number h (covers_part row (c := a+off) (k := 4) (by omega) (by omega))
+  have e0 := field 0 (by omega)
+  rw [Nat.add_zero] at e0
+  generalize from_ : lookupOf (v.mapped b) a = p at slots
+  obtain ⟨names,same⟩ := loads_names h slots wide
   unfold Tables.Memory.importRow
   unfold lookupOf at from_
   simp only [e0,field 12 (by omega),field 16 (by omega),name,first,or_self,ite_false,loads_text h library,from_,names,same,bind,Except.bind,pure,Except.pure]
@@ -296,7 +300,84 @@ theorem Listed.all_late {m : Mapped} {base w : Nat} {d : Nat × Nat} {later : Li
     obtain ⟨k,at_⟩ := List.mem_iff_getElem?.mp mem
     exact (each k p at_).later
 
+/-- **The same for a DLL that is loaded late.** Its handle is the claim's too. -/
+theorem loads_late (h : Sound b v) {base w a : Nat} {i : Import × Nat} (s : Delayed (v.mapped b) base w a i) (wide : 0 < w) {d : Tables.DelayImport}
+    (r : (v.loads b).delayRow w base a = .ok (some d)) : i = (d.imports,d.handle) := by
+  have field (off : Nat) (le : off+4 ≤ 32) := loads_number h (covers_part s.row (c := a+off) (k := 4) (by omega) (by omega))
+  have e0 := field 0 (by omega)
+  rw [Nat.add_zero] at e0
+  have name : (v.mapped b).number (a+4) 4 ≠ 0 := fun z => by
+    have := s.library.1
+    rw [z] at this
+    exact absurd (covers_bounds h this).1 (by omega)
+  obtain ⟨names,same⟩ := loads_names h s.slots wide
+  unfold Tables.Memory.delayRow at r
+  simp only [e0,field 4 (by omega),field 8 (by omega),field 12 (by omega),field 16 (by omega),name,s.relative,ite_false,loads_text h s.library,names,same,require,
+    bind,Except.bind,pure,Except.pure] at r
+  generalize Tables.Memory.rows _ _ _ _ = stubs at r
+  cases stubs with
+  | error => cases r
+  | ok =>
+    cases r
+    refine Prod.ext ?_ s.handle
+    have := s.later
+    obtain ⟨⟨l,late,ss⟩,_⟩ := i
+    cases this
+    rfl
+
+/-- **The DLLs of the delayed directory are those that a proof about it finds**, each with its handle. -/
+theorem loads_delays (h : Sound b v) {libraries : List Tables.DelayImport} (there : v.directory 13 ≠ (0,0))
+    (reads : (v.loads b).delayImports v.machine v.base (v.directory 13).1 = .ok libraries) {later : List (Import × Nat)}
+    (are : Listed (v.mapped b) (Delayed (v.mapped b) v.base v.machine.width) 32 (v.directory 13) later) : later = libraries.map fun d => (d.imports,d.handle) := by
+  unfold Listed at are
+  rw [ite_eq_right there] at are
+  obtain ⟨last,_,each⟩ := are.at
+  obtain ⟨found,stop⟩ := Tables.Memory.list_rows reads
+  have wide : 0 < v.machine.width := by cases v.machine <;> decide
+  -- A row without a name is an end.
+  have named {a : Nat} (c : (v.mapped b).Covers a 32) : (v.loads b).delayRow v.machine.width v.base a = .ok none ↔ (v.mapped b).number (a+4) 4 = 0 := by
+    have e0 := loads_number h (covers_part c (c := a) (k := 4) (by omega) (by omega))
+    have e4 := loads_number h (covers_part c (c := a+4) (k := 4) (by omega) (by omega))
+    unfold Tables.Memory.delayRow
+    simp only [e0,e4,bind,Except.bind]
+    constructor
+    · refine fun r => Decidable.byContradiction fun full => ?_
+      rw [ite_eq_right full] at r
+      repeat (first | cases r | split at r)
+    · intro z
+      rw [ite_eq_left z]; rfl
+  have count : later.length = libraries.length := by
+    rcases Nat.lt_trichotomy later.length libraries.length with lt | eq | gt
+    · have none_ := (named last.1.1).mpr (by
+        have s := number_split (v.mapped b) ((v.directory 13).1+32*later.length) 4 28
+        have t := number_split (v.mapped b) ((v.directory 13).1+32*later.length+4) 4 24
+        rw [show 4+28 = 32 from rfl,last.1.2] at s
+        rw [show 4+24 = 28 from rfl] at t
+        omega)
+      rw [found _ lt] at none_
+      cases none_
+    · exact eq
+    · have row := each _ _ (List.getElem?_eq_getElem gt)
+      have text := row.library
+      rw [(named row.row).mp stop] at text
+      exact absurd (covers_bounds h text.1).1 (by omega)
+  refine List.ext_getElem (by simpa using count) fun k one two => ?_
+  rw [List.getElem_map]
+  exact loads_late h (each k _ (List.getElem?_eq_getElem one)) wide (found k (by simpa using two))
+
+/-- And the first one only those that are not. -/
+theorem Listed.all_now {m : Mapped} {table : Nat × Nat} {w : Nat} {d : Nat × Nat} {now : List Import} (h : Listed m (Startup m w table) 20 d now) :
+    ∀ i ∈ now, i.delayed = false := by
+  intro i mem
+  unfold Listed at h
+  split at h
+  · rw [h] at mem; cases mem
+  · obtain ⟨_,_,each⟩ := h.at
+    obtain ⟨k,at_⟩ := List.mem_iff_getElem?.mp mem
+    exact (each k i at_).now
+
 end
 #print axioms loads_holds
+#print axioms loads_delays
 #print axioms loads_imports
 end PeLink

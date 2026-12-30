@@ -281,6 +281,13 @@ image has no address for it. The layers:
 - [PeWalkRoles](../verification/aeneas/PeWalkRoles.lean): the role that `bald_pe_comdat::roles` gives each section of an object (`roles_exact`). One that is no COMDAT
   has none. One whose definition names a parent goes with that. One without a leader, such as `.pdata$F` from GCC, goes with the first `.text$F`. So what
   a section goes with in the claim, it goes with for Bald (`Right.parent`).
+- [PeLed](../verification/aeneas/PeLed.lean): a definition without a leader, as assemblers write them for unwind information. `led` gives the section a group with
+  its own name if no symbol of the object leads it (`unled_follows`), so that the suffix of the name can say what function it goes with. That holds after any
+  number of definitions, with the table of leaders that `led` makes once (`table_exact`).
+
+[PeWalkExample](../verification/aeneas/PeWalkExample.lean) shows that all assumptions hold together: it runs the translated code for the link of two objects in
+[PeWalkLink](../verification/aeneas/PeWalkLink.lean), with an entry point, a call into the other object, a function in a group with its exception row and unwind data,
+and a list of the C runtime in both. [PeWalkTotal](../verification/aeneas/PeWalkTotal.lean) gives the scope for any small graph, with one worker.
 
 What it assumes:
 
@@ -293,8 +300,8 @@ What it assumes:
   what it leads to, and the definitions of a name that count have to be in one section, the one that it means (`first_right`). `NameMap` has to add the
   definitions of a name in input order, and a symbol's ID has to stand for its name.
 - **Reading** (`Reads`, `Fits`, `Known`): the objects, symbols and roles are those of the files.
-- **Roles** (`Read`, `Suffixed`): Bald notes the definitions that the Lean linker reads, which `CoffGroups` proves in most cases. A definition without
-  a leader names its group after the section, and LTO selected nothing. The name of a function leads to its first `.text$` section. In 384 real links that was so for
+- **Roles** (`Read`, `Suffixed`): Bald notes the definitions that the Lean linker reads, which `CoffGroups` proves in most cases. LTO
+  selected nothing. For a definition that has no leader in the claim, no symbol leads the section for Bald either (`Alone` in `PeLed`). The name of a function leads to its first `.text$` section. In 384 real links that was so for
   all 113,727 sections in question (2026-12-30).
 - **Selection** (`Graded`, `Whole` and `chosen`, `company`, `functions` of `walk_keeps`): the copies that count are the same, and a copy that lost still goes with the
   same section. Nothing refers to a local symbol of such a copy. This is only about lists of the C runtime that are in use and rows of functions that
@@ -318,8 +325,8 @@ i386pep and i386pe, from `ld --verbose` of 2.41.90). For other names, and withou
 `headers_stage` in [PeHeaderStage](../verification/aeneas/PeHeaderStage.lean) proves `Fronted` of `write_headers`, for every machine, DOS program and number of sections. It
 builds on `headers_exact`, which says where a loader finds each field. Two assumptions remain for other stages:
 
-- `Means`: the options, sections and entry point that the writer gets are those of the command. Reading arguments, places and definitions owe that. An
-  example shows that it can hold.
+- `Means`: the options, sections and entry point that the writer gets are those of the command. Reading arguments, places and definitions owe that.
+  [PeFrontExample](../verification/aeneas/PeFrontExample.lean) shows that all assumptions hold together, for a program that Bald linked.
 - `Finished`: afterwards Bald only changes the time, the place of the symbol table, the checksum and long section names. That comes from reading
   `bald_pe_coff_symtab::append` and `image::finish`, not from a proof. The headers from the writer were compared with those of the finished file on 2026-12-29:
   no other byte differed in the corpus and 281 random links.
@@ -421,7 +428,12 @@ If an object has several such sections, LLD obeys only the last and GNU ld only 
 at one address disagree. Places that overlap are only those that ICF has folded.
 
 `swept_collected` joins the sections: the list is right if Bald goes through all sections whose fields count, one copy of each that ICF has folded (`Sweeps`), and each adds `Link.adds` for its fields.
-`section_filled` in [FieldSection](../verification/aeneas/FieldSection.lean) proves the latter for one section. That `relocations::apply` goes through these sections is not proved, and `Sweeps` hasn't been compared with real links.
+`section_filled` in [FieldSection](../verification/aeneas/FieldSection.lean) proves the latter for one section. Three parts of the way through all sections are proved, in [KeptSections](../verification/aeneas/KeptSections.lean) and [SectionLoop](../verification/aeneas/SectionLoop.lean):
+- `kept_gives`: `Placements::kept` gives the sections that the image keeps, each once and with its place. They ascend (`sections_ascend`).
+- `jobs_visited`: `object_jobs` goes through what the image keeps of an object, in order. It hands on each section once, unless the section is folded or has no bytes in the file.
+- `lists_joined`: `concat` puts the lists of the workers one after the other.
+
+Still open: `relocations::apply` around them, and a comparison of `Sweeps` with real links.
 
 **What a section adds** is the loop in [`apply_fields`](../crates/bald-pe-fast-reloc/src/fields.rs), which `apply_section` calls. [FieldLoop](../verification/aeneas/FieldLoop.lean) proves of it:
 
@@ -432,9 +444,15 @@ The caller is `Fields` in [relocations.rs](../crates/bald-pe-image-relocations/s
 [stream 146](lean-linker-roadmap.md#stream-146-pe-contents):
 
 - `apply` adds the base relocation of its field, [as is proved](#one-field) (`moves`), unless the name is discarded or the target needs a thunk.
-- The writers of slots, jumps and pointers add only their own places. For DLLs that are loaded late [that is proved](../verification/aeneas/DelayLists.lean) (`moved_adds`). For i386 jumps and
-  local pointers it is not.
 - `apply` in relocations.rs goes through exactly the sections that are in the file, at their addresses, and joins their lists.
+
+**What else is in the list:**
+
+- For DLLs that are loaded late, [their own places](../verification/aeneas/DelayLists.lean) (`moved_adds`).
+- The address in each i386 jump (`write_imports`), and pointers of local imports that hold an address in the image (`LocalImports::write`). Neither is proved. Both wait for
+  [stream 157](lean-linker-roadmap.md), since Aeneas can't translate all of these functions yet. The claim counts such pointers as fields, and `cell_adds` in PeLinkRebase says what they need.
+
+`aside_elsewhere` in PeLinkRebase gives what `swept_collected` asks of the rest of the list, if no section of an input lies where the layout puts jumps, slots and tables.
 
 A patched Bald printed its list on 2026-12-29. `Collected`, `Covered` and `Lone` held for all programs of the corpus and 381 random links, and the loader found the same places.
 
@@ -577,7 +595,7 @@ Things to know about the Rust:
 - `Selected.Fits` and `Assigned.Fits`, [as above](#balds-records), and the stages of liveness and places. So everything that a field leads to has an address.
 - `Covered`, as for base relocations: fields are for symbols of their file.
 - `Wrote`, for each part: the file has what the writer left there (`Landed`), and the writer went through the fields one after another (`Filled`) and gave each
-  the number for what Bald takes it to lead to (`Computed`). [What is proved of `Filled`](#one-field) is below. `Landed` is left to prove about Bald.
+  the number for what Bald takes it to lead to (`Computed`). What is proved of [`Filled`](#one-field) and of [`Landed`](#a-section-in-the-file) is below.
 - `Tidy`, which is about the input: no two fields share a byte, and each relocation type is known.
 
 `Filled` is about the bytes right after the relocations are applied. Bald sorts `.pdata` later, so its parts have no address in `Assigned`, and stream 149 takes `Filled.each` for the rows.
@@ -607,12 +625,39 @@ has this search (`Finds`), what each row must mean (`Tables.Fits`), and that it 
 - Bald's record of the relocation is the claim's (`Fixup`): type, offset and no addend. Its symbol gets a plan, which is for what the symbol means (`meant` in
   [FieldMeant](../verification/aeneas/FieldMeant.lean), from `target_right` above).
 - For the types that depend on an output section, `target_section` gives the section of the claim, with offsets that count from the thread-local template where the target is in it
-  (`sections_right` in [FieldHome](../verification/aeneas/FieldHome.lean)). It takes from the layout that the file has each section where Bald has it, under its number (`Laid`). SECTION and SECREL to a number have a rule of their own under the name `ld`, and are left out there.
+  (`sections_right` in [FieldHome](../verification/aeneas/FieldHome.lean)). It takes from the layout that the file has each section where Bald has it, under its number (`Laid`). `counted` in FieldExample applies it to a field. SECTION and SECREL to a number have a rule of their own under the name `ld`, and are left out there.
 - The program is for x64 or i386, since ARM64 has thunks for branches that are too far (`unrouted` in [FieldRouted](../verification/aeneas/FieldRouted.lean)).
 - MinGW's startup code corrects no narrow field. Any other error of the writer stays one (`refused_no` in [FieldRefused](../verification/aeneas/FieldRefused.lean)).
 - A call that Bald takes for one that never runs is one.
 
+#### Bytes that no section covers
+
+Gaps between sections, and the storage at the end of one, have to be zero in the file. [PeLinkEdited](../verification/PeLinkEdited.lean) derives that from the ranges that the writers touch (`Edited`): any other byte
+is as the file began, so a gap holds zeros (`shows_zeros`). Bald's file begins with zeros, and traps in the code sections and nowhere else (`trapped` in [TrapFill](../verification/aeneas/TrapFill.lean)).
+Around a list of constructors it writes one pointer at each end (`pointers` in [SentinelFill](../verification/aeneas/SentinelFill.lean)), and the debug directory only gets its own bytes and those of its record (`directory` in
+[DebugFill](../verification/aeneas/DebugFill.lean)), if the entries come first in its plan. The sort of the exception rows only changes the table (`table_edited`).
+Open:
+
+- The other writers, in their order: `zero_storage` in bald-pe-directory-merge, `zero_code_storage`, `apply_section` (stream 146), `write_imports` and `write_delay_imports`, local import pointers, base relocations with `finish_absolute_sections`, the tables in
+  bald-pe-security, corrections for MinGW, exports, the thread-local directory, the headers, and `finish`. ARM64 also has thunks, and ARM64EC its own image. Each needs `Edited` with its own range.
+- That these ranges are the places that the layout gave.
+
 A patched Bald printed the rows of its tables on 2026-12-29. They held in 430 random links and all links of the corpus, except for debug information, which the claim doesn't cover.
+
+### A section in the file
+
+`relocations::apply` lets workers write the sections side by side. `section_job` in [relocations.rs](../crates/bald-pe-image-relocations/src/relocations.rs) gives each its place in the
+file, and `apply_section` copies the bytes of the object there and writes the fields. Proved:
+
+- **The place is the section's own** (`job_placed` in [FieldPlace](../verification/aeneas/FieldPlace.lean)): its offset in the output section after that one's start, in the file and
+  in memory, as long as its bytes and inside the file. A section has none only if the link drops or folds it, or it has no bytes in the file (`job_none`).
+- **So `Landed` holds** (`landed` in [FieldLanded](../verification/aeneas/FieldLanded.lean)), if the file has the output section where Bald's record has it and nobody else writes to the
+  place (`Owed`).
+
+[FieldExample](../verification/aeneas/FieldExample.lean) has a small import section for which all of this and `ready_of` hold.
+
+Not proved: that `apply_section` copies the bytes and then runs the loop over the fields (stream 146 is at it), that `apply` goes through all sections that are in the file, and that
+their places don't overlap.
 
 ### Resources
 
@@ -642,9 +687,11 @@ The data of a resource are where the relocation of its entry leads. The claim pu
 [`tree::data`](../crates/bald-pe-resources-read/src/tree.rs) takes for an entry are those that the claim finds at its address. It assumes that relocations are for separate fields inside their section
 (`Usual`), and that none of them changes the data. Both hold for the objects that windres makes for x64 and i386, and `llvm-cvtres` for ARM64 too (checked on 2026-12-30).
 
-[`tree::datas`](../crates/bald-pe-resources-read/src/tree.rs) does that for all entries: `datas_taken` says that each resource gets the data from the relocation at its own entry and from the section of
-the symbol there. [`gather`](../crates/bald-pe-resource-values/src/merge.rs) hands the resources of all inputs to the merge: all of them, in order (`gathers` in
-[ResourceGather](../verification/aeneas/ResourceGather.lean)). What is left are closures that read one row of Bald's records, and the loop that prints a message for each clash.
+`joined` in [ResourceJoin](../verification/aeneas/ResourceJoin.lean) is about [`coff::object`](../crates/bald-pe-resources/src/resources/coff.rs), which joins these parts: the merge gets every resource
+of every input, in order and with its own data, and `object::wrap` gets its tree. There is one message for each clash, and the link stops if there is any, unless `/force:multipleres` is given.
+
+Open: that `read` in [bald-pe-resources-read](../crates/bald-pe-resources-read/src/lib.rs) takes the relocation at each entry and the section of its symbol. Aeneas refuses its lookup so far:
+an `impl Trait` around another one whose type has a closure in it.
 A single resource object isn't merged, and is only about contents.
 
 ### Bald's functions

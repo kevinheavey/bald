@@ -211,6 +211,7 @@ MachoLoadMixed = ["run_is"]
 MachoLoadLink = ["link_is", "mixed_is"]
 MachoShadow = ["firsts_are", "hides_is"]
 MachoNumberLists = ["numbers_from", "join_is", "shown_is", "members_first_is"]
+MachoNumberListsExample = ["listed"]
 
 [macho-archive-numbers]
 roots = ["crate::table::number_all", "crate::table::insert", "crate::table::find"]
@@ -224,6 +225,7 @@ MachoNameThreads = ["test_is", "passes_are"]
 MachoNameWorld = ["names_are", "definers_are", "defines_are"]
 MachoNameDriver = ["driver_is", "driver_line"]
 MachoLists = ["numbers_are", "passes_hold", "line_holds"]
+MachoListsExample = ["passed", "lined"]
 
 # Bald's table from names to anything else.
 [macho-name-map]
@@ -242,7 +244,7 @@ include = ["bald_macho_types::_"]
 roots = ["crate::linkage::linkage", "crate::linkage::search"]
 cases = "MachoLinkageCases"
 uses = ["macho-archive-numbers"]
-modules = { Straight = [], MachoLinkage = ["linkage_is", "names_searched", "search_from", "file_is"] }
+modules = { Straight = [], MachoLinkage = ["linkage_is", "names_searched", "search_from", "file_is"], MachoLinkageExample = ["searched"] }
 
 [macho-aliases]
 roots = ["crate::settle::settle"]
@@ -393,11 +395,34 @@ fun lengths value => do
 "bald_macho_input.MachoSection.is_section" = "fun s k => bald_macho_types.SectionKind.is k s.sectname"
 "bald_macho_section_name.SectionName.field" = "fun s => ok (Array.make 16#usize (s.val.take 16 ++ List.replicate (16 - s.val.length) 0#u8) (by simp; omega))"
 
+# Only the order of sections depends on `sort_by_key`, which any order of the keys gives.
 [macho-layout]
-include = ["bald_macho_types::_", "bald_macho_core::_", "bald_macho_ids::_", "bald_arithmetic::_"]
-roots = ["crate::stack"]
-cases = "MachoStackCases"
-modules = { Straight = [], LoopRounds = [], LoopInverse = [], RunPacking = [], AlignUp = [], MachoStack = ["stack_is", "stack_bands", "two_sections"] }
+include = ["bald_macho_types::_", "bald_macho_core::_", "bald_macho_ids::_", "bald_arithmetic::_", "bald_macho_section_renames::const_data"]
+roots = ["crate::adjust", "crate::align_threads", "crate::reserve", "crate::order", "crate::groups", "crate::place"]
+labels = true
+parallel = true
+cases = "MachoLayoutCases"
+modules = { Straight = [], LoopRounds = [], LoopInverse = [], RunPacking = [], AlignUp = [], PartialLoop = [], EachMut = [], ParLaws = [], MachoStack = ["stack_is", "stack_bands", "two_sections"], MachoGroups = ["groups_is"], MachoSpans = ["place_data_is"], MachoGrown = ["adjust_is", "align_is", "reserve_is"], MachoSorted = ["order_is"], MachoPlaced = ["place_is", "all_is", "layout_is"], WasmRun = [], RunForward = [], MachoLayoutExample = ["image"] }
+
+[macho-layout.models]
+"alloc.string.String.as_str" = "alloc.string.String.Insts.CoreOpsDerefDerefStr.deref"
+"alloc.string.String.Insts.CoreCmpPartialEqShared0Str.eq" = "alloc.string.String.Insts.CoreCmpPartialEqStr.eq"
+"alloc.string.String.Insts.CoreCmpPartialEqShared0Str.ne" = "alloc.string.String.Insts.CoreCmpPartialEqStr.ne"
+"core.slice.iter.IterMut.Insts.CoreIterTraitsIteratorIteratorMutAT.rposition" = "fail"
+"TupleWVUT.Insts.CoreCmpPartialEqTupleWVUT.eq" = "fail"
+"TupleWVUT.Insts.CoreCmpPartialEqTupleWVUT.ne" = "fail"
+"TupleWVUT.Insts.CoreCmpPartialOrdTupleWVUT.partial_cmp" = "fail"
+"TupleWVUT.Insts.CoreCmpOrd.cmp" = """
+fun x y => do
+    let a ← cmpOrdInst.cmp x.1 y.1
+    if a = .eq then do
+      let b ← cmpOrdInst1.cmp x.2.1 y.2.1
+      if b = .eq then do
+        let c ← cmpOrdInst2.cmp x.2.2.1 y.2.2.1
+        if c = .eq then cmpOrdInst3.cmp x.2.2.2 y.2.2.2 else ok c
+      else ok b
+    else ok a"""
+"alloc.slice.Slice.sort_by_key" = "fun s f => bald_par.sort.stable (fun a b => do let (x, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f a; let (y, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f b; corecmpOrdInst.cmp x y) s"
 
 [macho-linkedit]
 roots = ["crate::place", "crate::LinkeditLayout::pieces", "crate::plan_append"]
@@ -412,12 +437,17 @@ modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFi
 
 [macho-dylib-plan]
 include = ["bald_macho_core::DylibUse", "bald_macho_core::{impl core::clone::Clone for bald_macho_core::DylibUse}::_", "bald_macho_core::{impl core::default::Default for bald_macho_core::DylibUse}::_", "bald_macho_dylib::MachoDylib", "bald_macho_dylib::{impl core::default::Default for bald_macho_dylib::MachoDylib}::_", "bald_macho_ids::_", "bald_macho_name_map::NameMap", "bald_macho_name_map::NameSet", "bald_macho_name_map::_::get", "bald_macho_name_map::_::find", "bald_macho_name_map::_::contains", "bald_macho_names::NameId", "bald_macho_names::_::index", "bald_macho_types::PreviousDylib"]
-roots = ["crate::combine", "crate::spread_weak", "crate::unused", "crate::weaken_optional", "crate::fulfil", "crate::leaving", "crate::renumber", "crate::remove", "crate::provide::offer", "crate::provide::offer_loader"]
+roots = ["crate::combine", "crate::spread_weak", "crate::unused", "crate::weaken_optional", "crate::fulfil", "crate::leaving", "crate::renumber", "crate::remove", "crate::provide::offer", "crate::provide::offer_loader", "crate::search::_::order", "crate::search::all"]
 cases = "MachoDylibCases"
-modules = { Straight = [], LoopRounds = [], LoopInverse = [], IteratorStream = [], MachoDylibKeep = ["drops_exact", "keep_exact", "renumber_exact", "aligned"], MachoDylibCombine = ["combine_is"], MachoDylibSpread = ["spread_is"], MachoDylibUses = ["from_is", "unused_is", "weaken_is"], MachoDylibReach = ["spread_all"], MachoDylibHomes = ["provides_is", "fulfil_is"], MachoDylibLeave = ["leaving_is", "remove_is"], MachoProvide = ["offer_is", "offers_are", "library_is", "loader_is", "loaded_is"], MachoLibraryStage = ["spread_rows", "list_is", "libraries_right", "places_right"], MachoDylibCases = [], MachoDylibExample = ["right"] }
+modules = { Straight = [], LoopRounds = [], LoopInverse = [], IteratorStream = [], MachoDylibKeep = ["drops_exact", "keep_exact", "renumber_exact", "aligned"], MachoDylibCombine = ["combine_is"], MachoDylibSpread = ["spread_is"], MachoDylibUses = ["from_is", "unused_is", "weaken_is"], MachoDylibReach = ["spread_all"], MachoDylibHomes = ["provides_is", "fulfil_is"], MachoDylibLeave = ["leaving_is", "remove_is"], MachoProvide = ["offer_is", "offers_are", "library_is", "loader_is", "loaded_is"], MachoProvideExample = ["names"], MachoLibraryStage = ["spread_rows", "list_is", "libraries_right", "places_right"], MachoSearchOrder = ["order_is", "all_is"], MachoSearchExample = ["searched", "turns"], MachoDylibCases = [], MachoDylibExample = ["right"] }
 arbitrary = true
 
 [macho-dylib-plan.models]
+"Shared0T.Insts.CoreBorrowBorrow.borrow" = "fun x => ok x"
+"Shared0A.Insts.CoreCmpOrd.cmp" = "fun a b => OrdInst.cmp a b"
+"Shared0Slice.Insts.CoreDefaultDefault.default" = "ok (Slice.new T)"
+"Str.Insts.CoreCmpPartialOrdStr.partial_cmp" = "fun a b => do let o ← core.str.traits.OrdStr.cmp a b; ok (some o)"
+"alloc.string.String.as_str" = "fun s => alloc.string.String.Insts.CoreBorrowBorrowStr.borrow s"
 "Shared0U64.Insts.CoreOpsBitShrUsizeU64.shr" = "fun x n => x >>> n"
 "alloc.string.String.Insts.CoreCmpPartialEqShared0Str.eq" = "fun s t => do let b ← alloc.string.String.Insts.CoreBorrowBorrowStr.borrow s; ok (decide (b.val = t.val))"
 "core.mem.take" = "fun x => do let fresh ← defaultDefaultInst.default; ok (x, fresh)"
@@ -779,7 +809,7 @@ roots = ["crate::offer", "crate::better", "crate::target", "crate::_::leads"]
 opaque = ["bald_macho_input::_::is_lto_weak_loser"]
 include = ["bald_macho_types::_", "bald_macho_ids::_", "bald_macho_input::MachoObject", "bald_macho_input::MachoSection", "bald_macho_input::SectionExtras", "bald_macho_names::NameId", "bald_macho_names::ObjectNames", "bald_macho_names::_::get", "bald_macho_names::_::index"]
 cases = "MachoLiveNameCases"
-modules = { Straight = [], PartialLoop = [], MachoLiveNameCases = [], MachoLiveNamed = ["offer_exact", "better_exact", "first_is", "target_exact"], MachoLiveNames = ["shares_is", "chosen_is", "leads_is"] }
+modules = { Straight = [], PartialLoop = [], MachoLiveNameCases = [], MachoLiveNamed = ["offer_exact", "better_exact", "first_is", "target_exact"], MachoLiveNamedExample = ["kept", "found"], MachoLiveNames = ["shares_is", "chosen_is", "leads_is"], MachoLiveNamesExample = ["holds"] }
 uses = ["macho-symbol-plan"]
 
 # What the walk starts with, by the symbols and sections of each object.
@@ -789,7 +819,7 @@ roots = ["crate::object_roots"]
 opaque = ["crate::root_by_name", "crate::cut_by_structure"]
 include = ["bald_macho_types::_", "bald_macho_ids::_", "bald_macho_input::MachoObject", "bald_macho_input::MachoSection", "bald_macho_input::SectionExtras", "bald_macho_input::_::sect_type", "bald_macho_names::NameId", "bald_macho_names::ObjectNames", "bald_macho_names::_::get", "bald_macho_names::_::index", "bald_macho_live_definitions::Definitions", "bald_macho_live_definitions::_::leads", "bald_macho_live_definitions::_::loses", "bald_macho_live_definitions::_::is_weak"]
 cases = "MachoLiveRootCases"
-modules = { Straight = [], PartialLoop = [], MachoLiveRootCases = [], MachoLiveRooted = ["forced", "whole", "roots_exact"], MachoLiveRootExample = ["keeps", "uncut"] }
+modules = { Straight = [], PartialLoop = [], MachoLiveRootCases = [], MachoLiveRooted = ["forced", "whole", "roots_exact"], MachoLiveRootExample = ["rooted", "keeps", "uncut"], MachoLiveStarted = ["started"], MachoLiveStartedExample = ["holds"] }
 
 # Everything that the roots of a link lead to stays.
 [macho-live]
@@ -799,7 +829,7 @@ roots = ["crate::walk::visit", "crate::walk::settle", "crate::graph::_::expand",
 opaque = ["bald_macho_atom_lookup::_::section_containing", "bald_macho_reloc_target::liveness::additional_target", "bald_macho_reloc_target::liveness::arm_scattered_target", "bald_macho_reloc_target::liveness::other_string", "bald_macho_input::_::is_section"]
 include = ["bald_macho_types::_", "bald_macho_ids::_", "bald_macho_input::MachoObject", "bald_macho_input::MachoSection", "bald_macho_input::SectionExtras", "bald_macho_input::_::reloc_value", "bald_macho_input::_::reloc_values", "bald_ragged_table::RaggedTable", "bald_ragged_table::_::index", "bald_ragged_table::_::row", "bald_macho_names::NameId", "bald_macho_names::ObjectNames", "bald_macho_names::_::get", "bald_macho_names::_::index", "bald_macho_read::pairs::_", "bald_macho_live_definitions::Definitions", "bald_macho_live_definitions::_::leads", "bald_macho_unwind_graph::NamedEdges", "bald_macho_unwind_graph::NamedRow", "bald_macho_unwind_graph::NamedLink", "bald_macho_unwind_graph::_::first", "bald_macho_unwind_graph::_::next", "bald_macho_reloc_target::liveness::has_implicit_addend"]
 cases = "MachoLiveCases"
-modules = { Straight = [], PartialLoop = [], MachoLiveCases = [], MachoLiveVisit = ["visit_exact"], MachoLiveSettle = ["settle_exact"], PeWalkMarks = [], MachoLiveRecords = ["next_exact"], MachoLiveStep = ["refer_exact", "expand_exact"], MachoLiveRun = ["work_closed", "walk_exact", "asked_exact", "settled"], MachoLiveStage = ["refers", "closes", "kept_all"] }
+modules = { Straight = [], PartialLoop = [], MachoLiveCases = [], MachoLiveVisit = ["visit_exact"], MachoLiveSettle = ["settle_exact"], PeWalkMarks = [], MachoLiveRecords = ["next_exact"], MachoLiveStep = ["refer_exact", "expand_exact"], MachoLiveRun = ["work_closed", "walk_exact", "asked_exact", "settled"], MachoLiveStage = ["refers", "closes", "kept_all"], WasmRun = [], RunForward = [], MachoLiveStageExample = ["holds"] }
 
 [macho-live.models]
 "alloc.vec.Vec.split_off" = "fun v i => if i.val ≤ v.val.length then ok (.from (v.val.drop i.val) (Nat.le_trans (by simp) v.property), .from (v.val.take i.val) (Nat.le_trans (by simp) v.property)) else fail .panic"

@@ -36,7 +36,7 @@ So a program that needs a name which nothing defines has no right image, and a l
 
 - Order, padding, room for later edits, and anything that no piece accounts for.
 - Pieces that nothing needs. Without `-dead_strip` all have to stay, apart from constants and definitions that lost to another.
-- The order of libraries that only objects ask for (`LC_LINKER_OPTION`). Bald and LLD sort them.
+- The order in which libraries that only objects ask for (`LC_LINKER_OPTION`) are loaded.
 - Whether equal constants are merged, and equal functions as Apple's linker does it (`-deduplicate`), and initializers are pointers or `__init_offsets`.
 - Which [optimization hints](#optimization-hints) are used. A group of arm64 instructions may differ from what its relocations say if it has the same effect.
   The compiler promises with the hint that nothing else uses the registers in between.
@@ -45,17 +45,24 @@ So a program that needs a name which nothing defines has no right image, and a l
   Bald the last. The Lean linker hides the name. If the sizes differ, all follow the largest (`c-common-hidden`).
 - What dyld is asked for if a file uses an alias of a definition here (`Link.via`). The Lean linker asks for the definition. Bald and LLD ask for the alias by its own name, or not at
   all if it is hidden. They differ only if the definition is weak and another image has one of either name.
+- With `-dead_strip`: unused parts of what `Job.parted` lists, if nothing pins them. These are non-lazy pointers and the lists `__objc_classrefs`, `__objc_classlist`, `__objc_catlist`,
+  `__objc_nlclslist` and `__objc_nlcatlist`. They may go even from an object without `MH_SUBSECTIONS_VIA_SYMBOLS`, all other data of which stays ([measured](#what-stays)). In an object with it, unused
+  interposing tables and thread-local initializers may go as well.
 - Whether a program with `-dead_strip` exports a number that nothing uses (`Link.idle`). Bald and LLD leave it out.
 - Whether a program exports a weak number with a name that Rust makes up. No image can replace a number.
 - Symbol tables, as far as dyld doesn't read them. So `-x` and `-S` say nothing here, and neither do lists of data in code.
 
-Linkers for macOS differ on what some commands select. `Selects` allows each way (`Rules`):
+Linkers for macOS differ on what some commands select (`Rules`):
 
 | Rule | The Lean linker and LLD | Apple's linker | Bald |
 | --- | --- | --- | --- |
 | An archive member has data for a name that is only tentative storage so far | Stays out | Loaded | Loaded |
 | Contents and initializers of archive members | In the order of loading | As on the command line | As on the command line if an object follows an archive, else in the order of loading |
 | Names that `-alias` renames load archive members | After the files | | Before them |
+| Public libraries that others only pass on are searched (`passedLast`) | Together with the first library that passes them on | [After the whole command line](#which-library-a-name-comes-from) | As Apple's |
+
+`Selects` allows each way for the first three. The last one could give a program another library than its command asks for, so the claim names the order: Bald has to follow Apple's,
+and `EquivalentIf false` and `MachoLinkClaimMain --lld` judge LLD and the Lean linker by theirs. The Lean linker can follow either (`reference_equivalent`).
 
 If the first rule makes a link impossible, since that member needs something undefined, Bald refuses what the Lean linker links. Hence `accepts` asks only for
 links that work under every rule.
@@ -110,7 +117,7 @@ By the claim, some images of LLD 23 are wrong. `macho_link_claim.py` lists them 
 - `__init_offsets` always names the image's own copy of a weak constructor, even if another image's definition replaces it.
 - An exported number has the image's address subtracted.
 - With `-dead_strip`, interposing tables (`S_INTERPOSING`) and `S_THREAD_LOCAL_INIT_FUNCTION_POINTERS` go unless something refers to them, although dyld finds them by their type.
-  Of objects with `MH_SUBSECTIONS_VIA_SYMBOLS`, Bald and Apple's linkers drop them as well unless they are pinned. The claim still asks for them there, and is about to be narrowed.
+  Of objects with `MH_SUBSECTIONS_VIA_SYMBOLS`, [Apple's linkers](#what-stays) and Bald drop them as well unless they are pinned, and the claim doesn't ask for them there.
 - A library that only a weak library passes on is loaded strongly, unlike by [Apple's linkers](#libraries).
 - The records of an object's `__eh_frame` after a length of zero are left out, so that their functions do not unwind. Only hand-written assembly has such zeros.
   Bald and the Lean linker read on. Bald leaves such zeros out, also those before the first record, since they would hide the records of all later objects from who reads `__eh_frame` in order (`zeros`).
@@ -123,7 +130,7 @@ python3 ../scripts/compile-lean.py --deps --exe MachoLinkClaimMain --opt 2 Macho
 "$LEAN_PATH/MachoLinkClaimMain" a.out -arch arm64 -platform_version macos 13.0 13.0 main.o -lSystem
 ```
 
-It prints `right`, or what is wrong. `Link.audit` proves that an image that passes is right. The addresses come from a search
+It prints `right`, or what is wrong. `--lld` before the image is for images of LLD and the Lean linker. `Link.audit` proves that an image that passes is right. The addresses come from a search
 (`MachoLinkMeaningFind`) that isn't trusted, so an error can also mean that the search failed. The Lean linker runs the same check on each
 image before it delivers it, with its own addresses.
 
@@ -486,7 +493,8 @@ What it assumes:
 
 - **Rayon and atomics** (`Runs`, `Logged`): a scope runs each of its jobs to the end, and of those that set a mark, one alone hears that it is new. `Walk`, `Shared`, `Spawner` and `Waking` connect the
   proved functions with them, and are read, not proved.
-- **The start** (`Starts`): `bald_macho_live_roots::collect` gives the claim's roots and what the command asks for, and `UnwindEdges` the personality function and exception table of each function.
+- **The start** (`Starts`): the walk starts with the claim's roots and what the command asks for, which is mostly proved, see below. `UnwindEdges` has the personality function and exception table of each
+  function, which is not.
 - **Names** (`Agrees`): an alias of tentative storage has to use its name, and an offset that leads from one string to another has to be known (`additional_target`). That each name leads
   to the atom with its definition (`Agrees.leads`) is proved, see below.
 - **Reading and cutting** (`Reads`, `Knows`): the atoms, records and symbols are those of the files. Most of it is what `CutFrom` and `piece_fixups` say about [cutting](#cutting-sections-into-pieces).
@@ -525,9 +533,32 @@ end, and also stay if they use a name that is only used elsewhere, such as tenta
 
 It assumes that the names have the numbers that the table gives them, and what `collect` tells it of the command: which symbols other images may find, and which are labels (`Inputs`).
 In [an example](../verification/aeneas/MachoLiveRootExample.lean) all of it holds: a replaced definition with a second name, and initializers.
-Tests by a section's name (`root_by_name`, `cut_by_structure`) are not translated. The step from these roots to those of the claim is open.
+Tests by a section's name (`root_by_name`, `cut_by_structure`) are not translated.
 
-Not proved yet: that these are all roots of the claim, unwind information, and links without `-dead_strip`, where only weak copies and literals are left out (`bald-macho-coalesce`).
+`started` in [MachoLiveStarted](../verification/aeneas/MachoLiveStarted.lean) puts the roots of all objects together (`Walked.Rooted`), and
+[MachoLinkRooted](../verification/MachoLinkRooted.lean) proves that they include the roots of the claim (`Walked.Rooted.roots`, for `Starts.roots`). The names that the command asks for have marks from the start,
+so what they mean stays (`Walked.Closed.asked`, for `Starts.asked`). That needs, for each root of the claim (`Fits`):
+
+- its symbols lie in the same atom of Bald, and the walk's table has the definitions that the link chooses, as `leads_is` proves;
+- if all names of an atom lose, then so do those of each piece in it;
+- if other images may find a definition that the link chose, then one of its copies is neither hidden nor `.weak_def_can_be_hidden`.
+
+**What Apple's linkers drop.** On 2026-12-30 the new and the classic linker of Xcode 16.4 linked small objects with `-dead_strip`, on arm64 and x86-64 Macs. Nothing referred to the data:
+
+| Data | Without `MH_SUBSECTIONS_VIA_SYMBOLS` | With it |
+| --- | --- | --- |
+| Plain data | Stays | Goes |
+| Interposing tables, `S_THREAD_LOCAL_INIT_FUNCTION_POINTERS` | Stay | Go |
+| Pointers to initializers | Stay | Stay |
+| Non-lazy pointers, `__objc_classrefs`, `__objc_nlclslist`, `__objc_nlcatlist` | Go | Go |
+| `__objc_classlist`, `__objc_catlist`, with real classes | Go: the class and the category are missing at run time | Go |
+| `__objc_superrefs` | Stay with the classic linker | Go |
+| Literal pointers | Stay with the new linker. The classic one refused the object | Go with the new linker |
+
+All of it stays if the section has `S_ATTR_NO_DEAD_STRIP`, except that the new linker still drops `__objc_classrefs` and non-lazy pointers. Compilers set it for lists of classes. `REFERENCED_DYNAMICALLY` on
+a local symbol pins its data in the classic linker only. Bald drops what both drop, and where they differ it keeps the data.
+
+Not proved yet: unwind information, and links without `-dead_strip`, where only weak copies and literals are left out (`bald-macho-coalesce`).
 
 ### Optimization hints
 
@@ -572,12 +603,18 @@ proves what follows for the image: an atom's address leaves the remainder that i
 - `place_folded` puts a folded atom where its representative is, and `place_within` moves an atom that shares only a part of another ([MachoFolded](../verification/aeneas/MachoFolded.lean)).
 - `stack` in [bald-macho-layout](../crates/bald-macho-layout/src/lib.rs) gives the sections of a segment addresses behind each other (`stack_bands` in
   [MachoStack](../verification/aeneas/MachoStack.lean)). `__TEXT` and the segments of data use it.
+- `layout` gives every output section an address (`layout_is` in [MachoPlaced](../verification/aeneas/MachoPlaced.lean)): no two share a byte, each is aligned, the segments lie on pages of their own
+  behind each other with their sections inside, and the atoms keep their seats (`Arranged`). For that, its steps are functions of their own. `adjust`, `align_threads` and `reserve` only make sections
+  larger and more aligned, and rename at most `__DATA` to `__DATA_CONST` ([MachoGrown](../verification/aeneas/MachoGrown.lean)). `order` has every section once
+  ([MachoSorted](../verification/aeneas/MachoSorted.lean)), `groups` puts each into the segment with its name ([MachoGroups](../verification/aeneas/MachoGroups.lean)), and `place` gives the addresses.
+  [MachoLayoutExample](../verification/aeneas/MachoLayoutExample.lean) runs all of them on three sections.
 
 `folded_is` assumes that no representative is folded itself, and `settle_is` that names of sections fit into 16 bytes. In an incremental image, atoms are assumed to be smaller than 2^50 bytes.
 On 2026-12-30, a temporary build of Bald compared this with its tables in all 2,277 links of the Mach-O tests, 168 of them with folds. All fit, and each atom that is kept had a place. With `--icf=all`,
 a function can share the address of one with another distance to an aligned address. The Lean linker doesn't support that option.
 
-Not proved yet: the merge with many threads, that the list has each kept atom, and that the segments follow each other. Then `Laid`, `Places` and `Assigned.Fits` follow.
+Not proved yet: the merge with many threads, that the list has each kept atom, and that what the linker adds between merging and layout leaves the atoms alone. Then `Laid`, `Places` and
+`Assigned.Fits` follow.
 
 ### Header and load commands
 
@@ -706,6 +743,34 @@ checked on a Mac on 2026-12-30, with the new one (ld-1167.5) and `-ld_classic`:
 - **Both weak and re-exported:** re-exported, whichever option comes first, as Bald, LLD and Apple's new linker do.
 - **Only unused code can't do without it:** with `-dead_strip`, either way (`insists`). Bald, LLD and Apple's classic linker ask for it, and Apple's new one doesn't.
 - **An older home of its names is loaded** (`$ld$previous$`): then the newer one may be left out (`Linked.older`).
+
+### Which library a name comes from
+
+Apple's linkers search the libraries and archives of the command in their order, each together with the private libraries that it passes on, such as `/usr/lib/system/libsystem_malloc.dylib` in libSystem.
+Public libraries that others only pass on come after all of them (`Inputs.arrange`, `exports_sorted` in [MachoLinkProvided](../verification/MachoLinkProvided.lean)). So an archive or a library after `-framework Cocoa` can define a name that Cocoa only passes on from AppKit. LLD takes
+AppKit's.
+
+If a library's file has names for an older version of another one (`$ld$previous$`), they are searched together with that library.
+
+Among the public libraries that others pass on, the new linker goes level by level from the command. In each level, the libraries that pass on others come by install name, and what each one passes on in the order of its
+list, which is sorted in a stub. The classic linker goes by install name alone. Bald does what the new one does. Both ways were measured on a Mac on 2026-12-30 with ld-1167.5 and
+ld64-955.13:
+
+What only objects ask for (`LC_LINKER_OPTION`) comes after all of this, in rounds: first the options of the command's own objects, and then those of each archive member that is loaded
+later. A round takes its frameworks and then its libraries, each by name, whether they are archives or not. What these pass on follows, before the next round. A library that an option of the
+first round names has its place there, even if one of the command passes it on. In later rounds it keeps its earlier place. LLD sorts in the same way, but starts after it has loaded members, and never puts off what a library passes on.
+
+- 92 small command lines, with stubs and with dylibs. Bald takes the same library as the new linker in each, and loads the same ones in the same order.
+- 78 small links with options in objects, where Bald takes the same library as the new linker in each. The classic one differs in 7, since it puts off all that libraries pass on to the very end.
+- All 6,422 names that several libraries behind AppKit, Carbon or Cocoa have, over these three frameworks and 24 pairs of frameworks of the macOS SDK. The new linker followed the first rule for each name, and the classic one the second.
+- The 79 programs of [the corpus](macho-programs.md), among them Swift, Objective-C and Rust, for both processors: Bald and the new linker import each of 5,535 names from the same library.
+- `malloc` in an archive after `-lSystem` comes from libSystem, and in an archive before it from the archive.
+
+The load commands are another matter: libraries of the command in its order, then those that objects ask for in any round by name, and then the others by install name. `search` in [macho_link_claim.py](../verification/macho_link_claim.py) has a case for each rule.
+
+[`search`](../crates/bald-macho-dylib-plan/src/search.rs) goes through the levels in Bald. [MachoSearchOrder](../verification/aeneas/MachoSearchOrder.lean) proves that it gives the libraries in the order of the Lean linker's `levels`
+(`order_is`), and that each library then has one turn, that of its first request (`all_is`). By reading only: `order` in [bald-macho-library-search](../crates/bald-macho-library-search/src/order.rs) calls it for each
+round, and `plan_with_previous` offers the names of the libraries in that order, each older home with the library whose file has its names.
 
 ## What is assumed
 

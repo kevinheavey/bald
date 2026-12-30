@@ -54,12 +54,4 @@ def ObjectType := wrapped 332#u16 [(62,4),(70,2)]
 /-- Where an x64 object says that its relocations and symbols are. -/
 def ObjectPlaces := wrapped 34404#u16 [(44,4),(8,4)]
 
-/-- What the merge gets of two inputs with two resources and one. -/
-def MergeGather : Option (List (Nat × Nat)) :=
-  match (merge.gather (⟨⟨⟨fun _ i => ok (if i = 0#usize then 2#usize else 1#usize)⟩,fun _ i => ok (if i = 0#usize then 2#usize else 1#usize,())⟩,fun _ i => ok (if i = 0#usize then 2#usize else 1#usize)⟩ :
-      core.ops.function.Fn Unit Std.Usize Std.Usize) (⟨⟨⟨fun _ x => ok x⟩,fun _ x => ok (x,())⟩,fun _ x => ok x⟩ : core.ops.function.Fn Unit (Std.Usize × Std.Usize) (Std.Usize × Std.Usize))
-      2#usize 3#usize () ()).match with
-  | .ok out => some (out.val.map fun x => (x.1.val,x.2.val))
-  | _ => none
-
 end ResourceCases

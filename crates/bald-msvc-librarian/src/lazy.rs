@@ -5,7 +5,7 @@
 use super::{Work, probe};
 use anyhow::{Context, Result};
 use bald_coff_archive::{Archive, Member};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -22,6 +22,7 @@ struct Input {
     paths: Vec<PathBuf>,
     members: Vec<Vec<u8>>,
     loaded: Vec<bool>,
+    dirty: bool,
 }
 
 impl Input {
@@ -62,6 +63,36 @@ fn stub(machine: u16, marker: &str, symbols: &[&[u8]]) -> Result<Vec<u8>> {
     strings[..4].copy_from_slice(&len.to_le_bytes());
     bytes.extend(strings);
     Ok(bytes)
+}
+
+// A native leaf without new roots or undefineds cannot cause a new
+// extraction. An already searched CRT default is common on cl objects.
+fn leaf(data: &[u8], log: &[u8]) -> bool {
+    use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL};
+    if !bald_coff::is_coff(data) {
+        return false;
+    }
+    let Ok(obj) = bald_coff::CoffObject::parse("thin member", data) else { return false };
+    if obj.symbols.iter().any(|s| {
+        s.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL
+            || s.storage_class == IMAGE_SYM_CLASS_EXTERNAL && s.section_number == 0
+    }) {
+        return false;
+    }
+    obj.directives().all(|(key, value)| {
+        let Some(value) = value else { return false };
+        if !key.eq_ignore_ascii_case(b"defaultlib") {
+            return false;
+        }
+        let lib = |n: &[u8]| n.last_chunk::<4>().is_some_and(|x| x.eq_ignore_ascii_case(b".lib"));
+        log.split(|&b| b == b'\n').any(|line| {
+            let Some(file) = line.trim_ascii().strip_prefix(b"Searching ").and_then(|s| s.strip_suffix(b":")) else {
+                return false;
+            };
+            let name = file.rsplit(|&c| matches!(c, b'/' | b'\\')).next().unwrap_or_default();
+            name.eq_ignore_ascii_case(value) || lib(name) && name[..name.len() - 4].eq_ignore_ascii_case(value)
+        })
+    })
 }
 
 #[derive(Default)]
@@ -113,7 +144,8 @@ impl Batch {
             .enumerate()
             .map(|(i, names)| stub(machine, &format!("{}{slot}_{i}", self.prefix), names))
             .collect::<Result<_>>()?;
-        let input = Input { slot, staged, index, names, paths, members, loaded: vec![false; symbols.len()] };
+        let input =
+            Input { dirty: false, slot, staged, index, names, paths, members, loaded: vec![false; symbols.len()] };
         let bytes = input.image()?;
         self.inputs.push(input);
         Ok(Some(bytes))
@@ -132,51 +164,40 @@ impl Batch {
         if self.is_empty() && !search {
             return Ok(());
         }
-        // Bound repeated archive construction on long dependency chains.
-        let mut depth = 0;
+        // Only another selected member or a new root can extend the
+        // frontier. Never open the rest of an archive to cap the depth.
         loop {
             let log = probe::search(cmd, dir, stats)?;
             let added = extend(cmd, &log)?;
-            let mut needed = BTreeSet::new();
+            let mut again = added;
             if !self.is_empty() {
                 let text = String::from_utf8_lossy(&log);
                 for line in text.lines() {
                     let Some((_, tail)) = line.split_once(&self.prefix) else { continue };
                     let Some((slot, member)) = tail.trim().split_once('_') else { continue };
-                    if let (Ok(slot), Ok(member)) = (slot.parse::<usize>(), member.parse::<usize>()) {
-                        needed.insert((slot, member));
-                    }
-                }
-                if !needed.is_empty() {
-                    depth += 1;
-                }
-            }
-            let mut changed = false;
-            for input in &mut self.inputs {
-                let mut dirty = false;
-                for (i, path) in input.paths.iter().enumerate() {
-                    let selected = needed.contains(&(input.slot, i));
-                    if input.loaded[i] || depth != 4 && !selected {
+                    let (Ok(slot), Ok(i)) = (slot.parse::<usize>(), member.parse::<usize>()) else { continue };
+                    let input = self.inputs.iter_mut().find(|input| input.slot == slot).context("invalid thin slot")?;
+                    let loaded = input.loaded.get_mut(i).context("invalid thin member")?;
+                    if *loaded {
                         continue;
                     }
-                    let bytes = match load(path) {
-                        Ok(bytes) => bytes,
-                        Err(_) if !selected => continue,
-                        Err(error) => return Err(error.context(format!("thin archive member {}", path.display()))),
-                    };
+                    let path = &input.paths[i];
+                    let bytes = load(path).with_context(|| format!("thin archive member {}", path.display()))?;
                     stats.copies += 1;
                     stats.bytes += bytes.len();
+                    again |= !leaf(&bytes, &log);
                     input.members[i] = bytes;
-                    input.loaded[i] = true;
-                    dirty = true;
-                }
-                if dirty {
-                    fs::write(&input.staged, input.image()?)?;
-                    changed = true;
+                    *loaded = true;
+                    input.dirty = true;
                 }
             }
-            if !added && (!changed || (!search && self.inputs.iter().all(|a| a.loaded.iter().all(|&v| v)))) {
+            if !again || (!added && !search && self.inputs.iter().all(|a| a.loaded.iter().all(|&v| v))) {
                 break;
+            }
+            for input in &mut self.inputs {
+                if std::mem::take(&mut input.dirty) {
+                    fs::write(&input.staged, input.image()?)?;
+                }
             }
         }
         for mut input in self.inputs.drain(..) {

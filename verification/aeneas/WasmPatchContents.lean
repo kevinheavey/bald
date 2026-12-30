@@ -1,5 +1,5 @@
 import WasmPatchLoop
-import WasmLinkRecordsProofs
+import WasmLinkFilled
 
 /-! What Bald makes of a function body and of a data segment has the contents that stages `Code` and `Data` of the WebAssembly claim
 want, if the tables of the patcher mean what `Records.Fits` says. -/
@@ -17,8 +17,8 @@ structure Read (p : Patcher) (object : Nat → Nat) (l : Link) (im : Image) (use
   whole : Whole (WasmField.bytes c.bytes.val) 0 fixups
   plain : ∀ fx ∈ fixups, Plain fx
   mine : ∀ fx ∈ fixups, used f fx
-  /-- That there is a claim is for this stage to show: Bald refuses the link if not. `Keeps.fields` and `Numbers.all` say the rest of every kept thing. -/
-  claims : ∀ fx ∈ fixups, ∃ c, l.claim im f here fx = .ok c ∧ ∀ t, c.thing? = some t → (im.at t).isSome = true
+  /-- Whatever the patcher fills in has a claim (`Link.claimed`), about a thing with a number (`Keeps.found`). -/
+  claims : ∀ fx ∈ fixups, (records p object).Fills f here fx → ∃ c, l.claim im f here fx = .ok c ∧ ∀ t, c.thing? = some t → (im.at t).isSome = true
 
 private theorem whole_known {b : Bytes} {n : Nat} {fs : List WasmLink.Fixup} (h : Whole b n fs) : ∀ fx ∈ fs, (field? fx.kind).isSome = true := by
   induction fs generalizing n with
@@ -41,7 +41,7 @@ structure Laid (p : Patcher) (object : Nat → Nat) (l : Link) (out : WasmLink.M
 private theorem filled_ok (laid : Laid p object l out im used) {code : Bool} {f here : Nat} {oi : Std.Usize} {c} {d : Option Std.Usize} {places}
     {s t : Slice Std.U8} {offs offs'} {fixups} (read : Read p object l im used f oi c (if code then none else some here) fixups)
     (start : s.val = c.bytes.val)
-    (place : ∀ fx ∈ fixups, FieldIn l im f fx (d.map (·.val)) (if code then none else some here))
+    (where_ : (d.map (·.val)).isSome = (if code then none else some here).isSome) (place : ∀ fx ∈ fixups, FieldIn l im f fx (d.map (·.val)) (if code then none else some here))
     (run : Patcher.image_fields p oi c d places s offs = ok (.Ok (), t, offs')) :
     offs' = offs ∧ l.Contents out im code f here (WasmField.bytes c.bytes.val) fixups (WasmField.bytes t.val) ∧ t.val.length = c.bytes.val.length := by
   obtain ⟨o, relocs, at_, list, rfl⟩ := read.list
@@ -52,7 +52,8 @@ private theorem filled_ok (laid : Laid p object l out im used) {code : Bool} {f 
   have inside : ∀ x ∈ filled, x.1 ∈ relocs.map fixup := fun x hx => names ▸ List.mem_map_of_mem hx
   have := laid.fits.contents (code := code) (f := f) (here := here) (data := d.map (·.val)) (filled := filled)
     (input := WasmField.bytes c.bytes.val) (by rw [names]; exact read.whole) (fun x hx => place _ (inside x hx))
-    (fun x hx => read.claims _ (inside x hx)) (fun x hx => read.plain _ (inside x hx)) (fun x hx => read.mine _ (inside x hx))
+    (fun x hx => read.claims _ (inside x hx) ⟨_, x.2, where_, by
+      rw [show (records p object).object f = oi.val from read.file]; exact values x hx⟩) (fun x hx => read.plain _ (inside x hx)) (fun x hx => read.mine _ (inside x hx))
     (fun x hx => by rw [show (records p object).object f = oi.val from read.file]; exact values x hx)
   rw [names] at this
   refine ⟨by rw [bytes, start]; exact this, ?_⟩
@@ -71,7 +72,7 @@ theorem body_ok (laid : Laid p object l out im used) {source : PatchSource} (min
   obtain ⟨⟨r, t', o⟩, h, h1⟩ := bind_ok_ex run
   have := ok_inj h1
   cases this
-  exact (filled_ok laid (code := true) read copy (fun _ _ => .inl ⟨rfl, rfl⟩) h).2.1
+  exact (filled_ok laid (code := true) read copy rfl (fun _ _ => .inl ⟨rfl, rfl⟩) h).2.1
 
 /-- The same for `write`, which copies the body first. -/
 theorem write_ok (laid : Laid p object l out im used) {source : PatchSource} (mine : source.patcher = p) {f : Nat} {fixups}
@@ -116,7 +117,7 @@ theorem data_ok (laid : Laid p object l out im used) {f n : Nat} {oi di : Std.Us
   | Ok u =>
   simp at h6
   obtain ⟨made, moved⟩ := h6
-  obtain ⟨same, contents, length⟩ := filled_ok laid (code := false) (here := n) read copy
+  obtain ⟨same, contents, length⟩ := filled_ok laid (code := false) (here := n) read copy rfl
     (fun fx mem => .inr ⟨di.val, n, info, bytes, fixups, rfl, rfl, placed, segment, mem⟩) h
   subst same
   refine ⟨moved.symm, ?_⟩

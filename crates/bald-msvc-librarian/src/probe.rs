@@ -61,8 +61,10 @@ pub(super) fn search(cmd: &Command, dir: &Path, stats: &mut Work) -> Result<Vec<
     }
     stats.searches += 1;
     let output = bald_process_lifetime::child::output(&mut invoke)?;
-    let mut log = output.stdout;
-    log.extend(output.stderr);
+    let mut log = bald_c2_artifacts::link_log::normalize(output.stdout)?;
+    log.extend(bald_c2_artifacts::link_log::normalize(output.stderr)?);
+    #[cfg(unix)]
+    super::normalize_wine_search(&mut log)?;
     ensure!(
         !output.status.success()
             && log.split(|&b| b == b'\n').any(|line| {
@@ -83,6 +85,12 @@ fn libraries(log: &[u8]) -> Result<Vec<PathBuf>> {
         };
         if file.last_chunk::<4>().is_some_and(|e| e.eq_ignore_ascii_case(b".lib")) {
             let file = PathBuf::from(std::str::from_utf8(file)?);
+            #[cfg(unix)]
+            let file = if file.as_os_str().as_encoded_bytes().get(1) == Some(&b':') {
+                bald_c2_artifacts::wine::Drives::current().host(&file).context("unmapped Wine library path")?
+            } else {
+                file
+            };
             paths.insert(file);
         }
     }

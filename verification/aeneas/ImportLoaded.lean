@@ -13,7 +13,7 @@ theorem table_loads {needed : List Needed} {t : Idata} {rva : Std.U64} {b : Byte
     (room : off+t.size.val ≤ min r.size r.stored)
     (stored : ∀ buf, write_inner t rva = ok (.Ok buf) → ∀ i (lt : i < (raw buf.val).length), Relr.Elf.bytes b (r.offset+off+i) = (raw buf.val)[i].toNat)
     (directory : (v.directory 1).1 = rva.val) (some_ : v.directory 1 ≠ (0,0)) :
-    ∃ now later, v.imports.toList = now ++ later ∧ Given now needed (rva.val+t.iat_off.val) t ∧ ∀ i ∈ later, i.delayed = true := by
+    ∃ now later, v.imports.toList = now ++ later ∧ Given v.machine.width now needed (rva.val+t.iat_off.val) t ∧ ∀ i ∈ later, i.delayed = true := by
   obtain ⟨buf,run,len,reads⟩ := loads_
   have holds := PeLink.loads_holds sound mem (at_ := off) (k := 0) (bs := raw buf.val) (by rw [PeBytes.raw_length,len]; omega) fun i lt => by
     simpa using stored buf run i lt
@@ -35,7 +35,7 @@ theorem mixed_loads {gnu : Bool} {needed : Slice Needed} {dir iat body entry : S
     {older : List (String × Nat × List PeLink.ImportName)} (some_ : v.directory 1 ≠ (0,0)) (behind_ : (v.directory 1).1+20*older.length = rva.val+dir.val)
     (pieces : ∀ (k : Nat) q, older[k]? = some q → PeLink.Offered (v.mapped b) v.machine.width ((v.directory 1).1+20*k) q.1 q.2.1 q.2.2 ∧ 0 < q.2.1 ∧
       (v.mapped b).Covers ((v.directory 1).1+20*k) 20) :
-    ∃ now later, v.imports.toList = older.map (fun q => PeLink.offer v.machine.width q.1 q.2.1 q.2.2) ++ now ++ later ∧ Given now needed.val (rva.val+iat.val) t ∧
+    ∃ now later, v.imports.toList = older.map (fun q => PeLink.offer v.machine.width q.1 q.2.1 q.2.2) ++ now ++ later ∧ Given v.machine.width now needed.val (rva.val+iat.val) t ∧
       ∀ i ∈ later, i.delayed = true := by
   have holds := PeLink.loads_holds sound mem (at_ := 0) (k := 0) (bs := raw out.val) (by rw [PeBytes.raw_length]; omega) fun i lt => by simpa using stored i lt
   rw [Nat.add_zero,at_] at holds

@@ -33,7 +33,7 @@ fn previous_provider_fulfils_only_a_referenced_explicit_input_after_deduplicatio
                 ],
                 (&[], &[], &[]),
                 &mut names,
-                &[PreviousDylib { provider: 2, parent: 1, symbols: vec![b"_x".to_vec()] }],
+                (&[PreviousDylib { provider: 2, parent: 1, symbols: vec![b"_x".to_vec()] }], &[]),
             );
             let imports: Vec<_> = imported.then(|| names.find(b"_x").unwrap()).into_iter().collect();
             strip_unused(&mut plan, &names, &imports);
@@ -58,7 +58,7 @@ fn unrelated_import_from_the_same_install_name_keeps_original_explicit_library()
         &[DylibUse::default(), DylibUse::default(), DylibUse { autolinked: true, ..Default::default() }],
         (&[], &[], &[]),
         &mut names,
-        &[PreviousDylib { provider: 2, parent: 0, symbols: vec![b"_moved".to_vec()] }],
+        (&[PreviousDylib { provider: 2, parent: 0, symbols: vec![b"_moved".to_vec()] }], &[]),
     );
     let imports = [names.find(b"_other").unwrap()];
     strip_unused(&mut plan, &names, &imports);
@@ -85,7 +85,7 @@ fn direct_export_with_the_same_name_can_win_over_a_previous_provider() {
             ],
             (&[], &[], &[]),
             &mut names,
-            &[PreviousDylib { provider: 2, parent, symbols: vec![b"_value".to_vec()] }],
+            (&[PreviousDylib { provider: 2, parent, symbols: vec![b"_value".to_vec()] }], &[]),
         );
         let imports = [names.find(b"_value").unwrap()];
         strip_unused(&mut plan, &names, &imports);
@@ -117,7 +117,7 @@ fn duplicate_compaction_preserves_the_winning_parent_and_transitive_weak_uses() 
             ],
             (&[], &[], &[]),
             &mut names,
-            &[PreviousDylib { provider: 5, parent: 2, symbols: vec![b"_value".to_vec()] }],
+            (&[PreviousDylib { provider: 5, parent: 2, symbols: vec![b"_value".to_vec()] }], &[]),
         );
         assert_eq!(plan.dylibs.len(), 4);
         assert_eq!(plan.previous[0].provider, 2);

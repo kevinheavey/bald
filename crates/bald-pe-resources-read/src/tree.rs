@@ -1,7 +1,5 @@
 //! The directories of a resource tree. The proof that they are read as
 //! Windows reads them is in `verification/aeneas/ResourceRows.lean`.
-#![expect(clippy::needless_range_loop, reason = "the Lean proof reads the loops by index")]
-
 use bald_binary_read::{read_u16_le as u16_at, read_u32_le as u32_at};
 use bald_pe_resource_values::names::Name;
 use std::collections::HashSet;
@@ -22,27 +20,6 @@ pub(crate) struct Row {
 pub(crate) fn data(section: &[u8], value: u32, addend: u32, size: u32) -> Option<&[u8]> {
     let start = (value as usize).checked_add(addend as usize)?;
     section.get(start..start.checked_add(size as usize)?)
-}
-
-/// The data of each of `rows`. `symbol` has the section number and the value
-/// of the symbol that the relocation at a place in the tree is for, and
-/// `section` the bytes of the section with an index.
-pub(crate) fn datas<'a>(
-    rows: &[Row],
-    mut symbol: impl FnMut(usize) -> Result<(i32, u32), &'static str>,
-    section: impl Fn(usize) -> Option<&'a [u8]>,
-) -> Result<Vec<&'a [u8]>, &'static str> {
-    let mut datas = Vec::with_capacity(rows.len());
-    for index in 0..rows.len() {
-        let row = &rows[index];
-        let (number, value) = symbol(row.leaf)?;
-        if number < 1 {
-            return Err("resource data is not in a section");
-        }
-        let bytes = section(number as usize - 1).ok_or("resource data is not in a section")?;
-        datas.push(data(bytes, value, row.addend, row.size).ok_or("resource data is outside its section")?);
-    }
-    Ok(datas)
 }
 
 /// An entry of a directory: its name and its offset field.

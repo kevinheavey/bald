@@ -24,6 +24,10 @@ structure Linked where
   implicit : Bool := false
   /-- Libraries where some of its names were before. If the image loads one for these, that will do. -/
   older : List String := []
+  /-- The first request for it by the command or an object, if it isn't only passed on. -/
+  asked : Option Nat := none
+  /-- The library whose file has some of the names, if this is an older home of them. -/
+  file : Option String := none
   deriving Inhabited
 
 /-- How to load a library that is asked for in two ways, in either order. -/
@@ -34,7 +38,8 @@ def _root_.MachoLink.Loading.both (a b : Loading) : Loading :=
 /-- What two requests for one library ask for together. How the command names it counts for more than what objects and other libraries ask for. -/
 def Linked.both (x y : Linked) : Linked :=
   { x with loading := if x.implicit == y.implicit then x.loading.both y.loading else if x.implicit then y.loading else x.loading
-           implicit := x.implicit && y.implicit, names := x.names ++ y.names, older := x.older ++ y.older }
+           implicit := x.implicit && y.implicit, names := x.names ++ y.names, older := x.older ++ y.older
+           asked := x.asked.or y.asked, file := x.file.or y.file }
 
 /-- What a `$ld$` name does for one system version. -/
 inductive Special where
@@ -179,17 +184,19 @@ structure Passed where
   others : Array (Library × List Library × Array LibraryExport) := #[]
   /-- Older homes of single names of the private ones. -/
   older : List Library := []
-  /-- The install names seen so far. -/
-  done : List String
+  /-- What each library passes on. -/
+  passes : List (String × List String) := []
+  /-- The names of libraries seen so far, with their own install names. -/
+  done : List (String × String)
 
 /-- Follow the libraries that one passes on. -/
-def passed (o : Options) (p : Platform) (want : Wanted) : Nat → Array Library → Library → List String → m Passed
+def passed (o : Options) (p : Platform) (want : Wanted) : Nat → Array Library → Library → List (String × String) → m Passed
   | 0, _, l, _ => Disk.fail s!"{l.path}: libraries pass each other on too deeply"
   | fuel+1, beside, l, done => do
     let mut x : Passed := { names := l.exports, done }
+    let mut own := []
     for name in l.reexports do
-      if x.done.contains name then continue
-      x := { x with done := name :: x.done }
+      if let some known := x.done.lookup name then own := known :: own; continue
       let (found,beside) ← match beside.find? (·.installName == name) with
         | some y => pure (y,beside)
         | none => do
@@ -200,11 +207,12 @@ def passed (o : Options) (p : Platform) (want : Wanted) : Nat → Array Library 
       let (found,older) := match ← Disk.lift (found.interpret p) with
         | l::ls => (l,ls)
         | [] => (found,[])
-      let more ← passed o p want fuel beside found x.done
-      x := { x with done := more.done }
+      own := found.installName :: own
+      let more ← passed o p want fuel beside found ((name,found.installName) :: x.done)
+      x := { x with done := more.done, passes := x.passes ++ more.passes }
       x := if isPublic o found then { x with others := x.others ++ #[(found,older ++ more.older,more.names)] ++ more.others }
         else { x with names := x.names ++ more.names, others := x.others ++ more.others, older := x.older ++ older ++ more.older }
-    return x
+    return { x with passes := (l.installName,own.reverse) :: x.passes }
 
 end Inputs
 
@@ -217,6 +225,12 @@ structure Inputs where
   whole : HashSet (String × String) := {}
   /-- What to do again if a later request names the same file. -/
   paths : HashSet String := {}
+  /-- What each library passes on. -/
+  passes : List (String × List String) := []
+  /-- How many requests there were, and the ends of rounds. -/
+  asks : Nat := 0
+  /-- The position after the command's requests, and after those of each round of objects. -/
+  rounds : List Nat := []
   deriving Inhabited
 
 namespace Inputs
@@ -240,7 +254,7 @@ def linkWhole (x : Inputs) (l : Linked) (older : List Library) : Inputs :=
   let key := (l.library.path,l.library.installName)
   if x.whole.contains key then x.link { l with names := #[] }
   else
-    let x := older.foldl (fun x y => x.link { library := y, loading := l.loading, names := y.exports, position := l.position, implicit := true }) x
+    let x := older.foldl (fun x y => x.link { library := y, loading := l.loading, names := y.exports, position := l.position, implicit := true, file := some l.library.installName }) x
     { x.link { l with older := older.map (·.installName) } with whole := x.whole.insert key }
 
 def addLibrary (o : Options) (p : Platform) (want : Wanted) (x : Inputs) (position : Nat) (ls : Array Library)
@@ -249,8 +263,9 @@ def addLibrary (o : Options) (p : Platform) (want : Wanted) (x : Inputs) (positi
   Disk.lift (require (l.clients.isEmpty || (clientNames o).any l.clients.contains)
     s!"{l.path}: only {", ".intercalate l.clients} may link to it directly")
   let main::older ← Disk.lift (l.interpret p) | Disk.fail "empty library"
-  let y ← passed o p want 64 ls main [l.installName]
-  let x := x.linkWhole { library := main, loading, names := y.names, position, implicit } (older ++ y.older)
+  let y ← passed o p want 64 ls main [(l.installName,main.installName)]
+  let x := x.linkWhole { library := main, loading, names := y.names, position, implicit, asked := some position } (older ++ y.older)
+  let x := { x with passes := x.passes ++ y.passes }
   -- If a library is missing, so may be the ones that it passes on.
   let inherited := if loading == .weak then Loading.weak else .regular
   return y.others.foldl (fun x (l,older,names) => x.linkWhole { library := l, loading := inherited, names, position, implicit := true } older) x
@@ -263,7 +278,8 @@ def add (o : Options) (p : Platform) (want : Wanted) (optional : Bool) (x : Inpu
     | .framework _ l => (o.all,l)
   let some path ← firstPresent (requestPaths o r)
     | if optional then return x else Disk.fail s!"cannot find {Request.show r}"
-  let position := x.pools.size+x.linked.size
+  let position := x.asks
+  let x := { x with asks := position+1 }
   if path.endsWith ".a" && x.paths.contains path then
     if !whole then return x
     return { x with pools := x.pools.map fun (q,cs) => if q == path then (q,cs.map ({ · with always := true })) else (q,cs) }
@@ -298,6 +314,49 @@ def provide (known : Option Offered) (new : Offered) : Offered :=
   | some old => if old.provider.weak && !new.provider.weak then new else old
   | none => new
 
+/-- Those that haven't been seen, each once. -/
+def unseen (seen : List String) : List String → List String
+  | [] => []
+  | l :: ls => if seen.contains l then unseen seen ls else l :: unseen (l :: seen) ls
+
+def bytes (s : String) : List Nat := s.toByteArray.data.toList.map (·.toNat)
+
+/-- Linkers sort install names by their bytes. -/
+def sorts (a b : String) : Bool := decide (bytes a ≤ bytes b)
+
+/-- The libraries that others pass on, level by level. In each level, those that pass on others come by name, and what
+each of them passes on in the order of its list. -/
+def levels (passes : List (String × List String)) : Nat → List String → List String → List String
+  | 0, _, _ => []
+  | fuel+1, seen, level =>
+    match unseen seen ((level.mergeSort sorts).flatMap fun l => (passes.lookup l).getD []) with
+    | [] => []
+    | next => next ++ levels passes fuel (next ++ seen) next
+
+/-- What the libraries of each round pass on, with the position after that round. What the command's own objects ask for is known from
+the start, and so doesn't count as only passed on. -/
+def passedOn (x : Inputs) (asked : List (String × Nat)) : List Nat → Nat → List (String × Nat) → List (String × Nat)
+  | [], _, out => out
+  | stop::rounds, start, out =>
+    let known := (asked.filter (·.2 < if start == 0 then rounds.headD stop else stop)).map (·.1)
+    let level := (asked.filter fun a => decide (start ≤ a.2) && decide (a.2 < stop)).map (·.1)
+    let new := levels x.passes ((x.passes.flatMap (·.2)).length+1) (known ++ out.map (·.1)) level
+    passedOn x asked rounds (stop+1) (out ++ new.map (·,stop))
+
+/-- The libraries in the order in which names are searched in them. LLD searches what a library passes on together with
+it. Apple's linker first searches all that the command asks for and then what these libraries pass on, and in the same way what
+objects ask for in each round. An older home of names is searched with the library whose file has them. -/
+def arrange (x : Inputs) (rules : Rules) : Inputs :=
+  if !rules.passedLast then x else
+  let asked := x.linked.toList.filterMap fun l => l.asked.map (l.library.installName,·)
+  let passed := x.passedOn asked x.rounds 0 []
+  let before := fun (a b : Nat × Nat) => decide (a.1 < b.1) || a.1 == b.1 && decide (a.2 ≤ b.2)
+  let places := fun (name : String) => ((asked.lookup name).map (·,0)).toList ++
+    ((passed.zipIdx.find? (·.1.1 == name)).map fun ((_,stop),k) => (stop,k+1)).toList
+  let place := fun (l : Linked) => ((places l.library.installName ++ l.file.elim [] places).mergeSort before).headD (x.asks,0)
+  let all := x.linked.toList.map fun l => (place l,l)
+  { x with linked := ((all.mergeSort fun a b => before a.1 b.1).map fun (p,l) => { l with position := p.1 }).toArray }
+
 /-- What the libraries define, in the order in which they are searched. -/
 def exports (x : Inputs) : List (String × Offered) :=
   x.linked.toList.zipIdx.flatMap fun (l,i) => l.names.toList.map fun e => (e.name,⟨⟨.library i,e.weak,e.threadLocal⟩,l.position⟩)
@@ -314,21 +373,40 @@ def owned (r : Resolved) (needs : Objc.Needs) : Resolved :=
 def stubs (o : Options) (want : Wanted) (x : Inputs) (needs : Objc.Needs) : Result (List (List Candidate)) := do
   if needs == {} then return [] else
   let f ← Objc.object want.arch o.smallStubs needs
-  return [[Candidate.new f.path (.ok f) true (x.pools.size+x.linked.size)]]
+  return [[Candidate.new f.path (.ok f) true x.asks]]
+
+/-- No more requests in this round. -/
+def close (x : Inputs) : Inputs := { x with rounds := x.rounds ++ [x.asks], asks := x.asks+1 }
+
+/-- Linkers sort what objects ask for: frameworks first, and then libraries, each by name. -/
+def before (a b : Request) : Bool :=
+  let key : Request → Nat × String := fun
+    | .framework name _ => (0,name)
+    | .named name _ _ => (1,name)
+    | .path name _ _ => (2,name)
+  decide ((key a).1 < (key b).1) || (key a).1 == (key b).1 && decide ((key a).2 ≤ (key b).2)
 
 /-- Add the libraries that the objects ask for, apart from those in `done`. The result says whether there were any. -/
 def grow (o : Options) (p : Platform) (want : Wanted) (x : Inputs) (done : HashSet (List String)) (files : Array ObjectFile) :
     m (Inputs × HashSet (List String) × Bool) := do
-  let mut x := x
+  let mut asked := #[]
   let mut done := done
-  let mut more := false
   for f in files do
     for args in f.options do
       if done.contains args then continue
       done := done.insert args
-      more := true
-      for q in ← Disk.lift (label f.path (Options.requests_ args)) do x ← x.add o p want true q
-  return (x,done,more)
+      asked := asked ++ (← Disk.lift (label f.path (Options.requests_ args)))
+  let mut x := x
+  for q in asked.toList.mergeSort before do x ← x.add o p want true q
+  return (x.close,done,!asked.isEmpty)
+
+/-- Apple's linker adds what the objects of the command ask for before it searches archives. -/
+def eager (o : Options) (p : Platform) (want : Wanted) (passedLast : Bool) : Nat → Inputs → HashSet (List String) → m (Inputs × HashSet (List String))
+  | 0, _, _ => Disk.fail "objects keep asking for more libraries"
+  | fuel+1, x, done => if !passedLast then return (x,done) else do
+    let files := (x.pools.toList.flatMap (·.2)).filterMap fun c => if c.always then c.file.toOption else none
+    let (x,done,more) ← x.grow o p want done files.toArray
+    if more then eager o p want passedLast fuel x done else return (x,done)
 
 /-- Resolve, then add the libraries that the objects ask for and the selector
 stubs that they need, until they ask for nothing new. -/
@@ -336,6 +414,7 @@ def settle (o : Options) (p : Platform) (want : Wanted) (loader : List (String �
     Nat → Inputs → HashSet (List String) → Objc.Needs → m (Inputs × Resolved)
   | 0, _, _, _ => Disk.fail "objects keep asking for more libraries"
   | fuel+1, x, done, needs => do
+    let x := x.arrange rules
     let start : Resolved := { offered := x.offered loader, lookup := o.lookup, dynamic := o.dynamic }
     let last ← Disk.lift (stubs o want x needs)
     let r ← Disk.lift (Resolved.run start (x.pools.toList.map (·.2) ++ last) roots rules)
@@ -411,7 +490,8 @@ def named (o : Options) (rules : Rules) : m Named := do
 /-- Find and read everything that a command asks for. -/
 def read (o : Options) (rules : Rules := {}) : m Job := do
   let n ← named o rules
-  let (x,resolved) ← n.inputs.settle n.options n.platform n.want n.loader (roots n.options) rules 256 {} {}
+  let (x,done) ← n.inputs.close.eager n.options n.platform n.want rules.passedLast 256 {}
+  let (x,resolved) ← x.settle n.options n.platform n.want n.loader (roots n.options) rules 256 done {}
   let files ← Disk.lift (resolved.files.mapM ObjectFile.explicit)
   return ⟨n.options,n.arch,n.platform,x.linked,{ resolved with files }⟩
 

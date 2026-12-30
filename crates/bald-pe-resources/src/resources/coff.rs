@@ -3,7 +3,7 @@
 //! Wire layouts:
 //! https://learn.microsoft.com/en-us/windows/win32/menurc/resourceheader
 //! https://learn.microsoft.com/en-us/windows/win32/debug/pe-format#the-rsrc-section
-use bald_pe_resource_values::merge::{Piece, Rules, gather, merge};
+use bald_pe_resource_values::merge::{Piece, Rules, merge};
 use bald_pe_resource_values::names::Name;
 use bald_pe_resources_read::{Resource, res_resources};
 
@@ -55,22 +55,17 @@ pub(super) fn object<'a>(
         sources.push((name, res_resources(bytes)?));
     }
     sources.extend(precompiled);
-    let pieces = gather(
-        sources.len(),
-        sources.iter().map(|(_, resources)| resources.len()).sum(),
-        |source| sources[source].1.len(),
-        |source, index| {
-            let resource = &sources[source].1[index];
-            Piece {
-                typ: &resource.typ,
-                name: &resource.name,
-                language: resource.language,
-                data: resource.data,
-                codepage: resource.codepage,
-                source,
-            }
-        },
-    );
+    let mut pieces = Vec::with_capacity(sources.iter().map(|(_, resources)| resources.len()).sum());
+    for (source, (_, resources)) in sources.iter().enumerate() {
+        pieces.extend(resources.iter().map(|resource| Piece {
+            typ: &resource.typ,
+            name: &resource.name,
+            language: resource.language,
+            data: resource.data,
+            codepage: resource.codepage,
+            source,
+        }));
+    }
     let mut merged = merge(&pieces, Rules { gnu, mingw });
     // LLD reports them in the order of the inputs.
     merged.clashes.sort_unstable();

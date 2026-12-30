@@ -27,14 +27,4 @@ def TakeAddend : Option (List Nat) :=
   | .ok (some d) => some (d.val.map (·.val))
   | _ => none
 
-/-- The data of an entry at 72, whose relocation is for byte 1 of the second section. -/
-def TakeEntry : Option (List (List Nat)) :=
-  let row : tree.Row := ⟨.Id 1#u32,.Id 1#u32,0#u32,72#usize,1#u32,1#u32,0#u32⟩
-  let symbol := fun at_ : Std.Usize => (.Ok (if at_ = 72#usize then 2#i32 else 1#i32,1#u32) : core.result.Result (Std.I32 × Std.U32) Str)
-  let part := fun i : Std.Usize => if i = 0#usize then some (Slice.from [1#u8,2#u8,3#u8] (by simp; scalar_tac)) else if i = 1#usize then some (Slice.from [4#u8,5#u8,6#u8] (by simp; scalar_tac)) else none
-  match (tree.datas (⟨⟨fun _ i => ok (symbol i)⟩,fun _ i => ok (symbol i,())⟩ : core.ops.function.FnMut Unit Std.Usize _) (⟨⟨⟨fun _ i => ok (part i)⟩,fun _ i => ok (part i,())⟩,fun _ i => ok (part i)⟩ :
-      core.ops.function.Fn Unit Std.Usize (Option (Slice Std.U8))) (.from [row] (by simp; scalar_tac)) () ()).match with
-  | .ok (.Ok ds) => some (ds.val.map fun d => d.val.map (·.val))
-  | _ => none
-
 end ResourceRowCases

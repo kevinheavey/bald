@@ -179,10 +179,10 @@ theorem get_is {u0 : Slice bald_macho_core.DylibUse} {i : Std.Usize} {o o1 r}
   | none => rw [h] at c; simpa [core.option.Option.unwrap_or_default,bald_macho_core.DylibUse.Insts.CoreDefaultDefault.default,core.default.DefaultBool.default,plain] using c.symm
   | some x => rw [h] at c; simpa [core.option.Option.unwrap_or_default] using c.symm
 
-theorem round {d0 : alloc.vec.Vec bald_macho_dylib.MachoDylib} {u0 : Slice bald_macho_core.DylibUse} (merges : Merges) {d u seen ranks places} {index : Std.Usize} {y}
-    (k : Upto d0.val u0.val index.val d u seen places) (run : combine_loop1.body u0 d u seen ranks places index = ok (.cont y)) :
-    y.2.2.2.2.2.val = index.val+1 ∧ Upto d0.val u0.val y.2.2.2.2.2.val y.1 y.2.1 y.2.2.1 y.2.2.2.2.1 ∧ y.2.2.2.2.1.isSome = places.isSome := by
-  obtain ⟨d',u',seen',ranks',places',index'⟩ := y
+theorem round {d0 : alloc.vec.Vec bald_macho_dylib.MachoDylib} {u0 : Slice bald_macho_core.DylibUse} (merges : Merges) {d u seen places} {index : Std.Usize} {y}
+    (k : Upto d0.val u0.val index.val d u seen places) (run : combine_loop1.body u0 d u seen places index = ok (.cont y)) :
+    y.2.2.2.2.val = index.val+1 ∧ Upto d0.val u0.val y.2.2.2.2.val y.1 y.2.1 y.2.2.1 y.2.2.2.1 ∧ y.2.2.2.1.isSome = places.isSome := by
+  obtain ⟨d',u',seen',places',index'⟩ := y
   dsimp only
   unfold combine_loop1.body at run
   dsimp only at run
@@ -196,7 +196,6 @@ theorem round {d0 : alloc.vec.Vec bald_macho_dylib.MachoDylib} {u0 : Slice bald_
   obtain ⟨o1,o1_,run⟩ := step run
   obtain ⟨input,input_,run⟩ := step run
   have input_ := get_is o_ o1_ input_
-  obtain ⟨rank,_,run⟩ := step run
   obtain ⟨md,md_,run⟩ := step run
   have md_ := at_ md_
   obtain ⟨s,s_,run⟩ := step run
@@ -216,7 +215,7 @@ theorem round {d0 : alloc.vec.Vec bald_macho_dylib.MachoDylib} {u0 : Slice bald_
   unfold std.collections.hash.map.HashMap.entry at entry
   have size := k.size
   have few := k.few
-  obtain ⟨⟨d2,u2,s2,r2,into⟩,arm,run⟩ := step run
+  obtain ⟨⟨d2,u2,s2,into⟩,arm,run⟩ := step run
   have done_ : (u2.val.length ≤ index.val+1 ∧ index.val+1 ≤ d0.val.length) ∧ d2.val.length = d0.val.length ∧
       rows (d2.val.take u2.val.length) u2.val = link (joined before) (rowOf md input) ∧ d2.val.drop (index.val+1) = d0.val.drop (index.val+1) ∧
       Maps s2 (names (link (joined before) (rowOf md input))) ∧ into.val = (names (link (joined before) (rowOf md input))).idxOf md.install_name := by
@@ -232,13 +231,12 @@ theorem round {d0 : alloc.vec.Vec bald_macho_dylib.MachoDylib} {u0 : Slice bald_
       obtain ⟨rfl,rfl⟩ : alloc.vec.Vec.len u = i2 ∧ _ = back2 := by simpa [std.collections.hash.map.VacantEntry.insert] using ins
       obtain ⟨u3,u3_,arm⟩ := step arm
       have u3_ := pushed u3_
-      obtain ⟨r3,_,arm⟩ := step arm
       simp only [lift,bind_ok] at arm
       obtain ⟨d3,d3_,arm⟩ := step arm
       obtain ⟨d4,is4,long,front,back_⟩ := MachoDylibKeep.swapped d.slice (alloc.vec.Vec.len u) index (by simpa using few.1) (by exact less)
       rw [is4] at d3_
       obtain rfl := got d3_
-      obtain ⟨rfl,rfl,rfl,rfl,rfl⟩ : alloc.vec.Vec.mk d4 = d2 ∧ u3 = u2 ∧ _ = s2 ∧ r3 = r2 ∧ alloc.vec.Vec.len u = into := by
+      obtain ⟨rfl,rfl,rfl,rfl⟩ : alloc.vec.Vec.mk d4 = d2 ∧ u3 = u2 ∧ _ = s2 ∧ alloc.vec.Vec.len u = into := by
         simpa [alloc.vec.Vec.deref_mut] using arm
       have front : d4.val.take (u.val.length+1) = d.val.take u.val.length ++ [md] := by
         have e : d.val[index.val] = md := (List.getElem?_eq_some_iff.mp md_).2
@@ -267,17 +265,6 @@ theorem round {d0 : alloc.vec.Vec bald_macho_dylib.MachoDylib} {u0 : Slice bald_
       obtain ⟨du_,back1_⟩ := at_mut du_
       obtain ⟨du1,du1_,arm⟩ := step arm
       have joint : useOf du1 = (useOf du).join (useOf input) := by rw [← got du1_]; rfl
-      obtain ⟨⟨u3,r3⟩,u3_,arm⟩ := step arm
-      have u3_ : u3 = back1 du1 := by
-        revert u3_
-        cases ranks with
-        | none => intro h; exact (congrArg Prod.fst (got h)).symm
-        | some r =>
-          intro h
-          obtain ⟨_,_,h⟩ := step h
-          obtain ⟨_,_,h⟩ := step h
-          obtain ⟨_,_,h⟩ := step h
-          exact (congrArg Prod.fst (got h)).symm
       obtain ⟨⟨md1,back2⟩,m1,arm⟩ := step arm
       obtain ⟨m1,back2_⟩ := at_mut m1
       obtain ⟨⟨dup,md2⟩,_,arm⟩ := step arm
@@ -285,10 +272,10 @@ theorem round {d0 : alloc.vec.Vec bald_macho_dylib.MachoDylib} {u0 : Slice bald_
       obtain ⟨m3,back3_⟩ := at_mut m3
       obtain ⟨md4,md4_,arm⟩ := step arm
       have kept := merges _ _ _ md4_
-      obtain ⟨rfl,rfl,rfl,rfl,rfl⟩ : back3 md4 = d2 ∧ u3 = u2 ∧ _ = s2 ∧ r3 = r2 ∧ v = into := by simpa using arm
+      obtain ⟨rfl,rfl,rfl,rfl⟩ : back3 md4 = d2 ∧ back1 du1 = u2 ∧ _ = s2 ∧ v = into := by simpa using arm
       have inside : v.val < u.val.length := (List.getElem?_eq_some_iff.mp du_).1
       have d_ : (back3 md4).val = (d.val.set index.val md2).set v.val md4 := by rw [back3_,back2_]
-      have u_ : u3.val = u.val.set v.val du1 := by rw [u3_,back1_]
+      have u_ : (back1 du1).val = u.val.set v.val du1 := by rw [back1_]
       have m3 : (d.val.take u.val.length)[v.val]? = some md3 := by
         rw [back2_,List.getElem?_set_ne (by omega)] at m3
         rw [List.getElem?_take_of_lt inside,m3]
@@ -308,7 +295,7 @@ theorem round {d0 : alloc.vec.Vec bald_macho_dylib.MachoDylib} {u0 : Slice bald_
   obtain rfl : j = next := by
     simp only [add',wadd,lift] at add
     exact got add
-  obtain ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩ : d2 = d' ∧ u2 = u' ∧ s2 = seen' ∧ r2 = ranks' ∧ c = places' ∧ j = index' := by simpa using run
+  obtain ⟨rfl,rfl,rfl,rfl,rfl⟩ : d2 = d' ∧ u2 = u' ∧ s2 = seen' ∧ c = places' ∧ j = index' := by simpa using run
   obtain ⟨some1,some2,some3,some4,some5,some6⟩ := done_
   rw [j_]
   refine ⟨rfl,⟨some1,some2,by rw [joins]; exact some3,some4,by rw [joins]; exact some5,?_⟩,?_⟩
@@ -330,23 +317,23 @@ theorem round {d0 : alloc.vec.Vec bald_macho_dylib.MachoDylib} {u0 : Slice bald_
     | none => obtain rfl := got c_; rfl
     | some old_ => obtain ⟨w,w_,c_⟩ := step c_; obtain rfl := got c_; rfl
 
-theorem loop_is {d0 : alloc.vec.Vec bald_macho_dylib.MachoDylib} {u0 : Slice bald_macho_core.DylibUse} (merges : Merges) {u seen ranks places}
-    (empty : u.val = [] ∧ seen.entries = [] ∧ ∀ c ∈ places, c.val = []) {d' u' ranks' places'}
-    (run : combine_loop1 d0 u0 u seen ranks places 0#usize = ok (d',u',ranks',places')) :
+theorem loop_is {d0 : alloc.vec.Vec bald_macho_dylib.MachoDylib} {u0 : Slice bald_macho_core.DylibUse} (merges : Merges) {u seen places}
+    (empty : u.val = [] ∧ seen.entries = [] ∧ ∀ c ∈ places, c.val = []) {d' u' places'}
+    (run : combine_loop1 d0 u0 u seen places 0#usize = ok (d',u',places')) :
     u'.val.length ≤ d'.val.length ∧ rows (d'.val.take u'.val.length) u'.val = joined (requests d0.val u0.val) ∧ places'.isSome = places.isSome ∧
       ∀ c ∈ places', c.val.map (·.val) = (requests d0.val u0.val).map fun r => (names (joined (requests d0.val u0.val))).idxOf r.name := by
   unfold combine_loop1 at run
-  refine rounds (left := fun x => d0.val.length - x.2.2.2.2.2.val)
-    (keeps := fun x => Upto d0.val u0.val x.2.2.2.2.2.val x.1 x.2.1 x.2.2.1 x.2.2.2.2.1 ∧ x.2.2.2.2.1.isSome = places.isSome)
+  refine rounds (left := fun x => d0.val.length - x.2.2.2.2.val)
+    (keeps := fun x => Upto d0.val u0.val x.2.2.2.2.val x.1 x.2.1 x.2.2.1 x.2.2.2.1 ∧ x.2.2.2.1.isSome = places.isSome)
     (post := fun r => r.2.1.val.length ≤ r.1.val.length ∧ rows (r.1.val.take r.2.1.val.length) r.2.1.val = joined (requests d0.val u0.val) ∧
-      r.2.2.2.isSome = places.isSome ∧ ∀ c ∈ r.2.2.2, c.val.map (·.val) = (requests d0.val u0.val).map fun r => (names (joined (requests d0.val u0.val))).idxOf r.name)
-    ?_ ?_ _ (d',u',ranks',places') ⟨⟨?_,rfl,?_,rfl,?_,?_⟩,rfl⟩ run
-  · rintro ⟨d,u,seen,ranks,places,index⟩ y ⟨k,same⟩ body
+      r.2.2.isSome = places.isSome ∧ ∀ c ∈ r.2.2, c.val.map (·.val) = (requests d0.val u0.val).map fun r => (names (joined (requests d0.val u0.val))).idxOf r.name)
+    ?_ ?_ _ (d',u',places') ⟨⟨?_,rfl,?_,rfl,?_,?_⟩,rfl⟩ run
+  · rintro ⟨d,u,seen,places,index⟩ y ⟨k,same⟩ body
     obtain ⟨n,k',same'⟩ := round merges k body
     dsimp only at *
     have := k'.few.2
     exact ⟨⟨k',same'.trans same⟩,by omega⟩
-  · rintro ⟨d,u,seen,ranks,places,index⟩ r ⟨k,same⟩ body
+  · rintro ⟨d,u,seen,places,index⟩ r ⟨k,same⟩ body
     dsimp only at *
     unfold combine_loop1.body at body
     dsimp only at body
@@ -356,15 +343,14 @@ theorem loop_is {d0 : alloc.vec.Vec bald_macho_dylib.MachoDylib} {u0 : Slice bal
       obtain ⟨_,_,body⟩ := step body
       obtain ⟨_,_,body⟩ := step body
       obtain ⟨_,_,body⟩ := step body
-      obtain ⟨_,_,body⟩ := step body
       obtain ⟨⟨_,_⟩,_,body⟩ := step body
-      obtain ⟨⟨_,_,_,_,_⟩,_,body⟩ := step body
+      obtain ⟨⟨_,_,_,_⟩,_,body⟩ := step body
       obtain ⟨_,_,body⟩ := step body
       obtain ⟨_,_,body⟩ := step body
       simp at body
     · rename_i more
       have more : ¬ index.val < d.val.length := by simpa using more
-      obtain rfl : (d,u,ranks,places) = r := by simpa using body
+      obtain rfl : (d,u,places) = r := by simpa using body
       have size := k.size
       have few := k.few
       have all : (requests d0.val u0.val).take index.val = requests d0.val u0.val := List.take_of_length_le (by simp [requests]; omega)
@@ -419,10 +405,9 @@ theorem combine_is (merges : Merges) {d0 : alloc.vec.Vec bald_macho_dylib.MachoD
   obtain ⟨⟨i,w⟩,options,run⟩ := step run
   obtain ⟨rfl,rfl⟩ := options_are options
   simp only [std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default,bind_ok] at run
-  obtain ⟨ranks,_,run⟩ := step run
   obtain ⟨b,b_,run⟩ := step run
   obtain ⟨c0,c0_,run⟩ := step run
-  obtain ⟨⟨d1,u1,r1,c1⟩,looped,run⟩ := step run
+  obtain ⟨⟨d1,u1,c1⟩,looped,run⟩ := step run
   obtain ⟨d2,cut,run⟩ := step run
   obtain rfl := got run
   have b_ : b = (previous || u0.val.any (·.reexport_parent.isSome) && u0.val.any (·.weak)) := by

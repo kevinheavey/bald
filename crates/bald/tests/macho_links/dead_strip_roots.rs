@@ -68,3 +68,23 @@ fn a_losing_copy_with_a_second_name_stays() {
         }
     }
 }
+
+/// `.desc` with REFERENCED_DYNAMICALLY pins local data as `.no_dead_strip`
+/// does. Apple's classic linker does so; its new one and ld64.lld pin only globals.
+#[test]
+fn local_data_that_is_referenced_dynamically_stays() {
+    let Some(t) = DylibLinks::with_tools() else { return };
+    for arch in ARCHES {
+        for (desc, kept) in [(0x10, true), (0x20, true), (0, false)] {
+            let object = t.cc(
+                arch,
+                &format!(
+                    ".data\n.globl _entry\n_entry:.quad 1\n_local:.quad _held\n.desc _local, {desc}\n.private_extern _held\n.globl _held\n_held:.quad 2\n.subsections_via_symbols\n"
+                ),
+            );
+            let flags = ["-dead_strip", "-exported_symbol", "_entry"];
+            let image = Image::read(&t.link(arch, &[&object], &flags, false, false));
+            assert_eq!(image.has("_held"), kept, "{arch} {desc:#x}");
+        }
+    }
+}

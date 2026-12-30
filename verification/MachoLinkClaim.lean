@@ -37,26 +37,28 @@ def reference (rules : Rules := {}) : Linker := fun files args =>
 
 /-! ## The claim -/
 
-/-- What a command can select. Linkers for macOS differ on some of it (`Rules`), and each way is right. -/
-def Selects (files : Files) (args : List String) (l : Link) : Prop :=
-  ∃ rules j, rules.lax = true ∧ jobOf rules files args = .ok j ∧ Link.make j = .ok l
+/-- What a command can select. Linkers for macOS differ on some of it (`Rules`), and each way is right. But `passedLast`
+says which of two orders the linker uses to search libraries that others only pass on, because otherwise a program could
+get another library than its command asks for. It is `true` for Apple's linkers and Bald, and `false` for LLD. -/
+def Selects (passedLast : Bool) (files : Files) (args : List String) (l : Link) : Prop :=
+  ∃ rules j, rules.lax = true ∧ rules.passedLast = passedLast ∧ jobOf rules files args = .ok j ∧ Link.make j = .ok l
 
 /-- The claim is about commands and files that can be read. -/
-def Asks (files : Files) (args : List String) : Prop := ∃ l, Selects files args l
+def Asks (passedLast : Bool) (files : Files) (args : List String) : Prop := ∃ l, Selects passedLast files args l
 
 /-- Two strong definitions of one name in the files that are linked. -/
 def Link.Twice (l : Link) : Prop :=
   ∃ f g i k s t, (f,i) ≠ (g,k) ∧ l.symbol? f i = some s ∧ l.symbol? g k = some t ∧ s.name = t.name ∧ s.strong = true ∧ t.strong = true
 
 /-- `bald` is correct on the links that meet `on`, apart from those that `excused` lets it refuse. -/
-structure EquivalentIf (on : Files → List String → Prop) (excused : Files → List String → Prop) (bald : Linker) : Prop where
+structure EquivalentIf (passedLast : Bool) (on : Files → List String → Prop) (excused : Files → List String → Prop) (bald : Linker) : Prop where
   /-- It links what the Lean linker links, whichever way that selects files. -/
-  accepts : ∀ files args, on files args → Asks files args →
-    (∀ rules : Rules, rules.lax = false → (reference rules files args).isSome) → (bald files args).isSome ∨ excused files args
+  accepts : ∀ files args, on files args → Asks passedLast files args →
+    (∀ rules : Rules, rules.lax = false → rules.passedLast = passedLast → (reference rules files args).isSome) → (bald files args).isSome ∨ excused files args
   /-- It refuses files that contradict each other. -/
-  refuses : ∀ files args, on files args → Asks files args → (∀ l, Selects files args l → l.Twice) → bald files args = none
+  refuses : ∀ files args, on files args → Asks passedLast files args → (∀ l, Selects passedLast files args l → l.Twice) → bald files args = none
   /-- Every image that it writes is right, whether or not the Lean linker takes the command. -/
-  right : ∀ files args b, on files args → Asks files args → bald files args = some b → ∃ l, Selects files args l ∧ l.Right b
+  right : ∀ files args b, on files args → Asks passedLast files args → bald files args = some b → ∃ l, Selects passedLast files args l ∧ l.Right b
 
 /-! ## Links without contradictions do not notice `lax` -/
 
@@ -212,7 +214,7 @@ theorem settle_loose {o p want loader roots} {rules : Rules} (strict : rules.lax
 theorem readJob_loose {rules : Rules} {args : List String} (strict : rules.lax = false) :
     Under (readJob rules args) (readJob { rules with lax := true } args) :=
   Under.bind (Under.refl _) fun _ => Under.bind (Under.refl _) fun _ =>
-    Under.bind (Under.refl _) fun _ => Under.bind (settle_loose strict) fun _ => Under.refl _
+    Under.bind (Under.refl _) fun _ => Under.bind (Under.refl _) fun _ => Under.bind (settle_loose strict) fun _ => Under.refl _
 
 /-! ## The Lean linker meets the claim -/
 
@@ -253,14 +255,14 @@ theorem reference_job {rules : Rules} {files : Files} {args : List String} {b : 
       exact ⟨j,l,readJob_loose strict _ _ read,made,right⟩
 
 theorem reference_right {rules : Rules} {files : Files} {args : List String} {b : ByteArray} (strict : rules.lax = false)
-    (ok : reference rules files args = some b) : ∃ l, Selects files args l ∧ l.Right b := by
+    (ok : reference rules files args = some b) : ∃ l, Selects rules.passedLast files args l ∧ l.Right b := by
   obtain ⟨j,l,read,made,right⟩ := reference_job strict ok
-  exact ⟨l,⟨_,j,rfl,read,made⟩,right⟩
+  exact ⟨l,⟨{ rules with lax := true },j,rfl,rfl,read,made⟩,right⟩
 
 /-- The Lean linker is correct on every link, and needs no excuse. -/
 theorem reference_equivalent {rules : Rules} (strict : rules.lax = false) :
-    EquivalentIf (fun _ _ => True) (fun _ _ => False) (reference rules) where
-  accepts _ _ _ _ ok := .inl (ok rules strict)
+    EquivalentIf rules.passedLast (fun _ _ => True) (fun _ _ => False) (reference rules) where
+  accepts _ _ _ _ ok := .inl (ok rules strict rfl)
   refuses files args _ _ twice := by
     cases ok : reference rules files args with
     | none => rfl

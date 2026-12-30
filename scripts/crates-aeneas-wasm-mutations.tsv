@@ -134,6 +134,7 @@ RelocKind	wasm-parse	wasm-reloc-field:src/lib.rs	symbol <= 2	symbol < 2	some ([(
 RelocWide	wasm-parse	wasm-object:src/object/relocations.rs	addend: addend.try_into().ok()?	addend: addend as i32	none	some ([(5, 1, -2147483648)], [(0, 0, 0), (0, 0, 1)], false)	WasmParseRelocs	narrow_encodes
 SectionBodies	wasm-parse	wasm-object-sections:src/lib.rs	let start = s.pos as u32;	let start = s.pos as u32 + 1;	some [(2, 2), (5, 4)]	some [(3, 2), (6, 4)]	WasmParseSections	bodies_read
 SectionSegments	wasm-parse	wasm-object-sections:src/lib.rs	o.passive.push(flags == 1);	o.passive.push(flags != 0);	some ([6, 9, 16], [false, true, false])	some ([6, 9, 16], [false, true, true])	WasmParseSections	segments_read
+SectionAddress	wasm-parse	wasm-object-sections:src/lib.rs	s.pos = start;	let _ = start;	some [9]	none	WasmParseExpression	offset_meets
 InfoThread	wasm-parse	wasm-object-sections:src/lib.rs	let tls = flags & 2 != 0	let tls = flags & 1 != 0	some [(3, false, true, false)]	some [(3, false, false, false)]	WasmParseSections	infos_read
 InfoRetain	wasm-parse	wasm-object-sections:src/lib.rs	info.flags & 4 != 0	info.flags & 8 != 0	some [(3, false, false, true)]	some [(3, false, false, false)]	WasmParseSections	infos_read
 InfoStrings	wasm-parse	wasm-object-sections:src/lib.rs	info.flags & 1 != 0	info.flags & 2 != 0	some [(3, true, false, false)]	some [(3, false, false, false)]	WasmParseSections	infos_read
@@ -384,6 +385,9 @@ TableSymbol	wasm-tables	src/tables.rs	symbols.insert(s.name, index);	symbols.ins
 TableSpelling	wasm-tables	src/tables.rs	spelling(names, s.name, own)	spelling(names, "", own)	some [some 1, some 1, some 2, some 2]	some [some 1, some 1, some 2, some 3]	WasmTableImports	imports_ok
 TableOldNumber	wasm-tables	src/tables.rs	if indirect.unwrap_or(0) == 0 {	if indirect.unwrap_or(0) <= 1 {	[some true, some false, some true]	[some true, some true, some true]	WasmTableOld	old_ok
 TableOldLive	wasm-tables	src/tables.rs	!active[i] || !pins_indirect(o)?	active[i] || !pins_indirect(o)?	[some true, some false, some true]	[some true, some true, some false]	WasmTableOld	old_ok
+WAS2	wasm-tables	src/tables.rs	out.indirect = Some(base + out.definitions.len() as u32);	out.indirect = Some(base);	[some [some 0, some 1, some 1], some [some 1, some 0, some 0]]	[some [some 0, some 0, some 0], some [some 1, some 0, some 0]]	WasmTableLaid	layout_ok
+TableFunctionsImported	wasm-tables	src/tables.rs	out.indirect = Some(0);	out.indirect = Some(1);	[some [some 0, some 1, some 1], some [some 1, some 0, some 0]]	[some [some 0, some 1, some 1], some [some 1, some 1, some 1]]	WasmTableLaid	layout_ok
+TableFunctionsNamed	wasm-tables	src/tables.rs	if objects[r.0].symbols[r.1].name == INDIRECT {	if objects[r.0].symbols[r.1].name != INDIRECT {	[some [some 0, some 1, some 1], some [some 1, some 0, some 0]]	[some [some 1, none, some 1], some [some 0, none, some 0]]	WasmTableLaid	name_ok
 MarkSet	wasm-values	src/values.rs	marks[object][item] = true;	marks[object][item] = false;	some [none, some 18446744073709551615, some 5]	some [none, none, some 5]	WasmSymbolMap	insert_ok
 MarkRead	wasm-values	src/values.rs	(*value != u64::MAX || self.maximum	(*value != u64::MAX && self.maximum	some [none, some 18446744073709551615, some 5]	some [none, none, none]	WasmSymbolMap	get_ok
 SymbolFunction	wasm-memory-values	src/lib.rs	[index - o.imports.len()]	[index]	[some (some 9), some (some 43), some (some 77)]	[some (some 10), some (some 43), some (some 77)]	WasmSymbolNumbers	defined_ok

@@ -86,12 +86,13 @@ def main():
             check(bald, tools, tools.name.lower(), os.environ.copy(), Path(directory), args.validate.resolve())
         return
     import runpy
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
-        tools = Path(directory) / "bin/Hostarm64/x64"
-        runpy.run_path("scripts/ci/msvc-ltcg-tools.py")["stage"](tools, "arm64-x64-14.43")
-        env = dict(os.environ, VCTOOLSINSTALLDIR=str(tools.parent.parent.parent))
-        check(bald, tools, "x64", env, Path(directory))
-        print("Verified archived Hostarm64 x64", flush=True)
+    for minor in (42, 43):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
+            tools = Path(directory) / "bin/Hostarm64/x64"
+            runpy.run_path("scripts/ci/msvc-ltcg-tools.py")["stage"](tools, f"arm64-x64-14.{minor}")
+            env = dict(os.environ, VCTOOLSINSTALLDIR=str(tools.parent.parent.parent))
+            check(bald, tools, "x64", env, Path(directory))
+            print("Verified archived Hostarm64 x64", minor, flush=True)
     tested = set()
     for root, host, native, env in environments():
         if host != "arm64" or not root.name.startswith(("14.44.", "14.52.")):

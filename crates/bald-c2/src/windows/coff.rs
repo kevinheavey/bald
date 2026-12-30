@@ -59,9 +59,11 @@ pub(super) fn write(
     let header = if big { 56 } else { 20 };
     let start = header + HEADER * section_count as usize;
     let width = if big { 20 } else { 18 };
+    // Provisional offsets for the fast path. Reposition all payloads
+    // before emitting any bytes if the symbol table would overflow.
     let mut offset = start;
     let symbol_bytes = symbols as usize * width;
-    u32::try_from(start + symbol_bytes + 4)?;
+    u32::try_from(start)?;
     let mut headers = vec![0; start];
     let mut sections = Vec::with_capacity(count as usize);
     // Section names and symbol names share one length-prefixed table.
@@ -104,14 +106,14 @@ pub(super) fn write(
                 added = true;
             }
             if size != 0 {
-                put(&mut headers, at + 20, u32::try_from(offset)?);
+                put(&mut headers, at + 20, offset as u32);
                 offset += size as usize;
             }
         }
         put(&mut headers, at + 16, size);
         section.aux_size = section.aux_size.max(size);
         if n != 0 {
-            put(&mut headers, at + 24, u32::try_from(offset)?);
+            put(&mut headers, at + 24, offset as u32);
             short(&mut headers, at + 32, n.min(65535) as u16);
             section.relocations = n as usize * 10;
             offset += section.relocations;
@@ -123,11 +125,11 @@ pub(super) fn write(
         let at = start - HEADER;
         headers[at..at + 8].copy_from_slice(b".drectve");
         put(&mut headers, at + 16, u32::try_from(separate.len())?);
-        put(&mut headers, at + 20, u32::try_from(offset)?);
+        put(&mut headers, at + 20, offset as u32);
         put(&mut headers, at + 36, 0x0010_0a00);
         offset += separate.len();
     }
-    let table = u32::try_from(offset)?;
+
     put(&mut headers, if big { 8 } else { 4 }, timestamp);
     if big {
         short(&mut headers, 2, 0xffff);
@@ -137,12 +139,10 @@ pub(super) fn write(
             0xc7, 0xa1, 0xba, 0xd1, 0xee, 0xba, 0xa9, 0x4b, 0xaf, 0x20, 0xfa, 0xf6, 0x6a, 0xa4, 0xdc, 0xb8,
         ]);
         put(&mut headers, 44, section_count);
-        put(&mut headers, 48, table);
         put(&mut headers, 52, symbols);
     } else {
         short(&mut headers, 0, machine);
         short(&mut headers, 2, section_count as u16);
-        put(&mut headers, 8, table);
         put(&mut headers, 12, symbols);
     }
     let records = image.get(13)?;
@@ -165,27 +165,24 @@ pub(super) fn write(
             {
                 owners.comdat(section, storage == 3, name);
             }
-            if name.len() <= 8 {
-                rec[..name.len()].copy_from_slice(name);
-            } else {
-                put(&mut rec, 4, u32::try_from(strings.len())?);
-                strings.extend_from_slice(name);
-                strings.push(0);
-            }
+            let prefix = rec.first_chunk_mut::<18>().unwrap();
+            bald_coff_types::symbol_encoding::write_name(prefix, &mut strings, name)?;
             Ok::<_, anyhow::Error>(())
         })??;
-        put(&mut rec, 8, symbol.value(11)?);
+        let value = symbol.value(11)?;
+        let storage = bald_coff_types::layout::storage_class(storage, section, value, aux);
+        put(&mut rec, 8, value);
         put(&mut rec, 12, section);
         short(&mut rec, width - 4, symbol.value(10)? as u16);
         rec[width - 2] = storage;
-        ensure!(aux <= 1 && aux < symbols - i, "unsupported auxiliary count");
+        ensure!(aux <= 1 && aux < symbols - i, "unsupported C2 auxiliary count {aux} for COFF class {storage}");
         rec[width - 1] = aux as u8;
         symtab.extend_from_slice(&rec[..width]);
         if aux != 0 {
             let items = symbol.get(12)?;
             let Some(extra) = items.next()? else { bail!("missing auxiliary symbol") };
             let mut record = [0; 20];
-            if storage == 3 && section != 0 && section <= count {
+            if matches!(storage, 3 | 104) && section != 0 && section <= count {
                 let at = header + (section - 1) as usize * HEADER;
                 put(&mut record, 0, sections[section as usize - 1].aux_size);
                 record[4..6].copy_from_slice(&headers[at + 32..at + 34]);
@@ -199,7 +196,7 @@ pub(super) fn write(
                 put(&mut record, 0, extra.value(11)?);
                 put(&mut record, 4, extra.value(14)?);
             } else {
-                bail!("unsupported auxiliary symbol class");
+                bail!("unsupported C2 auxiliary symbol class {storage}, use Microsoft LINK for this input");
             }
             symtab.extend_from_slice(&record[..width]);
         }
@@ -207,22 +204,34 @@ pub(super) fn write(
     }
     let size = u32::try_from(strings.len())?;
     put(&mut strings, 0, size);
-    // Large Vec growth on Windows allocates and copies the entire prefix.
-    // All offsets and both table lengths are known now, including long names.
-    let total = offset + symtab.len() + strings.len();
-    u32::try_from(total)?;
-    let mut bytes = Vec::with_capacity(total);
-    bytes.extend_from_slice(&headers);
-    for section in sections {
-        append(*section.handle, 9, &mut bytes, section.raw)?;
-        if section.directives {
-            bytes.extend_from_slice(directives);
-        }
-        append(*section.handle, 12, &mut bytes, section.relocations)?;
-    }
-    bytes.extend_from_slice(separate);
-    debug_assert_eq!(bytes.len(), offset);
-    bytes.extend_from_slice(&symtab);
-    bytes.extend_from_slice(&strings);
-    Ok(bytes)
+    bald_coff_types::layout::emit(
+        &mut headers,
+        header,
+        offset,
+        [&symtab, &strings],
+        || {
+            let mut blocks: Vec<_> = sections
+                .iter()
+                .map(|s| [s.raw + if s.directives { directives.len() } else { 0 }, s.relocations])
+                .collect();
+            if !separate.is_empty() {
+                blocks.push([separate.len(), 0]);
+            }
+            blocks
+        },
+        |i, rel, bytes| {
+            if let Some(s) = sections.get(i) {
+                if rel {
+                    return append(*s.handle, 12, bytes, s.relocations);
+                }
+                append(*s.handle, 9, bytes, s.raw)?;
+                if s.directives {
+                    bytes.extend_from_slice(directives);
+                }
+            } else if !rel {
+                bytes.extend_from_slice(separate);
+            }
+            Ok(())
+        },
+    )
 }

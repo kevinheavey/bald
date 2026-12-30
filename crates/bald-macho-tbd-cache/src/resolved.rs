@@ -8,6 +8,8 @@ pub struct Rows {
     pub dylibs: Vec<MachoDylib>,
     pub implicit_parents: Vec<usize>,
     pub other_parents: Vec<(usize, usize)>,
+    /// See `ParsedDylibs::search`.
+    pub search: Vec<usize>,
     pub previous_dylibs: Vec<bald_macho_types::PreviousDylib>,
 }
 
@@ -60,6 +62,10 @@ fn encode(rows: &Rows, identity: u64, key: &[u8; 32]) -> Vec<u8> {
         write_usize(&mut payload, index);
         write_usize(&mut payload, parent);
     }
+    write_usize(&mut payload, rows.search.len());
+    for &index in &rows.search {
+        write_usize(&mut payload, index);
+    }
     write_usize(&mut payload, rows.previous_dylibs.len());
     for edge in &rows.previous_dylibs {
         write_usize(&mut payload, edge.provider);
@@ -69,7 +75,7 @@ fn encode(rows: &Rows, identity: u64, key: &[u8; 32]) -> Vec<u8> {
             write_blob(&mut payload, symbol);
         }
     }
-    let mut bytes = Vec::from(*b"BTBDRSLV");
+    let mut bytes = Vec::from(*b"BTBDRSL2");
     bytes.extend_from_slice(&bald_sha256::sha256(&payload));
     bytes.extend_from_slice(&payload);
     bytes
@@ -77,7 +83,7 @@ fn encode(rows: &Rows, identity: u64, key: &[u8; 32]) -> Vec<u8> {
 
 fn decode(bytes: &[u8], identity: u64, key: &[u8; 32], inputs: usize) -> Option<Rows> {
     let mut header = Cursor::new(bytes);
-    if header.take(8)? != b"BTBDRSLV" {
+    if header.take(8)? != b"BTBDRSL2" {
         return None;
     }
     let hash = header.take(32)?;
@@ -98,6 +104,10 @@ fn decode(bytes: &[u8], identity: u64, key: &[u8; 32], inputs: usize) -> Option<
         let row = (r.num()?, r.num()?);
         (row.0 < dylibs.len() && row.1 < inputs).then_some(row)
     })?;
+    let search = reader.list::<8, _>(|r| {
+        let index = r.num()?;
+        (index < dylibs.len()).then_some(index)
+    })?;
     let previous_dylibs = reader.list::<24, _>(|r| {
         let provider = r.num()?;
         let parent = r.num()?;
@@ -114,7 +124,7 @@ fn decode(bytes: &[u8], identity: u64, key: &[u8; 32], inputs: usize) -> Option<
     {
         return None;
     }
-    Some(Rows { dylibs, implicit_parents, other_parents, previous_dylibs })
+    Some(Rows { dylibs, implicit_parents, other_parents, search, previous_dylibs })
 }
 
 #[cfg(test)]
@@ -137,6 +147,7 @@ mod tests {
             ],
             implicit_parents: vec![0],
             other_parents: vec![(1, 0)],
+            search: vec![1],
             previous_dylibs: vec![bald_macho_types::PreviousDylib {
                 provider: 1,
                 parent: 0,
@@ -174,6 +185,11 @@ mod tests {
             assert!(decode(&encode(&bad, 17, &[3; 32]), 17, &[3; 32], 1).is_none());
         }
         bad.other_parents[0] = (1, 0);
+        for index in [2, 7] {
+            bad.search[0] = index;
+            assert!(decode(&encode(&bad, 17, &[3; 32]), 17, &[3; 32], 1).is_none());
+        }
+        bad.search[0] = 1;
         bad.dylibs[0].reexported.push("/external".into());
         assert!(decode(&encode(&bad, 17, &[3; 32]), 17, &[3; 32], 1).is_none());
     }
@@ -188,6 +204,7 @@ mod tests {
                     .collect(),
                 implicit_parents: parents.to_vec(),
                 other_parents: Vec::new(),
+                search: vec![3, 2],
                 previous_dylibs: vec![bald_macho_types::PreviousDylib {
                     provider: 3,
                     parent: parents[1],
@@ -196,6 +213,7 @@ mod tests {
             };
             let parsed = decode(&encode(&rows, 17, &[3; 32]), 17, &[3; 32], 2).unwrap();
             assert_eq!(parsed.implicit_parents, parents);
+            assert_eq!(parsed.search, [3, 2]);
             assert_eq!(parsed.previous_dylibs[0].parent, parents[1]);
         }
     }
