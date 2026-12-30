@@ -50,6 +50,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             true => self.sought_key(texts[1].clone(), self.et(of[1]), key, false, span)?,
             false => self.key_to_keep(tree, &texts[1], key, key, span)?,
         };
+        self.no_array_key(map, "an entry", span)?;
         let key_type = match self.tr.table_key(key, span)? {
             Some(name) if !tree => name,
             _ if tree => self.tr.kept(key, span)?,

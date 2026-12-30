@@ -264,9 +264,20 @@ fn holds(n: u32) -> Result<Holder, Loose> {
     if n > 9 { Err(Loose(n)) } else { Ok(Holder { loose: Loose(n), many: vec![Loose(n)] }) }
 }
 
-/// The translator refuses this function: Blood would copy `Loose` by part.
+/// Blood would copy `Loose` by part.
 pub fn copies(list: &[Holder]) -> Vec<Holder> {
     list.iter().map(Holder::clone).collect()
+}
+
+#[test]
+fn a_copy_calls_the_methods_inside() {
+    let list = [holds(3).unwrap(), holds(5).unwrap()];
+    let shown = |list: &[Holder]| list.iter().map(|h| (h.loose.0, h.many[0].0)).collect::<Vec<_>>();
+    let made = copies(&list);
+    let one = Loose(3).clone().0;
+    let two = Loose(5).clone().0;
+    assert_eq!(shown(&made), [(one, one), (two, two)]);
+    assert_eq!(shown(&list), [(3, 3), (5, 5)]);
 }
 
 #[test]
@@ -861,7 +872,7 @@ fn a_value_that_a_map_does_not_have() {
     books.row(b"b").size += 1;
 }
 
-/// Blood's trees lend no value to change.
+/// Blood's trees lend no value to change: it is taken out and put back.
 fn sell_in_order(sold: &mut std::collections::BTreeMap<u32, u64>, id: u32) {
     *sold.get_mut(&id).unwrap() += 1;
 }
