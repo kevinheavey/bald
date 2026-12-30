@@ -424,12 +424,12 @@ pub fn retain_optional_definitions<'a, 'root>(
 }
 
 /// Probe named inputs in parallel before searching library paths.
-pub fn file_probe<'i, 'arg, 'c>(
+pub fn file_probe<'i, 'arg, 'c, 'link>(
     par: &bald_par::Par,
     inputs: &'i [bald_args_common::Input<'arg>],
     prefetch: bool,
-    cache: bald_input_cache_state::CacheRecorder<'c>,
-) -> impl Fn(&std::path::Path) -> bool + use<'i, 'arg, 'c> {
+    context: &'c bald_input_load::InputContext<'link>,
+) -> impl Fn(&std::path::Path) -> bool + use<'i, 'arg, 'c, 'link> {
     use bald_args_common::InputKind;
     use bald_input_probe::HashedPath;
     use rayon::iter::ParallelIterator as _;
@@ -442,10 +442,17 @@ pub fn file_probe<'i, 'arg, 'c>(
             InputKind::NativeFile(path) => Some(path.as_path()),
             InputKind::Lib(_) | InputKind::Framework(_) => None,
         })
-        .filter(|path| bald_input_probe::plain_is_file(path))
+        .filter(|path| bald_input_probe::plain_is_file(&context.resolve(path)))
         .map(HashedPath::new)
         .collect();
-    move |path| present.contains(&HashedPath::new(path)) || bald_input_probe::is_file(cache, path)
+    move |path| {
+        if present.contains(&HashedPath::new(path)) || bald_input_probe::plain_is_file(&context.resolve(path)) {
+            return true;
+        }
+        // The cache checks this logical path under the same root.
+        bald_input_cache_state::note_miss(context.cache_recorder(), path);
+        false
+    }
 }
 
 /// The error for an input that cannot be opened. Like lld-link, name every

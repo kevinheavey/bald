@@ -107,7 +107,7 @@ fn load_objects<'link>(
     let mut definition_inputs = rustc_hash::FxHashSet::default();
     let mut definition_ranges = Vec::new();
     let mut import_definitions = Vec::new();
-    let is_file = inputs::file_probe(par, inputs, overlay.is_none(), input_context.cache_recorder());
+    let is_file = inputs::file_probe(par, inputs, overlay.is_none(), input_context);
     let search = bald_pe_driver_search::Search { gnu, pe_args, lib_dirs, overlay: overlay.as_ref(), input_context };
     for input in inputs {
         match &input.kind {

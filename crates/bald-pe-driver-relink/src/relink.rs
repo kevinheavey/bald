@@ -411,13 +411,17 @@ fn patch(
                     return (name, None);
                 }
                 let path = current.get(name.as_ref()).copied().unwrap_or(note.path);
-                // An input whose attributes by path match its note is
-                // unchanged; only the others are opened and stat-ed.
-                let unchanged =
-                    bald_input_generation_note::path_note_time(Path::new(path)).is_some_and(|(size, time)| {
-                        size == note.size && time.mtime_ns == note.mtime_ns && time.stamp == note.stamp
-                    });
-                let stat = (!unchanged).then(|| stat_path(Path::new(path)));
+                // Keep the command's spelling for the manifest. Check and
+                // read the same file the full link finds under --chroot.
+                let disk = context.resolve(Path::new(path));
+                let unchanged = bald_input_generation_note::path_note_time(&disk).is_some_and(|(size, time)| {
+                    size == note.size && time.mtime_ns == note.mtime_ns && time.stamp == note.stamp
+                });
+                let stat = (!unchanged).then(|| {
+                    let (metadata, id) = stat_path(&disk)?;
+                    let time = bald_input_generation_note::path_note(&disk, &metadata);
+                    Some((disk, time, id))
+                });
                 (name, Some((path, stat)))
             })
             .collect()
@@ -430,9 +434,8 @@ fn patch(
         .iter()
         .zip(&checks)
         .filter_map(|(note, (_, checked))| {
-            let (path, stat) = checked.as_ref()?;
-            let (metadata, id) = stat.as_ref()?.as_ref()?;
-            let time = bald_input_generation_note::path_note(Path::new(path), metadata);
+            let (_, stat) = checked.as_ref()?;
+            let (_, time, id) = stat.as_ref()?.as_ref()?;
             (id.size != note.size || time.mtime_ns != note.mtime_ns || time.stamp != note.stamp).then_some(id.size)
         })
         .fold(0u64, u64::saturating_add);
@@ -456,8 +459,7 @@ fn patch(
         let Some(stat) = stat else {
             continue;
         };
-        let (metadata, id) = stat.ok_or_else(|| format!("{path} is gone"))?;
-        let stat_time = bald_input_generation_note::path_note(Path::new(path), &metadata);
+        let (disk, stat_time, id) = stat.ok_or_else(|| format!("{path} is gone"))?;
         if id.size == note.size && stat_time.mtime_ns == note.mtime_ns && stat_time.stamp == note.stamp {
             continue;
         }
@@ -472,14 +474,20 @@ fn patch(
         let entry = carried.as_mut().and_then(|carry| carry.inputs.remove(name.as_ref()));
         reused &= entry.as_ref().is_none_or(|entry| entry.0 == id);
         let entry = entry.filter(|entry| entry.0 == id).map(|(_, data, time, digest)| (data, time, digest));
-        candidates.push((note, name, path, id, entry));
+        candidates.push((note, name, path, disk, id, entry));
     }
     let candidates: Vec<_> = {
         use bald_par::ParIteratorExt;
         use rayon::prelude::*;
         par.into_iter(candidates)
-            .map_par(|par, (note, name, path, id, entry)| {
-                let read = entry.map_or_else(|| bald_pe_relink_input::read(par, path, id, BUDGET), Ok);
+            .map_par(|par, (note, name, path, disk, id, entry)| {
+                let read = entry.map_or_else(
+                    || {
+                        let file = disk.to_str().ok_or_else(|| format!("cannot name the file for {path}"))?;
+                        bald_pe_relink_input::read(par, file, id, BUDGET)
+                    },
+                    Ok,
+                );
                 (note, name, path, id, read)
             })
             .collect()
@@ -518,8 +526,12 @@ fn patch(
     for (name, path) in &current {
         if churn_matches && name.ends_with(".rcgu.o") && !old_direct.contains_key(name.as_str()) {
             added = true;
-            let source =
-                bald_input_cache_manifest::read(path).ok_or_else(|| format!("{path} changed while it was read"))?;
+            let mut source = context
+                .resolve(Path::new(path))
+                .to_str()
+                .and_then(bald_input_cache_manifest::read)
+                .ok_or_else(|| format!("{path} changed while it was read"))?;
+            source.note.path = (*path).to_owned();
             extra_inputs.push(source.note.clone());
             changed.insert(name.clone(), InputBytes::Source(source));
         }
@@ -535,6 +547,7 @@ fn patch(
     bald_pe_relink_input::rebuild_resources(
         par,
         &mut changed,
+        &|path| std::fs::read(context.resolve(path)),
         context.cache_read(),
         context.cache_recorder(),
         request.options,
