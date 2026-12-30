@@ -13382,7 +13382,6 @@ dependencies = [
  "bald-llvm-irsymtab",
  "bald-llvm-lto",
  "bald-macho-archive-tentative",
- "bald-macho-autolink",
  "bald-macho-core",
  "bald-macho-driver-archive",
  "bald-macho-driver-dylibs",
@@ -14651,6 +14650,7 @@ name = "bald-macho-library-search"
 version = "1.0.0"
 dependencies = [
  "bald-args-diagnostics",
+ "bald-macho-autolink",
  "bald-macho-driver-selection",
  "bald-macho-dylib",
  "bald-macho-dylib-plan",

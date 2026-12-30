@@ -5,7 +5,6 @@ use bald_input_load::{InputContext, mmap_input_meta};
 use bald_input_storage::par_collect_ok;
 use bald_llvm_lto::native::NativeInput;
 use bald_macho_archive_tentative::{ROUNDS, load_overrides};
-use bald_macho_autolink::Asked;
 use bald_macho_core::Arch;
 use bald_macho_driver_archive::{extract_archive_members_in, load_archive};
 use bald_macho_driver_lto::run_lto;
@@ -838,63 +837,6 @@ fn add_autolinked_libraries<'link>(
     let old_dylibs = state.dylibs.len();
     while !wanted.is_empty() && !request.options.ignore_auto_link {
         let objects = state.objects.len();
-<<<<<<< HEAD
-        for option in std::mem::take(&mut wanted) {
-            let (asked, unknown) = bald_macho_autolink::requests(&option);
-            for asked in asked {
-                let (name, framework) = match asked {
-                    Asked::Library(name) => (name, false),
-                    Asked::Framework(name) => (name, true),
-                };
-                if skip(name) {
-                    continue;
-                }
-                let resolved = if framework {
-                    let dirs = &request.options.framework_dirs;
-                    find_framework(input_context, name, dirs, &search(request))
-                } else {
-                    find_lib(input_context, name, &request.common.lib_dirs, &search(request))
-                };
-                let Some(path) = resolved else {
-                    let spelled = if framework { "framework" } else { "library" };
-                    missing.push(format!(
-                        "auto-linked {spelled} not found for {}",
-                        if framework { format!("-framework {name}") } else { format!("-l{name}") }
-                    ));
-                    continue;
-                };
-                if !seen.insert(path.clone()) {
-                    // Renamed, an archive given directly is no longer this one.
-                    if path.extension().is_some_and(|extension| extension == "a") {
-                        bald_input_cache_state::veto_rename(input_context.cache_recorder());
-                    }
-                    continue;
-                }
-                // -force_load_swift_libs: lld loads `-lswift*` archives whole.
-                let whole = !framework && request.options.force_load_swift_libs && name.starts_with("swift");
-                let fatal = request.options.arch_errors_fatal;
-                let loaded = load_resolved_input(
-                    par,
-                    input_context,
-                    &path,
-                    (ArchiveLoad::First { whole }, false),
-                    target,
-                    (false, fatal),
-                    diagnostics,
-                )?;
-                if static_output(request) && !keep_static_input(&loaded, diagnostics) {
-                    continue;
-                }
-                if matches!(&loaded, LoadedInput::Dylib(..)) {
-                    dylib_options.insert(path, (!framework, name.to_owned()));
-                }
-                add_loaded_input(state, loaded);
-            }
-            // As ld64, warn of any other option (a dropped -weak_framework links strong).
-            if unknown {
-                diagnostics.warn(format_args!("unknown linker option ignored: '{}'", option.join(" ")));
-            }
-=======
         for (library, name) in autolinked_names(&std::mem::take(&mut wanted), diagnostics) {
             if skip(&name) {
                 continue;
@@ -941,7 +883,6 @@ fn add_autolinked_libraries<'link>(
             }
             add_loaded_input(state, loaded);
             state.autolink_before.extend(std::iter::repeat_n(place, state.archive_members.len() - members));
->>>>>>> origin/main
         }
         state.dylib_places.end_round();
         wanted = options(&state.objects[objects..]);

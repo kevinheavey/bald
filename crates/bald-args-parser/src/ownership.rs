@@ -89,8 +89,7 @@ fn semantic_dispatch_agrees_with_early_option_boundaries() {
         let lld = selected.lld_semantics();
         for spelling in spellings(driver) {
             for value in ["7", "-Lhidden", "--", "full", "old;new", "glob=7", "binary", "arm64"] {
-                // `bald-args-plain` leaves a GNU line after -qmagic to the handlers under test,
-                // and `bald-args-macho-words` one of ld64 after -t.
+                // The readers of the first words leave a line after -qmagic or -t to the handlers under test.
                 let first = if driver == Driver::Macho { "-t" } else { "-qmagic" };
                 let line = [first, spelling.as_str(), value, "section", "input.o", "next.o", "last.o"];
                 let words = &line[usize::from(!matches!(driver, Driver::Gnu | Driver::Macho))..];

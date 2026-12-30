@@ -5,6 +5,8 @@
 pub mod exporters;
 pub mod order;
 
+use bald_macho_autolink::Asked;
+
 /// Where dylibs come in the search for names. The command line is a round, and
 /// so is each time that objects ask for libraries. These are searched after all
 /// earlier ones, although their load commands are sorted.
@@ -46,19 +48,14 @@ pub fn autolinked_names(
 ) -> std::collections::BTreeSet<(bool, String)> {
     let mut names = std::collections::BTreeSet::new();
     for option in options {
-        let mut words = option.iter();
-        while let Some(flag) = words.next() {
-            let name = if flag == "-framework" {
-                words.next().map(|name| (false, name.clone()))
-            } else {
-                flag.strip_prefix("-l").map(|name| (true, name.to_owned()))
-            };
-            let Some(name) = name else {
-                // As ld64, warn of any other option (a dropped -weak_framework links strong).
-                diagnostics.warn(format_args!("unknown linker option ignored: '{}'", option.join(" ")));
-                break;
-            };
-            names.insert(name);
+        let (asked, unknown) = bald_macho_autolink::requests(option);
+        names.extend(asked.into_iter().map(|asked| match asked {
+            Asked::Library(name) => (true, name.to_owned()),
+            Asked::Framework(name) => (false, name.to_owned()),
+        }));
+        // As ld64, warn of any other option (a dropped -weak_framework links strong).
+        if unknown {
+            diagnostics.warn(format_args!("unknown linker option ignored: '{}'", option.join(" ")));
         }
     }
     names

@@ -178,15 +178,18 @@ fn read<'arg, I: Iterator<Item = &'arg str> + Place>(
     done
 }
 
-/// `read` for the state of a parser. It leaves words that are not UTF-8 to the other handlers.
+/// `read` for the state of a parser. In a command that is not for ld64, `before`
+/// words are done, and in the others none. It leaves words that are not UTF-8 to
+/// the other handlers.
 pub fn front<'arg>(
     words: &[&'arg str],
+    before: usize,
     diagnostics: &Diagnostics,
     state: &mut ParseState<'arg>,
     versions: &mut DylibVersions<'arg>,
 ) -> usize {
-    if state.input.native_argv.active() {
-        return 0;
+    if !state.macho.ld64_syntax || state.input.native_argv.active() {
+        return before;
     }
     read(
         Rest { words, at: 0 },
