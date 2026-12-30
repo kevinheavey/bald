@@ -4508,11 +4508,12 @@ does between the proved functions. The entry `gc-mark` of `scripts/crates-aeneas
 | Field of `GcDriven` | From the shipped driver |
 | --- | --- |
 | `orders`, the groups of sections with SHF_LINK_ORDER | **Done:** [armed_groups](../verification/aeneas/DrainedGroups.lean) |
-| The groups of unwind records, `silent` | What the groups keep is done, by the same theorem. Left: `Held` from the tables of `file_pre`, and that the reference refuses an object whose records name anything but a function |
+| The groups of unwind records, `silent` | What the groups keep is done, by the same theorem. `file_pre` hands on the records of its scan ([made](../verification/aeneas/PreparedFile.lean)). Left: `Held` from them, through `assemble`, and that the reference refuses an object whose records name anything but a function |
 | `marks`, the calls of `gc_early`, `gc_drain` and `gc_finish` | The calls of `gc_drain` are done: [drained](../verification/aeneas/DrainedGroups.lean). `prepare_gc` and `gc_finish` don't translate yet |
-| `ring`, `scan`, `pinned`, `roots`, `marker`, `selected`, `defined`, `marked`, `entry` | Wait for `prepare_gc` and `gc_finish` |
+| `scan`, `pinned` | `file_pre` makes them for each file: [made](../verification/aeneas/PreparedFile.lean), for a file that isn't in the cache. Left: `assemble`, which puts the files together, and `prepare_gc` |
+| `ring`, `roots`, `marker`, `selected`, `defined`, `marked`, `entry` | Wait for `prepare_gc` and `gc_finish` |
 | `masked` | Both passes over all files are done: [swept_exact and followed_exact](../verification/aeneas/SweptFiles.lean). Left: that `sweep_gnu` drops no loaded section, and the order of the three calls in `gc_finish` |
-| `collects`, `live` | `collects` waits for `file_pre`, which notes the candidates |
+| `collects`, `live` | `file_pre` adds the companions in COMDAT groups to the candidates that its scan notes (`made`). Left: that the result is `collects` |
 
 Stream 157 has four small programs that stand for what Aeneas rejects: `chunk_by` with a `map` after it (`StartStop::referrers`), `split_off_mut` in a `filter_map` (`prepare_gc`),
 an `if` between two borrows in the closure of `then` (`gc_finish`), and a function that spawns itself in a scope (`drain_pre`).

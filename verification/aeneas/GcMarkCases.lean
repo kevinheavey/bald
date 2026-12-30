@@ -110,7 +110,7 @@ def SweptSections : Option ((Nat × Nat) × Option (List Bool)) :=
 
 /-! A file with four symbols: undefined, in section 3, in section 70000 and global. -/
 
-instance : Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
+instance : Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
 
 /-- A CIE at 0, an FDE at 12 and a terminator. -/
 private def frameBytes : Slice Std.U8 :=
@@ -120,22 +120,37 @@ private def frameBytes : Slice Std.U8 :=
 /-- Section 0 refers to symbols 1 and 3. Section 1 holds `frameBytes`, whose CIE refers to symbol 2 and whose FDE to symbol 3, but
 its table is in the wrong order: the sort turns a table around. The cache of targets is always empty. -/
 instance : Calls Unit where
-  function0 _ _ _ _ := ok (.new _) -- drain_pre, which empties the worklist
-  function1 _ _ _ fdes := if fdes.groups.val.length = 0 then fail .panic else ok () -- fde_fixpoint
-  function2 _ _ := ok none
-  function3 _ _ _ := ok ()
-  function4 := ok
-  function5 _ _ _ _ := ok (.Ok ())
-  function6 _ t _ := ok (t,(0#u32,0#u64))
-  function7 _ i := ok (.Ok (.Full (if i = 0#usize then .from [⟨0#u64,4294967297#u64,0#i64⟩,⟨8#u64,12884901889#u64,0#i64⟩] (by simp; scalar_tac)
+  function0 := by intros; exact fail .undef -- fmt
+  function1 := by intros; exact fail .undef -- fmt
+  function2 := by intros; exact fail .undef -- ext_context
+  function3 := by intros; exact fail .undef -- ext_context
+  function4 := by intros; exact fail .undef -- with_context
+  function5 := by intros; exact fail .undef -- decode_for
+  function6 _ _ _ _ := ok (.new _) -- drain_pre, which empties the worklist
+  function7 _ _ _ fdes := if fdes.groups.val.length = 0 then fail .panic else ok () -- fde_fixpoint
+  function8 _ _ := ok none
+  function9 _ _ _ := ok ()
+  function10 := by intros; exact ok (.new _) -- cast_slice
+  function11 := ok false -- has_popcnt
+  function12 _ := ok false -- LinkStorage.lld_input_validation
+  function13 := by intros; exact fail .undef -- section_name
+  function14 := ok
+  function15 _ _ _ _ := ok (.Ok ())
+  function16 _ t _ := ok (t,(0#u32,0#u64))
+  function17 := by intros; exact fail .undef -- get
+  function18 _ := ok true
+  function19 := ok 2#usize -- current_num_threads
+  function20 _ i := ok (.Ok (.Full (if i = 0#usize then .from [⟨0#u64,4294967297#u64,0#i64⟩,⟨8#u64,12884901889#u64,0#i64⟩] (by simp; scalar_tac)
     else .from [⟨20#u64,12884901889#u64,0#i64⟩,⟨8#u64,8589934593#u64,0#i64⟩] (by simp; scalar_tac))))
-  function8 _ := ok true
-  function9 t v := match t with
+  function21 t v := match t with
     | .Full rows => ok (.Full (.from rows.val.reverse (by simp)),v)
     | t => ok (t,v)
-  function10 _ _ := ok (.Ok frameBytes)
-  function11 _ := ok false -- LinkStorage.lld_input_validation
-  function12 s _ := ok s
+  function22 _ _ := ok (.Ok frameBytes)
+  function23 s _ := ok s
+  function24 _ _ _ _ := ok () -- record_gcpre
+  function25 _ _ := ok none -- gcpre
+  function26 _ := ok () -- read
+  function27 := by intros; exact fail .undef -- par_collect_ok
 
 private def symbol (section_ : Std.U16) : bald_elf_abi.Sym := ⟨0#u32,0#u8,0#u8,section_,0#u64,0#u64⟩
 
@@ -532,5 +547,21 @@ def SweptPasses : Option (List (Option (List Bool))) :=
   | .ok (_,masks) => some (masks.val.map (·.map (·.val)))
   | _ => none
 def SweptPasses.follow := SweptPasses
+
+/-- What `file_pre` returns for a file: where the edges of each section start, and the edges. -/
+private def tables (object : bald_input_types.ObjectFile) : Option (List Nat × List Nat) :=
+  match (bald_gc_pre.file_pre .alone () () object).match with
+  | .ok (.Ok f) => some (f.edges.offsets.val.map (·.val),f.edges.edges.val.map (UScalar.val (ty := .U32)))
+  | _ => none
+
+private def loaded : bald_input_types.ObjectFile := { scanned with
+  sections := .from (List.replicate 2 ⟨0#u32,1#u32,2#u64,0#u64,0#u64,32#u64,0#u32,0#u32,1#u64,0#u64⟩) (by simp; scalar_tac)
+  sec_class := .from (List.replicate 2 (49#u8 : Std.U8)) (by simp; scalar_tac)
+  alloc_rela_count := 8#usize }
+
+/-- The first section refers to section 3 and to the global, which gets slot 0, and the second to the global and to section 70000. -/
+def FileTables : Option (List Nat × List Nat) := tables loaded
+
+def FileTables.end := FileTables
 
 end GcMarkCases
