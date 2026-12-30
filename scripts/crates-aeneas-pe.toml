@@ -254,6 +254,18 @@ include = ["bald_coff_types::subsection::_", "bald_pe_write_plan::canonical", "b
 cases = "OutputNameCases"
 modules = { Straight = [], PartialLoop = [], SliceParts = [], PeOutputNames = ["keyed_ok"] }
 
+[pe-icf-refine]
+roots = ["crate::represent", "crate::rows"]
+include = ["bald_pe_write_types::_", "bald_pe_icf_types::Node"]
+parallel = true
+cases = "FoldCases"
+modules = { Straight = [], PartialLoop = [], SliceParts = [], PeFolds = ["represent_ok", "rows_ok", "folds_ok"] }
+
+[pe-icf-refine.models]
+"core.sync.atomic.Atomic" = "T × (T → T)"
+"core.sync.atomic.private.Align8" = "T"
+"core.sync.atomic.AtomicU64Align8U64.load" = "fun word _ => ok word.1"
+
 [pe-export]
 roots = ["crate::encode", "crate::plan_inner", "crate::addresses", "crate::validate_strings"]
 include = ["bstr::bstring::_", "bstr::impls::_", "bald_binary_read::endian::_"]
