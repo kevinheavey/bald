@@ -253,7 +253,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [139](#stream-139-reading-webassembly-links) | Prove that Bald reads the command line, archives and objects of a WebAssembly link as the Lean linker does. Each section of an object and its relocations are proved | Now |
 | [140](#stream-140-webassembly-startup-and-custom-sections) | Prove the startup code and custom sections of a WebAssembly module | Now. Part waits for 157 |
 | [141](#stream-141-the-claim-for-mach-o) | Prove that a Mach-O link by Bald is correct. [The claim](macho-link-claim.md) and its stages are stated, and the stage about optimization hints is proved | Now |
-| [142](#stream-142-the-claim-for-pecoff) | Prove that a PE/COFF link by Bald is correct. [The claim](pe-link-claim.md) and its stages are stated, and the headers stage is proved | Now, with base relocations |
+| [142](#stream-142-the-claim-for-pecoff) | Prove that a PE/COFF link by Bald is correct. [The claim](pe-link-claim.md) and its stages are stated, and the headers stage is proved | Paused. Base relocations wait for 157, and the session helps there |
 | [143](#stream-143-pe-imports-and-exports) | Prove that Bald writes the imports and exports that a PE link asks for | Now |
 | [144](#stream-144-pe-selection) | Prove that Bald loads the library members and chooses the definitions that the PE claim asks for | Now |
 | [145](#stream-145-reading-pe-links) | Prove that Bald reads the command line, libraries and objects of a PE link as the Lean linker does | Now |
@@ -3876,14 +3876,28 @@ every command (`reference_equivalent`). [Its stages](pe-link-claim.md#stages) to
 
 [Its records](pe-link-claim.md#balds-records) are read in one way by all streams (`PeLinkBald`), and real links fit that reading.
 
-**Next:** stage A, base relocations and corrections.
+**Paused since 2026-12-30.** This stream's session helps [stream 157](#shared-parts) with the Aeneas fork. What is left here is stage A, base relocations and corrections, and most of it waits for that fork.
 
-**Proved so far:** [the stage holds if Bald's list of places is right](pe-link-claim.md#base-relocations) (`rebased`), a loader finds that list, and the loop over a section's relocations does each once and in
-order (`fields_moves`).
+**Proved of stage A**, all described in [Base relocations](pe-link-claim.md#base-relocations) and [Corrections](pe-link-claim.md#corrections):
 
-1. The list of a section [is proved](pe-link-claim.md#one-field) (`section_filled`), if each relocation is `Ready`. [Stream 146](#stream-146-pe-contents) goes on with that.
-2. [The lists of the sections make the whole list](pe-link-claim.md#base-relocations) (`swept_collected`), if `Sweeps` holds, as it does on real links. [The loop over an object's sections](pe-link-claim.md#base-relocations) hands on each section in the file once (`kept_gives`, `jobs_visited`), and the workers' lists are joined in order (`lists_joined`). Still open: `relocations::apply` around them, one section as a whole (stream 146), and [what the writers of i386 jumps and local pointers add](pe-link-claim.md#base-relocations). Drafts for the latter are on `claude/stream-142-writers`. They wait for stream 157.
-3. `reserve` in `bald_pe_pseudo_reloc` lists each use of a DLL's data once. Its rows are proved to reach the startup code (`corrections_written`, `corrections_read`), so `Corrected` is left with that.
+- `Rebased` holds if Bald's list of places is right (`rebased`), and a loader finds that list. The list is right if Bald goes through the sections that count, each adds what its fields need, and
+  the rest is elsewhere (`swept_collected`, `aside_elsewhere`). `Sweeps`, `Covered`, `Lone` and `Collected` held in all real and random links that were compared.
+- One section adds what its fields need, if each relocation is `Ready` (`section_filled`).
+- The parts around it: the sections that the image keeps (`kept_gives`), the loop over those of an object (`jobs_visited`), and the join of the workers' lists (`lists_joined`).
+- `Corrected` holds if the list has each use of a DLL's data once (`corrected`, `Corrects`). Its rows reach the startup code (`corrections_written`, `corrections_read`).
+
+**Left, and what each waits for:**
+
+| Function | To prove | Waits for | Draft |
+| --- | --- | --- | --- |
+| `relocations::apply` in `bald-pe-image-relocations` | `Sweeps` and the hypothesis `list` of `swept_collected`, from the three parts above | A closure that lends `&mut work` with two lifetimes. Also [stream 146](#stream-146-pe-contents)'s theorem about `apply_section`, which waits too | None. The parts are on `main` |
+| `write_imports` (jumps of i386) | The list grows by the address in each jump | `get_mut(..).context(..)?` beside a plain `.context(..)?` | `verification/aeneas/ImageJumps.lean` on `claude/stream-142-writers`, for the Rust as it is. `loop_jumps` there is general. Its examples are in `held/new` |
+| `LocalImports::write` (pointers for `__imp_NAME`) | It adds what `cell_adds` says | The same, and an associated constant of a type with a lifetime (`Locals::NONE`) | `held/LocalPointers.lean` on that branch is finished, but for a split-up version of the Rust that must not land. Move it to the original |
+| `follow_aliases` in `bald-pe-pseudo-reloc` | The imported name that an alias leads to, which `reserve` needs | `HashMap::entry` with a borrowed key in a loop | None |
+| `reserve` in `bald-pe-pseudo-reloc` | `Corrects`: each use once | An error about ending a borrow ("non-endable"), not reduced yet | None |
+
+What the writers add must also lie outside of all input sections (`Link.Aside`), which [stream 147](#stream-147-pe-places) gives with the places.
+`claude/stream-142-dump` has a Bald that prints its records, and the program that compares them with the claim. Its `dump/README.md` says how to run it.
 
 **The other stages.** Each needs only its own statement in [PeLinkStages](../verification/PeLinkStages.lean). They meet in the records of [PeLinkBald](../verification/PeLinkBald.lean): `Selected` for
 what is read and chosen, `Assigned` for addresses. Streams 143 to 149 have the others.
