@@ -974,7 +974,7 @@ class Mode:
         if crate.get("parallel"):
             bind_parallel(cwd / f"{module}.lean")
         bind_image(cwd / f"{module}.lean")
-        if name in {"dynamic", "input-parse", "macho-atoms"}:
+        if name in {"dynamic", "input-parse", "macho-atoms", "macho-dylib"}:
             bind_cast_tags(path)
         if crate.get("zeroed"):
             bind_zeroed(cwd / f"{module}.lean", crate["zeroed"])

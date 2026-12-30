@@ -641,4 +641,7 @@ theorem symbol_exports_ok (pods : Pods σ) {nm : Str} {d : Slice Std.U8} {hdr : 
   rw [this] at offered
   exact offered
 
+#print axioms symbol_export_ok
+#print axioms symbol_exports_ok
+
 end MachoDylibSymbols

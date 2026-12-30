@@ -495,6 +495,7 @@ MachoReadRows = []
 MachoReadTable = []
 MachoInputBytes = []
 RecordSize = []
+MachoReadWitness = []
 MachoInputWitness = ["pods"]
 MachoInputCommands = ["commands_ok"]
 MachoInputNames = ["name_kept"]
@@ -658,7 +659,7 @@ arbitrary = true
 labels = true
 roots = ["crate::read_dylib"]
 include = ["bald_macho_export_trie::_", "bald_binary_read::_", "bald_macho_types::_", "bald_macho_read::_"]
-cases = "MachoDylibTrieCases"
+cases = "MachoDylibReadCases"
 
 [macho-dylib.modules]
 Straight = []
@@ -668,6 +669,7 @@ LinkBytes = []
 LinkFields = []
 ParseRun = []
 ParseLoops = []
+RecordSize = []
 MachoReadBytes = []
 MachoReadNames = []
 MachoReadCommands = []
@@ -676,8 +678,10 @@ MachoReadTable = []
 MachoInputNumbers = ["uleb_ok"]
 VecRuns = []
 MachoDylibTrie = ["decode_ok"]
-MachoDylibCommands = ["commands_ok"]
-MachoDylibSymbols = []
+MachoDylibCommands = ["read_command_ok", "commands_ok"]
+MachoReadWitness = []
+MachoDylibWitness = ["pods"]
+MachoDylibSymbols = ["symbol_export_ok", "symbol_exports_ok"]
 MachoDylibRead = ["read_dylib_ok"]
 
 [macho-dylib.models]
@@ -686,6 +690,7 @@ MachoDylibRead = ["read_dylib_ok"]
 "anyhow.__private.format_err" = "fun _ => ok ()"
 "anyhow.__private.must_use" = "fun e => ok e"
 "bald_error.implementation.integer_context" = "fun _ _ => ok ()"
+"core.slice.Slice.last" = "fun s => ok s.val.getLast?"
 "core.str.error.Utf8Error" = "Unit"
 "core.str.converts.from_utf8" = "fun s => ok (if (Str.utf8 s).validateUTF8 then .Ok s else .Err ())"
 "core.option.Option.Insts.AnyhowContextTNever.context" = "fun o _ => ok (match o with | some x => .Ok x | none => .Err ())"

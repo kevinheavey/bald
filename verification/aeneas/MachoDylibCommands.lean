@@ -447,6 +447,7 @@ theorem commands_ok (pods : Pods σ) {nm : Str} {d : Slice Std.U8} {hdr : bald_m
     exact ⟨rfl,rfl,rfl,⟨rfl,rfl,rfl⟩,rfl,rfl,rfl⟩
   | some r => exact absurd (congrArg some (same h)) (no _)
 
+#print axioms read_command_ok
 #print axioms commands_ok
 
 end MachoDylibCommands
