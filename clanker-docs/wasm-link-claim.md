@@ -604,7 +604,7 @@ of them can come from the proof of one function of Bald:
 | --- | --- |
 | `items`: two globals, tables or tags never have one number | `Lists.items` in [WasmLinkCounted](../verification/WasmLinkCounted.lean), as `numbered_ok` gives places in a list, and `Placed.distinct` says it of tables |
 | `slots`: nor do two functions have one table entry | `slots_ok` and `add_ok`: an entry goes by the function's number, and no two numbers have one. [WasmLinkSlots](../verification/WasmLinkSlots.lean) concludes this (`Entered.apart`), if functions have different numbers. It also gives stream 135 the entry that a field holds (`Records.Reads.entry`), for functions that no loader replaces |
-| `placing`, `above`, `flag`, `data`: segments are in order, each at its address | `segments_ok`, and `flag_ok` in [WasmEdges](../verification/aeneas/WasmEdges.lean) for the word behind the data that shared memory has. Left: that common symbols lie in between, and that the table of addresses is the one that `Assigned` reads |
+| `placing`, `once`, `above`, `flag`, `data`: segments are in order, each at its address | `segments_ok`, and `segments_given` in [WasmSegmentNumbers](../verification/aeneas/WasmSegmentNumbers.lean) for the table of addresses. `flag_ok` in [WasmEdges](../verification/aeneas/WasmEdges.lean) is about the word behind the data that shared memory has. Left: that common symbols lie in between, and that no pool has an address before |
 | `string`: a string is in its segment, or in the pool of that | `pools_ok` and `address_ok` |
 | `segment`: sizes and alignments are those of the file | The reader. Bald merges only strings without an alignment (`Object::mergeable`) |
 | `stack` | `stack_ok` |
