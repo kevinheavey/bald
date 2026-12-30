@@ -128,7 +128,7 @@ fn take<'a>(reader: &mut Reader<'a>, length: usize) -> Step<&'a [u8]> {
     Ok(data)
 }
 
-#[inline]
+#[inline(always)]
 fn u32(reader: &mut Reader<'_>) -> Step<u32> {
     // Counts and most lengths take one byte.
     if let Some(&byte) = reader.bytes.get(reader.pos)
@@ -142,7 +142,11 @@ fn u32(reader: &mut Reader<'_>) -> Step<u32> {
 
 #[inline(always)]
 fn u32_multibyte(reader: &mut Reader<'_>) -> Step<u32> {
-    bald_binary_read::leb128::read_uleb128_2_or_3(reader, |reader| (reader.bytes, &mut reader.pos), u32_general)
+    if let Some((value, length)) = bald_binary_read::leb128::uleb128_2_or_3(reader.bytes, reader.pos) {
+        reader.pos += length;
+        return Ok(value);
+    }
+    u32_general(reader)
 }
 
 fn u32_general(reader: &mut Reader<'_>) -> Step<u32> {
@@ -263,12 +267,18 @@ impl<'a> Reader<'a> {
 /// Consume the iterator to the end: end-of-module counts are checked last.
 pub struct Sections<'a> {
     reader: Reader<'a>,
+    seen: Seen,
+    done: bool,
+}
+
+/// What the sections so far say about the later ones.
+#[derive(Default)]
+struct Seen {
     order: u8,
     functions: u32,
     bodies: u32,
     data_count: Option<u32>,
     data_entries: u32,
-    done: bool,
 }
 
 impl<'a> Sections<'a> {
@@ -279,19 +289,16 @@ impl<'a> Sections<'a> {
         if header != b"\0asm\x01\0\0\0" {
             return Err(header_error(bytes));
         }
-        Ok(Self { reader, order: 0, functions: 0, bodies: 0, data_count: None, data_entries: 0, done: false })
+        Ok(Self { reader, seen: Seen::default(), done: false })
     }
 
-    fn finish(&self) -> Result<()> {
-        ensure(self.functions == self.bodies, ErrorKind::FunctionCountMismatch)?;
-        ensure(self.data_count.is_none_or(|n| n == self.data_entries), ErrorKind::DataCountMismatch)
-    }
-
-    fn section(&mut self) -> Result<Section<'a>> {
+    /// The id of the next section, and its length.
+    #[inline(always)]
+    fn header(&mut self) -> Result<(u8, usize)> {
         // LLVM object files reserve five bytes for section lengths. Read
         // the entire header with one bounds check. Shorter, truncated and
         // overflowing encodings retain the general decoder's diagnostics.
-        let (id, length) = if let &[id, a, b, c, d, e, ..] = &self.reader.bytes[self.reader.pos..]
+        if let &[id, a, b, c, d, e, ..] = &self.reader.bytes[self.reader.pos..]
             && a & b & c & d & 0x80 != 0
             && e < 16
         {
@@ -302,34 +309,49 @@ impl<'a> Sections<'a> {
                 | (u32::from(c & 127) << 14)
                 | (u32::from(d & 127) << 21)
                 | (u32::from(e) << 28);
-            (id, length as usize)
-        } else {
-            let id = take(&mut self.reader, 1).map_err(fault)?[0];
-            ensure(id < 128, ErrorKind::MalformedSectionId(id))?;
-            (id, u32(&mut self.reader).map_err(fault)? as usize)
-        };
+            return Ok((id, length as usize));
+        }
+        self.short_header()
+    }
+
+    fn short_header(&mut self) -> Result<(u8, usize)> {
+        let id = take(&mut self.reader, 1).map_err(fault)?[0];
+        ensure(id < 128, ErrorKind::MalformedSectionId(id))?;
+        Ok((id, u32(&mut self.reader).map_err(fault)? as usize))
+    }
+
+    fn section(&mut self) -> Result<Section<'a>> {
+        let (id, length) = self.header()?;
         let offset = self.reader.pos;
         let data = take(&mut self.reader, length).map_err(fault)?;
         let mut content = Reader::new(data);
-        let mut section = Section { id, offset, data, payload: Payload::Unknown };
-        if id == 0 {
+        let payload = if id == 0 {
             let name = blob(&mut content).map_err(fault)?;
             let name = std::str::from_utf8(name).map_err(|_| fail(ErrorKind::MalformedName))?;
-            section.payload = Payload::Custom(Custom { name, data: &data[content.pos..] });
-            return Ok(section);
-        }
+            Payload::Custom(Custom { name, data: &data[content.pos..] })
+        } else {
+            self.seen.check(id, content)?
+        };
+        Ok(Section { id, offset, data, payload })
+    }
+}
+
+impl Seen {
+    fn finish(&self) -> Result<()> {
+        ensure(self.functions == self.bodies, ErrorKind::FunctionCountMismatch)?;
+        ensure(self.data_count.is_none_or(|n| n == self.data_entries), ErrorKind::DataCountMismatch)
+    }
+
+    /// Check a section that isn't a custom one.
+    #[inline(always)]
+    fn check<'a>(&mut self, id: u8, mut content: Reader<'_>) -> Result<Payload<'a>> {
         // Unknown sections are bounded but left to the consumer's format policy.
         let Some(rank) = bald_wasm_section_rank::section_rank(id) else {
-            return Ok(section);
+            return Ok(Payload::Unknown);
         };
         ensure(rank > self.order, ErrorKind::OutOfOrderSection(id))?;
         self.order = rank;
         let count = u32(&mut content).map_err(fault)?;
-        section.payload = match id {
-            8 => Payload::Start(count),
-            12 => Payload::DataCount(count),
-            _ => Payload::Vector(count),
-        };
         match id {
             3 => self.functions = count,
             8 => finish(&content).map_err(fault)?,
@@ -354,7 +376,11 @@ impl<'a> Sections<'a> {
             }
             _ => {}
         }
-        Ok(section)
+        Ok(match id {
+            8 => Payload::Start(count),
+            12 => Payload::DataCount(count),
+            _ => Payload::Vector(count),
+        })
     }
 }
 
@@ -368,7 +394,7 @@ impl<'a> Iterator for Sections<'a> {
         let offset = self.reader.pos;
         if self.reader.done() {
             self.done = true;
-            return self.finish().err().map(|error| Err(Error { offset, ..error }));
+            return self.seen.finish().err().map(|error| Err(Error { offset, ..error }));
         }
         let result = self.section().map_err(|error| Error { offset, ..error });
         self.done = result.is_err();

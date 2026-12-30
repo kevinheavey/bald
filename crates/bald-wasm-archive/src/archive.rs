@@ -1,5 +1,5 @@
 //! Read only linking symbols until archive reachability selects a member.
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Result, bail, ensure};
 use bald_wasm_binary::binary::Reader;
 pub mod pending;
 use bald_llvm_wasm_metadata::wasm_metadata::Metadata;
@@ -81,65 +81,84 @@ impl<'a> Lazy<'a> {
                     continue;
                 }
                 found = true;
-                let mut reader = Reader::new(s.data());
-                ensure!(reader.u32()? == 2, "unsupported linking metadata version");
-                while !reader.done() {
-                    let id = reader.byte()?;
-                    let mut sub = Reader::new(reader.blob()?);
-                    if id != 8 {
-                        continue;
-                    }
-                    for _ in 0..sub.u32()? {
-                        // The common function definition has single-byte flags and a name.
-                        if let [0, flags, ..] = sub.bytes[sub.pos..]
-                            && flags & 0x90 == 0
-                            && flags & 3 != 2
-                        {
-                            sub.pos += 2;
-                            sub.u32()?;
-                            definitions.push(sub.name_ref()?);
-                            continue;
-                        }
-                        let kind = sub.byte()?;
-                        let flags = sub.u32()?;
-                        let undefined = flags & 0x10 != 0;
-                        let name = match kind {
-                            0 | 2 | 4 | 5 => {
-                                sub.u32()?;
-                                if !undefined || flags & 0x40 != 0 { Some(sub.name_ref()?) } else { None }
-                            }
-                            1 => {
-                                let name = sub.name_ref()?;
-                                if !undefined {
-                                    if flags & 3 != 3 {
-                                        sub.u32()?;
-                                        sub.u64()?;
-                                    }
-                                    sub.u64()?;
-                                    if flags & 3 == 3 {
-                                        sub.byte()?;
-                                    }
-                                }
-                                Some(name)
-                            }
-                            3 => {
-                                sub.u32()?;
-                                None
-                            }
-                            _ => bail!("unsupported archive symbol kind {kind}"),
-                        };
-                        if !undefined && flags & 3 != 2 && kind != 3 {
-                            definitions.push(name.context("defined archive symbol without name")?);
-                        }
-                    }
-                    sub.finish()?;
-                }
+                linking(s.data(), &mut definitions)?;
             }
         }
         ensure!(found, "archive member lacks linking metadata");
         ensure!(width.matches(), "memory width mismatch");
         Ok(Self { name, bytes, providers: Providers::Native(definitions) })
     }
+}
+
+/// Add the names that a `linking` section defines for other files, in the order of its symbols.
+#[inline(always)]
+fn linking<'a>(bytes: &'a [u8], definitions: &mut Vec<&'a str>) -> Result<()> {
+    let mut reader = Reader::new(bytes);
+    ensure!(reader.u32()? == 2, "unsupported linking metadata version");
+    while !reader.done() {
+        let id = reader.byte()?;
+        let mut sub = Reader::new(reader.blob()?);
+        if id == 8 {
+            symbols(&mut sub, definitions)?;
+            sub.finish()?;
+        }
+    }
+    Ok(())
+}
+
+#[inline(always)]
+fn symbols<'a>(sub: &mut Reader<'a>, definitions: &mut Vec<&'a str>) -> Result<()> {
+    for _ in 0..sub.u32()? {
+        // The common function definition has single-byte flags and a name.
+        if let [0, flags, ..] = sub.bytes[sub.pos..]
+            && flags & 0x90 == 0
+            && flags & 3 != 2
+        {
+            sub.pos += 2;
+            sub.u32()?;
+            definitions.push(sub.name_ref()?);
+        } else {
+            symbol(sub, definitions)?;
+        }
+    }
+    Ok(())
+}
+
+/// Read a symbol of any kind, and add its name if it is a definition that other files see.
+#[inline(always)]
+fn symbol<'a>(sub: &mut Reader<'a>, definitions: &mut Vec<&'a str>) -> Result<()> {
+    let kind = sub.byte()?;
+    let flags = sub.u32()?;
+    let defined = flags & 0x10 == 0;
+    let seen = defined && flags & 3 != 2;
+    if kind == 1 {
+        let name = sub.name_ref()?;
+        if defined {
+            // A common symbol has a size and an alignment, and others a segment, an offset and a size.
+            if flags & 3 != 3 {
+                sub.u32()?;
+                sub.u64()?;
+            }
+            sub.u64()?;
+            if flags & 3 == 3 {
+                sub.byte()?;
+            }
+        }
+        if seen {
+            definitions.push(name);
+        }
+        return Ok(());
+    }
+    ensure!(kind <= 5, "unsupported archive symbol kind {kind}");
+    sub.u32()?;
+    // A section symbol has no name, and one that takes the name of its import does not give it.
+    if kind != 3 && (defined || flags & 0x40 != 0) {
+        let name = sub.name_ref()?;
+        if seen {
+            definitions.push(name);
+        }
+    }
+    Ok(())
 }
 
 // Width is checked during the existing symbol scan, before extraction.
