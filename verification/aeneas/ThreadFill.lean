@@ -46,13 +46,13 @@ private theorem size64 : UScalar.size .U64 = 2^64 := by rw [UScalar.size_def]; r
 private theorem top64 : Std.Usize.max < 2^64 := by
   have := System.Platform.numBits_eq
   rcases this with h | h <;> simp [Std.Usize.max,Std.Usize.numBits,h]
-private theorem added {x y z : Std.U64} (h : (x+y : Result Std.U64) = ok z) : z.val = (x.val+y.val)%2^64 := by
+theorem added {x y z : Std.U64} (h : (x+y : Result Std.U64) = ok z) : z.val = (x.val+y.val)%2^64 := by
   have := UScalar.add_equiv x y
   rw [h] at this
   simp at this
   have lt : z.val < 2^64 := z.bv.isLt
   rw [Nat.mod_eq_of_lt (by omega)]; omega
-private theorem added' {x y z : Std.U64} (h : lift (Std.U64.wrapping_add x y) = ok z) : z.val = (x.val+y.val)%2^64 := by
+theorem added' {x y z : Std.U64} (h : lift (Std.U64.wrapping_add x y) = ok z) : z.val = (x.val+y.val)%2^64 := by
   obtain rfl : Std.U64.wrapping_add x y = z := by simpa [lift] using h
   rw [Std.U64.wrapping_add_val_eq,size64]
 private theorem taken {x : Std.U64} {y z : Std.U64} (h : (x-y : Result Std.U64) = ok z) (_ : y.val ≤ x.val) : z.val = x.val-y.val := by

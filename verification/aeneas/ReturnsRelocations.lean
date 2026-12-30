@@ -51,10 +51,10 @@ theorem copied_yields {n tables slots} {f : Found} {l : Later (σ := σ)} {c m} 
 
 set_option maxHeartbeats 1000000 in
 /-- Every header of a table is read, or refused. -/
-theorem read_table_yields (layout : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) {q : Inputs (σ := σ)} {x n tables slots}
-    {f : Found} {l : Later (σ := σ)} (gnu : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) q.storage = ok false) (x86 : q.machine = 62#u16) (wide : Wide q.data)
+theorem read_table_yields {lld : Bool} (layout : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) {q : Inputs (σ := σ)} {x n tables slots}
+    {f : Found} {l : Later (σ := σ)} (gnu : x.sh_type.val = 9 → bald_input_storage.LinkStorage.lld_input_validation (σ := σ) q.storage = ok false) (x86 : q.machine = 62#u16) (wide : Wide q.data)
     (room : Roomy n f l) (few : q.data.val.length ≤ n) (whole : slots.val.length = q.sections.val.length) (free : f.stored.val < tables.val.length) :
-    Yields (read_table (σ := σ) false q x slots tables f l) (Read n tables slots f l) := by
+    Yields (read_table (σ := σ) lld q x slots tables f l) (Read n tables slots f l) := by
   have plain : Read n tables slots f l (.Err (),tables,l,slots,f) :=
     ⟨⟨Nat.le_add_right _ _,Nat.le_succ _,Nat.le_succ _,room.other⟩,rfl,rfl,Nat.le_succ _,id⟩
   unfold read_table
@@ -65,7 +65,7 @@ theorem read_table_yields (layout : Casts σ bald_elf_abi.Rela.Insts.BytemuckPod
     | none => exact Yields.value nofun
     | some y =>
       have target_in : target.val < q.sections.val.length := (List.getElem?_eq_some_iff.mp (got there).symm).1
-      have test : Returns (read_table.closure.Insts.CoreOpsFunctionFnOnceTupleShared7Shared5ShdrBool.call_once false target y) := by
+      have test : Returns (read_table.closure.Insts.CoreOpsFunctionFnOnceTupleShared7Shared5ShdrBool.call_once lld target y) := by
         unfold read_table.closure.Insts.CoreOpsFunctionFnOnceTupleShared7Shared5ShdrBool.call_once is_table is_relocation_table
         through
       simp only [core.option.Option.filter]
@@ -98,7 +98,7 @@ theorem read_table_yields (layout : Casts σ bald_elf_abi.Rela.Insts.BytemuckPod
   all_goals first
     | exact plain
     | exact copied_yields (stored_yields (t := ⟨x,v,y,g⟩) wire_table_keeps (wire_table_yields (room _) few) vacant free)
-    | exact copied_yields (stored_yields (t := ⟨x,v,y,g⟩) implicit_table_keeps (implicit_table_yields (room _) gnu) vacant free)
+    | exact copied_yields (stored_yields (t := ⟨x,v,y,g⟩) implicit_table_keeps (implicit_table_yields (room _) (gnu (by simp [show x.sh_type = bald_elf_types.SHT_REL by assumption,bald_elf_types.SHT_REL]))) vacant free)
     | exact copied_yields (stored_yields (t := ⟨x,v,y,g⟩) rela_table_keeps (rela_table_yields layout (room _) few) vacant free)
     | exact copied_yields (stored_yields (t := ⟨x,v,y,g⟩) (crel_table_keeps (scanned_ok source)) (crel_table_yields x86 wide (room _) few) vacant free)
 
@@ -118,10 +118,10 @@ omit [Calls σ] [QuietTables σ] [Quiet σ] in
 theorem Counted.under {q : Inputs (σ := σ)} {k slots tables f l} (h : Counted q k slots tables f l) : f.stored.val ≤ tables.val.length :=
   h.stored.trans (((List.take_sublist _ _).countP_le).trans h.tables)
 
-theorem headers_yield (layout : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) {q : Inputs (σ := σ)} {tables slots}
-    {f : Found} {l : Later (σ := σ)} (gnu : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) q.storage = ok false) (x86 : q.machine = 62#u16) (wide : Wide q.data)
+theorem headers_yield {lld : Bool} (layout : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) {q : Inputs (σ := σ)} {tables slots}
+    {f : Found} {l : Later (σ := σ)} (gnu : ∀ x ∈ q.sections.val, x.sh_type.val = 9 → bald_input_storage.LinkStorage.lld_input_validation (σ := σ) q.storage = ok false) (x86 : q.machine = 62#u16) (wide : Wide q.data)
     (fits : q.sections.val.length * q.data.val.length ≤ Std.Usize.max) (start : Counted q 0 slots tables f l) :
-    Yields (read_headers (σ := σ) false q slots tables f l) fun r => Written r.2.2.2.2.stored.val r.2.1 ∧ r.2.2.2.2.stored.val ≤ r.2.1.val.length := by
+    Yields (read_headers (σ := σ) lld q slots tables f l) fun r => Written r.2.2.2.2.stored.val r.2.1 ∧ r.2.2.2.2.stored.val ≤ r.2.1.val.length := by
   unfold read_headers
   refine Yields.step ⟨_,rfl⟩ fun it first => ?_
   cases same first
@@ -155,7 +155,7 @@ theorem headers_yield (layout : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 
       simp only [tabled,Bool.or_eq_true,beq_iff_eq]; omega
     rw [is,ite_eq_left rfl] at counts
     have stored := old.stored
-    refine Yields.next (read_table_yields (q := q) layout gnu x86 wide ⟨by have := old.rows; omega,by have := old.lazy; omega,by have := old.deferred; omega,old.other⟩
+    refine Yields.next (read_table_yields (q := q) layout (gnu x (List.mem_of_getElem? here)) x86 wide ⟨by have := old.rows; omega,by have := old.lazy; omega,by have := old.deferred; omega,old.other⟩
       (Nat.le_refl _) old.slots (by omega)) fun r _ read => ?_
     obtain ⟨r,t1,l1,s1,f1⟩ := r
     have a := read.grown.rows
@@ -212,14 +212,18 @@ theorem all_there {t w : Slice (core.mem.maybe_uninit.MaybeUninit Relocations)} 
     rfl
 
 /-- For an x86-64 file the reader of the relocations returns. -/
-theorem relocations_returns (layout : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) {par storage nm} {d : Slice Std.U8}
+theorem relocations_returns {lld : Bool} (layout : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) {par storage nm} {d : Slice Std.U8}
     {sections : Slice Shdr} {p : Std.Usize × Option Std.Usize} {n : Std.Usize}
-    (gnu : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) storage = ok false)
+    (gnu : ∀ x ∈ sections.val, x.sh_type.val = 9 → bald_input_storage.LinkStorage.lld_input_validation (σ := σ) storage = ok false)
     (long : 20 ≤ d.val.length) (x86 : Relr.Elf.number (bytes d.val) 18 2 = 62) (wide : Wide d)
     (fits : sections.val.length * d.val.length ≤ Std.Usize.max) (enough : sections.val.countP tabled ≤ n.val) :
-    Returns (parse_with_mode (σ := σ) par storage nm d sections p n false) := by
-  unfold parse_with_mode parse_impl
-  refine either (fun no => by cases no) fun _ => ?_
+    Returns (parse_with_mode (σ := σ) par storage nm d sections p n lld) := by
+  unfold parse_with_mode
+  suffices Returns (parse_impl (σ := σ) lld par storage nm d sections p n) by
+    cases lld
+    · exact either (fun no => by cases no) fun _ => this
+    · exact either (fun _ => this) fun no => (no rfl).elim
+  unfold parse_impl
   obtain ⟨count,own⟩ := p
   dsimp only
   refine step ⟨_,rfl⟩ fun slots made => ?_
@@ -235,7 +239,7 @@ theorem relocations_returns (layout : Casts σ bald_elf_abi.Rela.Insts.BytemuckP
         split at cut
         · cases same cut; simp [List.slice]; omega
         · cases same cut
-      show Returns (parse_impl.closure.Insts.CoreOpsFunctionFnOnceTupleShared2SliceU8U16.call_once false () s)
+      show Returns (parse_impl.closure.Insts.CoreOpsFunctionFnOnceTupleShared2SliceU8U16.call_once lld () s)
       unfold parse_impl.closure.Insts.CoreOpsFunctionFnOnceTupleShared2SliceU8U16.call_once
       exact step (slot_there (by simp [two])) fun _ _ => step (slot_there (by simp [two])) fun _ _ => value
   cases machine_ok ⟨o,cut,word⟩ long x86
@@ -265,7 +269,7 @@ theorem relocations_returns (layout : Casts σ bald_elf_abi.Rela.Insts.BytemuckP
     unfold bald_input_storage.LinkStorage.slice_uninit at uninit
     rw [← same uninit]
     simp
-  have run := headers_yield (q := ⟨storage,nm,d,sections,nsyms,symtab,62#u16,image,gc,late⟩) (slots := slots) (tables := tables)
+  have run := headers_yield (lld := lld) (q := ⟨storage,nm,d,sections,nsyms,symtab,62#u16,image,gc,late⟩) (slots := slots) (tables := tables)
     (f := ⟨0#usize,0#usize,false⟩) (l := ⟨false,alloc.vec.Vec.new _,alloc.vec.Vec.new _,none⟩) layout gnu rfl wide fits
     ⟨blank,by rw [empty]; exact enough,by simp,fun i lt => by simp at lt,by simp,by simp,by simp,rfl⟩
   obtain ⟨r,run,full,below⟩ := run

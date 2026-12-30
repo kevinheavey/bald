@@ -29,7 +29,7 @@ structure Defined (x : Inputs) (c : Case) (common : Nat × Nat → Option Name) 
   stored : ∀ q : Nat × Nat, x.size ≤ q.1 → common q = none → (origin_ c q).alloc = false
 
 /-- A section for memory is one of the inputs or COMMON storage. -/
-theorem inside_of (src : Sources x c common) (def_ : Defined x c common) {q : Nat × Nat} (own : common q = none) (alloc : (origin_ c q).alloc = true) :
+theorem inside_of (src : Parts x c common) (def_ : Defined x c common) {q : Nat × Nat} (own : common q = none) (alloc : (origin_ c q).alloc = true) :
     q.1 < x.size ∧ q.2 < x[q.1]!.sections.size ∧ (x.at_ q).loaded = true := by
   have h1 : q.1 < x.size := by
     apply Classical.byContradiction
@@ -40,7 +40,7 @@ theorem inside_of (src : Sources x c common) (def_ : Defined x c common) {q : Na
     apply Classical.byContradiction
     intro no
     unfold origin_ at alloc
-    rw [getElem!_neg _ q.2 (by rw [(src.objects q.1 h1).sections.1]; exact no)] at alloc
+    rw [getElem!_neg _ q.2 (by rw [(src.parted q.1 h1).sections.1]; exact no)] at alloc
     cases alloc
   exact ⟨h1,h2,(src.at_ h1 h2).loaded.symm.trans alloc⟩
 
@@ -174,7 +174,7 @@ theorem usable_of (src : Sources x c common) (def_ : Defined x c common) (titled
     exact this.1
 
 /-- The addend doesn't choose an entry, for the short description either. -/
-theorem plainly_spot (src : Sources x c common) (def_ : Defined x c common) {k : Key} {t : Target} {kind : Nat} (meets : Meets x c common k (c.place k) t)
+theorem plainly_spot (src : Parts x c common) (def_ : Defined x c common) {k : Key} {t : Target} {kind : Nat} (meets : Meets x c common k (c.place k) t)
     (sort_ : c.plan.kind k = kind) (alloc : ∀ g n off, c.place k = .inside g n off → (origin_ c (g,n)).alloc = true) (plain : c.plainly k = true) (n : Int) :
     spot x t kind n = (t,n) := by
   generalize place : c.place k = p at meets alloc
@@ -205,7 +205,7 @@ theorem written_of (src : Sources x c common) (def_ : Defined x c common) (title
   have use := usable_of src def_ titled hf ok
   obtain ⟨t,kind,refers,meets,sort_⟩ := def_.refer _ _ use
   obtain ⟨size,sized,extent⟩ := def_.sized _ _ hf use.inside.2.1 use.inside.2.2
-  have spots := fun plain n => plainly_spot src def_ meets sort_ ok.alloc plain n
+  have spots := fun plain n => plainly_spot src.toParts def_ meets sort_ ok.alloc plain n
   refine ⟨t,kind,size,refers,sized,⟨((SystemLink.X86.rule r.code).map (·.width)).getD 0,fun rule e => by rw [e]; rfl,?_⟩,?_⟩
   · refine ⟨⟨Nat.lt_of_lt_of_le hf src.small,ok.symbol.2⟩,meets,sort_,fun ten => ok.function (sort_.trans ten),?_,?_,ok.vain,?_,?_,?_,ok.small⟩
     · intro which

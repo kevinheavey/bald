@@ -69,6 +69,8 @@ structure Found (r : Lookup) (out mid : OutSecs) (past : List Place) (x : Item) 
   grows : Grows out mid
   /-- The lookup changes neither the flags of a section nor what it notes of its inputs. -/
   same : ∀ t, out.secs.val[i.val]? = some t → s.flags = t.flags ∧ s.inputs = t.inputs
+  /-- A new section is as thread-local as its first input. -/
+  fresh : out.secs.val[i.val]? = none → s.flags.bv &&& 1024#64 = x.look.bv &&& 1024#64
 
 structure Rule (r : Lookup) : Prop where
   finds : ∀ out past x, Stands r out past → out.secs.val.length + 1 < 2^32 → r.Fit x →

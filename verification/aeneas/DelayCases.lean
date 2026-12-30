@@ -58,11 +58,11 @@ private def word (s : String) : bstr.bstring.BString :=
 
 private def said (n : bstr.bstring.BString) : String := String.ofList (n.bytes.val.map fun b => Char.ofNat b.val)
 
-private def needs (symbol called : String) (hint : Std.U16) (by_ordinal : Bool := false) : bald_pe_import.Needed :=
+private def needs (symbol called : String) (hint : Std.U16) (by_ordinal : Bool := false) : bald_pe_delay_import.bald_pe_import.Needed :=
   ⟨word "",word symbol,word called,hint,by_ordinal⟩
 
 /-- Two libraries, with two names and a number. -/
-def groups : Slice (bstr.bstr.BStr × alloc.vec.Vec bald_pe_import.Needed) :=
+def groups : Slice (bstr.bstr.BStr × alloc.vec.Vec bald_pe_delay_import.bald_pe_import.Needed) :=
   .from [((word "a.dll").bytes.deref,.from [needs "f" "ff" 2#u16,needs "g" "gg" 1#u16] (by simp; scalar_tac)),
     ((word "b.dll").bytes.deref,.from [needs "n" "" 9#u16 true] (by simp; scalar_tac))] (by simp; scalar_tac)
 

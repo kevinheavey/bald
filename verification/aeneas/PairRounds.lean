@@ -14,8 +14,8 @@ open ScanWitness (vec mem nameRef spelt Visit Waiting Chosen unroll_loop)
 variable {g g' : Tracking}
 
 /-- The visits of the two members that the scan loads. -/
-def near_visit : Visit := ⟨4#u32, 0#u32, 1#u32⟩
-def last_visit : Visit := ⟨4#u32, 0#u32, 2#u32⟩
+def near_visit : Visit := ⟨5#u32, 0#u32, 1#u32⟩
+def last_visit : Visit := ⟨5#u32, 0#u32, 2#u32⟩
 
 /-- A round loads member `i`, whose row is `row e asks`. -/
 theorem takes {t later : LazyTable} {q : SeedNeeds.Entry} {i start position : Std.Usize} {e : EntryRef} {asks : List EntryRef} {h : asks.length < 2}
@@ -85,9 +85,9 @@ theorem notes (t : LazyTable) (p : Provided) (vs : alloc.vec.Vec Visit) (v : Vis
   exact (Straight.pass noted _).trans rfl
 
 theorem reads_visit : (∀ i : Std.Usize, i.val = 1 → order.read i = ok near_visit) ∧ (∀ i : Std.Usize, i.val = 3 → order.read i = ok last_visit) := by
-  have r (i : Std.Usize) (h : i.val < 4) : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32) order.rank i = ok 4#u32 := by
+  have r (i : Std.Usize) (h : i.val < 5) : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32) order.rank i = ok 5#u32 := by
     rw [alloc.vec.Vec.index_slice_index]
-    rcases three_files h with e | e | e | e <;> simp [alloc.vec.Vec.index_usize, order, vec, e]
+    rcases five_files h with e | e | e | e | e <;> simp [alloc.vec.Vec.index_usize, order, vec, e]
   constructor <;> intro i h <;> unfold bald_resolve_extract_pipeline.bald_resolve_scan_order.ScanOrder.read
   · refine (Straight.pass (r i (by omega)) _).trans ((Straight.pass (x := 1#u32) ?_ _).trans rfl)
     rw [alloc.vec.Vec.index_slice_index]; simp [alloc.vec.Vec.index_usize, order, vec, h]

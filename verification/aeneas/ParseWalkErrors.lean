@@ -162,17 +162,19 @@ theorem high_lowest {x : Nat} (small : x < 2^64) (big : 2^32 ≤ x &&& (2^64 - x
   omega
 
 /-- A header that the walk refuses. Its alignment is a power of two. -/
-def Refused (d names : Slice Std.U8) (x : Shdr) : Prop :=
+def Refused (lld : Bool) (d names : Slice Std.U8) (x : Shdr) : Prop :=
   names.val.length ≤ x.sh_name.val ∨
     (4294967296 ≤ x.sh_addralign.val ∧ x.sh_addralign &&& core.num.U64.wrapping_sub x.sh_addralign 1#u64 = 0#u64) ∨
-    stored_inside d x = ok false
+    stored_inside d x = ok false ∨
+    -- GNU mode repairs these.
+    (lld = true ∧ x.sh_addralign &&& core.num.U64.wrapping_sub x.sh_addralign 1#u64 ≠ 0#u64)
 
 /-- One step moves on, or it returns an error only for such a header. -/
 theorem step_refuses {nm : Str} {d : Slice Std.U8} {e l names policy it back s ns y} {k}
-    (gnu : policy.lld = false) (small : names.val.length < 4294967295) (at_ : Before l k it) (measured_ : Measured l names k ns)
+    (small : names.val.length < 4294967295) (at_ : Before l k it) (measured_ : Measured l names k ns)
     (h : walk_sections_loop.body nm d e l names policy it back s ns = ok y) :
     (∃ it' back' s' ns', y = .cont (it',back',s',ns') ∧ k < l.val.length ∧ Before l (k+1) it' ∧ Measured l names (k+1) ns') ∨
-      ∃ z, y = .done z ∧ (∀ scan, z = .Ok (.Object scan) → scan.names.sections = l ∧ scan.names.lengths.val.length = l.val.length) ∧ ∀ err, z = .Err err → ∃ x ∈ l.val, Refused d names x := by
+      ∃ z, y = .done z ∧ (∀ scan, z = .Ok (.Object scan) → scan.names.sections = l ∧ scan.names.lengths.val.length = l.val.length) ∧ (z = .Ok .Unaligned → policy.lld = false) ∧ ∀ err, z = .Err err → ∃ x ∈ l.val, Refused policy.lld d names x := by
   unfold walk_sections_loop.body at h
   peel h with r step
   obtain ⟨o,it'⟩ := r
@@ -184,76 +186,85 @@ theorem step_refuses {nm : Str} {d : Slice Std.U8} {e l names policy it back s n
     peel h with c go
     cases same go
     cases same h
-    exact .inr ⟨_,rfl,(fun _ e => by cases e; exact wide),fun _ e => by cases e⟩
+    exact .inr ⟨_,rfl,(fun _ e => by cases e; exact wide),(fun e => by cases e),fun _ e => by cases e⟩
   · have mem := List.mem_of_getElem? here
     peel h with ahead _a
     peel h with _u _p
-    replace h := (tested h).resolve_left fun ⟨yes,_⟩ => by rw [gnu] at yes; cases yes
-    obtain ⟨_,h⟩ := h
-    peel h with low low_
-    peel h with bits bits_
-    obtain ⟨_,h⟩ | ⟨one,h⟩ := tested h
-    · cases same h
-      exact .inr ⟨_,rfl,(fun _ e => by cases e),fun _ e => by cases e⟩
-    have one : x.sh_addralign &&& core.num.U64.wrapping_sub x.sh_addralign 1#u64 = 0#u64 := by
-      rw [← same bits_,← same low_] at one
-      simpa only [bne_iff_ne,ne_eq,not_not] using one
-    peel h with off cast
-    obtain ⟨far,h⟩ | ⟨_,h⟩ := tested h
-    · peel h with err' _e
-      cases same h
-      refine .inr ⟨_,rfl,(fun _ e => by cases e),fun _ _ => ⟨x,mem,.inl ?_⟩⟩
-      rw [← same cast] at far
-      have : names.len.val ≤ (UScalar.cast .Usize x.sh_name : Usize).val := far
-      rwa [widened] at this
-    peel h with top max
-    obtain ⟨big,h⟩ | ⟨_,h⟩ := tested h
-    · peel h with err' _e
-      cases same h
-      refine .inr ⟨_,rfl,(fun _ e => by cases e),fun _ _ => ⟨x,mem,.inr (.inl ⟨?_,one⟩)⟩⟩
-      rw [← same max] at big
-      have : (core.convert.num.FromU64U32.from core.num.U32.MAX).val < x.sh_addralign.val := big
-      rw [show (core.convert.num.FromU64U32.from core.num.U32.MAX).val = 4294967295 by decide] at this
-      omega
-    peel h with low' low'_
-    peel h with bits' bits'_
-    replace h := (tested h).resolve_left fun ⟨no,_⟩ => by
-      rw [← same bits'_,← same low'_,one] at no
-      simp at no
-    obtain ⟨_,h⟩ := h
-    peel h with nm' _n
-    peel h with r measured
-    obtain ⟨r,ns',back'⟩ := r
-    obtain ⟨u,rfl,measured'⟩ := measured_next measured_ (List.getElem?_eq_some_iff.mp here).1 small measured
-    peel h with c go
-    cases same go
-    peel h with r _r
-    obtain ⟨b,scan'⟩ := r
-    obtain ⟨_,h⟩ | ⟨_,h⟩ := tested h
-    · cases same h
-      exact .inr ⟨_,rfl,(fun _ e => by cases e),fun _ e => by cases e⟩
-    peel h with inside in_
-    obtain ⟨_,h⟩ | ⟨no,h⟩ := tested h
-    · cases same h
-      exact .inl ⟨_,_,_,_,rfl,(List.getElem?_eq_some_iff.mp here).1,at',measured'⟩
-    · peel h with err' _e
-      cases same h
-      refine .inr ⟨_,rfl,(fun _ e => by cases e),fun _ _ => ⟨x,mem,.inr (.inr ?_)⟩⟩
-      rw [in_]
-      simpa using no
+    obtain ⟨on,h⟩ | ⟨off,h⟩ := tested h
+    on_goal 1 => have aligned : policy.lld = true ∨ x.sh_addralign &&& core.num.U64.wrapping_sub x.sh_addralign 1#u64 = 0#u64 := .inl on
+    on_goal 2 =>
+      peel h with low low_
+      peel h with bits bits_
+      obtain ⟨_,h⟩ | ⟨one,h⟩ := tested h
+      · cases same h
+        exact .inr ⟨_,rfl,(fun _ e => by cases e),(fun _ => by simpa using off),fun _ e => by cases e⟩
+      have aligned : policy.lld = true ∨ x.sh_addralign &&& core.num.U64.wrapping_sub x.sh_addralign 1#u64 = 0#u64 := by
+        rw [← same bits_,← same low_] at one
+        exact .inr (by simpa only [bne_iff_ne,ne_eq,not_not] using one)
+    all_goals
+      have odd (big : 4294967296 ≤ x.sh_addralign.val) : Refused policy.lld d names x := by
+        by_cases one : x.sh_addralign &&& core.num.U64.wrapping_sub x.sh_addralign 1#u64 = 0#u64
+        · exact .inr (.inl ⟨big,one⟩)
+        · exact .inr (.inr (.inr ⟨aligned.resolve_right one,one⟩))
+      peel h with off cast
+      obtain ⟨far,h⟩ | ⟨_,h⟩ := tested h
+      · peel h with err' _e
+        cases same h
+        refine .inr ⟨_,rfl,(fun _ e => by cases e),(fun e => by cases e),fun _ _ => ⟨x,mem,.inl ?_⟩⟩
+        rw [← same cast] at far
+        have : names.len.val ≤ (UScalar.cast .Usize x.sh_name : Usize).val := far
+        rwa [widened] at this
+      peel h with top max
+      obtain ⟨big,h⟩ | ⟨_,h⟩ := tested h
+      · peel h with err' _e
+        cases same h
+        refine .inr ⟨_,rfl,(fun _ e => by cases e),(fun e => by cases e),fun _ _ => ⟨x,mem,odd ?_⟩⟩
+        rw [← same max] at big
+        have : (core.convert.num.FromU64U32.from core.num.U32.MAX).val < x.sh_addralign.val := big
+        rw [show (core.convert.num.FromU64U32.from core.num.U32.MAX).val = 4294967295 by decide] at this
+        omega
+      peel h with low' low'_
+      peel h with bits' bits'_
+      obtain ⟨no,h⟩ | ⟨_,h⟩ := tested h
+      · peel h with err' _e
+        cases same h
+        refine .inr ⟨_,rfl,(fun _ e => by cases e),(fun e => by cases e),fun _ _ => ⟨x,mem,.inr (.inr (.inr ?_))⟩⟩
+        rw [← same bits'_,← same low'_] at no
+        have no := by simpa only [bne_iff_ne,ne_eq] using no
+        exact ⟨aligned.resolve_right no,no⟩
+      peel h with nm' _n
+      peel h with r measured
+      obtain ⟨r,ns',back'⟩ := r
+      obtain ⟨u,rfl,measured'⟩ := measured_next measured_ (List.getElem?_eq_some_iff.mp here).1 small measured
+      peel h with c go
+      cases same go
+      peel h with r _r
+      obtain ⟨b,scan'⟩ := r
+      obtain ⟨_,h⟩ | ⟨_,h⟩ := tested h
+      · cases same h
+        exact .inr ⟨_,rfl,(fun _ e => by cases e),(fun e => by cases e),fun _ e => by cases e⟩
+      peel h with inside in_
+      obtain ⟨_,h⟩ | ⟨no,h⟩ := tested h
+      · cases same h
+        exact .inl ⟨_,_,_,_,rfl,(List.getElem?_eq_some_iff.mp here).1,at',measured'⟩
+      · peel h with err' _e
+        cases same h
+        refine .inr ⟨_,rfl,(fun _ e => by cases e),(fun e => by cases e),fun _ _ => ⟨x,mem,.inr (.inr (.inl ?_))⟩⟩
+        rw [in_]
+        simpa using no
 
 /-- What the walk returns: the measured names of all sections, or an error only for a refused header. -/
-def Ends (d : Slice Std.U8) (l : Slice Shdr) (names : Slice Std.U8) (r : core.result.Result (Walk) anyhow.Error) : Prop :=
-  (∀ scan, r = .Ok (.Object scan) → scan.names.sections = l ∧ scan.names.lengths.val.length = l.val.length) ∧ ∀ err, r = .Err err → ∃ x ∈ l.val, Refused d names x
+def Ends (lld : Bool) (d : Slice Std.U8) (l : Slice Shdr) (names : Slice Std.U8) (r : core.result.Result (Walk) anyhow.Error) : Prop :=
+  (∀ scan, r = .Ok (.Object scan) → scan.names.sections = l ∧ scan.names.lengths.val.length = l.val.length) ∧ (r = .Ok .Unaligned → lld = false) ∧ ∀ err, r = .Err err → ∃ x ∈ l.val, Refused lld d names x
 
 theorem loop_ends {nm : Str} {d : Slice Std.U8} {e l names policy it back s ns r}
-    (gnu : policy.lld = false) (small : names.val.length < 4294967295) (at_ : Before l 0 it) (measured_ : Measured l names 0 ns)
-    (h : walk_sections_loop it back nm d e l names policy s ns = ok r) : Ends d l names r := by
+    (small : names.val.length < 4294967295) (at_ : Before l 0 it) (measured_ : Measured l names 0 ns)
+    (h : walk_sections_loop it back nm d e l names policy s ns = ok r) : Ends policy.lld d l names r := by
   unfold walk_sections_loop at h
   refine loop_ok (fun a => ∃ k, Before l k a.1 ∧ Measured l names k a.2.2.2) (fun a => l.val.length - a.1.iter.i)
-    (Ends d l names) ?_ ?_ _ _ ⟨0,at_,measured_⟩ h
+    (Ends policy.lld d l names) ?_ ?_ _ _ ⟨0,at_,measured_⟩ h
   · rintro ⟨it,back,s,ns⟩ y ⟨k,at_,measured_⟩ run
-    obtain ⟨it',_,_,_,e,lt,at',measured'⟩ | ⟨_,e,_⟩ := step_refuses gnu small at_ measured_ run
+    obtain ⟨it',_,_,_,e,lt,at',measured'⟩ | ⟨_,e,_⟩ := step_refuses small at_ measured_ run
     · cases e
       refine ⟨⟨k+1,at',measured'⟩,?_⟩
       dsimp only at at_ ⊢
@@ -262,16 +273,16 @@ theorem loop_ends {nm : Str} {d : Slice Std.U8} {e l names policy it back s ns r
       omega
     · cases e
   · rintro ⟨it,back,s,ns⟩ z ⟨k,at_,measured_⟩ run
-    obtain ⟨_,_,_,_,e,_⟩ | ⟨_,e,bad⟩ := step_refuses gnu small at_ measured_ run
+    obtain ⟨_,_,_,_,e,_⟩ | ⟨_,e,bad⟩ := step_refuses small at_ measured_ run
     · cases e
     · cases e
       exact bad
 
 omit [Calls σ] in
-theorem walk_ends {storage} {nm : Str} {headers policy r} (gnu : policy.lld = false)
+theorem walk_ends {storage} {nm : Str} {headers policy r}
     (small : headers.shstrtab.val.length < 4294967295)
     (h : walk_sections (σ := σ) storage nm headers policy = ok r) :
-    Ends headers.data headers.sections headers.shstrtab r := by
+    Ends policy.lld headers.data headers.sections headers.shstrtab r := by
   unfold walk_sections at h
   peel h with a _a
   peel h with b _b
@@ -291,6 +302,6 @@ theorem walk_ends {storage} {nm : Str} {headers policy r} (gnu : policy.lld = fa
   cases same first
   peel h with it start
   cases same start
-  exact loop_ends gnu small ⟨rfl,rfl⟩ measured_ h
+  exact loop_ends small ⟨rfl,rfl⟩ measured_ h
 
 end bald_input_parse

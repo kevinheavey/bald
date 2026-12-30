@@ -153,10 +153,21 @@ structure Placed (scripted : Bool) (before after : OutSecs) (l : List Slot) (ks 
   kinds : ∀ (j : Nat) t, after.secs.val[j]? = some t → ((∀ s, before.secs.val[j]? = some s → s.flags &&& 1028#u64 = 0#u64) → t.flags &&& 1028#u64 = 0#u64) ∧
     (t.name.val = readonly_ → (∀ s, before.secs.val[j]? = some s → s.sh_type ≠ bald_elf_types.SHT_NOBITS) → t.sh_type ≠ bald_elf_types.SHT_NOBITS)
   bound : ∀ (j : Nat) t, after.secs.val[j]? = some t → (∃ s, before.secs.val[j]? = some s ∧ t.size.val ≤ s.size.val + need l) ∨ before.secs.val.length ≤ j ∧ t.size.val ≤ need l
+  /-- An old section gets at most the permissions of data, and keeps its type unless it has to store bytes. -/
+  limits : ∀ (j : Nat) s t, before.secs.val[j]? = some s → after.secs.val[j]? = some t →
+    (t.flags = s.flags ∨ t.flags = s.flags ||| 3#u64) ∧ (t.sh_type = s.sh_type ∨ t.sh_type = bald_elf_types.SHT_PROGBITS)
+  /-- A new section is for one of the rooms. -/
+  added : ∀ (j : Nat) t, before.secs.val.length ≤ j → after.secs.val[j]? = some t → ∃ r ∈ l, t.name.val = title scripted r
+
+private theorem data_twice (a : Std.U64) : (a ||| 3#u64) ||| 3#u64 = a ||| 3#u64 := by
+  apply UScalar.eq_of_val_eq
+  show ((a.bv ||| 3#64) ||| 3#64).toNat = (a.bv ||| 3#64).toNat
+  rw [BitVec.or_assoc]; rfl
 
 theorem Placed.nothing {scripted} {before : OutSecs} (names : Names before) : Placed scripted before before [] [] [] :=
   ⟨rfl,names,⟨rfl,rfl⟩,by simp,by simp,by simp,fun j s h => ⟨s,h,⟨rfl,le_refl _,le_refl _,by apply UScalar.eq_of_val_eq; show (s.flags.bv &&& s.flags.bv).toNat = s.flags.bv.toNat; rw [BitVec.and_self]⟩,fun _ => ⟨⟨rfl,rfl,rfl,rfl⟩,rfl⟩⟩,
-    fun j t h => ⟨fun f => f t h,fun _ f => f t h⟩,fun j t h => .inl ⟨t,h,by simp [need]⟩⟩
+    fun j t h => ⟨fun f => f t h,fun _ f => f t h⟩,fun j t h => .inl ⟨t,h,by simp [need]⟩,
+    fun j s t h g => by obtain rfl := Option.some.inj (h.symm.trans g); exact ⟨.inl rfl,.inl rfl⟩,fun j t le g => absurd (List.getElem?_eq_some_iff.mp g).1 (by omega)⟩
 
 private theorem last {T : Type} (l : List T) (x y : T) (i : Nat) : (l++[x])[i]? = some y ↔ l[i]? = some y ∨ i = l.length ∧ y = x := by
   rcases Nat.lt_trichotomy i l.length with h | h | h
@@ -189,7 +200,7 @@ theorem Placed.next {scripted} {before mid after : OutSecs} {l ks at_} (h : Plac
   have before_ (s : OutputSection) (y : before.secs.val[k.val]? = some s) : s.size.val ≤ a.val := by
     obtain ⟨u,z,g,_⟩ := h.kept _ s y
     exact g.2.1.trans (room.behind u z).1
-  refine ⟨table.mode.trans h.mode,table.names,⟨by simp [m1],by simp [m2]⟩,by have := h.grows; have := table.grows; simp; omega,?_,?_,?_,?_,?_⟩
+  refine ⟨table.mode.trans h.mode,table.names,⟨by simp [m1],by simp [m2]⟩,by have := h.grows; have := table.grows; simp; omega,?_,?_,?_,?_,?_,?_,?_⟩
   · intro i q j b x1 x2 x3
     rw [last] at x1 x2 x3
     rcases x1 with x1 | ⟨rfl,rfl⟩
@@ -294,6 +305,33 @@ theorem Placed.next {scripted} {before mid after : OutSecs} {l ks at_} (h : Plac
         rcases h.bound _ _ z with ⟨s,p,q⟩ | ⟨p,q⟩
         · exact .inl ⟨s,p,by omega⟩
         · exact .inr ⟨p,by omega⟩
+      · exact absurd (table.sole j (by omega) (List.getElem?_eq_some_iff.1 y).1) e
+  · intro j s v x y
+    obtain ⟨u,z,_⟩ := h.kept j s x
+    obtain ⟨f1,t1⟩ := h.limits j s u x z
+    by_cases e : j = k.val
+    · subst e
+      obtain ⟨f2,t2⟩ := table.stays u v z y
+      refine ⟨?_,t2.elim (fun e => t1.imp e.trans e.trans) .inr⟩
+      rcases f2 with e | e <;> rw [e] <;> rcases f1 with e' | e' <;> rw [e']
+      · exact .inl rfl
+      · exact .inr rfl
+      · exact .inr rfl
+      · exact .inr (data_twice _)
+    · obtain ⟨w,g,⟨_,_,_,a4⟩,a5⟩ := table.others j u e z
+      obtain rfl := Option.some.inj (g.symm.trans y)
+      rw [a4,a5]; exact ⟨f1,t1⟩
+  · intro j v le y
+    by_cases e : j = k.val
+    · subst e
+      obtain rfl : t = v := Option.some.inj (there.symm.trans y)
+      exact ⟨r,by simp,by rw [name_,label_]⟩
+    · by_cases i : j < mid.secs.val.length
+      · have z := List.getElem?_eq_getElem i
+        obtain ⟨u,w,⟨_,_,a3,_⟩,_⟩ := table.others j _ e z
+        obtain rfl : v = u := Option.some.inj (y.symm.trans w)
+        obtain ⟨q,mq,n⟩ := h.added j _ le z
+        exact ⟨q,by simp [mq],by rw [a3]; exact n⟩
       · exact absurd (table.sole j (by omega) (List.getElem?_eq_some_iff.1 y).1) e
 
 /-- The aliases that lead a room get a record of the loader, unless the room starts with zeros. All others stay. -/

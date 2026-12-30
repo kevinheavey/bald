@@ -110,6 +110,10 @@ fn any_duplicates_still_allow_later_largest_promotion() {
             (vec![(any, 4), (largest, 1), (any, 3)], 0),
             (vec![(any, 1), (largest, 2), (any, 3)], 2),
             (vec![(largest, 4), (any, 2), (any, 3)], 0),
+            // A copy that stays keeps its own rule, and one that wins against
+            // another rule has LARGEST from then on, as in LLD.
+            (vec![(any, 2), (largest, 1), (any, 3)], 0),
+            (vec![(largest, 1), (any, 2), (any, 3)], 2),
         ] {
             let bytes: Vec<_> =
                 cases.iter().map(|&(selection, size)| object_bytes(b"mixed", selection, &vec![0x90; size])).collect();

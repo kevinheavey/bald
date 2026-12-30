@@ -1,0 +1,77 @@
+format	entry	model	stream	reason
+elf	args	bald_args.bald_args_build_id.parse_build_id	133	
+elf	args	bald_args.bald_native_argv.Parse.bytes	133	
+elf	args	bald_args.bald_native_argv.Parse.joined_bytes	133	
+elf	args	bald_args.bald_native_argv.is_token	133	Only for an argument that is not UTF-8.
+elf	args	bald_args.bald_native_argv.native_path	133	
+elf	eh-frame	bald_eh_frame_collect.anyhow.Error.Insts.CoreConvertFrom.from	133	
+elf	eh-frame	bald_eh_frame_collect.bald_error.unsupported	133	Only for 64-bit records.
+elf	eh-frame-collect	bald_eh_frame_collect.anyhow.Error.Insts.CoreConvertFrom.from	133	
+elf	eh-frame-collect	bald_eh_frame_collect.bald_error.unsupported	133	Only for 64-bit records.
+elf	eh-frame-rewrite	bald_eh_frame_rewrite.insert_encoding	133	Only for records without an encoding, which the theorems leave out.
+elf	eh-frame-runs	bald_eh_frame_collect.anyhow.Error.Insts.CoreConvertFrom.from	133	
+elf	eh-frame-runs	bald_eh_frame_collect.bald_error.unsupported	133	Only for 64-bit records.
+elf	input-parse	bald_input_parse.core.fmt.Formatter.debug_c_like_enum_write_str	133	
+elf	layout-bin-constructors	bald_layout_bin_constructors.bald_layout_script_input_order.tree_order	133	
+elf	layout-bin-merge-dedup	bald_layout_bin_merge_dedup.bald_input_types.ObjectFile.section_name	133	
+elf	layout-bin-order	bald_layout_bin_order.anyhow.error.Error.msg	133	
+elf	layout-bin-serial	bald_layout_bin_serial.bald_layout_script_types.OutSecs.appended_sec	133	
+elf	layout-builtin-order	bald_layout_builtin_order.sort_inserted	133	Only with a linker script that has INSERT.
+elf	layout-builtin-reuse	Aeneas.Std.core.iter.traits.collect.IntoIterator.iteratorInst.next	133	
+elf	layout-builtin-reuse	bald_layout_builtin_reuse.SharedAOption.Insts.CoreIterTraitsCollectIntoIteratorSharedATIter.into_iter	133	
+elf	layout-builtin-reuse	bald_layout_builtin_reuse.SliceOutputSection.Insts.CoreOpsIndexIndexOutputSectionIdOutputSection.index	133	
+elf	layout-builtin-reuse	bald_layout_builtin_reuse.bald_arithmetic.align_up_pow2	133	
+elf	layout-builtin-reuse	bald_layout_builtin_reuse.bald_layout_builtin_segments.empty_starts	133	
+elf	layout-builtin-reuse	bald_layout_builtin_reuse.bald_layout_builtin_segments.orphan_placement	133	
+elf	layout-builtin-reuse	bald_layout_builtin_reuse.bald_layout_merge_types.OutputSectionId.index	133	
+elf	layout-builtin-reuse	bald_layout_builtin_reuse.bald_layout_user_placement.large_data_rank	133	
+elf	layout-builtin-reuse	bald_layout_builtin_reuse.bald_layout_user_placement.low_segments	133	
+elf	layout-builtin-reuse	bald_layout_builtin_reuse.bald_layout_user_placement.named_low_segment	133	
+elf	layout-builtin-reuse	bald_layout_builtin_reuse.core.ops.range.RangeInclusiveUsize.Insts.CoreSliceIndexSliceIndexSliceSlice.index	133	
+elf	layout-default-order	bald_layout_builtin_order.sort_inserted	133	Only with a linker script that has INSERT.
+elf	layout-dyn	bald_layout_dyn.bald_layout_script_types.OutSecs.appended_sec	133	
+elf	layout-dyn	bald_layout_dyn.bald_script_sections.Sections.Insts.Bald_script_claimClaim.place	133	Only with a linker script, which the theorems leave out.
+elf	layout-gnu-notes	bald_layout_builtin_order.sort_inserted	133	Only with a linker script that has INSERT.
+elf	layout-note-groups	bald_layout_note_groups.script_note_contiguous	133	
+elf	layout-note-groups	bald_layout_note_groups.starts_apart	133	
+elf	layout-note-groups	bald_layout_segments.bald_args_diagnostics.Diagnostics.warn	133	
+elf	layout-note-groups	bald_layout_segments.bald_layout_builtin_segments.empty_rodata_start_ignored	133	
+elf	layout-note-groups	bald_layout_segments.core.iter.traits.iterator.Iterator.cloned.default	133	
+elf	layout-note-groups	bald_layout_segments.placed_segments	133	
+elf	layout-note-groups	bald_output_program_headers.bald_arm_exidx.segment	133	Only for 32-bit, big-endian and ARM images.
+elf	layout-segments	bald_layout_segments.bald_args_diagnostics.Diagnostics.warn	156	Only with `--execute-only`, which the theorem rules out.
+elf	layout-segments	bald_layout_segments.bald_layout_builtin_segments.empty_rodata_start_ignored	156	Only for `--section-start` of `.rodata`, which the theorem rules out.
+elf	layout-segments	bald_layout_segments.core.iter.traits.iterator.Iterator.cloned.default	156	Only for `--section-start` of `.rodata`, which the theorem rules out.
+elf	layout-segments	bald_layout_segments.placed_segments	156	Only in LLD mode, and for linker scripts, `-n`, `-N` and `--section-start`, which the theorem rules out. LLD mode has no proof yet.
+elf	layout-unwind	bald_layout_dyn.bald_layout_script_types.OutSecs.appended_sec	133	
+elf	output-apply-x86-64-section	bald_output_apply_x86_64_section.anyhow.error.Error.msg	133	
+elf	output-eh-reloc	bald_eh_frame_collect.anyhow.Error.Insts.CoreConvertFrom.from	133	
+elf	output-eh-reloc	bald_eh_frame_collect.bald_error.unsupported	133	Only for 64-bit records.
+elf	output-notes	bald_output_program_headers.bald_arm_exidx.segment	133	Only for 32-bit, big-endian and ARM images.
+elf	output-notes	bald_output_program_headers.put_narrow	133	Only for 32-bit, big-endian and ARM images.
+elf	output-notes	bald_output_program_headers.swap_headers	133	Only for 32-bit, big-endian and ARM images.
+elf	output-notes	bald_output_section_headers.put_narrow	133	Only for 32-bit, big-endian and ARM images.
+elf	output-patch	bald_output_patch.preview.padding	133	
+elf	output-program-headers	bald_output_program_headers.bald_arm_exidx.segment	133	Only for 32-bit, big-endian and ARM images.
+elf	output-program-headers	bald_output_program_headers.put_narrow	133	Only for 32-bit, big-endian and ARM images.
+elf	output-program-headers	bald_output_program_headers.swap_headers	133	Only for 32-bit, big-endian and ARM images.
+elf	output-section-headers	bald_output_section_headers.put_narrow	133	Only for 32-bit, big-endian and ARM images.
+elf	reloc-scan-x86-64	bald_reloc_scan_x86_64.anyhow.error.Error.msg	133	
+elf	resolve-load-order	bald_resolve_load_order.lld_order	133	
+elf	section-hints	bald_section_hints.bald_layout_bin_names.is_crt_list_file	133	Only for names of constructor lists.
+macho	macho-reloc	bald_macho_reloc.probe	151	Only for DTrace probes, which the claim leaves out.
+pe	coff	bald_coff.bald_coff_archive.spelled_size	145	
+relink	elf-replace-arch	bald_elf_replace_arch.bald_elf_replace_reloc_aarch64.code.STUB_SIZE	133	Only for AArch64 and RISC-V. The entry proves x86-64.
+relink	elf-replace-arch	bald_elf_replace_arch.bald_elf_replace_reloc_aarch64.code.stub	133	Only for AArch64 and RISC-V. The entry proves x86-64.
+relink	elf-replace-arch	bald_elf_replace_arch.bald_elf_replace_reloc_aarch64.code.thunk	133	Only for AArch64 and RISC-V. The entry proves x86-64.
+relink	elf-replace-arch	bald_elf_replace_arch.bald_elf_replace_reloc_aarch64.code.thunk_size	133	Only for AArch64 and RISC-V. The entry proves x86-64.
+relink	elf-replace-arch	bald_elf_replace_arch.bald_elf_replace_reloc_riscv64.code.STUB_SIZE	133	Only for AArch64 and RISC-V. The entry proves x86-64.
+relink	elf-replace-arch	bald_elf_replace_arch.bald_elf_replace_reloc_riscv64.code.THUNK_SIZE	133	Only for AArch64 and RISC-V. The entry proves x86-64.
+relink	elf-replace-arch	bald_elf_replace_arch.bald_elf_replace_reloc_riscv64.code.entry_slot	133	Only for AArch64 and RISC-V. The entry proves x86-64.
+relink	elf-replace-arch	bald_elf_replace_arch.bald_elf_replace_reloc_riscv64.code.stub	133	Only for AArch64 and RISC-V. The entry proves x86-64.
+relink	elf-replace-arch	bald_elf_replace_arch.bald_elf_replace_reloc_riscv64.code.thunk	133	Only for AArch64 and RISC-V. The entry proves x86-64.
+shared	layout-segments	bald_layout_segments.bald_args_diagnostics.Diagnostics.warn	133	
+shared	layout-segments	bald_layout_segments.bald_layout_builtin_segments.empty_rodata_start_ignored	133	
+shared	layout-segments	bald_layout_segments.core.iter.traits.iterator.Iterator.cloned.default	133	
+shared	layout-segments	bald_layout_segments.placed_segments	133	
+wasm	wasm-parse	bald_wasm_parse.bald_wasm_input_relocs.input_relocs.settle	139	Only for lists out of order, which the Lean linker refuses.

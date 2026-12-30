@@ -30,9 +30,9 @@ private theorem among {l : Link} {ms : List Member} (own : ∀ m ∈ ms, l.secti
   obtain ⟨m,hm,a,b,c⟩ := h
   rw [← a,← b,← c]; exact own m hm
 
-/-- In a table, what comes first is at the lower address. -/
+/-- In a table of one kind, what comes first is at the lower address. -/
 theorem Link.Listed.rises {l : Link} {x : Output} {im : Image} {name : String} {ms : List Member} {places : List (Member × Nat)} (own : ∀ m ∈ ms, l.section? m.file m.number = some m.section_)
-    (pos : ∀ f n s, l.section? f n = some s → 0 < l.align s) (h : l.Listed x im name ms places) : places.Pairwise fun p q => p.2+p.1.section_.size ≤ q.2 := by
+    (pos : ∀ f n s, l.section? f n = some s → 0 < l.align s) (one : ∀ s, l.kind name s = 0) (h : l.Listed x im name ms places) : places.Pairwise fun p q => p.2+p.1.section_.size ≤ q.2 := by
   have pos : ∀ q ∈ places, 0 < l.align q.1.section_ := fun q hq => pos _ _ _ (among own (h.known q hq).1)
   have go : ∀ {rest : List (Member × Nat)} {a : Nat}, (∀ q ∈ rest, 0 < l.align q.1.section_) → l.Follows x (l.spaced name) a rest → rest.Pairwise fun p q => p.2+p.1.section_.size ≤ q.2 := by
     intro rest
@@ -42,7 +42,8 @@ theorem Link.Listed.rises {l : Link} {x : Output} {im : Image} {name : String} {
       intro a pos h
       have pos := fun q hq => pos q (List.mem_cons_of_mem p hq)
       exact .cons (follows_after pos h.2) (ih pos h.2)
-  have := h.follows
+  have := h.follows 0
+  rw [List.filter_eq_self.mpr fun p _ => by simp [one]] at this
   cases places with
   | nil => exact .nil
   | cons p rest =>
@@ -134,8 +135,9 @@ theorem threaded {l : Link} {x : Output} {im : Image} {ms : List Member} {places
   obtain ⟨p,hp,pf,pn,ps,pv⟩ := find m hm at_ hat
   obtain ⟨u,hu,uf,un,us,uv⟩ := find s hs c (by rw [sf,sn]; exact hc)
   obtain ⟨v,hv,vf,vn,vs,vv⟩ := find e he d (by rw [ef,en]; exact hd)
+  have one : ∀ s, l.kind ".tls" s = 0 := fun s => by unfold Link.kind; simp
   have ordered := List.pairwise_map.mp listed.ordered
-  have both := ordered.and (listed.rises own pos)
+  have both := (ordered.imp fun h => h ((one _).trans (one _).symm)).and (listed.rises own pos one)
   unfold Link.within at within
   rw [ends] at within
   simp only [Bool.and_eq_true] at within

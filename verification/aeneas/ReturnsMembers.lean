@@ -134,11 +134,10 @@ omit [Foreign σ] in
 /-- The members of the groups of an object are sections. -/
 theorem comdats_inside [Foreign σ] [Calls σ] (ids_ : Ids σ) {o : bald_input_parse_groups.Object (σ := σ)} {ids : Slice SectionId} {record ct}
     (few : o.headers.sections.val.length < 4294967296)
-    (gnu : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) o.storage = ok false)
     (h : bald_input_parse_groups.comdat_tables o ids record = ok (.Ok ct)) :
     ∀ g ∈ ct.groups.val, ∀ id ∈ g.members.val, id.val < o.headers.sections.val.length := by
   intro g mem id member
-  obtain ⟨_,empty⟩ | ⟨ps,words,kept,_,_,each_⟩ := comdats_read gnu h
+  obtain ⟨_,empty⟩ | ⟨_,ps,words,kept,_,_,_,each_⟩ := comdats_read_any h
   · rw [empty] at mem
     cases mem
   · obtain ⟨i,lt,rfl⟩ := List.mem_iff_getElem.mp mem

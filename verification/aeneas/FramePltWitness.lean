@@ -1,4 +1,5 @@
-import FrameBooked
+import FramePrepared
+import FrameWitness
 
 /-! A layout for which the hypotheses of `FramePlt.owns` hold together: a program with `.plt` and `.plt.sec`, each with a record of Bald. The first has a header of its own, and the
 second, as in most programs, uses one of the inputs'. -/
@@ -6,11 +7,11 @@ open Aeneas Aeneas.Std Result
 open bald_output_apply_eh
 namespace FramePltWitness
 
-/-- A model whose `place` is the shipped function. -/
+/-- A model whose `place`, `describe` and `standard` are the shipped functions. -/
 inductive Model
 -- Which foreign types there are, and whether they have parameters, depends on the rest of the workspace.
 set_option linter.unusedTactic false in
-local instance : Foreign Model := by
+instance : Foreign Model := by
   constructor
   all_goals intros
   all_goals exact Unit
@@ -41,11 +42,27 @@ def describe_ (p : FramePlans.Plan) (cie : Option Std.U64) (e : _root_.bald_outp
     ok (.Ok (),q)
   | core.result.Result.Err _ => fail .panic
 
-local instance : Calls Model := by
+/-- The only input has the bytes of `FrameWitness`, and one relocation. -/
+def rows : Slice bald_elf_abi.Rela := .from [⟨32#u64,0x100000002#u64,0#i64⟩] (by scalar_tac)
+def next_ : _root_.bald_output_apply_eh.bald_reloc_records.iter.Iter (σ := Model) → Result (Option bald_elf_abi.Rela × _root_.bald_output_apply_eh.bald_reloc_records.iter.Iter (σ := Model))
+  | .Full it => do
+    let (o,it) ← core.slice.iter.IteratorSliceIter.next it
+    ok (o,.Full it)
+  | .Compact _ => fail .panic
+
+instance : Calls Model := by
   constructor
   all_goals first
     | exact place_
     | exact describe_
+    | exact next_
+    | exact fun x64 wide => _root_.bald_plt_unwind.x86.standard x64 wide
+    | exact fun _ _ => ok (.Ok FrameWitness.data)
+    | exact fun _ _ => ok (.Ok (.Full rows))
+    | exact fun r => match r with | .Full s => ok (.Full ⟨s,0⟩) | .Compact s => ok (.Compact ⟨s,0⟩)
+    | exact fun _ => ok 0#usize
+    | exact fun _ => ok ()
+    | exact fun _ x => ok x
     | intros; exact fail .panic
 
 theorem linked : FramePlt.Linked Model := ⟨fun p base file address code r ran => by
@@ -129,6 +146,69 @@ theorem plt_witness : ∃ p q : FramePlans.Plan, let l := layout (some q)
     refine ⟨⟨_,_,_,_,ready⟩,0x401000#u64,⟨⟨_,by rw [section_]; exact index_ (by simp [layout]; rfl),by rw [zero]; rfl⟩,by omega,by rw [at_,base]; omega,by rw [addr,base]; omega,?_⟩⟩
     rw [addr,base,o,fde]; decide
 
+/-- `.plt` and `.plt.sec` of a program with IBT. -/
+def entries : bald_layout_types.PltSections := { (by blank_ : bald_layout_types.PltSections) with lazy := some 0#u32, code := 1#u32, entry_size := 16#u64, ibt := true }
+/-- A dynamic program with them, before it has records for them. -/
+def dynamic : bald_layout_types.DynInfo (σ := Model) :=
+  let di : bald_layout_types.DynInfo (σ := Model) := by blank_
+  { di with layout := { di.layout with plt := .Entries entries } }
+/-- The records of the input: a header of 24 bytes, a description, and the end mark. -/
+def inputs : bald_layout_script_types.EhFrames (σ := Model) :=
+  { (layout none).eh with size := 52#u64, fde_count := 1#usize, input := .Gnu, frags := (.from [⟨(),0#u32,24#u32,0#u64,.Cie 0#u32⟩,⟨(),24#u32,24#u32,24#u64,.Fde 0#u32 0x1b#u8⟩] (by simp; scalar_tac) : alloc.vec.Vec _) }
+def files : Slice (FrameAdded.File (σ := Model)) := .from [(by blank_ : FrameAdded.File (σ := Model))] (by simp; scalar_tac)
+
+/-- The two records use the header of the input. -/
+def places : Option (List (Nat × Nat × Nat)) :=
+  match (_root_.bald_output_apply_eh.bald_plt_unwind.prepare inputs (some dynamic) files (layout none).outsecs (.X86_64,⟨false,false⟩) false).match with
+  | .ok (.Ok (),eh) => some (match eh.generated with
+    | some (.mk (some q) at_ code _ _ _ _ _ _ _ cie _ _ _ _) => [(at_.val,code.val,cie.val),(q.offset.val,q.section.val,q.cie.val)]
+    | _ => [])
+  | _ => none
+-- `prepare` returns here, which [FramePreparedRuns](FramePreparedRuns.lean) proves.
+#guard places == some [(84,1,0),(48,0,0)]
+
+/-- `prepared` for that program: it gets a record for each of the two sections, both with the header of the input. -/
+theorem prepared_witness {eh' : bald_layout_script_types.EhFrames (σ := Model)}
+    (run : _root_.bald_output_apply_eh.bald_plt_unwind.prepare inputs (some dynamic) files (layout none).outsecs (.X86_64,⟨false,false⟩) false = ok (.Ok (),eh')) :
+    ∃ p q, FramePlans.Chain eh'.generated [q,p] ∧ p.section = 0#u32 ∧ p.span = 64#u64 ∧ p.offset = 48#u64 ∧ q.section = 1#u32 ∧ q.span = 48#u64 ∧ q.offset.val = 48+p.len.val ∧
+      p.code_offset = 0#u64 ∧ q.code_offset = 0#u64 ∧ ∀ x ∈ [q,p], x.x64 = true ∧ x.wide = false := by
+  obtain ⟨ps,book,whole⟩ := FramePrepared.prepared linked_describe (v := inputs.frags) rfl rfl rfl (by decide) (by simp [inputs]) rfl rfl rfl (by decide) run
+  obtain ⟨s,is,h⟩ := whole.all_ 0#u32 (.inr rfl)
+  obtain ⟨s',is',h'⟩ := whole.all_ 1#u32 (.inl rfl)
+  have first := Result.ok_injective (is.symm.trans (index_ (s := { empty with addr := 0x401000#u64, size := 64#u64 }) (by simp [layout])))
+  have second := Result.ok_injective (is'.symm.trans (index_ (s := { empty with addr := 0x401040#u64, size := 48#u64 }) (by simp [layout])))
+  rw [first] at h
+  rw [second] at h'
+  obtain ⟨p,mp,sp⟩ := h.resolve_left (by simp)
+  obtain ⟨q,mq,sq⟩ := h'.resolve_left (by simp)
+  have order : (ps.map (·.section)).Sublist [1#u32,0#u32] := whole.order
+  obtain ⟨_,sp',isp,span,zero⟩ := whole.own p mp
+  obtain ⟨_,sq',isq,span',zero'⟩ := whole.own q mq
+  rw [sp,is] at isp
+  rw [sq,is'] at isq
+  obtain rfl := Result.ok_injective isp
+  obtain rfl := Result.ok_injective isq
+  have ne : p ≠ q := fun h => by rw [h,sq] at sp; cases sp
+  have both : ps = [q,p] := by
+    match ps, order, mp, mq with
+    | [], _, mp, _ => cases mp
+    | [x], _, mp, mq => exact absurd ((List.mem_singleton.mp mp).trans (List.mem_singleton.mp mq).symm) ne
+    | [x,y], order, mp, mq =>
+      have same : [x.section,y.section] = [1#u32,0#u32] := order.eq_of_length rfl
+      simp only [List.cons.injEq,and_true] at same
+      simp only [List.mem_cons,List.not_mem_nil,or_false] at mp mq
+      rcases mp with rfl | rfl <;> rcases mq with rfl | rfl
+      · exact absurd rfl ne
+      · rw [same.1] at sp; cases sp
+      · rfl
+      · exact absurd rfl ne
+    | x :: y :: z :: l, order, _, _ => have := order.length_le; simp at this
+  subst both
+  refine ⟨p,q,book.chain,sp,by rw [span,first],UScalar.eq_of_val_eq book.stack.1,sq,by rw [span',second],book.stack.2.1,zero,zero',fun x m => ?_⟩
+  obtain ⟨_,_,_,_,_,ready⟩ := book.ready x m
+  exact ⟨ready.x64,ready.narrow⟩
+
 #print axioms linked_describe
 #print axioms plt_witness
+#print axioms prepared_witness
 end FramePltWitness

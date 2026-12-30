@@ -342,4 +342,20 @@ def GroupsNamed : Option Bool := got (do
   let r ← dedup_grouped .alone () grouped names (vec [])
   ok r.isSome)
 
+/-- The string of `compressed` on that route, which goes to the fourth shard: the size and the alignment of each shard, the row, and whether the table is left for later. -/
+def GroupsDeduped : Option (List (Nat × Nat) × List (Nat × Nat × Nat × Bool) × List Bool) := got (do
+  let r ← bald_layout_bin_merge_grouped.scan .alone (slice [compressed]) (slice [⟨0#u32,0#u32⟩])
+  let grouped ← match r with
+    | .Ok (some g) => ok g
+    | _ => fail .undef
+  let names : bald_layout_bin_merge_names.MergeNames := {
+    sec_align := vec [4#u64], merge_data := vec [slice [1#u8,2#u8,0#u8]], names := vec [slice []], name_meta := vec [], name_align := vec [4#u64], representative_frags_by_name := vec [65536#usize],
+    name_alloc := vec [], representative_bytes := 3#u64, sec_ni := vec [0#u32] }
+  let written : bald_par.Par := .mk (fun _ => .whole) (fun k => ([0,0,3,1,3] : List Nat).getD k 0) fun _ => .alone
+  let self ← ids [0#usize]
+  let r ← dedup_grouped written () grouped names (vec (self.take 1) (by rw [List.length_take]; scalar_tac))
+  match r with
+  | some d => ok ((d.shards.val.map fun s => ((s.sizes.val.map (·.val)).sum,(s.aligns.val.map (·.val)).sum)).take 5,d.frag_tables.val.flatMap (·.val.map rows),d.deferred.val)
+  | none => fail .undef)
+
 end MergeTableCases

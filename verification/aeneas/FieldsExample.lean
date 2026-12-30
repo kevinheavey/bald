@@ -45,5 +45,12 @@ theorem call_written : ∃ rule, X86.rule input.rtype.val = some rule ∧ Apply.
   · simp [bytes,input,Rule.whole]
   · simp only [input]; decide +kernel
 
+/-- So **Bald writes the field** that the reference computes. -/
+theorem call_field (I : Bool) : ∃ rule, X86.rule input.rtype.val = some rule ∧
+    Apply.Wrote (apply I bytes input) bytes input.off.val false (Apply.stored rule there input.addend.val (0x170+input.off.val) 0) := by
+  obtain ⟨rule,known,finds,place,fits,big,room,_⟩ := call_written
+  exact ⟨rule,known,(FieldsWritten.field_written I bytes input there 0x170 0 known finds place fits (by positivity) big room).1⟩
+
 #print axioms call_written
+#print axioms call_field
 end FieldsExample

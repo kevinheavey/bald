@@ -341,7 +341,7 @@ def find (x : Seen) : Image := Id.run do
     if let [a] := as.eraseDups then if let some [(i,o)] := locals[name]? then s := s.put i (a-o)
   if l.job.options.kind == .program then
     if let some (.main a _) := x.view.entry then
-      if let some (i,o) := l.pieces.of r (r.home (r.named l.job.options.entry)) then s := s.put i (a-o)
+      if let (some (i,o),some a) := (l.pieces.of r (r.home (r.named l.job.options.entry)),x.follow 4 a) then s := s.put i (a-o)
   for (type,_) in [(9,0),(0xa,0)] do
     for ((p,file,q),ws) in (l.runs type).zip (called x type) do
       if let [(0,.here t _)] := ws then

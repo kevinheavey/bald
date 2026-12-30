@@ -30,6 +30,11 @@ OrderFree	wasm-types	src/types.rs	inverse: vec![u32::MAX; self.0.len()]	inverse:
 OrderPlace	wasm-types	src/types.rs	*slot = self.order.len() as u32;	*slot = self.order.len() as u32 + 1;	some [4294967295, 4294967295, 0]	some [4294967295, 4294967295, 1]	WasmTypeWriters	register_ordered
 OrderAll	wasm-types	src/types.rs	for ty in 0..self.inverse.len()	for ty in 1..self.inverse.len()	some [2, 0, 1]	some [2, 1]	WasmTypeWriters	complete_ordered
 OrderMoved	wasm-types	src/types.rs	&mut groups[i as usize]	&mut groups[i as usize / 2]	some [[9], [7], [8]]	some [[8], [7], []]	WasmTypeWriters	retain_in_order_moves
+TypeSplit	wasm-types	wasm-rec-types:src/lib.rs	values.into_boxed_slice(), params }	values.into_boxed_slice(), params: results }	some [([127], []), ([32867], [126])]	some [([], [127]), ([32867], [126])]	WasmTypeRead	subtype_reads
+TypeAlone	wasm-types	wasm-rec-types:src/lib.rs	== Some(&0x4e)	== Some(&0x60)	some [([127], []), ([32867], [126])]	none	WasmTypeRead	group_reads
+TypeSpot	wasm-types	src/types.rs	self.positions.push((self.groups.len(), i))	self.positions.push((self.groups.len() / 2, i))	some [([127], []), ([32867], [126])]	some [([127], []), ([127], [])]	WasmTypeRead	types_read
+TypeStart	wasm-types	src/types.rs	let start = self.positions.len() as u32;	let start = self.positions.len() as u32 * 2;	some [0, 1]	some [0, 2]	WasmTypeRead	types_read
+TypeIndex	wasm-types	src/types.rs	self.positions.get(index as usize).context("invalid function	self.positions.get(index as usize / 2).context("invalid function	some [([127], []), ([32867], [126])]	some [([127], []), ([127], [])]	WasmTypeRead	function_reads
 ImportFunction	wasm-index-sections	src/lib.rs	Item::Function(ty) => {	Item::Function(ty) => { out.push(9);	some [1, 1, 97, 1, 98, 0, 5]	some [1, 1, 97, 1, 98, 9, 0, 5]	WasmSections	import_put
 ImportTable	wasm-index-sections	src/lib.rs	out.push(1);	out.push(2);	some [1, 1, 97, 1, 98, 1, 112, 0, 1]	some [1, 1, 97, 1, 98, 2, 112, 0, 1]	WasmSections	import_put
 ImportMemory	wasm-index-sections	src/lib.rs	out.push(2);	out.push(3);	some [1, 1, 97, 1, 98, 2, 0, 1]	some [1, 1, 97, 1, 98, 3, 0, 1]	WasmSections	import_put
@@ -87,6 +92,7 @@ ReplayClaimed	wasm-load-order	src/load_order.rs	claim != u32::MAX && claim != fi
 ReplayClaims	wasm-load-order	src/load_order.rs	self.claims = self.claims.min(self.stack.len());	self.claims = self.claims.max(self.stack.len());	some 1	some 2	WasmReplay	order_exact
 ReplayWeak	wasm-load-order	src/load_order.rs	Name::Provided if weak => {	Name::Provided if !weak => {	some false	some true	WasmReplay	order_exact
 PatchBase	wasm-patch	src/lib.rs	+ i128::from(r.addend) - self.base(	+ i128::from(r.addend) + self.base(	some (some 6)	some (some 2086)	WasmPatchSteps	address_ok
+PatchFixed	wasm-patch	src/lib.rs	symbol.kind == 1 && symbol.absolute()	symbol.kind == 0 && symbol.absolute()	(some (some 1028), some none)	(some (some 1028), some (some 1028))	WasmPatchSteps	address_ok
 PatchStub	wasm-patch	src/lib.rs	let slot = if self.is_stub(value) {	let slot = if debug && self.is_stub(value) {	some (some 0)	some none	WasmPatchSteps	slot_ok
 PatchCall	wasm-patch	src/lib.rs	if matches!(r.kind, 0 | 26) {	if matches!(r.kind, 0) {	some (some 0)	some none	WasmPatchValue	value_ok
 PatchGlobal	wasm-patch	src/lib.rs	7 | 13 => Ok(self.got	7 => Ok(self.got	some (some 2)	some (some 1028)	WasmPatchValue	value_ok
@@ -104,6 +110,11 @@ StoreEntry	wasm-patch	src/stores.rs	.relative(bases.table)	.relative(bases.memor
 StoreGiven	wasm-patch	src/stores.rs	offset: (addend as u64) &	offset: !(addend as u64) &	some [2, 1, 1]	some [2, 1, 4294967294]	WasmPatchStores	target_ok
 StorePlace	wasm-patch	src/stores.rs	self.opts.multithreaded()) == local	self.opts.multithreaded()) != local	some [(1024, [1, 8, 1020]), (1028, [1, 9, 5])]	some [(1040, [1, 8, 1020])]	WasmPatchStores	stores_ok
 StoreBlock	wasm-patch	src/stores.rs	*place -= self.tls_base;	*place -= self.tls_base - 8;	some [(0, [1, 8, 1020])]	some [(8, [1, 8, 1020])]	WasmPatchStores	stores_ok
+GlobalLate	wasm-patch	src/addresses.rs	symbols[r.1].kind == 0	symbols[r.1].kind != 0	some [(6, [0, 0, 0]), (2, [1, 8, 1028]), (3, [1, 9, 5])]	some [(6, [0, 0, 0]), (2, [1, 8, 1028]), (3, [1, 9, 5]), (7, [0, 0, 0])]	WasmPatchAddresses	late_ok
+GlobalOuter	wasm-patch	src/addresses.rs	if !self.dynamic_got.contains_key(&r)	if self.tls_base != 0	some [(6, [0, 0, 0]), (2, [1, 8, 1028]), (3, [1, 9, 5])]	some [(6, [0, 0, 0]), (2, [1, 8, 1028]), (3, [1, 9, 5]), (1, [2, 1, 0])]	WasmPatchAddresses	sets_ok
+GlobalTarget	wasm-patch	src/addresses.rs	(bases, r, 0)	(bases, r, 1)	some [(6, [0, 0, 0]), (2, [1, 8, 1028]), (3, [1, 9, 5])]	some [(6, [0, 0, 1]), (2, [1, 8, 1029]), (3, [1, 9, 6])]	WasmPatchAddresses	sets_ok
+GlobalPlace	wasm-patch	src/addresses.rs	self.values[&r] - self.tls_base	self.values[&r]	some [(4, 4)]	some [(4, 1044)]	WasmPatchAddresses	places_ok
+GlobalMissing	wasm-patch	src/addresses.rs	&& !self.inputs.objects()[r.0].symbols[r.1].undefined()	&& self.tls_base != 0	some []	some [(4, 4)]	WasmPatchAddresses	places_ok
 NoLocals	wasm-linker-code	src/lib.rs	let mut body = vec![0];	let mut body = vec![1];	some [0, 16, 3, 26, 26, 16, 200, 1, 11]	some [1, 16, 3, 26, 26, 16, 200, 1, 11]	WasmLinkerBodies	call_constructors_reads
 FirstCalled	wasm-linker-code	src/lib.rs	in calls {	in &calls[1..] {	some [0, 16, 3, 26, 26, 16, 200, 1, 11]	some [0, 16, 200, 1, 11]	WasmLinkerBodies	call_constructors_reads
 CallOpcode	wasm-linker-code	src/lib.rs	body.push(0x10);	body.push(0x12);	some [0, 16, 3, 26, 26, 16, 200, 1, 11]	some [0, 18, 3, 26, 26, 18, 200, 1, 11]	WasmLinkerBodies	call_constructors_reads
@@ -121,8 +132,8 @@ SymbolEnd	wasm-parse	src/symbols.rs	symbol.offset <= segment	symbol.offset < seg
 SymbolCommon	wasm-parse	src/symbols.rs	if memory64 { 64 } else { 32 }	if memory64 { 64 } else { 33 }	none	some ([(0, 0, 4)], [])	WasmParseSymbols	table_reads
 SymbolLocal	wasm-parse	src/symbols.rs	undefined && flags & 3 == 2	undefined && flags & 3 == 3	none	some ([(0, 0, 0)], [])	WasmParseSymbols	table_reads
 SymbolWeak	wasm-parse	src/symbols.rs	matches!(kind, 2 | 4 | 5)	matches!(kind, 2 | 5)	none	some ([(0, 0, 0)], [])	WasmParseSymbols	table_reads
-SymbolSection	wasm-parse	binary-read:src/leb128.rs	(low | (u32::from(bytes[1]) << 7), 2)	(low | (u32::from(bytes[1]) << 6), 2)	some ([(200, 0, 0)], [])	some ([(72, 0, 0)], [])	WasmParseReader	name_ref_reads
-SymbolName	wasm-parse	wasm-binary:src/binary.rs	self.pos += n;	self.pos += n.min(1);	some ([(2, 0, 0), (1, 0, 0)], [])	none	WasmParseReader	name_ref_reads
+SymbolSection	wasm-parse	binary-read:src/leb128.rs	(low | (u32::from(bytes[1]) << 7), 2)	(low | (u32::from(bytes[1]) << 6), 2)	some ([(200, 0, 0)], [])	some ([(72, 0, 0)], [])	WasmParseNames	name_ref_reads
+SymbolName	wasm-parse	wasm-binary:src/binary.rs	self.pos += n;	self.pos += n.min(1);	some ([(2, 0, 0), (1, 0, 0)], [])	none	WasmParseNames	name_ref_reads
 RelocRef	wasm-parse	wasm-input-relocs:src/input_relocs.rs	== 0xd2	== 0xd0	some ([(1, 0, 0)], [(0, 0, 1), (0, 0, 0)], true)	some ([(1, 0, 0)], [(0, 0, 1), (0, 0, 0)], false)	WasmParseFields	field_added
 RelocThree	wasm-parse	wasm-input-relocs:src/input_relocs.rs	c.relocs = position..position + 1;	c.relocs = position..position + 2;	some ([(1, 0, 0), (5, 0, 0), (10, 1, -1)], [(0, 0, 1), (128, 1, 3)], true)	some ([(1, 0, 0), (5, 0, 0), (10, 1, -1)], [(0, 0, 2), (128, 1, 3)], true)	WasmParseFields	field_added
 RelocOffset	wasm-parse	wasm-input-relocs:src/input_relocs.rs	let offset = offset - home.start;	let offset = offset - home.start.min(8);	some ([(5, 0, 0)], [(0, 0, 0), (128, 0, 1)], false)	none	WasmParseLoop	section_reads
@@ -146,8 +157,8 @@ SectionGroups	wasm-parse	wasm-object-sections:src/lib.rs	1 if t.functions.has(i)
 FrameId	wasm-parse	wasm-object-sections:src/lib.rs	o.ids.push(id);	o.ids.push(id / 2);	some ([1, 0], [[7], [8, 9]])	some ([0, 0], [[7], [8, 9]])	WasmParseFrames	frames_read
 FrameKnown	wasm-parse	wasm-object-sections:src/lib.rs	if found == id {	if found != id {	some [7]	some [8, 9]	WasmParseFrames	known_first
 FrameMemory	wasm-parse	wasm-object-sections:src/lib.rs	s.u32()? == 1, "partial	s.u32()? == 2, "partial	none	some true	WasmParseFrames	memory_read
-ConstantPlace	wasm-parse	wasm-const-expr:src/global.rs	start: r.start - self.start	start: r.start	some [[(1, 2, 2, 5)]]	some [[(4, 2, 2, 5)]]	WasmParseConstant	globals_read
-ConstantType	wasm-parse	wasm-const-expr:src/instruction.rs	if heap < 0 {	if heap < 1 {	some [[(1, 2, 6, 0)]]	some [[]]	WasmParseConstant	globals_read
+ConstantPlace	wasm-parse	wasm-const-expr:src/global.rs	start: r.start - self.start	start: r.start	some [[(1, 2, 2, 5)]]	some [[(4, 2, 2, 5)]]	WasmParseExpression	offset_meets
+ConstantType	wasm-parse	wasm-const-expr:src/instruction.rs	if heap < 0 {	if heap < 1 {	some [[(1, 2, 6, 0)]]	some [[]]	WasmParseExpression	offset_meets
 ModuleWide	wasm-parse	wasm-object-sections:src/lib.rs	memory.or(imports.memory).unwrap_or(false)	memory.unwrap_or(false)	some true	some false	WasmParseModule	sections_read
 RelocClear	wasm-parse	wasm-input-relocs:src/input_relocs.rs	out.overlap |= offset < previous_end;	out.overlap |= offset <= previous_end;	some false	some true	WasmParseLoop	section_reads
 LinkingNames	wasm-parse	src/parse.rs	parts.known(5)	parts.known(6)	some [true]	some []	WasmParseLinking	linking_held
@@ -155,6 +166,9 @@ ListKept	wasm-parse	wasm-input-relocs:src/input_relocs.rs	found[custom.section] 
 ListUnkept	wasm-parse	wasm-input-relocs:src/input_relocs.rs	ensure!(s.u32()? == 0,	ensure!(s.u32()? <= 1,	none	some ([(0, 0), (0, 0)], [(0, 0)], [(0, 0), (0, 0)], [], false)	WasmParseTargets	list_meet
 ListRef	wasm-parse	wasm-input-relocs:src/input_relocs.rs	o.code_ref_funcs |= out.code_ref_funcs;	o.code_ref_funcs |= out.custom_type_relocs;	some ([(0, 1), (0, 0)], [(0, 0)], [(0, 0), (0, 0)], [(1, 0, 0)], true)	some ([(0, 1), (0, 0)], [(0, 0)], [(0, 0), (0, 0)], [(1, 0, 0)], false)	WasmParseDecoded	decoded_all
 ListAgain	wasm-parse	wasm-input-relocs:src/input_relocs.rs	forget(&mut object.code);	forget(&mut object.data);	some ([(0, 0), (0, 2)], [(0, 0)], [(0, 0), (0, 0)], [(0, 1, 0), (5, 1, 2147483648)], false)	none	WasmParseReplay	relocations_read
+ExportIndex	wasm-parse	src/parse.rs	found.push((name, s.u32()?));	found.push((name, s.u32()? + 1));	some [3]	some [4]	WasmParseExports	exports_read
+ExportKind	wasm-parse	src/parse.rs	if s.byte()? != 0 {	if s.byte()? > 1 {	none	some [3]	WasmParseExports	exports_read
+ExportRange	wasm-parse	src/parse.rs	(*index as usize) < function_count	(*index as usize) <= function_count	some false	some true	WasmParseExports	exports_checked
 ReachNamed	wasm-gc-walk	src/reach.rs	if r.kind != 9	if r.kind == 9	some [1, 11]	some [3, 0]	WasmReachEdges	relocs_exact
 ReachSegment	wasm-gc-walk	src/reach.rs	push_relocs(queue, object, oi, &object.code[ci]);	push_relocs(queue, object, oi, &object.code[0 * ci + 1]);	some [1, 3]	some [0, 0]	WasmReachStep	expand_exact
 ReachTag	wasm-gc-walk	src/reach.rs	if marks.data.insert((oi, di)) {	if !marks.data.insert((oi, di)) {	some [(0, 0)]	some []	WasmReachStep	expand_exact
@@ -210,6 +224,9 @@ PrefixBases	wasm-image-prefix	src/lib.rs	write_globals(&self.globals[..bases], p
 PrefixOrder	wasm-image-prefix	src/lib.rs	if kind == 0 {	if kind != 0 {	some [2, 14, 2, 1, 97, 1, 98, 0, 3, 1, 97, 1, 99, 4, 0, 4]	some [2, 14, 2, 1, 97, 1, 99, 4, 0, 4, 1, 97, 1, 98, 0, 3]	WasmPrefixImports	picked_append
 PrefixFunctions	wasm-image-prefix	src/lib.rs	for _ in 0..layout.runtime_void_count() {	for _ in 0..layout.function_count {	some [3, 3, 2, 2, 2]	some [3, 4, 2, 2, 2, 2]	WasmPrefixFunctions	write_functions_exact
 PrefixTags	wasm-image-prefix	src/lib.rs	if tags.is_empty() {	if tags.len() > 1 {	some []	some [13, 1, 0]	WasmPrefixFunctions	write_tags_exact
+PrefixCommon	wasm-image-prefix	src/dylink.rs	.filter(|(i, _)| active[*i])	.filter(|(i, _)| !active[*i])	some 1	some 7	WasmLoaderAlign	alignment_enough
+PrefixSegment	wasm-image-prefix	src/dylink.rs	.map(|&(oi, di)| objects[oi].data[di].alignment())	.map(|&(oi, _)| objects[oi].data[0].alignment())	some 5	some 1	WasmLoaderAlign	alignment_enough
+PrefixFlag	wasm-image-prefix	src/dylink.rs	flag.then_some(2)	flag.then_some(1)	some 2	some 1	WasmLoaderAlign	alignment_enough
 ExportGlobal	wasm-image-sections	src/exports.rs	2 => rows.push((name, 3,	2 => rows.push((name, 0,	some [(3, 7)]	some [(0, 7)]	WasmExportRow	symbol_exact
 ExportWrapper	wasm-image-sections	src/exports.rs	wrapper.unwrap_or(value.try_into()?)	if wrapper.is_some() { value.try_into()? } else { value.try_into()? }	some [(0, 9)]	some [(0, 7)]	WasmExportRow	symbol_exact
 ExportThread	wasm-image-sections	src/exports.rs	if tls { value.wrapping_sub(addresses.tls_base) } else { value }	if tls { value } else { value.wrapping_sub(addresses.tls_base) }	some [(127, [65, 6, 11])]	some [(127, [65, 134, 8, 11])]	WasmExportRow	symbol_exact
@@ -402,8 +419,8 @@ MoveNamed	wasm-memory-types	src/lib.rs	&& name == "__wasm_call_ctors"	&& name !=
 MoveOwn	wasm-memory-types	src/lib.rs	ids[r.0][s.index as usize - o.imports.len()]	ids[r.0][s.index as usize]	some [0, 4, 7, 20, 9]	some [0, 4, 7, 21, 9]	WasmFunctionMoves	moves_ok
 StartNull	wasm-room	src/lib.rs	0 if global_base.is_none() && addressed() => 16	0 if global_base.is_some() && addressed() => 16	[some 16, some 0, some 0]	[some 0, some 0, some 16]	WasmRoomStart	start_ok
 PlaceFlag	wasm-memory-layout	src/lib.rs	*memory_end = flag.checked_add(4)	*memory_end = flag.checked_add(2)	some (12, 16)	some (12, 14)	WasmEdges	flag_ok
-ReachKind	wasm-asks	src/lib.rs	matches!(r.kind, 1 | 3 | 4 | 14 | 15 | 18)	matches!(r.kind, 1 | 3 | 4 | 14 | 15)	(some [(18, 0), (4, 1)], some [(4, 1), (24, 1)])	(some [(4, 1)], some [(4, 1), (24, 1)])	WasmAsksFound	unknown_ok
-ReachTable	wasm-asks	src/lib.rs	!matches!(r.kind, 12 | 24)	!matches!(r.kind, 12)	(some [(18, 0), (4, 1)], some [(4, 1), (24, 1)])	(some [(18, 0), (4, 1)], some [(4, 1)])	WasmAsksFound	unknown_ok
+ReachKind	wasm-asks	src/lib.rs	matches!(r.kind, 1 | 3 | 4 | 14 | 15 | 18)	matches!(r.kind, 1 | 3 | 4 | 14 | 15)	(some [(18, 0), (4, 1), (24, 1)], some [(4, 1), (24, 1)])	(some [(4, 1), (24, 1)], some [(4, 1), (24, 1)])	WasmAsksFound	unknown_ok
+ReachTable	wasm-asks	src/lib.rs	!matches!(r.kind, 12 | 24)	!matches!(r.kind, 12)	(some [(18, 0), (4, 1), (24, 1)], some [(4, 1), (24, 1)])	(some [(18, 0), (4, 1)], some [(4, 1)])	WasmAsksFound	unknown_ok
 ReachWord	wasm-asks	src/lib.rs	if matches!(r.kind, 2 | 5 | 16 | 19) {	if matches!(r.kind, 2 | 5 | 16) {	(some true, some false)	(some false, some false)	WasmAsksFound	words_ok
 ReachRelative	wasm-asks	src/lib.rs	if relative && reach != Reach::Here {	if relative && reach == Reach::Nowhere {	(some (some [3, 2]), some none)	(some (some [3, 2]), some (some [2]))	WasmAsksFound	loaded_ok
 ReachGlobal	wasm-asks	src/lib.rs	!matches!(r.kind, 2 | 5 | 7 | 13 | 16 | 19)	!matches!(r.kind, 2 | 5 | 7 | 16 | 19)	(some (some [3, 2]), some none)	(some (some [2, 3]), some none)	WasmAsksFound	loaded_ok

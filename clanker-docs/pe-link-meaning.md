@@ -77,6 +77,9 @@ Neither reads symbol tables or debug information, so stripped files are no diffe
 
 ## Behavior worth knowing
 
+- `/order` moves the sections of a table whose group it names ahead of the others of the same name, also across files (`rankOf`). LLD 23.1.5 and Bald agree on what counts: a
+  symbol that leads no group is skipped with a warning, a name that is listed twice counts where it is last, and the name after it can share its place. LLD then sorts `.CRT$X...` once more with
+  a comparison that is no order (`sortCRTSectionChunks` compares only sections of one file). With `b2` and `a2` listed it writes `b2`, `a1`, `a2`, `b1`. Bald keeps to the file, and the claim calls LLD's file wrong there.
 - GNU ld goes through libraries in the order of the command, and through a group until nothing more is needed. LLD
   asks libraries as each name comes up. They choose different members of `libstdc++.a`, so the checker has
   both ways. Bald does as the linker does whose name it is called by.
@@ -85,6 +88,9 @@ Neither reads symbol tables or debug information, so stripped files are no diffe
 - A section with a name of its own, such as `.fuzz` or `.CRT$XCU`, is a table: its parts are in order and next to each
   other. With `/incremental` or `--incremental` there may be zeros in between, and library members may be in any order
   unless the C runtime uses the table. Bald's patches leave both, and Microsoft's linker pads such tables too.
+- LLD makes an output section for each name and set of attributes, and moves each as a whole for `/merge`. So the parts of a table with one set of attributes are next to each other, and a writable
+  part of a read-only `.fuzz` is elsewhere (`Link.kind`). GNU ld goes by the name alone, so executable and discardable parts are in between there. The claim asks for those only if something refers to
+  them. `.CRT` is one table everywhere. So are `.tls`, `.ctors` and `.dtors` in the claim and in Bald, since threads and startup code only look in one place. LLD splits those too, and the claim calls such files wrong.
 - LLD aligns common symbols by their size, up to 32 bytes. GNU ld stops at 16 for x64 and 4 for i386. An `-aligncomm`
   directive can ask for more.
 - The name `link` stands for Microsoft's linker, whose defaults Bald has under its own name. Its `/incremental` keeps

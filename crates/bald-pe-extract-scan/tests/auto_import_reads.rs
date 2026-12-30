@@ -103,7 +103,7 @@ fn archive_providers(import_slot: usize, direct_slot: usize, reference_slot: usi
             Ok(Symbols { defined: vec![if member.1 == 10 { indirect } else { public }], undefined: vec![] })
         },
         |member, id| providers.arrival(id, member.0),
-        |id, member| providers.direct_after_import(id, member, &index),
+        |id, member, _| providers.direct_after_import(id, member, &index),
         |id, reader| providers.after(id, reader, &index),
     )
     .unwrap();

@@ -35,8 +35,8 @@ def own : ObjectFile := ⟨"linker", some .x64, #[], #[], [], 0, #[]⟩
 /-! ## The link -/
 
 def table : Table Claim where
-  globals := #[⟨"s", some ⟨1, 0, .regular⟩, false, true⟩, ⟨"f", some ⟨2, 0, .comdat .any ⟨.replicate 8 0⟩ 8 8 0⟩, false, true⟩,
-    ⟨"g", some ⟨1, 2, .comdat .any ⟨.replicate 8 0⟩ 8 8 0⟩, false, false⟩,
+  globals := #[⟨"s", some ⟨1, 0, .regular⟩, false, true⟩, ⟨"f", some ⟨2, 0, .comdat .any ⟨.replicate 8 0⟩ 8 8⟩, false, true⟩,
+    ⟨"g", some ⟨1, 2, .comdat .any ⟨.replicate 8 0⟩ 8 8⟩, false, false⟩,
     ⟨"w", some ⟨1, 3, .fallback (some "f") false 3⟩, false, false⟩]
   index := ((({} : HashMap String Nat).insert "s" 0 |>.insert "f" 1).insert "g" 2).insert "w" 3
 
@@ -612,6 +612,50 @@ theorem named_ (n : String) : link.resolved.named n = if n = "w" ∨ n = "f" the
   · subst s; exact defined_s
   simp only [w, g, f, s, or_self, ite_false]
   rfl
+
+/-- The section of Bald's objects that a name lies in. -/
+theorem lies_ {n : String} {r : Nat × Nat} (h : link.Lies selected n r) : (n = "w" ∨ n = "f") ∧ r = (1, 0) ∨ n = "g" ∧ r = (0, 2) ∨ n = "s" ∧ r = (0, 0) := by
+  obtain ⟨h, p, means, is, inside⟩ := h
+  -- What stands for a place in a section lies in that section.
+  have there {f n v} (is : h.Is selected link (.place (.part f n) v)) : f = r.1+1 ∧ n = r.2 := by
+    cases h with
+    | symbol o k =>
+      obtain ⟨f', q, y, hf, hq, hy, is⟩ := is
+      split at is
+      · cases is
+      · next l =>
+        rw [slot_] at is
+        cases is
+        rcases object_ hf with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> cases hq <;> simp only [Selected.within, selected, Option.bind_some, hy, l] at inside <;> cases inside <;>
+          exact ⟨rfl, rfl⟩
+      · exact is.elim
+    | data => obtain ⟨_, no, _⟩ := is; cases no
+    | _ => cases inside
+  unfold Link.named at means
+  rw [named_] at means
+  have second_ := meaning_ (k := 0) (y := f') .function rfl rfl rfl
+  split at means
+  · next f g to_ =>
+    split at to_
+    · next e =>
+      cases to_
+      cases second_.symm.trans means
+      obtain ⟨a, b⟩ := there is
+      exact .inl ⟨e, Prod.ext (by omega) b.symm⟩
+    split at to_
+    · next e =>
+      cases to_
+      cases (meaning_ (y := g) .spare rfl rfl rfl).symm.trans means
+      obtain ⟨a, b⟩ := there is
+      exact .inr (.inl ⟨e, Prod.ext (by omega) b.symm⟩)
+    split at to_
+    · next e =>
+      cases to_
+      cases (meaning_ (y := s) .code rfl rfl rfl).symm.trans means
+      obtain ⟨a, b⟩ := there is
+      exact .inr (.inr ⟨e, Prod.ext (by omega) b.symm⟩)
+    · cases to_
+  · cases means
 
 /-- What a name means for Bald, it means in the link. -/
 theorem real {n : String} {h : Sense} {s' : Nat × Nat} (is : selected.names n = some h) (_ : selected.within h = some s') : ∃ p, link.named n = .ok p ∧ h.Is selected link p := by

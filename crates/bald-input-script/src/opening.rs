@@ -62,6 +62,8 @@ pub fn record(slot: &mut Option<Box<crate::CliScriptOrder>>, script: &crate::Imp
         return;
     }
     let records = slot.get_or_insert_default().opening.get_or_insert_default();
+    // Looks at every command of the script: ask once, not for each name.
+    let deferred = script.places_sections();
     for assign in assigns.filter(|assign| assign.name.as_bytes() != b".") {
         let offset = script
             .provide_positions
@@ -73,7 +75,7 @@ pub fn record(slot: &mut Option<Box<crate::CliScriptOrder>>, script: &crate::Imp
             start: script.scan_group.as_ref().map_or(position, |g| g.start),
             order: 2 * script.position.0 as u64 + 1,
             group: script.scan_group.is_some(),
-            deferred: script.places_sections(),
+            deferred,
         });
         records.definitions.push((assign.name.as_bytes().to_vec(), position, assign.provide));
     }
@@ -83,7 +85,7 @@ pub fn record(slot: &mut Option<Box<crate::CliScriptOrder>>, script: &crate::Imp
             start: script.scan_group.as_ref().map_or(script.load_position.0, |g| g.start),
             order: 2 * script.position.0 as u64 + 1,
             group: script.scan_group.is_some(),
-            deferred: script.places_sections(),
+            deferred,
         });
         records.externs.push((name.clone(), script.load_position.0));
     }

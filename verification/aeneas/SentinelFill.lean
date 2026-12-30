@@ -3,7 +3,8 @@ import TrapFill
 /-! The two pointers that Bald writes around a list of constructors or destructors: all ones in front, and zeros at the end. It touches nothing else. -/
 open Aeneas Aeneas.Std Result ControlFlow bald_pe_write_image
 open PartialLoop (Gives)
-open TrapFill (index_is range_of range_edited)
+open TrapFill (index_is range_of)
+open EditedBytes (range_edited)
 open LinkBytes (bytes)
 open PeLink.Meaning (Edited)
 open core.iter.traits.iterator

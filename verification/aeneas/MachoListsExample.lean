@@ -75,12 +75,11 @@ theorem hidden {x : bald_macho_archive_numbers.table.Numbered String} (hn : x.na
   refine ⟨?_,?_,?_⟩ <;> simp [lists.shown,hides,MachoLoadRun.provided,start,b,MachoLink.Candidate.new]
 
 /-- **`main.o library libx.a`:** what the driver passes to `extract`, and the members that this gives, are right. -/
-theorem passed : ∃ x input eager wanted r v, Passes each lookup id x [main 0] [a 2 1,b 2 2] (hides [a 2 1,b 2 2]) ["_main"] input () eager.val wanted.val ∧
-    input.definers.val.map (·.val) = [0,1,Std.Usize.max] ∧ MachoLink.Resolved.run start [[main 0],[a 2 1,b 2 2]] ["_main"] {} = .ok r ∧
+theorem passed : ∃ x input eager wanted v y, Passes each lookup id x [main 0] [a 2 1,b 2 2] (hides [a 2 1,b 2 2]) ["_main"] input () eager.val wanted.val ∧
+    input.definers.val.map (·.val) = [0,1,Std.Usize.max] ∧
     extract each each each lookup MachoLoadExample.silent input eager wanted () () = ok v ∧
-    r.files.toList.map some = ([main 0] ++ v.val.map fun y => MachoLoadRun.file [main 0] [a 2 1,b 2 2] y.member.val).map fun c => c.file.toOption := by
+    MachoLoadRounds.Reads false start ["_main"] [main 0,a 2 1,b 2 2] y ∧ y.placed = [main 0] ++ v.val.map fun y => MachoLoadRun.file [main 0] [a 2 1,b 2 2] y.member.val := by
   obtain ⟨x,_,fits,hn,hx⟩ := numbered
-  obtain ⟨r,ran⟩ := linked
   obtain ⟨wa,ha⟩ := made (asks id (a 2 1)) (by decide)
   obtain ⟨wb,hb⟩ := made (asks id (b 2 2)) (by decide)
   obtain ⟨d,hd⟩ := made (defs id (main 0)) (by decide)
@@ -105,19 +104,17 @@ theorem passed : ∃ x input eager wanted r v, Passes each lookup id x [main 0] 
         have cases_ : m.val = 0 ∨ m.val = 1 := by have : m.val < 2 := lt; omega
         rcases cases_ with h | h <;> simp only [defines,h,ite_true,one_ne_zero,ite_false,slice_val] <;> simp only [hn] <;> decide⟩)
   rw [show [(d,w)].flatMap (·.1.val) = (alloc.vec.Vec.deref d).val by simp [deref_val],← deref_val wanted] at holds
-  obtain ⟨v,run,are⟩ := driver_is (l := ()) (start := start) (pools := [[main 0],[a 2 1,b 2 2]]) (rules := {}) Function.injective_id (members := members.val) (e := [main 0]) (z := [a 2 1,b 2 2]) (by simp only [members,slice_val]; rfl)
-    fits (by simp; scalar_tac) (.inl rfl) rfl rfl (by simp [main,MachoLink.Candidate.new]) (by simp [a,b,MachoLink.Candidate.new]) (by rw [show MachoLoadRun.offers [a 2 1,b 2 2] = [("_f",0,2),("_g",1,2),("_h",1,2)] from rfl]; simp) rfl rfl ran
+  obtain ⟨v,y,run,read_,are,_⟩ := driver_is (l := ()) (start := start) Function.injective_id (members := members.val) (e := [main 0]) (z := [a 2 1,b 2 2]) (by simp only [members,slice_val]; rfl)
+    fits (by simp; scalar_tac) (by simp [main,MachoLink.Candidate.new]) (by simp [a,b,MachoLink.Candidate.new])
     (hides := hides [a 2 1,b 2 2]) (fun _ _ => rfl) (tell := MachoLoadExample.silent) (fun _ _ => ⟨_,rfl⟩) (first := each) (asked := each) (it1 := ⟨alloc.vec.Vec.deref d,0⟩) rfl (IteratorStream.slice _)
     (it2 := ⟨alloc.vec.Vec.deref wanted,0⟩) rfl (IteratorStream.slice _) holds
-  exact ⟨x,_,_,_,r,v,holds,by simp [slice_val],ran,run,are⟩
+  exact ⟨x,_,_,_,v,y,holds,by simp [slice_val],run,read_,are⟩
 
 /-- **`libx.a main.o library liby.a`** with `ordered::extract`. -/
-theorem lined : ∃ x line wanted r v, ∃ l : List Nat, PassesLine id x [a 0 0,main 1,b 2 2] (hides [a 0 0,b 2 2]) ["_main"] line wanted ∧ line.order.val.map (·.val) = [0,2,1] ∧
-    MachoLink.Resolved.run start [[a 0 0],[main 1],[b 2 2]] ["_main"] { byPlace := true } = .ok r ∧ ordered.extract MachoLoadExample.silent line wanted () = ok v ∧ l.Perm (v.val.map (·.val)) ∧
-    (l.Pairwise fun p q => (MachoLoadRun.file [main 1] [a 0 0,b 2 2] p).place ≤ (MachoLoadRun.file [main 1] [a 0 0,b 2 2] q).place) ∧
-    r.files.toList.map some = l.map fun m => (MachoLoadRun.file [main 1] [a 0 0,b 2 2] m).file.toOption := by
+theorem lined : ∃ x line wanted v y, PassesLine id x [a 0 0,main 1,b 2 2] (hides [a 0 0,b 2 2]) ["_main"] line wanted ∧ line.order.val.map (·.val) = [0,2,1] ∧
+    ordered.extract MachoLoadExample.silent line wanted () = ok v ∧ MachoLoadRounds.Reads true start ["_main"] [a 0 0,main 1,b 2 2] y ∧
+    y.read = v.val.map fun m => MachoLoadRun.file [main 1] [a 0 0,b 2 2] m.val := by
   obtain ⟨x,_,fits,hn,hx⟩ := numbered
-  obtain ⟨r,ran⟩ := linked_line
   obtain ⟨wa,ha⟩ := made (asks id (a 0 0)) (by decide)
   obtain ⟨wb,hb⟩ := made (asks id (b 2 2)) (by decide)
   obtain ⟨d,hd⟩ := made (defs id (main 1)) (by decide)
@@ -137,11 +134,10 @@ theorem lined : ∃ x line wanted r v, ∃ l : List Nat, PassesLine id x [a 0 0,
       read := by rw [slice_val]; rfl
       order := ⟨1#usize,2#usize,o,rfl,rfl,by scalar_tac,run,by simp [alloc.vec.Vec.deref]⟩
       roots := ⟨v,hv,by simp [alloc.vec.Vec.deref]⟩ }
-  obtain ⟨v,l,run,perm,places,files⟩ := driver_line (l := ()) (start := start) (rules := { byPlace := true }) (all := [a 0 0,main 1,b 2 2]) Function.injective_id (members := members.val)
-    (by simp only [members,slice_val]; rfl) fits (by change 2 < _; scalar_tac) (.inl rfl) rfl rfl
-    (by rw [show MachoLoadRun.offers (MachoLoadMixed.members [a 0 0,main 1,b 2 2]) = [("_f",0,0),("_g",1,2),("_h",1,2)] from rfl]; simp) rfl rfl ran
+  obtain ⟨v,y,run,read_,are,_⟩ := driver_line (l := ()) (start := start) (all := [a 0 0,main 1,b 2 2]) Function.injective_id (members := members.val)
+    (by simp only [members,slice_val]; rfl) fits (by change 2 < _; scalar_tac)
     (hides := hides [a 0 0,b 2 2]) (fun _ _ => rfl) (tell := MachoLoadExample.silent) (fun _ _ => ⟨_,rfl⟩) holds
-  exact ⟨x,_,_,r,v,l,holds,holds.order.trans rfl,ran,run,perm,places,files⟩
+  exact ⟨x,_,_,v,y,holds,holds.order.trans rfl,run,read_,are⟩
 
 #print axioms numbered
 #print axioms passed

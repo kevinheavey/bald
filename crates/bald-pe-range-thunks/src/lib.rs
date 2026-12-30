@@ -16,6 +16,7 @@ use bald_coff_types::{
 };
 use bald_parallel_write::SharedMut;
 use bald_pe_output_field::fits_signed;
+use bald_pe_placements::distance;
 use bald_pe_reloc_field::arm64::{branch_addend, branch_bits, branch_offset_fits};
 use bald_pe_section_plan::SectionPlan;
 use bald_pe_write_plan::OutSec;
@@ -86,13 +87,8 @@ impl<'a> Islands<'a> {
 
     /// How far the islands moved what was at `off` in `out`.
     pub fn moved(&self, out: OutputSectionId, off: u64) -> u64 {
-        self.moves.iter().filter(|(id, _)| *id == out).map(|(_, islands)| before(islands, off)).sum()
+        self.moves.iter().filter(|(id, _)| *id == out).map(|(_, islands)| distance(islands, off)).sum()
     }
-}
-
-fn before(islands: &[(u64, u64)], off: u64) -> u64 {
-    let before = islands.partition_point(|&(at, _)| at <= off);
-    before.checked_sub(1).map_or(0, |last| islands[last].1)
 }
 
 pub const THUNK_SIZE: u64 = 12;
@@ -482,13 +478,9 @@ fn place_reserved(
 
     if !islands.is_empty() {
         for placements in &mut sections.placements {
-            for placement in placements.each_mut() {
-                if !placement.dropped() && placement.out == text {
-                    placement.off += before(&islands, placement.off);
-                }
-            }
+            placements.spread(text, &islands).context("ARM64 range-extension thunks overflow .text")?;
         }
-        *tail += before(&islands, *tail);
+        *tail += distance(&islands, *tail);
         layout.moves.push((text, islands));
     }
     // An early merge caps the initialized range, which holds every island.

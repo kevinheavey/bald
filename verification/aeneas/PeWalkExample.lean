@@ -518,18 +518,6 @@ theorem ends_ : ∀ n : String, ∃ i r, tables.Leads i n r := by
 theorem finds_ : ∃ names : String → Option (Nat × Nat), ∀ n, tables.Finds n (names n) :=
   ⟨fun n => (ends_ n).choose_spec.choose, fun n => .inl ⟨_, (ends_ n).choose_spec.choose_spec⟩⟩
 
-/-- Bald's tables define all names of the link but the weak one. -/
-theorem defined_ {n : String} {h} (is : selected.names n = some h) (no : tables.definition n = none) : n = "w" := by
-  simp only [selected] at is
-  split at is
-  · assumption
-  split at is
-  · next e => subst e; cases no
-  split at is
-  · next e => subst e; cases no
-  split at is
-  · next e => subst e; cases no
-  · cases is
 theorem no_name {n : String} (is : tables.definition n = none) (other : n ≠ "w") (plain : "__imp_".toList.isPrefixOf n.toList = false) : tables.Finds n none :=
   .inl ⟨0, .stop (.nothing (open_ is other) rfl fun p e => by
     rw [e, String.toList_append] at plain
@@ -787,32 +775,34 @@ theorem asks : Asks link asked where
   exports a mem := by rw [PeWalkLink.asked_] at mem; cases mem
   helper no := absurd rfl no
 
-theorem rows_ {stays} : tables.Fits selected stays where
-  definition n h r d is inside there := by
-    simp only [selected] at is
-    split at is
-    · next e => subst e; cases there
-    split at is
-    · next e => subst e; cases is; cases inside; exact .inl (Option.some.inj (there.symm.trans says_g))
-    split at is
-    · next e => subst e; cases is; cases inside; exact .inl (Option.some.inj (there.symm.trans says_f))
-    split at is
-    · next e => subst e; cases is; cases inside; exact .inl (Option.some.inj (there.symm.trans says_s))
-    · cases is
-  weak := PeLink.Meaning.Lookup.weak_rows PeWalkLink.fits PeWalkLink.real fun n m _ weak _ => by
+/-- Bald's tables define all names that lie in a section but the weak one. -/
+theorem defined_ {n : String} {r} (lies : link.Lies selected n r) : tables.definition n = some (some r) ∨ n = "w" := by
+  rcases PeWalkLink.lies_ lies with ⟨rfl | rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+  · exact .inr rfl
+  · exact .inl says_f
+  · exact .inl says_g
+  · exact .inl says_s
+
+theorem rows_ {stays} : tables.Fits selected link stays where
+  definition n r d lies there := by
+    rcases defined_ lies with h | rfl
+    · exact .inl (Option.some.inj (there.symm.trans h))
+    · cases there
+  weak := PeLink.Meaning.Lookup.weak_rows fun n m _ weak _ => by
     simp only [tables] at weak
     split at weak
-    · next e => subst e; cases weak; exact ⟨_, _, _, _, _, _, PeWalkLink.weakly, rfl, PeWalkLink.met _ _⟩
+    · next e => subst e; cases weak; exact ⟨_, _, _, _, _, _, PeWalkLink.weakly⟩
     · cases weak
-  alternate _ _ _ _ _ _ _ no := by cases no
-  imported _ _ _ _ _ _ _ no := by cases no
-  nothing n h r is _ no _ := by
-    obtain rfl := defined_ is no.definition
-    cases no.weak
-  ends n h r is _ := by
-    cases there : tables.definition n with
-    | none => obtain rfl := defined_ is there; exact .inr ⟨1, _, .go (.weak there rfl) (.stop (.definition says_f))⟩
-    | some d => exact .inr ⟨0, d, .stop (.definition there)⟩
+  alternate _ _ _ _ _ no := by cases no
+  imported _ _ _ _ _ no := by cases no
+  nothing n r lies no _ := by
+    rcases defined_ lies with h | rfl
+    · cases no.definition.symm.trans h
+    · cases no.weak
+  ends n r lies := by
+    rcases defined_ lies with h | rfl
+    · exact .inr ⟨0, _, .stop (.definition h)⟩
+    · exact .inr ⟨1, _, .go (.weak rfl rfl) (.stop (.definition says_f))⟩
   cells n is := by
     simp only [selected] at is
     split at is
@@ -843,7 +833,7 @@ theorem keeps_all : PeLink.Meaning.Keeps link kept := by
         have hn := (at_numbers (m := m) rfl rfl).2.symm.trans at_.2
         simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
         rcases mem with rfl | rfl <;> subst ho hn <;> rfl)
-    rfl tables_ finds rows_ graded rfl (PeWalkLink.chosen' walks) (fun _ _ _ _ _ _ _ _ => .inr rfl) (PeWalkLink.functions walks) (fun _ _ _ _ _ _ _ => rfl)
+    rfl tables_ finds rows_ (fun _ _ _ _ => PeWalkLink.real) graded rfl (PeWalkLink.chosen' walks) (fun _ _ _ _ _ _ _ _ => .inr rfl) (PeWalkLink.functions walks) (fun _ _ _ _ _ _ _ => rfl)
     (PeWalkLink.whole _) (PeWalkLink.planned walks) PeWalkLink.fits PeWalkLink.marks PeWalkLink.plain PeWalkLink.ends PeWalkLink.known PeWalkLink.apart PeWalkLink.means
     PeWalkLink.rowed).1
 

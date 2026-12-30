@@ -541,9 +541,53 @@ theorem settled (p : Plan) (frames code : Std.U64) (x64 : p.x64 = true) (narrow 
     · have is := (Result.ok_injective run).symm
       rw [is] at same; cases same
 
+-- As in `described`.
+set_option linter.unusedSimpArgs false in
+/-- The other way around: if the distance and the size fit, the hints ask for no wide record. So the layout can settle. -/
+theorem hinted (p : Plan) (frames code : Std.U64) (x64 : p.x64 = true) (narrow : p.wide = false) (span : p.span.val < 2^31) (space : frames.val+p.offset.val+p.fde.val+8 < 2^64)
+    (reach : -2^31 ≤ ((core.num.U64.wrapping_add code p.code_offset).val : Int)-(frames.val+p.offset.val+p.fde.val+8 : Nat) ∧
+      ((core.num.U64.wrapping_add code p.code_offset).val : Int)-(frames.val+p.offset.val+p.fde.val+8 : Nat) < 2^31) : ∃ h, Plan.hints p frames code = ok h ∧ h.wide = false := by
+  have same_ : (core.convert.num.FromUsizeU8.from p.fde).val = p.fde.val := by simp
+  have small : p.fde.val < 256 := p.fde.bv.isLt
+  have max_ := usize 1000 (by decide)
+  obtain ⟨at_,add₁,wadd₁,val₁⟩ := Straight.plusSize (core.convert.num.FromUsizeU8.from p.fde) 8#usize (by rw [same_]; change p.fde.val+8 ≤ _; omega)
+  rw [same_] at val₁
+  change at_.val = p.fde.val+8 at val₁
+  have b₁ := And.intro add₁ wadd₁
+  have wide_ : (UScalar.cast .U64 at_).val = p.fde.val+8 := by
+    rw [UScalar.cast_val_eq,val₁]; exact Nat.mod_eq_of_lt (by change _ < 2^64; omega)
+  have place : (core.num.U64.wrapping_add (core.num.U64.wrapping_add frames p.offset) (UScalar.cast .U64 at_)).val =
+      frames.val+p.offset.val+p.fde.val+8 := by
+    change ((frames.val+p.offset.val) % 2^64+(UScalar.cast .U64 at_).val) % 2^64 = _
+    rw [wide_]; omega
+  simp only [Plan.hints,Plan.pc_offset,lift,bind_ok,b₁,narrow,x64,Bool.false_eq_true,ite_false,ite_true]
+  generalize core.num.U64.wrapping_add (core.num.U64.wrapping_add frames p.offset) (UScalar.cast .U64 at_) = from_ at place ⊢
+  generalize core.num.U64.wrapping_add code p.code_offset = to_ at reach ⊢
+  have far : (UScalar.hcast .I64 (core.num.U64.wrapping_sub to_ from_)).val = (to_.val : Int)-from_.val := by
+    change ((core.num.U64.wrapping_sub to_ from_).bv.setWidth 64).toInt = _
+    have diff : (core.num.U64.wrapping_sub to_ from_).bv.toNat = (2^64-from_.val+to_.val) % 2^64 := by
+      change (to_.bv-from_.bv).toNat = _
+      rw [BitVec.toNat_sub]; rfl
+    rw [BitVec.setWidth_eq,BitVec.toInt_eq_toNat_cond,diff]
+    have top : to_.val < 2^64 := to_.bv.isLt
+    split <;> omega
+  have fits : -2^31 ≤ (UScalar.hcast .I64 (core.num.U64.wrapping_sub to_ from_)).val ∧ (UScalar.hcast .I64 (core.num.U64.wrapping_sub to_ from_)).val < 2^31 := by omega
+  have most : (IScalar.hcast .U64 core.num.I32.MAX : Std.U64).val = 2^31-1 := by decide
+  have small_ : decide (p.span > IScalar.hcast .U64 core.num.I32.MAX) = false := by
+    refine decide_eq_false fun big => ?_
+    have : (IScalar.hcast .U64 core.num.I32.MAX : Std.U64).val < p.span.val := big
+    omega
+  unfold core.convert.num.TryFromI32I64.try_from
+  rw [dite_eq_left fits]
+  simp only [core.result.Result.is_err,bind_ok,Bool.false_eq_true,ite_false,small_]
+  split
+  · exact ⟨_,rfl,rfl⟩
+  · exact ⟨_,rfl,rfl⟩
+
 #print axioms described
 #print axioms decoded
 #print axioms relocated
 #print axioms placed
 #print axioms settled
+#print axioms hinted
 end PltRecord

@@ -341,14 +341,25 @@ theorem replaced {storage} {l m : Slice Sym} {f : SymbolFacts} {sf} (seen : Mark
     cases same h
     exact plain fun j x lt get big => no (seen.large j x lt get big)
 
+/-- No name of a symbol has a version, so far as the search tells. LLD mode shortens such names. -/
+def Unversioned (nm : Str) (hs : Headers) : Prop :=
+  ∀ s : Slice Std.U8, s.val = [] ∨ (∃ i, symbol_names nm hs i = ok (.Ok s)) → bald_byte_search.find (σ := σ) 64#u8 s = ok none
+
+theorem unchanged {storage} {l : Slice Sym} {s} (none_ : bald_byte_search.find (σ := σ) 64#u8 s = ok none) :
+    bald_input_parse_tables.normalize.lld_reference_names (σ := σ) storage l s = ok (l,s) := by
+  unfold bald_input_parse_tables.normalize.lld_reference_names
+  exact bind_ok.mpr ⟨none,none_,by simp [core.option.Option.is_none]⟩
+
 omit [Foreign σ] [Calls σ] in
 /-- The end of the parser. It only changes a table with versions in its names, and only for LLD. -/
-theorem unnamed {lld named : Bool} {a : Result (core.result.Result SymbolTables anyhow.Error)} {x t : SymbolTables} (plain : lld = true → t.versioned_globals = false)
+theorem unnamed {lld named : Bool} {a : Result (core.result.Result SymbolTables anyhow.Error)} {x t : SymbolTables} (plain : lld = true → t.versioned_globals = false ∨ a = ok (.Ok x))
     (h : (if lld then if named then a else ok (.Ok x) else ok (.Ok x)) = ok (.Ok t))
     (keeps : a = ok (.Ok t) → t.versioned_globals = named) : (ok (.Ok x) : Result (core.result.Result SymbolTables anyhow.Error)) = ok (.Ok t) := by
   rcases tested h with ⟨yes,h⟩ | ⟨_,h⟩
   · rcases tested h with ⟨some_,h⟩ | ⟨_,h⟩
-    · have := (keeps h).symm.trans (plain yes); rw [some_] at this; cases this
+    · obtain off | same_ := plain yes
+      · have := (keeps h).symm.trans off; rw [some_] at this; cases this
+      · exact same_.symm.trans h
     · exact h
   · exact h
 
@@ -356,7 +367,7 @@ set_option maxHeartbeats 1000000 in
 theorem parsed_ok {lld : Bool} (layouts : Layouts σ) {par storage} {nm : Str} {hs scan rows t} (machine : hs.ehdr.e_machine.val = 62)
     (fits : ∀ x ∈ hs.sections.val, x.sh_type.val = 2 ∨ x.sh_type.val = 18 → x.sh_size.val ≤ hs.data.val.length)
     (seen : Seen hs.sections.val hs.sections.val.length scan)
-    (plain : lld = true → t.versioned_globals = false)
+    (plain : lld = true → t.versioned_globals = false ∨ Unversioned (σ := σ) nm hs)
     (h : parse_symbol_tables (σ := σ) lld par storage nm hs scan rows = ok (.Ok t)) :
     SymbolsOf hs.data hs.sections.val scan t := by
   unfold parse_symbol_tables at h
@@ -382,7 +393,7 @@ theorem parsed_ok {lld : Bool} (layouts : Layouts σ) {par storage} {nm : Str} {
     obtain ⟨l,sf⟩ := r
     have all := replaced (l := (Std.Array.empty Sym).to_slice) (m := l) ⟨(first (l := []) (b := false)).other,by simp [Std.Array.to_slice,Std.Array.empty]⟩ all
     peel h with v _v
-    replace h := unnamed plain h fun h => by
+    replace h := unnamed (fun on => (plain on).imp_right fun free => by rw [unchanged (free _ (.inl rfl))]; simp) h fun h => by
       peel h with r _r
       cases same h; rfl
     cases same h
@@ -482,7 +493,7 @@ theorem parsed_ok {lld : Bool} (layouts : Layouts σ) {par storage} {nm : Str} {
         obtain ⟨m,sf⟩ := r
         have moved := replaced marked all
         peel h with v _v
-        replace h := unnamed plain h fun h => by
+        replace h := unnamed (fun on => (plain on).imp_right fun free => by rw [unchanged (free _ (.inr ⟨_,str⟩))]; simp) h fun h => by
           peel h with r _r
           cases same h; rfl
         cases same h
@@ -525,7 +536,7 @@ theorem parsed_ok {lld : Bool} (layouts : Layouts σ) {par storage} {nm : Str} {
         obtain ⟨m,sf⟩ := r
         have moved := replaced marked all
         peel h with v _v
-        replace h := unnamed plain h fun h => by
+        replace h := unnamed (fun on => (plain on).imp_right fun free => by rw [unchanged (free _ (.inr ⟨_,str⟩))]; simp) h fun h => by
           peel h with r _r
           cases same h; rfl
         cases same h
@@ -534,10 +545,11 @@ theorem parsed_ok {lld : Bool} (layouts : Layouts σ) {par storage} {nm : Str} {
         cases more.symm.trans e
         exact ⟨y,there,indices⟩
 
-/-- What both modes read in the symbol table. LLD's rules rewrite references to a default version (`f@@V`), so they need a table without versions. -/
+/-- What both modes read in the symbol table. LLD's rules rewrite references to a default version (`f@@V`), so they need a table without versions, or one in which the search finds none. -/
 theorem tables_any (layouts : Layouts σ) {par storage} {nm : Str} {hs scan rows t} {lld : Bool} (machine : hs.ehdr.e_machine.val = 62)
     (fits : ∀ x ∈ hs.sections.val, x.sh_type.val = 2 ∨ x.sh_type.val = 18 → x.sh_size.val ≤ hs.data.val.length)
-    (seen : Seen hs.sections.val hs.sections.val.length scan) (plain : lld = true → t.versioned_globals = false)
+    (seen : Seen hs.sections.val hs.sections.val.length scan)
+    (plain : lld = true → t.versioned_globals = false ∨ Unversioned (σ := σ) nm hs)
     (h : symbol_tables (σ := σ) par storage nm hs scan lld rows = ok (.Ok t)) : SymbolsOf hs.data hs.sections.val scan t := by
   unfold symbol_tables at h
   rcases tested h with ⟨yes,h⟩ | ⟨_,h⟩

@@ -108,9 +108,11 @@ def endsFrames (d : ByteArray) : Nat → Nat → Bool
 
 /-- The name that decides the order within an output section. MinGW compilers
 name the section of a COMDAT group after its function or variable, which says nothing
-about the order. In `.tls` and `.CRT` it still has to come after the start of the table. The end of all call frame information, from `crtend.o`, goes last. -/
+about the order. In `.tls` and `.CRT` it still has to come after the start of the table. The end of all call frame information, from `crtend.o`, goes last.
+GNU ld's script has `.tls$AAA` with `.tls` (`sortKey` puts it first). -/
 def orderName (j : Job) (s : Section) : String :=
   if j.style == .microsoft then s.name
+  else if j.bfd && s.name == ".tls$AAA" then ".tls"
   else if s.name == ".eh_frame" && endsFrames s.data s.data.size 0 then ".eh_frame~"
   else match s.name.splitOn "$" with
     | first::_::_ => if s.flags &&& 0x1000 != 0 && (".eh_frame"::families).contains first && ![".tls",".CRT"].contains first then first else s.name
@@ -123,7 +125,7 @@ private def sortKey (j : Job) (files : Array Loaded) (p : Piece) (s : Section) :
     match files[p.1]! with
     | .object o => o.path
     | .import i => i.path
-  else "")
+  else if j.bfd && s.name == ".tls" then " " else "")
 
 private def before (a b : String × String) : Bool := decide (a.1 < b.1) || a.1 == b.1 && decide (a.2 ≤ b.2)
 

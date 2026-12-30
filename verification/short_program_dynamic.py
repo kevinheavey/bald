@@ -140,7 +140,7 @@ class Links:
     """The library and programs of all linkers. A program runs with the library of the same linker."""
 
     def __init__(self, test, d):
-        self.test, self.d = test, d
+        self.test, self.d, self.answers = test, d, Counter()
         (d / "provider.c").write_text(PROVIDER)
         (d / "provider.map").write_text(SCRIPT)
         (d / "program.c").write_text(PROGRAM)
@@ -157,9 +157,18 @@ class Links:
             words = self.test.words(*words)
             p = run(self.test.main, "--command", path, *words, cwd=self.d, ok=False)
             assert p.returncode == 0, (path, p.stdout, p.stderr)
+            self.agree(path, words)
             return linker, (path, words)
         with ThreadPoolExecutor(4) as pool:
             return dict(pool.map(one, [linker for linker in self.test.linkers if linker in (linkers or self.test.linkers)]))
+
+    def agree(self, path, words):
+        """What the proof about requests assumes of the inputs holds for the file, if the checker of the detailed description finds places in it."""
+        if self.test.agree and words[0] == "ld.bfd":
+            answer = run(self.test.agree, "--file", path, *words, cwd=self.d, ok=False).stdout.strip()
+            # The description has the names of --defsym in a file of their own, and the Lean linker the note of --package-metadata. The proof leaves these out.
+            assert (answer.startswith("otherwise: objects") if any("defsym" in w or "package-metadata" in w for w in words) else answer == "alike") or answer.startswith("unknown"), (path, answer, words)
+            self.answers[answer.split(":")[0]] += 1
 
     def provider(self, *options, directory="lib", flags=()):
         """The library, in a directory for each linker."""
@@ -173,13 +182,13 @@ class Links:
             (place / "libprovider.so").symlink_to("libprovider.so.1")
         return made
 
-    def program(self, name, *options, flags=(), directory="lib"):
+    def program(self, name, *options, flags=(), directory="lib", linkers=None):
         """A program for the library. It returns 7 if all is as it should be."""
         self.compile(f"{name}.o", "program.c", *flags)
         def each(linker):
             place = self.d / f"{directory}-{linker}"
             return [f"-L{place}", "-lprovider", f"-Wl,-rpath,{place}"]
-        made = self.make(name, "gcc", *options, f"{name}.o", each=each)
+        made = self.make(name, "gcc", *options, f"{name}.o", each=each, linkers=linkers)
         for path, _ in made.values():
             for environment in ({}, {"LD_BIND_NOW": "1"}):
                 status = run(path, ok=False, env={**os.environ, **environment}).returncode
@@ -597,6 +606,37 @@ int one(int) __attribute__((ifunc("choose"))); extern int other(int) __attribute
     for more in (["-z", "execstack"], ["--version-script=strange.map"], ["--icf=all"], ["-T", "x"], ["--filter=x"]):
         p = run(test.main, "--command", path, *words, *more, cwd=d, ok=False)
         assert p.returncode, (more, p.stdout)
+    # Options that change the order, what the linker prints, or what no loader reads. The first ones are in the default commands of distributions. LLD doesn't know all of them.
+    quiet = ("--sort-common,--warn-common,--no-warn-execstack,--no-warn-rwx-segments,--print-gc-sections,--print-memory-usage,--no-keep-memory,--cref,--no-relax,--emit-relocs",
+             "--sort-common=descending,--sort-section=alignment,--package-metadata={}")
+    for i, options in enumerate(quiet):
+        links.make(f"quiet{i}", "gcc", "-shared", "lib.o", script, f"-Wl,{options}", linkers={"bfd", "bald"})
+        links.program(f"quiet-program{i}", f"-Wl,{options}", linkers={"bfd", "bald"})
+    replaced_storage(links, d)
+
+
+def replaced_storage(links, d):
+    """COMMON storage and a weak definition of a variable that libraries have too, one with a value and one without, in many orders."""
+    sources = {"main": "extern int v; int main(void) { return v; }", "common": "int v;", "hidden": '__attribute__((visibility("hidden"))) int v;',
+               "weak": "__attribute__((weak)) int v = 7;", "five": "int v = 5;", "zero": "int v = 0;"}
+    for name, text in sources.items():
+        (d / f"{name}.c").write_text(text+"\n")
+        links.compile(f"{name}.o", f"{name}.c", "-fPIC" if name in ("five", "zero") else "-fPIE", "-fcommon")
+    for name in ("five", "zero"):
+        run("gcc", "-shared", f"{name}.o", "-o", f"lib{name}.so", f"-Wl,-soname,lib{name}.so", cwd=d)
+    # What the program returns with --as-needed, and then with --no-as-needed. LLD always keeps the storage, which is its bug #73693.
+    for inputs, status in (("common five", (5, 5)), ("five common", (5, 5)), ("hidden five", (0, 0)), ("common zero", (0, 0)), ("common five weak", (7, 7)), ("common zero weak", (0, 0)),
+                           ("common zero five", (5, 0)), ("common five zero", (5, 5)), ("zero common five", (0, 0)), ("common zero five weak", (7, 7)),
+                           # GNU ld refuses these.
+                           ("weak common five", (5, 5)), ("common zero weak five", (5, 0)),
+                           # Its copy of the first library's variable is another right answer than the storage that Bald and the Lean linker keep.
+                           ("zero five common", (0, 0))):
+        words = [f"lib{name}.so" if name in ("five", "zero") else f"{name}.o" for name in inputs.split()]
+        others = {"bald", "lean"} if inputs in ("weak common five", "common zero weak five", "zero five common") else {"bfd", "bald", "lean"}
+        for option, code in zip(("--as-needed", "--no-as-needed"), status):
+            made = links.make(f"storage{option}-{'-'.join(inputs.split())}", "gcc", f"-Wl,{option}", "main.o", *words, f"-Wl,-rpath,{d}", linkers=others)
+            for path, _ in made.values():
+                assert run(path, ok=False).returncode == code, (path, code)
 
 
 def part_languages(test, d):

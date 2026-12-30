@@ -83,6 +83,16 @@ def MissingMember := [value (missing_member (Array.make 2#usize [1#u32,2#u32]).t
 /-- The last section is a member like the others. -/
 def LastMember := value (missing_member (Array.make 1#usize [2#u32]).to_slice 3#usize)
 
+/-- LLD's rules take a group of one member with the flags 0 and 1. -/
+def GroupFlags : List Bool := [0#u32,1#u32].map fun flags => match value (bald_input_groups.check (toStr "a") 1#usize (4#u64,8#u64) (some flags)) with
+  | some (.Ok _) => true
+  | _ => false
+
+/-- LLD's rules take local, global and weak symbols. -/
+def KnownBinding : List Bool := [0#u8,16#u8,32#u8].map fun info => match value (bald_input_policy.symbol (toStr "a") ⟨0#u32,info,0#u8,1#u16,0#u64,0#u64⟩) with
+  | some (.Ok _) => true
+  | _ => false
+
 def CopiedWords : Option (List Nat) :=
   (value (copy_words (Array.make 8#usize [1#u8,0#u8,0#u8,0#u8,2#u8,1#u8,0#u8,0#u8]).to_slice
     (Array.make 3#usize [7#u32,8#u32,9#u32]).to_slice)).map fun s => s.val.map (·.val)

@@ -25,7 +25,7 @@ theorem not_err {α : Type} {e : anyhow.Error} {b : α} (h : (ok (core.result.Re
 theorem find_ok {α : Type} {r : Result (Option α)} {o : Option α} (h : r = ok o) : find r = o := by
   subst h; simp [find]
 
-private theorem contains (m : alloc.collections.btree.map.BTreeMap Key Std.U32 alloc.alloc.Global) (k : Key) {b : Bool}
+theorem contains (m : alloc.collections.btree.map.BTreeMap Key Std.U32 alloc.alloc.Global) (k : Key) {b : Bool}
     (h : alloc.collections.btree.map.BTreeMap.contains_key core.alloc.AllocatorCloneGlobal (core.borrow.Borrow.Blanket Key)
       (Pair.Insts.CoreCmpOrd core.cmp.OrdUsize core.cmp.OrdUsize) (Pair.Insts.CoreCmpOrd core.cmp.OrdUsize core.cmp.OrdUsize) m k = ok b) :
     (find (global m k)).isSome = b := by
@@ -307,10 +307,10 @@ theorem loaded_ok {k : Std.U8} {t : Key} {u m : Bool} {d : Option Std.Usize} {b 
           obtain ⟨r, hr, h3⟩ := bind_ok_ex h2
           cases r with
           | Err e =>
-            simp only [branch_err, bind_ok] at h3
+            simp only [branch_err, Std.bind_ok] at h3
             exact (residual _ _ h3).elim
           | Ok v =>
-          simp only [branch_ok, bind_ok] at h3
+          simp only [branch_ok, Std.bind_ok] at h3
           obtain ⟨s, hs, h⟩ := bind_ok_ex h3
           clear h2 h3
           have := context_ok _ hr
@@ -364,7 +364,7 @@ theorem loaded_ok {k : Std.U8} {t : Key} {u m : Bool} {d : Option Std.Usize} {b 
 theorem undefined_ok {s : bald_wasm_object.object.Symbol} {b : Bool} (h : bald_wasm_object.object.Symbol.undefined s = ok b) :
     b = decide (s.flags.val &&& 0x10 ≠ 0) := by
   unfold bald_wasm_object.object.Symbol.undefined at h
-  simp only [lift, bind_ok] at h
+  simp only [lift, Std.bind_ok] at h
   rw [← ok_inj h]
   rw [Bool.eq_iff_iff]
   simp [bne_iff_ne, UScalar.eq_equiv, UScalar.val_and]
@@ -372,14 +372,14 @@ theorem undefined_ok {s : bald_wasm_object.object.Symbol} {b : Bool} (h : bald_w
 theorem common_ok {s : bald_wasm_object.object.Symbol} {b : Bool} (h : bald_wasm_object.object.Symbol.common s = ok b) :
     b = decide (s.flags.val &&& 3 = 3) := by
   unfold bald_wasm_object.object.Symbol.common at h
-  simp only [lift, bind_ok] at h
+  simp only [lift, Std.bind_ok] at h
   rw [← ok_inj h]
   simp [UScalar.eq_equiv, UScalar.val_and]
 
 theorem absolute_ok {s : bald_wasm_object.object.Symbol} {b : Bool} (h : bald_wasm_object.object.Symbol.absolute s = ok b) :
     b = decide (s.flags.val &&& 0x200 ≠ 0) := by
   unfold bald_wasm_object.object.Symbol.absolute at h
-  simp only [lift, bind_ok] at h
+  simp only [lift, Std.bind_ok] at h
   rw [← ok_inj h]
   rw [Bool.eq_iff_iff]
   simp [bne_iff_ne, UScalar.eq_equiv, UScalar.val_and]
@@ -445,7 +445,7 @@ theorem storage_ok {t : Key} {a b c : Bool} (h : Patcher.storage p t = ok (a, b,
           simp [resolved, k, u, m, of_decide_eq_true q]
         next q =>
           have q : s.flags.val &&& 0x200 = 0 := by simpa using q
-          simp only [lift, bind_ok] at h
+          simp only [lift, Std.bind_ok] at h
           obtain ⟨x, hx, h⟩ := bind_ok_ex h
           simp at h
           obtain ⟨rfl, rfl, rfl⟩ := h
@@ -459,18 +459,18 @@ theorem place_ok {oi off : Std.Usize} {d : Option Std.Usize} {v : Std.U64} (h : 
   unfold Patcher.place at h
   obtain ⟨r, hr, h1⟩ := bind_ok_ex h
   cases r with
-  | Err e => simp only [branch_err, bind_ok] at h1; exact (residual _ _ h1).elim
+  | Err e => simp only [branch_err, Std.bind_ok] at h1; exact (residual _ _ h1).elim
   | Ok s =>
   cases context_ok _ hr
-  simp only [branch_ok, bind_ok] at h1
+  simp only [branch_ok, Std.bind_ok] at h1
   obtain ⟨x, hx, h2⟩ := bind_ok_ex h1
   obtain ⟨o, ho, h3⟩ := bind_ok_ex h2
   obtain ⟨r, hr, h4⟩ := bind_ok_ex h3
   cases r with
-  | Err e => simp only [branch_err, bind_ok] at h4; exact (residual _ _ h4).elim
+  | Err e => simp only [branch_err, Std.bind_ok] at h4; exact (residual _ _ h4).elim
   | Ok a =>
   cases context_ok _ hr
-  simp only [branch_ok, bind_ok, lift] at h4
+  simp only [branch_ok, Std.bind_ok, lift] at h4
   refine ⟨s, a.val, rfl, ?_, ?_⟩
   · simp [records, find, hx, ho]
   · have sum := context_ok _ h4
@@ -530,7 +530,7 @@ theorem base_ok {oi : Std.Usize} {r : bald_wasm_object.object.Reloc} {d : Option
   next x =>
     have role_ := thread.mpr (of_decide_eq_true x)
     subst role_
-    simp only [lift, bind_ok] at h1
+    simp only [lift, Std.bind_ok] at h1
     cases fine h1
     refine ⟨?_, ?_, ?_⟩
     · simp [Records.base, records]
@@ -560,10 +560,10 @@ theorem base_ok {oi : Std.Usize} {r : bald_wasm_object.object.Reloc} {d : Option
       subst role_
       obtain ⟨q, hq, h4⟩ := bind_ok_ex h3
       cases q with
-      | Err e => simp only [branch_err, bind_ok] at h4; exact (residual _ _ h4).elim
+      | Err e => simp only [branch_err, Std.bind_ok] at h4; exact (residual _ _ h4).elim
       | Ok v =>
       obtain ⟨s, a, rfl, ha, hv⟩ := place_ok (object := object) hq
-      simp only [branch_ok, bind_ok] at h4
+      simp only [branch_ok, Std.bind_ok] at h4
       obtain ⟨vi, hvi, h4⟩ := bind_ok_ex h4
       cases lift_inj hvi
       obtain ⟨z, hz, h5⟩ := bind_ok_ex h4
@@ -620,6 +620,36 @@ theorem range_ok {k : Std.U8} {f role} {wide : Bool} {limit w : Std.U64} {n : St
            omega)
   · cases e
 
+theorem fixed_ok {t : Key} {b : Bool} (h : Patcher.fixed p t = ok b) : b = ((records p object).symbol (row t)).absolute := by
+  unfold Patcher.fixed at h
+  obtain ⟨v, hv, h⟩ := bind_ok_ex h
+  have : v = p.inputs.objects := by simpa [bald_wasm_object.numbering.FinalInputs.impl.objects, eq_comm] using hv
+  subst this
+  obtain ⟨o, ho, h⟩ := bind_ok_ex h
+  obtain ⟨s, hs, h⟩ := bind_ok_ex h
+  rw [symbol_ok (at_ok ho) (at_ok hs)]
+  split at h
+  next k => rw [absolute_ok h]; simp [resolved, show s.kind.val = 1 by simpa [UScalar.eq_equiv] using k]
+  next k => cases ok_inj h; simp [resolved, show s.kind.val ≠ 1 by simpa [UScalar.eq_equiv] using k]
+
+/-- Only variables in segments are `placed`. -/
+theorem absolute_apart (t : Key) (h : ((records p object).symbol (row t)).absolute = true) : ((records p object).symbol (row t)).placed = false := by
+  simp only [records] at h ⊢
+  cases found : symbol? p (row t) with
+  | none => rfl
+  | some x =>
+    simp only [found, Option.map_some, Option.getD_some, resolved, decide_eq_true_eq] at h ⊢
+    exact decide_eq_false fun y => h.2 y.2.2.2
+
+theorem moves_ok {k : Std.U8} {b : Bool} {f role} (known : field? k.val = some (f, role)) (mem : role ∈ [.address, .fromBase, .fromThread, .fromHere])
+    (h : bald_wasm_patch.bald_wasm_reloc_field.module_relative k = ok b) : b = decide (role ≠ .address) := by
+  unfold bald_wasm_patch.bald_wasm_reloc_field.module_relative at h
+  have : b = decide (k.val ∈ [11, 12, 17, 21, 23, 24, 25, 27]) := by types h
+  rw [this]
+  generalize k.val = m at known
+  unfold field? at known
+  split at known <;> cases known <;> first | decide | exact absurd mem (by decide)
+
 /-- Addresses. In custom sections (`debug`) a thread-local variable has one, like any other. -/
 theorem address_any {oi : Std.Usize} {r : bald_wasm_object.object.Reloc} {t : Key} {n w : Std.U64} {d : Option Std.Usize} {f role} {wide debug : Bool}
     (known : field? r.kind.val = some (f, role)) (mem : role ∈ [.address, .fromBase, .fromThread, .fromHere])
@@ -627,6 +657,7 @@ theorem address_any {oi : Std.Usize} {r : bald_wasm_object.object.Reloc} {t : Ke
     let R := records p object
     let s := R.symbol (row t)
     ∃ m, (if s.missing then some (n.val : Int)
+      else if role ≠ .address ∧ R.pic = true ∧ s.absolute = true ∧ debug = false then none
       else if role = .fromThread ∧ R.threads = true ∧ s.placed = true ∧ s.threadLocal = false ∧ debug = false then none
       else (R.base role oi.val (d.map (·.val)) r.offset.val (s.threadLocal && !debug)).bind fun base =>
         if R.inRange f role (n.val+r.addend.val-base) then some (n.val+r.addend.val-base) else none) = some m ∧ Low w m := by
@@ -661,7 +692,27 @@ theorem address_any {oi : Std.Usize} {r : bald_wasm_object.object.Reloc} {t : Ke
     obtain ⟨_, _, h2⟩ := bind_ok_ex h2
     exact (not_err h2).elim
   | false =>
-  rw [ite_eq_right (quiet rfl)]
+  simp only [Bool.false_eq_true, ite_false] at h2
+  obtain ⟨apart, hap, h2⟩ := bind_ok_ex h2
+  have moves : apart = false → ¬(role ≠ .address ∧ R.pic = true ∧ s.absolute = true ∧ debug = false) := by
+    rintro rfl ⟨other, pic, absolute, rfl⟩
+    have away : b = false := hb.trans (absolute_apart t absolute)
+    simp only [away, Bool.false_eq_true, ite_false] at hap
+    obtain ⟨b1, h1, hap⟩ := bind_ok_ex hap
+    cases (pic_ok (object := object) h1).symm.trans pic
+    simp only [ite_true] at hap
+    obtain ⟨b2, h2, hap⟩ := bind_ok_ex hap
+    cases (moves_ok known mem h2).trans (decide_eq_true other)
+    simp only [ite_true] at hap
+    have := (fixed_ok (object := object) hap).trans absolute
+    cases this
+  cases apart with
+  | true =>
+    simp only [ite_true] at h2
+    obtain ⟨_, _, h2⟩ := bind_ok_ex h2
+    exact (not_err h2).elim
+  | false =>
+  rw [ite_eq_right (moves rfl), ite_eq_right (quiet rfl)]
   simp only [Bool.false_eq_true, ite_false] at h2
   obtain ⟨vi, hvi, h2⟩ := bind_ok_ex h2
   cases lift_inj hvi
@@ -673,9 +724,9 @@ theorem address_any {oi : Std.Usize} {r : bald_wasm_object.object.Reloc} {t : Ke
   subst this
   obtain ⟨q, hq, h5⟩ := bind_ok_ex h4
   cases q with
-  | Err e => simp only [branch_err, bind_ok] at h5; exact (residual _ _ h5).elim
+  | Err e => simp only [branch_err, Std.bind_ok] at h5; exact (residual _ _ h5).elim
   | Ok base =>
-  simp only [branch_ok, bind_ok] at h5
+  simp only [branch_ok, Std.bind_ok] at h5
   obtain ⟨number, hn, h6⟩ := bind_ok_ex h5
   obtain ⟨o, ho, h7⟩ := bind_ok_ex h6
   cases context_ok _ h7
@@ -698,6 +749,7 @@ theorem address_ok {oi : Std.Usize} {r : bald_wasm_object.object.Reloc} {t : Key
     let R := records p object
     let s := R.symbol (row t)
     ∃ m, (if s.missing then some (n.val : Int)
+      else if role ≠ .address ∧ R.pic = true ∧ s.absolute = true then none
       else if role = .fromThread ∧ R.threads = true ∧ s.placed = true ∧ s.threadLocal = false then none
       else (R.base role oi.val (d.map (·.val)) r.offset.val s.threadLocal).bind fun base =>
         if R.inRange f role (n.val+r.addend.val-base) then some (n.val+r.addend.val-base) else none) = some m ∧ Low w m := by

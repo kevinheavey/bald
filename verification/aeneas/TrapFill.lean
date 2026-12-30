@@ -8,6 +8,7 @@ open Aeneas Aeneas.Std Result ControlFlow bald_pe_write_image
 open PartialLoop (Gives)
 open LinkBytes (bytes)
 open PeLink.Meaning (Edited)
+open EditedBytes (range_edited)
 namespace TrapFill
 set_option linter.unusedSimpArgs false
 variable {σ : Type} [Foreign σ] [Calls σ]
@@ -18,30 +19,6 @@ abbrev Prepared := bald_pe_write_prepare.Prepared (σ := σ)
 def Code (p : Prepared (σ := σ)) (e : Nat × Nat) : Prop :=
   ∃ id ∈ p.order.val, ∃ s w, p.outsecs.val[UScalar.val (ty := .U32) id]? = some s ∧ s.has_raw = true ∧ s.chars &&& bald_coff_types.IMAGE_SCN_CNT_CODE ≠ 0#u32 ∧
     p.arm64ec = false ∧ (do let n ← bald_pe_write_plan.OutSec.raw_size s; bald_pe_write_plan.aligned_size n p.file_align) = ok (.Ok w) ∧ e = (s.file_off.val,w.val)
-
-/-- Writing into a range of the file changes nothing else. -/
-theorem range_edited {s t u : Slice Std.U8} {r : core.ops.range.Range Std.Usize} {back}
-    (cut : core.slice.index.Slice.index_mut (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) s r = ok (t,back)) (len : u.val.length = t.val.length) :
-    Edited (bytes s.val) (bytes (back u).val) [(r.start.val,r.end.val-r.start.val)] := by
-  rw [Slice.index_mut_SliceIndexRangeUsizeSliceInst] at cut
-  have bounds : r.start.val ≤ r.end.val ∧ r.end.val ≤ s.val.length := by
-    unfold core.slice.index.SliceIndexRangeUsizeSlice.index_mut at cut
-    split at cut
-    · rename_i h; exact ⟨by simpa using h.1,by simpa using h.2⟩
-    · simp at cut
-  obtain ⟨⟨t',back'⟩,run,_,tl,put⟩ := Straight.result (core.slice.index.SliceIndexRangeUsizeSlice.index_mut.step_spec r s bounds.1 bounds.2)
-  have same := cut.symm.trans run
-  simp only [Result.ok.injEq,Prod.mk.injEq] at same
-  obtain ⟨rfl,rfl⟩ := same
-  rw [put]
-  have tl : t.val.length = r.end.val-r.start.val := tl
-  refine EditedBytes.edited (by simp) fun i free => ?_
-  have free := free _ (.head _)
-  dsimp only at free
-  rw [Slice.setSlice!_val]
-  rcases free with lt | ge
-  · rw [List.setSlice!_getElem?_prefix _ _ _ _ lt]
-  · rw [List.setSlice!_getElem?_suffix _ _ _ _ (by have : (Slice.val u).length = u.val.length := rfl; omega)]
 
 theorem range_of {len : Std.Usize} {off : Std.U64} {w : Std.Usize} {field : Str} {r} (run : bald_pe_write_plan.output_range len off w field = ok (.Ok r)) :
     r.start.val = off.val ∧ r.end.val = off.val+w.val := by

@@ -42,12 +42,12 @@ theorem stored_ok (known : Known inst imported pic o r) (words : pic = true → 
     | false => rw [← same, p]
     | true => exact absurd word (words p)
 
-/-- **Offsets of table entries.** In a module with a fixed place, a loader doesn't supply them (`Answers.reaches`). -/
-theorem reaches_ok (known : Known inst imported pic o r) (same : pic = l.options.movable) (tells : Tells inst imported l f o)
-    (names_ : (names r).val = i) (kind : field? r.kind.val = some (format, .slotFromBase)) (still : l.options.movable = false) :
+/-- **Offsets of table entries.** A loader doesn't supply them (`Answers.entry`). -/
+theorem reaches_ok (known : Known inst imported pic o r) (tells : Tells inst imported l f o)
+    (names_ : (names r).val = i) (kind : field? r.kind.val = some (format, .slotFromBase)) :
     ∀ t offset, l.address f i true = .ok (.thing t offset) → t.isLoaderAddress = false := by
   intro t offset h
-  exact tells (names r) true t offset (known.2 ((kinds kind).2 rfl) (same.trans still)) (by rw [names_]; exact h)
+  exact tells (names r) true t offset (known.2 ((kinds kind).2 rfl)) (by rw [names_]; exact h)
 
 #print axioms stored_ok
 #print axioms reaches_ok

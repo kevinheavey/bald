@@ -66,8 +66,8 @@ theorem DynamicEntries.Within.more {d : DynamicEntries} {n m : Nat} (h : d.Withi
 def Names (size : Nat) (x : bald_elf_abi.Dyn) : Prop := x.d_tag.val ∈ [1,14,15,29,0x6ffffefc] → x.d_val.val < size
 
 theorem entry_accepts (host : Host σ) (scans : ∀ s, ∃ n, bald_input_name.nul_len (σ := σ) s = ok n) {d : DynamicEntries} {n : Nat} (within : d.Within n) {nm : Str}
-    {strtab : Slice Std.U8} (room : n + strtab.val.length < Std.Usize.max) {x : bald_elf_abi.Dyn} (names : Names strtab.val.length x) :
-    ∃ d', d.read (σ := σ) nm strtab x false = ok (.Ok (),d') ∧ d'.Within (n + strtab.val.length + 1) := by
+    {strtab : Slice Std.U8} (room : n + strtab.val.length < Std.Usize.max) {x : bald_elf_abi.Dyn} (names : Names strtab.val.length x) (lld : Bool) :
+    ∃ d', d.read (σ := σ) nm strtab x lld = ok (.Ok (),d') ∧ d'.Within (n + strtab.val.length + 1) := by
   have reads (mem : x.d_tag.val ∈ [1,14,15,29,0x6ffffefc]) : ∃ s, bald_elf_string_table.c_str (σ := σ) strtab x.d_val = ok (some s) ∧
       s.val.length ≤ strtab.val.length := by
     obtain ⟨s,run⟩ := spells host scans (names mem)
@@ -82,7 +82,9 @@ theorem entry_accepts (host : Host σ) (scans : ∀ s, ∃ n, bald_input_name.nu
   · rename_i tag
     obtain ⟨s,run,_⟩ := reads (by rw [tag]; decide)
     obtain ⟨w,copy,_⟩ := Straight.result (alloc.slice.Slice.to_vec_spec core.clone.CloneU8 s (fun _ _ => rfl))
-    simp only [run,Std.bind_ok,core.option.Option.ok_or_else,core.result.Result.Insts.CoreOpsTry.branch,Bool.false_eq_true,ite_false,core.slice.Slice.is_empty,copy]
+    simp only [run,Std.bind_ok,core.option.Option.ok_or_else,core.result.Result.Insts.CoreOpsTry.branch,core.slice.Slice.is_empty,copy]
+    split
+    · exact ⟨_,rfl,⟨same_.audit,same_.needed,same_.refs,same_.runpath,same_.rpath⟩⟩
     split
     · exact ⟨_,rfl,same_⟩
     · exact ⟨_,rfl,⟨same_.audit,same_.needed,same_.refs,same_.runpath,same_.rpath⟩⟩
@@ -121,9 +123,9 @@ theorem entry_accepts (host : Host σ) (scans : ∀ s, ∃ n, bald_input_name.nu
 /-- The loop over the entries of the section. `n` counts the elements of the lists before it. -/
 theorem entries_accept (host : Host σ) (scans : ∀ s, ∃ n, bald_input_name.nul_len (σ := σ) s = ok n) {nm : Str} {strtab : Slice Std.U8} {xs : Slice bald_elf_abi.Dyn}
     {d : DynamicEntries} {n : Nat} (within : d.Within n) (small : strtab.val.length < 2^32) (few : xs.val.length ≤ 2^28) (low : n ≤ 2^61) (wide : 2^63 ≤ Std.Usize.max)
-    (names : ∀ x ∈ xs.val.takeWhile (fun x => x.d_tag.val ≠ 0), Names strtab.val.length x) :
-    ∃ d', Library.read_dynamic_loop (σ := σ) ⟨xs,0⟩ d nm false strtab = ok (.Ok (),d') ∧ d'.Within (n + 2^60) := by
-  have looped := loop_gives (body := fun (x : core.slice.iter.Iter bald_elf_abi.Dyn × DynamicEntries) => Library.read_dynamic_loop.body (σ := σ) nm false strtab x.1 x.2)
+    (names : ∀ x ∈ xs.val.takeWhile (fun x => x.d_tag.val ≠ 0), Names strtab.val.length x) (lld : Bool) :
+    ∃ d', Library.read_dynamic_loop (σ := σ) ⟨xs,0⟩ d nm lld strtab = ok (.Ok (),d') ∧ d'.Within (n + 2^60) := by
+  have looped := loop_gives (body := fun (x : core.slice.iter.Iter bald_elf_abi.Dyn × DynamicEntries) => Library.read_dynamic_loop.body (σ := σ) nm lld strtab x.1 x.2)
     (fun x => x.1.slice = xs ∧ x.1.i ≤ xs.val.length ∧ x.2.Within (n + x.1.i * 2^32) ∧
       ∀ y ∈ (xs.val.drop x.1.i).takeWhile (fun x => x.d_tag.val ≠ 0), Names strtab.val.length y)
     (fun x => xs.val.length - x.1.i) (fun u => u.1 = .Ok () ∧ u.2.Within (n + 2^60)) (by
@@ -146,7 +148,7 @@ theorem entries_accept (host : Host σ) (scans : ∀ s, ∃ n, bald_input_name.n
         have inside : i < s.val.length := by
           by_contra far; rw [List.drop_eq_nil_of_le (by omega)] at rest; cases rest
         rw [rest,List.takeWhile_cons,ite_eq_left (by simpa using tag)] at names
-        obtain ⟨e',run,within'⟩ := entry_accepts host scans within (nm := nm) (by omega) (names x List.mem_cons_self)
+        obtain ⟨e',run,within'⟩ := entry_accepts host scans within (nm := nm) (by omega) (names x List.mem_cons_self) lld
         simp only [run,Std.bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
         refine ⟨_,rfl,?_⟩
         dsimp only
@@ -167,7 +169,7 @@ structure Dynamic_ (d : List Std.U8) (hs : List bald_elf_abi.Shdr) (x : bald_elf
     ∀ y ∈ xs.takeWhile (fun x => x.d_tag.val ≠ 0), Names t.sh_size.val y
 
 theorem read_dynamic_accepts (host : Host σ) (scans : ∀ s, ∃ n, bald_input_name.nul_len (σ := σ) s = ok n)
-    (layout : Casts σ bald_elf_abi.Dyn.Insts.BytemuckPodPod 16 DynOf) {l : Library (σ := σ)} (gnu : l.lld = false)
+    (layout : Casts σ bald_elf_abi.Dyn.Insts.BytemuckPodPod 16 DynOf) {l : Library (σ := σ)}
     (at_ : CastsAt σ bald_elf_abi.Dyn.Insts.BytemuckPodPod 16 8 l.data.val) (small : l.data.val.length < 2^32) (wide : 2^63 ≤ Std.Usize.max)
     {x : bald_elf_abi.Shdr} (table : Dynamic_ l.data.val l.sections.val x) {d : DynamicEntries} {n : Nat} (within : d.Within n) (low : n ≤ 2^61) :
     ∃ d', l.read_dynamic (σ := σ) x d = ok (.Ok (),d') ∧ d'.Within (n + 2^60) := by
@@ -190,11 +192,11 @@ theorem read_dynamic_accepts (host : Host σ) (scans : ∀ s, ∃ n, bald_input_
     · rw [h]; omega
     · rw [h] at tlen; rw [h']; simp at tlen ⊢; omega
   obtain ⟨d',run,within'⟩ := entries_accept host scans within (nm := l.name) (strtab := strtab) (xs := xs) slen.2 (by omega) low wide
-    (fun y mem tag => Nat.lt_of_lt_of_le (names xs.val are (by omega) y mem tag) slen.1)
+    (fun y mem tag => Nat.lt_of_lt_of_le (names xs.val are (by omega) y mem tag) slen.1) l.lld
   refine ⟨d',?_,within'⟩
   unfold Library.read_dynamic
   simp only [stride,bne_self_eq_false,Bool.false_eq_true,ite_false,multiple x.sh_size 16#u64 whole,ite_true,quot,lift,Std.bind_ok,cast,
-    core.result.Result.Insts.AnyhowContext.with_context,core.result.Result.Insts.CoreOpsTry.branch,linked,valid,gnu,
+    core.result.Result.Insts.AnyhowContext.with_context,core.result.Result.Insts.CoreOpsTry.branch,linked,valid,
     SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter]
   exact run
 

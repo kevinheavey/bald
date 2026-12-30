@@ -89,14 +89,14 @@ theorem Replay.idle {live : List Object} {queue : List Item} {result : List Obje
     rcases List.mem_append.mp m with m | m
     · exact late f m e List.mem_cons_self first
     · exact least f m
-  | @load live e queue more result least new open_ settled granted then_ _ ih =>
+  | @load live e queue more result least new named open_ settled granted then_ _ ih =>
     intro idle in_
     refine before _ idle rfl in_ fun rest here late _ => ?_
     have first : ∀ f ∈ e :: queue, ¬f.due.Lt e.due := fun f m => by
       rcases List.mem_cons.mp m with eq | m
       · subst eq; exact Due.lt_irrefl _
       · exact least f m
-    refine .order List.perm_middle (.load (fun f m => ?_) new open_ settled granted then_ ?_)
+    refine .order List.perm_middle (.load (fun f m => ?_) new named open_ settled granted then_ ?_)
     · rcases List.mem_append.mp m with m | m
       · exact late f m e List.mem_cons_self first
       · exact least f m

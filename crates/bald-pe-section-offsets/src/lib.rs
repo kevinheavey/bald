@@ -19,9 +19,11 @@ pub struct Needs {
     pub reserved: u64,
 }
 
-/// Give the contribution with `needs` room in `os` from `start` on.
+/// Give the contribution with `needs` room in `os` from `start` on, and `os`
+/// at least its alignment.
 fn give_room(os: &mut OutSec, start: u64, align: u64, needs: &Needs) -> u64 {
     let off = align_up(start + u64::from(needs.padding), align);
+    os.align = os.align.max(align);
     os.has_raw |= needs.raw;
     // Early merges cap the initialized range before chunks have offsets.
     // Advance that cap for file-backed chunks; trailing BSS stays virtual.
@@ -85,7 +87,6 @@ pub fn offsets_in_turn(
         if needs.group != 0 && begun & needs.group == 0 {
             begun |= needs.group;
             align = align.max(word);
-            os.align = os.align.max(align);
         }
         offsets.push(give_room(os, from, align, needs));
     }
@@ -100,7 +101,7 @@ fn fill(par: &bald_par::Par, os: &mut OutSec, needs: &[Needs], offsets: &mut [u6
             *offset = give_room(os, os.size, 1 << needs.align, needs);
         }
     } else {
-        (os.size, os.has_raw) = lay_out(par, needs, offsets, (os.size, os.has_raw));
+        (os.size, os.has_raw, os.align) = lay_out(par, needs, offsets, (os.size, os.has_raw, os.align));
     }
 }
 
@@ -121,11 +122,16 @@ fn strictest(needs: &[Needs]) -> usize {
     0
 }
 
-/// `give_room` to each of `needs`, by every worker: the end of the last, and
-/// whether any has file data. From a run's first contribution with its
-/// largest alignment on, how far apart its offsets are does not depend on
-/// what comes before the run.
-fn lay_out(par: &bald_par::Par, needs: &[Needs], offsets: &mut [u64], (mut end, raw): (u64, bool)) -> (u64, bool) {
+/// `give_room` to each of `needs`, by every worker: the end of the last,
+/// whether any has file data, and the largest alignment. From a run's first
+/// contribution with its largest alignment on, how far apart its offsets are
+/// does not depend on what comes before the run.
+fn lay_out(
+    par: &bald_par::Par,
+    needs: &[Needs],
+    offsets: &mut [u64],
+    (mut end, raw, mut align): (u64, bool, u64),
+) -> (u64, bool, u64) {
     let next = |end: u64, needs: &Needs| align_up(end + u64::from(needs.padding), 1 << needs.align);
     // Where that one is, and how far after its offset the run ends.
     let runs: Vec<(usize, u64, bool)> = (par.chunks(needs, RUN))
@@ -140,6 +146,7 @@ fn lay_out(par: &bald_par::Par, needs: &[Needs], offsets: &mut [u64], (mut end, 
         starts.push(end);
         end = run[..first].iter().fold(end, |end, needs| next(end, needs) + needs.reserved);
         end = next(end, &run[first]) + length;
+        align = align.max(1 << run[first].align);
     }
     par.chunks_mut(offsets, RUN).zip(par.chunks(needs, RUN)).zip(starts).for_each(|((offsets, run), mut end)| {
         for (needs, offset) in run.iter().zip(offsets) {
@@ -147,7 +154,7 @@ fn lay_out(par: &bald_par::Par, needs: &[Needs], offsets: &mut [u64], (mut end, 
             end = *offset + needs.reserved;
         }
     });
-    (end, raw || runs.iter().any(|run| run.2))
+    (end, raw || runs.iter().any(|run| run.2), align)
 }
 
 #[cfg(test)]
@@ -178,8 +185,8 @@ mod tests {
             expected.push(offset);
         }
         let mut offsets = vec![0; needs.len()];
-        let laid_out = bald_test_support_par::par(|par| lay_out(par, &needs, &mut offsets, (12_345, false)));
-        assert_eq!(laid_out, (end, true));
+        let laid_out = bald_test_support_par::par(|par| lay_out(par, &needs, &mut offsets, (12_345, false, 16)));
+        assert_eq!(laid_out, (end, true, 1 << 12));
         assert!(offsets == expected);
     }
 }

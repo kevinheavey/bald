@@ -14,11 +14,20 @@ def Wants (l : Lookup) (i : Nat) (y : Sym) : Prop :=
   l.first_global.val ≤ i ∧ ¬ (l.sparc = true ∧ y.st_info &&& 15#u8 = 13#u8) ∧ y.st_info.val / 16 ≠ 0 ∧
     y.st_other &&& 3#u8 ≠ 1#u8 ∧ y.st_other &&& 3#u8 ≠ 2#u8 ∧ y.st_shndx = 0#u16 ∧ spelled l.strtab.val y.st_name.val ≠ []
 
+/-- The name of the version that an index of a request stands for. Before the end of the list, LLD's rules take an index without a version for an empty name. -/
+def meant (lld : Bool) (names : List (Option NeededVersion)) (i : Nat) : Option (List Std.U8) :=
+  ((held names i).map (·.«name».val)).or (if lld = true ∧ i < names.length then some [] else none)
+
+theorem meant_held {lld : Bool} {names : List (Option NeededVersion)} {i : Nat} {v} (h : held names i = some v) : meant lld names i = some v.«name».val := by
+  rw [meant,h]; rfl
+
+theorem meant_gnu (names : List (Option NeededVersion)) (i : Nat) : meant false names i = (held names i).map (·.«name».val) := by simp [meant]
+
 open Classical in
 /-- What it asks for: its name, with the version that `names` has for its index. -/
-noncomputable def asksOf (l : Lookup) (names : List (Option NeededVersion)) (i : Nat) (y : Sym) : List (List Std.U8 × DsoRefKind) :=
+noncomputable def asksOf (lld : Bool) (l : Lookup) (names : List (Option NeededVersion)) (i : Nat) (y : Sym) : List (List Std.U8 × DsoRefKind) :=
   if Wants l i y then
-    [(spelled l.strtab.val y.st_name.val ++ (if 1 < versionOf l i then (held names (versionOf l i)).elim [] (fun v => 64#u8 :: v.«name».val) else []),
+    [(spelled l.strtab.val y.st_name.val ++ (if 1 < versionOf l i then (meant lld names (versionOf l i)).elim [] (fun v => 64#u8 :: v) else []),
       if y.st_info.val / 16 = 2 then .Weak else .Strong)]
   else []
 
@@ -84,22 +93,18 @@ theorem need_ok {names : Slice (Option NeededVersion)} {index : Std.U16} {n : St
     (a : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Option NeededVersion)) names n = ok o4)
     (b : core.option.Option.copied (core.option.Option.Insts.CoreMarkerCopy NeededVersion.Insts.CoreMarkerCopy) o4 = ok o5)
     (c : core.option.OptionOption.flatten o5 = ok need)
-    (d : core.option.Option.or_else Dynsyms.symbol.closure_3.Insts.CoreOpsFunctionFnOnceTupleOptionNeededVersion need false = ok o6)
+    {lld gap : Bool} (test : (if lld = true then do
+        let i4 := Slice.len names
+        let i5 ← lift (core.convert.num.FromUsizeU16.from index)
+        ok (decide (i4 > i5)) else ok false) = ok gap)
+    (d : core.option.Option.or_else Dynsyms.symbol.closure_3.Insts.CoreOpsFunctionFnOnceTupleOptionNeededVersion need gap = ok o6)
     (give : core.option.Option.ok_or_else f o6 e = ok r1)
-    (go : core.result.Result.Insts.CoreOpsTry.branch r1 = ok (.Continue nv)) : held names.val index.val = some nv := by
+    (go : core.result.Result.Insts.CoreOpsTry.branch r1 = ok (.Continue nv)) : meant lld names.val index.val = some nv.«name».val := by
   obtain ⟨_,rfl,same_⟩ | ⟨_,_,no⟩ := branched.mp go
   case inr => cases no
   cases same_
   have is := supplied_else give
   subst is
-  have isNeed : need = some nv := by
-    cases need with
-    | some x => cases same d; rfl
-    | none =>
-      have : core.option.Option.or_else Dynsyms.symbol.closure_3.Insts.CoreOpsFunctionFnOnceTupleOptionNeededVersion none false = ok none := by
-        simp [core.option.Option.or_else,Dynsyms.symbol.closure_3.Insts.CoreOpsFunctionFnOnceTupleOptionNeededVersion.call_once,
-          core.bool.Bool.then]
-      cases same (this.symm.trans d)
   rw [get_index] at a
   have w : n.val = index.val := by
     rw [← same wide]
@@ -107,22 +112,51 @@ theorem need_ok {names : Slice (Option NeededVersion)} {index : Std.U16} {n : St
     rw [BitVec.toNat_setWidth]
     refine Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le index.bv.isLt (Nat.pow_le_pow_right (by decide) ?_))
     rcases System.Platform.numBits_eq with h | h <;> rw [show UScalarTy.Usize.numBits = System.Platform.numBits from rfl,h] <;> decide
-  rw [← isNeed,← same c,held,← w,same a]
-  cases o4 with
-  | none => simp [core.option.Option.copied] at b; subst b; rfl
-  | some x => simp [core.option.Option.copied] at b; subst b; rfl
+  have isHeld : need = held names.val index.val := by
+    rw [← same c,held,← w,same a]
+    cases o4 with
+    | none => simp [core.option.Option.copied] at b; subst b; rfl
+    | some x => simp [core.option.Option.copied] at b; subst b; rfl
+  cases need with
+  | some x => cases same d; exact meant_held isHeld.symm
+  | none =>
+    have isGap : gap = true := by
+      cases gap with
+      | true => rfl
+      | false =>
+        have : core.option.Option.or_else Dynsyms.symbol.closure_3.Insts.CoreOpsFunctionFnOnceTupleOptionNeededVersion none false = ok none := by
+          simp [core.option.Option.or_else,Dynsyms.symbol.closure_3.Insts.CoreOpsFunctionFnOnceTupleOptionNeededVersion.call_once,
+            core.bool.Bool.then]
+        cases same (this.symm.trans d)
+    subst isGap
+    have empty_ : nv.«name».val = [] := by
+      simp [core.option.Option.or_else,Dynsyms.symbol.closure_3.Insts.CoreOpsFunctionFnOnceTupleOptionNeededVersion.call_once,
+        core.bool.Bool.then,P.Insts.CoreOpsFunctionFnOnceTupleNeededVersion.call_once,NeededVersion.Insts.CoreDefaultDefault.default] at d
+      peel d with value made
+      peel made with s empty
+      cases same made
+      cases same d
+      show s.val = []
+      rw [← same empty]; rfl
+    rcases tested test with ⟨yes,test⟩ | ⟨_,test⟩
+    · peel test with i5 wide'
+      cases same (wide.symm.trans wide')
+      have few : (Slice.len names).val > n.val := by simpa using same test
+      have few : index.val < names.val.length := by rw [← w]; simpa using few
+      rw [meant,← isHeld,ite_eq_left ⟨yes,few⟩,empty_]; rfl
+    · cases same test
 
 theorem refs_ok (host : Host σ) (joins : Joins σ) {d : Dynsyms (σ := σ)} {l : Lookup} (tables : Matches d l)
-    (gnu : d.library.lld = false) {names}
+    {names}
     (reads : ∀ v, parse_verneed (σ := σ) d.library.data d.library.sections = ok v → v = names) {i : Std.Usize} {y : Sym}
     {part part' : DynsymPart} (run : d.symbol i y part = ok (.Ok (),part')) (cached : part.verneed_names = none ∨ part.verneed_names = some names) :
-    Refs names (asksOf l names.val i.val y) part part' ∧
-      (Wants l i.val y → 1 < versionOf l i.val → held names.val (versionOf l i.val) ≠ none) := by
+    Refs names (asksOf d.library.lld l names.val i.val y) part part' ∧
+      (Wants l i.val y → 1 < versionOf l i.val → meant d.library.lld names.val (versionOf l i.val) ≠ none) := by
   have skip_ (no : ¬ Wants l i.val y) (p : DynsymPart) (c : p.verneed_names = part.verneed_names) (r : p.refs = part.refs) :
-      Refs names (asksOf l names.val i.val y) part p ∧ (Wants l i.val y → 1 < versionOf l i.val → held names.val (versionOf l i.val) ≠ none) :=
+      Refs names (asksOf d.library.lld l names.val i.val y) part p ∧ (Wants l i.val y → 1 < versionOf l i.val → meant d.library.lld names.val (versionOf l i.val) ≠ none) :=
     ⟨⟨by rw [c]; exact cached,by simp [asksOf,no,r]⟩,fun h => absurd h no⟩
   unfold Dynsyms.symbol at run
-  simp only [again,gnu,Bool.false_eq_true,ite_false] at run
+  simp only [again] at run
   peel run with reservation kind
   have reserved : reservation = true ↔ l.sparc = true ∧ y.st_info &&& 15#u8 = 13#u8 := by
     rw [tables.sparc]
@@ -144,7 +178,9 @@ theorem refs_ok (host : Host σ) (joins : Joins σ) {d : Dynsyms (σ := σ)} {l 
   obtain ⟨b',bound,isB⟩ := binding_exact y
   obtain rfl := same (bound.symm.trans binding)
   rcases tested run with ⟨local_,run⟩ | ⟨global,run⟩
-  · cases same run
+  · rcases tested run with ⟨_,run⟩ | ⟨_,run⟩
+    · reject run
+    cases same run
     exact skip_ (fun w => w.2.2.1 (by rw [← isB,local_,bald_elf_types.STB_LOCAL]; rfl)) _ rfl rfl
   peel run with vis see
   cases same see
@@ -244,8 +280,7 @@ theorem refs_ok (host : Host σ) (joins : Joins σ) {d : Dynsyms (σ := σ)} {l 
       peel run with ns some_
       simp only [core.option.Option.unwrap_or_default] at some_
       cases same some_
-      peel run with gap no_gap
-      cases same no_gap
+      peel run with gap test
       peel run with n wide
       peel run with o4 a
       peel run with o5 b
@@ -262,7 +297,7 @@ theorem refs_ok (host : Host σ) (joins : Joins σ) {d : Dynsyms (σ := σ)} {l 
         cases same run
         exact (residual back).elim
       | Continue nv =>
-        have holds := need_ok wide a b c e give go
+        have holds := need_ok wide a b c test e give go
         rw [isIndex,deref_val] at holds
         peel run with i5 bind_
         peel run with undefs x1
@@ -300,32 +335,40 @@ theorem refs_ok (host : Host σ) (joins : Joins σ) {d : Dynsyms (σ := σ)} {l 
     peel run with hide hide_
     peel run with mask mask_
     peel run with vndx strip
-    rcases tested run with ⟨big,run⟩ | ⟨little,run⟩
-    · peel run with i7 wide
-      peel run with o2 a
-      peel run with o3 b
-      peel run with o4 c
-      peel run with r1 give
-      peel run with cf1 go
-      cases cf1 with
-      | Break e =>
-        obtain ⟨_,_,no⟩ | ⟨_,rfl,no⟩ := branched.mp go
-        · cases no
-        cases no
-        peel run with r2 back
-        cases same run
-        exact (residual back).elim
-      | Continue v =>
-        peel run with held x1
+    rcases tested run with ⟨_,run⟩ | ⟨_,run⟩
+    on_goal 1 => rcases tested run with ⟨_,run⟩ | ⟨_,run⟩
+    on_goal 1 => rcases tested run with ⟨_,run⟩ | ⟨_,run⟩
+    on_goal 1 =>
+      -- LLD refuses a definition with version index 0.
+      iterate 7 (replace run := bind_ok.mp run; obtain ⟨_,_,run⟩ := run)
+      cases same run
+    all_goals
+      rcases tested run with ⟨big,run⟩ | ⟨little,run⟩
+      · peel run with i7 wide
+        peel run with o2 a
+        peel run with o3 b
+        peel run with o4 c
+        peel run with r1 give
+        peel run with cf1 go
+        cases cf1 with
+        | Break e =>
+          obtain ⟨_,_,no⟩ | ⟨_,rfl,no⟩ := branched.mp go
+          · cases no
+          cases no
+          peel run with r2 back
+          cases same run
+          exact (residual back).elim
+        | Continue v =>
+          peel run with held x1
+          peel run with klb push
+          peel run with b5 x2
+          cases same run
+          exact skip_ no _ rfl rfl
+      · peel run with held x1
         peel run with klb push
         peel run with b5 x2
         cases same run
         exact skip_ no _ rfl rfl
-    · peel run with held x1
-      peel run with klb push
-      peel run with b5 x2
-      cases same run
-      exact skip_ no _ rfl rfl
 
 open Classical in
 /-- The versions that a library needs, if they can be read. -/
@@ -338,25 +381,25 @@ theorem needsOf_ok {l : Library (σ := σ)} {v} (h : parse_verneed (σ := σ) l.
   exact same (h.symm.trans some_.choose_spec)
 
 /-- What the symbol at an index asks for. -/
-noncomputable def asksAt (l : Lookup) (names : List (Option NeededVersion)) (i : Nat) : List (List Std.U8 × DsoRefKind) :=
-  (l.syms.val[i]?).elim [] (asksOf l names i)
+noncomputable def asksAt (lld : Bool) (l : Lookup) (names : List (Option NeededVersion)) (i : Nat) : List (List Std.U8 × DsoRefKind) :=
+  (l.syms.val[i]?).elim [] (asksOf lld l names i)
 
 /-- These symbols ask for these names, and the library says which version each index means. -/
-structure Asked (l : Lookup) (names : List (Option NeededVersion)) (is : List Nat) (refs : List (List Std.U8 × DsoRefKind)) : Prop where
-  refs : refs = is.flatMap (asksAt l names)
-  known : ∀ i ∈ is, ∀ y, l.syms.val[i]? = some y → Wants l i y → 1 < versionOf l i → held names (versionOf l i) ≠ none
+structure Asked (lld : Bool) (l : Lookup) (names : List (Option NeededVersion)) (is : List Nat) (refs : List (List Std.U8 × DsoRefKind)) : Prop where
+  refs : refs = is.flatMap (asksAt lld l names)
+  known : ∀ i ∈ is, ∀ y, l.syms.val[i]? = some y → Wants l i y → 1 < versionOf l i → meant lld names (versionOf l i) ≠ none
 
-theorem Asked.append {l : Lookup} {names is js xs ys} (a : Asked l names is xs) (b : Asked l names js ys) : Asked l names (is ++ js) (xs ++ ys) :=
+theorem Asked.append {lld} {l : Lookup} {names is js xs ys} (a : Asked lld l names is xs) (b : Asked lld l names js ys) : Asked lld l names (is ++ js) (xs ++ ys) :=
   ⟨by rw [List.flatMap_append,a.refs,b.refs],fun i mem => (List.mem_append.mp mem).elim (a.known i) (b.known i)⟩
 
-theorem Asked.none (l : Lookup) (names) : Asked l names [] [] := ⟨rfl,fun _ h => by cases h⟩
+theorem Asked.none (lld) (l : Lookup) (names) : Asked lld l names [] [] := ⟨rfl,fun _ h => by cases h⟩
 
 /-- A symbol asks for this, and not an entry of the dynamic section, which asks for a whole library. -/
 def bySymbol (r : List Std.U8 × DsoRefKind) : Bool := match r.2 with
   | .Needed => false
   | _ => true
 
-theorem Asked.symbols {l : Lookup} {names is xs} (a : Asked l names is xs) : xs.filter bySymbol = xs := by
+theorem Asked.symbols {lld} {l : Lookup} {names is xs} (a : Asked lld l names is xs) : xs.filter bySymbol = xs := by
   rw [List.filter_eq_self,a.refs]
   intro r mem
   obtain ⟨i,_,mem⟩ := List.mem_flatMap.mp mem

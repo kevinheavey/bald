@@ -4,6 +4,97 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Remember where each new group name first appeared (2026-12-30)
+
+While following references through a GNU archive group, each shard
+gets its names in file and symbol order. Give it a separate flag for
+each occurrence, next to the original batch. The shard marks the
+first occurrence of each new name. Reading those flags in order
+preserves the original lookup hashes, even when several occurrences
+have the same name. This saves sorting and copying the new rows.
+Small batches and single-worker links can follow each new name
+directly as they read the references.
+
+In a Linux x86-64 run with six workers, linking 128 archive members
+with 2,048 distinct references each took 88.8 ms at the median,
+down from 94.4 ms. With section collection it took 88.4 ms, down
+from 94.5 ms. Repeating the same 2,048 names per member saved little
+sorting and took up to 0.7% more user instructions at that size.
+
+## GDB name grouping in large batches (2026-12-30)
+
+When grouping names for `--gdb-index`, Bald split the batches into
+256 tables using the top byte of the hash. On 64-bit hosts this left
+every name in a table with the same seven-bit hashbrown tag. Select
+the table from the middle of the hash instead. Keep the low bits for
+the bucket, the top seven for the tag and the full spelling for the
+final comparison. The table number stays private to this operation.
+
+With GCC debug objects containing 2,048 distinct types per unit, a
+fresh GNU link of 128 units used 10.1% fewer user instructions on
+Linux x86-64. Over 102 pairs with one worker, elapsed time fell 4.3%.
+Reversing the units gave a 4.5% saving. There was no clear elapsed
+change with six workers or when the units shared the same names.
+Debug builds of cargo-machete and resvg with the option used 1.1%
+fewer instructions in GNU mode.
+
+## Keep the lookup tag intact for archive groups (2026-12-30)
+
+The GNU group tracker split names across 64 tables using six bits
+that hashbrown also uses in its seven-bit control byte on 64-bit
+hosts. Within one table only one tag bit could vary. Pick the table
+from the middle of the hash so the low bits still choose a bucket
+and all seven high bits can reject unrelated names. The numbers in
+these tables are private to the tracker. Input order and full name
+comparisons still decide which names are new.
+
+On Linux x86-64, user instructions for a fresh one-worker GNU link
+fell by 1.8% for a release build of cargo-nextest and 1.2% for debug
+builds of cargo-machete and resvg. For a group with 65,536 references,
+the reduction was 6.2% with the defining archive first and 7.3% with
+it last. Linking the same objects without the group changed by less
+than 0.2%.
+
+## Filter unused exports when copying DT_NEEDED entries (2026-12-30)
+
+Before following a parent's dependencies under
+`--copy-dt-needed-entries`, GNU linking checks which parents
+survived `--as-needed`. Building a second table of every exported
+name can cost more than selecting the archive members.
+
+The input list for this check is fixed. For large, sparsely queried
+libraries, give the existing group scan the original roots and its
+own name filter. Its estimate counts symbols in objects and dormant
+members too. Counting just library references made links with large
+unused archives slower. The filter includes all potential queries
+and keeps the full table when it cannot bound them. Drop this scan
+before adding dependencies that can bring new references.
+
+On Linux x86-64, a generated parent with 131,072 unused exports
+took 36% fewer user instructions whether kept or dropped. Median time
+with the parent kept fell from 16.4 to 9.6 ms on one worker. With it
+dropped, six workers took 7.1 ms, down from 15.0 ms. Across nine
+applications with copying enabled, instruction savings reached 4.6%
+for Tesseract. Twelve links without copying stayed within 0.2%.
+These local measurements used fresh release links with no fork or
+link cache, 44 timing rounds and three or four instruction samples.
+
+## Borrow the directory lists for indirect libraries (2026-12-30)
+
+Searching for a DT_NEEDED entry may visit the same directories twice.
+Keep the lists separate from the mutable probes so each pass can borrow
+them. Reuse a path buffer and leave known results in place. Only a
+deferred library needs to come out of the table on the second pass.
+
+The queue visits all of a parent's entries together. Join its runpath
+once. When --as-needed can discard a parent, share results only across
+parents with both the same origin directory and the same runpath.
+
+In fresh GNU links on Linux x86-64, whole-link user instructions fell by
+4.0% for FFmpeg, 4.2% for ffprobe, 3.7% for an OpenCV video capture
+program and 3.5% for Surf. Git and the LLD controls changed by less
+than 0.1%.
+
 ## Reserve a prefix while section GC is still counting (2026-12-30)
 
 On Linux a zero preparation limit already keeps the workers from

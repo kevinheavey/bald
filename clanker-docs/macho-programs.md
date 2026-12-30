@@ -15,7 +15,7 @@ The programs cover fixup formats, archives, dylibs that pass on other dylibs,
 single symbols passed on from another library, aliases, resolvers,
 weak symbols, unusual instructions, ranges that end where another constant starts, constructors, thread-locals, export lists, bundles, calls
 across more than 128 MB, C++ exceptions within and between images and through frames that only
-DWARF records describe, selector stubs, Objective-C classes and categories, and Rust and Swift programs,
+DWARF records describe, also behind a length of zero in `__eh_frame`, selector stubs, Objective-C classes and categories, and Rust and Swift programs,
 dylibs and static libraries. Two links must fail.
 
 A program's `without` names linkers that cannot link it. LLD ignores `-reexported_symbols_list` and
@@ -23,6 +23,8 @@ A program's `without` names linkers that cannot link it. LLD ignores `-reexporte
 `c-reexport-patterns` is for Bald and the Lean linker. So is `c-labels-inside`, where the others
 [lose a string](macho-link-relocations.md#offsets-into-strings). Neither LLD nor Bald supports
 `.symbol_resolver`, so only Apple's linker and the Lean one link `c-resolver`.
+`cxx-frame-gap` has a length of zero between the records of `__eh_frame`. LLD drops the records behind it, and Apple's
+linker refuses the object for arm64 ("empty CIE") and fails an assertion for x86-64. Bald's programs run right on a Mac.
 
 ## Linux and Mac
 

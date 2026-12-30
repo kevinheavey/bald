@@ -88,16 +88,16 @@ theorem record_referring (k : Checked c) {i : Nat} (li : i < c.program.atoms.siz
 theorem frames_loaded (src : Sources x c common) (flat : c.flat = true) {q : Nat × Nat} (h1 : q.1 < x.size) (h2 : q.2 < x[q.1]!.sections.size) (frames : (x.at_ q).frames = true) :
     (x.at_ q).loaded = true := by
   have inside : q.1 < c.link.source.files.size := Nat.lt_of_lt_of_le h1 src.small
-  have count := (src.objects q.1 h1).sections.1
+  have count := (src.parted q.1 h1).sections.1
   have mine := (Bool.and_eq_true_iff.mp (Array.all_eq_true_iff_forall_mem.mp (Array.all_eq_true_iff_forall_mem.mp flat c.link.source.files[q.1]! (by rw [getElem!_pos _ q.1 inside]; exact Array.getElem_mem inside))
     (origin_ c q) (by show c.link.source.files[q.1]!.sections[q.2]! ∈ _; rw [getElem!_pos c.link.source.files[q.1]!.sections q.2 (by omega)]; exact Array.getElem_mem (by omega)))).1
-  rw [← named_frames src h1 h2,frames,Bool.not_true,Bool.or_false,(src.at_ h1 h2).loaded] at mine
+  rw [← named_frames src.toParts h1 h2,frames,Bool.not_true,Bool.or_false,(src.at_ h1 h2).loaded] at mine
   exact mine
 
 /-- Everything that an unwinder needs about the records of the inputs. -/
 theorem covered (src : Sources x c common) (def_ : Defined x c common) (k : Checked c) (still : ∀ q, (x.at_ q).frames = true → ∀ n, changed q.1 q.2 n = none) :
     Covered x (layoutOf x c common changed) c := by
-  have ad := addressed (changed := changed) src k.flat k.complete k.listed k.entries k.bounds
+  have ad := addressed (changed := changed) src.toParts k.flat k.complete k.listed k.entries k.bounds
   intro q h1 h2 h4 f mf code size covers some_
   have frames : (x.at_ q).frames = true := by
     unfold Section.records at mf
@@ -105,7 +105,7 @@ theorem covered (src : Sources x c common) (def_ : Defined x c common) (k : Chec
     · assumption
     · cases mf
   have h3 := frames_loaded src k.flat h1 h2 frames
-  obtain ⟨i,li,rfl,named,rs,read,described,ti,plain,w⟩ := laid (changed := changed) src k.once k.tidy k.complete k.listed k.marked h1 h2 h3 h4 frames (still q frames)
+  obtain ⟨i,li,rfl,named,rs,read,described,ti,plain,w⟩ := laid (changed := changed) src.toParts k.once k.tidy k.complete k.listed k.marked h1 h2 h3 h4 frames (still q frames)
   refine ⟨mem_kept.mpr ⟨h1,h2,h3,h4,.inr (.inr frames)⟩,i,li,rfl,named,rs,read,w,?_⟩
   obtain ⟨r,mr,matches_⟩ := w.alike.back f mf
   refine ⟨r,mr,matches_,fun header _ cie => ?_⟩
@@ -116,7 +116,7 @@ theorem covered (src : Sources x c common) (def_ : Defined x c common) (k : Chec
   refine covers_for ad rfl kd like ti ?_ ?_ mr cie (described r mr) matches_ covers
   · intro q mq own flat other
     obtain ⟨h1,h2,h3,_,why⟩ := mem_kept.mp mq
-    rw [src.merges h1 h2 h3,flat,named_frames src h1 h2,other] at why
+    rw [src.merges h1 h2 h3,flat,named_frames src.toParts h1 h2,other] at why
     exact Option.isSome_iff_exists.mp (why.resolve_right (by simp))
   · intro r mr
     have ok := record_referring k li named (fun r mr => by rw [plain] at mr; exact (ti.codes r mr).1) (r := r) (by rw [plain]; exact mr)
@@ -166,7 +166,7 @@ theorem has_target (src : Sources x c common) (def_ : Defined x c common) (k : C
   have use := usable_of src def_ k.titled hf ok
   obtain ⟨t',kind',refers',meets,sort_⟩ := def_.refer _ _ use
   obtain ⟨rfl,rfl⟩ := refers_one refers refers'
-  refine has_of src def_ k fit same meets sort_ ok.alloc ?_ ?_ targets
+  refine has_of src.toParts def_ k fit same meets sort_ ok.alloc ?_ ?_ targets
   all_goals rintro n weak rfl
   all_goals obtain ⟨hi,ne,_,_,is,_⟩ := refers_open src hf refers
   · refine ok.dynamic.imp (fun e => ?_) id
@@ -304,10 +304,10 @@ theorem program (src : Sources x c common) (def_ : Defined x c common) (k : Chec
     ∃ l : Layout, l.choices = listOf c ∧ ∀ β, Fit c β → Program x (running c β) (l.shift β) req := by
   obtain ⟨changed,replaced⟩ := replaces_all src def_ k
   have still : ∀ q, (x.at_ q).frames = true → ∀ n, changed q.1 q.2 n = none := fun q => (replaced q).2
-  have same := same_of src k ask.members
-  have ad := addressed (changed := changed) src k.flat k.complete k.listed k.entries k.bounds
-  have pl := places (changed := changed) src k.complete k.listed k.sections k.stems
-  have plain := fun q mq => plain_of (q := q) src k mq
+  have same := same_of src.toParts k ask.members
+  have ad := addressed (changed := changed) src.toParts k.flat k.complete k.listed k.entries k.bounds
+  have pl := places (changed := changed) src.toParts k.complete k.listed k.sections k.stems
+  have plain := fun q mq => plain_of (q := q) src.toParts k mq
   have writes : ∀ q ∈ (layoutOf x c common changed).kept, (x.at_ q).writes = true → (x.at_ q).merges = false ∧ (x.at_ q).frames = false := fun q mq yes => plain q mq (.inl yes)
   have alone := fun s ok => pl.foreign writes s ok
   have split : ∀ g ∈ loads c.bytes, g.size ≠ 0 → g.flags &&& 3 ≠ 3 := by
@@ -323,18 +323,18 @@ theorem program (src : Sources x c common) (def_ : Defined x c common) (k : Chec
     · exact absurd e some_
     · exact e.1
   -- The three kinds of sections.
-  have piece := fun q (mq : q ∈ keptIn x c) merges frames => whole_at (common := common) (changed := changed) src k.complete k.listed k.sections k.stems mq merges frames
+  have piece := fun q (mq : q ∈ keptIn x c) merges frames => whole_at (common := common) (changed := changed) src.toParts k.complete k.listed k.sections k.stems mq merges frames
   have part : ∀ q ∈ keptIn x c, (x.at_ q).merges = true → Parted x[q.1]! q.2 (origin_ c q) := fun q mq merges =>
     let ⟨h1,h2,h3,_,_⟩ := mem_kept.mp mq
-    src.parts k.flat h1 h2 h3 merges
+    src.constants k.flat h1 h2 h3 merges
   have record := fun q (mq : q ∈ keptIn x c) frames =>
     let ⟨h1,h2,h3,h4,_⟩ := mem_kept.mp mq
-    laid (changed := changed) src k.once k.tidy k.complete k.listed k.marked h1 h2 h3 h4 frames (still q frames)
+    laid (changed := changed) src.toParts k.once k.tidy k.complete k.listed k.marked h1 h2 h3 h4 frames (still q frames)
   have entries := fun q merges => entries_at (x := x) (c := c) (common := common) (changed := changed) (q := q) merges
   refine ⟨layoutOf x c common changed,rfl,fun β fit => ?_⟩
   have h := k.alone β fit
   have store := pl.storage h k.sections split
-  have round := rounds (changed := changed) src k fit
+  have round := rounds (changed := changed) src.toParts k fit
   have fits := movable_fits h k.movable
   constructor
   case kept => exact ⟨pl.once.1,fun q mq => let ⟨h1,h2,h3,h4,_⟩ := mem_kept.mp mq; ⟨h1,h2,h3,h4⟩⟩
@@ -415,7 +415,7 @@ theorem program (src : Sources x c common) (def_ : Defined x c common) (k : Chec
         obtain ⟨a,e,_⟩ := any_some this
         exact entry_atom k.complete k.listed e
       obtain ⟨j,lj,rfl⟩ := there
-      refine joins_of src k.stems lj own ?_
+      refine joins_of src.toParts k.stems lj own ?_
       obtain ⟨_,_,kd,_,_,_⟩ := src.own j lj own
       rw [joined_name (e := origin_ c (from_ c j)) (ascii_inj (kd.name.symm.trans p.same.name))]
       exact join
@@ -533,7 +533,7 @@ theorem program (src : Sources x c common) (def_ : Defined x c common) (k : Chec
   case routines =>
     intro name mem _
     obtain ⟨n,hn,rfl⟩ := List.mem_map.mp mem
-    obtain ⟨stop,row⟩ := routine_there src k fit same hn
+    obtain ⟨stop,row⟩ := routine_there src.toParts k fit same hn
     exact ⟨_,lift_row round row⟩
   case chosen =>
     intro some_
@@ -560,7 +560,7 @@ theorem program (src : Sources x c common) (def_ : Defined x c common) (k : Chec
     obtain ⟨h1,h2,kd,_,_,_⟩ := src.own i li own
     obtain ⟨good,_⟩ := refers_at k mem lt free
     obtain ⟨t,kind,refers,meets,_⟩ := def_.refer _ _ (usable_of src def_ k.titled h1 good)
-    refine ⟨from_ c i,mem_keptOf (changed := changed) src own li rfl (.inl (by rw [show c.places.base[from_ c i]? = _ from at_]; rfl)),
+    refine ⟨from_ c i,mem_keptOf (changed := changed) src.toParts own li rfl (.inl (by rw [show c.places.base[from_ c i]? = _ from at_]; rfl)),
       ⟨(c.data i).relocs[n]!.offset,(c.data i).relocs[n]!.code,(c.data i).relocs[n]!.symbol,(c.data i).relocs[n]!.addend⟩,?_,?_⟩
     · rw [kd.relocs]
       exact List.mem_map.mpr ⟨_,Array.mem_toList_iff.mpr (by rw [getElem!_pos _ n lt]; exact Array.getElem_mem lt),rfl⟩
@@ -582,7 +582,7 @@ theorem program (src : Sources x c common) (def_ : Defined x c common) (k : Chec
     · intro o lo s ls h3 some_ h4 own stays
       have row := src.at_ (q := (o,s)) lo ls
       have implicit := stays_implicit (o := x[o]!) (s := s) (d := origin_ c (o,s)) row.name.symm row.kind (row.flags h3) stays
-      obtain ⟨i,li,e⟩ := complete_atom src k.complete (q := (o,s)) lo ls h3 h4 own (.inl ⟨some_,by unfold Case.tabled; rw [implicit]; rfl⟩)
+      obtain ⟨i,li,e⟩ := complete_atom src.toParts k.complete (q := (o,s)) lo ls h3 h4 own (.inl ⟨some_,by unfold Case.tabled; rw [implicit]; rfl⟩)
       have kd := (src.own i li (by rw [e]; exact src.plain _ lo)).2.2.2.1
       have one := congrArg Prod.fst e
       have two := congrArg Prod.snd e
@@ -593,7 +593,7 @@ theorem program (src : Sources x c common) (def_ : Defined x c common) (k : Chec
       have own := src.plain q lq
       rcases why with ⟨b,at_⟩ | ⟨merges,h3,h4⟩
       · obtain ⟨i,li,e,_⟩ := base_atom k.complete k.listed at_
-        exact mem_keptOf (changed := changed) src own li e (.inl (by rw [at_]; rfl))
+        exact mem_keptOf (changed := changed) src.toParts own li e (.inl (by rw [at_]; rfl))
       · refine mem_kept.mpr ⟨lq,?_,h3,h4,.inr (.inl merges)⟩
         apply Classical.byContradiction
         intro no
@@ -629,7 +629,7 @@ theorem program (src : Sources x c common) (def_ : Defined x c common) (k : Chec
       rw [getElem!_neg _ s no] at frames
       cases frames
     have own := src.plain (o,s) lo
-    have named_ : SystemLink.Frames.named (origin_ c (o,s)) = true := by rw [← named_frames src (q := (o,s)) lo ls]; exact frames
+    have named_ : SystemLink.Frames.named (origin_ c (o,s)) = true := by rw [← named_frames src.toParts (q := (o,s)) lo ls]; exact frames
     -- The checker has seen the reference.
     obtain ⟨there,zero,static⟩ : c.places.base.contains (o,s) = true ∧ v = 0 ∧ c.options.static = true := by
       rcases three_kinds (x := x) q with merges | ⟨merges,fr⟩ | ⟨merges,fr⟩
@@ -680,7 +680,7 @@ theorem program (src : Sources x c common) (def_ : Defined x c common) (k : Chec
           · exfalso
             rename_i merges
             have h3 := frames_loaded src k.flat (q := (o,s)) lo ls frames
-            have p := src.parts k.flat (q := (o,s)) lo ls h3 (by rw [src.merges (q := (o,s)) lo ls h3]; exact merges)
+            have p := src.constants k.flat (q := (o,s)) lo ls h3 (by rw [src.merges (q := (o,s)) lo ls h3]; exact merges)
             rw [show (x.at_ (o,s)).frames = false from p.frames] at frames
             cases frames
           · simp only [Bool.not_true,Bool.false_or,Bool.and_eq_true,beq_iff_eq] at ok
@@ -691,7 +691,7 @@ theorem program (src : Sources x c common) (def_ : Defined x c common) (k : Chec
     obtain ⟨h1,h2,kd,_,h3,h4⟩ := src.own j lj (by rw [e]; exact own)
     rw [e] at h1 h2 kd h3 h4
     have listed : SystemLink.Frames.named (c.data j) = true := (named_contents kd.titled).trans frames
-    have merges := (laid (changed := changed) (q := (o,s)) src k.once k.tidy k.complete k.listed k.marked h1 h2 h3 h4 frames (still (o,s) frames)).choose_spec.2.2.2.choose_spec.2.2.1.merges
+    have merges := (laid (changed := changed) (q := (o,s)) src.toParts k.once k.tidy k.complete k.listed k.marked h1 h2 h3 h4 frames (still (o,s) frames)).choose_spec.2.2.2.choose_spec.2.2.1.merges
     rw [show ((layoutOf x c common changed).shift β).place o s 0 = β+(b+0) from congrArg (β+·) (place_whole (q := (o,s)) merges at_ 0).1]
     have ok := (Bool.and_eq_true_iff.mp k.unwinds).2
     rw [static,Bool.not_true,Bool.false_or] at ok

@@ -231,6 +231,32 @@ fn renamed_tracking_names_do_not_skip_chained_wrap_provider_discovery() {
 }
 
 #[test]
+fn first_occurrences_keep_their_own_lookup_hashes_across_empty_files() {
+    // All file positions use the same table and even the same confirming
+    // hash. The lookup hash distinguishes the first row from later copies.
+    let a: Named<'_> = (b"a", 7, 11);
+    let b: Named<'_> = (b"b", 7, 22);
+    let c: Named<'_> = (b"c", 7, 33);
+    let mut batch = vec![vec![]; 131];
+    batch[1] = vec![b, a, (b"b", 7, 44)];
+    batch[65] = vec![(b"a", 7, 55), c];
+    batch[130] = vec![(b"c", 7, 66), b];
+    for workers in [1, 4] {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
+        bald_test_support_par::install(&pool, |par| {
+            let mut names = QueryNames::new();
+            assert!(names.enter_all(par, &[]).next().is_none());
+            assert_eq!(names.enter_all(par, &batch).collect::<Vec<_>>(), [b, a, c]);
+            assert!(names.enter_all(par, &batch).next().is_none());
+            let names = names.number();
+            for (at, (name, confirm, _)) in [b, a, c].into_iter().enumerate() {
+                assert_eq!(names.find(confirm, name), Some(at));
+            }
+        });
+    }
+}
+
+#[test]
 fn entering_batches_in_parallel_finds_the_names_one_by_one_would() {
     let context = NameHashContext::default();
     let keys = context.keys();
@@ -245,7 +271,7 @@ fn entering_batches_in_parallel_finds_the_names_one_by_one_would() {
             for batch in named.chunks(100) {
                 let expected: Vec<_> =
                     batch.iter().flatten().filter(|name| single.insert(name.0, name.1)).copied().collect();
-                assert_eq!(together.enter_all(par, batch), expected);
+                assert_eq!(together.enter_all(par, batch).collect::<Vec<_>>(), expected);
             }
             let together = together.number();
             assert_eq!(together.len(), 3001);
@@ -254,5 +280,24 @@ fn entering_batches_in_parallel_finds_the_names_one_by_one_would() {
             assert_eq!(numbers, (0..3001).collect());
             assert_eq!(together.find(name_confirm(keys, b"absent"), b"absent"), None);
         });
+    }
+}
+
+#[test]
+fn one_shard_can_use_all_control_bytes() {
+    // All these names start in the same bucket. Only the table's tag varies.
+    let names: Vec<_> = (0..128).map(|i| format!("query{i}")).collect();
+    let mut queries = QueryNames::new();
+    let hash = |i: usize| (i as u64) << 57 | 0x1234_5678_9abc;
+    for (i, name) in names.iter().enumerate() {
+        assert_eq!(shard(hash(i)), shard(hash(0)));
+        assert!(queries.insert(name.as_bytes(), hash(i)));
+        assert!(!queries.insert(name.as_bytes(), hash(i)));
+    }
+    let numbered = queries.number();
+    assert_eq!(numbered.len(), names.len());
+    for (i, name) in names.iter().enumerate() {
+        assert_eq!(numbered.find(hash(i), name.as_bytes()), Some(i));
+        assert_eq!(numbered.find(hash(i), b"missing"), None);
     }
 }

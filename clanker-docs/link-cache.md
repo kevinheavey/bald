@@ -683,13 +683,16 @@ a TLS model or section, or brought the first debug information. `--stats` gives 
 full link has the loader look it up at the first call then, but the patch keeps the old slot. This shows only if nothing defines the name when
 the library is loaded: the patched library fails to load, and the other one fails only when the call is made. The tester counts these.
 
-## Open: a sweep of a very full cache
+## A sweep of a very full cache
 
-At most once an hour, a link that keeps a cache reads every entry of `~/.cache/bald/links` and deletes old ones (`sweep` in
-[bald-default-cache](../crates/bald-default-cache/src/lib.rs)). With 265,000 entries, left by tests, one sweep was seen at work for two minutes, in a process that had
-already released the build. By the code, a link with `--no-fork` waits for it; nobody has measured that.
+At most once an hour, a link that keeps a cache looks over the entries of `~/.cache/bald/links` and deletes old ones (`sweep` in
+[bald-default-cache](../crates/bald-default-cache/src/lib.rs)). A link with `--no-fork` waits for it. Until 2026-12-30 it read every entry:
+with 100,000 small entries and nothing of them in memory, a link of one small object took 14 seconds, and with 265,000 entries, left by tests,
+one sweep was seen at work for two minutes. A sweep now stops after a second and starts at another entry each time, so that later ones reach
+the rest. One cut short deletes the least recently used entries only beyond half of the budget, or beyond the share of the entries it saw
+if that is more.
 
-Not explained: one link of two small objects with `--no-incremental --no-fork -static --build-id` took more than 180 seconds on a loaded machine with such a cache. By the code, it never
+**Open:** one link of two small objects with `--no-incremental --no-fork -static --build-id` took more than 180 seconds on a loaded machine with such a cache. By the code, it never
 sweeps itself. It may have waited for the disk while another process did, but that is a guess. About 253,000 repeats finished normally.
 
 ## Historical cache admission checks

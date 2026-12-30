@@ -73,7 +73,7 @@ theorem next_is (k : Std.Usize) (b : Bool) (speaks : Speaks d arch) :
   rcases speaks with ⟨rfl,_⟩ | ⟨rfl,_⟩ <;>
     simp [next,PairedRelocations.Insts.CoreIterTraitsIteratorIteratorPairedRelocation.next,isArm,
       Dialect.Insts.CoreCmpPartialEqDialect.eq,lift,Aeneas.Std.Discriminant.read_discriminant,
-      Dialect.read_discriminant]
+      SharedTypes.bald_macho_read.pairs.Dialect.read_discriminant]
 
 private theorem after {k : Std.Usize} {r : Info} (here : relocs.val[k.val]? = some r) :
     ∃ i, k + 1#usize = ok i ∧ Std.Usize.wrapping_add k 1#usize = i ∧ i.val = k.val + 1 := by

@@ -7,7 +7,7 @@ use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_FILE_MACHINE_I386, IMAGE_SCN_LNK_REMOVE};
 use rustc_hash::FxHashMap;
 
-mod ipdb;
+pub mod ipdb;
 pub mod reuse;
 mod scopes;
 

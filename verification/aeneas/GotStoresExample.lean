@@ -1,5 +1,6 @@
 import GotStores
 import CoreLinkSplit
+import GotApart
 
 /-! A program with all that the theorems of `GotStores` about whole files ask for. It has 224 bytes, one segment with data and one for the block of thread-local variables. The GOT starts
 at 0x10b8: the address of the number `x`, the distance of the variable `t` from the thread pointer, and a pair for `t`. -/
@@ -137,5 +138,34 @@ theorem example_words : ∃ c : Case, File.open c.bytes (some (0,0)) = .ok c.fil
   exact ⟨case f,by rw [show (case f).bytes = bytes from own]; exact opened,program_,x_put,t_put,pair_put,
     address_held rfl x_at rfl x_put machine kind x_stands nofun,offset_held program_ t_is t_owns t_put,pair_held program_ t_is t_owns pair_put⟩
 
+/-! ## The variables and the GOT
+
+The template of `t` ends where the GOT starts, and `x` begins where it ends. -/
+
+theorem present (f : File) : (case f).present = [(0,0x10d8),(1,0x10b0)] := by
+  have x : (case f).places.base[((0,1) : Section)]? = some 0x10d8 := by simp [case,places,Std.HashMap.getElem_insert]
+  have t : (case f).places.base[((0,2) : Section)]? = some 0x10b0 := by simp [case,places]
+  unfold Case.present
+  rw [show (case f).program.atoms.size = 2 from rfl,show List.range 2 = [0,1] from rfl]
+  refine (List.filterMap_cons_some (b := (0,0x10d8)) ?_).trans (congrArg _ ((List.filterMap_cons_some (b := (1,0x10b0)) ?_).trans rfl))
+  · change Option.map _ ((case f).places.base[((0,1) : Section)]?) = _; rw [x]; rfl
+  · change Option.map _ ((case f).places.base[((0,2) : Section)]?) = _; rw [t]; rfl
+
+/-- **No word of this GOT is a variable of the program**, although one lies on each side. -/
+theorem example_apart (f : File) : ∀ w, 0x10b8 ≤ w ∧ w+8 ≤ 0x10d8 → (case f).foreign w = true := by
+  intro w inside
+  refine GotApart.foreign_in inside fun i base here _ _ _ => ?_
+  rw [present] at here
+  simp only [List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at here
+  rcases here with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩
+  · exact .inr (by decide)
+  · have size : ((case f).data 1).size = 8 := by
+      change (if _ then _ else if _ then data 2 ".tdata" 0x403 7 else data 2 ".tdata" 0x403 7).size = 8
+      split
+      · rfl
+      · split <;> rfl
+    exact .inl (by rw [size])
+
 #print axioms example_words
+#print axioms example_apart
 end GotStoresExample

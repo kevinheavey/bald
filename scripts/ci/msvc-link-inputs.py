@@ -21,6 +21,35 @@ def check(bald, work):
     run("cl.exe", "/nologo", "/c", "/O2", "/GL", "main.c", "part.c", "unused.c", "plugin.c")
     run("llvm-ar.exe", "rcsT", "thin.lib", "part.obj", "unused.obj", "plugin.obj")
     driver = [bald, "--flavor", "lld-link", "/ltcg", "--msvc-ltcg=" + shutil.which("link.exe"), "main.obj"]
+    for value, expected_passes in [(42, 1), (42, 0), (43, 1), (43, 0)]:
+        obj = f"standalone{value}"
+        if not (work / (obj + ".obj")).exists():
+            (work / (obj + ".c")).write_text(f"int start(void){{return {value};}}")
+            run("cl.exe", "/nologo", "/c", "/GL", "/O2", "/Z7", "/Zl", "/GS-", obj + ".c")
+        log = run(*driver[:-1], obj + ".obj", "/entry:start", "/subsystem:console", "/nodefaultlib",
+                  "/brepro", "/time", "--cache=staged", "/out:standalone.exe")
+        if f"codegen_passes={expected_passes}".encode() not in log:
+            raise RuntimeError(f"unexpected LINK work count: {log[:1200]!r}")
+        run(work / "standalone.exe", expected=value)
+        print("Verified staged LINK passes", value, expected_passes, flush=True)
+    cache = work / "staged.mslinkobj"
+    if not cache.is_file():
+        raise RuntimeError("missing named LINK object cache")
+    # Keep the magic so repair can establish that the cache owns the
+    # file. Never overwrite an unrelated file at the cache path.
+    valid = cache.read_bytes()
+    cache.write_bytes(b"unrelated file")
+    run(*driver[:-1], "standalone43.obj", "/entry:start", "/subsystem:console", "/nodefaultlib",
+        "/brepro", "/time", "--cache=staged", "/out:standalone.exe")
+    if cache.read_bytes() != b"unrelated file":
+        raise RuntimeError("overwrote an unrecognized file")
+    cache.write_bytes(valid[:-1] + bytes([valid[-1] ^ 1]))
+    for option, passes in [("staged", 1), ("staged", 0), ("0", 1), ("0", 1)]:
+        log = run(*driver[:-1], "standalone43.obj", "/entry:start", "/subsystem:console", "/nodefaultlib",
+                  "/brepro", "/time", "--cache=" + option, "/out:standalone.exe")
+        if f"codegen_passes={passes}".encode() not in log:
+            raise RuntimeError(f"unexpected LINK recovery count: {log[:1200]!r}")
+        run(work / "standalone.exe", expected=43)
     for tag, inputs in (("thin", ["thin.lib"]),
                         ("group", ["/start-lib", "part.obj", "unused.obj", "plugin.obj", "/end-lib"])):
         exe = work / (tag + ".exe")
@@ -78,6 +107,19 @@ def check(bald, work):
         (work / f"deep{i}.c").write_text(body)
     run("cl.exe", "/nologo", "/c", "/O2", "/Zl", *(f"deep{i}.c" for i in range(6)))
     run("llvm-ar.exe", "rcsT", "deep.lib", *(f"deep{i}.obj" for i in range(6)), "leaf.obj")
+    # One dependency points back at the first member. A second archive
+    # has two providers for the same symbol; LINK must pick the first.
+    (work / "cycle.c").write_text("int more(void); int base(void){return 41;} int step(void){return more()+1;}")
+    (work / "back.c").write_text("int base(void); int more(void){return base();}")
+    (work / "other.c").write_text("int more(void){return 0;}")
+    run("cl.exe", "/nologo", "/c", "/O2", "/Zl", "cycle.c", "back.c", "other.c")
+    run("llvm-ar.exe", "rcsT", "cycle.lib", "cycle.obj", "back.obj", "plugin.obj")
+    run("llvm-ar.exe", "rcsT", "ambiguous.lib", "cycle.obj", "back.obj", "other.obj")
+    for library in ("cycle", "ambiguous"):
+        log = run(*driver, library + ".lib", "/time", "/out:" + library + ".exe")
+        if b"member_copies=2 " not in log or b"skipped_members=1" not in log:
+            raise RuntimeError(f"eager archive expansion in {library}: {log[:800]!r}")
+        run(work / (library + ".exe"), expected=42)
     # An existing but unreadable member proves that lookup does not open
     # unused bodies. A directory is deliberately present at its pathname.
     (work / "plugin.obj").unlink()
@@ -93,8 +135,8 @@ def check(bald, work):
             raise RuntimeError(f"expected two selected members: {log[:800]!r}")
         run(work / "chain.exe", expected=42)
         log = run(*driver, "deep.lib", "/time", "/out:deep.exe", *mode)
-        if any(v not in log for v in (b"skipped_members=1", b"member_copies=6 ", b"selection_passes=6 ")):
-            raise RuntimeError(f"expected six extractions and no final probe: {log[:800]!r}")
+        if any(v not in log for v in (b"skipped_members=1", b"member_copies=6 ", b"selection_passes=1 ")):
+            raise RuntimeError(f"expected six extractions in one probe: {log[:800]!r}")
         run(work / "deep.exe", expected=42)
         print("Verified deep archive", mode, [l for l in log.splitlines() if b"skipped_members=" in l], flush=True)
     (work / "plugin.obj").rmdir()

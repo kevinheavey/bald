@@ -57,7 +57,7 @@ theorem raw (layouts : Layouts σ) {par storage options} {nm : Str} {d : Slice S
   | Lto => cases same run
   | Unaligned => cases same run
   | Object s =>
-    have noRewrite := ParsePlain.scan_plain gnu headers (LinkObjects.tables read)
+    have noRewrite := ParsePlain.scan_plain headers (LinkObjects.tables read)
       (one_extra read headers) clear scan
     replace run := (tested run).resolve_left fun ⟨yes,_⟩ => by rw [gnu] at yes; cases yes
     obtain ⟨_,run⟩ := run

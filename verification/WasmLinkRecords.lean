@@ -21,6 +21,8 @@ structure Resolved where
   threadLocal : Bool
   /-- Marked as thread-local, whether or not it is defined. -/
   marked : Bool
+  /-- A number, which stays the same wherever a loader places the module. -/
+  absolute : Bool
   deriving Repr, DecidableEq, Inhabited
 
 /-- Rows here are Bald's: an object in its list, which also has objects of its own, and a symbol. -/
@@ -102,6 +104,7 @@ def addressField (r : Records) (o : Nat) (t : Row) (format : Format) (role : Rol
   else (r.value t).bind fun n =>
     if r.dynamic t = true ∧ ¬(absolute ∧ r.pic = true ∧ s.undefined = false) ∧ ¬(role ≠ .address ∧ s.undefined = false) then none
     else if s.missing then some n
+    else if role ≠ .address ∧ r.pic = true ∧ s.absolute = true then none
     else if role = .fromThread ∧ r.threads = true ∧ s.placed = true ∧ s.threadLocal = false then none
     else (r.base role o data offset s.threadLocal).bind fun base =>
       if r.inRange format role (n+addend-base) then some (n+addend-base) else none
@@ -187,7 +190,10 @@ structure Fits (r : Records) (l : Link) (out : Module) (im : Image) (fields : Na
     t.isLoaderAddress = false → r.value (r.at_ f i) = some n →
     (∀ m, im.at t = some m → n = m+offset) ∧ (r.symbol (r.at_ f i)).threadLocal = l.threadLocal t ∧ (r.symbol (r.at_ f i)).missing = false
   numbers : ∀ f i near a n, Names fields f i → l.address f i near = .ok (.number a) → r.value (r.at_ f i) = some n →
-    n = a ∧ (r.symbol (r.at_ f i)).threadLocal = false ∧ (r.symbol (r.at_ f i)).missing = false
+    n = a ∧ (r.symbol (r.at_ f i)).threadLocal = false ∧ (r.symbol (r.at_ f i)).missing = false ∧ (r.symbol (r.at_ f i)).absolute = true
+  /-- Data that a loader supplies has no number of its own, or is imported. -/
+  outside : ∀ f i t offset n s, Names fields f i → l.symbol? (f, i) = some s → s.kind = .data → l.address f i true = .ok (.thing t offset) →
+    t.isLoaderAddress = true → r.value (r.at_ f i) = some n → r.dynamic (r.at_ f i) = true ∧ (r.symbol (r.at_ f i)).undefined = true
   /-- Missing data has address zero. In a movable module only whole addresses in data may refer to it. -/
   absent : ∀ f i near n s fx format role, fields f fx → fx.target = .symbol i → field? fx.kind = some (format, role) →
     l.symbol? (f, i) = some s → s.kind = .data → l.address f i near = .ok .null → r.value (r.at_ f i) = some n →

@@ -201,13 +201,12 @@ pub fn record(
     }
 
     let forced: FxHashSet<_> = args.elf.dynamic.undefined.iter().map(|name| name.as_bytes()).collect();
+    let provided = (prepared.script_provided.as_ref())
+        .map(|provided| provided.iter().map(|(name, at)| (name.as_slice(), *at)).collect::<FxHashSet<_>>());
     let mut activated = FxHashSet::default();
     for position in candidates() {
         let boundary = read_at(position);
-        let accepted = prepared
-            .script_provided
-            .as_ref()
-            .map(|provided| provided.iter().any(|(name, at)| *name == position.name && *at == boundary));
+        let accepted = provided.as_ref().map(|provided| provided.contains(&(position.name.as_slice(), boundary)));
         if accepted == Some(false) {
             observations.push(Defined {
                 kind: FactKind::Provide,

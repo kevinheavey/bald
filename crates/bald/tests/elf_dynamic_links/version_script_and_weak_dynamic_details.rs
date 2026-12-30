@@ -390,17 +390,19 @@ fn dso_referenced_weak_tls_binds_to_preload_at_runtime() {
         "definition.s",
         ".section .tdata,\"awT\",@progbits\n.globl tv\n.type tv,@tls_object\n.size tv,4\ntv: .long 77\n",
     );
-    let preload = shared(&t, "definition.so", &definition);
+    let theirs = format!("--version-script={}", t.write("theirs.map", "THEIRS { *; };").display());
+    success(&link(&t, false, "definition.so", &["-shared", &theirs], &[&definition]));
+    let preload = t.path("definition.so");
     let main = t.object("main.s", ".text\n.globl _start\n_start: mov tv@gottpoff(%rip),%rax\nmov %fs:(%rax),%edi\ncall lread@PLT\ncmp $77,%eax\njne 1f\ncmp $77,%edi\njne 1f\nxor %edi,%edi\njmp 2f\n1: mov $1,%edi\n2: mov $60,%eax\nsyscall\n.weak tv\n.type tv,@tls_object\n");
+    // The program's own version must not get into its request for a symbol that it doesn't define.
+    let ours = format!("--version-script={}", t.write("ours.map", "OURS { *; };").display());
     for output in ["-pie", "-no-pie"] {
-        success(&link(
-            &t,
-            false,
-            "runtime",
-            &[output, "--dynamic-linker=/lib64/ld-linux-x86-64.so.2"],
-            &[&main, &library],
-        ));
-        Command::new(t.path("runtime")).env("LD_PRELOAD", &preload).checked_output();
+        for versions in [None, Some(&*ours)] {
+            let mut args = vec![output, "--dynamic-linker=/lib64/ld-linux-x86-64.so.2"];
+            args.extend(versions);
+            success(&link(&t, false, "runtime", &args, &[&main, &library]));
+            Command::new(t.path("runtime")).env("LD_PRELOAD", &preload).checked_output();
+        }
     }
 }
 

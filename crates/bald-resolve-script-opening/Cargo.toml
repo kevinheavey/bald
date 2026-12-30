@@ -19,6 +19,7 @@ bald-input-types.workspace = true
 bald-resolve-extract-types.workspace = true
 bald-resolve-lazy-table.workspace = true
 bald-resolve-scan-order.workspace = true
+bald-resolve-script-facts.workspace = true
 bald-script-name.workspace = true
 rustc-hash.workspace = true
 

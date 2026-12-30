@@ -1,4 +1,5 @@
 import EhFrame
+import ForeignFields
 
 /-! A file with two symbols, in a section that the link drops and in one that it keeps. -/
 open Aeneas Aeneas.Std Result bald_eh_frame
@@ -40,17 +41,17 @@ def empty : bald_layout_script_types.EhFrames := by
 /-- The walk finds no record and every section is empty. -/
 instance : Calls Unit := by
   constructor
-  case function19 => exact fun d => d.default
-  case function20 => exact fun _ x _ => x
-  case function28 => exact ok ⟨false,false,false,false,false⟩
-  case function29 => exact fun _ _ _ _ => ok (.Ok empty)
-  case function30 => exact fun _ _ _ _ _ => ok (.Ok empty)
-  case function31 => exact fun _ _ _ => ok ()
-  case function32 => exact fun _ _ _ _ o _ _ f => ok (.Ok (some ⟨.new _,.new _,0#usize⟩),o,f)
-  case function33 => exact fun _ eh => ok (.Ok (),eh)
-  case function36 => exact fun _ _ => ok (.Ok (.new _))
-  case function37 => exact fun _ _ => ok (.Ok (.Full (.new _)))
-  case function38 => exact fun _ parts => if h : (parts.val.map (·.val)).flatten.length ≤ Std.Usize.max then ok (.from _ h) else fail .panic
+  foreign_fn Box.Insts.CoreDefaultDefault.default => fun d => d.default
+  foreign_fn P.Insts.CoreOpsFunctionFnOnceTupleBox.call_once => fun _ x _ => x
+  foreign_fn bald_eh_frame_collect.Found.Insts.CoreDefaultDefault.default => ok ⟨false,false,false,false,false⟩
+  foreign_fn bald_eh_frame_collect.collect_serial => fun _ _ _ _ => ok (.Ok empty)
+  foreign_fn bald_eh_frame_collect.parallel.collect_parallel => fun _ _ _ _ _ => ok (.Ok empty)
+  foreign_fn Tuple.Insts.Bald_eh_frame_collectWalkObserverTuple.fde => fun _ _ _ => ok ()
+  foreign_fn bald_eh_frame_collect.walk.records => fun _ _ _ _ o _ _ f => ok (.Ok (some ⟨.new _,.new _,0#usize⟩),o,f)
+  foreign_fn bald_eh_frame_convert.prepare => fun _ eh => ok (.Ok (),eh)
+  foreign_fn bald_input_types.ObjectFile.section_bytes => fun _ _ => ok (.Ok (.new _))
+  foreign_fn bald_input_types.ObjectFile.relas_for => fun _ _ => ok (.Ok (.Full (.new _)))
+  foreign_fn bald_parallel_write.par_flatten => fun _ parts => if h : (parts.val.map (·.val)).flatten.length ≤ Std.Usize.max then ok (.from _ h) else fail .panic
   all_goals intros; exact fail .panic
 
 def names : bald_resolve_types.Resolution := by

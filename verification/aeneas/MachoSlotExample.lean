@@ -45,35 +45,35 @@ instance : Foreign Unit where
   type5 := Unit
 
 instance : Calls Unit where
-  function0 _ := ok ()
+  function0 _ f := ok (.Ok (),f)
   function1 _ := ok ()
-  function2 _ _ _ := ok ()
-  function3 _ _ _ _ := ok ()
-  function4 _ _ := ok ()
-  function5 _ f := ok (.Ok (),f)
-  function6 _ f := ok (.Ok (),f)
-  function7 _ := ok ()
-  function8 := ok ()
-  function9 _ := ok ()
-  function10 _ := ok (some .Arm64)
-  function11 _ _ := ok (.Ok pointers)
-  function12 inst i := do
+  function2 _ := ok ()
+  function3 _ f := ok (.Ok (),f)
+  function4 _ f := ok (.Ok (),f)
+  function5 _ _ _ _ := ok ()
+  function6 _ _ _ := ok ()
+  function7 _ _ _ _ := ok ()
+  function8 _ _ := ok ()
+  function9 _ f := ok (.Ok (),f)
+  function10 _ f := ok (.Ok (),f)
+  function11 image _ fixups _ _ _ _ := ok (.Err (),image,fixups)
+  function12 _ := ok (some .Arm64)
+  function13 _ _ := ok (.Ok pointers)
+  function14 inst i := do
     let it ← inst.into_iter i
     let (o,_) ← inst.iteratorInst.next it
     match o with
     | some x => ok ⟨vec [1#u32],vec [x]⟩
     | none => ok ⟨vec [],vec []⟩
-  function13 := ok ⟨vec [0#u64],0#usize⟩
-  function14 _ := ok ()
-  function15 _ := ok (some 0#u32,())
-  function16 _ _ := ok none
-  function17 _ n := if n = 0#u32 then ok (slice other) else fail .panic
-  function18 _ _ _ _ := ok ⟨[]⟩
-  function19 := ok ()
-  function20 _ _ _ _ _ := ok (vec [])
-  function21 _ _ := ok ()
-  function22 _ := ok true
-  function23 _ := ok ()
+  function15 := ok ⟨vec [0#u64],0#usize⟩
+  function16 _ := ok ()
+  function17 _ := ok (some 0#u32,())
+  function18 _ _ := ok none
+  function19 _ n := if n = 0#u32 then ok (slice other) else fail .panic
+  function20 _ _ _ _ := ok ⟨[]⟩
+  function21 _ _ _ _ _ := ok (vec [])
+  function22 _ _ := ok ()
+  function23 _ := ok true
 
 def none_ {V : Type} : bald_macho_name_map.NameMap V := ⟨vec [],vec []⟩
 def empty_ : bald_macho_name_map.NameSet := ⟨vec [],0#usize⟩

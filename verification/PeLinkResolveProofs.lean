@@ -13,8 +13,8 @@ def Loaded.Defines : Loaded → Nat → String → Prop
 
 /-- The summary is of this file. -/
 private def Describes : Loaded → Summary Claim → Prop
-  -- The names of the linker's own file come last.
-  | .object o, s => ∃ lost, s = o.summary lost ∨ s = {o.summary lost with offers := #[]}
+  -- Names of the linker's own file can come last.
+  | .object o, s => ∃ lost, s = o.summary lost ∨ ∃ p, s = {o.summary lost with offers := (o.summary lost).offers.filter p}
   | .import i, s => s = i.summary
 
 private theorem describes_offer {f : Loaded} {s : Summary Claim} (h : Describes f s) {o : Offer Claim}
@@ -29,8 +29,11 @@ private theorem describes_offer {f : Loaded} {s : Summary Claim} (h : Describes 
       · exact .inl ⟨rfl,rfl⟩
       · exact .inr ⟨rfl,rfl⟩
   | object f =>
-    obtain ⟨lost,rfl | rfl⟩ := h
-    case inr => simp at ho
+    obtain ⟨lost,h⟩ := h
+    replace ho : o ∈ (f.summary lost).offers := by
+      rcases h with rfl | ⟨p,rfl⟩
+      · exact ho
+      · exact (Array.mem_filter.mp ho).1
     simp only [ObjectFile.summary,List.mem_toArray,List.mem_filterMap] at ho
     obtain ⟨k,_,ho⟩ := ho
     obtain ⟨s,hs,ho⟩ := Option.bind_eq_some_iff.mp ho
@@ -77,10 +80,10 @@ private theorem Known.load {r t : Resolved} {x : Input} (h : Known r) (ok : r.lo
     obtain ⟨table,ht,ok⟩ := bind_ok.mp ok
     exact (Known.ask (h.push (f := .object f) ⟨_,.inl rfl⟩ ht) ok).1
 
-private theorem Known.begin {r t : Resolved} {o : ObjectFile} (h : Known r) (ok : r.begin o = .ok t) : Known t := by
+private theorem Known.begin {r t : Resolved} {o : ObjectFile} {late : String → Bool} (h : Known r) (ok : r.begin o late = .ok t) : Known t := by
   obtain ⟨table,ht,ok⟩ := bind_ok.mp ok
   cases ok
-  exact h.push (f := .object o) ⟨_,.inr rfl⟩ ht
+  exact h.push (f := .object o) ⟨_,.inr ⟨_,rfl⟩⟩ ht
 
 /-- What `finish` does to a table: names that it goes through get a definition, and everything else is kept. -/
 private theorem gives {xs : List (Offer Claim)} {t u : Table Claim} (exact_ : t.Exact)
@@ -161,12 +164,15 @@ private theorem Known.finish {r t : Resolved} {o : ObjectFile} (h : Known r) (fi
   have same : s0.demands = (o.summary {}).demands ∧ ∀ x ∈ s0.offers, x ∈ (o.summary {}).offers := by
     obtain ⟨s1,h1,lost,d⟩ := each 0 _ first
     cases hs0.symm.trans h1
-    rcases d with rfl | rfl
-    · refine ⟨rfl,fun x mem => ?_⟩
+    suffices s0.demands = (o.summary {}).demands ∧ ∀ x ∈ s0.offers, x ∈ (o.summary lost).offers by
+      refine ⟨this.1,fun x mem => ?_⟩
+      replace mem := this.2 x mem
       simp only [ObjectFile.summary,List.mem_toArray,List.mem_filterMap] at mem ⊢
       obtain ⟨k,small,is⟩ := mem
       exact ⟨k,small,offer_free is⟩
-    · exact ⟨rfl,by simp⟩
+    rcases d with rfl | ⟨p,rfl⟩
+    · exact ⟨rfl,fun _ mem => mem⟩
+    · exact ⟨rfl,fun _ mem => (Array.mem_filter.mp mem).1⟩
   have at0 : (ss.set 0 (o.summary {}))[0]? = some (o.summary {}) := List.getElem?_set_self nonempty
   have others : ∀ i, i ≠ 0 → (ss.set 0 (o.summary {}))[i]? = ss[i]? := fun i ne => List.getElem?_set_ne (Ne.symm ne)
   have either : ∀ s ∈ ss.set 0 (o.summary {}), s = o.summary {} ∨ s ∈ ss := fun s mem => (List.mem_or_eq_of_mem_set mem).symm
@@ -206,7 +212,7 @@ were chosen does not matter. -/
 inductive Resolved.Built : Resolved → Prop
   | start (lax : Bool) (weaks : WeakRule) : Built {lax, weaks}
   | load {r t : Resolved} {x : Input} (built : Built r) (ok : r.load x = .ok t) : Built t
-  | begin {r t : Resolved} {o : ObjectFile} (built : Built r) (new : r.files = #[]) (ok : r.begin o = .ok t) : Built t
+  | begin {r t : Resolved} {o : ObjectFile} {late : String → Bool} (built : Built r) (new : r.files = #[]) (ok : r.begin o late = .ok t) : Built t
   | finish {r t : Resolved} {o : ObjectFile} (built : Built r) (own : r.own = true) (first : r.files[0]? = some (.object o)) (ok : r.finish o = .ok t) : Built t
   | ask {r t : Resolved} {names : List String} (built : Built r) (ok : r.ask names = .ok t) : Built t
   | other {r : Resolved} (built : Built r) (roots : List String) (automatic : Std.HashSet Nat) (wanted : List String) :
@@ -265,7 +271,7 @@ private theorem supply_built {file : String → ObjectFile} {names : List String
     cases ok
     exact ih (load_built h he) hf
 
-private theorem step_built (c : Choosing) (t : Task) (d : Choosing) (asked : List Nat) (h : c.resolved.Built)
+theorem step_built (c : Choosing) (t : Task) (d : Choosing) (asked : List Nat) (h : c.resolved.Built)
     (ok : c.step t = .ok (d,asked)) : d.resolved.Built := by
   cases t with
   | load x => exact load_built h ok
@@ -322,7 +328,7 @@ theorem Resolved.run_built {q : Request} {r : Resolved} (ok : Resolved.run q = .
   have start : first.Built := by
     cases o : q.own with
     | none => rw [o] at own; cases own; exact .start _ _
-    | some => rw [o] at own; exact .begin (.start _ _) rfl own
+    | some => rw [o] at own; exact .begin (late := fun _ => true) (.start _ _) rfl own
   obtain ⟨⟨_,_⟩,one,ok⟩ := bind_ok.mp ok
   obtain ⟨⟨_,_⟩,two,ok⟩ := bind_ok.mp ok
   obtain ⟨⟨_,_⟩,three,ok⟩ := bind_ok.mp ok
@@ -343,6 +349,11 @@ theorem Resolved.choose_built {fuel : Nat} {q : Request} {r : Resolved} (ok : Re
         exact run_built done
       · exact ih ok
 
+/-- The table finds each name. -/
+theorem Resolved.Built.finds {r : Resolved} (built : r.Built) : r.table.Exact := by
+  obtain ⟨_,sound,_⟩ := built.known
+  exact sound.exact
+
 /-- Each symbol that a file needs from elsewhere, if its name is not left undefined, has a definition with its name in a file of the link. -/
 theorem Resolved.Built.exact {r : Resolved} (built : r.Built)
     {i k : Nat} {o : ObjectFile} {s : Symbol} (ho : r.files[i]? = some (.object o)) (hs : o.symbols[k]? = some s)
@@ -352,7 +363,7 @@ theorem Resolved.Built.exact {r : Resolved} (built : r.Built)
   obtain ⟨ss,sound,size,each⟩ := built.known
   obtain ⟨u,hu,lost,which⟩ := each i _ ho
   have hd : (⟨s.name,k,true,true⟩ : Demand) ∈ u.demands := by
-    rw [show u.demands = (o.summary lost).demands by rcases which with rfl | rfl <;> rfl]
+    rw [show u.demands = (o.summary lost).demands by rcases which with rfl | ⟨_,rfl⟩ <;> rfl]
     simp only [ObjectFile.summary,List.mem_toArray,List.mem_filterMap,List.mem_range]
     exact ⟨k,(Array.getElem?_eq_some_iff.mp hs).1,by
       simp only [hs,Option.filter_some,needs,ite_true,Option.map_some]⟩

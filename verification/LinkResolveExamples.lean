@@ -116,13 +116,13 @@ private theorem cell : Cell [lib 3,late] 7 0 0 (slots 7) := by
     cases List.mem_singleton.mp m
     simp [Provides,lib]
 
-example (t : Table) (now : Due) :
-    ThenAll t [lib 3,late] now late [request] [] := by
-  apply restore cut
-  · intro d m
-    cases List.mem_singleton.mp m
-    exact ⟨0,0,cell⟩
-  exact .nil
+/-- The group with this archive, the library, and the archive of the source. -/
+private def around : Table :=
+  ⟨[],[lib 3],[[⟨true,[]⟩,⟨false,[]⟩,⟨false,[offers]⟩,⟨true,[lib 3]⟩,⟨false,[late]⟩]],pos,fun _ => False,fun _ _ => offers⟩
+
+-- The next pass reads the library before it comes to the archive again.
+example (live : List Object) : Then around live ⟨0,4,0,0⟩ late request [] :=
+  hidden (g := lib 3) ⟨rfl,rfl,rfl⟩ (by simp [around]) (by decide) (by decide) (by decide) (by decide) (by decide) (.inl (.inr ⟨rfl,.inl (by decide)⟩))
 
 example : scan skipRow 1 [lib 3,late] [offers] = drain .gnu 1 [lib 3,late] [offers] := by
   apply scan_eq cut
@@ -166,12 +166,17 @@ example : Eligible .gnu [user] (before,offers) ∧
       change s ∈ [⟨lib 3,.first⟩] at m
       cases List.mem_singleton.mp m
       simp [lib,user,pos,Cursor.seen]
-  refine early_queue (t := table) (d := before) c p rfl rfl ?_ _ _ ?_ ?_ rfl (by decide)
+  refine early_queue (t := table) (d := before) c p rfl rfl ?_ _ _ ?_ ?_ ?_ rfl (by decide)
   · intro s m _
     change s ∈ [⟨lib 3,.first⟩] at m
     cases List.mem_singleton.mp m
     simp [table,lib,pos,Cursor.seen]
   · exact ⟨_,List.mem_cons_self,⟨false,[offers]⟩,by simp,rfl,List.mem_cons_self⟩
   · simp [Offers,Answers,before,offers,lib]
+  · rintro ⟨g,mg,_,which⟩
+    cases List.mem_singleton.mp mg
+    have lt := (which.resolve_left (by simp [table])) offers ⟨_,List.mem_cons_self,⟨false,[offers]⟩,by simp,rfl,List.mem_cons_self⟩
+      (by simp [Offers,Answers,before,offers,lib])
+    simp [Place.Lt,table,pos,offers,lib] at lt
 
 end LinkResolve.Shadows.Controls

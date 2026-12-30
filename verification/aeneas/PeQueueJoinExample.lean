@@ -24,15 +24,15 @@ deriving instance DecidableEq for Summary
 def importer : ImportFile := ⟨"second.dll",.x64,"second.dll","c",.code,.named "c" 0⟩
 
 /-! What the Lean linker reads in the files, and in the one that it makes for the alternate name. -/
-theorem user_sums (t : Table Claim) : user.summary (user.losers t) = ⟨"m.obj",#[⟨"m",0,.regular⟩],#[⟨"a",1,true,true⟩,⟨"d",2,true,true⟩]⟩ := by
-  rw [show user.losers t = {} by simp [ObjectFile.losers,user,text]]
+theorem user_sums (join : Join Claim) (t : Table Claim) : user.summary (user.losers join t) = ⟨"m.obj",#[⟨"m",0,.regular⟩],#[⟨"a",1,true,true⟩,⟨"d",2,true,true⟩]⟩ := by
+  rw [show user.losers join t = {} by simp [ObjectFile.losers,user,text]]
   decide +kernel
-theorem giver_sums (t : Table Claim) : giver.summary (giver.losers t) = ⟨"first.lib(a.obj)",#[⟨"a",0,.regular⟩,⟨"b",1,.regular⟩],#[⟨"c",2,true,true⟩]⟩ := by
-  rw [show giver.losers t = {} by simp [ObjectFile.losers,giver,text]]
+theorem giver_sums (join : Join Claim) (t : Table Claim) : giver.summary (giver.losers join t) = ⟨"first.lib(a.obj)",#[⟨"a",0,.regular⟩,⟨"b",1,.regular⟩],#[⟨"c",2,true,true⟩]⟩ := by
+  rw [show giver.losers join t = {} by simp [ObjectFile.losers,giver,text]]
   decide +kernel
-theorem stand_sums (t : Table Claim) : (alternate ("d","a")).summary ((alternate ("d","a")).losers t) =
+theorem stand_sums (join : Join Claim) (t : Table Claim) : (alternate ("d","a")).summary ((alternate ("d","a")).losers join t) =
     ⟨"</alternatename:d=a>",#[⟨"d",0,.fallback (some "a") false 3⟩],#[⟨"a",1,true,true⟩]⟩ := by
-  rw [show (alternate ("d","a")).losers t = {} by simp [ObjectFile.losers,alternate]]
+  rw [show (alternate ("d","a")).losers join t = {} by simp [ObjectFile.losers,alternate]]
   decide +kernel
 theorem import_sums : importer.summary = ⟨"second.dll",#[⟨"__imp_c",0,.imported⟩,⟨"c",1,.imported⟩],#[]⟩ := by decide +kernel
 

@@ -11,6 +11,7 @@ random links there are, and the seed of the first.
 
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+import itertools
 import os
 from pathlib import Path
 import random
@@ -569,6 +570,8 @@ def ordered(work, what):
 OWN = [("ld.lld", "x64", n) for n in ("__ImageBase", "__image_base__", "__CTOR_LIST__", "__DTOR_LIST__", "__RUNTIME_PSEUDO_RELOC_LIST__",
                                       "__RUNTIME_PSEUDO_RELOC_LIST_END__")]
 OWN += [("ld.lld", "x86", n) for n in ("___ImageBase", "___CTOR_LIST__", "___RUNTIME_PSEUDO_RELOC_LIST__")]
+OWN += [("ld", "x64", n) for n in ("__CTOR_LIST__", "__DTOR_LIST__", "__RUNTIME_PSEUDO_RELOC_LIST__", "__RUNTIME_PSEUDO_RELOC_LIST_END__")]
+OWN += [("ld", "x86", n) for n in ("___CTOR_LIST__", "___DTOR_LIST__", "___RUNTIME_PSEUDO_RELOC_LIST__")]
 OWN += [("lld-link", "x64", n) for n in ("__ImageBase", "__guard_flags", "__guard_fids_table", "__enclave_config")]
 OWN += [("lld-link", "x86", n) for n in ("___ImageBase", "___guard_flags", "___safe_se_handler_table", "___safe_se_handler_count")]
 
@@ -578,7 +581,7 @@ def owned(item):
     root, (called, machine, name) = item
     work = root / f"{called}-{machine}-{name}"
     work.mkdir()
-    gnu, wide = called == "ld.lld", machine == "x64"
+    gnu, wide = called != "lld-link", machine == "x64"
     target = f"--target={MACHINES[machine][0]}-{'w64-mingw32' if gnu else 'pc-windows-msvc'}"
     start = "start" if wide else "_start"
     constructor = f'.section .ctors,"dw"\n.{"quad" if wide else "long"} {start}\n' if gnu else ""
@@ -594,7 +597,7 @@ def owned(item):
     for given in ("member.lib", "member.o"):
         args = (["-m", MACHINES[machine][1], "-e", start, "-o", "out.exe"] if gnu else
                 ["/entry:start", "/subsystem:console", "/safeseh:no", "/out:out.exe"]) + ["main.o", given]
-        for maker, linker in (("lld", LLD / called), ("bald", BALD / called), ("lean", LEAN / "PeLinkMain")):
+        for maker, linker in (("other", Path(shutil.which(MACHINES[machine][2])) if called == "ld" else LLD / called), ("bald", BALD / called), ("lean", LEAN / "PeLinkMain")):
             program = work / maker / called
             program.parent.mkdir(exist_ok=True)
             program.unlink(missing_ok=True)
@@ -634,6 +637,54 @@ def banned(work, said, found):
         result = verdict(work, "out.exe", "lld-link", args) if made.returncode == 0 else "refused"
         if result != ("right" if found else "refused"):
             ERRORS.append(f"{name}, files that say {said}: {result}")
+
+
+# The rules for copies of a COMDAT group, as `.section` spells them.
+RULES = ["one_only", "discard", "same_size", "same_contents", "largest"]
+
+
+def copies(item):
+    """Linkers of a family must keep the same copy of a group, or all refuse the link. `extra` is another name in the same section."""
+    work, i, kinds, extra, gnu = item
+    work = work / f"{i}{'g' if gnu else ''}"
+    work.mkdir()
+    lines = ["int start(void); extern const char shared[]; int start(void) { return shared[0]; }"]
+    (work / "main.c").write_text(lines[0])
+    fills = [bytes([0xA0 + n]) * 8 for n in range(len(kinds))]
+    for n, (rule, size) in enumerate(kinds):
+        more = ".globl extra\\nextra:\\n" if extra else ""
+        text = f'.section .rdata,\\"dr\\",{rule},shared\\n.globl shared\\nshared:\\n.fill 8,1,{0xA0 + n}\\n{more}.fill {size - 8},1,{0xA0 + n}'
+        (work / f"copy{n}.c").write_text(f'__asm__("{text}");\n')
+    names = ["main", *(f"copy{n}" for n in range(len(kinds)))]
+    for name in names:
+        run(CLANG, "--target=x86_64-pc-windows-msvc", "-O1", "-c", f"{name}.c", "-o", f"{name}.o", where=work)
+    objects = [f"{name}.o" for name in names]
+    called = "ld" if gnu else "lld-link"
+    args = ["-e", "start", "-o", "out.exe", *objects] if gnu else ["/entry:start", "/subsystem:console", "/out:out.exe", *objects]
+    found = {}
+    for name, linker in (("ld", shutil.which(MACHINES["x64"][2])) if gnu else ("lld", LLD / "lld-link"), ("bald", BALD / called), ("lean", LEAN / "PeLinkMain")):
+        (work / name).mkdir()
+        program = work / name / called
+        program.symlink_to(Path(linker).resolve())
+        (work / "out.exe").unlink(missing_ok=True)
+        made = subprocess.run([program, *args], cwd=work, env={**os.environ, "BALD_CACHE": "0"}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        found[name] = "refused"
+        if made.returncode == 0:
+            data = (work / "out.exe").read_bytes()
+            found[name] = [n for n, fill in enumerate(fills) if fill in data]
+            if (result := verdict(work, "out.exe", called, args)) != "right":
+                ERRORS.append(f"{name} as {called}, copies {kinds}: {result}")
+    if len({str(x) for x in found.values()}) > 1:
+        ERRORS.append(f"copies {kinds}{' with another name' if extra else ''}, as {called}: {found}")
+
+
+def copied():
+    """All pairs, and three copies of different sizes where rules mix."""
+    all_ = [(rule, size) for rule in RULES for size in (8, 16)]
+    some = [x for x in all_ if x[0] in ("discard", "largest")]
+    threes = [tuple(zip(rules, sizes)) for rules in itertools.product(("discard", "largest"), repeat=3) if len(set(rules)) > 1
+              for sizes in itertools.permutations((8, 16, 24))]
+    return [((a, b), False) for a in all_ for b in all_] + [((a, b), True) for a in some for b in some] + [(x, False) for x in threes]
 
 
 # Directories, thread-local data and resources that linkers treat in ways of their own.
@@ -848,6 +899,102 @@ def resources(work, what):
         ERRORS.append(f"{what} that are lost: {wrong}")
 
 
+def member(section, group, value):
+    """A section of four bytes, alone or in a group."""
+    name = group or "plain"
+    return (f'.section {section},"dr"' + (f",discard,{group}\n.globl {group}\n{group}:" if group else "\n") + f" .long {value}\n")
+
+
+LISTED = "".join(member(".fuzz$b", n, v) for n, v in (("a1", 0x11), ("a2", 0x12))), "".join(member(".fuzz$b", n, v) for n, v in (("b1", 0x21), ("b2", 0x22)))
+# Order files, and what comes of them. LLD numbers a name by those before it: the last line of a name counts, and the next can get the same number.
+ORDER_FILES = {"none": ("", [0x11, 0x12, 0x21, 0x22]), "two": ("b2\na2\n", [0x22, 0x12, 0x11, 0x21]), "twice": ("b2\na2\nb2\na1\n", [0x12, 0x11, 0x22, 0x21]),
+         "others": ("# b2\nstart\nnone\n  b1\n\na2\n", [0x21, 0x12, 0x11, 0x22])}
+# Thread-local data of GNU ld, whose script has only the first of these ahead of the others.
+LAST = [(".tls$b", 5), (".tls$ZZZ", 4), (".tls$", 3), (".tls", 2), (".tls$AAA", 1)]
+
+
+def sequence(work):
+    """Linkers must have the sections of a table in the order that a file or a script gives, and no other order is right.
+    Code refers to one of the sections, so that the claim looks for the table."""
+    def link(maker, called, args):
+        program = work / f"{maker}-{called}"
+        program.mkdir(exist_ok=True)
+        program /= called
+        program.unlink(missing_ok=True)
+        linker = {"lld": LLD / called, "gnu": Path(shutil.which(MACHINES["x64"][2]) or "none"), "bald": BALD / (called if called == "lld-link" else "ld.lld"),
+                  "lean": LEAN / "PeLinkMain"}[maker]
+        program.symlink_to(linker.resolve())
+        (work / "out.exe").unlink(missing_ok=True)
+        subprocess.run([program, *args], cwd=work, env={**os.environ, "BALD_CACHE": "0"}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+
+    def expect(what, called, args, values):
+        found = (work / "out.exe").read_bytes()
+        at = found.find(struct.pack(f"<{len(values)}I", *values)) >= 0
+        result = verdict(work, "out.exe", called, args)
+        if not at or result != "right":
+            ERRORS.append(f"{what}: {result}{'' if at else ', another order'}")
+
+    for machine in ("x64", "x86"):
+        # The names in the file lack the underscore of i386.
+        under = "_" if machine == "x86" else ""
+        for name, source in zip("ab", LISTED):
+            (work / f"{name}.s").write_text(re.sub(r"\b([ab][12])\b", under + r"\1", source) + (f".globl {under}start\n.text\n{under}start: ret\n.rva {under}a1\n" if name == "a" else ""))
+            run(CLANG, f"--target={MACHINES[machine][0]}-pc-windows-msvc", "-c", f"{name}.s", "-o", f"{name}.o", where=work)
+        args = ["/entry:start", "/subsystem:console", "/safeseh:no", "/opt:noref", "/out:out.exe", "a.o", "b.o"]
+        for what, (names, _) in ORDER_FILES.items():
+            (work / f"{what}.txt").write_text(names)
+        for what, (_, values) in ORDER_FILES.items():
+            given = [f"/order:@{what}.txt", *args]
+            # The Lean linker takes no order file.
+            for maker in ("lld", "bald"):
+                link(maker, "lld-link", given)
+                expect(f"{maker} {machine}, order file {what}", "lld-link", given, values)
+            for other in ORDER_FILES:
+                if other != what and "(from the table .fuzz)" not in (wrong := verdict(work, "out.exe", "lld-link", [f"/order:@{other}.txt", *args])):
+                    ERRORS.append(f"{machine}, the order {what} instead of {other}: {wrong}")
+    (work / "t.s").write_text(".globl start\n.text\nstart: ret\n.rva data\n.data\n" +
+                              "".join(f'.section {name},"dw"\n{"data: " if name == ".tls" else ""}.long {value}\n' for name, value in LAST))
+    run(CLANG, "--target=x86_64-w64-mingw32", "-c", "t.s", "-o", "t.o", where=work)
+    args = ["-m", "i386pep", "-e", "start", "-o", "out.exe", "t.o"]
+    for maker, called in (("gnu", "ld"), ("bald", "ld"), ("lean", "ld"), ("bald", "ld.lld"), ("lld", "ld.lld"), ("lean", "ld.lld")):
+        if maker == "gnu" and not shutil.which(MACHINES["x64"][2]):
+            continue
+        link(maker, called, args)
+        first = called == "ld"
+        expect(f"{maker} as {called}, .tls$AAA", called, args, [1, 2, 3, 4, 5] if first else [2, 3, 1, 4, 5])
+        other = "ld.lld" if first else "ld"
+        if "(from the table .tls)" not in (wrong := verdict(work, "out.exe", other, args)):
+            ERRORS.append(f"the thread-local data of {called} as that of {other}: {wrong}")
+    # A table with one part of other attributes. GNU ld goes by the name alone, and LLD puts that part elsewhere. The claim asks for executable
+    # and discardable parts only if something refers to them, and has to look for the writable one.
+    for what, flags in (("executable", "xr"), ("discardable", "drD"), ("writable", "dw")):
+        for style, target in (("msvc", "x86_64-pc-windows-msvc"), ("gnu", "x86_64-w64-mingw32")):
+            for name, parts in (("whole", "abc"), ("part", "ac")):
+                (work / f"{style}-{name}.s").write_text(".globl start\n.text\nstart: ret\n.rva sa\n" + (".rva sb\n" if flags != "dw" else "") + ".section .rdata,\"dr\"\n.long 9\n" + "".join(
+                    f'.section .fuzz${c},"{flags if c == "b" else "dr"}"\ns{c}: .long {ord(c)}\n' for c in parts))
+                run(CLANG, f"--target={target}", "-c", f"{style}-{name}.s", "-o", f"{style}-{name}.o", where=work)
+        windows = ["/entry:start", "/subsystem:console", "/opt:noref", "/out:out.exe"]
+        gnu = ["-m", "i386pep", "-e", "start", "-o", "out.exe"]
+        apart, along = list(b"ac"), list(b"abc")
+        for maker, called, args, values in (
+                ("lld", "lld-link", windows, apart), ("bald", "lld-link", windows, apart), ("lld", "ld.lld", gnu, apart), ("bald", "ld.lld", gnu, apart),
+                ("lld", "lld-link", [*windows, "/merge:.fuzz=.rdata"], apart), ("bald", "lld-link", [*windows, "/merge:.fuzz=.rdata"], apart),
+                ("gnu", "ld", gnu, along), ("bald", "ld", gnu, along)):
+            if maker == "gnu" and not shutil.which(MACHINES["x64"][2]):
+                continue
+            style = "gnu" if args is gnu else "msvc"
+            link(maker, called, [*args, f"{style}-whole.o"])
+            expect(f"{maker} as {called}, {what} part, {args[-1]}", called, [*args, f"{style}-whole.o"], values)
+            if args is gnu:
+                other = "ld" if values is apart else "ld.lld"
+                if not (wrong := verdict(work, "out.exe", other, [*args, "gnu-whole.o"])).startswith("wrong"):
+                    ERRORS.append(f"the table with the {what} part by {called} as that of {other}: {wrong}")
+            elif flags == "dw":
+                link(maker, called, [*args, f"{style}-part.o"])
+                if not (wrong := verdict(work, "out.exe", called, [*args, f"{style}-whole.o"])).startswith("wrong"):
+                    ERRORS.append(f"the table without the {what} part by {maker} as {called}: {wrong}")
+
+
 def main():
     count = int(sys.argv[1]) if len(sys.argv) > 1 else 150
     first = int(sys.argv[2]) if len(sys.argv) > 2 else 0
@@ -881,6 +1028,8 @@ def main():
         for i, what in enumerate(DIRECTORIES):
             (root / f"directories{i}").mkdir()
             directories(root / f"directories{i}", what)
+        (root / "sequence").mkdir()
+        sequence(root / "sequence")
         (root / "handlers").mkdir()
         handlers(root / "handlers")
         (root / "templates").mkdir()
@@ -889,7 +1038,9 @@ def main():
             (root / f"resources{i}").mkdir()
             resources(root / f"resources{i}", what)
         (root / "own").mkdir()
+        (root / "copies").mkdir()
         with ThreadPoolExecutor(os.cpu_count()) as pool:
+            list(pool.map(copies, ((root / "copies", i, kinds, extra, gnu) for gnu in (False, True) for i, (kinds, extra) in enumerate(copied()))))
             list(pool.map(owned, ((root / "own", item) for item in OWN)))
             found = list(pool.map(one, ((root, seed) for seed in range(first, first + count))))
     for called in sorted({f[0] for f in found}):

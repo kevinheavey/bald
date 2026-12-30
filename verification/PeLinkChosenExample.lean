@@ -12,13 +12,13 @@ def start : Resolved := {weaks := .single}
 theorem offers : object.summary {} = ⟨"a.obj",#[⟨"f",0,.regular⟩,⟨"w",1,.fallback (some "f") false 3⟩],#[]⟩ := by
   simp [ObjectFile.summary,ObjectFile.offer,ObjectFile.leads,object,f,w,Symbol.isGlobal,Symbol.needs,List.range_succ]
 
-theorem lost : object.losers start.table = {} := by simp [ObjectFile.losers,object]
+theorem lost (join : Join Claim) : object.losers join start.table = {} := by simp [ObjectFile.losers,object]
 
 theorem loaded : ∃ r, start.load (.object object) = .ok r ∧ r.files = #[.object object] ∧ r.own = false ∧
     (r.table.find? "w").bind (·.chosen) = some ⟨0,1,.fallback (some "f") false 3⟩ := by
   have words : object.values "include" = [] := by simp [ObjectFile.values,ObjectFile.words,object]
   unfold Resolved.load
-  have lost : object.losers {} = {} := lost
+  have lost (join : Join Claim) : object.losers join {} = {} := lost join
   simp only [start,lost,offers]
   simp [words,Resolved.ask,Table.add,Table.need,Table.put,Table.define,Table.find?,bind,Except.bind,pure,Except.pure]
 
@@ -66,8 +66,21 @@ theorem loaded : ∃ r1 r, empty.load (.object first) = .ok r1 ∧ r1.load (.obj
   simp [Resolved.load,empty,summary2,none2,Resolved.ask,Table.add,Table.need,Table.put,Table.define,Table.demand,Table.find?,Std.HashMap.getElem_insert,Resolved.join,Claim.join,
     WeakRule.join,bind,Except.bind,pure,Except.pure]
 
+/-- By GNU ld's rule the first one counts. -/
+theorem loaded_first : ∃ r1 r, Resolved.load {weaks := .first} (.object first) = .ok r1 ∧ r1.load (.object second) = .ok r ∧ r.files = #[.object first,.object second] ∧ r.own = false ∧ r.lax = false ∧
+    r.weaks = .first ∧ (r.table.find? "n").bind (·.chosen) = some ⟨0,0,.fallback (some "a") false 4⟩ := by
+  have none1 : first.values "include" = [] := by simp [ObjectFile.values,ObjectFile.words,first]
+  have none2 : second.values "include" = [] := by simp [ObjectFile.values,ObjectFile.words,second]
+  have one : ∃ r1, Resolved.load {weaks := .first} (.object first) = .ok r1 ∧ r1 = {({weaks := .first} : Resolved) with files := #[.object first], table := ⟨#["a.obj"],#[⟨"n",some ⟨0,0,.fallback (some "a") false 4⟩,false,false⟩,⟨"a",none,true,true⟩],(({} : Std.HashMap String Nat).insert "n" 0).insert "a" 1⟩} := by
+    simp [Resolved.load,summary1,none1,Resolved.ask,Table.add,Table.need,Table.put,Table.define,Table.demand,bind,Except.bind,pure,Except.pure]
+  obtain ⟨r1,ran1,rfl⟩ := one
+  refine ⟨_,exists_and_left.mpr ⟨ran1,?_⟩⟩
+  simp [Resolved.load,summary2,none2,Resolved.ask,Table.add,Table.need,Table.put,Table.define,Table.demand,Table.find?,Std.HashMap.getElem_insert,Resolved.join,Claim.join,
+    WeakRule.join,bind,Except.bind,pure,Except.pure]
+
 end Twice
 
 #print axioms leads
 #print axioms Twice.loaded
+#print axioms Twice.loaded_first
 end PeLinkChosenExample

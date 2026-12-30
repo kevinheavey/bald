@@ -36,7 +36,7 @@ theorem filled_near (now : Slice Std.U8) (f : Fixup) (names : N) (index : Std.Us
   | false => exact Every.pair fun y next run => .ok (x64_near now f names four _ run)
 
 theorem single_meets {a : Std.I64} {f : Fixup} {names : N} (alone : x.pairing = .Single)
-    (added : (if arm then PairedRelocation.addend x else ok 0#i64) = ok a) (placed : section.Place.fixup place x.reloc a = ok f)
+    (added : (if arm then bald_macho_reloc.bald_macho_read.pairs.PairedRelocation.addend x else ok 0#i64) = ok a) (placed : section.Place.fixup place x.reloc a = ok f)
     (checks : ∃ r, asks.check link x.reloc = ok r) (site : ∀ v, Kept v → ∃ v', sites.site v x.reloc = ok (names,v') ∧ Kept v')
     (refuses : Refuses asks link Noted x.reloc (some f.place))
     (own : ∀ j, Own (!arm) f j → w.touches j) (eight : f.kind.val = 11 → f.width.val = 8) (four : 4 ≤ f.width.val)
@@ -83,7 +83,7 @@ theorem single_meets {a : Std.I64} {f : Fixup} {names : N} (alone : x.pairing = 
       exact .inr ⟨r,next,v₂,by simp only [said,bind_ok,uncurry],kept₂,fun h => .inl ⟨noted h,Near.frame near own⟩⟩
 
 theorem pair_meets {a : Std.I64} {m : bald_macho_types.RelocationInfo} {p n : Std.Usize} {names : N} (paired : x.pairing = .Subtrahend (some m))
-    (added : (if arm then PairedRelocation.addend x else ok 0#i64) = ok a)
+    (added : (if arm then bald_macho_reloc.bald_macho_read.pairs.PairedRelocation.addend x else ok 0#i64) = ok a)
     (at_ : lift (IScalar.hcast .Usize x.reloc.r_address) = ok p) (width : bald_macho_types.RelocationInfo.field_width x.reloc = ok n)
     (second : asks.second link m = ok names) (refuses : Refuses asks link Noted x.reloc none)
     (own : ∀ j, Span p.val n.val j → w.touches j)

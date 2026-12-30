@@ -74,6 +74,38 @@ fn an_as_needed_shared_definition_sizes_a_common_as_the_references_do() {
     }
 }
 
+/// Only a library's data that is in force replaces a COMMON: of the kept
+/// libraries with the name the first counts, and none once an object defines it.
+#[test]
+fn a_common_is_replaced_only_by_the_library_data_in_force() {
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
+    let ld = gnu_ld();
+    let data = ".data\n.globl value\n.type value,@object\n.size value,4\nvalue: .long 7\n";
+    let function = ".text\n.globl value\n.type value,@function\n.size value,1\nvalue: ret\n";
+    let function = t.dso(&ld, "function", function);
+    let weak_data = t.dso(&ld, "weakdata", &data.replace(".globl", ".weak"));
+    let first = t.dso(&ld, "first", data);
+    let last = t.dso(&ld, "last", data);
+    let common = t.obj("common", ".comm value,4,4\n");
+    let weak = t.obj("weak", ".data\n.weak value\nvalue: .long 9\n");
+    let check = |inputs: &[&str], last_needed: bool| {
+        for linker in [ld.clone(), t.bald("ld.bfd")] {
+            let mut args = vec!["entry.o"];
+            args.extend(inputs);
+            args.extend(["--as-needed", &last]);
+            t.link_ok(&linker, &args);
+            assert_eq!(t.needs("last.so"), last_needed, "{} {inputs:?}", linker.display());
+        }
+    };
+    check(&[&first, &common], false);
+    check(&[&common, &first, &common], false);
+    check(&[&function, &common, &first, &common], false);
+    check(&[&function, &first, &common], true);
+    check(&[&weak_data, &first, &common], true);
+    check(&[&first, &weak, &common], true);
+    check(&[&weak, &first, &common], true);
+}
+
 #[test]
 fn a_non_default_visibility_common_is_sized_as_the_references_do() {
     let Some(t) = AsmLinks::ready(&[], true) else { return };

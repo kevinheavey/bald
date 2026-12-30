@@ -282,6 +282,26 @@ pub fn order(
     phase("pe-section-sort");
     Ok(contributions)
 }
+/// Sorts the sections of each run with one output section and one name by
+/// their ranks. No other section moves, and those of one rank keep their order.
+fn rank_within_names<'a>(
+    contributions: &mut [Contribution],
+    name: impl Fn(InputSectionRef) -> &'a [u8],
+    rank: impl Fn(InputSectionRef) -> usize,
+) {
+    let mut start = 0;
+    while start < contributions.len() {
+        let (first, out, _) = contributions[start];
+        let shared = name(first);
+        let mut end = start + 1;
+        while end < contributions.len() && contributions[end].1 == out && name(contributions[end].0) == shared {
+            end += 1;
+        }
+        contributions[start..end].sort_by_key(|&(input, _, _)| rank(input));
+        start = end;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

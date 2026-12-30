@@ -27,34 +27,39 @@ instance : Foreign Unit where
 
 def own (seg : bald_macho_ids.OutputSegmentId) (off : Nat) : bald_macho_opcodes.Rebase := ⟨seg,⟨BitVec.ofNat 64 off⟩,none⟩
 
+def small (n : Nat) : Std.U8 := ⟨BitVec.ofNat 8 n⟩
+
 instance : Calls Unit where
-  function0 _ := ok ()
+  function0 _ f := ok (.Ok (),f)
   function1 _ := ok ()
-  function2 _ _ _ := ok ()
-  function3 _ _ _ _ := ok ()
-  function4 _ _ := ok ()
-  function5 _ f := ok (.Ok (),f)
-  function6 _ f := ok (.Ok (),f)
-  function7 _ := ok ()
-  function8 := ok ()
-  function9 _ := ok ()
-  function10 _ := ok (some .Arm64)
+  function2 _ := ok ()
+  function3 _ f := ok (.Ok (),f)
+  function4 _ f := ok (.Ok (),f)
+  function5 _ _ _ _ := ok ()
+  function6 _ _ _ := ok ()
+  function7 _ _ _ _ := ok ()
+  function8 _ _ := ok ()
+  function9 _ f := ok (.Ok (),f)
+  function10 _ f := ok (.Ok (),f)
+  -- A stand-in for bald-macho-chained, which says what it was given: the number of segments, and three numbers for each fixup. The second one tells rebases.
+  function11 image segs fixups _ _ _ _ := ok (.Ok (vec (small segs.val.length :: fixups.val.flatMap fun f => match f.kind with
+    | .Rebase t => [small f.offset.val,1#u8,small (t.val/2^12)]
+    | .Bind i _ => [small f.offset.val,0#u8,small i.val])),image,fixups)
+  function12 _ := ok (some .Arm64)
   -- The inputs have a pointer of each kind.
-  function11 _ _ := ok (.Ok ⟨vec [⟨0#u32,⟨2#u8,0x100#u64,1#i64,alloc.slice.Slice.into_vec (text "_other"),0#i64,false,none⟩⟩],vec [own 2#u8 0x108],
+  function13 _ _ := ok (.Ok ⟨vec [⟨0#u32,⟨2#u8,0x100#u64,1#i64,alloc.slice.Slice.into_vec (text "_other"),0#i64,false,none⟩⟩],vec [own 2#u8 0x108],
     vec [⟨2#u8,0x110#u64,alloc.slice.Slice.into_vec (text "_weak"),0#i64,none⟩]⟩)
-  function12 _ _ := ok ⟨vec [],vec []⟩
-  function13 := ok ⟨vec [],0#usize⟩
-  function14 _ := ok ()
-  function15 _ := ok (none,())
-  function16 t s := ok ((t.findIdx? fun x => x.val = s.val).map number)
-  function17 t n := ok (t.getD n.val (text ""))
+  function14 _ _ := ok ⟨vec [],vec []⟩
+  function15 := ok ⟨vec [],0#usize⟩
+  function16 _ := ok ()
+  function17 _ := ok (none,())
+  function18 t s := ok ((t.findIdx? fun x => x.val = s.val).map number)
+  function19 t n := ok (t.getD n.val (text ""))
   -- The first slot is a personality's.
-  function18 _ _ _ _ := ok ⟨[0x4000#u64]⟩
-  function19 := ok ()
-  function20 _ _ _ _ _ := ok (vec [])
-  function21 _ _ := ok ()
-  function22 _ := ok true
-  function23 _ := ok ()
+  function20 _ _ _ _ := ok ⟨[0x4000#u64]⟩
+  function21 _ _ _ _ _ := ok (vec [])
+  function22 _ _ := ok ()
+  function23 _ := ok true
 
 def set (ns : List Nat) : bald_macho_name_map.NameSet := ⟨vec [⟨BitVec.ofNat 64 (ns.map (2^·)).sum⟩],⟨BitVec.ofNat _ ns.length⟩⟩
 def table (es : List (Nat × Std.U64)) : bald_macho_name_map.NameMap Std.U64 :=
@@ -169,29 +174,29 @@ def spread : bald_macho_layout.ImageLayout := { layout true with
 
 def wants (off : Nat) (n : String) : bald_macho_opcodes.Bind := ⟨2#u8,⟨BitVec.ofNat 64 off⟩,1#i64,alloc.slice.Slice.into_vec (text n),0#i64,false,none⟩
 
-def field (l : List Std.U8) (p n : Nat) : Nat := ((l.drop p).take n).foldr (fun b r => 256*r+b.val) 0
-
-/-- The table, and what the first segment has after the chains are written. -/
+/-- What the encoder is given: the number of segments, and three numbers for each fixup. And the names of the imports. -/
 @[noinline, nospecialize] def chained (_ : Foreign Unit) (_ : Calls Unit) (spread : bald_macho_layout.ImageLayout) :
-    Option (List Std.U8 × List Std.U8 × List String) := observed do
+    Option (List Std.U8 × List String) := observed do
   let image := slice ((List.range 0x20).map fun i => if i = 9 then 0x40#u8 else if i = 10 then 1#u8 else 0#u8)
   let planned ← plan_chained .alone (vec [wants 0 "_a",wants 0x10 "_b",wants 0x18 "_a"]) (vec [own 2#u8 8]) spread 1#u8 0x10000#u64
   match planned with
   | .Err _ => fail .panic
   | .Ok planned => do
-    let (table,image) ← build_chained .alone image 0x4000#usize ⟨planned,spread,1#u8,0x10000#u64,0x4000#u64,false⟩
-    match table with
-    | .Ok table => ok (table.val,image.val,planned.imports.val.map fun i => spell i.name.val)
+    let (told,_) ← build_chained .alone image 0x4000#usize ⟨planned,spread,1#u8,0x10000#u64,0x4000#u64,false⟩
+    match told with
+    | .Ok told => ok (told.val,planned.imports.val.map fun i => spell i.name.val)
     | .Err _ => fail .panic
 
-def chainedImage : Option (List Std.U8 × List Std.U8 × List String) := chained inferInstance inferInstance spread
+def chainedImage : Option (List Std.U8 × List String) := chained inferInstance inferInstance spread
+
+def told (i : Nat) : Option Nat := chainedImage.map fun (l,_) => (l.getD i 0#u8).val
 
 /-- Each pointer has the number of its name. -/
-def ChainNumbers : Option (List String) := chainedImage.map fun (_,image,names) => [0,0x10,0x18].map fun p => names.getD (field image p 3) ""
+def ChainNumbers : Option (List String) := chainedImage.map fun (l,names) => [3,9,12].map fun p => names.getD (l.getD p 0#u8).val ""
 /-- The other pointer counts from the start of the image. -/
-def ChainTarget : Option Nat := chainedImage.map fun (_,image,_) => field image 8 4
+def ChainTarget : Option Nat := (told 6).map (·*2^12)
 /-- It follows the first one. -/
-def ChainNext : Option Nat := chainedImage.map fun (_,image,_) => field image 0 8/2^51%2^12*4
-/-- All segments have a place in the table. -/
-def ChainSegments : Option Nat := chainedImage.map fun (table,_,_) => field table 32 4
+def ChainNext : Option Nat := told 4
+/-- All segments are there. -/
+def ChainSegments : Option Nat := told 0
 end MachoFixupCases

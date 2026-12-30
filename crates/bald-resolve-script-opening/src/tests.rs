@@ -187,6 +187,59 @@ fn grouped_default_becomes_visible_after_its_first_pass_members() {
     state.advance(&order, at);
     assert_eq!(state.active.get(&key), Some(&3), "a rescan default must not retroactively close first-pass archives");
 }
+/// Quadratic work on this many names takes minutes.
+#[test]
+fn each_member_of_a_group_settles_the_providers_that_wait_for_it_alone() {
+    const COUNT: usize = 50_000;
+    let order = ScanOrder::new::<LoadedFile<'_>>(&[]);
+    let mut state = State::default();
+    let name = |kind: &str, index: usize| format!("{kind}{index}").into_bytes();
+    let (first, second) = (Visit::default(), Visit::default().next_group_pass());
+    for index in 0..COUNT {
+        let (key, operand) = (Key::Missing(2 * index), Key::Missing(2 * index + 1));
+        state.names.extend([(name("p", index), key), (name("c", index), operand)]);
+        state.facts.ensure(key).reference = Some(0);
+        state.facts.ensure(operand);
+        state.settling.group(key, index);
+        state.providers.push(Provider {
+            operands: vec![operand.into()],
+            group: true,
+            group_end: 3,
+            ..tracker(key, first, false).providers.remove(0)
+        });
+    }
+    state.advance(&order, first);
+    assert!(state.active.is_empty());
+    for index in 0..COUNT / 2 {
+        let member = name("c", index);
+        state.extracted(first, &[LazySym::StrongDef(&member)], &[None]);
+        state.advance(&order, first);
+        assert_eq!(state.active.len(), index + 1);
+    }
+    assert!(state.active.values().all(|&position| position == 3), "the group's first pass is not over");
+    for index in COUNT / 2..COUNT {
+        state.advance(&order, second);
+        assert_eq!(state.active.get(&Key::Missing(2 * (index - COUNT / 2))), Some(&1));
+        let member = name("c", index);
+        state.extracted(second, &[LazySym::StrongDef(&member)], &[None]);
+        state.advance(&order, second);
+    }
+    assert_eq!(state.active.len(), COUNT);
+}
+#[test]
+fn many_externs_are_each_undefined_once() {
+    const COUNT: usize = 100_000;
+    let order = ScanOrder::new::<LoadedFile<'_>>(&[]);
+    let mut state = State::default();
+    for index in 0..2 * COUNT {
+        let key = Key::Missing(index % COUNT);
+        state.facts.ensure(key);
+        let external = Some(format!("name{}", index % COUNT).as_str().into());
+        state.providers.push(Provider { external, ..tracker(key, Visit::default(), true).providers.remove(0) });
+    }
+    let expected: Vec<Name> = (0..COUNT).map(|index| format!("name{index}").as_str().into()).collect();
+    assert!(state.finish(&order).unwrap() == expected);
+}
 #[test]
 fn retained_definition_after_script_settles_only_a_later_archive_fallback() {
     let context = NameHashContext::default();

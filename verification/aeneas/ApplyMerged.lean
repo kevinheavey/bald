@@ -138,13 +138,11 @@ theorem row_flipped (D I d : Bool) {f : bald_layout_types.X86JumpFlip} (late : S
         ite_false, Bool.false_eq_true]
   simp only [row.Section.row, h, edit, uncurry, core.result.Result.Insts.CoreOpsTry.branch, bind_ok, bind_tc_ok, ite_false]
 
-/-- Whatever the dispatcher does to an instruction that it rewrites, the loop
-does, and then skips as many records as it says. -/
-theorem row_applied (D I d : Bool) {v a : Std.I64} (p : Plain M look l S r t n k v a) (room : k.val ≤ s.val.length)
+/-- What `apply` does for a relocation without a short path is what the row does with its operands. -/
+theorem store_applied (M I : Bool) {v a : Std.I64} (rec : Record S r t n k)
     (code : t ≠ bald_elf_types.R_X86_64_64 ∧ t ≠ bald_elf_types.R_X86_64_PC32 ∧ t ≠ bald_elf_types.R_X86_64_PLT32) {u : Slice Std.U8}
     {q : core.result.Result Bool anyhow.Error} (run : apply I s (input S r t n k v a) = ok (q, u)) :
-    row.Section.row M D I look S l d s r = ok (q, l, d, u) := by
-  refine row_plain D I d p room ?_
+    row.Section.store M I S s r k n ⟨v, a⟩ = ok (q, u) := by
   have b : scalar.handles t v (core.option.Option.is_some S.branch_routes) = ok false := by
     obtain ⟨b, short, codes⟩ := handled t v (core.option.Option.is_some S.branch_routes)
     cases b with
@@ -152,12 +150,20 @@ theorem row_applied (D I d : Bool) {v a : Std.I64} (p : Plain M look l S r t n k
     | true => rcases codes rfl with h | h; exacts [absurd h code.2.1, absurd h.1 code.2.2]
   have full : row.Section.store false I S s r k n ⟨v, a⟩ = ok (q, u) := by
     simp only [input] at run
-    simp only [row.Section.store, p.type, b, run, bald_input_types.SymbolId.index, lift, bind_ok, bind_tc_ok, ite_false, Bool.false_eq_true, ite_self]
+    simp only [row.Section.store, rec.type, b, run, bald_input_types.SymbolId.index, lift, bind_ok, bind_tc_ok, ite_false, Bool.false_eq_true, ite_self]
   cases M with
   | false => exact full
   | true =>
     rw [← full]
-    simp only [row.Section.store, p.type, code.1, lift, bind_ok, bind_tc_ok, ite_true, ite_false, Bool.false_eq_true]
+    simp only [row.Section.store, rec.type, code.1, lift, bind_ok, bind_tc_ok, ite_true, ite_false, Bool.false_eq_true]
+
+/-- Whatever the dispatcher does to an instruction that it rewrites, the loop
+does, and then skips as many records as it says. -/
+theorem row_applied (D I d : Bool) {v a : Std.I64} (p : Plain M look l S r t n k v a) (room : k.val ≤ s.val.length)
+    (code : t ≠ bald_elf_types.R_X86_64_64 ∧ t ≠ bald_elf_types.R_X86_64_PC32 ∧ t ≠ bald_elf_types.R_X86_64_PLT32) {u : Slice Std.U8}
+    {q : core.result.Result Bool anyhow.Error} (run : apply I s (input S r t n k v a) = ok (q, u)) :
+    row.Section.row M D I look S l d s r = ok (q, l, d, u) := by
+  exact row_plain D I d p room (store_applied M I p.toRecord code run)
 
 #print axioms general_merged
 #print axioms merged_written

@@ -150,9 +150,7 @@ def checkFollows (space : Bool) (a : Nat) : (ps : List (Member × Nat)) → Resu
       return ⟨.inr ⟨ok.down.1,ok.down.2,r,.empty,⟨hr,Nat.zero_le _,.inl rfl,by
         apply ByteArray.ext; simp,by simpa using zeros.down⟩,rfl⟩,rest.down⟩
 
-private def checkChain (name : String) : (ps : List (Member × Nat)) → Result (PLift (match ps with
-    | [] => True
-    | (m,a) :: rest => l.Follows x (l.spaced name) (a+m.section_.size) rest))
+private def checkChain (name : String) : (ps : List (Member × Nat)) → Result (PLift (l.Chain x name ps))
   | [] => .ok ⟨trivial⟩
   | (m,a) :: rest => l.checkFollows x (l.spaced name) (a+m.section_.size) rest
 
@@ -163,9 +161,16 @@ def checkListed (name : String) (ms : List Member) (ps : List (Member × Nat)) (
     let at_ ← rule (im.at (.part m.file m.number) = some p.2) "wrong address"
     have h := List.find?_some hp
     return ⟨p,List.mem_of_find?_eq_some hp,by simp at h; exact h.1,by simp at h; exact h.2,at_.down⟩) ms
-  let ordered ← rule ((ps.map (·.1)).Pairwise fun p q => l.before name p q = true) "out of order"
-  let follows ← l.checkChain x name ps
-  return ⟨fun p mem => ⟨own p mem,known.down p mem⟩,all.down,ordered.down,follows.down⟩
+  let ordered ← rule ((ps.map (·.1)).Pairwise fun p q => l.kind name p.section_ = l.kind name q.section_ → l.before name p q = true) "out of order"
+  let follows ← every (fun kind => l.checkChain x name (ps.filter fun p => l.kind name p.1.section_ == kind)) (ps.map fun p => l.kind name p.1.section_).eraseDups
+  return ⟨fun p mem => ⟨own p mem,known.down p mem⟩,all.down,ordered.down,fun kind => by
+    by_cases some_ : ∃ p ∈ ps, l.kind name p.1.section_ = kind
+    · obtain ⟨p,hp,is⟩ := some_
+      exact follows.down kind (List.mem_eraseDups.mpr (List.mem_map.mpr ⟨p,hp,is⟩))
+    · have none_ : (ps.filter fun p => l.kind name p.1.section_ == kind) = [] :=
+        List.filter_eq_nil_iff.mpr fun p hp e => some_ ⟨p,hp,eq_of_beq e⟩
+      rw [none_]
+      trivial⟩
 
 /-! ## The whole file -/
 
@@ -205,7 +210,8 @@ def check (describe : Thing → String) : Result (PLift (Preserves l x im)) := d
     if h : ∃ m ∈ t.2, (im.at (.part m.file m.number)).isSome = true then
       let places := (t.2.filterMap fun m => (im.at (.part m.file m.number)).map (m,·)).mergeSort fun p q =>
         if l.loose t.1 then decide (p.2 ≤ q.2) else
-          decide (p.1.section_.name < q.1.section_.name) || p.1.section_.name == q.1.section_.name &&
+          if p.1.section_.name != q.1.section_.name then l.earlier p.1.section_.name q.1.section_.name else
+          decide (l.rank p.1 < l.rank q.1) || l.rank p.1 == l.rank q.1 &&
             (decide (p.1.file < q.1.file) || p.1.file == q.1.file && decide (p.2 ≤ q.2))
       have own : ∀ p ∈ places, p.1.Among t.2 := by
         intro p mem

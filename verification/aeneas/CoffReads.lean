@@ -125,6 +125,8 @@ structure Object (data : Slice Std.U8) (obj : CoffObject) (o : PeLink.ObjectFile
   /-- The rows of the file, which are the symbols of the Lean linker. -/
   reads : o.Reads (bytes data.val) h rows
   symbols : Known data h rows.toList obj.symbols old new
+  /-- What `symbol_index` lists of them. -/
+  index : ∀ x, CoffObject.symbol_index obj = ok x → CoffIndex.Lists rows.toList (CoffTable.shown x)
   headers : Sections.list obj.sections = old ++ new
   count : old.length = h.sections
   /-- Bald's list of COMDAT definitions, which it makes again later if a symbol declares a section. -/
@@ -177,11 +179,16 @@ private theorem row_inside {b : ByteArray} {h : PeLink.Header} : ∀ {rows : Lis
     · omega
     · exact row_inside rest r hr
 
-/-- **If both linkers accept an object of less than 4 GiB, they read the same.** -/
-theorem object_exact {name_ path : String} {data : Slice Std.U8} {p q : ParsedHeaders} {syms} {obj : CoffObject} {o : PeLink.ObjectFile}
+/-- What is known after the symbols, before `finish`. -/
+theorem decoded {name_ path : String} {data : Slice Std.U8} {p q : ParsedHeaders} {syms} {o : PeLink.ObjectFile}
     (small : data.val.length < 2^32) (headers : ParsedHeaders.read name_ data = ok (.Ok p)) (symbols : ParsedHeaders.decode_symbols p = ok (.Ok syms,q))
-    (finish_ : ParsedHeaders.finish q syms = ok (.Ok obj)) (lean : PeLink.readObject path (bytes data.val) = .ok o) :
-    ∃ h rows old new, Object data obj o h rows old new := by
+    (lean : PeLink.readObject path (bytes data.val) = .ok o) :
+    ∃ h rows first f, o.Reads (bytes data.val) h rows ∧
+      (∀ i t, i < h.sections → o.sections[i]? = some t → PeLink.Noted (bytes data.val) h rows t.flags i rows.size t.comdat) ∧
+      CoffHeader.Same h p.header first f ∧ CoffDecode.Headers data h p ∧
+      (∀ i x, (Sections.list p.sections)[i]? = some x → At data (h.first+40*i) x) ∧
+      ∃ s n q' new, (syms = (s,n) ∧ q = { p with sections := q' }) ∧ Sections.list q' = Sections.list p.sections ++ new ∧
+        Known data h rows.toList s (Sections.list p.sections) new := by
   obtain ⟨h,rows,reads,grouped⟩ := PeLink.readObject_groups lean
   obtain ⟨first,f,nsec,same,nv,got,rest⟩ := CoffOpen.open_exact headers reads.header
   obtain ⟨count,each⟩ := headers_exact got
@@ -206,10 +213,18 @@ theorem object_exact {name_ path : String} {data : Slice Std.U8} {p q : ParsedHe
         · cases loc
       · omega
   obtain ⟨s,n,q',new,run,cl,known⟩ := symbols_exact g reads.chain sects (by omega) few
-  have : syms = (s,n) ∧ q = { p with sections := q' } := by
-    have := symbols.symm.trans run
-    simpa using this
-  obtain ⟨rfl,rfl⟩ := this
+  refine ⟨h,rows,first,f,reads,grouped,same,g,fun i x hx => same.first_ ▸ each i x hx,s,n,q',new,by simpa using symbols.symm.trans run,cl,known⟩
+
+/-- **If both linkers accept an object of less than 4 GiB, they read the same.** -/
+theorem object_exact {name_ path : String} {data : Slice Std.U8} {p q : ParsedHeaders} {syms} {obj : CoffObject} {o : PeLink.ObjectFile}
+    (small : data.val.length < 2^32) (headers : ParsedHeaders.read name_ data = ok (.Ok p)) (symbols : ParsedHeaders.decode_symbols p = ok (.Ok syms,q))
+    (finish_ : ParsedHeaders.finish q syms = ok (.Ok obj)) (lean : PeLink.readObject path (bytes data.val) = .ok o) :
+    ∃ h rows old new, Object data obj o h rows old new := by
+  obtain ⟨h,rows,first,f,reads,grouped,same,g,each,s,n,q',new,⟨rfl,rfl⟩,cl,known⟩ := decoded small headers symbols lean
+  obtain ⟨_,_,fits,_,room⟩ := CoffHeader.lean_parts reads.header
+  rw [LinkBytes.bytes_size] at fits room
+  have pos : h.rows*18 ≤ h.rows*h.width := Nat.mul_le_mul_left _ (by rcases g.width with w | w <;> omega)
+  have few : h.sections+h.rows < 2^31 := by omega
   have newlen : new.length ≤ h.rows := by
     rw [known.count]
     exact (List.length_filter_le _ _).trans (by have := few_rows reads.chain (Nat.zero_le _); omega)
@@ -219,7 +234,7 @@ theorem object_exact {name_ path : String} {data : Slice Std.U8} {p q : ParsedHe
   have symbols_ : obj.symbols = s := symbols_
   have oldlen := g.sections
   refine ⟨h,rows,Sections.list p.sections,new,?_⟩
-  refine { data_ := d, machine := ?_, reads, symbols := by rw [symbols_]; exact known, headers := by rw [sections_,cl], count := g.sections, comdats := ?_, groups := ?_, weaks := ?_, sections := ?_, declared_ := ?_ }
+  refine { data_ := d, machine := ?_, reads, symbols := by rw [symbols_]; exact known, index := fun x run => by unfold CoffObject.symbol_index at run; rw [symbols_] at run; exact CoffTable.index_lists known reads.chain (by omega) x run, headers := by rw [sections_,cl], count := g.sections, comdats := ?_, groups := ?_, weaks := ?_, sections := ?_, declared_ := ?_ }
   · rw [show obj.header = p.header from header_,reads.machine]; exact same.machine
   · intro none_
     obtain ⟨defs,is,all⟩ := known.comdats fun r hr => none_ r (Array.mem_toList_iff.mp hr)
@@ -237,7 +252,6 @@ theorem object_exact {name_ path : String} {data : Slice Std.U8} {p q : ParsedHe
     have yes := this.1
     rw [show t.flags = u.flags by rw [ren.same],(PeLink.sectionAt_data hu).1] at yes
     have at_ := each i x hx
-    rw [same.first_] at at_
     rw [← at_.flags,flag_kept] at yes
     refine CoffGroups.group_exact reads.chain (by rw [hx]; exact comdat_flag.trans yes) (by simpa using this.2)
   · intro k r s' i hr hs is
@@ -271,7 +285,6 @@ theorem object_exact {name_ path : String} {data : Slice Std.U8} {p q : ParsedHe
     obtain ⟨u,t,hu,ht,ren⟩ := reads.sections i.val lt
     have here : (Sections.list q')[i.val]? = some x := by rw [cl,List.getElem?_append_left (by omega)]; exact hx
     have at_ := each i.val x hx
-    rw [same.first_] at at_
     exact ⟨x,u,t,hx,section_exact d kept rfl (by rw [sections_]; exact here) (good _ _ here) at_ hu,ht,ren⟩
   · intro i j r ij hr
     have lt := (List.getElem?_eq_some_iff.mp hr).1

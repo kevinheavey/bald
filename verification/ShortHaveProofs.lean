@@ -10,16 +10,16 @@ open Relr
 variable {c : Case} {β : Nat} {x : Inputs} {common : Nat × Nat → Option Name} {changed : Nat → Nat → Nat → Option Nat}
 
 /-- Constants and unwind records are never written, run or copied for a thread. -/
-theorem plain_of (src : Sources x c common) (k : Checked c) {q : Nat × Nat} (mq : q ∈ keptIn x c) :
+theorem plain_of (src : Parts x c common) (k : Checked c) {q : Nat × Nat} (mq : q ∈ keptIn x c) :
     ((x.at_ q).writes = true ∨ (x.at_ q).threads = true ∨ (x.at_ q).code = true) → (x.at_ q).merges = false ∧ (x.at_ q).frames = false := by
   obtain ⟨h1,h2,h3,h4,_⟩ := mem_kept.mp mq
   intro some_
   constructor
   · rw [Bool.eq_false_iff]
     intro merges
-    have p := src.parts k.flat h1 h2 h3 merges
+    have p := src.constants k.flat h1 h2 h3 merges
     have inside : q.1 < c.link.source.files.size := Nat.lt_of_lt_of_le h1 src.small
-    have count := (src.objects q.1 h1).sections.1
+    have count := (src.parted q.1 h1).sections.1
     have mine := (Bool.and_eq_true_iff.mp (Array.all_eq_true_iff_forall_mem.mp (Array.all_eq_true_iff_forall_mem.mp k.flat c.link.source.files[q.1]! (by rw [getElem!_pos _ q.1 inside]; exact Array.getElem_mem inside))
       (origin_ c q) (by show c.link.source.files[q.1]!.sections[q.2]! ∈ _; rw [getElem!_pos c.link.source.files[q.1]!.sections q.2 (by omega)]; exact Array.getElem_mem (by omega)))).2
     rw [(src.at_ h1 h2).loaded,h3,show Case.mergeable (origin_ c q) = true by rw [← src.merges h1 h2 h3]; exact merges] at mine
@@ -85,7 +85,7 @@ theorem edge_some {n : String} (there : c.places.edge.contains n = true) : ∃ a
   exact Option.isSome_iff_exists.mp there
 
 /-- Each name of the linker serves its purpose. -/
-theorem serves_all (src : Sources x c common) (k : Checked c) (fit : Fit c β) (same : Same x c common) {n : String} {a : Nat} (at_ : c.places.edge[n]? = some a) {p : Purpose}
+theorem serves_all (src : Parts x c common) (k : Checked c) (fit : Fit c β) (same : Same x c common) {n : String} {a : Nat} (at_ : c.places.edge[n]? = some a) {p : Purpose}
     (is : purpose x (ascii n) = some p) : Serves x (image c β) (layoutOf x c common changed) ((layoutOf x c common changed).names (ascii n)) p := by
   have ad := addressed (changed := changed) src k.flat k.complete k.listed k.entries k.bounds
   have pl := places (changed := changed) src k.complete k.listed k.sections k.stems
@@ -120,9 +120,9 @@ theorem serves_all (src : Sources x c common) (k : Checked c) (fit : Fit c β) (
       rw [at_] at quiet
       simp only [Option.all_some,Bool.and_eq_true] at quiet
       exact serves_header h k.edges which at_ ⟨h.still quiet.1,h.still quiet.2⟩
-    have code := fun which => serves_code k.edges pl (name := m) which at_ (fun q mq yes => plain q mq (.inr (.inr yes))) (g := image c β)
-    have data := fun which => serves_data k.edges pl (name := m) which at_ (fun q mq yes => plain q mq (.inl yes)) (g := image c β)
-    have end_ := fun which => serves_end k.edges pl (name := m) which at_ (g := image c β)
+    have code := fun which => serves_code pl (limited_code k.edges (name := m) which at_) (fun q mq yes => plain q mq (.inr (.inr yes))) (g := image c β)
+    have data := fun which => serves_data pl (limited_data k.edges (name := m) which at_) (fun q mq yes => plain q mq (.inl yes)) (g := image c β)
+    have end_ := fun which => serves_end pl (limited_end k.edges (name := m) which at_) (g := image c β)
     simp only [List.mem_cons,List.not_mem_nil,or_false,Prod.mk.injEq] at mem
     rcases mem with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
       ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩
@@ -184,7 +184,7 @@ theorem serves_all (src : Sources x c common) (k : Checked c) (fit : Fit c β) (
     exact range_there src k same at_ bound
 
 /-- The target of a reference is in the file. -/
-theorem has_of (src : Sources x c common) (def_ : Defined x c common) (k : Checked c) (fit : Fit c β) (same : Same x c common) {key : Key} {t : Target} {kind : Nat}
+theorem has_of (src : Parts x c common) (def_ : Defined x c common) (k : Checked c) (fit : Fit c β) (same : Same x c common) {key : Key} {t : Target} {kind : Nat}
     (meets : Meets x c common key (c.place key) t) (sort_ : c.plan.kind key = kind) (alloc : ∀ g n off, c.place key = .inside g n off → (origin_ c (g,n)).alloc = true)
     {addend : Int} (dynamic : ∀ n weak, t = .open_ n weak → weak = true ∨ ∀ a, c.places.edge[c.label key]? = some a → c.nowhere (c.label key) a = false)
     (gone : ∀ n weak, t = .open_ n weak → c.place key = .missing → weak = true) (ok : c.targets key addend = true) : ((layoutOf x c common changed).shift β).Has x (running c β) (spot x t kind addend).1 := by

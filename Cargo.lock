@@ -1648,6 +1648,7 @@ name = "bald-c2"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-c2-coff",
  "bald-c2-inputs",
  "bald-c2-symbols",
  "bald-c2-toolset",
@@ -1671,6 +1672,14 @@ dependencies = [
  "bald-pdb-msf",
  "tempfile",
  "twox-hash",
+]
+
+[[package]]
+name = "bald-c2-coff"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-coff-types",
 ]
 
 [[package]]
@@ -4040,6 +4049,7 @@ dependencies = [
  "bald-resolve-extract",
  "bald-resolve-extract-demand",
  "bald-resolve-extract-types",
+ "bald-resolve-types",
  "bald-script-early",
  "bald-script-expr",
  "bald-script-name",
@@ -16103,10 +16113,13 @@ dependencies = [
  "bald-args-common",
  "bald-args-types",
  "bald-elf-types",
+ "bald-file-ranges",
  "bald-input-format",
  "bald-lto-control",
  "bald-msvc-librarian",
+ "bald-msvc-profile",
  "bald-par",
+ "bald-pdb-msf",
 ]
 
 [[package]]
@@ -19247,12 +19260,15 @@ version = "1.1.0"
 dependencies = [
  "bald-build-runtime",
  "bald-bumpalloc",
+ "bald-c2-coff",
  "bald-env",
  "bald-lto-built",
  "bald-native-process",
  "bald-par",
+ "bald-pdb-msf-file",
  "bald-pe-frontend",
  "bald-test-support-lld",
+ "bald-test-support-par",
  "tempfile",
 ]
 
@@ -20017,6 +20033,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-c2-artifacts",
+ "bald-c2-coff",
  "bald-c2-driver",
  "bald-c2-inputs",
  "bald-c2-toolset",
@@ -22037,6 +22054,7 @@ dependencies = [
  "bald-pe-section-plan",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
+ "bald-pe-write-types",
  "bald-rayon",
  "rustc-hash",
 ]
@@ -22726,7 +22744,9 @@ dependencies = [
  "anyhow",
  "bald-c2-artifacts",
  "bald-c2-driver",
+ "bald-c2-symbols",
  "bald-c2-toolset",
+ "bald-coff-archive",
  "bald-coff-types",
  "bald-output-io",
  "bald-output-stage",
@@ -22903,6 +22923,7 @@ dependencies = [
 name = "bald-pe-placements"
 version = "3.0.0"
 dependencies = [
+ "bald-parallel-write",
  "bald-pe-write-plan",
  "bald-pe-write-types",
 ]
@@ -22948,6 +22969,7 @@ dependencies = [
  "bald-error",
  "bald-parallel-write",
  "bald-pe-output-field",
+ "bald-pe-placements",
  "bald-pe-reloc-field",
  "bald-pe-section-plan",
  "bald-pe-write-plan",
@@ -26060,6 +26082,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-resolve-script-facts"
+version = "1.0.0"
+dependencies = [
+ "bald-input-types",
+ "bald-resolve-scan-order",
+ "bald-script-expr",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-resolve-script-opening"
 version = "18.0.0"
 dependencies = [
@@ -26073,6 +26105,7 @@ dependencies = [
  "bald-resolve-extract-types",
  "bald-resolve-lazy-table",
  "bald-resolve-scan-order",
+ "bald-resolve-script-facts",
  "bald-script-expr",
  "bald-script-name",
  "bald-test-support-elf-images",

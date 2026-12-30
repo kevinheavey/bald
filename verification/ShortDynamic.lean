@@ -32,12 +32,15 @@ def NameRow.names (r : NameRow) : List Name :=
   let full := r.version.toList.map fun v => versioned r.name v.2
   if r.hidden || r.place == 0 && r.version.isSome then full else r.name :: full
 
-/-- The library as a file of the link: its definitions count like weak ones, and what it refers to is needed from others. Its section keeps
-the name by which programs ask for the library: that in DT_SONAME, or else that of the file. -/
+/-- A variable with initial values, which can take the place of COMMON storage. -/
+def Object.fills (o : Object) (r : NameRow) : Bool := r.bind == 1 && r.kind == 1 && stored o.bytes r.value < o.bytes.size
+
+/-- The library as a file of the link: its definitions count like weak ones, except those that a linker looks for if there is only COMMON storage. What it refers to is
+needed from others. Its section keeps the name by which programs ask for the library: that in DT_SONAME, or else that of the file. -/
 def Object.opened (o : Object) : Object := if !o.shared then o else { o with
   sections := (tag o.bytes 14).elim o.sections (fun i => #[{ (default : Section) with name := string o.bytes i }])
   symbols := (o.rows.flatMap fun r =>
-    if r.defines then r.names.map fun n => { (default : Symbol) with name := n, bind := 2, kind := r.kind, place := 0xfff1, value := r.bind }
+    if r.defines then r.names.map fun n => { (default : Symbol) with name := n, bind := if o.fills r then 1 else 2, kind := r.kind, place := 0xfff1, value := r.bind }
     else if r.place = 0 ∧ r.bind ≠ 0 then r.names.map fun n => { (default : Symbol) with name := n, bind := r.bind, kind := r.kind } else []).toArray }
 
 def Object.needed (o : Object) : Name := o.sections[0]!.name
@@ -69,16 +72,23 @@ def visibility (x : Inputs) (n : Name) : Nat :=
 def supplied (x : Inputs) (n : Name) : Option (Object × NameRow) :=
   (libraries x).findSome? fun o => (o.rows.find? fun r => r.defines && r.names.contains n).map (o,·)
 
-/-- COMMON storage gives way to a variable of a library that has initial values, unless the name is hidden or `keeping` says otherwise. -/
-def yields (x : Inputs) (n : Name) : Bool :=
-  strongest (plainObjects x) n == 2 && (visibility x n == 0 || visibility x n == 3) &&
-    (supplied x n).any fun (o,r) => !o.keeps.contains n && r.bind == 1 && r.kind == 1 && stored o.bytes r.value < o.bytes.size
+/-- How many objects stand before the library that takes the place of COMMON storage for the name. That is the first one whose variable has initial values, if it stands behind
+the storage or before all other libraries with the name. `keeping` can say otherwise. -/
+def replacer (x : Inputs) (n : Name) : Option Nat :=
+  let has := fun (o : Object) => o.rows.find? fun r => o.shared && r.defines && r.names.contains n
+  ((List.range x.size).find? fun i =>
+    let before := (x.take i).toList
+    !x[i]!.keeps.contains n && (has x[i]!).any x[i]!.fills &&
+      (before.all (fun o => (has o).isNone) || before.any fun o => !o.shared && o.symbols.any fun s => s.common && s.plain.name == n)).map fun i => ((x.take i).filter (!·.shared)).size
 
-/-- A name that gives way is only a reference. -/
-def Symbol.settled (x : Inputs) (s : Symbol) : Symbol := if s.bind ≠ 0 ∧ yields x s.name then {s with place := 0} else s
+/-- COMMON storage gives way to a library's variable, unless the name is hidden. -/
+def yields (x : Inputs) (n : Name) : Bool := strongest (plainObjects x) n == 2 && (visibility x n == 0 || visibility x n == 3) && (replacer x n).isSome
+
+/-- COMMON storage that gives way is only a reference, and so is a weak definition before the library. One behind it counts. -/
+def Symbol.settled (x : Inputs) (i : Nat) (s : Symbol) : Symbol := if s.bind ≠ 0 ∧ yields x s.name ∧ (s.common ∨ (replacer x s.name).any (i < ·)) then {s with place := 0} else s
 
 /-- The files whose sections go into the output. -/
-def objects (x : Inputs) : Inputs := (plainObjects x).map fun o => {o with symbols := o.symbols.map (·.settled x)}
+def objects (x : Inputs) : Inputs := (plainObjects x).mapIdx fun i o => {o with symbols := o.symbols.map (·.settled x i)}
 
 /-- A library refers to the name or defines it, so it has to see the program's definition. `n` is the name in the object file, perhaps with a version. -/
 def mentioned (x : Inputs) (n : Name) : Bool :=

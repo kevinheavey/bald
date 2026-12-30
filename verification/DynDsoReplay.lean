@@ -61,7 +61,7 @@ private def probe (ds : List Lib) (lines : Array String) : IO Nat := do
       count := count+1
       let before := if bit 8 then none else some 2
       let events := [Event.demand false,.demand true,.strong,.weak,.script,.common]
-      let init : State := ⟨{f with diagnostic := bit 7},bit 4,bit 5⟩
+      let init : State := ⟨{f with diagnostic := bit 7},bit 4,bit 5,false⟩
       for e in events do
         let (s,rest) := advance before (bit 6) (bit 6 && displaces d sym) init [(2,e)]
         let flags := [s.flags.regular,s.flags.archive,s.flags.dso,s.flags.common,s.flags.diagnostic,

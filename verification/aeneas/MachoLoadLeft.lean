@@ -1,4 +1,5 @@
-import MachoLoadLink
+import MachoLoadMixed
+import MachoLoadAll
 import MachoLoadTwins
 import MachoLoadTraced
 
@@ -220,39 +221,24 @@ theorem definer_first (agree : ∀ x ∈ offers z1, provided r x.1 x.2.2 = provi
   obtain ⟨x,found,same,mem⟩ := found_some (number_some.mp ⟨j,h⟩)
   rw [MachoLoadMixed.definer_is h found,MachoLoadMixed.definer_is (number_first h).1 (x := x) (by rw [offers_append,List.find?_append,found]; rfl),← same,agree x mem]
 
+theorem known_first (n : String) (h : ∃ c ∈ z1, n ∈ named c) : ∃ c ∈ z1 ++ z2, n ∈ named c := let ⟨c,h,k⟩ := h; ⟨c,List.mem_append_left _ h,k⟩
+
+theorem first_twin : Twin (setting r e (z1 ++ z2)).w (setting r' e z1).w (Alike r r' e e (z1 ++ z2) z1) (First e z1 z2) := by
+  refine twin ?_ (fun h => congrArg _ (first_file h)) known_first
+  rintro m k m' k' (⟨rfl,a⟩ | ⟨q,a,rfl,rfl⟩) (⟨rfl,b⟩ | ⟨q',b,rfl,rfl⟩) <;> simp only [List.length_append] <;> omega
+
 /-- **The first round is the beginning of a run with all archives.** -/
-theorem first_round (agree : ∀ x ∈ offers z1, provided r x.1 x.2.2 = provided r' x.1 x.2.2) (roots : List String) {s left}
-    (ok : (setting r e (z1 ++ z2)).w.walk.go {} ((setting r e (z1 ++ z2)).w.pool (z1 ++ z2).length)
-      ((roots.filterMap (setting r e (z1 ++ z2)).number).map .refer ++ ((List.range' (z1 ++ z2).length e.length).flatMap (setting r e (z1 ++ z2)).w.work ++ (List.range (names z1).length).map .register)) [] = .ok (s,left)) :
-    ∃ t rest, (setting r' e z1).w.walk.go {} ((setting r' e z1).w.pool z1.length)
-      ((roots.filterMap (setting r' e z1).number).map .refer ++ ((List.range' z1.length e.length).flatMap (setting r' e z1).w.work ++ (List.range (names z1).length).map .register)) [] = .ok (t,rest) ∧
-      List.Forall₂ (First e z1 z2) s.placed t.placed := by
-  have known : ∀ n, (∃ c ∈ z1, n ∈ named c) → ∃ c ∈ z1 ++ z2, n ∈ named c := fun n ⟨c,h,k⟩ => ⟨c,List.mem_append_left _ h,k⟩
-  have tw : Twin (setting r e (z1 ++ z2)).w (setting r' e z1).w (Alike r r' e e (z1 ++ z2) z1) (First e z1 z2) := by
-    refine twin ?_ (fun h => congrArg _ (first_file h)) known
-    rintro m k m' k' (⟨rfl,a⟩ | ⟨q,a,rfl,rfl⟩) (⟨rfl,b⟩ | ⟨q',b,rfl,rfl⟩) <;> simp only [List.length_append] <;> omega
-  have numbers {i j : Nat} (h : Alike r r' e e (z1 ++ z2) z1 i j) : i = j ∧ ∃ n, (setting r' e z1).number n = some j := by
-    obtain ⟨n,a,b⟩ := h
-    rw [(number_first (r := r) (z2 := z2) b).1] at a
-    exact ⟨(Option.some.inj a).symm,n,b⟩
-  have same : Same (Alike r r' e e (z1 ++ z2) z1) (First e z1 z2) (fun _ => False)
-      ((roots.filterMap (setting r e (z1 ++ z2)).number).map .refer ++ ((List.range' (z1 ++ z2).length e.length).flatMap (setting r e (z1 ++ z2)).w.work ++ (List.range (names z1).length).map .register))
-      ((roots.filterMap (setting r' e z1).number).map .refer ++ ((List.range' z1.length e.length).flatMap (setting r' e z1).w.work ++ (List.range (names z1).length).map .register)) := by
-    refine (refers_same known roots).append ((works_same tw ?_).append ?_)
-    · rw [List.range'_eq_map_range,List.range'_eq_map_range,List.forall₂_map_left_iff,List.forall₂_map_right_iff,List.forall₂_same]
-      exact fun q hq => .inr ⟨q,List.mem_range.mp hq,rfl,rfl⟩
-    · have : ∀ l : List Nat, (∀ i ∈ l, i < (names z1).length) → Same (Alike r r' e e (z1 ++ z2) z1) (First e z1 z2) (fun _ => False) (l.map .register) (l.map .register) := by
-        intro l
-        induction l with
-        | nil => intro _; exact .nil
-        | cons i l ih =>
-          intro small
-          have at_ := idx_at (names_once z1) (List.getElem?_eq_getElem (small i List.mem_cons_self))
-          exact .register ⟨_,(number_first (r' := r') at_).1,at_⟩ (ih fun j hj => small j (List.mem_cons_of_mem _ hj))
-      exact this _ fun i hi => List.mem_range.mp hi
-  have start_ : Like (setting r e (z1 ++ z2)).w (setting r' e z1).w (Alike r r' e e (z1 ++ z2) z1) (First e z1 z2) (fun _ => False) [] [] {} ((setting r e (z1 ++ z2)).w.pool (z1 ++ z2).length) {} ((setting r' e z1).w.pool z1.length) := by
-    refine ⟨fun _ => rfl,fun _ => rfl,fun _ => .inr rfl,fun h => .inr ?_,fun _ => .inr rfl,fun h => h.elim,fun {m k} mk => ?_,[],[],rfl,rfl,.nil⟩
-    · obtain ⟨rfl,n,num⟩ := numbers h
+theorem first_round (agree : ∀ x ∈ offers z1, provided r x.1 x.2.2 = provided r' x.1 x.2.2) {work work' : List MachoLoading.Task}
+    (same : Same (Alike r r' e e (z1 ++ z2) z1) (First e z1 z2) (fun _ => False) work work') {s left}
+    (ok : (setting r e (z1 ++ z2)).w.walk.go {} ((setting r e (z1 ++ z2)).w.pool (z1 ++ z2).length) work [] = .ok (s,left)) :
+    ∃ t rest, (setting r' e z1).w.walk.go {} ((setting r' e z1).w.pool z1.length) work' [] = .ok (t,rest) ∧
+      List.Forall₂ (First e z1 z2) s.placed t.placed ∧ List.Forall₂ (First e z1 z2) s.loaded t.loaded := by
+  have start_ : Like (setting r e (z1 ++ z2)).w (setting r' e z1).w (Alike r r' e e (z1 ++ z2) z1) (First e z1 z2) (fun _ => False) [] [] [] [] {} ((setting r e (z1 ++ z2)).w.pool (z1 ++ z2).length) {}
+      ((setting r' e z1).w.pool z1.length) := by
+    refine ⟨fun _ => rfl,fun _ => rfl,fun _ => .inr (.inr rfl),fun h => .inr ?_,fun _ => .inr rfl,fun h => h.elim,fun {m k} mk => ?_,⟨[],[],rfl,rfl,.nil⟩,[],[],rfl,rfl,.nil⟩
+    · obtain ⟨n,a,num⟩ := h
+      rw [(number_first (r := r) (z2 := z2) num).1] at a
+      cases a
       rw [definer_first agree num]
       cases d : (setting r' e z1).w.definer _ with
       | none => exact .inl ⟨rfl,rfl⟩
@@ -261,10 +247,69 @@ theorem first_round (agree : ∀ x ∈ offers z1, provided r x.1 x.2.2 = provide
       rcases mk with ⟨rfl,lt⟩ | ⟨q,lt,rfl,rfl⟩
       · right; simp only [List.length_append,lt,ite_true]; exact ⟨ite_eq_left (by omega),trivial⟩
       · left; simp
-  obtain ⟨t,rest,run,like⟩ := MachoLoadTwins.twins_go tw same start_ ok
+  obtain ⟨t,rest,run,like⟩ := MachoLoadTwins.twins_go first_twin same start_ ok
   obtain ⟨u,v,a,b,all⟩ := like.placed
-  refine ⟨t,rest,run,?_⟩
-  rw [a,b]; simpa using all
+  obtain ⟨u',v',a',b',all'⟩ := like.loaded
+  refine ⟨t,rest,run,?_,?_⟩
+  · rw [a,b]; simpa using all
+  · rw [a',b']; simpa using all'
+
+theorem registers_same {M : Nat → Nat → Prop} {Old : Nat → Prop} {N : Nat → Nat → Prop} : ∀ l : List Nat, (∀ i ∈ l, N i i) → Same N M Old (l.map .register) (l.map .register)
+  | [], _ => .nil
+  | i :: l, h => .register (h i List.mem_cons_self) (registers_same l fun j hj => h j (List.mem_cons_of_mem _ hj))
+
+/-- If no object follows an archive, the first round reads the objects and then goes through the archives. -/
+theorem plain_same (roots : List String) : Same (Alike r r' e e (z1 ++ z2) z1) (First e z1 z2) (fun _ => False)
+    ((roots.filterMap (setting r e (z1 ++ z2)).number).map .refer ++ ((List.range' (z1 ++ z2).length e.length).flatMap (setting r e (z1 ++ z2)).w.work ++ (List.range (names z1).length).map .register))
+    ((roots.filterMap (setting r' e z1).number).map .refer ++ ((List.range' z1.length e.length).flatMap (setting r' e z1).w.work ++ (List.range (names z1).length).map .register)) := by
+  refine (refers_same known_first roots).append ((works_same first_twin ?_).append (registers_same _ fun i hi => ?_))
+  · rw [List.range'_eq_map_range,List.range'_eq_map_range,List.forall₂_map_left_iff,List.forall₂_map_right_iff,List.forall₂_same]
+    exact fun q hq => .inr ⟨q,List.mem_range.mp hq,rfl,rfl⟩
+  · have at_ := idx_at (names_once z1) (List.getElem?_eq_getElem (List.mem_range.mp hi))
+    exact ⟨_,(number_first (r' := r') at_).1,at_⟩
+
+theorem member_defines {m : Nat} (lt : m < z1.length) : (setting r e (z1 ++ z2)).w.defines m = (setting r' e z1).w.defines m ∧ ∀ i ∈ (setting r' e z1).w.defines m, ∃ n, (setting r' e z1).number n = some i := by
+  constructor
+  · change (file e (z1 ++ z2) m).summary.offers.toList.filterMap _ = (file e z1 m).summary.offers.toList.filterMap _
+    rw [first_file (.inl ⟨rfl,lt⟩)]
+    refine List.filterMap_congr fun o ho => ?_
+    obtain ⟨i,hi⟩ : ∃ i, (setting r' e z1).number o.name = some i := number_some.mpr ⟨_,List.getElem_mem lt,by
+      rw [file_member (List.getElem?_eq_getElem lt)] at ho; exact List.mem_map_of_mem ho⟩
+    exact (number_first (r := r) (z2 := z2) hi).1.trans hi.symm
+  · intro i hi
+    obtain ⟨o,_,h⟩ := List.mem_filterMap.mp hi
+    exact ⟨_,h⟩
+
+/-- On any other line, it goes through the files in the order of the command. -/
+theorem order_same (agree : ∀ x ∈ offers z1, provided r x.1 x.2.2 = provided r' x.1 x.2.2) : ∀ (cs : List Candidate) (m k : Nat), m + (MachoLoadMixed.members cs).length ≤ z1.length →
+    k + (MachoLoadMixed.objects cs).length ≤ e.length → Same (Alike r r' e e (z1 ++ z2) z1) (First e z1 z2) (fun _ => False)
+      ((MachoLoadMixed.order cs m ((z1 ++ z2).length + k)).flatMap ((setting r e (z1 ++ z2)).w.entry fun f => decide ((z1 ++ z2).length ≤ f)))
+      ((MachoLoadMixed.order cs m (z1.length + k)).flatMap ((setting r' e z1).w.entry fun f => decide (z1.length ≤ f)))
+  | [], _, _, _, _ => .nil
+  | c :: cs, m, k, hm, hk => by
+    by_cases a : c.always = true
+    · simp only [MachoLoadMixed.members,MachoLoadMixed.objects,List.filter_cons,a,Bool.not_true,Bool.false_eq_true,ite_false,ite_true,List.length_cons] at hm hk
+      simp only [MachoLoadMixed.order,a,ite_true,List.flatMap_cons]
+      refine .append ?_ (order_same agree cs m (k+1) hm (by unfold MachoLoadMixed.objects; omega))
+      simp only [World.entry,Nat.le_add_right,decide_true,ite_true]
+      exact first_twin.work (.inr ⟨k,by omega,rfl,rfl⟩)
+    · simp only [MachoLoadMixed.members,MachoLoadMixed.objects,List.filter_cons,a,Bool.not_false,Bool.false_eq_true,ite_false,ite_true,List.length_cons] at hm hk
+      simp only [MachoLoadMixed.order,a,Bool.false_eq_true,ite_false,List.flatMap_cons]
+      refine .append ?_ (order_same agree cs (m+1) k (by unfold MachoLoadMixed.members; omega) hk)
+      have lt : m < z1.length := by omega
+      have no1 : ¬ (z1 ++ z2).length ≤ m := by rw [List.length_append]; omega
+      have no2 : ¬ z1.length ≤ m := by omega
+      simp only [World.entry,no1,no2,decide_false,Bool.false_eq_true,ite_false]
+      obtain ⟨eq,some_⟩ := member_defines (r := r) (r' := r') (e := e) (z2 := z2) lt
+      have : ((setting r e (z1 ++ z2)).w.defines m).filter (fun i => decide ((setting r e (z1 ++ z2)).w.definer i = some m)) = ((setting r' e z1).w.defines m).filter fun i => decide ((setting r' e z1).w.definer i = some m) := by
+        rw [eq]
+        refine List.filter_congr fun i hi => ?_
+        obtain ⟨n,h⟩ := some_ i hi
+        rw [definer_first agree h]
+      rw [this]
+      refine registers_same _ fun i hi => ?_
+      obtain ⟨n,h⟩ := some_ i (List.mem_filter.mp hi).1
+      exact ⟨n,(number_first h).1,h⟩
 end
 
 #print axioms first_round

@@ -120,8 +120,8 @@ theorem first_turn {w : Waiting} (good : ScanQueue.Good w) (none_ : ScanQueue.wa
       ⟨⟨s, 1⟩, 1#usize⟩ = ok (none, ⟨⟨s, 1⟩, 1#usize⟩) := by
     unfold core.iter.adapters.enumerate.IteratorEnumerate.next
     exact (Straight.pass (x := (none, ⟨s, 1⟩)) ((ScanWitness.item_next s 1).trans (by rw [es]; rfl)) _).trans rfl
-  have visit_ : (table 0#u8 0#u8).order.next_visit 1#usize ⟨4#u32, 0#u32, 0#u32⟩ = ok near_visit := by
-    have r : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32) order.rank 1#usize = ok 4#u32 := by
+  have visit_ : (table 0#u8 0#u8).order.next_visit 1#usize ⟨5#u32, 0#u32, 0#u32⟩ = ok near_visit := by
+    have r : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32) order.rank 1#usize = ok 5#u32 := by
       rw [alloc.vec.Vec.index_slice_index]; simp [alloc.vec.Vec.index_usize, order, vec]
     have a : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32) order.start 1#usize = ok 1#u32 := by
       rw [alloc.vec.Vec.index_slice_index]; simp [alloc.vec.Vec.index_usize, order, vec]
@@ -158,7 +158,7 @@ theorem first_turn {w : Waiting} (good : ScanQueue.Good w) (none_ : ScanQueue.wa
     refine (Straight.pass (x := none) ?_ _).trans ?_
     · show bald_resolve_map_walk.MapWalk.script_source (chosen g).map_walk _ _ = _
       exact (Straight.pass (x := none) rfl _).trans rfl
-    refine (Straight.pass (x := ⟨4#u32, 0#u32, 0#u32⟩) ?_ _).trans ?_
+    refine (Straight.pass (x := ⟨5#u32, 0#u32, 0#u32⟩) ?_ _).trans ?_
     · unfold core.option.Option.unwrap_or_else
       dsimp only
       unfold bald_resolve_extract_drain.wait_for_first_visits.closure_1.Insts.CoreOpsFunctionFnOnceTupleVisit.call_once

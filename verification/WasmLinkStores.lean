@@ -34,6 +34,27 @@ def Records.target (r : Records) (d : Loader) (t : Row) (addend : Int) : Option 
 /-- Whether a field for a whole address is not up to the patcher alone. -/
 def Records.late (r : Records) (d : Loader) (t : Row) (kind : Nat) : Bool := [2, 5, 16, 19].contains kind && (r.pic || (d.given t).isSome)
 
+/-- What the tables say about addresses. All of it is in `Records.Fits`. -/
+structure Records.Leads (r : Records) (l : Link) (im : Image) (fields : Nat → Fixup → Prop) : Prop where
+  movable : r.pic = l.options.movable
+  slots : ∀ f i near t offset n, Records.Addressed fields f i near → l.address f i near = .ok (.thing (.slot t) offset) →
+    r.value (r.at_ f i) = some n →
+    offset = 0 ∧ r.stub n = false ∧ ∀ s, r.slot (r.at_ f i) n = some s → im.at (.slot t) = some s
+  addresses : ∀ f i near t offset n s, Records.Names fields f i → l.symbol? (f, i) = some s → s.kind = .data →
+    l.address f i near = .ok (.thing t offset) → t.isLoaderAddress = false → r.value (r.at_ f i) = some n → ∀ m, im.at t = some m → n = m+offset
+  numbers : ∀ f i near a n, Records.Names fields f i → l.address f i near = .ok (.number a) → r.value (r.at_ f i) = some n → n = a
+  absent : ∀ f i near n s fx, fields f fx → fx.target = .symbol i → (field? fx.kind).isSome = true → l.symbol? (f, i) = some s → s.kind = .data →
+    l.address f i near = .ok .null → r.value (r.at_ f i) = some n → n = 0
+
+theorem Records.Fits.leads {r : Records} {l : Link} {out : Module} {im : Image} {fields : Nat → Fixup → Prop} (h : r.Fits l out im fields) : r.Leads l im fields where
+  movable := h.movable
+  slots := h.slots
+  addresses f i near t offset n s names hs kind a no v := (h.addresses f i near t offset n s names hs kind a no v).1
+  numbers f i near a n names address v := (h.numbers f i near a n names address v).1
+  absent f i near n s fx mine target known hs kind a v := by
+    obtain ⟨⟨format, role⟩, is⟩ := Option.isSome_iff_exists.mp known
+    exact (h.absent f i near n s fx format role mine target is hs kind a v).1
+
 /-- What the tables have to mean. `fields` are those of kept data. -/
 structure Loader.Fits (d : Loader) (r : Records) (l : Link) (out : Module) (im : Image) (look : Nat → Option Address) (fields : Nat → Fixup → Prop) : Prop where
   wide : d.wide = wideMemory out
@@ -160,7 +181,7 @@ private theorem pointer_late {f here : Nat} {fx : Fixup} {role i kind c p} (h : 
     exact ⟨is, .inr (.inr ⟨hx, m, by simpa using e⟩)⟩
 
 /-- **What start-up code stores for a field is what the claim asks for.** The field is in data, at address `here+fx.offset`. -/
-theorem Loader.Fits.claimed (fits : d.Fits r l out im look fields) (tables : r.Fits l out im fields) {f here : Nat} {fx : Fixup} {c : Claim} {p : Nat}
+theorem Loader.Fits.claimed (fits : d.Fits r l out im look fields) (tables : r.Leads l im fields) {f here : Nat} {fx : Fixup} {c : Claim} {p : Nat}
     (mine : fields f fx) (kind : [2, 5, 16, 19].contains fx.kind = true) (claim : l.claim im f (some here) fx = .ok c) (at_ : c.at? = some p) :
     p = here+fx.offset ∧ ∃ i, fx.target = .symbol i ∧ r.late d (r.at_ f i) fx.kind = true ∧ ∀ v, r.target d (r.at_ f i) fx.addend = some v →
       ∃ a, c.address? out im = some a ∧ v.Fits d.wide look a := by
@@ -280,7 +301,7 @@ theorem Loader.Fits.claimed (fits : d.Fits r l out im look fields) (tables : r.F
         obtain ⟨n, is, rfl⟩ := this
         rw [(fits.moves f i s names hs data).1 t offset address none_]
         obtain ⟨k, there⟩ := Option.isSome_iff_exists.mp (fits.data f i s names hs data t offset address n is)
-        have value := (tables.addresses f i false t offset n s names hs data address own is).1 k there
+        have value := tables.addresses f i false t offset n s names hs data address own is k there
         refine ⟨_, by simp only [Claim.address?, there]; rfl, ?_⟩
         have notSlot : ∀ u, t ≠ .slot u := by
           rintro u rfl
@@ -300,7 +321,7 @@ theorem Loader.Fits.claimed (fits : d.Fits r l out im look fields) (tables : r.F
     rw [ite_eq_right (by rw [data]; nofun)] at this
     obtain ⟨n, is, rfl⟩ := this
     rw [((fits.moves f i s names hs data).2.1 a address)]
-    obtain ⟨rfl, _⟩ := tables.numbers f i false a n names address is
+    obtain rfl := tables.numbers f i false a n names address is
     exact ⟨_, rfl, fixed _⟩
   · have none_ := fits.own f i _ names address nofun
     have := plain address none_ v stored
@@ -319,11 +340,7 @@ theorem Loader.Fits.claimed (fits : d.Fits r l out im look fields) (tables : r.F
         · exact sk.trans k
       obtain ⟨n, is, rfl⟩ := this
       rw [(fits.moves f i s names hs data).2.2 address]
-      have role_ : role = .address := by
-        rcases wants with ⟨_, k⟩ | ⟨r, _⟩
-        · rw [data] at sk; rw [k] at sk; cases sk
-        · exact r
-      have zero := (tables.absent f i false n s fx format role mine target known hs data address is).1
+      have zero := tables.absent f i false n s fx mine target (by rw [known]; rfl) hs data address is
       subst zero
       have := fixed fx.addend
       simpa using this
@@ -424,7 +441,7 @@ theorem stores_hold {h : Home} {look' : Nat → Option Address} {stores threads 
   have kind := kinds f s n info bytes fixups fx c at_ seg mem claim late
   have used := mine f s n info bytes fixups fx at_ seg mem
   obtain ⟨p, hp⟩ := Option.isSome_iff_exists.mp late
-  obtain ⟨rfl, i, target, isLate, fine⟩ := fits.claimed tables used kind claim hp
+  obtain ⟨rfl, i, target, isLate, fine⟩ := fits.claimed tables.leads used kind claim hp
   obtain ⟨width, w, stored, there⟩ := listed f s n info bytes fixups fx i at_ seg mem target isLate
   obtain ⟨a, wants, good⟩ := fine w stored
   have eight : bits/8 = bytesOf d.wide := by
@@ -451,7 +468,7 @@ theorem stores_hold {h : Home} {look' : Nat → Option Address} {stores threads 
   by_cases own : l.options.shared = true ∧ l.threadLocal (.data f s 0) = true
   · rw [ite_eq_left (split_.mpr own)]
     rw [ite_eq_left own] at there
-    obtain ⟨_, j, target', _, fine'⟩ := (fits' own.1).claimed tables used kind claim hp
+    obtain ⟨_, j, target', _, fine'⟩ := (fits' own.1).claimed tables.leads used kind claim hp
     cases target.symm.trans target'
     obtain ⟨a', wants', good'⟩ := fine' w stored
     cases wants.symm.trans wants'

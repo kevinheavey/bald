@@ -39,11 +39,11 @@ def requested (r : List Std.U8 × DsoRefKind) : String × Bool := (letters r.1,m
 variable {l : Lookup} {m : Machine} {b : ByteArray} {f : FileInfo} {defs needs : List (Nat × String)} {versions : Option Section}
 
 /-- The reference reads the same request from a symbol, or none. -/
-theorem ask_ok (same : Beside l m b f defs versions) {names : List (Option NeededVersion)} {i : Nat} (h : i < l.syms.val.length)
+theorem ask_ok {lld : Bool} (same : Beside l m b f defs versions) {names : List (Option NeededVersion)} {i : Nat} (h : i < l.syms.val.length)
     (known : Wants l i l.syms.val[i] → 1 < versionOf l i → ∃ v, held names (versionOf l i) = some v ∧
       needs.lookup (versionOf l i) = some (letters v.«name».val))
     {z} (run : SharedFile.symbolAt m b f defs needs versions i = .ok z) :
-    (asksAt l names i).map requested = (z.toList.filter (!·.defined)).map request := by
+    (asksAt lld l names i).map requested = (z.toList.filter (!·.defined)).map request := by
   have row := same.rows i h
   unfold SharedFile.symbolAt at run
   dsimp only at run
@@ -53,7 +53,7 @@ theorem ask_ok (same : Beside l m b f defs versions) {names : List (Option Neede
   have binding : f.symbols[i]!.binding = l.syms.val[i].st_info.val / 16 := by unfold Relr.Elf.Objects.Symbol.binding; rw [row.info]
   have kind : f.symbols[i]!.kind = l.syms.val[i].st_info.val % 16 := by unfold Relr.Elf.Objects.Symbol.kind; rw [row.info]
   rw [spelt,binding,kind] at run
-  have asks_ : asksAt l names i = asksOf l names i l.syms.val[i] := by simp [asksAt,List.getElem?_eq_getElem h]
+  have asks_ : asksAt lld l names i = asksOf lld l names i l.syms.val[i] := by simp [asksAt,List.getElem?_eq_getElem h]
   have zero : l.syms.val[i].st_shndx = 0#u16 ↔ l.syms.val[i].st_shndx.val = 0 := ⟨fun a => by rw [a]; rfl,fun a => UScalar.eq_of_val_eq a⟩
   have wants : Wants l i l.syms.val[i] ↔ l.syms.val[i].st_info.val / 16 ≠ 0 ∧ ¬ (m = .sparc ∧ l.syms.val[i].st_info.val % 16 = 13) ∧
       l.syms.val[i].st_shndx.val = 0 := by
@@ -97,7 +97,7 @@ theorem ask_ok (same : Beside l m b f defs versions) {names : List (Option Neede
       dsimp only
       by_cases big : 1 < versionOf l i
       · obtain ⟨v,isV,_⟩ := known isWants big
-        rw [ite_eq_left big,ite_eq_left big,isV]
+        rw [ite_eq_left big,ite_eq_left big,meant_held isV,isV]
         exact letters_append _ _
       · rw [ite_eq_right big,ite_eq_right big,List.append_nil]
     · unfold requested request
@@ -145,7 +145,8 @@ theorem requests_ok (host : Host σ) {d : Slice Std.U8} (layouts : NeededLayouts
     (each : ∀ i ∈ (List.range f.symbols.size).tail, ∃ z, SharedFile.symbolAt m (bytes d.val) f defs needs versions i = .ok z)
     {symbols : List SharedSymbol}
     (are : symbols = (List.range f.symbols.size).tail.filterMap fun i => given (SharedFile.symbolAt m (bytes d.val) f defs needs versions i))
-    {asks} (asked_ : Asked l (needsOf lib).val (List.range' 1 (l.syms.val.length - 1)) asks) :
+    {lld asks} (asked_ : Asked lld l (needsOf lib).val (List.range' 1 (l.syms.val.length - 1)) asks)
+    (listed : lld = true → ∀ i, (h : i < l.syms.val.length) → l.syms.val[i].st_shndx.val = 0 → 1 < versionOf l i → ∃ t, needs.lookup (versionOf l i) = some t) :
     asks.map requested = (symbols.filter (!·.defined)).map request := by
   have rest : (List.range f.symbols.size).tail = List.range' 1 (l.syms.val.length - 1) := by
     rw [same.count,List.range_eq_range']
@@ -159,41 +160,50 @@ theorem requests_ok (host : Host σ) {d : Slice Std.U8} (layouts : NeededLayouts
   rw [run]
   refine ask_ok same h (fun wants big => ?_) run
   have some_ := asked_.known i mem _ (List.getElem?_eq_getElem h) wants big
-  obtain ⟨v,isV⟩ := Option.ne_none_iff_exists'.mp some_
-  refine ⟨v,isV,?_⟩
-  -- The versions could be read, since there is one.
-  by_cases reads : ∃ v, parse_verneed (σ := σ) lib.data lib.sections = ok v
-  · obtain ⟨names,parsed⟩ := reads
-    obtain rfl := needsOf_ok parsed
-    rw [data,sections] at parsed
-    have same_ := find_same hs.val bald_elf_types.SHT_GNU_VERNEED
-    rw [← secs,show bald_elf_types.SHT_GNU_VERNEED.val = 0x6ffffffe by rw [bald_elf_types.SHT_GNU_VERNEED]; rfl] at same_
-    have test : (fun s : Shdr => decide (s.sh_type.val = 0x6ffffffe)) = fun s => decide (s.sh_type = bald_elf_types.SHT_GNU_VERNEED) := by
-      funext s
-      refine decide_eq_decide.mpr ⟨fun h => UScalar.eq_of_val_eq (by rw [h,bald_elf_types.SHT_GNU_VERNEED]; rfl),fun h => by rw [h,bald_elf_types.SHT_GNU_VERNEED]; rfl⟩
-    cases found : hs.val.find? (·.sh_type = bald_elf_types.SHT_GNU_VERNEED) with
-    | none =>
-      have := parse_verneed_none (by rw [test]; exact found) parsed
-      rw [this] at isV
-      simp [held] at isV
-    | some x =>
-      rw [found] at same_
-      obtain ⟨j,_,same_⟩ := same_
-      obtain ⟨link,ends,aligned⟩ := usual.needed _ _ same_ isDyn
-      have inside := usual.inside _ _ isDyn linked
-      rw [← link,show (section_ j x).link = x.sh_link.val from rfl,← Array.getElem?_toList,secs,List.getElem?_mapIdx] at linked
-      cases at_ : hs.val[x.sh_link.val]? with
-      | none => rw [at_] at linked; cases linked
-      | some t =>
-        rw [at_] at linked
-        obtain rfl := Option.some.inj linked
-        rw [same_] at isNeeds
-        rw [bytes_size] at inside ends
-        have agree := parse_verneed_ok host layouts (by rw [test]; exact found) at_ (header := section_ j x) (strings := section_ x.sh_link.val t)
-          rfl rfl rfl rfl rfl inside ends aligned isNeeds parsed (versionOf l i)
-        rw [← agree,isV]; rfl
-  · rw [needsOf,dite_eq_right reads] at isV
-    simp [held] at isV
+  -- If the versions can be read, both sides have the same names for them.
+  have agree : (needsOf lib).val = [] ∨ (held (needsOf lib).val (versionOf l i)).map (fun v => letters v.«name».val) = needs.lookup (versionOf l i) := by
+    by_cases reads : ∃ v, parse_verneed (σ := σ) lib.data lib.sections = ok v
+    · obtain ⟨names,parsed⟩ := reads
+      obtain rfl := needsOf_ok parsed
+      rw [data,sections] at parsed
+      have same_ := find_same hs.val bald_elf_types.SHT_GNU_VERNEED
+      rw [← secs,show bald_elf_types.SHT_GNU_VERNEED.val = 0x6ffffffe by rw [bald_elf_types.SHT_GNU_VERNEED]; rfl] at same_
+      have test : (fun s : Shdr => decide (s.sh_type.val = 0x6ffffffe)) = fun s => decide (s.sh_type = bald_elf_types.SHT_GNU_VERNEED) := by
+        funext s
+        refine decide_eq_decide.mpr ⟨fun h => UScalar.eq_of_val_eq (by rw [h,bald_elf_types.SHT_GNU_VERNEED]; rfl),fun h => by rw [h,bald_elf_types.SHT_GNU_VERNEED]; rfl⟩
+      cases found : hs.val.find? (·.sh_type = bald_elf_types.SHT_GNU_VERNEED) with
+      | none =>
+        have := parse_verneed_none (by rw [test]; exact found) parsed
+        exact .inl this
+      | some x =>
+        rw [found] at same_
+        obtain ⟨j,_,same_⟩ := same_
+        obtain ⟨link,ends,aligned⟩ := usual.needed _ _ same_ isDyn
+        have inside := usual.inside _ _ isDyn linked
+        rw [← link,show (section_ j x).link = x.sh_link.val from rfl,← Array.getElem?_toList,secs,List.getElem?_mapIdx] at linked
+        cases at_ : hs.val[x.sh_link.val]? with
+        | none => rw [at_] at linked; cases linked
+        | some t =>
+          rw [at_] at linked
+          obtain rfl := Option.some.inj linked
+          rw [same_] at isNeeds
+          rw [bytes_size] at inside ends
+          have agree := parse_verneed_ok host layouts (by rw [test]; exact found) at_ (header := section_ j x) (strings := section_ x.sh_link.val t)
+            rfl rfl rfl rfl rfl inside ends aligned isNeeds parsed (versionOf l i)
+          exact .inr agree
+    · rw [needsOf,dite_eq_right reads]
+      exact .inl rfl
+  rcases agree with none_ | agree
+  · rw [none_] at some_
+    exact absurd (by simp [meant,held]) some_
+  cases isV : held (needsOf lib).val (versionOf l i) with
+  | some v => exact ⟨v,rfl,by rw [← agree,isV]; rfl⟩
+  | none =>
+    cases lld with
+    | false => rw [meant_gnu,isV] at some_; exact absurd rfl some_
+    | true =>
+      obtain ⟨t,is⟩ := listed rfl i h (by rw [wants.2.2.2.2.2.1]; rfl) big
+      rw [isV,is] at agree; cases agree
 
 #print axioms ask_ok
 #print axioms requests_ok

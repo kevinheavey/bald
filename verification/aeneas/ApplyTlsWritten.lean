@@ -39,10 +39,9 @@ theorem ahead_small (l : List Std.U8) (p n : Nat) : ∀ x ∈ ahead l p n, x < 2
   · obtain ⟨u, _, rfl⟩ := List.mem_map.mp mem; exact u.bv.isLt
   · simp at mem
 
-/-- The section's bytes before the field, as far as an instruction reaches,
-are still those of the object. -/
-def Fresh (s : Slice Std.U8) (i : ApplyInput (σ := σ)) : Prop :=
-  ∀ k ≤ 6, k ≤ i.rela.r_offset.val → s.val[i.off.val - k]? = i.src.val[i.rela.r_offset.val - k]?
+/-- The `n` bytes of the section before the field are still those of the object. -/
+def Fresh (s : Slice Std.U8) (i : ApplyInput (σ := σ)) (n : Nat) : Prop :=
+  ∀ k ≤ n, k ≤ i.rela.r_offset.val → s.val[i.off.val - k]? = i.src.val[i.rela.r_offset.val - k]?
 
 theorem index {o : Std.U64} {n : Nat} (h : o.val + 4 ≤ n) (top : n ≤ Std.Usize.max) :
     ∃ off : Std.Usize, UScalar.cast .Usize o = off ∧ off.val = o.val := ⟨_, rfl, offset (by omega)⟩
@@ -51,7 +50,7 @@ omit [ForeignCalls σ] in
 /-- The rewrite of a GOTTPOFF access, before its field is written. -/
 theorem rewritten (s : Slice Std.U8) (i : ApplyInput (σ := σ)) {f : Form} (back : i.addend = (-4)#i64)
     (code : i.rtype.val = 22 ∨ i.rtype.val = 44 ∨ i.rtype.val = 50)
-    (form : formOf i.rtype.val i.src.val i.rela.r_offset.val = some f) (fresh : Fresh s i)
+    (form : formOf i.rtype.val i.src.val i.rela.r_offset.val = some f) (fresh : Fresh s i f.back)
     (after : i.rela.r_offset.val + 4 ≤ i.src.val.length) (room : i.off.val + 4 ≤ s.val.length) (start : f.back ≤ i.off.val) :
     ∃ t, tls.rewrite_got_tp_offset s i = ok (true, t) ∧ t.val.length = s.val.length ∧
       ∀ v, t.val.setSlice! i.off.val (little 4 (CoreLink.Patch.word 4 v)) = replaced s.val f i.off.val v := by
@@ -94,7 +93,7 @@ theorem rewritten (s : Slice Std.U8) (i : ApplyInput (σ := σ)) {f : Form} (bac
     obtain ⟨le, has, _⟩ := before_field bytes rfl (by decide)
     have h0 := has 0 (by decide); have h1 := has 1 (by decide); have h2 := has 2 (by decide); have h3 := has 3 (by decide)
     simp only [List.getElem_cons_zero, List.getElem_cons_succ] at h0 h1 h2 h3
-    have there : Has s.val (i.off.val - 4) 0xd5 := (fresh 4 (by decide) le).trans h0
+    have there : Has s.val (i.off.val - 4) 0xd5 := (fresh 4 (Nat.le_refl 4) le).trans h0
     rw [← o_is] at h0 h1 h2 h3 le after
     rw [show o.val - 4 + 1 = o.val - 3 by omega] at h1
     rw [show o.val - 4 + 2 = o.val - 2 by omega] at h2
@@ -122,7 +121,7 @@ theorem rewritten (s : Slice Std.U8) (i : ApplyInput (σ := σ)) {f : Form} (bac
 /-- An access through a TLS slot of the GOT becomes local-exec code. -/
 theorem initial_exec (I : Bool) (s : Slice Std.U8) (i : ApplyInput (σ := σ)) {x : Int} (h : Local s i x) {f : Form} (back : i.addend = (-4)#i64)
     (code : i.rtype.val = 22 ∨ i.rtype.val = 44 ∨ i.rtype.val = 50)
-    (form : formOf i.rtype.val i.src.val i.rela.r_offset.val = some f) (fresh : Fresh s i)
+    (form : formOf i.rtype.val i.src.val i.rela.r_offset.val = some f) (fresh : Fresh s i f.back)
     (after : i.rela.r_offset.val + 4 ≤ i.src.val.length) (room : i.off.val + 4 ≤ s.val.length) (start : f.back ≤ i.off.val) :
     ∃ t, tls.apply I s i .GotTpOffset = ok (.Ok false, t) ∧ t.val = replaced s.val f i.off.val x := by
   obtain ⟨u, run, long, is⟩ := rewritten s i back code form fresh after room start
@@ -139,13 +138,78 @@ private theorem names (rex r : Nat) (h : rex = 0x48 ∨ rex = 0x4c) (lt : r < 8)
   refine ⟨_, rfl, ?_⟩
   rcases h with rfl | rfl <;> interval_cases r <;> decide +kernel
 
+/-- The scan finds the instruction that the applier then changes, also where its address becomes a load from the GOT. -/
+theorem descriptor_scan {src : Slice Std.U8} {at_ : Std.U64} {n : Nat} {f : Form} (code : n = 34 ∨ n = 45) (form : formOf n src.val at_.val = some f) (after : at_.val + 4 ≤ src.val.length) :
+    bald_reloc_scan.tlsdesc_relaxable src at_ (decide (n = 45)) false = ok true := by
+  have top : src.val.length ≤ Std.Usize.max := src.property
+  obtain ⟨o, o_eq, o_is⟩ := index after top
+  have small := ahead_small src.val at_.val
+  have m2 : byte 0x8d = 141#u8 := rfl
+  rcases code with rfl | rfl
+  · obtain ⟨p, r, bytes_, rex, lt, rfl⟩ := desc_shape form (small 3)
+    obtain ⟨le, has, _⟩ := before_field bytes_ rfl (by decide)
+    have h0 := has 0 (by decide); have h1 := has 1 (by decide); have h2 := has 2 (by decide)
+    simp only [List.getElem_cons_zero, List.getElem_cons_succ] at h0 h1 h2
+    rw [← o_is] at h0 h1 h2 le after
+    rw [show o.val - 3 + 1 = o.val - 2 by omega] at h1
+    rw [show o.val - 3 + 2 = o.val - 1 by omega] at h2
+    obtain ⟨e, add4, add4_w, e_is⟩ := Straight.plusSize o 4#usize (by simp; omega)
+    obtain ⟨a, sub3, sub3_w, a_is⟩ := Straight.minusSize o 3#usize (by simp; omega)
+    obtain ⟨b, sub2, sub2_w, b_is⟩ := Straight.minusSize o 2#usize (by simp; omega)
+    obtain ⟨c, sub1, sub1_w, c_is⟩ := Straight.minusSize o 1#usize (by simp; omega)
+    simp only [UScalar.ofNatCore_val_eq] at a_is b_is c_is e_is
+    have low : ¬ o < 3#usize := by simp [UScalar.lt_equiv]; omega
+    have high : ¬ e > Slice.len src := by simp [UScalar.lt_equiv]; omega
+    obtain ⟨_, _, _, rip_, _⟩ := register_bytes r lt
+    have w0 := h0.read a a_is; have w1 := h1.read b b_is; have w2 := h2.read c c_is
+    obtain ⟨none_, none_w⟩ : (3#usize : Std.Usize) + core.convert.num.FromUsizeBool.from false = ok 3#usize ∧
+        Std.Usize.wrapping_add 3#usize (core.convert.num.FromUsizeBool.from false) = 3#usize := by
+      obtain ⟨z, run, run_w, z_is⟩ := Straight.plusSize 3#usize (core.convert.num.FromUsizeBool.from false) (by simp [core.convert.num.FromUsizeBool.from]; scalar_tac)
+      have same : z = 3#usize := (UScalar.eq_equiv _ _).mpr (by simpa [core.convert.num.FromUsizeBool.from] using z_is)
+      exact ⟨by rw [run, same], by rw [run_w, same]⟩
+    change bald_reloc_scan.tlsdesc_relaxable src at_ false false = ok true
+    rcases rex with rfl | rfl
+    · have w : byte 0x48 = ⟨72#8⟩ := rfl
+      simp only [bald_reloc_scan.tlsdesc_relaxable, o_eq, none_, none_w, low, add4, add4_w, high, sub3, sub3_w, w0, sub2, sub2_w, w1, sub1, sub1_w, w2, w, m2, rip_, lift, bind_ok,
+        bind_tc_ok, decide_true, Bool.false_eq_true, ite_true, ite_false]
+    · have w : byte 0x4c = ⟨76#8⟩ := rfl
+      simp only [bald_reloc_scan.tlsdesc_relaxable, o_eq, none_, none_w, low, add4, add4_w, high, sub3, sub3_w, w0, sub2, sub2_w, w1, sub1, sub1_w, w2, w, m2, rip_, lift, bind_ok,
+        bind_tc_ok, decide_true, Bool.false_eq_true, ite_true, ite_false]
+  · obtain ⟨p, r, bytes_, map, small_, lt, rfl⟩ := apx_shape form (small 4)
+    obtain ⟨le, has, _⟩ := before_field bytes_ rfl (by decide)
+    have h0 := has 0 (by decide); have h1 := has 1 (by decide); have h2 := has 2 (by decide); have h3 := has 3 (by decide)
+    simp only [List.getElem_cons_zero, List.getElem_cons_succ] at h0 h1 h2 h3
+    rw [← o_is] at h0 h1 h2 h3 le after
+    rw [show o.val - 4 + 1 = o.val - 3 by omega] at h1
+    rw [show o.val - 4 + 2 = o.val - 2 by omega] at h2
+    rw [show o.val - 4 + 3 = o.val - 1 by omega] at h3
+    obtain ⟨e, add4, add4_w, e_is⟩ := Straight.plusSize o 4#usize (by simp; omega)
+    obtain ⟨d, sub4, sub4_w, d_is⟩ := Straight.minusSize o 4#usize (by simp; omega)
+    obtain ⟨a, sub3, sub3_w, a_is⟩ := Straight.minusSize o 3#usize (by simp; omega)
+    obtain ⟨b, sub2, sub2_w, b_is⟩ := Straight.minusSize o 2#usize (by simp; omega)
+    obtain ⟨c, sub1, sub1_w, c_is⟩ := Straight.minusSize o 1#usize (by simp; omega)
+    simp only [UScalar.ofNatCore_val_eq] at a_is b_is c_is d_is e_is
+    have high : ¬ e > Slice.len src := by simp [UScalar.lt_equiv]; omega
+    obtain ⟨_, _, _, rip_, _⟩ := register_bytes r lt
+    have w0 := h1.read a a_is; have w1 := h2.read b b_is; have w2 := h3.read c c_is; have w3 := h0.read d d_is
+    obtain ⟨four, one_more, one_more_w, four_is⟩ := Straight.plusSize 3#usize (core.convert.num.FromUsizeBool.from true)
+      (by simp [core.convert.num.FromUsizeBool.from]; scalar_tac)
+    have low : ¬ o < four := by simp [UScalar.lt_equiv, four_is, core.convert.num.FromUsizeBool.from]; omega
+    have d5 : byte 0xd5 = 213#u8 := rfl
+    have w_bit : ∀ p : Fin 256, p.val &&& 0xbb = 8 → byte p &&& 0xbb#u8 = 8#u8 := by decide +kernel
+    replace w_bit := w_bit ⟨p, small_⟩ map
+    change bald_reloc_scan.tlsdesc_relaxable src at_ true false = ok true
+    simp only [bald_reloc_scan.tlsdesc_relaxable, o_eq, one_more, one_more_w, low, add4, add4_w, high, sub3, sub3_w, w0, sub2, sub2_w, w1, sub1, sub1_w, w2, sub4, sub4_w, w3, d5, w_bit, m2, rip_, lift,
+      bind_ok, bind_tc_ok, decide_true, Bool.false_eq_true, ite_true, ite_false]
+
 /-- The address of a TLS descriptor becomes the offset itself. -/
 theorem descriptor (I : Bool) (s : Slice Std.U8) (i : ApplyInput (σ := σ)) {x : Int} (h : Local s i x) {f : Form}
     (exec : tls.shared_initial_exec i = ok false) (code : i.rtype.val = 34 ∨ i.rtype.val = 45)
-    (form : formOf i.rtype.val i.src.val i.rela.r_offset.val = some f) (fresh : Fresh s i)
+    (form : formOf i.rtype.val i.src.val i.rela.r_offset.val = some f) (fresh : Fresh s i f.back)
     (after : i.rela.r_offset.val + 4 ≤ i.src.val.length) (room : i.off.val + 4 ≤ s.val.length) (start : f.back ≤ i.off.val) :
     ∃ t, tls.apply I s i .Descriptor = ok (.Ok false, t) ∧ t.val = replaced s.val f i.off.val x := by
   have top : i.src.val.length ≤ Std.Usize.max := i.src.property
+  have after_ := after
   obtain ⟨o, o_eq, o_is⟩ := index after top
   obtain ⟨v, value, v_is⟩ := h.value
   have small := ahead_small i.src.val i.rela.r_offset.val
@@ -184,19 +248,7 @@ theorem descriptor (I : Bool) (s : Slice Std.U8) (i : ApplyInput (σ := σ)) {x 
     have w0 := h0.read a a_is; have w1 := h1.read b b_is; have w2 := h2.read c c_is
     have not4 : (⟨BitVec.ofNat 32 34⟩ : Std.U32) ≠ bald_elf_types.R_X86_64_CODE_4_GOTPC32_TLSDESC := by
       unfold bald_elf_types.R_X86_64_CODE_4_GOTPC32_TLSDESC; decide
-    obtain ⟨none_, none_w⟩ : (3#usize : Std.Usize) + core.convert.num.FromUsizeBool.from false = ok 3#usize ∧
-        Std.Usize.wrapping_add 3#usize (core.convert.num.FromUsizeBool.from false) = 3#usize := by
-      obtain ⟨z, run, run_w, z_is⟩ := Straight.plusSize 3#usize (core.convert.num.FromUsizeBool.from false) (by simp [core.convert.num.FromUsizeBool.from]; scalar_tac)
-      have same : z = 3#usize := (UScalar.eq_equiv _ _).mpr (by simpa [core.convert.num.FromUsizeBool.from] using z_is)
-      exact ⟨by rw [run, same], by rw [run_w, same]⟩
-    have scan : bald_reloc_scan.tlsdesc_relaxable i.src i.rela.r_offset false false = ok true := by
-      rcases rex with rfl | rfl
-      · have w : byte 0x48 = ⟨72#8⟩ := rfl
-        simp only [bald_reloc_scan.tlsdesc_relaxable, o_eq, none_, none_w, low, add4, add4_w, high, sub3, sub3_w, w0, sub2, sub2_w, w1, sub1, sub1_w, w2, w, m2, rip_, lift, bind_ok,
-          bind_tc_ok, decide_true, Bool.false_eq_true, ite_true, ite_false]
-      · have w : byte 0x4c = ⟨76#8⟩ := rfl
-        simp only [bald_reloc_scan.tlsdesc_relaxable, o_eq, none_, none_w, low, add4, add4_w, high, sub3, sub3_w, w0, sub2, sub2_w, w1, sub1, sub1_w, w2, w, m2, rip_, lift, bind_ok,
-          bind_tc_ok, decide_true, Bool.false_eq_true, ite_true, ite_false]
+    have scan : bald_reloc_scan.tlsdesc_relaxable i.src i.rela.r_offset false false = ok true := descriptor_scan (.inl rfl) form after_
     have reads : bald_reloc_scan.tlsdesc_register i.src i.rela.r_offset = ok g := by
       simp only [bald_reloc_scan.tlsdesc_register, o_eq, sub3, sub3_w, w0, sub1, sub1_w, w2, left1, shift3, reg, g_is, lift, bind_ok, bind_tc_ok, shr1, shr2, shr3, shl1, shl3]
     simp only [tls.apply, tls.apply_descriptor, h.static, h.bound, h.wide, exec, word, not4, scan, reads, o_eq, sub3, sub3_w, w0, shift3, first_, last,
@@ -207,7 +259,7 @@ theorem descriptor (I : Bool) (s : Slice Std.U8) (i : ApplyInput (σ := σ)) {x 
     obtain ⟨le, has, _⟩ := before_field bytes_ rfl (by decide)
     have h0 := has 0 (by decide); have h1 := has 1 (by decide); have h2 := has 2 (by decide); have h3 := has 3 (by decide)
     simp only [List.getElem_cons_zero, List.getElem_cons_succ] at h0 h1 h2 h3
-    have there : Has s.val (i.off.val - 4) 0xd5 := (fresh 4 (by decide) le).trans h0
+    have there : Has s.val (i.off.val - 4) 0xd5 := (fresh 4 (Nat.le_refl 4) le).trans h0
     rw [← o_is] at h0 h1 h2 h3 le after
     rw [show o.val - 4 + 1 = o.val - 3 by omega] at h1
     rw [show o.val - 4 + 2 = o.val - 2 by omega] at h2
@@ -232,21 +284,13 @@ theorem descriptor (I : Bool) (s : Slice Std.U8) (i : ApplyInput (σ := σ)) {x 
     have w0 := h1.read a a_is; have w1 := h2.read b b_is; have w2 := h3.read c c_is; have w3 := h0.read d d_is
     have is4 : (⟨BitVec.ofNat 32 45⟩ : Std.U32) = bald_elf_types.R_X86_64_CODE_4_GOTPC32_TLSDESC := by
       unfold bald_elf_types.R_X86_64_CODE_4_GOTPC32_TLSDESC; rfl
-    obtain ⟨four, one_more, one_more_w, four_is⟩ := Straight.plusSize 3#usize (core.convert.num.FromUsizeBool.from true)
-      (by simp [core.convert.num.FromUsizeBool.from]; scalar_tac)
-    have low : ¬ o < four := by simp [UScalar.lt_equiv, four_is, core.convert.num.FromUsizeBool.from]; omega
-    have d5 : byte 0xd5 = 213#u8 := rfl
-    have w_bit : ∀ p : Fin 256, p.val &&& 0xbb = 8 → byte p &&& 0xbb#u8 = 8#u8 := by decide +kernel
-    replace w_bit := w_bit ⟨p, small_⟩ map
-    have scan : bald_reloc_scan.tlsdesc_relaxable i.src i.rela.r_offset true false = ok true := by
-      simp only [bald_reloc_scan.tlsdesc_relaxable, o_eq, one_more, one_more_w, low, add4, add4_w, high, sub3, sub3_w, w0, sub2, sub2_w, w1, sub1, sub1_w, w2, sub4, sub4_w, w3, d5, w_bit, m2, rip_, lift,
-        bind_ok, bind_tc_ok, decide_true, Bool.false_eq_true, ite_true, ite_false]
+    have scan : bald_reloc_scan.tlsdesc_relaxable i.src i.rela.r_offset true false = ok true := descriptor_scan (.inr rfl) form after_
     simp only [tls.apply, tls.apply_descriptor, h.static, h.bound, h.wide, exec, word, ← is4, decide_true, scan, o_eq, sub3, sub3_w, w0, swap p small_ map, sub3', sub3'_w, one,
       sub1, sub1_w, w2, shift3, reg, sub1', sub1'_w, mov, two, sub2', sub2'_w, three, value, put, core.result.Result.Insts.CoreOpsTry.branch, lift, bind_ok, bind_tc_ok,
       uncurry, Bool.false_eq_true, ite_true, ite_false, shr1, shr2, shr3, shl1, shl3]
 
 /-- The marked call through a descriptor becomes a two-byte NOP. -/
-theorem descriptor_call (I : Bool) (s : Slice Std.U8) (i : ApplyInput (σ := σ)) (static : i.layout.shared = false) (wide : i.obj.elf32 = false)
+theorem descriptor_call (I : Bool) (s : Slice Std.U8) (i : ApplyInput (σ := σ)) (gone : i.layout.shared = false ∨ i.layout.shared = true ∧ tls.shared_initial_exec i = ok true) (wide : i.obj.elf32 = false)
     (room : i.off.val + 2 ≤ s.val.length) :
     ∃ t, tls.apply I s i .DescriptorCall = ok (.Ok false, t) ∧ t.val = s.val.setSlice! i.off.val (codes [0x66, 0x90]) := by
   have top : s.val.length ≤ Std.Usize.max := s.property
@@ -254,10 +298,19 @@ theorem descriptor_call (I : Bool) (s : Slice Std.U8) (i : ApplyInput (σ := σ)
   simp only [UScalar.ofNatCore_val_eq] at e_is
   obtain ⟨old, back, cut, copy, put⟩ := paste s (Array.make 2#usize [102#u8, 144#u8]) i.off e (by simp; omega) (by omega)
   refine ⟨_, ?_, put⟩
-  simp only [tls.apply, tls.apply_descriptor_call, static, wide, add, add_w, cut, copy, lift, bind_ok, bind_tc_ok, uncurry, Bool.false_eq_true, ite_false]
+  rcases gone with static | ⟨shared, exec⟩
+  · simp only [tls.apply, tls.apply_descriptor_call, static, wide, add, add_w, cut, copy, lift, bind_ok, bind_tc_ok, uncurry, Bool.false_eq_true, ite_false]
+  · simp only [tls.apply, tls.apply_descriptor_call, shared, exec, wide, add, add_w, cut, copy, lift, bind_ok, bind_tc_ok, uncurry, Bool.false_eq_true, ite_true, ite_false]
+
+/-- Where the descriptor stays, its call does too. -/
+theorem descriptor_call_kept (I : Bool) (s : Slice Std.U8) (i : ApplyInput (σ := σ)) (shared : i.layout.shared = true) (exec : tls.shared_initial_exec i = ok false) :
+    tls.apply I s i .DescriptorCall = ok (.Ok false, s) := by
+  simp only [tls.apply, tls.apply_descriptor_call, shared, exec, bind_ok, bind_tc_ok, Bool.false_eq_true, ite_true, ite_false]
 
 #print axioms initial_exec
 #print axioms descriptor
+#print axioms descriptor_scan
 #print axioms descriptor_call
+#print axioms descriptor_call_kept
 
 end Apply

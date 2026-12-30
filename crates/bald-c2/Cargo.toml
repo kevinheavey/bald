@@ -19,6 +19,7 @@ bald-c2-inputs.workspace = true
 bald-msvc-profile.workspace = true
 bald-c2-symbols.workspace = true
 bald-coff-types.workspace = true
+bald-c2-coff.workspace = true
 bald-par.workspace = true
 bald-c2-toolset.workspace = true
 rustc-hash.workspace = true

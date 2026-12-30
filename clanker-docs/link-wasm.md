@@ -234,8 +234,11 @@ A local run skips libraries that are not installed. On Ubuntu they are
 If Bald and the Lean linker both accept a file, they read the same in it. Every theorem says that Bald's function returns, and either has
 what the Lean linker's reader finds, or has refused (`Meets` in [WasmParseMeets](../verification/aeneas/WasmParseMeets.lean)):
 
+- [`types_read`](../verification/aeneas/WasmTypeRead.lean): the function types (`Kept`), if each refers only to earlier ones. LLVM's refer to none, and the Lean linker
+  refuses to use a type that names another. `function_reads`: the type for a number. The proofs about [merging types](../verification/aeneas/WasmTypeMerge.lean) begin with this (`Reads`).
 - [`frames_read`](../verification/aeneas/WasmParseFrames.lean): the sections of a file with their contents, and `known_first`: the one with a given number.
 - [`imports_read`](../verification/aeneas/WasmParseImports.lean): the imports, divided by kind in the order of the file.
+- [`exports_read`](../verification/aeneas/WasmParseExports.lean): the names that `export_name` gives to functions. `exports_checked`: each function is there.
 - [`functions_read`, `tags_read`, `constructors_read`](../verification/aeneas/WasmParseLists.lean) and
   [`tables_read`, `memory_read`](../verification/aeneas/WasmParseFrames.lean): the types of what the file defines, and its constructors.
 - [`bodies_read`, `segments_read`, `infos_read`](../verification/aeneas/WasmParseSections.lean): function bodies and data segments with their places
@@ -254,22 +257,25 @@ what the Lean linker's reader finds, or has refused (`Meets` in [WasmParseMeets]
   returns, and that it sees no overlap if each field ends before the next one starts, as the Lean linker demands.
 - [`object_relocations`](../verification/aeneas/WasmParseRelocated.lean): all relocation sections of a file together. Each function, segment and custom section that
   Bald keeps has the relocations that `readObject` gives it (`RelocsHeld`), if the object was read alike before (`Waits`). Bald reads them into records of 16 bytes, and starts
-  again with longer ones if an addend needs more than 32 bits. Both passes are proved. The Lean linker's side is `object_lists` in
+  again with longer ones if an addend needs more than 32 bits. Both passes are proved. It also says that each field for a LEB128 number
+  in code and data has the longest spelling (`Spelled`), since Bald refuses others. The Lean linker's side is `object_lists` in
   [WasmLinkParseShares](../verification/WasmLinkParseShares.lean).
 
 They are proved in two steps. [WasmLinkParse](../verification/WasmLinkParse.lean) and
 [WasmLinkParseRelocs](../verification/WasmLinkParseRelocs.lean) say in plain Lean what Bald's Rust does. The Rust does exactly
 that, and refuses what they refuse (`table_reads`, `section_reads`). That they give what `readObject` gives needs no Rust.
-[42 changes to the Rust](../scripts/crates-aeneas-wasm-mutations.tsv) make a proof fail. The theorems about
+[Changes to the Rust](../scripts/crates-aeneas-wasm-mutations.tsv) make a proof fail. The theorems about
 symbols and relocations assume that the rest of the file was read alike: imports, counts, segments, bodies (`Spread`, `Fits`, `Laid`).
 [`object_tables` and `laid_fresh`](../verification/aeneas/WasmParseObject.lean) get that from an object whose tables are those of the module (`Referred`).
-Not proved yet are types, exports, element segments and custom sections, that `parse_inner` puts all of this into an `Object`, how `-strip-debug` leaves out relocations of debug
-information, and the pass for lists out of order, which the Lean linker refuses.
+Not proved yet are custom sections, that `parse_inner` puts all of this into an `Object`, how `-strip-debug` leaves out relocations of debug
+information, and the pass for lists out of order, which the Lean linker refuses. Nor is anything proved about the element segments of an object: the Lean linker doesn't use them.
 
 The translations of Bald's crates each have a type `Object` of their own. So [`Says`](../verification/WasmLinkSays.lean) says in plain Lean, of a `Plain.Object`, that it is
 what the file says. The command `plain_object` in [PlainObject](../verification/aeneas/PlainObject.lean) defines how the objects of a translation read as such records (`said`), and proofs
-about later steps begin with `Says`: [`reads_said`](../verification/aeneas/WasmReachSaid.lean) for the walk that finds what is live, and
+about later steps begin with `Says`: [`reads_said`](../verification/aeneas/WasmReachSaid.lean) for the walk that finds what is live,
+[`files_said`](../verification/aeneas/WasmPatchSaid.lean) for the patcher, and
 [`stands_said`](../verification/aeneas/WasmChosenSaid.lean) for selection.
+Selection marks chunks and tags as grouped or discarded, so proofs about what comes after it use `(said o).unmarked`, the object without these marks.
 
 A segment is thread-local if it has the flag, or by a name with `.tdata` or `.tbss`: LLVM 13 and older had no flag. The Lean linker sets the flags of such segments and of their
 variables as it reads the file (`ObjectFile.marked`). Bald and wasm-ld do the same.
@@ -287,7 +293,8 @@ Bald refuses some files that the Lean linker accepts. None of the objects that t
 | Data for another memory than the first, or a 32-bit memory of more than 65536 pages | Links it | No |
 | An undefined weak tag | Refuses it | |
 | An export of a memory or global, or a start section | Leaves the export or start function out | Yes, but no tool is known to write them |
-| More than 1,000,000 types | Links it | Yes, but engines take no more |
+| More than 1,000,000 types, or 1,000 parameters or results of one | Links it | Yes, but engines take no more |
+| A function type that refers to a later one | Links it, and writes an invalid module if a function has the type | No |
 
 Two symbols for one import that both take its name are refused by all three.
 Bald links some files that wasm-ld and the Lean linker refuse: relocations out of order, and two weak definitions of one name in a file, of which it takes the first. Both give a

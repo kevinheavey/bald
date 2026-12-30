@@ -50,7 +50,7 @@ def keyOfH (h : Header) : Key := (h.meta.mbind,h.name)
 
 /-- Each input has the number of a row with its name, whose alignment is at least as large. -/
 def Located (hs : List Header) (numbers : List Nat) (rows : List Row) : Prop := ∀ (j : Nat) (h : Header), hs[j]? = some h →
-  ∃ l a m, numbers[j]? = some l ∧ rows[l]? = some (keyOfH h,a,m) ∧ h.align.val ≤ a
+  ∃ l a m, numbers[j]? = some l ∧ rows[l]? = some (keyOfH h,a,m) ∧ traitOfH h ≤ a
 
 /-- The counts fit, for all headers that can be read. -/
 def Room (self : NameInputs) (first count : Nat) : Prop := ∀ hs, hs.length ≤ count → Reads self first hs →
@@ -61,6 +61,7 @@ structure Read (inp : NameInputs) (first : Nat) (hs : List Header) (c : ChunkNam
   reads : Reads inp first hs
   index : Indexed c.index_of (c.stats.val.map keyOf)
   located : Located hs numbers (c.stats.val.map fragRow)
+  every : ∀ P : Key → Nat → Prop, (∀ h ∈ hs, P (keyOfH h) 1 ∧ P (keyOfH h) h.align.val) → Every P (c.stats.val.map fragRow)
   frags : total (c.stats.val.map fragRow) = tally (fragsOf inp) first hs
   bytes : total (c.stats.val.map byteRow) = tally (bytesOf inp) first hs
   few : c.stats.val.length ≤ hs.length
@@ -73,14 +74,14 @@ theorem put_next {α β : Type} {f : β → α} {hs : List β} {old : List α} {
 
 theorem Located.grows {hs : List Header} {numbers numbers' : List Nat} {rows rows' : List Row} (old : Located hs numbers rows)
     (same : ∀ j < hs.length, numbers'[j]? = numbers[j]?)
-    (keeps : ∀ (j : Nat) (k : Key) (a m : Nat), rows[j]? = some (k,a,m) → ∃ a' m', rows'[j]? = some (k,a',m') ∧ a ≤ a') : Located hs numbers' rows' := by
+    (keeps : ∀ (j : Nat) (k : Key) (a : Trait) (m : Nat), rows[j]? = some (k,a,m) → ∃ a' m', rows'[j]? = some (k,a',m') ∧ a ≤ a') : Located hs numbers' rows' := by
   intro j h at_
   obtain ⟨l,a,m,h1,h2,h3⟩ := old j h at_
   obtain ⟨a',m',h4,h5⟩ := keeps l _ a m h2
   exact ⟨l,a',m',by rw [same j (List.getElem?_eq_some_iff.mp at_).1]; exact h1,h4,h3.trans h5⟩
 
-theorem Located.more {hs : List Header} {numbers : List Nat} {rows : List Row} (old : Located hs numbers rows) {h : Header} {l a m : Nat}
-    (new : numbers[hs.length]? = some l) (row : rows[l]? = some (keyOfH h,a,m)) (le : h.align.val ≤ a) : Located (hs ++ [h]) numbers rows := by
+theorem Located.more {hs : List Header} {numbers : List Nat} {rows : List Row} (old : Located hs numbers rows) {h : Header} {l m : Nat} {a : Trait}
+    (new : numbers[hs.length]? = some l) (row : rows[l]? = some (keyOfH h,a,m)) (le : traitOfH h ≤ a) : Located (hs ++ [h]) numbers rows := by
   intro j x at_
   by_cases lt : j < hs.length
   · rw [List.getElem?_append_left lt] at at_; exact old j x at_
@@ -201,12 +202,13 @@ theorem chunk_step (self : NameInputs) (first : Std.Usize) (aligns : Slice Std.U
       have set2 := (set_slice data2 (by unfold store at set2; exact set2)).2
       have set3 := (set_slice _ set3).2
       rw [at_] at set1 set2 set3
-      refine ⟨hs ++ [h],by simp; omega,by simp; omega,by rw [same]; exact stop,?_,?_,by rw [set3]; simpa using h3,⟨reads,index,?_,?_,?_,?_⟩⟩
+      refine ⟨hs ++ [h],by simp; omega,by simp; omega,by rw [same]; exact stop,?_,?_,by rw [set3]; simpa using h3,⟨reads,index,?_,?_,?_,?_,?_⟩⟩
       · rw [set1,h1,put_next (f := (·.align)) rfl (by omega) h]; simp
       · rw [set2,h2,put_next (f := (·.data)) rfl (by omega) h]; simp
       · rw [set3,List.map_set,cast]
         refine Located.more (l := slot.val) (a := al) (m := m) (known.located.grows (fun j lt => List.getElem?_set_ne (by omega)) addF.keeps) ?_ row le
         exact List.getElem?_set_self (by rw [List.length_map]; omega)
+      · exact fun P all => addF.every P (all h (by simp)).1 (all h (by simp)).2 (known.every P fun x mx => all x (by simp [mx]))
       · rw [tally_append,f1,← known.frags]; exact addF.total
       · rw [tally_append,b1,← known.bytes]; exact addB.total
       · simp; omega
@@ -224,13 +226,13 @@ theorem read_chunk_sound (self : NameInputs) (first : Std.Usize) (aligns : Slice
       rintro ⟨a,b,c,d,e⟩ h r ran
       have := chunk_step self first aligns data one small room ⟨a,b,c,d,e⟩ h r ran
       cases r <;> exact this) ⟨[],Nat.zero_le _,rfl,by simp,by simp,by simp,two,⟨fun j h at_ => by simp at at_,by simpa [alloc.vec.Vec.new] using indexed_empty,fun j h at_ => by simp at at_,
-      by simp [total,tally,alloc.vec.Vec.new],by simp [total,tally,alloc.vec.Vec.new],by simp [alloc.vec.Vec.new]⟩⟩ r loop |> fun h => Gives.ret h
+      fun _ _ r mr => by simp [alloc.vec.Vec.new] at mr,by simp [total,tally,alloc.vec.Vec.new],by simp [total,tally,alloc.vec.Vec.new],by simp [alloc.vec.Vec.new]⟩⟩ r loop |> fun h => Gives.ret h
 
 /-! ## All chunks -/
 
 /-- Each input has the number of a row of its chunk. -/
 def Spread (hs : List Header) (numbers : List Nat) (chunks : List (alloc.vec.Vec NameStats)) : Prop := ∀ (j : Nat) (h : Header), hs[j]? = some h →
-  ∃ c l a m, chunks[j / 1024]? = some c ∧ numbers[j]? = some l ∧ (c.val.map fragRow)[l]? = some (keyOfH h,a,m) ∧ h.align.val ≤ a
+  ∃ c l a m, chunks[j / 1024]? = some c ∧ numbers[j]? = some l ∧ (c.val.map fragRow)[l]? = some (keyOfH h,a,m) ∧ traitOfH h ≤ a
 
 def grand (row : NameStats → Row) (chunks : List (alloc.vec.Vec NameStats)) : Nat := (chunks.map fun c => total (c.val.map row)).sum
 
@@ -242,6 +244,7 @@ structure ReadAll (inp : NameInputs) (first : Nat) (hs : List Header) (data : Li
   aligns_ : aligns = hs.map (·.align)
   long : numbers.length = hs.length
   spread : Spread hs numbers chunks
+  every : ∀ P : Key → Nat → Prop, (∀ h ∈ hs, P (keyOfH h) 1 ∧ P (keyOfH h) h.align.val) → ∀ c ∈ chunks, Every P (c.val.map fragRow)
   frags : grand fragRow chunks = tally (fragsOf inp) first hs
   bytes : grand byteRow chunks = tally (bytesOf inp) first hs
   few : (chunks.map (·.val.length)).sum ≤ hs.length
@@ -264,7 +267,7 @@ theorem part_cut {T : Type} {l : List T} : Gives (NameInputs.read_all.part l) fu
 theorem read_all_empty (self : NameInputs) (first : Nat) {data aligns numbers} (none_ : aligns = ([] : List Std.U64)) (one : data = ([] : List (Slice Std.U8))) (two : numbers = ([] : List Nat)) :
     ReadAll self first [] data aligns numbers [] := by
   subst none_ one two
-  exact ⟨fun j h at_ => by simp at at_,rfl,rfl,rfl,fun j h at_ => by simp at at_,by simp [grand,tally],by simp [grand,tally],by simp⟩
+  exact ⟨fun j h at_ => by simp at at_,rfl,rfl,rfl,fun j h at_ => by simp at at_,fun _ _ _ mc => by simp at mc,by simp [grand,tally],by simp [grand,tally],by simp⟩
 
 theorem index_same {n : Nat} : Gives (bald_par.index n) fun i => i.val = n := by
   intro i ran
@@ -284,7 +287,7 @@ theorem vec_same {T : Type} {l : List T} : Gives (bald_par.vec l) fun v => v.val
 theorem read_all_next {self : NameInputs} {first : Nat} {h1 h2 : List Header} {c : ChunkNames} {numbers1 : List Nat} (one : Read self first h1 c numbers1) (long1 : numbers1.length = h1.length)
     (most : h1.length ≤ 1024) (full : h1.length = 1024 ∨ h2 = []) {data aligns numbers2 chunks} (two : ReadAll self (first + h1.length) h2 data aligns numbers2 chunks) :
     ReadAll self first (h1 ++ h2) (h1.map (·.data) ++ data) (h1.map (·.align) ++ aligns) (numbers1 ++ numbers2) (c.stats :: chunks) := by
-  refine ⟨fun j h at_ => ?_,by rw [two.data_]; simp,by rw [two.aligns_]; simp,by simp [long1,two.long],fun j h at_ => ?_,?_,?_,?_⟩
+  refine ⟨fun j h at_ => ?_,by rw [two.data_]; simp,by rw [two.aligns_]; simp,by simp [long1,two.long],fun j h at_ => ?_,fun P all c' mc => ?_,?_,?_,?_⟩
   · by_cases lt : j < h1.length
     · rw [List.getElem?_append_left lt] at at_; exact one.reads j h at_
     · rw [List.getElem?_append_right (by omega)] at at_
@@ -305,6 +308,9 @@ theorem read_all_next {self : NameInputs} {first : Nat} {h1 h2 : List Header} {c
       refine ⟨c',l,a,m,?_,by rw [List.getElem?_append_right (by omega),long1]; exact x,y,z⟩
       rw [show j / 1024 = (j - h1.length) / 1024 + 1 by omega]
       exact w
+  · rcases List.mem_cons.mp mc with rfl | mc
+    · exact one.every P fun x mx => all x (List.mem_append_left _ mx)
+    · exact two.every P (fun x mx => all x (List.mem_append_right _ mx)) c' mc
   · rw [tally_append]; simp only [grand,List.map_cons,List.sum_cons]; rw [one.frags]; exact congrArg _ two.frags
   · rw [tally_append]; simp only [grand,List.map_cons,List.sum_cons]; rw [one.bytes]; exact congrArg _ two.bytes
   · simp only [List.map_cons,List.sum_cons,List.length_append]; have := one.few; have := two.few; omega

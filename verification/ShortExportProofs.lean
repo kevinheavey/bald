@@ -1,3 +1,4 @@
+import ShortExportAgree
 import ShortVersionProofs
 import ShortMeaningProofs
 
@@ -50,11 +51,6 @@ private theorem getD_true {o : Option Bool} (h : o.getD false = true) : o = some
 namespace Loaded
 variable {c : Case}
 
-/-- The definition that a key stands for: its name without a version, binding, kind and size. The linker's own names have none. -/
-def defined (c : Case) (k : Key) : String × Nat × Nat × Nat := match c.link.definition k with
-  | some (_,y) => ((SystemLink.splitVersion y.name).1,y.binding,y.kind,y.size)
-  | none => (c.label k,1,0,0)
-
 /-- Where the row of an exported name leads. -/
 def Leads (c : Case) (k : Key) (r : NameRow) : Prop := match c.place k with
   | .inside g n off =>
@@ -66,10 +62,6 @@ def Leads (c : Case) (k : Key) (r : NameRow) : Prop := match c.place k with
   | .absolute n => r.value = n
   | .layout _ => c.places.edge[c.label k]? = some r.value
   | _ => False
-
-/-- The version under which a definition is exported, and whether only references that name it find it. -/
-def exportTag (c : Case) (k : Key) : Option (String × Bool) :=
-  (SystemLink.ownVersion c.plan k).filter fun (t : String × Bool) => !(t.1.isEmpty && c.view.tags.lookup 0x6ffffff0 == none)
 
 /-- GNU ld can give a limit of the image, such as `end`, the type and size of a variable of a library with the same name. -/
 def Lent (c : Case) (k : Key) (r : NameRow) : Prop := (∃ e, c.place k = .layout e) ∧ (defined c k).1 ∈ SystemLink.limits ∧
@@ -205,11 +197,6 @@ theorem exported_row (h : Loaded c moves) {k : Key} {row : Nat} (ok : c.exportsN
           · rename_i n inside; rw [inside,row_.2.2]; simpa using ok
           · rename_i inside; rw [inside,row_.2.2]; simpa using ok
           · cases ok
-
-/-- The version of an exported name, as the short description has it: a hash and a name, or none. -/
-def shortTag (t : Option (String × Bool)) : Option Version × Bool := match t with
-  | none => (none,false)
-  | some (v,hidden) => (if letters v = [] then none else some (sysvHash (letters v),letters v),hidden)
 
 /-- An empty name is for what a script gives the version without a name. It is number 1, and only references with a version can't find it. -/
 theorem exported_version (h : Loaded c moves) (same : SameVersions c.bytes c.view) (once : ((versions c.bytes).map (·.number)).Nodup) {k : Key} {row : Nat}

@@ -54,7 +54,8 @@ def resolved (o : bald_wasm_object.object.Object) (s : bald_wasm_object.object.S
   let undefined := s.flags.val &&& 0x10 ≠ 0
   let placed := s.kind.val = 1 ∧ ¬undefined ∧ s.flags.val &&& 3 ≠ 3 ∧ s.flags.val &&& 0x200 = 0
   { func := s.kind.val = 0, undefined, missing := s.kind.val = 1 ∧ undefined, placed,
-    threadLocal := placed ∧ (o.data.val[s.index.val]?).any (·.tls), marked := s.flags.val &&& 0x100 ≠ 0 }
+    threadLocal := placed ∧ (o.data.val[s.index.val]?).any (·.tls), marked := s.flags.val &&& 0x100 ≠ 0,
+    absolute := s.kind.val = 1 ∧ s.flags.val &&& 0x200 ≠ 0 }
 
 def records (p : Patcher) (object : Nat → Nat) : WasmLink.Meaning.Records where
   object

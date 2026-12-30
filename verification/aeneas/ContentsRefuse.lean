@@ -42,16 +42,18 @@ private theorem zlib_size_ok {s : Stream} {out} (expanded : LinkZlib.inflate (by
   simp at high this
   omega
 
-theorem size_ok {s : Stream} (gnu : s.lld = false) (small : s.size.val ≤ 2^32)
+theorem size_ok {s : Stream} (small : s.size.val ≤ 2^32)
     (good : Expands s.ch_type.val (bytes s.bytes.val) s.size.val) :
     Every (Stream.check_size s) fun r => ∃ v, r = .Ok v := by
   unfold Stream.check_size
-  refine .either (fun no => by rw [gnu] at no; cases no) fun _ => .either (fun zlib => ?_) fun _ => ?_
-  · obtain ⟨_,out,expanded⟩ | ⟨two,_⟩ := good
+  refine .either (fun _ => ?_) fun _ => .either (fun zlib => ?_) fun _ => ?_
+  on_goal 2 =>
+    obtain ⟨_,out,expanded⟩ | ⟨two,_⟩ := good
     · exact zlib_size_ok (s := s) expanded
     · rw [zlib] at two
       simp [bald_elf_types.ELFCOMPRESS_ZLIB] at two
-  · unfold bald_input_decompress.check_size
+  all_goals
+    unfold bald_input_decompress.check_size
     refine .step fun _ _ => .step fun limit top => .either (fun high => ?_) fun _ => .value ⟨_,rfl⟩
     have eq : limit = 4294967296#u64 := (same top).symm
     rw [eq] at high
@@ -64,11 +66,10 @@ theorem branch_fine {α ε : Type} {r : core.result.Result α ε} (h : ∃ v, r 
 
 /-- What is known of the stream of a section that the reference can expand. -/
 structure Sound (s : Stream) : Prop where
-  gnu : s.lld = false
   small : s.size.val ≤ 2^32
   good : Expands s.ch_type.val (bytes s.bytes.val) s.size.val
 
-/-- The decoder fails only for a stream that the reference cannot expand to at most 4 GiB. -/
+/-- The decoder fails only for a stream that the reference cannot expand to at most 4 GiB, in GNU mode and in LLD mode. -/
 def Decodes (σ : Type) [Foreign σ] [Calls σ] : Prop :=
   ∀ {s e}, Stream.decode (σ := σ) s = ok (.Err e) → ¬Sound s
 
@@ -91,7 +92,7 @@ theorem restore_ok (decodes : Decodes σ) {r : Rewriter (σ := σ)} {par raw x t
   cases same go
   dsimp only
   refine .step fun pending _ => ?_
-  have held := size_ok sound.gnu sound.small sound.good
+  have held := size_ok sound.small sound.good
   have decoded : Every (Stream.decode_eager (σ := σ) s par) fun o => ∃ v, o = .Ok v := by
     intro o run
     cases o with
@@ -168,10 +169,9 @@ theorem flagged_holds {b : ByteArray} {s : Relr.Elf.Objects.Section} {nm'} (flag
 
 /-- The reference can restore this section, which has the flag. -/
 theorem flagged_streamed {b : ByteArray} {s : Relr.Elf.Objects.Section} {nm'} {raw : Slice Std.U8} {x : Shdr} {legacy lld}
-    (gnu : lld = false) (kind : x.sh_type.val = s.kind) (flags : x.sh_flags.val = s.flags) (flag : s.flags &&& 0x800 ≠ 0)
+    (kind : x.sh_type.val = s.kind) (flags : x.sh_flags.val = s.flags) (flag : s.flags &&& 0x800 ≠ 0)
     (data : bytes raw.val = (LinkReference.Equivalence.filled b s nm').data) (good : Restored (LinkReference.Equivalence.filled b s nm')) :
     Every (compressed_stream raw x legacy false lld) fun o => ∃ s a, o = .Ok (s,a) ∧ Sound s ∧ s.size.val = number (bytes raw.val) 8 8 := by
-  subst gnu
   obtain ⟨_,t,run,small,n,few,align⟩ := good
   unfold LinkFinish.expand at run
   have same_flags : (LinkReference.Equivalence.filled b s nm').flags = s.flags := rfl
@@ -211,23 +211,22 @@ theorem flagged_streamed {b : ByteArray} {s : Relr.Elf.Objects.Section} {nm'} {r
     · exact .inl zero
     · exact .inr ⟨n,few,by omega⟩
   refine fun r run => ?_
-  obtain ⟨w,a,is,mode,tag,size,rest⟩ := flagged_ok kind' (by rw [flags]; exact flag) long supported round run
-  exact ⟨w,a,is,⟨mode,by rw [size]; exact bound,by rw [size,rest,tag]; exact expanded⟩,size⟩
+  obtain ⟨w,a,is,_,tag,size,rest⟩ := flagged_ok kind' (by rw [flags]; exact flag) long supported round run
+  exact ⟨w,a,is,⟨by rw [size]; exact bound,by rw [size,rest,tag]; exact expanded⟩,size⟩
 
 theorem flagged_sound {b : ByteArray} {s : Relr.Elf.Objects.Section} {nm'} {raw : Slice Std.U8} {x : Shdr} {legacy lld}
-    (gnu : lld = false) (kind : x.sh_type.val = s.kind) (flags : x.sh_flags.val = s.flags) (flag : s.flags &&& 0x800 ≠ 0)
+    (kind : x.sh_type.val = s.kind) (flags : x.sh_flags.val = s.flags) (flag : s.flags &&& 0x800 ≠ 0)
     (data : bytes raw.val = (LinkReference.Equivalence.filled b s nm').data) (good : Restored (LinkReference.Equivalence.filled b s nm')) :
     Every (compressed_stream raw x legacy false lld) fun o => ∃ s a, o = .Ok (s,a) ∧ Sound s :=
-  fun r run => by obtain ⟨s,a,is,sound,_⟩ := flagged_streamed gnu kind flags flag data good r run; exact ⟨s,a,is,sound⟩
+  fun r run => by obtain ⟨s,a,is,sound,_⟩ := flagged_streamed kind flags flag data good r run; exact ⟨s,a,is,sound⟩
 
 /-- The same for the older form. -/
 theorem legacy_sound {b : ByteArray} {s : Relr.Elf.Objects.Section} {nm'} {raw : Slice Std.U8} {x : Shdr} {lld}
-    (gnu : lld = false) (kind : x.sh_type.val = s.kind) (flags : x.sh_flags.val = s.flags) (flag : s.flags &&& 0x800 = 0)
+    (kind : x.sh_type.val = s.kind) (flags : x.sh_flags.val = s.flags) (flag : s.flags &&& 0x800 = 0)
     (mark : zlibMark <+: raw.val) (aligned : ∀ n < 32, headerField b s 48 8 = 2^n → Round x.sh_addralign.val)
     (data : bytes raw.val = (LinkReference.Equivalence.filled b s nm').data) (named : LinkFinish.hasPrefix nm' ".zdebug" = true)
     (good : Restored (LinkReference.Equivalence.filled b s nm')) :
     Every (compressed_stream raw x true false lld) fun o => ∃ s a, o = .Ok (s,a) ∧ Sound s := by
-  subst gnu
   obtain ⟨long,t,run,small,n,few,align⟩ := good
   replace long := long.resolve_left fun no => no flag
   unfold LinkFinish.expand at run
@@ -262,8 +261,8 @@ theorem legacy_sound {b : ByteArray} {s : Relr.Elf.Objects.Section} {nm'} {raw :
     rw [this] at long
     simp at long
   refine fun r run => ?_
-  obtain ⟨w,a,is,mode,zlib,size,rest⟩ := legacy_ok kind' (by rw [flags]; exact flag) long four (aligned n few (by rw [← same_align]; exact align)) run
-  exact ⟨w,a,is,mode,by rw [size]; exact small,.inl ⟨zlib,out,by rw [size,rest]; exact expands⟩⟩
+  obtain ⟨w,a,is,_,zlib,size,rest⟩ := legacy_ok kind' (by rw [flags]; exact flag) long four (aligned n few (by rw [← same_align]; exact align)) run
+  exact ⟨w,a,is,by rw [size]; exact small,.inl ⟨zlib,out,by rw [size,rest]; exact expands⟩⟩
 
 theorem starts_ok {l p : Slice Std.U8} {b} (h : core.slice.Slice.starts_with core.cmp.PartialEqU8 l p = ok b) (yes : b = true) : p.val <+: l.val := by
   subst yes
@@ -287,7 +286,6 @@ theorem context_fine {α C F : Type} {i1 : anyhow.context.ext.StdError anyhow.Er
 structure Rewrites (d : Slice Std.U8) (f : FileInfo) (r : Rewriter (σ := σ)) : Prop where
   data : r.inputs.data = d
   narrow : r.inputs.elf32 = false
-  gnu : r.inputs.lld = false
   agree : Agree r.inputs.headers.val f
   names : NamesAt d (number (bytes d.val) 40 8) (sectionCount (bytes d.val)) (sectionNames (bytes d.val)) r.inputs.names
   tables : LinkObjects.Tables (bytes d.val) f
@@ -343,7 +341,7 @@ theorem opens_sound {d : Slice Std.U8} {f : FileInfo} {r : Rewriter (σ := σ)} 
   · have flag' : s.flags &&& 0x800 ≠ 0 := by
       rw [← flags]
       simpa [UScalar.eq_equiv] using flag
-    refine flagged_sound known.gnu kind flags flag' content ?_
+    refine flagged_sound kind flags flag' content ?_
     by_contra bad
     refine fine (.contents mem ?_ bad)
     unfold packed
@@ -359,7 +357,7 @@ theorem opens_sound {d : Slice Std.U8} {f : FileInfo} {r : Rewriter (σ := σ)} 
         (begins : pre <+: [46#u8,122#u8,100#u8,101#u8,98#u8,117#u8,103#u8,95#u8]) :
         LinkFinish.hasPrefix (label (bytes d.val) f s) text = true :=
       label_prefix shape two known.names known.tables label_ (begins.trans dotted)
-    refine legacy_sound known.gnu kind flags flag' mark_ (known.aligned _ _ _ at_ there) content
+    refine legacy_sound kind flags flag' mark_ (known.aligned _ _ _ at_ there) content
       (named ".zdebug" [46#u8,122#u8,100#u8,101#u8,98#u8,117#u8,103#u8] (by decide) (by decide) (by decide)) ?_
     by_contra bad
     refine fine (.contents mem ?_ bad)

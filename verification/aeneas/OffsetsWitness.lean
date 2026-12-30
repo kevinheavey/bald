@@ -27,30 +27,12 @@ def need : Key → Need
 theorem example_offsets (par : bald_par.Par) : ∃ offs oss, offsets_by_output par rows needs sections = .ok (offs,oss) ∧
     (packed (Key.part 0) rows.val offs.val oss.val).Sound need := by
   obtain ⟨offs,oss,run,laid⟩ := offsets_ok par rows needs sections sorted
-  refine ⟨offs,oss,run,packed_sound laid ?_⟩
-  -- The alignment of an output section stays.
-  have aligns : oss.val.map (·.align.val) = [16,16] := by
-    have : ∀ {k cs ns os offs os'}, Laid k cs ns os offs os' → os'.map (·.align.val) = os.map (·.align.val) := by
-      intro k cs ns os offs os' h
-      induction h with
-      | nil => rfl
-      | cons _ _ _ grown _ ih => rw [List.map_cons,List.map_cons,ih,grown.1]
-    rw [this laid]
-    rfl
-  refine ⟨fun i j _ _ h => by simpa using h,?_,?_,?_⟩
+  refine ⟨offs,oss,run,packed_sound laid ⟨fun i j _ _ h => by simpa using h,?_,?_⟩ (by simp [sections,section_]; exact ⟨4,by decide,rfl⟩) (by simp [needs])⟩
   · intro j n hn
     match j with
     | 0 | 1 | 2 => cases hn; decide
     | j+3 => simp [needs] at hn
   · intro j n hn
-    match j with
-    | 0 | 1 | 2 => cases hn; decide
-    | j+3 => simp [needs] at hn
-  · intro j c n os _ hn hos
-    have : os.align.val = 16 := by
-      have := List.mem_map_of_mem (f := fun (s : OutSec) => s.align.val) (List.mem_of_getElem? hos)
-      simpa [aligns] using this
-    rw [this]
     match j with
     | 0 | 1 | 2 => cases hn; decide
     | j+3 => simp [needs] at hn

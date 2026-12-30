@@ -382,6 +382,17 @@ def Shadow : Option Bool :=
   | .ok b => some b
   | _ => none
 
+/-- Whether a file of the group, input 2, is read before input 1 is loaded: in the first pass, in the second, and for a name that only an object can define. -/
+def Read : List (Option Bool) :=
+  letI := quiet
+  let noted : Array Std.Usize 2#usize := Array.make 2#usize [2#usize,core.num.Usize.MAX]
+  [(0#u32,false),(1#u32,false),(1#u32,true)].map fun (pass,«local») =>
+    match (bald_resolve_extract_chosen.Chosen.group_shadow (σ := Unit) (T1 := Unit) ⟨fun _ _ => ok «local»⟩
+        { claims with group_shadows := ⟨[(1#usize,noted)]⟩, order := .Scan (References.words [] (by scalar_tac)), visit := ⟨4#u32,pass,1#u32⟩ }
+        Providers.order (References.entry 4#usize false false).entry 1#usize ()).match with
+    | .ok b => some b
+    | _ => none
+
 /-- What a pick for LLD's order changes: its last member, and whether a reference came late. -/
 def Pick : Option (Option Nat × Bool) :=
   letI := quiet
@@ -578,6 +589,8 @@ abbrev ScanPlace := Queue.Rows
 abbrev ScriptOpens := Queue.Script
 abbrev ScriptHolds := Queue.Script
 abbrev ShadowNone := Queue.Shadow
+abbrev ShadowRead := Queue.Read
+abbrev ShadowLocal := Queue.Read
 abbrev PickLate := Queue.Pick
 abbrev LaterNext := Queue.Behind
 abbrev MemberNew := Queue.Index

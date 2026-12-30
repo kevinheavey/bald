@@ -52,7 +52,7 @@ def Asks (par : bald_par.Par) (input : DyldInput) (text : bald_macho_ids.OutputS
 /-- **The image holds what was encoded.** The tables are in the file, where the header says, and so are the pointers as the chains left them. -/
 def Holds (par : bald_par.Par) (input : DyldInput) (file : ByteArray) (v : View) (now : Nat → Int) (text : bald_macho_ids.OutputSegmentId) :
     FixupBlobs (core.result.Result ChainedInput anyhow.Error) → Prop
-  | .Chained r => ∃ x, r = .Ok x ∧ ∃ d output output' start out, build_chained par output start x = ok (.Ok out,output') ∧
+  | .Chained r => Encoder σ ∧ ∃ x, r = .Ok x ∧ ∃ d output output' start out, build_chained par output start x = ok (.Ok out,output') ∧
       Filled file d v x (segmentsOf input text) start.val output' out.val ∧ Arranged x.layout (segmentsOf input text) start.val output.val.length ∧ Told (segmentsOf input text) now output start.val ∧
       ∀ q binds (bs : alloc.vec.Vec bald_macho_opcodes.Bind), Asks par input text q binds → ChainedRows input q binds bs.val → plan_chained par bs q.rebases input.image.layout text input.image.base = ok (.Ok x.planned) →
         bs.val.length+q.rebases.val.length ≤ Std.Usize.max ∧
@@ -192,13 +192,13 @@ theorem pointers_right {par : bald_par.Par} {input : DyldInput} {out : DyldPlan}
     | Chained r =>
       rw [e] at form holds
       obtain ⟨bs,planned,made,plans,is,from_,rows⟩ := form
-      obtain ⟨x,rfl,d,output,output',start,out,built,filled,laid,told,stored⟩ := holds
+      obtain ⟨encoder,x,rfl,d,output,output',start,out,built,filled,laid,told,stored⟩ := holds
       obtain ⟨rfl,layout_,text_,base_,_⟩ := is x rfl
       obtain ⟨few,kept,kept'⟩ := stored _ _ _ asks made plans
       have s_ : MachoSlotFixups.segments x.layout x.text_segment x.base = segmentsOf input text := by rw [layout_,text_,base_]; rfl
       rw [← s_] at filled laid told
       suffices rowed : Rows (segmentsOf input text) q.rebases.val bs.val by
-        have read := chained_read built (by rw [layout_,text_,base_]; exact plans) laid told (s_ ▸ rowed) filled
+        have read := chained_read encoder built (by rw [layout_,text_,base_]; exact plans) laid told (s_ ▸ rowed) filled
         rw [s_] at read
         exact ⟨true,read.trans (List.Perm.of_eq rows)⟩
       have far : everywhere.val = -3 := by unfold everywhere; simp only [bald_macho_types.BIND_SPECIAL_DYLIB_WEAK_LOOKUP]; rfl

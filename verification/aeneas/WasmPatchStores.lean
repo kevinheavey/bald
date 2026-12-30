@@ -107,7 +107,7 @@ theorem target_ok {t : Key} {n : Std.I64} {a} {wide : Bool} (top : WasmField.Lim
   rw [given]
   cases o with
   | some g =>
-    simp only [lift,bind_ok] at run
+    simp only [lift,Std.bind_ok] at run
     cases fine run
     simp only [Option.map_some,computed,zero]
   | none =>
@@ -131,23 +131,23 @@ theorem target_ok {t : Key} {n : Std.I64} {a} {wide : Bool} (top : WasmField.Lim
     rw [ite_eq_left (show (resolved o2 s).func = true by simp [resolved,k])]
     cases o1 with
     | none =>
-      simp only [lift,bind_ok] at run
+      simp only [lift,Std.bind_ok] at run
       cases fine run
       simp only [Option.map_none,computed,null]
     | some v =>
       simp only [Option.map_some]
       obtain ⟨r,hr,run⟩ := bind_ok_ex run
       cases r with
-      | Err e => simp only [branch_err,bind_ok] at run; exact (residual _ _ run).elim
+      | Err e => simp only [branch_err,Std.bind_ok] at run; exact (residual _ _ run).elim
       | Ok f =>
-      simp only [branch_ok,bind_ok] at run
+      simp only [branch_ok,Std.bind_ok] at run
       rcases direct_ok (object := object) (t := (i,i1)) hr with ⟨yes,rfl⟩ | ⟨no,m,rfl,slot⟩
       · rw [ite_eq_left yes]
-        simp only [FunctionAddress.relative,bind_ok,uncurry,lift] at run
+        simp only [FunctionAddress.relative,Std.bind_ok,uncurry,lift] at run
         cases fine run
         simp only [computed,null]
       · rw [ite_eq_right (by simp [no]),slot]
-        simp only [FunctionAddress.relative,bind_ok,uncurry,lift] at run
+        simp only [FunctionAddress.relative,Std.bind_ok,uncurry,lift] at run
         cases fine run
         simp only [Option.map_some,computed,cut (object := object) top,loader]
   next k =>
@@ -173,10 +173,10 @@ theorem target_ok {t : Key} {n : Std.I64} {a} {wide : Bool} (top : WasmField.Lim
     obtain ⟨g,hg,run1⟩ := bind_ok_ex run
     obtain ⟨r,hr,run2⟩ := bind_ok_ex run1
     cases r with
-    | Err e => simp only [branch_err,bind_ok] at run2; exact (residual _ _ run2).elim
+    | Err e => simp only [branch_err,Std.bind_ok] at run2; exact (residual _ _ run2).elim
     | Ok v =>
     cases context_ok _ hr
-    simp only [branch_ok,bind_ok,lift] at run2
+    simp only [branch_ok,Std.bind_ok,lift] at run2
     clear run run1
     simp only [Option.map_some,moving]
     unfold core.bool.Bool.then_some at hg
@@ -340,11 +340,11 @@ theorem gathered {oi di : Std.Usize} {wide : Bool} (top : WasmField.Limit wide p
     obtain ⟨q,hq,hx2⟩ := bind_ok_ex hx1
     cases q with
     | Err e =>
-      simp only [branch_err,bind_ok,passes] at hx2
+      simp only [branch_err,Std.bind_ok,passes] at hx2
       cases ok_inj hx2
       cases ok_inj run1
     | Ok o =>
-    simp only [branch_ok,bind_ok] at hx2
+    simp only [branch_ok,Std.bind_ok] at hx2
     have want := wanted_ok (object := object) top hq
     cases o with
     | none =>
@@ -369,11 +369,11 @@ theorem gathered {oi di : Std.Usize} {wide : Bool} (top : WasmField.Limit wide p
       obtain ⟨q,hp,hx3⟩ := bind_ok_ex hx2
       cases q with
       | Err e =>
-        simp only [branch_err,bind_ok,passes] at hx3
+        simp only [branch_err,Std.bind_ok,passes] at hx3
         cases ok_inj hx3
         cases ok_inj run1
       | Ok v =>
-      simp only [branch_ok,bind_ok] at hx3
+      simp only [branch_ok,Std.bind_ok] at hx3
       obtain ⟨out1,push,hx4⟩ := bind_ok_ex hx3
       cases ok_inj hx4
       obtain ⟨rows,served⟩ := ih rest.symm run1
@@ -401,7 +401,7 @@ def own (p : Patcher) (object : Nat → Nat) (k : Key) : Bool :=
 def rowsOf (p : Patcher) (object : Nat → Nat) (b : stores.Bases) (k : Key) : List (Nat × Computed) :=
   (((chunk? p k).map (·.2)).getD []).filterMap (rowOf p object b k.1 k.2)
 
-private theorem next_row {α : Type} (s : Slice α) (i : Nat) : core.slice.iter.IteratorSliceIter.next ⟨s,i⟩ =
+theorem next_row {α : Type} (s : Slice α) (i : Nat) : core.slice.iter.IteratorSliceIter.next ⟨s,i⟩ =
     match s.val[i]? with
     | some x => ok (some x,⟨s,i+1⟩)
     | none => ok (none,⟨s,i⟩) := by
@@ -411,7 +411,7 @@ private theorem next_row {α : Type} (s : Slice α) (i : Nat) : core.slice.iter.
     rfl
   · rw [List.getElem?_eq_none (by omega),dite_eq_right (show ¬i < s.len.val by simpa using lt)]
 
-private theorem minus {x y z : Std.U64} (h : x - y = ok z ∨ lift (Std.U64.wrapping_sub x y) = ok z) (low : y.val ≤ x.val) : z.val = x.val-y.val := by
+theorem minus {x y z : Std.U64} (h : x - y = ok z ∨ lift (Std.U64.wrapping_sub x y) = ok z) (low : y.val ≤ x.val) : z.val = x.val-y.val := by
   rcases h with h | h
   · have := UScalar.sub_equiv x y
     rw [h] at this
@@ -437,7 +437,7 @@ theorem shifted {base : Std.U64} (s : Slice (Std.U64 × bald_wasm_shared.shared.
   cases here : s'.val[i]? with
   | none =>
     have past : s'.val.length ≤ i := List.getElem?_eq_none_iff.mp here
-    simp only [bind_ok,uncurry]
+    simp only [Std.bind_ok,uncurry]
     refine Gives.ret ?_
     simp only
     rw [returns ⟨s',i⟩ rfl]
@@ -446,7 +446,7 @@ theorem shifted {base : Std.U64} (s : Slice (Std.U64 × bald_wasm_shared.shared.
   | some a =>
     obtain ⟨lt,at_⟩ := List.getElem?_eq_some_iff.mp here
     obtain ⟨place,a'⟩ := a
-    simp only [bind_ok,uncurry]
+    simp only [Std.bind_ok,uncurry]
     refine Gives.step fun place1 diff => Gives.ret ⟨rfl,lt,out++[(place1,a')],?_,returns.more lt _⟩
     have low : base.val ≤ place.val := room (place,a') (List.mem_of_getElem? here)
     have value : place1.val = place.val-base.val := by first | exact minus (.inl diff) low | exact minus (.inr diff) low
@@ -474,7 +474,7 @@ theorem stores_ok {data : Slice Key} {local_ : Bool} {out : alloc.vec.Vec (Std.U
       have past : data.val.length ≤ i := by omega
       rw [unroll] at run
       obtain ⟨x,hx,run1⟩ := bind_ok_ex run
-      simp only [stores.Patcher.stores_loop0.body,next_row,List.getElem?_eq_none past,bind_ok,uncurry] at hx
+      simp only [stores.Patcher.stores_loop0.body,next_row,List.getElem?_eq_none past,Std.bind_ok,uncurry] at hx
       rw [List.drop_eq_nil_of_le past]
       refine ⟨?_,nofun⟩
       simp only [List.filter_nil,List.flatMap_nil,List.append_nil]
@@ -505,7 +505,7 @@ theorem stores_ok {data : Slice Key} {local_ : Bool} {out : alloc.vec.Vec (Std.U
       have member : data.val[i] ∈ data.val := List.getElem_mem lt
       generalize data.val[i] = k at here member ⊢
       obtain ⟨oi,di⟩ := k
-      simp only [stores.Patcher.stores_loop0.body,next_row,here,bind_ok,uncurry] at hx
+      simp only [stores.Patcher.stores_loop0.body,next_row,here,Std.bind_ok,uncurry] at hx
       obtain ⟨os,hos,hx1⟩ := bind_ok_ex hx
       have : os = p.inputs.objects := by simpa [bald_wasm_object.numbering.FinalInputs.impl.objects,eq_comm] using hos
       subst this
@@ -524,11 +524,11 @@ theorem stores_ok {data : Slice Key} {local_ : Bool} {out : alloc.vec.Vec (Std.U
         obtain ⟨⟨r,acc1⟩,hs,hx5⟩ := bind_ok_ex hx4
         cases r with
         | Err e =>
-          simp only [uncurry,branch_err,bind_ok,passes] at hx5
+          simp only [uncurry,branch_err,Std.bind_ok,passes] at hx5
           cases ok_inj hx5
           cases ok_inj run1
         | Ok u =>
-        simp only [uncurry,branch_ok,bind_ok] at hx5
+        simp only [uncurry,branch_ok,Std.bind_ok] at hx5
         cases ok_inj hx5
         unfold stores.Patcher.stores_of at hs
         obtain ⟨os,hos',hs1⟩ := bind_ok_ex hs

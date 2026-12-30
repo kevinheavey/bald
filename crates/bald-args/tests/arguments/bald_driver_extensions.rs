@@ -219,8 +219,19 @@ fn msvc_ltcg_selects_direct_codegen_and_disables_relink_cache() {
     assert!(!disabled.pe.msvc_c2 && disabled.pe.msvc_ltcg_off);
     assert!(!parse("lld-link", &["/ltcg:off", "/ltcg"]).pe.msvc_ltcg_off);
     assert!(!parse("lld-link", &[]).pe.msvc_ltcg_off);
+    let fallback = format!("--msvc-ltcg=pgd-fallback:{}", tool.display());
+    for mode in ["/useprofile", "/genprofile"] {
+        let parsed = parse("lld-link", &[mode, &fallback]);
+        assert!(parsed.pe.msvc_c2 && parsed.pe.msvc_ltcg.is_none());
+        assert_eq!(parsed.pe.msvc_pgd_link.as_deref(), Some(tool.as_path()));
+    }
     let flag = format!("--msvc-ltcg={}", tool.display());
     assert!(!parse("lld-link", &[&flag, "/ltcg"]).pe.msvc_c2);
+    for flags in [[&*flag, "--cache=staged"], ["--cache=staged", &*flag]] {
+        let parsed = parse("lld-link", &flags);
+        assert_eq!(parsed.common.cache.as_deref(), Some("0"));
+        assert_eq!(parsed.pe.msvc_link_cache.as_deref(), Some("staged"));
+    }
     let args = parse("lld-link", &[&flag]);
     assert_eq!(args.pe.msvc_ltcg.as_deref(), Some(tool.as_path()));
     assert_eq!(args.common.cache.as_deref(), Some("0"));
@@ -244,6 +255,10 @@ fn msvc_ltcg_selects_direct_codegen_and_disables_relink_cache() {
     assert_eq!(args.common.cache.as_deref(), Some("0"));
     for flags in [
         vec!["--msvc-ltcg=link.exe"],
+        vec![&fallback],
+        vec!["/useprofile", &flag, &fallback],
+        vec!["/useprofile", &fallback, &direct],
+        vec!["/useprofile", "--msvc-ltcg=pgd-fallback:link.exe"],
         vec!["--msvc-c2=helper.exe"],
         vec![&flag, &flag],
         vec![&flag, &direct],

@@ -60,12 +60,6 @@ PageStraddle	macho-chained	src/pages.rs	offset - start + 8 > left	offset - start
 PageEmpty	macho-chained	src/pages.rs	starts.resize(page as usize, DYLD_CHAINED_PTR_START_NONE)	starts.resize(page as usize, DYLD_CHAINED_PTR_START_NONE - 1)	some ([0,65535,0],1,2)	some ([0,65534,0],1,2)	MachoChainedSegment	segment
 PageFile	macho-chained	src/pages.rs	.checked_add(span.file_offset.0)	.checked_add(span.offset.0)	some ([0],7,0)	some ([0],0,7)	MachoChainedSteps	store
 PageBase	macho-chained	src/pages.rs	target.wrapping_add(base)	target.wrapping_sub(base)	some ([0],240,15)	none	MachoChainedWords	word
-ChainedNumber	macho-chained	src/plan.rs	let key = (import, if inline { 0 } else { addend });	let key = (import, addend);	some [1, 1, 6]	some [2, 2, 6]	MachoChainedPlan	number_is
-ChainedName	macho-chained	src/plan.rs	offsets.push(bytes.len() as u32);	offsets.push(bytes.len() as u32 + 1);	some [1, 7, 0, 0, 2, 2, 0, 0, 0, 97, 0, 98, 99, 0, 0, 0]	some [1, 9, 0, 0, 2, 4, 0, 0, 0, 97, 0, 98, 99, 0, 0, 0]	MachoChainedPlan	names_written
-ChainedWeak	macho-chained	src/plan.rs	weak: from.weak,	weak: false,	some [2, 2, 0, 0, 1, 7, 0, 0, 0, 97, 0, 98, 99, 0, 0, 0]	some [2, 2, 0, 0, 1, 6, 0, 0, 0, 97, 0, 98, 99, 0, 0, 0]	MachoChainedPlan	import_rows_is
-ChainedEnd	macho-chained	src/plan.rs	fixup.offset < limit	fixup.offset <= limit	some [[0], [0]]	some [[0, 0], []]	MachoChainedSpread	fixups_end_is
-ChainedLeft	macho-chained	src/plan.rs	if cursor != fixups.len() {	if cursor > fixups.len() {	none	some [0, 1, 6]	MachoChainedSpread	chain_segments_is
-ChainedFormat	macho-chained	macho-chain-encoding:src/lib.rs	(false, true) => 2,	(false, true) => 6,	some [0, 1, 2]	some [0, 1, 6]	MachoChainedWhole	format_is
 TrieNumber	macho-trie-node	src/lib.rs	while value >= 0x80 {	while value > 0x80 {	some (2,[128,1,0])	some (1,[128,0,0])	MachoTrieWrite	put_uleb
 TrieWide	macho-trie-node	src/lib.rs	(value >> 28) as u8;	(value >> 29) as u8;	some (5,[255,255,255,255,127])	some (5,[255,255,255,255,63])	MachoTrieWrite	put_wide
 TrieSize	macho-trie-node	src/lib.rs	.div_ceil(7)	.div_ceil(8)	some 3	some 2	MachoTrieSizes	uleb_size
@@ -158,8 +152,8 @@ WithinPlace	macho-section-merge	src/lib.rs	offset: place.offset + within, ..plac
 StackBehind	macho-layout	src/lib.rs	end = addr.checked_add(section.extent.allocated()).ok_or(Misfit::End)?;	end = end.checked_add(section.extent.allocated()).ok_or(Misfit::End)?;	some ([4097, 4112, 4116], 4123, 4115)	some ([4097, 4112, 4106], 4112, 4105)	MachoStack	stack_is
 StackFilled	macho-layout	src/lib.rs	if !section.zerofill {	if section.zerofill {	some ([4097, 4112, 4116], 4123, 4115)	some ([4097, 4112, 4116], 4123, 4123)	MachoStack	stack_is
 PlaceNext	macho-layout	src/lib.rs	base.checked_add(size)	base.checked_add(header)	some (96, [(65632, 128, 45), (65760, 32, 17)])	some (96, [(65600, 128, 45), (65728, 32, 17)])	MachoPlaced	place_is
-SpanNext	macho-layout	src/lib.rs	let first = align(end)?;	let first = align(start)?;	some (96, [(65632, 128, 45), (65760, 32, 17)])	some (96, [(65632, 128, 45), (65632, 32, 17)])	MachoSpans	place_data_is
-SpanSize	macho-layout	src/lib.rs	align(end - first)?	align(filled - first)?	some (96, [(65632, 128, 45), (65760, 32, 17)])	some (96, [(65632, 64, 45), (65760, 32, 17)])	MachoSpans	place_data_is
+SpanNext	macho-layout	src/lib.rs	let first = align(end).ok_or(Misfit::Page)?;	let first = align(start).ok_or(Misfit::Page)?;	some (96, [(65632, 128, 45), (65760, 32, 17)])	some (96, [(65632, 128, 45), (65632, 32, 17)])	MachoSpans	place_data_is
+SpanSize	macho-layout	src/lib.rs	align(end - first)	align(filled - first)	some (96, [(65632, 128, 45), (65760, 32, 17)])	some (96, [(65632, 64, 45), (65760, 32, 17)])	MachoSpans	place_data_is
 OrderAll	macho-layout	src/lib.rs	(0..out_secs.len())	(1..out_secs.len())	some ([1], [[2, 4, 3, 0], [5]])	some ([1], [[2, 4, 3], [5]])	MachoSorted	order_is
 GroupOnce	macho-layout	src/lib.rs	if name != "__TEXT" && !names.contains(name)	if name != "__TEXT"	some ([1], [[2, 4, 3, 0], [5]])	some ([1], [[2, 4, 3, 0], [2, 4, 3, 0], [2, 4, 3, 0], [2, 4, 3, 0], [5]])	MachoGroups	groups_is
 GroupOwn	macho-layout	src/lib.rs	out_secs[i.index()].segname == name	out_secs[i.index()].segname != name	some ([1], [[2, 4, 3, 0], [5]])	some ([2, 4, 3, 0, 5], [[1, 5], [1, 2, 4, 3, 0]])	MachoGroups	groups_is
@@ -360,6 +354,8 @@ PointerPlace	macho-link-util	src/lib.rs	let address = start + r.r_address as u64
 PointerOptional	macho-link-util	src/lib.rs	weak: input.weak_imports.contains(&name),	weak: !input.weak_imports.contains(&name),	some [true]	some [false]	MachoPointerFound	found
 PointerSpot	macho-link-util	src/lib.rs	Ok(Some((seg, address - segment.vmaddr)))	Ok(Some((seg, address - input.image_base)))	some [(2, 32), (2, 48), (2, 56)]	some [(2, 32800), (2, 32816), (2, 32824)]	MachoPointerSpots	spot_is
 PointerMoves	macho-link-util	src/lib.rs	Need::Own => input.no_pie || holds_descriptors(sec),	Need::Own => input.no_pie || !holds_descriptors(sec),	some 3	some 0	MachoPointerRows	row_right
+PointerField	macho-link-util	src/lib.rs	let offset = r.r_address as usize;	let offset = r.r_address as usize + 8;	some [5]	some [0]	MachoPointerAddend	stored_is
+PointerAddend	macho-link-util	src/lib.rs	Ok(stored.wrapping_add(paired.addend()))	{ let _ = stored; Ok(paired.addend()) }	some [5]	some [0]	MachoPointerSame	same_of
 SlotSlides	macho-finish-dyld	src/lib.rs	if !shared.contains(&address) {	if !shared.contains(&address) || address != 0 {	some 5	some 6	MachoSlotRows	slide_threads_is
 SlotSegment	macho-finish-dyld	src/lib.rs	self.text.index() + 1 + index	self.text.index() + index	some true	some false	MachoSlotRows	find_is
 SlotThreads	macho-finish-dyld	src/lib.rs	start + (index.index() * 8) as u64	start + index.index() as u64	some true	some false	MachoSlotNamed	threads_is
@@ -369,10 +365,10 @@ SlotDefault	macho-finish-dyld	src/lib.rs	if self.imports.is_empty() {	if !self.i
 SlotEverywhere	macho-finish-dyld	src/lib.rs	row.dylib_ordinal = weak_lookup;	row.dylib_ordinal = DylibOrdinal::SELF;	some true	some false	MachoSlotMerge	chain_is
 SlotStart	macho-finish-dyld	src/lib.rs	slots.globals(got_names, got_addr, 	slots.globals(got_names, got_addr + tlvp_addr, 	some true	some false	MachoSlotPlan	plan_is
 SlotSigned	macho-finish-dyld	src/lib.rs	let signed_slots = if layout.arm64e {	let signed_slots = if !layout.arm64e {	some 0	some 1	MachoSlotPlan	plan_is
-ChainNumbers	macho-finish-dyld	src/lib.rs	.or_insert(ImportId::new(next as u32))	.or_insert(ImportId::new(0))	some ["_a", "_b", "_a"]	some ["_a", "_a", "_a"]	MachoSlotFixups	planned_is
-ChainNext	macho-finish-dyld	src/lib.rs	rebase.seg_off - base;	rebase.seg_off + 4 - base;	some 8	some 12	MachoSlotFixups	planned_is
+ChainNumbers	macho-finish-dyld	src/lib.rs	let import = ImportId::new(u32::try_from(imports.len())?);	let import = ImportId::new(0);	some ["_a", "_b", "_a"]	some ["_a", "_a", "_a"]	MachoSlotFixups	planned_is
+ChainNext	macho-finish-dyld	src/lib.rs	rebase.seg_off - base);	rebase.seg_off + 4 - base);	some 8	some 12	MachoSlotFixups	planned_is
 ChainTarget	macho-finish-dyld	src/lib.rs	target.wrapping_sub(base)	target	some 16384	some 81920	MachoSlotChained	chained_read
-ChainSegments	macho-finish-dyld	src/lib.rs	if text_segment.index() != 0 {	if text_segment.index() > 1 {	some 5	some 4	MachoSlotChained	chained_spans_is
+ChainSegments	macho-finish-dyld	src/lib.rs	if text_segment.index() != 0 {	if text_segment.index() > 1 {	some 5	some 4	MachoSlotChained	build_chained_is
 StartSort	macho-init-offsets	src/lib.rs	relocations.sort_by_key(|relocation| relocation.r_address);	relocations.sort_by_key(|relocation| relocation.r_info);	some [[1, 0], [3]]	none	MachoStartRead	functions_is
 StartGap	macho-init-offsets	src/lib.rs	if relocation.r_address as usize != at {	if relocation.r_address as usize != at && i == 0 {	true	false	MachoStartRead	functions_is
 StartAddend	macho-init-offsets	src/lib.rs	if bytes[at..at + 8] != [0; 8] {	if bytes[..8] != [0; 8] {	true	false	MachoStartRead	functions_is

@@ -374,6 +374,7 @@ theorem fits : tables.Fits link out image used where
       decide +kernel
   numbers := by intro f i near a n h x; obtain ⟨rfl,rfl⟩ := names h; cases same_ x
   absent := by rintro f i near n s fx _ _ ⟨rfl,rfl⟩ e _ _ _ x; cases e; cases same_ x
+  outside := by intro f i t offset n s h _ _ x loader; obtain ⟨rfl,rfl⟩ := names h; cases same_ x; cases loader
   own := by
     intro f i near x h _ m
     exact absurd m (by decide +kernel)

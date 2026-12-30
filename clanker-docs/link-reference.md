@@ -600,7 +600,7 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
 * `origin` holds by the definition of the stage. The parser returns an empty origin, and its callers store the
   rank and the order of loading that `extract` gives.
 * `complete` allows a file to be malformed. [object_accepts](../verification/aeneas/ObjectParses.lean): in GNU mode, `object_file`
-  returns a result, not an error, for every file that the reference reads and that is not in the list. It joins two theorems.
+  returns a result, not an error, for every file that the reference reads and that is not in the list. [LLD mode](claim-stages.md#objects-in-lld-mode) has a longer list (`object_accepts_any`). It joins two theorems.
   [object_refuses](../verification/aeneas/ObjectErrors.lean): an error means that the object is in the list. This covers the
   header, the walk over the sections, the symbols, the relocations, the compressed sections, the groups, slim LTO objects and `classify_object`.
   [ReaderErrors](../verification/aeneas/ReaderErrors.lean) collects the reasons of the relocation reader, and
@@ -654,7 +654,7 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   them could not hold, so `object_accepts` said nothing. The example takes three things for granted, about which Lean and Aeneas say
   nothing: addresses have 64 bits, `Ehdr`, `Shdr`, `Sym`, `Rela` and `u32` are different types (`Different`), and some pointer to a section header has an address (`Addressed`).
   [The list of reasons](../verification/LinkReferenceMalformed.lean) agrees with
-  Bald on objects with one damaged field ([test](../verification/link_reference_malformed.py)). Only `huge` is untested, since it
+  Bald on objects with one damaged field ([test](../verification/link_reference_malformed.py), in both modes). Only `huge` is untested, since it
   needs a file of 4 GiB. On 2026-12-23, 24,467 such files were also given to GNU ld and LLD. Both accept some that Bald refuses,
   such as a RELA table that is not a whole number of records, a group member that is no section, or section names that do not start with a zero byte.
 * The first list missed a table of section names with another type than `SHT_STRTAB`, native files with Bald's marks, compressed

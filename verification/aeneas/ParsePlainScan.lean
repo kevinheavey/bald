@@ -86,13 +86,13 @@ theorem note_marker {s t : SectionScan} {i x nm p names}
 variable {σ : Type} [Foreign σ]
 
 theorem scan_plain {storage} {nm : Str} {hs hs' policy z} {d : Slice Std.U8} {f}
-    (gnu : policy.lld = false) (headers : HeadersOf d hs) (tables : LinkObjects.Tables (bytes d.val) f)
+    (headers : HeadersOf d hs) (tables : LinkObjects.Tables (bytes d.val) f)
     (one : OneExtra hs.sections.val) (plain : plainSections (bytes d.val) f = true)
     (run : scan_sections (σ := σ) storage nm hs policy = ok (.Ok (.Object z),hs')) :
     z.has_rewrites = false := by
   by_contra yes
   obtain ⟨x,mem,why⟩ := scan_bit (bit := fun _ rewrite => rewrite) (reason := marker)
-    note_marker rfl gnu run (by simpa using yes)
+    note_marker rfl run (by simpa using yes)
   obtain ⟨⟨l,rfl,repaired⟩,_⟩ := scan_ok one run
   obtain ⟨i,at_⟩ := List.mem_iff_getElem?.mp mem
   obtain ⟨s,there,_,kind,_,_,_,_,_,flags⟩ := (agree_of headers tables repaired).rows _ _ at_

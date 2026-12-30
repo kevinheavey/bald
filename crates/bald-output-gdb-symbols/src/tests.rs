@@ -98,3 +98,27 @@ fn reused_batches_clear_old_names_values_and_offsets() {
     batch.trim(64);
     assert_eq!(batch.entries.capacity(), 0);
 }
+
+#[test]
+fn distinct_names_and_repeated_units_keep_their_order_across_the_batch_threshold() {
+    let names: Vec<_> = (0..32_760u32).map(u32::to_le_bytes).collect();
+    let cus = [(0, 3), (1, 7)].into_iter().collect();
+    let types = FxHashMap::default();
+    let mut units: Vec<Vec<_>> = names
+        .chunks(512)
+        .map(|chunk| chunk.iter().map(|name| Pub { name, flags: 0x10, unit_offset: 0 }).collect())
+        .collect();
+    for repeats in [7, 8, 9] {
+        let last = names.iter().rev().take(repeats).map(|name| Pub { name, flags: 0x20, unit_offset: 1 });
+        units.push(last.collect());
+        let expected = serial(&units, &cus, &types);
+        assert_eq!(expected.len(), names.len());
+        assert_eq!(expected.last().unwrap().1.as_slice(), &[0x1000_0003, 0x2000_0007]);
+        for threads in [1, 4] {
+            let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
+            let actual = bald_test_support_par::install(&pool, |par| collect(par, units.as_slice(), &cus, &types));
+            assert_eq!(actual.unwrap(), expected);
+        }
+        units.pop();
+    }
+}

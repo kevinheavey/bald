@@ -5,7 +5,7 @@ namespace PeLink.Meaning
 open Std (HashMap)
 
 /-- What a loop keeps true. -/
-private theorem kept_true {α β : Type} (P : β → Prop) (f : α → β → Id (ForInStep β)) :
+theorem kept_true {α β : Type} (P : β → Prop) (f : α → β → Id (ForInStep β)) :
     ∀ (l : List α) (b : β), P b → (∀ a ∈ l, ∀ b, P b → P (f a b).run.value) → P (forIn l b f : Id β).run
   | [], b, h, _ => h
   | a::l, b, h, step => by
@@ -16,10 +16,15 @@ private theorem kept_true {α β : Type} (P : β → Prop) (f : α → β → Id
     | done c => rw [e] at now; exact now
     | yield c => rw [e] at now; exact kept_true P f l c now fun a mem => step a (by simp [mem])
 
+/-- The table that has `s` if it is there, and which kind it is. -/
+def Link.seat (l : Link) (s : Section) : Option (String × Nat) :=
+  let name := tableName l.options.job s.name
+  if !l.options.bfd && (s.discardable || s.flags &&& 0x20000000 != 0) then none else some (name,l.kind name s)
+
 /-- What is in a table: a section of that name that the image has or needs. -/
 structure Link.Belongs (l : Link) (kept : Thing → Bool) (name : String) (m : Member) : Prop where
   file : ∃ o, l.object? m.file = some o ∧ o.sections[m.number]? = some m.section_
-  name : tableName l.options.job m.section_.name = name
+  seat : l.seat m.section_ = some (name,l.kind name m.section_)
   there : m.needed = true ∨ kept (.part m.file m.number) = true
 
 /-- What a table has stays true if it gets one more that belongs there. -/
@@ -62,11 +67,16 @@ theorem Link.belongs {l : Link} {kept : Thing → Bool} : ∀ t ∈ (l.tablesOf 
         simp only
         split
         · exact hout
-        · split <;>
+        · rename_i no
+          have seat : l.seat s = some (tableName l.options.job s.name,l.kind (tableName l.options.job s.name) s) := by
+            unfold Link.seat
+            refine ite_eq_right fun h => no ?_
+            simp [h]
+          split <;>
           · split
             · exact hout
             · rename_i stays
-              refine added hout ⟨⟨o,ho,hs⟩,rfl,?_⟩
+              refine added hout ⟨⟨o,ho,hs⟩,seat,?_⟩
               simp only [Bool.and_eq_true,Bool.not_eq_true',not_and,Bool.not_eq_false] at stays
               by_cases stay : kept (.part f n) = true
               · exact .inr stay
@@ -76,16 +86,16 @@ theorem Link.belongs {l : Link} {kept : Thing → Bool} : ∀ t ∈ (l.tablesOf 
 structure Rows (x : Selected) (l : Link) (y : Laid) (kept : Thing → Bool) (rows : List (Member × Nat)) : Prop where
   known : ∀ p ∈ rows, Stands x l y.assigned (.part p.1.file p.1.number) p.2
   /-- One that has the name of a table is a member of it. No other section is put there. -/
-  member : ∀ p ∈ rows, ∀ t ∈ (l.tablesOf kept).toList, tableName l.options.job p.1.section_.name = t.1 → p.1.Among t.2
+  member : ∀ p ∈ rows, ∀ t ∈ (l.tablesOf kept).toList, l.seat p.1.section_ = some (t.1,l.kind t.1 p.1.section_) → p.1.Among t.2
   all : ∀ f o n s, l.object? f = some o → o.sections[n]? = some s → kept (.part f n) = true → ∃ p ∈ rows, p.1.file = f ∧ p.1.number = n ∧ p.1.section_ = s
   /-- By name, and those of one name by file. -/
-  sorted : rows.Pairwise fun p q => ∀ name, tableName l.options.job p.1.section_.name = name → tableName l.options.job q.1.section_.name = name → l.before name p.1 q.1 = true
-  /-- Nothing else is between the sections of a table. -/
-  together : ∀ (i j k : Nat) (p q r : Member × Nat), i < j → j < k → rows[i]? = some p → rows[j]? = some q → rows[k]? = some r →
-    tableName l.options.job p.1.section_.name = tableName l.options.job r.1.section_.name → tableName l.options.job q.1.section_.name = tableName l.options.job p.1.section_.name
+  sorted : rows.Pairwise fun p q => ∀ name kind, l.seat p.1.section_ = some (name,kind) → l.seat q.1.section_ = some (name,kind) → l.before name p.1 q.1 = true
+  /-- Nothing else is between the sections of one kind in a table. -/
+  together : ∀ (i j k : Nat) (p q r : Member × Nat) seat, i < j → j < k → rows[i]? = some p → rows[j]? = some q → rows[k]? = some r →
+    l.seat p.1.section_ = some seat → l.seat r.1.section_ = some seat → l.seat q.1.section_ = some seat
   /-- One is right behind the other. -/
-  near : ∀ (i : Nat) (p q : Member × Nat), rows[i]? = some p → rows[i+1]? = some q → tableName l.options.job p.1.section_.name = tableName l.options.job q.1.section_.name →
-    q.2 = up (l.align q.1.section_) (p.2+p.1.section_.size) ∨ l.spaced (tableName l.options.job p.1.section_.name) = true ∧ p.2+p.1.section_.size ≤ q.2
+  near : ∀ (i : Nat) (p q : Member × Nat) name kind, rows[i]? = some p → rows[i+1]? = some q → l.seat p.1.section_ = some (name,kind) → l.seat q.1.section_ = some (name,kind) →
+    q.2 = up (l.align q.1.section_) (p.2+p.1.section_.size) ∨ l.spaced name = true ∧ p.2+p.1.section_.size ≤ q.2
 
 private theorem near_of {l : Link} {space : Bool} : ∀ (rest : List (Member × Nat)) (p : Member × Nat),
     (∀ (i : Nat) (p' q : Member × Nat), (p::rest)[i]? = some p' → (p::rest)[i+1]? = some q → q.2 = up (l.align q.1.section_) (p'.2+p'.1.section_.size) ∨ space = true ∧ p'.2+p'.1.section_.size ≤ q.2) →
@@ -134,27 +144,42 @@ private theorem piece {α : Type} (P : α → Bool) : ∀ (l : List α), (∀ (i
 theorem Rows.lined {x : Selected} {l : Link} {y : Laid} {kept : Thing → Bool} {rows : List (Member × Nat)} (h : Rows x l y kept rows)
     (all : ∀ t ∈ (l.tablesOf kept).toList, (∃ m ∈ t.2, kept (.part m.file m.number) = true) → ∀ m ∈ t.2, kept (.part m.file m.number) = true) : Lined x l y kept := by
   intro t ht some_
-  let P : Member × Nat → Bool := fun p => tableName l.options.job p.1.section_.name == t.1
-  have is : ∀ {p}, P p = true → tableName l.options.job p.1.section_.name = t.1 := fun h => eq_of_beq h
+  let P : Member × Nat → Bool := fun p => l.seat p.1.section_ == some (t.1,l.kind t.1 p.1.section_)
+  have is : ∀ {p}, P p = true → l.seat p.1.section_ = some (t.1,l.kind t.1 p.1.section_) := fun h => eq_of_beq h
   refine ⟨rows.filter P,fun p hp => ⟨h.member p (List.mem_filter.mp hp).1 t ht (is (List.mem_filter.mp hp).2),h.known p (List.mem_filter.mp hp).1⟩,?_,?_,?_⟩
   · intro m hm
-    obtain ⟨⟨o,ho,hs⟩,name,_⟩ := l.belongs t ht m hm
+    obtain ⟨⟨o,ho,hs⟩,seat,_⟩ := l.belongs t ht m hm
     obtain ⟨p,hp,ef,en,es⟩ := h.all m.file o m.number m.section_ ho hs (all t ht some_ m hm)
-    exact ⟨p,List.mem_filter.mpr ⟨hp,by simp [P,es,name]⟩,ef,en⟩
+    exact ⟨p,List.mem_filter.mpr ⟨hp,by simp [P,es,seat]⟩,ef,en⟩
   · rw [List.pairwise_map]
     refine List.Pairwise.imp_of_mem ?_ (h.sorted.filter P)
-    intro p q hp hq before
-    exact before t.1 (is (List.mem_filter.mp hp).2) (is (List.mem_filter.mp hq).2)
-  · have close : ∀ (i : Nat) (p q : Member × Nat), (rows.filter P)[i]? = some p → (rows.filter P)[i+1]? = some q →
+    intro p q hp hq before same
+    exact before t.1 _ (is (List.mem_filter.mp hp).2) (same ▸ is (List.mem_filter.mp hq).2)
+  · intro kind
+    rw [List.filter_filter]
+    let Q : Member × Nat → Bool := fun p => l.kind t.1 p.1.section_ == kind && P p
+    have at_ : ∀ {p}, Q p = true ↔ l.seat p.1.section_ = some (t.1,kind) := by
+      intro p
+      simp only [Q,P,Bool.and_eq_true,beq_iff_eq]
+      refine ⟨fun h => h.1 ▸ h.2,fun h => ?_⟩
+      have : l.kind t.1 p.1.section_ = kind := by
+        unfold Link.seat at h
+        dsimp only at h
+        split at h
+        · cases h
+        · obtain ⟨a,b⟩ := Prod.mk.inj (Option.some.inj h)
+          rw [← a]; exact b
+      exact ⟨this,this ▸ h⟩
+    have close : ∀ (i : Nat) (p q : Member × Nat), (rows.filter Q)[i]? = some p → (rows.filter Q)[i+1]? = some q →
         q.2 = up (l.align q.1.section_) (p.2+p.1.section_.size) ∨ l.spaced t.1 = true ∧ p.2+p.1.section_.size ≤ q.2 := by
       intro i p q hp hq
-      have pp := is (List.mem_filter.mp (List.mem_of_getElem? hp)).2
-      have pq := is (List.mem_filter.mp (List.mem_of_getElem? hq)).2
-      obtain ⟨j,hj,hj'⟩ := piece P rows (fun i j k a b c ij jk ha hb hc pa pc => by
-        have := h.together i j k a b c ij jk ha hb hc ((is pa).trans (is pc).symm)
-        simp [P,this,is pa]) i p q hp hq
-      exact pp ▸ h.near j p q hj hj' (pp.trans pq.symm)
-    cases e : rows.filter P with
+      have pp := at_.mp (List.mem_filter.mp (List.mem_of_getElem? hp)).2
+      have pq := at_.mp (List.mem_filter.mp (List.mem_of_getElem? hq)).2
+      obtain ⟨j,hj,hj'⟩ := piece Q rows (fun i j k a b c ij jk ha hb hc pa pc =>
+        at_.mpr (h.together i j k a b c _ ij jk ha hb hc (at_.mp pa) (at_.mp pc))) i p q hp hq
+      exact h.near j p q _ _ hj hj' pp pq
+    change l.Close t.1 (rows.filter Q)
+    cases e : rows.filter Q with
     | nil => trivial
     | cons p rest =>
       rw [e] at close

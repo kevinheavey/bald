@@ -1558,15 +1558,22 @@ upload it and pin its manifest.
 
 ## Rollup verification
 
+This workflow applies only to cloud swarms that assign topic and main
+publishers. Those roles last for the run. For ordinary changes, follow
+[the standard checks](../AGENTS.md) and the user's merge instructions.
+A branch under `codex/ready/` alone does not queue a merge.
+
 The topic publisher pins a recent main commit and the worker tips, merges them
 in a stable worktree and runs the expensive tests there. Give each topic its
 own persistent Cargo target and Lean build directories. Keep logs and caches
 outside Git. A long build on one topic must leave other topics free to publish.
 
 Stage the combined tree including conflict resolutions. Run
-`scripts/check-integration-tree.sh` before verification. Run the checks in
-[AGENTS.md](../AGENTS.md), then pass the printed tree ID to the same script
-before committing to confirm the candidate stayed fixed. Record these fields
+`scripts/check-integration-tree.sh` before verification. For a batch of
+checked branches, run `scripts/check-before-commit.sh --quick`, focused
+tests and affected Lean verification. Recheck changed or uncertain inputs.
+Use the [standard checks](../AGENTS.md) for new work. Before committing,
+pass the printed tree ID to the same script to confirm the tree stayed fixed. Record these fields
 in the topic merge commit body, replacing the placeholders.
 
 ```text

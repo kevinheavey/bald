@@ -121,7 +121,7 @@ theorem directory (h : Loaded c moves) (understood : ∀ t ∈ tags c.bytes, t.1
 /-! ## The hash tables -/
 
 /-- Both tables of the file, as the reader of the detailed description has them. -/
-private theorem decoded {b : ByteArray} {ss : List Mapping.Segment} {ts : Elf.Tags} {n : Nat} {all : List Dynamic.HashIndex.Table}
+theorem decoded {b : ByteArray} {ss : List Mapping.Segment} {ts : Elf.Tags} {n : Nat} {all : List Dynamic.HashIndex.Table}
     (ok : Dynamic.HashIndex.decodeCounted b ss ts n = .ok all) : 0 < n ∧ 24*n ≤ b.size ∧ ((ts.lookup 4).isSome = true ∨ (ts.lookup 0x6ffffef5).isSome = true) ∧
     (∀ p, ts.lookup 4 = some p → ∃ t ∈ all, Dynamic.HashIndex.readSysv b ss p = .ok t ∧ t.limit = n) ∧
     ∀ p, ts.lookup 0x6ffffef5 = some p → ∃ t ∈ all, Dynamic.HashIndex.readGnu b ss p n = .ok t := by
@@ -158,12 +158,12 @@ private theorem decoded {b : ByteArray} {ss : List Mapping.Segment} {ts : Elf.Ta
 /-- Row `i` is one that others can look for: a definition, or a function of a library to which the program gives an address. -/
 def Known (c : Case) (i : Nat) : Prop := i < c.places.count ∧ (c.view.symbol c.bytes i).any (fun s => s.defined || s.value != 0) = true
 
-private theorem hashes (ok : c.hashed = true) (tagged : tags c.bytes ≠ []) (h : Loaded c moves) {j : Nat} (some_ : Known c j) :
+private theorem hashes (ok : c.hashed = true) (tagged : tags c.bytes ≠ []) (h : Loaded c moves) (count : c.places.count ≠ 0) (some_ : (∃ j, Known c j) ∨ tables c.bytes ≠ []) :
     ∃ (all : List Dynamic.HashIndex.Table) (names : List Name) (exports : List Nat), Dynamic.HashIndex.decodeCounted c.bytes c.view.segments c.view.tags c.places.count = .ok all ∧
       (∀ t ∈ all, t.valid names exports = true) ∧ (∀ i, Known c i → i ∈ exports) ∧ ∀ i s, i < c.places.count → c.view.symbol c.bytes i = some s → names[i]? = some s.name := by
   unfold Case.hashed at ok
   have tagged : c.view.tags.isEmpty = false := by rw [(linked_tags h.read).1]; simpa using tagged
-  have named : (c.places.count == 0) = false := by have := some_.1; simp; omega
+  have named : (c.places.count == 0) = false := by simp [count]
   simp only [tagged,named,Bool.false_and,Bool.false_or,Bool.and_eq_true] at ok
   have listed : ∀ i, Known c i → i ∈ ((List.range c.places.count).map (c.view.symbol c.bytes)).zipIdx.filterMap fun (s,i) => if s.any (fun y => y.defined || y.value != 0) then some i else none := by
     intro i some_
@@ -172,10 +172,12 @@ private theorem hashes (ok : c.hashed = true) (tagged : tags c.bytes ≠ []) (h 
     simp [some_.1]
   have ok := ok.2
   rcases Bool.or_eq_true_iff.mp ok with none_ | ok
-  · have := listed j some_
-    simp only [Bool.and_eq_true] at none_
-    rw [List.isEmpty_iff.mp none_.1.1] at this
-    cases this
+  · simp only [Bool.and_eq_true,Option.isNone_iff_eq_none,linked_tag h.read] at none_
+    rcases some_ with ⟨j,some_⟩ | some_
+    · have := listed j some_
+      rw [List.isEmpty_iff.mp none_.1.1] at this
+      cases this
+    · exact absurd (by unfold tables; rw [none_.1.2,none_.2]; rfl) some_
   · cases made : Dynamic.HashIndex.decodeCounted c.bytes c.view.segments c.view.tags c.places.count with
     | error e => rw [made] at ok; cases ok
     | ok all =>
@@ -217,12 +219,12 @@ theorem searchable (h : Loaded c moves) (ok : c.hashed = true) (tagged : tags c.
     obtain ⟨t,mem,read,_⟩ := sysv p (by rw [linked_tag h.read]; exact mem)
     exact sysv_searchable h.mappable (linked_reads h.read) read (valid t mem)
 
-/-- What each table leads to: the rows of a range that have the name. All rows that others can look for are in the range. -/
-theorem table_rows (h : Loaded c moves) (ok : c.hashed = true) (tagged : tags c.bytes ≠ []) {j : Nat} (some_ : Known c j)
+/-- What each table leads to: the rows of a range that have the name. All rows that others can look for are in the range. There is a table if there is such a row. -/
+theorem table_rows (h : Loaded c moves) (ok : c.hashed = true) (tagged : tags c.bytes ≠ []) (count : c.places.count ≠ 0) (some_ : (∃ j, Known c j) ∨ tables c.bytes ≠ [])
     (readable : ∀ i < c.places.count, (c.view.symbol c.bytes i).isSome = true) :
     tables c.bytes ≠ [] ∧ ∀ t ∈ tables c.bytes, ∃ first, 0 < first ∧ (∀ i, Known c i → first ≤ i) ∧
       ∀ n i, i ∈ t n ↔ first ≤ i ∧ i < c.places.count ∧ (nameRow c.bytes i).name = n := by
-  obtain ⟨all,names,exports,made,valid,listed,named⟩ := hashes ok tagged h some_
+  obtain ⟨all,names,exports,made,valid,listed,named⟩ := hashes ok tagged h count some_
   obtain ⟨_,size,one,sysv,gnu⟩ := decoded made
   simp only [linked_tag h.read] at one sysv gnu
   have named : ∀ i < c.places.count, names[i]? = some (nameRow c.bytes i).name := by
@@ -255,7 +257,7 @@ theorem table_rows (h : Loaded c moves) (ok : c.hashed = true) (tagged : tags c.
       have small : t.chains.size ≤ c.bytes.size := by unfold Dynamic.HashIndex.Table.limit at last; omega
       refine ⟨t.first,?_,fun i some_ => (range t mem i (listed i some_)).1,fun n i => ?_⟩
       · have := g.sizes.2.1
-        rcases g.chains with ⟨_,first,_⟩ | ⟨first,_,_⟩ <;> have := some_.1 <;> omega
+        rcases g.chains with ⟨_,first,_⟩ | ⟨first,_,_⟩ <;> omega
       · rw [gnu_rows g (valid t mem) named small n i,last]
     · obtain ⟨t,mem,read,last⟩ := sysv p at_
       have g := sysv_table h.mappable (linked_reads h.read) read
@@ -268,10 +270,10 @@ theorem table_rows (h : Loaded c moves) (ok : c.hashed = true) (tagged : tags c.
       rw [sysv_rows g (valid t mem) (by rw [count]; exact named) n i,count]
 
 /-- All tables lead to the same rows, as far as others can look for these. -/
-theorem alike (h : Loaded c moves) (ok : c.hashed = true) (tagged : tags c.bytes ≠ []) {j : Nat} (some_ : Known c j)
+theorem alike (h : Loaded c moves) (ok : c.hashed = true) (tagged : tags c.bytes ≠ []) (count : c.places.count ≠ 0) (some_ : (∃ j, Known c j) ∨ tables c.bytes ≠ [])
     (readable : ∀ i < c.places.count, (c.view.symbol c.bytes i).isSome = true) :
     tables c.bytes ≠ [] ∧ ∀ t ∈ tables c.bytes, ∀ u ∈ tables c.bytes, ∀ n, ∀ i ∈ t n, Known c i → i ∈ u n := by
-  obtain ⟨some_,rows⟩ := h.table_rows ok tagged some_ readable
+  obtain ⟨some_,rows⟩ := h.table_rows ok tagged count some_ readable
   refine ⟨some_,fun t ht u hu n i mem known => ?_⟩
   obtain ⟨_,_,_,left⟩ := rows t ht
   obtain ⟨_,_,low,right⟩ := rows u hu

@@ -113,31 +113,33 @@ fn merge_comdat(
             return Ok(());
         }
     }
-    // MSVC uses ANY for /GR- vftables and LARGEST for /GR. Mixed
-    // RTTI settings are valid; use LARGEST regardless of input order.
+    // MSVC uses ANY for /GR- vftables and LARGEST for /GR, and mixed RTTI
+    // settings are valid. As in LLD, only a copy that wins this way keeps
+    // the rule LARGEST: one that stays has its own for the next copy.
+    let mut incumbent = previous.selection;
     if matches!(
-        (previous.selection, candidate.selection),
+        (incumbent, candidate.selection),
         (LeaderSelection::Any, LeaderSelection::Largest) | (LeaderSelection::Largest, LeaderSelection::Any)
     ) {
-        previous.selection = LeaderSelection::Largest;
+        incumbent = LeaderSelection::Largest;
         candidate.selection = LeaderSelection::Largest;
     }
     // GCC marks typeinfo SAME_SIZE where clang writes ANY. lld in MinGW mode
     // merges the two as SAME_SIZE, including the auxiliary-length fallback.
     if mingw
         && matches!(
-            (previous.selection, candidate.selection),
+            (incumbent, candidate.selection),
             (LeaderSelection::Any, LeaderSelection::SameSize) | (LeaderSelection::SameSize, LeaderSelection::Any)
         )
     {
-        previous.selection = LeaderSelection::SameSize;
+        incumbent = LeaderSelection::SameSize;
         candidate.selection = LeaderSelection::SameSize;
     }
-    if previous.selection != candidate.selection {
+    if incumbent != candidate.selection {
         bail!(
             "conflicting COMDAT selection for `{}`: {} in {} and {} in {}",
             String::from_utf8_lossy(key.name(object)),
-            previous.selection as u8,
+            incumbent as u8,
             objects[previous_object].name,
             candidate.selection as u8,
             object.name

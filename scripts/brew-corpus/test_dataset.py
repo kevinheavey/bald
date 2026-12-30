@@ -1,4 +1,5 @@
 """Run with python3 scripts/brew-corpus/test_dataset.py."""
+from concurrent.futures import ThreadPoolExecutor
 import gzip
 import hashlib
 import io
@@ -14,7 +15,7 @@ import dataset
 import inspect_dataset
 import machine
 import replay
-from corpus_scan import no_address
+from corpus_scan import KNOWN, no_address, scan
 from corpus_store import fresh
 
 LICENCE = b"Copyright someone. Permission is hereby granted.\n"
@@ -37,11 +38,19 @@ class Machine(unittest.TestCase):
     def test_kinds(self):
         self.assertEqual(machine.kind_of(macho(1)), "object")
         self.assertEqual(machine.kind_of(macho(6)), "dylib")
-        self.assertIsNone(machine.kind_of(macho(2)))
+        self.assertEqual(machine.kind_of(macho(2)), "program")
         self.assertEqual(machine.kind_of(b"_main\n"), "text")
         self.assertIsNone(machine.kind_of(b"\1\0"))
         self.assertEqual(machine.kind_of(library(("__.SYMDEF SORTED", b"\0\1\0"), ("a.o", macho(1)))), "library")
         self.assertIsNone(machine.kind_of(library(("a", macho(2)))))
+
+    def test_only_a_plugins_host_may_be_a_program(self):
+        kinds = dict(o="object", p="program", q="program", x=None).get
+        plugin = ["-bundle", "-bundle_loader", "../host", "a.o"]
+        # Apple's list of inputs has the host by its full path, too.
+        self.assertTrue(machine.fit(dict(arguments=plugin, files={"a.o": "o", "../host": "p", "/b/host": "p"}), kinds))
+        for arguments, files in ((plugin, {"../host": "p", "other": "q"}), (["../host"], {"../host": "p"}), (plugin, {"../host": "x"})):
+            self.assertFalse(machine.fit(dict(arguments=arguments, files=files), kinds))
 
     def test_members_are_known_in_universal_files(self):
         part = library(("a.o", macho(1, b"x")))
@@ -100,7 +109,7 @@ class Publish(unittest.TestCase):
         path.write_bytes(data.getvalue())
         return info
 
-    def capture(self, run, config, inputs, infos, uses=None, debug=1):
+    def capture(self, run, config, inputs, infos, uses=None, debug=1, arguments=("a.o", "-o", "a")):
         place = self.root/"captures"/str(run)/f"brew-corpus-links-{config}-some"
         (place/"units").mkdir(parents=True)
         files = {}
@@ -109,7 +118,7 @@ class Publish(unittest.TestCase):
             (place/"files"/sha[:2]).mkdir(parents=True, exist_ok=True)
             (place/"files"/sha[:2]/sha).write_bytes(data)
             files[name] = sha
-        link = dict(id="1", cwd="/private/tmp/some-1", output="a", arguments=["a.o", "-o", "a"], env={}, files=files, system=[[self.system, self.system]],
+        link = dict(id="1", cwd="/private/tmp/some-1", output="a", arguments=list(arguments), env={}, files=files, system=[[self.system, self.system]],
                     debug=debug, seconds=1, uses=uses or {}, apple=dict(bytes=1, filetype="EXECUTE"))
         tools = dict(macos="26", clt="1", ld="ld-1", clang="clang")
         (place/"units/some.json").write_text(json.dumps(dict(config=config, formula="some", version="1", tools=tools, links=[link], left_out=[], probes=0)))
@@ -144,6 +153,18 @@ class Publish(unittest.TestCase):
         units = dataset.fetch(place=place)
         self.assertEqual([(unit["formula"], unit["config"]) for unit in units], [("some", "debug"), ("some", "release")])
 
+    def test_plugins(self):
+        info = self.source("some", ("LICENSE", LICENCE))
+        inputs = {"a.o": macho(1), "host": macho(2)}
+        self.capture(1, "release", inputs, [info])
+        self.assertIn("not the plugin's host", dataset.chosen()[2][-1][-1])
+        self.capture(2, "release", inputs, [info], arguments=("-bundle", "-bundle_loader", "host", "a.o", "-o", "a"))
+        self.check(self.publish())
+        with patch.object(machine, "hosts", return_value=set()), patch.object(inspect_dataset, "ProcessPoolExecutor", ThreadPoolExecutor), \
+                patch("builtins.print") as shown, self.assertRaises(SystemExit):
+            self.check(self.root/"dataset")
+        self.assertIn("no plugin needs", str(shown.call_args_list))
+
     def test_what_may_not_be_published(self):
         info = self.source("some", ("LICENSE", LICENCE))
         for number, (inputs, reason) in enumerate((
@@ -153,7 +174,7 @@ class Publish(unittest.TestCase):
             for name in ("captures", "dataset"):
                 if (self.root/name).exists():
                     fresh(self.root/name).rmdir()
-            self.capture(number+1, "release", inputs, [info])
+            self.capture(number+1, "release", inputs, [info, {**info, "name": "other"}])
             place = self.publish()
             with self.subTest(reason), patch("builtins.print") as shown:
                 with self.assertRaises(SystemExit):
@@ -162,10 +183,25 @@ class Publish(unittest.TestCase):
 
     def test_addresses(self):
         domains = {"BT", "COM", "TH"}
-        for text in (b"T.-T.@T.BT", b"some.one.@example.com", b"q@B.Vy"):
+        for text in (b"T.-T.@T.BT", b"some.one.@example.com", b"q@B.Vy", b"UlyqUcGEPwvyftUxszpizOkzihviUkzihvikxsOlyq@Chakra.Parser"):
             self.assertTrue(no_address(text, domains), text)
-        for text in (b"some.one@example.com", b"F@U.TH", b"ab@example.com"):
+        for text in (b"some.one@example.com", b"F@U.TH", b"ab@example.com", b"UfhvihUhlnvlmvUkxsOlyq@Chakra.Parser"):
             self.assertFalse(no_address(text, domains), text)
+
+    def test_code_of_others(self):
+        info = self.source("some", ("LICENSE", LICENCE))
+        inside = {"a.o": macho(1, b"/private/tmp/gcc-20261229-1-abc/x.c")}
+        self.capture(1, "release", inside, [info, {**info, "name": "gcc", "license": "GPL-3.0-or-later"}])
+        kept, _, left_out = dataset.chosen()
+        self.assertEqual(kept, {})
+        self.assertIn("built from gcc", left_out[-1][-1])
+
+    def test_tokens(self):
+        (self.root/"files").mkdir()
+        (self.root/"files/a").write_bytes(b"\0_ZN5Highs_getStringOptionValueOfSomethingLong\0__highs_splayIiRZN13HighsGFkSolve11findNonzeroEiiE3\0ghs_"+b"a1B2"*9)
+        found = {text for what, text, _ in scan(self.root/"files") if what == "token"}
+        self.assertEqual({text for text in found if not KNOWN.fullmatch(text)}, {b"ghs_"+b"a1B2"*9})
+        self.assertEqual(len(found), 3)
 
     def test_left_out(self):
         some, gpl = self.source("some", ("LICENSE", LICENCE)), self.source("copyleft", ("COPYING", LICENCE))

@@ -19,6 +19,7 @@ structure SameNames (n : MergeNames) (d : _root_.bald_layout_bin_merge_dedup.bal
   frags : d.representative_frags_by_name.val = n.representative_frags_by_name.val
   bytes : d.representative_bytes = n.representative_bytes
   sec_ni : d.sec_ni.val = n.sec_ni.val
+  meta_ : d.name_meta.val.map (fun m => (m.flags,m.kind,m.mbind)) = n.name_meta.val.map (fun m => (m.flags,m.kind,m.mbind))
 
 theorem sum_distinct {F : Nat → Nat} {l : List Nat} {n : Nat} (nodup : l.Nodup) (below : ∀ x ∈ l, x < n) : (l.map F).sum ≤ ((List.range n).map F).sum := by
   have sub : l.Subperm (List.range n) := nodup.subperm fun x mx => List.mem_range.mpr (below x mx)
@@ -82,9 +83,9 @@ theorem fit_of_named {N : Std.Usize} {inp : NameInputs} {hs : List Header} {rows
     obtain ⟨sec,st,f,h1,h2,h3,h4,_⟩ := scanned o mo h at_
     obtain ⟨ni,a,m,n1,n2,n3⟩ := named.each _ h at_
     have lt := (List.getElem?_eq_some_iff.mp n2).1
-    obtain ⟨most,m1,m2⟩ := map_at (show (n.name_align.val.map (·.val))[(ni : Std.U32).val]? = some a by rw [named.name_align,List.getElem?_map,n2]; rfl)
+    obtain ⟨most,m1,m2⟩ := map_at (show (n.name_align.val.map (·.val))[(ni : Std.U32).val]? = some a.align by rw [named.name_align,List.getElem?_map,n2]; rfl)
     exact ⟨sec,st,h.align,ni,most,h1,h2,h3,by rw [data _ h at_]; exact h4,by rw [same.sec_align,named.sec_align,List.getElem?_map,at_]; rfl,(headers h (List.mem_of_getElem? at_)).1,
-      by rw [same.sec_ni]; exact n1,by rw [same.names,named.names,List.length_map]; exact lt,by rw [same.name_align]; exact m1,by omega⟩
+      by rw [same.sec_ni]; exact n1,by rw [same.names,named.names,List.length_map]; exact lt,by rw [same.name_align]; exact m1,by have := n3.1; simp only [traitOfH] at this; omega⟩
   · rw [counts]; exact most (fragsOf inp) _ fun o mo h at_ => Nat.le_of_eq (own o mo h at_).1
   · rw [same.bytes,named.all_bytes]; exact most (bytesOf inp) _ fun o mo h at_ => (own o mo h at_).2
 

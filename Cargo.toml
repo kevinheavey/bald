@@ -1372,6 +1372,7 @@ bald-pe-lto-support = { path = "crates/bald-pe-lto-support", version = "17.0.0" 
 bald-pe-map = { path = "crates/bald-pe-map", version = "2.0.0" }
 bald-c2 = { path = "crates/bald-c2", version = "1.0.0" }
 bald-c2-artifacts = { path = "crates/bald-c2-artifacts", version = "1.0.0" }
+bald-c2-coff = { path = "crates/bald-c2-coff", version = "1.0.0" }
 bald-c2-driver = { path = "crates/bald-c2-driver", version = "1.0.0" }
 bald-c2-inputs = { path = "crates/bald-c2-inputs", version = "2.0.0" }
 bald-c2-symbols = { path = "crates/bald-c2-symbols", version = "2.0.0" }
@@ -1543,6 +1544,7 @@ bald-resolve-map-walk = { path = "crates/bald-resolve-map-walk", version = "17.0
 bald-resolve-queries = { path = "crates/bald-resolve-queries", version = "24.0.0" }
 bald-resolve-run = { path = "crates/bald-resolve-run", version = "4.0.0" }
 bald-resolve-scan-order = { path = "crates/bald-resolve-scan-order", version = "24.0.0" }
+bald-resolve-script-facts = { path = "crates/bald-resolve-script-facts", version = "1.0.0" }
 bald-resolve-script-opening = { path = "crates/bald-resolve-script-opening", version = "18.0.0" }
 bald-resolve-section-names = { path = "crates/bald-resolve-section-names", version = "15.0.0" }
 bald-resolve-binding = { path = "crates/bald-resolve-binding", version = "17.0.0" }

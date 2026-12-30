@@ -1,5 +1,6 @@
 import CoffComdats
 import CoffDeclare
+import CoffIndex
 import PeLinkChain
 
 /-! Bald goes through the symbol table of an object as the Lean linker does, and marks what is no symbol. -/
@@ -75,6 +76,7 @@ structure Stepped (data : Slice Std.U8) (h : PeLink.Header) (f : Fixed) (w v : W
   same : (v.records.bytes,v.records.start,v.records.count,v.records.big) = (w.records.bytes,w.records.start,w.records.count,w.records.big)
   marks : ∀ k, marked v.records.auxiliary k = (marked w.records.auxiliary k || decide (w.place.val+1 ≤ k ∧ k < v.place.val))
   comdats : v.comdats.val.map seen = track data h f.flag (w.comdats.val.map seen) row
+  index : CoffIndex.view v.index = (CoffIndex.view w.index).row row
 
 theorem _root_.CoffSymbols.Short.mono {x : Indexer} {k n : Nat} (s : Short x k) (le : k ≤ n) : Short x n :=
   ⟨s.externals.trans le,s.weaks.trans le,s.undefined.trans le,s.features.trans le⟩
@@ -157,6 +159,12 @@ private theorem noted {data : Slice Std.U8} {h : PeLink.Header} {f : Fixed} {w :
   refine ⟨y,run,?_⟩
   rw [yv,at_,show s.section_number.val.toNat-1 = i by omega]
 
+private theorem place_cast {data : Slice Std.U8} {h : PeLink.Header} {f : Fixed} {w : Walk} (g : Going data h f w) (lt : w.place.val < h.rows) :
+    (UScalar.cast .U32 w.place : Std.U32).val = w.place.val := by
+  have := g.few
+  rw [UScalar.cast_val_eq]
+  exact Nat.mod_eq_of_lt (by simp only [UScalarTy.numBits]; omega)
+
 /-- An ordinary symbol. -/
 theorem step_plain {data : Slice Std.U8} {h : PeLink.Header} {f : Fixed} {w : Walk} {row : PeLink.Row} (g : Going data h f w) (lt : w.place.val < h.rows)
     (read : PeLink.rowAt (bytes data.val) h w.place.val = .ok row) (room : w.place.val+row.aux < h.rows) (sect : row.sect ≤ h.sections)
@@ -225,7 +233,9 @@ theorem step_plain {data : Slice Std.U8} {h : PeLink.Header} {f : Fixed} {w : Wa
             few := g.few
             defined_ := by show cnt.val ≤ next.val; omega
             inside := by show next.val ≤ h.rows; omega }
-  · exact ⟨nv,rfl,fun k => by rw [all,pv],sy⟩
+  · refine ⟨nv,rfl,fun k => by rw [all,pv],sy,?_⟩
+    show CoffIndex.view x = _
+    rw [CoffIndex.note_says noteX,place_cast g lt,r.storage,r.sect,r.value,r.type,CoffIndex.Says.row,plain,PeLink.rowAt_place read]; rfl
 
 /-- A symbol that declares a section. Bald remembers it, now at the start of the new section, which follows the others. -/
 theorem step_declares {data : Slice Std.U8} {h : PeLink.Header} {f : Fixed} {w : Walk} {row : PeLink.Row} (g : Going data h f w) (lt : w.place.val < h.rows)
@@ -253,6 +263,12 @@ theorem step_declares {data : Slice Std.U8} {h : PeLink.Header} {f : Fixed} {w :
       have is : n.val = i+1 := is
       rw [cl,List.getElem?_append_right (by omega),show i-w.sections.list.length = 0 by omega] at hx
       cases hx; rfl
+  have listed : CoffIndex.view y = CoffIndex.view w.index := by
+    rw [CoffIndex.note_says noteX]
+    have positive : n.val ≠ 0 := by omega
+    show (CoffIndex.view w.index).add _ s.storage_class.val n.val 0 s.sym_type.val = _
+    rw [r.storage,st]
+    simp [CoffIndex.Says.add,positive]
   have sy : z.val.map seen = w.comdats.val.map seen := by
     rw [sy,ite_eq_left (by show 0 < n.val; omega)]
     have no : ¬ (s.aux_count.val ≠ 0 ∧ s.storage_class.val = 3 ∧ (0#u32 : Std.U32).val = 0 ∧ s.sym_type.val = 0 ∧ comdat x = true) := by
@@ -297,7 +313,9 @@ theorem step_declares {data : Slice Std.U8} {h : PeLink.Header} {f : Fixed} {w :
             declared := by show more.val.length ≤ next.val; rw [mv,List.length_append,List.length_singleton]; omega
             defined_ := by have := g.defined_; show w.defined_.val ≤ next.val; omega
             inside := by show next.val ≤ h.rows; omega }
-  · exact ⟨nv,rfl,fun k => by rw [all,pv],by show z.val.map seen = _; rw [sy,track,ite_eq_right (by omega)]⟩
+  · refine ⟨nv,rfl,fun k => by rw [all,pv],by show z.val.map seen = _; rw [sy,track,ite_eq_right (by omega)],?_⟩
+    show CoffIndex.view y = _
+    rw [listed,CoffIndex.Says.row,declares]; rfl
 
 #print axioms step_plain
 #print axioms round

@@ -1,3 +1,5 @@
+import LayoutBinMergeDedup
+import LayoutBinMergeNames
 import LayoutBinMergeFinish
 
 /-! A small link for `finish_merge_dedup`. Its output already has a section `.r` with ten bytes. Three inputs are merged: the first and the third
@@ -84,3 +86,143 @@ def shown : Option (List (List Nat × Nat) × List (Nat × Option (List Nat))) :
       merge.maps.val.map fun m : bald_layout_merge_types.FragMap => (m.1.val,m.2.1.map fun rows : Slice MergeFrag => rows.val.map fun f : MergeFrag => f.out_off.val))
   | _ => none
 end bald_layout_bin_merge_finish.FinishSample
+
+/-! The merge input of the object in MergeStageExample, two equal constants, through `merge_names`, `dedup_named` and `finish_merge_dedup`. The checker runs this
+(`CallsRun` in ShardRegionsCases). -/
+namespace bald_layout_bin_merge_finish.Together
+open FinishSample (vec slice section_)
+open _root_.bald_layout_bin_merge_dedup.bald_layout_bin_merge_core (DedupScans ScanSec MergeInputId FragStage)
+
+/-- `read_header` isn't translated. It gives the header of the only input. -/
+instance names_types : _root_.bald_layout_bin_merge_names.Foreign Unit := ⟨Unit,Unit,Unit⟩
+
+def rodata : Slice Std.U8 := .from [46#u8,114#u8,111#u8,100#u8,97#u8,116#u8,97#u8] (by scalar_tac)
+def data : Slice Std.U8 := slice [42#u8,42#u8]
+def header : _root_.bald_layout_bin_merge_names.Header := ⟨rodata,⟨18#u64,1#u32,0#u32⟩,1#u64,2#u64,data⟩
+
+instance names_calls : _root_.bald_layout_bin_merge_names.ForeignCalls Unit := ⟨fun _ _ _ _ => ok (.Ok header)⟩
+
+/-- No hash is compared here. -/
+instance hashes : _root_.bald_layout_bin_merge_dedup.Foreign Unit :=
+  ⟨Slice Std.U8,Unit,fun s => ok (UScalar.cast .U32 (Slice.len s)),fun s => ok s,fun _ => ok 0#u64,fun _ => ok 0#u64⟩
+
+def self : MergeInputId := ⟨⟨1#u32,by decide⟩⟩
+
+def names_in : _root_.bald_layout_bin_merge_names.NameInputs (σ := Unit) := ⟨(),slice [],slice [()],⟨true,false,false,false,false,false,true⟩,slice [self],slice [2#usize]⟩
+
+/-- Both constants go to the first of two shards. -/
+def scan : ScanSec 3#usize := ⟨slice [⟨0#u64,1#u64,0#u32⟩,⟨0#u64,1#u64,1#u32⟩],Array.make 3#usize [0#u32,2#u32,2#u32],slice [32#u16,32#u16],slice []⟩
+def scans : DedupScans 3#usize := ⟨vec [scan],vec [self],none,false⟩
+
+/-- What the shards write: the first constant stays, at 0, and the second is the same. -/
+def workers : bald_par.Par := .mk (fun _ => .whole) (fun k => if k = 0 then 2^32 else 0) fun _ => .alone
+
+def all_ {α β : Type} (f : α → β) (v : alloc.vec.Vec α) : alloc.vec.Vec β := .from (v.val.map f) (by rw [List.length_map]; exact v.slice.property)
+def all_slice {α β : Type} (f : α → β) (v : Slice α) : Slice β := .from (v.val.map f) (by rw [List.length_map]; exact v.property)
+
+/-- The same names in the translation of the next function. -/
+def names_out (n : _root_.bald_layout_bin_merge_names.MergeNames) : _root_.bald_layout_bin_merge_dedup.bald_layout_bin_merge_names.MergeNames where
+  sec_align := n.sec_align
+  merge_data := n.merge_data
+  names := n.names
+  name_meta := all_ (fun m => ⟨m.flags,m.kind,m.mbind⟩) n.name_meta
+  name_align := n.name_align
+  representative_frags_by_name := n.representative_frags_by_name
+  name_alloc := n.name_alloc
+  representative_bytes := n.representative_bytes
+  sec_ni := n.sec_ni
+
+/-- The same tables and shards. -/
+def dedup_out {n : Std.Usize} (d : _root_.bald_layout_bin_merge_dedup.PreDedupN n) : bald_layout_bin_merge_finish.bald_layout_bin_merge_dedup.PreDedupN n where
+  scanned := .new _
+  names := d.names
+  name_meta := all_ (fun m => ⟨m.flags,m.kind,m.mbind⟩) d.name_meta
+  name_align := d.name_align
+  sec_ni := d.sec_ni
+  representatives := d.representatives
+  frag_tables := all_ (all_slice fun r => ⟨r.in_off,r.out_off,r.len,r.owned,r.shard⟩) d.frag_tables
+  frag_table_of := d.frag_table_of
+  frag_table_sections := d.frag_table_sections
+  results := d.results
+  result_start := d.result_start
+  deferred := d.deferred
+  shards := all_ (fun s => ⟨s.sizes,s.aligns,none⟩) d.shards
+  many_merge_frags := d.many_merge_frags
+  compact_merge_radix := d.compact_merge_radix
+
+/-- The code is there already. -/
+def before : bald_layout_script_types.OutSecs := { FinishSample.before with secs := vec [section_ FinishSample.r 1#u64 6#u64] }
+
+def context : MergeDedupContext (σ := Unit) := { FinishSample.context with merge_inputs := vec [⟨0#u32,3#u32⟩] }
+
+/-- Section 3 of the only file is the first merge input. -/
+def places : Slice (Slice bald_layout_placement.Placement) := slice [slice [⟨0#u32,0#u64⟩,⟨0#u32,0#u64⟩,⟨4294967294#u32,0#u64⟩,⟨2#u32,0#u64⟩]]
+
+/-- What a call returns if it has no error. -/
+def right {α : Type} (r : core.result.Result α anyhow.Error) : Result α := match r with
+  | .Ok x => ok x
+  | .Err _ => fail .panic
+
+/-- The three calls, one after another. -/
+def calls : Result (bald_layout_placement.merge.MergeRows × bald_layout_script_types.OutSecs) := do
+  let names ← _root_.bald_layout_bin_merge_names.merge_names .alone names_in.storage names_in.files names_in.merge_inputs names_in.naming names_in.representatives names_in.fragments
+  let names ← right names
+  let shards ← _root_.bald_layout_bin_merge_dedup.dedup_named 2#usize workers () scans (names_out names)
+  let shards ← right shards
+  -- No table is left for later.
+  massert (shards.deferred.val.all (!·) = true ∧ shards.frag_tables.val.length ≤ shards.deferred.val.length)
+  let finished ← finish_merge_dedup 2#usize .alone (dedup_out shards) context before places
+  let merge ← right finished.1
+  ok (merge.1,finished.2.2.2)
+
+/-! ## The route of a giant link -/
+
+/-- Bald takes this route from 65536 strings or constants on, so `merge_names` is told of that many. The section has two. -/
+def many_in : _root_.bald_layout_bin_merge_names.NameInputs (σ := Unit) := { names_in with fragments := slice [65536#usize] }
+
+def section_none : _root_.bald_layout_bin_merge_dedup.bald_elf_abi.Shdr := ⟨0#u32,0#u32,0#u64,0#u64,0#u64,0#u64,0#u32,0#u32,0#u64,0#u64⟩
+
+/-- The file, with the section's two constants. -/
+def object : _root_.bald_layout_bin_merge_dedup.bald_input_types.ObjectFile (σ := Unit) := {
+  «name» := toStr "a", cache_record := none, data := data, e_machine := 62#u16, elf32 := false, big_endian := false, e_flags := 0#u32,
+  origin := (), name_flags := (), section_features := (), common_storage := none, has_deplibs := false, attributes_section := none,
+  sections := slice [section_none,section_none,section_none,⟨0#u32,1#u32,18#u64,0#u64,0#u64,2#u64,0#u32,0#u32,1#u64,1#u64⟩], shstrtab := slice [], symbols := slice [], strtab := slice [], shndx_ext := slice [],
+  first_global := 0#usize, relas := (), lazy_relas := slice [], storage := (), alloc_rela_count := 0#usize, comdat_groups := slice [], comdat_order := slice [], comdat_offsets := Array.repeat 17#usize 0#u32,
+  comdat_bytes := slice [], gsym_meta := slice [], sec_name_lens := slice [], sec_class := slice [], copied_bytes := 0#u64, section_sizes := (), merge_bytes := 0#u64, versioned_globals := false,
+  symbol_features := (), has_merge_symbol := false, may_have_link_order := false, unknown_alloc_type := false, nonalloc_relocations := false, link_order_sections := slice [], version_codes := slice [],
+  place_hints := slice [], decompressed := none }
+
+def taken : Slice _root_.bald_layout_bin_merge_dedup.bald_input_types.InputSectionId := slice [⟨0#u32,3#u32⟩]
+
+/-- What the first shard writes: both constants lead to one place, and the first is its owner. -/
+def rows_left : bald_par.Par := .mk (fun _ => .whole) (fun k => ([0,0,1,1,0, 1,0,1,0,0] : List Nat).getD k 0) fun _ => .alone
+
+/-- The value, if there is one. -/
+def there {α : Type} : Option α → Result α
+  | some x => ok x
+  | none => fail .panic
+
+/-- The same with `scan` and `dedup_grouped`. -/
+def grouped_calls : Result (bald_layout_placement.merge.MergeRows × bald_layout_script_types.OutSecs) := do
+  let names ← _root_.bald_layout_bin_merge_names.merge_names .alone many_in.storage many_in.files many_in.merge_inputs many_in.naming many_in.representatives many_in.fragments
+  let names ← right names
+  let groups ← _root_.bald_layout_bin_merge_dedup.bald_layout_bin_merge_grouped.scan .alone (slice [object]) taken
+  let groups ← right groups
+  let groups ← there groups
+  let shards ← _root_.bald_layout_bin_merge_dedup.dedup_grouped rows_left () groups (names_out names) (vec [self])
+  let shards ← there shards
+  let finished ← finish_merge_dedup 32#usize .alone (dedup_out shards) context before places
+  let merge ← right finished.1
+  ok (merge.1,finished.2.2.2)
+
+/-- What such calls leave: the sizes of the sections, and for each input its section and where its rows are. -/
+def result (r : Result (bald_layout_placement.merge.MergeRows × bald_layout_script_types.OutSecs)) : Option (List Nat × List (Nat × Option (List Nat))) :=
+  match r.match with
+  | .ok (merge,out) => some (out.secs.val.map fun s => s.size.val,merge.maps.val.map fun m : bald_layout_merge_types.FragMap =>
+      (m.1.val,m.2.1.map fun rows : Slice bald_layout_merge_types.MergeFrag => rows.val.map fun f : bald_layout_merge_types.MergeFrag => f.out_off.val))
+  | _ => none
+
+def shown := result calls
+def grouped_shown := result grouped_calls
+
+end bald_layout_bin_merge_finish.Together

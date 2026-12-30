@@ -38,6 +38,7 @@ class Foreign (model : outParam Type) where
 
 variable {σ : Type} [Foreign σ]
 
+
 @[reducible, rust_type "bald_address_domains::Lma"]
 def bald_address_domains.Lma := Std.U64
 
@@ -546,40 +547,6 @@ inductive bald_macho_chain_encoding.Unfit where
 | Offset : Std.U64 → Std.U32 → bald_macho_chain_encoding.Unfit
 | Authenticated : Std.U64 → bald_macho_chain_encoding.Unfit
 
-@[discriminant isize, rust_type "bald_macho_chain_encoding::error::ChainError"]
-inductive bald_macho_chain_encoding.error.ChainError where
-| Pages : Std.U64 → bald_macho_chain_encoding.error.ChainError
-| Start : Std.U64 → bald_macho_chain_encoding.error.ChainError
-| Stride :
-  Std.U64 →
-  Std.U64 →
-  Std.U64 →
-  bald_macho_chain_encoding.error.ChainError
-| Straddles : Std.U64 → bald_macho_chain_encoding.error.ChainError
-| Far : Std.U64 → Std.U64 → bald_macho_chain_encoding.error.ChainError
-| Record : bald_macho_chain_encoding.error.ChainError
-| Outside : Std.U64 → bald_macho_chain_encoding.error.ChainError
-| Target :
-  bald_macho_chain_encoding.Unfit →
-  bald_macho_chain_encoding.error.ChainError
-
-@[discriminant isize, rust_type "bald_macho_chain_encoding::error::PlanError"]
-inductive bald_macho_chain_encoding.error.PlanError where
-| End : Std.U64 → Std.U64 → bald_macho_chain_encoding.error.PlanError
-| Owners : Std.U64 → bald_macho_chain_encoding.error.PlanError
-| Import :
-  Std.Usize →
-  Std.Usize →
-  bald_macho_chain_encoding.error.PlanError
-| Records : bald_macho_chain_encoding.error.PlanError
-| Before : Std.U64 → bald_macho_chain_encoding.error.PlanError
-| Left : Std.Usize → Std.Usize → bald_macho_chain_encoding.error.PlanError
-| Names : bald_macho_chain_encoding.error.PlanError
-| Ordinal : Std.I64 → bald_macho_chain_encoding.error.PlanError
-| Chain :
-  bald_macho_chain_encoding.error.ChainError →
-  bald_macho_chain_encoding.error.PlanError
-
 @[discriminant u32 [1,2,3], rust_type
   "bald_macho_chain_encoding::imports::ImportFormat"]
 inductive bald_macho_chain_encoding.imports.ImportFormat where
@@ -640,16 +607,43 @@ structure bald_macho_chain_encoding.Import where
   lib_ordinal : bald_macho_ids.DylibOrdinal
   weak : Bool
 
-@[rust_type "bald_macho_chain_encoding::Encoding"]
-structure bald_macho_chain_encoding.Encoding where
-  absolute : Bool
-  page_size : Std.U64
-  arm64e : Bool
-  base : Std.U64
+@[rust_type "bald_macho_types::RelocationInfo"]
+structure bald_macho_types.RelocationInfo where
+  r_address : Std.I32
+  r_info : Std.U32
 
-@[rust_type "bald_macho_chain_encoding::Numbered"]
-structure bald_macho_chain_encoding.Numbered where
-  rows : alloc.vec.Vec (bald_macho_chain_encoding.ImportId × Std.I64)
-  records : alloc.vec.Vec (Option bald_macho_chain_encoding.ImportRecordId)
+@[discriminant isize, rust_type "bald_macho_read::pairs::Pairing"]
+inductive bald_macho_read.pairs.Pairing where
+| Single : bald_macho_read.pairs.Pairing
+| Subtrahend :
+  Option bald_macho_types.RelocationInfo →
+  bald_macho_read.pairs.Pairing
+| Minuend : bald_macho_read.pairs.Pairing
+
+@[rust_type "bald_macho_read::pairs::ExplicitAddend"]
+structure bald_macho_read.pairs.ExplicitAddend where
+  index : Std.Usize
+  value : Std.I64
+
+@[rust_type "bald_macho_read::pairs::PairedRelocation"]
+structure bald_macho_read.pairs.PairedRelocation where
+  index : Std.Usize
+  reloc : bald_macho_types.RelocationInfo
+  explicit_addend : Option bald_macho_read.pairs.ExplicitAddend
+  pairing : bald_macho_read.pairs.Pairing
+
+@[discriminant isize, rust_type "bald_macho_read::pairs::Dialect"]
+inductive bald_macho_read.pairs.Dialect where
+| Arm64 : bald_macho_read.pairs.Dialect
+| Arm : bald_macho_read.pairs.Dialect
+| X86_64 : bald_macho_read.pairs.Dialect
+| Other : bald_macho_read.pairs.Dialect
+
+@[rust_type "bald_macho_read::pairs::PairedRelocations"]
+structure bald_macho_read.pairs.PairedRelocations where
+  relocs : Slice bald_macho_types.RelocationInfo
+  next : Std.Usize
+  dialect : bald_macho_read.pairs.Dialect
+  after_subtractor : Bool
 
 end SharedTypes

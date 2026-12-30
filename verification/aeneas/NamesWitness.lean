@@ -47,22 +47,25 @@ def names : Slice (Slice Std.U8) := .from [label,label] (by simp; scalar_tac)
   | .ok r => some (r.dynstr.val.map UScalar.val,r.name_offsets.val.map at_,r.hashes.map fun h => h.val.map fun h => (h.elf.val,h.gnu.val))
   | _ => none) = some ([0,97,98,0,97,98,0],[1,4],some [(7,8),(7,8)])
 
+/-- `names` has the names of the symbols in `order`. -/
+theorem given (i : Nat) (g : GlobalId) (n : Slice Std.U8) (at_g : order.val[i]? = some g) (at_n : names.val[i]? = some n) :
+    SymbolNames.Base (σ := World) globals g n.val := by
+  have g_ : globals.val[UScalar.val (ty := .U32) g]? = some global := by
+    match i, at_g with
+    | 0, h => obtain rfl : 1#u32 = g := by simpa [order] using h
+              simp [globals]
+    | 1, h => obtain rfl : 0#u32 = g := by simpa [order] using h
+              simp [globals]
+  have n_ : n = label := by
+    match i, at_n with
+    | 0, h => simpa [names] using h.symm
+    | 1, h => simpa [names] using h.symm
+  subst n_
+  exact ⟨global,spelled,g_,rfl,by simp [label,spelled,bytes]⟩
+
 theorem two_named (par : bald_par.Par) : Gives (dynsym.name_in_parallel (σ := World) par old names order .Both) fun now => now.dynstr.val = [0#u8,97#u8,98#u8,0#u8,97#u8,98#u8,0#u8] := by
-  refine Gives.imp (many_named par old globals names order .Both (by simp [order]) (by simp [order,names]) ?_) fun now ⟨h,_,is,_⟩ => ?_
-  · intro i g n at_g at_n
-    have g_ : globals.val[UScalar.val (ty := .U32) g]? = some global := by
-      match i, at_g with
-      | 0, h => obtain rfl : 1#u32 = g := by simpa [order] using h
-                simp [globals]
-      | 1, h => obtain rfl : 0#u32 = g := by simpa [order] using h
-                simp [globals]
-    have n_ : n = label := by
-      match i, at_n with
-      | 0, h => simpa [names] using h.symm
-      | 1, h => simpa [names] using h.symm
-    subst n_
-    exact ⟨global,spelled,g_,rfl,by simp [label,spelled,bytes]⟩
-  · rw [is.table_]; simp [old,names,label,bytes,closed]
+  refine Gives.imp (many_named par old globals names order .Both (by simp [order]) (by simp [order,names]) given) fun now ⟨h,_,is,_⟩ => ?_
+  rw [is.table_]; simp [old,names,label,bytes,closed]
 
 #print axioms two_named
 end NamesWitness

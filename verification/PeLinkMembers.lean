@@ -8,8 +8,8 @@ open Std (HashMap)
 /-- Whether section `n` of file `f` is a member of a table, and which. -/
 def Link.member? (l : Link) (kept : Thing → Bool) (f : Nat) (o : ObjectFile) (n : Nat) : Option (String × Member) := do
   let s ← o.sections[n]?
-  if s.dropped || s.discardable || s.flags &&& 0x20000000 != 0 || !listed l.options.job s.name || l.resolved.discarded f o n then none else
-  let needed := s.size != 0 && match s.parent o.leaders with
+  if s.dropped || !l.options.bfd && (s.discardable || s.flags &&& 0x20000000 != 0) || !listed l.options.job s.name || l.resolved.discarded f o n then none else
+  let needed := s.size != 0 && !(s.discardable || s.flags &&& 0x20000000 != 0) && match s.parent o.leaders with
     | some p => kept (.part f p)
     | none => l.fixed s
   if !needed && !kept (.part f n) then none else some (tableName l.options.job s.name,⟨f,n,s,needed⟩)
@@ -150,7 +150,7 @@ theorem tables_mem (l : Link) (kept : Thing → Bool) (name : String) (m : Membe
 /-- What holds of the members of a table. -/
 theorem member_is {l : Link} {kept : Thing → Bool} {f n : Nat} {o : ObjectFile} {name : String} {m : Member} (h : l.member? kept f o n = some (name,m)) :
     m.file = f ∧ m.number = n ∧ o.sections[n]? = some m.section_ ∧ name = tableName l.options.job m.section_.name ∧ listed l.options.job m.section_.name = true ∧
-      (m.section_.dropped || m.section_.discardable || m.section_.flags &&& 0x20000000 != 0) = false ∧ l.resolved.discarded f o n = false := by
+      (m.section_.dropped || !l.options.bfd && (m.section_.discardable || m.section_.flags &&& 0x20000000 != 0)) = false ∧ l.resolved.discarded f o n = false := by
   unfold Link.member? at h
   obtain ⟨s,hs,h⟩ := Option.bind_eq_some_iff.mp h
   split at h
@@ -158,9 +158,9 @@ theorem member_is {l : Link} {kept : Thing → Bool} {f n : Nat} {o : ObjectFile
   · rename_i usual
     simp only [Option.ite_none_left_eq_some,Option.some.injEq,Prod.mk.injEq] at h
     obtain ⟨_,rfl,rfl⟩ := h
-    simp only [Bool.not_eq_true,Bool.or_eq_false_iff,Bool.not_eq_false'] at usual
+    rw [Bool.not_eq_true,Bool.or_eq_false_iff,Bool.or_eq_false_iff,Bool.or_eq_false_iff,Bool.not_eq_false'] at usual
     refine ⟨rfl,rfl,hs,rfl,usual.1.2,?_,usual.2⟩
-    simp only [usual.1.1.1.1,usual.1.1.1.2,usual.1.1.2,Bool.or_false]
+    rw [Bool.or_eq_false_iff]; exact usual.1.1
 
 /-- A member has its own section. -/
 theorem table_section {l : Link} {kept : Thing → Bool} {name : String} {m : Member} (h : m ∈ (l.tablesOf kept).getD name []) :

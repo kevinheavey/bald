@@ -19,32 +19,42 @@ theorem up_same {a : Nat} (pos : 0 < a) (n : Nat) : RunPacking.up a n = SystemLi
   congr 2
   omega
 
-/-- `piece` says of a stored input what the claim says of it. `at_` numbers the rooms. -/
-structure Shows (at_ : Nat → Nat) (piece : Place → Piece) (m : Place) : Prop where
+/-- `piece` says of a stored input what the claim says of it. `at_` numbers the rooms. The inputs of a room start at `front`, behind what the linker puts there first. -/
+structure Shows (at_ : Nat → Nat) (piece : Place → Piece) (m : Place) (front : Nat → Nat := fun _ => 0) : Prop where
   room : (piece m).room = at_ m.2.1
-  offset : (piece m).offset = m.2.2
+  offset : (piece m).offset = front (at_ m.2.1) + m.2.2
   size : (piece m).size = m.1.room.val
   align : (piece m).align = m.1.align.val
 
-/-- Packing in the words of the claim. -/
-theorem chain {at_ : Nat → Nat} {piece : Place → Piece} : ∀ (mine : List Place) (n stop : Nat), (∀ m ∈ mine, Shows at_ piece m) →
-    (mine.map (·.2.2),stop) = RunPacking.pack n (mine.map (·.1.item)) → Chain n (mine.map piece) stop
+theorem up_shift {a d : Nat} (pos : 0 < a) (dvd : a ∣ d) (n : Nat) : SystemLink.alignUp (d+n) a = d + SystemLink.alignUp n a := by
+  obtain ⟨e,rfl⟩ := dvd
+  unfold SystemLink.alignUp
+  rw [ite_eq_right (by omega),ite_eq_right (by omega),show a*e+n+a-1 = n+a-1+a*e by omega,Nat.add_mul_div_left _ _ pos,Nat.add_mul,Nat.add_comm,Nat.mul_comm e a]
+
+/-- Packing in the words of the claim, from `d` on. -/
+theorem chain {at_ : Nat → Nat} {piece : Place → Piece} {front : Nat → Nat} {d : Nat} : ∀ (mine : List Place) (n stop : Nat),
+    (∀ m ∈ mine, Shows at_ piece m front ∧ front (at_ m.2.1) = d ∧ m.1.align.val ∣ d) →
+    (mine.map (·.2.2),stop) = RunPacking.pack n (mine.map (·.1.item)) → Chain (d+n) (mine.map piece) (d+stop)
   | [],n,stop,_,h => by
     simp only [List.map_nil,RunPacking.pack,Prod.mk.injEq,true_and] at h
     subst h; exact .nil _
   | m::mine,n,stop,all,h => by
-    have s := all m (by simp)
+    obtain ⟨s,rfl,dvd⟩ := all m (by simp)
     simp only [List.map_cons,RunPacking.pack,Prod.mk.injEq,List.cons.injEq] at h
     have e : m.2.2 = SystemLink.alignUp n m.1.align.val := by rw [h.1.1]; exact up_same m.1.power.pos n
-    refine .cons (by rw [s.offset,s.align]; exact e) (chain mine _ stop (fun q mq => all q (by simp [mq])) ?_)
-    rw [s.offset,s.size,Prod.mk.injEq]
+    refine .cons (by rw [s.offset,s.align,up_shift m.1.power.pos dvd]; exact congrArg _ e) ?_
+    rw [s.offset,s.size,Nat.add_assoc]
+    refine chain mine _ stop (fun q mq => all q (by simp [mq])) ?_
+    rw [Prod.mk.injEq]
     exact ⟨by rw [h.1.1]; exact h.1.2,by rw [h.1.1]; exact h.2⟩
 
 /-- A section of the finished layout has what the binners stored there, in an order that a later step may have chosen. -/
-structure Finished (at_ : Nat → Nat) (rooms : Array LayoutRoom) (last : OutSecs) (all : List Place) (mine : Nat → List Place) : Prop where
+structure Finished (at_ : Nat → Nat) (rooms : Array LayoutRoom) (last : OutSecs) (all : List Place) (mine : Nat → List Place) (front : Nat → Nat := fun _ => 0) : Prop where
   sorted : ∀ k, (all.filter (·.2.1 == k)).Perm (mine k)
-  packed : ∀ (k : Nat) s, last.secs.val[k]? = some s → ∃ r, rooms[at_ k]? = some r ∧ ∃ stop ≤ r.size, ((mine k).map (·.2.2),stop) = RunPacking.pack 0 ((mine k).map (·.1.item))
+  packed : ∀ (k : Nat) s, last.secs.val[k]? = some s → ∃ r, rooms[at_ k]? = some r ∧ ∃ stop, front (at_ k) + stop ≤ r.size ∧ ((mine k).map (·.2.2),stop) = RunPacking.pack 0 ((mine k).map (·.1.item))
   align : ∀ (k : Nat) s r, last.secs.val[k]? = some s → rooms[at_ k]? = some r → s.align.val ∣ r.align
+  /-- What the linker puts first keeps the inputs aligned. -/
+  start : ∀ (k : Nat) s, last.secs.val[k]? = some s → s.align.val ∣ front (at_ k)
   /-- Each section of the binners has a room of its own, and the other rooms have nothing from them. -/
   one : ∀ j k, j < last.secs.val.length → k < last.secs.val.length → at_ j = at_ k → j = k
 
@@ -82,8 +92,9 @@ theorem holds_align {kind : Item → Std.U32} {s : OutputSection} {mine : List P
 
 /-- **The binners' sections are packed rooms.** -/
 theorem packed {r : Lookup} {last : OutSecs} {all : List Place} (L : Laid r last all) {at_ : Nat → Nat} {rooms : Array LayoutRoom} {mine : Nat → List Place}
-    (F : Finished at_ rooms last all mine) {piece : Place → Piece} (shows_ : ∀ m ∈ all, Shows at_ piece m) :
-    ∃ mine' : Nat → List Piece, Packed rooms (all.map piece) mine' ∧ ∀ k < last.secs.val.length, mine' (at_ k) = (mine k).map piece := by
+    {front : Nat → Nat} (F : Finished at_ rooms last all mine front) {piece : Place → Piece} (shows_ : ∀ m ∈ all, Shows at_ piece m front) :
+    ∃ (mine' : Nat → List Piece) (front' : Nat → Nat), Packed rooms (all.map piece) mine' front' ∧
+      ∀ k < last.secs.val.length, mine' (at_ k) = (mine k).map piece ∧ front' (at_ k) = front (at_ k) := by
   classical
   have low {m : Place} (h : m ∈ all) : m.2.1 < last.secs.val.length := by
     obtain ⟨-,s,at',-⟩ := L.inside m h
@@ -94,6 +105,8 @@ theorem packed {r : Lookup} {last : OutSecs} {all : List Place} (L : Laid r last
     have := F.one _ _ h.choose_spec.1 lt h.choose_spec.2
     show (if h : ∃ j < last.secs.val.length, at_ j = at_ k then (mine h.choose).map piece else []) = _
     rw [dite_eq_left h,this]
+  let front' : Nat → Nat := fun n => if ∃ k < last.secs.val.length, at_ k = n then front n else 0
+  have eq' : ∀ k < last.secs.val.length, front' (at_ k) = front (at_ k) := fun k lt => ite_eq_left ⟨k,lt,rfl⟩
   have member {k : Nat} {m : Place} (h : m ∈ mine k) : m ∈ all ∧ m.2.1 = k := by
     have := List.mem_filter.mp ((F.sorted k).mem_iff.mpr h)
     simpa using this
@@ -101,7 +114,7 @@ theorem packed {r : Lookup} {last : OutSecs} {all : List Place} (L : Laid r last
     rw [List.filter_map]
     congr 1
     exact List.filter_congr fun m h => by simp [(shows_ m h).room]
-  refine ⟨mine',⟨fun n => ?_,fun p mp => ?_,fun n r' is => ?_,fun p mp r' is => ?_⟩,eq⟩
+  refine ⟨mine',front',⟨fun n => ?_,fun p mp => ?_,fun n r' is => ?_,fun p mp r' is => ?_⟩,fun k lt => ⟨eq k lt,eq' k lt⟩⟩
   · rw [rows]
     by_cases h : ∃ k < last.secs.val.length, at_ k = n
     · obtain ⟨k,lt,rfl⟩ := h
@@ -124,13 +137,15 @@ theorem packed {r : Lookup} {last : OutSecs} {all : List Place} (L : Laid r last
     exact ⟨r',by rw [(shows_ m mm).room]; exact is⟩
   · by_cases h : ∃ k < last.secs.val.length, at_ k = n
     · obtain ⟨k,lt,rfl⟩ := h
-      rw [eq k lt]
+      rw [eq k lt,eq' k lt]
       obtain ⟨r'',is',stop,le,pack⟩ := F.packed k _ (List.getElem?_eq_getElem lt)
       obtain rfl := Option.some.inj (is.symm.trans is')
-      exact ⟨stop,le,chain _ 0 stop (fun m h => shows_ m (member h).1) pack⟩
+      refine ⟨_,le,chain (at_ := at_) (front := front) _ 0 stop (fun m h => ?_) pack⟩
+      obtain ⟨ma,rfl⟩ := member h
+      exact ⟨shows_ m ma,rfl,Nat.dvd_trans (holds_align (L.holds _ _ (List.getElem?_eq_getElem lt)) (List.mem_filter.mpr ⟨ma,by simp⟩)) (F.start _ _ (List.getElem?_eq_getElem lt))⟩
     · refine ⟨0,Nat.zero_le _,?_⟩
-      show Chain 0 (if h : ∃ k < last.secs.val.length, at_ k = n then (mine h.choose).map piece else []) 0
-      rw [dite_eq_right h]; exact .nil 0
+      show Chain (if ∃ k < last.secs.val.length, at_ k = n then front n else 0) (if h : ∃ k < last.secs.val.length, at_ k = n then (mine h.choose).map piece else []) 0
+      rw [ite_eq_right h,dite_eq_right h]; exact .nil _
   · obtain ⟨m,mm,rfl⟩ := List.mem_map.mp mp
     have s := shows_ m mm
     obtain ⟨-,t,at',-⟩ := L.inside m mm

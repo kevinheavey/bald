@@ -64,4 +64,4 @@ files with their paths, versions and SHA-256. They come with the Command Line To
 A record is JSON. `links` holds each link's `arguments` (response files and `-filelist` are expanded), `cwd`, `env`, `files`
 with a hash for each input's path, `system` with the paths of Apple's files, `debug` with the number of inputs that have
 DWARF, and the facts of the result in `apple`. The programs and libraries that the links made are not here, unless
-another link takes them in.
+another link takes them in. A program is here only if a plugin was linked for it with `-bundle_loader`.

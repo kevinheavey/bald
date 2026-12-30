@@ -738,7 +738,13 @@ table that the program made itself, such as `.fuzz`, as GNU ld does. -/
 def Link.fixed (l : Link) (s : Section) : Bool :=
   !l.options.job.collect || s.flags &&& 0x1000 == 0 && (!l.options.bfd || scriptKeeps s.name)
 
-/-- The tables of a link by name, given what stays. A section of a group that lost, or whose parent is
+/-- The attributes that keep a section of the table `name` apart from the others. GNU ld goes by the name alone, and so do all linkers for `.CRT`.
+LLD makes an output section for each name and set of attributes, but thread-local data and constructors have to be in one place. -/
+def Link.kind (l : Link) (name : String) (s : Section) : Nat :=
+  if l.options.bfd || [".tls",".ctors",".dtors"].contains name || name.startsWith ".CRT" then 0 else s.flags &&& 0xfe0000e0
+
+/-- The tables of a link by name, given what stays. LLD has discardable and executable sections elsewhere. In a
+table of GNU ld they have their place, but don't have to be there. A section of a group that lost, or whose parent is
 not in the image, is not part of one. -/
 def Link.tablesOf (l : Link) (kept : Thing → Bool) : HashMap String (List Member) := Id.run do
   let mut out : HashMap String (List Member) := {}
@@ -748,8 +754,8 @@ def Link.tablesOf (l : Link) (kept : Thing → Bool) : HashMap String (List Memb
     let leaders := o.leaders
     for n in (List.range o.sections.size).reverse do
       let some s := o.sections[n]? | continue
-      if s.dropped || s.discardable || s.flags &&& 0x20000000 != 0 || !listed l.options.job s.name || l.resolved.discarded f o n then continue
-      let needed := s.size != 0 && match s.parent leaders with
+      if s.dropped || !l.options.bfd && (s.discardable || s.flags &&& 0x20000000 != 0) || !listed l.options.job s.name || l.resolved.discarded f o n then continue
+      let needed := s.size != 0 && !(s.discardable || s.flags &&& 0x20000000 != 0) && match s.parent leaders with
         | some p => kept (.part f p)
         | none => l.fixed s
       if !needed && !kept (.part f n) then continue
@@ -762,10 +768,23 @@ def Link.tables (l : Link) (im : Image) : HashMap String (List Member) := l.tabl
 /-- `p` is one of `ms`, whether it is needed or not. -/
 def Member.Among (p : Member) (ms : List Member) : Prop := ∃ m ∈ ms, m.file = p.file ∧ m.number = p.number ∧ m.section_ = p.section_
 
-/-- `p` may come before `q`. Groups are in no order within a file. -/
+/-- `p` may come before `q`, which has the same name, by the order of the inputs. Groups are in no order within a file. -/
 def Member.before (p q : Member) : Bool :=
-  decide (p.section_.name < q.section_.name) || p.section_.name == q.section_.name && (decide (p.file < q.file) || p.file == q.file &&
-    (decide (p.number < q.number) || p.section_.comdat.isSome || q.section_.comdat.isSome))
+  decide (p.file < q.file) || p.file == q.file && (decide (p.number < q.number) || p.section_.comdat.isSome || q.section_.comdat.isSome)
+
+/-- Whether the sections `a` come before the sections `b`. GNU ld's script has `.tls$AAA` ahead of `.tls`, and all others by name. -/
+def Link.earlier (l : Link) (a b : String) : Bool :=
+  if l.options.bfd && a == ".tls$AAA" then !decide (b < ".tls") else if l.options.bfd && b == ".tls$AAA" then decide (a < ".tls") else decide (a < b)
+
+/-- The place of a section among those of its name, if there is an order file. Those that it doesn't list come last. -/
+def Link.rank (l : Link) (m : Member) : Nat :=
+  let ranks := l.options.ranks
+  if ranks.isEmpty then 0 else (((l.object? m.file).bind (headOf · m.section_)).bind (ranks[·]?)).getD (ranks.size+1)
+
+/-- `p` may come before `q`, by the names, then the order file and then the inputs. -/
+def Link.sorted (l : Link) (p q : Member) : Bool :=
+  if p.section_.name != q.section_.name then l.earlier p.section_.name q.section_.name else
+  decide (l.rank p < l.rank q) || l.rank p == l.rank q && p.before q
 
 /-- Lists of functions that a program calls may have null pointers in between. Any table may
 have zeros in between if the command asks for an incremental link. -/
@@ -779,7 +798,7 @@ def Link.loose (l : Link) (name : String) : Bool :=
 /-- `p` may come before `q` in the table `name`. -/
 def Link.before (l : Link) (name : String) (p q : Member) : Bool :=
   let library := fun (m : Member) => (l.object? m.file).any (·.path.endsWith ")")
-  p.before q || l.loose name && p.section_.name == q.section_.name && library p && library q
+  l.sorted p q || l.loose name && p.section_.name == q.section_.name && library p && library q
 
 /-- The members follow each other from `a` on. -/
 def Link.Follows (l : Link) (x : Output) (space : Bool) (a : Nat) : List (Member × Nat) → Prop
@@ -787,15 +806,18 @@ def Link.Follows (l : Link) (x : Output) (space : Bool) (a : Nat) : List (Member
   | (m,b) :: rest => (b = up (l.align m.section_) a ∨ space = true ∧ a ≤ b ∧ ∃ r d, x.Shows a (b-a) d r ∧ d.size = 0) ∧
       l.Follows x space (b+m.section_.size) rest
 
+/-- Nothing else is between these members of the table `name`. -/
+def Link.Chain (l : Link) (x : Output) (name : String) : List (Member × Nat) → Prop
+  | [] => True
+  | (m,a) :: rest => l.Follows x (l.spaced name) (a+m.section_.size) rest
+
 /-- A table is complete if some of it is in the image: the members are at the given
-addresses, in order and next to each other. -/
+addresses, and those of one kind are in order and next to each other. -/
 structure Link.Listed (l : Link) (x : Output) (im : Image) (name : String) (ms : List Member) (places : List (Member × Nat)) : Prop where
   known : ∀ p ∈ places, p.1.Among ms ∧ im.at (.part p.1.file p.1.number) = some p.2
   all : ∀ m ∈ ms, ∃ p ∈ places, p.1.file = m.file ∧ p.1.number = m.number ∧ im.at (.part m.file m.number) = some p.2
-  ordered : (places.map (·.1)).Pairwise fun p q => l.before name p q = true
-  follows : match places with
-    | [] => True
-    | (m,a) :: rest => l.Follows x (l.spaced name) (a+m.section_.size) rest
+  ordered : (places.map (·.1)).Pairwise fun p q => l.kind name p.section_ = l.kind name q.section_ → l.before name p q = true
+  follows : ∀ kind, l.Chain x name (places.filter fun p => l.kind name p.1.section_ == kind)
 
 /-! ## Exports -/
 
@@ -1063,7 +1085,7 @@ def strays (x : Output) (im : Image) (rows : List (Nat × Nat × Nat)) : List Sp
 
 /-- Whether section `n` of file `f` has thread-local data that linkers put into the template. -/
 def threadLocal (f n : Nat) (s : Section) : Bool :=
-  tableName l.options.job s.name == ".tls" && listed l.options.job s.name && !(s.dropped || s.discardable || s.flags &&& 0x20000000 != 0) && !(l.object? f).any fun o => l.resolved.discarded f o n
+  tableName l.options.job s.name == ".tls" && listed l.options.job s.name && !(s.dropped || !l.options.bfd && (s.discardable || s.flags &&& 0x20000000 != 0)) && !(l.object? f).any fun o => l.resolved.discarded f o n
 
 /-- The thread-local section and the offset there to which the pointer at `at_` of section `s` of file `f` leads. -/
 def leads (f : Nat) (s : Section) (at_ : Nat) : Option (Nat × Nat × Nat) := do

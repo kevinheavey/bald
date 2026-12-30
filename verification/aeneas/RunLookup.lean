@@ -18,12 +18,14 @@ set_option linter.unusedSimpArgs false
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
 
-/-- What the proof assumes of addresses. During a link, no two names share an address and a length, and no name is at address 0.
-A hint stands for the bytes that it was made from. -/
-structure Honest (σ : Type) [Foreign σ] : Prop where
-  spot : ∀ n, ∃ p, runs.spot n = ok p ∧ p.1.val ≠ 0
-  same : ∀ n m p, runs.spot n = ok p → runs.spot m = ok p → n = m
-  hint : ∀ n, ∃ h, HintedName.from_output n = ok h ∧ ∀ k, h = some k → k.val < 33 ∧ HintedName.bytes k = ok n
+/-- What the proof assumes of addresses. No two `names` of a link share an address and a length, and none is at address 0.
+A hint stands for the bytes that it was made from.
+
+This can't hold for all names that there could be, since there are more of them than pairs of an address and a length. -/
+structure Honest (σ : Type) [Foreign σ] (names : Slice Std.U8 → Prop) : Prop where
+  spot : ∀ n, names n → ∃ p, runs.spot n = ok p ∧ p.1.val ≠ 0
+  same : ∀ n m p, names n → names m → runs.spot n = ok p → runs.spot m = ok p → n = m
+  hint : ∀ n, names n → ∃ h, HintedName.from_output n = ok h ∧ ∀ k, h = some k → k.val < 33 ∧ HintedName.bytes k = ok n
 
 /-- The slot of an address is one of the 64. -/
 theorem slot_exact (a : Std.Usize) : ∃ k, runs.cache_slot a = ok k ∧ k.val < 64 := by
@@ -55,18 +57,20 @@ theorem slot_exact (a : Std.Usize) : ∃ k, runs.cache_slot a = ok k ∧ k.val <
     | exact Straight.shrBy _ d shift
     | exact congrArg ok ((UScalar.eq_equiv_bv_eq _ _).mpr (congrArg (core.num.Usize.wrapping_mul a m).bv.ushiftRight (Nat.mod_eq_of_lt shift)))
 
-/-- Each remembered section exists and has the name. -/
-def Remembers (recent : runs.Recent) (out : OutSecs) : Prop :=
-  ∀ n last, runs.Recent.get recent n = ok (some last) → ∃ s, out.secs.val[last.id.val]? = some s ∧ s.name = n
+variable {names : Slice Std.U8 → Prop}
 
-theorem Remembers.grows {recent : runs.Recent} {out out' : OutSecs} (h : Remembers recent out) (g : Grows out out') : Remembers recent out' := by
-  intro n last run
-  obtain ⟨s,at_,called⟩ := h n last run
+/-- Each remembered section exists and has the name. -/
+def Remembers (names : Slice Std.U8 → Prop) (recent : runs.Recent) (out : OutSecs) : Prop :=
+  ∀ n last, names n → runs.Recent.get recent n = ok (some last) → ∃ s, out.secs.val[last.id.val]? = some s ∧ s.name = n
+
+theorem Remembers.grows {recent : runs.Recent} {out out' : OutSecs} (h : Remembers names recent out) (g : Grows out out') : Remembers names recent out' := by
+  intro n last mine run
+  obtain ⟨s,at_,called⟩ := h n last mine run
   obtain ⟨s',at',same⟩ := g _ s at_
   exact ⟨s',at',same.trans called⟩
 
-theorem get_total (honest : Honest σ) (recent : runs.Recent) (n : Slice Std.U8) : ∃ o, runs.Recent.get recent n = ok o := by
-  obtain ⟨p,run,_⟩ := honest.spot n
+theorem get_total (honest : Honest σ names) (recent : runs.Recent) {n : Slice Std.U8} (mine : names n) : ∃ o, runs.Recent.get recent n = ok o := by
+  obtain ⟨p,run,_⟩ := honest.spot n mine
   obtain ⟨k,slot,low⟩ := slot_exact p.1
   obtain ⟨e,at_,_⟩ := Straight.result (Array.index_usize_spec recent k (by simpa using low))
   unfold runs.Recent.get
@@ -75,14 +79,14 @@ theorem get_total (honest : Honest σ) (recent : runs.Recent) (n : Slice Std.U8)
   · split <;> exact ⟨_,rfl⟩
   · exact ⟨_,rfl⟩
 
-theorem new_remembers (honest : Honest σ) (out : OutSecs) : ∃ recent, runs.Recent.new = ok recent ∧ Remembers recent out := by
+theorem new_remembers (honest : Honest σ names) (out : OutSecs) : ∃ recent, runs.Recent.new = ok recent ∧ Remembers names recent out := by
   obtain ⟨recent,made,all⟩ : ∃ recent : runs.Recent, runs.Recent.new = ok recent ∧ ∀ e ∈ recent.val, e.1 = 0#usize := by
     unfold runs.Recent.new OutputSectionId.from_u32
     refine ⟨_,by simp only [bind_ok]; rfl,fun e h => ?_⟩
     rw [Array.repeat_val] at h
     rw [List.eq_of_mem_replicate h]
-  refine ⟨recent,made,fun n last run => ?_⟩
-  obtain ⟨p,at_,real⟩ := honest.spot n
+  refine ⟨recent,made,fun n last mine run => ?_⟩
+  obtain ⟨p,at_,real⟩ := honest.spot n mine
   obtain ⟨k,slot,low⟩ := slot_exact p.1
   obtain ⟨e,seek,is⟩ := Straight.result (Array.index_usize_spec recent k (by simpa using low))
   have zero := all e (by rw [is]; exact List.getElem_mem _)
@@ -92,18 +96,18 @@ theorem new_remembers (honest : Honest σ) (out : OutSecs) : ∃ recent, runs.Re
   simp at run
 
 /-- After a lookup the cache has the new section. -/
-theorem set_remembers (honest : Honest σ) {recent : runs.Recent} {out : OutSecs} (h : Remembers recent out) (n : Slice Std.U8) (last : runs.Last)
+theorem set_remembers (honest : Honest σ names) {recent : runs.Recent} {out : OutSecs} (h : Remembers names recent out) {n : Slice Std.U8} (mine : names n) (last : runs.Last)
     (s : OutputSection) (at_ : out.secs.val[last.id.val]? = some s) (called : s.name = n) :
-    ∃ recent', runs.Recent.set recent n last = ok recent' ∧ Remembers recent' out := by
-  obtain ⟨p,spot,real⟩ := honest.spot n
+    ∃ recent', runs.Recent.set recent n last = ok recent' ∧ Remembers names recent' out := by
+  obtain ⟨p,spot,real⟩ := honest.spot n mine
   obtain ⟨k,slot,low⟩ := slot_exact p.1
   obtain ⟨recent',put,is⟩ := Straight.result (Array.update_spec recent k (p.1,p.2,last) (by simpa using low))
-  refine ⟨recent',by unfold runs.Recent.set; simp only [spot,slot,put,bind_ok,uncurry],fun m l run => ?_⟩
-  obtain ⟨q,spot',_⟩ := honest.spot m
+  refine ⟨recent',by unfold runs.Recent.set; simp only [spot,slot,put,bind_ok,uncurry],fun m l theirs run => ?_⟩
+  obtain ⟨q,spot',_⟩ := honest.spot m theirs
   obtain ⟨j,slot',low'⟩ := slot_exact q.1
   obtain ⟨e,seek,ev⟩ := Straight.result (Array.index_usize_spec recent' j (by simpa using low'))
   obtain ⟨f,seek',fv⟩ := Straight.result (Array.index_usize_spec recent j (by simpa using low'))
-  have before : e = f → ∃ s, out.secs.val[l.id.val]? = some s ∧ s.name = m := fun same => h m l (by
+  have before : e = f → ∃ s, out.secs.val[l.id.val]? = some s ∧ s.name = m := fun same => h m l theirs (by
     unfold runs.Recent.get at run ⊢
     simp only [spot',slot',seek,seek',bind_ok,uncurry,same] at run ⊢
     exact run)
@@ -117,7 +121,7 @@ theorem set_remembers (honest : Honest σ) {recent : runs.Recent} {out : OutSecs
       · rename_i a b
         have : l = last := by simpa using run.symm
         subst this
-        exact ⟨s,at_,called.trans (honest.same n m p spot (by rw [spot']; congr 1; exact Prod.ext a.symm b.symm))⟩
+        exact ⟨s,at_,called.trans (honest.same n m p mine theirs spot (by rw [spot']; congr 1; exact Prod.ext a.symm b.symm))⟩
       · simp at run
     · simp at run
   · apply before
@@ -158,23 +162,23 @@ private theorem typed_plain {n : Slice Std.U8} (h : OutputLookup.statement n = f
   rw [ite_eq_right (fun e => out_ (by rw [e]; decide)),ite_eq_right (fun e => out_ (by rw [e]; decide)),ite_eq_right (fun e => out_ (by rw [e]; decide))]
 
 /-- GNU mode: the cache changes nothing. -/
-theorem gnu_same (honest : Honest σ) {out : OutSecs} {past : List Place} (st : Stands StoreGnu.gnu out past) (room : out.secs.val.length + 1 < 2^32)
-    (x : Item) (fit : StoreGnu.gnu.Fit x) {recent : runs.Recent} (rem : Remembers recent out) :
+theorem gnu_same (honest : Honest σ names) {out : OutSecs} {past : List Place} (st : Stands StoreGnu.gnu out past) (room : out.secs.val.length + 1 < 2^32)
+    (x : Item) (fit : StoreGnu.gnu.Fit x) (mine : names x.called) {recent : runs.Recent} (rem : Remembers names recent out) :
     ∃ i recent' mid s, runs.gnu_section recent out x.called x.look x.kind = ok (i,recent',mid) ∧ StoreGnu.gnu.get out x = ok (i,mid) ∧
-      Found StoreGnu.gnu out mid past x i s ∧ Remembers recent' mid := by
+      Found StoreGnu.gnu out mid past x i s ∧ Remembers names recent' mid := by
   obtain ⟨i,mid,s,run,found⟩ := StoreGnu.gnu_rule.finds out past x st room fit
   have called : s.name = x.called := congrArg Prod.fst found.home
   have plain : out.get_default_sec x.called x.look x.kind = ok (i,mid) := by
     unfold OutSecs.get_default_sec
     simp only [st.mode,Bool.false_eq_true,↓reduceIte]
     exact run
-  obtain ⟨recent',put,rem'⟩ := set_remembers honest (rem.grows found.grows) x.called ⟨i,x.look,x.kind⟩ s found.here called
-  obtain ⟨o,look⟩ := get_total honest recent x.called
+  obtain ⟨recent',put,rem'⟩ := set_remembers honest (rem.grows found.grows) mine ⟨i,x.look,x.kind⟩ s found.here called
+  obtain ⟨o,look⟩ := get_total honest recent mine
   unfold runs.gnu_section
   cases o with
   | none => exact ⟨i,recent',mid,s,by simp only [look,plain,put,bind_ok,uncurry],run,found,rem'⟩
   | some last =>
-    obtain ⟨t,at_,name_⟩ := rem x.called last look
+    obtain ⟨t,at_,name_⟩ := rem x.called last mine look
     obtain ⟨j,isJ,seek⟩ := at_index out.secs last.id t at_
     simp only [look,isJ,seek,OutputLookup.same_class_exact,OutputLookup.statement_run,bind_ok]
     have hit : OutputLookup.takes true x.called (OutputLookup.cls x.look (OutputLookup.typed x.called x.kind)) t = true → i = last.id ∧ mid = out := by
@@ -194,7 +198,7 @@ theorem gnu_same (honest : Honest σ) {out : OutSecs} {past : List Place} (st : 
         cases takes
     have named : OutputLookup.named x.called t = true := by simp [OutputLookup.named,name_]
     have hits : OutputLookup.takes true x.called (OutputLookup.cls x.look (OutputLookup.typed x.called x.kind)) t = true →
-        (ok (last.id,recent,out) : Result (OutputSectionId × runs.Recent × OutSecs)) = ok (i,recent,mid) ∧ Remembers recent mid := fun h => by
+        (ok (last.id,recent,out) : Result (OutputSectionId × runs.Recent × OutSecs)) = ok (i,recent,mid) ∧ Remembers names recent mid := fun h => by
       obtain ⟨rfl,rfl⟩ := hit h
       exact ⟨rfl,rem⟩
     cases own : OutputLookup.statement x.called with
@@ -255,19 +259,19 @@ private theorem lld_hit {out mid : OutSecs} {past : List Place} (st : Stands Sto
     simp [OutputLookup.named,called] at this
 
 /-- LLD mode: the two caches change nothing. -/
-theorem lld_same (honest : Honest σ) {out : OutSecs} {past : List Place} (st : Stands StoreLld.lld out past) (room : out.secs.val.length + 1 < 2^32)
-    (x : Item) (fit : StoreLld.lld.Fit x) {hinted : HintedSections} {recent : runs.Recent} (hints : Hints hinted out) (rem : Remembers recent out) :
+theorem lld_same (honest : Honest σ names) {out : OutSecs} {past : List Place} (st : Stands StoreLld.lld out past) (room : out.secs.val.length + 1 < 2^32)
+    (x : Item) (fit : StoreLld.lld.Fit x) (mine : names x.called) {hinted : HintedSections} {recent : runs.Recent} (hints : Hints hinted out) (rem : Remembers names recent out) :
     ∃ i hinted' recent' mid s, runs.lld_section (hinted,recent) out x.called x.look x.seen = ok (i,hinted',recent',mid) ∧
-      StoreLld.lld.get out x = ok (i,mid) ∧ Found StoreLld.lld out mid past x i s ∧ Hints hinted' mid ∧ Remembers recent' mid := by
+      StoreLld.lld.get out x = ok (i,mid) ∧ Found StoreLld.lld out mid past x i s ∧ Hints hinted' mid ∧ Remembers names recent' mid := by
   obtain ⟨i,mid,s,run,found⟩ := StoreLld.lld_rule.finds out past x st room fit
   have called : s.name = x.called := found.home
   have plain : out.get_sec_for x.called x.look x.seen true = ok (i,mid) := run
-  obtain ⟨h,hint,known⟩ := honest.hint x.called
+  obtain ⟨h,hint,known⟩ := honest.hint x.called mine
   unfold runs.lld_section
   cases h with
   | none =>
-    obtain ⟨recent',put,rem'⟩ := set_remembers honest (rem.grows found.grows) x.called ⟨i,x.look,x.seen⟩ s found.here called
-    obtain ⟨o,look⟩ := get_total honest recent x.called
+    obtain ⟨recent',put,rem'⟩ := set_remembers honest (rem.grows found.grows) mine ⟨i,x.look,x.seen⟩ s found.here called
+    obtain ⟨o,look⟩ := get_total honest recent mine
     have miss : (do
         let (id, outsecs1) ← out.get_sec_for x.called x.look x.seen true
         let recent1 ← runs.Recent.set recent x.called { id, flags := x.look, sh_type := x.seen }
@@ -275,7 +279,7 @@ theorem lld_same (honest : Honest σ) {out : OutSecs} {past : List Place} (st : 
     cases o with
     | none => exact ⟨i,hinted,recent',mid,s,by simp only [hint,look,bind_ok,uncurry]; exact miss,run,found,hints.grows found.grows,rem'⟩
     | some last =>
-      obtain ⟨t,at_,name_⟩ := rem x.called last look
+      obtain ⟨t,at_,name_⟩ := rem x.called last mine look
       obtain ⟨j,isJ,seek⟩ := at_index out.secs last.id t at_
       by_cases c : t.sh_type = x.seen
       · obtain ⟨rfl,rfl⟩ := lld_hit st room run at_ name_ c

@@ -69,12 +69,66 @@ uses = ["binary-write"]
 cases = "WasmByteCases"
 modules = { WasmBytes = ["uint_put", "sint_put", "blob_put", "name_put", "section_put", "memory_type_put", "expression_put", "uint_len_size", "uint_bytes_put"] }
 
+[wasm-parse]
+roots = ["crate::parse::linking_section", "crate::parse::exports", "crate::parse::validate_exports", "bald_wasm_object_sections::frames", "bald_wasm_object_sections::module", "bald_wasm_input_relocs::input_relocs::read_relocations", "{impl bald_wasm_object::object::relocations::Representation for bald_wasm_object::object::relocations::Narrow}::encode", "{impl bald_wasm_object::object::relocations::Representation for bald_wasm_object::object::relocations::Wide}::encode", "bald_wasm_object::object::relocations::Compact::decode"]
+include = ["bald_wasm_object::_", "bald_wasm_object_sections::_", "bald_wasm_binary::_", "bald_binary_read::_", "bald_wasm_input_relocs::_", "bald_wasm_reloc_field::_", "bald_wasm_types::table_type::_", "bald_wasm_value_types::_", "bald_wasm_const_expr::_"]
+uses = ["binary-read", "wasm-value-types"]
+opaque = ["bald_wasm_input_relocs::input_relocs::settle"]
+functions = ["bald_wasm_types.types.InputTypes.len"]
+cases = "WasmParseCases"
+modules = { WasmParseNumber = ["unsigned_reference", "signed_reference"], WasmParseReader = ["u32_reads", "i64_reads"], WasmParseMeets = [], WasmParseSteps = [], WasmParseNames = ["name_ref_reads"], WasmParseSigned = ["i32_reads"], WasmParseSymbols = ["table_reads", "symbols_held"], WasmParseRecord = ["reloc_reads"], WasmParsePlace = ["or_find_found", "padded_ok"], WasmParseFields = ["field_added", "runs_extended"], WasmParseLoop = ["section_reads"], WasmParseRelocs = ["narrow_encodes", "wide_encodes", "relocs_held", "relocs_meet"], WasmParseLists = ["functions_read", "tags_read", "constructors_read"], WasmParseValue = ["value_reads"], WasmParseTypes = ["memory_meets", "table_meets"], WasmParseExpression = ["offset_meets"], WasmParseSections = ["bodies_read", "segments_read", "infos_read"], WasmParseFrames = ["frames_read", "known_first", "tables_read", "memory_read"], WasmParseConstant = ["globals_read"], WasmParseGroups = ["comdats_read"], WasmParseImports = ["imports_read"], WasmParseModule = ["sections_read"], WasmParseExports = ["exports_read", "exports_checked"], WasmParseObject = ["object_symbols", "laid_fresh", "two_laid"], WasmParseLinking = ["linking_held"], WasmParseTargets = ["list_meet"], WasmParseCustoms = ["customs_placed"], WasmParseDecoded = ["decoded_all"], WasmParseReplay = ["relocations_read"], WasmParseRelocated = ["object_relocations"], WasmRun = [], RunForward = [], WasmParseExportsExample = ["one_exported"], WasmParseCases = [], WasmParseExample = ["sections_found", "linking_found", "relocations_found"] }
+
+[wasm-parse.models]
+"core.slice.raw.from_mut" = "fun x => ok (.from [x] (by simp; scalar_tac), fun s => s.val.headD x)"
+# The Lean linker refuses the lists that need this.
+"bald_wasm_input_relocs.input_relocs.settle" = "fail"
+"anyhow.error.Error.msg" = "fun _ => ok ()"
+"core.str.converts.from_utf8" = "fun s => ok (if (Str.utf8 s).validateUTF8 then .Ok s else .Err ())"
+"core.str.error.Utf8Error" = "Unit"
+"core.str.error.Utf8Error.Insts.CoreFmtDebug.fmt" = "fail"
+"Str.Insts.CoreFmtDebug.fmt" = "fail"
+"anyhow.kind.AdhocKind.anyhow_kind.default" = "fun _ => ok ()"
+"anyhow.kind.Adhoc.new" = "fun _ _ => ok ()"
+"alloc.string.String.Insts.CoreFmtDebug.fmt" = "fail"
+"core.str.error.Utf8Error.Insts.CoreFmtDisplay.fmt" = "fail"
+"core.result.Result.Insts.AnyhowContext.context" = "fun r _ => ok (match r with | core.result.Result.Ok x => core.result.Result.Ok x | core.result.Result.Err _ => core.result.Result.Err ())"
+"anyhow.context.ext.StdError.Blanket.ext_context" = "fun _ _ => ok ()"
+"I64.Insts.CoreConvertFromU8.from" = "fun x => ok (IScalar.mk (x.bv.setWidth 64))"
+"I32.Insts.CoreConvertFromU8.from" = "fun x => ok (IScalar.mk (x.bv.setWidth 32))"
+"alloc.vec.Vec.reserve" = "fun v _ => ok v"
+"core.option.Option.Insts.AnyhowContextTNever.with_context" = "fun o _ => ok (match o with | some v => .Ok v | none => .Err ())"
+"P.Insts.CoreOpsFunctionFnOnceTupleU32U64.call_once" = "fun f x => f x"
+"core.result.Result.Insts.AnyhowContext.with_context" = "fun r _ => ok (match r with | core.result.Result.Ok x => core.result.Result.Ok x | core.result.Result.Err _ => core.result.Result.Err ())"
+"anyhow.Error.Insts.AnyhowContextExtStdError.ext_context" = "fun _ _ => ok ()"
+"U8.Insts.CoreFmtLowerHex.fmt" = "fail"
+"bald_par.Once" = "Option T"
+"bald_ragged_table.RaggedTable" = "Unit"
+"hashbrown_1.set.HashSet" = "List T"
+"foldhash.fast.RandomState" = "Unit"
+"bald_wasm_const_expr.BoundExpression" = "Unit"
+"bald_wasm_types.types.InputTypes" = "Unit"
+"core.num.error.TryFromIntError.Insts.CoreFmtDisplay.fmt" = "fail"
+
 [wasm-types]
-roots = ["crate::types::Group::new", "crate::types::InputTypes::shifted_section", "crate::types::Types::intern", "crate::types::Types::intern_input", "crate::types::TypeGroups::flat_order", "crate::types::TypeGroups::retain_in_order", "crate::types::FlatOrder::register", "crate::types::FlatOrder::complete", "crate::table_type::TableType::write"]
-include = ["bald_wasm_value_types::_", "bald_wasm_rec_types::_", "bald_wasm_binary::_", "bald_binary_write::_"]
-uses = ["binary-write", "wasm-value-types", "wasm-binary"]
+like = "wasm-parse"
+roots = ["crate::types::InputTypes::read", "crate::types::InputTypes::function", "crate::types::Group::new", "crate::types::InputTypes::shifted_section", "crate::types::Types::intern", "crate::types::Types::intern_input", "crate::types::TypeGroups::flat_order", "crate::types::TypeGroups::retain_in_order", "crate::types::FlatOrder::register", "crate::types::FlatOrder::complete", "crate::table_type::TableType::write"]
+include = ["bald_wasm_value_types::_", "bald_wasm_rec_types::_", "bald_wasm_binary::_", "bald_binary_write::_", "bald_binary_read::_"]
+uses = ["binary-write", "binary-read", "wasm-value-types", "wasm-binary"]
 cases = "WasmTypeCases"
-modules = { WasmTypeKeys = ["key_inj"], WasmTypeGroups = ["value_put", "encode_group_put"], WasmTypeMerge = ["names_shifted", "group_new_holds", "write_key_put", "intern_stands", "intern_input_merges"], WasmTypeWriters = ["table_type_put", "shifted_section_put", "flat_order_ordered", "register_ordered", "complete_ordered", "retain_in_order_moves"], WasmTypesExample = ["shifted", "merged", "reordered", "table_written"] }
+modules = { WasmParseNumber = [], WasmParseReader = [], WasmParseMeets = [], WasmParseSteps = [], WasmParseValue = [], WasmTypeKeys = ["key_inj"], WasmTypeGroups = ["value_put", "encode_group_put"], WasmTypeMerge = ["names_shifted", "group_new_holds", "write_key_put", "intern_stands", "intern_input_merges"], WasmTypeWriters = ["table_type_put", "shifted_section_put", "flat_order_ordered", "register_ordered", "complete_ordered", "retain_in_order_moves"], WasmTypesExample = ["shifted", "merged", "reordered", "table_written"], WasmTypeRead = ["subtype_reads", "group_reads", "types_read", "function_reads"], WasmRun = [], RunForward = [], WasmTypeReadExample = ["second"] }
+
+[wasm-types.models]
+"I64.Insts.CoreConvertFromU8.from" = "fun x => ok (IScalar.mk (x.bv.setWidth 64))"
+"U8.Insts.CoreFmtLowerHex.fmt" = "fail"
+"anyhow.context.ext.StdError.Blanket.ext_context" = "fun _ _ => ok ()"
+"core.result.Result.Insts.AnyhowContext.context" = "fun r _ => ok (match r with | core.result.Result.Ok x => core.result.Result.Ok x | core.result.Result.Err _ => core.result.Result.Err ())"
+# The Lean linker refuses types that name a supertype, so the check of these never runs.
+"bald_wasm_type_check.check" = "fail"
+"hashbrown_1.map.HashMapKVRandomStateGlobal.new" = "ok []"
+"hashbrown_1.map.OccupiedEntry" = "Unit"
+"hashbrown_1.map.VacantEntry" = "Unit"
+"hashbrown_1.map.HashMap.entry" = "fail"
+"hashbrown_1.map.Entry.or_insert" = "fail"
 
 [wasm-index-sections]
 roots = ["crate::types", "crate::imports", "crate::indices", "crate::tables", "crate::memory", "crate::tags", "crate::initializer", "crate::global_value", "crate::global", "crate::exports", "crate::globals", "crate::table_functions", "crate::declared_functions", "crate::dylink::sizes", "crate::dylink::names", "crate::dylink::exports", "crate::dylink::imports"]
@@ -147,7 +201,7 @@ include = ["bald_wasm_binary::binary::Custom", "bald_wasm_binary::binary::_::nam
 labels = true
 arbitrary = true
 cases = "WasmCustomCases"
-modules = { Straight = [], WasmCustomNames = [], WasmCustomParts = ["place_exact", "join_exact", "parts_exact"], WasmCustomGather = ["places_exact", "gather_exact", "customs_exact"] }
+modules = { Straight = [], WasmCustomNames = [], WasmCustomParts = ["place_exact", "join_exact", "parts_exact"], WasmCustomGather = ["places_exact", "gather_exact", "customs_exact"], WasmCustomCases = [], WasmCustomExample = ["joined"] }
 
 [wasm-customs.models]
 "alloc.vec.Vec.Insts.CoreBorrowBorrowSlice.borrow" = "fun v => ok v.deref"
@@ -202,19 +256,29 @@ include = ["bald_wasm_load_order_types::_", "bald_wasm_load_symbols::_"]
 arbitrary = true
 cases = "WasmReplayCases"
 models = { "core.slice.Slice.last" = "fun s => ok s.val.getLast?" }
-modules = { Straight = [], PartialLoop = [], WasmReplay = ["order_exact"], WasmReplayMeaning = ["order_right", "order_layout"], WasmWins = ["wins", "definitions_right"] }
+modules = { Straight = [], PartialLoop = [], WasmReplay = ["order_exact"], WasmReplayMeaning = ["order_right", "order_layout"], WasmWins = ["wins", "definitions_right"], WasmSmallFiles = [], ParseRun = [], WasmReplayExample = ["ordered"] }
 
 # The numbers that go into the fields of code and data, and the loop that stores them.
 [wasm-patch]
-roots = ["crate::_::value", "crate::_::image_fields", "crate::_::mentions", "crate::_::custom_fields", "crate::_::patch", "crate::_::patch_data", "crate::_::in_place", "crate::_::write", "crate::_::size", "crate::_::code", "crate::Patcher::stores"]
+roots = ["crate::_::value", "crate::_::image_fields", "crate::_::mentions", "crate::_::custom_fields", "crate::_::patch", "crate::_::patch_data", "crate::_::in_place", "crate::_::write", "crate::_::size", "crate::_::code", "crate::Patcher::stores", "crate::_::global_addresses", "crate::_::thread_addresses"]
 include = ["bald_wasm_object::_", "bald_ragged_table::_", "bald_wasm_values::_", "bald_wasm_reloc_field::_", "bald_wasm_options::_", "bald_wasm_output_kind::_", "bald_wasm_shared::shared::Address"]
 uses = ["binary-write", "wasm-binary", "wasm-reloc-field", "wasm-compress"]
 labels = true
 arbitrary = true
 opaque = ["crate::_::offset", "crate::_::outside_tls", "crate::undefined_tls", "crate::import_by_address", "crate::_::body", "crate::_::section_offset", "crate::_::emitted_value", "crate::_::named_global", "crate::_::debug_fields"]
 cases = "WasmPatchCases"
-models = { "core.option.Option.unwrap_or_else" = "fun o f => match o with | some x => ok x | none => opsfunctionFnOnceFTupleTInst.call_once f ()", "hashbrown_1.set.HashSet" = "List T", "hashbrown_1.set.HashSet.contains" = "fun s q => s.foldr (fun k rest => do let same ← equivalentEquivalentInst.equivalent q k; if same then ok true else rest) (ok false)" }
-modules = { Straight = [], StubBytes = [], LeFields = [], WasmPatchView = [], WasmPatchSteps = ["slot_ok", "reachable_ok", "address_ok"], WasmPatchValue = ["value_ok"], WasmPatchLoop = ["fields_ok"], WasmPatchContents = ["body_ok", "data_ok"], WasmCustomNames = [], WasmPatchMention = ["slot_any", "located_ok", "mentioned_ok", "mention_ok", "mentions_ok", "tombstone_ok", "patch_ok"], PartialLoop = [], EachMut = [], WasmPatchStores = ["target_ok", "stores_ok", "listed_ok", "others_ok", "apart_ok"], ParLaws = [], WasmRun = [], RunForward = [], WasmPatchCases = [], WasmPatchFiles = [], WasmPatchExample = ["written"], WasmStoresExample = ["listed"], WasmMentionExample = ["patched"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], WasmPatchView = [], WasmPatchSteps = ["slot_ok", "reachable_ok", "address_ok"], WasmPatchValue = ["value_ok"], WasmPatchLoop = ["fields_ok"], WasmPatchContents = ["body_ok", "data_ok"], WasmCustomNames = [], WasmPatchMention = ["slot_any", "located_ok", "mentioned_ok", "mention_ok", "mentions_ok", "tombstone_ok", "patch_ok"], PartialLoop = [], EachMut = [], WasmPatchStores = ["target_ok", "stores_ok", "listed_ok", "others_ok", "apart_ok"], ParLaws = [], WasmRun = [], RunForward = [], WasmPatchCases = [], WasmPatchFiles = [], WasmPatchExample = ["written"], ParseRun = [], CollectOnce = [], CollectKept = [], WasmPatchAddresses = ["late_ok", "sets_ok", "places_ok", "lists_ok", "settles"], WasmAddressesExample = ["lists"], WasmStoresExample = ["listed"], WasmMentionExample = ["patched"], LinkBytes = [], WasmValueOf = [], PlainObject = [], WasmPatchSaid = ["files_said"], WasmPatchSmall = ["files"] }
+
+[wasm-patch.models]
+"core.option.Option.unwrap_or_else" = "fun o f => match o with | some x => ok x | none => opsfunctionFnOnceFTupleTInst.call_once f ()"
+"hashbrown_1.set.HashSet" = "List T"
+"hashbrown_1.set.HashSet.contains" = "fun s q => s.foldr (fun k rest => do let same ← equivalentEquivalentInst.equivalent q k; if same then ok true else rest) (ok false)"
+"alloc.collections.btree.map.Iter" = "List (K × V)"
+"alloc.collections.btree.map.BTreeMap.iter" = "fun m => ok m.entries"
+"SharedABTreeMap.Insts.CoreIterTraitsCollectIntoIteratorPairSharedAKSharedAVIter.into_iter" = "fun m => ok m.entries"
+"alloc.collections.btree.map.Iter.Insts.CoreIterTraitsIteratorIteratorPairSharedAKSharedAV.next" = "fun l => ok (l.head?, l.tail)"
+"alloc.collections.btree.map.Iter.Insts.CoreIterTraitsIteratorIteratorPairSharedAKSharedAV.size_hint" = "fun l => if h : l.length < 2^UScalarTy.Usize.numBits then ok (Usize.ofNatCore l.length h, some (Usize.ofNatCore l.length h)) else fail .panic"
+"core.iter.adapters.filter.Filter.Insts.CoreIterTraitsIteratorIterator.size_hint" = "fun s => do let (_, most) ← traitsiteratorIteratorInst.size_hint s.inner; ok (0#usize, most)"
 
 # The names that options ask to export lead to roots.
 [wasm-gc-roots]
@@ -223,45 +287,9 @@ include = ["bald_wasm_object::object::Object", "bald_wasm_object::object::Chunk"
 arbitrary = true
 cases = "WasmNamesCases"
 models = { "core.num.U8.is_ascii_alphanumeric" = "fun b => ok (decide (48 ≤ b.val ∧ b.val ≤ 57 ∨ 65 ≤ b.val ∧ b.val ≤ 90 ∨ 97 ≤ b.val ∧ b.val ≤ 122))" }
-modules = { Straight = [], PartialLoop = [], ParseRun = [], WasmNamesCases = [], WasmNames = ["names_exact", "names_granted"], WasmRun = [], RunForward = [], WasmNamesExample = ["right"], WasmMade = ["identifier_exact", "bounded_exact", "called_right", "defines_exact", "bounds_right", "fixed_made", "heap_named", "section_named"] }
+modules = { Straight = [], PartialLoop = [], ParseRun = [], WasmNamesCases = [], WasmNames = ["names_exact", "names_granted"], WasmRun = [], RunForward = [], WasmNamesExample = ["right"], WasmMade = ["identifier_exact", "bounded_exact", "called_right", "defines_exact", "bounds_right", "fixed_made", "heap_named"], WasmMadeExample = ["section_named"] }
 
 # Object files. `WasmLinkParse` says in plain terms what each part reads.
-[wasm-parse]
-roots = ["crate::parse::linking_section", "bald_wasm_object_sections::frames", "bald_wasm_object_sections::module", "bald_wasm_input_relocs::input_relocs::read_relocations", "{impl bald_wasm_object::object::relocations::Representation for bald_wasm_object::object::relocations::Narrow}::encode", "{impl bald_wasm_object::object::relocations::Representation for bald_wasm_object::object::relocations::Wide}::encode", "bald_wasm_object::object::relocations::Compact::decode"]
-include = ["bald_wasm_object::_", "bald_wasm_object_sections::_", "bald_wasm_binary::_", "bald_binary_read::_", "bald_wasm_input_relocs::_", "bald_wasm_reloc_field::_", "bald_wasm_types::table_type::_", "bald_wasm_value_types::_", "bald_wasm_const_expr::_"]
-uses = ["binary-read", "wasm-value-types"]
-opaque = ["bald_wasm_input_relocs::input_relocs::settle"]
-functions = ["bald_wasm_types.types.InputTypes.len"]
-cases = "WasmParseCases"
-modules = { WasmParseNumber = ["unsigned_reference", "signed_reference"], WasmParseReader = ["name_ref_reads"], WasmParseSigned = ["i32_reads", "i64_reads"], WasmParseSymbols = ["table_reads", "symbols_held"], WasmParseRecord = ["reloc_reads"], WasmParsePlace = ["or_find_found", "padded_ok"], WasmParseFields = ["field_added", "runs_extended"], WasmParseLoop = ["section_reads"], WasmParseRelocs = ["narrow_encodes", "wide_encodes", "relocs_held", "relocs_meet"], WasmParseMeets = [], WasmParseLists = ["functions_read", "tags_read", "constructors_read"], WasmParseValue = ["value_reads"], WasmParseTypes = ["memory_meets", "table_meets"], WasmParseExpression = ["offset_meets"], WasmParseSections = ["bodies_read", "segments_read", "infos_read"], WasmParseFrames = ["frames_read", "known_first", "tables_read", "memory_read"], WasmParseConstant = ["globals_read"], WasmParseGroups = ["comdats_read"], WasmParseImports = ["imports_read"], WasmParseModule = ["sections_read"], WasmParseObject = ["object_symbols", "laid_fresh", "two_laid"], WasmParseLinking = ["linking_held"], WasmParseTargets = ["list_meet"], WasmParseCustoms = ["customs_placed"], WasmParseDecoded = ["decoded_all"], WasmParseReplay = ["relocations_read"], WasmParseRelocated = ["object_relocations"] }
-
-[wasm-parse.models]
-"core.slice.raw.from_mut" = "fun x => ok (.from [x] (by simp; scalar_tac), fun s => s.val.headD x)"
-# The Lean linker refuses the lists that need this.
-"bald_wasm_input_relocs.input_relocs.settle" = "fail"
-"anyhow.error.Error.msg" = "fun _ => ok ()"
-"core.str.converts.from_utf8" = "fun s => ok (if (Str.utf8 s).validateUTF8 then .Ok s else .Err ())"
-"core.str.error.Utf8Error" = "Unit"
-"core.str.error.Utf8Error.Insts.CoreFmtDebug.fmt" = "fail"
-"alloc.string.String.Insts.CoreFmtDebug.fmt" = "fail"
-"core.str.error.Utf8Error.Insts.CoreFmtDisplay.fmt" = "fail"
-"core.result.Result.Insts.AnyhowContext.context" = "fun r _ => ok (match r with | core.result.Result.Ok x => core.result.Result.Ok x | core.result.Result.Err _ => core.result.Result.Err ())"
-"anyhow.context.ext.StdError.Blanket.ext_context" = "fun _ _ => ok ()"
-"I64.Insts.CoreConvertFromU8.from" = "fun x => ok (IScalar.mk (x.bv.setWidth 64))"
-"I32.Insts.CoreConvertFromU8.from" = "fun x => ok (IScalar.mk (x.bv.setWidth 32))"
-"alloc.vec.Vec.reserve" = "fun v _ => ok v"
-"core.option.Option.Insts.AnyhowContextTNever.with_context" = "fun o _ => ok (match o with | some v => .Ok v | none => .Err ())"
-"P.Insts.CoreOpsFunctionFnOnceTupleU32U64.call_once" = "fun f x => f x"
-"core.result.Result.Insts.AnyhowContext.with_context" = "fun r _ => ok (match r with | core.result.Result.Ok x => core.result.Result.Ok x | core.result.Result.Err _ => core.result.Result.Err ())"
-"anyhow.Error.Insts.AnyhowContextExtStdError.ext_context" = "fun _ _ => ok ()"
-"U8.Insts.CoreFmtLowerHex.fmt" = "fail"
-"bald_par.Once" = "Option T"
-"bald_ragged_table.RaggedTable" = "Unit"
-"hashbrown_1.set.HashSet" = "List T"
-"foldhash.fast.RandomState" = "Unit"
-"bald_wasm_const_expr.BoundExpression" = "Unit"
-"bald_wasm_types.types.InputTypes" = "Unit"
-"core.num.error.TryFromIntError.Insts.CoreFmtDisplay.fmt" = "fail"
 
 # Everything that the roots of a module lead to stays.
 [wasm-gc-walk]
@@ -271,7 +299,7 @@ include = ["bald_wasm_reachability::worker::_", "bald_wasm_object::_", "bald_rag
 labels = true
 arbitrary = true
 cases = "WasmReachCases"
-modules = { Straight = [], PartialLoop = [], WasmReachEdges = ["relocs_exact"], WasmReachMarks = ["insert_exact", "set_exact"], WasmReachStep = ["expand_exact"], WasmReachDrain = ["drain_exact"], WasmReachRoots = ["discarded_ok", "root_file_exact"], WasmReachWalk = ["reach_exact"], WasmReachFiles = ["files_exact"], WasmReachFlags = ["root_exact", "symbols_exact"], WasmReachMembers = ["contains_held", "walk_exact", "members_exact"], WasmReachBegin = ["begin_exact"], WasmShareWorker = ["work_exact"], WasmShareJoin = ["jobs_exact", "job_exact", "seed_exact"], WasmReachRecords = ["reached_exact"], WasmReachFlagged = ["flagged_exact", "asked_exact", "runs_exact"], WasmReachRuns = ["runs_ok", "runs_counted"], WasmReachCases = [], LinkBytes = [], WasmValueOf = [], PlainObject = [], WasmReachSaid = ["reads_said"], WasmReachSmall = ["call_read"], ParLaws = [], WasmRun = [], RunForward = [], RunMore = [], WasmReachLink = ["walked_link"], WasmShareWitness = ["board_contract"], WasmShareLink = ["jobs_link"], WasmRunsExample = ["counted"] }
+modules = { Straight = [], PartialLoop = [], WasmReachEdges = ["relocs_exact"], WasmReachMarks = ["insert_exact", "set_exact"], WasmReachStep = ["expand_exact"], WasmReachDrain = ["drain_exact"], WasmReachRoots = ["discarded_ok", "root_file_exact"], WasmReachWalk = ["reach_exact"], WasmReachFiles = ["files_exact"], WasmReachFlags = ["root_exact", "symbols_exact"], WasmReachMembers = ["contains_held", "walk_exact", "members_exact"], WasmReachBegin = ["begin_exact"], WasmShareWorker = ["work_exact"], WasmShareJoin = ["jobs_exact", "job_exact", "seed_exact"], WasmReachRecords = ["reached_exact"], WasmReachFlagged = ["flagged_exact", "asked_exact", "runs_exact"], WasmReachRuns = ["runs_ok", "runs_counted"], WasmReachCases = [], LinkBytes = [], WasmValueOf = [], PlainObject = [], WasmReachSaid = ["reads_said", "numbered_said", "mirrors_said"], WasmReachSmall = ["call_read", "numbered", "main_mirrored"], ParLaws = [], WasmRun = [], RunForward = [], RunMore = [], WasmReachLink = ["walked_link"], WasmShareWitness = ["board_contract"], WasmShareLink = ["jobs_link"], WasmRunsExample = ["counted"] }
 
 [wasm-gc-walk.models]
 "alloc.vec.Vec.split_off" = "fun v i => if i.val ≤ v.val.length then ok (.from (v.val.drop i.val) (Nat.le_trans (by simp) v.property), .from (v.val.take i.val) (Nat.le_trans (by simp) v.property)) else fail .panic"
@@ -281,14 +309,25 @@ modules = { Straight = [], PartialLoop = [], WasmReachEdges = ["relocs_exact"], 
 # What comes before the globals of a module.
 [wasm-image-prefix]
 roots = ["crate::emit"]
-opaque = ["crate::dylink::weak_imports", "crate::dylink::tls_exports", "crate::dylink::alignment"]
-include = ["bald_wasm_index_sections::_", "bald_wasm_value_types::_", "bald_wasm_types::_", "bald_wasm_binary::_", "bald_binary_write::_", "bald_wasm_memory_policy::_", "bald_wasm_memory_types::_", "bald_wasm_tables::_", "bald_wasm_output_kind::_"]
+opaque = ["crate::dylink::weak_imports", "crate::dylink::tls_exports"]
+include = ["bald_wasm_index_sections::_", "bald_wasm_value_types::_", "bald_wasm_types::_", "bald_wasm_binary::_", "bald_binary_write::_", "bald_wasm_memory_policy::_", "bald_wasm_memory_types::_", "bald_wasm_tables::_", "bald_wasm_output_kind::_", "bald_wasm_object::object::_::common", "bald_wasm_object::object::_::alignment", "bald_wasm_object::object::ChunkMeta"]
 uses = ["binary-write", "wasm-value-types", "wasm-binary", "wasm-types", "wasm-index-sections"]
 labels = true
 arbitrary = true
+parallel = true
 cases = "WasmPrefixCases"
-modules = { Straight = [], ParseRun = [], WasmFramed = [], WasmPrefix = ["write_types_exact", "write_tables_exact", "write_memory_exact"], WasmPrefixImports = ["picked_append", "write_exact"], WasmPrefixFunctions = ["write_functions_exact", "write_tags_exact"], WasmPrefixLoader = ["describe_exact"], WasmPrefixSteps = ["loader_laid", "emit_laid", "first_early"], WasmImportSpaces = ["spaces", "function_outside", "tag_outside", "global_outside", "table_outside", "table_defined", "table_size", "tag_defined", "global_defined"], WasmImportSpacesExample = ["function", "tag", "global", "table_", "defined", "sizes", "sections"], WasmPrefixExample = ["laid"] }
+modules = { Straight = [], ParseRun = [], WasmFramed = [], WasmPrefix = ["write_types_exact", "write_tables_exact", "write_memory_exact"], WasmPrefixImports = ["picked_append", "write_exact"], WasmPrefixFunctions = ["write_functions_exact", "write_tags_exact"], WasmPrefixLoader = ["describe_exact"], WasmPrefixSteps = ["loader_laid", "emit_laid", "first_early"], PartialLoop = [], IteratorIndex = [], PartialPicks = [], IterEnds = [], WasmLoaderAlign = ["alignment_enough"], WasmRun = [], RunForward = [], WasmImportSpaces = ["spaces", "function_outside", "tag_outside", "global_outside", "table_outside", "table_defined", "table_size", "tag_defined", "global_defined"], WasmImportSpacesExample = ["function", "tag", "global", "table_", "defined", "sizes", "sections"], WasmPrefixExample = ["laid", "enough"], WasmPrefixTold = ["movable_ok", "memory_imported", "loader_told"], WasmPrefixToldExample = ["movable", "memory", "heard"] }
 [wasm-image-prefix.models]
+"core.iter.traits.iterator.Iterator.max.default" = """
+fun it => core.iter.traits.iterator.Iterator.fold.default IteratorInst
+    ({ FnOnceInst := { call_once := fun _ p => step p.1 p.2 }, call_mut := fun s p => do let a ← step p.1 p.2; ok (a, s) } :
+      core.ops.function.FnMut Unit (Option Clause0_Item × Clause0_Item) (Option Clause0_Item)) it none ()
+where
+  step (best : Option Clause0_Item) (x : Clause0_Item) : Result (Option Clause0_Item) := match best with
+  | none => ok (some x)
+  | some b => do
+    let o ← cmpOrdInst.cmp b x
+    ok (some (if o = .gt then b else x))"""
 "core.result.Result.Insts.AnyhowContext.context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())"
 "core.iter.traits.iterator.Iterator.count.default" = "fun i => do let l ← alloc.vec.FromIteratorVec.iterToList IteratorInst i []; if h : l.length < 2^UScalarTy.Usize.numBits then ok (Usize.ofNatCore l.length h) else fail .panic"
 # `String::as_str` as a function.
@@ -611,7 +650,7 @@ include = ["bald_wasm_object::object::_::alignment", "bald_wasm_object::object::
 labels = true
 arbitrary = true
 cases = "WasmPlaceCases"
-modules = { Straight = [], PartialLoop = [], WasmMask = [], WasmArithmetic = [], WasmPlaceSteps = ["align_ok", "sequence_ok"], WasmPlacing = ["ordered", "pools", "fresh", "at_"], WasmPlaceRun = ["run_ok"], WasmPlacePool = ["place_ok", "pooled_ok"], WasmPlaceThreads = ["most_ok"], WasmPlaceAll = ["segments_ok"], WasmPlaceWalk = ["Run.walk", "Runs.run"], WasmPlaceBlock = ["Threads.spot", "block_ok"], WasmPlaceLaid = ["laid"], WasmNumbers = ["Placed.only", "distinct", "numbers"], WasmSegmentNumbers = ["segments_given", "segments_marked"], WasmEdges = ["flag_ok", "stack_ok", "heap_ok"], WasmStackRoom = ["stack_room"], WasmStackExample = ["fits"], WasmPlaceCases = [], WasmPlaceExample = ["second", "numbered"], WasmNumbersExample = ["stage", "rest", "asked"], WasmBlockExample = ["walked", "block"] }
+modules = { Straight = [], PartialLoop = [], WasmMask = [], WasmArithmetic = [], WasmPlaceSteps = ["align_ok", "sequence_ok"], WasmPlacing = ["ordered", "pools", "fresh", "at_"], WasmPlaceRun = ["run_ok"], WasmPlacePool = ["place_ok", "pooled_ok"], WasmPlaceThreads = ["most_ok"], WasmPlaceAll = ["segments_ok"], WasmPlaceWalk = ["Run.walk", "Runs.run"], WasmPlaceBlock = ["Threads.spot", "block_ok"], WasmPlaceLaid = ["laid"], WasmNumbers = ["Placed.only", "distinct", "numbers", "roomy"], WasmSegmentNumbers = ["segments_given", "segments_marked"], WasmEdges = ["flag_ok", "stack_ok", "heap_ok"], WasmStackRoom = ["stack_room"], WasmStackExample = ["fits"], WasmPlaceCases = [], WasmPlaceExample = ["second", "numbered"], WasmNumbersExample = ["stage", "rest", "room", "asked"], WasmBlockExample = ["walked", "block"] }
 [wasm-memory-layout.models]
 "core.iter.traits.iterator.Iterator.max.default" = """
 fun it => core.iter.traits.iterator.Iterator.fold.default IteratorInst
@@ -688,7 +727,7 @@ include = ["bald_wasm_symbol_ranks::Insertion", "bald_wasm_object::object::_", "
 opaque = ["crate::offers::number_bitcode"]
 arbitrary = true
 cases = "WasmWinnerCases"
-modules = { Straight = [], PartialLoop = [], ParseRun = [], WasmWinner = ["ordinary_exact", "record_exact", "keep_exact", "winner_right"], WasmGroups = ["groups_right", "grouped_right", "regroups_right"], WasmPermute = ["permute_exact", "positions_exact"], WasmActive = ["activate_exact"], WasmAdmitted = ["start", "admit_exact"], WasmReorder = ["follows"], WasmRows = ["rows_exact"], WasmFirsts = ["firsts_right"], WasmChosen = ["discarded_is", "grouped_is", "resolve_exact", "rows_right", "shows_right", "arranged", "chosen_right", "nobody_right", "active_right"], WasmNamed = ["input_exact", "intern_exact", "get_exact", "fresh"], WasmMeet = ["fair", "met_exact"], WasmOffers = ["number_exact", "cut_exact", "offers_exact"], WasmRounds = ["Recorded.next", "decided", "offered_right", "good"], WasmSteps = ["Kept.select", "Kept.record", "Kept.load", "rounds_right", "started", "Kept.settled", "Kept.named", "Kept.replays"], WasmArrange = ["rows_kept", "sorted_exact", "rebind_exact", "arrange_right", "insert_exact", "Arranged.apart"], WasmSelected = ["table_right", "selected_right"], WasmModel = ["sets", "lookup"], WasmSmallLink = ["linked", "driven", "first_groups", "ready", "followed", "noted", "noted_first", "moved"], WasmSmallOrder = ["ordered"], LinkBytes = [], WasmValueOf = [], PlainObject = [], WasmChosenSaid = ["held_said", "stands_said", "read_said"], WasmSmallSaid = ["inline_stands", "main_held"] }
+modules = { Straight = [], PartialLoop = [], ParseRun = [], WasmRun = [], RunForward = [], WasmWinner = ["ordinary_exact", "record_exact", "keep_exact", "winner_right"], WasmGroups = ["groups_right", "grouped_right", "regroups_right"], WasmPermute = ["permute_exact", "positions_exact"], WasmActive = ["activate_exact"], WasmAdmitted = ["start", "admit_exact"], WasmReorder = ["follows"], WasmRows = ["rows_exact"], WasmFirsts = ["firsts_right"], WasmChosen = ["discarded_is", "grouped_is", "resolve_exact", "rows_right", "shows_right", "arranged", "chosen_right", "nobody_right", "active_right"], WasmNamed = ["input_exact", "intern_exact", "get_exact", "fresh"], WasmMeet = ["fair", "met_exact"], WasmOffers = ["number_exact", "cut_exact", "offers_exact"], WasmRounds = ["Recorded.next", "decided", "offered_right", "good"], WasmSteps = ["Kept.select", "Kept.record", "Kept.load", "rounds_right", "started", "Kept.settled", "Kept.named", "Kept.replays"], WasmArrange = ["rows_kept", "sorted_exact", "rebind_exact", "arrange_right", "insert_exact", "Arranged.apart"], WasmSelected = ["table_right", "selected_right"], WasmModel = ["sets", "lookup"], WasmSmallLink = ["driven", "first_groups", "followed", "noted", "noted_first", "moved"], WasmSmallOrder = ["ordered"], WasmLinks = [], WasmResolved = ["resolved"], WasmTabled = ["links_so"], WasmSmallResolved = ["resolves", "linked_so", "same_link"], LinkBytes = [], WasmValueOf = [], PlainObject = [], WasmChosenSaid = ["held_said", "stands_said", "read_said"], WasmSmallSaid = ["inline_stands", "main_held"], WasmSmallRuns = ["small_linked", "small_ready"] }
 
 # A table is the list of its entries with the hashes that they were given,
 # latest first. An entry is only found by its own hash.
@@ -745,7 +784,7 @@ parallel = true
 opaque = ["bald_wasm_segments::segments::Names"]
 models = { "alloc.vec.Vec.as_slice" = "fun v => ok v.deref", "alloc.borrow.Cow.to_mut" = "fun c => do let o ← (match c with | .Borrowed b => ToOwnedInst.to_owned b | .Owned o => ok o); ok (o, .Owned)", "alloc.vec.Vec.Insts.CoreBorrowBorrowSlice.borrow" = "fun v => ok v.deref", "Slice.Insts.AllocBorrowToOwnedVec.to_owned" = "alloc.slice.Slice.to_vec corecloneCloneInst", "alloc.borrow.CowASliceVec.Insts.CoreConvertFromVec.from" = "fun v => ok (.Owned v)", "core.result.Result.Insts.AnyhowContext.context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())", "alloc.slice.Slice.sort_by_key" = "fun s f => bald_par.sort.stable (fun a b => do let (x, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f a; let (y, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f b; corecmpOrdInst.cmp x y) s" }
 cases = "WasmSegmentCases"
-modules = { Straight = [], WasmRun = [], WasmChunks = [], WasmSegmentJoin = ["finish_ok"], WasmSegmentGather = ["join_ok"], WasmDataPlaced = ["static_memory", "movable_memory", "moved_read"], WasmStringPlaced = ["holds_row"], WasmDataStage = ["data_stage"], WasmDataLands = ["static_lands", "movable_lands"], WasmDataWritten = ["static_covers", "shared_covers", "written_ok"], PartialLoop = [], EachMut = [], WasmSegmentNumber = ["number_ok"], RunForward = [], WasmSegmentCases = [], WasmDataExample = ["placed", "library_memory", "library_read", "lands", "library_lands"], WasmSegmentPieces = ["laid_ok", "filled_ok"], WasmPiecesExample = ["laid", "filled", "covered", "written", "fixed"] }
+modules = { Straight = [], WasmRun = [], WasmChunks = [], WasmSegmentJoin = ["finish_ok"], WasmSegmentGather = ["join_ok"], WasmDataPlaced = ["static_memory", "movable_memory", "moved_read"], WasmStringPlaced = ["holds_row"], WasmDataStage = ["data_stage"], WasmDataFound = ["found_ok"], WasmDataLands = ["static_lands", "movable_lands"], WasmDataWritten = ["static_covers", "shared_covers", "written_ok"], PartialLoop = [], EachMut = [], WasmSegmentNumber = ["number_ok"], RunForward = [], WasmSegmentCases = [], WasmDataExample = ["placed", "library_memory", "library_read", "lands", "library_lands"], WasmSegmentPieces = ["laid_ok", "filled_ok"], WasmPiecesExample = ["laid", "filled", "covered", "written", "fixed"] }
 
 # A table of strings in which one that ends another shares its bytes. `bald_wasm_strings::merge` puts data and debug strings there.
 [string-tail]

@@ -527,6 +527,7 @@ private theorem said {h : Headings} {f : Filed} {a a' : Said} {j k : Job} {arg :
   have stack : resize (h.under a).stack f.stack = j.stack := s.stack
   have same := (own.symm.trans stack).trans (show j.stack = (if j.filed.1 then j.stack.1 else j.stack.1,if j.filed.2 then j.stack.2 else j.stack.2) by simp)
   unfold directive at run
+  obtain ⟨_,_,run⟩ := bind_ok.mp run
   unfold Said.word at word
   cases is : splitOption arg with
   | mk name value =>

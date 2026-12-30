@@ -318,21 +318,6 @@ def segment_link : Link := {(default : Link) with files := #[{(default : WasmLin
 /-- The program may name the start of its heap. -/
 theorem heap_named : segment_link.makes .data "__heap_base" = true := fixed_made (by decide +kernel) (by decide +kernel)
 
-/-- And the bounds of its section, whatever else its object has. -/
-theorem section_named {o : bald_wasm_object.object.Object} {c : bald_wasm_object.object.Chunk} {out}
-    (run : made.bounded (.from [{o with data_names := .from [toStr "x"] (by simp; scalar_tac), data := .from [c] (by simp; scalar_tac)}] (by simp; scalar_tac))
-      (.from [true] (by simp; scalar_tac)) = Aeneas.Std.Result.ok out)
-    {z : Str} (m : z ∈ out.val) : ∃ x : String, z.val.map (·.val) = x.toByteArray.toList.map UInt8.toNat ∧
-      segment_link.makes .data ("__start_" ++ x) = true ∧ segment_link.makes .data ("__stop_" ++ x) = true := by
-  refine bounds_right run (fun p i o' c' z hp _ hn _ _ => ⟨"x",?_,by simp [Link.section_,segment_link,Link.keeps,show (default : WasmLink.ObjectFile).comdats = [] from rfl]⟩) m
-  match p with
-  | 0 =>
-    simp at hp
-    subst hp
-    match i with
-    | 0 => simp at hn; subst hn; decide +kernel
-    | _+1 => simp at hn
-  | _+1 => simp at hp
 end
 
 #print axioms identifier_exact
@@ -342,5 +327,4 @@ end
 #print axioms bounds_right
 #print axioms fixed_made
 #print axioms heap_named
-#print axioms section_named
 end WasmMade

@@ -124,6 +124,10 @@ fn apply_impl<const BATCH: bool>(
     // O(sources * contributions), even for contributions that never move.
     if BATCH && prepared.merged.iter().any(Option::is_some) {
         let merged = &prepared.merged;
+        let moves: Vec<_> = merged.iter().map(|merged| merged.map(|merged| (merged.target, merged.offset))).collect();
+        let moved: Vec<_> = (0..moves.len())
+            .map(|id| bald_pe_placements::destination(&moves, OutputSectionId::from_usize_unchecked(id)))
+            .collect();
         let sources: Vec<_> =
             merged.iter().enumerate().filter(|(_, merged)| merged.is_some()).map(|(id, _)| id).collect();
         let holders = holders.of(par, &prepared.placements);
@@ -131,17 +135,7 @@ fn apply_impl<const BATCH: bool>(
             if !sources.iter().any(|&source| *holds & Holders::bit(source) != 0) {
                 return Ok(());
             }
-            let mut overflows = false;
-            placements.for_each_kept(|_, placement| {
-                while let Some(merged) = merged[placement.out.index()] {
-                    let (offset, overflow) = placement.off.overflowing_add(merged.offset);
-                    overflows |= overflow;
-                    placement.off = offset;
-                    placement.out = merged.target;
-                }
-            });
-            ensure!(!overflows, "merged PE contribution overflows");
-            Ok(())
+            placements.send(&moved).context("merged PE contribution overflows")
         })?;
     }
     prepared.order = bald_pe_write_prepare::synthetics::output_order_with_text(
@@ -304,14 +298,7 @@ fn repack_native(
     }
     par.iter_mut(&mut prepared.placements).zip(holders).filter(|(_, bits)| holds(**bits)).for_each(|(places, bits)| {
         *bits |= Holders::bit(destination.index());
-        places.for_each_kept(|_, place| {
-            if place.out == source
-                && let Some(&offset) = offsets.get(&place.off)
-            {
-                place.out = destination;
-                place.off = offset;
-            }
-        });
+        places.relocate(source, destination, |old| offsets.get(&old).copied());
     });
     if symbols.common_out == Some(source) {
         for offset in symbols.common_place.values_mut() {

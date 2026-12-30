@@ -73,8 +73,8 @@ theorem chunk_returns (c : ChunkNames) (h : Header) (own : Option Std.Usize) (go
     · obtain ⟨x,at_,_⟩ := map_at old
       have lt := (List.getElem?_eq_some_iff.mp at_).1
       refine ⟨c.stats,x,ite_eq_right (fun e => by have := congrArg UScalar.val e; simp at this; omega),at_,?_,?_⟩
-      · exact total_mem (k := keyOf x) (a := x.align.val) (by rw [List.getElem?_map,at_]; rfl)
-      · exact total_mem (k := keyOf x) (a := x.align.val) (by rw [List.getElem?_map,at_]; rfl)
+      · exact total_mem (k := keyOf x) (a := traitOf x) (by rw [List.getElem?_map,at_]; rfl)
+      · exact total_mem (k := keyOf x) (a := traitOf x) (by rw [List.getElem?_map,at_]; rfl)
     · rw [List.length_map] at new
       obtain ⟨v,push⟩ := push_returns (v := c.stats) (x := ({ «name» := h.name, «meta» := h.meta, align := 1#u64, frags := 0#usize, bytes := 0#u64, alloc := false } : NameStats)) few
       exact ⟨v,{ «name» := h.name, «meta» := h.meta, align := 1#u64, frags := 0#usize, bytes := 0#u64, alloc := false },(ite_eq_left (UScalar.eq_of_val_eq (by simp [new]))).trans push,by rw [pushed _ push,new]; simp,Nat.zero_le _,Nat.zero_le _⟩
@@ -189,10 +189,10 @@ theorem add_chunk_returns (g : NameGroups) (stats : alloc.vec.Vec NameStats) {ro
   refine Ends.take (x := stats) rfl (Ends.step (mid := fun _ => True) ?_ fun _ _ => Ends.ret trivial)
   unfold NameGroups.add_chunk_loop
   refine Ends.loops (fun x => ∃ before rows', NumbersState g rows stats.val x before rows') (fun x => x.2.2.val.length) ?_
-    ⟨[],rows,by simp,h,.refl _,⟨by simp [alloc.vec.Vec.with_capacity],fun j s at_ => by simp at at_⟩,by simp [total],by simp [total],by simp⟩
+    ⟨[],rows,by simp,h,.refl _,⟨by simp [alloc.vec.Vec.with_capacity],fun j s at_ => by simp at at_⟩,by simp [total],by simp [total],by simp,fun _ all _ => all⟩
   rintro ⟨g1,numbers,rest⟩ here
   have after := numbers_step g stats few frags bytes _ here
-  obtain ⟨before,rows1,cut,grouped,keeps,joined,f1,b1,l1⟩ := here
+  obtain ⟨before,rows1,cut,grouped,keeps,joined,f1,b1,l1,_⟩ := here
   dsimp only at cut grouped joined b1 after
   dsimp only [uncurry]
   suffices Ends (NameGroups.add_chunk_loop.body g1 numbers rest) fun r => ∀ y, r = cont y → y.2.2.val.length < rest.val.length by
@@ -224,17 +224,17 @@ theorem join_chunks_returns (chunks : alloc.vec.Vec (alloc.vec.Vec NameStats)) (
   suffices Ends _ fun _ => True from Returns.of this
   unfold join_chunks
   let g0 : NameGroups := ⟨alloc.vec.Vec.new _,alloc.vec.Vec.new _,alloc.vec.Vec.new _,alloc.vec.Vec.new _,alloc.vec.Vec.new _,0#u64,⟨[]⟩⟩
-  have empty : Grouped g0 [] := ⟨by simp [g0,alloc.vec.Vec.new],by simp [g0,alloc.vec.Vec.new],by simp [g0,alloc.vec.Vec.new],by simp [g0,alloc.vec.Vec.new],by simp [g0,alloc.vec.Vec.new],by simpa using indexed_empty⟩
+  have empty : Grouped g0 [] := ⟨by simp [g0,alloc.vec.Vec.new],by simp [g0,alloc.vec.Vec.new],by simp [g0,alloc.vec.Vec.new],by simp [g0,alloc.vec.Vec.new],by simp [g0,alloc.vec.Vec.new],by simp [g0,alloc.vec.Vec.new],by simpa using indexed_empty⟩
   refine Ends.take (x := g0) (by
     unfold NameGroups.Insts.CoreDefaultDefault.default NameIndex.Insts.CoreDefaultDefault.default
     simp only [alloc.vec.Vec.Insts.CoreDefaultDefault.default,std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default,bind_ok]
     rfl) (Ends.take (x := chunks) rfl (Ends.step (mid := fun _ => True) ?_ fun _ _ => Ends.ret trivial))
   unfold join_chunks_loop
   refine Ends.loops (fun x => ∃ before rows, GroupsState chunks.val x before rows) (fun x => x.2.2.val.length) ?_
-    ⟨[],[],by simp,empty,⟨by simp [alloc.vec.Vec.with_capacity],fun j s at_ => by simp at at_⟩,by simp [total,grand],by simp [grand,g0],by simp⟩
+    ⟨[],[],by simp,empty,⟨by simp [alloc.vec.Vec.with_capacity],fun j s at_ => by simp at at_⟩,by simp [total,grand],by simp [grand,g0],by simp,fun _ _ r mr => by simp at mr⟩
   rintro ⟨g1,remap,rest⟩ here
   have after := groups_step chunks few frags bytes _ here
-  obtain ⟨before,rows1,cut,grouped,joined,f1,b1,l1⟩ := here
+  obtain ⟨before,rows1,cut,grouped,joined,f1,b1,l1,_⟩ := here
   dsimp only at cut grouped joined b1 after
   dsimp only [uncurry]
   suffices Ends (join_chunks_loop.body g1 remap rest) fun r => ∀ y, r = cont y → y.2.2.val.length < rest.val.length by
@@ -288,7 +288,7 @@ theorem read_chunk_returns (self : NameInputs) (ready : Readable self) (first : 
   unfold NameInputs.read_chunk_loop
   refine Ends.loops (fun x => ∃ hs, ChunkState self first.val aligns.val data.val x hs) (fun x => x.2.2.2.2.end.val - x.2.2.2.2.start.val) ?_
     ⟨[],Nat.zero_le _,rfl,by simp,by simp,by simp,two,⟨fun j h at_ => by simp at at_,by simpa [alloc.vec.Vec.new] using indexed_empty,fun j h at_ => by simp at at_,
-      by simp [total,tally,alloc.vec.Vec.new],by simp [total,tally,alloc.vec.Vec.new],by simp [alloc.vec.Vec.new]⟩⟩
+      fun _ _ r mr => by simp [alloc.vec.Vec.new] at mr,by simp [total,tally,alloc.vec.Vec.new],by simp [total,tally,alloc.vec.Vec.new],by simp [alloc.vec.Vec.new]⟩⟩
   rintro ⟨aligns1,data1,locals1,found,range⟩ here
   have after := chunk_step self first aligns data one small room _ here
   obtain ⟨hs,within,at_,stop,h1,h2,h3,known⟩ := here

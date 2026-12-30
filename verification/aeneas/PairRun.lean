@@ -18,7 +18,7 @@ variable {g g' : Tracking}
 /-- The choices with these providers and visits. The run changes nothing else. -/
 def state (g : Tracking) (p : Provided) (vs : alloc.vec.Vec Visit) (v : Visit) : Chosen := { (chosen g) with providers := p, order := .Scan vs, visit := v }
 
-theorem chosen_state : (chosen g) = state g ⟨[]⟩ (vec [⟨4#u32, 0#u32, 0#u32⟩, ⟨4#u32, 0#u32, 1#u32⟩, ⟨4#u32, 0#u32, 2#u32⟩, ⟨4#u32, 0#u32, 2#u32⟩]) ⟨0#u32, 0#u32, 0#u32⟩ := rfl
+theorem chosen_state : (chosen g) = state g ⟨[]⟩ (vec [⟨5#u32, 0#u32, 0#u32⟩, ⟨5#u32, 0#u32, 1#u32⟩, ⟨5#u32, 0#u32, 2#u32⟩, ⟨5#u32, 0#u32, 2#u32⟩, ⟨5#u32, 0#u32, 3#u32⟩]) ⟨0#u32, 0#u32, 0#u32⟩ := rfl
 
 /-- The reference of input 1. -/
 def next : SeedNeeds.Entry := ⟨two, some (mem 4#u32), mem 4#u32, false, false, false, false, false, false, false, false⟩
@@ -292,9 +292,9 @@ theorem unmet_two {t : SeedNeeds.Table} {fl : Slice Bool} (at_ : At archives t [
   rw [← this]; exact run
 
 /-- The references of input 1 go to the end of the queue. -/
-theorem appended {t : SeedNeeds.Table} {fl : Slice Bool} (at_ : At archives t [user, near] fl) (vs : alloc.vec.Vec Visit) (v : Visit)
+theorem appended {t : SeedNeeds.Table} {fl : Slice Bool} (at_ : At archives t [user, near] fl) (vs : alloc.vec.Vec Visit)
     (queue : alloc.vec.Vec SeedNeeds.Entry) (cs : AppendRows.Causes) (hq : queue.val.length < 2) (hc : cs.val.length < 2) :
-    ∃ queue' cs', (∀ p, bald_resolve_extract_symbols.append_rows false ScanWitness.names ScanWitness.rows t (state g p vs v) (row one [two]) [0#usize, 1#usize] () true 1#usize fl queue cs =
+    ∃ queue' cs', (∀ p, bald_resolve_extract_symbols.append_rows false ScanWitness.names ScanWitness.rows t (state g p vs ⟨5#u32, 0#u32, 1#u32⟩) (row one [two]) [0#usize, 1#usize] () true 1#usize fl queue cs =
       ok (.Ok (), cs', queue')) ∧ queue'.val = queue.val ++ [next] := by
   obtain ⟨queue', put, eq⟩ := Straight.result (alloc.vec.Vec.push_spec queue next (by scalar_tac))
   obtain ⟨cs', put', -⟩ := Straight.result (alloc.vec.Vec.push_spec cs (spelling two, .File 0#u32) (by scalar_tac))
@@ -323,8 +323,11 @@ theorem appended {t : SeedNeeds.Table} {fl : Slice Bool} (at_ : At archives t [u
       refine (ite_eq_left (by decide)).trans ?_
       refine (Straight.pass (x := t.order) rfl _).trans ?_
       refine (Straight.pass (x := false) ?_ _).trans ?_
-      · unfold bald_resolve_extract_chosen.Chosen.group_shadow
-        exact (Straight.pass (x := true) rfl _).trans rfl
+      · rw [at_.order]
+        exact unshadowed rfl ⟨_, rfl⟩ rfl (by
+          refine (Straight.pass (x := (false, (row one [two]).2.1, 1#usize)) ?_ _).trans rfl
+          refine (Straight.pass (x := false) ?_ _).trans rfl
+          refine (Straight.pass (x := none) (by simp [core.slice.Slice.get]) _).trans rfl)
       refine (ite_eq_right (by decide)).trans ?_
       refine (Straight.pass (x := false) rfl _).trans ?_
       refine (Straight.pass (queues at_ false rfl) _).trans ?_

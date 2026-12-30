@@ -345,7 +345,7 @@ private theorem reads_row (n : Std.Usize) (z : n.val ≠ 0) (l : List Std.Usize)
     exact .skip (x := .StrongDef spelt) (o := some (nameRef n z)) (by simp [Slice.index_usize, row]) trivial (by simp [Slice.index_usize, row]) .nil
   · simp at h
 
-theorem inputs : Inputs (σ := Unit) members none () raise archives units place where
+theorem inputs {used : Object → Prop} : Inputs (σ := Unit) members none () raise archives [] [user] [user] units place used where
   seated := seated
   base := built _ _
   distinct := distinct
@@ -389,10 +389,10 @@ theorem inputs : Inputs (σ := Unit) members none () raise archives units place 
   plain o h := by rcases (lazy_iff o).mp h with rfl | rfl <;> decide
   rows i o ho := by
     rcases members_ ho with ⟨ei, rfl⟩ | ⟨ei, rfl⟩
-    · refine ⟨row 8#usize, by show ok (rowOf i) = _; rw [rowOf, ite_eq_left ei], fun listed h l hl => ?_⟩
+    · refine ⟨row 8#usize, [], by show ok (rowOf i) = _; rw [rowOf, ite_eq_left ei], by rw [show hard other = [] by decide +kernel]; exact .nil, fun listed h l hl => ?_⟩
       cases AppendRows.ok_inj (show ok none = ok listed from h)
       exact reads_row _ _ l hl
-    · refine ⟨row 4#usize, by show ok (rowOf i) = _; rw [rowOf, ite_eq_right (by omega), ite_eq_left ei], fun listed h l hl => ?_⟩
+    · refine ⟨row 4#usize, [], by show ok (rowOf i) = _; rw [rowOf, ite_eq_right (by omega), ite_eq_left ei], by rw [show hard giver = [] by decide +kernel]; exact .nil, fun listed h l hl => ?_⟩
       cases AppendRows.ok_inj (show ok none = ok listed from h)
       exact reads_row _ _ l hl
   writes t i o r listed es _ ho hr hl w := by

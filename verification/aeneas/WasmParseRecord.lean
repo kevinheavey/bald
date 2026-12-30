@@ -23,10 +23,6 @@ theorem known {k : Nat} {r : WasmLink.Rule} (h : WasmLink.rule k = some r) : k <
   unfold WasmLink.rule at h
   split at h <;> first | omega | simp at h
 
-theorem literal {kind : Std.U8} {k : Nat} (h : kind.val = k) : kind = ⟨BitVec.ofNat 8 k⟩ := by
-  subst h
-  exact (UScalar.eq_equiv_bv_eq _ _).mpr (BitVec.eq_of_toNat_eq (Nat.mod_eq_of_lt kind.bv.isLt).symm)
-
 /-- Prove a fact about each relocation type by evaluating both tables. -/
 macro "each_kind" kind:ident h:ident : tactic => `(tactic| (
   have small := known $h

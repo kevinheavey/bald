@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+pub mod addresses;
 pub mod stores;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -14,6 +15,10 @@ fn undefined_tls(kind: u8) -> anyhow::Error {
 #[cold]
 fn import_by_address() -> anyhow::Error {
     anyhow::anyhow!("dynamic data import requires a GOT relocation; compile input with -fPIC")
+}
+#[cold]
+fn fixed_address() -> anyhow::Error {
+    anyhow::anyhow!("a symbol with a fixed address is at no fixed distance from data that a loader places")
 }
 /// Data fields whose function offsets must follow the finalized synthetic prefix.
 pub type FunctionOffsets = Vec<(usize, usize, Reloc)>;
@@ -456,6 +461,15 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
         if outside {
             return Err(self.outside_tls(oi, r, target));
         }
+        // Nothing moves a fixed address with the module.
+        let apart = !placed
+            && !debug
+            && self.opts.pic()
+            && bald_wasm_reloc_field::module_relative(r.kind)
+            && self.fixed(target);
+        if apart {
+            return Err(fixed_address());
+        }
         // The range applies to the distance and not to the address.
         let number = i128::from(value) + i128::from(r.addend) - self.base(oi, r, data_index, tls && !debug)?;
         bald_wasm_reloc_field::address(r.kind, number, self.address_limit).context("memory relocation overflow")
@@ -473,6 +487,12 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
             return (false, false, false);
         }
         (false, true, object.data[symbol.index as usize].tls)
+    }
+    /// Whether a symbol is a number, and so at the same address wherever the module is.
+    #[inline]
+    fn fixed(&self, target: Ref) -> bool {
+        let symbol = &self.inputs.objects()[target.0].symbols[target.1];
+        symbol.kind == 1 && symbol.absolute()
     }
     /// What the address in a field counts from.
     #[inline]

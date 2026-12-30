@@ -1,4 +1,5 @@
 import RelocScanX8664
+import ForeignFields
 
 /-! The scan of a single TLS access in a small file. Every name is
 `__tls_get_addr`, and errors are `none`. -/
@@ -21,51 +22,25 @@ def word : bald_elf_abi.Rela := ⟨0#u64,1#u64,0#i64⟩
 /-- A load through the GOT -/
 def load : bald_elf_abi.Rela := ⟨0#u64,9#u64,0#i64⟩
 
-instance : Calls Unit where
-  function0 := fun _ _ => fail .panic
-  function1 := fun _ _ _ => fail .panic
-  function2 := fun _ _ => fail .panic
-  function3 := fun _ _ => fail .panic
-  function4 := fun _ _ => fail .panic
-  function5 := fun _ _ _ => fail .panic
-  function6 := fun _ _ => fail .panic
-  function7 := fun _ => fail .panic
-  function8 := fun _ => fail .panic
-  function9 := fun _ e _ => ok e
-  function10 := fun _ _ _ r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())
-  function11 := fun _ _ _ _ _ => fail .panic
-  function12 := fun _ _ _ _ _ => fail .panic
-  function13 := fun _ _ => fail .panic
-  function14 := fun _ _ _ _ _ _ _ _ => fail .panic
-  function15 := fun _ _ => fail .panic
-  function16 := fun _ _ => fail .panic
-  function17 := fun _ _ _ => fail .panic
-  function18 := fail .panic
-  function19 := fail .panic
-  function20 := fail .panic
-  function21 := fail .panic
-  function22 := fun _ _ e => ok (.Err e)
-  function23 := fun _ => ok "type"
-  function24 := fun _ => ok ()
-  function25 := fun e _ => ok e
-  function26 := fun _ => fail .panic
-  function27 := fun _ => fail .panic
-  function28 := fun _ _ => fail .panic
-  function29 := fun _ => ok ⟨0#usize,1#usize⟩
-  function30 := fun place _ => ok (some place)
-  function31 := fun _ _ => ok false
-  function32 := fun _ _ _ _ _ => ok ()
-  function33 := fun _ _ _ _ => ok ()
-  function34 := fun _ _ => fail .panic
-  function35 := fun _ _ => ok ()
-  function36 := fun _ _ _ _ => fail .panic
-  function37 := fun _ => fail .panic
-  function38 := fun _ _ _ _ _ _ _ _ => fail .panic
-  function39 := fun _ _ _ _ _ _ => fail .panic
-  function40 := fun _ _ => ok ()
-  function41 := fun _ _ => ok (.Err ())
-  function42 := fun _ _ => ok ()
-  function43 := fun _ => ok (.Ok ())
+instance : Calls Unit := by
+  constructor
+  foreign_fn anyhow.Error.Insts.AnyhowContextExtStdError.ext_context => fun _ e _ => ok e
+  foreign_fn core.result.Result.Insts.AnyhowContext.with_context => fun _ _ _ r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())
+  foreign_fn bald_elf_error_policy.report => fun _ _ e => ok (.Err e)
+  foreign_fn bald_elf_x86_64.rtype_name => fun _ => ok "type"
+  foreign_fn bald_error.implementation.message => fun _ => ok ()
+  foreign_fn bald_error.implementation.anyhow_context_message => fun e _ => ok e
+  foreign_fn bald_layout_placement.ScanTargets.indices => fun _ => ok ⟨0#usize,1#usize⟩
+  foreign_fn bald_layout_placement.ScanTargets.get => fun place _ => ok (some place)
+  foreign_fn bald_layout_types.GlobalSet.contains => fun _ _ => ok false
+  foreign_fn bald_reloc_scan.pic_error => fun _ _ _ _ _ => ok ()
+  foreign_fn bald_reloc_scan.absolute_pc_error => fun _ _ _ _ => ok ()
+  foreign_fn bald_reloc_scan.x86_errors.unsupported_relocation => fun _ _ => ok ()
+  foreign_fn bald_reloc_scan_x86_64_imports.direct_binding_error => fun _ _ => ok ()
+  foreign_fn bald_reloc_scan_x86_64_imports.refuse_direct => fun _ _ => ok (.Err ())
+  foreign_fn bald_reloc_scan_x86_64_imports.unsupported_imported_tls => fun _ _ => ok ()
+  foreign_fn fixed_target => fun _ => ok (.Ok ())
+  all_goals intros; exact fail .panic
 
 /-- An empty value of a field that no case reads. -/
 macro "nothing" : tactic => `(tactic| first

@@ -6,7 +6,7 @@ Bald's parser reads it in the world of `DsoModel`, and a lookup finds `f`. It ha
 open Aeneas Aeneas.Std Result
 open bald_dynamic.bald_dso_tables bald_dynamic.bald_dso_definitions
 open SystemLink (SharedFile Machine)
-open SystemLink.Stages (intact tidy firsts answers firsts_get supplier_first)
+open SystemLink.Stages (intact tidy firsts answers firsts_get supplier_first strict wellNamed)
 open Relr.Elf.Objects (FileInfo)
 open LinkBytes (bytes bytes_size)
 open ParseRun (same)
@@ -20,8 +20,8 @@ variable {σ : Type} [Foreign σ] [Calls σ]
 theorem covers_bare {content : cell.MapCell (σ := σ) → Option Map} {d fallback : Slice Std.U8} (assumed : Assumed σ d.val content) (joins : Joins σ)
     (arena : Arena σ) (layouts : Layouts σ) (allocates : Allocates σ content)
     (held : ∀ {T : Type} {copy : core.marker.Copy T} {o v s}, bald_arena_core.StorageOwner.retain_copy_slice (σ := σ) copy o v = ok s → s.val = v.val)
-    (small : d.val.length < 24 * 2^32) {par storage nm as_needed} {u : SharedObject (σ := σ)}
-    (parsed : SharedObject.parse_with_policy (σ := σ) par storage nm fallback d as_needed false = ok (.Ok u)) {f : FileInfo}
+    (small : d.val.length < 24 * 2^32) {par storage nm as_needed lld} {u : SharedObject (σ := σ)}
+    (parsed : SharedObject.parse_with_policy (σ := σ) par storage nm fallback d as_needed lld = ok (.Ok u)) {f : FileInfo}
     (info : (Machine.format .x86).readInfo 3 62 (bytes d.val) 11 = .ok f) (one : ∃ x, f.sections.toList.filter (·.kind == 6) = [x])
     (bare : ∀ x ∈ f.sections.toList, x.kind ≠ 0x6ffffff6) : ∀ s : Source (σ := σ), u.defs.source = some s → Covers σ s.lookup := by
   intro s source g is
@@ -191,6 +191,9 @@ theorem tabled_file : SharedFile.read "t" "t" (bytes tabledBytes) = .ok tabledFi
 
 theorem tabled_tidy : tidy (bytes tabledBytes) = true := by decide +kernel
 
+theorem tabled_strict : strict (bytes tabledBytes) = true := by decide +kernel
+theorem tabled_named : wellNamed (bytes tabledBytes) = true := by decide +kernel
+
 theorem tabled_intact : intact (bytes tabledBytes) tabledFile = true := by
   have names : tabledFile.symbols.toList.flatMap answers = ["f"] := by decide +kernel
   unfold intact
@@ -217,8 +220,8 @@ theorem tabled_covers {content : cell.MapCell (σ := σ) → Option Map} {d fall
     (arena : Arena σ) (layouts : Layouts σ) (allocates : Allocates σ content)
     (held : ∀ {T : Type} {copy : core.marker.Copy T} {o v s}, bald_arena_core.StorageOwner.retain_copy_slice (σ := σ) copy o v = ok s → s.val = v.val)
     (raw : Casts σ U8.Insts.BytemuckPodPod 1 fun l x => l = [x]) (hashes : ∀ t : Slice Std.U8, bald_elf_hash.gnu_hash (σ := σ) t = ok (hashOf t.val))
-    (is : d.val = tabledBytes) {par storage nm as_needed} {u : SharedObject (σ := σ)}
-    (parsed : SharedObject.parse_with_policy (σ := σ) par storage nm fallback d as_needed false = ok (.Ok u)) :
+    (is : d.val = tabledBytes) {par storage nm as_needed lld} {u : SharedObject (σ := σ)}
+    (parsed : SharedObject.parse_with_policy (σ := σ) par storage nm fallback d as_needed lld = ok (.Ok u)) :
     ∀ s : Source (σ := σ), u.defs.source = some s → Covers σ s.lookup := by
   intro s source g isG
   have size_ : d.val.length = 488 := by rw [is]; decide +kernel
@@ -356,10 +359,10 @@ theorem tabled_covers {content : cell.MapCell (σ := σ) → Option Map} {d fall
       decide +kernel
 end table
 
-/-- Bald accepts the library with the table, reads the same from it as the reference, and a lookup of any name agrees with the reference. -/
-theorem tabled_read (wide : System.Platform.numBits = 64) (par storage) :
+/-- Bald accepts the library with the table, reads the same from it as the reference, and a lookup of any name agrees with the reference. That holds in both modes. -/
+theorem tabled_read_any (wide : System.Platform.numBits = 64) (lld par storage) :
     ∃ (u : SharedObject (σ := World)) (d fallback : Slice Std.U8), d.val = tabledBytes ∧
-      SharedObject.parse_with_policy (σ := World) par storage "t" fallback d false false = ok (.Ok u) ∧
+      SharedObject.parse_with_policy (σ := World) par storage "t" fallback d false lld = ok (.Ok u) ∧
       (known u).Reads tabledFile ∧ Looks u tabledFile := by
   have long : tabledBytes.length = 488 := by decide +kernel
   obtain ⟨d,is⟩ : ∃ d : Slice Std.U8, d.val = tabledBytes := ⟨.from tabledBytes (by rw [long]; scalar_tac),Slice.from_val _ _⟩
@@ -368,14 +371,22 @@ theorem tabled_read (wide : System.Platform.numBits = 64) (par storage) :
   have held {T : Type} {copy : core.marker.Copy T} {o v s} (h : bald_arena_core.StorageOwner.retain_copy_slice (σ := World) copy o v = ok s) : s.val = v.val := by
     rw [← same h]; exact Slice.from_val _ _
   have reference : SharedFile.read "t" (letters fallback.val) (bytes d.val) = .ok tabledFile := by rw [own,is]; exact tabled_file
-  obtain ⟨u,parsed⟩ := complete (assumed wide d.val) joins arena layouts allocates (returning wide d.val) held reference x86
-    (by rw [is]; exact tabled_tidy) par storage (nm := "t") (by rw [show ("t".toByteArray.size) = 1 from by decide +kernel]; scalar_tac) fallback false
+  obtain ⟨u,parsed⟩ := complete_any (assumed wide d.val) joins arena layouts allocates (returning wide d.val) held reference x86
+    (by rw [is]; exact tabled_tidy) (fun _ => by rw [is]; exact tabled_strict) par storage (nm := "t") (by rw [show ("t".toByteArray.size) = 1 from by decide +kernel]; scalar_tac) fallback false
   have few : d.val.length < 24 * 2^32 := by rw [is,long]; decide
   have tables := tabled_covers (assumed wide d.val) joins arena layouts allocates held raw_bytes (fun _ => rfl) is parsed
   have intact_ : intact (bytes d.val) tabledFile = true := by rw [is]; exact tabled_intact
-  exact ⟨u,d,fallback,is,parsed,sound (assumed wide d.val) joins arena layouts allocates held few parsed tables reference x86 intact_,
-    looked (assumed wide d.val) joins arena layouts allocates held few parsed tables reference x86 intact_⟩
+  exact ⟨u,d,fallback,is,parsed,sound_any (assumed wide d.val) joins arena layouts allocates held few parsed tables reference x86 intact_ (fun _ => by rw [is]; exact tabled_named),
+    looked_any (assumed wide d.val) joins arena layouts allocates held few parsed tables reference x86 intact_ (fun _ => by rw [is]; exact tabled_named)⟩
 
+/-- Bald accepts the library with the table, reads the same from it as the reference, and a lookup of any name agrees with the reference. -/
+theorem tabled_read (wide : System.Platform.numBits = 64) (par storage) :
+    ∃ (u : SharedObject (σ := World)) (d fallback : Slice Std.U8), d.val = tabledBytes ∧
+      SharedObject.parse_with_policy (σ := World) par storage "t" fallback d false false = ok (.Ok u) ∧
+      (known u).Reads tabledFile ∧ Looks u tabledFile :=
+  tabled_read_any wide false par storage
+
+#print axioms tabled_read_any
 #print axioms sample_read
 #print axioms sample_found
 #print axioms tabled_covers

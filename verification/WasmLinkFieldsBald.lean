@@ -86,7 +86,7 @@ structure Records.Reads (r : Records) (x : Selected) (a : Assigned) (l : Link) :
   missing : ∀ t, x.symbol t = some (.missing .data) → (r.symbol t).missing = true ∧ (r.symbol t).undefined = true
   defined : ∀ t h, x.symbol t = some h → (∀ k, h ≠ .missing k) → (r.symbol t).missing = false
   own : ∀ t g s offset, t.1 = x.object g → x.symbol t = some (.data s offset) → (r.symbol t).threadLocal = l.threadLocal (.data g s 0)
-  fixed : ∀ t n, x.symbol t = some (.number n) → (r.symbol t).threadLocal = false
+  fixed : ∀ t n, x.symbol t = some (.number n) → (r.symbol t).threadLocal = false ∧ (r.symbol t).absolute = true
 
 theorem pieceStart_le (strings : Bool) (b : ByteArray) (offset : Nat) : pieceStart strings b offset ≤ offset := by
   unfold pieceStart
@@ -125,6 +125,9 @@ structure OwedData (r : Records) (x : Selected) (a : Assigned) (l : Link) (im : 
   whole : ∀ f i fx format role, fields f fx → fx.target = .symbol i → field? fx.kind = some (format, role) → l.referent f i = .ok .null →
     r.pic = true → role = .address ∧ format.encoding = .fixed
   strings : ∀ o s n, a.string o s 0 = some n → a.data (o, s) = some n
+  /-- What a loader supplies has no number, or is in the list of imports by address. -/
+  outside : ∀ f i t offset n s, Records.Names fields f i → l.symbol? (f, i) = some s → s.kind = .data → l.address f i true = .ok (.thing t offset) →
+    t.isLoaderAddress = true → r.value (r.at_ f i) = some n → r.dynamic (r.at_ f i) = true ∧ (r.symbol (r.at_ f i)).undefined = true
 
 variable {r : Records} {x : Selected} {a : Assigned} {l : Link} {im : Image} {fields : Nat → Fixup → Prop}
 
@@ -162,7 +165,7 @@ theorem Records.Reads.addresses (reads : r.Reads x a l) (sel : x.Fits l) (num : 
 theorem Records.Reads.numbers (reads : r.Reads x a l) (sel : x.Fits l) (num : a.Fits x l im) (right : Chosen l)
     {f i near m n s} (hs : l.symbol? (f, i) = some s) (kind : s.kind = .data)
     (at_ : l.address f i near = .ok (.number m)) (value : r.value (r.at_ f i) = some n) :
-    n = m ∧ (r.symbol (r.at_ f i)).threadLocal = false ∧ (r.symbol (r.at_ f i)).missing = false := by
+    n = m ∧ (r.symbol (r.at_ f i)).threadLocal = false ∧ (r.symbol (r.at_ f i)).missing = false ∧ (r.symbol (r.at_ f i)).absolute = true := by
   have row : r.at_ f i = x.to f i := by unfold Records.at_ Selected.to; rw [reads.resolve, reads.object]
   rcases Link.address_data hs kind at_ with ⟨_, e, _⟩ | means
   · cases e
@@ -172,7 +175,7 @@ theorem Records.Reads.numbers (reads : r.Reads x a l) (sel : x.Fits l) (num : a.
     · cases e
     · cases e
       rw [← row, held] at two
-      exact ⟨reads.fixed _ _ two, reads.defined _ _ two nofun⟩
+      exact ⟨(reads.fixed _ _ two).1, reads.defined _ _ two nofun, (reads.fixed _ _ two).2⟩
   · rcases Link.undefined_plain none_ with ⟨_, e, _⟩ | ⟨e, _⟩ <;> cases e
 
 /-- **Missing data.** -/
@@ -426,6 +429,7 @@ theorem Records.Reads.fits (reads : r.Reads x a l) (sel : x.Fits l) (num : a.Fit
     · obtain ⟨_, kind, _⟩ := bind_ok.mp rest
       simpa using require_ok.mp kind
   absent := fun _ _ _ _ _ _ _ _ mine target known hs kind at_ value => reads.absent sel num right owed.toOwedData mine target known hs kind at_ value
+  outside := owed.outside
   own := owed.own
   places := fun _ _ _ at_ => reads.places num owed.toOwedData at_
   stores := owed.stores

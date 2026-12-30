@@ -211,19 +211,20 @@ theorem goes (linked : Linked σ) {p : FramePlans.Plan} {own : Bool} {e : _root_
 theorem describes {q : _root_.bald_plt_unwind.bald_plt_unwind_types.Plan} {cie : Option Std.U64} {e : _root_.bald_plt_unwind.x86.Entries} (x64 : q.x64 = true) (narrow : q.wide = false)
     (little : q.big = false) (none_ : q.bias = none) (plain : e.bias = false) (blank : q.bytes.val = List.replicate 128 0#u8) (short : q.offset.val+28 < 2^32)
     (before : ∀ c ∈ cie, c.val ≤ q.offset.val) {p : FramePlans.Plan} (ran : _root_.bald_plt_unwind.x86.describe q cie e = ok (.Ok (),shipped p)) :
-    ∃ len back, Ready p cie.isNone e len back ∧ p.offset = q.offset ∧ p.span = q.span ∧ p.cie = cie.getD q.offset := by
+    ∃ len back, Ready p cie.isNone e len back ∧ p.offset = q.offset ∧ p.span = q.span ∧ p.cie = cie.getD q.offset ∧
+      p.section = q.section ∧ p.code_offset = q.code_offset := by
   obtain ⟨a,len',start,mask,len,back,run,s,l,h1,h2,h3⟩ := PltRecord.described q cie e x64 plain blank short before
   rw [ran] at run
   have same := (Prod.mk.inj (Result.ok_injective run)).2
   obtain ⟨next,offset,section_,span,code_offset,bytes,len_,wide,x64_,big,cie_,fde,phase,mask_,bias⟩ := p
   simp only [shipped,_root_.bald_plt_unwind.bald_plt_unwind_types.Plan.mk.injEq] at same
-  obtain ⟨_,rfl,_,rfl,_,rfl,rfl,rfl,rfl,rfl,rfl,rfl,_,_,bias_⟩ := same
+  obtain ⟨_,rfl,part,rfl,start_,rfl,rfl,rfl,rfl,rfl,rfl,rfl,_,_,bias_⟩ := same
   rw [narrow] at s l h1 h3
   have low : (cie.getD q.offset).val ≤ q.offset.val := by
     cases cie with
     | none => exact Nat.le_refl _
     | some c => exact before c rfl
-  refine ⟨len,back,⟨x64,narrow,little,?_,s,l,⟨fun own => ?_,low⟩,?_,h2,?_⟩,rfl,rfl,rfl⟩
+  refine ⟨len,back,⟨x64,narrow,little,?_,s,l,⟨fun own => ?_,low⟩,?_,h2,?_⟩,rfl,rfl,rfl,part,start_⟩
   · rw [none_] at bias_
     show bias = none
     cases bias with

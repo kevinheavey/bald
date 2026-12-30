@@ -90,4 +90,7 @@ def PointerSpot : Option (List (Nat × Nat)) := PointerPlace
 def PointerMoves : Option Nat := PointerOnce
 /-- A name that may be missing stays so. -/
 def PointerOptional : Option (List Bool) := rows.map (·.direct_binds.val.map (·.bind.weak))
+/-- What a library's address is added to is in the field of the object. -/
+def PointerField : Option (List Int) := rows.map (·.direct_binds.val.map (·.bind.addend.val))
+def PointerAddend : Option (List Int) := PointerField
 end MachoPointerCases

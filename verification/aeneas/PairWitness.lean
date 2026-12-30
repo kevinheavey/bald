@@ -2,7 +2,8 @@ import ScanWitness
 
 /-! A second link for `scan_loads`, with what every static C program has: a name that two archives have, and a member that asks for a
 name. A named file asks for name 1. Input 1, an archive of its own, defines it and asks for name 2. Inputs 2 and 3 are the next
-archive. They define names 1 and 2. So the scan loads inputs 1 and 3. -/
+archive. They define names 1 and 2. Last comes a library, input 4, which has both names. All are in one group. GNU ld comes to each archive before
+it reads the library, so the scan loads inputs 1 and 3. -/
 open Aeneas Aeneas.Std Result bald_resolve_extract_pipeline
 open bald_resolve_extract_pipeline.bald_resolve_lazy_table bald_resolve_extract_pipeline.bald_resolve_lazy_providers
 open LinkResolve (Object Defn Demand Served Offers Provides Shelf Place Lazy demands)
@@ -17,16 +18,19 @@ def user : Object := object 0 [] [⟨1, false⟩]
 def near : Object := object 1 [define 1] [⟨2, false⟩]
 def far : Object := object 2 [define 1] []
 def last : Object := object 3 [define 2] []
+def lib : Object := object 4 [define 1, define 2] []
+/-- The named files. -/
+abbrev named : List Object := [user, lib]
 
-def units : List (List Shelf) := [[⟨true, [user]⟩, ⟨false, [near]⟩, ⟨false, [far, last]⟩]]
-def place (o : Object) : Place := if o = user then ⟨0, 0, 0⟩ else if o = near then ⟨0, 1, 0⟩ else if o = far then ⟨0, 2, 0⟩ else ⟨0, 2, 1⟩
-def spot (i : Nat) : Place := if i = 0 then ⟨0, 0, 0⟩ else if i = 1 then ⟨0, 1, 0⟩ else if i = 2 then ⟨0, 2, 0⟩ else ⟨0, 2, 1⟩
+def units : List (List Shelf) := [[⟨true, [user]⟩, ⟨false, [near]⟩, ⟨false, [far, last]⟩, ⟨true, [lib]⟩]]
+def place (o : Object) : Place := if o = user then ⟨0, 0, 0⟩ else if o = near then ⟨0, 1, 0⟩ else if o = far then ⟨0, 2, 0⟩ else if o = lib then ⟨0, 3, 0⟩ else ⟨0, 2, 1⟩
+def spot (i : Nat) : Place := if i = 0 then ⟨0, 0, 0⟩ else if i = 1 then ⟨0, 1, 0⟩ else if i = 2 then ⟨0, 2, 0⟩ else if i = 4 then ⟨0, 3, 0⟩ else ⟨0, 2, 1⟩
 
 def one : EntryRef := nameRef 5#usize
 def two : EntryRef := nameRef 8#usize
 
 def order : bald_resolve_extract_pipeline.bald_resolve_scan_order.ScanOrder :=
-  ⟨vec [4#u32, 4#u32, 4#u32, 4#u32], none, vec [], vec [0#u32, 1#u32, 2#u32, 2#u32], false, false, false, false⟩
+  ⟨vec [5#u32, 5#u32, 5#u32, 5#u32, 5#u32], none, vec [], vec [0#u32, 1#u32, 2#u32, 2#u32, 3#u32], false, false, false, false⟩
 
 def providers : Slice Provider := Slice.from [⟨mem 2#u32, some (mem 2#u32)⟩, ⟨mem 3#u32, some (mem 3#u32)⟩] (by simp only [List.length_cons, List.length_nil]; scalar_tac)
 
@@ -45,16 +49,20 @@ def table (first second : Std.U8) : LazyTable where
   later_definers := none
   order := order
 
+/-- What `note_group_shadow` writes down for this library: it is the first file behind an archive with the name, and no object is. -/
+def noted (i : Std.Usize) : Array Std.Usize 2#usize := Array.make 2#usize [i, core.num.Usize.MAX]
+def shadows : GroupShadow.Shaded := ⟨[(1#usize, noted 4#usize), (2#usize, noted 4#usize)]⟩
+
 def archives : Archives where
   base := table 0#u8 0#u8
-  file i := if i = 0 then some user else if i = 1 then some near else if i = 2 then some far else if i = 3 then some last else none
+  file i := if i = 0 then some user else if i = 1 then some near else if i = 2 then some far else if i = 3 then some last else if i = 4 then some lib else none
   member i := if i = 1 then some near else if i = 2 then some far else if i = 3 then some last else none
   entry k := if k = 1 then some one else if k = 2 then some two else none
 
 theorem lazy_iff (o : Object) : Lazy units o ↔ o = near ∨ o = far ∨ o = last := by
   simp [Lazy, units]
 
-theorem command (xs : List Object) (all : ∀ y ∈ xs, Lazy units y) : Command archives [] units [user] xs place where
+theorem command (xs : List Object) (all : ∀ y ∈ xs, Lazy units y) : ScanLate.Line archives [] units named xs place where
   distinct := by decide
   named o := by simp [units]
   placed k u j b r o hu hb hr := by
@@ -75,26 +83,31 @@ theorem command (xs : List Object) (all : ∀ y ∈ xs, Lazy units y) : Command 
         · simp at hr; subst hr; rfl
         · simp at hr; subst hr; rfl
         · simp at hr
-      · simp at hb
+      · rcases j with - | j
+        · simp at hb; subst hb
+          rcases r with - | r
+          · simp at hr; subst hr; rfl
+          · simp at hr
+        · simp at hb
     · simp [units] at hu
   files o ho _ := by
     rcases List.mem_append.mp ho with h | h
-    · simp at h; subst h; exact ⟨0#usize, rfl⟩
+    · simp at h
+      rcases h with rfl | rfl
+      · exact ⟨0#usize, rfl⟩
+      · exact ⟨4#usize, rfl⟩
     · rcases (lazy_iff o).mp (all o h) with rfl | rfl | rfl
       · exact ⟨1#usize, rfl⟩
       · exact ⟨2#usize, rfl⟩
       · exact ⟨3#usize, rfl⟩
   plain o ho := by
-    have : o = user ∨ o = near ∨ o = far ∨ o = last := by
+    have : (o = user ∨ o = lib) ∨ o = near ∨ o = far ∨ o = last := by
       rcases ho with h | h | h
       · simp at h; exact .inl h
       · exact .inr ((lazy_iff o).mp h)
       · exact .inr ((lazy_iff o).mp (all o h))
-    rcases this with rfl | rfl | rfl | rfl <;> decide
+    rcases this with (rfl | rfl) | rfl | rfl | rfl <;> decide
   quiet p hp := by cases hp
-  early p hp d hd _ served := by
-    obtain ⟨o, ho, x, hx, -⟩ := served
-    simp at ho; subst ho; cases hx
 
 theorem entries {k : Nat} {e : Name} (h : archives.entry k = some e) : (k = 1 ∧ e = one) ∨ (k = 2 ∧ e = two) := by
   simp only [archives] at h
@@ -114,10 +127,16 @@ theorem members_ {i : Nat} {p : Object} (h : archives.member i = some p) : (i = 
       · cases h; exact .inr (.inr ⟨by assumption, rfl⟩)
       · cases h
 
-theorem files {i : Nat} {p : Object} (h : archives.file i = some p) : (i = 0 ∧ p = user) ∨ (i = 1 ∧ p = near) ∨ (i = 2 ∧ p = far) ∨ (i = 3 ∧ p = last) := by
+theorem files {i : Nat} {p : Object} (h : archives.file i = some p) :
+    (i = 0 ∧ p = user) ∨ (i = 1 ∧ p = near) ∨ (i = 2 ∧ p = far) ∨ (i = 3 ∧ p = last) ∨ (i = 4 ∧ p = lib) := by
   by_cases z : i = 0
   · subst z; cases h; exact .inl ⟨rfl, rfl⟩
-  · exact .inr (members_ (by simpa [archives, z] using h))
+  by_cases f : i = 4
+  · subst f; cases h; exact .inr (.inr (.inr (.inr ⟨rfl, rfl⟩)))
+  · rcases members_ (by simpa [archives, z, f] using h) with h | h | h
+    · exact .inr (.inl h)
+    · exact .inr (.inr (.inl h))
+    · exact .inr (.inr (.inr (.inl h)))
 
 theorem provides (k : Nat) : (Provides k near ↔ k = 1) ∧ (Provides k far ↔ k = 1) ∧ (Provides k last ↔ k = 2) := by
   simp [Provides, near, far, last, object, define, eq_comm]
@@ -134,14 +153,14 @@ theorem gives (k i : Nat) : Gives archives k i ↔ (k = 1 ∧ (i = 1 ∨ i = 2))
     · exact ⟨far, rfl, (provides 1).2.1.mpr rfl⟩
     · exact ⟨last, rfl, (provides 2).2.2.mpr rfl⟩
 
-theorem ranks (i : Nat) (h : i < 4) : ScanReach.rankOf (ProviderPick.scan order) i = 4 := by
-  have : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 := by omega
-  rcases this with rfl | rfl | rfl | rfl <;> simp [ScanReach.rankOf, ProviderPick.scan, order, vec]
+theorem ranks (i : Nat) (h : i < 5) : ScanReach.rankOf (ProviderPick.scan order) i = 5 := by
+  have : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 := by omega
+  rcases this with rfl | rfl | rfl | rfl | rfl <;> simp [ScanReach.rankOf, ProviderPick.scan, order, vec]
 theorem first : ScanReach.startOf (ProviderPick.scan order) 0 = 0 ∧ ScanReach.startOf (ProviderPick.scan order) 1 = 1 ∧
-    ScanReach.startOf (ProviderPick.scan order) 2 = 2 ∧ ScanReach.startOf (ProviderPick.scan order) 3 = 2 := by
+    ScanReach.startOf (ProviderPick.scan order) 2 = 2 ∧ ScanReach.startOf (ProviderPick.scan order) 3 = 2 ∧ ScanReach.startOf (ProviderPick.scan order) 4 = 3 := by
   simp [ScanReach.startOf, ProviderPick.scan, order, vec]
-theorem places : place user = ⟨0, 0, 0⟩ ∧ place near = ⟨0, 1, 0⟩ ∧ place far = ⟨0, 2, 0⟩ ∧ place last = ⟨0, 2, 1⟩ := ⟨rfl, rfl, rfl, rfl⟩
-theorem length_ : order.rank.val.length = 4 ∧ order.start.val.length = 4 := by simp [order, vec]
+theorem places : place user = ⟨0, 0, 0⟩ ∧ place near = ⟨0, 1, 0⟩ ∧ place far = ⟨0, 2, 0⟩ ∧ place last = ⟨0, 2, 1⟩ ∧ place lib = ⟨0, 3, 0⟩ := ⟨rfl, rfl, rfl, rfl, rfl⟩
+theorem length_ : order.rank.val.length = 5 ∧ order.start.val.length = 5 := by simp [order, vec]
 
 theorem seated : Seated archives units place where
   members o := by
@@ -155,31 +174,32 @@ theorem seated : Seated archives units place where
       rcases members_ h with ⟨-, rfl⟩ | ⟨-, rfl⟩ | ⟨-, rfl⟩ <;> simp
   unit i j p q hi hj := by
     show ScanReach.rankOf (ProviderPick.scan order) i < ScanReach.rankOf (ProviderPick.scan order) j ↔ _
-    have few {n o} (h : archives.file n = some o) : n < 4 := by rcases files h with ⟨h, -⟩ | ⟨h, -⟩ | ⟨h, -⟩ | ⟨h, -⟩ <;> omega
+    have few {n o} (h : archives.file n = some o) : n < 5 := by rcases files h with ⟨h, -⟩ | ⟨h, -⟩ | ⟨h, -⟩ | ⟨h, -⟩ | ⟨h, -⟩ <;> omega
     rw [ranks i (few hi), ranks j (few hj)]
-    rcases files hi with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rcases files hj with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+    rcases files hi with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rcases files hj with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
       simp [places]
   shelf i j p q hi hj _ := by
     show ScanReach.startOf (ProviderPick.scan order) i = ScanReach.startOf (ProviderPick.scan order) j ↔ _
-    rcases files hi with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rcases files hj with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+    rcases files hi with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rcases files hj with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
       simp [first, places]
   index i j p q hi hj := by
-    rcases files hi with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rcases files hj with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+    rcases files hi with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rcases files hj with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
       simp [Place.Lt, places]
   within i j p q hi hj _ := by
-    rcases files hi with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rcases files hj with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+    rcases files hi with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rcases files hj with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
       simp [places]
 
-theorem ready (x y : Std.U8) : ProviderPick.Ready (table x y) 4 := ⟨rfl, length_.1, length_.2⟩
+theorem ready (x y : Std.U8) : ProviderPick.Ready (table x y) 5 := ⟨rfl, length_.1, length_.2⟩
 
 /-- Which of two inputs the scan comes to first. -/
-theorem sooner (r a b : Nat) (_ : r < 4) (ha : a < 4) (hb : b < 4) : ProviderPick.Sooner (table 0#u8 0#u8) r a b ↔
+theorem sooner (r a b : Nat) (_ : r < 5) (ha : a < 5) (hb : b < 5) : ProviderPick.Sooner (table 0#u8 0#u8) r a b ↔
     ScanReach.Less (ProviderPick.scan order) r a b :=
   (ScanReach.less_before (ProviderPick.scan order) r a b (by show _ < order.rank.val.length; rw [length_.1]; exact ha)
     (by show _ < order.rank.val.length; rw [length_.1]; exact hb)).symm
 
-/-- For name 1, the first two files pick input 1. The last two pick the member of their own archive. -/
-theorem pick_one (x y : Std.U8) (i : Std.Usize) (h : i.val < 4) : (table x y).pick one i = ok (if i.val < 2 then mem 2#u32 else mem 3#u32) := by
+/-- For name 1, the first two files pick input 1. The two after them pick the member of their own archive. The library is behind it, and
+the next pass of the group starts at input 1. -/
+theorem pick_one (x y : Std.U8) (i : Std.Usize) (h : i.val < 5) : (table x y).pick one i = ok (if i.val < 2 ∨ i.val = 4 then mem 2#u32 else mem 3#u32) := by
   obtain ⟨m, run, ⟨p, hp, e⟩, least⟩ := ProviderPick.pick_first (t := table x y) (ready x y) rfl (e := one) (meta_ := ⟨mem 2#u32, some (mem 2#u32)⟩)
     (by simp [ProviderPick.stored, table, vec, label, nameRef, one]) (by decide) (by decide) i h (ps := providers)
     (by simp [ProviderPick.row, table, label, nameRef, one]) (by simp [providers]) (by
@@ -195,22 +215,24 @@ theorem pick_one (x y : Std.U8) (i : Std.Usize) (h : i.val < 4) : (table x y).pi
   have apart : mem 2#u32 ≠ mem 3#u32 := fun h => absurd (congrArg number h) (by decide)
   have near_ := least ⟨mem 2#u32, some (mem 2#u32)⟩ (by simp [providers])
   have far_ := least ⟨mem 3#u32, some (mem 3#u32)⟩ (by simp [providers])
-  have cases_ : i.val = 0 ∨ i.val = 1 ∨ i.val = 2 ∨ i.val = 3 := by omega
+  have cases_ : i.val = 0 ∨ i.val = 1 ∨ i.val = 4 ∨ i.val = 2 ∨ i.val = 3 := by omega
   refine congrArg ok ?_
   rcases few with rfl | rfl
   · by_contra bad
-    have late : ¬i.val < 2 := fun lt => bad (by rw [ite_eq_left lt])
+    have late : ¬(i.val < 2 ∨ i.val = 4) := fun lt => bad (by rw [ite_eq_left lt])
     have := (sooner i.val 1 2 h (by decide) (by decide)).mp (far_.resolve_left apart.symm)
-    rcases cases_ with e | e | e | e
+    rcases cases_ with e | e | e | e | e
+    · omega
     · omega
     · omega
     all_goals rw [e] at this; simp [ScanReach.Less, ScanReach.group, ScanReach.Ahead, first, ranks] at this
   · by_contra bad
-    have early : i.val < 2 := by
+    have early : i.val < 2 ∨ i.val = 4 := by
       by_contra lt
       exact bad (by rw [ite_eq_right lt])
     have := (sooner i.val 2 1 h (by decide) (by decide)).mp (near_.resolve_left apart)
-    rcases cases_ with e | e | e | e
+    rcases cases_ with e | e | e | e | e
+    · rw [e] at this; simp [ScanReach.Less, ScanReach.group, ScanReach.Ahead, first, ranks] at this
     · rw [e] at this; simp [ScanReach.Less, ScanReach.group, ScanReach.Ahead, first, ranks] at this
     · rw [e] at this; simp [ScanReach.Less, ScanReach.group, ScanReach.Ahead, first, ranks] at this
     all_goals omega
@@ -238,7 +260,7 @@ theorem built (x y : Std.U8) : Built archives (table x y) where
   within i o h := by
     show i < order.rank.val.length
     rw [length_.1]
-    rcases files h with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> decide
+    rcases files h with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> decide
   sub i o h := by rcases members_ h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rfl
   missing k none_ i g := by
     rcases (gives k i).mp g with ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> cases none_
@@ -272,7 +294,7 @@ theorem built (x y : Std.U8) : Built archives (table x y) where
   shared k e he := by
     refine iff_of_true (fun r s h => ?_) fun r s h => ?_ <;> rcases entries he with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> simp [archives, table, vec, nameRef, one, two, pair] at h <;> omega
   steady k e i p he hp := by
-    have lt : i.val < 4 := by rcases files hp with ⟨h, -⟩ | ⟨h, -⟩ | ⟨h, -⟩ | ⟨h, -⟩ <;> omega
+    have lt : i.val < 5 := by rcases files hp with ⟨h, -⟩ | ⟨h, -⟩ | ⟨h, -⟩ | ⟨h, -⟩ | ⟨h, -⟩ <;> omega
     rcases entries he with ⟨-, rfl⟩ | ⟨-, rfl⟩
     · exact (pick_one x y i lt).trans (pick_one _ _ i lt).symm
     · exact (pick_two x y i).trans (pick_two _ _ i).symm
@@ -281,9 +303,9 @@ theorem distinct : Distinct archives := by
   intro k n e f he hf same
   rcases entries he with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rcases entries hf with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> first | rfl | exact absurd same (by decide)
 
-def flags (x y z : Bool) : Slice Bool := Slice.from [true, x, y, z] (by simp only [List.length_cons, List.length_nil]; scalar_tac)
+def flags (x y z : Bool) : Slice Bool := Slice.from [true, x, y, z, true] (by simp only [List.length_cons, List.length_nil]; scalar_tac)
 
-theorem three_files {i : Nat} (h : i < 4) : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 := by omega
+theorem five_files {i : Nat} (h : i < 5) : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 := by omega
 
 theorem starts_at : At archives (table 0#u8 0#u8) [user] (flags false false false) where
   toBuilt := built _ _
@@ -297,33 +319,32 @@ theorem starts_at : At archives (table 0#u8 0#u8) [user] (flags false false fals
   inside i o h := by rcases members_ h with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> simp [flags]
   flag i o h := by rcases members_ h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> simp [flags, user, near, far, last, object]
 
-theorem spots : spot 0 = ⟨0, 0, 0⟩ ∧ spot 1 = ⟨0, 1, 0⟩ ∧ spot 2 = ⟨0, 2, 0⟩ ∧ spot 3 = ⟨0, 2, 1⟩ := ⟨rfl, rfl, rfl, rfl⟩
+theorem spots : spot 0 = ⟨0, 0, 0⟩ ∧ spot 1 = ⟨0, 1, 0⟩ ∧ spot 2 = ⟨0, 2, 0⟩ ∧ spot 3 = ⟨0, 2, 1⟩ ∧ spot 4 = ⟨0, 3, 0⟩ := ⟨rfl, rfl, rfl, rfl, rfl⟩
 
-theorem seat : Placing archives [] [user] units place spot where
+theorem seat : Placing archives [] named units place spot where
   placed := by
-    have few {n} (h : n < order.rank.val.length) : n < 4 := by rwa [length_.1] at h
+    have few {n} (h : n < order.rank.val.length) : n < 5 := by rwa [length_.1] at h
     refine ⟨length_.2.trans length_.1.symm, fun i h => ?_, fun i j hi hj => ?_, fun i j hi hj _ => ?_, fun i j hi hj _ s => ?_⟩
-    · have size : (wide archives [] [user] units place).size 0 = 3 := by simp [LinkResolve.Table.size, wide, units]
-      rcases three_files (few h) with rfl | rfl | rfl | rfl <;> simp only [spots] <;> rw [size] <;> decide
+    · have size : (wide archives [] named units place).size 0 = 4 := by simp [LinkResolve.Table.size, wide, units]
+      rcases five_files (few h) with rfl | rfl | rfl | rfl | rfl <;> simp only [spots] <;> rw [size] <;> decide
     · change ScanReach.rankOf (ProviderPick.scan order) i < ScanReach.rankOf (ProviderPick.scan order) j ↔ _
       rw [ranks i (few hi), ranks j (few hj)]
-      rcases three_files (few hi) with rfl | rfl | rfl | rfl <;> rcases three_files (few hj) with rfl | rfl | rfl | rfl <;> simp [spots]
+      rcases five_files (few hi) with rfl | rfl | rfl | rfl | rfl <;> rcases five_files (few hj) with rfl | rfl | rfl | rfl | rfl <;> simp [spots]
     · change ScanReach.startOf (ProviderPick.scan order) i < ScanReach.startOf (ProviderPick.scan order) j ↔ _
-      rcases three_files (few hi) with rfl | rfl | rfl | rfl <;> rcases three_files (few hj) with rfl | rfl | rfl | rfl <;> simp [first, spots]
+      rcases five_files (few hi) with rfl | rfl | rfl | rfl | rfl <;> rcases five_files (few hj) with rfl | rfl | rfl | rfl | rfl <;> simp [first, spots]
     · change ScanReach.startOf (ProviderPick.scan order) i = ScanReach.startOf (ProviderPick.scan order) j at s
-      rcases three_files (few hi) with rfl | rfl | rfl | rfl <;> rcases three_files (few hj) with rfl | rfl | rfl | rfl <;> simp [first, spots] at s ⊢
-  file i o h := by rcases files h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rfl
+      rcases five_files (few hi) with rfl | rfl | rfl | rfl | rfl <;> rcases five_files (few hj) with rfl | rfl | rfl | rfl | rfl <;> simp [first, spots] at s ⊢
+  file i o h := by rcases files h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rfl
   small := by show order.rank.val.length < _; rw [length_.1]; decide
   rowed i j n h1 h2 hj same := by
     change ScanReach.startOf (ProviderPick.scan order) i = ScanReach.startOf (ProviderPick.scan order) j at same
     show ScanReach.startOf (ProviderPick.scan order) n = ScanReach.startOf (ProviderPick.scan order) i
-    have hj' : j < 4 := by have : j < order.rank.val.length := hj; rwa [length_.1] at this
-    rcases three_files hj' with rfl | rfl | rfl | rfl <;> rcases three_files (show i < 4 by omega) with rfl | rfl | rfl | rfl <;>
-      rcases three_files (show n < 4 by omega) with rfl | rfl | rfl | rfl <;> simp [first] at same ⊢ <;> omega
+    have hj' : j < 5 := by have : j < order.rank.val.length := hj; rwa [length_.1] at this
+    rcases five_files hj' with rfl | rfl | rfl | rfl | rfl <;> rcases five_files (show i < 5 by omega) with rfl | rfl | rfl | rfl | rfl <;>
+      rcases five_files (show n < 5 by omega) with rfl | rfl | rfl | rfl | rfl <;> simp [first] at same ⊢ <;> omega
   apart o h m := by
-    simp only [List.mem_singleton] at m
-    subst m
-    rcases (lazy_iff _).mp h with e | e | e <;> exact absurd e (by decide)
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+    rcases m with rfl | rfl <;> rcases (lazy_iff _).mp h with e | e | e <;> exact absurd e (by decide)
 
 /-! What the members have in their rows. -/
 
@@ -476,7 +497,30 @@ theorem member_row {i : Std.Usize} {o : Object} (ho : archives.member i.val = so
 theorem same_name {k n : Nat} {e f : Name} (he : archives.entry k = some e) (hf : archives.entry n = some f) (h : label e = label f) : k = n ∧ e = f := by
   rcases entries he with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rcases entries hf with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> first | exact ⟨rfl, rfl⟩ | exact absurd h (by decide)
 
-theorem inputs : Inputs (σ := Unit) members none () raise archives units place where
+/-- Name 2 has one member. -/
+theorem picks_last : chosen archives near ⟨near, ⟨2, false⟩, false⟩ = last := by
+  obtain ⟨z, g⟩ := ScanLate.chosen_lazy seated (built _ _) (p := near) (i := 1#usize) rfl (d := ⟨near, ⟨2, false⟩, false⟩)
+    ⟨last, (lazy_iff _).mpr (.inr (.inr rfl)), (ScanLate.offers_ rfl).mpr ((provides 2).2.2.mpr rfl)⟩
+  rcases (lazy_iff _).mp z with e | e | e
+  · rw [e] at g; exact absurd ((provides 2).1.mp g) (by decide)
+  · rw [e] at g; exact absurd ((provides 2).2.1.mp g) (by decide)
+  · exact e
+
+/-- The one reference of a member comes to input 3 before GNU ld reads the library, which has the name too. -/
+theorem unhidden {o : Object} (z : Lazy units o) {d : Demand} (ask : d ∈ hard o) : ¬ScanLate.Hid archives [] named place o d := by
+  rcases (lazy_iff o).mp z with rfl | rfl | rfl
+  · rw [hards.1] at ask
+    cases List.mem_singleton.mp ask
+    rintro ⟨g, mg, -, ⟨x, hx, -⟩, first_⟩
+    rcases List.mem_cons.mp mg with rfl | mg
+    · cases hx
+    cases List.mem_singleton.mp mg
+    rw [picks_last, places.2.1, places.2.2.2.1, places.2.2.2.2] at first_
+    simp [LinkResolve.Shadows.readFirst, Place.Lt, LinkResolve.Sooner, Place.group] at first_
+  · rw [hards.2.1] at ask; cases ask
+  · rw [hards.2.2] at ask; cases ask
+
+theorem inputs {used : Object → Prop} : Inputs (σ := Unit) members none () raise archives [] named [user] units place used where
   seated := seated
   base := built _ _
   distinct := distinct
@@ -499,7 +543,7 @@ theorem inputs : Inputs (σ := Unit) members none () raise archives units place 
   plain o h := by rcases (lazy_iff o).mp h with rfl | rfl | rfl <;> decide
   rows i o ho := by
     obtain ⟨f, asks, h, n, there, -, -, same⟩ := member_row ho
-    refine ⟨_, there, fun listed hl l rows => ?_⟩
+    refine ⟨_, hard o, there, .all (K := fun d => used o → ¬Served [user] d → _) (fun d ask _ _ => unhidden ((seated.members o).mpr ⟨_, ho⟩) ask), fun listed hl l rows => ?_⟩
     cases AppendRows.ok_inj (show ok none = ok listed from hl)
     exact reads_row f asks h _ same l rows
   writes t i o r listed es _ ho hr hl w := by

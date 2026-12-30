@@ -2,8 +2,9 @@
 
 pub mod spans;
 
+use bald_parallel_write::SharedMut;
 use bald_pe_write_plan::{Disposition, Placement};
-use bald_pe_write_types::OutputSectionId;
+use bald_pe_write_types::{InputSectionRef, OutputSectionId};
 
 /// Where a section lands that the image leaves out.
 const fn left_out(disposition: Disposition) -> Placement {
@@ -144,6 +145,23 @@ impl From<&[Placement]> for Placements {
     }
 }
 
+/// The output section that now holds what was in `id`, and how much further on
+/// it begins there. `moves` has the one that each went into, if any.
+pub fn destination(moves: &[Option<(OutputSectionId, u64)>], mut id: OutputSectionId) -> (OutputSectionId, u64) {
+    let mut offset = 0u64;
+    while let Some((next, by)) = moves[id.index()] {
+        (id, offset) = (next, offset.saturating_add(by));
+    }
+    (id, offset)
+}
+
+/// How far what is at `offset` goes up. `breaks` ascend by the offset where
+/// each begins, and have how far all goes up from there to the next.
+pub fn distance(breaks: &[(u64, u64)], offset: u64) -> u64 {
+    let before = breaks.partition_point(|&(from, _)| from <= offset);
+    before.checked_sub(1).map_or(0, |last| breaks[last].1)
+}
+
 impl Placements {
     /// Those of an object without sections.
     pub const NONE: &'static Self =
@@ -182,11 +200,6 @@ impl Placements {
             }
         }
     }
-    /// The placements stored, in order, all of those that can change, and
-    /// where a section's is among them.
-    pub fn stored_mut(&mut self) -> (&Slots, &mut [Placement]) {
-        (&self.slots, &mut self.stored)
-    }
     /// Every placement stored, in order, to change: all but those of
     /// sections that the image leaves out.
     pub fn each_mut(&mut self) -> std::slice::IterMut<'_, Placement> {
@@ -202,11 +215,54 @@ impl Placements {
         }
         Some(())
     }
+    /// Sends what is in `from` to `to`, where `place` has an offset for its own.
+    pub fn relocate(&mut self, from: OutputSectionId, to: OutputSectionId, place: impl Fn(u64) -> Option<u64>) {
+        for placement in &mut self.stored {
+            if !placement.dropped()
+                && placement.out == from
+                && let Some(off) = place(placement.off)
+            {
+                placement.out = to;
+                placement.off = off;
+            }
+        }
+    }
+    /// Moves up what is in `out` at `from` or behind, but for the sections
+    /// that stay.
+    pub fn shift_but(&mut self, out: OutputSectionId, from: u64, by: u64, stays: impl Fn(usize) -> bool) -> Option<()> {
+        for (section, placement) in self.slots.sections().zip(&mut self.stored) {
+            if !placement.dropped() && placement.out == out && placement.off >= from && !stays(section) {
+                placement.off = placement.off.checked_add(by)?;
+            }
+        }
+        Some(())
+    }
+    /// Moves up what is in `out`, by the `distance` that `breaks` have for it.
+    pub fn spread(&mut self, out: OutputSectionId, breaks: &[(u64, u64)]) -> Option<()> {
+        for placement in &mut self.stored {
+            if !placement.dropped() && placement.out == out {
+                placement.off = placement.off.checked_add(distance(breaks, placement.off))?;
+            }
+        }
+        Some(())
+    }
     /// Moves all of the output section `from` to the offset `by` in `to`.
     pub fn join(&mut self, from: OutputSectionId, to: OutputSectionId, by: u64) -> Option<()> {
         for placement in &mut self.stored {
             if !placement.dropped() && placement.out == from {
                 placement.out = to;
+                placement.off = placement.off.checked_add(by)?;
+            }
+        }
+        Some(())
+    }
+    /// Sends all that is in each output section to another: `moved` has the
+    /// section and how much further on. None if an offset overflows.
+    pub fn send(&mut self, moved: &[(OutputSectionId, u64)]) -> Option<()> {
+        for placement in &mut self.stored {
+            if !placement.dropped() {
+                let (out, by) = moved[placement.out.index()];
+                placement.out = out;
                 placement.off = placement.off.checked_add(by)?;
             }
         }
@@ -237,6 +293,56 @@ impl Placements {
     /// Whether /OPT:REF collected any of the object's sections.
     pub fn any_collected(&self) -> bool {
         !self.collected.is_empty() || self.stored.iter().any(Placement::collected)
+    }
+}
+
+/// The placements of all objects, for several threads to write different ones.
+pub struct Writers<'p>(Vec<Writer<'p>>);
+
+struct Writer<'p> {
+    slots: &'p Slots,
+    stored: SharedMut<'p, Placement>,
+}
+
+impl<'p> Writers<'p> {
+    pub fn of(placements: &'p mut [Placements]) -> Self {
+        let of = |placements: &'p mut Placements| Writer {
+            slots: &placements.slots,
+            stored: SharedMut::new(&mut placements.stored),
+        };
+        Self(placements.iter_mut().map(of).collect())
+    }
+
+    /// Whose placement `input` has, and which of those.
+    fn find(&self, input: InputSectionRef) -> (SharedMut<'p, Placement>, usize) {
+        let Writer { slots, stored } = &self.0[input.object().index()];
+        let slot = slots.get(input.section().index()).expect("the section has a placement");
+        assert!(slot < stored.len());
+        (*stored, slot)
+    }
+
+    /// Give `input` a place, and leave the rest of its placement.
+    ///
+    /// # Safety
+    ///
+    /// No other thread may write the placement of `input`.
+    pub unsafe fn place(&self, input: InputSectionRef, out: OutputSectionId, off: u64) {
+        let (stored, slot) = self.find(input);
+        // SAFETY: the index is in bounds, and the caller has only one writer.
+        let old = unsafe { stored.read(slot) };
+        // SAFETY: the same.
+        unsafe { stored.write(slot, Placement { out, off, ..old }) };
+    }
+
+    /// Give `input` a placement.
+    ///
+    /// # Safety
+    ///
+    /// No other thread may write the placement of `input`.
+    pub unsafe fn write(&self, input: InputSectionRef, placement: Placement) {
+        let (stored, slot) = self.find(input);
+        // SAFETY: the index is in bounds, and the caller has only one writer.
+        unsafe { stored.write(slot, placement) };
     }
 }
 
@@ -326,9 +432,8 @@ mod tests {
         assert_eq!(placements.len(), 200);
         assert!((0..200).all(|at| placements[at] == placement(at)) && placements.get(200).is_none());
         assert!(placements.iter().copied().eq((0..200).map(placement)));
-        let (slots, stored) = placements.stored_mut();
-        assert_eq!(stored.len(), (0..200).filter(|&at| own(at)).count());
-        assert_eq!(slots.get(4).map(|slot| stored[slot].off), Some(4));
+        assert_eq!(placements.stored.len(), (0..200).filter(|&at| own(at)).count());
+        assert_eq!(placements.slots.get(4).map(|slot| placements.stored[slot].off), Some(4));
         // One that lost gets a place of its own when it is changed.
         placements[63].off = 7;
         placements[66].off = 9;

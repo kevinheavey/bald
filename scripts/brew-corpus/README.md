@@ -108,7 +108,7 @@ They need Python 3.12 or newer. A finished guest leaves an archive, which this M
   checkout of homebrew-core, read as text.
 - `capture.py` puts `guest/ld-shim.py` in the place of Apple's `ld`. In a debug build it changes Homebrew's compiler wrapper to
   `-O0 -g`, and CMake's and Meson's build type to debug. Afterwards it moves `/opt/homebrew` and the build directories away and
-  does each link again from the kept files. A link that fails or gives other facts is left out.
+  does each link again from the kept files. A program is kept as an input only if `-bundle_loader` names it. A link that fails or gives other facts is left out.
 - `dataset.py publish` adds to the pinned revision. Earlier packs stay. A formula needs a licence file at the top of
   its source archive, and so does each one whose library it links. `left-out.csv.gz` has the reasons.
 - `dataset.py check` reads every object: its hash and kind, Apple's files and members of archives, tokens, keys, environment

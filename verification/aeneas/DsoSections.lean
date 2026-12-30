@@ -60,8 +60,8 @@ theorem kept_ok (arena : Arena σ) {st c s}
   rw [← same (get.symm.trans first),is]
   simp [filled]
 
-theorem sections_ok (arena : Arena σ) {st d hs} {e : Ehdr} {common s} (other : e.e_machine ≠ bald_elf_types.EM_PPC)
-    (run : warnings.sections (σ := σ) st d hs e false common = ok (.Ok s)) : s.headers = hs := by
+theorem sections_ok (arena : Arena σ) {st d hs} {e : Ehdr} {lld common s} (other : e.e_machine ≠ bald_elf_types.EM_PPC)
+    (run : warnings.sections (σ := σ) st d hs e lld common = ok (.Ok s)) : s.headers = hs := by
   have leaf {g : Slice Std.U8} {w : alloc.vec.Vec (Slice Std.U8 × Slice Std.U8)} (run : (do
       let s ← bald_input_storage.LinkStorage.with_arena (σ := σ)
         warnings.sections.closure_3.Insts.CoreOpsFunctionFnOnceTupleMut11LinkArenaShared2Sections st (w,hs,g,e,common)
@@ -69,6 +69,14 @@ theorem sections_ok (arena : Arena σ) {st d hs} {e : Ehdr} {common s} (other : 
     have ⟨_,stored,ends⟩ := bind_ok.mp run
     cases same ends; exact kept_ok arena stored
   unfold warnings.sections at run
+  cases lld with
+  | true =>
+    peel run with names a1
+    peel run with o a2
+    peel run with strings a3
+    peel run with g a4
+    exact leaf run
+  | false =>
   simp only [other,Bool.false_eq_true,ite_false] at run
   peel run with names a1
   peel run with o a2

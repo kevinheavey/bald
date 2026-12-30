@@ -12,10 +12,10 @@ open Relr
 
 variable {c : Case} {β : Nat} {x : Inputs} {common : Nat × Nat → Option Name}
 
-/-- Both descriptions read the same inputs, and the detailed one gives COMMON storage sections of its own, one for each name. -/
-structure Sources (x : Inputs) (c : Case) (common : Nat × Nat → Option Name) : Prop where
+/-- Both descriptions read the same sections, and the detailed one gives COMMON storage sections of its own, one for each name. -/
+structure Parts (x : Inputs) (c : Case) (common : Nat × Nat → Option Name) : Prop where
   small : x.size ≤ c.link.source.files.size
-  objects : ∀ f < x.size, SameObject x[f]! c.link.source.files[f]!
+  parted : ∀ f < x.size, SameParts x[f]! c.link.source.files[f]!
   others : ∀ f < c.link.source.files.size, x.size ≤ f → c.link.source.files[f]!.path = "<common>"
   lost : ∀ f < x.size, ∀ n, c.link.source.dropped[f]!.contains n = dropped x f n
   plain : ∀ q : Nat × Nat, q.1 < x.size → common q = none
@@ -27,12 +27,18 @@ structure Sources (x : Inputs) (c : Case) (common : Nat × Nat → Option Name) 
   distinct : ∀ p q n, common p = some n → common q = some n → p = q
   unmerged : ∀ q n, common q = some n → Case.mergeable (origin_ c q) = false
 
-/-- One section, as both read it. -/
-theorem Sources.at_ (src : Sources x c common) {q : Nat × Nat} (h1 : q.1 < x.size) (h2 : q.2 < x[q.1]!.sections.size) :
-    SameSection x[q.1]!.bytes q.2 (x.at_ q) (origin_ c q) :=
-  (src.objects q.1 h1).sections.2 q.2 _ (by show _ = some x[q.1]!.sections[q.2]!; rw [getElem!_pos x[q.1]!.sections q.2 h2]; exact Array.getElem?_eq_getElem h2)
+/-- Both read the same objects, also their symbols. -/
+structure Sources (x : Inputs) (c : Case) (common : Nat × Nat → Option Name) : Prop extends Parts x c common where
+  objects : ∀ f < x.size, SameObject x[f]! c.link.source.files[f]!
 
-theorem Sources.merges (src : Sources x c common) {q : Nat × Nat} (h1 : q.1 < x.size) (h2 : q.2 < x[q.1]!.sections.size) (h3 : (x.at_ q).loaded = true) :
+instance {x : Inputs} {c : Case} {common : Nat × Nat → Option Name} : Coe (Sources x c common) (Parts x c common) := ⟨Sources.toParts⟩
+
+/-- One section, as both read it. -/
+theorem Parts.at_ (src : Parts x c common) {q : Nat × Nat} (h1 : q.1 < x.size) (h2 : q.2 < x[q.1]!.sections.size) :
+    SameSection x[q.1]!.bytes q.2 (x.at_ q) (origin_ c q) :=
+  (src.parted q.1 h1).sections.2 q.2 _ (by show _ = some x[q.1]!.sections[q.2]!; rw [getElem!_pos x[q.1]!.sections q.2 h2]; exact Array.getElem?_eq_getElem h2)
+
+theorem Parts.merges (src : Parts x c common) {q : Nat × Nat} (h1 : q.1 < x.size) (h2 : q.2 < x[q.1]!.sections.size) (h3 : (x.at_ q).loaded = true) :
     (x.at_ q).merges = Case.mergeable (origin_ c q) := by
   unfold Section.merges Case.mergeable
   rw [(src.at_ h1 h2).flags h3]
@@ -40,12 +46,12 @@ theorem Sources.merges (src : Sources x c common) {q : Nat × Nat} (h1 : q.1 < x
 theorem ascii_letters (n : String) : SystemLink.letters n = ascii n := rfl
 
 /-- Constants for linkers to merge are read alike. -/
-theorem Sources.parts (src : Sources x c common) (flat : c.flat = true) {q : Nat × Nat} (h1 : q.1 < x.size) (h2 : q.2 < x[q.1]!.sections.size)
+theorem Parts.constants (src : Parts x c common) (flat : c.flat = true) {q : Nat × Nat} (h1 : q.1 < x.size) (h2 : q.2 < x[q.1]!.sections.size)
     (h3 : (x.at_ q).loaded = true) (merges : (x.at_ q).merges = true) : Parted x[q.1]! q.2 (origin_ c q) := by
   have same := src.at_ h1 h2
   have there : x[q.1]!.sections[q.2]? = some (x.at_ q) := by show _ = some x[q.1]!.sections[q.2]!; rw [getElem!_pos x[q.1]!.sections q.2 h2]; exact Array.getElem?_eq_getElem h2
   have inside : q.1 < c.link.source.files.size := Nat.lt_of_lt_of_le h1 src.small
-  have count := (src.objects q.1 h1).sections.1
+  have count := (src.parted q.1 h1).sections.1
   have mine := (Bool.and_eq_true_iff.mp (Array.all_eq_true_iff_forall_mem.mp (Array.all_eq_true_iff_forall_mem.mp flat c.link.source.files[q.1]! (by rw [getElem!_pos _ q.1 inside]; exact Array.getElem_mem inside))
     (origin_ c q) (by show c.link.source.files[q.1]!.sections[q.2]! ∈ _; rw [getElem!_pos c.link.source.files[q.1]!.sections q.2 (by omega)]; exact Array.getElem_mem (by omega)))).2
   rw [same.loaded,h3,show Case.mergeable (origin_ c q) = true by rw [← src.merges h1 h2 h3]; exact merges] at mine
@@ -68,8 +74,8 @@ theorem Sources.parts (src : Sources x c common) (flat : c.flat = true) {q : Nat
     intro m e
     rw [← same.flags h3,← e,Nat.and_comm m,← Nat.and_assoc,bits,Nat.zero_and]
   have kind : (x.at_ q).kind ≠ 0 := by rw [← same.kind]; exact real
-  refine ⟨contents_same (src.objects q.1 h1) there h3 kind back,merges,stride,?_,?_,?_,?_,?_,back⟩
-  · have := (src.objects q.1 h1).relocs q.2 _ there h3
+  refine ⟨contents_same (src.parted q.1 h1) there h3 kind back,merges,stride,?_,?_,?_,?_,?_,back⟩
+  · have := (src.parted q.1 h1).relocs q.2 _ there h3
     rw [this,show c.link.source.files[q.1]!.sections[q.2]!.relocs = #[] from Array.isEmpty_iff.mp relocs]
     rfl
   · show (x.at_ q).frames = false
@@ -290,7 +296,7 @@ theorem entry_atom (ok : c.complete = true) (listed : c.listed = true) {q : Nat 
     exact ⟨i,li,same⟩
 
 /-- Its facts for a section that the detailed description has. -/
-theorem Sources.here (src : Sources x c common) {i : Nat} (li : i < c.program.atoms.size) {q : Nat × Nat} (e : from_ c i = q) (none_ : common q = none) :
+theorem Parts.here (src : Parts x c common) {i : Nat} (li : i < c.program.atoms.size) {q : Nat × Nat} (e : from_ c i = q) (none_ : common q = none) :
     q.1 < x.size ∧ q.2 < x[q.1]!.sections.size ∧ (x.at_ q).loaded = true ∧ dropped x q.1 q.2 = false := by
   subst e
   obtain ⟨a,b,_,_,d,f⟩ := src.own i li none_
@@ -317,7 +323,7 @@ theorem place_record {q : Nat × Nat} (merges : (x.at_ q).merges = false) (none_
   rw [merges,none_,at_]
   exact ⟨rfl,rfl⟩
 
-theorem common_at (src : Sources x c common) (ok : c.complete = true) (listed : c.listed = true) {q : Nat × Nat} {n : Name} (own : common q = some n) {b : Nat}
+theorem common_at (src : Parts x c common) (ok : c.complete = true) (listed : c.listed = true) {q : Nat × Nat} {n : Name} (own : common q = some n) {b : Nat}
     (at_ : c.places.base[q]? = some b) : (layoutOf x c common changed).common n = b ∧ n ∈ (layoutOf x c common changed).commons := by
   obtain ⟨i,li,rfl,mem⟩ := base_atom ok listed at_
   refine ⟨?_,List.mem_filterMap.mpr ⟨_,mem,own⟩⟩
@@ -386,13 +392,13 @@ theorem stubs (h : Alone c β) (alone : ∀ s, c.foreign s = true → (layoutOf 
     · cases got
   · cases mem
 
-theorem mem_keptOf (src : Sources x c common) {q : Nat × Nat} (own : common q = none) {i : Nat} (li : i < c.program.atoms.size) (e : from_ c i = q)
+theorem mem_keptOf (src : Parts x c common) {q : Nat × Nat} (own : common q = none) {i : Nat} (li : i < c.program.atoms.size) (e : from_ c i = q)
     (why : (c.places.base[q]?).isSome = true ∨ (x.at_ q).merges = true ∨ (x.at_ q).frames = true) : q ∈ (layoutOf x c common changed).kept := by
   obtain ⟨a,b,d,f⟩ := src.here li e own
   exact mem_kept.mpr ⟨a,b,d,f,why⟩
 
 /-- The addresses are those of the detailed description. -/
-theorem addressed (src : Sources x c common) (flat : c.flat = true) (ok : c.complete = true) (listed : c.listed = true) (entries : c.entries = true) (bounds : Bounded c) :
+theorem addressed (src : Parts x c common) (flat : c.flat = true) (ok : c.complete = true) (listed : c.listed = true) (entries : c.entries = true) (bounds : Bounded c) :
     Addressed x (layoutOf x c common changed) c common where
   whole := by
     intro q own merges b at_ i
@@ -404,7 +410,7 @@ theorem addressed (src : Sources x c common) (flat : c.flat = true) (ok : c.comp
     obtain ⟨j,lj,e⟩ := entry_atom ok listed at_
     obtain ⟨h1,h2,h3,_⟩ := src.here lj e own
     have merges' : (x.at_ q).merges = true := by rw [src.merges h1 h2 h3]; exact merges
-    have p := src.parts flat h1 h2 h3 merges'
+    have p := src.constants flat h1 h2 h3 merges'
     have size : (origin_ c q).data.size = (origin_ c q).size := p.size.trans p.same.size.symm
     have here := (place_constant (c := c) (common := common) (changed := changed) merges' i).1
     rw [ite_eq_left (by omega)] at here
@@ -429,7 +435,7 @@ theorem addressed (src : Sources x c common) (flat : c.flat = true) (ok : c.comp
     obtain ⟨j,lj,e⟩ := entry_atom ok listed at_
     obtain ⟨h1,h2,h3,_⟩ := src.here lj e own
     have merges' : (x.at_ q).merges = true := by rw [src.merges h1 h2 h3]; exact merges
-    have p := src.parts flat h1 h2 h3 merges'
+    have p := src.constants flat h1 h2 h3 merges'
     have size : (origin_ c q).data.size = (origin_ c q).size := p.size.trans p.same.size.symm
     have here := (place_constant (c := c) (common := common) (changed := changed) merges' i).2
     rw [ite_eq_left (by omega)] at here

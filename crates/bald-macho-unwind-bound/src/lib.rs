@@ -462,16 +462,11 @@ impl Reader<'_, '_, '_> {
         let (value, length) = (read(at)?, read(at + width)?);
         // `pc_begin` holds `plus - minus + value`, relative to the field.
         let field = section.addr.checked_add(at as u64)?;
+        // A section's end of the pair is an input address already, so `value`
+        // holds it. An assembler can pair a section with a symbol.
         let (minus_atom, minus_address) = self.target(minus, 0)?;
-        let (atom, address) = if minus.is_extern() {
-            let (atom, address) = self.target(plus, value)?;
-            (atom, address.wrapping_sub(minus_address).wrapping_add(field))
-        } else {
-            // A section-based pair holds `target - field` in input
-            // addresses, the field's section subtracted.
-            let atom = self.target(plus, 0)?.0;
-            (atom, field.wrapping_add(value))
-        };
+        let (atom, address) = self.target(plus, value)?;
+        let address = address.wrapping_sub(minus_address).wrapping_add(field);
         if !minus.is_extern() && !std::ptr::eq(self.object.sections.get(minus_atom.index())?, section) {
             return None;
         }

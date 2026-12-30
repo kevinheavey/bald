@@ -172,6 +172,14 @@ theorem sizes_checked {SHARDS OFFSETS : Std.Usize} (shards : Slice ShardDedup) :
                                   exact this top mt
   omega
 
+/-- The tables of the shards compared bytes, not hashes. So it does for all but links with many or long strings. -/
+def Bytewise (SHARDS : Std.Usize) {n : Std.Usize} (storage : bald_input_storage.LinkStorage) (scans : DedupScans n) (names : MergeNames) (d : PreDedupN n) (starts : alloc.vec.Vec Std.Usize) : Prop :=
+  ∃ exact : List ExactResult, Left d.shards.val (inputsOf scans names d.frag_table_sections starts) (exact.map (·.1.val)) (2^32)
+      (fun x => PlacedExact (bytesIn names.merge_data.deref x.section.val) x.long x.align.val) SHARDS.val names.names.val.length ∧
+    d.deferred.val = List.replicate d.frag_table_sections.val.length false ∧
+    ∀ (j : Nat) (id : MergeInputId), d.frag_table_sections.val[j]? = some id → ∃ t, d.frag_tables.val[j]? = some t ∧
+      FromExact storage scans.sections.val exact starts.val j id t
+
 /-- What `dedup_named` returns. The words of the hashed route stay in the result, for the tables that are expanded later. -/
 structure Deduped {SHARDS n : Std.Usize} (storage : bald_input_storage.LinkStorage) (scans : DedupScans n) (names : MergeNames) (d : PreDedupN n)
     (starts : alloc.vec.Vec Std.Usize) : Prop where
@@ -188,11 +196,7 @@ structure Deduped {SHARDS n : Std.Usize} (storage : bald_input_storage.LinkStora
     s.sizes.val[v]? = some top → s.aligns.val[v]? = some a → 0 < top.val → top.val + max a.val 1 ≤ budget sh
   /-- One of the two routes. -/
   route :
-    (∃ exact : List ExactResult, Left d.shards.val (inputsOf scans names d.frag_table_sections starts) (exact.map (·.1.val)) (2^32)
-        (fun x => PlacedExact (bytesIn names.merge_data.deref x.section.val) x.long x.align.val) SHARDS.val names.names.val.length ∧
-      d.deferred.val = List.replicate d.frag_table_sections.val.length false ∧
-      ∀ (j : Nat) (id : MergeInputId), d.frag_table_sections.val[j]? = some id → ∃ t, d.frag_tables.val[j]? = some t ∧
-        FromExact storage scans.sections.val exact starts.val j id t) ∨
+    Bytewise SHARDS storage scans names d starts ∨
     (Left d.shards.val (inputsOf scans names d.frag_table_sections starts) (d.results.val.map (·.val)) (2^31+1)
         (fun x => Placed scans.hashed2 (bytesIn names.merge_data.deref x.section.val) x.long x.align.val) SHARDS.val names.names.val.length ∧
       d.result_start = starts ∧ (∀ s ∈ d.shards.val, ∀ top ∈ s.sizes.val, top.val < 2^31+1) ∧

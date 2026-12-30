@@ -120,7 +120,7 @@ pub fn materialize<B: Into<Vec<u8>>>(
 }
 
 #[cfg(unix)]
-pub fn normalize_wine_search(log: &mut [u8]) -> Result<()> {
+pub fn normalize_wine_search(log: &mut Vec<u8>) -> Result<()> {
     bald_c2_artifacts::wine::normalize_wine_search(log)
 }
 
@@ -417,7 +417,7 @@ pub fn profile(
         Ok(slot.as_ref().unwrap().path().join(format!("{index}.lib")))
     };
     for (i, &arg) in args.iter().enumerate() {
-        if arg.starts_with("--msvc-ltcg=") {
+        if arg.starts_with("--msvc-ltcg=") || arg.starts_with("--cache=") {
             continue;
         }
         let key = arg.trim_start_matches(['-', '/']).split(':').next().unwrap_or_default().to_ascii_lowercase();

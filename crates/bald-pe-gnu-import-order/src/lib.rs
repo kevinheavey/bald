@@ -111,12 +111,17 @@ pub fn arrange(
             Descriptor::Short(index),
         ));
     }
-    entries.sort_by(|a, b| a.0.cmp(&b.0));
-    slots.sort_unstable();
-    for ((_, descriptor), slot) in entries.into_iter().zip(slots) {
+    for (descriptor, slot) in deal(entries, slots) {
         match descriptor {
             Descriptor::Native(oi, si) => sections.placements[oi][si].off = slot,
             Descriptor::Short(index) => idata.set_descriptor_offset(index, slot),
         }
     }
+}
+
+/// Gives the places to the things in the order of their keys, the lowest first.
+fn deal<K: Ord, T>(mut things: Vec<(K, T)>, mut places: Vec<u64>) -> Vec<(T, u64)> {
+    things.sort_by(|a, b| a.0.cmp(&b.0));
+    places.sort_unstable();
+    things.into_iter().zip(places).map(|((_, thing), place)| (thing, place)).collect()
 }

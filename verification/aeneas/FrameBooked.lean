@@ -44,25 +44,32 @@ theorem stack_end : ∀ {qs : List Plan} {n : Nat} {p : Plan}, Stack n qs → p.
 theorem asked (linked : Linked σ) {offset : Std.U64} {code : bald_layout_merge_types.OutputSectionId} {span header : Std.U64} {cie : Option Std.U64}
     {e : _root_.bald_output_apply_eh.bald_plt_unwind.x86.Entries} (plain : e.bias = false) (short : offset.val+28 < 2^32) (low : ∀ c ∈ cie, c.val ≤ offset.val) {p : Plan}
     (ran : _root_.bald_output_apply_eh.bald_plt_unwind.x86.describe (σ := σ) (blank offset code span header false true) cie e = ok (.Ok (),p)) (next : Option Plan) :
-    (∃ own e len back, Ready (before p next) own e len back ∧ (own = true ∨ ∃ c, cie = some c)) ∧ p.offset = offset ∧ p.span = span ∧ p.cie = cie.getD offset := by
+    (∃ own e len back, Ready (before p next) own e len back ∧ (own = true ∨ ∃ c, cie = some c)) ∧ p.offset = offset ∧ p.span = span ∧ p.cie = cie.getD offset ∧
+      p.section = code ∧ p.code_offset = 0#u64 := by
   have blank_ : (Array.repeat 128#usize 0#u8).val = List.replicate 128 0#u8 := by simp [Array.repeat]
   unfold blank at ran
   generalize Array.repeat 128#usize 0#u8 = zeros at ran blank_
   have run := linked.describe_ _ _ _ _ ran
-  obtain ⟨len,back,⟨a,b,c,d,e,f,g,h,i,j⟩,at_,span,named⟩ := FramePlt.describes (q := .mk none offset code span 0#u64 zeros 0#u8 false true false offset 0#u8 (UScalar.cast .U8 header) 0#u8 none) (p := p) (e := ⟨e.split,e.header,e.ibt,e.bias⟩) rfl rfl rfl rfl plain blank_ short low run
-  refine ⟨⟨_,_,len,back,⟨a,b,c,d,e,f,g,h,i,j⟩,?_⟩,at_,span,named⟩
+  obtain ⟨len,back,⟨a,b,c,d,e,f,g,h,i,j⟩,at_,span,named,part,start⟩ := FramePlt.describes (q := .mk none offset code span 0#u64 zeros 0#u8 false true false offset 0#u8 (UScalar.cast .U8 header) 0#u8 none) (p := p) (e := ⟨e.split,e.header,e.ibt,e.bias⟩) rfl rfl rfl rfl plain blank_ short low run
+  refine ⟨⟨_,_,len,back,⟨a,b,c,d,e,f,g,h,i,j⟩,?_⟩,at_,span,named,part,start⟩
   cases cie with
   | none => exact .inl rfl
   | some c => exact .inr ⟨c,rfl⟩
+
+/-- What one call adds to the plans: nothing if `FrameAdded.Skips` has a reason, else the plan of the whole section. -/
+def Adds (eh : Frames (σ := σ)) (plt : bald_layout_types.PltSections) (sections : Slice (bald_layout_merge_types.OutputSection (σ := σ))) (ps ps' : List Plan) : Prop :=
+  ps' = ps ∧ FrameAdded.Skips eh plt sections .X86_64 ∨
+    ∃ p s, ps' = p :: ps ∧ SliceOutputSection.Insts.CoreOpsIndexIndexOutputSectionIdOutputSection.index sections plt.code = ok s ∧ p.section = plt.code ∧ p.span = s.size ∧
+      p.code_offset = 0#u64 ∧ s.size ≠ 0#u64
 
 /-- **One more call of `attach_one`.** For x86-64 with distances of 32 bits, and a PLT that is aligned like its entries. -/
 theorem booked (linked : Linked σ) {files : Slice (File (σ := σ))} {n : Nat} {first eh eh' : Frames (σ := σ)} {ps : List Plan} {v : alloc.vec.Vec (Frag (σ := σ))}
     (book : Book files v.val n first eh ps) (frags : alloc.rcs.arc.Arc.Insts.CoreOpsDerefDeref.deref alloc.alloc.Global first.frags = ok v)
     {plt : bald_layout_types.PltSections} {sections : Slice (bald_layout_merge_types.OutputSection (σ := σ))} {hints : bald_plt_unwind_types.Hints} (narrow : hints.wide = false)
     (plain : hints.bias = false) (short : eh.size.val+24 < 2^32) (ran : _root_.bald_output_apply_eh.bald_plt_unwind.attach_one eh plt sections (.X86_64,files,hints) = ok (.Ok (),eh')) :
-    ∃ ps', Book files v.val n first eh' ps' := by
-  rcases FrameAdded.attached (by rw [book.same.1]; exact frags) ran with rfl | ⟨s,offset,x64,usual,p,cie,_,some_,off,wide_,std,added,is,header⟩
-  · exact ⟨ps,book⟩
+    ∃ ps', Book files v.val n first eh' ps' ∧ Adds eh plt sections ps ps' ∧ total_ ps' ≤ total_ ps+255 := by
+  rcases FrameAdded.attached (by rw [book.same.1]; exact frags) ran with ⟨rfl,skips⟩ | ⟨s,offset,x64,usual,p,cie,index,some_,off,wide_,std,added,is,header⟩
+  · exact ⟨ps,book,.inl ⟨rfl,skips⟩,by omega⟩
   obtain rfl : true = x64 := Result.ok_injective wide_
   rw [narrow] at std
   obtain ⟨described,size,count⟩ := added
@@ -70,12 +77,14 @@ theorem booked (linked : Linked σ) {files : Slice (File (σ := σ))} {n : Nat} 
   have low : ∀ c ∈ cie, c.val ≤ offset.val := fun c m => by
     obtain ⟨frag,_,_,rfl,le,_⟩ := header c m; exact le
   rw [narrow] at described
-  obtain ⟨ready,at_,span,named⟩ := asked linked plain (by omega) low described eh.generated
+  obtain ⟨ready,at_,span,named,part,start⟩ := asked linked plain (by omega) low described eh.generated
+  have adds : Adds eh plt sections ps (before p eh.generated :: ps) := .inr ⟨_,s,rfl,index,part,span,start,some_⟩
   have some_ : 0 < s.size.val := Nat.pos_of_ne_zero fun h => some_ (UScalar.eq_of_val_eq h)
   have sum : total_ (before p eh.generated :: ps) = p.len.val+total_ ps := rfl
   have rev : total_ ps.reverse = total_ ps := by unfold total_; rw [List.map_reverse,List.sum_reverse]
   simp only at size count
-  refine ⟨before p eh.generated :: ps,?_,?_,?_,?_,?_,?_,?_⟩
+  have byte : p.len.val < 2^8 := p.len.bv.isLt
+  refine ⟨before p eh.generated :: ps,⟨?_,?_,?_,?_,?_,?_,?_⟩,adds,by omega⟩
   · rw [is]; exact .next (p := before p eh.generated) book.chain
   · rw [List.reverse_cons]
     refine stack_end book.stack ?_

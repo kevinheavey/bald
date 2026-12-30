@@ -307,7 +307,8 @@ theorem walk_keeps (good : g.Good) (l : ∀ o, Logged (marks o) o log notes) (sc
     (roots : ∀ o n, w.root o n = true ↔ ∃ m ∈ start, At m o n) (names : w.asked = asked.map fun n => PeParts.spelled n.val)
     /- What its tables of names have, and what the rows mean. -/
     {T : PeLink.Meaning.Lookup} (tables : PeBindSearch.Tables g.graph.bindings T) (finds : ∀ n, T.Finds n (w.name n))
-    (rows : T.Fits x fun r => (w.least x counts).chosen r.1 r.2 = true ∧ (w.least x counts).root r.1 r.2 = true ∨ w.spared r.1 r.2 = true)
+    (rows : T.Fits x link fun r => (w.least x counts).chosen r.1 r.2 = true ∧ (w.least x counts).root r.1 r.2 = true ∨ w.spared r.1 r.2 = true)
+    (real : ∀ n h r, (w.least x counts).Uses x n → x.names n = some h → x.within h = some r → ∃ p, link.named n = .ok p ∧ h.Is x link p)
     (graded : Graded g w x link kept) (collect : link.options.job.collect = true)
     /- Selection chose the same copies, and no pointer that Bald leaves out (`spared`) has company. Exception rows go with their functions. -/
     (chosen : ∀ f i o n s, link.Bare x kept f i o n s → w.chosen i n = true)
@@ -333,7 +334,7 @@ theorem walk_keeps (good : g.Good) (l : ∀ o, Logged (marks o) o log notes) (sc
     fun f i o n s bare fixed => by
       have there := (roots i n).mpr (fixed_starts began roles collect bare (sees.chosen f i o n s bare) fixed)
       simp [Walked.least, there, counted f i o n s bare fixed]
-  refine ⟨(w.least_closed x counts).keeps (Lookup.agrees finds rows) whole planned hx hm knows plain ends known apart means rowed, fun _ _ h => (walk_closed good l scope reads tables finds
+  refine ⟨(w.least_closed x counts).keeps (Lookup.agrees finds rows real) whole planned hx hm knows plain ends known apart means rowed, fun _ _ h => (walk_closed good l scope reads tables finds
     reached (fun o n _ root => (roots o n).mp root) (fun n mem r to_ => ?_)).least counts h⟩
   rw [names] at mem
   obtain ⟨k, hk, rfl⟩ := List.mem_map.mp mem

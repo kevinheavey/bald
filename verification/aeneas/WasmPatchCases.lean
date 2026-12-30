@@ -155,6 +155,13 @@ def movable : Patcher := { link with
   opts := { link.opts with module := { link.opts.module with kind := .Shared }, threading := .SharedMemory }
   inputs := ⟨vec [{ file with data := vec [{ chunk with relocs := ⟨5#usize, 7#usize⟩ }, { chunk with relocs := ⟨5#usize, 6#usize⟩, tls := true }] }],
     slice [vec [9#u32]], vec [true]⟩ }
+/-- There, an offset from the base of memory to the variable, and to a symbol with a fixed address instead of it. -/
+def offset (flags : Std.U32) : Option (Option Nat) :=
+  let symbols := vec [symbol, { symbol with kind := 1#u8, index := 0#u32, flags }]
+  (get (Patcher.value { movable with inputs := ⟨vec [{ file with symbols }], slice [vec [9#u32]], vec [true]⟩ } 0#usize ⟨11#u8, 0#usize, 1#u32, 0#i64⟩ none)).map fun
+    | .Ok v => some v.val
+    | .Err _ => none
+def PatchFixed := (offset 0#u32, offset 512#u32)
 def bases : stores.Bases := ⟨8#u32, 9#u32, 3#usize, false⟩
 
 def target (symbol : Std.Usize) : Option (List Nat) :=
@@ -171,5 +178,25 @@ def StoreEntry := target 2#usize
 def StoreGiven := target 5#usize
 def StorePlace := stored false
 def StoreBlock := stored true
+
+/-- It has a global for the address of each symbol but the last, which a loader supplies. -/
+def owning : Patcher := { movable with
+  got := ⟨[((0#usize, 0#usize), 6#u32), ((0#usize, 1#usize), 2#u32), ((0#usize, 2#usize), 3#u32), ((0#usize, 3#usize), 4#u32), ((0#usize, 4#usize), 7#u32),
+    ((0#usize, 5#usize), 1#u32)], true⟩ }
+
+def GlobalLate : Option (List (Nat × List Nat)) :=
+  (get (addresses.Patcher.global_addresses owning bases (.new _))).bind fun
+    | (.Ok _, l) => some (l.val.map fun x => (x.1.val, parts x.2))
+    | (.Err _, _) => none
+def GlobalTarget := GlobalLate
+def GlobalOuter := GlobalLate
+
+def placed (p : Patcher) : Option (List (Nat × Nat)) :=
+  (get (addresses.Patcher.thread_addresses p)).map (·.val.map fun x => (x.1.val, x.2.val))
+def GlobalPlace := placed owning
+/-- Here the thread-local is missing. -/
+def GlobalMissing :=
+  let symbols := vec [symbol, symbol, symbol, { symbol with kind := 1#u8, flags := 272#u32 }, symbol, symbol]
+  placed { owning with inputs := ⟨vec [{ file with symbols }], slice [vec [9#u32]], vec [true]⟩ }
 
 end WasmPatchCases

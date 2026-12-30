@@ -333,12 +333,17 @@ def before (p : Plan) (next : Option Plan) : Plan :=
 def blank (offset : Std.U64) (code : bald_layout_merge_types.OutputSectionId) (span header : Std.U64) (wide x64 : Bool) : Plan :=
   .mk none offset code span 0#u64 (Array.repeat 128#usize 0#u8) 0#u8 wide x64 false offset 0#u8 (UScalar.cast .U8 header) 0#u8 none
 
+/-- Why `attach_one` adds nothing: there is no `.eh_frame` to add to, the PLT has the entries of LLD's retpolines, the format is another, or the section is empty. -/
+def Skips (eh : Frames (σ := σ)) (plt : bald_layout_types.PltSections) (sections : Slice (bald_layout_merge_types.OutputSection (σ := σ))) (arch : bald_elf_types.Arch) : Prop :=
+  eh.input = .None ∨ plt.retpoline = true ∨ bald_elf_types.Arch.is_x86_family arch = ok false ∨
+    ∃ s, SliceOutputSection.Insts.CoreOpsIndexIndexOutputSectionIdOutputSection.index sections plt.code = ok s ∧ s.size = 0#u64
+
 /-- **`attach_one` changes nothing, or adds one plan** behind the records so far. The end mark of four bytes moves behind it. The header that the plan names is one of the inputs'
 with the bytes of `standard` and without relocations, or its own. -/
 theorem attached {eh eh' : Frames (σ := σ)} {plt : bald_layout_types.PltSections} {sections : Slice (bald_layout_merge_types.OutputSection (σ := σ))} {arch : bald_elf_types.Arch}
     {files : Slice (File (σ := σ))} {hints : bald_plt_unwind_types.Hints} {v : alloc.vec.Vec (Frag (σ := σ))} (frags : alloc.rcs.arc.Arc.Insts.CoreOpsDerefDeref.deref alloc.alloc.Global eh.frags = ok v)
     (ran : bald_plt_unwind.attach_one eh plt sections (arch,files,hints) = ok (.Ok (),eh')) :
-    eh' = eh ∨ ∃ s offset x64 usual p cie, SliceOutputSection.Insts.CoreOpsIndexIndexOutputSectionIdOutputSection.index sections plt.code = ok s ∧ s.size ≠ 0#u64 ∧
+    eh' = eh ∧ Skips eh plt sections arch ∨ ∃ s offset x64 usual p cie, SliceOutputSection.Insts.CoreOpsIndexIndexOutputSectionIdOutputSection.index sections plt.code = ok s ∧ s.size ≠ 0#u64 ∧
       offset.val = eh.size.val-4 ∧ bald_elf_types.Arch.is_x86_64 arch = ok x64 ∧ _root_.bald_output_apply_eh.bald_plt_unwind.x86.standard (σ := σ) x64 hints.wide = ok usual ∧
       let plan := blank offset plt.code s.size plt.header_size hints.wide x64
       Added (σ := σ) plan { split := plt.lazy.isSome, header := plt.header_size != 0#u64, ibt := plt.ibt, bias := hints.bias } cie eh.fde_count (eh'.size,eh'.fde_count,p) ∧
@@ -348,18 +353,24 @@ theorem attached {eh eh' : Frames (σ := σ)} {plt : bald_layout_types.PltSectio
   simp only [uncurry_apply_pair] at ran
   have same : ∀ {x y : Frames (σ := σ)}, (ok (core.result.Result.Ok (),x) : Result (core.result.Result Unit anyhow.Error × Frames (σ := σ))) = ok (.Ok (),y) → y = x := fun h => by
     simp only [ok.injEq,Prod.mk.injEq,true_and] at h; exact h.symm
-  obtain ⟨b,_,ran⟩ := unbind ran
+  obtain ⟨b,none_,ran⟩ := unbind ran
   split at ran
-  · exact .inl (same ran)
+  · rename_i yes
+    subst yes
+    refine .inl ⟨same ran,.inl ?_⟩
+    unfold bald_eh_frame_policy.Input.Insts.CoreCmpPartialEqInput.eq at none_
+    generalize eh.input = i at none_
+    cases i <;> first | rfl | simp [Discriminant.read_discriminant,bald_eh_frame_policy.Input.read_discriminant] at none_
   split at ran
-  · exact .inl (same ran)
-  obtain ⟨b1,_,ran⟩ := unbind ran
+  · exact .inl ⟨same ran,.inr (.inl (by assumption))⟩
+  obtain ⟨b1,family,ran⟩ := unbind ran
   split at ran
   swap
-  · exact .inl (same ran)
+  · rename_i no
+    exact .inl ⟨same ran,.inr (.inr (.inl (family.trans (congrArg ok (Bool.eq_false_iff.mpr no)))))⟩
   obtain ⟨s,index,ran⟩ := unbind ran
   split at ran
-  · exact .inl (same ran)
+  · exact .inl ⟨same ran,.inr (.inr (.inr ⟨s,index,by assumption⟩))⟩
   rename_i some_
   obtain ⟨x64,wide_,ran⟩ := unbind ran
   obtain ⟨phase,e,ran⟩ := unbind ran

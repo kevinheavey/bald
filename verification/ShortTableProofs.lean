@@ -91,7 +91,7 @@ theorem family_output {name : String} (hf : name ∈ [".init_array",".fini_array
   rw [called,family_known name hf,Bool.true_and] at this
   exact (family_member hf n).mpr this
 
-theorem tabled_family (src : Sources x c common) {name : String} (hf : name ∈ [".init_array",".fini_array",".preinit_array"]) :
+theorem tabled_family (src : Parts x c common) {name : String} (hf : name ∈ [".init_array",".fini_array",".preinit_array"]) :
     ∀ o < x.size, ∀ s < x[o]!.sections.size, member x (ascii name) (o,s) = true → c.tabled (origin_ c (o,s)) = true := by
   intro o lo s ls is
   have called : (x.at_ (o,s)).name = ascii (origin_ c (o,s)).name := (src.at_ (q := (o,s)) lo ls).name.symm
@@ -128,7 +128,7 @@ theorem tabled_family (src : Sources x c common) {name : String} (hf : name ∈ 
       · rw [show ".dtors"++"." = ".dtors." by decide] at e; simp [e]
   · rw [out]; simp
 
-theorem tabled_routine (src : Sources x c common) {name : String} (hf : name ∈ [".init",".fini"]) :
+theorem tabled_routine (src : Parts x c common) {name : String} (hf : name ∈ [".init",".fini"]) :
     ∀ o < x.size, ∀ s < x[o]!.sections.size, member x (ascii name) (o,s) = true → c.tabled (origin_ c (o,s)) = true := by
   intro o lo s ls is
   have called : (x.at_ (o,s)).name = ascii (origin_ c (o,s)).name := (src.at_ (q := (o,s)) lo ls).name.symm
@@ -142,7 +142,7 @@ theorem tabled_routine (src : Sources x c common) {name : String} (hf : name ∈
   rcases hf with rfl | rfl <;> simp
 
 /-- The facts about the inputs that the tables need. -/
-theorem same_of (src : Sources x c common) (k : Checked c)
+theorem same_of (src : Parts x c common) (k : Checked c)
     (members : ∀ i < c.program.atoms.size, common (from_ c i) = none → x[(from_ c i).1]!.member = false → c.program.named.contains c.program.atoms[i]!.file = true) : Same x c common := by
   have lined := k.lined
   unfold Case.lined at lined
@@ -180,7 +180,7 @@ theorem same_of (src : Sources x c common) (k : Checked c)
     rfl
 
 /-- The sections in tables are in one piece. -/
-theorem lined_flat (src : Sources x c common) (k : Checked c) {i : Nat} (li : i < c.program.atoms.size) (own : common (from_ c i) = none)
+theorem lined_flat (src : Parts x c common) (k : Checked c) {i : Nat} (li : i < c.program.atoms.size) (own : common (from_ c i) = none)
     (tabled : c.tabled (origin_ c (from_ c i)) = true) : Case.mergeable (c.data i) = false ∧ Case.mergeable (origin_ c (from_ c i)) = false := by
   have lined := k.lined
   unfold Case.lined at lined
@@ -198,7 +198,7 @@ theorem lined_flat (src : Sources x c common) (k : Checked c) {i : Nat} (li : i 
   exact flat
 
 /-- The rows that the parts of a table are for have only sections of the inputs. -/
-theorem parts_own (src : Sources x c common) {keep : SystemLink.Contribution → Bool} (away : ∀ d : SystemLink.Contribution, d.name = ".bss" → keep d = false) {ps : List (Nat × Nat)}
+theorem parts_own (src : Parts x c common) {keep : SystemLink.Contribution → Bool} (away : ∀ d : SystemLink.Contribution, d.name = ".bss" → keep d = false) {ps : List (Nat × Nat)}
     (ok : c.parts keep = some ps) {i base : Nat} (mem : (i,base) ∈ ps) : i < c.program.atoms.size ∧ common (from_ c i) = none ∧ c.program.atoms[i]!.data.size ≠ 0 ∧
       keep c.program.atoms[i]!.data = true := by
   obtain ⟨li,some_,yes,_⟩ := ((parts_mem ok).1 i base).mp mem
@@ -207,7 +207,7 @@ theorem parts_own (src : Sources x c common) {keep : SystemLink.Contribution →
   | none => rfl
   | some n => rw [away _ (src.storage i li n own).1] at yes; cases yes
 
-theorem routine_there (src : Sources x c common) (k : Checked c) (fit : Fit c β) (same : Same x c common) {name : String} (hf : name ∈ [".init",".fini"]) :
+theorem routine_there (src : Parts x c common) (k : Checked c) (fit : Fit c β) (same : Same x c common) {name : String} (hf : name ∈ [".init",".fini"]) :
     ∃ stop, Row x (image c β) (layoutOf x c common changed) (ascii name) true stop := by
   have ad := addressed (changed := changed) src k.flat k.complete k.listed k.entries k.bounds
   have mine : ∃ tag symbol, (name,tag,symbol) ∈ [(".init",12,c.options.init),(".fini",13,c.options.fini)] := by
@@ -255,7 +255,7 @@ theorem routine_there (src : Sources x c common) (k : Checked c) (fit : Fit c β
     simp
 
 /-- One of the pairs of names around a family of constructors. -/
-theorem family_there (src : Sources x c common) (k : Checked c) (same : Same x c common) {name start stop : String}
+theorem family_there (src : Parts x c common) (k : Checked c) (same : Same x c common) {name start stop : String}
     (which : (name,start,stop) ∈ [(".preinit_array","__preinit_array_start","__preinit_array_end"),(".init_array","__init_array_start","__init_array_end"),
       (".fini_array","__fini_array_start","__fini_array_end")]) {end_ : Bool} {a : Nat} (at_ : c.places.edge[if end_ then stop else start]? = some a) :
     ∃ b, Row x (image c β) (layoutOf x c common changed) (ascii name) false b ∧ some a = some (if end_ then b else (layoutOf x c common changed).first (ascii name)) := by
@@ -325,7 +325,7 @@ theorem family_there (src : Sources x c common) (k : Checked c) (same : Same x c
   simpa using named
 
 /-- The two names around all sections with a name. -/
-theorem range_there (src : Sources x c common) (k : Checked c) (same : Same x c common) {s : String} {end_ : Bool} {a : Nat}
+theorem range_there (src : Parts x c common) (k : Checked c) (same : Same x c common) {s : String} {end_ : Bool} {a : Nat}
     (at_ : c.places.edge[(if end_ then "__stop_" else "__start_")++s]? = some a) (bound : SystemLink.Live.Graph.bounds ((if end_ then "__stop_" else "__start_")++s) = some s) :
     ∃ b, Row x (image c β) (layoutOf x c common changed) (ascii s) false b ∧ some a = some (if end_ then b else (layoutOf x c common changed).first (ascii s)) := by
   have ad := addressed (changed := changed) src k.flat k.complete k.listed k.entries k.bounds
@@ -417,7 +417,7 @@ theorem range_there (src : Sources x c common) (k : Checked c) (same : Same x c 
     | true => exact at_.symm.trans hq
 
 /-- The alignments allow every address that the program can have. -/
-theorem rounds (src : Sources x c common) (k : Checked c) (fit : Fit c β) : ∀ q ∈ (layoutOf x c common changed).kept, max 1 (x.at_ q).align ∣ β := by
+theorem rounds (src : Parts x c common) (k : Checked c) (fit : Fit c β) : ∀ q ∈ (layoutOf x c common changed).kept, max 1 (x.at_ q).align ∣ β := by
   intro q mq
   by_cases two : c.view.kind = 2
   · rw [fit.1 two]; exact Nat.dvd_zero _
@@ -426,7 +426,7 @@ theorem rounds (src : Sources x c common) (k : Checked c) (fit : Fit c β) : ∀
   unfold Case.movable at ok
   simp only [Bool.or_eq_true,beq_iff_eq,two,false_or,Bool.and_eq_true] at ok
   have inside : q.1 < c.link.source.files.size := Nat.lt_of_lt_of_le h1 src.small
-  have count := (src.objects q.1 h1).sections.1
+  have count := (src.parted q.1 h1).sections.1
   have mine := Array.all_eq_true_iff_forall_mem.mp (Array.all_eq_true_iff_forall_mem.mp ok.1.1.1.2 c.link.source.files[q.1]! (by rw [getElem!_pos _ q.1 inside]; exact Array.getElem_mem inside))
     (origin_ c q) (by show c.link.source.files[q.1]!.sections[q.2]! ∈ _; rw [getElem!_pos c.link.source.files[q.1]!.sections q.2 (by omega)]; exact Array.getElem_mem (by omega))
   have same := src.at_ h1 h2

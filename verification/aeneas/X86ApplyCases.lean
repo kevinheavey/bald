@@ -1,4 +1,5 @@
 import OutputApplyX8664Section
+import ForeignFields
 
 /-! x86-64 instructions that the applier rewrites, with the bytes around them. -/
 open Aeneas Aeneas.Std Result bald_output_apply_x86_64_section bald_output_apply_x86_64_section.bald_output_apply_x86_64
@@ -23,6 +24,22 @@ def ApplyCall : Option (Bool × List Nat) := relaxed .RelaxCallToDirect true [0x
 
 /-- Out of reach, it stays a load. -/
 def ApplyFar : Option (Bool × List Nat) := relaxed .RelaxMovToLea false [0x90, 0x48, 0x8b, 0x05, 0, 0, 0, 0] 0x100000000#i64
+
+/-- Bald would load the address as a number, but it is too large for that. The distance fits. -/
+def GotDistance : Option (Bool × List Nat) :=
+  match (got.relax (section_ [0x90, 0x48, 0x8b, 0x05, 0, 0, 0, 0]) 4#usize (42#u32, .RelaxMovToLea) (false, true) (103#u8, false) (0x100000104#i64, (-4)#i64, 0x100000004#i64)).match with
+  | .ok (done, s) => some (done, shown s)
+  | _ => none
+
+/-- In GNU mode, a distance from the thread pointer is not moved by the addend. -/
+def ThreadBias : Option Int := match (tls.tls_bias false (-3)#i64).match with
+  | .ok v => some v.val
+  | _ => none
+
+/-- The call of a descriptor has two bytes, which can be the last of a section. -/
+def SectionCall : Option Nat := match (bald_output_apply_util.reloc_width 35#u32).match with
+  | .ok v => some v.val
+  | _ => none
 
 /-- An imported variable's offset is added from its slot. -/
 def ApplySlot : Option (List Nat) := (threaded .Small true).map (·.take 12)
@@ -53,6 +70,23 @@ def ApplyReach : Option Bool :=
 def ApplyDeferred : List (Option (Option Nat)) := [8#u8, 0#u8].map fun flags =>
   match (bald_input_types.SymbolValue.get 5#u64 flags).match with
   | .ok v => some (v.map (·.val))
+  | _ => none
+
+/-! A section with a loader, where each symbol has the entry 0x1030 in the PLT. -/
+
+inductive Model
+instance : Foreign Model := by constructor <;> exact Unit
+instance : ForeignCalls Model := by
+  constructor
+  foreign_fn bald_output_apply_routing.weak_call_plt => fun _ _ _ _ _ _ => ok (some 0x1030#i64)
+  all_goals intros; exact fail .panic
+
+set_option linter.unusedTactic false in
+def calling : Section (σ := Model) := {(by repeat' (first | exact () | exact none | exact false | exact [] | exact 0#usize | exact 0#u64 | exact 0#u32 | exact 0#u16 | exact 0#u8 | exact 0#i64 | exact 0#i32 | exact Slice.from [] (by simp) | exact alloc.vec.Vec.new _ | exact "" | constructor!) : Section (σ := Model)) with weak_calls := true, tls_offsets := false}
+
+/-- The call of a function without an address goes to that entry, with the addend of the relocation. -/
+def SectionCallee : Option (Int × Int) := match (row.Section.operands calling 4#u32 1#u32 0#u64 (-4)#i64).match with
+  | .ok ⟨v, a⟩ => some (v.val, a.val)
   | _ => none
 
 end X86ApplyCases

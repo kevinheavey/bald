@@ -42,8 +42,8 @@ def DynamicEntries.asked (d : DynamicEntries) : List (List Std.U8 × DsoRefKind)
 /-- The symbol table with this header gives these definitions, and these names that it asks others for. -/
 def Scanned (content : cell.MapCell (σ := σ) → Option Map) (l : Library (σ := σ)) (h : Shdr) (defs : Definitions (σ := σ))
     (old new : List (List Std.U8 × DsoRefKind)) (t : Tables) (s : Source (σ := σ)) : Prop :=
-  Read content l h t defs s ∧ (l.lld = false → ∃ asks, new = old ++ asks ∧
-    Asked s.lookup (needsOf l).val (List.range' 1 (t.syms.val.length - 1)) asks)
+  Read content l h t defs s ∧ (∃ asks, new = old ++ asks ∧
+    Asked l.lld s.lookup (needsOf l).val (List.range' 1 (t.syms.val.length - 1)) asks)
 
 /-- What this dynamic section adds. -/
 def Adds6 (l : Library (σ := σ)) (h : Shdr) (s s' : Says) : Prop :=
@@ -138,8 +138,8 @@ theorem tables_ok (host : Host σ) (joins : Joins σ) (syms : Casts σ bald_elf_
           obtain ⟨before,rfl,now⟩ := yes11 (decide_eq_true k)
           have same6 := no6 (decide_eq_false (by omega))
           obtain ⟨t,s_,found,asks_⟩ := read_symbols_ok host joins syms allocates small reads
-          refine ⟨.inr ⟨now,t,s_,found,fun gnu => ?_⟩,?_⟩
-          · obtain ⟨asks,more,all⟩ := asks_ gnu
+          refine ⟨.inr ⟨now,t,s_,found,?_⟩,?_⟩
+          · obtain ⟨asks,more,all⟩ := asks_
             rcases a with ⟨_,a⟩ | ⟨a,_⟩
             · refine ⟨asks,?_,all⟩
               rw [← a]

@@ -68,8 +68,8 @@ theorem objects (now : String → Option Sense) : Objects (selected now) files _
     simp only [selected] at h
     split at h <;> cases h
     exact ⟨rfl,by assumption⟩
-  refine ⟨fun i p o hp ob => ?_,fun o k y => ⟨fun h => ?_,fun ⟨_,_,_,h⟩ => h⟩,fun o k r hr => ?_,fun i j a b lt ha hb => ?_⟩
-  · obtain ⟨rfl,lt⟩ := object ob; exact means i lt p hp
+  refine ⟨fun i p o hp ob => ?_,fun o k y => ⟨fun h => ?_,fun ⟨_,_,_,h⟩ => h⟩,fun o k r hr => ?_,fun i j a b lt _ ha hb => ?_⟩
+  · obtain ⟨rfl,lt⟩ := object ob; exact ⟨p,means i lt p hp,.refl p⟩
   · obtain ⟨⟨n,y⟩,at_,rfl⟩ := Option.map_eq_some_iff.mp h
     exact ⟨_,by simp only [held,List.getElem?_map,at_]; rfl,⟨rfl,rfl⟩,h⟩
   · simp only [held,List.getElem?_map] at hr
@@ -161,10 +161,13 @@ theorem defines_are {i j : Nat} {s : Symbol} (h : Defines files i j s) : (i = 0 
 /-- What Bald has for a symbol of the Lean linker, by `listed_is`. -/
 def noted (id : String → Nat) (now : String → Option Sense) (i j : Nat) : Def := note id (((selected now).object i).getD 0) (rowOf (held (((selected now).object i).getD 0)) j)
 
-theorem listed (id : String → Nat) (now : String → Option Sense) : Listed (selected now) files _root_.id id (definitions id) (noted id now) := by
-  refine listed_is (fn := letter) (letter := fun _ _ => ()) (objects now) (apart id) (counted id now) ⟨fun _ _ => ⟨_,rfl⟩,fun i j s h => ?_,fun i j s o k v _ _ _ h => ?_⟩
+theorem usual (now : String → Option Sense) : Usual letter (fun _ _ => ()) (selected now) files _root_.id held := by
+  refine ⟨fun _ _ => ⟨_,rfl⟩,fun i j s h => ?_,fun i j s o k v _ _ _ h => ?_⟩
   · rcases defines_are h with ⟨_,⟨_,rfl⟩ | ⟨_,rfl⟩ | ⟨_,rfl⟩⟩ | ⟨_,⟨_,rfl⟩ | ⟨_,rfl⟩⟩ | ⟨_,_,rfl⟩ <;> decide
   · rw [← Result.ok_injective h]; exact .inl (by decide)
+
+theorem listed (id : String → Nat) (now : String → Option Sense) : Listed (selected now) files _root_.id id (definitions id) (noted id now) :=
+  listed_is (fn := letter) (letter := fun _ _ => ()) (objects now) (apart id) (counted id now) (usual now)
 
 theorem from_ : resolved.From false files _root_.id := by
   refine ⟨fun i f h => ?_,fun p f h => ?_,fun _ _ _ _ h => h,by_name ?_ fun n h => ?_⟩
@@ -215,17 +218,18 @@ def used : core.ops.function.Fn Unit String Bool where
 
 /-- **The table of definitions before the aliases:** the command's aliases replace the weak `_al2`, the header comes in, and the number goes. -/
 theorem cleared : ∃ g1 w1 g2 g3, globals.displace copy table_ weaks each chosen weak ["_al","_al2"] = ok (g1,w1) ∧ globals.define_headers copy table_ weaks each g1 w1 [header] = ok (none,g2) ∧
-    globals.drop_numbers copy table_ used each g2 ["_n"] () = ok g3 ∧ ∀ n, n ∉ ["_al","_al2"] → g3 n = if n ∈ [header] then some .header else if MachoGlobals.isNumber (chosen n) ∧ (n != "_n") = false then none else chosen n := by
-  refine MachoGlobals.table_is (look := _root_.id) (weak := _root_.id) copy ⟨fun _ _ => rfl,fun _ _ => rfl,fun _ _ => ⟨_,rfl,rfl⟩,fun _ _ => ⟨_,rfl,rfl⟩⟩ ⟨fun _ _ => rfl,fun _ _ => ⟨_,rfl,rfl⟩⟩ (fun _ => rfl)
-    (reads _) (reads _) (reads _) (by simp) chosen weak (fun n h => ?_) (fun n h => ?_)
-  · simp only [_root_.id,chosen] at h
+    globals.drop_numbers copy table_ used each g2 ["_n"] () = ok g3 ∧ (∀ n, n ∉ ["_al","_al2"] → g3 n = if n ∈ [header] then some .header else if MachoGlobals.isNumber (chosen n) ∧ (n != "_n") = false then none else chosen n) ∧ g3 "_al" = none ∧ g3 "_al2" = none := by
+  have numbers : ∀ n, MachoGlobals.isNumber (_root_.id chosen n) = true → n ∈ ["_n"] := fun n h => by
+    simp only [_root_.id,chosen] at h
     split at h; · cases h
     split at h; · cases h
     split at h; · cases h
     split at h
     · simpa
     · cases h
-  · rw [List.mem_singleton.mp h]; left; decide
+  obtain ⟨g1,w1,g2,g3,a,b,c,is,gone⟩ := MachoGlobals.table_is (inst := table_) (winst := weaks) (iter := each) (look := _root_.id) (weak := _root_.id) (fn := used) (u := ()) (used := fun n => n != "_n") (aliases := ["_al","_al2"]) (headers := [header]) (numbers := ["_n"]) copy ⟨fun _ _ => rfl,fun _ _ => rfl,fun _ _ => ⟨_,rfl,rfl⟩,fun _ _ => ⟨_,rfl,rfl⟩⟩ ⟨fun _ _ => rfl,fun _ _ => ⟨_,rfl,rfl⟩⟩ (fun _ => rfl)
+    (reads _) (reads _) (reads _) (by simp) chosen weak numbers fun n h => by rw [List.mem_singleton.mp h]; left; decide
+  exact ⟨g1,w1,g2,g3,a,b,c,is,gone "_al" (by decide) (by decide) (.inl rfl),gone "_al2" (by decide) (by decide) (.inr rfl)⟩
 
 /-- Which definitions are strong. -/
 theorem strong_are (id : String → Nat) : (note id 1 0).strong = true ∧ (note id 0 2).strong = false := by
@@ -330,50 +334,62 @@ theorem begins {id : String → Nat} (inj : Function.Injective id) (now : String
       · exact absurd (MachoNamesFit.alias_missing (t := "_t") (by rw [aliased_is]; rfl)) there
     · rw [chosen_none h] at ch; cases ch
 
-/-- **Bald's tables are right before the aliases,** for some numbers of the names. -/
-theorem right (now : String → Option Sense) : ∃ last, MachoNamesFit.Right _root_.id (selected now) link (MachoNameTables.start storage last elsewhere) := by
+/-! What the proofs about these tables ask of names. -/
+
+theorem unlisted (n : String) (plain : resolved.aliased n = none) : n ∉ ["_al","_al2"] := fun h => by
+  rw [aliased_is] at plain
+  simp only [List.mem_cons,List.not_mem_nil,or_false] at h
+  rcases h with rfl | rfl <;> cases plain
+
+theorem headers_known (now : String → Option Sense) (n : String) (h : n ∈ headerNames) : (selected now).dropped n ∨ n ∈ [header] := by
+  by_cases e : n = header
+  · exact .inr (by simp [e])
+  · exact .inl (.inr ⟨h,e⟩)
+
+theorem headers_free {id : String → Nat} (inj : Function.Injective id) (n : String) (h : n ∈ headerNames) : resolved.chosen n = none ∧ ¬∃ d ∈ definitions id, d.named = id n := by
+  have there : n ∉ ["_main","_t","_al2","_n"] ∧ resolved.chosen n = none := by
+    refine ⟨?_,?_⟩
+    · revert h; revert n; decide
+    · by_cases e : n = header
+      · have all := chosen_are
+        simp only [MachoSmallNames.names,List.map_cons,List.map_nil,List.cons.injEq,and_true] at all
+        rw [e]; exact all.2.2.2.2.2.1
+      · exact chosen_none (by revert e; revert h; revert n; decide)
+  refine ⟨there.2,?_⟩
+  rintro ⟨d,hd,dn⟩
+  have mem : d.named ∈ ["_main","_t","_al2","_t","_n"].map id := List.mem_map_of_mem (f := Def.named) hd
+  rw [dn] at mem
+  obtain ⟨m,hm,e⟩ := List.mem_map.mp mem
+  have := inj e
+  subst this
+  exact there.1 (by revert hm; simp only [List.mem_cons,List.not_mem_nil,or_false]; tauto)
+
+/-- No object defines the name of the linker's stub. -/
+theorem alone (now : String → Option Sense) (i j : Nat) (s : Symbol) (i' j' : Nat) (s' : Symbol) (d : Defines files i j s) (d' : Defines files i' j' s') (same : s.name = s'.name)
+    (ob : ((selected now).object i).isSome = true) : ((selected now).object i').isSome = true := by
+  rcases defines_are d' with ⟨rfl,_⟩ | ⟨rfl,_⟩ | ⟨rfl,_,rfl⟩
+  · rfl
+  · rfl
+  · rcases defines_are d with ⟨rfl,⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩⟩ | ⟨rfl,⟨rfl,rfl⟩ | ⟨rfl,rfl⟩⟩ | ⟨rfl,_,_⟩
+    · exact absurd same (by decide)
+    · exact absurd same (by decide)
+    · exact absurd same (by decide)
+    · exact absurd same (by decide)
+    · exact absurd same (by decide)
+    · cases ob
+
+theorem numbered : ∃ id : String → Nat, Function.Injective id := by
   have : Countable Char := Function.Injective.countable (f := Char.toNat) fun a b h => Char.toNat_inj.mp h
   have : Countable String := Function.Injective.countable (f := String.toList) fun a b h => String.toList_inj.mp h
-  obtain ⟨id,inj⟩ := exists_injective_nat String
-  obtain ⟨_,_,_,last,_,_,_,is⟩ := cleared
-  refine ⟨last,?_⟩
-  have tables := MachoNameTables.tables_hold Function.injective_id (begins inj now) (last := last) (headers := [header]) (used := fun n => n != "_n") (fun n plain => ?_) (fun n h => .inl (by simpa using h))
-    (fun k h => ⟨header,by decide,(List.mem_singleton.mp h).symm⟩) (fun n h _ => ?_) (fun n h => ?_)
-  · refine right_is from_ inj (apart id) (listed id now) tables (fun i j p s t file at_ _ loc => (symbols_are file at_).2 t loc) (fun i j s i' j' s' d d' same ob => ?_)
-    rcases defines_are d' with ⟨rfl,_⟩ | ⟨rfl,_⟩ | ⟨rfl,_,rfl⟩
-    · rfl
-    · rfl
-    · rcases defines_are d with ⟨rfl,⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩⟩ | ⟨rfl,⟨rfl,rfl⟩ | ⟨rfl,rfl⟩⟩ | ⟨rfl,_,_⟩
-      · exact absurd same (by decide)
-      · exact absurd same (by decide)
-      · exact absurd same (by decide)
-      · exact absurd same (by decide)
-      · exact absurd same (by decide)
-      · cases ob
-  · change resolved.aliased n = none at plain
-    rw [aliased_is] at plain
-    refine is n fun h => ?_
-    simp only [List.mem_cons,List.not_mem_nil,or_false] at h
-    rcases h with rfl | rfl <;> cases plain
-  · by_cases e : n = header
-    · exact .inr (by simp [e])
-    · exact .inl (.inr ⟨h,e⟩)
-  · have there : n ∉ ["_main","_t","_al2","_n"] ∧ resolved.chosen n = none := by
-      refine ⟨?_,?_⟩
-      · revert h; revert n; decide
-      · by_cases e : n = header
-        · have all := chosen_are
-          simp only [MachoSmallNames.names,List.map_cons,List.map_nil,List.cons.injEq,and_true] at all
-          rw [e]; exact all.2.2.2.2.2.1
-        · exact chosen_none (by revert e; revert h; revert n; decide)
-    refine ⟨there.2,?_⟩
-    rintro ⟨d,hd,dn⟩
-    have mem : d.named ∈ ["_main","_t","_al2","_t","_n"].map id := List.mem_map_of_mem (f := Def.named) hd
-    rw [dn] at mem
-    obtain ⟨m,hm,e⟩ := List.mem_map.mp mem
-    have := inj e
-    subst this
-    exact there.1 (by revert hm; simp only [List.mem_cons,List.not_mem_nil,or_false]; tauto)
+  exact exists_injective_nat String
+
+/-- **Bald's tables are right before the aliases,** for some numbers of the names. -/
+theorem right (now : String → Option Sense) : ∃ last, MachoNamesFit.Right _root_.id (selected now) link (MachoNameTables.start storage last elsewhere) := by
+  obtain ⟨id,inj⟩ := numbered
+  obtain ⟨_,_,_,last,_,_,_,is,_⟩ := cleared
+  have tables := MachoNameTables.tables_hold Function.injective_id (begins inj now) (last := last) (headers := [header]) (used := fun n => n != "_n") (fun n plain => is n (unlisted n plain))
+    (fun n h => .inl (by simpa using h)) (fun k h => ⟨header,by decide,(List.mem_singleton.mp h).symm⟩) (fun n h _ => headers_known now n h) (headers_free inj)
+  exact ⟨last,right_is from_ inj (apart id) (listed id now) tables (fun i j p s t file at_ _ loc => (symbols_are file at_).2 t loc) (alone now)⟩
 
 open MachoTentative in
 /-- **Tentative storage of a name in three files:** 16 bytes, 32 bytes with a lower alignment, and 32 bytes that need 16. -/

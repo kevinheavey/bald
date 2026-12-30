@@ -2,6 +2,7 @@ use anyhow::{Context, Result, ensure};
 use bald_coff::CoffObject;
 use bald_coff_directive_option::DirectiveOption;
 use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_CNT_INITIALIZED_DATA, IMAGE_SCN_CNT_UNINITIALIZED_DATA};
+use bald_pe_placements::destination;
 use bald_pe_section_plan::{
     Contribution, DefaultMerges, SectionPlan,
     attributes::{Overrides, standard_characteristics},
@@ -174,7 +175,7 @@ pub(super) fn apply<'a>(
     let mut moves = vec![None; plan.outsecs.len()];
     let placed = plan.outsecs.iter().any(|section| section.size != 0);
     for (from, to) in resolved {
-        let Some((source, _)) = plan.out_index.get(from).map(|&id| follow(&moves, id)) else {
+        let Some((source, _)) = plan.out_index.get(from).map(|&id| destination(&moves, id)) else {
             if defaults != DefaultMerges::None
                 && let Some(&destination) = plan.out_index.get(to)
             {
@@ -182,7 +183,7 @@ pub(super) fn apply<'a>(
             }
             continue;
         };
-        let destination = if let Some((id, _)) = plan.out_index.get(to).map(|&id| follow(&moves, id)) {
+        let destination = if let Some((id, _)) = plan.out_index.get(to).map(|&id| destination(&moves, id)) {
             id
         } else {
             // LLD renames an output when its destination does not exist.
@@ -207,26 +208,15 @@ pub(super) fn apply<'a>(
         return Ok(None);
     }
     for id in plan.out_index.values_mut() {
-        *id = follow(&moves, *id).0;
+        *id = destination(&moves, *id).0;
     }
-    let moved: Vec<_> = (0..moves.len()).map(|id| follow(&moves, OutputSectionId::from_usize_unchecked(id))).collect();
+    let moved: Vec<_> =
+        (0..moves.len()).map(|id| destination(&moves, OutputSectionId::from_usize_unchecked(id))).collect();
     // Placements get their sections with their offsets, unless something
     // reads them before or had given them offsets.
     if arm64ec || placed {
         par.iter_mut(&mut plan.placements)
-            .map(|placements| {
-                let mut fits = true;
-                placements.for_each_kept(|_, placement| {
-                    let (destination, offset) = moved[placement.out.index()];
-                    placement.out = destination;
-                    let sum = placement.off.checked_add(offset);
-                    fits &= sum.is_some();
-                    placement.off = sum.unwrap_or_default();
-                });
-                fits
-            })
-            .all(|fits| fits)
-            .then_some(())
+            .try_for_each(|placements| placements.send(&moved))
             .context("merged contribution offset overflow")?;
     }
     Ok(Some(moved.into_iter().map(|(destination, _)| destination).collect()))
@@ -304,15 +294,6 @@ pub(super) fn regroup(
     }));
     let runs = par.iter(&pieces).map(|&(out, piece)| piece.iter().map(move |&(input, _, key)| (input, out, key)));
     bald_parallel_write::runs::collect(runs, |at| starts[at])
-}
-
-/// The section that now holds what was in `id`, which cannot move again, and the offset there.
-fn follow(moves: &[Option<(OutputSectionId, u64)>], mut id: OutputSectionId) -> (OutputSectionId, u64) {
-    let mut offset = 0u64;
-    while let Some((next, by)) = moves[id.index()] {
-        (id, offset) = (next, offset.saturating_add(by));
-    }
-    (id, offset)
 }
 
 fn directory(name: &[u8]) -> bool {

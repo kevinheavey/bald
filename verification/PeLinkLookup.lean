@@ -135,46 +135,50 @@ theorem Finds.go {n m : String} {r} (next : T.Says n (.inl m)) (h : T.Finds m r)
   · exact .inl ⟨_,.go next h⟩
   · exact .inr ⟨rfl,c,.inr (to_.elim (fun e => e ▸ .one next) (.more next)),again⟩
 
+/-- The name means something in this section of Bald's objects, as the link has it. -/
+def _root_.PeLink.Meaning.Link.Lies (l : Link) (x : Selected) (n : String) (r : Nat × Nat) : Prop := ∃ h p, l.named n = .ok p ∧ h.Is x l p ∧ x.within h = some r
+
 /-- **What the rows mean.** Only names count that mean something in a section of an input. `stays` is of sections that need no reference, or whose
 place an import slot takes. -/
-structure Fits (T : Lookup) (x : Selected) (stays : Nat × Nat → Prop) : Prop where
-  definition : ∀ n h r d, x.names n = some h → x.within h = some r → T.definition n = some d → d = some r ∨ stays r
+structure Fits (T : Lookup) (x : Selected) (l : Link) (stays : Nat × Nat → Prop) : Prop where
+  definition : ∀ n r d, l.Lies x n r → T.definition n = some d → d = some r ∨ stays r
   /-- A name that gives way to another means what that does. -/
-  weak : ∀ n h r m, x.names n = some h → x.within h = some r → T.definition n = none → T.weak n = some m →
-    stays r ∨ ∃ h', x.names m = some h' ∧ x.within h' = some r
-  alternate : ∀ n h r m, x.names n = some h → x.within h = some r → T.Open n → T.alternate n = some m →
-    stays r ∨ ∃ h', x.names m = some h' ∧ x.within h' = some r
+  weak : ∀ n r m, l.Lies x n r → T.definition n = none → T.weak n = some m → stays r ∨ l.Lies x m r
+  alternate : ∀ n r m, l.Lies x n r → T.Open n → T.alternate n = some m → stays r ∨ l.Lies x m r
   /-- Import slots, jumps and pointers of the linker are in no section, and neither is what nothing defines. -/
-  imported : ∀ n h r, x.names n = some h → x.within h = some r → T.definition n = none → T.weak n = none → T.imported n = true → stays r
-  nothing : ∀ n h r, x.names n = some h → x.within h = some r → T.Open n → T.alternate n = none → stays r
+  imported : ∀ n r, l.Lies x n r → T.definition n = none → T.weak n = none → T.imported n = true → stays r
+  nothing : ∀ n r, l.Lies x n r → T.Open n → T.alternate n = none → stays r
   /-- What means something is defined by something. -/
-  ends : ∀ n h r, x.names n = some h → x.within h = some r → stays r ∨ ∃ i e, T.Leads i n e
+  ends : ∀ n r, l.Lies x n r → stays r ∨ ∃ i e, T.Leads i n e
   /-- The linker makes a pointer only for a name that is left. -/
   cells : ∀ n, x.names ("__imp_" ++ n) = some (.cell n) → T.Open ("__imp_" ++ n) ∧ T.alternate ("__imp_" ++ n) = none
 
-theorem Fits.leads {x : Selected} {stays : Nat × Nat → Prop} (fits : T.Fits x stays) {i n e} (leads : T.Leads i n e) :
-    ∀ {h r}, x.names n = some h → x.within h = some r → e = some r ∨ stays r := by
+theorem Fits.leads {x : Selected} {l : Link} {stays : Nat × Nat → Prop} (fits : T.Fits x l stays) {i n e} (leads : T.Leads i n e) :
+    ∀ {r}, l.Lies x n r → e = some r ∨ stays r := by
   induction leads with
   | stop last =>
-    intro h r is inside
+    intro r lies
     cases last with
-    | definition d => exact fits.definition _ _ _ _ is inside d
-    | imported no no' d => exact .inr (fits.imported _ _ _ is inside no no' d)
-    | nothing o no => exact .inr (fits.nothing _ _ _ is inside o no)
+    | definition d => exact fits.definition _ _ _ lies d
+    | imported no no' d => exact .inr (fits.imported _ _ lies no no' d)
+    | nothing o no => exact .inr (fits.nothing _ _ lies o no)
   | go next _ ih =>
-    intro h r is inside
+    intro r lies
     cases next with
-    | weak no m => exact (fits.weak _ _ _ _ is inside no m).elim .inr fun ⟨_,is,inside⟩ => ih is inside
-    | alternate o m => exact (fits.alternate _ _ _ _ is inside o m).elim .inr fun ⟨_,is,inside⟩ => ih is inside
-    | pointer o no => exact .inr (fits.nothing _ _ _ is inside o no)
+    | weak no m => exact (fits.weak _ _ _ lies no m).elim .inr ih
+    | alternate o m => exact (fits.alternate _ _ _ lies o m).elim .inr ih
+    | pointer o no => exact .inr (fits.nothing _ _ lies o no)
 
-/-- **The names of the walk are those of the link** if its tables are right. -/
-theorem agrees {w : Walked} {x : Selected} (finds : ∀ n, T.Finds n (w.name n))
-    (fits : T.Fits x fun r => w.chosen r.1 r.2 = true ∧ w.root r.1 r.2 = true ∨ w.spared r.1 r.2 = true) : w.Agrees x where
-  names n h r _ is inside := by
+/-- **The names of the walk are those of the link** if its tables are right. `real`: what Bald has for a name in use, the link has too. -/
+theorem agrees {w : Walked} {x : Selected} {l : Link} (finds : ∀ n, T.Finds n (w.name n))
+    (fits : T.Fits x l fun r => w.chosen r.1 r.2 = true ∧ w.root r.1 r.2 = true ∨ w.spared r.1 r.2 = true)
+    (real : ∀ n h r, w.Uses x n → x.names n = some h → x.within h = some r → ∃ p, l.named n = .ok p ∧ h.Is x l p) : w.Agrees x where
+  names n h r uses is inside := by
+    obtain ⟨p,means,stands⟩ := real n h r uses is inside
+    have lies : l.Lies x n r := ⟨h,p,means,stands,inside⟩
     rcases finds n with ⟨i,leads⟩ | ⟨none_,c,to_,again⟩
-    · exact fits.leads leads is inside
-    · exact (fits.ends n h r is inside).elim .inr fun ⟨_,_,leads⟩ => (endless to_ again leads).elim
+    · exact fits.leads leads lies
+    · exact (fits.ends n r lies).elim .inr fun ⟨_,_,leads⟩ => (endless to_ again leads).elim
   cells n _ is := by
     obtain ⟨o,no⟩ := fits.cells n is
     exact (finds _).unique (.go (.pointer o no) (finds n))

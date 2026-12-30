@@ -80,7 +80,10 @@ Bald takes after the linker whose name it has.
 
 **Names that the linker defines.** For LLD and Bald these don't count as defined while files are loaded, so a library is asked for `__CTOR_LIST__` or `__ImageBase`
 too. Its member can bring other things, such as a constructor. A definition in a file is no duplicate and counts instead of the linker's. Only the lists that
-`ld.lld` makes (`Resolved.lists`) always mean its own. `owned` in [pe_link_claim.py](../verification/pe_link_claim.py) checks this. For `ld`, the linker's file is an ordinary first one.
+`ld.lld` makes (`Resolved.lists`) always mean its own. `owned` in [pe_link_claim.py](../verification/pe_link_claim.py) checks this.
+
+GNU `ld` asks libraries for its lists too, and its own count, but not for `__ImageBase` and what else its script defines (`ownBfd`). A file that defines `__ImageBase` for `ld` is refused as a
+duplicate, where GNU `ld` lets its own count without a word. Bald, called as `ld`, asks libraries for these names too and lets the file's definition count, so the claim refuses such a link.
 
 **Default libraries.** A `/nodefaultlib:NAME` in an object counts from where it stands: a library that an earlier file or word has asked for is read all the same
 (`ObjectFile.libraries`, checked by `banned` in [pe_link_claim.py](../verification/pe_link_claim.py)). On the command line it counts for the whole link.
@@ -88,6 +91,16 @@ too. Its member can bring other things, such as a constructor. A definition in a
 **A late definition.** `lld-link main.obj foo.lib later.obj`: a member of `foo.lib` is loaded for a name that `later.obj` also defines. LLD reports a
 duplicate ([#31950](https://github.com/llvm/llvm-project/issues/31950)). Bald leaves the member out, and so the claim does (`Resolved.choose`), for all names but `ld`. If something
 else needs the member too, all linkers refuse. If both definitions are in COMDAT groups, or are the same number, there is no duplicate, and the member stays.
+
+**Copies of a COMDAT group.** `Claim.join` says which of two copies stays when their groups follow different rules:
+
+- **GNU `ld`** keeps the first copy whatever the rules are, and only warns if they differ. It refuses a second copy if one of them is `one_only`.
+- **LLD** refuses two different rules, but takes `any` with `largest`, and with MinGW `any` with `same_size`. A larger copy that wins against another rule has the rule `largest` from
+  then on, and one that stays keeps its own. So the order of three copies can matter. It compares only the contents for `same_contents`, not the checksums.
+
+A section that loses takes its other names along (`ObjectFile.losers`). If a later copy wins, those of the first one stay, and a name that both have is a duplicate.
+`copies` in [pe_link_claim.py](../verification/pe_link_claim.py) compares LLD, GNU `ld`, Bald and the Lean linker on all pairs of rules and on three copies.
+Until 2026-12-30 the Lean linker took the larger copy as `ld` too, and refused many of these links. Nobody has compared this with Microsoft's linker.
 
 ### Exports that are asked for twice
 
@@ -274,11 +287,18 @@ image has no address for it. The layers:
 - [PeLinkLookup](../verification/PeLinkLookup.lean), plain Lean: the search for a name in the walk's tables (`Lookup.Finds`). It finds the section that the
   link means (`Lookup.agrees`) if each row is right. [PeBindSearch](../verification/aeneas/PeBindSearch.lean) proves that `Bindings::resolve` does this
   search, and [PeNameChains](../verification/aeneas/PeNameChains.lean) that it finds the end of any chain of names, also of a long one, whose ends it remembers.
-- [PeLinkFallback](../verification/PeLinkFallback.lean), plain Lean: a weak name means what its fallback means (`Weakly.means`). So the rows for weak names are right if
+- [PeLinkFallback](../verification/PeLinkFallback.lean), plain Lean: a weak name means what its fallback means (`Weakly.same`). So the rows for weak names are right if
   each has the fallback of the definition that counts (`Lookup.weak_rows`). [PeWeakClaim](../verification/aeneas/PeWeakClaim.lean) proves this of the table that
-  `bald_pe_weak::Selection` makes (`weak_table`), for links that aren't called `ld`, if the aliases of a name are the weak definitions that the claim has of it (`Tells`).
+  `bald_pe_weak::Selection` makes (`weak_table`), if the aliases of a name are the weak definitions that the claim has of it (`Tells`).
+  [PeWeakGnu](../verification/aeneas/PeWeakGnu.lean) does so for links called `ld`, where the first alias of a name counts (`insert_groups_gnu`, `weak_table_gnu`). It leaves out links
+  with objects from link-time optimization or automatic imports. [PeWeakHeard](../verification/aeneas/PeWeakHeard.lean) proves that condition (`heard_tells`), if
+  the aliases of each object are the weak rows that the Lean linker reads there (`Shown`) and Bald has the objects in the order of the link (`Lined`).
 - [PeLinkChosen](../verification/PeLinkChosen.lean), plain Lean: for a name that nothing defines, the Lean linker's choice is the contest between its weak definitions in
   the order of the files (`Resolved.Built.weighs`), and the winner leads to its fallback by name (`weakly_chosen`). The files that it makes for `/alternatename` take part.
+- [PeLinkAlternate](../verification/PeLinkAlternate.lean), plain Lean: if a name in use is in none of the walk's other tables, the Lean linker gave it an alternate name, and Bald's
+  row leads on to a name that means the same. So `Lookup.Fits` holds for all rows if Bald has read what the files say (`Lookup.Hears.fits`). This needs that each object of a link
+  comes from the command or is one that the Lean linker makes, which [PeLinkOrigins](../verification/PeLinkOrigins.lean) proves (`Resolved.choose_origins`).
+  [PeAlternateRows](../verification/aeneas/PeAlternateRows.lean) proves that `drop_dead_pointers` keeps the rows that this takes (`keeps_pairs`).
 - [PeBindRows](../verification/aeneas/PeBindRows.lean): what `retain_reachable` puts in those tables. A symbol defines its name in a section only if selection kept
   that and the symbol doesn't lead a copy that was replaced (`define_exact`). Of several definitions the first in a section counts (`add_exact`,
   `section_exact`). The table of imports has the names of all records (`imported_exact`), and an alternate name of a pointer stays only if it leads to
@@ -301,9 +321,9 @@ What it assumes:
 - **Parts of the start** (`Began`, `Asks`): `retain_reachable` calls `sections` for each object and `queue` for all names, with those of `fixed`, the exports and
   `/include` among them. The driver puts the function that loads DLLs late there. For ARM64EC, which the claim doesn't have, the walk runs again
   for the entry thunks.
-- **Rows of names** (`Lookup.Fits`): the walk looks names up in tables of its own, before the link gives them their meaning. A weak or alternate name has to mean
-  what it leads to, and the definitions of a name that count have to be in one section, the one that it means (`first_right`). `NameMap` has to add the
-  definitions of a name in input order, and a symbol's ID has to stand for its name.
+- **Rows of names** (`Lookup.Hears`): the walk looks names up in tables of its own, before the link gives them their meaning. They have to have what the objects and
+  import records say of each name, and each pair of `/alternatename`. The definitions of a name that count have to be in one section, the one that it means
+  (`first_right`). `NameMap` has to add the definitions of a name in input order, and a symbol's ID has to stand for its name. For GNU `ld`, each name that is imported automatically has to have a weak row.
 - **Reading** (`Reads`, `Fits`, `Known`): the objects, symbols and roles are those of the files.
 - **Roles** (`Read`, `Suffixed`): Bald notes the definitions that the Lean linker reads, which `CoffGroups` proves in most cases. LTO
   selected nothing. For a definition that has no leader in the claim, no symbol leads the section for Bald either (`Alone` in `PeLed`). The name of a function leads to its first `.text$` section. In 384 real links that was so for
@@ -374,6 +394,8 @@ numbers (`/bigobj`): if both Bald and `readObject` accept a file of less than 4 
 - **Header:** the same machine and number of sections.
 - **Symbols** (`Known`): each symbol of the Lean linker is at its row in Bald's table, with the same name, value, section and storage class. The rows between them are marked as auxiliary.
   [PeLinkChain](../verification/PeLinkChain.lean) has the rows as a list.
+- **Index** (`Object.index`, [CoffIndex](../verification/aeneas/CoffIndex.lean)): Bald's index lists the external symbols, the undefined ones that need a definition, and the weak ones, and says whether there is common storage.
+  That is what selection and liveness look at. If a symbol declares a section, as in Microsoft's import libraries, Bald makes the index again later, with the same result (`index_again`).
 - **Sections** (`Section`): the same name, also a long one from the string table, flags, alignment, size and contents, and Bald's iterator gives the relocations of the Lean linker in order.
 - **Declared sections:** a symbol of class 104 without a section gets an empty one after those of the file, in both. The proof showed that the Lean linker gave all of them four-byte alignment. LLD and Bald only
   add the bits for that to the flags, so `0xc0400040` gives 64 bytes. The Lean linker does this now, and `declarations` in [pe_link_meaning.py](../verification/pe_link_meaning.py) tests it.
@@ -424,7 +446,9 @@ in the Lean linker, and `lookup_exact` that a search gives the place and kind of
 the first equals sign counts, and neither side may be empty. `alignment_exact` says that Bald takes each `/aligncomm` that the Lean linker takes, for the same name and alignment, if the name does not start with a quotation mark. The Lean linker takes no
 logarithm above 30, for which LLD shifts out of its number. The Lean linker refuses `/section`. The libraries that objects ask for are not proved yet.
 
-If an object has several such sections, LLD obeys only the last and GNU ld only the first (`ObjectFile.words`). That Bald does so is tested, not proved.
+If an object has several such sections, LLD obeys only the last and GNU ld only the first (`ObjectFile.words`). `options_exact` in [CoffOptions](../verification/aeneas/CoffOptions.lean) says that Bald
+keeps the options of all of them in order and uses those of the last: it makes one list for each text that the Lean linker has. A section that only a symbol declares does not count. Bald took it for the last one, so that the
+options of the object were lost. What Bald does under GNU ld's name is tested, not proved.
 
 ### Definition files
 
@@ -570,7 +594,9 @@ for each thing the output section and the offset there. `Laid.placed` assumes:
 - `Selected.Fits`, and that the claim's `Link` keeps what has a place (`keeps`).
 - `Sound`: everything lies in its output section at a multiple of its alignment, apart from everything else with a size, unless ICF gave two equal read-only sections one place.
 - `Needs`: a place has the size of the section and is at least as aligned, only read-only sections share one, and a pointer to data of a DLL that is left out has the address of the slot that it stands for.
-- `Kinds`: local pointers and tentative definitions have a section of their own in the claim. Reading and selection owe it.
+- `Kinds`: local pointers and tentative definitions have a section of their own in the claim. `kinds` in [PeLinkKinds](../verification/PeLinkKinds.lean) proves it from how the claim gives them their sections
+  (`lowered`) and from its walk, which makes one pointer for a name at most (`settle_makes`). It assumes that Bald reads as many sections of a file as the claim, that no file that was read looks like such a pointer,
+  and that the first file is the linker's own.
 - `Lined`: the order in tables such as `.CRT`.
 
 A key (`Key`) is a section, tentative storage, a local pointer, a table of the linker, or a section whose bytes don't stay together, such as exception rows. The last two have a place
@@ -585,30 +611,47 @@ Each function of Bald only has to be shown to be such a step. The theorems about
 | `offsets_in_turn` gives them one by one, for ARM64EC and for an `.idata` in GNU mode | `give`, once for each | [`in_turn`](../verification/aeneas/PeOffsetsTurn.lean), `Turns.steps` |
 | `OutSec::append`: common symbols, import thunks, the debug directory, tables in `.rdata` | `give` | [`append_ok`](../verification/aeneas/PeAppend.lean), `Behind.give` |
 | `OutSec::append_section`: `/merge`, directories that go to `.rdata`, lists of constructors | `merge` | `section_ok`, `Behind.merge` |
-| `OutSec::insert`: import descriptors and slots in the middle of `.idata`, the word in front of a list of constructors, ARM64 range thunks, data ahead of zero storage | `shift`, then `give` | `insert_ok`, `Between.step` |
+| `OutSec::insert`: import descriptors and slots in the middle of `.idata`, the word in front of a list of constructors, ARM64 range thunks, data ahead of zero storage | `shift`, then `put` | `insert_ok`, `Between.step`, `Between.put` |
 | `pack` in `repack_native`, for a section whose new place is worse aligned | `repack` | [`pack_ok`](../verification/aeneas/PePack.lean), `Packs.step` |
-| `arrange`: GNU mode sorts native and generated import descriptors, which have one size | An exchange of places, which `Step` lacks | Not yet |
-| ICF: a copy gets the place of its class's most aligned member | `fold` | Not yet: that they are read-only and have one size, and which member that is (`folded` in [bald-pe-icf-refine](../crates/bald-pe-icf-refine/src/lib.rs)) |
+| `arrange`: GNU mode sorts native and generated import descriptors, which have one size | `exchange` | [`deal_ok`](../verification/aeneas/PeDeal.lean): the descriptors and their places stay the same, only who has which changes |
+| ICF: a copy gets the place of its class's most aligned member | `fold` | [`folds_ok`](../verification/aeneas/PeFolds.lean): it is in the same class and at least as aligned. Assumed: that `strongest` finds the largest alignment of each class (`Strongest`). Threads write to the same words there, which Lean's translation has no meaning for. That both are read-only and of one size is read from the Rust: `eligible` takes no writable section, and classes start with one digest of size, attributes and contents each (`digest` in [bald-pe-icf-candidates](../crates/bald-pe-icf-candidates/src/lib.rs)), and are only split later. Equal digests are taken to mean equal sections |
 | `place_in_order` and `place_empty` give the addresses | the end | [`addresses_ok`](../verification/aeneas/PeAddresses.lean) |
 
-Not proved either:
+Not proved either ([stream 147](lean-linker-roadmap.md#stream-147-pe-places) says what each waits for, and in which order to go on):
 
 - That the driver does nothing else to a section.
-- That it moves the offset of each thing there the way the step says. `Placements::shift` and `join` do ([PeMoves](../verification/aeneas/PeMoves.lean)): import descriptors, lists of constructors and a single `/merge` of a directory
-  use them. The loops for several merges, zero storage, range thunks and native import libraries are their own.
-- What discovery owes: an output section is as aligned as each contribution, and lists none twice.
-- The order in tables. `Rows.lined` in [PeLinkLined](../verification/PeLinkLined.lean) gives `Lined` if Bald's list has the sections of a table by name and then by file, nothing else in between, and each right behind the one before
+- That the threads that write offsets and folded places keep to the contract: each section has one writer, and those without one stay. Given that, [PeWritten](../verification/aeneas/PeWritten.lean) proves that each contribution is
+  where its offset says (`Placed.each`), and each folded section where the other one is (`Copied.each`). [PeSlots](../verification/aeneas/PeSlots.lean) proves how Bald finds the placement of a section: it counts the bits before it.
+- That it moves the offset of each thing there the way the step says. `Placements::shift`, `join` and `send` do ([PeMoves](../verification/aeneas/PeMoves.lean)): import descriptors, lists of constructors, and `/merge`, one or
+  many at once (`Trail.merge`: following all merges at once is the same as one after another). `spread` moves up what is behind each of several breaks, for ARM64 range thunks and the pages of
+  ARM64EC code (`far_last`: one more break is one more `shift`). `relocate` gives each thing the place that `repack_native` packed for it.
+  [PeSpots](../verification/aeneas/PeSpots.lean) says the same of the number of each section, in the form that the claim's steps have (`shift_place` and so on).
+  [PeSteps](../verification/aeneas/PeSteps.lean) puts the objects together: `layout` is the claim's `Packed` for the placements of all objects and for all else that has a place, and each call for all objects is a
+  `Step` or several (`shift_step`, `join_step`, `Follows.send`, `spread_all`, `relocate_step`, `fold_steps`), if the sizes of the output sections and the places of all else change along with it.
+  Left, until the Aeneas fork can translate them: `destination`, which follows the merges of a section (`send_place` takes its result as given, `trails`), and `shift_but`, which moves zero storage behind new data, but for
+  empty sections that mark the end of a table. The first matches an element of a table of options, the second changes what is behind a `zip` that starts with an immutable iterator.
+- That discovery goes through the sections of each object by number, and that the lists of the objects are joined in order. Then no section is there twice, and whatever sorts the list keeps it so (`all_ordered`, `once` in
+  [PeListed](../verification/aeneas/PeListed.lean)). Each section asks for at least its size and for a multiple of its alignment, as the claim reads them, also if an incremental link leaves room to grow
+  (`needs_ok`, `same_align` in [PeNeeds](../verification/aeneas/PeNeeds.lean)). An output section gets the alignment of its contributions with their offsets (`laid_aligned`, `Put.fits`).
+- The order in tables. `Rows.lined` in [PeLinkLined](../verification/PeLinkLined.lean) gives `Lined` if Bald's list has the sections of one kind in a table (`Link.seat`) by name and then by file, nothing else in between, and each right behind the one before
   (`laid_at` has that for the offsets). [PeNameSort](../verification/aeneas/PeNameSort.lean) proves the first: `sort_names` is one stable sort by output section, key, whole name and import rank
   (`sort_names_ok`), and that is the order of the names' bytes, also with the groups that GNU mode gives `.CRT` (`names_ordered`). Sections of one name keep the order that discovery gave them.
-  Left: that discovery makes the keys as `Keyed` says and lists files in order, that the order file and the call graph move no table, and that merging keeps neighbors.
+  [PeOutputNames](../verification/aeneas/PeOutputNames.lean) proves the keys that discovery makes: outside the sections with a standard name such as `.text`, and but for `.tls$AAA` in GNU mode, a key is the name's own, or in GNU mode
+  has the number of the list in place of the first byte of `.CRT$` (`keyed_ok`). [PeListed](../verification/aeneas/PeListed.lean): of each object, it lists every kept section once, by number, but for folded ones, and notes the key of
+  each long name (`add_ok`, `Lists.ordered`), if its loop goes through the sections by number. [PeRanked](../verification/aeneas/PeRanked.lean): an order file and the
+  call graph sort only runs of one output section and name (`ranked_ok`), so the names keep their places (`Ranked.shared_same`), and a table whose sections have equal ranks stays as it is (`Ranked.same`). The call graph ranks only
+  code. An order file does change the order in tables, and the claim reads it (`Link.rank`). Left: that the lists of the objects are joined in order, and that merging keeps neighbors.
 
 Layouts by a linker script are outside the claim.
 
 On 2026-12-29 a build of Bald that prints its places was compared with these assumptions (branch `claude/stream-147-dump`): `Sound`, `Needs`, `Rows`, and that sections are aligned and apart. They held for all programs of the
-corpus, 1,125 random links and 128 more with common symbols, merges, ICF, local pointers and aligned lists of constructors. Not compared: that each tentative definition has a section of its own (`Kinds.common`).
+corpus, 1,125 random links and 128 more with common symbols, merges, ICF, local pointers and aligned lists of constructors.
 
 Things to know about the Rust:
 
+- GNU `ld`'s script has the sections of one name together in `.text` and `.data` where Bald until 2026-12-30 mixed some with those of other files in GNU mode: `.jcr`, `.data2`, `.gcc_exc` and `.glue_7*`. A program walks the list in
+  `.jcr` up to a null pointer. The keys in `gnu_placement` keep each name apart now.
+- For GNU ld the claim has `.tls$AAA` ahead of `.tls`, as in the script (`Link.earlier`). A `.tls$b` comes after `.tls$ZZZ`.
 - An empty section can be a marker, such as `.CRT$XCA`. With `/merge:.CRT=.rdata` its offset can equal that of the list behind it, so `repack_native` keeps empty ones ahead, in the order of their names. Until 2026-12-29 a marker
   from a later object ended up behind the first entry of the list.
 - An empty output section also gets an address that is a multiple of its alignment, even past a page. LLD refuses such links (#65855).
@@ -665,13 +708,18 @@ has this search (`Finds`), what each row must mean (`Tables.Fits`), and that it 
 Gaps between sections, and the storage at the end of one, have to be zero in the file. [PeLinkEdited](../verification/PeLinkEdited.lean) derives that from the ranges that the writers touch (`Edited`): any other byte
 is as the file began, so a gap holds zeros (`shows_zeros`). Bald's file begins with zeros, and traps in the code sections and nowhere else (`trapped` in [TrapFill](../verification/aeneas/TrapFill.lean)).
 Around a list of constructors it writes one pointer at each end (`pointers` in [SentinelFill](../verification/aeneas/SentinelFill.lean)), and the debug directory only gets its own bytes and those of its record (`directory` in
-[DebugFill](../verification/aeneas/DebugFill.lean)), if the entries come first in its plan. The sort of the exception rows only changes the table (`table_edited`), and in the thread-local
+[DebugFill](../verification/aeneas/DebugFill.lean)), if the entries come first in its plan. The five parts for late DLLs are where the layout has them, with the bytes of the
+plan (`late_written` in [LateFill](../verification/aeneas/LateFill.lean)). The sort of the exception rows only changes the table (`table_edited`), and in the thread-local
 directory Bald only writes the word with the alignment (`alone` in [ThreadFill](../verification/aeneas/ThreadFill.lean)). The headers end with the section table
-(`headers_alone` in [HeaderWrites](../verification/aeneas/HeaderWrites.lean)).
+(`headers_alone` in [HeaderWrites](../verification/aeneas/HeaderWrites.lean)). When the image is complete, the load flags, the hash in place of timestamps and the checksum only touch their own fields
+([HeaderSeal](../verification/aeneas/HeaderSeal.lean)). So does the last pass over fields with the number of a section behind all others
+(`sections_alone` in [FinalEdited](../verification/aeneas/FinalEdited.lean)).
 Open:
 
-- The other writers, in their order: `zero_storage` in bald-pe-directory-merge, `zero_code_storage`, `apply_section` (stream 146), `write_imports` and `write_delay_imports`, local import pointers, base relocations with `finish_absolute_sections`, the tables in
-  bald-pe-security, corrections for MinGW, exports, and `finish`. ARM64 also has thunks, and ARM64EC its own image. Each needs `Edited` with its own range.
+- `apply_section` (stream 146) and the table of base relocations. Each needs `Edited` with its own range.
+  ARM64 also has thunks, and ARM64EC its own image.
+- Writers that Aeneas can't translate as of 2026-12-30: `zero_storage` in bald-pe-directory-merge and `zero_code_storage`, which only write zeros, `write_imports`, `write_exports`, local import pointers, the tables in
+  bald-pe-security and the corrections for MinGW. Stream 157 has a reduced program for each refusal. Bald isn't rewritten for them.
 - That these ranges are the places that the layout gave.
 
 A patched Bald printed the rows of its tables on 2026-12-29. They held in 430 random links and all links of the corpus, except for debug information, which the claim doesn't cover.

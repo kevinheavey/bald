@@ -224,32 +224,34 @@ macro "checked" few:term : tactic =>
              all_goals exact grown))
 
 omit [QuietTables σ] in
-theorem rela_table_yields (layout : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) [Quiet σ] {q : Inputs (σ := σ)} {t n}
+theorem rela_table_yields {lld} (layout : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) [Quiet σ] {q : Inputs (σ := σ)} {t n}
     {f : Found} {l : Later (σ := σ)} (room : Roomy n f l) (few : q.data.val.length ≤ n) :
-    Yields (rela_table (σ := σ) false q t f l) fun r => Grown n f l r.2 := by
+    Yields (rela_table (σ := σ) lld q t f l) fun r => Grown n f l r.2 := by
   have plain : Grown n f l (l,f) := ⟨Nat.le_add_right _ _,Nat.le_succ _,Nat.le_succ _,room.other⟩
   unfold rela_table
-  refine Yields.either (fun no => by cases no) fun _ => ?_
-  refine Yields.step (Quiet.size_of _) fun i _ => ?_
-  refine Yields.step (by called) fun i1 _ => ?_
-  refine Yields.either (fun _ => by yields; exact plain) fun _ => ?_
-  refine Yields.next sliced fun o _ short => ?_
-  cases o with
-  | none => known; known; yields; exact plain
-  | some s =>
-  known; known
-  refine Yields.next (records_yields layout) fun o _ small => ?_
-  cases o with
-  | none =>
-    refine Yields.next (no_value ?_) fun r _ is => ?_
-    · show Returns (rela_table.closure_1.Insts.CoreOpsFunctionFnOnceTupleError.call_once false q.name ())
-      unfold rela_table.closure_1.Insts.CoreOpsFunctionFnOnceTupleError.call_once
-      through
-    obtain ⟨e,rfl⟩ := is
-    known; yields; exact plain
-  | some v =>
-  known; known
-  checked ((small v rfl).trans ((short s rfl).trans few))
+  refine Yields.either (fun _ => ?_) fun _ => ?_
+  on_goal 2 =>
+    refine Yields.step (Quiet.size_of _) fun i _ => ?_
+    refine Yields.step (by called) fun i1 _ => ?_
+    refine Yields.either (fun _ => by yields; exact plain) fun _ => ?_
+  all_goals
+    refine Yields.next sliced fun o _ short => ?_
+    cases o with
+    | none => known; known; yields; exact plain
+    | some s =>
+    known; known
+    refine Yields.next (records_yields layout) fun o _ small => ?_
+    cases o with
+    | none =>
+      refine Yields.next (no_value ?_) fun r _ is => ?_
+      · show Returns (rela_table.closure_1.Insts.CoreOpsFunctionFnOnceTupleError.call_once false q.name ())
+        unfold rela_table.closure_1.Insts.CoreOpsFunctionFnOnceTupleError.call_once
+        through
+      obtain ⟨e,rfl⟩ := is
+      known; yields; exact plain
+    | some v =>
+    known; known
+    checked ((small v rfl).trans ((short s rfl).trans few))
 
 theorem find_symbol_returns {b i p} : Returns (core.iter.traits.iterator.Iterator.find.default
     iter.Iter.Insts.CoreIterTraitsIteratorIteratorRela (crel_table.closure_3.Insts.CoreOpsFunctionFnMutTupleShared4RelaBool b) i p) := by
@@ -270,17 +272,17 @@ attribute [returns ↓] find_symbol_returns symbol_or_returns
 def Few (n : Nat) (r : core.result.Result (Relocations × Std.U32) anyhow.Error) : Prop := ∀ v, r = .Ok v → size v.1 ≤ n
 
 omit [QuietTables σ] in
-theorem implicit_yields [Quiet σ] {n b c d m st} {h : Shdr} (x86 : m = 62#u16) (parsed : bald_elf_crel.CrelTable.parse b = ok (.Ok c)) (few : b.val.length ≤ n) :
+theorem implicit_yields [Quiet σ] {lld n b c d m st} {h : Shdr} (x86 : m = 62#u16) (parsed : bald_elf_crel.CrelTable.parse b = ok (.Ok c)) (few : b.val.length ≤ n) :
     Yields (do
       let r4 ← bald_elf_crel.CrelTable.decode c
-      core.result.Result.and_then (crel_table.closure_2.Insts.CoreOpsFunctionFnOnceTupleVecRelaResultPairRelocationsU32Error (σ := σ) false)
+      core.result.Result.and_then (crel_table.closure_2.Insts.CoreOpsFunctionFnOnceTupleVecRelaResultPairRelocationsU32Error (σ := σ) lld)
         r4 (st,d,h,m)) (Few n) := by
   refine Yields.next (decode_short_ parsed) fun r _ short => ?_
   cases r with
   | Err e => exact Yields.value nofun
   | Ok v =>
     subst x86
-    obtain ⟨r,run,is⟩ := addends_yields (σ := σ) (st := st) (d := d) (target := h) (xs := v)
+    obtain ⟨r,run,is⟩ := addends_yields (σ := σ) (lld := lld) (st := st) (d := d) (target := h) (xs := v)
       (fun _ => owner_returns) Quiet.stream
     refine ⟨r,run,fun w e => ?_⟩
     subst e
@@ -295,8 +297,8 @@ theorem byte_test_returns {a : Option Std.U8} {b} : Returns (core.option.Partial
   cases a <;> exact ⟨_,rfl⟩
 
 set_option maxHeartbeats 2000000 in
-theorem crel_table_yields [Quiet σ] {q : Inputs (σ := σ)} (x86 : q.machine = 62#u16) (wide : Wide q.data) {t n} {f : Found} {l : Later (σ := σ)} (room : Roomy n f l) (few : q.data.val.length ≤ n) :
-    Yields (crel_table (σ := σ) false q t f l) fun r => Grown n f l r.2 := by
+theorem crel_table_yields [Quiet σ] {lld} {q : Inputs (σ := σ)} (x86 : q.machine = 62#u16) (wide : Wide q.data) {t n} {f : Found} {l : Later (σ := σ)} (room : Roomy n f l) (few : q.data.val.length ≤ n) :
+    Yields (crel_table (σ := σ) lld q t f l) fun r => Grown n f l r.2 := by
   have plain : Grown n f l (l,f) := ⟨Nat.le_add_right _ _,Nat.le_succ _,Nat.le_succ _,room.other⟩
   unfold crel_table
   refine Yields.next sliced fun o _ short => ?_
@@ -316,7 +318,7 @@ theorem crel_table_yields [Quiet σ] {q : Inputs (σ := σ)} (x86 : q.machine = 
   have new_ {st} : Yields (decoded.retained (σ := σ) st c) (Few n) := by
     obtain ⟨r,run,is⟩ := retained_short (σ := σ) (s := st) parsed
     exact ⟨r,run,fun v e => (is v e).trans short⟩
-  have other {st} : Yields _ (Few n) := implicit_yields (d := q.data) (m := q.machine) (h := t.target_header) (st := st) x86 parsed short
+  have other {st} : Yields _ (Few n) := implicit_yields (lld := lld) (d := q.data) (m := q.machine) (h := t.target_header) (st := st) x86 parsed short
   yields
   all_goals first
     | (refine Yields.next (push_yields room.lazy) fun v _ more => ?_

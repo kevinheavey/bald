@@ -11,6 +11,7 @@ def q1 : Fixup := ⟨8,⟨0,8,false,none⟩,.section_ 0,0⟩
 def piece : Piece := ⟨some 0,0,"__DATA","__data",0,8,0,0x100,16,stored16,#[q0,q1],#[]⟩
 def undefined_ : MachoLink.Symbol := ⟨"_other",.undefined,0,true,false,0⟩
 def file : MachoLink.ObjectFile := { (default : MachoLink.ObjectFile) with
+  arch := .arm64
   sections := #[⟨"__DATA","__data",0,8,0x100,16,stored16,#[q0,q1],0,0⟩]
   symbols := #[undefined_] }
 def library_ : Provider := ⟨.library 0,false,false⟩

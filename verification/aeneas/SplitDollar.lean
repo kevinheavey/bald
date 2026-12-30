@@ -1,50 +1,10 @@
-import Batteries.Data.String.Lemmas
+import SplitChar
 
 /-! What `splitOn "$"` does to a name. The claim about PE files uses it for the names of sections. -/
 open String
 namespace SplitDollar
 
-/-- `splitOnAux`, at a `$` or between two. -/
-theorem split_aux (l m r : List Char) (acc : List String) : splitOnAux (ofList (l ++ m ++ r)) "$" ⟨utf8Len l⟩ ⟨utf8Len l + utf8Len m⟩ 0 acc =
-    acc.reverse ++ (List.splitOnPPrepend (· == '$') r m.reverse).map ofList := by
-  unfold splitOnAux
-  cases r with
-  | nil =>
-    have e := extract_of_valid l m []
-    simp only [List.append_nil] at e ⊢
-    rw [ite_eq_left (by simp [-ofList_append, atEnd_iff, rawEndPos_ofList])]
-    simp [-ofList_append, e]
-  | cons c r =>
-    have g := get_of_valid (l ++ m) (c :: r)
-    have n := next_of_valid (l ++ m) c r
-    have e := extract_of_valid l m (c :: r)
-    simp only [utf8Len_append, List.headD_cons] at g n
-    have pos := Char.utf8Size_pos c
-    rw [ite_eq_right (by simp [-ofList_append, atEnd_iff, rawEndPos_ofList]; omega)]
-    have one : Pos.Raw.get "$" 0 = '$' := by decide
-    have two : Pos.Raw.next "$" 0 = ⟨1⟩ := by decide
-    have three : Pos.Raw.atEnd "$" ⟨1⟩ = true := by decide
-    rw [g, n, one, two, List.splitOnPPrepend_cons_eq_ite]
-    by_cases h : c = '$'
-    · subst h
-      rw [ite_eq_left (by simp), ite_eq_left three]
-      have back : (⟨utf8Len l + utf8Len m + '$'.utf8Size⟩ : Pos.Raw).unoffsetBy ⟨1⟩ = ⟨utf8Len l + utf8Len m⟩ := by
-        simp [Pos.Raw.unoffsetBy, show '$'.utf8Size = 1 from by decide]
-      rw [back, e]
-      have := split_aux (l ++ m ++ ['$']) [] r (ofList m :: acc)
-      simpa [Nat.add_assoc] using this
-    · rw [ite_eq_right (by simp [h]), ite_eq_right (by simp [h])]
-      have zero : (⟨utf8Len l + utf8Len m⟩ : Pos.Raw).unoffsetBy 0 = ⟨utf8Len l + utf8Len m⟩ := by simp [Pos.Raw.unoffsetBy]
-      rw [zero, n]
-      have := split_aux l (m ++ [c]) r acc
-      simpa [Nat.add_assoc] using this
-termination_by r.length
-
-theorem split_dollar (s : String) : s.splitOn "$" = (s.toList.splitOnP (· == '$')).map ofList := by
-  unfold splitOn
-  rw [ite_eq_right (by decide)]
-  simpa using split_aux [] [] s.toList []
-
+theorem split_dollar (s : String) : s.splitOn "$" = (s.toList.splitOnP (· == '$')).map ofList := SplitChar.split_char (by decide) (by decide) (by decide) (by decide) (by decide) s
 
 theorem joined : ∀ l : List (List Char), "$".intercalate (l.map ofList) = ofList (['$'].intercalate l)
   | [] => by simp

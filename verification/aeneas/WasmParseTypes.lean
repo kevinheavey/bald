@@ -13,9 +13,6 @@ set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
 set_option linter.unnecessarySeqFocus false
 
-theorem value_meets (r : Reader) : Meets r valType.get (Gives fun v w => value v = w ∧ Packed0 v) Fails (bald_wasm_value_types.read_value r) :=
-  (value_reads r).meets
-
 theorem mutability_get {b : ByteArray} {p q : Nat} {m : Bool} (h : WasmLink.Tables.mutability.get b p = .ok (m,q)) :
     ∃ c : UInt8, Get.byte b p = .ok (c,q) ∧ c.toNat ≤ 1 ∧ m = (c.toNat == 1) := by
   obtain ⟨c,q',h1,h⟩ := WasmLink.Parse.get_bind.1 h

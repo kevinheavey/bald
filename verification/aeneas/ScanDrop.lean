@@ -110,7 +110,7 @@ theorem turn_plain {M : Type} (inst : core.ops.function.Fn M Std.Usize (Option R
     {v : Visit} {s : Std.U32} {i : Std.Usize} {b c' queue' scan'} {q : Entry} (at_ : queue.val[i.val]? = some q) (plain : q.upgrade_common = false)
     (hw : ScanScript.Plain c.map_walk)
     (run : bald_resolve_extract_drain.has_turn inst t c members (queue,causes,live) definitions scan (v,s,i) = ok (b,c',queue',scan')) :
-    queue' = queue ∧ Kept c c' ∧ ScanScript.Plain c'.map_walk ∧
+    queue' = queue ∧ Kept c c' ∧ ScanScript.Plain c'.map_walk ∧ (b = true → c'.visit = v) ∧
       ((Skips t c scan.passed v s ∧ b = false ∧ scan'.pending = scan.pending ∧ scan'.defined = scan.defined) ∨ ∃ target, q.target = ok target ∧
       ((live.val[target.val]? = some true ∧ b = false ∧ scan.pending.discard_current target = ok scan'.pending ∧ scan'.visited = scan.visited ∧ scan'.defined = scan.defined) ∨
        (live.val[target.val]? = some false ∧ scan'.pending = scan.pending ∧ scan'.visited = v ∧
@@ -131,7 +131,7 @@ theorem turn_plain {M : Type} (inst : core.ops.function.Fn M Std.Usize (Option R
     subst still
     simp only [Bool.false_eq_true,not_false_eq_true,ite_true,ite_false] at run
     cases ok_inj run
-    exact ⟨rfl,⟨w2,g2,_,rfl⟩,hw2,.inl ⟨⟨_,_,_,_,h0,h1,h3⟩,rfl,rfl,rfl⟩⟩
+    exact ⟨rfl,⟨w2,g2,_,rfl⟩,hw2,fun h => (by cases h),.inl ⟨⟨_,_,_,_,h0,h1,h3⟩,rfl,rfl,rfl⟩⟩
   | true =>
   simp only [ite_true] at run
   obtain ⟨q',h4,run⟩ := bound run
@@ -143,7 +143,7 @@ theorem turn_plain {M : Type} (inst : core.ops.function.Fn M Std.Usize (Option R
   | true =>
     obtain ⟨w,h7,run⟩ := bound run
     cases ok_inj run
-    exact ⟨rfl,⟨w2,g2,_,rfl⟩,hw2,.inr ⟨target,h5,.inl ⟨flag,rfl,h7,rfl,rfl⟩⟩⟩
+    exact ⟨rfl,⟨w2,g2,_,rfl⟩,hw2,fun h => (by cases h),.inr ⟨target,h5,.inl ⟨flag,rfl,h7,rfl,rfl⟩⟩⟩
   | false =>
     simp only [Bool.false_eq_true,ite_false] at run
     obtain ⟨w3,h7,run⟩ := bound run
@@ -196,10 +196,10 @@ theorem turn_plain {M : Type} (inst : core.ops.function.Fn M Std.Usize (Option R
     cases taken with
     | true =>
       cases ok_inj run
-      exact ⟨rfl,⟨w4,g2,seen,rfl⟩,hw4,.inr ⟨target,h5,.inr ⟨flag,rfl,rfl,names_.1,names_.2,key,known,h12,h13,verdict⟩⟩⟩
+      exact ⟨rfl,⟨w4,g2,seen,rfl⟩,hw4,fun _ => rfl,.inr ⟨target,h5,.inr ⟨flag,rfl,rfl,names_.1,names_.2,key,known,h12,h13,verdict⟩⟩⟩
     | false =>
       cases ok_inj run
-      exact ⟨rfl,⟨w4,g2,_,rfl⟩,hw4,.inr ⟨target,h5,.inr ⟨flag,rfl,rfl,names_.1,names_.2,key,known,h12,h13,verdict⟩⟩⟩
+      exact ⟨rfl,⟨w4,g2,_,rfl⟩,hw4,fun h => (by cases h),.inr ⟨target,h5,.inr ⟨flag,rfl,rfl,names_.1,names_.2,key,known,h12,h13,verdict⟩⟩⟩
 
 /-- `has_turn` asks `GroupPasses` about the visits that it passes over, then about its own, and changes nothing else in the notes. -/
 theorem turn_passes {M : Type} (inst : core.ops.function.Fn M Std.Usize (Option Rows))

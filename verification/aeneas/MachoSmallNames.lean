@@ -113,7 +113,11 @@ def Dropped (n : String) : Prop := n = "_n" ∨ n ∈ headerNames ∧ n ≠ head
 /-- What Bald reads and selects. `now` are its tables at the end. -/
 def selected (now : String → Option Sense) : Selected where
   object f := if f < 2 then some f else none
-  row _ k := some k
+  row
+    -- The first row of `main.o` is for debuggers.
+    | 0, k+1 => if k < 7 then some k else none
+    | 1, k => if k < 2 then some k else none
+    | _, _ => none
   names := now
   dropped := Dropped
 
