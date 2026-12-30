@@ -47,12 +47,6 @@ macho	macho-init-offsets	MachoStartStage	MachoStartStage.initializers_right	152
 macho	macho-input	MachoInputWhole	MachoInput.parse_ok	150
 macho	macho-link-util	MachoPointerStage	MachoPointerStage.table_right	152
 macho	macho-linkedit	MachoLinkeditPlan	MachoLinkeditPlan.plan_exact	154
-macho	macho-live	MachoLiveStage	MachoLiveStage.kept_all	155
-macho	macho-live-definitions	MachoLiveNamed	MachoLiveNamed.first_is	155
-macho	macho-live-definitions	MachoLiveNamed	MachoLiveNamed.offer_exact	155
-macho	macho-live-definitions	MachoLiveNamed	MachoLiveNamed.target_exact	155
-macho	macho-live-definitions	MachoLiveNames	MachoLiveNames.leads_is	155
-macho	macho-live-definitions	MachoLiveNames	MachoLiveNames.shares_is	155
 macho	macho-name-map	MachoNameMaps	MachoNameMaps.contains_is	141
 macho	macho-name-map	MachoNameMaps	MachoNameMaps.get_is	141
 macho	macho-name-map	MachoNameMaps	MachoNameMaps.insert_is	141
