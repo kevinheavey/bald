@@ -87,7 +87,9 @@ Measured on 2026-12-29 with LLD 23, Bald and the Lean linker:
 The fixes:
 
 - Bald: tentative storage that replaces the weak definition of a library which `-dead_strip_dylibs` leaves out was not announced to dyld.
+- Bald: the order in which members were loaded for an alias in an object (`N_INDR`) and its other references depended on whether Bald had parsed the member or only scanned its symbols.
 - Bald: an archive member that is loaded for its data under a tentative name came before those that it needs, unlike any other member, and so did its initializers.
+- The Lean linker: a name that several libraries define came from the first, even if its definition is weak there and a later library has a strong one. Bald and LLD take the strong one.
 - The Lean linker: with `-undefined dynamic_lookup`, a pattern of `-exported_symbol` counted as a name, and exporting a name of no library was an error.
 - The Lean linker: a name on the command line now counts as needed, even if all files can do without it. Bald and LLD already did that.
 
@@ -305,10 +307,14 @@ They assume that archives come in the order of their places, that a name's numbe
 - Links with 16,384 definitions in archives and several threads fill one table together. [MachoNameInsert](../verification/aeneas/MachoNameInsert.lean) proves `insert` for any order of the threads'
   steps. What it takes from Rust's atomics is in `Contract`: a load may see an older number, but a slot keeps its name. So in the end each name has one slot, with the place of its first definition (`threads_is`).
 
+`driver_is` and `driver_line` in [MachoNameDriver](../verification/aeneas/MachoNameDriver.lean) join this with `link_is` and `mixed_is`. What the driver has to pass is there in plain lists of names (`Passes`, `PassesLine`):
+what each file defines and refers to, the names of the command, and the first definers without those that a library hides (`Hides`).
+
 Not proved yet:
 
-- the passes after that, in which threads turn places into numbers. A unit test compares them with one thread (`shards_number_names_as_one_pass_does`);
-- that the driver passes these numbers on (`extract_archive_members_in`), and that names have the hash of their bytes (`SymbolName`).
+- the passes in which threads turn places into numbers. A unit test compares them with one thread (`shards_number_names_as_one_pass_does`);
+- that `extract_archive_members_in` passes these lists on, which it makes with one iterator each. It also lets calls that pass on a selector (`_objc_msgSend$`) load an archive's own `_objc_msgSend`, which the proofs leave out;
+- that names have the hash of their bytes (`SymbolName`).
 
 ### Which definition a name has
 

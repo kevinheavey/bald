@@ -406,6 +406,33 @@ def numbers(work):
                 ERRORS.append(f"{name}, {made[11:]} as {args[11:]}: {found}")
 
 
+def providers(work):
+    """A library's strong definition comes before another library's weak one, whatever their order. Only a strong one hides an archive member."""
+    where = work / "providers"
+    where.mkdir()
+    base = ["-arch", "arm64", "-platform_version", "macos", "13.0", "13.0", "-syslibroot", SDK]
+    for name, text in {"weak": ".globl _x\n.weak_definition _x\n_x: ret", "strong": ".globl _x\n_x: ret", "main": ".globl _main\n_main: bl _x\nret"}.items():
+        (where / f"{name}.s").write_text(text + "\n.subsections_via_symbols\n")
+        must("clang", "--target=arm64-apple-macos13.0", "-c", f"{name}.s", cwd=where)
+    for name in "weak", "strong":
+        must(LINKERS["bald"], *base, "-dylib", f"{name}.o", "-lSystem", "-install_name", f"@rpath/{name}", "-o", f"{name}.dylib", cwd=where)
+    must("llvm-ar", "--format=darwin", "rcs", "libx.a", "strong.o", cwd=where)
+    w, s, a = "weak.dylib", "strong.dylib", "libx.a"
+    for order, provider in [([w, s], "@rpath/strong"), ([s, w], "@rpath/strong"), ([w], "@rpath/weak"), ([w, s, a], "@rpath/strong"),
+                            ([s, w, a], "@rpath/strong"), ([w, a, s], None), ([a, s], None), ([w, a], None)]:
+        args = [*base, "main.o", *order, "-lSystem", "-o", "out"]
+        for name, linker in LINKERS.items():
+            must(linker, *args, cwd=where)
+            symbol = next(line for line in must("llvm-nm", "-m", "out", cwd=where).splitlines() if " _x" in line)
+            found = verdict("out", args, where)
+            if found != "right" or (f"(from {provider})" in symbol) != (provider is not None):
+                ERRORS.append(f"{name}, {order}: {symbol}, {found}")
+            # An image that takes the name from elsewhere is wrong.
+            other = [*base, "main.o", *([w] if provider != "@rpath/weak" else [s]), "-lSystem", "-o", "out"]
+            if verdict("out", other, where) == "right":
+                ERRORS.append(f"{name}, {order}: also right for {other}")
+
+
 def main():
     count, first = [*map(int, sys.argv[1:]), *(150, 0)[len(sys.argv) - 1:]][:2]
     with tempfile.TemporaryDirectory() as directory:
@@ -417,6 +444,7 @@ def main():
         tentative(Path(directory))
         aliases(Path(directory))
         numbers(Path(directory))
+        providers(Path(directory))
         with ThreadPoolExecutor(os.cpu_count()) as pool:
             found = list(pool.map(one, ((root, seed) for seed in range(first, first + count))))
     print(f"random links: {dict(Counter(r for r, _ in found))}")
