@@ -1854,6 +1854,8 @@ their translations import it, so a change there leaves the proofs of the other e
 - A closure over `&mut` items returns what it leaves in them. The script turns its `Fn` instance
   into `Writes`, and `for_each` puts each result back in its own place. The same goes for a vector of `&mut` items that `into_iter` consumes
   (`into_iter.lent`), if the caller reads the items afterwards.
+- A closure that writes to its items can return a value, too: [ParWrites](../verification/aeneas/ParWrites.lean) has `map` with `reduce`, and
+  `filter` with `flat_map_iter` and `collect`. An item that the filter drops stays as it is.
 - The model runs a closure on every item, also where Rayon stops early. So it may fail where Rust
   returns, and never the other way round.
 - `try_for_each` has a result in the model only if every call succeeds. Rust does not say which
@@ -1879,6 +1881,8 @@ the compiler. Proofs of these functions show how to use the model:
 | `any` with `enumerate` and `with_min_len` | `validate_jobs` in `bald-output-content-validate` | [ContentRanges](../verification/aeneas/ContentRanges.lean) |
 | `join` whose second job writes to what its closure captures by `&mut` | `gc_drain` in `bald-gc-mark` | [DrainedGroups](../verification/aeneas/DrainedGroups.lean) |
 | `extend` with `enumerate` and `filter_map` | `append_link_order_edges` in `bald-gc-unwind` | [DrainedGroups](../verification/aeneas/DrainedGroups.lean) |
+| `zip` of a `&mut` iterator, `enumerate`, `map` and `reduce` | `sweep_pre` in `bald-gc-state` | [SweptFiles](../verification/aeneas/SweptFiles.lean) |
+| `zip` with a `&mut` iterator, `enumerate`, `filter`, `flat_map_iter` and `collect` | `sweep_link_order` in `bald-gc-state` | [SweptFiles](../verification/aeneas/SweptFiles.lean) |
 | `join` | `join` in `bald-join` | [PhaseJoin](../verification/aeneas/PhaseJoin.lean) |
 | `install_in` | `on_drain_pool` in `bald-resolve-extract-speculate` | [DrainPool](../verification/aeneas/DrainPool.lean) |
 | `enumerate`, `filter_map`, `map`, `collect` and `install_in` | `speculate` in `bald-resolve-extract-speculate`, where a segment of references claims its members | [SpeculateRun](../verification/aeneas/SpeculateRun.lean) |
