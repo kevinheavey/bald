@@ -184,13 +184,6 @@ pe	pe-resource-values	ResourceMerge	ResourceMerge.merge_reads	149
 pe	pe-resource-values	ResourceObject	ResourceObject.wrap_reads	149
 pe	pe-resources-read	ResourceMatch	ResourceMatch.rows_match	149
 pe	pe-resources-read	ResourceTake	ResourceTake.data_right	149
-pe	pe-section-gc	PeBindRows	PeBindRows.add_exact	148
-pe	pe-section-gc	PeBindRows	PeBindRows.define_exact	148
-pe	pe-section-gc	PeBindRows	PeBindRows.drop_exact	148
-pe	pe-section-gc	PeBindRows	PeBindRows.first_right	148
-pe	pe-section-gc	PeBindRows	PeBindRows.imported_exact	148
-pe	pe-section-gc	PeBindRows	PeBindRows.section_exact	148
-pe	pe-section-gc	PeBindSearch	PeBindSearch.resolve_at_finds	148
 pe	pe-section-gc	PeWalkStage	PeWalkStage.walk_keeps	148
 pe	pe-section-gc	PeWalkStage	PeWalkStage.walk_refers	148
 pe	pe-section-offsets	PeOffsetsTurn	PeOffsetsTurn.Turns.steps	147

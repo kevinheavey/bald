@@ -53,7 +53,7 @@ def title (o : Object) (i : Nat) : Result (Slice Std.U8) :=
   | some t => if h : t.length ≤ Std.Usize.max then ok (.from t h) else fail .panic
   | none => fail .panic
 
-/-- The name of a symbol is its value, or its index without one, and a name with an ID leads to that section of object 2. A definition with
+/-- The name of a symbol is its value, or its index without one, and a name with an ID leads to that section of object 2. In a table, 9 is the ID of name 1. A definition with
 an odd symbol after it has a leader of its own. -/
 instance calls : Calls Unit where
   function0 _ i := ok (slice [⟨BitVec.ofNat 8 i.val⟩])
@@ -73,7 +73,7 @@ instance calls : Calls Unit where
   function12 _ _ := ok false
   function13 _ m n := ok (m (n.val.map (·.val)))
   function14 d := ok d
-  function15 _ _ _ _ _ := ok none
+  function15 _ _ m id _ := ok (id.bind fun i => if i.val = 9 then m [1] else none)
   function16 _ m n := ok (m (n.val.map (·.val))).isSome
   function17 (object : Object) i := ok object.symbols[i.val]?
   function18 _ id _ _ := ok (some (ref 2 id.val))
