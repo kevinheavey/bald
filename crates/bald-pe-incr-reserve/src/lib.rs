@@ -141,16 +141,15 @@ pub fn reserve(
                 let shift = tail_shift(prefix, start + len, alignment);
                 outsec.size += shift;
                 outsec.initialized_size = Some(start + len);
-                par.iter_mut(&mut prepared.placements).zip(objects).for_each(|(placements, object)| {
-                    placements.for_each_kept(|section, placement| {
-                        if placement.out.index() == index
-                            && placement.off >= prefix
-                            && !bald_pe_section_plan::zeros::stays(object, section)
-                        {
-                            shift_offset(&mut placement.off, prefix, shift);
-                        }
-                    });
-                });
+                let out = bald_pe_write_types::OutputSectionId::from_usize_unchecked(index);
+                par.iter_mut(&mut prepared.placements)
+                    .zip(objects)
+                    .try_for_each(|(placements, object)| {
+                        placements.shift_but(out, prefix, shift, |section| {
+                            bald_pe_section_plan::zeros::stays(object, section)
+                        })
+                    })
+                    .expect("the reserve fits");
                 if common_output == Some(index) {
                     for offset in prepared.symbols.common_place.values_mut() {
                         shift_offset(offset, prefix, shift);

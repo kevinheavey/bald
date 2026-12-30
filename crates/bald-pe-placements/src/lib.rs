@@ -221,6 +221,24 @@ impl Placements {
         }
         Some(())
     }
+    /// Moves up what is in `out` at `from` or behind, but for the sections
+    /// that stay.
+    pub fn shift_but(&mut self, out: OutputSectionId, from: u64, by: u64, stays: impl Fn(usize) -> bool) -> Option<()> {
+        let mut slot = 0;
+        for (block, &(own, _)) in self.slots.blocks.iter().enumerate() {
+            let mut own = own;
+            while own != 0 {
+                let section = block * 64 + own.trailing_zeros() as usize;
+                own &= own - 1;
+                let placement = &mut self.stored[slot];
+                slot += 1;
+                if !placement.dropped() && placement.out == out && placement.off >= from && !stays(section) {
+                    placement.off = placement.off.checked_add(by)?;
+                }
+            }
+        }
+        Some(())
+    }
     /// Moves up what is in `out`, by the `distance` that `breaks` have for it.
     pub fn spread(&mut self, out: OutputSectionId, breaks: &[(u64, u64)]) -> Option<()> {
         for placement in &mut self.stored {

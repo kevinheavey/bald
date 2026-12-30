@@ -38,6 +38,8 @@ MoveSend	pe-placements	src/lib.rs	let (out, by) = moved[placement.out.index()];	
 MoveChain	pe-placements	src/lib.rs	offset.saturating_add(by)	by	some (0, 13)	some (0, 8)	PeMoves	destination_ok
 MoveBreak	pe-placements	src/lib.rs	from <= offset)	from < offset)	some [3, 14, 27]	some [3, 4, 27]	PeMoves	distance_ok
 MoveBreaks	pe-placements	src/lib.rs	checked_add(distance(breaks, placement.off))	checked_add(distance(breaks, 0))	some [3, 14, 27]	some [3, 4, 7]	PeMoves	spread_ok
+StayOnly	pe-placements	src/lib.rs	&& !stays(section)	&& stays(section)	some [14, 4]	some [4, 14]	PeStays	shift_but_ok
+StayNumber	pe-placements	src/lib.rs	let section = block * 64 +	let section = block * 32 +	some [14, 4]	some [14, 14]	PeStays	block_ok
 AppendRoom	pe-write-plan	src/lib.rs	self.size = offset.checked_add(size)?;	self.size = offset.checked_add(size / 2)?;	some (some 16, 18, 16, some 3)	some (some 16, 17, 16, some 3)	PeAppend	append_ok
 InsertRoom	pe-write-plan	src/lib.rs	checked_align_up_pow2(end - from, self.align)?;	checked_align_up_pow2(end - offset, self.align)?;	some (some (8, 16), 36, 8)	some (some (8, 8), 28, 8)	PeAppend	insert_ok
 ChunkPack	pe-directory-merge	src/lib.rs	end = chunk.new.checked_add(chunk.size)?;	end = chunk.old.checked_add(chunk.size)?;	some (some (18, 9), [8, 16])	some (some (10, 1), [8, 8])	PePack	pack_ok

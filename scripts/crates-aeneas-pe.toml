@@ -181,10 +181,10 @@ modules = { Straight = [], PartialLoop = [], SliceParts = [], StableLists = [], 
 "alloc.slice.Slice.sort_by" = "fun s f => bald_par.sort.stable (fun a b => do let (o, _) ← coreopsfunctionFnMutFPairShared0TSharedTOrderingInst.call_mut f (a, b); ok o) s"
 
 [pe-placements]
-roots = ["crate::Placements::shift", "crate::Placements::join", "crate::Placements::send", "crate::destination", "crate::Placements::spread"]
+roots = ["crate::Placements::shift", "crate::Placements::join", "crate::Placements::send", "crate::destination", "crate::Placements::spread", "crate::Placements::shift_but"]
 include = ["bald_pe_write_plan::_", "bald_pe_write_types::_"]
 cases = "PlacementCases"
-modules = { Straight = [], PartialLoop = [], EachMut = [], SliceParts = [], PeMoves = ["shift_ok", "join_ok", "send_ok", "destination_ok", "distance_ok", "spread_ok"] }
+modules = { Straight = [], PartialLoop = [], EachMut = [], SliceParts = [], PeMoves = ["shift_ok", "join_ok", "send_ok", "destination_ok", "distance_ok", "spread_ok"], LowestBit = ["ones_step"], PeStays = ["block_ok", "shift_but_ok"] }
 
 # The ELF catalog has the rest of this crate, which the sort by few keys builds on.
 [bucket-sort]
