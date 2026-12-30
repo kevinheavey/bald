@@ -19417,6 +19417,7 @@ dependencies = [
  "bald-coff-types",
  "bald-error",
  "bald-pe-write-types",
+ "memchr",
  "rustc-hash",
 ]
 

@@ -174,7 +174,7 @@ theorem external_section {e : bald_coff_index.External} {o : Option Std.Usize} (
 
 /-- **What a symbol defines its name as.** It is a section only if selection kept that, and the symbol doesn't lead a copy that was replaced. -/
 theorem define_exact {oi : Std.Usize} {object : bald_coff.CoffObject (σ := σ)} {e : bald_coff_index.External} {kept : Slice Bool}
-    {roles : Slice (Option (bald_pe_comdat.Comdat (σ := σ)))} {wide : Slice Std.U64} {o : Option Definition} (small : oi.val < 2^32) (narrow : kept.val.length ≤ 2^32)
+    {roles : Slice (Option bald_pe_comdat.Comdat)} {wide : Slice Std.U64} {o : Option Definition} (small : oi.val < 2^32) (narrow : kept.val.length ≤ 2^32)
     (run : bald_pe_gc_definitions.scan.define oi object e kept roles wide = ok (.Ok o)) (r : Nat × Nat) :
     (∃ m v, o = some (.Section m v) ∧ place m = r) ↔ r.1 = oi.val ∧ e.section_number.val = r.2+1 ∧ kept.val[r.2]? = some true ∧
       ∃ role, roles.val[r.2]? = some role ∧ ∀ c, role = some c → bald_pe_comdat.Comdat.replaces c object (UScalar.cast .Usize e.index) = ok false := by

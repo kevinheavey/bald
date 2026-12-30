@@ -278,6 +278,9 @@ image has no address for it. The layers:
   that and the symbol doesn't lead a copy that was replaced (`define_exact`). Of several definitions the first in a section counts (`add_exact`,
   `section_exact`). The table of imports has the names of all records (`imported_exact`), and an alternate name of a pointer stays only if it leads to
   something that is defined (`drop_exact`, `known_exact`).
+- [PeWalkRoles](../verification/aeneas/PeWalkRoles.lean): the role that `bald_pe_comdat::roles` gives each section of an object (`roles_exact`). One that is no COMDAT
+  has none. One whose definition names a parent goes with that. One without a leader, such as `.pdata$F` from GCC, goes with the first `.text$F`. So what
+  a section goes with in the claim, it goes with for Bald (`Right.parent`).
 
 What it assumes:
 
@@ -290,9 +293,12 @@ What it assumes:
   what it leads to, and the definitions of a name that count have to be in one section, the one that it means (`first_right`). `NameMap` has to add the
   definitions of a name in input order, and a symbol's ID has to stand for its name.
 - **Reading** (`Reads`, `Fits`, `Known`): the objects, symbols and roles are those of the files.
-- **Selection** (`Roles`, `Sees`, `Whole`): which COMDAT copies count, that a section in no group has no role, what goes with what, and that nothing refers
-  to a local symbol of a copy that lost. This is only about lists of the C runtime that are in use and rows of functions that stay: Bald drops others
-  whole, such as the tables of control flow guard.
+- **Roles** (`Read`, `Suffixed`): Bald notes the definitions that the Lean linker reads, which `CoffGroups` proves in most cases. A definition without
+  a leader names its group after the section, and LTO selected nothing. The name of a function leads to its first `.text$` section. In 384 real links that was so for
+  all 113,727 sections in question (2026-12-30).
+- **Selection** (`Graded`, `Whole` and `chosen`, `company`, `functions` of `walk_keeps`): the copies that count are the same, and a copy that lost still goes with the
+  same section. Nothing refers to a local symbol of such a copy. This is only about lists of the C runtime that are in use and rows of functions that
+  stay: Bald drops others whole, such as the tables of control flow guard.
 - **Places for names** (`Planned`): slots, jumps, pointers and tentative storage for the names in use.
 - **Inputs** (`Apart`, `Rowed`, `Means`): no code needs the place of exception rows or resources, rows are written with addresses of sections, and what is
   used is defined. Bald reports undefined names after the walk.

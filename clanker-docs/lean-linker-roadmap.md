@@ -3808,7 +3808,7 @@ what is read and chosen, `Assigned` for addresses. Streams 143 to 149 have the o
 | B. [Imports and exports](#stream-143-pe-imports-and-exports) | `Imported`, `Exported` | `Selected.Fits`, addresses of sections. It gives those of slots and jumps | Import libraries of the older kind, and which definitions a DLL exports if nobody names any. The tables, their plans, the code and the choice between exports are proved | Medium |
 | C. [Contents](#stream-146-pe-contents) | `Contents` | `Selected.Fits`, `Assigned.Fits` | `resolve_target` returns `Assigned.meant`. Each relocation type is proved | Large |
 | D. [Places](#stream-147-pe-places) | `Places` | `Selected.Fits`, the kept sections | [What merges sections or adds to them](pe-link-claim.md#places), then the order of sections in an output section. It gives `Assigned.Fits` | Medium |
-| E. [Liveness](#stream-148-pe-liveness) | `Keeps` | `Selected.Fits` | The walk, its start and its search for names are proved. Left: what the rows of its tables mean (`Lookup.Fits`) | Medium |
+| E. [Liveness](#stream-148-pe-liveness) | `Keeps` | `Selected.Fits` | The walk, its start, its search for names and the COMDAT roles of an object are proved. Left: what the rows of its tables mean (`Lookup.Fits`) | Medium |
 | F. [Selection](#stream-144-pe-selection) | `Call.load`, `Gathered.clashes` | H: what a file says. It gives `Selected.Fits.names` | The order of loading in `bald-pe-extract-queue`, then weak and COMDAT definitions | Large |
 | G. [Tables, exceptions and resources](#stream-149-pe-tables-exceptions-and-resources) | `Tabled`, `Excepted`, `Resourced` | `Selected.Fits`, `Assigned.Fits`, D's order in tables, C's bytes | The rows of `.pdata`, then `_tls_used` and the load configuration | Medium |
 | H. [Reading](#stream-145-reading-pe-links) | Arguments, libraries and objects | Nothing. It gives `Selected.Fits.same` and `Means` of the headers | Header options of `lld-link`, and the sections, symbols, relocations, COMDAT groups and weak names of objects are done, and import records. Next the members of libraries and `.drectve` | Large |
@@ -3967,13 +3967,16 @@ Stage `Keeps` of [the PE claim](pe-link-claim.md#stages). [The table of stream 1
 
 **Proved:** [the walk](pe-link-claim.md#what-stays), also with several threads, starts with every root and every name that the command asks for and reaches all that
 they lead to. The stage follows (`walk_keeps`). Its search for a name finds the section that the link means, if each row of its tables is right, and it notes each
-symbol that a live section refers to (`walk_refers`), which stream 143 needs.
+symbol that a live section refers to (`walk_refers`), which stream 143 needs. What a section goes with in the claim, it goes with for Bald (`Right.parent` in
+`PeWalkRoles`).
 
 **Next:**
 
 1. `Lookup.Fits`: what the rows of the walk's tables mean. What it puts there for definitions, imports and dropped pointers is proved (`PeBindRows`). Stream 144
    has the choice between weak and alternate names (`bald_pe_weak::Selection`).
-2. `Roles` and `Sees`: what COMDAT selection says of a section.
+2. `Graded`: that the choice among COMDAT copies leaves roles as they are, except for copies that lost. Stream 144 has that choice (`select_comdats`).
+3. `Read` in `PeWalkRoles`, from what stream 145 proves of the reader. Left there is that a definition without a leader names its group after the section (`led` in
+   `bald-pe-comdat`).
 
 **Done when** the stage is proved about Bald, given `Selected.Fits`.
 

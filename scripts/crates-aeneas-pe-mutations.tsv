@@ -373,3 +373,9 @@ DefaultSearch	pe-weak	src/lib.rs	return !self.msvc || alias.search ==	return !se
 DefaultZero	pe-weak	src/lib.rs	alias, prefer_nonzero && !zero)	alias, prefer_nonzero)	some [97]	some [98]	PeWeakKept	insert_keeps
 DefaultStrong	pe-weak	src/lib.rs	nonzero_definitions(objects)).contains(old.fallback)	nonzero_definitions(objects)).contains(alias.fallback)	some [115]	some [98]	PeWeakKept	insert_keeps
 DefaultFirst	pe-weak	src/lib.rs	names.len() > known	names.len() >= known	some [98]	some [97]	PeWeakTables	first_ok
+PeRoleParent	pe-section-gc	pe-comdat:src/lib.rs	from_usize_unchecked(parent - 1) }	from_usize_unchecked(parent) }	some [100, 1, 4, 100, 0, 7, 100]	some [100, 1, 5, 100, 0, 7, 100]	PeWalkRoles	defined_exact
+PeRoleFirst	pe-section-gc	pe-comdat:src/lib.rs	for section in (0..sections).rev() {	for section in 0..sections {	some [100, 1, 4, 100, 0, 7, 100]	some [100, 4, 4, 100, 0, 7, 100]	PeWalkRoles	texts_exact
+PeRoleDefined	pe-section-gc	pe-comdat:src/lib.rs	Some(_) => false,	Some(_) => true,	some [100, 1, 4, 100, 0, 7, 100]	some [100, 1, 1, 100, 0, 7, 100]	PeWalkRoles	settle_exact
+PeRoleSuffix	pe-section-gc	pe-comdat:src/lib.rs	Some((&name[at + 1..], true))	Some((&name[at..], true))	some [100, 1, 4, 100, 0, 7, 100]	some [100, 1, 4, 100, 0, 100, 100]	PeWalkRoles	function_exact
+PeRolePlain	pe-section-gc	pe-comdat:src/lib.rs	if !is_comdat(o, section) {	if is_comdat(o, section) {	some [100, 1, 4, 100, 0, 7, 100]	none	PeWalkRoles	settle_exact
+PeRoleNamed	pe-section-gc	pe-comdat:src/lib.rs	if !are_final(o, noted.len()) {	if are_final(o, noted.len()) {	some [100, 1, 4, 100, 0, 7, 100]	some [100, 0, 4, 100, 0, 100, 100]	PeWalkRoles	roles_exact

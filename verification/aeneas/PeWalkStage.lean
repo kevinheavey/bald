@@ -1,5 +1,6 @@
 import PeWalkRun
 import PeWalkStart
+import PeWalkRoles
 import PeBindSearch
 
 /-! The walk of Bald's Rust is closed in the sense of the claim (`Walked.Closed`), from which the stage `Keeps` follows. `Reads` says how its
@@ -39,9 +40,10 @@ structure Reads {I : Type} (g : Setting σ I) (x : Selected) (w : Walked) : Prop
     ∀ q ∈ s.fixups.toList, b.symbols[q.target]? = some y → ∃ i ∈ g.indices m, Row g (object m) i y
   /-- The sections that selection kept. -/
   chosen : ∀ (o : Std.Usize) (t : Nat), w.chosen o.val t = true → ∃ kept, g.graph.kept.val[o.val]? = some kept ∧ kept.val[t]? = some true
+  small : ∀ o n, w.chosen o n = true → n < 2^32
   /-- The role of a section says what it goes with. -/
-  parents : ∀ (o : Std.Usize) (n p : Nat), w.chosen o.val n = true → w.parent o.val n = some p → n < 2^32 ∧ ∃ roles role p', g.graph.roles.val[o.val]? = some roles ∧
-    roles.val[n]? = some role ∧ PeWalkRows.parent? role = some p' ∧ p'.val = p
+  parents : ∀ (o : Std.Usize) (n : Nat), w.parent o.val n =
+    ((g.graph.roles.val[o.val]?.bind fun roles => roles.val[n]?).bind PeWalkRows.parent?).map (·.val)
   /-- `Walk::new` lists those sections once for each object. -/
   built : ∀ (o : Std.Usize) kept roles, g.graph.kept.val[o.val]? = some kept → g.graph.roles.val[o.val]? = some roles →
     ∃ rows, walk.children kept.deref roles.deref = ok rows ∧ g.rows o = rows.deref
@@ -50,7 +52,11 @@ structure Reads {I : Type} (g : Setting σ I) (x : Selected) (w : Walked) : Prop
 theorem Reads.children {I : Type} {g : Setting σ I} {x : Selected} {w : Walked} (h : Reads g x w) (o : Std.Usize) (n p : Nat)
     (chosen : w.chosen o.val n = true) (parent : w.parent o.val n = some p) : ∃ p' c : Std.U32, (p', c) ∈ (g.rows o).val ∧ p'.val = p ∧ c.val = n := by
   obtain ⟨kept, hk, stays⟩ := h.chosen o n chosen
-  obtain ⟨small, roles, role, p', hr, at_, goes, same⟩ := h.parents o n p chosen parent
+  have small := h.small o.val n chosen
+  rw [h.parents] at parent
+  obtain ⟨p', goes, same⟩ := Option.map_eq_some_iff.mp parent
+  obtain ⟨role, at_, goes⟩ := Option.bind_eq_some_iff.mp goes
+  obtain ⟨roles, hr, at_⟩ := Option.bind_eq_some_iff.mp at_
   obtain ⟨rows, run, is⟩ := h.built o kept roles hk hr
   obtain ⟨c, mem, number⟩ := (PeWalkRows.rows_exact run).2 n role p' (by simpa [alloc.vec.Vec.deref] using at_) goes
     (by simpa [alloc.vec.Vec.deref] using stays) small
@@ -185,21 +191,67 @@ theorem Began.section {I : Type} {g : Setting σ I} {gnu : Option Bool} {asked :
   cases ok_injective (ref.symm.trans ref')
   exact ⟨m, (PeWalkStart.queue_exact honest yields before run).1 m (sub m mem), at'⟩
 
+/-- The role that selection leaves to a section with this one. A copy that lost to another has one of its own kind, but goes with the same section. -/
+structure Leaves (role role' : Option bald_pe_comdat.Comdat) : Prop where
+  plain : role = none → role' = none
+  parent : PeWalkRows.parent? role' = PeWalkRows.parent? role
+
 open PeLink.Meaning in
-/-- **What selection and the reader of objects owe** for the sections that stay without a reference. -/
+/-- **Where the roles of the walk come from**: `bald_pe_comdat::roles` gives them to each object alone, and then selection chooses among copies. -/
+structure Graded {I : Type} (g : Setting σ I) (w : Walked) (x : Selected) (l : PeLink.Meaning.Link) (stays : Thing → Bool) : Prop where
+  object : ∀ f i o n s, l.Bare x stays f i o n s → w.chosen i n = true → ∃ (o' : Std.Usize) (object : _) (kept : _) (roles : _) (b : PeLink.ObjectFile),
+    o'.val = i ∧ i < 2^32 ∧ g.graph.objects.val[i]? = some object ∧ g.graph.kept.val[i]? = some kept ∧ g.graph.roles.val[i]? = some roles ∧
+    kept.val[n]? = some true ∧ kept.val.length = roles.val.length ∧ x.file i = some b ∧ b.leaders = o.leaders ∧ Suffixed b ∧
+    ∃ (T : Type) (inst : core.ops.function.FnMut T (Std.Usize × Std.Usize) Unit) (note : T) (noted : Slice PeWalkRoles.Definition) (own : alloc.vec.Vec _),
+      bald_pe_comdat.roles inst object noted note = ok (.Ok own) ∧ PeWalkRoles.Read object noted.val b ∧ own.val.length = roles.val.length ∧
+      ∀ (k : Nat) role role', own.val[k]? = some role → roles.val[k]? = some role' → Leaves role role'
+
+open PeLink.Meaning in
+/-- What the walk knows of a section that stays without a reference. -/
 structure Roles {I : Type} (g : Setting σ I) (w : Walked) (x : Selected) (l : PeLink.Meaning.Link) (stays : Thing → Bool) : Prop where
   /-- Bald has the object, with a role for each section. One that is in no group has none. -/
   role : ∀ f i o n s, l.Bare x stays f i o n s → w.chosen i n = true → ∃ (o' : Std.Usize) (object : _) (kept : _) (roles : _) (role : _), o'.val = i ∧ i < 2^32 ∧ n < 2^32 ∧
     g.graph.objects.val[i]? = some object ∧ g.graph.kept.val[i]? = some kept ∧ g.graph.roles.val[i]? = some roles ∧ kept.val[n]? = some true ∧
     roles.val[n]? = some role ∧ (s.flags &&& 0x1000 = 0 → role = none) ∧
-    ∀ (si : Std.Usize) t, si.val = n → bald_coff.CoffObject.section_name_at object si = ok t → PeParts.spelled t.val = s.name
+    (∀ (si : Std.Usize) t, si.val = n → bald_coff.CoffObject.section_name_at object si = ok t → PeParts.spelled t.val = s.name) ∧
+    /- What it goes with in the claim, it goes with here. -/
+    ∀ p, s.parent o.leaders = some p → (PeWalkRows.parent? role).map (·.val) = some p ∧ ∀ b, x.file i = some b → p < b.sections.size
+
+open PeLink.Meaning in
+/-- **The roles are right**, since `bald_pe_comdat::roles` returned them. -/
+theorem Graded.roles {I : Type} {g : Setting σ I} {w : Walked} {x : Selected} {l : PeLink.Meaning.Link} {stays : Thing → Bool} (h : Graded g w x l stays)
+    (hx : x.Fits l) : Roles g w x l stays where
+  role f i o n s bare chosen := by
+    obtain ⟨o', object, kept, roles, b, rfl, small, ho, hk, hr, here, sizes, hb, leaders, named, T, inst, note, noted, own, run, read, sizes', leaves⟩ :=
+      h.object f i o n s bare chosen
+    obtain ⟨⟨k, hk', len⟩, right⟩ := PeWalkRoles.roles_exact read.lto (fun k h => read.count k h ▸ read.small) read.final run
+    have len := len.trans (read.count k hk')
+    have inside := (List.getElem?_eq_some_iff.mp here).1
+    have lt : n < b.sections.size := by omega
+    have hs : b.sections[n]? = some s := by
+      obtain ⟨b', p, hb', hp, same⟩ := hx.same f _ bare.is
+      cases hb.symm.trans hb'
+      cases bare.object.symm.trans hp
+      exact (same.sections n lt).symm.trans bare.section_
+    obtain ⟨si, rfl⟩ := read.section_ lt
+    have at_ : roles.val[si.val]? = some (roles.val[si.val]'(by omega)) := List.getElem?_eq_getElem _
+    refine ⟨o', object, kept, roles, _, rfl, small, by have := read.small; omega, ho, hk, hr, here, at_, fun no => ?_, fun si' t e ht => ?_, fun p goes => ?_⟩
+    · exact (leaves _ _ _ (right.none_ read len hs no) at_).plain rfl
+    · obtain ⟨t', ht', called⟩ := read.names si s hs
+      cases UScalar.eq_of_val_eq e
+      cases ok_injective (ht.symm.trans ht')
+      exact called
+    · obtain ⟨top, q, own_, e⟩ := right.parent read len named hs (leaders ▸ goes)
+      refine ⟨?_, fun b' hb' => by cases hb.symm.trans hb'; exact top⟩
+      rw [(leaves _ _ _ own_ at_).parent]
+      exact congrArg some e
 
 open PeLink.Meaning in
 /-- **Whatever has to stay without a reference in the claim is in the start.** The walk runs only with `/opt:ref` or `--gc-sections`. -/
 theorem fixed_starts {I : Type} {g : Setting σ I} {w : Walked} {x : Selected} {l : PeLink.Meaning.Link} {asked : List (Slice Std.U8)} {begun : List Ref}
     (h : Began g (if l.options.bfd then some false else none) asked begun) {stays : Thing → Bool} (roles : Roles g w x l stays) (collect : l.options.job.collect = true)
     {f i o n s} (bare : l.Bare x stays f i o n s) (chosen : w.chosen i n = true) (fixed : l.fixed s = true) : ∃ m ∈ begun, At m i n := by
-  obtain ⟨o', object, kept, roles, role, rfl, small, small', ho, hk, hr, here, at_, plain, called⟩ := roles.role f i o n s bare chosen
+  obtain ⟨o', object, kept, roles, role, rfl, small, small', ho, hk, hr, here, at_, plain, called, _⟩ := roles.role f i o n s bare chosen
   simp only [Link.fixed, collect, Bool.not_true, Bool.false_or, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, Bool.not_eq_true'] at fixed
   refine h.section ho hk hr here at_ ?_ ⟨small, small'⟩
   cases bfd : l.options.bfd with
@@ -256,7 +308,12 @@ theorem walk_keeps (good : g.Good) (l : ∀ o, Logged (marks o) o log notes) (sc
     /- What its tables of names have, and what the rows mean. -/
     {T : PeLink.Meaning.Lookup} (tables : PeBindSearch.Tables g.graph.bindings T) (finds : ∀ n, T.Finds n (w.name n))
     (rows : T.Fits x fun r => (w.least x counts).chosen r.1 r.2 = true ∧ (w.least x counts).root r.1 r.2 = true ∨ w.spared r.1 r.2 = true)
-    (roles : Roles g w x link kept) (collect : link.options.job.collect = true) (sees : (w.least x counts).Sees x link kept)
+    (graded : Graded g w x link kept) (collect : link.options.job.collect = true)
+    /- Selection chose the same copies, and no pointer that Bald leaves out (`spared`) has company. Exception rows go with their functions. -/
+    (chosen : ∀ f i o n s, link.Bare x kept f i o n s → w.chosen i n = true)
+    (company : ∀ f i o n s p, link.Bare x kept f i o n s → s.parent o.leaders = some p → (w.least x counts).root i n = true ∨ w.spared i p = false)
+    (functions : ∀ f i o n s p q, x.object f = some i → link.Row kept f o n s p q → w.chosen i n = true ∧
+      ((w.least x counts).root i n = true ∨ ∃ p, w.parent i n = some p ∧ (w.least x counts).reached i p = true))
     (counted : ∀ f i o n s, link.Bare x kept f i o n s → link.fixed s = true → counts i n = true)
     (whole : (w.least x counts).Whole x) (planned : m.Planned x (w.least x counts) link.options.machine)
     (hx : x.Fits link) (hm : m.Fits x link kept)
@@ -264,6 +321,14 @@ theorem walk_keeps (good : g.Good) (l : ∀ o, Logged (marks o) o log notes) (sc
     (ends : ∀ o n s, link.Needed kept 0 o n s → link.Used kept (tableName link.options.job s.name) → m.own n = true)
     (known : link.Known x) (apart : link.Apart) (means : link.Means kept) (rowed : link.Rowed) :
     Keeps link kept ∧ ∀ o n, (w.least x counts).reached o n = true → w.reached o n = true := by
+  have roles := graded.roles hx
+  have sees : (w.least x counts).Sees x link kept := by
+    refine ⟨chosen, fun f i o n s p bare goes => (company f i o n s p bare goes).imp_right fun no => ⟨?_, no, ?_⟩, functions⟩
+    all_goals obtain ⟨o', _, _, roles, role, rfl, _, _, _, _, hr, _, at_, _, _, same⟩ := roles.role f i o n s bare (chosen f i o n s bare)
+    · show w.parent o'.val n = some p
+      rw [reads.parents, hr, Option.bind_some, at_]
+      exact (same p goes).1
+    · exact (same p goes).2
   have knows : (w.least x counts).Knows x link kept := sees.knows hx hm planned (by rw [show (w.least x counts).asked = _ from names]; exact asks.wanted)
     fun f i o n s bare fixed => by
       have there := (roots i n).mpr (fixed_starts began roles collect bare (sees.chosen f i o n s bare) fixed)
@@ -279,6 +344,7 @@ theorem walk_keeps (good : g.Good) (l : ∀ o, Logged (marks o) o log notes) (sc
 #print axioms walk_closed
 #print axioms walk_refers
 #print axioms Began.section
+#print axioms Graded.roles
 #print axioms fixed_starts
 #print axioms Asks.wanted
 #print axioms walk_keeps

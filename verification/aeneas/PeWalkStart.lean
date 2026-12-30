@@ -12,7 +12,7 @@ variable {σ : Type} [Foreign σ] [Calls σ]
 
 /-- **Each section that selection kept is asked whether it stays**, and is in the list if so. -/
 theorem sections_exact {F : Type} {inst : core.ops.function.Fn F Std.Usize Bool} {also : F} {oi : Std.Usize} {object : bald_coff.CoffObject (σ := σ)}
-    {kept : Slice Bool} {roles : Slice (Option (bald_pe_comdat.Comdat (σ := σ)))} {gnu : Option Bool} {out : alloc.vec.Vec Ref}
+    {kept : Slice Bool} {roles : Slice (Option bald_pe_comdat.Comdat)} {gnu : Option Bool} {out : alloc.vec.Vec Ref}
     (run : start.sections inst oi object kept roles gnu also = ok out) {i : Nat} {role} (at_ : roles.val[i]? = some role) (chosen : kept.val[i]? = some true) :
     ∃ (si : Std.Usize) (b : Bool), si.val = i ∧ start.stays object si role gnu = ok b ∧
       (b = true → ∃ m ∈ out.val, bald_pe_write_types.InputSectionRef.from_indices_unchecked oi si = ok m) := by
