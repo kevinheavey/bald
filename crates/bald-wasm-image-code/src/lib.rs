@@ -4,6 +4,7 @@ mod bodies;
 use anyhow::{Context, Result, ensure};
 use bald_wasm_binary::Ref;
 use bald_wasm_binary::binary::{blob, section, uint, uint_len};
+use bald_wasm_compress::compress::locations::Locations;
 use std::ops::Range;
 
 use bodies::{Bodies, code_bodies};
@@ -12,7 +13,7 @@ pub struct Input<'ctx, 'a> {
     pub code_offset: u32,
     pub function_count: u32,
     pub functions: &'ctx [(usize, usize)],
-    pub code_offsets: &'ctx bald_wasm_compress::compress::locations::Locations,
+    pub code_offsets: &'ctx Locations,
     pub passive_ids: &'ctx hashbrown::HashMap<(usize, usize), u32>,
     pub element_ids: &'ctx hashbrown::HashMap<(usize, usize), u32>,
     pub pool: Option<&'ctx rayon::ThreadPool>,
@@ -32,7 +33,7 @@ pub struct Input<'ctx, 'a> {
 /// The bodies of the inputs' functions.
 struct Native<'ctx, 'a> {
     patcher: &'ctx bald_wasm_patch::Patcher<'ctx, 'a>,
-    code_offsets: &'ctx bald_wasm_compress::compress::locations::Locations,
+    code_offsets: &'ctx Locations,
     passive_ids: &'ctx hashbrown::HashMap<(usize, usize), u32>,
     element_ids: &'ctx hashbrown::HashMap<(usize, usize), u32>,
     /// Objects whose functions get room to grow in later links. Padding is an
@@ -91,6 +92,45 @@ impl Native<'_, '_> {
         output.copy_from_slice(&bytes);
         Ok(())
     }
+}
+
+/// The bodies of `functions` with the shortest number in each field, and where they start in the section's contents, not counting the
+/// linker's own bodies.
+pub fn compress(
+    patcher: &bald_wasm_patch::Patcher<'_, '_>,
+    functions: &[Ref],
+    function_count: u32,
+    passive_ids: &hashbrown::HashMap<(usize, usize), u32>,
+    element_ids: &hashbrown::HashMap<(usize, usize), u32>,
+    code_offsets: &Locations,
+) -> Result<(Vec<Vec<u8>>, Locations)> {
+    let objects = patcher.inputs.objects();
+    let mut bodies = Vec::new();
+    let mut position = uint_len(function_count) as u32;
+    let mut locations = Locations::new(objects.iter().map(|object| object.code.len()));
+    for &(oi, ci) in functions {
+        let source = patcher.code(oi, ci);
+        let chunk = source.chunk();
+        ensure!(
+            !objects[oi].relocs(chunk).iter().any(|r| matches!(r.kind, 8 | 22)),
+            "function-offset relocation in compressed code is unsupported"
+        );
+        let patched = source.patch(code_offsets)?;
+        let (bytes, mut location) = bald_wasm_segments::segments::rewrite_code::<true>(
+            &objects[oi],
+            ci,
+            &patched,
+            |di| passive_ids[&(oi, di)],
+            |ei| element_ids[&(oi, ei)],
+        )?;
+        let size = u32::try_from(bytes.len())?;
+        position = position.checked_add(uint_len(size) as u32).context("code section overflow")?;
+        location.start = position;
+        locations.insert((oi, ci), location);
+        position = position.checked_add(size).context("code section overflow")?;
+        bodies.push(bytes.into_owned());
+    }
+    Ok((bodies, locations))
 }
 
 /// Append the code section. `p` is a buffer to build it in.

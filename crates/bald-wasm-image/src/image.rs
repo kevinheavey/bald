@@ -1,6 +1,6 @@
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use bald_wasm_binary::Ref;
-use bald_wasm_binary::binary::{Custom, blob, uint_len};
+use bald_wasm_binary::binary::{Custom, blob};
 use bald_wasm_image_layout::layout::Image;
 use bald_wasm_output::output::Linked;
 use bald_wasm_resolution::link::function_type_index;
@@ -214,32 +214,14 @@ pub fn image(
     };
     let mut compressed_bodies = Vec::new();
     if opts.sections.compressed() {
-        let mut position = uint_len(function_layout.function_count) as u32;
-        let mut locations =
-            bald_wasm_compress::compress::locations::Locations::new(objects.iter().map(|object| object.code.len()));
-        for &(oi, ci) in functions {
-            let source = patcher.code(oi, ci);
-            let chunk = source.chunk();
-            ensure!(
-                !objects[oi].relocs(chunk).iter().any(|r| matches!(r.kind, 8 | 22)),
-                "function-offset relocation in compressed code is unsupported"
-            );
-            let patched = source.patch(&code_offsets)?;
-            let (bytes, mut location) = bald_wasm_segments::segments::rewrite_code::<true>(
-                &objects[oi],
-                ci,
-                &patched,
-                |di| passive_ids[&(oi, di)],
-                |ei| element_ids[&(oi, ei)],
-            )?;
-            let size = u32::try_from(bytes.len())?;
-            position = position.checked_add(uint_len(size) as u32).context("code section overflow")?;
-            location.start = position;
-            locations.insert((oi, ci), location);
-            position = position.checked_add(size).context("code section overflow")?;
-            compressed_bodies.push(bytes.into_owned());
-        }
-        code_offsets = locations;
+        (compressed_bodies, code_offsets) = bald_wasm_image_code::compress(
+            &patcher,
+            functions,
+            function_layout.function_count,
+            &passive_ids,
+            &element_ids,
+            &code_offsets,
+        )?;
     }
     timer.phase("wasm-compress");
     let (mut output, mut p) = bald_wasm_image_prefix::emit(bald_wasm_image_prefix::Prefix {
