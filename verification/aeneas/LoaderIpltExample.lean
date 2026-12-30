@@ -36,7 +36,7 @@ theorem casts : LoaderIplt.Casts Unit := by
   have long (v : Std.U64) : (spelled v).length = 8 := by simp [spelled]
   have all : (Slice.from (row r) (by rw [row_long]; scalar_tac)).val = spelled r.r_offset ++ (spelled r.r_info ++ spelled ⟨r.r_addend.bv⟩) := by
     rw [Slice.from_val,row,List.append_assoc]
-  refine ⟨.from (row r) (by rw [row_long]; scalar_tac),dite_eq_left rfl,by rw [Slice.from_val]; exact row_long r,?_,?_,?_⟩ <;> rw [all,LoaderIplt.word,Stub.field]
+  refine ⟨.from (row r) (by rw [row_long]; scalar_tac),dite_eq_left rfl,by rw [Slice.from_val]; exact row_long r,?_,?_,?_⟩ <;> rw [all,RelaTable.word,Stub.field]
   · rw [List.drop_zero,List.take_append_of_le_length (by rw [long]),List.take_of_length_le (by rw [long]),value]
   · rw [List.drop_append_of_le_length (by rw [long]),List.drop_eq_nil_of_le (by rw [long]),List.nil_append,List.take_append_of_le_length (by rw [long]),
       List.take_of_length_le (by rw [long]),value]
