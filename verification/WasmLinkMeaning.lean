@@ -80,9 +80,12 @@ def Link.segment? (l : Link) (f s : Nat) : Option (Segment × ByteArray × List 
     return (← o.segments[s]?, (← o.module.data[s]?).bytes, (← o.data[s]?).toList)
   else none
 
+/-- Whether each thread has its own copy of a segment. Older files don't have the flag, so names say it too. -/
+def _root_.WasmLink.Segment.threadLocal (s : Segment) : Bool := s.flags &&& 2 ≠ 0 || s.name.startsWith ".tdata" || s.name.startsWith ".tbss"
+
 /-- Whether each thread has its own copy of something. -/
 def Link.threadLocal (l : Link) : Thing → Bool
-  | .data f s _ => (l.segment? f s).any fun (info, _, _) => info.flags &&& 2 ≠ 0
+  | .data f s _ => (l.segment? f s).any (·.1.threadLocal)
   | _ => false
 
 /-- What a symbol refers to. -/

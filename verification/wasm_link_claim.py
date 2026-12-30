@@ -400,7 +400,7 @@ def tabled(work):
     (work / "data.c").write_text("int value = 5;")
     (work / "old.c").write_text("static int g(void) { return 3; } int (*pointer)(void) = g;")
     for source in "own.s", "data.c", "old.c":
-        run(CLANG, "--target=wasm32", *(["-mreference-types"] if source == "own.s" else []), "-c", work / source, "-o", (work / source).with_suffix(".o"))
+        run(CLANG, "--target=wasm32", "-mreference-types" if source == "own.s" else "-mcpu=mvp", "-c", work / source, "-o", (work / source).with_suffix(".o"))
     own, data, old = (work / name for name in ("own.o", "data.o", "old.o"))
     for linker, path in ALL.items():
         output = work / f"{linker}.wasm"
@@ -458,8 +458,8 @@ def described(work):
 
 
 def threads(work):
-    """What a custom section holds for thread-local variables."""
-    text = "".join(f"""
+    """Thread-local variables, in code and custom sections."""
+    variables = "".join(f"""
 .section .tdata.{name},"T",@
 .globl {name}
 .hidden {name}
@@ -473,16 +473,18 @@ def threads(work):
                        "i32.const object@MBREL\n i32.add"])
     # wasm-ld forgets that its flag for threads needs this alignment.
     aligned = datum("object").replace("\nobject:", "\n.p2align 2\nobject:")
-    text = ".globaltype __tls_base, i32\n" + assembly("main", code) + aligned + text
+    text = ".globaltype __tls_base, i32\n" + assembly("main", code) + aligned + variables
     text += '.section .custom_section.notes,"",@\n.int32 second\n.int32 first+4\n.int32 object\n'
     text += '.section .custom_section.target_features,"",@\n.int8 2\n'
     text += "".join(f'.int8 43\n.int8 {len(name)}\n.ascii "{name}"\n' for name in ("atomics", "bulk-memory"))
-    (work / "a.s").write_text(text)
-    run(CLANG, "--target=wasm32", "-c", work / "a.s", "-o", work / "a.o")
+    # In older files, only the names of segments say that they are thread-local.
+    for name, contents in ("a", text), ("old", text.replace(',"T",@', ',"",@').replace(".tdata.second", ".tbss.second")):
+        (work / f"{name}.s").write_text(contents)
+        run(CLANG, "--target=wasm32", "-c", work / f"{name}.s", "-o", work / f"{name}.o")
     commands = 0
     for kind in ([], ["--experimental-pic", "--shared"], ["--experimental-pic", "-pie"]):
-        for memory in ([], ["--shared-memory", "--max-memory=1048576"]):
-            args = ["--no-entry", "--export=main", *kind, *memory, work / "a.o"]
+        for memory, name in product(([], ["--shared-memory", "--max-memory=1048576"]), ("a.o", "old.o")):
+            args = ["--no-entry", "--export=main", *kind, *memory, work / name]
             commands += 1
             for linker, path in ALL.items():
                 output = work / f"{linker}.wasm"
@@ -491,7 +493,7 @@ def threads(work):
                 found = verdict(output, args)
                 known = linker == "lld" and kind and not memory and "__tls_base" in found
                 if found != "right" and not known:
-                    ERRORS.append(f"{linker}, thread-locals {kind + memory}: {found}")
+                    ERRORS.append(f"{linker}, thread-locals of {name} {kind + memory}: {found}")
     print(f"{commands} commands with thread-locals in custom sections")
 
 

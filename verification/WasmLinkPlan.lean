@@ -69,7 +69,7 @@ structure Plan where
 
 /-- The name of the output segment for an input segment. -/
 def groupName (merge : Bool) (s : Segment) : String :=
-  if s.flags &&& 2 ≠ 0 then ".tdata" else if !merge then s.name else
+  if s.threadLocal then ".tdata" else if !merge then s.name else
     ([".rodata", ".data", ".bss"].find? fun p => s.name.startsWith (p ++ ".")).getD s.name
 
 def isBss (name : String) : Bool := name == ".bss" || name.startsWith ".bss."
