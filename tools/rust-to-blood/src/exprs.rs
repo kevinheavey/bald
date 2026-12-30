@@ -155,6 +155,8 @@ pub struct Cx<'a, 'tcx> {
     pub exits: Vec<ExprId>,
     /// Whether a pattern is bound to a variable, which keeps what the pattern leaves.
     pub in_place: bool,
+    /// Whether this is in a function that is written out for `passes_static_text`.
+    pub passes_text: bool,
     /// The arguments of the closure that is entered next.
     pub entering: Vec<(Box<thir::Pat<'tcx>>, String, Ty<'tcx>)>,
     pub splits: Vec<crate::guards::Split>,
@@ -587,6 +589,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             uses: Default::default(),
             exits: Vec::new(),
             in_place: false,
+            passes_text: false,
             entering: Vec::new(),
             splits: Vec::new(),
             params: Vec::new(),
@@ -808,6 +811,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             uses: self.uses.clone(),
             exits: self.exits.clone(),
             in_place: self.in_place,
+            passes_text: self.passes_text,
             entering: self.entering.clone(),
             splits: self.splits.clone(),
             params: self.params.clone(),
@@ -1674,6 +1678,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         {
             return Ok(());
         }
+        if self.bind_array_part(pat, init)? {
+            return Ok(());
+        }
         if self.bind_slot(pat, init)?
             || self.bind_choice(pat, init)?
             || self.bind_lent_tuple(pat, init)?
@@ -1975,8 +1982,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.bind(sub, &whole, t)
             }
             thir::PatKind::Deref { subpattern, .. } => {
+                let lent = t.is_ref();
                 let t = t.builtin_deref(true).ok_or((span, "a box pattern".to_owned()))?;
-                self.bind(subpattern, text, t)
+                // What is lent isn't dropped here.
+                let drops = self.drops;
+                self.drops &= !lent;
+                let done = self.bind(subpattern, text, t);
+                self.drops = drops;
+                done
             }
             thir::PatKind::Leaf { subpatterns } | thir::PatKind::Variant { subpatterns, .. } => {
                 if let thir::PatKind::Variant { .. } = &pat.kind {
@@ -2600,21 +2613,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         {
             return Ok(());
         }
-        let shown = self.tr.ty(self.asked_value(e).unwrap_or(t), self.span(e))?;
+        // What is made for a comparison is lent to it from here.
+        let lent = self.borrowed_arg(e);
+        let made = t.is_ref() && text.starts_with("match ") && !self.is_place(lent);
+        let t = if made { self.et(lent) } else { t };
+        let shown = self.tr.ty(t, self.span(e))?;
         let name = self.temp("first", &shown, text);
         self.same_function(text, &name);
         *text = if self.tr.is_copy(t) { name } else { format!("move {name}") };
         Ok(())
-    }
-
-    /// The type of the `x?` in `&x?` where that is a value of its own, of which Blood makes no view.
-    fn asked_value(&self, e: ExprId) -> Option<Ty<'tcx>> {
-        let ExprKind::Borrow { arg, .. } = self.thir[self.peel(e)].kind else { return None };
-        let asked = matches!(
-            self.thir[self.peel(arg)].kind,
-            ExprKind::Match { match_source: rustc_hir::MatchSource::TryDesugar(_), .. }
-        );
-        (asked && !self.et(arg).is_ref()).then(|| self.et(arg))
     }
 
     /// The type of a copy that is lent, such as `&{ n += 1; n }`, whose text can be the variable's.
@@ -2732,6 +2739,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let shown = self.tr.ty(t, span)?;
                     let list = self.temp("list", &format!("view {shown}"), &text);
                     return Ok(format!("[{}]", (0..n).map(|i| format!("{list}[{i}]")).collect::<Vec<_>>().join(", ")));
+                }
+                if let ExprKind::Deref { arg } = thir[e].kind
+                    && self.tr.is_copy(t)
+                    && !t.is_ref()
+                    && text.starts_with("match ")
+                    && let lent = self.tr.ty(self.et(arg), span)?
+                    && lent.starts_with("view ")
+                {
+                    let found = self.temp("found", &lent, &text);
+                    return Ok(self.copy_of(&found));
                 }
                 let owned = !self.tr.is_copy(t) && !t.is_ref();
                 if owned && let Some(made) = self.made_again(&text, t, span)? {
@@ -2999,10 +3016,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.function_tuple(fields, t, span)
             }
             ExprKind::Tuple { fields } => {
-                let texts = self.operands_in_order(fields, |cx, _, e| cx.val(e))?;
+                let texts =
+                    self.operands_in_order(fields, |cx, _, e| cx.val(e).map(|text| cx.whole_list(text, cx.et(e))))?;
                 if texts.len() == 1 {
                     return no(span, "a tuple of one element");
                 }
+                let whole = |(text, &e): (String, &ExprId)| {
+                    let list = self.et(e).is_ref() && self.et(e).peel_refs().is_slice() && self.tr.lends_list(&text);
+                    if list { format!("{text}[..]") } else { text }
+                };
+                let texts: Vec<_> = texts.into_iter().zip(fields).map(whole).collect();
                 Ok(format!("({})", texts.join(", ")))
             }
             ExprKind::Adt(adt) => self.adt(e, adt, t, span),
@@ -3605,6 +3628,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         return Ok(Some(item));
                     }
                     self.note_index(container, &unsuffixed(&index));
+                    if self.tr.adt_is(container, "Vec")
+                        && base.ends_with(')')
+                        && !base.starts_with('(')
+                        && self.output.is_some_and(|t| self.tr.refers(t))
+                    {
+                        // Blood lets no item of a `view Vec` that a function gives leave this one.
+                        return Ok(Some(format!("{base}[..][{}]", unsuffixed(&index))));
+                    }
                     return Ok(Some(format!("{base}[{}]", unsuffixed(&index))));
                 }
                 let (low, high) = self.bounds(args[1], span)?;
@@ -4157,6 +4188,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             {
                 self.closure_of(*source)
             }
+            ExprKind::PointerCoercion {
+                source,
+                cast:
+                    ty::adjustment::PointerCoercion::ClosureFnPointer(_)
+                    | ty::adjustment::PointerCoercion::ReifyFnPointer(_),
+                ..
+            } => self.closure_of(*source),
             ExprKind::Field { .. } if self.tr.dyn_signature(self.tr.called_type(self.et(inner))).is_some() => {
                 // The struct that it is read from is no part of the value at hand.
                 let read = self.sources.len();
@@ -4542,6 +4580,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 && (self.seems_lent(def, &sig, args, span)
                     || self.lends_piece(args, sig.inputs())
                     || self.tr.lists_tree(&sig)
+                    || self.passes_static_text(def, &sig, args)
                     || self.reads_for_result(def, &sig, args));
         if self.expands(&sig) || self.tr.copies_text(def) || made || bound || self.lends_literal(&sig, args) {
             if self.tr.is_iterator(sig.output()) || matches!(sig.output().kind(), ty::Closure(..) | ty::FnDef(..)) {
@@ -4572,6 +4611,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let name = self.tr.instance(def, generic);
         self.calls.insert(name.clone());
         let inputs = sig.inputs().to_vec();
+        let written = self.out.len();
         let mut texts = self.operands_in_order(args, |cx, i, e| cx.struct_arg(e, inputs[i]))?;
         for (i, text) in texts.iter_mut().enumerate() {
             if let Some(of) = self.tr.owned_option(def, &sig, i) {
@@ -4626,6 +4666,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             if self.tr.recurs(def) {
                 return no(span, "views from a temporary that a call changes");
             }
+            // The arguments are made again there.
+            self.out.truncate(written);
             let output = sig.output();
             let lasting = self.lasting;
             self.lasting |= lasts;
@@ -4711,7 +4753,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         self.expanding.push(def);
         let generic = self.tr.tcx.erase_and_anonymize_regions(generic);
+        let sig = self.tr.signature(def, generic);
+        let passes = self.passes_text || self.passes_static_text(def, &sig, args);
+        let before = std::mem::replace(&mut self.passes_text, passes);
         let done = self.inside(thir, generic, vars, |cx| f(cx, body));
+        self.passes_text = before;
         self.expanding.pop();
         done
     }

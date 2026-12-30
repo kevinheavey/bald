@@ -65,6 +65,8 @@ const STRUCTS: &[(&str, &[(&str, &str)])] = &[
             ("-name_tables", "bald_input_policy::Published"),
         ],
     ),
+    // Where a table has its memory can't be observed.
+    (ARENA_ALLOC, &[("-storage", "bald_input_storage::LinkStorage")]),
     // Two functions look into it: one copies all of an input's records, the other gives them away.
     (
         "bald_relink_lazy_layout::Capture",
@@ -86,8 +88,6 @@ const STRUCTS: &[(&str, &[(&str, &str)])] = &[
             ("finished", "std::sync::atomic::Atomic<bool>"),
         ],
     ),
-    // Where a table has its memory can't be observed.
-    (ARENA_ALLOC, &[("-storage", "bald_input_storage::LinkStorage")]),
     // The decoded rows are kept in the storage, at an address.
     (
         "bald_input_relocations::lazy::LazyRelocations",
@@ -201,7 +201,7 @@ const ARENA: &str = "std.mem.Arena";
 
 impl<'tcx> Tr<'tcx> {
     /// The path of an item with its crate, which rustc leaves out for the crate it compiles.
-    fn full_path(&self, def: DefId) -> String {
+    pub fn full_path(&self, def: DefId) -> String {
         let path = self.path(def);
         let of = path.split("::").next().unwrap();
         let known = STRUCTS.iter().map(|s| s.0).chain(FUNCTIONS.iter().map(|f| f.0));

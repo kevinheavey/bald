@@ -675,7 +675,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let (call, size) = self.chunk_groups(args[0]).unwrap();
                 self.chunks(call, size, span)?
             }
-            "slice::iter" | "Vec::iter" => {
+            "slice::iter" | "Vec::iter" if self.pipe_place(args[0]).is_none_or(|pipe| pipe.live) => {
                 let base = self.steady(args[0])?;
                 let of = self.et(self.uncoerced(args[0])).peel_refs();
                 match of.builtin_index() {
@@ -687,7 +687,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     _ => slice(base),
                 }
             }
-            "slice::iter_mut" if self.pipe_place(args[0]).is_some_and(|pipe| !pipe.live) => {
+            "slice::iter" | "slice::iter_mut" if self.pipe_place(args[0]).is_some_and(|pipe| !pipe.live) => {
                 self.pipe_place(args[0]).unwrap()
             }
             "slice::iter_mut" => {
@@ -850,6 +850,22 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 with(Src::Calls { step, given: Vec::new() })
             }
             "iter::zip" => self.zip(args[0], args[1], item)?,
+            "Iterator::rev" if self.lookup_call(args[0]).is_some_and(|(name, _)| name == "slice::chunk_by") => {
+                // Its groups are found from the front, which only shows if the closure acts.
+                let (_, of) = self.lookup_call(args[0]).unwrap();
+                let clo = self.closure_of(of[1])?;
+                if self.closure_acts(&clo) {
+                    return no(span, "reversing a `chunk_by` whose closure may do more than give a value");
+                }
+                let pipe = self.pipeline(args[0])?;
+                let shown = self.tr.ty(item, span)?;
+                let runs = self.temp("runs", &format!("Vec<{shown}>"), "[]");
+                self.each(pipe, Vec::new(), None, "run", span, &mut |cx, x| {
+                    cx.push(format!("{runs}.push({x})"));
+                    Ok(())
+                })?;
+                with(Src::Slice { base: runs, lo: String::new(), hi: String::new(), back: true })
+            }
             "Iterator::rev" => {
                 let pipe = self.pipeline(args[0])?;
                 self.reversed(pipe, span)?
@@ -1954,7 +1970,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let leaves = self.tr.named(of) == Some(crate::paths::Named::PathBuf)
                     && t.is_ref()
                     && self.output.is_some_and(|t| self.tr.refers(t));
-                if (texts || leaves || self.tr.has_boxed_once(of.peel_refs())) && self.is_path(&whole_base) {
+                let parts = t.is_ref() && self.keeps_parts(of);
+                if (texts || leaves || parts || self.tr.has_boxed_once(of.peel_refs())) && self.is_path(&whole_base) {
                     // Blood passes such an item to a function only by its place.
                     let i = self.fresh("i");
                     lines!(format!("for {i} in 0..{whole_base}.len()"), |_cx| format!("{whole_base}[{i}]"));
@@ -2125,6 +2142,18 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     cx.heads(&pipe, done, span)
                 })
             }),
+            // Its place is one in loops, which can't be kept: the other side goes along.
+            Src::Zip(a, b) if matches!(a.src, Src::Flat(..)) => {
+                let mut b = (**b).clone();
+                self.settle(&mut b)?;
+                self.each((**a).clone(), breaks, Some(skip), "x", span, &mut |cx, item| {
+                    cx.heads(&pipe, done, span)?;
+                    let other = cx.live_item(&b, done, span)?;
+                    let (item, _) = cx.through(&pipe, format!("({item}, {other})"), t, skip, done, hint, span)?;
+                    body(cx, item)?;
+                    cx.heads(&pipe, done, span)
+                })
+            }
             _ => {
                 let mut pipe = pipe.clone();
                 self.settle(&mut pipe)?;
@@ -2357,14 +2386,19 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 lines.push(format!("{slot} = .Some({text})"));
                 self.push(format!("if {slot} is .None {}", braces(&lines)));
                 let shown = self.tr.ty(t, span)?;
-                let some = if copy { "found" } else { return no(span, "`peek` at a value that is not `Copy`") };
+                if !copy {
+                    let v = self.fresh("v");
+                    return Ok(Some(self.temp(
+                        "peek",
+                        &shown,
+                        &format!("match {slot} {{\n.Some(.Some({v})) => .Some({v})\n.Some(.None) => .None\n.None => .None\n}}"),
+                    )));
+                }
+                let some = "found";
                 self.temp("peek", &shown, &format!("match {slot} {{\n.Some({some}) => {some}\n.None => .None\n}}"))
             }
             "next_if" | "next_if_eq" => {
                 let Src::Peek { inner, slot } = &pipe.src else { return no(span, "`next_if`") };
-                if !copy {
-                    return no(span, "`next_if` on values that are not `Copy`");
-                }
                 let shown = self.tr.ty(item, span)?;
                 let (mut lines, text) = self.buffer(|cx| cx.pull(inner, false, span))?;
                 lines.push(format!("{slot} = .Some({text})"));
@@ -2380,6 +2414,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         Ok(format!("{x} == {}", atom(&other)))
                     }
                 })?;
+                if !copy {
+                    let kept = self.temp("kept", "bool", "false");
+                    lines.push(format!("{kept} = {keep}"));
+                    self.push(format!("if {slot} is .Some(.Some({x})) {}", braces(&lines)));
+                    self.push(format!("if {kept} {{ {found} = rs.taken(std.mem.replace(mut {slot}, .None)) }}"));
+                    return Ok(Some(format!("move {found}")));
+                }
                 lines.push(format!("if {keep} {{\n{slot} = .None\n{found} = .Some({x})\n}}"));
                 self.push(format!("if {slot} is .Some(.Some({x})) {}", braces(&lines)));
                 found
@@ -2392,6 +2433,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "size_hint" => match self.length(&pipe)? {
                 Some(n) => format!("({n}, Option<u64>.Some({n}))"),
                 None => {
+                    // `from_fn` promises nothing, and nor does what maps or drops its items.
+                    if matches!(&pipe.src, Src::Calls { given, .. } if given.is_empty())
+                        && pipe.stages.iter().all(|s| matches!(s, Stage::Map(..) | Stage::Filter(_)))
+                    {
+                        return Ok(Some("(0, Option<u64>.None)".into()));
+                    }
                     // Stages that may drop items leave only the upper bound.
                     let mut most = pipe.clone();
                     let drops = most.stages.len();

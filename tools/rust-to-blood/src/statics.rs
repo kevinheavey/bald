@@ -113,12 +113,7 @@ impl<'tcx> Tr<'tcx> {
                     read(at, 8, true)?.to_pointer(&tcx).into_pointer_or_addr().ok()?.prov_and_relative_offset();
                 let from = match tcx.global_alloc(place.alloc_id()) {
                     GlobalAlloc::Memory(from) => from,
-                    // Another static, which must never change.
-                    GlobalAlloc::Static(def) => {
-                        let of = tcx.type_of(def).instantiate_identity();
-                        if tcx.is_mutable_static(def) || !of.skip_norm_wip().is_freeze(tcx, self.env()) {
-                            return None;
-                        }
+                    GlobalAlloc::Static(def) if tcx.static_mutability(def) == Some(ty::Mutability::Not) => {
                         tcx.eval_static_initializer(def).ok()?
                     }
                     _ => return None,
