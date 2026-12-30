@@ -39,6 +39,7 @@ mod gnu_pe_import_tables;
 mod gnu_pe_linker_definitions_win;
 mod gnu_pe_output_def_repeats_def_statements;
 mod gnu_pe_personality;
+mod gnu_pe_script_groups;
 mod gnu_pe_script_references;
 mod gnu_pe_script_statements;
 mod gnu_pe_section_creation;

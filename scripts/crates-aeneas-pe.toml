@@ -222,7 +222,7 @@ roots = ["crate::name_key", "crate::sort_names", "crate::import_key::import_key"
 include = ["bald_pe_write_types::_"]
 parallel = true
 cases = "PeNameCases"
-modules = { Straight = [], StubBytes = [], PeNameOrder = ["beyond_ok"], StableLists = ["sorted_append", "sorted_again"], PartialLoop = [], PeNameSort = ["sort_group_ok", "sort_groups_ok", "sort_names_ok", "names_ordered"], PeNameFew = ["few_ok"], ParseRun = [], PeImportKey = ["key_ok", "together"], PeImportRole = ["scan_ok", "role_ok", "ranks_ok"], PeImportPieces = ["contiguous", "filter_sorted", "split_sorted", "table_order", "pieces", "same_objects"] }
+modules = { Straight = [], StubBytes = [], PeNameOrder = ["beyond_ok"], StableLists = ["sorted_append", "sorted_again"], PartialLoop = [], SliceParts = ["first_ones", "search_ok"], PeNameSort = ["sort_group_ok", "sort_groups_ok", "sort_names_ok", "names_ordered"], PeNameFew = ["few_ok"], ParseRun = [], PeImportKey = ["key_ok", "together"], PeImportRole = ["scan_ok", "role_ok", "ranks_ok"], PeImportPieces = ["contiguous", "filter_sorted", "split_sorted", "table_order", "pieces", "same_objects"] }
 
 [pe-section-order.models]
 # What a stable sort returns, or nothing: `few_ok` proves it about the function itself.
@@ -247,6 +247,12 @@ modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts =
 [pe-import-selection.models]
 "alloc.string.String.as_bytes" = "fun s => alloc.string.String.Insts.CoreBorrowBorrowStr.borrow s"
 "core.slice.ascii.SliceU8.eq_ignore_ascii_case" = "fun a b => ok (decide (a.val.map (fun c => if 65 ≤ c.val ∧ c.val ≤ 90 then c.val + 32 else c.val) = b.val.map (fun c => if 65 ≤ c.val ∧ c.val ≤ 90 then c.val + 32 else c.val)))"
+
+[pe-section-discovery]
+roots = ["crate::output_of"]
+include = ["bald_coff_types::subsection::_", "bald_pe_write_plan::canonical", "bald_pe_section_order::name_key"]
+cases = "OutputNameCases"
+modules = { Straight = [], PartialLoop = [], SliceParts = [], PeOutputNames = ["keyed_ok"] }
 
 [pe-export]
 roots = ["crate::encode", "crate::plan_inner", "crate::addresses", "crate::validate_strings"]
