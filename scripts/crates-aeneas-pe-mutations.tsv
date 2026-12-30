@@ -376,6 +376,12 @@ DefaultSearch	pe-weak	src/lib.rs	return !self.msvc || alias.search ==	return !se
 DefaultZero	pe-weak	src/lib.rs	alias, prefer_nonzero && !zero)	alias, prefer_nonzero)	some [97]	some [98]	PeWeakKept	insert_keeps
 DefaultStrong	pe-weak	src/lib.rs	nonzero_definitions(objects)).contains(old.fallback)	nonzero_definitions(objects)).contains(alias.fallback)	some [115]	some [98]	PeWeakKept	insert_keeps
 DefaultFirst	pe-weak	src/lib.rs	names.len() > known	names.len() >= known	some [98]	some [97]	PeWeakTables	first_ok
+DefaultImported	pe-weak	src/lib.rs	if imports.is_some_and(|imports| self.is_imported(objects, alias, imports)) {	if !imports.is_some_and(|imports| self.is_imported(objects, alias, imports)) {	[some true, some false]	[some false, some true]	PeWeakLists	insert_imported_ok
+DefaultSlot	pe-weak	src/lib.rs	&& alias.name.strip_prefix(b"__imp_") == Some(alias.fallback)	&& alias.name.strip_prefix(b"__imp_") != Some(alias.fallback)	[some true, some false]	[some false, some false]	PeWeakLists	insert_imported_ok
+DefaultSingle	pe-weak	src/lib.rs	&& !several	&& *several	[[97]]	[[98]]	PeWeakAll	choice_is
+DefaultChoice	pe-weak	src/lib.rs	&& !code.contains_key(alias.name)	&& code.contains_key(alias.name)	[[], [[97]]]	[[[97]], [[97]]]	PeWeakAll	choice_is
+DefaultOwn	pe-weak	src/lib.rs	&& local_position == usize::MAX	&& local_position != usize::MAX	[1, 0]	[0, 0]	PeWeakKept	insert_keeps
+DefaultRead	pe-weak	src/lib.rs	fallback: object.symbol_name(&fallback)	fallback: object.symbol_name(&object.symbols.at(index))	[48, 49]	[48, 48]	PeWeakRead	at_ok
 PeRoleParent	pe-section-gc	pe-comdat:src/lib.rs	from_usize_unchecked(parent - 1) }	from_usize_unchecked(parent) }	some [100, 1, 4, 100, 0, 7, 100]	some [100, 1, 5, 100, 0, 7, 100]	PeWalkRoles	defined_exact
 PeRoleFirst	pe-section-gc	pe-comdat:src/lib.rs	for section in (0..sections).rev() {	for section in 0..sections {	some [100, 1, 4, 100, 0, 7, 100]	some [100, 4, 4, 100, 0, 7, 100]	PeWalkRoles	texts_exact
 PeRoleDefined	pe-section-gc	pe-comdat:src/lib.rs	Some(_) => false,	Some(_) => true,	some [100, 1, 4, 100, 0, 7, 100]	some [100, 1, 1, 100, 0, 7, 100]	PeWalkRoles	settle_exact

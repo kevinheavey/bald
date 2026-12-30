@@ -3915,12 +3915,22 @@ COMDAT selection and duplicates.
 [The WebAssembly proof of the load order](wasm-link-claim.md#the-order-of-the-files) shows one way. A member that is loaded for a name which a later object defines
 [is left out](pe-link-claim.md#names-of-linkers) (`Resolved.choose`).
 
-**Weak names** (`bald-pe-weak`), for links that aren't called `ld`: [insert_keeps](../verification/aeneas/PeWeakKept.lean) says when a weak default takes the place of the one that its name has (`Wins`), and
-[chooses_same](../verification/aeneas/PeWeakRule.lean) that Bald ends with the fallback that the Lean linker's rules choose from the same list, if they don't refuse it. Both leave out ARM64EC. For MinGW's `ld.lld`
-nobody may define a fallback's name differently in another file: Bald asks for that, and the Lean linker goes by the file itself. Left are
+**Weak names** (`bald-pe-weak`), for links that aren't called `ld`: [names_chosen](../verification/aeneas/PeWeakAll.lean) says that the table of all files' weak names has the fallback that the Lean linker's
+rules choose, if they don't refuse the name's aliases. Its parts:
 
-- the lists of all files together (`insert_groups`), where Bald first drops aliases that only repeat another one, and those whose name an import record defines (`is_imported`);
-- how an alias is read from an object, and `nonzero_definitions`;
+- [insert_keeps](../verification/aeneas/PeWeakKept.lean): when an alias takes the place of the one that its name has (`Wins`), and [chooses_same](../verification/aeneas/PeWeakRule.lean): the Lean linker ends with the same fallback.
+- [insert_imported_ok](../verification/aeneas/PeWeakLists.lean): which aliases are left out because an import record defines the name (`Skips`).
+- [objects_ok](../verification/aeneas/PeWeakRead.lean): `add_objects`, which the symbols of the output come from, does this for the weak names of the files' symbol tables. The garbage collector reads them with the same `Alias::at`.
+
+Aliases whose fallback is a file's own symbol are in a second list, which has just the ones that names keep.
+[agreed](../verification/aeneas/PeWeakExample.lean) shows for two files and an import record that the assumptions hold together.
+
+All leave out ARM64EC. For MinGW's `ld.lld` nobody may define a fallback's name differently in another file: Bald asks for that, and the Lean linker goes by the file itself. Left are
+
+- two places that Aeneas doesn't translate yet ([stream 157](#shared-parts)). `distinct` leaves out aliases that only repeat another one, from 4,096 aliases on: `Thins` assumes that it leaves out no others, and
+  `thin_same` proves that this changes nothing. `stop_anti_chains` ends aliases to a name that is only an anti-dependency. Proofs for rewritten versions of both are on the branch `claude/stream-144-waits-for-157`;
+- that `symbol_index`, `weak_external` and `symbol_name` give what is in the file (stream 145 has the last two), and what `nonzero_definitions` finds;
+- the order of the names in `ordered`, which the output's symbols follow;
 - `Lookup.Fits.weak` and `.alternate` for the garbage collector ([stream 148](#stream-148-pe-liveness)).
 
 **The order for GNU `ld`** (`bald_pe_extract_scan`): it reads an archive's index from front to back, and again while the members that it loaded ask for more. So of several members with a name, a member

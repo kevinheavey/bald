@@ -70,6 +70,39 @@ theorem find_without (n k : Bytes) (es : List (Bytes × V)) :
         · simp [a,b]
         · simpa [List.filter_cons,List.find?_cons,a,b] using ih
 
+/-- No name is there twice. -/
+def Once (m : Table V) : Prop := (m.entries.map (·.1)).Nodup
+
+theorem insert_once {S H : Type} {eq : core.cmp.Eq Bytes} {hash : core.hash.Hash Bytes} {hasher : core.hash.BuildHasher S H} {m m' : Table V} {n : Bytes} {v : V} {old}
+    (lawful : ∀ a b, eq.partialEqInst.eq a b = ok (decide (a = b)))
+    (h : std.collections.hash.map.HashMap.insert (S := S) eq hash hasher m n v = ok (old,m')) (one : Once m) : Once m' := by
+  unfold std.collections.hash.map.HashMap.insert at h
+  obtain ⟨_,_,h⟩ := bound h
+  obtain ⟨es,filtered,h⟩ := bound h
+  rw [without (n := n) (fun e es => by rw [lawful]; by_cases x : n = e.1 <;> simp [x])] at filtered
+  cases ok_injective filtered
+  cases ok_injective h
+  refine List.nodup_cons.mpr ⟨fun mem => ?_,one.sublist (List.filter_sublist.map _)⟩
+  obtain ⟨e,me,is⟩ := List.mem_map.mp mem
+  have := (List.mem_filter.mp me).2
+  simp [is] at this
+
+theorem once_find {m : Table V} (one : Once m) {n : Bytes} {v : V} : (n,v) ∈ m.entries ↔ find m n = some v := by
+  unfold find Once at *
+  generalize m.entries = es at *
+  induction es with
+  | nil => simp
+  | cons e es ih =>
+    rw [List.map_cons,List.nodup_cons] at one
+    by_cases x : n = e.1
+    · subst x
+      have no : (e.1,v) ∉ es := fun mem => one.1 (List.mem_map.mpr ⟨_,mem,rfl⟩)
+      simp only [List.mem_cons,no,or_false,List.find?_cons,decide_true,Option.map_some,Option.some.injEq]
+      exact ⟨fun w => by rw [← w],fun w => by rw [← w]⟩
+    · have ne : (n,v) ≠ e := fun w => x (by rw [← w])
+      simp only [List.mem_cons,ne,false_or,List.find?_cons,x,decide_false]
+      exact ih one.2
+
 theorem insert_ok {S H : Type} {eq : core.cmp.Eq Bytes} {hash : core.hash.Hash Bytes} {hasher : core.hash.BuildHasher S H} {m m' : Table V} {n : Bytes} {v : V} {old}
     (lawful : ∀ a b, eq.partialEqInst.eq a b = ok (decide (a = b)))
     (h : std.collections.hash.map.HashMap.insert (S := S) eq hash hasher m n v = ok (old,m')) (k : Bytes) : find m' k = if k = n then some v else find m k := by
@@ -101,7 +134,7 @@ theorem remove_ok {S H : Type} {eq' : core.cmp.Eq Bytes} {hash hash' : core.hash
 
 /-- **`first_default`** -/
 theorem first_ok {m m' : Table Bytes} {a : Alias} {b} (h : first_default m a = ok (b,m')) :
-    b = (find m a.name).isNone ∧ ∀ k, find m' k = if k = a.name then some ((find m a.name).getD a.fallback) else find m k := by
+    b = (find m a.name).isNone ∧ (∀ k, find m' k = if k = a.name then some ((find m a.name).getD a.fallback) else find m k) ∧ (Once m → Once m') := by
   unfold first_default at h
   obtain ⟨len,before,h⟩ := bound h
   obtain ⟨⟨e,back⟩,entry,h⟩ := bound h
@@ -134,7 +167,7 @@ theorem first_ok {m m' : Table Bytes} {a : Alias} {b} (h : first_default m a = o
   have s_ : s = _ := (congrArg Prod.fst first).symm
   have put_ : put = put' := (congrArg Prod.snd first).symm
   subst put_
-  refine ⟨?_,fun k => by rw [table,s_]; exact all _ k⟩
+  suffices main : b = (find m a.name).isNone ∧ (Once m → Once m') from ⟨main.1,fun k => by rw [table,s_]; exact all _ k,main.2⟩
   rw [grew,table]
   have which := (congrArg Prod.fst is).symm
   dsimp only at which
@@ -148,7 +181,13 @@ theorem first_ok {m m' : Table Bytes} {a : Alias} {b} (h : first_default m a = o
     have p := congrArg Prod.snd (ok_injective first')
     dsimp only at p
     rw [← p]
-    simp [none_,std.collections.hash.map.Entry.entries]
+    refine ⟨by simp [none_,std.collections.hash.map.Entry.entries],fun one => ?_⟩
+    have no : a.name ∉ m.entries.map (·.1) := fun mem => by
+      obtain ⟨e,me,is⟩ := List.mem_map.mp mem
+      have := List.find?_eq_none.mp none_ e me
+      simp [is] at this
+    simp only [Once,std.collections.hash.map.Entry.entries] at one ⊢
+    exact List.nodup_cons.mpr ⟨no,one⟩
   | some n =>
     obtain ⟨lt,here,_⟩ := List.findIdx?_eq_some_iff_getElem.1 found
     have there : (m.entries.find? (fun e => decide (a.name = e.1))).isSome = true := by
@@ -161,7 +200,52 @@ theorem first_ok {m m' : Table Bytes} {a : Alias} {b} (h : first_default m a = o
     dsimp only at p
     rw [← p]
     obtain ⟨x,is_⟩ := Option.isSome_iff_exists.mp there
-    simp [is_,std.collections.hash.map.Entry.entries]
+    refine ⟨by simp [is_,std.collections.hash.map.Entry.entries],fun one => ?_⟩
+    simp only [Once,std.collections.hash.map.Entry.entries] at one ⊢
+    rw [List.map_set]
+    have same_ : (m.entries.map (·.1)).set n m.entries[n].1 = m.entries.map (·.1) := by
+      rw [show m.entries[n].1 = (m.entries.map (·.1))[n]'(by simpa using lt) by simp]
+      exact List.set_getElem_self _
+    simpa [same_] using one
 #print axioms first_ok
+
+/-- The aliases of one name. -/
+noncomputable def named (n : Bytes) (l : List Alias) : List Alias := l.filter fun a => decide (a.name = n)
+
+omit [Foreign σ] [Calls σ] in
+theorem named_set {n : Bytes} {a d : Alias} (an : a.name = n) (dn : d.name = n) : ∀ {l : List Alias} {i : Nat}, l[i]? = some d →
+    (named n l = [d] → named n (l.set i a) = [a]) ∧ ∀ k, k ≠ n → named k (l.set i a) = named k l
+  | [], _, h => by simp at h
+  | x::l, 0, h => by
+    obtain rfl : x = d := by simpa using h
+    refine ⟨fun one => ?_,fun k ne => ?_⟩
+    · simp only [named,List.set_cons_zero,List.filter_cons,an,dn,decide_true,ite_true,List.cons.injEq,true_and] at one ⊢
+      exact one
+    · have b : ¬n = k := fun e => ne e.symm
+      simp [named,an,dn,b]
+  | x::l, i+1, h => by
+    have ih := named_set an dn (l := l) (i := i) (by simpa using h)
+    refine ⟨fun one => ?_,fun k ne => ?_⟩
+    · have mem : d ∈ named n l := List.mem_filter.mpr ⟨List.mem_of_getElem? (by simpa using h),by simp [dn]⟩
+      simp only [named,List.filter_cons,List.set_cons_succ] at one ⊢
+      by_cases e : x.name = n
+      · simp only [e,decide_true,ite_true,List.cons.injEq] at one
+        unfold named at mem
+        rw [one.2] at mem; cases mem
+      · simp only [e,decide_false,Bool.false_eq_true,ite_false] at one ⊢
+        exact ih.1 one
+    · have := ih.2 k ne
+      unfold named at this ⊢
+      simp only [List.set_cons_succ,List.filter_cons,this]
+
+omit [Foreign σ] [Calls σ] in
+theorem named_snoc {n : Bytes} {a : Alias} {l : List Alias} : named n (l ++ [a]) = named n l ++ if a.name = n then [a] else [] := by
+  unfold named
+  rw [List.filter_append]
+  by_cases e : a.name = n <;> simp [e]
+
+omit [Foreign σ] [Calls σ] in
+theorem named_at {n : Bytes} {d : Alias} {l : List Alias} {i : Nat} (h : l[i]? = some d) (dn : d.name = n) : d ∈ named n l :=
+  List.mem_filter.mpr ⟨List.mem_of_getElem? h,by simp [dn]⟩
 
 end PeWeakRust
