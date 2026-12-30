@@ -99,10 +99,10 @@ theorem defined_names {file : WasmLink.ObjectFile} {o : Object} (h : Holds file 
     rw [Bool.eq_iff_iff]
     simp only [WasmReplay.isDefinition,bne_iff_ne,Bool.not_eq_true',← Bool.not_eq_true]
     exact not_congr u
-  · rintro ⟨s,i⟩ sy ⟨⟨hs,hy⟩,_⟩
+  · rintro ⟨s,i⟩ sy ⟨⟨hs,hy⟩,global⟩
     obtain ⟨s',hs',sp,_⟩ := stands.symbol i sy hy
     rw [hs] at hs'; cases hs'
-    exact sp
+    exact sp (WasmChosen.seen_kind global)
 
 theorem spelled_same {names : List String} {zs : List Str} (h : List.Forall₂ Spelled zs names) : ∀ {ys : List Str}, List.Forall₂ Spelled ys names → ys = zs := by
   induction h with

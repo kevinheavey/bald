@@ -3706,10 +3706,20 @@ gives each fact, and which are left.
   own in [bald-wasm-object-sections](../crates/bald-wasm-object-sections/src/lib.rs), and so has the loop over the sections. `sections_read` has all but
   the linking section together, and `linking_held` has that one.
 
+Also proved, for objects of Bald that say what their files say ([`Says`](../verification/WasmLinkSays.lean), without the types of a translation):
+
+- What selection (`Stands`, `Owned`, `Read`) and the walk for live symbols (`Reads`) need to know of objects.
+
+Beyond that:
+
+- The Lean linker takes segments for thread-local by the names `.tdata` and `.tbss` too, as wasm-ld and Bald do.
+- [Which files only one of the linkers accepts](link-wasm.md#what-is-proved-about-balds-parser), and what wasm-ld does with them.
+
 **Next:**
 
-1. That `parse_inner` makes an `Object` of these, with custom sections and exports. Then the object as `ObjectFile.held` and `ObjectFile.own` ask for it.
-   `discarded::filter`, which skips relocations of debug information that `-strip-debug` drops, comes after that.
+1. That the `Object` that `parse_inner` makes says what its file says. This is proved for a `parse_inner` split into functions, on the branch `claude/stream-139-wip`, with an object
+   from clang as example. Aeneas fails on the function as it is, so this waits for [stream 157](#streams-75-to-95-prove-an-elf-link).
+   Then types, exports and element segments, and `discarded::filter`, which skips relocations of debug information that `-strip-debug` drops.
 2. Archives (`bald_wasm_archive`) and `load::run`.
 3. `bald_wasm_args::parse_link` gives what `Settings.parse` gives, or refuses.
 

@@ -441,7 +441,9 @@ So `follows` gives `winner_right` its table, and `firsts_right` its notes.
 to what the table has for its name (`resolve_exact`). The premises are left for others to prove:
 
 - `Stands`, `Owned` and `Read`: an object says what its file says, with the same symbols, flags and groups, and marks no part as a member of a group yet. Bald may also mark a variable
-  as thread-local where its segment is (`SameFlags`). This is for the [reader of objects](lean-linker-roadmap.md#stream-139-reading-webassembly-links).
+  as thread-local where its segment is (`SameFlags`), and gives the symbols of sections no name. `stands_said`, `read_said` and `held_said` in
+  [WasmChosenSaid](../verification/aeneas/WasmChosenSaid.lean) prove this for an object that [says what its file says](link-wasm.md#what-is-proved-about-balds-parser) (`Says`), given the two premises about files below and
+  that code generation has rejected none of its groups. That the parser returns such objects is left.
 - `Rows`: the rows that Bald recorded for a file are its global definitions. `record` in [rows.rs](../crates/bald-wasm-resolution/src/rows.rs) makes one row for each symbol
   that other files see, in their order (`rows_exact` in [WasmRows](../verification/aeneas/WasmRows.lean)), and from that follows `Rows` (`rows_right`).
   They are also the rows that `order_right` asks for (`Setting.Good.rows`, proved by `shows_right`): `select_comdats` marks exactly the members of groups (`grouped_right`), and `Object.grouped` reads
