@@ -337,7 +337,7 @@ theorem node_belongs {table : List Std.U8} {out : versions.Definitions} (is : De
               rwa [script_] at this
             · cases w_
 
-/-- Each number in the table of the symbols is 0 or 1, or has a record: that of a library's version or of one of the file's own. A mark for hidden versions
+/-- Each number in the table of the symbols is 0 or 1, or has a record: that of a library's version or of one of the file's own. Only a symbol that the file defines has the latter. A mark for hidden versions
 is no part of the number, and a number with a library's version has none: glibc would ignore it and ask for the version. -/
 theorem numbers_recorded {table own_table : List Std.U8} {dsos : Slice (bald_dynamic.SharedObject (σ := σ))} {s : symbols.Symbols (σ := σ)} {inputs : versions.RequirementInputs}
     {out : versions.Requirements} (is : Versioned table dsos s inputs out) (own : Defined script base explicit undeclared own_table s.definitions)
@@ -345,7 +345,7 @@ theorem numbers_recorded {table own_table : List Std.U8} {dsos : Slice (bald_dyn
     (owned : LoadedVersions.Owned mine s.definitions.records.val own_table) (solid : ∀ a, Asks dsos.val s inputs a → Solid a.2)
     (plain : ∀ text, Named script explicit undeclared text → Solid text) (ties : ∀ p ∈ explicit.entries, 0#u8 ∉ p.2.1.val) {i : Nat} {n : Std.U16} (at_ : out.symbols.val[i]? = some n) :
     n.val % 0x8000 ≤ 1 ∨ n.val < 0x8000 ∧ (versions.lookup (n.val % 0x8000)).isSome ∨
-      (mine.lookup (n.val % 0x8000)).isSome := by
+      (mine.lookup (n.val % 0x8000)).isSome ∧ ∃ j g, i = j+1 ∧ inputs.dynsyms.val[j]? = some g ∧ ProvidedVersions.Defines s g := by
   have some_ : ¬SymbolVersions.Bare inputs out := fun bare => by rw [is.bare bare] at at_; cases at_
   have library : ∀ d v, Solid v → Finds table dsos.val out.needed.val n d v → n.val < 0x8000 ∧ (versions.lookup (n.val % 0x8000)).isSome := by
     rintro d v solid_ finds
@@ -388,6 +388,12 @@ theorem numbers_recorded {table own_table : List Std.U8} {dsos : Slice (bald_dyn
         split at n_
         · rw [n_]; exact .inl (by decide)
         unfold ProvidedVersions.ownNumber at n_
+        split at n_
+        swap
+        · rw [n_]; exact .inl (by decide)
+        rename_i home
+        have home := ProvidedVersions.defines home
+        unfold ProvidedVersions.mapped at n_
         cases look_ : MapLooks.look s.definitions.explicit_versions g with
         | some v =>
           rw [look_] at n_
@@ -401,7 +407,7 @@ theorem numbers_recorded {table own_table : List Std.U8} {dsos : Slice (bald_dyn
               have := ties _ mem
               unfold Solid alloc.vec.Vec.deref
               rwa [Slice.from_val]
-            exact .inr (.inr (belongs m _ solid_ here default n_))
+            exact .inr (.inr ⟨belongs m _ solid_ here default n_,i,g,rfl,at_g,home⟩)
         | none =>
           rw [look_] at n_
           simp only [Option.getD_none] at n_
@@ -413,7 +419,7 @@ theorem numbers_recorded {table own_table : List Std.U8} {dsos : Slice (bald_dyn
             obtain ⟨k,-,at_k⟩ := Option.bind_eq_some_iff.1 node_
             rcases node_belongs own _ _ at_k with one | ⟨text,named,here⟩
             · rw [one]; exact .inl (by decide)
-            · exact .inr (.inr (belongs n text (plain _ named) here true rfl))
+            · exact .inr (.inr ⟨belongs n text (plain _ named) here true rfl,i,g,rfl,at_g,home⟩)
     · obtain ⟨k,rfl⟩ : ∃ k, i = inputs.dynsyms.val.length + k := ⟨i - inputs.dynsyms.val.length,by omega⟩
       have at_o := List.getElem?_eq_getElem (show k < inputs.aliases.versions.val.length by omega)
       generalize inputs.aliases.versions.val[k] = o at at_o

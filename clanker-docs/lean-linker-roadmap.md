@@ -3540,6 +3540,9 @@ The tables that Bald writes for the loader (dynamic symbols and strings, hash ta
 - **Joined with `TablesClaim`:** its conditions "needed versions" and "defined versions" (`WantedVersions`), and the ten about the entries of the dynamic section (`ReadTags`, `ClaimedTags`), if layout's
   record has the strings, flags and places that the command and the other stages ask for (`Tells`).
   "records of versions" follows from the two version tables, a record for each number, and that only a symbol with a definition has one of the file's own versions ([SystemLinkVersionChains](../verification/SystemLinkVersionChains.lean)).
+  For the tables of one link, `RecordedVersions.recorded` gives this condition: each number has a record, and only a symbol that the file defines has one of the file's own versions
+  (`Symbols::version`, `WantedVersions.numbers_recorded`). What it needs from the rows is that they give such a symbol a section. The version for packed relocations is there because the command
+  had to ask for it. This found that Bald gave a weak thread-local symbol that nothing defines the version of the program's script. It no longer does.
   "hash tables" follows from what `DynGnuTable` and `DynSysvTable` get from Bald's tables ([SystemLinkHashTables](../verification/SystemLinkHashTables.lean)). So each of the 19 conditions has a
   theorem that gives it from facts about Bald's tables. Not all of these facts are proved for a whole link yet.
   For one row of `.dynsym`, what its bytes, its name and its version number must be for "exports", "copied variables" and "requests" ([SystemLinkSymbolRows](../verification/SystemLinkSymbolRows.lean)).
@@ -3559,8 +3562,6 @@ The tables that Bald writes for the loader (dynamic symbols and strings, hash ta
   completeness and preservation of bytes outside the tables still to prove.
 
 **Next**
-- About Bald: only a symbol that the file defines has one of the file's own versions, and packed relocations come with GLIBC_ABI_DT_RELR. `TablesClaim` asks for these.
-  That each version number has a record is proved (`WantedVersions.numbers_recorded`).
 - The remaining parts of `.dynsym`'s rows: LLD's aliases of indirect functions, and `st_other` for PowerPC (`local_entry`, which is translated).
 - The names in the string table: `name_symbols` and `insert_participating` are proved (`SymbolNames`, `LookupNames`), and the texts for the loader are (`LoaderNames`). In links with few symbols, names that
   share bytes stay readable (`CompactNames`). In links with many, `name_in_parallel` gives the same table (`ParallelNames`).

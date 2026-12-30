@@ -1573,8 +1573,8 @@ The following properties are checked by the suite.
   [LinkedVersions](../verification/aeneas/LinkedVersions.lean) for all symbols.
 - [SymbolVersions](../verification/aeneas/SymbolVersions.lean): all of `build_requirements`, for any symbols and any number of threads (`required`). If a library
   provides a symbol, then the symbol's number leads to the record with this library's name and the version that the library gives the symbol
-  ([ProvidedVersions](../verification/aeneas/ProvidedVersions.lean)). Any other symbol has the number from `.symver` or from its node in the version script, or 0 in LLD mode if nothing
-  defines it. The other names of copied variables get theirs in the same way. The file asks no library for a version without a reason. No two records have the same number, and
+  ([ProvidedVersions](../verification/aeneas/ProvidedVersions.lean)). A symbol that the file defines has the number from `.symver` or from its node in the version script (`Defines`).
+  Any other has number 1, or 0 in LLD mode if nothing provides it. The other names of copied variables get theirs in the same way. The file asks no library for a version without a reason. No two records have the same number, and
   a record is weak only if the link is one of LLD's and no file has a strong reference. The theorem assumes fewer than
   32,768 own versions, which `build_definitions` checks. What a library says of a name (`SharedObject::definition`) is a foreign function here; `DsoLookup.definition_ok` is about it.
 - [OwnVersions](../verification/aeneas/OwnVersions.lean): the versions that a file defines. Each named node of a version script and each version that only
@@ -1590,6 +1590,9 @@ The following properties are checked by the suite.
   from a library it finds this library and the version, and under the file's own numbers nothing (`needs_loaded`). `.gnu.version_d` gives it the file's versions and no others (`own_loaded`).
   A symbol that `.symver` binds has this version, hidden for `foo@V` (`explicit_tag`), and one that a named node of the script exports has the node's version (`node_tag`).
   The texts in the link must have no NUL, and no library may have 65,536 versions, which `needs_size` checks.
+- [RecordedVersions](../verification/aeneas/RecordedVersions.lean): the condition "records of versions" of `TablesClaim` for the tables of one link (`recorded`): each number has a record,
+  only a symbol that the file defines has one of the file's own versions, and a file with packed relocations asks for the version of glibc that knows them (`packed`), given the conditions about
+  needed versions, needed libraries and the places of other tables. [RecordedVersionsWitness](../verification/aeneas/RecordedVersionsWitness.lean) has a file for which all assumptions hold.
 - [WantedVersions](../verification/aeneas/WantedVersions.lean): the conditions "needed versions" and "defined versions" of `TablesClaim` hold for these tables (`read_right`),
   if the versions in `Wanted` are those of Bald's symbols and copied variables. Each number in the table of the symbols is 0 or 1 or has a record (`numbers_recorded`). It assumes that no two libraries have the same name, that a GNU link has one glibc, and that a map has one entry for a key.
   [WantedVersionsWitness](../verification/aeneas/WantedVersionsWitness.lean) has a file for which all assumptions hold together.

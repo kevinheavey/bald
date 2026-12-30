@@ -1,6 +1,6 @@
 //! Which version each dynamic symbol has.
 use bald_dynamic::SharedObject;
-use bald_elf_types::VER_NDX_LOCAL;
+use bald_elf_types::{VER_NDX_GLOBAL, VER_NDX_LOCAL};
 use bald_input_types::{DsoId, GlobalId};
 use bald_layout_dyn_select::EffectiveDynamic;
 use bald_resolve_types::Resolution;
@@ -41,18 +41,15 @@ impl<'link> Symbols<'_, 'link> {
 
     /// The version of the symbol in the library that provides it, or its own number.
     fn version(&self, global: GlobalId) -> Result<Version<&'link [u8]>, u16> {
-        let metadata = dynamic_metadata(global, self.resolution, self.effective);
-        let provider = metadata.and_then(|metadata| metadata.source.dso());
-        match provider {
-            Some(dso) => {
-                if let Some(version) = self.library_version(dso, global) {
-                    return Ok((dso, version));
-                }
-            }
-            None if self.lld && metadata.is_some() => return Err(VER_NDX_LOCAL),
-            None => {}
-        }
-        Err(self.definitions.version(self.nodes, global))
+        let Some(metadata) = dynamic_metadata(global, self.resolution, self.effective) else {
+            return Err(self.definitions.version(self.nodes, global));
+        };
+        // Only a definition has one of the file's own versions. A program can export a weak thread-local symbol that
+        // nothing defines, for a library loaded later, and the loader would look for `x@V1` in that library.
+        let Some(dso) = metadata.source.dso() else {
+            return Err(if self.lld { VER_NDX_LOCAL } else { VER_NDX_GLOBAL });
+        };
+        self.library_version(dso, global).map(|version| (dso, version)).ok_or(VER_NDX_GLOBAL)
     }
 
     /// GNU ld records no version of a library that only another library needs.
