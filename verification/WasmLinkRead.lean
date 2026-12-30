@@ -29,7 +29,7 @@ def readInput (path : String) (b : ByteArray) : Result Input := label path do
   | none =>
     let file ← decodeObject path module sections
     audit file
-    return .object file
+    return .object file.marked
 
 /-- Read a file named on the command line, which may be an archive. -/
 def readFile [Disk m] (path : String) (whole : Bool := false) : m Input := do
@@ -52,7 +52,7 @@ theorem readInput_wellFormed {path : String} {b : ByteArray} {file : ObjectFile}
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, audited, h⟩ := bind_ok.1 h
     simp only [Pure.pure, Except.pure, Except.ok.injEq, Input.object.injEq] at h
-    exact h ▸ audit_ok audited
+    exact h ▸ marked_wellFormed (audit_ok audited)
 
 /-- `readView` gives what `Tables.view_exact` says about a written module. -/
 theorem readView_ok {path : String} {b : ByteArray} {v : View} (h : readView path b = .ok v) :

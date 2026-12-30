@@ -72,6 +72,7 @@ theorem part_comes {T α : Type} {d : core.default.Default T} {empty : T} (run :
 structure LinkingHeld (n : WasmLink.Numbered) (o o' : Object) (l : parse.Linking) (symbols_ : List WasmLink.Symbol) (segments : Option (List WasmLink.Segment))
     (comdats : List WasmLink.Comdat) (inits : List (Nat × Nat)) : Prop where
   symbols : List.Forall₂ (Holds n) l.symbols.rows.val symbols_
+  tables : l.symbols.tables.val = symbols_.countP (·.kind == .table)
   comdats : List.Forall₂ (GroupHeld n) l.comdats.val comdats
   constructors : List.Forall₂ (fun x w => x.1.val = w.1 ∧ x.2.val = w.2) l.constructors.val inits
   /-- Only the names and flags of the segments change. -/
@@ -142,7 +143,7 @@ theorem linking_held {o : Object} {m : Module} {ss : _root_.Array WasmLink.Secti
   dsimp only
   rw [r8] at is3
   obtain ⟨y,run3,i3⟩ := part_comes (d := symbols.Symbols.Insts.CoreDefaultDefault) (empty := ⟨alloc.vec.Vec.new _,alloc.vec.Vec.new _,0#usize⟩)
-    ((Straight.pass rfl _).trans ((Straight.pass rfl _).trans rfl)) .nil hx is3
+    ((Straight.pass rfl _).trans ((Straight.pass rfl _).trans rfl)) ⟨.nil,rfl⟩ hx is3
   refine Changes.as ?_ (Straight.pass run3 _)
   obtain ⟨o5,known,is5⟩ := known_first framed 5#u8
   refine Changes.as ?_ (Straight.pass known _)
@@ -150,7 +151,7 @@ theorem linking_held {o : Object} {m : Module} {ss : _root_.Array WasmLink.Secti
   unfold part_ at hs
   cases o5 with
   | none =>
-    refine ⟨_,o,rfl,.inl ⟨_,rfl,i3,i2,i1,?_⟩⟩
+    refine ⟨_,o,rfl,.inl ⟨_,rfl,i3.1,i3.2,i2,i1,?_⟩⟩
     rw [← is5]; rfl
   | some body =>
     have there : parts.toList.lookup 5 = some (bytes body.val) := is5.symm
@@ -170,7 +171,7 @@ theorem linking_held {o : Object} {m : Module} {ss : _root_.Array WasmLink.Secti
       refine Changes.as ?_ (Straight.pass (finish_ok r2 (by rw [at2,same2]; exact bytes_size _)) _)
       refine Changes.as ?_ (Straight.pass rfl _)
       rw [deref_val] at held sized
-      exact ⟨_,_,rfl,.inl ⟨_,rfl,i3,i2,i1,back new,names,strings,rfl,by simpa using sized,by rw [is]; exact held⟩⟩
+      exact ⟨_,_,rfl,.inl ⟨_,rfl,i3.1,i3.2,i2,i1,back new,names,strings,rfl,by simpa using sized,by rw [is]; exact held⟩⟩
     · obtain ⟨a,s,t⟩ := x
       obtain rfl : a = .Err e := no
       exact Changes.stop ⟨_,_,(Straight.pass run _).trans ((Straight.pass rfl _).trans ((Straight.pass (passed e) _).trans rfl))⟩

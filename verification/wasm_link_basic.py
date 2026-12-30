@@ -26,7 +26,8 @@ from wasm_link_programs import tool
 LLD = Path(os.environ["LLD_DIR"], "wasm-ld")
 LEAN = Path(os.environ["LEAN_PATH"], "WasmLinkMain")
 VALID = Path(os.environ["LEAN_PATH"], "WasmLinkValidMain")
-AR, DWARFDUMP, READOBJ = (shutil.which(name) or f"{name}-18" for name in ("llvm-ar", "llvm-dwarfdump", "llvm-readobj"))
+AR, DWARFDUMP, READOBJ, OBJ2YAML, YAML2OBJ = (
+    shutil.which(name) or f"{name}-18" for name in ("llvm-ar", "llvm-dwarfdump", "llvm-readobj", "obj2yaml", "yaml2obj"))
 NODE = os.environ.get("NODE", "node")
 ERRORS = []
 
@@ -198,6 +199,21 @@ SHARED = [
 ]
 
 
+def older(path):
+    """The object as LLVM 13 wrote it, where only the name of a segment says that it is thread-local."""
+    text, out = run(OBJ2YAML, path), path.with_suffix(".old.o")
+    lines, flags = [], 0
+    for line in text.splitlines():
+        if re.match(r" +Flags: +\[.*\bTLS\b", line):
+            line, flags = re.sub(r", TLS\b|\bTLS, |\bTLS\b", "", line), flags + 1
+        lines.append(line)
+    # The variables and their segments both have it.
+    if flags < 2 or not re.search(r"Name: +\.t(data|bss)", text):
+        raise RuntimeError(f"{path} has no thread-locals")
+    run(YAML2OBJ, "-", "-o", out, input="\n".join(lines) + "\n")
+    return out
+
+
 def threads(work):
     """Shared memory, seen from two threads."""
     c = lambda name, source, *flags: compile_(work, name, source, "-O1", "-ffreestanding", "-fno-inline", *flags)
@@ -209,6 +225,13 @@ def threads(work):
     tls = ["--export=__wasm_init_tls", "--export=__tls_size", "--export=__tls_align"]
     jobs += [(f"threads-outer{i}", ["--no-entry", *OUTER, *tls, *objects, *flags]) for i, flags in enumerate((
         [], ["--export-all"], ["--no-merge-data-segments"], ["--no-stack-first"], ["--strip-all", "--compress-relocations"], ["--export-memory"]))]
+    # Objects without flags for thread-locals link alike, also with others.
+    old = [older(path) for path in objects]
+    jobs += [(f"threads-outer-old{i}", ["--no-entry", *OUTER, *tls, *files, *flags]) for i, (files, flags) in enumerate((
+        (old, []), (old, ["--export-all"]), ([old[0], objects[1]], []), ([objects[0], old[1]], ["--no-merge-data-segments"])))]
+    # Such an export must not change, or be left out, if the inputs do not allow mutable globals.
+    jobs += [(f"threads-fixed{i}", ["--no-entry", "--shared-memory", "--export-all", "--features=atomics,bulk-memory", "--no-check-features", *files, *flags])
+             for i, (files, flags) in enumerate(((old, []), (objects, []), (objects, ["--extra-features=mutable-globals"])))]
     pic = [c(f"pic{i}", source, *ATOMIC, "-fPIC") for i, source in enumerate((THREADS, THREADS2))]
     jobs.append(("threads-outer-pic", ["--no-entry", *OUTER, *tls, *pic]))
     far = ["-mwasm64", *(wide(work, f"far{i}", source, "-O1", "-ffreestanding", "-fno-inline", *ATOMIC) for i, source in enumerate((THREADS, THREADS2)))]

@@ -153,12 +153,13 @@ def Link.features (l : Link) (s : Settings) : List String × List String :=
     (files.flatMap fun o => o.features.filterMap fun (c, n) =>
       if c ≠ '=' then none else (files.find? fun p => p.features.all (· ≠ ('+', n)) ∧ p.features.all (· ≠ ('=', n))).map fun p =>
         s!"Missing target feature '{n}' in {p.path}, required by {o.path}. Use --no-check-features to suppress.")
-  let sorted := (allowed ++ s.extraFeatures).mergeSort fun a b => a ≤ b
+  -- A loader's globals are mutable.
+  let sorted := (allowed ++ s.extraFeatures ++ if s.options.movable then ["mutable-globals"] else []).mergeSort fun a b => a ≤ b
   (sorted.foldr (fun n out => if out.head? = some n then out else n :: out) [], errors)
 
 /-- Every export but memory, in order. Beyond what `required` lists, wasm-ld
 exports names of its own when told to export everything. That includes the
-stack pointer only if the inputs allow mutable globals. -/
+stack pointer and the base of thread-locals only if the inputs allow mutable globals. Without shared memory, that base never changes. -/
 def Link.offers? (l : Link) (table mutable_ : Bool) : Result (List Offered) := do
   let own := if l.options.exportAll then
       (madeFunctions ++ l.options.madeGlobals ++ l.options.madeData).filter l.has
@@ -166,7 +167,7 @@ def Link.offers? (l : Link) (table mutable_ : Bool) : Result (List Offered) := d
   -- `plan` drops these again if there is nothing to initialize.
   let starts := if !l.options.shared then [] else if l.options.exportAll then startNames else
     [flagName].filter (l.options.exports ++ l.options.exportsIfDefined).contains
-  let extra := ((own ++ starts).filter fun n => !l.chosen.contains n && (mutable_ || n != "__stack_pointer")) ++
+  let extra := ((own ++ starts).filter fun n => !l.chosen.contains n && (mutable_ || n != "__stack_pointer" && (n != "__tls_base" || !l.options.shared))) ++
     if table then [tableName] else []
   let names := (l.required ++ extra).filter fun n => !l.options.memoryNames.contains n
   let (_, names) := names.foldl (fun (seen, out) n =>

@@ -40,7 +40,7 @@ def checkItems (name : String) (g : Get Nat) (contents : ByteArray) (bodies : Ar
 
 def check (path : String) (b : ByteArray) : Result (Nat × Nat) := label path do
   let (m, sections) ← readLayout b
-  let file ← readObject path b
+  let file ← readWritten path b
   let n := number m sections
   let limits := m.memories.toList ++ m.imports.toList.filterMap fun i => match i.item with | .memory l => some l | _ => none
   let t := tablesOf m sections (limits.any (·.wide))
