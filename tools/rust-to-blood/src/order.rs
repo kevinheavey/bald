@@ -120,6 +120,9 @@ impl<'t, 'tcx> Acts<'t, 'tcx> {
         }
         let Ok(Some(found)) = ty::Instance::try_resolve(tcx, self.tr.env(), def, args) else { return true };
         let id = found.def_id();
+        if self.tr.image_gives(id) {
+            return false;
+        }
         if id.is_local() {
             return match tcx.def_kind(id) {
                 rustc_hir::def::DefKind::Ctor(..) => false,

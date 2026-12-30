@@ -72,7 +72,7 @@ impl<'tcx> Tr<'tcx> {
         let fields = def.variant(variant).fields.iter().enumerate();
         fields
             .filter_map(|(i, f)| {
-                let t = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+                let t = self.messages(self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args)));
                 let ty::Ref(_, of, ty::Mutability::Mut) = t.kind() else { return None };
                 let plain =
                     !of.is_ref() && !self.is_iterator(*of) && !matches!(of.kind(), ty::Closure(..) | ty::Dynamic(..));
@@ -187,7 +187,7 @@ impl<'tcx> Tr<'tcx> {
                 seen.insert(t)
                     && (!self.lent_fields(t).is_empty()
                         || self.kept_fields(*def).any(|f| {
-                            let t = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+                            let t = self.messages(self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args)));
                             part(t, seen)
                         }))
             }
@@ -256,7 +256,7 @@ impl<'tcx> Tr<'tcx> {
             ty::Array(t, _) => self.owns_text(*t),
             ty::Tuple(ts) => ts.iter().any(|t| self.owns_text(t)),
             ty::Adt(def, args) if def.did().is_local() && self.is_copy(t) => def.all_fields().any(|f| {
-                let t = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+                let t = self.messages(self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args)));
                 self.owned_text(*def, f) || self.owns_text(t)
             }),
             ty::Adt(_, args) if self.is_copy(t) => args.types().any(|t| self.owns_text(t)),

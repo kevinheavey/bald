@@ -5131,6 +5131,23 @@ pub fn AhoCorasick.next_overlapping(mut s: AhoSearch, a: AhoCorasick, text: [u8]
     .Some(AhoMatch { pattern: p, start: s.at - a.lens[p], end: s.at })
 }
 
+/// The end of a part of a `bald_parallel_write::image::ImageMut`, which has a message of its own.
+pub fn image_end(low: u64, high: u64, len: u64) -> u64 {
+    if low > high || high > len {
+        panic<()>("range ${low}..${high} out of bounds of an image of ${len} bytes")
+    }
+    high
+}
+
+/// The index of a byte of one.
+pub fn image_at(at: u64, len: u64) -> u64 {
+    if at >= len {
+        let next = if at == std.u64.MAX { at } else { at + 1 }
+        panic<()>("range ${at}..${next} out of bounds of an image of ${len} bytes")
+    }
+    at
+}
+
 /// `ExactSizeIterator::len` by a `size_hint`.
 pub fn exact_len(hint: (u64, Option<u64>)) -> u64 {
     if !(hint.1 == .Some(hint.0)) {

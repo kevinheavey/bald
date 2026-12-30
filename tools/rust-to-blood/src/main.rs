@@ -51,6 +51,7 @@ mod guards;
 mod hash_items;
 mod hashing;
 mod host;
+mod image;
 mod in_pool;
 mod ints;
 mod iters;

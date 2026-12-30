@@ -2554,8 +2554,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             {
                 let mut a = (**a).clone();
                 self.settle(&mut a)?;
-                self.each((**b).clone(), breaks, Some(skip), "x", span, &mut |cx, item| {
-                    cx.heads(&pipe, done, span)?;
+                let mut b = (**b).clone();
+                b.stages.extend(Self::untils(&pipe));
+                self.each(b, breaks, Some(skip), "x", span, &mut |cx, item| {
                     let other = cx.live_item(&a, done, span)?;
                     let (item, _) = cx.through(&pipe, format!("({other}, {item})"), t, skip, done, hint, span)?;
                     body(cx, item)

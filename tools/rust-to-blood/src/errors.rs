@@ -33,17 +33,20 @@ impl<'tcx> Tr<'tcx> {
         self.cause_name.clone()
     }
 
-    /// The variant for a type, by its name. It is made when it is first asked for.
+    /// The variant for a type, by its name. It is made when it is first asked for. For a value that
+    /// holds a reference it has no value: Blood would tie the error to that, and only `downcast_ref` reads it.
     fn cause_variant(&mut self, t: Ty<'tcx>, span: Span) -> R<String> {
         let shown = self.ty(t, span)?;
-        if self.holds_view(t) || t.is_ref() {
+        if t.is_ref() {
             return no(span, format!("an error that holds a reference: `{t}`"));
         }
         let name: String = shown.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
         let name = format!("Of{}{}", name[..1].to_uppercase(), &name[1..]);
         match self.causes.get(&name) {
-            Some(known) if *known != shown => return no(span, format!("telling `{t}` from another type in an error")),
-            _ => self.causes.insert(name.clone(), shown),
+            Some((known, _)) if *known != shown => {
+                return no(span, format!("telling `{t}` from another type in an error"));
+            }
+            _ => self.causes.insert(name.clone(), (shown, !self.holds_view(t))),
         };
         Ok(name)
     }
@@ -51,7 +54,14 @@ impl<'tcx> Tr<'tcx> {
     /// The definition of `Cause`, if anything uses it.
     pub fn cause_text(&self) -> Option<String> {
         let name = Some(&self.cause_name).filter(|n| !n.is_empty())?;
-        let list: String = self.causes.iter().map(|(variant, of)| format!("{variant}({of})\n")).collect();
+        let list: String = self
+            .causes
+            .iter()
+            .map(|(variant, of)| match of {
+                (of, true) => format!("{variant}({of})\n"),
+                _ => format!("{variant}\n"),
+            })
+            .collect();
         Some(format!("/// What the links of an error hold.\npub enum {name} {{\nText\nString\n{list}}}\n"))
     }
 }
@@ -85,6 +95,9 @@ impl<'tcx> Cx<'_, 'tcx> {
         let x = self.hold(x.trim_start_matches("move "), t, "cause", span)?;
         let text = self.temp("text", "str", "\"\"");
         self.show_plain("display", &x, t, &text, span)?;
+        if self.tr.holds_view(t) {
+            return Ok((format!("move {text}"), format!("{cause}.{variant}")));
+        }
         Ok((format!("move {text}"), format!("{cause}.{variant}({})", self.passed(&x, t))))
     }
 
@@ -343,6 +356,16 @@ impl<'tcx> Cx<'_, 'tcx> {
             (kind.to_owned(), "x.text", kind.to_lowercase())
         } else {
             let variant = self.tr.cause_variant(t, span)?;
+            if self.tr.holds_view(t) {
+                if method != "is" {
+                    return no(span, format!("reading an error that holds a reference: `{t}`"));
+                }
+                let found = self.temp("found", "bool", "false");
+                self.push(format!(
+                    "for x in {links} {{\nif x.{seen} {{\nif x.cause is .{variant} {{ {found} = true }}\n}}\n}}"
+                ));
+                return Ok(found);
+            }
             (format!("{variant}(v)"), "v", self.tr.short(t))
         };
         let given =

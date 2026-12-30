@@ -1,9 +1,12 @@
 bald-aarch64-auth-relr
 bald-aarch64-encoding
+bald-aarch64-errata
 bald-aarch64-errata-types
 bald-aarch64-got-relax
 bald-aarch64-pauth
+bald-aarch64-pauth-got
 bald-address-domains
+bald-android-relocs
 bald-ar
 bald-archive-extract
 bald-archive-providers
@@ -25,6 +28,8 @@ bald-args-z-loader
 bald-args-z-switches
 bald-args-z-words
 bald-arithmetic
+bald-arm-a8
+bald-arm-errata
 bald-arm-exidx-walk
 bald-arm-purecode
 bald-arm-symbol-state
@@ -76,6 +81,7 @@ bald-elf-amdgpu
 bald-elf-arch-dynamic
 bald-elf-arm
 bald-elf-arm-pc
+bald-elf-byteorder
 bald-elf-drift
 bald-elf-eflags
 bald-elf-error-policy
@@ -304,8 +310,12 @@ bald-output-apply-errors
 bald-output-apply-sh4
 bald-output-apply-util
 bald-output-binary
+bald-output-dyn-meta
 bald-output-eh-reloc
 bald-output-gdb-pub-reuse
+bald-output-notes
+bald-output-plt
+bald-output-plt-ppc64
 bald-output-prepare
 bald-output-prepare-ranges
 bald-output-rel-addends
@@ -499,4 +509,5 @@ bald-wasm-type-check
 bald-wasm-unresolved
 bald-wasm-values
 bald-wildcards
+bald-x86-got-relax
 bald-x86-retpoline

@@ -133,7 +133,7 @@ pub struct Tr<'tcx> {
     merged: Vec<String>,
     /// The enum of what errors hold, once it is used, and its variants.
     pub cause_name: String,
-    pub causes: BTreeMap<String, String>,
+    pub causes: BTreeMap<String, (String, bool)>,
     /// Functions refused, and those that call them.
     pub failed: BTreeSet<String>,
     /// Names of the crate's plain functions.

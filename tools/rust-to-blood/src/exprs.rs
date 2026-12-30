@@ -243,6 +243,7 @@ pub fn thir_of<'tcx>(tr: &mut Tr<'tcx>, def: LocalDefId) -> R<(Rc<Thir<'tcx>>, E
         Ok((thir, expr)) => {
             let mut thir = thir.borrow().clone();
             crate::features::without_features(tr.tcx, &mut thir);
+            tr.without_images(&mut thir)?;
             Ok((Rc::new(thir), expr))
         }
         Err(_) => no(tr.tcx.def_span(def), "a body with errors"),
@@ -3959,7 +3960,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let path = self.tr.path(*def);
         match path.as_str() {
             "std::ops::Index::index" | "std::ops::IndexMut::index_mut" => {
-                if let Some(place) = self.own_index(fun, args, path.ends_with("mut"), span)? {
+                let image = self.indexes_image(fun);
+                if !image && let Some(place) = self.own_index(fun, args, path.ends_with("mut"), span)? {
                     return Ok(place);
                 }
                 let container = self.et(args[0]).peel_refs();
@@ -4000,6 +4002,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     if let Some(item) = self.map_item(&base, &index) {
                         return Ok(Some(item));
                     }
+                    if image {
+                        let at = format!("rs.image_at({}, {base}.len())", unsuffixed(&index));
+                        let at = if path.ends_with("mut") { self.temp("at", "u64", &at) } else { at };
+                        return Ok(Some(format!("{base}[{at}]")));
+                    }
                     self.note_index(container, &unsuffixed(&index));
                     let field = |(call, field): (&str, &str)| call.starts_with(char::is_alphabetic) && is_name(field);
                     if self.tr.adt_is(container, "Vec")
@@ -4031,6 +4038,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
                 if whole && base.contains('(') {
                     return Ok(Some(format!("{base}[..]")));
+                }
+                if image {
+                    // It is read twice.
+                    let low = if low.contains('(') { self.temp("start", "u64", &low) } else { low };
+                    let end = format!("rs.image_end({low}, {high}, {base}.len())");
+                    // Blood reads nothing of a list while a part of it is lent to change.
+                    let end = if path.ends_with("mut") { self.temp("end", "u64", &end) } else { end };
+                    return Ok(Some(format!("{base}[{}..{end}]", range_end(&low))));
                 }
                 let high = if whole { format!("{base}.len()") } else { high };
                 Ok(Some(format!("{base}[{}..{}]", range_end(&low), range_end(&high))))
@@ -4589,8 +4604,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             ExprKind::Match { scrutinee, match_source: rustc_hir::MatchSource::TryDesugar(_), .. } => {
                 self.function_or_return(*scrutinee, span)
             }
-            ExprKind::VarRef { id } => self.closure_var(id.0, span),
-            ExprKind::UpvarRef { var_hir_id, .. } => self.closure_var(var_hir_id.0, span),
+            ExprKind::VarRef { id } => self.closure_var(id.0, inner, span),
+            ExprKind::UpvarRef { var_hir_id, .. } => self.closure_var(var_hir_id.0, inner, span),
             ExprKind::NamedConst { .. } => no(span, "a constant function"),
             _ => match self.et(inner).peel_refs().kind() {
                 ty::FnDef(def, args) => Ok(Clo::Item { def: *def, args: args.no_bound_vars().unwrap() }),
@@ -4670,9 +4685,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
     }
 
-    fn closure_var(&mut self, id: rustc_hir::HirId, span: Span) -> R<Clo<'tcx>> {
+    fn closure_var(&mut self, id: rustc_hir::HirId, e: ExprId, span: Span) -> R<Clo<'tcx>> {
         match self.vars.get(&id) {
             Some(Var::Closure(clo)) => Ok(clo.clone()),
+            Some(Var::Text(name)) if self.is_path(name) && !self.is_mutable(id) => {
+                let (name, t) = (name.clone(), self.et(e));
+                self.pointer_function(name, t, span)
+            }
             _ => no(span, "a function in a variable"),
         }
     }
