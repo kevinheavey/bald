@@ -305,7 +305,7 @@ RowsNamed	pe-resources-read	src/tree.rs	0..usize::from(named) + usize::from(ids)
 RowsSize	pe-resources-read	src/tree.rs	size: u32_at(tree, leaf + 4)	size: u32_at(tree, leaf + 8)	some [[5, 1033, 96, 2, 1252, 72]]	some [[5, 1033, 96, 1252, 1252, 72]]	ResourceRows	rows_run
 TakeAddend	pe-resources-read	src/tree.rs	let start = (value as usize).checked_add(addend as usize)?;	let start = value as usize;	some [13, 14]	some [12, 13]	ResourceTake	data_right
 JoinLanguage	pe-resources	src/resources/coff.rs	language: resource.language,	language: resource.codepage,	some [0, 7, 0, 8, 1, 9]	some [0, 228, 0, 228, 1, 228]	ResourceJoin	pieces_run
-JoinObjects	pe-resources	src/resources/coff.rs	sources.extend(precompiled);	let _objects = precompiled;	some [0, 7, 0, 8, 1, 9]	some [0, 7, 0, 8]	ResourceJoin	joined
+JoinObjects	pe-resources	src/resources/coff.rs	sources.extend(precompiled);	let _objects = precompiled;	some [0, 7, 0, 8, 1, 9]	none	ResourceJoin	joined
 PeVisitGives	pe-section-gc	src/walk.rs	worker.spawn(std::mem::replace(&mut stack, rest));	worker.spawn(Vec::new()); stack = rest;	some (25, [16])	some (25, [0])	PeWalkVisit	visit_exact
 PeWalkReached	pe-section-gc	src/walk.rs	if kept {	if !kept {	some [(0, 1), (1, 5), (1, 6), (1, 7), (2, 9), (0, 3), (0, 4)]	some [(1, 5), (1, 6), (0, 2), (2, 9), (0, 3), (0, 4)]	PeWalkStep	follow_exact
 PeWalkNamed	pe-section-gc	src/walk.rs	if external || symbol.section_number <= 0 {	if external {	some [(false, 1), (false, 2), (true, 9)]	none	PeWalkStep	follow_exact
