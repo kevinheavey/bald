@@ -19660,6 +19660,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-coff",
+ "bald-coff-archive",
  "bald-error",
  "bald-error-core",
  "bald-execution",
@@ -23461,7 +23462,6 @@ name = "bald-pe-thin-inputs"
 version = "2.0.0"
 dependencies = [
  "anyhow",
- "bald-coff",
  "bald-coff-archive",
  "bald-input-load",
  "bald-par",

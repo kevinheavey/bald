@@ -402,7 +402,8 @@ numbers (`/bigobj`): if both Bald and `readObject` accept a file of less than 4 
 
 - **COMDAT groups** ([CoffGroups](../verification/aeneas/CoffGroups.lean)): Bald's list of definitions has an entry for each section with a group, in the order of the file, with the same selection and the same
   checksum or parent (`Says`). If the next symbol is in the section, it leads the group in both. Otherwise Bald looks for a leader when it chooses, which is not part of this.
-  [PeLinkGroups](../verification/PeLinkGroups.lean) says which row the Lean linker takes.
+  [PeLinkGroups](../verification/PeLinkGroups.lean) says which row the Lean linker takes. If a symbol declares a section, Bald makes the list later from the finished symbols, and
+  [CoffAgain](../verification/aeneas/CoffAgain.lean) proves that it is the same.
 - **Weak symbols** ([CoffWeak](../verification/aeneas/CoffWeak.lean)): the same fallback and the same way to look for the name.
 
 Bald counts a definition only if its value and type are zero, as compilers write it, and the Lean linker doesn't look at either. `groups` says so.
@@ -410,7 +411,6 @@ Bald counts a definition only if its value and type are zero, as compilers write
 What is left before `Selected.Fits.same` follows:
 
 - `@feat.00` and the lists of exception handlers, which [bald-pe-security](../crates/bald-pe-security/src/lib.rs) reads for its tables.
-- The second list of COMDAT definitions, which `bald_pe_comdat::definitions` makes for an object that declares a section.
 - The name of a declared section that starts with a slash, which Bald looks up in the string table and the Lean linker doesn't.
 - Files of 4 GiB and more, which the proof leaves out.
 

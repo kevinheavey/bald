@@ -51,6 +51,15 @@ theorem second_index : object.symbols.index = none ∧ listed.externals.val.map 
   obtain ⟨_,_,rows,_,_,_,all⟩ := both
   exact ⟨rfl,by decide +kernel,rows,all.index _ listed_run⟩
 
+run_def again : CoffObject.comdat_definitions object
+
+/-- The definitions that Bald looks for again, since parsing leaves none. -/
+theorem second_definitions : object.symbols.comdats = none ∧ ∃ (h : PeLink.Header) (rows : _root_.Array PeLink.Row) (flag : Nat → Bool),
+    again.val.map CoffComdats.seen = CoffGroups.entries data h flag rows.toList := by
+  obtain ⟨_,h,rows,_,_,_,all⟩ := both
+  exact ⟨rfl,h,rows,_,all.again _ again_run⟩
+
 #print axioms both
 #print axioms second_index
+#print axioms second_definitions
 end CoffObjectExample

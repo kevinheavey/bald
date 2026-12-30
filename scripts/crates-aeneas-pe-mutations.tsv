@@ -440,6 +440,8 @@ OptionsLast	coff	src/lib.rs	self.directive_start = self.directives.len();	self.d
 IndexUndefined	coff	coff-index:src/lib.rs	                if symbol.value == 0 {	                if symbol.value != 0 {	some ([0, 1, 2], [1], [3], true)	some ([0, 1, 2], [2], [3], true)	CoffIndex	note_says
 IndexWeak	coff	coff-index:src/lib.rs	self.weaks.push(at);	self.undefined.push(at);	some ([0, 1, 2], [1], [3], true)	some ([0, 1, 2], [1, 3], [], true)	CoffIndex	note_says
 IndexAgain	coff	coff-index:src/lib.rs	(0u32..).zip(symbols)	(1u32..).zip(symbols)	some [0]	some [1]	CoffTable	index_again
+ComdatAgain	coff	src/lib.rs	|section| section.characteristics & IMAGE_SCN_LNK_COMDAT != 0	|section| section.characteristics & IMAGE_SCN_LNK_COMDAT == 0	some [[0, 67305985, 2, 2, 1], [1, 1, 5, 5, 3]]	some []	CoffAgain	definitions_exact
+ComdatPlace	coff	src/lib.rs	(0u32..).zip(self.symbols.iter())	(1u32..).zip(self.symbols.iter())	some [[0, 67305985, 2, 2, 1], [1, 1, 5, 5, 3]]	some []	CoffAgain	definitions_exact
 DirectivePlain	coff-directives	src/lib.rs	Some(colon) => (&rest[..colon], Some(&rest[colon + 1..])),	Some(colon) => (&rest[..colon], Some(&rest[colon..])),	"export=f,DATA|merge=.a=.b:c|=lib|x"	"export=:f,DATA|merge=:.a=.b:c|=lib|x"	DirectiveReads	options_exact
 DirectiveZero	coff-directives	src/lib.rs	b' ' | b'\t' | b'\r' | b'\n' | 0)	b' ' | b'\t' | b'\r' | b'\n')	"a|b"	"a\x00/b"	DirectiveRuns	separator_exact
 DirectiveQuoted	coff-directives	src/lib.rs	if token.is_empty() {	if token.len() == 1 {	"a=b c|d=e|f=g h"	"a=b c|=|d=e|f=g h"	DirectiveReads	options_exact

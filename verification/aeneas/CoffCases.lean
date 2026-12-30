@@ -170,12 +170,24 @@ def groupBytes : List Std.U8 :=
 def group : Slice Std.U8 := if h : groupBytes.length ≤ Std.Usize.max then .from groupBytes h else .from [] (by simp)
 
 /-- Section, checksum or parent, next symbol, selection and leader (1 for an external one) of each definition. -/
+def shownDefinitions (defs : Slice comdats.ComdatDefinition) : List (List Nat) := defs.val.map fun d =>
+  [d.«section».val,(core.num.U32.from_le_bytes d.detail).val,d.next.val,d.selection.val,match d.leader with | .External => 1 | .Local => 2 | .Elsewhere => 3]
+
+/-- The definitions that parsing notes. -/
 def definitions : Option (List (List Nat)) := value do
   let o ← parsed group
   match o.symbols.comdats with
-  | some defs => ok (defs.val.map fun d => [d.«section».val,(core.num.U32.from_le_bytes d.detail).val,d.next.val,d.selection.val,
-      match d.leader with | .External => 1 | .Local => 2 | .Elsewhere => 3])
+  | some defs => ok (shownDefinitions defs)
   | none => fail .panic
+
+/-- The ones that Bald finds later. -/
+def later : Option (List (List Nat)) := value do
+  let o ← parsed group
+  let defs ← CoffObject.comdat_definitions o
+  ok (shownDefinitions defs)
+
+def ComdatAgain := later
+def ComdatPlace := later
 
 /-- The index of the symbol that a weak one falls back to, and how to look for its name. -/
 def weak : Option (Option (Nat × Nat)) := value do
