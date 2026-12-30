@@ -57,9 +57,86 @@ fn worker_invariant_is_reported_at_the_join_boundary() {
     );
 }
 
+fn sample(path: &str) -> bald_input_cache_records::Record<'_> {
+    use bald_input_cache_records::Record;
+    Record {
+        path,
+        size: 12,
+        mtime_ns: 9,
+        stamp: 7,
+        nsyms: 0,
+        first_global: 0,
+        strtab_len: 0,
+        symtab_hash: 0,
+        meta: &[],
+        sig: &[],
+        seclens: &[],
+        gcpre: None,
+        mergescan: Vec::new(),
+        data: b"actual bytes",
+        jobs: Vec::new(),
+        opaque: Box::new([]),
+        deletions: Vec::new(),
+        sym_slots: Vec::new(),
+        fde_slots: Vec::new(),
+        dynsym_slots: Vec::new(),
+    }
+}
+
+#[test]
+fn only_keyed_records_keep_scans_and_members_still_record_misses_and_placements() {
+    use bald_cache_gc_codec::GcPreParts;
+    use bald_input_cache_format::MergeScanSec;
+    use bald_input_cache_state::{
+        append_record_merge_scans, push_members, push_record, push_records, record_jobs, set_record_gcpre,
+    };
+    use bald_input_cache_types::SectionCopyRecord;
+    use bald_input_types::{CacheRecordId, SectionId};
+    let dir = tempfile::tempdir().unwrap();
+    let storage = LinkStorage::new();
+    let session =
+        open_for_output(&storage, &CacheMode::Path(dir.path().join("cache")), &dir.path().join("out"), 1, 1, 0, true)
+            .unwrap();
+    let handles = CacheHandles::new(Some(&session));
+    let recorder = handles.recorder();
+    // A key can look like a member name. A --start-lib member need not.
+    // All five have the same symtab hash, including the keyed objects.
+    let id = CacheRecordId::from_index;
+    assert_eq!(push_record(recorder, sample("obj(o)")), id(0));
+    assert_eq!(push_members(recorder, vec![sample("a(b)"), sample("loose.o")]), Some(1));
+    assert_eq!(push_records(recorder, vec![sample("also.o")]), Some(3));
+    assert_eq!(push_members(recorder, vec![sample("second.a(c)")]), Some(4));
+    let section = SectionId::from_u32(1);
+    let scan = MergeScanSec { shndx: section, offsets: &[0; 8], long: &[], order: &[], frags: &[], hashed2: true };
+    let gc = GcPreParts {
+        lld: false,
+        edges: &[],
+        offsets: &[0],
+        referenced: &[],
+        rank: &[0],
+        pinned: &[],
+        fdes: &[],
+        personalities: &[],
+    };
+    assert!(!set_record_gcpre(recorder, None, gc));
+    assert!(!append_record_merge_scans(recorder, [(None, scan, false)].into_iter()));
+    for index in 0..5 {
+        assert!(set_record_gcpre(recorder, id(index), gc));
+        record_jobs(recorder, id(index), vec![SectionCopyRecord::new(section, index as u64 * 16, 12)], vec![]);
+    }
+    // Every miss in the batch belongs to a patch-only record.
+    assert!(append_record_merge_scans(recorder, (0..5).map(|i| (id(i), scan, matches!(i, 0 | 3)))));
+    let (_, pending) = finish_recording(handles.commit(), vec![]).unwrap().into_parts();
+    assert_eq!(pending.records.len(), 5);
+    for (i, record) in pending.records.iter().enumerate() {
+        assert_eq!(record.gcpre.is_some(), matches!(i, 0 | 3));
+        assert_eq!(record.mergescan.len(), usize::from(matches!(i, 0 | 3)));
+        assert_eq!(record.jobs[0].output_offset, i as u64 * 16);
+    }
+}
+
 #[test]
 fn input_only_capability_keeps_dependencies_and_vetoes_but_no_derived_records() {
-    use bald_input_cache_records::Record;
     use bald_input_cache_state::{incremental_enabled, note_input, null_allowed, push_record, veto_null};
     use bald_input_name::NoteTime;
     let dir = tempfile::tempdir().unwrap();
@@ -84,34 +161,7 @@ fn input_only_capability_keeps_dependencies_and_vetoes_but_no_derived_records() 
     assert!(null_allowed(recorder.read()));
     veto_null(recorder);
     assert!(!null_allowed(recorder.read()));
-    assert!(
-        push_record(
-            recorder,
-            Record {
-                path: "input.o",
-                size: 12,
-                mtime_ns: 9,
-                stamp: 7,
-                nsyms: 0,
-                first_global: 0,
-                strtab_len: 0,
-                symtab_hash: 0,
-                meta: &[],
-                sig: &[],
-                seclens: &[],
-                gcpre: None,
-                mergescan: Vec::new(),
-                data: b"actual bytes",
-                jobs: Vec::new(),
-                opaque: Box::new([]),
-                deletions: Vec::new(),
-                sym_slots: Vec::new(),
-                fde_slots: Vec::new(),
-                dynsym_slots: Vec::new()
-            }
-        )
-        .is_none()
-    );
+    assert!(push_record(recorder, sample("input.o")).is_none());
     let (_, pending) = finish_recording(handles.commit(), vec!["input.o"]).unwrap().into_parts();
     assert!(pending.records.is_empty());
     assert_eq!(pending.notes.len(), 1);

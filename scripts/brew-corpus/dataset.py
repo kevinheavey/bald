@@ -67,6 +67,16 @@ def formulae_of(run):
     return {row["name"]: row for row in json.loads((ROOT/"captures"/str(run)/"brew-corpus-formulae/formulae.json").read_bytes())}
 
 
+def described(run, name, version):
+    """What Homebrew said of a version of a formula: before this run, or else before another one, since a formula can change while a run builds."""
+    others = sorted((int(path.parts[-3]) for path in (ROOT/"captures").glob("*/brew-corpus-formulae/formulae.json")), reverse=True)
+    for number in (run, *others):
+        info = formulae_of(number).get(name)
+        if info and re.sub(r"_\d+$", "", version) == info["version"]:
+            return info
+    return formulae_of(run).get(name)
+
+
 @lru_cache(None)
 def apple_files(place):
     listed = json.loads(gzip.decompress((place/"system.json.gz").read_bytes()))
@@ -161,7 +171,7 @@ def licence_text(info):
 @lru_cache(None)
 def problem_of(run, name, version):
     """Why nothing that was built from a formula may be published, or None."""
-    info = formulae_of(run).get(name)
+    info = described(run, name, version)
     if not info or not licences.licence_is_free(info["license"]):
         return f"licence: {info['license'] or 'none named' if info else 'unknown formula'}"
     if re.sub(r"_\d+$", "", version) != info["version"]:
@@ -221,7 +231,7 @@ def chosen():
         if config == "debug" and not any(link["debug"] for link in links):
             left_out.append((config, formula, len(links), "a debug build without debug information"))
         elif links:
-            kept[config, formula] = dict(config=config, formula=formula, version=unit["version"], license=formulae_of(run)[formula]["license"], run=run,
+            kept[config, formula] = dict(config=config, formula=formula, version=unit["version"], license=described(run, formula, unit["version"])["license"], run=run,
                                          uses=dict(sorted(uses.items())), tools=unit["tools"], links=links, build_type=unit.get("build_type", config),
                                          apple={name: apple[name] for name in sorted({name for link in links for name in link["system"]})})
     return kept, wanted, left_out
@@ -257,7 +267,7 @@ def licence_rows(kept, before):
             if (name, version) in before:
                 rows[name, version] = before[name, version]
             elif (name, version) not in rows:
-                info = formulae_of(unit["run"])[name]
+                info = described(unit["run"], name, version)
                 rows[name, version] = dict(formula=name, version=version, license=info["license"], homepage=info["homepage"], source=info["source"]["url"],
                                            sha256=info["source"]["checksum"], recipe=info["ruby_source_path"], homebrew_core=info["tap_git_head"], text=licence_text(info))
     return [rows[key] for key in sorted(rows)]
@@ -267,6 +277,7 @@ def publish(place):
     """Write the dataset with all captures here to a directory. Packs of the revision before stay as they are."""
     old, sums = CORPUS.before(place)
     kept, wanted, left_out = chosen()
+    new_out = left_out[1:]
     before = {}
     if old:
         source = CORPUS.source(place if (place/"SHA256SUMS").exists() else None)
@@ -315,6 +326,8 @@ def publish(place):
         **{name: filled(HERE/"dataset"/name, numbers) for name in ("README.md", "LICENSES.md")}})
     print(f"{len(rows)} units of {numbers['formulae']} formulae, {len(links)} links and {len(index)} objects, {numbers['stored']} GB; "
           f"new packs: {len(packs.new)}; left out: {len(left_out)-1} rows")
+    for (config, formula, reason), count in sorted(Counter((config, formula, reason) for config, formula, _, reason in new_out).items()):
+        print(f"  left out of {config} {formula}: {count} times {reason[:200]}")
 
 
 # Fetching

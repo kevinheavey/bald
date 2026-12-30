@@ -184,3 +184,42 @@ fn non_utf8_binary_input_names_link() {
         .checked_output();
     assert!(std::fs::read(t.path("raw.o")).unwrap().starts_with(b"\x7fELF"));
 }
+
+#[test]
+fn reproduced_binary_libraries_keep_the_selected_names_and_bytes() {
+    let Some(t) = AsmLinks::ready(&["tar"], false) else { return };
+    std::fs::create_dir(t.path("one")).unwrap();
+    t.write("one/blob", "original");
+    t.write("one/libdata.a", "library");
+    t.write("one/other", "different data");
+    t.write("one/odd?file", "question mark");
+    t.write("one/special=word", "equals");
+    t.write("mapped", "mapped contents");
+    for driver in ["ld.bfd", "ld.lld"] {
+        let bald = t.bald(driver);
+        for search in [
+            &["-l:blob"][..],
+            &["-l", ":blob", "-Bstatic", "-ldata"],
+            &["--library=:blob"],
+            &["-l:special=word"],
+            &["-l:odd?file"],
+            &["--remap-inputs=one/*=mapped", "-l:blob"],
+            &["-l:blob", "--remap-inputs=one/blob=mapped"],
+            &["--remap-inputs=one/blob=one/other", "--remap-inputs=one/other=mapped", "-l:blob"],
+            &["-e", "-l:blob", "-l:blob"],
+            &["--remap-inputs=one/blob=mapped", "-l:blob"],
+        ] {
+            let mut args = vec!["-m", "elf_x86_64", "-r", "-Lone", "-b", "binary"];
+            args.extend_from_slice(search);
+            args.extend(["--reproduce=search.tar", "-o", "linked.o"]);
+            ok(&t, &bald, &args, "0");
+            let replay = t.path("search");
+            t.tool("tar", &["-xf", "search.tar"]);
+            let result = uncached_in(&bald, &replay).args(["--no-fork", "@response.txt"]).output().unwrap();
+            assert!(result.status.success(), "{driver} {search:?}: {}", String::from_utf8_lossy(&result.stderr));
+            let original = std::fs::read(t.path("linked.o")).unwrap();
+            assert!(std::fs::read(replay.join("linked.o")).unwrap() == original, "{driver} {search:?}");
+            std::fs::remove_dir_all(replay).unwrap();
+        }
+    }
+}

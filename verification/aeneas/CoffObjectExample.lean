@@ -47,10 +47,28 @@ run_def listed : CoffObject.symbol_index object
 
 /-- The index that `Symbols::index` makes of its symbols, since one of them declares a section. The only external symbol is in row 0. -/
 theorem second_index : object.symbols.index = none ∧ listed.externals.val.map (·.index.val) = [0] ∧
-    ∃ rows : _root_.Array PeLink.Row, CoffIndex.Lists rows.toList (CoffTable.shown listed) := by
-  obtain ⟨_,_,rows,_,_,_,all⟩ := both
-  exact ⟨rfl,by decide +kernel,rows,all.index _ listed_run⟩
+    ∃ (h : PeLink.Header) (rows : _root_.Array PeLink.Row), CoffIndex.Lists (CoffLoop.named data h) rows.toList (CoffTable.shown listed) := by
+  obtain ⟨_,h,rows,_,_,_,all⟩ := both
+  exact ⟨rfl,by decide +kernel,h,rows,all.index _ listed_run⟩
+
+run_def again : CoffObject.comdat_definitions object
+
+/-- The definitions that Bald looks for again, since parsing leaves none. -/
+theorem second_definitions : object.symbols.comdats = none ∧ ∃ (h : PeLink.Header) (rows : _root_.Array PeLink.Row) (flag : Nat → Bool),
+    again.val.map CoffComdats.seen = CoffGroups.entries data h flag rows.toList := by
+  obtain ⟨_,h,rows,_,_,_,all⟩ := both
+  exact ⟨rfl,h,rows,_,all.again _ again_run⟩
+
+run_def feature : CoffObject.features object
+
+/-- Its names, and that it has no `@feat.00`. -/
+theorem named : feature = 0#u32 ∧ ∃ (o : PeLink.ObjectFile) (rows : _root_.Array PeLink.Row), feature.val = o.features ∧ ∀ r ∈ rows, ∀ i : Std.Usize, i.val = r.place →
+    ∃ t v, object.symbols.at i = ok t ∧ CoffObject.symbol_name object t = ok v ∧ r.name = CoffNames.text v.val := by
+  obtain ⟨o,_,rows,_,_,_,all⟩ := both
+  exact ⟨by decide +kernel,o,rows,all.features _ feature_run,all.names⟩
 
 #print axioms both
 #print axioms second_index
+#print axioms second_definitions
+#print axioms named
 end CoffObjectExample

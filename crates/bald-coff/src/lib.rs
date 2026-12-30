@@ -51,7 +51,7 @@ pub struct CoffObject<'a> {
     non_gnu: bald_par::Once<bool>,
 }
 use bald_coff_directive_sources::SourceDirective as Directive;
-use bald_coff_index::comdats::Collector;
+use bald_coff_index::comdats::{Collector, ComdatDefinition};
 use bald_coff_index::long_names::{LongNames, SectionName};
 use bald_coff_index::raw_sections::RawSectionsCache;
 use bald_coff_index::section_headers::SectionHeaders;
@@ -501,6 +501,17 @@ impl<'a> CoffObject<'a> {
         let start = index.checked_add(1)?.checked_mul(self.symbol_format as usize)?;
         self.symbol_records.get(start..start.checked_add(self.symbol_format as usize)?)
     }
+    /// The definitions of the COMDAT sections, from the symbols as they are.
+    pub fn comdat_definitions(&self) -> Box<[ComdatDefinition]> {
+        let mut definitions = Collector::default();
+        let comdat = |section: usize| {
+            self.sections.get(section).is_some_and(|section| section.characteristics & IMAGE_SCN_LNK_COMDAT != 0)
+        };
+        for (at, symbol) in (0u32..).zip(self.symbols.iter()) {
+            definitions.note(at, &symbol, comdat, || self.first_aux_record(at as usize));
+        }
+        definitions.finish()
+    }
     /// Concrete codegen fallback used to classify an LTO weak auto-export.
     /// An alias of another external is not a source weak definition.
     pub fn lto_weak_definition(&self, index: usize) -> Option<Symbol> {
@@ -515,6 +526,18 @@ impl<'a> CoffObject<'a> {
     }
     pub fn symbol_index(&self) -> &SymbolIndex {
         self.symbols.index()
+    }
+    /// What `@feat.00` says of the object, or zero without one. As in LLD,
+    /// the last absolute symbol of that name counts.
+    pub fn features(&self) -> u32 {
+        let mut features = 0;
+        for &index in &self.symbol_index().features {
+            let symbol = self.symbols.at(index as usize);
+            if self.symbol_name(&symbol) == b"@feat.00" {
+                features = symbol.value;
+            }
+        }
+        features
     }
     /// The external symbols and their indices, in order, excluding weak externals.
     pub fn externals(&self) -> &[External] {
@@ -614,40 +637,12 @@ impl<'a> CoffObject<'a> {
     pub fn section_data(&self, sh: &SectionHeader) -> &'a [u8] {
         section_bytes(self.data, sh)
     }
-    /// The flags of the first CodeView `S_COMPILE3` record in `.debug$S`:
-    /// the source language in the low byte, HotPatch at bit 14. `None` when
-    /// no compiler or assembler recorded one.
+    /// The flags of the first CodeView `S_COMPILE3` record in `.debug$S`
+    /// (see [`bald_coff_types::subsection::compile_flags`]).
     pub fn compile_flags(&self) -> Option<u32> {
-        const DEBUG_S_SYMBOLS: u32 = 0xf1;
-        const S_COMPILE3: u16 = 0x113c;
-        let u16_at = |bytes: &[u8], at: usize| bytes.get(at..at + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
-        let u32_at =
-            |bytes: &[u8], at: usize| bytes.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
-        for (index, section) in self.codeview_sections() {
-            if self.section_name_at(index) != b".debug$S" {
-                continue;
-            }
-            let data = self.section_data(section);
-            let mut at = 4;
-            while let (Some(kind), Some(len)) = (u32_at(data, at), u32_at(data, at + 4)) {
-                let start = at + 8;
-                let end = start.saturating_add(len as usize).min(data.len());
-                if kind == DEBUG_S_SYMBOLS {
-                    let mut record = start;
-                    while let (Some(size), Some(record_kind)) = (u16_at(data, record), u16_at(data, record + 2)) {
-                        if record + 2 + usize::from(size) > end || size < 2 {
-                            break;
-                        }
-                        if record_kind == S_COMPILE3 {
-                            return u32_at(data, record + 4);
-                        }
-                        record += 2 + usize::from(size);
-                    }
-                }
-                at = (end + 3) & !3;
-            }
-        }
-        None
+        self.codeview_sections()
+            .filter(|&(index, _)| self.section_name_at(index) == b".debug$S")
+            .find_map(|(_, section)| bald_coff_types::subsection::compile_flags(self.section_data(section)))
     }
     /// Whether a C, C++ or Rust compiler says it wrote the object: its code
     /// takes an address with a relocation or a RIP-relative `lea`, and calls
@@ -722,16 +717,6 @@ impl<'a> CoffObject<'a> {
         RelocationTable::parse(self.data, &self.sections[section_index]).unwrap_or(RelocationTable::empty()).iter()
     }
 }
-/// Request a second pass only on reaching a selected /GL object.
-#[derive(Debug)]
-pub struct MsvcGl;
-
-impl std::fmt::Display for MsvcGl {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("MSVC /GL input requires /LTCG")
-    }
-}
-
 /// An object's file header, where its section headers start, and its
 /// symbol record size (bigobj's are 20 bytes).
 fn object_header_at(name: &str, data: &[u8]) -> Result<(ObjectHeader, usize, SymbolFormat)> {
@@ -749,7 +734,7 @@ fn object_header_at(name: &str, data: &[u8]) -> Result<(ObjectHeader, usize, Sym
         let error = bald_error::unsupported(format!(
             "{name}: not a native COFF object (an MSVC /GL object?); recompile without /GL"
         ));
-        return Err(if bald_coff_archive::is_msvc_gl(data) { error.context(MsvcGl) } else { error });
+        return Err(if bald_coff_archive::is_msvc_gl(data) { error.context(bald_coff_archive::MsvcGl) } else { error });
     }
     let (header, sec_off, symbol_format) = if bigobj {
         let h = FixedRecord::<56>::at(data, 0).context("truncated bigobj header")?;
@@ -930,8 +915,6 @@ impl<'a> StringTable<'a> {
     }
 }
 
-/// Windows resource streams start with a null resource header. Build systems
-/// such as SCons can give these files an .obj extension; inspect their bytes.
 /// A link's table of symbol-name IDs, which objects' `name_ids` refer to.
 pub trait SymbolNames: Send + Sync {
     /// The table's identity (`CoffObject::name_ids`'s `table`).
@@ -954,6 +937,8 @@ impl std::fmt::Debug for dyn SymbolNames + '_ {
 /// The link's finished name table, where extraction made one.
 pub type Names<'a> = Option<&'a (dyn SymbolNames + 'a)>;
 
+/// Windows resource streams start with a null resource header. Build systems
+/// such as SCons can give these files an .obj extension; inspect their bytes.
 pub fn is_resource(data: &[u8]) -> bool {
     data.starts_with(&[0, 0, 0, 0, 32, 0, 0, 0, 0xff, 0xff, 0, 0, 0xff, 0xff, 0, 0])
 }

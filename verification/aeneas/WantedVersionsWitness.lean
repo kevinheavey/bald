@@ -113,7 +113,8 @@ theorem c_solid : LoadedVersions.Solid library.soname.slice := by
 theorem holds (par : bald_par.Par) : Gives (versions.build_requirements par table libraries resolution ⟨[]⟩ inputs) fun r => ∀ out, r.1 = .Ok out →
     (∀ v ∈ out.needed.val, v.auxes.val.length < 2^16) → r.2.val.length + (Writer.needs (out.needed.val.map LoadedVersions.need)).length < 2^32 →
     ∃ (b : ByteArray) (ss : List Mapping.Segment) (tags : List (Nat × Nat)) (versions : _) (optional : _) (mine : _), View.names Elf.number b ss tags = .ok (versions,optional,mine) ∧
-      versions ≠ [] ∧ ∀ (t : SystemLink.Stages.LoadedTables) (q : SystemLink.Stages.Rows), t.view.versions = versions → t.view.optional = optional → t.view.own = mine →
+      versions ≠ [] ∧ (∀ (i : Nat) (n : Std.U16), out.symbols.val[i]? = some n → n.val % 0x8000 ≤ 1 ∨ (versions.lookup (n.val % 0x8000)).isSome ∨ (mine.lookup (n.val % 0x8000)).isSome) ∧
+      ∀ (t : SystemLink.Stages.LoadedTables) (q : SystemLink.Stages.Rows), t.view.versions = versions → t.view.optional = optional → t.view.own = mine →
         ("needed versions",true) ∈ wanted.parts q t ∧ ("defined versions",true) ∈ wanted.parts q t := by
   refine Gives.imp (required par table libraries resolution ⟨[]⟩ inputs (by simp [inputs,anyInputs])) fun r good out eq few small => ?_
   obtain ⟨grown,is⟩ := good out eq
@@ -143,7 +144,7 @@ theorem holds (par : bald_par.Par) : Gives (versions.build_requirements par tabl
   have none_ : DefinedVersions.Defined (σ := World) none version ⟨[]⟩ false r.2.val ⟨.from [] (by simp),.from [] (by simp),.from [] (by simp),⟨[]⟩⟩ :=
     ⟨by simp,by simp,by simp,by simp,by simp,fun _ => rfl,by simp [MapLooks.look],by simp⟩
   have nobody : ∀ text, ¬DefinedVersions.Named (σ := World) none ⟨[]⟩ false text := by simp [DefinedVersions.Named]
-  obtain ⟨versions,optional,mine,run,loaded,-,both⟩ := WantedVersions.read_right (first := 0) (strings := 0)
+  obtain ⟨versions,optional,mine,run,loaded,owned,both⟩ := WantedVersions.read_right (first := 0) (strings := 0)
     (tags := [(5,0),(0x6ffffffe,r.2.val.length),(0x6fffffff,out.needed.val.length)]) is
     (fun l h => (by simpa [libraries] using h : l = library) ▸ c_solid) (by intro a h; rw [(asks a).1 h]; exact v_solid) few none_ List.prefix_rfl (by simp) v_solid
     (fun text h => absurd h (nobody text)) (by simp) (.refl _) layout rfl (map_ 0 1 (by decide) (by omega)) one
@@ -152,9 +153,11 @@ theorem holds (par : bald_par.Par) : Gives (versions.build_requirements par tabl
       rw [ite_eq_right (by simpa using some_),data_]
       exact ⟨_,_,rfl,rfl,map_ _ _ (by omega) (by omega),two⟩)
     (by simp [WantedVersions.At])
-  refine ⟨b,ss,_,versions,optional,mine,run,fun none_ => ?_,fun t q one two three => both wanted q t one two three needs fun x => ?_⟩
+  refine ⟨b,ss,_,versions,optional,mine,run,fun none_ => ?_,fun i n at_ => ?_,fun t q one two three => both wanted q t one two three needs fun x => ?_⟩
   · have := loaded.found n _ _ library v_solid finds (by simp [libraries])
     rw [none_] at this; cases this
+  · exact (WantedVersions.numbers_recorded is none_ loaded owned (by intro a h; rw [(asks a).1 h]; exact v_solid) (fun text h => absurd h (nobody text)) (by simp) at_).imp id
+      (.imp And.right And.left)
   · constructor
     · intro h; cases h
     · rintro ⟨text,h,-⟩; exact absurd h (nobody text)

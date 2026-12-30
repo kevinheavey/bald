@@ -142,6 +142,19 @@ theorem find_is_first (l : lookup.ForwardLookup F K I T) (xs : List T) (keyOf : 
 
 end
 
+/-- Three numbers that are their own keys, in no order. -/
+def three : List Std.Usize := [5#usize,9#usize,5#usize]
+def start : core.ops.function.Fn Unit Unit (core.array.iter.IntoIter Std.Usize 3#usize) := ⟨⟨⟨fun _ _ => ok ⟨three⟩⟩,fun f _ => ok (⟨three⟩,f)⟩,fun _ _ => ok ⟨three⟩⟩
+def self : core.ops.function.Fn Unit Std.Usize Std.Usize := ⟨⟨⟨fun _ x => ok x⟩,fun f x => ok (x,f)⟩,fun _ x => ok x⟩
+
+/-- A query for the second number finds it. -/
+theorem second_found : ∃ l l', lookup.ForwardLookup.new start (IteratorIntoIterArray Std.Usize 3#usize) core.marker.CopyUsize self () () = ok l ∧
+    lookup.ForwardLookup.find start (IteratorIntoIterArray Std.Usize 3#usize) core.marker.CopyUsize self l 9#usize = ok (some 9#usize,l') := by
+  obtain ⟨l,made,ready⟩ := new_is_ready start (IteratorIntoIterArray Std.Usize 3#usize) core.marker.CopyUsize self () () three id
+    ⟨⟨_,rfl,Iterator.Yields.ofArray _ _⟩,fun _ _ => rfl⟩
+  obtain ⟨l',run,_⟩ := find_is_first start (IteratorIntoIterArray Std.Usize 3#usize) core.marker.CopyUsize self l three id ready 9#usize
+  exact ⟨l,l',made,run.trans (by simp [three])⟩
+
 #print axioms new_is_ready
 #print axioms find_is_first
 end bald_binary_read

@@ -9,6 +9,16 @@ open CoffRecords CoffTable
 namespace CoffWeak
 set_option linter.unusedSimpArgs false
 
+/-- `Symbols::get` of a place in the table. -/
+theorem get_exact {s : bald_coff_index.symbols.Symbols} {n : Nat} (len : ∃ l, bald_coff_index.symbols.Symbols.len s = ok l ∧ l.val = n) {i : Std.Usize} (lt : i.val < n)
+    {t : bald_coff_types.Symbol} (at_ : bald_coff_index.symbols.Symbols.at s i = ok t) : bald_coff_index.symbols.Symbols.get s i = ok (some t) := by
+  obtain ⟨l,run,lv⟩ := len
+  unfold bald_coff_index.symbols.Symbols.get
+  have : i < l := by rw [UScalar.lt_equiv,lv]; exact lt
+  simp only [run,this,decide_true,bind_ok,bind_tc_ok,core.bool.Bool.then,ite_true,
+    bald_coff_index.symbols.Symbols.get.closure.Insts.CoreOpsFunctionFnOnceTupleSymbol,
+    bald_coff_index.symbols.Symbols.get.closure.Insts.CoreOpsFunctionFnOnceTupleSymbol.call_once,uncurry_apply_pair,at_]
+
 /-- The bytes after a symbol, if it has auxiliary records. -/
 theorem first_exact {data : Slice Std.U8} {h : PeLink.Header} {obj : CoffObject} (width : h.width = 18 ∨ h.width = 20)
     (format : obj.symbol_format = if h.width = 20 then .BigObj else .Regular) (raw : obj.symbol_records.val = Stub.field data.val h.table (h.rows*h.width))
@@ -65,13 +75,8 @@ theorem weak_exact {data : Slice Std.U8} {h : PeLink.Header} {obj : CoffObject} 
   have iv : (UScalar.cast .Usize i : Std.Usize).val = i.val := by
     rw [UScalar.cast_val_eq]
     exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le i.bv.isLt (Nat.pow_le_pow_right (by decide) (by have := System.Platform.numBits_eq; simp [UScalarTy.numBits])))
-  have got : bald_coff_index.symbols.Symbols.get obj.symbols (UScalar.cast .Usize i) = ok (some t) := by
-    obtain ⟨l,run,lv⟩ := len
-    unfold bald_coff_index.symbols.Symbols.get
-    have : (UScalar.cast .Usize i : Std.Usize) < l := by rw [UScalar.lt_equiv,iv,lv]; exact lt
-    simp only [run,this,decide_true,bind_ok,bind_tc_ok,core.bool.Bool.then,ite_true,
-      bald_coff_index.symbols.Symbols.get.closure.Insts.CoreOpsFunctionFnOnceTupleSymbol,
-      bald_coff_index.symbols.Symbols.get.closure.Insts.CoreOpsFunctionFnOnceTupleSymbol.call_once,uncurry_apply_pair,at_ _ iv]
+  have got : bald_coff_index.symbols.Symbols.get obj.symbols (UScalar.cast .Usize i) = ok (some t) :=
+    get_exact len (iv ▸ lt) (at_ _ iv)
   constructor
   · intro no
     have no : (t.storage_class != bald_coff_types.IMAGE_SYM_CLASS_WEAK_EXTERNAL) = true := by

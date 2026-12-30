@@ -397,6 +397,21 @@ partial def reasons (ours : Name → Bool) (type : Expr) : MetaM (Array String) 
   | `Exists, _ => return #["quantifier"]
   | _, _ => return #[(if ours c then "own:" else "library:") ++ (privateToUserName c).toString]
 
+/-- Whether a hypothesis says that a function returns for fixed values, `f 1 [2] = ok y`. An example has to prove that, since the function may fail
+there: one with a model of its own does if that model has no answer. The threads of a pool may vary. -/
+partial def assumesRun (type : Expr) : MetaM Bool := do
+  let type := type.consumeMData.headBeta
+  let args := type.getAppArgs
+  let fixed (e : Expr) : MetaM Bool := do
+    if e.isAppOf `Aeneas.Std.Result.ok || !(← whnfR (← inferType e)).isAppOf `Aeneas.Std.Result then return false
+    (collectFVars {} (← instantiateMVars e)).fvarIds.allM fun x => return (← x.getType).isAppOf `bald_par.Par
+  match type.getAppFn.constName?, args with
+  | some `And, #[a,b] => assumesRun a <||> assumesRun b
+  | some `Exists, #[_,p] => lambdaTelescope p fun _ b => assumesRun b
+  | some `Eq, #[_,a,b] =>
+    if b.isAppOf `Aeneas.Std.Result.ok then fixed a else if a.isAppOf `Aeneas.Std.Result.ok then fixed b else return false
+  | _, _ => return false
+
 /-- Whether this says something only under a condition, also inside our own definitions and structures: `∀ x, P x → Q x`.
 A theorem that proves it may use another one under that condition only, which does not show that anything meets it. -/
 partial def conditional (ours : Name → Bool) (e : Expr) (depth : Nat := 8) : MetaM Bool := do
@@ -422,7 +437,7 @@ partial def conditional (ours : Name → Bool) (e : Expr) (depth : Nat := 8) : M
     | _ => return false
 
 /-- What a theorem assumes: `closed` without a hypothesis, `inner` if what it proves has a condition inside, and otherwise `open` with the reasons why its hypotheses could contradict
-each other. `shared` says that two of them are about one value. A value of a type of ours that carries proofs is a hypothesis too. -/
+each other. `shared` says that two of them are about one value, and `run` that one is a run of fixed values. A value of a type of ours that carries proofs is a hypothesis too. -/
 def assumptions (ours : Name → Bool) (type : Expr) : MetaM (String × Array String × String) :=
   forallTelescope type fun xs result => do
     let env ← getEnv
@@ -440,6 +455,7 @@ def assumptions (ours : Name → Bool) (type : Expr) : MetaM (String × Array St
         if (← x.fvarId!.getBinderInfo) == .instImplicit && !ours head then continue
         count := count + 1
         found := found ++ (← reasons ours type)
+        if ← assumesRun type then found := found.push "run"
         for y in xs do
           if type.containsFVar y.fvarId! then
             let t ← inferType y

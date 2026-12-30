@@ -52,7 +52,7 @@ theorem all_rounds {data : Slice Std.U8} {h : PeLink.Header} {f : Fixed} : ∀ (
       (∀ k, marked v.records.auxiliary k = (marked w.records.auxiliary k || decide (w.place.val ≤ k ∧ k < h.rows ∧ ∀ r ∈ rows, r.place ≠ k))) ∧
       v.sections.list = w.sections.list ++ xs ∧ v.declared.val = w.declared.val ++ ds ∧ Slots data h w.sections.list.length (rows.filter PeLink.Row.declares) ds xs ∧
       v.comdats.val.map seen = rows.foldl (track data h f.flag) (w.comdats.val.map seen) ∧
-      CoffIndex.view v.index = rows.foldl CoffIndex.Says.row (CoffIndex.view w.index) := by
+      CoffIndex.view v.index = rows.foldl (CoffIndex.Says.row (named data h)) (CoffIndex.view w.index) := by
   intro rows
   induction rows with
   | nil =>

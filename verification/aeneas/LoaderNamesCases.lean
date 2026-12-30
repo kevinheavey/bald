@@ -92,6 +92,18 @@ def ProvidedNumbers : Option (List (List Nat)) :=
     | .ok (.Ok out,_) => some (out.symbols.val.map (·.val))
     | _ => none
 
+/-- The numbers of two symbols to which the script gives the version with the number 2. Nothing defines the first. -/
+def UndefinedNumbers : Option (List Nat) :=
+  match (versions.build_requirements .alone table (.from [] (by simp))
+      { anyResolution with globals := .from [{ anyGlobal with «def» := .WeakUndef },{ anyGlobal with «def» := .LinkerDefined }] (by simp; scalar_tac) } ⟨[]⟩
+      { anyInputs with
+        dynsyms := .from [0#u32,1#u32] (by simp; scalar_tac)
+        verdefs := .from [⟨1#u16,1#u16,0#u32,0#u32,.from [] (by simp)⟩,⟨2#u16,0#u16,0#u32,0#u32,.from [] (by simp)⟩] (by simp; scalar_tac)
+        definitions := { anyInputs.definitions with node_versions := .from [2#u16] (by simp; scalar_tac) }
+        export_node := ⟨.from [0#u32,0#u32] (by simp; scalar_tac)⟩ }).match with
+  | .ok (.Ok out,_) => some (out.symbols.val.map (·.val))
+  | _ => none
+
 /-- The flags of the records for the file and for a version that only `.symver` names. -/
 def RecordFlags : Option (List Nat) :=
   match (versions.build_definitions (σ := World) table none (toStr "l") (.from [] (by simp)) ⟨[(0#u32,(.from [97#u8] (by simp; scalar_tac),true))]⟩ true).match with

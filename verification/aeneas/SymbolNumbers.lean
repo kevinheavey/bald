@@ -59,6 +59,10 @@ theorem own_ (is : Versioned table dsos s inputs out) (loaded : Loaded dsos.val 
     have := (List.getElem?_eq_some_iff.1 at_r).1
     omega
   unfold ownNumber
+  split
+  swap
+  · exact .inl (by simp)
+  unfold ProvidedVersions.mapped
   cases look_ : MapLooks.look s.definitions.explicit_versions g with
   | some v =>
     obtain ⟨text,default,-,bound⟩ := own.explicit_ g v look_

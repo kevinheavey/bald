@@ -411,3 +411,27 @@ nested sandbox from bringing up its own loopback.
   `../..`. Keep the executable files private. They are separate from the
   small test summaries. A missing compiler can otherwise look like a linker
   failure. Check the reference replay on the same inputs.
+
+## Gentoo debug format 2
+
+A debug shard contains new debug objects and references to unchanged release inputs.
+Use the shard's bundled `tools/fetch-case.py` or this directory's updated
+`fetch-case.py`. Older readers assume every pack is local to the shard.
+
+In `objects.parquet`, paths under `data/` resolve against the shard. Paths under
+`release/data/` resolve against the [pinned release](https://huggingface.co/datasets/kheavey/gentoo-linker-corpus/tree/40f33a94d8b040ddd770db6f50aab95fea256127)
+after removing `release/`. The offset and stored size refer to the compressed
+bytes in that pack. The digest is SHA-256 of the uncompressed input.
+`references.json` identifies the release indexes, dependency owners, license
+expressions and the earlier debug evidence for generated linker configuration.
+Use the paths in `invocations.parquet` for replay, since release paths may be aliases.
+
+The first fetch needs network access to the release even for a local shard.
+Use a fresh output directory for each shard. Keep the resulting store and cases
+for offline replay. For example, from the repository root run
+
+```sh
+scripts/gentoo-corpus/fetch-case.py \
+  --base https://huggingface.co/datasets/kheavey/gentoo-linker-corpus/resolve/8a89fa80bd121a1afb4096149596169183e28e0c/gentoo-debug/recovery-20261230-r/w001/part-01 \
+  --out /tmp/gentoo-debug-example 8138cbc08eafdd1107d1a671
+```

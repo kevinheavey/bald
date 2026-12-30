@@ -463,13 +463,14 @@ impl<'link> CacheSession<'link> {
         record: CacheRecordId,
         update: impl FnOnce(&mut Record<'link>) -> T + Send,
     ) -> Option<T> {
-        match self.with_pending(|pending| pending.record_mut(record).map(update))? {
-            Ok(updated) => Some(updated),
-            Err(error) => {
-                self.record_invariant(error);
-                None
-            }
-        }
+        self.update(|pending| pending.record_mut(record).map(update))
+    }
+
+    fn update<T>(
+        &self,
+        write: impl FnOnce(&mut PendingRecords<'link>) -> Result<T, CacheInvariantError> + Send,
+    ) -> Option<T> {
+        self.with_pending(write)?.map_err(|error| self.record_invariant(error)).ok()
     }
 
     #[cold]
@@ -807,7 +808,7 @@ pub fn incremental_enabled(cache: CacheRead<'_>) -> bool {
     cache.0.is_some_and(|session| session.configuration.incremental && cache.is_enabled())
 }
 /// Attach cached gc-precompute data to a pending input record.
-/// Returns false for inputs that are intentionally not cacheable.
+/// Returns whether this input has a record whose miss counts for refresh.
 pub fn set_record_gcpre<'link>(
     cache: CacheRecorder<'link>,
     record: Option<CacheRecordId>,
@@ -816,7 +817,14 @@ pub fn set_record_gcpre<'link>(
     let Some((session, record)) = cache.0.zip(record) else {
         return false;
     };
-    session.with_record_mut(record, |record| record.gcpre = Some(parts)).is_some()
+    session
+        .update(|pending| {
+            if let Some(entry) = pending.scan_mut(record)? {
+                entry.gcpre = Some(parts);
+            }
+            Ok(())
+        })
+        .is_some()
 }
 /// Attach one pass's merge scans while taking each pending-record lock once.
 /// Returns whether at least one cacheable record missed.
@@ -828,63 +836,49 @@ pub fn append_record_merge_scans<'link>(
         return false;
     };
     let entries: Vec<_> = entries.collect();
-    let Some((any_miss, failed)) = session.with_pending(|pending| {
-        let mut any_miss = false;
-        for (record, section, hit) in entries {
-            let Some(record) = record else {
-                continue;
-            };
-            let entry = match pending.record_mut(record) {
-                Ok(entry) => entry,
-                Err(error) => return (any_miss, Some(error)),
-            };
-            any_miss |= !hit;
-            entry.mergescan.push(section);
-        }
-        (any_miss, None)
-    }) else {
-        return false;
-    };
-    if let Some(error) = failed {
-        session.record_invariant(error);
-    }
-    any_miss
+    session
+        .update(|pending| {
+            let mut any_miss = false;
+            for (record, section, hit) in entries {
+                let Some(record) = record else {
+                    continue;
+                };
+                any_miss |= !hit;
+                if let Some(entry) = pending.scan_mut(record)? {
+                    entry.mergescan.push(section);
+                }
+            }
+            Ok(any_miss)
+        })
+        .unwrap_or(false)
 }
-/// Add a parsed input to the set written by the teardown child.
-pub fn push_record<'link>(cache: CacheRecorder<'link>, record: Record<'link>) -> Option<CacheRecordId> {
-    if !cache.is_enabled() {
-        return None;
-    }
-    let session = cache.0?;
-    let id = session.with_pending(|pending| {
-        let id = CacheRecordId::from_index(pending.entries.len())?;
-        pending.entries.push(record);
-        Some(id)
-    })?;
+fn register<'link, T>(
+    cache: CacheRecorder<'link>,
+    push: impl FnOnce(&mut PendingRecords<'link>) -> Option<T> + Send,
+) -> Option<T> {
+    let session = cache.0.filter(|_| cache.is_enabled())?;
+    let id = session.with_pending(push)?;
     if id.is_none() {
         session.status.null_allowed.store(false, Ordering::Relaxed);
         session.status.stale.store(true, Ordering::Relaxed);
     }
     id
 }
-/// [`push_record`] for many inputs under one lock: the index of the first,
-/// which the rest follow in order.
+/// Add a parsed input to the set written by the teardown child.
+pub fn push_record<'link>(cache: CacheRecorder<'link>, record: Record<'link>) -> Option<CacheRecordId> {
+    register(cache, |pending| {
+        let id = CacheRecordId::from_index(pending.entries.len())?;
+        pending.entries.push(record);
+        Some(id)
+    })
+}
+/// [`push_record`] for a batch of parsed inputs, returning the first index.
 pub fn push_records<'link>(cache: CacheRecorder<'link>, records: Vec<Record<'link>>) -> Option<usize> {
-    if !cache.is_enabled() {
-        return None;
-    }
-    let session = cache.0?;
-    let first = session.with_pending(|pending| {
-        let first = pending.entries.len();
-        CacheRecordId::from_index(first + records.len())?;
-        pending.entries.extend(records);
-        Some(first)
-    })?;
-    if first.is_none() {
-        session.status.null_allowed.store(false, Ordering::Relaxed);
-        session.status.stale.store(true, Ordering::Relaxed);
-    }
-    first
+    register(cache, |pending| pending.extend(records))
+}
+/// Register members without a parse key under one lock, returning the first index.
+pub fn push_members<'link>(cache: CacheRecorder<'link>, records: Vec<Record<'link>>) -> Option<usize> {
+    register(cache, |pending| pending.push_members(records))
 }
 /// Check failures published by parallel recording workers after they join.
 pub fn validate_recording(cache: CacheCommit<'_>) -> Result<(), CacheInvariantError> {
@@ -933,7 +927,7 @@ pub fn finish_recording<'link>(
     if let Some(error) = session.invariant_error() {
         return Err(error);
     }
-    let records = session.recording.pending_records.with(|pending| std::mem::take(&mut pending.entries));
+    let records = session.recording.pending_records.with(std::mem::take).entries;
     let notes = session.recording.notes.with(std::mem::take);
     let misses = session.recording.misses.with(std::mem::take);
     let output = session.recording.output.snapshot();

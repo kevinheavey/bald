@@ -78,7 +78,7 @@ fn binary_payloads_do_not_select_a_backend_or_require_unmapped_paths() {
         input.kind = InputKind::File("missing-but-remapped".into());
     }
     assert!(matches!(detect(&inputs, &[]), Detection::Unknown { path: None }));
-    let headers = read_headers(None, &inputs[SERIAL_HEADERS..], &[], None);
+    let headers = read_headers(None, &inputs[SERIAL_HEADERS..], &[], None, false);
     assert_eq!(headers.len(), inputs.len() - SERIAL_HEADERS);
     assert!(headers.iter().all(Option::is_none));
     let native = dir.path().join("native.o");

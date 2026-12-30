@@ -56,7 +56,7 @@ pub struct SymbolIndex {
     pub common: bool,
     /// Whether a symbol of another class than EXTERNAL and WEAK_EXTERNAL is undefined.
     pub undefined_locals: bool,
-    /// The indices of the symbols that `@feat.00` can be the name of: with it
+    /// The indices of the absolute symbols that can have the name `@feat.00`: with it
     /// in the record, or with a name of its length in the string table.
     pub features: Box<[u32]>,
 }
@@ -91,8 +91,8 @@ impl Indexer {
             // An auxiliary record's place holds a symbol of class zero.
             self.undefined_locals |= symbol.section_number == IMAGE_SYM_UNDEFINED && symbol.storage_class != 0;
         }
-        if symbol.name_raw == *b"@feat.00"
-            || symbol.section_number == bald_coff_types::IMAGE_SYM_ABSOLUTE && symbol.long_name_offset().is_some()
+        if symbol.section_number == bald_coff_types::IMAGE_SYM_ABSOLUTE
+            && (symbol.name_raw == *b"@feat.00" || symbol.long_name_offset().is_some())
         {
             self.features.push(at);
         }
@@ -222,7 +222,8 @@ mod tests {
         let named = |name_raw, section| Symbol { name_raw, ..symbol(IMAGE_SYM_CLASS_STATIC, section, 1) };
         let long = [0, 0, 0, 0, 9, 0, 0, 0];
         let features =
-            SymbolIndex::of([named(*b"@feat.00", -1), named(*b"@comp.id", -1), named(long, -1), named(long, 1)]);
+            SymbolIndex::of([named(*b"@feat.00", -1), named(*b"@feat.00", 1), named(long, -1), named(long, 1)]);
+        assert_eq!(SymbolIndex::of([named(*b"@comp.id", -1)]), SymbolIndex::default());
         assert_eq!(features, SymbolIndex { features: [0, 2].into(), ..Default::default() });
         assert!(SymbolIndex::of([symbol(IMAGE_SYM_CLASS_STATIC, 0, 0)]).undefined_locals);
     }

@@ -112,10 +112,11 @@ def Starts (rules : bald_layout_builtin_step.plain.Rules) (T : Step.Section → 
     x = s'.addr ∧ LoadPlace.Guarded rules (T s) ∧ ∀ (j : Nat) (t : Step.Section), j < k → ss[j]? = some t → loaded t → ¬LoadBody.shielded rules T t
 
 /-- What RELRO protects lies in one LOAD: from the first section that it protects, at least in part, to a later one with memory, all sections have
-the same permissions, and no zero-filled one comes before another. -/
+the same permissions, and none with bytes in the file comes behind zero-filled memory. -/
 def Sealed (rules : bald_layout_builtin_step.plain.Rules) (T : Step.Section → bald_layout_builtin_step.plain.Traits) (ss : List Step.Section) : Prop :=
   ∀ (i j : Nat) s t, i < j → ss[i]? = some s → ss[j]? = some t → loaded t → LoadPlace.Guarded rules (T s) → LoadBody.shielded rules T t →
-    ∀ k, i ≤ k → k ≤ j → ∃ x, ss[k]? = some x ∧ BaldStage.access x.flags.val = BaldStage.access s.flags.val ∧ SectionLoads.zeroTail (grouped x) = false
+    ∀ k, i ≤ k → k ≤ j → ∃ x, ss[k]? = some x ∧ BaldStage.access x.flags.val = BaldStage.access s.flags.val ∧
+      (SectionLoads.zeroTail (grouped x) = true → ∀ y, k < j → ss[k+1]? = some y → SectionLoads.zeroTail (grouped y) = true)
 
 /-- The RELRO range from `x` to `stop` lies in one of the LOADs. It starts with a section there. -/
 def Lodged (rules : bald_layout_builtin_step.plain.Rules) (T : Step.Section → bald_layout_builtin_step.plain.Traits) (ss ss' : List Step.Section)
@@ -651,15 +652,20 @@ theorem layout {F : Type} (inst : core.ops.function.Fn F Step.Section bald_layou
       have wi : g₀.first.val ≤ i ∧ i < g₀.last.val + 1 := wi
       have wj : h₀.first.val ≤ j ∧ j < h₀.last.val + 1 := wj
       have run_ := sealed i j s t (by omega) f f' l guard mark
-      obtain ⟨e,me,a',b'⟩ := loads.run (p := SectionLoads.perm (grouped s)) (show i ≤ j by omega)
+      obtain ⟨e,me,a',b'⟩ := loads.joined (p := SectionLoads.perm (grouped s)) (show i ≤ j by omega)
         (by have := (List.getElem?_eq_some_iff.mp f').1; simpa using this) fun k a' b' => by
-          obtain ⟨x,q,same,tail⟩ := run_ k a' b'
-          refine ⟨grouped x,by simp [q],?_,?_,tail⟩
+          obtain ⟨x,q,same,-⟩ := run_ k a' b'
+          refine ⟨grouped x,by simp [q],?_,?_⟩
           · by_cases z : k = j
             · subst z; obtain rfl := Option.some.inj (q.symm.trans f'); exact l
             · exact u.front k j x t (by omega) q f' l
           · apply UScalar.eq_of_val_eq
             rw [perm_access,perm_access]; exact same
+        (fun k x y a' b' p q z => by
+          obtain ⟨x',p',-,tail⟩ := run_ k a' (by omega)
+          obtain ⟨y',q',rfl⟩ : ∃ y', ss[k+1]? = some y' ∧ grouped y' = y := by simpa using q
+          obtain rfl : grouped x' = x := by simpa [p'] using p
+          exact tail z y' b' q')
       obtain ⟨p,ae⟩ := List.mem_iff_getElem?.mp me
       rcases Nat.lt_trichotomy p m with w'|w'|w'
       · have := later w' ae gv; omega

@@ -395,7 +395,7 @@ def InputSymbol.notes (m : Machine) (file : ObjectFile) (dropped : HashSet Nat) 
 is dropped. -/
 def Choosing.overruled (c : Choosing) (f i : Nat) : Bool :=
   let s := c.files[f]!.symbols[i]!
-  c.multiple && !c.strictest && s.binding == 1 && (s.location matches .inside _ | .absolute) &&
+  c.multiple && !c.strictest && s.binding != 2 && (s.location matches .inside _ | .absolute) &&
     !c.files[f]!.loses c.dropped[f]! s &&
     match c.owner ((definedNames s.name).headD s.name) with
     | (.regular g j,false) => g != f || j != i

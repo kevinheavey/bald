@@ -13,7 +13,7 @@ set_option linter.unusedSimpArgs false
 
 inductive Frames | mk
 
-instance : Foreign Frames := { SharedTypes.units Frames with
+local instance : Foreign Frames := { SharedTypes.units Frames with
   type0 := Unit
   type1 := Unit
   type2 := Unit
@@ -31,7 +31,7 @@ def frame : Slice Std.U8 := few [0x14#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,1#u8
 def changed : alloc.vec.Vec Std.U64 := .from [32#u64] (by simp; scalar_tac)
 
 /-- The code goes into the output, and place 1 is for `.eh_frame`. No section is dropped. -/
-instance : Calls Frames := by
+local instance : Calls Frames := by
   constructor
   foreign_fn bald_eh_frame_rewrite.fields => fun _ _ _ => ok (.Ok changed)
   foreign_fn bald_layout_placement.ScanTargets.indices => fun _ => ok ⟨0#usize,3#usize⟩

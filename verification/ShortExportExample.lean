@@ -78,17 +78,7 @@ theorem sources_ : ∀ t ∈ Short.Agree.sources shortObjects case (Short.droppe
 theorem laid_ : Short.LaidCase (Short.objects shortInputs) case := by
   rw [shortObjects_is]
   exact ⟨ok_sections,ok_listed,ok_apart,by decide_cbv,sources_,addresses_⟩
-/-- The definition with tests, which evaluate. -/
-theorem own_tests (x : Short.Inputs) (n : Short.Name) : Short.ownDefinition x n =
-    let raw := x.filter (!·.shared)
-    let y := Short.objects x
-    let all := (List.range raw.size).flatMap fun o => (List.range raw[o]!.symbols.size).filterMap fun i =>
-      let s := y[o]!.symbols[i]!
-      if s.name == n && Short.strength y o s != 0 then some (Short.strength y o s,s.kind,raw[o]!.symbols[i]!.name) else none
-    (all.find? (·.1 == Short.strongest y n)).map (·.2) := by
-  unfold Short.ownDefinition
-  simp only [Bool.and_eq_true,beq_iff_eq,bne_iff_ne]
-attribute [local cbv_eval] own_tests
+attribute [local cbv_eval] SystemImport.own_tests
 theorem wanted_ : Short.Agree.exported (Short.Agree.exporting shortInputs shortRequest case) case (Short.storageOf case.link (Short.objects shortInputs).size) = true := by decide_cbv
 theorem honest_ : Short.Agree.honest (Short.Agree.exporting shortInputs shortRequest case) case (Short.storageOf case.link (Short.objects shortInputs).size) = true := by decide_cbv
 

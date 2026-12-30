@@ -157,6 +157,28 @@ def StringEnd : Option (Option Nat) := value do
   let t ← StringTable.new 0#usize (Array.make 6#usize [6#u8,0#u8,0#u8,0#u8,97#u8,0#u8]).to_slice
   ok (t.last_nul.map (·.val))
 
+/-- Three symbols `@feat.00`, of which the last is not absolute. -/
+def featureBytes : List Std.U8 :=
+  let part := letters ".text" 8 ++ little 28 0 ++ little 4 0x60500020
+  let feature (n sect : Nat) := symbol (letters "@feat.00" 8) n sect 0 3 0
+  little 2 0x8664 ++ little 2 1 ++ little 4 0 ++ little 4 60 ++ little 4 3 ++ little 4 0 ++ part ++ feature 0x4800 0xffff ++ feature 0x11 0xffff ++ feature 0x800 1 ++ little 4 4
+
+/-- What `@feat.00` says of the object. -/
+def features : Option Nat := value do
+  let o ← parsed (if h : featureBytes.length ≤ Std.Usize.max then .from featureBytes h else .from [] (by simp))
+  let v ← CoffObject.features o
+  ok v.val
+
+/-- The length of its first name. -/
+def SymbolName : Option Nat := value do
+  let o ← parsed (if h : featureBytes.length ≤ Std.Usize.max then .from featureBytes h else .from [] (by simp))
+  let t ← o.symbols.at 0#usize
+  let v ← CoffObject.symbol_name o t
+  ok v.val.length
+
+def FeatureLast := features
+def FeatureAbsolute := features
+
 /-! ### COMDAT sections and a weak symbol -/
 
 /-- Two COMDAT sections, of which the second follows the first, whose leader comes right after its definition. Then a weak symbol. -/
@@ -170,12 +192,24 @@ def groupBytes : List Std.U8 :=
 def group : Slice Std.U8 := if h : groupBytes.length ≤ Std.Usize.max then .from groupBytes h else .from [] (by simp)
 
 /-- Section, checksum or parent, next symbol, selection and leader (1 for an external one) of each definition. -/
+def shownDefinitions (defs : Slice comdats.ComdatDefinition) : List (List Nat) := defs.val.map fun d =>
+  [d.«section».val,(core.num.U32.from_le_bytes d.detail).val,d.next.val,d.selection.val,match d.leader with | .External => 1 | .Local => 2 | .Elsewhere => 3]
+
+/-- The definitions that parsing notes. -/
 def definitions : Option (List (List Nat)) := value do
   let o ← parsed group
   match o.symbols.comdats with
-  | some defs => ok (defs.val.map fun d => [d.«section».val,(core.num.U32.from_le_bytes d.detail).val,d.next.val,d.selection.val,
-      match d.leader with | .External => 1 | .Local => 2 | .Elsewhere => 3])
+  | some defs => ok (shownDefinitions defs)
   | none => fail .panic
+
+/-- The ones that Bald finds later. -/
+def later : Option (List (List Nat)) := value do
+  let o ← parsed group
+  let defs ← CoffObject.comdat_definitions o
+  ok (shownDefinitions defs)
+
+def ComdatAgain := later
+def ComdatPlace := later
 
 /-- The index of the symbol that a weak one falls back to, and how to look for its name. -/
 def weak : Option (Option (Nat × Nat)) := value do

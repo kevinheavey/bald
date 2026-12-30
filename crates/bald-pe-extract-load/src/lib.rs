@@ -153,7 +153,7 @@ pub fn prepare<'a>(
             bitcode_slots.push(i);
         } else {
             let error = anyhow::anyhow!("{} is neither a supported COFF object nor an archive", paths[i].display());
-            return Err(if coff_archive::is_msvc_gl(d) { error.context(coff::MsvcGl) } else { error });
+            return Err(if coff_archive::is_msvc_gl(d) { error.context(coff_archive::MsvcGl) } else { error });
         }
     }
     // Collected in parallel: Debug Clang's archives index two million names.

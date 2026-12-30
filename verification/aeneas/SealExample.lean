@@ -36,6 +36,10 @@ theorem stamps_apart {out} (run : stamped = ok out) : [15,20,60,103,108].map (fu
   rw [List.map_congr_left all]
   decide +kernel
 
+#guard match (write_dependent_load_flags finished (some 1#usize) ⟨⟨0x201#u16,by decide⟩⟩ false).match with
+  | .ok _ => true
+  | _ => false
+
 /-- The load configuration is at byte 1 here, so its flags are at 79. -/
 theorem flags_apart {w out} (run : write_dependent_load_flags finished (some 1#usize) ⟨⟨0x201#u16,by decide⟩⟩ false = ok (w,out)) :
     [60,78,81].map (fun i => (bytes out.val).data[i]?) = [some 8,some 0,some 0] := by

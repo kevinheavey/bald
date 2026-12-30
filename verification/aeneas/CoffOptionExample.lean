@@ -36,8 +36,8 @@ theorem second : ∃ xs ys, xs.length = 1 ∧ ys.length = 2 ∧ (∃ raw : Slice
     have three : (object.notes.directives.val.map (·.directive)).length = 3 := by rw [List.length_map]; decide +kernel
     have first : xs.length = 1 := by simpa [start] using last.symm
     have : ys.length = 2 := by rw [all] at three; simp [first] at three; omega
-    exact ⟨xs,ys,first,this,⟨a,(CoffOptions.text_inj ((show CoffNames.text firstText = " /export:f " by decide +kernel).trans ta)).symm,ia⟩,
-      ⟨b,(CoffOptions.text_inj ((show CoffNames.text secondText = " /include:\"g\" -x " by decide +kernel).trans tb)).symm,ib⟩,by simpa using all,by rw [start,first]⟩
+    exact ⟨xs,ys,first,this,⟨a,(CoffTitles.text_inj ((show CoffNames.text firstText = " /export:f " by decide +kernel).trans ta)).symm,ia⟩,
+      ⟨b,(CoffTitles.text_inj ((show CoffNames.text secondText = " /include:\"g\" -x " by decide +kernel).trans tb)).symm,ib⟩,by simpa using all,by rw [start,first]⟩
 
 #print axioms second
 end CoffOptionExample

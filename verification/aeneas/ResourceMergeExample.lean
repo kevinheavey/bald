@@ -53,6 +53,10 @@ theorem both {l : Link} {out : alloc.vec.Vec Std.U8} {relocations : alloc.vec.Ve
   | [x], mf, mg => simp only [List.mem_singleton] at mf mg; exact absurd (mf.trans mg.symm) ne
   | _ :: _ :: _, _, _ => simp
 
+#guard match (object.wrap (.from [7#u8,8#u8] (by simp; scalar_tac)) (.from [1#usize] (by simp; scalar_tac)) 34404#u16 5#u32).match with
+  | .ok (some _) => true
+  | _ => false
+
 /-- The object of `ResourceCases.wrapped`: two bytes with a relocation at the second. The Lean linker reads it as that. -/
 theorem read_back {out : alloc.vec.Vec Std.U8} (run : object.wrap (.from [7#u8,8#u8] (by simp; scalar_tac)) (.from [1#usize] (by simp; scalar_tac)) 34404#u16 5#u32 = ok (some out)) :
     ∃ o, PeLink.readObject "resources" ⟨(PeBytes.raw out.val).toArray⟩ = Except.ok o ∧ o.sections.size = 1 :=

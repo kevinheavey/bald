@@ -282,5 +282,23 @@ theorem standalone_exact {F : Type} (inst : core.ops.function.Fn F (Std.Usize ×
       rw [same_,← av] at this
       simpa using (is p).mpr this
 
+/-- A closure that says the same name for each section. -/
+def spells (s : Slice Std.U8) : core.ops.function.Fn Unit (Std.Usize × bald_elf_abi.Shdr) (Slice Std.U8) :=
+  ⟨⟨⟨fun _ _ => ok s⟩,fun f _ => ok (s,f)⟩,fun _ _ => ok s⟩
+
+/-- A function `f` in `.text`, in an object with nothing else. -/
+theorem lone_function : symbol_features.standalone_function (spells (.from [46#u8,116#u8,101#u8,120#u8,116#u8] (by simp; scalar_tac)))
+    ⟨1#u32,18#u8,0#u8,1#u16,0#u64,1#u64⟩ (.from [102#u8] (by simp; scalar_tac))
+    (.from [⟨0#u32,0#u32,0#u64,0#u64,0#u64,0#u64,0#u32,0#u32,0#u64,0#u64⟩,⟨1#u32,1#u32,6#u64,0#u64,64#u64,1#u64,0#u32,0#u32,1#u64,0#u64⟩] (by simp; scalar_tac)) () = ok true := by
+  obtain ⟨b,run,is⟩ := standalone_exact (spells (.from [46#u8,116#u8,101#u8,120#u8,116#u8] (by simp; scalar_tac))) ()
+    (fun _ _ => .from [46#u8,116#u8,101#u8,120#u8,116#u8] (by simp; scalar_tac)) (fun _ _ => rfl)
+    ⟨1#u32,18#u8,0#u8,1#u16,0#u64,1#u64⟩ (.from [102#u8] (by simp; scalar_tac))
+    (.from [⟨0#u32,0#u32,0#u64,0#u64,0#u64,0#u64,0#u32,0#u32,0#u64,0#u64⟩,⟨1#u32,1#u32,6#u64,0#u64,64#u64,1#u64,0#u32,0#u32,1#u64,0#u64⟩] (by simp; scalar_tac))
+  rw [run,is.mpr ?_]
+  refine ⟨by simp,by simp,rfl,rfl,by decide,by decide,⟨by simp,by simp,by simp⟩,fun i h => ?_⟩
+  simp only [Slice.from_val,List.length_cons,List.length_nil] at h
+  have : i = 0 ∨ i = 1 := by omega
+  rcases this with rfl | rfl <;> simp [Harmless,bytes,text]
+
 #print axioms standalone_exact
 end bald_input_facts

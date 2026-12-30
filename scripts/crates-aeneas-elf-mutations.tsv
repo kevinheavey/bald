@@ -422,6 +422,7 @@ NeededVersions	layout-dyn-strings	src/needs.rs	self.first as usize + self.list.l
 NodeNumbers	layout-dyn-strings	src/own.rs	self.records.len() + 1;	self.records.len();	some ([1,1,2],[1,2])	some ([0,1,1],[0,1])	OwnVersions	nodes_numbered
 ExplicitNumbers	layout-dyn-strings	src/own.rs	Some(VER_NDX_GLOBAL | VERSYM_HIDDEN)	Some(VER_NDX_GLOBAL)	some [some 32769,none,some 32770,some 2]	some [some 1,none,some 32770,some 2]	OwnVersions	explicit_right
 ProvidedNumbers	layout-dyn-strings	src/symbols.rs	if !self.lld && (	if self.lld && (	some [[0,2],[]]	some [[0,2],[0,2]]	ProvidedVersions	offered
+UndefinedNumbers	layout-dyn-strings	src/symbols.rs	VER_NDX_LOCAL } else { VER_NDX_GLOBAL }	VER_NDX_LOCAL } else { self.definitions.version(self.nodes, global) }	some [0,1,2]	some [0,2,2]	ProvidedVersions	version_right
 RecordFlags	layout-dyn-strings	src/own.rs	self.push(dynstr, name.as_ref(), 0)?	self.push(dynstr, name.as_ref(), 1)?	some [1,0]	some [1,1]	OwnVersions	define
 WeakNodes	layout-dyn-strings	src/versions.rs	flags |= 2;	flags |= 1;	some [1,2]	some [1,1]	MarkedVersions	marked
 AssertForm	script-dot-offset	src/lib.rs	matches!(**zero, Expr::Num(0))	matches!(**zero, Expr::Num(_))	some (true,false)	some (true,true)	SectionAssert	recognized
@@ -625,6 +626,9 @@ GotDistance	output-apply-x86-64-section	output-apply-x86-64:src/got.rs	sap(s, a,
 ThreadBias	output-apply-x86-64-section	output-apply-x86-64:src/tls.rs	if lld { addend.wrapping_add(4) } else { 0 }	if !lld { addend.wrapping_add(4) } else { 0 }	some 0	some 1	ThreadWritten	distance
 SectionCall	output-apply-x86-64-section	output-apply-util:src/lib.rs	R_X86_64_TLSDESC_CALL | R_X86_64_16 | R_X86_64_PC16 => 2	R_X86_64_16 | R_X86_64_PC16 => 2, R_X86_64_TLSDESC_CALL => 4	some 2	some 4	SectionThreads	call_kind
 SectionCallee	output-apply-x86-64-section	src/row.rs	Operands { symbol: self.weak_call(rtype, symbol), addend }	Operands { symbol: self.weak_call(rtype, symbol), addend: 0 }	some (4144, -4)	some (4144, 0)	ApplyGoes	Imported.taken
+LibraryCall	output-apply-x86-64-section	output-apply-x86-64:src/tls.rs	|| shared_initial_exec(input) {	|| !shared_initial_exec(input) {	some [255, 16]	some [102, 144]	ApplyTlsWritten	descriptor_call_kept
+LibraryBranch	output-apply-x86-64-section	output-apply-x86-64:src/basic.rs	|| input.rtype != bald_elf_types::R_X86_64_PC32	|| input.rtype == bald_elf_types::R_X86_64_PC32	some false	none	LibraryKinds	Sent.handled
+LibraryBlock	output-apply-x86-64-section	output-apply-x86-64:src/tls.rs	&& counts_from_thread_pointer(input)	|| counts_from_thread_pointer(input)	some 1	none	SharedExample	shared_right
 ApplySlot	output-apply-x86-64-section	output-apply-x86-64:src/tls.rs	(0x03, 0x05)	(0x03, 0x80)	some [100, 72, 139, 4, 37, 0, 0, 0, 0, 72, 3, 5]	some [100, 72, 139, 4, 37, 0, 0, 0, 0, 72, 3, 128]	ApplyTls	gd_small
 ApplyLarge	output-apply-x86-64-section	output-apply-x86-64:src/tls.rs	dst[off + 13..off + 19]	dst[off + 12..off + 18]	some [204, 204, 204, 204, 102, 15, 31, 68, 0, 0, 204]	some [204, 204, 204, 102, 15, 31, 68, 0, 0, 204, 204]	ApplyTls	gd_large
 ApplyFits	output-apply-x86-64-section	src/row.rs	    end <= dst.len()	    end < dst.len()	some [true, false]	some [false, false]	ApplyRow	store_written
@@ -1140,6 +1144,8 @@ GotRecordPacked	output-dyn-records	src/got.rs	if packed {	if !packed {	some 0	so
 GotRecordImport	output-dyn-records	src/got.rs	self.imports.contains(&global) ||	self.imports.contains(&global) &&	some 0	some 4096	GotRecords	recorded
 GotRecordFixed	output-dyn-records	src/got.rs	bald_reloc_scan::GF_BASE_REL == 0	bald_reloc_scan::GF_BASE_REL != 0	some 0	some 4096	GotRecords	recorded
 GotRecordAddend	output-dyn-records	src/got.rs	value.wrapping_add(addend as u64)	value.wrapping_sub(addend as u64)	some 4104	some 4088	GotRecords	recorded
+GotRelativeEach	output-dyn-records	src/got.rs	let r_offset = layout.got_addr + got_offset;	if got_offset == 0 { continue; } let r_offset = layout.got_addr + got_offset;	some [(0, 16), (7, 48), (0, 96)]	some [(0, 16), (7, 24), (0, 120)]	GotRelative	written
+GotRelativePacked	output-dyn-records	src/got.rs	packed: dynamic.relr_dyn_sec.is_some(),	packed: dynamic.relr_dyn_sec.is_none(),	some [(0, 160)]	some [(0, 16), (7, 48), (0, 96)]	GotRelative	written
 TlsRecordOwn	output-dyn-records	src/tls.rs	(place as i64).wrapping_add(addend)	(place as i64).wrapping_sub(addend).wrapping_neg()	some [[0, 18, 16]]	some [[0, 18, -16]]	TlsRecords	offset
 TlsRecordPair	output-dyn-records	src/tls.rs	[self.record(symbol, number, 0), self.record(symbol, place, 0)]	[self.record(symbol, place, 0), self.record(symbol, number, 0)]	some [[5, 16, 0], [5, 17, 0]]	some [[5, 17, 0], [5, 16, 0]]	TlsRecords	pair
 TlsRecordRound	output-dyn-records	src/tls.rs	if self.plt && !matches!	if !self.plt && !matches!	some []	some [[5, 16, 0], [5, 17, 0]]	TlsRecords	nothing
@@ -1199,3 +1205,10 @@ StaticIfuncAddend	layout-dyn-got	src/static_ifunc.rs	relocation.r_addend == 0	re
 StaticIfuncType	layout-dyn-got	src/static_ifunc.rs	relocation.rtype() == bald_elf_types::R_X86_64_64	relocation.rtype() != bald_elf_types::R_X86_64_64	some 2	some 1	StaticIfunc	counted
 LoaderIfuncAll	output-dyn-relocs	src/lib.rs	layout.put(out, offset, igot.record(index, r_irelative(layout.arch), resolver))?;	if index > 0 { layout.put(out, offset, igot.record(index, r_irelative(layout.arch), resolver))?; }	some [(0, 40), (7, 48), (0, 72)]	some [(0, 40), (7, 24), (0, 96)]	LoaderIfunc	written_dyn
 LoaderIfuncOwn	output-dyn-relocs	src/lib.rs	layout.ifunc_sections.filter(|sections| sections.in_rela_dyn)	layout.ifunc_sections	some [(0, 160)]	some [(0, 40), (7, 48), (0, 72)]	LoaderIfunc	kept_dyn
+LoaderImportsWord	output-dyn-relocs	src/lib.rs	Some(&slot) => emit(global_index, slot, 0)?,	Some(&slot) => if slot > 0 { emit(global_index, slot, 0)? },	some [(0, 16), (7, 96), (0, 48)]	some [(0, 16), (7, 72), (0, 72)]	LoaderImports	by_name
+LoaderImportsTwice	output-dyn-relocs	src/lib.rs	.filter(|record| !record.duplicate)	.filter(|record| !record.duplicate | true)	some [(0, 16), (7, 96), (0, 48)]	some [(0, 16), (7, 120), (0, 24)]	LoaderImports	by_name
+LoaderImportsAlias	output-dyn-relocs	src/lib.rs	.filter(|alias| alias.copy_record)	.filter(|alias| alias.copy_record | true)	some [(0, 16), (7, 96), (0, 48)]	some [(0, 16), (7, 120), (0, 24)]	LoaderImports	by_name
+LoaderImportsKind	output-dyn-relocs	src/lib.rs	(symbol << 32) | r_copy(layout.arch) as u64	(symbol << 32) | r_glob_dat(layout.arch) as u64	some 5	some 6	LoaderImports	by_name
+LoaderPackedPad	output-dyn-relocs	src/lib.rs	if index < self.count { word(index) } else { 1 }	if index < self.count { word(index) } else { 2 }	some [(0, 17), (64, 1), (0, 6), (3, 1), (0, 7), (1, 1), (0, 127)]	some [(0, 17), (64, 1), (0, 6), (3, 1), (0, 7), (2, 1), (0, 127)]	LoaderPacked	packed
+LoaderPackedNext	output-dyn-relocs	src/lib.rs	let start = self.offset + index * self.size;	let start = self.offset + (index / 2) * self.size;	some [(0, 17), (64, 1), (0, 6), (3, 1), (0, 135)]	some [(0, 16), (3, 1), (0, 143)]	LoaderPacked	packed
+LoaderPackedRoom	output-dyn-relocs	src/lib.rs	count > slots	count >= slots	some [(0, 17), (64, 1), (0, 6), (3, 1), (0, 135)]	none	LoaderPacked	packed

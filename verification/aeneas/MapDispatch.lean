@@ -71,6 +71,19 @@ theorem requested (view : core.convert.AsRef Map (Slice Part)) (render : core.op
       simp [core.option.Option.is_none,rendered,seen,written p rfl,core.result.Result.Insts.CoreOpsTry.branch]
       rfl
 
+/-- A renderer that gives one part, files that can't be written, and a terminal that can. -/
+def view : core.convert.AsRef (Slice Unit) (Slice Unit) := ⟨ok⟩
+def render : core.ops.function.FnOnce Unit Bool (Slice Unit) := ⟨fun _ _ => ok (.from [()] (by simp; scalar_tac))⟩
+def full : core.ops.function.FnOnce Unit (std.path.Path × Slice Unit) (core.result.Result Unit Bool) := ⟨fun _ _ => ok (.Err true)⟩
+def works : core.ops.function.FnOnce Unit (std.path.Path × Slice Unit) (core.result.Result Unit Bool) := ⟨fun _ _ => ok (.Ok ())⟩
+def shown : core.ops.function.FnOnce Unit (Slice Unit) (core.result.Result Unit Bool) := ⟨fun _ _ => ok (.Ok ())⟩
+
+theorem full_disk (path : std.path.Path) (table : Slice Unit) : output.dispatch_parts view render full shown (some path,true) false table () () () = ok (.Err true) :=
+  unwritten view render full shown path true false table () () () _ _ true rfl rfl rfl
+
+theorem map_written (path : std.path.Path) (table : Slice Unit) : output.dispatch_parts view render works shown (some path,true) false table () () () = ok (.Ok ()) :=
+  requested view render works shown (some path) true false table () () () _ _ (.inl rfl) rfl rfl fun _ _ => rfl
+
 #print axioms unrequested
 #print axioms unwritten
 #print axioms requested

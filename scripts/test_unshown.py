@@ -35,6 +35,14 @@ theorem taken : ∃ n, n < 10 := by obtain ⟨x,h⟩ := some_tiny; exact ⟨_,sm
 theorem shown : 3 < 10 ∧ True := by have h : Tiny 3 := tiny; exact ⟨small _ h,trivial⟩
 theorem bare : ∃ f : Nat → Nat, ∀ x, Tiny x → f x < 10 := ⟨id,small⟩
 theorem through : 3 < 11 := uses _ tiny
+inductive Aeneas.Std.Result (α : Type) where
+  | ok (v : α) | fail
+inductive bald_par.Par where
+  | alone
+open Aeneas.Std.Result
+def half (_ : bald_par.Par) (n : Nat) : Aeneas.Std.Result Nat := if n % 2 = 0 then ok (n / 2) else fail
+theorem fixed (par : bald_par.Par) (m : Nat) (_ : half par 4 = ok m) : 1 = 1 := rfl
+theorem general (par : bald_par.Par) (n m : Nat) (_ : half par n = ok m) : 1 = 1 := rfl
 """
 
 
@@ -78,9 +86,11 @@ class Unshown(unittest.TestCase):
                                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
                 self.assertEqual((done.returncode, done.stdout), (0, ""))
             rows = {row[0]: row for row in (line.split("\t") for line in (folder / "small.tsv").read_text().splitlines())}
-        self.assertEqual({name: (rows[name][2], rows[name][4]) for name in ("small", "packed", "many", "wide", "direct", "assumed", "taken")}, {
+        self.assertEqual({name: (rows[name][2], rows[name][4]) for name in ("small", "packed", "many", "wide", "direct", "assumed", "taken",
+                                                                             "fixed", "general")}, {
             "small": ("open", "own:Tiny"), "packed": ("open", "data:Input.Known"), "many": ("open", "quantifier shared"), "wide": ("closed", ""),
-            "direct": ("closed", ""), "assumed": ("inner", ""), "taken": ("closed", "")})
+            "direct": ("closed", ""), "assumed": ("inner", ""), "taken": ("closed", ""),
+            "fixed": ("open", "run"), "general": ("open", "")})
         self.assertEqual({name for name, row in rows.items() if "Small:small" in row[6].split()}, {"uses", "direct", "handed", "taken", "shown"})
         self.assertIn("Small:uses", rows["through"][6].split())
 

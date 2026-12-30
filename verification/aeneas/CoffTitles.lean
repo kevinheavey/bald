@@ -17,6 +17,31 @@ theorem same_text (l : List Std.U8) : Same l (text l).toList := by
   rw [CoreLink.letters_exact (by simp only [List.mem_map]; rintro _ ⟨c,_,rfl⟩; exact c.toNat_lt)]
   simp [bytes,LinkBytes.raw]
 
+private theorem all_same : ∀ {x y : List Std.U8}, x.length = y.length → List.allM (fun (p : Std.U8 × Std.U8) => core.cmp.PartialEqU8.eq p.1 p.2) (x.zip y) = ok (decide (x = y))
+  | [], [], _ => by simp; rfl
+  | a :: x, b :: y, h => by
+    have rest := all_same (x := x) (y := y) (by simpa using h)
+    have one : core.cmp.PartialEqU8.eq a b = ok (decide (a = b)) := rfl
+    simp only [List.zip_cons_cons,List.allM,bind_tc_ok]
+    by_cases e : a = b
+    · simp [e,rest]
+    · simp [e]; rfl
+  | [], _ :: _, h => by simp at h
+  | _ :: _, [], h => by simp at h
+
+/-- Bald's comparison of a slice with an array. -/
+theorem equals (s : Slice Std.U8) {N : Std.Usize} (a : Array Std.U8 N) : core.array.equality.SliceArray.eq core.cmp.PartialEqU8 s a = ok (decide (s.val = a.val)) := by
+  unfold core.array.equality.SliceArray.eq
+  split
+  · next h => exact all_same h
+  · next h => rw [decide_eq_false]; exact fun k => h (by rw [k])
+
+/-- Text says which bytes it was. -/
+theorem text_inj {a b : List Std.U8} (h : text a = text b) : a = b := by
+  have one := same_text a
+  rw [h] at one
+  exact List.map_injective_iff.mpr (fun _ _ h => UScalar.eq_of_val_eq h) (one.trans (same_text b).symm)
+
 theorem name_exact {t : StringTable} {object kind : Str} {offset i : Std.Usize} {s : Slice Std.U8} (run : StringTable.name t object offset kind i = ok (.Ok s)) :
     s.val = cut (t.bytes.val.drop offset.val) ∧ offset.val+s.val.length ≤ t.bytes.val.length := by
   have refused : ∀ {r}, StringTable.error t object offset kind i = ok r → ∃ e, r = .Err e := by

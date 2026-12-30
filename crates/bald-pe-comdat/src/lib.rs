@@ -6,7 +6,7 @@ use bald_pe_write_types::InputSectionId;
 use anyhow::Result;
 use bald_coff::CoffObject;
 use bald_coff_index::SectionFamilies;
-use bald_coff_index::comdats::{Collector, ComdatDefinition, Leader};
+use bald_coff_index::comdats::{ComdatDefinition, Leader};
 use bald_coff_types::{
     IMAGE_COMDAT_SELECT_ANY, IMAGE_COMDAT_SELECT_ASSOCIATIVE, IMAGE_COMDAT_SELECT_EXACT_MATCH,
     IMAGE_COMDAT_SELECT_LARGEST, IMAGE_COMDAT_SELECT_NODUPLICATES, IMAGE_COMDAT_SELECT_SAME_SIZE, IMAGE_SCN_LNK_COMDAT,
@@ -205,24 +205,12 @@ fn as_read(o: &CoffObject<'_>) -> bool {
     o.selected_comdats.is_empty() && o.symbols.comdats().is_some() && o.sections.as_read()
 }
 
-/// The definitions of `o`'s COMDAT sections, from its symbols as they are.
-fn definitions(o: &CoffObject<'_>) -> Box<[ComdatDefinition]> {
-    let mut definitions = Collector::default();
-    let comdat = |section: usize| {
-        o.sections.get(section).is_some_and(|section| section.characteristics & IMAGE_SCN_LNK_COMDAT != 0)
-    };
-    for (at, symbol) in (0u32..).zip(o.symbols.iter()) {
-        definitions.note(at, &symbol, comdat, || o.first_aux_record(at as usize));
-    }
-    definitions.finish()
-}
-
 /// [`comdat_info`], telling `note` of each section with a leader symbol and
 /// that symbol's index.
 pub fn comdat_info_noting(o: &CoffObject<'_>, note: impl FnMut(usize, usize)) -> Result<Vec<Option<Comdat>>> {
     match o.symbols.comdats() {
         Some(noted) => roles(o, noted, note),
-        None => roles(o, &definitions(o), note),
+        None => roles(o, &o.comdat_definitions(), note),
     }
 }
 

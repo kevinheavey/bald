@@ -5,7 +5,7 @@ call. It exports both, `greet` with the ordinal 7 and a second time only with th
 
 LLVM 23 assembled the object for x86_64-pc-windows-msvc, and Bald linked it with the import library of the crate `windows_x86_64_msvc` 0.52.6 as
 `lld-link /dll /delayload:user32.dll /nodefaultlib /timestamp:0`. The exports are options in the object: `/EXPORT:put /EXPORT:greet,@7 /EXPORT:hidden=greet,@9,NONAME /EXPORT:count,DATA
-/EXPORT:quit=kernel32.ExitProcess`. [pe_link_shown.py](pe_link_shown.py) wrote this module. -/
+/EXPORT:quit=kernel32.ExitProcess`. [show_pe_file.py](show_pe_file.py) wrote this module. -/
 namespace PeLink.Meaning.ShownDll
 open CoreLink
 set_option maxRecDepth 100000

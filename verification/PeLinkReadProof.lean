@@ -115,6 +115,8 @@ structure ObjectFile.Reads (o : ObjectFile) (b : ByteArray) (h : Header) (rows :
   extra : ∀ i, h.sections ≤ i → ∀ t, o.sections[i]? = some t → ∃ r ∈ rows, r.declares ∧ t = declared r
   count : o.symbols.size = rows.size
   symbols : ∀ (k : Nat) (r : Row), rows[k]? = some r → ∃ s, o.symbols[k]? = some s ∧ Describes h r s
+  /-- The last absolute `@feat.00` says it. -/
+  features : o.features = rows.foldl (fun v r => if r.sect == -1 && r.name == "@feat.00" then r.value else v) 0
   handlers : ∃ headed, handlersOf headed rows (numbering h rows) = .ok o.handlers ∧ headed.size = h.sections ∧
     ∀ (i : Nat) (t : Section), headed[i]? = some t → o.sections[i]? = some t
 
@@ -151,7 +153,7 @@ theorem readObject_ok {path : String} {b : ByteArray} {o : ObjectFile}
   obtain ⟨-, found⟩ := mapM_range hfound
   obtain ⟨count, symbols⟩ := mapM_range hsymbols
   obtain ⟨size, sections⟩ := mapM_range hsections
-  refine ⟨rfl, valid_of_check check, h, rows, header, table, rfl, ?_, ?_, count, ?_, _, listed, size, fun i t ht => ?_⟩
+  refine ⟨rfl, valid_of_check check, h, rows, header, table, rfl, ?_, ?_, count, ?_, rfl, _, listed, size, fun i t ht => ?_⟩
   · intro i hi
     obtain ⟨s, hs, read⟩ := found i hi
     obtain ⟨t, ht, finish⟩ := sections i hi

@@ -4,6 +4,33 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Skip target probes on raw library inputs (2026-12-30)
+
+A binary payload can itself be an ELF object, archive, or linker
+script. Its header says nothing about the target of this link.
+For a raw search use the same directories, including target defaults,
+and a separate set of hits. The first file wins regardless of its
+contents. Avoid reading and parsing it to determine compatibility.
+
+Directly named payloads also stay out of target inference. Honor
+GNU input removal and remapping there. When a positional script
+changes which files are raw, reconsider searches against the revised
+input modes. Keep the spelling used for generated symbols separate
+from the path used for reading a reproduction archive.
+
+When a binary input comes from a command-line library search, a
+reproduction must retain the selected path. Repeating the search
+under the archive directory changes the names of the generated
+symbols. Record these selections only for ELF reproductions. GNU
+remaps the library request and LLD remaps the selected file. Keep
+option operands intact, quote literal pattern characters and ensure
+the archived copy wins over the original remaps on replay.
+
+With 1,024 binary inputs found by name on Linux x86-64, whole-link
+user instructions fell by 58% for text and 60% for opaque data. The
+large case spends much of its time in the kernel. Twelve ordinary
+application links stayed within 0.2% on this measure.
+
 ## Refresh the x86-64 Linux code layout (2026-12-30)
 
 The shared order still matched 2,767 names in the release link of
@@ -14358,3 +14385,7 @@ commit are 3 to 7% lower than one CPU allows.
 WebAssembly links with debug information resolved the symbol of every function offset in it to find the objects whose
 code must not grow. In libc++ 89% of these name the same symbol as the one before, which are now skipped. C++ programs
 with libc++ 18 link with 0.3 to 1.6% fewer instructions (callgrind, one thread).
+
+A Mach-O relink with thousands of changed objects, as after an edit of a common header, found each one's recorded file and
+object by scanning the lists of all of them. The first relink of 30,000 small objects with 3,750 of them changed took 1.83 s where a
+full link took 0.36. From the fifth lookup on, both lists are now indexed by name (`ByName`), and it takes 0.38 s.

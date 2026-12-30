@@ -306,7 +306,7 @@ modules = { Straight = [], RelocFields = [], RelocViews = ["decode_exact", "enco
 [layout-placement]
 roots = ["crate::SectionDels::try_with_sorted", "crate::SectionDels::remap_boundary", "crate::SectionDels::erased", "crate::SectionDels::first_edit", "crate::SectionRemapper::relocation", "crate::SectionDels::remapper"]
 cases = "DelStreamCases"
-modules = { Straight = [], DelMath = [], DelTable = ["try_with_sorted_exact", "remap_boundary_exact", "remap_boundary_mono"], DelStream = ["remapper_exact", "remap_exact", "remap_deleted_exact", "relocation_exact", "erased_exact", "first_edit_exact"] }
+modules = { Straight = [], DelMath = [], DelTable = ["try_with_sorted_exact", "remap_boundary_exact", "remap_boundary_mono"], DelStream = ["remapper_exact", "remap_exact", "remap_deleted_exact", "relocation_exact", "erased_exact", "first_edit_exact"], DelStreamExample = ["erased_", "first_", "moved", "ordered"] }
 
 [input-patch-spans]
 roots = ["crate::union::RegularWindows::with_width", "crate::union::RegularWindows::view", "crate::union::WindowView::get", "crate::union::WindowView::len", "crate::gap_copies"]
@@ -374,7 +374,7 @@ modules = { Straight = [], DynamicFlags = ["flags_exact"], DynamicFlagsCases = [
 roots = ["crate::headers::has_interp_header", "crate::headers::has_phdr_header", "crate::headers::ExtraHeaders::count"]
 include = ["bald_args_elf::Magic", "bald_args_elf::_::eq"]
 cases = "HeaderCountCases"
-modules = { Straight = [], HeaderCount = ["interp_exact", "phdr_exact", "planned"] }
+modules = { Straight = [], HeaderCount = ["interp_exact", "phdr_exact", "planned"], HeaderCountExample = ["nine", "asked"] }
 
 [layout-script-phdr-members]
 roots = ["crate::reserve::HeaderRoom::table", "crate::reserve::HeaderRoom::rows", "crate::reserve::HeaderRoom::settled", "crate::reserve::HeaderRoom::advance"]
@@ -417,6 +417,8 @@ ArchiveOrigin = ["origin_ok", "thin_ok"]
 Evaluate = []
 ArchiveWalkExample = ["both"]
 ArchiveThinExample = ["paths_same"]
+ArchiveWalkCases = []
+ArchiveMembersExample = ["read", "same"]
 
 [archive-walk.models]
 "core.option.Option.unwrap_or_else" = "fun o f => match o with | some x => ok x | none => opsfunctionFnOnceFTupleTInst.call_once f ()"

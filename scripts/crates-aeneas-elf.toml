@@ -466,20 +466,20 @@ roots = ["crate::find", "crate::directory", "crate::sysroot_marker", "crate::fin
 include = ["bald_args_spelling::_"]
 cases = "InputSelectionCases"
 seconds = 120
-modules = { Straight = [], IteratorStream = [], LibrarySearch = ["search_in_order", "find_with_in_order", "library_name", "find_in_order"], LibraryReference = ["library_eq", "locate_eq", "same_library", "archive_first"], LibraryDirs = ["system_dirs", "directory_order"], ScriptPlaces = ["here_in_order", "places_in_order", "directory_exact"], SysrootMarker = ["marker_exact", "placed"], BinaryScope = ["finish_exact", "option_exact", "keeps_outside", "operand_exact", "static_exact", "markers_exact"] }
+modules = { Straight = [], IteratorStream = [], LibrarySearch = ["search_in_order", "find_with_in_order", "library_name", "find_in_order"], LibraryReference = ["library_eq", "locate_eq", "same_library", "archive_first"], LibraryDirs = ["system_dirs", "directory_order"], ScriptPlaces = ["here_in_order", "places_in_order", "directory_exact"], SysrootMarker = ["marker_exact", "placed"], BinaryScope = ["finish_exact", "option_exact", "keeps_outside", "operand_exact", "static_exact", "markers_exact"], InputSelectionCases = [], InputSelectionExample = ["library_found", "only_archive", "directory", "places", "scopes"] }
 
 [library-script]
 roots = ["crate::read", "crate::gather", "crate::parts::_::new", "crate::parts::_::take", "{impl crate::Gather for crate::parts::Reader<_>}"]
 include = []
 uses = ["input-selection"]
 cases = "LibraryScriptCases"
-modules = { ScriptWords = ["words_run"], ScriptLists = ["list_run", "file_run", "other_run", "read_run"], ScriptResolve = ["resolved"], ScriptGather = ["gathers", "text_read", "Gathers.all_known", "marks_same"], ScriptWalk = ["gather_run", "few_dirs"], ScriptReader = ["all_marks", "keeps", "begins"] }
+modules = { ScriptWords = ["words_run"], ScriptLists = ["list_run", "file_run", "other_run", "read_run"], ScriptResolve = ["resolved"], ScriptGather = ["gathers", "text_read", "Gathers.all_known", "marks_same"], ScriptWalk = ["gather_run", "few_dirs"], ScriptReader = ["all_marks", "keeps", "begins"], LibraryScriptExample = ["walked", "directories", "taken", "opened"] }
 
 [library-target]
 roots = ["crate::takes", "crate::suits", "crate::script_suits", "crate::object_suits"]
 include = []
 cases = "LibraryTargetCases"
-modules = { Straight = [], LibraryFormats = ["formats_exact"], LibraryMember = ["member_run"], LibraryThin = ["thin_run", "nested_run"], LibraryJudge = ["judged", "names_x86", "takes_table"] }
+modules = { Straight = [], LibraryFormats = ["formats_exact"], LibraryMember = ["member_run"], LibraryThin = ["thin_run", "nested_run"], LibraryJudge = ["judged", "names_x86", "takes_table"], LibraryTargetCases = [], LibraryJudgeExample = ["thin", "member"] }
 
 [reproduce]
 roots = ["crate::arguments::next_group", "crate::arguments::_::for_option", "crate::arguments::_::replay"]
@@ -620,7 +620,7 @@ roots = ["crate::place"]
 include = ["bald_arithmetic::_", "bald_address_domains::_", "bald_layout_merge_types::_", "bald_elf_types::_", "bald_output_section_bits::_"]
 labels = true
 cases = "FilePlaceCases"
-modules = { Straight = [], LoopRun = [], FilePlaces = ["placed"] }
+modules = { Straight = [], LoopRun = [], FilePlaces = ["placed"], FilePlaceCases = [], FilePlaceExample = ["behind"] }
 
 [output-notes]
 roots = ["crate::notes", "crate::note_offset"]
@@ -640,7 +640,7 @@ include = ["bald_layout_types::_", "bald_layout_merge_types::_", "bald_output_pr
 arbitrary = true
 cases = "HeaderHandoverCases"
 uses = ["output-notes"]
-modules = { Straight = [], LoopRun = [], NameBytes = [], RelrOctets = [], HeaderHandover = ["handed", "fenced", "merged"], HeaderSections = ["all", "interpreter_is", "dynamic_is"] }
+modules = { Straight = [], LoopRun = [], NameBytes = [], RelrOctets = [], HeaderHandover = ["handed", "fenced", "merged"], HeaderSections = ["all", "interpreter_is", "dynamic_is"], HeaderHandoverCases = [], HeaderHandoverExample = ["given_library", "given_static", "fence_"] }
 
 [layout-assign-symbols]
 seconds = 120
@@ -651,7 +651,7 @@ types = ["anyhow.Error", "bald_input_decompress.sections.Overrides", "bald_input
 functions = ["bald_layout_merge_types.FragMap.fragment_count", "bald_layout_merge_types.FragMap.first_fragment", "bald_layout_merge_types.FragMap.fragments", "bald_layout_merge_types.FragMap.map_offset", "bald_layout_placement.Deletions.remap", "unsupported_section_index", "discarded_section"]
 cases = "SymbolRunsCases"
 uses = ["output-apply-types"]
-modules = { Straight = [], LoopRun = [], LoopRounds = [], SymbolValues = ["last_exact", "absolute", "placed", "merged"], ResolverHome = ["own"], ResolverHomeExample = ["resolver"], SymbolStage = ["whole", "entry", "whole_of_spots", "address_of_spots", "rows_of_tables", "entry_of_tables"], SymbolRuns = ["count_exact", "starts_exact", "run_exact", "take_exact", "taken_in_order", "all_chunks"] }
+modules = { Straight = [], LoopRun = [], LoopRounds = [], SymbolValues = ["last_exact", "absolute", "placed", "merged"], ResolverHome = ["own"], ResolverHomeExample = ["resolver"], SymbolStage = ["whole", "entry", "whole_of_spots", "address_of_spots", "rows_of_tables", "entry_of_tables"], SymbolRuns = ["count_exact", "starts_exact", "run_exact", "take_exact", "taken_in_order", "all_chunks"], SymbolRunsExample = ["starts", "last", "absolute_value"] }
 
 [layout-local-value]
 roots = ["crate::eager::visit"]
@@ -669,7 +669,7 @@ opaque = ["crate::array_fallback", "crate::edges::described"]
 arbitrary = true
 cases = "NamedBoundsCases"
 uses = ["output-apply-types"]
-modules = { Straight = [], RunPacking = ["placeAll_exact"], AlignUp = [], LoopRounds = [], ImageSections = ["image_exact", "placed_exact", "rows"], ImageEnds = ["code_exact", "data_exact", "end_exact", "stocked_exact", "proved_exact", "proved_stored"], NamedBounds = ["present", "absent", "array", "no_array", "packed", "spans"], RowFollows = ["follows_row", "c_name", "requested", "row_leads"] }
+modules = { Straight = [], RunPacking = ["placeAll_exact"], AlignUp = [], LoopRounds = [], ImageSections = ["image_exact", "placed_exact", "rows"], ImageEnds = ["code_exact", "data_exact", "end_exact", "stocked_exact", "proved_exact", "proved_stored"], NamedBounds = ["present", "absent", "array", "no_array", "packed", "spans"], RowFollows = ["follows_row", "c_name", "requested", "row_leads"], NamedBoundsCases = [], EdgeExample = ["ends", "taken", "general", "placed_two", "same", "array_there", "array_empty", "bounds_absent", "kept"] }
 
 [layout-user-placement]
 roots = ["crate::empty_data::_::empty"]
@@ -724,7 +724,7 @@ modules = { Straight = [], CliText = [], CommandWords = ["parse_scope", "parse_m
 roots = ["crate::enter_unique", "crate::group", "crate::_::first_provider", "crate::_::first_unselected_provider", "crate::_::select_member", "crate::_::deselect", "crate::_::is_selected"]
 opaque = ["bald_ragged_table::RaggedTable", "crate::empty_rows"]
 cases = "ProviderCases"
-modules = { Straight = [], IteratorStream = [], ProviderLists = ["group_exact", "unique_exact"], ProviderChoice = ["choose_exact", "first_exact", "select_exact", "release_exact", "selected_exact"] }
+modules = { Straight = [], IteratorStream = [], ProviderLists = ["group_exact", "unique_exact"], ProviderChoice = ["choose_exact", "first_exact", "select_exact", "release_exact", "selected_exact"], ProviderListsExample = ["grouped", "unique", "chosen"] }
 
 [section-hints]
 roots = ["crate::hint", "bald_layout_bin_names::default_orphan_name"]
@@ -852,7 +852,7 @@ uses = ["elf-hash"]
 arbitrary = true
 parallel = true
 cases = "LoaderNamesCases"
-modules = { Straight = [], LoopRounds = [], ParLaws = [], LoaderNames = ["grown_exact", "append_exact", "each_readable"], MapLooks = [], PartialLoop = [], VersionText = ["names_plain"], NumberedVersions = ["number"], OwnVersions = ["define", "nodes_numbered", "bound_right", "explicit_right", "node_right", "described"], LinkedVersions = ["aliases_numbered", "symbols_numbered"], GlibcFeatures = ["features_numbered", "features_right"], ListedNeeds = ["listed", "turned", "assigned"], NeedsWitness = ["numbered", "defined"], ProvidedVersions = ["offered", "version_right", "versions_right"], SymbolVersions = ["filtered", "required"], ParseRun = [], MapRun = [], DefinedVersions = ["nodes_described", "scripted", "missing", "undeclared_", "numbers_right", "definitions_right"], MarkedVersions = ["marked"], LoaderText = [], LoadedVersions = ["needs_loaded", "own_loaded", "explicit_tag", "node_tag"], WantedVersions = ["numbers_recorded", "needed_right", "defined_right", "read_right"], SymbolNumbers = ["own_", "provided", "copied", "none_"], SymbolVersionsWitness = ["leads"], WantedVersionsWitness = ["holds"] }
+modules = { Straight = [], LoopRounds = [], ParLaws = [], LoaderNames = ["grown_exact", "append_exact", "each_readable"], MapLooks = [], PartialLoop = [], VersionText = ["names_plain"], NumberedVersions = ["number"], OwnVersions = ["define", "nodes_numbered", "bound_right", "explicit_right", "node_right", "described"], LinkedVersions = ["aliases_numbered", "symbols_numbered"], GlibcFeatures = ["features_numbered", "features_right"], ListedNeeds = ["listed", "turned", "assigned"], NeedsWitness = ["numbered", "defined"], ProvidedVersions = ["offered", "version_right", "versions_right"], SymbolVersions = ["filtered", "required"], ParseRun = [], MapRun = [], DefinedVersions = ["nodes_described", "scripted", "missing", "undeclared_", "numbers_right", "definitions_right"], MarkedVersions = ["marked"], LoaderText = [], LoadedVersions = ["needs_loaded", "own_loaded", "explicit_tag", "node_tag"], WantedVersions = ["numbers_recorded", "needed_right", "defined_right", "read_right"], SymbolNumbers = ["own_", "provided", "copied", "none_"], SymbolVersionsWitness = ["leads"], WantedVersionsWitness = ["holds"], RecordedVersions = ["packed", "recorded"], RecordedVersionsWitness = ["numbers_stand"], TablesWitness = ["numbers_read", "definitions_read", "texts_read", "sized"] }
 
 [layout-dyn-strings.models]
 "alloc.rcs.arc.Arc" = "T"
@@ -917,7 +917,7 @@ types = [
     "bald_input_storage.LinkStorage",
 ]
 cases = "StackPolicyCases"
-modules = { Straight = [], LoopRounds = [], StackPolicy = ["verdict_exact", "note_exact", "default_exact"] }
+modules = { Straight = [], LoopRounds = [], StackPolicy = ["verdict_exact", "note_exact", "default_exact"], StackPolicyExample = ["blamed"] }
 
 [resolve-scan-order]
 roots = ["crate::_::key", "crate::_::backward", "crate::_::blocks", "crate::complete_ranks", "crate::archive_starts"]
@@ -1180,7 +1180,7 @@ include = ["bald_layout_types::CopyAlias", "bald_layout_types::DynStringOffset",
 parallel = true
 arbitrary = true
 cases = "DynSymbolsCopyCases"
-modules = { Straight = [], LoopRounds = [], PartialLoop = [], DynSymbolsCopy = ["copied"], SymbolPlaces = ["placed"], SymbolTableRuns = ["table_filled"], WrittenSymbols = ["written"], WrittenWitness = ["ordered", "same", "reads", "sizes"], LoaderText = [], ClaimedSymbols = ["filed_stored", "name_read", "claimed"], ClaimedWitness = ["rowed", "claimed_holds"], SpelledNames = [], SeatedRows = ["names_read", "seat", "ordinary", "met", "reads_of_at", "numbered", "selected", "from_run", "tables_claim", "selected_fixed", "selected_common", "selected_thread", "selected_section", "selected_linker", "selected_undefined", "selected_imported", "selected_copied"], SelectedWitness = ["given", "chosen", "together", "sample_reads", "replay_right"], DynamicPayload = ["slices", "parallel", "stored", "ranged"] }
+modules = { Straight = [], LoopRounds = [], PartialLoop = [], DynSymbolsCopy = ["copied"], SymbolPlaces = ["placed"], SymbolTableRuns = ["table_filled"], WrittenSymbols = ["written"], WrittenWitness = ["ordered", "same", "reads", "sizes"], LoaderText = [], ClaimedSymbols = ["filed_stored", "name_read", "claimed"], ClaimedWitness = ["rowed", "claimed_holds"], SpelledNames = [], SeatedRows = ["names_read", "seat", "ordinary", "met", "reads_of_at", "numbered", "selected", "from_run", "tables_claim", "selected_fixed", "selected_common", "selected_thread", "selected_section", "selected_linker", "selected_undefined", "selected_imported", "selected_copied"], SelectedWitness = ["given", "chosen", "together", "sample_reads", "replay_right"], SelectedExamples = ["undefined_selected", "common_selected", "thread_selected", "indirect_selected", "linker_selected"], DynamicPayload = ["slices", "parallel", "stored", "ranged"], PayloadExample = ["payloads"] }
 
 [output-dyn-symbols.models]
 "anyhow.Error" = "Unit"
@@ -1257,7 +1257,7 @@ roots = ["crate::scan_for"]
 opaque = ["crate::malformed", "crate::overflow"]
 functions = ["malformed", "overflow"]
 cases = "ScriptNumbersCases"
-modules = { Straight = [], LoopRounds = [], ScriptTokens = ["scaled_longest", "suffix_longest", "apart", "lld_one"], ScriptNumbers = ["leading_exact", "strtoul_exact", "c_exact", "inner_exact", "suffix_exact", "dollar_exact", "gnu_exact", "gnu_dollar", "digits_exact", "lld_exact", "lld_dollar"] }
+modules = { Straight = [], LoopRounds = [], ScriptTokens = ["scaled_longest", "suffix_longest", "apart", "lld_one"], ScriptNumbers = ["leading_exact", "strtoul_exact", "c_exact", "inner_exact", "suffix_exact", "dollar_exact", "gnu_exact", "gnu_dollar", "digits_exact", "lld_exact", "lld_dollar"], ScriptNumbersExample = ["gnu", "gnu_name", "lld", "lld_name"] }
 
 [layout-bin-hinted]
 roots = ["crate::_::section", "crate::_::new"]
@@ -1359,7 +1359,7 @@ include = ["bald_elf_types::_", "bald_layout_control::_", "bald_layout_merge_typ
 opaque = ["crate::general"]
 arbitrary = true
 cases = "OrdinaryOrderCases"
-modules = { Straight = [], LoopRun = [], NoteRanks = ["ranked", "closure_ranked"], OrdinaryOrder = ["order_route", "rules_route", "sections_route"], StoredZeros = ["zeros_step", "example_zeros"] }
+modules = { Straight = [], LoopRun = [], NoteRanks = ["ranked", "closure_ranked"], OrdinaryOrder = ["order_route", "rules_route", "sections_route"], StoredZeros = ["zeros_step", "example_zeros"], OrdinaryOrderCases = [], OrdinaryOrderExample = ["ordered", "ranks"] }
 
 # The section that PT_INTERP describes.
 [layout-script-phdr-members]
@@ -1378,7 +1378,7 @@ include = ["bald_elf_types::_", "bald_layout_placement::Segment", "bald_layout_p
 opaque = ["crate::check_ranges", "crate::settle_elf32", "crate::overlapping"]
 arbitrary = true
 cases = "AddressedCases"
-modules = { Straight = [], Addressed = ["room_kept", "check_kept", "table_mapped", "loader_kept"] }
+modules = { Straight = [], Addressed = ["room_kept", "check_kept", "table_mapped", "loader_kept"], AddressedExample = ["held", "dropped"] }
 
 [layout-segment-numbers]
 roots = ["crate::drop_empty", "crate::renumber_segments", "crate::note_ends", "crate::renumber_notes"]
@@ -1394,7 +1394,7 @@ opaque = ["bald_resolve_types::Resolution", "bald_layout_script_types::ScriptSec
 # `bald_layout_default_addresses` has a proof of its own.
 arbitrary = true
 cases = "OrdinaryRouteCases"
-modules = { Straight = [], OrdinaryRoute = ["options_route", "addresses_route", "link_route"] }
+modules = { Straight = [], OrdinaryRoute = ["options_route", "addresses_route", "link_route"], OrdinaryRouteCases = [], OrdinaryRouteExample = ["taken", "left"] }
 
 [layout-bin-ordering]
 parallel = true
@@ -1570,9 +1570,10 @@ functions = [
     "bald_output_apply_errors.bad_symbol",
 ]
 cases = "X86ApplyCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], ApplyStore = [], ApplyValue = [], ApplyFields = [], ApplyRule = ["written"], FieldsWritten = ["field_written"], ApplyEdit = [], ApplyTls = ["gd_small", "gd_large", "gd_form", "general_dynamic"], ApplyTlsForms = [], ApplyTlsWritten = ["initial_exec", "descriptor", "descriptor_scan", "descriptor_call", "descriptor_call_kept"], ApplyTlsModule = ["local_dynamic"], ApplyTlsSlot = ["keeps_offset", "keeps_index", "keeps_descriptor", "general_dynamic_slot", "descriptor_slot"], ApplyGot = ["relax_load", "relax_call", "relax_jump", "relax_immediate", "relax_load_immediate", "keep_load", "keep_arithmetic", "keep_branch", "direct_written"], ParseRun = [], GotForms = [], GotRange = [], GotRewrite = [], GotWritten = [], GotOperand = ["operand"], GotRight = ["load_run", "relaxed_field"], ApplyStatic = ["fixed_finds"], ApplyRow = ["store_written"], ApplyPlain = ["field_step"], ApplyMerged = ["general_merged", "merged_written", "row_erased", "row_flipped", "row_applied"], ApplyAbsent = ["row_quiet", "absent_step"], LinkBytes = [], LinkFields = [], ApplyRun = ["Turns.run"], SectionFields = [], ApplySection = ["section_written", "section_planned"], ApplyImage = ["new_settled", "static_known"], ApplyRefuse = ["refused"], ApplyDecide = ["short_refused", "section_decided"], FieldsExample = ["call_written", "call_field"], GotGoes = ["goes"], FileRows = [], GotProgram = [], GotExample = ["accepted"], ThreadWritten = ["distance", "general_right", "general_slot_right", "initial_right", "descriptor_right", "descriptor_slot_right", "descriptor_call_right", "module_right", "descriptor_base_right"], ThreadProgram = [], ThreadLoadExample = ["thread_accepted"], SectionSteps = ["All.run"], SectionRight = ["All.right"], ApplyGoes = ["Imported.taken", "Goes.field", "pointer_stored"], SectionKinds = ["got_step", "got_right"], SectionWords = ["word_step", "goes_step", "pointer_step", "pointer_right", "word_right", "thread_right"], SectionThreads = ["thread_kind", "call_kind", "thread_step", "thread_changed", "call_right"], ForeignFields = [], SectionProgram = [], SectionRecords = [], SectionExample = ["section_right"], GoesExample = ["both_taken"], GotKeptExample = ["kept", "compared"], GotWords = [], SectionSlots = ["slot_right", "address_right", "distance_right"], SlotsProgram = [], SlotsExample = ["kept_right"], AccessProgram = [], AccessExample = ["accesses_right"], LibraryExample = ["uses_distance", "keeps_entry"], ApplyDeferred = ["value_deferred", "section_deferred"], ApplyClaims = ["claim"], DriverFieldTransfer = ["checked", "published", "transfer"], RowExample = ["call_row", "load_direct"], DeletedExample = ["jump_deleted", "state_settled", "open_refused"], SectionTable = ["All.of_table", "table_right"], SectionStatic = ["static_section"], StaticKinds = ["Plainfield.handled", "Direct.handled", "Offset.handled"], PlainProgram = [], StaticExample = ["call_handled", "code_right"], KindsExample = ["address_handled", "distance_handled", "kinds_right"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], ApplyStore = [], ApplyValue = [], ApplyFields = [], ApplyRule = ["written"], FieldsWritten = ["field_written"], ApplyEdit = [], ApplyTls = ["gd_small", "gd_large", "gd_form", "general_dynamic"], ApplyTlsForms = [], ApplyTlsWritten = ["initial_exec", "descriptor", "descriptor_scan", "descriptor_call", "descriptor_call_kept"], ApplyTlsModule = ["local_dynamic"], ApplyTlsSlot = ["keeps_offset", "keeps_index", "keeps_descriptor", "general_dynamic_slot", "descriptor_slot"], ApplyGot = ["relax_load", "relax_call", "relax_jump", "relax_immediate", "relax_load_immediate", "keep_load", "keep_arithmetic", "keep_branch", "direct_written"], ParseRun = [], GotForms = [], GotRange = [], GotRewrite = [], GotWritten = [], GotOperand = ["operand"], GotRight = ["load_run", "relaxed_field"], ApplyStatic = ["fixed_finds"], ApplyRow = ["store_written"], ApplyPlain = ["field_step"], ApplyMerged = ["general_merged", "merged_written", "row_erased", "row_flipped", "row_applied"], ApplyAbsent = ["row_quiet", "absent_step"], LinkBytes = [], LinkFields = [], ApplyRun = ["Turns.run"], SectionFields = [], ApplySection = ["section_written", "section_planned"], ApplyImage = ["new_settled", "static_known"], ApplyRefuse = ["refused"], ApplyDecide = ["short_refused", "section_decided"], FieldsExample = ["call_written", "call_field"], GotGoes = ["goes"], FileRows = [], GotProgram = [], GotExample = ["accepted"], ThreadWritten = ["distance", "general_right", "general_slot_right", "initial_right", "descriptor_right", "descriptor_slot_right", "descriptor_call_right", "module_right", "descriptor_base_right"], ThreadProgram = [], ThreadLoadExample = ["thread_accepted"], SectionSteps = ["All.run"], SectionRight = ["All.right"], ApplyGoes = ["Imported.taken", "Goes.field", "pointer_stored"], SectionKinds = ["got_step", "got_right"], SectionWords = ["word_step", "goes_step", "pointer_step", "pointer_right", "word_right", "thread_right"], SectionThreads = ["thread_kind", "call_kind", "thread_step", "thread_changed", "call_right"], ForeignFields = [], SectionProgram = [], SectionRecords = [], SectionExample = ["section_right"], GoesExample = ["both_taken"], GotKeptExample = ["kept", "compared"], GotWords = [], SectionSlots = ["slot_right", "address_right", "distance_right"], SlotsProgram = [], SlotsExample = ["kept_right"], AccessProgram = [], AccessExample = ["accesses_right"], LibraryExample = ["uses_distance", "keeps_entry"], ApplyDeferred = ["value_deferred", "section_deferred"], ApplyClaims = ["claim"], DriverFieldTransfer = ["checked", "published", "transfer"], RowExample = ["call_row", "load_direct"], DeletedExample = ["jump_deleted", "state_settled", "open_refused"], SectionTable = ["All.of_table", "table_right"], WholeSection = ["program_section"], WholeKinds = ["Plainfield.handled", "Called.handled", "Direct.handled", "Kept.handled", "Pointer.handled"], WholeThreads = ["Offset.handled", "General.handled", "Block.handled", "Descriptor.handled", "Through.handled", "Within.handled", "Loaded.handled", "GeneralLoaded.handled", "DescriptorLoaded.handled"], LibraryKinds = ["Sent.handled", "Far.handled", "Asks.handled", "Asked.handled"], PlainProgram = [], StaticExample = ["call_handled", "code_right"], KindsExample = ["address_handled", "distance_handled", "kinds_right"], ThreadsExample = ["general_handled", "block_handled", "within_handled", "descriptor_handled", "through_handled", "threads_right"], KeptProgram = [], StaysExample = ["load_handled", "stays_right"], MovedProgram = [], MovedExample = ["word_handled", "moved_right"], BorrowedProgram = [], BorrowedExample = ["borrowed_call", "borrowed_load", "borrowed_general", "borrowed_descriptor", "borrowed_right"], SharedProgram = [], SharedExample = ["shared_general", "shared_call", "shared_through", "shared_distance", "shared_right"] }
 
 [output-apply-x86-64-section.models]
+"anyhow.error.Error.msg" = "fun _ => ok ()"
 # The text of an error, which no theorem reads.
 "bald_output_apply_merge.undefined" = "fun _ _ => ok ()"
 
@@ -2008,6 +2009,7 @@ cases = "ScanCases"
 modules = { ForeignFields = [], ScanForms = ["tlsgd_exact"], ScanLocal = ["tlsld_exact"], ScanLoads = ["gottpoff_exact", "tlsdesc_exact"], ScanEvex = ["evex_exact"], ScanStatic = [], ScanCalls = ["call"], ScanFull = [], ScanAccess = ["access"], SlotNeeds = ["address_slot", "thread_slot", "same_slot"], ScanSite = [], SlotCalls = ["full_slot", "call_slot", "site_full"], ImportAdds = ["import_adds"], ImportNeeds = ["library_need", "library_full"], ImportPlan = ["same_plan"], ImportShared = ["loader_need", "exported_need", "exported_distance", "exported_full", "same_shared", "no_distance"], ImportSlots = ["slot_site", "slot_pair"], ImportWeak = ["plt_need", "zero_need", "word_waits"], ScanTypes = ["no_slot"], ScanLoop = ["scan_keeps", "section_slots"], ScanFile = ["file_slots"], ScanHeard = ["heard_of_handled", "file_scanned"], ScanHeardWitness = ["example_scans"], IfuncNotes = ["stub_exact", "ifunc_noted", "ifunc_row"], LoopNotes = ["section_notes"], OwnSlots = ["own_address", "own_thread", "own_full"], OwnLoads = ["own_load", "got_site"], ProgramNotes = ["some_bits", "stays_inside", "slot_kinds", "asked_ready"], FileNotes = ["file_notes", "file_noted"], LibraryNotes = ["exports_ready"], ScanSizes = ["size_noted", "size_ready"], ScanBound = ["resolves_ready"], SectionNotes = ["program_section", "library_section"], GotChange = ["legacy", "changes"], ScanServes = ["program_served", "call_served", "library_served", "resolves_served", "size_served"], ScanSlots = [], ScanEnough = ["link_enough"], EhBatch = ["batch_skipped"], EhSites = [], EhNotes = ["field_notes", "frame_notes"], EhFacts = ["contains_exact"], ScanReads = ["name_text", "symbols_read", "resolver_read", "bytes_read"], ParseReference = [], ScanHeld = ["held_of"], ScanLinked = ["linked_scanned"], EnoughExample = ["library_enough", "program_enough"], ScanPlanExample = ["shared_agrees", "far_refused", "call_noted", "word_agrees", "kinds_agree"], Evaluate = [], EhExample = ["frame_quiet"], ObjectReadExample = ["names_resolver"] }
 
 [reloc-scan-x86-64.models]
+"anyhow.error.Error.msg" = "fun _ => ok ()"
 # The first NUL, whichever SIMD path finds it.
 "bald_input_name.nul_len" = "fun s => ok (Std.Usize.ofNatCore (s.val.findIdx (·.val = 0)) (by have := s.property; have := List.findIdx_le_length (p := fun x : Std.U8 => decide (x.val = 0)) (xs := s.val); scalar_tac))"
 # A box is its content.
@@ -2495,15 +2497,17 @@ modules = { Straight = [], FileRows = [], GotWords = ["row_listed", "unlisted", 
 [gnu-property-fold]
 roots = ["crate::_::new", "crate::_::add", "crate::_::finish"]
 cases = "PropertyFoldCases"
-modules = { Straight = [], PropertyFold = ["shared", "claimed", "example_shared"] }
+modules = { Straight = [], PropertyFold = ["shared", "claimed", "example_shared"], PropertyFoldExample = ["promised"] }
 
 [output-dyn-records]
-roots = ["crate::got::_::recorded", "crate::tls::_::records"]
-include = ["bald_got_types::GotTable", "bald_got_types::GotAddends", "bald_got_types::_::address_entry", "bald_got_types::_::entry_target", "bald_got_types::_::tpoff_entry", "bald_got_types::_::dtpoff_entry", "bald_got_types::words::_", "bald_layout_types::GlobalSet", "bald_layout_types::_::contains", "bald_resolve_types::GlobalValues", "bald_resolve_types::_::get", "bald_id::_", "bald_got_key::_", "bald_elf_types::_", "bald_elf_abi::_", "bald_input_types::_", "bald_reloc_scan::GF_BASE_REL", "bald_reloc_scan::GF_INTERPOSABLE", "bald_reloc::ifunc_got_resolver", "bald_reloc::got_target_dynsym", "bald_layout_types::DynsymMap", "bald_aarch64_pauth::R_AARCH64_AUTH_TLSDESC"]
-opaque = ["bald_resolve_types::Resolution"]
+roots = ["crate::got::_::recorded", "crate::tls::_::records", "crate::got::write_relative"]
+include = ["bald_got_types::GotTable", "bald_got_types::GotAddends", "bald_got_types::_::address_entry", "bald_got_types::_::entry_target", "bald_got_types::_::tpoff_entry", "bald_got_types::_::dtpoff_entry", "bald_got_types::words::_", "bald_layout_types::GlobalSet", "bald_layout_types::_::contains", "bald_resolve_types::GlobalValues", "bald_resolve_types::_::get", "bald_id::_", "bald_got_key::_", "bald_elf_types::_", "bald_elf_abi::_", "bald_input_types::_", "bald_reloc_scan::GF_BASE_REL", "bald_reloc_scan::GF_INTERPOSABLE", "bald_reloc::ifunc_got_resolver", "bald_reloc::got_target_dynsym", "bald_layout_types::DynsymMap", "bald_aarch64_pauth::R_AARCH64_AUTH_TLSDESC", "crate::context::_", "bald_layout_merge_types::OutputSectionId", "bald_parallel_write::image::ImageMut", "bald_parallel_write::SharedMut", "bald_elf_arch_dynamic::_"]
 arbitrary = true
 cases = "GotRecordsCases"
-modules = { Straight = [], FileRows = [], GotWords = [], GotRecords = ["recorded", "other", "moved"], TlsRecords = ["offset", "negated", "block", "pair", "single", "descriptor", "signed", "nothing", "later"] }
+modules = { Straight = [], LoopRounds = [], StubBytes = [], LeFields = [], RelaTable = [], FileRows = [], GotWords = [], GotLibrary = [], GotRelative = ["written"], RelaBytes = [], GotRecords = ["recorded", "other", "moved"], GotRecordsExample = ["example_moved"], GotRelativeExample = ["example_relative"], TlsRecords = ["offset", "negated", "block", "pair", "single", "descriptor", "signed", "nothing", "later"], TlsRecordsExample = ["example_distances", "example_pairs", "example_descriptors"] }
+
+[output-dyn-records.models]
+"bald_parallel_write.image.ImageMut.Insts.CoreOpsIndexIndexMutRangeUsizeSliceU8.index_mut" = "fun out range => do let (bytes,back) ← core.slice.index.SliceIndexRangeUsizeSlice.index_mut range out.bytes.ptr; ok (bytes,fun bytes => { bytes := { out.bytes with ptr := back bytes } })"
 
 [output-content-tables]
 roots = ["crate::got::_::stored", "bald_got_types::_::thread_offset_span"]
@@ -2512,7 +2516,7 @@ opaque = ["crate::got::undefined"]
 uses = ["output-dyn-records"]
 arbitrary = true
 cases = "GotStoresCases"
-modules = { Straight = [], FileRows = [], GotWords = [], GotStores = ["value", "target", "address", "offset", "negated", "block", "pair", "single", "left", "address_held", "offset_held", "pair_held"], GotStoresExample = ["example_words", "example_apart"], GotFilled = ["address_filled", "offset_filled", "pair_filled", "single_filled", "descriptor_filled"], GotFilledExample = ["example_filled"], PartialLoop = [], ParseRun = [], LoopRounds = [], MapRun = [], NumberedAll = ["every"], GotSpan = ["span_says", "span_left"], GotSpanExample = ["skipped"], DescriptorExample = ["descriptor_right", "words_apart", "numbers_stored"] }
+modules = { Straight = [], FileRows = [], GotWords = [], GotLibrary = [], GotStores = ["value", "target", "address", "offset", "negated", "block", "pair", "single", "left", "address_held", "offset_held", "pair_held"], GotStoresExample = ["example_words", "example_apart"], GotFilled = ["address_filled", "offset_filled", "pair_filled", "single_filled", "descriptor_filled"], GotFilledExample = ["example_filled"], PartialLoop = [], ParseRun = [], LoopRounds = [], MapRun = [], NumberedAll = ["every"], GotSpan = ["span_says", "span_left"], GotSpanExample = ["skipped"], DescriptorExample = ["descriptor_right", "words_apart", "numbers_stored"] }
 
 # Which words of the GOT the packed table of relocations has. The others are in `output-dyn-records`.
 [relr-collect]
@@ -2533,6 +2537,9 @@ arbitrary = true
 cases = "PltReachCases"
 modules = { Straight = [], PartialLoop = [], ParseRun = [], LoopRounds = [], IteratorStream = [], PltReachCases = [], PltReach = ["check_fits", "check_passes", "reaches"], PltReachExample = ["checked"] }
 
+[output-dyn-tables.models]
+"anyhow.error.Error.msg" = "fun _ => ok ()"
+
 [output-plt]
 roots = ["crate::reach::disp32"]
 include = ["bald_layout_merge_types::OutputSection", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::HostedInputs", "bald_layout_merge_types::SectionOrigin", "bald_output_section_bits::_", "bald_address_domains::_", "bald_id::_", "bald_elf_types::_"]
@@ -2549,10 +2556,10 @@ modules = { Straight = [], IpltSlots = ["try_add_exact", "byte_offset_exact"], F
 [output-dyn-relocs]
 labels = true
 arbitrary = true
-roots = ["crate::write_iplt", "crate::write_ifunc_records"]
-include = ["bald_layout_merge_types::OutputSection", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::_::is_nobits", "bald_layout_merge_types::_::index", "bald_layout_merge_types::HostedInputs", "bald_layout_merge_types::SectionOrigin", "bald_output_section_bits::_", "bald_elf_types::_", "bald_iplt_table::_", "bald_address_domains::_", "bald_id::_", "bald_layout_types::_", "bald_got_types::_", "bald_got_key::_", "bald_input_types::_", "bald_elf_abi::Rela", "bald_elf_arch_dynamic::_", "bald_output_dyn_records::context::_", "bald_parallel_write::image::ImageMut", "bald_parallel_write::SharedMut"]
+roots = ["crate::write_iplt", "crate::write_ifunc_records", "crate::write_imports_and_ifuncs", "crate::write_relr"]
+include = ["bald_layout_merge_types::OutputSection", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::_::is_nobits", "bald_layout_merge_types::_::index", "bald_layout_merge_types::HostedInputs", "bald_layout_merge_types::SectionOrigin", "bald_output_section_bits::_", "bald_elf_types::_", "bald_iplt_table::_", "bald_address_domains::_", "bald_id::_", "bald_layout_types::_", "bald_got_types::_", "bald_got_key::_", "bald_input_types::_", "bald_elf_abi::Rela", "bald_elf_arch_dynamic::_", "bald_output_dyn_records::context::_", "bald_parallel_write::image::ImageMut", "bald_parallel_write::image::_::len", "bald_parallel_write::SharedMut", "bald_parallel_write::_::len", "bald_layout_records::relr::_"]
 cases = "LoaderIpltCases"
-modules = { Straight = [], LoopRounds = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], IteratorIndex = [], FileRows = [], LoaderIplt = ["put_is", "kept", "loop_is", "written"], LoaderIfunc = ["written_dyn", "kept_dyn"], LoaderIpltRows = ["listed"], LoaderIpltExample = ["chosen", "other", "moved", "stays"] }
+modules = { Straight = [], LoopRounds = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], IteratorIndex = [], FileRows = [], RelaTable = [], LoaderIplt = ["put_is", "kept", "loop_is", "written"], LoaderIfunc = ["written_dyn", "kept_dyn"], LoaderIpltRows = ["listed"], LoaderIpltExample = ["chosen", "other", "moved", "stays"], LoaderWrites = [], LoaderImports = ["by_name"], LoaderRead = ["reads"], LoaderImportsExample = ["imported"], PackedReads = ["table"], LoaderPacked = ["packed"], LoaderPackedRead = ["in_file"], LoaderPackedExample = ["both"] }
 
 [output-dyn-relocs.models]
 "bald_parallel_write.image.ImageMut.Insts.CoreOpsIndexIndexMutRangeUsizeSliceU8.index_mut" = "fun out range => do let (bytes,back) ← core.slice.index.SliceIndexRangeUsizeSlice.index_mut range out.bytes.ptr; ok (bytes,fun bytes => { bytes := { out.bytes with ptr := back bytes } })"

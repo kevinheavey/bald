@@ -29,9 +29,10 @@ structure Ready (now : Bool) (outs : Slice Step.Section) (o : bald_layout_defaul
   pages : valid (UScalar.val (ty := .U64) o.pages.load) ∧ valid (UScalar.val (ty := .U64) o.pages.relro) ∧ valid o.word.val
   small : 4096 ∣ UScalar.val (ty := .U64) o.pages.load
 
-/-- What RELRO protects has bytes in the file, apart from `.tbss`, and no header of a lazy GOT. A link has a lazy GOT only if RELRO leaves its slots out. -/
+/-- Behind protected zeros that aren't in the file, RELRO protects only more of these, and it protects no header of a lazy GOT. A link has a lazy GOT only if RELRO leaves its slots out. -/
 structure Plain (o : bald_layout_default_addresses.Options) (T : Step.Section → bald_layout_builtin_step.plain.Traits) (ss : List Step.Section) : Prop where
-  stored : ∀ s ∈ ss, (T s).relro = true → LoadPlace.zero s = true → LoadPlace.overlay s = true
+  stored : ∀ (i j : Nat) s t, i < j → ss[i]? = some s → ss[j]? = some t → loaded t → (T s).relro = true → LoadPlace.zero s = true → LoadPlace.overlay s = false →
+    (T t).relro = true → ∀ (k : Nat) u, i < k → k ≤ j → ss[k]? = some u → LoadPlace.zero u = true ∧ LoadPlace.overlay u = false
   lazy_ : ∀ s ∈ ss, (T s).relro = true → (T s).lazy = true → o.lazy.val = 0
 
 /-- The thread-local sections are writable data with contents, and memory ends far enough below the top. -/
@@ -262,32 +263,24 @@ theorem placed (total : SectionKeys.Total σ)
         have this : y.flags.val &&& 4 = 0 := this
         rw [(RankFits.bits y.flags.val).2.2.1] at this
         cases z : y.flags.val.testBit 2 <;> simp [z] at this ⊢
-      refine ⟨x,h,?_,?_⟩
+      refine ⟨x,h,?_,fun z y before h₁ => ?_⟩
       · unfold BaldStage.access
         have e {y : Step.Section} (wy : y.flags.val.testBit 0) (cy : y.flags.val.testBit 2 = false) : y.flags.val &&& 1 = 1 ∧ y.flags.val &&& 4 = 0 := by
           rw [(RankFits.bits y.flags.val).1,(RankFits.bits y.flags.val).2.2.1,wy,cy]; simp
         obtain ⟨p,q⟩ := e wx (code (List.mem_of_getElem? h) lx wx)
         obtain ⟨p',q'⟩ := e ws (code (List.mem_of_getElem? f) ls ws)
         rw [p,q,p',q']
-      · -- Zero-filled data would come after all that has bytes.
-        by_contra z
-        rw [Bool.not_eq_false] at z
-        unfold SectionLoads.zeroTail at z
-        obtain ⟨z₁,z₂⟩ := (Bool.and_eq_true _ _).mp z
-        have zero : LoadPlace.zero x = true := z₁
-        have own : LoadPlace.overlay x = false := by
-          have off : (x.flags &&& 1024#u64 != 0#u64) = false := by
-            have : (!SectionLoads.threadLocal (grouped x)) = true := z₂
-            rw [Bool.not_eq_true'] at this; exact this
-          rw [SectionStep.flag x.flags 1024#u64 10 rfl] at off
-          show (_ && _) = false
-          rw [off]; rfl
-        have kept : (T x).relro = true := by
-          rcases Nat.eq_or_lt_of_le b with e|lt'
-          · subst e; obtain rfl := Option.some.inj (h.symm.trans f'); exact ((Bool.and_eq_true _ _).mp shut.2.2).2
-          · exact ((Bool.and_eq_true _ _).mp ((ahead relro).before m j x t lt' h f' lx own wx (.inl shut.2.2))).2
-        have := plain.stored x (List.mem_of_getElem? h) kept zero
-        rw [own] at this; cases this
+      · -- Protected zeros are the last part that RELRO protects.
+        have lone (u : Step.Section) : SectionLoads.zeroTail (grouped u) = true ↔ LoadPlace.zero u = true ∧ LoadPlace.overlay u = false := by
+          have off : SectionLoads.threadLocal (grouped u) = u.flags.val.testBit 10 := SectionStep.flag u.flags 1024#u64 10 rfl
+          show (LoadPlace.zero u && !SectionLoads.threadLocal (grouped u)) = true ↔ _
+          rw [off]
+          unfold LoadPlace.overlay
+          cases LoadPlace.zero u <;> cases u.flags.val.testBit 10 <;> simp
+        obtain ⟨zero,own⟩ := (lone x).mp z
+        have mark' : (T t).relro = true := ((Bool.and_eq_true _ _).mp shut.2.2).2
+        have kept : (T x).relro = true := ((Bool.and_eq_true _ _).mp ((ahead relro).before m j x t before h f' lx own wx (.inl shut.2.2))).2
+        exact (lone y).mpr (plain.stored m j x t before h f' l kept zero own mark' (m+1) y (Nat.lt_succ_self m) before h₁)
   refine ⟨loaded_,last,finish,bss,ss,ss',out,row,fun s m => (by
     obtain ⟨k,f⟩ := List.mem_iff_getElem?.mp m
     obtain ⟨n,-,g⟩ := fetch f

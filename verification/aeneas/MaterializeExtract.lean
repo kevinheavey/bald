@@ -116,6 +116,11 @@ theorem direct_objects (capture : Bool) (v : alloc.vec.Vec (RawInput (σ := σ))
   apply no_lto
   simpa [List.map_map, Function.comp_def, raw] using eq
 
+/-- Two parsed objects stay as they are, in their order. -/
+theorem two_objects (capture : Bool) (a b : ObjectFile (σ := σ)) :
+    ∃ out, materialize_partial par storage (.from [.Object a,.Object b] (by simp; scalar_tac)) lld capture = ok (.Ok (out,none)) ∧ out.val = [.Eager a,.Eager b] :=
+  ⟨_,direct_objects par storage lld capture _ [a,b] (by simp),by simp⟩
+
 #print axioms direct_objects
 
 end MaterializeExtract

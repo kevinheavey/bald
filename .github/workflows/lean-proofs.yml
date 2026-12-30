@@ -35,6 +35,8 @@ jobs:
           fetch-depth: 1
       - name: Check the proof roadmap, CLI coverage and native fault catalog
         run: scripts/check-proof-plan.sh
+      - name: Check that some job compiles every proof module
+        run: scripts/check-proof-modules.py --all
 
   relr-theorem:
     if: github.event.action != 'closed'

@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Write a Lean module that shows a small PE file to the kernel.
 
-  LEAN_PATH=MODULES python3 pe_link_shown.py FILE NAME < COMMENT > PeLinkShownNAME.lean
+  LEAN_PATH=MODULES python3 show_pe_file.py FILE NAME < COMMENT > PeLinkShownNAME.lean
 
 MODULES has PeLinkConfirm and PeLinkImageRuntime compiled. The module has the bytes of FILE, what Windows reads in it, and `formed`, which proves that. Proofs about
 finished files use it for examples: see "Examples for PE files" in clanker-docs/aeneas.md. COMMENT says what the file is and how to make it.
-Not for files with thread-local data, a load configuration or resources."""
+Not for files with thread-local data, a load configuration or resources.
+
+check-lean-formats.py runs every pe_link_*.py as a test, so the name differs."""
 
 import argparse
 from pathlib import Path
@@ -138,7 +140,7 @@ def module(data, name, comment):
     decide = "(by decide +kernel)"
     return f"""import PeLinkConfirm
 
-/-! {comment.strip()} [pe_link_shown.py](pe_link_shown.py) wrote this module. -/
+/-! {comment.strip()} [show_pe_file.py](show_pe_file.py) wrote this module. -/
 namespace PeLink.Meaning.Shown{name}
 open CoreLink
 set_option maxRecDepth 100000

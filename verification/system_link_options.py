@@ -163,6 +163,15 @@ def symbols(bench):
     require({"other", "shifted"} <= {r.split()[-1] for r in run("nm", "reference.out").splitlines()}, "missing aliases")
     same(one, two, *defs, "-Wl,--allow-multiple-definition", expect=b"5 8 3 1234\n")
     same(two, one, *defs, "-Wl,-z,muldefs", expect=b"6 8 3 1234\n")
+    # GNU ld ignores the visibility of a strong definition that loses, also of a GNU unique one, but not that of a weak one.
+    for kind in (".globl", ".unique", ".weak"):
+        for name, scope, hide in (("wins", ".globl", ""), ("loses", kind, ".hidden twice")):
+            scope = ".globl twice\n.type twice,@gnu_unique_object" if scope == ".unique" else f"{scope} twice"
+            Path(f"{name}.s").write_text(f".data\n{scope}\n{hide}\ntwice: .long 1\n")
+            run("as", f"{name}.s", "-o", f"{name}.o")
+        for who, linker in bench.linkers.items():
+            run(linker, "-shared", "-z", "muldefs", "wins.o", "loses.o", "-o", "twice.so")
+            require(("twice" in exports("twice.so")) == (who in ("reference", "gnu") and kind != ".weak"), (who, kind))
     same("-Wl,--start-lib", two, one, "-Wl,--end-lib", "-Wl,--defsym=fixed=1", expect=b"6 -1 -1 1\n", skip=("gnu",))
     same(one, "-Wl,--unresolved-symbols=ignore-all", expect=b"5 -1 -1 0\n", skip=("lld",))
     same(one, "-Wl,--warn-unresolved-symbols", expect=b"5 -1 -1 0\n", skip=("lld",))

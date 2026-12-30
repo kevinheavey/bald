@@ -234,6 +234,22 @@ theorem repeats_go_and_force_their_provider (provider : Option Std.Usize) (as_ne
         exact ⟨out,by simp [keep_library,run],by simpa using v⟩
       · exact ⟨forced,rfl,by simp⟩
 
+def dropped : Slice Std.Usize := .from [1#usize,3#usize] (by simp; scalar_tac)
+theorem dropped_sorted : Sorted dropped.val := by rw [dropped,Slice.from_val]; simp
+
+/-- Inputs 1 and 3 of 5 go, so that boundaries 2 and 4 become 1 and 2. -/
+theorem two_gone : ∃ out, shift_positions (.from [2#u32,4#u32] (by simp; scalar_tac)) dropped = ok out ∧ out.val.map (·.val) = [1,2] := by
+  obtain ⟨out,run,is⟩ := boundaries_follow_the_kept_inputs (.from [2#u32,4#u32] (by simp; scalar_tac)) dropped dropped_sorted
+  refine ⟨out,run,is.trans ?_⟩
+  rw [dropped,Slice.from_val,Slice.from_val]
+  decide
+
+theorem others_stay : ∃ s, flags 5 ⟨dropped,0#usize,0#usize⟩ = ok ([true,false,true,false,true],s) := by
+  obtain ⟨s,run⟩ := only_the_removed_inputs_go dropped dropped_sorted 5 (by scalar_tac)
+  refine ⟨s,run.trans ?_⟩
+  rw [dropped,Slice.from_val]
+  rfl
+
 #print axioms boundaries_follow_the_kept_inputs
 #print axioms only_the_removed_inputs_go
 #print axioms repeats_go_and_force_their_provider

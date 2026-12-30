@@ -9,6 +9,7 @@ use bald_args_common::Input;
 use bald_elf_replace_churn::Record;
 use bald_fast_relink_plan::{Churn, FastRelinkMiss, ForeignChanges, ForeignVerdict};
 use bald_input_cache_state::CacheRead;
+use bald_macho_incr_changed::by_name::ByName;
 use bald_macho_patch_snapshot::loading::Loading;
 use bald_macho_patch_snapshot::{FileRecord, MemberKind, MemberRecord, ObjectRecord, Snapshot};
 use std::io::Write as _;
@@ -82,11 +83,17 @@ pub fn update_snapshot(
     renamed: &[(String, String)],
 ) {
     let previous: rustc_hash::FxHashMap<_, _> = renamed.iter().map(|(old, new)| (new.as_str(), old.as_str())).collect();
-    for changed in &changes.files {
-        let original = previous.get(changed.path.as_str()).copied().unwrap_or(&changed.path);
-        let Some(file) = snapshot.files.iter_mut().find(|file| file.path == original) else {
+    let recorded: Vec<Option<usize>> = {
+        let files = ByName::new(snapshot.files.len(), |index| snapshot.files[index].path.as_str());
+        (changes.files.iter())
+            .map(|changed| files.first(previous.get(changed.path.as_str()).copied().unwrap_or(&changed.path)))
+            .collect()
+    };
+    for (changed, recorded) in changes.files.iter().zip(recorded) {
+        let Some(index) = recorded else {
             continue;
         };
+        let file = &mut snapshot.files[index];
         if let Some((_, members)) = archives.iter().find(|(path, _)| *path == file.path) {
             // Members now, each keeping what was recorded of the member it
             // was; a new one is linked, and no same-size patch's to take.

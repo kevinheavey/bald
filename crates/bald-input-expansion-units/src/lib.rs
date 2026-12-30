@@ -11,7 +11,7 @@ use bald_input_cache_format::Key;
 use bald_input_cache_state as cache;
 use bald_input_expansion_group::RawGroup;
 use bald_input_expansion_group::path::FilePath;
-use bald_input_load::{InputContext, InputTime, mmap_input_at};
+use bald_input_load::{InputContext, InputTime, mmap_resolved_input};
 use bald_input_parse::{parse_object, parse_object_or_lto};
 use bald_input_scan::{MemberScan, scan_member_retained};
 use bald_input_storage::LinkStorage;
@@ -186,7 +186,30 @@ pub fn binary_input<'link>(
     rank: u32,
     position: usize,
 ) -> Result<RawGroup<'link>> {
-    let data = mmap_input_at(par, input_context, path.as_path(), position)?;
+    binary_input_at(par, input_context, path, rank, position, false)
+}
+
+/// Keep the spelling used for the _binary_ symbols separate from the
+/// backing file. Reproduction archives redirect reads to stored copies.
+/// GNU remaps a library before searching. LLD remaps the resulting path.
+pub fn binary_input_at<'link>(
+    par: &bald_par::Par,
+    input_context: &InputContext<'link>,
+    path: FilePath<'link>,
+    rank: u32,
+    position: usize,
+    resolved: bool,
+) -> Result<RawGroup<'link>> {
+    use bald_input_expansion_group::path::{note_remap, opening_path};
+    let mapped = if input_context.lld() {
+        input_context.remap_path_at(path.as_path(), position)
+    } else if let Some(mapped) = opening_path(input_context, path.as_path(), resolved, position) {
+        mapped
+    } else {
+        return Ok(RawGroup::Many(Vec::new(), 0));
+    };
+    note_remap(input_context, path.as_path(), &mapped);
+    let (data, _) = mmap_resolved_input(par, input_context, &mapped, (true, None), true, position)?;
     let storage = input_context.storage();
     bald_dso_interface_reads::note_raw(input_context.cache_recorder(), data);
     // The file's bytes are mapped behind the headers, not copied.

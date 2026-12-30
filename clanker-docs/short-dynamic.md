@@ -6,7 +6,9 @@ contents, access, constructors, unwinding. New are the names that another file c
 
 It reaches 1,544 lines of code and 500 of comments, static programs included.
 
-**It is tested, and only parts are proved.** No theorem says yet that the [detailed description](link-claim.md) implies it or that its checker is sound. What is proved so far:
+**It is tested, and only parts are proved.** No theorem says yet that the [detailed description](link-claim.md) implies it or that its checker is sound. Of the clauses of `Dynamic`, `Requests`, `Orders`,
+`Exports` and the one about copied variables are proved for a file, up to [conditions that a program tests on it](#what-the-proof-assumes). `runs` isn't proved: that in every process each reference leads to what the
+loader finds. Nor are `Starts` and `late` joined with the rest, although single theorems have their parts, and no theorem starts from the words of a command. What is proved so far:
 
 - [ShortDynamicProofs](../verification/ShortDynamicProofs.lean): references to other files leave the objects, sections and groups as they are, and the memory of a file at
   another address is that of the file, apart from the words that the loader fills.
@@ -70,7 +72,10 @@ It reaches 1,544 lines of code and 500 of comments, static programs included.
 - [ShortExportExample](../verification/ShortExportExample.lean) has a real file that meets all premises of `exports_checked` at once: a shared library with a version script, a function that others
   find, one that they don't, a thread-local variable and a constructor.
 
-Still open are copies, the step from there to `runs`, and the step from the words of a command.
+- [ShortCopyProofs](../verification/ShortCopyProofs.lean) has the clause about copied variables (`Loaded.copied_`). That the copy has the address, size and alignment that the row says, can be read and
+  written, stays writable, and is a row that glibc finds all comes from the detailed description. [ShortCopyExample](../verification/ShortCopyExample.lean) has a real program with a copy that meets all premises.
+
+Still open are the step from there to `runs`, and the step from the words of a command.
 
 ### What the proof assumes
 
@@ -88,13 +93,26 @@ These are the conditions besides the detailed description. A file that breaks on
 | `Agree.honest` | Each row that defines a name is for such a definition, for one in a section that takes no memory, for another name of a copied variable, for a limit of the image such as `_end` with the right address, or for a version. | Linkers export nothing else. |
 | `Agree.sources` | Both have the same sections of the objects, with the same contents, relocations and groups, and COMMON storage has the size that the objects ask for. The proof leaves out old lists of constructors (`.ctors`). | Both read them from the same bytes, and compilers write `.init_array`. |
 | `Agree.addresses` | The conditions `flat`, `complete`, `entries` and `low` of [ShortConditions](../verification/ShortConditions.lean) for programs without a loader. Constants are never written or run, and only the inputs have thread-local data. | The same as there. |
+| `Agree.copies` | Both have the same library for a copied variable, which isn't protected there and has the alignment that both read. If the detailed description takes it for constant, the library can't write it. The other names of the variable, with their versions, lead to the copy if others can ask for them. | Both read the same library. Linkers export all names of a copied variable that they or the program can use. |
 
 The checker of the detailed description prints the first three as `unusual`, and [ShortAgreeMain](../verification/ShortAgreeMain.lean) tests the others with `--file`.
 For the 535 compiler commands of `link_reference_covered.py --dynamic`, in C, C++ and Rust, the checker accepts 1,453 files of GNU ld, LLD and Bald in GNU mode, and none breaks one of the
 first three. The others hold for 908 of the 1,052 files of GNU ld and Bald.
-For 72, the description has no meaning for the command or the proof leaves it out: 44 have `extern "C++"` in a version script, 20 a `-z` option such as `muldefs`, 4 `--defsym`, whose names
-the description has in a file of their own, and 4 `--package-metadata`, whose note the Lean linker has in one. The program can't test the other 72: for 56 the short rules leave out an option such as
-`--exclude-libs`, for 11 the checker finds no places, and 5 the Lean linker refuses.
+The other 144 files, by reason:
+
+| Files | Reason |
+| --- | --- |
+| 44 | Patterns in `extern "C++"` in a version script. The claim leaves them out too. |
+| 24 | `--exclude-libs`, which only the short rules leave out. Distributions use it for shared libraries, so it would be the first to add. |
+| 20 | A `-z` option that the description has no meaning for, such as `muldefs`, `ibt` or `shstk` |
+| 11 | The checker of the detailed description finds no places in the file |
+| 8 | `-Ttext` and `-Ttext-segment` |
+| 4 | `--defsym`. The description has its names in a file of their own, and the proof leaves them out. |
+| 4 | `--package-metadata`. The Lean linker has its note in a file of its own. |
+| 4 each | `--copy-dt-needed-entries`, `--allow-multiple-definition`, `--error-unresolved-symbols`, `--unresolved-symbols=ignore-in-shared-libs`, `-I` for the loader, and a library that the command names as `libx.so.1` |
+| 5 | The Lean linker refuses the command: a shared library in a static link, or link-time optimization |
+
+The survey tries options one by one, so these numbers don't say how often builds use them.
 
 The work on the proof shows where the detailed description is too weak. It accepted these files, which glibc 2.39 can't run or runs wrongly:
 

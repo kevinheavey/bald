@@ -62,30 +62,9 @@ theorem append_exact (raw : Slice Std.U8) (k : Std.U32) (old : alloc.vec.Vec Not
 
 private theorem named (s : Slice Std.U8) {b : Bool} (h : core.array.equality.SliceArray.eq core.cmp.PartialEqU8 s
     (Array.make 8#usize [46#u8,100#u8,114#u8,101#u8,99#u8,116#u8,118#u8,101#u8]) = ok b) : b = true ↔ s.val = own := by
-  have all : ∀ (xs ys : List Std.U8), xs.length = ys.length → List.allM (fun (x,y) => core.cmp.PartialEqU8.eq x y) (xs.zip ys) = ok (decide (xs = ys)) := by
-    intro xs
-    induction xs with
-    | nil => intro ys h; cases ys with | nil => rfl | cons _ _ => simp at h
-    | cons x xs ih =>
-      intro ys h
-      cases ys with
-      | nil => simp at h
-      | cons y ys =>
-        have h := ih ys (by simpa using h)
-        rw [List.zip_cons_cons,List.allM_cons]
-        by_cases e : x = y
-        · simp [core.cmp.PartialEqU8,e,h]
-        · simp [core.cmp.PartialEqU8,e]; rfl
-  unfold core.array.equality.SliceArray.eq at h
-  split at h
-  · rename_i len
-    have : decide (s.val = own) = b := by simpa using (all s.val own len).symm.trans h
-    rw [← this]; simp
-  · rename_i len
-    have : b = false := by simpa using h.symm
-    subst this
-    simp only [Bool.false_eq_true,false_iff]
-    exact fun e => len (by rw [e]; rfl)
+  rw [CoffTitles.equals] at h
+  have h : decide (s.val = own) = b := (Result.ok.injEq ..).mp h
+  rw [← h]; simp
 
 /-- What one section does to the list of options and to the place where those that count begin. -/
 def Adds (data : Slice Std.U8) (declared : Bool) (x : Header) (l : List Std.U8) (old new : List Option_) (start start' : Nat) : Prop :=
@@ -251,14 +230,9 @@ theorem notes_exact {data : Slice Std.U8} {h : PeLink.Header} {strings : StringT
         rw [taken,picked_more,ite_eq_right (by rw [long]; exact yes),List.append_nil]
         exact known.each
 
-theorem text_inj {a b : List Std.U8} (h : text a = text b) : a = b := by
-  have one := CoffTitles.same_text a
-  rw [h] at one
-  exact List.map_injective_iff.mpr (fun _ _ h => UScalar.eq_of_val_eq h) (one.trans (CoffTitles.same_text b).symm)
-
 private theorem own_text (l : List Std.U8) : ".drectve" = text l ↔ l = own := by
   rw [show ".drectve" = text own by decide +kernel]
-  exact ⟨fun h => (text_inj h).symm,fun h => by rw [h]⟩
+  exact ⟨fun h => (CoffTitles.text_inj h).symm,fun h => by rw [h]⟩
 
 private theorem at_place {α : Type} {l : List α} {i : Nat} {lt : i < l.length} {x : α} (h : l[i]? = some x) : l.get ⟨i,lt⟩ = x := by
   rw [List.getElem?_eq_getElem lt] at h; exact Option.some.inj h

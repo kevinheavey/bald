@@ -1,24 +1,11 @@
 import GotFilled
+import GotLibrary
 import GotStoresExample
 
-/-! A shared library with all that the theorems of `GotFilled` ask for. It has 536 bytes. The variable `t` is 8 bytes behind the start of its thread-local block. The GOT starts at 0x11e8 with
-the distance of `t` from the thread pointer, which the loader writes, and goes on with a pair for `t`: the loader writes the module, and the linker the place in the block. The last word
-has the address of the number `x` at 0x1208. The packed table lists it, so the loader adds the place of the library. -/
+/-! The small library of `GotLibrary` has all that the theorems of `GotFilled` ask for. -/
 open Aeneas Aeneas.Std Result
-open SystemLink SystemLink.Meaning SystemLink.Stages GotFilled
+open SystemLink SystemLink.Meaning SystemLink.Stages GotFilled GotLibrary
 namespace GotFilledExample
-open private parse from SystemLinkAudit
-
-def stored : List Nat := [
-  127,69,76,70,2,1,1,0,0,0,0,0,0,0,0,0,3,0,62,0,1,0,0,0,0,0,0,0,0,0,0,0,64,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,64,0,56,0,3,0,0,0,0,0,0,0,1,0,0,0,6,0,0,0,0,0,0,0,0,0,
-  0,0,0,16,0,0,0,0,0,0,0,16,0,0,0,0,0,0,24,2,0,0,0,0,0,0,24,2,0,0,0,0,0,0,0,16,0,0,0,0,0,0,2,0,0,0,6,0,0,0,56,1,0,0,0,0,0,0,56,17,0,0,0,0,0,0,56,17,0,0,0,0,0,0,160,0,
-  0,0,0,0,0,0,160,0,0,0,0,0,0,0,8,0,0,0,0,0,0,0,7,0,0,0,4,0,0,0,216,1,0,0,0,0,0,0,216,17,0,0,0,0,0,0,216,17,0,0,0,0,0,0,16,0,0,0,0,0,0,0,16,0,0,0,0,0,0,0,8,0,0,0,0,0,
-  0,0,232,17,0,0,0,0,0,0,18,0,0,0,0,0,0,0,8,0,0,0,0,0,0,0,240,17,0,0,0,0,0,0,16,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
-  0,0,0,0,5,0,0,0,0,0,0,0,48,17,0,0,0,0,0,0,6,0,0,0,0,0,0,0,24,17,0,0,0,0,0,0,10,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,7,0,0,0,0,0,0,0,232,16,0,0,0,0,0,0,8,0,0,0,0,0,0,0,48,0,
-  0,0,0,0,0,0,9,0,0,0,0,0,0,0,24,0,0,0,0,0,0,0,36,0,0,0,0,0,0,0,16,18,0,0,0,0,0,0,35,0,0,0,0,0,0,0,8,0,0,0,0,0,0,0,37,0,0,0,0,0,0,0,8,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
-  0,0,0,0,0,0,0,9,0,0,0,0,0,0,0,7,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,8,0,0,0,0,0,0,0,8,18,0,0,0,0,0,0,5,0,0,0,0,0,0,0,0,18,0,0,0,0,0,0]
-
-def bytes : ByteArray := ⟨(stored.map UInt8.ofNat).toArray⟩
 
 /-! ## What Bald knows -/
 
@@ -31,16 +18,35 @@ def slots : GotStores.Slots Unit := {GotStoresExample.slots with
   flags := flags
   module := ⟨true,true,0x11d8#u64,0#u64,0#u64⟩}
 
-instance : bald_output_dyn_records.Foreign Unit := by constructor <;> exact Unit
-instance : bald_output_dyn_records.Calls Unit := ⟨fun _ _ => fail .panic,fun _ _ _ _ => ok none,fun _ _ _ _ => ok none,fun _ _ => fail .panic,fun _ _ _ => ok false,fail .panic,
-  fun _ _ _ => ok 0x11e0#u64,fun _ _ _ _ => ok (.Ok none)⟩
+-- Which foreign types and functions there are depends on the rest of the workspace.
+set_option linter.unusedTactic false in
+instance : bald_output_dyn_records.Foreign Unit := by
+  constructor
+  all_goals intros
+  all_goals exact Unit
+set_option linter.unusedTactic false in
+instance : bald_output_dyn_records.Calls Unit := by
+  constructor
+  all_goals first
+    | exact fun (_ : bald_output_dyn_records.bald_got_key.GotTarget) _ _ => ok 0x11e0#u64
+    | exact fun _ _ (_ : bald_output_dyn_records.bald_got_key.GotTarget) => ok false
+    | exact fun _ _ _ (_ : bald_output_dyn_records.bald_input_types.InputSymbolId) => ok none
+    | exact fun _ _ _ (_ : bald_output_dyn_records.bald_input_types.GlobalId) => ok none
+    | exact fun _ _ _ (_ : bald_output_dyn_records.bald_got_key.GotTarget × Std.I64) => ok (.Ok none)
+    | intros; exact fail .panic
+
+/-- Every table is empty, every number zero and every condition false. -/
+macro "blank" : tactic => `(tactic| repeat' first
+  | exact () | exact false | exact 0#u64 | exact 0#u32 | exact 0#u16 | exact 0#u8 | exact 0#usize | exact none
+  | exact alloc.vec.Vec.new _ | exact Slice.from [] (by simp) | exact "" | exact Array.repeat _ (0#u64) | exact Array.repeat _ (0#u32)
+  | exact Array.repeat _ none | exact id | constructor!)
 
 /-- What writes the relocations. -/
 def records : TlsRecords.Slots Unit where
   got := ⟨⟨[]⟩,none,alloc.vec.Vec.new _,0#u64,8#u64,0#u64,false,false,0#u32,none,none⟩
   flags := flags
   dynsyms := .Sparse ⟨[]⟩
-  resolution := ()
+  resolution := by blank
   symbols := .from [] (by simp)
   module := ⟨true,true,0x11d8#u64,0#u64,0#u64⟩
   kinds := ⟨18#u32,16#u32,17#u32,36#u32⟩
@@ -71,7 +77,7 @@ def moving : bald_output_dyn_records.got.Slots (σ := Unit) where
   imports := .Sparse ⟨[]⟩
   packed := true
   tags := ()
-  resolution := ()
+  resolution := by blank
 
 theorem x_moves : GotRecords.Finds moving 0x1208#u64 true (.Global 1#u32) :=
   ⟨false,4#u8,by rfl,by simp [moving,flags],by simp [moving,bald_output_dyn_records.bald_resolve_types.GlobalValues.get,bald_output_dyn_records.bald_input_types.GlobalId.index,core.slice.Slice.get,
@@ -82,62 +88,16 @@ theorem t_at : TlsRecords.At records (.Global 0#u32) (.here 0x11e0#u64) := by
   refine ⟨?_,rfl⟩
   simp [bald_output_dyn_records.bald_reloc.got_target_dynsym,records,bald_output_dyn_records.bald_input_types.GlobalId.index,one,core.bool.Bool.then,lift,show flags.index_usize (UScalar.cast .Usize 0#u32) = ok 0#u8 from GotStores.index (by simp [flags])]
 
-/-! ## The library and its file -/
-
-def data : Contribution := {GotStoresExample.data 1 ".tdata" 0x403 0 with size := 16}
-def object : ObjectFile := {GotStoresExample.object with sections := #[default,data,GotStoresExample.data 2 ".data" 3 5], symbols := #[default,⟨"t",1,6,2,.inside 1,8,8,0⟩,⟨"x",1,1,2,.inside 2,0,8,0⟩]}
-def resolved : Resolved := {files := #[object], names := #[#[none,some 0,some 1]],
-                            globals := #[{«name» := "t", owner := .regular 0 1, visibility := 2},{«name» := "x", owner := .regular 0 2, visibility := 2}], libraries := #[]}
-def program : Selection := {options := {(default : Options) with kind := .shared}, atoms := #[⟨0,data⟩,⟨0,GotStoresExample.data 2 ".data" 3 5⟩], link := ⟨resolved,#[2]⟩}
-def places : Places := {count := 1, base := (({} : Std.HashMap Section Nat).insert (0,1) 0x11d8).insert (0,2) 0x1208}
-def case (f : File) : Case := ⟨program,places,f⟩
-
-/-- What the proof reads from the file. -/
-def facts (v : View) : Bool :=
-  v.machine == .x86 && v.entries == [⟨0x1200,8,0,0x1208⟩,⟨0x11e8,18,0,8⟩,⟨0x11f0,16,0,0⟩] && v.writes bytes == [(0x1200,8),(0x11e8,8),(0x11f0,8)] && v.template == some (0x11d8,16,16,8) && v.offset bytes 0x11f8 8 == some 504 &&
-    v.offset bytes 0x1200 8 == some 512 && v.kind == 3 && (match Relr.Elf.table bytes v.segments v.tags 36 35 37 8 with
-      | .ok t => Relr.readIncremental (Relr.Elf.payload bytes t) == some [0x1200]
-      | .error _ => false)
-
-theorem opens : ∃ f, File.open bytes none = .ok f ∧ f.bytes = bytes ∧ facts f.view = true :=
-  GotStoresExample.opened (ws := [(0x1200,8),(0x11e8,8),(0x11f0,8)]) (by decide +kernel) fun w is => by
-    have : w.spans bytes = #[(0x11e8,8),(0x11f0,8),(0x1200,8)] := by unfold View.spans; rw [is]; simp [List.mergeSort]
-    rw [this]; decide
-
 /-- **The words of the library hold what they are for**: two that the loader writes by the relocations of Bald, a number that Bald stores, and an
 address that Bald stores and the packed table names. -/
 theorem example_filled : ∃ c : Case, File.open c.bytes none = .ok c.file ∧ c.shared = true ∧ Same slots records c ∧ Meant slots records c 0 (.Global 0#u32) (.Global 0#u32) ∧
     Spots.holds c .threadOffset 0 0x11e8 = true ∧ Spots.holds c .general 0 0x11f0 = true ∧ Packed slots c (.Global 1#u32) 0x1200 ∧ Spots.holds c .address 1 0x1200 = true := by
   obtain ⟨f,opened,own,all⟩ := opens
-  simp only [facts,Bool.and_eq_true,beq_iff_eq] at all
-  obtain ⟨⟨⟨⟨⟨⟨⟨machine,entries⟩,writes⟩,block⟩,place_⟩,word⟩,_⟩,table⟩ := all
-  have by_ {a code addend : Nat} (mem : (⟨a,code,0,addend⟩ : Entry) ∈ [(⟨0x1200,8,0,0x1208⟩ : Entry),⟨0x11e8,18,0,8⟩,⟨0x11f0,16,0,0⟩]) : GotWords.By (case f) a code 0 addend := by
-    refine GotWords.row_listed (c := case f) (e := ⟨a,code,0,addend⟩) machine (by rw [show (case f).view.entries = _ from entries]; exact mem) fun x other _ => ?_
-    rw [show (case f).view.entries = _ from entries] at other
-    simp only [List.mem_cons,List.not_mem_nil,or_false] at other
-    rcases other with rfl | rfl | rfl <;> decide
-  have number_ : GotWords.Stays (case f) 0x11f8 8 := by
-    refine ⟨GotWords.unlisted (c := case f) ?_,?_,?_⟩
-    · rw [show (case f).view.entries = _ from entries]; decide
-    · unfold Case.number Case.near
-      rw [show (case f).bytes = bytes from own,show (case f).view.offset bytes 0x11f8 8 = _ from place_]
-      decide +kernel
-    · unfold File.still
-      rw [show (case f).file.bytes = bytes from own,show (case f).file.view.writes bytes = _ from writes]
-      decide
+  obtain ⟨machine,entries,block,word,table⟩ := reads all
+  have by_ := @listed f all
+  have number_ := stays own all
   have block_ : (case f).block.1 = 0x11d8 := by unfold Case.block; rw [show (case f).view.template = _ from block]; rfl
   have same : Same slots records (case f) := ⟨machine,⟨rfl,rfl⟩,rfl,nofun,⟨block_,rfl⟩,nofun,rfl,⟨rfl,rfl,rfl,rfl⟩,rfl⟩
-  have stands {k n o a : Nat} (is : (k,n,o,a) ∈ [(0,1,8,0x11e0),(1,2,0,0x1208)]) : (case f).stands k a 0 true = true := by
-    have fixed : ∀ x ∈ [(0,1,8,0x11e0),(1,2,0,0x1208)], program.link.place x.1 = .inside 0 x.2.1 x.2.2.1 ∧ program.plan.dynamic x.1 = false ∧ program.plan.kind x.1 ≠ 10 ∧
-        Case.mergeable resolved.files[0]!.sections[x.2.1]! = false := by decide +kernel
-    obtain ⟨place,still,plain,whole⟩ := fixed _ is
-    have home : (case f).home (0,n) o = some a := by
-      simp only [List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at is
-      rcases is with ⟨_,rfl,rfl,rfl⟩ | ⟨_,rfl,rfl,rfl⟩ <;> simp [Case.home,case,places,Std.HashMap.getElem_insert]
-    unfold Case.stands Case.dynamic Case.indirect
-    rw [show (case f).place k = _ from place,show (case f).plan.dynamic k = false from still]
-    simp only [show (case f).link.source.files[0]! = resolved.files[0]! from rfl,whole,home,show ((case f).plan.kind k == 10) = false from beq_eq_false_iff_ne.mpr plain]
-    simp
   have owns : (case f).owns 0 0x11e0 0 = true := by
     unfold Case.owns
     rw [show (case f).place 0 = .inside 0 1 8 from rfl,show (case f).view.template = _ from block]

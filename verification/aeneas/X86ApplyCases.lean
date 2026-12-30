@@ -79,6 +79,7 @@ instance : Foreign Model := by constructor <;> exact Unit
 instance : ForeignCalls Model := by
   constructor
   foreign_fn bald_output_apply_routing.weak_call_plt => fun _ _ _ _ _ _ => ok (some 0x1030#i64)
+  foreign_fn bald_got_types.GotTable.get => fun _ _ => ok none
   all_goals intros; exact fail .panic
 
 set_option linter.unusedTactic false in
@@ -87,6 +88,32 @@ def calling : Section (σ := Model) := {(by repeat' (first | exact () | exact no
 /-- The call of a function without an address goes to that entry, with the addend of the relocation. -/
 def SectionCallee : Option (Int × Int) := match (row.Section.operands calling 4#u32 1#u32 0#u64 (-4)#i64).match with
   | .ok ⟨v, a⟩ => some (v.val, a.val)
+  | _ => none
+
+/-! What the applier does in a shared library, whose GOT has no offsets from the thread pointer. -/
+
+set_option linter.unusedTactic false in
+def symbol : bald_elf_abi.Sym := by repeat' (first | exact 0#u64 | exact 0#u32 | exact 0#u16 | exact 0#u8 | constructor!)
+
+/-- The only symbol is a local one. -/
+def library (t : Std.U32) : ApplyInput (σ := Model) :=
+  { job := calling.job, obj := {calling.obj with symbols := .from [symbol] (by simp; scalar_tac), first_global := 1#usize, elf32 := false}, resolution := calling.resolution, layout := {calling.layout with shared := true, pie := true, lld := false}
+    shared_dyn := none, branch_routes := none, src := section_ [0xff, 0x10], rela := ⟨0#u64, UScalar.cast .U64 t, 0#i64⟩, off := 0#usize, rtype := t, sym_idx := 0#usize, symbol := 0#i64, addend := 0#i64, place := 0#i64
+    thread_pointer := 8#i64, dynamic_thread_pointer := 1#i64 }
+
+/-- The call of a descriptor stays. -/
+def LibraryCall : Option (List Nat) := match (tls.apply_descriptor_call (section_ [0xff, 0x10]) (library 35#u32)).match with
+  | .ok s => some (shown s)
+  | _ => none
+
+/-- The loader fills no distance of a call. The table of the library's dynamic symbols isn't read for that. -/
+def LibraryBranch : Option Bool := match (basic.loader_fills (library 4#u32)).match with
+  | .ok b => some b
+  | _ => none
+
+/-- Offsets of thread-local variables count from the start of the block, also in code. -/
+def LibraryBlock : Option Int := match (tls.dtp_base (library 21#u32)).match with
+  | .ok b => some b.val
   | _ => none
 
 end X86ApplyCases

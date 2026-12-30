@@ -121,7 +121,7 @@ theorem moved : ∃ q, PutBytes.Puts lookup () calls ([],empty) ([],q) ∧
   have impossible : some (17 : UInt8) = some 0 := congrFun exactFile 1
   contradiction
 
-theorem unmapped : bald_elf_replace_placed.put lookup noRooms () empty 0x400007#u64 copy =
+theorem unmapped_target : bald_elf_replace_placed.put lookup noRooms () empty 0x400007#u64 copy =
     ok (.Err "unmapped",noRooms,empty) :=
   refused _ _ _ (by simp [copy]) _ rfl
 
@@ -161,6 +161,6 @@ def replay (limit : Std.Usize) : Option (Option (List Nat)) :=
 #print axioms matched
 #print axioms ran
 #print axioms moved
-#print axioms unmapped
+#print axioms unmapped_target
 #print axioms short
 end IncrementalElf.Moving.Sample

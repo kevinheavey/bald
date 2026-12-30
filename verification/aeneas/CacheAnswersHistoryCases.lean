@@ -93,7 +93,7 @@ theorem silent :
   rw [old] at bytes
   exact different bytes
 
-attribute [local instance] CacheAnswersCases.instForeignBool_cacheAnswersCases
+attribute [local instance] CacheAnswersCases.foreign
 
 -- Keep the test probe and symbol offsets fixed, including on the silent
 -- rewrite. No property of the probe distinguishes the two reads here.

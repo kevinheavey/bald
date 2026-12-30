@@ -16,7 +16,6 @@ use bald_input_storage::LinkStorage;
 use bald_par::Mutex;
 use bald_performance_policy::input::PRODUCTION as INPUT_POLICY;
 use memmap2::Mmap;
-#[cfg(target_os = "linux")]
 use rustc_hash::FxHashMap;
 use std::borrow::Cow;
 use std::fs::File;
@@ -45,6 +44,7 @@ pub struct InputContext<'a> {
     pub archive_indexes: bald_input_archive_index::catalog::Catalog<'a>,
     cache: cache::CacheRecorder<'a>,
     dependencies: bald_input_cache_notes::dependencies::Ledger,
+    pub raw_libraries: Option<Box<Mutex<FxHashMap<usize, PathBuf>>>>,
     pub piped: bald_input_cache_notes::dependencies::Piped<'a>,
     /// Whether reports (`--reproduce`, dependency files) need every file read.
     pub record_dependencies: bool,
@@ -108,6 +108,7 @@ impl<'a> InputContext<'a> {
             diagnostics: None,
             cache,
             dependencies: bald_input_cache_notes::dependencies::Ledger::new(record_dependencies),
+            raw_libraries: None,
             piped: Default::default(),
             record_dependencies,
             archive_reports: None,
@@ -223,8 +224,7 @@ impl<'a> InputContext<'a> {
         self.search_dirs.with(|noted| noted.retain(|(_, p, _)| *p != position));
     }
     pub fn search_dirs(&self) -> Vec<PathBuf> {
-        let dirs = self.script_search_dirs();
-        dirs.into_iter().map(|(_, dir)| dir).collect()
+        self.script_search_dirs().into_iter().map(|(_, dir)| dir).collect()
     }
     pub fn script_search_dirs(&self) -> Vec<(usize, PathBuf)> {
         let mut noted = self.search_dirs.with(|noted| noted.clone());

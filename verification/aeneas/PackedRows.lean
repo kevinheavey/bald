@@ -416,6 +416,16 @@ theorem rows_read_back (wide rela : Bool) : ∀ (rs : List Bytes) (o : Nat) (a :
       rw [ih]
       simp
 
+/-- One record of a 64-bit file: address 0x3000, type 8, addend 5. -/
+def relative : Slice Std.U8 := .from ([0#u8,0x30#u8] ++ List.replicate 6 0#u8 ++ [8#u8] ++ List.replicate 7 0#u8 ++ [5#u8] ++ List.replicate 7 0#u8) (by simp; scalar_tac)
+
+set_option maxRecDepth 4096 in
+theorem relative_packed : ∃ out, encode relative true true = ok (.Ok out) ∧ out.val = [0x41#u8,0x50#u8,0x53#u8,0x32#u8] ++ (numbers true true 1 relative.val).flatMap SignedLeb.encode :=
+  encode_exact relative true true 1 (by rw [relative,Slice.from_val]; decide) (by scalar_tac)
+
+/-- The same record is one and a half of those without an addend. -/
+theorem relative_partial : encode relative true false = ok (.Err ()) := partial_refused relative true false (by rw [relative,Slice.from_val]; decide)
+
 #print axioms encode_exact
 #print axioms partial_refused
 #print axioms values_read_back

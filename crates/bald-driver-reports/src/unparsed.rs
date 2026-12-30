@@ -9,7 +9,7 @@ use std::path::Path;
 /// Write the archive ld.lld's command line asks for, if it does. It holds the
 /// files the command line names: a refused one searches for no library.
 #[cold]
-pub fn reproduce(par: &bald_par::Par, diagnostics: &Diagnostics, command: CommandLine<'_>) {
+pub fn reproduce(par: &bald_par::Par, diagnostics: &Diagnostics, command: CommandLine<'_, '_>) {
     if !command.program.is_some_and(bald_args_spelling::names_ld_lld) {
         return;
     }

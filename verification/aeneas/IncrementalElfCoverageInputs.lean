@@ -20,7 +20,7 @@ def recorded (c : FileCheck) : Key := (c.cache_path.val,c.path.val)
 def returned (p : ChangedInput) : Key :=
   (alloc.string.String.bytes p.cache_path,alloc.string.String.bytes p.path)
 
-/-- The opaque callback in the translation copies both paths in
+/-- In the translation, the callback has no body and copies both paths in
 `bald_fast_relink_inspect::new_bytes`. Only successful calls matter. -/
 def Copies (build : Build ChangedInput) : Prop :=
   ∀ {par c data hash time p}, build.patch par c data hash time = ok (.Ok p) →

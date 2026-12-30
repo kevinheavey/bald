@@ -218,8 +218,8 @@ pub fn record_gcpre<'link>(
         return;
     }
     if !set_record_gcpre(cache, record, parts) {
-        // Not a cacheable file (archive member, DSO): no record, and no
-        // staleness signal — a miss here recurs every link by design.
+        // No record, so there is nothing to refresh. Patch-only members
+        // with records still signal misses even though we omit their scans.
         return;
     }
     if !hit {

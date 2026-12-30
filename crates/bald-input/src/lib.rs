@@ -3,11 +3,11 @@ use bald_args_common::{Input, InputKind};
 use bald_error::ResultExt as _;
 use bald_error_core::ErrorKind;
 use bald_input_expansion_group::RawGroup;
-use bald_input_expansion_group::opening::GroupEnds;
+use bald_input_expansion_group::opening::{GroupEnds, InputModes};
 use bald_input_expansion_group::path::{FilePath, retain_file_path, searched_library};
 use bald_input_expansion_group::registry::Registry;
 use bald_input_expansion_units::kind::{Kind, detect_kind};
-use bald_input_expansion_units::{binary_input, expand_object, lazy_object, lto_unit};
+use bald_input_expansion_units::{binary_input_at, expand_object, lazy_object, lto_unit};
 use bald_input_libsearch::{LibrarySearch, probe};
 use bald_input_load::{InputContext, mmap_input, mmap_input_meta_mode};
 use bald_input_scan::scan_member_retained;
@@ -156,8 +156,9 @@ fn open_groups<'arg: 'link, 'link>(
         after_default: false,
         memory: input_context.script_memory().and_then(|order| order.initial.as_ref()),
     };
-    let resolve = |par: &bald_par::Par, (input, rank), libraries: &LibrarySearch<'_>, position| {
-        resolve_input(par, input_context, static_mode, (input, rank, position), libraries)
+    let resolve = |par: &bald_par::Par, index: usize, libraries: &LibrarySearch<'_>, binary| {
+        let input = (&inputs[index], &ranks[index], index, binary);
+        resolve_input(par, input_context, static_mode, input, libraries)
     };
     let _prefetch = (!serial && inputs.len() >= bald_input_prefetch::MIN_INPUTS).then(|| {
         bald_input_prefetch::start(
@@ -180,17 +181,16 @@ fn open_groups<'arg: 'link, 'link>(
         {
             return Ok(RawGroup::producer(file, input.0, *input.1));
         }
-        let input = resolve(par, input, &libraries, index)?;
+        let input = resolve(par, index, &libraries, input.0.binary)?;
         let context = ExpansionContext {
             dependency_group: (context.dependency_group.0, index),
             remap_position: index,
             stat_len,
             ..context
         };
-        // A -T script's `binary` is the `-b` its INPUT and GROUP files start with.
         if input.binary && !input.script_applied {
             input_context.note_dependency_order(input.path.as_path(), context.dependency_group);
-            return binary_input(par, input_context, input.path, input.rank, index);
+            return binary_input_at(par, input_context, input.path, input.rank, index, input.remapped);
         }
         expand_path(par, input, &context, 0, &mut { input.rank })
     };
@@ -209,35 +209,36 @@ fn open_groups<'arg: 'link, 'link>(
     let mut script_dirs = input_context.script_search_dirs();
     let mut memory = context.memory.cloned();
     let mut memory_cursor = 0;
-    let mut target = None;
-    let mut mode_events = input_context.script_format.modes().iter().peekable();
+    let mut modes = InputModes::new(input_context.script_format.modes());
+    let corrected = after.is_none().then(|| modes.target_inputs(inputs, &groups)).flatten();
+    let search = corrected.as_deref().map(|inputs| LibrarySearch::for_inputs(lib_dirs, input_context, inputs));
+    let libraries = search.as_ref().unwrap_or(&libraries);
+    let fallback = FormatFallback::new();
+    let context = match corrected.as_deref() {
+        Some(source_inputs) => ExpansionContext { libraries, source_inputs, format_fallback: &fallback, ..context },
+        None => context,
+    };
     for (index, group) in groups.iter_mut().enumerate() {
+        let input = &inputs[index];
+        let mut binary = input.binary;
         if after.is_none() {
-            while mode_events.peek().is_some_and(|event| event.0 <= index) {
-                mode_events.next();
-                target = None;
-            }
-            if let Some(binary) = target.filter(|&binary| binary != inputs[index].binary) {
+            binary = modes.binary(index, input);
+            let retry = corrected.is_some()
+                && (matches!(input.kind, InputKind::Lib(_))
+                    || matches!(group, Ok(RawGroup::Script(..)) | Err(_))
+                        && !matches!(&input.kind, InputKind::ScriptFile(file) if file.producer));
+            if binary != input.binary || retry {
                 input_context.forget_search_dirs(index);
-                *group = resolve(par, (&inputs[index], &ranks[index]), &libraries, index).and_then(|mut input| {
-                    input.binary = binary;
-                    expand_path(
-                        par,
-                        input,
-                        &ExpansionContext {
-                            remap_position: index,
-                            dependency_group: (context.dependency_group.0, index),
-                            ..context
-                        },
-                        0,
-                        &mut { input.rank },
-                    )
-                });
+                let current = ExpansionContext {
+                    remap_position: index,
+                    dependency_group: (context.dependency_group.0, index),
+                    ..context
+                };
+                *group = resolve(par, index, libraries, binary)
+                    .and_then(|input| expand_path(par, input, &current, 0, &mut { input.rank }));
                 script_dirs = input_context.script_search_dirs();
             }
-            if let Ok(group) = &group {
-                target = group.input_target().or(target);
-            }
+            modes.observe(group);
         }
         if let Some(order) = input_context.script_memory() {
             order.advance(&mut memory_cursor, index, &mut memory).map_err(anyhow::Error::msg)?;
@@ -266,7 +267,7 @@ fn open_groups<'arg: 'link, 'link>(
             ..context
         };
         input_context.forget_search_dirs(index);
-        *group = resolve(par, (&inputs[index], &ranks[index]), &search, index)
+        *group = resolve(par, index, &search, binary)
             .and_then(|input| expand_path(par, input, &searched, 0, &mut { input.rank }));
         if let Ok(group) = group {
             group.observe_memory(&mut memory);
@@ -424,7 +425,7 @@ fn resolve_input<'arg: 'link, 'link>(
     par: &bald_par::Par,
     input_context: &InputContext<'link>,
     static_mode: bool,
-    (input, &rank, position): (&Input<'arg>, &u32, usize),
+    (input, &rank, position, binary): (&Input<'arg>, &u32, usize, bool),
     libraries: &LibrarySearch<'_>,
 ) -> Result<ExpansionPath<'link>> {
     let (p, dso_name): (FilePath<'link>, Option<&'link str>) = match &input.kind {
@@ -455,8 +456,18 @@ fn resolve_input<'arg: 'link, 'link>(
                     remapped: true,
                 });
             }
+            let search = libraries.for_input(input_context, binary);
             let resolved =
-                libraries.find(par, input_context, &name, input.link_static || (static_mode && input_context.lld()))?;
+                search.find(par, input_context, &name, input.link_static || (static_mode && input_context.lld()))?;
+            if let Some(paths) = &input_context.raw_libraries {
+                paths.with(|found| {
+                    if binary {
+                        found.insert(position, resolved.clone());
+                    } else {
+                        found.remove(&position);
+                    }
+                });
+            }
             searched_library(input_context.storage(), &name, resolved, input_context.lld())
         }
         InputKind::ScriptFile(file) => {
@@ -482,7 +493,7 @@ fn resolve_input<'arg: 'link, 'link>(
         as_needed: input.as_needed,
         copy_needed: input.copy_needed,
         whole_archive: input.whole_archive,
-        binary: input.binary,
+        binary,
         lazy: input.lazy,
         link_static: input.link_static,
         rank,
@@ -735,6 +746,7 @@ fn expand_input_script<'link>(
         }
         let at = ranks.next(entry.group, cursor).context("too many inputs to order")?;
         let storage = context.input.storage();
+        let libraries = context.libraries.for_input(context.input, entry.binary);
         let (resolved, dso_name) = if let Some(lib) = (context.input.lld() || !entry.quoted)
             .then(|| entry.path.as_os_str().as_encoded_bytes().strip_prefix(b"-l"))
             .flatten()
@@ -756,7 +768,7 @@ fn expand_input_script<'link>(
                 continue;
             }
             let lib = mapped.as_os_str();
-            let found = (context.libraries).find_native(
+            let found = libraries.find_native(
                 par,
                 context.input,
                 lib,
@@ -788,7 +800,7 @@ fn expand_input_script<'link>(
                 } else {
                     parent.join(&entry.path)
                 };
-                context.libraries.search_script_input(par, context.input, &entry.path, local, direct)
+                libraries.search_script_input(par, context.input, &entry.path, local, direct)
             };
             if checks_entries {
                 context.input.check_not_output(&entry.path.to_string_lossy(), &resolved)?;
@@ -897,6 +909,10 @@ fn expand_path<'link>(
     if depth > 8192 {
         bail!("{}: linker scripts nested too deeply", path.as_path().display());
     }
+    // A -T script's binary flag governs its entries.
+    if input.binary && !input.script_applied {
+        return binary_input_at(par, context.input, path, rank, context.remap_position, input.remapped);
+    }
     let gnu_remap = !context.input.lld() && !input.remapped;
     let Some(mapped) = bald_input_expansion_group::path::opening_path(
         context.input,
@@ -906,9 +922,6 @@ fn expand_path<'link>(
     ) else {
         return Ok(RawGroup::Many(Vec::new(), 0));
     };
-    if input.binary && !input.script_applied {
-        return binary_input(par, context.input, path, rank, context.remap_position);
-    }
     let named = depth == 0 && dso_name.is_none();
     if gnu_remap {
         bald_input_expansion_group::path::note_remap(context.input, path.as_path(), &mapped);

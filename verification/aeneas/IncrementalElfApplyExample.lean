@@ -17,7 +17,7 @@ def data : Plain := ⟨0x400004#u64,some copy,none,false,none⟩
 def kind : Kind := fun _ _ => some 3
 def batch (mode : Bool) := run (lookup mode) () Mir.body .x86 kind [oldRow] [data]
 
-theorem plan : Moving.Plan (layout fresh) [gone] [fresh] (Mir.trap .x86)
+theorem applied_plan : Moving.Plan (layout fresh) [gone] [fresh] (Mir.trap .x86)
     (fun a n => Mir.clears (kind a n)) image.length :=
   ⟨Moving.Sample.plan.abandoned,by decide,Moving.Sample.plan.padding,
     Moving.Sample.plan.live,Moving.Sample.plan.plain⟩
@@ -60,13 +60,13 @@ theorem succeeds (mode : Bool) : ∃ q, batch mode noRooms empty = ok (.Ok q) :=
   change (do let final ← finish noSegments q'; ok (core.result.Result.Ok final)) = _
   simp [finished]
 
-theorem moved (mode : Bool) :
+theorem applied_move (mode : Bool) :
     ∃ q, batch mode noRooms empty = ok (.Ok q) ∧
       Writes (layout gone) (layout fresh) (file image)
         (Production.publish 0 (some stamp) (file (ordered image q))) := by
   obtain ⟨q,ran⟩ := succeeds mode
   have h := writes (initial := noRooms) moves free (by simp [ReplacedLink.Follows,stays,Moving.Sample.owner])
-    plan (by simp [image]; scalar_tac) (by simp [layout,stamp,image])
+    applied_plan (by simp [image]; scalar_tac) (by simp [layout,stamp,image])
     ⟨by simp [noRooms],by simp [noRooms]⟩ rfl (by simp [Separate,noRooms])
     (.cons (oldInput mode) .nil) (.cons (newInput mode) .nil) ran .logical
   exact ⟨q,ran,h.2.2.1⟩
@@ -111,11 +111,11 @@ def test (mode : Bool) : Bool :=
 
 #guard test true
 #guard test false
-#print axioms plan
+#print axioms applied_plan
 #print axioms oldInput
 #print axioms newInput
 #print axioms succeeds
-#print axioms moved
+#print axioms applied_move
 #print axioms boundary
 #print axioms denied
 #print axioms tooWide

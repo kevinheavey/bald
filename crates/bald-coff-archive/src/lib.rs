@@ -788,6 +788,16 @@ pub fn is_msvc_gl(data: &[u8]) -> bool {
     data.starts_with(&[0, 0, 255, 255, 1, 0]) && data.get(12..28) == Some(&MSVC_GL_CLASS)
 }
 
+/// Request a second pass only on reaching a selected /GL object.
+#[derive(Debug)]
+pub struct MsvcGl;
+
+impl std::fmt::Display for MsvcGl {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("MSVC /GL input requires /LTCG")
+    }
+}
+
 #[doc(hidden)]
 pub fn is_bigobj(body: &[u8]) -> bool {
     body.starts_with(&[0, 0, 0xff, 0xff])

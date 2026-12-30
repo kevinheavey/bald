@@ -312,6 +312,21 @@ class Examples(unittest.TestCase):
             # No line names this format.
             self.assertEqual(wrong("elf", "bare"), ([], ""))
 
+    def test_stray(self):
+        """A line has to name an entry of its catalog, and an entry with the example has to use that one."""
+        with tempfile.TemporaryDirectory() as temp:
+            script = start(SCRIPT.parents[1])
+            script.LISTED, script.OPEN_RUNS = Path(temp) / "list.tsv", Path(temp) / "open.tsv"
+            script.LISTED.write_text("format\tentry\tmodule\ttheorem\tstream\n" + "".join(
+                f"elf\t{entry}\tM\tt\t{stream}\n" for entry, stream in [("a", "1"), ("gone", "1"), ("a", "see b"), ("a", "see c"), ("a", "see d"), ("a", "guard")]))
+            script.SRC = Path(temp)
+            (script.SRC / "M.lean").write_text("theorem t : True\n")
+            script.OPEN_RUNS.write_text("format\tentry\tmodel\tstream\treason\nelf\told\tm\t1\t\npe\told\tm\t1\t\n")
+            self.assertEqual(script.stray_lines("elf", {"a": {"uses": []}, "b": {"uses": ["a"]}, "c": {"uses": []}}), [
+                "list.tsv: elf has no entry gone", "open.tsv: elf has no entry old",
+                "list.tsv: M:t says `see c`, which is no entry that uses a", "list.tsv: M:t says `see d`, which is no entry that uses a",
+                "list.tsv: M:t says `guard`, but M has no #guard that runs its function"])
+
     def test_open_runs(self):
         """What a theorem leaves open has to be listed, and what is listed has to be open."""
         with tempfile.TemporaryDirectory() as temp:
@@ -322,6 +337,48 @@ class Examples(unittest.TestCase):
             self.assertEqual(found, ["a: T.x says nothing about runs in which g gets to new, which has no meaning (and 1 more)",
                                      "a: no theorem leaves runs open that get to old. Take the line out of list.tsv"])
             self.assertEqual(script.check_meanings("elf", {"a"}, {}), [])
+
+
+class Joins(unittest.TestCase):
+    def test_borrowed(self):
+        """An entry without code of its own joins proofs, also of another catalog, which checks them itself."""
+        with tempfile.TemporaryDirectory() as temp:
+            script = start(SCRIPT.parents[1])
+            script.ROOT, script.SRC, script.REFERENCE = Path(temp), Path(temp) / "aeneas", Path(temp)
+            (Path(temp) / "scripts").mkdir()
+            (Path(temp) / "crates/bald-a").mkdir(parents=True)
+            (Path(temp) / "crates/bald-a/lib.rs").write_text("one")
+            script.SRC.mkdir()
+            script.SRC.joinpath("Own.lean").write_text("import A\ntheorem own : True\n#print axioms own\n")
+            script.SRC.joinpath("Join.lean").write_text("import Own\ntheorem join : True\n#print axioms join\n")
+
+            def write(form, text, *rows):
+                Path(temp, f"scripts/crates-aeneas{form}.toml").write_text(text)
+                Path(temp, f"scripts/crates-aeneas{form}-mutations.tsv").write_text(
+                    "".join("\t".join(row) + "\n" for row in [script.FIELDS, *rows]))
+            row = dict(case="C", crate="a", file="lib.rs", before="one", after="two", clean="1", mutant="2", module="Own", theorem="own")
+            write("", '[a]\nroots = ["crate::f"]\ncases = "Own"\nmodules = { Own = ["own"] }\n', [row[field] for field in script.FIELDS])
+            join = '[both]\nuses = ["shared/a"]\nmodules = { Join = ["join"] }\n'
+            write("-elf", join)
+            crates, _ = script.catalog("elf")
+            self.assertEqual([*crates], ["a", "both"])
+            self.assertEqual((crates["a"]["borrowed"], crates["both"]["uses"], crates["both"]["roots"]), ("shared", ["a"], []))
+            wanted, _, rows = script.shard(crates, [], 1, [0])
+            self.assertEqual((wanted, rows), ({"both"}, []))
+            write("-elf", join.replace('uses = ["shared/a"]\n', ""))
+            self.assertRaisesRegex(ValueError, "unexpected keys for both", script.catalog, "elf")
+
+
+class Modules(unittest.TestCase):
+    def test_unchecked(self):
+        """A module is compiled if a catalog, a script or such a module names it."""
+        spec = importlib.util.spec_from_file_location("modules", SCRIPT.with_name("check-proof-modules.py"))
+        script = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(script)
+        sources = dict.fromkeys(["Listed", "Cases", "Named", "OneCheck", "TwoCheck", "RepairStore", "PeLinkNew", "RowRefines", "Below", "Alone"], "")
+        sources |= {"Named": "import Below\n", "Alone": "import Named\n"}
+        self.assertEqual(script.unchecked(sources, ['compile "$src/Named.lean" "$v"/{One,Two}Check.lean', 'cp "$src"/Repair*.lean .', "refines Gen Row theorem"],
+                                          [{"entry": {"modules": {"Listed": []}, "cases": "Cases"}, "models": {}}]), ["Alone"])
 
 
 if __name__ == "__main__":

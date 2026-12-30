@@ -51,9 +51,8 @@ struct Base<'a> {
 fn stored_path(path: &Path, base: &Base<'_>) -> String {
     let candidate = if path.is_absolute() { path.to_owned() } else { base.cwd.join(path) };
     // Linker scripts retain lexical absolute paths, including symlinked parents.
-    let absolute = candidate;
     let mut normalized = PathBuf::new();
-    for component in absolute.components() {
+    for component in candidate.components() {
         match component {
             Component::CurDir => {}
             Component::ParentDir => {
@@ -283,10 +282,8 @@ pub fn write(
     if elf {
         response.extend(["--chroot".to_owned(), ".".to_owned()]);
     }
-    // Binary-input symbol names depend on the original spelling, not on the
-    // relocated lookup path. Exact escaped remaps preserve that spelling even
-    // for relative paths containing `..`, glob metacharacters or equals signs.
-    let binary_names: rustc_hash::FxHashSet<_> = binary_inputs.iter().map(|(name, _)| *name).collect();
+    // Keep binary symbol spellings. A lone backslash or escaped '=' needs
+    // a singleton character class to enter the glob matcher and unescape.
     let mut binary_copies: rustc_hash::FxHashMap<&Path, Vec<String>> = rustc_hash::FxHashMap::default();
     let mut binary_rules = rustc_hash::FxHashMap::default();
     let stored_names: rustc_hash::FxHashSet<_> = rewritten.values().map(String::as_str).collect();
@@ -297,10 +294,12 @@ pub fn write(
         }
         let mut pattern = String::with_capacity(name.len());
         for c in name.chars() {
-            if matches!(c, '*' | '?' | '[' | '\\' | '=') {
-                pattern.push('\\');
+            match c {
+                '=' => pattern.push_str(r"[\=]"),
+                '\\' => pattern.push_str(r"[\\]"),
+                '*' | '?' | '[' => pattern.extend(['\\', c]),
+                _ => pattern.push(c),
             }
-            pattern.push(c);
         }
         let rule = format!("--remap-inputs={pattern}={copy}");
         binary_rules.insert(*name, rule.clone());
@@ -318,7 +317,7 @@ pub fn write(
                 response.push("--".to_owned());
                 for &word in paths {
                     let path = native.output(word).map_err(anyhow::Error::msg)?;
-                    if binary_names.contains(word) {
+                    if binary_rules.contains_key(word) {
                         response.push(word.to_owned());
                     } else {
                         response.push(stored_path(&path, &base));
@@ -355,12 +354,9 @@ pub fn write(
                 }
             }
         } else {
-            // Remaps are positional and the last exact rule wins. Reassert the
-            // archived binary lookup after any original remaps, before its input.
-            if let Some(rule) = binary_rules.get(arg) {
+            // Reassert the archived lookup after positional remaps.
+            let out = if let Some(rule) = binary_rules.get(arg) {
                 response.push(rule.clone());
-            }
-            let out = if binary_names.contains(arg) {
                 arg.to_string()
             } else if let Some((flag, value)) = arg.split_once('=')
                 && names_a_report(flag)

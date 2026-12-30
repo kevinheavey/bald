@@ -48,7 +48,7 @@ fn check_thin(context: &InputContext<'_>, path: &Path, data: &[u8]) -> Result<()
             bald_input_load::peek_input(context, p, bald_coff_archive::is_msvc_gl).unwrap_or(false)
         })?
     {
-        return Err(anyhow::anyhow!("unindexed /GL input in {}", path.display()).context(bald_coff::MsvcGl));
+        return Err(anyhow::anyhow!("unindexed /GL input in {}", path.display()).context(bald_coff_archive::MsvcGl));
     }
     Ok(())
 }

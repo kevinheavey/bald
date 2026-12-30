@@ -85,6 +85,9 @@ theorem ranks_alike (gs : List Std.U32) (last : Std.U32) (room : last.val + 2 * 
       rw [ite_eq_right (fun c : g = 0#u32 ∧ g ≠ 0#u32 => c.2 c.1)] at first
       exact first
 
+/-- An archive in a GROUP whose script has rank 4. -/
+theorem in_group : EntryRanks.next ⟨some 4#u32,0#u32⟩ 1#u32 6#u32 = ok (some 4#u32,⟨some 4#u32,1#u32⟩,6#u32) := next_outer ⟨some 4#u32,0#u32⟩ rfl 1#u32 6#u32
+
 #print axioms next_exact
 #print axioms next_outer
 #print axioms ranks_alike

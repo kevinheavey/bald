@@ -388,3 +388,104 @@ fn far_apart_sections_make_a_sparse_image() {
         assert_eq!((start, &end), ([0xc3, 0, 0, 0, 0, 0, 0, 0], b"\0\0\0\0data"), "{linker}");
     }
 }
+
+fn binary_search_case() -> (Case, Vec<u8>) {
+    let case = Case::new();
+    case.assemble("main", ".globl _start\n_start: call chosen\n");
+    case.assemble("chosen", ".globl chosen\nchosen: ret\n");
+    std::fs::create_dir(case.dir.join("early")).unwrap();
+    command_in("as", &case.dir).args(["--32", "chosen.s", "-o", "early/chosen.o"]).checked_output();
+    let payload = std::fs::read(case.dir.join("early/chosen.o")).unwrap();
+    (case, payload)
+}
+
+/// An i386 object embedded as bytes must not decide which library
+/// or searched OUTPUT_FORMAT the x86-64 link accepts.
+#[test]
+fn binary_input_cannot_select_the_library_target() {
+    let (case, payload) = binary_search_case();
+    case.dir.write("provider.ld", b"OUTPUT_FORMAT(elf64-x86-64) INPUT(chosen.o)\n");
+    for lib in ["-l:chosen.o", "-l:provider.ld"] {
+        case.link("ld", &["-b", "binary", "early/chosen.o", "-b", "default", "main.o", "-L.", lib]);
+        assert!(case.out().windows(payload.len()).any(|bytes| bytes == payload));
+    }
+    case.link("ld", &["--remap-inputs=early/chosen.o=main.o", "early/chosen.o", "-L.", "-l:provider.ld"]);
+}
+
+/// GNU ld 2.44 and LLD 23 embed the first candidate regardless of its ELF header.
+#[test]
+fn binary_search_uses_the_first_bytes_in_library_order() {
+    let (case, payload) = binary_search_case();
+    for linker in ["ld", "ld.lld"] {
+        case.link(linker, &["-m", "elf_x86_64", "main.o", "chosen.o", "-Learly", "-L.", "-b", "binary", "-l:chosen.o"]);
+        assert!(case.out().windows(payload.len()).any(|bytes| bytes == payload), "{linker}");
+    }
+}
+
+#[test]
+fn binary_search_and_ordinary_hits_are_independent() {
+    let (case, payload) = binary_search_case();
+    case.dir.write("raw.ld", b"TARGET(binary)\n");
+    case.dir.write("mixed.ld", b"TARGET(binary) INPUT(-l:chosen.o) TARGET(elf64-x86-64) INPUT(-l:chosen.o)\n");
+    case.dir.write("dirs.ld", b"TARGET(binary) SEARCH_DIR(early) SEARCH_DIR(.)\n");
+    for route in [
+        &["-l:chosen.o", "-b", "binary", "-l:chosen.o"][..],
+        &["-b", "binary", "-l:chosen.o", "-b", "default", "-l:chosen.o"],
+        &["-l:chosen.o", "raw.ld", "-l:chosen.o"],
+        &["mixed.ld"],
+    ] {
+        let args = [&["--threads=1", "main.o", "-Learly", "-L."][..], route].concat();
+        case.link("ld", &args);
+        assert!(case.out().windows(payload.len()).any(|bytes| bytes == payload), "{args:?}");
+    }
+    case.link("ld", &["main.o", "chosen.o", "dirs.ld", "-l:chosen.o"]);
+    assert!(case.out().windows(payload.len()).any(|bytes| bytes == payload));
+}
+
+#[test]
+fn binary_search_applies_remaps_once_at_the_driver_specific_position() {
+    let (case, payload) = binary_search_case();
+    let alternate = b"alternate bytes in place of an i386 object";
+    case.dir.write("alt.bin", alternate);
+    let remap = "--remap-inputs=early/chosen.o=alt.bin";
+    for linker in ["ld", "ld.lld"] {
+        let args = ["-m", "elf_x86_64", "main.o", "chosen.o", remap];
+        case.link(linker, &[&args[..], &["-b", "binary", "early/chosen.o"]].concat());
+        assert!(case.out().windows(alternate.len()).any(|bytes| bytes == alternate));
+        case.link(linker, &[&args[..], &["-Learly", "-b", "binary", "-l:chosen.o"]].concat());
+        let expected = if linker == "ld" { payload.as_slice() } else { alternate.as_slice() };
+        assert!(case.out().windows(expected.len()).any(|bytes| bytes == expected));
+    }
+}
+
+#[test]
+fn binary_and_ordinary_inputs_remapped_to_nul_are_omitted() {
+    let (case, payload) = binary_search_case();
+    case.dir.write("provider.ld", b"OUTPUT_FORMAT(elf64-x86-64) INPUT(chosen.o)\n");
+    let remap = "--remap-inputs=early/chosen.o=NUL";
+    for shadow in [false, true] {
+        if shadow {
+            case.dir.write("NUL", &payload);
+        }
+        case.link("ld", &[remap, "early/chosen.o", "main.o", "-L.", "-l:provider.ld"]);
+        case.link("ld", &[remap, "-b", "binary", "early/chosen.o", "-b", "default", "main.o", "chosen.o"]);
+        assert!(!case.out().windows(payload.len()).any(|bytes| bytes == payload));
+    }
+}
+
+#[test]
+fn binary_format_from_a_positional_script_cannot_select_the_target() {
+    let (case, payload) = binary_search_case();
+    case.dir.write("raw.ld", b"TARGET(binary)\n");
+    case.dir.write("wrap.ld", b"INCLUDE raw.ld\n");
+    case.dir.write("provider.ld", b"OUTPUT_FORMAT(elf64-x86-64) INPUT(chosen.o)\n");
+    for route in [
+        &["raw.ld", "early/chosen.o", "-b", "default", "main.o", "-l:chosen.o"][..],
+        &["wrap.ld", "early/chosen.o", "-b", "default", "main.o", "-l:provider.ld"],
+        &["-l:provider.ld", "raw.ld", "early/chosen.o", "-b", "default", "main.o"],
+    ] {
+        let args = [&["-Learly", "-L."][..], route].concat();
+        case.link("ld", &args);
+        assert!(case.out().windows(payload.len()).any(|bytes| bytes == payload), "{args:?}");
+    }
+}

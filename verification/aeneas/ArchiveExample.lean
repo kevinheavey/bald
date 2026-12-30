@@ -1,4 +1,5 @@
 import ArchiveContents
+import ArchiveSpaces
 import ArchiveTables
 
 /-! A library with a table of long names and an object, whose headers and contents both linkers read. -/
@@ -36,33 +37,6 @@ private theorem ok_of {α : Type} {x : CoreLink.Result α} (h : (match x with | 
   | ok a => exact ⟨a,rfl⟩
   | error _ => cases h
 
-/-! The kernel does not compute `trimAsciiEnd` and `toNat?`, so these steps have proofs. -/
-
-private theorem trim_to (s t : String) (whole : s.toList = t.toList ++ List.replicate (s.toList.length-t.toList.length) ' ') (bare : t.toList.getLast?.all (!·.isWhitespace) = true) :
-    s.trimAsciiEnd.toString = t := by
-  obtain ⟨ws,cut,spaces⟩ := Short.trimmed s
-  have last := Short.trimmed_last s
-  generalize s.trimAsciiEnd.toString = u at cut last
-  refine String.toList_injective ?_
-  -- Both are the text without the spaces at its end.
-  have drop (l r : List Char) (blank : ∀ c ∈ r, c.isWhitespace = true) (full : l.getLast?.all (!·.isWhitespace) = true) :
-      (l ++ r).reverse.dropWhile Char.isWhitespace = l.reverse := by
-    rw [List.reverse_append,List.dropWhile_append_of_pos (by simpa using blank)]
-    cases h : l.reverse with
-    | nil => rfl
-    | cons c cs =>
-      rw [List.getLast?_eq_head?_reverse,h] at full
-      simp only [List.head?_cons,Option.all_some,Bool.not_eq_true'] at full
-      rw [List.dropWhile_cons_of_neg (by simp [full])]
-  have a := drop u.toList ws spaces (by
-    cases h : u.toList.getLast? with
-    | none => rfl
-    | some c => simp [last c h])
-  have b := drop t.toList (List.replicate (s.toList.length-t.toList.length) ' ') (by intro c m; rw [List.eq_of_mem_replicate m]; rfl) bare
-  rw [← cut] at a
-  rw [← whole] at b
-  exact List.reverse_injective (a.symm.trans b)
-
 /-- The header of the object, and what is after it. -/
 theorem stepped : ∃ s, CoreLink.Archive.step false (bytes file.val) none 72 = .ok s ∧ (s.entry.bind (·.data)).isSome = true := by
   have is : file.val = library := Slice.from_val _ _
@@ -72,15 +46,8 @@ theorem stepped : ∃ s, CoreLink.Archive.step false (bytes file.val) none 72 = 
   obtain ⟨size,r3,n3⟩ := ok_with (x := CoreLink.slice (bytes library) (72+48) 10) (fun d => CoreLink.spell d == "83        ") (by decide +kernel)
   obtain ⟨data,r4⟩ := ok_of (x := CoreLink.slice (bytes library) (72+60) 83) (by decide +kernel)
   obtain ⟨name_,r5⟩ := ok_of (x := CoreLink.Archive.shortName none "a.o/") (by decide +kernel)
-  have t1 := trim_to "a.o/            " "a.o/" (by decide +kernel) (by decide +kernel)
-  have t2 := trim_to "83        " "83" (by decide +kernel) (by decide +kernel)
-  have number : CoreLink.Archive.decimal "83        " = .ok 83 := by
-    unfold CoreLink.Archive.decimal
-    have : "83".toNat? = some 83 := by
-      have := Nat.toNat?_repr 83
-      rwa [show Nat.repr 83 = "83" by decide +kernel] at this
-    simp only [t2,this]
-    rfl
+  have t1 := ArchiveSpaces.trim_to "a.o/            " "a.o/" (by decide +kernel) (by decide +kernel)
+  have number := ArchiveSpaces.decimal_to "83        " 83 (by decide +kernel) (by decide +kernel) (by decide +kernel)
   have plain : CoreLink.Archive.special "a.o/" = false := by decide +kernel
   have short : "a.o/".dropPrefix? "#1/" = none := Option.isNone_iff_eq_none.mp (by decide +kernel)
   refine ⟨⟨some ⟨name_,72,some data,none⟩,none,72+60+83+83%2⟩,?_,rfl⟩

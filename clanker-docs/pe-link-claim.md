@@ -392,26 +392,27 @@ numbers (`/bigobj`): if both Bald and `readObject` accept a file of less than 4 
 [CoffObjectExample](../verification/aeneas/CoffObjectExample.lean) runs both on a small one with a long section name, a relocation, an auxiliary record and a declared section.
 
 - **Header:** the same machine and number of sections.
-- **Symbols** (`Known`): each symbol of the Lean linker is at its row in Bald's table, with the same name, value, section and storage class. The rows between them are marked as auxiliary.
+- **Symbols** (`Known`): each symbol of the Lean linker is at its row in Bald's table, with the same value, section and storage class, and `symbol_name` gives its name ([CoffSpelled](../verification/aeneas/CoffSpelled.lean)). The rows between them are marked as auxiliary.
   [PeLinkChain](../verification/PeLinkChain.lean) has the rows as a list.
 - **Index** (`Object.index`, [CoffIndex](../verification/aeneas/CoffIndex.lean)): Bald's index lists the external symbols, the undefined ones that need a definition, and the weak ones, and says whether there is common storage.
   That is what selection and liveness look at. If a symbol declares a section, as in Microsoft's import libraries, Bald makes the index again later, with the same result (`index_again`).
 - **Sections** (`Section`): the same name, also a long one from the string table, flags, alignment, size and contents, and Bald's iterator gives the relocations of the Lean linker in order.
 - **Declared sections:** a symbol of class 104 without a section gets an empty one after those of the file, in both. The proof showed that the Lean linker gave all of them four-byte alignment. LLD and Bald only
   add the bits for that to the flags, so `0xc0400040` gives 64 bytes. The Lean linker does this now, and `declarations` in [pe_link_meaning.py](../verification/pe_link_meaning.py) tests it.
+  LLD refuses to use a declared section whose name starts with a slash, and the Lean linker refuses such an object. Bald accepts it.
 
 - **COMDAT groups** ([CoffGroups](../verification/aeneas/CoffGroups.lean)): Bald's list of definitions has an entry for each section with a group, in the order of the file, with the same selection and the same
   checksum or parent (`Says`). If the next symbol is in the section, it leads the group in both. Otherwise Bald looks for a leader when it chooses, which is not part of this.
-  [PeLinkGroups](../verification/PeLinkGroups.lean) says which row the Lean linker takes.
+  [PeLinkGroups](../verification/PeLinkGroups.lean) says which row the Lean linker takes. If a symbol declares a section, Bald makes the list later from the finished symbols, and
+  [CoffAgain](../verification/aeneas/CoffAgain.lean) proves that it is the same.
+- **Features** ([CoffFeatures](../verification/aeneas/CoffFeatures.lean)): `CoffObject::features` has the value of `@feat.00`. If there are several, the last absolute one counts, as in LLD. Bald joined all of them.
 - **Weak symbols** ([CoffWeak](../verification/aeneas/CoffWeak.lean)): the same fallback and the same way to look for the name.
 
 Bald counts a definition only if its value and type are zero, as compilers write it, and the Lean linker doesn't look at either. `groups` says so.
 
 What is left before `Selected.Fits.same` follows:
 
-- `@feat.00` and the lists of exception handlers, which [bald-pe-security](../crates/bald-pe-security/src/lib.rs) reads for its tables.
-- The second list of COMDAT definitions, which `bald_pe_comdat::definitions` makes for an object that declares a section.
-- The name of a declared section that starts with a slash, which Bald looks up in the string table and the Lean linker doesn't.
+- The lists of exception handlers and of `/guard:cf`, which [bald-pe-security](../crates/bald-pe-security/src/lib.rs) reads for its tables.
 - Files of 4 GiB and more, which the proof leaves out.
 
 ### Reading a library
@@ -420,7 +421,7 @@ An import library has a short record for each function of its DLL. `import_exact
 symbol, whether it is code or data, and the name or number that the program asks the DLL for. Bald reads an ARM64EC record by its plain name, which the Lean linker doesn't know.
 
 `member_exact` in [ArchiveTables](../verification/aeneas/ArchiveTables.lean) is about one header of an archive that isn't thin: both take it for a table of the archive itself or for a member with the same bytes, and go on
-at the same place. It asks that the header is as tools write it, padded with spaces and without the long names of BSD tools. `contents_exact` in [ArchiveContents](../verification/aeneas/ArchiveContents.lean) says that both
+at the same place. It asks that the header is as tools write it, padded with spaces and without the long names of BSD tools. It says nothing of a size that isn't plain digits with spaces behind them, which `spelled_size` reads. `contents_exact` in [ArchiveContents](../verification/aeneas/ArchiveContents.lean) says that both
 take a member for an object, or both for an import record.
 
 What is left:

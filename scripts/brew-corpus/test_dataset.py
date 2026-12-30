@@ -217,6 +217,16 @@ class Publish(unittest.TestCase):
         self.assertEqual(dataset.address("https://www.apache.org/dyn/closer.lua?path=apr/apr-1.7.6.tar.bz2"), "https://archive.apache.org/dist/apr/apr-1.7.6.tar.bz2")
         self.assertEqual(dataset.address("https://example.org/a?path=b"), "https://example.org/a?path=b")
 
+    def test_a_formula_that_changed_during_a_run(self):
+        info = self.source("some", ("LICENSE", LICENCE))
+        self.capture(1, "release", {"a.o": macho(1)}, [{**info, "version": "0"}])
+        self.assertIn("Homebrew described 0", dataset.chosen()[2][-1][-1])
+        later = self.root/"captures/2/brew-corpus-formulae"
+        later.mkdir(parents=True)
+        (later/"formulae.json").write_text(json.dumps([info]))
+        dataset.problem_of.cache_clear()
+        self.assertIn(("release", "some"), dataset.chosen()[0])
+
     def test_failed_downloads(self):
         info = self.source("one", ("LICENSE", LICENCE))
         dataset.source_path(info).unlink()
