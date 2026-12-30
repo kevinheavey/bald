@@ -72,13 +72,14 @@ theorem file_says : Says WasmLink.Small.object (said file) [] := by
   case names => simp only [said, file, vec_val, List.map_cons, List.map_nil, data_, rodata]; rfl
   all_goals simp [said, file, WasmPatchExample.file, vec_val]
   all_goals rfl
+
 /-- **What the patcher needs of the object.** -/
 theorem files : WasmPatch.Files p id WasmLink.Small.link := by
   refine files_said fun f x h => ?_
   match f with
   | 0 =>
     cases h
-    refine ⟨WasmLink.Small.formed, file, [], ?_, file_says, fun c m => ?_⟩
+    refine ⟨WasmLink.Small.formed, file, [], ?_, file_says.unmarked, fun c m => ?_⟩
     · rw [show p.inputs.objects.val = [file] from Slice.from_val _ _]; rfl
     · rw [show file.code.val = [WasmPatchExample.function] from Slice.from_val _ _, show file.data.val = [first_, WasmPatchExample.second_] from Slice.from_val _ _] at m
       simp only [List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at m

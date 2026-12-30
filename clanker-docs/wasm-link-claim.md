@@ -332,18 +332,18 @@ Tried with the Aeneas pin 189389ad97 on 2026-12-29:
   symbols marked (`Rooted`). A member that waits has no live definition. Only files that were there from the start or have a live definition get anything marked (`Home`). `walk_exact` in [WasmReachMembers](../verification/aeneas/WasmReachMembers.lean) says all of
   this from the state before the walk.
 
-`walk_exact` assumes three things: that an object's definitions are numbered after its imports (`Numbered`), which is for the reader of objects,
+`walk_exact` assumes three things: that an object's definitions are numbered after its imports (`Numbered`), which `numbered_said` gives,
 that `resolve` always gives the same answer for a symbol, and that what is marked before the walk has its references queued.
 
 `reached_exact` in [WasmReachRecords](../verification/aeneas/WasmReachRecords.lean) joins the last two layers: `Inv` gives `Walked.Reached` for Bald's objects and marks,
-read as `Selected` and `Walked`. It assumes that each kept function and segment has the relocations of its file (`Reads`), which is for the reader of objects.
+read as `Selected` and `Walked`. It assumes that each kept function and segment has the relocations of its file (`Reads`), which `reads_said` in [WasmReachSaid](../verification/aeneas/WasmReachSaid.lean) gives.
 
 **From the options on.** `walk` first queues its roots, in two functions of [`roots`](../crates/bald-wasm-gc-walk/src/roots.rs). Between and after them it only queues more,
 for names of exports. `begin_exact` in [WasmReachBegin](../verification/aeneas/WasmReachBegin.lean) joins them with the walk:
 
 - `symbols` queues the definitions that flags, `--export-all` and `--export-dynamic` ask for (`root_exact`). `flagged_exact` in
   [WasmReachFlagged](../verification/aeneas/WasmReachFlagged.lean) says this as `Walked.Roots.flagged`. It takes from the reader that Bald's symbols are those of
-  the files (`Mirrors`), and from selection what happens to the names of chosen definitions (`Owns`).
+  the files (`Mirrors`; `mirrors_said` gives it if what the files keep is active and not dropped), and from selection what happens to the names of chosen definitions (`Owns`).
 - `files` queues what each file keeps (`files_exact`), and without `--gc-sections` marks all that no COMDAT group drops. An archive member waits under
   `--gc-sections`. So in the end, each file has its roots, or it is a member without a live definition (`Standing`).
   A file with anything marked is not such a member, so its constructors run (`runs_exact`).

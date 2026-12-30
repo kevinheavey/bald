@@ -27,9 +27,10 @@ theorem has_said {o : bald_wasm_object.object.Object} {c : bald_wasm_object.obje
   · rw [← same]
     simp [plainChunk, recordsOf, list, fixup_same]
 
-/-- **What the patcher needs of the objects.** Bald's list has the file `f` of the link at `object f`, and each chunk's relocations are in the list of its object. -/
+/-- **What the patcher needs of the objects.** Bald's list has the file `f` of the link at `object f`, and each chunk's relocations are in the list of its object.
+Selection may have marked parts. -/
 theorem files_said {p : Patcher} {l : Link} {object : Nat → Nat}
-    (files : ∀ (f : Nat) file, l.files[f]? = some file → WasmLink.WellFormed file ∧ ∃ o numbers, p.inputs.objects.val[object f]? = some o ∧ Says file (said o) numbers ∧
+    (files : ∀ (f : Nat) file, l.files[f]? = some file → WasmLink.WellFormed file ∧ ∃ o numbers, p.inputs.objects.val[object f]? = some o ∧ Says file (said o).unmarked numbers ∧
       ∀ c ∈ o.code.val ++ o.data.val, (WasmPatch.fields o c).isSome) : WasmPatch.Files p object l where
   code := by
     intro f i j file g fixups at_ _ own hg hx
@@ -41,7 +42,7 @@ theorem files_said {p : Patcher} {l : Link} {object : Nat → Nat}
     · rw [ite_eq_left up] at own; cases own
     rw [ite_eq_right up] at own hg hx
     cases own
-    obtain ⟨c, here, same⟩ := chunk_at (say := fun (x : WasmLink.Function) fs => WasmLink.Plain.chunk x.body fs) held.code (by simpa using hg) (by simpa using hx)
+    obtain ⟨c, here, same⟩ := chunk_at (say := fun (x : WasmLink.Function) fs => WasmLink.Plain.chunk x.body fs) ((List.map_map ..).symm.trans held.code) (by simpa using hg) (by simpa using hx)
     exact ⟨o, c, there, here, has_said (congrArg (·.bytes) same) (congrArg (·.fixups) same) (ranged c (List.mem_append_left _ (List.mem_of_getElem? here)))⟩
   data := by
     intro f s info body fixups h
@@ -54,7 +55,7 @@ theorem files_said {p : Patcher} {l : Link} {object : Nat → Nat}
     obtain ⟨w, segment, d, data, fs, found, h⟩ := h
     cases h
     obtain ⟨good, o, numbers, there, held, ranged⟩ := files f file at_
-    obtain ⟨c, here, same⟩ := chunk_at (say := fun (x : WasmLink.Data × WasmLink.Segment) fs => WasmLink.Plain.segment x.1 x.2 fs) (item := (d, info)) held.data
+    obtain ⟨c, here, same⟩ := chunk_at (say := fun (x : WasmLink.Data × WasmLink.Segment) fs => WasmLink.Plain.segment x.1 x.2 fs) (item := (d, info)) ((List.map_map ..).symm.trans held.data)
       (List.getElem?_zip_eq_some.mpr ⟨by simpa using data, by simpa using segment⟩) (by simpa using found)
     exact ⟨o, c, there, here, has_said (congrArg (·.bytes) same) (congrArg (·.fixups) same) (ranged c (List.mem_append_right _ (List.mem_of_getElem? here)))⟩
 
