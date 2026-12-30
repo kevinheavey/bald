@@ -504,6 +504,9 @@ The following properties are checked by the suite.
   reference's rows. [CrelReturns](../verification/aeneas/CrelReturns.lean): the decoder returns for any bytes, and refuses only a
   table that the reference refuses. [CrelWords](../verification/aeneas/CrelWords.lean) says the same about addends that lie in the
   contents of the section.
+- [ArchiveMembers](../verification/aeneas/ArchiveMembers.lean): the members that Bald finds in a
+  regular archive are the Lean linker's, with the same places and contents, for every format.
+  [What it leaves out](macho-link-claim.md#reading-archives).
 - [ProviderLists](../verification/aeneas/ProviderLists.lean): the archive index lists every
   member that defines a symbol, in archive order, for any members and symbols. The index with
   one provider per symbol accepts exactly distinct IDs inside its domain.
