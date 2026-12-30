@@ -4,6 +4,27 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Include copied libraries in the archive name filter (2026-12-30)
+
+With `--copy-dt-needed-entries`, the GNU scan can append shared
+libraries whose ranks are still zero. To know whether a strong import
+should leave an earlier archive closed, the linker was walking the
+dependency graph even when no member mentioned the import.
+
+In the native scan, take the latest possible rank for an unranked
+library and the earliest for an unranked member. A negative answer
+is usable only if the filter covers every possible earlier provider.
+The scan compares ranks strictly. If metadata is partial, versioned
+names need aliases, or the work budget runs out, keep the same cutoff
+at the uncovered member. The plugin path still walks dependencies.
+
+On Linux x86-64, GNU driver links with copying enabled used 31% fewer
+user instructions for OpenCV video capture, 16% fewer for gdalinfo,
+12% fewer for Surf, and 9–10% fewer for FFmpeg and ffprobe. The
+same nine application links without the option were all within 0.1%.
+These counts use four repetitions per release build with one worker,
+no fork, no cache and no incremental layout.
+
 ## Reuse successful library searches within a link (2026-12-29)
 
 Some compiler drivers pass the same `-l` option many times. Each
