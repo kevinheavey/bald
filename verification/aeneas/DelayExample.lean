@@ -1,6 +1,7 @@
 import EvaluateSorts
 import DelayGranted
 import DelayLoaded
+import DelayHeld
 import LateCode
 import PeLinkShownDll
 
@@ -86,6 +87,31 @@ theorem late_inside : (∀ i ∈ ShownDll.view.imports.toList, i.delayed = true 
 theorem code_inside : 4230 ≤ (DelayLists.rowOf .Amd64 places plan.dlls.val[0]).start ∧ (DelayLists.rowOf .Amd64 places plan.dlls.val[0]).stop ≤ 4230+plan.text_size.val :=
   DelayLoaded.rows_inside arranged places _ (List.getElem_mem _)
 
+/-- Bald's places for the code that loads the DLL, for its slots and for those of the other DLL, which are tables of the linker. -/
+def laid : PeLink.Meaning.Laid := ⟨[(4230,plan.text_size.val),(12296,plan.writable_size.val),(8512,24)],fun k => match k with | .own 0 => some (0,0) | .own 1 => some (1,0) | .own 2 => some (2,0) | _ => none,
+  fun _ _ => none,fun _ => none,fun _ => none,[],0,[]⟩
+def need : PeLink.Meaning.Key → PeLink.Meaning.Need
+  | .own 0 => ⟨plan.text_size.val,1,false⟩
+  | .own 2 => ⟨24,1,false⟩
+  | _ => ⟨plan.writable_size.val,1,false⟩
+theorem code_table : laid.Table need 4230 plan.text_size.val := ⟨0,4230,rfl,rfl,Nat.le_refl _,Nat.le_refl _⟩
+theorem slot_table : laid.Table need 12296 plan.writable_size.val := ⟨1,12296,rfl,rfl,Nat.le_refl _,Nat.le_refl _⟩
+
+private theorem each_held : ∀ m ∈ ShownDll.view.imports.toList, ∃ from_ size, laid.Table need from_ size ∧ ∀ s ∈ m.slots, from_ ≤ s.1 ∧ s.1+8 ≤ from_+size :=
+  DelayHeld.slots_held (first := (8512,24)) (last := (12296,plan.writable_size.val)) (now := ShownDll.view.imports.toList.filter (!·.delayed))
+    (later := ShownDll.view.imports.toList.filter (·.delayed)) (by decide +kernel) (fun _ => ⟨2,8512,rfl,rfl,Nat.le_refl _,Nat.le_refl _⟩) (fun _ => slot_table)
+    (by decide +kernel) fun i mem => (late_inside.1 i (List.mem_filter.mp mem).1 (List.mem_filter.mp mem).2).2
+
+/-- **The slots of both DLLs have memory of their own**, as the claim wants it: that of `WriteFile`, which loads at once, and that of `MessageBoxA`. -/
+theorem all_held : (∃ from_ size, laid.Table need from_ size ∧ from_ ≤ 8520 ∧ 8528 ≤ from_+size) ∧ ∃ from_ size, laid.Table need from_ size ∧ from_ ≤ 12304 ∧ 12312 ≤ from_+size := by
+  obtain ⟨f,n,table,all⟩ := each_held PeLink.Meaning.ShownDll.now[0] (.head _)
+  obtain ⟨f',n',table',all'⟩ := each_held PeLink.Meaning.ShownDll.later[0].1 (.tail _ (.head _))
+  exact ⟨⟨f,n,table,all (8520,.named "WriteFile" 1305) (by decide +kernel)⟩,f',n',table',all' (12304,.named "MessageBoxA" 0) (by decide +kernel)⟩
+
+/-- The slot of `MessageBoxA` is a pointer that moves with the image. -/
+theorem pointers_inside {x : PeLink.Meaning.Selected} {l : PeLink.Meaning.Link} : laid.Holds need x l 12304 8 :=
+  DelayHeld.moves_held (machine := .Amd64) arranged places code_table slot_table plan.dlls.val[0] (List.getElem_mem _) (12304,10) (by decide +kernel)
+
 run_def row : write.unwind (.new _) plan.dlls.deref places .Amd64
 
 /-- The exception table gets a row for the code that loads the DLL. -/
@@ -104,4 +130,6 @@ theorem loaded : PeLink.Reloc.Field.read .access (DelayStore.filled ThunkFields.
 #print axioms unwinds
 #print axioms late_inside
 #print axioms code_inside
+#print axioms all_held
+#print axioms pointers_inside
 end DelayExample
