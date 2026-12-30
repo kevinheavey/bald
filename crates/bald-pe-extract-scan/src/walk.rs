@@ -15,7 +15,7 @@ where
     F: FnMut(Member, &usize, &Frontier<'_>) -> Result<S>,
     S: SymbolIds,
 {
-    extend_with_retry(state, reads, definer, load, schedule, |_, _| None, |_, _| None)
+    extend_with_retry(state, reads, definer, load, schedule, |_, _, _| None, |_, _| None)
 }
 
 pub fn extend_with_retry<F, S>(
@@ -24,7 +24,7 @@ pub fn extend_with_retry<F, S>(
     mut definer: impl FnMut(usize) -> Option<Member>,
     mut load: F,
     mut schedule: impl FnMut(Member, usize) -> u64,
-    mut retry: impl FnMut(usize, Member) -> Option<Member>,
+    mut retry: impl FnMut(usize, Member, &FxHashSet<Member>) -> Option<Member>,
     mut after: impl FnMut(usize, Member) -> Option<Member>,
 ) -> Result<(FxHashSet<Member>, IdState)>
 where

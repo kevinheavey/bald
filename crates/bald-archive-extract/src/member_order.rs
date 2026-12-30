@@ -82,10 +82,11 @@ impl ScheduledMembers {
         load: &mut impl FnMut(Member, &usize, &Frontier<'_>) -> Result<S>,
         schedule: &mut impl FnMut(Member, usize) -> u64,
     ) -> Result<bool> {
-        self.step_with_retry(state, definer, load, schedule, |_, _| None, |_, _| None)
+        self.step_with_retry(state, definer, load, schedule, |_, _, _| None, |_, _| None)
     }
 
-    /// Allow a format to continue an unresolved claim at a later member.
+    /// Allow a format to continue an unresolved claim at another member than
+    /// the given ones, which were read.
     /// `after`: the next member of the archive being read that provides a
     /// name one of its members asks for, where `definer` names an earlier one.
     #[inline]
@@ -95,7 +96,7 @@ impl ScheduledMembers {
         definer: &mut impl FnMut(usize) -> Option<Member>,
         load: &mut impl FnMut(Member, &usize, &Frontier<'_>) -> Result<S>,
         schedule: &mut impl FnMut(Member, usize) -> u64,
-        mut retry: impl FnMut(usize, Member) -> Option<Member>,
+        mut retry: impl FnMut(usize, Member, &FxHashSet<Member>) -> Option<Member>,
         mut after: impl FnMut(usize, Member) -> Option<Member>,
     ) -> Result<bool> {
         let next = if self.roots.last().is_some_and(|root| self.queue.peek().is_none_or(|member| *root <= member.0)) {
@@ -149,10 +150,10 @@ impl ScheduledMembers {
         name: usize,
         member: Member,
         (event, pass): (u64, usize),
-        retry: &mut impl FnMut(usize, Member) -> Option<Member>,
+        retry: &mut impl FnMut(usize, Member, &FxHashSet<Member>) -> Option<Member>,
         schedule: &mut impl FnMut(Member, usize) -> u64,
     ) {
-        if let Some(next) = retry(name, member) {
+        if let Some(next) = retry(name, member, &self.pulled) {
             let next_event = schedule(next, name);
             let next_pass =
                 if next_event == event && next.0 == member.0 { pass + usize::from(next.1 < member.1) } else { 0 };

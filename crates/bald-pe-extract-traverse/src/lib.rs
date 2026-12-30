@@ -543,9 +543,9 @@ pub fn extract<'a>(
                     definer,
                     load,
                     |loc, id| gnu.arrival(id, loc.0),
-                    |name, member| {
+                    |name, member, read| {
                         gnu.direct_after_import(name, member, ar_index)
-                            .or_else(|| gnu.after_weak(name, member, ar_index))
+                            .or_else(|| gnu.after_weak(name, member, ar_index, |member| read.contains(&member)))
                     },
                     |name, reader| gnu.after(name, reader, ar_index),
                 )
