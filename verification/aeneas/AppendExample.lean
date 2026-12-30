@@ -69,7 +69,7 @@ theorem merged : ∃ (p : Std.U64) (os : OutSec), (sec 4#u64 13#u64).append_sect
 
 /-- Six bytes ahead of all that is there. -/
 theorem inserted : ∃ (p by_ : Std.U64) (os : OutSec), (sec 4#u64 13#u64).insert 0#u64 8#u64 6#u64 = ok (some (p,by_),os) ∧
-    ∃ after, Packed.Step need before after ∧ after.spot (.part 0 0) = some (0,by_.val) := by
+    ∃ after last, Packed.Step need before after ∧ Packed.Step need after last ∧ last.spot (.part 0 0) = some (0,by_.val) ∧ last.spot (.own 0) = some (0,p.val) := by
   obtain ⟨r,os,run,spec⟩ := insert_ok (sec 4#u64 13#u64) 0#u64 8#u64 6#u64 four eight
   have some_ : ∃ p, r = some p := by
     have sum : Std.U64.checked_add 0#u64 6#u64 = some 6#u64 := rfl
@@ -81,7 +81,9 @@ theorem inserted : ∃ (p by_ : Std.U64) (os : OutSec), (sec 4#u64 13#u64).inser
     exact ⟨_,run.1.symm⟩
   obtain ⟨⟨p,by_⟩,rfl⟩ := some_
   have step := (spec p by_ rfl).step (y := before) (need := need) (i := 0) (fun _ => true) rfl (fun k q _ _ => Nat.zero_le q) (fun _ _ _ h => by cases h)
-  exact ⟨p,by_,os,run,_,step,by simp [before]⟩
+  have put := (spec p by_ rfl).put (y := before) (need := need) (i := 0) (moves := fun _ => true) (k := .own 0) rfl (Nat.zero_le _) (fun k q _ _ => Nat.zero_le q) (fun _ _ _ h => by cases h)
+    (by decide) (by decide)
+  exact ⟨p,by_,os,run,_,_,step,put,by simp [before],by simp⟩
 
 #print axioms appended
 #print axioms merged
