@@ -3162,7 +3162,7 @@ group loads them in another order, `effective_dynamic` asks `first_definition` i
 | Condition | Translate | Rejected |
 | --- | --- | --- |
 | Definitions in libraries | `bind` in `bald-resolve-bind-undefined` (proved), `FirstDefinitions::get`, `FirstDefinitions::new`, `first_definition` | None |
-| Libraries kept with `--as-needed` | `apply_regular_event`, `regular_demand`, `selected_metadata` and `settled_metadata` (proved), `FirstMentions` (proved), `required` in `bald-dso-group-rescan` | `select_needed`, `walk_occurrences`, `collect_initial_demands`, `mark_available_dsos`, `loader_scope` |
+| Libraries kept with `--as-needed` | [See below](#which-libraries-stay-with---as-needed), measured again on 2026-12-30 | |
 | Versions | `classify_versioned` and `indexed` in `bald-version-script` if the pattern matcher stays opaque, both functions of `bald-version-script-scope` | `classify_with`, the parser's `node`, `split_symver`, `fold_versions` |
 | Exports | `scan_exports`, `exported_spelling` | `scan_prepare`, `lookup_export`, `preemptible_export_general`, and `export_candidate_names`, which needs `Definitions::keys`. The next pin translates that |
 
@@ -3178,7 +3178,22 @@ group loads them in another order, `effective_dynamic` asks `first_definition` i
 1. Replace `SameGlobal` in [ImportedLibraries](../verification/aeneas/ImportedLibraries.lean) by types that both entries share, once stream 75 has them.
 2. The visibility of a name after the walk over the objects.
 3. Version scripts: `classify_versioned`, then `classify_with`.
-4. Exports, then `--as-needed`.
+4. [Which libraries stay with `--as-needed`](#which-libraries-stay-with---as-needed), then exports. The session of stream 141 has these two.
+
+### Which libraries stay with `--as-needed`
+
+In GNU mode. The Lean linker keeps a library exactly if there is a reason for it when its turn comes (`Choosing.admitted` in [SystemLinkLibraryProofs](../verification/SystemLinkLibraryProofs.lean)): the command names it without
+`--as-needed`, it defines a name that a file so far needs and none has, or it has data for tentative storage. A name that only other libraries need doesn't count if a library that stays names this one in DT_NEEDED.
+
+Bald binds all names first. Then `select_needed` in [`selection.rs`](../crates/bald-layout-dyn-select/src/selection.rs) goes through the libraries again and keeps in `DemandState` what is needed at that point. To prove, in this order:
+
+1. What one event does to the demand for a name: `apply_regular_event`. It translates.
+2. What keeping a library does: `retain_direct_dso` and `mark_available_dsos` translate. `keep_library` and `is_provided` don't: Aeneas stops with an internal error at the closure that `Definitions::provides` returns, and `keep_library` asks in parallel.
+   `record_strong_references` and `apply_definitions_before` need the type `Global` of `bald-resolve-types`, but nothing else stops them so far.
+3. That the demands for a name after some events are what the Lean linker's table says of it after the same files. This is where 1 and 2 meet `Reason`.
+4. That the events are those of the files, in their order: `collect_initial_demands`, and the history of tentative and weak definitions.
+5. The walk around it all, with groups that repeat: `walk_occurrences`, `groups::walk` and `required` in [`bald-dso-group-rescan`](../crates/bald-dso-group-rescan/src/lib.rs). Aeneas rejects `apply_regular_before` ("enumerations with several
+   variants") and a loop of `walk_occurrences` ("projected shared borrow"). Both go to stream 157 as small programs.
 
 ## Stream 119: a short description of a correct program
 
