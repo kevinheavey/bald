@@ -74,14 +74,7 @@ def behind (again : Bool) : bald_resolve_extract_queue.QueueEntry := ⟨first_,n
 run_def split : bald_resolve_extract_drain.take_late_references (vec [behind false,behind true]) (vec []) false true
 /-- The one whose provider the scan has passed for good leaves the queue. -/
 theorem one_stays : split.2.2.val = [behind true] := (LateRefs.split_exact split_run).1.trans (by simp [LateRefs.goes,behind,vec])
-theorem stays_right : (split.2.2.val.all fun q => !q.after_provider || q.in_group) = true := by
-  have := LateRefs.ordered_stays split_run
-  rw [List.all_eq_true]
-  intro q mem
-  specialize this q mem
-  cases h : q.after_provider
-  · rfl
-  · simpa using this h
+theorem stays_right : (behind true).in_group = true := LateRefs.ordered_stays split_run (behind true) (show behind true ∈ split.2.2.val from one_stays ▸ List.mem_cons_self) rfl
 
 #print axioms one_stays
 #print axioms served
