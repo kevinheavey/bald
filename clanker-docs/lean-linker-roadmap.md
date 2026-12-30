@@ -3698,7 +3698,7 @@ The list goes to the streams in the table under "ELF first". That night `lean-pr
 
 **Next:**
 
-1. Start and follow the proof workflows as [stream 107](#stream-107-merging-and-ci) describes, and repair what they report until two nightly runs in a row pass.
+1. Start and follow the proof workflows as [stream 107](#stream-107-merging-and-ci) describes, and repair what they report.
    Keep each statement as strong as it was. If Bald is wrong, fix Bald. The slowest shard took 74 to 92 of its 120 minutes in three runs, so add shards when catalogs grow.
 2. For each repair, ask whether an ordinary edit would break the proof again. Prove what the function returns rather than follow its
    code step by step, as [stream 130](#stream-130-proofs-that-survive-edits) asks. That is done for the repairs of 2026-12-29. `refusal_known` names only the
@@ -3711,7 +3711,7 @@ Someone else's unfinished proof isn't yours to repair: tell them if you can, and
    say in the documents that nothing checks them. Then let the check before a commit fail for a module that is neither in a catalog nor on a list that only shrinks.
 4. Find a reason or a model for each line without a reason in [without-meaning.tsv](../verification/aeneas/without-meaning.tsv).
 
-**Done when** the whole catalog and two nightly runs in a row have passed.
+**Ongoing** as long as others change `main`: failures there are repaired quickly, every module is in a catalog, and the lists of theorems without an example or without a meaning are empty.
 
 ## Stream 134: valid WebAssembly modules
 
