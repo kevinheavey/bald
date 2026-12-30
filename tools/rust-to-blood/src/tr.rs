@@ -5,7 +5,7 @@ use rustc_middle::ty::consts::ConstExt;
 use rustc_middle::ty::{self, GenericArgsRef, Ty, TyCtxt, TypeVisitableExt};
 use rustc_span::def_id::{DefId, LocalDefId};
 use rustc_span::{DUMMY_SP, Span};
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 
@@ -112,6 +112,11 @@ pub struct Tr<'tcx> {
     pub tcx: TyCtxt<'tcx>,
     pub package: String,
     pub errors: Vec<(Span, String)>,
+    /// Whether each `slice::Iter` in a type is new, so that it is the slice.
+    pub iters_unread: bool,
+    /// The functions that can be in what refers to a trait.
+    pub object_functions: RefCell<HashMap<DefId, Vec<crate::object_functions::Beside<'tcx>>>>,
+    pub function_holders: OnceCell<Vec<crate::object_functions::Beside<'tcx>>>,
     /// Functions and closures whose body was translated at least once.
     pub translated: HashSet<LocalDefId>,
     /// The functions whose body is part of each instance.
@@ -141,7 +146,7 @@ pub struct Tr<'tcx> {
     pub sharing: std::cell::RefCell<HashMap<DefId, bool>>,
     pub pointed: Rc<OnceCell<HashSet<DefId>>>,
     taken: HashSet<String>,
-    instances: HashMap<(DefId, GenericArgsRef<'tcx>), String>,
+    pub instances: HashMap<(DefId, GenericArgsRef<'tcx>), String>,
     queue: VecDeque<(LocalDefId, GenericArgsRef<'tcx>, String)>,
     types: HashMap<(DefId, GenericArgsRef<'tcx>), R<String>>,
     pub type_text: BTreeMap<String, String>,
@@ -150,6 +155,8 @@ pub struct Tr<'tcx> {
     pub constants: BTreeMap<String, String>,
     pub constant_names: HashMap<DefId, Option<String>>,
     pub constant_types: HashMap<String, String>,
+    /// Those that are written in each function that needs them: a function can't return a list in a list.
+    pub spelled_out: HashMap<String, String>,
     /// Whether what a failed assertion says is being written.
     pub failing: bool,
     helpers: HashMap<String, String>,
@@ -179,6 +186,9 @@ impl<'tcx> Tr<'tcx> {
             tcx,
             package,
             errors: Vec::new(),
+            iters_unread: false,
+            object_functions: Default::default(),
+            function_holders: Default::default(),
             translated: HashSet::new(),
             bodies: HashMap::new(),
             written_for: Vec::new(),
@@ -204,6 +214,7 @@ impl<'tcx> Tr<'tcx> {
             constants: BTreeMap::new(),
             constant_names: HashMap::new(),
             constant_types: HashMap::new(),
+            spelled_out: HashMap::new(),
             failing: false,
             helpers: HashMap::new(),
             hashed: HashSet::new(),
@@ -259,6 +270,8 @@ impl<'tcx> Tr<'tcx> {
                 by_name.entry(name.to_string()).or_default().push(id.to_def_id());
             }
         }
+        // What this writes without a path means Blood's own.
+        self.taken.extend(["Ordering", "Option", "Result", "Vec", "Box"].map(String::from));
         for (name, ids) in by_name {
             let shared = ids.len() > 1;
             for id in ids {
@@ -316,7 +329,10 @@ impl<'tcx> Tr<'tcx> {
                     continue;
                 }
             }
-            if self.generated_main(id) || self.tcx.item_name(id.to_def_id()).as_str() == crate::merge::UNCLEAR {
+            if self.generated_main(id)
+                || self.tcx.item_name(id.to_def_id()).as_str() == crate::merge::UNCLEAR
+                || self.storage_function(id.to_def_id()).is_some()
+            {
                 continue;
             }
             let args = ty::GenericArgs::for_item(self.tcx, id.to_def_id(), |_, _| self.tcx.lifetimes.re_erased.into());
@@ -429,9 +445,15 @@ impl<'tcx> Tr<'tcx> {
         }
     }
 
-    /// The Rust type, if Blood has another type for a part of it: a `char` is a `u32` there, and a path a list.
+    /// The Rust type, if Blood has another type for a part of it: a `char` is a `u32` there, a path a list,
+    /// and a duration a number.
     pub fn marks(&self, t: Ty<'tcx>) -> String {
-        let differs = |t: Ty<'tcx>| t.is_char() || self.named(t).is_some();
+        const SAME: [&str; 10] =
+            ["Vec", "String", "Option", "Result", "Box", "Arc", "Rc", "BTreeMap", "BTreeSet", "HashMap"];
+        let differs = |t: Ty<'tcx>| {
+            let own = |def: ty::AdtDef<'tcx>| def.did().is_local() || SAME.iter().any(|name| self.adt_is(t, name));
+            t.is_char() || self.named(t).is_some() || matches!(t.kind(), ty::Adt(def, _) if !own(*def))
+        };
         if t.walk().any(|part| part.as_type().is_some_and(differs)) {
             format!(" {}", self.tcx.erase_and_anonymize_regions(t))
         } else {
@@ -482,6 +504,7 @@ impl<'tcx> Tr<'tcx> {
             || matches!(sig.output().kind(), ty::Closure(..) | ty::FnDef(..))
             || sig.inputs().iter().any(|&t| {
                 self.closure_lends(t)
+                    || self.closure_gives_view(t) && self.refers(sig.output())
                     || self.closure_takes_lent(t)
                     || self.closure_changes_view(t)
                     || moves_view(t)
@@ -716,6 +739,11 @@ impl<'tcx> Tr<'tcx> {
         }
     }
 
+    /// Whether this is a reference that Blood has as a `view T`.
+    pub fn is_viewed(&mut self, t: Ty<'tcx>, span: Span) -> bool {
+        t.is_ref() && !self.is_callable(t) && self.ty(t, span).is_ok_and(|shown| shown.starts_with("view "))
+    }
+
     pub fn ty(&mut self, t: Ty<'tcx>, span: Span) -> R<String> {
         Ok(match t.kind() {
             ty::Bool => "bool".into(),
@@ -741,11 +769,12 @@ impl<'tcx> Tr<'tcx> {
                 let Some(n) = n.try_to_target_usize(self.tcx) else { return no(span, "array length") };
                 format!("[{}; {n}]", self.ty(*t, span)?)
             }
+            ty::Adt(..) if let Some(slice) = self.unread_slice(t) => format!("Option<{}>", self.ty(slice, span)?),
             ty::Slice(of) if self.is_rows(t) => {
                 format!("[Vec<{}>]", self.ty(of.peel_refs().builtin_index().unwrap(), span)?)
             }
             ty::Slice(t) => format!("[{}]", self.ty(*t, span)?),
-            ty::Adt(..) if self.named(t) == Some(crate::paths::Named::BStr) => "[u8]".into(),
+            ty::Adt(..) if self.named(t) == Some(crate::paths::Named::BStr) || self.is_short_bytes(t) => "[u8]".into(),
             ty::Adt(..) if self.named(t) == Some(crate::paths::Named::PathBuf) => "rs.PathBuf".into(),
             ty::Adt(..) if self.named(t) == Some(crate::paths::Named::OsString) => "Vec<u8>".into(),
             ty::Ref(_, t, ty::Mutability::Not) => match t.kind() {
@@ -829,10 +858,11 @@ impl<'tcx> Tr<'tcx> {
             "std::sync::Arc" | "std::rc::Rc" if args.type_at(0).is_slice() => {
                 format!("Vec<{}>", self.ty(args.type_at(0).builtin_index().unwrap(), span)?)
             }
+            "std::sync::Arc" | "std::rc::Rc" if self.is_keeper(t) => "()".into(),
             "std::sync::Arc" | "std::rc::Rc" if self.is_shared_bytes(t) => "Vec<u8>".into(),
             "std::ffi::FromBytesUntilNulError" => "rs.FromBytesUntilNulError".into(),
             "std::array::TryFromSliceError" => "rs.TryFromSliceError".into(),
-            "std::time::Instant" | "std::time::Duration" => "u64".into(),
+            "std::time::Instant" | "std::time::Duration" | "std::mem::Discriminant" => "u64".into(),
             "std::borrow::Cow" => match args.types().next().unwrap() {
                 inner if inner.is_str() => "rs.CowStr".into(),
                 inner if self.named(inner) == Some(crate::paths::Named::Path) => "rs.Cow<rs.PathBuf>".into(),
@@ -1067,11 +1097,8 @@ impl<'tcx> Tr<'tcx> {
                 seen.insert(t)
                     && def.all_fields().any(|f| {
                         let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
-                        !self.holds(field, *def)
-                            && (self.keeps_text_(field, seen)
-                                || field
-                                    .walk()
-                                    .any(|a| a.as_type().is_some_and(|t| t.is_ref() && t.peel_refs().is_str())))
+                        self.keeps_text_(field, seen)
+                            || field.walk().any(|a| a.as_type().is_some_and(|t| t.is_ref() && t.peel_refs().is_str()))
                     })
             }
             ty::Adt(_, args) => args.types().any(|t| self.keeps_text_(t, seen)),
@@ -1092,14 +1119,14 @@ impl<'tcx> Tr<'tcx> {
                 let Some(found) = self.trait_impl(t, tr, two.then_some(t)) else { return false };
                 // A type that holds itself is as good as the rest of it.
                 if around.contains(&t) {
-                    return false;
+                    return two;
                 }
                 around.push(t);
                 let good = self.tcx.is_automatically_derived(found)
                     && !self.carries(t)
                     && def.all_fields().all(|f| {
                         let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
-                        !self.holds(field, *def) && self.structural_(field, tr, two, around)
+                        (two || !self.holds(field, *def)) && self.structural_(field, tr, two, around)
                     });
                 around.pop();
                 good
@@ -1130,6 +1157,7 @@ impl<'tcx> Tr<'tcx> {
                     "std::marker::PhantomData" | "std::num::ParseIntError" => true,
                     "std::env::VarError" => two,
                     "std::time::SystemTime" | "std::time::Duration" | "std::time::Instant" => true,
+                    "std::mem::Discriminant" => two,
                     _ => false,
                 }
             }
@@ -1198,7 +1226,7 @@ impl<'tcx> Tr<'tcx> {
         {
             return false;
         }
-        let Some(body) = def.as_local().map(|def| self.tcx.hir_body_owned_by(def)) else { return false };
+        let Some(body) = def.as_local().and_then(|def| self.tcx.hir_maybe_body_owned_by(def)) else { return false };
         let mut changed = false;
         body.params[i].pat.walk_always(|p| {
             changed |= matches!(p.kind, rustc_hir::PatKind::Binding(mode, ..) if mode.1.is_mut());
@@ -1594,9 +1622,19 @@ impl<'tcx> Tr<'tcx> {
             if t.builtin_index().is_some_and(lists) {
                 return no(span, "a constant list of structs with lists of references");
             }
+            let nested = t.peel_refs().builtin_index().is_some_and(|item| {
+                item.walk()
+                    .filter_map(|a| a.as_type())
+                    .any(|t| t.is_ref() && t.peel_refs().builtin_index().is_some_and(|of| of != self.tcx.types.u8))
+            });
             // Blood has no constant with texts inside.
             let name = self.unique(format!("{}_const", safe(&name.to_lowercase())));
-            self.constants.insert(name.clone(), format!("\nfn {name}() -> {shown} {{\n{}\n}}\n", unsuffixed(&text)));
+            if nested {
+                self.spelled_out.insert(format!("{name}()"), unsuffixed(&text));
+            } else {
+                let made = format!("\nfn {name}() -> {shown} {{\n{}\n}}\n", unsuffixed(&text));
+                self.constants.insert(name.clone(), made);
+            }
             format!("{name}()")
         } else {
             self.constants.insert(name.clone(), format!("pub const {name}: {shown} = {}\n", unsuffixed(&text)));

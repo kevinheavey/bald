@@ -2,7 +2,7 @@
 use crate::exprs::{Cx, Var, atom};
 use crate::order::root;
 use crate::tr::{FnOut, R, Tr, no};
-use rustc_hir::HirId;
+use rustc_hir::{HirId, Node};
 use rustc_middle::mir::BorrowKind;
 use rustc_middle::thir::visit::{Visitor, walk_expr};
 use rustc_middle::thir::{Expr, ExprId, ExprKind, Pat, PatKind, Thir};
@@ -246,6 +246,21 @@ impl<'tcx> Tr<'tcx> {
         }
     }
 
+    /// Whether an array of one of these is in a value itself.
+    fn has_array_of(&self, t: Ty<'tcx>, items: &[Ty<'tcx>]) -> bool {
+        match t.kind() {
+            ty::Array(of, _) => items.contains(of) || self.has_array_of(*of, items),
+            // Blood has the array itself.
+            ty::Ref(_, of, _) if of.is_array() => self.has_array_of(*of, items),
+            ty::Tuple(ts) => ts.iter().any(|t| self.has_array_of(t, items)),
+            ty::Adt(def, args) if def.did().is_local() => def.all_fields().any(|f| {
+                let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+                self.has_array_of(field, items)
+            }),
+            _ => false,
+        }
+    }
+
     /// Whether a value of this type can hold a function.
     fn keeps_function(&self, t: Ty<'tcx>, seen: &mut Vec<Ty<'tcx>>) -> bool {
         if seen.contains(&t) {
@@ -453,14 +468,54 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
         let mut viewed = Vec::new();
         self.tr.items(sig.output(), true, &mut Vec::new(), &mut viewed);
+        // Blood takes the result for a part of an array that is given away with a value.
+        let given = |(&arg, &t): (&ExprId, &Ty<'tcx>)| {
+            !t.is_ref() && self.tr.has_array_of(t, &viewed) && self.ends_with_turn(arg, span, &viewed)
+        };
+        if args.iter().zip(sig.inputs()).any(given) {
+            return true;
+        }
         args.iter().zip(sig.inputs()).enumerate().any(|(i, (&arg, t))| {
             let mut owned = Vec::new();
             self.tr.items(t.peel_refs(), false, &mut Vec::new(), &mut owned);
             t.ref_mutability() == Some(ty::Mutability::Not)
                 && owned.iter().any(|t| viewed.contains(t))
-                && self.tr.only_looked_at(def, i)
-                && self.lent_later(arg, span)
+                && if self.tr.only_looked_at(def, i) {
+                    self.lent_later(arg, span) || self.ends_with_turn(arg, span, &viewed)
+                } else {
+                    // What an arm finds is a variable of the arm in Blood, and its parts end there.
+                    self.output.is_some_and(|t| self.tr.refers(t)) && self.found_by_arm(arg)
+                }
         })
+    }
+
+    /// Whether what is lent is made in the turn of a loop that has a variable from before it for
+    /// such views.
+    fn ends_with_turn(&self, arg: ExprId, span: Span, viewed: &[Ty<'tcx>]) -> bool {
+        let Some(var) = self.lender(arg) else { return false };
+        let made = |var: HirId| self.tr.tcx.hir_span(var).source_callsite();
+        let turns = self.thir.exprs.iter().filter(|e| matches!(e.kind, ExprKind::Loop { .. }));
+        let turns: Vec<_> = turns.map(|e| e.span.source_callsite()).filter(|l| l.contains(span)).collect();
+        turns.iter().any(|turn| {
+            turn.contains(made(var))
+                && self.thir.exprs.iter().any(|e| {
+                    let ExprKind::VarRef { id } = e.kind else { return false };
+                    let mut held = Vec::new();
+                    self.tr.items(self.mono(e.ty), true, &mut Vec::new(), &mut held);
+                    turn.contains(e.span.source_callsite())
+                        && !turn.contains(made(id.0))
+                        && self.is_mutable(id.0)
+                        && held.iter().any(|t| viewed.contains(t))
+                })
+        })
+    }
+
+    fn found_by_arm(&self, arg: ExprId) -> bool {
+        let Some(var) = self.lender(arg) else { return false };
+        let tcx = self.tr.tcx;
+        let mut nodes = tcx.hir_parent_iter(var).map(|(_, node)| node);
+        let inside = |node: &Node<'_>| matches!(node, Node::Pat(_) | Node::PatField(_));
+        matches!(tcx.hir_node(var), Node::Pat(_)) && matches!(nodes.find(|n| !inside(n)), Some(Node::Arm(_)))
     }
 
     /// Whether a call changes a reader that is made here, and gives a part of what that reads, which

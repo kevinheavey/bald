@@ -16,10 +16,11 @@ use rustc_span::Span;
 pub fn outside_type(path: &str) -> Option<&'static str> {
     Some(match path {
         "memchr::memmem::Finder" => "Vec<u8>",
-        "rustc_hash::FxBuildHasher" => "()",
+        "rustc_hash::FxBuildHasher" | "foldhash::fast::RandomState" => "()",
+        "getrandom::Error" => "rs.RandomError",
         "twox_hash::XxHash3_64" | "twox_hash::XxHash3_128" => "rs.XxHash3",
         "twox_hash::xxhash3_64::RawHasher" | "twox_hash::xxhash3_128::RawHasher" => "rs.XxHash3",
-        _ => return None,
+        _ => return crate::searchers::searcher_type(path),
     })
 }
 
@@ -58,11 +59,17 @@ impl<'tcx> Cx<'_, 'tcx> {
         let path = self.tr.path(def);
         let name = self.std_name(def);
         let of = args.first().map(|&e| self.et(e).peel_refs());
+        if name == "mem::discriminant" {
+            return self.kind_number(args[0], span).map(Some);
+        }
         if let Some(text) = self.pod_call(&path, generic, args, t, span)? {
             return Ok(Some(text));
         }
         if path.starts_with("memchr::") {
             return self.memchr_call(&path, args, span).map(Some);
+        }
+        if path.starts_with("aho_corasick::") {
+            return self.searcher_call(&path, args, span).map(Some);
         }
         if path.starts_with("twox_hash::")
             || of.is_some_and(|t| matches!(self.tr.ty(t, span).as_deref(), Ok("rs.XxHash3")))

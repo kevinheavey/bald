@@ -663,6 +663,9 @@ impl<'tcx> Cx<'_, 'tcx> {
         if let Some(text) = self.writer_call(&name, args, output, span)? {
             return Ok(Some(text));
         }
+        if let Some(text) = self.system_call(&path, &name, args, span)? {
+            return Ok(Some(text));
+        }
         if file || named || directory {
             if name.starts_with("Deref") || name.starts_with("AsRef") {
                 if !directory && !named || !self.tr.is_unsized_name(output.peel_refs()) {

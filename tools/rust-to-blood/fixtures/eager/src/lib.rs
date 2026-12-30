@@ -214,6 +214,33 @@ fn sources() {
     assert_eq!(numbers("abc"), Some((97 * 2 - 98) * 2 - 99));
 }
 
+/// A place that is only looked at.
+pub fn missing_borrowed(v: &[i32], at: usize) {
+    drop(&v[at]);
+}
+pub fn missing_size(v: &[i32], at: usize) -> usize {
+    std::mem::size_of_val(&v[at])
+}
+pub fn missing_beside(v: &[i32], from: usize) -> i32 {
+    let (_, one) = (v[from..].iter(), 1);
+    one
+}
+
+#[test]
+#[should_panic]
+fn no_borrowed() {
+    missing_borrowed(&[1], 1);
+}
+#[test]
+#[should_panic]
+fn no_size() {
+    missing_size(&[1], 1);
+}
+#[test]
+#[should_panic]
+fn no_beside() {
+    missing_beside(&[1], 2);
+}
 #[test]
 #[should_panic]
 fn no_default() {
