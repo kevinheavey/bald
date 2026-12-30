@@ -570,14 +570,14 @@ of them can come from the proof of one function of Bald:
 
 | In `Given` | Where it comes from |
 | --- | --- |
-| `items`: two globals, tables or tags never have one number | `numbered_ok`, and `Placed.distinct` for tables, as each item is in its list once (see `kept`) |
+| `items`: two globals, tables or tags never have one number | `Lists.items` in [WasmLinkCounted](../verification/WasmLinkCounted.lean), as `numbered_ok` gives places in a list, and `Placed.distinct` says it of tables |
 | `slots`: nor do two functions have one table entry | `slots_ok` and `add_ok`: an entry goes by the function's number, and no two numbers have one. [WasmLinkSlots](../verification/WasmLinkSlots.lean) concludes this (`Entered.apart`), if functions have different numbers. It also gives stream 135 the entry that a field holds (`Records.Reads.entry`), for functions that no loader replaces |
 | `placing`, `above`, `flag`, `data`: segments are in order, each at its address | `segments_ok`. Left: `flag`, and that the table of addresses is the one that `Assigned` reads |
 | `string`: a string is in its segment, or in the pool of that | `pools_ok` and `address_ok` |
 | `segment`: sizes and alignments are those of the file | The reader. Bald merges only strings without an alignment (`Object::mergeable`) |
 | `stack` | `stack_ok` |
-| `kept`, `live`: exactly what is kept has a number | Left. Each list of kept items is made once and has an item once ([MarkEnd](../verification/aeneas/MarkEnd.lean), [RaggedOrder](../verification/aeneas/RaggedOrder.lean)) |
-| `table`, `low` | Left. The first is about old objects without table symbols, the second about `--global-base` and `--table-base` |
+| `kept`, `live`: exactly what is kept has a number | `Lists.kept` has it for functions, globals, tables and tags, if their lists have what the walk marked. Left: that they do, data, addresses, imports and the linker's own names. Each list of kept items is made once and has an item once ([MarkEnd](../verification/aeneas/MarkEnd.lean), [RaggedOrder](../verification/aeneas/RaggedOrder.lean)) |
+| `table`, `low` | `old_ok` is about old objects without table symbols. Left: `low`, which is about `--global-base` and `--table-base` |
 
 The names of places are apart from that: `Named`, which `edges_ok` gives.
 

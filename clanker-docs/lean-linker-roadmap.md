@@ -3661,7 +3661,8 @@ gives each fact, and which are left.
 
 **Next:**
 
-1. Read `Assigned` from what Bald's functions return, and fill in the facts of that table one by one. First `items`, `slots` and `string`, whose proofs are there.
+1. Read `Assigned` from what Bald's functions return, and fill in the facts of that table one by one. `Assigned.Lists` in [WasmLinkCounted](../verification/WasmLinkCounted.lean)
+   says what lists of kept items have to be. Then `kept` for data, addresses and imports.
 2. The table of functions has the place that `Tables::layout` says, and no other table has it.
 3. For functions: how the numbers get to the symbols of objects, and the wrappers of commands. [Stream 136](#stream-136-webassembly-sections) cuts up `imports::run`, which gives symbols their first numbers.
 4. What the other stages ask of the numbers: `Known` in [WasmDataPlaced](../verification/aeneas/WasmDataPlaced.lean) (addresses are the claim's, aligned, inside
