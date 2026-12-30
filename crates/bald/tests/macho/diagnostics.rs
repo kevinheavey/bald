@@ -821,7 +821,8 @@ fn every_undefined_symbol_is_reported_with_its_references() {
 }
 
 /// Every symbol defined twice is reported, with each file, archive members
-/// included, that defines it.
+/// included, that defines it. A source's directory follows its name if the
+/// debug information has one, which depends on where the checkout is.
 #[test]
 fn every_duplicate_symbol_is_reported_with_its_definitions() {
     skip_unless!(have_arm64_clang(), "skipping: no arm64 Mach-O clang");
@@ -833,7 +834,10 @@ fn every_duplicate_symbol_is_reported_with_its_definitions() {
     let flags = ["-static", "-e", "_main", "-force_load", archive.to_str().unwrap()];
     let error = error_text(&t.link_to("dup.out", &[&main], &flags).1);
     assert!(error.contains("duplicate symbol: _a\n>>> defined in "), "{error}");
-    assert!(error.contains("duplicate symbol: _b\n>>> defined in ") && error.contains("dup_main.c:2\n"), "{error}");
+    assert!(
+        error.contains("duplicate symbol: _b\n>>> defined in ") && error.contains(">>> defined in dup_main.c:2"),
+        "{error}"
+    );
     assert_eq!(error.matches("libdup.a(dup_other.o)").count(), 2, "{error}");
     let limited = error_text(&t.link_to("dup.out", &[&main], &[&flags[..], &["--error-limit=1"]].concat()).1);
     assert_eq!(limited.matches("duplicate symbol: ").count(), 1, "{limited}");
