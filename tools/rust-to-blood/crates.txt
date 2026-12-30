@@ -33,7 +33,10 @@ bald-code-addresses
 bald-code-rewrite
 bald-codeview-incremental
 bald-codeview-types
+bald-coff
+bald-coff-archive
 bald-coff-directive-option
+bald-coff-directives
 bald-coff-index
 bald-coff-types
 bald-ctf-validate
@@ -74,6 +77,7 @@ bald-elf-property-read
 bald-elf-reloc-names
 bald-elf-relr
 bald-elf-replace-arch
+bald-elf-replace-arrays
 bald-elf-replace-first-copy
 bald-elf-replace-imports-naming
 bald-elf-replace-localized
@@ -278,6 +282,7 @@ bald-pe-resources-read
 bald-pe-symbol-declarations
 bald-pe-symbol-events
 bald-pe-warning
+bald-pe-write-reloc
 bald-pe-write-sections
 bald-performance-policy
 bald-pool-policy

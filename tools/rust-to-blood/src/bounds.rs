@@ -2,9 +2,9 @@
 //!
 //! The variable is only a name for the place, and Blood checks the index when that is used. Rust
 //! does where the reference is made. So the check is written there, unless the next line does it.
-use crate::exprs::{Cx, bracket, is_literal};
+use crate::exprs::{Cx, bracket, is_literal, split_slice};
 use crate::tr::R;
-use rustc_middle::thir::{self, PatKind};
+use rustc_middle::thir::{self, ExprId, PatKind};
 use rustc_middle::ty::{self, Ty};
 
 /// Items of lists that are not checked yet, as `(list, index)`.
@@ -39,6 +39,28 @@ impl<'tcx> Cx<'_, 'tcx> {
             // Something else than a place.
             Some(None) => {}
             None => self.check_indices(whole),
+        }
+    }
+
+    /// The place of a `&mut` inside a value, or for a closure, with its indices found and checked.
+    pub fn lent_item(&mut self, e: ExprId) -> R<String> {
+        let (place, indexed) = self.with_indices(|cx| cx.mut_place(e))?;
+        if !indexed { Ok(place) } else { self.checked_item(&place) }
+    }
+
+    pub fn checked_item(&mut self, place: &str) -> R<String> {
+        let place = self.settled_place(place)?;
+        self.check_indices(&place);
+        self.check_now();
+        Ok(place)
+    }
+
+    /// Check the range at the end of a place that nothing uses.
+    pub fn check_end(&mut self, place: &str) {
+        if let Some((list, low, high)) = split_slice(place) {
+            let low = if low.is_empty() { "0".into() } else { low };
+            let high = if high.is_empty() { format!("{list}.len()") } else { high };
+            self.push(format!("rs.check_range({low}, {high}, {list}.len())"));
         }
     }
 

@@ -61,6 +61,10 @@ impl<'tcx> Tr<'tcx> {
         }
     }
 
+    pub fn holds_cow(&self, t: Ty<'tcx>) -> bool {
+        t.walk().any(|a| a.as_type().is_some_and(|t| self.cow_of(t).is_some()))
+    }
+
     pub fn is_io_error(&self, t: Ty<'tcx>) -> bool {
         matches!(t.kind(), ty::Adt(def, _) if self.path(def.did()) == "std::io::Error")
     }

@@ -382,3 +382,57 @@ fn a_lent_value_whose_views_leave_is_made_once() {
     assert_eq!(rest(&["ab"], &mut log, 7), None);
     assert_eq!(log, [0, 0, 7]);
 }
+
+struct Picture<'a> {
+    base: &'a [u8],
+    pages: Vec<Vec<u8>>,
+}
+
+struct Shelf {
+    names: Vec<Vec<u8>>,
+}
+
+fn widen(picture: &mut Picture<'_>, len: usize) {
+    picture.pages.push(vec![0; len]);
+}
+
+fn reserve(rows: &mut Shelf, picture: &mut Picture<'_>) -> Result<(), String> {
+    if picture.base.is_empty() {
+        return Err("nothing".to_owned());
+    }
+    rows.names.push(picture.base.to_vec());
+    widen(picture, 1);
+    Ok(())
+}
+
+fn placed(rows: &mut Shelf, picture: &mut Picture<'_>, len: usize) -> Result<usize, String> {
+    reserve(rows, picture)?;
+    if rows.names.len() < 3 {
+        widen(picture, len);
+    }
+    rows.names[0].push(7);
+    Ok(rows.names.len())
+}
+
+#[test]
+fn a_list_beside_a_struct_with_views() {
+    let mut rows = Shelf { names: Vec::new() };
+    let mut picture = Picture { base: b"ab", pages: Vec::new() };
+    let mut sum = 0;
+    for len in [2, 5, 9] {
+        sum += placed(&mut rows, &mut picture, len).unwrap();
+    }
+    assert_eq!((sum, rows.names), (6, vec![b"ab\x07\x07\x07".to_vec(), b"ab".to_vec(), b"ab".to_vec()]));
+    assert_eq!(picture.pages.iter().map(Vec::len).collect::<Vec<_>>(), [1, 2, 1, 5, 1]);
+    let mut empty = Picture { base: b"", pages: Vec::new() };
+    assert_eq!(placed(&mut Shelf { names: Vec::new() }, &mut empty, 1), Err("nothing".to_owned()));
+}
+
+fn words(level: &str) -> usize {
+    ["-z", &format!("report={level}"), "-o"].iter().map(|word| word.len()).sum()
+}
+
+#[test]
+fn a_made_text_in_a_list() {
+    assert_eq!((words(""), words("none")), (11, 15));
+}

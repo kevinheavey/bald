@@ -4,7 +4,7 @@ use crate::exprs::{Cx, Var, is_name};
 use crate::gaps::mentions;
 use crate::order::root;
 use crate::tr::{R, field_name};
-use rustc_hir::def_id::DefId;
+use rustc_hir::def_id::{DefId, LocalDefId};
 use rustc_middle::thir::{ExprId, ExprKind, Pat, PatKind, StmtKind};
 use rustc_middle::ty::{self, Ty};
 use rustc_span::Span;
@@ -204,5 +204,45 @@ impl<'tcx> Cx<'_, 'tcx> {
 
     fn is_deref(&self, def: DefId) -> bool {
         self.tr.path(def) == "std::ops::Deref::deref"
+    }
+
+    /// `Deref::deref(&x)` of a type whose `deref` only gives a field of `x`: that field.
+    pub fn field_of_deref(&mut self, fun: ExprId, of: ExprId, span: Span) -> R<Option<String>> {
+        let ty::FnDef(def, generic) = *self.et(fun).kind() else { return Ok(None) };
+        let tcx = self.tr.tcx;
+        let found = ty::Instance::try_resolve(tcx, self.tr.env(), def, generic.skip_binder());
+        let Some(id) = found.ok().flatten().and_then(|f| f.def_id().as_local()) else { return Ok(None) };
+        let Some(fields) = self.given_field(id) else { return Ok(None) };
+        let mut t = self.et(of).peel_refs();
+        let mut place = if self.tr.path(def).ends_with("mut") { self.mut_place(of)? } else { self.place(of)? };
+        for i in fields {
+            let (name, next) = self.field(t, i, span)?;
+            place = format!("{place}.{name}");
+            t = next;
+        }
+        Ok(Some(place))
+    }
+
+    /// The fields on the way to what the body `&self.a.b` lends.
+    fn given_field(&self, id: LocalDefId) -> Option<Vec<usize>> {
+        let (thir, body) = self.tr.tcx.thir_body(id).ok()?;
+        let thir = thir.borrow();
+        let mut fields = Vec::new();
+        let mut e = body;
+        loop {
+            e = match &thir[e].kind {
+                ExprKind::Scope { value, .. } => *value,
+                ExprKind::Block { block } if thir[*block].stmts.is_empty() => thir[*block].expr?,
+                ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } => *arg,
+                ExprKind::Field { lhs, name, .. } if thir[*lhs].ty.is_adt() => {
+                    fields.push(name.as_usize());
+                    *lhs
+                }
+                ExprKind::VarRef { .. } if !fields.is_empty() => break,
+                _ => return None,
+            };
+        }
+        fields.reverse();
+        Some(fields)
     }
 }
