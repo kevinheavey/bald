@@ -518,7 +518,6 @@ elf	resolve-walk	ShardTable	bald_resolve_walk.region_exact	144
 elf	resolve-walk	ShardWalk	bald_resolve_walk.walk_named	144
 elf	resolve-walk	WalkKinds	bald_resolve_walk.walk_kinds	144
 elf	resolve-walk	WalkKinds	bald_resolve_walk.walk_own	144
-elf	resolve-walk	WalkVisible	bald_resolve_walk.region_visible	131
 elf	script-gc-roots	DriverAliasState	bald_script_gc_roots.DriverAliasState.ordinary_section	driver
 elf	script-number	ScriptNumbers	ScriptNumbers.gnu_dollar	145
 elf	script-number	ScriptNumbers	ScriptNumbers.gnu_exact	145
