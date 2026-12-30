@@ -3636,13 +3636,10 @@ Stage `Keeps` of [the WebAssembly claim](wasm-link-claim.md#stages): everything 
 **Proved:** closed marks give the stage (`Closed.keeps`), also in terms of Bald's rows (`Reached.closed`), and [the ordered walk](wasm-link-claim.md#what-stays) closes its marks (`walk_exact`, `reached_exact`),
 if Bald's objects have the relocations of their files (`Reads`, for stream 139). The walk starts with the exports that flags and options ask for, and
 with what each file keeps (`begin_exact`, `flagged_exact`). A file with anything live has its constructors run (`runs_exact`). The names in
-`--entry` and `--export` lead to marked definitions (`asked_exact`). [The parallel walk](wasm-link-claim.md#what-stays) of large links
+`--entry` and `--export` lead to marked definitions (`asked_exact`), and names that nothing defines are refused (`names_granted`). [The parallel walk](wasm-link-claim.md#what-stays) of large links
 marks what the ordered one would (`jobs_exact`).
 
-**Next:**
-
-1. The premises that the other streams owe: `Reads`, `Numbered` and `Mirrors` (139), `Owns` and those of `asked_exact` (131). Then join them.
-2. `Walked.Roots.granted`: Bald refuses `--entry` and `--export` of a name that nothing defines. That is `Exporting::missing` in `bald_wasm_gc_roots`.
+**Next:** the premises that the other streams owe: `Reads`, `Numbered` and `Mirrors` (139), `Owns` and those of `asked_exact` (131). Then join them.
 
 **Done when** the stage is proved about Bald, given the chosen files and definitions.
 

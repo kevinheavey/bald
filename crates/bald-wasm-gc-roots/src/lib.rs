@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 mod made;
 mod names;
-use anyhow::{Result, bail, ensure};
+use anyhow::{Result, ensure};
 use bald_input_archive::display_name as member;
 use bald_wasm_binary::binary::{blob, name, section, uint};
 use bald_wasm_object::object::Object;
@@ -16,7 +16,7 @@ use bald_wasm_resolution::link::{kind_mismatch, resolve, type_mismatch};
 use bald_wasm_select::select::{add_export, add_function_export};
 use bald_wasm_signature_stubs::{function_signature_is, recover_signature_mismatches};
 use bald_wasm_types::table_type::INDIRECT;
-use names::Naming;
+use names::{Asker, Naming};
 
 /// Report the stub-library dependencies nothing defines, in the libraries'
 /// order, each with its library and a symbol this link uses that needs it.
@@ -78,9 +78,15 @@ struct Exporting<'x, 'a> {
     optional: bool,
     entry_exported: bool,
     found: Found,
-    /// Built at the first missing export: the requested exports, and whether
-    /// each undefined name has only weak references to a function.
-    missing: Option<(HashSet<&'x str>, HashMap<&'x str, bool>)>,
+    /// Built at the first missing export.
+    absences: Option<Absences<'x>>,
+}
+
+struct Absences<'x> {
+    /// The names in --export.
+    requested: HashSet<&'x str>,
+    /// Whether each undefined name has only weak references to a function.
+    weak_functions: HashMap<&'x str, bool>,
 }
 
 struct Found {
@@ -91,7 +97,7 @@ struct Found {
     errors: Vec<String>,
 }
 
-impl Exporting<'_, '_> {
+impl<'x> Exporting<'x, '_> {
     /// Undefined runtime entry points are synthesized instead of exported.
     fn synthesized(&mut self, name: &str) -> bool {
         let opts = self.opts;
@@ -129,10 +135,16 @@ impl Exporting<'_, '_> {
         !self.objects[object].symbols[symbol].undefined()
     }
 
-    /// A shared library's export is a definition to wasm-ld: --export and
-    /// --entry find it, and export nothing, the name staying an import.
-    fn shared(&self, name: &str) -> bool {
-        self.libraries.iter().any(|lib| lib.exports.contains_key(name))
+    fn absences(&mut self) -> &Absences<'x> {
+        self.absences.get_or_insert_with(|| {
+            let mut weak_functions = HashMap::new();
+            for (o, _) in self.objects.iter().zip(self.active).filter(|(_, active)| **active) {
+                for s in o.symbols.iter().filter(|s| s.undefined()) {
+                    *weak_functions.entry(s.name).or_insert(true) &= s.kind == 0 && s.weak();
+                }
+            }
+            Absences { requested: self.opts.exports.iter().map(String::as_str).collect(), weak_functions }
+        })
     }
 
     fn is_entry(&self, name: &str) -> bool {
@@ -176,46 +188,49 @@ impl Naming for Exporting<'_, '_> {
         }
     }
 
-    fn missing(&mut self, name: &str) -> Result<()> {
+    fn optional(&self) -> bool {
+        self.optional
+    }
+
+    /// --export and --entry find what a shared library exports, and export
+    /// nothing, the name staying an import.
+    fn shared(&self, name: &str) -> bool {
+        self.libraries.iter().any(|lib| lib.exports.contains_key(name))
+    }
+
+    fn asker(&mut self, name: &str) -> Asker {
+        if self.is_entry(name) && !self.entry_exported {
+            Asker::Entry
+        } else if self.absences().requested.contains(name) {
+            Asker::Export
+        } else {
+            Asker::Library
+        }
+    }
+
+    /// wasm-ld 18 defines a weak undefined function in a final non-PIC
+    /// link as a hidden stub, which --export finds but cannot export.
+    fn weak(&mut self, name: &str) -> bool {
         let opts = self.opts;
-        if self.optional || self.shared(name) {
-            return Ok(());
-        }
-        let (requested, weak_functions) = self.missing.get_or_insert_with(|| {
-            let mut weak_functions = HashMap::new();
-            for (o, _) in self.objects.iter().zip(self.active).filter(|(_, active)| **active) {
-                for s in o.symbols.iter().filter(|s| s.undefined()) {
-                    *weak_functions.entry(s.name).or_insert(true) &= s.kind == 0 && s.weak();
-                }
-            }
-            (opts.exports.iter().map(String::as_str).collect(), weak_functions)
-        });
-        let entry = opts.module.entry.as_deref() == Some(name);
-        // The other roots are stub-library dependencies, which wasm-ld
-        // requires whatever the unresolved-symbol policy.
-        if !(entry || requested.contains(name)) {
-            self.found.missing_stubs.insert(name.to_owned());
-            return Ok(());
-        }
-        let entry = entry && !self.entry_exported;
-        // wasm-ld 18 defines a weak undefined function in a final non-PIC
-        // link as a hidden stub, which --export finds but cannot export.
-        if !entry
-            && !opts.pic()
+        !opts.pic()
             && !opts.relocatable()
-            && weak_functions.get(name) == Some(&true)
+            && self.absences().weak_functions.get(name) == Some(&true)
             // Weak only as a call to a lazy function --wrap left unwrapped.
             && !name.strip_prefix("__real_").is_some_and(|w| opts.wrap.contains(w) && !self.defs.contains_key(w))
-        {
-            return Ok(());
-        }
-        // wasm-ld 18 holds a missing --export (not the entry) to the
-        // unresolved-symbol policy: ignored, imported or warned about.
-        if entry {
-            bail!("entry symbol not defined (pass --no-entry to suppress): {name}");
-        }
-        bald_wasm_select::select::missing_export(opts, self.diagnostics, name, &mut self.found.errors);
-        Ok(())
+    }
+
+    fn stub(&mut self, name: &str) {
+        self.found.missing_stubs.insert(name.to_owned());
+    }
+
+    fn no_entry(&self, name: &str) -> anyhow::Error {
+        anyhow::anyhow!("entry symbol not defined (pass --no-entry to suppress): {name}")
+    }
+
+    /// wasm-ld 18 holds a missing --export (not the entry) to the
+    /// unresolved-symbol policy: ignored, imported or warned about.
+    fn no_export(&mut self, name: &str) {
+        bald_wasm_select::select::missing_export(self.opts, self.diagnostics, name, &mut self.found.errors);
     }
 }
 
@@ -475,7 +490,7 @@ pub fn prepare<'ctx, 'a>(
             runtime,
             optional: false,
             entry_exported: false,
-            missing: None,
+            absences: None,
             found: Found {
                 runtime_exports: BTreeSet::new(),
                 exports: BTreeMap::new(),

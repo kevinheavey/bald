@@ -162,6 +162,10 @@ ShareSeed	wasm-gc-walk	wasm-reachability:src/worker.rs	enqueue(shared, objects, 
 ReachRuns	wasm-gc-walk	src/constructor.rs	if live || stays(	if live && stays(	[some true, some true, some false]	[some false, some false, some false]	WasmReachRuns	runs_ok
 NamesQueued	wasm-gc-roots	src/names.rs	queue.push(r);	queue.clear();	some [0, 2]	some []	WasmNames	names_exact
 NamesSettled	wasm-gc-roots	src/names.rs	if naming.settled(name) {	if !naming.settled(name) {	some [0, 2]	some [1]	WasmNames	names_exact
+NamesEntry	wasm-gc-roots	src/names.rs	Asker::Entry => return Err(naming.no_entry(name)),	Asker::Entry => {}	some true	some false	WasmNames	names_granted
+NamesExport	wasm-gc-roots	src/names.rs	if !naming.weak(name) {	if naming.weak(name) {	some true	some false	WasmNames	names_granted
+NamesStub	wasm-gc-roots	src/names.rs	Asker::Library => naming.stub(name),	Asker::Library => {}	some true	some false	WasmNames	names_granted
+NamesShared	wasm-gc-roots	src/names.rs	|| naming.shared(name)	|| !naming.shared(name)	some false	some true	WasmNames	names_granted
 CommandLocal	wasm-linker-code	src/lib.rs	uint(&mut code, parameter);	uint(&mut code, parameter ^ 1);	some [0, 32, 0, 32, 1, 16, 9, 11]	some [0, 32, 1, 32, 0, 16, 9, 11]	WasmLinkerBodies	command_reads
 CommandTarget	wasm-linker-code	src/lib.rs	call(&mut code, target);	call(&mut code, target ^ 1);	some [0, 16, 255, 255, 255, 255, 15, 11]	some [0, 16, 254, 255, 255, 255, 15, 11]	WasmLinkerBodies	command_reads
 CommandDispatch	wasm-linker-code	src/lib.rs	if let Some(function) = constructors {	if let Some(function) = destructors.or(constructors) {	some [0, 16, 128, 1, 16, 1, 16, 255, 1, 11]	some [0, 16, 255, 1, 16, 1, 16, 255, 1, 11]	WasmLinkerBodies	command_reads

@@ -196,7 +196,7 @@ include = ["bald_wasm_object::object::Object", "bald_wasm_object::object::Chunk"
 arbitrary = true
 cases = "WasmNamesCases"
 models = { "core.num.U8.is_ascii_alphanumeric" = "fun b => ok (decide (48 ≤ b.val ∧ b.val ≤ 57 ∨ 65 ≤ b.val ∧ b.val ≤ 90 ∨ 97 ≤ b.val ∧ b.val ≤ 122))" }
-modules = { Straight = [], PartialLoop = [], ParseRun = [], WasmNamesCases = [], WasmNames = ["names_exact"], WasmMade = ["identifier_exact", "bounded_exact", "called_right", "defines_exact", "bounds_right", "fixed_made"] }
+modules = { Straight = [], PartialLoop = [], ParseRun = [], WasmNamesCases = [], WasmNames = ["names_exact", "names_granted"], WasmMade = ["identifier_exact", "bounded_exact", "called_right", "defines_exact", "bounds_right", "fixed_made"] }
 
 # Object files. `WasmLinkParse` says in plain terms what each part reads.
 [wasm-parse]

@@ -138,6 +138,10 @@ theorem Walked.Reached.closed (h : w.Reached x l (w.marks x l live)) (fits : x.F
 
 /-! ## Exports -/
 
+/-- Whether `--export` needs a name to exist. -/
+def Link.Demanded (l : Link) (name : String) : Prop :=
+  name ∈ l.options.exports ∧ l.absent name = false ∧ (l.options.ignoreExports = false ∨ l.has name = true)
+
 /-- The roots that exports need. -/
 structure Walked.Roots (w : Walked) (x : Selected) (l : Link) (k : Marks) : Prop where
   /-- Names that options ask for. -/
@@ -149,8 +153,7 @@ structure Walked.Roots (w : Walked) (x : Selected) (l : Link) (k : Marks) : Prop
     w.reaches x (x.object r.1, r.2)
   /-- `--entry` and `--export` can also ask for a name that no symbol has. Then it is the linker's own. Linkers refuse any other name, also
   if a function has it as its `export_name`. -/
-  granted : ∀ name, name ∈ l.options.entry.toList ++ l.options.exports → l.chosen[name]? = none → name ∈ l.required →
-    l.exported name = [] ∨ .thing (.made name) 0 ∈ l.exported name
+  granted : ∀ name, l.chosen[name]? = none → l.options.entry = some name ∨ l.Demanded name → .thing (.made name) 0 ∈ l.exported name
 
 /-- A name of the linker's own can be exported, whatever is marked. -/
 theorem Marks.exports_made {k : Marks} {name : String} (mem : .thing (.made name) 0 ∈ l.exported name) : k.Exports l name := by
@@ -223,6 +226,20 @@ theorem Link.exported_made {name : String} (has : l.has name = true) (none_ : l.
   · exact ⟨.data, by simp, by simp [isMade, own]⟩
   · exact ⟨.table, by simp, by simp [isMade]⟩
 
+/-- **What Bald refuses is enough for `Walked.Roots.granted`.** Bald proves `right` as `names_granted`, where a name can also be missing from a
+library. Then nothing is exported, so `own` leaves such links out: as the claim has it, `--entry` and `--export` give an export. -/
+theorem Link.granted {name : String} (none_ : l.chosen[name]? = none) (needs : l.options.entry = some name ∨ l.Demanded name)
+    (own : l.supplied[name]? = none) (right : .thing (.made name) 0 ∈ l.exported name ∨ (l.supplied[name]?).isSome = true ∨
+      l.options.entry ≠ some name ∧ (l.absent name = true ∨ l.options.ignoreExports = true)) : .thing (.made name) 0 ∈ l.exported name := by
+  rcases right with made | supplied | ⟨entry, absent | ignore⟩
+  · exact made
+  · simp [own] at supplied
+  · have needs := (needs.resolve_left entry).2.1
+    simp [absent] at needs
+  · have needs := (needs.resolve_left entry).2.2
+    simp only [ignore, Bool.true_eq_false, false_or] at needs
+    exact Link.exported_made needs none_
+
 /-- A marked definition can be exported under the name of its symbol. -/
 theorem Walked.Reached.exports_symbol (h : w.Reached x l (w.marks x l live)) (fits : x.Fits l) (counted : l.Counted) {r s}
     (sym : l.symbol? r = some s) (defines : l.defines r = true)
@@ -286,9 +303,8 @@ theorem Walked.Roots.required (roots : w.Roots x l (w.marks x l live)) (h : w.Re
     (fits : x.Fits l) (counted : l.Counted) (picks : Chosen l) (sound : ∀ r s, l.symbol? r = some s → l.defines r = true → s.kind ≠ .section_ → ∃ d, l.definition r.1 s = .ok d) :
     ∀ name ∈ l.required, (w.marks x l live).Exports l name := by
   have option : ∀ name ∈ l.options.entry.toList ++ l.options.exports ++ l.options.exportsIfDefined, 
-      (l.chosen[name]? = none → name ∈ l.required → l.exported name = [] ∨ .thing (.made name) 0 ∈ l.exported name) →
-      ∀ n ∈ l.asked name, n ∈ l.required → (w.marks x l live).Exports l n := by
-    intro name asks own n mem needed
+      (l.chosen[name]? = none → .thing (.made name) 0 ∈ l.exported name) → ∀ n ∈ l.asked name, (w.marks x l live).Exports l n := by
+    intro name asks own n mem
     unfold Link.asked at mem
     split at mem
     · rename_i r s found
@@ -304,7 +320,7 @@ theorem Walked.Roots.required (roots : w.Roots x l (w.marks x l live)) (h : w.Re
       rw [List.mem_singleton] at mem
       subst mem
       cases chosen : l.chosen[n]? with
-      | none => exact (own chosen needed).elim (fun e => .inr (.inr (.inl e))) Marks.exports_made
+      | none => exact Marks.exports_made (own chosen)
       | some r =>
         have offered := picks.offered n r chosen
         unfold Link.offers at offered
@@ -312,13 +328,12 @@ theorem Walked.Roots.required (roots : w.Roots x l (w.marks x l live)) (h : w.Re
         | none => simp [sym] at offered
         | some s => rw [chosen] at missing; simp [sym] at missing
   intro name mem
-  have needed := mem
   unfold Link.required at mem
   simp only [List.mem_append] at mem
   rcases mem with ((((mem | mem) | mem) | mem) | mem) | mem
   · exact .inl mem
   · obtain ⟨y, hx, mem⟩ := List.mem_flatMap.mp mem
-    exact option y (by simp [Option.mem_toList.mp hx]) (roots.granted y (by simp [Option.mem_toList.mp hx])) _ mem needed
+    exact option y (by simp [Option.mem_toList.mp hx]) (fun none_ => roots.granted y none_ (.inl (Option.mem_toList.mp hx))) _ mem
   · split at mem
     · cases List.mem_singleton.mp mem
       rename_i all
@@ -343,9 +358,10 @@ theorem Walked.Roots.required (roots : w.Roots x l (w.marks x l live)) (h : w.Re
           exact h.exports_symbol fits counted sym defines (roots.flagged r s sym defines shared chosen (.inr (.inl all))) chosen (sound _ _ sym defines kind)
     · cases mem
   · obtain ⟨y, hx, mem⟩ := List.mem_flatMap.mp mem
-    exact option y (by simp [(List.mem_filter.mp hx).1]) (roots.granted y (by simp [(List.mem_filter.mp hx).1])) _ mem needed
+    have hx := List.mem_filter.mp hx
+    exact option y (by simp [hx.1]) (fun none_ => roots.granted y none_ (.inr ⟨hx.1, by simpa using hx.2⟩)) _ mem
   · obtain ⟨y, hx, mem⟩ := List.mem_flatMap.mp mem
-    exact option y (by simp [(List.mem_filter.mp hx).1]) (fun none_ _ => .inr (Link.exported_made (List.mem_filter.mp hx).2 none_)) _ mem needed
+    exact option y (by simp [(List.mem_filter.mp hx).1]) (Link.exported_made (List.mem_filter.mp hx).2) _ mem
   · obtain ⟨r, _, mem⟩ := List.mem_flatMap.mp mem
     split at mem
     · cases mem

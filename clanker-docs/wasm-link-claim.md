@@ -321,7 +321,14 @@ The walk doesn't check that a reference has a meaning, and `Keeps` doesn't ask f
 relocations that can't be done when it writes the field.
 
 `--entry` and `--export` can ask for a name that no symbol has. If it is the linker's own, nothing has to be marked for it (`Marks.exports_made`). Bald refuses any other, as wasm-ld
-does, also if a function has it as its `export_name` (`Exporting::missing`). `Walked.Roots.granted` assumes that, since `missing` is not translated.
+does, also if a function has it as its `export_name`. `names_granted` in [WasmNames](../verification/aeneas/WasmNames.lean) says for which names a link can go on:
+
+- The linker makes them (`quiet`), or they have a definition.
+- A shared library has them.
+- `--export` asks, not `--entry`, and they have only weak references or options ignore missing exports.
+
+`Link.granted` gets `Walked.Roots.granted` from that. It leaves out names that only a shared library has: the claim wants an export for `--export=f`, but Bald and newer versions of wasm-ld
+export nothing then, and wasm-ld 18 refuses. What stays assumed is what the methods of `Exporting` say (`Holds`), and that the caller stops if it has errors.
 
 ### The order of the files
 
