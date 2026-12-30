@@ -182,8 +182,8 @@ impl<'tcx> Cx<'_, 'tcx> {
         for (&part, (_, var, of, _)) in parts.iter().zip(&tested.binds) {
             let field = variant.fields[rustc_abi::FieldIdx::from_usize(part)].ty(self.tr.tcx, args);
             let field = self.tr.tcx.normalize_erasing_regions(self.tr.env(), field);
-            // A reference that is in the enum already needs none of this.
-            if field.is_ref() || of.peel_refs() != field {
+            // A reference that is in the enum already needs none of this, nor does a part that a function found.
+            if field.is_ref() || of.peel_refs() != field || !crate::exprs::is_name(var) {
                 return Ok(Vec::new());
             }
             let shown = self.tr.ty(field, span)?;
