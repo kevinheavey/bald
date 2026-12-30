@@ -3665,8 +3665,8 @@ passed again on [f72b7a000c](https://github.com/kevinheavey/bald/actions/runs/52
 `scripts/changed-proofs.py` now names each proof that broke that week for the change that broke it. It had missed the WebAssembly suites whose crates only
 their Python script names. In its second list a proof can break too, as `elf-relink` did, so run the comparison that it prints.
 
-Three checks now look for what a green run doesn't show. `check-mutants.py`, before a commit, finds mutants that no longer compile. The runner prints a
-line `Partly` for a theorem that says nothing about some runs, since they reach a function without a model. And it fails for a new theorem
+Three checks now look for what a green run doesn't show. `check-mutants.py`, before a commit, finds mutants that no longer compile. The runner fails for a
+theorem that says nothing about some runs, since they reach a function without a model, unless `without-meaning.tsv` lists it. And it fails for a new theorem
 without an example. This stream owed 26 examples and proved them. One of them showed that `lookup_reads` had assumed too much of an export trie: that it
 reads well from every offset, also in the middle of a node. Now only the nodes that the root leads to count.
 

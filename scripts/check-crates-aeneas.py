@@ -29,7 +29,7 @@ the one of the commit REV. changed-proofs.py lists the crates for which that is 
 """
 
 import argparse
-from collections import Counter
+from collections import Counter, defaultdict
 from concurrent.futures import FIRST_EXCEPTION, Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager
 import csv
@@ -58,6 +58,8 @@ TYPES = "SharedTypes"
 CHAIN = ROOT / "scripts/aeneas-chain.lean"
 # The theorems of today without an example, with the stream that owes it. Only the formats that it names are checked.
 LISTED = SRC / "without-example.tsv"
+# What the theorems of an entry leave open, since the runs reach something without a meaning, with the stream that looks after it and the reason.
+OPEN_RUNS = SRC / "without-meaning.tsv"
 FORMATS = ["pe", "macho", "wasm", "args", "elf", "relink"]
 FIELDS = ["case", "crate", "file", "before", "after", "clean", "mutant", "module", "theorem"]
 TOOLCHAIN = "nightly-2026-11-25"
@@ -816,8 +818,8 @@ class Shared:
 
     def __init__(self, out, crates={}):
         self.lock, self.verdicts, self.crates = threading.Lock(), {}, crates
-        # What the theorems leave out, as printed.
-        self.partly = set()
+        # Which runs the theorems of each entry leave open.
+        self.partly = {}
         # All modules of each entry, before `shard`, and what is wrong with the examples of their theorems.
         self.whole, self.examples = {}, {}
         # Jobs wait for each other, so this limits the processes and not the threads.
@@ -1188,14 +1190,12 @@ class Mode:
                              + f"\nReplace the model for {name}, or give it the value \"arbitrary\"")
         for function in re.findall(r"^unfinished (\S+)$", report, re.M):
             print(f"Partly {name}: it takes too long to find out whether {function} calls something without a meaning", flush=True)
-        # Whether the hypotheses lead to such a model is for a reader to find out.
+        # Whether the hypotheses lead to such a model is for a reader to find out, who then lists it.
         audited = {theorem for theorems in crate["modules"].values() for theorem in theorems}
         for theorem, function, model in sorted(set(re.findall(r"^partly \S+:(\S+) (\S+) (\S+)$", report, re.M))):
-            line = f"Partly {name}: {theorem} says nothing about runs in which {function} gets to {model}, which has no meaning"
-            # Both modes find most of them.
-            if any(theorem == own or theorem.endswith(f".{own}") for own in audited) and line not in self.shared.partly:
-                self.shared.partly.add(line)
-                print(line, flush=True)
+            if any(theorem == own or theorem.endswith(f".{own}") for own in audited):
+                # Both modes find most of them.
+                self.shared.partly.setdefault(name, {}).setdefault((theorem, model), function)
         if set(crate["modules"]) == self.shared.whole.get(name) and (cwd / "graph.tsv").exists():
             self.shared.examples[name] = check_examples(self.out.parent.name, name, cwd / "graph.tsv")
         for theorem, module, first, last in re.findall(r"^unused (\S+) (\S+) (\d+) (\d+)$", report, re.M):
@@ -1305,6 +1305,21 @@ def check_examples(form, name, path):
             print(f"Example {name}: {', '.join(examples[:3])} for {key}", flush=True)
     wrong = [f"{key} has no example, which would show that its hypotheses hold together: {now[key]}" for key in sorted(set(now) - known)]
     return wrong + [f"{key} has an example now, or is gone or used by another theorem. Take its line out of {LISTED.name}" for key in sorted(known - set(now))]
+
+
+def check_meanings(form, entries, partly):
+    """Compare what the theorems of these entries leave open with what is listed: pairs of an entry and an item without a meaning.
+    `partly` has a function that leads there for each theorem."""
+    listed = {tuple(line.split("\t")[1:3]) for line in OPEN_RUNS.read_text().splitlines()[1:] if line.split("\t")[0] == form}
+    now = defaultdict(list)
+    for name in entries:
+        for (theorem, model), function in sorted(partly.get(name, {}).items()):
+            now[name, model].append((theorem, function))
+    return [f"{name}: {theorem} says nothing about runs in which {function} gets to {model}, which has no meaning"
+            + (f" (and {len(others)} more)" if others else "")
+            for (name, model), ((theorem, function), *others) in sorted(now.items()) if (name, model) not in listed] + [
+        f"{name}: no theorem leaves runs open that get to {model}. Take the line out of {OPEN_RUNS.name}"
+        for name, model in sorted(listed - set(now)) if name in entries]
 
 
 def attempt(found, out, name, crate):
@@ -1620,7 +1635,11 @@ def main():
             print(f"Failed: {label}" + (f". So these were not checked: {', '.join(stopped)}" if stopped else ""), file=sys.stderr)
         if wrong := [f"{name}: {what}" for name, found_ in sorted(shared.examples.items()) for what in found_]:
             print("\n".join(wrong) + '\nSee "Theorems without an example" in clanker-docs/aeneas.md.', file=sys.stderr)
-        return bool(failures or wrong) or any(job.exception() for job in jobs)
+        # A proof that failed may not have got as far.
+        whole = set() if failures or any(job.exception() for job in jobs) else set(shared.examples)
+        if open_ := check_meanings(out.name, whole, shared.partly):
+            print("\n".join(open_) + '\nSee "Runs without a meaning" in clanker-docs/aeneas.md.', file=sys.stderr)
+        return bool(failures or wrong or open_) or any(job.exception() for job in jobs)
 
     if args.keep:
         args.keep.mkdir(parents=True)
