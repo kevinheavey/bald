@@ -251,7 +251,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [136](#stream-136-webassembly-sections) | Prove that Bald writes the imports, exports, tables and limits that the claim asks for | Now |
 | [137](#stream-137-webassembly-liveness) | Prove that Bald keeps everything that a WebAssembly module needs | Now |
 | [138](#stream-138-webassembly-numbers) | Prove that Bald numbers functions, globals and types and places memory as the claim asks | Paused for ELF |
-| [139](#stream-139-reading-webassembly-links) | Prove that Bald reads the command line, archives and objects of a WebAssembly link as the Lean linker does. Each section of an object and its relocations are proved | Now |
+| [139](#stream-139-reading-webassembly-links) | Prove that Bald reads the command line, archives and objects of a WebAssembly link as the Lean linker does. Each section of an object and its relocations are proved | Paused for [ELF](#elf-first). The whole object and the scan of archive members wait for 157 |
 | [140](#stream-140-webassembly-startup-and-custom-sections) | Prove the startup code and custom sections of a WebAssembly module | Stopped for [ELF](#elf-first). Custom sections wait for 157 |
 | [141](#stream-141-the-claim-for-mach-o) | Prove that a Mach-O link by Bald is correct. [The claim](macho-link-claim.md) and its stages are stated. The stage about optimization hints is proved, and selection from the files to the names | Paused for ELF |
 | [142](#stream-142-the-claim-for-pecoff) | Prove that a PE/COFF link by Bald is correct. [The claim](pe-link-claim.md) and its stages are stated, and the headers stage is proved | Paused. Base relocations wait for 157, and the session helps there |
@@ -3861,12 +3861,18 @@ Beyond that:
 - The Lean linker takes segments for thread-local by the names `.tdata` and `.tbss` too, as wasm-ld and Bald do.
 - [Which files only one of the linkers accepts](link-wasm.md#what-is-proved-about-balds-parser), and what wasm-ld does with them.
 
-**Next:**
+**Waiting for the Aeneas fork** ([stream 157](#shared-parts)), both proved for Bald's functions cut into smaller ones, which are not to land:
 
-1. That the `Object` that `parse_inner` makes says what its file says. This is proved for a `parse_inner` split into functions, on the branch `claude/stream-139-wip`, with an object
-   from clang as example. Aeneas fails on the function as it is, so this waits for [stream 157](#streams-75-to-95-prove-an-elf-link).
-   Then `discarded::filter`, which skips relocations of debug information that `-strip-debug` drops.
-2. Archives (`bald_wasm_archive`) and `load::run`.
+- *The whole object.* `object_held` joins the theorems above for `parse_inner`, and `object_says` gives `Says` from it. Branch `claude/stream-139-wip`, in WasmParseWhole and
+  WasmParseSays, with an object from clang (WasmParseSmall). With `labels = true` in the entry, Aeneas still fails in three places of `parse_inner`. When it doesn't, take `parse_inner` as it is on `main`,
+  add `labels = true` to `wasm-parse`, and move the proof over. `object_says` doesn't mention the smaller functions. `Says` has had `exports` since, which `exports_read` gives.
+- *The scan of an archive member.* It has to offer the names that `readObject` defines, in the order of the symbol table, for `scanned` of [selection](#stream-131-the-claim-for-webassembly). Branch `claude/stream-139-next`, in WasmScanReader, WasmScanSymbol
+  (`symbol_meets`) and WasmScanTable (unfinished). Aeneas fails in one place of `Lazy::read` in [bald-wasm-archive](../crates/bald-wasm-archive/src/archive.rs). Small programs that show the faults are in `reduced/` there.
+
+**After that,** in this order:
+
+1. `discarded::filter`, which skips relocations of debug information that `-strip-debug` drops. The Lean linker drops the sections later.
+2. `load::run`: which files are read and which members are loaded, from these facts and those of [selection](#stream-131-the-claim-for-webassembly).
 3. `bald_wasm_args::parse_link` gives what `Settings.parse` gives, or refuses.
 
 **Done when** Bald's records of each input agree with the Lean linker's, for every file that both accept.
