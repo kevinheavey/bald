@@ -1147,7 +1147,7 @@ def manners : Bool :=
     bits.all (fun bit => (more &&& bit == bit) == (o.flags1 &&& bit == bit)) &&
     (c.shared || (more &&& 0x08000000 != 0) == (o.kind == .pie)) &&
     -- A program is the first place where a loader looks for its names anyway.
-    (!c.shared || ((c.view.tags.lookup 16).isSome || flags &&& 2 != 0) == (o.symbolic == .all && !o.exportData && o.patterns.isEmpty))
+    (!c.shared || ((c.view.tags.lookup 16).isSome || flags &&& 2 != 0) == o.selfFirst)
 
 /-- A library with offsets from the thread pointer says so (DF_STATIC_TLS): they need a block at a fixed distance from it. -/
 def anchored : Bool := !c.shared || (c.view.tags.lookup 30).getD 0 &&& 0x10 != 0 || c.view.entries.all fun e => c.view.machine.request e.code != some .thread

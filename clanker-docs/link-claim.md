@@ -125,6 +125,7 @@ Bald follows LLD by default, so these decide what the claim says about most of i
 | PIE without `--dynamic-linker` | the usual loader | no loader |
 | Address in read-only data of a PIE | `DT_TEXTREL` | refused |
 | `--defsym g=f` for a hidden `f` in a library | not exported | exported |
+| `-Bsymbolic` with `--dynamic-list` or `--export-dynamic-symbol` | the loader looks for names in the usual order | the library is marked, so the loader looks there first, also for the names in the list. Both leave the same names open |
 
 Bald differs from LLD on purpose in three of these cases. It keeps a section for its `__start_x`, as with `-z nostart-stop-gc`, drops a section with `SHF_LINK_ORDER` whose owner lost its group, and
 orders the members that one file brings in [by their place in the command](output-order-policy.md#requirements). The claim allows either order.
@@ -135,6 +136,7 @@ On 2026-12-29 the first run found six kinds in LLD mode, where Bald did what LLD
 - The Lean linker defined `__GNU_EH_FRAME_HDR`, `__rel_iplt_start` (which only machines with `REL` relocations have) and the limits of removed `SHF_LINK_ORDER` sections.
 - It chose a unique definition over an earlier weak one, and ignored definitions in excluded sections. It refuses both now (`Lazy.strange`), and also limits of sections that are not loaded. No compiler makes such files.
 - `ClashesFor.lazyTwice` asked Bald to refuse two absolute definitions with one value (`v=5` in both files), which LLD accepts unless the value is zero (`SystemLink.agree`).
+- The claim said that a library with `-Bsymbolic` and a dynamic list isn't marked with DF_SYMBOLIC, as in GNU ld (found on 2026-12-30, `Options.selfFirst`).
 - The limits of a removed section in a shared object, or beside one, are left out if code that stays uses them: the Lean linker refuses that (`Fate.forsaken`). AddressSanitizer can lead to such a link if `--gc-sections` removes all variables.
 
 The test also found a fault of Bald in both modes: an optional `__start_x` of an excluded section was the load address in a PIE or library, not null.

@@ -96,6 +96,8 @@ structure Options where
   open to interposition under -Bsymbolic. -/
   patterns : List LinkReference.Dynamic.VersionPattern := []
   exportData : Bool := false
+  /-- The command has `-Bsymbolic` and follows LLD, which then marks a library even if a list leaves names open. -/
+  marked : Bool := false
   /-- Each name that the version script spells out must be defined. -/
   versionsDefined : Bool := false
   /-- Whether libraries may keep unresolved references. By default only
@@ -144,6 +146,10 @@ structure Options where
   /-- What to do with a section that the script does not mention. -/
   orphans : Orphans := .place
   deriving Inhabited
+
+/-- The file tells the loader to look for all names in itself first (DT_SYMBOLIC). That would also bind names that a list leaves open, so
+GNU ld doesn't write it for such a command. LLD does. -/
+def Options.selfFirst (o : Options) : Bool := o.symbolic == .all && (o.marked || !o.exportData && o.patterns.isEmpty)
 
 /-- The loader that GNU ld names on x86-64 if the command does not. Linux has no such file. -/
 def nominalLoader := "/lib/ld64.so.1"

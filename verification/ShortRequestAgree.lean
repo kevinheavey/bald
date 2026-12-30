@@ -17,7 +17,7 @@ def dynamicSettings (r : Request) (c : Case) : List (String × Bool) :=
    ("-soname",o.soname.map letters == r.soname),
    ("-rpath",given true == (if r.oldPaths then none else paths) && given false == if r.oldPaths then paths else none),
    ("-z",r.settings.all fun s => Short.settings.contains s || s.startsWith "max-page-size=" || s.startsWith "common-page-size="),
-   ("-Bsymbolic",(!r.shared || o.symbolic != .all || o.exportData || !o.patterns.isEmpty || r.symbolic) && (r.shared || !itselfFirst c.bytes || r.symbolic)),
+   ("-Bsymbolic",(!r.shared || !o.selfFirst || r.symbolic) && (r.shared || !itselfFirst c.bytes || r.symbolic)),
    ("-z now",o.now == last r "now" "lazy"),
    ("-z unique",o.lone == (r.lld != some true && last r "unique" "nounique")),
    ("flags for the loader",!r.shared || loaderFlags.all (fun f => (o.flags1 &&& f.2 == f.2) == r.settings.contains f.1) && (tag c.bytes 0x6ffffffb).getD 0 &&& 0x08000000 == 0),

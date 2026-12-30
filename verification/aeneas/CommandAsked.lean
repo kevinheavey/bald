@@ -424,7 +424,7 @@ theorem agrees (h : Carries t b) (plain : CommandPlain.Plain t) {j : Job} {more 
   clear opened informed made
   unfold Settings.Agrees Settings.conditions
   simp only [List.forall_mem_cons,loose]
-  refine ⟨?kind,?loader,?soname,?entry,?init,?fini,?undefined,?required,?paths,?tags',?now,?relro,?packed,?gnuHash,?sysvHash,?header,?identity,?gc,?exports,?visible,?binding,?data,?strict,?objects,?libraries,?stack,?page,?flags,?origin,?tags,?size,?features,?base,?copies,?weak,?calls,?multiple,?unique,?lone,?values,?aliases,?ignored,?wraps,?excluded,?order,nofun⟩
+  refine ⟨?kind,?loader,?soname,?entry,?init,?fini,?undefined,?required,?paths,?tags',?now,?relro,?packed,?gnuHash,?sysvHash,?header,?identity,?gc,?exports,?visible,?binding,?data,rfl,?strict,?objects,?libraries,?stack,?page,?flags,?origin,?tags,?size,?features,?base,?copies,?weak,?calls,?multiple,?unique,?lone,?values,?aliases,?ignored,?wraps,?excluded,?order,nofun⟩
   case kind =>
     rcases kinds h with ⟨_,a,_,k⟩ | ⟨_,a,_,⟨k,_⟩ | k⟩ | ⟨_,a,_,k | ⟨k,_⟩⟩ <;> rw [a,k] <;> rfl
   case loader =>

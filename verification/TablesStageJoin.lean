@@ -108,7 +108,7 @@ def wanted : Wanted × Rows :=
      paths := if o.runpaths.isEmpty then none else some (letters (":".intercalate o.runpaths),o.newTags)
      texts := o.tags.map fun (n,s) => (n,letters s)
      shared := c.shared, pie := o.kind == .pie, now := o.now, origin := o.origin
-     symbolic := o.symbolic == .all && c.shared && !o.exportData && o.patterns.isEmpty
+     symbolic := o.selfFirst && c.shared
      flags1 := o.flags1, lone := o.lone, settings := c.settings, relative := c.leading },
    ⟨offers.map (·.2),copies.map (·.2),requests.map (·.2),c.places.count⟩)
 

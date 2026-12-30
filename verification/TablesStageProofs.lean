@@ -63,7 +63,7 @@ structure Flagged (c : Case) (w : Wanted) : Prop where
   origin : w.origin = c.options.origin
   shared : w.shared = c.shared
   pie : w.pie = (c.options.kind == .pie)
-  symbolic : w.symbolic = (c.options.symbolic == .all && c.shared && !c.options.exportData && c.options.patterns.isEmpty)
+  symbolic : w.symbolic = (c.options.selfFirst && c.shared)
   flags1 : w.flags1 = c.options.flags1
   lone : w.lone = c.options.lone
 
