@@ -226,6 +226,49 @@ pub fn missing_beside(v: &[i32], from: usize) -> i32 {
     one
 }
 
+/// `&mut` to an item that nobody uses.
+pub fn missing_lent(v: &mut [i32], at: usize) -> i32 {
+    let _lent = &mut v[at];
+    1
+}
+fn item(v: &mut [i32], at: usize) -> &mut i32 {
+    &mut v[at]
+}
+fn some_item(v: &mut [i32], at: usize) -> Option<&mut i32> {
+    if at > 5 { None } else { Some(&mut v[at]) }
+}
+pub fn missing_from(v: &mut [i32], at: usize) -> i32 {
+    let lent = item(v, at);
+    if at == 1 {
+        return 1;
+    }
+    *lent
+}
+pub fn missing_in_some(v: &mut [i32], at: usize) -> bool {
+    some_item(v, at).is_some()
+}
+
+#[test]
+fn lent_items() {
+    let mut v = [1, 2];
+    assert_eq!((missing_lent(&mut v, 1), missing_from(&mut v, 0)), (1, 1));
+    assert_eq!((missing_in_some(&mut v, 1), missing_in_some(&mut v, 9)), (true, false));
+}
+#[test]
+#[should_panic(expected = "index out of bounds: the len is 1 but the index is 1")]
+fn no_lent() {
+    missing_lent(&mut [1], 1);
+}
+#[test]
+#[should_panic(expected = "index out of bounds: the len is 1 but the index is 1")]
+fn no_lent_from() {
+    missing_from(&mut [1], 1);
+}
+#[test]
+#[should_panic]
+fn no_lent_in_some() {
+    missing_in_some(&mut [1], 1);
+}
 #[test]
 #[should_panic]
 fn no_borrowed() {

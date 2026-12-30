@@ -67,7 +67,7 @@ const HANDS_ON: [&str; 37] = [
 ];
 
 /// The functions that get such a value as a `&mut` and drop nothing of it.
-const LENT_TO: [&str; 22] = [
+const LENT_TO: [&str; 24] = [
     "Option::take",
     "Option::replace",
     "Option::as_mut",
@@ -86,6 +86,8 @@ const LENT_TO: [&str; 22] = [
     "slice::last_mut",
     "slice::get_mut",
     "slice::reverse",
+    "slice::rotate_left",
+    "slice::rotate_right",
     "slice::swap",
     "mem::swap",
     "mem::replace",
@@ -322,6 +324,20 @@ impl<'tcx> Cx<'_, 'tcx> {
         Ok(())
     }
 
+    /// Refuse a body that is written out in its caller, and leaves something to be dropped after more
+    /// of the caller. `given` allows the temporaries of the caller.
+    pub fn none_left(&self, open: usize, given: bool, span: Span) -> R<()> {
+        let late = self.refills.iter().skip(open).any(|(_, line)| {
+            let of = line.split_once("(mut ").or(line.split_once("(move ")).map_or("", |r| r.1);
+            let of = of.trim_end_matches(')').split('.').next().unwrap();
+            is_drop(line) && !line.starts_with(crate::locks::END) && !(given && self.temporaries.contains(of))
+        });
+        if late {
+            return no(span, "a value that is dropped before the function ends that is written out here");
+        }
+        Ok(())
+    }
+
     /// The value of a place that is moved out, which leaves nothing to drop there.
     /// `e` is the use of the variable that the place is in, unless the translator made it.
     pub fn moved_out(&mut self, place: &str, t: Ty<'tcx>, e: Option<ExprId>, span: Span) -> R<Option<String>> {
@@ -549,7 +565,12 @@ impl<'tcx> Cx<'_, 'tcx> {
             let of = refill.1.split_once("(mut ").or(refill.1.split_once("(move ")).map_or("", |r| r.1);
             let of = of.trim_end_matches(')');
             let of = of.split('.').next().unwrap();
-            if is_drop(&refill.1) && self.temporaries.contains(of) { ended.push(refill.1) } else { kept.push(refill) }
+            let guard = crate::locks::guard_in(&refill.1).is_some_and(|name| self.temporaries.contains(name));
+            if guard || is_drop(&refill.1) && self.temporaries.contains(of) {
+                ended.push(refill.1)
+            } else {
+                kept.push(refill)
+            }
         }
         self.refills.extend(kept);
         for line in ended.into_iter().rev() {

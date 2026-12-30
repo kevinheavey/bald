@@ -20,9 +20,26 @@ use rustc_span::def_id::DefId;
 /// How the statement that ends a lock starts.
 pub const END: &str = "let _ = Mutex.into_inner(";
 
+const BACK: &str = "rs.Lock.back<";
+
+/// The variable whose value this statement puts back into a lock.
+pub fn guard_in(line: &str) -> Option<&str> {
+    let line = line.strip_prefix(BACK)?;
+    Some(line.rsplit_once("move ")?.1.trim_end_matches(')'))
+}
+
 /// The statement that ends the lock in this place.
 pub fn end(place: &str) -> String {
     format!("{END}move {place})")
+}
+
+/// What a statement was found to do with a lock.
+pub enum Locked {
+    No,
+    /// It takes the value out of a cell until the end of the block.
+    Cell,
+    /// The rest of the block, and what it gives, unless that is nothing.
+    Rest(Option<String>),
 }
 
 impl<'tcx> Tr<'tcx> {
@@ -72,7 +89,8 @@ impl<'tcx> Tr<'tcx> {
 
     /// The locks because of which something was refused.
     pub fn refused_locks(&mut self, error: &str) {
-        if error.contains("must be dropped") {
+        if error.contains("must be dropped") || error.starts_with("dropping a ") || error.contains("beside an operand")
+        {
             self.wanted.extend(self.linear.borrow().iter().copied());
         }
     }
@@ -191,7 +209,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                     let how = if optional { "into_option" } else { "into_inner" };
                     Ok(Some(format!("rs.Lock.{how}<{of}>({})", self.val(lock)?)))
                 }
-                _ => no(span, format!("`Mutex::{method}`, but for a guard that a `let` keeps to the end of its block")),
+                _ => no(span, format!("`Mutex::{method}`, but for a guard that a `let` keeps or that is used at once")),
             };
         }
         if name == "Mutex::new"
@@ -266,10 +284,123 @@ impl<'tcx> Cx<'_, 'tcx> {
         let shown = self.tr.ty(inner, span)?;
         let (how, back) =
             if optional { ("take", format!("move {name}")) } else { ("value", format!(".Some(move {name})")) };
-        Ok((
-            format!("let {name}: {shown} = rs.Lock.{how}<{of}>({cell})"),
-            format!("rs.Lock.back<{of}>({cell}, {back})"),
-        ))
+        Ok((format!("let {name}: {shown} = rs.Lock.{how}<{of}>({cell})"), format!("{BACK}{of}>({cell}, {back})")))
+    }
+
+    /// The value of a guard that no variable keeps, which goes back at the end of the statement.
+    pub fn passing_guard(&mut self, e: ExprId) -> R<Option<String>> {
+        let mut of = self.peel(e);
+        while let ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } = &self.thir[of].kind {
+            of = self.peel(*arg);
+        }
+        let Some((method, lock)) = self.unpoisoned(of) else { return Ok(None) };
+        if method != "lock" {
+            return Ok(None);
+        }
+        let span = self.span(of);
+        let t = self.et(lock).peel_refs();
+        let Some(inner) = self.tr.cell_lock(t) else {
+            // A cell can be left in the middle of a statement.
+            let inner = self.tr.lock_of(t).unwrap();
+            self.tr.lock_type(inner, span)?;
+            let inner = self.tr.tcx.erase_and_anonymize_regions(inner);
+            self.tr.wanted.push(inner);
+            return no(span, "the guard of a lock that threads may share, but for one that a `let` keeps");
+        };
+        if self.reading {
+            return no(span, "a lock in a lookup that is done twice");
+        }
+        let cell = self.lock_cell(lock)?;
+        let name = self.fresh("guard");
+        let (taken, back) = self.lock_lent(&cell, &name, inner, span)?;
+        self.push(taken);
+        self.temporaries.insert(name.clone());
+        self.refills.push((self.loops.len(), back));
+        Ok(Some(name))
+    }
+
+    /// The place of a lock that is a cell, which no statement after this changes.
+    fn lock_cell(&mut self, lock: ExprId) -> R<String> {
+        let place = self.place(lock)?;
+        if !self.is_place(crate::exprs::inner(&self.thir, lock)) || place.ends_with(')') || place.contains('{') {
+            return no(self.span(lock), "a lock that no variable holds");
+        }
+        self.settled_place(&place)
+    }
+
+    /// Refuse a guard that no variable keeps where it would be put back too late, or be taken too
+    /// early, for other code that may take the same lock.
+    pub fn check_guards(&mut self) -> R<()> {
+        let thir = self.thir.clone();
+        let mut guards = Vec::new();
+        for e in thir.exprs.indices() {
+            if self.tr.adt_is(self.et(e), "MutexGuard") && self.unpoisoned(e).is_some_and(|(m, _)| m == "lock") {
+                guards.push(self.span(e));
+            }
+        }
+        if guards.is_empty() {
+            return Ok(());
+        }
+        let within = |outer: Span| guards.iter().copied().find(|&g| outer.source_callsite().contains(g));
+        // Code of `std` takes no lock, unless it is given something of the package.
+        let own = |t: Ty<'tcx>| {
+            t.walk().filter_map(|a| a.as_type()).any(|t| match t.kind() {
+                ty::Adt(def, _) => def.did().is_local(),
+                ty::Closure(..) | ty::FnPtr(..) | ty::Dynamic(..) => true,
+                ty::FnDef(def, _) => def.is_local(),
+                _ => false,
+            })
+        };
+        let locks = |e: ExprId| match &thir[e].kind {
+            ExprKind::Call { fun, .. } => match self.et(*fun).kind() {
+                ty::FnDef(def, args) => {
+                    let made = matches!(self.tr.tcx.def_kind(*def), rustc_hir::def::DefKind::Ctor(..));
+                    !made && (def.is_local() || args.skip_binder().types().any(own))
+                        || self.tr.adt_is(self.et(e), "MutexGuard")
+                }
+                _ => true,
+            },
+            _ => false,
+        };
+        let calls = |outer: Span| {
+            let outer = outer.source_callsite();
+            thir.exprs.indices().any(|e| locks(e) && outer.contains(thir[e].span.source_callsite()))
+        };
+        for expr in &thir.exprs {
+            match &expr.kind {
+                ExprKind::If { cond, else_opt: Some(other), .. } => {
+                    let lets = thir.exprs.iter().filter_map(|e| match e.kind {
+                        ExprKind::Let { expr: of, .. } if self.span(*cond).contains(e.span) => Some(self.span(of)),
+                        _ => None,
+                    });
+                    if let Some(guard) = lets.filter_map(within).next()
+                        // The `else` of a `while let` only leaves the loop.
+                        && !self.span(*other).contains(self.span(*cond))
+                        && calls(self.span(*other))
+                    {
+                        return no(guard, "a guard that ends before the `else`, which may lock again");
+                    }
+                }
+                ExprKind::Assign { lhs, rhs } | ExprKind::AssignOp { lhs, rhs, .. } => {
+                    if let Some(guard) = within(self.span(*lhs))
+                        && self.effects(*rhs)
+                        && calls(self.span(*rhs))
+                    {
+                        return no(guard, "a lock that is taken after a value that may lock too");
+                    }
+                }
+                _ => {}
+            }
+        }
+        for stmt in &thir.stmts {
+            if let StmtKind::Let { initializer: Some(init), else_block: Some(other), .. } = &stmt.kind
+                && let Some(guard) = within(self.span(*init))
+                && calls(thir[*other].span)
+            {
+                return no(guard, "a guard that ends before the `else`, which may lock again");
+            }
+        }
+        Ok(())
     }
 
     /// The lock of `let guard = lock.lock().unwrap()`, and the variable.
@@ -282,15 +413,10 @@ impl<'tcx> Cx<'_, 'tcx> {
         (method == "lock").then(|| (lock, var.0, name.to_string()))
     }
 
-    /// If this statement takes a guard, the rest of its block, which has `after` more statements
-    /// and the value `tail`: what the block gives, unless that is nothing.
-    pub fn locked(
-        &mut self,
-        stmt: thir::StmtId,
-        after: &[thir::StmtId],
-        tail: Option<ExprId>,
-    ) -> R<Option<Option<String>>> {
-        let Some((lock, var, hint)) = self.guard_of(stmt) else { return Ok(None) };
+    /// If this statement takes a guard of a Blood lock, this translates the rest of its block too, which
+    /// has `after` more statements and the value `tail`.
+    pub fn locked(&mut self, stmt: thir::StmtId, after: &[thir::StmtId], tail: Option<ExprId>) -> R<Locked> {
+        let Some((lock, var, hint)) = self.guard_of(stmt) else { return Ok(Locked::No) };
         let span = self.span(lock);
         let thir = self.thir.clone();
         // A guard that is moved ends early, or late.
@@ -318,22 +444,11 @@ impl<'tcx> Cx<'_, 'tcx> {
         let name = self.fresh(&hint);
         self.vars.insert(var, Var::Text(name.clone()));
         if let Some(inner) = self.tr.cell_lock(self.et(lock).peel_refs()) {
-            if place.ends_with(')') || place.contains('{') {
-                return no(span, "a lock that is no place");
-            }
-            let cell = self.settled_place(&place)?;
+            let cell = self.lock_cell(lock)?;
             let (taken, back) = self.lock_lent(&cell, &name, inner, span)?;
             self.push(taken);
             self.refills.push((self.loops.len(), back));
-            self.statements(after)?;
-            return Ok(Some(match tail {
-                Some(e) if t.is_none() => {
-                    self.discard(e)?;
-                    None
-                }
-                Some(e) => Some(self.val(e)?),
-                None => None,
-            }));
+            return Ok(Locked::Cell);
         }
         let loops = std::mem::take(&mut self.loops);
         let refills = std::mem::take(&mut self.refills);
@@ -343,18 +458,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         let done = if let Some(e) = thir.exprs.iter().find(|e| left(e)) {
             no(e.span, "a `return` while a lock is held")
         } else {
-            self.buffer(|cx| {
-                cx.statements(after)?;
-                let value = match tail {
-                    Some(e) if t.is_none() => {
-                        cx.discard(e)?;
-                        None
-                    }
-                    Some(e) => Some(cx.val(e)?),
-                    None => None,
-                };
-                cx.close(0, 0, value.zip(tail))
-            })
+            self.buffer(|cx| cx.stretch(after, tail, t.is_none(), span))
         };
         self.loops = loops;
         self.refills = refills;
@@ -364,10 +468,10 @@ impl<'tcx> Cx<'_, 'tcx> {
         let text = format!("{place}.with {{ mut {name} => {} }}", braces(&lines));
         let Some(t) = t else {
             self.push(text);
-            return Ok(Some(None));
+            return Ok(Locked::Rest(None));
         };
         let shown = self.tr.ty(t, span)?;
         let result = self.temp("locked", &shown, &text);
-        Ok(Some(Some(self.passed(&result, t))))
+        Ok(Locked::Rest(Some(self.passed(&result, t))))
     }
 }

@@ -269,6 +269,22 @@ fn in_an_option() {
     assert!(perhaps(false).is_none());
 }
 
+fn first_long(objects: &[Object]) -> Option<usize> {
+    let Some(o) = objects.iter().find(|o| o.sizes.len() > 1) else { return None };
+    o.kept.keep(vec![1]);
+    match objects.first() {
+        Some(first) if first.kept.is_empty() => Some(0),
+        Some(first) => first.kept.take().map(|list| list.len()),
+        None => None,
+    }
+}
+
+#[test]
+fn references_in_an_option() {
+    let objects = vec![object("a", &[]), object("b", &[1, 2])];
+    assert_eq!((first_long(&objects), first_long(&objects[1..]), first_long(&objects[..1])), (Some(0), Some(1), None));
+}
+
 /// Blood would copy the lock.
 #[test]
 fn matched() {
@@ -353,6 +369,123 @@ fn a_lock_in_a_cell() {
     later.push("x");
     later.push("y");
     assert_eq!(later.state().with(|s| (s.messages.concat(), s.claimed.len())), ("xy".to_owned(), 2));
+}
+
+#[derive(Default)]
+struct Passing {
+    list: Mutex<Vec<u32>>,
+    slot: Mutex<Option<String>>,
+    n: Mutex<u32>,
+}
+
+impl Passing {
+    fn put(&self, x: u32) -> usize {
+        self.list.lock().unwrap().push(x);
+        self.list.lock().unwrap().len()
+    }
+
+    fn sum(&self) -> u32 {
+        self.list.lock().unwrap().iter().map(|x| x * 2).sum()
+    }
+
+    fn take(&self) -> Option<String> {
+        self.slot.lock().unwrap().take()
+    }
+
+    fn length(&self) -> Option<usize> {
+        Some(self.slot.lock().unwrap().as_ref()?.len() + self.list.lock().unwrap().len())
+    }
+
+    fn with<R>(&self, f: impl FnOnce(&mut Vec<u32>) -> R) -> R {
+        f(&mut self.list.lock().unwrap())
+    }
+}
+
+#[test]
+fn guards_that_nothing_keeps() {
+    let p = Passing::default();
+    assert_eq!((p.put(3), p.put(4), p.sum()), (1, 2, 14));
+    *p.n.lock().unwrap() = 5;
+    *p.n.lock().unwrap() += 2;
+    let n = *p.n.lock().unwrap();
+    assert_eq!((n, *p.n.lock().unwrap()), (7, 7));
+    *p.slot.lock().unwrap() = Some("text".to_owned());
+    assert_eq!((p.length(), p.take(), p.take(), p.length()), (Some(6), Some("text".to_owned()), None, None));
+    p.list.lock().unwrap()[0] += 10;
+    assert_eq!(p.with(|list| list.pop()), Some(4));
+    assert_eq!(p.with(|list| list[0]), 13);
+}
+
+fn in_conditions(p: &Passing) -> Vec<u32> {
+    let mut seen = Vec::new();
+    if p.list.lock().unwrap().is_empty() {
+        p.list.lock().unwrap().extend([1, 2, 3]);
+    }
+    while p.list.lock().unwrap().len() > 2 && *p.n.lock().unwrap() < 9 {
+        let last = p.list.lock().unwrap().pop();
+        seen.extend(last);
+        *p.n.lock().unwrap() += 1;
+    }
+    if let Some(x) = p.list.lock().unwrap().first() {
+        seen.push(*x + 20);
+    }
+    match *p.n.lock().unwrap() {
+        0 => seen.push(0),
+        n if n > 100 => return seen,
+        n => seen.push(n + 30),
+    }
+    let kind = match p.list.lock().unwrap().last() {
+        Some(2) => 50,
+        _ => 60,
+    };
+    seen.push(kind);
+    while let Some(x) = p.list.lock().unwrap().pop() {
+        if x == 1 {
+            break;
+        }
+        seen.push(x);
+    }
+    for x in p.list.lock().unwrap().iter() {
+        seen.push(*x);
+    }
+    let Some(name) = p.slot.lock().unwrap().take() else { return seen };
+    seen.push(name.len() as u32);
+    seen.push(p.put(1) as u32);
+    seen
+}
+
+#[test]
+fn guards_in_conditions() {
+    let p = Passing::default();
+    assert_eq!(in_conditions(&p), [3, 21, 31, 50, 2]);
+    *p.slot.lock().unwrap() = Some("abc".into());
+    *p.n.lock().unwrap() = 9;
+    assert_eq!(in_conditions(&p), [21, 39, 60, 3, 2, 3, 1]);
+    *p.n.lock().unwrap() = 101;
+    assert_eq!(in_conditions(&p), [21]);
+    assert_eq!(p.put(0), 2);
+}
+
+/// Rust ends the guard before the `else`.
+fn locks_in_else(p: &Passing) -> usize {
+    if let Some(name) = p.slot.lock().unwrap().as_ref() {
+        name.len()
+    } else {
+        p.slot.lock().unwrap().insert("new".into()).len()
+    }
+}
+
+/// Rust takes the lock after `sum` is done.
+fn locks_on_the_right(p: &Passing) {
+    *p.list.lock().unwrap() = vec![p.sum()];
+}
+
+#[test]
+fn guards_in_another_order() {
+    let p = Passing::default();
+    p.put(4);
+    locks_on_the_right(&p);
+    assert_eq!((locks_in_else(&p), locks_in_else(&p), p.sum()), (3, 3, 16));
 }
 
 /// Blood's own `Mutex` does here.

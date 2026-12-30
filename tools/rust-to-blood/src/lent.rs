@@ -455,7 +455,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         match &self.thir.clone()[e].kind {
             ExprKind::Block { block } => {
                 let block = &self.thir.clone()[*block];
-                self.statements(&block.stmts)?;
+                self.statements(&block.stmts, block.span)?;
                 match block.expr {
                     Some(e) => self.seek(e, sought),
                     None => no(span, "a block without a value"),
@@ -487,11 +487,11 @@ impl<'tcx> Cx<'_, 'tcx> {
             },
             ExprKind::Adt(adt) if adt.fields.is_empty() => Ok(()),
             ExprKind::Adt(adt) => {
-                let place = self.mut_place(adt.fields[0].expr)?;
+                let place = self.lent_item(adt.fields[0].expr)?;
                 self.sought(&place, sought, span)
             }
             ExprKind::Call { args, .. } if args.len() == 1 && self.is_some(e) => {
-                let place = self.mut_place(args[0])?;
+                let place = self.lent_item(args[0])?;
                 self.sought(&place, sought, span)
             }
             _ => no(span, "this way to make an `Option<&mut T>`"),
@@ -719,7 +719,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         match &self.thir.clone()[e].kind {
             ExprKind::Block { block } => {
                 let block = &self.thir.clone()[*block];
-                self.statements(&block.stmts)?;
+                self.statements(&block.stmts, block.span)?;
                 match block.expr {
                     Some(e) => self.lent_parts(e),
                     None => no(span, "a block without a value"),
@@ -730,7 +730,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 for &field in fields {
                     let t = self.et(field);
                     if is_mut_ref(t) {
-                        let place = self.mut_place(field)?;
+                        let place = self.lent_item(field)?;
                         parts.push(self.settled_place(&place)?);
                     } else {
                         let text = self.val(field)?;
@@ -849,7 +849,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         let there = if self.is_path(&cond) { cond } else { self.temp("there", "bool", &cond) };
         let item = generic_first(self.et(scrutinee).peel_refs());
         let place = match crate::exprs::split_slice(&place) {
-            None => place,
+            None => self.settled_place(&place)?,
             Some((base, low, high)) => {
                 let low = if low.is_empty() { "0".to_owned() } else { low };
                 let high = if high.is_empty() { format!("{base}.len()") } else { high };
@@ -890,6 +890,11 @@ impl<'tcx> Cx<'_, 'tcx> {
                         PatKind::Leaf { .. } if crate::fallible::ends(place).is_some() => {
                             self.bind(&sub.pattern, place, item)?;
                         }
+                        // Its parts are places, and nothing is read before the condition holds.
+                        PatKind::Leaf { .. } | PatKind::Deref { .. }
+                            if crate::pats::irrefutable(&sub.pattern)
+                                && self.is_path(place)
+                                && self.buffer(|cx| cx.bind(&sub.pattern, place, item))?.0.is_empty() => {}
                         _ => return no(pat.span.source_callsite(), "a pattern inside a `&mut` that was looked up"),
                     }
                 }

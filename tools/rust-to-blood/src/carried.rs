@@ -131,7 +131,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         match &thir[e].kind {
             ExprKind::Block { block } => {
-                self.statements(&thir[*block].stmts)?;
+                self.statements(&thir[*block].stmts, thir[*block].span)?;
                 match thir[*block].expr {
                     Some(e) => self.carried(e, fail),
                     None => no(span, HERE),
@@ -307,7 +307,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         match &thir[self.peel(e)].kind {
             ExprKind::Tuple { fields } => fields.iter().map(|&f| self.part(f)).collect::<R<_>>().map(Part::Tuple),
             ExprKind::Block { block } => {
-                self.statements(&thir[*block].stmts)?;
+                self.statements(&thir[*block].stmts, thir[*block].span)?;
                 match thir[*block].expr {
                     Some(e) => self.part(e),
                     None => no(span, HERE),

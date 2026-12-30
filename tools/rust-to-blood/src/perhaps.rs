@@ -79,19 +79,19 @@ impl<'tcx> Cx<'_, 'tcx> {
         let e = self.peel(e);
         if let ExprKind::Adt(adt) = &self.thir[e].kind {
             let Some(field) = adt.fields.first() else { return Ok(Some(("false".into(), None))) };
-            let place = self.mut_place(field.expr)?;
+            let place = self.lent_item(field.expr)?;
             return Ok(Some(("true".into(), Some(self.settled_place(&place)?))));
         }
         let ExprKind::Call { fun, args, .. } = &self.thir.clone()[e].kind else { return Ok(None) };
         let ty::FnDef(def, _) = *self.et(*fun).kind() else { return Ok(None) };
         if self.tr.tcx.is_constructor(def) {
-            let place = self.mut_place(args[0])?;
+            let place = self.lent_item(args[0])?;
             return Ok(Some(("true".into(), Some(self.settled_place(&place)?))));
         }
         if self.lookup_call(e).is_some_and(|(name, _)| name == "bool::then_some") {
             let there = self.val(args[0])?;
             let there = self.temp("there", "bool", &there);
-            let place = self.mut_place(args[1])?;
+            let place = self.lent_item(args[1])?;
             return Ok(Some((there, Some(self.settled_place(&place)?))));
         }
         if self.lookup_call(e).is_some_and(|(name, _)| name == "Option::filter")

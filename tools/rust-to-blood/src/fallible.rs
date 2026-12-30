@@ -87,7 +87,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         match &thir[e].kind {
             ExprKind::Block { block } => {
                 let block = &thir[*block];
-                self.statements(&block.stmts)?;
+                self.statements(&block.stmts, block.span)?;
                 match block.expr {
                     Some(e) => self.placed(e),
                     None => no(span, "a block without a value"),
@@ -151,6 +151,31 @@ impl<'tcx> Cx<'_, 'tcx> {
             "slice::split_last_mut" => Some(LAST),
             _ => None,
         }
+    }
+
+    /// The lookup and the function of `x.get_mut(..).and_then(<[T]>::first_mut)`, or of another for an end.
+    pub fn end_of_found(&self, e: ExprId) -> Option<(ExprId, String)> {
+        let (name, args) = self.lookup_call(e)?;
+        if name != "Option::and_then" || !self.is_mut_lookup(args[0]) {
+            return None;
+        }
+        let ty::FnDef(def, _) = self.et(args[1]).kind() else { return None };
+        let ends = ["split_first_mut", "split_last_mut", "first_mut", "last_mut"];
+        let name = self.std_name(*def);
+        let end = name.strip_prefix("slice::").filter(|end| !def.is_local() && ends.contains(end))?;
+        Some((args[0], end.to_owned()))
+    }
+
+    /// The condition and the place for such a lookup.
+    pub fn found_end(&mut self, of: ExprId, end: &str, span: Span) -> R<(String, String)> {
+        let Some((cond, base)) = self.mut_lookup(of)? else { return no(span, "`and_then` on this lookup") };
+        let place = match end {
+            "split_first_mut" => format!("{base}{FIRST}"),
+            "split_last_mut" => format!("{base}{LAST}"),
+            "first_mut" => format!("{base}[0]"),
+            _ => format!("{base}[{base}.len() - 1]"),
+        };
+        Ok((format!("{cond} && {base}.len() > 0"), place))
     }
 
     /// `x` in `x.and_then(<[T]>::first_chunk_mut)` or `x.and_then(|y| y.first_chunk_mut())`, where
