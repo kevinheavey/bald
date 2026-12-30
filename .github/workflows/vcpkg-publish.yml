@@ -55,9 +55,10 @@ jobs:
           RUNS: ${{ inputs.runs || github.event.workflow_run.id }}
         run: python3 scripts/vcpkg-corpus/publisher.py collect
       - id: prepare
-        run: python3 scripts/vcpkg-corpus/publisher.py prepare
-      - if: always()
-        run: df -h "$RUNNER_TEMP" "$VCPKG_CORPUS"
+        # When a runner dies, only what was printed before is left to tell why.
+        run: |
+          while sleep 30; do echo "$(free -m | sed -n 2p) MB; $(df -h --output=avail "$RUNNER_TEMP" | tail -1) free"; done &
+          python3 scripts/vcpkg-corpus/publisher.py prepare
       - id: bundle
         if: steps.prepare.outputs.base
         uses: actions/upload-artifact@v7
