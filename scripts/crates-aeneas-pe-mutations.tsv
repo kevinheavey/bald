@@ -44,7 +44,7 @@ MoveBreaks	pe-placements	src/lib.rs	checked_add(distance(breaks, placement.off))
 MoveOwn	pe-placements	src/lib.rs	placement.off = off;	placement.off = off / 2;	some [(2, 40), (1, 3)]	some [(2, 20), (1, 3)]	PeMoves	relocate_ok
 StayOnly	pe-placements	src/lib.rs	&& !stays(section)	&& stays(section)	some [14, 4]	some [4, 14]	PeStays	shift_but_ok
 StayNumber	pe-placements	src/lib.rs	let section = block * 64 +	let section = block * 32 +	some [14, 4]	some [14, 14]	PeStays	block_ok
-SlotRank	pe-placements	src/lib.rs	(own & (bit - 1)).count_ones()	(own & bit).count_ones()	some (some 4)	some (some 3)	PeSlots	get_ok
+SlotRank	pe-placements	src/lib.rs	(own & (bit - 1)).count_ones()	(own & bit).count_ones()	some (some 4)	some (some 3)	PeSlots	get_runs
 SlotCount	pe-placements	src/lib.rs	count += own.count_ones();	count = own.count_ones();	some [0, 2, 3]	some [0, 2, 1]	PeSlots	count_ok
 WriteOut	pe-placements	src/lib.rs	Placement { out, off, ..old }	Placement { off, ..old }	true	false	PeWritten	place_ok
 WriteWhole	pe-placements	src/lib.rs	stored.write(slot, placement)	stored.write(slot, Placement { off: 0, ..placement })	true	false	PeWritten	write_ok
