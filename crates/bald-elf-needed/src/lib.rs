@@ -7,10 +7,10 @@ use bald_layout_dyn_common::needed::{Found, NeededLibraries};
 use bald_par::ParIteratorExt;
 use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 use rustc_hash::{FxHashMap, FxHashSet};
-use std::collections::VecDeque;
+use std::collections::{VecDeque, hash_map::Entry};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum By {
     Line(usize),
     Loaded(usize),
@@ -53,7 +53,14 @@ impl Directory {
         let bytes = name.as_encoded_bytes();
         // Keep probing listed names, including symlinks. A volume may
         // fold ASCII case, and its treatment of other bytes can vary.
-        bytes.is_ascii() && !entries.contains(&bytes.to_ascii_lowercase())
+        if !bytes.is_ascii() {
+            return false;
+        }
+        if bytes.iter().any(u8::is_ascii_uppercase) {
+            !entries.contains(&bytes.to_ascii_lowercase())
+        } else {
+            !entries.contains(bytes)
+        }
     }
 
     fn read(dir: &Path) -> Option<FxHashSet<Vec<u8>>> {
@@ -76,12 +83,9 @@ impl Directory {
     }
 }
 
-struct Search<'s, 'link> {
-    input_context: &'s InputContext<'link>,
-    line: &'s [&'s SharedObject<'link>],
-    target: (u16, bool, bool),
-    lib: &'static str,
-    sysroot: String,
+/// Ordered directories for indirect libraries. Probing a file mutates
+/// the search cache, but does not change any of these lists.
+struct Locations {
     rpath_link: Vec<PathBuf>,
     rpath: Vec<PathBuf>,
     environment: Vec<PathBuf>,
@@ -90,6 +94,16 @@ struct Search<'s, 'link> {
     /// of the scripts read as inputs. `-L` directories are not searched.
     search_dirs: Vec<PathBuf>,
     ld_so_conf: Option<Vec<PathBuf>>,
+}
+struct Search<'s, 'link> {
+    input_context: &'s InputContext<'link>,
+    line: &'s [&'s SharedObject<'link>],
+    target: (u16, bool, bool),
+    lib: &'static str,
+    // The probe table keeps its own copies. Reuse this allocation
+    // while trying each candidate along the search path.
+    candidate: PathBuf,
+    sysroot: String,
     probes: FxHashMap<PathBuf, Probe<'link>>,
     /// A failed probe can reveal a missing directory. Repeated searches
     /// of a small directory can also share its listing.
@@ -249,11 +263,7 @@ fn search<'link>(
     } else {
         bald_elf_needed_paths::default_dirs(arch, &sysroot)
     };
-    let mut search = Search {
-        input_context,
-        line: dsos,
-        target,
-        lib: if target.1 { "lib" } else { "lib64" },
+    let mut locations = Locations {
         rpath_link,
         rpath,
         environment,
@@ -262,8 +272,15 @@ fn search<'link>(
             .chain(default_dirs.into_iter().map(PathBuf::from))
             .chain(input_context.search_dirs())
             .collect(),
-        sysroot,
         ld_so_conf: None,
+    };
+    let mut search = Search {
+        input_context,
+        line: dsos,
+        target,
+        candidate: PathBuf::new(),
+        lib: if target.1 { "lib" } else { "lib64" },
+        sysroot,
         probes: FxHashMap::default(),
         dirs: FxHashMap::default(),
         #[cfg(unix)]
@@ -282,6 +299,15 @@ fn search<'link>(
     let mut loaded_paths: Vec<PathBuf> = Vec::new();
     let mut provider = line_providers(dsos, &retained);
     let mut seen = FxHashMap::default();
+    seen.reserve(queue.len().min(1024));
+    if queue.len() >= 32 {
+        search.probes.reserve(queue.len().saturating_mul(12).min(2048));
+        search.dirs.reserve(16);
+    }
+    let mut places = FxHashMap::default();
+    let mut previous = None;
+    let mut place = 0;
+    let mut runpath = Vec::new();
     while let Some((name, by)) = queue.pop_front() {
         let parent = match by {
             By::Line(index) => dsos[index],
@@ -292,68 +318,77 @@ fn search<'link>(
             By::Line(_) => native_parent.as_deref().unwrap_or(Path::new(&parent.name)),
             By::Loaded(index) => &loaded_paths[index],
         };
-        let runpath = parent.runpath.join(&b':');
-        let place = speculative.then(|| (parent_path.parent().unwrap_or(Path::new("")).to_path_buf(), runpath.clone()));
-        let cached = seen.get(&(name, place.clone()));
-        let from_line = if cached.is_none() { provider(name, seen.len()) } else { None };
-        let found = match (cached, from_line) {
-            (Some(&found), _) => found,
-            (_, Some(Provider::Retained)) => Found::Line,
-            (_, source) => {
-                let text = String::from_utf8_lossy(name).into_owned();
-                if input_context.verbose() {
-                    let _ = writeln!(std::io::stderr(), "bald: {text} needed by {}", parent.name);
-                }
-                // Search for the entry's bytes: a lossy spelling opens a decoy.
-                let native = bald_input_file_name::encode(name);
-                let file = bald_input_file_name::path(&native);
-                // GNU ld first tries the file of a line library that answers
-                // to the entry but was set aside (`--as-needed`): loaded again
-                // as a dependency, it binds weak references with no DT_NEEDED.
-                let set_aside = match source {
-                    Some(Provider::SetAside(index)) => {
-                        let dso = dsos[index];
-                        let native = input_context.native_sources().get(dso.source_identity(), &dso.name);
-                        Some(native.as_deref().map_or_else(|| PathBuf::from(&dso.name), Path::to_path_buf))
-                    }
-                    _ => None,
-                };
-                // It answers under the entry's name, as GNU ld's input does
-                // under its soname: the file may be a dev symlink (`libA.so`)
-                // that names neither the library nor what runs.
-                let hit = match set_aside {
-                    Some(path) => search.try_in(par, Path::new(""), &path, true).map(|hit| match hit {
-                        Hit::New(mut library, compatible, path) => {
-                            library.soname = name.to_vec();
-                            Hit::New(library, compatible, path)
-                        }
-                        hit @ Hit::Loaded(_) => hit,
-                    }),
-                    None => None,
-                };
-                let hit = match hit {
-                    Some(hit) => Some(hit),
-                    None => search.find(par, &file, parent_path, &runpath)?,
-                };
-                match hit {
-                    Some(Hit::Loaded(index)) => Found::Loaded(index),
-                    Some(Hit::New(library, compatible, path)) => {
-                        if input_context.verbose() {
-                            let _ = writeln!(std::io::stderr(), "bald: found {text} at {}", library.name);
-                        }
-                        let index = out.libraries.len();
-                        (search.probes).insert(path.clone(), Probe::Loaded(index, compatible));
-                        queue.extend(library.needed.iter().map(|&next| (next, By::Loaded(index))));
-                        out.loaded.push(Vec::with_capacity(library.needed.len()));
-                        out.libraries.push(*library);
-                        loaded_paths.push(path);
-                        Found::Loaded(index)
-                    }
-                    None => Found::Missing,
-                }
+        // The queue keeps each parent's entries together. For a
+        // speculative search number equal (origin, runpath) pairs alike.
+        if previous != Some(by) {
+            previous = Some(by);
+            runpath = parent.runpath.join(&b':');
+            if speculative {
+                let key = (parent_path.parent().unwrap_or(Path::new("")).to_owned(), runpath.clone());
+                let next = places.len();
+                place = *places.entry(key).or_insert(next);
             }
+        }
+        let probes = seen.len();
+        let found = match seen.entry((name, place)) {
+            Entry::Occupied(entry) => *entry.get(),
+            Entry::Vacant(slot) => match provider(name, probes) {
+                Some(Provider::Retained) => *slot.insert(Found::Line),
+                source => {
+                    let text = String::from_utf8_lossy(name);
+                    if input_context.verbose() {
+                        let _ = writeln!(std::io::stderr(), "bald: {text} needed by {}", parent.name);
+                    }
+                    // Search for the entry's bytes: a lossy spelling opens a decoy.
+                    let native = bald_input_file_name::encode(name);
+                    let file = bald_input_file_name::path(&native);
+                    // GNU ld first tries the file of a line library that answers
+                    // to the entry but was set aside (`--as-needed`): loaded again
+                    // as a dependency, it binds weak references with no DT_NEEDED.
+                    let set_aside = match source {
+                        Some(Provider::SetAside(index)) => {
+                            let dso = dsos[index];
+                            let native = input_context.native_sources().get(dso.source_identity(), &dso.name);
+                            Some(native.as_deref().map_or_else(|| PathBuf::from(&dso.name), Path::to_path_buf))
+                        }
+                        _ => None,
+                    };
+                    // It answers under the entry's name, as GNU ld's input does
+                    // under its soname: the file may be a dev symlink (`libA.so`)
+                    // that names neither the library nor what runs.
+                    let hit = match set_aside {
+                        Some(path) => search.try_in(par, Path::new(""), &path, true).map(|hit| match hit {
+                            Hit::New(mut library, compatible, path) => {
+                                library.soname = name.to_vec();
+                                Hit::New(library, compatible, path)
+                            }
+                            hit @ Hit::Loaded(_) => hit,
+                        }),
+                        None => None,
+                    };
+                    let hit = match hit {
+                        Some(hit) => Some(hit),
+                        None => search.find(par, &mut locations, &file, parent_path, &runpath)?,
+                    };
+                    *slot.insert(match hit {
+                        Some(Hit::Loaded(index)) => Found::Loaded(index),
+                        Some(Hit::New(library, compatible, path)) => {
+                            if input_context.verbose() {
+                                let _ = writeln!(std::io::stderr(), "bald: found {text} at {}", library.name);
+                            }
+                            let index = out.libraries.len();
+                            (search.probes).insert(path.clone(), Probe::Loaded(index, compatible));
+                            queue.extend(library.needed.iter().map(|&next| (next, By::Loaded(index))));
+                            out.loaded.push(Vec::with_capacity(library.needed.len()));
+                            out.libraries.push(*library);
+                            loaded_paths.push(path);
+                            Found::Loaded(index)
+                        }
+                        None => Found::Missing,
+                    })
+                }
+            },
         };
-        seen.insert((name, place), found);
         match by {
             By::Line(index) => line_found[index].push(found),
             By::Loaded(index) => out.loaded[index].push(found),
@@ -368,27 +403,31 @@ impl<'link> Search<'_, 'link> {
     /// GNU ld's search for one entry: twice, the first time passing over a
     /// library that looks built against other versions of the libraries on
     /// the line.
-    fn find(&mut self, par: &bald_par::Par, name: &Path, by: &Path, runpath: &[u8]) -> Result<Option<Hit<'link>>> {
+    fn find(
+        &mut self,
+        par: &bald_par::Par,
+        locations: &mut Locations,
+        name: &Path,
+        by: &Path,
+        runpath: &[u8],
+    ) -> Result<Option<Hit<'link>>> {
+        let paths = bald_elf_needed_paths::native_list(runpath, &self.sysroot)?;
         for force in [false, true] {
-            let mut lists = vec![self.rpath_link.clone(), self.rpath.clone()];
-            lists.push(self.environment.clone());
-            lists.push(bald_elf_needed_paths::native_list(runpath, &self.sysroot)?);
-            for list in &lists {
+            for list in [&locations.rpath_link, &locations.rpath, &locations.environment, &paths] {
                 if let Some(found) = self.search_list(par, list, name, by, force)? {
                     return Ok(Some(found));
                 }
             }
-            if self.ld_so_conf.is_none() {
-                self.ld_so_conf = Some(bald_elf_needed_paths::ld_so_conf(par, self.input_context, &self.sysroot)?);
+            if locations.ld_so_conf.is_none() {
+                locations.ld_so_conf = Some(bald_elf_needed_paths::ld_so_conf(par, self.input_context, &self.sysroot)?);
             }
-            // Borrowed search lists cannot survive the mutable probe update.
-            for dir in self.ld_so_conf.clone().unwrap_or_default() {
-                if let Some(found) = self.search_dir(par, &dir, name, by, force)? {
+            for dir in locations.ld_so_conf.as_deref().unwrap_or_default() {
+                if let Some(found) = self.search_dir(par, dir, name, by, force)? {
                     return Ok(Some(found));
                 }
             }
-            for dir in self.search_dirs.clone() {
-                if let Some(found) = self.search_dir(par, &dir, name, by, force)? {
+            for dir in &locations.search_dirs {
+                if let Some(found) = self.search_dir(par, dir, name, by, force)? {
                     return Ok(Some(found));
                 }
             }
@@ -427,8 +466,12 @@ impl<'link> Search<'_, 'link> {
         by: &Path,
         force: bool,
     ) -> Result<Option<Hit<'link>>> {
+        let mut candidate = std::mem::take(&mut self.candidate);
+        candidate.clear();
+        candidate.as_mut_os_string().push(dir);
+        candidate.push(name);
         let file = bald_elf_needed_paths::expand_native(
-            dir.join(name),
+            candidate,
             || {
                 let path =
                     if by.is_absolute() { by.to_owned() } else { std::env::current_dir().unwrap_or_default().join(by) };
@@ -436,27 +479,22 @@ impl<'link> Search<'_, 'link> {
             },
             self.lib,
         )?;
-        Ok(self.try_in(par, file.parent().unwrap_or(Path::new("")), &file, force))
+        let hit = self.try_in(par, file.parent().unwrap_or(Path::new("")), &file, force);
+        self.candidate = file;
+        Ok(hit)
     }
     /// `ldelf_try_needed`: a shared library for the output's target, which
     /// the first pass takes only if `compatible`.
     fn try_in(&mut self, par: &bald_par::Par, dir: &Path, file: &Path, force: bool) -> Option<Hit<'link>> {
-        match self.probes.remove(file) {
-            Some(Probe::Unusable) => {
-                self.probes.insert(file.to_owned(), Probe::Unusable);
-                return None;
-            }
-            Some(Probe::Loaded(index, compatible)) => {
-                self.probes.insert(file.to_owned(), Probe::Loaded(index, compatible));
-                return (force || compatible).then_some(Hit::Loaded(index));
-            }
-            Some(Probe::Deferred(library)) if force => {
+        // A hit stays in the table across the two passes. Only a
+        // deferred library changes hands when the second pass takes it.
+        match self.probes.get(file) {
+            Some(Probe::Loaded(index, compatible)) => return (force || *compatible).then_some(Hit::Loaded(*index)),
+            Some(Probe::Deferred(_)) if force => {
+                let Some(Probe::Deferred(library)) = self.probes.remove(file) else { unreachable!() };
                 return Some(Hit::New(self.accept(library, file), false, file.to_owned()));
             }
-            Some(deferred) => {
-                self.probes.insert(file.to_owned(), deferred);
-                return None;
-            }
+            Some(Probe::Unusable | Probe::Deferred(_)) => return None,
             None => {}
         }
         let excluded = match self.dirs.get_mut(dir) {

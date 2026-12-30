@@ -256,7 +256,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [141](#stream-141-the-claim-for-mach-o) | Prove that a Mach-O link by Bald is correct. [The claim](macho-link-claim.md) and its stages are stated, and the stage about optimization hints is proved | Now |
 | [142](#stream-142-the-claim-for-pecoff) | Prove that a PE/COFF link by Bald is correct. [The claim](pe-link-claim.md) and its stages are stated, and the headers stage is proved | Paused. Base relocations wait for 157, and the session helps there |
 | [143](#stream-143-pe-imports-and-exports) | Prove that Bald writes the imports and exports that a PE link asks for | Now |
-| [144](#stream-144-pe-selection) | Prove that Bald loads the library members and chooses the definitions that the PE claim asks for | Now |
+| [144](#stream-144-pe-selection) | Prove that Bald loads the library members and chooses the definitions that the PE claim asks for | Paused. Parts wait for 157 |
 | [145](#stream-145-reading-pe-links) | Prove that Bald reads the command line, libraries and objects of a PE link as the Lean linker does | Now |
 | [146](#stream-146-pe-contents) | Prove that Bald fills in the contents of a PE file as the claim asks | Now |
 | [147](#stream-147-pe-places) | Prove that Bald places the sections of a PE file as the claim asks | Stopped for [ELF](#elf-first) |
@@ -3716,7 +3716,23 @@ asks for, and that the bytes decode to the module. New theorems about these sect
    custom sections after them: that Bald appends each as a section (stream 140).
 4. What validity (`Tidy`) asks of these sections, by agreement with stream 134. Proved: [exports are in range](../verification/WasmLinkTidyExports.lean)
    if those of the linker's own are, for every linker, and Bald's [own globals and segments](../verification/aeneas/WasmSectionTidy.lean) are well typed.
-   So are [a memory](../verification/aeneas/LimitClaim.lean) (`limits_valid`) and the table of functions (`type_valid`). Left: types, imports, tables of the inputs and tags, globals and segments of the inputs, and that names are UTF-8 and those of exports distinct.
+   So are [a memory](../verification/aeneas/LimitClaim.lean) (`limits_valid`) and the table of functions (`type_valid`). Left: types, imports, tables of the inputs and tags, globals and segments of the inputs, and that names are UTF-8 and those of exports distinct (see below).
+
+**On hold since the focus is on ELF.** This is what to go on with, in this order:
+
+- `Spaces`, imports: branch `claude/stream-136-prefix` proves which symbol each import stands for (`WasmImportAll`, with an example and 11 mutants). There, `imports::run` is cut into
+  functions of a new crate, `bald-wasm-import-rows`, since Aeneas can't translate the whole. Stream 157 fixes that. Then prove it about the original function, or land the cut without two of its
+  changes, which the present Aeneas doesn't need: `FunctionImports` without the list of symbols, and a copy of `bases`.
+- `Described`, weak imports: Aeneas can't translate `dylink::weak_imports` yet, because its loop conditionally puts pairs of borrowed strings into a map. Stream 157 has a small
+  program for that. [IterEnds](../verification/aeneas/IterEnds.lean) has the steps for its chains of iterators.
+- `Described`, thread-local exports: Aeneas stops at the `if` in `dylink::tls_exports` with `-strict-joins`, which the runner uses (an internal error in `InterpReduceCollapse.ml`). It is with
+  stream 157. Branch `claude/stream-136-tls` has the model of the sort and the lemmas for it (`SortedPerm`). What is left is to show that the rows are the thread-local exports with their flags,
+  in some order.
+- `Tidy`, distinct export names: `choose_exports` takes the names of symbols from a sorted map, and refuses an export of its own if a symbol or the memory has the name. Only the exports for
+  the runtime of threads (`Runtime::export`) are added without a check. They are safe because `bald_wasm_gc_roots::prepare` refuses programs that define these names, which it didn't until the search
+  for this proof found it. So the proof needs as its premise that no exported symbol has the name of a runtime export. It also needs models of `contains` of `BTreeSet` and of hashbrown's map, and
+  `export_exact` and `runtime_exact` have to say which names they add, not only that each has a reason.
+- `Limited`: join what is proved to `Below` in [WasmLinkLimited](../verification/WasmLinkLimited.lean).
 
 **Done when** the four stages are proved about Bald, given the numbers and the kept names.
 
@@ -3782,6 +3798,8 @@ gives each fact, and which are left.
 - What is in each section: imports, function types, tables, memory, tags, globals, bodies, segments with their names, constructors and COMDAT groups. Each has a function of its
   own in [bald-wasm-object-sections](../crates/bald-wasm-object-sections/src/lib.rs), and so has the loop over the sections. `sections_read` has all but
   the linking section together, and `linking_held` has that one.
+- The exports of functions (`exports_read`).
+- The function types (`types_read`), which merging the types of all files (`intern_input_merges`) begins with.
 
 Also proved, for objects of Bald that say what their files say ([`Says`](../verification/WasmLinkSays.lean), without the types of a translation):
 
@@ -3797,7 +3815,7 @@ Beyond that:
 
 1. That the `Object` that `parse_inner` makes says what its file says. This is proved for a `parse_inner` split into functions, on the branch `claude/stream-139-wip`, with an object
    from clang as example. Aeneas fails on the function as it is, so this waits for [stream 157](#streams-75-to-95-prove-an-elf-link).
-   Then types, exports and element segments, and `discarded::filter`, which skips relocations of debug information that `-strip-debug` drops.
+   Then `discarded::filter`, which skips relocations of debug information that `-strip-debug` drops.
 2. Archives (`bald_wasm_archive`) and `load::run`.
 3. `bald_wasm_args::parse_link` gives what `Settings.parse` gives, or refuses.
 
@@ -3948,7 +3966,7 @@ what is read and chosen, `Assigned` for addresses. Streams 143 to 149 have the o
 | E. [Liveness](#stream-148-pe-liveness) | `Keeps` | `Selected.Fits` | The walk, its start, its search for names, its table of weak names and the COMDAT roles of an object are proved. Left: that its tables have what the files say (`Lookup.Hears`) | Medium |
 | F. [Selection](#stream-144-pe-selection) | `Call.load`, `Gathered.clashes` | H: what a file says. It gives `Selected.Fits.names` | The order of loading in `bald-pe-extract-queue`, then weak and COMDAT definitions | Large |
 | G. [Tables, exceptions and resources](#stream-149-pe-tables-exceptions-and-resources) | `Tabled`, `Excepted`, `Resourced` | `Selected.Fits`, `Assigned.Fits`, D's order in tables, C's bytes | The rows of `.pdata`, then `_tls_used` and the load configuration | Medium |
-| H. [Reading](#stream-145-reading-pe-links) | Arguments, libraries and objects | Nothing. It gives `Selected.Fits.same` and `Means` of the headers | Header options of `lld-link`, and the sections, symbols, relocations, COMDAT groups and weak names of objects are done, and so are members of libraries, how `.drectve` is cut into options, exports, `A=B` and `/aligncomm`. Next definition files, and the libraries that `.drectve` asks for | Large |
+| H. [Reading](#stream-145-reading-pe-links) | Arguments, libraries and objects | Nothing. It gives `Selected.Fits.same` and `Means` of the headers | Header options of `lld-link`, and the sections, symbols, relocations, COMDAT groups and weak names of objects are done, and so are members of libraries, how `.drectve` is cut into options, exports, `A=B` and `/aligncomm`, and which options count. Next definition files, and the libraries that `.drectve` asks for | Large |
 
 F and H decide what the records of the others mean. A and B gain most from what is proved.
 
@@ -4049,8 +4067,12 @@ On 2026-12-30 a build of Bald that checks what `World.True` and
 
 The Lean linker's selection loads the files of this walk, in the same order ([selects_same](../verification/aeneas/PeQueueJoin.lean)).
 
-**Next:** the rest of the weak names and COMDAT copies below, and alternate names. Then the loader (`Loads`), the state after the command line itself, from which both start, the order for GNU `ld`,
-and duplicates.
+**Next**, when the work on PE links goes on:
+
+1. The rest of the choice between COMDAT copies, and the order for GNU `ld`, both below. They wait for fixes in the Aeneas fork.
+2. The loader (`Loads`), and the state after the command line itself, from which both start.
+3. Duplicates, and then `Selected.Fits` as a whole. [Stream 148](#stream-148-pe-liveness) has the alternate names and what weak names mean in the link.
+
 [The WebAssembly proof of the load order](wasm-link-claim.md#the-order-of-the-files) shows one way. A member that is loaded for a name which a later object defines
 [is left out](pe-link-claim.md#names-of-linkers) (`Resolved.choose`).
 
@@ -4084,10 +4106,25 @@ ARM64EC and links with Microsoft's code generator (`msvc_ltcg`) are left out. Le
 
 **The order for GNU `ld`** (`bald_pe_extract_scan`): it reads an archive's index from front to back, and again while the members that it loaded ask for more. So of several members with a name, a member
 gets the next one after itself, and only if there is none an earlier one. Until 2026-12-30 Bald took the first one always, and a static DLL with `std::thread` had 73 objects fewer than GNU `ld`'s. On thousands of random
-links Bald now loads what GNU `ld` loads, except where an ordinary object defines an `__imp_` name:
+links Bald now loads what GNU `ld` loads, except where an ordinary object defines an `__imp_` name. If only weak
+definitions lie behind the member that asks, GNU `ld` goes back to the front of the archive for a strong one. Until 2026-12-30 Bald didn't, and used the weak one. What is different:
 
 - GNU `ld` passes over `__imp_x` for the rest of the visit if `x` is defined when it comes to the entry, though a later member asks for `__imp_x` itself. Outside a group such a link fails. Bald loads the member.
 - Bald walks once more for automatic imports, and asks for their `__imp_` names at the start of the command line. The order of the objects can differ then.
+
+The proof waits on the branch `claude/stream-144-scan`. Its `PeScan*` modules say what GNU `ld` does as a row of looks at files (`Passes`). It is proved there that
+
+- the Lean linker's search loads what such a row of looks says (`run_passes` in `PeScanRun`);
+- Bald's loop (`walk::extend_with_retry`) does so too, in the same order (`walk_ok` in `PeScanWalk`), if its closures give the right next member for each name (`Right`), its lists hold what the files of the
+  command line say (`Lists`), and the loader says what a member defines and asks for (`Loads`).
+
+It waits for two fixes in the Aeneas fork ([stream 157](#shared-parts)): an iterator with a mutable borrow that is handed to a generic function, and a closure with a reference among its parameters that is handed on by `&mut`.
+The branch has the correction for the translation (`stream-144/translation.diff`), and its loop is from before a retry was told which members were read (`Right.retry` needs that one more argument). When both are fixed:
+
+1. Fill the entry `pe-extract-scan` in the catalog, which is on the branch, and give it mutants.
+2. Prove `Right` of `Providers` (`resolve`, `arrival`, `after` and `after_weak` in `providers.rs`), which needs a third fix. [`Due.next_first`](../verification/LinkResolveReplay.lean) proves the same of the ELF scan.
+3. Join the two: the Lean linker wants a member for a name that is asked for, or for its `__imp_` name. Links with automatic imports need the second.
+4. Show with a small link that the assumptions hold together.
 
 **Takes as given** what stream 145 says of each file. **It gives** `Selected.Fits` in [PeLinkBald](../verification/PeLinkBald.lean): the list of objects, and what each name means.
 
@@ -4100,9 +4137,9 @@ The other stages take for granted that Bald's records say what is in the command
 **Done:** the header options of `lld-link` and `link.exe`, one by one and as a whole command, and what the driver makes of them together with definition files and `.drectve`.
 [The claim's document](pe-link-claim.md#from-the-command-to-the-headers) says what that takes for granted.
 
-**Done:** [the symbols, sections, contents, relocations, COMDAT groups and weak names of an object](pe-link-claim.md#reading-an-object), and [import records and the headers of libraries](pe-link-claim.md#reading-a-library), for each file that both accept. [How `.drectve` is cut into options, what `/export` asks for, `A=B` and `/aligncomm`](pe-link-claim.md#reading-drectve).
+**Done:** [the symbols, sections, contents, relocations, COMDAT groups and weak names of an object](pe-link-claim.md#reading-an-object), and [import records and the headers of libraries](pe-link-claim.md#reading-a-library), for each file that both accept. [How `.drectve` is cut into options, which of them count, what `/export` asks for, `A=B` and `/aligncomm`](pe-link-claim.md#reading-drectve).
 
-**Next:** definition files, whose first proofs (words and statements, on `claude/stream-145-definitions`) wait for Aeneas to take `map_or` and `export_spec` (stream 157), and the libraries that `.drectve` asks for.
+**Next:** definition files, whose first proofs (words and statements, on `claude/stream-145-definitions`) wait for Aeneas to take `map_or` and `export_spec` (stream 157), the libraries that `.drectve` asks for, and the walk over a library. Those two wait for Aeneas as well.
 Then the options of `ld.lld` and GNU ld.
 
 **It gives** `Means` in [PeHeaderStage](../verification/aeneas/PeHeaderStage.lean) and `Selected.Fits.same` in [PeLinkBald](../verification/PeLinkBald.lean): that a file in Bald's list has the sections and symbols of the claim's.
@@ -4111,20 +4148,30 @@ Then the options of `ld.lld` and GNU ld.
 
 ## Stream 146: PE contents
 
-Stage `Contents` of [the PE claim](pe-link-claim.md#contents). [The table of stream 142](#stream-142-the-claim-for-pecoff) says what it takes as given.
+Stage `Contents` of [the PE claim](pe-link-claim.md#contents). [The table of stream 142](#stream-142-the-claim-for-pecoff) says what it takes as given. Its session has moved to
+[the GOT and the PLT of ELF links](#elf-first).
 
 **Proved:** the stage follows from what the writers do for each part (`Wrote`), `resolve_target` returns what a relocation means (`target_right`), and
 [one field](pe-link-claim.md#one-field) gets the number of its rule and the list its base relocation (`field_fills`). A whole section is filled, and its list grows, as the claim asks (`section_filled`), if each relocation is `Ready`.
 [Its place in the file is its own](pe-link-claim.md#a-section-in-the-file) (`job_placed`), which gives `Landed` for what the layout and the other writers owe (`Owed`).
 
-**Next:**
+**Waits for [stream 157](#shared-parts):**
 
-1. What `ready_of` assumes of a real link: that Bald's record of each relocation and symbol is the claim's.
-2. The narrow fields that MinGW's startup code corrects, and SECTION and SECREL to a number under the name `ld`.
-3. Stubs for ARM64 branches that are too far, and pointers that the linker makes.
-4. `Owed`: `apply` goes through every section in the file (stream 142), the places don't overlap (with stream 147), and later writers stay out of them.
-5. `apply_section` copies the bytes and runs the loop over the fields. Lean rejects its translation because of a closure in `is_some_and` that writes to a borrowed slice, which
-   stream 157 has as a small program. The proof for the same code in separate functions is on `claude/stream-146-fill`.
+- `apply_section` copies the bytes and runs the loop over the fields. The proof for the code as it is (`apply_wrote`, `filled`), with an example, is finished on `claude/stream-146-fill`. Aeneas
+  takes the closure in `is_some_and` that writes to a borrowed slice for one that can't. Translating the body of `is_some_and` instead fails too, since the closure's argument has
+  borrows ("Nested borrows are not supported yet"). On the branch, `someAndState` stands for the right translation. To land it: use the real name, run
+  `pe-image-relocations` in both modes, add mutants, and delete the last three lines of this stream in [without-example.tsv](../verification/aeneas/without-example.tsv), whose theorems the example covers.
+- `named` in bald-pe-resolve-target has a condition inside a branch that was a guard, for the proof's sake. `claude/stream-146-guard` takes that back. Aeneas rejects a guard after `Err(_)` in the code of
+  another crate ("There should be no bottoms in the value").
+
+**Next**, in this order:
+
+1. Bald writes only inside a section's own range (`Edited` in [PeLinkEdited](../verification/PeLinkEdited.lean)), which [the bytes that no section covers](pe-link-claim.md#bytes-that-no-section-covers) need. It
+   follows from `Leaves` in `apply_wrote`, except for ARM64's thunks.
+2. `Owed`: `apply` goes through every section in the file (stream 142), the places don't overlap (with stream 147), and later writers stay out of them.
+3. What `ready_of` assumes of a real link: that Bald's record of each relocation and symbol is the claim's.
+4. The narrow fields that MinGW's startup code corrects, and SECTION and SECREL to a number under the name `ld`.
+5. Stubs for ARM64 branches that are too far, and pointers that the linker makes.
 
 **Done when** the stage is proved about Bald, given `Selected.Fits` and `Assigned.Fits`.
 

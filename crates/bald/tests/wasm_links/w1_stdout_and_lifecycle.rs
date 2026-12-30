@@ -102,6 +102,29 @@ fn archive_destructor_dispatcher_runs_after_commands() {
     }
 }
 
+/// The search for destructors loads a member that mentions the constructors, so commands call neither.
+#[test]
+fn archive_destructor_dispatcher_may_mention_the_constructors() {
+    let Some(t) = W::new() else { return };
+    let main = t.cc("dtors_command", "int count; int result(void){return ++count;}");
+    let dtor = t.cc(
+        "dtors_member",
+        "extern int count; extern void __wasm_call_ctors(void); void other(void);
+         void __wasm_call_dtors(void){__wasm_call_ctors();other();count+=10;}",
+    );
+    let other = t.cc("dtors_other", "extern int count; void other(void){count+=100;}");
+    let archive = t.ar("rcs", "dtors_mention.a", &[dtor, other]);
+    for flags in [&["--export=result"][..], &["--export=result", "--no-gc-sections"]] {
+        for inputs in [[&main, &archive], [&archive, &main]] {
+            t.compare_with(&inputs, flags, "[e.result(),e.result()]", json!([1, 2]), "{}");
+            // The name section has the name of the output.
+            let flags = [flags, &["--strip-all"]].concat();
+            let [bald, lld] = LINKERS.map(|linker| std::fs::read(t.link(&inputs, &flags, linker)).unwrap());
+            assert!(bald == lld, "{flags:?}");
+        }
+    }
+}
+
 #[test]
 fn ignored_destructor_dispatcher_imports_nothing() {
     let Some(t) = W::new() else { return };

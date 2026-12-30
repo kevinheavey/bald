@@ -60,6 +60,6 @@ fn a_member_asks_the_rest_of_its_archive_first() {
         })
     };
     let after = |id, reader: (usize, u64)| (id == 3 && reader.1 < 2).then_some((0, 2));
-    while members.step_with_retry(&mut state, &mut definer, &mut load, &mut schedule, |_, _| None, after).unwrap() {}
+    while members.step_with_retry(&mut state, &mut definer, &mut load, &mut schedule, |_, _, _| None, after).unwrap() {}
     assert_eq!(order, [1, 2]);
 }

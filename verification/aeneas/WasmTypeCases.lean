@@ -72,4 +72,21 @@ def OrderMoved : Option (List (List Nat)) :=
   ordered fun o => seen (types.FlatOrder.complete o) fun o => seen (types.TypeGroups.retain_in_order groups o) fun
     | (_,g) => some ((show alloc.vec.Vec (alloc.vec.Vec Std.U8) from g).val.map nats)
 
+/-- A section with `(func (param i32))` and `(func (param (ref null 0)) (result i64))`. -/
+def section_ : Slice Std.U8 := (Array.make 11#usize [2#u8,0x60#u8,1#u8,0x7f#u8,0#u8,0x60#u8,1#u8,0x63#u8,0#u8,1#u8,0x7e#u8]).to_slice
+
+/-- The parameters and results of each type, by its number. -/
+def read : Option (List (List Nat × List Nat)) :=
+  seen (types.InputTypes.read ⟨alloc.vec.Vec.new _,alloc.vec.Vec.new _,false⟩ section_) fun
+    | (.Ok _,t) => [0#u32,1#u32].mapM fun i => good (types.InputTypes.function t i) fun f =>
+      some ((f.values.val.take f.params.val).map (·.val),(f.values.val.drop f.params.val).map (·.val))
+    | _ => none
+
+def TypeSplit := read
+def TypeAlone := read
+def TypeSpot := read
+def TypeIndex := read
+def TypeStart : Option (List Nat) :=
+  seen (types.InputTypes.read ⟨alloc.vec.Vec.new _,alloc.vec.Vec.new _,false⟩ section_) fun (_,t) => some (t.groups.val.map (·.start.val))
+
 end WasmTypeCases

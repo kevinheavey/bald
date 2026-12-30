@@ -1,4 +1,4 @@
-import WasmParseReader
+import WasmParseNames
 
 /-! Bald reads a symbol table as `WasmLink.Parse.table` does. -/
 open Aeneas Aeneas.Std Result bald_wasm_parse
@@ -95,44 +95,11 @@ theorem absolute_ok (s : Symbol) : bald_wasm_object.object.Symbol.absolute s = o
   have := bit_clear s.flags (m := 512#u32) 9 rfl
   cases h : s.flags.val.testBit 9 <;> simp [this,h,bne]
 
-/-- `ensure!` on a test. -/
-theorem not_ok (b : Bool) : anyhow.__private.not Bool.Insts.Anyhow__privateNotBool b = ok (!b) := rfl
-
-/-- The error of an `ensure!` whose text has no arguments. -/
-theorem told (s : Str) : (do let a ← core.fmt.Arguments.from_str s; anyhow.__private.format_err a) = ok () :=
-  (Straight.pass rfl _).trans rfl
-
 /-! ## One symbol -/
 
 /-- The error of an `ensure!` with a name in its text. -/
 def Good (t : symbols.Tables) (found : List (SymbolKind × Nat)) (x : Answer (Symbol × Bool) × Reader × Slice Bool) (r : Reader) (w : Read) : Prop :=
   ∃ s marks, x = (.Ok (s,w.constrained),r,marks) ∧ Rowed s w.row ∧ Marks t (found ++ w.named.toList) marks
-
-theorem index_val (v : Std.U32) : (UScalar.cast .Usize v).val = v.val := by
-  rw [UScalar.cast_val_eq]
-  have := v.hBounds
-  rcases Std.Usize.bounds_eq with h | h <;> scalar_tac
-
-/-- What `?` does with an error. -/
-theorem passed {β : Type} (e : anyhow.Error) :
-    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual β (core.convert.FromSame anyhow.Error)
-      (.Err e : core.result.Result Never anyhow.Error) = ok (.Err e) := by
-  simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual]
-
-macro "quits" : tactic => `(tactic| (
-  intro e s
-  exact ⟨_,(Straight.pass rfl _).trans ((Straight.pass (passed e) _).trans rfl),_,_,rfl⟩))
-
-/-- `?` on a method of the reader, and what comes after it. -/
-macro "takes" h:term " with " v:ident r:ident w:ident same:ident is:ident : tactic => `(tactic| (
-  refine Does.bind $h ?_ (by quits)
-  intro $v $r $w $same $is
-  refine Does.as ?_ (Straight.pass rfl _)
-  dsimp only))
-
-theorem quit {ρ : Type} {s : Str} {A : anyhow.Error → Result ρ} {x : ρ} (h : A () = ok x) :
-    (do let a ← core.fmt.Arguments.from_str s; let e ← anyhow.__private.format_err a; A e) = ok x :=
-  (Straight.pass rfl _).trans ((Straight.pass rfl _).trans h)
 
 theorem mark_set {t : symbols.Tables} {count : Nat} (spread : Spread t count) {found : List (SymbolKind × Nat)} {marks : Slice Bool}
     (m : Marks t found marks) {k : SymbolKind} {i : Nat} (lt : i < (space t k).imports.val.length) {marks' : Slice Bool}
@@ -575,19 +542,6 @@ structure Table (y : symbols.Symbols) (xs : List Read) : Prop where
 theorem constrained_snoc (xs : List Read) (x : Read) : constrained (xs ++ [x]) = constrained xs ++ if x.constrained then [xs.length] else [] := by
   cases h : x.constrained <;> simp [constrained,List.zipIdx_append,h]
 
-theorem next_none (lo hi : Std.Usize) (h : ¬ lo.val < hi.val) :
-    core.iter.range.IteratorRange.next core.iter.range.StepUsize ⟨lo,hi⟩ = ok (none,⟨lo,hi⟩) := by
-  simp [core.iter.range.IteratorRange.next,core.iter.range.UScalarStep,core.cmp.impls.PartialOrdUsize.lt,h]
-
-theorem next_some (lo hi : Std.Usize) (h : lo.val < hi.val) :
-    ∃ j : Std.Usize, core.iter.range.IteratorRange.next core.iter.range.StepUsize ⟨lo,hi⟩ = ok (some lo,⟨j,hi⟩) ∧ j.val = lo.val + 1 := by
-  have small : lo.val < UScalar.max .Usize := by
-    have := UScalar.hmax hi
-    rw [UScalar.max]; omega
-  refine ⟨UScalar.ofNatCore (ty := .Usize) (lo.val + 1) (Nat.lt_of_le_of_lt h hi.bv.isLt),?_,rfl⟩
-  simp [core.iter.range.IteratorRange.next,core.iter.range.UScalarStep,core.cmp.impls.PartialOrdUsize.lt,
-    core.iter.range.UScalarStep.forward_checked,h,small]
-
 /-- The state of the loop after the symbols `found`. -/
 structure Midway (t : symbols.Tables) (found : List Read) (y : symbols.Symbols) (marks : alloc.vec.Vec Bool) : Prop where
   table : Table y found
@@ -687,20 +641,6 @@ theorem loop_reads {t : symbols.Tables} {count : Nat} (spread : Spread t count) 
       exact ih (by omega) m' (by simp [at_,jv]) r'
     · rintro _ ⟨e,s,rfl⟩
       exact ⟨_,rfl,_,_,rfl⟩
-
-theorem u32_end {b : ByteArray} {p n q : Nat} (h : CoreLink.Codec.u32.get b p = .ok (n,q)) : q ≤ b.size := by
-  obtain ⟨_,k,pos,_,rfl,_,spelled⟩ := (CoreLink.getUnsigned_iff 32 (by decide) b p n q).1 h
-  have : ∀ (cs : List UInt8) (p : Nat), cs ≠ [] → CoreLink.Spelled b p cs → p + cs.length ≤ b.size := by
-    intro cs
-    induction cs with
-    | nil => intro _ h; exact absurd rfl h
-    | cons c cs ih =>
-      rintro p - ⟨⟨lt,_⟩,rest⟩
-      cases cs with
-      | nil => simpa using lt
-      | cons d ds => have := ih (p + 1) (by simp) rest; simp at this ⊢; omega
-  have := this _ p (by intro e; have := congrArg List.length e; simp at this; omega) spelled
-  simpa using this
 
 /-- **Bald reads a symbol table as `Parse.table` does**, and refuses what that refuses. -/
 theorem table_reads {t : symbols.Tables} {count : Std.Usize} (spread : Spread t count.val) (r : Reader) :

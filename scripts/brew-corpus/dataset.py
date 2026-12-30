@@ -173,6 +173,17 @@ def problem_of(run, name, version):
 
 # Publishing
 
+# A build directory, which debug information and assertions name.
+BUILT_FROM = re.compile(rb"/private/tmp/(?:s-\w+/)?([a-z0-9][a-z0-9@+._-]*?)-\d{8}-\d+-\w+/")
+
+
+@lru_cache(None)
+def look(path):
+    """What kind of input a captured file is, and the formulae whose build directories it names."""
+    data = path.read_bytes()
+    return machine.kind_of(data), frozenset(name.decode() for name in BUILT_FROM.findall(data))
+
+
 def chosen():
     """The units that may be published, the captured file for each hash, and rows for what is left out."""
     kept, wanted, left_out = {}, {}, [("config", "formula", "links", "reason")]
@@ -194,8 +205,11 @@ def chosen():
                 reason = f"needs a file that is not in the list of Apple's: {', '.join(unknown[:3])}"
             elif not all(re.fullmatch("[0-9a-f]{64}", sha) and path.is_file() for sha, path in paths.items()):
                 reason = "an input is not in the capture"
-            elif any(not machine.kind_of(path.read_bytes()) for path in paths.values()):
+            elif any(not look(path)[0] for path in paths.values()):
                 reason = "an input is a program, for another processor or of an unknown kind"
+            # A library can hold code of a formula that the link does not name, such as GCC's runtime.
+            elif shut := sorted(name for name in set().union(*(look(path)[1] for path in paths.values())) if not licences.licence_is_free(formulae_of(run).get(name, {}).get("license"))):
+                reason = f"an input has code that was built from {', '.join(shut)}"
             elif not digests.isdisjoint(paths):
                 reason = "an input is a file of Apple's"
             else:

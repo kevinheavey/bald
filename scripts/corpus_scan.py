@@ -11,7 +11,7 @@ from corpus_store import fresh
 # In one-byte text; `wide` makes the same for UTF-16.
 PATTERNS = {
     "address": r"[A-Za-z0-9][A-Za-z0-9._%+\-]{0,63}@(?:[A-Za-z0-9\-]{1,63}\.){1,5}[A-Za-z]{2,10}",
-    "token": r"gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_\-]{35}|xox[abprs]-[0-9A-Za-z\-]{10,}"
+    "token": r"(?:[Hh]i)?gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_\-]{35}|xox[abprs]-[0-9A-Za-z\-]{10,}"
              r"|hf_[A-Za-z0-9]{30,}|sk-[A-Za-z0-9_\-]{20,}|eyJ[A-Za-z0-9_\-]{15,}\.[A-Za-z0-9_\-]{15,}\.|npm_[A-Za-z0-9]{36}|glpat-[0-9A-Za-z_\-]{20}"
              r"|sig=[A-Za-z0-9%]{40,}|[Aa]uthorization: *(?:[Bb]earer|[Bb]asic|[Tt]oken) +[!-~]{8,}",
     "key": r"-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----",
@@ -20,7 +20,8 @@ PATTERNS = {
     "home": r"(?:[A-Za-z]:[\\/]+(?:[Uu]sers|USERS|Documents and Settings)[\\/]+|/home/|/Users/|/root/)[A-Za-z0-9._ \-]{1,40}[\\/]",
 }
 # GitHub's Windows machines have the one user and Tart's guests the other, and Boost.Spirit's headers are in boost/spirit/home/classic.
-KNOWN = re.compile(rb"[A-Za-z]:[\\/]+[Uu]sers[\\/]+runneradmin[\\/]|/home/classic/|/Users/admin/")
+# The library HiGHS has functions such as Highs_getStringOptionValue, and a GitHub token starts with ghs_.
+KNOWN = re.compile(rb"[Hh]ighs_[A-Za-z0-9]+|[A-Za-z]:[\\/]+[Uu]sers[\\/]+runneradmin[\\/]|/home/classic/|/Users/admin/")
 DOMAINS = "https://data.iana.org/TLD/tlds-alpha-by-domain.txt"
 # One of each, so that a pattern that finds nothing is known to work.
 PLANTED = {"address": "some.one@mail.example.org", "token": "ghp_"+"a1B2"*9, "key": "-----BEGIN RSA PRIVATE KEY-----", "environment": "GITHUB_ACTOR=someone",

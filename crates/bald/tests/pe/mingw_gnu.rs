@@ -405,6 +405,38 @@ fn members_with_weak_definitions_do_not_end_the_archive_search() {
     }
 }
 
+/// So GNU ld also reads the archive again from the front for a name that the
+/// members behind the one that asks only define weakly.
+#[test]
+fn a_weak_definition_behind_the_member_that_asks_leads_back_to_the_front() {
+    let (gcc, ar) = ("x86_64-w64-mingw32-gcc", mingw_tool("x86_64", "ar"));
+    bald_test_support_host_tools::skip_unless!(have(gcc) && have("clang") && have(&ar));
+    let t = P::new();
+    let object = |name: &str, source: &str| compile(&t, "clang", name, source, &["--target=x86_64-w64-mingw32"]);
+    object("main.c", "#include <stdio.h>\nint ask(void);\nint main() { printf(\"%d\\n\", ask()); return 0; }\n");
+    object("ask.c", "int chosen(void); int ask(void) { return 10 * chosen(); }\n");
+    for value in 1..=2 {
+        let weak = "__attribute__((weak)) int chosen(void)";
+        object(
+            &format!("w{value}.c"),
+            &format!("int own{value}(void) {{ return 0; }}\n{weak} {{ return {value}; }}\n"),
+        );
+    }
+    object("strong.c", "int chosen(void) { return 7; }\n");
+    for (name, members) in
+        [("libfront.a", &["strong.o", "ask.o", "w1.o"][..]), ("libmixed.a", &["w1.o", "strong.o", "ask.o", "w2.o"])]
+    {
+        run(command_in(&ar, t.dir.path()).args(["rcs", name]).args(members));
+        let library = format!("-l{}", &name[3..name.len() - 2]);
+        let args = |out| ["main.o", "-L.", &library, "-o", out].map(str::to_owned);
+        run(command_in(gcc, t.dir.path()).args(args("gnu.exe")));
+        assert_eq!(output(&t, "gnu.exe"), "70\r\n", "GNU ld with {name}");
+        let args = args("bald.exe");
+        run(&mut gcc_bald(gcc, t.dir.path(), &args.each_ref().map(String::as_str)));
+        assert_eq!(output(&t, "bald.exe"), "70\r\n", "{name}");
+    }
+}
+
 /// GNU ld reads an archive from front to back, and again while members ask
 /// for more. So of several members with a name, it loads the next one after
 /// the member that asks, or the first one for an object. `libstdc++.a` has

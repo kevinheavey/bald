@@ -513,7 +513,7 @@ def Points (f : ObjectFile) (k : Nat) (fixups : Std.HashMap Nat Fixup) (symbols 
 theorem Points.later {f : ObjectFile} {k : Nat} {fixups : Std.HashMap Nat Fixup} {x y : State} {p w i : Nat} (h : Points f k fixups x.symbols p w i) (before : x.Before y) :
     Points f k fixups y.symbols p w i := by
   obtain ⟨d,j,v,s,a,b,c,rest⟩ := h
-  exact ⟨d,j,v,s,a,b,before _ _ c,rest⟩
+  exact ⟨d,j,v,s,a,b,before.at_ _ _ c,rest⟩
 
 theorem point_told {f : ObjectFile} {k : Nat} {fixups : Std.HashMap Nat Fixup} {x y : State} {p e i : Nat} (run : x.point f k fixups p e = .ok (y,i)) :
     y.records = x.records ∧ y.commons = x.commons ∧ e/16 = 1 ∧ ∃ w, Runtime.Frames.width (e%16) = .ok w ∧ Points f k fixups y.symbols p w i := by

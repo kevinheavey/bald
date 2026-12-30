@@ -4,6 +4,22 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Borrow the directory lists for indirect libraries (2026-12-30)
+
+Searching for a DT_NEEDED entry may visit the same directories twice.
+Keep the lists separate from the mutable probes so each pass can borrow
+them. Reuse a path buffer and leave known results in place. Only a
+deferred library needs to come out of the table on the second pass.
+
+The queue visits all of a parent's entries together. Join its runpath
+once. When --as-needed can discard a parent, share results only across
+parents with both the same origin directory and the same runpath.
+
+In fresh GNU links on Linux x86-64, whole-link user instructions fell by
+4.0% for FFmpeg, 4.2% for ffprobe, 3.7% for an OpenCV video capture
+program and 3.5% for Surf. Git and the LLD controls changed by less
+than 0.1%.
+
 ## Reserve a prefix while section GC is still counting (2026-12-30)
 
 On Linux a zero preparation limit already keeps the workers from
