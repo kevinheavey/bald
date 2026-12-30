@@ -4,6 +4,28 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Refresh the x86-64 Linux code layout (2026-12-30)
+
+The shared order still matched 2,767 names in the release link of
+`bald` and 2,701 in `bald-elf` at c84d58a134. Several thousand other
+functions used during a link were spread through the executable. Even
+a link of one small object faulted in hundreds of pages of code.
+
+Use `scripts/symbol-order.py` on both release binaries. Keep the first
+spelling of each key in the order sampled from `bald` (five runs),
+then append the keys found only by `bald-elf` (three runs). Compare
+keys as `scripts/link-ordered.sh` does, ignoring crate hashes, Rust
+back-references and ThinLTO suffixes. This adds 70 keys to the 4,493
+from the first build. Both executables still use one order file.
+
+In a local comparison using the same final-link inputs on each side,
+the one-object link went from 2.09 to 1.58 ms for `bald` and from
+1.92 to 1.41 ms for `bald-elf`. Minor faults per process went from
+427 to 295 and 392 to 262 respectively. These were fresh one-worker
+links without the fork, incremental layout or shared cache. Appending
+missing keys to the previous order also helped, but retained many
+names that neither build sampled.
+
 ## Borrow the directory lists for indirect libraries (2026-12-30)
 
 Searching for a DT_NEEDED entry may visit the same directories twice.
