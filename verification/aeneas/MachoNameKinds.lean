@@ -79,12 +79,21 @@ theorem read_is {sections : Array MachoLink.Section} {s : Symbol} (read : readSy
       · cases at_
     · cases at_
 
+theorem stab_is (h : Same y r) : bald_macho_types.Nlist64.is_stab y = ok r.stab := by
+  simp only [bald_macho_types.Nlist64.is_stab,lift,bind_ok,bind_tc_ok,masks,n_stab_val]; rw [Row.stab,h.type]
+
+theorem defines_plain (h : Same y r) (counts : choose.defines y = ok true) : r.stab = false := by
+  unfold choose.defines at counts
+  simp only [stab_is h,bind_ok,bind_tc_ok] at counts
+  cases s : r.stab with
+  | false => rfl
+  | true => simp [s] at counts
+
 /-- **Bald counts a symbol as a definition** if it is external and has a place, or is a number. Rows for debuggers are none. -/
 theorem defines_is (h : Same y r) {sections : Array MachoLink.Section} {s : Symbol} (read : readSymbol r sections = .ok s) :
     choose.defines y = ok (!r.stab && s.external && placed s) := by
   obtain ⟨external,_,_,place,_⟩ := read_is read
-  have stab : bald_macho_types.Nlist64.is_stab y = ok r.stab := by
-    simp only [bald_macho_types.Nlist64.is_stab,lift,bind_ok,bind_tc_ok,masks,n_stab_val]; rw [Row.stab,h.type]
+  have stab := stab_is h
   have ext : bald_macho_types.Nlist64.is_ext y = ok r.external := by
     simp only [bald_macho_types.Nlist64.is_ext,lift,bind_ok,bind_tc_ok,masks,n_ext_val]; rw [Row.external,h.type]
   rw [external,place]

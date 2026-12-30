@@ -17,7 +17,7 @@ structure Stand (ds : List Def) (named : Nat) (es : List (Nat × Offer Claim)) (
 theorem chosen_same {ds : List Def} (rows : MachoNameChoice.Rows ds) {named : Nat} {es : List (Nat × Offer Claim)} {at_ : Nat × Offer Claim → Def}
     (h : Stand ds named es at_) {b : Def} (hb : b ∈ ds) (bn : b.named = named) (least : ∀ e ∈ ds, e.named = named → b.key ≤ e.key)
     {lax : Bool} {text : String} {c : Option (Choice Claim)} (won : winner (if lax then Claim.first else Claim.join) text es = .ok c) :
-    ∃ e ∈ es, at_ e = b ∧ ∃ x, c = some x ∧ x.file = e.1 ∧ x.symbol = e.2.symbol := by
+    ∃ e ∈ es, e.2.claim.rank < 2 ∧ at_ e = b ∧ ∃ x, c = some x ∧ x.file = e.1 ∧ x.symbol = e.2.symbol := by
   obtain ⟨e,he,rank,eq⟩ := h.onto b hb bn
   obtain ⟨i,hi⟩ := List.getElem?_of_mem he
   have best_ : best es = some e := by
@@ -51,7 +51,7 @@ theorem chosen_same {ds : List Def} (rows : MachoNameChoice.Rows ds) {named : Na
         simp only [Bool.false_eq_true,ite_false,ite_true] at key; omega
     · left; omega
   obtain ⟨x,cx,file,symbol,_⟩ := winner_best won best_ rank
-  exact ⟨e,he,eq,x,cx,file,symbol⟩
+  exact ⟨e,he,rank,eq,x,cx,file,symbol⟩
 
 #print axioms chosen_same
 end MachoNameChosen
