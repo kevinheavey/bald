@@ -4003,7 +4003,7 @@ Stages `Tabled`, `Excepted` and `Resourced` of [the PE claim](pe-link-claim.md#s
 
 **Next:**
 
-1. `Clear` for [the table of exception rows](pe-link-claim.md#exception-rows), and `RowsIn` from D and C. From E: a row section stays exactly if its functions do.
+1. `Holds` for [the table of exception rows](pe-link-claim.md#exception-rows): import slots, corrections and the linker's own functions have places of their own, from A and D. Then `RowsIn` from D and C. From E: a row section stays exactly if its functions do.
 2. `Link.Blank`: gaps in lists of functions are zero, from D and C. The order is [proved](pe-link-claim.md#tables-of-the-c-runtime), given D.
 
 [The table of the handlers of i386, the search for their names, the thread-local alignment](pe-link-claim.md#tables-of-the-c-runtime) and [the resources](pe-link-claim.md#resources) are proved.

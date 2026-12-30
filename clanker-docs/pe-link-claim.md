@@ -461,6 +461,7 @@ Bald copies the row sections (`.pdata`) next to each other, fills in their field
 - `Rowed`: the table has a row for each function that has an address and a row in its object, with the addresses that the relocations there ask for. Any other row is
   for the code that loads a delayed DLL. Contents, places and liveness owe that together.
 - `Clear`: import slots, corrections, base relocations outside of input fields and the linker's own functions are apart from all sections of the inputs.
+  `Laid.clear` in [PeLinkApart](../verification/PeLinkApart.lean) proves it from the layout if Bald has a place of their own for each of these (`Laid.Holds`).
 - `Link.Ruled`: the inputs relocate rows with the image-relative type only. The Lean linker refuses others.
 - `Handled` for i386, which follows from [the table of handlers](#tables-of-the-c-runtime).
 
