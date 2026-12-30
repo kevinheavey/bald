@@ -933,7 +933,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
         };
         if let (Subject::Value(_), false) = (&subject, self.effects(scrutinee))
-            && arms.iter().any(|&a| thir[a].guard.is_some_and(|g| self.calls_in(g) || self.guard_binds(g)))
+            && arms
+                .iter()
+                .any(|&a| thir[a].guard.is_some_and(|g| self.calls_in(g) || self.narrows(g) || self.guard_binds(g)))
         {
             let arms: Vec<_> = arms.iter().map(|&a| (&*thir[a].pattern, thir[a].guard, thir[a].body)).collect();
             let of = self.et(e);
@@ -987,6 +989,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             nested_text = Some(arm(&tested.text, vec![text], value));
         }
         let mut guarded = false;
+        let mut of_checked_text = false;
         let deep = list.iter().any(|(pat, _)| tests_inside(pat));
         for (i, (pat, a)) in list.into_iter().enumerate() {
             let last = i + 1 == count && a.guard.is_none() && tail.is_none();
@@ -1040,6 +1043,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if let Some(last) = lines.last().filter(|l| l.starts_with("rs.text_view(checked")).cloned() {
                     self.checked_before(&mut lines, &last);
                 }
+                // The text that a checked one holds, or a panic.
+                let of_checked = |l: &&String| l.starts_with("match rs.utf8_view(checked");
+                if self.et(a.body).is_ref()
+                    && let Some(last) = lines.last().filter(of_checked).cloned()
+                {
+                    of_checked_text = self.et(e).peel_refs().is_str();
+                    self.checked_before(&mut lines, &last);
+                    *lines.last_mut().unwrap() = last.replacen(".Ok(v) => v.clone()", ".Ok(v) => v", 1);
+                }
             }
             guarded |= !conds.is_empty();
             let shown = if conds.is_empty() { text } else { format!("{text} if {}", conds.join(" && ")) };
@@ -1062,7 +1074,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             Subject::Value(text) => header(text),
             Subject::Mut(place, t) => self.taken_whole(place, *t, span)?,
         };
-        Ok(format!("match {head} {{\n{}\n}}", texts.join("\n")))
+        let text = format!("match {head} {{\n{}\n}}", texts.join("\n"));
+        // The other arms may give texts that are lent, which only a type makes views of.
+        Ok(if of_checked_text { self.temp("found", "view str", &text) } else { text })
     }
 
     /// See `nested_last`.
@@ -1130,7 +1144,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             ExprKind::LogicalOp { lhs, rhs, .. } | ExprKind::Binary { lhs, rhs, .. } => {
                 self.calls_in(*lhs) || self.calls_in(*rhs)
             }
-            ExprKind::Unary { arg, .. } | ExprKind::Deref { arg } | ExprKind::Borrow { arg, .. } => self.calls_in(*arg),
+            ExprKind::Unary { arg, .. }
+            | ExprKind::Cast { source: arg }
+            | ExprKind::Deref { arg }
+            | ExprKind::Borrow { arg, .. } => self.calls_in(*arg),
             ExprKind::Let { expr, .. } => self.calls_in(*expr),
             _ => false,
         }
@@ -1172,7 +1189,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     pub fn guard(&mut self, guard: ExprId) -> R<String> {
-        let (lines, text) = self.buffer(|cx| cx.cond(guard))?;
+        let outer = std::mem::replace(&mut self.in_guard, true);
+        let done = self.buffer(|cx| cx.cond(guard));
+        self.in_guard = outer;
+        let (lines, text) = done?;
         match text {
             Some(text) if lines.is_empty() => Ok(if text.contains("||") { format!("({text})") } else { text }),
             _ => no(self.span(guard), "a guard that takes statements"),
@@ -1199,7 +1219,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             && self.thir.exprs.iter().any(|e| {
                 matches!(&e.kind, ExprKind::VarRef { id } if !self.tr.refers(e.ty) && matches!(self.vars.get(&id.0), Some(Var::Text(text)) if *text == name))
             });
-        !owned && varies(place) || bounds.into_iter().any(varies)
+        !owned && varies(place) || bounds.into_iter().any(|text| varies(text) || crate::effects::calls(text))
     }
 
     /// Copies of the bindings that Rust declares `mut`, and of those whose place can change.
@@ -1333,7 +1353,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 atom(&header(&text))
             };
             let held = if self.is_place(self.peel(e)) { stored_refs(pat) } else { HashSet::new() };
-            let all = self.is_view(&format!("{subject}?"));
+            // What a function gives in an `Option<&T>`.
+            let lent =
+                subject.ends_with(')') && self.tr.adt_is(t, "Option") && crate::models::generic_first(t).is_ref();
+            let all = lent || self.is_view(&format!("{subject}?"));
             if all || !held.is_empty() {
                 for (var, name, t, _) in &tested.binds {
                     let is = all || held.contains(var);

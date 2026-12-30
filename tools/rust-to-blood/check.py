@@ -345,10 +345,12 @@ def main():
         if r["stage"] == "uncalled":
             places = re.findall(r"^(/\S+?:\d+):.*depends on its call", r["detail"], re.M)
             if all(place in reached for place in places):
-                r["stage"] = "pass"
+                r["stage"] = "pass" if r["tests"] else "untested"
                 r["callers"] = sorted({reached[place] for place in places})
         if r["stage"] == "pass" and r.get("unreached"):
             r["stage"] = "rejected"
+        elif args.stage and r["stage"] == "untested":
+            r["stage"] = "unbuilt" if r["unreached"] else "builds"
     for r in results:
         print(f"{r['stage']:9} {r['agree']:3}/{r['tests']:<3} {r['crate']}")
         if r["stage"] != "pass":

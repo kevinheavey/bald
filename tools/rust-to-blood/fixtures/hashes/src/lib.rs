@@ -307,3 +307,13 @@ fn joined_lists() {
     let parts: [&[u32]; 2] = [&[1, 2], &[3]];
     assert_eq!((parts.join(&9), names[..0].join(&1).len()), (vec![1, 2, 9, 3], 0));
 }
+
+fn same_ends(a: &[u8], b: &[u8]) -> Option<bool> {
+    let end = |x: &[u8]| Some(x.get(x.len().checked_sub(2)?..)?.to_vec());
+    Some(end(a)? == end(b)?)
+}
+#[test]
+fn own_lists_from_two_questions() {
+    assert_eq!((same_ends(b"abc", b"xbc"), same_ends(b"abc", b"abd")), (Some(true), Some(false)));
+    assert_eq!((same_ends(b"a", b"abd"), same_ends(b"abd", b"")), (None, None));
+}

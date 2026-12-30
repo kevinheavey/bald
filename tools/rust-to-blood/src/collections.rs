@@ -1206,6 +1206,22 @@ impl<'tcx> Cx<'_, 'tcx> {
                 return unit(self, format!("{owner}.reserve(mut {}, {})", a[0], unsuffixed(&a[1])));
             }
             ("retain", "HashMap" | "HashSet") => return self.hash_retain(args, span),
+            ("retain", "BTreeSet") => {
+                let place = self.mut_place(first)?;
+                let place = self.settled_place(&place)?;
+                let test = self.closure_of(args[1])?;
+                if self.tr.refers(key) {
+                    return no(span, format!("`retain` on `{of}`"));
+                }
+                let (tcx, k) = (self.tr.tcx, self.fresh("key"));
+                let (lines, ()) = self.buffer(|cx| {
+                    let given = vec![(k.clone(), Ty::new_imm_ref(tcx, tcx.lifetimes.re_erased, key))];
+                    let kept = cx.apply(&test, given, span)?;
+                    cx.push(format!("if !({kept}) {{ let _ = std.BTreeSet.remove(mut {place}, {k}) }}"));
+                    Ok(())
+                })?;
+                return unit(self, format!("for {k} in std.BTreeSet.to_vec_cloned({place}) {}", braces(&lines)));
+            }
             ("retain", "BTreeMap") => {
                 let place = self.mut_place(first)?;
                 let place = self.settled_place(&place)?;
@@ -1355,6 +1371,7 @@ impl<'tcx> Cx<'_, 'tcx> {
     /// Give an iterator that is bound to a variable its own position.
     pub fn keep_pipe(&mut self, pipe: &mut Pipe<'tcx>, mutable: bool) -> R<()> {
         // What only gives itself away whole needs a position only in its source.
+        self.pin(pipe, None, rustc_span::DUMMY_SP)?;
         match &mut pipe.src {
             Src::Flat(outer, _) if !mutable && !pipe.live => self.keep_pipe(outer, mutable),
             Src::Chain(a, b) if !mutable && !pipe.live && (holds_flat(a) || holds_flat(b)) => {
