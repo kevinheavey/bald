@@ -333,3 +333,52 @@ fn a_part_of_an_array_in_a_list() {
     let whole = Whole { parts: vec![part(b"abcd"), part(b"/abc")].into() };
     assert_eq!((whole.name(0), whole.name(1)), (&b"ab"[..], &[1, 2, 3][..]));
 }
+
+pub struct Walk<'a> {
+    list: &'a [&'a str],
+    at: usize,
+}
+
+impl<'a> Walk<'a> {
+    fn next(&mut self) -> Option<(&'a str, &'a [&'a str])> {
+        let word = *self.list.get(self.at)?;
+        self.at += 1;
+        Some((word, &self.list[self.at..]))
+    }
+}
+
+fn joined(first: u32, pair: (&str, &[&str])) -> Option<usize> {
+    (pair.0.len() > 1).then_some(first as usize + pair.1.len())
+}
+
+fn taken(log: &mut Vec<usize>, x: usize) -> usize {
+    log.push(x);
+    x
+}
+
+fn both(list: &[&str], log: &mut Vec<usize>, at: usize) -> Option<usize> {
+    joined(1, Walk { list, at: taken(log, at) }.next()?)
+}
+
+#[test]
+fn a_lent_value_is_made_once() {
+    let mut log = Vec::new();
+    assert_eq!(both(&["ab", "c", "d"], &mut log, 0), Some(3));
+    assert_eq!(both(&["ab", "c"], &mut log, 1), None);
+    assert_eq!(both(&["ab", "c"], &mut log, 5), None);
+    assert_eq!(log, [0, 1, 5]);
+}
+
+fn rest<'a>(list: &'a [&'a str], log: &mut Vec<usize>, at: usize) -> Option<&'a [&'a str]> {
+    let pair = Walk { list, at: taken(log, at) }.next()?;
+    (!pair.0.is_empty()).then_some(pair.1)
+}
+
+#[test]
+fn a_lent_value_whose_views_leave_is_made_once() {
+    let mut log = Vec::new();
+    assert_eq!(rest(&["ab", "c", "d"], &mut log, 0), Some(&["c", "d"][..]));
+    assert_eq!(rest(&["", "c"], &mut log, 0), None);
+    assert_eq!(rest(&["ab"], &mut log, 7), None);
+    assert_eq!(log, [0, 0, 7]);
+}
