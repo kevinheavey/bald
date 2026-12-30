@@ -145,6 +145,7 @@ bald-layout-address-dependence
 bald-layout-assign-finish
 bald-layout-assign-sections
 bald-layout-bin-constructors
+bald-layout-bin-merge-finish
 bald-layout-builtin-order
 bald-layout-control
 bald-layout-default-addresses
@@ -186,6 +187,7 @@ bald-macho-known-addresses
 bald-macho-lib
 bald-macho-live
 bald-macho-lto-live
+bald-macho-name-map
 bald-macho-profile-chain
 bald-macho-read
 bald-macho-references
@@ -198,6 +200,7 @@ bald-macho-section-renames
 bald-macho-stub-prepare
 bald-macho-stubs
 bald-macho-symtab-events
+bald-macho-tls-check
 bald-macho-types
 bald-macho-unwind
 bald-macho-unwind-table

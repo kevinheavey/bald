@@ -82,6 +82,7 @@ mod searched;
 mod searchers;
 mod shared;
 mod statics;
+mod stored_fns;
 mod system;
 mod tables;
 mod texts;

@@ -149,6 +149,8 @@ pub struct Tr<'tcx> {
     /// Whether a function shares out work.
     pub sharing: std::cell::RefCell<HashMap<DefId, bool>>,
     pub pointed: Rc<OnceCell<HashSet<DefId>>>,
+    /// The functions that cells and lists of structs keep.
+    pub stored: Rc<OnceCell<Vec<Ty<'tcx>>>>,
     taken: HashSet<String>,
     pub instances: HashMap<(DefId, GenericArgsRef<'tcx>), String>,
     queue: VecDeque<(LocalDefId, GenericArgsRef<'tcx>, String)>,
@@ -209,6 +211,7 @@ impl<'tcx> Tr<'tcx> {
             once_lent: HashMap::new(),
             map_lent: Default::default(),
             pointed: Rc::default(),
+            stored: Rc::default(),
             taken: HashSet::new(),
             instances: HashMap::new(),
             queue: VecDeque::new(),
@@ -851,6 +854,8 @@ impl<'tcx> Tr<'tcx> {
             }
             "std::vec::Vec" => format!("Vec<{}>", one(self)?),
             "std::collections::VecDeque" => format!("std.VecDeque<{}>", one(self)?),
+            "std::boxed::Box" if self.is_keeper(t) => "()".into(),
+            "std::boxed::Box" if self.is_stored_function(t) => self.stored_type(t),
             "std::boxed::Box" => match args.type_at(0).kind() {
                 ty::Str => "str".into(),
                 ty::Slice(t) => format!("Vec<{}>", self.ty(*t, span)?),

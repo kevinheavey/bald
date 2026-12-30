@@ -2844,6 +2844,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     }
                     Unsize if self.tr.is_object(t.peel_refs()) => self.object(*source, t, span),
                     ReifyFnPointer(_) | ClosureFnPointer(_) => self.fn_pointer(*source, t, span),
+                    Unsize if self.tr.is_stored_function(t) => no(span, "storing a function"),
                     _ => no(span, "this pointer coercion"),
                 }
             }
@@ -4146,6 +4147,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let ty::FnDef(def, _) = *self.et(fun).kind() else { return Ok(None) };
         if !self.tr.tcx.trait_of_assoc(def).is_some_and(|t| self.tr.tcx.is_fn_trait(t)) {
             return Ok(None);
+        }
+        if let Some(called) = self.stored_call(args[0], span)? {
+            return Ok(Some(called));
         }
         let clo = self.closure_of(args[0])?;
         let tuple = self.peel(args[1]);
