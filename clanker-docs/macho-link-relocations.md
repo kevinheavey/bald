@@ -152,6 +152,14 @@ A thunk is the stub of its field in the claim (`call_filled`). Bald plans the th
 
 They take from the rest of the link that branches with the same name or symbol get the same address (`agree`), and that atoms don't overlap.
 
+Stubs and cells are lists: entry `i` is for name `i`.
+
+| Theorem | What it says |
+| --- | --- |
+| [`stubs_placed`, `names_placed`, `owned_placed`](../verification/aeneas/MachoCellPlaces.lean) | Bald's tables give each stub and cell the address of its entry, by name, or by symbol for one that only its object sees |
+| [`stubs_written`](../verification/aeneas/MachoStubLoop.lean) | `write_stubs` writes the claim's stubs one after another, each for the cell of its name |
+| [`stubs_lead`](../verification/MachoLinkThunkCode.lean) | So each stub leads to its symbol (`Assigned.Written.stubs`), if the cells do. [Stream 152](lean-linker-roadmap.md#stream-152-mach-o-pointers-exports-and-startup) proves that of the cells |
+
 The claim asks for offsets in thread-local descriptors at once. Bald relocates them to addresses first, and
 [`offsets`](../crates/bald-macho-reloc-field/src/descriptor.rs) then changes the third word of each. [`descriptors_filled`](../verification/aeneas/MachoDescriptors.lean)
 proves that it leaves the claim's numbers, and [`apply_lowered`](../verification/MachoLinkInThreads.lean) that these are what the claim asks for.

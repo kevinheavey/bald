@@ -209,6 +209,21 @@ theorem add {ha hb} (h : a+b ≤ UScalar.max ty) : (num ty a ha + num ty b hb : 
   rw [run]
   exact congrArg ok (UScalar.eq_of_val_eq (by rw [is, UScalar.ofNatCore_val_eq, UScalar.ofNatCore_val_eq, UScalar.ofNatCore_val_eq]))
 
+theorem mul {ha hb} (h : a*b ≤ 18446744073709551615) : (num .U64 a ha * num .U64 b hb : Result Std.U64) = ok (num .U64 (a*b) (Nat.lt_succ_of_le h)) := by
+  obtain ⟨z, run, -, is⟩ := Straight.times64 (num .U64 a ha) (num .U64 b hb) (by rw [UScalar.ofNatCore_val_eq, UScalar.ofNatCore_val_eq, Std.U64.max_eq]; exact h)
+  rw [run]
+  exact congrArg ok (UScalar.eq_of_val_eq (by rw [is, UScalar.ofNatCore_val_eq, UScalar.ofNatCore_val_eq, UScalar.ofNatCore_val_eq]))
+
+theorem product {ha hb} (h : a*b ≤ 4294967295) : (num .Usize a ha * num .Usize b hb : Result Std.Usize) = ok (num .Usize (a*b) (below_two h)) ∧
+    Std.Usize.wrapping_mul (num .Usize a ha) (num .Usize b hb) = num .Usize (a*b) (below_two h) := by
+  obtain ⟨w, run, wrapped, is⟩ := Straight.timesSize (num .Usize a ha) (num .Usize b hb) (by
+    rw [UScalar.ofNatCore_val_eq, UScalar.ofNatCore_val_eq]; exact fits h)
+  have : w = num .Usize (a*b) (below_two h) := UScalar.eq_of_val_eq (by
+    rw [is, UScalar.ofNatCore_val_eq, UScalar.ofNatCore_val_eq, UScalar.ofNatCore_val_eq])
+  exact ⟨by rw [run, this], by rw [wrapped, this]⟩
+theorem mul_size {ha hb} (h : a*b ≤ 4294967295) : (num .Usize a ha * num .Usize b hb : Result Std.Usize) = ok (num .Usize (a*b) (below_two h)) := (product h).1
+theorem wrapping_mul {ha hb} (h : a*b ≤ 4294967295) : Std.Usize.wrapping_mul (num .Usize a ha) (num .Usize b hb) = num .Usize (a*b) (below_two h) := (product h).2
+
 theorem checked_add {ha hb} (h : a+b ≤ UScalar.max ty) : core.num.checked_add_UScalar (num ty a ha) (num ty b hb) = some (num ty (a+b) (below h)) := by
   have := core.num.checked_add_UScalar_bv_spec (num ty a ha) (num ty b hb)
   rw [UScalar.ofNatCore_val_eq, UScalar.ofNatCore_val_eq] at this
@@ -400,8 +415,8 @@ macro "forward" "[" ls:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic|
     Std.U64.checked_add, Std.U64.checked_sub, Std.U32.checked_add, Std.U32.checked_sub, rest_, least, words, List.findIdx?_cons,
     List.findIdx?_nil, list_clone, shift, compare_less, compare_more, alloc.vec.Vec.deref_mut, cast_size, cast_word, cast_half, Slice.set,
     Slice.setAtNat, vec_new, alloc.vec.Vec.with_capacity, RunForward.fill, vec_val, slice_next, wrapping_add', wrapping_sub',
-    core.num.Usize.wrapping_add, core.num.Usize.wrapping_sub, alloc.vec.Vec.deref, alloc.vec.Vec.from, lift, RunForward.add,
-    RunForward.wrapping_add, RunForward.sub, RunForward.wrapping_sub, RunForward.saturating_sub, same_num, less_num, le_num, Slice.from_val,
+    core.num.Usize.wrapping_add, core.num.Usize.wrapping_sub, alloc.vec.Vec.deref, alloc.vec.Vec.from, lift, RunForward.add, RunForward.mul,
+    mul_size, RunForward.wrapping_mul, RunForward.wrapping_add, RunForward.sub, RunForward.wrapping_sub, RunForward.saturating_sub, same_num, less_num, le_num, Slice.from_val,
     Slice.len, Usize.ofNatCore, U32.ofNatCore, U64.ofNatCore, core.num.Usize.saturating_sub, word, little, - Std.Usize.wrapping_sub_val_eq,
     - Std.Usize.wrapping_add_val_eq, - UScalar.wrapping_add_val_eq, - UScalar.wrapping_sub_val_eq,
     core.slice.index.SliceIndexRangeFromUsizeSlice.index, core.slice.index.SliceIndexRangeFromUsizeSlice.index_mut,

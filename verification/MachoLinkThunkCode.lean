@@ -203,6 +203,41 @@ theorem stub_leads {slot : Nat} (plain : s.view.arch ≠ .arm64e) (made : MachoL
   unfold Link.Leads
   exact .inr (.inl ⟨at_,there,(slot,none),slot_read plain made holds,rfl,cell⟩)
 
+open MachoLink.Tables (stubSize writeStubs) in
+/-- Each stub of a list is in the file. -/
+theorem stub_at {arch : Arch} {b : ByteArray} : ∀ {slots : List Nat} {v p i slot : Nat} {bytes : List UInt8}, writeStubs arch v slots = .ok bytes →
+    Holds b p bytes → slots[i]? = some slot → ∃ code, MachoLink.Tables.stub arch (v+i*stubSize arch) slot = .ok code ∧ Holds b (p+i*stubSize arch) code
+  | [], _, _, _, _, _, _, _, h => by simp at h
+  | s :: r, v, p, i, slot, bytes, made, holds, h => by
+    simp only [writeStubs,CoreLink.bind_ok,MachoLink.Tables.pure_ok] at made
+    obtain ⟨c,first,m,rest,rfl⟩ := made
+    obtain ⟨here,after⟩ := MachoLink.Tables.holds_append.mp holds
+    rw [(MachoLink.Tables.readStub_holds first here).1] at after
+    cases i with
+    | zero =>
+      simp only [List.getElem?_cons_zero,Option.some.injEq] at h
+      exact ⟨c,by simpa [h] using first,by simpa using here⟩
+    | succ i =>
+      obtain ⟨code,one,there⟩ := stub_at rest after (by simpa using h)
+      exact ⟨code,by rw [← one,Nat.succ_mul]; congr 1; omega,by rw [Nat.succ_mul,Nat.add_comm (i*_),← Nat.add_assoc]; exact there⟩
+
+open MachoLink.Tables (stubSize writeStubs) in
+/-- **Every stub leads to its symbol**, if the file has the list of them, one for the cell of each name, and the cells hold their symbols. -/
+theorem stubs_lead {a : Assigned} {x : Selected} {names : List String} {slots : List Nat} {bytes : List UInt8} {start p : Nat} (plain : s.view.arch ≠ .arm64e)
+    (places : ∀ n c, a.stub n = some c → ∃ i, names[i]? = some n ∧ c = start+i*stubSize s.view.arch)
+    (cells : ∀ (i : Nat) n, names[i]? = some n → ∃ c, a.slot (.name n) = some c ∧ slots[i]? = some c)
+    (made : writeStubs s.view.arch start slots = .ok bytes) (holds : Holds s.bytes p bytes)
+    (there : ∀ i < names.length, s.view.position (start+i*stubSize s.view.arch) 6 = some (p+i*stubSize s.view.arch))
+    (right : ∀ k r c, a.slot k = some c → k.Is x l r → l.Cell s im r c (k.via l)) :
+    ∀ n c, a.stub n = some c → l.Leads s im (l.job.resolved.named n) 3 c (l.itself n) := by
+  intro n c given
+  obtain ⟨i,at_,rfl⟩ := places n c given
+  obtain ⟨cell,slot,listed⟩ := cells i n at_
+  obtain ⟨code,one,held⟩ := stub_at made holds listed
+  exact stub_leads (n := 2) plain one (there i (List.getElem?_eq_some_iff.mp at_).1) held (.inl (right (.name n) _ cell slot rfl))
+
+#print axioms stub_at
+#print axioms stubs_lead
 #print axioms slot_read
 #print axioms stub_leads
 #print axioms code_leads

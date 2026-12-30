@@ -5,7 +5,7 @@ import MachoWords
 below 2^63. Import stubs are compared with the bytes that
 `MachoLink.Tables.stub` lists. The reference has no selector stubs yet, so
 each of their fields is compared with the relocation that would fill it. -/
-open Aeneas Aeneas.Std Result bald_macho_stubs
+open Aeneas Aeneas.Std Result bald_macho_link_image bald_macho_link_image.bald_macho_stubs
 open LeFields (word)
 open MachoLink.Reloc (Form pageOf)
 open MachoLink.Tables (le stub reach)

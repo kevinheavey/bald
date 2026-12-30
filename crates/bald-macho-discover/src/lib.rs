@@ -66,6 +66,10 @@ impl TlvpSlots {
         &self.names
     }
 
+    pub fn owners(&self) -> &[Option<InputSymbolId>] {
+        &self.owners
+    }
+
     #[inline]
     pub fn slots(&self) -> impl Iterator<Item = (NameId, Option<Def>, Option<InputSymbolId>)> + '_ {
         self.names

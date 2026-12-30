@@ -7,9 +7,10 @@ use bald_macho_name_map::{NameMap, NameSet};
 use bald_macho_reloc_target::final_addr;
 
 use bald_macho_discover::TlvpSlots;
-use bald_macho_ids::OutputSectionId;
+use bald_macho_ids::{InputSymbolId, OutputSectionId};
 use bald_macho_link_synthetics::SyntheticSections;
 use bald_macho_names::{NameId, NameTable, diagnostic_symbol};
+use rustc_hash::FxHashMap;
 
 pub struct AddressRequest<'a, 'slots> {
     pub options: AddressOptions<'a>,
@@ -90,43 +91,20 @@ pub fn resolve<'slots>(request: AddressRequest<'_, 'slots>) -> Result<ResolvedAd
         synthetic.objc_stubs.map(|index| out_secs[index.index()].addr + synthetic.objc_stubs_base).unwrap_or(0);
     let got = section_addr(out_secs, synthetic.got);
     let mut imports = Imports::default();
-    for (index, name) in stub_names.iter().enumerate() {
-        let address = stubs + (index * stub_size) as u64;
-        imports.stub.insert(*name, address);
-        // Every stub of a name the image itself defines is a weak call.
-        if !import_all.contains(name) {
-            imports.weak_stub.insert(*name, address);
-        }
-    }
-    for (index, name) in objc_stub_names.iter().enumerate() {
-        imports.objc_stub.insert(*name, objc_stubs + (index * synthetic.objc_encoding.stride()) as u64);
-    }
+    place_stubs(&mut imports, stub_names, (stubs, stub_size as u64), &import_all);
+    place_names(&mut imports.objc_stub, objc_stub_names, (objc_stubs, synthetic.objc_encoding.stride() as u64));
     if let Some((section, targets)) = &synthetic.thumb_tails {
         let base = out_secs[section.index()].addr;
-        for (i, &name) in targets.iter().enumerate() {
-            imports.thumb_tails.insert(name, base + (i * bald_macho_arm::THUMB_TAIL_SIZE) as u64);
-        }
+        place_names(&mut imports.thumb_tails, targets, (base, bald_macho_arm::THUMB_TAIL_SIZE as u64));
     }
     let width = arch.ptr_size();
-    for (index, name) in got_names.iter().enumerate() {
-        imports.got.insert(*name, got + index as u64 * width);
-    }
+    place_names(&mut imports.got, got_names, (got, width));
     let local_got = got + got_names.len() as u64 * width;
-    for (index, (name, _, owner)) in local_slots.slots().enumerate() {
-        let slot = local_got + index as u64 * width;
-        match owner {
-            Some(symbol) => imports.local_got_symbol.insert(symbol, slot),
-            None => imports.local_got.insert(name, slot),
-        };
-    }
+    let (cells, own) = (&mut imports.local_got, &mut imports.local_got_symbol);
+    place_owned(cells, own, (local_slots.names(), local_slots.owners()), (local_got, width));
     let tlvp = section_addr(out_secs, synthetic.tlvp);
-    for (index, (name, _, owner)) in tlvp_slots.slots().enumerate() {
-        let slot = tlvp + (index * 8) as u64;
-        match owner {
-            Some(symbol) => imports.tlv_symbol.insert(symbol, slot),
-            None => imports.tlv.insert(name, slot),
-        };
-    }
+    let (cells, own) = (&mut imports.tlv, &mut imports.tlv_symbol);
+    place_owned(cells, own, (tlvp_slots.names(), tlvp_slots.owners()), (tlvp, 8));
     imports.names = import_all;
     let section_order = text_out.iter().chain(data_out).copied().collect::<Vec<_>>();
     let mut common_symbols = Vec::new();
@@ -179,6 +157,43 @@ pub fn resolve<'slots>(request: AddressRequest<'_, 'slots>) -> Result<ResolvedAd
     Ok(ResolvedAddresses { imports, common_symbols, section_order, entry, stubs, local_got, tlvp, tlvp_slots })
 }
 
+/// Give each name its place in a section with one entry for each, `stride`
+/// bytes long.
+fn place_names(places: &mut NameMap<u64>, names: &[NameId], (start, stride): (u64, u64)) {
+    for (index, &name) in names.iter().enumerate() {
+        places.insert(name, start + index as u64 * stride);
+    }
+}
+
+/// `place_names` for stubs. Every stub of a name the image itself defines is
+/// for weak calls.
+fn place_stubs(imports: &mut Imports, names: &[NameId], (start, stride): (u64, u64), imported: &NameSet) {
+    for (index, &name) in names.iter().enumerate() {
+        let address = start + index as u64 * stride;
+        imports.stub.insert(name, address);
+        if !imported.contains(&name) {
+            imports.weak_stub.insert(name, address);
+        }
+    }
+}
+
+/// `place_names` for cells, of which some are for a symbol that only its
+/// object sees.
+fn place_owned(
+    places: &mut NameMap<u64>,
+    own: &mut FxHashMap<InputSymbolId, u64>,
+    (names, owners): (&[NameId], &[Option<InputSymbolId>]),
+    (start, stride): (u64, u64),
+) {
+    for (index, (&name, &owner)) in names.iter().zip(owners).enumerate() {
+        let place = start + index as u64 * stride;
+        match owner {
+            Some(symbol) => own.insert(symbol, place),
+            None => places.insert(name, place),
+        };
+    }
+}
+
 /// Only live Thumb B.W sites require a state switch without linking.
 /// Keep __stubs at its uniform ABI stride, including in mixed ARM/Thumb
 /// images where calls and tail jumps can refer to the same symbol.
@@ -189,7 +204,7 @@ pub fn thumb_tail_targets(
     stubs: &[NameId],
     objc: &[NameId],
 ) -> Vec<NameId> {
-    use bald_macho_ids::{InputSymbolId, SymbolId};
+    use bald_macho_ids::SymbolId;
     use bald_macho_types::{ARM_THUMB_32BIT_BRANCH, ARM_THUMB_RELOC_BR22};
     if stubs.is_empty() && objc.is_empty() {
         return Vec::new();
