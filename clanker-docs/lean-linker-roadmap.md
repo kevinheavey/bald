@@ -3526,6 +3526,8 @@ linker makes that code unwindable. The Lean linker and Bald in GNU mode drop the
 The tables that Bald writes for the loader (dynamic symbols and strings, hash tables, symbol versions, the dynamic section) say what
 [the claim](link-claim.md) asks for.
 
+The part about symbols, versions and hash tables is paused since 2026-12-30. Nothing of it is unfinished on a branch. "Next" says what is open, with the plan for a whole link.
+
 - **Stated and tested:** `TablesClaim` in [TablesStage](../verification/TablesStage.lean). [What it says, what it takes from other stages and how it was
   tested](claim-stages.md#dynamic-tables). It is proved that it delivers what [the join](claim-stages.md#the-join) asks of this stream
   ([TablesStageProofs](../verification/TablesStageProofs.lean)), from hypotheses about the other stages.
@@ -3549,7 +3551,8 @@ The tables that Bald writes for the loader (dynamic symbols and strings, hash ta
   "records of versions" follows from the two version tables, a record for each number, and that only a symbol with a definition has one of the file's own versions ([SystemLinkVersionChains](../verification/SystemLinkVersionChains.lean)).
   For the tables of one link, `RecordedVersions.recorded` gives this condition: each number has a record, and only a symbol that the file defines has one of the file's own versions
   (`Symbols::version`, `WantedVersions.numbers_recorded`). What it needs from the rows is that they give such a symbol a section. The version for packed relocations is there because the command
-  had to ask for it. This found that Bald gave a weak thread-local symbol that nothing defines the version of the program's script. It no longer does.
+  had to ask for it. This is a condition on the command's side (`Wanted.limits`), not yet proved about Bald. `recorded` also takes as given the conditions "needed versions", "needed libraries" and
+  "places of other tables", that both tables are in the file and have less than 4 GiB, and that no text has a NUL. This found that Bald gave a weak thread-local symbol that nothing defines the version of the program's script. It no longer does.
   "hash tables" follows from what `DynGnuTable` and `DynSysvTable` get from Bald's tables ([SystemLinkHashTables](../verification/SystemLinkHashTables.lean)). So each of the 19 conditions has a
   theorem that gives it from facts about Bald's tables. Not all of these facts are proved for a whole link yet.
   For one row of `.dynsym`, what its bytes, its name and its version number must be for "exports", "copied variables" and "requests" ([SystemLinkSymbolRows](../verification/SystemLinkSymbolRows.lean)).
@@ -3575,13 +3578,21 @@ The tables that Bald writes for the loader (dynamic symbols and strings, hash ta
   LLD's order has the same symbols, each once (`RankedOrder`).
 - For a whole link: supply the hypotheses of `claimed`, `tags_right`, `records_right` and `tables_right` from one run of Bald's functions, and state `TablesClaim` for them.
   For symbols, derive `Selected` from selection (118, 119), `SymbolNames` and `WantedVersions`, and `Filed` from the payload writes.
-  First join the functions that `build_dyn_info` calls one after another: what `dynsym::build` and `build_requirements` leave is what `order` may assume (`ExportTable.Given`),
-  with the names (`SpelledSymbols`) and version numbers (`RecordedVersions`) of the same symbols. Each part is proved in its own entry, so their types have to be the same first.
+  First join the functions that `build_dyn_info` (`bald-layout-dyn-info`) calls one after another: `dynsym::build`, `build_copy_aliases`, `build_requirements`, `order`. A plan:
+  1. Each is proved in an entry of its own (`layout-dyn-info`, `layout-dyn-strings`, `layout-dyn-gnu-order`), so the same Rust type is a different Lean type in each. Let them
+     [share](aeneas.md) `GlobalId`, `DynStringOffset`, `DynsymMap`, `CopyAlias`, `Global` and `Resolution` (`--share`, `SharedTypes`).
+  2. What the first three leave is what `order` may assume (`ExportTable.Given`): rows from `LookupNames.numbered`, one place for each name from `SymbolNames`, `ParallelNames` or `CompactNames`,
+     and as many numbers as rows from `SymbolVersions.Versioned.rows`. That no symbol is listed twice (`once`) has to come from `SymbolOrder` and the lists that it gets, and is open.
+  3. The names are those of `SpelledSymbols`, if each later step only adds to the string table. The versions are those of `WantedVersions` at the same positions.
+  4. With both, `SeatedRows.Run` follows for the writer. Then `RecordedVersions.recorded` applies: that a symbol which the file defines has a section (`placed`) comes from `RowConditions`.
   Extend the join to unlisted symbols and extra copy aliases. Derive values of imported functions at PLT entries and prove the callback agreement for `RecordRows`.
   Then `Tells` for layout's record: `symbolic` only has to hold for libraries now, as "search order" asks nothing of programs.
   (Session of 136.) Its flags follow from the command's bits by `ToldFlags.flags_told`. [LayoutRecord](../verification/aeneas/LayoutRecord.lean)`.recorded` says that `configure_dynamic_sections` puts these flags into `DynInfo`, keeps the offsets of all names, and counts for DT_RELACOUNT all relative
   relocations or those that can't be packed. Next: join both to `Tells` and to the options of the command. The names (`needed`, `soname`, `paths`, `texts`) come from
   `append_loader_strings`, which Aeneas can't translate yet. Stream 157 has small programs for the two reasons. `LoaderNames.append_exact` already proves its single step.
+- That a link with packed relocations asks for GLIBC_ABI_DT_RELR ("packed relocations" of `Wanted.limits`): `GlibcFeatures` proves it if `relr_glibc` is set and the file needs a `GLIBC_2.*`. Open is
+  who sets `relr_glibc` (`bald-layout-dyn`), and a file that needs `libc.so.6` without such a version.
+- Examples for the 16 theorems of 143 in [without-example.tsv](../verification/aeneas/without-example.tsv). `ExportTable.ordered` and `SeatedSymbols` come first, since the join uses them.
 - When 129 and 119 have landed: ask for DT_RELACOUNT in `dynamic symbols` of `Means`, with a damaged file that only this condition refuses.
 
 **For stream 129.** Three differences between the reference and Bald, where GNU ld 2.42 does what Bald does:
