@@ -938,4 +938,4 @@ cases = "AutolinkCases"
 [macho-tbd-policy]
 roots = ["crate::graph::reachable"]
 cases = "TbdGraphCases"
-modules = { LiteralText = [], Straight = [], ParseRun = [], LoopRounds = [], PartialLoop = [], CliText = [], RustText = [], TbdReach = ["reach_ok"], Evaluate = [], TbdReachExample = ["passed"] }
+modules = { LiteralText = [], Straight = [], ParseRun = [], LoopRounds = [], PartialLoop = [], CliText = [], RustText = [], TbdReach = ["reach_ok"], TbdGraphCases = [], Evaluate = [], TbdReachExample = ["passed"] }
