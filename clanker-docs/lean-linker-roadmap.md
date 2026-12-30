@@ -3415,8 +3415,10 @@ The same for one stub of an indirect function, if its word has the right relocat
    Of the crates that call `got::write`, `bald-output-content-gate` only counts writes and hashes finished pieces, and `bald-output` maps the file and starts the writers.
    `bald-output-content` decides the order of the writers and copies the input sections, so it needs a proof that no later writer changes a word.
 3. The fields of relocations. It is proved [what a section needs](claim-stages.md#contents), for unchanged and changed instructions, and
-   that Bald writes the fields whose instruction stays (`FieldsWritten`). Next, the same for changed instructions, from the proofs of 87, and the addresses from
-   `Slots.Enough` of 123.
+   that Bald writes the fields whose instruction stays (`FieldsWritten`), and right code where it does without a word of the GOT (`GotRight`) or uses a cheaper access to a
+   thread-local variable (`ThreadWritten`). For whole sections, `All.right` of `SectionRight` gives `Case.holds` for what the loop over the relocations leaves. Next, by the session of
+   [stream 135](#elf-first): [what that still assumes](claim-stages.md#contents), which is mostly that Bald's tables have the right addresses (`Slots.Enough` of 123, places of 125); then sections that Bald
+   relocates in parts, and references to discarded sections.
 4. `write_x86_64` in `bald-output-dyn-tables` calls the proved writer of the PLT, and `write_iplt` in `bald-output-synthetic` writes the stubs. Both keep a writable borrow of `ImageMut<'_>` in a
    structure or closure, which waits for stream 157. Then the hypotheses of `PltCalls.delivers`: the places of the sections (125), the dynamic section and the rows of the symbols (124), and that later writers leave the PLT alone.
 5. More examples. [ContentsExample](../verification/aeneas/ContentsExample.lean) has one small file that meets all that `ContentsClaim` says about a file. `GotStoresExample` and

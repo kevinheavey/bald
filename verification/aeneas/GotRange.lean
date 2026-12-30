@@ -66,14 +66,14 @@ private theorem near_exact (margin v : Std.I64) (range : 0 ≤ margin.val ∧ ma
   have edge : (1#i64 <<< 31#i32 : Result Std.I64) = ok 2147483648#i64 := by
     rfl
   have edge' : Std.I64.wrapping_shl 1#i64 (IScalar.hcast .U32 31#i32) = 2147483648#i64 := by decide +kernel
-  have under : (-. 2147483648#i64 : Result Std.I64) = ok (-2147483648)#i64 := by rfl
-  have under' : Std.I64.wrapping_neg 2147483648#i64 = (-2147483648)#i64 := by decide +kernel
+  have least : (-. 2147483648#i64 : Result Std.I64) = ok (-2147483648)#i64 := by rfl
+  have least' : Std.I64.wrapping_neg 2147483648#i64 = (-2147483648)#i64 := by decide +kernel
   have low : ((-2147483648)#i64 : Std.I64).val = -2 ^ 31 := by decide +kernel
   have high : (2147483648#i64 : Std.I64).val = 2 ^ 31 := by decide +kernel
   obtain ⟨x, rx, wx, vx⟩ := Straight.plusI64 (-2147483648)#i64 margin (by omega) (by omega)
   obtain ⟨y, ry, wy, vy⟩ := Straight.minusI64 2147483648#i64 margin (by omega) (by omega)
   unfold gotpcrel_reach.closure.Insts.CoreOpsFunctionFnTupleI64Bool.call
-  simp only [edge, edge', under, under', lift, bind_ok, bind_tc_ok, rx, wx, ry, wy, IScalar.le_equiv, IScalar.lt_equiv,
+  simp only [edge, edge', least, least', lift, bind_ok, bind_tc_ok, rx, wx, ry, wy, IScalar.le_equiv, IScalar.lt_equiv,
     vx, vy, low, high]
   by_cases h : -2 ^ 31 + margin.val ≤ v.val <;> simp only [h, Near, ite_true, ite_false, true_and, false_and, decide_false]
 

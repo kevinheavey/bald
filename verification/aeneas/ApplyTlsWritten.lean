@@ -39,10 +39,9 @@ theorem ahead_small (l : List Std.U8) (p n : Nat) : ∀ x ∈ ahead l p n, x < 2
   · obtain ⟨u, _, rfl⟩ := List.mem_map.mp mem; exact u.bv.isLt
   · simp at mem
 
-/-- The section's bytes before the field, as far as an instruction reaches,
-are still those of the object. -/
-def Fresh (s : Slice Std.U8) (i : ApplyInput (σ := σ)) : Prop :=
-  ∀ k ≤ 6, k ≤ i.rela.r_offset.val → s.val[i.off.val - k]? = i.src.val[i.rela.r_offset.val - k]?
+/-- The `n` bytes of the section before the field are still those of the object. -/
+def Fresh (s : Slice Std.U8) (i : ApplyInput (σ := σ)) (n : Nat) : Prop :=
+  ∀ k ≤ n, k ≤ i.rela.r_offset.val → s.val[i.off.val - k]? = i.src.val[i.rela.r_offset.val - k]?
 
 theorem index {o : Std.U64} {n : Nat} (h : o.val + 4 ≤ n) (top : n ≤ Std.Usize.max) :
     ∃ off : Std.Usize, UScalar.cast .Usize o = off ∧ off.val = o.val := ⟨_, rfl, offset (by omega)⟩
@@ -51,7 +50,7 @@ omit [ForeignCalls σ] in
 /-- The rewrite of a GOTTPOFF access, before its field is written. -/
 theorem rewritten (s : Slice Std.U8) (i : ApplyInput (σ := σ)) {f : Form} (back : i.addend = (-4)#i64)
     (code : i.rtype.val = 22 ∨ i.rtype.val = 44 ∨ i.rtype.val = 50)
-    (form : formOf i.rtype.val i.src.val i.rela.r_offset.val = some f) (fresh : Fresh s i)
+    (form : formOf i.rtype.val i.src.val i.rela.r_offset.val = some f) (fresh : Fresh s i f.back)
     (after : i.rela.r_offset.val + 4 ≤ i.src.val.length) (room : i.off.val + 4 ≤ s.val.length) (start : f.back ≤ i.off.val) :
     ∃ t, tls.rewrite_got_tp_offset s i = ok (true, t) ∧ t.val.length = s.val.length ∧
       ∀ v, t.val.setSlice! i.off.val (little 4 (CoreLink.Patch.word 4 v)) = replaced s.val f i.off.val v := by
@@ -94,7 +93,7 @@ theorem rewritten (s : Slice Std.U8) (i : ApplyInput (σ := σ)) {f : Form} (bac
     obtain ⟨le, has, _⟩ := before_field bytes rfl (by decide)
     have h0 := has 0 (by decide); have h1 := has 1 (by decide); have h2 := has 2 (by decide); have h3 := has 3 (by decide)
     simp only [List.getElem_cons_zero, List.getElem_cons_succ] at h0 h1 h2 h3
-    have there : Has s.val (i.off.val - 4) 0xd5 := (fresh 4 (by decide) le).trans h0
+    have there : Has s.val (i.off.val - 4) 0xd5 := (fresh 4 (Nat.le_refl 4) le).trans h0
     rw [← o_is] at h0 h1 h2 h3 le after
     rw [show o.val - 4 + 1 = o.val - 3 by omega] at h1
     rw [show o.val - 4 + 2 = o.val - 2 by omega] at h2
@@ -122,7 +121,7 @@ theorem rewritten (s : Slice Std.U8) (i : ApplyInput (σ := σ)) {f : Form} (bac
 /-- An access through a TLS slot of the GOT becomes local-exec code. -/
 theorem initial_exec (I : Bool) (s : Slice Std.U8) (i : ApplyInput (σ := σ)) {x : Int} (h : Local s i x) {f : Form} (back : i.addend = (-4)#i64)
     (code : i.rtype.val = 22 ∨ i.rtype.val = 44 ∨ i.rtype.val = 50)
-    (form : formOf i.rtype.val i.src.val i.rela.r_offset.val = some f) (fresh : Fresh s i)
+    (form : formOf i.rtype.val i.src.val i.rela.r_offset.val = some f) (fresh : Fresh s i f.back)
     (after : i.rela.r_offset.val + 4 ≤ i.src.val.length) (room : i.off.val + 4 ≤ s.val.length) (start : f.back ≤ i.off.val) :
     ∃ t, tls.apply I s i .GotTpOffset = ok (.Ok false, t) ∧ t.val = replaced s.val f i.off.val x := by
   obtain ⟨u, run, long, is⟩ := rewritten s i back code form fresh after room start
@@ -142,7 +141,7 @@ private theorem names (rex r : Nat) (h : rex = 0x48 ∨ rex = 0x4c) (lt : r < 8)
 /-- The address of a TLS descriptor becomes the offset itself. -/
 theorem descriptor (I : Bool) (s : Slice Std.U8) (i : ApplyInput (σ := σ)) {x : Int} (h : Local s i x) {f : Form}
     (exec : tls.shared_initial_exec i = ok false) (code : i.rtype.val = 34 ∨ i.rtype.val = 45)
-    (form : formOf i.rtype.val i.src.val i.rela.r_offset.val = some f) (fresh : Fresh s i)
+    (form : formOf i.rtype.val i.src.val i.rela.r_offset.val = some f) (fresh : Fresh s i f.back)
     (after : i.rela.r_offset.val + 4 ≤ i.src.val.length) (room : i.off.val + 4 ≤ s.val.length) (start : f.back ≤ i.off.val) :
     ∃ t, tls.apply I s i .Descriptor = ok (.Ok false, t) ∧ t.val = replaced s.val f i.off.val x := by
   have top : i.src.val.length ≤ Std.Usize.max := i.src.property
@@ -207,7 +206,7 @@ theorem descriptor (I : Bool) (s : Slice Std.U8) (i : ApplyInput (σ := σ)) {x 
     obtain ⟨le, has, _⟩ := before_field bytes_ rfl (by decide)
     have h0 := has 0 (by decide); have h1 := has 1 (by decide); have h2 := has 2 (by decide); have h3 := has 3 (by decide)
     simp only [List.getElem_cons_zero, List.getElem_cons_succ] at h0 h1 h2 h3
-    have there : Has s.val (i.off.val - 4) 0xd5 := (fresh 4 (by decide) le).trans h0
+    have there : Has s.val (i.off.val - 4) 0xd5 := (fresh 4 (Nat.le_refl 4) le).trans h0
     rw [← o_is] at h0 h1 h2 h3 le after
     rw [show o.val - 4 + 1 = o.val - 3 by omega] at h1
     rw [show o.val - 4 + 2 = o.val - 2 by omega] at h2

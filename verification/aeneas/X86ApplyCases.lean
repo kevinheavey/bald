@@ -24,6 +24,22 @@ def ApplyCall : Option (Bool × List Nat) := relaxed .RelaxCallToDirect true [0x
 /-- Out of reach, it stays a load. -/
 def ApplyFar : Option (Bool × List Nat) := relaxed .RelaxMovToLea false [0x90, 0x48, 0x8b, 0x05, 0, 0, 0, 0] 0x100000000#i64
 
+/-- Bald would load the address as a number, but it is too large for that. The distance fits. -/
+def GotDistance : Option (Bool × List Nat) :=
+  match (got.relax (section_ [0x90, 0x48, 0x8b, 0x05, 0, 0, 0, 0]) 4#usize (42#u32, .RelaxMovToLea) (false, true) (103#u8, false) (0x100000104#i64, (-4)#i64, 0x100000004#i64)).match with
+  | .ok (done, s) => some (done, shown s)
+  | _ => none
+
+/-- In GNU mode, a distance from the thread pointer is not moved by the addend. -/
+def ThreadBias : Option Int := match (tls.tls_bias false (-3)#i64).match with
+  | .ok v => some v.val
+  | _ => none
+
+/-- The call of a descriptor has two bytes, which can be the last of a section. -/
+def SectionCall : Option Nat := match (bald_output_apply_util.reloc_width 35#u32).match with
+  | .ok v => some v.val
+  | _ => none
+
 /-- An imported variable's offset is added from its slot. -/
 def ApplySlot : Option (List Nat) := (threaded .Small true).map (·.take 12)
 

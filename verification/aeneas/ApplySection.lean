@@ -104,32 +104,35 @@ theorem slow_special {r : bald_elf_abi.Rela} {t n : Std.U32} {k : Std.Usize} {s 
     cases here
     exact absurd hit.free special
 
-/-- The loop stores the field of one record, if the value fits. -/
+/-- The loop stores the field of one record, if the value fits. What `Finds` says about the section only has to hold for this one. -/
+theorem known_turn (D I d : Bool) (same : S.values.val.length = S.symbol_flags.val.length) {x : Known} {l l1 : L} {s : Slice Std.U8}
+    (known : SystemLink.X86.rule x.type.val = some x.rule) (finds : Finds s (input S x.rela x.type x.symbol x.offset x.value x.addend) x.meaning x.type.val)
+    (place : At (input S x.rela x.type x.symbol x.offset x.value x.addend).place x.address) (room : x.offset.val + x.rule.width ≤ s.val.length) (reads : Reads M look S x l l1) (holds : x.rule.holds x.field.value = true) (big : Roomy s) :
+    ∃ u : Slice Std.U8, u.val = s.val.setSlice! x.offset.val (stored x.rule x.meaning x.addend.val x.address
+      (SystemLink.Machine.x86.read (bytes s.val) x.offset.val x.rule.width)) ∧ (row.Section.direct S s x.rela = ok (true, u) ∧ l1 = l ∨
+        row.Section.direct S s x.rela = ok (false, s) ∧ row.Section.row M D I look S l d s x.rela = ok (.Ok false, l1, d, u)) := by
+  have old := number_small s.val x.offset.val x.rule.width room
+  cases reads with
+  | plain p =>
+    obtain ⟨u, is, way⟩ := field_step D I d p same x.meaning x.address _ known finds place holds old big room
+    exact ⟨u, is, way.imp_left (⟨·, rfl⟩)⟩
+  | absent p zero =>
+    rw [zero] at finds place
+    obtain ⟨u, is, way⟩ := absent_step D I d p same x.meaning x.address _ known finds place holds old big room
+    exact ⟨u, is, way.imp_left (⟨·, rfl⟩)⟩
+  | @merged _ w p value none_ flag =>
+    simp only [Known.field] at holds
+    rw [value, none_] at finds place
+    rw [none_] at holds ⊢
+    obtain ⟨u, put, is⟩ := merged_written I p.toRecord x.meaning x.address _ known finds place holds old big room
+    exact ⟨u, is, .inr ⟨slow_special p.toRecord same flag, row_kept D I d p.unedited (general_merged D I d p (by omega) put)⟩⟩
+
 theorem known_step (D I d : Bool) (same : S.values.val.length = S.symbol_flags.val.length) {x : Known} {l l1 : L} {s : Slice Std.U8}
     (a : Agrees S s.val.length x) (reads : Reads M look S x l l1) (holds : x.rule.holds x.field.value = true) (big : Roomy s) :
     ∃ u : Slice Std.U8, u.val = s.val.setSlice! x.offset.val (stored x.rule x.meaning x.addend.val x.address
       (SystemLink.Machine.x86.read (bytes s.val) x.offset.val x.rule.width)) ∧ (row.Section.direct S s x.rela = ok (true, u) ∧ l1 = l ∨
-        row.Section.direct S s x.rela = ok (false, s) ∧ row.Section.row M D I look S l d s x.rela = ok (.Ok false, l1, d, u)) := by
-  have room := a.room
-  have old := number_small s.val x.offset.val x.rule.width room
-  cases reads with
-  | plain p =>
-    obtain ⟨u, is, way⟩ := field_step D I d p same x.meaning x.address _ a.rule (a.finds s) a.place holds old big room
-    exact ⟨u, is, way.imp_left (⟨·, rfl⟩)⟩
-  | absent p zero =>
-    have finds := a.finds s
-    have place := a.place
-    rw [zero] at finds place
-    obtain ⟨u, is, way⟩ := absent_step D I d p same x.meaning x.address _ a.rule finds place holds old big room
-    exact ⟨u, is, way.imp_left (⟨·, rfl⟩)⟩
-  | @merged _ w p value none_ flag =>
-    have finds := a.finds s
-    have place := a.place
-    simp only [Known.field] at holds
-    rw [value, none_] at finds place
-    rw [none_] at holds ⊢
-    obtain ⟨u, put, is⟩ := merged_written I p.toRecord x.meaning x.address _ a.rule finds place holds old big room
-    exact ⟨u, is, .inr ⟨slow_special p.toRecord same flag, row_kept D I d p.unedited (general_merged D I d p (by omega) put)⟩⟩
+        row.Section.direct S s x.rela = ok (false, s) ∧ row.Section.row M D I look S l d s x.rela = ok (.Ok false, l1, d, u)) :=
+  known_turn D I d same a.rule (a.finds s) a.place a.room reads holds big
 
 /-- The loop writes what the reference's loop over the same fields writes. -/
 theorem fields_written (D I : Bool) (same : S.values.val.length = S.symbol_flags.val.length) (relas : bald_reloc_records.Relocations)

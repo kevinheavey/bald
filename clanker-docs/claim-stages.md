@@ -627,11 +627,27 @@ relocations is right by itself, its other bytes are those of the input, and the 
   looked up are ones that the claim allows (`Meant`), the value fits, and nothing changes the field later. An example of two
   halves shows that all of this can hold together, for one `call`: `call_written` in [FieldsExample](../verification/aeneas/FieldsExample.lean) has the part about Bald,
   in a static program, and `call_meant` in ContentsExample the part about the file, with the same addresses and bytes.
-- [RelaxMeans](../verification/RelaxMeans.lean): a use of a word in the GOT becomes `lea`, a direct call or jump, or an operation with a number.
+- [RelaxMeans](../verification/RelaxMeans.lean): a use of a word in the GOT becomes `lea`, a direct call or jump, or an operation with a number. [GotChanged](../verification/GotChanged.lean)
+  has the same for code that the file has byte by byte. By `relaxed_field` in [GotRight](../verification/aeneas/GotRight.lean), Bald writes such code whenever it changes the instruction
+  around a GOTPCREL, GOTPCRELX, REX_GOTPCRELX or CODE_4_GOTPCRELX field, and changes nothing else in the section. Assumed: the bytes of the instruction before its field are still those of the input
+  (`Fresh`), the file has what Bald wrote (`Filed`), and what the symbol and the output are (`Fine`). [GotExample](../verification/aeneas/GotExample.lean) has a static program that meets all of this.
 - [ThreadMeans](../verification/ThreadMeans.lean): an access to a thread-local variable keeps its form, and the word in the GOT holds what it is for.
-- [ThreadRelax](../verification/ThreadRelax.lean): a program changes such an access into a cheaper one.
+- [ThreadRelax](../verification/ThreadRelax.lean): a program changes such an access into a cheaper one. By [ThreadWritten](../verification/aeneas/ThreadWritten.lean), Bald writes such code in GNU mode
+  whenever it changes an access, with a number for a variable of the program and through a word of the GOT for one of a library. Assumed is `Filed` as above, that the word of the GOT
+  has the distance, that the number leads to the variable (`owns`), and that the next relocation calls `__tls_get_addr` (`Calls`).
+  [ThreadLoadExample](../verification/aeneas/ThreadLoadExample.lean) has a static program with one variable. Not done are code for x32, and local dynamic in LLD mode, which subtracts from the thread pointer.
 
-They assume what the linker's own stage has to give: the new bytes, that the loader leaves them alone, and that the address is one for the symbol. Not covered are sizes of symbols,
+**For a whole section**, `All.right` in [SectionRight](../verification/aeneas/SectionRight.lean) puts these together: Bald's loop over its relocations leaves a section that `Case.holds` accepts, if each turn
+is right by itself (`Right`) and no two turns share a byte. A turn has the bytes of its instruction and field as its part, so what an earlier turn wrote right before the instruction does no harm.
+[SectionKinds](../verification/aeneas/SectionKinds.lean) has the turns that relax a use of the GOT, [SectionThreads](../verification/aeneas/SectionThreads.lean) those that change an access to a thread-local
+variable, and [SectionWords](../verification/aeneas/SectionWords.lean) those that write a field (`word_right`, and `thread_right` for accesses that Bald keeps). [SectionExample](../verification/aeneas/SectionExample.lean)
+runs the loop over a call, a load from the GOT and a load of a thread-local distance right behind each other. Still assumed: that the values in Bald's tables are the addresses of the symbols and slots, that the
+loader writes only to fields of these relocations, and that Bald works through the whole table in one part (`parts::split` can divide long ones). Not covered are sections with erased bytes or flipped branches, and
+references to discarded sections.
+
+They assume what the linker's own stage has to give: the new bytes, that the loader leaves them alone, and that the address is one for the symbol. `Fine` leaves out four things that Bald does and the claim doesn't accept, or not always. None of them is a
+wrong link as far as we know: a call with other padding (`-z call-nop`), an operation on 32 bits with an address of 2 GiB or more, and for a relocation of the old kind (GOTPCREL) a load
+of 32 bits, or bytes that could be the end of an AVX-512 store. Not covered are sizes of symbols,
 changed code for `_TLS_MODULE_BASE_`, local-dynamic code that subtracts, unwind records, merged constants and sections of zeros. [ContentsExample](../verification/aeneas/ContentsExample.lean)
 has a file that meets these assumptions, and all conditions of the stage (`all_conditions`).
 
