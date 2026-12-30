@@ -727,7 +727,7 @@ arbitrary = true
 parallel = true
 models = { "Slice.Insts.AllocBorrowToOwnedVec.to_owned" = "alloc.slice.Slice.to_vec corecloneCloneInst", "alloc.vec.VecU8.Insts.CoreIoWriteWrite.write_all" = "fun v s => do let w ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 v s; ok (.Ok (), w)", "alloc.borrow.Cow.to_mut" = "fun c => do let o ← (match c with | .Borrowed b => ToOwnedInst.to_owned b | .Owned o => ok o); ok (o, .Owned)", "alloc.vec.Vec.Insts.CoreBorrowBorrowSlice.borrow" = "fun v => ok v.deref", "alloc.borrow.CowASliceVec.Insts.CoreConvertFromVec.from" = "fun v => ok (.Owned v)", "alloc.vec.Vec.reserve" = "fun v _ => ok v", "core.result.Result.Insts.AnyhowContext.context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())" }
 cases = "WasmDataCases"
-modules = { Straight = [], PartialLoop = [], WasmRun = [], WasmSegmentName = ["name_ok", "name_kept"], WasmChunks = [], WasmSegmentWrite = ["emit_ok"], WasmSegmentMove = ["combined_ok", "emit_movable_ok"], LeFields = [], ParLaws = [], RunForward = [], WasmSegmentExample = ["emitted", "moved"] }
+modules = { Straight = [], PartialLoop = [], WasmRun = [], WasmSegmentName = ["name_ok", "name_kept"], WasmChunks = [], WasmSegmentWrite = ["emit_ok"], WasmSegmentMove = ["combined_ok", "emit_movable_ok"], ParLaws = [], RunForward = [], WasmSegmentExample = ["emitted", "moved"] }
 
 # Which inputs share a data segment, and the bytes at each address when the module starts. The patcher and the pools of strings are any types with these functions.
 [wasm-image-data]
