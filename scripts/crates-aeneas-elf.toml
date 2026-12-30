@@ -2613,7 +2613,7 @@ opaque = ["crate::starts_apart", "crate::script_note_contiguous"]
 models = { "bald_script_sections.Sections" = "Unit", script_note_contiguous = "fail", starts_apart = "fail" }
 cases = "NoteGroupCases"
 uses = ["layout-segments", "output-apply-types", "layout-builtin-step", "output-notes", "layout-default-addresses", "layout-bin-serial", "layout-bin-order", "layout-segment-numbers", "layout-section-overlap", "layout-assign-finish", "output-header-layout"]
-modules = { Straight = [], LoopRun = [], NoteGroups = ["grouped"], NoteStage = ["gathered", "inside"], LayoutNotes = ["near", "passed"], LayoutLeads = ["seated", "leads"], LayoutOrdinary = ["claimed"], LayoutExample = ["applies"], LayoutHanded = ["segments_on", "paged", "room", "told", "notes_on"], LayoutFinished = ["carried"], BinRooms = ["finished", "linked", "unsorted", "styled", "later", "stepped", "free"], LaidRows = ["stands"], LaidRowsExample = ["example_stands"], RoomsExample = ["example_step", "example_moved", "example_filled", "example_contents", "no_plt", "example_kinds"], LinkedNamesExample = ["example_linked"], HandedExample = ["example_segments", "example_paged", "example_table", "example_notes", "example_kept", "example_written"] }
+modules = { Straight = [], LoopRun = [], NoteGroups = ["grouped"], NoteStage = ["gathered", "inside"], LayoutNotes = ["near", "passed"], LayoutLeads = ["seated", "leads"], LayoutOrdinary = ["claimed"], LayoutExample = ["applies"], LayoutHanded = ["segments_on", "paged", "room", "told", "notes_on"], LayoutFinished = ["carried"], BinRooms = ["finished", "linked", "unsorted", "styled", "later", "stepped", "free"], LaidRows = ["stands"], LaidRowsExample = ["example_stands"], RoomsExample = ["example_step", "example_moved", "example_filled", "example_contents", "no_plt", "example_kinds"], EmptyTwins = ["example_laid", "example_once"], LinkedNamesExample = ["example_linked"], HandedExample = ["example_segments", "example_paged", "example_table", "example_notes", "example_kept", "example_written"] }
 
 # From the relocations that name something undefined to the error that ends the link. What a message says stays arbitrary, and so
 # does the order of the messages in LLD mode.
@@ -2839,3 +2839,35 @@ modules = { Straight = [], DriverHeaderPolicy = ["ordinary"] }
 "bald_layout_merge_types.OutputSectionId.index" = "fail"
 "SliceOutputSection.Insts.CoreOpsIndexIndexOutputSectionIdOutputSection.index" = "fail"
 "bald_layout_builtin_segments.orphan_placement" = "fail"
+
+# Entries without roots join the proofs of the entries that they use. They have no code of their own, so no mutations.
+
+# That an answer of the relink cache is what a fresh read of the file gives.
+[cache-answers]
+uses = ["input-parse", "relink/input-cache-store"]
+modules = { CacheAnswersLookup = ["source"], CacheAnswers = ["request_of_handed", "hit", "provenance", "answers", "fit"], CacheAnswersObject = ["object_step"], CacheLookupCases = [], CacheAnswersCases = ["indexed"] }
+
+# The link-order groups of indexed files, up to a schedule of the iterator.
+[gc-link-order]
+uses = ["gc-edges"]
+modules = { GcLinkOrder = ["singleton", "Scheduled.append", "kept", "orders", "total"], GcLinkOrderDriver = ["Inputs.sized", "Inputs.orders", "Inputs.link", "Run.driven", "Drives.drives", "Drives.sound"], GcLinkOrderWitness = ["reject", "marks", "two", "controls"] }
+
+# Direct definitions that the walk to the winner leaves out.
+[resolve-leaves]
+uses = ["output-apply-types", "resolve-walk"]
+modules = { BindLeavesParts = ["absent"], BindLeavesRows = ["membership", "Direct.rows"], BindLeaves = ["file_bits", "DirectHeaders.bits", "DirectHeaders.leaves", "walk_mask"], BindLeavesWalk = ["DirectHeaders.skips", "DirectHeaders.winner"], BindLeavesCases = ["nonempty", "empty_wrong"] }
+
+# That a command without patterns gives none.
+[args-empty-patterns]
+uses = ["args"]
+modules = { EmptyPatternsAsked = ["sound", "claim"], EmptyPatternsWitness = ["witnessed"] }
+
+# That the program headers fit in front of the first section.
+[header-fits]
+uses = ["output-header-layout", "layout-dyn", "layout-note-groups"]
+modules = { HeaderFits125Sections = ["identity"], HeaderFits125Finished = ["fits", "delivered", "special"], HeaderFits125Driver = ["pie", "driver", "fromDriver"], HeaderHandoverCases = [], DriverHeaderRowsBase = [], HeaderFits125Example = ["wrongSeat", "lostLoad", "wrongNote", "emptyTable", "absent", "accepted", "finished", "written", "reject"] }
+
+# The same over a history of edits, as long as the checksums tell the versions of a file apart.
+[cache-history]
+uses = ["cache-answers"]
+modules = { CacheAnswersHistory = ["immutable_sound", "epochs_sound", "source", "observed_of_request", "Trace.history", "provenance", "fit"], CacheAnswersHistoryObject = ["cache_holds", "object_step"], CacheAnswersHistoryCases = ["earlier_snapshot", "repeated", "invalidated", "silent"] }

@@ -139,6 +139,8 @@ structure Item where
   entsize : Std.U64
   align : Std.U64
   room : Std.U64
+  /-- The file and the section that the input comes from. The binners store the empty `.data` of two objects at the same place, and only this tells them apart. -/
+  source : Nat × Nat
   power : Power align
 
 def Item.stored (x : Item) : Stored := ⟨x.flags,x.kind,x.entsize,x.align,x.room⟩

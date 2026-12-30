@@ -16,9 +16,9 @@ set_option maxRecDepth 100000
 set_option maxHeartbeats 2000000
 
 def text (size : Std.U64) : Item :=
-  ⟨code.name,6#u64,6#u64,1#u32,1#u32,0#u64,1#u64,size,0,by decide,rfl⟩
-def data : Item := ⟨datum.name,3#u64,3#u64,1#u32,1#u32,0#u64,1#u64,1#u64,0,by decide,rfl⟩
-def bss : Item := ⟨tail.name,3#u64,3#u64,8#u32,8#u32,0#u64,1#u64,0#u64,0,by decide,rfl⟩
+  ⟨code.name,6#u64,6#u64,1#u32,1#u32,0#u64,1#u64,size,(0,0),0,by decide,rfl⟩
+def data : Item := ⟨datum.name,3#u64,3#u64,1#u32,1#u32,0#u64,1#u64,1#u64,(0,0),0,by decide,rfl⟩
+def bss : Item := ⟨tail.name,3#u64,3#u64,8#u32,8#u32,0#u64,1#u64,0#u64,(0,0),0,by decide,rfl⟩
 
 def left : List SerialRows.Step := [
   (1#usize,some (text 8#u64,0#u32,0#u64)),(3#usize,some (data,1#u32,0#u64)),(4#usize,some (bss,2#u32,0#u64))]

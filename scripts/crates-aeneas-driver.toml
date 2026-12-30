@@ -1,0 +1,135 @@
+# The driver's proofs that lean-proof-status.md names and that need no translation of their own, proved by
+# scripts/check-crates-aeneas.py --format driver. Each entry joins proofs of the ELF catalog, which checks
+# their mutations. See scripts/crates-aeneas-wasm.toml for the keys.
+
+[driver-bind-origins]
+uses = ["elf/input-parse", "elf/resolve-shard-state", "elf/resolve-shards"]
+modules = { ParModel = [], ParLaws = [], DriverProductionParseScan = [], DriverProductionParse = [], DriverProductionCarryRows = [], DriverProductionCarryLookup = [], DriverProductionCarry = [], DriverProductionMaterializeRoutes = [], IteratorStream = [], DriverProductionMaterializeZip = [], DriverProductionMaterialize = [], DriverProductionRootBald = [], DriverReadJoin = [], DriverReadJoinBatch = [], DriverProductionNames = [], DriverProductionNamesRows = [], DriverProductionNamesBind = [], DriverBindOriginsRead = [], DriverProductionDuplicateWalk = [], DriverProductionDuplicateSink = [], DriverProductionDuplicate = [], DriverBindOriginsWalk = [], DriverBindOriginsScatter = [], DriverBindOrigins = ["all_offers", "covers", "batch_twice", "Numbering.listed", "lookup", "one", "twice"] }
+
+[driver-command-root-gnu]
+uses = ["elf/args"]
+modules = { DriverProductionCommand = [], DriverProductionCommandOpen = [], DriverProductionRootBald = [], DriverCommandRoot = [], DriverCommandRootGNU = ["selection", "materialize", "gnu"] }
+
+[driver-committed-field-read]
+uses = ["elf/output-notes", "elf/output-apply-x86-64-section"]
+modules = { ParModel = [], SharedWrites = [], DriverSharedDispatch = [], DriverProductionPublish = [], DriverProductionPublishField = [], DriverFieldTransferSection = [], DriverFieldTransferControls = [], DriverProductionPublishLive = [], DriverProductionPublishStatic = [], DriverCommittedFieldRead = ["rowStores", "readback"] }
+
+[driver-diag-closed]
+uses = ["elf/resolve-shard-state", "elf/resolve-bind-undefined", "elf/undefined-diagnose"]
+modules = { ParModel = [], ParLaws = [], DriverDiagLive = [], DriverDiagLiveUse = [], DriverPositiveDiagCandidates = [], DriverPositiveDiag = [], DriverProductionRefusalRun = [], DriverProductionRefusal = [], DriverProductionRefusalRoot = [], DriverProductionEligibilityTables = [], DriverDiagClosedGate = [], DriverResolvedHomeSlots = [], DriverResolvedHomeWalk = [], DriverResolvedHomeSettle = [], DriverResolvedHomeSources = [], DriverResolvedHome = [], DriverResolvedStrongWalk = [], DriverResolvedStrongVisits = [], DriverResolvedStrongFinish = [], DriverResolvedStrongOwner = [], DriverResolvedStrongHomes = [], DriverResolvedStrong = [], DriverProductionEligibilityDomain = [], DriverDiagClosedWalk = [], DriverDiagClosed = ["transport", "diagnose", "driver"] }
+
+[driver-field-transfer-controls]
+uses = ["elf/output-apply-x86-64-section"]
+modules = { DriverFieldTransferSection = [], DriverFieldTransferControls = ["input", "live", "short", "bounds", "wrongTarget", "stale"] }
+
+[driver-pc-hosts]
+uses = ["elf/elf-stack-policy", "elf/layout-assign-addresses", "elf/layout-note-groups"]
+modules = { DriverPcHostsLookup = [], DriverPcHostsStore = [], DriverPcHostsPlace = [], DriverPcWritableInputs = [], DriverPcWritableStep = [], DriverPcWritableLoop = [], DriverRoutePages = [], DriverPcWritableGroups = [], DriverPcWritableLayout = [], DriverRoutePagesLayout = [], DriverPcWritableFile = [], DriverPcWritablePrune = [], ParModel = [], ParLaws = [], DriverAddressPassSections = [], DriverAddressPassSettings = [], DriverAddressPass = [], DriverAddressPassRoute = [], DriverRoutePagesAssign = [], DriverPcWritableAssign = [], DriverPcWritableRoute = [], DriverPcWritableOrder = [], DriverPcWritablePair = [], DriverPcHostsNames = [], DriverPcHostsFiles = [], DriverPcHostsSerial = [], DriverPcHostsVector = [], DriverPcHostsGeometry = [], DriverPcHostsSizes = [], DriverPcHostsDrop = [], DriverRoutePagesHeaders = [], DriverPcWritableHeaders = [], DriverPcHosts = ["Run.bytes", "finish", "Run.pc_coverage", "pc_hosts"] }
+
+[driver-pc-writable-pair]
+uses = ["elf/elf-stack-policy", "elf/layout-assign-addresses", "elf/layout-note-groups"]
+modules = { DriverPcWritableInputs = [], DriverPcWritableStep = [], DriverPcWritableLoop = [], DriverRoutePages = [], DriverPcWritableGroups = [], DriverPcWritableLayout = [], DriverRoutePagesLayout = [], DriverPcWritableFile = [], DriverPcWritablePrune = [], ParModel = [], ParLaws = [], DriverAddressPassSections = [], DriverAddressPassSettings = [], DriverAddressPass = [], DriverAddressPassRoute = [], DriverRoutePagesAssign = [], DriverPcWritableAssign = [], DriverPcWritableRoute = [], DriverPcWritableOrder = [], DriverPcWritablePair = ["pc_coverage", "concrete", "exampleHosts", "writable", "inputs", "site_ok", "batch", "pc_pair"] }
+
+[driver-placed-commit-command]
+uses = ["elf/args"]
+modules = { DriverPlacedCommitCommand = ["command"] }
+
+[driver-production-apart]
+uses = ["elf/output-notes", "elf/layout-default-addresses", "elf/layout-section-overlap"]
+modules = { ParModel = [], ParLaws = [], DriverProductionApartLayout = [], DriverProductionApartDirectory = [], DriverProductionApartRooms = [], DriverProductionApart = ["Writes.aligned", "reachedOwnership", "Run.part", "partStores", "Source.owns", "Writes.facts", "Writes.ownership", "apart"] }
+
+[driver-production-command-claim]
+uses = ["elf/args"]
+modules = { DriverProductionCommand = [], DriverProductionCommandClaim = ["agrees", "claim"] }
+
+[driver-production-command-finish]
+uses = ["elf/args"]
+modules = { DriverProductionCommand = [], DriverProductionCommandFinish = ["finish", "handedPolicy"] }
+
+[driver-production-command-open]
+uses = ["elf/args"]
+modules = { DriverProductionCommand = [], DriverProductionCommandOpen = ["binary", "straight", "ordered", "openAll", "arguments", "openInputs"] }
+
+[driver-production-extent]
+uses = ["elf/output-notes"]
+modules = { AlignUp = [], DriverProductionExtentPlan = [], DriverProductionExtentMap = [], DriverProductionExtent = ["measured", "bounds", "openBound", "written"] }
+
+[driver-production-headers-open]
+uses = ["elf/output-notes"]
+modules = { DriverProductionHeaders = [], DriverProductionHeadersOpen = ["Execution.read", "execute", "opened", "staticWrite"] }
+
+[driver-production-refusal-root]
+uses = ["elf/output-apply-types", "elf/undefined-diagnose"]
+modules = { ParModel = [], ParLaws = [], DriverDiagLive = [], DriverDiagLiveUse = [], DriverPositiveDiagCandidates = [], DriverPositiveDiag = [], DriverProductionRefusalRun = [], DriverProductionRefusal = [], DriverProductionRefusalRoot = ["atSite", "rootRefusal", "rootPasses"] }
+
+[driver-production-root-bald]
+uses = ["elf/output-apply-types"]
+modules = { DriverProductionRootBald = ["atObject", "sameProgram", "stampSymbol", "stampReads", "stampIndexed", "reading", "reached"] }
+
+[driver-scan-programs]
+uses = ["elf/input-parse", "elf/resolve-bind-undefined", "elf/layout-ifunc-aliases", "elf/reloc", "elf/reloc-scan-loop", "elf/reloc-scan-x86-64"]
+modules = { DriverScanDirectStep = [], DriverScanSeeds = [], DriverScanSeedsSections = [], DriverProductionSlotsProjection = [], DriverProductionSlotsMerge = [], DriverProductionSlots = [], DriverProductionFlags = [], DriverProductionFlagsScan = [], ParModel = [], ParLaws = [], DriverProductionFeaturesRaw = [], DriverProductionFeaturesBits = [], DriverProductionFeaturesWalk = [], DriverProductionFeaturesTables = [], DriverProductionFeatures = [], DriverScanProgramsJobs = [], DriverScanProgramsBinding = [], DriverProductionParseScan = [], DriverProductionParse = [], DriverProductionCarryRows = [], DriverProductionCarryLookup = [], DriverProductionCarry = [], DriverProductionMaterializeRoutes = [], DriverProductionMaterializeZip = [], DriverProductionMaterialize = [], DriverProductionRootBald = [], DriverReadJoin = [], DriverReadJoinBatch = [], DriverScanProgramsParsed = [], DriverReadJoinGNU = [], DriverScanProgramsGNU = [], DriverScanProgramsContext = [], DriverScanProgramsSchedule = [], DriverScanProgramsResult = [], DriverScanPrograms = ["Returned.columns", "prepare", "fromDriver"] }
+
+[driver-scan-programs-result]
+uses = ["elf/input-parse", "elf/resolve-walk", "elf/layout-ifunc-aliases", "elf/reloc", "elf/reloc-scan-loop", "elf/reloc-scan-x86-64"]
+modules = { DriverScanDirectStep = [], DriverScanSeeds = [], DriverScanSeedsSections = [], DriverProductionSlotsProjection = [], DriverProductionSlotsMerge = [], DriverProductionSlots = [], DriverProductionFlags = [], DriverProductionFlagsScan = [], ParModel = [], ParLaws = [], DriverProductionFeaturesRaw = [], DriverProductionFeaturesBits = [], DriverProductionFeaturesWalk = [], DriverProductionFeaturesTables = [], DriverProductionFeatures = [], DriverScanProgramsJobs = [], DriverScanProgramsContext = [], DriverProductionParseScan = [], DriverProductionParse = [], DriverProductionCarryRows = [], DriverProductionCarryLookup = [], DriverProductionCarry = [], DriverProductionMaterializeRoutes = [], IteratorStream = [], DriverProductionMaterializeZip = [], DriverProductionMaterialize = [], DriverProductionRootBald = [], DriverReadJoin = [], DriverReadJoinBatch = [], DriverScanProgramsParsed = [], DriverScanProgramsSchedule = [], DriverScanProgramsResult = ["Prepared.contextAt", "Prepared.production"] }
+
+[driver-scan-uses]
+uses = ["elf/resolve-bind-undefined", "elf/reloc", "elf/reloc-scan-x86-64"]
+modules = { DriverProductionFlags = [], DriverScanUsesFlags = [], DriverScanDirectStep = [], DriverScanSeeds = [], DriverProductionFlagsScan = [], DriverScanDirectRows = [], DriverScanDirect = [], DriverScanUsesTable = [], DriverResolvedHomeSlots = [], DriverResolvedHomeWalk = [], DriverResolvedHomeSettle = [], DriverResolvedHomeSources = [], DriverResolvedHome = [], DriverResolvedStrongWalk = [], DriverResolvedStrongVisits = [], DriverResolvedStrongFinish = [], DriverResolvedStrongOwner = [], DriverResolvedStrongHomes = [], DriverResolvedStrong = [], DriverScanUsesRows = [], DriverScanUsesReference = [], DriverScanUses = ["fromWalk", "forScan", "pc32"] }
+
+[driver-pc-retention]
+uses = ["driver-pc-hosts"]
+modules = { DriverPcRetentionFlags = [], DriverPcRetentionMir = [], DriverPcRetentionHost = [], DriverPcRetentionFed = [], DriverPcRetentionPolicy = [], DriverPcRetentionLayout = [], DriverPcRetention = ["trace", "pc"] }
+
+[driver-pc-dispatch-controls]
+uses = ["driver-pc-hosts"]
+modules = { DriverPcDispatchRows = [], DriverPcDispatchMir = [], DriverPcDispatchBorrow = [], DriverPcDispatchInputs = [], DriverPcDispatch = [], DriverPcDispatchClassifier = [], DriverPcDispatchControls = ["shortMask", "noOther", "wrongPlace", "fileOrder", "live"] }
+
+[driver-pc-dispatched]
+uses = ["driver-pc-dispatch-controls"]
+modules = { DriverPcHandoffHosts = [], DriverPcDispatchedRows = [], DriverPcDispatched = ["coverage", "dispatched", "AtMerge.combine", "onObjects", "inhabited", "AtMerge.reverse"] }
+
+[driver-pc-metadata-join-pair]
+uses = ["driver-pc-hosts"]
+modules = { DriverPcMetadataFiles = [], DriverPcMetadataStorage = [], DriverPcMetadataMir = [], DriverPcMetadata = [], DriverPcMetadataJoinRows = [], DriverPcCombinePairInput = [], DriverPcCombinePair = [], DriverPcMetadataJoin = [], DriverPcMetadataJoinPair = ["sources", "pc_join", "flagAndHost"] }
+
+[driver-pc-to-placed-order]
+uses = ["driver-pc-retention"]
+modules = { DriverPcWritable = [], DriverPcDefaultsExtracted = [], DriverPcRelroCommand = [], DriverPcRelroRoute = [], DriverPcDefaults = [], DriverPcRelroRange = [], DriverPcRelro = [], DriverPcPlaced = [], DriverPcPlacedHosts = [], DriverPcToPlacedOrder = ["indices", "rankedInput", "filtered"] }
+
+[driver-pc-to-placed-settings]
+uses = ["driver-pc-to-placed-order"]
+modules = { DriverPcToPlacedSettings = ["settings", "imageChecks"] }
+
+[driver-pc-items-classes]
+uses = ["elf/input-parse", "driver-pc-hosts"]
+modules = { DriverPcItemsRange = [], DriverPcItemsClasses = ["every_column", "named_first", "named_second", "pair_column", "class_witness", "retained_named", "object_named", "stale_bss"] }
+
+[driver-pc-combined-handoff]
+uses = ["driver-pc-metadata-join-pair"]
+modules = { DriverPcHandoffHosts = [], DriverPcCombinedHandoff = ["atCut", "returned", "resume", "dispatched", "serial_iff", "witness", "rejectSwap", "rejectMerge"] }
+
+[driver-pc-hosts-controls]
+uses = ["driver-pc-hosts"]
+modules = { DriverPcHostsControls = ["rejectsLegacy", "rejectsEarlyDrop", "rejectsMissingByte"] }
+
+[driver-header-rows-controls]
+uses = ["driver-pc-hosts"]
+modules = { DriverHeaderRowsEmitted = [], DriverHeaderRowsPass = [], DriverHeaderRowsReady = [], DriverHeaderRows = [], DriverHeaderRowsBase = [], DriverHeaderRowsControls = ["Emitted.reversed", "Emitted.resized", "actual"] }
+
+[driver-no-interpreter-controls]
+uses = ["elf/gc-start-stop", "elf/layout-script-phdr-members", "driver-pc-hosts"]
+modules = { DriverNoInterpreterNames = [], DriverNoInterpreterLookup = [], DriverNoInterpreter = [], DriverNoInterpreterPair = [], DriverNoInterpreterControls = ["preserved", "pair", "original", "fallback", "controls"] }
+
+[driver-frame-storage-route]
+uses = ["elf/input-parse", "elf/layout-bin-serial", "elf/eh-frame"]
+modules = { DriverFrameChoiceLoop = [], DriverFrameChoiceMir = [], DriverFrameStorageLoop = [], DriverFrameStorageEdits = [], DriverFrameChoiceSources = [], DriverFrameChoice = [], DriverFrameStorage = [], DriverFrameStorageCalls = [], DriverProductionFramesClass = [], ParModel = [], ParLaws = [], DriverProductionFramesCollect = [], DriverProductionFrames = [], DriverFrameStorageRoute = ["route", "binned"] }
+
+[driver-production-frames-packed]
+uses = ["elf/input-parse", "elf/layout-bin-serial", "elf/eh-frame"]
+modules = { DriverProductionFramesClass = [], ParModel = [], ParLaws = [], DriverProductionFramesCollect = [], DriverProductionFrames = [], DriverProductionFramesPacked = ["binned", "place"] }
+
+[driver-scan-targets-serial]
+uses = ["elf/input-parse", "elf/layout-bin-serial", "elf/layout-ifunc-aliases", "elf/reloc-scan-loop", "elf/reloc-scan-x86-64"]
+modules = { DriverScanTargetsRows = [], DriverScanDirectStep = [], DriverScanSeeds = [], DriverScanSeedsSections = [], DriverProductionSlotsProjection = [], DriverProductionSlotsMerge = [], DriverProductionSlots = [], DriverScanTargets = [], DriverScanTargetsPlaced = [], DriverScanTargetsSerial = ["copied", "sections"] }

@@ -41,7 +41,7 @@ open BinDelivers hiding Part
 def letters (n : String) (small : n.toList.length ≤ 16 := by decide) : Slice Std.U8 := .from (OutputLookup.word n) (by simp [OutputLookup.word]; scalar_tac)
 
 /-- An input that is aligned to one byte. -/
-def item (n : Slice Std.U8) (flags : Std.U64) (kind : Std.U32) (room : Std.U64) : Item := ⟨n,flags,flags,kind,kind,0#u64,1#u64,room,0,by decide,rfl⟩
+def item (n : Slice Std.U8) (flags : Std.U64) (kind : Std.U32) (room : Std.U64) (source : Nat × Nat := (0,0)) : Item := ⟨n,flags,flags,kind,kind,0#u64,1#u64,room,source,0,by decide,rfl⟩
 
 def text : Slice Std.U8 := letters ".text"
 def data : Slice Std.U8 := letters ".data"
@@ -49,8 +49,8 @@ def zeros : Slice Std.U8 := letters ".bss"
 
 /-- The inputs with their output sections and offsets. The last one is the empty `.bss`. -/
 def all : List Place := [
-  (item text 6#u64 1#u32 1#u64,0,0),(item data 3#u64 1#u32 1#u64,1,0),(item zeros 3#u64 8#u32 1#u64,2,0),
-  (item text 6#u64 1#u32 1#u64,0,1),(item data 3#u64 1#u32 1#u64,1,1),(item zeros 3#u64 8#u32 0#u64,2,1)]
+  (item text 6#u64 1#u32 1#u64 (0,1),0,0),(item data 3#u64 1#u32 1#u64 (0,2),1,0),(item zeros 3#u64 8#u32 1#u64 (0,3),2,0),
+  (item text 6#u64 1#u32 1#u64 (1,1),0,1),(item data 3#u64 1#u32 1#u64 (1,2),1,1),(item zeros 3#u64 8#u32 0#u64 (1,3),2,1)]
 
 def output (n : Slice Std.U8) (flags : Std.U64) (kind : Std.U32) (align size : Std.U64) : bald_output_apply_types.bald_layout_merge_types.OutputSection :=
   ⟨n,flags,kind,none,align,size,0#u64,0#u64,0#u64,0#u64,0#u16,0#u16,0#u8,false,0#u8,0#u8⟩
@@ -210,10 +210,10 @@ theorem spells : (∀ n ∈ [text,data,zeros],Named.outputName (OutputNames.byte
 
 theorem noted : ∀ p ∈ decoded.2.1, p.note = false := each_part noteless
 
-theorem means_of {n : Slice Std.U8} {flags : Std.U64} {kind : Std.U32} {room : Std.U64} {p : Part} {s : Shape} (has : Has p s) (note : p.note = false)
+theorem means_of {n : Slice Std.U8} {flags : Std.U64} {kind : Std.U32} {room : Std.U64} {source : Nat × Nat} {p : Part} {s : Shape} (has : Has p s) (note : p.note = false)
     (titled : OrphanNames.Titled n s.title) (same : flags.val = s.flags) (load : s.flags &&& 2 = 2 ∧ s.flags &&& 0x1000000 = 0)
     (kind_ : kind.val ≠ 7 ∧ (kind.val = 8 ↔ s.zero = true)) (align : s.align = 1) (size : room.val = s.size) :
-    BinRows.Means (item n flags kind room) p := by
+    BinRows.Means (item n flags kind room source) p := by
   obtain ⟨_,name_,flags_,size_,align_,zero,_⟩ := has
   exact ⟨name_ ▸ titled,rfl,same.trans flags_.symm,by rw [flags_]; exact load,by rw [zero]; exact kind_.2,by rw [note]; simp [item,kind_.1],
     by rw [align_,align]; rfl,by rw [size_]; exact size⟩

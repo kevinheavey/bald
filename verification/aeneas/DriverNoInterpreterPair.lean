@@ -15,7 +15,7 @@ private def letters (s : String) (short : s.toList.length ≤ 5 := by decide) : 
   .from (OutputLookup.word s) (by simp [OutputLookup.word]; scalar_tac)
 
 private def item (n : Slice Std.U8) (f : Std.U64) (k : Std.U32) (size : Std.U64) : Item :=
-  ⟨n,f,f,k,k,0#u64,1#u64,size,0,by decide,rfl⟩
+  ⟨n,f,f,k,k,0#u64,1#u64,size,(0,0),0,by decide,rfl⟩
 
 def rows : List Item :=
   [item (letters ".text") 6#u64 1#u32 8#u64, item (letters ".data") 3#u64 1#u32 1#u64,

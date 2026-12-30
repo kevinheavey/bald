@@ -3832,7 +3832,7 @@ The list goes to the streams in the table under "ELF first". That night `lean-pr
 
 No job compiled 103 modules that aren't the driver's. All but one of those tried on 2026-12-30 still held, and that one was left over from a proof that is gone.
 Most are in a catalog now, in entries that only join the proofs of others. [unchecked.txt](../verification/aeneas/unchecked.txt) lists the rest, among them
-the last steps of the incremental links, which need the translations of `check-aeneas.sh --reference` as well as those of the `relink` catalog. It also has 1,088 modules of
+the last steps of the incremental links, which need the translations of `check-aeneas.sh --reference` as well as those of the `relink` catalog. It also has 1,439 modules of
 the driver (`Driver*`). [check-proof-modules.py](../scripts/check-proof-modules.py) keeps new modules off it.
 
 An example now has to prove that its functions return, or run them in a `#guard`. A witness for the PLT had only assumed it, for a function that always failed.

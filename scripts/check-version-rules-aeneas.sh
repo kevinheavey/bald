@@ -1,18 +1,24 @@
 #!/usr/bin/env bash
 # Check the production decisions independently of the lookup tables.
-# Build VersionSelection and its imports on LEAN_PATH first.
+# With LEAN_PATH, VersionSelection and its imports are there already.
 # Usage: scripts/check-version-rules-aeneas.sh /path/to/pinned/aeneas
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "${1:?supply the Aeneas checkout}" && pwd)
 "$root/scripts/check-aeneas-build.sh" "$fork"
 "$root/scripts/check-lean-version.sh" "$fork/backends/lean/lean-toolchain"
-ref=$(cd "${LEAN_PATH:?set LEAN_PATH to the reference build directory}" && pwd)
 libs=$(cd "$fork/backends/lean" && unset LEAN_PATH && lake env printenv LEAN_PATH)
 export RUSTUP_TOOLCHAIN=nightly-2026-11-25 CHARON_TOOLCHAIN_IS_IN_PATH=1
 export LD_LIBRARY_PATH="$(rustc --print sysroot)/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+if [[ -n ${LEAN_PATH-} ]]; then
+    ref=$(cd "$LEAN_PATH" && pwd)
+else
+    ref=$tmp/reference
+    mkdir "$ref"
+    (cd "$root/verification" && LEAN_PATH=$ref python3 "$root/scripts/compile-lean.py" --deps VersionSelection)
+fi
 src="$root/crates/bald-version-script/src/decision.rs"
 for flag in yes no; do
     echo "Version decisions, overflow checks and debug assertions: $flag"

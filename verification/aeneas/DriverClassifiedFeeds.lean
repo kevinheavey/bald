@@ -19,7 +19,7 @@ def unpack (p : DriverPcItems.Payload) : Mir.Exit :=
       (by rw [List.length_map]; exact small.trans (by scalar_tac))
     let kind : Std.U32 := ⟨BitVec.ofNat 32 p.kind⟩
     let x : StoreInput.Item :=
-      ⟨called,word p.flags,word p.flags,kind,kind,word p.stride,1#u64,word p.geometry.1,0,by decide,rfl⟩
+      ⟨called,word p.flags,word p.flags,kind,kind,word p.stride,1#u64,word p.geometry.1,(0,0),0,by decide,rfl⟩
     if p.inName == p.name && OutputNames.bytes called == p.name &&
         !p.priority && p.textGroup == 0 && x.flags.val == p.flags &&
         x.kind.val == p.kind && x.entsize.val == p.stride &&

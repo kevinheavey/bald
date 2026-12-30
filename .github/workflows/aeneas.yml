@@ -213,6 +213,8 @@ jobs:
           - {formats: args relink elf, shard: 16/18}
           - {formats: args relink elf, shard: 17/18}
           - {formats: args relink elf, shard: 18/18}
+          - {formats: driver, shard: 1/2}
+          - {formats: driver, shard: 2/2}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     container:
@@ -252,6 +254,76 @@ jobs:
           export BALD_LEAN_MODULES="$RUNNER_TEMP/lean-modules"
           scripts/check-crates-aeneas.py "${args[@]}" "$RUNNER_TEMP/aeneas"
 
+  # All modules of the Lean linkers that need nothing translated.
+  reference-modules:
+    needs: start
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    container:
+      image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
+      options: --init -v /tmp:/tmp --ulimit core=0
+    defaults:
+      run:
+        shell: bash
+    env:
+      CHARON_TOOLCHAIN_IS_IN_PATH: '1'
+      OPAMJOBS: 3
+      LEAN_NUM_THREADS: 3
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/pinned-ubuntu
+        with:
+          rust-toolchain: 'false'
+          disable-host-core-handler: 'false'
+          packages: opam elan libgmp-dev m4 rsync zstd
+      - uses: ./.github/actions/aeneas
+      - name: Compile the modules that need no translation
+        run: BALD_LEAN_MODULES="$RUNNER_TEMP/lean-modules" scripts/check-reference-modules.py
+
+  # Proofs of the ELF driver that need programs which no catalog has.
+  driver:
+    needs: start
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    container:
+      image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
+      options: --init -v /tmp:/tmp --ulimit core=0
+    defaults:
+      run:
+        shell: bash
+    env:
+      CHARON_TOOLCHAIN_IS_IN_PATH: '1'
+      OPAMJOBS: 3
+      LEAN_NUM_THREADS: 3
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/pinned-ubuntu
+        with:
+          rust-toolchain: 'false'
+          disable-host-core-handler: 'false'
+          packages: opam elan libgmp-dev m4 rsync zstd
+      - uses: ./.github/actions/aeneas
+      - name: Verify what the driver does after its options are read
+        run: scripts/check-driver-post-edit.sh "$RUNNER_TEMP/aeneas"
+      - name: Verify the front of the options parser
+        if: '!cancelled()'
+        run: |
+          scripts/check-crates-aeneas.py --format args --clean-only --keep "$RUNNER_TEMP/front" "$RUNNER_TEMP/aeneas" args-parser
+          scripts/check-crates-aeneas.py --format elf --clean-only --keep "$RUNNER_TEMP/read" "$RUNNER_TEMP/aeneas" args
+          python3 scripts/check-driver-parse-front.py "$RUNNER_TEMP/aeneas" "$RUNNER_TEMP/front" "$RUNNER_TEMP/read"
+      - name: Verify that required names stay quiet
+        if: '!cancelled()'
+        run: scripts/check-quiet-required.sh "$RUNNER_TEMP/aeneas" "$RUNNER_TEMP/quiet"
+      - name: Verify the reports after link-time optimization
+        if: '!cancelled()'
+        run: |
+          scripts/check-crates-aeneas.py --format elf --clean-only --keep "$RUNNER_TEMP/lto" "$RUNNER_TEMP/aeneas" elf-lto-diagnostics
+          scripts/check-quiet-lto.sh "$RUNNER_TEMP/aeneas" "$RUNNER_TEMP/quiet/diag" "$RUNNER_TEMP/lto"
+
   wasm-inputs:
     needs: start
     runs-on: ubuntu-24.04
@@ -280,6 +352,8 @@ jobs:
         run: scripts/check-wasm-width-aeneas.sh "$RUNNER_TEMP/aeneas"
       - name: Verify WebAssembly memory limits and diagnostic order in both overflow modes
         run: scripts/check-wasm-limits-aeneas.sh "$RUNNER_TEMP/aeneas"
+      - name: Verify which version a script gives a symbol, in both overflow modes
+        run: scripts/check-version-rules-aeneas.sh "$RUNNER_TEMP/aeneas"
 
   wasm-output:
     needs: start

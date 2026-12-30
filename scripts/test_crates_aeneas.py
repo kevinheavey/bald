@@ -309,8 +309,9 @@ class Examples(unittest.TestCase):
                 return [line.split()[0] + (" new" if "has no example" in line else " old") for line in found], printed.getvalue()
             self.assertEqual(wrong("pe", "bare"), ([], "Example entry: M:example for M:shown\n"))
             self.assertEqual(wrong("pe", "shown")[0], ["M:bare new", "M:shown old"])
-            # No line names this format.
-            self.assertEqual(wrong("elf", "bare"), ([], ""))
+            # A catalog without a line is checked, too, unless the list leaves it out.
+            self.assertEqual(wrong("elf")[0], ["M:bare new"])
+            self.assertEqual(wrong("driver"), ([], ""))
 
     def test_stray(self):
         """A line has to name an entry of its catalog, and an entry with the example has to use that one."""
@@ -379,6 +380,9 @@ class Modules(unittest.TestCase):
         sources |= {"Named": "import Below\n", "Alone": "import Named\n"}
         self.assertEqual(script.unchecked(sources, ['compile "$src/Named.lean" "$v"/{One,Two}Check.lean', 'cp "$src"/Repair*.lean .', "refines Gen Row theorem"],
                                           [{"entry": {"modules": {"Listed": []}, "cases": "Cases"}, "models": {}}]), ["Alone"])
+        # Nobody runs `idle.sh`, and `run.sh` runs through another script.
+        texts = {Path("s/first.py"): "import second", Path("s/second.py"): 'call("run.sh")', Path("s/run.sh"): "Named", Path("s/idle.sh"): "Listed"}
+        self.assertEqual(sorted(script.reached(["scripts/first.py"], texts)), ["Named", 'call("run.sh")', "import second", "scripts/first.py"])
 
 
 if __name__ == "__main__":

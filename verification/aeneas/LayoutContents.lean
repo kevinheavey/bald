@@ -19,8 +19,7 @@ theorem up_same {a : Nat} (pos : 0 < a) (n : Nat) : RunPacking.up a n = SystemLi
   congr 2
   omega
 
-/-- An input where the binners stored it, with what the claim says of it. The claim has its final offset, which a sort can change. Two objects can both have an empty
-`.data`, which the binners store at the same place, so the piece is not a function of the place. -/
+/-- An input where the binners stored it, with what the claim says of it. The claim has its final offset, which a sort can change. -/
 abbrev Row := Place × Piece
 
 /-- The claim says this of the stored input. `at_` numbers the rooms. -/

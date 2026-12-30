@@ -32,7 +32,7 @@ theorem driver {metadata : bald_layout_types.DynamicMetadata} {a : OutSecs} {res
       (∀ i, info.layout.interp_phdr = some i → (out.2.1.secs.val[i.val]?).any (·.flags.val.testBit 1)) →
       selects (rows x) .dynamic (requests x).dynamic ∧ selects (rows x) .interpreter (requests x).interpreter := by
   intro out run info n success x move carried dyn interp alloc
-  obtain ⟨named,s,at_,called,bit⟩ := DynDriver.named usual out run info n success
+  obtain ⟨-,named,s,at_,called,bit⟩ := DynDriver.named usual out run info n success
   simp only [requests,interp]
   constructor
   · -- The stored index is carried even if the writer drops an empty table.
