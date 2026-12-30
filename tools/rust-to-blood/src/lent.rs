@@ -460,6 +460,12 @@ impl<'tcx> Cx<'_, 'tcx> {
             ExprKind::Call { args, .. } if self.lookup_call(e).is_some_and(|(name, _)| name == "Option::filter") => {
                 self.seek_filter(args, sought, span)
             }
+            ExprKind::Call { args, .. }
+                if self.lookup_call(e).is_some_and(|(name, _)| name == "Option::map")
+                    && self.is_mut_lookup(args[0]) =>
+            {
+                self.seek_map(args, sought, span)
+            }
             ExprKind::Call { args, .. } if self.is_search(e) => match self.lookup_call(e).unwrap().0.as_str() {
                 "Iterator::find" => self.seek_first(args, sought, span),
                 _ => self.seek_then(args, sought, span),
@@ -751,7 +757,12 @@ impl<'tcx> Cx<'_, 'tcx> {
         if inputs.iter().any(|&t| self.tr.carries(t)) {
             return no(span, "a closure that takes a struct with a `&mut` field");
         }
-        self.closure_text(clo, span)
+        // It captures nothing, so this can't be a variable of the function.
+        let outside = self.tables.insert("no bytes".into(), "b\"\"".into());
+        let text = self.closure_text(clo, span);
+        self.tables.remove("no bytes");
+        self.tables.extend(outside.map(|name| ("no bytes".to_owned(), name)));
+        text
     }
 
     /// The function that a variable stands for, as a value.
@@ -823,7 +834,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         let there = if self.is_path(&cond) { cond } else { self.temp("there", "bool", &cond) };
         let item = generic_first(self.et(scrutinee).peel_refs());
         let place = match crate::exprs::split_slice(&place) {
-            None => place,
+            None => self.settled_place(&place)?,
             Some((base, low, high)) => {
                 let low = if low.is_empty() { "0".to_owned() } else { low };
                 let high = if high.is_empty() { format!("{base}.len()") } else { high };
@@ -864,6 +875,11 @@ impl<'tcx> Cx<'_, 'tcx> {
                         PatKind::Leaf { .. } if crate::fallible::ends(place).is_some() => {
                             self.bind(&sub.pattern, place, item)?;
                         }
+                        // Its parts are places, and nothing is read before the condition holds.
+                        PatKind::Leaf { .. } | PatKind::Deref { .. }
+                            if crate::pats::irrefutable(&sub.pattern)
+                                && self.is_path(place)
+                                && self.buffer(|cx| cx.bind(&sub.pattern, place, item))?.0.is_empty() => {}
                         _ => return no(pat.span.source_callsite(), "a pattern inside a `&mut` that was looked up"),
                     }
                 }

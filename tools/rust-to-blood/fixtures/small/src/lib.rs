@@ -357,7 +357,7 @@ fn orders() {
     assert_eq!(parts.0.rem_euclid(10), parts.0 % 10);
 }
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 const PAGE: usize = 4;
 struct Image<'a> {
     base: &'a [u8],
@@ -510,4 +510,54 @@ pub fn two(lists: [Vec<u8>; 2]) -> Vec<u8> {
 #[test]
 fn both_lists() {
     assert_eq!(two([vec![1], vec![2]]), [1, 2]);
+}
+
+fn pad<const N: usize>(dst: &mut [u8], pattern: [u8; N]) {
+    let (chunks, tail) = dst.as_chunks_mut::<N>();
+    chunks.fill(pattern);
+    tail.copy_from_slice(&pattern[..tail.len()]);
+}
+fn zeroed(dst: &mut [u8], from: usize, word: [u8; 4]) -> bool {
+    let (words, rest) = dst[from..].as_chunks_mut::<4>();
+    rest.fill(0);
+    for to in words {
+        *to = word;
+    }
+    rest.is_empty()
+}
+fn number_words(dst: &mut [u8]) {
+    let (words, rest) = dst.as_chunks_mut::<4>();
+    words.iter_mut().enumerate().for_each(|(i, word)| *word = (i as u32).to_be_bytes());
+    rest.iter_mut().zip([1, 0]).for_each(|(byte, nop)| *byte = nop);
+}
+#[test]
+fn halves_to_change() {
+    let mut bytes = vec![9; 8];
+    pad(&mut bytes, [1, 2, 3]);
+    assert_eq!(bytes, [1, 2, 3, 1, 2, 3, 1, 2]);
+    assert!(!zeroed(&mut bytes, 2, [5, 6, 7, 8]) && zeroed(&mut bytes, 4, [4; 4]));
+    assert_eq!(bytes, [1, 2, 5, 6, 4, 4, 4, 4]);
+    let mut bytes = [7; 9];
+    number_words(&mut bytes);
+    assert_eq!(bytes, [0, 0, 0, 0, 0, 0, 0, 1, 1]);
+}
+
+fn merged(parts: &[(usize, &[u8])]) -> Vec<(usize, Vec<u8>)> {
+    let mut writes: Vec<(usize, Vec<u8>)> = Vec::new();
+    for &(start, bytes) in parts {
+        match writes.last_mut() {
+            Some((at, data)) if *at + data.len() == start && data.len() < 6 => data.extend_from_slice(bytes),
+            _ => writes.push((start, bytes.to_vec())),
+        }
+    }
+    writes
+}
+#[test]
+fn parts_of_what_was_found() {
+    let writes = merged(&[(1, b"ab"), (3, b"cdef"), (7, b"g"), (9, b"h")]);
+    assert_eq!(writes, [(1, b"abcdef".to_vec()), (7, b"g".to_vec()), (9, b"h".to_vec())]);
+    let mut sets = vec![BTreeSet::new(), BTreeSet::from([1u8])];
+    assert!(!sets.iter().all(BTreeSet::is_empty));
+    sets.pop();
+    assert!(sets.iter().all(BTreeSet::is_empty));
 }

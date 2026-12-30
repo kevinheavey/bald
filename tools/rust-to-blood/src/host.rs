@@ -227,7 +227,7 @@ impl<'tcx> Tr<'tcx> {
                 path @ ("std::fs::File" | "tempfile::TempDir" | "tempfile::NamedTempFile") => {
                     Dropped::Fields(vec![(String::new(), How::Host(host_type(path).unwrap()))])
                 }
-                "std::io::BufWriter" => Dropped::Fields(vec![(String::new(), How::Host("rs.BufWriter"))]),
+                _ if self.is_writer(t) => Dropped::Fields(vec![(String::new(), How::Host("rs.BufWriter"))]),
                 "std::marker::PhantomData" | "std::mem::ManuallyDrop" => Dropped::Never,
                 "std::sync::Arc" | "std::rc::Rc" if self.shared_of(t).is_some() => {
                     self.dropped_in(args.type_at(0), around)
@@ -420,7 +420,9 @@ impl<'tcx> Cx<'_, 'tcx> {
                             {
                                 false
                             }
-                            _ => HANDS_ON.contains(&name.as_str()),
+                            _ => {
+                                HANDS_ON.contains(&name.as_str()) || name == "Box::new" && self.tr.is_writer(self.et(a))
+                            }
                         };
                         let lent = self.et(a);
                         let fine = fine

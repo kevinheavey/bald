@@ -11,10 +11,12 @@ use rustc_span::Span;
 /// What stands for an `OccupiedEntry` or `VacantEntry` in a variable.
 #[derive(Clone)]
 pub struct Entry<'tcx> {
-    map: String,
-    key: String,
-    of: (Ty<'tcx>, Ty<'tcx>),
-    tree: bool,
+    pub map: String,
+    pub key: String,
+    pub of: (Ty<'tcx>, Ty<'tcx>),
+    pub tree: bool,
+    /// The index of the item, for an entry of a `HashTable`.
+    pub at: Option<String>,
 }
 
 /// A pattern, unless it is an `else`, with its guard and body. An `if` may have no `else`.
@@ -23,9 +25,15 @@ type Arm<'p, 'tcx> = (Option<&'p Pat<'tcx>>, Option<ExprId>, Option<ExprId>);
 impl<'tcx> Cx<'_, 'tcx> {
     pub fn is_entry(&self, e: ExprId) -> bool {
         self.lookup_call(e).is_some_and(|(name, _)| matches!(name.as_str(), "HashMap::entry" | "BTreeMap::entry"))
+            || self.is_table_entry(e)
     }
 
     pub fn match_entry(&mut self, e: ExprId, arms: &[Arm<'_, 'tcx>], discard: bool, span: Span) -> R<String> {
+        if self.is_table_entry(e) {
+            let entry = self.slot(e)?;
+            let there = format!("{} != std.u64.MAX", entry.at.as_ref().unwrap());
+            return self.entry_arms(&there, &entry, arms, discard, span);
+        }
         let (_, args) = self.lookup_call(e).unwrap();
         let of = self.et(args[0]).peel_refs();
         let ty::Adt(_, kinds) = of.kind() else { return no(span, "an entry") };
@@ -49,7 +57,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         let key_name = self.temp("key", &shown, &given);
         let owner = if tree { "std.BTreeMap" } else { "std.Map" };
         let there = self.temp("there", "bool", &format!("{owner}.contains({map}, {key_name})"));
-        let entry = Entry { map, key: key_name, of: (key, value), tree };
+        let entry = Entry { map, key: key_name, of: (key, value), tree, at: None };
         self.entry_arms(&there, &entry, arms, discard, span)
     }
 
@@ -114,7 +122,8 @@ impl<'tcx> Cx<'_, 'tcx> {
             }
         }
         Ok(match adt.variant(index).name.as_str() {
-            "Occupied" => there.to_owned(),
+            "Occupied" | "Ok" => there.to_owned(),
+            "Vacant" | "Err" if entry.at.is_some() => format!("!({there})"),
             "Vacant" => format!("!{there}"),
             _ => return other(),
         })
@@ -130,6 +139,9 @@ impl<'tcx> Cx<'_, 'tcx> {
 
     /// `entry.insert(value)` as a statement, for a vacant entry.
     pub fn fill_entry(&mut self, e: ExprId) -> R<bool> {
+        if self.discard_slot(e)? || self.entry_statement(e)? {
+            return Ok(true);
+        }
         let Some((_, args)) = self.lookup_call(e).filter(|(name, _)| name == "VacantEntry::insert") else {
             return Ok(false);
         };
@@ -166,7 +178,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             _ => return Ok(None),
         };
         let Some(entry) = self.entry_of(args[0]) else { return no(span, "an entry from elsewhere") };
-        let Entry { map, key, of, tree } = entry;
+        let Entry { map, key, of, tree, .. } = entry;
         let owner = if tree { "std.BTreeMap" } else { "std.Map" };
         Ok(Some(match method {
             "key" if !tree && self.tr.table_key(of.0, span)?.is_some() => format!("{key}.key"),

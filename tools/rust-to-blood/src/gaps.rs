@@ -1,5 +1,5 @@
 //! Guards that take statements, nested patterns on a lookup, `{:x?}`, and
-//! functions of `std` and `memchr` that no other module has.
+//! functions of `std` that no other module has.
 use crate::exprs::{Cx, Target, Var, atom, braces, is_literal, split_slice};
 use crate::host::Dropped;
 use crate::iters::{Pipe, Src};
@@ -86,6 +86,20 @@ pub fn asked(text: &str) -> String {
 pub fn owned_text(x: &str) -> String {
     let part = x.ends_with(']') && split_slice(x).is_some();
     format!("{}.{}()", atom(x), if part { "clone" } else { "to_owned" })
+}
+
+/// Byte literals without the `[..]` that makes a slice of each.
+pub fn whole_literals(line: &str) -> String {
+    let mut out = String::new();
+    let mut rest = line;
+    while let Some(at) = rest.find("\"[..]") {
+        let end = at + 1;
+        out.push_str(&rest[..end]);
+        // Inside a text the quote has a backslash.
+        let quoted = rest[..at].ends_with('\\') && !rest[..at].ends_with("\\\\");
+        rest = &rest[if quoted { end } else { end + 4 }..];
+    }
+    out + rest
 }
 
 /// A function gives back a literal, but no part of one.
@@ -918,6 +932,15 @@ impl<'tcx> Cx<'_, 'tcx> {
             "slice::trim_ascii" => format!("rs.trim_ascii_start(rs.trim_ascii_end({}))", texts!()[0]),
             "slice::trim_ascii_start" => format!("rs.trim_ascii_start({})", texts!()[0]),
             "slice::trim_ascii_end" => format!("rs.trim_ascii_end({})", texts!()[0]),
+            "str::is_char_boundary" => {
+                let texts = texts!();
+                format!("rs.is_boundary({}, {})", texts[0], texts[1])
+            }
+            "Duration::as_secs_f64" => format!("rs.as_secs_f64({})", texts!()[0]),
+            "int::rem_euclid" if output.kind() == &ty::Int(ty::IntTy::I128) => {
+                let texts = texts!();
+                format!("rs.I128.rem_euclid({}, {})", texts[0], texts[1])
+            }
             "int::div_ceil" if output.kind() == &ty::Uint(ty::UintTy::U128) => {
                 let texts = texts!();
                 format!("rs.U128.div_ceil({}, {})", texts[0], texts[1])
@@ -931,15 +954,6 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let shown = self.tr.ty(output, span)?;
                 let (a, b) = (self.passed(&a, output), self.passed(&b, output));
                 self.kept("selected", &shown, &format!("if {cond} {{ {a} }} else {{ {b} }}"), output)
-            }
-            "memchr::memchr" | "memchr::memrchr" => {
-                let texts = texts!();
-                let find = if name.ends_with("::memchr") { "find_byte_opt" } else { "rfind_byte" };
-                format!("std.bytes.{find}({}, {})", texts[1], unsuffixed(&texts[0]))
-            }
-            "memchr::memchr2" => {
-                let texts = texts!();
-                format!("std.bytes.find_any2({}, {}, {})", texts[2], unsuffixed(&texts[0]), unsuffixed(&texts[1]))
             }
             "CStr::from_bytes_until_nul" => {
                 let texts = texts!();
@@ -961,24 +975,10 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let (c, to) = (self.val(args[0])?, name.trim_start_matches("char::to_").trim_end_matches("case"));
                 Src::Owned { vec: self.temp(to, "Vec<u32>", &format!("rs.to_{to}case({c})")) }
             }
-            "memchr::memchr_iter" | "memchr::memchr2_iter" => {
-                let texts = self.operands(args, |cx, _, e| cx.val(e))?;
-                let (wanted, bytes) = texts.split_at(texts.len() - 1);
-                let bytes = self.temp("bytes", "[u8]", &bytes[0]);
-                let (a, b) = (self.temp("a", "u8", &wanted[0]), self.temp("b", "u8", wanted.last().unwrap()));
-                let at = self.temp("at", "u64", "0");
-                Src::Local { call: format!("rs.next_byte2(mut {at}, {bytes}, {a}, {b})") }
-            }
-            "memmem::find_iter" | "Finder::find_iter" => {
-                let mut texts = self.operands(args, |cx, _, e| cx.val(e))?;
-                if name == "Finder::find_iter" {
-                    texts.reverse();
-                }
-                let (bytes, wanted) = (self.temp("bytes", "[u8]", &texts[0]), self.temp("wanted", "[u8]", &texts[1]));
-                let at = self.temp("at", "u64", "0");
-                Src::Local { call: format!("rs.next_bytes(mut {at}, {bytes}, {wanted})") }
-            }
-            _ => return Ok(None),
+            _ => match self.outside_source(name, args)? {
+                Some(src) => src,
+                None => return Ok(None),
+            },
         };
         let live = matches!(src, Src::Local { .. });
         Ok(Some(Pipe { src, stages: Vec::new(), item, from: item, live }))
@@ -990,39 +990,6 @@ fn alternatives<'a, 'tcx>(pat: &'a Pat<'tcx>) -> Vec<&'a Pat<'tcx>> {
     match &pat.kind {
         PatKind::Or { pats } if binds(pat) => pats.iter().collect(),
         _ => vec![pat],
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{acts, one_of, same_side, single_turn_only};
-
-    #[test]
-    fn only_the_turn_itself_ends() {
-        let cases = [
-            ("if a {\ncontinue\n}", "if a {\nbreak\n}"),
-            ("for x in y {\ncontinue\n}\ncontinue", "for x in y {\ncontinue\n}\nbreak"),
-            (
-                "let a = loop { if b { continue }\n}\nif c { continue }",
-                "let a = loop { if b { continue }\n}\nif c { break }",
-            ),
-            ("if a == \"for {\" {\ncontinue\n}", "if a == \"for {\" {\nbreak\n}"),
-            ("for x in match y { _ => z } {\ncontinue\n}", "for x in match y { _ => z } {\ncontinue\n}"),
-            ("print(\"continue\")\ndiscontinue(continued)", "print(\"continue\")\ndiscontinue(continued)"),
-        ];
-        for (from, to) in cases {
-            assert_eq!(single_turn_only(from), to);
-        }
-    }
-
-    #[test]
-    fn texts_are_read_as_code() {
-        assert!(acts("f(x)? == 1") && acts("f(mut x)") && acts("g(\"\\\"\", move x)"));
-        assert!(!acts("x == \"mut ? move\"") && !acts("immutable(x)"));
-        assert_eq!(one_of("[47u32, 45u32]").unwrap(), "{ (c: u32) -> bool => c == 47 || c == 45 }");
-        assert!(one_of("[x]").is_none() && one_of("set").is_none());
-        assert!(same_side("0u32", "55295") && same_side("57344", "1114111"));
-        assert!(!same_side("0", "57344") && !same_side("lo", "65"));
     }
 }
 
@@ -1087,5 +1054,38 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
         self.vars = vars;
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{acts, one_of, same_side, single_turn_only};
+
+    #[test]
+    fn only_the_turn_itself_ends() {
+        let cases = [
+            ("if a {\ncontinue\n}", "if a {\nbreak\n}"),
+            ("for x in y {\ncontinue\n}\ncontinue", "for x in y {\ncontinue\n}\nbreak"),
+            (
+                "let a = loop { if b { continue }\n}\nif c { continue }",
+                "let a = loop { if b { continue }\n}\nif c { break }",
+            ),
+            ("if a == \"for {\" {\ncontinue\n}", "if a == \"for {\" {\nbreak\n}"),
+            ("for x in match y { _ => z } {\ncontinue\n}", "for x in match y { _ => z } {\ncontinue\n}"),
+            ("print(\"continue\")\ndiscontinue(continued)", "print(\"continue\")\ndiscontinue(continued)"),
+        ];
+        for (from, to) in cases {
+            assert_eq!(single_turn_only(from), to);
+        }
+    }
+
+    #[test]
+    fn texts_are_read_as_code() {
+        assert!(acts("f(x)? == 1") && acts("f(mut x)") && acts("g(\"\\\"\", move x)"));
+        assert!(!acts("x == \"mut ? move\"") && !acts("immutable(x)"));
+        assert_eq!(one_of("[47u32, 45u32]").unwrap(), "{ (c: u32) -> bool => c == 47 || c == 45 }");
+        assert!(one_of("[x]").is_none() && one_of("set").is_none());
+        assert!(same_side("0u32", "55295") && same_side("57344", "1114111"));
+        assert!(!same_side("0", "57344") && !same_side("lo", "65"));
     }
 }
