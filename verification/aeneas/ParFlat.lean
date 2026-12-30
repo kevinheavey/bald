@@ -41,6 +41,34 @@ theorem collects {Self Item : Type} {inst : rayon.iter.ParallelIterator Self Ite
   unfold bald_par.vec
   rw [dite_eq_left fits]
 
+/-- `collect` into a `Result`, if no item is an error. -/
+theorem collects_good {Self Item E : Type} {inst : rayon.iter.ParallelIterator Self (core.result.Result Item E)} {i : Self} {xs : List Item}
+    (h : ParLaws.Gives inst i (xs.map .Ok)) (room : xs.length ≤ Std.Usize.max) :
+    ∃ v, rayon.iter.ParallelIterator.collect.default inst (core.result.Result.Insts.RayonIterFromParallelIteratorResult E (alloc.vec.Vec.Insts.RayonIterFromParallelIterator Item)) i =
+      ok (.Ok v) ∧ v.val = xs := by
+  obtain ⟨r,drive,all⟩ := h
+  obtain ⟨r',step,items⟩ := ParLaws.mapRuns_ok (fun _ zs => ok (zs.filterMap fun | .Ok x => some x | .Err _ => none))
+    (fun _ a b out h => ⟨_,_,rfl,rfl,by rw [ok.injEq] at h; rw [← h,List.filterMap_append]⟩) r.runs 0 _ rfl
+  have got : r'.items = xs := by
+    rw [items]
+    have : r.runs.items = xs.map .Ok := all
+    rw [this,List.filterMap_map]
+    simp
+  obtain ⟨v,make,is⟩ := ParLaws.vec_ok (xs := r'.items) (by rw [got]; exact room)
+  refine ⟨v,?_,is.trans got⟩
+  simp only [rayon.iter.ParallelIterator.collect.default,drive,bind_ok,core.result.Result.Insts.RayonIterFromParallelIteratorResult,all,List.filterMap_map]
+  have none_ {γ : Type} (ys : List Item) : ys.filterMap (fun _ => (none : Option γ)) = [] := by simp
+  simp only [Function.comp_def,none_,List.length_nil,List.getElem?_nil,List.head?_nil,bald_par.Items.mapRuns]
+  refine (congrArg (fun m => (m >>= fun runs => ok (⟨r.par,runs⟩ : bald_par.Items Item)) >>= _) step).trans ?_
+  refine (congrArg (fun m => m >>= _) (bind_ok _ _)).trans ((bind_ok _ _).trans ?_)
+  exact (congrArg (fun m => m >>= fun all => ok (core.result.Result.Ok all)) make).trans (bind_ok _ _)
+
+/-- Extending a vector by a vector. -/
+theorem extends_ {T : Type} (v w : alloc.vec.Vec T) (room : v.val.length+w.val.length ≤ Std.Usize.max) :
+    ∃ u, alloc.vec.Vec.extend (core.iter.traits.collect.IntoIteratorVec T) v w = ok u ∧ u.val = v.val++w.val :=
+  ⟨alloc.vec.Vec.from (v.val++w.val) (by simpa using room),
+    (Straight.pass rfl _).trans (alloc.vec.Vec.extend_run (core.iter.traits.iterator.Iterator.Yields.ofVec w) v (by simpa using room)),alloc.vec.Vec.from_val _ _⟩
+
 /-- `ParPicks.picks_all`, the other way round: if each call returns, the whole does. -/
 theorem picks_run {O T U F G : Type} {par : bald_par.Par} {items : Slice O} {fn : core.ops.function.Fn F (Std.Usize × O)
       (core.iter.adapters.filter_map.FilterMap (core.iter.adapters.enumerate.Enumerate (core.slice.iter.Iter T)) G)}
