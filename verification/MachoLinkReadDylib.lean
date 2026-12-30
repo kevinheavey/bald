@@ -102,6 +102,6 @@ def Library.readImage (path : String) (b : ByteArray) : Result Library := label 
     path, installName := ← id.text 24, current := ← field id.data 16 4, compatibility := ← field id.data 20 4
     platforms := ← h.platforms, exports, reexports
     runpaths := ← (find 0x8000001c).mapM (·.text 12), clients := ← (find 0x14).mapM (·.text 12)
-    umbrella := ← (find 0x12).head?.mapM (·.text 12), deadStrippable := h.flags.testBit 22 }
+    umbrella := ← (find 0x12).getLast?.mapM (·.text 12), deadStrippable := h.flags.testBit 22 }
 
 end MachoLink

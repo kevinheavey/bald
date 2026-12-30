@@ -306,3 +306,20 @@ fn any_tbd_version_is_read_as_the_tagged_format() {
         assert_eq!(parse(&text).unwrap().exports, [b"_a".to_vec()], "{version}");
     }
 }
+
+#[test]
+fn the_parent_umbrella_is_the_first_one_for_the_target() {
+    let parse = |text: &str| parse_tbd_text::<true>(text, Some("arm64-macos"), &|_| true).unwrap().parent_umbrella;
+    let entries =
+        [("x86_64-macos", "Other"), ("arm64-macos", "First"), ("arm64-macos", "Second"), ("x86_64-macos", "Last")];
+    let yaml = entries.map(|(target, name)| format!("  - targets: [ {target} ]\n    umbrella: {name}\n")).concat();
+    let yaml = format!(
+        "--- !tapi-tbd\ntbd-version: 4\ntargets: [ x86_64-macos, arm64-macos ]\ninstall-name: /root\nparent-umbrella:\n{yaml}...\n"
+    );
+    assert_eq!(parse(&yaml).as_deref(), Some("First"));
+    let json = entries.map(|(target, name)| format!(r#"{{"targets":["{target}"],"umbrella":"{name}"}}"#)).join(",");
+    let json = format!(
+        r#"{{"tapi_tbd_version":5,"main_library":{{"target_info":[{{"target":"x86_64-macos"}},{{"target":"arm64-macos"}}],"install_names":[{{"name":"/root"}}],"parent_umbrellas":[{json}]}}}}"#
+    );
+    assert_eq!(parse(&json).as_deref(), Some("First"));
+}

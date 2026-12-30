@@ -395,7 +395,7 @@ modules = { DriverEagerOrigin = ["archive_exact", "rank_exact", "length_exact"] 
 
 # The members of an archive, which the linkers for every format read.
 [archive-walk]
-roots = ["crate::walk", "crate::member"]
+roots = ["crate::walk", "crate::member", "bald_ar::nested_origin"]
 include = ["bald_ar::_", "bald_binary_read::_"]
 cases = "ArchiveWalkCases"
 
@@ -409,7 +409,14 @@ LeFields = []
 LinkFields = []
 ArchiveFields = ["decimal_ok", "next_ok"]
 ArchiveEntry = ["index_ok"]
+ArchiveLongNames = ["line_ok", "long_ok"]
 ArchiveMembers = ["short_ok", "member_ok", "members_ok"]
+ArchiveThinSteps = []
+ArchiveThin = ["thin_step"]
+ArchiveOrigin = ["origin_ok", "thin_ok"]
+Evaluate = []
+ArchiveWalkExample = ["both"]
+ArchiveThinExample = ["both"]
 
 [archive-walk.models]
 "core.option.Option.unwrap_or_else" = "fun o f => match o with | some x => ok x | none => opsfunctionFnOnceFTupleTInst.call_once f ()"
