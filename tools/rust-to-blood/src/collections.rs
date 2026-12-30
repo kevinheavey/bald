@@ -65,6 +65,19 @@ impl<'tcx> Tr<'tcx> {
         t.is_ref() || self.holds_view(t)
     }
 
+    /// Whether a function lends a constant table of lists or of large arrays, given nothing that it
+    /// could be of. No view of a constant leaves a function in Blood, except of texts and bytes.
+    pub fn lends_table(&self, sig: &ty::FnSig<'tcx>) -> bool {
+        let output = sig.output();
+        let of = output.peel_refs();
+        let lists = of.builtin_index().is_some_and(|item| {
+            let mut parts = item.walk().filter_map(|part| part.as_type());
+            parts.any(|t| t.is_ref() && t.peel_refs().builtin_index().is_some())
+        });
+        let given = |t: &Ty<'tcx>| t.is_ref() || self.holds_view(*t);
+        output.is_ref() && (lists || of.is_array() && !self.by_value(of)) && !sig.inputs().iter().any(given)
+    }
+
     /// Whether a function lists references into a tree. Blood gives a tree's items as copies, of which
     /// no view leaves the function.
     pub fn lists_tree(&self, sig: &ty::FnSig<'tcx>) -> bool {

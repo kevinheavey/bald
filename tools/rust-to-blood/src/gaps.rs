@@ -123,8 +123,10 @@ pub fn given_back(lines: &mut [String]) {
         !line.is_empty() && !["b\"", "}", "let ", "return", "break", "rs."].iter().any(|v| line.starts_with(v))
     };
     let mut rest = last.lines().skip(1);
+    let choice = last.split_once(" = ").is_some_and(|l| l.1.starts_with("match ") || l.1.starts_with("if "));
     let said = !last.starts_with("let ")
         || !last.contains('\n')
+        || last.contains(": [u8] = ") && choice
         || if last.contains(" => ") { rest.any(other) } else { rest.any(bare) };
     if said && last.contains("\"[..]") {
         *last = last.split('\n').map(whole).collect::<Vec<_>>().join("\n");

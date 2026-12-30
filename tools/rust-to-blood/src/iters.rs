@@ -1970,7 +1970,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let leaves = self.tr.named(of) == Some(crate::paths::Named::PathBuf)
                     && t.is_ref()
                     && self.output.is_some_and(|t| self.tr.refers(t));
-                if (texts || leaves || self.tr.has_boxed_once(of.peel_refs())) && self.is_path(&whole_base) {
+                let parts = t.is_ref() && self.keeps_parts(of);
+                if (texts || leaves || parts || self.tr.has_boxed_once(of.peel_refs())) && self.is_path(&whole_base) {
                     // Blood passes such an item to a function only by its place.
                     let i = self.fresh("i");
                     lines!(format!("for {i} in 0..{whole_base}.len()"), |_cx| format!("{whole_base}[{i}]"));
