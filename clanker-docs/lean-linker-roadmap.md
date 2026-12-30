@@ -517,6 +517,8 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
 
   Still to prove: how the seeds of the files fill the table, `first` and `group_shadows`, `hides` for libraries that may still go, and that `resolve_filtered` applies it to each row of
   a member, which does not translate yet (157). The second example below has such a library, but Bald leaves nothing out there. That something is left out is only shown for the replay (`between_replay`).
+- The Lean linker's own search (`Request.choose`) loads what `Links` loads, also in links with shared libraries: [Request.loads](../verification/SystemLoads.lean), with
+  [what it leaves out](link-resolve.md). So `scan_loads` is about the linker of the claim, once Bald's record of each file is shown to say the same as the Lean linker's (`Says`).
 - For one small link all assumptions of these theorems are proved together, so they do not exclude each other: a named file, and an
   archive of two members in its group. The example of [`scan_loads`](../verification/aeneas/ScanWitnessEnd.lean) runs the translated start
   of the loop and one round, and that of [`members_exact`](../verification/aeneas/DrainWitness.lean) one step of the drain. The second
