@@ -32,6 +32,7 @@ const PLAIN: &[&str] = &[
     "std::ops::RangeInclusive",
     "std::num::NonZero",
     "std::cmp::Ordering",
+    "std::mem::Discriminant",
     "std::marker::PhantomData",
     "std::time::Duration",
     "std::time::Instant",
@@ -59,7 +60,7 @@ impl<'tcx> Tr<'tcx> {
         }
         Some(args.type_at(0))
             .filter(|t| !t.is_slice() && !t.is_str() && !self.is_bytes_object(*t) && !self.is_map(*t))
-            .filter(|t| !self.is_unsized_name(*t) && !self.is_unknown(*t))
+            .filter(|t| !self.is_unsized_name(*t) && !self.is_unknown(*t) && self.ref_cell(*t).is_none())
     }
 
     /// Whether this is `dyn Send + Sync` or the like, with which nothing can be done.
@@ -67,10 +68,10 @@ impl<'tcx> Tr<'tcx> {
         matches!(t.kind(), ty::Dynamic(list, _) if list.principal().is_none())
     }
 
-    /// Whether this is an `Arc<dyn Send + Sync>`, which only keeps something alive. It is `()`.
+    /// Whether this is an `Arc` or `Box` of a `dyn Send`, which only keeps something alive. It is `()`.
     pub fn is_keeper(&self, t: Ty<'tcx>) -> bool {
         let ty::Adt(_, args) = t.kind() else { return false };
-        ["Arc", "Rc"].iter().any(|n| self.adt_is(t, n)) && self.is_unknown(args.type_at(0))
+        ["Arc", "Rc", "Box"].iter().any(|n| self.adt_is(t, n)) && self.is_unknown(args.type_at(0))
     }
 
     /// `T` of an `Arc<T>` or `Rc<T>` of what must be dropped. No clone of one is translated, so it
@@ -128,6 +129,24 @@ impl<'tcx> Tr<'tcx> {
         }
     }
 
+    /// The innermost type for which a value isn't plain.
+    fn unplain_part(&self, t: Ty<'tcx>, seen: &mut HashSet<Ty<'tcx>>) -> Option<Ty<'tcx>> {
+        if !seen.insert(t) || self.is_plain(t, &mut HashSet::new()) {
+            return None;
+        }
+        let parts: Vec<_> = match t.kind() {
+            ty::Slice(t) | ty::Array(t, _) => vec![*t],
+            ty::Tuple(ts) => ts.to_vec(),
+            ty::Adt(def, args) if def.did().is_local() => self
+                .kept_fields(*def)
+                .map(|f| self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args)))
+                .collect(),
+            ty::Adt(_, args) => args.types().collect(),
+            _ => Vec::new(),
+        };
+        parts.into_iter().find_map(|part| self.unplain_part(part, seen)).or(Some(t))
+    }
+
     /// Whether this is `dyn AsRef<[u8]>`.
     fn is_bytes_object(&self, t: Ty<'tcx>) -> bool {
         let ty::Dynamic(list, _) = t.kind() else { return false };
@@ -152,6 +171,7 @@ impl<'tcx> Tr<'tcx> {
             }),
             ty::Adt(_, args) => {
                 ["Cell", "OnceCell", "OnceLock", "Atomic", "Mutex"].iter().any(|n| self.adt_is(t, n))
+                    || self.ref_cell(t).is_some()
                     || args.types().any(|t| self.holds_cell(t, seen))
             }
             // Rust copies none, and what is in it is not known.
@@ -170,14 +190,19 @@ impl<'tcx> Tr<'tcx> {
         if let Some(name) = self.map_type(t, path) {
             return Ok(Some(name.into()));
         }
+        if let Some(inner) = self.shared_cell(t) {
+            return self.ref_cell_type(t, inner, span).map(Some);
+        }
         if let Some(inner) = self.sole_of(t) {
             return self.ty(inner, span).map(Some);
         }
         if let Some(inner) = self.shared_of(t) {
             if !self.is_plain(inner, &mut HashSet::new()) {
+                let part = self.unplain_part(inner, &mut HashSet::new()).filter(|part| *part != inner);
+                let part = part.map_or(String::new(), |part| format!(", for its `{part}`"));
                 return no(
                     span,
-                    format!("sharing a value that must be closed, or whose changes Blood can't share: `{t}`"),
+                    format!("sharing a value that must be closed, or whose changes Blood can't share: `{t}`{part}"),
                 );
             }
             return Ok(Some(format!("rs.Arc<{}>", self.ty(inner, span)?)));
@@ -390,7 +415,12 @@ impl<'tcx> Cx<'_, 'tcx> {
         let tcx = self.tr.tcx;
         let clone = tcx.lang_items().clone_trait();
         // `clone` itself is looked at where it is written.
-        if def.is_local() || tcx.is_constructor(def) || tcx.opt_parent(def) == clone {
+        // `Option::cloned` is too, by `clone_text`.
+        if def.is_local()
+            || tcx.is_constructor(def)
+            || tcx.opt_parent(def) == clone
+            || self.std_name(def) == "Option::cloned"
+        {
             return Ok(());
         }
         for (clause, _) in tcx.clauses_of(def).instantiate(tcx, generic) {
@@ -433,6 +463,9 @@ impl<'tcx> Cx<'_, 'tcx> {
         let name = self.std_name(def);
         let (owner, method) = name.split_once("::").unwrap_or(("", &name));
         let of = args.first().map(|&a| self.et(a).peel_refs()).unwrap_or(output);
+        if let Some(text) = self.ref_cell_call(&name, args, output, span)? {
+            return Ok(Some(text));
+        }
         Ok(Some(match owner {
             "Atomic" | "Cell" | "Arc" | "Rc" if shared_function(&name) => {
                 let x = self.val(args[0])?;
@@ -483,7 +516,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         }))
     }
 
-    /// An `Arc<T>` as an `Arc<dyn Send + Sync>`.
+    /// An `Arc<T>` as an `Arc<dyn Send + Sync>`, or a `Box` as one.
     pub fn keeper(&mut self, source: ExprId, span: Span) -> R<String> {
         let from = self.et(source);
         self.tr.ty(from, span)?;
@@ -523,13 +556,15 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
         if let Some(inner) = self.tr.once_of(t) {
             self.tr.ty(t, span)?;
-            let shown = self.tr.ty(inner, span)?;
             if self.tr.boxed_once(t).is_some() {
-                return Ok(Some(match value {
+                let shown = self.tr.boxed_kind(inner, span)?;
+                let kept = value.map(|v| self.keep_value(v, inner, span)).transpose()?;
+                return Ok(Some(match kept {
                     Some(v) => format!("rs.Once.full<{shown}>({v})"),
                     None => format!("rs.Once.new<{shown}>()"),
                 }));
             }
+            let shown = self.tr.ty(inner, span)?;
             let value = value.map_or(".None".to_owned(), |v| format!(".Some({v})"));
             return Ok(Some(format!("std.cell.Cell.new(Option<{shown}>{value})")));
         }

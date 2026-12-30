@@ -65,7 +65,7 @@ impl<'tcx> Tr<'tcx> {
                 }
                 let field = field_name(f);
                 let x = if def.is_enum() { format!("a{i}") } else { format!("x.{field}") };
-                let kept = self.kept(of, span)?;
+                let kept = self.owned(of, span)?;
                 let to = self.copied(&x, of, true, &mut calls[0], span)?;
                 let back = self.copied(&x, of, false, &mut calls[1], span)?;
                 fields.push((field, x, [kept, to, back]));
@@ -118,7 +118,7 @@ impl<'tcx> Tr<'tcx> {
     }
 
     /// A copy of the field `x` for the twin, or for the value.
-    fn copied(&mut self, x: &str, t: Ty<'tcx>, keep: bool, calls: &mut BTreeSet<String>, span: Span) -> R<String> {
+    pub fn copied(&mut self, x: &str, t: Ty<'tcx>, keep: bool, calls: &mut BTreeSet<String>, span: Span) -> R<String> {
         if !self.refers(t) {
             return Ok(if self.is_copy(t) { x.to_owned() } else { format!("{x}.clone()") });
         }
@@ -128,14 +128,24 @@ impl<'tcx> Tr<'tcx> {
         }
         let of = t.peel_refs();
         if !t.is_ref() {
+            if let Some(name) = self.container_copy(t, keep, span)? {
+                calls.insert(name.clone());
+                return Ok(format!("{name}({x})"));
+            }
             self.twin(of, span)?;
             let name = self.twin_function(of, if keep { "keep" } else { "lend" }).unwrap();
             calls.insert(name.clone());
             return Ok(format!("{name}({x})"));
         }
+        // Blood's lists and maps hold these themselves.
+        if self.is_record(of) {
+            return self.copied(x, of, keep, calls, span);
+        }
         let path = self.named(of) == Some(Named::Path);
         Ok(match of.kind() {
             ty::Str if keep => format!("rs.own_text({x})"),
+            // Blood takes a slice of an item's text for a view of something that is gone.
+            ty::Str if x.contains('[') => format!("rs.item_text({x})"),
             ty::Str => format!("{x}[..]"),
             _ if path && keep => format!("rs.PathBuf.new({x})"),
             _ if path => format!("rs.PathBuf.view({x})"),

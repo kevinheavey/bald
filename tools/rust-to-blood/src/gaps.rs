@@ -1,6 +1,6 @@
 //! Guards that take statements, nested patterns on a lookup, `{:x?}`, and
 //! functions of `std` that no other module has.
-use crate::exprs::{Cx, Var, atom, braces, is_literal, split_slice};
+use crate::exprs::{Cx, Target, Var, atom, braces, is_literal, split_slice};
 use crate::host::Dropped;
 use crate::iters::{Pipe, Src};
 use crate::models::generic_first;
@@ -105,6 +105,9 @@ pub fn whole_literals(line: &str) -> String {
 /// A function gives back a literal, but no part of one.
 pub fn given_back(lines: &mut [String]) {
     let Some(last) = lines.last_mut() else { return };
+    if ["for ", "while "].iter().any(|v| last.starts_with(v)) {
+        return;
+    }
     let whole = |line: &str| {
         let value = line.trim_start().rsplit(" => ").next().unwrap();
         let lent = line.strip_suffix("[..]").filter(|_| value.starts_with("b\""));
@@ -120,8 +123,10 @@ pub fn given_back(lines: &mut [String]) {
         !line.is_empty() && !["b\"", "}", "let ", "return", "break", "rs."].iter().any(|v| line.starts_with(v))
     };
     let mut rest = last.lines().skip(1);
+    let choice = last.split_once(" = ").is_some_and(|l| l.1.starts_with("match ") || l.1.starts_with("if "));
     let said = !last.starts_with("let ")
         || !last.contains('\n')
+        || last.contains(": [u8] = ") && choice
         || if last.contains(" => ") { rest.any(other) } else { rest.any(bare) };
     if said && last.contains("\"[..]") {
         *last = last.split('\n').map(whole).collect::<Vec<_>>().join("\n");
@@ -143,7 +148,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         let thir = self.thir.clone();
         let chained = moves && !self.effects(scrutinee) && self.is_place(self.peel(scrutinee));
         if chained
-            && arms.iter().any(|&a| thir[a].guard.is_some_and(|g| self.calls_in(g)))
+            && arms.iter().any(|&a| thir[a].guard.is_some_and(|g| self.calls_in(g) || self.narrows(g)))
             && arms
                 .iter()
                 .any(|&a| self.moves(&thir[a].pattern) && (thir[a].guard.is_some() || !irrefutable(&thir[a].pattern)))
@@ -154,6 +159,9 @@ impl<'tcx> Cx<'_, 'tcx> {
         let lists = t.is_ref() && (t.peel_refs().is_slice() || t.peel_refs().is_array()) && self.effects(scrutinee);
         arms.iter().any(|&a| {
             let Some(guard) = thir[a].guard else { return false };
+            if self.effects(scrutinee) && self.narrows(guard) {
+                return true;
+            }
             // Blood compares no lists in a guard.
             if lists && irrefutable(&thir[a].pattern) && self.calls_in(guard) {
                 return true;
@@ -166,7 +174,8 @@ impl<'tcx> Cx<'_, 'tcx> {
                     if text.is_some() && cx.gives_function(guard) {
                         return Ok(true);
                     }
-                    Ok(text.is_none_or(|text| acts(&text) || takes_part(&text)) || !lines.is_empty())
+                    let steps = text.is_none_or(|text| acts(&text) || cx.acts_in(guard, &text) || takes_part(&text));
+                    Ok(steps || !lines.is_empty())
                 });
                 steps.unwrap_or(false)
             })
@@ -406,6 +415,16 @@ impl<'tcx> Cx<'_, 'tcx> {
         name
     }
 
+    /// Whether this is `[][..]` of bytes.
+    pub fn all_of_no_bytes(&self, e: ExprId) -> bool {
+        let of = match &self.thir[self.peel(e)].kind {
+            ExprKind::Deref { arg } => self.peel(*arg),
+            _ => self.peel(e),
+        };
+        let ExprKind::Call { args, .. } = &self.thir[of].kind else { return false };
+        matches!(args[..], [list, range] if self.tr.adt_is(self.et(range), "RangeFull") && self.is_no_bytes(list))
+    }
+
     /// Whether this is `&[]` of bytes.
     pub fn is_no_bytes(&self, e: ExprId) -> bool {
         match &self.thir[self.peel(e)].kind {
@@ -440,10 +459,25 @@ impl<'tcx> Cx<'_, 'tcx> {
             return self.captured(breaks, shown, f);
         }
         let outer = self.ahead.replace((self.loops.len(), Vec::new()));
+        let outer_lists = self.ahead_lists.take();
         let made = self.buffer(|cx| cx.captured(breaks, shown, f));
         let ahead = std::mem::replace(&mut self.ahead, outer).unwrap().1;
-        let (lines, value) = made?;
+        let lists = std::mem::replace(&mut self.ahead_lists, outer_lists);
+        let (mut lines, mut value) = made?;
         self.out.extend(ahead);
+        if let Some((name, types)) = lists {
+            // Blood takes views of two variables in one value for views of either, so the lists share one.
+            if let [shown] = &types[..] {
+                for line in &mut lines {
+                    *line = line.replace(&format!("{name}.0"), &name);
+                }
+                value = value.replace(&format!("{name}.0"), &name);
+                self.push(format!("let {name}: {shown} = []"));
+            } else {
+                let empty = vec!["[]"; types.len()].join(", ");
+                self.push(format!("let {name}: ({}) = ({empty})", types.join(", ")));
+            }
+        }
         self.out.extend(lines);
         Ok(value)
     }
@@ -457,6 +491,19 @@ impl<'tcx> Cx<'_, 'tcx> {
         self.ahead.as_mut().unwrap().1.push(format!("let {name}: {shown} = {none}"));
         self.push(format!("{name} = {text}"));
         name
+    }
+
+    /// An empty list to be filled, which lives as long as the views of it in the result of a function.
+    pub fn new_list(&mut self, base: &str, shown: &str) -> String {
+        let Some((from, _)) = &self.ahead else { return self.temp(base, shown, "[]") };
+        if self.loops[*from..].iter().any(|l| l.continues.is_some()) {
+            return self.temp(base, shown, "[]");
+        }
+        let (name, mut types) = self.ahead_lists.take().unwrap_or_else(|| (self.fresh(base), Vec::new()));
+        let list = format!("{name}.{}", types.len());
+        types.push(shown.to_owned());
+        self.ahead_lists = Some((name, types));
+        list
     }
 
     /// The value of an arm may view a text that was made in it: Blood needs the variable before the `match`.
@@ -495,6 +542,21 @@ impl<'tcx> Cx<'_, 'tcx> {
             .map(|place| Some(Some(place)))
     }
 
+    /// The type of a list that a call has just made, seen through references.
+    pub fn made_list(&self, mut e: ExprId) -> Option<Ty<'tcx>> {
+        loop {
+            e = self.peel(e);
+            e = match &self.thir[e].kind {
+                ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } => *arg,
+                ExprKind::Call { args, .. } if self.lent_from(e) != self.uncoerced(e) => args[0],
+                ExprKind::Call { .. } => {
+                    return Some(self.et(e)).filter(|t| self.tr.adt_is(*t, "Vec") || t.boxed_ty().is_some());
+                }
+                _ => return None,
+            }
+        }
+    }
+
     /// Whether an expression is a reference to a part of something, without statements before it.
     fn only_names(&self, thir: &thir::Thir<'_>, mut e: ExprId) -> bool {
         loop {
@@ -514,6 +576,19 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
     }
 
+    /// A field that is moved out of a box, as the last use of the box: Blood takes the whole value out.
+    pub fn taken_from_box(&self, e: ExprId, text: &str) -> Option<String> {
+        let ExprKind::Field { lhs, .. } = &self.thir[e].kind else { return None };
+        let ExprKind::Deref { arg } = &self.thir[self.peel(*lhs)].kind else { return None };
+        let ExprKind::VarRef { id } = &self.thir[self.peel(*arg)].kind else { return None };
+        let (boxed, field) = text.split_once(".view().")?;
+        let fits = !self.tr.is_copy(self.et(e))
+            && self.et(*arg).boxed_ty().is_some_and(|t| self.tr.dropped(t) == Dropped::Never)
+            && !self.is_view(boxed)
+            && !self.is_used_after(id.0, self.span(e));
+        (fits && self.is_path(boxed) && self.is_path(field)).then(|| format!("std.Box.take(mut {boxed}).{field}"))
+    }
+
     /// Arrays of different lengths as the values of arms are slices only when they are said to be.
     pub fn say_slice(&mut self, lines: &mut Vec<String>, body: ExprId) {
         let t = self.et(body);
@@ -521,7 +596,8 @@ impl<'tcx> Cx<'_, 'tcx> {
             && t.peel_refs().is_slice()
             && let Some(last) = lines.last_mut()
             && (self.is_path(last) || last.starts_with("b\""))
-            && (matches!(self.thir[self.peel(body)].kind, ExprKind::PointerCoercion { .. })
+            && (last.starts_with("b\"")
+                || matches!(self.thir[self.peel(body)].kind, ExprKind::PointerCoercion { .. })
                 || self.views.contains(last.as_str())
                 || self.tr.constant_types.contains_key(last.as_str()))
         {
@@ -556,10 +632,12 @@ impl<'tcx> Cx<'_, 'tcx> {
         self.var_text(var).is_some_and(|name| self.is_view(&name) || self.is_param(&name)).then_some(of)
     }
 
-    /// A `view Vec` for a parameter of type `[T]`, which Blood doesn't make of it by itself.
+    /// A `view Vec` for a parameter or part of a tuple of type `[T]`, which Blood doesn't make of it by itself.
+    /// A `deref` to a slice may give one.
     pub fn whole_list(&self, text: String, t: Ty<'tcx>) -> String {
         let slice = t.is_ref() && t.peel_refs().is_slice();
-        if slice && self.views.contains(&text) { format!("{text}[..]") } else { text }
+        let deref = text.ends_with(')') && text.split('(').next().is_some_and(|name| name.ends_with(".deref"));
+        if slice && (deref || self.views.contains(&text)) { format!("{text}[..]") } else { text }
     }
 
     pub fn uncoerced(&self, e: ExprId) -> ExprId {
@@ -590,18 +668,67 @@ impl<'tcx> Cx<'_, 'tcx> {
         let map = self.et(args[0]).peel_refs();
         let ty::Adt(_, kinds) = map.kind() else { return no(span, "a `&mut` into this map") };
         let (key, value) = (kinds.type_at(0), kinds.type_at(1));
-        if self.tr.refers(key) || self.tr.refers(value) {
+        let lent_key = self.tr.refers(key);
+        if self.tr.refers(value) || lent_key && !self.tr.has_empty(value) && !self.tr.is_copy(value) {
             return no(span, format!("a `&mut` to a value in `{map}`"));
         }
         let texts = self.operands(args, |cx, i, e| if i == 0 { cx.mut_place(e) } else { cx.val(e) })?;
         let place = self.settled_place(&texts[0])?;
         let sought = self.sought_key(texts[1].clone(), self.et(args[1]), key, false, span)?;
+        if lent_key {
+            // Blood takes no value out by a key with references in it, so an empty one replaces it.
+            let (key_type, shown) = (self.tr.ty(key, span)?, self.tr.ty(value, span)?);
+            let name = self.temp("key", &key_type, &sought);
+            let empty = self.default_of(value, span)?;
+            let there = self.temp("there", "bool", &format!("std.Map.contains({place}, {name})"));
+            let taken = if self.tr.is_copy(value) {
+                format!("std.Map.get_cloned({place}, {name}) ?? {empty}")
+            } else {
+                let taken = format!("std.Map.replace(mut {place}, {name}.clone(), {empty}) ?? {empty}");
+                format!("if {there} {{ {taken} }} else {{ {empty} }}")
+            };
+            let found = self.temp("value", &shown, &taken);
+            let given = self.passed(&found, value);
+            let back = format!("if {there} {{ std.Map.insert(mut {place}, {name}.clone(), {given}) }}");
+            self.found_in.insert(back.clone(), vec![place]);
+            self.refills.push((self.loops.len(), back));
+            return Ok((there, found));
+        }
         let at = format!("std.Map.index_of_opt({place}, {}) ?? std.u64.MAX", unsuffixed(&sought));
         let at = self.temp("at", "u64", &at);
         self.fixed.insert(at.clone());
         let values = self.fresh("values");
         self.push(format!("let {values} = std.Map.values_view_mut(mut {place})"));
         Ok((format!("{at} < {values}.len()"), format!("{values}[{at}]")))
+    }
+
+    pub fn looks_in_tree(&self, e: ExprId) -> bool {
+        self.lookup_call(e).is_some_and(|(name, _)| name == "BTreeMap::get_mut")
+    }
+
+    /// The same for a tree, which lends no value to be changed: it is taken out, and put back.
+    pub fn tree_value(&mut self, args: &[ExprId], span: Span) -> R<(String, String)> {
+        let map = self.et(args[0]).peel_refs();
+        let ty::Adt(_, kinds) = map.kind() else { return no(span, "a `&mut` into this map") };
+        let (key, value) = (kinds.type_at(0), kinds.type_at(1));
+        // Of two paths that are equal but not the same, the map keeps its own.
+        if self.tr.refers(key) || self.tr.refers(value) || key.walk().any(|a| self.is_name(a)) {
+            return no(span, format!("a `&mut` to a value in `{map}`"));
+        }
+        self.no_array_key(map, "a `&mut` to a value", span)?;
+        let texts = self.operands(args, |cx, i, e| if i == 0 { cx.mut_place(e) } else { cx.val(e) })?;
+        let place = self.settled_place(&texts[0])?;
+        let sought = self.sought_key(texts[1].clone(), self.et(args[1]), key, true, span)?;
+        let (key_type, shown) = (self.tr.kept(key, span)?, self.tr.kept(value, span)?);
+        let name = self.temp("key", &key_type, &unsuffixed(&sought));
+        let taken = self.temp("taken", &format!("Vec<{shown}>"), "[]");
+        let v = self.fresh("v");
+        self.push(format!("if std.BTreeMap.remove(mut {place}, {name}) is .Some({v}) {{ {taken}.push(move {v}) }}"));
+        let given = if self.tr.is_copy(key) { name } else { format!("{name}.clone()") };
+        let back = format!("for {v} in move {taken} {{ std.BTreeMap.insert(mut {place}, {given}, move {v}) }}");
+        self.found_in.insert(back.clone(), vec![place]);
+        self.refills.push((self.loops.len(), back));
+        Ok((format!("{taken}.len() > 0"), format!("{taken}[0]")))
     }
 
     /// A function's body that ends in `map.get_mut(k)`, with only that to return.
@@ -653,10 +780,14 @@ impl<'tcx> Cx<'_, 'tcx> {
         let vars = self.vars.clone();
         let (shown, conds, back, lets, changed) = self.taking(&subpatterns[0].pattern, &place, t)?;
         let shown = if conds.is_empty() { shown } else { format!("{shown} if {}", conds.join(" && ")) };
-        let lines = self.taken_arm(back, lets, changed, false, yes)?;
+        let lines = self.taken_arm(back, lets, changed, false, None, yes)?;
         self.vars = vars;
         let rest = self.fresh("rest");
-        let other = arm(&rest, vec![format!("{place} = {}", self.passed(&rest, t))], false);
+        let other = if self.tr.is_copy(t) && self.tr.refers(t) {
+            arm("_", Vec::new(), false)
+        } else {
+            arm(&rest, vec![format!("{place} = {}", self.passed(&rest, t))], false)
+        };
         let head = if self.tr.is_copy(t) {
             place
         } else if self.tr.adt_is(t, "Option") {
@@ -888,6 +1019,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let texts = texts!();
                 format!("rs.U128.div_ceil({}, {})", texts[0], texts[1])
             }
+            "hint::cold_path" => "()".into(),
             "hint::select_unpredictable" => {
                 let texts = texts!();
                 let cond = self.temp("first", "bool", &texts[0]);
@@ -933,6 +1065,70 @@ fn alternatives<'a, 'tcx>(pat: &'a Pat<'tcx>) -> Vec<&'a Pat<'tcx>> {
     match &pat.kind {
         PatKind::Or { pats } if binds(pat) => pats.iter().collect(),
         _ => vec![pat],
+    }
+}
+
+/// Loops over a list of `&mut`, which Blood doesn't have.
+impl<'tcx> Cx<'_, 'tcx> {
+    /// `for place in [&mut a, &mut b] { body }`, with the body written out for each of them.
+    pub fn loop_over_places(
+        &mut self,
+        list: ExprId,
+        pat: &Pat<'tcx>,
+        body: ExprId,
+        scopes: &[Target],
+        span: Span,
+    ) -> R<bool> {
+        let (mut list, mut numbered) = (self.peel(list), false);
+        while let Some((name, args)) = self.lookup_call(list)
+            && matches!(name.as_str(), "IntoIterator::into_iter" | "Iterator::enumerate")
+            && !(numbered && name == "Iterator::enumerate")
+        {
+            numbered |= name == "Iterator::enumerate";
+            list = self.peel(args[0]);
+        }
+        let thir = self.thir.clone();
+        let ExprKind::Array { fields } = &thir[list].kind else { return Ok(false) };
+        let lent = |t: Ty<'tcx>| t.ref_mutability() == Some(ty::Mutability::Mut);
+        let item = self.et(list).builtin_index().unwrap();
+        if !lent(item) && !matches!(item.kind(), ty::Tuple(ts) if ts.iter().any(lent)) {
+            return Ok(false);
+        }
+        let there = thir[body].span;
+        let jumps = thir.exprs.iter().any(|e| match &e.kind {
+            ExprKind::Break { label, .. } | ExprKind::Continue { label } => {
+                there.contains(e.span) && scopes.contains(&Target::Scope(*label))
+            }
+            _ => false,
+        });
+        if jumps {
+            return no(span, "a jump in a loop over a list of `&mut`");
+        }
+        let (count, inner) = match &pat.kind {
+            PatKind::Leaf { subpatterns } if numbered && subpatterns.len() == 2 => {
+                (Some(&subpatterns[0].pattern), &subpatterns[1].pattern)
+            }
+            _ if numbered => return no(span, "a pattern for a numbered `&mut`"),
+            _ => (None, pat),
+        };
+        // Rust makes the whole list first.
+        let vars = self.vars.clone();
+        let mut turns = Vec::new();
+        for (i, &field) in fields.iter().enumerate() {
+            self.vars = vars.clone();
+            if let Some(count) = count {
+                self.bind(count, &format!("{i}u64"), self.tr.tcx.types.usize)?;
+            }
+            self.bind_expr(inner, field)?;
+            turns.push(self.vars.clone());
+        }
+        for turn in turns {
+            self.vars = turn;
+            let lines = self.body(body, true)?;
+            self.out.extend(lines);
+        }
+        self.vars = vars;
+        Ok(true)
     }
 }
 

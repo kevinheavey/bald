@@ -97,6 +97,12 @@ impl<'tcx> Tr<'tcx> {
         }
         match t.kind() {
             ty::Ref(_, of, _) => self.function_places_(*of, part, around, found),
+            ty::Dynamic(..) => {
+                for beside in self.object_functions(t) {
+                    let sig = self.function_ref(beside.of).unwrap();
+                    found.push((format!("{part}{}", beside.part), sig));
+                }
+            }
             ty::Tuple(ts) => {
                 for (i, t) in ts.iter().enumerate() {
                     self.function_places_(t, &format!("{part}.{i}"), around, found);
@@ -128,6 +134,7 @@ impl<'tcx> Tr<'tcx> {
         }
         match t.kind() {
             ty::Ref(_, of, _) => self.all_beside_(*of, around),
+            ty::Dynamic(..) => true,
             ty::Tuple(ts) => ts.iter().all(|t| self.all_beside_(t, around)),
             ty::Adt(_, args) if self.adt_is(t, "Option") => self.all_beside_(args.type_at(0), around),
             ty::Adt(def, args) if def.did().is_local() && def.is_struct() && !around.contains(&t) => {
@@ -147,6 +154,9 @@ impl<'tcx> Tr<'tcx> {
     /// The type of the function without the references and boxes around it.
     pub fn called_type(&self, t: Ty<'tcx>) -> Ty<'tcx> {
         let t = t.peel_refs();
+        if self.is_stored_function(t) {
+            return t;
+        }
         t.boxed_ty().filter(|t| self.is_callable(*t)).map_or(t, |t| self.called_type(t))
     }
 
@@ -272,6 +282,9 @@ impl<'tcx> Tr<'tcx> {
         if !def.is_local() || self.expands(&sig) || self.lends(sig.output()) || self.carries(sig.output()) {
             return no(span, "calling a function without a Blood form through a `dyn`");
         }
+        if sig.inputs().first().is_some_and(|&t| !self.function_places(t).is_empty()) {
+            return self.beside_receiver(def, args, span);
+        }
         self.lone_instance(def, args, span)
     }
 
@@ -289,7 +302,10 @@ impl<'tcx> Tr<'tcx> {
                 format!("/// What a reference to a `{name}` refers to.\n@derive(Copy)\npub enum {name} {{\n{list}}}\n"),
             );
             for (method, &(def, args)) in &object.methods {
-                let arms = object.variants.keys().map(|v| (v.as_str(), &object.arms[&(method.clone(), v.clone())]));
+                let arms = object
+                    .variants
+                    .iter()
+                    .map(|(v, (t, _))| (v.as_str(), *t, &object.arms[&(method.clone(), v.clone())]));
                 match self.dispatch(method, def, args, arms.collect()) {
                     Ok(made) => self.fns.push(made),
                     Err(error) => {
@@ -321,11 +337,19 @@ impl<'tcx> Tr<'tcx> {
         gone.iter().for_each(|of| self.drop_unmade(of));
     }
 
-    fn dispatch(&mut self, name: &str, def: DefId, args: GenericArgsRef<'tcx>, arms: Vec<(&str, &String)>) -> R<FnOut> {
+    fn dispatch(
+        &mut self,
+        name: &str,
+        def: DefId,
+        args: GenericArgsRef<'tcx>,
+        arms: Vec<(&str, Ty<'tcx>, &String)>,
+    ) -> R<FnOut> {
         let span = self.tcx.def_span(def);
         let sig = self.signature(def, args);
         let mut params = Vec::new();
         let mut given = Vec::new();
+        // The functions beside the object, each for one type.
+        let mut functions = Vec::new();
         for (i, &t) in sig.inputs().iter().enumerate() {
             let shown = if i == 0 { "x".to_owned() } else { format!("a{i}") };
             if let Some((inputs, output)) = self.dyn_signature(self.called_type(t)) {
@@ -336,13 +360,23 @@ impl<'tcx> Tr<'tcx> {
             let (mode, text) = self.param_type(t, span)?;
             params.push(format!("{mode}{shown}: {text}"));
             given.push(format!("{mode}{shown}"));
+            if i == 0 {
+                for beside in self.object_functions(t.peel_refs()) {
+                    let (inputs, output) = self.dyn_signature(self.called_type(beside.of)).unwrap();
+                    let shown = format!("f{}", functions.len());
+                    params.push(self.callable_param(&shown, &inputs, output, span)?);
+                    functions.push((beside.holder, shown));
+                }
+            } else if self.carries(t) {
+                return no(span, "a method of a `dyn` that takes a function in another value");
+            }
         }
         let result =
             if sig.output().is_unit() { String::new() } else { format!(" -> {}", self.ty(sig.output(), span)?) };
         let mut lines = vec!["match x {".to_owned()];
-        for (variant, function) in &arms {
-            let mut given = given.clone();
-            given[0] = "v".into();
+        for (variant, of, function) in &arms {
+            let own = functions.iter().filter(|(holder, _)| holder == of).map(|(_, shown)| shown.clone());
+            let given: Vec<_> = std::iter::once("v".to_owned()).chain(own).chain(given[1..].iter().cloned()).collect();
             lines.push(format!(".{variant}(v) => {function}({})", given.join(", ")));
         }
         lines.push("}".into());
@@ -351,7 +385,7 @@ impl<'tcx> Tr<'tcx> {
             head: format!("pub fn {name}({})", params.join(", ")),
             result,
             body: braces(&lines),
-            calls: arms.into_iter().map(|(_, f)| f.clone()).collect(),
+            calls: arms.into_iter().map(|(.., f)| f.clone()).collect(),
             needs: BTreeSet::new(),
         })
     }
@@ -511,7 +545,7 @@ impl<'tcx> Cx<'_, 'tcx> {
     }
 
     /// What is passed as the function where there is none.
-    fn missing_function(&mut self, (inputs, output): Signature<'tcx>, span: Span) -> R<Clo<'tcx>> {
+    pub fn missing_function(&mut self, (inputs, output): Signature<'tcx>, span: Span) -> R<Clo<'tcx>> {
         let mut names = Vec::new();
         for (i, &t) in inputs.iter().enumerate() {
             if self.tr.is_callable(t) || self.tr.carries(t) {
@@ -603,7 +637,10 @@ impl<'tcx> Cx<'_, 'tcx> {
             return self.val(source);
         }
         let list = from.is_ref() && (from.peel_refs().is_slice() || from.peel_refs().is_str());
-        if from.is_ref() && !list || matches!(from.kind(), ty::Dynamic(..)) || self.tr.carries(from) {
+        if from.is_ref() && !list
+            || matches!(from.kind(), ty::Dynamic(..))
+            || self.tr.carries(from) && !self.goes_beside(from, *of)
+        {
             return no(span, format!("a `{from}` as a `{t}`"));
         }
         let shown = self.tr.ty(from, span)?.trim_start_matches("view ").to_owned();
@@ -620,7 +657,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         if !self.is_path(&text) {
             text = self.temp("object", &shown, &text);
         }
-        Ok(format!("{name}.{variant}({text})"))
+        self.object_beside(format!("{name}.{variant}({text})"), &text, from, *of, span)
     }
 
     /// A method called on a `&dyn Trait`.
@@ -640,7 +677,9 @@ impl<'tcx> Cx<'_, 'tcx> {
         self.tr.objects.get_mut(&object).unwrap().methods.insert(name.clone(), (def, generic));
         self.calls.insert(name.clone());
         let inputs = sig.inputs().to_vec();
-        let texts = self.operands(args, |cx, i, e| cx.arg(e, inputs[i]))?;
+        let mut texts = self.operands(args, |cx, i, e| cx.arg(e, inputs[i]))?;
+        let beside = self.function_args(&texts[0], receiver, span)?;
+        texts.splice(1..1, beside);
         Ok(format!("{name}({})", texts.join(", ")))
     }
 }

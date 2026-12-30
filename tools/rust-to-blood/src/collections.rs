@@ -65,6 +65,27 @@ impl<'tcx> Tr<'tcx> {
         t.is_ref() || self.holds_view(t)
     }
 
+    /// Whether a function lends a constant table of lists or of large arrays, given nothing that it
+    /// could be of. No view of a constant leaves a function in Blood, except of texts and bytes.
+    pub fn lends_table(&self, sig: &ty::FnSig<'tcx>) -> bool {
+        let output = sig.output();
+        let of = output.peel_refs();
+        let lists = of.builtin_index().is_some_and(|item| {
+            let mut parts = item.walk().filter_map(|part| part.as_type());
+            parts.any(|t| t.is_ref() && t.peel_refs().builtin_index().is_some())
+        });
+        let given = |t: &Ty<'tcx>| t.is_ref() || self.holds_view(*t);
+        output.is_ref() && (lists || of.is_array() && !self.by_value(of)) && !sig.inputs().iter().any(given)
+    }
+
+    /// Whether a function lists references into a tree. Blood gives a tree's items as copies, of which
+    /// no view leaves the function.
+    pub fn lists_tree(&self, sig: &ty::FnSig<'tcx>) -> bool {
+        self.adt_is(sig.output(), "Vec")
+            && self.refers(generic_first(sig.output()))
+            && sig.inputs().iter().any(|t| t.is_ref() && self.is_tree(t.peel_refs()))
+    }
+
     /// Whether a cell is in a value or in what it refers to.
     fn changes(&self, t: Ty<'tcx>) -> bool {
         t.walk().filter_map(|part| part.as_type()).any(|t| self.holds_cell(t, &mut Default::default()))
@@ -266,7 +287,7 @@ impl<'tcx> Tr<'tcx> {
             ty::Adt(_, args) if self.adt_is(t, "NonZero") => self.has_hash(args.type_at(0), span)?,
             ty::Adt(..) if self.adt_is(t, "String") || self.adt_is(t, "Discriminant") => true,
             ty::Adt(..) if matches!(self.named(t), Some(Named::PathBuf | Named::OsString | Named::BString)) => true,
-            ty::Adt(def, args) if def.did().is_local() => {
+            ty::Adt(def, _) if def.did().is_local() => {
                 let name = self.ty(t, span)?;
                 if self.text_key(t).is_some() {
                     self.key_text(t, span)?;
@@ -275,25 +296,36 @@ impl<'tcx> Tr<'tcx> {
                 if self.hashed.contains(&name) {
                     return Ok(true);
                 }
-                if self.table_keys.contains_key(&name) || self.hash_by_hand(t, &name, span)? {
-                    return Ok(true);
-                }
-                if !self.derived_eq(t) {
+                // One that holds itself is refused.
+                if !self.hashing.insert(name.clone()) {
                     return Ok(false);
                 }
-                for f in def.all_fields() {
-                    let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
-                    // A derived `Hash` goes through an array itself.
-                    let field = if let ty::Array(item, _) = *field.kind() { item } else { field };
-                    if !self.has_hash(field, span)? {
-                        return Ok(false);
-                    }
-                }
-                self.hashed.insert(name);
-                true
+                let found = self.parts_have_hash(t, &name, span);
+                self.hashing.remove(&name);
+                found?
             }
             _ => false,
         })
+    }
+
+    fn parts_have_hash(&mut self, t: Ty<'tcx>, name: &str, span: Span) -> R<bool> {
+        let ty::Adt(def, args) = t.kind() else { return Ok(false) };
+        if self.table_keys.contains_key(name) || self.hash_by_hand(t, name, span)? {
+            return Ok(true);
+        }
+        if !self.derived_eq(t) {
+            return Ok(false);
+        }
+        for f in def.all_fields() {
+            let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+            // A derived `Hash` goes through an array itself.
+            let field = if let ty::Array(item, _) = *field.kind() { item } else { field };
+            if !self.has_hash(field, span)? {
+                return Ok(false);
+            }
+        }
+        self.hashed.insert(name.to_owned());
+        Ok(true)
     }
 
     /// Write `Eq` and `Hash` for a struct in which Blood can't derive them, because of a `&str`
@@ -358,13 +390,26 @@ impl<'tcx> Tr<'tcx> {
         }
     }
 
-    /// The struct that stands for a key of arrays in a hash table, since only a type of the package
-    /// can be given a `Hash`. Going over such keys is refused.
+    /// The struct that stands for a key of arrays or of many parts in a hash table, since only a
+    /// type of the package can be given a `Hash`. Going over such keys is refused.
     pub fn table_key(&mut self, t: Ty<'tcx>, span: Span) -> R<Option<String>> {
         let hashes: Vec<_> = match t.kind() {
             ty::Array(..) => self.part_hash(t, "a.key").into_iter().collect(),
             ty::Tuple(ts) if ts.iter().any(|t| t.is_array()) => {
                 ts.iter().enumerate().filter_map(|(i, t)| self.part_hash(t, &format!("a.key.{i}"))).collect()
+            }
+            // Blood has `Eq` and `Hash` for tuples of up to four.
+            ty::Tuple(ts) if ts.len() > 4 && self.is_copy(t) => {
+                let mut hashes = Vec::new();
+                for (i, t) in ts.iter().enumerate() {
+                    let at = format!("a.key.{i}");
+                    match self.part_hash(t, &at) {
+                        Some(hash) if t.peel_refs().is_str() => hashes.push(hash),
+                        None if self.has_hash(t, span)? => hashes.push(at),
+                        _ => return Ok(None),
+                    }
+                }
+                hashes
             }
             _ => return Ok(None),
         };
@@ -379,8 +424,19 @@ impl<'tcx> Tr<'tcx> {
         let short = self.short(t);
         let name = self.unique(format!("Key_{short}"));
         self.table_keys.insert(of, name.clone());
-        self.type_text.insert(name.clone(), format!("@derive(Copy, Eq)\npub struct {name} {{\nkey: {shown}\n}}\n"));
-        self.write_hash(&name, "", hashes);
+        let (mut derived, mut eq) = ("Copy, Eq", String::new());
+        if let ty::Tuple(ts) = t.kind()
+            && ts.len() > 4
+        {
+            let parts: Vec<_> = (0..ts.len()).map(|i| format!("a.key.{i} == b.key.{i}")).collect();
+            derived = "Copy";
+            eq = format!(
+                "impl std.Eq for {name} {{\nfn eq(a: {name}, b: {name}) -> bool {{ {} }}\n}}\n\n",
+                parts.join(" && ")
+            );
+        }
+        self.type_text.insert(name.clone(), format!("@derive({derived})\npub struct {name} {{\nkey: {shown}\n}}\n"));
+        self.write_hash(&name, &eq, hashes);
         Ok(Some(name))
     }
 
@@ -516,21 +572,53 @@ impl<'tcx> Cx<'_, 'tcx> {
         Ok(name)
     }
 
+    /// The only field of a struct whose `Borrow` lends all of that, as in `struct Name(Vec<u8>)`.
+    fn lent_whole(&mut self, key: Ty<'tcx>, given: Ty<'tcx>) -> Option<Ty<'tcx>> {
+        let ty::Adt(def, args) = key.kind() else { return None };
+        if !def.is_struct() || !def.did().is_local() || def.all_fields().count() != 1 || !self.tr.same_parts(key) {
+            return None;
+        }
+        let tcx = self.tr.tcx;
+        let found = self.tr.trait_impl(key, tcx.get_diagnostic_item(rustc_span::sym::Borrow), Some(given))?;
+        let lend = tcx.associated_items(found).in_definition_order().find(|i| i.is_fn())?.def_id;
+        let (thir, mut e) = crate::exprs::thir_of(self.tr, lend.as_local()?).ok()?;
+        loop {
+            e = match &thir[e].kind {
+                ExprKind::Scope { value, .. } => *value,
+                ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } => *arg,
+                ExprKind::Block { block } if thir[*block].stmts.is_empty() => thir[*block].expr?,
+                ExprKind::Call { ty, args, .. } if matches!(ty.kind(), ty::FnDef(def, _) if self.std_name(*def) == "Deref::deref") => {
+                    args[0]
+                }
+                ExprKind::Field { .. } => break,
+                _ => return None,
+            }
+        }
+        let field = def.all_fields().next()?;
+        Some(tcx.normalize_erasing_regions(self.tr.env(), field.ty(tcx, args)))
+    }
+
     /// A key to look for in a collection of `key`s.
     pub fn sought_key(&mut self, x: String, given: Ty<'tcx>, key: Ty<'tcx>, tree: bool, span: Span) -> R<String> {
-        if tree && self.tr.is_array_key(key) {
-            if given.peel_refs() != key {
-                return no(span, format!("finding a `{key}` by a `{given}`"));
-            }
-            return Ok(self.own_array(x.trim_start_matches("move "), key, span)?.unwrap());
-        }
         if !tree && let Some(name) = self.tr.table_key(key, span)? {
             if given.peel_refs() != key {
                 return no(span, format!("finding a `{key}` by a `{given}`"));
             }
             return Ok(format!("{name} {{ key: {} }}", x.trim_start_matches("move ")));
         }
+        if tree && self.tr.is_array_key(key) {
+            if given.peel_refs() != key {
+                return no(span, format!("finding a `{key}` by a `{given}`"));
+            }
+            return Ok(self.own_array(x.trim_start_matches("move "), key, span)?.unwrap());
+        }
         let (given, key) = (given.peel_refs(), key.peel_refs());
+        if given != key
+            && let Some(part) = self.lent_whole(key, given)
+        {
+            let part = self.sought_key(x, given, part, tree, span)?;
+            return self.tr.construct(key, rustc_abi::FIRST_VARIANT, vec![(0, part)], span);
+        }
         let text = |t: Ty<'tcx>, cx: &Self| t.is_str() || cx.tr.adt_is(t, "String");
         let x = x.trim_start_matches("move ").to_owned();
         if text(given, self) && (text(key, self) || self.tr.adt_is(key, "Box") && generic_first(key).is_str()) {
@@ -587,6 +675,11 @@ impl<'tcx> Cx<'_, 'tcx> {
         {
             let parts = parts.iter().zip(ts.iter()).map(|(x, t)| self.table_item(x, t, span)).collect::<R<Vec<_>>>()?;
             return Ok(format!("({})", parts.join(", ")));
+        }
+        let whole = |of: Ty<'tcx>| self.tr.is_record(of) || self.tr.adt_is(of, "String");
+        if t.is_ref() && whole(t.peel_refs()) && self.is_path(x) {
+            // The table has a value of its own.
+            return Ok(format!("{x}.clone()"));
         }
         Ok(unsuffixed(&self.passed(x, t)))
     }
@@ -659,7 +752,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         Ok(true)
     }
 
-    fn is_name(&self, a: ty::GenericArg<'tcx>) -> bool {
+    pub fn is_name(&self, a: ty::GenericArg<'tcx>) -> bool {
         a.as_type().is_some_and(|t| self.tr.named(t).is_some())
     }
 
@@ -1070,6 +1163,8 @@ impl<'tcx> Cx<'_, 'tcx> {
         ) {
             self.no_array_key(of, name, span)?;
         }
+        // Blood can't compile `remove` on a table with references as keys.
+        let removes = if !tree && self.tr.refers(key) { "shift_remove" } else { "remove" };
         Ok(Some(match (method, kind) {
             ("len" | "is_empty", _) => format!("{owner}.{method}({})", self.place(first)?),
             ("is_disjoint", "HashSet") if !by_text => {
@@ -1101,7 +1196,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let a = read(self, false)?;
                 format!("{owner}.replace(mut {}, {}, ()).is_none()", a[0], a[1])
             }
-            ("remove", "HashMap" | "HashSet") if kinds.types().take(2).any(|t| self.tr.refers(t)) => {
+            ("remove", "HashMap") if self.tr.refers(kinds.type_at(1)) => {
                 return no(span, format!("`{name}` on a table that holds references, which Blood can't compile"));
             }
             ("remove", "HashSet") if by_text => {
@@ -1114,12 +1209,12 @@ impl<'tcx> Cx<'_, 'tcx> {
             }
             ("remove", "BTreeMap" | "HashMap") => {
                 let a = read(self, true)?;
-                let call = format!("{owner}.remove(mut {}, {})", a[0], a[1]);
+                let call = format!("{owner}.{removes}(mut {}, {})", a[0], a[1]);
                 self.taken_out(tree, &call, kinds.type_at(1), t, span)?
             }
             ("remove", "BTreeSet" | "HashSet") => {
                 let a = read(self, true)?;
-                format!("{owner}.remove(mut {}, {})", a[0], a[1])
+                format!("{owner}.{removes}(mut {}, {})", a[0], a[1])
             }
             ("contains_key", _) | ("contains", "BTreeSet" | "HashSet") => {
                 let a = read(self, true)?;
@@ -1159,6 +1254,22 @@ impl<'tcx> Cx<'_, 'tcx> {
                 return unit(self, format!("{owner}.reserve(mut {}, {})", a[0], unsuffixed(&a[1])));
             }
             ("retain", "HashMap" | "HashSet") => return self.hash_retain(args, span),
+            ("retain", "BTreeSet") => {
+                let place = self.mut_place(first)?;
+                let place = self.settled_place(&place)?;
+                let test = self.closure_of(args[1])?;
+                if self.tr.refers(key) {
+                    return no(span, format!("`retain` on `{of}`"));
+                }
+                let (tcx, k) = (self.tr.tcx, self.fresh("key"));
+                let (lines, ()) = self.buffer(|cx| {
+                    let given = vec![(k.clone(), Ty::new_imm_ref(tcx, tcx.lifetimes.re_erased, key))];
+                    let kept = cx.apply(&test, given, span)?;
+                    cx.push(format!("if !({kept}) {{ let _ = std.BTreeSet.remove(mut {place}, {k}) }}"));
+                    Ok(())
+                })?;
+                return unit(self, format!("for {k} in std.BTreeSet.to_vec_cloned({place}) {}", braces(&lines)));
+            }
             ("retain", "BTreeMap") => {
                 let place = self.mut_place(first)?;
                 let place = self.settled_place(&place)?;
@@ -1308,6 +1419,7 @@ impl<'tcx> Cx<'_, 'tcx> {
     /// Give an iterator that is bound to a variable its own position.
     pub fn keep_pipe(&mut self, pipe: &mut Pipe<'tcx>, mutable: bool) -> R<()> {
         // What only gives itself away whole needs a position only in its source.
+        self.pin(pipe, None, rustc_span::DUMMY_SP)?;
         match &mut pipe.src {
             Src::Flat(outer, _) if !mutable && !pipe.live => self.keep_pipe(outer, mutable),
             Src::Chain(a, b) if !mutable && !pipe.live && (holds_flat(a) || holds_flat(b)) => {
@@ -1341,7 +1453,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 Stage::TakeWhile(clo, is) | Stage::SkipWhile(clo, is) if copied(clo, self) => {
                     found.push((is, "bool".to_owned()))
                 }
-                Stage::Array(..) | Stage::Cloned | Stage::Lent | Stage::Present(_) => {}
+                Stage::Array(..) | Stage::Wide | Stage::Cloned | Stage::Lent | Stage::Present(_) => {}
                 _ => return no(span, "copying an iterator with a closure that keeps a state"),
             }
         }
@@ -1434,15 +1546,15 @@ impl<'tcx> Cx<'_, 'tcx> {
         let (Src::Pieces { .. }, [Stage::Array(..)], false) = (&pipe.src, &pipe.stages[..], pipe.live) else {
             return no(span, "an iterator as a value");
         };
-        if self.output().is_some_and(|t| t.is_ref() || self.tr.holds_view(t)) {
-            // The groups are copies, which no view may leave with.
+        if !self.written_out() && self.output().is_some_and(|t| t.is_ref() || self.tr.holds_view(t)) {
+            // The groups are copies, which no view may leave a function with.
             return no(span, "the groups of `as_chunks` where they could be returned");
         }
         if self.tr.changes(pipe.item) {
             return no(span, "the groups of `as_chunks` with a cell in them");
         }
         let group = self.tr.ty(pipe.item.builtin_deref(true).unwrap_or(pipe.item), span)?;
-        let list = self.temp("groups", &format!("Vec<{group}>"), "[]");
+        let list = self.new_list("groups", &format!("Vec<{group}>"));
         self.each(pipe, Vec::new(), None, "group", span, &mut |cx, x| {
             cx.push(format!("{list}.push({x})"));
             Ok(())
@@ -1468,9 +1580,10 @@ fn same_items<'tcx>(a: &Pipe<'tcx>, b: &Pipe<'tcx>) -> bool {
             (Stage::StepBy(_, a), Stage::StepBy(_, b)) => a == b,
             (Stage::Skip(_), Stage::Skip(_)) | (Stage::Take(_), Stage::Take(_)) => true,
             (Stage::Array(a, _), Stage::Array(b, _)) => a == b,
-            (Stage::Cloned, Stage::Cloned) | (Stage::Lent, Stage::Lent) | (Stage::Present(_), Stage::Present(_)) => {
-                true
-            }
+            (Stage::Wide, Stage::Wide)
+            | (Stage::Cloned, Stage::Cloned)
+            | (Stage::Lent, Stage::Lent)
+            | (Stage::Present(_), Stage::Present(_)) => true,
             _ => false,
         });
     stages

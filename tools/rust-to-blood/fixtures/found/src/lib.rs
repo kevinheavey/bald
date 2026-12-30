@@ -570,3 +570,26 @@ fn tuple_ref() {
     }
     assert_eq!(out, "1 [2]one [2]3none");
 }
+
+/// A place in a list by an index that may be there.
+pub fn make_room(regions: &mut Vec<(u64, u64)>, name: u64, size: u64) -> (u64, bool) {
+    let at = regions.iter().position(|r| r.0 == name);
+    if let Some(region) = at.map(|i| &mut regions[i])
+        && region.1 >= size
+    {
+        region.1 = size;
+        return (region.0, false);
+    }
+    at.map(|i| regions.remove(i));
+    regions.push((name, size));
+    (name, true)
+}
+#[test]
+fn by_an_index() {
+    let mut regions = vec![(1, 10), (2, 20)];
+    assert_eq!(make_room(&mut regions, 2, 5), (2, false));
+    assert_eq!(regions, [(1, 10), (2, 5)]);
+    assert_eq!(make_room(&mut regions, 1, 11), (1, true));
+    assert_eq!(make_room(&mut regions, 3, 1), (3, true));
+    assert_eq!(regions, [(2, 5), (1, 11), (3, 1)]);
+}

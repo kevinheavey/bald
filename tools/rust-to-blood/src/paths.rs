@@ -373,6 +373,11 @@ impl<'tcx> Cx<'_, 'tcx> {
                 self.push(format!("{place}.push_bytes({x})"));
                 "()".into()
             }
+            ("PathBuf", "add_extension") => {
+                let place = self.mut_place(args[0])?;
+                let x = self.name_arg(args[1])?;
+                format!("rs.PathBuf.add_extension(mut {place}, {x})")
+            }
             ("PathBuf", "pop") => {
                 let place = self.mut_place(args[0])?;
                 format!("rs.PathBuf.pop(mut {place})")

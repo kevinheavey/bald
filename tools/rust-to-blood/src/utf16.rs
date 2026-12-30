@@ -27,9 +27,10 @@ impl<'tcx> Cx<'_, 'tcx> {
 
     /// Whether nobody can tell that all items were made though only the first ones are used.
     fn all_at_once(&self, pipe: &Pipe<'tcx>) -> bool {
-        matches!(pipe.src, Src::Slice { .. })
+        !pipe.live
+            && matches!(pipe.src, Src::Slice { .. } | Src::Pieces { .. })
             && pipe.stages.iter().all(|stage| match stage {
-                Stage::Cloned | Stage::Lent => true,
+                Stage::Array(..) | Stage::Cloned | Stage::Lent => true,
                 Stage::Map(Clo::Item { def, .. }, _) => {
                     let name = self.std_name(*def);
                     !def.is_local() && ["from_le_bytes", "from_be_bytes"].iter().any(|n| name.ends_with(n))

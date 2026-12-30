@@ -1,0 +1,85 @@
+//! A `&mut` that a `match` or `if` gives, whose arms all lead to the same place but for its indices.
+//!
+//! The arms run as statements. Each one ends by keeping its indices in variables.
+use crate::exprs::Cx;
+use crate::lent::Sought;
+use crate::tr::{R, no};
+use rustc_hir::MatchSource;
+use rustc_middle::thir::{ExprId, ExprKind, Thir};
+use std::collections::HashSet;
+use std::rc::Rc;
+
+#[derive(Clone)]
+pub struct Landing<'tcx> {
+    thir: Rc<Thir<'tcx>>,
+    /// What gives the `&mut`, in each arm.
+    ends: HashSet<ExprId>,
+    sought: Sought,
+}
+
+impl<'tcx> Cx<'_, 'tcx> {
+    /// The place that the `match` or `if` at `e` leads to.
+    pub fn landed_place(&mut self, e: ExprId) -> R<String> {
+        let span = self.span(e);
+        let mut ends = HashSet::new();
+        self.ends(e, &mut ends);
+        let sought = Sought { known: self.names(), refills: self.refills.len(), ..Sought::default() };
+        let vars = self.vars.clone();
+        self.landings.push(Landing { thir: self.thir.clone(), ends, sought });
+        let done = self.buffer(|cx| cx.discard(e));
+        let landing = self.landings.pop().unwrap();
+        self.vars = vars;
+        let (lines, ()) = done?;
+        let Some(place) = landing.sought.place.filter(|_| landing.ends.is_empty()) else {
+            return no(span, "a `&mut` value of this form");
+        };
+        for slot in &landing.sought.slots {
+            self.push(format!("let {slot}: u64 = 0"));
+        }
+        self.out.extend(lines);
+        Ok(place)
+    }
+
+    fn ends(&self, e: ExprId, found: &mut HashSet<ExprId>) {
+        let e = self.peel(e);
+        if self.et(e).is_never() {
+            return;
+        }
+        match &self.thir[e].kind {
+            ExprKind::NeverToAny { .. } => {}
+            ExprKind::Match { arms, match_source: MatchSource::Normal, .. } => {
+                arms.iter().for_each(|a| self.ends(self.thir[*a].body, found));
+            }
+            ExprKind::If { then, else_opt: Some(other), .. } => {
+                self.ends(*then, found);
+                self.ends(*other, found);
+            }
+            ExprKind::Block { block } if self.thir[*block].expr.is_some() => {
+                self.ends(self.thir[*block].expr.unwrap(), found);
+            }
+            _ => {
+                found.insert(e);
+            }
+        }
+    }
+
+    /// Whether `e` is the end of an arm. Its place is kept then.
+    pub fn lands(&mut self, e: ExprId) -> R<bool> {
+        let here = |l: &Landing<'tcx>| Rc::ptr_eq(&l.thir, &self.thir);
+        let inner = self.peel(e);
+        if !self.landings.last().is_some_and(|l| here(l) && l.ends.contains(&inner)) {
+            return Ok(false);
+        }
+        let span = self.span(inner);
+        let mut landing = self.landings.pop().unwrap();
+        let open = self.refills.len();
+        let done = self.mut_place(inner).and_then(|place| {
+            self.put_back(open);
+            self.sought(&place, &mut landing.sought, span)
+        });
+        // An arm that is written twice comes here twice.
+        landing.ends.remove(&inner);
+        self.landings.push(landing);
+        done.map(|()| true)
+    }
+}

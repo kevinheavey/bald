@@ -1,11 +1,12 @@
 //! Readers: structs with a view that a method points further along.
 
+use crate::exprs::Cx;
 use crate::order::root;
 use crate::tr::Tr;
 use rustc_hir::HirId;
 use rustc_hir::def::DefKind;
 use rustc_hir::def_id::DefId;
-use rustc_middle::thir::{ExprKind, PatKind, StmtKind, Thir};
+use rustc_middle::thir::{ExprId, ExprKind, PatKind, StmtKind, Thir};
 use rustc_middle::ty::{self, Ty, TypeVisitableExt};
 use std::collections::HashSet;
 
@@ -36,12 +37,47 @@ impl<'tcx> Tr<'tcx> {
                 _ => None,
             })
             .collect();
+        let output = self.tcx.fn_sig(def).skip_binder().skip_binder().output();
+        let returns = self.views(output);
+        let list = |t: ty::Ty<'tcx>| {
+            let t = t.peel_refs();
+            self.adt_is(t, "Vec") && t.walk().nth(1).and_then(|a| a.as_type()).is_some_and(|t| t.is_ref())
+        };
+        // Blood ties the references that a list holds to the list.
+        let filters = (returns && thir.params.iter().any(|p| list(p.ty))).then(|| {
+            let calls = thir.exprs.iter().filter_map(|e| match &e.kind {
+                ExprKind::Call { ty, args, .. } => match ty.kind() {
+                    ty::FnDef(def, _) => Some((*def, args.first().copied()?)),
+                    _ => None,
+                },
+                _ => None,
+            });
+            let of = calls.filter(|(def, _)| {
+                let path = self.path(*def);
+                path.starts_with("std::vec::Vec::") && path.ends_with("::retain")
+            });
+            of.filter_map(|(_, list)| root(&thir, list)).collect::<Vec<_>>()
+        });
         let found = params.into_iter().any(|param| {
+            if filters.as_ref().is_some_and(|f| f.contains(&param)) {
+                return true;
+            }
             let parts = self.parts_of(&thir, param);
+            // What a pattern binds as a `&mut` is a place in the parameter too.
+            let within = |of: Option<HirId>| {
+                of.is_some_and(|of| {
+                    of == param
+                        || parts.contains(&of)
+                            && thir.exprs.iter().any(|e| {
+                                matches!(&e.kind, ExprKind::VarRef { id } if id.0 == of)
+                                    && e.ty.ref_mutability() == Some(ty::Mutability::Mut)
+                            })
+                })
+            };
             thir.exprs.iter().any(|e| match &e.kind {
                 ExprKind::Assign { lhs, rhs } => {
                     let t = thir[*lhs].ty;
-                    root(&thir, *lhs) == Some(param)
+                    within(root(&thir, *lhs))
                         && t.is_ref()
                         && matches!(t.peel_refs().kind(), ty::Slice(_) | ty::Str)
                         && mentions(&thir, thir[*rhs].span, &parts)
@@ -51,13 +87,23 @@ impl<'tcx> Tr<'tcx> {
                         && args.iter().any(|&a| {
                             thir[a].ty.ref_mutability() == Some(ty::Mutability::Mut) && root(&thir, a) == Some(param)
                         })
-                        && matches!(ty.kind(), ty::FnDef(def, _) if self.moves_lent(*def))
+                        && matches!(ty.kind(), ty::FnDef(def, _) if self.moves_lent(self.called(*def, *ty)))
                 }
                 _ => false,
             })
         });
         self.moved.insert(def, found);
         found
+    }
+
+    /// The function that a call by this name reaches, if its types are known.
+    fn called(&self, def: DefId, ty: Ty<'tcx>) -> DefId {
+        let ty::FnDef(_, args) = self.tcx.erase_and_anonymize_regions(ty).kind() else { return def };
+        let Some(args) = args.no_bound_vars().filter(|args| !args.has_param()) else { return def };
+        match ty::Instance::try_resolve(self.tcx, self.env(), def, args) {
+            Ok(Some(found)) => found.def_id(),
+            _ => def,
+        }
     }
 
     /// The variables with views that come out of `of`, and `of`.
@@ -100,6 +146,72 @@ impl<'tcx> Tr<'tcx> {
     fn views(&self, t: Ty<'tcx>) -> bool {
         // What a type parameter stands for isn't known here.
         t.is_ref() || t.has_param() || self.holds_view(t)
+    }
+}
+
+impl<'tcx> Cx<'_, 'tcx> {
+    /// Whether this is a view in a field of a struct lent to a function, which changes only other fields of
+    /// it. Blood takes a variable with that view for one of the struct, so the field is read where it is used.
+    pub fn reads_lent_field(&self, e: ExprId) -> bool {
+        let thir = &self.thir;
+        let t = self.et(e);
+        if t.ref_mutability() != Some(ty::Mutability::Not) || !matches!(t.peel_refs().kind(), ty::Slice(_) | ty::Str) {
+            return false;
+        }
+        let Some((of, field)) = lent_field(thir, e) else { return false };
+        let name = |x: &rustc_middle::thir::Expr<'tcx>| matches!(&x.kind, ExprKind::VarRef { id } if id.0 == of);
+        let lent = thir.exprs.iter().find(|&x| name(x)).is_some_and(|x| {
+            x.ty.ref_mutability() == Some(ty::Mutability::Mut)
+                && self.root_text(e).is_some_and(|n| self.params.iter().any(|(given, _)| *given == n))
+        });
+        let fields = thir
+            .exprs
+            .iter()
+            .filter(|x| matches!(&x.kind, ExprKind::Field { lhs, .. } if bare_name(thir, *lhs) == Some(of)));
+        // The struct is used in no other way, not even by a closure.
+        let whole = thir.exprs.iter().filter(|&x| name(x)).count() != fields.count();
+        let closed = thir.exprs.iter().any(|x| match &x.kind {
+            ExprKind::Closure(made) => {
+                let captures = self.tr.tcx.closure_captures(made.closure_id);
+                captures.iter().any(|c| c.get_root_variable() == of)
+            }
+            _ => false,
+        });
+        let mut other = false;
+        let same = thir.exprs.iter().any(|x| {
+            let changed = match &x.kind {
+                ExprKind::Assign { lhs, .. } | ExprKind::AssignOp { lhs, .. } => *lhs,
+                ExprKind::Borrow { arg, borrow_kind: rustc_middle::mir::BorrowKind::Mut { .. } } => *arg,
+                _ => return false,
+            };
+            let place = lent_field(thir, changed).filter(|(var, _)| *var == of);
+            other |= place.is_some_and(|(_, at)| at != field);
+            place.is_some_and(|(_, at)| at == field)
+        });
+        lent && !whole && !closed && other && !same
+    }
+}
+
+/// The variable of the struct that a place is in, and the field of it.
+fn lent_field(thir: &Thir<'_>, e: ExprId) -> Option<(HirId, usize)> {
+    match &thir[e].kind {
+        ExprKind::Scope { value, .. } => lent_field(thir, *value),
+        ExprKind::Field { lhs, name, .. } => {
+            lent_field(thir, *lhs).or_else(|| Some((bare_name(thir, *lhs)?, name.as_usize())))
+        }
+        ExprKind::Index { lhs, .. } => lent_field(thir, *lhs),
+        ExprKind::Deref { arg } | ExprKind::Borrow { arg, .. } => lent_field(thir, *arg),
+        _ => None,
+    }
+}
+
+/// The variable that this names, if it does nothing else.
+fn bare_name(thir: &Thir<'_>, e: ExprId) -> Option<HirId> {
+    match &thir[e].kind {
+        ExprKind::VarRef { id } => Some(id.0),
+        ExprKind::Scope { value, .. } => bare_name(thir, *value),
+        ExprKind::Deref { arg } => bare_name(thir, *arg),
+        _ => None,
     }
 }
 

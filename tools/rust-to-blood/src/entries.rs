@@ -160,8 +160,25 @@ impl<'tcx> Cx<'_, 'tcx> {
             return Ok(None);
         }
         let Some(entry) = self.entry_of(args[0]) else { return no(span, "an entry from elsewhere") };
-        if entry.tree || self.tr.refers(entry.of.0) || self.tr.refers(entry.of.1) {
+        let (key, value) = entry.of;
+        let taken = !entry.tree && self.tr.refers(key) && (self.tr.is_copy(value) || self.tr.has_empty(value));
+        if entry.tree || self.tr.refers(key) && !taken || self.tr.refers(value) {
             return no(span, format!("`{name}` of this map"));
+        }
+        if taken {
+            // Blood lends no value to change by a key with references in it.
+            let Entry { map, key, .. } = entry;
+            let shown = self.tr.ty(value, span)?;
+            let found = if self.tr.is_copy(value) {
+                format!("std.Map.get_cloned({map}, {key})")
+            } else {
+                format!("std.Map.replace(mut {map}, {key}.clone(), {})", self.default_of(value, span)?)
+            };
+            let found = self.temp("entry", &shown, &format!("rs.unwrap({found})"));
+            let back = format!("std.Map.insert(mut {map}, {key}.clone(), {})", self.passed(&found, value));
+            self.found_in.insert(back.clone(), vec![map]);
+            self.refills.push((self.loops.len(), back));
+            return Ok(Some(found));
         }
         let at = format!("std.Map.index_of_opt({}, {}) ?? std.u64.MAX", entry.map, entry.key);
         let at = self.temp("at", "u64", &at);
@@ -199,6 +216,9 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let value = self.val(args[1])?;
                 let key = self.clone_text(&key, of.0, span)?;
                 format!("rs.unwrap({owner}.replace(mut {map}, {key}, {value}))")
+            }
+            "remove" if !tree && self.tr.refers(of.0) => {
+                format!("rs.unwrap(std.Map.shift_remove(mut {map}, {key}))")
             }
             "remove" => format!("rs.unwrap({owner}.remove(mut {map}, {key}))"),
             _ => return no(span, format!("`{name}`")),

@@ -5,11 +5,18 @@
 //! references: the value is taken out, and goes back when the `&mut` ends.
 use crate::exprs::{Clo, Cx, braces};
 use crate::iters::{Pipe, Src, Stage};
-use crate::tr::{FnOut, R, no, unsuffixed};
+use crate::tr::{FnOut, R, Tr, no, unsuffixed};
 use rustc_middle::thir::{ExprId, ExprKind, Thir};
 use rustc_middle::ty::consts::ConstExt;
 use rustc_middle::ty::{self, Ty};
 use rustc_span::Span;
+
+impl<'tcx> Tr<'tcx> {
+    /// Whether this is a list, a table or a text, of which an empty one takes no memory.
+    pub fn has_empty(&self, t: Ty<'tcx>) -> bool {
+        self.collection(t).is_some() || ["Vec", "VecDeque", "String"].iter().any(|name| self.adt_is(t, name))
+    }
+}
 
 impl<'tcx> Cx<'_, 'tcx> {
     /// The place that `or_insert`, `or_insert_with` or `or_default` refers to.
@@ -50,6 +57,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             true => self.sought_key(texts[1].clone(), self.et(of[1]), key, false, span)?,
             false => self.key_to_keep(tree, &texts[1], key, key, span)?,
         };
+        self.no_array_key(map, "an entry", span)?;
         let key_type = match self.tr.table_key(key, span)? {
             Some(name) if !tree => name,
             _ if tree => self.tr.kept(key, span)?,
@@ -86,6 +94,11 @@ impl<'tcx> Cx<'_, 'tcx> {
             let new = if lines.len() == 1 { lines[0].clone() } else { braces(&lines) };
             format!("match {found} {{\n.Some(v) => v\n.None => {new}\n}}")
         };
+        // Blood takes no value out by a key with references in it, so an empty one replaces it.
+        let replaced = !tree && lent_key && !self.tr.refers(value) && self.tr.has_empty(value);
+        if !tree && lent_key && !replaced && !self.tr.is_copy(value) {
+            return no(span, format!("`{how}` on a table that holds references, which Blood can't compile"));
+        }
         if in_place {
             let at = if how == "or_insert" {
                 format!("std.Map.ensure(mut {place}, {key}, {new})")
@@ -99,11 +112,10 @@ impl<'tcx> Cx<'_, 'tcx> {
             self.push(format!("let {values} = std.Map.values_view_mut(mut {place})"));
             return Ok(Some(format!("{values}[{at}]")));
         }
-        if !tree && lent_key && !self.tr.is_copy(value) {
-            return no(span, format!("`{how}` on a table that holds references, which Blood can't compile"));
-        }
         let take = if self.tr.is_copy(value) {
             format!("{owner}.get_cloned({place}, {name})")
+        } else if replaced {
+            format!("std.Map.replace(mut {place}, {name}.clone(), {})", self.default_of(value, span)?)
         } else {
             format!("{owner}.remove(mut {place}, {name})")
         };

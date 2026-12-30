@@ -591,7 +591,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             gives = match stage {
                 Stage::StepBy(..) if i == 0 && gives == Gives::One && !is_mut(pipe.from) => gives,
                 Stage::Enumerate(var, false) if gives == Gives::One && var.is_empty() => gives,
-                Stage::Map(..) | Stage::Array(..) | Stage::Cloned | Stage::Lent | Stage::Inspect(_) => gives,
+                Stage::Map(..) | Stage::Array(..) | Stage::Wide | Stage::Cloned | Stage::Lent | Stage::Inspect(_) => {
+                    gives
+                }
                 Stage::Filter(_) | Stage::FilterMap(..) | Stage::Present(_) if gives != Gives::Many => Gives::AtMostOne,
                 Stage::Filter(_) | Stage::FilterMap(..) | Stage::Present(_) => gives,
                 _ => return None,
