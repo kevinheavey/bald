@@ -27,6 +27,54 @@
 "bald_relink_reason.Decline.Insts.CoreConvertFromShared0Str.from" = "fun _ => ok { kind := .Proof, cause := .Other, detail := default }"
 "alloc.vec.Vec.append" = "fun x y => if h : x.val.length + y.val.length ≤ Std.Usize.max then ok (.from (x.val ++ y.val) (by simpa using h), alloc.vec.Vec.new _) else fail .undef"
 
+[coff]
+roots = ["crate::ParsedHeaders::read", "crate::ParsedHeaders::decode_symbols", "crate::CoffObject::weak_external", "crate::CoffObject::symbol_name", "crate::CoffObject::relocs", "crate::ParsedHeaders::finish", "crate::CoffObject::section_name_at", "crate::CoffObject::section_data", "bald_coff_archive::parse_short_import_ref"]
+include = ["bald_binary_read::_", "bald_coff_types::_", "bald_coff_index::_", "bald_coff_archive::is_bigobj", "bald_coff_archive::is_msvc_gl", "bald_coff_archive::MSVC_GL_CLASS", "bald_coff_archive::parse_short_import_ref", "bald_coff_archive::ShortImportRef", "bald_coff_archive::nul_terminated", "bald_coff_archive::IMPORT_TYPE_CONST", "bald_coff_archive::IMPORT_NAME_ORDINAL", "bald_coff_archive::IMPORT_NAME_EXPORTAS"]
+opaque = ["bald_coff_index::section_headers::_::read", "bald_coff_index::ahead::_", "crate::_::note"]
+cases = "CoffCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], LoopRounds = [], CoffRecords = ["row_exact", "decode_exact", "at_exact", "marks_exact", "new_exact"], CoffRelocs = ["parse_exact"], CoffSymbols = ["end_exact"], CoffNames = ["title_exact"], CoffDeclare = ["declare_exact"], CoffComdats = ["note_exact"], CoffLoop = [], CoffWalk = ["all_rounds"], CoffTable = ["finished"], CoffDecode = ["symbols_exact"], CoffHeader = ["header_exact"], CoffStrings = ["strings_exact", "last_zero"], CoffOpen = ["open_exact"], MarkHot = [], CoffLong = ["set_exact", "get_exact", "rank_exact"], CoffDigits = ["digits_exact", "digit_exact"], CoffInline = ["inline_exact"], CoffTitles = ["titled_exact", "spelled_exact"], CoffNamed = ["finish_exact", "name_exact"], CoffSections = ["headers_exact", "data_exact", "relocs_exact", "record_exact"], CoffGroups = ["all_entries", "group_exact"], CoffWeak = ["weak_exact", "first_exact"], CoffReads = ["section_exact", "object_exact"], ShortImport = ["cut_exact", "import_exact"] }
+
+[coff.models]
+"core.slice.Slice.last" = "fun s => ok s.val.getLast?"
+"I32.Insts.CoreConvertFromU16.from" = "fun x => ok (UScalar.hcast .I32 x)"
+"I32.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from" = "fun x => ok (if x.val < 2^31 then .Ok (UScalar.hcast .I32 x) else .Err ())"
+"Usize.Insts.CoreFmtLowerHex.fmt" = "fail"
+"U32.Insts.CoreFmtLowerHex.fmt" = "fail"
+"core.iter.traits.iterator.Iterator.for_each.default" = "fun _ _ => fail .panic"
+"core.mem.size_of" = "ok 40#usize"
+"core.num.error.TryFromIntError.Insts.CoreFmtDisplay.fmt" = "fail"
+"core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.for_each" = "fun _ _ => fail .panic"
+"alloc.borrow.Cow.to_mut" = "fun c => match c with | .Owned o => ok (o, .Owned) | .Borrowed b => do let o ← ToOwnedInst.to_owned b; ok (o, .Owned)"
+"alloc.string.String.Insts.CoreFmtDebug.fmt" = "fail"
+"anyhow.error.Error.msg" = "fun _ => ok ()"
+"anyhow.error.Error.context" = "fun _ _ => ok ()"
+"anyhow.Error.Insts.CoreConvertFrom.from" = "fun _ => ok ()"
+"core.str.converts.from_utf8" = "fun s => ok (if (Str.utf8 s).validateUTF8 then .Ok s else .Err ())"
+"core.str.error.Utf8Error" = "Unit"
+"core.str.error.Utf8Error.Insts.CoreFmtDebug.fmt" = "fail"
+"core.str.error.Utf8Error.Insts.CoreFmtDisplay.fmt" = "fail"
+"anyhow.context.ext.StdError.Blanket.ext_context" = "fun _ _ => ok ()"
+"core.result.Result.Insts.AnyhowContext.with_context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())"
+"SectionNotes.note" = "fun notes _ _ _ _ => ok notes"
+"bald_coff_directive_option.DirectiveKinds" = "Unit"
+"bald_coff_directive_option.DirectiveKinds.of" = "fun _ => ok ()"
+"bald_coff_directive_sources.SourceDirective" = "Unit"
+"bald_coff_directive_sources.SourceDirective.name" = "fun _ => fail .panic"
+"bald_input_origin.Origin.Insts.CoreDefaultDefault.default" = "ok ()"
+"bald_coff_index.ahead.Ahead" = "Unit"
+"bald_coff_index.ahead.Ahead.Insts.CoreDefaultDefault.default" = "ok ()"
+"bald_par.Mutex" = "T"
+"bald_par.Mutex.Insts.CoreDefaultDefault.default" = "coredefaultDefaultInst.default"
+"core.any.TypeId" = "Unit"
+"bald_par.Once" = "Option T"
+"bald_par.Once.Insts.CoreDefaultDefault.default" = "ok none"
+"bald_par.Once.set" = "fun _ _ => ok (.Ok ())"
+"bald_error.unsupported" = "fun _ => ok ()"
+"bald_input_origin.Origin" = "Unit"
+"memchr_1.memchr.memchr" = "fun x s => ok (if h : s.val.findIdx (· == x) < s.val.length then some (Usize.ofNatCore (s.val.findIdx (· == x)) (by have := h.le.trans s.property; scalar_tac)) else none)"
+"memchr_1.memchr.memrchr" = "fun x s => ok (if h : s.val.reverse.findIdx (· == x) < s.val.length then some (Usize.ofNatCore (s.val.length - 1 - s.val.reverse.findIdx (· == x)) (by have := s.property; scalar_tac)) else none)"
+"bald_coff_index.section_headers.SectionHeaders.read" = "fun data offset count => ok (if h : offset.val + 40*count.val ≤ data.val.length then some (.Borrowed (.from ((List.range count.val).map fun i => let b := fun k => data.val.getD (offset.val + 40*i + k) 0#u8; let half := fun k => core.num.U16.from_le_bytes (Array.make 2#usize [b k, b (k+1)]); let word := fun k => core.num.U32.from_le_bytes (Array.make 4#usize [b k, b (k+1), b (k+2), b (k+3)]); { «name» := Array.make 8#usize [b 0, b 1, b 2, b 3, b 4, b 5, b 6, b 7], virtual_size := word 8, virtual_address := word 12, size_of_raw_data := word 16, pointer_to_raw_data := word 20, pointer_to_relocations := word 24, pointer_to_line_numbers := word 28, number_of_relocations := half 32, number_of_line_numbers := half 34, characteristics := word 36 }) (by simp; have := data.property; scalar_tac))) else none)"
+
 [pe-directory-merge]
 roots = ["crate::place_alias", "crate::pack"]
 include = ["bald_pe_write_plan::OutSec", "bald_arithmetic::_"]

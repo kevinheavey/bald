@@ -2,7 +2,7 @@ use anyhow::{Context, Result, bail};
 use bald_ar::{ARCHIVE_MAGIC, THIN_MAGIC};
 use bald_binary_read::FixedRecord;
 use bald_error::implementation::integer_context as int_context;
-use bstr::{BStr, BString, ByteSlice};
+use bstr::BString;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::path::{Path, PathBuf};
 
@@ -767,9 +767,9 @@ pub fn parse_short_import(body: &[u8]) -> Result<ShortImport> {
         (import.machine == IMAGE_FILE_MACHINE_ARM64EC).then(|| bald_pe_arm64ec_names::demangled(import.name)).flatten();
     Ok(ShortImport {
         machine: import.machine,
-        dll: import.dll.to_owned(),
-        name: demangled.map_or_else(|| import.name.to_owned(), BString::from),
-        import_name: import.import_name.to_owned(),
+        dll: import.dll.into(),
+        name: demangled.map_or_else(|| import.name.into(), BString::from),
+        import_name: import.import_name.into(),
         import_type: import.import_type,
         name_type: import.name_type as u8,
         direct_dll: false,
@@ -781,12 +781,18 @@ pub fn parse_short_import(body: &[u8]) -> Result<ShortImport> {
 
 struct ShortImportRef<'a> {
     machine: u16,
-    dll: &'a BStr,
-    name: &'a BStr,
-    import_name: &'a BStr,
+    dll: &'a [u8],
+    name: &'a [u8],
+    import_name: &'a [u8],
     import_type: u16,
     name_type: u16,
     ordinal_or_hint: u16,
+}
+
+/// The text before the first NUL, and what follows that.
+fn nul_terminated(text: &[u8]) -> Option<(&[u8], &[u8])> {
+    let end = text.iter().position(|&b| b == 0)?;
+    Some((&text[..end], &text[end + 1..]))
 }
 
 fn parse_short_import_ref(body: &[u8]) -> Result<ShortImportRef<'_>> {
@@ -818,26 +824,19 @@ fn parse_short_import_ref(body: &[u8]) -> Result<ShortImportRef<'_>> {
     if type_field & !0x1f != 0 || import_type > IMPORT_TYPE_CONST || name_type > IMPORT_NAME_EXPORTAS {
         return Err(bald_error::unsupported(format!("unsupported short-import type field {type_field:#06x}")));
     }
-    let mut it = rest.split(|&c| c == 0);
-    let name_bytes = it.next().unwrap_or(&[]);
-    let dll_bytes = it.next().context("short import member has no NUL-terminated DLL name")?;
-    if name_bytes.is_empty() || dll_bytes.is_empty() {
+    let (name, rest) = nul_terminated(rest).context("short import member has no NUL-terminated symbol name")?;
+    let (dll, rest) = nul_terminated(rest).context("short import member has no NUL-terminated DLL name")?;
+    if name.is_empty() || dll.is_empty() {
         bail!("short import member has an empty symbol or DLL name");
     }
-    let name = name_bytes.as_bstr();
-    let dll = dll_bytes.as_bstr();
-    let stripped =
-        if name.first().is_some_and(|b| matches!(b, b'?' | b'@' | b'_')) { name[1..].as_bstr() } else { name };
+    let stripped = if matches!(name[0], b'?' | b'@' | b'_') { &name[1..] } else { name };
     let import_name = match name_type {
-        IMPORT_NAME_ORDINAL => b"".as_bstr(),
+        IMPORT_NAME_ORDINAL => b"",
         IMPORT_NAME_NAME => name,
         IMPORT_NAME_NOPREFIX => stripped,
-        IMPORT_NAME_UNDECORATE => stripped.split(|&b| b == b'@').next().unwrap_or_default().as_bstr(),
-        IMPORT_NAME_EXPORTAS => {
-            let export = it.next().context("short IMPORT_NAME_EXPORTAS member has no export-name string")?;
-            export.as_bstr()
-        }
-        _ => unreachable!(),
+        IMPORT_NAME_UNDECORATE => stripped.iter().position(|&b| b == b'@').map_or(stripped, |at| &stripped[..at]),
+        // The type field was checked: this is IMPORT_NAME_EXPORTAS.
+        _ => nul_terminated(rest).context("short IMPORT_NAME_EXPORTAS member has no export-name string")?.0,
     };
     if name_type != IMPORT_NAME_ORDINAL && import_name.is_empty() {
         bail!("short import member has an empty derived import name");

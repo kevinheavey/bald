@@ -32,16 +32,22 @@ pub fn long_name_offset(text: &str) -> Option<usize> {
     let Some(digits) = text.strip_prefix('/') else {
         return text.parse().ok();
     };
-    digits.bytes().try_fold(0usize, |offset, digit| {
-        let value = match digit {
-            b'A'..=b'Z' => digit - b'A',
-            b'a'..=b'z' => digit - b'a' + 26,
-            b'0'..=b'9' => digit - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            _ => return None,
-        };
-        offset.checked_mul(64)?.checked_add(usize::from(value))
+    let mut offset = 0usize;
+    for &digit in digits.as_bytes() {
+        let value = base64_digit(digit)?;
+        offset = offset.checked_mul(64)?.checked_add(usize::from(value))?;
+    }
+    Some(offset)
+}
+
+fn base64_digit(digit: u8) -> Option<u8> {
+    Some(match digit {
+        b'A'..=b'Z' => digit - b'A',
+        b'a'..=b'z' => digit - b'a' + 26,
+        b'0'..=b'9' => digit - b'0' + 52,
+        b'+' => 62,
+        b'/' => 63,
+        _ => return None,
     })
 }
 

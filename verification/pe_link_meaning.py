@@ -512,6 +512,41 @@ def malformed(root):
     return f"malformed: {count + len(cases)} changes rejected"
 
 
+def declarations(root):
+    """A symbol without a section can declare an empty one. Its value has the flags, which decide where that starts."""
+    work = root / "declarations"
+    work.mkdir()
+
+    def coff(flags):
+        """A byte of `.data$a`, the declared `.data$b`, and code with the address of that."""
+        section = lambda name, *fields: struct.pack("<8s6IHHI", name, 0, 0, *fields)
+        symbol = lambda *fields: struct.pack("<8sIhHBB", *fields, 0)
+        return b"".join((struct.pack("<HHIIIHH", 0x8664, 2, 0, 119, 2, 0, 0),
+                         section(b".text", 8, 100, 108, 0, 1, 0, 0x60500020), section(b".data$a", 1, 118, 0, 0, 0, 0, 0xC0100040),
+                         bytes(8), struct.pack("<IIH", 0, 1, 3), b"\xaa",
+                         symbol(b"start", 0, 1, 0x20, 2), symbol(b".data$b", flags, 0, 0, 104), struct.pack("<I", 4)))
+
+    args = ["/nodefaultlib", "/entry:start", "/subsystem:console", "/fixed", "/out:app.exe", "main.obj"]
+    # Flags by the alignment that they ask for.
+    groups = {4: (0, 0xC0000040, 0xC0100040, 0xC1300040), 64: (0xC0400040, 0xC0500040, 0xC1700040), 1024: (0xC0800040, 0xC0B00040),
+              1: (0xC0000048, 0xC0700048)}
+    good, bad = 0, 0
+    for linker in LINKERS:
+        for align, group in groups.items():
+            for flags in group:
+                (work / "main.obj").write_bytes(coff(flags))
+                run(LINKERS[linker], *args, where=work)
+                expect(work, f"{linker}: a section declared with {flags:#x}", True, "app.exe", args)
+                good += 1
+            # A place is also good for less.
+            for other, (*_, flags) in groups.items():
+                if other != align:
+                    (work / "main.obj").write_bytes(coff(flags))
+                    expect(work, f"{linker}: a section declared with {group[-1]:#x}, not {flags:#x}", other < align, "app.exe", args)
+                    good, bad = (good + 1, bad) if other < align else (good, bad + 1)
+    return f"declarations: {good} programs accepted, {bad} rejected"
+
+
 def folds(root):
     """Functions with equal bytes may share an address only if their relocations agree too."""
     work = root / "folds"
@@ -666,7 +701,7 @@ def main():
         jobs = [pool.submit(damages, root, m, linker) for m in MACHINES for linker in LINKERS]
         jobs += [pool.submit(edits, root, m, linker, i) for m in MACHINES for linker, i in (("lld", False), ("bald", False), ("bald", True))]
         jobs += [pool.submit(moves, root, m) for m in MACHINES]
-        jobs += [pool.submit(test, root) for test in (tables, malformed, folds, weak_calls, unused)]
+        jobs += [pool.submit(test, root) for test in (tables, malformed, declarations, folds, weak_calls, unused)]
         for job in jobs:
             print(job.result(), flush=True)
     if ERRORS:
