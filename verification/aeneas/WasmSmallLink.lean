@@ -125,8 +125,8 @@ theorem stands_caller : Stands caller' caller where
   symbol := by
     intro i sy h
     match i with
-    | 0 => cases h; exact ⟨_,by simp [caller,object]; rfl,spelled_main,same_flags _,by decide +kernel,by decide +kernel,by decide +kernel,by decide +kernel⟩
-    | 1 => cases h; exact ⟨_,by simp [caller,object]; rfl,spelled_f,same_flags _,by decide +kernel,by decide +kernel,by decide +kernel,by decide +kernel⟩
+    | 0 => cases h; exact ⟨_,by simp [caller,object]; rfl,fun _ => spelled_main,same_flags _,by decide +kernel,by decide +kernel,by decide +kernel,by decide +kernel⟩
+    | 1 => cases h; exact ⟨_,by simp [caller,object]; rfl,fun _ => spelled_f,same_flags _,by decide +kernel,by decide +kernel,by decide +kernel,by decide +kernel⟩
     | i+2 => cases h
   groups := by simp [caller,object,caller',file]
   member := by
@@ -139,7 +139,7 @@ theorem stands_inline : Stands inline' inline where
   symbol := by
     intro i sy h
     match i with
-    | 0 => cases h; exact ⟨_,by simp [inline,object]; rfl,spelled_g,same_flags _,by decide +kernel,by decide +kernel,by decide +kernel,by decide +kernel⟩
+    | 0 => cases h; exact ⟨_,by simp [inline,object]; rfl,fun _ => spelled_g,same_flags _,by decide +kernel,by decide +kernel,by decide +kernel,by decide +kernel⟩
     | i+1 => cases h
   groups := by simp [inline,object,inline',file]; exact spelled_g
   member := by
@@ -165,7 +165,7 @@ theorem stands_callee : Stands callee' callee where
   symbol := by
     intro i sy h
     match i with
-    | 0 => cases h; exact ⟨_,by simp [callee,object]; rfl,spelled_f,same_flags _,by decide +kernel,by decide +kernel,by decide +kernel,by decide +kernel⟩
+    | 0 => cases h; exact ⟨_,by simp [callee,object]; rfl,fun _ => spelled_f,same_flags _,by decide +kernel,by decide +kernel,by decide +kernel,by decide +kernel⟩
     | i+1 => cases h
   groups := by simp [callee,object,callee',file]
   member := by

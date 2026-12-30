@@ -93,7 +93,7 @@ theorem selected_right {g : Setting} {l : Link} {parsed listed others : List Nat
     exact ⟨f,hb,hi⟩
   -- Bald's symbol for one of the file.
   have there : ∀ {b f i : Nat} {sy}, parsed[b]? = some f → (g.file f).symbols[i]? = some sy → ∃ o s, os.val[x.object b]? = some o ∧
-      o.symbols.val[i]? = some s ∧ Spelled s.«name» sy.name ∧ WasmChosen.SameFlags s.flags.val sy.flags := by
+      o.symbols.val[i]? = some s ∧ (sy.kind ≠ .section_ → Spelled s.«name» sy.name) ∧ WasmChosen.SameFlags s.flags.val sy.flags := by
     intro b f i sy hb hy
     obtain ⟨o,ho,all,_⟩ := h.object (place hb) (List.mem_of_getElem? hb)
     obtain ⟨s,hs,a,b⟩ := all i sy hy
@@ -105,7 +105,7 @@ theorem selected_right {g : Setting} {l : Link} {parsed listed others : List Nat
     rw [← held _ f i o s sy (place hb) (List.mem_of_getElem? hb) ho hs hy c]
     show (do heldOf (← os.val[x.object b]?) (← symbol? os.val (x.object b,i))) = _
     simp [symbol?,ho,hs]
-  have to_ : ∀ {b f i : Nat} {sy}, parsed[b]? = some f → (g.file f).symbols[i]? = some sy → ∃ z, Spelled z sy.name ∧
+  have to_ : ∀ {b f i : Nat} {sy}, parsed[b]? = some f → (g.file f).symbols[i]? = some sy → ∃ z, (sy.kind ≠ .section_ → Spelled z sy.name) ∧
       x.to b i = if sy.flags &&& 3 = 2 then (x.object b,i) else (look z).getD (x.object b,i) := by
     intro b f i sy hb hy
     obtain ⟨o,s,ho,hs,a,c⟩ := there hb hy
@@ -144,14 +144,14 @@ theorem selected_right {g : Setting} {l : Link} {parsed listed others : List Nat
     obtain ⟨z,sp,e⟩ := to_ hb hy
     obtain ⟨id,lt,name_⟩ := number hb hy kind loc
     rw [← name_] at sp ch
-    obtain ⟨p,f',hp,hq,found_⟩ := table.chosen id z c.1 c.2 lt sp ch
+    obtain ⟨p,f',hp,hq,found_⟩ := table.chosen id z c.1 c.2 lt (sp kind) ch
     rw [e,ite_eq_right (by simpa [WasmLink.Meaning.Symbol.isLocal] using loc),found_,sole hq (place hp)]; rfl
   · intro b i s hs kind loc ch sup
     obtain ⟨f,hb,hy⟩ := symbols_ hs
     obtain ⟨z,sp,e⟩ := to_ hb hy
     obtain ⟨id,lt,name_⟩ := number hb hy kind loc
     rw [← name_] at sp ch sup
-    rw [e,ite_eq_right (by simpa [WasmLink.Meaning.Symbol.isLocal] using loc),table.nobody id z lt sp ch sup]; rfl
+    rw [e,ite_eq_right (by simpa [WasmLink.Meaning.Symbol.isLocal] using loc),table.nobody id z lt (sp kind) ch sup]; rfl
 
 #print axioms table_right
 #print axioms selected_right

@@ -234,8 +234,8 @@ A local run skips libraries that are not installed. On Ubuntu they are
 If Bald and the Lean linker both accept a file, they read the same in it. [`object_says`](../verification/aeneas/WasmParseSays.lean) says so of the
 object that `parse_checked` returns. The translations of Bald's crates each have a type `Object` of their own, so it says what the object is in plain Lean:
 [`Says`](../verification/WasmLinkSays.lean) relates a `Plain.Object` to the file. The command `plain_object` in [PlainObject](../verification/aeneas/PlainObject.lean) defines how the
-objects of a translation read as such records (`said`), so that proofs about later steps can begin with `Says`. The first is
-[`reads_said`](../verification/aeneas/WasmReachSaid.lean): the walk that finds what is live sees the relocations of the file.
+objects of a translation read as such records (`said`), so that proofs about later steps can begin with `Says`:
+[`reads_said`](../verification/aeneas/WasmReachSaid.lean) for the walk that finds what is live, and [`stands_said`](../verification/aeneas/WasmChosenSaid.lean) for selection.
 [`object_held`](../verification/aeneas/WasmParseWhole.lean) has what the Lean linker finds at each step of Bald's parser: the tables of the module, custom sections,
 the linking section and relocations.
 

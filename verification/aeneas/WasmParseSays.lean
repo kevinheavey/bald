@@ -14,7 +14,7 @@ variable {σ : Type} [Foreign σ] [Calls σ]
 
 plain_object fun (o : Object) (c : Part) => ((listed o.relocations).drop c.relocs.start.val).take (c.relocs.end.val - c.relocs.start.val)
 
-theorem kindOf_code (k : SymbolKind) : kindOf (code k) = k := by cases k <;> rfl
+theorem kindOf_code (k : SymbolKind) : kindOf (code k) = some k := by cases k <;> rfl
 
 theorem fixup_is {r : Reloc} {f : Fixup} (h : Is r f) : fixup r = f := by
   obtain ⟨a,b,c,d⟩ := h
@@ -140,7 +140,7 @@ theorem fresh_said {o : Object} {c : Part} {at_ : Nat} {w : ByteArray} (h : Fres
 theorem symbol_said {n : WasmLink.Numbered} {file : ObjectFile} {numbers : List Nat} (module_ : n.module = file.module)
     (customs : ∀ t i : Nat, n.customs[t]? = some (some i) ↔ numbers[i]? = some t) {data : Slice Part} {segments : _root_.Array WasmLink.Segment}
     (threads : ∀ (k : Nat), (∃ c, data.val[k]? = some c ∧ c.tls = true) ↔ (segments[k]?).any (·.threadLocal) = true)
-    {s s' : Symbol} {x : WasmLink.Symbol} (small : x.flags &&& 3 ≠ 3) {imported : WasmLink.Space → Nat} (good : WasmLink.symbolOk n.module imported x = true)
+    {s s' : Symbol} {x : WasmLink.Symbol} {imported : WasmLink.Space → Nat} (good : WasmLink.symbolOk n.module imported x = true)
     (h : Holds n s x) (mark : Marked256 data s s') : SaysSymbol file numbers (plainSymbol s') (x.marked segments) := by
   have on : OnThread data s ↔ ∃ k a b, x.definition = .data k a b ∧ (segments[k]?).any (·.threadLocal) = true := by
     have shape := h.definition
@@ -165,7 +165,7 @@ theorem symbol_said {n : WasmLink.Numbered} {file : ObjectFile} {numbers : List 
         rw [WasmLink.symbolOk,d] at good
         simp only [Bool.and_eq_true,beq_iff_eq] at good
         exact good.1.2
-      refine ⟨by rw [h.kind,kind]; rfl,?_,u9,by rw [h.flags]; exact small,(threads _).mpr c⟩
+      refine ⟨by rw [h.kind,kind]; rfl,?_,u9,by rw [h.flags]; exact h.bound.1,(threads _).mpr c⟩
       cases u4 : s.flags.val.testBit 4 with
       | false => rfl
       | true => have := h.undefined.mp u4; rw [d] at this; cases this
@@ -191,7 +191,17 @@ theorem symbol_said {n : WasmLink.Numbered} {file : ObjectFile} {numbers : List 
         rw [ite_eq_right fun c => no (on.mpr ⟨k,a,b,d,c⟩)]
       · rfl
   obtain ⟨r1,r2,r3,r4,r5,r6,r7,r8⟩ := rest
-  refine ⟨?_,r8,?_,?_,?_,?_⟩
+  have low (m : Nat) : (m ||| 0x100) &&& 3 = m &&& 3 ∧ (m ||| 0x100).testBit 9 = m.testBit 9 := by
+    rw [Nat.and_or_distrib_right,Nat.testBit_or,show Nat.testBit 0x100 9 = false by decide,Bool.or_false]; simp
+  have low : (x.marked segments).flags &&& 3 = x.flags &&& 3 ∧ (x.marked segments).flags.testBit 9 = x.flags.testBit 9 := by
+    unfold WasmLink.Symbol.marked
+    split
+    · split
+      · exact low _
+      · exact ⟨rfl,rfl⟩
+    · exact ⟨rfl,rfl⟩
+  refine ⟨?_,r8,?_,?_,?_,?_,by rw [low.1]; exact h.bound.1,fun u => by rw [low.1]; rw [k3] at u; exact h.bound.2.1 (h.flags ▸ h.undefined.mpr u),
+    fun nine => by rw [k1]; rw [low.2] at nine; exact h.bound.2.2 nine⟩
   · change kindOf s'.kind = _; rw [r1,h.kind,kindOf_code,k1]
   · intro no; change named s'.name = _; rw [r2,k2]; exact h.called (k1 ▸ no)
   · change s'.flags.val.testBit 4 = true ↔ _; rw [r6,k3]; exact h.undefined
@@ -364,7 +374,7 @@ theorem split_last {α β : Type} {R : α → β → Prop} {x : α} {l : List α
     obtain ⟨front,y,rfl,f,last⟩ := ih rest
     exact ⟨_ :: front,y,rfl,.cons one f,last⟩
 
-theorem indirect_said (i : Std.U32) : plainSymbol (indirect i) = ⟨.table,0x90,i.val,0,0,"__indirect_function_table"⟩ := by
+theorem indirect_said (i : Std.U32) : plainSymbol (indirect i) = ⟨some .table,0x90,i.val,0,0,"__indirect_function_table"⟩ := by
   have : nameOf bald_wasm_types.table_type.INDIRECT = "__indirect_function_table" := by decide +kernel
   unfold plainSymbol indirect
   rw [this]; rfl
@@ -485,6 +495,7 @@ theorem object_says {path nm : String} {b : Slice Std.U8} {file : ObjectFile} (h
   have f5 : o.table_types = o0.table_types := by same_field (fun o : Object => o.table_types)
   have f6 : o.functions = o0.functions := by same_field (fun o : Object => o.functions)
   have f7 : o.tags = o0.tags := by same_field (fun o : Object => o.tags)
+  have f11 : o.discarded_tags = o0.discarded_tags := by same_field (fun o : Object => o.discarded_tags)
   have f8 : o.global_types = o0.global_types := by same_field (fun o : Object => o.global_types)
   have f9 : o.defined_globals = o0.defined_globals := by same_field (fun o : Object => o.defined_globals)
   have f10 : o.data_passive = o0.data_passive := by same_field (fun o : Object => o.data_passive)
@@ -549,8 +560,7 @@ theorem object_says {path nm : String} {b : Slice Std.U8} {file : ObjectFile} (h
     have mem : raw_.symbols.toList[i] ∈ raw_.symbols := by simp
     have h1 := (List.forall₂_iff_get.mp held_).2 i (by omega) lk
     have h2 := (List.forall₂_iff_get.mp mark).2 i (by omega) li
-    have := symbol_said (file := raw_.marked) rfl customs_ threads (WasmLink.Parse.decoded_flags (WasmLink.Parse.written_decoded written laid.layout) _ mem)
-      (good.symbols _ mem) h1 h2
+    have := symbol_said (file := raw_.marked) rfl customs_ threads (good.symbols _ mem) h1 h2
     simpa [WasmLink.ObjectFile.marked] using this
   have o3_symbols : o4.symbols = v := (congrArg (·.symbols) relocs.same).trans (congrArg (·.symbols) e3)
   rw [o3_symbols] at marks
@@ -591,6 +601,9 @@ theorem object_says {path nm : String} {b : Slice Std.U8} {file : ObjectFile} (h
       change o.tags.val.map _ = _
       rw [f7,begun.own.2.1]
       exact (map_same (g := id) (fun a b h => h) held.tags).trans (List.map_id _)
+    discardedTags := by
+      change o.discarded_tags.val = raw_.module.tags.toList.map _
+      rw [f11,begun.tags,held.tags.length_eq,List.map_const']
     globalTypes := by
       change o.global_types.val.map _ = _
       rw [f8,begun.globals.1]

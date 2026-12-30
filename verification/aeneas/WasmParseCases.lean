@@ -308,14 +308,40 @@ instance : Calls Unit where
 /-- An object with an imported function, one of its own, a variable in a segment with the name `.tdata`, and a section `.a`. -/
 def bytes : Slice Std.U8 := .from [0#u8,97#u8,115#u8,109#u8,1#u8,0#u8,0#u8,0#u8,1#u8,4#u8,1#u8,96#u8,0#u8,0#u8,2#u8,9#u8,1#u8,3#u8,101#u8,110#u8,118#u8,1#u8,102#u8,0#u8,0#u8,3#u8,2#u8,1#u8,0#u8,10#u8,4#u8,1#u8,2#u8,0#u8,11#u8,11#u8,7#u8,1#u8,0#u8,65#u8,0#u8,11#u8,1#u8,7#u8,0#u8,4#u8,2#u8,46#u8,97#u8,9#u8,0#u8,39#u8,7#u8,108#u8,105#u8,110#u8,107#u8,105#u8,110#u8,103#u8,2#u8,5#u8,10#u8,1#u8,6#u8,46#u8,116#u8,100#u8,97#u8,116#u8,97#u8,0#u8,0#u8,8#u8,16#u8,3#u8,0#u8,16#u8,0#u8,0#u8,0#u8,1#u8,1#u8,103#u8,1#u8,0#u8,1#u8,118#u8,0#u8,0#u8,1#u8] (by simp; scalar_tac)
 
+/-- What clang 18 makes of this with `--target=wasm32 -O1 -fno-inline -matomics -mbulk-memory`:
+```
+extern "C" void f(int *);
+_Thread_local int t = 7;
+inline void g() { f(&t); }
+__attribute__((constructor)) static void start() { g(); }
+asm(".section .custom_section.a,\"\",@\n.byte 9\n");
+``` -/
+def clang : List Nat := [
+  0, 97, 115, 109, 1, 0, 0, 0, 1, 136, 128, 128, 128, 0, 2, 96, 0, 0, 96, 1, 127, 0, 2, 212, 128, 128, 128, 0, 4, 3, 101, 110, 118, 15, 95, 95, 108,
+  105, 110, 101, 97, 114, 95, 109, 101, 109, 111, 114, 121, 2, 0, 1, 3, 101, 110, 118, 10, 95, 95, 116, 108, 115, 95, 98, 97, 115, 101, 3, 127, 1, 3,
+  101, 110, 118, 1, 102, 0, 1, 3, 101, 110, 118, 25, 95, 95, 105, 110, 100, 105, 114, 101, 99, 116, 95, 102, 117, 110, 99, 116, 105, 111, 110, 95,
+  116, 97, 98, 108, 101, 1, 112, 0, 0, 3, 131, 128, 128, 128, 0, 2, 0, 0, 12, 129, 128, 128, 128, 0, 1, 10, 160, 128, 128, 128, 0, 2, 8, 0, 16, 130,
+  128, 128, 128, 0, 11, 21, 0, 35, 128, 128, 128, 128, 0, 65, 128, 128, 128, 128, 0, 106, 16, 128, 128, 128, 128, 0, 11, 11, 138, 128, 128, 128, 0, 1,
+  0, 65, 0, 11, 4, 7, 0, 0, 0, 0, 131, 128, 128, 128, 0, 1, 97, 9, 0, 227, 128, 128, 128, 0, 7, 108, 105, 110, 107, 105, 110, 103, 2, 8, 166, 128,
+  128, 128, 0, 5, 0, 2, 1, 10, 95, 90, 76, 53, 115, 116, 97, 114, 116, 118, 0, 5, 2, 5, 95, 90, 49, 103, 118, 2, 16, 0, 1, 132, 2, 1, 116, 0, 0, 4, 0,
+  16, 0, 5, 140, 128, 128, 128, 0, 1, 8, 46, 116, 100, 97, 116, 97, 46, 116, 2, 2, 6, 133, 128, 128, 128, 0, 1, 255, 255, 3, 0, 7, 139, 128, 128, 128,
+  0, 1, 5, 95, 90, 49, 103, 118, 0, 1, 1, 2, 0, 154, 128, 128, 128, 0, 10, 114, 101, 108, 111, 99, 46, 67, 79, 68, 69, 4, 4, 0, 4, 1, 7, 13, 2, 21,
+  19, 3, 0, 0, 26, 4, 0, 184, 128, 128, 128, 0, 9, 112, 114, 111, 100, 117, 99, 101, 114, 115, 1, 12, 112, 114, 111, 99, 101, 115, 115, 101, 100, 45,
+  98, 121, 1, 12, 85, 98, 117, 110, 116, 117, 32, 99, 108, 97, 110, 103, 17, 49, 56, 46, 49, 46, 51, 32, 40, 49, 117, 98, 117, 110, 116, 117, 49, 41,
+  0, 194, 128, 128, 128, 0, 15, 116, 97, 114, 103, 101, 116, 95, 102, 101, 97, 116, 117, 114, 101, 115, 4, 43, 7, 97, 116, 111, 109, 105, 99, 115, 43,
+  11, 98, 117, 108, 107, 45, 109, 101, 109, 111, 114, 121, 43, 15, 109, 117, 116, 97, 98, 108, 101, 45, 103, 108, 111, 98, 97, 108, 115, 43, 8, 115,
+  105, 103, 110, 45, 101, 120, 116]
+
+def compiled : Slice Std.U8 := .from (clang.map fun n => ⟨.ofNat 8 n⟩) (by rw [List.length_map,show clang.length = 462 by decide +kernel]; scalar_tac)
+
 /-- The number of functions, the number and size of each custom section, and the kind, flags and index of each symbol. -/
-def whole : Option (Nat × List (Nat × Nat) × List (Nat × Nat × Nat)) :=
-  match (parse.parse_checked "" bytes false).match with
+def whole (b : Slice Std.U8 := bytes) : Option (Nat × List (Nat × Nat) × List (Nat × Nat × Nat)) :=
+  match (parse.parse_checked "" b false).match with
   | .ok (.Ok o) => some (o.functions.val.length,o.custom.val.map fun c => (c.section.val,c.chunk.bytes.val.length),
       o.symbols.val.map fun s => (s.kind.val,s.flags.val,s.index.val))
   | _ => none
 
-def WholeFunctions := whole
+def WholeFunctions := whole compiled
 def WholeCustom := whole
 def WholeThread := whole
 def WholeAny := whole

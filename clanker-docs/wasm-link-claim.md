@@ -185,7 +185,7 @@ The driver is `link_impl` in [link.rs](../crates/bald-wasm-frontend/src/link.rs)
 | Stage | Functions of Bald | Theorems |
 | --- | --- | --- |
 | Arguments | `bald_wasm_args::parse_link` | [Option histories, limits, output kinds, entry point](aeneas.md#webassembly-runtime-options-and-backend-readers). None says that the result is that of `Settings.parse` |
-| Reading | `bald_wasm_load::load::run`, `bald_wasm_parse`, `bald_wasm_archive` | [Symbols and relocations of an object](link-wasm.md#what-is-proved-about-balds-parser), numbers and [custom sections](../verification/aeneas/WasmCustom.lean) |
+| Reading | `bald_wasm_load::load::run`, `bald_wasm_parse`, `bald_wasm_archive` | [Objects](link-wasm.md#what-is-proved-about-balds-parser), numbers and [custom sections](../verification/aeneas/WasmCustom.lean) |
 | Selection | `archive_resolve::run`, which runs [`rounds`](../crates/bald-wasm-archive-rounds/src/lib.rs) and calls [`load_order::order`](../crates/bald-wasm-load-order/src/load_order.rs) and `select::definitions` | **[The order of the files](#the-order-of-the-files)** and **[the winner of each name](#the-definition-of-each-name)**. [Names under `--wrap`](../verification/aeneas/WrapHistory.lean) |
 | Liveness | `bald_wasm_gc_roots::prepare`, `bald_wasm_gc_walk::walk` | **[The ordered walk](#what-stays)**. [The bitmaps of marks](../verification/aeneas/MarkEnd.lean) |
 | Numbers | `bald_wasm_imports::imports::run`, `bald_wasm_memory_layout::layout`, `bald_wasm_memory_values::assign`, `bald_wasm_image_layout::layout::prepare` | [Functions](#which-numbers-functions-have), [imports](#which-numbers-imports-have), [table entries, globals and tags](#table-entries-and-the-modules-own-globals-and-tags), [tables](#which-numbers-tables-have), [data](#where-bald-places-data), [order of segments](../verification/aeneas/WasmDataGroups.lean), [stack and heap](../verification/aeneas/WasmPlace.lean), [merged types](../verification/aeneas/WasmTypeMerge.lean) |
@@ -415,7 +415,8 @@ So `follows` gives `winner_right` its table, and `firsts_right` its notes.
 to what the table has for its name (`resolve_exact`). The premises are left for others to prove:
 
 - `Stands`, `Owned` and `Read`: an object says what its file says, with the same symbols, flags and groups, and marks no part as a member of a group yet. Bald may also mark a variable
-  as thread-local where its segment is (`SameFlags`). This is for the [reader of objects](lean-linker-roadmap.md#stream-139-reading-webassembly-links).
+  as thread-local where its segment is (`SameFlags`), and gives the symbols of sections no name. `stands_said`, `read_said` and `held_said` in
+  [WasmChosenSaid](../verification/aeneas/WasmChosenSaid.lean) prove this for [what the parser returns](link-wasm.md#what-is-proved-about-balds-parser), given the two premises about files below.
 - `Rows`: the rows that Bald recorded for a file are its global definitions. `record` in [rows.rs](../crates/bald-wasm-resolution/src/rows.rs) makes one row for each symbol
   that other files see, in their order (`rows_exact` in [WasmRows](../verification/aeneas/WasmRows.lean)), and from that follows `Rows` (`rows_right`).
   They are also the rows that `order_right` asks for (`Setting.Good.rows`, proved by `shows_right`): `select_comdats` marks exactly the members of groups (`grouped_right`), and `Object.grouped` reads

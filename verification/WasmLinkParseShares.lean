@@ -278,66 +278,6 @@ theorem decoded_linking {path : String} {m : Module} {ss : Array Section} {file 
       exact ⟨linking, start, all, comdats, inits, there, first, frames_, part a, part b, part c, rfl, part d, rfl⟩
   · cases h
 
-private theorem many_all {g : Get α} {P : α → Prop} (each_ : ∀ b p v q, g b p = .ok (v, q) → P v) (n : Nat) : ∀ {b : ByteArray} {p q : Nat} {found vs : Array α},
-    (∀ v ∈ found, P v) → g.many n found b p = .ok (vs, q) → ∀ v ∈ vs, P v := by
-  induction n with
-  | zero => intro b p q found vs old h; cases h; exact old
-  | succ n ih =>
-    intro b p q found vs old h
-    obtain ⟨v, r, one, h⟩ := get_bind.1 h
-    exact ih (fun w mem => (Array.mem_push.1 mem).elim (old w) fun e => e ▸ each_ _ _ _ _ one) h
-
-theorem vec_all {g : Get α} {P : α → Prop} (each_ : ∀ b p v q, g b p = .ok (v, q) → P v) {b : ByteArray} {p q : Nat} {vs : Array α}
-    (h : vec g b p = .ok (vs, q)) : ∀ v ∈ vs, P v := by
-  obtain ⟨n, r, -, h⟩ := get_bind.1 h
-  exact many_all each_ n (by simp) h
-
-private theorem indexed_flags {t : Numbered} {kind : SymbolKind} {imports : Array Nat} {flags : Nat} {b : ByteArray} {p q : Nat} {s : WasmLink.Symbol}
-    (h : WasmLink.indexed t kind imports flags b p = .ok (s, q)) : s.flags = flags := by
-  unfold WasmLink.indexed at h
-  obtain ⟨index, _, _, h⟩ := get_bind.1 h
-  split at h
-  all_goals
-    obtain ⟨name, _, _, h⟩ := get_bind.1 h
-    dsimp only at h
-    split at h
-    · cases h; rfl
-    · split at h
-      · cases h
-      · cases e : imports[index]? with
-        | none => rw [e] at h; cases h
-        | some i => rw [e] at h; cases h; rfl
-
-/-- No symbol is both weak and local. -/
-theorem symbol_flags {t : Numbered} {b : ByteArray} {p q : Nat} {s : Symbol} (h : symbolEntry t b p = .ok (s, q)) : s.flags &&& 3 ≠ 3 := by
-  unfold symbolEntry at h
-  obtain ⟨kind, _, _, h⟩ := get_bind.1 h
-  obtain ⟨flags, _, _, h⟩ := get_bind.1 h
-  obtain ⟨_, _, good, h⟩ := get_bind.1 h
-  have good : flags &&& 3 ≠ 3 := by
-    unfold Get.check at good
-    split at good
-    · rename_i c; simp only [Bool.and_eq_true, bne_iff_ne] at c; exact c.2
-    · cases good
-  suffices s.flags = flags from this ▸ good
-  split at h
-  · exact indexed_flags h
-  · obtain ⟨name, _, _, h⟩ := get_bind.1 h
-    split at h
-    · cases h; rfl
-    · obtain ⟨_, _, _, h⟩ := get_bind.1 h
-      obtain ⟨_, _, _, h⟩ := get_bind.1 h
-      obtain ⟨_, _, _, h⟩ := get_bind.1 h
-      cases h; rfl
-  · exact indexed_flags h
-  · obtain ⟨_, _, _, h⟩ := get_bind.1 h
-    obtain ⟨index, _, _, h⟩ := get_bind.1 h
-    obtain ⟨i, _, _, h⟩ := get_bind.1 h
-    cases h; rfl
-  · exact indexed_flags h
-  · exact indexed_flags h
-  · cases h
-
 theorem written_decoded {path : String} {b : ByteArray} {file : ObjectFile} (h : readWritten path b = .ok file) {ss : Array Section}
     (layout : readLayout b = .ok (file.module, ss)) : decodeObject path file.module ss = .ok file := by
   obtain ⟨⟨m, ss'⟩, l, h⟩ := bind_ok.1 (label_ok h)
@@ -346,21 +286,6 @@ theorem written_decoded {path : String} {b : ByteArray} {file : ObjectFile} (h :
   obtain ⟨_, _, h⟩ := bind_ok.1 h
   cases h
   exact dec
-
-theorem decoded_flags {path : String} {m : Module} {ss : Array Section} {file : ObjectFile} (h : decodeObject path m ss = .ok file) :
-    ∀ s ∈ file.symbols, s.flags &&& 3 ≠ 3 := by
-  obtain ⟨_, _, parts, _, _, _, _, _, symbols, _⟩ := decoded_linking h
-  unfold PartOf at symbols
-  split at symbols
-  · unfold whole at symbols
-    split at symbols
-    · rename_i read
-      split at symbols
-      · cases symbols
-        exact vec_all (fun _ _ _ _ => symbol_flags) read
-      · cases symbols
-    · cases symbols
-  · rw [symbols]; simp
 
 theorem object_lists {path : String} {b : ByteArray} {file : ObjectFile} (h : readWritten path b = .ok file) :
     ∃ ss, readLayout b = .ok (file.module, ss) ∧ (∀ c ∈ file.module.customs, isList c = true → ReadsList c (listOf c)) ∧
@@ -417,5 +342,4 @@ theorem object_lists {path : String} {b : ByteArray} {file : ObjectFile} (h : re
 
 #print axioms object_lists
 #print axioms decoded_linking
-#print axioms decoded_flags
 end WasmLink.Parse

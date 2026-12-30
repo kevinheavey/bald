@@ -11,8 +11,8 @@ set_option hygiene false in
 /-- `plain_object records` defines `said`, which reads Bald's `Object` as a plain one. `records o c` are the relocations of the chunk `c` of `o`. -/
 macro "plain_object" records:term : command => `(
   /-- The kinds of symbols as object files number them. -/
-  def kindOf (k : Std.U8) : WasmLink.SymbolKind :=
-    match k.val with | 0 => .func | 1 => .data | 2 => .global | 3 => .section_ | 4 => .tag | _ => .table
+  def kindOf (k : Std.U8) : Option WasmLink.SymbolKind :=
+    match k.val with | 0 => some .func | 1 => some .data | 2 => some .global | 3 => some .section_ | 4 => some .tag | 5 => some .table | _ => none
 
   /-- Names are read byte by byte, as the Lean linker does. -/
   def nameOf (s : Str) : String := CoreLink.spell (LinkBytes.bytes s.val)
@@ -38,8 +38,8 @@ macro "plain_object" records:term : command => `(
 
   def plainImport (item : Std.U32 → WasmLink.External) (i : bald_wasm_object.object.Import) : WasmLink.Import := ⟨nameOf i.module,nameOf i.name,item i.ty⟩
 
-  def plainPart (e : bald_wasm_object.object.ComdatKind × Std.U32) : WasmLink.Part :=
-    match e.1 with | .Function => .func e.2.val | .Custom => .custom e.2.val | _ => .data e.2.val
+  def plainPart (e : bald_wasm_object.object.ComdatKind × Std.U32) : Option WasmLink.Part :=
+    match e.1 with | .Function => some (.func e.2.val) | .Data => some (.data e.2.val) | .Custom => some (.custom e.2.val) | _ => none
 
   /-- What Bald's object says. -/
   def said (o : bald_wasm_object.object.Object) : WasmLink.Plain.Object where
@@ -50,6 +50,7 @@ macro "plain_object" records:term : command => `(
     tables := o.table_types.val.map fun t => ⟨WasmValues.value t.element,t.minimum.val,t.maximum.map (·.val),t.wide⟩
     functions := o.functions.val.map (·.val)
     tags := o.tags.val.map (·.val)
+    discardedTags := o.discarded_tags.val
     globalTypes := o.global_types.val.map WasmValues.global
     code := o.code.val.map (plainChunk o)
     data := o.data.val.map (plainChunk o)
