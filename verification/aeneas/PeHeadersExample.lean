@@ -53,5 +53,23 @@ theorem read_back (run : write_headers_inner blank inputs = ok (.Ok (),written))
   refine ⟨by simpa [inputs] using many,?_⟩
   simpa [PeDirectories.handed,word,inputs,Array.make] using each
 
+/-- Whatever the headers are, the bytes from the end of the section table on stay zero. -/
+theorem behind {out : Slice Std.U8} (run : write_headers_inner blank inputs = ok (.Ok (),out)) :
+    [504,1023,1024,2559].map (fun i => (LinkBytes.bytes out.val).data[i]?) = [some 0,some 0,some 0,some 0] := by
+  have edited := headers_alone _ _ _ no_stub run
+  have ends : offset inputs.dos_stub inputs.options.gnu_ld + 24 + tail inputs + 136 + 40*inputs.section_order.val.length = 504 := by
+    have := start; unfold table at this; rw [this]; simp [inputs]
+  rw [ends] at edited
+  have all : ∀ i ∈ [504,1023,1024,2559], (LinkBytes.bytes blank.val).data[i]? = some 0 := by
+    intro i mem
+    have lt : i < 2560 := by revert i; decide
+    rw [EditedBytes.at_place,show blank.val = List.replicate 2560 0#u8 from Slice.from_val ..,List.getElem?_replicate,ite_eq_left lt]
+    rfl
+  refine List.map_congr_left (g := fun _ => some 0) fun i mem => (edited.others i fun e own => ?_).trans (all i mem)
+  obtain rfl := List.mem_singleton.mp own
+  right
+  revert i; decide
+
 #print axioms read_back
+#print axioms behind
 end PeHeadersExample

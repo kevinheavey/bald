@@ -557,7 +557,7 @@ modules = { HeaderWidths = ["wide_exact"] }
 roots = ["crate::write_headers_inner", "crate::write_dependent_load_flags"]
 include = ["bald_coff_types::_", "bald_binary_read::endian::_", "bald_arithmetic::_", "bald_pe_write_types::_", "bald_pe_write_plan::OutSec", "bald_pe_write_plan::_::raw_size", "bald_pe_warning::_", "bstr::bstring::_"]
 cases = "HeaderCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], HeaderStore = [], IteratorStream = [], HeaderFields = ["options_run"], HeaderParts = ["memory_run", "directories_run"], HeaderRest = ["sections_run"], HeaderEncode = ["offset_run", "encode_says"], HeaderWrites = ["headers_exact", "directories_exact", "sections_exact"], PeHeaderStage = ["headers_stage"], PeSections = ["regions_read"], PeDirectories = ["directory_read"], PeHeadersExample = ["read_back"], PeFrontExample = ["fronted"], LoadFlags = ["flags_exact"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], HeaderStore = [], IteratorStream = [], HeaderFields = ["options_run"], HeaderParts = ["memory_run", "directories_run"], HeaderRest = ["sections_run"], HeaderEncode = ["offset_run", "encode_says"], LinkBytes = [], EditedBytes = [], HeaderWrites = ["headers_exact", "headers_alone", "directories_exact", "sections_exact"], PeHeaderStage = ["headers_stage"], PeSections = ["regions_read"], PeDirectories = ["directory_read"], PeHeadersExample = ["read_back", "behind"], PeFrontExample = ["fronted"], LoadFlags = ["flags_exact"] }
 
 [codeview-reindex]
 roots = ["crate::check_indices", "crate::rewrite_references"]
