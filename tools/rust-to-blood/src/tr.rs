@@ -463,7 +463,11 @@ impl<'tcx> Tr<'tcx> {
         sig.inputs().iter().chain([&sig.output()]).any(|&t| self.is_iterator(t) && !self.stored_iterator(t))
             || matches!(sig.output().kind(), ty::Closure(..) | ty::FnDef(..))
             || sig.inputs().iter().any(|&t| {
-                self.closure_lends(t) || self.closure_takes_lent(t) || moves_view(t) || self.takes_function(t)
+                self.closure_lends(t)
+                    || self.closure_takes_lent(t)
+                    || self.closure_changes_view(t)
+                    || moves_view(t)
+                    || self.takes_function(t)
             })
     }
 

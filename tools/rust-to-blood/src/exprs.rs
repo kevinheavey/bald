@@ -1859,6 +1859,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             return Ok(Some(text));
         }
+        if other.is_none() && self.only_shrinks(cond, then) {
+            return Ok((!discard).then(|| "()".into()));
+        }
         if let Some(done) = self.if_let(cond, then, other, discard)? {
             return Ok(done);
         }
@@ -3967,7 +3970,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             || self.tr.lends_locked(def, generic)
             || self.tr.stores_given(&sig) && !self.tr.recurs(def);
         let bound = bound || self.wants_expansion(def, &sig);
-        let bound = bound || !self.tr.recurs(def) && self.seems_lent(def, &sig, args, span);
+        let bound = bound
+            || !self.tr.recurs(def)
+                && (self.seems_lent(def, &sig, args, span)
+                    || self.lends_piece(args, sig.inputs())
+                    || self.reads_for_result(def, &sig, args));
         if self.expands(&sig) || self.tr.copies_text(def) || made || bound || self.lends_literal(&sig, args) {
             if self.tr.is_iterator(sig.output()) || matches!(sig.output().kind(), ty::Closure(..) | ty::FnDef(..)) {
                 return no(span, "an iterator or closure as a value");

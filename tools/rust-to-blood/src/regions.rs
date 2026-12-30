@@ -1,5 +1,5 @@
 //! What lifetimes and types say about where a reference can go.
-use crate::exprs::{Cx, atom};
+use crate::exprs::{Cx, Var, atom};
 use crate::order::root;
 use crate::tr::{FnOut, R, Tr, no};
 use rustc_hir::HirId;
@@ -149,6 +149,13 @@ impl<'tcx> Tr<'tcx> {
             return !returned && !sig.inputs().iter().any(|&t| self.lists_static(t, &mut Vec::new()));
         }
         matches!(region.kind(), ty::ReBound(..)) && sig.inputs_and_output.iter().map(named).sum::<usize>() == 1
+    }
+
+    /// Whether the result can't refer to the `i`th argument itself: a `&mut` whose lifetime isn't in it.
+    fn apart_from_result(&self, def: DefId, i: usize) -> bool {
+        let sig = self.tcx.fn_sig(def).instantiate_identity().skip_norm_wip().skip_binder();
+        let Some(&ty::Ref(region, ..)) = sig.inputs().get(i).map(|t| t.kind()) else { return false };
+        !sig.output().walk().any(|part| part.as_region() == Some(region))
     }
 
     /// Whether something in a `&mut` keeps `&'static str`s as views.
@@ -453,6 +460,23 @@ impl<'tcx> Cx<'_, 'tcx> {
                 && owned.iter().any(|t| viewed.contains(t))
                 && self.tr.only_looked_at(def, i)
                 && self.lent_later(arg, span)
+        })
+    }
+
+    /// Whether a call changes a reader that is made here, and gives a part of what that reads, which
+    /// the result of this function may hold. Blood takes the part for a view of the reader, which ends here.
+    pub fn reads_for_result(&self, def: DefId, sig: &ty::FnSig<'tcx>, args: &[ExprId]) -> bool {
+        let given = |t: Ty<'tcx>| t.is_ref() || self.tr.holds_view(t);
+        if !given(sig.output()) || !self.output.is_some_and(given) {
+            return false;
+        }
+        args.iter().zip(sig.inputs()).enumerate().any(|(i, (&arg, t))| {
+            t.ref_mutability() == Some(ty::Mutability::Mut)
+                && self.tr.holds_view(t.peel_refs())
+                && self.tr.apart_from_result(def, i)
+                && self.lender(arg).is_some_and(|var| {
+                    matches!(self.vars.get(&var), Some(Var::Text(name)) if !self.params.iter().any(|(given, _)| given == name))
+                })
         })
     }
 

@@ -35,6 +35,8 @@ bald-elf-arm-pc
 bald-elf-hash
 bald-elf-i386
 bald-elf-image-headers
+bald-elf-incr-endbr-codec
+bald-elf-incr-errata-state
 bald-elf-incr-route
 bald-elf-loongarch
 bald-elf-lto-relink
@@ -80,6 +82,8 @@ bald-jobserver-tokens
 bald-layout-address-dependence
 bald-layout-unloaded
 bald-library-target
+bald-llvm-assembly-symbols
+bald-llvm-deplibs
 bald-llvm-locate
 bald-llvm-string-set
 bald-lto-control
