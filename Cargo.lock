@@ -20518,8 +20518,11 @@ dependencies = [
 name = "bald-pe-gc-definitions"
 version = "1.0.0"
 dependencies = [
+ "anyhow",
  "bald-coff",
+ "bald-coff-index",
  "bald-par",
+ "bald-pe-comdat",
  "bald-pe-externals",
  "bald-pe-names",
  "bald-pe-write-types",

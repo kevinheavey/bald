@@ -257,6 +257,10 @@ image has no address for it. The layers:
 - [PeLinkLookup](../verification/PeLinkLookup.lean), plain Lean: the search for a name in the walk's tables (`Lookup.Finds`). It finds the section that the
   link means (`Lookup.agrees`) if each row is right. [PeBindSearch](../verification/aeneas/PeBindSearch.lean) proves that `Bindings::resolve` does this
   search, and [PeNameChains](../verification/aeneas/PeNameChains.lean) that it finds the end of any chain of names, also of a long one, whose ends it remembers.
+- [PeBindRows](../verification/aeneas/PeBindRows.lean): what `retain_reachable` puts in those tables. A symbol defines its name in a section only if selection kept
+  that and the symbol doesn't lead a copy that was replaced (`define_exact`). Of several definitions the first in a section counts (`add_exact`,
+  `section_exact`). The table of imports has the names of all records (`imported_exact`), and an alternate name of a pointer stays only if it leads to
+  something that is defined (`drop_exact`, `known_exact`).
 
 What it assumes:
 
@@ -265,8 +269,9 @@ What it assumes:
 - **Parts of the start** (`Began`, `Asks`): `retain_reachable` calls `sections` for each object and `queue` for all names, with those of `fixed`, the exports and
   `/include` among them. The driver puts the function that loads DLLs late there. For ARM64EC, which the claim doesn't have, the walk runs again
   for the entry thunks.
-- **Rows of names** (`Lookup.Fits`): the walk looks names up in tables of its own, before the link gives them their meaning. A definition has to be in the section
-  that the name means, and a weak or alternate name has to mean what it leads to. A symbol's ID has to stand for its name.
+- **Rows of names** (`Lookup.Fits`): the walk looks names up in tables of its own, before the link gives them their meaning. A weak or alternate name has to mean
+  what it leads to, and the definitions of a name that count have to be in one section, the one that it means (`first_right`). `NameMap` has to add the
+  definitions of a name in input order, and a symbol's ID has to stand for its name.
 - **Reading** (`Reads`, `Fits`, `Known`): the objects, symbols and roles are those of the files.
 - **Selection** (`Roles`, `Sees`, `Whole`): which COMDAT copies count, that a section in no group has no role, what goes with what, and that nothing refers
   to a local symbol of a copy that lost. This is only about lists of the C runtime that are in use and rows of functions that stay: Bald drops others

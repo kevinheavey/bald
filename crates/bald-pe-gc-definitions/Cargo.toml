@@ -9,6 +9,9 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+anyhow.workspace = true
+bald-coff-index.workspace = true
+bald-pe-comdat.workspace = true
 bald-coff.workspace = true
 bald-par.workspace = true
 bald-pe-externals.workspace = true

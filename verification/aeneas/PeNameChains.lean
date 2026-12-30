@@ -51,6 +51,37 @@ theorem Reach.right {a b : K} (h : Reach f a b) {e : E} (right : Right f cyclic 
   · exact .inl (h.leads leads)
   · exact .inr ⟨rfl, c, .inr (to_.elim (fun e => e ▸ h) (h.trans ·)), again⟩
 
+omit [Foreign σ] [Calls σ] in
+theorem Leads.unique {i j : Nat} {k : K} {e e' : E} (h : Leads f i k e) (h' : Leads f j k e') : i = j ∧ e = e' := by
+  induction h generalizing j with
+  | stop last => cases h' with
+    | stop last' => cases ok_injective (last.symm.trans last'); exact ⟨rfl, rfl⟩
+    | go next => cases ok_injective (last.symm.trans next)
+  | go next _ ih => cases h' with
+    | stop last => cases ok_injective (next.symm.trans last)
+    | go next' rest => cases ok_injective (next.symm.trans next'); obtain ⟨rfl, rfl⟩ := ih rest; exact ⟨rfl, rfl⟩
+
+omit [Foreign σ] [Calls σ] in
+/-- The end of one name is that of the other, which is closer to it. -/
+theorem Reach.back {a b : K} (h : Reach f a b) {i : Nat} {e : E} (leads : Leads f i a e) : ∃ j < i, Leads f j b e := by
+  induction h generalizing i with
+  | one next => cases leads with
+    | stop last => cases ok_injective (next.symm.trans last)
+    | go next' rest => cases ok_injective (next.symm.trans next'); exact ⟨_, Nat.lt_succ_self _, rest⟩
+  | more next _ ih => cases leads with
+    | stop last => cases ok_injective (next.symm.trans last)
+    | go next' rest => cases ok_injective (next.symm.trans next'); obtain ⟨j, lt, h⟩ := ih rest; exact ⟨j, by omega, h⟩
+
+omit [Foreign σ] [Calls σ] in
+/-- What a chain gives is its only end. One that runs into a cycle has none. -/
+theorem Right.only {k : K} {e e' : E} (h : Right f cyclic k e) {i : Nat} (leads : Leads f i k e') : e' = e := by
+  rcases h with ⟨j, h⟩ | ⟨_, c, to_, again⟩
+  · exact (leads.unique h).2
+  · obtain ⟨j, h⟩ : ∃ j, Leads f j c e' := to_.elim (fun e => ⟨i, e ▸ leads⟩) fun to_ => (to_.back leads).imp fun _ h => h.2
+    obtain ⟨k, lt, h'⟩ := again.back h
+    have := (h.unique h').1
+    omega
+
 /-! ## Maps -/
 
 abbrev Map := std.collections.hash.map.HashMap

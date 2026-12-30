@@ -1,14 +1,14 @@
 use crate::start;
 use crate::walk::Walk;
-use anyhow::{Context, Result};
+use anyhow::Result;
 use bald_coff::CoffObject;
 use bald_coff_index::External;
 use bald_coff_index::SectionFamilies;
 use bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
 use bald_pe_comdat::Comdat;
 use bald_pe_externals::referred::note;
-use bald_pe_gc_bindings::{Bindings, drop_dead_pointers};
-use bald_pe_gc_definitions::{Definition, Definitions};
+use bald_pe_gc_bindings::{Bindings, drop_dead_pointers, imported, is_known};
+use bald_pe_gc_definitions::{Definition, Definitions, scan::define};
 use bald_pe_names::names::{IdItem, NONE};
 use bald_pe_write_plan::collect_forced_symbols;
 use bald_pe_write_types::InputSectionRef;
@@ -72,6 +72,9 @@ pub fn retain_reachable<'a>(
         .map(|(oi, object)| {
             let ids = options.names.and_then(|names| object.name_ids(names.table()));
             let id = |index: usize| ids.and_then(|ids| ids.get(index)).copied().unwrap_or(NONE);
+            // The first object can have the values of `--defsym`.
+            let defsym = oi == 0 && bald_coff_types::SyntheticObject::Defsym.is(&object.name);
+            let wide = if defsym { options.command_absolute_values } else { &[] };
             let mut definitions = Vec::new();
             let mut weak = Vec::new();
             let named = |external: &External| {
@@ -79,23 +82,7 @@ pub fn retain_reachable<'a>(
                 IdItem { name: if id == NONE { object.symbol_name_of(external.index) } else { b"" }, id, value: () }
             };
             for external in object.externals() {
-                let value = if let Some(si) = external.section() {
-                    let kept = *kept[oi].get(si).context("COFF definition names a missing input section")?;
-                    if !kept || roles[oi][si].is_some_and(|role| role.replaces(object, external.index as usize)) {
-                        continue;
-                    }
-                    Definition::Section(InputSectionRef::from_indices_unchecked(oi, si), external.value)
-                } else if external.is_reference() {
-                    continue;
-                } else if external.section_number != -1 {
-                    // Absolute/common definitions stop an alternate-name chain.
-                    Definition::Common
-                } else if oi == 0 && bald_coff_types::SyntheticObject::Defsym.is(&object.name) {
-                    let wide = options.command_absolute_values.get(external.index as usize).copied();
-                    Definition::Absolute(wide.unwrap_or(u64::from(external.value)))
-                } else {
-                    Definition::Absolute(u64::from(external.value))
-                };
+                let Some(value) = define(oi, object, external, &kept[oi], &roles[oi], wide)? else { continue };
                 let IdItem { name, id, value: () } = named(external);
                 definitions.push(IdItem { name, id, value });
             }
@@ -191,11 +178,8 @@ pub fn retain_reachable<'a>(
         }
     }
     let mut alternate: FxHashMap<_, _> = alternate_list.into_iter().collect();
-    let mut imports = FxHashMap::default();
-    for import in options.imports {
-        *imports.entry(import.name.as_bytes()).or_insert(false) |=
-            import.import_type != bald_coff_archive::IMPORT_TYPE_DATA;
-    }
+    let code = |import: &bald_coff_archive::ShortImport| import.import_type != bald_coff_archive::IMPORT_TYPE_DATA;
+    let imports = imported(options.imports.iter().map(|import| (import.name.as_bytes(), code(import))));
     if options.arm64ec {
         let ec = options.imports.iter().map(|import| (import.name.as_slice(), import.import_type));
         bald_pe_arm64ec_imports::drop_shadowed_aliases(ec, &mut weak, &mut Vec::new());
@@ -203,11 +187,7 @@ pub fn retain_reachable<'a>(
     if !options.gnu_ld {
         // lld-link applies no pair whose target nothing defines, which
         // leaves `__imp_X` a local import.
-        let known = |name: &[u8]| {
-            let import = name.strip_prefix(b"__imp_").unwrap_or(name);
-            definitions.names.contains_key(name) || weak.contains_key(name) || imports.contains_key(import)
-        };
-        drop_dead_pointers(&mut alternate, known);
+        drop_dead_pointers(&mut alternate, |name| is_known(name, &definitions, &weak, &imports));
     }
     let table = options.names;
     let symbol_ids = objects.iter().map(|o| table.and_then(|table| o.name_ids(table.table()))).collect();

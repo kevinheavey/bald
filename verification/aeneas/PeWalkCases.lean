@@ -36,23 +36,28 @@ def PeVisitGives := visited.map fun t => (t.1.length, t.2.map List.length)
 
 /-- An object is its symbols here, and nothing else of it matters. A table of names is its lookup. -/
 instance types : Foreign Unit where
-  type0 := List bald_coff_types.Symbol
-  type1 := Unit
-  type2 := Nat
+  type0 _ := Unit
+  type1 _ := Unit
+  type2 := List bald_coff_types.Symbol
   type3 := Unit
-  type4 V := List Nat → Option V
+  type4 := Nat
+  type5 := Unit
+  type6 V := List Nat → Option V
 
-/-- The name of a symbol is its value, a name with an ID leads to that section of object 2, and section 1 has the name `.tls`. -/
+/-- The name of a symbol is its value, a name with an ID leads to that section of object 2, and section 1 has the name `.tls`. Symbol 7
+leads a copy that was replaced. -/
 instance calls : Calls Unit where
   function0 _ s := ok (slice [⟨BitVec.ofNat 8 s.value.val⟩])
   function1 _ i := ok (if i.val = 1 then slice [46#u8, 116#u8, 108#u8, 115#u8] else slice [46#u8, 105#u8])
   function2 _ _ := ok false
   function3 key _ := ok (slice [⟨BitVec.ofNat 8 key⟩])
-  function4 _ m n := ok (m (n.val.map (·.val)))
-  function5 d := ok d
-  function6 _ _ _ _ _ := ok none
-  function7 (object : List bald_coff_types.Symbol) i := ok object[i.val]?
-  function8 _ id _ _ := ok (some (ref 2 id.val))
+  function4 _ _ i := ok (i.val == 7)
+  function5 _ m n := ok (m (n.val.map (·.val)))
+  function6 d := ok d
+  function7 _ _ _ _ _ := ok none
+  function8 _ m n := ok (m (n.val.map (·.val))).isSome
+  function9 (object : List bald_coff_types.Symbol) i := ok object[i.val]?
+  function10 _ id _ _ := ok (some (ref 2 id.val))
 
 def symbol (value place class_ : Nat) : bald_coff_types.Symbol :=
   ⟨.repeat _ 0#u8, 0#u32, number value, ⟨BitVec.ofNat 32 place⟩, 0#u16, ⟨BitVec.ofNat 8 class_⟩, 0#u8⟩
@@ -192,6 +197,45 @@ def PeChainKept := (get (bald_pe_names.chains.end (Shared0T.Insts.CoreMarkerCopy
   (Slice.Insts.CoreHashHash U8.Insts.CoreHashHash) (core.option.Option.Insts.CoreMarkerCopy bald_pe_write_types.InputSectionRef.Insts.CoreMarkerCopy)
   { FnMutInst := { FnOnceInst := { call_once := bald_pe_gc_bindings.Bindings.step }, call_mut := fun b n => do let r ← bald_pe_gc_bindings.Bindings.step b n; ok (r, b) },
     call := bald_pe_gc_bindings.Bindings.step } ⟨[]⟩ (byte 5) none links)).map fun t => t.2.entries.map fun p => (p.1.val.map (·.val), p.2.map (·.section.val))
+
+/-! ## Rows -/
+
+/-- What symbol `i` in section `s` (from one) defines, in an object whose section 2 was not kept: a section, or something else. -/
+def defines (i s : Nat) : Option (Option Nat) := (get (bald_pe_gc_definitions.scan.define 0#usize object ⟨number i, 0#u32, ⟨BitVec.ofNat 32 s⟩, 0#u16⟩
+  (slice [true, false, true]) (slice [none, none, some (.Leader (7 : Nat) ())] : Slice (Option (bald_pe_comdat.Comdat (σ := Unit)))) (slice []))).bind fun r =>
+    match r with
+    | .Ok (some (.Section m _)) => some (some m.section.val)
+    | .Ok _ => some none
+    | .Err _ => none
+
+/-- Symbols in each of the three sections, and one that leads a copy that was replaced. -/
+def PeDefineKept := [defines 1 1, defines 1 2, defines 1 3, defines 7 3]
+def PeDefineLeader := PeDefineKept
+
+/-- What a name has whose first definition is in section 5 and whose second is in section 6. -/
+def PeAddHistory := (get do
+  let (d, all) ← bald_pe_gc_definitions.Definition.add (.Section (ref 1 5) 0#u32) (.Section (ref 1 6) 0#u32) (vec [])
+  bald_pe_gc_definitions.Definitions.section ⟨fun _ => none, all, none⟩ d).map fun r => r.map (·.section.val)
+
+def records : core.iter.traits.iterator.Iterator (List (Slice Std.U8 × Bool)) (Slice Std.U8 × Bool) where
+  next l := ok (l.head?, l.tail)
+
+/-- Name 1 is code in one of two records, and name 2 is data. -/
+def PeImportCode := (get (bald_pe_gc_bindings.imported records [(byte 1, false), (byte 2, false), (byte 1, true)])).map fun m =>
+  [byte 1, byte 2].map fun n => (m.entries.find? fun e => e.1.val == n.val).map (·.2)
+
+/-- What is defined: only name 1. -/
+def one : core.ops.function.Fn Unit (Slice Std.U8) Bool where
+  FnMutInst := { FnOnceInst := { call_once := fun _ n => ok (n.val == [1#u8]) }, call_mut := fun _ n => ok (n.val == [1#u8], ()) }
+  call _ n := ok (n.val == [1#u8])
+
+/-- The last bytes of the alternate names that stay, of a pointer that leads to 1 through 5, one that leads to 6, which nothing defines, and of 5. -/
+def PeDropDead := (get (bald_pe_gc_bindings.drop_dead_pointers one ⟨[(pointer 3, byte 5), (pointer 4, byte 6), (byte 5, byte 1)]⟩ ())).map fun m =>
+  m.entries.map fun e => e.1.val.getLast?.map (·.val)
+
+/-- A weak name, an imported pointer, the plain name of imported data, and one that nothing defines. -/
+def PeKnownImport := [byte 4, pointer 9, byte 9, byte 40, pointer 40].map fun n =>
+  get (bald_pe_gc_bindings.is_known n links.definitions links.weak links.imports)
 
 end PeWalkCases
 

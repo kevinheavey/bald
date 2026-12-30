@@ -507,15 +507,16 @@ modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], ResourceS
 "std.collections.hash.set.HashSetTRandomStateGlobal.new" = "ok ⟨[]⟩"
 
 [pe-section-gc]
-roots = ["crate::walk::visit", "crate::walk::_::expand", "crate::walk::children", "crate::start::fixed", "crate::start::sections", "crate::start::queue", "bald_pe_gc_bindings::_::resolve_at"]
+roots = ["crate::walk::visit", "crate::walk::_::expand", "crate::walk::children", "crate::start::fixed", "crate::start::sections", "crate::start::queue", "bald_pe_gc_bindings::_::resolve_at", "bald_pe_gc_bindings::drop_dead_pointers", "bald_pe_gc_bindings::is_known", "bald_pe_gc_bindings::imported", "bald_pe_gc_definitions::scan::define", "bald_pe_gc_definitions::_::add"]
 opaque = ["crate::walk::symbol", "crate::walk::by_id"]
-include = ["bald_pe_write_types::_", "bald_pe_gnu_reach::keep::section", "bald_pe_gc_bindings::_", "bald_pe_names::chains::_", "bald_pe_gc_definitions::Definitions", "bald_pe_gc_definitions::Definition", "bald_pe_gc_definitions::_::section", "bald_pe_gc_definitions::_::candidates", "bald_pe_comdat::Comdat", "bald_coff_types::SymbolId", "bald_coff_types::_::index", "bald_coff_types::Reloc", "bald_coff_types::Symbol", "bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL", "bald_pe_names::names::NONE"]
+include = ["bald_pe_write_types::_", "bald_pe_gnu_reach::keep::section", "bald_pe_gc_bindings::_", "bald_pe_names::chains::_", "bald_pe_gc_definitions::Definitions", "bald_pe_gc_definitions::Definition", "bald_pe_gc_definitions::_::section", "bald_pe_gc_definitions::_::candidates", "bald_pe_gc_definitions::_::add", "bald_pe_gc_definitions::scan::define", "bald_coff_index::External", "bald_coff_index::_::section", "bald_coff_index::_::is_reference", "bald_coff_types::IMAGE_SYM_UNDEFINED", "bald_pe_comdat::Comdat", "bald_coff_types::SymbolId", "bald_coff_types::_::index", "bald_coff_types::Reloc", "bald_coff_types::Symbol", "bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL", "bald_pe_names::names::NONE"]
 labels = true
 arbitrary = true
 cases = "PeWalkCases"
-modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], PartialLoop = [], SpelledOrder = [], PeKeepNames = ["keeps"], PeNameChains = ["chain_end", "chain_follow"], PeBindSearch = ["step_says", "resolve_finds", "resolve_at_finds"], PeWalkMarks = ["closed"], PeWalkVisit = ["visit_exact"], PeWalkStep = ["follow_exact"], PeWalkExpand = ["children_exact", "expand_exact"], PeWalkRun = ["scope_exact"], PeWalkRows = ["rows_exact"], PeWalkStart = ["sections_exact", "fixed_exact", "queue_exact"], PeWalkStage = ["walk_closed", "walk_refers", "Began.section", "fixed_starts", "Asks.wanted", "walk_keeps"], PeWalkCases = [] }
+modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], PartialLoop = [], SpelledOrder = [], PeKeepNames = ["keeps"], PeNameChains = ["chain_end", "chain_follow"], PeBindSearch = ["step_says", "resolve_finds", "resolve_at_finds"], PeWalkMarks = ["closed"], PeWalkVisit = ["visit_exact"], PeWalkStep = ["follow_exact"], PeBindRows = ["add_exact", "section_exact", "define_exact", "first_right", "known_exact", "imported_exact", "drop_exact"], PeWalkExpand = ["children_exact", "expand_exact"], PeWalkRun = ["scope_exact"], PeWalkRows = ["rows_exact"], PeWalkStart = ["sections_exact", "fixed_exact", "queue_exact"], PeWalkStage = ["walk_closed", "walk_refers", "Began.section", "fixed_starts", "Asks.wanted", "walk_keeps"], PeWalkCases = [] }
 
 [pe-section-gc.models]
+"Usize.Insts.CoreConvertTryFromI32TryFromIntError.try_from" = "fun x => ok (if h : 0 ≤ x.val then .Ok (UScalar.ofNatCore x.val.toNat (by have := x.hBounds; scalar_tac)) else .Err ())"
 "std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
 # A key has one entry, which `insert` replaces.
 "std.collections.hash.map.HashMap.insert" = "fun m k v => do let old ← std.collections.hash.map.search (core.borrow.Borrow.Blanket K) corecmpEqInst k m.entries; let es ← m.entries.foldrM (fun (e : K × V) (es : List (K × V)) => do let b ← corecmpEqInst.partialEqInst.eq k e.1; ok (if b then es else e :: es)) []; ok (old, ⟨(k, v) :: es⟩)"
@@ -524,6 +525,10 @@ modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts =
 "std.collections.hash.map.IntoIter" = "List (K × V)"
 "std.collections.hash.map.HashMap.Insts.CoreIterTraitsCollectIntoIteratorPairIntoIter.into_iter" = "fun m => ok (core.slice.Slice.ties m.entries).val"
 "std.collections.hash.map.IntoIter.Insts.CoreIterTraitsIteratorIteratorPair.next" = "fun h => ok (h.head?, h.tail)"
+"std.collections.hash.map.Iter" = "List (K × V)"
+"std.collections.hash.map.HashMap.iter" = "fun m => ok (core.slice.Slice.ties m.entries).val"
+"std.collections.hash.map.Iter.Insts.CoreIterTraitsIteratorIteratorPairSharedAKSharedAV.next" = "fun h => ok (h.head?, h.tail)"
+"std.collections.hash.map.HashMap.remove" = "fun m q => do let old ← std.collections.hash.map.search coreborrowBorrowInst corecmpEqInst1 q m.entries; let es ← m.entries.foldrM (fun (e : K × V) (es : List (K × V)) => do let k ← coreborrowBorrowInst.borrow e.1; let b ← corecmpEqInst1.partialEqInst.eq q k; ok (if b then es else e :: es)) []; ok (old, ⟨es⟩)"
 "std.collections.hash.map.Keys" = "List K"
 "std.collections.hash.map.HashMap.keys" = "fun m => ok ((core.slice.Slice.ties m.entries).val.map (·.1))"
 "std.collections.hash.map.Keys.Insts.CoreIterTraitsIteratorIteratorSharedAK.next" = "fun h => ok (h.head?, h.tail)"

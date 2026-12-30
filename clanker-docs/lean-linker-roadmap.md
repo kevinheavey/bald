@@ -3937,7 +3937,8 @@ symbol that a live section refers to (`walk_refers`), which stream 143 needs.
 
 **Next:**
 
-1. `Lookup.Fits`: what `retain_reachable` puts in the tables of definitions, weak and alternate names and imports. Stream 144 has the choice between them.
+1. `Lookup.Fits`: what the rows of the walk's tables mean. What it puts there for definitions, imports and dropped pointers is proved (`PeBindRows`). Stream 144
+   has the choice between weak and alternate names (`bald_pe_weak::Selection`).
 2. `Roles` and `Sees`: what COMDAT selection says of a section.
 
 **Done when** the stage is proved about Bald, given `Selected.Fits`.
