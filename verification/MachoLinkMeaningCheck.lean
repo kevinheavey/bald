@@ -275,7 +275,7 @@ def checkExports (x : Seen) (im : Image) : Result (PLift (l.Exports x im)) := do
     names.contains e.name = true ∨ x.view.kind = 2 ∧ e.weak = false ∧ View.mangled e.name = true) fun g => s!"{g.name} is not exported"
   let ⟨true_⟩ ← needAll x.view.exports.toList (fun e => l.passes x e ∨
     (e.name = headerName ∧ x.view.kind = 2 ∧ e.target = .regular x.view.base) ∨
-    ∃ g ∈ l.job.resolved.table.find? e.name, l.job.visible g.name = true ∧ ∃ o ∈ l.offer x im g, Same o e) fun e =>
+    ∃ g ∈ l.job.resolved.table.find? e.name, l.job.perhaps g.name = true ∧ ∃ o ∈ l.offer x im g, Same o e) fun e =>
       s!"the export {repr e} is not {repr ((l.job.resolved.table.find? e.name).bind (l.offer x im))}"
   let ⟨passed⟩ ← needAll l.job.reexports (fun r => names.contains r.1 = true) fun r => s!"{r.1} is not passed on"
   let ⟨replaces⟩ ← needAll x.view.exports.toList (fun e => e.weak = false → isPassed e = false →

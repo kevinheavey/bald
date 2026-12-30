@@ -40,6 +40,8 @@ So a program that needs a name which nothing defines has no right image, and a l
 - Which [optimization hints](#optimization-hints) are used. A group of arm64 instructions may differ from what its relocations say if it has the same effect.
   The compiler promises with the hint that nothing else uses the registers in between.
 - Unwind programs may end in more `DW_CFA_nop`.
+- Whether a name is visible if its largest tentative definitions have one size, and only some are hidden (`Claim.mixed`). Apple's linker follows the first of them, LLD and
+  Bald the last. The Lean linker hides the name. If the sizes differ, all follow the largest (`c-common-hidden`).
 - Symbol tables, as far as dyld doesn't read them. So `-x` and `-S` say nothing here, and neither do lists of data in code.
 
 Linkers for macOS differ on what some commands select. `Selects` allows each way (`Rules`):

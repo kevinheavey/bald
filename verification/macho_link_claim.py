@@ -329,6 +329,28 @@ def merging(work):
                 ERRORS.append(f"{arch}, {objects}: {found}")
 
 
+def tentative(work):
+    """Of tentative definitions, the larger one says whether a name is hidden. Linkers differ on those of one size."""
+    where = work / "tentative"
+    where.mkdir()
+    for size in 4, 8:
+        for hidden in "", ".private_extern _v; ":
+            (where / "unit.s").write_text(f".comm _v,{size},2; {hidden}")
+            must("clang", "--target=x86_64-apple-macos13.0", "-c", "unit.s", "-o", f"{'hidden' if hidden else 'seen'}{size}.o", cwd=where)
+
+    def command(a, b):
+        return ["-arch", "x86_64", "-platform_version", "macos", "13.0", "13.0", "-syslibroot", SDK, "-dylib", a, b, "-lSystem", "-o", "out"]
+    for made, args, why in [(("hidden4.o", "seen8.o"),) * 2 + ("right",), (("seen8.o", "hidden4.o"),) * 2 + ("right",),
+                            (("hidden8.o", "seen4.o"),) * 2 + ("right",), (("seen4.o", "hidden8.o"),) * 2 + ("right",),
+                            (("hidden4.o", "seen4.o"),) * 2 + ("right",), (("seen4.o", "hidden4.o"),) * 2 + ("right",),
+                            (("seen8.o", "hidden4.o"), ("hidden8.o", "seen4.o"), "the export .*_v"),
+                            (("hidden8.o", "seen4.o"), ("seen8.o", "hidden4.o"), "_v is not exported")]:
+        for name, linker in LINKERS.items():
+            must(linker, *command(*made), cwd=where)
+            if not re.search(why, found := verdict("out", command(*args), where)):
+                ERRORS.append(f"{name}, tentative {made} as {args}: {found}")
+
+
 def main():
     count, first = [*map(int, sys.argv[1:]), *(150, 0)[len(sys.argv) - 1:]][:2]
     with tempfile.TemporaryDirectory() as directory:
@@ -337,6 +359,7 @@ def main():
         damage(Path(directory) / "damage")
         folding(Path(directory))
         merging(Path(directory))
+        tentative(Path(directory))
         with ThreadPoolExecutor(os.cpu_count()) as pool:
             found = list(pool.map(one, ((root, seed) for seed in range(first, first + count))))
     print(f"random links: {dict(Counter(r for r, _ in found))}")

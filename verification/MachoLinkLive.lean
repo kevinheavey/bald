@@ -229,14 +229,17 @@ def Pieces.reach (x : Pieces) (r : Resolved) (file : Nat) : Target × Int → Op
 
 namespace Job
 
+/-- Whether the command lets other images find a name. -/
+def shows (j : Job) (name : String) : Bool :=
+  let o := j.options
+  let any := fun (ps : List String) => ps.any (Options.matches_ · name)
+  if o.exported.isEmpty && o.exportedFiles.isEmpty then !any o.unexported else any o.exported
+
 /-- Whether other images can find a name that this one defines. -/
-def visible (j : Job) (name : String) : Bool :=
-  match j.resolved.chosen name with
-  | none => false
-  | some c =>
-    let o := j.options
-    let any := fun (ps : List String) => ps.any (Options.matches_ · name)
-    !c.claim.hidden && (if o.exported.isEmpty && o.exportedFiles.isEmpty then !any o.unexported else any o.exported)
+def visible (j : Job) (name : String) : Bool := (j.resolved.chosen name).any fun c => !c.claim.hidden && j.shows name
+
+/-- Whether a linker may let other images find the name. -/
+def perhaps (j : Job) (name : String) : Bool := (j.resolved.chosen name).any fun c => (!c.claim.hidden || c.claim.mixed) && j.shows name
 
 /-- Whether dyld may replace the definition by another image's. -/
 def shared (j : Job) (name : String) : Bool := (j.resolved.chosen name).any (·.claim.weak) && j.visible name

@@ -753,7 +753,7 @@ structure Exports (x : Seen) (im : Image) : Prop where
     (∃ f ∈ x.view.exports.toList, f.name = e.name) ∨ x.view.kind = 2 ∧ e.weak = false ∧ View.mangled e.name = true
   true_ : ∀ e ∈ x.view.exports.toList, l.passes x e ∨
     (e.name = headerName ∧ x.view.kind = 2 ∧ e.target = .regular x.view.base) ∨
-    ∃ g ∈ l.job.resolved.table.find? e.name, l.job.visible g.name = true ∧ ∃ o ∈ l.offer x im g, Same o e
+    ∃ g ∈ l.job.resolved.table.find? e.name, l.job.perhaps g.name = true ∧ ∃ o ∈ l.offer x im g, Same o e
   passed : ∀ r ∈ l.job.reexports, ∃ e ∈ x.view.exports.toList, e.name = r.1
   /-- dyld learns which definitions here replace a library's weak ones. -/
   replaces : ∀ e ∈ x.view.exports.toList, e.weak = false → isPassed e = false →
