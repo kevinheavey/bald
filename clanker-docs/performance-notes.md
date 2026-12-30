@@ -4,6 +4,41 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Reserve a prefix while section GC is still counting (2026-12-30)
+
+On Linux a zero preparation limit already keeps the workers from
+faulting pages before a live size estimate arrives. Reserving every
+block of the file can still take longer than the rest of the link.
+For a fresh, disk-backed reservation of 32 to 256 MiB held this way,
+start with 16 MiB. A larger final image gets its full reservation
+when the linker grows the file. Keep the existing rules for sparse
+files, reused outputs and files prepared without a hold.
+
+For a 128 MiB input with all its large sections discarded, a fresh
+full link on ext4 took a median 3.8 ms instead of 16.4 ms with one
+worker and 3.9 ms instead of 18.2 ms with six. With 32 MiB retained,
+the one-worker medians were 27.3 and 35.0 ms. Results with all
+128 MiB retained were inconclusive. The 16 MiB prefix gave up
+little on small images and left more room for moderate ones than
+the 4 and 8 MiB alternatives.
+
+## Reuse the GNU library reference check (2026-12-30)
+
+Checking a retained library for a TLS mismatch already visits every
+binding that can trigger the hidden symbol diagnostic. Remember whether
+any strong, unversioned reference bound to a hidden or internal symbol.
+Unless a version script or library exclusion needs its own check, this
+can save a second search for every reference. Keep reporting missing
+command-line libraries before any visibility error. For at least 1,024
+references against at most 1,024 globals, batch the first lookups too.
+
+On Linux x86-64, whole-link user instructions fell by 5.6% for the
+OpenCV video capture probe, 4.4% for Surf, 3.6% for FFmpeg and 3.8%
+for ffprobe. Over 12 builds with six workers the OpenCV link took 2.4%
+less time. Only that timing cleared the 1% margin after correction
+across the 36 comparisons. Neither the single-worker nor six-worker
+runs found a slowdown that cleared the same test.
+
 ## Index repeated dependency lookups on long GNU command lines (2026-12-30)
 
 When many shared libraries also name each other, even checking the

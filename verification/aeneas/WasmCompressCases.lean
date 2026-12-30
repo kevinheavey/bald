@@ -15,6 +15,16 @@ def shortened : Option (List Nat) :=
   (get (compress.rewrite_loop0_loop0 (alloc.vec.Vec.from edits (by simp [edits]; scalar_tac)) body
     (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) 0#usize)).map (·.1.val.map (·.val))
 
+/-- The field that one round finds, with the edits so far. -/
+def field : Option (List (Nat × Nat)) :=
+  let body := (Array.make 8#usize [16#u8,65#u8,255#u8,255#u8,255#u8,255#u8,127#u8,11#u8]).to_slice
+  let relocs : Slice bald_wasm_object.object.Reloc := .from [⟨4#u8,2#usize,0#u32,0#i64⟩] (by simp; scalar_tac)
+  match get (compress.rewrite_loop0.body (core.iter.traits.collect.IntoIteratorSharedVec bald_wasm_object.object.Reloc) body
+    ⟨⟨relocs,0⟩,true⟩ (alloc.vec.Vec.new _)) with
+  | some (.cont (_,edits)) => some (edits.val.map fun e => (e.1.val,e.2.1.val))
+  | _ => none
+
+def ShortField := field
 def ShortCopy := shortened
 def ShortSign := shortened
 

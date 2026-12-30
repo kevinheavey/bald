@@ -32,7 +32,7 @@ roots = ["crate::ParsedHeaders::read", "crate::ParsedHeaders::decode_symbols", "
 include = ["bald_binary_read::_", "bald_coff_types::_", "bald_coff_index::_", "bald_coff_archive::is_bigobj", "bald_coff_archive::is_msvc_gl", "bald_coff_archive::MSVC_GL_CLASS", "bald_coff_archive::parse_short_import_ref", "bald_coff_archive::ShortImportRef", "bald_coff_archive::nul_terminated", "bald_coff_archive::stored", "bald_coff_archive::contents", "bald_coff_archive::is_linker_member", "bald_coff_archive::Stored", "bald_coff_archive::Member", "bald_coff_archive::IMAGE_FILE_MACHINE_ARM64X", "bald_ar::_", "bald_coff_archive::IMPORT_TYPE_CONST", "bald_coff_archive::IMPORT_NAME_ORDINAL", "bald_coff_archive::IMPORT_NAME_EXPORTAS"]
 opaque = ["bald_coff_index::section_headers::_::read", "bald_coff_index::ahead::_", "crate::_::note", "bald_coff_archive::spelled_size"]
 cases = "CoffCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], LoopRounds = [], CoffRecords = ["row_exact", "decode_exact", "at_exact", "marks_exact", "new_exact"], CoffRelocs = ["parse_exact"], CoffSymbols = ["end_exact"], CoffNames = ["title_exact"], CoffDeclare = ["declare_exact"], CoffComdats = ["note_exact"], CoffLoop = [], CoffWalk = ["all_rounds"], CoffTable = ["finished"], CoffDecode = ["symbols_exact"], CoffHeader = ["header_exact"], CoffStrings = ["strings_exact", "last_zero"], CoffOpen = ["open_exact"], MarkHot = [], CoffLong = ["set_exact", "get_exact", "rank_exact"], CoffDigits = ["digits_exact", "digit_exact"], CoffInline = ["inline_exact"], CoffTitles = ["titled_exact", "spelled_exact"], CoffNamed = ["finish_exact", "name_exact"], CoffSections = ["headers_exact", "data_exact", "relocs_exact", "record_exact"], CoffGroups = ["all_entries", "group_exact"], CoffWeak = ["weak_exact", "first_exact"], CoffReads = ["section_exact", "object_exact"], ShortImport = ["cut_exact", "import_exact"], ArchiveHeader = ["prefix_run", "decimal_exact", "marked_exact", "even_exact", "stored_exact"], NameTests = [], ArchiveTables = ["linker_member_exact", "known", "member_exact"], ArchiveContents = ["contents_exact"], ArchiveExample = ["taken", "found"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], LoopRounds = [], CoffRecords = ["row_exact", "decode_exact", "at_exact", "marks_exact", "new_exact"], CoffRelocs = ["parse_exact"], CoffSymbols = ["end_exact"], CoffNames = ["title_exact"], CoffDeclare = ["declare_exact"], CoffComdats = ["note_exact"], CoffLoop = [], CoffWalk = ["all_rounds"], CoffTable = ["finished"], CoffDecode = ["symbols_exact"], CoffHeader = ["header_exact"], CoffStrings = ["strings_exact", "last_zero"], CoffOpen = ["open_exact"], MarkHot = [], CoffLong = ["set_exact", "get_exact", "rank_exact"], CoffDigits = ["digits_exact", "digit_exact"], CoffInline = ["inline_exact"], CoffTitles = ["titled_exact", "spelled_exact"], CoffNamed = ["finish_exact", "name_exact"], CoffSections = ["headers_exact", "data_exact", "relocs_exact", "record_exact"], CoffGroups = ["all_entries", "group_exact"], CoffWeak = ["weak_exact", "first_exact"], CoffReads = ["section_exact", "object_exact"], ByteSearch = [], ShortImport = ["cut_exact", "import_exact"], ArchiveHeader = ["prefix_run", "decimal_exact", "marked_exact", "even_exact", "stored_exact"], NameTests = [], ArchiveTables = ["linker_member_exact", "known", "member_exact"], ArchiveContents = ["contents_exact"], ArchiveExample = ["taken", "found"], CoffCases = [], Evaluate = [], CoffObjectExample = ["both"] }
 
 [coff.models]
 "bald_coff_archive.spelled_size" = "fun _ _ => fail .panic"
@@ -90,18 +90,21 @@ cases = "DirectiveCases"
 "memchr_1.memchr.memchr2" = "fun x y s => ok (if h : s.val.findIdx (fun b => b == x || b == y) < s.val.length then some (Usize.ofNatCore (s.val.findIdx fun b => b == x || b == y) (by have := h.le.trans s.property; scalar_tac)) else none)"
 
 [coff-directive-option]
-roots = ["crate::DirectiveOption::of", "crate::DirectiveOption::mask", "crate::DirectiveKinds::of", "crate::DirectiveKinds::positions"]
-modules = { Straight = [], LoopRounds = [], ByteText = [], DirectiveNames = ["known_exact", "kind_exact", "lookup_exact"], DirectiveNameExample = ["third"] }
+roots = ["crate::DirectiveOption::of", "crate::DirectiveOption::mask", "crate::DirectiveKinds::of", "crate::DirectiveKinds::positions", "crate::key_value", "crate::common_alignment"]
+include = ["bald_args_spelling::numbers::llvm_signed", "bald_args_spelling::numbers::llvm_unsigned", "bald_args_spelling::auto_radix_digits"]
+modules = { Straight = [], StubBytes = [], LoopRounds = [], ByteText = [], ByteSearch = [], CliText = [], LiteralText = [], WordText = [], OwnedText = [], NumberWords = [], DirectiveNames = ["known_exact", "kind_exact", "lookup_exact"], DirectiveNameExample = ["third"], DirectiveValues = ["pair_exact", "alignment_exact"], DirectiveValueExample = ["read"] }
 cases = "DirectiveNameCases"
 
 [coff-directive-option.models]
+"core.str.error.Utf8Error" = "Unit"
+"core.str.converts.from_utf8" = "fun s => ok (if (Str.utf8 s).validateUTF8 then .Ok s else .Err ())"
 "core.slice.ascii.SliceU8.eq_ignore_ascii_case" = "fun s t => ok (decide (s.val.map core.str.lowerAscii = t.val.map core.str.lowerAscii))"
 "core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.size_hint" = "fun _ => fail .undef"
 
 [pe-export-request]
 roots = ["crate::parse_export"]
 include = ["bald_args_spelling::auto_radix_digits", "bald_pe_write_types::ExportTarget", "bald_pe_write_types::ExportRenames", "bald_pe_write_types::_"]
-modules = { Straight = [], StubBytes = [], ByteText = [], CliText = [], LiteralText = [], WordText = [], OwnedText = [], OrdinalWords = ["ordinal_exact"], ExportWords = ["names_exact", "attribute_exact", "attributes_exact", "request_exact"], LoopRounds = [], ExportWordExample = ["exported"] }
+modules = { Straight = [], StubBytes = [], ByteText = [], CliText = [], LiteralText = [], WordText = [], OwnedText = [], NumberWords = [], OrdinalWords = ["ordinal_exact"], ExportWords = ["names_exact", "attribute_exact", "attributes_exact", "request_exact"], LoopRounds = [], ExportWordExample = ["exported"] }
 cases = "ExportWordCases"
 
 [pe-export-request.models]
@@ -428,7 +431,7 @@ include = ["bstr::bstring::_", "bstr::impls::_", "bald_aarch64_encoding::_", "ba
 opaque = ["bstr::impls::bstr::_::deref"]
 uses = ["pe-import"]
 cases = "DelayCases"
-modules = { Straight = [], ParLaws = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], DelayStore = ["rel_runs"], DelayArm64 = ["address_runs"], DelayCode = [], DelayWrites = ["stubs_runs", "row_runs", "thunks_runs"], DelayRead = [], DelayTables = ["write_total", "write_reads"], DelayLists = ["unwind_row_adds", "unwind_refines", "moved_code_adds", "moved_adds"], PartialLoop = [], ParseRun = [], MapLooks = [], MutWalk = [], RunPacking = [], AlignUp = [], TableCells = [], DelayPlaces = ["directory_ok", "size_ok", "name_ok", "imports_ok", "names_ok"], DelayArranged = ["libraries_ok", "place_ok"], DelayLayout = ["tables_laid", "code_laid", "slots_laid"], DelayGranted = ["planned_grants"], ThunkFields = ["near_ok", "page_ok", "offset_ok", "access_ok", "branch_ok"], LateCode = ["late_ok"], Evaluate = [], EvaluateSorts = [], DelayLoaded = ["inside", "table_loads", "rows_inside"], DelayExample = ["loaded", "granted", "late", "unwinds", "late_inside", "code_inside"] }
+modules = { Straight = [], ParLaws = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], DelayStore = ["rel_runs"], DelayArm64 = ["address_runs"], DelayCode = [], DelayWrites = ["stubs_runs", "row_runs", "thunks_runs"], DelayRead = [], DelayTables = ["write_total", "write_reads"], DelayLists = ["unwind_row_adds", "unwind_refines", "moved_code_adds", "moved_adds"], PartialLoop = [], ParseRun = [], MapLooks = [], MutWalk = [], RunPacking = [], AlignUp = [], TableCells = [], DelayPlaces = ["directory_ok", "size_ok", "name_ok", "imports_ok", "names_ok"], DelayArranged = ["libraries_ok", "place_ok"], DelayLayout = ["tables_laid", "code_laid", "slots_laid"], DelayGranted = ["planned_grants"], ThunkFields = ["near_ok", "page_ok", "offset_ok", "access_ok", "branch_ok"], LateCode = ["late_ok"], Evaluate = [], EvaluateSorts = [], DelayLoaded = ["inside", "table_loads", "rows_inside"], DelayHeld = ["slots_held", "moves_inside", "moves_held"], DelayExample = ["loaded", "granted", "late", "unwinds", "late_inside", "code_inside", "all_held", "pointers_inside"] }
 
 [pe-delay-import.models]
 "bstr.bstr.BStr" = "Slice Std.U8"
@@ -554,7 +557,7 @@ modules = { HeaderWidths = ["wide_exact"] }
 roots = ["crate::write_headers_inner", "crate::write_dependent_load_flags"]
 include = ["bald_coff_types::_", "bald_binary_read::endian::_", "bald_arithmetic::_", "bald_pe_write_types::_", "bald_pe_write_plan::OutSec", "bald_pe_write_plan::_::raw_size", "bald_pe_warning::_", "bstr::bstring::_"]
 cases = "HeaderCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], HeaderStore = [], IteratorStream = [], HeaderFields = ["options_run"], HeaderParts = ["memory_run", "directories_run"], HeaderRest = ["sections_run"], HeaderEncode = ["offset_run", "encode_says"], HeaderWrites = ["headers_exact", "directories_exact", "sections_exact"], PeHeaderStage = ["headers_stage"], PeSections = ["regions_read"], PeDirectories = ["directory_read"], PeHeadersExample = ["read_back"], PeFrontExample = ["fronted"], LoadFlags = ["flags_exact"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], HeaderStore = [], IteratorStream = [], HeaderFields = ["options_run"], HeaderParts = ["memory_run", "directories_run"], HeaderRest = ["sections_run"], HeaderEncode = ["offset_run", "encode_says"], LinkBytes = [], EditedBytes = [], HeaderWrites = ["headers_exact", "headers_alone", "directories_exact", "sections_exact"], PeHeaderStage = ["headers_stage"], PeSections = ["regions_read"], PeDirectories = ["directory_read"], PeHeadersExample = ["read_back", "behind"], PeFrontExample = ["fronted"], LoadFlags = ["flags_exact"] }
 
 [codeview-reindex]
 roots = ["crate::check_indices", "crate::rewrite_references"]
@@ -643,14 +646,15 @@ cases = "GuardRowsCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], PeBytes = [], PeStore = [], GuardRows = ["add_all", "finish_sorts", "store_rows"], GuardStage = ["registered"], GuardExample = ["listed"] }
 
 [pe-image-metadata]
-roots = ["crate::exceptions::write"]
-include = ["bald_binary_read::endian::_"]
+roots = ["crate::exceptions::write", "crate::metadata::set_tls_alignment"]
+include = ["bald_binary_read::endian::_", "bald_pe_write_prepare::Prepared", "bald_pe_write_plan::OutSec", "bald_pe_write_plan::_::raw_size", "bald_pe_write_plan::Placement", "bald_pe_write_plan::Disposition", "bald_pe_write_plan::_::dropped", "bald_pe_write_plan::_::eq", "bald_pe_write_plan::Def", "bald_pe_write_types::OutputSectionId", "bald_pe_write_types::_::index", "bald_coff_types::_", "bald_coff_index::SectionFamilies", "bald_pe_tls_alignment::_", "bald_coff::CoffObject"]
+arbitrary = true
+uses = ["pe-tls-alignment"]
 parallel = true
 opaque = ["crate::exceptions::reuse_or_sort"]
-types = ["bald_relink_reuse.Session"]
-functions = ["exceptions.reuse_or_sort"]
+models = { "Array.Insts.CoreConvertTryFromMut0SliceTryFromSliceError.try_from" = "fun s => do let r ← core.array.TryFromArrayCopySlice.try_from N markerCopyInst s; ok (r,s)" }
 cases = "ExceptionCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], ExceptionSort = ["write_sorts"], LinkBytes = [], EditedBytes = [], PeExceptionStage = ["exceptions_stage", "table_rowed", "table_edited"], ExceptionCases = [], PeExceptionExample = ["rowed", "right", "around"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], ByName = [], IteratorIndex = [], PartialLoop = [], YieldLoop = [], ExceptionSort = ["write_sorts"], LinkBytes = [], EditedBytes = [], PeExceptionStage = ["exceptions_stage", "table_rowed", "table_edited"], ExceptionCases = [], PeExceptionExample = ["rowed", "right", "around"], ThreadFill = ["written", "alone"], ThreadEnough = ["enough_written"], ThreadExample = ["copies", "fields"] }
 
 [pe-resource-values]
 roots = ["crate::merge::merge", "crate::tree::write", "crate::object::wrap"]
@@ -876,7 +880,7 @@ include = ["bald_coff::CoffObject", "bald_coff_types::Symbol", "bald_coff_types:
 arbitrary = true
 parallel = true
 cases = "PeWeakCases"
-modules = { Straight = [], PartialLoop = [], PeWeakTables = ["first_ok"], PeWeakKept = ["insert_keeps"], PeWeakRule = ["chooses_same"], PeWeakLists = ["insert_imported_ok"], ParLaws = [], PeWeakThin = [], PeWeakAll = ["choice_is", "insert_groups_ok", "names_chosen"], IteratorIndex = [], PartialPicks = [], PeWeakRead = ["at_ok", "objects_ok"], PeWeakExample = ["agreed"] }
+modules = { Straight = [], PartialLoop = [], PeWeakTables = ["first_ok"], PeWeakKept = ["insert_keeps"], PeWeakRule = ["chooses_same"], PeWeakLists = ["insert_imported_ok"], ParLaws = [], PeWeakThin = [], PeWeakAll = ["choice_is", "insert_groups_ok", "names_chosen"], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], SpelledOrder = [], PeWeakClaim = ["row_counts", "weak_table"], IteratorIndex = [], PartialPicks = [], PeWeakRead = ["at_ok", "objects_ok"], PeWeakExample = ["agreed"], PeWeakClaimExample = ["counts"] }
 
 [pe-weak.models]
 # The first call computes the value, and all pass the same function.

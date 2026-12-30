@@ -52,16 +52,24 @@ theorem encoded_is {par : bald_par.Par} {input : DyldInput} {text q} {binds : Li
     (s : SlotSegments) (now : Nat → Int) {weak : String → Bool} (pie : input.mode.no_pie = false)
     (names : ∀ r ∈ binds, weak (textOf r.name.val) = (decide (input.context.imported_weak_defs.len ≠ 0#usize) && has (coalesced input) r.name)) :
     match fixups with
-    | .Chained r => ∃ v planned, plan_chained par v q.rebases input.image.layout text input.image.base = ok planned ∧ (∀ x, r = .Ok x → planned = .Ok x.planned) ∧
+    | .Chained r => ∃ v planned, ChainedRows input q binds v.val ∧ plan_chained par v q.rebases input.image.layout text input.image.base = ok planned ∧ (∀ x, r = .Ok x → planned = .Ok x.planned ∧ x.layout = input.image.layout ∧ x.text_segment = text ∧ x.base = input.image.base ∧ x.page = input.image.page) ∧
+        (∀ r ∈ v.val, (∃ b ∈ binds, r = if decide (input.context.imported_weak_defs.len ≠ 0#usize) && has (coalesced input) b.name then { b with dylib_ordinal := everywhere } else b) ∨ ∃ w ∈ q.weak_binds.val, r = asBind everywhere w) ∧
         q.rebases.val.map (slidePointer s now)++v.val.map (bindPointer s) = (requests s q.rebases.val binds q.weak_binds.val).chained now weak
-    | .Classic r b w => ∃ rs bs ws width, (∀ r ∈ rs.val, r ∈ q.rebases.val ∨ ∃ w ∈ q.weak_binds.val, r = asRebase w) ∧ bs.val = binds ∧
+    | .Classic r b w => ∃ rs bs ws width, ClassicRows input q binds rs.val bs.val ws.val ∧ (∀ r ∈ rs.val, r ∈ q.rebases.val ∨ ∃ w ∈ q.weak_binds.val, r = asRebase w) ∧ bs.val = binds ∧
         (∀ r ∈ ws.val, r ∈ q.weak_binds.val ∨ ∃ b ∈ binds, r = asWeak b) ∧ (bald_macho_core.Arch.is_64 input.mode.arch = ok true → width = .Bits64) ∧ bald_macho_finish_dyld.bald_macho_dyld.encode_rebase_for_width rs width = ok (.Ok r) ∧ bald_macho_finish_dyld.bald_macho_dyld.encode_bind bs = ok (.Ok b) ∧
         bald_macho_finish_dyld.bald_macho_dyld.encode_weak_bind ws input.context.strong_overrides = ok (.Ok w) ∧
         rs.val.map (slidePointer s now)++bs.val.map (bindPointer s)++ws.val.map (weakPointer s) = (requests s q.rebases.val binds q.weak_binds.val).classic now weak := by
   cases fixups with
   | Chained r =>
     obtain ⟨_,v,planned,run,is,rows⟩ := h
-    refine ⟨v,planned,run,fun x e => (is x e).1,?_⟩
+    refine ⟨v,planned,rows,run,is,fun r m => ?_,?_⟩
+    all_goals unfold ChainedRows at rows
+    · rw [rows] at m
+      rcases List.mem_append.mp m with m | m
+      · obtain ⟨b,there,rfl⟩ := List.mem_map.mp m
+        exact .inl ⟨b,there,rfl⟩
+      · obtain ⟨w,there,rfl⟩ := List.mem_map.mp m
+        exact .inr ⟨w,there,rfl⟩
     rw [rows]
     simp only [Requests.chained,requests,List.map_append,List.map_map,List.append_assoc]
     refine congrArg₂ (·++·) rfl (congrArg₂ (·++·) (List.map_congr_left fun r m => ?_) (List.map_congr_left fun r m => ?_))
@@ -69,8 +77,8 @@ theorem encoded_is {par : bald_par.Par} {input : DyldInput} {text q} {binds : Li
       split <;> rename_i c <;> simp [c,bindPointer,everywhere_is]
     · simp only [Function.comp_apply,bindPointer,asBind,everywhere_is,sharedOf]
   | Classic r b w =>
-    obtain ⟨_,rs,bs,ws,width,e1,e2,e3,rest⟩ := h
-    refine ⟨rs,bs,ws,width,fun r m => ?_,e2,fun r m => ?_,rest.1,rest.2.1,rest.2.2.1,rest.2.2.2,?_⟩
+    obtain ⟨_,rs,bs,ws,width,⟨e1,e2,e3⟩,rest⟩ := h
+    refine ⟨rs,bs,ws,width,⟨e1,e2,e3⟩,fun r m => ?_,e2,fun r m => ?_,rest.1,rest.2.1,rest.2.2.1,rest.2.2.2,?_⟩
     · rw [e1,pie] at m
       simpa [eq_comm] using m
     · rw [e3] at m
@@ -144,7 +152,7 @@ theorem table_is {par : bald_par.Par} {input : DyldInput} {self : Slots} {size p
     rw [List.map_map]
     refine alike r2 fun x y m r => ?_
     have i := inside x.val .slide (by simp only [cells,List.mem_append]; exact .inl (.inl (.inr (List.mem_map.mpr ⟨x,m,rfl⟩))))
-    simp only [Function.comp_apply,placeOf,at_ r i]
+    simp only [Function.comp_apply,placeOf,at_ r.spot i]
   have e3 : (gs.map (boundOf self.segments)).map (fun b => ((b.address,.bind b.name b.addend) : Nat × Order)) =
       input.fixups.got_names.val.zipIdx.map fun n => (input.fixups.got_addr.val+n.2*size.val,.bind (nameOf input.context.names n.1) 0) := by
     rw [List.map_map]

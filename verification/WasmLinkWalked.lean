@@ -37,8 +37,8 @@ structure Walked.Reached (w : Walked) (x : Selected) (l : Link) (k : Marks) : Pr
     | some (.item .tag n) => w.tag (r.1, n)
     | some (.data s _) => w.data (r.1, s)
     | _ => True
-  /-- What a marked function or segment names is marked. -/
-  named : ∀ t f fixups fx i, k.has t → l.fields? t = some (f, fixups) → fx ∈ fixups → fx.target = .symbol i → w.symbol (x.to f i)
+  /-- What a marked function or segment names is marked. The offset of a section (9), which only debug information has, names nothing. -/
+  named : ∀ t f fixups fx i, k.has t → l.fields? t = some (f, fixups) → fx ∈ fixups → fx.kind ≠ 9 → fx.target = .symbol i → w.symbol (x.to f i)
 
 /-- The index of a definition is not that of an import. The reader of objects gives such a symbol no definition. -/
 def Link.Counted (l : Link) : Prop := ∀ (f : Nat) (o : ObjectFile) (i : Nat) (s : Symbol) (n : Nat), l.files[f]? = some o → o.symbols[i]? = some s → s.definition = .index n →
@@ -127,13 +127,20 @@ theorem Walked.Reached.referent (h : w.Reached x l (w.marks x l live)) (fits : x
     exact h.marked fits counted (must_ok at') offered.1 ⟨_, mark, object, held⟩ means
   · exact Marks.has_of_none (undefined_nowhere means).2
 
+/-- The offset of a section claims nothing. -/
+theorem claims_kind {im f here fx c} (h : l.claim im f here fx = .ok c) : fx.kind ≠ 9 := by
+  intro e
+  unfold Link.claim at h
+  rw [e] at h
+  cases h
+
 /-- **The marks of the walk are closed**, if it has the roots of the claim. -/
 theorem Walked.Reached.closed (h : w.Reached x l (w.marks x l live)) (fits : x.Fits l) (counted : l.Counted) (picks : Chosen l)
     (direct : ∀ f ∈ l.direct, f ∈ live) (lives : ∀ t f, (w.marks x l live).has t → t.file? = some f → f ∈ live)
     (exports : ∀ name ∈ l.required, (w.marks x l live).Exports l name) : (w.marks x l live).Closed l where
   direct
   live := lives
-  leads _ _ _ _ _ _ _ _ _ _ marked fields mem target r _ _ := h.referent fits counted picks (h.named _ _ _ _ _ marked fields mem target) r
+  leads _ _ _ _ _ _ _ _ _ _ marked fields mem target r claim _ := h.referent fits counted picks (h.named _ _ _ _ _ marked fields mem (claims_kind claim) target) r
   exports
 
 /-! ## Exports -/

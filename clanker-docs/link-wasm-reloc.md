@@ -108,7 +108,7 @@ compare it with `rule` for all 28 types.
 - `store_field`: a stored number has the bytes of `Field.encode`. A type index must be below 2^31.
 - `read_leb_ok`: reading a LEB128 field gives the number of `Field.read`, or nothing.
 - `rewrite_fill`: `--compress-relocations` on a module with filled fields gives
-  the bytes that `fillFields` writes with short numbers.
+  the bytes that `fillFields` writes with short numbers. `rewrite_ok` says so of the whole function `rewrite`, which first finds these fields.
 - `value_ok`: the function offsets that an incremental link patches in data have the
   range and bytes of FUNCTION_OFFSET_I32 and FUNCTION_OFFSET_I64.
 - `value_ok`, `body_ok` and `data_ok` of `bald-wasm-patch`: the number of every other field comes from the right table, and a whole body or segment is

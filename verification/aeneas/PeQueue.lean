@@ -765,8 +765,7 @@ theorem declares_append (a b : List (Nat × Nat)) {s : State} (h : s.declared = 
   exact declares_same b h
 
 /-- `/alternatename:` options of an object. -/
-def alternatesOf (o : ObjectFile) : List (String × String) := (o.values "alternatename").filterMap fun v =>
-  match v.splitOn "=" with | [a,b] => some (a,b) | _ => none
+def alternatesOf (o : ObjectFile) : List (String × String) := (o.values "alternatename").filterMap equation
 
 theorem leavesOut_append (a b : List (Option String)) (n : String) : leavesOut (a ++ b) n = (leavesOut a n || leavesOut b n) := List.any_append
 

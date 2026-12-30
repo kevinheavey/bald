@@ -37,7 +37,7 @@ private theorem signed_size {v : Int} (lo : -2^63 ≤ v) (hi : v < 2^63) : (Core
   rw [← LebPut.signed,bytes_size]
   exact (SignedLeb.shortest v 9).mpr (by constructor <;> omega)
 
-private theorem address_size (q : _root_.bald_wasm_binary.binary.Pointer) : (expression [WasmBytes.address q]).size ≤ 12 := by
+theorem address_size (q : _root_.bald_wasm_binary.binary.Pointer) : (expression [WasmBytes.address q]).size ≤ 12 := by
   have narrow (v : Int) : expression [.i32 v] = CoreLink.single 0x41 ++ CoreLink.putSigned v ++ CoreLink.single 0x0b := by
     simp [expression,WasmLink.Tables.constants]
     rfl

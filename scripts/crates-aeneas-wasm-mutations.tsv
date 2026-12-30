@@ -76,6 +76,7 @@ FieldRead	wasm-reloc-field	src/lib.rs	last >= 0x78	last >= 0x70	some none	some (
 ShortCopy	wasm-compress	src/compress.rs	&bytes[previous..start]	&bytes[previous..end]	some [16, 65, 127]	some [16, 65, 255, 255, 255, 255, 127, 127]	WasmShorten	shorten_ok
 ShortSign	wasm-compress	src/compress.rs	bald_binary_write::write_sleb128(&mut out, value)	bald_binary_write::write_uleb128(&mut out, value as u64)	some [16, 65, 127]	some [16, 65, 255, 255, 255, 255, 255, 255, 255, 255, 255, 1]	WasmShorten	shorten_ok
 OffsetRange	wasm-incr-state	src/offsets.rs	ensure!(value <= u64::from(u32::MAX),	ensure!(value <= u64::from(u32::MAX) + 1,	none	some [0, 0, 0, 0]	WasmOffsetPatch	value_ok
+ShortField	wasm-compress	src/compress.rs	edits.push((r.offset, end, 	edits.push((r.offset, end - 1, 	some [(2, 7)]	some [(2, 6)]	WasmShortenAll	rewrite_ok
 LocationZero	wasm-compress	src/compress/locations.rs	(location.start == 0 || !location.removed.is_empty())	!location.removed.is_empty()	some (some 0)	some none	WasmLocations	insert_exact
 LocationHole	wasm-compress	src/compress/locations.rs	(start != 0).then(||	(start != 1).then(||	some none	some (some 0)	WasmLocations	insert_exact
 LocationShift	wasm-compress	src/compress/locations.rs	start.checked_add(delta)?	start.checked_sub(delta)?	some (some 7)	some (some 3)	WasmLocations	shift_exact
@@ -260,6 +261,7 @@ BodyTail	wasm-image-code	src/lib.rs	extend_from_slice(input.code_tail);	extend_f
 BodyEnd	wasm-image-code	src/bodies.rs	Ok(range.end)	Ok(range.start)	some (some [9, 10, 21, 6, 2, 0, 11, 2, 0, 11, 3, 0, 0, 11, 3, 0, 1, 11, 2, 0, 11, 2, 1, 11])	some none	WasmBodyFill	fill_ok
 BodyStart	wasm-image-code	src/bodies.rs	starts.push((at, end	starts.push((start, end	some (some [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 1, 11, 2, 0, 11])	some none	WasmBodyShare	share_ok
 BodyNothing	wasm-image-code	src/bodies.rs	ensure!(end == start, "code bytes	ensure!(end >= start, "code bytes	some false	some true	WasmBodyCode	code_bodies_ok
+BodyRest	wasm-image-code	src/lib.rs	blobs(output, rest);	blobs(output, signatures);	some (some [9, 10, 21, 6, 2, 0, 11, 2, 0, 11, 3, 0, 0, 11, 3, 0, 1, 11, 2, 0, 11, 2, 1, 11])	some (some [9, 10, 17, 6, 2, 0, 11, 2, 0, 11, 3, 0, 0, 11, 2, 0, 11, 2, 1, 11])	WasmCodeShort	emit_finished
 RankSeed	wasm-data-order	src/data_order.rs	if !segments.is_sorted_by_key	order[0] = 1; if !segments.is_sorted_by_key	some [0,1,2]	some [1,1,2]	StableOrder	order
 RankKey	wasm-data-order	src/data_order.rs	|&(rank, _)| rank)	|&(rank, _)| rank / 3)	some [1,3,0,2]	some [0,1,2,3]	StableOrder	check
 RankWhen	wasm-data-order	src/data_order.rs	if !segments.is_sorted_by_key	if segments.is_sorted_by_key	some [1,3,0,2]	some [0,1,2,3]	StableOrder	order
@@ -299,6 +301,7 @@ MovedBase	wasm-segments	src/segments.rs	&[0, 0x23]	&[0, 0x41]	some (some [9, 11,
 SegmentGap	wasm-image-data	src/pending.rs	resize(offset, 0);	resize(offset, 1);	some (some [(8, 6, [1, 2, 0, 0, 0, 7]), (16, 2, []), (20, 2, [9, 0])])	some (some [(8, 6, [1, 2, 1, 1, 1, 7]), (16, 2, []), (20, 2, [9, 0])])	WasmSegmentJoin	finish_ok
 SegmentKind	wasm-image-data	src/pending.rs	index.is_none() == zero	index.is_none() != zero	some (some [(8, 6, [1, 2, 0, 0, 0, 7]), (16, 2, []), (20, 2, [9, 0])])	some (some [(8, 2, [1, 2]), (13, 5, [7]), (20, 2, [9, 0])])	WasmSegmentJoin	finish_ok
 SegmentZeros	wasm-image-data	src/pending.rs	let zero = omit_zero && bytes	let zero = bytes	some [true]	some [false]	WasmSegmentJoin	finish_ok
+SegmentLocal	wasm-image-data	src/pending.rs	&& last.runtime.tls == tls	&& (last.runtime.tls || !tls)	some [2, 1]	some [3]	WasmSegmentJoin	finish_ok
 SegmentNumbers	wasm-image-data	src/lib.rs	segment.index = Some(next);	segment.index = Some(next ^ 1);	some ([none, some 5, some 6, some 7], 8)	some ([none, some 4, some 7, some 6], 8)	WasmSegmentNumber	number_ok
 SegmentTemplates	wasm-image-data	src/lib.rs	(segment.tls || !only_tls)	(segment.tls || only_tls)	some ([none, some 9, some 5, some 9], 6)	some ([none, some 5, some 6, some 7], 8)	WasmSegmentNumber	number_ok
 DataPooled	wasm-image-data	src/lib.rs	if pooled {	if !pooled {	some (some [(8, 6, [1, 2, 0, 0, 0, 7]), (16, 2, []), (20, 2, [9, 0])])	some (some [(16, 2, []), (20, 2, [9, 0])])	WasmSegmentGather	join_ok
@@ -404,3 +407,6 @@ ReachTable	wasm-asks	src/lib.rs	!matches!(r.kind, 12 | 24)	!matches!(r.kind, 12)
 ReachWord	wasm-asks	src/lib.rs	if matches!(r.kind, 2 | 5 | 16 | 19) {	if matches!(r.kind, 2 | 5 | 16) {	(some true, some false)	(some false, some false)	WasmAsksFound	words_ok
 ReachRelative	wasm-asks	src/lib.rs	if relative && reach != Reach::Here {	if relative && reach == Reach::Nowhere {	(some (some [3, 2]), some none)	(some (some [3, 2]), some (some [2]))	WasmAsksFound	loaded_ok
 ReachGlobal	wasm-asks	src/lib.rs	!matches!(r.kind, 2 | 5 | 7 | 13 | 16 | 19)	!matches!(r.kind, 2 | 5 | 7 | 16 | 19)	(some (some [3, 2]), some none)	(some (some [2, 3]), some none)	WasmAsksFound	loaded_ok
+ExtentEnd	wasm-output-kind	src/table.rs	base.checked_add(entries)	entries.checked_add(entries)	some 7	some 4	WasmTableExtent	made_ok
+ExtentLong	wasm-output-kind	src/table.rs	if !table64 && end >	if table64 && end >	none	some 4294967296	WasmTableExtent	made_ok
+ExtentMost	wasm-output-kind	src/table.rs	Self::Defined { growable: false, .. }	Self::Defined { growable: true, .. }	some 3	none	WasmTableExtent	made_ok

@@ -107,9 +107,9 @@ fn check<'o>(
         if native_msvc
             && option == Some(Directive::Merge)
             && let Some(value) = value
-            && let Some(at) = value.iter().position(|&c| c == b'=')
+            && let Some((from, to)) = bald_coff_directive_option::key_value(value)
         {
-            ensure!(value[..at] != value[at + 1..], "cyclic /MERGE directives: {}", String::from_utf8_lossy(value));
+            ensure!(from != to, "cyclic /MERGE directives: {}", String::from_utf8_lossy(value));
         }
         if !gnu && let Some(option) = option {
             check_value(option, name, value, &object.name, native_msvc)?;

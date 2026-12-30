@@ -176,7 +176,7 @@ theorem reads : Reads objects.val link id where
     match f, i with
     | 0, 0 =>
       cases hf; cases own; cases h
-      refine ⟨first_, _, rfl, rfl, fun fx mem j to_ => ?_⟩
+      refine ⟨first_, _, rfl, rfl, fun fx mem _ j to_ => ?_⟩
       rw [refers]
       rcases show fx = ⟨2, 0, .symbol 1, 0⟩ ∨ fx = ⟨8, 4, .symbol 2, 0⟩ by simpa using show fx ∈ [⟨2, 0, .symbol 1, 0⟩, ⟨8, 4, .symbol 2, 0⟩] from mem with rfl | rfl
       · cases to_; exact ⟨1#usize, by simp, rfl⟩

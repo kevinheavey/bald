@@ -4,7 +4,7 @@ import MachoChainedPages
 reference's `pageStarts` and stores its words. -/
 open Aeneas Aeneas.Std Result
 open MachoLink.Tables (Write apart le le_length put putAll putAll_holds)
-open MachoLink.Tables.Chain (Slot Format chain link paged pageStarts firstStart noStart readStarts)
+open MachoLink.Tables.Chain (Slot Format chain link paged pageStarts firstStart noStart)
 open MachoStore (whole)
 namespace bald_macho_chained.MachoChainedSegment
 open MachoOctets (step)
@@ -65,7 +65,7 @@ private theorem round {absolute arm : Bool} {span : Span} {fixups : Slice Fixup}
     let within := (fixups.val[k.val]).offset.val - span.offset.val
     (∃ e i, r = .done (.Err e,i)) ∨ ∃ (first : Std.U16) (left : Std.U64) (starts' : alloc.vec.Vec Std.U16)
         (k' : Std.Usize) (image' : Slice Std.U8),
-      first.val = within % size.val ∧ first.val < 0x8000 ∧ left.val = size.val - first.val ∧
+      first.val = within % size.val ∧ first.val < 0x8000 ∧ left.val = size.val - first.val ∧ within / size.val < 65535 ∧
       starts'.val = starts.val.resize (within / size.val) 65535#u16 ++ [first] ∧
       pages.chain_page absolute image span fixups records k left arm base = ok (.Ok k',image') ∧
       r = .cont (image',starts',k') := by
@@ -124,7 +124,7 @@ private theorem round {absolute arm : Bool} {span : Span} {fixups : Slice Fixup}
     exact .inl ⟨_,_,run.symm⟩
   | Ok k' =>
     simp only [core.result.Result.Insts.CoreOpsTry.branch,uncurry_apply_pair,bind_ok] at run
-    refine .inr ⟨UScalar.cast .U16 q,l,b,k',image',?_,by omega,by omega,?_,h3,by simpa using run.symm⟩
+    refine .inr ⟨UScalar.cast .U16 q,l,b,k',image',?_,by omega,by omega,by rw [hp,hd] at few; exact Nat.lt_of_not_le few,?_,h3,by simpa using run.symm⟩
     · rw [first,hq,hd]
     · rw [hb,ha,cast_,hp,hd,none_]
 
@@ -142,7 +142,9 @@ private theorem walk {absolute arm : Bool} {span : Span} {fixups : Slice Fixup} 
           .ok (tail.map UScalar.val,words) ∧
         apart image.val.length words ∧
         (∀ w ∈ words, span.file_offset.val + starts.val.length*size.val ≤ w.position) ∧
-        whole image' = putAll (whole image) words := by
+        whole image' = putAll (whole image) words ∧
+        -- The last page has a fixup.
+        (tail ≠ [] → out.val.length ≤ 65535 ∧ ∃ f ∈ fixups.val, (out.val.length-1)*size.val ≤ f.offset.val-span.offset.val) := by
   have some_ : 0 < size.val := by omega
   intro m
   induction m using Nat.strong_induction_on with
@@ -160,10 +162,10 @@ private theorem walk {absolute arm : Bool} {span : Span} {fixups : Slice Fixup} 
     subst turn
     simp only [ok.injEq,Prod.mk.injEq,core.result.Result.Ok.injEq] at run
     obtain ⟨rfl,rfl⟩ := run
-    refine ⟨[],[],by simp,?_,rfl,by simp,rfl⟩
+    refine ⟨[],[],by simp,?_,rfl,by simp,rfl,by simp⟩
     rw [List.drop_eq_nil_of_le (by omega)]; rfl
   have low := ready.inside _ (List.getElem_mem less)
-  rcases round less two low turn with ⟨err,i,rfl⟩ | ⟨first,left,starts',k',image₁,h1,h2,h3,h4,h5,rfl⟩
+  rcases round less two low turn with ⟨err,i,rfl⟩ | ⟨first,left,starts',k',image₁,h1,h2,h3,most,h4,h5,rfl⟩
   · simp at run
   have after := after less
   simp only [place] at after
@@ -189,7 +191,7 @@ private theorem walk {absolute arm : Bool} {span : Span} {fixups : Slice Fixup} 
   have next : span.file_offset.val + starts'.val.length*size.val =
       span.file_offset.val + starts.val.length*size.val + d*size.val + size.val := by
     rw [long,Nat.add_mul,Nat.add_mul]; omega
-  obtain ⟨tail,words',hout,later,ap',at₂,stored'⟩ := ih _ (by omega) k' starts' out image₁ image' rfl (by
+  obtain ⟨tail,words',hout,later,ap',at₂,stored',last⟩ := ih _ (by omega) k' starts' out image₁ image' rfl (by
     intro h
     rw [next]
     exact head _ (by simp only [List.drop_eq_getElem_cons h,pointers]; rfl)) run
@@ -199,7 +201,7 @@ private theorem walk {absolute arm : Bool} {span : Span} {fixups : Slice Fixup} 
     rw [← stored] at this
     simpa using this
   simp only at split_
-  refine ⟨List.replicate d 65535#u16 ++ first :: tail,words ++ words',by rw [hout,grown]; simp,?_,?_,?_,?_⟩
+  refine ⟨List.replicate d 65535#u16 ++ first :: tail,words ++ words',by rw [hout,grown]; simp,?_,?_,?_,?_,fun _ => ?_⟩
   · have shown : (List.replicate d 65535#u16 ++ first :: tail).map UScalar.val =
         List.replicate d noStart ++ first.val :: tail.map UScalar.val := by simp [noStart]
     have size_ : (List.replicate d 65535#u16 ++ first :: tail).length = d + (tail.length+1) := by simp
@@ -217,6 +219,11 @@ private theorem walk {absolute arm : Bool} {span : Span} {fixups : Slice Fixup} 
     · have := (at₁ w hw).1; omega
     · have := at₂ w hw; omega
   · rw [stored',stored,putAll_append]
+  · by_cases none_ : tail = []
+    · have size' : out.val.length = starts.val.length + d + 1 := by rw [hout,none_,List.append_nil,long]
+      refine ⟨by omega,_,List.getElem_mem less,?_⟩
+      rw [size',hw,Nat.add_sub_cancel,Nat.add_mul]; omega
+    · exact last none_
 
 /-- `chain_segment` returns the page starts that the reference gives for the
 same pointers, and changes the image by exactly the reference's words. -/
@@ -228,26 +235,23 @@ theorem segment {absolute arm : Bool} {span : Span} {fixups : Slice Fixup} {reco
     ∃ words, pageStarts fmt size.val span.file_offset.val (paged size.val starts.val.length span.file_offset.val
         (pointers absolute arm base span fixups.val records.val)) = .ok (starts.val.map UScalar.val,words) ∧
       apart image.val.length words ∧ whole image' = putAll (whole image) words := by
-  obtain ⟨tail,words,hout,h,ap,_,stored⟩ := walk ready is by_ two small _ 0#usize (alloc.vec.Vec.new Std.U16) starts image image'
+  obtain ⟨tail,words,hout,h,ap,_,stored,_⟩ := walk ready is by_ two small _ 0#usize (alloc.vec.Vec.new Std.U16) starts image image'
     rfl (by intro _; simp [place]) run
   obtain rfl : starts.val = tail := by simpa using hout
   exact ⟨words,by simpa using h,ap,stored⟩
 
-/-- Reading the stored chains back gives the pointers. -/
-theorem segment_reads {absolute arm : Bool} {span : Span} {fixups : Slice Fixup} {records : Slice (Option Record)}
-    {size base : Std.U64} {fmt : Format} {image image' : Slice Std.U8} {starts : alloc.vec.Vec Std.U16}
-    (ready : Ready arm span fixups.val records.val) (is : fmt.arm64e = arm) (by_ : fmt.stride = stride arm)
-    (two : 2 ≤ size.val) (small : size.val < 2 ^ 63)
+/-- The last page has a fixup, and there are not too many. -/
+theorem segment_ends {absolute arm : Bool} {span : Span} {fixups : Slice Fixup} {records : Slice (Option Record)}
+    {size base : Std.U64} {image image' : Slice Std.U8} {starts : alloc.vec.Vec Std.U16}
+    (ready : Ready arm span fixups.val records.val) (two : 2 ≤ size.val) (small : size.val < 2 ^ 63)
     (run : pages.chain_segment absolute image span fixups records size arm base = ok (.Ok starts,image')) :
-    readStarts (whole image') fmt size.val span.file_offset.val (starts.val.map UScalar.val) =
-      .ok (pointers absolute arm base span fixups.val records.val) := by
-  obtain ⟨words,h,ap,stored⟩ := segment ready is by_ two small run
-  rw [← MachoLink.Tables.Chain.paged_flatten size.val starts.val.length span.file_offset.val (pointers ..)]
-  refine MachoLink.Tables.Chain.readStarts_holds (by rw [by_]; cases arm <;> decide) h fun w hw => ?_
-  rw [stored]
-  exact putAll_holds (by simpa using ap) w hw
+    starts.val ≠ [] → starts.val.length ≤ 65535 ∧ ∃ f ∈ fixups.val, (starts.val.length-1)*size.val ≤ f.offset.val-span.offset.val := by
+  obtain ⟨tail,_,hout,_,_,_,_,last⟩ := walk (fmt := ⟨0,arm,stride arm,0⟩) ready rfl rfl two small _ 0#usize (alloc.vec.Vec.new Std.U16) starts image image'
+    rfl (by intro _; simp [place]) run
+  obtain rfl : starts.val = tail := by simpa using hout
+  exact last
 
 #print axioms segment
-#print axioms segment_reads
+#print axioms segment_ends
 
 end bald_macho_chained.MachoChainedSegment

@@ -41,12 +41,12 @@ theorem at_place (t : Thing) : image.at t = (places.find? (·.1 == t)).map (·.2
     · next h => rw [h]; rfl
     · next h => rw [Bool.not_eq_true] at h; rw [h]; exact ih
 
-def early : List Need := [⟨"kernel32.dll","GetStdHandle",.named "GetStdHandle" 621⟩,⟨"kernel32.dll","WriteFile",.named "WriteFile" 1305⟩]
-def late : List Need := [⟨"user32.dll","MessageBoxA",.named "MessageBoxA" 513⟩]
+def early : List ImportNeed := [⟨"kernel32.dll","GetStdHandle",.named "GetStdHandle" 621⟩,⟨"kernel32.dll","WriteFile",.named "WriteFile" 1305⟩]
+def late : List ImportNeed := [⟨"user32.dll","MessageBoxA",.named "MessageBoxA" 513⟩]
 def soonSlot (s : String) : Option Nat := if s = "GetStdHandle" then some 8512 else if s = "WriteFile" then some 8520 else none
 def lateSlot (s : String) : Option Nat := if s = "MessageBoxA" then some 12304 else none
 
-theorem now_grants : Need.Grants now early soonSlot false := by
+theorem now_grants : ImportNeed.Grants now early soonSlot false := by
   constructor
   · intro n mem
     simp only [early,List.mem_cons,List.not_mem_nil,or_false] at mem
@@ -60,7 +60,7 @@ theorem now_grants : Need.Grants now early soonSlot false := by
     · exact ⟨_,List.mem_cons_self,rfl,by decide +kernel,rfl⟩
     · exact ⟨_,List.mem_cons_of_mem _ List.mem_cons_self,rfl,by decide +kernel,rfl⟩
 
-theorem late_grants : Need.Grants (later.map (·.1)) late lateSlot true := by
+theorem late_grants : ImportNeed.Grants (later.map (·.1)) late lateSlot true := by
   constructor
   · intro n mem
     simp only [late,List.mem_cons,List.not_mem_nil,or_false] at mem
@@ -74,15 +74,15 @@ theorem late_grants : Need.Grants (later.map (·.1)) late lateSlot true := by
     subst hs
     exact ⟨_,List.mem_cons_self,rfl,by decide +kernel,rfl⟩
 
-/-- Which slot a symbol has. `Need.join` puts it together from the two planners. -/
-def slot : String → Option Nat := Need.both soonSlot lateSlot
+/-- Which slot a symbol has. `ImportNeed.join` puts it together from the two planners. -/
+def slot : String → Option Nat := ImportNeed.both soonSlot lateSlot
 
-theorem joined : Need.Grants now early slot false ∧ Need.Grants (later.map (·.1)) late slot true ∧ Need.Apart (early ++ late) slot :=
-  Need.join now_grants late_grants ⟨by decide +kernel⟩ ⟨by decide +kernel⟩ (by decide +kernel) (by decide +kernel)
+theorem joined : ImportNeed.Grants now early slot false ∧ ImportNeed.Grants (later.map (·.1)) late slot true ∧ ImportNeed.Apart (early ++ late) slot :=
+  ImportNeed.join now_grants late_grants ⟨by decide +kernel⟩ ⟨by decide +kernel⟩ (by decide +kernel) (by decide +kernel)
 
-theorem split_ : Need.Split link early late := ⟨by decide +kernel,by decide +kernel⟩
+theorem split_ : ImportNeed.Split link early late := ⟨by decide +kernel,by decide +kernel⟩
 
-theorem from_ : Need.From link (early ++ late) := by
+theorem from_ : ImportNeed.From link (early ++ late) := by
   intro n mem
   simp only [early,late,List.cons_append,List.nil_append,List.mem_cons,List.not_mem_nil,or_false] at mem
   rcases mem with rfl | rfl | rfl
@@ -91,7 +91,7 @@ theorem from_ : Need.From link (early ++ late) := by
   · exact ⟨4,box,rfl,rfl⟩
 
 theorem slots (f n a : Nat) (h : image.at (.slot f n) = some a) : n = 0 ∧ ∃ i, link.resolved.files[f]? = some (.import i) ∧
-    (⟨i.library,i.symbol,i.source⟩ : Need) ∈ early ++ late ∧ slot i.symbol = some a := by
+    (⟨i.library,i.symbol,i.source⟩ : ImportNeed) ∈ early ++ late ∧ slot i.symbol = some a := by
   rw [at_place] at h
   obtain ⟨p,found,rfl⟩ := Option.map_eq_some_iff.mp h
   have mem := List.mem_of_find?_eq_some found

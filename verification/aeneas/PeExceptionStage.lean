@@ -10,7 +10,7 @@ open Aeneas Aeneas.Std Result bald_pe_image_metadata
 open ExceptionSort
 open PeLink PeLink.Meaning PeLink.Link
 namespace PeExceptionStage
-variable {σ : Type} [Foreign σ]
+variable {σ : Type} [Foreign σ] [Calls σ]
 
 /-- The addresses in the bytes of a row, as the claim has them. -/
 def rowOf (arm : Bool) (r : List Std.U8) : Nat × Nat × Nat :=

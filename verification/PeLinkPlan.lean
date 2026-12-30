@@ -71,9 +71,15 @@ def ownName (j : Job) (name : String) : String :=
   let first := (name.splitOn "$").headD name
   if j.style == .gnu then (families.find? fun f => first.startsWith (f ++ ".") && !(j.bfd && f == ".tls")).getD first else first
 
-/-- The name after `/merge`. One can be merged into another that is itself merged. -/
-def outputName (j : Job) (name : String) : String :=
-  j.merges.toList.foldl (fun name m => if m.1 == name then m.2 else name) (ownName j name)
+/-- Where a section goes that is merged into another, which can itself be merged. The first rule for a name counts. -/
+def mergedName (rules : List (String × String)) : Nat → String → String
+  | 0, name => name
+  | fuel+1, name => match rules.lookup name with
+    | some to => if to == name then name else mergedName rules fuel to
+    | none => name
+
+/-- The name after `/merge`. -/
+def outputName (j : Job) (name : String) : String := mergedName j.merges.toList j.merges.size (ownName j name)
 
 /-- Whether an input section holds exception rows. They keep their meaning in
 whatever section `/merge` puts them, and nothing else gets it there. -/

@@ -24,6 +24,21 @@ theorem cast_ {from_ : UScalarTy} (to_ : UScalarTy) (x : UScalar from_) (n m : N
     UScalar.cast to_ x = UScalar.ofNatCore m small := by
   apply UScalar.eq_of_val_eq
   rw [UScalar.cast_val_eq,is,cut]; rfl
+/-- The same for a signed number that is not negative. -/
+theorem signed_ {from_ : IScalarTy} (x : IScalar from_) (n : Nat) (is : x.val = Int.ofNat n) (small : n < 2^UScalarTy.Usize.numBits) :
+    IScalar.hcast .Usize x = UScalar.ofNatCore n small := by
+  apply UScalar.eq_of_val_eq
+  change (BitVec.ofInt UScalarTy.Usize.numBits x.val).toNat = n
+  rw [is,BitVec.toNat_ofInt]
+  change ((n : Int) % ((2^UScalarTy.Usize.numBits : Nat) : Int)).toNat = n
+  rw [← Int.natCast_emod,Int.toNat_natCast,Nat.mod_eq_of_lt small]
+/-- A cast from `usize` to a signed type. -/
+theorem to_signed_ (to_ : IScalarTy) (x : Usize) (n : Nat) (is : x.val = n) : UScalar.hcast to_ x = ⟨BitVec.ofNat to_.numBits n⟩ := by
+  subst is
+  apply congrArg IScalar.mk
+  apply BitVec.eq_of_toNat_eq
+  change (x.bv.setWidth _).toNat = (BitVec.ofNat _ x.bv.toNat).toNat
+  rw [BitVec.toNat_setWidth,BitVec.toNat_ofNat]
 theorem whole {n : Nat} (h : n < 2^UScalarTy.Usize.numBits) : n % 2^UScalarTy.Usize.numBits = n := Nat.mod_eq_of_lt h
 theorem wide {n : Nat} (h : n < 2^32) : n < 2^UScalarTy.Usize.numBits :=
   Nat.lt_of_lt_of_le h (Nat.pow_le_pow_right (by decide) (by have := System.Platform.numBits_eq; simp only [UScalarTy.numBits]; omega))
@@ -236,6 +251,10 @@ def sized? (e : Expr) : Option (Name × Array Expr) := do
   let fn ← e.getAppFn.constName?
   if fn == ``UScalar.cast then
     return ← if args.size == 3 && (args[0]!.isConstOf ``UScalarTy.Usize || args[1]!.isConstOf ``UScalarTy.Usize) then some (fn,args) else none
+  if fn == ``UScalar.hcast then
+    return ← if args.size == 3 && args[0]!.isConstOf ``UScalarTy.Usize then some (fn,args) else none
+  if fn == ``IScalar.hcast then
+    return ← if args.size == 3 && args[1]!.isConstOf ``UScalarTy.Usize then some (fn,args) else none
   -- `FromUsizeU16.from` is a cast too.
   if let .str (.str _ kind) "from" := fn then
     if args.size == 1 && kind.startsWith "FromUsize" then
@@ -312,6 +331,19 @@ partial def uncast (e : Expr) : MetaM (Expr × Option Expr) := do
             let some m := (← reduced rest).rawNatLit? | throwError "no number:{indentExpr rest}"
             let m := mkNatLit m
             pure (mkAppN (mkConst ``cast_) #[from_,to_,x,n,m,is,← aside (← bound to_ m),← aside (← mkDecideProof (← mkEq rest m))])
+        else if rule == ``UScalar.hcast then do
+          let #[from_,to_,x] := args | unreachable!
+          let (n,is) ← number from_ x
+          pure (mkAppN (mkConst ``to_signed_) #[to_,x,n,is])
+        else if rule == ``IScalar.hcast then do
+          let #[from_,to_,x] := args | unreachable!
+          let val := mkApp2 (mkConst ``IScalar.val) from_ x
+          let some n := (← reduced (mkApp (mkConst ``Int.toNat) val)).rawNatLit? | throwError "no number:{indentExpr x}"
+          let n := mkNatLit n
+          let whole := mkApp (mkConst ``Int.ofNat) n
+          let below ← reduced (mkApp (mkConst ``Int.toNat) (mkApp (mkConst ``Int.neg) val))
+          unless below.rawNatLit? == some 0 do throwError "a negative number has no fixed value as a usize:{indentExpr x}"
+          pure (mkAppN (mkConst ``signed_) #[from_,x,n,← mkExpectedTypeHint (← mkEqRefl whole) (← mkEq val whole),← aside (← bound to_ n)])
         else do
           let #[x,y] := args | unreachable!
           let size := mkConst ``UScalarTy.Usize
@@ -389,6 +421,8 @@ partial def value (tac : Syntax) (e : Expr) : TacticM (Expr × Expr) := do
     | some (yes,p) =>
       let branch := args[if yes then 3 else 4]!
       let (r,q) ← value tac (if dep then (mkApp branch p).headBeta else branch)
+      -- `p` can speak of the same condition with numbers in it.
+      let p ← mkExpectedTypeHint p (if yes then c else mkNot c)
       let rule := if yes then (if dep then ``yes' else ``Evaluate.yes) else if dep then ``no' else ``Evaluate.no
       lift (r,← mkAppOptM rule #[none,c,args[2]!,args[3]!,args[4]!,none,p,q])
     | none => throwError "Neither this nor its opposite is clear:{indentExpr c}"

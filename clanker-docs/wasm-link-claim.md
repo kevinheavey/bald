@@ -231,6 +231,9 @@ The driver is `link_impl` in [link.rs](../crates/bald-wasm-frontend/src/link.rs)
 - `Linked` says that the patcher that `emit` calls is the one of the other proof. Each translation has its own copy of the types.
 
 Three kinds of body are left out: those that name data or element segments, whose length may change, those with room for later edits, and `--compress-relocations`.
+For the last, `rewrite_ok` in [WasmShortenAll](../verification/aeneas/WasmShortenAll.lean) proves that `bald_wasm_compress::compress::rewrite` returns the body that the Lean
+linker writes with short numbers, and `Records.Fits.contents_short` in [WasmLinkShort](../verification/WasmLinkShort.lean) that this body is what the claim asks for.
+`finished_stage` in [WasmCodeShort](../verification/aeneas/WasmCodeShort.lean) proves stage `Code` from such bodies. The loop between them is not proved yet.
 
 **An example.** [WasmLinkSmall](../verification/WasmLinkSmall.lean) is a program of one file, with a function, a variable and a string: the `Link`, the module and
 the numbers of its things, with a proof of `Records.Fits`. [WasmPatchExample](../verification/aeneas/WasmPatchExample.lean) has the same program as Bald's
@@ -246,7 +249,7 @@ theorems about whole links too.
 | `Filling` ([WasmLinkFilled](../verification/WasmLinkFilled.lean)) | `Keeps` and `Numbers` hold, the files are `Fillable`, each field that the patcher finds a number for has a claim, and `Bounded` | Liveness, numbers, reading; the claims are open (below) |
 | `Files` ([WasmPatchFiles](../verification/aeneas/WasmPatchFiles.lean)), `Copies` | Bald's objects have the bodies and segments of the files, with their relocations | Reading |
 | `Laid` | The patcher's tables mean what `Records.Fits` says | Selection and numbers (`Records.Reads.fits`) |
-| `Listed`, `Typed` | A function's number is its place in `emit`'s list. The file has the function and its type, and so does the module | Numbers, sections |
+| `Listed`, `Typed` | A function's number is its place in `emit`'s list. The file has the function and its type, and so does the module | `listed_of` in [WasmCodeListed](../verification/aeneas/WasmCodeListed.lean) gives `Listed` from `places_ok` in [WasmFunctionRows](../verification/aeneas/WasmFunctionRows.lean), if `emit` gets the list that layout numbered. Sections owe `Typed` |
 | `Found` | `join` looks up the addresses of the claim, and has each kept segment, or the pool with its string | Numbers, and `merge_ok` for pools |
 | `Roomy` | Data lies inside memory, and a movable module's memory has the alignment of its segments | Limits and numbers |
 
@@ -677,7 +680,7 @@ which is about the numbers that its writers get:
 
 | Left | What it says | What there is |
 | --- | --- | --- |
-| `Block.Ready`, `Laid`, `Block.Copies` | The pieces of memory and the block of thread-locals are those of the module's data, one after another | `segments_ok` and `join_ok` place them. `number` gives each stored segment the number of its place in the module ([WasmSegmentNumber](../verification/aeneas/WasmSegmentNumber.lean)). Left: that `image::append` passes them on |
+| `Block.Ready`, `Laid`, `Block.Copies` | The pieces of memory and the block of thread-locals are those of the module's data, one after another | `segments_ok` and `join_ok` place them, and `number` gives each stored segment the number of its place in the module ([WasmSegmentNumber](../verification/aeneas/WasmSegmentNumber.lean)). From that, `laid_ok` and `filled_ok` in [WasmSegmentPieces](../verification/aeneas/WasmSegmentPieces.lean) prove `Laid` and that each piece can be filled. `flag_ok` gives the flag a word of its own. Left: the globals that each thread sets, and the numbers of the others |
 | `Home.Loaded`, `Opens`, `Quiet` | The start function sets only globals of the linker's own | `opens_sets`. Left: that the list of `image::append` is this |
 | `Relocates` | The relocator stores where the files have addresses | `listed_ok` and `others_ok`, [see below](#addresses-that-start-up-code-stores) |
 | `start`, `code` | The start function, and what it calls, are at the numbers that others have for them | `number_ok` numbers them, and at its number each has its body (`parts_placed` in [WasmLinkerParts](../verification/aeneas/WasmLinkerParts.lean)). `inlined_two` joins two of them |

@@ -109,20 +109,18 @@ pub fn plan_with_previous(
     let weak_exports: Vec<FxHashSet<&[u8]>> =
         dylibs.iter().map(|dylib| dylib.weak_exports.iter().map(Vec::as_slice).collect()).collect();
     let mut found = Found { import_ordinal: &mut import_ordinal, weak_choice: NameSet::default() };
-    let mut offer = |index: usize, exports: &[Vec<u8>]| {
-        let weak = &weak_exports[index];
-        for name in exports {
-            let id = names.intern_unchecked(name);
-            let is_weak = !weak.is_empty() && weak.contains(name.as_slice());
-            provide::offer(&mut found, id, DylibOrdinal::from_load_command_index_unchecked(index), is_weak);
-        }
-    };
     for place in 0..exports.len() {
-        let index = order.get(place).copied().unwrap_or(place);
-        offer(index, &exports[index]);
-        // The file of this library has these names for another one.
-        for edge in previous.iter().filter(|edge| edge.parent == index) {
-            offer(edge.provider, &edge.symbols);
+        let library = order.get(place).copied().unwrap_or(place);
+        // The file of this library has some names for others.
+        let moved = previous.iter().filter(|edge| edge.parent == library);
+        let moved = moved.map(|edge| (edge.provider, edge.symbols.as_slice()));
+        for (index, exports) in std::iter::once((library, exports[library].as_slice())).chain(moved) {
+            let weak = &weak_exports[index];
+            for name in exports {
+                let id = names.intern_unchecked(name);
+                let is_weak = !weak.is_empty() && weak.contains(name.as_slice());
+                provide::offer(&mut found, id, DylibOrdinal::from_load_command_index_unchecked(index), is_weak);
+            }
         }
     }
     let loader = DylibOrdinal::from_raw(i64::from(bald_macho_types::BIND_SPECIAL_DYLIB_MAIN_EXECUTABLE));

@@ -5,7 +5,7 @@ open Aeneas Aeneas.Std Result bald_pe_import_selection
 open bald_coff_archive (ShortImport)
 open chosen (Chosen)
 open PeParts
-open PeLink.Meaning (Need)
+open PeLink.Meaning (ImportNeed)
 open NeededImports
 namespace NeededGranted
 
@@ -13,7 +13,7 @@ namespace NeededGranted
 def there (n : Needed) : _root_.bald_pe_import.Needed := ⟨⟨n.dll.bytes⟩,⟨n.symbol.bytes⟩,⟨n.name.bytes⟩,n.hint,n.by_ordinal⟩
 
 /-- A row in plain types. -/
-def need (n : Needed) : Need := ImportGranted.need (there n)
+def need (n : Needed) : ImportNeed := ImportGranted.need (there n)
 
 /-- What the reader of import libraries owes for a record: its names fit in memory and have no zero byte. -/
 structure Sound (i : ShortImport) : Prop where
@@ -42,7 +42,7 @@ def Means (l : PeLink.Meaning.Link) (i : ShortImport) : Prop :=
 
 /-- **Every need is an import record of the link.** -/
 theorem from_ok {l : PeLink.Meaning.Link} {records : ShortImport → Prop} {c : Chosen} (h : Kept records c) (means : ∀ i, records i → Means l i)
-    {part : List Needed} (sub : ∀ n ∈ part, n ∈ c.needed.val) : Need.From l (part.map need) := by
+    {part : List Needed} (sub : ∀ n ∈ part, n ∈ c.needed.val) : ImportNeed.From l (part.map need) := by
   intro n mem
   obtain ⟨n,inside,rfl⟩ := List.mem_map.mp mem
   obtain ⟨i,is,rfl⟩ := h.rows n (sub n inside)
@@ -71,7 +71,7 @@ private theorem lower_inj {a b : List Std.U8} (h : (spelled a).toLower = (spelle
 theorem sorted_out {l : PeLink.Meaning.Link} {needed : alloc.vec.Vec Needed} {late : Slice String} {delayed early}
     (ran : chosen.split_late needed late = ok (delayed,early))
     (options : l.options.delayed = late.val.map fun s => (spelled (alloc.string.String.bytes s)).toLower) :
-    Need.Split l (early.val.map need) (delayed.val.map need) := by
+    ImportNeed.Split l (early.val.map need) (delayed.val.map need) := by
   classical
   obtain ⟨one,two⟩ := NeededImports.split_ok ran
   have asked (n : Needed) : l.options.delayed.contains (need n).library.toLower = true ↔ Late late.val n := by

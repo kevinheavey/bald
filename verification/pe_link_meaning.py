@@ -613,7 +613,108 @@ def directives(root):
             (work / "main.o").write_bytes(coff(" /export:f "))
             expect(work, f"a forwarder by {path} as an export", False, "app.dll", args, called)
             accepted, count = accepted + 1, count + 1
-    return f"directives: {accepted} links accepted, {count} rejected for other objects"
+    more, less = names(work)
+    return f"directives: {accepted + more} links accepted, {count + less} rejected for other objects"
+
+
+def names(work):
+    """What `/merge`, `/alternatename` and `/aligncomm` of an object say, also of names that are not ASCII."""
+    (work / "lean").mkdir()
+    lean = work / "lean/lld-link"
+    lean.symlink_to(REPLAY.with_name("PeLinkMain").resolve())
+    args = ["/entry:start", "/subsystem:console", "/nodefaultlib", "/opt:noref", "/out:names.exe", "main.obj"]
+
+    def write(directives):
+        (work / "main.s").write_text(f"""
+.globl start
+start:
+  leaq f(%rip), %rax
+  leaq big(%rip), %rcx
+  ret
+.globl "é"
+"é": ret
+.globl g
+g: nop
+  ret
+.data
+  .byte 1
+.section ".xé","dr"
+  .quad 1
+.section .y,"dr"
+  .quad 2
+.comm big, 64
+.section .drectve,"yni"
+  .ascii "{directives}"
+""")
+        run(CLANG, "--target=x86_64-pc-windows-msvc", "-c", "main.s", "-o", "main.obj", where=work)
+
+    good = bad = 0
+    target, wide = "/alternatename:f=é ", "/aligncomm:big,0x9 "
+    # The order of the rules does not matter, and the first for a name counts.
+    merged = {"/merge:.xé=.y /merge:.y=.z /merge:.y=.w ": {".z"}, "/merge:.y=.z /merge:.xé=.y ": {".z"}, "/merge:.xé=.y ": {".y"}}
+    for linker, path in {**LINKERS, "lean": lean}.items():
+        for rules, kept in {"": {".xé", ".y"}, **merged}.items():
+            write(target + wide + rules)
+            run(path, *args, where=work, env={**os.environ, "BALD_CACHE": "0"})
+            left = {".xé", ".y", ".z", ".w"} & set(Image(work / "names.exe").sections)
+            if left != kept:
+                ERRORS.append(f"{linker} has {left} after {rules}, not {kept}")
+            expect(work, f"{linker} with {rules}", True, "names.exe", args)
+            good += 1
+        # In a file of the Lean linker `big` starts a section, so that it has every alignment.
+        for text in ["/alternatename:f=g " + wide, target + "/aligncomm:big,12 "][:1 if linker == "lean" else 2]:
+            write(text)
+            expect(work, f"a program by {linker} for {text}", False, "names.exe", args)
+            bad += 1
+    return good, bad
+
+
+def definitions(root):
+    """Definition files as LLD reads them. Each comes with one that says something else."""
+    work = root / "definitions"
+    work.mkdir()
+    (work / "main.s").write_text("""
+.irp name, start, f, g, data, "x.y", "a'b"
+.globl "\\name"
+"\\name": nop
+  ret
+.endr
+""")
+    run(CLANG, "--target=x86_64-pc-windows-msvc", "-c", "main.s", "-o", "main.obj", where=work)
+    args = ["/dll", "/noentry", "/nodefaultlib", "/opt:noref", "/def:main.def", "/out:app.dll", "main.obj"]
+    good = bad = 0
+    pairs = {
+        # An attribute is in capitals, so this is the next export.
+        "EXPORTS\nf data": "EXPORTS\nf DATA",
+        "EXPORTS\nf @3 DATA ; data\ng": "EXPORTS\nf @4 DATA\ng",
+        # Quotation marks take away the meaning of a keyword, but not of `@`.
+        'EXPORTS f "@5"\n"data"': "EXPORTS f @6 data",
+        "EXPORTS f @ 7 NONAME g": "EXPORTS f @7 g",
+        # Zero is none, and the last number counts.
+        "EXPORTS f @0 g": "EXPORTS f @2 g",
+        "EXPORTS f @3 @4": "EXPORTS f @3",
+        "EXPORTS a'b=g f=start": "EXPORTS a'b=f f=start",
+        "EXPORTS x=k.y\nx.y=x.y": "EXPORTS x=k.z\nx.y=x.y",
+        "EXPORTS x.y=x.y": "EXPORTS x.y=k.y",
+        "EXPORTS f\nHEAPSIZE 0X4000,0x2000\nHEAPSIZE 040000": "EXPORTS f\nHEAPSIZE 0x4000,0x3000",
+        # The claim leaves out the version of an image.
+        "EXPORTS f\nVERSION 3.": "EXPORTS g\nVERSION 3.",
+        "LIBRARY app BASE=0x10000000 EXPORTS f": "LIBRARY app BASE=0x20000000 EXPORTS f",
+    }
+    for linker, path in LINKERS.items():
+        for text, other in pairs.items():
+            (work / "main.def").write_text(text)
+            run(path, *args, where=work, env={**os.environ, "BALD_CACHE": "0"})
+            expect(work, f"{text!r} by {linker}", True, "app.dll", args)
+            (work / "main.def").write_text(other)
+            expect(work, f"{text!r} by {linker} for {other!r}", False, "app.dll", args)
+            good, bad = good + 1, bad + 1
+    # LLD refuses these too, or names the DLL and its import library differently.
+    for text in "EXPORTS f NONAME", "EXPORTS f,g", "VERSION x", 'EXPORTS "f', "LIBRARY BASE=1", "f", "LIBRARY a\nLIBRARY b":
+        (work / "main.def").write_text(text)
+        if subprocess.run([REPLAY, "app.dll", "lld-link", *args], cwd=work, capture_output=True).returncode != 1:
+            ERRORS.append(f"the Lean linker reads {text!r}")
+    return f"definitions: {good} links accepted, {bad} rejected for other files"
 
 
 def folds(root):
@@ -770,7 +871,7 @@ def main():
         jobs = [pool.submit(damages, root, m, linker) for m in MACHINES for linker in LINKERS]
         jobs += [pool.submit(edits, root, m, linker, i) for m in MACHINES for linker, i in (("lld", False), ("bald", False), ("bald", True))]
         jobs += [pool.submit(moves, root, m) for m in MACHINES]
-        jobs += [pool.submit(test, root) for test in (tables, malformed, declarations, directives, folds, weak_calls, unused)]
+        jobs += [pool.submit(test, root) for test in (tables, malformed, declarations, directives, definitions, folds, weak_calls, unused)]
         for job in jobs:
             print(job.result(), flush=True)
     if ERRORS:

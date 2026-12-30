@@ -1,6 +1,6 @@
 //! The `/ALTERNATENAME`s and COFF weak names of an extraction's objects.
 use crate::{ArchiveSymbols, ParsedCoff};
-use anyhow::{Result, bail};
+use anyhow::{Context as _, Result, bail};
 use bald_coff_directive_option::DirectiveOption;
 use bald_pe_archive_names::ArchiveNames;
 use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
@@ -38,10 +38,8 @@ fn key(object: &ParsedCoff<'_>) -> (usize, usize) {
 
 /// The two names of an `/ALTERNATENAME` `value` in `object`.
 fn alternate<'v>(object: &str, value: &'v [u8]) -> Result<(&'v [u8], &'v [u8])> {
-    match value.iter().position(|&byte| byte == b'=') {
-        Some(equal) if equal != 0 && equal + 1 != value.len() => Ok((&value[..equal], &value[equal + 1..])),
-        _ => bail!("{object}: /ALTERNATENAME has invalid argument `{}`", String::from_utf8_lossy(value)),
-    }
+    bald_coff_directive_option::key_value(value)
+        .with_context(|| format!("{object}: /ALTERNATENAME has invalid argument `{}`", String::from_utf8_lossy(value)))
 }
 
 /// An object, by its bytes, and the weak names it may be the first to have.

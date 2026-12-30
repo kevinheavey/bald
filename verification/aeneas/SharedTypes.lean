@@ -541,4 +541,115 @@ inductive bald_macho_opcodes.Unencodable where
 | Segment : Std.U8 → bald_macho_opcodes.Unencodable
 | Library : Std.I64 → bald_macho_opcodes.Unencodable
 
+@[discriminant isize, rust_type "bald_macho_chain_encoding::Unfit"]
+inductive bald_macho_chain_encoding.Unfit where
+| Offset : Std.U64 → Std.U32 → bald_macho_chain_encoding.Unfit
+| Authenticated : Std.U64 → bald_macho_chain_encoding.Unfit
+
+@[discriminant isize, rust_type "bald_macho_chain_encoding::error::ChainError"]
+inductive bald_macho_chain_encoding.error.ChainError where
+| Pages : Std.U64 → bald_macho_chain_encoding.error.ChainError
+| Start : Std.U64 → bald_macho_chain_encoding.error.ChainError
+| Stride :
+  Std.U64 →
+  Std.U64 →
+  Std.U64 →
+  bald_macho_chain_encoding.error.ChainError
+| Straddles : Std.U64 → bald_macho_chain_encoding.error.ChainError
+| Far : Std.U64 → Std.U64 → bald_macho_chain_encoding.error.ChainError
+| Record : bald_macho_chain_encoding.error.ChainError
+| Outside : Std.U64 → bald_macho_chain_encoding.error.ChainError
+| Target :
+  bald_macho_chain_encoding.Unfit →
+  bald_macho_chain_encoding.error.ChainError
+
+@[discriminant isize, rust_type "bald_macho_chain_encoding::error::PlanError"]
+inductive bald_macho_chain_encoding.error.PlanError where
+| End : Std.U64 → Std.U64 → bald_macho_chain_encoding.error.PlanError
+| Owners : Std.U64 → bald_macho_chain_encoding.error.PlanError
+| Import :
+  Std.Usize →
+  Std.Usize →
+  bald_macho_chain_encoding.error.PlanError
+| Records : bald_macho_chain_encoding.error.PlanError
+| Before : Std.U64 → bald_macho_chain_encoding.error.PlanError
+| Left : Std.Usize → Std.Usize → bald_macho_chain_encoding.error.PlanError
+| Names : bald_macho_chain_encoding.error.PlanError
+| Ordinal : Std.I64 → bald_macho_chain_encoding.error.PlanError
+| Chain :
+  bald_macho_chain_encoding.error.ChainError →
+  bald_macho_chain_encoding.error.PlanError
+
+@[discriminant u32 [1,2,3], rust_type
+  "bald_macho_chain_encoding::imports::ImportFormat"]
+inductive bald_macho_chain_encoding.imports.ImportFormat where
+| Plain : bald_macho_chain_encoding.imports.ImportFormat
+| Addend : bald_macho_chain_encoding.imports.ImportFormat
+| Wide : bald_macho_chain_encoding.imports.ImportFormat
+
+@[rust_type "bald_macho_chain_encoding::imports::ImportRow"]
+structure bald_macho_chain_encoding.imports.ImportRow where
+  ordinal : Std.I64
+  weak : Bool
+  name_offset : Std.U32
+  addend : Std.I64
+
+@[reducible, rust_type "bald_macho_chain_encoding::ImportId"]
+def bald_macho_chain_encoding.ImportId := Std.U32
+
+@[discriminant isize, rust_type "bald_macho_chain_encoding::FixupKind"]
+inductive bald_macho_chain_encoding.FixupKind where
+| Rebase : Std.U64 → bald_macho_chain_encoding.FixupKind
+| Bind :
+  bald_macho_chain_encoding.ImportId →
+  Std.I64 →
+  bald_macho_chain_encoding.FixupKind
+
+@[rust_type "bald_macho_chain_encoding::Fixup"]
+structure bald_macho_chain_encoding.Fixup where
+  offset : Std.U64
+  kind : bald_macho_chain_encoding.FixupKind
+  auth : Option bald_macho_chain_encoding.Auth
+
+@[reducible, rust_type "bald_macho_chain_encoding::ImportRecordId"]
+def bald_macho_chain_encoding.ImportRecordId := Std.U32
+
+@[discriminant isize, rust_type "bald_macho_chain_encoding::PreparedFixupKind"]
+inductive bald_macho_chain_encoding.PreparedFixupKind where
+| Rebase : Std.U64 → bald_macho_chain_encoding.PreparedFixupKind
+| Bind :
+  bald_macho_chain_encoding.ImportRecordId →
+  Std.I64 →
+  bald_macho_chain_encoding.PreparedFixupKind
+
+@[reducible, rust_type "bald_macho_chain_encoding::RuntimeOffset"]
+def bald_macho_chain_encoding.RuntimeOffset := Std.U64
+
+@[reducible, rust_type "bald_macho_chain_encoding::FileOffset"]
+def bald_macho_chain_encoding.FileOffset := Std.U64
+
+@[rust_type "bald_macho_chain_encoding::SegmentSpan"]
+structure bald_macho_chain_encoding.SegmentSpan where
+  offset : bald_macho_chain_encoding.RuntimeOffset
+  size : Std.U64
+  file_offset : bald_macho_chain_encoding.FileOffset
+
+@[rust_type "bald_macho_chain_encoding::Import"]
+structure bald_macho_chain_encoding.Import where
+  «name» : alloc.vec.Vec Std.U8
+  lib_ordinal : bald_macho_ids.DylibOrdinal
+  weak : Bool
+
+@[rust_type "bald_macho_chain_encoding::Encoding"]
+structure bald_macho_chain_encoding.Encoding where
+  absolute : Bool
+  page_size : Std.U64
+  arm64e : Bool
+  base : Std.U64
+
+@[rust_type "bald_macho_chain_encoding::Numbered"]
+structure bald_macho_chain_encoding.Numbered where
+  rows : alloc.vec.Vec (bald_macho_chain_encoding.ImportId × Std.I64)
+  records : alloc.vec.Vec (Option bald_macho_chain_encoding.ImportRecordId)
+
 end SharedTypes

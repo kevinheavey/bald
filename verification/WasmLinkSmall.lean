@@ -1,4 +1,5 @@
 import WasmLinkAllowed
+import WasmLinkShort
 
 /-! A program of one file, for the examples of theorems about whole links. Function `f` drops the address of the second word of `x` and calls
 itself. The first word of `x` holds that address too. There is also a string. The program has `x` at 1024 and the string at 1032, and an empty
@@ -81,7 +82,8 @@ structure Tables (r : Records) : Prop where
   first : r.address (r.object 0) 0 = some 1024
   second : r.address (r.object 0) 1 = some 1032
 
-theorem fits {r : Records} (t : Tables r) : r.Fits link out image fields := by
+/-- No condition on them looks at the module, since the program calls and names nothing else. -/
+theorem fits {r : Records} (t : Tables r) {out : Module} : r.Fits link out image fields := by
   have kinds : ∀ {fx}, fx ∈ [pushes, calls, points] → fx = pushes ∨ fx = calls ∨ fx = points := by simp
   -- Which symbols and roles the fields have.
   have uses : ∀ {f i role}, Records.Uses fields f i role → f = 0 ∧ (i = 0 ∧ role = .func ∨ i = 1 ∧ role = .address) := by
@@ -427,6 +429,64 @@ theorem numbered {f s p n} (h : image.at (.data f s p) = some n) : ∃ y, link.s
   · exact ⟨_, segment_string, fun _ => rfl⟩
   · exact ⟨_, segment, fun _ => rfl⟩
 
+/-! ## With short numbers -/
+
+/-- The function with `--compress-relocations`. -/
+def brief : ByteArray := ⟨#[0, 65, 132, 8, 26, 16, 0, 11]⟩
+
+def tight : Module := { out with functions := #[⟨0, brief⟩, ⟨0, ⟨#[0, 11]⟩⟩] }
+
+theorem brief_address : Rule.short ⟨.address, sleb32, .pointer, [.data], true⟩ 1028 = ⟨#[132, 8]⟩ := by
+  refine (congrArg putSigned (by decide)).trans (?_ : putSigned 1028 = _)
+  rw [putSigned, ite_eq_right (by decide), show (1028 : Int)/128 = 8 from by decide, putSigned, ite_eq_left (by decide)]
+  rfl
+
+theorem brief_callee : Rule.short ⟨.index, uleb32, .exact, [.func], false⟩ 0 = ⟨#[0]⟩ := by
+  refine (congrArg putUnsigned (by decide)).trans (?_ : putUnsigned 0 = _)
+  rw [putUnsigned, ite_eq_left (by decide)]
+  rfl
+
+theorem brief_written : fillFrom true body (fun fx => .ok (if fx.offset = 2 then 1028 else 0)) [pushes, calls] 0 .empty = .ok brief := by
+  have one : Rule.encode ⟨.address, sleb32, .pointer, [.data], true⟩ true 1028 = ⟨#[132, 8]⟩ := by rw [Rule.encode, ite_eq_left (by decide), brief_address]
+  have two : Rule.encode ⟨.index, uleb32, .exact, [.func], false⟩ true 0 = ⟨#[0]⟩ := by rw [Rule.encode, ite_eq_left (by decide), brief_callee]
+  have first : ∀ out, fillFrom true body (fun fx => .ok (if fx.offset = 2 then 1028 else 0)) [pushes, calls] 0 out =
+      fillFrom true body (fun fx => .ok (if fx.offset = 2 then 1028 else 0)) [calls] 7 (out ++ body.extract 0 2 ++ ⟨#[132, 8]⟩) := by
+    intro out; rw [← one]; rfl
+  have second : ∀ out, fillFrom true body (fun fx => .ok (if fx.offset = 2 then 1028 else 0)) [calls] 7 out =
+      .ok (out ++ body.extract 7 9 ++ ⟨#[0]⟩ ++ body.extract 14 body.size) := by
+    intro out; rw [← two]; rfl
+  rw [first, second]
+  exact congrArg Except.ok (by decide +kernel)
+
+theorem numbers_found {r : Records} (h : Tables r) : r.field (r.object 0) none pushes = some 1028 ∧ r.field (r.object 0) none calls = some 0 := by
+  constructor
+  · have value := h.variable_
+    have plain := h.plain
+    have inside := h.inside 1 (by decide)
+    unfold Records.field
+    simp only [show field? pushes.kind = some (⟨.sleb, 32⟩, .address) from rfl, Option.bind_some, show pushes.target = .symbol 1 from rfl, h.own 1 (by decide)]
+    simp [Records.addressField, Records.loaded, value, plain.1, plain.2, inside, Records.base, Records.inRange, show pushes.addend = 4 from rfl]
+  · unfold Records.field
+    simp only [show field? calls.kind = some (⟨.uleb, 32⟩, .func) from rfl, Option.bind_some, show calls.target = .symbol 0 from rfl, h.own 0 (by decide), h.function]
+    rfl
+
+/-- **The short body is what the claim asks for.** -/
+theorem brief_contents {r : Records} (h : Tables r) : link.Contents tight image true 0 0 body.toList [pushes, calls] brief.toList := by
+  have at0 : image.at (.func 0 0) = some 0 := by rw [at_]; rfl
+  have fill := filling h
+  have each := fill.field at0 fields_code
+  refine Records.Fits.contents_short (fits h) (fillable.body (i := 0) (g := ⟨0, body⟩) (fixups := #[pushes, calls]) (by with_unfolding_all rfl) (by with_unfolding_all rfl)).1
+    brief_written ?_ (fun fx mem => (each fx mem).2) (fillable.body (i := 0) (g := ⟨0, body⟩) (fixups := #[pushes, calls]) (by with_unfolding_all rfl) (by with_unfolding_all rfl)).2
+    fun fx mem => uses ▸ (each fx mem).1
+  intro fx mem v hv
+  cases hv
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+  obtain ⟨one, two⟩ := numbers_found h
+  rcases mem with rfl | rfl
+  · exact ⟨one, nofun⟩
+  · exact ⟨two, nofun⟩
+
+#print axioms brief_contents
 #print axioms claimed
 #print axioms filling
 #print axioms roomy

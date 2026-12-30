@@ -33,7 +33,7 @@ theorem good : Good needed.val := by
 theorem some_ : needed.val ≠ [] := by rw [show needed.val = [write,handle] from Slice.from_val ..]; simp
 
 /-- What `planned_grants` says about the plan. -/
-theorem granted : PeLink.Meaning.Need.Apart (needed.val.map ImportGranted.need) (ImportGranted.slot needed.val plan (8192+plan.iat_off.val)) := by
+theorem granted : PeLink.Meaning.ImportNeed.Apart (needed.val.map ImportGranted.need) (ImportGranted.slot needed.val plan (8192+plan.iat_off.val)) := by
   obtain ⟨fit,planned⟩ := planned plan_run some_ good (machine := .x64) rfl
   exact (ImportGranted.planned_grants (rva := 8192#u64) fit planned good (by decide) (by decide +kernel)).1
 

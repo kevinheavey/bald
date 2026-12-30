@@ -395,6 +395,10 @@ The steps:
 2. `go_is` in [MachoLoadWalk](../verification/aeneas/MachoLoadWalk.lean) proves that this walk and `Choosing.walk` load the same files step by step.
 3. [MachoLoadRun](../verification/aeneas/MachoLoadRun.lean) and [MachoLoadMixed](../verification/aeneas/MachoLoadMixed.lean) apply that to command lines.
 
+Objects can ask for more archives (`LC_LINKER_OPTION`). Then the driver calls `extract` again, with the files that it has read, the archive members that are left, and those of the new archives. The Lean linker begins from
+the start with all archives. [MachoLoadRounds](../verification/aeneas/MachoLoadRounds.lean) proves that both give the same files (`round_by_round`), if no object follows an archive. Any number of rounds follows from that, since the files after a
+round are again those of one run. The loop itself, in `bald-macho-driver-load`, is not proved.
+
 They assume that archives come in the order of their places, that a name's number leads to the first member that defines it, unless an earlier library has the name, and that no member replaces a tentative name
 (`Rules.overrides`). Links where no name is left with only tentative storage never have one, so `driver_is` and `driver_line` below hold for them under these rules too (`run_idle` in [MachoLinkIdle](../verification/MachoLinkIdle.lean)).
 
@@ -423,10 +427,16 @@ What the driver puts in those lists is proved in three more places:
   `ordered::extract`). The driver calls one of its functions for each file, on any thread, and joins the results with iterators of Rust's standard library. It sorts the files by their places on the command line, which
   gives only one order (`sorted_is`).
 
+[MachoListsExample](../verification/aeneas/MachoListsExample.lean) goes through all of this for an object and two archive members, from the names of the files to the members that are loaded.
+
+Names are compared by their hashes first. When Bald parses an object, it keeps the length, the first byte and the hash of each name's own bytes (`measured` in
+[MachoNamesMeasured](../verification/aeneas/MachoNamesMeasured.lean)), so names with the same bytes have the same hash.
+
 Not proved yet:
 
+- later rounds if an object follows an archive;
 - calls that pass on a selector (`_objc_msgSend$`). They can load an archive's own `_objc_msgSend`, which the proofs leave out;
-- that names have the hash of their bytes (`SymbolName`).
+- that `sym_name_hashed` finds the hash of a symbol by its address in the object's table.
 
 ### Which definition a name has
 
@@ -475,10 +485,14 @@ the value that `insert` last gave a name, until `remove` takes it out (`get_is`,
 [MachoNameTables](../verification/aeneas/MachoNameTables.lean)). That assumes that no object defines a name of the header, and that objects refer only to the one for this kind of image. Bald and LLD have no
 other, but the Lean linker takes all.
 
+[MachoSymbolsExample](../verification/aeneas/MachoSymbolsExample.lean) and [MachoNamesExample](../verification/aeneas/MachoNamesExample.lean) go through these steps for two objects with each kind of name, two aliases and a stub that
+passes on a selector.
+
 The entries of that table come from threads that ask `choice` about each definition. So each name with definitions has exactly one entry, for the one that it gets (`entries_are` in
 [MachoNameChoice](../verification/aeneas/MachoNameChoice.lean)).
 
-Not proved yet: that Bald adds the aliases of objects to the list, and that it ignores labels of constants and what is in `__LLVM` (`ignored_label`).
+Not proved: that Bald adds the aliases of objects to the list. The claim also has no rule for two kinds of external symbols that Bald takes for no definition, as ld64 does (`ignored_label`): those in `__LLVM`, and those in
+sections of constants whose names begin with `l` or `L`. No compiler makes these.
 
 ### What stays
 
@@ -561,7 +575,13 @@ so what they mean stays (`Walked.Closed.asked`, for `Starts.asked`). That needs,
 All of it stays if the section has `S_ATTR_NO_DEAD_STRIP`, except that the new linker still drops `__objc_classrefs` and non-lazy pointers. Compilers set it for lists of classes. `REFERENCED_DYNAMICALLY` on
 a local symbol pins its data in the classic linker only. Bald drops what both drop, and where they differ it keeps the data.
 
-Not proved yet: unwind information, and links without `-dead_strip`, where only weak copies and literals are left out (`bald-macho-coalesce`).
+**What a function needs by its unwind records.** A compact record names a function, its exception table and its personality function. `edges_exact` in
+[MachoUnwindEdges](../verification/aeneas/MachoUnwindEdges.lean) proves of [bald-macho-unwind-graph](../crates/bald-macho-unwind-graph/src/lib.rs) that each function then leads to its table, and to
+its personality function if that has no name for other files, for all records of 32 bytes in an object (`Kept`). It takes as given that sorting the relocations keeps the first one at each address (`Orders`), and
+that the names of sections tell which ones have records. The walk itself follows personality functions with a name for other files.
+In [an example](../verification/aeneas/MachoUnwindEdgesExample.lean) three functions have records, and all of it holds.
+
+Not proved yet: that these edges are the claim's `Link.handlers`, DWARF frames, and links without `-dead_strip`, where only weak copies and literals are left out (`bald-macho-coalesce`).
 
 ### Optimization hints
 
@@ -646,20 +666,28 @@ Intel images for simulators before iOS and tvOS 13 and watchOS 6 name the device
 | `Slots` | One request for each cell of the linker | `share_is`, `slide_is`, `globals_is` and `threads_is` in [MachoSlotNamed](../verification/aeneas/MachoSlotNamed.lean) and [MachoSlotRows](../verification/aeneas/MachoSlotRows.lean) |
 | `Coalesced` | Names that images share get the form that dyld's version needs | `chain_is` and `repeat_is` in [MachoSlotMerge](../verification/aeneas/MachoSlotMerge.lean) |
 | `plan` | All of these reach the encoding, each once | `plan_is` in [MachoSlotPlan](../verification/aeneas/MachoSlotPlan.lean) |
+| `describe` in bald-macho-chained | Orders the segments, numbers the imports, writes the chains and the table | `segment_order_is`, `number_is`, `chain_segments_is` in [MachoChainedPlan](../verification/aeneas/MachoChainedPlan.lean) and [MachoChainedSpread](../verification/aeneas/MachoChainedSpread.lean), `describe_reads` in [MachoChainedWhole](../verification/aeneas/MachoChainedWhole.lean) |
+| `plan_chained`, `build_chained` | Each request gets one place in the chains, with its name's number, and a pointer into this image the address that the image holds | `planned_is` in [MachoSlotFixups](../verification/aeneas/MachoSlotFixups.lean), `chained_read` in [MachoSlotChained](../verification/aeneas/MachoSlotChained.lean) |
 | `encode_rebase_for_width`, `encode_bind`, `encode_weak_bind` | A reader of the older tables finds these rows, and the definitions that replace a library's | `rebases_right`, `binds_right` and `weak_right` in [MachoTableReads](../verification/aeneas/MachoTableReads.lean), `classic_read` in [MachoSlotTables](../verification/aeneas/MachoSlotTables.lean) |
 
 [MachoLinkBaldRequests](../verification/MachoLinkBaldRequests.lean) proves what dyld does with such requests in either form, and [MachoLinkBaldStage](../verification/MachoLinkBaldStage.lean) goes on
 from there to the claim. Taken as given:
 
-- For chains, a reader finds the rows that were encoded (`Holds`). [MachoChainedSegment](../verification/aeneas/MachoChainedSegment.lean) proves that of each segment. The table of imports in
-  front of the chains isn't proved.
-- The older tables are in the file where the header says, and it describes the segments as they are (`Filed`). There are at most 16 segments, and the tables fit into memory (`Small`).
+- The tables are in the file where the header says, and it describes the segments as they are (`Filed`, `Filled`). For the older tables there are at most 16 segments, and the tables fit into
+  memory (`Small`).
+- For chains, segments follow each other in memory and in the file (`Arranged`). Each pointer is in the file. Relocation has put the address of its definition there (`Told`), and nothing changes it
+  after the chains are written.
+- Each name has one number, and a weak definition of this image has no library (`Tables.one`, `Tables.mine`). Only arm64e has signed pointers.
 - Bald's relocations stand for the claim's fields (`Same`), and its tables for the names (`Named`, `Tables`). Reading and selection owe that.
 - Layout says which symbol each cell is for (`Added`). The bytes of pointers are those of the stage `Fields` (`Stored`).
 - A pointer that dyld only moves is for a definition that no other image replaces (`Settled`). Where an alias stands for itself, the explanation of the image has to say so.
 
 The conditions fit real links: on 546 images (programs of the corpus and random links), the rows that Bald uses were compared with the claim's, and all agreed. That was 10,104 pointers, 4,368 cells and
 229 initializers. Links with `--icf=all` weren't checked, because the Lean linker doesn't support that option.
+
+Small examples show that the assumptions hold together. In `righted` in [MachoPointerExample](../verification/aeneas/MachoPointerExample.lean), `collect_pointers` runs on an object with a pointer to
+another library and one to itself. In `finished` in [MachoSlotExample](../verification/aeneas/MachoSlotExample.lean), `plan` runs on such a library with a cell, and dyld finds in the file what the claim
+asks for. That one uses the older tables. For chains, `found` in [MachoChainedExample](../verification/aeneas/MachoChainedExample.lean) goes from the rows to what dyld reads.
 
 ### Exports
 
@@ -685,6 +713,8 @@ place in the table. `write_is` in [MachoStartWrite](../verification/aeneas/Macho
 
 - The records of a table are the claim's initializers, and an address that Bald takes for a function leads there (`Reads`). Reading and the places of functions and stubs owe that.
 - Layout puts the tables into `__init_offsets` one after the other, and nothing changes that section later.
+
+`called` in [MachoStartExample](../verification/aeneas/MachoStartExample.lean) shows for an object with one initializer that this holds together.
 
 Without that option Bald keeps the pointers, and the stage follows from the one about pointers (`kept_right` in [MachoLinkStarted](../verification/MachoLinkStarted.lean)).
 
