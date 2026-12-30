@@ -1198,9 +1198,15 @@ CommonTwice	layout-dyn-select	src/selection.rs	|| state.replaced_commons.contain
 WeakAfterReplaced	layout-dyn-select	layout-dyn-demand:src/lib.rs	self.replaced_commons.remove(name);	if strong { self.replaced_commons.remove(name); }	some true	some false	WantedNames	applied
 DefinitionAfterDemand	layout-dyn-select	layout-dyn-demand:src/lib.rs	self.unresolved.remove(name);	if !strong { self.unresolved.remove(name); }	some false	some true	WantedNames	applied
 ListedVersions	layout-dyn-select	layout-dyn-demand:src/provided.rs	pair == b"@@"	pair == b"@c"	some 1	some 0	WantedNames	applied
-RecordUnique	layout-dyn-sections	src/lib.rs	gnu_flags_1: policy.gnu_flags_1,	gnu_flags_1: policy.dt_flags_1,	some 1	some 136	LayoutRecord	recorded
-RecordNow	layout-dyn-sections	src/lib.rs	policy.now || irelative_alone,	irelative_alone,	some 9	some 1	LayoutRecord	recorded
-RecordCount	layout-dyn-sections	src/lib.rs	let relacount = plan.counts.relative - relr_relative;	let relacount = plan.counts.relative + relr_relative;	some 3	some 17	LayoutRecord	recorded
+FlagsNegative	layout-build-options	layout-dyn-init:src/lib.rs	GotEntry::TpOffAt(..) | GotEntry::NegTpOff(_)	GotEntry::TpOffAt(..)	(16, 0)	(0, 0)	DynamicFlags	flags_exact
+FlagsArm	layout-build-options	layout-dyn-init:src/lib.rs	&& (lld || !arch.is_aarch64())	&& (lld || arch.is_aarch64())	(0, 0)	(16, 0)	DynamicFlags	flags_exact
+FlagsPic	layout-build-options	layout-dyn-init:src/lib.rs	let gnu_pic = !lld	let gnu_pic = lld	(16, 134217728)	(0, 134217728)	DynamicFlags	flags_exact
+FlagsKeep	layout-build-options	layout-dyn-init:src/lib.rs	match shared || lld {	match lld {	(16, 255)	(16, 151)	DynamicFlags	flags_exact
+OptionList	layout-build-options	src/lib.rs	&& (opts.symbols.dynamic_list.is_none() || opts.dynamic.lld_exports),	&& (opts.symbols.dynamic_list.is_some() || opts.dynamic.lld_exports),	some false	some true	RecordFlags	passed
+OptionSymbolic	layout-build-options	src/lib.rs	symbolic: (opts.image.shared || opts.dynamic.lld_exports)	symbolic: opts.dynamic.lld_exports	some true	some false	RecordFlags	passed
+RecordUnique	layout-build-options	layout-dyn-sections:src/lib.rs	gnu_flags_1: policy.gnu_flags_1,	gnu_flags_1: policy.dt_flags_1,	some 1	some 136	LayoutRecord	recorded
+RecordNow	layout-build-options	layout-dyn-sections:src/lib.rs	policy.now || irelative_alone,	irelative_alone,	some 9	some 1	LayoutRecord	recorded
+RecordCount	layout-build-options	layout-dyn-sections:src/lib.rs	let relacount = plan.counts.relative - relr_relative;	let relacount = plan.counts.relative + relr_relative;	some 3	some 17	LayoutRecord	recorded
 StaticIfuncAddend	layout-dyn-got	src/static_ifunc.rs	relocation.r_addend == 0	relocation.r_addend != 0	some 2	some 1	StaticIfunc	counted
 StaticIfuncType	layout-dyn-got	src/static_ifunc.rs	relocation.rtype() == bald_elf_types::R_X86_64_64	relocation.rtype() != bald_elf_types::R_X86_64_64	some 2	some 1	StaticIfunc	counted
 LoaderIfuncAll	output-dyn-relocs	src/lib.rs	layout.put(out, offset, igot.record(index, r_irelative(layout.arch), resolver))?;	if index > 0 { layout.put(out, offset, igot.record(index, r_irelative(layout.arch), resolver))?; }	some [(0, 40), (7, 48), (0, 72)]	some [(0, 40), (7, 24), (0, 96)]	LoaderIfunc	written_dyn

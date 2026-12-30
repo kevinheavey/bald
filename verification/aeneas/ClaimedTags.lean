@@ -148,9 +148,10 @@ structure Tells (w : Wanted) (read : Nat → Option (List Nat)) : Prop where
   texts : ∀ (n : Nat) (text : List Nat), (n,text) ∈ w.texts → ∃ x, ((n:Int),x) ∈ names l.dynamic.metadata ∧ read x = some text
   only_ : ∀ p ∈ names l.dynamic.metadata, p.1 ∈ [0x7fffffff,0x7ffffffd,0x6ffffefc,0x6ffffefb] → ∃ text, (p.1.toNat,text) ∈ w.texts
   now : w.now = (decide (l.dynamic.layout.dt_flags.val &&& 8 ≠ 0) || l.dynamic.layout.dt_flags_1.val &&& 1 == 1)
-  symbolic : w.symbolic = decide (l.dynamic.layout.dt_flags.val &&& 2 ≠ 0)
-  origin : w.origin = (shown l.dynamic &&& 1 == 1)
-  flags1 : ∀ k ∈ (if w.shared then [0x8,0x40] else []) ++ [0x2,0x4,0x10,0x20,0x80,0x100,0x400,0x800,0x1000000],
+  /-- A loader looks in a program first anyway. -/
+  symbolic : w.shared = true → w.symbolic = decide (l.dynamic.layout.dt_flags.val &&& 2 ≠ 0)
+  origin : l.dynamic.layout.dt_flags.val &&& 1 = 1 → w.origin = true
+  flags1 : ∀ k ∈ (if w.shared then [0x8,0x20,0x40] else []) ++ [0x2,0x4,0x10,0x80,0x100,0x400,0x800,0x1000000],
     (l.dynamic.layout.dt_flags_1.val &&& k == k) = (w.flags1 &&& k == k)
   pie : w.shared = false → (l.dynamic.layout.dt_flags_1.val &&& 0x08000000 != 0) = w.pie
   settings : ∀ n ∈ foreign, (places s init fini l).lookup (n:Int) = w.settings.lookup n
@@ -300,8 +301,8 @@ theorem tags_right {t : LoadedTables} (h : Read s shared init fini l t) (packed 
     · simp only [c,and_self,true_and,ite_true]; simp
     · simp only [c,false_and,ite_false,decide_false,Bool.false_or,eight]
   have order : ("search order",true) ∈ w.parts q t := by
-    have same : ((t.tag 16).isSome || t.flags &&& 2 != 0) = w.symbolic := by
-      rw [tells.symbolic,flags_]
+    have same (library : w.shared = true) : ((t.tag 16).isSome || t.flags &&& 2 != 0) = w.symbolic := by
+      rw [tells.symbolic library,flags_]
       unfold LoadedTables.tag
       rw [t16]
       erw [f16]
@@ -311,13 +312,22 @@ theorem tags_right {t : LoadedTables} (h : Read s shared init fini l t) (packed 
       · simp [b]
     refine List.mem_of_getElem? (i := 14) ?_
     refine congrArg (fun b => some ("search order",b)) ?_
-    simp [same]
+    cases library : w.shared with
+    | false => rfl
+    | true => simp [same library]
   have bits : ("flags",true) ∈ w.parts q t := by
     refine List.mem_of_getElem? (i := 15) ?_
     refine congrArg (fun b => some ("flags",b)) ?_
     rw [flags_,more_]
     simp only [Bool.and_eq_true,List.all_eq_true,beq_iff_eq,Bool.or_eq_true]
-    refine ⟨⟨tells.origin.symm,tells.flags1⟩,?_⟩
+    refine ⟨⟨?_,tells.flags1⟩,?_⟩
+    · by_cases one : l.dynamic.layout.dt_flags.val &&& 1 = 1
+      · exact .inr (tells.origin one)
+      · refine .inl ?_
+        unfold shown
+        split
+        · rfl
+        · simpa using one
     cases shared_ : w.shared with
     | true => exact .inl rfl
     | false => exact .inr (tells.pie shared_)

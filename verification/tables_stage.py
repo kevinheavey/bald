@@ -166,11 +166,15 @@ def cases():
     yield "library-list", [*shared, "--dynamic-list=list", *direct]
     yield "library-flags", [*shared, "-z", "origin", "-z", "nodelete", "-z", "nodlopen", "-z", "initfirst", "-rpath", "$ORIGIN/x:/y", *own]
     yield "library-names", [*shared, "-F", "libfilter.so", "-f", "libaux.so", "-rpath", "/old", "--disable-new-dtags", *own]
+    # GNU ld leaves DT_FLAGS out here.
+    yield "library-old-flags", [*shared, "-z", "origin", "-z", "now", "-Bsymbolic", "-rpath", "$ORIGIN", "--disable-new-dtags", *own]
     yield "library-lone", [*shared, "-z", "unique", *own]
     yield "library-packed", [*shared, "-z", "pack-relative-relocs", *own]
     yield "library-alone", [*shared, "-init", "plain", "-fini", "soft", "versioned.o", "--version-script=script.map", "own.o", "--unresolved-symbols=ignore-all"]
     yield "pie", [*pie, "start.o", *own]
     yield "pie-exports", [*pie, *exports, "-z", "now", "start.o", *own]
+    # GNU ld leaves the first two out of a program, and DT_FLAGS here.
+    yield "pie-old-flags", [*pie, "-z", "initfirst", "-z", "nodelete", "-z", "origin", "--disable-new-dtags", "start.o", *own]
     yield "pie-needed", [*pie, "--as-needed", "start.o", *own, "libspare.so"]
     yield "pie-versions", [*pie, *exports, "--version-script=script.map", "start.o", "versioned.o", *own]
     yield "pie-names", [*pie, "--export-dynamic-symbol=plain", "-rpath", "/a:/b", "start.o", *own]
@@ -327,12 +331,12 @@ def damages(data):
         library = data[16] == 3 and not (f.value(0x6ffffffb) or 0) & 0x08000000
         for bit, part in {8: "binding time", **({2: "search order"} if library else {}), 1: "flags"}.items():
             # Other tags can say the same.
-            if not (bit == 8 and (f.value(24) is not None or (f.value(0x6ffffffb) or 0) & 1) or bit == 2 and f.value(16) is not None):
+            if not (bit == 1 and f.value(30) & 1 or bit == 8 and (f.value(24) is not None or (f.value(0x6ffffffb) or 0) & 1) or bit == 2 and f.value(16) is not None):
                 yield f"flag {bit}", part, f.changed("<Q", f.place(30)+8, f.value(30) ^ bit)
     if f.value(0x6ffffffb):
         for bit in (0x8, 0x40, 0x20, 0x80):
-            # The first two only matter for a library.
-            if not f.value(21) is not None or bit not in (0x8, 0x40):
+            # Only the last matters for a program.
+            if f.value(21) is None or bit == 0x80:
                 yield f"flag {bit:#x} of the second kind", "flags", f.changed("<Q", f.place(0x6ffffffb)+8, f.value(0x6ffffffb) ^ bit)
     for tag in (2, 3, 7, 8, 12, 13, 20, 23, 25, 27, 35, 36):
         if f.value(tag) is not None:

@@ -681,7 +681,7 @@ python3 scripts/check-elf-z-pairs.py "$llvm_source/lld/ELF/Driver.cpp"
 cargo test --locked -p bald-args --test elf_z_pairs
 cargo test --locked -p bald-args --test arguments -- last_wins
 scripts/check-crates-aeneas.py --format args ~/aeneas args-parse-b
-python3 scripts/check-crates-aeneas.py /path/to/aeneas layout-dyn-init
+python3 scripts/check-crates-aeneas.py --format elf /path/to/aeneas layout-dyn-sections
 python3 scripts/verify-elf-loader-flags.py --bald target/debug/bald
 ```
 

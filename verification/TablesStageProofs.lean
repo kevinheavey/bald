@@ -77,7 +77,11 @@ theorem manners_of (says : w.Says r c.tables) (asked : Flagged c w) : c.manners 
   rw [Bool.or_eq_true]
   right
   simp only [Bool.and_eq_true]
-  refine ⟨⟨⟨⟨by rw [beq_iff_eq] at now ⊢; exact now.symm,flags.1.1⟩,flags.1.2⟩,flags.2⟩,?_⟩
+  refine ⟨⟨⟨⟨by rw [beq_iff_eq] at now ⊢; exact now.symm,?_⟩,flags.1.2⟩,flags.2⟩,?_⟩
+  · have either := flags.1.1
+    simp only [Bool.or_eq_true,Bool.not_eq_true',beq_eq_false_iff_ne,beq_iff_eq] at either ⊢
+    have one : ∀ x : Nat, x &&& 1 ≠ 1 → x &&& 1 = 0 := fun x h => by rw [Nat.and_one_is_mod] at h ⊢; omega
+    exact either.imp_left (one _)
   cases kind : c.shared with
   | false => rfl
   | true => simp only [kind,Bool.and_true,Bool.not_true,Bool.false_or] at order ⊢; exact order

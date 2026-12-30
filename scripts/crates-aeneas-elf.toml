@@ -363,6 +363,22 @@ modules = { Straight = [], LoopRounds = [], PartialLoop = [], DynamicTags = ["li
 "bald_reloc_recovery_records.DirectSites" = "Unit"
 "bald_aarch64_memtag.relocations.Tags" = "Unit"
 
+# What layout records about the dynamic section, from the options of the link.
+[layout-build-options]
+roots = ["crate::dynamic_options", "bald_layout_dyn_sections::configure_dynamic_sections"]
+include = ["bald_layout_options::_", "bald_args_elf::_::eq", "bald_layout_dyn_options::_", "bald_layout_dyn_sections::_", "bald_layout_types::_", "bald_got_types::_", "bald_got_key::_", "bald_resolve_types::Global", "bald_input_types::_", "bald_layout_dyn_strings::strings::allocate_load_bias", "bald_layout_dyn_strings::base::_", "bald_elf_types::_", "bald_layout_dyn_init::configure_dynamic_flags", "bald_layout_dyn_init::has_thread_offset"]
+opaque = ["bald_layout_dyn_sections::configure_relative_relocations", "bald_layout_dyn_sections::configure_dynamic_relocations", "bald_layout_dyn_sections::configure_version_sections", "bald_layout_dyn_sections::configure_symbol_tables", "bald_layout_dyn_sections::interpreter_header", "bald_layout_dyn_sections::interpreter_discarded", "bald_layout_dyn_sections::refuse_unpaged_pie", "bald_layout_dyn_sections::reserves_got_plt", "crate::pie_loader"]
+uses = ["output-dyn-tags"]
+arbitrary = true
+parallel = true
+cases = "LayoutRecordCases"
+modules = { Straight = [], ParseRun = [], DynamicFlags = ["flags_exact"], DynamicFlagsCases = [], ToldFlags = ["flags_told", "flags_library"], LayoutRecord = ["recorded"], RecordFlags = ["told", "passed", "commanded"], WasmRun = [], RunForward = [], LayoutRecordCases = [], LayoutRecordExample = ["library", "flags", "from_options"] }
+
+[layout-build-options.models]
+"alloc.rcs.arc.Arc" = "T"
+"alloc.rcs.arc.Arc.Insts.CoreOpsDerefDeref.deref" = "fun x => ok x"
+"alloc.rcs.arc.Arc.make_mut" = "fun x => ok (x, id)"
+
 [output-dyn-meta]
 roots = ["crate::write_gnu_table", "crate::write_sysv_table", "crate::section_start", "crate::gnu_hash_of", "crate::elf_hash_of", "crate::write_symbol_versions", "crate::needs_size", "crate::write_needs", "crate::definitions_size", "crate::write_definitions"]
 include = ["bald_binary_read::_", "bald_elf_hash::_", "bald_layout_types::_", "bald_layout_merge_types::_", "bald_address_domains::_", "bald_output_section_bits::_", "bald_input_types::DynamicSymbolId", "bald_elf_abi::Sym", "bald_elf_types::Arch"]
@@ -829,21 +845,6 @@ fun _ both lens f => loop (fun (q : T2 × Std.Usize × alloc.vec.Vec A × alloc.
 "core.iter.adapters.enumerate.Enumerate.Insts.CoreCloneClone.clone" = "fail"
 "alloc.vec.Vec.reserve" = "fun v _ => ok v"
 "bald_parallel_write.prefetch_read" = "fun _ => ok ()"
-
-# What layout records about the dynamic section.
-[layout-dyn-sections]
-roots = ["crate::configure_dynamic_sections"]
-include = ["bald_layout_types::_", "bald_got_types::GotTable", "bald_resolve_types::Global", "bald_input_types::_", "bald_layout_dyn_strings::strings::allocate_load_bias", "bald_layout_dyn_strings::base::_", "bald_elf_types::DF_TEXTREL"]
-opaque = ["crate::configure_relative_relocations", "crate::configure_dynamic_relocations", "crate::configure_version_sections", "crate::configure_symbol_tables", "crate::interpreter_header", "crate::interpreter_discarded", "crate::refuse_unpaged_pie", "crate::reserves_got_plt"]
-arbitrary = true
-parallel = true
-cases = "LayoutRecordCases"
-modules = { Straight = [], ParseRun = [], LayoutRecord = ["recorded"], WasmRun = [], RunForward = [], LayoutRecordCases = [], LayoutRecordExample = ["library"] }
-
-[layout-dyn-sections.models]
-"alloc.rcs.arc.Arc" = "T"
-"alloc.rcs.arc.Arc.Insts.CoreOpsDerefDeref.deref" = "fun x => ok x"
-"alloc.rcs.arc.Arc.make_mut" = "fun x => ok (x, id)"
 
 [layout-dyn-strings]
 roots = ["crate::base::append_each", "crate::base::grown", "crate::needs::assign", "{impl crate::needs::Name for _}", "crate::own::_::define_file", "crate::own::_::define_nodes", "crate::own::_::describe", "crate::own::_::explicit", "crate::own::node_number", "crate::needs::features", "crate::symbols::_::versions", "crate::versions::build_requirements", "crate::versions::build_definitions", "crate::versions::mark_empty_definitions"]
