@@ -1136,3 +1136,10 @@ HeaderPolicyFirst	layout-builtin-reuse	src/lib.rs	map_headers && !apart	map_head
 LoaderIpltTail	output-dyn-relocs	src/lib.rs	dynamic.tlsdesc.map_or(0, |plan| plan.count)	0	some [(0, 64), (7, 48), (0, 48)]	some [(0, 40), (7, 48), (0, 72)]	LoaderIplt	written
 LoaderIpltNext	output-dyn-relocs	output-dyn-records:src/context.rs	*offset += 24;	*offset += 32;	some [(0, 64), (7, 48), (0, 48)]	some [(0, 64), (7, 24), (0, 8), (7, 24), (0, 40)]	LoaderIplt	put_is
 LoaderIpltOther	output-dyn-relocs	src/lib.rs	if ifunc_sections.in_rela_dyn || ifunc_sections.rela_iplt.is_some() {	if ifunc_sections.rela_iplt.is_some() {	some [(0, 160)]	some [(0, 64), (7, 48), (0, 48)]	LoaderIplt	kept
+DeferredDemand	layout-dyn-select	src/selection.rs	demand.regular_diagnostic |= diagnostic;	demand.regular_diagnostic = diagnostic;	some true	some false	WantedNames	applied
+DemandAfterDefinition	layout-dyn-select	src/selection.rs	if !state.available_regular_defs.contains(name) && !defined	if !defined	some false	some true	WantedNames	applied
+DemandForKept	layout-dyn-select	src/selection.rs	!defined.unwrap_or_else(|| state.is_provided(dsos, name))	!defined.unwrap_or_else(|| !state.is_provided(dsos, name))	some false	some true	WantedNames	applied
+CommonAfterWeak	layout-dyn-select	src/selection.rs	!matches!(event, RegularEvent::WeakDefinition(_))	matches!(event, RegularEvent::WeakDefinition(_))	some true	some false	WantedNames	applied
+CommonWithData	layout-dyn-select	src/selection.rs	demand.common = !already_direct;	demand.common = true | already_direct;	some false	some true	WantedNames	applied
+DefinitionAfterDemand	layout-dyn-select	layout-dyn-demand:src/lib.rs	self.unresolved.remove(name);	if !strong { self.unresolved.remove(name); }	some false	some true	WantedNames	applied
+ListedVersions	layout-dyn-select	layout-dyn-demand:src/provided.rs	pair == b"@@"	pair == b"@c"	some 1	some 0	WantedNames	applied

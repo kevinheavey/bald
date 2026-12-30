@@ -3188,7 +3188,8 @@ In GNU mode. The Lean linker keeps a library exactly if there is a reason for it
 
 Bald binds all names first. Then `select_needed` in [`selection.rs`](../crates/bald-layout-dyn-select/src/selection.rs) goes through the libraries again and keeps in `DemandState` what is needed at that point. To prove, in this order:
 
-1. What one event does to the demand for a name: `apply_regular_event`. It translates.
+1. Done: what one event does to the demand for a name, `apply_regular_event` ([WantedNames](../verification/aeneas/WantedNames.lean)). It changes what is known of its own name only: whether a file defines it, whether strongly, and what still asks for it.
+   Whether a kept library provides the name is a premise until step 2.
 2. What keeping a library does: `retain_direct_dso` and `mark_available_dsos` translate. `keep_library` and `is_provided` don't: Aeneas stops with an internal error at the closure that `Definitions::provides` returns, and `keep_library` asks in parallel.
    `record_strong_references` and `apply_definitions_before` need the type `Global` of `bald-resolve-types`, but nothing else stops them so far.
 3. That the demands for a name after some events are what the Lean linker's table says of it after the same files. This is where 1 and 2 meet `Reason`.

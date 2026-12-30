@@ -1769,6 +1769,33 @@ fun m q => m.foldr (fun (k, v) rest => do
 "hashbrown_1.table.HashTable" = "List T"
 
 # The imports of all files: how each is used, and in which order they come.
+[layout-dyn-select]
+roots = ["crate::selection::apply_regular_event"]
+include = ["bald_input_types::DsoId", "bald_input_types::_::index", "bald_input_types::_::eq", "bald_dynamic::SharedObject", "bald_dynamic::DsoRef", "bald_dynamic::DsoRefKind", "bald_dso_definitions::DsoSym", "bald_layout_dyn_demand::Demand", "bald_layout_dyn_demand::RegularEvent", "bald_layout_dyn_demand::DemandState", "bald_layout_dyn_demand::_::demand", "bald_layout_dyn_demand::_::define_regular", "bald_layout_dyn_demand::_::default", "bald_layout_dyn_demand::provided::default_version"]
+types = ["bald_dso_definitions.Definitions", "bald_layout_dyn_demand.provided.Provided"]
+functions = ["bald_dynamic.SharedObject.definition", "bald_dynamic.SharedObject.displaces_common", "bald_layout_dyn_demand.provided.DemandState.is_provided"]
+cases = "WantedNamesCases"
+modules = { Straight = [], IteratorStream = [], MapLooks = [], WantedNames = ["applied"], WantedNamesCases = [], WantedNamesExample = ["Example.applies"] }
+
+[layout-dyn-select.models]
+"Shared0T.Insts.CoreBorrowBorrow.borrow" = "fun x => ok x"
+"Shared0T.Insts.CoreHashHash.hash" = "fail"
+"Slice.Insts.CoreHashHash.hash" = "fail"
+"U8.Insts.CoreHashHash.hash" = "fail"
+"core.hash.BuildHasherDefault" = "Unit"
+"core.hash.BuildHasherDefault.Insts.CoreHashBuildHasher.build_hasher" = "fail"
+"bald_name_table.KeyedHasher" = "Unit"
+"bald_name_table.KeyedHasher.Insts.CoreHashHasher.finish" = "fail"
+"bald_name_table.KeyedHasher.Insts.CoreHashHasher.write" = "fail"
+"bald_name_table.KeyedHasher.Insts.CoreDefaultDefault.default" = "ok ()"
+"core.option.Option.unwrap_or_else" = "fun x f => match x with | some x => ok x | none => opsfunctionFnOnceFTupleTInst.call_once f ()"
+# A set's keys in the order in which the iterator gives them.
+"std.collections.hash.set.Iter" = "List K"
+"std.collections.hash.set.HashSet.iter" = "fun s => ok s.keys"
+"std.collections.hash.set.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAK.next" = "fun l => ok (l.head?, l.tail)"
+# A removed key has no entry.
+"std.collections.hash.map.HashMap.remove" = "fun m q => do let old ← std.collections.hash.map.search coreborrowBorrowInst corecmpEqInst1 q m.entries; let es ← m.entries.foldrM (fun (e : K × V) (es : List (K × V)) => do let k ← coreborrowBorrowInst.borrow e.1; let b ← corecmpEqInst1.partialEqInst.eq q k; ok (if b then es else e :: es)) []; ok (old, ⟨es⟩)"
+
 [layout-import-flags]
 labels = true
 parallel = true
