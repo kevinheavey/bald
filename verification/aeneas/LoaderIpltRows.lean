@@ -4,6 +4,7 @@ import LoaderIplt
 /-! What the claim about whole links reads from the relocations of `LoaderIplt`. -/
 open Aeneas Aeneas.Std
 open LinkBytes (bytes)
+open RelaTable (word)
 namespace LoaderIplt
 
 /-- **The claim reads a relocation of type `R_X86_64_IRELATIVE`** for the word of stub `k`, with the address of its resolver. -/

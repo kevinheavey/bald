@@ -45,6 +45,7 @@ elf	layout-segments	bald_layout_segments.core.iter.traits.iterator.Iterator.clon
 elf	layout-segments	bald_layout_segments.placed_segments	156	Only in LLD mode, and for linker scripts, `-n`, `-N` and `--section-start`, which the theorem rules out. LLD mode has no proof yet.
 elf	layout-unwind	bald_layout_dyn.bald_layout_script_types.OutSecs.appended_sec	133	
 elf	output-apply-x86-64-section	bald_output_apply_x86_64_section.anyhow.error.Error.msg	133	
+elf	output-dyn-relocs	bald_output_dyn_relocs.anyhow.error.Error.msg	151	Bald stops there with an internal error: a name without a GOT word, or a packed table that does not fit its section. The theorems rule both out (`Known.slot`, `packed`).
 elf	output-eh-reloc	bald_eh_frame_collect.anyhow.Error.Insts.CoreConvertFrom.from	133	
 elf	output-eh-reloc	bald_eh_frame_collect.bald_error.unsupported	133	Only for 64-bit records.
 elf	output-notes	bald_output_program_headers.bald_arm_exidx.segment	133	Only for 32-bit, big-endian and ARM images.

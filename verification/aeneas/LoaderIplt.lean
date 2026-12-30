@@ -1,6 +1,7 @@
 import OutputDynRelocs
 import IteratorIndex
 import LinkFields
+import RelaTable
 import LoopRounds
 import Straight
 
@@ -9,6 +10,7 @@ import Straight
 open Aeneas Aeneas.Std Result ControlFlow bald_output_dyn_relocs
 open Relr.Dynamic.Extracted (enumerate advance stop stepEnum)
 open LinkBytes (bytes)
+open RelaTable (word word_same Stored stored)
 namespace LoaderIplt
 variable {σ : Type} [Foreign σ] [Calls σ]
 set_option linter.unusedSimpArgs false
@@ -19,19 +21,10 @@ abbrev Dynamic (σ : Type) [Foreign σ] := bald_output_dyn_records.context.Reloc
 abbrev Section := bald_layout_merge_types.OutputSection
 abbrev Image := bald_parallel_write.image.ImageMut
 
-/-- The number in the eight bytes from `p`. -/
-def word (l : List Std.U8) (p : Nat) : Nat := Stub.unsigned (Stub.field l p 8)
-
 /-- `bytemuck` casts a relocation to its three numbers, which x86-64 stores with the low byte first. -/
 def Casts (σ : Type) [Foreign σ] [Calls σ] : Prop := ∀ r : Rela, ∃ b,
   bytemuck.bytes_of (σ := σ) (bytemuck.no_uninit.NoUninit.Blanket bald_elf_abi.Rela.Insts.BytemuckPodPod) r = ok b ∧ b.val.length = 24 ∧
     word b.val 0 = r.r_offset.val ∧ word b.val 8 = r.r_info.val ∧ word b.val 16 = (r.r_addend.val % 2^64).toNat
-
-/-- The bytes from `p` to `p+n` are `b`, and no other byte differs. -/
-structure Stored (old new : List Std.U8) (p : Nat) (b : List Std.U8) : Prop where
-  long : new.length = old.length
-  own : ∀ j < b.length, new[p+j]? = b[j]?
-  rest : ∀ j, j < p ∨ p+b.length ≤ j → new[j]? = old[j]?
 
 /-- One relocation goes to its place, and the next one starts after it. -/
 theorem put_is (casts : Casts σ) {layout : Layout σ} (x64 : layout.arch = .X86_64) (out : Image) (at_ : Std.Usize) (r : Rela) (room : at_.val+24 ≤ out.bytes.ptr.val.length) :
@@ -48,38 +41,13 @@ theorem put_is (casts : Casts σ) {layout : Layout σ} (x64 : layout.arch = .X86
   · simp only [bald_output_dyn_records.context.RelocationLayout.put,x64,narrow,bind_ok,Bool.false_eq_true,ite_false,sum,sum',lift,
       bald_parallel_write.image.ImageMut.Insts.CoreOpsIndexIndexMutRangeUsizeSliceU8.index_mut,cut,cast_]
     simp only [uncurry,bind_ok,copy,put]
-  · have split : new.val = out.bytes.ptr.val.take at_.val ++ b.val ++ out.bytes.ptr.val.drop (at_.val+24) := by
-      have fits : min b.val.length (out.bytes.ptr.val.length-at_.val) = 24 := by omega
-      rw [is]
-      simp only [List.setSlice!,fits]
-      rw [List.take_of_length_le (l := b.val) (by omega)]
-    have first : (out.bytes.ptr.val.take at_.val).length = at_.val := by simp; omega
-    refine ⟨by rw [is]; simp,fun j lt => ?_,fun j far => ?_⟩
-    · show new.val[at_.val+j]? = _
-      rw [split,List.append_assoc,List.getElem?_append_right (by omega),first,Nat.add_sub_cancel_left,List.getElem?_append_left lt]
-    · show new.val[j]? = _
-      rw [long] at far
-      rw [split]
-      rcases far with low | high
-      · rw [List.append_assoc,List.getElem?_append_left (by omega),List.getElem?_take_of_lt low]
-      · rw [List.getElem?_append_right (by simp; omega),List.getElem?_drop]
-        congr 1; simp; omega
+  · exact stored is (by omega)
 
 /-- What the loop has written after `rs`, whose first is number `i`, from `p` on. -/
 structure Rows (old new : List Std.U8) (p g i : Nat) (rs : List Std.U64) : Prop where
   long : new.length = old.length
   rest : ∀ j, j < p ∨ p+24*rs.length ≤ j → new[j]? = old[j]?
   row : ∀ k r, rs[k]? = some r → word new (p+24*k) = g+8*(i+k) ∧ word new (p+24*k+8) = 37 ∧ word new (p+24*k+16) = r.val
-
-theorem word_same {a b : List Std.U8} {p q : Nat} (h : ∀ j < 8, a[p+j]? = b[q+j]?) : word a p = word b q := by
-  have : Stub.field a p 8 = Stub.field b q 8 := by
-    apply List.ext_getElem?
-    intro j
-    simp only [Stub.field,List.getElem?_take,List.getElem?_drop]
-    split
-    · exact h j ‹_›
-    · rfl
-  rw [word,word,this]
 
 theorem record_is (g : bald_iplt_table.Igot) (i : Std.Usize) (kind : Std.U32) (resolver : Std.U64) (eight : g.word.val = 8) (room : g.address.val+8*i.val < 2^64) :
     ∃ r, g.record i kind resolver = ok r ∧ r.r_offset.val = g.address.val+8*i.val ∧ r.r_info.val = kind.val ∧ (r.r_addend.val % 2^64).toNat = resolver.val := by
