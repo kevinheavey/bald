@@ -130,7 +130,8 @@ Bald follows LLD by default, so these decide what the claim says about most of i
 Bald differs from LLD on purpose in three of these cases. It keeps a section for its `__start_x`, as with `-z nostart-stop-gc`, drops a section with `SHF_LINK_ORDER` whose owner lost its group, and
 orders the members that one file brings in [by their place in the command](output-order-policy.md#requirements). The claim allows either order.
 
-**Is the claim true in LLD mode?** About 900 generated links look for a counterexample: each kind of section with a `__start_x`, each name of a linker, and each pair of definitions of one name, in several kinds of output.
+**Is the claim true in LLD mode?** About 1,000 generated links look for a counterexample: each kind of section with a `__start_x`, each name of a linker, each pair of definitions of one name, in several kinds of output,
+and definitions that leave with a lost COMDAT group.
 On 2026-12-29 the first run found six kinds in LLD mode, where Bald did what LLD does and the claim asked for something else. Now there is none:
 
 - The Lean linker defined `__GNU_EH_FRAME_HDR`, `__rel_iplt_start` (which only machines with `REL` relocations have) and the limits of removed `SHF_LINK_ORDER` sections.
@@ -151,6 +152,8 @@ The first run found contradictions in GNU mode, too. Now there is none:
   Bald does so only for tentative storage, and sometimes takes the size alone from a library. Nothing uses them for a number, so the claim allows both. LLD and Bald in its mode export the number as it is.
 - The Lean linker now drops a section with `SHF_LINK_ORDER` in spite of its `__start_x`, has no `__rel_iplt_start` on x86-64, and refuses names that GNU ld gives a useless
   value (`Fate.stray`): limits of a section that is not loaded or went away, and definitions in excluded sections.
+- The Lean linker linked a second strong definition in a section that left with the one it describes (`SHF_LINK_ORDER`, 2026-12-30), and gave zero to a weak use of a name that only a dropped section defines.
+  GNU ld, LLD and Bald refuse both. Bald missed the second definition if that section was in a COMDAT group of its own.
 
 The short form of the claim refuses two definitions of a name even if they are the same number, so `Short.links` is about other links (`SystemLink.single`).
 

@@ -150,8 +150,39 @@ def Resolved.answered (r : Resolved) (o : Options) : Result Unit := do
             require (g.owner != .undefined || !g.strong || o.kind == .shared && !o.defs && g.visibility == 0)
               s!"{file.path}: undefined reference to `{g.name}'"
 
+/-- The groups of an object with the members that it lists for them, without the sections that follow. -/
+def ObjectFile.listed (file : ObjectFile) : List Comdat :=
+  file.comdats.map fun g => {g with members := g.members.filter fun n => file.groups.any fun ms => ms.contains n && ms.isPrefixOf g.members}
+
+/-- Strong definitions in sections that left only because they describe one of a lost COMDAT copy (SHF_LINK_ORDER), by file and symbol. -/
+def Resolved.trailing (r : Resolved) : List (Nat × Nat) :=
+  let found := (List.range r.files.size).flatMap fun f =>
+    if r.dropped[f]!.isEmpty then [] else
+      let file := r.files[f]!
+      ((List.range file.symbols.size).filter fun i =>
+        let s := file.symbols[i]!
+        s.binding != 0 && s.binding != 2 && match s.location with
+          | .inside n => r.dropped[f]!.contains n && file.sections[n]!.flags &&& 0x80 != 0
+          | _ => false).map (f,·)
+  if found.isEmpty then [] else
+    let (_,lost) := r.files.foldl (init := (({} : HashSet String),(#[] : Array (HashSet Nat)))) fun (seen,lost) file =>
+      let (seen,members) := Choosing.compete seen file.listed
+      (seen,lost.push members)
+    found.filter fun (f,i) => match r.files[f]!.symbols[i]!.location with
+      | .inside n => !lost[f]!.contains n
+      | _ => false
+
+/-- No code can use such a definition, but GNU ld, LLD and Bald still refuse a second strong one of its name. `defined` are the names that the
+command itself defines (--defsym). -/
+def Resolved.unrivalled (r : Resolved) (defined : List String) : Result Unit := do
+  let names := r.trailing.flatMap fun (f,i) => (definedNames r.files[f]!.symbols[i]!.name).map (f,·)
+  for (f,name) in names do
+    let other := !defined.contains name && r.index[name]?.any fun k => (r.globals[k]!.owner matches .regular ..) && !r.globals[k]!.weak
+    require (!other && (names.filter (·.2 == name)).length == 1) s!"{r.files[f]!.path}: multiple definition of `{name}'"
+
 /-- Checks of the chosen files that need no layout. -/
 def closed (o : Options) (inputs : List Input) (r : Resolved) : Result Unit := do
+  if !o.multiple then r.unrivalled (o.definitions.map (·.name))
   if !o.loose.getD (o.kind == .shared) then r.complete o.lazy (!o.lazy && !o.gc) inputs o.ignored
   if !o.lazy then
     r.consistent
@@ -293,10 +324,28 @@ def Fate.stray (x : Fate) (atoms : List Atom) : Option String :=
       | _ => false
     if ends || excluded then some g.name else none
 
+/-- Code that stays uses a name whose only definition left with a COMDAT copy or with a section that it describes. GNU ld, LLD and Bald refuse
+even a weak use then, and do not put a name of the layout in its place, apart from three for GNU ld. -/
+def Fate.deprived (x : Fate) (atoms : List Atom) : Option String :=
+  let r := x.link.source
+  if x.table.isSome || r.dropped.all (·.isEmpty) then none else
+    let used := HashSet.ofList <| atoms.flatMap fun a => a.data.relocs.toList.flatMap fun r => (r.symbol :: r.less.toList).map (x.link.key a.file)
+    let bare := (used.toList.filterMap (r.globals[·]?)).filter fun g => match g.owner with
+      | .undefined => true
+      | .layout _ => !(x.options.definitions.any (·.name == g.name)) && (x.options.lazy || !["_end","_edata","__bss_start"].contains g.name)
+      | _ => false
+    if bare.isEmpty then none else
+      let gone := HashSet.ofList <| (r.files.toList.zip r.dropped.toList).flatMap fun (file,dropped) =>
+        if dropped.isEmpty then [] else file.symbols.toList.flatMap fun s => match s.location with
+          | .inside n => if s.binding != 0 && dropped.contains n then definedNames s.name else []
+          | _ => []
+      (bare.find? (gone.contains ·.name)).map (·.name)
+
 /-- What GNU ld refuses once files and sections are chosen. The loader only runs the .preinit_array of the program, and
 the libraries of a program have to find all names that they need. LLD allows both. -/
 def early (fate : Fate) (atoms : List Atom) : Result Unit := do
   let _ ← ({options := fate.options, link := fate.link, atoms := atoms.toArray} : Plan).traces
+  if let some name := fate.deprived atoms then throw s!"{name} is defined in a section that was dropped"
   if !fate.options.lazy then
     if let some name := fate.stray atoms then throw s!"{name} belongs to a section that is not in the output"
   if fate.options.lazy then

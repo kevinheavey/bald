@@ -70,7 +70,10 @@ private theorem owners (plain : Plain o)
       c.files = r.files ∧ (c.owner g.name = (g.owner,g.weak) ∨ ∃ m, g.owner = .layout m) := by
   have files := (DriverDirectChoose.names_order plain ok).1
   unfold DriverDirectChoose.names at ok
-  obtain ⟨c,chosen,adjust⟩ := bind_ok.mp ok
+  obtain ⟨c,chosen,ok⟩ := bind_ok.mp ok
+  obtain ⟨_,adjust,ok⟩ := bind_ok.mp ok
+  obtain ⟨_,_,ok⟩ := bind_ok.mp ok
+  cases ok
   obtain ⟨m,chosen⟩ := DriverDirectChoose.tolerant_from chosen
   have direct := (DriverDirectChoose.ordered (q := asking o m) plain.machine chosen).1
   rw [← DriverDirectChoose.search (q := asking o m) plain.machine plain.script] at chosen

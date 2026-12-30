@@ -4662,8 +4662,9 @@ Since 2026-12-30 this stream works on [ELF names](#elf-first). Visibility and ve
 
 1. Tentative storage that meets a library's definition (`bald-resolve-dso-commons`), so that `quiet` goes away. For a weak variable of a library before the object [the claim is false](claim-stages.md#selection).
 2. The names that the walk leaves open: which library defines them. Stream 141 has which libraries stay.
+   Aeneas translates all of `bald_resolve_bind_undefined::classify` since the pin e9982048, so what `Handled` ([BindFinish](../verification/aeneas/BindFinish.lean)) assumes about `pending`, `bind_all` and the uses of lost definitions can be proved now.
 3. From the finished table to `Chosen.home` in [SelectionStage](../verification/SelectionStage.lean), with the names that the linker defines.
-4. Definitions in sections that follow a dropped COMDAT copy, for which [the claim is false](claim-stages.md#selection): the Lean linker should refuse two strong ones.
+4. The Lean linker refuses two strong definitions if one left with a dropped COMDAT copy (2026-12-30). Left: `ClashesFor` could ask Bald to refuse them, too. Several `Driver*` modules distinguish its cases.
    Also, a name that a linker script assigns and two objects define strongly, which GNU ld, LLD and Bald refuse. The claim leaves scripts out.
 
 ## Stream 149: PE tables, exceptions and resources
