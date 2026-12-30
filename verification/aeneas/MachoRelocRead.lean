@@ -358,8 +358,8 @@ theorem extract_get {d : ByteArray} {a b i : Nat} (le : b ≤ d.size) (lt : i < 
 open MachoLink.Read (divide) in
 /-- **A piece of strings has whole strings**, if Bald cuts only where the Lean linker does. -/
 theorem run_is (cuts : Cuts x h parts allowed) (means : h.Means file) (well : file.WellFormed) {q : Nat} {p : Sect} (at_ : x.sections.val[q]? = some p)
-    (kind : p.flags.val % 256 = 2) {sc : Section} {rows : Array Nat} {atoms : Array MachoLink.Atom} (sect : file.sections[p.input_section.val]? = some sc)
-    (divided : divide file p.input_section.val sc rows = .ok atoms)
+    (kind : p.flags.val % 256 = 2) {sc : Section} {names : ObjectFile} {rows : Array Nat} {atoms : Array MachoLink.Atom} (sect : file.sections[p.input_section.val]? = some sc)
+    (divided : divide names p.input_section.val sc rows = .ok atoms)
     (may : ∀ c, c ≠ 0 → allowed p.input_section.val c → c = sc.size ∨ ∃ a ∈ atoms, a.start = c) : MachoRelocRuns.Run x p sc := by
   have from_ := cuts.from_
   obtain ⟨sc1,t,ps,a,b,hsc,ht,hps,mem,address,size,flags,pf,pa,pz,ab,bz⟩ := piece_is cuts means at_
@@ -488,6 +488,68 @@ theorem holds_iff (cuts : Cuts x h parts allowed) (means : h.Means file) {q : Na
       · have := rest _ late
         dsimp only at this; omega
 
+/-- What the claim cuts a section into: no atom crosses a cut of Bald's, and none is empty. -/
+structure Atoms (allowed : Nat → Nat → Prop) (k : Nat) (sc : Section) (atoms : Array MachoLink.Atom) : Prop where
+  tiles : MachoLink.Read.Tiles sc.size 0 (atoms.toList.map fun a => (a.start,a.size))
+  some_ : ∀ a ∈ atoms, 0 < a.size
+  may : ∀ c, c ≠ 0 → allowed k c → c = sc.size ∨ ∃ a ∈ atoms, a.start = c
+
+/-- **An atom is in the piece that has one of its places.** -/
+theorem atom_in (cuts : Cuts x h parts allowed) (means : h.Means file) {q t i : Nat} {p : Sect} (at_ : x.sections.val[q]? = some p) (some_ : 0 < p.size.val)
+    {sc : Section} {atoms : Array MachoLink.Atom} (sect : file.sections[p.input_section.val]? = some sc) (cut : Atoms allowed p.input_section.val sc atoms)
+    (holds : MachoRelocStrings.Holds x p t q) {y : MachoLink.Atom} (found : MachoLink.Read.atomAt atoms (t-sc.address) = some i) (hy : atoms[i]? = some y) :
+    p.addr.val ≤ sc.address+y.start ∧ sc.address+y.start < p.addr.val+p.size.val := by
+  have from_ := cuts.from_
+  obtain ⟨sc1,t1,ps,a,b,hsc,ht,hps,mem,address,size,_,_,pa,pz,ab,bz⟩ := piece_is cuts means at_
+  rw [sect] at hsc; cases hsc
+  obtain ⟨p1,there_,_,low,high,later⟩ := holds
+  obtain rfl : p = p1 := Option.some.inj (at_.symm.trans there_)
+  obtain ⟨y',hy',ylow,yhigh⟩ := MachoLink.Read.atomAt_contains found
+  cases Option.some.inj (hy.symm.trans hy')
+  have tiles := cut.tiles
+  have range := MachoLink.Read.tiles_in tiles (x := (y.start,y.size)) (List.mem_of_getElem? (i := i) (by simp [hy]))
+  have after : a ≤ y.start := by
+    by_contra before
+    rcases cut.may a (by omega) (from_.cuts _ ps hps _ mem (by dsimp only; omega)) with last | ⟨z,hz,start_⟩
+    · omega
+    · obtain ⟨k,hk⟩ := Array.mem_iff_getElem?.mp hz
+      have big := cut.some_ z hz
+      rcases Nat.lt_or_ge (t-sc.address) (z.start+z.size) with inside | beyond
+      · have other := MachoLink.Read.atomAt_is tiles hk (by omega) inside
+        rw [found] at other
+        cases other
+        rw [hy] at hk; cases hk; omega
+      · -- Then `y` goes on past `z`.
+        have one : (atoms.toList.map fun a => (a.start,a.size))[i]? = some (y.start,y.size) := by simp [hy]
+        have two : (atoms.toList.map fun a => (a.start,a.size))[k]? = some (z.start,z.size) := by simp [hk]
+        rcases Nat.lt_trichotomy i k with lt | same | gt
+        · have := MachoLink.Read.tiles_order tiles lt one two; dsimp only at this; omega
+        · subst same; rw [hy] at hk; cases hk; omega
+        · have := MachoLink.Read.tiles_order tiles gt two one; dsimp only at this; omega
+  have before : y.start < b := by
+    by_contra past
+    have : y.start = b := by omega
+    rcases follow_ends (from_.follow _ t1 ps ht hps).2 mem with last | ⟨c,m,next⟩
+    · have := cut.some_ y (Array.mem_of_getElem? hy)
+      dsimp only at range; omega
+    · obtain ⟨p2,there2,own2⟩ := piece_of cuts hps next
+      have own2 : p2.input_section = p.input_section := UScalar.eq_of_val_eq own2
+      obtain ⟨_,_,ps2,a2,b2,hsc2,_,hps2,mem2,_,_,_,_,pa2,_⟩ := piece_is cuts means there2
+      rw [own2] at hsc2 hps2
+      rw [sect] at hsc2; cases hsc2
+      rw [hps] at hps2; cases hps2
+      have once : (parts.pieces.flatten.map (·.2.2)).Nodup := by rw [from_.numbers]; exact List.nodup_range
+      obtain ⟨_,rfl,_⟩ := piece_once once hps hps mem2 next
+      rcases Nat.lt_trichotomy q m with lt | same | gt
+      · have := later m p2 lt there2 own2; omega
+      · rw [← same] at next
+        obtain ⟨_,is,_⟩ := piece_once once hps hps mem next
+        omega
+      · rcases order_is cuts means gt there2 at_ with less | ⟨_,low2⟩
+        · rw [own2] at less; omega
+        · omega
+  omega
+
 /-- **What the layout owes about where a part of an object went**: `Assigned.part` is what Bald's placements say. -/
 def Parted (C : RelocContext) (w : MachoRelocWorld.World) (o : bald_macho_ids.ObjectId) (x : Object) : Prop :=
   ∀ (q : bald_macho_ids.InputSectionId) (p : Sect) (address v start : Nat), x.sections.val[q.val]? = some p → p.addr.val ≤ address → address < p.addr.val+p.size.val →
@@ -509,6 +571,7 @@ theorem spots_is {C : RelocContext} {w : MachoRelocWorld.World} {o : bald_macho_
   rw [sect] at hsc; cases hsc
   obtain ⟨file1,rows,divided⟩ := num.divided
   have tiles := MachoLink.Read.divide_tiles divided
+  have holds_ := holds
   obtain ⟨p1,there_,_,low,high,later⟩ := holds
   obtain rfl : p = p1 := Option.some.inj (at_.symm.trans there_)
   unfold MachoRelocRuns.there at has
@@ -523,47 +586,7 @@ theorem spots_is {C : RelocContext} {w : MachoRelocWorld.World} {o : bald_macho_
     obtain ⟨b1,image,is⟩ := Option.map_eq_some_iff.mp has
     subst is
     obtain ⟨own,where_,full⟩ := pieces i y hy
-    have range := MachoLink.Read.tiles_in tiles (x := (y.start,y.size)) (List.mem_of_getElem? (i := i) (by simp [hy]))
-    -- The atom starts in Bald's piece.
-    have after : a ≤ y.start := by
-      by_contra before
-      rcases may a (by omega) (from_.cuts _ ps hps _ mem (by dsimp only; omega)) with last | ⟨z,hz,start_⟩
-      · omega
-      · obtain ⟨k,hk⟩ := Array.mem_iff_getElem?.mp hz
-        have big := (pieces k z hk).2.2
-        rcases Nat.lt_or_ge (t-sc.address) (z.start+z.size) with inside | beyond
-        · have other := MachoLink.Read.atomAt_is tiles hk (by omega) inside
-          rw [found] at other
-          cases other
-          rw [hy] at hk; cases hk; omega
-        · -- Then `y` goes on past `z`.
-          have one : (atoms.toList.map fun a => (a.start,a.size))[i]? = some (y.start,y.size) := by simp [hy]
-          have two : (atoms.toList.map fun a => (a.start,a.size))[k]? = some (z.start,z.size) := by simp [hk]
-          rcases Nat.lt_trichotomy i k with lt | same | gt
-          · have := MachoLink.Read.tiles_order tiles lt one two; dsimp only at this; omega
-          · subst same; rw [hy] at hk; cases hk; omega
-          · have := MachoLink.Read.tiles_order tiles gt two one; dsimp only at this; omega
-    have before : y.start < b := by
-      by_contra past
-      have : y.start = b := by omega
-      rcases follow_ends (from_.follow _ t1 ps ht hps).2 mem with last | ⟨c,m,next⟩
-      · dsimp only at range; omega
-      · obtain ⟨p2,there2,own2⟩ := piece_of cuts hps next
-        have own2 : p2.input_section = p.input_section := UScalar.eq_of_val_eq own2
-        obtain ⟨_,_,ps2,a2,b2,hsc2,_,hps2,mem2,_,_,_,_,pa2,_⟩ := piece_is cuts means there2
-        rw [own2] at hsc2 hps2
-        rw [sect] at hsc2; cases hsc2
-        rw [hps] at hps2; cases hps2
-        have once : (parts.pieces.flatten.map (·.2.2)).Nodup := by rw [from_.numbers]; exact List.nodup_range
-        obtain ⟨_,rfl,_⟩ := piece_once once hps hps mem2 next
-        rcases Nat.lt_trichotomy q.val m with lt | same | gt
-        · have := later m p2 lt there2 own2; omega
-        · rw [← same] at next
-          obtain ⟨_,is,_⟩ := piece_once once hps hps mem next
-          omega
-        · rcases order_is cuts means gt there2 at_ with less | ⟨_,low2⟩
-          · rw [own2] at less; omega
-          · omega
+    obtain ⟨after,before⟩ := atom_in cuts means at_ some_ sect ⟨tiles,fun z hz => by obtain ⟨k,hk⟩ := Array.mem_iff_getElem?.mp hz; exact (pieces k z hk).2.2,may⟩ holds_ found hy
     have part := fits.parts (first+i) f o.val b1 image (by rw [num.sizes i y hy]; omega) own selected
     rw [where_] at part
     have := parted q p _ b1 start at_ (by omega) (by omega) part went
@@ -686,6 +709,7 @@ theorem fold_read (reads : Reads x h) {q : Nat} {p : Sect} (at_ : x.sections.val
 #print axioms run_is
 #print axioms cut_is
 #print axioms holds_iff
+#print axioms atom_in
 #print axioms spots_is
 #print axioms order_is
 #print axioms sorted_is

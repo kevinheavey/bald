@@ -144,6 +144,7 @@ What these ask about an object follows from [what reading and cutting prove](mac
 [MachoRelocRead](../verification/aeneas/MachoRelocRead.lean): a row of the symbol table stands for one symbol of the claim's (`named_read`, `row_once`), the pieces are in order and have whole
 strings (`order_is`, `run_is`, `cut_is`), and the records of a piece join to its fixups (`fold_read`). `Owes` lists what the choice of definitions has to add about a name.
 The image has each byte of a piece where Bald's piece went (`spots_is`), given `Parted`: that Bald's placements say where a part of an object went.
+With `Shown`, that the image has the strings that Bald gave a place and no others, both mean the same by a place in a string ([`strings_is`](../verification/aeneas/MachoRelocPlaced.lean)).
 [MachoRelocExample](../verification/aeneas/MachoRelocExample.lean) shows all of this on an object with a call, two strings and a pointer,
 and [MachoRelocFieldExample](../verification/aeneas/MachoRelocFieldExample.lean) runs `apply_relocs` on its data section: the file then has what the claim asks.
 

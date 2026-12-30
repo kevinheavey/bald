@@ -1,4 +1,5 @@
 import MachoRelocExample
+import MachoRelocPlaced
 
 /-! What Bald knows about the example's link: `Known` can hold. -/
 open Aeneas Aeneas.Std Result ControlFlow RunForward
@@ -350,110 +351,36 @@ theorem which {q : Nat} {p : Sect} (at_ : object.sections.val[q]? = some p) (kin
   | 3 => cases at_; exact absurd kind (by decide)
   | _+4 => cases at_
 
-/-- What has an address of the strings: the first until the second starts. -/
-theorem held_ {p : Sect} (from_ : p.input_section = 1#u32) (t q : Nat) : MachoRelocStrings.Holds object p t q ↔ q = 1 ∧ 8 ≤ t ∧ t < 10 ∨ q = 2 ∧ 10 ≤ t ∧ t ≤ 12 := by
-  unfold MachoRelocStrings.Holds
-  rw [sections_,from_]
-  constructor
-  · rintro ⟨s,at_,own,low,high,later⟩
-    match q with
-    | 0 => cases at_; cases own
-    | 1 => cases at_; exact .inl ⟨rfl,low,later 2 string2 (by decide) rfl rfl⟩
-    | 2 => cases at_; exact .inr ⟨rfl,low,high⟩
-    | 3 => cases at_; cases own
-    | _+4 => cases at_
-  · rintro (⟨rfl,low,high⟩ | ⟨rfl,low,high⟩)
-    · refine ⟨_,rfl,rfl,low,Nat.le_of_lt high,fun j n lt at_ own => ?_⟩
-      match j with
-      | 0 | 1 => omega
-      | 2 => cases at_; exact high
-      | 3 => cases at_; cases own
-      | _+4 => cases at_
-    · refine ⟨_,rfl,rfl,low,high,fun j n lt at_ own => ?_⟩
-      match j with
-      | 0 | 1 | 2 => omega
-      | 3 => cases at_; cases own
-      | _+4 => cases at_
-
-/-- The same for the claim. -/
+/-- Where the claim has the places of the two strings. -/
 theorem located : ∀ t < 14, link.pieces.locate link.job.resolved 0 1 t =
     if t < 8 then none else if t < 10 then some (1,t-8) else if t ≤ 12 then some (2,t-10) else none := by
   intro t lt
   interval_cases t <;> with_unfolding_all rfl
 
+theorem shown : MachoRelocPlaced.Shown context world 0#u32 0 object := by
+  intro q p t i off at_ kind from_ to_ of_
+  rcases which at_ kind with ⟨h,rfl⟩ | ⟨h,rfl⟩
+  · obtain rfl : q = 1#u32 := UScalar.eq_of_val_eq h
+    have from_ : 8 ≤ t := from_
+    have to_ : t < 10 := to_
+    rw [show world.l.pieces.locate world.l.job.resolved 0 string1.input_section.val t = _ from located t (by omega),ite_eq_right (by omega),ite_eq_left to_] at of_
+    cases of_
+    exact iff_of_true rfl ⟨_,starts_ (q := 1#u32) ⟨1#u32,2#u64⟩ _ (by decide) rfl rfl (by decide)⟩
+  · obtain rfl : q = 2#u32 := UScalar.eq_of_val_eq h
+    have from_ : 10 ≤ t := from_
+    have to_ : t < 12 := to_
+    rw [show world.l.pieces.locate world.l.job.resolved 0 string2.input_section.val t = _ from located t (by omega),ite_eq_right (by omega),ite_eq_right (by omega),
+      ite_eq_left (by omega)] at of_
+    cases of_
+    exact iff_of_true rfl ⟨_,starts_ (q := 2#u32) ⟨1#u32,0#u64⟩ _ (by decide) rfl rfl (by decide)⟩
+
 theorem strings : MachoRelocRuns.Strings context world 0#u32 0 object := by
-  constructor
-  · intro q p at_ kind
-    rcases which at_ kind with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩
-    · exact ⟨_,_,_,numbers1,whole.1⟩
-    · exact ⟨_,_,_,numbers1,whole.2.1⟩
-  · intro q p at_
-    rw [sections_] at at_
-    match q with
-    | 0 | 1 | 2 | 3 => cases at_; decide
-    | _+4 => cases at_
-  · intro q p at_
-    rw [sections_] at at_
-    match q with
-    | 0 | 1 | 2 | 3 => cases at_; exact ⟨_,rfl,by decide⟩
-    | _+4 => cases at_
-  · intro q p at_ kind t low high
-    rcases which at_ kind with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩
-    · exact (held_ rfl t 1).mpr (.inl ⟨rfl,low,high⟩)
-    · exact (held_ rfl t 2).mpr (.inr ⟨rfl,low,Nat.le_of_lt high⟩)
-  · intro q p at_ kind t
-    have from_ : p.input_section = 1#u32 := by rcases which at_ kind with ⟨-,rfl⟩ | ⟨-,rfl⟩ <;> rfl
-    rw [from_]
-    constructor
-    · intro some_
-      obtain ⟨⟨i,off⟩,is⟩ := Option.isSome_iff_exists.mp some_
-      have range : 8 ≤ t ∧ t ≤ 12 := by
-        have := is
-        rw [show world.l.pieces.locate world.l.job.resolved 0 (1#u32 : Std.U32).val t = _ from MachoLink.Bald.locate_is numbers1 t] at this
-        split at this
-        · cases this
-        · rename_i low
-          obtain ⟨m,found,_⟩ := Option.bind_eq_some_iff.mp this
-          obtain ⟨a,at_,_,high⟩ := MachoLink.Read.atomAt_contains found
-          have : a.start+a.size ≤ 4 := (show ∀ a ∈ atoms[1]!, a.start+a.size ≤ 4 by simp [atoms,atom]) a (Array.mem_of_getElem? at_)
-          have low : ¬t < 8 := low
-          change t-8 ≤ _ at high
-          omega
-      by_cases first : t < 10
-      · exact ⟨1#u32,(held_ from_ t 1).mpr (.inl ⟨rfl,range.1,first⟩)⟩
-      · exact ⟨2#u32,(held_ from_ t 2).mpr (.inr ⟨rfl,by omega,range.2⟩)⟩
-    · rintro ⟨q',holds⟩
-      have := (held_ from_ t _).mp holds
-      rw [show world.l.pieces.locate world.l.job.resolved 0 (1#u32 : Std.U32).val t = _ from located t (by omega),ite_eq_right (by omega)]
-      split
-      · rfl
-      · rw [ite_eq_left (by omega)]; rfl
-  · intro q p at_ kind t q' p' i off holds at' of_ v
-    have from_ : p.input_section = 1#u32 := by rcases which at_ kind with ⟨-,rfl⟩ | ⟨-,rfl⟩ <;> rfl
-    have range := (held_ from_ t _).mp holds
-    rw [from_,show world.l.pieces.locate world.l.job.resolved 0 (1#u32 : Std.U32).val t = _ from located t (by omega),ite_eq_right (by omega)] at of_
-    rw [sections_] at at'
-    rcases range with ⟨h,low,high⟩ | ⟨h,low,high⟩
-    · obtain rfl : q' = 1#u32 := UScalar.eq_of_val_eq h
-      rw [ite_eq_left high] at of_
-      cases of_; cases at'
-      constructor
-      · rintro ⟨b,hb,rfl⟩
-        cases hb
-        exact ⟨_,starts_ (q := 1#u32) ⟨1#u32,2#u64⟩ _ (by decide) rfl rfl (by decide),rfl⟩
-      · rintro ⟨start,h,rfl⟩
-        obtain rfl := went (by decide) h
-        exact ⟨_,rfl,rfl⟩
-    · obtain rfl : q' = 2#u32 := UScalar.eq_of_val_eq h
-      rw [ite_eq_right (by omega),ite_eq_left high] at of_
-      cases of_; cases at'
-      constructor
-      · rintro ⟨b,hb,rfl⟩
-        cases hb
-        exact ⟨_,starts_ (q := 2#u32) ⟨1#u32,0#u64⟩ _ (by decide) rfl rfl (by decide),rfl⟩
-      · rintro ⟨start,h,rfl⟩
-        obtain rfl := went (by decide) h
-        exact ⟨_,rfl,rfl⟩
+  have cut_ : MachoRelocRead.Atoms allowed 1 file.sections[1]! atoms[1]! := ⟨MachoLink.Read.divide_tiles divided.2.1,by simp [atoms,atom],
+    fun c _ may => .inr ⟨(atoms[1]!)[1]!,(show (atoms[1]!)[1]! ∈ atoms[1]! by simp [atoms]),may.2.symm⟩⟩
+  refine MachoRelocPlaced.strings_is cuts means well rfl (by rw [sections_]; decide) (by rw [sections_]; simp; scalar_tac) spots shown fun q p at_ kind => ?_
+  rcases which at_ kind with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩
+  · exact ⟨by decide,_,_,_,rfl,numbers1,cut_⟩
+  · exact ⟨by decide,_,_,_,rfl,numbers1,cut_⟩
 
 theorem known : MachoRelocReady.Known context world 0#u32 0 object := by
   refine ⟨tables,cells,strings,spots,searched.1,settled,by rw [context_objects]; rfl,fun q p at_ => ?_⟩
