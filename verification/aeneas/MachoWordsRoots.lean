@@ -156,7 +156,7 @@ theorem nothing_ok {s : Slice Std.U8} (h : s.val = []) {r} (run : bald_args_mach
 
 theorem drop_ (text : Slice Std.U8) (m : Std.Usize) : (Slice.drop text m).val = text.val.drop m.val := by simp [Slice.drop]
 
-theorem letter_at (text : Slice Std.U8) (i : Std.Usize) (h : i < Slice.len text) {j : Std.Usize} (j1 : i + 1#usize = ok j) (_j2 : Std.Usize.wrapping_add i 1#usize = j) :
+theorem letter_at (text : Slice Std.U8) (i : Std.Usize) (h : i < Slice.len text) {j : Std.Usize} (_j1 : i + 1#usize = ok j) (_j2 : Std.Usize.wrapping_add i 1#usize = j) :
     sdk_from_root_loop.body text i = if (65 ≤ (text.val[i.val]'(by simpa [Slice.len] using h)).val && (text.val[i.val]'(by simpa [Slice.len] using h)).val ≤ 90) ||
       (97 ≤ (text.val[i.val]'(by simpa [Slice.len] using h)).val && (text.val[i.val]'(by simpa [Slice.len] using h)).val ≤ 122) then
       ok (ControlFlow.cont j) else ok (ControlFlow.done i) := by
@@ -170,7 +170,7 @@ theorem letter_at (text : Slice Std.U8) (i : Std.Usize) (h : i < Slice.len text)
   rw [b]
   simp only [bind_ok,bind_tc_ok]
   rw [at_]
-  simp only [bind_ok,bind_tc_ok,core.num.U8.is_ascii_alphabetic,j1,_j2,lift]
+  simp only [bind_ok,bind_tc_ok,core.num.U8.is_ascii_alphabetic,_j1,_j2,lift]
 
 theorem sdk_ok {root : List Std.U8} {w : String} (e : root = bytes w) {n : Option Nat} (h : MachoLink.Options.sdkVersion w = .ok n) {r}
     (run : sdk_from_root root = ok r) : r.map (·.val) = n := by
