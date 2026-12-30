@@ -324,9 +324,74 @@ private theorem body_kinds {t : Tables} {named kind flags b p x q} (h : body t n
     simp only [kinds, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at mem
     rcases mem with h | h | h | h | h | h <;> simp [h.1]
 
+private theorem indexed_flags {t : Tables} {named kind flags b p x q} (h : indexed t named kind flags b p = .ok (x, q)) : x.row.flags = flags := by
+  unfold indexed at h
+  obtain ⟨index, _, _, h⟩ := get_bind.1 h
+  split at h
+  · generalize (t.imports _)[index]? = o at h
+    rcases o with _ | ⟨_, _⟩
+    · exact absurd h get_fail
+    · dsimp only at h
+      split at h
+      · obtain ⟨_, _, _, h⟩ := get_bind.1 h
+        cases h; rfl
+      · obtain ⟨_, h⟩ := get_check.1 h
+        cases h; rfl
+  · obtain ⟨_, h⟩ := get_check.1 h
+    obtain ⟨_, _, _, h⟩ := get_bind.1 h
+    cases h; rfl
+
+private theorem body_flags {t : Tables} {named kind flags b p x q} (h : body t named kind flags b p = .ok (x, q)) : x.row.flags = flags := by
+  unfold body at h
+  cases known : kinds.lookup kind with
+  | none => rw [known] at h; exact absurd h get_fail
+  | some k =>
+    rw [known] at h
+    cases k with
+    | func | global | tag | table => exact indexed_flags h
+    | data =>
+      obtain ⟨_, _, _, h⟩ := get_bind.1 h
+      split at h
+      · cases h; rfl
+      split at h
+      · obtain ⟨_, _, _, h⟩ := get_bind.1 h
+        obtain ⟨_, _, _, h⟩ := get_bind.1 h
+        obtain ⟨_, h⟩ := get_check.1 h
+        cases h; rfl
+      · obtain ⟨_, _, _, h⟩ := get_bind.1 h
+        obtain ⟨_, _, _, h⟩ := get_bind.1 h
+        obtain ⟨_, _, _, h⟩ := get_bind.1 h
+        obtain ⟨_, h⟩ := get_check.1 h
+        cases h; rfl
+    | section_ =>
+      obtain ⟨_, _, _, h⟩ := get_bind.1 h
+      obtain ⟨_, h⟩ := get_check.1 h
+      cases h; rfl
+
+/-- Only a variable has the kind with this number. -/
+private theorem body_data {t : Tables} {named flags b p x q} (h : body t named 1 flags b p = .ok (x, q)) : x.row.kind = .data := by
+  have h : data t flags b p = .ok (x, q) := h
+  obtain ⟨_, _, _, h⟩ := get_bind.1 h
+  split at h
+  · cases h; rfl
+  split at h
+  · obtain ⟨_, _, _, h⟩ := get_bind.1 h
+    obtain ⟨_, _, _, h⟩ := get_bind.1 h
+    obtain ⟨_, h⟩ := get_check.1 h
+    cases h; rfl
+  · obtain ⟨_, _, _, h⟩ := get_bind.1 h
+    obtain ⟨_, _, _, h⟩ := get_bind.1 h
+    obtain ⟨_, _, _, h⟩ := get_bind.1 h
+    obtain ⟨_, h⟩ := get_check.1 h
+    cases h; rfl
+
+/-- No symbol is both weak and local, none is local and undefined, and only a variable can have a fixed address. -/
+def Bound (kind : SymbolKind) (flags : Nat) : Prop :=
+  flags &&& 3 ≠ 3 ∧ (flags.testBit 4 = true → flags &&& 3 ≠ 2) ∧ (flags.testBit 9 = true → kind = .data)
+
 /-- What both accept at the start of a symbol, they read alike. -/
 theorem symbol_agree {t : Tables} {n : Numbered} (fits : Fits t n) {named b p q q' x s}
-    (h : symbol t named b p = .ok (x, q)) (k : symbolEntry n b p = .ok (s, q')) : q = q' ∧ Shows n x.row s := by
+    (h : symbol t named b p = .ok (x, q)) (k : symbolEntry n b p = .ok (s, q')) : q = q' ∧ Shows n x.row s ∧ Bound x.row.kind x.row.flags := by
   unfold symbol at h
   unfold symbolEntry at k
   obtain ⟨kind, r, a, h⟩ := get_bind.1 h
@@ -335,7 +400,7 @@ theorem symbol_agree {t : Tables} {n : Numbered} (fits : Fits t n) {named b p q 
   cases a.symm.trans a'
   obtain ⟨_, _, c', k⟩ := get_bind.1 k
   cases c.symm.trans c'
-  obtain ⟨_, h⟩ := get_check.1 h
+  obtain ⟨fixed, h⟩ := get_check.1 h
   obtain ⟨_, h⟩ := get_check.1 h
   obtain ⟨y, r2, main, h⟩ := get_bind.1 h
   obtain ⟨shown, h⟩ := get_check.1 h
@@ -343,6 +408,13 @@ theorem symbol_agree {t : Tables} {n : Numbered} (fits : Fits t n) {named b p q 
   obtain ⟨rfl, rfl⟩ := get_pure.1 h
   obtain ⟨ordinary, k⟩ := get_check.1 k
   have ordinary : flags &&& 3 ≠ 3 := by simp at ordinary; exact ordinary.2
+  have variable_ : flags.testBit 9 = true → y.row.kind = .data := by
+    intro nine
+    simp only [nine, Bool.not_true, Bool.false_or, Bool.and_eq_true, beq_iff_eq] at fixed
+    obtain ⟨_, rfl⟩ := fixed
+    exact body_data main
+  rw [body_flags main]
+  refine (fun h => ⟨h.1, h.2, ordinary, fun u l => by simp [u, l] at shown, variable_⟩ : _ ∧ _ → _) ?_
   rcases body_kinds main with rfl | rfl | rfl | rfl | rfl | rfl
   all_goals simp only [show n.func = importsIn n.module .func from congrArg Numbered.func fits.made,
     show n.global = importsIn n.module .global from congrArg Numbered.global fits.made,
@@ -362,9 +434,9 @@ theorem symbol_agree {t : Tables} {n : Numbered} (fits : Fits t n) {named b p q 
 
 /-- Two lists have as many rows, and each pair is related. -/
 def Rows (n : Numbered) (xs : List Read) (ss : List Symbol) : Prop :=
-  xs.length = ss.length ∧ ∀ (i : Nat) x s, xs[i]? = some x → ss[i]? = some s → Shows n x.row s
+  xs.length = ss.length ∧ ∀ (i : Nat) x s, xs[i]? = some x → ss[i]? = some s → Shows n x.row s ∧ Bound x.row.kind x.row.flags
 
-private theorem Rows.snoc {n xs ss x s} (h : Rows n xs ss) (last : Shows n x.row s) : Rows n (xs ++ [x]) (ss ++ [s]) := by
+private theorem Rows.snoc {n xs ss x s} (h : Rows n xs ss) (last : Shows n x.row s ∧ Bound x.row.kind x.row.flags) : Rows n (xs ++ [x]) (ss ++ [s]) := by
   refine ⟨by simp [h.1], fun i y z hy hz => ?_⟩
   rcases Nat.lt_trichotomy i xs.length with lt | rfl | gt
   · rw [List.getElem?_append_left lt] at hy

@@ -317,10 +317,14 @@ theorem forall₂_right {α β : Type} {R : α → β → Prop} {l : List α} {m
     · obtain ⟨x,m,h⟩ := ih mem
       exact ⟨x,List.mem_cons_of_mem _ m,h⟩
 
-/-- Bald's object says what its file says. The reader of objects owes this. -/
+theorem seen_kind {sy : WasmLink.Symbol} (h : isGlobal sy = true) : sy.kind ≠ .section_ := by
+  intro k; simp [isGlobal,k] at h
+
+/-- Bald's object says what its file says, but the symbols of sections have no name there. `WasmChosenSaid` proves it for what the parser returns. -/
 structure Stands (file : WasmLink.ObjectFile) (o : Object) : Prop where
   tidy : Tidy o
-  symbol : ∀ (i : Nat) sy, file.symbols[i]? = some sy → ∃ s, o.symbols.val[i]? = some s ∧ Spelled s.«name» sy.name ∧ SameFlags s.flags.val sy.flags ∧ Owned o s
+  symbol : ∀ (i : Nat) sy, file.symbols[i]? = some sy → ∃ s, o.symbols.val[i]? = some s ∧ (sy.kind ≠ .section_ → Spelled s.«name» sy.name) ∧
+    SameFlags s.flags.val sy.flags ∧ Owned o s
   groups : List.Forall₂ (fun (c : bald_wasm_object.object.Comdat) d => Spelled c.«name» d.name) o.comdats.val file.comdats
   member : ∀ (i : Nat) sy s, file.symbols[i]? = some sy → o.symbols.val[i]? = some s → isGlobal sy = true → isDefinition sy = true →
     ∀ z, z ∈ groupsOf file sy ↔ ∃ c ∈ o.comdats.val, Spelled c.«name» z ∧ ∃ p, placeOf o s = some p ∧ p ∈ members o c
@@ -447,7 +451,7 @@ theorem rows_right {N : Type} {P : N → Nat → Str → Prop} {m : N} {spell : 
   have seen_same : WasmRows.seenOf o' = WasmRows.seenOf o := by rw [same_]; rfl
   rw [seen_same] at made
   -- A symbol in the object and in the file.
-  have both : ∀ {i : Nat} {s}, o.symbols.val[i]? = some s → ∃ sy, file.symbols[i]? = some sy ∧ Spelled s.«name» sy.name ∧
+  have both : ∀ {i : Nat} {s}, o.symbols.val[i]? = some s → ∃ sy, file.symbols[i]? = some sy ∧ (sy.kind ≠ .section_ → Spelled s.«name» sy.name) ∧
       (WasmRows.undefined s = false → (WasmRows.seen s = true ↔ isGlobal sy = true) ∧ isDefinition sy = true) ∧ (WasmRows.undefined s = true → isDefinition sy = false) := by
     intro i s hs
     have lt : i < file.symbols.size := by rw [← read.size]; exact (List.getElem?_eq_some_iff.mp hs).1
@@ -477,7 +481,7 @@ theorem rows_right {N : Type} {P : N → Nat → Str → Prop} {m : N} {spell : 
     obtain ⟨g1,d1⟩ := known un
     obtain ⟨small,sp'⟩ := spells _ _ row.number
     have index_ : x.index.val = i := row.index
-    exact ⟨small,sy,by rw [index_]; exact hy,g1.mp see,d1,sp'.name sp⟩
+    exact ⟨small,sy,by rw [index_]; exact hy,g1.mp see,d1,sp'.name (sp (seen_kind (g1.mp see)))⟩
   · intro i sy hy seen_ def_
     obtain ⟨s,hs,_⟩ := stands.symbol i sy hy
     obtain ⟨sy',hy',sp,known,not_⟩ := both hs
@@ -488,7 +492,7 @@ theorem rows_right {N : Type} {P : N → Nat → Str → Prop} {m : N} {spell : 
       | true => rw [not_ h] at def_; cases def_
     obtain ⟨x,mx,row⟩ := forall₂_right made (in_seen.mpr ⟨hs,(known un).1.mpr seen_⟩)
     obtain ⟨_,sp'⟩ := spells _ _ row.number
-    exact ⟨x,mx,by rw [row.definition]; simp [un],row.index,sp'.name sp⟩
+    exact ⟨x,mx,by rw [row.definition]; simp [un],row.index,sp'.name (sp (seen_kind seen_))⟩
 
 theorem forall₂_filter {α β : Type} {R : α → β → Prop} {p : α → Bool} {q : β → Bool} (same_ : ∀ a b, R a b → p a = q b) {l : List α} {k : List β}
     (h : List.Forall₂ R l k) : List.Forall₂ R (l.filter p) (k.filter q) := by
@@ -553,7 +557,7 @@ theorem shows_right {N : Type} {P : N → Nat → Str → Prop} {m : N} {spell :
   obtain ⟨_,u,_⟩ := read.kinds i sy s hy hs
   have def_ : (!WasmRows.undefined s) = isDefinition sy := by
     rw [Bool.eq_iff_iff]; simp only [isDefinition,bne_iff_ne,Bool.not_eq_true',← Bool.not_eq_true]; exact not_congr u
-  refine ⟨(spells _ _ row.number).name sp,row.definition.trans def_,?_,?_⟩
+  refine ⟨(spells _ _ row.number).name (sp (seen_kind global)),row.definition.trans def_,?_,?_⟩
   · refine row.weak.trans ?_
     simp [WasmLink.Meaning.Symbol.weak,flags.binding]
   · have place_ := place_same groups_.same_ s
@@ -667,7 +671,8 @@ structure Arranged (g : Setting) (l : WasmLink.Meaning.Link) (parsed listed othe
   order_ : order = listed ++ others
   once : order.Nodup
   object : ∀ {p f : Nat}, order[p]? = some f → f ∈ parsed → ∃ o, os.val[p]? = some o ∧
-    (∀ (i : Nat) sy, (g.file f).symbols[i]? = some sy → ∃ s, o.symbols.val[i]? = some s ∧ Spelled s.«name» sy.name ∧ SameFlags s.flags.val sy.flags) ∧
+    (∀ (i : Nat) sy, (g.file f).symbols[i]? = some sy → ∃ s, o.symbols.val[i]? = some s ∧ (sy.kind ≠ .section_ → Spelled s.«name» sy.name) ∧
+      SameFlags s.flags.val sy.flags) ∧
     ∀ (b i : Nat) s sy, parsed[b]? = some f → o.symbols.val[i]? = some s → (g.file f).symbols[i]? = some sy → isGlobal sy = true → isDefinition sy = true →
       (bald_wasm_object.object.Object.discarded o s = ok false ↔ ∀ z ∈ groupsOf (g.file f) sy, l.groups[z]? = some b)
   rows : ∀ f ∈ parsed, Rows g.spell g.names (g.file f) (symsOf syms f)
@@ -677,7 +682,7 @@ structure Arranged (g : Setting) (l : WasmLink.Meaning.Link) (parsed listed othe
 
 theorem Arranged.symbol {os order syms calls tab} (h : Arranged g l parsed listed others os order syms calls tab) {p f i : Nat} {sy}
     (hp : order[p]? = some f) (mem : f ∈ parsed) (hy : (g.file f).symbols[i]? = some sy) :
-    ∃ s, symbol? os.val (p,i) = some s ∧ Spelled s.«name» sy.name ∧ SameFlags s.flags.val sy.flags := by
+    ∃ s, symbol? os.val (p,i) = some s ∧ (sy.kind ≠ .section_ → Spelled s.«name» sy.name) ∧ SameFlags s.flags.val sy.flags := by
   obtain ⟨o,ho,all,_⟩ := h.object hp mem
   obtain ⟨s,hs,a,b⟩ := all i sy hy
   exact ⟨s,by simp [symbol?,ho,hs],a,b⟩
@@ -740,7 +745,7 @@ theorem chosen_right (good : g.Good) (found : g.Found l parsed listed first) {os
     intro d m
     obtain ⟨e,sy',b',hq,off'⟩ := (h.offered good lt).mp m
     obtain ⟨s,hs,sp,_⟩ := h.symbol hq (List.mem_of_getElem? off'.file) off'.symbol
-    exact ⟨s,hs,(sp.bytes (by rw [off'.called]; exact spelled))⟩
+    exact ⟨s,hs,((sp (seen_kind off'.seen)).bytes (by rw [off'.called]; exact spelled))⟩
   -- A file has one definition of the name.
   have once : ∀ {e i i' : Nat} {sy sy'}, e ∈ parsed → (g.file e).symbols[i]? = some sy → (g.file e).symbols[i']? = some sy' → isGlobal sy = true → isGlobal sy' = true →
       isDefinition sy = true → isDefinition sy' = true → sy.name = sy'.name → i = i' := fun m ha hb sa sb da db n =>
@@ -826,7 +831,7 @@ theorem chosen_right (good : g.Good) (found : g.Found l parsed listed first) {os
     obtain ⟨t',ht',tz⟩ := nm
     have : t' = t := Option.some.inj (ht'.symm.trans ht)
     subst this
-    have id_ : y.id.val = id := good.distinct _ _ small' lt (n2.trans (sp.name (by rw [tz]; exact spelled)))
+    have id_ : y.id.val = id := good.distinct _ _ small' lt (n2.trans ((sp (seen_kind g2)).name (by rw [tz]; exact spelled)))
     have inside : n ∈ definers os calls id := in_definers.mpr ⟨(h.calls_ _ _ _).mpr ⟨e,hq,me,y,my,hy.1,id_,iy⟩,counts⟩
     refine ⟨inside,fun zero => ?_⟩
     have ef := wins.notes e (by rw [← id_,hy.2]; exact note) (weak_c zero)

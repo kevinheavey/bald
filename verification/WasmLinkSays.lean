@@ -21,7 +21,8 @@ structure Chunk where
 
 /-- A symbol, by numbers. What `index`, `offset` and `size` mean depends on the kind and the flags. -/
 structure Symbol where
-  kind : SymbolKind
+  /-- None for a kind that the Lean linker doesn't know. -/
+  kind : Option SymbolKind
   flags : Nat
   index : Nat
   offset : Nat
@@ -46,6 +47,8 @@ structure Object where
   /-- The types of the functions, tags and globals that the file defines. -/
   functions : List Nat
   tags : List Nat
+  /-- Which tags selection has discarded, as `Chunk.discarded` does for the rest. -/
+  discardedTags : List Bool
   globalTypes : List GlobalType
   code : List Chunk
   data : List Chunk
@@ -55,8 +58,8 @@ structure Object where
   strings : List Bool
   passive : List Bool
   symbols : List Symbol
-  /-- The parts have the numbers of `Part`, but a custom section has its number among all sections. -/
-  comdats : List (String × List Part)
+  /-- The parts have the numbers of `Part`, but a custom section has its number among all sections. None is a global or tag, which LLVM puts into no group. -/
+  comdats : List (String × List (Option Part))
   /-- Priority and symbol. -/
   constructors : List (Nat × Nat)
   /-- The name and the number of each custom section that Bald keeps. -/
@@ -94,7 +97,7 @@ theorem marked_segment (w : Segment) : w.marked.name = w.name ∧ w.marked.align
 
 /-- `s` is the symbol `x` of the file. `numbers` are those of the module's custom sections among all sections. -/
 structure SaysSymbol (file : ObjectFile) (numbers : List Nat) (s : Symbol) (x : WasmLink.Symbol) : Prop where
-  kind : s.kind = x.kind
+  kind : s.kind = some x.kind
   flags : s.flags = x.flags
   /-- Bald gives section symbols no name. -/
   name : x.kind ≠ .section_ → s.name = x.name
@@ -107,12 +110,17 @@ structure SaysSymbol (file : ObjectFile) (numbers : List Nat) (s : Symbol) (x : 
     | .data segment offset size => s.index = segment ∧ s.offset = offset ∧ s.size = size ∧ s.flags.testBit 9 = false
     | .absolute address size => s.offset = address ∧ s.size = size ∧ s.flags.testBit 9 = true
     | .custom i => numbers[i]? = some s.index
+  /-- Bald refuses other files. No symbol is both weak and local. -/
+  binding : x.flags &&& 3 ≠ 3
+  seen : x.definition = .undefined → x.flags &&& 3 ≠ 2
+  /-- Only a variable can have a fixed address. -/
+  fixed : x.flags.testBit 9 = true → x.kind = .data
 
 /-- `p` is the part `w` of a group. -/
-def SaysPart (numbers : List Nat) (p w : Part) : Prop :=
+def SaysPart (numbers : List Nat) (p : Option Part) (w : Part) : Prop :=
   match w with
-  | .custom i => ∃ n, numbers[i]? = some n ∧ p = .custom n
-  | w => p = w
+  | .custom i => ∃ n, numbers[i]? = some n ∧ p = some (.custom n)
+  | w => p = some w
 
 /-- Two lists have the same length and agree at each place. -/
 def Agree (R : α → β → Prop) (l : List α) (l' : List β) : Prop :=
@@ -134,6 +142,7 @@ structure Says (file : ObjectFile) (o : Object) (numbers : List Nat) : Prop wher
     fun t => ⟨t.element, t.limits.min, t.limits.max, t.limits.wide⟩
   functions : o.functions = file.module.functions.toList.map (·.type)
   tags : o.tags = file.module.tags.toList
+  discardedTags : o.discardedTags = file.module.tags.toList.map fun _ => false
   globalTypes : o.globalTypes = file.module.globals.toList.map (·.type)
   code : o.code = (file.module.functions.toList.zip file.code.toList).map fun x => chunk x.1.body x.2
   data : o.data = ((file.module.data.toList.zip file.segments.toList).zip file.data.toList).map fun x => segment x.1.1 x.1.2 x.2
@@ -143,7 +152,7 @@ structure Says (file : ObjectFile) (o : Object) (numbers : List Nat) : Prop wher
   passive : o.passive = file.module.data.toList.map (·.placement matches .passive)
   /-- LLVM leaves out the symbol of the table of functions if a file has assembly for the whole module and LTO made it. Bald then adds one at the end. -/
   symbols : ∃ own added, o.symbols = own ++ added ∧ Agree (SaysSymbol file numbers) own file.symbols.toList ∧
-    (added = [] ∨ ∃ i, added = [⟨.table, 0x90, i, 0, 0, "__indirect_function_table"⟩] ∧ Unsymboled file i)
+    (added = [] ∨ ∃ i, added = [⟨some .table, 0x90, i, 0, 0, "__indirect_function_table"⟩] ∧ Unsymboled file i)
   comdats : Agree (fun c w => c.1 = w.name ∧ Agree (SaysPart numbers) c.2 w.parts) o.comdats file.comdats
   constructors : o.constructors = file.inits
   /-- The custom sections are in their order. -/

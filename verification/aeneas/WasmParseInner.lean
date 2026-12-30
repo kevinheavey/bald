@@ -21,6 +21,7 @@ structure Begun (nm : String) (m : bald_wasm_object_sections.Module) (o : Object
   globals : o.global_types = m.globals.types ∧ o.global_refs = m.globals.references ∧ o.defined_globals = m.globals.chunks
   data : o.data = m.data.chunks ∧ o.data_passive = m.data.passive ∧ o.data_names = m.data.names ∧ o.data_strings = m.data.strings
   custom : o.custom.val = []
+  tags : o.discarded_tags.val = List.replicate m.tags.val.length false
 
 theorem relocations_plain (o : Object) (ids : Slice Std.U8) (v : alloc.vec.Vec (Slice Std.U8)) :
     bald_wasm_input_relocs.input_relocs.parse_relocations o ids v false =
@@ -81,7 +82,11 @@ theorem inner_steps {nm : String} {b : Slice Std.U8} {frames : bald_wasm_object_
   obtain ⟨x,made,run⟩ := bound run
   cases x with | Err e => no run | Ok m =>
   goes run
-  obtain ⟨tags_,-,run⟩ := bound run
+  obtain ⟨tags_,whole_tags,run⟩ := bound run
+  have lost : tags_.val = List.replicate m.tags.val.length false := by
+    obtain ⟨v,fill,is,-⟩ := Straight.result (alloc.vec.from_elem_global_spec core.clone.CloneBool false (alloc.vec.Vec.len m.tags) rfl)
+    cases ok_inj (whole_tags.symm.trans fill)
+    simpa using is
   obtain ⟨d,fresh_,run⟩ := bound run
   have none_ := default_empty fresh_
   obtain ⟨x,-,run⟩ := bound run
@@ -139,7 +144,7 @@ theorem inner_steps {nm : String} {b : Slice Std.U8} {frames : bald_wasm_object_
     | some x => rw [e] at link1; cases ok_inj link1; rfl
   have types_ := extend_ran tables1
   obtain ⟨o0,e0,customs_⟩ : ∃ x, x = _ ∧ parse.customs frames x = ok (.Ok found,o1) := ⟨_,rfl,customs_⟩
-  have begun : Begun nm m o0 := by subst e0; exact ⟨rfl,⟨rfl,rfl,rfl,rfl⟩,types_,⟨rfl,rfl,rfl⟩,⟨rfl,rfl,rfl⟩,⟨rfl,rfl,rfl,rfl⟩,none_⟩
+  have begun : Begun nm m o0 := by subst e0; exact ⟨rfl,⟨rfl,rfl,rfl,rfl⟩,types_,⟨rfl,rfl,rfl⟩,⟨rfl,rfl,rfl⟩,⟨rfl,rfl,rfl,rfl⟩,none_,lost⟩
   rw [relocations_plain] at relocs
   by_cases yes : scan = true
   · rw [ite_eq_left yes] at run

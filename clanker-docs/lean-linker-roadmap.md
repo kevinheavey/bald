@@ -3683,13 +3683,14 @@ gives each fact, and which are left.
 - The object that Bald reads from a file is what the file says (`object_says`), if the Lean linker accepts the file too: symbols, relocations, imports, function
   types, tables, tags, globals, bodies, segments with their names, custom sections, constructors and COMDAT groups. [`Says`](../verification/WasmLinkSays.lean) states it without
   the types of a translation, for the proofs of the other streams. `Stages` lists it by the steps of `parse_inner`.
+- What selection (`Stands`, `Owned`, `Read`) and the walk for live symbols (`Reads`) need to know of objects, from `Says`.
 - The Lean linker takes segments for thread-local by the names `.tdata` and `.tbss` too, as wasm-ld and Bald do.
 - [Which files only one of the linkers accepts](link-wasm.md#what-is-proved-about-balds-parser), and what wasm-ld does with them.
 - What Bald reads of types, exports, element segments and features is left open there, and links that drop debug information are not covered.
 
 **Next:**
 
-1. The premises `Stands`, `Owned` and `Read` of stream 131 from `Says`, as `reads_said` does for `Reads` of stream 137. An example with a real object, for which Bald's parser has to be shown to return.
+1. An example with a real object, for which Bald's parser has to be shown to return.
    Then types, exports and element segments, and `discarded::filter`, which skips relocations of debug information that `-strip-debug` drops.
 2. Archives (`bald_wasm_archive`) and `load::run`.
 3. `bald_wasm_args::parse_link` gives what `Settings.parse` gives, or refuses.
