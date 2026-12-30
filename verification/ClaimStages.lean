@@ -128,6 +128,15 @@ def Owes (s : Pipeline σ τ υ) (m : Meanings σ τ υ) (stage : Stage) : Prop 
   Ready s m files args p extra kept x t l → s.write x t l = some b → f.bytes = b → File.open b (m.places t l).startup = .ok f →
     Delivers stage ⟨p.grown extra,m.places t l,f⟩
 
+/-- 124: a row for a limit of the image such as `_end` that the command does not export has the right address, too. 125 gives it (`Case.edges_at`). -/
+def Limits (s : Pipeline σ τ υ) (m : Meanings σ τ υ) : Prop := ∀ files args p extra kept x t l b (f : File),
+  Ready s m files args p extra kept x t l → s.write x t l = some b → f.bytes = b → File.open b (m.places t l).startup = .ok f →
+    Case.bounded ⟨p.grown extra,m.places t l,f⟩ = true
+
+/-- Static programs without a loader have no such rows. -/
+theorem Limits.started {s : Pipeline σ τ υ} {m : Meanings σ τ υ} (h : ∀ t l, (m.places t l).startup.isSome = true) : Limits s m :=
+  fun _ _ _ _ _ _ t l _ _ _ _ _ opened => Case.bounded_started opened (h t l)
+
 /-- The stages after the scan succeed, and the result can be read. -/
 structure Completes (s : Pipeline σ τ υ) (m : Meanings σ τ υ) : Prop where
   place : ∀ files args p extra kept x t, Chose m files args p extra kept x → s.scan x = some t → (s.place x t).isSome ∨ Excused p
@@ -143,6 +152,7 @@ structure Correct (s : Pipeline σ τ υ) (m : Meanings σ τ υ) : Prop where
   scan : ScanClaim s m
   refuses : Refuses s m
   owes : ∀ stage, Owes s m stage
+  limits : Limits s m
   completes : Completes s m
 
 theorem File.open_bytes {b : ByteArray} {r : Option (Nat × Nat)} {f : File} (h : File.open b r = .ok f) : f.bytes = b := by
@@ -183,7 +193,8 @@ theorem join {s : Pipeline σ τ υ} {m : Meanings σ τ υ} (h : Correct s m) :
     obtain ⟨c,same,extends_⟩ := h.completes.finish files args p extra kept x t l own ready written
     cases finished.symm.trans same
     have bytes := File.open_bytes opened
-    exact ⟨own,extends_,extra,m.places t l,f,chose.allowed,opened,delivered fun stage => h.owes stage files args p extra kept x t l own f ready written bytes opened⟩
+    exact ⟨own,extends_,extra,m.places t l,f,chose.allowed,opened,delivered fun stage => h.owes stage files args p extra kept x t l own f ready written bytes opened,
+      h.limits files args p extra kept x t l own f ready written bytes opened⟩
 
 #print axioms join
 end LinkReference.Equivalence

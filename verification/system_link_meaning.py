@@ -890,6 +890,74 @@ def limits(linkers, checker, folder):
     return {k: a for k, a in answers.items() if not a.startswith("means")}
 
 
+def exported_limits(linkers, checker, folder):
+    """A program exports limits of the image or the ends of a section, and other files rely on their addresses. If the command asks for that, for example because a
+    library refers to them, `exports` settles the address. A file can also have such a row that the command does not ask for. Then only `Case.bounded` does."""
+    folder.mkdir()
+    names = ("_end", "end", "_edata", "edata", "__bss_start", "_etext", "etext", "__etext", "__start_words", "__stop_words", "__executable_start")
+    note = '.section .note.GNU-stack,"",@progbits\n'
+    rest = f"""call f@PLT
+ret
+.section words,"aw"
+.quad 2
+.data
+.quad 1
+.bss
+.skip 400
+{note}"""
+    # LLD refuses a program that hides `__executable_start` from a library that refers to it.
+    for library, asked in ("plain", ()), ("gnu", names), ("lld", names[:-1]):
+        run("as", "-o", folder/f"{library}.o", source=".globl f\nf: ret\n.data\n"+"".join(f".quad {n}\n" for n in asked)+note)
+        run("ld.bfd", "-shared", "-soname", f"{library}.so", folder/f"{library}.o", "-o", folder/f"{library}.so")
+    run("as", "-o", folder/"m.o", source=f".globl _start\n_start: {rest}")
+    # LLD has no `__etext`.
+    run("as", "-o", folder/"uses.o", source=".globl _start\n_start:\n"+"".join(f"mov {n}@GOTPCREL(%rip),%rax\n" for n in names)+".weak __etext\n"+rest)
+    wrong, seen = [], {}
+
+    def judged(name, out, words, condition):
+        """The file is right, and no copy with another address for one of the names."""
+        words = ["--", *(["--flavor", "ld.lld"] if name.startswith("lld") else []), *words]
+        p = subprocess.run([checker, out, *words], text=True, capture_output=True)
+        if not (p.stdout+p.stderr).strip().startswith("means"):
+            wrong.append((out.name, (p.stdout+p.stderr).strip()))
+            return
+        data = out.read_bytes()
+        headers = subprocess.run(["readelf", "-SW", out], text=True, capture_output=True, check=True).stdout
+        table = int(re.search(r"\] \.dynsym +\S+ +[0-9a-f]+ ([0-9a-f]+)", headers)[1], 16)
+        rows = subprocess.run(["readelf", "--dyn-syms", "-W", out], text=True, capture_output=True, check=True).stdout
+        copies = []
+        for row, section, symbol in re.findall(r"^ *(\d+): [0-9a-f]+ +\S+ \w+ +\w+ +\w+ +(\S+) (\S+)$", rows, re.M):
+            if symbol not in names or section == "UND":
+                continue
+            at = table+24*int(row)+8
+            damaged = folder/f"{out.name}-{symbol}"
+            damaged.write_bytes(data[:at]+((int.from_bytes(data[at:at+8], "little")-4096) % 2**64).to_bytes(8, "little")+data[at+8:])
+            copies.append(damaged)
+            seen[condition, symbol] = seen.get((condition, symbol), 0)+1
+        if copies:
+            p = subprocess.run([checker, "--copies", out, *copies, *words], text=True, capture_output=True)
+            answers = p.stdout.splitlines()
+            if len(answers) != len(copies) or any(not a.startswith("differs") or a.rsplit(": ", 1)[-1] != condition for a in answers):
+                wrong.append((out.name, p.stdout+p.stderr))
+
+    for kind in ([], ["-pie"], ["-shared"]):
+        for name, linker in linkers.items():
+            words = [*kind, "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2"]
+            args = [*words, "-E", folder/"m.o", folder/f"{'lld' if name.startswith('lld') else 'gnu'}.so"]
+            out = folder/f"{name}{''.join(kind)}"
+            run(*linker, *args, "-o", out)
+            judged(name, out, args, "exports")
+            # A library exports all of its names anyway.
+            if kind == ["-shared"]:
+                continue
+            args = [*words, "--no-export-dynamic", folder/"uses.o", folder/"plain.so"]
+            out = folder/f"{name}{''.join(kind)}-more"
+            run(*linker, *args, *(f"--export-dynamic-symbol={n}" for n in names), "-o", out)
+            judged(name, out, args, "exported limits")
+    require({s for c, s in seen if c == "exports"} == set(names), f"names that no linker exports for a library: {seen}")
+    require({s for c, s in seen if c == "exported limits"} == set(names), f"names that no linker exports if asked: {seen}")
+    return wrong
+
 
 def parts(text):
     """The input sections of a map of GNU ld, Bald or LLD as the checker reads them: file, name, address and size."""
@@ -1197,6 +1265,8 @@ def main():
         require(not wrong, f"requests that a loader refuses: {wrong}")
         wrong = limits(linkers, checker, Path(root)/"limits")
         require(not wrong, f"limits of the image: {wrong}")
+        wrong = exported_limits(linkers, checker, Path(root)/"exported")
+        require(not wrong, f"exported limits: {wrong}")
         wrong = shown(linkers, checker, Path(root)/"shown")
         require(not wrong, f"rows of exported names: {wrong}")
         wrong = divided(linkers, checker, Path(root)/"divided")

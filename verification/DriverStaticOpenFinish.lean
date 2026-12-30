@@ -24,6 +24,15 @@ structure StaticWrite (c : Calls i.types)
     Stage.headers c x l.1 l.2 old = some b →
     DriverOpenStatic.Fields b ∧ ∃ a, (m.places t l).startup = some (a,a)
 
+/-- The startup range is there, so the file has no dynamic section and exports nothing. -/
+theorem StaticWrite.started (h : StaticWrite c m) {files args p extra kept x t l b}
+    (ready : Ready (driven c) m files args p extra kept x t l)
+    (ok : (driven c).write x t l = some b) : (m.places t l).startup.isSome = true := by
+  obtain ⟨image,old,len,same,applied,rewritten,last⟩ := DriverOpenStatic.written ok
+  obtain ⟨_,a,start⟩ := h.headers _ _ _ _ _ _ _ _ image old b ready
+    (same.symm ▸ len) (same.symm ▸ applied) rewritten last
+  rw [start]; rfl
+
 /-- Selection and scan already contribute through Ready. Only five stages
 own conditions of the final file. -/
 def OutputOwes (c : Calls i.types)
@@ -59,8 +68,8 @@ theorem shows (staticWrite : StaticWrite c m)
   obtain ⟨out,finished,frame⟩ := driver_finish off _ _ _ _ _ _ _ _ _ ready written
   have same : (driven c).finish x l b = some b := (off _ _ _ _ _ _ _ _ _ ready written).1
   cases Option.some.inj (finished.symm.trans same)
-  exact ⟨finished,⟨f,opened,bytes,all⟩,b,frame,extra,m.places t l,f,ready.chose.allowed,
-    opened,delivered all⟩
+  exact ⟨finished,⟨f,opened,bytes,all⟩,b,frame,
+    SystemLink.Meaning.Means.tells ready.chose.allowed opened (delivered all) (staticWrite.started ready written)⟩
 
 abbrev disabled (c : Calls i.types) := DriverIdentifyCall.install c (fun _ => none)
 

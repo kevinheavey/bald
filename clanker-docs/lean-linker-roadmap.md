@@ -3547,11 +3547,9 @@ The same for one stub of an indirect function, if its word has the right relocat
    gaps. It finds those between two files in the middle of a long function with callbacks, so only `FileFill::add` and `serial_gaps` could be proved as they stand. [StartupTable](../verification/StartupTable.lean) has `startup relocations` of a static program,
    if its table of resolvers has the right rows (`Calls`). That Bald writes these is not proved yet. `protection` follows from the layout, too ([ImageStageProtected](../verification/ImageStageProtected.lean)), once the loader's words are in
    the tables that the layout made for them (`Shielded`).
-7. **A hole in the claim** (found by 158, not repaired): [exported limits such as `_end` can have a wrong address](link-claim.md#what-it-does-not-say) if no object refers to them. The repair that we would choose: a predicate
-   for the same places as `Means`, that each row of `.dynsym` which defines a name of `limits` has an address that is right for it. `Agree.edge` in `ShortExportAgree` (158) is that test. `Shows` in
-   `LinkReferenceSystemEquivalence` would then ask for a stronger form of `Means`, which has this predicate inside its `∃` and implies the old one. So `Means` and the proofs about it stay, and only those that conclude `Shows`
-   need more: the reference's own (`reference_system_for`), the join, and the exports of 143. `__start_*` and `__stop_*` need the same. Add a damaged file like that of the example to
-   `verification/system_link_meaning.py`. 143 and 158 have to know, since `ShortServeProofs` and `ShortCompleteProofs` use `incidental` and `edges`.
+7. **For the exports of 143:** `Correct.limits` in `ClaimStages`. A row of `.dynsym` for a limit such as `_end` that the command does not export needs the right address, too
+   ([what the claim asks](link-claim.md#what-a-file-has-to-mean)). By `Case.edges_at`, an address of the layout is right. So it is left to show that Bald writes such rows with the layout's address, or none.
+   For static programs without a loader it is proved (`Limits.started`).
 
 ## Stream 127: unwinding and startup
 
@@ -4684,7 +4682,7 @@ Paused since 2026-12-30, when [ELF became the focus](#elf-first). This session t
   right once the layout has settled. That Bald writes such a table and settles the layout is not proved ([stream 127](#stream-127-unwinding-and-startup), "Next" 2 and 5).
 - **Waits for the Aeneas fork** (157 has a reduced program or a command for each), in this order: `write_iplt` in `bald-output-synthetic` and `static_ifunc::write` in `bald-output-dyn`, which give `StartupTable.Calls`; `finish` in
   `bald-layout-assign-finish`, which gives `ResolverHome.own` for each resolver; `settle` in `bald-layout-settle`, which gives `FrameReused.Settled`; `gnu_value` and `table_value` in `bald-layout-linker-names`, for `__rela_iplt_start` and `__rela_iplt_end`.
-- **Next after that:** `write_gaps` in `bald-output-code-fill` ([stream 126](#stream-126-contents), 6), and the hole in the claim (7 there).
+- **Next after that:** `write_gaps` in `bald-output-code-fill` ([stream 126](#stream-126-contents), 6).
 
 Of its branches, only `claude/stream-149-families` has something that `main` lacks and that somebody needs. See below.
 

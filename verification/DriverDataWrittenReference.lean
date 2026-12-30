@@ -41,7 +41,8 @@ theorem layout_same : ofLayout image program view own = places := by rw [← fil
 theorem emits_means : SystemLink.Meaning.emit image (System.named inputs image.plan.link) = .ok own := by
   refine emits_fine emits_ (v := view) (by rw [image_machine,← file_is]; exact views) ?_
   rw [image_program,layout_same]
-  exact no_failures (by rw [startup_same]; exact opens_own) (f := opened) (by rw [case_is]; exact all_right)
+  have read : File.open own places.startup = .ok opened := by rw [startup_same]; exact opens_own
+  exact no_faults (no_failures read (by rw [case_is]; exact all_right)) read (Case.bounded_started read rfl)
 theorem kept_job : go j1.retained files = .ok j1 := by
   unfold Command.Job.retained
   have : (!j1.given.contains "--retain-symbols-file") = true := by kernel_rfl

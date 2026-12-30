@@ -30,6 +30,7 @@ structure Good (files : Files) (args : List String) (r : Run) : Prop where
   allowed : r.p.allows r.extra = true
   opened : File.open r.own r.places.startup = .ok r.file
   right : ∀ c ∈ Case.conditions ⟨r.p.grown r.extra,r.places,r.file⟩, c.2 = true
+  bounded : Case.bounded ⟨r.p.grown r.extra,r.places,r.file⟩ = true
   enough : r.slots.Enough (r.p.grown r.extra) r.changes fun _ => true
 
 /-- Some slots serve every relocation of the program. -/
@@ -61,9 +62,9 @@ theorem selected {files : Files} {args : List String} {x : Run} (h : own.select 
 theorem selects {files : Files} {args : List String} {p : Selection} (h : Linked means files args p) : ∃ r, Good files args r := by
   obtain ⟨on,asks,made⟩ := h
   obtain ⟨out,made⟩ := Option.isSome_iff_exists.mp made
-  obtain ⟨own,behind,extra,w,f,allowed,opened,right⟩ := reference_shows asks made
+  obtain ⟨own,behind,extra,w,f,allowed,opened,right,bounded⟩ := reference_shows asks made
   obtain ⟨s,changes,enough⟩ := on p extra asks allowed
-  exact ⟨⟨p,extra,w,own,out,f,s,changes⟩,asks,made,behind,allowed,opened,right,enough⟩
+  exact ⟨⟨p,extra,w,own,out,f,s,changes⟩,asks,made,behind,allowed,opened,right,bounded,enough⟩
 
 /-- Each claim holds for the Lean linker. -/
 theorem correct : Correct own means where
@@ -96,6 +97,13 @@ theorem correct : Correct own means where
     intro c mem _
     rw [same] at mem
     exact good.right c mem
+  limits files args p extra kept x t l b f ready written _ opened := by
+    cases ready.scanned
+    cases written
+    obtain ⟨⟨_,_,good⟩,same,_⟩ := ready.chose.knows
+    cases good.opened.symm.trans opened
+    rw [same]
+    exact good.bounded
   completes := {
     place := fun _ _ _ _ _ _ _ _ _ => .inl rfl
     write := fun _ _ _ _ _ _ _ _ _ => .inl rfl

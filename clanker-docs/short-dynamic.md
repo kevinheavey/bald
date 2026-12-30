@@ -133,8 +133,7 @@ The work on the proof shows where the detailed description is too weak. It accep
   exists; or no file of the command has the name, and a library only needs it once it calls it;
 - the row of an indirect function that a library binds to itself, if it has SHN_ABS: glibc then calls the resolver without the load address.
 
-One gap is only in the statement. `Means` has a list of the names that the layout defines, with their addresses, and lets it leave out `_end` if no object refers to it, although the file can export it.
-The checker lists all exported ones and refuses a wrong address, and so does `Agree.honest`.
+`Means` lets a file export a limit such as `_end` at any address if the command does not ask for that name. The claim now asks for the right address there, too (`Tells`), as does `Agree.honest`.
 
 Open: other streams are changing the detailed description, and in rare cases this one may then answer differently. Nobody has compared the two yet for
 - exported types and sizes that come from a library's symbol of that name, and names that a program may leave unexported because every library has them as the other kind, function or variable ([stream 143](lean-linker-roadmap.md));

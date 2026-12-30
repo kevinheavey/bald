@@ -34,7 +34,7 @@ inductive Fresh (inv : Invocation) (b : Revision F N S) (p : Selection) : Prop
   | whole {on : CoreLink.Files → List String → Prop} {full : Linker}
       (claim : SystemEquivalentIfFor inv on full) (domain : on b.files b.args)
       (linked : full b.files b.args = some b.fresh)
-  | checked {w : Places} (ok : failures p w b.fresh = .ok [])
+  | checked {w : Places} (ok : faults p w b.fresh = .ok [])
 
 theorem agrees {p ref} (ready : Ready m b) (job : Static inv b p ref) (fresh : Fresh inv b p) :
     Shows p ref ∧ Shows p b.link.output.bytes := by
@@ -43,7 +43,7 @@ theorem agrees {p ref} (ready : Ready m b) (job : Static inv b p ref) (fresh : F
   | whole claim domain linked =>
     exact claim.agrees _ _ _ _ _ domain job.asks job.reference linked
   | checked ok =>
-    exact ⟨reference_shows job.asks job.reference, b.fresh, .inl rfl, means_of_failures ok⟩
+    exact ⟨reference_shows job.asks job.reference, b.fresh, .inl rfl, tells_of_faults ok⟩
 
 /-- Every successful publication agrees with its own fresh reference and supplies
 the invariant for another edit. The full linker in Fresh.whole may vary by revision

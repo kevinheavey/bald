@@ -68,6 +68,8 @@ theorem correct : Correct (driven (disabled calls)) meaning where
     have impossible := (reference_clashes_for clash).symm.trans bfd.2.1
     contradiction
   owes := DriverStaticOpenFinish.allStages output
+  limits := fun _ _ _ _ _ _ _ _ _ _ ready written _ opened =>
+    SystemLink.Meaning.Case.bounded_started opened (staticWrite.started ready written)
   completes := {
     place := fun _ _ _ _ _ _ _ _ _ => .inl rfl
     write := by

@@ -1,4 +1,4 @@
-import SystemLinkMeaning
+import SystemLinkMeaningLimits
 import SystemLinkMeaningScriptFind
 import SystemLink
 
@@ -63,7 +63,7 @@ def Covers (o : Options) : Bool := o.machine == .x86 && o.script.isNone
 def checked (x : Image) (named : List Nat) (b : ByteArray) : Result ByteArray := do
   if Covers x.plan.options then
     let p := Selection.ofPlan x.plan named
-    let bad ← failures p (ofLayout x p (← View.read b x.machine x.startup) b) b
+    let bad ← faults p (ofLayout x p (← View.read b x.machine x.startup) b) b
     require bad.isEmpty s!"internal error: the output does not mean what the command says: {", ".intercalate bad}"
   return b
 
@@ -72,7 +72,7 @@ def emit (x : Image) (named : List Nat) : Result ByteArray := do
   checked x named (← x.emit)
 
 theorem emit_means {x : Image} {named : List Nat} {b : ByteArray} (covered : Covers x.plan.options = true) (ok : emit x named = .ok b) :
-    x.emit = .ok b ∧ Means (Selection.ofPlan x.plan named) b := by
+    x.emit = .ok b ∧ Tells (Selection.ofPlan x.plan named) b := by
   unfold emit checked at ok
   simp only [covered,ite_true] at ok
   obtain ⟨c,made,ok⟩ := bind_ok.mp ok
@@ -80,7 +80,7 @@ theorem emit_means {x : Image} {named : List Nat} {b : ByteArray} (covered : Cov
   obtain ⟨bad,found,ok⟩ := bind_ok.mp ok
   obtain ⟨_,none_,ok⟩ := bind_ok.mp ok
   cases ok
-  refine ⟨made,means_of_failures (found.trans ?_)⟩
+  refine ⟨made,tells_of_faults (found.trans ?_)⟩
   unfold require at none_
   split at none_
   · rename_i empty; rw [List.isEmpty_iff.mp empty]
