@@ -113,7 +113,7 @@ theorem block (n : Std.Usize) (room : 64*n.val+63 ≤ Std.Usize.max) : ∀ (k : 
       cases none_
     subst this
     rw [show ones (0#u64 : Std.U64).val = [] from ones_none]
-    exact .nil (t := ⟨(none,()),n⟩) (by simp [ahead,core.iter.sources.successors.Successors.Insts.CoreIterTraitsIteratorIterator.next,core.iter.adapters.map.Map.next]; rfl)
+    exact .nil (t := ⟨(none,()),n⟩) (by simp [ahead,core.iter.sources.successors.Successors.Insts.CoreIterTraitsIteratorIterator.next,core.iter.adapters.map.Map.next])
   | succ k ih =>
     intro b many
     have some_ : b ≠ 0#u64 := by rintro rfl; rw [show ones (0#u64 : Std.U64).val = [] from ones_none] at many; cases many

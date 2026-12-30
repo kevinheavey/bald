@@ -322,8 +322,8 @@ i386pep and i386pe, from `ld --verbose` of 2.41.90). For other names, and withou
 `headers_stage` in [PeHeaderStage](../verification/aeneas/PeHeaderStage.lean) proves `Fronted` of `write_headers`, for every machine, DOS program and number of sections. It
 builds on `headers_exact`, which says where a loader finds each field. Two assumptions remain for other stages:
 
-- `Means`: the options, sections and entry point that the writer gets are those of the command. Reading arguments, places and definitions owe that. An
-  example shows that it can hold.
+- `Means`: the options, sections and entry point that the writer gets are those of the command. Reading arguments, places and definitions owe that.
+  [PeFrontExample](../verification/aeneas/PeFrontExample.lean) shows that all assumptions hold together, for a program that Bald linked.
 - `Finished`: afterwards Bald only changes the time, the place of the symbol table, the checksum and long section names. That comes from reading
   `bald_pe_coff_symtab::append` and `image::finish`, not from a proof. The headers from the writer were compared with those of the finished file on 2026-12-29:
   no other byte differed in the corpus and 281 random links.

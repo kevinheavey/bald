@@ -34,7 +34,7 @@ def written : Slice Std.U8 := .from headers (by rw [show headers.length = 2560 b
 
 private theorem start : table inputs (offset inputs.dos_stub inputs.options.gnu_ld) = 384 := by simp [table,tail,offset,inputs,plan,image,narrow_image]
 
-private theorem finished : Finished inputs written Shown.file := by
+theorem finished : Finished inputs written Shown.file := by
   have all : ∀ p < 504, Relr.Elf.bytes Shown.file p = ((headers[p]?).map (·.val)).getD 0 := by decide +kernel
   intro p lt _
   rw [show written.val = headers from Slice.from_val ..]
