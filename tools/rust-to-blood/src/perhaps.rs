@@ -14,7 +14,7 @@ impl<'tcx> Tr<'tcx> {
     pub fn perhaps(&self, t: Ty<'tcx>) -> Option<Ty<'tcx>> {
         let of = generic_first(t);
         let to = of.builtin_deref(true).filter(|_| self.adt_is(t, "Option") && is_mut_ref(of))?;
-        let plain = !to.is_ref() && to.is_sized(self.tcx, self.env()) && !self.is_iterator(to) && !self.is_fn(to);
+        let plain = !to.is_ref() && to.is_sized(self.tcx, self.env()) && !self.is_iterator(to) && !self.is_callable(to);
         plain.then_some(to)
     }
 }

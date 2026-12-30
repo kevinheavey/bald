@@ -156,6 +156,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } if self.tr.is_iterator(t.peel_refs()) => {
                 return self.pipeline(*arg);
             }
+            // To a `dyn Iterator`.
+            ExprKind::PointerCoercion { source, .. } if self.tr.dyn_item(t.peel_refs()).is_some() => {
+                return self.pipeline(*source);
+            }
             ExprKind::Block { block } => {
                 let b = &thir[*block];
                 for stmt in &b.stmts {

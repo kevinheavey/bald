@@ -11,7 +11,8 @@ test runs in a process of its own. Nothing here is taken as equal because it
 could not be run.
 
 Blood builds only what the tests reach. With --stage, `blood check` also looks
-at every function that no test reaches. A crate without tests then `builds`,
+at every function that no test reaches: a crate with one that Blood rejects is
+`rejected`, whatever its tests say. A crate without tests then `builds`,
 which is no pass: nothing was compared. Bald's test programs are not built for
 such crates.
 
@@ -346,6 +347,8 @@ def main():
             if all(place in reached for place in places):
                 r["stage"] = "pass"
                 r["callers"] = sorted({reached[place] for place in places})
+        if r["stage"] == "pass" and r.get("unreached"):
+            r["stage"] = "rejected"
     for r in results:
         print(f"{r['stage']:9} {r['agree']:3}/{r['tests']:<3} {r['crate']}")
         if r["stage"] != "pass":
@@ -360,12 +363,13 @@ def main():
     print(f"{len(lonely)} have functions without a caller to translate them for; their {sum(r['tests'] for r in lonely)} tests agree")
     print(f"{len(passed)} of {len(results)} crates pass; their {tests} tests agree")
     if args.stage:
+        print(f"{sum(r['stage'] == 'rejected' for r in results)} would pass, but have functions that Blood rejects and no test reaches")
         builds = [r for r in results if r["stage"] == "builds"]
         bare = len(builds) + sum(r["stage"] == "unbuilt" for r in results)
         print(f"{len(builds)} of {bare} crates without tests build; these are no passes")
         whole = sum(r.get("unreached") == [] for r in lonely)
         print(f"{whole} of the {len(lonely)} with functions without a caller build, apart from those functions")
-        print(f"{sum(bool(r.get('unreached')) for r in results)} have functions that Blood rejects and no test reaches")
+        print(f"{sum(bool(r.get('unreached')) for r in results)} in all have functions that Blood rejects and no test reaches")
     for r in results:
         if r.get("fail"):
             print(f"{r['crate']}: these agree because they fail in Rust too: {', '.join(r['fail'])}")

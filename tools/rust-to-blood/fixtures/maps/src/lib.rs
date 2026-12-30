@@ -224,4 +224,12 @@ mod tests {
         let segment = Arc::new(Segment::new(Arc::new(map)));
         Text::shared(&segment, 4, 5);
     }
+
+    #[test]
+    fn a_map_as_shared_bytes() {
+        let (_directory, path) = file("bytes", b"0123");
+        let map = Arc::new(unsafe { Mmap::map(&File::open(&path).unwrap()) }.unwrap());
+        let bytes: Arc<dyn AsRef<[u8]> + Send + Sync> = map.clone();
+        assert_eq!((bytes.as_ref().as_ref()[1..].to_vec(), map.len()), (b"123".to_vec(), 4));
+    }
 }
