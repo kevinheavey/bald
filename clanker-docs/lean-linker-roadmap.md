@@ -119,6 +119,24 @@ If something can't run locally, such as a Mach-O program on a Mac, start only th
 for it and carry on while it runs. If a run is all that is left, say in your final
 report what is unconfirmed, and finish.
 
+## Paused since 2026-12-30
+
+All streams of this roadmap are paused, and what was finished is on `main`. Each stream's section says what is proved, what it assumes, what is left and
+which branch holds unfinished work. To go on, take the focus on ELF [below](#elf-first), in this order:
+
+1. **The Aeneas fork.** More finished and half-finished proofs wait for it than for anything else. Commit 46696040 has the fixes so far, but the pin on `main` is older. Compare all catalogs
+   with it, repair the proofs whose Lean changes, and move the pin. Then take the ELF rows of [what it can't translate](aeneas-gaps.md).
+2. **Take back the rewrites of Bald that were made for a proof**, wherever the fork then takes the original, and move the proofs over. They are: `merge` and `layout` for Mach-O
+   ([156](#stream-156-mach-o-addresses)), the guard in `named` of bald-pe-resolve-target ([146](#stream-146-pe-contents)), the loop of `archive_resolve` and the replay in `load_order.rs`
+   ([131](#stream-131-the-claim-for-webassembly)), and the COFF object parser, which stream 145 cut into smaller functions. Nobody has tried the original parser with the new fork.
+   Don't rewrite Bald for a proof again, even if it costs nothing.
+3. **Mistakes that are known and not fixed.** The claim refuses right files in these cases: constants in an executable LOAD, with `--no-rosegment` or `-z noseparate-code`
+   (`claude/stream-156-shared-code` has the fix without all proofs), [16-bit distances from 32768](claim-stages.md#contents), and
+   [an export that GNU ld leaves out in one order of three files](link-claim.md#where-gnu-ld-and-lld-differ).
+   [The short description](short-dynamic.md) is behind the claim. Bald leaves out [one library in a group](#which-libraries-stay-with---as-needed) that GNU ld keeps.
+   With `--kill-at`, Bald keeps [the first export's number and flags](pe-link-claim.md#exports-that-are-asked-for-twice), where GNU ld joins them.
+4. **The stages that are still assumed**, by [the statements of the stages](claim-stages.md) and [the inventory](lean-proof-status.md).
+
 ## ELF first
 
 **Since 2026-12-30 the focus is on proving ELF links.** The PE, WebAssembly and Mach-O streams (131 and 134 to 156) stop at a good point, and their
@@ -222,7 +240,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [66 to 74](#streams-66-to-74-replace-the-rust-validators) | Replace the Rust validators with Lean checkers | Finished |
 | **Shared work** | | |
 | [96 to 106](#streams-96-to-106-lean-proofs-of-production-rust) | Retire bounded harnesses | Finished |
-| [107](#stream-107-merging-and-ci) | Merge the proof streams and keep CI passing | Now |
+| [107](#stream-107-merging-and-ci) | Merge the proof streams and keep CI passing | Paused |
 | [108](#stream-108-the-older-dynamic-linker) | Remove the profiles of the older dynamic linker, keeping its proofs | Finished |
 | [110](#stream-110-thread-local-proofs) | Port its proofs about thread-local accesses | Finished |
 | [111](#stream-111-unwinding-proofs) | Port its proofs about unwinding, exceptions and class descriptors | Finished |
@@ -233,29 +251,29 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [116](#stream-116-a-faster-lean-checker) | Check the largest links in Lean, and those with `--icf` in full | Finished |
 | [117](#stream-117-common-options-that-the-reference-refuses) | Add the common options that the reference refused | Finished |
 | [118](#stream-118-the-claim-for-every-elf-output) | State the equivalence claim for programs with a C library, PIEs, dynamic programs and shared libraries | Finished. [120](#proposed-streams) and [129](#proposed-streams) follow it now |
-| [119](#stream-119-a-short-description-of-a-correct-program) | A short description of a correct program, which the detailed one implies | Now, with 118 |
-| [120](#stream-120-stages-for-all-kinds) | One statement for each stage of the links that stream 118 added, tested on what Bald returns | Now |
-| [124](#stream-124-dynamic-tables) | The dynamic tables that Bald writes say what the claim about whole links asks for | Now |
-| [125](#stream-125-layout-for-all-kinds) | Bald lays out every kind of x86-64 output as the claim asks | Now |
-| [129](#stream-129-the-limits-of-the-reference) | Remove the limits of the reference, so that the claim covers more links | Now |
-| [130](#stream-130-proofs-that-survive-edits) | Replace the proofs that nearly any edit of the Rust breaks | Now |
-| [121](#stream-121-shared-libraries-as-inputs) | Prove that Bald reads shared libraries as the claim says | Now |
-| [122](#stream-122-selection) | Prove that Bald chooses the files, definitions, exports and sections that the claim asks for | Now |
+| [119](#stream-119-a-short-description-of-a-correct-program) | A short description of a correct program, which the detailed one implies | Paused |
+| [120](#stream-120-stages-for-all-kinds) | One statement for each stage of the links that stream 118 added, tested on what Bald returns | Paused |
+| [124](#stream-124-dynamic-tables) | The dynamic tables that Bald writes say what the claim about whole links asks for | Paused |
+| [125](#stream-125-layout-for-all-kinds) | Bald lays out every kind of x86-64 output as the claim asks | Paused |
+| [129](#stream-129-the-limits-of-the-reference) | Remove the limits of the reference, so that the claim covers more links | Paused |
+| [130](#stream-130-proofs-that-survive-edits) | Replace the proofs that nearly any edit of the Rust breaks | Paused |
+| [121](#stream-121-shared-libraries-as-inputs) | Prove that Bald reads shared libraries as the claim says | Paused |
+| [122](#stream-122-selection) | Prove that Bald chooses the files, definitions, exports and sections that the claim asks for | Paused |
 | [123](#stream-123-slots) | Prove that Bald gives each relocation the slot that it needs | Paused: `link_enough` is proved, Bald's own tables are [not connected to it yet](#stream-123-slots) |
 | [127](#stream-127-unwinding-and-startup) | Prove that every kind of output has the unwind records that the claim asks for, and that startup finds its resolvers | Paused. The claim holds for Bald's writer, [given what other stages owe](#stream-127-unwinding-and-startup) |
 | [131](#stream-131-the-claim-for-webassembly) | Prove that a WebAssembly link by Bald is correct. [The claim](wasm-link-claim.md) and its stages are stated, and the order in which Bald reads files is proved. Its [ELF part](#stream-122-selection) is the visibility of names, which is proved for names with a definition and without a version. Versions and version scripts come next | Paused |
-| [132](#stream-132-the-claim-in-lld-mode) | Extend the ELF claim to LLD mode, which Bald uses by default | Now |
-| [133](#stream-133-proofs-that-keep-passing) | Keep every proof passing on `main`, repair those that no longer match Bald and make them last | Now |
+| [132](#stream-132-the-claim-in-lld-mode) | Extend the ELF claim to LLD mode, which Bald uses by default | Paused |
+| [133](#stream-133-proofs-that-keep-passing) | Keep every proof passing on `main`, repair those that no longer match Bald and make them last | Paused |
 | [134](#stream-134-valid-webassembly-modules) | Prove that valid files give a valid WebAssembly module | Finished |
 | [135](#stream-135-webassembly-code-and-data) | Prove that Bald fills in the code and data of a WebAssembly module as the claim asks, and [the fields of ELF sections](#stream-135-fields-of-elf-sections) | Paused |
-| [136](#stream-136-webassembly-sections) | Prove that Bald writes the imports, exports, tables and limits that the claim asks for | Now |
-| [137](#stream-137-webassembly-liveness) | Prove that Bald keeps everything that a WebAssembly module needs | Now |
+| [136](#stream-136-webassembly-sections) | Prove that Bald writes the imports, exports, tables and limits that the claim asks for | Paused |
+| [137](#stream-137-webassembly-liveness) | Prove that Bald keeps everything that a WebAssembly module needs | Paused |
 | [138](#stream-138-webassembly-numbers) | Prove that Bald numbers functions, globals and types and places memory as the claim asks | Paused for ELF |
 | [139](#stream-139-reading-webassembly-links) | Prove that Bald reads the command line, archives and objects of a WebAssembly link as the Lean linker does. Each section of an object and its relocations are proved | Paused for [ELF](#elf-first). The whole object and the scan of archive members wait for 157 |
 | [140](#stream-140-webassembly-startup-and-custom-sections) | Prove the startup code and custom sections of a WebAssembly module | Stopped for [ELF](#elf-first). Custom sections wait for 157 |
 | [141](#stream-141-the-claim-for-mach-o) | Prove that a Mach-O link by Bald is correct. [The claim](macho-link-claim.md) and its stages are stated. The stage about optimization hints is proved, and selection from the files to the names. For ELF: [which libraries stay](#which-libraries-stay-with---as-needed) | Paused |
 | [142](#stream-142-the-claim-for-pecoff) | Prove that a PE/COFF link by Bald is correct. [The claim](pe-link-claim.md) and its stages are stated, and the headers stage is proved | Paused. Base relocations wait for 157. A fix for the fork is ready to be merged |
-| [143](#stream-143-pe-imports-and-exports) | Prove that Bald writes the imports and exports that a PE link asks for | Now |
+| [143](#stream-143-pe-imports-and-exports) | Prove that Bald writes the imports and exports that a PE link asks for | Paused |
 | [144](#stream-144-pe-selection) | Prove that Bald loads the library members that GNU ld loads, with libraries in between, for [ELF](#elf-first). [Where it stands](#stream-10-rust-equivalence) ("Assumptions about the archive drain"). Before that, the members and definitions that the PE claim asks for | [Paused](#where-stream-144-stopped) on 30 December 2026. Parts wait for 157 |
 | [145](#stream-145-reading-pe-links) | Prove that Bald reads the command line, libraries and objects of a PE link as the Lean linker does. Objects, options in objects and the header options of `lld-link` are proved | Stopped for [ELF](#elf-first): the archive reader and its indexes. Parts wait for 157 |
 | [146](#stream-146-pe-contents) | Prove that Bald fills in the contents of a PE file as the claim asks. For ELF, [the GOT and the PLT](#stream-146-the-got-and-the-plt) | Stopped on 2026-12-30. Two parts for PE and four faults for ELF wait for 157 |
