@@ -28121,15 +28121,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bald-version-collating"
-version = "5.0.0"
-dependencies = [
- "bald-version-script-lex",
- "bstr",
- "memchr",
-]
-
-[[package]]
 name = "bald-version-script"
 version = "10.0.0"
 dependencies = [
@@ -28140,7 +28131,6 @@ dependencies = [
  "bald-par",
  "bald-script-bytes",
  "bald-symbol-pattern",
- "bald-version-collating",
  "bald-version-script-exact",
  "bald-version-script-lex",
  "bald-version-script-parse",

@@ -30,3 +30,20 @@ fn section_patterns_preserve_bytes_without_script_lexing() {
     assert_eq!(script.classify(b"a;b"), Some(ExportVersion::Node(0)));
     assert_eq!(script.classify(b"a"), None);
 }
+
+/// GNU ld and glibc: an equivalence class starts no range, and a bracket
+/// that nothing closes stands for itself before a class with a symbol in it.
+#[test]
+fn collating_elements_are_left_to_the_matcher() {
+    let matched = |pattern: &str| {
+        let mut list = DynamicList::default();
+        list.add_str_for(pattern, false).unwrap();
+        ["ax", "bx", "-x", "[ax", "[.x"]
+            .into_iter()
+            .filter(|name| list.matches(name.as_bytes(), false))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(matched("[[=a=]-c]x"), ["ax", "-x"]);
+    assert_eq!(matched("[[.a.]-c]x"), ["ax", "bx"]);
+    assert_eq!(matched("[[.a.]x"), ["[ax", "[.x"]);
+}
