@@ -401,6 +401,9 @@ def members(path):
                 yield info.name, io.BytesIO(b"\0link " + info.linkname.encode("utf-8", "replace"))
 
 
+LICENCE_NAME = re.compile(r"(?:(?:un)?licen[cs]e|copying|copyright|notice)(?:[._-][\w.-]*)?", re.I)
+
+
 def top_directory(path):
     """The only directory at the top of an archive, which vcpkg leaves out, or nothing."""
     names = [name.removeprefix("./") for name, _ in members(path)]
@@ -421,8 +424,22 @@ def read_source(path, name, hops=3):
     return None
 
 
+def top_licences(path):
+    """The licence files at the top of a source, one after the other, or None."""
+    top, texts = top_directory(path), {}
+    for found, file in members(path):
+        name = found.removeprefix("./").removeprefix(top)
+        if LICENCE_NAME.fullmatch(name):
+            data = file.read(FILE_LIMIT + 1)
+            if data.strip() and b"\0" not in data and len(data) <= FILE_LIMIT:
+                texts[name] = data.decode("utf-8", "replace").removeprefix("\ufeff").replace("\r\n", "\n")
+    return "\n\n".join(f"{name}:\n\n{text}" for name, text in sorted(texts.items())) or None
+
+
 def copyright_text(tree, port, cache):
-    """The text that vcpkg would install as `copyright`, with what MORE adds, and problems. Patches are not applied."""
+    """The text that vcpkg would install as `copyright`, with what MORE adds, and problems. Patches are not applied.
+
+    Some portfiles leave it to the port's own build, or name it in a way that `Portfile` does not follow. Then it is what stands at the top of the first source."""
     def read(portfile, path):
         head, _, name = path.partition("/")
         if head == "<port>":
@@ -445,6 +462,8 @@ def copyright_text(tree, port, cache):
         portfile.copyright += "".join(f"\n\n{PurePosixPath(path).name}:\n\n{text}" for path, text in more if text)
         if portfile.name == "giflib":
             portfile.copyright = GIFLIB + portfile.copyright
+    if not (portfile.copyright or "").strip() and portfile.sources and (first := cached(portfile.sources[0], cache)).exists():
+        portfile.copyright = top_licences(first)
     return portfile.copyright, portfile.problems + ([] if (portfile.copyright or "").strip() else ["no copyright text"])
 
 
