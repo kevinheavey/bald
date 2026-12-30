@@ -379,3 +379,12 @@ PeRoleDefined	pe-section-gc	pe-comdat:src/lib.rs	Some(_) => false,	Some(_) => tr
 PeRoleSuffix	pe-section-gc	pe-comdat:src/lib.rs	Some((&name[at + 1..], true))	Some((&name[at..], true))	some [100, 1, 4, 100, 0, 7, 100]	some [100, 1, 4, 100, 0, 100, 100]	PeWalkRoles	function_exact
 PeRolePlain	pe-section-gc	pe-comdat:src/lib.rs	if !is_comdat(o, section) {	if is_comdat(o, section) {	some [100, 1, 4, 100, 0, 7, 100]	none	PeWalkRoles	settle_exact
 PeRoleNamed	pe-section-gc	pe-comdat:src/lib.rs	if !are_final(o, noted.len()) {	if are_final(o, noted.len()) {	some [100, 1, 4, 100, 0, 7, 100]	some [100, 0, 4, 100, 0, 100, 100]	PeWalkRoles	roles_exact
+DefaultImported	pe-weak	src/lib.rs	if imports.is_some_and(|imports| self.is_imported(objects, alias, imports)) {	if !imports.is_some_and(|imports| self.is_imported(objects, alias, imports)) {	[some true, some false]	[some false, some true]	PeWeakLists	insert_imported_ok
+DefaultSlot	pe-weak	src/lib.rs	if self.msvc && is_own_slot(objects, alias) {	if !self.msvc && is_own_slot(objects, alias) {	[some true, some false]	[some false, some true]	PeWeakLists	insert_imported_ok
+DefaultAgain	pe-weak	src/distinct.rs	(first.at as usize == at)	(first.at as usize != at)	[false, true, false]	[true, false, true]	PeWeakThin	kept_one
+DefaultChunk	pe-weak	src/distinct.rs	chunk * FEW + at	chunk + at	[4096]	[1]	PeWeakFirsts	chunk_ok
+DefaultPublic	pe-weak	src/distinct.rs	IMAGE_SYM_CLASS_EXTERNAL && target.section_number	IMAGE_SYM_CLASS_EXTERNAL || target.section_number	[false, true]	[true, true]	PeWeakFirsts	entry_ok
+DefaultChoice	pe-weak	src/lib.rs	&& !code.contains_key(alias.name)	&& code.contains_key(alias.name)	[false, true]	[true, false]	PeWeakAll	choice_ok
+DefaultSingle	pe-weak	src/lib.rs	fresh && !several, code)	fresh && several, code)	some [97]	some [98]	PeWeakAll	insert_groups_ok
+DefaultOwn	pe-weak	src/lib.rs	&& local_position == usize::MAX	&& local_position != usize::MAX	[1, 0]	[0, 0]	PeWeakKept	insert_keeps
+DefaultStop	pe-weak	src/lib.rs	self.anti.contains_key(target) && !resolved(target)	self.anti.contains_key(target) && resolved(target)	[[109], [110]]	[[110], [109]]	PeWeakStop	stopped_ok

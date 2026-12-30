@@ -135,11 +135,15 @@ impl<'a> Selection<'a> {
             return;
         }
         alternates.retain(|&(_, to)| !self.anti.contains_key(to) || resolved(to));
-        for (&name, target) in &mut self.names {
-            if self.anti.contains_key(*target) && !resolved(target) {
-                blocked(name, target);
-                *target = name;
+        let mut stopped = Vec::new();
+        for (&name, &target) in &self.names {
+            if self.anti.contains_key(target) && !resolved(target) {
+                stopped.push((name, target));
             }
+        }
+        for (name, target) in stopped {
+            blocked(name, target);
+            self.names.insert(name, name);
         }
         for (name, target) in &mut self.ordered {
             *target = self.names[*name];
@@ -195,9 +199,7 @@ impl<'a> Selection<'a> {
     ) {
         // GNU ld's choice also depends on which object declares an alias.
         if self.gnu_ld {
-            for alias in groups.into_iter().flatten() {
-                self.insert_imported::<ORDERED>(objects, alias, prefer_nonzero, Some(imports));
-            }
+            self.insert_all::<ORDERED>(objects, groups, prefer_nonzero, imports);
             return;
         }
         use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
@@ -208,14 +210,7 @@ impl<'a> Selection<'a> {
         let fresh = self.names.is_empty();
         let code = self.imports.get_or_init(|| code_imports(imports));
         let plain: Vec<bool> = (par.iter(&aliases).with_min_len(256))
-            .map(|(alias, several)| {
-                let target = &objects[alias.object].symbols.at(alias.target.index());
-                fresh
-                    && !several
-                    && alias.search != IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY
-                    && target.storage_class == IMAGE_SYM_CLASS_EXTERNAL
-                    && !code.contains_key(alias.name)
-            })
+            .map(|&(alias, several)| is_choice(objects, alias, fresh && !several, code))
             .collect();
         // Growing would hash each name again, anywhere in memory.
         self.names.reserve(aliases.len());
@@ -233,6 +228,17 @@ impl<'a> Selection<'a> {
             }
         }
     }
+    fn insert_all<const ORDERED: bool>(
+        &mut self,
+        objects: &'a [CoffObject<'a>],
+        groups: Vec<Vec<Alias<'a>>>,
+        prefer_nonzero: bool,
+        imports: &[bald_coff_archive::ShortImport],
+    ) {
+        for alias in groups.into_iter().flatten() {
+            self.insert_imported::<ORDERED>(objects, alias, prefer_nonzero, Some(imports));
+        }
+    }
     /// A loaded code import defines its thunk; a weak external is only an
     /// alias and cannot replace that definition, regardless of input order.
     /// GNU ld gives a direct DLL's function a thunk only for a strong
@@ -245,14 +251,7 @@ impl<'a> Selection<'a> {
         prefer_nonzero: bool,
         imports: Option<&[bald_coff_archive::ShortImport]>,
     ) {
-        // An anti-dependency from an import slot to its function is not a
-        // pointer alias. The caller dereferences the slot, so it needs the
-        // IAT entry (or a local import), never the thunk's instruction bytes.
-        if self.msvc
-            && alias.search == IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY
-            && alias.name.strip_prefix(b"__imp_") == Some(alias.fallback)
-            && objects[alias.object].symbols.at(alias.target.index()).storage_class == IMAGE_SYM_CLASS_EXTERNAL
-        {
+        if self.msvc && is_own_slot(objects, alias) {
             return;
         }
         if self.gnu_ld && !self.auto_imports_loaded {
@@ -432,6 +431,26 @@ impl<'a> Selection<'a> {
             }
         }
     }
+}
+
+/// Whether `alias` is its name's choice for sure. `single`: the name has no
+/// other alias.
+#[inline]
+fn is_choice(objects: &[CoffObject<'_>], alias: Alias<'_>, single: bool, code: &FxHashMap<Vec<u8>, bool>) -> bool {
+    let target = &objects[alias.object].symbols.at(alias.target.index());
+    single
+        && alias.search != IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY
+        && target.storage_class == IMAGE_SYM_CLASS_EXTERNAL
+        && !code.contains_key(alias.name)
+}
+
+/// An anti-dependency from an import slot to its function is not a
+/// pointer alias. The caller dereferences the slot, so it needs the
+/// IAT entry (or a local import), never the thunk's instruction bytes.
+fn is_own_slot(objects: &[CoffObject<'_>], alias: Alias<'_>) -> bool {
+    alias.search == IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY
+        && alias.name.strip_prefix(b"__imp_") == Some(alias.fallback)
+        && objects[alias.object].symbols.at(alias.target.index()).storage_class == IMAGE_SYM_CLASS_EXTERNAL
 }
 
 /// Give `alias`'s name its fallback unless it has one. Whether it had none:

@@ -782,14 +782,28 @@ where
 
 # Which weak default a name keeps, for links that aren't called `ld`.
 [pe-weak]
-roots = ["crate::_::insert"]
-opaque = ["crate::_::supplant", "crate::nonzero_definitions"]
+roots = ["crate::_::insert", "crate::_::insert_groups", "crate::_::stop_anti_chains_and_report"]
+opaque = ["crate::_::supplant", "crate::nonzero_definitions", "crate::_::load_auto_imports", "crate::strongly_referenced", "crate::distinct::by_name", "crate::_::insert_all"]
 include = ["bald_coff::CoffObject", "bald_coff_types::Symbol", "bald_coff_types::SymbolId", "bald_coff_types::_::index", "bald_coff_types::IMAGE_SYM_ABSOLUTE", "bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL", "bald_coff_types::IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY", "bald_coff_types::IMAGE_WEAK_EXTERN_SEARCH_ALIAS"]
 arbitrary = true
+parallel = true
 cases = "PeWeakCases"
-modules = { Straight = [], PartialLoop = [], PeWeakTables = ["first_ok"], PeWeakKept = ["insert_keeps"], PeWeakRule = ["chooses_same"] }
+modules = { Straight = [], PartialLoop = [], PeWeakTables = ["first_ok"], PeWeakKept = ["insert_keeps"], PeWeakRule = ["chooses_same"], PeWeakLists = ["insert_imported_ok"], ParLaws = [], PeWeakThin = ["kept_one"], IteratorIndex = [], PartialPicks = [], PeWeakFirsts = ["chunk_ok", "entry_ok", "distinct_ok"], PeWeakAll = ["quickly_ok", "choice_ok", "insert_groups_ok", "names_chosen"], PeWeakStop = ["stopped_ok"], PeWeakExample = ["agreed", "stops"] }
 
 [pe-weak.models]
+# The first call computes the value, and all pass the same function.
+"core.cell.once.OnceCell" = "Option T"
+"core.cell.once.OnceCell.get_or_init" = "fun cell f => match cell with | some v => ok v | none => opsfunctionFnOnceFTupleTInst.call_once f ()"
+"Shared0Bool.Insts.CoreOpsBitNotBool.not" = "fun b => ok (!b)"
+"std.collections.hash.map.HashMap.reserve" = "fun m _ => ok m"
+"alloc.vec.Vec.reserve" = "fun v _ => ok v"
+"P.Insts.CoreOpsFunctionFnOnceTupleShared0VecUsize.call_once" = "fun f x => f x"
+"P.Insts.CoreOpsFunctionFnMutTupleShared0VecUsize.call_mut" = "fun f x => do let r ← f x; ok (r, f)"
+"std.collections.hash.map.Iter" = "List (K × V)"
+"SharedAHashMap.Insts.CoreIterTraitsCollectIntoIteratorPairSharedAKSharedAVIter.into_iter" = "fun m => ok (core.slice.Slice.ties m.entries).val"
+"std.collections.hash.map.Iter.Insts.CoreIterTraitsIteratorIteratorPairSharedAKSharedAV.next" = "fun h => ok (h.head?, h.tail)"
+"std.collections.hash.map.HashMap.Insts.CoreOpsIndexIndexShared0QV.index" = "fun m q => do let o ← std.collections.hash.map.search coreborrowBorrowInst corecmpEqInst1 q m.entries; match o with | some v => ok v | none => fail .panic"
+"bald_parallel_write.par_flatten" = "fun _ parts => bald_par.vec (parts.val.map (·.val)).flatten"
 "core.option.Option.get_or_insert_with" = "fun o f => match o with | some v => ok (v, some) | none => do let v ← opsfunctionFnOnceFTupleTInst.call_once f (); ok (v, some)"
 "std.collections.hash.map.HashMap.insert" = "fun m k v => do let old ← std.collections.hash.map.search (core.borrow.Borrow.Blanket K) corecmpEqInst k m.entries; let es ← m.entries.foldrM (fun (e : K × V) (es : List (K × V)) => do let b ← corecmpEqInst.partialEqInst.eq k e.1; ok (if b then es else e :: es)) []; ok (old, ⟨(k, v) :: es⟩)"
 "std.collections.hash.map.HashMap.remove" = "fun m q => do let old ← std.collections.hash.map.search coreborrowBorrowInst corecmpEqInst1 q m.entries; let es ← m.entries.foldrM (fun (e : K × V) (es : List (K × V)) => do let k ← coreborrowBorrowInst.borrow e.1; let b ← corecmpEqInst1.partialEqInst.eq q k; ok (if b then es else e :: es)) []; ok (old, ⟨es⟩)"
