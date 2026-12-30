@@ -35,6 +35,16 @@ private def providedDirect (x : Image) (name : List Nat) (version : Option (List
   funext x name version
   simp only [provided,providedDirect,spelled_eq]
 
+/-- The names and versions under which a file can export the definitions. -/
+def spareExport (p : Plan) (k : Key) : List Nat × Option (List Nat × Bool) :=
+  let name := match p.link.definition k with
+    | some (_,y) => (splitVersion y.name).1
+    | none => p.link.name k
+  (letters name,(ownVersion p k).map fun t => (letters t.1,t.2))
+
+/-- Those of all that it can export. -/
+def spareExports (p : Plan) : List (List Nat × Option (List Nat × Bool)) := (exportable p.options p.link).map (spareExport p)
+
 /-- Every name that the file defines is one that the link exports. Every
 name that it asks for is one of ours, optional, or there. Without the last rule an old
 request could stop the program. `n` counts the dynamic symbols. -/
@@ -43,6 +53,8 @@ def names (x : Image) (v : View) (b : ByteArray) (n : Nat) : Result Unit := do
   let mine : HashSet (List Nat × Option (List Nat × Bool)) := x.tables.rowOf.toList.foldl (init := {}) fun m (k,_) =>
     let s := x.wantedSymbol k
     if s.defined then m.insert (s.name,s.tag) else m
+  -- Names that the file can export although we don't.
+  let free := HashSet.ofList (spareExports x.plan)
   let show_ := fun (l : List Nat) => String.ofList (l.map Char.ofNat)
   let mut asked : HashSet Nat := {}
   let mut defined : HashMap (List Nat × Option (List Nat × List Nat)) Nat := {}
@@ -68,7 +80,7 @@ def names (x : Image) (v : View) (b : ByteArray) (n : Nat) : Result Unit := do
       -- LLD can also copy a variable although our link needs only its size.
       let copied := s.tag.isNone && (v.sites[s.value]?).any fun e => e.row == i && v.machine.request e.code == some .copy &&
         x.plan.link.source.libraries.any fun l => l.symbols.any fun t => t.defined && t.kind == 1 && letters t.name == s.name && t.size == v.written b e
-      require (mine.contains (s.name,s.tag) || made || copied || copy || unloaded ()) s!"unexpected export `{show_ s.name}'"
+      require (mine.contains (s.name,s.tag) || free.contains (s.name,s.tag) || made || copied || copy || unloaded ()) s!"unexpected export `{show_ s.name}'"
       continue
     -- Without a loader, nobody looks for it.
     if x.plan.options.alone || !asked.contains i || provided x s.name s.version || exports.contains s.name && s.version.isNone then continue

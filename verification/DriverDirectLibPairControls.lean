@@ -62,7 +62,7 @@ theorem positive (c : Chosen) (extra : List Section) :
 private theorem staticFits (p : Selection) (static : p.options.static = true) (c : Chosen) :
     c.Fits p ↔ c.sameFiles p = true ∧ c.sameLibraries p = true ∧
       c.moved p = [] ∧ c.misexported p = [] ∧ c.lost p = [] := by
-  have vis : c.shown p = [] := by simp [Chosen.shown,SystemLink.exported,static]
+  have vis : c.shown p = [] := by simp [Chosen.shown,SystemLink.exportable,SystemLink.exportedFor,static]
   simp [Chosen.Fits,Chosen.conditions,vis]
 
 private theorem remaining (disk : CoreLink.Files) (s : ScriptSource.State) (c : Chosen)

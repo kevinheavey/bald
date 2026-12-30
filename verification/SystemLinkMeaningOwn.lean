@@ -17,7 +17,7 @@ def exportRows (p : Selection) (v : View) (b : ByteArray) (count : Nat) : HashMa
     match v.symbol b i with
     | some s => m.insert s.name ((i,s)::m.getD s.name [])
     | none => m
-  let own := (exported p.options p.link).foldl (init := ({} : HashMap Key Nat)) fun m k =>
+  let own := (exportable p.options p.link).foldl (init := ({} : HashMap Key Nat)) fun m k =>
     let name := match p.link.definition k with
       | some (_,y) => (splitVersion y.name).1
       | none => p.link.name k
@@ -56,6 +56,14 @@ def ofLayout (x : Image) (p : Selection) (v : View) (b : ByteArray) : Places :=
     edge := .ofList names, row := if x.plan.options.static then {} else exportRows p v b count
     count := if x.plan.options.static then 0 else count, startup := x.startup }
 
+/-- A file can use the start of the list of resolvers without its end, or the other way around. Without a list, or with an empty one, both are the same place. -/
+def Places.paired (w : Places) : Places :=
+  if !w.startup.all fun (a,b) => a == b then w else
+    match w.edge["__rela_iplt_start"]?, w.edge["__rela_iplt_end"]? with
+    | some a, none => {w with edge := w.edge.insert "__rela_iplt_end" a}
+    | none, some a => {w with edge := w.edge.insert "__rela_iplt_start" a}
+    | _, _ => w
+
 /-- The commands that the statement is about. -/
 def Covers (o : Options) : Bool := o.machine == .x86 && o.script.isNone
 
@@ -63,7 +71,7 @@ def Covers (o : Options) : Bool := o.machine == .x86 && o.script.isNone
 def checked (x : Image) (named : List Nat) (b : ByteArray) : Result ByteArray := do
   if Covers x.plan.options then
     let p := Selection.ofPlan x.plan named
-    let bad ← faults p (ofLayout x p (← View.read b x.machine x.startup) b) b
+    let bad ← faults p (ofLayout x p (← View.read b x.machine x.startup) b).paired b
     require bad.isEmpty s!"internal error: the output does not mean what the command says: {", ".intercalate bad}"
   return b
 

@@ -90,7 +90,7 @@ def ofMap (p : Selection) (b : ByteArray) (parts : Parts) : Result Places := do
     for r in p.atoms[i]!.data.relocs do
       let k := p.link.key p.atoms[i]!.file r.symbol
       if p.link.place k matches .layout _ then used := used.insert (p.link.name k)
-  for k in exported p.options p.link do
+  for k in exportable p.options p.link do
     if p.link.place k matches .layout _ then used := used.insert (p.link.name k)
   let edges := p.link.source.globals.toList.filterMap fun g => match g.owner with
     | .layout _ => if used.contains g.name then (known[letters g.name]?).map (g.name,·) else none
@@ -109,6 +109,7 @@ def ofMap (p : Selection) (b : ByteArray) (parts : Parts) : Result Places := do
       let trials := [target] ++ words target ++ (words (at_+r.offset)).map (fun (n : Nat) => less ((n : Int)-r.addend)) ++ [less (raw-r.addend),0]
       if let some a := trials.find? fun a => (Case.field ⟨p,{w with edge := w.edge.insert (p.link.name k) a},f⟩ at_ file d r rule).isSome then
         w := {w with edge := w.edge.insert (p.link.name k) a}
+  w := w.paired
   return {w with spot := spots ⟨p,w,f⟩}
 
 end SystemLink.Meaning

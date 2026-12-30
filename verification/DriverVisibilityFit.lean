@@ -176,14 +176,14 @@ private theorem observable {v w : Nat} (visible : v = 0 ∨ v = 3)
 
 theorem shown {ns : List Note} (rows : RegularRows p ns) (ok : Encoded ns)
     (agree : Agreement c ns)
-    (regular : ∀ k ∈ exported p.options p.link,
+    (regular : ∀ k ∈ exportable p.options p.link,
       ∃ f i, p.link.source.globals[k]!.owner = .regular f i) :
     c.shown p = [] := by
   apply List.eq_nil_iff_forall_not_mem.mpr
   intro k mem
   obtain ⟨key,bad⟩ := List.mem_filter.mp mem
   obtain ⟨f,i,owner⟩ := regular k key
-  unfold exported at key
+  unfold exportable exportedFor at key
   split at key
   · cases key
   obtain ⟨range,check⟩ := List.mem_filter.mp key
@@ -220,7 +220,7 @@ theorem staticRegular {files : List ObjectFile}
         ∀ v, c.visibility[g.name]? = some v → g.visibility = v ∨ g.visibility = strict v 2 := by
   obtain ⟨preserved,m,ch,es,selected,rows⟩ := choice machine gnu defs run
   obtain ⟨ok,agree⟩ := report m ch es selected
-  have empty := shown rows ok agree (by simp [exported,preserved st])
+  have empty := shown rows ok agree (by simp [exportable,exportedFor,preserved st])
   refine ⟨empty,row_iff.mpr empty,?_⟩
   intro k g atKey f i owner v found
   have value := lookup_noted ok g.name

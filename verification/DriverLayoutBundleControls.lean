@@ -78,7 +78,8 @@ private theorem fits : chosen.Fits program := by
   apply List.all_eq_true.mp
   have noExports : chosen.misexported program = [] := by
     have empty : exported program.options program.link = [] := by cbv
-    simp only [Chosen.misexported,empty,List.map_nil,Std.HashSet.ofList_nil,
+    have none_ : exportable program.options program.link = [] := by cbv
+    simp only [Chosen.misexported,empty,none_,List.map_nil,Std.HashSet.ofList_nil,
       Std.HashSet.toList_empty,show chosen.exports = ∅ from rfl,List.filter_nil,List.append_nil]
   unfold Chosen.conditions
   rw [noExports]

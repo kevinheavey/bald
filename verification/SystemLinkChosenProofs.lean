@@ -207,8 +207,88 @@ theorem mentioned_iff (lld : Bool) (r : Resolved) (n : String) : n ∈ mentioned
   rw [HashSet.mem_ofList]
   simp [or_and_right,exists_or]
 
+theorem suited_iff (r : Resolved) (kind : Nat) (n : String) : n ∈ suited r kind ↔ r.Shares kind n := by
+  unfold suited Resolved.Shares
+  rw [HashSet.mem_ofList]
+  simp only [List.contains_iff_mem,List.mem_flatMap,List.mem_append,Array.mem_toList_iff]
+  refine exists_congr fun l => and_congr_right fun _ => exists_congr fun s => and_congr_right fun _ => ?_
+  cases s.defined <;> cases otherKind s.kind kind <;> simp
+
+/-- Only a variable and a function stand in each other's way. -/
+theorem shares_alike (r : Resolved) {a b : Nat} (same : ∀ k, otherKind k a = otherKind k b) (n : String) : r.Shares a n ↔ r.Shares b n := by
+  unfold Resolved.Shares
+  simp only [same]
+
+theorem shares_known {r : Resolved} {kind : Nat} {n : String} (h : r.Shares kind n) : r.Known false n := by
+  obtain ⟨l,ml,s,ms,name,_⟩ := h
+  exact ⟨l,ml,s,ms,name⟩
+
+theorem used_iff (r : Resolved) (kind : Nat) (n : String) :
+    n ∈ (if kind == 0 then mentioned false r else if kind == 2 || kind == 10 then suited r 2 else suited r 1) ↔ r.Shares kind n := by
+  split
+  · rename_i zero
+    rw [mentioned_iff,beq_iff_eq.mp zero]
+    refine ⟨fun ⟨l,ml,s,ms,name⟩ => ⟨l,ml,s,ms,name,fun _ => by simp [otherKind]⟩,shares_known⟩
+  · rename_i zero
+    split
+    · rename_i two
+      rw [suited_iff]
+      refine shares_alike r (fun k => ?_) n
+      rcases (by simpa using two : kind = 2 ∨ kind = 10) with rfl | rfl <;> simp [otherKind]
+    · rename_i two
+      rw [suited_iff]
+      refine shares_alike r (fun k => ?_) n
+      simp only [Bool.or_eq_true,beq_iff_eq,not_or] at zero two
+      have a : (kind != 0) = true := by simpa using zero
+      have b : (kind == 2 || kind == 10) = false := by simpa using two
+      simp [otherKind,a,b]
+
+theorem exported_for (o : Options) (link : Linkage) : ∃ used, exported o link = exportedFor o link used ∧
+    ∀ kind n, n ∈ used kind ↔ if o.lazy = true then link.source.Known true n else link.source.Shares kind n := by
+  unfold exported exportable
+  split
+  · rename_i lld
+    exact ⟨_,rfl,fun _ n => by rw [lld]; exact mentioned_iff ..⟩
+  · rename_i lld
+    exact ⟨_,rfl,fun kind n => used_iff ..⟩
+
+/-- A program may export all that it has to. -/
+theorem exported_exportable {link : Linkage} {k : Key} (h : k ∈ exported o link) : k ∈ exportable o link := by
+  obtain ⟨used,same,known⟩ := exported_for o link
+  rw [same] at h
+  unfold exportable
+  unfold exportedFor at h ⊢
+  by_cases loader : o.static = true
+  · rw [ite_eq_left loader] at h; cases h
+  rw [ite_eq_right loader] at h ⊢
+  rw [List.mem_filter] at h ⊢
+  refine ⟨h.1,?_⟩
+  have h := h.2
+  dsimp only at h ⊢
+  generalize ((link.definition k).map (·.2.kind)).getD 0 = kind at h
+  have more : ∀ n : String, (used kind).contains n = true → (mentioned o.lazy link.source).contains n = true := by
+    intro n mem
+    have mem := (known kind n).mp (HashSet.contains_iff_mem.mp mem)
+    rw [HashSet.contains_iff_mem,mentioned_iff]
+    split at mem
+    · rename_i lld; rw [lld]; exact mem
+    · rename_i lld; rw [show o.lazy = false by simpa using lld]; exact shares_known mem
+  simp only [Bool.and_eq_true,Bool.or_eq_true] at h ⊢
+  refine ⟨h.1,?_⟩
+  rcases h.2 with ((((a | a) | a) | a) | a) | a
+  · exact .inl (.inl (.inl (.inl (.inl a))))
+  · exact .inl (.inl (.inl (.inl (.inr a))))
+  · exact .inl (.inl (.inl (.inr (more _ a))))
+  · refine .inl (.inl (.inr ⟨a.1,?_⟩))
+    obtain ⟨d,at_,some_⟩ := (Option.any_eq_true ..).mp a.2
+    refine (Option.any_eq_true ..).mpr ⟨d,at_,?_⟩
+    obtain ⟨n,mem,yes⟩ := List.any_eq_true.mp some_
+    exact List.any_eq_true.mpr ⟨n,mem,more _ yes⟩
+  · exact .inl (.inr a)
+  · exact .inr a
+
 /-- An executable publishes exactly the definitions of its own that a library knows by a name to which they answer, or
-that an option names. `program_around` says which libraries count besides those of the link. Hidden and internal definitions stay private
+that an option names. Except for LLD, the library has to know it as something that can be of the same kind, function or data. `program_around` says which libraries count besides those of the link. Hidden and internal definitions stay private
 in any case, and `x@@V` is published under its plain name. For LLD it does not answer to `x@V`. -/
 theorem exported_program (program : o.kind ≠ .shared) (quiet : o.exportDynamic = false) (functions : o.exportData = false)
     (loader : o.static = false) {link : Linkage} {k : Key} :
@@ -217,25 +297,26 @@ theorem exported_program (program : o.kind ≠ .shared) (quiet : o.exportDynamic
       ((∃ f n v, link.place k = .inside f n v ∧ (link.source.files[f]!.sections[n]!).alloc = true) ∨ (∃ v, link.place k = .absolute v) ∨ ∃ moves, link.place k = .layout moves) ∧
       (g.name.contains '@' = true → ∀ d, link.definition k = some d → d.2.name = g.name) ∧
       ((∃ n, (n = g.name ∨ o.lazy = false ∧ ∃ d, link.definition k = some d ∧ n ∈ definedNames d.2.name) ∧
-          link.source.Known o.lazy n) ∨
+          if o.lazy = true then link.source.Known true n else link.source.Shares (((link.definition k).map (·.2.kind)).getD 0) n) ∨
         listed o (written link k) = true) := by
   intro g
   have kind : (o.kind == .shared) = false := by simpa using program
-  unfold exported
+  obtain ⟨used,same,known⟩ := exported_for o link
+  rw [same]
+  unfold exportedFor
   rw [ite_eq_right (by simp [loader]),List.mem_filter,List.mem_range]
   simp only [kind,quiet,functions,Bool.and_eq_true,Bool.or_eq_true,beq_iff_eq,Bool.false_or,Bool.false_and,Bool.or_false,
-    HashSet.contains_iff_mem,mentioned_iff,and_assoc]
+    HashSet.contains_iff_mem,known,and_assoc]
   refine and_congr_right fun _ => and_congr_right fun _ => and_congr ?_ (and_congr ?_ (or_congr_left ?_))
   · cases link.place k with
     | inside f n v => simp only [Place.inside.injEq]; grind
     | _ => simp
   · change ((!g.name.contains '@') = true ∨ _) ↔ _
     cases g.name.contains '@' <;> cases link.definition k <;> simp <;> rfl
-  · cases link.definition k with
-    | none => simp [g]
-    | some d =>
-      cases o.lazy <;>
-        simp [Option.any_some,List.any_eq_true,HashSet.contains_iff_mem,mentioned_iff,or_and_right,exists_or,g]
+  · generalize ((link.definition k).map (·.2.kind)).getD 0 = kind
+    cases link.definition k with
+    | none => cases o.lazy <;> simp [g]
+    | some d => cases mode : o.lazy <;> simp [Option.any_some,List.any_eq_true,HashSet.contains_iff_mem,known,mode,or_and_right,exists_or,g]
 
 /-- The file defines exactly its exports, the copies of library data and, in GNU mode, the names of versions. -/
 theorem published_exact (h : Facts x b v) :

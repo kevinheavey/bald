@@ -90,7 +90,7 @@ def judge (x : Image) (p : Selection) (freedom : Compare.Freedom) (path : String
   if path == "own" then
     return do
       let b ← x.emit
-      return (← diagnose p (ofLayout x p (← View.read b x.machine x.startup) b) b).report
+      return (← diagnose p (ofLayout x p (← View.read b x.machine x.startup) b).paired b).report
   let b ← IO.FS.readBinFile path
   let judged := fun (r : Result (Places × List Section)) => r >>= fun (w,extra) => diagnose p w b extra
   let first := judged (← locate x wide freedom path b)

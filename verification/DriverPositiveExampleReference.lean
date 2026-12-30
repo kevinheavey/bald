@@ -57,12 +57,17 @@ theorem image_program : Selection.ofPlan image.plan (System.named inputs image.p
   unfold Selection.ofPlan
   rw [image_options,image_link,image_atoms]; rfl
 theorem startup_same : places.startup = image.startup := by decide_cbv
+theorem paired_same : places.paired = places := by
+  have none_ : (places.startup.all fun (a,b) => a == b) = true ∧ places.edge["__rela_iplt_start"]? = none ∧ places.edge["__rela_iplt_end"]? = none :=
+    ⟨by decide_cbv,by decide_cbv,by decide_cbv⟩
+  unfold Places.paired
+  simp only [none_]; rfl
 theorem layout_same : ofLayout image program view own = places := by rw [← file_is,program_is]; exact places_is
 theorem opens_own : File.open own places.startup = .ok opened := by rw [startup_same,← file_is]; exact opensFile
 /-- The Lean linker checks its file against `Means`, and finds nothing. -/
 theorem emits_means : SystemLink.Meaning.emit image (System.named inputs image.plan.link) = .ok own := by
   refine emits_fine emits_ (v := view) (by rw [image_machine,← file_is]; exact views) ?_
-  rw [image_program,layout_same]
+  rw [image_program,layout_same,paired_same]
   exact no_faults (no_failures opens_own (by rw [case_is]; exact all_right)) opens_own (Case.bounded_started opens_own rfl)
 theorem kept_job : go j1.retained files = .ok j1 := by
   unfold Command.Job.retained

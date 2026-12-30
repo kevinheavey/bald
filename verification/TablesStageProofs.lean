@@ -1,5 +1,6 @@
 import TablesStageJoin
 import ClaimStages
+import SystemLinkChosenProofs
 
 /-! What `Wanted.Says` gives to the claim about a whole link: the conditions of `Meaning.Means` that are about the dynamic tables. -/
 namespace SystemLink.Meaning.Case
@@ -211,7 +212,7 @@ theorem exportsName_of {k : Key} {row : Nat} {o : Offer} {entered : Bool} (is : 
     simp only [worth,threadLocal,at_,thread,home?,whole,Bool.false_eq_true,ite_false] at worth_
     simp only [at_,worth_,value,pure,Option.getD_some,beq_self_eq_true]
   rename_i plain
-  refine step (Bool.or_eq_true_iff.mpr (.inr (Bool.and_eq_true_iff.mpr ⟨size_,?_⟩))) ?_
+  refine step (Bool.or_eq_true_iff.mpr (.inr (Bool.and_eq_true_iff.mpr ⟨Bool.or_eq_true_iff.mpr (.inl size_),Bool.or_eq_true_iff.mpr (.inl ?_)⟩))) ?_
   · cases entered with
     | true => simp [kind,own rfl]
     | false => simp [kind]; exact .inl rfl
@@ -278,9 +279,10 @@ theorem exportsName_of {k : Key} {row : Nat} {o : Offer} {entered : Bool} (is : 
           have direct : c.indirect k = false := plain'.resolve_left (by simp [no])
           simp only [worth,threadLocal,home?,at_,thread,no,whole,Bool.false_eq_true,ite_false] at worth_
           simp [whole,direct,worth_,value]
-/-- The stage gets each exported name from the selection, with a value from the layout. -/
+/-- The stage gets each name that the file exports from the selection, with a value from the layout. The file can leave out one that nobody has to find. -/
 structure Exported (c : Case) (w : Wanted) (r : Rows) : Prop where
-  each : ∀ k ∈ exported c.options c.link, ∃ (i : Nat) (o : Offer) (row : Nat) (entered : Bool), w.offers[i]? = some o ∧ r.offers[i]? = some row ∧ c.places.row[k]? = some row ∧
+  all : ∀ k ∈ exported c.options c.link, (c.places.row[k]?).isSome = true
+  each : ∀ k ∈ exportable c.options c.link, (c.places.row[k]?).isSome = true → ∃ (i : Nat) (o : Offer) (row : Nat) (entered : Bool), w.offers[i]? = some o ∧ r.offers[i]? = some row ∧ c.places.row[k]? = some row ∧
     c.offer k entered = some o ∧ (entered = true → c.indirect k = true) ∧ (c.indirect k = true → c.Code k) ∧
     -- The PLT entry runs the function, and all references to a constant lead to one copy.
     (entered = true ∨ c.merged k = true → c.exposes k o.value = true)
@@ -290,12 +292,19 @@ structure Exported (c : Case) (w : Wanted) (r : Rows) : Prop where
 /-- The condition `exports`. -/
 theorem exports_of (says : w.Says r c.tables) (asked : Exported c w r) : c.exports = true := by
   unfold exports
-  rw [Bool.or_eq_true,List.all_eq_true]
-  right
-  intro k mem
-  obtain ⟨i,o,row,entered,ho,hr,at_,is,own,code,stands⟩ := asked.each k mem
-  rw [at_]
-  exact exportsName_of is (paired (part says 0 rfl) ho hr) code own asked.threads stands
+  rw [Bool.or_eq_true,Bool.and_eq_true,List.all_eq_true,List.all_eq_true]
+  have one : ∀ k ∈ exportable c.options c.link, ∀ row, c.places.row[k]? = some row → c.exportsName k row = true := by
+    intro k mem row there
+    obtain ⟨i,o,row',entered,ho,hr,at_,is,own,code,stands⟩ := asked.each k mem (by rw [there]; rfl)
+    cases there.symm.trans at_
+    exact exportsName_of is (paired (part says 0 rfl) ho hr) code own asked.threads stands
+  refine .inr ⟨fun k mem => ?_,fun k mem => ?_⟩
+  · obtain ⟨row,at_⟩ := Option.isSome_iff_exists.mp (asked.all k mem)
+    rw [at_]
+    exact one k (exported_exportable mem) row at_
+  · cases at_ : c.places.row[k]? with
+    | none => rfl
+    | some row => exact one k mem row at_
 
 private theorem rowed {α : Type} {p : α → Nat → Bool} {xs : List α} {rows : List Nat} (h : Paired p xs rows = true) {row : Nat} (mem : row ∈ rows) :
     ∃ x : α, ∃ i : Nat, xs[i]? = some x ∧ rows[i]? = some row ∧ p x row = true := by
@@ -421,7 +430,7 @@ structure Requested (c : Case) (w : Wanted) (r : Rows) : Prop where
     e.row ∈ r.requests
   entries : ∀ e ∈ c.view.entries, ([some LoaderRequest.relative,some .indirect].contains (c.view.machine.request e.code) = true → e.row = 0) ∧
     (e.row = 0 ∨ e.row ∈ r.offers ∨ e.row ∈ r.copies ∨ e.row ∈ r.requests)
-  offers : ∀ row ∈ r.offers, ∃ k ∈ exported c.options c.link, c.places.row[k]? = some row
+  offers : ∀ row ∈ r.offers, ∃ k ∈ exportable c.options c.link, c.places.row[k]? = some row
   copies : ∀ row ∈ r.copies, ∀ s, c.view.symbol c.bytes row = some s → c.alias row s = true
   requests : ∀ o ∈ w.requests, c.Need o
   others : ∀ n ∈ w.others, ∃ f ∈ c.link.source.files, ∃ y ∈ f.symbols, letters y.name = n ∧ y.binding ≠ 0 ∧

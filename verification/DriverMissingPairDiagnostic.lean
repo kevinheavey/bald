@@ -20,9 +20,10 @@ def report : Chosen where
 theorem fits : report.Fits program := by
   apply List.all_eq_true.mp
   have exports : exported program.options program.link = [] := by cbv
+  have none_ : exportable program.options program.link = [] := by cbv
   have same : report.misexported program = [] := by
     unfold Chosen.misexported
-    rw [exports]
+    rw [exports,none_]
     kernel_rfl
   unfold Chosen.conditions
   rw [same]

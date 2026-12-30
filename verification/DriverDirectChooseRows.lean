@@ -80,7 +80,7 @@ theorem rows (domain : Domain disk (argv strip paths))
   have static : g.options.static = true := by
     change p.options.static = true
     simp [Options.static,opts,plain.exec]
-  have vis : seen.shown g = [] := by simp [Chosen.shown,exported,static]
+  have vis : seen.shown g = [] := by simp [Chosen.shown,exportable,exportedFor,static]
   have same := (compare seen).mpr (List.Perm.of_eq ids)
   have loaded := (DriverNoLibChoice.exactLoads (p := g) libs seen).mpr empty
   refine ⟨compare c,DriverNoLibChoice.exactLoads libs c,?_⟩

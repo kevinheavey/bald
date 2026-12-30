@@ -42,7 +42,7 @@ theorem meets_sound {k : Key} {p : Place} {t : Target} (ok : meets common p t = 
 structure Stands (x : Inputs) (r : Request) (c : Case) (common : Nat × Nat → Option Name) (o i : Nat) (k : Key) : Prop where
   row : ∃ f y, c.link.definition k = some (f,y) ∧ y.binding = (objects x)[o]!.symbols[i]!.bind ∧ y.kind = (objects x)[o]!.symbols[i]!.kind ∧
     let s := (objects x)[o]!.symbols[i]!
-    if s.common = true then s.absolute = false ∧ s.kind = 1 ∧ y.size ≠ 0 ∧ (commonSize (objects x) s.name).1 = y.size ∧ ∀ d ∈ supplied x s.name, (d.1.lld = true ∨ d.2.bind = 1) → d.2.kind = 1 → d.2.size ≤ y.size
+    if s.common = true then s.bind ≠ 2 ∧ s.absolute = false ∧ s.kind = 1 ∧ y.size ≠ 0 ∧ (commonSize (objects x) s.name).1 = y.size ∧ ∀ d ∈ supplied x s.name, (d.1.lld = true ∨ d.2.bind = 1) → d.2.kind = 1 → d.2.size ≤ y.size
     else y.size = s.size
   name : (objects x)[o]!.symbols[i]!.name = letters (c.label k)
   same : (objects x)[o]!.symbols[i]!.same = none
@@ -64,7 +64,7 @@ theorem stands_sound {o i : Nat} {k : Key} (ok : stands (exporting x r c) c comm
     · rename_i yes
       rw [ite_eq_left yes]
       simp only [Bool.and_eq_true,beq_iff_eq,bne_iff_ne,Option.all_eq_true] at size
-      refine ⟨by simpa using size.1.1.1.1,size.1.1.1.2,size.1.1.2,size.1.2,fun d md first one => ?_⟩
+      refine ⟨size.1.1.1.1.1,by simpa using size.1.1.1.1.2,size.1.1.1.2,size.1.1.2,size.1.2,fun d md first one => ?_⟩
       have := size.2 d md
       simp only [Bool.or_eq_true,Bool.not_eq_true',Bool.or_eq_false_iff,beq_eq_false_iff_ne,bne_iff_ne,decide_eq_true_eq] at this
       rcases this with (⟨a,b⟩ | no) | le
@@ -159,18 +159,17 @@ theorem Loaded.presents_of (h : Loaded c moves) (same : SameVersions c.bytes c.v
   · dsimp only at size ⊢
     intro yes
     rw [ite_eq_left yes] at size
-    obtain ⟨_,one,_,large,library⟩ := size
+    obtain ⟨two,_,one,some_,large,library⟩ := size
     have own := direct (by omega)
     have extent : (nameRow c.bytes row).size = y.size := by
-      rcases e.size with no | same | ⟨⟨m,at_⟩,_⟩ | ⟨_,zero,_⟩
+      rcases e.size with no | same | ⟨⟨m,at_⟩,_⟩ | ⟨zero,_⟩
       · rw [own] at no; cases no
       · rw [facts] at same; exact same
       · exact absurd at_ (solid.1 m)
       · rw [facts] at zero
-        dsimp only at zero
-        omega
+        exact absurd zero some_
     rw [extent]
-    exact ⟨one,Nat.le_of_eq large,library,extent ▸ alone yes⟩
+    exact ⟨two,one,Nat.le_of_eq large,library,extent ▸ alone yes⟩
 
 /-- What the exported rows rest on besides the inputs: the addresses of the layout, and that the storage of a COMMON variable is its own. The theorems about the addresses give all of it. -/
 structure Laidout (x : Inputs) (l : Layout) (c : Case) (common : Nat × Nat → Option Name) : Prop where
@@ -191,7 +190,7 @@ theorem Loaded.complete (h : Loaded c moves) (t : PlainTables c) (hash : c.hashe
     (same : SameVersions c.bytes c.view) (once : ((versions c.bytes).map (·.number)).Nodup) (named : ∀ v ∈ c.view.own, v.2 ≠ [])
     (laid : Laidout (r := r) x l c common) (agree : Agree.exported (Agree.exporting x r c) c common = true) :
     ∀ o i, Wins (objects x) o i → let s := (objects x)[o]!.symbols[i]!
-      (offers x r s.name).isSome = true → wantedOutside x r s.name = true →
+      (offers x r s.name).isSome = true → requiredOutside x r s.name = true →
         (∃ t ∈ tables c.bytes, ∃ j ∈ t (splitName s.name).1, Presents x r c.bytes l o i (nameRow c.bytes j)) ∨ Unloaded x o i ∨
         r.collect = true ∧ r.shared = false ∧ (ownDefinition x s.name).all (fun d => !mentioned x d.2) = true ∧ (o,s.place) ∉ l.kept := by
   intro o i wins s shown wanted
@@ -212,7 +211,7 @@ theorem Loaded.complete (h : Loaded c moves) (t : PlainTables c) (hash : c.hashe
   rcases one with ((((((no | no) | no) | no) | gone) | gone) | shows)
   · exact absurd no solid
   · rw [show (Agree.exporting x r c).offers s.name = offers x r s.name from rfl,shown] at no; cases no
-  · rw [show (Agree.exporting x r c).wanted s.name = wantedOutside x r s.name from rfl,wanted] at no; cases no
+  · rw [show (Agree.exporting x r c).required s.name = requiredOutside x r s.name from rfl,wanted] at no; cases no
   · rw [show (Agree.exporting x r c).wins o i = Agree.wins (objects x) o i from rfl,Agree.wins_iff.mpr wins] at no; cases no
   · exact .inr (.inl (Agree.unloaded_sound gone))
   · obtain ⟨⟨collects,free⟩,absent⟩ := gone
@@ -296,14 +295,14 @@ theorem Loaded.honest (h : Loaded c moves) (t : PlainTables c) (hash : c.hashed 
     rcases one with ⟨wanted,key⟩ | gone
     · refine .inl ⟨?_,wanted⟩
       obtain ⟨k,at_,stands⟩ := (Option.any_eq_true ..).mp key
-      have at_ : ((SystemLink.exported c.options c.link).find? fun k => c.places.row[k]? == some j) = some k := at_
+      have at_ : ((SystemLink.exportable c.options c.link).find? fun k => c.places.row[k]? == some j) = some k := at_
       have row : c.places.row[k]? = some j := by simpa using List.find?_some at_
       have shows : c.exportsName k j = true := by
         have listed := List.mem_of_find?_eq_some at_
         unfold Case.exports at ok
         rw [loaded] at ok
-        simp only [Bool.not_true,Bool.false_or,List.all_eq_true] at ok
-        have := ok k listed
+        simp only [Bool.not_true,Bool.false_or,Bool.and_eq_true,List.all_eq_true] at ok
+        have := ok.2 k listed
         rw [row] at this
         exact this
       have d := Agree.stands_sound stands

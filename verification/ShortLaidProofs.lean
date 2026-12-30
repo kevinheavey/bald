@@ -123,7 +123,7 @@ theorem LaidCase.laidout (a : LaidCase (objects x) c) (h : Loaded c moves) : Lai
     obtain ⟨f,y,def_,_,kind,size⟩ := d.row
     dsimp only at size
     rw [ite_eq_left yes] at size
-    obtain ⟨solid,one,some_,large,_⟩ := size
+    obtain ⟨_,solid,one,some_,large,_⟩ := size
     have target : s.target o = .common s.name := by
       have := d.same
       unfold Symbol.target
@@ -142,13 +142,12 @@ theorem LaidCase.laidout (a : LaidCase (objects x) c) (h : Loaded c moves) : Lai
       obtain ⟨e_,_⟩ := h.exported_row shows
       have extent : (nameRow c.bytes row).size = y.size := by
         have facts : (Loaded.defined c k).2 = (y.binding,y.kind,y.size) := by unfold Loaded.defined; rw [def_]
-        rcases e_.size with no | same | ⟨⟨m,at_⟩,_⟩ | ⟨_,zero,_⟩
+        rcases e_.size with no | same | ⟨⟨m,at_⟩,_⟩ | ⟨zero,_⟩
         · rw [direct] at no; cases no
         · rw [facts] at same; exact same
         · exact absurd at_ (d.solid.1 m)
         · rw [facts] at zero
-          dsimp only at zero
-          omega
+          exact absurd zero some_
       -- The row leads to the storage.
       have base : c.places.base[(g,n)]? = some (nameRow c.bytes row).value := by
         have leads := e_.leads

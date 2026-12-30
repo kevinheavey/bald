@@ -228,6 +228,9 @@ def Claim.join (multiple : Bool) : CoreLink.Join Claim := fun name old new =>
 /-- Limits of the image that linkers can export without being asked. GNU ld and Bald export most of them only if a library of the link defines the name. -/
 def limits : List String := ["_edata","__bss_start","_end","edata","end","etext","_etext","__etext","__executable_start"]
 
+/-- If a library has a variable of this name, GNU ld exports its own limit of the image or of a section with the type and size of the variable. -/
+def lends (name : String) : Bool := limits.contains name || name.startsWith "__start_" || name.startsWith "__stop_"
+
 /-- Whether a definition is not used, because its section lost to an earlier
 group of the same signature or never enters the output (SHF_EXCLUDE). A definition in a section that
 the loader ignores counts, although no code can use it. -/

@@ -325,7 +325,7 @@ These results start at the command line and hold for every image that `prepare` 
 - **Weak imports.** An import is weak in the file exactly if no object needs it (`import_binding`). If the loader finds nothing for it,
   its GOT entry is zero ([`Names.weak_zero`](../verification/SystemLinkDirectory.lean)).
 - **Exports.** The file defines its exports and copies of library data, and nothing else. A program publishes exactly
-  what an option asks for and the definitions whose names a library knows (`exported_program`).
+  what an option asks for and the definitions whose names a library knows (`exported_program`). In GNU mode it does not count if each library only has a function of the name and the program data, or the other way around.
   [`program_around`](../verification/SystemLinkAroundProofs.lean) says [which libraries count](#libraries-behind-others).
 - **Open names of libraries.** Each strong name that a library leaves undefined has a definition, if its dependencies are at hand
   ([`complete_exact`](../verification/SystemLinkBehindProofs.lean)).

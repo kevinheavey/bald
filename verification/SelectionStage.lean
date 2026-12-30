@@ -114,13 +114,16 @@ def uses : List (Nat × Reloc) :=
 routine, those of `-u`, and what other modules can find. -/
 def roots : List Key := ((p.options.entry.getD "_start" :: p.options.init :: p.options.fini :: p.options.undefined).filterMap (p.link.source.index[·]?)) ++ exported p.options p.link
 
-/-- The names whose definitions the later stages rely on. -/
-def used : List Key := (roots p ++ (c.uses p).map fun (x : Nat × Reloc) => p.link.key x.1 x.2.symbol).filter p.link.isGlobal
-
 /-- An exported name as another module sees it. -/
 def exportOf (k : Key) : Export :=
   let name := match p.link.definition k with | some (_,y) => y.name | none => p.link.name k
   ((splitVersion name).1,(ownVersion p.plan k).filter (!·.1.isEmpty))
+
+/-- What Bald exports of the names that a program may export. -/
+def offered : List Key := (exportable p.options p.link).filter fun k => c.exports.contains (exportOf p k)
+
+/-- The names whose definitions the later stages rely on. -/
+def used : List Key := (roots p ++ c.offered p ++ (c.uses p).map fun (x : Nat × Reloc) => p.link.key x.1 x.2.symbol).filter p.link.isGlobal
 
 /-- Linkers export these without being asked. Nobody relies on them. -/
 def incidental (x : Export) : Bool :=
@@ -146,13 +149,14 @@ def moved : List Key :=
   (c.used p).filter fun k => c.homes[p.link.name k]? != some (homeIn p us k)
 
 /-- Exported names with another visibility. For the rest it does not matter, since no other module sees them. -/
-def shown : List Key := (exported p.options p.link).filter fun k =>
+def shown : List Key := (exportable p.options p.link).filter fun k =>
   (c.visibility[p.link.name k]?).any (· != p.plan.visibility k % 4)
 
 /-- Names that others cannot find, or should not. -/
 def misexported : List Export :=
   let own := HashSet.ofList ((exported p.options p.link).map (exportOf p))
-  own.toList.filter (!c.exports.contains ·) ++ c.exports.toList.filter fun x => !own.contains x && !incidental p x
+  let may := HashSet.ofList ((exportable p.options p.link).map (exportOf p))
+  own.toList.filter (!c.exports.contains ·) ++ c.exports.toList.filter fun x => !may.contains x && !incidental p x
 
 /-- The sections between `__start_x` and `__stop_x`. A program that uses one of these names walks over all of them. -/
 def between (k : Key) : List Section := match p.link.place k with
@@ -171,7 +175,7 @@ def lost : List Section :=
   let us := units p
   let all := known p
   let implicit := (p.atoms.filter fun a => a.data.size != 0 && !Frames.named a.data && Live.implicit a.data).toList.map fun a => (a.file,a.data.index)
-  (implicit ++ c.clones p ++ (roots p ++ (c.uses p).map fun (x : Nat × Reloc) => p.link.key x.1 x.2.symbol).flatMap fun k => target p all k ++ between p k).filter (!c.keepsIn p us ·)
+  (implicit ++ c.clones p ++ (roots p ++ c.offered p ++ (c.uses p).map fun (x : Nat × Reloc) => p.link.key x.1 x.2.symbol).flatMap fun k => target p all k ++ between p k).filter (!c.keepsIn p us ·)
 
 def conditions : List (String × Bool) := [
   ("files",c.sameFiles p),("libraries",c.sameLibraries p),("definitions",(c.moved p).isEmpty),("visibility",(c.shown p).isEmpty),

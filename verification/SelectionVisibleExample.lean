@@ -18,7 +18,7 @@ def chosen : Chosen := {visibility := ({} : Std.HashMap String Nat).insert "f" 3
 
 def regular (o : Owner) : Bool := match o with | .regular .. => true | _ => false
 def fits (p : Selection) : Bool := p.link.source.globals.toList.all (fun g => !regular g.owner || g.visibility == noted log g.name) &&
-  (exported p.options p.link).all (fun k => regular p.link.source.globals[k]!.owner) && (exported p.options p.link).map p.link.name == ["f"]
+  (exportable p.options p.link).all (fun k => regular p.link.source.globals[k]!.owner) && (exported p.options p.link).map p.link.name == ["f"]
 
 set_option maxRecDepth 10000
 set_option maxHeartbeats 3000000

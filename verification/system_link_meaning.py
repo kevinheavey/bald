@@ -872,22 +872,86 @@ def leftovers(linkers, checker, folder):
 
 
 def limits(linkers, checker, folder):
-    """A library defines the names of the limits of the image. Linkers then export their own ones, which nobody relies on."""
+    """A library defines the names of the limits of the image and of a section. Linkers then export their own ones, which nobody relies on."""
     folder.mkdir()
-    names = ("end", "edata", "etext", "_etext", "__etext", "__executable_start")
+    names = ("end", "edata", "etext", "_etext", "__etext", "__executable_start", "__start_part", "__stop_part")
     data = "".join(f".globl {n}\n.type {n},@object\n.size {n},4\n{n}: .long 1\n" for n in names)
     note = '.section .note.GNU-stack,"",@progbits\n'
     run("as", "-o", folder/"l.o", source=f".globl f\nf: ret\n.data\n{data}{note}")
     run("ld.bfd", "-shared", "-soname", "l.so", folder/"l.o", "-o", folder/"l.so")
-    run("as", "-o", folder/"m.o", source=f".globl _start\n_start: call f@PLT\nret\n{note}")
+    run("as", "-o", folder/"m.o", source=f".globl _start\n_start: call f@PLT\nret\n.section part,\"aw\"\n.long 7\n{note}")
+    links = [[*kind, "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2", folder/"m.o", folder/"l.so"] for kind in ([], ["-pie"], ["-shared"])]
+    # A program with a loader has no list of resolvers to walk. It can use one end of it without the other.
+    for end in ("start", "end"):
+        run("as", "-o", folder/f"{end}.o", source=f".globl _start\n.type pick,@gnu_indirect_function\npick: lea f(%rip),%rax\nret\nf: ret\n"
+            f"_start: call pick\nlea __rela_iplt_{end}(%rip),%rax\ncall far@PLT\nret\n{note}")
+    run("as", "-o", folder/"far.o", source=f".globl far\nfar: ret\n{note}")
+    run("ld.bfd", "-shared", "-soname", "far.so", folder/"far.o", "-o", folder/"far.so")
+    ends = [["--dynamic-linker", "/lib64/ld-linux-x86-64.so.2", folder/f"{end}.o", folder/"far.so"] for end in ("start", "end")]
     answers = {}
-    for kind in ([], ["-pie"], ["-shared"]):
-        args = [*kind, "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2", folder/"m.o", folder/"l.so"]
+    for args in links+ends:
         for name, linker in linkers.items():
+            if args in ends and name == "lld":
+                continue  # LLD 18 crashes.
             run(*linker, *args, "-o", folder/name)
             p = subprocess.run([checker, folder/name, "--", *(["--flavor", "ld.lld"] if name.startswith("lld") else []), *args], text=True, capture_output=True)
-            answers[name, *kind] = (p.stdout+p.stderr).strip()
+            answers[name, " ".join(str(a) for a in args if a not in (folder/"l.so", folder/"far.so"))] = (p.stdout+p.stderr).strip()
     return {k: a for k, a in answers.items() if not a.startswith("means")}
+
+
+def other_kinds(linkers, checker, folder):
+    """A program and a library define the same name, one as a function and the other as data. GNU ld exports the program's definition only in some orders of the files,
+    and LLD always. All are right, but a file has to export the name as soon as one library has it as the same kind or refers to it, or the command asks for it."""
+    folder.mkdir()
+    note = '.section .note.GNU-stack,"",@progbits\n'
+    bodies = {"data": ".data\n.globl v\n.type v,@object\n.size v,4\nv: .long 1\n", "code": ".globl v\n.type v,@function\nv: ret\n.size v,1\n", "common": ".comm v,4,4\n",
+              "asks": ".data\n.quad v\n"}
+    for name, body in bodies.items():
+        run("as", "-o", folder/f"{name}.o", source=f".globl _start\n_start: call f@PLT\nret\n{body}{note}")
+        if name != "common":
+            run("as", "-o", folder/f"l-{name}.o", source=f".globl f\nf: ret\n{body}{note}")
+            # All have the same name for the loader, so a file can be checked against another library than its own.
+            (folder/name).mkdir()
+            run("ld.bfd", "-shared", "-soname", "l.so", folder/f"l-{name}.o", "-o", folder/name/"l.so")
+    (folder/"versions").write_text("V1 { global: *; };\n")
+    (folder/"list").write_text("{ v; };\n")
+    (folder/"version").mkdir()
+    run("ld.bfd", "-shared", "-soname", "l.so", "--version-script", folder/"versions", folder/"l-code.o", "-o", folder/"version"/"l.so")
+    loader, wrong, seen = ["--dynamic-linker", "/lib64/ld-linux-x86-64.so.2"], [], {}
+
+    def judge(name, args):
+        p = subprocess.run([checker, folder/name, "--", *(["--flavor", "ld.lld"] if name.startswith("lld") else []), *args], text=True, capture_output=True)
+        return (p.stdout+p.stderr).strip()
+
+    for own, library in ("data", "code"), ("code", "data"), ("common", "code"), ("data", "version"):
+        # The others have no version, and a variable of a library replaces the tentative one.
+        others = [] if library == "version" else ["asks"] if own == "common" else [own, "asks"]
+        for kind in ([], ["-pie"], ["--gc-sections"]):
+            for first in True, False:
+                files = lambda other: [folder/f"{own}.o", folder/other/"l.so"][::1 if first else -1]
+                for name, linker in linkers.items():
+                    args = [*kind, *loader, *files(library)]
+                    run(*linker, *args, f"-Map={folder/'map'}", "-o", folder/name)
+                    # With --gc-sections, a file can keep the section because it exports the name.
+                    (folder/f"{name}.parts").write_text(parts((folder/"map").read_text()))
+                    if not (answer := judge(name, args)).startswith("means"):
+                        wrong.append((name, args, answer))
+                    names = subprocess.run(["readelf", "--dyn-syms", "-W", folder/name], text=True, capture_output=True, check=True).stdout
+                    exported = re.search(r" (?!UND)\S+ v$", names, re.M) is not None
+                    seen.setdefault((own, library, first), {})[name] = exported
+                    # Here others have to find the name.
+                    for more in [*([*kind, *loader, *files(x)] for x in others), [*args, "--dynamic-list", folder/"list"]]:
+                        answer = judge(name, more)
+                        if not exported and not (answer.startswith("differs") and answer.endswith(": exports")):
+                            wrong.append((name, more, "a missing export: "+answer))
+                        if exported and not answer.startswith("means"):
+                            wrong.append((name, more, answer))
+    for name in linkers:
+        exported = {k for k, v in seen.items() if v[name]}
+        lost = set() if name.startswith("lld") else {k for k in seen if k[2] or k[0] == "common" or k[1] == "version"}
+        if exported != seen.keys()-lost:
+            wrong.append((name, "exports the name for other files", sorted(exported)))
+    return wrong
 
 
 def exported_limits(linkers, checker, folder):
@@ -1267,6 +1331,8 @@ def main():
         require(not wrong, f"limits of the image: {wrong}")
         wrong = exported_limits(linkers, checker, Path(root)/"exported")
         require(not wrong, f"exported limits: {wrong}")
+        wrong = other_kinds(linkers, checker, Path(root)/"kinds")
+        require(not wrong, f"names of the other kind: {wrong}")
         wrong = shown(linkers, checker, Path(root)/"shown")
         require(not wrong, f"rows of exported names: {wrong}")
         wrong = divided(linkers, checker, Path(root)/"divided")

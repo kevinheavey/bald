@@ -50,13 +50,17 @@ private theorem required :
     (exported Pair.program.options Pair.program.link).map (Chosen.exportOf Pair.program) =
       [("_start",none),("f",none)] := by cbv
 
+private theorem possible :
+    (exportable Pair.program.options Pair.program.link).map (Chosen.exportOf Pair.program) =
+      [("_start",none),("f",none)] := by cbv
+
 private def shared : Chosen where
   exports := .ofList [("_start",none),("f",none)]
 
 theorem complete : shared.misexported Pair.program = [] := by
   apply List.eq_nil_iff_forall_not_mem.mpr
   intro x
-  rw [discrepancy,required]
+  rw [discrepancy,required,possible]
   simp only [shared,HashSet.mem_ofList,List.contains_iff_mem]
   rintro (⟨yes,no⟩ | ⟨yes,no,_⟩) <;> exact no yes
 
@@ -64,7 +68,7 @@ theorem complete : shared.misexported Pair.program = [] := by
 theorem missing :
     ("f",none) ∈ {shared with exports := shared.exports.erase ("f",none)}.misexported
       Pair.program := by
-  rw [discrepancy,required]
+  rw [discrepancy,required,possible]
   left
   simp
 
