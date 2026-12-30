@@ -3,8 +3,8 @@ use anyhow::{Context, Result, ensure};
 use bald_wasm_binary::Ref;
 use bald_wasm_binary::binary::uint_len;
 use bald_wasm_memory_types::{FinalFunctions, MemoryState};
+use bald_wasm_memory_values::taken::Taken;
 use bald_wasm_resolution::link::function_type_index;
-use bald_wasm_values::numbers::{AddressGlobals, Entries};
 use hashbrown::{HashMap, HashSet};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -235,62 +235,27 @@ pub fn prepare<'ctx, 'a>(
     let is_stub = |value: u64| {
         (u64::from(weak_start)..u64::from(weak_end)).contains(&value) || signature_stub_ids.contains(&value)
     };
-    let mut entries = Entries::default();
+    let number = |r: Ref| values.get(&r).copied().filter(|&value| !is_stub(value));
     let other_globals = global_imports.len() + synthetic_globals.len() + live_globals.len();
-    let mut got = AddressGlobals::new(dynamic_got.clone(), other_globals as u32);
+    let mut taken = Taken::new(dynamic_got.clone(), other_globals as u32);
+    let movable = opts.pic() || opts.import_dynamic() || !libraries.is_empty();
     // Both tables depend on the same live relocations. Preserve their input
     // order in one walk, without materializing a temporary list of chunks.
-    let mut pinned_slots = HashSet::new();
-    let mut pin = |s: &bald_wasm_object::object::Symbol<'_>, value: u64| {
-        if !(s.weak() && !s.local() && s.flags & 4 == 0) {
-            pinned_slots.insert(value);
-        }
-    };
     for (i, chunk) in chunks.filter(|(_, chunk)| chunk.needs_table_or_got()) {
-        for r in objects[i].relocs(chunk) {
-            let got_function = matches!(r.kind, 7 | 13) && objects[i].symbols[r.index()].kind == 0;
-            if matches!(r.kind, 1 | 2 | 12 | 18 | 19 | 24) || got_function {
-                // A function the loader's GOT.func import serves needs no
-                // table slot, even when a call gives it an index: wasm-ld
-                // leaves it out of the table and of dylink.0's table size.
-                // PIC data takes such a function's address from that import
-                // too, in __wasm_apply_data_relocs.
-                let served = got_function
-                    || ((opts.pic() || opts.import_dynamic() || !libraries.is_empty()) && matches!(r.kind, 2 | 19));
-                let target = resolve((i, r.index()));
-                if let Some(&value) = values.get(&target)
-                    && !is_stub(value)
-                    && !(served && dynamic_got.contains_key(&target))
-                {
-                    // An import has one entry, whatever its names (see PARITY.md).
-                    pin(&objects[target.0].symbols[target.1], value);
-                    entries.add(value);
-                }
-            }
-            if matches!(r.kind, 7 | 13) {
-                let r = resolve((i, r.index()));
-                if matches!(objects[r.0].symbols[r.1].kind, 0 | 1) {
-                    let s = &objects[r.0].symbols[r.1];
-                    got.add(r, || {
-                        let value = || values.get(&r).copied().filter(|&value| !is_stub(value));
-                        s.undefined().then(|| (s.kind, s.name, value()))
-                    });
-                }
-            }
-        }
+        let relocs = objects[i].relocs(chunk).iter();
+        taken.relocations(objects, i, relocs, resolve, number, |r| dynamic_got.contains_key(&r), movable);
     }
     for &(oi, gi) in live_globals {
         for reference in &objects[oi].global_refs[gi] {
             if reference.kind == 0 {
                 let si = objects[oi].global_symbol(gi, reference)?;
                 let target = resolve((oi, si));
-                let value = values[&target];
-                pin(&objects[target.0].symbols[target.1], value);
-                entries.add(value);
+                taken.function(&objects[target.0].symbols[target.1], values[&target]);
             }
         }
     }
-    let (got, own_addresses) = got.finish();
+    let Taken { entries, globals, pinned: pinned_slots } = taken;
+    let (got, own_addresses) = globals.finish();
     let table_functions = entries.functions();
     let table_size =
         bald_wasm_output_kind::table::Extent::new(opts.module.table_base, table_functions.len() as u64, table64)

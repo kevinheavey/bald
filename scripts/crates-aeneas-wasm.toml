@@ -630,8 +630,8 @@ fun lengths value => do
 "bald_ragged_table.RaggedTable.Insts.CoreOpsIndexIndexMutUsizeSlice.index_mut" = "fun t i => match t[i.val]? with | some r => if h : r.length ≤ Usize.max then ok (Slice.from r h, fun s => t.set i.val s.val) else fail .panic | none => fail .panic"
 
 [wasm-memory-values]
-roots = ["crate::range::ranges", "crate::range::bound", "crate::number_symbols", "crate::number_items"]
-include = ["bald_wasm_object::object::_::undefined", "bald_wasm_values::_", "bald_ragged_table::_::iter"]
+roots = ["crate::range::ranges", "crate::range::bound", "crate::number_symbols", "crate::number_items", "crate::taken::_::relocations"]
+include = ["bald_wasm_object::object::_::undefined", "bald_wasm_object::object::_::index", "bald_wasm_values::_", "bald_ragged_table::_::iter"]
 uses = ["wasm-values"]
 labels = true
 arbitrary = true
@@ -674,6 +674,46 @@ fun m k v => do
       let same ← corecmpEqInst.partialEqInst.eq k l
       if same then ok (some w) else rest) (ok none)
     ok (old, (k, v) :: m)"""
+"alloc.collections.btree.map.entry.OccupiedEntry" = "List (K × V) × (K × V) × List (K × V)"
+"alloc.collections.btree.map.entry.VacantEntry" = "List (K × V) × K × List (K × V) × Option V"
+"alloc.collections.btree.map.entry.VacantEntry.insert" = "fun (l, k, r, _) v => ok (v, fun v => (l, k, r, some v))"
+"alloc.collections.btree.map.BTreeMap.entry" = """
+fun m key => do
+    let (l, hit, r) ← alloc.collections.btree.map.split (core.borrow.Borrow.Blanket K) corecmpOrdInst key m.entries
+    ok (match hit with | some e => .Occupied (l, e, r) | none => .Vacant (l, key, r, none), fun e => match e with
+      | .Occupied (l, e, r) => ⟨l ++ e :: r, true⟩
+      | .Vacant (l, k, r, some v) => ⟨l ++ (k, v) :: r, true⟩
+      | .Vacant (l, _, r, none) => ⟨l ++ r, m.allocated⟩)"""
+"hashbrown_1.set.HashSet" = "List T"
+"hashbrown_1.set.HashSet.insert" = """
+fun m x => do
+    let known ← m.foldr (fun y rest => do
+      let same ← corecmpEqInst.partialEqInst.eq x y
+      if same then ok true else rest) (ok false)
+    ok (!known, if known then m else x :: m)"""
+"hashbrown_1.map.OccupiedEntry" = "List (K × V) × (K × V) × List (K × V)"
+"hashbrown_1.map.VacantEntry" = "K × List (K × V) × Option V"
+"hashbrown_1.map.HashMap.entry" = """
+fun m k => do
+    let found ← split k [] m
+    match found with
+    | some e => ok (.Occupied e, back)
+    | none => ok (.Vacant (k, m, none), back)
+where
+  back : hashbrown_1.map.Entry K V S A → List (K × V)
+  | .Occupied (l, x, r) => l ++ x :: r
+  | .Vacant (k, m, some v) => (k, v) :: m
+  | .Vacant (_, m, none) => m
+  split (k : K) (before : List (K × V)) : List (K × V) → Result (Option (List (K × V) × (K × V) × List (K × V)))
+  | [] => ok none
+  | x :: rest => do
+    let same ← corecmpEqInst.partialEqInst.eq k x.1
+    if same then ok (some (before, x, rest)) else split k (before ++ [x]) rest"""
+"hashbrown_1.map.OccupiedEntry.get" = "fun (_, x, _) => ok x.2"
+"hashbrown_1.map.VacantEntry.insert" = "fun (k, m, _) v => ok (v, fun v => (k, m, some v))"
+"U64.Insts.CoreHashHash.hash" = "fail"
+"core.option.Option.Insts.CoreHashHash.hash" = "fail"
+"TupleTBC.Insts.CoreHashHash.hash" = "fail"
 
 # How archive resolution selects: groups, definitions, the replay's rows, numbers of names, and the members that become objects.
 [wasm-archive-rounds]

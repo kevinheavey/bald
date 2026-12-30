@@ -32,13 +32,14 @@ instance types : Foreign Unit where
   type2 := Unit
   type3 := Unit
   type4 := Unit
-  type5 _ _ _ := Unit
+  type5 := Unit
   type6 := Unit
-  type7 := Unit
 
 /-- A merged string is at 77. -/
 instance calls : Calls Unit where
-  function0 _ _ _ := ok (some 77#u64)
+  function0 _ := ok false
+  function1 _ := ok false
+  function2 _ _ _ := ok (some 77#u64)
 
 /-- Some value of a type, field by field. -/
 macro "any" : tactic => `(tactic| repeat' first | exact () | exact default | exact false | exact none | exact 0#usize | exact Slice.new _ | exact Nat.zero_le _ | constructor!)

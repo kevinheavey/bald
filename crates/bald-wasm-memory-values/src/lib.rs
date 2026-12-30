@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 mod range;
+pub mod taken;
 
 use anyhow::{Context, Result};
 use bald_ragged_table::RaggedTable;

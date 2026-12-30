@@ -28795,6 +28795,7 @@ dependencies = [
  "bald-wasm-incr-fingerprint",
  "bald-wasm-linker-code",
  "bald-wasm-memory-types",
+ "bald-wasm-memory-values",
  "bald-wasm-object",
  "bald-wasm-options",
  "bald-wasm-output-kind",

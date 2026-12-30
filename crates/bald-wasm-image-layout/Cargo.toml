@@ -13,6 +13,7 @@ bald-par.workspace = true
 bald-args-diagnostics.workspace = true
 bald-wasm-select.workspace = true
 bald-wasm-memory-types.workspace = true
+bald-wasm-memory-values.workspace = true
 bald-wasm-output-kind.workspace = true
 bald-wasm-import-names.workspace = true
 bald-wasm-incr-fingerprint.workspace = true
