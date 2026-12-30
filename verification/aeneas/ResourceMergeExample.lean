@@ -1,4 +1,5 @@
 import ResourceMerge
+import ResourceObject
 import ResourceHeld
 import ResourceCases
 
@@ -22,8 +23,8 @@ theorem stands {types : Slice tree.Typed} {gnu : Bool} {out : alloc.vec.Vec Std.
   exact number (by have := waits.room; rwa [is] at this)
 
 /-- Windows finds both. -/
-theorem both {l : Link} (bfd : l.options.bfd = true) {out : alloc.vec.Vec Std.U8} {relocations : alloc.vec.Vec Std.Usize} {manifests}
-    (run : merge.merge pieces ⟨true,false⟩ = ok ⟨some (out,relocations),alloc.vec.Vec.new _,manifests⟩) :
+theorem both {l : Link} {out : alloc.vec.Vec Std.U8} {relocations : alloc.vec.Vec Std.Usize} {manifests}
+    (run : merge.merge pieces ⟨l.options.bfd,false⟩ = ok ⟨some (out,relocations),alloc.vec.Vec.new _,manifests⟩) :
     ∃ t found, (held out.val).resourcesAt 0 out.val.length = .ok t ∧ (held out.val).stock t = .ok found ∧ found.length ≥ 2 := by
   have small : Small pieces.val := by
     intro p mem
@@ -32,7 +33,7 @@ theorem both {l : Link} (bfd : l.options.bfd = true) {out : alloc.vec.Vec Std.U8
   have placed : Placed (held out.val) 0 out.val (relocations.val.map (·.val)) := by
     obtain ⟨_,_,_,ts,_,_,_,_,write⟩ := merge_run run (by simp)
     exact stands write
-  obtain ⟨t,found,read,stock,stocks⟩ := merge_reads run (by simp) rfl small placed bfd
+  obtain ⟨t,found,read,stock,stocks⟩ := merge_reads run (by simp) rfl small placed rfl
   refine ⟨t,found,read,stock,?_⟩
   have has : ∀ p ∈ [manifest,icon], ∃ f ∈ found, f.key = (pieceOf p).key := by
     intro p mem
@@ -49,5 +50,11 @@ theorem both {l : Link} (bfd : l.options.bfd = true) {out : alloc.vec.Vec Std.U8
   | [x], mf, mg => simp only [List.mem_singleton] at mf mg; exact absurd (mf.trans mg.symm) ne
   | _ :: _ :: _, _, _ => simp
 
+/-- The object of `ResourceCases.wrapped`: two bytes with a relocation at the second. The Lean linker reads it as that. -/
+theorem read_back {out : alloc.vec.Vec Std.U8} (run : object.wrap (.from [7#u8,8#u8] (by simp; scalar_tac)) (.from [1#usize] (by simp; scalar_tac)) 34404#u16 5#u32 = ok (some out)) :
+    ∃ o, PeLink.readObject "resources" ⟨(PeBytes.raw out.val).toArray⟩ = Except.ok o ∧ o.sections.size = 1 :=
+  ⟨_,ResourceObject.wrap_reads (m := .x64) rfl run (by simp) (by simp) "resources",rfl⟩
+
 #print axioms both
+#print axioms read_back
 end ResourceMergeExample

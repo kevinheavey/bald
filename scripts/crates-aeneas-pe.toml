@@ -625,7 +625,7 @@ modules = { Straight = [], IteratorStream = [], StepCache = ["find_exact", "inse
 roots = ["crate::largest", "crate::characteristics"]
 include = ["bald_coff_types::_"]
 cases = "TlsAlignmentCases"
-modules = { Straight = [], TlsAlignment = ["largest_covers", "characteristics_cover"], PeTlsStage = ["enough"] }
+modules = { Straight = [], TlsAlignment = ["largest_covers", "characteristics_cover"], PeTlsStage = ["enough"], PeTlsExample = ["aligned"] }
 
 [pe-guard-rows]
 roots = ["crate::add", "crate::finish", "crate::store"]
@@ -633,7 +633,7 @@ include = ["bald_binary_read::endian::_"]
 parallel = true
 models = { "alloc.vec.Vec.reserve" = "fun v _ => ok v" }
 cases = "GuardRowsCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], PeBytes = [], PeStore = [], GuardRows = ["add_all", "finish_sorts", "store_rows"], GuardStage = ["registered"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], PeBytes = [], PeStore = [], GuardRows = ["add_all", "finish_sorts", "store_rows"], GuardStage = ["registered"], GuardExample = ["listed"] }
 
 [pe-image-metadata]
 roots = ["crate::exceptions::write"]
@@ -651,7 +651,7 @@ include = ["bald_binary_read::_"]
 parallel = true
 models = { "alloc.slice.Slice.sort_by" = "fun s f => bald_par.sort.stable (fun a b => do let (o, _) ← coreopsfunctionFnMutFPairShared0TSharedTOrderingInst.call_mut f (a, b); ok o) s", "alloc.slice.Slice.sort_by_key" = "fun s f => bald_par.sort.stable (fun a b => do let (x, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f a; let (y, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f b; corecmpOrdInst.cmp x y) s" }
 cases = "ResourceCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], PeBytes = [], PeStore = [], ResourceStore = [], ResourceSteps = ["directory_step", "entry_step"], ResourceDirs = ["names_run"], ResourceTypes = ["directories_run"], ResourceFill = ["data_run", "write_reads"], ResourceRead = ["tree_read"], ResourceKeys = ["by_key_says", "order_sorts"], ResourceStrings = ["merge_joins"], ResourceKept = ["repeat_ok", "first_run"], ResourceNested = ["types_run"], ResourceMerge = ["merge_reads"], ResourceObject = ["wrap_writes", "wrap_reads"], ResourceHeld = [], ResourceCases = [], ResourceMergeExample = ["both"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], PeBytes = [], PeStore = [], ResourceStore = [], ResourceSteps = ["directory_step", "entry_step"], ResourceDirs = ["names_run"], ResourceTypes = ["directories_run"], ResourceFill = ["data_run", "write_reads"], ResourceRead = ["tree_read"], ResourceKeys = ["by_key_says", "order_sorts"], ResourceStrings = ["merge_joins"], ResourceKept = ["repeat_ok", "first_run"], ResourceNested = ["types_run"], ResourceMerge = ["merge_reads"], ResourceObject = ["wrap_writes", "wrap_reads"], ResourceHeld = [], ResourceCases = [], ResourceMergeExample = ["both", "read_back"] }
 
 [pe-resources-read]
 roots = ["crate::tree::rows", "crate::tree::data"]
