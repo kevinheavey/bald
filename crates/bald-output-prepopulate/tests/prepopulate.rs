@@ -84,3 +84,26 @@ fn sparse_preparation_without_helpers_does_not_stage_an_output() {
     assert!(prepared.is_none());
     assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 0);
 }
+
+#[test]
+fn a_held_estimate_only_prepares_a_prefix_of_the_output() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("out");
+    let file = fs::File::create(&path).unwrap();
+    if !prepopulate_supported_on_file_system(&file) || bald_large_folio_output::large_folios(&file) {
+        return;
+    }
+    drop(file);
+    fs::remove_file(&path).unwrap();
+    let transaction = OutputTransaction::default();
+    let prepared =
+        LayoutPrepopulate::start(transaction.staging(), &path, (64 << 20, 0), 2, false, false).unwrap().unwrap();
+    prepared.settle_at(40 << 20);
+    let (file, map, reused) = prepared.finish(&transaction).unwrap().unwrap();
+    assert!(!reused);
+    assert_eq!(map.len(), 16 << 20);
+    assert_eq!(file.metadata().unwrap().len(), map.len() as u64);
+    drop((file, map));
+    transaction.rollback().unwrap();
+    assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 0);
+}
