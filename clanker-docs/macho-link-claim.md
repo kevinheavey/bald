@@ -381,8 +381,9 @@ The steps:
 3. [MachoLoadRun](../verification/aeneas/MachoLoadRun.lean) and [MachoLoadMixed](../verification/aeneas/MachoLoadMixed.lean) apply that to command lines.
 
 Objects can ask for more archives (`LC_LINKER_OPTION`). Then the driver calls `extract` again, with the files that it has read, the archive members that are left, and those of the new archives. The Lean linker begins from
-the start with all archives. [MachoLoadRounds](../verification/aeneas/MachoLoadRounds.lean) proves that both give the same files (`round_by_round`), if no object follows an archive. Any number of rounds follows from that, since the files after a
-round are again those of one run. The loop itself, in `bald-macho-driver-load`, is not proved.
+the start with all archives. [MachoLoadRounds](../verification/aeneas/MachoLoadRounds.lean) proves that both give the same files (`round_by_round`), if no object follows an archive. Otherwise a later round reads the files that are
+there first, and not in the order of the command. [MachoLoadLineRounds](../verification/aeneas/MachoLoadLineRounds.lean) proves that the new files are still the same, and are read in the same order after the others (`round_by_line`).
+Any number of rounds follows from that, since the files after a round are again those of one run. The loop itself, in `bald-macho-driver-load`, is not proved.
 
 They assume that archives come in the order of their places, that a name's number leads to the first member that defines it, unless an earlier library has the name, and that no member replaces a tentative name
 (`Rules.overrides`). Links where no name is left with only tentative storage never have one, so `driver_is` and `driver_line` below hold for them under these rules too (`run_idle` in [MachoLinkIdle](../verification/MachoLinkIdle.lean)).
@@ -420,7 +421,8 @@ Names are compared by their hashes first. When Bald parses an object, it keeps t
 Not proved yet:
 
 - later rounds if an object follows an archive;
-- calls that pass on a selector (`_objc_msgSend$`). They can load an archive's own `_objc_msgSend`, which the proofs leave out;
+- calls that pass on a selector (`_objc_msgSend$`). They can load an archive's own `_objc_msgSend`, which the proofs leave out. Bald loads it at the first such call, in the same order as Apple's new linker in all ten cases tried
+  on 2026-12-30. The Lean linker loads it after everything else, so the same files come in another order;
 - that `sym_name_hashed` finds the hash of a symbol by its address in the object's table.
 
 ### Which definition a name has
@@ -456,7 +458,7 @@ no alias (`Right`):
 They assume that no object defines a name that the linker's own files define, that an alias in an object (`N_INDR`) is the one that counts for its name, and that there are no weak numbers and no weak labels as above.
 On 2026-12-30 that held in all 181 links of the corpus that the Lean linker accepts. Only links with `-alias` have aliases there. Linkers differ where an object's alias competes with another definition of its name: for the Lean linker
 the alias is a strong definition, for Bald it is as weak as its target, and for LLD the other definition always wins. Two files with the same alias are an error only for the Lean linker. No compiler makes such
-objects, so the claim keeps the Lean linker's rule.
+objects, so the claim keeps the Lean linker's rule. Hand-written ones don't get a wrong program unnoticed: in the cases tried that day, Bald gave an error for an alias and a strong definition of the same name, and for one with a weak definition it did as LLD.
 
 A name that no file defines comes from the first library that doesn't have it weak, or else from the first one that has it. `library_is` in
 [MachoProvide](../verification/aeneas/MachoProvide.lean) proves that Bald and the Lean linker take the same library, if they go through the same exports in the same order. A program given by
@@ -477,7 +479,7 @@ The entries of that table come from threads that ask `choice` about each definit
 [MachoNameChoice](../verification/aeneas/MachoNameChoice.lean)).
 
 Not proved: that Bald adds the aliases of objects to the list. The claim also has no rule for two kinds of external symbols that Bald takes for no definition, as ld64 does (`ignored_label`): those in `__LLVM`, and those in
-sections of constants whose names begin with `l` or `L`. No compiler makes these.
+sections of constants whose names begin with `l` or `L`. No compiler makes these. If another object refers to one in `__cstring`, Bald and LLD both say that it is undefined.
 
 ### What stays
 

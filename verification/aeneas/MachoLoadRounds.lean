@@ -16,6 +16,28 @@ theorem same_files {e z e' z' : List Candidate} {M : Nat → Nat → Prop} (same
   | nil => rfl
   | cons one _ ih => rw [List.map_cons,List.map_cons,same one,ih]
 
+/-- Both runs of the first round load the same members. -/
+theorem same_members {e z1 z2 : List Candidate} {ms ks : List Nat} (h : List.Forall₂ (First e z1 z2) ms ks) (m : Nat) (lt : m < z1.length) : m ∈ ms ↔ m ∈ ks := by
+  induction h with
+  | nil => rfl
+  | cons one _ ih =>
+    rw [List.mem_cons,List.mem_cons,ih]
+    refine or_congr_left ?_
+    rcases one with ⟨rfl,_⟩ | ⟨q,_,rfl,rfl⟩
+    · rfl
+    · rw [List.length_append]; omega
+
+theorem same_rest {z : List Candidate} {ms ks : List Nat} (h : ∀ m < z.length, m ∈ ms ↔ m ∈ ks) : rest z (fun m => decide (m ∈ ks)) = rest z (fun m => decide (m ∈ ms)) := by
+  unfold rest kept
+  congr 1
+  refine List.filter_congr fun x hx => ?_
+  exact congrArg (!·) (decide_eq_decide.mpr (h _ (List.getElem?_eq_some_iff.mp (List.mk_mem_zipIdx_iff_getElem?.mp hx)).1).symm)
+
+/-- What is left keeps its order. -/
+theorem rest_part (z : List Candidate) (gone : Nat → Bool) : (rest z gone).Sublist z := by
+  have : ((kept z gone).map (·.1)).Sublist (z.zipIdx.map (·.1)) := List.filter_sublist.map _
+  rwa [List.zipIdx_map_fst] at this
+
 /-- **Loading in rounds is loading at once.** `r1` is the first round with the archive members `z1`. `start2` knows more libraries than `start1`, but none of them comes before a member of `z1`. `ra` is one run with
 all archives. A run that begins with the files of `r1` (`e'`), the members of `z1` that are left, and `z2` adds the same files (`new`) in the same order. -/
 theorem round_by_round {start1 start2 r1 ra : Resolved} {e z1 z2 : List Candidate} {pools1 pools2 : List (List Candidate)} {roots : List String} {rules : Rules} (few : rules.overrides = false)
@@ -36,43 +58,22 @@ theorem round_by_round {start1 start2 r1 ra : Resolved} {e z1 z2 : List Candidat
   rw [two,List.range_eq_range',← List.range'_append_1,Nat.zero_add,List.map_append,← List.append_assoc,← List.append_assoc,MachoLoading.go_append rfl] at run2
   obtain ⟨⟨s,left⟩,run2,more⟩ := bind_ok.mp run2
   rw [List.append_assoc,← List.range_eq_range'] at run2
-  obtain ⟨t1',_,run1',placed⟩ := first_round agree roots run2
+  obtain ⟨t1',_,run1',placed,_⟩ := first_round agree (plain_same roots) run2
   rw [run1] at run1'
   cases run1'
-  have first := MachoLoadTraced.round_leaves (files := others e (z1 ++ z2)) (fun m hm => (List.mem_range'_1.mp hm).1) run2
+  have first := MachoLoadTraced.round_leaves (files := others e (z1 ++ z2)) (wants := roots.filterMap (setting start2 e (z1 ++ z2)).number) (names_ := List.range (names z1).length)
+    (fun m hm => (List.mem_range'_1.mp hm).1) (fun i => by simp [World.work,others]) (fun m => by simp [World.work,others]) (fun m => by simp [World.work,others]) (fun i => by simp [World.work]) run2
+  have whole := kept_append (z2 := z2) (gone := Gone s) fun m lt h => loaded_low first (fun i => List.mem_range.mp) m lt (by simpa using h)
   refine ⟨t1.placed,files1,fun {e' pools3 rb} begins split3 ok3 => ?_⟩
   have firsts_ : s.placed.map (file e (z1 ++ z2)) = t1.placed.map (file e z1) := same_files first_file placed
-  have members (m : Nat) (lt : m < z1.length) : m ∈ s.placed ↔ m ∈ t1.placed := by
-    clear firsts_ first more run2 files1
-    generalize s.placed = ms at placed
-    generalize t1.placed = ks at placed
-    induction placed with
-    | nil => rfl
-    | cons one _ ih =>
-      rw [List.mem_cons,List.mem_cons,ih]
-      refine or_congr_left ?_
-      rcases one with ⟨rfl,_⟩ | ⟨q,_,rfl,rfl⟩
-      · rfl
-      · rw [List.length_append]; omega
-  have left_same : rest z1 (fun m => decide (m ∈ t1.placed)) = rest z1 (fun m => decide (m ∈ s.placed)) := by
-    unfold rest kept
-    congr 1
-    refine List.filter_congr fun x hx => ?_
-    have lt := (List.getElem?_eq_some_iff.mp (List.mk_mem_zipIdx_iff_getElem?.mp hx)).1
-    exact congrArg (!·) (decide_eq_decide.mpr (members _ lt).symm)
-  rw [left_same] at split3
+  rw [same_rest (same_members placed),← whole] at split3
   have stand : Stand e (z1 ++ z2) s.placed e' := fun x => by
     rw [begins.2 x]
     have side : (∃ m ∈ s.placed, (file e (z1 ++ z2) m).summary = x) ↔ ∃ c ∈ s.placed.map (file e (z1 ++ z2)), c.summary = x := by simp
     rw [side,firsts_]; simp
-  let z := rest z1 (fun m => decide (m ∈ s.placed)) ++ z2
-  -- What is left keeps its order.
-  have part : (kept z1 fun m => decide (m ∈ s.placed)).Sublist z1.zipIdx := List.filter_sublist
-  have hz3 : ∀ c ∈ z, c.always = false := fun c hc => (List.mem_append.mp hc).elim (fun h => by
-    obtain ⟨x,hx,rfl⟩ := List.mem_map.mp h
-    exact h1 _ (List.mem_of_getElem? (List.mk_mem_zipIdx_iff_getElem?.mp (part.subset hx)))) (h2 c)
-  have sorted3 : (offers z).Pairwise fun a b => a.2.2 ≤ b.2.2 :=
-    sorted_part (.append (by have := part.map (·.1); rwa [List.zipIdx_map_fst] at this) (.refl _)) sorted
+  have part := rest_part (z1 ++ z2) (Gone s)
+  have hz3 : ∀ c ∈ rest (z1 ++ z2) (Gone s), c.always = false := fun c hc => hz c (part.subset hc)
+  have sorted3 := sorted_part part sorted
   obtain ⟨t3,_,run3,files3⟩ := run_is few line split3 begins.1 hz3 sorted3 new2 none2 ok3
   obtain ⟨new,new',a,b,all⟩ := later_round first stand more run3
   refine ⟨new.map fun m => (file e (z1 ++ z2) m).file.toOption,?_,?_⟩
@@ -82,13 +83,11 @@ theorem round_by_round {start1 start2 r1 ra : Resolved} {e z1 z2 : List Candidat
     rw [List.map_map,List.map_map] at this; exact this
   · rw [files3,b,List.map_append]
     congr 1
-    · have := congrArg (List.map fun c : Candidate => c.file.toOption) (others_are (e := e') (z := z))
+    · have := congrArg (List.map fun c : Candidate => c.file.toOption) (others_are (e := e') (z := rest (z1 ++ z2) (Gone s)))
       rw [List.map_map] at this; exact this
     · have same := same_files (e := e) (e' := e') (fun h => (later_file h).1) all
-      rw [kept_append (fun m lt h => ?_)] at same
-      · have := congrArg (List.map fun c : Candidate => c.file.toOption) same
-        rw [List.map_map,List.map_map] at this; exact this.symm
-      · exact loaded_low first m lt (by simpa using h)
+      have := congrArg (List.map fun c : Candidate => c.file.toOption) same
+      rw [List.map_map,List.map_map] at this; exact this.symm
 
 #print axioms round_by_round
 end MachoLoadRounds

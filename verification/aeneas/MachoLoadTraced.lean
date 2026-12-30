@@ -123,32 +123,22 @@ structure Left (w : World) (count : Nat) (files wants names_ : List Nat) (s : St
   few : ∀ m, m < count → m ∈ s.placed → ∃ i ∈ names_, w.definer i = some m
   calm : Calm w s left
 
-theorem round_leaves {members : Nat} {files wants names_ : List Nat} (apart : ∀ m ∈ files, members ≤ m)
-    (ok : w.walk.go {} (w.pool members) (wants.map .refer ++ (files.flatMap w.work ++ names_.map .register)) [] = .ok (s,left)) : Left w members files wants names_ s left := by
+theorem round_leaves {count : Nat} {files wants names_ : List Nat} {work : List Task} (apart : ∀ m ∈ files, count ≤ m)
+    (refers : ∀ i, .refer i ∈ work ↔ i ∈ wants ∨ ∃ m ∈ files, i ∈ w.refers m) (starts : ∀ m, .start m ∈ work ↔ m ∈ files) (ends : ∀ m, .finish m ∈ work ↔ m ∈ files)
+    (registers : ∀ i, .register i ∈ work ↔ i ∈ names_) (ok : w.walk.go {} (w.pool count) work [] = .ok (s,left)) : Left w count files wants names_ s left := by
   have calm := calm_go _ _ _ (fun i r => by cases r) ok
   obtain ⟨loaded,⟨es,asked,steps,perm,which⟩,once,rest⟩ := Walk.run_exact (x := w.walk) ok
-  have pool_work (m : Nat) : (w.pool members).work? m = if m < members then some (w.work m) else none := by
-    unfold World.pool Pool.work?; by_cases lt : m < members <;> simp [lt]
-  have inside : ∀ m ∈ loaded, m < members := fun m hm => by
+  have pool_work (m : Nat) : (w.pool count).work? m = if m < count then some (w.work m) else none := by
+    unfold World.pool Pool.work?; by_cases lt : m < count <;> simp [lt]
+  have inside : ∀ m ∈ loaded, m < count := fun m hm => by
     have := ((which m).mp hm).2; rw [pool_work] at this; by_contra no; rw [ite_eq_right no] at this; cases this
-  have did (e : Task) : e ∈ es ↔ e ∈ wants.map .refer ∨ (∃ m, (m ∈ files ∨ m ∈ loaded) ∧ e ∈ w.work m) ∨ e ∈ names_.map .register := by
-    have more : (∃ m ∈ loaded, e ∈ ((w.pool members).work? m).getD []) ↔ ∃ m ∈ loaded, e ∈ w.work m :=
+  have did (e : Task) : e ∈ es ↔ e ∈ work ∨ ∃ m ∈ loaded, e ∈ w.work m := by
+    have more : (∃ m ∈ loaded, e ∈ ((w.pool count).work? m).getD []) ↔ ∃ m ∈ loaded, e ∈ w.work m :=
       exists_congr fun m => and_congr_right fun hm => by rw [pool_work,ite_eq_left (inside m hm)]; rfl
-    rw [perm.mem_iff,List.mem_append,List.mem_append,List.mem_append,List.mem_flatMap,List.mem_flatMap,more]
-    constructor
-    · rintro ((h | ⟨m,a,b⟩ | h) | ⟨m,a,b⟩)
-      · exact .inl h
-      · exact .inr (.inl ⟨m,.inl a,b⟩)
-      · exact .inr (.inr h)
-      · exact .inr (.inl ⟨m,.inr a,b⟩)
-    · rintro (h | ⟨m,a | a,b⟩ | h)
-      · exact .inl (.inl h)
-      · exact .inl (.inr (.inl ⟨m,a,b⟩))
-      · exact .inr ⟨m,a,b⟩
-      · exact .inl (.inr (.inr h))
+    rw [perm.mem_iff,List.mem_append,List.mem_flatMap,more]
   obtain ⟨d,wa,r,p⟩ := steps_are steps
   have placed (m : Nat) : m ∈ s.placed ↔ m ∈ files ∨ m ∈ loaded := by
-    rw [p m,did]
+    rw [p m,did,ends]
     simp [World.work]
   refine ⟨fun m => ?_,fun m hm => (placed m).mpr (.inl hm),fun i => ?_,fun i => ?_,fun i => ?_,fun m lt => ?_,fun m lt hm => ?_,calm⟩
   · rw [placed m]
@@ -160,12 +150,21 @@ theorem round_leaves {members : Nat} {files wants names_ : List Nat} (apart : �
       · exact .inl h
       · exact h
   · rw [d i]
-    simp only [did,placed]
+    simp only [did,starts,placed]
     simp [World.work]
-  · rw [wa i,did]
+  · rw [wa i,did,refers]
     simp only [placed]
-    simp [World.work]
-  · rw [r i,did]
+    simp only [World.work,List.mem_cons,List.mem_append,List.mem_map,Task.refer.injEq,exists_eq_right,List.not_mem_nil,or_false,reduceCtorEq,false_or,Bool.false_eq_true]
+    constructor
+    · rintro ((h | ⟨m,h,k⟩) | ⟨m,h,k⟩)
+      · exact .inl h
+      · exact .inr ⟨m,.inl h,k⟩
+      · exact .inr ⟨m,.inr h,k⟩
+    · rintro (h | ⟨m,h | h,k⟩)
+      · exact .inl (.inl h)
+      · exact .inl (.inr ⟨m,h,k⟩)
+      · exact .inr ⟨m,h,k⟩
+  · rw [r i,did,registers]
     simp [World.work]
   · rw [rest m,pool_work,ite_eq_left lt]
     have : m ∈ loaded ↔ m ∈ s.placed := by
@@ -173,7 +172,7 @@ theorem round_leaves {members : Nat} {files wants names_ : List Nat} (apart : �
     simp only [this]
   · have hm : m ∈ loaded := ((placed m).mp hm).resolve_left fun h => absurd (apart m h) (by omega)
     obtain ⟨i,ri,di⟩ := steps_ask steps m ((which m).mp hm).1
-    rw [r i,did] at ri
+    rw [r i,did,registers] at ri
     refine ⟨i,?_,di⟩
     simpa [World.work] using ri
 
