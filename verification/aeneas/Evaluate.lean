@@ -73,6 +73,12 @@ theorem sub_ (x y : Usize) (a b n : Nat) (one : x.val = a) (two : y.val = b) (is
   change (2^UScalarTy.Usize.numBits-b+a)%2^UScalarTy.Usize.numBits = n
   rw [show 2^UScalarTy.Usize.numBits-b+a = n+2^UScalarTy.Usize.numBits by omega,Nat.add_mod_right,Nat.mod_eq_of_lt small]
 
+/-! Results that depend on the size of a `usize`. -/
+def unknownSub (x y : Usize) : Usize := UScalar.wrapping_sub x y
+def unknownShift (x : Usize) (y : U32) : Usize := UScalar.wrapping_shr x y
+theorem unknown_sub_ (x y : Usize) : UScalar.wrapping_sub x y = unknownSub x y := rfl
+theorem unknown_shift_ (x : Usize) (y : U32) : UScalar.wrapping_shr x y = unknownShift x y := rfl
+
 /-- A shift to the right, which counts modulo the size of a `usize`. -/
 theorem shift_ (x : Usize) (y : U32) (a b n : Nat) (one : x.val = a) (two : y.val = b) (few : b < 32) (is : a/2^b = n) (small : n < 2^UScalarTy.Usize.numBits) :
     UScalar.wrapping_shr x y = UScalar.ofNatCore n small := by
@@ -83,7 +89,7 @@ theorem shift_ (x : Usize) (y : U32) (a b n : Nat) (one : x.val = a) (two : y.va
   rw [one,Nat.shiftRight_eq_div_pow,is]
 
 /-- A difference that is checked. -/
-theorem less_ (x y : Usize) (a b n : Nat) (one : x.val = a) (two : y.val = b) (is : a = b+n) (small : n < 2^UScalarTy.Usize.numBits) :
+theorem less_ (x y : Usize) (a b n : Nat) (one : x.val = a) (two : y.val = b) (is : a-b = n) (small : n < 2^UScalarTy.Usize.numBits) :
     (⟨BitVec.ofNat _ (x.val-y.val)⟩ : Usize) = ⟨⟨n,small⟩⟩ := by
   have e : x.val-y.val = n := by omega
   rw [e]
@@ -398,7 +404,7 @@ partial def uncast (e : Expr) : MetaM (Expr × Option Expr) := do
           let (b,two) ← number (mkConst ``UScalarTy.U32) y
           let some a' := a.nat? | unreachable!
           let some b' := b.nat? | unreachable!
-          unless b' < 32 do throwError "a shift by {b'} depends on the size of a usize:{indentExpr c}"
+          if b' ≥ 32 then pure (mkApp2 (mkConst ``unknown_shift_) x y) else
           let n := mkNatLit (a'/2^b')
           let few ← mkDecideProof (← mkAppM ``LT.lt #[b,mkNatLit 32])
           let is ← mkDecideProof (← mkEq (← mkAppM ``HDiv.hDiv #[a,← mkAppM ``HPow.hPow #[mkNatLit 2,b]]) n)
@@ -410,8 +416,10 @@ partial def uncast (e : Expr) : MetaM (Expr × Option Expr) := do
           let (b,two) ← number size y
           let some a' := a.nat? | unreachable!
           let some b' := b.nat? | unreachable!
+          -- A branch that isn't taken can have this.
+          if rule == ``sub_ && a' < b' then pure (mkApp2 (mkConst ``unknown_sub_) x y) else
           let n := if rule == ``add_ then a'+b' else if rule == ``mul_ then a'*b' else a'-b'
-          let is ← if rule == ``sub_ || rule == ``less_ then mkEq a (← mkAppM ``HAdd.hAdd #[b,mkNatLit n]) else mkEq (← mkAppM (if rule == ``add_ then ``HAdd.hAdd else ``HMul.hMul) #[a,b]) (mkNatLit n)
+          let is ← if rule == ``sub_ then mkEq a (← mkAppM ``HAdd.hAdd #[b,mkNatLit n]) else if rule == ``less_ then mkEq (← mkAppM ``HSub.hSub #[a,b]) (mkNatLit n) else mkEq (← mkAppM (if rule == ``add_ then ``HAdd.hAdd else ``HMul.hMul) #[a,b]) (mkNatLit n)
           pure (mkAppN (mkConst rule) #[x,y,a,b,mkNatLit n,one,two,← aside (← mkDecideProof is),← aside (← bound size (mkNatLit n))])
       let some (_,_,v) := (← instantiateMVars (← inferType q)).eq? | unreachable!
       pure (v,q)
