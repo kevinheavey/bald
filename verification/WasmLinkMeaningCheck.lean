@@ -911,7 +911,7 @@ def check (l : Link) (out : Module) (im : Image) : Result Unit := do
   checkAll (l.checkExport out s im (l.wrapsCommands im.live im.has)) out.exports.toList
   let names := Std.HashSet.ofList (out.exports.toList.map (·.name))
   checkAll (fun name => require (names.contains name) s!"{name} is not exported") l.required
-  checkAll (fun o => require (o.symbols.all (·.kind != .table) → im.table = 0)
+  checkAll (fun o => require ((importsOf o.module isTable).size ≠ 0 → o.symbols.all (·.kind != .table) → im.table = 0)
     s!"{o.path} needs function addresses in table 0") l.files.toList
   checkBased out
   l.checkLoads out s.toStartup im
