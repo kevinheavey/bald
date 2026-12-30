@@ -12,6 +12,7 @@ from link_reference_tools import assemble, compare_file, require, run
 NAMES = [
     "anchor", "answer", "a1swer", "abacus", "answerX", "other", "aQswer", "a_swer",
     "a-swer", "api_01", "api_aa", "a*", "a?", "a[bc]", "a]swer", "a!swer",
+    "[a-", "[[-", "[^[-", "x[[-", "[[.a", r"\\", r"a\\",
     "asr", "aaasr", "asrr", "as", "asm", "asrsr", "first", "a", "aba", "abab", "ababa",
 ]
 PATTERNS = [
@@ -30,8 +31,12 @@ def scripts(flavor):
     yield 'V { global: extern "C" { anchor; a[0-9Q]*; }; local: *; };'
     yield 'V { global: anchor; a*[!0-9]r; local: api_[a-z]*; }; W { global: *; };'
     if flavor == "ld.bfd":
-        for pat in ["a[z-a]swer", "a[b-an]swer", "a[", "a[[.n.]]swer", r"a\nswer"]:
+        for pat in ["a[z-a]swer", "a[b-an]swer", "a[", "a[[.n.]]swer", r"a\nswer", "[a-", "[[-", "[^[-", "*[[-", "*[a-",
+                    "[[.a", "a[n[.sw.]]swer", "a[s[.sw.]n]swer", "a[!s[.sw.]]swer", "a[a-[.sw.]n]swer"]:
             yield "V { global: anchor; "+pat+"; local: *; };"
+        # A pattern whose wildcards are all escaped is a name, and comes before every wildcard.
+        yield r"V { global: anchor; a*r; local: *; }; W { global: a\nswer; };"
+        yield r"V { global: anchor; a\nswer; local: *; }; W { global: a*r; };"
 
 
 def compare(ref, bald, flavor):

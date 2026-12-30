@@ -26800,6 +26800,7 @@ dependencies = [
  "bald-script-sort-kind",
  "bald-script-text",
  "bald-script-types",
+ "bald-symbol-class",
  "bald-symbol-pattern",
  "memchr",
  "rustc-hash",
@@ -27118,6 +27119,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-symbol-class"
+version = "1.0.0"
+
+[[package]]
 name = "bald-symbol-insertion"
 version = "23.0.0"
 dependencies = [
@@ -27196,6 +27201,7 @@ version = "2.3.0"
 dependencies = [
  "aho-corasick",
  "bald-llvm-glob",
+ "bald-symbol-class",
  "bstr",
  "memchr",
  "memmap2",
@@ -28164,6 +28170,7 @@ version = "5.2.0"
 dependencies = [
  "bald-execution",
  "bald-rayon",
+ "bald-symbol-class",
  "bald-symbol-pattern",
  "bstr",
  "memchr",

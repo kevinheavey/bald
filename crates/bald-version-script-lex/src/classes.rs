@@ -1,5 +1,5 @@
 //! Bracket expressions in the words of GNU version scripts.
-use bald_symbol_pattern::class_byte;
+use bald_symbol_class::{ClassMember, class_member, collating_symbol};
 
 /// The steps that failed scans of one script took, a bit for each byte. What
 /// follows a step depends only on where it starts, so a scan that comes to one
@@ -40,12 +40,14 @@ impl Classes {
                 at += 4;
                 continue;
             }
-            let (member, width) = class_byte(&b[at..])?;
-            nul |= member == 0;
-            at += width;
-            if b.get(at) == Some(&b'-') && *b.get(at + 1)? != b']' {
-                at += 1 + class_byte(&b[at + 1..])?.1;
-            }
+            at += match class_member(&b[at..]) {
+                ClassMember::Range(first, _, width) => {
+                    nul |= first == 0;
+                    width
+                }
+                ClassMember::Broken(from) if nul => from + collating_symbol(&b[at + from..])?,
+                ClassMember::Open(_) | ClassMember::Broken(_) => return None,
+            };
             if (step..at).any(|at| refused(b, at)) {
                 return None;
             }
@@ -79,7 +81,7 @@ mod tests {
     use super::Classes;
 
     fn simple(b: &[u8], start: usize) -> Option<usize> {
-        let len = bald_symbol_pattern::character_class_len(&b[start..])?;
+        let len = bald_symbol_class::character_class_len(&b[start..])?;
         let class = &b[start..start + len];
         let paired = class.split(|&byte| byte != b':').all(|colons| colons.len() % 2 == 0);
         (class.is_ascii() && paired).then_some(len)
