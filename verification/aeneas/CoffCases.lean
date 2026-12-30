@@ -103,6 +103,25 @@ def InlineEnd := sections
 def VirtualData := sections
 def RelocationType := relocation
 
+/-! ### Options -/
+
+def firstText : List Std.U8 := letters " /export:f " 11
+def secondText : List Std.U8 := letters " /include:\"g\" -x " 17
+
+/-- Two `.drectve` sections with these texts, and a symbol that declares a third. -/
+def optionBytes : List Std.U8 :=
+  let part (size at_ : Nat) := letters ".drectve" 8 ++ little 8 0 ++ little 4 size ++ little 4 at_ ++ little 12 0 ++ little 4 0x100a00
+  little 2 0x8664 ++ little 2 2 ++ little 4 0 ++ little 4 128 ++ little 4 1 ++ little 4 0 ++ part 11 100 ++ part 17 111 ++
+  firstText ++ secondText ++ symbol (letters ".drectve" 8) 0 0 0 104 0 ++ little 4 4
+
+/-- How many options there are, and where those begin that count. -/
+def options : Option (Nat × Nat) := value do
+  let o ← parsed (if h : optionBytes.length ≤ Std.Usize.max then .from optionBytes h else .from [] (by simp))
+  ok (o.notes.directives.val.length,o.notes.directive_start.val)
+
+def OptionsDeclared := options
+def OptionsLast := options
+
 /-- The digit `b` of base 64. -/
 def Base64Digit : Option (Option Nat) := value do
   let o ← bald_coff_types.sections.base64_digit 98#u8

@@ -444,7 +444,9 @@ in the Lean linker, and `lookup_exact` that a search gives the place and kind of
 the first equals sign counts, and neither side may be empty. `alignment_exact` says that Bald takes each `/aligncomm` that the Lean linker takes, for the same name and alignment, if the name does not start with a quotation mark. The Lean linker takes no
 logarithm above 30, for which LLD shifts out of its number. The Lean linker refuses `/section`. The libraries that objects ask for are not proved yet.
 
-If an object has several such sections, LLD obeys only the last and GNU ld only the first (`ObjectFile.words`). That Bald does so is tested, not proved.
+If an object has several such sections, LLD obeys only the last and GNU ld only the first (`ObjectFile.words`). `options_exact` in [CoffOptions](../verification/aeneas/CoffOptions.lean) says that Bald
+keeps the options of all of them in order and uses those of the last: it makes one list for each text that the Lean linker has. A section that only a symbol declares does not count. Bald took it for the last one, so that the
+options of the object were lost. What Bald does under GNU ld's name is tested, not proved.
 
 ### Definition files
 

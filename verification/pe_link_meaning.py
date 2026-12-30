@@ -552,8 +552,8 @@ def directives(root):
     work = root / "directives"
     work.mkdir()
 
-    def coff(*parts):
-        """The functions `start`, `f` and `g`, and a section with each of these texts."""
+    def coff(*parts, declare=False):
+        """The functions `start`, `f` and `g`, and a section with each of these texts. With `declare`, a symbol declares another."""
         sections = [(b".text", 0x60500020, b"\xc3" * 3), *((b".drectve", 0x100A00, p.encode()) for p in parts)]
         at = 20 + 40 * len(sections)
         headers, body = b"", b""
@@ -561,7 +561,9 @@ def directives(root):
             headers += struct.pack("<8s6IHHI", name, 0, 0, len(data), at + len(body), 0, 0, 0, 0, flags)
             body += data
         symbols = b"".join(struct.pack("<8sIhHBB", name, i, 1, 0x20, 2, 0) for i, name in enumerate((b"start", b"f", b"g")))
-        return struct.pack("<HHIIIHH", 0x8664, len(sections), 0, at + len(body), 3, 0, 0) + headers + body + symbols + struct.pack("<I", 4)
+        if declare:
+            symbols += struct.pack("<8sIhHBB", b".drectve", 0x100A00, 0, 0, 104, 0)
+        return struct.pack("<HHIIIHH", 0x8664, len(sections), 0, at + len(body), 3 + declare, 0, 0) + headers + body + symbols + struct.pack("<I", 4)
 
     gnu = ["-m", "i386pep", "--shared", "-e", "start", "-o", "app.dll", "main.o"]
     lld = ["/dll", "/noentry", "/out:app.dll", "main.o"]
@@ -580,6 +582,13 @@ def directives(root):
             (work / "main.o").write_bytes(coff(*parts))
             expect(work, f"two texts by {path} as {parts}", passes, "app.dll", args, called)
             count += not passes
+    # A section that only a symbol declares has no text, and hides none.
+    for called, path, args in calls:
+        if called != "ld":
+            export = f" {'/' if called == 'lld-link' else '-'}export:f "
+            (work / "main.o").write_bytes(coff(export, declare=True))
+            run(path, *args, where=work, env={**os.environ, "BALD_CACHE": "0"})
+            expect(work, f"a declared section by {path}", True, "app.dll", args, called)
     # A word that is no option, a number after NONAME, and one that is not octal. LLD refuses them.
     for text, reason in ("xexport:f", "unsupported directive"), ("/export:f,noname,@1", "after NONAME"), ("/export:f,@08", "invalid number"):
         (work / "main.o").write_bytes(coff(f" {text} "))
