@@ -8,6 +8,7 @@ import csv
 import gzip
 import hashlib
 import io
+from itertools import chain
 import json
 import os
 from functools import lru_cache
@@ -18,11 +19,12 @@ import sys
 import tarfile
 import time
 import urllib.request
+import zlib
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
 import licences
-from corpus_store import Corpus, Packs, filled, fresh, objects_in, sha256, table
+from corpus_store import Corpus, Packs, Texts, filled, fresh, objects_in, sha256, table
 
 ROOT = Path(os.environ.get("VCPKG_CORPUS", Path.home()/"vcpkg-corpus")).resolve()
 REPOSITORY = "kevinheavey/bald"
@@ -78,13 +80,28 @@ def collect(runs, triplets=()):
         list(pool.map(take, wanted))
 
 
+class Facts:
+    """What a linker's output has, compressed: nearly all of a record's text, of which publishing needs only the size."""
+
+    def __init__(self, facts):
+        self.bytes, self.text = facts.get("bytes"), zlib.compress(json.dumps(facts).encode(), 1)
+
+    def read(self):
+        return json.loads(zlib.decompress(self.text))
+
+
+def packed(link):
+    """A link's record with its facts compressed. `text_of` writes them out again."""
+    return {key: Facts(value) if key in ("link", "lld") and isinstance(value, dict) else value for key, value in link.items()}
+
+
 def captured():
     """For each triplet and port the links of the newest capture that has most of them whole, and how many were compiler tests."""
     found, tests = defaultdict(lambda: defaultdict(list)), Counter()
     for path in sorted((ROOT/"captures").glob("*/vcpkg-corpus-links-*/*/*.json")):
         # Ports that a job builds because another needs them are recorded under the other's name.
         place = path.parent.parent
-        link = json.loads(path.read_text(encoding="utf-8"))
+        link = packed(json.loads(path.read_text(encoding="utf-8")))
         port, triplet = re.search(r"\\buildtrees\\([^\\]+)\\", link["output"])[1], "-".join(place.name.split("-")[3:5])
         if re.search(r"\\CompilerId\w*\\", link["output"]):
             tests[triplet, port] += 1
@@ -307,10 +324,10 @@ def chosen(tree, triplets=(), texts=False):
             else:
                 wanted |= {path.name: path for path in paths.values()}
                 statics |= others
-                whole.append(dict(id=number, **{key: link[key] for key in ("cwd", "output", "arguments", "LIB", "LINK", "_LINK_")}, files=files,
+                whole.append(packed(dict(id=number, **{key: link[key] for key in ("cwd", "output", "arguments", "LIB", "LINK", "_LINK_")}, files=files,
                                   system=sorted({system[plain(name)]["path"] for name in link["system"]}),
                                   **({"ltcg": True} if link.get("ltcg") else {}),
-                                  **{who: again.get(number, {}).get(who) or link[who] for who in ("link", "lld")}))
+                                  **{who: again.get(number, {}).get(who) or link[who] for who in ("link", "lld")})))
                 continue
             left_out.append((triplet, port, re.split(r"[\\/]", link["output"])[-1], reason))
         if whole:
@@ -322,7 +339,7 @@ def chosen(tree, triplets=(), texts=False):
 
 def text_of(unit):
     # What is the same for all links of a unit compresses well in one text.
-    return json.dumps(unit, separators=(",", ":"), sort_keys=True).encode()
+    return json.dumps(unit, separators=(",", ":"), sort_keys=True, default=Facts.read).encode()
 
 
 def microsoft_table(kept):
@@ -359,9 +376,11 @@ def publish(place):
         if not now or now["version"] == row["version"] and len(now["links"]) <= row["links"] and now.get("static") == row.get("static"):
             same[row["triplet"], row["port"]] = row["record"]
     if same:
-        source, records = CORPUS.source(place if (place/"SHA256SUMS").exists() else None), {}
+        source, records = CORPUS.source(place if (place/"SHA256SUMS").exists() else None), Texts()
         CORPUS.fetch(source, [old[record] for record in same.values()], records)
-        kept |= {unit: json.loads(records[record]) for unit, record in same.items()}
+        for key, record in same.items():
+            unit = json.loads(records[record])
+            kept[key] = {**unit, "links": [packed(link) for link in unit["links"]]}
     # What was left out stays listed, too.
     head, *rows = left_out
     earlier = [tuple(row.values()) for row in csv.DictReader(io.StringIO(before[1]))]
@@ -383,7 +402,7 @@ def publish(place):
         rows.append(dict({key: value for key, value in unit.items() if key != "links"}, links=len(unit["links"]), files=len(needs), record=record))
         for link in unit["links"]:
             links.append(dict(triplet=unit["triplet"], port=unit["port"], id=link["id"], cwd=link["cwd"], output=link["output"], arguments=link["arguments"],
-                              inputs=len(link["files"]), size=link["link"]["bytes"], lld_size=(link["lld"] or {}).get("bytes")))
+                              inputs=len(link["files"]), size=link["link"].bytes, lld_size=link["lld"] and link["lld"].bytes))
     index = packs.finish()
     ports = sorted({port for row in rows for port in (row["port"], *row.get("static", ()))})
     texts = copyrights(tree, ports)
@@ -424,10 +443,10 @@ def fetch(ports=(), triplets=(), place=None):
     if unknown := set(ports)-{row["port"] for row in units}:
         raise SystemExit(f"not in the dataset: {', '.join(sorted(unknown))}")
     wanted = [row for row in units if (not ports or row["port"] in ports) and (not triplets or row["triplet"] in triplets)]
-    records = {}
+    records = Texts()
     CORPUS.fetch(source, [objects[sha] for sha in {row["record"] for row in wanted if not has(row)}], records)
-    kept = [read_unit(row["triplet"], row["port"]) for row in wanted if has(row)]
-    needed = {sha for unit in [*map(json.loads, records.values()), *kept] for link in unit["links"] for sha in link["files"].values()}
+    kept = (read_unit(row["triplet"], row["port"]) for row in wanted if has(row))
+    needed = {sha for unit in chain(map(json.loads, records.values()), kept) for link in unit["links"] for sha in link["files"].values()}
     count, total = CORPUS.fetch(source, [objects[sha] for sha in needed])
     for row in wanted:
         if not has(row):

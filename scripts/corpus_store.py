@@ -20,6 +20,7 @@ import tarfile
 import time
 import urllib.error
 import urllib.request
+import zlib
 
 DATASET = "kheavey/gentoo-linker-corpus"
 HUB = "https://huggingface.co"
@@ -254,13 +255,26 @@ class Source:
             yield gzip.decompress(data).decode()
 
 
+class Texts(dict):
+    """The texts of records by hash, compressed in memory: those of a whole dataset are several gigabytes."""
+
+    def __setitem__(self, sha, text):
+        super().__setitem__(sha, zlib.compress(text, 1))
+
+    def __getitem__(self, sha):
+        return zlib.decompress(super().__getitem__(sha))
+
+    def values(self):
+        return (self[sha] for sha in self)
+
+
 class Packs:
     """Writes objects that the dataset does not have yet to new tar files."""
 
     def __init__(self, corpus, place, known, level=19):
         """`level` is zstd's for records. Files are compressed already."""
         self.level = level
-        self.place, self.rows, self.queue = place, known, {}
+        self.place, self.rows, self.queue, self.waiting = place, known, {}, 0
         self.next = 1+max((int(re.search(r"\d+", row["pack"])[0]) for row in known.values()), default=-1)
         self.new, self.size = [], PACK_BYTES
         self.work = fresh(corpus.work/"publish")
@@ -269,7 +283,8 @@ class Packs:
         """An object: a `file` with the path of its `.zst`, an `archive` that is stored as it is, or the text of a `record`."""
         if sha not in self.rows and sha not in self.queue:
             self.queue[sha] = (kind, path, text)
-            if len(self.queue) == 1000:
+            self.waiting += len(text or b"")
+            if len(self.queue) == 1000 or self.waiting > 1 << 28:
                 self.flush()
 
     def flush(self):
@@ -288,7 +303,7 @@ class Packs:
             if true != sha:
                 sys.exit(f"{stored} does not have the contents that its name says")
             self.write(sha, kind, stored, size)
-        self.queue = {}
+        self.queue, self.waiting = {}, 0
         fresh(self.work)
 
     def write(self, sha, kind, path, size):

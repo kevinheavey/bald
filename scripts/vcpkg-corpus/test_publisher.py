@@ -70,6 +70,22 @@ class Microsoft(unittest.TestCase):
             self.assertEqual(dataset.look(path, set(), parts), ["has Microsoft's /1"])
 
 
+class Records(unittest.TestCase):
+    def test_packed_facts_are_written_as_they_were(self):
+        dataset = pub.dataset
+        links = [{"id": "1", "files": {"a": "b"}, "link": {"bytes": 5, "exports": ["é", None, 1.5]}, "lld": None}]
+        text = dataset.text_of({"port": "some", "links": links})
+        # Facts of an earlier capture are packed twice.
+        unit = {"port": "some", "links": [dataset.packed(dataset.packed(link)) for link in links]}
+        self.assertEqual(dataset.text_of(unit), text)
+        self.assertEqual((unit["links"][0]["link"].bytes, unit["links"][0]["lld"]), (5, None))
+
+    def test_texts(self):
+        texts = pub.dataset.Texts()
+        texts["a"] = b"text"
+        self.assertEqual((texts["a"], list(texts.values())), (b"text", [b"text"]))
+
+
 class Publisher(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
