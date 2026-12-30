@@ -391,7 +391,15 @@ take a member for an object, or both for an import record.
 What is left:
 
 - The loop over the headers in `bald_coff_archive::walk`, which also reads the symbol index, and thin archives.
-- `.drectve` and definition files.
+- What each option of a `.drectve` section means, once it is cut out as below. Definition files.
+
+### Reading `.drectve`
+
+An object can ask for exports, libraries and more in the text of a `.drectve` section. `options_exact` in [DirectiveReads](../verification/aeneas/DirectiveReads.lean) says that `bald_coff_directives` finds the options in a text that the
+Lean linker finds, in the same order and each with the same name and value. It asks nothing of the text. [DirectiveTokens](../verification/aeneas/DirectiveTokens.lean) does one word: Bald goes over whole runs of bytes and copies
+a word only if quotation marks need it, and the Lean linker goes one character at a time. The proof is about Bald's plain search for the end of a run. A test compares the one with SSE2 to it.
+
+If an object has several such sections, LLD obeys only the last and GNU ld only the first (`ObjectFile.words`). That Bald does so is tested, not proved.
 
 ### Base relocations
 

@@ -45,8 +45,8 @@ COMDAT groups and import records follow the COFF format is tested, not proved.
 - **A library may hold members of other kinds**, such as bitcode or MSVC `/GL`
   objects. They become `Input.other` with a reason, and the link should fail
   only if it needs one. The same file named directly is an error.
-- **All `.drectve` sections are returned.** LLD obeys only the last one, while GNU ld
-  reads them all. Splitting the text into options is left to the command line reader.
+- **All `.drectve` sections are returned.** LLD obeys only the last one and GNU ld
+  only the first (`ObjectFile.words`). Splitting the text into options is left to the command line reader.
 
 Compiled resources (`.res`), DLLs used as inputs and ARM64EC
 objects are rejected. An object holding only GCC's LTO data

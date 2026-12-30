@@ -78,6 +78,17 @@ modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFi
 "memchr_1.memchr.memrchr" = "fun x s => ok (if h : s.val.reverse.findIdx (· == x) < s.val.length then some (Usize.ofNatCore (s.val.length - 1 - s.val.reverse.findIdx (· == x)) (by have := s.property; scalar_tac)) else none)"
 "bald_coff_index.section_headers.SectionHeaders.read" = "fun data offset count => ok (if h : offset.val + 40*count.val ≤ data.val.length then some (.Borrowed (.from ((List.range count.val).map fun i => let b := fun k => data.val.getD (offset.val + 40*i + k) 0#u8; let half := fun k => core.num.U16.from_le_bytes (Array.make 2#usize [b k, b (k+1)]); let word := fun k => core.num.U32.from_le_bytes (Array.make 4#usize [b k, b (k+1), b (k+2), b (k+3)]); { «name» := Array.make 8#usize [b 0, b 1, b 2, b 3, b 4, b 5, b 6, b 7], virtual_size := word 8, virtual_address := word 12, size_of_raw_data := word 16, pointer_to_raw_data := word 20, pointer_to_relocations := word 24, pointer_to_line_numbers := word 28, number_of_relocations := half 32, number_of_line_numbers := half 34, characteristics := word 36 }) (by simp; have := data.property; scalar_tac))) else none)"
 
+[coff-directives]
+roots = ["crate::directives", "{impl core::iter::traits::iterator::Iterator for crate::Directives<_>}::next"]
+modules = { Straight = [], StubBytes = [], LinkBytes = [], LoopRounds = [], DirectiveWords = [], DirectiveRuns = ["separator_exact", "table_exact", "backslashes_exact"], DirectiveTokens = ["quoted_token", "token_exact"], DirectiveReads = ["options_exact"] }
+cases = "DirectiveCases"
+
+[coff-directives.models]
+"core.option.Option.get_or_insert_with" = "fun o f => match o with | some x => ok (x, some) | none => do let x ← opsfunctionFnOnceFTupleTInst.call_once f (); ok (x, some)"
+"alloc.borrow.Cow.Borrowed.constructor" = "fun x => ok (.Borrowed x)"
+"P.Insts.CoreOpsFunctionFnOnceTupleSharedABCow.call_once" = "fun f x => f x"
+"memchr_1.memchr.memchr2" = "fun x y s => ok (if h : s.val.findIdx (fun b => b == x || b == y) < s.val.length then some (Usize.ofNatCore (s.val.findIdx fun b => b == x || b == y) (by have := h.le.trans s.property; scalar_tac)) else none)"
+
 [pe-directory-merge]
 roots = ["crate::place_alias", "crate::pack"]
 include = ["bald_pe_write_plan::OutSec", "bald_arithmetic::_"]
