@@ -443,6 +443,12 @@ as well as numeric diagnostics and information requests.
   `--warn-unresolved-symbols`, wasm-ld 23 gives a missing function a table slot holding its trapping stub if a relocation takes the
   function's address before any call to it is scanned, and a null address
   otherwise. Bald's is always null; a call through either traps.
+- **Two names of one imported function.** If two declarations have the same
+  `import_module`, `import_name` and type, both linkers make one import.
+  wasm-ld 23 gives each name a table entry of its own, so pointers to the one
+  function compare unequal. In Bald it has one entry and one address, as a
+  defined function with two names has in both linkers. A loader that supplies
+  the address still fills in a `GOT.func` import for each name.
 - **Trap stubs that only data refers to.** When the mismatched call itself is
   collected but data in the same object holds the function's address, both
   linkers store null. Bald also keeps the stub's body, which nothing calls.

@@ -66,7 +66,7 @@ def records (p : Patcher) (object : Nat → Nat) : WasmLink.Meaning.Records wher
   value t := (find (bald_wasm_values.values.SymbolValues.get p.values (key t))).map (·.val)
   got t := (find (global p.got (key t))).map (·.val)
   dynamic t := (find (global p.dynamic_got (key t))).isSome
-  slot t n := (find (bald_wasm_values.values.TableIndices.for_symbol p.table_ids (some (key t)) (number n))).map (·.val)
+  slot _ n := (find (bald_wasm_values.values.TableIndices.get p.table_ids (number n))).map (·.val)
   stub n := (look (Patcher.is_stub p (number n))).getD false
   address o s := (find do
     let s' ← bald_ragged_table.RaggedTable.Insts.CoreOpsIndexIndexUsizeSlice.index p.data_addrs (index o)

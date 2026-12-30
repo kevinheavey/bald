@@ -92,7 +92,7 @@ fn address(r: Ref, patcher: &Patcher<'_, '_>) -> Result<(u64, bool)> {
     }
     // As in wasm-ld, a stub function's null address is a constant.
     let stub = patcher.is_stub(value);
-    Ok((patcher.direct_function(r, value)?.absolute(), (opts.pic() && !stub) || tls))
+    Ok((patcher.direct_function(value)?.absolute(), (opts.pic() && !stub) || tls))
 }
 
 /// Make the globals that hold addresses for position-independent code.

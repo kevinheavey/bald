@@ -439,8 +439,10 @@ returned table. It adds a few imports without `intern`: the bases of a movable m
 place, counted from the first one, and that `TableIndices::get` finds it. Other functions have none. `numbered_ok` says the same of `IndexedValues::numbered`, which gives
 the module's own globals and tags the numbers after the imports and the linker's globals.
 
-Given, but not proved yet: each function is in the table's list once, and each global and tag in its list. An undefined function's entry goes by its name
-(`with_symbols`), which is also left.
+The list of functions with entries is made by `Entries::add` alone, and `add_ok` says that it has each function once. So a function has one address, also if it is
+imported under two names, where wasm-ld gives each name an entry (see [PARITY](../crates/bald-wasm/PARITY.md)).
+
+Given, but not proved yet: each global and tag is in its list once.
 
 ### Which numbers tables have
 

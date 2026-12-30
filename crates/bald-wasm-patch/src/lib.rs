@@ -46,16 +46,14 @@ impl FunctionAddress {
 }
 
 #[test]
-fn direct_addresses_preserve_the_symbol_and_distinguish_zero_from_null() {
+fn direct_addresses_distinguish_zero_from_null() {
     let absent = FunctionAddress::direct(true, || panic!("unexpected lookup")).unwrap();
     assert_eq!(absent.relative(8), (None, 0));
-    let ids = bald_wasm_values::values::TableIndices::new(&[8], 7)
-        .with_symbols([((1, 1), 0), ((1, 2), 1)].into_iter().collect());
-    let direct = |r, value| FunctionAddress::direct(false, || ids.for_symbol(Some(r), value).copied());
-    assert_eq!(direct((1, 1), 8).unwrap().relative(8), (Some(8), 0));
-    assert_eq!(direct((1, 2), 8).unwrap().absolute(), 1);
-    assert_eq!(direct((1, 3), 8).unwrap().absolute(), 7);
-    assert_eq!(direct((1, 3), 9).unwrap_err().to_string(), "missing function table index");
+    let ids = bald_wasm_values::values::TableIndices::new(&[8, 6], 0);
+    let direct = |value| FunctionAddress::direct(false, || ids.get(value).copied());
+    assert_eq!(direct(8).unwrap().relative(8), (Some(8), 0));
+    assert_eq!(direct(6).unwrap().absolute(), 1);
+    assert_eq!(direct(9).unwrap_err().to_string(), "missing function table index");
     assert_eq!(FunctionAddress::direct(false, || Some(u64::MAX)).unwrap().absolute(), u64::MAX);
 }
 
@@ -260,8 +258,8 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
         self.call_imports.get(&r).map(|&i| u64::from(i)).or_else(|| self.values.get(&r).copied())
     }
     #[inline]
-    pub fn direct_function(&self, symbol: Ref, value: u64) -> Result<FunctionAddress> {
-        FunctionAddress::direct(self.is_stub(value), || self.table_ids.for_symbol(Some(symbol), value).copied())
+    pub fn direct_function(&self, value: u64) -> Result<FunctionAddress> {
+        FunctionAddress::direct(self.is_stub(value), || self.table_ids.get(value).copied())
     }
     pub fn is_stub(&self, value: u64) -> bool {
         (u64::from(self.weak_start)..u64::from(self.weak_end)).contains(&value)
@@ -372,7 +370,7 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
             return Ok(false);
         }
         let function = self.values.get(&target).copied().context("missing relocation value")?;
-        Ok(self.table_ids.for_symbol(Some(target), function).is_none() || self.is_stub(function))
+        Ok(self.table_ids.get(function).is_none() || self.is_stub(function))
     }
     /// The output number of a symbol. A collected function or data symbol has
     /// none, and a function imported only by address just its GOT entry.
@@ -413,13 +411,13 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
     ) -> Result<u64> {
         match r.kind {
             7 | 13 => Ok(self.got.get(&target).map_or(value, |&index| u64::from(index))),
-            1 | 2 | 12 | 18 | 19 | 24 => self.slot(r.kind, target, value, debug),
+            1 | 2 | 12 | 18 | 19 | 24 => self.slot(r.kind, value, debug),
             3..=5 | 11 | 14..=17 | 21 | 23 | 25 | 27 => self.address(oi, r, target, value, data_index, debug),
             _ => Ok(value),
         }
     }
     #[inline]
-    fn slot(&self, kind: u8, target: Ref, value: u64, debug: bool) -> Result<u64> {
+    fn slot(&self, kind: u8, value: u64, debug: bool) -> Result<u64> {
         // wasm-ld 18 assigns table slots only from code and data
         // relocations and writes 0 for a function without one.
         // Code adds __table_base to a relative index, so a null
@@ -428,7 +426,7 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
         let slot = if self.is_stub(value) {
             0
         } else {
-            match self.table_ids.for_symbol(Some(target), value) {
+            match self.table_ids.get(value) {
                 Some(&index) => index,
                 None if debug => 0,
                 None => bail!("missing function table index"),

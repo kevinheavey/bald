@@ -306,3 +306,4 @@ PoolOffset	wasm-strings	src/strings.rs	+ target + (offset - start))	+ target + (
 PoolRow	wasm-strings	src/strings.rs	|(start, _)| *start <= offset	|(start, _)| *start < offset	some ([[97, 0, 98, 98, 0], [99, 0]], [some 100, some 103, some 105, none, some 103, some 200, none])	some ([[97, 0, 98, 98, 0], [99, 0]], [none, some 103, some 105, none, some 103, none, none])	MergeStringPools	address_ok
 TableBase	wasm-tables	src/tables.rs	values.insert(r, base + place);	values.insert(r, base / 2 + place);	some [some 4, some 4, none, some 5]	some [some 2, some 2, none, some 3]	WasmTablePlaces	define_ok
 TableKey	wasm-tables	src/tables.rs	(r.0, s.index), || ty)	(r.1, s.index), || ty)	some [some 4, some 4, none, some 5]	some [some 4, some 5, none, some 6]	WasmTablePlaces	define_ok
+EntryTwice	wasm-values	src/numbers.rs	if self.known.insert(function) {	if !self.known.insert(function) {	some [9, 7]	some [9]	WasmSlots	add_ok

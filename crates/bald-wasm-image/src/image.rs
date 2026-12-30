@@ -308,7 +308,7 @@ pub fn image(
             // A missing weak function's null address is absolute, even with
             // a nonzero loader table base.
             match values.get(&r) {
-                Some(&value) => patcher.direct_function(r, value)?.relative(table_base),
+                Some(&value) => patcher.direct_function(value)?.relative(table_base),
                 // An address-only weak reference has no stub at all.
                 _ => (None, 0),
             }

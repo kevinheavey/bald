@@ -1,6 +1,6 @@
 //! Items that are numbered by their places in a list.
-use hashbrown::HashMap;
 use hashbrown::hash_map::Entry;
+use hashbrown::{HashMap, HashSet};
 use std::hash::Hash;
 
 /// The place of the item with this key in `items`. `ids` has the place of each key so far. An item that is new goes to the end.
@@ -29,6 +29,28 @@ pub fn arrange<T: Clone>(items: &mut Vec<T>, order: &[u32]) -> Vec<u32> {
     }
     *items = moved;
     places
+}
+
+/// The functions with an entry in the table, each once, in the order of their entries.
+#[derive(Default)]
+pub struct Entries {
+    functions: Vec<u64>,
+    known: HashSet<u64>,
+}
+impl Entries {
+    /// Give a function an entry, unless it has one.
+    #[inline]
+    pub fn add(&mut self, function: u64) {
+        if self.known.insert(function) {
+            self.functions.push(function);
+        }
+    }
+    pub fn functions(&self) -> &[u64] {
+        &self.functions
+    }
+    pub fn into_functions(self) -> Vec<u64> {
+        self.functions
+    }
 }
 
 #[test]
