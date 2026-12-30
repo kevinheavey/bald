@@ -90,6 +90,21 @@ theorem skip_enc {p q} (t : Tests p q false) : ∀ cs, (enc cs).dropWhile q = en
         rw [List.cons_append,List.dropWhile_cons,t.byte b (all b (by rw [e]; simp)),enc_cons c,e]
         simp
 
+theorem while_enc_low {p q} (t : Tests p q false) : ∀ cs, (enc cs).takeWhile q = enc (cs.takeWhile p)
+  | [] => by rw [List.takeWhile_nil,enc_nil]; rfl
+  | c::cs => by
+    rw [enc_cons]
+    rcases enc_char c with ⟨l,b,e,v⟩ | ⟨h,n,all⟩
+    · rw [e,List.singleton_append,List.takeWhile_cons,List.takeWhile_cons,t.low c b l v]
+      split
+      · rw [enc_cons c,e,while_enc_low t cs]; rfl
+      · exact enc_nil.symm
+    · rw [List.takeWhile_cons,t.char c h]
+      simp only [Bool.false_eq_true,↓reduceIte,enc_nil]
+      cases e : enc [c] with
+      | nil => exact absurd e n
+      | cons b bs => rw [List.cons_append,List.takeWhile_cons,t.byte b (all b (by rw [e]; simp))]; rfl
+
 /-- The same from the end. -/
 theorem trim_enc {p q} (t : Tests p q false) (cs : List Char) : ((enc cs).reverse.dropWhile q).reverse = enc (cs.reverse.dropWhile p).reverse := by
   suffices ∀ rs : List Char, ((enc rs.reverse).reverse.dropWhile q).reverse = enc (rs.dropWhile p).reverse by
@@ -136,4 +151,42 @@ theorem any_enc {p q} (t : Tests p q false) : ∀ cs, (enc cs).any q = cs.any p
     rcases enc_char c with ⟨l,b,e,v⟩ | ⟨h,n,all⟩
     · rw [e]; simp [t.low c b l v]
     · rw [t.char c h]; exact List.any_eq_false.mpr fun b m => by rw [t.byte b (all b m)]; simp
+
+/-- An ASCII text at the end of the bytes is at the end of the characters. -/
+theorem suffix_enc : ∀ {s cs : List Char}, (∀ c ∈ s, c.toNat < 128) → (enc s <:+ enc cs ↔ s <:+ cs) := by
+  intro s cs small_
+  constructor
+  · revert cs
+    induction s using List.reverseRecOn with
+    | nil => intro cs _; exact List.nil_suffix
+    | append_singleton s k step =>
+      intro cs h
+      have low : k.toNat < 128 := small_ k (by simp)
+      rcases enc_char k with ⟨_,b,eb,vb⟩ | ⟨h',_⟩
+      swap; omega
+      rw [enc_append,eb] at h
+      obtain ⟨pre,h⟩ := h
+      cases cs using List.reverseRecOn with
+      | nil => rw [enc_nil] at h; simp at h
+      | append_singleton cs c =>
+        rw [enc_append,← List.append_assoc] at h
+        rcases enc_char c with ⟨_,b',eb',vb'⟩ | ⟨_,n,all⟩
+        · rw [eb'] at h
+          have h := List.append_inj' h rfl
+          have same : c = k := by
+            have : b = b' := by simpa using h.2
+            exact Char.ext (UInt32.toNat_inj.mp (by show c.toNat = k.toNat; rw [← vb',← vb,this]))
+          subst same
+          obtain ⟨q,hq⟩ := step (fun x m => small_ x (List.mem_append_left _ m)) ⟨pre,h.1⟩
+          exact ⟨q,by rw [← hq,List.append_assoc]⟩
+        · have last := congrArg List.getLast? h
+          rw [List.getLast?_append,List.getLast?_append] at last
+          cases e : enc [c] using List.reverseRecOn with
+          | nil => exact absurd e n
+          | append_singleton xs x =>
+            rw [e] at last
+            have : b = x := by simpa using last
+            have := all x (by rw [e]; simp)
+            subst b; omega
+  · rintro ⟨q,rfl⟩; exact ⟨enc q,(enc_append _ _).symm⟩
 end RustText

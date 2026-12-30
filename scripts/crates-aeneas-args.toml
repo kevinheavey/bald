@@ -358,14 +358,23 @@ modules = { IteratorIndex = [], DriverParseFront = ["grammar", "gnuFlags", "notI
 
 [args-macho-words]
 seconds = 300
-roots = ["crate::read", "{impl core::default::Default for bald_args_state::InputState}::default", "{impl core::default::Default for bald_args_state::CommonState}::default", "{impl core::default::Default for bald_args_state::ElfLinkState}::default", "{impl core::default::Default for bald_args_state::ElfDynamicState}::default", "{impl core::default::Default for bald_args_macho::MachoArgs}::default", "{impl core::default::Default for bald_args_parse_macho::dylib_versions::DylibVersions}::default", "{impl core::iter::traits::iterator::Iterator for crate::Rest<_>}::next", "{impl crate::Place for crate::Rest<_>}::place"]
+roots = ["crate::read", "bald_args_macho::_::finish_syslibroots", "{impl core::default::Default for bald_args_state::InputState}::default", "{impl core::default::Default for bald_args_state::CommonState}::default", "{impl core::default::Default for bald_args_state::ElfLinkState}::default", "{impl core::default::Default for bald_args_state::ElfDynamicState}::default", "{impl core::default::Default for bald_args_macho::MachoArgs}::default", "{impl core::default::Default for bald_args_parse_macho::dylib_versions::DylibVersions}::default", "{impl core::iter::traits::iterator::Iterator for crate::Rest<_>}::next", "{impl crate::Place for crate::Rest<_>}::place"]
 include = ["bald_args_macho_settings::setting::_", "bald_args_macho_settings::library::_", "bald_args_macho_settings::lists::_", "bald_args_parse_macho::dylib_versions::_", "bald_args_macho_switches::_", "bald_args_macho::_", "bald_args_state::_", "bald_args_common::_", "bald_args_lto::backend_option", "bald_args_values::required_value", "bald_args_output_mode::_", "bald_args_brackets::_", "bald_args_macho_numbers::_", "bald_args_elf::_::default", "bald_args_elf_formats::_", "bald_args_exports::_::default", "bald_args_unresolved::_", "bald_native_argv::_::default", "bald_args_gnu_defaults::_::default", "bald_args_build_id::_::default", "bald_layout_control::_::default", "bald_script_text::_::default", "bald_script_types::_::default", "bald_aarch64_errata_types::_::default", "bald_call_graph_types::_::default", "bald_args_exports::Reports", "bald_balanced_order_types::_::default", "bald_args_elf::_::is_pie", "bald_args_elf::_::is_shared", "bald_args_elf::_::is_relocatable", "bald_args_threads::_", "bald_native_argv::Parse", "bald_native_argv::_::operand", "bald_native_argv::_::word_bytes", "bald_native_argv::FILE", "bald_native_argv::OPTION_WORD", "bald_args_spelling::numbers::llvm_unsigned", "bald_args_spelling::auto_radix_digits", "bald_balanced_order_types::CompressionSection"]
+exclude = ["core::str::pattern::ReverseSearcher", "core::str::pattern::DoubleEndedSearcher", "core::str::pattern::Searcher"]
 opaque = ["bald_args_macho_settings::lists::contents"]
 types = ["core.io.error.Error", "bald_args_diagnostics.Diagnostics", "bald_version_script.VersionScript", "bald_version_script.DynamicList", "bald_script_name.Name", "bald_symbol_pattern.bytes.BytePattern", "bald_version_script.CheckedText", "bald_script_decls.MemoryAttributes", "bald_script_sections.Sections", "bald_script_expr.AssignId"]
 functions = ["bald_args_macho_settings.lists.contents", "bald_args_values.content_hash", "bald_args_diagnostics.Diagnostics.silence", "bald_args_diagnostics.Diagnostics.set_demangle", "bald_symbol_pattern.bytes.BytePattern.parse", "bald_script_name.Name.Insts.CoreConvertFromShared0Str.from"]
 cases = "MachoWordsCases"
 
 [args-macho-words.models]
+"core.slice.Slice.last" = "fun s => ok s.val.getLast?"
+"core.slice.Slice.first" = "fun s => ok s.val.head?"
+"core.num.U8.is_ascii_alphabetic" = "fun b => ok ((65 ≤ b.val && b.val ≤ 90) || (97 ≤ b.val && b.val ≤ 122))"
+"std.path.Path.file_name" = """fun p => do
+    let parts := ((p.splitOn 47#u8).reverse.dropWhile (fun x => x.isEmpty || x == [46#u8]))
+    ok (parts.head?.filter (fun x => x != [46#u8,46#u8]))"""
+"std.ffi.os_str.OsStr.to_str" = "fun p => if h : p.length ≤ Usize.max then ok (if (Str.utf8 (Slice.from p h)).validateUTF8 then some (Slice.from p h) else none) else fail .maximumSizeExceeded"
+"core.str.Str.strip_suffix" = "fun s p => ok (((patternPatternInst.literals p).find? (fun x => x.isSuffixOf (Slice.val s))).map (fun x => Str.takeBytes s ((Slice.val s).length - x.length)))"
 "std.path.PathBuf.Insts.CoreDefaultDefault.default" = "ok []"
 "bald_par.Mutex.Insts.CoreDefaultDefault.default" = "coredefaultDefaultInst.default"
 "core.option.Option.get_or_insert_default" = "fun o => do let x ← (match o with | some x => ok x | none => defaultDefaultInst.default); ok (x, some)"

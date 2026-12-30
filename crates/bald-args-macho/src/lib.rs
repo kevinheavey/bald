@@ -528,7 +528,7 @@ impl MachoArgs {
 
 impl MachoArgs {
     pub fn finish_syslibroots(&mut self) {
-        if self.syslibroot.last().is_some_and(|root| root == std::path::Path::new("/")) {
+        if self.syslibroot.last().is_some_and(|root| root.as_os_str() == "/") {
             self.syslibroot.clear();
         }
         if self.platform.source == PlatformSource::Legacy
@@ -582,33 +582,33 @@ impl MachoArgs {
     }
 }
 
+/// The version in the name of an SDK, such as `MacOSX15.2.sdk`.
 fn sdk_from_root(root: &std::path::Path) -> Option<u32> {
     let name = root.file_name()?.to_str()?.strip_suffix(".sdk")?;
     let name = name.strip_suffix(".Internal").unwrap_or(name);
-    let version = [
-        "MacOSX",
-        "iPhoneOS",
-        "iPhoneSimulator",
-        "AppleTVOS",
-        "AppleTVSimulator",
-        "WatchOS",
-        "WatchSimulator",
-        "XROS",
-        "XRSimulator",
-        "DriverKit",
-        "BridgeOS",
-        "bridgeOS",
-    ]
-    .iter()
-    .find_map(|platform| name.strip_prefix(platform))?;
-    if !version.bytes().all(|byte| byte.is_ascii_digit() || byte == b'.') {
+    let mut end = 0;
+    while end < name.len() && name.as_bytes()[end].is_ascii_alphabetic() {
+        end += 1;
+    }
+    let (platform, version) = name.split_at(end);
+    if !matches!(
+        platform,
+        "MacOSX"
+            | "iPhoneOS"
+            | "iPhoneSimulator"
+            | "AppleTVOS"
+            | "AppleTVSimulator"
+            | "WatchOS"
+            | "WatchSimulator"
+            | "XROS"
+            | "XRSimulator"
+            | "DriverKit"
+            | "BridgeOS"
+            | "bridgeOS"
+    ) {
         return None;
     }
-    let mut parts = version.split('.');
-    let major = parts.next()?.parse::<u32>().ok().filter(|&n| n <= 0xffff)?;
-    let minor = parts.next().unwrap_or("0").parse::<u32>().ok().filter(|&n| n <= 0xff)?;
-    let patch = parts.next().unwrap_or("0").parse::<u32>().ok().filter(|&n| n <= 0xff)?;
-    parts.next().is_none().then_some((major << 16) | (minor << 8) | patch)
+    bald_args_macho_numbers::parse_deployment_version(version).ok()
 }
 
 /// `-arch`: the slice of universal inputs to link, and the output's CPU.

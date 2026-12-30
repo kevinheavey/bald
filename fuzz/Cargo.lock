@@ -426,6 +426,7 @@ name = "bald-args-macho"
 version = "15.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-macho-numbers",
  "bald-balanced-order-types",
  "bald-macho-types",
  "bald-par",

@@ -277,11 +277,23 @@ def from_ (o : Options) : Nat → List String → Result Options
 def before (suffix s : String) : Option String :=
   if suffix.toList.isSuffixOf s.toList then some (String.ofList (s.toList.take (s.toList.length-suffix.toList.length))) else none
 
-/-- The version in the name of an SDK such as `MacOSX15.2.sdk`. -/
-def sdkVersion (root : String) : Option Nat := do
-  let name ← ((root.splitOn "/").filter (!·.isEmpty)).getLast?
-  let version ← before ".sdk" (String.ofList (name.toList.dropWhile Char.isAlpha))
-  (readVersion ((before ".Internal" version).getD version)).toOption
+/-- The last part of a path, without final slashes. -/
+def lastPart (path : String) : Option (List Char) :=
+  let parts := (path.toList.splitOn '/').reverse.dropWhile fun p => p.isEmpty || p == ['.']
+  parts.head?.filter (· != ['.','.'])
+
+def sdkNames : List String := ["MacOSX","iPhoneOS","iPhoneSimulator","AppleTVOS","AppleTVSimulator","WatchOS","WatchSimulator","XROS","XRSimulator",
+  "DriverKit","BridgeOS","bridgeOS"]
+
+/-- The version in the name of an SDK such as `MacOSX15.2.sdk`. Many have none. -/
+def sdkVersion (root : String) : Result (Option Nat) :=
+  match (lastPart root).bind fun name => before ".sdk" (String.ofList name) with
+  | none => .ok none
+  | some name =>
+    let name := ((before ".Internal" name).getD name).toList
+    let version := name.dropWhile Char.isAlpha
+    if sdkNames.contains (String.ofList (name.takeWhile Char.isAlpha)) && !version.isEmpty then (readVersion (String.ofList version)).map some
+    else .ok none
 
 /-- Reject options that contradict each other or the kind of the output. -/
 def settle (o : Options) : Result Options := do
@@ -289,7 +301,10 @@ def settle (o : Options) : Result Options := do
   -- A final root of `/` takes back all of them.
   let roots := if o.roots.getLast? == some "/" then [] else o.roots
   let some platform := o.platform | throw "missing -platform_version"
-  let platform := if o.exact then platform else { platform with sdk := (roots.head?.bind sdkVersion).getD platform.sdk }
+  let sdk ← match o.exact, roots with
+    | false, root::_ => sdkVersion root
+    | _, _ => pure none
+  let platform := { platform with sdk := sdk.getD platform.sdk }
   let o := { o with platform := some platform, roots := roots.map fun root => (root.dropEndWhile '/').toString }
   require (arch != .arm64e) s!"linking for {archName arch} is unsupported"
   require (o.exported.isEmpty && o.exportedFiles.isEmpty || o.unexported.isEmpty && o.unexportedFiles.isEmpty)
