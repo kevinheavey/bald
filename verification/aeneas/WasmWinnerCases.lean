@@ -1,10 +1,10 @@
-import WasmArchiveResolve
+import WasmArchiveRounds
 
 /-! Small files on which each fault shows: two definitions of one name, and COMDAT groups. -/
-open Aeneas Aeneas.Std Result bald_wasm_archive_resolve bald_wasm_archive_resolve.bald_wasm_resolution
+open Aeneas Aeneas.Std Result bald_wasm_archive_rounds bald_wasm_archive_rounds.bald_wasm_resolution
 namespace WasmWinnerCases
 
-instance : Foreign Unit := ⟨Unit,Unit,fun _ => Unit,Unit,Unit,Unit,Unit,fun _ _ _ => Unit,Unit⟩
+instance : Foreign Unit := ⟨Unit,Unit,fun _ => Unit,Unit,fun _ _ _ => Unit,Unit,Unit,Unit,Unit⟩
 
 /-- The table has the second definition, no name is from bitcode, no other object has a COMDAT group, and all names have one hash. -/
 instance : Calls Unit where
@@ -22,8 +22,8 @@ instance : Calls Unit where
   function11 s _ := ok (.Ok true,s)
   function12 _ _ := ok none
   function13 _ := ok 7#u64
-  function14 n _ ids := ok (n,ids)
-  function15 _ w _ := ok w
+  function14 _ w _ := ok w
+  function15 stubs w _ := ok (stubs,w)
   function16 _ _ := ok (some (1#usize,0#usize))
   function17 _ z r := ok (none,.Serial [(z,r)])
   function18 _ _ _ _ _ _ := ok (true,())
@@ -31,8 +31,10 @@ instance : Calls Unit where
   function20 _ _ _ _ := ok true
   function21 := ok ()
   function22 _ _ _ _ _ _ _ _ := ok false
-  function23 _ _ _ _ _ _ _ _ := ok (false,())
-  function24 s _ _ _ _ := ok (false,s)
+  function23 _ := ok ()
+  function24 _ _ _ _ _ _ _ _ := ok (false,())
+  function25 s _ _ _ _ := ok (false,s)
+  function26 n _ ids := ok (n,ids)
 
 def vec {α : Type} (l : List α) (h : l.length ≤ Usize.max := by scalar_tac) : alloc.vec.Vec α := .from l h
 def slice {α : Type} (l : List α) (h : l.length ≤ Usize.max := by scalar_tac) : Slice α := .from l h
@@ -243,11 +245,11 @@ def offers (z : Str) : bald_wasm_archive.archive.Lazy := ⟨toStr "m",slice [],.
 
 /-- Two members have one name each. -/
 def OffersLength : Option (List Nat) :=
-  result (bald_wasm_archive_index.number_all noNames (slice [offers (toStr "a"),offers (toStr "b")]) (.new _)) fun r => r.1.val.map (·.val)
+  result (bald_wasm_archive_rounds.offers.number_all noNames (slice [offers (toStr "a"),offers (toStr "b")]) (.new _)) fun r => r.1.val.map (·.val)
 
 /-- Three members have two names each. -/
 def OffersCut : Option (List (List Nat)) :=
-  result (bald_wasm_archive_index.rows (slice [1#usize,2#usize,3#usize,4#usize,5#usize,6#usize]) (slice [2#usize,2#usize,2#usize])) fun r =>
+  result (bald_wasm_archive_rounds.offers.rows (slice [1#usize,2#usize,3#usize,4#usize,5#usize,6#usize]) (slice [2#usize,2#usize,2#usize])) fun r =>
     r.val.map fun s => s.val.map (·.val)
 
 /-- The numbers that are recorded for two symbols, "a" and "b". -/
@@ -260,5 +262,39 @@ def met (flags : Std.U32) (provided : Option (Slice Std.Usize)) : Option (List N
 def MeetName := met 16#u32 none
 /-- They define them, and the file's archive member has numbers for them. -/
 def MeetOffered := met 0#u32 (some (slice [5#usize,6#usize]))
+
+/-! The rounds of archive resolution. -/
+
+/-- These steps load the first archive member and then nothing. Its name has the number 7. -/
+def steps : Steps Nat Unit Unit where
+  reject n os _ := ok (os,n)
+  direct n _ := ok (.Ok none,n)
+  context _ := ok ⟨false,0#usize,0#usize,(),slice [],slice [slice [7#usize]],true,rules⟩
+  choose n k h := ok (.Ok (if n = 0 then some 0#usize else none),k,n+1,h)
+  load n _ _ _ k := ok (.Ok (some (object 0#u32)),k,n)
+  widen n _ _ k := ok (false,k,n)
+  generate n st := ok (.Ok .Nothing,st,n)
+  order n _ := ok (.Ok (some ()),n)
+  finish n st _ := ok (.Ok (),st,n)
+
+def begin_ (objects : List bald_wasm_object.object.Object) (h : objects.length ≤ Usize.max := by scalar_tac) : Result state.State :=
+  state.State.new (vec objects h) 1#usize ⟨noNames,(),(),(),none,⟨.new _,false,(),.new _,false,false,false⟩,0#usize⟩ []
+
+/-- All steps after some objects of the command, or none that loads a member. -/
+def played (start : Nat) (objects : List bald_wasm_object.object.Object) (h : objects.length ≤ Usize.max := by scalar_tac) : Option state.State :=
+  result (do let st ← begin_ objects h; rounds steps start st) (·.2.1)
+
+def function : bald_wasm_object.object.Object := {grouped false with symbols := vec [{symbol 0#u32 with kind := 0#u8}]}
+
+/-- The first function of the object is in a group. -/
+def StepsSelect : Option (List Bool) := (played 1 [function]).map fun st => st.objects.val.flatMap fun o => o.code.val.map (·.grouped)
+/-- The object of the command gets a number for its name, and the member's object has one. -/
+def StepsOffered : Option (List Nat) := (played 0 [object 0#u32]).map fun st => st.symbols.symbols.val.map (·.id.val)
+/-- Two objects have a name each. -/
+def StepsRecord : Option Nat := (played 1 [object 0#u32,object 0#u32]).map fun st => st.symbols.symbols.val.length
+/-- The object of the first member is the second one. -/
+def StepsLast : Option (Nat × Nat) := result (do let st ← begin_ [object 0#u32]; state.State.load st 0#usize (object 0#u32)) fun st => (st.last.1.val,st.last.2.val)
+/-- No object is recorded yet. -/
+def StepsNew : Option Nat := result (begin_ [object 0#u32]) (·.processed.val)
 
 end WasmWinnerCases

@@ -1,7 +1,7 @@
 import WasmActive
 
 /-! Which object belongs to which archive member (`bald_wasm_resolution::reorder::admit`). -/
-open Aeneas Aeneas.Std Result bald_wasm_archive_resolve bald_wasm_archive_resolve.bald_wasm_resolution ParseRun
+open Aeneas Aeneas.Std Result bald_wasm_archive_rounds bald_wasm_archive_rounds.bald_wasm_resolution ParseRun
 namespace WasmAdmitted
 open WasmActive (Holds updated)
 set_option linter.unusedSectionVars false
@@ -36,7 +36,8 @@ theorem admit_exact {load : Nat → T → Prop} {eager : Nat} {objects objects' 
     {members members' : Slice (Option Std.Usize)} {member : Std.Usize} {object : T}
     (run : reorder.admit (objects,active,members) member object = ok (objects',active',members'))
     (before : Admitted load eager objects.val active.val members.val) (free : members.val[member.val]? = some none) (loaded : load member.val object) :
-    Admitted load eager objects'.val active'.val members'.val ∧ objects'.val = objects.val ++ [object] := by
+    Admitted load eager objects'.val active'.val members'.val ∧ objects'.val = objects.val ++ [object] ∧ active'.val = active.val ++ [true] ∧
+      ∀ f m, Holds members'.val f m ↔ if m = member.val then f = objects.val.length else Holds members.val f m := by
   unfold reorder.admit at run
   obtain ⟨m1,mark,run⟩ := bind_ok.mp run
   obtain ⟨o1,push1,run⟩ := bind_ok.mp run
@@ -60,7 +61,7 @@ theorem admit_exact {load : Nat → T → Prop} {eager : Nat} {objects objects' 
   have old : ∀ f, ¬Holds members.val f member.val := by
     rintro f ⟨s,h,_⟩
     rw [free] at h; cases h
-  refine ⟨⟨?_,?_,?_,?_,?_,?_⟩,objects_⟩
+  refine ⟨⟨?_,?_,?_,?_,?_,?_⟩,objects_,active_,holds⟩
   · rw [objects_]; simp; omega
   · rw [objects_,active_]; simp [size]
   · intro f h

@@ -2,6 +2,7 @@
 //! signature variants, and what the replay decided for names IR defines.
 #![forbid(unsafe_code)]
 pub mod imports;
+pub mod references;
 use anyhow::Result;
 use bald_wasm_object::object::Object;
 use bald_wasm_resolution::link::same_function_type;

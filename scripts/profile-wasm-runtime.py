@@ -40,7 +40,8 @@ fractions. Broad input parsing includes Bald's relocation/metadata decoding.
         ('layout_emission', ('bald_wasm_image', 'bald_wasm_patch::',
                              'bald_wasm_memory::', 'bald_wasm_emit::')),
         ('resolution', ('bald_wasm_resolution::', 'bald_wasm_select::',
-                        'bald_wasm_archive_resolve::', 'bald_wasm_definitions::')),
+                        'bald_wasm_archive_resolve::', 'bald_wasm_archive_rounds::',
+                        'bald_wasm_definitions::')),
     ]
     totals, top = Counter(), Counter()
     count = total = parser_self = parser_stack = unknown = 0

@@ -2,7 +2,7 @@ import WasmReorder
 
 /-! The definitions that wasm-ld met first (`bald_wasm_resolution::reorder::first_definitions`). The replay names them by file and name; Bald looks
 up the symbol, for a file that is asked often in a map. -/
-open Aeneas Aeneas.Std Result bald_wasm_archive_resolve bald_wasm_archive_resolve.bald_wasm_resolution ParseRun
+open Aeneas Aeneas.Std Result bald_wasm_archive_rounds bald_wasm_archive_rounds.bald_wasm_resolution ParseRun
 namespace WasmFirsts
 open WasmReorder (Sym Syms symsOf get_syms)
 set_option linter.unusedSectionVars false

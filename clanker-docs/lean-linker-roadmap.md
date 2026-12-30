@@ -3493,8 +3493,9 @@ COMDAT groups go to the first file with them (`groups_right`, `regroups_right`),
 The rows of symbols that the replay reads are right (`rows_right`, `shows_right`), and an object is active exactly if its file is in the link (`active_right`). So are
 the numbers of their names (`met_exact`), the names that each archive member offers (`offers_exact`), and the object that each member gets (`admit_exact`). Together
 they are what the proof of the order asks for (`good`), and what Bald selects fits the Lean linker's link as far as files go (`selected_right`). The names of
-data that Bald defines itself are among those that the claim lets it define (`bounds_right`). Open: that `archive_resolve::run` takes just the steps that these theorems are
-about, that no other definition of the linker's own is added, and the order of the inputs. With that, `Job.Selects`.
+data that Bald defines itself are among those that the claim lets it define (`bounds_right`). The loop that loads members is a function of its own (`rounds`), which keeps all of this
+[true](wasm-link-claim.md#the-definition-of-each-name) whichever members its steps choose (`rounds_right`). Open: what those steps do (`Native`), that `archive_resolve` arranges the objects
+as the replayed order says, that no other definition of the linker's own is added, and the order of the inputs. With that, `Job.Selects`.
 
 **The other stages.** Each needs only its own statement in [WasmLinkStages](../verification/WasmLinkStages.lean). Streams 134 to 140 have the others.
 

@@ -3,7 +3,7 @@ import WasmAdmitted
 import WasmOffers
 
 /-! What archive resolution knows after some rounds, and that it is what the replay asks for (`Setting.Good`). -/
-open Aeneas Aeneas.Std Result bald_wasm_archive_resolve ParseRun
+open Aeneas Aeneas.Std Result bald_wasm_archive_rounds ParseRun
 open WasmChosen (Spelled Stands Read shows_right replayed)
 open WasmGroups (Grouped)
 open WasmNamed (Made Spells)
@@ -12,7 +12,7 @@ open WasmReorder (Syms symsOf)
 open WasmRows (rangeOf seenOf)
 namespace WasmRounds
 set_option linter.unusedSectionVars false
-variable {σ : Type} [bald_wasm_archive_resolve.Foreign σ] [bald_wasm_archive_resolve.Calls σ]
+variable {σ : Type} [bald_wasm_archive_rounds.Foreign σ] [bald_wasm_archive_rounds.Calls σ]
 abbrev Object := WasmWinner.Object
 abbrev Names := bald_wasm_names.names.Names
 

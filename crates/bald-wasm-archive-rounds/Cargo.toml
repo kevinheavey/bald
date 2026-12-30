@@ -1,20 +1,26 @@
 [package]
-name = "bald-wasm-archive-index"
+name = "bald-wasm-archive-rounds"
 include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "5.0.0"
+version = "1.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
 bald-par.workspace = true
-bald-archive-providers.workspace = true
 bald-wasm-archive.workspace = true
 bald-wasm-inputs.workspace = true
+bald-archive-extract.workspace = true
+bald-archive-providers.workspace = true
+bald-wasm-archive-lto.workspace = true
+bald-wasm-load-symbols.workspace = true
 bald-wasm-names.workspace = true
+bald-wasm-object.workspace = true
+bald-wasm-resolution.workspace = true
 anyhow.workspace = true
+hashbrown.workspace = true
 
 [lints]
 workspace = true

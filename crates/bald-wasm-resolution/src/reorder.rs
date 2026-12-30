@@ -6,6 +6,7 @@ use bald_wasm_load_symbols::Symbols;
 use hashbrown::HashMap;
 
 /// Put the object of an archive member behind the others. It is active.
+#[inline]
 pub fn admit<T>(
     (objects, active, members): (&mut Vec<T>, &mut Vec<bool>, &mut [Option<usize>]),
     member: usize,

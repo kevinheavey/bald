@@ -1,10 +1,10 @@
-import WasmArchiveResolve
+import WasmArchiveRounds
 import PartialLoop
 import ParseRun
 
 /-! Which of several definitions a name goes to (`bald_wasm_resolution::winner`), in plain terms. This is about links without LTO:
 `Native` says that no name has a definition from bitcode. -/
-open Aeneas Aeneas.Std Result bald_wasm_archive_resolve bald_wasm_archive_resolve.bald_wasm_resolution ParseRun
+open Aeneas Aeneas.Std Result bald_wasm_archive_rounds bald_wasm_archive_rounds.bald_wasm_resolution ParseRun
 namespace WasmWinner
 set_option linter.unusedSectionVars false
 set_option linter.unusedSimpArgs false

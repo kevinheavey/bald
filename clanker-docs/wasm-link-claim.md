@@ -178,7 +178,7 @@ The driver is `link_impl` in [link.rs](../crates/bald-wasm-frontend/src/link.rs)
 | --- | --- | --- |
 | Arguments | `bald_wasm_args::parse_link` | [Option histories, limits, output kinds, entry point](aeneas.md#webassembly-runtime-options-and-backend-readers). None says that the result is that of `Settings.parse` |
 | Reading | `bald_wasm_load::load::run`, `bald_wasm_parse`, `bald_wasm_archive` | [Symbols and relocations of an object](link-wasm.md#what-is-proved-about-balds-parser), numbers and [custom sections](../verification/aeneas/WasmCustom.lean) |
-| Selection | `archive_resolve::run`, which calls [`load_order::order`](../crates/bald-wasm-load-order/src/load_order.rs) and `select::definitions` | **[The order of the files](#the-order-of-the-files)** and **[the winner of each name](#the-definition-of-each-name)**. [Names under `--wrap`](../verification/aeneas/WrapHistory.lean) |
+| Selection | `archive_resolve::run`, which runs [`rounds`](../crates/bald-wasm-archive-rounds/src/lib.rs) and calls [`load_order::order`](../crates/bald-wasm-load-order/src/load_order.rs) and `select::definitions` | **[The order of the files](#the-order-of-the-files)** and **[the winner of each name](#the-definition-of-each-name)**. [Names under `--wrap`](../verification/aeneas/WrapHistory.lean) |
 | Liveness | `bald_wasm_gc_roots::prepare`, `bald_wasm_gc_walk::walk` | **[The ordered walk](#what-stays)**. [The bitmaps of marks](../verification/aeneas/MarkEnd.lean) |
 | Numbers | `bald_wasm_imports::imports::run`, `bald_wasm_memory_layout::layout`, `bald_wasm_memory_values::assign`, `bald_wasm_image_layout::layout::prepare` | [Functions](#which-numbers-functions-have), [imports](#which-numbers-imports-have), [table entries, globals and tags](#table-entries-and-the-modules-own-globals-and-tags), [tables](#which-numbers-tables-have), [data](#where-bald-places-data), [order of segments](../verification/aeneas/WasmDataGroups.lean), [stack and heap](../verification/aeneas/WasmPlace.lean), [merged types](../verification/aeneas/WasmTypeMerge.lean) |
 | Code, Data | `bald_wasm_patch::Patcher` fills in the fields. `bald_wasm_image_code::emit` places bodies. `bald_wasm_image_data::join` and `bald_wasm_segments` place data | **[Both stages, given the numbers](#balds-functions)**. [Each relocation type](link-wasm-reloc.md#what-is-proved-about-bald): formula, range and bytes. [Compressed fields](../verification/aeneas/WasmShortenFill.lean) |
@@ -343,7 +343,7 @@ The proof has two layers:
 
 The theorem assumes:
 
-- What the caller passes describes the files (`Setting.Good`, `Lists`, `Placed`). That is for the proof about `archive_resolve::run`. Names that no file mentions and
+- What the caller passes describes the files (`Setting.Good`, `Lists`, `Placed`). That is for the proof about [all rounds](#the-definition-of-each-name). Names that no file mentions and
   members that define nothing may be missing.
 - Each name has one signature, and nothing asks for a trace (`Native`).
 - **Files agree about COMDAT groups that they share** (`Agree`): a group has the same names in each file, equally strong.
@@ -404,7 +404,7 @@ linker read its file (`active_right`). Objects of the command line are always re
 
 **Numbers of names.** The replay knows names by numbers. `Names` gives them out: a name keeps its number, and no other name gets it (`Interned` in
 [WasmNamed](../verification/aeneas/WasmNamed.lean)). `met_exact` in [WasmMeet](../verification/aeneas/WasmMeet.lean) proves that a file's rows have the numbers of its symbols' names
-and that the numbers of earlier files stay right, as long as there are at most 2^32 names. The row of each native archive member has the numbers of the names that its symbol table
+and that the numbers of earlier files stay right. Bald stops if there are more names or symbols than 32 bits can number. The row of each native archive member has the numbers of the names that its symbol table
 defines, in their order (`offers_exact` in [WasmOffers](../verification/aeneas/WasmOffers.lean)), as `Setting.Good.definitions` asks. The first member that offers a name is the one
 that `IdMemberOrder.first_provider` gives (`first_exact` in [ProviderChoice](../verification/aeneas/ProviderChoice.lean)). For many members Bald first numbers their names with several
 threads (`parallel_inputs`). That is not proved.
@@ -412,11 +412,20 @@ threads (`parallel_inputs`). That is not proved.
 **Members and objects.** A loaded member gets the next object (`admit_exact` in [WasmAdmitted](../verification/aeneas/WasmAdmitted.lean)). So each object that the command doesn't
 name belongs to one member, as `active_right` and `Setting.Good` ask.
 
-**All rounds.** `archive_resolve::run` chooses members, records what it loaded, calls `order`, and starts again while `order` asks for more. It is too large to translate whole, so
-[WasmRounds](../verification/aeneas/WasmRounds.lean) has a theorem for each step of a round. New objects get their COMDAT groups decided on (`decided`) and are recorded one after the
-other (`Recorded.next`), if need be with the numbers of their archive members (`offered_right`). What this keeps true gives `Setting.Good`, which `order_right` asks for (`good`). That
-`run` takes just these steps is **open**. So far one has to read its code for that. The reader of archives owes that the names which it finds in a member are those that the file defines
-for others (`scanned`).
+**All rounds.** Members are loaded in rounds: Bald decides on COMDAT groups, records what is new, chooses a member and loads it, until the order of the inputs asks for no other.
+[`rounds`](../crates/bald-wasm-archive-rounds/src/lib.rs) is that loop. It owns the [state](../crates/bald-wasm-archive-rounds/src/state.rs): the objects, which of them are active, the
+object of each member, and the recorded symbols. What decides, reports and compiles bitcode is behind the trait `Steps`, which `archive_resolve` implements. Each step gets just the part of the state
+that it can change, so Rust's types say what the others would have to be read for. `rounds_right` in [WasmSteps](../verification/aeneas/WasmSteps.lean) proves of all rounds, whichever members the steps choose:
+
+- Each object is that of a file of the command or of one archive member, and has the symbols and groups of that file (`Kept`).
+- The groups are decided on as in one go over the objects, in the order in which they came (`Kept.settled`).
+- The symbols of all objects are recorded with the numbers of their names before `order` gets them. Then the replay has what `order_right` asks for (`Kept.replays`).
+
+It holds from the state that `State::new` makes (`started`). If no archive or library is there, `direct` ends the first round before anything is recorded (`Ended`).
+
+What it asks of the steps is `Native`, for links without bitcode: they load what the reader of objects makes of the member, only add to the names, reject no group, and compile nothing.
+**None of this is proved yet.** To see it in the code, read [steps.rs](../crates/bald-wasm-archive-resolve/src/archive_resolve/steps.rs): `reject` and `generate` do nothing without bitcode,
+and names are only ever added with `Names::intern`. The reader of archives owes that the names which it finds in a member are those that the file defines for others (`scanned`).
 
 **For the later stages.** `selected` in [WasmSelected](../verification/aeneas/WasmSelected.lean) reads Bald's objects, table of definitions and `resolve` as a `Selected`, and
 `selected_right` proves what `Selected.Fits` says about files, for links without `--wrap`: which symbol stands for which, and what it is. The reader of objects owes that a symbol of
@@ -427,8 +436,8 @@ chooses them. [WasmMade](../verification/aeneas/WasmMade.lean) proves that the f
 that names for bounds belong to sections of active objects that C code can name (`bounded_exact`, `identifier_exact`). So the claim lets the linker define all of them
 (`fixed_made`, `bounds_right`), as `Fits.rest` asks. The reader owes that a data segment has the name that it has in its file.
 
-**Next:** a theorem that `run` takes just the steps above, in their order. For that, the loop has to leave the steps to a type of its own (as `Numbers` does for `record`), so
-that Aeneas can translate it. Then that `prepare` adds just these names, so `Fits.rest` and `Fits.made`. And how the inputs come in their order (`Lists`, `Placed`), from `bald_wasm_load::load::run`.
+**Next:** what the last step does with the order (`reorder` in [archive_resolve.rs](../crates/bald-wasm-archive-resolve/src/archive_resolve.rs)): that it calls `reselect_comdats`, `permute` and
+`replay_definitions` as the theorems above need (`Arranged`). That `prepare` adds just these names, so `Fits.rest` and `Fits.made`. And how the inputs come in their order (`Lists`, `Placed`), from `bald_wasm_load::load::run`.
 
 Incremental links are not part of the claim. They need an argument of their own, as [for ELF](lean-linker-roadmap.md#stream-11-incremental-equivalence).
 

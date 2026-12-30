@@ -28126,18 +28126,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bald-wasm-archive-index"
-version = "5.0.0"
-dependencies = [
- "anyhow",
- "bald-archive-providers",
- "bald-par",
- "bald-wasm-archive",
- "bald-wasm-inputs",
- "bald-wasm-names",
-]
-
-[[package]]
 name = "bald-wasm-archive-lto"
 version = "3.0.0"
 dependencies = [
@@ -28173,6 +28161,7 @@ version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-providers",
+ "bald-llvm-lto",
  "bald-par",
  "bald-rayon",
  "bald-wasm-archive",
@@ -28193,15 +28182,14 @@ dependencies = [
  "bald-args-diagnostics",
  "bald-env",
  "bald-input-storage",
- "bald-llvm-lto",
  "bald-llvm-string-set",
  "bald-par",
  "bald-rayon",
  "bald-timing",
  "bald-wasm-archive",
- "bald-wasm-archive-index",
  "bald-wasm-archive-lto",
  "bald-wasm-archive-prefetch",
+ "bald-wasm-archive-rounds",
  "bald-wasm-definitions",
  "bald-wasm-got-module",
  "bald-wasm-inputs",
@@ -28222,6 +28210,24 @@ dependencies = [
  "bald-wasm-variants",
  "bald-wasm-why-replay",
  "bald-wasm-wrap",
+ "hashbrown 0.15.5",
+]
+
+[[package]]
+name = "bald-wasm-archive-rounds"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-archive-extract",
+ "bald-archive-providers",
+ "bald-par",
+ "bald-wasm-archive",
+ "bald-wasm-archive-lto",
+ "bald-wasm-inputs",
+ "bald-wasm-load-symbols",
+ "bald-wasm-names",
+ "bald-wasm-object",
+ "bald-wasm-resolution",
  "hashbrown 0.15.5",
 ]
 

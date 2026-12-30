@@ -1,7 +1,7 @@
 import WasmGroups
 
 /-! Putting the objects in another order (`bald_wasm_resolution::reorder`). -/
-open Aeneas Aeneas.Std Result bald_wasm_archive_resolve bald_wasm_archive_resolve.bald_wasm_resolution ParseRun
+open Aeneas Aeneas.Std Result bald_wasm_archive_rounds bald_wasm_archive_rounds.bald_wasm_resolution ParseRun
 namespace WasmPermute
 open WasmWinner (index_slice index_mut_vec index_vec)
 variable {σ : Type} [Foreign σ] [Calls σ]
