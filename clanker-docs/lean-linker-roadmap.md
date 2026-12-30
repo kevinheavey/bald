@@ -3720,13 +3720,16 @@ Custom sections other than debug information, whose places the claim has in `Lin
 `__start_x`, `__stop_x`, `__rodata_start` and `__rodata_end` are [where the claim wants them](wasm-link-claim.md#the-stack-the-heap-and-the-names-of-these-places), given the
 addresses of the segments, except in a section that mixes strings with other data.
 
+The linker's own globals hold [what the claim asks of their names](../verification/aeneas/WasmGlobalMade.lean). `__tls_base` does so also if the start function sets it
+(`Block.Ready.first`, `Home.Loaded.holds`).
+
 All conditions of the theorems about memory and threads held for 130 links of the tests, 69 of them with threads. Those on the relocator, on start functions without
 threads and on types held for 114 links, half of them with threads. They are programs and shared libraries, and the numbers come from a dump of Bald's or from the module.
 
 **Next:**
 
 1. That `image::append` and `layout::prepare` pass the right numbers. What `runs_counted` asks of the reader of objects (`Sources`).
-2. The linker's own names.
+2. The linker's own names: `__heap_end`, `__dso_handle` and `__wasm_first_page_end` from `Edges`, and the wrappers of commands.
 3. That the rows that `places` and `gather` get are `Link.contributions`, once the reader of objects is described, and that the names are UTF-8.
 
 **Done when** both stages are proved about Bald, given the numbers.

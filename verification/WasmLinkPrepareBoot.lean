@@ -533,6 +533,29 @@ theorem Block.Ready.writes {out : Module} {h : Home} {flag : Nat} {b : Block} {p
   unfold WasmLink.Meaning.writes
   simp only [laid.shared, ite_true, boot, Option.map_some, Option.getD_some, none_, List.append_nil]
 
+/-- The first thread's own block is the one that memory has. -/
+theorem Block.Ready.first {out : Module} {h : Home} {flag : Nat} {b : Block} {pieces : List Chunk} {n : Nat} {body : Bytes}
+    {pre : List Op} {sets : List (Nat × Address)} (ready : b.Ready out h flag pieces) (opens : Opens out h pre sets)
+    (start : out.start = some n) (there : functionAt out n = some (⟨[], []⟩, body)) (code : inlined? out body = some (pre ++ b.startOps h flag pieces))
+    (own : pieces.any (·.local_) = true) : firstValue? out b.global = some ⟨homeBase out, b.base⟩ := by
+  obtain ⟨_, _, boot⟩ := ready.boot_after opens start there code
+  have found : ∀ (l : List (Nat × Address)) rest, (∀ p ∈ l, p.1 ≠ b.global) →
+      (l ++ (b.global, (⟨homeBase out, b.base⟩ : Address)) :: rest).lookup b.global = some ⟨homeBase out, b.base⟩ := by
+    intro l rest
+    induction l with
+    | nil => intro _; simp
+    | cons p l ih =>
+      intro h
+      rw [List.cons_append, List.lookup_cons, show (b.global == p.1) = false by simpa using fun k => h p List.mem_cons_self k.symm]
+      exact ih fun q m => h q (List.mem_cons_of_mem _ m)
+  unfold firstValue?
+  rw [boot]
+  simp only [Option.bind_some, Block.firstSets, own, ite_true, List.append_assoc, List.cons_append, List.nil_append]
+  rw [found _ _ fun p m => ?_]
+  · rfl
+  · obtain ⟨q, mq, rfl⟩ := List.mem_map.mp (List.mem_reverse.mp m)
+    exact (ready.pointers q mq).1
+
 /-- **Each new thread gets its thread-locals**, as the first one has them. -/
 theorem Block.Ready.setsUp {l : Link} {out : Module} {im : Image} {h : Home} {flag : Nat} {b : Block} {pieces : List Chunk} {n k : Nat} {body body' : Bytes}
     {pre : List Op} {sets : List (Nat × Address)} (ready : b.Ready out h flag pieces) (laid : Laid out b pieces) (opens : Opens out h pre sets)
@@ -573,6 +596,7 @@ theorem Block.Ready.setsUp {l : Link} {out : Module} {im : Image} {h : Home} {fl
     exact (Array.getElem?_eq_some_iff.mp found).1
 
 #print axioms Block.Ready.begins
+#print axioms Block.Ready.first
 #print axioms Block.Ready.setsUp
 
 end WasmLink.Meaning
