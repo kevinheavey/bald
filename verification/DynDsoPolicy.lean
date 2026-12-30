@@ -259,7 +259,8 @@ theorem physicalWinner (f : Flags) (provider : Option Nat) (available : Lib → 
 /-- One regular object and one provider, with an unrelated object first.
 Requests come before all inputs. In this family the history collector
 sees only COMMON. A final section definition is an event only when the
-name was requested. -/
+name was requested. In LLD mode COMMON storage that the provider's variable
+of the same size replaces needs the provider, like a reference. -/
 def initial (d : Lib) (n : NameBytes) (k : Option Archive.Kind) (lld forced after : Bool) :=
   let idx := if after then 3 else 2
   let rank := if after then 2 else 3
@@ -269,8 +270,9 @@ def initial (d : Lib) (n : NameBytes) (k : Option Archive.Kind) (lld forced afte
   let order : Order := ⟨[idx],[rank]⟩
   let root := request (!lld) false [d] n defn
   let arch := archiveDemand order [d] n forced defn
+  let replaced := k == some .common && (definition d.lib n).any (displaces d)
   let start : State := { flags := { archive := arch, regular := (forced && root) ||
-    (lld && k == some .strongRef) } }
+    (lld && (k == some .strongRef || replaced)) } }
   let found := if forced then
     (answered order [n] (!lld) (fun _ => false) (fun _ => defn)).map (fun e => (e.1,Event.strong))
     else []

@@ -343,6 +343,25 @@ fn lld_73693_common_symbol_defers_to_shared_library_definition() {
     assert_eq!(obj.ndx, "UND", "obj was allocated locally: {obj:?}");
 }
 
+/// `--as-needed` dropped the library whose variable had taken the place of a COMMON one that no section refers to. The
+/// output still named the variable, and nothing defined it any more.
+#[test]
+fn a_library_that_replaces_an_unreferenced_common_symbol_is_needed() {
+    let Some(t) = ready(&["llvm-mc"]).then(TestDir::new) else { return };
+    asm(&t, "lib1", ".data\n.globl obj\n.type obj,@object\n.size obj,8\nobj: .quad 5\n");
+    asm(&t, "c2", ".comm obj,8,8\n.text\n.globl get\nget: ret\n");
+    lld_ok(&t, &["-shared", "lib1.o", "-soname", "libone.so", "-o", "libone.so"]);
+    for kind in ["-shared", "-pie", "-no-pie"] {
+        for inputs in [["c2.o", "--as-needed", "libone.so"], ["--as-needed", "libone.so", "c2.o"]] {
+            lld_ok(&t, &[&[kind, "-e", "get", "-o", "two"][..], &inputs].concat());
+            let undefined = symbol(&t.path("two"), "obj", true).is_some_and(|obj| obj.ndx == "UND");
+            assert!(undefined, "{kind} {inputs:?}");
+            let dynamic = readelf_stdout(&["-dW"], &t.path("two"));
+            assert!(dynamic.contains("[libone.so]"), "{kind} {inputs:?}\n{dynamic}");
+        }
+    }
+}
+
 /// The library's variable took the place of a COMMON one that the version script keeps private to the output too: the two
 /// then shared storage, and a script that names the variable was refused as naming an undefined symbol.
 #[test]
