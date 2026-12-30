@@ -5,7 +5,11 @@ permissions:
   contents: read
 jobs:
   order:
-    runs-on: macos-26
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-26-intel, macos-14, macos-26, macos-15]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7

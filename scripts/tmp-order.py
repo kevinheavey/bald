@@ -4,6 +4,7 @@ from pathlib import Path
 work = Path(sys.argv[1]); work.mkdir(parents=True, exist_ok=True); os.chdir(work)
 LINKERS = [l.split() for l in sys.argv[2:]]
 MAC = sys.platform == "darwin"
+ARCH = os.uname().machine if MAC else "arm64"
 sdk = subprocess.check_output(["xcrun","--show-sdk-path"], text=True).strip() if MAC else os.environ["SDK"]
 AR = ["ar", "rcs"] if MAC else ["llvm-ar", "--format=darwin", "rcs"]
 def data(var, *needs, commons=()):   # data for a tentative name, and needs others
@@ -24,7 +25,7 @@ for name, (var, needs, commons) in O.items():
     text = source(name, var, needs, commons)
     if name in ("main", "main2", "plain", "both"): text += "int main(void) { return 0; }\n"
     Path(name + ".c").write_text(text)
-subprocess.check_call(["clang", *([] if MAC else ["--target=arm64-apple-macos13.0"]), "-mmacos-version-min=13.0", "-arch", "arm64", "-O1", "-fcommon", "-c", *(n + ".c" for n in O)] if MAC
+subprocess.check_call(["clang", *([] if MAC else ["--target=arm64-apple-macos13.0"]), "-mmacos-version-min=13.0", "-arch", ARCH, "-O1", "-fcommon", "-c", *(n + ".c" for n in O)] if MAC
     else ["clang", "--target=arm64-apple-macos13.0", "-O1", "-fcommon", "-c", *(n + ".c" for n in O)])
 CASES = ["main [d n]", "main [n d]", "[d n] main", "[n d] main", "main [d] [n]", "main [n] [d]", "[n] main [d]", "[d] main [n]",
   "main [d n] other", "main [n d] other", "main2 [d n e m]", "main2 [e m d n]", "main2 [m e n d]", "main2 [n m e d]", "main2 [d e] [m n]",
@@ -40,7 +41,7 @@ for case in CASES:
         else: args.append(part + ".o")
     out = []
     for l in LINKERS:
-        r = subprocess.run([*l, "-arch", "arm64", "-platform_version", "macos", "13.0", "13.0", "-syslibroot", sdk, *args, "-lSystem", "-o", "out"], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        r = subprocess.run([*l, "-arch", ARCH, "-platform_version", "macos", "13.0", "13.0", "-syslibroot", sdk, *args, "-lSystem", "-o", "out"], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         if r.returncode: out.append("error " + r.stdout[:200]); continue
         if MAC: out.append(subprocess.check_output(["./out"], text=True).strip())
         else:
