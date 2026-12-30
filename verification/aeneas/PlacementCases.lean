@@ -28,4 +28,10 @@ def MoveChain := match (destination (.from [none,some (0#u32,8#u64),some (1#u32,
   | .ok (o,by_) => some (o.val,by_.val)
   | _ => none
 
+/-- All goes up by 10 bytes from 4 on, and by 20 from 6 on. -/
+def MoveBreak := match (Placements.spread (given [at_ 1#u32 3#u64,at_ 1#u32 4#u64,at_ 1#u32 7#u64] (by simp; scalar_tac)) 1#u32 (.from [(4#u64,10#u64),(6#u64,20#u64)] (by simp; scalar_tac))).match with
+  | .ok (some _,p) => some (p.stored.val.map fun (x : bald_pe_write_plan.Placement) => x.off.val)
+  | _ => none
+def MoveBreaks := MoveBreak
+
 end PlacementCases

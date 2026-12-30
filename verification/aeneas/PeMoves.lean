@@ -245,6 +245,108 @@ theorem Trail.merge {moves : List (Option (Std.U32 × Std.U64))} {s d : Std.U32}
 #print axioms send_ok
 #print axioms destination_ok
 #print axioms Trail.merge
+/-- How far `breaks` move what is at `offset`: as far as the last one that begins there or before says. -/
+def far (breaks : List (Std.U64 × Std.U64)) (offset : Nat) : Nat := ((breaks.filter fun b => decide (b.1.val ≤ offset)).getLast?).elim 0 (·.2.val)
+
+/-- **One break more is one more move,** of all that is behind it, by what it goes further than the one before. So breaks are `Packed.Step.shift`, once for each, the last one first. -/
+theorem far_last (breaks : List (Std.U64 × Std.U64)) (b : Std.U64 × Std.U64) (offset : Nat) :
+    far (breaks++[b]) offset = if b.1.val ≤ offset then b.2.val else far breaks offset := by
+  unfold far
+  rw [List.filter_append]
+  by_cases h : b.1.val ≤ offset <;> simp [h]
+
+private theorem front_filter {α : Type} (P : α → Bool) : ∀ l : List α, l.Pairwise (fun a b => P b = true → P a = true) → l.filter P = l.take (l.countP P)
+  | [], _ => by simp
+  | a :: l, order => by
+    obtain ⟨one,rest⟩ := List.pairwise_cons.mp order
+    cases pa : P a with
+    | true => rw [List.filter_cons_of_pos pa,List.countP_cons_of_pos pa,List.take_succ_cons,front_filter P l rest]
+    | false =>
+      have none_ : ∀ b ∈ l, ¬P b = true := fun b m pb => by rw [one b m pb] at pa; cases pa
+      rw [List.filter_cons_of_neg (by simp [pa]),List.countP_cons_of_neg (by simp [pa]),List.countP_eq_zero.mpr none_,List.filter_eq_nil_iff.mpr none_]
+      rfl
+
+theorem distance_ok (breaks : Slice (Std.U64 × Std.U64)) (offset : Std.U64) (sorted : breaks.val.Pairwise fun a b => a.1.val ≤ b.1.val) :
+    Gives (distance breaks offset) fun d => d.val = far breaks.val offset.val := by
+  let P : Std.U64 × Std.U64 → Bool := fun b => decide (b.1.val ≤ offset.val)
+  have front := SliceParts.first_ones P breaks.val (sorted.imp fun h k => by simp only [P,decide_eq_true_eq] at *; omega)
+  have take := front_filter P breaks.val (sorted.imp fun h k => by simp only [P,decide_eq_true_eq] at *; omega)
+  unfold distance
+  refine Gives.step fun passed h1 => ?_
+  have count := SliceParts.part_ok (cut := breaks.val.countP P) List.countP_le_length (fun i h => by
+    change ok (decide ((breaks.val[i]).1 ≤ offset),offset) = _
+    rw [← front i h]
+    rfl) passed h1
+  unfold far
+  rw [show breaks.val.filter (fun b => decide (b.1.val ≤ offset.val)) = breaks.val.take passed.val from count ▸ take]
+  have inside : passed.val ≤ breaks.val.length := count ▸ List.countP_le_length
+  refine Gives.step fun o h2 => ?_
+  have spec := Std.Usize.checked_sub_bv_spec passed 1#usize
+  rw [ok_inj h2] at spec
+  cases o with
+  | none =>
+    have zero : passed.val = 0 := by simpa using spec
+    exact Gives.ret (by rw [zero]; rfl)
+  | some i =>
+    refine Gives.step fun ⟨a,d⟩ h3 => Gives.ret ?_
+    have iv : i.val+1 = passed.val := by
+      have le : 1 ≤ passed.val := by simpa using spec.1
+      have sub : i.val = passed.val-1 := by simpa using spec.2.1
+      omega
+    have at_ := SliceParts.got_slice _ h3
+    rw [List.getLast?_eq_getElem?,List.length_take,Nat.min_eq_left inside,List.getElem?_take_of_lt (by omega),show passed.val-1 = i.val by omega,at_]
+    rfl
+
+/-- What is in section `out` goes up by what `breaks` say. -/
+def Spread (out : Std.U32) (breaks : List (Std.U64 × Std.U64)) (p q : Placement) : Prop :=
+  (Kept p ∧ p.out = out → q = {p with off := q.off} ∧ q.off.val = p.off.val+far breaks p.off.val) ∧ (¬(Kept p ∧ p.out = out) → q = p)
+
+theorem spread_ok (p : Placements) (out : Std.U32) (breaks : Slice (Std.U64 × Std.U64)) (sorted : breaks.val.Pairwise fun a b => a.1.val ≤ b.1.val) :
+    Gives (p.spread out breaks) fun r => r.1 = some () → List.Forall₂ (Spread out breaks.val) p.stored.val r.2.stored.val ∧ r.2.slots = p.slots ∧ r.2.collected = p.collected := by
+  unfold Placements.spread
+  refine Gives.step (m := alloc.vec.IntoIteratorMutVec.into_iter p.stored) fun ⟨it,into⟩ hit => ?_
+  cases ok_inj hit
+  refine Gives.step fun ⟨r,back⟩ hr => Gives.ret fun some_ => ⟨?_,rfl,rfl⟩
+  refine each p.stored.slice (Spread out breaks.val) ?_ _ hr some_
+  intro i back
+  unfold Placements.spread_loop.body
+  refine Gives.step fun ⟨o,it1,write⟩ hn => ?_
+  rw [next_mut] at hn
+  cases here : p.stored.slice.val[i]? with
+  | none =>
+    rw [here] at hn
+    cases ok_inj hn
+    exact Gives.ret fun _ => ⟨List.getElem?_eq_none_iff.mp here,rfl⟩
+  | some x =>
+    rw [here] at hn
+    cases ok_inj hn
+    dsimp only
+    obtain ⟨b,run,kept_⟩ := dropped x
+    refine Gives.step (m := x.dropped) fun b' hb => ?_
+    cases ok_inj (run.symm.trans hb)
+    split
+    · rename_i gone
+      exact Gives.ret ⟨x,x,rfl,⟨fun h => (kept_.mp gone h.1).elim,fun _ => rfl⟩,rfl⟩
+    · rename_i kept
+      refine Gives.step (m := bald_pe_write_types.OutputSectionId.Insts.CoreCmpPartialEqOutputSectionId.eq x.out out) fun s hs => ?_
+      have hs : decide (x.out = out) = s := ok_inj hs
+      split
+      · rename_i same
+        have same : x.out = out := by simpa [← hs] using same
+        refine Gives.step fun d hd => Gives.step fun o1 ho1 => Gives.step fun cf went => ?_
+        have hd := distance_ok breaks x.off sorted d hd
+        split
+        · rename_i a
+          cases went_on went
+          have sum := added (show Std.U64.checked_add x.off d = some a by simpa [lift] using ho1)
+          exact Gives.ret ⟨x,{x with off := a},rfl,⟨fun _ => ⟨rfl,hd ▸ sum⟩,fun no => (no ⟨Classical.not_not.mp fun h => kept (kept_.mpr h),same⟩).elim⟩,rfl⟩
+        · exact Gives.step fun _ up => Gives.ret fun h => (gave_up up h).elim
+      · rename_i other
+        have other : ¬_ := of_decide_eq_false (hs.trans (by simpa using other))
+        exact Gives.ret ⟨x,x,rfl,⟨fun h => (other h.2).elim,fun _ => rfl⟩,rfl⟩
+
+#print axioms distance_ok
+#print axioms spread_ok
 /-- Where that leaves a section, as `Packed.Step.shift` has it. -/
 theorem Shifted.place {out : Std.U32} {start by_ : Nat} {p q : Placement} (h : Shifted out start by_ p q) (kept : Kept p) :
     Kept q ∧ (q.out,q.off.val) = if p.out = out ∧ start ≤ p.off.val then (p.out,p.off.val+by_) else (p.out,p.off.val) := by

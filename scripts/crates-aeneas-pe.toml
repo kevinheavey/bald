@@ -224,10 +224,10 @@ modules = { Straight = [], RunPacking = [], AlignUp = [], LoopRounds = [], Offse
 "core.mem.take" = "fun x => do let fresh ← defaultDefaultInst.default; ok (x, fresh)"
 
 [pe-placements]
-roots = ["crate::Placements::shift", "crate::Placements::join", "crate::Placements::send", "crate::destination"]
+roots = ["crate::Placements::shift", "crate::Placements::join", "crate::Placements::send", "crate::destination", "crate::Placements::spread"]
 include = ["bald_pe_write_plan::_", "bald_pe_write_types::_"]
 cases = "PlacementCases"
-modules = { Straight = [], PartialLoop = [], EachMut = [], SliceParts = [], PeMoves = ["shift_ok", "join_ok", "send_ok", "destination_ok"] }
+modules = { Straight = [], PartialLoop = [], EachMut = [], SliceParts = [], PeMoves = ["shift_ok", "join_ok", "send_ok", "destination_ok", "distance_ok", "spread_ok"] }
 
 # The ELF catalog has the rest of this crate, which the sort by few keys builds on.
 [bucket-sort]
