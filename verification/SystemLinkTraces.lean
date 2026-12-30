@@ -158,10 +158,11 @@ def Joined.span (j : Joined) (k : Kept) : Nat := k.row.length + if j.version == 
 
 def Joined.size (j : Joined) : Nat := header+j.rows.length*stride j.version+(j.rows.map j.span).sum
 
-/-- The joined table at address `base`, given the address of each function. The rows are sorted by address. -/
+/-- The joined table at address `base`, given the address of each function. The rows are sorted by address. Of those that start
+at one address the longest is the last, since a search takes that one. -/
 def Joined.encode (j : Joined) (m : Machine) (base : Nat) (files : Array ObjectFile) (start : Kept → Nat) : ByteArray :=
   let le := m.store
-  let rows := (j.rows.map fun k => (start k,k)).mergeSort fun a b => a.1 ≤ b.1
+  let rows := (j.rows.map fun k => (start k,k)).mergeSort fun a b => a.1 < b.1 || a.1 == b.1 && a.2.row.size ≤ b.2.row.size
   let bare := fun (ns : List Nat) => CoreLink.join (ns.map (le 1))
   let steps := fun (k : Kept) => (if j.version == 3 then le 2 k.row.count ++ bare k.row.form else .empty) ++
     files[k.file]!.sections[k.section_]!.data.extract k.row.first (k.row.first+k.row.length)

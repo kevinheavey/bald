@@ -236,12 +236,36 @@ theorem rows_ (f : File) : rows (link f) places_ 2 outsecs plan.synthetic.val = 
     rw [this]; rfl
   rw [a,b]; rfl
 
+theorem lies_ (f : File) : (link f).lies ⟨0,2,row,0,0⟩ = ((0,1),0x1110) := by
+  show ((0,1),((link f).home (0,1) objectFile.sections[1]!.size).getD 0) = _
+  rw [home_]; rfl
+
+theorem base_ (f : File) : base (link f) ⟨0,2,row,0,0⟩ = 0x1100 := by
+  unfold base
+  rw [lies_,home_]; rfl
+
+theorem tells_ (f : File) : (link f).tells ⟨0,2,row,0,0⟩ = (0x1100,16,[0,0],1,[0,3,8]) := by
+  have h := rows_ f
+  unfold rows at h
+  rw [rows_of] at h
+  exact (List.cons.inj h).1
+
+theorem own_ (f : File) : ownTrace 2 outsecs own = (0x1110,16,[0,0],2,[0,3,16,6,3,24]) := by
+  have h := rows_ f
+  unfold rows at h
+  rw [rows_of] at h
+  exact (List.cons.inj (List.cons.inj h).2).1
+
 theorem functions (f : File) : Functions (link f) places_ 2 outsecs plan.synthetic.val := by
-  refine ⟨fun k mem => ?_,?_,?_,fun o mem x at_ code size => ?_⟩
-  · rw [rows_of,List.mem_singleton] at mem
-    subst mem; rw [start_]; decide
-  · rw [rows_]; simp [Apart]
-  · rw [rows_]; simp
+  have sole : ∀ k ∈ rowsOf (link f) places_, k = ⟨0,2,row,0,0⟩ := fun k mem => by rw [rows_of,List.mem_singleton] at mem; exact mem
+  have mine : ∀ o ∈ plan.synthetic.val, o = own := fun o mem => List.mem_singleton.mp mem
+  refine ⟨fun k mem => ?_,fun k mem => ?_,fun k mem l isL differ => ?_,fun o mem => ?_,fun o mem g isG => ?_,fun o mem k isK => ?_,fun o mem x at_ code size => ?_⟩
+  · rw [sole k mem,start_]; decide
+  · rw [sole k mem,base_,lies_,tells_]; decide
+  · exact absurd (by rw [sole k mem,sole l isL]) differ
+  · rw [mine o mem,own_ f]; decide
+  · rw [mine o mem,mine g isG]; exact .inl rfl
+  · right; rw [mine o mem,sole k isK,own_ f,lies_]
   · rw [present_,List.mem_singleton] at at_
     subst at_
     have : o = own := List.mem_singleton.mp mem

@@ -168,24 +168,17 @@ theorem Apart.symm {a b : SystemLink.Meaning.Case.Trace} (h : Apart a b) : Apart
   · exact .inr (.inr h)
   · exact .inr (.inl h)
 
-/-- In the order of their starts, each function ends where the next one starts, or before. -/
-theorem in_order : ∀ {l : List SystemLink.Meaning.Case.Trace}, l.Pairwise (fun a b => a.1 ≤ b.1) → l.Pairwise Apart → (∀ r ∈ l, 0 < r.2.1) →
-    ∀ x ∈ l.zip (l.drop 1), x.1.1+x.1.2.1 ≤ x.2.1 ∨ x.1 = x.2
-  | [],_,_,_ => by simp
-  | [_],_,_,_ => by simp
-  | a::b::l,sorted,apart,sized => by
+/-- What holds for a row and any later one also holds for a row and the next one. -/
+theorem in_order {α : Type} {S T : α → α → Prop} : ∀ {l : List α}, l.Pairwise S → (∀ a ∈ l, ∀ b ∈ l, S a b → T a b) → ∀ x ∈ l.zip (l.drop 1), T x.1 x.2
+  | [],_,_ => by simp
+  | [_],_,_ => by simp
+  | a::b::l,sorted,each => by
     intro x mem
     have s := List.pairwise_cons.mp sorted
-    have p := List.pairwise_cons.mp apart
     simp only [List.drop_succ_cons,List.drop_zero,List.zip_cons_cons,List.mem_cons] at mem
     rcases mem with rfl | mem
-    · have lo := s.1 b (by simp)
-      have pos := sized b (by simp)
-      rcases p.1 b (by simp) with h | h | h
-      · exact .inr h
-      · exact .inl h
-      · dsimp only at *; omega
-    · exact in_order s.2 p.2 (fun r own => sized r (by simp [own])) x (by simpa using mem)
+    · exact each a (by simp) b (by simp) (s.1 b (by simp))
+    · exact in_order s.2 (fun a h b g => each a (by simp [h]) b (by simp [g])) x (by simpa using mem)
 
 /-- All rows together have the bytes that Bald counts. -/
 theorem before_all {version front : Nat} {files : Slice bald_input_types.ObjectFile} {fdes : List Fde} {made : List Synthetic} {tells : Nat → TraceLoop.Tells}
@@ -247,6 +240,9 @@ theorem bytes_sum {ins : List Input} {rs : List (core.result.Result Input String
     simp only [List.map_cons,List.sum_cons,List.flatMap_cons]
     rw [← ih]; unfold bytesOf; simp
 
+/-- The rows of the inputs that a linker keeps. -/
+def rowsOf (c : Case) (places : List (bald_input_types.InputSectionId × (Nat × Nat))) : List SystemLink.Traces.Kept := places.flatMap fun x => (kssOf c x.2).flatten
+
 /-- What the stage needs to know. The other stages, or the assemblers, provide it. -/
 structure Known (c : Case) (files : Slice bald_input_types.ObjectFile) (places : List (bald_input_types.InputSectionId × (Nat × Nat))) (version front : Nat) (stride : Std.Usize)
     (inputs : Slice bald_input_types.InputSectionId) (parsed : alloc.vec.Vec (core.result.Result Input String)) (joined plan : Plan)
@@ -265,9 +261,10 @@ structure Known (c : Case) (files : Slice bald_input_types.ObjectFile) (places :
     valueOf values flags x.1.file.val sym = some a → c.home (x.2.1,n) c.link.source.files[x.2.1]!.symbols[sym]!.value = some a
   room : ∀ f ∈ plan.synthetic.val, ∀ o : bald_layout_merge_types.OutputSection, outsecs.val[f.section.val]? = some o → o.addr.val+f.offset.val < 2^63
   starts : bald_sframe.starts plan outsecs values flags = ok (.Ok out)
-  /-- The rows are sorted, and written to the section, which has the size that Bald counts. -/
+  /-- The rows are sorted, of those at one address the shorter ones first, and written to the section, which has the size that Bald counts. -/
   perm : order.val.Perm out.val
-  sorted : order.val.Pairwise fun a b => a.1.val ≤ b.1.val
+  sorted : order.val.Pairwise fun a b => a.1.val < b.1.val ∨ a.1.val = b.1.val ∧
+    (tellsOf c version (rowsOf c places) plan.synthetic.val a.2.val).size ≤ (tellsOf c version (rowsOf c places) plan.synthetic.val b.2.val).size
   size : ∃ n, Plan.size plan = ok n ∧ t.val.length = n.val
   wrote : write_sorted stride t plan base files order = ok (.Ok (),t')
   /-- Numbers are in range. -/
@@ -283,20 +280,78 @@ structure Known (c : Case) (files : Slice bald_input_types.ObjectFile) (places :
   most : top ≤ (file x).size
   leads : c.traces = (SystemLink.Traces.table .x86 c.bytes p top).map fun w => (base.val,p,w)
 
-/-- The rows of the inputs that a linker keeps. -/
-def rowsOf (c : Case) (places : List (bald_input_types.InputSectionId × (Nat × Nat))) : List SystemLink.Traces.Kept := places.flatMap fun x => (kssOf c x.2).flatten
-
 /-- What the inputs say about their functions, and Bald about its own. -/
 def rows (c : Case) (places : List (bald_input_types.InputSectionId × (Nat × Nat))) (version : Nat) (outsecs : Slice bald_layout_merge_types.OutputSection) (made : List Synthetic) :
     List SystemLink.Meaning.Case.Trace := (rowsOf c places).map c.tells++made.map (ownTrace version outsecs)
 
-/-- What assemblers and the layout guarantee about functions: each has its place in memory, a size, and nothing of another function. -/
+/-- Where the section with the function of a row starts. -/
+def base (c : Case) (k : SystemLink.Traces.Kept) : Nat := (c.home (c.lies k).1 0).getD 0
+
+/-- What assemblers and the layout guarantee about functions. The rows of one object can contradict each other. -/
 structure Functions (c : Case) (places : List (bald_input_types.InputSectionId × (Nat × Nat))) (version : Nat) (outsecs : Slice bald_layout_merge_types.OutputSection) (made : List Synthetic) : Prop where
   inside : ∀ k ∈ rowsOf c places, 0 ≤ startOf c k ∧ startOf c k < 2^63
-  apart : (rows c places version outsecs made).Pairwise Apart
-  sized : ∀ r ∈ rows c places version outsecs made, 0 < r.2.1
+  /-- A function starts in its section. Only an empty one can start at the end. -/
+  starts : ∀ k ∈ rowsOf c places, base c k ≤ (c.tells k).1 ∧ (c.tells k).1 ≤ (c.lies k).2 ∧ ((c.tells k).1 = (c.lies k).2 → (c.tells k).2.1 = 0)
+  /-- Sections have places of their own, unless Bald folds functions that are the same. -/
+  apart : ∀ k ∈ rowsOf c places, ∀ l ∈ rowsOf c places, (c.lies k).1 ≠ (c.lies l).1 → (c.lies k).2 ≤ base c l ∨ (c.lies l).2 ≤ base c k ∨ c.tells k = c.tells l
+  /-- Bald's own rows have a size, and are about code apart from all that. -/
+  sized : ∀ f ∈ made, 0 < (ownTrace version outsecs f).2.1
+  own : ∀ f ∈ made, ∀ g ∈ made, Apart (ownTrace version outsecs f) (ownTrace version outsecs g)
+  beside : ∀ f ∈ made, ∀ k ∈ rowsOf c places, (ownTrace version outsecs f).1+(ownTrace version outsecs f).2.1 ≤ base c k ∨ (c.lies k).2 ≤ (ownTrace version outsecs f).1
   clear : ∀ f ∈ made, ∀ x ∈ c.present, (c.data x.1).code = true → (c.data x.1).size ≠ 0 →
     (ownTrace version outsecs f).1+(ownTrace version outsecs f).2.1 ≤ x.2 ∨ x.2+(c.data x.1).size ≤ (ownTrace version outsecs f).1
+
+/-- In the order of their addresses, no row reaches into the next one, unless its own object contradicts it. -/
+theorem reaches {c : Case} {places : List (bald_input_types.InputSectionId × (Nat × Nat))} {version : Nat} {outsecs : Slice bald_layout_merge_types.OutputSection} {made : List Synthetic}
+    (functions : Functions c places version outsecs made) {told : List SystemLink.Meaning.Case.Told} (all_ : ∀ k ∈ rowsOf c places, c.told k ∈ told)
+    {a b : SystemLink.Meaning.Case.Trace} (hasA : a ∈ rows c places version outsecs made) (hasB : b ∈ rows c places version outsecs made)
+    (order : a.1 < b.1 ∨ a.1 = b.1 ∧ a.2.1 ≤ b.2.1) :
+    a.1 ≤ b.1 ∧ (a.1+a.2.1 ≤ b.1 ∨ a = b ∨ SystemLink.Meaning.Case.astray told a = true) := by
+  refine ⟨by omega,?_⟩
+  have behind : ∀ k ∈ rowsOf c places, (c.lies k).2 < (c.tells k).1+(c.tells k).2.1 → SystemLink.Meaning.Case.astray told (c.tells k) = true := by
+    intro k mem far
+    unfold SystemLink.Meaning.Case.astray
+    exact List.any_eq_true.mpr ⟨_,all_ k mem,by simp [SystemLink.Meaning.Case.told,far]⟩
+  rcases List.mem_append.mp hasA with hasA | hasA <;> rcases List.mem_append.mp hasB with hasB | hasB <;>
+    obtain ⟨k,isK,rfl⟩ := List.mem_map.mp hasA <;> obtain ⟨l,isL,rfl⟩ := List.mem_map.mp hasB
+  · by_cases same : c.tells k = c.tells l
+    · exact .inr (.inl same)
+    by_cases short : (c.tells k).1+(c.tells k).2.1 ≤ (c.tells l).1
+    · exact .inl short
+    by_cases far : (c.lies k).2 < (c.tells k).1+(c.tells k).2.1
+    · exact .inr (.inr (behind k isK far))
+    by_cases one : (c.lies k).1 = (c.lies l).1
+    · refine .inr (.inr ?_)
+      unfold SystemLink.Meaning.Case.astray
+      refine List.any_eq_true.mpr ⟨_,all_ k isK,?_⟩
+      simp only [Bool.and_eq_true,Bool.or_eq_true]
+      refine ⟨by simp [SystemLink.Meaning.Case.told],.inr (List.any_eq_true.mpr ⟨_,all_ l isL,?_⟩)⟩
+      simp only [SystemLink.Meaning.Case.told,Bool.and_eq_true,beq_iff_eq,bne_iff_ne,decide_eq_true_eq]
+      have h1 : (c.tells k).1 ≤ (c.tells l).1 := by omega
+      have h2 : (c.tells l).1 < (c.tells k).1+(c.tells k).2.1 := by omega
+      exact ⟨⟨⟨one.symm,fun h => same h.symm⟩,decide_eq_true h1⟩,decide_eq_true h2⟩
+    · have sk := functions.starts k isK
+      have sl := functions.starts l isL
+      rcases functions.apart k isK l isL one with h | h | h
+      · omega
+      · have := sl.2.2 (by omega); omega
+      · exact absurd h same
+  · by_cases far : (c.lies k).2 < (c.tells k).1+(c.tells k).2.1
+    · exact .inr (.inr (behind k isK far))
+    have sk := functions.starts k isK
+    have := functions.sized l isL
+    rcases functions.beside l isL k isK with h | h <;> omega
+  · have sl := functions.starts l isL
+    have := functions.sized k isK
+    rcases functions.beside k isK l isL with h | h
+    · omega
+    · have := sl.2.2 (by omega); omega
+  · have := functions.sized k isK
+    have := functions.sized l isL
+    rcases functions.own k isK l isL with h | h | h
+    · exact .inr (.inl h)
+    · exact .inl h
+    · omega
 
 variable {c : Case} {files : Slice bald_input_types.ObjectFile} {places : List (bald_input_types.InputSectionId × (Nat × Nat))} {version front : Nat} {stride : Std.Usize}
     {inputs : Slice bald_input_types.InputSectionId} {parsed : alloc.vec.Vec (core.result.Result Input String)} {joined plan : Plan}
@@ -384,7 +439,7 @@ theorem traceable (known : Known c files places version front stride inputs pars
   have perm : (c.said base.val p w).Perm (rows c places version outsecs plan.synthetic.val) := by
     rw [said,← shouldIs,← told]; exact known.perm.map _
   have found : c.traces = some (base.val,p,w) := by rw [known.leads,known.bytes,isW]; rfl
-  obtain ⟨⟨tables,wanted⟩,asked,tables_,wanted_⟩ := SystemLink.Meaning.Case.traced_ok (c := c) (ts := tsOf c) (kss := kssOf c) fun s mem part => by
+  obtain ⟨⟨tables,told_⟩,asked,tables_,wanted_⟩ := SystemLink.Meaning.Case.traced_ok (c := c) (ts := tsOf c) (kss := kssOf c) fun s mem part => by
     obtain ⟨y,own_,is⟩ := List.mem_map.mp ((known.all_ s).mpr ⟨mem,part⟩)
     rw [← h2] at own_
     obtain ⟨z,inside_,is'⟩ := List.mem_map.mp own_
@@ -396,7 +451,7 @@ theorem traceable (known : Known c files places version front stride inputs pars
     rw [← h2] at own_
     obtain ⟨z,inside_,is'⟩ := List.mem_map.mp own_
     subst is'; exact ⟨z,inside_,is⟩
-  have iff_ : ∀ r, r ∈ wanted ↔ r ∈ (rowsOf c places).map c.tells := by
+  have iff_ : ∀ r, r ∈ told_ ↔ r ∈ (rowsOf c places).map c.told := by
     intro r
     refine (wanted_ r).trans ⟨?_,?_⟩
     · rintro ⟨s,mem,part,k,isK,rfl⟩
@@ -407,6 +462,16 @@ theorem traceable (known : Known c files places version front stride inputs pars
       obtain ⟨y,own_,isK⟩ := List.mem_flatMap.mp isK
       obtain ⟨mem,part⟩ := (known.all_ y.2).mp (List.mem_map_of_mem own_)
       exact ⟨y.2,mem,part,k,isK,rfl⟩
+  have alone : ∀ r, r ∈ told_.map (·.1) ↔ r ∈ (rowsOf c places).map c.tells := by
+    intro r
+    constructor
+    · intro h
+      obtain ⟨w,mem,rfl⟩ := List.mem_map.mp h
+      obtain ⟨k,isK,rfl⟩ := List.mem_map.mp ((iff_ w).mp mem)
+      exact List.mem_map_of_mem isK
+    · intro h
+      obtain ⟨k,isK,rfl⟩ := List.mem_map.mp h
+      exact List.mem_map.mpr ⟨_,(iff_ _).mpr (List.mem_map_of_mem isK),rfl⟩
   refine SystemLink.Meaning.Case.traceable_of asked found v4 (fun s mem => ?_) ?_ (fun r mem => ?_) (fun r mem new y own_ code size_ => ?_)
   · obtain ⟨q,mem,part,isT⟩ := (tables_ s).mp mem
     obtain ⟨z,own_,is⟩ := place q mem part
@@ -423,11 +488,13 @@ theorem traceable (known : Known c files places version front stride inputs pars
       have := h.2 z.2.2 (by rw [← h1]; exact List.mem_map_of_mem own_)
       rw [fp,List.all_eq_true] at this
       exact this s isT
-  · refine in_order ?_ (perm.symm.pairwise functions.apart fun h => h.symm) fun r mem => functions.sized r (perm.mem_iff.mp mem)
-    rw [said,List.pairwise_map]; exact known.sorted
-  · refine perm.mem_iff.mpr (List.mem_append_left _ ((iff_ r).mp mem))
+  · refine in_order (S := fun a b => a.1 < b.1 ∨ a.1 = b.1 ∧ a.2.1 ≤ b.2.1)
+      (T := fun a b => a.1 ≤ b.1 ∧ (a.1+a.2.1 ≤ b.1 ∨ a = b ∨ SystemLink.Meaning.Case.astray told_ a = true)) ?_
+      fun a hasA b hasB order => reaches functions (fun k isK => (iff_ _).mpr (List.mem_map_of_mem isK)) (perm.mem_iff.mp hasA) (perm.mem_iff.mp hasB) order
+    rw [said,List.pairwise_map,rowsIs]; exact known.sorted
+  · refine perm.mem_iff.mpr (List.mem_append_left _ ((alone r).mp mem))
   · rcases List.mem_append.mp (perm.mem_iff.mp mem) with h | h
-    · exact absurd ((iff_ r).mpr h) new
+    · exact absurd ((alone r).mpr h) new
     · obtain ⟨f,isF,rfl⟩ := List.mem_map.mp h
       exact functions.clear f isF y own_ code size_
 

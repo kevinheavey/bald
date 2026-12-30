@@ -46,19 +46,25 @@ theorem traceable_of_untraced {c : Case} (none_ : c.Untraced) (bare : c.traces =
   rw [traced_of_untraced none_]
   simp [bare]
 
+/-- The first row reaches into the second one in the same section, and the second one behind the end of it. The third one is fine, and stays so
+if a function of another section starts in it. -/
+example :
+    let told : List Told := [((100,9,[],0,[]),(0,1),108),((104,8,[],0,[]),(0,1),108),((200,8,[],0,[]),(0,2),208),((204,8,[],0,[]),(0,3),216)]
+    told.map (fun x => astray told x.1) = [true,true,false,false] := by decide +kernel
+
 /-- What the rows of the joined table say. -/
 def said (c : Case) (at_ p : Nat) (t : Traces.Table) : List Trace := t.rows.map fun (r : Traces.Row) =>
   let from_ := if t.fields then at_+(r.site-p) else at_
   trace c.bytes ((from_ : Int)+r.start).toNat r
 
-/-- What Bald has to show: the joined table fits its inputs and is sorted, functions don't overlap, each row that an input wants is
-there, and the others are about code that no input has. -/
-theorem traceable_of {c : Case} {at_ p : Nat} {t : Traces.Table} {tables : List Traces.Table} {wanted : List Trace}
-    (asked : c.traced = some (tables,wanted)) (found : c.traces = some (at_,p,t)) (sorted : t.sorted = true)
+/-- What Bald has to show: the joined table fits its inputs and is sorted, no row reaches into the next one unless its object contradicts it, each row
+that an input wants is there, and the others are about code that no input has. -/
+theorem traceable_of {c : Case} {at_ p : Nat} {t : Traces.Table} {tables : List Traces.Table} {told : List Told}
+    (asked : c.traced = some (tables,told)) (found : c.traces = some (at_,p,t)) (sorted : t.sorted = true)
     (agree : ∀ s ∈ tables, s.version = t.version ∧ s.abi = t.abi ∧ (s.pointers = true ∨ t.pointers = false))
-    (apart : ∀ x ∈ (c.said at_ p t).zip ((c.said at_ p t).drop 1), x.1.1+x.1.2.1 ≤ x.2.1 ∨ x.1 = x.2)
-    (there : ∀ w ∈ wanted, w ∈ c.said at_ p t)
-    (clear : ∀ r ∈ c.said at_ p t, r ∉ wanted → ∀ x ∈ c.present, (c.data x.1).code = true → (c.data x.1).size ≠ 0 →
+    (apart : ∀ x ∈ (c.said at_ p t).zip ((c.said at_ p t).drop 1), x.1.1 ≤ x.2.1 ∧ (x.1.1+x.1.2.1 ≤ x.2.1 ∨ x.1 = x.2 ∨ astray told x.1 = true))
+    (there : ∀ w ∈ told.map (·.1), w ∈ c.said at_ p t)
+    (clear : ∀ r ∈ c.said at_ p t, r ∉ told.map (·.1) → ∀ x ∈ c.present, (c.data x.1).code = true → (c.data x.1).size ≠ 0 →
       r.1+r.2.1 ≤ x.2 ∨ x.2+(c.data x.1).size ≤ r.1) : c.traceable = true := by
   unfold traceable
   rw [asked]
@@ -68,16 +74,16 @@ theorem traceable_of {c : Case} {at_ p : Nat} {t : Traces.Table} {tables : List 
     intro s mem
     obtain ⟨a,b,e⟩ := agree s mem
     rcases e with e | e <;> simp [a,b,e]
-  have g2 : (((c.said at_ p t).zip ((c.said at_ p t).drop 1)).all fun (x : Trace × Trace) => x.1.1+x.1.2.1 ≤ x.2.1 || x.1 == x.2) = true := by
+  have g2 : (((c.said at_ p t).zip ((c.said at_ p t).drop 1)).all fun (x : Trace × Trace) => x.1.1 ≤ x.2.1 && (x.1.1+x.1.2.1 ≤ x.2.1 || x.1 == x.2 || astray told x.1)) = true := by
     rw [List.all_eq_true]; intro x mem
-    rcases apart x mem with h | h <;> simp [h]
-  have g3 : (wanted.all (HashSet.ofList (c.said at_ p t)).contains) = true := by
+    obtain ⟨o,h | h | h⟩ := apart x mem <;> simp [o,h]
+  have g3 : ((told.map (·.1)).all (HashSet.ofList (c.said at_ p t)).contains) = true := by
     rw [List.all_eq_true]; intro w mem
     rw [HashSet.contains_ofList]; exact List.contains_iff_mem.mpr (there w mem)
   unfold said at g2 g3 clear
   simp only [g1,g2,g3,guard,ite_true,Option.bind_some,Option.pure_def,Option.getD_some]
   rw [List.all_eq_true]; intro r mem
-  by_cases known : r ∈ wanted
+  by_cases known : r ∈ told.map (·.1)
   · rw [Bool.or_eq_true]; left
     rw [HashSet.contains_ofList]; exact List.contains_iff_mem.mpr known
   · rw [Bool.or_eq_true]; right
@@ -104,6 +110,16 @@ def tells (c : Case) (k : Traces.Kept) : Trace :=
     | .inside m => (c.home (k.file,m) s.value).getD 0
     | _ => 0
   trace file.sections[k.section_]!.data ((base : Int)+k.addend).toNat k.row
+
+/-- The section of that function, and where it ends. -/
+def lies (c : Case) (k : Traces.Kept) : Section × Nat :=
+  let file := c.link.source.files[k.file]!
+  match file.symbols[k.symbol]!.location with
+  | .inside m => ((k.file,m),(c.home (k.file,m) file.sections[m]!.size).getD 0)
+  | _ => ((k.file,0),0)
+
+/-- A kept row with its section. -/
+def told (c : Case) (k : Traces.Kept) : Told := (c.tells k,c.lies k)
 
 /-- The file has this section. -/
 def kept (c : Case) (f n : Nat) : Bool := (c.places.base[((f,n) : Section)]?).isSome
@@ -138,17 +154,17 @@ structure Sorted (c : Case) (s : Nat × Nat) (ts : List Traces.Table) (kss : Lis
 def takesPart (c : Case) (s : Nat × Nat) : Bool := Traces.named c.link.source.files[s.1]!.sections[s.2]! && !c.link.source.dropped[s.1]!.contains s.2
 
 /-- What `traced` does with a row. -/
-def takes (c : Case) (s : Nat × Nat) (t : Traces.Table) (row : Traces.Row) (out : List Trace) : Option (ForInStep (List Trace)) := do
+def takes (c : Case) (s : Nat × Nat) (t : Traces.Table) (row : Traces.Row) (out : List Told) : Option (ForInStep (List Told)) := do
   let q ← c.link.source.files[s.1]!.sections[s.2]!.relocs.find? (·.offset == row.site)
   if q.code == 0 then return .yield out
   guard (Traces.code .x86 t.version == some q.code)
   match c.link.source.files[s.1]!.symbols[q.symbol]!.location with
   | .inside m => match c.home (s.1,m) c.link.source.files[s.1]!.symbols[q.symbol]!.value with
-    | some base => return .yield (trace c.link.source.files[s.1]!.sections[s.2]!.data ((base : Int)+q.addend).toNat row::out)
+    | some base => return .yield ((trace c.link.source.files[s.1]!.sections[s.2]!.data ((base : Int)+q.addend).toNat row,(s.1,m),(c.home (s.1,m) c.link.source.files[s.1]!.sections[m]!.size).getD 0)::out)
     | _ => return .yield out
   | _ => return .yield out
 
-theorem rows_ok {c : Case} {s : Nat × Nat} {t : Traces.Table} : ∀ (rows : List Traces.Row) (ks : List (Option Traces.Kept)) (out : List Trace),
+theorem rows_ok {c : Case} {s : Nat × Nat} {t : Traces.Table} : ∀ (rows : List Traces.Row) (ks : List (Option Traces.Kept)) (out : List Told),
     rows.mapM (fun (r : Traces.Row) => (do
       let some q := c.link.source.files[s.1]!.sections[s.2]!.relocs.find? (·.offset == r.site) | throw s!"{c.link.source.files[s.1]!.path}: a row for stack traces has no function"
       if q.code == 0 then return none
@@ -157,7 +173,7 @@ theorem rows_ok {c : Case} {s : Nat × Nat} {t : Traces.Table} : ∀ (rows : Lis
         | .inside n => c.kept s.1 n
         | _ => false
       return if stays then some ⟨s.1,s.2,r,q.symbol,q.addend⟩ else none : CoreLink.Result (Option Traces.Kept))) = .ok ks →
-    forIn rows out (c.takes s t) = some (((ks.filterMap id).map c.tells).reverse++out) := by
+    forIn rows out (c.takes s t) = some (((ks.filterMap id).map c.told).reverse++out) := by
   intro rows
   induction rows with
   | nil => intro ks out h; cases h; rfl
@@ -167,7 +183,7 @@ theorem rows_ok {c : Case} {s : Nat × Nat} {t : Traces.Table} : ∀ (rows : Lis
     obtain ⟨k,one,h⟩ := CoreLink.bind_ok.mp h
     obtain ⟨rest,more,h⟩ := CoreLink.bind_ok.mp h
     cases h
-    have step : c.takes s t r out = some (.yield ((k.toList.map c.tells)++out)) := by
+    have step : c.takes s t r out = some (.yield ((k.toList.map c.told)++out)) := by
       cases found : c.link.source.files[s.1]!.sections[s.2]!.relocs.find? (·.offset == r.site) with
       | none => rw [found] at one; cases one
       | some q =>
@@ -200,7 +216,7 @@ theorem rows_ok {c : Case} {s : Nat × Nat} {t : Traces.Table} : ∀ (rows : Lis
               cases one
               obtain ⟨base,isBase⟩ := home_some (v := c.link.source.files[s.1]!.symbols[q.symbol]!.value) lives
               rw [isBase]
-              simp [tells,place,isBase]
+              simp [told,tells,lies,place,isBase]
             | false =>
               simp only [lives,Bool.false_eq_true,ite_false] at one
               cases one
@@ -211,18 +227,18 @@ theorem rows_ok {c : Case} {s : Nat × Nat} {t : Traces.Table} : ∀ (rows : Lis
     rw [ih rest _ more]
     cases k <;> simp
 
-theorem keep_rows {c : Case} {s : Nat × Nat} {t : Traces.Table} {ks : List Traces.Kept} {out : List Trace}
-    (kept_ : Traces.keep .x86 s.1 s.2 c.link.source.files[s.1]! (c.kept s.1) t = .ok ks) : forIn t.rows out (c.takes s t) = some ((ks.map c.tells).reverse++out) := by
+theorem keep_rows {c : Case} {s : Nat × Nat} {t : Traces.Table} {ks : List Traces.Kept} {out : List Told}
+    (kept_ : Traces.keep .x86 s.1 s.2 c.link.source.files[s.1]! (c.kept s.1) t = .ok ks) : forIn t.rows out (c.takes s t) = some ((ks.map c.told).reverse++out) := by
   unfold Traces.keep at kept_
   obtain ⟨rows,each,is⟩ := CoreLink.bind_ok.mp kept_
   cases is
   exact rows_ok t.rows rows out each
 
-theorem tables_ok {c : Case} {s : Nat × Nat} : ∀ (ts : List Traces.Table) (kss : List (List Traces.Kept)) (st : List Traces.Table × List Trace),
+theorem tables_ok {c : Case} {s : Nat × Nat} : ∀ (ts : List Traces.Table) (kss : List (List Traces.Kept)) (st : List Traces.Table × List Told),
     ts.mapM (Traces.keep .x86 s.1 s.2 c.link.source.files[s.1]! (c.kept s.1)) = .ok kss →
-    forIn ts st (fun (t : Traces.Table) (st : List Traces.Table × List Trace) => do
+    forIn ts st (fun (t : Traces.Table) (st : List Traces.Table × List Told) => do
       let out ← forIn t.rows st.2 (c.takes s t)
-      pure (ForInStep.yield (t::st.1,out))) = some (ts.reverse++st.1,((kss.flatten).map c.tells).reverse++st.2) := by
+      pure (ForInStep.yield (t::st.1,out))) = some (ts.reverse++st.1,((kss.flatten).map c.told).reverse++st.2) := by
   intro ts
   induction ts with
   | nil => intro kss st h; cases h; rfl
@@ -234,7 +250,7 @@ theorem tables_ok {c : Case} {s : Nat × Nat} : ∀ (ts : List Traces.Table) (ks
     cases h
     rw [List.forIn_cons,keep_rows one]
     simp only [Option.bind_eq_bind,Option.bind_some,Option.pure_def]
-    have := ih rest (t::st.1,(ks.map c.tells).reverse++st.2) more
+    have := ih rest (t::st.1,(ks.map c.told).reverse++st.2) more
     simp only [Option.bind_eq_bind,Option.pure_def] at this
     rw [this]
     simp
@@ -242,11 +258,11 @@ theorem tables_ok {c : Case} {s : Nat × Nat} : ∀ (ts : List Traces.Table) (ks
 theorem traced_ok {c : Case} {ts : Nat × Nat → List Traces.Table} {kss : Nat × Nat → List (List Traces.Kept)}
     (all_ : ∀ s ∈ Live.places c.link.source, c.takesPart s = true → c.Sorted s (ts s) (kss s)) :
     ∃ z, c.traced = some z ∧ (∀ t, t ∈ z.1 ↔ ∃ s ∈ Live.places c.link.source, c.takesPart s = true ∧ t ∈ ts s) ∧
-      ∀ w, w ∈ z.2 ↔ ∃ s ∈ Live.places c.link.source, c.takesPart s = true ∧ ∃ k ∈ (kss s).flatten, w = c.tells k := by
+      ∀ w, w ∈ z.2 ↔ ∃ s ∈ Live.places c.link.source, c.takesPart s = true ∧ ∃ k ∈ (kss s).flatten, w = c.told k := by
   unfold traced
   dsimp only
-  refine then_ (fun done_ (st : List Traces.Table × List Trace) => (∀ t, t ∈ st.1 ↔ ∃ s ∈ done_, c.takesPart s = true ∧ t ∈ ts s) ∧
-    ∀ w, w ∈ st.2 ↔ ∃ s ∈ done_, c.takesPart s = true ∧ ∃ k ∈ (kss s).flatten, w = c.tells k) (by simp) ?_ ?_
+  refine then_ (fun done_ (st : List Traces.Table × List Told) => (∀ t, t ∈ st.1 ↔ ∃ s ∈ done_, c.takesPart s = true ∧ t ∈ ts s) ∧
+    ∀ w, w ∈ st.2 ↔ ∃ s ∈ done_, c.takesPart s = true ∧ ∃ k ∈ (kss s).flatten, w = c.told k) (by simp) ?_ ?_
   · intro done_ s st mem holds
     by_cases part : c.takesPart s = true
     · have sorted := all_ s mem part
@@ -254,10 +270,10 @@ theorem traced_ok {c : Case} {ts : Nat × Nat → List Traces.Table} {kss : Nat 
         unfold takesPart at part
         cases a : Traces.named c.link.source.files[s.1]!.sections[s.2]! <;> cases b : c.link.source.dropped[s.1]!.contains s.2 <;> simp [a,b] at part ⊢
       rw [go]
-      refine ⟨((ts s).reverse++st.1,(((kss s).flatten).map c.tells).reverse++st.2),?_,?_⟩
+      refine ⟨((ts s).reverse++st.1,(((kss s).flatten).map c.told).reverse++st.2),?_,?_⟩
       · have run := tables_ok (ts s) (kss s) st sorted.rows
         rw [ite_eq_right (by decide),sorted.tables]
-        exact (congrArg (fun o => o >>= fun (r : List Traces.Table × List Trace) => (pure (ForInStep.yield (r.1,r.2)) : Option _)) run)
+        exact (congrArg (fun o => o >>= fun (r : List Traces.Table × List Told) => (pure (ForInStep.yield (r.1,r.2)) : Option _)) run)
       · refine ⟨fun t => ?_,fun w => ?_⟩
         · rw [List.mem_append,List.mem_reverse,holds.1 t]
           constructor

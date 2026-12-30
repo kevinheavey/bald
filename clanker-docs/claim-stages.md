@@ -345,20 +345,29 @@ So Bald and the Lean linker keep the library with `--as-needed`, even if no sect
 ## Stack traces
 
 `TraceWhole.delivers` in [TraceWhole](../verification/aeneas/TraceWhole.lean) proves the only condition of the stage `traces` for `bald-sframe`: the joined table is sorted and says about each function
-that stays exactly what its object says, no two functions overlap, and further rows are only about code that no object has. It covers versions 2 and 3, and both overflow modes.
+that stays exactly what its object says, a search finds each of these rows, and further rows are only about code that no object has. It covers versions 2 and 3, and both overflow modes.
 
 It starts from two records of assumptions. `Known` has what other code does:
 
 - `took`, `all_`: `parse` calls `tables` for exactly the `.sframe` sections of the program, with the bytes, relocations and symbols that the claim sees, and knows which sections stay (`Same.stays`, from 122). `parse` runs in parallel and is not translated.
 - `valued`: the values of symbols are the addresses of the claim (125).
-- `perm`, `sorted`: the parallel sort of `write` sorts.
+- `perm`, `sorted`: the parallel sort of `write` sorts, and `empty_first` puts the shorter of two rows for one address first.
 - `size`, `image`, `leads`: the section has the size that `Plan::size` returned, its bytes reach the file, and a program header leads to it (125).
 - `made`: after `join`, only `add_x86_64_plt` and `add_x86_64_ibt_lazy` changed the table. [TracePlan](../verification/aeneas/TracePlan.lean) proves that they only append well-formed rows and count
   their bytes, and that `Plan::size` is the size of the table. That nothing else changes it can be read in `bald-plt-unwind`, which calls them.
 - Limits: a section has at most 2^39 bytes, the table less than 2^32, which `write` checks, the objects have at most 2^33 rows that stay, and addresses are below 2^63.
 
-`Functions` has what assemblers and the layout guarantee: functions with rows have a size and don't overlap, and Bald's own rows are not about code of an object. An object whose rows overlap breaks this. Bald then writes
-a table that a reader can't search, and the claim is false for the link.
+`Functions` has what assemblers and the layout guarantee: a function starts in its section, sections with functions have places of their own unless Bald folds equal
+functions, and Bald's own rows have a size and are not about code of an object.
+
+**Rows that contradict each other.** An object can have a row that reaches into another function of its section or behind the end of the section (`astray`).
+No compiler writes one. GNU ld 2.42 and Bald keep such rows and sort them like others, LLD 23 copies them, and none of the three says anything. No linker can
+write a table without overlaps for such an object. Until 2026-12-30 the claim asked for one, so the Lean linker refused the link and the proof left
+it out. Now the claim asks that a search finds every row that its object doesn't contradict, and Bald meets that for these objects, too.
+
+**Empty functions.** GNU as writes a row for a function without code. At the end of a section it has the address of the next section's first function.
+A search takes the last row for an address, so the row of the empty function has to come first. GNU ld 2.42 can put it last, and so did Bald. Then a stack trace ends in the
+function behind it. Now Bald and the Lean linker sort rows for one address by their size. In Bald `empty_first` does it, which is tested and not proved, like the sort (`sorted`).
 
 ## Freestanding links
 

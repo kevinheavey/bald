@@ -1066,8 +1066,11 @@ abbrev Trace := Nat × Nat × List Nat × Nat × List Nat
 def trace (b : ByteArray) (start : Nat) (r : Traces.Row) : Trace :=
   (start,r.size,r.form,r.count,((b.extract r.first (r.first+r.length)).toList.map UInt8.toNat))
 
+/-- A row of the inputs, the section with its function, and where that section ends. -/
+abbrev Told := Trace × Section × Nat
+
 /-- The tables of the inputs, and what they say about the functions that the file has. -/
-def traced : Option (List Traces.Table × List Trace) := do
+def traced : Option (List Traces.Table × List Told) := do
   let r := c.link.source
   let mut tables := []
   let mut out := []
@@ -1083,13 +1086,20 @@ def traced : Option (List Traces.Table × List Trace) := do
         let s := r.files[f]!.symbols[q.symbol]!
         let .inside m := s.location | continue
         let some base := c.home (f,m) s.value | continue
-        out := trace d.data ((base : Int)+q.addend).toNat row::out
+        out := (trace d.data ((base : Int)+q.addend).toNat row,(f,m),(c.home (f,m) r.files[f]!.sections[m]!.size).getD 0)::out
   return (tables,out)
 
-/-- Someone who follows the stack by the joined table finds for each function what the inputs say about it. The table has its rows
-in order, and no other row is about code of the inputs. GNU ld 2.42 leaves out the table if `--gc-sections` removes a function. -/
+/-- The object of this row contradicts it: the function would go on behind its section, or another function of the section starts in it.
+No compiler writes such a row. Linkers keep it, and it is of use up to where the next one starts. -/
+def astray (told : List Told) (r : Trace) : Bool := told.any fun (x : Told) =>
+  x.1 == r && (x.2.2 < r.1+r.2.1 || told.any fun (y : Told) => y.2.1 == x.2.1 && y.1 != r && r.1 ≤ y.1.1 && y.1.1 < r.1+r.2.1)
+
+/-- Someone who follows the stack by the joined table finds for each function what the inputs say about it, unless its own object
+contradicts that. A search takes the last row that starts at an address or before it. So the rows are in order, and none reaches
+into the next one. No other row is about code of the inputs. GNU ld 2.42 leaves out the table if `--gc-sections` removes a function. -/
 def traceable : Bool := (do
-  let (tables,wanted) ← c.traced
+  let (tables,told) ← c.traced
+  let wanted := told.map fun (x : Told) => x.1
   let some (at_,p,t) := c.traces | return wanted.isEmpty || c.options.gc
   guard (t.sorted && tables.all fun s => s.version == t.version && s.abi == t.abi && (s.pointers || !t.pointers))
   let rows : List Trace := t.rows.map fun (r : Traces.Row) =>
@@ -1097,7 +1107,7 @@ def traceable : Bool := (do
     trace c.bytes ((from_ : Int)+r.start).toNat r
   let known := HashSet.ofList wanted
   let there := HashSet.ofList rows
-  guard ((rows.zip (rows.drop 1)).all fun (x : Trace × Trace) => x.1.1+x.1.2.1 ≤ x.2.1 || x.1 == x.2)
+  guard ((rows.zip (rows.drop 1)).all fun (x : Trace × Trace) => x.1.1 ≤ x.2.1 && (x.1.1+x.1.2.1 ≤ x.2.1 || x.1 == x.2 || astray told x.1))
   guard (wanted.all there.contains)
   let code := c.present.filter fun (x : Nat × Nat) => (c.data x.1).code && (c.data x.1).size != 0
   return rows.all fun r => known.contains r || code.all fun (x : Nat × Nat) => r.1+r.2.1 ≤ x.2 || x.2+(c.data x.1).size ≤ r.1).getD false

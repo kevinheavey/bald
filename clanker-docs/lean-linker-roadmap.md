@@ -3398,6 +3398,8 @@ Seeds from 4,000,000 on have tables for stack traces, too.
 Tables for stack traces (`.sframe`) are covered now: `traceable` in [Means](../verification/SystemLinkMeaning.lean) says what the joined table has to tell
 about each function. What it says about the PLT is not checked, only that it is not about other code.
 [The stage `traces`](claim-stages.md#stack-traces) is proved for `bald-sframe`: 16 planted faults, all in what the proof reads.
+Since 2026-12-30 that includes objects whose rows overlap. The claim asked for a table that no linker can write for them. Bald's order of rows for one address was wrong, too: an empty
+function could hide the one behind it.
 
 **Links with a placement script are outside the general claim today** (`Covers`). `Means` alone doesn't fit them: scripts decide about RELRO, `_end` and its relatives, the order of
 constructors and which sections share a page. [A statement of its own](link-claim.md#with-a-linker-script) says what a script asks of a file. The checker finds that all files of Bald and

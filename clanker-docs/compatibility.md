@@ -816,6 +816,9 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
 - LLD mode's `.eh_frame_hdr` has no rows for functions of no length. LLD 23
   can list one in place of the function that follows it, whose exceptions
   then end the program.
+- In a joined `.sframe`, a function of no length comes before the one that
+  follows it at the same address. GNU ld 2.42 can put it behind, and then
+  a reader finds no way through the function that follows.
 - With `--gc-sections`, LLD keeps each section without code that an FDE
   names, such as an LSDA or a string, also if its function is dropped
   (checked with LLD 18). GNU ld and Bald keep it only for a live function,

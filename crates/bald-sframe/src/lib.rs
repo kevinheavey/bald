@@ -448,6 +448,7 @@ pub fn write(
 ) -> Result<()> {
     let mut starts = starts(plan, outsecs, values, symbol_flags)?;
     par.sort_unstable(&mut starts);
+    empty_first(&mut starts, plan, files)?;
     // The header has 32 bits for the size of the FDEs and for that of the FREs.
     if plan.size() > u64::from(u32::MAX) {
         bail!(".sframe exceeds 4 GiB");
@@ -478,6 +479,25 @@ fn starts(
         starts.push((outsecs[fde.section.index()].addr + fde.offset, starts.len()));
     }
     Ok(starts)
+}
+/// Order the functions that start at the same address by their size. A reader takes the last row that starts at an address or
+/// before it, so an empty function at the end of a section must not come behind the first function of the next section.
+fn empty_first(starts: &mut [(u64, usize)], plan: &Plan, files: &[FileRef]) -> Result<()> {
+    let size = |index: usize| -> Result<u32> {
+        let Some(fde) = plan.fdes.get(index) else { return Ok(plan.synthetic[index - plan.fdes.len()].size) };
+        let bytes = files[fde.section.file().index()].section_bytes(fde.section.section().index())?;
+        let at = if plan.version == Version::V3 { size_field::<V3_INDEX>(fde.at) } else { size_field::<FDE>(fde.at) };
+        let size = bytes[at..at + 4].try_into()?;
+        Ok(if plan.big_endian { u32::from_be_bytes(size) } else { u32::from_le_bytes(size) })
+    };
+    for same in starts.chunk_by_mut(|a, b| a.0 == b.0).filter(|same| same.len() > 1) {
+        let mut sized = same.iter().map(|&(_, index)| Ok((size(index)?, index))).collect::<Result<Vec<_>>>()?;
+        sized.sort_unstable();
+        for (start, (_, index)) in same.iter_mut().zip(sized) {
+            start.1 = index;
+        }
+    }
+    Ok(())
 }
 /// Fill the table at address `base` with its rows, whose functions and numbers `starts` has in order.
 fn write_sorted<const STRIDE: usize>(

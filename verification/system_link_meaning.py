@@ -28,6 +28,9 @@ FAULTS = {("aimed-pie", "gnu"): "differs: sections", ("called-dynamic", "gnu"): 
           # LLD puts the tables for stack traces one after another, and readers only see the first.
           ("traced-dynamic", "lld"): "differs: stack traces, dynamic section",
           **{(f"traced-{mode}", "lld"): "differs: stack traces" for mode in ("pie", "static", "shared", "script-static")},
+          **{(f"traced-{name}", "lld"): "differs: stack traces" for name in ("torn", "empty")},
+          # A reader finds the row of the empty function and not that of the one behind it.
+          ("traced-empty", "gnu"): "differs: stack traces",
           # LLD names a loader in a program without a dynamic section, and glibc's loader crashes on it.
           ("free-dynamic", "lld"): "differs: dynamic section", ("constants-dynamic", "lld"): "differs: dynamic section"}
 CONSTANTS = "static const int table[] = {1, 2, 3, 4};\nvoid _start(void) { __asm__ volatile(\"syscall\" :: \"a\"(60), \"D\"(*(const int *volatile *)&(const int *){table+2})); __builtin_unreachable(); }\n"
@@ -148,6 +151,38 @@ int far(int x) { volatile int room[40]; room[x&7] = x; return room[x&7]*2; }
 void _start(void) { __asm__ volatile("syscall" :: "a"(60), "D"(near(3)-7)); __builtin_unreachable(); }
 """
 
+# An object whose table contradicts itself: `inner` starts in the row of `_start`, and the last row goes on behind the section.
+TORN = """
+.globl _start
+_start: xorl %edi, %edi
+movl $60, %eax
+inner: syscall
+last: ret
+.section .sframe,"a",@progbits
+.balign 8
+.short 0xdee2
+.byte 2, 0, 3, 0, -8, 0
+.long 3, 3, 9, 0, 60
+""" + "".join(f".long {name}-., {size}, {3*n}, 1, 0\n" for n, (name, size) in enumerate((("_start", 9), ("inner", 2), ("last", 5)))) + \
+    ".byte 0, 3, 8\n"*3 + '.section .note.GNU-stack,"",@progbits\n'
+# The empty function has the address of `_start`, which the script puts behind it.
+EMPTY = """
+.cfi_sections .sframe
+.globl _start
+_start: .cfi_startproc
+xorl %edi, %edi
+movl $60, %eax
+syscall
+.cfi_endproc
+.section .text.unlikely,"ax",@progbits
+cold: .cfi_startproc
+ud2
+.cfi_endproc
+empty: .cfi_startproc
+.cfi_endproc
+.section .note.GNU-stack,"",@progbits
+"""
+
 
 def fitted(compiler, flags):
     """Flags for this compiler. Only GNU's assembler writes tables for stack traces."""
@@ -201,6 +236,7 @@ def cases():
     for mode in ("dynamic", "pie", "static", "shared"):
         yield f"traced-{mode}", {"last.c": "int far(int); int near(int x) { return far(x)+1; }\n", "start.c": TRACED}, \
             ["-O1", "-fno-stack-protector", "-fcf-protection=none", "-Wa,--gsframe", *(["-fPIC"] if mode == "shared" else [])], [*MODES[mode], "-nostdlib"]
+    yield "traced-torn", {"torn.s": TORN}, [], ["-static", "-nostdlib"]
     yield "provider", {"provider.c": system_link.PROVIDER}, ["-fPIC"], ["-shared", "-Wl,-soname,libprovider.so"]
 
 
@@ -211,6 +247,7 @@ def scripted():
     for name, sources, flags, extra in cases():
         if name == "traced-static":
             yield "traced-script-static", {**sources, "joined.ld": script}, flags, [*extra, "-Wl,-T,joined.ld"]
+            yield "traced-empty", {"empty.s": EMPTY, "joined.ld": script.replace("*(.text*)", "*(.text.unlikely) *(.text)")}, ["-Wa,--gsframe"], [*extra, "-Wl,-T,joined.ld"]
 
 
 def damages(data, program):
@@ -269,11 +306,15 @@ def damages(data, program):
             at = [h[3]+28+index+20*i for i in range(count)]
             row = [r for r in at if not any(a <= h[4]+u("<i", data, r)[0] < a+n for _, a, n in made)][-1]
             change("start for stack traces", "<i", row, u("<i", data, row)[0]+1)
-            change("size for stack traces", "<I", row+4, u("<I", data, row+4)[0]-1)
+            change("size for stack traces", "<I", row+4, u("<I", data, row+4)[0] ^ 1)
             change("place of the steps", "<I", row+8, u("<I", data, row+8)[0]+1)
             step = h[3]+28+steps+u("<I", data, row+8)[0]
             change("a step of a stack trace", "B", step+2, data[step+2]+8)
             change("number of stack traces", "<I", h[3]+8, 0)
+            a, b = at[-2:] if count > 1 else (0, 0)
+            # The file of GNU ld for an empty function has them in the wrong order already.
+            if u("<iI", data, a) < u("<iI", data, b):
+                change("two stack traces in the wrong order", "40s", a, data[b:b+20]+data[a:a+20])
         if h[1] == 3:
             change("interpreter", "B", h[3]+1, data[h[3]+1] ^ 1)
         if h[1] == 7 and h[7] > 8:

@@ -439,3 +439,58 @@ fn an_empty_sframe_input_is_skipped() {
     let (_, starts) = fde_starts(&exe);
     assert!(starts.contains(&sym_addr(&exe, "main")), "{starts:x?}");
 }
+
+/// An empty function at the end of one section has the address of the first function of the next. A reader takes the last
+/// row that starts at an address or before it, so the empty one comes first, whatever the order of the input.
+#[test]
+fn an_empty_function_does_not_hide_the_one_behind_it() {
+    let mut t = TestDir::new();
+    bald_test_support_host_tools::skip_unless!(gsframe(&t), "skipping: the assembler does not emit SFrame");
+    let nops = |n: usize| "nop\n".repeat(n);
+    let source = format!(
+        ".cfi_sections .sframe\n.text\n.p2align 4\n.globl _start\n_start: .cfi_startproc\n{}.cfi_endproc\n\
+         .section .text.unlikely,\"ax\",@progbits\n.p2align 4\ncold: .cfi_startproc\n{}.cfi_endproc\n\
+         empty: .cfi_startproc\n.cfi_endproc\n",
+        nops(32),
+        nops(16)
+    );
+    let o = t.obj("empty.s", &source, &["-Wa,--gsframe"]);
+    let script = t.path("cold-first.ld");
+    std::fs::write(
+        &script,
+        "SECTIONS { . = 0x400000; .text : { *(.text.unlikely) *(.text) } .sframe : { *(.sframe) } }",
+    )
+    .unwrap();
+    let exe = t.path("empty");
+    output_ok(bald_ld().arg(&o).arg("-T").arg(&script).arg("-o").arg(&exe), "bald");
+    let start = sym_addr(&exe, "_start");
+    let near = descriptors(&exe).1.into_iter().map(|d| (d.start, d.size)).collect::<Vec<_>>();
+    assert_eq!(near, [(start - 16, 16), (start, 0), (start, 32)]);
+}
+
+/// The rows of an object can contradict each other. GNU ld and Bald sort them like others and report nothing, since
+/// a reader still finds every other function.
+#[test]
+fn rows_that_overlap_in_the_input_stay() {
+    let mut t = TestDir::new();
+    bald_test_support_host_tools::skip_unless!(gsframe(&t), "skipping: the assembler does not emit SFrame");
+    let source = ".cfi_sections .sframe\n.globl _start\n_start: .cfi_startproc\nnop\nnop\nnop\nnop\n.cfi_endproc\n\
+                  f: .cfi_startproc\nnop\nnop\n.cfi_endproc\ng: .cfi_startproc\nnop\nnop\n.cfi_endproc\n";
+    let o = t.obj("overlap.s", source, &["-Wa,--gsframe"]);
+    // The row of `_start` now covers `f` as well.
+    let (_, offset, _) = sframe_section(&o).unwrap();
+    let mut bytes = std::fs::read(&o).unwrap();
+    assert_eq!(bytes[offset + 2], 2, "GNU as wrote another version");
+    assert_eq!(bytes[offset + 32..offset + 36], [4, 0, 0, 0]);
+    bytes[offset + 32] = 6;
+    std::fs::write(&o, bytes).unwrap();
+    let rows = |mut ld: Command, name: &str| {
+        let exe = t.path(name);
+        output_ok(ld.arg(&o).arg("-o").arg(&exe), name);
+        let start = sym_addr(&exe, "_start");
+        descriptors(&exe).1.into_iter().map(|d| (d.start - start, d.size)).collect::<Vec<_>>()
+    };
+    let expected = [(0, 6), (4, 2), (6, 2)];
+    assert_eq!(rows(Command::new("ld.bfd"), "overlap-gnu"), expected);
+    assert_eq!(rows(bald_ld(), "overlap"), expected);
+}
