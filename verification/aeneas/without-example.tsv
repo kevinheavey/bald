@@ -51,7 +51,6 @@ wasm	wasm-archive-resolve	WasmSelected	WasmSelected.table_right	131
 wasm	wasm-archive-resolve	WasmWinner	WasmWinner.keep_exact	131
 wasm	wasm-archive-rounds	WasmSmallLink	WasmSmallLink.linked	131
 wasm	wasm-archive-rounds	WasmSmallLink	WasmSmallLink.ready	131
-wasm	wasm-customs	WasmCustomGather	WasmCustomParts.customs_exact	140
 wasm	wasm-gc-roots	WasmMade	WasmMade.section_named	131
 wasm	wasm-load-order	WasmReplayMeaning	WasmReplay.order_layout	131
 wasm	wasm-load-order	WasmReplayMeaning	WasmReplay.order_right	131

@@ -147,7 +147,7 @@ include = ["bald_wasm_binary::binary::Custom", "bald_wasm_binary::binary::_::nam
 labels = true
 arbitrary = true
 cases = "WasmCustomCases"
-modules = { Straight = [], WasmCustomNames = [], WasmCustomParts = ["place_exact", "join_exact", "parts_exact"], WasmCustomGather = ["places_exact", "gather_exact", "customs_exact"] }
+modules = { Straight = [], WasmCustomNames = [], WasmCustomParts = ["place_exact", "join_exact", "parts_exact"], WasmCustomGather = ["places_exact", "gather_exact", "customs_exact"], WasmCustomCases = [], WasmCustomExample = ["joined"] }
 
 [wasm-customs.models]
 "alloc.vec.Vec.Insts.CoreBorrowBorrowSlice.borrow" = "fun v => ok v.deref"
