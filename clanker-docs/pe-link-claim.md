@@ -682,13 +682,16 @@ has this search (`Finds`), what each row must mean (`Tables.Fits`), and that it 
 Gaps between sections, and the storage at the end of one, have to be zero in the file. [PeLinkEdited](../verification/PeLinkEdited.lean) derives that from the ranges that the writers touch (`Edited`): any other byte
 is as the file began, so a gap holds zeros (`shows_zeros`). Bald's file begins with zeros, and traps in the code sections and nowhere else (`trapped` in [TrapFill](../verification/aeneas/TrapFill.lean)).
 Around a list of constructors it writes one pointer at each end (`pointers` in [SentinelFill](../verification/aeneas/SentinelFill.lean)), and the debug directory only gets its own bytes and those of its record (`directory` in
-[DebugFill](../verification/aeneas/DebugFill.lean)), if the entries come first in its plan. The sort of the exception rows only changes the table (`table_edited`), and in the thread-local
+[DebugFill](../verification/aeneas/DebugFill.lean)), if the entries come first in its plan. The five parts for late DLLs are where the layout has them, with the bytes of the
+plan (`late_written` in [LateFill](../verification/aeneas/LateFill.lean)). The sort of the exception rows only changes the table (`table_edited`), and in the thread-local
 directory Bald only writes the word with the alignment (`alone` in [ThreadFill](../verification/aeneas/ThreadFill.lean)). The headers end with the section table
 (`headers_alone` in [HeaderWrites](../verification/aeneas/HeaderWrites.lean)).
 Open:
 
-- The other writers, in their order: `zero_storage` in bald-pe-directory-merge, `zero_code_storage`, `apply_section` (stream 146), `write_imports` and `write_delay_imports`, local import pointers, base relocations with `finish_absolute_sections`, the tables in
-  bald-pe-security, corrections for MinGW, exports, and `finish`. ARM64 also has thunks, and ARM64EC its own image. Each needs `Edited` with its own range.
+- `apply_section` (stream 146), base relocations with `finish_absolute_sections`, and `finish`, which stores load flags, hashes instead of timestamps, and the checksum. Each needs `Edited` with its own range.
+  ARM64 also has thunks, and ARM64EC its own image.
+- Writers that Aeneas can't translate as of 2026-12-30: `zero_storage` in bald-pe-directory-merge and `zero_code_storage`, which only write zeros, `write_imports`, `write_exports`, local import pointers, the tables in
+  bald-pe-security and the corrections for MinGW. Stream 157 has a reduced program for each refusal. Bald isn't rewritten for them.
 - That these ranges are the places that the layout gave.
 
 A patched Bald printed the rows of its tables on 2026-12-29. They held in 430 random links and all links of the corpus, except for debug information, which the claim doesn't cover.
