@@ -28,6 +28,11 @@ pub fn pins_indirect(o: &Object<'_>) -> Result<bool> {
     if !o.symbols.iter().any(|s| s.kind == 5) {
         return Ok(true);
     }
+    uses_first_table(o)
+}
+
+/// Whether code uses table 0 without a relocation, which is the ABI table.
+fn uses_first_table(o: &Object<'_>) -> Result<bool> {
     for chunk in o.code.iter().filter(|c| !c.discarded) {
         if !o.relocs(chunk).iter().any(|r| r.kind == 6) {
             continue;
@@ -49,6 +54,22 @@ pub fn pins_indirect(o: &Object<'_>) -> Result<bool> {
     }
     Ok(false)
 }
+
+/// Refuse objects that use table 0 without a relocation for calls through function pointers, if that isn't the table of functions.
+pub fn check_old(objects: &[Object<'_>], active: &[bool], indirect: Option<u32>) -> Result<()> {
+    if indirect.unwrap_or(0) == 0 {
+        return Ok(());
+    }
+    for (i, o) in objects.iter().enumerate() {
+        ensure!(
+            !active[i] || !pins_indirect(o)?,
+            "object without reference-types conflicts with imported table: {}",
+            bald_input_archive::display_name(&o.name)
+        );
+    }
+    Ok(())
+}
+
 pub struct Tables<'a> {
     pub imports: Vec<(Import<'a>, TableType)>,
     pub definitions: Vec<TableType>,

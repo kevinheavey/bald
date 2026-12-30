@@ -367,3 +367,5 @@ AddressFirst	wasm-values	src/numbers.rs	entry.insert(self.first + place)	entry.i
 AddressPlace	wasm-values	src/numbers.rs	self.own.len() as u32 - 1	self.own.len() as u32	some ([8, 0, 7, 1, 7, 9], 3)	some ([9, 0, 7, 1, 7, 10], 3)	WasmOwnAddresses	address_ok
 TableSymbol	wasm-tables	src/tables.rs	symbols.insert(s.name, index);	symbols.insert("", index);	some [some 1, some 1, some 2, some 2]	some [some 1, some 2, some 3, some 3]	WasmTableImports	imports_ok
 TableSpelling	wasm-tables	src/tables.rs	spelling(names, s.name, own)	spelling(names, "", own)	some [some 1, some 1, some 2, some 2]	some [some 1, some 1, some 2, some 3]	WasmTableImports	imports_ok
+TableOldNumber	wasm-tables	src/tables.rs	if indirect.unwrap_or(0) == 0 {	if indirect.unwrap_or(0) <= 1 {	[some true, some false, some true]	[some true, some true, some true]	WasmTableOld	old_ok
+TableOldLive	wasm-tables	src/tables.rs	!active[i] || !pins_indirect(o)?	active[i] || !pins_indirect(o)?	[some true, some false, some true]	[some true, some true, some false]	WasmTableOld	old_ok

@@ -1,6 +1,5 @@
 use crate::Options;
 use anyhow::{Context, Result, ensure};
-use bald_input_archive::display_name as member;
 use bald_wasm_binary::Ref;
 use bald_wasm_binary::binary::uint_len;
 use bald_wasm_memory_types::{FinalFunctions, MemoryState};
@@ -379,15 +378,7 @@ pub fn prepare<'ctx, 'a>(
         bald_wasm_select::select::missing_export(opts, diagnostics, table.name(), &mut errors);
         ensure!(errors.is_empty(), "{}", errors.join("\n"));
     }
-    if tables.indirect.is_some_and(|index| index != 0) {
-        for (i, o) in objects.iter().enumerate() {
-            ensure!(
-                !active[i] || !crate::tables::pins_indirect(o)?,
-                "object without reference-types conflicts with imported table: {}",
-                member(&o.name)
-            );
-        }
-    }
+    crate::tables::check_old(objects, active, tables.indirect)?;
     for (&r, &index) in &tables.values {
         values.insert(r, u64::from(index));
     }

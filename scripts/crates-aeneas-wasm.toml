@@ -508,12 +508,13 @@ fun lengths f => do
 
 # The numbers of tables that objects define.
 [wasm-tables]
-roots = ["crate::tables::define", "crate::tables::define_imports"]
+roots = ["crate::tables::define", "crate::tables::define_imports", "crate::tables::check_old"]
+opaque = ["crate::tables::uses_first_table"]
 include = ["bald_wasm_object::object::_::undefined", "bald_wasm_object::object::_::clone", "bald_wasm_import_names::spelling", "bald_wasm_types::table_type::INDIRECT", "bald_wasm_types::table_type::_::clone", "bald_wasm_types::table_type::_::eq"]
 labels = true
 arbitrary = true
 cases = "WasmTableCases"
-modules = { Straight = [], PartialLoop = [], WasmCut = [], WasmTablePlaces = ["define_ok"], WasmTableImports = ["imports_ok"] }
+modules = { Straight = [], PartialLoop = [], WasmCut = [], WasmTablePlaces = ["define_ok"], WasmTableImports = ["imports_ok"], WasmTableOld = ["old_ok"] }
 
 [wasm-tables.models]
 "Str.Insts.CoreHashHash.hash" = "fail"

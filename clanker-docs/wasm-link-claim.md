@@ -515,7 +515,10 @@ imports and of the table of functions if that comes first. `Placed.distinct` say
 symbol have one number. It is the place of an import with the module, the name and the type that the first reference asks for. Two imports with all of these the same have one
 place (`Numbered.shapes`). Later references must agree on the kind of elements and the width, but not on the limits, as in wasm-ld.
 
-Given, but not proved yet: the table of functions is first, last or imported (`Tables::layout`).
+An old object calls through table 0 without a relocation, so that must be the table of functions. `old_ok` in [WasmTableOld](../verification/aeneas/WasmTableOld.lean) says that
+a link has no object that imports this table without a symbol for any table, unless the table of functions is table 0. The reader refuses other imported tables without a symbol.
+
+Given, but not proved yet: `Tables::layout` gives the table of functions the place that `indirect` says, and no other table has that.
 
 ### Where Bald places data
 
