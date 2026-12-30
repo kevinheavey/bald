@@ -93,7 +93,6 @@ macho	macho-symbol-plan	MachoNameTables	MachoNameTables.tables_hold	141
 macho	macho-symbol-plan	MachoNamesListed	MachoNamesListed.listed_is	141
 macho	macho-symbol-plan	MachoNamesRight	MachoNamesRight.right_is	141
 macho	macho-symbol-plan	MachoTentative	MachoTentative.all_is	141
-macho	macho-thunks	MachoThunk	MachoThunk.direct_iff	151
 macho	macho-trie-node	MachoTrieExport	MachoTrieExport.append_node	152
 macho	macho-trie-node	MachoTrieExport	MachoTrieExport.payload_exports	152
 macho	macho-trie-node	MachoTrieLayout	MachoTrieLayout.lay_out	152

@@ -69,6 +69,7 @@ and turns a refusal into its message.
 | [`arm_near`, `x64_near`, `difference_near`](../verification/aeneas/MachoRelocNear.lean) | each of the above | A relocation touches only its own bytes, also if it is refused |
 | [`new_is`](../verification/aeneas/MachoRelocSites.lean) | `Site::new` | Remembering the last symbol changes no answer |
 | [`known_symbol`, `known_section`, `known_own`](../verification/aeneas/MachoKnown.lean) | `KnownAddresses` | An address from the table is the one that `reloc_target` finds, if the table has the places of sections and names |
+| [`tells`](../verification/aeneas/MachoKnownTables.lean) | `find_moves`, `find_address` | The rows and cells that `KnownAddresses::new` fills in are right, if each thread writes the result of these two functions to its own place |
 | [`symbol_law`, `section_law`](../verification/aeneas/MachoRelocLookups.lean) | `Site` | What a relocation names has the address, stub and cells that Bald's tables have for it |
 | [`home_is`, `answers_is`](../verification/aeneas/MachoRelocWorld.lean) | `definition`, `Site` | What Bald takes for a symbol's definition, stub and cells is what the claim resolves it to, if [Bald's tables](../verification/aeneas/MachoRelocWorld.lean) have the link's names and places (`Tables`, `Cells`) |
 | [`other_is`](../verification/aeneas/MachoRelocStrings.lean), [`plus_is`](../verification/aeneas/MachoRelocApart.lean) | `other_string`, `symbol_plus` | An offset from a symbol leads to another string exactly if it leaves the symbol's own string and a string of that section has the place, which then goes where that string went |
@@ -139,7 +140,17 @@ proves it for symbols, calls through thunks, selector stubs, sections and differ
 | [`piece_stage`](../verification/aeneas/MachoRelocStage.lean) | `Fields` and `Bytes` for each such piece, if the file has what `apply_relocs` left, save for pointers and hints |
 | [`cells_stage`](../verification/MachoLinkBaldCells.lean) | `Cells`, if liveness keeps what fields refer to and each stub, thunk and cell leads to its symbol |
 
-A thunk is the stub of its field in the claim (`call_filled`).
+A thunk is the stub of its field in the claim (`call_filled`). Bald plans the thunks of an output section in `place_islands`, and `route` writes and uses them:
+
+| Theorem | What it says |
+| --- | --- |
+| [`islands_are`](../verification/aeneas/MachoThunkPlaces.lean) | Each branch gets a thunk that one branch to the same target writes. The thunks lie between the end of an atom and what followed it, and none overlaps another |
+| [`site_is`](../verification/aeneas/MachoThunkRoutes.lean) | Branches share a thunk only for the same name without an addend, or for the same symbol of one object with the same addend |
+| [`thunk_beside`](../verification/aeneas/MachoThunkRoutes.lean) | Once Bald has moved the atoms, no thunk lies on one |
+| [`thunks_arrive`](../verification/aeneas/MachoThunkRoutes.lean) | `route` sends a branch to its target, or to a thunk where the file has code that jumps there, if the file keeps what each writer wrote |
+| [`code_leads`](../verification/MachoLinkThunkCode.lean) | Such code leads to the symbol, as the claim's `Leads` asks |
+
+They take from the rest of the link that branches with the same name or symbol get the same address (`agree`), and that atoms don't overlap.
 
 The claim asks for offsets in thread-local descriptors at once. Bald relocates them to addresses first, and
 [`offsets`](../crates/bald-macho-reloc-field/src/descriptor.rs) then changes the third word of each. [`descriptors_filled`](../verification/aeneas/MachoDescriptors.lean)
@@ -150,8 +161,7 @@ These parts have no theorem:
 - That the pieces and tables of a link are right, which the other streams prove (`Tables`, `Cells`, `Strings`, `Spots`, `Source`, `Passes`), and that the relocations are what
   the Lean linker accepts (`Sound`, `Inside`, `Reaches`).
 - That the file has the relocated sections, with nothing changed later but pointers that dyld fills in, words of hints and thread-local descriptors.
-- That `route`, which writes thunks through a raw pointer, answers with a thunk for that target.
-- Who fills in the tables. `KnownAddresses::new` works in threads.
+- The loops around `find_moves`, `find_address` and `place_islands`, which run in threads or go through all sections, and the later rounds of `Planner::extend`.
 - `dtrace` follows a rule about names, and `arm::apply` is for 32-bit ARM. The reference has neither.
   [MachoBranch](../verification/aeneas/MachoBranch.lean) covers the ARM branches.
 

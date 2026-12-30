@@ -4060,12 +4060,13 @@ Stages `Cells`, `Fields` and `Bytes` of [the Mach-O claim](macho-link-claim.md#s
 **Proved:** Bald finds, reads and stores the words that [optimization hints](macho-link-claim.md#optimization-hints) are about, for a whole object (`object_hints`), given that layout
 puts code sections apart. `apply_relocs` leaves the bytes that the claim computes from the object file (`apply_is`), given
 [what its tables have for each relocation](macho-link-relocations.md#balds-own-code). `Fields`, `Bytes` and `Cells` [follow for each piece](macho-link-relocations.md#from-a-section-to-the-claim),
-given the tables and the bytes in the file.
+given the tables and the bytes in the file. The table of known addresses is right (`tells`), and [each branch reaches its target, also through a thunk](macho-link-relocations.md#from-a-section-to-the-claim)
+(`thunks_arrive`).
 
 **Next:**
 
 1. The bytes in the file: that nothing but thread-local offsets (proved), hints (proved) and dyld's pointers changes a section after `apply_relocs`.
-2. That each stub, thunk and cell leads to its symbol (`Assigned.Written`, `route`), and that Bald fills in its tables so (`KnownAddresses::new`).
+2. That each stub and cell leads to its symbol (`Assigned.Written`).
 3. Joining these with the records of streams 141 and 150, for a whole link.
 
 **Done when** the three stages are proved about Bald, given the addresses and the chosen definitions.

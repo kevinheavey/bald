@@ -1,13 +1,14 @@
 //! Where a laid-out link's names and atoms are, found once for all of its
 //! relocations.
-use bald_macho_core::{Def, MachoPlacements, OutSec};
+use bald_macho_core::{Def, MachoPlacements, OutSec, Placement};
 use bald_macho_ids::{InputSectionId, InputSymbolId, ObjectId, SymbolId};
-use bald_macho_input::MachoObject;
+use bald_macho_input::{MachoObject, MachoSection};
 use bald_macho_name_map::NameMap;
 use bald_macho_names::{NameId, ObjectNames};
 use bald_macho_types::{RelocationInfo, S_THREAD_LOCAL_VARIABLES, SECTION_TYPE};
 use bald_ragged_table::RaggedTable;
 use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
+use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 /// Stands for an address that the tables do not give.
@@ -37,14 +38,7 @@ impl KnownAddresses {
         let rows: Vec<&mut [u64]> = atoms.iter_mut().collect();
         par.into_iter(rows).zip(objects).enumerate().for_each(|(object_index, (row, object))| {
             let places = placements.entries.get(object_index).unwrap_or_default();
-            for ((moved, section), place) in row.iter_mut().zip(&object.sections).zip(places) {
-                if let Some(place) = place
-                    && section.sect_type() != S_THREAD_LOCAL_VARIABLES
-                {
-                    let address = out_secs[place.out_sec.index()].addr + place.offset;
-                    *moved = address.wrapping_sub(section.addr);
-                }
-            }
+            find_moves(row, &object.sections, places, out_secs);
         });
         let descriptors: Vec<_> = (out_secs.iter())
             .filter(|section| section.flags & SECTION_TYPE == S_THREAD_LOCAL_VARIABLES)
@@ -53,16 +47,8 @@ impl KnownAddresses {
         let names: Vec<AtomicU64> =
             par.into_iter(0..globals.span()).with_min_len(1 << 14).map(|_| AtomicU64::new(UNKNOWN)).collect();
         par.iter(globals.as_slice()).with_min_len(1 << 10).for_each(|&(name, definition)| {
-            let address = match definition {
-                Def::Section { obj, sect, value } => moved_to(&atoms, obj, sect, value),
-                // A patch knows a definition in an unchanged object so.
-                Def::Common { addr } => {
-                    (!descriptors.iter().any(|descriptors| descriptors.contains(&addr))).then_some(addr)
-                }
-                Def::Absolute { value } => Some(value),
-            };
             // Each name comes once, and joining the threads publishes it.
-            names[name.index()].store(address.unwrap_or(UNKNOWN), Relaxed);
+            names[name.index()].store(find_address(&atoms, &descriptors, definition), Relaxed);
         });
         Self { names, atoms }
     }
@@ -118,6 +104,36 @@ impl KnownAddresses {
     }
 }
 
+/// Write how far each atom of an object moved to `row`, whose cells do not
+/// know it yet.
+fn find_moves(row: &mut [u64], sections: &[MachoSection], places: &[Option<Placement>], out_secs: &[OutSec]) {
+    for ((moved, section), place) in row.iter_mut().zip(sections).zip(places) {
+        if let Some(place) = place
+            && section.sect_type() != S_THREAD_LOCAL_VARIABLES
+        {
+            let address = out_secs[place.out_sec.index()].addr + place.offset;
+            *moved = address.wrapping_sub(section.addr);
+        }
+    }
+}
+
+/// The address of a name's definition, unless it is a thread-local variable.
+#[inline]
+fn find_address(atoms: &RaggedTable<u64>, descriptors: &[Range<u64>], definition: Def) -> u64 {
+    match definition {
+        Def::Section { obj, sect, value } => moved_to(atoms, obj, sect, value).unwrap_or(UNKNOWN),
+        // A patch knows a definition in an unchanged object so.
+        Def::Common { addr } => {
+            if descriptors.iter().any(|descriptors| descriptors.contains(&addr)) {
+                UNKNOWN
+            } else {
+                addr
+            }
+        }
+        Def::Absolute { value } => value,
+    }
+}
+
 /// Where the address `value` of an atom's object is in the output.
 #[inline]
 fn moved_to(atoms: &RaggedTable<u64>, object: ObjectId, section: InputSectionId, value: u64) -> Option<u64> {
@@ -128,9 +144,7 @@ fn moved_to(atoms: &RaggedTable<u64>, object: ObjectId, section: InputSectionId,
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bald_macho_core::Placement;
     use bald_macho_ids::OutputSectionId;
-    use bald_macho_input::MachoSection;
     use bald_macho_names::ObjectNamesBuilder;
     use bald_macho_types::{CPU_TYPE_ARM64, N_EXT, N_SECT, N_UNDF, N_WEAK_DEF, Nlist64};
 

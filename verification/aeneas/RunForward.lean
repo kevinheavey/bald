@@ -57,7 +57,7 @@ theorem split_ok {α : Type} (s : Slice α) : core.slice.Slice.split_first s =
   · next e => simp [e]
   · next e => simp [e]
 
-/-- What is left as it is. The rest is arithmetic, which the lemmas below do, and `loop`. -/
+/-- What is left as it is. The rest is arithmetic, which the lemmas below do, and `loop`. Only entries with `parallel = true` have the sorts. -/
 def keeps : List Lean.Name := [``Aeneas.Std.Result.ok, ``Aeneas.Std.Result.fail, ``Aeneas.Std.Result.vis, ``Aeneas.Std.Result.div, ``Aeneas.Std.bind, ``Bind.bind, ``ite, ``dite, ``loop, ``lift,
   `bald_par.sort.stable, `bald_par.sort.unstable,
   ``HAdd.hAdd, ``HSub.hSub, ``HMul.hMul, ``HDiv.hDiv, ``HMod.hMod, ``HShiftLeft.hShiftLeft, ``HShiftRight.hShiftRight, ``Pure.pure]
