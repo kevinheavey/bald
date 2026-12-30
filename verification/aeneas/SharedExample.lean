@@ -1,4 +1,5 @@
 import WholeStops
+import WholeSlots
 import SharedProgram
 import StaysExample
 
@@ -21,7 +22,7 @@ local instance (priority := high) : ForeignCalls Asked := by
   foreign_fn bald_output_apply_routing.discarded.tombstone => fun _ _ _ _ => ok none
   foreign_fn bald_reloc.symbolic_word_gidx => fun _ _ _ _ _ _ => ok none
   foreign_fn bald_got_types.GotTable.get => fun _ _ => ok none
-  foreign_fn bald_got_types.GotTable.offset_of => fun _ e => match (e : bald_got_key.GotEntry) with | .TlsLdIndex => ok (.Ok 0#u64) | .TlsIndex _ => ok (.Ok 16#u64) | .TlsDesc _ => ok (.Ok 32#u64) | _ => fail .panic
+  foreign_fn bald_got_types.GotTable.offset_of => fun _ e => match (e : bald_got_key.GotEntry) with | .TlsLdIndex => ok (.Ok 0#u64) | .TlsIndex (.Local _ n) => (if n.val = 2 then ok (.Ok 16#u64) else fail .panic) | .TlsDesc (.Local _ n) => (if n.val = 2 ∨ n.val = 3 then ok (.Ok 32#u64) else fail .panic) | _ => fail .panic
   foreign_fn bald_output_apply_x86_64_errors.located_reloc_err => fun _ _ _ _ _ _ => ok ()
   foreign_fn bald_output_apply_errors.reloc_err => fun _ _ _ _ => ok ()
   all_goals intros; exact fail .panic
@@ -155,33 +156,23 @@ theorem exec (small : n.val < 4) (sym : bald_elf_abi.Rela.sym r = ok n) : tls.sh
   simp only [tls.shared_initial_exec.closure.Insts.CoreOpsFunctionFnOnceTupleGotTargetBool.call_once,found,bind_ok]
   rfl
 
-theorem index_is (small : n.val < 4) (sym : bald_elf_abi.Rela.sym r = ok n) : tls.tls_entry (Apply.input bald r t n k v b) .Index = ok (.Ok 0x1260#i64) := by
-  have found : bald_got_types.GotTable.offset_of layout.got (.TlsIndex (.Local bald.job.section.file n)) = ok (.Ok 16#u64) := rfl
-  have target := target small
+theorem index_is (two : n.val = 2) (sym : bald_elf_abi.Rela.sym r = ok n) : tls.tls_entry (Apply.input bald r t n k v b) .Index = ok (.Ok 0x1260#i64) := by
+  have found : bald_got_types.GotTable.offset_of layout.got (.TlsIndex (.Local bald.job.section.file n)) = ok (.Ok 16#u64) := ite_eq_left two
+  have target := target (n := n) (by omega)
   simp only [tls.tls_entry,show (Apply.input bald r t n k v b).layout = layout from rfl,show (Apply.input bald r t n k v b).obj = object from rfl,show (Apply.input bald r t n k v b).job = bald.job from rfl,
     show (Apply.input bald r t n k v b).resolution = bald.resolution from rfl,show (Apply.input bald r t n k v b).rela = r from rfl,sym,bald_input_types.InputSectionId.impl.file,bald_input_types.SymbolId.from_u32,
     bald_input_types.InputSymbolId.new,target,core.result.Result.Insts.CoreOpsTry.branch,tls.tls_bias,show layout.lld = false from rfl,lift,bind_ok,bind_tc_ok,ite_false,Bool.false_eq_true]
   simp only [uncurry,found,bind_ok,bind_tc_ok]
   exact congrArg (fun x => ok (core.result.Result.Ok x)) (by decide +kernel)
 
-theorem descriptor_is (small : n.val < 4) (sym : bald_elf_abi.Rela.sym r = ok n) : tls.tls_entry (Apply.input bald r t n k v b) .Descriptor = ok (.Ok 0x1270#i64) := by
-  have found : bald_got_types.GotTable.offset_of layout.got (.TlsDesc (.Local bald.job.section.file n)) = ok (.Ok 32#u64) := rfl
-  have target := target small
+theorem descriptor_is (which : n.val = 2 ∨ n.val = 3) (sym : bald_elf_abi.Rela.sym r = ok n) : tls.tls_entry (Apply.input bald r t n k v b) .Descriptor = ok (.Ok 0x1270#i64) := by
+  have found : bald_got_types.GotTable.offset_of layout.got (.TlsDesc (.Local bald.job.section.file n)) = ok (.Ok 32#u64) := ite_eq_left which
+  have target := target (n := n) (by omega)
   simp only [tls.tls_entry,show (Apply.input bald r t n k v b).layout = layout from rfl,show (Apply.input bald r t n k v b).obj = object from rfl,show (Apply.input bald r t n k v b).job = bald.job from rfl,
     show (Apply.input bald r t n k v b).resolution = bald.resolution from rfl,show (Apply.input bald r t n k v b).rela = r from rfl,sym,bald_input_types.InputSectionId.impl.file,bald_input_types.SymbolId.from_u32,
     bald_input_types.InputSymbolId.new,target,core.result.Result.Insts.CoreOpsTry.branch,tls.tls_bias,show layout.lld = false from rfl,lift,bind_ok,bind_tc_ok,ite_false,Bool.false_eq_true]
   simp only [uncurry,found,bind_ok,bind_tc_ok]
   exact congrArg (fun x => ok (core.result.Result.Ok x)) (by decide +kernel)
-
-/-- It has none for `x`, either. -/
-theorem no_offset (small : n.val < 4) (sym : bald_elf_abi.Rela.sym r = ok n) {x : tls.TlsSlot} (which : x = .TpOff ∨ x = .RelaxedTpOff) {w : Std.I64} : tls.tls_entry (Apply.input bald r t n k v b) x ≠ ok (.Ok w) := by
-  have found : bald_got_types.GotTable.offset_of layout.got (.TpOff (.Local bald.job.section.file n)) = fail .panic := rfl
-  have target := target small
-  rcases which with rfl | rfl <;>
-    simp only [tls.tls_entry,show (Apply.input bald r t n k v b).layout = layout from rfl,show (Apply.input bald r t n k v b).obj = object from rfl,show (Apply.input bald r t n k v b).job = bald.job from rfl,
-      show (Apply.input bald r t n k v b).resolution = bald.resolution from rfl,show (Apply.input bald r t n k v b).rela = r from rfl,sym,bald_input_types.InputSectionId.impl.file,bald_input_types.SymbolId.from_u32,
-      bald_input_types.InputSymbolId.new,target,core.result.Result.Insts.CoreOpsTry.branch,tls.tls_bias,show layout.lld = false from rfl,lift,bind_ok,bind_tc_ok,ite_false,Bool.false_eq_true] <;>
-    simp [uncurry,found]
 
 theorem symbol_is {r : bald_elf_abi.Rela} {n : Std.U32} (num : (Steps.row r).symbol = n.val) : bald_elf_abi.Rela.sym r = ok n := by
   have low : r.r_info.val % 2^32 < 2^32 := Nat.mod_lt _ (by decide)
@@ -199,6 +190,30 @@ theorem record {r : bald_elf_abi.Rela} {t n : Std.U32} {k : Std.Usize} (info : r
 
 /-- The words for the library come first. -/
 theorem first_pair : bald_got_types.GotTable.offset_of layout.got .TlsLdIndex = ok (.Ok 0#u64) := rfl
+
+/-- The claim's names of the symbols, which are all local. -/
+def key : bald_got_key.GotTarget → Key
+  | .Local _ n => SharedProgram.program.link.key 0 n.val
+  | .Global _ => SharedProgram.program.link.key 0 0
+
+theorem no_globals {s : Slice bald_input_types.GlobalId} (h : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Slice bald_input_types.GlobalId)) bald.resolution.file_globals (UScalar.cast .Usize bald.job.section.file) = ok s) : False := by
+  simp [bald,alloc.vec.Vec.index,core.slice.index.Usize.index] at h
+
+/-- The table only has entries for `x` and the whole block. -/
+theorem index_only {t : bald_got_key.GotTarget} {o : Std.U64} (h : Steps.Listed bald (.TlsIndex t) o) : ∃ n file, t = .Local file n ∧ o = 16#u64 ∧ n.val = 2 := by
+  cases t with
+  | Global g => exact (ParseRun.failed h).elim
+  | Local file n =>
+    rcases ParseRun.tested (c := n.val = 2) (a := ok (core.result.Result.Ok 16#u64)) (b := fail .panic) (r := core.result.Result.Ok o) h with ⟨two,h⟩ | ⟨_,h⟩
+    · cases ParseRun.same h; exact ⟨n,file,rfl,rfl,two⟩
+    · exact (ParseRun.failed h).elim
+theorem descriptor_only {t : bald_got_key.GotTarget} {o : Std.U64} (h : Steps.Listed bald (.TlsDesc t) o) : ∃ n file, t = .Local file n ∧ o = 32#u64 ∧ (n.val = 2 ∨ n.val = 3) := by
+  cases t with
+  | Global g => exact (ParseRun.failed h).elim
+  | Local file n =>
+    rcases ParseRun.tested (c := n.val = 2 ∨ n.val = 3) (a := ok (core.result.Result.Ok 32#u64)) (b := fail .panic) (r := core.result.Result.Ok o) h with ⟨which,h⟩ | ⟨_,h⟩
+    · cases ParseRun.same h; exact ⟨n,file,rfl,rfl,which⟩
+    · exact (ParseRun.failed h).elim
 
 /-! ## The records -/
 
@@ -409,17 +424,23 @@ theorem shared_right (M D I : Bool) : ∃ (c : Case) (u : Slice Std.U8), File.op
     all_goals exact absurd e (by decide)
   have sym {r : bald_elf_abi.Rela} {n : Std.U32} (mem : r ∈ rows) (num : (Steps.row r).symbol = n.val) : bald_elf_abi.Rela.sym r = ok n ∧ n.val < 4 := by
     exact ⟨symbol_is num,num ▸ (list_symbols r mem).1⟩
+  have served : Steps.Served bald (SharedProgram.case f) 0 key := {
+    globals := fun _ _ ⟨_,_,one,_⟩ => (no_globals one).elim, locals := fun _ _ => rfl, address := fun _ _ no => (ParseRun.failed no).elim, cached := fun _ _ no => (ParseRun.failed no).elim
+    indirect := fun _ _ no => (ParseRun.failed no).elim, offset := fun _ _ no => (ParseRun.failed no).elim
+    general := fun t o listed => by obtain ⟨n,file,rfl,rfl,two⟩ := index_only listed; change Stages.Spots.holds _ _ (SharedProgram.program.link.key 0 n.val) _ = true; rw [two]; exact there_.general
+    module := fun o listed k => by cases ParseRun.same (first_pair.symm.trans listed); exact there_.module k
+    descriptor := fun t o listed => by obtain ⟨n,file,rfl,rfl,which⟩ := descriptor_only listed; change Stages.Spots.holds _ _ (SharedProgram.program.link.key 0 n.val) _ = true; rcases which with e | e <;> rw [e] <;> [exact there_.descriptor.1; exact there_.descriptor.2]
+    whole := fun t o listed _ e at_ => by obtain ⟨n,file,rfl,rfl,_⟩ := descriptor_only listed; cases there_.site.symm.trans at_; exact ⟨rfl,rfl⟩ }
   refine ⟨SharedProgram.case f,u,by rw [show (SharedProgram.case f).bytes = f.bytes from rfl,own]; exact opened,run,is,right (SharedProgram.case f) (fun _ => true) 0 0x190
     { rows := by rw [is']; decide +kernel, size := by rw [is']; rfl, data := fun q h => ?_, placed := by rw [is']; exact there_.placed, same := size, bytes := fun q h => ?_, machine := there_.machine
       fixed := ⟨fun two => absurd two moving,fun no => absurd no.2 (by decide)⟩, shared := rfl, entries := fun x mem => .inr (.inl ?_), writes := fun x mem => .inr (.inl ?_)
       pointers := fun r mem one _ => absurd (⟨r,mem,one⟩ : ∃ r ∈ rows, (Steps.row r).code = 1) (by decide +kernel), constant := fun _ => there_.constant, here := fun n w valued used other => ?_
       moves := fun r mem which => ?_, calls := fun r mem four => ?_, thread := fun _ => ⟨by rw [there_.template]; rfl,by rw [block]; rfl,by rw [block]; rfl⟩, inside := fun n w _ _ ⟨r,mem,_,_,_,which,num⟩ _ => ⟨0,2,0,?_⟩
       block := fun n w valued named => ?_, within := fun _ => by rw [is']; exact ⟨rfl,2,by decide,rfl⟩
-      words := fun n a _ ⟨r,mem,_,used⟩ => absurd (⟨r,mem,used⟩ : ∃ r ∈ rows, [9,41,42,43].contains (Steps.row r).code = true) (by decide +kernel)
-      threads := fun n a word used => ?_
+      words := fun n a word _ => served.words rfl n a word, threads := fun n a word _ => served.threads rfl n a word
       entry := fun n a library _ ⟨r,mem,_,num⟩ => (known_ library mem num).elim, named := fun n a library ⟨r,mem,_,num⟩ => (known_ library mem num).elim
       fragments := fun _ _ _ _ _ frag => absurd (frag.found () trivial).choose_spec.2 (by simp [lookups])
-      filled := fun r mem slot a word which => ?_, sent := fun _ r mem four a leads => ?_, together := fun r mem _ b keep => ?_, call := fun j r r' at_ two next => ?_ }⟩
+      filled := fun r _ slot a word which => served.filled rfl r slot a word which, sent := fun _ r mem four a leads => ?_, together := fun r mem _ b keep => ?_, call := fun j r r' at_ two next => ?_ }⟩
   · have all : ∀ q < 80, some (Relr.Elf.bytes SharedProgram.code.data q) = (before[q]?).map (·.val) := by decide +kernel
     have := all q (h.trans_eq long)
     rw [List.getElem?_eq_getElem h] at this
@@ -451,34 +472,6 @@ theorem shared_right (M D I : Bool) : ∃ (c : Case) (u : Slice Std.U8), File.op
     · exact absurd (name_f.symm.trans named) (by decide)
     · exact absurd (name_x.symm.trans named) (by decide)
     · exact ⟨rfl,by decide +kernel⟩
-  · obtain ⟨r,mem,num,_⟩ := used
-    obtain ⟨_,r',_,_,_,_,x,num',which,_,w,run,_⟩ := word
-    have small : n.val < 4 := num ▸ (list_symbols r mem).1
-    exact absurd run (no_offset small (symbol_is num') which)
-  · obtain ⟨small,_,t,n,k,v,b,m,lead,num,code,uses,is,finds⟩ := word
-    obtain ⟨sym_,low_⟩ := sym mem num
-    have finds := finds bald.src
-    simp only [List.contains_iff_mem,List.mem_cons,List.not_mem_nil,or_false] at which
-    have only_x : (Steps.row r).code = 19 → (Steps.row r).symbol = 2 := by
-      have all : ∀ r ∈ rows, (Steps.row r).code = 19 → (Steps.row r).symbol = 2 := by decide +kernel
-      exact all r mem
-    have both : (Steps.row r).code = 34 ∨ (Steps.row r).code = 45 → (Steps.row r).symbol = 2 ∨ (Steps.row r).symbol = 3 := fun e => symbol r mem (by rcases e with e | e <;> rw [e] <;> rfl)
-    rcases which with e | e | e | e <;> rw [e] at code <;> rw [← code] at finds uses <;> cases uses
-    · obtain ⟨_,_,w,run,at'⟩ := finds
-      cases ParseRun.same ((index_is low_ sym_).symm.trans run)
-      obtain rfl : a = 0x1260 := is.symm.trans (at_only at' rfl (by rw [is]; exact small) (by decide))
-      rw [only_x e]; exact ⟨there_.general,nofun⟩
-    · obtain ⟨_,o,run,_,sum⟩ := finds
-      cases ParseRun.same (first_pair.symm.trans run)
-      obtain rfl : a = 0x1250 := is.symm.trans sum.symm
-      exact ⟨there_.module _,nofun⟩
-    all_goals
-      obtain ⟨_,_,w,run,at'⟩ := finds
-      cases ParseRun.same ((descriptor_is low_ sym_).symm.trans run)
-      obtain rfl : a = 0x1270 := is.symm.trans (at_only at' rfl (by rw [is]; exact small) (by decide))
-      refine ⟨?_,fun _ _ x listed => ?_⟩
-      · rcases both (by simp [e]) with e | e <;> rw [e] <;> [exact there_.descriptor.1; exact there_.descriptor.2]
-      · cases there_.site.symm.trans listed; exact ⟨rfl,rfl⟩
   · obtain ⟨t,n,k,w,b,num,_,operand,run⟩ := leads
     obtain ⟨e,minus⟩ := calls r mem four
     obtain rfl : w = 0x190#u64 := by

@@ -44,21 +44,12 @@ theorem own_symbol (stays : ∀ r t k v b, Stays (Apply.input S r t n k v b)) (h
     (nameless : ∀ d, S.layout.dynamic = some d → bald_reloc.symbolic_word_gidx S.obj S.resolution (d.preemptible,S.layout.global_flags) (UScalar.cast .Usize S.job.section.section) ⟨S.job.section.file,n⟩ true = ok none) : Own S n where
   stays := stays
   unfilled r k v b := by
-    have small : (UScalar.cast .Usize n : Std.Usize) ≤ UScalar.cast .Usize core.num.U32.MAX := by
-      have := n.hBounds
-      rw [UScalar.le_equiv,Apply.number,Apply.number]
-      simp [core.num.U32.MAX,U32.max,U32.rMax] at this ⊢; omega
-    have back : (UScalar.cast .U32 (UScalar.cast .Usize n : Std.Usize) : Std.U32) = n := by
-      apply (UScalar.eq_equiv _ _).mpr
-      rw [UScalar.cast_val_eq,Apply.number]; exact Nat.mod_eq_of_lt n.hBounds
-    have symbol : bald_input_types.SymbolId.from_usize_unchecked (UScalar.cast .Usize n) = ok n := by
-      simp only [bald_input_types.SymbolId.from_usize_unchecked,lift,massert,small,back,bind_ok,bind_tc_ok,ite_true]
     have read : Slice.index_usize S.obj.sections (UScalar.cast .Usize S.job.section.section) = ok (S.obj.sections.val[S.job.section.section.val]'header) := by
       simp [Slice.index_usize,Apply.number,List.getElem?_eq_getElem header]
     have alloc : bald_elf_types.SHF_ALLOC = ok 2#u64 := by unfold bald_elf_types.SHF_ALLOC; rfl
     have word : S.layout.symbolic_rela_word S.obj S.resolution S.job (UScalar.cast .Usize n) = ok false := by
       simp only [bald_output_apply_types.RelocationLayout.symbolic_rela_word,bald_input_types.InputSectionId.impl.section,bald_input_types.InputSectionId.impl.file,bald_input_types.SectionId.index,
-        bald_input_types.InputSymbolId.new,symbol,read,alloc,lift,bind_ok,bind_tc_ok]
+        bald_input_types.InputSymbolId.new,Apply.symbol_back,read,alloc,lift,bind_ok,bind_tc_ok]
       have asked : (do
           let o ← core.option.Option.as_ref S.layout.dynamic
           core.option.Option.is_some_and bald_output_apply_types.RelocationLayout.symbolic_rela_word.closure.Insts.CoreOpsFunctionFnOnceTupleShared6DynamicLayoutBool

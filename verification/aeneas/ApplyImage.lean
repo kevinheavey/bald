@@ -199,9 +199,8 @@ structure Plainly (look : Lookups L) (l : L) (S : Section (σ := σ)) (n : Std.U
   own : look.merges l (UScalar.cast .Usize n) = ok false
   nonzero : w ≠ 0#u64
 
-omit [ForeignCalls σ] in
-/-- A symbol of a record has a name for the linker. -/
-theorem named_symbol {S : Section (σ := σ)} (r : bald_elf_abi.Rela) (t n : Std.U32) (k : Std.Usize) (v a : Std.I64) : ∃ target, Named (input S r t n k v a) target := by
+/-- The number of a symbol, as `ApplyInput` has it, is the one in the record. -/
+theorem symbol_back (n : Std.U32) : bald_input_types.SymbolId.from_usize_unchecked (UScalar.cast .Usize n) = ok n := by
   have small : (UScalar.cast .Usize n : Std.Usize) ≤ UScalar.cast .Usize core.num.U32.MAX := by
     have := n.hBounds
     rw [UScalar.le_equiv, number, number]
@@ -209,8 +208,12 @@ theorem named_symbol {S : Section (σ := σ)} (r : bald_elf_abi.Rela) (t n : Std
   have back : (UScalar.cast .U32 (UScalar.cast .Usize n : Std.Usize) : Std.U32) = n := by
     apply (UScalar.eq_equiv _ _).mpr
     rw [UScalar.cast_val_eq, number]; exact Nat.mod_eq_of_lt n.hBounds
-  refine ⟨⟨S.job.section.file, n⟩, S.job.section.file, n, rfl, ?_, rfl⟩
-  simp only [input, bald_input_types.SymbolId.from_usize_unchecked, lift, massert, small, back, bind_ok, bind_tc_ok, ite_true]
+  simp only [bald_input_types.SymbolId.from_usize_unchecked, lift, massert, small, back, bind_ok, bind_tc_ok, ite_true]
+
+omit [ForeignCalls σ] in
+/-- A symbol of a record has a name for the linker. -/
+theorem named_symbol {S : Section (σ := σ)} (r : bald_elf_abi.Rela) (t n : Std.U32) (k : Std.Usize) (v a : Std.I64) : ∃ target, Named (input S r t n k v a) target := by
+  exact ⟨⟨S.job.section.file, n⟩, S.job.section.file, n, rfl, symbol_back n, rfl⟩
 
 theorem Settled.steady {S : Section (σ := σ)} (h : Settled S) : Steady S := ⟨⟨h.gnu,h.whole,h.routes,h.tls,h.live,h.kept,h.flip,h.guard⟩,h.shared,h.preempted⟩
 
