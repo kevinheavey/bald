@@ -17,7 +17,7 @@ theorem grouped : ∃ pre g words records, precompute (σ := Unit) .alone () () 
     DrainedGroups.Held pre targets files 1 (object 81#u8) words (.from [] (by simp)) records ∧
     (1#u32,[3#u32]) ∈ ArmedRecords.parse (RecordGroups.cut records.val g) ∧
     ∃ t ∈ pre.pinned.val, UScalar.val (ty := .U32) t.file < 2 := by
-  obtain ⟨pre,run,pins,_,streams⟩ := ran
+  obtain ⟨pre,run,pins,_,streams,_⟩ := ran
   have files_ : files.val = [object 17#u8,object 81#u8] := by simp [files]
   obtain ⟨own,_,each_⟩ := HandedTables.handed casts (by rw [files_]; decide) (of_both sound) (AssembledTables.precomputed (by rw [files_]; decide) (of_both fine) run)
   obtain ⟨w,g,words,records,_,_,_,_,held,_,parts⟩ := each_ 1 (object 81#u8) (by rw [files_]; rfl)
