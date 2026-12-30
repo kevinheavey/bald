@@ -9,9 +9,9 @@ open MachoInput MachoReadWitness MachoDylibCommands
 set_option maxRecDepth 8192
 
 def id : Record := ⟨DylibCommand,DylibCommand.Insts.BytemuckPodPod,24,fun l c => c.current_version.val = num l 16 4 ∧ c.compatibility_version.val = num l 20 4,fun l _ =>
-  ⟨⟨0#u32,0#u32,0#u32,0#u32,scalar l 16,scalar l 20⟩,word ..,word ..⟩⟩
+  ⟨0#u32,0#u32,0#u32,0#u32,scalar l 16,scalar l 20⟩,fun l _ => ⟨word ..,word ..⟩⟩
 def info : Record := ⟨DyldInfoCommand,DyldInfoCommand.Insts.BytemuckPodPod,48,fun l c => c.export_off.val = num l 40 4 ∧ c.export_size.val = num l 44 4,fun l _ =>
-  ⟨⟨0#u32,0#u32,0#u32,0#u32,0#u32,0#u32,0#u32,0#u32,0#u32,0#u32,scalar l 40,scalar l 44⟩,word ..,word ..⟩⟩
+  ⟨0#u32,0#u32,0#u32,0#u32,0#u32,0#u32,0#u32,0#u32,0#u32,0#u32,scalar l 40,scalar l 44⟩,fun l _ => ⟨word ..,word ..⟩⟩
 
 def all : List Record := [header,command,segment,section_,symtab,row,linked,four,id,info]
 

@@ -429,7 +429,6 @@ cases = "MachoLinkeditCases"
 modules = { Straight = [], MachoLinkeditPlace = ["place_exact", "place_follows", "follows", "pieces_exact"], MachoLinkeditPlan = ["plan_exact", "tile_exact"] }
 
 [macho-fat]
-labels = true
 include = ["bald_binary_read::_", "bald_macho_types::_", "bald_macho_read::filetype", "bald_macho_read::is_macho"]
 roots = ["crate::choose", "crate::wanted_subtype", "crate::dylib_slice"]
 opaque = ["crate::missing"]
