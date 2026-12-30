@@ -2722,7 +2722,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(list);
         }
         let empty = match self.tr.tcx.item_name(def.did()).as_str() {
-            "Vec" | "Box" if shown.starts_with("Vec") => "[]",
+            "Vec" | "Box" | "Arc" | "Rc" if shown.starts_with("Vec") => "[]",
             "String" => "\"\"",
             "VecDeque" => "std.VecDeque.new()",
             _ => return no(span, format!("collecting into `{t}`")),
@@ -2757,7 +2757,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             self.passed(x, item)
         };
         let line = match self.tr.tcx.item_name(def.did()).as_str() {
-            "Vec" | "Box" => {
+            "Vec" | "Box" | "Arc" | "Rc" => {
                 // `Vec<T>` can be extended with `&T`.
                 format!("{place}.push({})", unsuffixed(&given))
             }

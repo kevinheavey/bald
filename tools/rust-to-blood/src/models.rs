@@ -113,6 +113,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if let Some(found) = self.perhaps_found(e) {
             return Ok(Some(found));
         }
+        if let Some(first) = self.chunk_within(e) {
+            let Some((cond, base)) = self.mut_lookup(first)? else { unreachable!() };
+            return self.lent_chunk(e, &base, &cond, self.span(e)).map(Some);
+        }
         if let Some(end) = self.split_end(e) {
             let base = self.mut_place(self.lookup_call(e).unwrap().1[0])?;
             let base = self.settled_place(&base)?;
@@ -163,7 +167,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 };
                 (format!("{index} < {base}.len()"), format!("{base}[{index}]"))
             }
-            "slice::first_chunk_mut" => self.lent_chunk(e, &base, span)?,
+            "slice::first_chunk_mut" => self.lent_chunk(e, &base, "", span)?,
             "slice::first_mut" => (format!("{base}.len() > 0"), format!("{base}[0]")),
             "slice::last_mut" => (format!("{base}.len() > 0"), format!("{base}[{base}.len() - 1]")),
             _ => unreachable!(),
@@ -616,11 +620,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let item = |cx: &Self, t: Ty<'tcx>| match t.kind() {
             ty::Slice(item) | ty::Array(item, _) => Some(*item),
             ty::Adt(_, args) if cx.tr.adt_is(t, "Vec") => Some(args.type_at(0)),
+            ty::Adt(_, args) if cx.tr.is_shared_list(t) => args.type_at(0).builtin_index(),
             _ => None,
         };
         let (Some(ia), Some(ib)) = (item(self, ta), item(self, tb)) else { return Ok(None) };
         let (sa, sb) = (self.tr.ty(ia, span)?, self.tr.ty(ib, span)?);
         if sa == sb && self.tr.derived_eq(ia) && self.tr.derived_eq(ib) {
+            if self.tr.is_shared_list(ta) || self.tr.is_shared_list(tb) {
+                return Ok(Some(format!("{}[..] == {}[..]", atom(a), atom(b))));
+            }
             // Blood compares an array with a slice only if it is a slice too.
             let whole = |x: &str, other: &str, t: Ty<'tcx>, u: Ty<'tcx>| {
                 t.is_array() && u.is_slice() && other.ends_with('?') && !x.starts_with('[')
@@ -660,7 +668,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         };
         self.calls.insert(name.clone());
         let whole = |cx: &Self, t: Ty<'tcx>, x: &str| {
-            if cx.tr.adt_is(t, "Vec") && cx.is_path(x) { format!("{x}[..]") } else { x.to_owned() }
+            if (cx.tr.adt_is(t, "Vec") || cx.tr.is_shared_list(t)) && cx.is_path(x) {
+                format!("{x}[..]")
+            } else {
+                x.to_owned()
+            }
         };
         let (a, b) = (whole(self, ta, a), whole(self, tb, b));
         Ok(Some(format!("{name}({a}, {b})")))
@@ -695,7 +707,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             if t.is_str() || self.tr.adt_is(t, "String") {
                 return Ok(format!("std.slice.cmp(rs.bytes({a}), rs.bytes({b}))"));
             }
-            if !matches!(t.kind(), ty::Tuple(_) | ty::Array(..) | ty::Slice(_)) && !self.tr.adt_is(t, "Vec") {
+            if !matches!(t.kind(), ty::Tuple(_) | ty::Array(..) | ty::Slice(_))
+                && !self.tr.adt_is(t, "Vec")
+                && !self.tr.is_shared_list(t)
+            {
                 return no(span, format!("ordering `{t}`"));
             }
         }
@@ -704,6 +719,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 Ok(format!("std.slice.cmp({a}, {b})"))
             }
             ty::Array(item, _) | ty::Slice(item) => self.order_items(*item, a, b, span),
+            ty::Adt(_, args) if self.tr.is_shared_list(t) => {
+                let (a, b) = (format!("{}[..]", atom(a)), format!("{}[..]", atom(b)));
+                self.order(args.type_at(0), &a, &b, span)
+            }
             ty::Adt(_, args) if self.tr.adt_is(t, "Vec") && !self.tr.derived_ord(t) => {
                 self.order_items(args.type_at(0), &format!("{}[..]", atom(a)), &format!("{}[..]", atom(b)), span)
             }
