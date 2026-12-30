@@ -3662,9 +3662,8 @@ gives each fact, and which are left.
 **Next:**
 
 1. Read `Assigned` from what Bald's functions return, and fill in the facts of that table one by one. First `items`, `slots` and `string`, whose proofs are there.
-2. The table of functions and imported tables (`Tables::layout`), and a loader's globals that the module has itself (`got` in `prepare`).
-   The functions around them are too long to translate, so give each kind of number a function of its own.
-3. For functions: how the numbers get to the symbols of objects, and the wrappers of commands.
+2. The table of functions and imported tables (`Tables::layout`). It is too long to translate, so give each kind of number a function of its own.
+3. For functions: how the numbers get to the symbols of objects, and the wrappers of commands. [Stream 136](#stream-136-webassembly-sections) cuts up `imports::run`, which gives symbols their first numbers.
 4. What the other stages ask of the numbers: `Known` in [WasmDataPlaced](../verification/aeneas/WasmDataPlaced.lean) (addresses are the claim's, aligned, inside
    memory and not zero). Segments with one address come in order, the empty one first. Then `Owed` in
    [WasmLinkFieldsBald](../verification/WasmLinkFieldsBald.lean): what the patcher's tables mean, which `Assigned.Fits` could say.

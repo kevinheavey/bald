@@ -53,7 +53,7 @@ theorem intern_ok {K T F : Type} {e : core.cmp.Eq K} (exact_ : Exact e) (hash : 
     {is : K → T → Prop} {ids : List (K × Std.U32)} {items : alloc.vec.Vec T} (h : Interned is ids items.val) (key : K) (item : F)
     (makes : ∀ x, inst.call_once item () = ok x → is key x) (room : items.val.length < 2^32) :
     Gives (numbers.intern e hash inst ids items key item) fun r => Interned is r.2.1 r.2.2.val ∧ (key, r.1) ∈ (r.2.1 : List (K × Std.U32)) ∧
-      (∃ new, r.2.2.val = items.val ++ new) ∧ ∀ p ∈ ids, p ∈ (r.2.1 : List (K × Std.U32)) := by
+      (r.2.2.val = items.val ∨ ∃ x, inst.call_once item () = ok x ∧ r.2.2.val = items.val ++ [x] ∧ r.1.val = items.val.length) ∧ ∀ p ∈ ids, p ∈ (r.2.1 : List (K × Std.U32)) := by
   unfold numbers.intern
   refine Gives.step fun ⟨en, back⟩ entry => ?_
   unfold hashbrown_1.map.HashMap.entry at entry
@@ -71,7 +71,7 @@ theorem intern_ok {K T F : Type} {e : core.cmp.Eq K} (exact_ : Exact e) (hash : 
     have got_ : x.2 = id := ok_inj got_
     subst got_
     simp only [hashbrown_1.map.HashMap.entry.back, whole]
-    exact ⟨h, by rw [← whole, ← is_]; simp, ⟨[], by simp⟩, fun _ hp => hp⟩
+    exact ⟨h, by rw [← whole, ← is_]; simp, by simp, fun _ hp => hp⟩
   | none =>
     have entry := (by simpa using entry : _ = en ∧ _ = back)
     obtain ⟨rfl, rfl⟩ := entry
@@ -83,7 +83,7 @@ theorem intern_ok {K T F : Type} {e : core.cmp.Eq K} (exact_ : Exact e) (hash : 
     have put := (by simpa [hashbrown_1.map.VacantEntry.insert] using put : id = i1 ∧ _ = insert)
     obtain ⟨rfl, rfl⟩ := put
     simp only [hashbrown_1.map.HashMap.entry.back]
-    refine ⟨⟨by simp only [List.map_cons, List.nodup_cons]; exact ⟨fresh, h.once⟩, ?_⟩, by simp, ⟨[t], push⟩, fun p hp => List.mem_cons_of_mem _ hp⟩
+    refine ⟨⟨by simp only [List.map_cons, List.nodup_cons]; exact ⟨fresh, h.once⟩, ?_⟩, by simp, .inr ⟨t, made, push, c⟩, fun p hp => List.mem_cons_of_mem _ hp⟩
     intro k i mem
     rw [push]
     rcases List.mem_cons.mp mem with e | mem

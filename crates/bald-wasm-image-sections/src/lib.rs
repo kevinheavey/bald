@@ -26,6 +26,8 @@ pub struct Input<'ctx, 'a> {
     /// The TLS block's alignment (log2), when the output has TLS data.
     pub tls_alignment: Option<u32>,
     pub live_globals: &'ctx [(usize, usize)],
+    /// The symbols whose addresses are in globals of the module's own, in the order of these.
+    pub own_addresses: &'ctx [Ref],
     pub data: &'ctx [Ref],
     pub code_offsets: &'ctx bald_wasm_compress::compress::locations::Locations,
     pub exports: BTreeMap<String, (usize, usize)>,
@@ -90,7 +92,7 @@ fn make_globals(input: &Input<'_, '_>, addresses: exports::Addresses) -> Result<
     let mut globals = Vec::new();
     globals::own(&input.synthetic_globals, initial, addresses, &mut globals)?;
     globals::live(input.live_globals, input.code_offsets, input.patcher, &mut globals)?;
-    globals::addresses(addresses, input.patcher, &mut globals)?;
+    globals::addresses(input.own_addresses, addresses, input.patcher, &mut globals)?;
     Ok(globals)
 }
 
