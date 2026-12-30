@@ -2182,6 +2182,11 @@ pub fn contains_view<T: std.Eq>(xs: [T], x: view T) -> bool {
     std.slice.any(xs, { (y: T) -> bool => y == x })
 }
 
+/// The same for a list of copies.
+pub fn contains_list(xs: [Vec<u8>], x: [u8]) -> bool {
+    std.slice.any(xs, { (y: Vec<u8>) -> bool => y[..] == x })
+}
+
 /// The same for a list of texts, which already are views.
 pub fn contains_text(xs: [view str], x: view str) -> bool {
     std.slice.any(xs, { (y: view str) -> bool => y == x })
@@ -3664,6 +3669,20 @@ pub fn next_byte2(mut at: u64, b: [u8], x: u8, y: u8) -> Option<u64> {
     .Some(found)
 }
 
+pub fn nul_len(b: [u8]) -> u64 {
+    match std.bytes.find_byte_opt(b, 0) {
+        .Some(at) => at
+        .None => b.len()
+    }
+}
+
+/// The name at `at` in a string table. Outside of it there is none.
+pub fn c_str(names: [u8], at: u32) -> [u8] {
+    if at.to_u64() >= names.len() { return [] }
+    let rest = names[at.to_u64()..]
+    rest[0..nul_len(rest)]
+}
+
 /// A `CStr` is its bytes without the NUL.
 pub fn until_nul(b: [u8]) -> Result<[u8], FromBytesUntilNulError> {
     match std.bytes.find_byte_opt(b, 0) {
@@ -4475,6 +4494,38 @@ pub fn Held.look<T>(h: Held<T>) -> Option<view T> from { h } {
     }
 }
 
+/// The text of an item in a list, for as long as the list.
+pub fn item_text(x: str) -> view str from { x } { x }
+
+pub fn good_of<T, E>(x: Result<T, E>) -> view T from { x } {
+    match x {
+        .Ok(v) => v
+        .Err(_) => unreachable<view T>()
+    }
+}
+
+pub fn error_of<T, E>(x: Result<T, E>) -> view E from { x } {
+    match x {
+        .Ok(_) => unreachable<view E>()
+        .Err(e) => e
+    }
+}
+
+/// The value of a cell that is an `Option`, which has one.
+pub fn payload<T>(x: Option<T>) -> view T from { x } {
+    match x {
+        .Some(v) => v
+        .None => unreachable<view T>()
+    }
+}
+
+pub fn look<T>(x: Option<T>) -> Option<view T> from { x } {
+    match x {
+        .Some(v) => .Some(v)
+        .None => .None
+    }
+}
+
 /// A `Mutex` that no other thread sees: has the number of a `std.hot` box with its value, 0 for
 /// `None`, or the greatest number while a guard has the value. Boxes are left as those of `Once` are.
 pub struct Lock<T> { raw: std.cell.Cell<u64> }
@@ -4677,4 +4728,83 @@ pub fn total_cmp(a: f64, b: f64) -> Ordering {
     if x < 0 { x = x ^ std.i64.MAX }
     if y < 0 { y = y ^ std.i64.MAX }
     if x < y { .Less } else if x > y { .Greater } else { .Equal }
+}
+
+/// `aho_corasick`'s packed search for many texts.
+pub struct Searcher {
+    texts: Vec<Vec<u8>>
+}
+
+/// Which text was found, and where.
+@derive(Copy)
+pub struct SearcherMatch {
+    pattern: u64,
+    start: u64,
+    end: u64
+}
+
+/// Of 1 to 64 texts without an empty one. With more than 16, each has at least two bytes.
+pub fn Searcher.new(texts: [[u8]]) -> Option<Searcher> {
+    if texts.len() == 0 || texts.len() > 64 { return .None }
+    let least = if texts.len() > 16 { 2 } else { 1 }
+    let own: Vec<Vec<u8>> = []
+    for text in texts {
+        if text.len() < least { return .None }
+        own.push(std.slice.to_vec(text))
+    }
+    .Some(Searcher { texts: move own })
+}
+
+/// The first place where any text is, and the first text that is there.
+pub fn Searcher.find(s: Searcher, b: [u8]) -> Option<SearcherMatch> {
+    for at in 0..b.len() {
+        for i in 0..s.texts.len() {
+            let end = at + s.texts[i].len()
+            if end <= b.len() && std.bytes.eq(b[at..end], s.texts[i][..]) {
+                return .Some(SearcherMatch { pattern: i, start: at, end: end })
+            }
+        }
+    }
+    .None
+}
+
+/// What Rust's search uses on x86-64 with AVX2: it is compared with a limit.
+pub fn Searcher.memory_usage(s: Searcher) -> u64 {
+    let count = s.texts.len()
+    let total = 1536 + 48 * count + (if count <= 32 { 4 * count } else { 0 })
+    for i in 0..count { total += s.texts[i].len() }
+    total
+}
+
+pub fn SearcherMatch.pattern(m: SearcherMatch) -> u64 { m.pattern }
+pub fn SearcherMatch.start(m: SearcherMatch) -> u64 { m.start }
+pub fn SearcherMatch.end(m: SearcherMatch) -> u64 { m.end }
+
+/// `isatty`: whether the request for the settings of a terminal succeeds. The number is Linux's `TCGETS`.
+pub fn is_terminal(fd: i32) -> bool needs { std.os.Libc } {
+    let settings = std.os.SockValue { bytes: [0u8; 128] }
+    let r: Result<i32, std.os.Errno> = try std.os.Libc.ioctl(fd, 0x5401, mut settings)
+    r is .Ok(_)
+}
+
+/// `getrandom::Error`, always the system's.
+@derive(Copy)
+pub struct RandomError { code: i32 }
+
+pub fn RandomError.code(e: RandomError) -> Option<i32> { .Some(e.code) }
+
+pub fn RandomError.debug(mut out: str, e: RandomError, alternate: bool) {
+    if alternate { panic<()>("a pretty `getrandom::Error` is not translated") }
+    std.text.push(mut out, "Error { os_error: ${e.code} }")
+}
+
+pub fn fill_random(mut into: [u8]) -> Result<(), RandomError> needs { std.sys.Random } {
+    let r: Result<Vec<u8>, std.os.Errno> = try std.sys.Random.bytes(into.len())
+    match r {
+        .Ok(bytes) => {
+            for i in 0..into.len() { into[i] = bytes[i] }
+            .Ok(())
+        }
+        .Err(e) => .Err(RandomError { code: e.code })
+    }
 }

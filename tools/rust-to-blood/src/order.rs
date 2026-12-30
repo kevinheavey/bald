@@ -48,6 +48,7 @@ impl<'tcx> Tr<'tcx> {
                 "std::string::String" | "std::ffi::OsString" | "std::ffi::OsStr" | "bstr::BString" | "bstr::BStr" => {
                     true
                 }
+                "std::mem::Discriminant" => true,
                 "std::option::Option" | "std::vec::Vec" | "std::boxed::Box" | "std::num::NonZero" => {
                     self.alike(args.type_at(0))
                 }

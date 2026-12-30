@@ -406,6 +406,16 @@ impl<'tcx> Cx<'_, 'tcx> {
         name
     }
 
+    /// Whether this is `[][..]` of bytes.
+    pub fn all_of_no_bytes(&self, e: ExprId) -> bool {
+        let of = match &self.thir[self.peel(e)].kind {
+            ExprKind::Deref { arg } => self.peel(*arg),
+            _ => self.peel(e),
+        };
+        let ExprKind::Call { args, .. } = &self.thir[of].kind else { return false };
+        matches!(args[..], [list, range] if self.tr.adt_is(self.et(range), "RangeFull") && self.is_no_bytes(list))
+    }
+
     /// Whether this is `&[]` of bytes.
     pub fn is_no_bytes(&self, e: ExprId) -> bool {
         match &self.thir[self.peel(e)].kind {
@@ -713,7 +723,11 @@ impl<'tcx> Cx<'_, 'tcx> {
         let lines = self.taken_arm(back, lets, changed, false, None, yes)?;
         self.vars = vars;
         let rest = self.fresh("rest");
-        let other = arm(&rest, vec![format!("{place} = {}", self.passed(&rest, t))], false);
+        let other = if self.tr.is_copy(t) && self.tr.refers(t) {
+            arm("_", Vec::new(), false)
+        } else {
+            arm(&rest, vec![format!("{place} = {}", self.passed(&rest, t))], false)
+        };
         let head = if self.tr.is_copy(t) {
             place
         } else if self.tr.adt_is(t, "Option") {
