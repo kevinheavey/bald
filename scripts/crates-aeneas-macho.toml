@@ -561,14 +561,15 @@ MachoCutSplit = ["offsets_ok", "kept_ok", "read_split_ok"]
 
 # What the exports of a link are, before the trie. The names of symbols and the patterns of export lists are parameters.
 [macho-exports]
+uses = ["macho-aliases"]
 roots = ["crate::collect"]
 labels = true
 parallel = true
-opaque = ["crate::add_aliases"]
-include = ["bald_macho_types::_", "bald_macho_core::Def", "bald_macho_core::OutSec", "bald_macho_core::OutputMode", "bald_macho_core::_::has_dyld", "bald_macho_core::_::is_dylib_like", "bald_macho_core::Placement", "bald_macho_core::MachoPlacements", "bald_macho_core::MachoPlacements::get", "bald_macho_core::SectionExtent", "bald_macho_core::{impl core::clone::Clone for bald_macho_core::Placement}::_", "bald_macho_ids::_", "bald_macho_input::MachoObject", "bald_macho_input::MachoSection", "bald_ragged_table::_", "bald_macho_name_map::NameMap", "bald_macho_name_map::NameSet", "bald_macho_name_map::_::get", "bald_macho_name_map::_::find", "bald_macho_name_map::_::contains_key", "bald_macho_name_map::_::contains", "bald_macho_names::NameId", "bald_macho_names::_::index", "bald_macho_names::ObjectNames", "bald_macho_names::ObjectNames::get", "bald_macho_dyld::Export", "bald_macho_dyld::ExportKind", "bald_macho_link_synthetics::common::Symbol"]
+opaque = ["crate::unlisted"]
+include = ["bald_macho_aliases::settle::_", "bald_macho_types::_", "bald_macho_core::Def", "bald_macho_core::OutSec", "bald_macho_core::OutputMode", "bald_macho_core::_::has_dyld", "bald_macho_core::_::is_dylib_like", "bald_macho_core::Placement", "bald_macho_core::MachoPlacements", "bald_macho_core::MachoPlacements::get", "bald_macho_core::SectionExtent", "bald_macho_core::{impl core::clone::Clone for bald_macho_core::Placement}::_", "bald_macho_ids::_", "bald_macho_input::MachoObject", "bald_macho_input::MachoSection", "bald_ragged_table::_", "bald_macho_name_map::NameMap", "bald_macho_name_map::NameSet", "bald_macho_name_map::_::get", "bald_macho_name_map::_::find", "bald_macho_name_map::_::contains_key", "bald_macho_name_map::_::contains", "bald_macho_names::NameId", "bald_macho_names::_::index", "bald_macho_names::ObjectNames", "bald_macho_names::ObjectNames::get", "bald_macho_dyld::Export", "bald_macho_dyld::ExportKind", "bald_macho_link_synthetics::common::Symbol"]
 arbitrary = true
 cases = "MachoOfferCases"
-modules = { Straight = [], OrFields = [], MachoOctets = [], PartialLoop = [], ParLaws = [], ParFold = [], IteratorIndex = [], PartialPicks = [], ParPicks = ["picks_all", "kept_mapped"], MachoOfferSymbol = ["symbol_shown"], MachoOfferName = ["rust_mangled"], MachoOfferList = ["gathered", "collected"], MachoOfferStage = ["listed"], MachoOfferWitness = ["fits"] }
+modules = { Straight = [], OrFields = [], MachoOctets = [], PartialLoop = [], ParLaws = [], ParFold = [], IteratorIndex = [], PartialPicks = [], ParPicks = ["picks_all", "kept_mapped"], MachoOfferSymbol = ["symbol_shown"], MachoOfferName = ["rust_mangled"], MachoOfferList = ["gathered", "collected"], MachoOfferStage = ["listed"], MachoOfferTable = ["parks"], MachoOfferChains = ["follow_is", "asked", "added"], MachoOfferWitness = ["fits", "fits_aliases"] }
 
 [macho-exports.models]
 "bald_input_copy_hash.Plans" = "Unit"
@@ -585,6 +586,15 @@ modules = { Straight = [], OrFields = [], MachoOctets = [], PartialLoop = [], Pa
 "memchr_1.memchr.Memchr" = "List Std.Usize"
 "memchr_1.memchr.memchr_iter" = "fun x s => ok ((List.range s.val.length).filterMap fun i => if s.val[i]? = some x then some ⟨BitVec.ofNat _ i⟩ else none)"
 "memchr_1.memchr.Memchr.Insts.CoreIterTraitsIteratorIteratorUsize.next" = "fun l => ok (l.head?, l.tail)"
+"std.collections.hash.map.HashMapKVSGlobal.with_capacity_and_hasher" = "fun _ _ => ok ⟨[]⟩"
+"std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+"std.collections.hash.map.HashMap.insert" = "fun m k v => do let old ← std.collections.hash.map.search (core.borrow.Borrow.Blanket K) corecmpEqInst k m.entries; let es ← m.entries.foldrM (fun (e : K × V) (es : List (K × V)) => do let b ← corecmpEqInst.partialEqInst.eq k e.1; ok (if b then es else e :: es)) []; ok (old, ⟨(k, v) :: es⟩)"
+"std.collections.hash.map.HashMap.remove" = "fun m q => do let old ← std.collections.hash.map.search coreborrowBorrowInst corecmpEqInst1 q m.entries; let es ← m.entries.foldrM (fun (e : K × V) (es : List (K × V)) => do let k ← coreborrowBorrowInst.borrow e.1; let b ← corecmpEqInst1.partialEqInst.eq q k; ok (if b then es else e :: es)) []; ok (old, ⟨es⟩)"
+"std.collections.hash.map.EntryAKVGlobal.or_default" = "fun e => do let v ← coredefaultDefaultInst.default; std.collections.hash.map.Entry.or_insert e v"
+"alloc.string.String.as_bytes" = "fun s => alloc.string.String.Insts.CoreBorrowBorrowStr.borrow s"
+"alloc.vec.Vec.reserve" = "fun v n => if v.val.length + n.val ≤ Std.Usize.max then ok v else fail .panic"
+"rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault.default" = "ok ()"
+"rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher.build_hasher" = "fail"
 
 # What dyld has to do for the pointers in the data of the objects. The names of symbols and libraries are parameters.
 [macho-link-util]

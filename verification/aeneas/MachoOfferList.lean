@@ -33,8 +33,9 @@ structure Tabled (input : ExportInputs) (t : Offering) (x : Selected) : Prop whe
     | none => (x.names (nameOf s)).isSome = false
     | some n => bald_macho_name_map.NameMap.contains_key input.globals n = ok (x.names (nameOf s)).isSome
 
-/-- An export of a definition in this image, which others may see. -/
-def Right (t : Offering) (x : Selected) (base : Nat) (e : bald_macho_dyld.Export) : Prop := e.reexport = none ∧ t.Lists x (seen base e)
+/-- An export of a definition in this image, which others may see, or of an alias that they may not: the lists of names drop that one. -/
+def Right (t : Offering) (x : Selected) (base : Nat) (e : bald_macho_dyld.Export) : Prop :=
+  e.reexport = none ∧ (t.Lists x (seen base e) ∨ t.concealed (nameOf e.name) = true)
 
 variable {input : ExportInputs} {t : Offering} {x : Selected}
 
@@ -237,7 +238,7 @@ theorem gathered {par : bald_par.Par} {kept : Kept} {v : alloc.vec.Vec bald_mach
   cases b with
   | true =>
     cases same run
-    refine ⟨fun e mem => ⟨(own e mem).1,(own e mem).2.lists⟩,fun e lists => ?_⟩
+    refine ⟨fun e mem => ⟨(own e mem).1,.inl (own e mem).2.lists⟩,fun e lists => ?_⟩
     rcases found e (added.none_ (empty_.mp rfl) e lists) with ⟨f,mem,is⟩ | ⟨_,rest⟩
     · exact .inl ⟨f,mem,by rw [← is]; exact ⟨rfl,rfl⟩⟩
     · exact .inr rest
@@ -394,7 +395,7 @@ structure Collected (input : ExportInputs) (t : Offering) (x : Selected) (yes no
   weak : out.weak_exports = out.exports.val.any (·.weak)
 
 theorem collected {par : bald_par.Par} {yes no : String → Bool} {out : Exports} (h : Tabled input t x) (added : Added input t x)
-    (chooses : Chooses input yes no) (dyld : input.mode ≠ .StaticExecutable) (run : collect par input = ok out) : Collected input t x yes no out := by
+    (chooses : Chooses input yes no) (hides : ∀ n, t.concealed n = true → no n = true) (dyld : input.mode ≠ .StaticExecutable) (run : collect par input = ok out) : Collected input t x yes no out := by
   unfold collect at run
   obtain ⟨b,has,run⟩ := bound run
   obtain rfl : b = true := by
@@ -485,7 +486,7 @@ theorem collected {par : bald_par.Par} {yes no : String → Bool} {out : Exports
   · intro e mem
     obtain ⟨mem,y,n⟩ := (picks e).mp mem
     rcases more.2 e mem with mem | ⟨d,plain,is⟩
-    · exact ⟨(right e mem).1,y,n,.inl (right e mem).2⟩
+    · exact ⟨(right e mem).1,y,n,.inl ((right e mem).2.resolve_right fun c => by rw [hides _ c] at n; cases n)⟩
     · exact ⟨plain,y,n,.inr ⟨d,is⟩⟩
   · intro e lists y n
     rcases all e lists with ⟨f,mem,called,_⟩ | ⟨names,rest⟩

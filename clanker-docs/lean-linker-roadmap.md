@@ -4015,15 +4015,14 @@ Stages `Pointers`, `Exports` and `Starting` of [the Mach-O claim](macho-link-cla
 
 - Bald [asks dyld for the pointers that the claim wants](macho-link-claim.md#pointers-for-dyld), each once, and its cells lead to their symbols (`pointers_right`). That
   covers the older tables up to their bytes in the file, and chains up to their rows.
-- [Which names it exports](macho-link-claim.md#exports), with addresses and flags (`listed`, `exports_right`), apart from aliases.
+- [Which names it exports](macho-link-claim.md#exports), with addresses and flags (`listed`, `exports_right`), also under aliases (`MachoOfferChains.added`).
 - [Which initializers it takes](macho-link-claim.md#initializers), in what order, and that dyld runs them so from the offsets that it writes (`initializers_right`).
 
 **Next:**
 
 1. `Holds` for chains: the table of imports in front of them, and all segments together. The older tables are done.
-2. `add_aliases` in `bald-macho-exports`.
-3. `Same` and `Named` from what stream 150 proves about objects.
-4. The entry point in `Starting`, with stream 154.
+2. `Same` and `Named` from what stream 150 proves about objects.
+3. The entry point in `Starting`, with stream 154.
 
 **Done when** the three stages and the cells of `Assigned.Written` are proved about Bald, given what the table lists.
 

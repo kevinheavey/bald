@@ -510,10 +510,13 @@ The conditions fit real links: on 546 images (programs of the corpus and random 
 ### Exports
 
 `listed` in [MachoOfferStage](../verification/aeneas/MachoOfferStage.lean) says which names [bald-macho-exports](../crates/bald-macho-exports/src/lib.rs) exports, with addresses and flags.
-With it, `exports_right` in [MachoLinkExported](../verification/MachoLinkExported.lean) gives the stage `Exports`. Taken as given:
+With it, `exports_right` in [MachoLinkExported](../verification/MachoLinkExported.lean) gives the stage `Exports`. `added` in
+[MachoOfferChains](../verification/aeneas/MachoOfferChains.lean) proves that `add_aliases` exports each alias as what its chain leads to, in whatever order they come. Taken as given:
 
 - Reading and selection owe what the tables hold (`Offering.Fits`, `Announced`), and that the trie reads back, which is proved for the trie itself.
-- `add_aliases` adds a row for each alias of a row and no other (`Added`).
+- Each alias has one target and no definition of its own, and the claim's table has the end of each chain (`Aliased`).
+- An alias of a name without an export, such as a hidden definition, gets what the table of definitions says (`unlisted`). Selection and layout owe that.
+- An alias that an object keeps to the image is among the names that Bald hides (`Announced.hides`).
 - The table of definitions has each number that something uses (`Offering.Fits.numbers`, with `Link.idle`).
 
 [MachoOfferWitness](../verification/aeneas/MachoOfferWitness.lean) has a small link where all of this holds together.
