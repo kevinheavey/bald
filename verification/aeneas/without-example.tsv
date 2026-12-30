@@ -223,7 +223,6 @@ elf	layout-bin-merge-finish	MergeStageNames	bald_layout_bin_merge_finish.rested_
 elf	layout-bin-merge-finish	MergeStageNames	bald_layout_bin_merge_finish.rested_of_shelves	138
 elf	layout-bin-sframe	SframeRetired	SframeRetired.retire_exact	153
 elf	layout-builtin-reuse	DriverHeaderPolicy	DriverHeaderPolicy.ordinary	driver
-elf	layout-common-storage	CommonBlock	CommonBlock.block_exact	148
 elf	layout-dyn	LayoutSeats	LayoutSeats.Makes.seats	143
 elf	layout-dyn	LayoutSeats	LayoutSeats.copies	143
 elf	layout-dyn	LayoutSeats	LayoutSeats.ifuncs	143
