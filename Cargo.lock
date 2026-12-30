@@ -23612,6 +23612,7 @@ dependencies = [
  "bald-pe-write-prepare",
  "bald-rayon",
  "bald-zeroed",
+ "bstr",
 ]
 
 [[package]]

@@ -3,16 +3,17 @@
 //! a pointer in `.rdata` holding X's address, with a base relocation, and
 //! each object (or `/INCLUDE`) naming it is warned of.
 
-use anyhow::{Result, ensure};
+mod pointers;
+
+use anyhow::Result;
 use bald_coff::CoffObject;
 use bald_coff_archive::ShortImport;
 use bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
-use bald_error::implementation::integer_context as int_context;
 use bald_name_table::{KeyedMap, KeyedSet};
 use bald_pe_image_layout::symbols::{ImportAddresses, Symbols, import_addresses};
 use bald_pe_names::chains;
 use bald_pe_resolve_target::{RelocTargetContext, resolve_name};
-use bald_pe_write_plan::{Def, IMAGE_REL_BASED_DIR64, IMAGE_REL_BASED_HIGHLOW};
+use bald_pe_write_plan::Def;
 use bald_pe_write_prepare::Prepared;
 use bald_pe_write_prepare::reserve_rdata;
 use bald_pe_write_types::OutputSectionId;
@@ -275,34 +276,16 @@ impl<'a> LocalImports<'a> {
             x64_import_slots: imports.x64_slots(),
             null_weak: &symbols.null_weak,
         };
-        let section = &prepared.outsecs[out.index()];
-        let mut base_relocations = Vec::with_capacity(slots.len());
-        for &(name, offset) in slots {
+        let pointers = slots.iter().map(|&(name, offset)| {
             let target = targets(name, prepared.arm64ec)
                 .iter()
                 .find_map(|target| resolve_name(target, &context, || None).ok())
-                .ok_or(());
-            let Ok(target) = target else {
-                return Err(bald_error::resolution(format!("undefined symbol `{}`", prepared.spelling.name(name))));
-            };
-            let address = if target.absolute() { target.rva } else { image_base + target.rva };
-            let at = usize::try_from(section.file_off + offset)?;
-            if prepared.i386 {
-                u32::try_from(address).map_err(|e| int_context(e, "i386 address exceeds 32 bits"))?;
-            }
-            ensure!(
-                bald_pe_fast_reloc::write_address(file, at, address, prepared.i386),
-                "local import pointer lies outside the image"
-            );
-            let kind = if prepared.i386 { IMAGE_REL_BASED_HIGHLOW } else { IMAGE_REL_BASED_DIR64 };
-            // An absolute value, or the null of a weak name that nothing
-            // defines, stays. lld-link relocates those pointers too, and the
-            // program then reads another number wherever the image moved.
-            if !target.absolute() {
-                base_relocations.push((section.rva + offset, kind));
-            }
-        }
-        Ok(base_relocations)
+                .ok_or_else(|| {
+                    bald_error::resolution(format!("undefined symbol `{}`", prepared.spelling.name(name)))
+                })?;
+            Ok((offset, target))
+        });
+        pointers::write(file, &prepared.outsecs[out.index()], image_base, prepared.i386, pointers)
     }
 }
 

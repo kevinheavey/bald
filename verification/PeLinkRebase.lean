@@ -293,6 +293,33 @@ theorem swept_collected {l : Link} {x : Selected} {a : Assigned} {im : Image} {k
       · cases added
     · exact absurd h (elsewhere _ _ _ _ _ _ _ _ site)
 
+/-- **A pointer that the linker makes** needs its own address in the list if it holds an address in the image, and nothing otherwise.
+`LocalPointers` proves that Bald's writer adds this. -/
+theorem cell_adds {l : Link} {s : Section} {name : String} (hs : (localImport l.options.machine name).sections[0]? = some s) {at_ : Nat} {q : Fixup}
+    (hq : q ∈ s.fixups.toList) (m : Meant) : l.adds at_ q m = match m with
+      | .number _ => []
+      | _ => [(at_,if l.options.machine = .i386 then 3 else 10)] := by
+  cases Option.some.inj ((show (localImport l.options.machine name).sections[0]? = some _ from rfl).symm.trans hs)
+  obtain rfl := List.mem_singleton.mp hq
+  unfold Link.adds Link.rule?
+  cases l.options.machine <;> cases m <;> rfl
+
+/-- What the linker writes for itself lies in these places (start and size): jumps, slots and tables. No section of an input does. -/
+def Link.Aside (l : Link) (im : Image) (areas : List (Nat × Nat)) : Prop :=
+  ∀ f n at_ s, im.at (.part f n) = some at_ → ((l.pointer? f n).any fun slot => im.at slot == some at_) = false → l.section? f n = some s → s.size ≠ 0 →
+    ∀ a ∈ areas, at_+s.size ≤ a.1 ∨ a.1+a.2 ≤ at_
+
+/-- **So its base relocations are at no field of an input.** -/
+theorem aside_elsewhere {l : Link} {x : Selected} {a : Assigned} {im : Image} {areas : List (Nat × Nat)} {others : List (Nat × Nat)} (lone : Lone l x a im)
+    (aside : l.Aside im areas) (inside : ∀ e ∈ others, ∃ r ∈ areas, r.1 ≤ e.1 ∧ e.1 < r.1+r.2) :
+    ∀ f n at_ p q rule m k, Site l x a im f n at_ p q rule m → (p,k) ∉ others := by
+  intro f n at_ p q rule m k site mem
+  obtain ⟨s,hs,size,hq⟩ := site.mem
+  obtain ⟨r,area,low,high⟩ := inside _ mem
+  have := site.at_
+  have := lone.inside f n s hs q hq
+  rcases aside f n at_ s site.placed site.own hs size r area with h | h <;> dsimp only at low high <;> omega
+
 /-! ## Corrections -/
 
 /-- **What the list for MinGW's startup code owes.** The addresses of the layout have it (`Assigned.corrections`). -/
