@@ -281,6 +281,43 @@ pub fn ends(list: &[u8]) -> Vec<u8> {
     out
 }
 
+/// The first item of any list that is known.
+pub fn first_known(lists: &[Vec<String>], known: &[String]) -> Result<u32, String> {
+    let mut total = 0;
+    for round in 0..2 {
+        let known: Vec<&str> = known.iter().map(String::as_str).collect();
+        let long = lists.iter().enumerate().filter(|(i, _)| *i >= round);
+        if let Some(name) = long.flat_map(|(_, list)| list).find(|n| known.contains(&n.as_str())) {
+            total += name.len() as u32;
+            if round == 1 {
+                return Err(format!("{total}{name}"));
+            }
+        }
+    }
+    Ok(total)
+}
+
+/// Keeps what its own list gave, next to that list.
+pub struct Index<'a> {
+    list: &'a [Named],
+    least: u32,
+    found: Option<Vec<&'a str>>,
+}
+
+impl<'a> Index<'a> {
+    pub fn new(list: &'a [Named], least: u32) -> Self {
+        let mut index = Index { list, least, found: None };
+        if least > 0 {
+            index.found = Some(index.names());
+        }
+        index
+    }
+
+    fn names(&self) -> Vec<&'a str> {
+        self.list.iter().filter(|x| x.n >= self.least).map(|x| x.name.as_str()).collect()
+    }
+}
+
 pub fn room(size: usize) -> bool {
     let list: Vec<u16> = Vec::with_capacity(size - 1);
     let text = String::with_capacity(size);
@@ -337,6 +374,11 @@ mod tests {
         list[0].subs.push(named("in", 3));
         assert_eq!((large_names(&list), whole_names(&list)), (vec!["bc"], vec!["a", "bc"]));
         assert_eq!(all_data(&list), [[7], [7]]);
+        assert_eq!(Index::new(&list, 2).found.map(|f| f.len()), Some(1));
+        assert!(Index::new(&list, 0).found.is_none());
+        let lists = [vec!["ab".to_owned(), "c".into()], vec!["def".into()]];
+        assert_eq!(first_known(&lists, &["c".into(), "def".into()]), Err("4def".into()));
+        assert_eq!(first_known(&lists, &["ab".into()]), Ok(2));
         let mut out = vec![];
         all_names(&list, &mut out);
         assert_eq!(out, ["a", "in", "bc"]);

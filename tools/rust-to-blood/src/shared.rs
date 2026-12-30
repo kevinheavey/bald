@@ -36,12 +36,8 @@ const PLAIN: &[&str] = &[
     "std::time::Instant",
     "std::sync::Arc",
     "std::rc::Rc",
-    MAP,
+    "memmap2::Mmap",
 ];
-
-/// Nothing translated can make one: each function that maps a file is refused. So nothing can be
-/// lost where one is shared, and what only passes one on is as good as what never runs.
-const MAP: &str = "memmap2::Mmap";
 
 /// Those that change through a shared reference, and that Blood doesn't copy.
 const CELLS: &[&str] =
@@ -56,7 +52,7 @@ impl<'tcx> Tr<'tcx> {
         if !shared {
             return None;
         }
-        Some(args.type_at(0)).filter(|t| !t.is_slice() && !t.is_str() && !self.is_bytes_object(*t))
+        Some(args.type_at(0)).filter(|t| !t.is_slice() && !t.is_str() && !self.is_bytes_object(*t) && !self.is_map(*t))
     }
 
     /// `T` of an `Arc<T>` or `Rc<T>` of what must be dropped. No clone of one is translated, so it
@@ -147,6 +143,9 @@ impl<'tcx> Tr<'tcx> {
         args: GenericArgsRef<'tcx>,
         span: Span,
     ) -> R<Option<String>> {
+        if let Some(name) = self.map_type(t, path) {
+            return Ok(Some(name.into()));
+        }
         if let Some(inner) = self.sole_of(t) {
             return self.ty(inner, span).map(Some);
         }
@@ -172,7 +171,6 @@ impl<'tcx> Tr<'tcx> {
                 }
                 _ => return no(span, format!("type `{t}`")),
             },
-            MAP => Some("rs.Mmap".into()),
             "std::sync::Mutex" => Some(self.lock_type(args.type_at(0), span)?),
             // Only `in_blocking_section` looks at it, and that is refused.
             "rayon::BlockingSection" | "rayon_core::BlockingSection" | "rayon_core::registry::BlockingSection" => {
@@ -222,11 +220,6 @@ fn atomic_body(method: &str) -> Option<(&'static str, String)> {
 }
 
 impl<'tcx> Cx<'_, 'tcx> {
-    /// Whether this is a memory map.
-    pub fn is_map(&self, t: Ty<'tcx>) -> bool {
-        matches!(t.kind(), ty::Adt(def, _) if self.tr.path(def.did()) == MAP)
-    }
-
     /// What an `Arc` or `Rc` in a place holds.
     pub fn shared_view(&self, x: &str) -> String {
         format!("{}.value.view()", atom(x))
@@ -458,9 +451,6 @@ impl<'tcx> Cx<'_, 'tcx> {
                 self.shared_place(args[0], span)?
             }
             "AsRef" if self.tr.is_bytes_object(of) => format!("{}[..]", atom(&self.place(args[0])?)),
-            "Deref" | "AsRef" if self.is_map(of) && output.peel_refs().is_slice() => {
-                format!("rs.Mmap.bytes({})", self.place(args[0])?)
-            }
             "Clone" if self.tr.once_of(of).is_some() && self.tr.boxed_once(of).is_none() => {
                 self.tr.ty(of, span)?;
                 format!("std.cell.Cell.new({}.get())", atom(&self.place(args[0])?))
@@ -480,8 +470,8 @@ impl<'tcx> Cx<'_, 'tcx> {
         if of.is_some_and(|t| t.to_string() == "std::vec::Vec<u8>") {
             return Ok(format!("rs.Arc.into_value({})", self.val(source)?));
         }
-        if of.is_some_and(|t| self.is_map(t)) {
-            return Ok(format!("std.slice.to_vec(rs.Mmap.bytes(rs.Arc.into_value({})))", self.val(source)?));
+        if self.tr.is_shared_map(from) {
+            return Ok(format!("rs.SharedMap.to_vec({})", self.val(source)?));
         }
         no(span, format!("`{from}` as bytes that are shared"))
     }

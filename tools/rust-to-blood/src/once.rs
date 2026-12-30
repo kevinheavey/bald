@@ -111,21 +111,35 @@ impl<'tcx> Tr<'tcx> {
             return false;
         }
         let mut called = Vec::new();
+        let env = ty::TypingEnv::post_analysis(self.tcx, def);
         self.each_body(def, &mut |thir| {
             for e in &thir.exprs {
-                if let ExprKind::Call { ty, .. } = e.kind
-                    && let ty::FnDef(def, _) = *ty.kind()
+                if let ExprKind::Call { ty, args, .. } = &e.kind
+                    && let ty::FnDef(callee, generic) = *ty.kind()
                 {
-                    called.push((def, e.ty));
+                    let of = args.first().map(|&a| thir[a].ty.peel_refs());
+                    let shared = of.is_some_and(|t| self.is_shared_map(t));
+                    // `Deref::deref` is the one of the type.
+                    let found = ty::Instance::try_resolve(self.tcx, env, callee, generic.skip_binder());
+                    let found = found.ok().flatten().map_or(callee, |f| f.def_id());
+                    called.push((found, e.ty, shared));
                 }
             }
         });
-        let known = called.into_iter().any(|(callee, given)| {
+        let known = called.into_iter().any(|(callee, given, shared)| {
+            if shared && self.path(callee).ends_with("deref") {
+                self.map_lent.insert(def);
+                return true;
+            }
             if self.borrows_once(callee) {
                 let of = given.walk().filter_map(|a| a.as_type()).find(|t| t.is_ref());
                 return of.is_some_and(|t| !t.peel_refs().is_scalar());
             }
-            self.lends_once(callee)
+            let lends = self.lends_once(callee);
+            if self.map_lent.contains(&callee) {
+                self.map_lent.insert(def);
+            }
+            lends
         });
         self.once_lent.insert(def, known);
         known
@@ -185,7 +199,7 @@ impl<'tcx> Tr<'tcx> {
     }
 }
 
-fn words(text: &str) -> impl Iterator<Item = &str> {
+pub fn words(text: &str) -> impl Iterator<Item = &str> {
     text.split(|c: char| !c.is_alphanumeric() && c != '_' && c != '.').filter(|w| !w.is_empty())
 }
 

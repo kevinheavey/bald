@@ -121,3 +121,19 @@ fn written_out() {
     assert_eq!(all([1].into_iter(), None, Some(&mut last)), 1);
     assert_eq!(all([1].into_iter(), None, None), 1);
 }
+
+fn fitted(list: Option<&mut Vec<i32>>, size: usize) -> usize {
+    let list = list.filter(|list| !list.is_empty() && list[0] > 0);
+    if let Some(list) = list {
+        list.resize(size, 0);
+        return list.len();
+    }
+    0
+}
+
+#[test]
+fn filtered() {
+    let (mut a, mut b) = (vec![1], vec![]);
+    assert_eq!((fitted(Some(&mut a), 3), fitted(Some(&mut b), 3), fitted(None, 3)), (3, 0, 0));
+    assert_eq!((fitted(Some(&mut vec![-1]), 2), a, b), (0, vec![1, 0, 0], vec![]));
+}
