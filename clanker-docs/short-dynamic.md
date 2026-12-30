@@ -4,7 +4,7 @@
 programs that a dynamic loader starts and to shared libraries, for x86-64. The description of the program's own sections stays the same:
 contents, access, constructors, unwinding. New are the names that another file can define.
 
-It reaches 1,534 lines of code and 497 of comments, static programs included.
+It reaches 1,543 lines of code and 500 of comments, static programs included.
 
 **It is tested, and only parts are proved.** No theorem says yet that the [detailed description](link-claim.md) implies it or that its checker is sound. What is proved so far:
 
@@ -214,8 +214,11 @@ The parts `loader`, `options`, `languages`, `faults`, `bytes` and `random` of [s
   linked without any library, and otherwise the loader looks for it. The Lean linker doesn't follow LLD's `-pie -z dynamic-undefined-weak` without a library, which leaves the name to the loader (`Plan.exempt`).
   `part_named` has the visibility of `--defsym x=y`, which only GNU ld takes from `y`, COMMON storage for a variable that a library has too, and the binding of `__wrap_f`.
   `part_renamed` has 800 random commands with `--wrap` and libraries. All 274 files of the Lean linker are right, and so are 286 of Bald and 154 of LLD. The test names the reason for each of the others.
-- **Random links:** 300 commands for GNU ld with small objects, libraries, versions, visibility, weak and COMMON names, archives and options that change exports. GNU ld links 141 of them. The description
-  accepts 97 files, has no meaning for the options of 34, and refuses 10 because of the faults of GNU ld below.
+- **Random links:** 300 commands for GNU ld with small objects, libraries, versions, visibility, weak and COMMON names, archives and options that change exports. GNU ld links 139 of them. The description
+  accepts 101 files, has no meaning for the options of 32, and refuses 6 because of the faults of GNU ld below.
+- **COMMON storage and libraries:** 13 orders of storage, a weak definition and two libraries that have the same variable, each with and without `--as-needed`, are linked, run and judged.
+  With `--as-needed`, storage makes a linker load a library whose variable has a value. A weak definition behind that library counts again. If the library with the value stands behind another one with
+  the name, the storage still gives way, and the loader takes the variable of the first. The description used to refuse the right files in these three cases.
 - **Real links, by hand:** the commands of the two surveys in [link_reference_covered.py](../verification/link_reference_covered.py), in C, C++, Rust and Go. With GNU ld, the description accepts 278 of
   280 small and all 127 larger links. The two others are programs that don't start, because of the empty entry below. With Bald it accepts all of them. No link was refused because of `extern "C++"`,
   text relocations or filters.

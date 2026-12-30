@@ -28,7 +28,7 @@ def rowsOf (o : Object) : Array NameRow :=
 def opened (o : Object) : Object := if !o.shared then o else { o with
   sections := (tag o.bytes 14).elim o.sections (fun i => #[{ (default : Section) with name := string o.bytes i }])
   symbols := (rowsOf o).flatMap fun r =>
-    if r.defines then (r.names.map fun n => { (default : Symbol) with name := n, bind := 2, kind := r.kind, place := 0xfff1, value := r.bind }).toArray
+    if r.defines then (r.names.map fun n => { (default : Symbol) with name := n, bind := if o.fills r then 1 else 2, kind := r.kind, place := 0xfff1, value := r.bind }).toArray
     else if r.place = 0 ∧ r.bind ≠ 0 then (r.names.map fun n => { (default : Symbol) with name := n, bind := r.bind, kind := r.kind }).toArray else #[] }
 
 /-- What the inputs say about names, computed once. -/
@@ -75,12 +75,26 @@ def names (x : Inputs) (c : Request) : Names := Id.run do
     for (s,i) in o.judged.zipIdx do
       let w := byte o.bytes (table+24*i+5) % 4
       if s.bind != 0 && (w == 1 || w == 2 || lld && w == 3) then hidden := hidden.insert s.name ()
+  -- `replacer`, for each name.
+  let mut replaced : HashMap Name Nat := {}
+  let mut (storage,earlier) := (({} : HashMap Name Unit),({} : HashMap Name Unit))
+  let mut (objects_,others) := (0,0)
+  for o in x do
+    if o.shared then
+      let mut here : HashMap Name NameRow := {}
+      for r in libraries[others]!.2 do if r.defines then for n in r.names do here := here.insertIfNew n r
+      for (n,r) in here.toList do
+        if o.fills r && (storage.contains n || !earlier.contains n) then replaced := replaced.insertIfNew n objects_
+        earlier := earlier.insert n ()
+      others := others+1
+    else
+      for s in o.symbols do if s.common then storage := storage.insert s.plain.name ()
+      objects_ := objects_+1
   -- `yields`, for each name.
-  let gives := fun (n : Name) => (plain.globals[n]?).any (·.1 == 2) && !hidden.contains n && (supplied[n]?).any fun (i,r) =>
-    let b := libraries[i]!.1.bytes
-    !(lld && r.size < (commonSize plain.x n).1) && r.bind == 1 && r.kind == 1 && stored b r.value < b.size
-  let settled := fun (s : Symbol) => if s.bind != 0 && gives s.name then {s with place := 0} else s
-  let own := bind (plain.x.map fun o => {o with symbols := o.symbols.map settled})
+  let gives := fun (n : Name) => (plain.globals[n]?).any (·.1 == 2) && !hidden.contains n && replaced.contains n &&
+    !(lld && (supplied[n]?).any fun (_,r) => r.size < (commonSize plain.x n).1)
+  let settled := fun (k : Nat) (s : Symbol) => if s.bind != 0 && gives s.name && (s.common || (replaced[s.name]?).any (k < ·)) then {s with place := 0} else s
+  let own := bind (plain.x.mapIdx fun k o => {o with symbols := o.symbols.map (settled k)})
   let mut visible := {}
   let mut strong := {}
   for o in own.x do
