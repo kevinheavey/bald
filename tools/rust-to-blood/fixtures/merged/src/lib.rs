@@ -45,3 +45,37 @@ use merged_dep::doubled;
 fn at_the_root() {
     assert_eq!(doubled!(5), 10);
 }
+
+/// Nothing here fills these cells of the dependency.
+#[test]
+fn empty_cells() {
+    assert_eq!(dep::cells::version("none"), "none");
+    assert_eq!(dep::cells::name_len(), None);
+    assert_eq!(dep::cells::cpus().map_or(1, |c| c.len()), 1);
+}
+
+pub use merged_dep::cells::set_shown;
+
+#[test]
+fn filled_by_a_call() {
+    dep::cells::call(3);
+    assert_eq!(dep::cells::called(), Some(3));
+}
+
+#[test]
+fn filled_through_an_export() {
+    set_shown(4);
+    assert_eq!(dep::cells::shown(), Some(4));
+}
+
+#[test]
+fn filled_at_an_end() {
+    drop(dep::cells::Ends(2));
+    assert_eq!(dep::cells::ended(), Some(2));
+}
+
+#[test]
+fn filled_by_others() {
+    assert_eq!(dep::cells::lent(), (5, Some(5)));
+    assert_eq!(dep::cells::made(), (6, Some(6)));
+}

@@ -85,6 +85,7 @@ mod same_address;
 mod scopes;
 mod searched;
 mod searchers;
+mod seeded;
 mod shared;
 mod statics;
 mod stored_fns;
@@ -96,6 +97,7 @@ mod times;
 mod tr;
 mod turns;
 mod twins;
+mod unset;
 mod utf16;
 mod writers;
 

@@ -95,7 +95,9 @@ impl<'tcx> Tr<'tcx> {
     /// `T` of a `OnceCell<T>` or `OnceLock<T>`.
     pub fn once_of(&self, t: Ty<'tcx>) -> Option<Ty<'tcx>> {
         let ty::Adt(def, args) = t.kind() else { return None };
-        matches!(self.path(def.did()).as_str(), "std::cell::OnceCell" | "std::sync::OnceLock").then(|| args.type_at(0))
+        matches!(self.path(def.did()).as_str(), "std::cell::OnceCell" | "std::sync::OnceLock")
+            .then(|| args.type_at(0))
+            .or_else(|| self.seeded_of(t))
     }
 
     /// Whether a value is only data: its end has no effect, and what can change in it
@@ -159,6 +161,9 @@ impl<'tcx> Tr<'tcx> {
 
     /// Whether Blood can copy a value, which it can't if a cell is in it.
     pub fn holds_cell(&self, t: Ty<'tcx>, seen: &mut HashSet<Ty<'tcx>>) -> bool {
+        if self.seeded_of(t).is_some() {
+            return true;
+        }
         if !seen.insert(t) {
             return false;
         }
