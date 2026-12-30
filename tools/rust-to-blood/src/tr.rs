@@ -294,7 +294,7 @@ impl<'tcx> Tr<'tcx> {
                     continue;
                 }
             }
-            if self.generated_main(id) {
+            if self.generated_main(id) || self.tcx.item_name(id.to_def_id()).as_str() == crate::merge::UNCLEAR {
                 continue;
             }
             let args = ty::GenericArgs::for_item(self.tcx, id.to_def_id(), |_, _| self.tcx.lifetimes.re_erased.into());
@@ -786,6 +786,7 @@ impl<'tcx> Tr<'tcx> {
             "std::cmp::Reverse" => format!("std.Reverse<{}>", one(self)?),
             _ if let Some(shown) = self.collection_type(t, span)? => shown,
             _ if let Some(shown) = self.rayon_type(&path) => shown.into(),
+            _ if let Some(shown) = self.writer_type(t, span)? => shown,
             _ => match self.file_type(&path).or_else(|| crate::host::host_type(&path)) {
                 Some(name) => name.into(),
                 None => return no(span, format!("type `{t}`")),
@@ -914,6 +915,13 @@ impl<'tcx> Tr<'tcx> {
         self.structural(t, self.tcx.lang_items().eq_trait(), true) && !self.keeps_text(t) && !self.lacks(t, false)
     }
 
+    /// Whether both have a derived `==`, and it is the one between them: a type of the crate can
+    /// also be compared with another type.
+    pub fn derived_both(&self, a: Ty<'tcx>, b: Ty<'tcx>) -> bool {
+        let own = |t: Ty<'tcx>| t.walk().filter_map(|p| p.as_type()?.ty_adt_def()).filter(|d| d.did().is_local());
+        own(a).eq(own(b)) && self.derived_eq(a) && self.derived_eq(b)
+    }
+
     pub fn derived_ord(&self, t: Ty<'tcx>) -> bool {
         self.structural(t, self.tcx.get_diagnostic_item(rustc_span::sym::Ord), false)
             && !self.keeps_text(t)
@@ -963,8 +971,12 @@ impl<'tcx> Tr<'tcx> {
                                 && (field.is_ref() || self.holds_view_(field, seen))
                         })
                 }
-                // A tree holds copies.
-                ty::Adt(_, args) => !self.is_tree(t) && args.types().any(|t| t.is_ref() || self.holds_view_(t, seen)),
+                // A tree holds copies, and a writer to a lent file its number.
+                ty::Adt(_, args) => {
+                    !self.is_tree(t)
+                        && self.buffered(t).is_none()
+                        && args.types().any(|t| t.is_ref() || self.holds_view_(t, seen))
+                }
                 _ => false,
             }
     }
