@@ -6,7 +6,9 @@ contents, access, constructors, unwinding. New are the names that another file c
 
 It reaches 1,544 lines of code and 500 of comments, static programs included.
 
-**It is tested, and only parts are proved.** No theorem says yet that the [detailed description](link-claim.md) implies it or that its checker is sound. What is proved so far:
+**It is tested, and only parts are proved.** No theorem says yet that the [detailed description](link-claim.md) implies it or that its checker is sound. Of the clauses of `Dynamic`, `Requests`, `Orders`,
+`Exports` and the one about copied variables are proved for a file, up to [conditions that a program tests on it](#what-the-proof-assumes). `runs` isn't proved: that in every process each reference leads to what the
+loader finds. Nor are `Starts` and `late` joined with the rest, although single theorems have their parts, and no theorem starts from the words of a command. What is proved so far:
 
 - [ShortDynamicProofs](../verification/ShortDynamicProofs.lean): references to other files leave the objects, sections and groups as they are, and the memory of a file at
   another address is that of the file, apart from the words that the loader fills.
@@ -96,9 +98,21 @@ These are the conditions besides the detailed description. A file that breaks on
 The checker of the detailed description prints the first three as `unusual`, and [ShortAgreeMain](../verification/ShortAgreeMain.lean) tests the others with `--file`.
 For the 535 compiler commands of `link_reference_covered.py --dynamic`, in C, C++ and Rust, the checker accepts 1,453 files of GNU ld, LLD and Bald in GNU mode, and none breaks one of the
 first three. The others hold for 908 of the 1,052 files of GNU ld and Bald.
-For 72, the description has no meaning for the command or the proof leaves it out: 44 have `extern "C++"` in a version script, 20 a `-z` option such as `muldefs`, 4 `--defsym`, whose names
-the description has in a file of their own, and 4 `--package-metadata`, whose note the Lean linker has in one. The program can't test the other 72: for 56 the short rules leave out an option such as
-`--exclude-libs`, for 11 the checker finds no places, and 5 the Lean linker refuses.
+The other 144 files, by reason:
+
+| Files | Reason |
+| --- | --- |
+| 44 | Patterns in `extern "C++"` in a version script. The claim leaves them out too. |
+| 24 | `--exclude-libs`, which only the short rules leave out. Distributions use it for shared libraries, so it would be the first to add. |
+| 20 | A `-z` option that the description has no meaning for, such as `muldefs`, `ibt` or `shstk` |
+| 11 | The checker of the detailed description finds no places in the file |
+| 8 | `-Ttext` and `-Ttext-segment` |
+| 4 | `--defsym`. The description has its names in a file of their own, and the proof leaves them out. |
+| 4 | `--package-metadata`. The Lean linker has its note in a file of its own. |
+| 4 each | `--copy-dt-needed-entries`, `--allow-multiple-definition`, `--error-unresolved-symbols`, `--unresolved-symbols=ignore-in-shared-libs`, `-I` for the loader, and a library that the command names as `libx.so.1` |
+| 5 | The Lean linker refuses the command: a shared library in a static link, or link-time optimization |
+
+The survey tries options one by one, so these numbers don't say how often builds use them.
 
 The work on the proof shows where the detailed description is too weak. It accepted these files, which glibc 2.39 can't run or runs wrongly:
 

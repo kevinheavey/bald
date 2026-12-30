@@ -3287,11 +3287,18 @@ and for shared libraries, as [`Short.links`](short-program.md#the-output-file) d
 `Requests`, `Orders`, `Exports` and the copied variables are proved for a file (`requests_`, `orders_checked`, `exports_checked`, `copied_`). What they assume besides `Means`
 [can be tested](short-dynamic.md#what-the-proof-assumes), and `ShortLoaderExample`, `ShortExportExample` and `ShortCopyExample` meet all of it. Left are:
 
-1. The step to `runs`, and one theorem that joins all parts for a whole file. The layout is there for files with a loader too (`LaidCase.laidout`). The proofs about references
+1. `Starts` and `late` for a file with a loader, then the step to `runs`, and one theorem that joins all parts for a whole file. The layout is there for files with a loader too (`LaidCase.laidout`). The proofs about references
    (`ShortNameProofs` to `ShortFileProofs`) are for programs without a loader (`Alone`). They need `Loaded` instead, and `bound` for the names that the loader finds.
 2. Fewer tests, where a proof is within reach: which definition wins in a link with libraries. `owner_same` and `joined` have this for links without libraries. The search goes by the same rules if
    no library has the name of a COMMON variable.
 3. The step from the words of a command, as `asked_correct` has it for programs without a loader. LLD's rules after GNU ld's.
+4. `--exclude-libs` in the short rules, after `runs`. [The list of files that the tests leave out](short-dynamic.md#what-the-proof-assumes) has the other reasons.
+
+**Paused on 30 December 2026** with these left. Next would be `runs`. Two things to know:
+- What `exports_checked` and `copied_` assume about definitions is only tested on each file: both descriptions chose the same ones, and export the same ones. So a change of the rule about COMMON
+  storage doesn't break these proofs.
+- `Object.fills` and `replacer` say that only a global variable of a library takes the place of COMMON storage. GNU ld and Bald also take a weak one without a version, if the library was read before any storage
+  for the name and code that stays reaches the name without the GOT. Stream 148 measured this and will teach it to the Lean linker, and the short description has to follow in the same change, with tests in `replaced_storage`.
 
 If the proof shows that the detailed description accepts a file that doesn't run, repair the description, with a file in the tests that only the
 new condition refuses, and tell the streams whose proofs about Bald rest on it. If a premise stays, a checker has to be able to test it on a file, and the document says why
