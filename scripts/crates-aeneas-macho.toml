@@ -567,3 +567,42 @@ modules = { Straight = [], OrFields = [], MachoOctets = [], PartialLoop = [], Pa
 "memchr_1.memchr.Memchr" = "List Std.Usize"
 "memchr_1.memchr.memchr_iter" = "fun x s => ok ((List.range s.val.length).filterMap fun i => if s.val[i]? = some x then some ⟨BitVec.ofNat _ i⟩ else none)"
 "memchr_1.memchr.Memchr.Insts.CoreIterTraitsIteratorIteratorUsize.next" = "fun l => ok (l.head?, l.tail)"
+
+# What dyld has to do for the pointers in the data of the objects. The names of symbols and libraries are parameters.
+[macho-link-util]
+roots = ["crate::collect_pointers"]
+labels = true
+parallel = true
+opaque = ["crate::signed_constant", "crate::unfixable", "crate::unwritable", "crate::half_needs_fixup"]
+include = ["bald_macho_types::_", "bald_macho_core::Def", "bald_macho_core::OutSec", "bald_macho_core::SegOut", "bald_macho_core::Placement", "bald_macho_core::MachoPlacements", "bald_macho_core::MachoPlacements::get", "bald_macho_core::SectionExtent", "bald_macho_ids::_", "bald_macho_input::MachoObject", "bald_macho_input::MachoSection", "bald_macho_input::_::sect_type", "bald_ragged_table::_", "bald_macho_name_map::NameMap", "bald_macho_name_map::NameSet", "bald_macho_name_map::_::get", "bald_macho_name_map::_::find", "bald_macho_name_map::_::contains_key", "bald_macho_name_map::_::contains", "bald_macho_names::NameId", "bald_macho_names::_::index", "bald_macho_names::ObjectNames", "bald_macho_names::ObjectNames::get", "bald_macho_read::pairs::_", "bald_macho_opcodes::Bind", "bald_macho_opcodes::Rebase", "bald_macho_opcodes::WeakBind", "bald_macho_chain_encoding::Auth", "bald_macho_chain_encoding::decode_auth", "bald_binary_read::FixedRecord", "bald_binary_read::_"]
+arbitrary = true
+cases = "MachoPointerCases"
+modules = { Straight = [], OrFields = [], MachoOctets = [], PartialLoop = [], ParLaws = [], ParFold = [], IteratorIndex = [], PartialPicks = [], ParPicks = ["first_place"], MachoPointerFound = ["found"], MachoPointerSpots = ["spot_is"], MachoPointerNeeds = ["need_symbol"], MachoPointerRows = ["row_right"], MachoPointerStage = ["table_right"] }
+
+[macho-link-util.models]
+"bald_input_copy_hash.Plans" = "Unit"
+"bald_macho_section_name.SectionName" = "Str"
+"Shared0U64.Insts.CoreOpsBitShrUsizeU64.shr" = "fun x n => x >>> n"
+"core.mem.take" = "fun x => do let fresh ← defaultDefaultInst.default; ok (x, fresh)"
+"anyhow.Error" = "Unit"
+
+# The rows for dyld in one table: those of the inputs, and those of the slots that the linker makes.
+[macho-finish-dyld]
+roots = ["crate::plan"]
+labels = true
+parallel = true
+opaque = ["crate::unwritable", "crate::build_function_starts", "crate::personality_slots", "crate::plan_chained", "crate::offset_chained_pointers"]
+include = ["bald_macho_types::_", "bald_macho_core::Def", "bald_macho_core::_::ptr_size", "bald_macho_core::_::is_64", "bald_macho_core::_::has_dyld", "bald_macho_core::_::is_dylib_like", "bald_macho_core::OutSec", "bald_macho_core::SegOut", "bald_macho_core::Placement", "bald_macho_core::MachoPlacements", "bald_macho_core::SectionExtent", "bald_macho_core::Imports", "bald_macho_ids::_", "bald_macho_input::MachoObject", "bald_macho_input::MachoSection", "bald_macho_layout::ImageLayout", "bald_ragged_table::_", "bald_macho_name_map::NameMap", "bald_macho_name_map::NameSet", "bald_macho_name_map::_::get", "bald_macho_name_map::_::find", "bald_macho_name_map::_::contains", "bald_macho_name_map::_::as_slice", "bald_macho_name_map::_::is_empty", "bald_macho_name_map::_::insert", "bald_macho_names::NameId", "bald_macho_names::_::index", "bald_macho_names::ObjectNames", "bald_macho_opcodes::Bind", "bald_macho_opcodes::Rebase", "bald_macho_opcodes::WeakBind", "bald_macho_chain_encoding::Auth", "bald_macho_chain_encoding::_::FUNCTION_SLOT", "bald_macho_link_util::DataPointers", "bald_macho_link_util::NamedBind", "bald_macho_link_util::PointerInputs", "bald_macho_dyld::encode_rebase_for_width", "bald_macho_dyld::encode_bind", "bald_macho_dyld::encode_weak_bind", "bald_macho_dyld::PointerWidth"]
+arbitrary = true
+cases = "MachoFixupCases"
+modules = { Straight = [], PartialLoop = [], ParLaws = [], ParFold = [], IteratorIndex = [], PartialPicks = [], ParPicks = [], MutPicks = ["relabelled"], MachoSlotRows = ["find_is", "slide_threads_is"], MachoSlotNamed = ["share_is", "globals_is", "threads_is"], MachoSlotMerge = ["chain_is", "repeat_is", "local_is"], MachoSlotPlan = ["plan_is"], OrFields = [], MachoOctets = [], MachoSlotRequests = ["encoded_is", "table_is"], MachoSlotStage = ["pointers_right"] }
+
+[macho-finish-dyld.models]
+"bald_input_copy_hash.Plans" = "Unit"
+"bald_macho_section_name.SectionName" = "Str"
+"Shared0U64.Insts.CoreOpsBitShrUsizeU64.shr" = "fun x n => x >>> n"
+"alloc.vec.Vec.reserve" = "fun v _ => ok v"
+"std.collections.hash.set.HashSetTSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+"anyhow.Error" = "Unit"
+"alloc.slice.Slice.sort_by" = "fun s f => bald_par.sort.stable (fun a b => do let (o, _) ← coreopsfunctionFnMutFPairShared0TSharedTOrderingInst.call_mut f (a, b); ok o) s"
+"alloc.slice.Slice.sort_by_key" = "fun s f => bald_par.sort.stable (fun a b => do let (x, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f a; let (y, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f b; corecmpOrdInst.cmp x y) s"

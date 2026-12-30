@@ -390,6 +390,30 @@ name, and names have no zero byte. The file has to be `Readable`. Options that t
 One case is left out (`Stands.own`): Intel images for simulators before iOS and tvOS 13 and watchOS 6 name the device's platform. Bald and LLD both do that,
 and the claim calls it wrong.
 
+### Pointers for dyld
+
+`pointers_right` in [MachoSlotStage](../verification/aeneas/MachoSlotStage.lean) proves the stage `Pointers` and the cells of `Assigned.Written` about `plan` in
+[bald-macho-finish-dyld](../crates/bald-macho-finish-dyld/src/lib.rs), for 64-bit images that dyld can move. In steps:
+
+| Function | What it does | Theorem |
+| --- | --- | --- |
+| `collect_pointers` | One request for each pointer in the objects, and no other | `found` in [MachoPointerFound](../verification/aeneas/MachoPointerFound.lean), `table_right` in [MachoPointerStage](../verification/aeneas/MachoPointerStage.lean) |
+| `Slots` | One request for each cell of the linker | `share_is`, `slide_is`, `globals_is` and `threads_is` in [MachoSlotNamed](../verification/aeneas/MachoSlotNamed.lean) and [MachoSlotRows](../verification/aeneas/MachoSlotRows.lean) |
+| `Coalesced` | Names that images share get the form that dyld's version needs | `chain_is` and `repeat_is` in [MachoSlotMerge](../verification/aeneas/MachoSlotMerge.lean) |
+| `plan` | All of these reach the encoding, each once | `plan_is` in [MachoSlotPlan](../verification/aeneas/MachoSlotPlan.lean) |
+
+[MachoLinkBaldRequests](../verification/MachoLinkBaldRequests.lean) proves what dyld does with such requests in either form, and [MachoLinkBaldStage](../verification/MachoLinkBaldStage.lean) goes on
+from there to the claim. Taken as given:
+
+- A reader finds in the file what was encoded (`Holds`). For the older form [MachoOpcodeBindReads](../verification/aeneas/MachoOpcodeBindReads.lean) proves that of each table, and for chains
+  [MachoChainedSegment](../verification/aeneas/MachoChainedSegment.lean) of each segment. The table of imports in front of the chains isn't proved.
+- Bald's relocations stand for the claim's fields (`Same`), and its tables for the names (`Named`, `Tables`). Reading and selection owe that.
+- Layout says which symbol each cell is for (`Added`). The bytes of pointers are those of the stage `Fields` (`Stored`).
+- No pointer goes to an alias of a weak definition that images share (`Stands.plain`). Bald and LLD ask dyld for the alias there, and the claim wants the name of the definition.
+
+The conditions fit real links: on 546 images (programs of the corpus and random links), the rows that Bald uses were compared with the claim's, and all agreed. That was 10,104 pointers, 4,368 cells and
+229 initializers. Links with `--icf=all` weren't checked, because the Lean linker doesn't support that option.
+
 ### Exports
 
 `listed` in [MachoOfferStage](../verification/aeneas/MachoOfferStage.lean) says which names [bald-macho-exports](../crates/bald-macho-exports/src/lib.rs) exports, with addresses and flags.

@@ -2,7 +2,7 @@ use bald_macho_name_map::{NameMap, NameSet};
 use std::collections::hash_map::Entry;
 
 use anyhow::{Context, Result};
-use bald_macho_core::{Def, Imports, MachoPlacements, OutSec, OutputMode};
+use bald_macho_core::{Def, Imports, MachoPlacements, OutSec, OutputMode, SegOut};
 use bald_macho_dyld as macho_dyld;
 use bald_macho_ids::{AtomId, DylibOrdinal, OutputSegmentId, TlvpSlotId};
 use bald_macho_input::MachoObject;
@@ -142,27 +142,9 @@ pub fn plan<'a>(par: &bald_par::Par, input: DyldInput<'a>) -> Result<DyldPlan<'a
     } else {
         FxHashSet::default()
     };
-    let slot_auth =
-        |address: u64| signed_slots.contains(&address).then_some(bald_macho_chain_encoding::Auth::FUNCTION_SLOT);
     let dylib = output_mode.is_dylib_like();
 
     let text_segment = OutputSegmentId::from_usize_unchecked(if dylib || base == 0 { 0 } else { 1 });
-    // dyld makes only SG_READ_ONLY segments writable while it applies
-    // fixups; `-segprot` may map another read-only.
-    let segment_of = |address: u64| -> Result<(OutputSegmentId, u64)> {
-        for (index, segment) in data_segments.iter().enumerate() {
-            if address >= segment.vmaddr && address < segment.vmaddr + segment.vmsize {
-                anyhow::ensure!(
-                    segment.initprot & bald_macho_types::VM_PROT_WRITE != 0
-                        || segment.flags & bald_macho_types::SG_READ_ONLY != 0,
-                    "linker-made pointer at {address:#x} needs a fixup, but segment {} is not writable",
-                    segment.name
-                );
-                return Ok((OutputSegmentId::from_usize_unchecked(text_segment.index() + 1 + index), segment.vmaddr));
-            }
-        }
-        Ok((text_segment, base))
-    };
     let import_set: NameMap<DylibOrdinal> = imports
         .names
         .iter()
@@ -184,11 +166,10 @@ pub fn plan<'a>(par: &bald_par::Par, input: DyldInput<'a>) -> Result<DyldPlan<'a
     let mut binds_to_weak = false;
     let mut all_rebases: Vec<Rebase> = Vec::new();
     let mut all_binds: Vec<Bind> = Vec::new();
-    let mut import_symbols: Vec<NameId> = Vec::new();
-    let mut seen_imports: NameSet = NameSet::default();
+    let mut used = UsedImports::default();
 
     if output_mode.has_dyld() {
-        let DataPointers { mut rebases, mut weak_binds, direct_binds } = collect_pointers(
+        let mut pointers = collect_pointers(
             par,
             &PointerInputs {
                 names,
@@ -207,120 +188,36 @@ pub fn plan<'a>(par: &bald_par::Par, input: DyldInput<'a>) -> Result<DyldPlan<'a
                 no_pie,
             },
         )?;
-        // GOT and TLVP slots for coalescible definitions are weak-bound;
-        // dyld points them at whichever image's copy wins.
-        let mut weak_slots: FxHashMap<u64, NameId> = FxHashMap::default();
-        if !weak_defs.is_empty() {
-            for (name, address) in imports.local_got.iter().chain(&imports.tlv) {
-                if weak_defs.contains(name) {
-                    weak_slots.insert(*address, *name);
-                }
-            }
-        }
-        for (&address, &name) in &weak_slots {
-            let (segment, segment_base) = segment_of(address)?;
-            weak_binds.push(WeakBind {
-                seg: segment,
-                seg_off: address - segment_base,
-                name: names[name].to_vec(),
-                addend: 0,
-                auth: slot_auth(address),
-            });
-        }
-        let slot_rebases = (tlvp_rebases.iter().map(|&(_, address)| address))
-            .chain(local_got_rebases.iter().copied())
-            .filter(|address| !weak_slots.contains_key(address))
-            .filter(|_| !no_pie);
-        for slot_address in slot_rebases {
-            let (segment, segment_base) = segment_of(slot_address)?;
-            rebases.push(Rebase { seg: segment, seg_off: slot_address - segment_base, auth: slot_auth(slot_address) });
-        }
+        let slots = Slots {
+            segments: SlotSegments { data: data_segments, text: text_segment, base },
+            signed: &signed_slots,
+            names,
+            weak_imports,
+            imports: &import_set,
+        };
+        slots.local(imports, weak_defs, local_got_rebases, tlvp_rebases, no_pie, &mut pointers)?;
         let mut binds = Vec::new();
-        let slot_binds = (got_names.iter().enumerate())
-            .map(|(index, name)| (name, got_addr + index as u64 * arch.ptr_size()))
-            .chain((tlvp_imports.iter()).map(|(index, name)| (name, tlvp_addr + (index.index() * 8) as u64)));
-        for (name, address) in slot_binds {
-            push_import(*name, &mut import_symbols, &mut seen_imports);
-            let (segment, segment_base) = segment_of(address)?;
-            binds.push(Bind {
-                seg: segment,
-                seg_off: address - segment_base,
-                auth: slot_auth(address),
-                dylib_ordinal: import_set.get(name).copied().unwrap_or(DylibOrdinal::SELF),
-                name: names[*name].to_vec(),
-                addend: 0,
-                weak: weak_imports.contains(name),
-            });
-        }
-        for NamedBind { name, bind } in direct_binds {
-            push_import(name, &mut import_symbols, &mut seen_imports);
-            binds.push(bind);
-        }
+        slots.globals(got_names, got_addr, arch.ptr_size(), &mut used, &mut binds)?;
+        slots.threads(tlvp_imports, tlvp_addr, &mut used, &mut binds)?;
+        let DataPointers { mut rebases, mut weak_binds, direct_binds } = pointers;
+        used.bind(direct_binds, &mut binds);
         // A flat-namespace dylib's own strong exports are bound by name,
         // not coalesced.
         if !interposable.is_empty() {
-            let (flat, weak): (Vec<WeakBind>, Vec<WeakBind>) = weak_binds
-                .into_iter()
-                .partition(|bind| names.find(&bind.name).is_some_and(|n| interposable.contains(&n)));
-            weak_binds = weak;
-            binds.extend(flat.into_iter().map(|bind| Bind {
-                seg: bind.seg,
-                seg_off: bind.seg_off,
-                dylib_ordinal: DylibOrdinal::from_raw(i64::from(BIND_SPECIAL_DYLIB_FLAT_LOOKUP)),
-                name: bind.name,
-                addend: bind.addend,
-                weak: false,
-                auth: bind.auth,
-            }));
+            weak_binds = Coalesced { names, imports: interposable }.flat(weak_binds, &mut binds);
         }
+        let coalesced = Coalesced { names, imports: imported_weak_defs };
+        binds_to_weak = !weak_binds.is_empty()
+            || (!imported_weak_defs.is_empty() && binds.iter().any(|row| coalesced.has(&row.name)));
         if chained {
+            coalesced.chain(&mut binds, weak_binds);
             all_rebases = rebases;
+            all_binds = binds;
         } else {
-            // Coalescing can keep this image's definition without rewriting
-            // its weak locations. Slide their linked defaults first.
-            if !no_pie {
-                rebases.extend(weak_binds.iter().map(|bind| Rebase {
-                    seg: bind.seg,
-                    seg_off: bind.seg_off,
-                    auth: bind.auth,
-                }));
-            }
+            coalesced.repeat(&binds, no_pie, &mut rebases, &mut weak_binds);
             use macho_dyld::PointerWidth;
             let width = if arch.is_64() { PointerWidth::Bits64 } else { PointerWidth::Bits32 };
             rebase_blob = macho_dyld::encode_rebase_for_width(rebases, width)?;
-        }
-        // Classic dyld keeps the provider bind and additionally coalesces
-        // each weak location, without rebasing its initial zero.
-        let imported_weak = |bind: &Bind| names.find(&bind.name).is_some_and(|name| imported_weak_defs.contains(&name));
-        binds_to_weak = !weak_binds.is_empty() || (!imported_weak_defs.is_empty() && binds.iter().any(imported_weak));
-        if !chained && !imported_weak_defs.is_empty() {
-            weak_binds.extend(binds.iter().filter(|bind| imported_weak(bind)).map(|bind| WeakBind {
-                seg: bind.seg,
-                seg_off: bind.seg_off,
-                name: bind.name.clone(),
-                addend: bind.addend,
-                auth: bind.auth,
-            }));
-        }
-        if chained && !imported_weak_defs.is_empty() {
-            for bind in binds.iter_mut().filter(|bind| imported_weak(bind)) {
-                bind.dylib_ordinal = DylibOrdinal::from_raw(i64::from(BIND_SPECIAL_DYLIB_WEAK_LOOKUP));
-            }
-        }
-        if chained {
-            // A chained import with the weak-lookup ordinal is the analogue
-            // of a weak-bind opcode.
-            binds.extend(weak_binds.into_iter().map(|weak| Bind {
-                seg: weak.seg,
-                seg_off: weak.seg_off,
-                dylib_ordinal: DylibOrdinal::from_raw(i64::from(BIND_SPECIAL_DYLIB_WEAK_LOOKUP)),
-                name: weak.name,
-                addend: weak.addend,
-                weak: false,
-                auth: weak.auth,
-            }));
-            all_binds = binds;
-        } else {
             bind_blob = macho_dyld::encode_bind(&binds)?;
             weak_bind_blob = macho_dyld::encode_weak_bind(weak_binds, strong_overrides)?;
         }
@@ -340,7 +237,288 @@ pub fn plan<'a>(par: &bald_par::Par, input: DyldInput<'a>) -> Result<DyldPlan<'a
     } else {
         FixupBlobs::Classic { rebase: rebase_blob, bind: bind_blob, weak_bind: weak_bind_blob }
     };
-    Ok(DyldPlan(DyldBlobs { fixups, binds_to_weak, function_starts, import_symbols, import_ordinals: import_set }))
+    Ok(DyldPlan(DyldBlobs {
+        fixups,
+        binds_to_weak,
+        function_starts,
+        import_symbols: used.symbols,
+        import_ordinals: import_set,
+    }))
+}
+
+/// Names that dyld finds otherwise than their binds say: the weak definitions
+/// that this image takes from others, or its own that are interposable.
+struct Coalesced<'a> {
+    names: &'a NameTable<'a>,
+    imports: &'a NameSet,
+}
+
+impl Coalesced<'_> {
+    #[inline]
+    fn has(&self, name: &[u8]) -> bool {
+        match self.names.find(name) {
+            Some(name) => self.imports.contains(&name),
+            None => false,
+        }
+    }
+
+    /// Takes the binds of these names from `weak_binds`.
+    fn flat(&self, weak_binds: Vec<WeakBind>, binds: &mut Vec<Bind>) -> Vec<WeakBind> {
+        let mut weak = Vec::new();
+        for row in weak_binds {
+            if self.has(&row.name) {
+                binds.push(Bind {
+                    seg: row.seg,
+                    seg_off: row.seg_off,
+                    dylib_ordinal: DylibOrdinal::from_raw(i64::from(BIND_SPECIAL_DYLIB_FLAT_LOOKUP)),
+                    name: row.name,
+                    addend: row.addend,
+                    weak: false,
+                    auth: row.auth,
+                });
+            } else {
+                weak.push(row);
+            }
+        }
+        weak
+    }
+
+    /// Chained fixups: an import with the weak-lookup ordinal is the analogue
+    /// of a weak-bind opcode.
+    fn chain(&self, binds: &mut Vec<Bind>, weak_binds: Vec<WeakBind>) {
+        let weak_lookup = DylibOrdinal::from_raw(i64::from(BIND_SPECIAL_DYLIB_WEAK_LOOKUP));
+        if !self.imports.is_empty() {
+            for row in binds.iter_mut() {
+                if self.has(&row.name) {
+                    row.dylib_ordinal = weak_lookup;
+                }
+            }
+        }
+        binds.reserve(weak_binds.len());
+        for row in weak_binds {
+            binds.push(Bind {
+                seg: row.seg,
+                seg_off: row.seg_off,
+                dylib_ordinal: weak_lookup,
+                name: row.name,
+                addend: row.addend,
+                weak: false,
+                auth: row.auth,
+            });
+        }
+    }
+
+    /// Classic opcodes: a location that is weak-bound has a default first.
+    /// Coalescing can keep this image's definition without rewriting its weak
+    /// locations, so their linked defaults slide. For another image's, dyld
+    /// keeps the provider's bind and coalesces the location as well.
+    fn repeat(&self, binds: &[Bind], no_pie: bool, rebases: &mut Vec<Rebase>, weak_binds: &mut Vec<WeakBind>) {
+        if !no_pie {
+            rebases.reserve(weak_binds.len());
+            for row in weak_binds.iter() {
+                rebases.push(Rebase { seg: row.seg, seg_off: row.seg_off, auth: row.auth });
+            }
+        }
+        if self.imports.is_empty() {
+            return;
+        }
+        for row in binds {
+            if self.has(&row.name) {
+                weak_binds.push(WeakBind {
+                    seg: row.seg,
+                    seg_off: row.seg_off,
+                    name: row.name.clone(),
+                    addend: row.addend,
+                    auth: row.auth,
+                });
+            }
+        }
+    }
+}
+
+/// The segments that slots are in.
+struct SlotSegments<'a> {
+    data: &'a [SegOut],
+    text: OutputSegmentId,
+    base: u64,
+}
+
+impl SlotSegments<'_> {
+    /// The segment of a slot, and where it is in there. dyld makes only
+    /// SG_READ_ONLY segments writable while it applies fixups; `-segprot` may
+    /// map another read-only.
+    fn find(&self, address: u64) -> Result<(OutputSegmentId, u64)> {
+        for (index, segment) in self.data.iter().enumerate() {
+            if address >= segment.vmaddr && address < segment.vmaddr + segment.vmsize {
+                if segment.initprot & bald_macho_types::VM_PROT_WRITE == 0
+                    && segment.flags & bald_macho_types::SG_READ_ONLY == 0
+                {
+                    return Err(unwritable(segment, address));
+                }
+                return Ok((
+                    OutputSegmentId::from_usize_unchecked(self.text.index() + 1 + index),
+                    address - segment.vmaddr,
+                ));
+            }
+        }
+        Ok((self.text, address - self.base))
+    }
+}
+
+#[cold]
+fn unwritable(segment: &SegOut, address: u64) -> anyhow::Error {
+    anyhow::anyhow!("linker-made pointer at {address:#x} needs a fixup, but segment {} is not writable", segment.name)
+}
+
+/// The pointers that the linker makes, in `__got` and `__thread_ptrs`.
+struct Slots<'a> {
+    segments: SlotSegments<'a>,
+    /// Those that libunwind authenticates.
+    signed: &'a FxHashSet<u64>,
+    names: &'a NameTable<'a>,
+    weak_imports: &'a NameSet,
+    imports: &'a NameMap<DylibOrdinal>,
+}
+
+impl Slots<'_> {
+    fn auth(&self, address: u64) -> Option<bald_macho_chain_encoding::Auth> {
+        if self.signed.contains(&address) { Some(bald_macho_chain_encoding::Auth::FUNCTION_SLOT) } else { None }
+    }
+
+    /// The bind of a slot for another image's definition.
+    fn bind(&self, name: NameId, address: u64) -> Result<Bind> {
+        let (seg, seg_off) = self.segments.find(address)?;
+        Ok(Bind {
+            seg,
+            seg_off,
+            auth: self.auth(address),
+            dylib_ordinal: self.imports.get(&name).copied().unwrap_or(DylibOrdinal::SELF),
+            name: self.names[name].to_vec(),
+            addend: 0,
+            weak: self.weak_imports.contains(&name),
+        })
+    }
+
+    /// The slots of `__got` for definitions of other images.
+    fn globals(
+        &self,
+        names: &[NameId],
+        start: u64,
+        size: u64,
+        used: &mut UsedImports,
+        binds: &mut Vec<Bind>,
+    ) -> Result<()> {
+        let mut address = start;
+        for &name in names {
+            used.push(name);
+            binds.push(self.bind(name, address)?);
+            address += size;
+        }
+        Ok(())
+    }
+
+    /// Those of `__thread_ptrs`.
+    fn threads(
+        &self,
+        slots: &[(TlvpSlotId, NameId)],
+        start: u64,
+        used: &mut UsedImports,
+        binds: &mut Vec<Bind>,
+    ) -> Result<()> {
+        for &(index, name) in slots {
+            used.push(name);
+            binds.push(self.bind(name, start + (index.index() * 8) as u64)?);
+        }
+        Ok(())
+    }
+
+    /// The slots for definitions of this image that dyld may coalesce are
+    /// weak-bound: it points them at whichever image's copy wins.
+    fn share(
+        &self,
+        slots: &[(NameId, u64)],
+        weak_defs: &NameSet,
+        shared: &mut FxHashSet<u64>,
+        weak_binds: &mut Vec<WeakBind>,
+    ) -> Result<()> {
+        for &(name, address) in slots {
+            if weak_defs.contains(&name) {
+                shared.insert(address);
+                let (seg, seg_off) = self.segments.find(address)?;
+                let auth = self.auth(address);
+                weak_binds.push(WeakBind { seg, seg_off, name: self.names[name].to_vec(), addend: 0, auth });
+            }
+        }
+        Ok(())
+    }
+
+    /// The rebases of slots, unless they are weak-bound.
+    fn slide(&self, slots: &[u64], shared: &FxHashSet<u64>, rebases: &mut Vec<Rebase>) -> Result<()> {
+        for &address in slots {
+            self.rebase(address, shared, rebases)?;
+        }
+        Ok(())
+    }
+
+    fn slide_threads(&self, slots: &[(u64, u64)], shared: &FxHashSet<u64>, rebases: &mut Vec<Rebase>) -> Result<()> {
+        for &(_, address) in slots {
+            self.rebase(address, shared, rebases)?;
+        }
+        Ok(())
+    }
+
+    #[inline]
+    fn rebase(&self, address: u64, shared: &FxHashSet<u64>, rebases: &mut Vec<Rebase>) -> Result<()> {
+        if !shared.contains(&address) {
+            let (seg, seg_off) = self.segments.find(address)?;
+            rebases.push(Rebase { seg, seg_off, auth: self.auth(address) });
+        }
+        Ok(())
+    }
+
+    /// Slots for definitions of this image.
+    fn local(
+        &self,
+        imports: &Imports,
+        weak_defs: &NameSet,
+        local_got: &[u64],
+        threads: &[(u64, u64)],
+        no_pie: bool,
+        pointers: &mut DataPointers,
+    ) -> Result<()> {
+        let mut shared: FxHashSet<u64> = FxHashSet::default();
+        if !weak_defs.is_empty() {
+            self.share(imports.local_got.as_slice(), weak_defs, &mut shared, &mut pointers.weak_binds)?;
+            self.share(imports.tlv.as_slice(), weak_defs, &mut shared, &mut pointers.weak_binds)?;
+        }
+        if !no_pie {
+            self.slide_threads(threads, &shared, &mut pointers.rebases)?;
+            self.slide(local_got, &shared, &mut pointers.rebases)?;
+        }
+        Ok(())
+    }
+}
+
+/// The imports that something binds, in the order of their first use.
+#[derive(Default)]
+struct UsedImports {
+    symbols: Vec<NameId>,
+    seen: NameSet,
+}
+
+impl UsedImports {
+    fn push(&mut self, name: NameId) {
+        if self.seen.insert(name) {
+            self.symbols.push(name);
+        }
+    }
+
+    fn bind(&mut self, pointers: Vec<NamedBind>, binds: &mut Vec<Bind>) {
+        for NamedBind { name, bind } in pointers {
+            self.push(name);
+            binds.push(bind);
+        }
+    }
 }
 
 fn build_function_starts(
@@ -384,12 +562,6 @@ fn build_function_starts(
         .collect();
     par.sort_unstable(&mut starts);
     macho_dyld::encode_function_starts(starts)
-}
-
-fn push_import(name: NameId, imports: &mut Vec<NameId>, seen: &mut NameSet) {
-    if seen.insert(name) {
-        imports.push(name);
-    }
 }
 
 struct ChainedInput<'a> {
