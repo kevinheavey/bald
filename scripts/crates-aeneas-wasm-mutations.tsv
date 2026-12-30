@@ -126,6 +126,23 @@ RelocTable	wasm-parse	wasm-input-relocs:src/input_relocs.rs	12 | 13 | 18 | 19 | 
 RelocType	wasm-parse	wasm-input-relocs:src/input_relocs.rs	index < types	index <= types	none	some ([(5, 2, 0)], [(0, 0, 0), (0, 0, 1)], false)	WasmParseRecord	reloc_reads
 RelocKind	wasm-parse	wasm-reloc-field:src/lib.rs	symbol <= 2	symbol < 2	some ([(5, 2, 0)], [(0, 0, 0), (128, 0, 1)], false)	none	WasmParseRecord	reloc_reads
 RelocWide	wasm-parse	wasm-object:src/object/relocations.rs	addend: addend.try_into().ok()?	addend: addend as i32	none	some ([(5, 1, -2147483648)], [(0, 0, 0), (0, 0, 1)], false)	WasmParseRelocs	narrow_encodes
+SectionBodies	wasm-parse	wasm-object-sections:src/lib.rs	let start = s.pos as u32;	let start = s.pos as u32 + 1;	some [(2, 2), (5, 4)]	some [(3, 2), (6, 4)]	WasmParseSections	bodies_read
+SectionSegments	wasm-parse	wasm-object-sections:src/lib.rs	o.passive.push(flags == 1);	o.passive.push(flags != 0);	some ([6, 9, 16], [false, true, false])	some ([6, 9, 16], [false, true, true])	WasmParseSections	segments_read
+InfoThread	wasm-parse	wasm-object-sections:src/lib.rs	let tls = flags & 2 != 0	let tls = flags & 1 != 0	some [(3, false, true, false)]	some [(3, false, false, false)]	WasmParseSections	infos_read
+InfoRetain	wasm-parse	wasm-object-sections:src/lib.rs	info.flags & 4 != 0	info.flags & 8 != 0	some [(3, false, false, true)]	some [(3, false, false, false)]	WasmParseSections	infos_read
+InfoStrings	wasm-parse	wasm-object-sections:src/lib.rs	info.flags & 1 != 0	info.flags & 2 != 0	some [(3, true, false, false)]	some [(3, false, false, false)]	WasmParseSections	infos_read
+ParseImports	wasm-parse	wasm-object-sections:src/lib.rs	o.tags.push(Import	o.globals.push(Import	some ([5], [383], [6], some true)	some ([5], [6, 383], [], some true)	WasmParseImports	imports_read
+SectionValue	wasm-parse	wasm-value-types:src/lib.rs	(u32::from(first) + 64) << 9	(u32::from(first) + 65) << 9	some 33892	some 34404	WasmParseValue	value_reads
+SectionConstructors	wasm-parse	wasm-object-sections:src/lib.rs	found.push((priority,	found.push((priority + 1,	some [(9, 1), (100, 0)]	some [(10, 1), (101, 0)]	WasmParseLists	constructors_read
+SectionGroups	wasm-parse	wasm-object-sections:src/lib.rs	1 if t.functions.has(i) => Some(ComdatKind::Function)	1 if t.functions.has(i) => Some(ComdatKind::Data)	some [[(1, 2), (0, 0), (5, 1)]]	some [[(0, 2), (0, 0), (5, 1)]]	WasmParseGroups	comdats_read
+FrameId	wasm-parse	wasm-object-sections:src/lib.rs	o.ids.push(id);	o.ids.push(id / 2);	some ([1, 0], [[7], [8, 9]])	some ([0, 0], [[7], [8, 9]])	WasmParseFrames	frames_read
+FrameKnown	wasm-parse	wasm-object-sections:src/lib.rs	if found == id {	if found != id {	some [7]	some [8, 9]	WasmParseFrames	known_first
+FrameMemory	wasm-parse	wasm-object-sections:src/lib.rs	s.u32()? == 1, "partial	s.u32()? == 2, "partial	none	some true	WasmParseFrames	memory_read
+ConstantPlace	wasm-parse	wasm-const-expr:src/global.rs	start: r.start - self.start	start: r.start	some [[(1, 2, 2, 5)]]	some [[(4, 2, 2, 5)]]	WasmParseConstant	globals_read
+ConstantType	wasm-parse	wasm-const-expr:src/instruction.rs	if heap < 0 {	if heap < 1 {	some [[(1, 2, 6, 0)]]	some [[]]	WasmParseConstant	globals_read
+ModuleWide	wasm-parse	wasm-object-sections:src/lib.rs	memory.or(imports.memory).unwrap_or(false)	memory.unwrap_or(false)	some true	some false	WasmParseModule	sections_read
+RelocClear	wasm-parse	wasm-input-relocs:src/input_relocs.rs	out.overlap |= offset < previous_end;	out.overlap |= offset <= previous_end;	some false	some true	WasmParseLoop	section_reads
+LinkingNames	wasm-parse	src/parse.rs	parts.known(5)	parts.known(6)	some [true]	some []	WasmParseLinking	linking_held
 ReachNamed	wasm-gc-walk	src/reach.rs	if r.kind != 9	if r.kind == 9	some [1, 11]	some [3, 0]	WasmReachEdges	relocs_exact
 ReachSegment	wasm-gc-walk	src/reach.rs	push_relocs(queue, object, oi, &object.code[ci]);	push_relocs(queue, object, oi, &object.code[0 * ci + 1]);	some [1, 3]	some [0, 0]	WasmReachStep	expand_exact
 ReachTag	wasm-gc-walk	src/reach.rs	if marks.data.insert((oi, di)) {	if !marks.data.insert((oi, di)) {	some [(0, 0)]	some []	WasmReachStep	expand_exact

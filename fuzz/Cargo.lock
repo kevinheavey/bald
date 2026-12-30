@@ -7892,6 +7892,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-wasm-object-sections"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-wasm-binary",
+ "bald-wasm-const-expr",
+ "bald-wasm-object",
+ "bald-wasm-types",
+ "bald-wasm-value-types",
+]
+
+[[package]]
 name = "bald-wasm-options"
 version = "17.0.0"
 dependencies = [
@@ -7953,6 +7965,7 @@ dependencies = [
  "bald-wasm-input-relocs",
  "bald-wasm-instructions",
  "bald-wasm-object",
+ "bald-wasm-object-sections",
  "bald-wasm-options",
  "bald-wasm-section-rank",
  "bald-wasm-types",

@@ -231,27 +231,42 @@ A local run skips libraries that are not installed. On Ubuntu they are
 
 ### What is proved about Bald's parser
 
-If Bald and the Lean linker both accept a file, they read the same symbols and relocations in it:
+If Bald and the Lean linker both accept a file, they read the same in it. Every theorem says that Bald's function returns, and either has
+what the Lean linker's reader finds, or has refused (`Meets` in [WasmParseMeets](../verification/aeneas/WasmParseMeets.lean)):
 
+- [`frames_read`](../verification/aeneas/WasmParseFrames.lean): the sections of a file with their contents, and `known_first`: the one with a given number.
+- [`imports_read`](../verification/aeneas/WasmParseImports.lean): the imports, divided by kind in the order of the file.
+- [`functions_read`, `tags_read`, `constructors_read`](../verification/aeneas/WasmParseLists.lean) and
+  [`tables_read`, `memory_read`](../verification/aeneas/WasmParseFrames.lean): the types of what the file defines, and its constructors.
+- [`bodies_read`, `segments_read`, `infos_read`](../verification/aeneas/WasmParseSections.lean): function bodies and data segments with their places
+  in the section, and the name, alignment and flags of each segment. Bald also makes a segment thread-local for a name with `.tdata` or `.tbss`, as wasm-ld does.
+- [`globals_read`](../verification/aeneas/WasmParseConstant.lean): the globals, with the bytes of their first values and each index in those (`Mention` in
+  [WasmLinkParseExpr](../verification/WasmLinkParseExpr.lean)).
+- [`sections_read`](../verification/aeneas/WasmParseModule.lean): all of these together. `ModuleHeld` says what each table of a file has.
+- [`comdats_read`](../verification/aeneas/WasmParseGroups.lean): COMDAT groups.
+- [`linking_held`](../verification/aeneas/WasmParseLinking.lean): the linking section as a whole, for an object whose tables are those of the module (`Referred`).
 - [`symbols_held`](../verification/aeneas/WasmParseSymbols.lean): the symbol table has the same symbols in the same order,
   with equal kind, flags, name and definition. `Holds` says what Bald's `Symbol` means.
 - [`relocs_held`](../verification/aeneas/WasmParseRelocs.lean): each function body, data segment and custom section has the
   same relocations in the same order, with offsets from its start (`Item.share`, which
   `divide_share` proves to be what the Lean linker's `divide` gives). `Is` says what Bald's `Reloc` means.
-  The theorem also gives the flags that later steps use: whether a chunk needs a table or a GOT, and whether code uses `ref.func`.
+  The theorem also gives the flags that later steps use: whether a chunk needs a table or a GOT, and whether code uses `ref.func`. `relocs_meet` adds that Bald
+  returns, and that it sees no overlap if each field ends before the next one starts, as the Lean linker demands.
 
 They are proved in two steps. [WasmLinkParse](../verification/WasmLinkParse.lean) and
 [WasmLinkParseRelocs](../verification/WasmLinkParseRelocs.lean) say in plain Lean what Bald's Rust does. The Rust does exactly
 that, and refuses what they refuse (`table_reads`, `section_reads`). That they give what `readObject` gives needs no Rust.
-[20 changes to the Rust](../scripts/crates-aeneas-wasm-mutations.tsv) make a proof fail. The theorems assume that the
-rest of the file was read alike: imports, counts, segments, bodies (`Spread`, `Fits`, `Laid`). That is not proved yet.
-Also left are how `parse_relocations` chooses the section for each list, and the pass
+[37 changes to the Rust](../scripts/crates-aeneas-wasm-mutations.tsv) make a proof fail. The theorems about
+symbols and relocations assume that the rest of the file was read alike: imports, counts, segments, bodies (`Spread`, `Fits`, `Laid`).
+[`object_tables` and `laid_fresh`](../verification/aeneas/WasmParseObject.lean) get that from an object whose tables are those of the module (`Referred`).
+Not proved yet are types, exports, element segments and custom sections, that `parse_inner` puts all of this into an `Object`, how `parse_relocations` chooses the section for each list, and the pass
 for lists out of order, which the Lean linker refuses.
 
 `WasmLinkParseMain FILE...` compares both readings on files. The test above runs it on all of its objects.
 
 Bald refuses some files that the Lean linker accepts: names that are not UTF-8, undefined local
-symbols, two symbols for one import that take its name, and addresses that don't fit the memory. None of the objects that the test reads has one of these.
+symbols, two symbols for one import that take its name, addresses that don't fit the memory, type indices from 1,000,000 on, and data for another
+memory than the first. None of the objects that the test reads has one of these.
 
 ## Writing tables
 

@@ -241,6 +241,35 @@ theorem After.add {T : Type} {means : T → Std.U8 → Std.U32 → Std.U32 → S
 /-- The loop gives up, for good or because an addend is wide. -/
 def GivesUp {T : Type} (x : Outcome T) : Prop := (∃ e, x.1 = .Err e) ∨ x.1 = .Ok false
 
+/-- Each field ends before the next one starts. -/
+def Clear (fs : List Fixup) : Prop := fs.IsChain fun f g => f.offset + WasmLink.Parse.width f.kind ≤ g.offset
+
+/-- Where the last field ends. -/
+def stopOf (fs : List Fixup) : Nat := (fs.getLast?.map fun f => f.offset + WasmLink.Parse.width f.kind).getD 0
+
+/-- `b` tells whether fields can overlap, if `late` told so before. -/
+def Quiet (late : Bool) (found : List Fixup) (prev : Std.Usize) (b : Bool) : Prop :=
+  prev.val = stopOf found ∧ (late = false → Clear found → b = false)
+
+theorem Quiet.add {late : Bool} {found : List Fixup} {prev prev' : Std.Usize} {b b' : Bool} (h : Quiet late found prev b) {f : Fixup}
+    (stop : prev'.val = f.offset + WasmLink.Parse.width f.kind) (grows : b' = true → b = true ∨ f.offset < prev.val) : Quiet late (found ++ [f]) prev' b' := by
+  refine ⟨by simp [stopOf,stop],fun no clear => ?_⟩
+  unfold Clear at clear
+  rw [List.isChain_append] at clear
+  obtain ⟨before,-,last⟩ := clear
+  cases e : b' with
+  | false => rfl
+  | true =>
+    rcases grows e with old | near
+    · exact absurd (h.2 no before) (by rw [old]; simp)
+    · rw [h.1,stopOf] at near
+      cases l : found.getLast? with
+      | none => rw [l] at near; simp at near
+      | some x =>
+        rw [l] at near
+        have := last x (by rw [l]; rfl) f (by simp)
+        simp at near; omega
+
 theorem field_reads {R T : Type} {z : Section R T} {fits : Int → Bool} {means : T → Std.U8 → Std.U32 → Std.U32 → Std.I64 → Prop}
     (encodes : Encodes z.inst fits means) {kinds : List SymbolKind} (kinds_ : Kinds z.symbols kinds) {old : Before T} (laid : Laid old.chunks)
     (fresh : ∀ c ∈ old.chunks.val, ¬ c.relocs.start.val < c.relocs.end.val) (numbers : z.base.val + old.chunks.val.length ≤ Std.Usize.max)
@@ -251,7 +280,8 @@ theorem field_reads {R T : Type} {z : Section R T} {fits : Int → Bool} {means 
     Does r (WasmLink.Parse.field kinds z.types.val (places old.chunks) fits)
       (fun x r' w => ∃ j chunks' v' b' runs' refs' types' prev' last', x = ControlFlow.cont (⟨j,hi⟩,r'.bytes,r'.pos,chunks',v',b',runs',refs',types',
           prev',last'.index,last'.start,last'.end) ∧ j.val = lo.val + 1 ∧ found.length + 1 ≤ r'.pos.val ∧
-        After means old z.number (found ++ [w]) chunks' v' runs' refs' types' ∧ Kept chunks' last')
+        After means old z.number (found ++ [w]) chunks' v' runs' refs' types' ∧ Kept chunks' last' ∧
+        prev'.val = w.offset + WasmLink.Parse.width w.kind ∧ (b' = true → b = true ∨ w.offset < prev.val))
       (fun x => ∃ y, x = ControlFlow.done y ∧ GivesUp y)
       (turn z (⟨lo,hi⟩,r.bytes,r.pos,chunks,v,b,runs,refs,types,prev,last.index,last.start,last.end)) := by
   obtain ⟨j,next,jv⟩ := next_some lo hi lt
@@ -375,7 +405,7 @@ theorem field_reads {R T : Type} {z : Section R T} {fits : Int → Bool} {means 
         obtain ⟨v',push,pv⟩ := Straight.result (alloc.vec.Vec.push_spec v t (by omega))
         refine (Does.pure ?_).as (Straight.pass push _)
         refine ⟨j,Slice.set chunks home_.index { flagged (tabled f.kind) c with relocs := s },v',_,runs',_,_,fin,home_,rfl,jv,by omega,?_,
-          .inl ⟨i,{ flagged (tabled f.kind) c with relocs := s },homes.index,?_,?_,?_⟩⟩
+          .inl ⟨i,{ flagged (tabled f.kind) c with relocs := s },homes.index,?_,?_,?_⟩,fv,?_⟩
         · refine h.add fresh said.known yes home1 homes.chunk grows (by simp [homes.index]) pv ⟨_,_,_,_,means_,said.kind,?_,?_,said.addend⟩ few runs_
           · rw [u32_cast _ ow,ov,near,home1,places_at,at0]
             obtain ⟨s0,c_⟩ := h.part i c c0 homes.chunk at0
@@ -384,6 +414,11 @@ theorem field_reads {R T : Type} {z : Section R T} {fits : Int → Bool} {means 
         · simp [homes.index,within]
         · rw [flagged_start]; exact homes.start
         · rw [flagged_start,flagged_bytes]; exact homes.fin
+        · intro yes
+          simp only [Bool.or_eq_true,decide_eq_true_eq] at yes
+          rcases yes with old | near
+          · exact .inl old
+          · exact .inr (said.offset ▸ (show val.offset.val < prev.val from near))
       · refine Does.check (fun yes => absurd (wide.symm.trans yes) (by simp)) (fun _ => ?_)
         exact ⟨_,rfl,_,rfl,.inr rfl⟩
     · refine Does.as ?_ (Straight.pass find _)
@@ -397,9 +432,10 @@ theorem field_reads {R T : Type} {z : Section R T} {fits : Int → Bool} {means 
 /-! ## All relocations of a section -/
 
 /-- The loop has read all of them, and Bald holds `After`. -/
-def Finished {T : Type} (means : T → Std.U8 → Std.U32 → Std.U32 → Std.I64 → Prop) (old : Before T) (section_ : Std.U8) (x : Outcome T)
+def Finished {T : Type} (means : T → Std.U8 → Std.U32 → Std.U32 → Std.I64 → Prop) (old : Before T) (late : Bool) (section_ : Std.U8) (x : Outcome T)
     (r : Reader) (found : List Fixup) : Prop :=
-  ∃ chunks v b runs refs types, x = (.Ok true,r,chunks,v,b,runs,refs,types) ∧ After means old section_ found chunks v runs refs types
+  ∃ chunks v b runs refs types, x = (.Ok true,r,chunks,v,b,runs,refs,types) ∧ After means old section_ found chunks v runs refs types ∧
+    (late = false → Clear found → b = false)
 
 theorem fields_read {R T : Type} {z : Section R T} {fits : Int → Bool} {means : T → Std.U8 → Std.U32 → Std.U32 → Std.I64 → Prop}
     (encodes : Encodes z.inst fits means) {kinds : List SymbolKind} (kinds_ : Kinds z.symbols kinds) {old : Before T} (laid : Laid old.chunks)
@@ -407,8 +443,8 @@ theorem fields_read {R T : Type} {z : Section R T} {fits : Int → Bool} {means 
     (n : Nat) {found : List Fixup} {lo hi : Std.Usize} (left : lo.val + n = hi.val) (r : Reader) (taken : found.length ≤ r.pos.val)
     (room : old.records.val.length + r.bytes.val.length ≤ Std.Usize.max) (room' : old.runs.val.length + r.bytes.val.length ≤ Std.Usize.max)
     {chunks : Slice Part} {v : alloc.vec.Vec T} {b : Bool} {runs : Runs} {refs types : Bool} (h : After means old z.number found chunks v runs refs types)
-    {prev : Std.Usize} {last : Home} (kept : Kept chunks last) :
-    Does r (WasmLink.Parse.fields kinds z.types.val (places old.chunks) fits n found) (Finished means old z.number) GivesUp
+    {late : Bool} {prev : Std.Usize} (quiet : Quiet late found prev b) {last : Home} (kept : Kept chunks last) :
+    Does r (WasmLink.Parse.fields kinds z.types.val (places old.chunks) fits n found) (Finished means old late z.number) GivesUp
       (loop (turn z) (⟨lo,hi⟩,r.bytes,r.pos,chunks,v,b,runs,refs,types,prev,last.index,last.start,last.end)) := by
   induction n generalizing found lo chunks v b runs refs types prev last r with
   | zero =>
@@ -418,19 +454,20 @@ theorem fields_read {R T : Type} {z : Section R T} {fits : Int → Bool} {means 
       unfold turn bald_wasm_input_relocs.input_relocs.decode_section_loop.body
       exact Straight.pass (next_none lo hi (by omega)) _
     refine Does.as ?_ (Straight.pass run _)
-    exact Does.pure ⟨_,_,_,_,_,_,rfl,h⟩
+    exact Does.pure ⟨_,_,_,_,_,_,rfl,h,quiet.2⟩
   | succ n ih =>
     rw [loop.eq_def]
     refine Does.then (field_reads encodes kinds_ laid fresh numbers (by omega) r taken room room' h kept) ?_ ?_
-    · rintro _ r' w same ⟨j,chunks',v',b',runs',refs',types',prev',last',rfl,jv,taken',h',kept'⟩
-      exact ih (by omega) r' (by simpa using taken') (by rw [same]; exact room) (by rw [same]; exact room') h' kept'
+    · rintro _ r' w same ⟨j,chunks',v',b',runs',refs',types',prev',last',rfl,jv,taken',h',kept',stop,grows⟩
+      exact ih (by omega) r' (by simpa using taken') (by rw [same]; exact room) (by rw [same]; exact room') h' (quiet.add stop grows) kept'
     · rintro _ ⟨y,rfl,up⟩
       exact ⟨y,rfl,up⟩
 
 /-- What `decode_section` returns, with its list of what was found in front of it. -/
-def Decodes {T : Type} (means : T → Std.U8 → Std.U32 → Std.U32 → Std.I64 → Prop) (old : Before T) (section_ : Std.U8)
+def Decodes {T : Type} (means : T → Std.U8 → Std.U32 → Std.U32 → Std.I64 → Prop) (old : Before T) (late : Bool) (section_ : Std.U8)
     (x : Answer Bool × Reader × Slice Part × bald_wasm_input_relocs.input_relocs.Decoded T) (r : Reader) (found : List Fixup) : Prop :=
-  ∃ chunks out, x = (.Ok true,r,chunks,out) ∧ After means old section_ found chunks out.records out.extra_runs out.code_ref_funcs out.custom_type_relocs
+  ∃ chunks out, x = (.Ok true,r,chunks,out) ∧ After means old section_ found chunks out.records out.extra_runs out.code_ref_funcs out.custom_type_relocs ∧
+    (late = false → Clear found → out.overlap = false)
 
 /-- **Bald reads the relocations of one section as `Parse.fieldList` does.** -/
 theorem section_reads {R T : Type} {z : Section R T} {fits : Int → Bool} {means : T → Std.U8 → Std.U32 → Std.U32 → Std.I64 → Prop}
@@ -439,7 +476,7 @@ theorem section_reads {R T : Type} {z : Section R T} {fits : Int → Bool} {mean
     {out : bald_wasm_input_relocs.input_relocs.Decoded T}
     (room : out.records.val.length + r.bytes.val.length ≤ Std.Usize.max) (room' : out.extra_runs.val.length + r.bytes.val.length ≤ Std.Usize.max) :
     Does r (WasmLink.Parse.fieldList kinds z.types.val (places chunks) fits)
-      (Decodes means ⟨chunks,out.records,out.extra_runs,out.code_ref_funcs,out.custom_type_relocs⟩ z.number)
+      (Decodes means ⟨chunks,out.records,out.extra_runs,out.code_ref_funcs,out.custom_type_relocs⟩ out.overlap z.number)
       (fun x => (∃ e, x.1 = .Err e) ∨ x.1 = .Ok false)
       (bald_wasm_input_relocs.input_relocs.decode_section z.inst r z.symbols z.types z.number z.base chunks out) := by
   unfold bald_wasm_input_relocs.input_relocs.decode_section WasmLink.Parse.fieldList
@@ -477,9 +514,9 @@ theorem section_reads {R T : Type} {z : Section R T} {fits : Int → Bool} {mean
       simp [Spans]
   refine Does.map (fields_read encodes kinds_ (old := ⟨chunks,out.records,out.extra_runs,out.code_ref_funcs,out.custom_type_relocs⟩) laid fresh numbers
     v.val (lo := 0#usize) (hi := UScalar.cast .Usize v) (by rw [index_val]; simp) r1 (by simp) (by rw [same]; exact room) (by rw [same]; exact room')
-    empty (b := out.overlap) (prev := 0#usize) (last := ⟨core.num.Usize.MAX,1#usize,0#usize⟩) (.inr ⟨by decide,rfl⟩)) ?_ ?_
-  · rintro _ r' w _ ⟨chunks',v',b',runs',refs',types',rfl,h⟩
-    exact ⟨_,rfl,_,_,rfl,h⟩
+    empty (late := out.overlap) (b := out.overlap) (prev := 0#usize) ⟨rfl,fun no _ => no⟩ (last := ⟨core.num.Usize.MAX,1#usize,0#usize⟩) (.inr ⟨by decide,rfl⟩)) ?_ ?_
+  · rintro _ r' w _ ⟨chunks',v',b',runs',refs',types',rfl,h,quiet⟩
+    exact ⟨_,rfl,_,_,rfl,h,quiet⟩
   · rintro ⟨x1,x2,x3,x4,x5,x6,x7,x8⟩ up
     exact ⟨_,rfl,up⟩
 

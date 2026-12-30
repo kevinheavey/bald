@@ -205,7 +205,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [136](#stream-136-webassembly-sections) | Prove that Bald writes the imports, exports, tables and limits that the claim asks for | Now |
 | [137](#stream-137-webassembly-liveness) | Prove that Bald keeps everything that a WebAssembly module needs | Now |
 | [138](#stream-138-webassembly-numbers) | Prove that Bald numbers functions, globals and types and places memory as the claim asks | Now |
-| [139](#stream-139-reading-webassembly-links) | Prove that Bald reads the command line, archives and objects of a WebAssembly link as the Lean linker does. Symbols and relocations are proved | Now |
+| [139](#stream-139-reading-webassembly-links) | Prove that Bald reads the command line, archives and objects of a WebAssembly link as the Lean linker does. Each section of an object is proved | Now |
 | [140](#stream-140-webassembly-startup-and-custom-sections) | Prove the startup code and custom sections of a WebAssembly module | After 134, by its session |
 | [141](#stream-141-the-claim-for-mach-o) | Prove that a Mach-O link by Bald is correct. [The claim](macho-link-claim.md) and its stages are stated, and the stage about optimization hints is proved | Now |
 | [142](#stream-142-the-claim-for-pecoff) | Prove that a PE/COFF link by Bald is correct. [The claim](pe-link-claim.md) and its stages are stated, and the headers stage is proved | Now, with base relocations |
@@ -3679,11 +3679,14 @@ gives each fact, and which are left.
 
 - The symbol table (`symbols_held`). `Holds` says what Bald's `Symbol` means.
 - The relocations of each function body, segment and custom section (`relocs_held`). `Is` says what Bald's `Reloc` means.
+- What is in each section: imports, function types, tables, memory, tags, globals, bodies, segments with their names, constructors and COMDAT groups. Each has a function of its
+  own in [bald-wasm-object-sections](../crates/bald-wasm-object-sections/src/lib.rs), and so has the loop over the sections. `sections_read` has all but
+  the linking section together, and `linking_held` has that one.
 
 **Next:**
 
-1. The sections that these rest on: imports, function types, bodies, segments and their names, constructors and COMDAT groups. Each gets a function of its
-   own in `bald-wasm-parse`. Then the loop over the sections, and `parse_relocations`, which picks the target of each list.
+1. That `parse_inner` makes an `Object` of these, with custom sections and exports, and that `parse_relocations` picks the right target of each list. Then the object as
+   `ObjectFile.held` and `ObjectFile.own` ask for it.
 2. Archives (`bald_wasm_archive`) and `load::run`.
 3. `bald_wasm_args::parse_link` gives what `Settings.parse` gives, or refuses.
 

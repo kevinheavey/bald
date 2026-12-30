@@ -131,7 +131,7 @@ theorem raw_inj {a b : Std.U8} (h : raw a = raw b) : a = b := by
   have := congrArg UInt8.toBitVec h
   exact (UScalar.eq_equiv_bv_eq _ _).mpr this
 
-private theorem extract_bytes (l : List Std.U8) (a b : Nat) : (bytes l).extract a b = bytes ((l.take b).drop a) := by
+theorem extract_bytes (l : List Std.U8) (a b : Nat) : (bytes l).extract a b = bytes ((l.take b).drop a) := by
   apply ByteArray.ext
   simp [bytes,List.extract_toArray,List.extract_eq_take_drop,List.map_take,List.map_drop,List.drop_take]
 
