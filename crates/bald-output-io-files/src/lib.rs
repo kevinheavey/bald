@@ -86,3 +86,38 @@ pub fn check_moved(path: &Path, working: &Path, file: &std::fs::File) -> Result<
     }
     Ok(())
 }
+
+/// Replace a prepared executable with an empty file under the same name.
+/// Rename over it so the old file loses its name now, even when the process
+/// exits before a thread gets to release its mapping. The caller still
+/// holds the old file and can release its pages later.
+#[cfg(unix)]
+pub fn restart_prepared(
+    working: &Path,
+    prepared: &std::fs::File,
+    tracked: &mut bald_output_stage::FileIdentity,
+) -> Option<std::fs::File> {
+    use bald_output_stage::{entry_identity, file_identity, remove_if_same_file};
+    use std::os::unix::fs::OpenOptionsExt as _;
+
+    if file_identity(prepared, &prepared.metadata().ok()?)? != *tracked {
+        return None;
+    }
+    let mut next = working.as_os_str().to_owned();
+    next.push("-fresh");
+    let next = Path::new(&next);
+    // The working name is already registered for interrupt cleanup.
+    // Block handled signals while there is also a second name to clean.
+    let _change = bald_output_stage::cleanup::WorkingFileGuard::new().ok()?;
+    let fresh = OpenOptions::new().read(true).write(true).create_new(true).mode(0o777).open(next).ok()?;
+    let new = file_identity(&fresh, &fresh.metadata().ok()?)?;
+    if entry_identity(next).ok() != Some(new)
+        || entry_identity(working).ok() != Some(*tracked)
+        || std::fs::rename(next, working).is_err()
+    {
+        remove_if_same_file(next, new);
+        return None;
+    }
+    *tracked = new;
+    Some(fresh)
+}
