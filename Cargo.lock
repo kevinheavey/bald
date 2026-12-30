@@ -29193,9 +29193,13 @@ name = "bald-wasm-memory-values"
 version = "5.0.0"
 dependencies = [
  "anyhow",
+ "bald-ragged-table",
+ "bald-wasm-binary",
  "bald-wasm-memory-types",
+ "bald-wasm-object",
  "bald-wasm-options",
  "bald-wasm-room",
+ "bald-wasm-strings",
  "bald-wasm-values",
  "hashbrown 0.15.5",
 ]

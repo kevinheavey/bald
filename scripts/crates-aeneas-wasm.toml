@@ -598,13 +598,28 @@ fun lengths value => do
 "bald_ragged_table.RaggedTable.Insts.CoreOpsIndexIndexMutUsizeSlice.index_mut" = "fun t i => match t[i.val]? with | some r => if h : r.length ≤ Usize.max then ok (Slice.from r h, fun s => t.set i.val s.val) else fail .panic | none => fail .panic"
 
 [wasm-memory-values]
-roots = ["crate::range::ranges", "crate::range::bound"]
+roots = ["crate::range::ranges", "crate::range::bound", "crate::number_symbols", "crate::number_items"]
+include = ["bald_wasm_object::object::_::undefined", "bald_wasm_values::_", "bald_ragged_table::_::iter"]
+uses = ["wasm-values"]
 labels = true
 arbitrary = true
 cases = "WasmRangeCases"
-modules = { Straight = [], WasmCustomNames = [], WasmRange = ["ranges_exact", "bound_exact"], WasmRangeNamed = ["read_only_ok", "bounds_within", "bounds_ends"] }
+modules = { Straight = [], WasmCustomNames = [], WasmRange = ["ranges_exact", "bound_exact"], WasmRangeNamed = ["read_only_ok", "bounds_within", "bounds_ends"], WasmCut = [], OverflowMode = [], WasmSymbolNumbers = ["insert_ok", "defined_ok", "symbols_ok", "items_ok"] }
 
 [wasm-memory-values.models]
+# As in the entry wasm-values.
+"core.option.Option.get_or_insert_with" = "fun o f => match o with | some x => ok (x, some) | none => do let x ← opsfunctionFnOnceFTupleTInst.call_once f (); ok (x, some)"
+"bald_ragged_table.RaggedTable" = "List (List T)"
+"bald_ragged_table.RaggedTable.filled" = """
+fun lengths value => do
+    let it ← coreitertraitscollectIntoIteratorT1UsizeClause1_IntoIterInst.into_iter lengths
+    let sizes ← alloc.vec.FromIteratorVec.iterToList coreitertraitscollectIntoIteratorT1UsizeClause1_IntoIterInst.iteratorInst it []
+    ok (sizes.map fun n => List.replicate n.val value)"""
+"bald_ragged_table.RaggedTable.row" = "fun t i => match t[i.val]? with | some r => if h : r.length ≤ Usize.max then ok (Slice.from r h) else fail .panic | none => fail .panic"
+"bald_ragged_table.RaggedTable.row_count" = "fun t => if h : t.length ≤ Usize.max then ok (.ofNatCore t.length (by scalar_tac)) else fail .panic"
+"bald_ragged_table.RaggedTable.Insts.CoreOpsIndexIndexMutUsizeSlice.index_mut" = "fun t i => match t[i.val]? with | some r => if h : r.length ≤ Usize.max then ok (Slice.from r h, fun s => t.set i.val s.val) else fail .panic | none => fail .panic"
+"bald_ragged_table.RaggedTable.get" = "fun t i => ok ((t[i.val]?).bind fun r => if h : r.length ≤ Usize.max then some (Slice.from r h) else none)"
+"bald_ragged_table.RaggedTable.Insts.CoreOpsIndexIndexUsizeSlice.index" = "fun t i => match t[i.val]? with | some r => if h : r.length ≤ Usize.max then ok (Slice.from r h) else fail .panic | none => fail .panic"
 "Shared0T.Insts.CoreBorrowBorrow.borrow" = "fun x => ok x"
 # A hash table is the list of its entries. Hashing never runs.
 "Str.Insts.CoreHashHash.hash" = "fail"
