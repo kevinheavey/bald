@@ -67,7 +67,7 @@ def case (f : File) : Case := ⟨program,places,f⟩
 def facts (v : View) : Bool :=
   v.machine == .x86 && v.entries == [⟨0x1200,8,0,0x1208⟩,⟨0x11e8,18,0,8⟩,⟨0x11f0,16,0,0⟩] && v.writes bytes == [(0x1200,8),(0x11e8,8),(0x11f0,8)] && v.template == some (0x11d8,16,16,8) && v.offset bytes 0x11f8 8 == some 504 &&
     v.offset bytes 0x1200 8 == some 512 && v.kind == 3 && (match Relr.Elf.table bytes v.segments v.tags 36 35 37 8 with
-      | .ok t => Relr.readIncremental (Relr.Elf.payload bytes t) == some [0x1200]
+      | .ok t => Relr.readLoaded (Relr.Elf.payload bytes t) == some [0x1200]
       | .error _ => false)
 
 theorem opens : ∃ f, File.open bytes none = .ok f ∧ f.bytes = bytes ∧ facts f.view = true :=
@@ -77,7 +77,7 @@ theorem opens : ∃ f, File.open bytes none = .ok f ∧ f.bytes = bytes ∧ fact
 
 theorem reads {f : File} (all : facts f.view = true) : (case f).view.machine = .x86 ∧ (case f).view.entries = [⟨0x1200,8,0,0x1208⟩,⟨0x11e8,18,0,8⟩,⟨0x11f0,16,0,0⟩] ∧ (case f).view.template = some (0x11d8,16,16,8) ∧
     (case f).view.offset bytes 0x1200 8 = some 512 ∧ (match Relr.Elf.table bytes f.view.segments f.view.tags 36 35 37 8 with
-      | .ok t => Relr.readIncremental (Relr.Elf.payload bytes t) == some [0x1200]
+      | .ok t => Relr.readLoaded (Relr.Elf.payload bytes t) == some [0x1200]
       | .error _ => false) = true := by
   simp only [facts,Bool.and_eq_true,beq_iff_eq] at all
   obtain ⟨⟨⟨⟨⟨⟨⟨machine,entries⟩,_⟩,block⟩,_⟩,word⟩,_⟩,table⟩ := all

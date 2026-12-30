@@ -145,7 +145,8 @@ const OWN_TYPE: u8 = 15;
 /// allocated, the section type they record, and its SUBALIGN.
 ///
 /// Mixed radix, as the fields outgrow whole bits: `allocated` (2 states),
-/// the type (none, or 1 + its code) and the SUBALIGN (none, 1, 2, 4, other).
+/// the type (none, or 1 + its code) and the SUBALIGN (none, 1, 2, 4, larger, or
+/// known only to layout).
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct ScriptInputPolicy(u8);
@@ -153,7 +154,8 @@ pub struct ScriptInputPolicy(u8);
 const TYPE_STATES: u8 = OWN_TYPE + 2;
 const SUBALIGN_UNIT: u8 = 2 * TYPE_STATES;
 const OTHER_SUBALIGN: u8 = 4;
-const _: () = assert!(SUBALIGN_UNIT as usize * (OTHER_SUBALIGN as usize + 1) <= 256);
+const LATE_SUBALIGN: u8 = 5;
+const _: () = assert!(SUBALIGN_UNIT as usize * (LATE_SUBALIGN as usize + 1) <= 256);
 
 impl ScriptInputPolicy {
     pub const NONE: Self = Self(0);
@@ -183,15 +185,24 @@ impl ScriptInputPolicy {
         let code = (self.0 % SUBALIGN_UNIT / 2).checked_sub(1)?;
         Some(SCRIPT_INPUT_TYPES.get(usize::from(code)).copied().unwrap_or(own))
     }
-    /// Record a SUBALIGN, `None` when only layout can evaluate it. The first
-    /// one below eight bytes stays.
+    /// Record a SUBALIGN, `None` when only layout can evaluate it, which then
+    /// counts for all inputs. Else the first one below eight bytes stays.
     #[inline]
     pub fn set_subalign(&mut self, align: Option<u64>) {
-        if self.subalign().is_none() {
-            let state =
-                align.filter(|align| *align < 8).map_or(OTHER_SUBALIGN, |align| align.trailing_zeros() as u8 + 1);
+        let state = match align {
+            None => LATE_SUBALIGN,
+            Some(align) if align < 8 => align.trailing_zeros() as u8 + 1,
+            Some(_) => OTHER_SUBALIGN,
+        };
+        if align.is_none() || self.subalign().is_none() && !self.late_subalign() {
             self.0 = self.0 % SUBALIGN_UNIT + state * SUBALIGN_UNIT;
         }
+    }
+    /// Whether only layout knows a SUBALIGN. It can change from one pass to
+    /// the next, so an input's own alignment says nothing about its place.
+    #[inline]
+    pub const fn late_subalign(self) -> bool {
+        self.0 / SUBALIGN_UNIT == LATE_SUBALIGN
     }
     /// Whether inputs may sit at less than their own alignment, so that no
     /// padding inside them holds by itself.
@@ -204,7 +215,7 @@ impl ScriptInputPolicy {
     #[inline]
     pub const fn subalign(self) -> Option<u64> {
         match self.0 / SUBALIGN_UNIT {
-            0 | OTHER_SUBALIGN => None,
+            0 | OTHER_SUBALIGN | LATE_SUBALIGN => None,
             cap => Some(1 << (cap - 1)),
         }
     }

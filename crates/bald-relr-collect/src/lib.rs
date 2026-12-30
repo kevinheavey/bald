@@ -325,7 +325,9 @@ fn relr_addresses(
     let mut addrs = if !layout.pie {
         Vec::new()
     } else {
-        let capped = layout.outsecs.iter().any(|section| section.script_input_policy.subalign().is_some());
+        let capped = layout.outsecs.iter().any(|section| {
+            section.script_input_policy.subalign().is_some() || section.script_input_policy.late_subalign()
+        });
         match (layout.deletions.is_empty(), capped, tags.is_empty()) {
             (true, false, true) => relr_input_addresses::<false, false, false>(par, files, resolution, layout, tags)?,
             (true, true, true) => relr_input_addresses::<false, true, false>(par, files, resolution, layout, tags)?,

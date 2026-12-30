@@ -83,7 +83,7 @@ theorem address_moved (machine : c.view.machine = .x86) (by_ : By c a 8 0 n) (sm
 /-- A site of the packed table: the loader adds the load address to what the word holds. No copy goes to the same address. -/
 theorem packed_site {startup : Option (Nat × Nat)} {packed main jumps : List Entry} (machine : c.view.machine = .x86) (tables : FileRows.Tables c.bytes startup c.view packed main jumps)
     {t : Option Relr.Elf.Table} {sites : List Nat} (table : Relr.Elf.table c.bytes c.view.segments c.view.tags 36 35 37 8 = .ok t)
-    (read : Relr.readIncremental (Relr.Elf.payload c.bytes t) = some sites) (mem : a ∈ sites) (copies : ∀ x ∈ c.view.entries, x.site = a → x.code ≠ 5) :
+    (read : Relr.readLoaded (Relr.Elf.payload c.bytes t) = some sites) (mem : a ∈ sites) (copies : ∀ x ∈ c.view.entries, x.site = a → x.code ≠ 5) :
     ∃ n, c.number a 8 = some n ∧ By c a 8 0 n := by
   obtain ⟨t',sites',table',read',all⟩ := tables.sites
   cases table.symm.trans table'

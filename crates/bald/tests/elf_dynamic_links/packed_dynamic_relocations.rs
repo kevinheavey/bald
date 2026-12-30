@@ -681,3 +681,82 @@ fn an_input_named_relr_dyn_does_not_share_the_packed_table() {
         }
     }
 }
+
+const MOVED_WORDS: &str = "static int x = 7;\nint *p = &x, *q = &x;\n\
+    int seven(void) { return 7; }\nint same(void) { return p == &x && q == &x; }\n";
+const CALLER: &str = "#include <stdio.h>\nint seven(void);\nint same(void);\n\
+    int main(void) { printf(\"%d %d\\n\", seven(), same()); return 0; }\n";
+
+/// A SUBALIGN can depend on the size of the packed table. The words of `.data`
+/// are at even addresses while the table is empty, and at odd ones once it has
+/// a size. The records were counted for the first layout, and the link ended in
+/// an internal error. Such words now stay in `.rela.dyn` from the start.
+#[test]
+fn a_subalign_that_depends_on_the_packed_table_leaves_words_unpacked() {
+    use bald_test_support_host_tools::elf_image::Image;
+    let target = bald_test_support_drivers::gcc::X86_64;
+    if !target.usable() {
+        return;
+    }
+    let dir = &scratch_dir();
+    let bin = bald_test_support_drivers::gcc::bald_bin(dir, &["ld.bfd", "ld.lld"]);
+    std::fs::write(dir.join("l.c"), MOVED_WORDS).unwrap();
+    std::fs::write(dir.join("m.c"), CALLER).unwrap();
+    for (subalign, packed) in
+        [("SIZEOF(.relr.dyn) > 0 ? 1 : 8", false), ("SIZEOF(.relr.dyn) > 0 ? 8 : 1", false), ("8", true), ("16", true)]
+    {
+        let script = format!(
+            "SECTIONS {{\n . = SIZEOF_HEADERS;\n .gnu.hash : {{ *(.gnu.hash) }}\n .dynsym : {{ *(.dynsym) }}\n\
+             .dynstr : {{ *(.dynstr) }}\n .rela.dyn : {{ *(.rela.dyn) }}\n .relr.dyn : {{ *(.relr.dyn) }}\n\
+             . = ALIGN(0x1000);\n .text : {{ *(.text .text.*) }}\n . = ALIGN(0x1000);\n .dynamic : {{ *(.dynamic) }}\n\
+             .got : {{ *(.got) *(.got.plt) }}\n . = ALIGN(0x1000);\n own = {subalign};\n\
+             .data : SUBALIGN({}) {{ BYTE(1) *(.data .data.*) }}\n /DISCARD/ : {{ *(.comment .note* .eh_frame) }}\n}}\n",
+            if packed { subalign } else { "own" }
+        );
+        std::fs::write(dir.join("l.ld"), script).unwrap();
+        for linker in ["-fuse-ld=bfd", "-fuse-ld=lld"] {
+            let pack = "-Wl,-z,pack-relative-relocs,-T,l.ld";
+            target.link(dir, &bin, &[linker, "-fPIC", "-shared", "-nostdlib", pack, "l.c", "-o", "libl.so"]);
+            let image = Image::read(&dir.join("libl.so"));
+            assert_eq!(image.has(".relr.dyn"), packed, "{linker} {subalign}");
+            let syms = image.symbols();
+            let rows: Vec<u64> = image.records(".rela.dyn").iter().map(|record| record.offset).collect();
+            for word in ["p", "q"] {
+                assert_eq!(rows.contains(&syms[word]), !packed, "{linker} {subalign}: {word}");
+            }
+            target.link(dir, &bin, &[linker, "m.c", "libl.so", "-Wl,-rpath,$ORIGIN", "-o", "m"]);
+            assert_eq!(target.run(dir, "m"), "7 1\n", "{linker} {subalign}");
+        }
+    }
+}
+
+/// GNU ld, LLD and Bald fill up a table that got smaller with the word 1. If no
+/// address is left, it has only these. The loader does nothing for them, so the
+/// two pointers here keep the values from the file.
+#[test]
+fn a_loader_skips_a_packed_table_of_only_padding() {
+    use bald_test_support_host_tools::elf_image::Image;
+    let target = bald_test_support_drivers::gcc::X86_64;
+    if !target.usable() {
+        return;
+    }
+    let dir = &scratch_dir();
+    let bin = bald_test_support_drivers::gcc::bald_bin(dir, &["ld.bfd"]);
+    std::fs::write(dir.join("l.c"), MOVED_WORDS).unwrap();
+    std::fs::write(dir.join("m.c"), CALLER).unwrap();
+    let library = ["-fPIC", "-shared", "-nostdlib", "-Wl,-z,pack-relative-relocs", "l.c", "-o", "libl.so"];
+    target.link(dir, &bin, &[&["-fuse-ld=bfd"][..], &library].concat());
+    target.link(dir, &bin, &["-fuse-ld=bfd", "m.c", "libl.so", "-Wl,-rpath,$ORIGIN", "-o", "m"]);
+    assert_eq!(target.run(dir, "m"), "7 1\n");
+    let path = dir.join("libl.so");
+    let image = Image::read(&path);
+    let table = image.expect(".relr.dyn");
+    let (start, size) = (table.offset as usize, table.size as usize);
+    assert!(size >= 16);
+    let mut bytes = std::fs::read(&path).unwrap();
+    for word in bytes[start..start + size].as_chunks_mut::<8>().0 {
+        word.copy_from_slice(&1u64.to_le_bytes());
+    }
+    std::fs::write(&path, bytes).unwrap();
+    assert_eq!(target.run(dir, "m"), "7 0\n");
+}

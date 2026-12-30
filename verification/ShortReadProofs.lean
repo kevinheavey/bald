@@ -78,7 +78,7 @@ private structure Steps (b : ByteArray) (w : View) (dyn : Mapping.Segment) : Pro
   one : w.segments.filter (·.kind == 2) = [dyn]
   mapped : Mapping.mapRange w.segments b.size dyn.vaddr dyn.filesz = some dyn.offset
   tags : View.directory .x86 b dyn = .ok w.tags
-  entries : ∃ packed sites firsts main jumps, Elf.table b w.segments w.tags 36 35 37 8 = .ok packed ∧ readIncremental (Elf.payload b packed) = some sites ∧
+  entries : ∃ packed sites firsts main jumps, Elf.table b w.segments w.tags 36 35 37 8 = .ok packed ∧ readLoaded (Elf.payload b packed) = some sites ∧
     (∀ p ∈ sites, (Mapping.mapRange w.segments b.size p 8).isSome = true) ∧
     firsts = (sites.map fun p => (⟨p,8,0,num b ((Mapping.mapRange w.segments b.size p 8).getD 0) 8⟩ : SystemLink.Entry)).reverse ∧
     Elf.table b w.segments w.tags 7 8 9 24 = .ok main ∧ Jumps b w.segments w.tags jumps ∧ w.entries = firsts ++ rows_ .x86 b main ++ rows_ .x86 b jumps
@@ -358,6 +358,39 @@ private theorem packed_sites : ∀ (n : Nat) (cur : Option Nat) (sites : List Na
           rfl
         · cases ok
 
+/-- The same if the table starts with words of padding, for which `packed` finds no place. -/
+private theorem loaded_sites : ∀ (n : Nat) (sites : List Nat) (a next : Nat),
+    Relr.checked none (((List.range n).map fun i => wordAt b (a+8*i)).dropWhile (· == 1)) = some sites → packed b a n next = sites.map fun p => ⟨p,8,0,wordAt b p⟩
+  | 0, sites, _, _, ok => by
+    simp only [List.range_zero,List.map_nil,List.dropWhile_nil,Relr.checked,Option.some.injEq] at ok
+    subst ok; rfl
+  | n+1, sites, a, next, ok => by
+    have rest : ((List.range n).map Nat.succ).map (fun i => wordAt b (a+8*i)) = (List.range n).map fun i => wordAt b (a+8+8*i) := by
+      rw [List.map_map]
+      apply List.map_congr_left
+      intro i _
+      simp only [Function.comp,Nat.succ_eq_add_one]
+      congr 1; omega
+    by_cases one : wordAt b a = 1
+    · rw [List.range_succ_eq_map,List.map_cons,rest,List.dropWhile_cons_of_pos (by simpa using one)] at ok
+      rw [packed]
+      have none_ : ((List.range 63).filter fun i => decide (wordAt b a / 2^(i+1) % 2 = 1)) = [] := by rw [one]; decide
+      simp only [one,show ¬1 % 2 = 0 by decide,ite_false] at none_ ⊢
+      rw [none_,List.map_nil,List.nil_append]
+      exact loaded_sites n sites (a+8) _ ok
+    · have all : ((List.range (n+1)).map fun i => wordAt b (a+8*i)).dropWhile (· == 1) = (List.range (n+1)).map fun i => wordAt b (a+8*i) := by
+        rw [List.range_succ_eq_map,List.map_cons,List.dropWhile_cons_of_neg (by simpa using one)]
+      rw [all] at ok
+      have same : packed b a (n+1) next = packed b a (n+1) 0 := by
+        rw [packed,packed]
+        by_cases even : wordAt b a % 2 = 0
+        · simp only [even,ite_true]
+        · rw [List.range_succ_eq_map,List.map_cons,Relr.checked.eq_def] at ok
+          simp only [Nat.mul_zero,Nat.add_zero,even,ite_false] at ok
+          cases ok
+      rw [same]
+      exact packed_sites (n+1) none sites a ok
+
 private theorem words_read (b : ByteArray) : ∀ (n p : Nat), Relr.readWords 8 false n (Relr.Store.read (Elf.bytes b) p (8*n)) = (List.range n).map fun i => num b (p+8*i) 8
   | 0, _ => rfl
   | n+1, p => by
@@ -413,14 +446,14 @@ theorem linked_entries {moves : Bool} (k : Mappable moves b) (ok : View.read b .
     refine (List.reverse_perm _).trans (.of_eq ?_)
     rcases table p1 with ⟨rfl,x⟩ | ⟨p,size,off,rfl,x,y,whole,at_⟩
     · have : sites = [] := by
-        have : Relr.readIncremental [] = some sites := p2
-        simpa [Relr.readIncremental,Relr.readWords,Relr.checked] using this
+        have : Relr.readLoaded [] = some sites := p2
+        simpa [Relr.readLoaded,Relr.readWords,Relr.checked] using this
       simp [this,x]
     · simp only [x,y,Option.elim,Option.getD_some]
       have eight : size = 8*(size/8) := by omega
       have length : (Relr.Store.read (Elf.bytes b) off size).length = size := by simp [Relr.Store.read]
-      have p2 : Relr.readIncremental (Relr.Store.read (Elf.bytes b) off size) = some sites := p2
-      rw [Relr.readIncremental,length,ite_eq_left whole] at p2
+      have p2 : Relr.readLoaded (Relr.Store.read (Elf.bytes b) off size) = some sites := p2
+      rw [Relr.readLoaded,length,ite_eq_left whole] at p2
       have words : Relr.readWords 8 false (size/8) (Relr.Store.read (Elf.bytes b) off size) = (List.range (size/8)).map fun i => wordAt b (p+8*i) := by
         rw [show Relr.Store.read (Elf.bytes b) off size = Relr.Store.read (Elf.bytes b) off (8*(size/8)) from congrArg _ eight,words_read]
         apply List.map_congr_left
@@ -428,7 +461,7 @@ theorem linked_entries {moves : Bool} (k : Mappable moves b) (ok : View.read b .
         have := List.mem_range.mp mem
         exact (range_word k r at_ (by omega)).symm
       rw [words] at p2
-      exact (packed_sites _ none _ _ p2).symm
+      exact (loaded_sites _ _ _ _ p2).symm
   · rcases table m1 with ⟨rfl,x⟩ | ⟨p,size,off,rfl,x,y,_,at_⟩
     · simp [x,rows_]
     · simp only [x,y,Option.elim,Option.getD_some]

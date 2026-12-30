@@ -43,7 +43,7 @@ theorem startup {b : ByteArray} {f : File} {first stop : Nat}
     split at parsed
     case h_2 => cases parsed
     rename_i sites decoded
-    rw [ite_eq_left (by decide),Relr.Elf.payload,Relr.readIncremental] at decoded
+    rw [ite_eq_left (by decide),Relr.Elf.payload,Relr.readLoaded] at decoded
     simp [Relr.readWords,Relr.checked] at decoded
     cases decoded
     obtain ⟨_,loop,parsed⟩ := CoreLink.bind_ok.mp parsed

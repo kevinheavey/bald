@@ -1,6 +1,7 @@
 import SystemLinkWrite
 import SystemLinkCompareNear
 import SystemLinkHash
+import RelrLoaded
 
 /-! What a finished file has to mean. A `View` holds what the loader
 finds in the bytes, starting from the program headers. It never reads the
@@ -153,7 +154,7 @@ private def parse (b : ByteArray) (machine : Machine) (startup : Option (Nat × 
         pure ([],some ⟨first,off,stop-first⟩)
     | _, _ => throw "expected one dynamic segment or none"
   let packed ← table b ss ts 36 35 37 w
-  let some sites := if f == {} then readIncremental (payload b packed) else some (readWire w f.big (payload b packed))
+  let some sites := if f == {} then readLoaded (payload b packed) else some (readWire w f.big (payload b packed))
     | throw "invalid packed relocations"
   let mut packedEntries := []
   for p in sites do

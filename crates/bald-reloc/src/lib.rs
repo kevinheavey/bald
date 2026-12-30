@@ -724,10 +724,13 @@ pub fn relr_packable(align: u64, address: u64) -> bool {
 pub fn relr_input_packable(output: &OutputSection, align: u64, offsets: u64) -> bool {
     relr_packable(relr_input_alignment(output, align), offsets)
 }
-/// The input alignment guaranteed after script placement.
+/// The input alignment guaranteed after script placement. A SUBALIGN that only
+/// layout knows guarantees none: the word could be packable when the records are
+/// counted, and at an odd address once the tables have their sizes.
 #[inline]
 pub fn relr_input_alignment(output: &OutputSection, natural: u64) -> u64 {
-    output.script_input_policy.subalign().unwrap_or(natural)
+    let policy = output.script_input_policy;
+    if policy.late_subalign() { 1 } else { policy.subalign().unwrap_or(natural) }
 }
 /// Whether relaxation changes the split between ordinary and packed
 /// relative relocations. Only such a change invalidates a reused dynamic

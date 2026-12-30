@@ -1,8 +1,9 @@
 import LinkFields
 import RelrElf
+import RelrLoaded
 import Batteries.Tactic.OpenPrivate
 
-/-! The strict reader of the claim about whole links accepts a packed table that the encoder made, also with padding behind it. The reader wants no cursor past 2^64, so
+/-! The reader of the claim about whole links accepts a packed table that the encoder made, also with padding behind it or with nothing else. It wants no cursor past 2^64, so
 the last address needs some distance from the end. -/
 open LinkBytes (bytes)
 open Relr
@@ -90,16 +91,25 @@ theorem words (l : List Aeneas.Std.U8) : ∀ (ws : List Nat) (p : Nat), p+8*ws.l
 /-- **The reader gets back all addresses** of a table that the encoder made. -/
 theorem table {l : List Aeneas.Std.U8} {xs : List Nat} {p a n : Nat} (sorted : xs.Pairwise (· < ·)) (even : ∀ x ∈ xs, x % 2 = 0) (fits : (encode 8 xs).length ≤ n) (room : p+8*n ≤ l.length)
     (are : ∀ k v, (encode 8 xs ++ List.replicate (n-(encode 8 xs).length) 1)[k]? = some v → Stub.unsigned (Stub.field l (p+8*k) 8) = v) (top : Nat) (below : ∀ x ∈ xs, x ≤ top)
-    (far : top+504*(n+1) < 2^64) (start : xs = [] → n = 0) : readIncremental (Elf.payload (bytes l) (some ⟨a,p,8*n⟩)) = some xs := by
+    (far : top+504*(n+1) < 2^64) : readLoaded (Elf.payload (bytes l) (some ⟨a,p,8*n⟩)) = some xs := by
   have long : (encode 8 xs ++ List.replicate (n-(encode 8 xs).length) 1).length = n := by simp; omega
   have read := words l _ p (by rw [long]; exact room) are
   rw [long] at read
   have size : (Store.read (Elf.bytes (bytes l)) p (8*n)).length = 8*n := by simp [Store.read]
+  by_cases start : xs = []
+  · subst start
+    have none_ : ∀ n, (List.replicate n 1).dropWhile (· == 1) = [] := by
+      intro n
+      induction n with
+      | zero => rfl
+      | succ n ih => rwa [List.replicate_succ,List.dropWhile_cons_of_pos (by decide)]
+    simp only [show encode 8 [] = [] from rfl,List.nil_append,List.length_nil,Nat.sub_zero] at read
+    unfold readLoaded
+    simp only [Elf.payload,size,show 8*n/8 = n by omega,show 8*n%8 = 0 by omega,read,none_,ite_true]
+    rfl
+  refine readLoaded_of ?_
   have ok : readable none (encode 8 xs ++ List.replicate (n-(encode 8 xs).length) 1) = true :=
-    packed xs.length none xs (Nat.le_refl _) even top _ below nofun (Nat.lt_of_le_of_lt (by omega) far) (by
-      by_cases e : xs = []
-      · exact .inl (by have := start e; omega)
-      · exact .inr (.inl e))
+    packed xs.length none xs (Nat.le_refl _) even top _ below nofun (Nat.lt_of_le_of_lt (by omega) far) (.inr (.inl start))
   rw [incrementalSpec]
   simp only [Elf.payload,size,readWire,show 8*n/8 = n by omega,show 8*n%8 = 0 by omega,read,ok,true_and,ite_true]
   rw [roundTrip 8 (.inr rfl) xs sorted even]

@@ -3483,8 +3483,9 @@ The same for one stub of an indirect function, if its word has the right relocat
    [GotStores](../verification/aeneas/GotStores.lean) has the numbers that `got::write` in `bald-output-content-tables` stores, and joins them with `GotWords` for programs at a fixed address.
    [GotFilled](../verification/aeneas/GotFilled.lean) joins both parts, for thread-local entries of every kind of output and for addresses that move with the file, also by the packed table.
    [PackedSlots](../verification/aeneas/PackedSlots.lean) proves which words are in the packed table: those that move and have no other relocation. `write_relr` writes the table of
-   the encoder into `.relr.dyn`, with padding behind it, and the claim's reader gets all addresses back ([LoaderPackedRead](../verification/aeneas/LoaderPackedRead.lean), `in_file`). It refuses a
-   section that a retry of the layout kept although no address was left, which a loader would accept. Next: `Packed` of `GotFilled` from this and from the list of addresses that `bald-relr-collect`
+   the encoder into `.relr.dyn`, with padding behind it, and the claim's reader gets all addresses back ([LoaderPackedRead](../verification/aeneas/LoaderPackedRead.lean), `in_file`). Like glibc and
+   musl, it skips words that are 1, also in a table with no address at all, and refuses other bitmaps without an address before them ([RelrLoaded](../verification/RelrLoaded.lean)). GNU ld and LLD also fill
+   the rest of the table with such words. Next: `Packed` of `GotFilled` from this and from the list of addresses that `bald-relr-collect`
    gives the encoder. The loops that write the words are not translated.
    The quick way to write 64 or more addresses (`write_addresses`) isn't proved yet. A proof is on `claude/stream-146-got`: each word gets the number of its entry, and nothing else changes. But it was checked only against a
    translation corrected by hand. This and the rest of `got::write` [wait for the Aeneas fork](#stream-146-the-got-and-the-plt).

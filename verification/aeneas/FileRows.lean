@@ -64,7 +64,7 @@ theorem mapM_mem {α β : Type} {f : α → Option β} : ∀ {l : List α} {out 
 structure Tables (b : ByteArray) (startup : Option (Nat × Nat)) (v : View) (packed main jumps : List Entry) : Prop where
   all : v.entries = packed ++ main ++ jumps
   /-- The words of the packed table name the sites. -/
-  sites : ∃ t sites, Elf.table b v.segments v.tags 36 35 37 8 = .ok t ∧ readIncremental (Elf.payload b t) = some sites ∧ sites.mapM (FileRows.packed b v.segments) = some packed.reverse
+  sites : ∃ t sites, Elf.table b v.segments v.tags 36 35 37 8 = .ok t ∧ readLoaded (Elf.payload b t) = some sites ∧ sites.mapM (FileRows.packed b v.segments) = some packed.reverse
   rest : ∀ p n, v.tags.lookup 7 = some p → v.tags.lookup 8 = some n → ∃ o, v.offset b p n = some o ∧ main = rows b o n
   calls : ∀ p n, v.tags.lookup 23 = some p → v.tags.lookup 2 = some n → n ≠ 0 → ∃ o, v.offset b p n = some o ∧ jumps = rows b o n
   direct : ∀ a z, startup = some (a,z) → a ≠ z → ∃ o, v.offset b a (z-a) = some o ∧ jumps = rows b o (z-a)

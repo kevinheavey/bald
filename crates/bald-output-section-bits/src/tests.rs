@@ -30,7 +30,7 @@ fn script_input_policy_fields_are_independent() {
     assert!(policy.subaligned());
     assert_eq!(policy.subalign(), None);
     policy.set_subalign(Some(4));
-    policy.set_subalign(None);
+    policy.set_subalign(Some(2));
     policy.restart(true);
     policy.set_input_type(Some(7));
     assert!(policy.allocated());
@@ -50,6 +50,22 @@ fn script_input_policy_fields_are_independent() {
     policy.set_input_type(Some(0x1234));
     assert!(policy.subaligned() && !policy.allocated());
     assert_eq!((policy.subalign(), policy.input_type(9)), (None, Some(9)));
+}
+
+#[test]
+fn a_subalign_known_only_to_layout_counts_for_all_inputs() {
+    for known in [Some(1), Some(2), Some(4), Some(8), Some(16)] {
+        let mut policy = ScriptInputPolicy::NONE;
+        policy.set_subalign(known);
+        assert!(!policy.late_subalign());
+        policy.set_subalign(None);
+        assert!(policy.late_subalign() && policy.subaligned());
+        policy.set_subalign(known);
+        policy.restart(true);
+        policy.set_input_type(Some(0x1234));
+        assert!(policy.late_subalign() && policy.allocated());
+        assert_eq!((policy.subalign(), policy.input_type(9)), (None, Some(9)));
+    }
 }
 
 #[test]

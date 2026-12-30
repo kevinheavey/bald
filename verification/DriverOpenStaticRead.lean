@@ -79,7 +79,7 @@ theorem Headers.read (h : Headers b) (a : Nat) :
     apply step ([],none) rfl
     apply step none rfl
     dsimp only [payload]
-    rw [show (if (Machine.x86.format == {}) = true then readIncremental [] else
+    rw [show (if (Machine.x86.format == {}) = true then readLoaded [] else
       some (readWire Machine.x86.word Machine.x86.format.big [])) = some [] from by decide]
     -- No packed entries, main table, jump table or version names.
     apply step [] rfl

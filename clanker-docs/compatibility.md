@@ -579,6 +579,12 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   `-z mark-plt` are refused with it.
 - `-z pack-relative-relocs` sizes `.relr.dyn` as lld does (it never shrinks
   during layout; spare words are padding).
+  Words go to `.rela.dyn` if only layout knows the `SUBALIGN` of their output
+  section, for example `SUBALIGN(SIZEOF(.relr.dyn) ? 1 : 8)`: they may end up
+  at odd addresses, which the table can't hold. Bald used to refuse such
+  scripts with an internal error, and GNU ld 2.42 aborts. LLD does what Bald
+  does now. So on x86-64 no later round of the layout takes a word out of the
+  table. A table of only padding would still load: glibc and musl skip it.
 - LLD mode writes `PT_DYNAMIC` before `PT_TLS`, as GNU ld does and LLD does
   not. uClibc-ng's loader reads `PT_TLS` with the load bias that it learns from
   `PT_DYNAMIC`, so a program with thread-locals crashes in LLD's order.

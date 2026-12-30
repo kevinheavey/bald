@@ -86,7 +86,7 @@ structure Parts (b : ByteArray) (startup : Option (Nat × Nat)) where
     ∃ x y, (segments_ b).filter (·.kind == 2) = [] ∧ startup = some (x,y) ∧ x ≤ y ∧ (y-x) % 24 = 0 ∧ tags = [] ∧
       if x = y then direct = none else ∃ off, Mapping.mapRange (segments_ b) b.size x (y-x) = some off ∧ direct = some ⟨x,off,y-x⟩
   relr : table b (segments_ b) tags 36 35 37 8 = .ok packed
-  words : readIncremental (payload b packed) = some sites
+  words : readLoaded (payload b packed) = some sites
   there : ∀ p ∈ sites, (Mapping.mapRange (segments_ b) b.size p 8).isSome
   rela : table b (segments_ b) tags 7 8 9 24 = .ok main
   plt_ : jumps b (segments_ b) tags direct = .ok plt
@@ -260,7 +260,7 @@ theorem accepted {ts : Tags} {d : Mapping.Segment}
     (heads : Elf.number b 32 8+56*Elf.number b 56 2 ≤ b.size) (layout : Mapping.layoutOk (segments_ b) b.size = true)
     (dynamic : (segments_ b).filter (·.kind == 2) = [d] ∧ Mapping.mapRange (segments_ b) b.size d.vaddr d.filesz = some d.offset ∧ directory .x86 b d = .ok ts)
     (main : Whole ts 7 8 9 24 ∧ Fits b ts 7 8 24) (relr : Whole ts 36 35 37 8 ∧ Fits b ts 36 35 8) (plt : Whole ts 23 2 20 7 ∧ Fits b ts 23 2 24)
-    (packed : ∀ t, table b (segments_ b) ts 36 35 37 8 = .ok t → ∃ sites, readIncremental (payload b t) = some sites ∧
+    (packed : ∀ t, table b (segments_ b) ts 36 35 37 8 = .ok t → ∃ sites, readLoaded (payload b t) = some sites ∧
       ∀ p ∈ sites, (Mapping.mapRange (segments_ b) b.size p 8).isSome)
     (versions : ∃ r, names Elf.number b (segments_ b) ts = .ok r)
     (sections : Elf.number b 40 8 = 0 ∨ Elf.number b 40 8+64*Machine.x86.format.sectionCount b ≤ b.size)

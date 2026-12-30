@@ -85,7 +85,7 @@ theorem view_reads {b : ByteArray} {first last : Nat} {v : View} (ok : View.read
       obtain ⟨_,table,parsed⟩ := bind_ok.mp parsed
       cases table
       dsimp only [Elf.payload] at parsed
-      rw [show (if (SystemLink.Machine.x86.format == {}) = true then readIncremental [] else
+      rw [show (if (SystemLink.Machine.x86.format == {}) = true then readLoaded [] else
         some (readWire SystemLink.Machine.x86.word SystemLink.Machine.x86.format.big [])) = some [] from by decide] at parsed
       obtain ⟨_,loop,parsed⟩ := bind_ok.mp parsed
       cases loop
@@ -106,7 +106,7 @@ theorem view_reads {b : ByteArray} {first last : Nat} {v : View} (ok : View.read
         obtain ⟨_,table,parsed⟩ := bind_ok.mp parsed
         cases table
         dsimp only [Elf.payload] at parsed
-        rw [show (if (SystemLink.Machine.x86.format == {}) = true then readIncremental [] else
+        rw [show (if (SystemLink.Machine.x86.format == {}) = true then readLoaded [] else
           some (readWire SystemLink.Machine.x86.word SystemLink.Machine.x86.format.big [])) = some [] from by decide] at parsed
         obtain ⟨_,loop,parsed⟩ := bind_ok.mp parsed
         cases loop

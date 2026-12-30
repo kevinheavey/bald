@@ -213,7 +213,7 @@ structure Packed (s : GotStores.Slots σ) (c : Case) (t : bald_output_content_ta
   number : ∀ n rest, GotStores.Gives s (.Addr t) (some n) rest → c.number a 8 = some n.val
   /-- The loader reads this table and no other one. No copy goes to the same address. -/
   table : ∃ startup packed main jumps found sites, FileRows.Tables c.bytes startup c.view packed main jumps ∧ Relr.Elf.table c.bytes c.view.segments c.view.tags 36 35 37 8 = .ok found ∧
-    Relr.readIncremental (Relr.Elf.payload c.bytes found) = some sites ∧ a ∈ sites
+    Relr.readLoaded (Relr.Elf.payload c.bytes found) = some sites ∧ a ∈ sites
   copies : ∀ x ∈ c.view.entries, x.site = a → x.code ≠ 5
 
 /-- **The word of an address that moves with the file**: the loader fills it by a relocation of its own or by the packed table, which counts on the number that Bald stores there. -/

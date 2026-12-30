@@ -49,12 +49,17 @@ theorem wideRecord :
 theorem inputs :
     packing data_fn_route &&
     writes data_fn_inputAlignment [
-      (0,"_4",.use (.copy "(*_1).script_input_policy" .other)),
-      (0,"_3",.call "bald_output_section_bits::{bald_output_section_bits::ScriptInputPolicy}::subalign"
-        [.move "_4" .other]),
-      (1,"_5",.use (.copy "_2" .u64)),
-      (1,"_0",.call "core::option::{core::option::Option<T>}::unwrap_or"
-        [.move "_3" .other,.move "_5" .u64])] &&
+      (0,"_3",.use (.copy "(*_1).script_input_policy" .other)),
+      (0,"_5",.use (.copy "_3" .other)),
+      (0,"_4",.call "bald_output_section_bits::{bald_output_section_bits::ScriptInputPolicy}::late_subalign"
+        [.move "_5" .other]),
+      (2,"_0",.use (.int .u64 1)),
+      (3,"_7",.use (.copy "_3" .other)),
+      (3,"_6",.call "bald_output_section_bits::{bald_output_section_bits::ScriptInputPolicy}::subalign"
+        [.move "_7" .other]),
+      (4,"_8",.use (.copy "_2" .u64)),
+      (4,"_0",.call "core::option::{core::option::Option<T>}::unwrap_or"
+        [.move "_6" .other,.move "_8" .u64])] &&
     writes data_fn_inputPackable [
       (0,"_4",.call "bald_reloc::relr_input_alignment" [.move "_5" .other,.move "_6" .u64]),
       (1,"_0",.call "bald_reloc::relr_packable" [.move "_4" .u64,.move "_7" .u64])] := by
@@ -89,6 +94,9 @@ def select : IO Unit := do
     (fun b => (b 0 && b 1, Mir.route (b 0) (b 2) (b 3) (b 4) (b 5)))
     [(4,"::Wide",(true,.typed)),(5,"::Typed",(false,.typed)),(9,"::Unaligned",(false,.unaligned)),
      (15,"::Packed",(false,.packed)),(18,"::Ordinary",(false,.ordinary))] {} [1,3,8,10,12,14]
+  -- The input's own alignment says nothing if only layout knows the SUBALIGN.
+  decisions "input alignment" fn_inputAlignment 1 (fun b => [(1,bit (b 0))]) (fun b => b 0)
+    [(2,"const 1",true),(3,"::subalign",false)] {} [1]
   let outputs := [(188,"::rtype",false),(191,"R_X86_64_RELATIVE64",true)]
   for isWide in [false,true] do
     rejectExchange fn_pie 187 "Wide" "Typed" [[isWide]] outputs

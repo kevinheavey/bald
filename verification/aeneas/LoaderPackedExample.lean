@@ -16,12 +16,21 @@ def words : Slice Std.U64 := slice [0x4000#u64,3#u64]
 
 /-- **The loader's reader gets both addresses back**, and the bytes around the table stay. -/
 theorem both : ∃ out', write_relr out layout dynamic (some words) = ok (.Ok (),out') ∧ (∀ j, j < 16 ∨ 40 ≤ j → out'.bytes.ptr.val[j]? = out.bytes.ptr.val[j]?) ∧
-    Relr.readIncremental (Relr.Elf.payload (bytes out'.bytes.ptr.val) (some ⟨0x210,16,24⟩)) = some [0x4000,0x4008] := by
+    Relr.readLoaded (Relr.Elf.payload (bytes out'.bytes.ptr.val) (some ⟨0x210,16,24⟩)) = some [0x4000,0x4008] := by
   have long : out.bytes.ptr.val.length = 160 := by rw [show out.bytes.ptr.val = List.replicate 160 0#u8 from Slice.from_val _ _]; rfl
   have are : words.val = [0x4000#u64,3#u64] := Slice.from_val _ _
   exact LoaderPackedRead.in_file (layout := layout) (dynamic := dynamic) (out := out) (table := relr) (ws := words) rfl rfl
     (by rw [show layout.outsecs.val = [relr] from Slice.from_val _ _]; rfl) (by decide) (by decide) (by rw [are]; decide) (by rw [long]; rfl) (by rw [long]; decide)
-    (xs := [0x4000,0x4008]) (by rw [are]; decide +kernel) (by decide) (by decide) 0x4008 (by decide) (by decide) nofun
+    (xs := [0x4000,0x4008]) (by rw [are]; decide +kernel) (by decide) (by decide) 0x4008 (by decide) (by decide)
+
+/-- **Without an address**, there is only padding, and the reader finds none. -/
+theorem padding : ∃ out', write_relr out layout dynamic (some (slice [])) = ok (.Ok (),out') ∧ (∀ j, j < 16 ∨ 40 ≤ j → out'.bytes.ptr.val[j]? = out.bytes.ptr.val[j]?) ∧
+    Relr.readLoaded (Relr.Elf.payload (bytes out'.bytes.ptr.val) (some ⟨0x210,16,24⟩)) = some [] := by
+  have long : out.bytes.ptr.val.length = 160 := by rw [show out.bytes.ptr.val = List.replicate 160 0#u8 from Slice.from_val _ _]; rfl
+  exact LoaderPackedRead.in_file (layout := layout) (dynamic := dynamic) (out := out) (table := relr) (ws := slice []) rfl rfl
+    (by rw [show layout.outsecs.val = [relr] from Slice.from_val _ _]; rfl) (by decide) (by decide) (by decide) (by rw [long]; rfl) (by rw [long]; decide)
+    (xs := []) (by rw [show (slice ([] : List Std.U64)).val = [] from Slice.from_val _ _]; rfl) .nil nofun 0 nofun (by decide)
 
 #print axioms both
+#print axioms padding
 end LoaderPackedExample
