@@ -77,7 +77,7 @@ def file : ObjectFile := {
 
 theorem well : file.WellFormed := by decide
 
-theorem means : held.Means file where
+theorem read_ : held.Means file where
   arch := rfl
   atoms := rfl
   count := rfl
@@ -106,6 +106,9 @@ theorem means : held.Means file where
     | 3 => cases hr; exact ⟨3,_,rfl,rfl,rfl⟩
     | _+4 => cases hr
   total := rfl
+
+/-- It has no unwind records, so the file of the link is the one that was read. -/
+theorem means : held.Reads file := ⟨file,read_,.refl _⟩
 
 theorem cut : CutFrom held allowed parts where
   arch := rfl
@@ -506,9 +509,9 @@ theorem named : ∃ j s, held.number 2 = some j ∧ MachoRelocReady.Named contex
 theorem whole : MachoRelocRuns.Run object string1 stringsRead ∧ MachoRelocRuns.Run object string2 stringsRead ∧ ∃ q, MachoRelocStrings.Holds object string2 12 q := by
   have cutting : MachoLink.Read.divide file 1 stringsRead #[] = .ok atoms[1]! := by with_unfolding_all rfl
   have run {q : Nat} {p : Sect} (at_ : object.sections.val[q]? = some p) (kind : p.flags.val % 256 = 2) (from_ : p.input_section.val = 1) : MachoRelocRuns.Run object p stringsRead :=
-    run_is cuts means well at_ kind (by rw [from_]; rfl) (by rw [from_]; exact cutting) fun c _ may => by
+    run_is cuts means well at_ kind (by rw [from_]; rfl) (by rw [from_]; exact cutting) (fun c _ may => by
       rw [from_] at may
-      exact .inr ⟨(atoms[1]!)[1]!,(show (atoms[1]!)[1]! ∈ atoms[1]! by simp [atoms]),may.2.symm⟩
+      exact .inr ⟨(atoms[1]!)[1]!,(show (atoms[1]!)[1]! ∈ atoms[1]! by simp [atoms]),may.2.symm⟩) (by decide)
   have second : object.sections.val[2]? = some string2 := by rw [sections_]; rfl
   exact ⟨run (q := 1) (by rw [sections_]; rfl) (by decide) rfl,run second (by decide) rfl,(holds_iff cuts means second rfl 12).mpr (by decide)⟩
 

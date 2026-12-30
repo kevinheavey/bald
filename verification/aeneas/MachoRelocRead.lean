@@ -1,5 +1,6 @@
 import MachoRelocServes
 import MachoLinkBaldPieces
+import MachoLinkGrown
 import MachoLinkStrong
 
 /-! What the relocation of fields takes for granted about an object, from what reading and cutting prove about it (`Held.Means` and `CutFrom`). -/
@@ -141,7 +142,7 @@ structure Cuts (x : Object) (h : Held) (parts : Parts) (allowed : Nat → Nat �
 variable {x : Object} {h : Held} {parts : Parts} {allowed : Nat → Nat → Prop} {file : ObjectFile}
 
 /-- A piece of Bald's and the section that it is from. -/
-theorem piece_is (cuts : Cuts x h parts allowed) (means : h.Means file) {q : Nat} {p : Sect} (at_ : x.sections.val[q]? = some p) :
+theorem piece_is (cuts : Cuts x h parts allowed) (means : h.Reads file) {q : Nat} {p : Sect} (at_ : x.sections.val[q]? = some p) :
     ∃ sc t ps a b, file.sections[p.input_section.val]? = some sc ∧ h.sections[p.input_section.val]? = some t ∧ parts.pieces[p.input_section.val]? = some ps ∧
       (a,b,q) ∈ ps ∧ sc.address = t.address ∧ sc.size = t.size ∧ sc.flags = t.flags ∧ p.flags.val = sc.flags ∧ p.addr.val = sc.address+a ∧ p.size.val = b-a ∧
         a ≤ b ∧ b ≤ sc.size := by
@@ -158,11 +159,11 @@ theorem piece_is (cuts : Cuts x h parts allowed) (means : h.Means file) {q : Nat
   cases held'
   obtain ⟨_,all,_⟩ := follow_in (from_.follow _ t ps ht hps).2
   obtain ⟨le,top⟩ := all a b q mem
-  exact ⟨sc,t,ps,a,b,hsc,ht,hps,mem,same.address,same.size,same.flags,by rw [← flags,piece.flags,same.flags],
-    by rw [← address,piece.address,same.address],by rw [← size,piece.size],le,by rw [same.size]; exact top⟩
+  exact ⟨sc,t,ps,a,b,hsc,ht,hps,mem,same.2.1,same.2.2.1,same.1,by rw [← flags,piece.flags,same.1],
+    by rw [← address,piece.address,same.2.1],by rw [← size,piece.size],le,by rw [same.2.2.1]; exact top⟩
 
 /-- **What Bald's row `i` says about symbol `j` of the Lean linker's file.** -/
-theorem symbol_read (cuts : Cuts x h parts allowed) (means : h.Means file) {i : Nat} {y : Entry} (at_ : x.symbols.val[i]? = some y) (plain : y.n_type.val &&& 0xe0 = 0) :
+theorem symbol_read (cuts : Cuts x h parts allowed) (means : h.Reads file) {i : Nat} {y : Entry} (at_ : x.symbols.val[i]? = some y) (plain : y.n_type.val &&& 0xe0 = 0) :
     ∃ j s, h.number i = some j ∧ file.symbols[j]? = some s ∧ (s.external = true ↔ shared y) ∧ s.value = y.n_value.val ∧ s.desc = y.n_desc.val ∧
       (match s.location with
         | .inside _ => type y = 7
@@ -175,7 +176,7 @@ theorem symbol_read (cuts : Cuts x h parts allowed) (means : h.Means file) {i : 
   obtain ⟨r,hr,same⟩ := cuts.reads.rows i y at_
   rw [from_.rows] at hr
   have stab : r.stab = false := by unfold Row.stab; rw [same.type,plain]; rfl
-  obtain ⟨j,s,number,sym,read⟩ := means.symbols i r hr stab
+  obtain ⟨j,s,number,sym,read⟩ := means.symbols hr stab
   obtain ⟨out,value,desc,location⟩ := symbol_is same read
   refine ⟨j,s,number,sym,out,value,desc,?_,fun k p home piece seven => ?_⟩
   · split at location <;> simp_all
@@ -209,14 +210,14 @@ theorem symbol_read (cuts : Cuts x h parts allowed) (means : h.Means file) {i : 
     | «alias» => rw [place] at location; omega
 
 /-- A symbol in a section has a piece. -/
-theorem home_is (cuts : Cuts x h parts allowed) (means : h.Means file) {i : Nat} {y : Entry} (at_ : x.symbols.val[i]? = some y) (plain : y.n_type.val &&& 0xe0 = 0)
+theorem home_is (cuts : Cuts x h parts allowed) (means : h.Reads file) {i : Nat} {y : Entry} (at_ : x.symbols.val[i]? = some y) (plain : y.n_type.val &&& 0xe0 = 0)
     (seven : type y = 7) : ∃ (k : bald_macho_ids.InputSectionId) (p : Sect), x.sym_sect.val[i]? = some k ∧ x.sections.val[k.val]? = some p := by
   have from_ := cuts.from_
   obtain ⟨r,hr,same⟩ := cuts.reads.rows i y at_
   rw [from_.rows] at hr
   have stab : r.stab = false := by unfold Row.stab; rw [same.type,plain]; rfl
   obtain ⟨kind,_⟩ := kind_is same
-  obtain ⟨j,s,number,sym,read⟩ := means.symbols i r hr stab
+  obtain ⟨j,s,number,sym,read⟩ := means.symbols hr stab
   obtain ⟨_,_,_,location⟩ := symbol_is same read
   have lt : i < parts.home.length := by rw [from_.home.1]; exact (List.getElem?_eq_some_iff.mp hr).1
   have home := List.getElem?_eq_getElem lt
@@ -279,7 +280,7 @@ theorem follow_order {size : Nat} : ∀ {ps : List Piece} {from_ : Nat}, MachoLi
     exact low more y mem
 
 /-- **Pieces come in the order of the file.** -/
-theorem order_is (cuts : Cuts x h parts allowed) (means : h.Means file) {q q' : Nat} {p p' : Sect} (lt : q < q') (at_ : x.sections.val[q]? = some p)
+theorem order_is (cuts : Cuts x h parts allowed) (means : h.Reads file) {q q' : Nat} {p p' : Sect} (lt : q < q') (at_ : x.sections.val[q]? = some p)
     (at' : x.sections.val[q']? = some p') :
     p.input_section.val < p'.input_section.val ∨ p.input_section = p'.input_section ∧ p.addr.val+p.size.val ≤ p'.addr.val := by
   have from_ := cuts.from_
@@ -313,7 +314,7 @@ theorem order_is (cuts : Cuts x h parts allowed) (means : h.Means file) {q q' : 
   · have := flat_before sorted after hps' hps mem' mem
     dsimp only at this; omega
 
-theorem sorted_is (cuts : Cuts x h parts allowed) (means : h.Means file) : MachoRelocStrings.Sorted x := by
+theorem sorted_is (cuts : Cuts x h parts allowed) (means : h.Reads file) : MachoRelocStrings.Sorted x := by
   refine List.pairwise_iff_getElem.mpr fun i j hi hj lt => ?_
   rcases order_is cuts means lt (List.getElem?_eq_getElem hi) (List.getElem?_eq_getElem hj) with h | ⟨one,two⟩
   · exact .inl h
@@ -361,10 +362,10 @@ theorem extract_get {d : ByteArray} {a b i : Nat} (le : b ≤ d.size) (lt : i < 
 
 open MachoLink.Read (divide) in
 /-- **A piece of strings has whole strings**, if Bald cuts only where the Lean linker does. -/
-theorem run_is (cuts : Cuts x h parts allowed) (means : h.Means file) (well : file.WellFormed) {q : Nat} {p : Sect} (at_ : x.sections.val[q]? = some p)
+theorem run_is (cuts : Cuts x h parts allowed) (means : h.Reads file) (well : file.WellFormed) {q : Nat} {p : Sect} (at_ : x.sections.val[q]? = some p)
     (kind : p.flags.val % 256 = 2) {sc : Section} {names : ObjectFile} {rows : Array Nat} {atoms : Array MachoLink.Atom} (sect : file.sections[p.input_section.val]? = some sc)
     (divided : divide names p.input_section.val sc rows = .ok atoms)
-    (may : ∀ c, c ≠ 0 → allowed p.input_section.val c → c = sc.size ∨ ∃ a ∈ atoms, a.start = c) : MachoRelocRuns.Run x p sc := by
+    (may : ∀ c, c ≠ 0 → allowed p.input_section.val c → c = sc.size ∨ ∃ a ∈ atoms, a.start = c) (plain : MachoLink.Read.isFrames sc = false) : MachoRelocRuns.Run x p sc := by
   have from_ := cuts.from_
   obtain ⟨sc1,t,ps,a,b,hsc,ht,hps,mem,address,size,flags,pf,pa,pz,ab,bz⟩ := piece_is cuts means at_
   rw [sect] at hsc; cases hsc
@@ -389,7 +390,7 @@ theorem run_is (cuts : Cuts x h parts allowed) (means : h.Means file) (well : fi
   have whole : sc.data.size = sc.size := by
     have := (well.sections sc (Array.mem_of_getElem? sect)).2.1
     simpa [filled] using this
-  have same := means.sections _ t sc ht sect
+  have same := (means.sections _ t sc ht sect).2.2.2 plain
   have data : sc.data = t.data := same.data fun ⟨_,no⟩ => by simp [strings] at no
   constructor
   · exact strings
@@ -450,7 +451,7 @@ theorem piece_of (cuts : Cuts x h parts allowed) {k a b n : Nat} {ps : List Piec
   exact ⟨_,at_,(piece_once once hps1 hps mem1 mem).1⟩
 
 /-- **A piece has each place of the section**, and no piece has others. -/
-theorem holds_iff (cuts : Cuts x h parts allowed) (means : h.Means file) {q : Nat} {p : Sect} (at_ : x.sections.val[q]? = some p) {sc : Section}
+theorem holds_iff (cuts : Cuts x h parts allowed) (means : h.Reads file) {q : Nat} {p : Sect} (at_ : x.sections.val[q]? = some p) {sc : Section}
     (sect : file.sections[p.input_section.val]? = some sc) (t : Nat) :
     (∃ n, MachoRelocStrings.Holds x p t n) ↔ sc.address ≤ t ∧ t ≤ sc.address+sc.size := by
   have from_ := cuts.from_
@@ -499,7 +500,7 @@ structure Atoms (allowed : Nat → Nat → Prop) (k : Nat) (sc : Section) (atoms
   may : ∀ c, c ≠ 0 → allowed k c → c = sc.size ∨ ∃ a ∈ atoms, a.start = c
 
 /-- **An atom is in the piece that has one of its places.** -/
-theorem atom_in (cuts : Cuts x h parts allowed) (means : h.Means file) {q t i : Nat} {p : Sect} (at_ : x.sections.val[q]? = some p) (some_ : 0 < p.size.val)
+theorem atom_in (cuts : Cuts x h parts allowed) (means : h.Reads file) {q t i : Nat} {p : Sect} (at_ : x.sections.val[q]? = some p) (some_ : 0 < p.size.val)
     {sc : Section} {atoms : Array MachoLink.Atom} (sect : file.sections[p.input_section.val]? = some sc) (cut : Atoms allowed p.input_section.val sc atoms)
     (holds : MachoRelocStrings.Holds x p t q) {y : MachoLink.Atom} (found : MachoLink.Read.atomAt atoms (t-sc.address) = some i) (hy : atoms[i]? = some y) :
     p.addr.val ≤ sc.address+y.start ∧ sc.address+y.start < p.addr.val+p.size.val := by
@@ -561,7 +562,7 @@ def Parted (C : RelocContext) (w : MachoRelocWorld.World) (o : bald_macho_ids.Ob
 
 open MachoLink.Read (atomAt) in
 /-- **The claim's image has each place where Bald's piece took it.** -/
-theorem spots_is {C : RelocContext} {w : MachoRelocWorld.World} {o : bald_macho_ids.ObjectId} {f : Nat} (cuts : Cuts x h parts allowed) (means : h.Means file)
+theorem spots_is {C : RelocContext} {w : MachoRelocWorld.World} {o : bald_macho_ids.ObjectId} {f : Nat} (cuts : Cuts x h parts allowed) (means : h.Reads file)
     (selected : w.sel.object f = some o.val) (fits : w.given.Fits w.sel w.l w.im) (parted : Parted C w o x)
     /- How the claim numbers the atoms of a section, and that no atom crosses a cut of Bald's. -/
     (numbered : ∀ (q : Nat) (p : Sect), x.sections.val[q]? = some p → 0 < p.size.val → ∃ sc atoms first, file.sections[p.input_section.val]? = some sc ∧
@@ -597,7 +598,7 @@ theorem spots_is {C : RelocContext} {w : MachoRelocWorld.World} {o : bald_macho_
     omega
 
 /-- **How the reader leaves an object**, as the search for strings asks. -/
-theorem cut_is (cuts : Cuts x h parts allowed) (means : h.Means file) (many : x.sections.val.length ≤ U32.max) (small : ∀ s ∈ x.sections.val, s.size.val < 2^62) :
+theorem cut_is (cuts : Cuts x h parts allowed) (means : h.Reads file) (many : x.sections.val.length ≤ U32.max) (small : ∀ s ∈ x.sections.val, s.size.val < 2^62) :
     MachoRelocApart.Cut x where
   sorted := sorted_is cuts means
   many := many
@@ -632,7 +633,7 @@ structure Owes (C : RelocContext) (w : World) (f : Nat) (x : Object) (i : Nat) (
 
 /-- **Each row that a relocation names stands for a symbol of the claim's file.** -/
 theorem named_read {C : RelocContext} {w : World} {o : bald_macho_ids.ObjectId} {f : Nat} {i : Std.U32} {y : Entry} {id : bald_macho_names.NameId}
-    (cuts : Cuts x h parts allowed) (means : h.Means file) (chosen : w.l.Chosen) (object : C.objects.val[o.val]? = some x) (selected : w.sel.object f = some o.val) (held : w.l.files[f]? = some file)
+    (cuts : Cuts x h parts allowed) (means : h.Reads file) (chosen : w.l.Chosen) (object : C.objects.val[o.val]? = some x) (selected : w.sel.object f = some o.val) (held : w.l.files[f]? = some file)
     (at_ : x.symbols.val[i.val]? = some y) (plain : y.n_type.val &&& 0xe0 = 0) (called : bald_macho_names.ObjectNames.get C.object_names ⟨o,i⟩ = ok id)
     (owes : ∀ j s, h.number i.val = some j → file.symbols[j]? = some s → Owes C w f x i.val y id s) :
     ∃ j s, h.number i.val = some j ∧ MachoRelocReady.Named C w o f x i j y id file s := by

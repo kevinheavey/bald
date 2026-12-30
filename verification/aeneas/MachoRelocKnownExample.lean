@@ -459,7 +459,7 @@ theorem shown : MachoRelocPlaced.Shown context world 0#u32 0 object := by
 theorem strings : MachoRelocRuns.Strings context world 0#u32 0 object := by
   have cut_ : MachoRelocRead.Atoms allowed 1 file.sections[1]! atoms[1]! := ⟨MachoLink.Read.divide_tiles divided.2.1,by simp [atoms,atom],
     fun c _ may => .inr ⟨(atoms[1]!)[1]!,(show (atoms[1]!)[1]! ∈ atoms[1]! by simp [atoms]),may.2.symm⟩⟩
-  refine MachoRelocPlaced.strings_is cuts means well rfl (by rw [sections_]; decide) (by rw [sections_]; simp; scalar_tac) spots shown fun q p at_ kind => ?_
+  refine MachoRelocPlaced.strings_is cuts means well rfl (by simp [file]; with_unfolding_all decide) (by rw [sections_]; decide) (by rw [sections_]; simp; scalar_tac) spots shown fun q p at_ kind => ?_
   rcases which at_ kind with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩
   · exact ⟨by decide,_,_,_,rfl,numbers1,cut_⟩
   · exact ⟨by decide,_,_,_,rfl,numbers1,cut_⟩

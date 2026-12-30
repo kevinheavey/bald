@@ -24,7 +24,7 @@ theorem plain_iff (y : Entry) : y.n_type.val &&& 0xe0 = 0 ↔ y.n_type.val < 32 
   exact all y.n_type.bv
 
 /-- **Atoms start at the same places** inside a section. -/
-theorem starts_iff (cuts : Cuts x h parts allowed) (means : h.Means file) (well : file.WellFormed) (apart : Apart file) {k : Nat} {sc : Section} (sect : file.sections[k]? = some sc) {z : Nat}
+theorem starts_iff (cuts : Cuts x h parts allowed) (means : h.Reads file) (well : file.WellFormed) (apart : Apart file) {k : Nat} {sc : Section} (sect : file.sections[k]? = some sc) {z : Nat}
     (low : sc.address < z) (high : z < sc.address+sc.size) : (∃ y ∈ x.symbols.val, Starts y ∧ y.n_value.val = z) ↔
       ∃ (i : Nat) (m : Symbol), file.symbols[i]? = some m ∧ m.location = .inside k ∧ MachoLink.Read.Symbol.divides m = true ∧ m.value = z := by
   have bit (d : Std.U16) : (d.val &&& 0x200 == 0) = true ↔ d.val/2^9 % 2 = 0 := by
@@ -51,7 +51,7 @@ theorem starts_iff (cuts : Cuts x h parts allowed) (means : h.Means file) (well 
     | common => rw [place] at location; omega
     | «alias» => rw [place] at location; omega
   · rintro ⟨i,m,sym,inside,divides,value⟩
-    obtain ⟨n,number⟩ := (means.numbered i).mp (Array.getElem?_eq_some_iff.mp sym).1
+    obtain ⟨n,number⟩ := means.dividing sym divides
     have number' : (MachoLink.Read.numbering h.rows 0)[n]? = some (some i) := by
       unfold Held.number at number
       cases e : (MachoLink.Read.numbering h.rows 0)[n]? with
@@ -83,7 +83,7 @@ def Less (x : Object) (h : Held) (one : Info) : Option MachoLink.Target → Prop
   | _ => ¬external one
 
 /-- **What a difference assumes about its section.** Left are where the field is, how the claim divides the section, and that Bald cuts it only at symbols. -/
-theorem source_is (cuts : Cuts x h parts allowed) (means : h.Means file) (well : file.WellFormed) (apart : Apart file) {n : Nat} {source : Sect} {one : Info}
+theorem source_is (cuts : Cuts x h parts allowed) (means : h.Reads file) (well : file.WellFormed) (apart : Apart file) {n : Nat} {source : Sect} {one : Info}
     {p : MachoLink.Piece} {q : Fixup} {sc : Section} (at_ : x.sections.val[n]? = some source) (section_ : p.section_ = source.input_section.val)
     (sect : file.sections[source.input_section.val]? = some sc)
     (divided : ∃ (rows : _root_.Array Nat) (atoms : _root_.Array Atom) (n : Nat) (a : Atom), divide file p.section_ sc rows = .ok atoms ∧ atoms[n]? = some a ∧
