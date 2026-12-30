@@ -5,6 +5,10 @@ open Aeneas Aeneas.Std Result
 open bald_macho_tbd_lines
 namespace TbdCases
 
+/-- All versions are 1.0. -/
+instance : Foreign Unit where
+  function0 _ := ok (.Ok 65536#u32)
+
 /-- Every name is wanted. -/
 def all : Keep Unit := { keep := fun _ _ => ok true, runtime := fun _ => ok true }
 

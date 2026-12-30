@@ -884,12 +884,13 @@ MachoDylibRead = ["read_dylib_ok"]
 
 [macho-tbd-lines]
 roots = ["crate::read"]
-include = ["bald_macho_tbd_syntax::schema::known", "bald_macho_tbd_syntax::schema::symbol", "bald_macho_tbd_syntax::schema::Section", "bald_macho_tbd_syntax::schema::_::of", "bald_macho_tbd_syntax::schema::SymbolKey", "bald_args_macho_numbers::_"]
+include = ["bald_macho_tbd_syntax::schema::known", "bald_macho_tbd_syntax::schema::symbol", "bald_macho_tbd_syntax::schema::Section", "bald_macho_tbd_syntax::schema::_::of", "bald_macho_tbd_syntax::schema::SymbolKey"]
+opaque = ["bald_args_macho_numbers::parse_deployment_version"]
+functions = ["bald_args_macho_numbers.parse_deployment_version"]
 cases = "TbdCases"
 
 [macho-tbd-lines.models]
 "anyhow.Error" = "Unit"
-"bald_error.implementation.message" = "fun _ => ok ()"
 "alloc.string.String.new" = "ok \"\""
 "core.num.U8.is_ascii_lowercase" = "fun b => ok (97 ≤ b.val && b.val ≤ 122)"
 "core.ops.range.RangeUsize.Insts.CoreSliceIndexSliceIndexStrStr.index" = "fun r s => if h : r.start.val ≤ r.«end».val ∧ Str.boundary s r.start.val ∧ Str.boundary s r.«end».val then ok (Slice.from (((Slice.val s).drop r.start.val).take (r.«end».val-r.start.val)) (by rw [List.length_take,List.length_drop]; have := Slice.length_ineq s; omega)) else fail .panic"

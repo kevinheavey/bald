@@ -31,6 +31,11 @@ structure Before where
 def Found (want : targets.Want) (implicit : Bool) (m : targets.Match) (ws : List String) : Prop :=
   m.any = !ws.isEmpty ∧ m.cpu = ws.any (hasCpu (S want.cpu)) ∧ m.exact = ws.any (isExact (S want.cpu) (S want.platform) implicit)
 
+/-- A version, which is 1.0 unless the text has one. -/
+def Version (v : Std.U32) : Option String → Prop
+  | none => v.val = 0x10000
+  | some w => ∀ n, MachoLink.Read.readVersion w = .ok n → v.val = n
+
 /-- Bald's record of a document, and what the model has. -/
 structure Stands (want : targets.Want) (b : Before) (d : Document) (stub : Stub) (s : Stub.State) : Prop where
   version : d.version.val = s.version
@@ -42,8 +47,8 @@ structure Stands (want : targets.Want) (b : Before) (d : Document) (stub : Stub)
     | _, _ => False
   platform : d.platform = s.platform.all (isPlatform (S want.cpu) (S want.platform) s.implicit)
   named : d.named = s.name.isSome ∧ ∀ w, s.name = some w → CoreLink.named d.library.install_name = w
-  current : d.library.current_version.val = s.current
-  compatibility : d.library.compatibility_version.val = s.compatibility
+  current : Version d.library.current_version s.current
+  compatibility : Version d.library.compatibility_version s.compatibility
   exports : names_ stub.lists.exports = b.exports ++ s.exports
   weak : names_ stub.lists.weak_exports = b.weak ++ s.weak
   threads : names_ stub.lists.thread_local_exports = b.threads ++ s.threads

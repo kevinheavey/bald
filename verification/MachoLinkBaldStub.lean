@@ -85,8 +85,9 @@ structure State where
   targets : Option (List String) := none
   platform : Option String := none
   name : Option String := none
-  current : Nat := 0x10000
-  compatibility : Nat := 0x10000
+  /-- Versions as the text writes them. -/
+  current : Option String := none
+  compatibility : Option String := none
   umbrella : Option String := none
   exports : List String := []
   weak : List String := []
@@ -139,8 +140,8 @@ def State.row (s : State) (k : String) (v : Node) : Option State :=
       if k = "tbd-version" then if w = "4" then some s else none
       else if k = "platform" then if s.fixed then none else some { s with platform := some w }
       else if k = "install-name" then if s.fixed || s.name.isSome then none else some { s with name := some w }
-      else if k = "current-version" then (readVersion w).toOption.map fun n => { s with current := n }
-      else if k = "compatibility-version" then (readVersion w).toOption.map fun n => { s with compatibility := n }
+      else if k = "current-version" then some { s with current := some w }
+      else if k = "compatibility-version" then some { s with compatibility := some w }
       else if k = "parent-umbrella" then some (if s.root then { s with umbrella := some w } else s)
       else none
     | _ => none
