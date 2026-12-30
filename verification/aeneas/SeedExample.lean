@@ -27,6 +27,7 @@ def mem (n : Std.U32) (h : n.val ≠ 0 := by decide) : MemberIndex := ⟨⟨n, b
   | exact fun (c : bald_resolve_extract_chosen.Chosen (σ := Unit)) (_ : Std.Usize) => ok c
   | exact fun {_} _ (c : bald_resolve_extract_chosen.Chosen (σ := Unit)) _ _ _ => ok c
   | exact fun (_ : bald_resolve_lazy_table.EntryRef) (_ : bald_resolve_lazy_table.LazyTable) => ok (.None,mem 3#u32,some (mem 3#u32))
+  | exact fun (_ : bald_resolve_lazy_table.EntryRef) (_ : bald_resolve_lazy_table.LazyTable) => (ok ⟨(0#u8,id),mem 3#u32⟩ : Result bald_resolve_lazy_table.LazyMatch)
   | exact fun (i : Std.Usize) => (ok (UScalar.cast .U32 i : Std.U32) : Result bald_input_types.FileId)
   | exact fun x => ok x
   | (intros; first | exact ok none | exact ok () | exact ok (.Ok ()) | exact ok false | exact ok 0#usize | exact fail .undef)
@@ -39,10 +40,12 @@ def object_ : bald_input_types.ObjectFile (σ := Unit) := by
   case «name» => exact toStr ""
   case comdat_offsets => exact Array.repeat _ 0#u32
   all_goals first | exact () | exact none | exact false | exact list [] | exact 0#u16 | exact 0#u32 | exact 0#u64 | exact 0#usize
+/-- An object that needs `a` and defines it too. -/
+def both : bald_input_types.ObjectFile (σ := Unit) := {object_ with symbols := list [⟨0#u32,0#u8,0#u8,0#u16,0#u64,0#u64⟩,asks,{asks with st_shndx := 1#u16}]}
 abbrev LazyTable := bald_resolve_lazy_table.LazyTable
 def pair : bald_resolve_lazy_buffers.StatePair := ⟨(0#u8,id),(0#u8,id)⟩
 def order : bald_resolve_extract_pipeline.bald_resolve_scan_order.ScanOrder :=
-  ⟨vec [4#u32, 4#u32, 4#u32], none, vec [], vec [0#u32, 1#u32, 1#u32], false, false, false, false⟩
+  ⟨vec [4#u32, 4#u32, 4#u32, 4#u32, 4#u32, 4#u32], none, vec [], vec [0#u32, 1#u32, 1#u32, 3#u32, 4#u32, 5#u32], false, false, false, false⟩
 /-- The number of the name in the table. -/
 def first_ : bald_resolve_lazy_table.EntryRef := ⟨⟨⟨4#usize,by scalar_tac⟩⟩,()⟩
 /-- The archives define the name in input 2. -/
@@ -62,26 +65,26 @@ def table : LazyTable where
 theorem may_ : table.may_contain 0#u64 = ok true := by
   unfold bald_resolve_lazy_table.LazyTable.may_contain
   exact (Straight.pass TableLookup.first_slot _).trans ((Straight.pass (x := 1#u64) rfl _).trans ((Straight.pass (x := 1#u64) rfl _).trans rfl))
-run_def metas : bald_input_types.ObjectFile.gsym_meta_all object_
+run_def metas : bald_input_types.ObjectFile.gsym_meta_all both
 run_def seed0 : (bald_resolve_extract_seed_inputs.FileSeed.Insts.CoreDefaultDefault.default)
 def names : core.ops.function.Fn Unit Text (Option Text) := ⟨⟨⟨fun _ _ => ok none⟩, fun f _ => ok (none, f)⟩, fun _ _ => ok none⟩
 theorem key_ : first_.ordinal.key = ok 1#usize := by
   obtain ⟨k,run,is⟩ := ProviderPick.key_exact first_
   exact run.trans (congrArg ok (UScalar.eq_of_val_eq is))
-run_def seed1 : (bald_resolve_extract_seed_inputs.scan_symbols (σ := Unit) false () 0#usize object_ table ⟨0#usize,1#usize⟩ seed0) using may_, key_
-theorem collected : bald_resolve_extract_seed_inputs.collect_object_seed (σ := Unit) false names .alone () 0#usize object_ table () false seed0 = ok seed1 := by
+run_def seed1 : (bald_resolve_extract_seed_inputs.scan_symbols (σ := Unit) false () 5#usize both table ⟨0#usize,2#usize⟩ seed0) using may_, key_
+theorem collected : bald_resolve_extract_seed_inputs.collect_object_seed (σ := Unit) false names .alone () 5#usize both table () false seed0 = ok seed1 := by
   obtain ⟨n,size,much⟩ := SeedCollect.chunk_exact
   unfold bald_resolve_extract_seed_inputs.collect_object_seed
   refine (Straight.pass (x := 1#usize) rfl _).trans ?_
   refine (Straight.pass rfl _).trans ?_
-  refine (Straight.pass (x := 1#usize) (by first | (obtain ⟨z,run,is⟩ := Straight.result (Std.Usize.sub_spec (x := 2#usize) (y := 1#usize) (by decide)); exact run.trans (congrArg ok (UScalar.eq_of_val_eq (by have := is.1; simp at this ⊢; omega)))) | exact congrArg ok (Evaluate.sub_ object_.symbols.len 1#usize 2 1 1 rfl rfl rfl (by rcases System.Platform.numBits_eq with h | h <;> (show 1 < 2^System.Platform.numBits; rw [h]; decide)))) _).trans ?_
+  refine (Straight.pass (x := 2#usize) (by first | (obtain ⟨z,run,is⟩ := Straight.result (Std.Usize.sub_spec (x := 3#usize) (y := 1#usize) (by decide)); exact run.trans (congrArg ok (UScalar.eq_of_val_eq (by have := is.1; simp at this ⊢; omega)))) | exact congrArg ok (Evaluate.sub_ both.symbols.len 1#usize 3 1 2 rfl rfl rfl (by rcases System.Platform.numBits_eq with h | h <;> (show 2 < 2^System.Platform.numBits; rw [h]; decide)))) _).trans ?_
   refine (Straight.pass size _).trans ?_
-  refine (ite_eq_left (by change (1 : Nat) ≤ n.val; omega)).trans ?_
+  refine (ite_eq_left (by change (2 : Nat) ≤ n.val; omega)).trans ?_
   exact seed1_run
-run_def hashed : bald_input_types.ObjectFile.sym_name_hashed2_at object_ () 1#usize
-theorem known : SeedRows.Object_ (σ := Unit) () object_ where
-  plain := by simp [object_,list,asks]
-  room := by change 2 + 2^15 ≤ _; scalar_tac
+run_def hashed : bald_input_types.ObjectFile.sym_name_hashed2_at both () 1#usize
+theorem known : SeedRows.Object_ (σ := Unit) () both where
+  plain := by simp [both,list,asks]
+  room := by change 3 + 2^15 ≤ _; scalar_tac
   hashed metadata run fg first := by
     obtain rfl : metas = metadata := by simpa using metas_run.symm.trans run
     intro i j m at_ is s here
@@ -91,11 +94,12 @@ theorem known : SeedRows.Object_ (σ := Unit) () object_ where
       obtain rfl : j = 1#usize := UScalar.eq_of_val_eq (by rw [is,h,first]; rfl)
       exact ⟨_,_,hashed_run⟩
     | n+1 => rw [h] at at_; cases at_
-/-- **The reference is in the queue**, and it is all that the symbols add. It leads to input 2. -/
-theorem queued : ∃ qss, seed1.queue.val = qss.flatten ∧ List.Forall₂ (SeedRows.Global table () object_ 0#usize 1) [0] qss ∧
-    seed1.queue.val.map (fun q => q.fallback.inner.val.val) = [3] := by
-  obtain ⟨_,qss,all,each⟩ := SeedCollect.seeds_exact known collected
-  exact ⟨qss,all,each,by decide⟩
+/-- **The reference is in the queue**, and leads to input 2. **The definition is noted**, because the object is input 5, behind the archive. -/
+theorem queued : ∃ qss, seed1.queue.val = (SeedRows.Added.all qss).queue ∧ seed1.shadows.val = (SeedRows.Added.all qss).names ∧
+    List.Forall₂ (SeedRows.Global table () both 5#usize 1) [0,1] qss ∧ seed1.queue.val.map (fun q => q.fallback.inner.val.val) = [3] ∧ seed1.shadows.val = [first_] := by
+  obtain ⟨es,qss,gets,plain,each⟩ := SeedCollect.seeds_exact known collected
+  obtain rfl := plain rfl
+  exact ⟨qss,gets.queue,gets.names,each,by decide,rfl⟩
 
 /-! The events of the named files: the object, and a member of an archive behind it. -/
 open LinkResolve (Object Place)
