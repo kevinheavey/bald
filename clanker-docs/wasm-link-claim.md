@@ -523,8 +523,8 @@ of them can come from the proof of one function of Bald:
 
 | In `Given` | Where it comes from |
 | --- | --- |
-| `items`: two globals, tables or tags never have one number | `numbered_ok`, and `Placed.distinct` for tables. Left: a loader's globals that the module defines itself |
-| `slots`: nor do two functions have one table entry | `slots_ok`, as functions have different numbers. Left: that no function is in the table's list twice |
+| `items`: two globals, tables or tags never have one number | `numbered_ok`, and `Placed.distinct` for tables, as each item is in its list once (see `kept`) |
+| `slots`: nor do two functions have one table entry | `slots_ok` and `add_ok`: an entry goes by the function's number, and no two numbers have one. [WasmLinkSlots](../verification/WasmLinkSlots.lean) concludes this (`Entered.apart`), if functions have different numbers. It also gives stream 135 the entry that a field holds (`Records.Reads.entry`), for functions that no loader replaces |
 | `placing`, `above`, `flag`, `data`: segments are in order, each at its address | `segments_ok`. Left: `flag`, and that the table of addresses is the one that `Assigned` reads |
 | `string`: a string is in its segment, or in the pool of that | `pools_ok` and `address_ok` |
 | `segment`: sizes and alignments are those of the file | The reader. Bald merges only strings without an alignment (`Object::mergeable`) |
