@@ -25,6 +25,7 @@ pub enum Var<'tcx> {
     Text(String),
     Closure(Clo<'tcx>),
     Pipe(Pipe<'tcx>),
+    Lazy(crate::lazy::Lazy<'tcx>),
 }
 
 #[derive(Clone)]
@@ -342,6 +343,7 @@ fn written<'tcx>(
     let mut own = cx.body(body, false)?;
     crate::gaps::given_back(&mut own);
     cx.part_params(&mut own, span)?;
+    cx.read_lent(&mut own);
     cx.count_turns(&mut own);
     lines.extend(own);
     let parts = cx.holders.iter().any(|h| h.ends_with("rs.Part.none()"));
@@ -1413,7 +1415,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let place = self.mut_place(init)?;
             return self.bind(pat, &place, self.et(init));
         }
-        if self.bind_perhaps(pat, init)? {
+        if self.bind_perhaps(pat, init)? || self.bind_lazy(pat, init, pat.span)? || self.bind_rows(pat, init)? {
             return Ok(());
         }
         if self.bind_choice(pat, init)? || self.bind_lent_tuple(pat, init)? || self.bind_pointer(pat, init)? {
@@ -2861,6 +2863,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         match self.vars.get(&id) {
             Some(Var::Text(text)) => Ok(text.clone()),
             Some(Var::Closure(_)) => no(span, "a closure as a value"),
+            Some(Var::Lazy(_)) => no(span, "a `LazyCell` as a value"),
             Some(Var::Pipe(pipe)) => {
                 let pipe = pipe.clone();
                 self.gather_chunks(pipe, span)
@@ -3002,7 +3005,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let container = self.et(args[0]).peel_refs();
                 let index = self.et(args[1]);
                 let sequence = matches!(container.kind(), ty::Slice(_) | ty::Array(..) | ty::Str)
-                    || ["Vec", "String"].iter().any(|n| self.tr.adt_is(container, n));
+                    || ["Vec", "String"].iter().any(|n| self.tr.adt_is(container, n))
+                    || self.tr.named(container) == Some(crate::paths::Named::BStr);
                 if !sequence {
                     return Ok(None);
                 }
@@ -3741,6 +3745,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
     }
 
+    /// Blood takes the result of some functions for a view of the text they get, if that is a view.
+    pub fn no_view(&self, s: String) -> String {
+        let viewed = self.is_view(&s) || self.is_view(&format!("{s}: str")) || self.items.contains(&s);
+        if viewed { format!("{s}.to_owned()") } else { s }
+    }
+
     pub fn copy_of(&self, text: &str) -> String {
         format!("{}.{}()", atom(text), if self.views.contains(text) { "to_owned" } else { "clone" })
     }
@@ -3958,7 +3968,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             {
                 let text = text.clone();
                 self.vars.insert(var.0, Var::Text(text));
-            } else {
+            } else if !self.pass_rows(pat, arg, &thir) {
                 self.bind_expr(pat, arg)?;
             }
             vars = outer;

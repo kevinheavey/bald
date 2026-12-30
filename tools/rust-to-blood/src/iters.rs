@@ -76,6 +76,8 @@ pub enum Src<'tcx> {
     },
     Calls {
         step: Clo<'tcx>,
+        /// The iterator, for a `next` that is written out.
+        given: Vec<(String, Ty<'tcx>)>,
     },
     Chain(Box<Pipe<'tcx>>, Box<Pipe<'tcx>>),
     Zip(Box<Pipe<'tcx>>, Box<Pipe<'tcx>>),
@@ -441,6 +443,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
                 Ok(with(Src::Maybe { value }, item))
             }
+            "std::result::Result" if !t.is_ref() => {
+                let value = self.val(e)?;
+                Ok(with(Src::Maybe { value: format!("std.Result.ok({value})") }, args.type_at(0)))
+            }
             "std::collections::VecDeque" if t.is_ref() && !is_mut(t) => {
                 let place = self.place(e)?;
                 Ok(slice(
@@ -518,6 +524,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let shown = self.tr.ty(of, span)?;
             self.temp("iter", &shown, &value)
         };
+        if self.tr.moves_lent(def) && !self.tr.recurs(def) {
+            let given = vec![(place, sig.inputs()[0])];
+            let src = Src::Calls { step: Clo::Item { def, args }, given };
+            return Ok(Pipe { src, stages: Vec::new(), item, from: item, live: true });
+        }
         let next = self.tr.lone_instance(def, args, span)?;
         self.calls.insert(next.clone());
         Ok(Pipe {
@@ -773,7 +784,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             "iter::from_fn" => {
                 let step = self.closure_of(args[0])?;
-                with(Src::Calls { step })
+                with(Src::Calls { step, given: Vec::new() })
             }
             "iter::zip" => self.zip(args[0], args[1], item)?,
             "Iterator::rev" => {
@@ -1281,9 +1292,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let hint = if i + 1 == count { hint } else { "x" };
             match stage {
                 Stage::Map(clo, to) => {
-                    let text = self.apply(clo, vec![(item, t)], span)?;
+                    let text = self.apply(clo, vec![(item.clone(), t)], span)?;
+                    let whole = text == item && self.is_path(&text) && self.tr.adt_is(t.peel_refs(), "String");
                     t = *to;
-                    item = self.hold(&text, t, hint, span)?;
+                    item = if whole && t.is_ref() && t.peel_refs().is_str() {
+                        // It is the text itself, of which a list can keep only a view.
+                        self.temp("text", "view str", &text)
+                    } else {
+                        self.hold(&text, t, hint, span)?
+                    };
                 }
                 Stage::Array(n, to) => {
                     let piece = self.hold(&item, t, "piece", span)?;
@@ -1554,8 +1571,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.push(format!("{state} = {next}"));
                 Ok(name)
             }
-            Src::Calls { step } if !from_back => {
-                let text = self.apply(step, Vec::new(), span)?;
+            Src::Calls { step, given } if !from_back => {
+                let text = self.apply(step, given.clone(), span)?;
                 if let Some(next) =
                     text.strip_prefix("move ").filter(|n| crate::exprs::is_name(n) && self.tr.holds_view(t))
                 {
@@ -1629,15 +1646,17 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     fn live_item(&mut self, pipe: &Pipe<'tcx>, done: Target, span: Span) -> R<String> {
         if pipe.stages.iter().all(|s| {
-            matches!(
-                s,
-                Stage::Map(..)
-                    | Stage::Array(..)
-                    | Stage::Enumerate(..)
-                    | Stage::Cloned
-                    | Stage::Lent
-                    | Stage::Inspect(_)
-            )
+            // No Blood value holds a `&mut`.
+            matches!(s, Stage::Scan(.., to) if is_mut(*to))
+                || matches!(
+                    s,
+                    Stage::Map(..)
+                        | Stage::Array(..)
+                        | Stage::Enumerate(..)
+                        | Stage::Cloned
+                        | Stage::Lent
+                        | Stage::Inspect(_)
+                )
         }) {
             let item = self.step(pipe, done, false, span)?;
             let t = self.source_item(pipe);
@@ -2022,6 +2041,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     pub fn item_pipe(&mut self, text: String, t: Ty<'tcx>, span: Span) -> R<Pipe<'tcx>> {
         let tcx = self.tr.tcx;
         let of = t.peel_refs();
+        if !t.is_ref() && self.tr.stored_iterator(t) {
+            let shown = self.tr.ty(t, span)?;
+            let place = self.temp("iter", &shown, &text);
+            let item = self.item_of(t);
+            let src = Src::Local { call: format!("rs.IntoIter.next(mut {place})") };
+            return Ok(Pipe { src, stages: Vec::new(), item, from: item, live: false });
+        }
         let item = match of.kind() {
             ty::Array(item, _) | ty::Slice(item) => *item,
             ty::Adt(_, args) if ["Vec", "Option", "Result"].iter().any(|n| self.tr.adt_is(of, n)) => args.type_at(0),
@@ -2074,6 +2100,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let pat = &subpatterns[0].pattern;
         let scopes = self.scopes_of(whole);
         let pipe = self.into_pipe_any(args[0])?;
+        let pipe = self.marked(pipe, some.body, span)?;
         let item = pipe.item;
         let hint = name_of(pat);
         let vars = self.vars.clone();
@@ -2363,6 +2390,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     }
                     Ok(())
                 })?;
+                if method == "find" {
+                    self.keep_found_text(&found);
+                }
                 if copy { found } else { format!("move {found}") }
             }
             "max" | "min" | "max_by_key" | "min_by_key" | "max_by" | "min_by" => {
@@ -2688,8 +2718,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             // An item of a loop is only lent, and a variable is not.
             let shown = self.tr.ty(item, span)?;
             self.temp("part", &shown, x)
-        } else if item.is_ref() && item.peel_refs().is_str() && (is_literal(x) || x.contains('.') && self.is_path(x)) {
-            // A literal is text of its own, not a view, and so can a field be.
+        } else if item.is_ref()
+            && item.peel_refs().is_str()
+            && (is_literal(x) || x.contains('.') && self.is_path(x) || self.items.contains(x))
+        {
+            // A literal is text of its own, not a view, and so can a field or an item of a loop be.
             self.temp("part", "view str", x)
         } else {
             self.passed(x, item)

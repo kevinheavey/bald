@@ -32,7 +32,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         let (key, value) = (kinds.type_at(0), kinds.type_at(1));
         let tree = self.tr.is_tree(of);
         // A key that is equal but not the same would take the place of the old one.
-        if !self.tr.exact(key)
+        if !(if tree { self.tr.exact(key) } else { self.tr.alike(key) })
             || tree && (self.tr.refers(key) || self.tr.refers(value))
             || [key, value].iter().any(|t| self.tr.dropped(*t) != Dropped::Never)
         {

@@ -6,7 +6,7 @@
 use crate::exprs::{Clo, Cx, braces};
 use crate::iters::{Pipe, Src, Stage};
 use crate::tr::{FnOut, R, no, unsuffixed};
-use rustc_middle::thir::{ExprId, ExprKind};
+use rustc_middle::thir::{ExprId, ExprKind, Thir};
 use rustc_middle::ty::consts::ConstExt;
 use rustc_middle::ty::{self, Ty};
 use rustc_span::Span;
@@ -33,7 +33,8 @@ impl<'tcx> Cx<'_, 'tcx> {
         let ty::Adt(_, kinds) = map.kind() else { return Ok(None) };
         let (key, value) = (kinds.type_at(0), kinds.type_at(1));
         let tree = self.tr.is_tree(map);
-        let in_place = !tree && !self.tr.refers(key);
+        let lent_key = self.tr.refers(key);
+        let in_place = !tree && !lent_key && !self.holds_entered(value);
         let owner = if tree { "std.BTreeMap" } else { "std.Map" };
         if self.tr.refers(value) {
             return no(span, format!("an entry of `{map}`"));
@@ -93,7 +94,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             self.push(format!("let {values} = std.Map.values_view_mut(mut {place})"));
             return Ok(Some(format!("{values}[{at}]")));
         }
-        if !tree && !self.tr.is_copy(value) {
+        if !tree && lent_key && !self.tr.is_copy(value) {
             return no(span, format!("`{how}` on a table that holds references, which Blood can't compile"));
         }
         let take = if self.tr.is_copy(value) {
@@ -106,6 +107,26 @@ impl<'tcx> Cx<'_, 'tcx> {
         self.found_in.insert(back.clone(), vec![place]);
         self.refills.push((self.loops.len(), back));
         Ok(Some(entry))
+    }
+
+    /// Whether `value` holds a hash map of a type that this function looks for entries in.
+    fn holds_entered(&self, value: Ty<'tcx>) -> bool {
+        let inner: Vec<_> =
+            value.walk().filter_map(|a| a.as_type()).filter(|&t| self.tr.collection(t) == Some("HashMap")).collect();
+        !inner.is_empty() && self.enters(&self.thir, &inner)
+    }
+
+    fn enters(&self, thir: &Thir<'tcx>, maps: &[Ty<'tcx>]) -> bool {
+        thir.exprs.iter().any(|e| match &e.kind {
+            ExprKind::Call { ty, args, .. } => {
+                matches!(ty.kind(), ty::FnDef(def, _) if matches!(self.std_name(*def).as_str(), "HashMap::entry" | "HashMap::entry_ref"))
+                    && maps.contains(&self.mono(thir[args[0]].ty).peel_refs())
+            }
+            ExprKind::Closure(made) => {
+                self.tr.tcx.thir_body(made.closure_id).is_ok_and(|(inside, _)| self.enters(&inside.borrow(), maps))
+            }
+            _ => false,
+        })
     }
 
     /// The value that `make` gives to a vacant entry.
