@@ -4,6 +4,23 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Remember where each new group name first appeared (2026-12-30)
+
+While following references through a GNU archive group, each shard
+gets its names in file and symbol order. Give it a separate flag for
+each occurrence, next to the original batch. The shard marks the
+first occurrence of each new name. Reading those flags in order
+preserves the original lookup hashes, even when several occurrences
+have the same name. This saves sorting and copying the new rows.
+Small batches and single-worker links can follow each new name
+directly as they read the references.
+
+In a Linux x86-64 run with six workers, linking 128 archive members
+with 2,048 distinct references each took 88.8 ms at the median,
+down from 94.4 ms. With section collection it took 88.4 ms, down
+from 94.5 ms. Repeating the same 2,048 names per member saved little
+sorting and took up to 0.7% more user instructions at that size.
+
 ## Reserve a prefix while section GC is still counting (2026-12-30)
 
 On Linux a zero preparation limit already keeps the workers from

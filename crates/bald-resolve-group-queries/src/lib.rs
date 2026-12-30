@@ -83,30 +83,42 @@ impl<'link> QueryNames<'link> {
 
     /// Enter a batch, and return its new names, in the order that entering
     /// them one by one would.
-    fn enter_all(&mut self, par: &bald_par::Par, named: &[Vec<Named<'link>>]) -> Vec<Named<'link>> {
+    fn enter_all(&mut self, par: &bald_par::Par, named: &[Vec<Named<'link>>]) -> impl Iterator<Item = Named<'link>> {
+        // A shard owns one flag for every name offered to it. Mark the
+        // first occurrences there and visit the flags in input order.
+        let mut keep: Vec<Vec<_>> = named.iter().map(|file| vec![false; file.len()]).collect();
         let chunk = named.len().div_ceil(rayon::current_num_threads() * 4).max(1);
-        let buckets: Vec<Vec<Vec<(u64, Named<'link>)>>> = par
+        let chunks: Vec<_> = par
             .chunks(named, chunk)
-            .enumerate()
-            .map(|(index, files)| {
-                let mut buckets = vec![Vec::new(); SHARDS];
-                for (offset, names) in files.iter().enumerate() {
-                    let file = (index * chunk + offset) as u64;
-                    for (position, &name) in names.iter().enumerate() {
-                        buckets[shard(name.1)].push((file << 32 | position as u64, name));
+            .zip(par.chunks_mut(&mut keep, chunk))
+            .map(|(files, marks)| {
+                let mut buckets: [_; SHARDS] = std::array::from_fn(|_| Vec::new());
+                for (file, mask) in files.iter().zip(marks) {
+                    for (&(name, confirm, _), slot) in file.iter().zip(mask) {
+                        buckets[shard(confirm)].push((name, confirm, slot));
                     }
                 }
                 buckets
             })
             .collect();
-        let mut new: Vec<(u64, Named<'link>)> = (par.iter_mut(&mut self.shards).enumerate())
-            .flat_map_iter(|(index, shard)| {
-                let offered = buckets.iter().flat_map(|buckets| &buckets[index]);
-                offered.filter(|(_, name)| Self::enter(shard, name.0, name.1)).copied().collect::<Vec<_>>()
-            })
-            .collect();
-        par.sort_unstable_by_key(&mut new, |&(position, _)| position);
-        new.into_iter().map(|(_, name)| name).collect()
+        // Keep chunk order within a shard so the earliest row wins.
+        let mut columns: [_; SHARDS] = std::array::from_fn(|_| Vec::with_capacity(chunks.len()));
+        for row in chunks {
+            for (column, bucket) in columns.iter_mut().zip(row) {
+                column.push(bucket);
+            }
+        }
+        par.iter_mut(&mut self.shards).zip(par.into_iter(columns)).for_each(|(table, column)| {
+            for (name, confirm, slot) in column.into_iter().flatten() {
+                if Self::enter(table, name, confirm) {
+                    *slot = true;
+                }
+            }
+        });
+        named
+            .iter()
+            .zip(keep)
+            .flat_map(|(names, mask)| names.iter().zip(mask).filter_map(|(&name, fresh)| fresh.then_some(name)))
     }
 }
 
@@ -167,26 +179,21 @@ where
             // Name hashing reads each file alone; the table takes the names
             // in the serial order, so first occurrences are unchanged.
             let batch = std::mem::take(&mut pending);
-            let named = |&index: &usize| {
-                let mut names = Vec::new();
-                references(files[index].extraction_view(), keys, |name, meta| names.push(hashed(keys, name, meta)));
-                names
-            };
-            let parallel = batch.len() >= 64 && rayon::current_num_threads() > 1;
-            let named: Vec<Vec<_>> = if parallel {
-                par.iter(&batch).with_min_len(16).map(named).collect()
+            let mut add = |hash, confirm, len| lookups.push((hash, confirm, len));
+            if batch.len() >= 64 && rayon::current_num_threads() > 1 {
+                let named = |&index: &usize| {
+                    let mut names = Vec::new();
+                    references(files[index].extraction_view(), keys, |name, meta| names.push(hashed(keys, name, meta)));
+                    names
+                };
+                let named: Vec<_> = par.iter(&batch).with_min_len(16).map(named).collect();
+                for name in queries.enter_all(par, &named) {
+                    follow(keys, rename, &mut wrapped, name, &mut add);
+                }
             } else {
-                batch.iter().map(named).collect()
-            };
-            let new = if parallel {
-                queries.enter_all(par, &named)
-            } else {
-                named.into_iter().flatten().filter(|name| queries.insert(name.0, name.1)).collect()
-            };
-            for (name, confirm, hash) in new {
-                follow(keys, rename, &mut wrapped, (name, confirm, hash), |hash, confirm, len| {
-                    lookups.push((hash, confirm, len));
-                });
+                for &index in &batch {
+                    discover(files[index].extraction_view(), keys, rename, &mut queries, &mut wrapped, &mut add);
+                }
             }
             let resolve = |mut reached: Vec<usize>, &(hash, confirm, len): &(u64, u64, usize)| {
                 if let Some(entry) = lazy.entry(hash, confirm, len) {
