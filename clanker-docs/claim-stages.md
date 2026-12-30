@@ -278,8 +278,8 @@ so it needs facts from the others:
 | `program headers`, `pages` | 125 | |
 
 Two more facts have no condition of their own. `File.open` has to succeed (`Completes.opens`). [SystemLinkOpened](../verification/SystemLinkOpened.lean)`.accepted` puts the parts together for a file with a dynamic section,
-and `Parts.opened` for any file. They ask for the ELF header and the program headers (89, [UsualFile](../verification/aeneas/UsualFile.lean)`.read_back`), segments that do not overlap (125, `readable`), the tags (124, `ReadTags.read_tags`), readable version tables (124, `SystemLinkVersionBytes`),
-and that each table of relocations is in the file as a whole (125) and no two relocations change the same byte (126). Bald's tags name each table with all of its tags or none ([OpenedTags](../verification/aeneas/OpenedTags.lean)`.whole`). And the `Extends` of the last step belongs to [89](aeneas.md#headers-of-an-ordinary-elf-file), whose proof should hold for every kind of output.
+and `Parts.opened` for any file. They ask for the ELF header and the program headers (89, [UsualFile](../verification/aeneas/UsualFile.lean)`.read_back`), segments that do not overlap (125, `readable`), the tags (124, `ReadTags.read_tags`), readable version tables (124, [WantedVersions](../verification/aeneas/WantedVersions.lean)),
+and that each table of relocations is in the file as a whole (125, from the layout's claim by `room_fits` in [ImageStageMapped](../verification/ImageStageMapped.lean)) and no two relocations change the same byte (126). Bald's tags name each table with all of its tags or none ([OpenedTags](../verification/aeneas/OpenedTags.lean)`.whole`). And the `Extends` of the last step belongs to [89](aeneas.md#headers-of-an-ordinary-elf-file), whose proof should hold for every kind of output.
 
 ## LLD mode
 
