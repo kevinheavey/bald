@@ -72,6 +72,7 @@ bald-elf-property-read
 bald-elf-reloc-names
 bald-elf-relr
 bald-elf-replace-arch
+bald-elf-replace-arrays
 bald-elf-replace-first-copy
 bald-elf-replace-imports-naming
 bald-elf-replace-localized

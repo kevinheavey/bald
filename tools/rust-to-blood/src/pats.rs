@@ -1744,6 +1744,19 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             self.same_function(&text, &name);
             return Ok(name);
         }
+        // `option.ok_or(error)?`
+        if !option
+            && !self.tr.function_places(args.type_at(0)).is_empty()
+            && let Some((name, given)) = self.lookup_call(e)
+            && matches!(name.as_str(), "Option::ok_or" | "Option::ok_or_else")
+            && self.is_place(given[0])
+        {
+            let of = self.place(given[0])?;
+            let shown = self.tr.ty(args.type_at(0), span)?;
+            let name = self.temp("asked", &shown, &result);
+            self.same_function(&of, &name);
+            return Ok(name);
+        }
         Ok(result)
     }
 

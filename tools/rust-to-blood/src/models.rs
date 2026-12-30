@@ -487,6 +487,18 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if self.tr.derived_both(ta, tb) {
             return Ok(None);
         }
+        let (mut a, mut b) = (a.to_owned(), b.to_owned());
+        if let (ty::Tuple(ts), ty::Tuple(us)) = (ta.kind(), tb.kind())
+            && ts.iter().chain(us.iter()).all(|t| self.tr.by_value(t))
+        {
+            for (text, t) in [(&mut a, ta), (&mut b, tb)] {
+                if !self.is_path(text) {
+                    let shown = self.tr.ty(t, span)?;
+                    *text = self.temp("parts", &shown, text);
+                }
+            }
+        }
+        let (a, b) = (a.as_str(), b.as_str());
         if let (true, ty::Tuple(ts), ty::Tuple(us)) = (self.is_path(a) && self.is_path(b), ta.kind(), tb.kind()) {
             let mut out = Vec::new();
             for (i, (t, u)) in ts.iter().zip(us.iter()).enumerate() {
@@ -2212,11 +2224,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     text
                 };
                 let root = text.split('.').next().unwrap_or("");
+                let given = self.is_param(root);
+                let kept = !given
+                    && (self.items.contains(root)
+                        || text.contains(").")
+                        || self.output().is_some_and(|t| self.tr.refers(t)));
                 if method == "as_ref"
                     && !result
-                    && text.contains('.')
-                    && !self.is_param(root)
-                    && (self.items.contains(root) || self.output().is_some_and(|t| self.tr.refers(t)))
+                    && (text.contains('.') && (kept || !self.loops.is_empty()) || !given && self.returns.is_some())
                     && !self.tr.holds_view(item)
                 {
                     // Blood takes what an arm finds in a part of a view for the arm's own.
@@ -3701,6 +3716,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 format!("[{}]", (0..n).map(|i| format!("{xs}[{i}]")).collect::<Vec<_>>().join(", "))
             }
             "array::map" => {
+                if let Some(text) = self.map_made_array(args, t, span)? {
+                    return Ok(Some(text));
+                }
                 let xs = self.val(args[0])?;
                 let of = self.et(args[0]);
                 let (ty::Array(item, n), ty::Array(to, _)) = (of.kind(), t.kind()) else {
@@ -3779,6 +3797,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
                 format!("std.mem.replace(mut {place}, {})", unsuffixed(&empty))
             }
+            "ptr::eq" => self.same_place(args, span)?,
+            "mem::needs_drop" => generic.type_at(0).needs_drop(self.tr.tcx, self.tr.env()).to_string(),
             "mem::size_of" | "mem::size_of_val" => {
                 let whole = generic.type_at(0);
                 let list = whole.is_slice() || whole.is_str();
