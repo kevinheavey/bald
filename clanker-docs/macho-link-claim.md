@@ -384,7 +384,10 @@ the value that `insert` last gave a name, until `remove` takes it out (`get_is`,
 [MachoNameTables](../verification/aeneas/MachoNameTables.lean)). That assumes that no object defines a name of the header, and that objects refer only to the one for this kind of image. Bald and LLD have no
 other, but the Lean linker takes all.
 
-Not proved yet: that the threads fill the tables with these definitions, that Bald adds the aliases of objects to the list, and that it ignores labels of constants and what is in `__LLVM` (`ignored_label`).
+The entries of that table come from threads that ask `choice` about each definition. So each name with definitions has exactly one entry, for the one that it gets (`entries_are` in
+[MachoNameChoice](../verification/aeneas/MachoNameChoice.lean)).
+
+Not proved yet: that Bald adds the aliases of objects to the list, and that it ignores labels of constants and what is in `__LLVM` (`ignored_label`).
 
 ### What stays
 

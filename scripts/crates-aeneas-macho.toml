@@ -251,7 +251,7 @@ uses = ["macho-aliases"]
 
 [macho-symbol-plan.modules]
 Straight = []
-MachoNameChoice = ["least_is", "offer_is", "firsts_are", "chosen_are", "repeated_is", "position_is", "choice_is"]
+MachoNameChoice = ["least_is", "offer_is", "firsts_are", "chosen_are", "repeated_is", "position_is", "choice_is", "entries_are"]
 MachoNameChosen = ["chosen_same"]
 MachoNameKinds = ["defines_is", "kind_is"]
 MachoTentative = ["alignment_is", "add_is", "all_is"]

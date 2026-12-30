@@ -350,9 +350,6 @@ TableStride	macho-dyld	src/lib.rs	rest, width as u64	rest, width as u64 / 2	some
 TableOne	macho-dyld	src/lib.rs	    if binds.is_empty() {	    if binds.len() < 2 {	some [81, 32, 1, 65, 97, 0, 113, 8, 144, 0, 0, 0, 0, 0, 0, 0]	some []	MachoTableReads	binds_right
 TableEither	macho-dyld	src/lib.rs	binds.is_empty() && strong_definitions	binds.is_empty() || strong_definitions	some [72, 97, 0, 0, 0, 0, 0, 0]	some []	MachoTableReads	weak_right
 TableSorted	macho-dyld	src/lib.rs	strong.sort_unstable();	strong.reverse();	some [72, 97, 0, 72, 98, 0, 0, 0]	some [72, 98, 0, 72, 97, 0, 0, 0]	MachoTableReads	weak_right
-Wanted	macho-object-checks	src/linkage.rs	if symbol.n_value == 0 {	if symbol.n_value != 0 {	some .Undefined	some .Defined	MachoLinkage	linkage_is
-Standing	macho-object-checks	src/linkage.rs	N_INDR => Linkage::Indirect,	N_INDR => Linkage::Defined,	some .Indirect	some .Defined	MachoLinkage	linkage_is
-Local	macho-object-checks	src/linkage.rs	symbol.is_stab() || !symbol.is_ext()	symbol.is_stab()	some .Own	some .Defined	MachoLinkage	linkage_is
 Wanted	macho-object-checks	src/linkage.rs	if symbol.n_value == 0 {	if symbol.n_value != 0 {	some 3	some 1	MachoLinkage	linkage_is
 Standing	macho-object-checks	src/linkage.rs	N_INDR => Linkage::Indirect,	N_INDR => Linkage::Defined,	some 2	some 1	MachoLinkage	linkage_is
 Local	macho-object-checks	src/linkage.rs	symbol.is_stab() || !symbol.is_ext()	symbol.is_stab()	some 0	some 1	MachoLinkage	linkage_is
