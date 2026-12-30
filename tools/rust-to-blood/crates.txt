@@ -8,6 +8,7 @@ bald-args-gnu-clusters
 bald-args-last-wins
 bald-args-z-switches
 bald-arithmetic
+bald-arm-exidx-walk
 bald-available-memory
 bald-balanced-partition
 bald-binary-write
@@ -59,6 +60,7 @@ bald-folded-sections
 bald-gcc-lto-policy
 bald-gcc-options
 bald-icf-relocations
+bald-icf-types
 bald-id
 bald-incremental-slots
 bald-indexed-names
@@ -131,6 +133,7 @@ bald-resolve-lazy-table
 bald-resolve-symver-order
 bald-riscv-isa-implications
 bald-script-clause-policy
+bald-script-decls
 bald-script-env
 bald-script-name
 bald-script-name-lex

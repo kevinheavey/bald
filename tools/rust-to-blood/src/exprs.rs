@@ -1103,6 +1103,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         });
         let filled = self.buffer(f);
         let done = self.loops.pop().unwrap();
+        // What outlives the loop is put back by the jumps out of what is around it.
+        for refill in &mut self.refills {
+            refill.0 = refill.0.min(self.loops.len());
+        }
         let (mut lines, ()) = filled?;
         let mut text = String::new();
         if let (Some(slot), Some(t)) = (&done.slot, value) {
