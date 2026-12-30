@@ -806,6 +806,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.see_view(&x);
             }
             let call = if gives { "par_map" } else { "par_for" };
+            // A task is given items of a slice, not of a view of a `Vec`.
+            let list = if self.is_view(&list) { format!("{list}[..]") } else { list };
             return Ok(Some((format!("std.tasks.{call}({list}, "), format!("{x}: {shown}"), x, true)));
         }
         let Some(count) = self.count_of(pipe)? else { return Ok(None) };

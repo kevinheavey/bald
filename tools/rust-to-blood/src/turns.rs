@@ -5,15 +5,18 @@ use crate::exprs::Cx;
 use crate::gaps::mentions;
 use rustc_middle::ty::{self, Mutability, Ty};
 
+/// How many more braces a line opens than it closes.
+pub fn opened(line: &str) -> i64 {
+    // Every other part is outside of the quotes.
+    let line = line.replace("\\\\", "").replace("\\\"", "");
+    line.split('"').step_by(2).map(|code| code.matches('{').count() as i64 - code.matches('}').count() as i64).sum()
+}
+
 /// The line that ends the block that line `at` opens.
-fn end_of(lines: &[String], at: usize) -> Option<usize> {
+pub fn end_of(lines: &[String], at: usize) -> Option<usize> {
     let mut depth = 0i64;
     for (n, line) in lines.iter().enumerate().skip(at) {
-        // Every other part is outside of the quotes.
-        let line = line.replace("\\\\", "").replace("\\\"", "");
-        for code in line.split('"').step_by(2) {
-            depth += code.matches('{').count() as i64 - code.matches('}').count() as i64;
-        }
+        depth += opened(line);
         if depth <= 0 {
             return Some(n);
         }
@@ -171,8 +174,11 @@ impl<'tcx> Cx<'_, 'tcx> {
             };
             // Nor can a list be filtered while something from its items is kept.
             let filtered = lines[end..].iter().any(|l| l.trim_start().starts_with(&format!("{list}.retain(")));
+            // An owned copy in a list is no view of the item.
+            let copied = self.copied_items.contains(&name).then(|| format!("{name}.clone()"));
+            let kept = body.iter().filter(|l| copied.as_ref().is_none_or(|c| !l.contains(c.as_str()))).cloned();
             if filtered
-                || gathered(body, &name)
+                || gathered(&kept.collect::<Vec<_>>(), &name)
                 || body.iter().any(compared)
                 || body.iter().any(beside)
                 || wanted.iter().any(inner)

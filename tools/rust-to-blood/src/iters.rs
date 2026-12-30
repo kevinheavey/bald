@@ -543,7 +543,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         let shown = self.tr.ty(t, span)?;
         let shown = match shown.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
-            Some(item) if t.is_ref() => list_of(item, &text),
+            Some(item) if t.is_ref() => {
+                // What a box holds is a `Vec`.
+                if text.strip_suffix(".view()").is_some_and(|x| self.is_path(x)) {
+                    return Ok(self.temp("items", &shown, &format!("{text}[..]")));
+                }
+                list_of(item, &text)
+            }
             // A part of what a box holds, or a match whose arms are views.
             _ if !t.is_ref()
                 && !self.tr.is_copy(t)
@@ -2165,6 +2171,17 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         Some(v) => {
                             let shown = cx.tr.ty(t, span)?;
                             cx.push(format!("let {name}: {shown} = {v}"));
+                        }
+                        None if t.is_ref()
+                            && crate::arm_parts::is_local(t.peel_refs())
+                            && value.contains('.')
+                            && cx.is_path(&value)
+                            && (cx.result_keeps() || cx.adds_references()) =>
+                        {
+                            // What such a pattern finds is a view of the variable alone.
+                            let shown = cx.tr.ty(t.peel_refs(), span)?;
+                            cx.push(format!("if {value} is .None {{ break }}"));
+                            cx.push(format!("let {name}: view {shown} = rs.payload({value})"));
                         }
                         None => cx.push(format!("let .Some({name}) = {value} else {{ break }}")),
                     }
