@@ -3,6 +3,8 @@ import GotWords
 import GotStores
 import MapRun
 import MutWalk
+import LeFields
+import LinkFields
 
 /-! The quick way to write a GOT with many addresses, `got::write_addresses` in `bald-output-content-tables`: every word gets the number of its entry, and nothing else in the file
 changes. -/
@@ -527,9 +529,48 @@ theorem quick_other {f after : bald_parallel_write.image.ImageMut} {sec : core.o
     unfold MutASlice.Insts.CoreIterTraitsCollectIntoIteratorMutATIterMut.into_iter core.slice.Slice.iter_mut at iter
     obtain ⟨rfl,rfl⟩ := Prod.mk.inj (same iter)
     exact (loop_ok inst value looped).2 _ rfl
+
+/-! ## The words in the file
+
+For x86-64. Later writers, and the parts of the file that the quick way leaves alone, are the business of others: `later` says that the words are still there at the end. -/
+open SystemLink.Meaning SystemLink.Stages GotWords
+
+/-- A number that is in the file, and that the loader leaves alone. -/
+theorem stays_of {c : Case} {l : List Std.U8} {a p : Nat} {n : Std.U64} (own : c.bytes = LinkBytes.bytes l) (at_ : c.near a 8 = some p) (has : part l p 8 = word n)
+    (free : c.view.sites[a]? = none) (still : c.file.still a 8 = true) : Stays c a n.val := by
+  refine ⟨free,?_,still⟩
+  have fits : p+8 ≤ l.length := by
+    have := congrArg List.length has
+    rw [word_length,part,List.length_take,List.length_drop] at this
+    omega
+  unfold Case.number
+  rw [at_,Option.map_some,own,LinkFields.number_unsigned l p 8 fits]
+  congr 1
+  exact (congrArg Stub.unsigned has).trans (LeFields.value64 n)
+
+/-- **The words of the quick way hold what `GotStores` and `GotFilled` ask for** (`Put`), for an entry whose word the loader leaves alone. `knows` says that the quick way asks for the numbers
+of `stored`, which `GotStores.value` and `GotStores.target` prove. -/
+theorem quick_put {s : GotStores.Slots σ} {c : Case} {f after : bald_parallel_write.image.ImageMut} {sec : core.ops.range.Range Std.Usize} {entries : Slice (GotEntry × Std.U64)} {l : List Std.U8}
+    (run : got.write_addresses inst f sec entries value = ok (.Ok true,after)) (knows : ∀ t first second, GotStores.Gives s (.Addr t) first second → second = none ∧
+      ∀ n m, inst.call value t = ok (.Ok n) → first = some m → m = n)
+    (own : c.bytes = LinkBytes.bytes l) {t : GotTarget} {o : Std.U64} (mem : (.Addr t,o) ∈ entries.val) {a : Nat} (at_ : c.near a 8 = some (sec.start.val+o.val))
+    (later : part l (sec.start.val+o.val) 8 = part (raw after) (sec.start.val+o.val) 8) (alone : ∀ first second, GotStores.Gives s (.Addr t) first second → first ≠ none →
+      c.view.sites[a]? = none ∧ c.file.still a 8 = true) : GotStores.Put s c (.Addr t) a := by
+  intro first second gives
+  obtain ⟨rfl,one⟩ := knows _ _ _ gives
+  refine ⟨?_,nofun⟩
+  rintro m rfl
+  obtain ⟨free,still⟩ := alone _ _ gives nofun
+  obtain ⟨_,_,t',n,kind,called,eq⟩ := (quick_written inst value run).2.1 _ mem
+  cases kind
+  cases one n m called rfl
+  exact stays_of own at_ (later.trans eq) free still
+
 end
 
 #print axioms slots_ok
 #print axioms quick_written
 #print axioms quick_other
+#print axioms stays_of
+#print axioms quick_put
 end GotAddresses
