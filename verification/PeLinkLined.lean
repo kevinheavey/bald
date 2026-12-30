@@ -5,7 +5,7 @@ namespace PeLink.Meaning
 open Std (HashMap)
 
 /-- What a loop keeps true. -/
-private theorem kept_true {α β : Type} (P : β → Prop) (f : α → β → Id (ForInStep β)) :
+theorem kept_true {α β : Type} (P : β → Prop) (f : α → β → Id (ForInStep β)) :
     ∀ (l : List α) (b : β), P b → (∀ a ∈ l, ∀ b, P b → P (f a b).run.value) → P (forIn l b f : Id β).run
   | [], b, h, _ => h
   | a::l, b, h, step => by

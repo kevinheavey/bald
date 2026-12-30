@@ -532,7 +532,8 @@ for each thing the output section and the offset there. `Laid.placed` assumes:
 - `Selected.Fits`, and that the claim's `Link` keeps what has a place (`keeps`).
 - `Sound`: everything lies in its output section at a multiple of its alignment, apart from everything else with a size, unless ICF gave two equal read-only sections one place.
 - `Needs`: a place has the size of the section and is at least as aligned, only read-only sections share one, and a pointer to data of a DLL that is left out has the address of the slot that it stands for.
-- `Kinds`: local pointers and tentative definitions have a section of their own in the claim. Reading and selection owe it.
+- `Kinds`: local pointers and tentative definitions have a section of their own in the claim. `kinds` in [PeLinkKinds](../verification/PeLinkKinds.lean) proves it from how the claim gives them their sections
+  (`lowered`), if Bald reads as many sections of a file as the claim. Left: that there is one pointer for each name, and that the first file is none.
 - `Lined`: the order in tables such as `.CRT`.
 
 A key (`Key`) is a section, tentative storage, a local pointer, a table of the linker, or a section whose bytes don't stay together, such as exception rows. The last two have a place
@@ -579,7 +580,7 @@ Not proved either:
 Layouts by a linker script are outside the claim.
 
 On 2026-12-29 a build of Bald that prints its places was compared with these assumptions (branch `claude/stream-147-dump`): `Sound`, `Needs`, `Rows`, and that sections are aligned and apart. They held for all programs of the
-corpus, 1,125 random links and 128 more with common symbols, merges, ICF, local pointers and aligned lists of constructors. Not compared: that each tentative definition has a section of its own (`Kinds.common`).
+corpus, 1,125 random links and 128 more with common symbols, merges, ICF, local pointers and aligned lists of constructors.
 
 Things to know about the Rust:
 
