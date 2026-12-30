@@ -170,9 +170,8 @@ theorem texts_are {code fixed : Nat} {cs : List Command} {out : List String} (h 
     simp [textOf,h1]
 
 theorem read_dylib_ok (pods : Pods σ) {nm : Str} {d : Slice Std.U8} {cpu : Std.I32} {x : MachoDylib} {path : String} {l : Library} (h : read_dylib (σ := σ) nm d cpu = ok (.Ok x))
-    (lean : Library.readImage path (bytes d.val) = .ok l) (umbrella : ∀ head, MachoLink.Read.readHeader (bytes d.val) = .ok head → (of 0x12 head.commands.toList).length ≤ 1) : (record x).Means l := by
+    (lean : Library.readImage path (bytes d.val) = .ok l) : (record x).Means l := by
   obtain ⟨head,lean,facts⟩ := MachoLink.Bald.library_read lean
-  have umbrella := umbrella head lean
   unfold read_dylib at h
   peel h with r e1
   peel h with cf tried
@@ -211,14 +210,13 @@ theorem read_dylib_ok (pods : Pods σ) {nm : Str} {d : Slice Std.U8} {cpu : Std.
     rw [w.umbrella,fresh.umbrella]
     have := facts.umbrella
     unfold last
-    match e : of 0x12 head.commands.toList with
-    | [] => rw [e] at this; exact Except.ok.inj this
-    | [c] =>
+    cases e : (of 0x12 head.commands.toList).getLast? with
+    | none => rw [e] at this; exact Except.ok.inj this
+    | some c =>
       rw [e] at this
       obtain ⟨t,h1,h2⟩ := CoreLink.bind_ok.mp this
       rw [← Except.ok.inj h2]
       simp [textOf,h1]
-    | _::_::_ => rw [e] at umbrella; simp at umbrella
   have dead_ {i : Std.U32} (e : lift (hdr.flags &&& bald_macho_types.MH_DEAD_STRIPPABLE_DYLIB) = ok i) : (i != 0#u32) = l.deadStrippable := by
     rw [facts.deadStrippable,← flags_,← same e]; exact dead_bit _
   cases names_ : f.install_name with

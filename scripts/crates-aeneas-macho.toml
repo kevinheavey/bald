@@ -472,7 +472,7 @@ modules = { Straight = [], MachoLinkeditPlace = ["place_exact", "place_follows",
 include = ["bald_binary_read::_", "bald_macho_types::_"]
 roots = ["crate::choose", "crate::wanted_subtype"]
 cases = "MachoFatCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], MachoFatWords = [], MachoFatChoice = ["choose_exact", "choose_reference", "wanted_exact"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], MachoFatWords = [], MachoFatChoice = ["choose_exact", "choose_reference", "wanted_exact"], Evaluate = [], MachoFatExample = ["chosen"] }
 
 [macho-dylib-plan]
 include = ["bald_macho_core::DylibUse", "bald_macho_core::{impl core::clone::Clone for bald_macho_core::DylibUse}::_", "bald_macho_core::{impl core::default::Default for bald_macho_core::DylibUse}::_", "bald_macho_dylib::MachoDylib", "bald_macho_dylib::{impl core::default::Default for bald_macho_dylib::MachoDylib}::_", "bald_macho_ids::_", "bald_macho_name_map::NameMap", "bald_macho_name_map::NameSet", "bald_macho_name_map::_::get", "bald_macho_name_map::_::find", "bald_macho_name_map::_::contains", "bald_macho_names::NameId", "bald_macho_names::_::index", "bald_macho_types::PreviousDylib"]
@@ -693,6 +693,8 @@ MachoCutKinds = ["objects_ok", "whole_ok"]
 MachoCutRecords = ["records_ok"]
 MachoCutSymbols = ["symbol_cuts_ok", "weak_ok"]
 MachoCutSplit = ["offsets_ok", "kept_ok", "read_split_ok"]
+Evaluate = []
+MachoObjectExample = ["both"]
 
 [macho-atoms.models]
 "anyhow.Error" = "Unit"
@@ -942,6 +944,8 @@ MachoReadWitness = []
 MachoDylibWitness = ["pods"]
 MachoDylibSymbols = ["symbol_export_ok", "symbol_exports_ok"]
 MachoDylibRead = ["read_dylib_ok"]
+Evaluate = []
+MachoDylibFileExample = ["both"]
 
 [macho-dylib.models]
 "anyhow.Error" = "Unit"

@@ -98,6 +98,25 @@ theorem no_body {d : Slice Std.U8} {p n : Std.Usize} (h : bald_ar.member_body d 
       have := spec.2.1
       omega
 
+theorem even_ok (t : Std.Usize) : (t &&& ~~~1#usize).val = t.val - t.val % 2 := by
+  have bits (w : Nat) (x : BitVec w) : (x &&& ~~~(BitVec.ofNat w 1)).toNat = x.toNat - x.toNat % 2 := by
+    have e : x &&& ~~~(BitVec.ofNat w 1) = (x >>> 1) <<< 1 := by
+      ext i h
+      cases i with
+      | zero => simp
+      | succ i => simp; rw [Nat.add_comm 1]; exact (BitVec.getLsbD_eq_getElem h).symm
+    rw [e,BitVec.toNat_shiftLeft,BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow,Nat.shiftLeft_eq]
+    have := x.isLt
+    rw [Nat.mod_eq_of_lt (by omega)]
+    omega
+  have one : (1#usize : Std.Usize).bv = BitVec.ofNat _ 1 := by
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_ofNat]
+    refine (Nat.mod_eq_of_lt ?_).symm
+    rcases System.Platform.numBits_eq with h | h <;> simp [h]
+  have whole : (t &&& ~~~1#usize).bv = t.bv &&& ~~~(BitVec.ofNat System.Platform.numBits 1) := congrArg (fun x => t.bv &&& ~~~x) one
+  exact (congrArg BitVec.toNat whole).trans (bits _ t.bv)
+
 theorem next_ok {p n q : Std.Usize} (h : bald_ar.next_member p n = ok (some q)) : q.val = p.val + n.val + (p.val+n.val) % 2 := by
   unfold bald_ar.next_member at h
   peel h with o total
@@ -116,24 +135,7 @@ theorem next_ok {p n q : Std.Usize} (h : bald_ar.next_member p n = ok (some q)) 
   peel run with m e
   cases same e
   rw [← same run]
-  have and_ : (t &&& ~~~1#usize).val = t.val - t.val % 2 := by
-    have bits (w : Nat) (x : BitVec w) : (x &&& ~~~(BitVec.ofNat w 1)).toNat = x.toNat - x.toNat % 2 := by
-      have e : x &&& ~~~(BitVec.ofNat w 1) = (x >>> 1) <<< 1 := by
-        ext i h
-        cases i with
-        | zero => simp
-        | succ i => simp; rw [Nat.add_comm 1]; exact (BitVec.getLsbD_eq_getElem h).symm
-      rw [e,BitVec.toNat_shiftLeft,BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow,Nat.shiftLeft_eq]
-      have := x.isLt
-      rw [Nat.mod_eq_of_lt (by omega)]
-      omega
-    have one : (1#usize : Std.Usize).bv = BitVec.ofNat _ 1 := by
-      apply BitVec.eq_of_toNat_eq
-      rw [BitVec.toNat_ofNat]
-      refine (Nat.mod_eq_of_lt ?_).symm
-      rcases System.Platform.numBits_eq with h | h <;> simp [h]
-    have whole : (t &&& ~~~1#usize).bv = t.bv &&& ~~~(BitVec.ofNat System.Platform.numBits 1) := congrArg (fun x => t.bv &&& ~~~x) one
-    exact (congrArg BitVec.toNat whole).trans (bits _ t.bv)
+  have and_ := even_ok t
   rw [and_,t_,s_]
   have one : (1#usize : Std.Usize).val = 1 := rfl
   omega
@@ -142,10 +144,10 @@ theorem next_ok {p n q : Std.Usize} (h : bald_ar.next_member p n = ok (some q)) 
 
 /-- The digits at the start of a field. -/
 theorem prefix_ok {s : Slice Std.U8} {o} (h : bald_ar.decimal_prefix s = ok o) :
-    ∀ v c, o = some (v,c) → 0 < c.val ∧ c.val ≤ s.val.length ∧ (∀ x ∈ nums (s.val.take c.val), 48 ≤ x ∧ x < 58) ∧ v.val = (nums (s.val.take c.val)).foldl (fun n c => 10*n+(c-48)) 0 := by
+    ∀ v c, o = some (v,c) → 0 < c.val ∧ c.val ≤ s.val.length ∧ (∀ x ∈ nums (s.val.take c.val), 48 ≤ x ∧ x < 58) ∧ v.val = (nums (s.val.take c.val)).foldl (fun n c => 10*n+(c-48)) 0 ∧ ∀ x, (nums s.val)[c.val]? = some x → ¬(48 ≤ x ∧ x < 58) := by
   unfold bald_ar.decimal_prefix bald_ar.decimal_prefix_loop at h
   refine loop_ok (Inv := fun x => x.2.val ≤ s.val.length ∧ (∀ y ∈ nums (s.val.take x.2.val), 48 ≤ y ∧ y < 58) ∧ x.1.val = (nums (s.val.take x.2.val)).foldl (fun n c => 10*n+(c-48)) 0)
-    (left := fun x => s.val.length - x.2.val) (Post := fun o => ∀ v c, o = some (v,c) → 0 < c.val ∧ c.val ≤ s.val.length ∧ (∀ x ∈ nums (s.val.take c.val), 48 ≤ x ∧ x < 58) ∧ v.val = (nums (s.val.take c.val)).foldl (fun n c => 10*n+(c-48)) 0) ?_ ?_ _ _ ⟨Nat.zero_le _,by simp,by simp⟩ h
+    (left := fun x => s.val.length - x.2.val) (Post := fun o => ∀ v c, o = some (v,c) → 0 < c.val ∧ c.val ≤ s.val.length ∧ (∀ x ∈ nums (s.val.take c.val), 48 ≤ x ∧ x < 58) ∧ v.val = (nums (s.val.take c.val)).foldl (fun n c => 10*n+(c-48)) 0 ∧ ∀ x, (nums s.val)[c.val]? = some x → ¬(48 ≤ x ∧ x < 58)) ?_ ?_ _ _ ⟨Nat.zero_le _,by simp,by simp⟩ h
   · rintro ⟨v,c⟩ ⟨v',c'⟩ ⟨low,digits,number⟩ run
     dsimp only at low digits number ⊢
     unfold bald_ar.decimal_prefix_loop.body at run
@@ -231,20 +233,30 @@ theorem prefix_ok {s : Slice Std.U8} {o} (h : bald_ar.decimal_prefix s = ok o) :
       · cases e
     unfold bald_ar.decimal_prefix_loop.body at run
     try dsimp only at run
-    rcases tested run with ⟨lt,run⟩ | ⟨_,run⟩
+    rcases tested run with ⟨lt,run⟩ | ⟨ge,run⟩
     rotate_left
     · peel run with o e
       cases same run
       obtain ⟨rfl,rfl,pos⟩ := last rfl e
-      exact ⟨pos,low,digits,number⟩
+      have ge : ¬c'.val < s.val.length := ge
+      exact ⟨pos,low,digits,number,fun x h => absurd (List.getElem?_eq_some_iff.mp h).1 (by simpa [nums] using ge)⟩
     peel run with x e1
     peel run with b e2
-    rcases tested run with ⟨yes,run⟩ | ⟨_,run⟩
+    rcases tested run with ⟨yes,run⟩ | ⟨no,run⟩
     rotate_left
     · peel run with o e
       cases same run
       obtain ⟨rfl,rfl,pos⟩ := last rfl e
-      exact ⟨pos,low,digits,number⟩
+      have x_ : s.val[c'.val]? = some x := by
+        unfold Slice.index_usize at e1
+        split at e1
+        · simp at e1
+        · rename_i eq; cases same e1; simpa using eq
+      have b_ : b = decide (48 ≤ x.val ∧ x.val ≤ 57) := (same e2).symm
+      rw [b_,decide_eq_true_eq] at no
+      refine ⟨pos,low,digits,number,fun y h => ?_⟩
+      rw [show (nums s.val)[c'.val]? = some x.val by simp [nums,x_]] at h
+      cases h; omega
     exfalso
     peel run with o1 m1
     peel run with cf t1
@@ -272,7 +284,7 @@ theorem decimal_ok {s : Slice Std.U8} {v} (h : bald_ar.decimal_field s = ok (som
   peel h with o e1
   pick h with p e2
   obtain ⟨w,c⟩ := p
-  obtain ⟨pos,le,digits,number⟩ := prefix_ok e1 w c e2
+  obtain ⟨pos,le,digits,number,_⟩ := prefix_ok e1 w c e2
   peel h with r cut
   peel h with it e3
   cases same e3

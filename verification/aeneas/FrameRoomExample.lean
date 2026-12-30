@@ -42,8 +42,9 @@ local elab "run_with " given:term,+ : tactic => withMainContext do
   let some (_,m,r) := (← instantiateMVars (← goal.getType)).eq? | throwError "no equation"
   let rules ← given.getElems.toList.mapM fun t => do
     let p ← instantiateMVars (← Tactic.elabTerm t none)
-    let some (_,call,gives) := (← instantiateMVars (← inferType p)).eq? | throwError "no equation"
-    return (call.getAppFn.constName!,call,gives,p)
+    let type ← instantiateMVars (← inferType p)
+    let some (_,call,_) := type.eq? | throwError "no equation"
+    return (call.getAppFn.constName!,type,p)
   have := ← Run.new rules
   let (v,p) ← Evaluate.result (← sizes) m
   unless ← isDefEq r v do throwError "The result is{indentExpr v}"

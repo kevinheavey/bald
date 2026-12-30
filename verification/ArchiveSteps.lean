@@ -51,17 +51,35 @@ theorem decimal_digits {s : String} {n : Nat} (ok : decimal s = .ok n) : ∃ ds 
   · cases ok
 
 /-- A name loses at most the slash at its end. -/
-theorem slash_end (s : String) : s.toList = (s.dropSuffix "/").toString.toList ∨ s.toList = (s.dropSuffix "/").toString.toList ++ ['/'] := by
+theorem slash_ends (s : String) : (s.toList = (s.dropSuffix "/").toString.toList ∧ ¬['/'] <:+ s.toList) ∨ s.toList = (s.dropSuffix "/").toString.toList ++ ['/'] := by
   unfold String.dropSuffix String.Slice.dropSuffix
   cases e : s.toSlice.dropSuffix? "/" with
-  | none => exact .inl (by simp)
+  | none =>
+    have no := String.Slice.endsWith_string_eq_false_iff.mp (String.Slice.dropSuffix?_eq_none_iff.mp e)
+    rw [String.copy_toSlice] at no
+    exact .inl ⟨by simp,no⟩
   | some r =>
     right
     have := congrArg String.toList (String.Slice.eq_append_of_dropSuffix?_string_eq_some e)
     rw [String.toList_append,String.copy_toSlice] at this
     exact this
 
+theorem slash_end (s : String) : s.toList = (s.dropSuffix "/").toString.toList ∨ s.toList = (s.dropSuffix "/").toString.toList ++ ['/'] := (slash_ends s).imp_left (·.1)
+
 def ascii (s : String) : List Nat := s.toList.map Char.toNat
+
+theorem ascii_inj {a b : String} (h : a.toList.map Char.toNat = b.toList.map Char.toNat) : a = b := by
+  refine String.toList_injective ?_
+  generalize a.toList = l at h ⊢
+  generalize b.toList = m at h ⊢
+  induction l generalizing m with
+  | nil => cases m <;> simp_all
+  | cons x l ih =>
+    cases m with
+    | nil => simp at h
+    | cons y m =>
+      simp only [List.map_cons,List.cons.injEq] at h
+      rw [Char.toNat_inj.mp h.1,ih m h.2]
 
 def codes (b : ByteArray) : List Nat := b.data.toList.map UInt8.toNat
 
@@ -92,6 +110,19 @@ theorem value_digits {ds ws : List Nat} (digits : ∀ c ∈ ds, 48 ≤ c ∧ c <
       simp only [Bool.and_eq_true,decide_eq_true_eq]
       omega
   rw [none_,List.append_nil]
+
+/-- What follows doesn't change a number if it doesn't start with a digit. -/
+theorem value_more {l t : List Nat} (stop : ∀ c, t.head? = some c → ¬(48 ≤ c ∧ c < 58)) : value (l ++ t) = value l := by
+  unfold value
+  congr 1
+  induction l with
+  | nil =>
+    cases t with
+    | nil => rfl
+    | cons c t =>
+      have := stop c rfl
+      rw [List.nil_append,List.takeWhile_cons_of_neg (by simpa using this)]; rfl
+  | cons c l ih => rw [List.cons_append,List.takeWhile_cons,List.takeWhile_cons,ih]
 
 theorem digits_of {s : String} {n : Nat} (ok : decimal s = .ok n) : Digits (s.toList.map Char.toNat) n := by
   obtain ⟨ds,ws,whole,some_,digits,spaces,_⟩ := decimal_digits ok
@@ -127,16 +158,56 @@ theorem last_kept (s : String) (l : List Char) (c : Char) (h : s.trimAsciiEnd.to
 def Spelt (field : List Nat) (name : String) : Prop := ∃ ws, Blank ws ∧
   (field = name.toList.map Char.toNat ++ 47 :: ws ∨ (field = name.toList.map Char.toNat ++ ws ∧ ∀ l c, name.toList.map Char.toNat = l ++ [c] → c ≠ 32))
 
+/-- The names of the entries that are the archive's own. -/
+theorem fronts_of {raw : String} (own_ : special raw = true) :
+    raw.toList.map Char.toNat = ascii "/" ∨ raw.toList.map Char.toNat = ascii "//" ∨ raw.toList.map Char.toNat = ascii "/SYM64/" ∨ ∃ rest, raw.toList.map Char.toNat = ascii "/<" ++ rest := by
+  unfold special at own_
+  simp only [List.contains_cons,List.contains_nil,Bool.or_false,Bool.or_eq_true,beq_iff_eq,Bool.and_eq_true] at own_
+  rcases own_ with (rfl | rfl | rfl) | ⟨no,_⟩
+  · exact .inl rfl
+  · exact .inr (.inl rfl)
+  · exact .inr (.inr (.inl rfl))
+  · obtain ⟨r,e⟩ := String.startsWith_string_iff.mp no
+    exact .inr (.inr (.inr ⟨r.map Char.toNat,by rw [← e,List.map_append]; rfl⟩))
+
+/-- Another name than that of BSD tools before the contents. -/
+theorem not_bsd {raw : String} {ws : List Char} {f : List Nat} (codes : raw.toList.map Char.toNat ++ ws.map Char.toNat = f) (blank : Blank (ws.map Char.toNat)) (no : raw.dropPrefix? "#1/" = none) :
+    f.take 3 ≠ ascii "#1/" := by
+  intro eq
+  have three : ∃ more, raw.toList = "#1/".toList ++ more := by
+    rw [← codes] at eq
+    have blank_ (c : Char) (m : c ∈ ws) := blank c.toNat (List.mem_map_of_mem m)
+    have same {c : Char} {n : Nat} (d : Char) (e : c.toNat = n) (h : d.toNat = n) : c = d := Char.toNat_inj.mp (e.trans h.symm)
+    match r : raw.toList, ws, blank_ with
+    | c1 :: c2 :: c3 :: more, _, _ =>
+      rw [r] at eq
+      simp [ascii] at eq
+      exact ⟨more,by rw [same '#' eq.1 rfl,same '1' eq.2.1 rfl,same '/' eq.2.2 rfl]; rfl⟩
+    | [], [], _ => rw [r] at eq; simp [ascii] at eq
+    | [], c :: _, h => rw [r] at eq; simp [ascii] at eq; have := h c (by simp); omega
+    | [_], [], _ => rw [r] at eq; simp [ascii] at eq
+    | [_], c :: _, h => rw [r] at eq; simp [ascii] at eq; have := h c (by simp); omega
+    | [_,_], [], _ => rw [r] at eq; simp [ascii] at eq
+    | [_,_], c :: _, h => rw [r] at eq; simp [ascii] at eq; have := h c (by simp); omega
+  obtain ⟨more,e'⟩ := three
+  cases e2 : raw.dropPrefix? "#1/" with
+  | some r => rw [no] at e2; cases e2
+  | none =>
+    rw [String.dropPrefix?_eq_dropPrefix?_toSlice,String.Slice.dropPrefix?_eq_none_iff,← String.startsWith_eq_startsWith_toSlice] at e2
+    have : raw.startsWith "#1/" = true := String.startsWith_string_iff.mpr ⟨more,e'.symm⟩
+    rw [this] at e2; cases e2
+
 /-- What the header at `p` says. -/
 inductive Says (b : ByteArray) (names : Option ByteArray) (p size : Nat) (s : Step) : Prop
-  | own (kind : Own (slice b p 16)) (none_ : s.entry = none)
+  | own (kind : Own (slice b p 16)) (none_ : s.entry = none) (table : ∃ front ws, slice b p 16 = front ++ ws ∧ Blank ws ∧
+      (front = ascii "/" ∨ front = ascii "//" ∨ front = ascii "/SYM64/" ∨ ∃ rest, front = ascii "/<" ++ rest) ∧ s.names = if front = ascii "//" then some (b.extract (p+60) (p+60+size)) else names)
   /-- A name before the contents. -/
   | bsd (n : Nat) (kind : (slice b p 16).take 3 = ascii "#1/") (length : Digits ((slice b p 16).drop 3) n) (le : n ≤ size) (same : s.names = names)
       (entry : s.entry = if p == 8 && bsdIndex (CoreLink.text (b.extract (p+60) (p+60+n)) 0 n) then none
         else some ⟨CoreLink.text (b.extract (p+60) (p+60+n)) 0 n,p,some (b.extract (p+60+n) (p+60+size)),none⟩)
   /-- A position in the table of long names. -/
   | long (kind : (slice b p 16).head? = some 47) (digit : ∃ c, (slice b p 16)[1]? = some c ∧ 48 ≤ c ∧ c < 58) (some_ : names ≠ none) (same : s.names = names)
-      (name : String) (entry : s.entry = if p == 8 && bsdIndex name then none else some ⟨name,p,some (b.extract (p+60) (p+60+size)),none⟩)
+      (name : String) (told : ∀ t, names = some t → longName t (value ((slice b p 16).drop 1)) = .ok name) (entry : s.entry = if p == 8 && bsdIndex name then none else some ⟨name,p,some (b.extract (p+60) (p+60+size)),none⟩)
   | short (kind : (slice b p 16).head? ≠ some 47) (other : (slice b p 16).take 3 ≠ ascii "#1/") (same : s.names = names) (name : String) (spelt : Spelt (slice b p 16) name) (front : Short8 (slice b p 16) ∨ bsdIndex name = false)
       (sure : ∀ x ∈ ["__.SYMDEF       ","__.SYMDEF/      ","__.SYMDEF SORTED"], slice b p 16 = ascii x → bsdIndex name = true)
       (entry : s.entry = if p == 8 && bsdIndex name then none else some ⟨name,p,some (b.extract (p+60) (p+60+size)),none⟩)
@@ -171,17 +242,14 @@ theorem step_says {b : ByteArray} {names : Option ByteArray} {p : Nat} {s : Step
   split at ok
   · rename_i own_
     obtain ⟨_,cut,ok⟩ := bind_ok.mp ok
-    obtain ⟨room,_⟩ := slice_ok cut
+    obtain ⟨room,rfl⟩ := slice_ok cut
     cases ok
-    refine ⟨room,rfl,.own ⟨raw.toList.map Char.toNat,ws.map Char.toNat,codes.symm,blank,?_⟩ rfl⟩
-    unfold special at own_
-    simp only [List.contains_cons,List.contains_nil,Bool.or_false,Bool.or_eq_true,beq_iff_eq,Bool.and_eq_true] at own_
-    rcases own_ with (rfl | rfl | rfl) | ⟨no,_⟩
-    · exact .inl rfl
-    · exact .inr (.inl rfl)
-    · exact .inr (.inr (.inl rfl))
-    · obtain ⟨r,e⟩ := String.startsWith_string_iff.mp no
-      exact .inr (.inr (.inr ⟨r.map Char.toNat,by rw [← e,List.map_append]; rfl⟩))
+    have fronts := fronts_of own_
+    refine ⟨room,rfl,.own ⟨_,_,codes.symm,blank,fronts⟩ rfl ⟨_,_,codes.symm,blank,fronts,?_⟩⟩
+    have same_ : (raw == "//") = decide (raw.toList.map Char.toNat = ascii "//") := by
+      rw [Bool.eq_iff_iff,beq_iff_eq,decide_eq_true_eq]
+      exact ⟨fun e => by rw [e]; rfl,fun e => ascii_inj e⟩
+    simp only [same_,decide_eq_true_eq]
   · split at ok
     · rename_i r is
       have front := String.eq_append_of_dropPrefix?_string_eq_some is
@@ -220,7 +288,7 @@ theorem step_says {b : ByteArray} {names : Option ByteArray} {p : Nat} {s : Step
         dsimp only at named
         split at named
         · rename_i table
-          obtain ⟨at_,number',_⟩ := bind_ok.mp named
+          obtain ⟨at_,number',found⟩ := bind_ok.mp named
           obtain ⟨ds,rest,text,some_,digits,_⟩ := decimal_digits number'
           have split_ := String.eq_append_of_dropPrefix?_string_eq_some e
           cases ds with
@@ -232,7 +300,22 @@ theorem step_says {b : ByteArray} {names : Option ByteArray} {p : Nat} {s : Step
               rcases slash_end r.toString with e' | e' <;> rw [text] at e' <;> rw [show r.copy.toList = _ from e'] <;> exact ⟨_,rfl⟩
             obtain ⟨more,eq⟩ := this
             rw [eq] at codes
-            exact .long (by rw [← codes]; rfl) ⟨c.toNat,by rw [← codes]; rfl,digit⟩ (by simp) rfl name rfl
+            refine .long (by rw [← codes]; rfl) ⟨c.toNat,by rw [← codes]; rfl,digit⟩ (by simp) rfl name (fun t t_ => ?_) rfl
+            cases t_
+            have at_eq : value ((slice b p 16).drop 1) = at_ := by
+              obtain ⟨_,_,_,_,_,_,v⟩ := digits_of number'
+              rw [v,← codes,← eq,split_,String.toList_append,List.map_append,List.append_assoc]
+              show value (r.copy.toList.map Char.toNat ++ ws.map Char.toNat) = _
+              have blanks : ∀ c, (ws.map Char.toNat).head? = some c → ¬(48 ≤ c ∧ c < 58) := by
+                intro c h
+                have := blank c (List.mem_of_head? h)
+                omega
+              rcases slash_end r.toString with e' | e'
+              · rw [show r.copy.toList = _ from e',value_more blanks]
+              · rw [show r.copy.toList = _ from e',List.map_append,List.append_assoc,value_more]
+                intro c h; cases h; decide
+            rw [at_eq]
+            exact found
         · cases named
       | none =>
         rw [e] at named
@@ -274,29 +357,7 @@ theorem step_says {b : ByteArray} {names : Option ByteArray} {p : Nat} {s : Step
             rw [← codes,e]
             simp
         refine .short no_slash ?_ rfl _ spelt ?_ ?_ rfl
-        · intro eq
-          have three : ∃ more, raw.toList = "#1/".toList ++ more := by
-            rw [← codes] at eq
-            have blank_ (c : Char) (m : c ∈ ws) := blank c.toNat (List.mem_map_of_mem m)
-            have same {c : Char} {n : Nat} (d : Char) (e : c.toNat = n) (h : d.toNat = n) : c = d := Char.toNat_inj.mp (e.trans h.symm)
-            match r : raw.toList, ws, blank_ with
-            | c1 :: c2 :: c3 :: more, _, _ =>
-              rw [r] at eq
-              simp [ascii] at eq
-              exact ⟨more,by rw [same '#' eq.1 rfl,same '1' eq.2.1 rfl,same '/' eq.2.2 rfl]; rfl⟩
-            | [], [], _ => rw [r] at eq; simp [ascii] at eq
-            | [], c :: _, h => rw [r] at eq; simp [ascii] at eq; have := h c (by simp); omega
-            | [_], [], _ => rw [r] at eq; simp [ascii] at eq
-            | [_], c :: _, h => rw [r] at eq; simp [ascii] at eq; have := h c (by simp); omega
-            | [_,_], [], _ => rw [r] at eq; simp [ascii] at eq
-            | [_,_], c :: _, h => rw [r] at eq; simp [ascii] at eq; have := h c (by simp); omega
-          obtain ⟨more,e'⟩ := three
-          cases e2 : raw.dropPrefix? "#1/" with
-          | some r => exact no _ e2
-          | none =>
-            rw [String.dropPrefix?_eq_dropPrefix?_toSlice,String.Slice.dropPrefix?_eq_none_iff,← String.startsWith_eq_startsWith_toSlice] at e2
-            have : raw.startsWith "#1/" = true := String.startsWith_string_iff.mpr ⟨more,e'.symm⟩
-            rw [this] at e2; cases e2
+        · exact not_bsd codes blank (Option.eq_none_iff_forall_ne_some.mpr no)
         · by_cases is : bsdIndex (raw.dropSuffix "/").toString = true
           · left
             unfold bsdIndex at is
@@ -318,4 +379,73 @@ theorem step_says {b : ByteArray} {names : Option ByteArray} {p : Nat} {s : Step
           simp only [List.mem_cons,List.not_mem_nil,or_false] at mx
           rcases mx with rfl | rfl | rfl <;> cbv
 #print axioms step_says
+
+/-! ## Names in the table -/
+
+/-- The first newline of a table, if no zero comes before it. -/
+theorem end_found {table : ByteArray} {pre post : List Nat} {p : Nat} (shape : (codes table).drop p = pre ++ 10 :: post) (plain : ∀ c ∈ pre, c ≠ 10 ∧ c ≠ 0) : nameEnd table p = some (p+pre.length) := by
+  have at_ {i : Nat} {c : Nat} (h : (codes table)[i]? = some c) : i < table.size ∧ (table.get! i).toNat = c := by
+    obtain ⟨lt,e⟩ := List.getElem?_eq_some_iff.mp h
+    have lt' : i < table.data.size := by simpa [codes] using lt
+    refine ⟨lt',?_⟩
+    simp only [codes,List.getElem_map,Array.getElem_toList] at e
+    show (table.data[i]!).toNat = c
+    rw [getElem!_pos table.data i lt']; exact e
+  induction pre generalizing p with
+  | nil =>
+    obtain ⟨lt,e⟩ := at_ (i := p) (c := 10) (by have := congrArg (·[0]?) shape; simpa using this)
+    unfold nameEnd
+    have : table.get! p = 10 := UInt8.toNat_inj.mp e
+    rw [ite_eq_left lt,this]; rfl
+  | cons c pre ih =>
+    obtain ⟨lt,e⟩ := at_ (i := p) (c := c) (by have := congrArg (·[0]?) shape; simpa using this)
+    obtain ⟨n1,n2⟩ := plain c (by simp)
+    unfold nameEnd
+    have no : (table.get! p == 0 || table.get! p == 10) = false := by
+      rw [Bool.or_eq_false_iff,beq_eq_false_iff_ne,beq_eq_false_iff_ne]
+      exact ⟨fun h => n2 (by rw [← e,h]; rfl),fun h => n1 (by rw [← e,h]; rfl)⟩
+    rw [ite_eq_left lt,no]
+    simp only [Bool.false_eq_true,ite_false]
+    rw [ih (p := p+1) (by have := congrArg (·.drop 1) shape; simpa [List.drop_drop,Nat.add_comm] using this) fun c m => plain c (by simp [m])]
+    simp only [List.length_cons]; congr 1; omega
+
+/-- A name that ends with a slash and a newline, as GNU tools write it. -/
+theorem long_told {table : ByteArray} {pre post : List Nat} {p : Nat} {name : String} (h : longName table p = .ok name) (shape : (codes table).drop p = pre ++ 47 :: 10 :: post)
+    (plain : ∀ c ∈ pre, c ≠ 10 ∧ c ≠ 0) : name.toList.map Char.toNat = pre := by
+  have shape' : (codes table).drop p = (pre ++ [47]) ++ 10 :: post := by rw [shape]; simp
+  have stop := end_found shape' (by intro c m; rcases List.mem_append.mp m with m | m; · exact plain c m
+                                    · rw [List.mem_singleton.mp m]; decide)
+  unfold longName at h
+  rw [stop] at h
+  obtain ⟨lt,_⟩ : p < (codes table).length ∧ True := ⟨by
+    refine Nat.lt_of_not_le fun ge => ?_
+    rw [List.drop_eq_nil_of_le ge] at shape'
+    simp at shape',trivial⟩
+  have tenth : table.get! (p+(pre ++ [47]).length) = 10 := by
+    have at_ : (codes table)[p+(pre ++ [47]).length]? = some 10 := by
+      have := congrArg (·[(pre ++ [47]).length]?) shape'
+      simpa [List.getElem?_drop] using this
+    obtain ⟨lt,e⟩ := List.getElem?_eq_some_iff.mp at_
+    have lt' : p+(pre ++ [47]).length < table.data.size := by simpa [codes] using lt
+    simp only [codes,List.getElem_map,Array.getElem_toList] at e
+    refine UInt8.toNat_inj.mp ?_
+    show (table.data[p+(pre ++ [47]).length]!).toNat = _
+    rw [getElem!_pos table.data _ lt']; exact e
+  simp only [tenth,beq_self_eq_true,ite_true] at h
+  have h : ((spell (table.extract p (p+(pre ++ [47]).length))).dropSuffix "/").toString = name := Except.ok.inj h
+  have text : (spell (table.extract p (p+(pre ++ [47]).length))).toList.map Char.toNat = pre ++ [47] := by
+    rw [spelled]
+    have : codes (table.extract p (p+(pre ++ [47]).length)) = ((codes table).drop p).take (pre ++ [47]).length := by
+      simp [codes,List.map_drop,List.map_take]
+    rw [this,shape',List.take_left]
+  rcases slash_ends (spell (table.extract p (p+(pre ++ [47]).length))) with ⟨_,no⟩ | e
+  · refine absurd ?_ no
+    obtain ⟨a,b,shape,_,b_⟩ := List.map_eq_append_iff.mp text
+    obtain ⟨c,_,rfl,c_,nil_⟩ := List.map_eq_cons_iff.mp b_
+    have : c = '/' := Char.toNat_inj.mp c_
+    rw [shape,this,List.map_eq_nil_iff.mp nil_]
+    exact List.suffix_append _ _
+  · rw [e,h,List.map_append] at text
+    exact List.append_inj_left' text rfl
+
 end CoreLink.Archive

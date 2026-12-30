@@ -310,11 +310,17 @@ fn read_records<const EXPORTS: bool>(
             continue;
         };
         match document.section {
-            Section::Other => {}
-            Section::Umbrella if root && document.live && key.trim() == "umbrella" => {
-                parent_umbrella = Some(tbd_unquote(value).to_string());
+            Section::Umbrella | Section::ReexportedLibraries if matches!(key.trim(), "targets" | "archs") => {
+                document.entry.live = policy.matches(value, doc_index);
             }
-            Section::Umbrella => {}
+            // The first entry for the target counts.
+            Section::Umbrella if root && document.live && document.entry.live && key.trim() == "umbrella" => {
+                parent_umbrella.get_or_insert_with(|| tbd_unquote(value).to_string());
+            }
+            Section::ReexportedLibraries if document.live && document.entry.live && key.trim() == "libraries" => {
+                lists.reexported.extend(tbd_list(value).map(str::to_string));
+            }
+            Section::Other | Section::Umbrella | Section::ReexportedLibraries => {}
             Section::Clients => match key.trim() {
                 // Nonempty targets remain library-wide, including foreign ones.
                 "targets" | "archs" => {
@@ -328,13 +334,6 @@ fn read_records<const EXPORTS: bool>(
                     if root {
                         lists.allowable_clients.extend(tbd_list(value).map(str::to_owned));
                     }
-                }
-                _ => {}
-            },
-            Section::ReexportedLibraries => match key.trim() {
-                "targets" | "archs" => document.entry.live = policy.matches(value, doc_index),
-                "libraries" if document.live && document.entry.live => {
-                    lists.reexported.extend(tbd_list(value).map(str::to_string))
                 }
                 _ => {}
             },

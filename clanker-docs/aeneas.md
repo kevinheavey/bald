@@ -130,7 +130,8 @@ runs in [PeQueueWitness.lean](../verification/aeneas/PeQueueWitness.lean). The L
 
 `run_def t : f x` in [Evaluate.lean](../verification/aeneas/Evaluate.lean) finds the value too: it defines `t` as what `f x` returns and proves `t_run : f x = ok t`. `run_ok` proves
 a goal `f x = ok v`. They take one step after the other and have the kernel check each, which suits functions that write bytes: a whole import table takes seconds. They need closed values
-and stop at a function without a body, unless `using` gives an equation for it. `using a, b` with several equations needs [EvaluateRules.lean](../verification/aeneas/EvaluateRules.lean). Sorts of different elements work with [EvaluateSorts.lean](../verification/aeneas/EvaluateSorts.lean). If the
+and stop at a function without a body, unless `using` gives equations for it, which can have variables. [MachoDylibWitness](../verification/aeneas/MachoDylibWitness.lean) has them for reads of whole records.
+The kernel can't trim or split strings, as the Lean linker does with names, but the tactic `cbv` can: [ArchiveWalkExample](../verification/aeneas/ArchiveWalkExample.lean) reads a whole archive with it. Sorts of different elements work with [EvaluateSorts.lean](../verification/aeneas/EvaluateSorts.lean). If the
 order of a hash map is unknown, they try every order, and the result has to be the same in all, so give such a map only a few entries.
 Copy [ExportExample](../verification/aeneas/ExportExample.lean), or use `forward` if something in the call is a variable.
 
@@ -576,6 +577,7 @@ The following properties are checked by the suite.
   contents of the section.
 - [ArchiveMembers](../verification/aeneas/ArchiveMembers.lean): the members that Bald finds in a
   regular archive are the Lean linker's, with the same places and contents, for every format.
+  [ArchiveOrigin](../verification/aeneas/ArchiveOrigin.lean): the same for thin archives.
   [What it leaves out](macho-link-claim.md#reading-archives).
 - [ProviderLists](../verification/aeneas/ProviderLists.lean): the archive index lists every
   member that defines a symbol, in archive order, for any members and symbols. The index with

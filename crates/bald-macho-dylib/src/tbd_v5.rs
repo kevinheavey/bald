@@ -113,8 +113,8 @@ pub(crate) fn parse_value<const EXPORTS: bool, const JSON: bool>(
             });
         }
         if index == 0 && live {
-            let umbrella = entries(library, "parent_umbrellas").find_map(|entry| entry.get("umbrella")?.as_str());
-            dylib.parent_umbrella = umbrella.map(str::to_owned);
+            let mut umbrellas = entries(library, "parent_umbrellas").filter(|e| entry_live(e, install, implicit_here));
+            dylib.parent_umbrella = umbrellas.find_map(|entry| Some(entry.get("umbrella")?.as_str()?.to_owned()));
             dylib.allowable_clients.extend(
                 entries(library, "allowable_clients")
                     .filter(|e| client_live(e))

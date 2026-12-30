@@ -39,6 +39,7 @@ theorem to_signed_ (to_ : IScalarTy) (x : Usize) (n : Nat) (is : x.val = n) : US
   apply BitVec.eq_of_toNat_eq
   change (x.bv.setWidth _).toNat = (BitVec.ofNat _ x.bv.toNat).toNat
   rw [BitVec.toNat_setWidth,BitVec.toNat_ofNat]
+theorem bits32 : 32 ≤ UScalarTy.Usize.numBits := by have := System.Platform.numBits_eq; simp only [UScalarTy.numBits]; omega
 theorem whole {n : Nat} (h : n < 2^UScalarTy.Usize.numBits) : n % 2^UScalarTy.Usize.numBits = n := Nat.mod_eq_of_lt h
 theorem wide {n : Nat} (h : n < 2^32) : n < 2^UScalarTy.Usize.numBits :=
   Nat.lt_of_lt_of_le h (Nat.pow_le_pow_right (by decide) (by have := System.Platform.numBits_eq; simp only [UScalarTy.numBits]; omega))
@@ -72,6 +73,37 @@ theorem sub_ (x y : Usize) (a b n : Nat) (one : x.val = a) (two : y.val = b) (is
   change (2^UScalarTy.Usize.numBits-b+a)%2^UScalarTy.Usize.numBits = n
   rw [show 2^UScalarTy.Usize.numBits-b+a = n+2^UScalarTy.Usize.numBits by omega,Nat.add_mod_right,Nat.mod_eq_of_lt small]
 
+/-! Results that depend on the size of a `usize`. -/
+def unknownSub (x y : Usize) : Usize := UScalar.wrapping_sub x y
+def unknownShift (x : Usize) (y : U32) : Usize := UScalar.wrapping_shr x y
+theorem unknown_sub_ (x y : Usize) : UScalar.wrapping_sub x y = unknownSub x y := rfl
+theorem unknown_shift_ (x : Usize) (y : U32) : UScalar.wrapping_shr x y = unknownShift x y := rfl
+
+/-- A shift to the right, which counts modulo the size of a `usize`. -/
+theorem shift_ (x : Usize) (y : U32) (a b n : Nat) (one : x.val = a) (two : y.val = b) (few : b < 32) (is : a/2^b = n) (small : n < 2^UScalarTy.Usize.numBits) :
+    UScalar.wrapping_shr x y = UScalar.ofNatCore n small := by
+  apply UScalar.eq_of_val_eq
+  change (x.bv.ushiftRight (y.val % UScalarTy.Usize.numBits)).toNat = n
+  rw [two,Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le few bits32)]
+  change x.val >>> b = n
+  rw [one,Nat.shiftRight_eq_div_pow,is]
+
+/-- A difference that is checked. -/
+theorem less_ (x y : Usize) (a b n : Nat) (one : x.val = a) (two : y.val = b) (is : a-b = n) (small : n < 2^UScalarTy.Usize.numBits) :
+    (⟨BitVec.ofNat _ (x.val-y.val)⟩ : Usize) = ⟨⟨n,small⟩⟩ := by
+  have e : x.val-y.val = n := by omega
+  rw [e]
+  congr 1
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_ofNat]
+  exact Nat.mod_eq_of_lt small
+
+/-- A number that was made as a `usize` from a natural number. -/
+theorem made_ (n : Nat) (h : n % 2^UScalarTy.Usize.numBits < 2^UScalarTy.Usize.numBits) (small : n < 2^UScalarTy.Usize.numBits) :
+    (⟨⟨⟨n % 2^UScalarTy.Usize.numBits,h⟩⟩⟩ : Usize) = UScalar.ofNatCore n small := by
+  apply UScalar.eq_of_val_eq
+  exact whole small
+
 theorem some_ {α : Type} {m : Result α} {a : α} (h : m = ok a) : Option.ofResult m = some a := by rw [h]; simp [Option.ofResult]
 theorem none_ {α : Type} {m : Result α} {e : Aeneas.Std.Error} (h : m = fail e) : Option.ofResult m = none := by rw [h]; simp [Option.ofResult]
 theorem yes {α : Type} {c : Prop} [Decidable c] {a b r : α} (h : c) (k : a = r) : (if c then a else b) = r := by rw [ite_eq_left h,k]
@@ -93,10 +125,10 @@ class Run where
   orders : IO.Ref (List (Expr × Expr × Expr))
   /-- A list whose order stopped the run. -/
   wanted : IO.Ref (Option (Expr × Environment))
-  /-- Equations that the run may use, by the function in front: what is called, what it gives, and the proof. -/
-  rules : List (Name × Expr × Expr × Expr)
+  /-- Equations that the run may use, by the function in front, with their statements and proofs. -/
+  rules : List (Name × Expr × Expr)
 
-def Run.new (rules : List (Name × Expr × Expr × Expr)) : BaseIO Run :=
+def Run.new (rules : List (Name × Expr × Expr)) : BaseIO Run :=
   return { shapes := ← IO.mkRef {}, proofs := ← IO.mkRef {}, known := ← IO.mkRef {}, orders := ← IO.mkRef [], wanted := ← IO.mkRef none, rules }
 
 /-- What the kernel makes of a closed term. -/
@@ -245,12 +277,30 @@ where ask (goal : Expr) : TacticM (Option Expr) := do
     if left.isEmpty then return some (← instantiateMVars m) else saved.restore; return none
   catch _ => saved.restore; return none
 
+/-- The number `n` in the `usize` with the value `n % 2^numBits`, and the proof beside it. -/
+def made? (args : Array Expr) : Option (Expr × Expr) := do
+  let #[size,bits] := args | none
+  unless size.isConstOf ``UScalarTy.Usize && bits.isAppOfArity ``BitVec.ofFin 2 do none
+  let fin := bits.appArg!
+  unless fin.isAppOfArity ``Fin.mk 3 do none
+  let val := fin.appFn!.appArg!
+  unless val.isAppOfArity ``HMod.hMod 6 && val.appFn!.appArg!.rawNatLit?.isSome do none
+  return (val.appFn!.appArg!,fin.appArg!)
+
 /-- An operation whose result depends on the size of a `usize`: which one, and what it works on. -/
 def sized? (e : Expr) : Option (Name × Array Expr) := do
   let args := e.getAppArgs
   let fn ← e.getAppFn.constName?
   if fn == ``UScalar.cast then
     return ← if args.size == 3 && (args[0]!.isConstOf ``UScalarTy.Usize || args[1]!.isConstOf ``UScalarTy.Usize) then some (fn,args) else none
+  -- The checked difference has the numbers in it.
+  if fn == ``UScalar.mk then
+    if let some (n,h) := made? args then return (``made_,#[n,h])
+    if args.size != 2 || !args[0]!.isConstOf ``UScalarTy.Usize || !args[1]!.isAppOfArity ``BitVec.ofNat 2 then none
+    let d := args[1]!.appArg!
+    if !d.isAppOfArity ``HSub.hSub 6 then none
+    let number := fun (e : Expr) => if e.isAppOfArity ``UScalar.val 2 then some e.appArg! else none
+    return (``less_,#[← number d.appFn!.appArg!,← number d.appArg!])
   if fn == ``UScalar.hcast then
     return ← if args.size == 3 && args[0]!.isConstOf ``UScalarTy.Usize then some (fn,args) else none
   if fn == ``IScalar.hcast then
@@ -269,6 +319,7 @@ def sized? (e : Expr) : Option (Name × Array Expr) := do
     | .str _ "wrapping_add" => some ``add_
     | .str _ "wrapping_sub" => some ``sub_
     | .str _ "wrapping_mul" => some ``mul_
+    | .str _ "wrapping_shr" => some ``shift_
     | _ => none
   let last := args.extract (args.size-2) args.size
   if fn.getPrefix.getString! == "Usize" && args.size == 2 then return (rule,last)
@@ -313,7 +364,7 @@ partial def uncast (e : Expr) : MetaM (Expr × Option Expr) := do
   let aside (p : Expr) : MetaM Expr := return mkConst (← mkAuxLemma [] (← instantiateMVars (← inferType p)) p)
   -- First what it works on.
   let mut inner := none
-  for x in args do
+  for x in if rule == ``made_ then #[] else args do
     if let (x',some p) ← uncast x then inner := some (x,x',p); break
   let (target,q) ← match inner with
     | some (x,x',p) =>
@@ -331,6 +382,9 @@ partial def uncast (e : Expr) : MetaM (Expr × Option Expr) := do
             let some m := (← reduced rest).rawNatLit? | throwError "no number:{indentExpr rest}"
             let m := mkNatLit m
             pure (mkAppN (mkConst ``cast_) #[from_,to_,x,n,m,is,← aside (← bound to_ m),← aside (← mkDecideProof (← mkEq rest m))])
+        else if rule == ``made_ then do
+          let #[n,h] := args | unreachable!
+          pure (mkAppN (mkConst ``made_) #[n,h,← aside (← bound (mkConst ``UScalarTy.Usize) n)])
         else if rule == ``UScalar.hcast then do
           let #[from_,to_,x] := args | unreachable!
           let (n,is) ← number from_ x
@@ -344,6 +398,17 @@ partial def uncast (e : Expr) : MetaM (Expr × Option Expr) := do
           let below ← reduced (mkApp (mkConst ``Int.toNat) (mkApp (mkConst ``Int.neg) val))
           unless below.rawNatLit? == some 0 do throwError "a negative number has no fixed value as a usize:{indentExpr x}"
           pure (mkAppN (mkConst ``signed_) #[from_,x,n,← mkExpectedTypeHint (← mkEqRefl whole) (← mkEq val whole),← aside (← bound to_ n)])
+        else if rule == ``shift_ then do
+          let #[x,y] := args | unreachable!
+          let (a,one) ← number (mkConst ``UScalarTy.Usize) x
+          let (b,two) ← number (mkConst ``UScalarTy.U32) y
+          let some a' := a.nat? | unreachable!
+          let some b' := b.nat? | unreachable!
+          if b' ≥ 32 then pure (mkApp2 (mkConst ``unknown_shift_) x y) else
+          let n := mkNatLit (a'/2^b')
+          let few ← mkDecideProof (← mkAppM ``LT.lt #[b,mkNatLit 32])
+          let is ← mkDecideProof (← mkEq (← mkAppM ``HDiv.hDiv #[a,← mkAppM ``HPow.hPow #[mkNatLit 2,b]]) n)
+          pure (mkAppN (mkConst rule) #[x,y,a,b,n,one,two,← aside few,← aside is,← aside (← bound (mkConst ``UScalarTy.Usize) n)])
         else do
           let #[x,y] := args | unreachable!
           let size := mkConst ``UScalarTy.Usize
@@ -351,8 +416,10 @@ partial def uncast (e : Expr) : MetaM (Expr × Option Expr) := do
           let (b,two) ← number size y
           let some a' := a.nat? | unreachable!
           let some b' := b.nat? | unreachable!
+          -- A branch that isn't taken can have this.
+          if rule == ``sub_ && a' < b' then pure (mkApp2 (mkConst ``unknown_sub_) x y) else
           let n := if rule == ``add_ then a'+b' else if rule == ``mul_ then a'*b' else a'-b'
-          let is ← if rule == ``sub_ then mkEq a (← mkAppM ``HAdd.hAdd #[b,mkNatLit n]) else mkEq (← mkAppM (if rule == ``add_ then ``HAdd.hAdd else ``HMul.hMul) #[a,b]) (mkNatLit n)
+          let is ← if rule == ``sub_ then mkEq a (← mkAppM ``HAdd.hAdd #[b,mkNatLit n]) else if rule == ``less_ then mkEq (← mkAppM ``HSub.hSub #[a,b]) (mkNatLit n) else mkEq (← mkAppM (if rule == ``add_ then ``HAdd.hAdd else ``HMul.hMul) #[a,b]) (mkNatLit n)
           pure (mkAppN (mkConst rule) #[x,y,a,b,mkNatLit n,one,two,← aside (← mkDecideProof is),← aside (← bound size (mkNatLit n))])
       let some (_,_,v) := (← instantiateMVars (← inferType q)).eq? | unreachable!
       pure (v,q)
@@ -363,6 +430,18 @@ partial def elements (l : Expr) : MetaM (List Expr) := do
   let l ← reduced l
   if l.isAppOf ``List.cons then return (← shape l.appFn!.appArg!) :: (← elements l.appArg!) else return []
 
+/-- What an equation says of `h`, if it is about it. The kernel decides its hypotheses. -/
+def ruled (h type proof : Expr) : MetaM (Option (Expr × Expr)) := do
+  if !type.isForall then
+    let some (_,call,gives) := type.eq? | return none
+    return if ← ofExceptKernelException (Kernel.isDefEq (← getEnv) (← getLCtx) h call) then some (gives,proof) else none
+  let (vars,_,type) ← forallMetaTelescope type
+  let some (_,call,gives) := type.eq? | return none
+  unless ← isDefEq call h do return none
+  for v in vars do
+    unless ← v.mvarId!.isAssigned do v.mvarId!.assign (← mkDecideProof (← instantiateMVars (← v.mvarId!.getType)))
+  return some (← instantiateMVars gives,← instantiateMVars (mkAppN proof vars))
+
 /-- The value of a program, and a proof of it. -/
 partial def value (tac : Syntax) (e : Expr) : TacticM (Expr × Expr) := do
   let e ← instantiateMVars e
@@ -372,12 +451,14 @@ partial def value (tac : Syntax) (e : Expr) : TacticM (Expr × Expr) := do
   let h ← head e
   let args := h.getAppArgs
   let lift (r : Expr × Expr) : MetaM (Expr × Expr) := do return (r.1,← mkExpectedTypeHint r.2 (← mkEq e r.1))
-  for (f,call,gives,proof) in Run.rules do
-    if h.isAppOf f then
-      if ← ofExceptKernelException (Kernel.isDefEq (← getEnv) (← getLCtx) h call) then
+  if Run.rules.any fun r => h.isAppOf r.1 then
+    for (f,type,proof) in Run.rules do
+      unless h.isAppOf f do continue
+      if let some (gives,p) ← ruled h type proof then
         let (r,q) ← value tac gives
-        return ← lift (r,← mkEqTrans (← mkExpectedTypeHint proof (← mkEq h gives)) q)
-      throwError "The run needs another equation for{indentExpr h}"
+        return ← lift (r,← mkEqTrans (← mkExpectedTypeHint p (← mkEq h gives)) q)
+    let some h ← withTransparency .all (unfoldDefinition? h) | throwError "The run needs another equation for{indentExpr h}"
+    return ← lift (← value tac h)
   match h.getAppFn.constName? with
   | some ``Result.ok =>
     if let (h',some p) ← uncast h then
@@ -515,7 +596,7 @@ partial def result (tac : Syntax) (e : Expr) : TacticM (Expr × Expr) := do
     return (v,mkAppN (mkConst `EvaluateSorts.all_orders) #[type,l,goal,proof])
 
 /-- What settles comparisons with the size of a `usize`. -/
-def sizes : MetaM Syntax := `(tacticSeq| first | scalar_tac | (simp; scalar_tac))
+def sizes : MetaM Syntax := `(tacticSeq| first | scalar_tac | (simp; scalar_tac) | exact Nat.lt_of_lt_of_le (m := 32) (by decide) bits32)
 
 /-- Prove `m = ok ?y` by running `m`, for as long as that takes. -/
 elab "run_ok" : tactic => withMainContext do
@@ -527,19 +608,18 @@ elab "run_ok" : tactic => withMainContext do
   goal.assign p
   replaceMainGoal []
 
-/-- `run_def t : f x` runs `f x`, with the equation behind `using` for a call that the kernel can't run. It defines what comes out as `t`, or what is in it for `.Ok t`
+/-- `run_def t : f x` runs `f x`, with the equations behind `using` for calls that the kernel can't run. They can have variables, and hypotheses that it can decide. It defines what comes out as `t`, or what is in it for `.Ok t`
 and `some t`, and proves the equation as `t_run`. -/
-syntax (docComment)? "run_def " ident " : " term (" using " term)? : command
+syntax (docComment)? "run_def " ident " : " term (" using " term,+)? : command
 elab_rules : command
-  | `($[$doc]? run_def $title : $t $[using $given]?) => Command.liftTermElabM do
+  | `($[$doc]? run_def $title : $t $[using $given,*]?) => Command.liftTermElabM do
   let m ← Term.elabTermAndSynthesize t none
   let m ← instantiateMVars m
-  let mut rules := []
-  if let some given := given then
+  let rules ← (given.map (·.getElems.toList)).getD [] |>.mapM fun (given : TSyntax `term) => do
     let p ← instantiateMVars (← Term.elabTermAndSynthesize given none)
-    let some (_,call,gives) := (← instantiateMVars (← inferType p)).eq? | throwError "no equation:{indentExpr p}"
-    let some f := call.getAppFn.constName? | throwError "no function in front:{indentExpr call}"
-    rules := [(f,call,gives,p)]
+    let type ← instantiateMVars (← inferType p)
+    let some f ← forallTelescope type fun _ e => return (e.eq?.map (·.2.1.getAppFn)).bind (·.constName?) | throwError "no equation for a function:{indentExpr type}"
+    return (f,type,p)
   have := ← Run.new rules
   let goal ← mkFreshExprMVar (mkConst ``True)
   let ((v,p),_) ← withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) <| (result (← sizes) m).run {elaborator := .anonymous} |>.run {goals := [goal.mvarId!]}

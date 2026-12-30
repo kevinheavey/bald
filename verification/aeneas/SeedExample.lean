@@ -1,7 +1,7 @@
 import SeedNames
 import EagerTells
 import TableLookup
-import EvaluateRules
+import Evaluate
 import EvaluateSorts
 
 /-! An object with one symbol, an undefined `a`, which the member of an archive behind it defines. The reference goes to the queue, and the

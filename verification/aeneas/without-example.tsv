@@ -254,11 +254,6 @@ elf	symbol-insertion-names	DriverPostMaterial	DriverPostMaterial.unchanged	drive
 elf	timing	JsonName	bald_timing.escaped_name_reads_back	133
 elf	undefined-diagnose	DriverDiagnosticRoom	bald_undefined_diagnose.DriverDiagnosticRoom.serialRefused	driver
 elf	undefined-diagnose	UndefinedVerdict	UndefinedVerdict.unused_passes	148
-macho	macho-atoms	MachoCutSplit	MachoCut.read_split_ok	150
-macho	macho-atoms	MachoCutWhole	MachoCut.read_cut_ok	150
-macho	macho-atoms	MachoInputOthers	MachoInput.parse_rest_ok	150
-macho	macho-dylib	MachoDylibRead	MachoDylibRead.read_dylib_ok	150
-macho	macho-fat	MachoFatChoice	MachoFatChoice.choose_reference	150
 pe	pe-fast-reloc	FastExample	FastExample.beside	guard
 pe	pe-guard-rows	GuardExample	GuardExample.listed	guard
 pe	pe-image-metadata	LateExample	LateExample.code	guard
