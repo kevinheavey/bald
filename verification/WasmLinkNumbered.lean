@@ -206,7 +206,7 @@ theorem numbers_of {l : Link} {k : Kept} {im : Image} {low high : Nat} {blocks :
     (all : ∀ t, k.things t ↔ (im.at t).isSome = true) (live : im.live = k.live)
     (listed : ∀ s, Listed im s) (laid : Laid l im low high blocks home)
     (outside : ∀ top, im.stackTop = some top → l.options.stackSize ≤ top ∧ (top ≤ low ∨ high ≤ top-l.options.stackSize))
-    (table : ∀ o ∈ l.files, o.symbols.all (·.kind != .table) = true → im.table = 0)
+    (table : ∀ o ∈ l.files, (importsOf o.module isTable).size ≠ 0 → o.symbols.all (·.kind != .table) = true → im.table = 0)
     (aligned : ∀ f s n info bytes fixups, im.at (.data f s 0) = some n → l.segment? f s = some (info, bytes, fixups) → n%2^info.align = 0)
     (address : l.options.movable = false → ∀ t n, im.at t = some n → (match t with | .data .. | .slot _ => True | _ => False) → 0 < n)
     (named : Named l im low high) : Numbers l k im where

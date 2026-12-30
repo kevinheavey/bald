@@ -368,6 +368,52 @@ def twice(work):
                     ERRORS.append(f"{linker}, two names of an import {args}: {found}")
 
 
+# Code with a table of its own, which comes before the table of functions.
+TABLED = """
+	.tabletype mine, funcref
+	.globl mine
+mine:
+	.globl f
+	.type f,@function
+f:
+	.functype f () -> (i32)
+	i32.const 7
+	end_function
+	.globl _start
+	.type _start,@function
+_start:
+	.functype _start () -> ()
+	i32.const 0
+	table.get mine
+	drop
+	i32.const f
+	call_indirect __indirect_function_table, () -> (i32)
+	drop
+	end_function
+	.tabletype __indirect_function_table, funcref
+"""
+
+
+def tabled(work):
+    """Files without tables leave the table of functions where it is. An old file that imports it needs it first."""
+    (work / "own.s").write_text(TABLED)
+    (work / "data.c").write_text("int value = 5;")
+    (work / "old.c").write_text("static int g(void) { return 3; } int (*pointer)(void) = g;")
+    for source in "own.s", "data.c", "old.c":
+        run(CLANG, "--target=wasm32", *(["-mreference-types"] if source == "own.s" else []), "-c", work / source, "-o", (work / source).with_suffix(".o"))
+    own, data, old = (work / name for name in ("own.o", "data.o", "old.o"))
+    for linker, path in ALL.items():
+        output = work / f"{linker}.wasm"
+        for files in ([own, data], [own, old], [old, data, own]):
+            run(path, *files, "-o", output)
+            if (found := verdict(output, files)) != "right":
+                ERRORS.append(f"{linker}, a table before that of functions, {files}: {found}")
+        # Nothing refers to the old file, so only the table can be wrong. The Lean linker always has that of functions first.
+        run(path, own, data, "-o", output)
+        if linker != "lean" and "function addresses in table 0" not in (found := verdict(output, [own, data, old])):
+            ERRORS.append(f"{linker}, an old file with another table 0: {found}")
+
+
 DESCRIBED = """
 int live = 5, dead = 6;
 static const char *names[] = {"a", "b"};
@@ -585,6 +631,8 @@ def main():
         mentions(root / "mentions")
         (root / "twice").mkdir()
         twice(root / "twice")
+        (root / "tabled").mkdir()
+        tabled(root / "tabled")
         (root / "described").mkdir()
         described(root / "described")
         (root / "numbered").mkdir()

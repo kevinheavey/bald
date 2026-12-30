@@ -1038,9 +1038,9 @@ structure Preserves (l : Link) (out : Module) (im : Image) : Prop where
     (e.space = .func ∧ e.name = relocator ∧ (startup out).loaded.isSome = true) ∨ l.Internal e ∨
       ∃ c ∈ l.exportClaims (l.wrapsCommands im.live im.has) e, c.Holds out im 32 e.index
   required : ∀ name ∈ l.required, ∃ e ∈ out.exports, e.name = name
-  /-- Code without a relocation for them uses memory 0 and table 0. -/
+  /-- Code without a relocation for them uses memory 0 and table 0. A file without a table symbol may have such code, if it imports a table. -/
   memory : (memory? out).map (·.wide) = some l.options.wide
-  table : ∀ o ∈ l.files, o.symbols.all (·.kind != .table) = true → im.table = 0
+  table : ∀ o ∈ l.files, (importsOf o.module isTable).size ≠ 0 → o.symbols.all (·.kind != .table) = true → im.table = 0
   movable : isMovable out = l.options.movable
   based : Based out
   /-- Nothing else runs before the exports. -/
