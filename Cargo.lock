@@ -29090,6 +29090,7 @@ name = "bald-wasm-linker-code"
 version = "1.0.0"
 dependencies = [
  "bald-wasm-binary",
+ "hashbrown 0.15.5",
 ]
 
 [[package]]

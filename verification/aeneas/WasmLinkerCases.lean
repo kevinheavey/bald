@@ -65,4 +65,16 @@ def FirstBodies := bodies
 def LaterBodies := bodies
 def EachTrap := bodies
 
+/-- Three exports, two of them of one command. -/
+def wrapped : Option (List (Nat × List Nat) × List (Nat × Nat)) :=
+  let wrap (_ : Unit) (r : Std.Usize × Std.Usize) : Result (core.result.Result (Std.U32 × alloc.vec.Vec Std.U8) Unit) :=
+    ok (.Ok (7#u32,alloc.slice.Slice.into_vec (Array.make 1#usize [if r.1 = 1#usize then 1#u8 else 2#u8]).to_slice))
+  match (wrappers ⟨⟨⟨wrap⟩,fun u r => do let w ← wrap u r; ok (w,())⟩,wrap⟩
+      (Array.make 3#usize [(1#usize,0#usize),(2#usize,0#usize),(1#usize,0#usize)]).to_slice 5#u32 ()).match with
+  | .ok (.Ok (fs,ns)) => some (fs.val.map fun w => (w.1.val,w.2.val.map (·.val)),List.map (fun x : (Std.Usize × Std.Usize) × Std.U32 => (x.1.1.val,x.2.val)) ns)
+  | _ => none
+
+def WrapOnce := wrapped
+def WrapNumber := wrapped
+
 end WasmLinkerCases

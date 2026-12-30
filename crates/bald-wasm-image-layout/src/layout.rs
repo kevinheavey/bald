@@ -201,18 +201,14 @@ pub fn prepare<'ctx, 'a>(
                 bald_wasm_export_order::ExportOrder::new(opts, objects, active, Some(&mut targets.iter().map(symbol)));
             targets.sort_by_cached_key(|r| order.rank(symbol(r)));
         }
-        for r in targets {
-            if wrapper_ids.contains_key(&r) {
-                continue;
-            }
+        (wrappers, wrapper_ids) = bald_wasm_linker_code::wrappers(&targets, wrapper_start, |r| -> Result<_> {
             let input_ty = function_type_index(objects, r)?;
             let ty = type_maps[r.0][input_ty as usize];
             let params = objects[r.0].type_info.function(input_ty)?.params().len() as u32;
             let body =
                 bald_wasm_linker_code::command(final_functions.ctors_id, params, values[&r].try_into()?, dtor()?);
-            wrapper_ids.insert(r, wrapper_start + wrappers.len() as u32);
-            wrappers.push((ty, body));
-        }
+            Ok((ty, body))
+        })?;
     }
     final_functions.function_count += wrappers.len() as u32;
     // As in wasm-ld, table slots and GOT entries follow the first reference,

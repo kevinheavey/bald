@@ -3706,7 +3706,8 @@ Stages `Starting` and `Customs` of [the WebAssembly claim](wasm-link-claim.md#st
   [WasmReachRuns](../verification/aeneas/WasmReachRuns.lean) proves that from the marks of the walk.
 - The bytes of `call_constructors` are what `Link.Made` asks of `__wasm_call_ctors` (`call_constructors_made`), if each call has the number and results of
   the constructor in its place.
-- The bytes of `command` are what `Link.IsCommand` asks of a wrapped command (`command_made`), if it gets the numbers of the functions that it calls.
+- The bytes of `command` are what `Link.IsCommand` asks of a wrapped command (`command_made`), if it gets the numbers of the functions that it calls. `wrappers` makes one for each
+  command, at the number that exports use (`wrapped_ok`).
 
 In [bald-wasm-runtime](../crates/bald-wasm-runtime/src/runtime.rs), if the segments, addresses and globals that Bald passes are those of the link:
 
@@ -3740,8 +3741,7 @@ threads and on types held for 114 links, half of them with threads. They are pro
 **Next:**
 
 1. That `image::append` and `layout::prepare` pass the right numbers. What `runs_counted` asks of the reader of objects (`Sources`).
-2. The wrappers of commands, `__dso_handle` and `__heap_base`.
-3. That the rows that `places` and `gather` get are `Link.contributions`, once the reader of objects is described, and that the names are UTF-8.
+2. That the rows that `places` and `gather` get are `Link.contributions`, once the reader of objects is described, and that the names are UTF-8.
 
 **Done when** both stages are proved about Bald, given the numbers.
 

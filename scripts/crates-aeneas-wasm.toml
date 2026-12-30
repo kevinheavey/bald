@@ -98,14 +98,38 @@ modules = { OverflowMode = [], WasmDigits = [], WasmRoomSize = ["padded_ok"], Ro
 models = { "core.slice.iter.IterMut.Insts.CoreIterTraitsIteratorIteratorMutAT.position" = "fail", "core.slice.iter.IterMut.Insts.CoreIterTraitsIteratorIteratorMutAT.find" = "fail", "core.slice.iter.IterMut.Insts.CoreIterTraitsIteratorIteratorMutAT.any" = "fail" }
 
 [wasm-linker-code]
-roots = ["crate::constructors", "crate::calls", "crate::call_constructors", "crate::command", "crate::_::parts"]
+roots = ["crate::constructors", "crate::calls", "crate::call_constructors", "crate::command", "crate::wrappers", "crate::_::parts"]
 include = ["bald_wasm_binary::binary::uint", "bald_wasm_binary::binary::blob", "bald_binary_write::_"]
 uses = ["binary-write", "wasm-value-types", "wasm-binary", "wasm-types", "wasm-index-sections"]
 cases = "WasmLinkerCases"
-modules = { WasmLinkerOrder = ["constructors_ordered", "constructors_running", "calls_ok"], WasmLinkerBodies = ["call_constructors_reads", "call_constructors_made", "command_reads", "command_made"], WasmFunctionSpace = [], WasmLinkerParts = ["parts_ok", "parts_placed"] }
+modules = { WasmLinkerOrder = ["constructors_ordered", "constructors_running", "calls_ok"], WasmLinkerBodies = ["call_constructors_reads", "call_constructors_made", "command_reads", "command_made"], WasmFunctionSpace = [], WasmLinkerParts = ["parts_ok", "parts_placed"], WasmLinkerWraps = ["wrappers_ok", "wrapped_ok"] }
 parallel = true
+
+[wasm-linker-code.models]
 # `vec!` declares the type, and nothing here uses it.
-models = { "core.mem.maybe_uninit.MaybeUninit" = "T", "alloc.slice.Slice.sort_by_key" = "fun s f => bald_par.sort.stable (fun a b => do let (x, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f a; let (y, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f b; corecmpOrdInst.cmp x y) s" }
+"core.mem.maybe_uninit.MaybeUninit" = "T"
+"alloc.slice.Slice.sort_by_key" = "fun s f => bald_par.sort.stable (fun a b => do let (x, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f a; let (y, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f b; corecmpOrdInst.cmp x y) s"
+# A hash table is the list of its entries. Hashing never runs.
+"Pair.Insts.CoreHashHash.hash" = "fail"
+"Usize.Insts.CoreHashHash.hash" = "fail"
+"foldhash.fast.FoldHasher" = "Unit"
+"foldhash.fast.RandomState" = "Unit"
+"foldhash.fast.FoldHasher.Insts.CoreHashHasher.finish" = "fail"
+"foldhash.fast.FoldHasher.Insts.CoreHashHasher.write" = "fail"
+"foldhash.fast.RandomState.Insts.CoreHashBuildHasherFoldHasher.build_hasher" = "fail"
+"equivalent.Equivalent.Blanket.equivalent" = "fun q k => do let k ← coreborrowBorrowInst.borrow k; corecmpEqInst.partialEqInst.eq q k"
+"hashbrown_1.map.HashMap" = "List (K × V)"
+"hashbrown_1.map.HashMapKVRandomStateGlobal.new" = "ok []"
+"hashbrown_1.map.HashMap.contains_key" = """
+fun m q => m.foldr (fun (k, _) rest => do
+    let same ← equivalentEquivalentInst.equivalent q k
+    if same then ok true else rest) (ok false)"""
+"hashbrown_1.map.HashMap.insert" = """
+fun m k v => do
+    let old ← m.foldr (fun (l, w) rest => do
+      let same ← corecmpEqInst.partialEqInst.eq k l
+      if same then ok (some w) else rest) (ok none)
+    ok (old, (k, v) :: m)"""
 
 [wasm-runtime]
 roots = ["crate::runtime::start", "crate::runtime::init_tls", "crate::runtime::init_memory", "crate::runtime::apply_relocations", "crate::runtime::init_bss"]

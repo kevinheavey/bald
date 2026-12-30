@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 use bald_wasm_binary::binary::{blob, uint};
+use hashbrown::HashMap;
 
 /// A file and a symbol of it.
 pub type Row = (usize, usize);
@@ -46,6 +47,27 @@ pub fn call_constructors(calls: &[(u32, usize)]) -> Vec<u8> {
     }
     body.push(0x0b);
     body
+}
+
+/// The types and bodies of functions, and the numbers of those that wrap commands.
+pub type Wrappers = (Vec<(u32, Vec<u8>)>, HashMap<Row, u32>);
+
+/// One function around each command, numbered from `first` on. More than one name can export a command.
+/// `wrap` gives the type and body.
+pub fn wrappers<E>(
+    commands: &[Row],
+    first: u32,
+    wrap: impl Fn(Row) -> Result<(u32, Vec<u8>), E>,
+) -> Result<Wrappers, E> {
+    let mut functions = Vec::new();
+    let mut numbers = HashMap::new();
+    for &command in commands {
+        if !numbers.contains_key(&command) {
+            numbers.insert(command, first + functions.len() as u32);
+            functions.push(wrap(command)?);
+        }
+    }
+    Ok((functions, numbers))
 }
 
 /// The body of an exported command. As in wasm-ld, it calls `constructors`, which is
@@ -168,6 +190,16 @@ mod tests {
         // Without __wasm_call_ctors there is nothing to call, and the index
         // it would have had belongs to another function.
         assert_eq!(command(None, 0, 9, None), [0, 0x10, 9, 0x0b]);
+    }
+
+    #[test]
+    fn a_command_has_one_wrapper_whatever_its_names() {
+        let wrap = |r: Row| if r.0 == 9 { Err("no") } else { Ok((r.1 as u32, vec![r.0 as u8])) };
+        let (functions, numbers) = wrappers(&[(1, 2), (3, 4), (1, 2), (5, 6)], 7, wrap).unwrap();
+        assert_eq!(functions, [(2, vec![1]), (4, vec![3]), (6, vec![5])]);
+        assert_eq!([(1, 2), (3, 4), (5, 6)].map(|r| numbers[&r]), [7, 8, 9]);
+        assert_eq!(numbers.len(), 3);
+        assert_eq!(wrappers(&[(1, 2), (9, 0)], 7, wrap), Err("no"));
     }
 
     #[test]
