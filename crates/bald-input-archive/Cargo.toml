@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-archive-walk.workspace = true
 bald-input-archive-index.workspace = true
 bald-par.workspace = true
 bald-input-cache-state.workspace = true
