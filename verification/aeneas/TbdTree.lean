@@ -8,6 +8,7 @@ open SliceScan RustText MachoLink.Yaml MachoLink.Bald
 open bald_macho_tbd_syntax.schema (SymbolKey)
 set_option linter.unusedSimpArgs false
 abbrev Json := serde_json.value.Value
+variable {σ : Type} [Foreign σ]
 
 /-- What the Lean linker makes of a value. -/
 def Made (j : Json) (n : Node) : Prop := ∃ depth, ofJson depth j = .ok n
@@ -1100,4 +1101,380 @@ theorem tree_serves {want link install st} (k : Linking want link install st) {i
         refine .inl ⟨l1,(ParseRun.same b).symm,?_⟩
         rw [k.wanted tz e3 h2,Bool.eq_false_iff.mpr y]; simp
 
+/-! A library -/
+
+/-- A text of the first item of a list. -/
+def fiveFirst (n : Node) (key item : String) : CoreLink.Result (Option String) := do
+  let some e := (← n.items key).head? | return none
+  let some v := e.get? item | return none
+  return some (← v.string item)
+
+def fiveVersion (n : Node) (key : String) : CoreLink.Result Nat := do
+  match ← fiveFirst n key "version" with
+  | some v => MachoLink.Read.readVersion v
+  | none => return 0x10000
+
+theorem tree_first {j : Json} {n : Node} (made : Made j n) {key item : String} {hk hi} (a1 : spelled (raw (bytes key)) = key) (a2 : spelled (raw (bytes item)) = item) {o}
+    (h : tree.first j (toStr key hk) (toStr item hi) = ok o) {l} (lean : fiveFirst n key item = .ok l) : o.map S = l := by
+  unfold fiveFirst at lean
+  obtain ⟨ys,l1,lean⟩ := Stub.ok_split lean
+  unfold tree.first at h
+  peel h with o1 h1
+  obtain ⟨b1,b2⟩ := array_ok made a1 h1 l1
+  peel h with cf cfe
+  rcases ParseRun.tried.mp cfe with ⟨v,rfl,rfl⟩ | ⟨rfl,rfl⟩
+  rotate_left
+  · obtain ⟨rfl,_⟩ := b1 rfl
+    cases lean
+    have h : ok (none : Option Str) = ok o := by simpa [core.option.FromResidual.from_residual] using h
+    cases ParseRun.same h
+    rfl
+  simp only at h
+  peel h with o2 h2
+  have all := (b2 v rfl).1
+  have h2 : o2 = v.val.head? := by
+    have := h2
+    simp only [core.slice.Slice.first,alloc.vec.Vec.deref] at this
+    rw [← ParseRun.same this,Slice.from_val]
+  subst h2
+  peel h with cf1 cfe1
+  generalize v.val = w at all cfe1
+  cases all with
+  | nil =>
+    cases lean
+    rcases ParseRun.tried.mp cfe1 with ⟨_,x,_⟩ | ⟨_,rfl⟩
+    · cases x
+    have h : ok (none : Option Str) = ok o := by simpa [core.option.FromResidual.from_residual] using h
+    cases ParseRun.same h
+    rfl
+  | @cons x y xs ys m _ =>
+    rcases ParseRun.tried.mp cfe1 with ⟨_,x,rfl⟩ | ⟨x,_⟩
+    rotate_left
+    · cases x
+    cases x
+    simp only [List.head?_cons] at lean h
+    obtain ⟨c1,c2⟩ := string_ok m a2 h
+    cases g : y.get? item with
+    | none => simp only [g] at lean; cases lean; rw [c1 g]; rfl
+    | some u =>
+      simp only [g] at lean
+      obtain ⟨w,e,lean⟩ := Stub.ok_split lean
+      cases lean
+      obtain ⟨t,rfl,tz⟩ := c2 _ _ _ g e
+      exact congrArg some tz
+
+theorem tree_version (versions : Versions σ) {j : Json} {n : Node} (made : Made j n) {key : String} {hk} (a1 : spelled (raw (bytes key)) = key) {v}
+    (h : tree.version (σ := σ) j (toStr key hk) = ok v) {m} (lean : fiveVersion n key = .ok m) : ∃ o, Version v o ∧ Stub.Given o m := by
+  unfold fiveVersion at lean
+  obtain ⟨l,l1,lean⟩ := Stub.ok_split lean
+  unfold tree.version at h
+  peel h with o h1
+  have e := tree_first made a1 (by decide +kernel) h1 l1
+  subst e
+  cases o with
+  | none =>
+    cases lean
+    cases ParseRun.same h
+    exact ⟨none,rfl,rfl⟩
+  | some t =>
+    simp only [Option.map_some] at lean h
+    peel h with r hr
+    obtain ⟨x,rfl,xm⟩ := versions t r hr m lean
+    cases ParseRun.same h
+    refine ⟨some (S t),fun k hk => ?_,lean⟩
+    rw [lean] at hk; cases hk; exact xm
+
+/-- What the Lean linker reads of a library, part by part. -/
+structure Five (n : Node) (st : MachoLink.Read.Stub) : Prop where
+  name_ : fiveFirst n "install_names" "name" = .ok (some st.installName)
+  current : fiveVersion n "current_versions" = .ok st.current
+  compatibility : fiveVersion n "compatibility_versions" = .ok st.compatibility
+  targets : ∃ ys, n.items "target_info" = .ok ys ∧ ys.mapM fiveTarget = .ok st.targets
+  exports : ∃ ys1 ys2 zs1 zs2, n.items "exported_symbols" = .ok ys1 ∧ n.items "reexported_symbols" = .ok ys2 ∧ ys1.mapM fiveExport = .ok zs1 ∧ ys2.mapM fiveExport = .ok zs2 ∧ st.exports = zs1++zs2
+  umbrella : ∃ ys, n.items "parent_umbrellas" = .ok ys ∧ ys.mapM fiveUmbrella = .ok st.umbrella
+  reexports : MachoLink.Read.entries n "reexported_libraries" "names" [] = .ok st.reexports
+  clients : MachoLink.Read.entries n "allowable_clients" "clients" [] = .ok st.clients
+
+theorem mapM_append {α β : Type} {f : α → CoreLink.Result β} : ∀ {xs ys : List α} {zs}, (xs++ys).mapM f = .ok zs → ∃ a b, xs.mapM f = .ok a ∧ ys.mapM f = .ok b ∧ zs = a++b
+  | [], ys, zs, h => ⟨[],zs,rfl,h,rfl⟩
+  | x::xs, ys, zs, h => by
+    obtain ⟨y,zs',e1,e2,rfl⟩ := Stub.mapM_cons_ok (show (x::(xs++ys)).mapM f = .ok zs from h)
+    obtain ⟨a,b,h1,h2,rfl⟩ := mapM_append e2
+    refine ⟨y::a,b,?_,h2,rfl⟩
+    rw [List.mapM_cons,e1,h1]; rfl
+
+theorem five_is {n : Node} {st} (h : MachoLink.Read.readFive n = .ok st) : Five n st := by
+  have h : (do
+      let some installName ← fiveFirst n "install_names" "name" | throw "missing install name"
+      let targets ← (← n.items "target_info").mapM fiveTarget
+      let exports ← (← ["exported_symbols","reexported_symbols"].mapM n.items).flatten.mapM fiveExport
+      let umbrella ← (← n.items "parent_umbrellas").mapM fiveUmbrella
+      return {
+        installName, current := ← fiveVersion n "current_versions", compatibility := ← fiveVersion n "compatibility_versions"
+        targets, exports, umbrella, reexports := ← MachoLink.Read.entries n "reexported_libraries" "names" []
+        runpaths := ← MachoLink.Read.entries n "rpaths" "paths" [], clients := ← MachoLink.Read.entries n "allowable_clients" "clients" [] } : CoreLink.Result MachoLink.Read.Stub) = .ok st := h
+  obtain ⟨o,e1,h⟩ := Stub.ok_split h
+  cases o with
+  | none => cases h
+  | some install =>
+  simp only at h
+  obtain ⟨ys,e2,h⟩ := Stub.ok_split h
+  obtain ⟨ts,e3,h⟩ := Stub.ok_split h
+  obtain ⟨xs,e4,h⟩ := Stub.ok_split h
+  obtain ⟨es,e5,h⟩ := Stub.ok_split h
+  obtain ⟨us,e6,h⟩ := Stub.ok_split h
+  obtain ⟨um,e7,h⟩ := Stub.ok_split h
+  obtain ⟨cu,e8,h⟩ := Stub.ok_split h
+  obtain ⟨co,e9,h⟩ := Stub.ok_split h
+  obtain ⟨re,e10,h⟩ := Stub.ok_split h
+  obtain ⟨rp,_,h⟩ := Stub.ok_split h
+  obtain ⟨cl,e12,h⟩ := Stub.ok_split h
+  cases h
+  obtain ⟨x1,r1,f1,g1,rfl⟩ := Stub.mapM_cons_ok e4
+  obtain ⟨x2,r2,f2,g2,rfl⟩ := Stub.mapM_cons_ok g1
+  cases g2
+  obtain ⟨z1,z2,k1,k2,rfl⟩ := mapM_append (show (x1++x2).mapM fiveExport = .ok es by simpa using e5)
+  exact ⟨e1,e8,e9,⟨_,e2,e3⟩,⟨_,_,_,_,f1,f2,k1,k2,rfl⟩,⟨_,e6,e7⟩,e10,e12⟩
+
+theorem pick_append {α : Type} {w : MachoLink.Read.Slice → Bool} {xs ys : List (For α)} : MachoLink.Read.pick w (xs++ys) = MachoLink.Read.pick w xs++MachoLink.Read.pick w ys := by
+  unfold MachoLink.Read.pick; rw [List.filter_append,List.flatMap_append]
+
+/-- Bald's record with one more library. -/
+theorem Kept.more {stub stub1 : Stub} {ss : List Stub.State} (k : Kept stub ss) {s : Stub.State} (exports : names_ stub1.lists.exports = names_ stub.lists.exports++s.exports)
+    (weak : names_ stub1.lists.weak_exports = names_ stub.lists.weak_exports++s.weak) (threads : names_ stub1.lists.thread_local_exports = names_ stub.lists.thread_local_exports++s.threads)
+    (reexports : stub1.lists.reexported.val.map CoreLink.named = stub.lists.reexported.val.map CoreLink.named++s.reexports)
+    (clients : stub1.clients.val.map CoreLink.named = stub.clients.val.map CoreLink.named++s.clients) (later : ss ≠ [] → s.clients = [])
+    (umbrella : if ss.isEmpty then stub1.umbrella.map CoreLink.named = s.umbrella else stub1.umbrella = stub.umbrella)
+    {lib : Library} (libraries : stub1.libraries.val = stub.libraries.val++[lib]) (placed : Placed lib ss s) : Kept stub1 (ss++[s]) := by
+  refine ⟨?_,?_,?_,?_,?_,?_,?_,?_⟩
+  · rw [List.flatMap_append,List.flatMap_singleton,exports,k.exports]
+  · rw [List.flatMap_append,List.flatMap_singleton,weak,k.weak]
+  · rw [List.flatMap_append,List.flatMap_singleton,threads,k.threads]
+  · rw [List.flatMap_append,List.flatMap_singleton,reexports,k.reexports]
+  · rw [clients,k.clients]
+    cases ss with
+    | nil => simp
+    | cons x xs => rw [later (by simp)]; simp
+  · cases ss with
+    | nil => simpa using umbrella
+    | cons x xs => rw [show stub1.umbrella = stub.umbrella by simpa using umbrella,k.umbrella]; simp
+  · rw [libraries,List.length_append,List.length_append,k.count]; rfl
+  · intro i lib' s' h1 h2
+    rw [libraries] at h1
+    rcases Nat.lt_or_ge i ss.length with lt | ge
+    · rw [List.getElem?_append_left (by rw [k.count]; exact lt)] at h1
+      rw [List.getElem?_append_left lt] at h2
+      rw [List.take_append_of_le_length (Nat.le_of_lt lt)]
+      exact k.libraries i lib' s' h1 h2
+    · rw [List.getElem?_append_right (by rw [k.count]; exact ge),k.count] at h1
+      rw [List.getElem?_append_right ge] at h2
+      have i0 : i-ss.length = 0 := by
+        have := (List.getElem?_eq_some_iff.mp h2).1
+        simp at this; omega
+      rw [i0] at h1 h2
+      cases h1; cases h2
+      rw [List.take_append_of_le_length (by omega),List.take_of_length_le ge]
+      exact placed
+
+/-- Whether something is for the link depends on how the file is named. -/
+def implicitly (want : targets.Want) (ss : List Stub.State) : Bool := if ss.isEmpty then want.implicit else true
+
+theorem library_ok {K : Type} {keeper : Keep K} {keep : K} {asked rt} (asks : Asks keeper keep asked rt) (quiet : Quiet rt asked) (versions : Versions σ) {want : targets.Want} {link : MachoLink.Wanted}
+    (aimed : Aimed want link) {stub stub' : Stub} {ss : List Stub.State} (k : Kept stub ss) {j : Json} {n : Node} (made : Made j n) {b}
+    (run : tree.library (σ := σ) true keeper stub j (some want) keep = ok (b,stub')) {st} (lean : MachoLink.Read.readFive n = .ok st) (path : String) :
+    (st.choose path link (implicitly want ss) = none ∧ b = false ∧ stub' = stub) ∨
+    ∃ l s, st.choose path link (implicitly want ss) = some l ∧ b = true ∧ s.root = ss.isEmpty ∧ Stub.Agrees (aim want asked) s l ∧ Kept stub' (ss++[s]) := by
+  have five := five_is lean
+  unfold tree.library at run
+  peel run with root hr
+  have root_ : root = ss.isEmpty := by
+    have := ParseRun.same hr
+    rw [← this]
+    have c := k.count
+    show decide (stub.libraries.val.length = 0) = _
+    rw [c]; cases ss <;> simp
+  peel run with x hx
+  obtain ⟨want1,implicit⟩ := x
+  obtain ⟨rfl,rfl⟩ : want1 = some want ∧ implicit = implicitly want ss := by
+    unfold implicitly
+    rw [← root_]
+    cases root <;> (simp only [Bool.false_eq_true,ite_false,ite_true] at hx ⊢; cases ParseRun.same hx; exact ⟨rfl,rfl⟩)
+  peel run with o ho
+  have name_ := tree_first made (by decide +kernel) (by decide +kernel) ho five.name_
+  cases o with
+  | none => cases name_
+  | some install =>
+  peel run with ins hi
+  obtain rfl : install = ins := ParseRun.same hi
+  have install_ : S install = st.installName := Option.some.inj name_
+  have link_ : Linking want link install st := ⟨aimed,install_⟩
+  peel run with live hl
+  obtain ⟨ys,t1,t2⟩ := five.targets
+  have live_ := tree_serves link_ made hl t1 t2
+  have mine : (st.targets.filter fun t => st.runs link (implicitly want ss) t.1).isEmpty = !live := by
+    rw [live_]; induction st.targets with
+    | nil => rfl
+    | cons t ts ih => rw [List.filter_cons,List.any_cons]; cases st.runs link (implicitly want ss) t.1 <;> simp [ih]
+  unfold MachoLink.Read.Stub.choose
+  simp only
+  rw [mine]
+  rcases ParseRun.tested run with ⟨y,run⟩ | ⟨y,run⟩
+  rotate_left
+  · rw [Bool.eq_false_iff.mpr y]
+    cases ParseRun.same run
+    exact .inl ⟨rfl,rfl,rfl⟩
+  subst y
+  refine .inr ?_
+  simp only [Bool.not_true,Bool.false_eq_true,ite_false]
+  obtain ⟨ys1,ys2,zs1,zs2,x1,x2,x3,x4,x5⟩ := five.exports
+  peel run with l1 h1
+  peel run with l2 h2
+  peel run with v h3
+  peel run with y h4
+  obtain ⟨limited,v1⟩ := y
+  peel run with o1 h5
+  peel run with s h6
+  peel run with i h7
+  peel run with i1 h8
+  peel run with b1 h9
+  peel run with v2 h10
+  cases ParseRun.same run
+  have more := (tree_exports asks quiet link_ made (by decide +kernel) h1 x1 x3).trans (tree_exports asks quiet link_ made (by decide +kernel) h2 x2 x4)
+  rw [← pick_append,← x5] at more
+  have passes_ := tree_passes link_ made h3 five.reexports
+  obtain ⟨c1,c2⟩ := tree_clients made h4 five.clients
+  obtain ⟨o2,v3,v4⟩ := tree_version versions made (by decide +kernel) h7 five.current
+  obtain ⟨o3,v5,v6⟩ := tree_version versions made (by decide +kernel) h8 five.compatibility
+  obtain ⟨⟨E,e1,e2⟩,⟨W,w1,w2⟩,⟨T,q1,q2⟩,re⟩ := more
+  have len {v : alloc.vec.Vec (alloc.vec.Vec Std.U8)} {l : List String} (e : names_ v = l) : (alloc.vec.Vec.len v).val = l.length := by rw [← e]; simp [names_,alloc.vec.Vec.len]
+  have len' {v : alloc.vec.Vec String} {l : List String} (e : v.val.map CoreLink.named = l) : (alloc.vec.Vec.len v).val = l.length := by rw [← e]; simp [alloc.vec.Vec.len]
+  refine ⟨_,{
+      version := 5, root := ss.isEmpty, implicit := implicitly want ss, «name» := some st.installName, current := o2, compatibility := o3,
+      umbrella := (MachoLink.Read.pick (st.runs link (implicitly want ss)) st.umbrella).head?, exports := E, weak := W, threads := T,
+      reexports := MachoLink.Read.pick (st.runs link (implicitly want ss)) st.reexports, clients := if root then anyone_ st.clients else [], limited := limited },rfl,rfl,rfl,?_,?_⟩
+  · refine ⟨rfl,v4,v6,fun x => ?_,fun x => ?_,fun x => ?_,fun x => ?_,fun r x => ?_,fun l => ?_,fun _ => rfl⟩
+    · rw [e2]; simp only [Stub.mem_distinct]; exact Iff.rfl
+    · rw [w2]; simp only [Stub.mem_distinct]
+    · rw [q2]; simp only [Stub.mem_distinct]; exact Iff.rfl
+    · simp only [List.mem_mergeSort,Stub.mem_distinct]
+    · have r : root = true := root_.trans r
+      simp only [r,ite_true,Stub.mem_distinct]; exact Iff.rfl
+    · refine c2 fun e => l ?_
+      obtain h | h := List.eq_nil_or_concat (MachoLink.Read.distinct (anyone_ st.clients))
+      · exact h
+      · obtain ⟨_,z,h⟩ := h
+        have := Stub.mem_distinct.mp (show z ∈ MachoLink.Read.distinct (anyone_ st.clients) by rw [h]; simp)
+        rw [e] at this; cases this
+  · refine k.more e1 w1 q1 ?_ c1 ?_ ?_ (pushed_ok h10) ⟨?_,v3,v5,rfl,len k.exports,len k.weak,len k.threads,len' k.reexports⟩
+    · rw [← re]; exact passes_
+    · intro ne
+      have : root = false := by rw [root_]; cases ss <;> simp_all
+      simp [this]
+    · rw [← root_]
+      cases root with
+      | true =>
+        obtain ⟨us,u1,u2⟩ := five.umbrella
+        exact tree_umbrella link_ made h5 u1 u2
+      | false => exact (ParseRun.same h5).symm
+    · rw [owned_ok h6]; exact congrArg some install_.symm
+
+/-! A file -/
+
+theorem tree_loop {K : Type} {keeper : Keep K} {keep : K} {asked rt} (asks : Asks keeper keep asked rt) (quiet : Quiet rt asked) (versions : Versions σ) {want : targets.Want} {link : MachoLink.Wanted}
+    (aimed : Aimed want link) {v : Slice Json} {sts} (all : List.Forall₂ (fun j st => ∃ n, Made j n ∧ MachoLink.Read.readFive n = .ok st) v.val sts) {stub stub' : Stub} {s : Stub.State} (k : Kept stub [s])
+    (run : tree.read_loop (σ := σ) true keeper ⟨v,0⟩ (some want) keep stub = ok stub') (path : String) :
+    ∃ more, Kept stub' (s::more) ∧ List.Forall₂ (Stub.Agrees (aim want asked)) more (sts.filterMap (·.choose path link true)) := by
+  unfold tree.read_loop at run
+  refine walk all (fun pre (x : Stub) => ∃ more, Kept x (s::more) ∧ List.Forall₂ (Stub.Agrees (aim want asked)) more (pre.filterMap (·.choose path link true)))
+    (fun (x : Stub) => ∃ more, Kept x (s::more) ∧ List.Forall₂ (Stub.Agrees (aim want asked)) more (sts.filterMap (·.choose path link true))) ?_ ?_ ⟨[],k,.nil⟩ run
+  · intro it x out nx i b
+    unfold tree.read_loop.body at b
+    simp only [nx,bind_ok,bind_tc_ok] at b
+    exact ⟨_,(ParseRun.same b).symm,i⟩
+  · rintro it it1 x out pre j st post nx ⟨n,made,five⟩ _ ⟨more,k,all⟩ b
+    unfold tree.read_loop.body at b
+    simp only [nx,bind_ok,bind_tc_ok] at b
+    peel b with y hy
+    obtain ⟨live,x1⟩ := y
+    refine .inl ⟨x1,(ParseRun.same b).symm,?_⟩
+    rw [List.filterMap_append]
+    rcases library_ok asks quiet versions aimed k made hy five path with ⟨c,_,rfl⟩ | ⟨l,s1,c,_,_,ag,k1⟩
+    · refine ⟨more,k,?_⟩
+      have c : st.choose path link true = none := c
+      simpa [c] using all
+    · refine ⟨more++[s1],by simpa using k1,?_⟩
+      have c : st.choose path link true = some l := c
+      simp only [List.filterMap_cons,c,List.filterMap_nil]
+      exact List.rel_append all (.cons ag .nil)
+
+/-- Bald and the Lean linker find the same libraries in the tree of a stub of version 5. -/
+theorem tree_ok {K : Type} {keeper : Keep K} {keep : K} {asked rt} (asks : Asks keeper keep asked rt) (quiet : Quiet rt asked) (versions : Versions σ) {want : targets.Want} {link : MachoLink.Wanted}
+    (aimed : Aimed want link) {j : Json} {o} (run : tree.read (σ := σ) true keeper j (some want) keep = ok o) (path : String) {st sts l}
+    (h : MachoLink.Read.readTree j = .ok (st::sts)) (chosen : st.choose path link want.implicit = some l) :
+    ∃ stub, o = some stub ∧ SameFile asked stub (l::sts.filterMap (·.choose path link true)) := by
+  unfold MachoLink.Read.readTree at h
+  obtain ⟨_,_,h⟩ := Stub.ok_split h
+  obtain ⟨n,mk,h⟩ := Stub.ok_split h
+  have made : Made j n := ⟨_,mk⟩
+  cases g : n.get? "main_library" with
+  | none => simp only [g] at h; cases h
+  | some m =>
+  simp only [g] at h
+  obtain ⟨ys,l1,h⟩ := Stub.ok_split h
+  obtain ⟨_,_,e1,e2,e3⟩ := Stub.mapM_cons_ok h
+  cases e3
+  unfold tree.read at run
+  peel run with stub0 h0
+  peel run with o1 h1
+  obtain ⟨a1,a2⟩ := value_ok made (by decide +kernel) h1
+  peel run with cf cfe
+  rcases ParseRun.tried.mp cfe with ⟨v,rfl,rfl⟩ | ⟨rfl,rfl⟩
+  rotate_left
+  · rw [a1 rfl] at g; cases g
+  obtain ⟨m',g',made'⟩ := a2 v rfl
+  rw [g] at g'
+  cases g'
+  simp only at run
+  peel run with y hy
+  obtain ⟨live,stub1⟩ := y
+  rcases library_ok asks quiet versions aimed (default_ok h0) made' hy e1 path with ⟨c,_,_⟩ | ⟨l',s,c,rfl,root,ag,k⟩
+  · rw [show implicitly want [] = want.implicit from rfl,chosen] at c; cases c
+  rw [show implicitly want [] = want.implicit from rfl,chosen] at c
+  cases c
+  peel run with o2 h2
+  obtain ⟨b1,b2⟩ := array_ok made (by decide +kernel) h2 l1
+  have done_ {stub more} (k : Kept stub (s::more)) (all : List.Forall₂ (Stub.Agrees (aim want asked)) more (sts.filterMap (·.choose path link true))) : SameFile asked stub (l::sts.filterMap (·.choose path link true)) := by
+    exact kept_same k (fun s' m => by cases m; exact root) (.cons ag all)
+  cases o2 with
+  | none =>
+    obtain ⟨rfl,_⟩ := b1 rfl
+    cases e2
+    exact ⟨_,(ParseRun.same run).symm,done_ (more := []) k .nil⟩
+  | some w =>
+    simp only at run
+    peel run with it hi
+    obtain rfl := ParseRun.same hi
+    peel run with stub2 h3
+    obtain ⟨more,k,all⟩ := tree_loop asks quiet versions aimed (v := alloc.vec.Vec.deref w) (each_ (show List.Forall₂ Made (alloc.vec.Vec.deref w).val ys by simpa [alloc.vec.Vec.deref] using (b2 w rfl).1) e2) k h3 path
+    exact ⟨_,(ParseRun.same run).symm,done_ k all⟩
+#print axioms tree_ok
+
+/-- The same for a file, if the libraries that Bald and the Lean linker use for JSON make the same tree of it. -/
+theorem json_ok {K : Type} {keeper : Keep K} {keep : K} {asked rt} (asks : Asks keeper keep asked rt) (quiet : Quiet rt asked) (versions : Versions σ) {want : targets.Want} {link : MachoLink.Wanted}
+    (aimed : Aimed want link) {j : Json} {o} (run : tree.read (σ := σ) true keeper j (some want) keep = ok o) {b : ByteArray} (open_ : MachoLink.Read.opening b = '{')
+    (parsed : ∀ t, String.fromUTF8? b = some t → Lean.Json.parse t = .ok j) (path : String) {libs}
+    (lean : MachoLink.Library.readStub path link b want.implicit = .ok libs) : ∃ stub, o = some stub ∧ SameFile asked stub libs.toList := by
+  obtain ⟨st,sts,l,h,chosen,e⟩ := chosen_ok lean
+  unfold MachoLink.Read.readStubs at h
+  rw [open_] at h
+  simp only [BEq.rfl,ite_true] at h
+  cases text : String.fromUTF8? b with
+  | none => simp only [text] at h; cases h
+  | some t =>
+  simp only [text] at h
+  obtain ⟨j',p,h⟩ := Stub.ok_split h
+  obtain rfl : j' = j := Except.ok.inj (p.symm.trans (parsed t text))
+  rw [e]
+  exact tree_ok asks quiet versions aimed run path h chosen
+#print axioms json_ok
 end bald_macho_tbd_lines

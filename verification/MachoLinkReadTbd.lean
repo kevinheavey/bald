@@ -273,14 +273,17 @@ def readTagged : String × Node → Result Stub
     readFour n
   | (tag,_) => throw s!"unknown kind of stub {tag}"
 
+/-- What a JSON stub describes. -/
+def readTree (tree : Lean.Json) : Result (List Stub) := do
+  require (match tree.getObjValD "tapi_tbd_version" with | .num n => n == 5 | _ => false) "expected version 5 of a JSON stub"
+  let root ← ofJson 16 tree
+  let some main := root.get? "main_library" | throw "missing main_library"
+  (main :: (← root.items "libraries")).mapM readFive
+
 def readStubs (b : ByteArray) : Result (List Stub) := do
   if opening b == '{' then
     let some text := String.fromUTF8? b | throw "JSON is not UTF-8"
-    let tree ← Lean.Json.parse text
-    require (match tree.getObjValD "tapi_tbd_version" with | .num n => n == 5 | _ => false) "expected version 5 of a JSON stub"
-    let root ← ofJson 16 tree
-    let some main := root.get? "main_library" | throw "missing main_library"
-    (main :: (← root.items "libraries")).mapM readFive
+    readTree (← Lean.Json.parse text)
   else (← readDocuments b).mapM readTagged
 
 /-- Whether a file looks like a stub: JSON, a comment or a YAML document. -/

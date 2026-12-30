@@ -224,6 +224,32 @@ theorem starts_dash {K : Type} {keeper : Keep K} {keep : K} {want : targets.Want
   · have c : ¬ 0 < (Slice.len t).val := c
     exact .inl (List.eq_nil_of_length_eq_zero (by simpa [Slice.len] using c))
 
+/-- The libraries of a file that the Lean linker keeps. -/
+theorem chosen_ok {path : String} {link : MachoLink.Wanted} {b : ByteArray} {implicit : Bool} {libs} (lean : MachoLink.Library.readStub path link b implicit = .ok libs) :
+    ∃ st sts l, MachoLink.Read.readStubs b = .ok (st::sts) ∧ st.choose path link implicit = some l ∧ libs.toList = l::sts.filterMap (·.choose path link true) := by
+  have lean : (do
+      let main::others ← MachoLink.Read.readStubs b | throw "empty stub"
+      let some main := main.choose path link implicit | throw s!"{main.installName} is not for {MachoLink.Read.archName link.arch} on platform {link.platform}"
+      return #[main]++(others.filterMap (·.choose path link true)).toArray : CoreLink.Result (Array MachoLink.Library)) = .ok libs := by
+    unfold MachoLink.Library.readStub CoreLink.label at lean
+    generalize (do
+      let main::others ← MachoLink.Read.readStubs b | throw "empty stub"
+      let some main := main.choose path link implicit | throw s!"{main.installName} is not for {MachoLink.Read.archName link.arch} on platform {link.platform}"
+      return #[main]++(others.filterMap (·.choose path link true)).toArray : CoreLink.Result (Array MachoLink.Library)) = x at lean ⊢
+    cases x with
+    | ok => exact lean
+    | error => cases lean
+  obtain ⟨sts,h1,lean⟩ := Stub.ok_split lean
+  cases sts with
+  | nil => cases lean
+  | cons st sts =>
+  cases x : st.choose path link implicit with
+  | none => simp only [x] at lean; cases lean
+  | some l =>
+  simp only [x] at lean
+  cases lean
+  exact ⟨st,sts,l,h1,x,by simp⟩
+
 /-- Bald and the Lean linker find the same libraries in a text stub, if Bald's reader of ordinary ones takes it and the Lean linker does too. -/
 theorem stub_ok {K : Type} {keeper : Keep K} {keep : K} {asked rt} (asks : Asks keeper keep asked rt) (quiet : Quiet rt asked) (versions : Versions σ) {want : targets.Want} {link : MachoLink.Wanted}
     (aimed : Aimed want link) {t : Str} {stub : Stub} (run : read (σ := σ) keeper t want keep = ok (.Ok stub)) {b : ByteArray} (text : b.data.toList = raw t.val) (path : String) {libs}
@@ -242,19 +268,7 @@ theorem stub_ok {K : Type} {keeper : Keep K} {keep : K} {asked rt} (asks : Asks 
     exact ⟨y,x,z⟩
   have dash := starts_dash run
   obtain ⟨ss,k,all⟩ := read_ok asks quiet versions clean (t.val.length+1) 0#usize stub0 [] (by omega) (Nat.zero_le _) (default_ok h0) run
-  have lean : (do
-      let main::others ← MachoLink.Read.readStubs b | throw "empty stub"
-      let some main := main.choose path link want.implicit | throw s!"{main.installName} is not for {MachoLink.Read.archName link.arch} on platform {link.platform}"
-      return #[main]++(others.filterMap (·.choose path link true)).toArray : CoreLink.Result (Array MachoLink.Library)) = .ok libs := by
-    unfold MachoLink.Library.readStub CoreLink.label at lean
-    generalize (do
-      let main::others ← MachoLink.Read.readStubs b | throw "empty stub"
-      let some main := main.choose path link want.implicit | throw s!"{main.installName} is not for {MachoLink.Read.archName link.arch} on platform {link.platform}"
-      return #[main]++(others.filterMap (·.choose path link true)).toArray : CoreLink.Result (Array MachoLink.Library)) = x at lean ⊢
-    cases x with
-    | ok => exact lean
-    | error => cases lean
-  obtain ⟨sts,h1,lean⟩ := Stub.ok_split lean
+  obtain ⟨st,sts',l,h1,x,e_⟩ := chosen_ok lean
   -- It isn't JSON.
   have open_ : (MachoLink.Read.opening b == '{') = false := by
     unfold MachoLink.Read.opening
@@ -280,25 +294,20 @@ theorem stub_ok {K : Type} {keeper : Keep K} {keep : K} {asked rt} (asks : Asks 
   obtain ⟨ds,e,ser⟩ := all _ (by rw [len]; omega) _ (by rw [len]; omega) [] docs h2
   obtain rfl : docs = ds := by simpa using e
   cases docs with
-  | nil => cases h1; cases lean
+  | nil => cases h1
   | cons d ds =>
   obtain ⟨tag,node⟩ := d
   obtain ⟨ver,s,tree,live,doc,rfl,some_,ser⟩ := ser
-  obtain ⟨st,sts',e1,e2,rfl⟩ := Stub.mapM_cons_ok h1
+  obtain ⟨_,_,e1,e2,e3⟩ := Stub.mapM_cons_ok h1
+  cases e3
   have impl : s.implicit = want.implicit := by rw [doc.implicit]; simp
   obtain ⟨c1,c2⟩ := choose_ok aimed doc e1 path
-  rw [impl] at c1 c2
-  cases x : st.choose path link want.implicit with
-  | none => simp only [x] at lean; cases lean
-  | some l =>
-  simp only [x] at lean
-  cases lean
-  rw [x] at c1
+  rw [impl,x] at c1 c2
   obtain rfl := c1.mpr rfl
   obtain ⟨more,e,all2⟩ := series_ok aimed path ser (by simp) e2
   have ss_ : ss = s::more := by rw [e]; simp
   subst ss_
-  have := kept_same k (fun s' m => by cases m; exact doc.root) (.cons (c2 l x) all2)
-  simpa using this
+  rw [e_]
+  exact kept_same k (fun s' m => by cases m; exact doc.root) (.cons (c2 l rfl) all2)
 #print axioms stub_ok
 end bald_macho_tbd_lines
