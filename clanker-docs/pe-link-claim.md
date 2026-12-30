@@ -446,13 +446,19 @@ instead of a symbol. Both are corrected.
 `collected` gets the second one from smaller parts: each section adds what its fields need, everything else in the list is elsewhere (slots, jumps, tables), and `Lone`, which says that no two fields
 at one address disagree. Places that overlap are only those that ICF has folded.
 
-`swept_collected` joins the sections: the list is right if Bald goes through all sections whose fields count, one copy of each that ICF has folded (`Sweeps`), and each adds `Link.adds` for its fields.
-`section_filled` in [FieldSection](../verification/aeneas/FieldSection.lean) proves the latter for one section. Three parts of the way through all sections are proved, in [KeptSections](../verification/aeneas/KeptSections.lean) and [SectionLoop](../verification/aeneas/SectionLoop.lean):
+`swept_collected` joins the sections: the list is right if Bald goes through all sections whose fields count, one copy of each that ICF has folded, and each adds `Link.adds` for its fields.
+`Sweeps` says what that takes. Bald also writes sections that the claim gives no address: exception rows, and what nothing needs in a link without `/opt:ref`. So `Sweeps.agree`
+only asks that Bald computes the same as the claim where both have a field. `swept_agree` gives it for sections with an address.
+`section_filled` in [FieldSection](../verification/aeneas/FieldSection.lean) proves of one section that it adds `Link.adds`. Three parts of the way through all sections are proved, in [KeptSections](../verification/aeneas/KeptSections.lean) and [SectionLoop](../verification/aeneas/SectionLoop.lean):
 - `kept_gives`: `Placements::kept` gives the sections that the image keeps, each once and with its place. They ascend (`sections_ascend`).
 - `jobs_visited`: `object_jobs` goes through what the image keeps of an object, in order. It hands on each section once, unless the section is folded or has no bytes in the file.
 - `lists_joined`: `concat` puts the lists of the workers one after the other.
 
-Still open: `relocations::apply` around them, and a comparison of `Sweeps` with real links.
+Still open: `relocations::apply` around them.
+
+A patched Bald printed the sections that it writes on 2026-12-30. `Sweeps` held for the 236 real links of the corpus and 995 random ones. Of 293,762 sections in the real ones the claim gives
+187,251 no address, and none of their fields was at the place of another. The comparison showed that a file that itself defines `__CTOR_LIST__` or a bound of the correction list
+used its own empty one in Bald, where LLD and GNU ld give it the linker's. That is fixed.
 
 **What a section adds** is the loop in [`apply_fields`](../crates/bald-pe-fast-reloc/src/fields.rs), which `apply_section` calls. [FieldLoop](../verification/aeneas/FieldLoop.lean) proves of it:
 
