@@ -254,3 +254,21 @@ fn an_iterator_beside_a_list_that_grows() {
     lengths(&mut vec!["xy"], &mut out);
     assert_eq!(out, [2, 3, 3, 1, 3, 3, 5, 5, 1, 5, 3]);
 }
+
+impl<'a> Active<'a> {
+    fn while_moved(&mut self) -> u32 {
+        let mut found = 0;
+        for x in self.left.clone() {
+            self.left.next();
+            self.left.next();
+            found = found * 10 + x;
+        }
+        found
+    }
+}
+#[test]
+fn a_clone_stays() {
+    let items = [1, 2, 3, 4, 5];
+    let mut active = Active::new(&items);
+    assert_eq!((active.while_moved(), active.left.len()), (2345, 0));
+}

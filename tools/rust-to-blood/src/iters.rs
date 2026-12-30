@@ -384,7 +384,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if !kept {
             return Ok(None);
         }
-        let place = if is_mut(t) { self.mut_place(e)? } else { self.place(inner)? };
+        let mut place = if is_mut(t) { self.mut_place(e)? } else { self.place(inner)? };
+        if !is_mut(t) && self.changes_later(inner, &place) {
+            let shown = self.tr.ty(t.peel_refs(), self.span(e))?;
+            place = self.temp("items", &shown, &place);
+        }
         let item = self.item_of(t.peel_refs());
         let (lo, hi) = (format!("{place}.from"), format!("{place}.to"));
         let src = Src::Slice { base: format!("{place}.items"), lo, hi, back: false };
@@ -1328,6 +1332,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 Stage::Scan(self.closure_of(args[2])?, state, t, item)
             }
             "peekable" => {
+                self.pin(&mut pipe, None, span)?;
                 self.settle(&mut pipe)?;
                 if matches!(&pipe.src, Src::Local { call } if call.starts_with("rs.IntoIter.next("))
                     && (item.is_ref() || self.tr.holds_view(item))

@@ -124,3 +124,25 @@ mod tests {
         Evens { from: &[2], left: 1, most: None }.len();
     }
 }
+
+struct Named {
+    name: [u8; 16],
+}
+
+/// The names of the last and the first.
+fn ends(all: &[Named]) -> Vec<&[u8]> {
+    let mut found = Vec::new();
+    let mut one = &all[all.len() - 1];
+    let name = &one.name;
+    one = &all[0];
+    found.push(&name[..2]);
+    let name = &one.name;
+    found.push(&name[1..2]);
+    found
+}
+
+#[test]
+fn a_name_stays() {
+    let all = [Named { name: [1; 16] }, Named { name: [2; 16] }];
+    assert_eq!(ends(&all), [&[2, 2][..], &[1]]);
+}

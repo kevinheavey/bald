@@ -357,3 +357,72 @@ pub fn part_of_more() -> (u32, u32) {
     };
     (steps(), steps())
 }
+
+#[test]
+fn a_closure_keeps_what_it_borrows() {
+    let (one, two) = (vec![1u32, 2], vec![3u32, 4, 5]);
+    let mut list = &one;
+    let sum = || list.iter().sum::<u32>();
+    list = &two;
+    assert_eq!((sum(), list.len()), (3, 3));
+    let mut all = Vec::new();
+    for _ in 0..2 {
+        let last = |by: u32| list[list.len() - 1] * by;
+        list = if list.len() == 3 { &one } else { &two };
+        all.push(last(10));
+    }
+    assert_eq!(all, [50, 20]);
+}
+
+pub struct Seen<'a> {
+    list: &'a [u32],
+    turns: u32,
+}
+
+pub fn through_a_part(other: &[u32]) -> usize {
+    let list = [1, 2, 3];
+    let mut seen = Seen { list: &list, turns: 1 };
+    let len = || seen.list.len();
+    seen.list = other;
+    seen.turns += 1;
+    len() + seen.turns as usize
+}
+
+pub fn beside_a_part() -> u32 {
+    let list = [1, 2, 3];
+    let mut seen = Seen { list: &list, turns: 1 };
+    let sum = || seen.list.iter().sum::<u32>();
+    seen.turns += 1;
+    sum() + seen.turns
+}
+
+#[test]
+fn a_part_beside_a_reference() {
+    assert_eq!(beside_a_part(), 8);
+}
+
+impl Seen<'_> {
+    /// The closure is gone before the list changes.
+    fn turn(&mut self) -> bool {
+        let ends = [1u32, 3].iter().any(|x| self.list.last() == Some(x));
+        self.list = &self.list[1..];
+        self.turns += 1;
+        ends
+    }
+}
+
+#[test]
+fn a_closure_that_is_used_up() {
+    let mut seen = Seen { list: &[1, 2, 3], turns: 0 };
+    assert_eq!((seen.turn(), seen.turn(), seen.list, seen.turns), (true, true, &[3][..], 2));
+}
+
+#[test]
+fn a_kept_look_ahead() {
+    let (one, two) = (vec![1u32, 2], vec![3u32, 4, 5]);
+    let mut list = &one;
+    let mut items = list.iter().map(|x| x * 10).peekable();
+    assert_eq!(items.peek(), Some(&10));
+    list = &two;
+    assert_eq!((items.sum::<u32>(), list.len()), (30, 3));
+}

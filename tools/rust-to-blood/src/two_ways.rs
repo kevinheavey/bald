@@ -92,7 +92,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             return no(span, HERE);
         };
         let thir = self.thir.clone();
-        if self.effects(*scrutinee) {
+        if self.effects(*scrutinee) || arms.iter().any(|&a| thir[a].guard.is_some_and(|g| self.effects(g))) {
             // It is looked at twice.
             return no(span, HERE);
         }
@@ -104,6 +104,10 @@ impl<'tcx> Cx<'_, 'tcx> {
             }
             if other.is_some() || crate::pats::binds(&thir[a].pattern) || thir[a].guard.is_some() {
                 return no(span, HERE);
+            }
+            // The iterator is there in any case.
+            if self.effects(adt.fields[0].expr) {
+                return no(self.span(adt.fields[0].expr), "a choice between iterators that makes one of them");
             }
             other = Some(adt.fields[0].expr);
         }

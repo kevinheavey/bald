@@ -55,6 +55,34 @@ pub fn counted(data: &[u8], many: bool) -> usize {
     parts.count()
 }
 
+/// The guard would be asked for each of the two values.
+pub fn asked<'a, I: Iterator<Item = &'a [u8]>>(
+    data: &'a [u8],
+    single: bool,
+    turns: &std::cell::Cell<usize>,
+    pieces: I,
+) -> Parts<'a, I> {
+    match single {
+        true if turns.replace(5) > 1 => Parts::Single(Some(data).into_iter()),
+        true => Parts::Single(None.into_iter()),
+        false => Parts::Many(pieces),
+    }
+}
+
+pub fn turns(data: &[u8]) -> usize {
+    let turns = std::cell::Cell::new(1);
+    asked(data, true, &turns, data.chunks(2)).count() + turns.get()
+}
+
+/// Only one of the two can fail.
+pub fn made(data: &[u8], single: bool, from: usize) -> usize {
+    let parts = match single {
+        true => Parts::Single(Some(data).into_iter()),
+        false => Parts::Many(data[from..].chunks(from)),
+    };
+    parts.count()
+}
+
 pub struct Section {
     pub start: usize,
     pub size: usize,

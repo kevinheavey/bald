@@ -71,7 +71,8 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
         let text = self.view(lhs)?;
         let span = self.span(init);
-        let base = if self.is_path(&text) && !text.contains('[') {
+        let steady = !self.changes_later(lhs, &text);
+        let base = if self.is_path(&text) && !text.contains('[') && steady {
             text
         } else if let Some((list, i)) = text.strip_suffix(']').and_then(|l| l.rsplit_once(")["))
             && self.is_path(i)
