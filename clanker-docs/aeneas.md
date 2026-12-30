@@ -2918,9 +2918,10 @@ and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations
   symbols of an object are the ones that the Lean linker reads ([what differs](macho-link-claim.md#reading-objects)). The proofs read a successful run backwards
   ([ParseRun](../verification/aeneas/ParseRun.lean)): each step of the Rust has succeeded and so has each step of the Lean linker, so refusals need no theorem.
   Aeneas took too long for the whole parser in one function. Now each load command and each check has its own, which made parsing 0.4 % cheaper.
-- [MachoCutWhole](../verification/aeneas/MachoCutWhole.lean), from `bald-macho-atom-cut`: for any proposed offsets, the pieces that Bald cuts the sections of an object into are
-  [runs of the Lean linker's](macho-link-claim.md#cutting-sections-into-pieces) (`read_cut_ok`). Each step has a module: `order` and `number` (MachoCutNumber), `protect`, `retarget`,
-  the two ways to give out relocations (MachoCutShare), `rebuild` and `place_symbols`. [MachoCutLoops](../verification/aeneas/MachoCutLoops.lean) has the general lemmas about loops over
+- [MachoCutSplit](../verification/aeneas/MachoCutSplit.lean), from `bald-macho-atoms` and `bald-macho-atom-cut`: the pieces that Bald cuts the sections of an object into are
+  [runs of the Lean linker's](macho-link-claim.md#cutting-sections-into-pieces) (`read_split_ok`). For the cutting (`cut_ok` in MachoCutWhole) the offsets don't matter, and each step
+  has a module: `order` and `number` (MachoCutNumber), `protect`, `retarget`, the two ways to give out relocations (MachoCutShare), `rebuild` and `place_symbols`. For the offsets, there is one
+  about records (MachoCutRecords) and one about symbols (MachoCutSymbols). [MachoCutLoops](../verification/aeneas/MachoCutLoops.lean) has the general lemmas about loops over
   `iter_mut` (`Walked`). `number` stops at 2^24 pieces, so no theorem needs an assumption about their number.
 - [MachoFatChoice](../verification/aeneas/MachoFatChoice.lean), from `bald-macho-fat`: which slice of a
   universal file a link takes, for any number of slices that lie in the file. The reference reads

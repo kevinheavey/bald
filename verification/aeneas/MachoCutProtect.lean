@@ -1,7 +1,7 @@
 import MachoCutNames
 
 /-! A section that is cut has only relocations that tell an address in it. -/
-open Aeneas Aeneas.Std Result bald_macho_atom_cut bald_macho_input ParseRun ControlFlow
+open Aeneas Aeneas.Std Result bald_macho_atoms bald_macho_atom_cut bald_macho_input ParseRun ControlFlow
 open MachoInput (recordOf)
 open MachoLink.Bald (Clear names)
 open bald_macho_types (RelocationInfo)

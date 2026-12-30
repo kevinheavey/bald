@@ -1,9 +1,9 @@
+mod offsets;
+
 use bald_macho_atom_cut::{holds_numbers, number_size};
 use bald_macho_input::{MachoObject, MachoSection};
-use bald_macho_types::{
-    MH_SUBSECTIONS_VIA_SYMBOLS, N_ALT_ENTRY, N_WEAK_REF, S_4BYTE_LITERALS, S_8BYTE_LITERALS, S_16BYTE_LITERALS,
-    S_ATTR_PURE_INSTRUCTIONS, S_LITERAL_POINTERS,
-};
+use bald_macho_types::S_ATTR_PURE_INSTRUCTIONS;
+use offsets::{Narrow, can_split, is_large_bss};
 use rayon::prelude::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -36,30 +36,6 @@ pub type Folds = bald_macho_folds::Folds;
 #[doc(hidden)]
 pub fn splittable(sec: &MachoSection) -> bool {
     sec.flags & S_ATTR_PURE_INSTRUCTIONS != 0 && can_split(sec)
-}
-
-/// Whether a section may be cut into per-symbol atoms.
-///
-/// Data counts, not just code. Dead-stripping at whole-`__const` granularity
-/// keeps every constant any surviving object contributed, and drags the code
-/// those constants point at back in with them.
-///
-/// Literal boundaries come from their type, rather than their symbols.
-/// Unwind records and literal pointer tables remain indivisible here.
-#[doc(hidden)]
-fn can_split(sec: &MachoSection) -> bool {
-    if sec.size == 0 || sec.in_segment(bald_macho_types::Segment::Ld) {
-        return false;
-    }
-    if sec.is_section(bald_macho_types::SectionKind::CompactUnwind)
-        || sec.is_section(bald_macho_types::SectionKind::EhFrame)
-    {
-        return false;
-    }
-    if sec.sect_type() == S_LITERAL_POINTERS {
-        return false;
-    }
-    true
 }
 
 /// Cut every code section into one section per symbol-delimited atom.
@@ -180,11 +156,6 @@ fn shared_strings(par: &bald_par::Par, objects: &[MachoObject]) -> Vec<Vec<Vec<b
         .collect()
 }
 
-/// Whether a section's unique literals may stay together in one atom.
-fn runs_of_literals(section: &MachoSection) -> bool {
-    section.size != 0 && (section.sect_type() == 0x2 && section.align_pow2 == 0 || holds_numbers(section))
-}
-
 /// Each literal's range in a section of `sect_type`.
 fn literal_ranges(sect_type: u32, bytes: &[u8]) -> impl Iterator<Item = (usize, usize)> + '_ {
     let size = number_size(sect_type).unwrap_or(1) as usize;
@@ -205,243 +176,17 @@ fn string_ranges(bytes: &[u8]) -> impl Iterator<Item = (usize, usize)> + '_ {
     })
 }
 
-/// A narrow split always cuts functions. Shared-string marks apply only
-/// when splitting literals as well.
-#[derive(Clone, Copy)]
-enum Narrow<'a> {
-    Functions { unexported: bool },
-    WithLiterals { unexported: bool, shared: Option<&'a [Vec<bool>]> },
-}
-
-impl Narrow<'_> {
-    fn split_literals(self) -> bool {
-        matches!(self, Self::WithLiterals { .. })
-    }
-
-    fn shares_numbers(self) -> bool {
-        matches!(self, Self::WithLiterals { shared: Some(_), .. })
-    }
-
-    fn wants(self, obj: &MachoObject, symbol: &bald_macho_types::Nlist64) -> bool {
-        let weak = symbol.is_ext() && symbol.is_weak_def();
-        let (Self::Functions { unexported } | Self::WithLiterals { unexported, .. }) = self;
-        match unexported {
-            false => weak,
-            true => {
-                let exported =
-                    symbol.is_ext() && !symbol.is_private_ext() && !(weak && symbol.n_desc & N_WEAK_REF != 0);
-                weak || !(exported || (!symbol.is_ext() && obj.name_start(symbol) == b'l'))
-            }
-        }
-    }
-}
-
 fn split_object<const KEEP_LSDA: bool>(obj: &mut MachoObject, narrow: Option<Narrow<'_>>) {
-    let subsections = obj.flags & MH_SUBSECTIONS_VIA_SYMBOLS != 0;
     // ld64 allocates large zero-fill symbols individually even without
     // subsections_via_symbols, so small data stays within RIP-relative reach.
-    let large_bss = obj.sections.iter().any(|section| section.is_zerofill() && section.size > i32::MAX as u64);
-    let literals = obj
-        .sections
-        .iter()
-        .any(|section| matches!(section.sect_type(), 0x2 | S_4BYTE_LITERALS | S_8BYTE_LITERALS | S_16BYTE_LITERALS));
-    if !subsections && !large_bss && !literals {
-        return;
-    }
-    // An object with no weak function has nothing to cut, and need not
-    // have its relocations scanned.
-    if let Some(narrow) = narrow
-        && !large_bss
-        && !(narrow.split_literals()
-            && obj.sections.iter().any(|section| {
-                section.sect_type() == 0x2
-                    || section.sectname == "__cfstring"
-                    || narrow.shares_numbers() && holds_numbers(section)
-            }))
-        && !(obj.symbols.iter().enumerate()).any(|(index, symbol)| {
-            narrow.wants(obj, symbol)
-                && symbol.is_defined_sect()
-                && obj.sections.get(obj.sym_sect[index].index()).is_some_and(can_split)
-        })
-    {
+    let large_bss = obj.sections.iter().any(is_large_bss);
+    if !offsets::may_cut(obj, narrow, large_bss) {
         return;
     }
     let old = std::mem::take(&mut obj.sections);
-
-    // A section-based relocation names its target by SECTION INDEX, and
-    // splitting renumbers every section after the first one it cuts (both
-    // fields of a `__compact_unwind` record are of this kind). Each one is
-    // either RESOLVABLE — an 8-byte absolute whose field holds the target
-    // address, so the exact atom is knowable — or not, in which case the
-    // section it points into is left unsplit so that a plain index remap
-    // stays exact.
-    let mut keep_whole: Vec<bool> = old
-        .iter()
-        .map(|sec| {
-            !can_split(sec)
-                || (!subsections
-                    && !(sec.is_zerofill() && sec.size > i32::MAX as u64)
-                    && !matches!(sec.sect_type(), 0x2 | S_4BYTE_LITERALS | S_8BYTE_LITERALS | S_16BYTE_LITERALS))
-                || (KEEP_LSDA && sec.in_segment(bald_macho_types::Segment::Text) && sec.sectname == "__gcc_except_tab")
-                // A malformed field crossing a descriptor boundary is valid
-                // at section scope. Keep that scope when atomizing TLV data.
-                || (sec.sect_type() == bald_macho_types::S_THREAD_LOCAL_VARIABLES
-                    && sec.relocs.iter().any(|r| {
-                        r.r_address as usize % 24 + r.field_width() > 24
-                    }))
-        })
-        .collect();
-    if KEEP_LSDA {
-        for (index, symbol) in obj.symbols.iter().enumerate() {
-            if symbol.is_defined_sect() && symbol.is_weak_def() {
-                let section = obj.sym_sect[index].index();
-                if old[section].sectname == "__gcc_except_tab" {
-                    keep_whole[section] = !can_split(&old[section]);
-                }
-            }
-        }
-    }
-
-    split_prepared_sections(obj, narrow, old, keep_whole, large_bss);
-}
-
-fn split_prepared_sections(
-    obj: &mut MachoObject,
-    narrow: Option<Narrow<'_>>,
-    old: Vec<MachoSection>,
-    keep_whole: Vec<bool>,
-    large_bss: bool,
-) {
-    // Cut points per old section: where a symbol starts, or, for C strings,
-    // after each terminator. Interior string symbols do not create cuts.
-    let mut cuts: Vec<Vec<u64>> = vec![Vec::new(); old.len()];
-    if let Some(narrow) = narrow {
-        weak_function_cuts(obj, narrow, &old, &keep_whole, &mut cuts);
-    }
-    for (si, sec) in old.iter().enumerate() {
-        if !keep_whole[si]
-            && narrow.is_none()
-            && let Some(width) = number_size(sec.sect_type())
-        {
-            if sec.size.is_multiple_of(width) {
-                cuts[si].extend((width..sec.size).step_by(width as usize));
-            }
-            continue;
-        }
-        if sec.sectname == "__cfstring" && !keep_whole[si] && narrow.is_none_or(Narrow::split_literals) {
-            cuts[si].extend((32..sec.size).step_by(32));
-            continue;
-        }
-        let numbers = narrow.is_some_and(Narrow::shares_numbers) && holds_numbers(sec);
-        if narrow.is_some_and(|mode| !mode.split_literals())
-            || sec.sect_type() != 0x2 && !numbers
-            || sec.size == 0 && numbers
-            || keep_whole[si]
-        {
-            continue;
-        }
-        let bytes = &obj.data[sec.offset as usize..sec.offset as usize + sec.size as usize];
-        if let Some(Narrow::WithLiterals { shared: Some(shared), .. }) = narrow
-            && let Some(shared) = shared.get(si).filter(|_| runs_of_literals(sec))
-        {
-            // Around each literal that may fold; the section's ends need no cut.
-            for ((start, end), _) in literal_ranges(sec.sect_type(), bytes).zip(shared).filter(|(_, shared)| **shared) {
-                cuts[si]
-                    .extend([start, end].into_iter().filter(|&at| at != 0 && at != bytes.len()).map(|at| at as u64));
-            }
-            continue;
-        }
-        // The last terminator ends the section and needs no cut.
-        let interior = &bytes[..bytes.len().saturating_sub(1)];
-        cuts[si].extend(memchr::memchr_iter(0, interior).map(|index| index as u64 + 1));
-    }
-    // Narrow function cuts are already in place. Only these links can
-    // make additional cuts from symbol addresses.
-    let symbols: &[bald_macho_types::Nlist64] = if narrow.is_none() || large_bss { &obj.symbols } else { &[] };
-    for (syi, sym) in symbols.iter().enumerate() {
-        // An alternate entry lies inside the atom before it. Cutting there
-        // lets dead stripping keep a Swift metadata record's address point
-        // but drop the words before it, which the runtime reads.
-        if sym.is_stab() || !sym.is_defined_sect() || sym.n_desc & N_ALT_ENTRY != 0 {
-            continue;
-        }
-        let si = obj.sym_sect[syi].index();
-        let Some(sec) = old.get(si) else { continue };
-        if narrow.is_some() && !(sec.is_zerofill() && large_bss) {
-            continue;
-        }
-        // C strings are indivisible NUL-terminated fragments. A symbol may
-        // name an interior byte; cutting there would let folding or GC detach
-        // the suffix from the string whose address the program uses.
-        if keep_whole[si]
-            || matches!(sec.sect_type(), 0x2 | S_4BYTE_LITERALS | S_8BYTE_LITERALS | S_16BYTE_LITERALS)
-            || sec.sectname == "__cfstring"
-        {
-            continue;
-        }
-        // Zero is implicit. Only interior symbols can cause a split;
-        // aliases at the section start need no cut-vector allocation.
-        if sym.n_value <= sec.addr || sym.n_value > sec.addr + sec.size {
-            continue;
-        }
-        cuts[si].push(sym.n_value - sec.addr);
-    }
+    let keep_whole = offsets::kept(obj, &old, KEEP_LSDA);
+    let cuts = offsets::offsets(obj, narrow, &old, &keep_whole, large_bss);
     bald_macho_atom_cut::cut(obj, old, &keep_whole, cuts);
-}
-
-/// Cuts around weak definitions: at their start and at the next atom.
-fn weak_function_cuts(
-    obj: &MachoObject,
-    narrow: Narrow<'_>,
-    old: &[MachoSection],
-    keep_whole: &[bool],
-    cuts: &mut [Vec<u64>],
-) {
-    // Per section: (offset, auto-hidden) for every symbol that starts an atom.
-    let mut starts: Vec<Vec<(u64, bool, bool)>> = vec![Vec::new(); old.len()];
-    for (syi, sym) in obj.symbols.iter().enumerate() {
-        if sym.is_stab() || !sym.is_defined_sect() || sym.n_desc & N_ALT_ENTRY != 0 {
-            continue;
-        }
-        let si = obj.sym_sect[syi].index();
-        let Some(sec) = old.get(si) else { continue };
-        if keep_whole[si] {
-            continue;
-        }
-        if sym.n_value < sec.addr || sym.n_value > sec.addr + sec.size {
-            continue;
-        }
-        // Local code labels can sit inside a function. In data, they also
-        // name standalone constants after a weak definition.
-        if sec.is_code() && !sym.is_ext() && obj.name_start(sym) == b'l' {
-            continue;
-        }
-        starts[si].push((sym.n_value - sec.addr, narrow.wants(obj, sym), sym.is_ext()));
-    }
-    for (si, mut symbols) in starts.into_iter().enumerate() {
-        if !symbols.iter().any(|&(_, weak, _)| weak) {
-            continue;
-        }
-        // Local and external symbols are each often in order already, which
-        // only a stable sort makes use of.
-        symbols.sort();
-        // Local aliases do not override the weakness of the external owner.
-        symbols.dedup_by(|next, kept| {
-            let same = next.0 == kept.0;
-            if same && (next.2 || !kept.2) {
-                kept.1 = if kept.2 == next.2 { kept.1 && next.1 } else { next.1 };
-                kept.2 |= next.2;
-            }
-            same
-        });
-        for index in 0..symbols.len() {
-            let (offset, weak, _) = symbols[index];
-            let after_weak = index > 0 && symbols[index - 1].1;
-            if offset > 0 && (weak || after_weak) {
-                cuts[si].push(offset);
-            }
-        }
-    }
 }
 
 #[cfg(test)]
@@ -453,7 +198,9 @@ mod tests {
     fn unsplit_aliases_preserve_relocations_and_allow_later_objects_to_split() {
         use super::*;
         use bald_macho_input::parse_bytes;
-        use bald_macho_types::{CPU_TYPE_ARM64, MH_MAGIC_64, MH_OBJECT, N_EXT, N_SECT, Nlist64, RelocationInfo};
+        use bald_macho_types::{
+            CPU_TYPE_ARM64, MH_MAGIC_64, MH_OBJECT, MH_SUBSECTIONS_VIA_SYMBOLS, N_EXT, N_SECT, Nlist64, RelocationInfo,
+        };
 
         let mut data = [0u8; 48];
         Le::put_at::<u32>(&mut data, 0, MH_MAGIC_64);
@@ -508,7 +255,7 @@ mod tests {
     fn unique_c_strings_stay_together_around_shared_ones() {
         use super::*;
         use bald_macho_input::parse_bytes;
-        use bald_macho_types::{CPU_TYPE_ARM64, MH_MAGIC_64, MH_OBJECT};
+        use bald_macho_types::{CPU_TYPE_ARM64, MH_MAGIC_64, MH_OBJECT, MH_SUBSECTIONS_VIA_SYMBOLS};
 
         let object = |data: &'static [u8], strings: &[u8], align_pow2: u32| {
             let mut obj = parse_bytes("strings.o".into(), data).unwrap();
@@ -554,5 +301,43 @@ mod tests {
         assert_eq!(sizes(&objects[3]), [3, 3]);
         assert_eq!(objects[0].sections[1].addr, 3);
         assert_eq!(objects[0].sections[2].offset, 32 + 6);
+    }
+
+    /// Without `MH_SUBSECTIONS_VIA_SYMBOLS` only literals are cut, also
+    /// where a weak symbol names an exception table.
+    #[test]
+    fn exception_tables_stay_whole_without_subsections() {
+        use super::*;
+        use bald_macho_section_name::SectionName;
+        use bald_macho_types::{CPU_TYPE_ARM64, MH_MAGIC_64, MH_OBJECT, N_EXT, N_SECT, N_WEAK_DEF, Nlist64};
+
+        let mut data = [0u8; 56];
+        Le::put_at::<u32>(&mut data, 0, MH_MAGIC_64);
+        Le::put_at(&mut data, 4, CPU_TYPE_ARM64);
+        Le::put_at::<u32>(&mut data, 12, MH_OBJECT);
+        data[32..40].copy_from_slice(b"abc\0def\0");
+        let mut object = bald_macho_input::parse_bytes("tables.o".into(), &data).unwrap();
+        let section = |sectname, addr, size, flags, index| MachoSection {
+            segname: SectionName::literal("__TEXT"),
+            sectname: SectionName::literal(sectname),
+            addr,
+            size,
+            offset: 32 + addr as u32,
+            align_pow2: 0,
+            flags,
+            alignment_offset: 0,
+            input_section: InputSectionId::from_u32(index),
+            relocs: vec![],
+            extras: None,
+        };
+        object.sections = vec![section("__cstring", 0, 8, 2, 0), section("__gcc_except_tab", 8, 16, 0, 1)];
+        object.symbols =
+            vec![Nlist64 { n_strx: 0, n_type: N_SECT | N_EXT, n_sect: 2, n_desc: N_WEAK_DEF, n_value: 16 }];
+        object.sym_sect = vec![InputSectionId::from_u32(1)];
+        let mut objects = [object];
+        bald_test_support_par::par(|par| split_icf_atoms(par, &mut objects));
+        let sizes: Vec<_> = objects[0].sections.iter().map(|section| section.size).collect();
+        assert_eq!(sizes, [4, 4, 16]);
+        assert_eq!(objects[0].sym_sect[0].index(), 2);
     }
 }

@@ -1,7 +1,7 @@
 import MachoCutPlace
 
 /-! **What `cut` makes of an object, for the Lean linker.** -/
-open Aeneas Aeneas.Std Result bald_macho_atom_cut bald_macho_input ParseRun ControlFlow
+open Aeneas Aeneas.Std Result bald_macho_atoms bald_macho_atom_cut bald_macho_input ParseRun ControlFlow
 open MachoInput (Orderly recordOf sectionOf held rowOf)
 open MachoLink.Bald (Held Follow Around PieceOf CutFrom Parts Pairs Renamed Clear names)
 open bald_macho_types (Nlist64 RelocationInfo)
@@ -592,7 +592,7 @@ theorem cut_ok {o o' : MachoObject} {old : alloc.vec.Vec MachoSection} {keep : S
       cases hs1
       have g := ready.sections _ (List.mem_of_getElem? hs)
       rw [e]
-      refine ⟨g.inside,g.own,g.plain,fun r1 m1 => ?_⟩
+      refine ⟨g.inside,g.own,g.plain,fun r1 m1 => ?_,g.names,g.strings⟩
       obtain ⟨j,jt,rfl⟩ := List.mem_iff_getElem.mp m1
       have jt' : j < (old.val[i]'(by omega)).relocs.val.length := by rw [← every.long]; exact jt
       have := (every.each j _ _ (List.getElem?_eq_getElem jt') (List.getElem?_eq_getElem jt)).1

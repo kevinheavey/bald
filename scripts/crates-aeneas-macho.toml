@@ -471,15 +471,15 @@ MachoRelocApply = ["apply_is"]
 "bald_macho_thunks.Islands" = "Unit"
 
 # Reading object files and cutting their sections into pieces. `MachoLinkBaldFile` says what an object stands for, `MachoLinkBaldPieces` what the pieces are. The bytes of a record and its layout are related by `Pods`.
-[macho-atom-cut]
+[macho-atoms]
 arbitrary = true
 labels = true
-roots = ["bald_macho_input::parse_bytes_impl", "crate::cut"]
-include = ["bald_macho_input::_", "bald_macho_atom_pieces::_", "bald_macho_types::_", "bald_macho_read::_", "bald_binary_read::_", "bald_macho_section_name::_", "bald_macho_ids::_", "bald_macho_indirect_slots::_", "bald_macho_references::_", "bald_macho_object_checks::_"]
-opaque = ["bald_macho_object_checks::faulty_symbol", "bald_macho_object_checks::bad_name", "bald_macho_object_checks::misaligned", "bald_macho_object_checks::uneven_unwind", "bald_macho_indirect_slots::out_of_range", "bald_macho_read::relocations::normalize_arm", "bald_macho_read::relocations::invalid_shape", "bald_macho_read::relocations::invalid_pair", "bald_macho_references::_::note"]
+roots = ["bald_macho_input::parse_bytes_impl", "crate::split_object"]
+include = ["bald_macho_atom_cut::_", "bald_macho_input::_", "bald_macho_atom_pieces::_", "bald_macho_types::_", "bald_macho_read::_", "bald_binary_read::_", "bald_macho_section_name::_", "bald_macho_ids::_", "bald_macho_indirect_slots::_", "bald_macho_references::_", "bald_macho_object_checks::_"]
+opaque = ["bald_macho_input::_::sym_name", "bald_macho_object_checks::faulty_symbol", "bald_macho_object_checks::bad_name", "bald_macho_object_checks::misaligned", "bald_macho_object_checks::uneven_unwind", "bald_macho_indirect_slots::out_of_range", "bald_macho_read::relocations::normalize_arm", "bald_macho_read::relocations::invalid_shape", "bald_macho_read::relocations::invalid_pair", "bald_macho_references::_::note"]
 cases = "MachoInputCases"
 
-[macho-atom-cut.modules]
+[macho-atoms.modules]
 Straight = []
 StubBytes = []
 LeFields = []
@@ -512,8 +512,12 @@ MachoCutPart = ["part_ok"]
 MachoCutBuild = ["rebuild_ok"]
 MachoCutPlace = ["place_ok"]
 MachoCutWhole = ["cut_ok", "read_cut_ok"]
+MachoCutKinds = ["objects_ok", "whole_ok"]
+MachoCutRecords = ["records_ok"]
+MachoCutSymbols = ["symbol_cuts_ok", "weak_ok"]
+MachoCutSplit = ["offsets_ok", "kept_ok", "read_split_ok"]
 
-[macho-atom-cut.models]
+[macho-atoms.models]
 "anyhow.Error" = "Unit"
 "core.str.error.Utf8Error" = "Unit"
 "core.str.converts.from_utf8" = "fun s => ok (if (Str.utf8 s).validateUTF8 then .Ok s else .Err ())"
@@ -528,3 +532,8 @@ MachoCutWhole = ["cut_ok", "read_cut_ok"]
 "core.option.Option.get_or_insert_with" = "fun o f => do let x ← (match o with | some x => ok x | none => opsfunctionFnOnceFTupleTInst.call_once f ()); ok (x, some)"
 "Box.Insts.CoreDefaultDefault.default" = "coredefaultDefaultInst.default"
 "P.Insts.CoreOpsFunctionFnOnceTupleBox.call_once" = "fun _ _ => coredefaultDefaultInst.default"
+# The positions of a byte that the iterator has not given yet, in order.
+"memchr_1.memchr.Memchr" = "List Std.Usize"
+"memchr_1.memchr.memchr_iter" = "fun x s => ok ((List.range s.val.length).filterMap fun i => if s.val[i]? = some x then some ⟨BitVec.ofNat _ i⟩ else none)"
+"memchr_1.memchr.Memchr.Insts.CoreIterTraitsIteratorIteratorUsize.next" = "fun l => ok (l.head?, l.tail)"
+"alloc.slice.Slice.sort_by_key" = "core.slice.Slice.sort_unstable_by_key coreopsfunctionFnMutFTupleShared0TKInst corecmpOrdInst"

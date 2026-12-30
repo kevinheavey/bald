@@ -2,7 +2,7 @@ import MachoInputPointers
 import MachoInputTables
 
 /-! What an object of Bald stands for in the words of the Lean linker, section after section. -/
-open Aeneas Aeneas.Std Result bald_macho_atom_cut bald_macho_input LinkBytes ParseRun ControlFlow
+open Aeneas Aeneas.Std Result bald_macho_atoms bald_macho_atom_cut bald_macho_input LinkBytes ParseRun ControlFlow
 open Stub (field unsigned)
 open bald_macho_types (Nlist64 RelocationInfo Section64)
 open MachoLink.Bald (Held SameSection joined debug)
@@ -39,6 +39,9 @@ structure Orderly (d : List Std.U8) (s : MachoSection) : Prop where
   own : ∀ w, s.extras.bind (·.rewritten) = some w → MachoLink.Read.zeroFilled s.flags.val = false ∧ w.val.length = s.size.val
   plain : ∀ e, s.extras = some e → e.reloc_values.val = []
   low : ∀ r ∈ s.relocs.val, 0 ≤ r.r_address.val
+  names : (∃ b, Padded b s.segname.val) ∧ ∃ b, Padded b s.sectname.val
+  /-- Only sections of pointers have contents of their own. -/
+  strings : s.flags.val % 256 = 2 → s.extras.bind (·.rewritten) = none
 
 /-- A name of the string table. Position zero is the empty name. -/
 def textAt (strings : List Std.U8) (p : Nat) : String := if p = 0 then "" else named (strings.drop p)
@@ -270,7 +273,7 @@ theorem orderly_ok {d head : List Std.U8} {sc : Section64} {s s' : MachoSection}
   have q_flags : q.flags = s.flags.val := same_.flags
   rw [q_flags] at full
   rcases slotted with ⟨rfl,_⟩ | ⟨_,kind,sc',r,relocs,back,f1,f2,f3,_,run,extras,rfl,none_,some'⟩
-  · refine ⟨?_,fun w e => (by rw [pushed.extras] at e; cases e),fun e h => (by rw [pushed.extras] at h; cases h),low⟩
+  · refine ⟨?_,fun w e => (by rw [pushed.extras] at e; cases e),fun e h => (by rw [pushed.extras] at h; cases h),low,pushed.names,fun _ => by rw [pushed.extras]; rfl⟩
     unfold Inside
     cases z : MachoLink.Read.zeroFilled s'.flags.val with
     | true => exact .inl rfl
@@ -283,7 +286,10 @@ theorem orderly_ok {d head : List Std.U8} {sc : Section64} {s s' : MachoSection}
       omega
     obtain ⟨room,_⟩ := full flat
     obtain ⟨own,gone,added,found,_,all,_,_,rows,contents⟩ := synthesize_ok wide (by rw [f2,f3,file]; exact room) run
-    refine ⟨.inr room,fun w e => ⟨flat,?_⟩,fun e h => ?_,fun x m => ?_⟩
+    refine ⟨.inr room,fun w e => ⟨flat,?_⟩,fun e h => ?_,fun x m => ?_,pushed.names,fun two => by
+      unfold pointers at kind
+      rw [show s.flags.val % 256 = 2 from two] at kind
+      cases kind⟩
     · cases r with
       | none =>
         rw [none_ rfl] at e; cases e

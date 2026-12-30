@@ -1,7 +1,7 @@
 import MachoCutFind
 
 /-! What a relocation says: its fields, the section that it names, and the address there. -/
-open Aeneas Aeneas.Std Result bald_macho_atom_cut bald_macho_input LinkBytes ParseRun ControlFlow
+open Aeneas Aeneas.Std Result bald_macho_atoms bald_macho_atom_cut bald_macho_input LinkBytes ParseRun ControlFlow
 open Stub (field unsigned)
 open MachoInput (Inside num recordOf num_field cut_ok slice_ok zero_is type_same)
 open bald_macho_types (RelocationInfo)

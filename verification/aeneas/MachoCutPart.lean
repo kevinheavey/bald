@@ -1,7 +1,7 @@
 import MachoCutNames
 
 /-! A piece of a section. -/
-open Aeneas Aeneas.Std Result bald_macho_atom_cut bald_macho_input LinkBytes ParseRun ControlFlow
+open Aeneas Aeneas.Std Result bald_macho_atoms bald_macho_atom_cut bald_macho_input LinkBytes ParseRun ControlFlow
 open Stub (field)
 open MachoInput (Orderly sectionOf zero_is type_same cut_ok)
 open MachoLink.Bald (PieceOf)

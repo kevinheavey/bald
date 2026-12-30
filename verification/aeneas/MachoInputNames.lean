@@ -1,7 +1,7 @@
 import MachoInputBytes
 
 /-! Names that end at the first NUL. -/
-open Aeneas Aeneas.Std Result bald_macho_atom_cut bald_macho_input LinkBytes ParseRun ControlFlow
+open Aeneas Aeneas.Std Result bald_macho_atoms bald_macho_atom_cut bald_macho_input LinkBytes ParseRun ControlFlow
 open Stub (field unsigned)
 namespace MachoInput
 
@@ -93,9 +93,23 @@ theorem slice_byte {s : Slice Std.U8} {i : Std.Usize} {x} (h : Slice.index_usize
     cases same h
     simpa using eq
 
+/-- A name of Bald: the bytes `b`, then only zeros. -/
+def Padded (b g : List Std.U8) : Prop := 0#u8 ∉ b ∧ ∃ rest, g = b ++ rest ∧ ∀ x ∈ rest, x = 0#u8
+
+theorem Padded.upto {b g : List Std.U8} (h : Padded b g) : upto g = b := by
+  obtain ⟨none_,rest,rfl,zeros⟩ := h
+  exact upto_whole none_ zeros
+
+theorem Padded.same {b g l : List Std.U8} (hg : Padded b g) (hl : Padded b l) (long : g.length = l.length) : g = l := by
+  obtain ⟨_,r1,rfl,z1⟩ := hg
+  obtain ⟨_,r2,rfl,z2⟩ := hl
+  rw [List.eq_replicate_of_mem z1,List.eq_replicate_of_mem z2]
+  simp only [List.length_append] at long
+  rw [show r1.length = r2.length by omega]
+
 private theorem copied {b : Slice Std.U8} : ∀ (n : Nat) (f : Std.Array Std.U8 16#usize) (i : Std.Usize) {g o}, b.val.length - i.val = n →
     f.val.take i.val = b.val.take i.val → (∀ x ∈ f.val.drop i.val, x = 0#u8) → 0#u8 ∉ b.val.take i.val →
-    SectionName.new_loop b f i = ok (g,o) → (o = some none) ∨ (o = none ∧ upto g.val = b.val) := by
+    SectionName.new_loop b f i = ok (g,o) → (o = some none ∧ 0#u8 ∈ b.val) ∨ (o = none ∧ Padded b.val g.val) := by
   intro n
   induction n with
   | zero =>
@@ -114,8 +128,7 @@ private theorem copied {b : Slice Std.U8} : ∀ (n : Nat) (f : Std.Array Std.U8 
     refine .inr ⟨rfl,?_⟩
     have all : b.val.take i.val = b.val := List.take_of_length_le (by omega)
     rw [all] at same_ none_
-    conv => lhs; rw [← List.take_append_drop i.val f.val,same_]
-    exact upto_whole none_ rest
+    exact ⟨none_,f.val.drop i.val,by conv => lhs; rw [← List.take_append_drop i.val f.val,same_],rest⟩
   | succ n ih =>
     intro f i g o left same_ rest none_ h
     unfold SectionName.new_loop at h
@@ -130,7 +143,7 @@ private theorem copied {b : Slice Std.U8} : ∀ (n : Nat) (f : Std.Array Std.U8 
     · simp only [zero,ite_true] at step
       cases same step
       cases same h
-      exact .inl rfl
+      exact .inl ⟨rfl,zero ▸ List.mem_of_getElem? got⟩
     · simp only [zero,ite_false] at step
       peel step with a put_
       obtain ⟨inside,is⟩ := update_ok put_
@@ -151,7 +164,28 @@ private theorem copied {b : Slice Std.U8} : ∀ (n : Nat) (f : Std.Array Std.U8 
         simp only [Option.toList_some,List.mem_append,List.mem_singleton,not_or]
         exact ⟨none_,fun h => zero h.symm⟩
 
-theorem field_name {f : Std.Array Std.U8 16#usize} {g : SectionName} (h : SectionName.from_field f = ok (some g)) : upto g.val = upto f.val := by
+/-- What `new` makes of a string. -/
+theorem new_ok {b : Str} {bytes_ : Slice Std.U8} (seen : core.str.Str.as_bytes b = ok bytes_) (short : bytes_.val.length ≤ 16) (none_ : 0#u8 ∉ bytes_.val) {o} (h : SectionName.new b = ok o) :
+    ∃ g, o = some g ∧ Padded bytes_.val g.val := by
+  unfold SectionName.new at h
+  rw [seen] at h
+  simp only [Std.bind_ok] at h
+  split at h
+  · rename_i long
+    have : bytes_.val.length > 16 := long
+    omega
+  · peel h with x run
+    obtain ⟨g',o'⟩ := x
+    have zeros : ∀ x ∈ (Std.Array.repeat 16#usize 0#u8).val.drop (0#usize : Std.Usize).val, x = 0#u8 := by
+      intro x hx
+      have := List.mem_of_mem_drop hx
+      simpa [Std.Array.repeat] using this
+    rcases copied _ _ 0#usize rfl (by simp) zeros (by simp) run with ⟨_,no⟩ | ⟨rfl,is⟩
+    · exact absurd no none_
+    · cases same h
+      exact ⟨_,rfl,is⟩
+
+theorem field_padded {f : Std.Array Std.U8 16#usize} {g : SectionName} (h : SectionName.from_field f = ok (some g)) : Padded (upto f.val) g.val := by
   have long : f.val.length = 16 := by simp
   unfold SectionName.from_field at h
   peel h with s is
@@ -210,10 +244,12 @@ theorem field_name {f : Std.Array Std.U8 16#usize} {g : SectionName} (h : Sectio
       intro x hx
       have := List.mem_of_mem_drop hx
       simpa [Std.Array.repeat] using this
-    rcases copied _ _ 0#usize rfl (by simp) zeros (by simp) run with rfl | ⟨rfl,is⟩
+    rcases copied _ _ 0#usize rfl (by simp) zeros (by simp) run with ⟨rfl,_⟩ | ⟨rfl,is⟩
     · cases same h
     · cases same h
       rw [← cut]; exact is
+
+theorem field_name {f : Std.Array Std.U8 16#usize} {g : SectionName} (h : SectionName.from_field f = ok (some g)) : upto g.val = upto f.val := (field_padded h).upto
 
 theorem name_kept {f : Std.Array Std.U8 16#usize} {g : SectionName} (h : SectionName.from_field f = ok (some g)) : nameOf g = named f.val := by
   rw [nameOf,named,field_name h,named]

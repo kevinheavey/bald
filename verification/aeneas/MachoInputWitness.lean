@@ -3,7 +3,7 @@ import RecordSize
 
 /-! What `Pods` assumes can hold, and then each record can be read from any bytes. A cast sees a type and the name of its `Zeroable` instance.
 Only the type reaches `size_of`, where the number of its values determines the size. -/
-open Aeneas Aeneas.Std Result bald_macho_atom_cut bald_macho_input bald_macho_types
+open Aeneas Aeneas.Std Result bald_macho_atoms bald_macho_atom_cut bald_macho_input bald_macho_types
 open ParseRun (same)
 open Stub (field unsigned)
 namespace MachoInputWitness

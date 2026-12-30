@@ -3,7 +3,7 @@ import MachoCutProtect
 import MachoCutNumber
 
 /-! The piece of each symbol. -/
-open Aeneas Aeneas.Std Result bald_macho_atom_cut bald_macho_input ParseRun ControlFlow
+open Aeneas Aeneas.Std Result bald_macho_atoms bald_macho_atom_cut bald_macho_input ParseRun ControlFlow
 open MachoInput (recordOf sectionOf)
 open MachoLink.Bald (Around)
 open bald_macho_types (Nlist64)

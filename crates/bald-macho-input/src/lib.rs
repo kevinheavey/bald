@@ -479,6 +479,16 @@ impl<'link> MachoObject<'link> {
         }
     }
 
+    /// The first byte of the name of the symbol at `index`, or zero for an
+    /// empty one.
+    #[inline]
+    pub fn name_start_at(&self, index: usize) -> u8 {
+        match self.sym_name_starts.get(index) {
+            Some(&start) => start,
+            None => self.sym_name(&self.symbols[index]).first().copied().unwrap_or(0),
+        }
+    }
+
     /// Whether `sym` has no name but an assembler's temporary one, which
     /// output symbol tables leave out.
     #[inline]
@@ -725,17 +735,14 @@ fn read_command(
         0x24 | 0x25 | 0x2f | 0x30 => {
             let _: u32 = read_at(command, 12, "LC_VERSION_MIN SDK")?;
             tables.minimum_os = read_at(command, 8, "LC_VERSION_MIN version")?;
-            let simulator = hdr.cputype == bald_macho_types::CPU_TYPE_X86_64;
-            tables.platform = match (code, simulator) {
-                (0x24, _) => 1,
-                (0x25, false) => 2,
-                (0x25, true) => 7,
-                (0x2f, false) => 3,
-                (0x2f, true) => 8,
-                (0x30, false) => 4,
-                (0x30, true) => 9,
-                _ => unreachable!(),
+            let device = match code {
+                0x24 => 1,
+                0x25 => 2,
+                0x2f => 3,
+                _ => 4,
             };
+            let simulator = device != 1 && hdr.cputype == bald_macho_types::CPU_TYPE_X86_64;
+            tables.platform = if simulator { device + 5 } else { device };
         }
         LC_SEGMENT_64 | LC_SEGMENT if (code == LC_SEGMENT_64) != is32 => {
             read_sections(name, data, command, is32, &mut tables.sections, &mut tables.reserved1)?;

@@ -1,7 +1,7 @@
 import MachoCutNames
 
 /-! Relocations that name sections come to name pieces, at the same address. -/
-open Aeneas Aeneas.Std Result bald_macho_atom_cut bald_macho_input ParseRun ControlFlow
+open Aeneas Aeneas.Std Result bald_macho_atoms bald_macho_atom_cut bald_macho_input ParseRun ControlFlow
 open MachoInput (Inside recordOf)
 open MachoLink.Bald (Follow Around Renamed Held Tells)
 open bald_macho_types (RelocationInfo)

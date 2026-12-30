@@ -245,25 +245,34 @@ Not proved yet: hints, linker options, data in code and platforms.
 
 ### Cutting sections into pieces
 
-The Lean linker always cuts sections at symbols (`ObjectFile.divide`). Bald cuts for `-dead_strip`, and otherwise only around functions that can be merged. So each of Bald's pieces is
-a run of the Lean linker's. `bald_macho_atom_cut::cut` does the cutting, at offsets that `bald_macho_atoms` proposes.
+The Lean linker always cuts sections at symbols and around records (`ObjectFile.divide`). Bald cuts there too for `-dead_strip`, and otherwise only around what can be merged. So each
+of Bald's pieces is a run of the Lean linker's. `bald_macho_atoms` proposes the offsets, and `bald_macho_atom_cut::cut` cuts.
 
-`read_cut_ok` in [MachoCutWhole](../verification/aeneas/MachoCutWhole.lean) proves about the Rust, for an object that both linkers accept and any proposed offsets inside the sections
+`read_split_ok` in [MachoCutSplit](../verification/aeneas/MachoCutSplit.lean) proves about the Rust, for an object that both linkers accept and each way of proposing offsets
 (`CutFrom` in [MachoLinkBaldPieces](../verification/MachoLinkBaldPieces.lean)):
 
-- The pieces of a section follow each other, start only at proposed offsets, and are numbered in order over the whole object.
+- The pieces of a section follow each other, start only where an atom of the Lean linker does (`Atomic`), and are numbered in order over the whole object.
 - Each piece has its part of the contents, and an alignment that fits its address.
 - Its relocations are the Lean linker's fixups in its range, in the same order (`piece_fixups`). One that named a section names the piece with the same address.
 - Every symbol goes to the piece that has its address.
 
-A section stays whole if a relocation names it without telling an address there (`protect_ok`), or if `keep_whole` says so.
+Two offsets are exceptions in `Atomic`:
 
-At the end of a section Bald differs. If a symbol is there (Rust's `compiler_builtins` has such labels), Bald cuts off an empty piece for it, and the Lean linker leaves the symbol to the last piece.
+- A symbol at the end of a section (Rust's `compiler_builtins` has such labels) has an empty piece in Bald. The Lean linker leaves it to the last atom.
+- Bald cuts a zero-filled section over 2 GiB at its symbols, also in an object without `MH_SUBSECTIONS_VIA_SYMBOLS`. ld64 does so too. The Lean linker keeps it whole.
 
-On 2026-12-30 a temporary build agreed with the Lean linker about the pieces of the 793 objects, for all five ways in which `bald_macho_atoms` proposes cuts. Each one was a run of the
+The proof has two halves. `offsets_ok` says that every proposed offset is at a record or a symbol (`Proposed` in [MachoLinkBaldCuts](../verification/MachoLinkBaldCuts.lean)), and
+`kept_ok` that Bald only cuts sections that the Lean linker divides. `Proposed.starts` compares that with `divide`. The proof is in the direction above only: it doesn't say that Bald cuts
+everywhere it could. Where a relocation names a section without telling an address, the section stays whole (`protect_ok`), also for `-dead_strip`.
+
+The proof led to three corrections of Bald, all for unusual objects:
+
+- When identical functions are merged, a weak symbol let its exception table be cut in an object without `MH_SUBSECTIONS_VIA_SYMBOLS`.
+- A weak symbol inside a string, a number or a `__cfstring` record cut the record in two.
+- A section called `__cfstring` was cut every 32 bytes in every segment, and even if its type says that it holds strings or numbers.
+
+On 2026-12-30 a temporary build agreed with the Lean linker about the pieces of the 793 objects, for all five ways of proposing offsets. Each one was a run of the
 Lean linker's, with the same fixups and symbols.
-
-Not proved yet: that the proposed offsets are where the Lean linker cuts.
 
 ### Loading archive members
 
