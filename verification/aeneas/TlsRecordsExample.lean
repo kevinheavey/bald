@@ -6,16 +6,39 @@ open Aeneas Aeneas.Std Result bald_output_dyn_records bald_output_dyn_records.ba
 namespace TlsRecordsExample
 open TlsRecords
 
-instance : Foreign Unit := by constructor <;> exact Unit
+-- Which foreign types and functions there are depends on the rest of the workspace.
+set_option linter.unusedTactic false in
+instance : Foreign Unit := by
+  constructor
+  all_goals intros
+  all_goals exact Unit
+set_option linter.unusedTactic false in
 /-- Another crate knows the dynamic symbol 5 and the address 0x3010. -/
-instance : Calls Unit := ⟨fun _ x => ok x,fun _ _ _ _ => ok none,fun _ _ _ _ => ok none,fun _ _ => ok 5#u32,fun _ _ _ => ok false,ok 0#u8,fun _ _ _ => ok 0x3010#u64,fun _ _ _ _ => ok (.Ok none)⟩
+instance : Calls Unit := by
+  constructor
+  all_goals first
+    | exact fun (_ : bald_layout_types.DynsymMap) (_ : bald_input_types.GlobalId) => ok 5#u32
+    | exact fun (_ : GotTarget) _ _ => ok 0x3010#u64
+    | exact fun _ _ (_ : GotTarget) => ok false
+    | exact (ok 0#u8 : Result Std.U8)
+    | exact fun _ _ _ (_ : bald_input_types.InputSymbolId) => ok none
+    | exact fun _ _ _ (_ : bald_input_types.GlobalId) => ok none
+    | exact fun _ _ _ (_ : GotTarget × Std.I64) => ok (.Ok none)
+    | exact fun _ x => ok x
+    | intros; exact fail .panic
+
+/-- Every table is empty, every number zero and every condition false. -/
+macro "blank" : tactic => `(tactic| repeat' first
+  | exact () | exact false | exact 0#u64 | exact 0#u32 | exact 0#u16 | exact 0#u8 | exact 0#usize | exact none
+  | exact alloc.vec.Vec.new _ | exact Slice.from [] (by simp) | exact "" | exact Array.repeat _ (0#u64) | exact Array.repeat _ (0#u32)
+  | exact Array.repeat _ none | exact id | constructor!)
 
 /-- In the round for the descriptors with a table of their own, `plt` holds. -/
 def slots (plt apart : Bool) (kinds : tls.Kinds) : Slots Unit where
   got := ⟨⟨[]⟩,none,alloc.vec.Vec.new _,0#u64,8#u64,0#u64,false,false,0#u32,none,none⟩
   flags := .from [1#u8,0#u8] (by scalar_tac)
   dynsyms := .Sparse ⟨[(0#u32,5#u32)]⟩
-  resolution := ()
+  resolution := by blank
   symbols := .from [] (by simp)
   module := ⟨true,true,0x3000#u64,0#u64,0#u64⟩
   kinds := kinds
