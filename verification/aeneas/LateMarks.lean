@@ -1,7 +1,7 @@
 import ConditionalEdges
 
 /-! The last marking of a link: the late roots, then what kept metadata names, until it names no other section. -/
-open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_unwind bald_gc_unwind.late
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure bald_gc_unwind bald_gc_unwind.late
 open ScanFrames ChaseWaiting
 open ConditionalEdges (Armed Together)
 namespace LateMarks

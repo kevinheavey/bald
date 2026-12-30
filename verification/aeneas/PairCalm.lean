@@ -20,7 +20,7 @@ variable {g : Tracking}
 
 /-- The reference of the named file. -/
 def ask : SeedNeeds.Entry := ⟨one, some (mem 2#u32), mem 2#u32, false, false, false, false, false, false, false, false⟩
-def chosen (g : Tracking) : Chosen := { ScanWitness.chosen with group_passes := g, group_shadows := shadows, order := .Scan (vec [⟨5#u32, 0#u32, 0#u32⟩, ⟨5#u32, 0#u32, 1#u32⟩, ⟨5#u32, 0#u32, 2#u32⟩, ⟨5#u32, 0#u32, 2#u32⟩, ⟨5#u32, 0#u32, 3#u32⟩]) }
+def chosen (g : Tracking) : Chosen := { ScanWitness.chosen with group_passes := g, group_shadows := shadows, order := .Scan (vec [⟨5#u32, 0#u32, 0#u32⟩, ⟨5#u32, 0#u32, 1#u32⟩, ⟨5#u32, 0#u32, 2#u32⟩, ⟨5#u32, 0#u32, 2#u32⟩, ⟨5#u32, 0#u32, 4#u32⟩]) }
 def causes : AppendRows.Causes := vec [(spelt, .File (0#u32))]
 def scan (w : Waiting) : ScanWitness.Scan := ⟨w, (), none, ⟨0#u32, 0#u32, 0#u32⟩, .Sparse ⟨[]⟩⟩
 def begins (g : Tracking) (u : Waiting) : Kept := ⟨1#usize, chosen g, vec [ask], causes, flags false false false, scan u⟩
@@ -54,14 +54,14 @@ theorem unshadowed {c : Chosen} (noted_ : c.group_shadows = shadows) (scan_ : �
   have rank (i : Std.Usize) (h : i.val < 5) : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32) order.rank i = ok 5#u32 := by
     rw [alloc.vec.Vec.index_slice_index]
     rcases five_files h with e | e | e | e | e <;> simp [alloc.vec.Vec.index_usize, order, vec, e]
-  have start_ : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32) order.start 4#usize = ok 3#u32 := by
+  have start_ : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32) order.start 4#usize = ok 4#u32 := by
     rw [alloc.vec.Vec.index_slice_index]; simp [alloc.vec.Vec.index_usize, order, vec]
   have key_ : order.key 4#usize 1#usize = ok (0#u8, 4#usize) := by
     unfold bald_resolve_extract_pipeline.bald_resolve_scan_order.ScanOrder.key
     refine (ite_eq_right (by decide)).trans ?_
     refine (Straight.pass (rank _ (by decide)) _).trans ((Straight.pass (rank _ (by decide)) _).trans ?_)
     exact (ite_eq_left rfl).trans (ite_eq_left (by decide))
-  have read_ : order.read 4#usize = ok ⟨5#u32, 0#u32, 3#u32⟩ := by
+  have read_ : order.read 4#usize = ok ⟨5#u32, 0#u32, 4#u32⟩ := by
     unfold bald_resolve_extract_pipeline.bald_resolve_scan_order.ScanOrder.read
     exact (Straight.pass (rank _ (by decide)) _).trans ((Straight.pass start_ _).trans rfl)
   unfold bald_resolve_extract_chosen.Chosen.group_shadow

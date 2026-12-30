@@ -3,7 +3,7 @@ import MarkerRefs
 
 /-! The sections of a file that refer to a marker such as __start_x: those with a relocation that names one of its symbols for a marker.
 The search goes through the graph, whose edges hold the slots of symbols and not their numbers. -/
-open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_pre.markers
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure bald_gc_pre.markers
 open GcEdgeWord DenseRank GcExpand ScanSection FileScan ChunkTables GraphEdges MarkerRefs
 namespace MarkerUses
 variable {σ : Type} [Foreign σ] [Calls σ]

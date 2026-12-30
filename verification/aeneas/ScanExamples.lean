@@ -36,6 +36,7 @@ where
 
 theorem placed_again : ScanVisits.Placed order (fun _ => 2) spot :=
   ScanSeat.placed_exact order_built laid fun i h => by rcases laid.three_ h with rfl | rfl | rfl <;> decide
+theorem rows_there : ScanGrouped.Rows order := ScanSeat.order_rows order_built laid
 theorem rows_again : ScanVisits.startOf order 2 = ScanVisits.startOf order 1 := ScanSeat.archive_rows order_built (by decide : 1 ≤ 2) (Nat.le_refl 2) (by decide) (first_.2.1.trans first_.2.2.symm)
 theorem seated_again : Seated archives units place :=
   ScanSeat.seated_exact (pl := spot) order_built laid seated.members (built 0#u8 0#u8).within fun i o h => seat.file i o h
@@ -139,15 +140,19 @@ theorem strong_one : ∃ m, (table 0#u8 0#u8).pick_strong one 0#usize = ok (some
   | some m => exact ⟨m, run⟩
   | none => cases h ⟨mem 2#u32, some (mem 2#u32)⟩ (by simp [providers])
 
-/-- The library is the first named file with name 2. -/
-theorem first_two : ScanLate.First archives [] named place 2 (some 4#usize) where
-  sound i h := by
-    cases h
-    exact ⟨lib, rfl, by simp, by simp, ScanWitness.define 2, by simp [lib, ScanWitness.object], rfl⟩
-  least g mg _ has := by
-    rcases List.mem_cons.mp mg with rfl | mg
-    · obtain ⟨x, hx, -⟩ := has; cases hx
-    · cases List.mem_singleton.mp mg; exact ⟨4#usize, lib, rfl, rfl, .inl rfl⟩
+/-- Only the library, which is the last input, notes name 2. So it is the first named file with it. -/
+theorem first_two : ScanLate.First archives [] named place 2 (some 4#usize) :=
+  ScanLate.first_files seated (fun o m _ => by
+    rcases List.mem_cons.mp m with rfl | m
+    · exact ⟨0, rfl⟩
+    · cases List.mem_singleton.mp m; exact ⟨4, rfl⟩) (files := [false, false, false, false, true]) (notes := id) (fun i f at_ => by
+    match i with
+    | 0 => cases at_; exact ⟨nofun, fun ⟨g, h, _, _, x, hx, _⟩ => by cases h; cases hx⟩
+    | 1 => cases at_; exact ⟨nofun, fun ⟨g, h, m, _⟩ => by cases h; exact absurd m (by decide)⟩
+    | 2 => cases at_; exact ⟨nofun, fun ⟨g, h, m, _⟩ => by cases h; exact absurd m (by decide)⟩
+    | 3 => cases at_; exact ⟨nofun, fun ⟨g, h, m, _⟩ => by cases h; exact absurd m (by decide)⟩
+    | 4 => cases at_; exact ⟨fun _ => ⟨lib, rfl, by simp, by simp, ScanWitness.define 2, by simp [lib, ScanWitness.object], rfl⟩, fun _ => rfl⟩
+    | _ + 5 => simp at at_) (fun i o h => by rcases files h with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> decide) rfl
 
 /-- GNU ld comes from input 1 to input 3, which has name 2, before it reads the library. So `hides` has to say no. -/
 theorem library_later : ¬ScanReach.ReadFirst (ProviderPick.scan order) 4 3 1 := fun h =>

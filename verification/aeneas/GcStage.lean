@@ -5,13 +5,13 @@ import LateMarks
 /-! Stage 82: the edges that the drain follows, as `Marking` wants them. `Agrees` lists what stages 79 and 81 have to say about the parsed files. -/
 namespace BaldStage
 open LinkObjects LinkReference Relr.Elf Relr.Elf.Objects
-open bald_gc_closure (GcGraphView)
+open bald_gc_mark.bald_gc_closure (GcGraphView)
 open GraphEdges ScanSection GcExpand
-variable {σ : Type} [bald_output_apply_types.Foreign σ] {τ : Type} [bald_gc_closure.Foreign τ] [bald_gc_closure.Calls τ]
+variable {σ : Type} [bald_output_apply_types.Foreign σ] {τ : Type} [bald_gc_mark.Foreign τ] [bald_gc_mark.Calls τ]
 
-abbrev GcFile (τ : Type) [bald_gc_closure.Foreign τ] := bald_gc_closure.bald_input_types.ObjectFile (σ := τ)
-abbrev GcFileId := bald_gc_closure.bald_input_types.FileId
-abbrev GcSection := bald_gc_closure.bald_input_types.InputSectionId
+abbrev GcFile (τ : Type) [bald_gc_mark.Foreign τ] := bald_gc_mark.bald_input_types.ObjectFile (σ := τ)
+abbrev GcFileId := bald_gc_mark.bald_input_types.FileId
+abbrev GcSection := bald_gc_mark.bald_input_types.InputSectionId
 
 def spot (s : GcSection) : Place := (s.file.val,s.section.val)
 
@@ -22,12 +22,12 @@ structure Agrees (obj : GcFile τ) (old : ByteArray) (f : FileInfo) : Prop where
   sound : ScanRows.Sound obj
   /-- Symbol 0 names nothing. -/
   first : SymbolEdge.target obj 0 = none
-  rows : ∀ (si : Aeneas.Std.Usize) table rs, bald_gc_closure.bald_input_types.ObjectFile.relas_for obj si = .ok (.Ok table) → ScanSection.Reads table rs → ∀ sym,
+  rows : ∀ (si : Aeneas.Std.Usize) table rs, bald_gc_mark.bald_input_types.ObjectFile.relas_for obj si = .ok (.Ok table) → ScanSection.Reads table rs → ∀ sym,
     sym ≠ 0 → ((∃ r ∈ rs, ScanRows.symbolOf r = sym) ↔
       ∃ q ∈ f.sections.toList, q.relocations = true ∧ q.info = si.val ∧ sym ∈ Edited.symbolsOf old q)
   /-- Only for the sections that GC reads. -/
   facts : ∀ (si : Aeneas.Std.Usize) s, f.sections[si.val]? = some s → Edited.scanned s = true → ∃ k : ScanRows.Facts,
-    bald_gc_closure.bald_gc_section_scan.section_facts obj si = .ok (k.pinned,k.frames,k.sframe) ∧
+    bald_gc_mark.bald_gc_section_scan.section_facts obj si = .ok (k.pinned,k.frames,k.sframe) ∧
     (k.frames = true ↔ Edited.unwinds old f s = true ∨ ∃ w, Edited.called old f s = some w ∧ (LinkReserved.ascii ".eh_frame.").isPrefixOf w = true) ∧
     (k.sframe = true ↔ Edited.called old f s = some (LinkReserved.ascii ".sframe"))
   readable : ∀ (si : Nat) s, f.sections[si]? = some s → (GraphEdges.Readable obj si ↔ Edited.scanned s = true)
@@ -48,7 +48,7 @@ structure Tabled1 (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ
       rowOf rows fin si.val = ∅
 
 /-- The tables of the drain for a whole link. -/
-structure Graphed (τ : Type) [bald_gc_closure.Foreign τ] [bald_gc_closure.Calls τ] (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ)
+structure Graphed (τ : Type) [bald_gc_mark.Foreign τ] [bald_gc_mark.Calls τ] (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ)
     (graph : GcGraphView) : Prop where
   files : ∀ file : GcFileId, file.val < graph.files.val.length → ∃ old f, Holds raw file.val old f ∧
     ∃ (obj : GcFile τ) (goes : Nat → Option GcSection) (rows : List (Set Nat)) (fin : Findings), Tabled1 raw us b graph file old f obj goes rows fin
@@ -220,7 +220,7 @@ theorem spot_inj {s t : GcSection} (h : spot s = spot t) : s = t := by
   obtain rfl : c = c' := Aeneas.Std.UScalar.eq_of_val_eq two
   rfl
 
-open bald_gc_closure.bald_gc_unwind (ArmedFdeGroup)
+open bald_gc_mark.bald_gc_unwind (ArmedFdeGroup)
 open ChaseWaiting (Kept)
 
 /-- The edges that wait for a section to be live: from an owner to what describes it, and from code that uses `__start_x`. An unwind record adds

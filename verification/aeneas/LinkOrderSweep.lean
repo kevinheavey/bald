@@ -1,10 +1,10 @@
-import GcClosure
+import GcMark
 import PartialLoop
 import ScanFrames
 
 /-! A section with SHF_LINK_ORDER goes with the one that it describes: the sweep drops exactly those whose chain of owners reaches a
 dropped section. A chain that comes back to itself stays. -/
-open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_state
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure bald_gc_state
 open PartialLoop
 namespace LinkOrderSweep
 set_option linter.unusedSimpArgs false

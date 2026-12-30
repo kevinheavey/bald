@@ -126,7 +126,7 @@ private def links (dir : String) : IO Unit := do
               edited := edited+1
             kept := kept+need.length
             count := count+1
-  unless count == 80 && kept == 44 && edited == kept do
+  unless count == 80 && kept == 46 && edited == kept do
     throw (IO.userError s!"unexpected CLI coverage {count} {kept} {edited}")
   IO.println s!"DSO precedence: {count} links, {kept} dependencies, {edited} changed names rejected"
 

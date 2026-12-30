@@ -2,10 +2,11 @@ import GcEdgeWord
 import Straight
 import LoopRounds
 import MarkHot
+import PartialLoop
 
 /-! GC gives each symbol that some edge refers to a slot in a table without gaps. The slot
 is the number of such symbols before it, which a table of prefix counts yields. -/
-open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_pre
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure bald_gc_pre
 open GcEdgeWord
 namespace DenseRank
 set_option linter.unusedSimpArgs false
@@ -274,11 +275,11 @@ private theorem edges_exact (words : Slice Std.U64) (rank : Slice Std.U32) (rank
         List.set_append_right _ _ (by simp)]
       simp [Nat.min_eq_left here.le]
 
-theorem renumber_exact (words : Slice Std.U64) (rank : Slice Std.U32) (edges : Slice bald_gc_edges.GcEdge)
-    (length : rank.val.length = words.val.length + 1) (fits : Fits words.val edges.val) :
-    ∃ rank' edges', rank_and_renumber_inner words rank edges = ok (rank',edges') ∧ Ranked words.val rank'.val ∧
-      List.Forall₂ (Renumbered words.val) edges.val edges'.val := by
-  obtain ⟨rank1,acc,run,length1,total,rows⟩ := ranks words fits.small words.val 0#usize rank 0#u32 (by simp) (by simp) length
+/-- The first loop and the store after it. -/
+private theorem counted (words : Slice Std.U64) (rank : Slice Std.U32) (length : rank.val.length = words.val.length + 1) (small : 64 * words.val.length < 2^32) :
+    ∃ rank1 acc rank2, rank_and_renumber_inner_loop0 ⟨⟨words,0⟩,0#usize⟩ rank 0#u32 = ok (rank1,acc) ∧
+      Slice.update rank1 (Slice.len words) acc = ok rank2 ∧ Ranked words.val rank2.val := by
+  obtain ⟨rank1,acc,run,length1,total,rows⟩ := ranks words small words.val 0#usize rank 0#u32 (by simp) (by simp) length
     (by simp [before]) (by simp)
   obtain ⟨rank2,store,rank2_is⟩ := Straight.result (Slice.update_spec rank1 (Slice.len words) acc (by
     change words.val.length < rank1.val.length; omega))
@@ -294,6 +295,31 @@ theorem renumber_exact (words : Slice Std.U64) (rank : Slice Std.U32) (edges : S
     · rw [List.getElem?_set_ne last] at hn
       have : w < rank1.val.length := (List.getElem?_eq_some_iff.mp hn).1
       exact rows w n (by omega) hn
+  exact ⟨rank1,acc,rank2,run,store,ranked⟩
+
+/-- The new ranks, whatever the edges are. -/
+theorem rank_exact {words : Slice Std.U64} {rank rank' : Slice Std.U32} {edges edges' : Slice bald_gc_edges.GcEdge}
+    (length : rank.val.length = words.val.length + 1) (small : 64 * words.val.length < 2^32)
+    (run : rank_and_renumber_inner words rank edges = ok (rank',edges')) : Ranked words.val rank'.val := by
+  obtain ⟨rank1,acc,rank2,counts,store,ranked⟩ := counted words rank length small
+  unfold rank_and_renumber_inner at run
+  simp only [core.slice.Slice.iter,core.iter.traits.iterator.Iterator.enumerate.trait_default,
+    core.iter.traits.iterator.Iterator.enumerate.default,bind_ok] at run
+  obtain ⟨_,same,run⟩ := PartialLoop.bound run
+  cases ok_injective (counts.symm.trans same)
+  obtain ⟨_,same,run⟩ := PartialLoop.bound run
+  cases ok_injective (store.symm.trans same)
+  obtain ⟨_,_,run⟩ := PartialLoop.bound run
+  obtain ⟨_,_,run⟩ := PartialLoop.bound run
+  obtain ⟨_,_,run⟩ := PartialLoop.bound run
+  cases ok_injective run
+  exact ranked
+
+theorem renumber_exact (words : Slice Std.U64) (rank : Slice Std.U32) (edges : Slice bald_gc_edges.GcEdge)
+    (length : rank.val.length = words.val.length + 1) (fits : Fits words.val edges.val) :
+    ∃ rank' edges', rank_and_renumber_inner words rank edges = ok (rank',edges') ∧ Ranked words.val rank'.val ∧
+      List.Forall₂ (Renumbered words.val) edges.val edges'.val := by
+  obtain ⟨rank1,acc,rank2,run,store,ranked⟩ := counted words rank length fits.small
   obtain ⟨it,back,last,new,walk,ends,val,all⟩ := edges_exact words rank2 ranked edges fits edges.val 0 (fun it => it) (by simp) (by simp)
   obtain ⟨n,next,-,n_is⟩ := Straight.plusSize (Slice.len words) 1#usize (by have := rank.property; simp; omega)
   have shape : Slice.len rank2 = n := UScalar.eq_of_val_eq (by rw [n_is]; simpa using ranked.1)

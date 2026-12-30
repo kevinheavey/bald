@@ -5,8 +5,8 @@ outside the translation. Number files before filtering and allow the workers
 to return the numbered jobs in any order. Each job calls the translated
 `link_order_group`, including on files with no dependents. -/
 namespace BaldStage.GcLinkOrder
-open Aeneas Aeneas.Std bald_gc_closure.bald_gc_unwind
-variable {τ : Type} [bald_gc_closure.Foreign τ]
+open Aeneas Aeneas.Std bald_gc_mark.bald_gc_unwind
+variable {τ : Type} [bald_gc_mark.Foreign τ]
 
 /-- Outer none means the translation failed or the file number would wrap.
 An ordinary file with no edges returns some none. -/

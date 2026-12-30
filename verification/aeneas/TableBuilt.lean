@@ -187,6 +187,32 @@ theorem table_lists (m : Made a o spell parts) (r : NameHeads.Rowed (NameProvide
     rw [starts_same m (small i gi), starts_same m (small j gj)] at same
     exact single ⟨i, mem i gi, j, mem j gj, ne, same⟩
 
+/-- The member that the table has for a name defines it. -/
+theorem first_gives (m : Made a o spell parts) {k e one} (entry : a.entry k = some e) (has : ProviderPick.stored a.base e = some one) : Gives a k (ProviderPick.number one.any_member) := by
+  obtain ⟨p, hp, gives, entries⟩ := m.gives k
+  obtain ⟨x, hx, ex, rfl⟩ := (entries e).mp entry
+  obtain ⟨n, hn⟩ := List.mem_iff_getElem?.mp hx
+  obtain ⟨number, md, slot, nm⟩ := (m.filled p hp).at_ n x hn
+  rw [ex] at nm
+  obtain ⟨c, hc⟩ := List.mem_iff_getElem?.mp hp
+  have lt : n < p.slots.length := (List.getElem?_eq_some_iff.mp slot).1
+  have lab : ProviderPick.label (⟨x.ordinal, ()⟩ : DrainRun.Name) = p.shard.start.val + n + 1 := number
+  have stored : ProviderPick.stored a.base ⟨x.ordinal, ()⟩ = some (metadata md) := by
+    unfold ProviderPick.stored
+    rw [lab, Nat.add_sub_cancel, m.slots, List.getElem?_map, m.begins c p hc, slot_at parts c n p hc lt, slot]
+    rfl
+  cases Option.some.inj (stored.symm.trans has)
+  obtain ⟨d, hd, ed⟩ := ((m.filled p hp).known (spell k)).mp (List.mem_map.mpr ⟨x, hx, ex⟩)
+  have mem : NameProviders.number d.member ∈ (about p.defs (spell k)).map (·.1) := (about_gives _ _ _).mpr ⟨d, hd, ed, rfl⟩
+  have low := nm.first
+  cases e : (about p.defs (spell k)).map (·.1) with
+  | nil => rw [e] at mem; cases mem
+  | cons y ys =>
+    rw [e] at low
+    have low : y = NameProviders.number md.any_member := by simpa using low
+    rw [show ProviderPick.number (metadata md).any_member = y from low.symm]
+    exact (gives y).mpr ((about_gives _ _ _).mp (by rw [e]; exact List.mem_cons_self))
+
 /-- The archives of the scan order that `ScanOrder::new` builds have their members in a row. -/
 theorem rowed_exact {rank : Nat → Nat} {α : Type} {arch : Nat → Option α} (same : o.start.val.length = a.base.order.rank.val.length)
     (starts : ∀ i, i < a.base.order.rank.val.length → DrainRun.starts a i = ScanStarts.startsOf rank arch i) (eq : o.start = a.base.order.start) :
@@ -218,6 +244,7 @@ theorem built_exact {rank : Nat → Nat} {arch : Nat → Option Str} (m : Made a
   have h := table_lists m (rowed_exact (by rw [m.start]; exact seat.same) seat.starts m.start)
   ⟨plain, versions, ⟨gnu, rfl, seat.same⟩, within, sub, h.1, h.2.1, h.2.2.1, h.2.2.2, rfl, fun _ _ _ => Iff.rfl, fun _ _ _ _ _ _ => rfl⟩
 
+#print axioms first_gives
 #print axioms table_lists
 #print axioms built_exact
 end TableBuilt

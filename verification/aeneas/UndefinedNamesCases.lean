@@ -166,4 +166,13 @@ def LibraryPlace : Option (List Nat) :=
 /-- The same, for an edit that looks up another name. -/
 def LibraryName := LibraryPlace
 
+/-- Whether LLD mode leaves the import of a weak definition weak although an object needs the name. -/
+def ObjectNeeds : Option Bool :=
+  let input := { input with symbols := { rules.symbols with ld_lld := true } }
+  match (do
+    let link ← around.Around.new default input (list []) (list [])
+    around.Around.binds_weakly link { named 0#u8 false with strong := 3#u32 } { symbol 1#u64 with weak := true }).match with
+  | .ok (weak,_) => some weak
+  | _ => none
+
 end UndefinedNamesCases

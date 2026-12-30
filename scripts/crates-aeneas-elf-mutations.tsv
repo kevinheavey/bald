@@ -14,26 +14,26 @@ MEM6.short	binary-read	src/leb128.rs	bytes[2] < 0x80 {	bytes[2] < 0x81 {	none	so
 LookupFirst	binary-read	src/lookup.rs	previous: None, forward: true	previous: Some(0), forward: true	[some 0]	[none]	ForwardCursor	new_is_ready
 LookupBack	binary-read	src/lookup.rs	|previous| wanted > previous	|previous| wanted != previous	[some 1, some 0]	[some 1, none]	ForwardCursor	find_is_first
 LookupPassed	binary-read	src/lookup.rs	self.forward &= key <= wanted;	self.forward &= key <= wanted | 1;	[some 1, some 0]	[some 1, none]	ForwardCursor	find_is_first
-MarkBit	gc-closure	gc-state:src/lib.rs	word.fetch_or(bit,	word.fetch_or(bit << 1,	some true	some false	LiveMark	mark_wins
-BatchLengths	gc-closure	src/lib.rs	        std::mem::swap(&mut batch, &mut found);	        batch.clear();	some ([1, 36], [64])	some ([1, 0], [64])	Chase	owes_nothing
-ExpandedBatch	gc-closure	src/lib.rs	        expand_pre(graph, live, section, &mut found);	        if index == 0 { expand_pre(graph, live, section, &mut found); }	some [(0,2),(1,5),(0,3),(0,0)]	some [(0,2),(1,5),(0,3)]	GcExpand	batch_exact
-ExpandedSection	gc-closure	src/lib.rs	let hi = offsets[input + 1] as usize;	let hi = offsets[input + 1] as usize - 2;	some [(0,2),(1,5),(0,3)]	some [(0,2),(0,3)]	GcExpand	expand_exact
-GroupMember	gc-closure	gc-state:src/lib.rs	(next != u32::MAX).then(	(next == u32::MAX).then(	some [(0,2),(1,5),(0,3)]	some [(0,2),(1,5)]	GcExpand	expand_exact
-PackedTarget	gc-closure	src/lib.rs	Self(((u64::from(section.file().get()) << 32)	Self(((u64::from(section.file().get()) << 31)	some (some (7,4294967295))	some (some (3,4294967295))	GcExpand	resolved_section
-DenseSlots	gc-closure	gc-pre:src/lib.rs	(bits << (63 - (symbol % 64))) << 1	(bits << (63 - (symbol % 64)))	some ([0,2,3],[7,2147483649,2147483650])	some ([0,2,3],[7,2147483650,2147483651])	DenseRank	renumber_exact
-SweptSections	gc-closure	gc-state:src/lib.rs	if live.get(InputSectionId::new(file, section)) {	if !live.get(InputSectionId::new(file, section)) {	some ((3,2),some [false,true,false,true])	some ((3,1),some [false,false,true,false])	SweepFile	sweep_exact
-SymbolEdges	gc-closure	gc-section-scan:src/lib.rs	} else if index >= obj.first_global {	} else if index > obj.first_global {	some [none,some 3,some 70000,some 2147483651,none]	some [none,some 3,some 70000,some 3,none]	SymbolEdge	edge_exact
+MarkBit	gc-mark	gc-state:src/lib.rs	word.fetch_or(bit,	word.fetch_or(bit << 1,	some true	some false	LiveMark	mark_wins
+BatchLengths	gc-mark	gc-closure:src/lib.rs	        std::mem::swap(&mut batch, &mut found);	        batch.clear();	some ([1, 36], [64])	some ([1, 0], [64])	Chase	owes_nothing
+ExpandedBatch	gc-mark	gc-closure:src/lib.rs	        expand_pre(graph, live, section, &mut found);	        if index == 0 { expand_pre(graph, live, section, &mut found); }	some [(0,2),(1,5),(0,3),(0,0)]	some [(0,2),(1,5),(0,3)]	GcExpand	batch_exact
+ExpandedSection	gc-mark	gc-closure:src/lib.rs	let hi = offsets[input + 1] as usize;	let hi = offsets[input + 1] as usize - 2;	some [(0,2),(1,5),(0,3)]	some [(0,2),(0,3)]	GcExpand	expand_exact
+GroupMember	gc-mark	gc-state:src/lib.rs	(next != u32::MAX).then(	(next == u32::MAX).then(	some [(0,2),(1,5),(0,3)]	some [(0,2),(1,5)]	GcExpand	expand_exact
+PackedTarget	gc-mark	gc-closure:src/lib.rs	Self(((u64::from(section.file().get()) << 32)	Self(((u64::from(section.file().get()) << 31)	some (some (7,4294967295))	some (some (3,4294967295))	GcExpand	resolved_section
+DenseSlots	gc-mark	gc-pre:src/lib.rs	(bits << (63 - (symbol % 64))) << 1	(bits << (63 - (symbol % 64)))	some ([0,2,3],[7,2147483649,2147483650])	some ([0,2,3],[7,2147483650,2147483651])	DenseRank	renumber_exact
+SweptSections	gc-mark	gc-state:src/lib.rs	if live.get(InputSectionId::new(file, section)) {	if !live.get(InputSectionId::new(file, section)) {	some ((3,2),some [false,true,false,true])	some ((3,1),some [false,false,true,false])	SweepFile	sweep_exact
+SymbolEdges	gc-mark	gc-section-scan:src/lib.rs	} else if index >= obj.first_global {	} else if index > obj.first_global {	some [none,some 3,some 70000,some 2147483651,none]	some [none,some 3,some 70000,some 3,none]	SymbolEdge	edge_exact
 KeptNames	section-class	src/lib.rs	(!lld && dotted(name, b".fini_array"))	(!lld && name == b".fini_array")	some [true,true,false,true,false,true]	some [true,false,false,true,false,true]	SectionPins	keep_exact
-FrameWords	gc-closure	gc-section-scan:src/lib.rs	sink.fde((to - from - 1 + personality.len()) as u32);	sink.fde((to - from + personality.len()) as u32);	some [3,3,1,2,9]	some [3,4,1,2,9]	ScanFrames	fde_exact
-CieRuns	gc-closure	gc-section-scan:src/lib.rs	if self.cies[middle].0 < cie {	if self.cies[middle].0 <= cie {	some [(0,2),(2,3),(3,4),(0,0)]	some [(0,0),(0,0),(0,0),(0,0)]	CieSymbols	range_exact
-TargetRows	gc-closure	src/targets.rs	self.bits &= self.bits - 1;	self.bits &= self.bits + 1;	some [4,0]	some [4,4]	TargetBits	next_exact
-FrameRecords	gc-closure	gc-section-scan:src/lib.rs	let to = first_from(rows, from, record.end());	let to = first_from(rows, from, record.offset());	some [3,1,2]	some []	FrameRecord	record_exact
-ScannedRows	gc-closure	gc-section-scan:src/lib.rs	if let Some(edge) = symbol_edge(obj, symbol)	if let Some(edge) = symbol_edge(obj, symbol + 1)	some [3,70000,2147483651]	some [70000,2147483651]	ScanRows	row_exact
-CollidingEdges	gc-closure	gc-section-scan:src/lib.rs	if *key == edge {	if key.word() % 34 == edge.word() % 34 {	some [true,false,true,true,true]	some [true,false,true,false,false]	EdgeFilter	keeps_edges
-GroupMembers	gc-closure	gc-state:src/lib.rs	members[(index + 1) % members.len()].get()	members[index].get()	some [none,some 3,none,some 4,some 1]	some [none,some 1,none,some 3,some 4]	GroupRing	members_exact
-OwnedRuns	gc-closure	gc-unwind:src/lib.rs	last.func == func	last.func != func	some ([(1,0,2),(2,2,1)],[2,3,4])	some ([(1,0,1),(1,1,2)],[2,3,4])	OwnedSections	pair_added
-OwnerOfNone	gc-closure	gc-unwind:src/lib.rs	if link == 0 || link >=	if link >=	some ([(1,0,2),(2,2,1)],[2,3,4])	some ([(1,0,2),(2,2,1),(0,3,1)],[2,3,4,5])	OwnedSections	add_section_exact
-SweptOwners	gc-closure	gc-state:src/lib.rs	sections[at].sh_flags & SHF_LINK_ORDER == 0 || owner	sections[at].sh_flags & SHF_LINK_ORDER != 0 || owner	some [false,true,true,true]	some [false,true,false,false]	LinkOrderSweep	drop_followers_exact
+FrameWords	gc-mark	gc-section-scan:src/lib.rs	sink.fde((to - from - 1 + personality.len()) as u32);	sink.fde((to - from + personality.len()) as u32);	some [3,3,1,2,9]	some [3,4,1,2,9]	ScanFrames	fde_exact
+CieRuns	gc-mark	gc-section-scan:src/lib.rs	if self.cies[middle].0 < cie {	if self.cies[middle].0 <= cie {	some [(0,2),(2,3),(3,4),(0,0)]	some [(0,0),(0,0),(0,0),(0,0)]	CieSymbols	range_exact
+TargetRows	gc-mark	gc-closure:src/targets.rs	self.bits &= self.bits - 1;	self.bits &= self.bits + 1;	some [4,0]	some [4,4]	TargetBits	next_exact
+FrameRecords	gc-mark	gc-section-scan:src/lib.rs	let to = first_from(rows, from, record.end());	let to = first_from(rows, from, record.offset());	some [3,1,2]	some []	FrameRecord	record_exact
+ScannedRows	gc-mark	gc-section-scan:src/lib.rs	if let Some(edge) = symbol_edge(obj, symbol)	if let Some(edge) = symbol_edge(obj, symbol + 1)	some [3,70000,2147483651]	some [70000,2147483651]	ScanRows	row_exact
+CollidingEdges	gc-mark	gc-section-scan:src/lib.rs	if *key == edge {	if key.word() % 34 == edge.word() % 34 {	some [true,false,true,true,true]	some [true,false,true,false,false]	EdgeFilter	keeps_edges
+GroupMembers	gc-mark	gc-state:src/lib.rs	members[(index + 1) % members.len()].get()	members[index].get()	some [none,some 3,none,some 4,some 1]	some [none,some 1,none,some 3,some 4]	GroupRing	members_exact
+OwnedRuns	gc-mark	gc-unwind:src/lib.rs	last.func == func	last.func != func	some ([(1,0,2),(2,2,1)],[2,3,4])	some ([(1,0,1),(1,1,2)],[2,3,4])	OwnedSections	pair_added
+OwnerOfNone	gc-mark	gc-unwind:src/lib.rs	if link == 0 || link >=	if link >=	some ([(1,0,2),(2,2,1)],[2,3,4])	some ([(1,0,2),(2,2,1),(0,3,1)],[2,3,4,5])	OwnedSections	add_section_exact
+SweptOwners	gc-mark	gc-state:src/lib.rs	sections[at].sh_flags & SHF_LINK_ORDER == 0 || owner	sections[at].sh_flags & SHF_LINK_ORDER != 0 || owner	some [false,true,true,true]	some [false,true,false,false]	LinkOrderSweep	drop_followers_exact
 EachLibrary	resolve-demand-state	src/lib.rs	par.iter(slots).map(|slots| (never	par.iter(&slots[1..]).map(|slots| (never	some (2, 2)	some (1, 1)	FocusLibraries	in_order
 OnPool	resolve-extract-speculate	src/lib.rs	Some(pool) => par.install_in(pool, work),	Some(_pool) => unreachable!(),	some 7	none	DrainPool	same_result
 BothFiles	resolve-dso-types	src/lib.rs	.reduce(|| 0, |a, b| a | b)	.reduce(|| 0, |a, b| a & b)	some 6	some 0	DefinedTypes	all_types
@@ -408,8 +408,8 @@ MapTable	elf-map	src/output.rs	if !cross_reference.is_empty() {	if cross_referen
 MapPrinted	elf-map	src/output.rs	stdout(map.as_ref())?;	let _ = stdout(map.as_ref());	some (some 2)	some none	MapDispatch	requested
 WalkMarks	gc-edges	src/walk.rs	if (self.mark)(target) {	if !(self.mark)(target) {	some (true,[0,1,2])	some (true,[0,1])	Walk	closure
 WalkFails	gc-edges	src/walk.rs	edges.follow(section, work)?;	let _ = edges.follow(section, work);	some (false,[3,10])	some (true,[3,10])	Walk	refused
-RES7	gc-closure	gc-unwind:src/lib.rs	changed = true;	changed = !found.is_empty();	some (true,[1,2])	some (false,[1,2])	UnwindPass	one_pass
-RES7.dead	gc-closure	gc-unwind:src/lib.rs	if marks.live(fde.func) {	if !marks.live(fde.func) {	some (true,[3,4])	some (true,[3,2])	UnwindPass	one_pass
+RES7	gc-mark	gc-unwind:src/lib.rs	changed = true;	changed = !found.is_empty();	some (true,[1,2])	some (false,[1,2])	UnwindPass	one_pass
+RES7.dead	gc-mark	gc-unwind:src/lib.rs	if marks.live(fde.func) {	if !marks.live(fde.func) {	some (true,[3,4])	some (true,[3,2])	UnwindPass	one_pass
 RequiredOrder	dso-selection-policy	src/required.rs	for name in required.rev() {	for name in required {	some (false,[3,1])	some (false,[1,3])	RequiredNames	reports
 RequiredProvider	dso-selection-policy	src/required.rs	Some(Definition::Dynamic { .. }) => retained_provider(),	Some(Definition::Dynamic { .. }) => true || retained_provider(),	some false	some true	RequiredNames	provided
 ChunkMerge	layout-bin-chunks	src/lookup.rs	*output = bald_elf_types::SHT_PROGBITS;	*output = input;	some [1,1,14]	some [8,14,14]	ChunkTypes	merge_exact
@@ -440,6 +440,7 @@ ScanFirsts	resolve-scan-order	src/lib.rs	(Some(this), Some(last)) if this == las
 HidesGroup	resolve-extract-shadows	src/lib.rs	order.key(definer, file) < order.key(member, file)	order.key(definer, file) > order.key(member, file)	[some true, some false]	[some false, some true]	ShadowHides	hides_exact
 HidesRead	resolve-extract-shadows	src/lib.rs	definer < file || order.backward(member, file)	order.backward(member, file)	[some true, some false]	[some false, some false]	ShadowHides	hides_exact
 HidesLocal	resolve-extract-shadows	src/lib.rs	self.regular.get(&entry.entry.key()).is_some_and(|&object|	self.first.get(&entry.entry.key()).is_some_and(|&object|	[some false, some true]	[some true, some true]	ShadowHides	hides_exact
+HidesNeeded	resolve-extract-shadows	src/lib.rs	library > file || order.grouped(library)	library < file || order.grouped(library)	[some true, some false]	[some true, some true]	ShadowHides	hides_exact
 PickFirst	resolve-extract-pipeline	resolve-lazy-table:src/lib.rs	.min_by_key(|member| self.order.key(member.index(), referrer))	.min_by_key(|member| self.order.key(member.index(), referrer * 0))	[some 1, some 2, some 3]	[some 1, some 1, some 1]	ProviderPick	pick_first
 PickOnly	resolve-extract-pipeline	resolve-lazy-table:src/lib.rs	return self.slots.metadata(entry.ordinal.index()).real_member;	return Some(self.slots.metadata(entry.ordinal.index()).any_member);	(some 3, some none)	(some 3, some (some 3))	ProviderPick	pick_only
 PickUpgrade	resolve-extract-pipeline	resolve-lazy-table:src/lib.rs	self.pick_among(entry, referrer, |provider| provider.strong)	self.pick_among(entry, referrer, |provider| provider.strong.or(Some(provider.member)))	[some (some 2), some (some 2), some (some 3)]	[some (some 1), some (some 1), some (some 3)]	ProviderPick	pick_upgrade
@@ -901,51 +902,69 @@ EagerWeak	resolve-extract-pipeline	resolve-group-growing:src/eager.rs	if weak { 
 EagerKeep	resolve-extract-pipeline	resolve-group-growing:src/eager.rs	    if keep(&name) {	    if !keep(&name) {	some 1	some 0	EagerRows	object_exact
 SeedWeak	resolve-extract-pipeline	resolve-extract-seed-inputs:src/lib.rs	if symbol.binding() != STB_WEAK {	if symbol.binding() == STB_WEAK {	some (1,0)	some (0,1)	SeedRows	scanned
 SeedAppend	resolve-extract-pipeline	resolve-extract-seed-inputs:src/lib.rs	self.queue.append(&mut part.queue);	self.names.append(&mut part.names);	some [4,8]	some [4]	SeedCollect	seeds_exact
+SeedBehind	resolve-extract-pipeline	resolve-extract-seed-inputs:src/lib.rs	if file_index < target_match.member.index() {	if file_index > target_match.member.index() {	some (0, 1)	some (1, 0)	SeedNames	notes_exact
+SeedStrong	resolve-extract-pipeline	resolve-extract-seed-inputs:src/lib.rs	DefinitionSeed::new(target_match, state)	DefinitionSeed::new(target_match, Definition::Weak)	some [3, 1]	some [1, 1]	SeedNames	raises_exact
+ScanGroups	resolve-extract-pipeline	resolve-scan-order:src/lib.rs	(start > 0 && self.rank[start as usize - 1] == rank)	(start > 0 && self.rank[start as usize - 1] != rank)	some [false, true, true, true, false]	some [false, true, true, false, true]	ScanGrouped	grouped_exact
+ShadeLeast	resolve-extract-pipeline	resolve-extract-chosen:src/lib.rs	*first = (*first).min(input);	*first = (*first).max(input);	some [(5, [3, 4])]	some [(5, [18446744073709551615, 18446744073709551615])]	ShadeNotes	one_noted
+ShadeLane	resolve-extract-pipeline	resolve-extract-shadows:src/lib.rs	(key, input, true)	(key, input, false)	some [(5, 2, false), (5, 1, true)]	some [(5, 2, false), (5, 1, false)]	ShadeNotes	grouped_yields
 Pending	resolve-bind-undefined	src/bind.rs	globals[index].rank == RANK_UNDEF	globals[index].rank != RANK_UNDEF	some [0]	some [3, 1]	UndefinedNames	pending_exact
 Bindings	resolve-bind-undefined	src/bind.rs	global.def = Definition::DeferredUndef;	global.def = Definition::DiscardedCommon { size: 0 };	some [2, 0, 1]	some [2, 0, 3]	UndefinedNames	bind_exact
 EachName	resolve-bind-undefined	src/bind.rs	undefined[at], globals, out	undefined[0], globals, out	some [2, 0, 1]	some [2, 0, 0]	UndefinedNames	all_exact
 OwnName	resolve-bind-undefined	elf-reserved-symbols:src/lib.rs	                b"_end",	                b"_and",	some [2, 0, 1]	some [0, 0, 1]	OwnNames	image_own
 LinkedName	resolve-bind-undefined	src/bind.rs	around.provided(at, global)	around.provided(at / 2, global)	some [0, 9, 2]	some [0, 9, 1]	LinkedNames	all_linked
 HiddenName	resolve-bind-undefined	src/bind.rs	global.visibility == 0 || rules.relocatable	global.visibility != 1 || rules.relocatable	some [0, 9, 2]	some [0, 1, 2]	LinkedNames	import_exact
-MarkedRows	gc-closure	gc-pre:src/markers.rs	1u64 << (global.get() % 64)	1u64 << (global.get() % 32)	some [6,7]	some []	MarkerRefs	name_exact
-MarkedRows.word	gc-closure	gc-pre:src/markers.rs	let mut dense = rank[index];	let mut dense = rank[first];	some [6,7]	some [5,7]	MarkerRefs	marked_exact
-MarkerSections	gc-closure	gc-pre:src/markers.rs	if (dense[middle].1 as usize) < index {	if (dense[middle].1 as usize) <= index {	some [1,7]	some []	MarkerRefs	referring_exact
+MarkedRows	gc-mark	gc-pre:src/markers.rs	1u64 << (global.get() % 64)	1u64 << (global.get() % 32)	some [6,7]	some []	MarkerRefs	name_exact
+MarkedRows.word	gc-mark	gc-pre:src/markers.rs	let mut dense = rank[index];	let mut dense = rank[first];	some [6,7]	some [5,7]	MarkerRefs	marked_exact
+MarkerSections	gc-mark	gc-pre:src/markers.rs	if (dense[middle].1 as usize) < index {	if (dense[middle].1 as usize) <= index {	some [1,7]	some []	MarkerRefs	referring_exact
 MarkerNames	gc-start-stop	resolve-types:src/lib.rs	name.strip_prefix(b"__start_").or_else(|| name.strip_prefix(b"__stop_")).filter(|suffix| !suffix.is_empty())	name.strip_prefix(b"__start_").or_else(|| name.strip_prefix(b"__stop_"))	some [some [120],some [121],none,none]	some [some [120],some [121],some [],none]	DefinedMarker	marker_exact
 Selected	gc-start-stop	src/selection.rs	self.ring[slot] = ahead;	self.ring[slot] = here;	some [1,7,10]	some [1,7]	SelectedSections	advance_exact
 Selected.order	gc-start-stop	src/selection.rs	if !link_order &&	if link_order &&	some [1,7,10]	some [1,5,7,10]	SelectedSections	wanted_exact
 Selected.start	gc-start-stop	src/selection.rs	while section < AHEAD {	while section + 1 < AHEAD {	some [1,7,10]	some [1,10]	SelectedSections	start_exact
 Selected.length	gc-start-stop	src/selection.rs	&& lengths & length_bit(length) == 0	&& lengths & length_bit(length) != 0	some [1,7,10]	some []	SelectedSections	candidate_exact
 NumberedMarkers	gc-start-stop	src/lib.rs	if number == next {	if number != next {	some ([0,1,0],2)	some ([0,0,0],0)	MarkerTable	add_exact
-TerminatorEdges	gc-closure	gc-section-scan:src/lib.rs	rows[index].rela().r_offset < (offset + 4) as u64	rows[index].rela().r_offset <= (offset + 4) as u64	some [3,5]	some [3,5,2147483651]	FrameEdges	terminator_exact
-PinnedSection	gc-closure	gc-section-scan:src/lib.rs	(Walk::Rows, Relocations::Full(rows)) => scan_rows(obj, rows, sink),	(Walk::Rows, Relocations::Full(_)) => return Ok(None),	some [3000,2000,3,1003,2147483651]	some [3000,2000]	ScanSection	section_exact
-FrameSection	gc-closure	gc-section-scan:src/lib.rs	let relas = relas.in_offset_order(&mut reordered);	relas.in_offset_order(&mut reordered);	some [4002,3,1,2,1003]	some [3,1,2,1003]	ScanSection	section_exact
-ScannedChunk	gc-closure	gc-section-scan:src/lib.rs	sink.begin();	if si == 0 { sink.begin(); }	some ([0,2],[3,2147483651],[3,1,2])	some ([0],[3,2147483651],[3,1,2])	FileScan	sections_exact
-ArmedGroup	gc-closure	gc-unwind:src/lib.rs	out.fdes.push(Fde { func, lsda_start: start as u32, lsda_len: (out.lsdas.len() - start) as u32 });	out.fdes.push(Fde { func, lsda_start: 0, lsda_len: (out.lsdas.len() - start) as u32 });	some ([(1,0,1),(3,1,1)],[2,2])	some ([(1,0,1),(3,0,1)],[2,2])	ArmedRecords	records_armed
-RecordTargets	gc-closure	src/targets.rs	if index < obj.first_global {	if index <= obj.first_global {	some [none,some (7,3),some (7,70000),some (0,5),none]	some [none,some (7,3),some (7,70000),some (7,3),none]	RecordTarget	leads_exact
-CutRecords	gc-closure	gc-pre:src/lib.rs	let end = words.len() - records.words.len();	let end = words.len() - records.words.len() - 1;	some [(0,5)]	some [(0,4)]	RecordGroups	cut_exact
-ScannedChunk.starts	gc-closure	gc-section-scan:src/lib.rs	self.starts.push(self.edges.len() as u32);	self.starts.push(self.edges.len() as u32 + 1);	some ([0,2],[3,2147483651],[3,1,2])	some ([1,3],[3,2147483651],[3,1,2])	ChunkTables	chunk_sinks
-UndefinedFunctions	gc-closure	gc-unwind:src/roots.rs	&& object.symbols[index].is_undef()	&& !object.symbols[index].is_undef()	some [3]	some [4]	UndefinedFunctions	undefined_exact
-ExportedSections	gc-closure	gc-state:src/lib.rs	if !matches!(global.visibility(), 0 | 3) {	if !matches!(global.visibility(), 0 | 2) {	some [some 1,none,some 1,none]	some [some 1,some 1,none,none]	ExportedSection	exported_exact
-SerialScan	gc-closure	gc-pre:src/directory.rs	self.offsets[self.next] = edge_count as u32;	self.offsets[self.next] = edge_count as u32 + 1;	some ([0,2,9],[3,2147483651,9],[8,1],[3,1,2])	some ([1,3,9],[3,2147483651,9],[8,1],[3,1,2])	WriterTables	writer_sinks
-ParallelScan	gc-closure	gc-pre:src/lib.rs	writers.offsets.begin_section(base + start as usize);	writers.offsets.begin_section(start as usize + 0 * base);	some ([0,2,9],[3,2147483651,9],[8,1],[3,1,2])	some ([0,0,9],[3,2147483651,9],[8,1],[3,1,2])	ReplayTables	replay_exact
-NamedSections	gc-closure	gc-unwind:src/roots.rs	roots.extend_from_slice(named.selected(name));	let _ = named.selected(name);	some [1,2,3]	some [1]	NamedRoots	names_exact
-MarkerRecords	gc-closure	gc-unwind:src/lib.rs	starts.push(group.lsdas.len() as u32);	starts.push(0);	some ([(1,1,2),(2,0,1)],[4,5,6])	some ([(1,0,2),(2,0,1)],[4,5,6])	MarkerGroup	marker_rows
-Chased	gc-closure	gc-unwind:src/chase.rs	waiting[middle].0 < section	waiting[middle].0 <= section	some [1,2,3]	some [1]	ChaseWaiting	first_waiting_exact
-Chased.claim	gc-closure	gc-unwind:src/chase.rs	if record.lsda_len == 0 {	if record.lsda_len != 0 {	some [1,2,3]	some [1]	ChaseWaiting	follow_exact
-Chased.list	gc-closure	gc-unwind:src/chase.rs	if marks.mark(section, target) {	if !marks.mark(section, target) {	some [1,2,3]	some [1,2]	ChaseWaiting	mark_all_exact
-LastRound	gc-closure	gc-unwind:src/chase.rs	    rounds.finish();	    rounds.drain();	some (17,some 3)	some (17,some 2)	ChaseWaiting	settle_exact
-FollowedGroup	gc-closure	gc-unwind:src/chase.rs	if marks.live(record.func) {	if !marks.live(record.func) {	some [1,2]	some [1,4]	ChaseSteps	follow_group_exact
-FollowedShared	gc-closure	gc-unwind:src/chase.rs	&& !done[start] &&	&& done[start] &&	some [1,2]	some [1]	ChaseSteps	follow_shared_exact
-WaitingRows	gc-closure	gc-unwind:src/chase.rs	if !marks.live(func) {	if marks.live(func) {	some [(3,1)]	some [(1,0)]	ChaseSteps	waiting_exact
-RootsOnly	gc-closure	gc-unwind:src/roots.rs	roots.is_root(section) && roots.mark(section)	roots.is_root(section) || roots.mark(section)	some [1]	some [2]	RootMarks	mark_roots_exact
+TerminatorEdges	gc-mark	gc-section-scan:src/lib.rs	rows[index].rela().r_offset < (offset + 4) as u64	rows[index].rela().r_offset <= (offset + 4) as u64	some [3,5]	some [3,5,2147483651]	FrameEdges	terminator_exact
+PinnedSection	gc-mark	gc-section-scan:src/lib.rs	(Walk::Rows, Relocations::Full(rows)) => scan_rows(obj, rows, sink),	(Walk::Rows, Relocations::Full(_)) => return Ok(None),	some [3000,2000,3,1003,2147483651]	some [3000,2000]	ScanSection	section_exact
+FrameSection	gc-mark	gc-section-scan:src/lib.rs	let relas = relas.in_offset_order(&mut reordered);	relas.in_offset_order(&mut reordered);	some [4002,3,1,2,1003]	some [3,1,2,1003]	ScanSection	section_exact
+ScannedChunk	gc-mark	gc-section-scan:src/lib.rs	sink.begin();	if si == 0 { sink.begin(); }	some ([0,2],[3,2147483651],[3,1,2])	some ([0],[3,2147483651],[3,1,2])	FileScan	sections_exact
+ArmedGroup	gc-mark	gc-unwind:src/lib.rs	out.fdes.push(Fde { func, lsda_start: start as u32, lsda_len: (out.lsdas.len() - start) as u32 });	out.fdes.push(Fde { func, lsda_start: 0, lsda_len: (out.lsdas.len() - start) as u32 });	some ([(1,0,1),(3,1,1)],[2,2])	some ([(1,0,1),(3,0,1)],[2,2])	ArmedRecords	records_armed
+RecordTargets	gc-mark	gc-closure:src/targets.rs	if index < obj.first_global {	if index <= obj.first_global {	some [none,some (7,3),some (7,70000),some (0,5),none]	some [none,some (7,3),some (7,70000),some (7,3),none]	RecordTarget	leads_exact
+CutRecords	gc-mark	gc-pre:src/lib.rs	let end = words.len() - records.words.len();	let end = words.len() - records.words.len() - 1;	some [(0,5)]	some [(0,4)]	RecordGroups	cut_exact
+ScannedChunk.starts	gc-mark	gc-section-scan:src/lib.rs	self.starts.push(self.edges.len() as u32);	self.starts.push(self.edges.len() as u32 + 1);	some ([0,2],[3,2147483651],[3,1,2])	some ([1,3],[3,2147483651],[3,1,2])	ChunkTables	chunk_sinks
+UndefinedFunctions	gc-mark	gc-unwind:src/roots.rs	&& object.symbols[index].is_undef()	&& !object.symbols[index].is_undef()	some [3]	some [4]	UndefinedFunctions	undefined_exact
+ExportedSections	gc-mark	gc-state:src/lib.rs	if !matches!(global.visibility(), 0 | 3) {	if !matches!(global.visibility(), 0 | 2) {	some [some 1,none,some 1,none]	some [some 1,some 1,none,none]	ExportedSection	exported_exact
+SerialScan	gc-mark	gc-pre:src/directory.rs	self.offsets[self.next] = edge_count as u32;	self.offsets[self.next] = edge_count as u32 + 1;	some ([0,2,9],[3,2147483651,9],[8,1],[3,1,2])	some ([1,3,9],[3,2147483651,9],[8,1],[3,1,2])	WriterTables	writer_sinks
+ParallelScan	gc-mark	gc-pre:src/lib.rs	writers.offsets.begin_section(base + start as usize);	writers.offsets.begin_section(start as usize + 0 * base);	some ([0,2,9],[3,2147483651,9],[8,1],[3,1,2])	some ([0,0,9],[3,2147483651,9],[8,1],[3,1,2])	ReplayTables	replay_exact
+FileTables	gc-mark	gc-pre:src/lib.rs	scan_sections(obj, 0..nsec, &mut writers)?;	scan_sections(obj, 1..nsec, &mut writers)?;	some ([0,2,4],[3,2147483648,2147483648,70000])	none	PreparedFile	file_made
+FileTables.end	gc-mark	gc-pre:src/directory.rs	self.next + 1 == self.offsets.len()	self.next + 2 == self.offsets.len()	some ([0,2,4],[3,2147483648,2147483648,70000])	none	PreparedFile	file_made
+AllTables	gc-mark	gc-pre:src/lib.rs	par_collect_ok(par, par.iter(files).map_par(	par_collect_ok(par, par.iter(&files[1..]).map_par(	some ([[3,2147483648,2147483648,70000],[3,2147483648]],[(0,0),(0,1),(1,0)],[(1,0,3)])	some ([[3,2147483648]],[(0,0)],[(0,0,3)])	AssembledTables	precomputed
+AllTables.pins	gc-mark	gc-pre:src/lib.rs	InputSectionId::new(FileId::from_usize_unchecked(fi), SectionId::from_u32(si))	InputSectionId::new(FileId::from_usize_unchecked(0), SectionId::from_u32(si))	some ([[3,2147483648,2147483648,70000],[3,2147483648]],[(0,0),(0,1),(1,0)],[(1,0,3)])	some ([[3,2147483648,2147483648,70000],[3,2147483648]],[(0,0),(0,1),(0,0)],[(1,0,3)])	AssembledTables	precomputed
+AllTables.groups	gc-mark	gc-pre:src/lib.rs	record_groups(FileId::from_usize_unchecked(fi), fp.fdes)	record_groups(FileId::from_usize_unchecked(0), fp.fdes)	some ([[3,2147483648,2147483648,70000],[3,2147483648]],[(0,0),(0,1),(1,0)],[(1,0,3)])	some ([[3,2147483648,2147483648,70000],[3,2147483648]],[(0,0),(0,1),(1,0)],[(0,0,3)])	AssembledTables	precomputed
+PipelinedFiles	gc-mark	gc-pre:src/lib.rs	if slot.get().copied().flatten().is_none() {	if slot.get().copied().flatten().is_some() {	some ([[3,2147483648,2147483648,70000],[3,2147483648]],[(0,0),(0,1),(1,0)],[(1,0,3)])	some ([[3,2147483648,2147483648,70000],[3,2147483648,2147483648,70000]],[(0,0),(0,1),(1,0),(1,1)],[])	PipelinedTables	pipelined
+NamedSections	gc-mark	gc-unwind:src/roots.rs	roots.extend_from_slice(named.selected(name));	let _ = named.selected(name);	some [1,2,3]	some [1]	NamedRoots	names_exact
+MarkerRecords	gc-mark	gc-unwind:src/lib.rs	starts.push(group.lsdas.len() as u32);	starts.push(0);	some ([(1,1,2),(2,0,1)],[4,5,6])	some ([(1,0,2),(2,0,1)],[4,5,6])	MarkerGroup	marker_rows
+Chased	gc-mark	gc-unwind:src/chase.rs	waiting[middle].0 < section	waiting[middle].0 <= section	some [1,2,3]	some [1]	ChaseWaiting	first_waiting_exact
+Chased.claim	gc-mark	gc-unwind:src/chase.rs	if record.lsda_len == 0 {	if record.lsda_len != 0 {	some [1,2,3]	some [1]	ChaseWaiting	follow_exact
+Chased.list	gc-mark	gc-unwind:src/chase.rs	if marks.mark(section, target) {	if !marks.mark(section, target) {	some [1,2,3]	some [1,2]	ChaseWaiting	mark_all_exact
+LastRound	gc-mark	gc-unwind:src/chase.rs	    rounds.finish();	    rounds.drain();	some (17,some 3)	some (17,some 2)	ChaseWaiting	settle_exact
+FollowedGroup	gc-mark	gc-unwind:src/chase.rs	if marks.live(record.func) {	if !marks.live(record.func) {	some [1,2]	some [1,4]	ChaseSteps	follow_group_exact
+FollowedShared	gc-mark	gc-unwind:src/chase.rs	&& !done[start] &&	&& done[start] &&	some [1,2]	some [1]	ChaseSteps	follow_shared_exact
+WaitingRows	gc-mark	gc-unwind:src/chase.rs	if !marks.live(func) {	if marks.live(func) {	some [(3,1)]	some [(1,0)]	ChaseSteps	waiting_exact
+RootsOnly	gc-mark	gc-unwind:src/roots.rs	roots.is_root(section) && roots.mark(section)	roots.is_root(section) || roots.mark(section)	some [1]	some [2]	RootMarks	mark_roots_exact
 NoteRodata	layout-gnu-notes	src/lib.rs	s.flags & SHF_ALLOC != 0 && s.name.as_ref() == b".rodata"	s.name.as_ref() == b".rodata"	some [0, 3, 1, 2]	some [0, 1, 2, 3]	NotePlaces	position_exact
 NoteProperty	layout-gnu-notes	src/lib.rs	for i in 1..end {	for i in 1..end + 1 {	some [1, 2, 0, 3]	some [1, 2, 3, 0]	NotePlaces	property_exact
-OneGroup	gc-closure	gc-unwind:src/conditional.rs	let changed = activated || !found.is_empty();	let changed = activated && !found.is_empty();	some [1,2,200]	some [1,2]	ConditionalEdges	steps_exact
-SharedGroup	gc-closure	gc-unwind:src/conditional.rs	vec![false; groups[shared]	vec![true; groups[shared]	some [1,100,2,200,100]	some [1,100]	ConditionalEdges	fixpoint_exact
-LateSteps	gc-closure	gc-unwind:src/late.rs	marks = settle(marks, groups, shared, named);	marks = fixpoint(marks, groups, shared);	some [200,100,5,200,100]	some [200,100,5,100]	LateMarks	mark_late_exact
-LateRoot	gc-closure	gc-unwind:src/late.rs	worklist.len() > before;	worklist.len() > before + 1;	some [2,200,100]	some [2]	MarkOrder	marking_exact
-NotedClass	gc-closure	section-class:src/lib.rs	class |= Self::EH_FRAME;	class |= Self::SFRAME;	some [(true,some (false,true,false)),(true,some (true,false,false))]	some [(true,some (false,false,true)),(true,some (true,false,false))]	ClassFacts	noted_exact
-NotedClass.note	gc-closure	section-class:src/lib.rs	if shdr.sh_flags & bald_elf_types::SHF_GROUP == 0 {	if shdr.sh_flags & bald_elf_types::SHF_GROUP != 0 {	some [(true,some (false,true,false)),(true,some (true,false,false))]	some [(true,some (false,true,false)),(false,some (true,true,false))]	ClassFacts	noted_exact
+OneGroup	gc-mark	gc-unwind:src/conditional.rs	let changed = activated || !found.is_empty();	let changed = activated && !found.is_empty();	some [1,2,200]	some [1,2]	ConditionalEdges	steps_exact
+SharedGroup	gc-mark	gc-unwind:src/conditional.rs	vec![false; groups[shared]	vec![true; groups[shared]	some [1,100,2,200,100]	some [1,100]	ConditionalEdges	fixpoint_exact
+LateSteps	gc-mark	gc-unwind:src/late.rs	marks = settle(marks, groups, shared, named);	marks = fixpoint(marks, groups, shared);	some [200,100,5,200,100]	some [200,100,5,100]	LateMarks	mark_late_exact
+LateRoot	gc-mark	gc-unwind:src/late.rs	worklist.len() > before;	worklist.len() > before + 1;	some [2,200,100]	some [2]	MarkOrder	marking_exact
+NotedClass	gc-mark	section-class:src/lib.rs	class |= Self::EH_FRAME;	class |= Self::SFRAME;	some [(true,some (false,true,false)),(true,some (true,false,false))]	some [(true,some (false,false,true)),(true,some (true,false,false))]	ClassFacts	noted_exact
+NotedClass.note	gc-mark	section-class:src/lib.rs	if shdr.sh_flags & bald_elf_types::SHF_GROUP == 0 {	if shdr.sh_flags & bald_elf_types::SHF_GROUP != 0 {	some [(true,some (false,true,false)),(true,some (true,false,false))]	some [(true,some (false,true,false)),(false,some (true,true,false))]	ClassFacts	noted_exact
+DrainedStep	gc-mark	src/lib.rs	drain_pre(par, graph, live, worklist)	drain_pre(par, graph, live, &mut Vec::new())	some ([],[([((1,1),0,2)],[(1,2),(0,1)]),([((0,1),0,1)],[(0,2)])])	some ([(1,1)],[([((1,1),0,2)],[(1,2),(0,1)]),([((0,1),0,1)],[(0,2)])])	DrainedGroups	drained
+DrainedStep.order	gc-mark	src/lib.rs	append_link_order_edges(par, files, &mut armed.groups);	append_link_order_edges(par, &files[1..], &mut armed.groups);	some ([],[([((1,1),0,2)],[(1,2),(0,1)]),([((0,1),0,1)],[(0,2)])])	some ([],[([((1,1),0,2)],[(1,2),(0,1)])])	DrainedGroups	armed_groups
+DrainedStep.table	gc-mark	src/lib.rs	targets[f], symbol)	targets[0], symbol)	some ([],[([((1,1),0,2)],[(1,2),(0,1)]),([((0,1),0,1)],[(0,2)])])	some ([],[([((1,1),0,1)],[(1,2)]),([((0,1),0,1)],[(0,2)])])	DrainedGroups	armed_groups
+DrainedStep.number	gc-mark	gc-unwind:src/lib.rs	link_order_group(file, object)));	link_order_group(file + 1, object)));	some ([],[([((1,1),0,2)],[(1,2),(0,1)]),([((0,1),0,1)],[(0,2)])])	some ([],[([((1,1),0,2)],[(1,2),(0,1)]),([((1,1),0,1)],[(1,2)])])	DrainedGroups	armed_groups
+DrainedStep.groups	gc-mark	src/lib.rs	fde_fixpoint(par, graph, live, fdes);	fde_fixpoint(par, graph, live, &ArmedFdes::default());	some ([],[([((1,1),0,2)],[(1,2),(0,1)]),([((0,1),0,1)],[(0,2)])])	none	DrainedGroups	drained
+SweptPasses	gc-mark	gc-state:src/lib.rs	sweep_file(live, FileId::from_usize_unchecked(fi), files[fi]	sweep_file(live, FileId::from_usize_unchecked(0), files[fi]	some [some [false,true,true],some [false,true,true]]	some [some [false,true,true],some [false,true,false]]	SweptFiles	swept_exact
+SweptPasses.follow	gc-mark	gc-state:src/lib.rs	.filter(|(_, (obj, _))| obj.may_have_link_order)	.filter(|(_, (obj, _))| !obj.may_have_link_order)	some [some [false,true,true],some [false,true,true]]	some [some [false,true,false],some [false,true,true]]	SweptFiles	followed_exact
 NewName	resolve-assign	resolve-types:src/lib.rs	let g = globals.len() as u32;	let g = globals.len() as u32 + 1;	some (1, 2)	some (2, 2)	AssignedNames	interned
 DefinedNumber	resolve-assign	src/lib.rs	Definition::Absolute { value, size: 0,	Definition::Absolute { value, size: 1,	some (5, 0)	some (5, 1)	AssignedNames	numbers_exact
 MarkedName	resolve-assign	src/lib.rs	Some(StrongReference::Forced)	Some(StrongReference::Expression)	some [1]	some [2]	AssignedNames	forced_exact
@@ -1086,6 +1105,7 @@ NumberedRows	layout-dyn-info	src/dynsym.rs	        map.insert(global, DynamicSym
 PlacedNames	layout-dyn-info	src/dynsym.rs	next += name.len() + 1;	next += name.len();	some ([1, 4], 6)	some ([1, 3], 4)	ParallelNames	places
 LibraryPlace	resolve-bind-undefined	src/around.rs	*self.providers.get(at)?	*self.providers.get(at / 2)?	some [1, 2, 3]	some [1, 1, 2]	LinkLibraries	provided_exact
 LibraryName	resolve-bind-undefined	src/around.rs	first.get(name);	first.get(&name[1..]);	some [1, 2, 3]	some [0, 1, 2]	LinkLibraries	new_exact
+ObjectNeeds	resolve-bind-undefined	src/around.rs	reference != StrongReference::Forced	reference == StrongReference::Forced	some false	none	LinkLibraries	provided_exact
 KeptLibrary	dso-selection-policy	src/lib.rs	if !lld && source.dso().is_some_and(|id| retained.contains(&id))	if lld && source.dso().is_some_and(|id| retained.contains(&id))	some 3	some 2	RetainedLibrary	reselected
 NextLibrary	dso-selection-policy	src/lib.rs	if !lld && source.dso().is_some_and(|id| retained.contains(&id))	if !lld && source.dso().is_some_and(|id| !retained.contains(&id))	some 2	some 1	RetainedLibrary	settled
 SkippedLibrary	dso-selection-policy	src/lib.rs	|&first| first != id)	|&first| first == id)	some 2	some 1	SkippedLibraries	settles

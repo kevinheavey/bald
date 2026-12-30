@@ -1,8 +1,8 @@
 import PartialLoop
-import GcClosure
+import GcMark
 
 /-! What the parser notes about a section in one byte, and what section GC reads from it. -/
-open Aeneas Aeneas.Std Result bald_gc_closure bald_section_class
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure bald_section_class
 namespace ClassFacts
 set_option linter.unusedSimpArgs false
 

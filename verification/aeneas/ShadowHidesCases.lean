@@ -32,7 +32,10 @@ def asks (m : Std.U32) («local» : Bool) (n : m.val ≠ 0 := by decide) : bald_
   let member : bald_resolve_extract_shadows.bald_resolve_lazy_providers.MemberIndex := ⟨⟨m,by scalar_tac⟩⟩
   ⟨⟨⟨⟨4#usize,by scalar_tac⟩⟩,()⟩,some member,member,false,false,false,«local»,false,false,false,false⟩
 
-def hidden (m : Std.U32) (file : Std.Usize) («local» : Bool) (n : m.val ≠ 0 := by decide) : Option Bool :=
+/-- The same with a library for `--as-needed`. -/
+def lazily : DsoShadows := { shadows with first := ⟨[]⟩, needed := ⟨[(1#usize,⟨words [4#usize],none⟩)]⟩ }
+
+def hidden (m : Std.U32) (file : Std.Usize) («local» : Bool) (n : m.val ≠ 0 := by decide) (shadows : DsoShadows := shadows) : Option Bool :=
   match (shadows.hides (asks m «local» n) file order true).match with
   | .ok b => some b
   | _ => none
@@ -43,5 +46,7 @@ def HidesGroup := [hidden 2#u32 3#usize false,hidden 3#u32 1#usize false]
 def HidesRead := [hidden 2#u32 5#usize false,hidden 2#u32 0#usize false]
 /-- For a name that its file hides only an object counts. -/
 def HidesLocal := [hidden 2#u32 5#usize true,hidden 2#u32 5#usize false]
+/-- From archive member 3 the scan comes to the library before member 1. From input 5 it would come to it only after the member. -/
+def HidesNeeded := [hidden 2#u32 3#usize false (shadows := lazily),hidden 2#u32 5#usize false (shadows := lazily)]
 
 end ShadowHidesCases

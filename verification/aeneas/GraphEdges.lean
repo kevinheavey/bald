@@ -4,7 +4,7 @@ import DenseRank
 
 /-! The edges that the drain follows for a section are those that the scan of its file noted for it. Between the two, each symbol gets its
 slot in the table of targets. -/
-open Aeneas Aeneas.Std Result bald_gc_closure
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure
 open GcEdgeWord DenseRank GcExpand ScanSection FileScan ChunkTables
 namespace GraphEdges
 variable {σ : Type} [Foreign σ] [Calls σ]

@@ -4,7 +4,7 @@ import SymbolEdge
 import ArmedRecords
 
 /-! The section that a symbol in an unwind record leads to. -/
-open Aeneas Aeneas.Std Result bald_gc_closure
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure
 open bald_input_types (InputSectionId FileId SymbolId)
 open DenseRank GcExpand
 namespace RecordTarget

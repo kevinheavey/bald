@@ -2,7 +2,7 @@
 use bald_dynamic::SharedObject;
 use bald_elf_types::{STT_NOTYPE, STT_OBJECT};
 use bald_input_types::{DsoId, FileRef, GlobalId};
-use bald_resolve_types::{Definition, DynamicSource, PositionalHistory, RANK_UNDEF, Resolution};
+use bald_resolve_types::{Definition, DynamicSource, PositionalHistory, RANK_UNDEF, Resolution, StrongReference};
 use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 use rustc_hash::FxHashMap;
 #[derive(Clone, Copy)]
@@ -87,6 +87,11 @@ pub fn grow(
                     weak: false,
                 };
                 global.rank = RANK_UNDEF;
+                // The output names the variable even if no section refers to
+                // it, so it needs the library.
+                if global.strong_reference().is_none() {
+                    global.set_strong_ref(Some(StrongReference::Expression));
+                }
                 bound.push(id);
             }
         }

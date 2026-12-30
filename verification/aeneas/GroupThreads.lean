@@ -3,7 +3,7 @@ import Drain
 
 /-! Several threads follow the records of the groups at once, in any interleaving of their steps. A thread asks whether
 a function is live, and marks what its record keeps. A load can miss the marks that other threads make meanwhile. -/
-open bald_gc_closure bald_gc_unwind
+open bald_gc_mark bald_gc_mark.bald_gc_closure bald_gc_unwind
 open ChaseWaiting (Id Added Grew Closed Kept)
 open ChaseSteps (Went)
 namespace GroupThreads

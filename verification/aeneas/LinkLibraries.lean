@@ -2,7 +2,7 @@ import LinkedNames
 import ParLaws
 
 /-! The libraries of a real link while Bald binds names. Bald looks up each name in the libraries before it binds the first, and what it
-found is what it binds, whatever else it asks the link on the way. This is about GNU mode: in LLD mode a weak definition can stay weak. -/
+found is what it binds, whatever else it asks the link on the way. In LLD mode the import of a weak definition can stay weak. -/
 open Aeneas Aeneas.Std Result ControlFlow
 namespace bald_resolve_bind_undefined
 open bald_resolve_types (Global Definition)
@@ -107,10 +107,6 @@ theorem real_keeps (a : around.Around (σ := σ)) : Keeps real (Same a) where
 /-- The type of an import. An IFUNC is a function to the modules that import it. -/
 def importType (d : bald_dso_definitions.DsoSym) : Std.U8 := if d.sym_type = bald_elf_types.STT_GNU_IFUNC then bald_elf_types.STT_FUNC else d.sym_type
 
-/-- The definition that a name gets from the library at a place in the list. The import is weak if no object needs the name. -/
-def Import (found : Option (Std.Usize × bald_dso_definitions.DsoSym)) (strong : Std.U32) : Option Definition :=
-  found.map fun x => .Dynamic ⟨BitVec.ofNat _ (x.1.val+1)⟩ (importType x.2) x.2.size (decide (strong = 0#u32))
-
 private theorem needed {g : Global (σ := σ)} {o} (ran : bald_resolve_types.Global.strong_ref g = ok o) : o.isNone = decide (g.strong = 0#u32) := by
   unfold bald_resolve_types.Global.strong_ref at ran
   by_cases zero : g.strong = 0#u32
@@ -127,16 +123,74 @@ private theorem needed {g : Global (σ := σ)} {o} (ran : bald_resolve_types.Glo
       obtain ⟨_,_,ran⟩ := passed ran
       cases equal ran; rfl
 
-private theorem weakly {a b : around.Around (σ := σ)} (gnu : a.inputs.symbols.ld_lld = false) {g : Global (σ := σ)} {d x}
-    (ran : around.Around.binds_weakly a g d = ok (x,b)) : x = decide (g.strong = 0#u32) := by
+/-- Whether an import is weak, given the reference that Bald keeps and whether the library's definition is weak. It is if no object needs the name. As LLD, Bald can also
+leave the import of a weak definition weak if only the command asks for the name. -/
+def Weakly (lld : Bool) (strong : Std.U32) (own weak : Bool) : Prop :=
+  (strong = 0#u32 → weak = true) ∧ (weak = true → strong = 0#u32 ∨ lld = true ∧ strong = 1#u32 ∧ own = true)
+
+theorem Weakly.gnu {strong own weak} (w : Weakly false strong own weak) : weak = decide (strong = 0#u32) := by
+  by_cases zero : strong = 0#u32
+  · rw [w.1 zero]; simp [zero]
+  · cases weak with
+    | false => simp [zero]
+    | true => rcases w.2 rfl with h | ⟨h,_⟩
+              · exact absurd h zero
+              · cases h
+
+/-- What a name may get from the library at a place in the list. -/
+def Import (lld : Bool) (found : Option (Std.Usize × bald_dso_definitions.DsoSym)) (strong : Std.U32) (o : Option Definition) : Prop := match found with
+  | none => o = none
+  | some x => ∃ weak, o = some (.Dynamic ⟨BitVec.ofNat _ (x.1.val+1)⟩ (importType x.2) x.2.size weak) ∧ Weakly lld strong x.2.weak weak
+
+private theorem forced {g : Global (σ := σ)} (ran : bald_resolve_types.Global.strong_ref g = ok (some .Forced)) : g.strong = 1#u32 := by
+  unfold bald_resolve_types.Global.strong_ref at ran
+  split at ran
+  · cases equal ran
+  · assumption
+  · cases equal ran
+  · obtain ⟨_,_,ran⟩ := passed ran
+    obtain ⟨_,_,ran⟩ := passed ran
+    cases equal ran
+
+private theorem weakly_any {a b : around.Around (σ := σ)} {g : Global (σ := σ)} {d x} (ran : around.Around.binds_weakly a g d = ok (x,b)) :
+    Weakly a.inputs.symbols.ld_lld g.strong d.weak x := by
   unfold around.Around.binds_weakly at ran
   obtain ⟨o,strong,ran⟩ := passed ran
-  rw [← needed strong]
+  have is := needed strong
   cases o with
-  | none => cases equal ran; rfl
+  | none =>
+    cases equal ran
+    exact ⟨fun _ => rfl,fun _ => .inl (by simpa using is)⟩
   | some r =>
-    simp only [gnu,Bool.false_eq_true,ite_false] at ran
-    cases equal ran; rfl
+    have some_ : g.strong ≠ 0#u32 := by simpa using is
+    have never : Weakly a.inputs.symbols.ld_lld g.strong d.weak false := ⟨fun h => absurd h some_,fun h => by cases h⟩
+    dsimp only at ran
+    cases lld : a.inputs.symbols.ld_lld with
+    | false =>
+      simp only [lld,Bool.false_eq_true,ite_false] at ran
+      cases equal ran; rwa [lld] at never
+    | true =>
+      simp only [lld,ite_true] at ran
+      rw [lld] at never
+      cases own : d.weak with
+      | false =>
+        rw [own] at never
+        obtain ⟨_,_,ran⟩ := passed ran
+        simp only [own,Bool.false_eq_true,ite_false,ite_self] at ran
+        cases equal ran; exact never
+      | true =>
+        rw [own] at never
+        have apart {q : bald_resolve_types.StrongReference} (no : q ≠ .Forced) :
+            core.cmp.PartialEq.ne.trait_default bald_resolve_types.StrongReference.Insts.CoreCmpPartialEqStrongReference q .Forced = ok true := by
+          cases q with
+          | Forced => exact absurd rfl no
+          | _ => simp [core.cmp.PartialEq.ne.trait_default,core.cmp.PartialEq.ne.default,
+              bald_resolve_types.StrongReference.Insts.CoreCmpPartialEqStrongReference.eq,Discriminant.read_discriminant,bald_resolve_types.StrongReference.read_discriminant]
+        by_cases same_ : r = .Forced
+        · subst same_
+          exact ⟨fun h => absurd h some_,fun _ => .inr ⟨rfl,forced strong,rfl⟩⟩
+        · simp only [apart same_,bind_ok,ite_true] at ran
+          cases equal ran; exact never
 
 private theorem largest : U32.rMax = 2^32-1 := by simp [U32.rMax]
 
@@ -187,8 +241,8 @@ private theorem type_exact {d : bald_dso_definitions.DsoSym} {t} (ran : bald_dso
   split at ran <;> (cases equal ran; simp [*])
 
 /-- `provided` answers with what Bald found before. -/
-theorem provided_exact {a b : around.Around (σ := σ)} (gnu : a.inputs.symbols.ld_lld = false) {at_ : Std.Usize} {g : Global (σ := σ)} {o}
-    (ran : real.provided a at_ g = ok (o,b)) : o = Import a.providers.val[at_.val]?.join g.strong := by
+theorem provided_exact {a b : around.Around (σ := σ)} {at_ : Std.Usize} {g : Global (σ := σ)} {o}
+    (ran : real.provided a at_ g = ok (o,b)) : Import a.inputs.symbols.ld_lld a.providers.val[at_.val]?.join g.strong o := by
   replace ran : around.Around.Insts.Bald_resolve_bind_undefinedBindSurroundings.provided a at_ g = ok (o,b) := ran
   unfold around.Around.Insts.Bald_resolve_bind_undefinedBindSurroundings.provided at ran
   obtain ⟨found,read,ran⟩ := passed ran
@@ -219,8 +273,7 @@ theorem provided_exact {a b : around.Around (σ := σ)} (gnu : a.inputs.symbols.
     obtain ⟨s,two,ran⟩ := passed ran
     obtain ⟨t,kind,ran⟩ := passed ran
     cases equal ran
-    rw [weakly gnu weaker,source_exact one two,type_exact kind]
-    rfl
+    exact ⟨weak,by rw [source_exact one two,type_exact kind],weakly_any weaker⟩
 
 /-- Bald looks up every name of the list before it binds the first, one by one or in parallel. `found` is what the search returns. -/
 theorem new_exact {par inputs} {names markers : Slice (Slice Std.U8)} {a : around.Around (σ := σ)}
@@ -282,21 +335,22 @@ theorem new_exact {par inputs} {names markers : Slice (Slice Std.U8)} {a : aroun
 
 /-- The libraries of a real link answer by name. -/
 theorem real_answers {par inputs} {names markers : Slice (Slice Std.U8)} {a : around.Around (σ := σ)}
-    (ran : around.Around.new par inputs names markers = ok a) (gnu : inputs.symbols.ld_lld = false)
+    (ran : around.Around.new par inputs names markers = ok a)
     {found : Slice Std.U8 → Option (Std.Usize × bald_dso_definitions.DsoSym)}
     (finds : ∀ v first, v.val = inputs.dsos.val → bald_dso_first_definition.FirstDefinitions.new par v (Slice.len names) = ok first →
       ∀ n ∈ names.val, bald_dso_first_definition.FirstDefinitions.get first n = ok (found n))
     (empty : inputs.dsos.val = [] → ∀ n ∈ names.val, found n = none) :
-    Answers real a (fun i n => names.val[i]? = some n) (fun n strong => Import (found n) strong) := by
+    Answers real a (fun i n => names.val[i]? = some n) (fun n strong o => Import inputs.symbols.ld_lld (found n) strong o) := by
   obtain ⟨same_,has⟩ := new_exact ran finds empty
   intro s at_ g o t n from_ _ place asked
   have kept := from_ _ (real_keeps a) ⟨rfl,rfl⟩
-  rw [provided_exact (by rw [kept.2,same_]; exact gnu) asked,kept.1,has _ _ place]
+  have is := provided_exact asked
+  rwa [kept.2,same_,kept.1,has _ _ place] at is
 
 /-- **In a real link, an ordinary name that no object defines gets what the search in the libraries found**: the first theorem of
 [LinkedNames](LinkedNames.lean) for the surroundings that `classify` makes. `names` are the names on the list, as `classify` reads them. -/
 theorem real_linked {rules : bind.Rules} (usual : Usual rules) {par inputs} {names markers : Slice (Slice Std.U8)} {a a' : around.Around (σ := σ)}
-    (made : around.Around.new par inputs names markers = ok a) (gnu : inputs.symbols.ld_lld = false)
+    (made : around.Around.new par inputs names markers = ok a)
     {found : Slice Std.U8 → Option (Std.Usize × bald_dso_definitions.DsoSym)}
     (finds : ∀ v first, v.val = inputs.dsos.val → bald_dso_first_definition.FirstDefinitions.new par v (Slice.len names) = ok first →
       ∀ n ∈ names.val, bald_dso_first_definition.FirstDefinitions.get first n = ok (found n))
@@ -307,8 +361,8 @@ theorem real_linked {rules : bind.Rules} (usual : Usual rules) {par inputs} {nam
     (ran : bind.bind_all real rules a gs undefined out = ok (gs',out',a')) :
     gs'.val.length = gs.val.length ∧ ∀ (i : Nat) g g', gs.val[i]? = some g → gs'.val[i]? = some g' →
       (i ∉ undefined.val.map (·.val) → g' = g) ∧
-      (i ∈ undefined.val.map (·.val) → Ordinary g → Linked rules (fun n strong => Import (found n) strong) g g') :=
-  all_linked usual (real_answers made gnu finds empty) once listed ran
+      (i ∈ undefined.val.map (·.val) → Ordinary g → Linked rules (fun n strong o => Import inputs.symbols.ld_lld (found n) strong o) g g') :=
+  all_linked usual (real_answers made finds empty) once listed ran
 
 #print axioms real_keeps
 #print axioms provided_exact

@@ -5,9 +5,9 @@ import ClassFacts
 namespace BaldStage
 open LinkObjects hiding rooted
 open LinkReference Relr.Elf Relr.Elf.Objects
-open bald_gc_closure (bald_section_class.SectionClass.gc_source bald_section_class.SectionClass.gc_name)
+open bald_gc_mark (bald_section_class.SectionClass.gc_source bald_section_class.SectionClass.gc_name)
 open ClassFacts (flagged rooted framed straced)
-variable {τ : Type} [bald_gc_closure.Foreign τ] [bald_gc_closure.Calls τ] {obj : GcFile τ} {old : ByteArray} {f : FileInfo}
+variable {τ : Type} [bald_gc_mark.Foreign τ] [bald_gc_mark.Calls τ] {obj : GcFile τ} {old : ByteArray} {f : FileInfo}
 
 /-- Bald noted the class of each section from the header and the name that the bytes give, and whether any has SHF_LINK_ORDER. -/
 structure Classed (obj : GcFile τ) (old : ByteArray) (f : FileInfo) : Prop where
@@ -15,7 +15,7 @@ structure Classed (obj : GcFile τ) (old : ByteArray) (f : FileInfo) : Prop wher
     Edited.called old f s = some (n.val.map Aeneas.Std.UScalar.val) ∧ obj.sec_class.val[si]? = some c ∧ ClassFacts.Noted h n c
   asks : (∃ s ∈ f.sections.toList, s.flags &&& 0x80 ≠ 0) → obj.may_have_link_order = true
 
-theorem scanned_is {h : bald_gc_closure.bald_elf_abi.Shdr} {s : Objects.Section} (flags : h.sh_flags.val = s.flags) (kind : h.sh_type.val = s.kind) :
+theorem scanned_is {h : bald_gc_mark.bald_elf_abi.Shdr} {s : Objects.Section} (flags : h.sh_flags.val = s.flags) (kind : h.sh_type.val = s.kind) :
     Edited.scanned s = true ↔ flagged h 2 ∨ flagged h 0x80 ∨ rooted h := by
   have three : s.flags &&& 0x200082 ≠ 0 ↔ s.flags &&& 2 ≠ 0 ∨ s.flags &&& 0x80 ≠ 0 ∨ s.flags &&& 0x200000 ≠ 0 := by
     show s.flags &&& (2 ||| 0x80 ||| 0x200000) ≠ 0 ↔ _
@@ -25,7 +25,7 @@ theorem scanned_is {h : bald_gc_closure.bald_elf_abi.Shdr} {s : Objects.Section}
   rw [Bool.or_eq_true,bne_iff_ne,three,Bool.and_eq_true,beq_iff_eq,beq_iff_eq,flags,kind]
   tauto
 
-omit [bald_gc_closure.Calls τ] in
+omit [bald_gc_mark.Calls τ] in
 theorem Classed.readable (c : Classed obj old f) (si : Nat) (s : Objects.Section) (at_ : f.sections[si]? = some s) :
     GraphEdges.Readable obj si ↔ Edited.scanned s = true := by
   obtain ⟨h,n,k,row,flags,kind,_,class_,noted⟩ := c.rows si s at_
@@ -90,14 +90,14 @@ private theorem loaded_is {s : Objects.Section} {w : List Nat} (named : Edited.c
 /-- `Agrees.facts`, for an object that the reference accepts. -/
 theorem Classed.facts (c : Classed obj old f) (loaded : tablesLoaded old f = true) (si : Aeneas.Std.Usize) (s : Objects.Section)
     (at_ : f.sections[si.val]? = some s) (on : Edited.scanned s = true) : ∃ k : ScanRows.Facts,
-      bald_gc_closure.bald_gc_section_scan.section_facts obj si = .ok (k.pinned,k.frames,k.sframe) ∧
+      bald_gc_mark.bald_gc_section_scan.section_facts obj si = .ok (k.pinned,k.frames,k.sframe) ∧
       (k.frames = true ↔ Edited.unwinds old f s = true ∨ ∃ w, Edited.called old f s = some w ∧ (LinkReserved.ascii ".eh_frame.").isPrefixOf w = true) ∧
       (k.sframe = true ↔ Edited.called old f s = some (LinkReserved.ascii ".sframe")) := by
   obtain ⟨h,n,k,row,flags,kind,named,class_,noted⟩ := c.rows si.val s at_
   obtain ⟨p,_,facts⟩ := (ClassFacts.noted_exact noted).2 ((scanned_is flags kind).mp on)
   have ran {x} (is : bald_section_class.SectionClass.gc_name k = .ok (some x)) :
-      bald_gc_closure.bald_gc_section_scan.section_facts obj si = .ok x := by
-    unfold bald_gc_closure.bald_gc_section_scan.section_facts
+      bald_gc_mark.bald_gc_section_scan.section_facts obj si = .ok x := by
+    unfold bald_gc_mark.bald_gc_section_scan.section_facts
     have : Aeneas.Std.Slice.index_usize obj.sec_class si = .ok k := by unfold Aeneas.Std.Slice.index_usize; rw [show obj.sec_class[si]? = some k from class_]
     rw [this]
     simp only [Aeneas.Std.bind_ok]

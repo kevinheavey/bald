@@ -6,24 +6,24 @@ import TargetRows
 /-! Where the global symbols of a file lead, from the call that makes the file's table of targets. -/
 namespace BaldStage
 open bald_output_apply_types
-open bald_gc_closure (GcTarget)
+open bald_gc_mark.bald_gc_closure (GcTarget)
 open DenseRank (bit before)
 open GcExpand (sectionOf)
-variable {σ : Type} [Foreign σ] {τ : Type} [bald_gc_closure.Foreign τ] [bald_gc_closure.Calls τ]
+variable {σ : Type} [Foreign σ] {τ : Type} [bald_gc_mark.Foreign τ] [bald_gc_mark.Calls τ]
 
 /-- The two translations agree about the definitions that name a section: `leads` is what the driver finds for the symbols of the file. -/
-def SameSections (us : List (Parsed σ)) (b : Binding σ) (file : Nat) (leads : Nat → Option bald_gc_closure.bald_resolve_types.Definition) : Prop :=
+def SameSections (us : List (Parsed σ)) (b : Binding σ) (file : Nat) (leads : Nat → Option bald_gc_mark.bald_resolve_types.Definition) : Prop :=
   ∀ sym (s : bald_input_types.InputSymbolId), (∃ r, leads sym = some (.Section r) ∧ r.file.val = s.file.val ∧ r.sym.val = s.sym.val) ↔
     ∃ g, b.of us file sym = some g ∧ g.def = .Section s
 
 /-- The call of `file_targets` for a file, on an empty table with a row for each symbol that an edge refers to. The lookup of a symbol is that of the driver. -/
 def GcTargeted (objs : List (GcFile τ)) (us : List (Parsed σ)) (b : Binding σ) (file : GcFileId) (words : Aeneas.Std.Slice Aeneas.Std.U64)
     (targets : Aeneas.Std.Slice GcTarget) : Prop :=
-  ∃ (D : Type) (find : bald_gc_closure.targets.Definitions D) (d : D) (files : Aeneas.Std.Slice (GcFile τ)) (recorded : Aeneas.Std.Slice Aeneas.Std.U32)
-    (cache : bald_gc_closure.targets.TargetCache) (out : Aeneas.Std.Slice GcTarget) (leads : Nat → Option bald_gc_closure.bald_resolve_types.Definition),
+  ∃ (D : Type) (find : bald_gc_mark.bald_gc_closure.targets.Definitions D) (d : D) (files : Aeneas.Std.Slice (GcFile τ)) (recorded : Aeneas.Std.Slice Aeneas.Std.U32)
+    (cache : bald_gc_mark.bald_gc_closure.targets.TargetCache) (out : Aeneas.Std.Slice GcTarget) (leads : Nat → Option bald_gc_mark.bald_resolve_types.Definition),
     files.val = objs ∧ SameSections us b file.val leads ∧ TargetRows.Finds find files d recorded file leads ∧
     TargetTable.Honest find files d recorded cache ∧ out.val.length = before words.val (64 * words.val.length) ∧ (∀ w ∈ out.val, w = (0#u64 : Aeneas.Std.U64)) ∧
-    bald_gc_closure.targets.file_targets find files file words d recorded cache out = .ok targets
+    bald_gc_mark.bald_gc_closure.targets.file_targets find files file words d recorded cache out = .ok targets
 
 private def pair (t : GcSection) : Nat × Nat := (t.file.val,t.section.val)
 private theorem pair_injective {s t : GcSection} (h : pair s = pair t) : s = t := by

@@ -2,7 +2,7 @@ import DrainStep
 import PartialLoop
 
 /-! `take_late_references` splits the queue, on the Rust that ships: the entries read after the first provider of their name go to
-a list of their own, and both parts keep their order. This is for a drain without GNU ld's order of visits. -/
+a list of their own, and both parts keep their order. In GNU ld's order of visits (`ordered`), an entry whose provider is in a group that is read again stays. -/
 open Aeneas Aeneas.Std Result bald_resolve_extract_pipeline
 namespace LateRefs
 set_option linter.unusedTactic false
@@ -23,10 +23,14 @@ theorem next_exact {it it' : core.ops.range.Range Std.Usize} {o} (run : core.ite
     cases ok_inj (this.symm.trans run)
     exact ⟨by omega,rfl⟩
 
-theorem late_exact {q : Entry} {b : Bool}
-    (run : bald_resolve_extract_drain.take_late_references.closure.Insts.CoreOpsFunctionFnTupleShared3QueueEntryBool.call false q = ok b) : b = q.after_provider := by
+/-- The entry goes to the list. -/
+def goes (ordered : Bool) (q : Entry) : Bool := q.after_provider && !(ordered && q.in_group)
+
+theorem late_exact {ordered : Bool} {q : Entry} {b : Bool}
+    (run : bald_resolve_extract_drain.take_late_references.closure.Insts.CoreOpsFunctionFnTupleShared3QueueEntryBool.call ordered q = ok b) : b = goes ordered q := by
   unfold bald_resolve_extract_drain.take_late_references.closure.Insts.CoreOpsFunctionFnTupleShared3QueueEntryBool.call at run
-  cases h : q.after_provider <;> rw [h] at run <;> simpa using run.symm
+  unfold goes
+  cases h : q.after_provider <;> cases ordered <;> cases g : q.in_group <;> rw [h] at run <;> (try rw [g] at run) <;> simpa using run.symm
 
 /-- If `any` finds no such entry, there is none. -/
 theorem any_exact {T P : Type} {pred : core.ops.function.FnMut P T Bool} {p : P} {good : T → Bool} (same : ∀ x b p', pred.call_mut p x = ok (b,p') → b = good x ∧ p' = p)
@@ -76,9 +80,9 @@ theorem any_exact {T P : Type} {pred : core.ops.function.FnMut P T Bool} {p : P}
       · exact seen j x (by omega) at_
 
 /-- **The split.** -/
-theorem split_exact {queue queue' : alloc.vec.Vec Entry} {causes causes' : Causes} {why : Bool} {late}
-    (run : bald_resolve_extract_drain.take_late_references queue causes why false = ok (late,causes',queue')) :
-    queue'.val = queue.val.filter (!·.after_provider) ∧ late.val.map Prod.fst = queue.val.filter (·.after_provider) := by
+theorem split_exact {queue queue' : alloc.vec.Vec Entry} {causes causes' : Causes} {why ordered : Bool} {late}
+    (run : bald_resolve_extract_drain.take_late_references queue causes why ordered = ok (late,causes',queue')) :
+    queue'.val = queue.val.filter (!goes ordered ·) ∧ late.val.map Prod.fst = queue.val.filter (goes ordered ·) := by
   unfold bald_resolve_extract_drain.take_late_references at run
   replace run := bound run
   obtain ⟨i,made,run⟩ := run
@@ -91,7 +95,7 @@ theorem split_exact {queue queue' : alloc.vec.Vec Entry} {causes causes' : Cause
     have start : i.i = 0 ∧ i.slice.val = queue.val := by
       cases ok_inj (show ok _ = ok i from made)
       exact ⟨rfl,by simp [alloc.vec.Vec.deref]⟩
-    have none_ := any_exact (good := fun q : Entry => q.after_provider) (fun x b p' call => by
+    have none_ := any_exact (good := fun q : Entry => goes ordered q) (fun x b p' call => by
       replace call := bound call
       obtain ⟨c,call,e⟩ := call
       cases ok_inj e
@@ -102,13 +106,13 @@ theorem split_exact {queue queue' : alloc.vec.Vec Entry} {causes causes' : Cause
   | true =>
     replace run := bound run
     obtain ⟨⟨queue1,causes1,late1,kept⟩,looped,run⟩ := run
-    have got : queue1.val.take kept.val = queue.val.filter (!·.after_provider) ∧ late1.val.map Prod.fst = queue.val.filter (·.after_provider) := by
+    have got : queue1.val.take kept.val = queue.val.filter (!goes ordered ·) ∧ late1.val.map Prod.fst = queue.val.filter (goes ordered ·) := by
       clear run
       unfold bald_resolve_extract_drain.take_late_references_loop at looped
       refine PartialLoop.returns (inv := fun s => s.1.end.val = queue.val.length ∧ s.1.start.val ≤ queue.val.length ∧ s.2.1.val.length = queue.val.length ∧ s.2.2.2.2.val ≤ s.1.start.val ∧
-          s.2.1.val.take s.2.2.2.2.val = (queue.val.take s.1.start.val).filter (!·.after_provider) ∧ s.2.1.val.drop s.1.start.val = queue.val.drop s.1.start.val ∧
-          s.2.2.2.1.val.map Prod.fst = (queue.val.take s.1.start.val).filter (·.after_provider))
-        (post := fun y => y.1.val.take y.2.2.2.val = queue.val.filter (!·.after_provider) ∧ y.2.2.1.val.map Prod.fst = queue.val.filter (·.after_provider)) ?_
+          s.2.1.val.take s.2.2.2.2.val = (queue.val.take s.1.start.val).filter (!goes ordered ·) ∧ s.2.1.val.drop s.1.start.val = queue.val.drop s.1.start.val ∧
+          s.2.2.2.1.val.map Prod.fst = (queue.val.take s.1.start.val).filter (goes ordered ·))
+        (post := fun y => y.1.val.take y.2.2.2.val = queue.val.filter (!goes ordered ·) ∧ y.2.2.1.val.map Prod.fst = queue.val.filter (goes ordered ·)) ?_
         ⟨by simp [alloc.vec.Vec.len],by simp,rfl,by simp,by simp,by simp,by simp⟩ looped
       clear looped
       rintro ⟨it,q1,cs1,l1,k⟩ r ⟨last,le,size,small,front,back,taken⟩ one
@@ -143,11 +147,10 @@ theorem split_exact {queue queue' : alloc.vec.Vec Entry} {causes causes' : Cause
         replace one := bound one
         obtain ⟨b,call,one⟩ := one
         have := late_exact call
-        have this : b = q.after_provider := this
-        subst this
         obtain ⟨⟨ord,⟨⟩⟩,me,fb,uc,ap,ig,lo,ea,bl,ex,le'⟩ := q
+        have this : b = goes ordered ⟨⟨ord,()⟩,me,fb,uc,ap,ig,lo,ea,bl,ex,le'⟩ := this
         have lt' : it.start.val < queue.val.length := by omega
-        cases ap with
+        cases b with
         | true =>
           dsimp only at one
           simp only [ite_true] at one
@@ -155,9 +158,9 @@ theorem split_exact {queue queue' : alloc.vec.Vec Entry} {causes causes' : Cause
           obtain ⟨l2,push,one⟩ := one
           cases ok_inj one
           refine ⟨by rw [ends]; exact last,by dsimp only; omega,size,by dsimp only; omega,?_,?_,?_⟩ <;> dsimp only <;> rw [start]
-          · rw [front,more]; simp
+          · rw [front,more]; simp [← this]
           · exact rest
-          · rw [push_val push,List.map_append,taken,more]; simp
+          · rw [push_val push,List.map_append,taken,more]; simp [← this]
         | false =>
           dsimp only at one
           simp only [Bool.false_eq_true,ite_false] at one
@@ -167,7 +170,7 @@ theorem split_exact {queue queue' : alloc.vec.Vec Entry} {causes causes' : Cause
           dsimp only at put_ one
           replace one := bound one
           obtain ⟨⟨q2,cs2⟩,write,one⟩ := one
-          have wrote : ∃ q, q2.val = q1.val.set k.val q ∧ q = ⟨⟨ord,()⟩,me,fb,uc,false,ig,lo,ea,bl,ex,le'⟩ := by
+          have wrote : ∃ q, q2.val = q1.val.set k.val q ∧ q = ⟨⟨ord,()⟩,me,fb,uc,ap,ig,lo,ea,bl,ex,le'⟩ := by
             cases cause with
             | none => cases ok_inj write; exact ⟨_,put_ _,rfl⟩
             | some c =>
@@ -186,9 +189,9 @@ theorem split_exact {queue queue' : alloc.vec.Vec Entry} {causes causes' : Cause
           refine ⟨by rw [ends]; exact last,by dsimp only; omega,by dsimp only; rw [wrote]; simpa using size,by dsimp only; omega,?_,?_,?_⟩ <;> dsimp only <;> rw [start]
           · rw [kv,wrote,List.take_add_one,List.take_set_of_le (Nat.le_refl _),front,more]
             rw [List.getElem?_set_self (by omega)]
-            simp
+            simp [← this]
           · rw [wrote,List.drop_set_of_lt (by omega)]; exact rest
-          · rw [taken,more]; simp
+          · rw [taken,more]; simp [← this]
     replace run := bound run
     obtain ⟨q2,cut,run⟩ := run
     replace run := bound run
@@ -198,5 +201,13 @@ theorem split_exact {queue queue' : alloc.vec.Vec Entry} {causes causes' : Cause
     cases ok_inj run
     cases ok_inj (show ok _ = ok queue' from cut)
     simpa using got
+/-- In GNU ld's order of visits, a reference whose provider comes earlier waits in the queue only if the scan comes back to the provider's group. -/
+theorem ordered_stays {queue queue' : alloc.vec.Vec Entry} {causes causes' : Causes} {why : Bool} {late}
+    (run : bald_resolve_extract_drain.take_late_references queue causes why true = ok (late,causes',queue')) : ∀ q ∈ queue'.val, q.after_provider = true → q.in_group = true := by
+  intro q mem after
+  rw [(split_exact run).1] at mem
+  simpa [goes,after] using (List.mem_filter.mp mem).2
+
 #print axioms split_exact
+#print axioms ordered_stays
 end LateRefs

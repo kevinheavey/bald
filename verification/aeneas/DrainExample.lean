@@ -59,13 +59,23 @@ run_def place_ : first_.ordinal.index using key_
 run_def input_ : (mem 3#u32).index
 run_def drained : bald_resolve_extract_drain.drain_with_threshold 4#usize members names extract .alone () () false busy () using may_, key_, place__run, input__run, less_
 
-/-- **What `whole_exact` says about this drain**: the queue has no late reference, and the drain serves the whole of it. It loads input 2. -/
-theorem served : ∃ chosen', ∃ queue : alloc.vec.Vec SeedNeeds.Entry, ∃ causes, bald_resolve_extract_chosen.Chosen.start_drain chosen queue.len = ok chosen' ∧ queue.val = seed1.queue.val ∧
-    (∀ W, LateLoop.Visits members names () () false table [] W → W ⟨0#usize,chosen',queue,causes,list [true,false,false]⟩ →
-      LateLoop.Drained members names () () false table ⟨0#usize,chosen',queue,causes,list [true,false,false]⟩ [] drained) ∧
+/-- **What `whole_exact` says about this drain**: the only reference is a late one, since the object comes after the archive. The drain
+serves it at the end, and loads input 2. -/
+theorem served : ∃ chosen', ∃ queue : alloc.vec.Vec SeedNeeds.Entry, ∃ causes, bald_resolve_extract_chosen.Chosen.start_drain chosen queue.len = ok chosen' ∧ queue.val = [] ∧
+    (∀ W, LateLoop.Visits members names () () false table seed1.queue.val W → W ⟨0#usize,chosen',queue,causes,list [true,false,false]⟩ →
+      LateLoop.Drained members names () () false table ⟨0#usize,chosen',queue,causes,list [true,false,false]⟩ seed1.queue.val drained) ∧
     drained.2.live.val = [true,false,true] := by
   obtain ⟨c,queue,causes,begun,kept,all⟩ := LateLoop.whole_exact members names extract () () false (d := busy) rfl ⟨rfl,rfl⟩ drained_run
   exact ⟨c,queue,causes,begun,kept.trans rfl,fun W => all W,by decide⟩
 
+/-! The split of the queue in GNU ld's order of visits. -/
+/-- A reference that comes after the first provider, whose group the scan reads again if `again`. -/
+def behind (again : Bool) : bald_resolve_extract_queue.QueueEntry := ⟨first_,none,mem 3#u32,false,true,again,false,false,false,false,false⟩
+run_def split : bald_resolve_extract_drain.take_late_references (vec [behind false,behind true]) (vec []) false true
+/-- The one whose provider the scan has passed for good leaves the queue. -/
+theorem one_stays : split.2.2.val = [behind true] := (LateRefs.split_exact split_run).1.trans (by simp [LateRefs.goes,behind,vec])
+theorem stays_right : (behind true).in_group = true := LateRefs.ordered_stays split_run (behind true) (show behind true ∈ split.2.2.val from one_stays ▸ List.mem_cons_self) rfl
+
+#print axioms one_stays
 #print axioms served
 end SeedExample
