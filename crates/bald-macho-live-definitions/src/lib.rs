@@ -55,6 +55,15 @@ impl Definitions {
         })
     }
 
+    /// The atom that has the definition of `name`.
+    #[inline]
+    pub fn leads(&self, name: NameId) -> Option<AtomId> {
+        match self.targets.get(name.index()) {
+            Some(Some((atom, _))) => Some(*atom),
+            _ => None,
+        }
+    }
+
     pub fn is_weak(&self, name: NameId) -> bool {
         matches!(self.targets.get(name.index()), Some(Some((_, true))))
     }

@@ -5,7 +5,7 @@ use anyhow::Result;
 use bald_llvm_lto::Session;
 use bald_macho_ids::{AtomId, InputSymbolId};
 use bald_macho_input::MachoObject;
-use bald_macho_live::roots::Globals;
+use bald_macho_live_roots::Globals;
 use bald_macho_load_types::{LoadRequest, LoadedState};
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;

@@ -129,7 +129,7 @@ pub fn choose_weak<'state>(
         let rest = outside(name);
         let visible = rest.visible > 0
             || (copies.iter())
-                .any(|&(object, symbol)| !bald_macho_live::roots::hidden_copy(&objects[object].symbols[symbol]));
+                .any(|&(object, symbol)| !bald_macho_live_roots::hidden_copy(&objects[object].symbols[symbol]));
         // The archive member that supplied a name is not loaded for it if an
         // object that had none now defines it, though the member still does.
         if let Some(global) = global_of(name)
@@ -201,7 +201,7 @@ pub fn choose_weak<'state>(
         choice.dropped.extend(copies.into_iter().filter(|&copy| Some(copy) != winner).map(atom));
     }
     // As the full link, drop an atom only when losing copies alone name it.
-    if let Some(name) = bald_macho_live::roots::other_name_in_atoms(objects, &choice.dropped, &losing) {
+    if let Some(name) = bald_macho_live_roots::other_name_in_atoms(objects, &choice.dropped, &losing) {
         return Err(format!("a losing weak copy shares its atom with {}", String::from_utf8_lossy(name)));
     }
     Ok(choice)

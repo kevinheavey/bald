@@ -156,7 +156,7 @@ The driver is `link_unique` in [bald-macho-link](../crates/bald-macho-link/src/l
 | Arguments | `bald_args_parse_macho`, `bald_macho_driver_ld64` | [Single options](../scripts/crates-aeneas-macho.toml). None says that the result is that of `Options.parse` |
 | Reading | `bald_macho_input`, `bald_macho_dylib`, `bald_macho_tbd_syntax` | [Sections, relocations and symbols of objects](#reading-objects), [paired relocations](../verification/aeneas/MachoRelocPairs.lean), [universal files](../verification/aeneas/MachoFatChoice.lean) |
 | Selection | `bald_macho_driver_selection::extract`, `ordered::extract`, `bald_macho_archive_tentative`, `bald_macho_symbol_plan::resolve` | [Which archive members are loaded, and in what order](#loading-archive-members) |
-| Liveness | `bald_macho_live::compute`, `bald_macho_atoms` | None |
+| Liveness | [`bald_macho_live::compute`](../crates/bald-macho-live/src/lib.rs), [the walk](../crates/bald-macho-live/src/walk.rs), `bald_macho_atoms` | [The walk](#what-stays) with `-dead_strip`, in parallel. Not yet what it starts with |
 | Addresses | `bald_macho_section_merge::merge`, `bald_macho_layout::layout` | None |
 | Cells | `bald_macho_discover::discover`, `bald_macho_link_image::addresses::resolve`, `bald_macho_thunks` | [The code of stubs](../verification/aeneas/MachoStubTable.lean) and [thunks](../verification/aeneas/MachoThunk.lean) |
 | Fields, Bytes | `bald_macho_finish_relocate::relocate`, `bald_macho_reloc_field` | [Each relocation type](macho-link-relocations.md): formula, range and bytes |
@@ -358,6 +358,42 @@ objects, so the claim keeps the Lean linker's rule.
 
 Not proved yet: that Bald's tables (`NameMap`) hold what the steps say, with the header and the names of libraries (`Tables`), that it adds the aliases of objects to the list, and that it ignores labels of constants and what
 is in `__LLVM` (`ignored_label`).
+
+### What stays
+
+[MachoLiveStage](../verification/aeneas/MachoLiveStage.lean) proves the stage `Keeps` of the walk that `-dead_strip` does in [bald-macho-live](../crates/bald-macho-live/src/walk.rs)
+(`kept_all`), under the assumptions below. `Needs` is the least that a program needs by the claim, and the proof says that Bald has marked all of it. Bald can keep more. The layers:
+
+- [MachoLinkWalked](../verification/MachoLinkWalked.lean), plain Lean: the graph of the walk by Bald's records (`Walked`). If the marks lead only to marked atoms
+  (`Closed`), the stage follows (`Closed.stage`). `points` proves that a field leads where a record of Bald's atom does.
+- [MachoLiveStep](../verification/aeneas/MachoLiveStep.lean): the translated `expand` asks for all that an atom refers to (`expand_exact`): atoms, names, literals that an offset leads to, and what its frames name.
+- [MachoLiveRun](../verification/aeneas/MachoLiveRun.lean): when the workers of a scope have ended, the marks are closed (`walk_exact`), for any number of workers. What a worker hears from the marks
+  is arbitrary, except that a mark is found set only if a worker set it or it was set before. So the proof needs no order of the steps.
+- [MachoLiveSettle](../verification/aeneas/MachoLiveSettle.lean): a section marked `S_ATTR_LIVE_SUPPORT` stays if something that it refers to does. The rounds go on until none is left that should join (`settle_exact`).
+
+What it assumes:
+
+- **Rayon and atomics** (`Runs`, `Logged`): a scope runs each of its jobs to the end, and of those that set a mark, one alone hears that it is new. `Walk`, `Shared`, `Spawner` and `Waking` connect the
+  proved functions with them, and are read, not proved.
+- **The start** (`Starts`): `bald_macho_live_roots::collect` gives the claim's roots and what the command asks for, and `UnwindEdges` the personality function and exception table of each function.
+- **Names** (`Agrees`): the walk looks names up in a table of its own (`Definitions`). It has to lead to the definition that the name has in the link, an alias of tentative storage has to use its name,
+  and an offset that leads from one string to another has to be known (`additional_target`).
+- **Reading and cutting** (`Reads`, `Knows`): the atoms, records and symbols are those of the files. Most of it is what `CutFrom` and `piece_fixups` say about [cutting](#cutting-sections-into-pieces).
+- **Unusual references** (`Reads`, `Plain`): nothing refers to unwind records, no record leads to an empty atom at the end of a section, and `S_ATTR_LIVE_SUPPORT` isn't on something that refers to
+  a selector stub or an alias of tentative storage.
+
+A patched Bald printed its atoms, records, marks and names on 2026-12-30, and a Lean program compared them with the claim's link, always with `-dead_strip`: for the 179 links of the corpus that succeed and
+1,389 random ones. The assumptions about the start, names, reading and references held in all of them. If a mark, a name, an atom or a record is changed in what Bald printed, one fails, apart from records in
+`__compact_unwind`. That comparison withdrew four assumptions that real links don't meet, before they came here:
+
+- An object can define an alias itself (`.set`), so a record can name one.
+- Bald has put `__objc_imageinfo` of all objects into one section by then.
+- Rust's `compiler_builtins` has symbols at the end of a section, which have an empty atom in Bald and none in the Lean linker. That broke two assumptions.
+
+A walk's worker used to take the definitions of a name out of a shared table. Now names have marks as atoms do, which is as fast. Sections marked `S_ATTR_LIVE_SUPPORT` are tried once more at the
+end, and also stay if they use a name that is only used elsewhere, such as tentative storage.
+
+Not proved yet: the start, the table of names, and links without `-dead_strip`, where only weak copies and literals are left out (`bald-macho-coalesce`).
 
 ### Optimization hints
 

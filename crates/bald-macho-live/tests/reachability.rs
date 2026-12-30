@@ -122,7 +122,8 @@ fn reached_names_expand_once_without_consuming_unreached_names() {
 
 #[test]
 fn wide_cycles_and_live_support_match_the_breadth_first_walk() {
-    use bald_macho_live::{compute_rooted, roots::Globals};
+    use bald_macho_live::compute_rooted;
+    use bald_macho_live_roots::Globals;
     use bald_macho_types::{S_ATTR_LIVE_SUPPORT, S_ATTR_NO_DEAD_STRIP};
     use rayon::ThreadPoolBuilder;
 
@@ -195,7 +196,8 @@ fn wide_cycles_and_live_support_match_the_breadth_first_walk() {
 /// each round, a long one took minutes.
 #[test]
 fn chained_live_support_matches_the_rounds() {
-    use bald_macho_live::{compute_rooted, roots::Globals};
+    use bald_macho_live::compute_rooted;
+    use bald_macho_live_roots::Globals;
     use bald_macho_types::{S_ATTR_LIVE_SUPPORT, S_ATTR_NO_DEAD_STRIP};
 
     let mut data = [0u8; 64];
@@ -271,7 +273,8 @@ fn chained_live_support_matches_the_rounds() {
 /// waiting support atom again in each round.
 #[test]
 fn support_atoms_that_wait_keep_the_parents_of_the_rounds() {
-    use bald_macho_live::{compute_rooted, roots::Globals};
+    use bald_macho_live::compute_rooted;
+    use bald_macho_live_roots::Globals;
     use bald_macho_types::{S_ATTR_LIVE_SUPPORT, S_ATTR_NO_DEAD_STRIP};
     use rayon::ThreadPoolBuilder;
 

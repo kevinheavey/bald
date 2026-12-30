@@ -171,7 +171,7 @@ pub fn plan(
                         None,
                     );
                     let exported = |name: &[u8]| policy.is_exported(name);
-                    let globals = bald_macho_live::roots::Globals {
+                    let globals = bald_macho_live_roots::Globals {
                         all: dylib && !listed,
                         exported: if listed && (dylib || opts.exported.is_some()) { Some(&exported) } else { None },
                         auto_hidden: opts.exported.is_some(),

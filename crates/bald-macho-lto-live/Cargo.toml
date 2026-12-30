@@ -18,6 +18,7 @@ bald-macho-coalesce.workspace = true
 bald-macho-ids.workspace = true
 bald-macho-input.workspace = true
 bald-macho-live.workspace = true
+bald-macho-live-roots.workspace = true
 bald-macho-live-state.workspace = true
 bald-macho-load-types.workspace = true
 bald-macho-lto-settings.workspace = true

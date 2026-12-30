@@ -4045,11 +4045,16 @@ Stages `Asked`, `Libraries` and `Readable` of [the Mach-O claim](macho-link-clai
 ## Stream 155: Mach-O liveness
 
 Stage `Keeps` of [the Mach-O claim](macho-link-claim.md#stages): everything that kept things need is kept, with and without `-dead_strip`.
-[The table of stream 141](#stream-141-the-claim-for-mach-o) says what it takes as given. The code is `bald-macho-live`.
+[The table of stream 141](#stream-141-the-claim-for-mach-o) says what it takes as given. The code is `bald-macho-live` and `bald-macho-live-roots`.
 
-1. `drain` and `reachable` mark everything that the marked atoms refer to. State that for any graph first, as [stream 137](#stream-137-webassembly-liveness) did for WebAssembly.
-2. The edges of the graph (`graph.rs`, `UnwindEdges`) include `Link.leadsTo` and `Link.handlers`, and pieces with S_ATTR_LIVE_SUPPORT.
-3. `roots::collect` has the claim's `Link.root` and `Job.asked`. Without `-dead_strip`, nothing but weak copies and constants is left out (`bald-macho-coalesce`).
+1. **Done:** the walk marks everything that marked atoms refer to, in parallel, and from that follows `Keeps` ([What stays](macho-link-claim.md#what-stays)). The assumptions held in all real links of the corpus.
+2. `UnwindEdges` (`bald_macho_unwind_graph::add_edges`) includes `Link.handlers`: `Starts.handlers`.
+3. `bald_macho_live_roots::collect` has the claim's `Link.root` and `Job.asked`: `Starts.asked` and `Starts.roots`. The claim keeps four rare things that Bald drops if nothing refers to them:
+   sections of the types 0xd and 0x15 (LLD drops the first as well), sections such as `__objc_classrefs` in objects without `MH_SUBSECTIONS_VIA_SYMBOLS`, local symbols with `REFERENCED_DYNAMICALLY`, and the atom
+   of an exported weak definition that lost, if it has another name. Each needs a decision or a fix.
+4. `Definitions` leads to the definition that a name has in the link: `Agrees.leads`. [Which definition a name has](macho-link-claim.md#which-definition-a-name-has) is the same question for the final table.
+5. `Reads` from `CutFrom` and `Held.Means`, and `Agrees.crosses` from `other_is` (stream 151).
+6. Without `-dead_strip`, nothing but weak copies and literals is left out (`bald-macho-coalesce`).
 
 **Done when** `Keeps` is proved of Bald's Rust from `Selected.Fits`, and its hypotheses hold on the real links of the Mach-O tests.
 

@@ -314,3 +314,14 @@ StartAddend	macho-init-offsets	src/lib.rs	if bytes[at..at + 8] != [0; 8] {	if by
 StartLive	macho-init-offsets	src/lib.rs	if is_live(live, atom) {	if !is_live(live, atom) {	some [[1, 0], [3]]	some [[2]]	MachoStartOrder	convert_is
 StartPlace	macho-init-offsets	src/lib.rs	destination + i * 4	destination + i * 8	some [0, 0, 0, 0, 6144, 2048, 0, 0, 14336, 0, 0, 0, 0, 0, 0, 0]	some [0, 0, 0, 0, 6144, 0, 2048, 0, 14336, 0, 0, 0, 0, 0, 0, 0]	MachoStartWrite	write_is
 StartBase	macho-init-offsets	src/lib.rs	let distance = target - base;	let distance = target;	some [0, 0, 0, 0, 6144, 2048, 0, 0, 14336, 0, 0, 0, 0, 0, 0, 0]	none	MachoStartWrite	write_is
+LiveHalf	macho-live	src/walk.rs	worker.spawn(half);	worker.spawn(Vec::new());	some (101, [100])	some (101, [0])	MachoLiveVisit	visit_exact
+LiveQueued	macho-live	src/graph.rs	if marks.reach(atom) {	if !marks.reach(atom) {	some [(0, 3), (0, 1), (1, 2), (1, 3)]	some [(0, 1), (0, 3)]	MachoLiveStep	expand_exact
+LiveNamed	macho-live	src/graph.rs	if marks.name(name)	if !marks.name(name)	some [(0, 3), (0, 1), (1, 2), (1, 3)]	some [(0, 3), (0, 1)]	MachoLiveStep	expand_exact
+LiveOwn	macho-live	src/graph.rs	(symbol.is_ext() && symbol.is_weak_def())	(symbol.is_ext() || symbol.is_weak_def())	some [(0, 3), (0, 1), (1, 2), (1, 3)]	some [(0, 3), (1, 2), (1, 3)]	MachoLiveStep	expand_exact
+LiveLiteral	macho-live	src/graph.rs	AtomId::new(oi, target)	AtomId::new(oi, section)	some [(0, 1), (0, 4)]	some [(0, 1)]	MachoLiveStep	refer_exact
+LiveRecord	macho-live	src/graph.rs	if reloc.r_address % RECORD != 0	if reloc.r_address % RECORD == 0	some [2]	some [1]	MachoLiveStep	refer_exact
+LiveFrames	macho-live	src/graph.rs	at = next;	at = 0 * next;	some [3, 2]	some [3]	MachoLiveStep	expand_exact
+LiveEdges	macho-live	src/graph.rs	&self.edges.local[oi][si]	&self.edges.local[oi][0 * si]	some [(1, 9)]	some [(0, 3)]	MachoLiveStep	refer_exact
+LivePaired	macho-live	macho-read:src/pairs.rs	self.next = index + 1;	self.next = index + 2;	some [1, 2, 3]	some [1, 2]	MachoLiveRecords	next_exact
+LiveJoins	macho-live	src/walk.rs	if !rounds.is_marked(atom) {	if rounds.is_marked(atom) {	some [0, 1, 2, 3]	some [0]	MachoLiveSettle	settle_exact
+LiveWaits	macho-live	src/walk.rs	support = rest;	support = Vec::new();	some [0, 1, 2, 3]	some [0, 1]	MachoLiveSettle	settle_exact

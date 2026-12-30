@@ -1,3 +1,4 @@
+//! What a dead-stripped Mach-O link keeps although nothing refers to it.
 use bald_macho_ids::{AtomId, InputSymbolId, Naming};
 use bald_macho_input::{MachoObject, MachoSection};
 use bald_macho_live_definitions::Definitions;
@@ -20,7 +21,7 @@ pub struct Globals<'a> {
     pub auto_hidden: bool,
 }
 
-pub(crate) fn collect(
+pub fn collect(
     par: &bald_par::Par,
     objects: &[MachoObject],
     candidates: &[&[u8]],
@@ -132,7 +133,7 @@ pub(crate) fn collect(
 
 /// The atoms of `live_support` sections, which no root list names: each
 /// lives only if it refers to something live.
-pub(crate) fn live_support(par: &bald_par::Par, objects: &[MachoObject]) -> Vec<AtomId> {
+pub fn live_support(par: &bald_par::Par, objects: &[MachoObject]) -> Vec<AtomId> {
     use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
     (par.iter(objects).enumerate())
         .flat_map_iter(|(object_index, object)| {
