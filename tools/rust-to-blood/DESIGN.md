@@ -287,6 +287,9 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A `&mut &T` chosen by a `match` is a number: it is read by a copy of the view, and the one write goes to the place itself. Other uses are refused | Blood takes the view for one of the struct with the places | P |
 | `if c { (Some(a), None) } else { (None, Some(b)) }` with iterators is both iterators, one of which stops at once | Blood has no type for either, and nothing shows until an item is asked for | B, P |
 | The `simd` feature of `bald-coff-directives` is left off | It needs `fearless_simd`; the crate has the plain path for this, with the same result | C |
+| Numbers that the closure of a search reads are declared at the start of a function that is given a closure itself | Blood takes one that is declared in a loop for unset at a later call of the given closure | P |
+| In a function that returns references in a list or tuple, a function written for each variant gives the part of an enum that an arm finds | Blood ties a view from an arm to the variable of the arm, but not one that a function returns `from` the enum | P |
+| The values of a map are opened for a change after the last line that reads another field beside the map | Blood takes the open values for all of the struct; until then the same list is only read | P |
 
 ## Rejected alternatives
 

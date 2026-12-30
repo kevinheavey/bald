@@ -436,3 +436,270 @@ fn words(level: &str) -> usize {
 fn a_made_text_in_a_list() {
     assert_eq!((words(""), words("none")), (11, 15));
 }
+
+struct Slots(Vec<std::sync::atomic::AtomicU64>);
+
+struct Shared {
+    slots: Option<Slots>,
+    more: u64,
+}
+
+impl Slots {
+    fn find(&self, is: impl Fn(u64) -> bool) -> Option<usize> {
+        self.0.iter().position(|slot| is(slot.load(std::sync::atomic::Ordering::Relaxed)))
+    }
+}
+
+impl Shared {
+    fn at(&self, x: u64) -> Option<usize> {
+        let at = self.slots.as_ref()?.find(|slot| slot == x + self.more)?;
+        Some(at + 1)
+    }
+
+    fn slots(&self) -> &Slots {
+        self.slots.as_ref().unwrap()
+    }
+}
+
+fn raise(slots: &Slots, at: usize) -> u64 {
+    slots.0[at].fetch_add(5, std::sync::atomic::Ordering::Relaxed)
+}
+
+#[test]
+fn a_struct_of_atomics_in_an_option() {
+    let slots = Slots([3, 4, 9].into_iter().map(std::sync::atomic::AtomicU64::new).collect());
+    let shared = Shared { slots: Some(slots), more: 1 };
+    assert_eq!((shared.at(2), shared.at(8), shared.at(5)), (Some(1), Some(3), None));
+    assert_eq!(raise(shared.slots(), 1), 4);
+    assert_eq!((shared.at(8), Shared { slots: None, more: 0 }.at(3)), (Some(2), None));
+}
+
+struct Labels<'a> {
+    owners: std::collections::HashMap<u32, Vec<usize>>,
+    ends: &'a [u64],
+}
+
+impl Labels<'_> {
+    fn take(&mut self, key: u32, end: u64) -> Option<usize> {
+        let owners = self.owners.get_mut(&key)?;
+        let at = owners.iter().position(|&owner| self.ends.get(owner).is_some_and(|&e| e >= end))?;
+        Some(owners.swap_remove(at))
+    }
+}
+
+#[test]
+fn a_list_in_a_map_beside_another_field() {
+    let mut labels = Labels { owners: [(7, vec![0, 1, 2, 9])].into(), ends: &[5, 8, 8] };
+    let taken = [labels.take(7, 6), labels.take(7, 6), labels.take(7, 6), labels.take(8, 0), labels.take(7, 1)];
+    assert_eq!(taken, [Some(1), Some(2), None, None, Some(0)]);
+    assert_eq!(labels.owners[&7], [9]);
+}
+
+fn starts(runs: &[(u64, u64)], bounds: &[u64], skip: &dyn Fn(u64) -> bool) -> Vec<u64> {
+    let mut found = Vec::new();
+    for &(start, len) in runs {
+        if skip(start) {
+            continue;
+        }
+        for at in 0..len {
+            let from = start * 10 + at;
+            let first = bounds.partition_point(|&bound| bound < from);
+            found.extend(bounds[first..].iter().take_while(|&&bound| bound <= from + 1));
+        }
+        if len > 1 {
+            let last = start + len;
+            found.push(bounds.partition_point(|&bound| bound <= last) as u64);
+        }
+    }
+    found
+}
+
+#[test]
+fn a_search_beside_a_given_closure() {
+    let bounds = [1, 10, 11, 20, 21, 30];
+    assert_eq!(starts(&[(1, 2), (2, 1), (3, 1)], &bounds, &|start| start == 2), [10, 11, 11, 1, 30]);
+    assert_eq!(starts(&[(0, 1)], &bounds, &|_| false), [1]);
+}
+
+#[derive(Clone, Copy)]
+struct EntryAt {
+    at: usize,
+    len: usize,
+}
+
+struct NamesAt<'a> {
+    text: &'a [u8],
+    entries: Vec<EntryAt>,
+}
+
+impl<'a> NamesAt<'a> {
+    fn at(&self, i: usize) -> EntryAt {
+        self.entries[i]
+    }
+
+    fn name(&self, entry: &EntryAt) -> &'a [u8] {
+        &self.text[entry.at..][..entry.len]
+    }
+}
+
+fn long<'a>(names: &NamesAt<'a>, keys: &[u32]) -> Option<&'a [u8]> {
+    (0..names.entries.len()).map(|i| names.at(i)).zip(keys).find_map(|(entry, &key)| {
+        let rest = entry.len.checked_sub(2)?;
+        (rest > 0 && key != 0).then(|| names.name(&entry))
+    })
+}
+
+#[test]
+fn a_name_by_a_copied_entry() {
+    let entries = [(0, 1), (0, 3), (1, 4)].map(|(at, len)| EntryAt { at, len }).to_vec();
+    let names = NamesAt { text: b"abcdef", entries };
+    assert_eq!((long(&names, &[1, 1, 1]), long(&names, &[1, 0, 1])), (Some(&b"abc"[..]), Some(&b"bcde"[..])));
+    assert_eq!(long(&names, &[1, 0]), None);
+}
+
+#[derive(Clone, PartialEq, Debug)]
+struct Region {
+    name: Vec<u8>,
+    size: u64,
+}
+
+fn include(all: &mut Vec<Region>, more: &[Region]) {
+    for region in more {
+        if !all.iter().any(|known| known.name == region.name) {
+            all.push(region.clone());
+        }
+    }
+}
+
+#[test]
+fn a_copy_of_an_item_in_a_list() {
+    let region = |name: &[u8], size| Region { name: name.to_vec(), size };
+    let mut all = vec![region(b"a", 1)];
+    include(&mut all, &[region(b"a", 2), region(b"b", 3), region(b"b", 4)]);
+    assert_eq!(all, [region(b"a", 1), region(b"b", 3)]);
+}
+
+struct Gone {
+    rows: Option<Box<[u32]>>,
+    names: Vec<u8>,
+}
+
+fn lost(list: &[Gone]) -> Vec<u8> {
+    let mut found = Vec::new();
+    for one in list {
+        found.extend(one.rows.iter().flat_map(|rows| rows.iter()).map(|&row| one.names[row as usize]));
+    }
+    found
+}
+
+#[test]
+fn a_boxed_list_in_an_option() {
+    let one = |rows: Option<&[u32]>| Gone { rows: rows.map(Into::into), names: b"xyz".to_vec() };
+    assert_eq!(lost(&[one(Some(&[2, 0])), one(None), one(Some(&[1]))]), b"zxy");
+}
+
+enum Miss {
+    Bytes { at: u32 },
+    File,
+    Count,
+}
+
+impl std::fmt::Display for Miss {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::File => "a file",
+            Self::Count => "a count",
+            Self::Bytes { .. } => unreachable!(),
+        })
+    }
+}
+
+#[test]
+fn a_text_from_arms_of_which_one_panics() {
+    assert_eq!(format!("{} and {}", Miss::File, Miss::Count), "a file and a count");
+    let at = match (Miss::Bytes { at: 3 }) {
+        Miss::Bytes { at } => at,
+        _ => 0,
+    };
+    assert_eq!(at, 3);
+}
+
+enum Term {
+    Name(Vec<u8>),
+    Sum(Box<Term>, Box<Term>),
+    Number(u64),
+}
+
+impl Term {
+    fn names<'a>(&'a self, out: &mut Vec<&'a [u8]>) {
+        match self {
+            Self::Name(name) => out.push(name),
+            Self::Sum(a, b) => {
+                a.names(out);
+                b.names(out);
+            }
+            Self::Number(_) => {}
+        }
+    }
+}
+
+struct Set {
+    term: Term,
+    size: u64,
+}
+
+enum Order {
+    Set(Set),
+    Check(Term, u8),
+    Group(Box<Group>),
+    Nothing,
+}
+
+struct Group {
+    at: Option<Term>,
+    body: Vec<Order>,
+}
+
+fn group_names<'a>(group: &'a Group, out: &mut Vec<&'a [u8]>) {
+    for term in group.at.iter() {
+        term.names(out);
+    }
+}
+
+fn all_names(orders: &[Order]) -> Vec<&[u8]> {
+    let mut out = Vec::new();
+    for order in orders {
+        match order {
+            Order::Set(set) if set.size == 0 => {}
+            Order::Set(set) => set.term.names(&mut out),
+            Order::Check(term, _) => term.names(&mut out),
+            Order::Group(group) => {
+                group_names(group, &mut out);
+                for inner in &group.body {
+                    match inner {
+                        Order::Set(set) => set.term.names(&mut out),
+                        Order::Check(..) | Order::Group(_) | Order::Nothing => {}
+                    }
+                }
+            }
+            Order::Nothing => {}
+        }
+    }
+    out
+}
+
+#[test]
+fn names_in_the_parts_of_an_enum() {
+    let name = |name: &[u8]| Term::Name(name.to_vec());
+    let sum = Term::Sum(Box::new(name(b"a")), Box::new(Term::Sum(Box::new(Term::Number(3)), Box::new(name(b"bc")))));
+    let body = vec![Order::Set(Set { term: name(b"in"), size: 0 }), Order::Check(name(b"out"), 1), Order::Nothing];
+    let orders = [
+        Order::Set(Set { term: sum, size: 1 }),
+        Order::Nothing,
+        Order::Set(Set { term: name(b"no"), size: 0 }),
+        Order::Check(name(b"d"), 2),
+        Order::Group(Box::new(Group { at: Some(name(b"at")), body })),
+        Order::Group(Box::new(Group { at: None, body: Vec::new() })),
+    ];
+    assert_eq!(all_names(&orders), [&b"a"[..], b"bc", b"d", b"at", b"in"]);
+}

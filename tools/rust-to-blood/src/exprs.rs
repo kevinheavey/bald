@@ -143,6 +143,8 @@ pub struct Cx<'a, 'tcx> {
     pub items: HashSet<String>,
     /// The Blood types of such items, if they are structs, and their fields that are arrays.
     pub turns: HashMap<String, (String, Vec<String>)>,
+    /// What `Clone::clone` made owned values of.
+    pub copied_items: HashSet<String>,
     /// Variables that are views of a value.
     pub views: HashSet<String>,
     /// Set while `{:x?}` or `{:X?}` shows a value: whether in capitals.
@@ -431,6 +433,8 @@ fn written<'tcx>(
     cx.part_params(&mut own, span)?;
     cx.read_lent(&mut own);
     cx.count_turns(&mut own);
+    cx.declare_searched(&mut own);
+    cx.open_values_late(&mut own);
     lines.extend(own);
     let parts = cx.holders.iter().any(|h| h.ends_with("rs.Part.none()"));
     if parts && cx.tr.refers(sig.output()) && cx.tr.map_lent.contains(&def.to_def_id()) {
@@ -620,6 +624,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             windows: HashMap::new(),
             items: HashSet::new(),
             turns: HashMap::new(),
+            copied_items: HashSet::new(),
             views: HashSet::new(),
             hex: None,
             ahead: None,
@@ -882,6 +887,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             windows: self.windows.clone(),
             items: self.items.clone(),
             turns: self.turns.clone(),
+            copied_items: self.copied_items.clone(),
             views: self.views.clone(),
             hex: self.hex,
             ahead: self.ahead.clone(),
@@ -4331,6 +4337,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(self.temp("text", "view str", &text));
         }
         let text = self.whole_list(text, t);
+        let text = self.lent_cell(e, text, t)?;
         Ok(unsuffixed(&text))
     }
 
@@ -4993,6 +5000,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         for (i, (text, &t)) in texts.iter_mut().zip(&inputs).enumerate() {
             if stores && !is_literal(text) && self.tr.is_static_text(def, i) {
                 *text = format!("rs.own_text({text})");
+                continue;
+            }
+            if crate::exprs::is_name(text) && !self.is_param(text) && self.passes_by(def, args[i], i) {
+                text.push_str(".clone()");
                 continue;
             }
             if stores && self.tr.is_copy(t) && self.tr.holds_view(t) || self.tr.gives_back(t, sig.output()) {
