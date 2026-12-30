@@ -522,4 +522,15 @@ def DrainedStep.table := DrainedStep
 def DrainedStep.number := DrainedStep
 def DrainedStep.groups := DrainedStep
 
+/-- Sections 1 and 2 of both files can go, and only section 2 of file 0 has a mark. It describes section 1. The masks after both passes. -/
+def SweptPasses : Option (List (Option (List Bool))) :=
+  let live : bald_gc_state.Live := ⟨.from [0#u32,3#u32,6#u32] (by simp; scalar_tac),.from [((4#u64 : Std.U64),fun _ => 4#u64)] (by simp; scalar_tac),.new _⟩
+  let files := .from [linked,unwound] (by simp; scalar_tac)
+  let pre := { early.pre with collectable := .from [.from [6#u64] (by simp; scalar_tac),.from [6#u64] (by simp; scalar_tac)] (by simp; scalar_tac) }
+  match (do let (_,masks) ← bald_gc_state.sweep_pre .alone pre live files (.from [none,none] (by simp; scalar_tac))
+            bald_gc_state.sweep_link_order .alone files masks live).match with
+  | .ok (_,masks) => some (masks.val.map (·.map (·.val)))
+  | _ => none
+def SweptPasses.follow := SweptPasses
+
 end GcMarkCases
