@@ -1,5 +1,6 @@
 import GotProgram
 import SectionMeans
+import FieldPlaces
 
 /-! A static program whose code finds the thread-local variable `x` in three ways that ask the loader for more than a program needs: by its own pair of words (general dynamic), by the
 block of the module and an offset in it (local dynamic), and by a descriptor. After that it asks for the descriptor of the whole block. A linker replaced all of them by distances from the thread pointer. -/
@@ -21,7 +22,7 @@ def bytes : ByteArray := ⟨(stored.map UInt8.ofNat).toArray⟩
 /-- What the proof reads from the file. -/
 def facts (v : View) : Bool := v.offset bytes 0x4000b0 64 == some 176 && v.allows 5 0x4000b0 64 && v.writes bytes == [] && v.kind == 2 &&
   !(v.access.any fun (s,f,_) => s.kind == 1 && f &&& 2 != 0 && s.vaddr < 0x4000b0+64 && 0x4000b0 < s.vaddr+s.memsz) && v.template == some (0x4000f0,0,8,8) &&
-  v.offset bytes 0x4000b0 63 == some 176
+  v.offset bytes 0x4000b0 63 == some 176 && v.machine == .x86 && v.entries == []
 
 theorem opens : ∃ f, File.open bytes (some (0,0)) = .ok f ∧ f.bytes = bytes ∧ facts f.view = true := GotProgram.opened (by decide +kernel)
 
@@ -69,6 +70,17 @@ theorem stands_f (f : File) (b : Int) (exact_ : Bool) : (case f).stands ((case f
 theorem stands_x (f : File) (b : Int) : (case f).stands ((case f).link.key 0 2) 0x4000f0 b true = true :=
   stands b true place_x dynamic_x kind_x (by decide) (by decide +kernel) (by simp [places])
 
+/-- The layout has both symbols at the start of their sections. -/
+theorem here (f : File) : FieldPlaces.Here (case f) ((case f).link.key 0 1) 0x4000b0 ∧ FieldPlaces.Here (case f) ((case f).link.key 0 2) 0x4000f0 := by
+  have make {n s a k : Nat} (place : program.link.place (program.link.key 0 n) = .inside 0 s 0) (dynamic : program.plan.dynamic (program.link.key 0 n) = false)
+      (kind : program.plan.kind (program.link.key 0 n) = k) (other : k ≠ 10) (single : Case.mergeable (program.link.source.files[0]!.sections[s]!) = false) (home : places.base[((0,s) : Section)]? = some a) :
+      FieldPlaces.Here (case f) ((case f).link.key 0 n) (a+0) := by
+    refine .inside ?_ ?_ place single home
+    · unfold Case.dynamic; rw [show (case f).plan.dynamic ((case f).link.key 0 n) = false from dynamic]; rfl
+    · unfold Case.indirect; rw [show (case f).plan.kind ((case f).link.key 0 n) = k from kind]; simp [other]
+  exact ⟨make place_f dynamic_f kind_f (by decide) (by decide +kernel) (by unfold places; rw [Std.HashMap.getElem?_insert,ite_eq_right (by decide),Std.HashMap.getElem?_insert]; rfl),
+    make place_x dynamic_x kind_x (by decide) (by decide +kernel) (by simp [places])⟩
+
 theorem data (f : File) : (case f).data 0 = code := by
   unfold Case.data
   change (if (!code.code) = true then code else if (code.size == code.size && code.name == code.name) = true then code else code) = code
@@ -84,18 +96,20 @@ structure There (c : Case) : Prop where
   /-- The distance of `x` from the thread pointer. -/
   owns : c.owns (c.link.key 0 2) ((c.block.2 : Int)-8) 0 = true
   template : c.view.template = some (0x4000f0,0,8,8)
+  machine : c.view.machine = .x86
+  entries : c.view.entries = []
   named : c.label (c.link.key 0 1) = "__tls_get_addr" ∧ c.label (c.link.key 0 2) = "x" ∧ c.label (c.link.key 0 3) = Case.moduleBase
 
 theorem there {f : File} (own : f.bytes = bytes) (all : facts f.view = true) : There (case f) := by
   unfold facts at all
   simp only [Bool.and_eq_true,beq_iff_eq,Bool.not_eq_true'] at all
-  obtain ⟨⟨⟨⟨⟨⟨near,allows⟩,writes⟩,kind⟩,closed⟩,template⟩,more⟩ := all
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨near,allows⟩,writes⟩,kind⟩,closed⟩,template⟩,more⟩,machine⟩,entries⟩ := all
   have bytes_ : (case f).bytes = bytes := own
   have writes : (case f).view.writes (case f).bytes = [] := by rw [bytes_]; exact writes
   have free : (case f).writable 0x4000b0 64 = false := by rw [Case.writable_plain (case f) rfl]; exact closed
   refine {
     placed := {aligned := by decide, stored := by decide, near := by unfold Case.near; rw [bytes_]; exact near, noted := rfl, threaded := nofun, allows := allows, closed := .inr (.inl free)}
-    constant := ?_, bytes := by rw [bytes_]; decide +kernel, kind := kind, writes := writes, owns := ?_, template := template, named := ⟨(by decide +kernel : program.link.name (program.link.key 0 1) = "__tls_get_addr"),(by decide +kernel : program.link.name (program.link.key 0 2) = "x"),(by decide +kernel : program.link.name (program.link.key 0 3) = "_TLS_MODULE_BASE_")⟩ }
+    constant := ?_, bytes := by rw [bytes_]; decide +kernel, kind := kind, writes := writes, owns := ?_, template := template, machine := machine, entries := entries, named := ⟨(by decide +kernel : program.link.name (program.link.key 0 1) = "__tls_get_addr"),(by decide +kernel : program.link.name (program.link.key 0 2) = "x"),(by decide +kernel : program.link.name (program.link.key 0 3) = "_TLS_MODULE_BASE_")⟩ }
   · unfold Case.constant
     rw [free,show (case f).view.allows 5 0x4000b0 64 = true from allows]
     simp only [Bool.not_false,Bool.true_and]

@@ -404,7 +404,6 @@ elf	output-apply-types	ScannedRows	BaldStage.scan_complete_of	135
 elf	output-apply-types	TlsParts	BaldStage.Selects.unthreaded	see layout-bin-serial
 elf	output-apply-x86-64-section	ApplyClaims	ApplyClaims.claim	135
 elf	output-apply-x86-64-section	DriverFieldTransfer	DriverFieldTransfer.transfer	driver
-elf	output-content-tables	GotStoresExample	GotStoresExample.example_apart	146
 elf	output-dyn-records	GotRecords	GotRecords.moved	151
 elf	output-dyn-records	TlsRecords	TlsRecords.block	151
 elf	output-dyn-records	TlsRecords	TlsRecords.descriptor	151

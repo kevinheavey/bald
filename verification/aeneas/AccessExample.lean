@@ -206,28 +206,30 @@ theorem module_step (I : Bool) : Steps.Step false false I lookups bald relas bef
   obtain ⟨t,run,is,_⟩ := module_right I (size.trans long) big
   exact ⟨t,run,by rw [is,Apply.edited_length],fun q out => by rw [is]; exact stored_rest out⟩
 
+/-- Offsets in the block count from the thread pointer in the code of a program. -/
+theorem block_start : tls.dtp_base (Apply.input bald offset.rela offset.type offset.symbol offset.offset offset.value offset.addend) = ok (UScalar.hcast .I64 0x4000f8#u64) := by
+  have number_ : (UScalar.cast .Usize (1#u32 : Std.U32) : Std.Usize) = 1#usize := SectionExample.number_one
+  generalize e : Apply.input bald offset.rela offset.type offset.symbol offset.offset offset.value offset.addend = i
+  have shared : i.layout.shared = false := by rw [← e]; rfl
+  have gnu : i.layout.lld = false := by rw [← e]; rfl
+  have pointer : i.thread_pointer = UScalar.hcast .I64 0x4000f8#u64 := by rw [← e]; rfl
+  have which : i.job.section.section = 1#u32 := by rw [← e]; rfl
+  obtain ⟨z,read,flags⟩ : ∃ z, Slice.index_usize i.obj.sections 1#usize = ok z ∧ z.sh_flags = 6#u64 := by
+    refine ⟨SectionExample.sections[1],?_,rfl⟩
+    rw [← e]
+    simp [Slice.index_usize,Apply.input,bald,object,Slice.from_val,SectionExample.sections]
+  have executable : bald_elf_types.SHF_EXECINSTR = ok 4#u64 := by
+    unfold bald_elf_types.SHF_EXECINSTR
+    first | rfl | (rw [Straight.shl 1#u64 2#i32 (by decide)]; rfl)
+  have some_ : ((6#u64 &&& 4#u64 : Std.U64) != 0#u64) = true := by decide +kernel
+  simp only [tls.dtp_base,tls.counts_from_thread_pointer,shared,gnu,which,number_,read,flags,executable,some_,pointer,bald_input_types.InputSectionId.impl.section,bald_input_types.SectionId.index,
+    lift,bind_ok,bind_tc_ok,ite_true,ite_false,Bool.false_eq_true]
+
 theorem offset_step (I : Bool) : Steps.Step false false I lookups bald relas before 4#usize 5#usize () () ⟨4,false,(35,4),Steps.Field offset 0 before⟩ := by
   have known : Apply.Record bald offset.rela offset.type offset.symbol offset.offset := Steps.record_of rfl (by decide) (by decide)
   refine Steps.goes_step (x := offset) 0 (row 4#usize (by decide)) settled.guard rfl (goes known (by simp [offset,bald_elf_types.R_X86_64_NONE])) (fun s _ _ => ?_) (Steps.place_of rfl ..) (by decide +kernel) rfl (by decide)
     (by decide)
-  have number_ : (UScalar.cast .Usize (1#u32 : Std.U32) : Std.Usize) = 1#usize := SectionExample.number_one
-  have base : tls.dtp_base (Apply.input bald offset.rela offset.type offset.symbol offset.offset offset.value offset.addend) = ok (UScalar.hcast .I64 0x4000f8#u64) := by
-    generalize e : Apply.input bald offset.rela offset.type offset.symbol offset.offset offset.value offset.addend = i
-    have shared : i.layout.shared = false := by rw [← e]; rfl
-    have gnu : i.layout.lld = false := by rw [← e]; rfl
-    have pointer : i.thread_pointer = UScalar.hcast .I64 0x4000f8#u64 := by rw [← e]; rfl
-    have which : i.job.section.section = 1#u32 := by rw [← e]; rfl
-    obtain ⟨z,read,flags⟩ : ∃ z, Slice.index_usize i.obj.sections 1#usize = ok z ∧ z.sh_flags = 6#u64 := by
-      refine ⟨SectionExample.sections[1],?_,rfl⟩
-      rw [← e]
-      simp [Slice.index_usize,Apply.input,bald,object,Slice.from_val,SectionExample.sections]
-    have executable : bald_elf_types.SHF_EXECINSTR = ok 4#u64 := by
-      unfold bald_elf_types.SHF_EXECINSTR
-      first | rfl | (rw [Straight.shl 1#u64 2#i32 (by decide)]; rfl)
-    have some_ : ((6#u64 &&& 4#u64 : Std.U64) != 0#u64) = true := by decide +kernel
-    simp only [tls.dtp_base,tls.counts_from_thread_pointer,shared,gnu,which,number_,read,flags,executable,some_,pointer,bald_input_types.InputSectionId.impl.section,bald_input_types.SectionId.index,
-      lift,bind_ok,bind_tc_ok,ite_true,ite_false,Bool.false_eq_true]
-  exact ⟨_,base,Apply.Is.unsigned _,Apply.Is.unsigned _⟩
+  exact ⟨_,block_start,Apply.Is.unsigned _,Apply.Is.unsigned _⟩
 
 theorem address_step (I : Bool) : Steps.Step false false I lookups bald relas before 5#usize 6#usize () () ⟨5,false,(39,7),Address I⟩ := by
   have known : Apply.Record bald ⟨42#u64,0x200000022#u64,(-4)#i64⟩ 34#u32 2#u32 42#usize := Steps.record_of rfl (by decide) (by decide)
