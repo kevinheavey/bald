@@ -33,6 +33,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -46,7 +47,20 @@ import pyarrow.parquet as pq
 USER_AGENT = "gentoo-linker-corpus-fetch/1"
 
 
+# Debug v2 uses a separate namespace for objects already in the pinned release.
+# The relative path never controls the host, repository or release revision.
+RELEASE_PACK_ROOT = (
+    "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus/"
+    "resolve/40f33a94d8b040ddd770db6f50aab95fea256127"
+)
+
+
 def get(base: str, rel: str, start: int | None = None, length: int | None = None) -> bytes:
+    if rel.startswith("release/"):
+        if not re.fullmatch(r"release/data/pack-[0-9]{5}\.tar", rel):
+            raise ValueError("Invalid release pack path")
+        base = RELEASE_PACK_ROOT
+        rel = rel.removeprefix("release/")
     if not base.startswith(("http://", "https://")):
         with open(os.path.join(base, rel), "rb") as f:
             if start is not None:
