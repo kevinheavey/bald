@@ -139,7 +139,7 @@ sessions move to ELF. Nothing that was begun is dropped:
 | Archives and loading (80, 122) | 145, 144 | The archive search with libraries in between. 145 has the reader and indexes, 144 the order of loading |
 | Names (81, 122) | 148, 131 | 148: winners, COMMON and COMDAT groups for every kind of output. 131: visibility, versions and version scripts |
 | Shared libraries as inputs (121), `--as-needed` and exports (122) | 150, 141 | 150: [what is still assumed](claim-stages.md#shared-libraries-as-inputs). 141: which libraries stay, and what is exported |
-| Live sections (82) | 155 | `GcDriven`, what the driver does between the proved functions |
+| Live sections (82) | 155 | `GcDriven`, what the driver does between the proved functions. Paused, see [what is next](#elf-live-sections-82) |
 | Order and addresses (83, 85, 125) | 147, 156 | 147: order and the room for linker-made tables. 156: segments, RELRO, the thread-local block, values of symbols |
 | Merged sections (84) | 138 | From the input files to `Merged` |
 | Slots (123) | 152 | Tables of the whole link that serve each relocation |
@@ -267,7 +267,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [152](#stream-152-mach-o-pointers-exports-and-startup) | Prove that a Mach-O image by Bald has the pointers, exports and initializers that the claim asks for | Stopped for [ELF](#elf-first) |
 | [153](#stream-153-mach-o-unwinding) | Prove that the unwinder finds the right record of each function in a Mach-O image by Bald | Stopped for [ELF](#elf-first) |
 | [154](#stream-154-mach-o-header-and-libraries) | Prove that Bald writes the header, libraries and load commands that a Mach-O link asks for | Finished |
-| [155](#stream-155-mach-o-liveness) | Prove that Bald keeps everything that a Mach-O image needs | Now |
+| [155](#stream-155-mach-o-liveness) | Prove that Bald keeps everything that a Mach-O image needs | Stopped for [ELF](#elf-first) |
 | [156](#stream-156-mach-o-addresses) | Prove that Bald gives the pieces and sections of a Mach-O image the addresses that the claim allows | Stopped for [ELF](#elf-first) |
 
 Streams 10 and 11 join
@@ -4734,7 +4734,7 @@ Stages `Asked`, `Libraries` and `Readable` of [the Mach-O claim](macho-link-clai
 
 Stage `Keeps` of [the Mach-O claim](macho-link-claim.md#stages): everything that kept things need is kept, with and without `-dead_strip`.
 [The table of stream 141](#stream-141-the-claim-for-mach-o) says what it takes as given. The code is `bald-macho-live`, `bald-macho-live-roots` and `bald-macho-unwind-graph`.
-The session is on ELF now ([live sections](#elf-first)).
+Work on it stopped for ELF ([live sections](#elf-first)), and has been paused since 2026-12-30.
 
 **Proved** ([What stays](macho-link-claim.md#what-stays)), with examples for all of it:
 
@@ -4745,7 +4745,9 @@ The session is on ELF now ([live sections](#elf-first)).
 
 **Next**, in this order:
 
-1. Functions with a record in `__eh_frame`, the other half of `Starts.handlers`. Branch `claude/stream-155-frames` has most of it, compiled in both overflow modes:
+1. Functions with a record in `__eh_frame`, the other half of `Starts.handlers`. Branch `claude/stream-155-frames` has most of it, compiled in both overflow modes.
+   Take `MachoLinkFramed.lean`, `MachoUnwindFrames.lean`, `MachoUnwindNamed.lean`, `MachoCutReads.lean` and their lines in the catalog from it, and rename the first, since `main` now has another module of this name.
+   Its other changes are early versions of what is on `main`.
    `Walked.Closed.framed` and `Walked.Closed.handlers` in `MachoLinkFramed.lean` give the stage from what the walk does (`Walked.Follows`) and what Bald has of each record (`Framed`).
    `turn` in `MachoUnwindFrames.lean` says what one turn of the loop in `index_eh_frame` does: the relocations of a record and of its CIE go to its function. Missing are:
    - the loop over all records from `turn` (`Reads`, `Chain` and `Follows` there are meant for its statement; keep in the invariant that the map has each earlier CIE with its relocations),
@@ -4763,7 +4765,7 @@ The session is on ELF now ([live sections](#elf-first)).
 
 ### ELF live sections (82)
 
-The session of this stream works on them [since 2026-12-30](#elf-first). [What is proved](link-reference.md#live-sections) ends in `GcDrives.sound`, which assumes `GcDriven`: a list of what the driver, `bald-gc-mark`,
+Paused since 2026-12-30. Nothing unfinished is on a branch. [What is proved](link-reference.md#live-sections) ends in `GcDrives.sound`, which assumes `GcDriven`: a list of what the driver, `bald-gc-mark`,
 does between the proved functions. The entry `gc-mark` of `scripts/crates-aeneas-elf.toml` translates all functions of section GC from the driver's crate, so theorems about the driver use the same definitions as those about its parts.
 
 | Field of `GcDriven` | From the shipped driver |
@@ -4777,6 +4779,14 @@ does between the proved functions. The entry `gc-mark` of `scripts/crates-aeneas
 | `collects`, `live` | `file_pre` adds the companions in COMDAT groups to the candidates that its scan notes (`made`). Left: that the result is `collects` |
 
 Every theorem of the entry `gc-mark` has an example. They share the two small files of [AssembledTablesExample](../verification/aeneas/AssembledTablesExample.lean).
+
+**Next**, in this order:
+
+1. The rest of `silent`: `AllAccepted` in [SilentFrames](../verification/aeneas/SilentFrames.lean) from an object that the reference reads (`records` in `LiveSources`).
+2. Tables of files that the cache has (`Fine.cold` in [AssembledTables](../verification/aeneas/AssembledTables.lean) assumes that it has none), and roots from metadata, exports and dynamic lists
+   (`kept_metadata_targets`, `exported_section_roots`, `dynamic_list_roots`).
+3. `prepare_gc` and `gc_finish`, once they translate. Then put the theorems together to `GcDriven` for the shipped driver, for every kind of output, and look at the links in `Aside` (`-u __start_x`, `--wrap`).
+4. Examples for the theorems of `gc-edges` that [without-example.tsv](../verification/aeneas/without-example.tsv) lists.
 
 Stream 157 has four small programs that stand for what Aeneas rejects: `chunk_by` with a `map` after it (`StartStop::referrers`), `split_off_mut` in a `filter_map` (`prepare_gc`),
 an `if` between two borrows in the closure of `then` (`gc_finish`), and a function that spawns itself in a scope (`drain_pre`).
