@@ -130,9 +130,9 @@ cases = "PlacementCases"
 modules = { Straight = [], PartialLoop = [], EachMut = [], PeMoves = ["shift_ok", "join_ok"] }
 
 [pe-section-order]
-roots = ["crate::name_key", "crate::key_order"]
+roots = ["crate::name_key", "crate::key_order", "crate::import_key::import_key"]
 cases = "PeNameCases"
-modules = { Straight = [], StubBytes = [], PeNameOrder = ["key_order_ok", "crt_order_ok"] }
+modules = { Straight = [], StubBytes = [], PeNameOrder = ["key_order_ok", "crt_order_ok"], PartialLoop = [], ParseRun = [], PeImportKey = ["key_ok", "together"] }
 
 [pe-section-order.models]
 "core.cmp.Ordering.Insts.CoreCmpPartialEqOrdering.eq" = "fun a b => ok (decide (a = b))"

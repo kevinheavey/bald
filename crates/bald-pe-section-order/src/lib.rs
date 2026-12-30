@@ -10,6 +10,7 @@ use bald_pe_write_types::InputSectionRef;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 mod call_graph;
+pub mod import_key;
 pub mod order_file;
 mod short_names;
 const LARGE_SORT_MIN_CONTRIBUTIONS: usize = 32 * 1024;
@@ -290,16 +291,7 @@ pub fn order(
             let Some(member) = member else {
                 return;
             };
-            let mut qualified = Vec::with_capacity(archive.len() + group.len() + member.len() + 3);
-            qualified.extend_from_slice(archive);
-            qualified.push(0);
-            qualified.extend_from_slice(group);
-            qualified.push(0);
-            qualified.push(import_role[index]);
-            if import_role[index] == 1 {
-                qualified.extend_from_slice(member);
-            }
-            *group = qualified;
+            *group = import_key::import_key(archive, group, import_role[index], member);
         });
     }
 

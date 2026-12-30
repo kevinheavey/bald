@@ -3013,6 +3013,8 @@ and memory of the [PE reference](link-pe.md), whose loader then reads what Bald 
   `.rdata` and moved a little to stay aligned (`align_tables`). They assume that names have no zero byte, that no symbol is listed twice, and that the
   image ends below 2 GiB. Tables that go between those of an import library of the older kind (`plan_mixed`), and detached address tables for ARM64EC, are not covered.
   `planned_grants` in [ImportGranted](../verification/aeneas/ImportGranted.lean) says it in the words of [the PE claim](pe-link-claim.md#stages).
+- [PeImportKey](../verification/aeneas/PeImportKey.lean): what Bald sorts the pieces of MinGW's older import libraries by. Between two pieces of a DLL are only pieces of
+  the same one, by role: the front, the imports, then the end (`together`). It assumes that no name has a zero byte. The sorts that use the key are not covered.
 - [ExportTables](../verification/aeneas/ExportTables.lean): a loader reads the DLL's
   name and each export's ordinal, names and address or forwarder back from
   the export table. [ExportRead](../verification/aeneas/ExportRead.lean) adds the planner (`table_reads`):

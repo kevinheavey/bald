@@ -10,6 +10,8 @@ OffsetSection	pe-section-offsets	src/lib.rs	contribution.1.index() <= index)	con
 AppendSection	pe-write-plan	src/lib.rs	let offset = self.append(source.align, source.size)?;	let offset = self.append(source.align, source.size / 2)?;	some (some 8, 14, 8, some 9)	some (some 8, 11, 8, some 9)	PeAppend	section_ok
 OffsetTurn	pe-section-offsets	src/lib.rs	align = align.max(word);	align = align.min(word);	some ([8, 8, 11], [10, 13])	some ([8, 4, 11], [6, 13])	PeOffsetsTurn	in_turn
 NameOrder	pe-section-order	src/lib.rs	a_name.cmp(b_name)	b_name.cmp(a_name)	some Ordering.lt	some Ordering.gt	PeNameOrder	key_order_ok
+ImportKeyRole	pe-section-order	src/import_key.rs	if role == 1 {	if role != 1 {	some [1, 0, 2, 0, 1, 3]	some [1, 0, 2, 0, 1]	PeImportKey	key_ok
+ImportKeyDll	pe-section-order	src/import_key.rs	key.extend_from_slice(dll);	key.extend_from_slice(archive);	some [1, 0, 2, 0, 1, 3]	some [1, 0, 1, 0, 1, 3]	PeImportKey	key_ok
 MoveUp	pe-placements	src/lib.rs	placement.off >= from {	placement.off > from {	some [3, 12, 4]	some [3, 4, 4]	PeMoves	shift_ok
 MoveOver	pe-placements	src/lib.rs	!placement.dropped() && placement.out == from {	!placement.dropped() && placement.out != from {	some [(1, 3), (0, 9)]	some [(0, 11), (2, 1)]	PeMoves	join_ok
 AppendRoom	pe-write-plan	src/lib.rs	self.size = offset.checked_add(size)?;	self.size = offset.checked_add(size / 2)?;	some (some 16, 18, 16, some 3)	some (some 16, 17, 16, some 3)	PeAppend	append_ok
