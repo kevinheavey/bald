@@ -143,6 +143,10 @@ ConstantType	wasm-parse	wasm-const-expr:src/instruction.rs	if heap < 0 {	if heap
 ModuleWide	wasm-parse	wasm-object-sections:src/lib.rs	memory.or(imports.memory).unwrap_or(false)	memory.unwrap_or(false)	some true	some false	WasmParseModule	sections_read
 RelocClear	wasm-parse	wasm-input-relocs:src/input_relocs.rs	out.overlap |= offset < previous_end;	out.overlap |= offset <= previous_end;	some false	some true	WasmParseLoop	section_reads
 LinkingNames	wasm-parse	src/parse.rs	parts.known(5)	parts.known(6)	some [true]	some []	WasmParseLinking	linking_held
+ListKept	wasm-parse	wasm-input-relocs:src/input_relocs.rs	found[custom.section] = Some(index);	found[custom.section] = Some(index * 0);	some ([(0, 0), (0, 0)], [(0, 0)], [(0, 0), (0, 1)], [(0, 0, 0)], false)	some ([(0, 0), (0, 0)], [(0, 0)], [(0, 1), (0, 0)], [(0, 0, 0)], false)	WasmParseCustoms	customs_placed
+ListUnkept	wasm-parse	wasm-input-relocs:src/input_relocs.rs	ensure!(s.u32()? == 0,	ensure!(s.u32()? <= 1,	none	some ([(0, 0), (0, 0)], [(0, 0)], [(0, 0), (0, 0)], [], false)	WasmParseTargets	list_meet
+ListRef	wasm-parse	wasm-input-relocs:src/input_relocs.rs	o.code_ref_funcs |= out.code_ref_funcs;	o.code_ref_funcs |= out.custom_type_relocs;	some ([(0, 1), (0, 0)], [(0, 0)], [(0, 0), (0, 0)], [(1, 0, 0)], true)	some ([(0, 1), (0, 0)], [(0, 0)], [(0, 0), (0, 0)], [(1, 0, 0)], false)	WasmParseDecoded	decoded_all
+ListAgain	wasm-parse	wasm-input-relocs:src/input_relocs.rs	forget(&mut object.code);	forget(&mut object.data);	some ([(0, 0), (0, 2)], [(0, 0)], [(0, 0), (0, 0)], [(0, 1, 0), (5, 1, 2147483648)], false)	none	WasmParseReplay	relocations_read
 ReachNamed	wasm-gc-walk	src/reach.rs	if r.kind != 9	if r.kind == 9	some [1, 11]	some [3, 0]	WasmReachEdges	relocs_exact
 ReachSegment	wasm-gc-walk	src/reach.rs	push_relocs(queue, object, oi, &object.code[ci]);	push_relocs(queue, object, oi, &object.code[0 * ci + 1]);	some [1, 3]	some [0, 0]	WasmReachStep	expand_exact
 ReachTag	wasm-gc-walk	src/reach.rs	if marks.data.insert((oi, di)) {	if !marks.data.insert((oi, di)) {	some [(0, 0)]	some []	WasmReachStep	expand_exact

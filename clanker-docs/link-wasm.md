@@ -252,15 +252,19 @@ what the Lean linker's reader finds, or has refused (`Meets` in [WasmParseMeets]
   `divide_share` proves to be what the Lean linker's `divide` gives). `Is` says what Bald's `Reloc` means.
   The theorem also gives the flags that later steps use: whether a chunk needs a table or a GOT, and whether code uses `ref.func`. `relocs_meet` adds that Bald
   returns, and that it sees no overlap if each field ends before the next one starts, as the Lean linker demands.
+- [`object_relocations`](../verification/aeneas/WasmParseRelocated.lean): all relocation sections of a file together. Each function, segment and custom section that
+  Bald keeps has the relocations that `readObject` gives it (`RelocsHeld`), if the object was read alike before (`Waits`). Bald reads them into records of 16 bytes, and starts
+  again with longer ones if an addend needs more than 32 bits. Both passes are proved. The Lean linker's side is `object_lists` in
+  [WasmLinkParseShares](../verification/WasmLinkParseShares.lean).
 
 They are proved in two steps. [WasmLinkParse](../verification/WasmLinkParse.lean) and
 [WasmLinkParseRelocs](../verification/WasmLinkParseRelocs.lean) say in plain Lean what Bald's Rust does. The Rust does exactly
 that, and refuses what they refuse (`table_reads`, `section_reads`). That they give what `readObject` gives needs no Rust.
-[37 changes to the Rust](../scripts/crates-aeneas-wasm-mutations.tsv) make a proof fail. The theorems about
+[41 changes to the Rust](../scripts/crates-aeneas-wasm-mutations.tsv) make a proof fail. The theorems about
 symbols and relocations assume that the rest of the file was read alike: imports, counts, segments, bodies (`Spread`, `Fits`, `Laid`).
 [`object_tables` and `laid_fresh`](../verification/aeneas/WasmParseObject.lean) get that from an object whose tables are those of the module (`Referred`).
-Not proved yet are types, exports, element segments and custom sections, that `parse_inner` puts all of this into an `Object`, how `parse_relocations` chooses the section for each list, and the pass
-for lists out of order, which the Lean linker refuses.
+Not proved yet are types, exports, element segments and custom sections, that `parse_inner` puts all of this into an `Object`, how `-strip-debug` leaves out relocations of debug
+information, and the pass for lists out of order, which the Lean linker refuses.
 
 `WasmLinkParseMain FILE...` compares both readings on files. The test above runs it on all of its objects.
 

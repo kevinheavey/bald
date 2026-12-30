@@ -250,4 +250,35 @@ def LinkingNames :=
   | .ok (.Ok _,o) => some o.data_strings.val
   | _ => none
 
+
+/-! All relocations of a file with a code section, a data section, two custom sections that Bald keeps, and one that it does not. -/
+
+instance : Foreign Unit := ⟨fun _ => ok 2#usize⟩
+
+def custom (section_ : Std.Usize) : bald_wasm_object.object.Custom := { «name» := "", «section» := section_, chunk := segment }
+
+def file : bald_wasm_object.object.Object :=
+  { object with code := ⟨bodies⟩, symbols := ⟨targets⟩, custom := .from [custom 2#usize,custom 3#usize] (by simp; scalar_tac) }
+
+/-- The records of each function, segment and custom section, the offset, index and addend of each record, and whether there is a `ref.func`. -/
+def list (bytes : List Std.U8) (h : bytes.length ≤ 100 := by decide) :
+    Option (List (Nat × Nat) × List (Nat × Nat) × List (Nat × Nat) × List (Nat × Nat × Int) × Bool) :=
+  match (bald_wasm_input_relocs.input_relocs.read_relocations file (.from [10#u8,11#u8,0#u8,0#u8,0#u8] (by simp; scalar_tac))
+      (.from [.from bytes (by scalar_tac)] (by simp; scalar_tac))).match with
+  | .ok (.Ok _,o) =>
+    let spans (l : List bald_wasm_object.object.Chunk) := l.map fun c => (c.relocs.start.val,c.relocs.end.val)
+    some (spans o.code.val,spans o.data.val,spans (o.custom.val.map (·.chunk)),(match o.relocations with
+      | .Compact v => v.val.map fun r => (r.offset.val,r.index.val,r.addend.val)
+      | .Wide v => v.val.map fun r => (r.offset.val,r.index.val,r.addend.val)),o.code_ref_funcs)
+  | _ => none
+
+/-- The offset of a function in the second custom section. -/
+def ListKept := list [3#u8, 1#u8, 8#u8,0#u8,0#u8,0#u8]
+/-- The same in the section that Bald does not keep. -/
+def ListUnkept := list [4#u8, 1#u8, 8#u8,0#u8,0#u8,0#u8]
+/-- The operand of a `ref.func`. -/
+def ListRef := list [0#u8, 1#u8, 0#u8,2#u8,0#u8]
+/-- Two addresses in the second function, the last with an addend of 2^31. -/
+def ListAgain := list [0#u8, 2#u8, 5#u8,9#u8,1#u8,0#u8, 16#u8,14#u8,1#u8,128#u8,128#u8,128#u8,128#u8,8#u8]
+
 end WasmParseCases

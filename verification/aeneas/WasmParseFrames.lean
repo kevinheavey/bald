@@ -184,8 +184,8 @@ theorem frames_read (b : Slice Std.U8) {parts : Array WasmLink.Tables.Part} (h :
 theorem subsections_read (b : Slice Std.U8) {parts : Array WasmLink.Tables.Part} (h : WasmLink.Tables.frames.get (bytes b.val) = .ok parts) :
     ∃ x, bald_wasm_object_sections.subsections b = ok x ∧ ((∃ f, x = .Ok f ∧ Framed f.ids f.bodies parts.toList) ∨ ∃ e, x = .Err e) := split_read false b h
 
-theorem enumerate_next (s : Slice Std.U8) (i : Nat) (c : Std.Usize) (at_ : c.val = i) (lt : i < s.val.length) :
-    ∃ c' : Std.Usize, c'.val = i+1 ∧ core.iter.adapters.enumerate.IteratorEnumerate.next (core.iter.traits.iterator.IteratorSliceIter Std.U8) ⟨⟨s,i⟩,c⟩ =
+theorem enumerate_next {T : Type} (s : Slice T) (i : Nat) (c : Std.Usize) (at_ : c.val = i) (lt : i < s.val.length) :
+    ∃ c' : Std.Usize, c'.val = i+1 ∧ core.iter.adapters.enumerate.IteratorEnumerate.next (core.iter.traits.iterator.IteratorSliceIter T) ⟨⟨s,i⟩,c⟩ =
       ok (some (c,s.val[i]),⟨⟨s,i+1⟩,c'⟩) := by
   have room := s.property
   obtain ⟨c',add,is⟩ := Straight.result (Std.Usize.add_spec (x := c) (y := 1#usize) (by scalar_tac))
@@ -194,8 +194,8 @@ theorem enumerate_next (s : Slice Std.U8) (i : Nat) (c : Std.Usize) (at_ : c.val
   simp only [core.iter.adapters.enumerate.IteratorEnumerate.next,core.slice.iter.IteratorSliceIter.next,dite_eq_left h,bind_ok,bind_tc_ok,add]
   rfl
 
-theorem enumerate_end (s : Slice Std.U8) (i : Nat) (c : Std.Usize) (over : ¬ i < s.val.length) :
-    core.iter.adapters.enumerate.IteratorEnumerate.next (core.iter.traits.iterator.IteratorSliceIter Std.U8) ⟨⟨s,i⟩,c⟩ = ok (none,⟨⟨s,i⟩,c⟩) := by
+theorem enumerate_end {T : Type} (s : Slice T) (i : Nat) (c : Std.Usize) (over : ¬ i < s.val.length) :
+    core.iter.adapters.enumerate.IteratorEnumerate.next (core.iter.traits.iterator.IteratorSliceIter T) ⟨⟨s,i⟩,c⟩ = ok (none,⟨⟨s,i⟩,c⟩) := by
   have h : ¬ i < s.len.val := over
   simp only [core.iter.adapters.enumerate.IteratorEnumerate.next,core.slice.iter.IteratorSliceIter.next,dite_eq_right h,bind_ok,bind_tc_ok]
   rfl

@@ -57,22 +57,37 @@ pub fn parse_relocations(
     if strip_debug {
         discarded::filter(object, sections.len(), &mut relocations);
     }
-    if !decode_relocations::<relocations::Narrow>(object, sections, &relocations)? {
-        // A wide addend is rare. Replay from the same input and reset only
-        // provisional chunk ranges; no parsed records have been published.
-        for chunk in object
-            .code
-            .iter_mut()
-            .chain(&mut object.data)
-            .chain(&mut object.defined_globals)
-            .chain(object.custom.iter_mut().map(|c| &mut c.chunk))
-        {
-            chunk.relocs = 0..0;
-        }
-        let complete = decode_relocations::<relocations::Wide>(object, sections, &relocations)?;
-        debug_assert!(complete);
+    read_relocations(object, sections, &relocations)
+}
+
+fn read_relocations(object: &mut Object<'_>, sections: &[u8], relocations: &[&[u8]]) -> Result<()> {
+    if decode_relocations::<relocations::Narrow>(object, sections, relocations)? {
+        Ok(())
+    } else {
+        replay(object, sections, relocations)
     }
+}
+
+/// Read the relocations again after an addend that a compact record cannot
+/// hold, which is rare. No records have been published, so only the
+/// provisional ranges of the chunks go.
+#[cold]
+fn replay(object: &mut Object<'_>, sections: &[u8], relocations: &[&[u8]]) -> Result<()> {
+    forget(&mut object.code);
+    forget(&mut object.data);
+    forget(&mut object.defined_globals);
+    for custom in &mut object.custom {
+        custom.chunk.relocs = 0..0;
+    }
+    let complete = decode_relocations::<relocations::Wide>(object, sections, relocations)?;
+    debug_assert!(complete);
     Ok(())
+}
+
+fn forget(chunks: &mut [Chunk<'_>]) {
+    for chunk in chunks {
+        chunk.relocs = 0..0;
+    }
 }
 
 #[inline(never)]
