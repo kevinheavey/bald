@@ -75,6 +75,8 @@ def rust_binaries(crates):
             for file in () if message.get("executable") else message["filenames"]:
                 if file.endswith((".rlib", ".so")):
                     name = message["target"]["name"].replace("-", "_")
+                    # Other versions are what dependencies need: only their directory counts.
+                    libraries[file] = file
                     if versions().get(name) in (None, message["package_id"].rpartition("@")[2]):
                         keep(libraries, name, file)
         if message.get("executable") and message["target"]["kind"] == ["bin"] and not message["profile"]["test"]:

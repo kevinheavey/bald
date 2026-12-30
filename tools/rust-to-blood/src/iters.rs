@@ -124,7 +124,7 @@ fn list_of(item: &str, list: &str) -> String {
 }
 
 /// Whether a text has these words, and not only as the start of longer ones.
-fn has_words(text: &str, words: &str) -> bool {
+pub fn has_words(text: &str, words: &str) -> bool {
     let inside = |c: char| c.is_alphanumeric() || c == '_';
     text.match_indices(words)
         .any(|(at, _)| !text[..at].ends_with(inside) && !text[at + words.len()..].starts_with(inside))
@@ -285,6 +285,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     pub fn into_pipe(&mut self, e: ExprId) -> R<Pipe<'tcx>> {
         let span = self.span(e);
         let t = self.et(e);
+        if let Some(pipe) = self.joined_list(e)? {
+            return Ok(pipe);
+        }
         if let Some((call, size)) = self.chunk_groups(e) {
             return self.chunks(call, size, span);
         }
@@ -404,7 +407,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     };
                     return Ok(Pipe { src, stages: Vec::new(), item, from: item, live: true });
                 }
-                let (lo, hi) = self.range_ends(e, span)?;
+                let (mut lo, mut hi) = self.range_ends(e, span)?;
+                for end in [&mut lo, &mut hi] {
+                    // It is used for the length too.
+                    if end.contains("move ") {
+                        *end = self.temp("end", &shown, end);
+                    }
+                }
                 if item.is_char() && !crate::gaps::same_side(&lo, &hi) {
                     return no(span, gap);
                 }
@@ -568,6 +577,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let name = self.std_name(def);
         let tcx = self.tr.tcx;
         let item = self.item_of(t);
+        if let Some(pipe) = self.rayon_pipe(&name, args, item, span)? {
+            return Ok(Some(pipe));
+        }
+        let name = crate::parallel::serial_name(&name);
         if let Some(pipe) = self.gap_pipe(&name, args, item)? {
             return Ok(Some(pipe));
         }
@@ -633,7 +646,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let place = self.steady(args[0])?;
                 slice(format!("rs.deque_view({place})"))
             }
-            "slice::chunks" | "slice::chunks_exact" | "slice::windows" | "slice::rchunks" => {
+            "slice::chunks" | "slice::chunks_exact" | "slice::windows" | "slice::rchunks" | "slice::rchunks_exact" => {
                 if name == "slice::rchunks" {
                     return no(span, "`rchunks`");
                 }
@@ -648,12 +661,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     };
                     self.push(format!("if {size} == 0 {{ rs.panic<()>(\"{what}\") }}"));
                 }
+                let back = name == "slice::rchunks_exact";
+                // What is left over is at the start.
+                let base = if back { format!("{base}[{base}.len() % {size}..]") } else { base };
                 with(Src::Pieces {
                     base,
                     size,
                     windows: name == "slice::windows",
-                    exact: name == "slice::chunks_exact",
-                    back: false,
+                    exact: name.ends_with("chunks_exact"),
+                    back,
                     at: String::new(),
                 })
             }
@@ -715,10 +731,21 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let text = self.split_text(kind, &base, limit, pattern, span)?;
                 slice(self.temp("parts", "Vec<view str>", &text))
             }
-            "slice::split" => {
+            "slice::chunk_by" => {
                 let base = self.steady(args[0])?;
                 let clo = self.closure_arg_text(args[1])?;
-                return Ok(Some(self.pieces("slice_piece", &base, "std.u64.MAX", &clo, item)));
+                return Ok(Some(self.pieces("slice_group", &base, "0", &clo, item)));
+            }
+            "slice::split" | "slice::rsplit" => {
+                let base = self.steady(args[0])?;
+                let clo = self.closure_arg_text(args[1])?;
+                let last = name == "slice::rsplit";
+                let (next, left) = if last {
+                    ("slice_piece_back", format!("{base}.len()"))
+                } else {
+                    ("slice_piece", "std.u64.MAX".into())
+                };
+                return Ok(Some(self.pieces(next, &base, &left, &clo, item)));
             }
             "iter::once" => {
                 let value = self.val(args[0])?;
@@ -782,6 +809,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     pub fn item_of(&self, t: Ty<'tcx>) -> Ty<'tcx> {
         let tcx = self.tr.tcx;
         let of = if is_mut(t) { t.peel_refs() } else { t };
+        if let Some(item) = self.tr.parallel_item(of) {
+            return item;
+        }
         let Some(trait_id) = tcx.get_diagnostic_item(rustc_span::sym::Iterator) else { return t };
         let item = tcx.associated_items(trait_id).in_definition_order().find(|i| !i.is_fn()).unwrap().def_id;
         let projected = Ty::new_projection(tcx, ty::IsRigid::No, item, [of]);
@@ -1160,9 +1190,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     }
                 }
                 Src::From { lo, t } => *lo = self.temp("at", t, lo),
-                Src::Pieces { base, back: false, at, windows, exact, size } => {
-                    *at = self.temp("at", "u64", "0");
-                    let _ = (base, windows, exact, size);
+                Src::Pieces { back: false, at, .. } => *at = self.temp("at", "u64", "0"),
+                // The end of what is left.
+                Src::Pieces { base, back: true, at, windows: false, exact: true, .. } => {
+                    *at = self.temp("end", "u64", &format!("{base}.len()"));
                 }
                 // Nothing is given away, so a position is enough.
                 Src::Owned { vec } if self.tr.is_copy(pipe.from) => {
@@ -1239,7 +1270,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     /// One item through the stages. Returns its text and type.
-    fn through(
+    pub fn through(
         &mut self,
         pipe: &Pipe<'tcx>,
         mut item: String,
@@ -1462,6 +1493,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let item = self.hold(&format!("{base}[{at}..{to}]"), t, "chunk", span)?;
                 self.push(format!("{at} += {}", if *windows { "1" } else { size }));
                 Ok(item)
+            }
+            Src::Pieces { base, size, exact: true, at, back: true, .. } if !from_back => {
+                self.leave_if(&format!("{at} == 0"), done, false, span)?;
+                self.push(format!("{at} -= {size}"));
+                self.hold(&format!("{base}[{at}..{at} + {size}]"), t, "chunk", span)
             }
             Src::Owned { vec } => {
                 if from_back {
@@ -1773,12 +1809,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
                 let name = self.fresh(hint_);
                 let of = t.builtin_deref(true).unwrap_or(t);
-                if whole
-                    && self.tr.adt_is(of, "Vec")
-                    && crate::models::generic_first(of).is_ref()
-                    && self.is_path(&whole_base)
-                {
-                    // Blood takes the lists for what the views in them are of.
+                let of_refs = self.tr.adt_is(of, "Vec") && crate::models::generic_first(of).is_ref();
+                let cells = t.is_ref() && self.tr.holds_cell(of, &mut std::collections::HashSet::new());
+                if whole && (of_refs || cells) && self.is_path(&whole_base) {
+                    // Blood takes the lists for what the views in them are of, and would copy a cell.
                     let i = self.fresh("i");
                     let shown = self.tr.ty(of, span)?;
                     lines!(format!("for {i} in 0..{whole_base}.len()"), |cx| {
@@ -1786,7 +1820,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         name
                     });
                 }
-                if self.tr.boxed_once(of.peel_refs()).is_some() && self.is_path(&whole_base) {
+                if self.tr.has_boxed_once(of.peel_refs()) && self.is_path(&whole_base) {
                     // Blood passes such an item to a function only by its place.
                     let i = self.fresh("i");
                     lines!(format!("for {i} in 0..{whole_base}.len()"), |_cx| format!("{whole_base}[{i}]"));
@@ -1813,7 +1847,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if (of.is_ref() || refs) && !of.peel_refs().is_str() && !of.peel_refs().is_slice() {
                     self.see_view(&name);
                 }
-                if t.is_ref() {
+                if t.is_ref() && of.ref_mutability() != Some(ty::Mutability::Mut) {
                     let shown = self.tr.ty(of, span)?;
                     self.note_turn(&name, t, shown);
                 }
@@ -1970,7 +2004,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     /// The iterator that a `flat_map` closure returns.
-    fn flat_inner(&mut self, clo: &Clo<'tcx>, item: String, t: Ty<'tcx>, span: Span) -> R<Pipe<'tcx>> {
+    pub fn flat_inner(&mut self, clo: &Clo<'tcx>, item: String, t: Ty<'tcx>, span: Span) -> R<Pipe<'tcx>> {
         let output = self.closure_sig(clo, span)?.1;
         let whole = self.tr.is_iterator(output) && !self.tr.stored_iterator(output);
         if let Clo::Item { def, .. } = clo
@@ -1989,7 +2023,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     /// The items of a value that is itself an item.
-    fn item_pipe(&mut self, text: String, t: Ty<'tcx>, span: Span) -> R<Pipe<'tcx>> {
+    pub fn item_pipe(&mut self, text: String, t: Ty<'tcx>, span: Span) -> R<Pipe<'tcx>> {
         let tcx = self.tr.tcx;
         let of = t.peel_refs();
         if !t.is_ref() && self.tr.stored_iterator(t) {
@@ -2126,8 +2160,19 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(Some(text));
         }
         let mut pipe =
-            if matches!(method, "eq" | "ne") { self.into_pipe_any(args[0])? } else { self.pipeline(args[0])? };
+            if matches!(method, "eq" | "ne" | "cmp") { self.into_pipe_any(args[0])? } else { self.pipeline(args[0])? };
         pipe = self.ended(pipe, method, e, span)?;
+        // What stops early would run closures for nothing.
+        let stops = matches!(method, "any" | "all" | "find" | "find_map" | "position" | "len");
+        if self.tr.is_parallel(self.et(args[0])) && !stops {
+            pipe = self.in_tasks(pipe, span)?;
+            if method == "collect"
+                && self.tr.adt_is(t, "Vec")
+                && let Some(list) = self.done_list(&pipe)
+            {
+                return Ok(Some(list));
+            }
+        }
         let item = pipe.item;
         let copy = self.tr.is_copy(item) || item.is_ref();
         let tcx = self.tr.tcx;
@@ -2424,6 +2469,31 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let _ = shown;
                 format!("(move {a}, move {b})")
             }
+            "cmp" => {
+                let mut other = self.into_pipe_any(args[1])?;
+                let theirs = other.item;
+                self.settle(&mut other)?;
+                let order = self.temp("order", "Ordering", ".Equal");
+                let end = self.made();
+                self.each(pipe, vec![end], None, "x", span, &mut |cx, x| {
+                    let x = cx.hold(&x, item, "x", span)?;
+                    let next = cx.pull(&other, false, span)?;
+                    let y = cx.fresh("y");
+                    let (leave, ()) = cx.buffer(|cx| cx.leave(end, false, None, span))?;
+                    let mut lines = vec![format!("{order} = .Greater")];
+                    lines.extend(leave.clone());
+                    cx.push(format!("let .Some({y}) = {next} else {}", braces(&lines)));
+                    let y = cx.hold(&y, theirs, "y", span)?;
+                    let text = cx.order(item.peel_refs(), &x, &y, span)?;
+                    cx.push(format!("{order} = {text}"));
+                    cx.push(format!("if {order} != .Equal {}", braces(&leave)));
+                    Ok(())
+                })?;
+                let (mut lines, next) = self.buffer(|cx| cx.pull(&other, false, span))?;
+                lines.push(format!("if {next} is .Some(_) {{ {order} = .Less }}"));
+                self.push(format!("if {order} == .Equal {}", braces(&lines)));
+                order
+            }
             "eq" | "ne" => {
                 let mut other = self.into_pipe_any(args[1])?;
                 let theirs = other.item;
@@ -2534,7 +2604,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         Ok(list.trim_start_matches("move ").to_owned())
     }
 
-    fn collect(&mut self, pipe: Pipe<'tcx>, t: Ty<'tcx>, span: Span) -> R<String> {
+    pub fn collect(&mut self, pipe: Pipe<'tcx>, t: Ty<'tcx>, span: Span) -> R<String> {
         let ty::Adt(def, args) = t.kind() else { return no(span, format!("collecting into `{t}`")) };
         let name = self.tr.tcx.item_name(def.did()).to_string();
         let item = pipe.item;
@@ -2699,7 +2769,7 @@ fn condition(text: &str) -> String {
 }
 
 /// `loop { .. break }` around plain statements is only the statements.
-fn single_turn(text: String) -> String {
+pub fn single_turn(text: String) -> String {
     let inner = text.strip_prefix("loop {\n").and_then(|t| t.strip_suffix("\nbreak\n}"));
     match inner {
         Some(inner)

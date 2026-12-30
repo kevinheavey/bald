@@ -829,6 +829,10 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let x = if x.starts_with('"') { x } else { owned_text(&x) };
                 format!("std.text.ascii_{}_str({x})", if name.ends_with("uppercase") { "upper" } else { "lower" })
             }
+            "slice::to_ascii_uppercase" | "slice::to_ascii_lowercase" => {
+                let to = if name.ends_with("uppercase") { "upper" } else { "lower" };
+                format!("rs.{to}_bytes({})", texts!()[0])
+            }
             "Utf8Error::valid_up_to" => format!("{}.valid", atom(&texts!()[0])),
             "slice::trim_ascii" => format!("rs.trim_ascii_start(rs.trim_ascii_end({}))", texts!()[0]),
             "slice::trim_ascii_start" => format!("rs.trim_ascii_start({})", texts!()[0]),
@@ -868,9 +872,9 @@ impl<'tcx> Cx<'_, 'tcx> {
     /// Iterators over what a function finds.
     pub fn gap_pipe(&mut self, name: &str, args: &[ExprId], item: Ty<'tcx>) -> R<Option<Pipe<'tcx>>> {
         let src = match name {
-            "char::to_uppercase" => {
-                let c = self.val(args[0])?;
-                Src::Owned { vec: self.temp("upper", "Vec<u32>", &format!("rs.to_uppercase({c})")) }
+            "char::to_uppercase" | "char::to_lowercase" => {
+                let (c, to) = (self.val(args[0])?, name.trim_start_matches("char::to_").trim_end_matches("case"));
+                Src::Owned { vec: self.temp(to, "Vec<u32>", &format!("rs.to_{to}case({c})")) }
             }
             "memchr::memchr_iter" | "memchr::memchr2_iter" => {
                 let texts = self.operands(args, |cx, _, e| cx.val(e))?;
