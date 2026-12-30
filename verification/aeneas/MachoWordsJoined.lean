@@ -5,6 +5,7 @@ open Aeneas Aeneas.Std Result
 namespace bald_args_macho_words
 open bald_args_state bald_args_common bald_args_macho
 set_option linter.unusedSimpArgs false
+set_option linter.unusedSectionVars false
 set_option maxRecDepth 8000
 variable {σ : Type} [Foreign σ]
 variable {I : Type} [Ends I] (it : core.iter.traits.iterator.Iterator I Str) (i : I) (d : bald_args_diagnostics.Diagnostics (σ := σ)) (s : State σ)
@@ -110,7 +111,8 @@ theorem level_word {m0 : MachoArgs (σ := σ)} {o : MachoLink.Options} (M : Mean
       by_cases p : 48#u8 ≤ y
       · by_cases q : y ≤ 57#u8
         · obtain ⟨m,m1,m2,m3⟩ := subs y 48#u8 p
-          exact ⟨m,by first | simp only [l,e,p,q,m1,bind_ok,bind_tc_ok,↓reduceIte] | simp only [l,e,p,q,lift,m2,bind_ok,bind_tc_ok,↓reduceIte]⟩
+          have m2 : Std.U8.wrapping_sub y 48#u8 = m := m2
+          exact ⟨m,by simp only [l,e,p,q,m1,m2,lift,bind_ok,bind_tc_ok,↓reduceIte]⟩
         · exact ⟨1#u8,by
             have q : ¬ y.val ≤ 57 := by simpa using q
             simp [l,e,q]⟩

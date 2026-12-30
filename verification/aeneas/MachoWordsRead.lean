@@ -7,6 +7,7 @@ namespace bald_args_macho_words
 open bald_args_state bald_args_common bald_args_macho
 open bald_args_parse_macho.dylib_versions
 set_option linter.unusedSimpArgs false
+set_option linter.unusedSectionVars false
 set_option maxRecDepth 8000
 variable {σ : Type} [Foreign σ]
 variable {I : Type} [Ends I] (it : core.iter.traits.iterator.Iterator I Str) (i : I) (d : bald_args_diagnostics.Diagnostics (σ := σ)) (s : State σ)

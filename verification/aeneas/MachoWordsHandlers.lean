@@ -35,7 +35,7 @@ theorem given {α : Type} {x y : α} (h : ok x = ok y) : x = y := by simpa using
 
 theorem small {w : String} (h : w.toByteArray.size ≤ 64) : w.toByteArray.size ≤ U32.max := h.trans (by rw [U32.max_eq]; omega)
 
-variable {I : Type} [Ends I] (it : core.iter.traits.iterator.Iterator I Str) (i : I) (d : bald_args_diagnostics.Diagnostics (σ := σ)) (s : State σ)
+variable {I : Type} (it : core.iter.traits.iterator.Iterator I Str) (i : I) (d : bald_args_diagnostics.Diagnostics (σ := σ)) (s : State σ)
 
 /-- A word that starts with a dash and goes on. -/
 def Option_ (w : String) : Prop := ∃ x, x ≠ "" ∧ w = "-" ++ x

@@ -1,11 +1,11 @@
-//! Run `parse_cost <elf|mingw|coff> <five-option groups> [extra paths] [timed calls]`.
+//! Run `parse_cost <elf|mingw|coff|macho> <five-option groups> [extra paths] [timed calls]`.
 //! With no timed calls, run 100 parses for instruction counting. Otherwise
 //! use those 100 to warm up and print elapsed nanoseconds for the timed calls.
 use std::{ffi::OsStr, hint::black_box};
 
 fn main() {
     let mut config = std::env::args().skip(1);
-    let driver = config.next().expect("expected elf, mingw or coff");
+    let driver = config.next().expect("expected elf, mingw, coff or macho");
     let groups: usize = config.next().expect("expected group count").parse().unwrap();
     let files: usize = config.next().map_or(0, |n| n.parse().unwrap());
     let timed = config.next().map(|n| n.parse::<usize>().unwrap());
@@ -22,7 +22,28 @@ fn main() {
             &["-Lfoo", "--subsystem=windows", "--threads=2", "--file-alignment=512", "-lbar"][..],
         ),
         "elf" => ("ld.lld", vec!["a.o"], &["-Lfoo", "--hash-style=gnu", "--threads=2", "--gc-sections", "-lbar"][..]),
-        _ => panic!("expected elf, mingw or coff"),
+        // What clang passes, with options that a build adds.
+        "macho" => (
+            "ld64.lld",
+            vec![
+                "-demangle",
+                "-dynamic",
+                "-arch",
+                "arm64",
+                "-platform_version",
+                "macos",
+                "13.0.0",
+                "15.2",
+                "-syslibroot",
+                "/sdk",
+                "-o",
+                "app",
+                "a.o",
+                "-lSystem",
+            ],
+            &["-Lfoo", "-lbar", "-framework", "Foundation", "-dead_strip"][..],
+        ),
+        _ => panic!("expected elf, mingw, coff or macho"),
     };
     for _ in 0..groups {
         args.extend_from_slice(group);

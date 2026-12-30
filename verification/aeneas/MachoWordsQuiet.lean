@@ -6,6 +6,7 @@ open Aeneas Aeneas.Std Result
 namespace bald_args_macho_words
 open bald_args_state bald_args_common bald_args_macho
 set_option linter.unusedSimpArgs false
+set_option linter.unusedSectionVars false
 set_option maxRecDepth 8000
 variable {σ : Type} [Foreign σ]
 variable {I : Type} [Ends I] (it : core.iter.traits.iterator.Iterator I Str) (i : I) (d : bald_args_diagnostics.Diagnostics (σ := σ)) (s : State σ)
@@ -38,14 +39,14 @@ theorem quiet_word {m0 : MachoArgs (σ := σ)} {o : MachoLink.Options} (M : Mean
   simp only [MachoLink.Options.quiet,List.mem_cons,List.not_mem_nil,or_false] at k
   rcases k with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl
   · shared_ran
-    first | settled | pushing
+    pushing
     exact .inl ⟨rfl,{ M with },c⟩
   · word_is t
     setting_ran []
     settled
     exact .inl ⟨rfl,{ M with },c⟩
   · shared_ran
-    first | settled | pushing
+    pushing
     exact .inl ⟨rfl,{ M with },c⟩
   · word_is t
     setting_ran []

@@ -10,6 +10,7 @@ namespace bald_args_macho_words
 open bald_args_state bald_args_common bald_args_macho
 open bald_args_parse_macho.dylib_versions (DylibVersions)
 set_option linter.unusedSimpArgs false
+set_option linter.unusedSectionVars false
 set_option maxRecDepth 8000
 variable {σ : Type} [Foreign σ]
 
@@ -129,23 +130,25 @@ theorem at_word (words : Slice Str) (k : Std.Usize) (h : k.val < words.val.lengt
   simp [Slice.index_usize,h]
 
 theorem next_place (words : Slice Str) (k : Std.Usize) (h : k.val < words.val.length) :
-    ∃ m : Std.Usize, (do let i ← k + 1#usize; ok (some words.val[k.val],({ words := words, «at» := i } : Rest Str))) = ok (some words.val[k.val],⟨words,m⟩) ∧ m.val = k.val+1 := by
+    ∃ m : Std.Usize, (rest copy).next ⟨words,k⟩ = ok (some words.val[k.val],⟨words,m⟩) ∧ m.val = k.val+1 := by
   have := words.property
   obtain ⟨m,m1,m2,m3⟩ := adds k 1#usize (by have := words.property; scalar_tac)
-  exact ⟨m,by first | simp only [m1,bind_ok,bind_tc_ok] | simp only [lift,Std.Usize.wrapping_add,m2,bind_ok,bind_tc_ok],m3⟩
+  have m2 : Std.Usize.wrapping_add k 1#usize = m := m2
+  have : k < Slice.len words := by simp [Slice.len]; omega
+  exact ⟨m,by simp only [rest,Rest.Insts.CoreIterTraitsIteratorIterator.next,this,↓reduceIte,at_word words k h,m1,m2,lift,bind_ok,bind_tc_ok],m3⟩
 
 theorem sees (words : Slice Str) : ∀ (ws : List String) (k : Std.Usize), k.val ≤ words.val.length → List.Forall₂ Text (words.val.drop k.val) ws →
     @Sees _ ⟨fun i => i.words = words ∧ i.at.val = words.val.length⟩ (rest copy) ⟨words,k⟩ ws := by
   intro ws
   induction ws with
-  | nil => 
+  | nil =>
     intro k le h
     have e : words.val.drop k.val = [] := List.forall₂_nil_right_iff.mp h
     have := List.drop_eq_nil_iff.mp e
     refine ⟨⟨rfl,by show k.val = _; omega⟩,⟨words,k⟩,?_⟩
     have : ¬ k < Slice.len words := by simp [Slice.len]; omega
     simp [rest,Rest.Insts.CoreIterTraitsIteratorIterator.next,this]
-  | cons w ws step => 
+  | cons w ws step =>
     intro k le h
     cases e : words.val.drop k.val with
     | nil => rw [e] at h; cases h
@@ -158,11 +161,9 @@ theorem sees (words : Slice Str) : ∀ (ws : List String) (k : Std.Usize), k.val
         have at_ : a = words.val[k.val] ∧ more = words.val.drop (k.val+1) := by
           rw [List.drop_eq_getElem_cons inside,List.cons.injEq] at e
           exact ⟨e.1.symm,e.2.symm⟩
-        obtain ⟨m,m1,m2⟩ := next_place words k inside
+        obtain ⟨m,m1,m2⟩ := next_place copy words k inside
         refine ⟨a,⟨words,m⟩,?_,t,step m (by omega) (by rw [m2,← at_.2]; exact h)⟩
-        have : k < Slice.len words := by simp [Slice.len]; omega
-        simp only [rest,Rest.Insts.CoreIterTraitsIteratorIterator.next,this,↓reduceIte,at_word words k inside,bind_ok,bind_tc_ok,m1]
-        rw [at_.1]
+        rw [m1,at_.1]
 
 /-- How far the iterator is. -/
 theorem seen {words : Slice Str} : ∀ {ws : List String} {i : Rest Str}, @Sees _ ⟨fun i => i.words = words ∧ i.at.val = words.val.length⟩ (rest copy) i ws →
@@ -171,18 +172,16 @@ theorem seen {words : Slice Str} : ∀ {ws : List String} {i : Rest Str}, @Sees 
   | w::ws, i, h => by
     obtain ⟨a,j,n,_,h⟩ := h
     obtain ⟨e1,e2⟩ := seen h
-    simp only [rest,Rest.Insts.CoreIterTraitsIteratorIterator.next] at n
-    split at n
-    · rename_i less
-      have inside : i.at.val < i.words.val.length := by simpa [Slice.len] using less
-      obtain ⟨m,m1,m2⟩ := next_place i.words i.at inside
-      simp only [at_word _ _ inside,bind_ok,bind_tc_ok] at n
+    by_cases inside : i.at.val < i.words.val.length
+    · obtain ⟨m,m1,m2⟩ := next_place copy i.words i.at inside
       cases given (m1.symm.trans n)
       refine ⟨e1,?_⟩
       simp only at e2
       simp only [List.length_cons]
       omega
-    · cases given n
+    · have : ¬ i.at < Slice.len i.words := by simpa [Slice.len] using inside
+      simp only [rest,Rest.Insts.CoreIterTraitsIteratorIterator.next,this,↓reduceIte] at n
+      cases given n
 
 theorem words_ok {words : Slice Str} {ws : List String} (spelled : Spelled words ws) {s : State σ} {o o' : MachoLink.Options} {m0 : MachoArgs (σ := σ)} (M : Means m0 s o)
     (accepted : o.from_ ws.length ws = .ok o') {q} (run : read (rest copy) placed ⟨words,0#usize⟩ d s.input s.common s.link s.dynamic s.macho s.versions = ok q)

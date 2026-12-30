@@ -43,10 +43,8 @@ theorem start_ok {input : InputState} {common c : CommonState (σ := σ)} {link 
   obtain rfl := given h2
   peel h4 with a9 b9
   obtain rfl := given h4
-  peel h5 with a10 b10
-  peel h5 with a11 b11
-  peel h5 with a12 b12
-  peel h5 with a13 b13
+  -- A shift takes one step more without overflow checks.
+  repeat (replace h5 := ParseRun.bind_ok.mp h5; obtain ⟨_,_,h5⟩ := h5)
   obtain rfl := given h5
   subst h6
   obtain ⟨c1,c2,c3,c4,_⟩ := c
