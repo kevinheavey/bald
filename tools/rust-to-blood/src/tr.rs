@@ -525,10 +525,17 @@ impl<'tcx> Tr<'tcx> {
                 self.closure_lends(t)
                     || self.closure_gives_view(t) && self.refers(sig.output())
                     || self.closure_takes_lent(t)
+                    || self.closure_moves(t)
                     || self.closure_changes_view(t)
                     || moves_view(t)
                     || self.takes_function(t)
             })
+    }
+
+    /// Whether this is a closure that gives away what it captures. Blood lets no closure do that.
+    fn closure_moves(&self, t: Ty<'tcx>) -> bool {
+        let ty::Closure(_, args) = t.kind() else { return false };
+        args.as_closure().kind_ty().to_opt_closure_kind() == Some(ty::ClosureKind::FnOnce)
     }
 
     /// Whether this is a closure or function that returns a `&mut`.
@@ -1469,6 +1476,9 @@ impl<'tcx> Tr<'tcx> {
             ty::Float(ty::FloatTy::F64) => {
                 return Ok(format!("std.f64.from_bits(0x{:x})", value.valtree.to_leaf().to_bits_unchecked()));
             }
+            ty::Float(ty::FloatTy::F32) => {
+                return Ok(format!("std.f32.from_bits(0x{:x})", value.valtree.to_leaf().to_bits_unchecked()));
+            }
             ty::Float(_) | ty::RawPtr(..) | ty::FnPtr(..) => return no(span, format!("a constant with a `{t}`")),
             ty::Pat(inner, _) => {
                 return self.valtree(ty::Value { ty: *inner, valtree: value.valtree }, span);
@@ -1824,11 +1834,12 @@ impl<'tcx> Tr<'tcx> {
         let libc = if self.uses("std.os.Libc") { ", std.os.Libc" } else { "" };
         let mode = if self.uses("rs.Mode") { ", rs.Mode" } else { "" };
         let place = if self.uses(crate::place::PLACE) { ", rs.Place" } else { "" };
+        let libm = if self.uses(crate::libm::LIBM) { ", rs.Libm" } else { "" };
         let threads = if self.uses("std.sys.Threads") { ", std.sys.Threads.Live" } else { "" };
         let arena = if self.uses("std.mem.Arena") { ", std.mem.Arena" } else { "" };
         let tasks = if self.uses("std.tasks.Tasks") { ", std.tasks.PoolTasks" } else { "" };
         text.push_str(&format!(
-            "provide {{ std.sys.Host{threads}{tasks}{child}{libc}{mode}{place}{arena} }} {{\nlet args = std.os.args()\nif args.len() == 0 {{ return 2 }}\nmatch args[0] {{\n",
+            "provide {{ std.sys.Host{threads}{tasks}{child}{libc}{mode}{place}{libm}{arena} }} {{\nlet args = std.os.args()\nif args.len() == 0 {{ return 2 }}\nmatch args[0] {{\n",
         ));
         for (path, function) in tests.iter().chain(benches) {
             // A test that returns an error fails, as with a panic.

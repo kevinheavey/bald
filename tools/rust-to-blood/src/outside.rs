@@ -59,6 +59,9 @@ impl<'tcx> Cx<'_, 'tcx> {
         let path = self.tr.path(def);
         let name = self.std_name(def);
         let of = args.first().map(|&e| self.et(e).peel_refs());
+        if let Some(text) = self.libm_call(def, args)? {
+            return Ok(Some(text));
+        }
         if name == "mem::discriminant" {
             return self.kind_number(args[0], span).map(Some);
         }
