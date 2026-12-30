@@ -726,6 +726,73 @@ local macro "noting" ran:ident g:ident visible:ident variant:ident notes:ident :
    simp only [uncurry,bind_ok] at $ran:ident
    clear first))
 
+/-- What `resolve_symbol` computes first: whether the linker leaves out the section of the symbol, and whether the symbol counts. -/
+theorem lost_exact {f : ObjectFile} {i : Std.Usize} {mask : Option (Slice Bool)} {excludes excluded discarded : Bool}
+    (first : (if excludes = true then do
+        let o ← bald_input_types.ObjectFile.sym_real_section f i
+        core.option.Option.is_some_and resolve_symbol.closure.Insts.CoreOpsFunctionFnOnceTupleSectionIdBool o f.sections
+      else ok false) = ok excluded)
+    (second : (if excluded = true then ok true else core.option.Option.is_some_and
+        resolve_symbol.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared8SliceBoolBool mask (f,i)) = ok discarded) :
+    lost f mask excludes i.val = (excluded || discarded) ∧ (excluded = true → discarded = true) := by
+  have out_ : excluded = (excludes && (sectionOf f i.val).any fun s => (f.sections.val[s]?).any fun h => h.sh_flags.val.testBit 31) := by
+    cases ex : excludes
+    · simp only [ex,Bool.false_eq_true,ite_false] at first
+      simp [← same first]
+    · simp only [ex,ite_true] at first
+      obtain ⟨o,sect,first⟩ := bound first
+      rw [← section_exact f i o sect]
+      cases o with
+      | none =>
+        simp only [core.option.Option.is_some_and,ok.injEq] at first
+        simp [← first]
+      | some s =>
+        have wide : (UScalar.cast .Usize (show Std.U32 from s)).val = (show Std.U32 from s).val := by simp
+        simp only [core.option.Option.is_some_and,resolve_symbol.closure.Insts.CoreOpsFunctionFnOnceTupleSectionIdBool,
+          resolve_symbol.closure.Insts.CoreOpsFunctionFnOnceTupleSectionIdBool.call_once,
+          bald_input_types.SectionId.index,lift,bind_ok] at first
+        obtain ⟨header,at_,first⟩ := bound first
+        have at_ := indexed at_
+        rw [wide] at at_
+        simp only [Option.map_some,Option.any_some,at_,Bool.true_and]
+        rw [← same first,flagged]
+  have lost_ : excluded = false → discarded = mask.any fun m => (sectionOf f i.val).any fun s => m.val.getD s false := by
+    intro ex
+    simp only [ex,Bool.false_eq_true,ite_false] at second
+    cases mask with
+    | none =>
+      simp only [core.option.Option.is_some_and,ok.injEq] at second
+      simp [← second]
+    | some m =>
+      simp only [core.option.Option.is_some_and,
+        resolve_symbol.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared8SliceBoolBool,
+        resolve_symbol.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared8SliceBoolBool.call_once] at second
+      obtain ⟨o,sect,second⟩ := bound second
+      rw [← section_exact f i o sect]
+      cases o with
+      | none =>
+        simp only [core.option.Option.is_some_and,ok.injEq] at second
+        simp [← second]
+      | some s =>
+        have wide : (UScalar.cast .Usize (show Std.U32 from s)).val = (show Std.U32 from s).val := by simp
+        simp only [core.option.Option.is_some_and,
+          resolve_symbol.closure_1.closure.Insts.CoreOpsFunctionFnOnceTupleSectionIdBool,
+          resolve_symbol.closure_1.closure.Insts.CoreOpsFunctionFnOnceTupleSectionIdBool.call_once,
+          bald_input_types.SectionId.index,lift,bind_ok] at second
+        have at_ := indexed second
+        rw [wide] at at_
+        simp [at_]
+  have both : lost f mask excludes i.val =
+      ((excludes && (sectionOf f i.val).any fun s => (f.sections.val[s]?).any fun h => h.sh_flags.val.testBit 31) ||
+        mask.any fun m => (sectionOf f i.val).any fun s => m.val.getD s false) := by
+    unfold lost
+    cases sectionOf f i.val <;> cases mask <;> simp
+  cases ex : excluded
+  · rw [both,← out_,← lost_ ex,ex]; simp
+  · rw [both,← out_,ex]
+    simp only [ex,ite_true] at second
+    simp [← same second]
+
 /-- `resolve_symbol` takes one step for each occurrence of a name, and leaves the name itself alone. -/
 theorem step_exact (files : Slice ObjectFile) (fi i : Std.Usize) (f : ObjectFile) (mask : Option (Slice Bool))
     (excludes wrapped : Bool) (g : Global) (c : Choice) (h : Holds g c) (valid : Valid c)
@@ -759,64 +826,7 @@ theorem step_exact (files : Slice ObjectFile) (fi i : Std.Usize) (f : ObjectFile
     have tentative : bald_elf_abi.Sym.is_common x = ok (decide (x.st_shndx.val = 0xfff2)) := by
       simp only [bald_elf_abi.Sym.is_common,bald_elf_abi.SHN_COMMON,ok.injEq,decide_eq_decide]
       exact ⟨fun h => by rw [h]; rfl,fun h => UScalar.eq_of_val_eq h⟩
-    have gone : lost f mask excludes i.val = (excluded || discarded) ∧ (excluded = true → discarded = true) := by
-      have out_ : excluded = (excludes && (sectionOf f i.val).any fun s => (f.sections.val[s]?).any fun h => h.sh_flags.val.testBit 31) := by
-        cases ex : excludes
-        · simp only [ex,Bool.false_eq_true,ite_false] at first
-          simp [← same first]
-        · simp only [ex,ite_true] at first
-          obtain ⟨o,sect,first⟩ := bound first
-          rw [← section_exact f i o sect]
-          cases o with
-          | none =>
-            simp only [core.option.Option.is_some_and,ok.injEq] at first
-            simp [← first]
-          | some s =>
-            have wide : (UScalar.cast .Usize (show Std.U32 from s)).val = (show Std.U32 from s).val := by simp
-            simp only [core.option.Option.is_some_and,resolve_symbol.closure.Insts.CoreOpsFunctionFnOnceTupleSectionIdBool,
-              resolve_symbol.closure.Insts.CoreOpsFunctionFnOnceTupleSectionIdBool.call_once,
-              bald_input_types.SectionId.index,lift,bind_ok] at first
-            obtain ⟨header,at_,first⟩ := bound first
-            have at_ := indexed at_
-            rw [wide] at at_
-            simp only [Option.map_some,Option.any_some,at_,Bool.true_and]
-            rw [← same first,flagged]
-      have lost_ : excluded = false → discarded = mask.any fun m => (sectionOf f i.val).any fun s => m.val.getD s false := by
-        intro ex
-        simp only [ex,Bool.false_eq_true,ite_false] at second
-        cases mask with
-        | none =>
-          simp only [core.option.Option.is_some_and,ok.injEq] at second
-          simp [← second]
-        | some m =>
-          simp only [core.option.Option.is_some_and,
-            resolve_symbol.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared8SliceBoolBool,
-            resolve_symbol.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared8SliceBoolBool.call_once] at second
-          obtain ⟨o,sect,second⟩ := bound second
-          rw [← section_exact f i o sect]
-          cases o with
-          | none =>
-            simp only [core.option.Option.is_some_and,ok.injEq] at second
-            simp [← second]
-          | some s =>
-            have wide : (UScalar.cast .Usize (show Std.U32 from s)).val = (show Std.U32 from s).val := by simp
-            simp only [core.option.Option.is_some_and,
-              resolve_symbol.closure_1.closure.Insts.CoreOpsFunctionFnOnceTupleSectionIdBool,
-              resolve_symbol.closure_1.closure.Insts.CoreOpsFunctionFnOnceTupleSectionIdBool.call_once,
-              bald_input_types.SectionId.index,lift,bind_ok] at second
-            have at_ := indexed second
-            rw [wide] at at_
-            simp [at_]
-      have both : lost f mask excludes i.val =
-          ((excludes && (sectionOf f i.val).any fun s => (f.sections.val[s]?).any fun h => h.sh_flags.val.testBit 31) ||
-            mask.any fun m => (sectionOf f i.val).any fun s => m.val.getD s false) := by
-        unfold lost
-        cases sectionOf f i.val <;> cases mask <;> simp
-      cases ex : excluded
-      · rw [both,← out_,← lost_ ex,ex]; simp
-      · rw [both,← out_,ex]
-        simp only [ex,ite_true] at second
-        simp [← same second]
+    have gone := lost_exact first second
     simp only [undef,tentative,bind_ok,decide_eq_true_eq] at ran
     by_cases u : x.st_shndx.val = 0
     · simp only [u,ite_true] at ran

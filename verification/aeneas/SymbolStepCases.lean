@@ -90,6 +90,21 @@ def FirstLoaded := [walk false [0#usize,1#usize],walk false [1#usize,0#usize],
 /-- A strong definition wins, unless its section is excluded. -/
 def OneStrong := [walk false [0#usize,2#usize,1#usize],walk true [0#usize,2#usize,1#usize]]
 
+/-- The visibility after a hidden reference, a protected weak definition and an internal strong one, and after a hidden definition and a second,
+internal one with --allow-multiple-definition, which GNU ld ignores and LLD does not. -/
+def Strictest : List (Option Nat) :=
+  let seen (lld many : Bool) (symbols : List bald_elf_abi.Sym) : Option Nat :=
+    ((symbols.foldl (fun (state : Option (bald_resolve_types.Global (σ := Unit))) sym => do
+      let g ← state
+      match (resolve_symbol (list [file 1#u32 sym] (by simp)) ⟨lld,many⟩ (0#usize,file 1#u32 sym) 0#usize none false false g 0#u32 (list [])
+          ⟨⟨alloc.vec.Vec.new _⟩,alloc.vec.Vec.new _,alloc.vec.Vec.new _,false⟩).match with
+      | .ok (_,g,_,_) => some g
+      | _ => none) (some fresh)).map fun g => g.visibility.val)
+  let two := [⟨1#u32,0x10#u8,2#u8,1#u16,0#u64,0#u64⟩,⟨1#u32,0x10#u8,1#u8,1#u16,0#u64,0#u64⟩]
+  [seen false false [⟨1#u32,0x10#u8,2#u8,0#u16,0#u64,0#u64⟩,⟨1#u32,0x20#u8,3#u8,1#u16,0#u64,0#u64⟩],
+    seen false false [⟨1#u32,0x10#u8,2#u8,0#u16,0#u64,0#u64⟩,⟨1#u32,0x10#u8,1#u8,1#u16,0#u64,0#u64⟩],seen false true two,seen true true two]
+def SecondIgnored := Strictest
+
 /-- A shard with one name, which every file has as its only symbol. -/
 def table : Table (σ := Unit) (Option (bald_resolve_types.Global (σ := Unit))) where
   enter t _ := ok ((0#usize,1#usize),t)

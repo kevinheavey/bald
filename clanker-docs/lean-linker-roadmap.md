@@ -3154,6 +3154,13 @@ the name (`first_answer` in [DsoFirst](../verification/aeneas/DsoFirst.lean)), i
 holds for `FirstDefinitions::get`, which passes on all libraries with their places in the list (`first_library` in
 [FirstLibrary](../verification/aeneas/FirstLibrary.lean)). The two are joined: [both linkers take a name from the same library](claim-stages.md#definitions-in-libraries) (`same_library`). This includes [the index](claim-stages.md#definitions-in-libraries) that Bald builds from 2^21 questions on (`index_same`).
 
+**Proved** about Bald, in GNU and LLD mode and for every kind of output: after the walk over the objects, each name has the visibility that the Lean linker notes for it
+(`noted_exact` in [WalkNoted](../verification/aeneas/WalkNoted.lean)). It is the strictest that any symbol of the name asks for, in whichever order the files come
+(`walk_visible` and, for Bald's own table, `region_visible` in [WalkVisible](../verification/aeneas/WalkVisible.lean)). The two linkers have to read the same objects
+(`SameObjects`), and the link has no names with versions, no `--wrap` and no `--exclude-libs`. For `--allow-multiple-definition` only `walk_visible` holds so far: GNU ld doesn't listen to
+the strong definitions that lose, and Bald neither, but the Lean linker still listens to a GNU unique one (`Choosing.overruled` asks for binding 1).
+Which definition wins is with stream 148, and what a version script matches with 140.
+
 After `--as-needed`, an import in GNU mode stays with its library if that one is left, and otherwise goes to the first one left that has the name. If those left are in the
 order of the list, that is the first of them that has it in both cases (`reselected` and `settled` in [RetainedLibrary](../verification/aeneas/RetainedLibrary.lean)). If a
 group loads them in another order, `effective_dynamic` asks `first_definition` in that order. That caller does not translate.
@@ -3177,8 +3184,9 @@ group loads them in another order, `effective_dynamic` asks `first_definition` i
 
 **Next**
 1. Replace `SameGlobal` in [ImportedLibraries](../verification/aeneas/ImportedLibraries.lean) by types that both entries share, once stream 75 has them.
-2. The visibility of a name after the walk over the objects.
-3. Version scripts: `classify_versioned`, then `classify_with`.
+2. Visibility (131): from the table after the walks to the end, where aliases, `-u` and the linker's own names change it, then `Agreement` in
+   [DriverVisibilityFit](../verification/DriverVisibilityFit.lean). With it, `--allow-multiple-definition` and `--exclude-libs`.
+3. Version scripts: `classify_versioned`, then `classify_with` (140, up to `Settings.Patterns`). From there on 131: the version of each symbol (`split_symver`, `fold_versions`) and what a script hides.
 4. [Which libraries stay with `--as-needed`](#which-libraries-stay-with---as-needed), then exports. The session of stream 141 has these two.
 
 ### Which libraries stay with `--as-needed`
