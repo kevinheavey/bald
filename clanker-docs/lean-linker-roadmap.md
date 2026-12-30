@@ -4046,10 +4046,12 @@ Stages `Tabled`, `Excepted` and `Resourced` of [the PE claim](pe-link-claim.md#s
 
 **Next:**
 
-1. `Holds` for [the table of exception rows](pe-link-claim.md#exception-rows): import slots, corrections and the linker's own functions have places of their own, from A and D. `RowTable` for the same table from D and C: where row sections go, and that their fields are filled like any other.
-2. `Link.Blank`: gaps in lists of functions are zero, from D and C. The order is [proved](pe-link-claim.md#tables-of-the-c-runtime), given D.
+1. `Holds` for [the table of exception rows](pe-link-claim.md#exception-rows): corrections, pointers that move with the image, and the tables with import slots and the linker's own functions have places of their own, from A and D (`Laid.clear_added`). `RowTable` for the same table from D and C: where row sections go, and that their fields are filled like any other.
+2. Each other writer of the file [only touches its own range](pe-link-claim.md#bytes-that-no-section-covers).
+3. `Link.Blank`: gaps in lists of functions are zero, from D and C. The order is [proved](pe-link-claim.md#tables-of-the-c-runtime), given D.
 
-[The table of the handlers of i386, the search for their names, the thread-local alignment](pe-link-claim.md#tables-of-the-c-runtime) and [the resources](pe-link-claim.md#resources) are proved.
+[The table of the handlers of i386, the search for their names, the word with the thread-local alignment](pe-link-claim.md#tables-of-the-c-runtime) and [the resources](pe-link-claim.md#resources) are proved,
+except that each resource has the data of its input. Aeneas can't translate the function that reads them yet.
 [PeLinkShown](../verification/PeLinkShown.lean) has a program by Bald that Lean's kernel takes for a finished file, for examples.
 
 **Done when** the three stages are proved about Bald, given the places and contents.
