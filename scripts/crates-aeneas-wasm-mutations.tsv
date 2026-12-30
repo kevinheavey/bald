@@ -315,3 +315,5 @@ OffersCut	wasm-archive-resolve	wasm-archive-index:src/lib.rs	        start = end
 AdmitPlace	wasm-archive-resolve	wasm-resolution:src/reorder.rs	members[member] = Some(objects.len());	members[member] = Some(member);	some [some 1, none]	some [some 0, none]	WasmAdmitted	admit_exact
 MeetName	wasm-archive-resolve	src/meet.rs	known.names.intern(symbol.name);	known.names.intern("");	some [0, 1]	some [0, 0]	WasmMeet	met_exact
 MeetOffered	wasm-archive-resolve	src/meet.rs	provided.get(known.provided)	provided.first()	some [5, 6]	some [5, 5]	WasmMeet	met_exact
+MadeName	wasm-gc-roots	src/made.rs	*byte != b'_'	*byte != b'.'	some false	some true	WasmMade	identifier_exact
+MadeKind	wasm-gc-roots	src/made.rs	L::RodataEnd => !shared	L::RodataEnd => !shared && !pic	some true	some false	WasmMade	defines_exact

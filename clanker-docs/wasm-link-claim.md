@@ -418,8 +418,12 @@ for others (`scanned`).
 `selected_right` proves what `Selected.Fits` says about files, for links without `--wrap`: which symbol stands for which, and what it is. The reader of objects owes that a symbol of
 Bald's object stands for what it does in its file (`held`).
 
-**Next:** the linker's own definitions (`Fits.rest`, `Fits.made`), which `bald_wasm_gc_roots::prepare` adds for names that no file defines. And how the inputs come in their order
-(`Lists`, `Placed`), from `bald_wasm_load::load::run`.
+**Names of the linker's own.** For data that no file defines, `bald_wasm_gc_roots::prepare` adds an object with names of its own. [made.rs](../crates/bald-wasm-gc-roots/src/made.rs)
+chooses them. [WasmMade](../verification/aeneas/WasmMade.lean) proves that the fixed names are those that the claim has for each kind of output (`defines_exact`, `called_right`), and
+that names for bounds belong to sections of active objects that C code can name (`bounded_exact`, `identifier_exact`). So the claim lets the linker define all of them
+(`fixed_made`, `bounds_right`), as `Fits.rest` asks. The reader owes that a data segment has the name that it has in its file.
+
+**Next:** that `prepare` adds just these names, so `Fits.rest` and `Fits.made`. And how the inputs come in their order (`Lists`, `Placed`), from `bald_wasm_load::load::run`.
 
 Incremental links are not part of the claim. They need an argument of their own, as [for ELF](lean-linker-roadmap.md#stream-11-incremental-equivalence).
 
