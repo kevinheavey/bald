@@ -364,10 +364,13 @@ The proof goes through three descriptions of the text:
 3. **Meaning.** `run_says` in [MachoLinkBaldStubMeans](../verification/MachoLinkBaldStubMeans.lean) says what Bald has found, as a function of the tree. `choose_four` and `choose_old` in
    [MachoLinkBaldStubFour](../verification/MachoLinkBaldStubFour.lean) and [MachoLinkBaldStubOld](../verification/MachoLinkBaldStubOld.lean) compare that with the Lean linker's library.
 
-What the theorem leaves out:
+The first library of a file passes some of the others on, directly or through each other. `reach_ok` in [TbdReach](../verification/aeneas/TbdReach.lean) says that Bald finds exactly these, and
+the names of those that lie outside of the file, each once.
+
+What the theorems leave out:
 
 - stubs that go to the older reader, and those of version 5, which are JSON.
-- what follows: the driver's record of a dylib, and which of the libraries in the file are passed on.
+- the code that copies the result into the driver's record of a dylib (`yaml.rs` in `bald-macho-dylib`).
 - an empty list of clients. Bald takes it as a rule that nobody may link the library directly unless told to, and the Lean linker as no rule. Apple's tools write none.
 - `parse_deployment_version`, which `Versions` assumes to read versions as the Lean linker does. `deployment` in [MachoWordsRead](../verification/aeneas/MachoWordsRead.lean) proves that for the command line.
 
