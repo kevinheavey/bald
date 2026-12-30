@@ -593,10 +593,11 @@ MachoRelocJobs = ["job_is"]
 MachoRelocServes = ["symbol_serves", "thunk_serves", "selector_serves", "section_serves", "symbol_pair_serves", "section_pair_serves"]
 MachoRelocRead = ["symbol_read", "named_read", "order_is", "sorted_is", "run_is", "cut_is", "row_once", "fold_read", "holds_iff", "atom_in", "spots_is"]
 MachoRelocPlaced = ["strings_is"]
+MachoRelocSource = ["source_is"]
 MachoRelocExample = ["whole", "searched", "spots", "named"]
 MachoRelocKnownExample = ["known"]
 MachoRelocFieldExample = ["filled"]
-MachoRelocOwnExample = ["checked", "taken", "symbol_away", "section_away", "thunk", "section_"]
+MachoRelocOwnExample = ["checked", "taken", "symbol_away", "section_away", "thunk", "section_", "not_far"]
 
 [macho-reloc.models]
 # A set of folds is a test for its members.

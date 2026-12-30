@@ -183,6 +183,8 @@ theorem reads : Reads object parts.held := by
     | 1 => cases at_; exact ⟨_,rfl,rfl,rfl,rfl,rfl⟩
     | 2 => cases at_; exact ⟨_,rfl,rfl,rfl,rfl,rfl⟩
     | _+3 => cases at_
+  · rw [symbols_]; rfl
+  · decide
   · intro q p at_
     rw [sections_] at at_
     match q with
@@ -244,7 +246,7 @@ def atom (sect start size : Nat) (names : Array Nat) (fixups : Array Fixup) : Ma
 def calls : Fixup := ⟨0,⟨2,4,true,none⟩,.symbol 1,0⟩
 def points : Fixup := ⟨0,⟨0,8,false,none⟩,.symbol 2,0⟩
 def cutPiece (s : Section) (a : MachoLink.Atom) : MachoLink.Piece := { (default : MachoLink.Piece) with
-  file := some 0, segment := s.segment, «name» := s.name, flags := s.flags, align := s.align, address := s.address+a.start, size := a.size
+  file := some 0, section_ := a.section_, segment := s.segment, «name» := s.name, flags := s.flags, align := s.align, address := s.address+a.start, size := a.size
   data := s.data.extract a.start (a.start+a.size), fixups := a.fixups, symbols := a.symbols }
 def atoms : Array (Array MachoLink.Atom) := #[#[atom 0 0 8 #[] #[calls]],#[atom 1 0 2 #[] #[],atom 1 2 2 #[] #[]],#[atom 2 0 8 #[] #[points]]]
 

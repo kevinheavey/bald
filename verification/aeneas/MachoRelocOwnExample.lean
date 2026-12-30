@@ -1,5 +1,6 @@
 import MachoRelocFieldExample
 import MachoRelocPairReady
+import MachoRelocSource
 
 /-! More fields of the example's link: a call through a thunk, a pointer to a place in a section, and what a difference would take away. -/
 open Aeneas Aeneas.Std Result
@@ -145,11 +146,45 @@ theorem section_ : Serves true context 0#u32 3#u32 object other false ⟨0x10000
       obtain rfl : a = 9 := asks.2
       exact ⟨by decide,strings.own 1 string1 (by rw [sections_]; rfl) (by decide) 9 (by decide) (by decide),by with_unfolding_all rfl⟩⟩
 
+/-! ### A distance in `__data` to the symbol of a string, which is in another section -/
+
+def distance : Fixup := ⟨0,⟨0,8,false,some (.symbol 2)⟩,.symbol 2,0⟩
+
+theorem source : MachoRelocMinus.Source object data pointer file link.pieces.all[3]! distance file.sections[2]! := by
+  have apart : MachoRelocSource.Apart file := by
+    intro i j s t ne hs ht
+    match i, j with
+    | 0, 0 | 1, 1 | 2, 2 => exact absurd rfl ne
+    | 0, 1 | 0, 2 | 1, 0 | 1, 2 | 2, 0 | 2, 1 => cases hs; cases ht; decide
+    | _+3, _ => cases hs
+    | 0, _+3 | 1, _+3 | 2, _+3 => cases ht
+  refine MachoRelocSource.source_is cuts means well apart (n := 3) (by rw [sections_]; rfl) rfl rfl
+    ⟨#[],atoms[2]!,0,_,by with_unfolding_all rfl,rfl,rfl,rfl,fun i => ⟨fun no => absurd no (by simp),?_⟩⟩ (by with_unfolding_all rfl) (by decide) (by decide) (by decide)
+    (fun c _ no => by cases no.1) ⟨show pointer.r_info.val/2^27 % 2 = 1 by decide,rfl,b_,by rw [symbols_]; rfl,by decide⟩
+  rintro ⟨m,hm,loc⟩
+  match i with
+  | 0 | 1 | 2 => cases hm; cases loc
+  | _+3 => cases hm
+
+/-- Neither counts it from the field. -/
+theorem not_far : link.pieces.all[3]!.behind file distance = 0 := by
+  have none_ : MachoRelocApart.Distance object data pointer 0 := .inr ⟨rfl,fun y taken => by
+    obtain ⟨_,_,_,⟨k,p,hk,hp,same⟩,_⟩ := taken
+    rw [show object.sym_sect.val = [0#u32,0#u32,2#u32] from Slice.from_val _ _] at hk
+    cases hk
+    rw [sections_] at hp
+    cases hp
+    cases same⟩
+  rcases MachoRelocMinus.far_is source 0 none_ with ⟨no,_⟩ | ⟨_,is⟩
+  · exact absurd rfl no
+  · exact is
+
 #print axioms checked
 #print axioms taken
 #print axioms symbol_away
 #print axioms section_away
 #print axioms thunk
 #print axioms section_
+#print axioms not_far
 
 end MachoRelocOwnExample

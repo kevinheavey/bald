@@ -26,6 +26,9 @@ structure Same (y : Entry) (r : Row) : Prop where
 structure Reads (x : Object) (h : Held) : Prop where
   arch : h.arch = .x64 ↔ x.cputype.val = 16777223
   rows : ∀ (i : Nat) y, x.symbols.val[i]? = some y → ∃ r, h.rows[i]? = some r ∧ Same y r
+  all : h.rows.length = x.symbols.val.length
+  /-- MH_SUBSECTIONS_VIA_SYMBOLS. -/
+  atoms : h.atoms = true ↔ ¬x.flags.val/2^13 % 2 = 0
   sections : ∀ (q : Nat) p, x.sections.val[q]? = some p → ∃ s, h.sections[q]? = some s ∧ s.flags = p.flags.val ∧ s.address = p.addr.val ∧ s.size = p.size.val
   count : h.sections.length = x.sections.val.length
   strings : ∀ (q : Nat) p s, x.sections.val[q]? = some p → h.sections[q]? = some s → p.flags.val % 256 = 2 →
